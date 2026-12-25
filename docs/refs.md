@@ -9656,6 +9656,13 @@ code is never translated or copied. Cite the file and the commit.
   array (`Core/RSXDrawCommands.cpp`, for src/isel/rsxvkvx.lisp); the bytes
   each array takes in an INLINE_ARRAY vertex (`Utils/rsx_utils.cpp`,
   `get_vertex_type_size_on_host`).
+- **[CHONKYPS3]** The ChonkyStation3 project,
+  https://github.com/liuk7071/ChonkyStation3, GPL-3.0. Read as a facts
+  reference only (no code copied or translated): LV2 syscall coverage and
+  PRX HLE module behaviour (`sysPrxForUser`, `sys_fs`, `sys_io`,
+  `cellSysutil`, `cellSysmodule`, `cellRtc`, `cellUserInfo`, `cellL10n`,
+  `cellSync`, `cellAudio`, `cellGcmSys`, `sceNp`, and system utilities in
+  src/sys/ps3/lv2/). *Commit not pinned.*
 - **[PLAY]** Play!, https://github.com/jpd002/Play-, commit
   `1f27232772e484bfb79364b751b84f41f4c87481` (2026-10-24), BSD-2-Clause.
   An emulator whose PS2 kernel and IOP modules are HLE, read for that HLE's

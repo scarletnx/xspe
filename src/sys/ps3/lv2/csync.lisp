@@ -99,12 +99,233 @@
       (hle-retry-wake mutex))
     e))
 
+;;; ---- CellSyncBarrier, CellSyncRwm, CellSyncQueue ---------------------------------
+;;;; Atomic PPU/SPU synchronization primitives over guest memory ([RPCS3]
+;;;; Modules/cellSync.h, cellSync.cpp, [CHONKYPS3], facts only; exact field
+;;;; packing of CellSyncQueue control word *(unverified)*).
+;;;;   CellSyncBarrier (4 bytes, 4-aligned): u16 value (notified), u16 count (total)
+;;;;   CellSyncRwm (16 bytes, 16-aligned):   u16 readers, u16 writers, u32 buffer_size, u32 addr, u32 pad
+;;;;   CellSyncQueue (32 bytes, 32-aligned): u16 pop_ptr, u16 push_ptr, u16 count, u16 rsvd,
+;;;;                                         u32 size, u32 depth, u32 buffer, u32 pad[3]
+
+(defconstant cell_sync_error_overflow #x80410109)
+
+(defun csync-barrier-error (barrier)
+  (declare (type (unsigned-byte 32) barrier))
+  (cond ((= barrier 0) cell_sync_error_null_pointer)
+        ((/= (logand barrier 3) 0) cell_sync_error_align)
+        (t cell_ok)))
+
+(defhle "cellSync" "cellSyncBarrierInitialize" ((barrier u32) (total-count u16))
+  (let ((e (csync-barrier-error barrier)))
+    (cond ((/= e cell_ok) e)
+          ((or (= total-count 0) (> total-count #x7FFF)) cell_sync_error_inval)
+          (t (loop (when (csync-cas barrier (mem-read 32 barrier) total-count) (return)))
+             cell_ok))))
+
+(defun csync-barrier-notify-step (barrier try-only)
+  (declare (type (unsigned-byte 32) barrier) (type (unsigned-byte 8) try-only))
+  (let ((e (csync-barrier-error barrier)))
+    (when (/= e cell_ok) (return-from csync-barrier-notify-step e))
+    (loop
+      (let* ((w (mem-read 32 barrier))
+             (val (ldb (byte 16 16) w))
+             (cnt (ldb (byte 16 0) w)))
+        (declare (type (unsigned-byte 32) w val cnt))
+        (cond ((>= val cnt)
+               (return (if (/= try-only 0) cell_sync_error_busy cell_sync_error_overflow)))
+              ((csync-cas barrier w (logior (ash (wrap 16 (+ val 1)) 16) cnt))
+               (hle-retry-wake barrier)
+               (return cell_ok)))))))
+
+(defhle "cellSync" "cellSyncBarrierTryNotify" ((barrier u32))
+  (csync-barrier-notify-step barrier 1))
+
+(defhle "cellSync" "cellSyncBarrierNotify" ((barrier u32))
+  (let ((r (csync-barrier-notify-step barrier 0)))
+    (if (= r cell_sync_error_overflow) (hle-retry cpu barrier) r)))
+
+(defun csync-barrier-wait-step (barrier)
+  (declare (type (unsigned-byte 32) barrier))
+  (let ((e (csync-barrier-error barrier)))
+    (when (/= e cell_ok) (return-from csync-barrier-wait-step e))
+    (loop
+      (let* ((w (mem-read 32 barrier))
+             (val (ldb (byte 16 16) w))
+             (cnt (ldb (byte 16 0) w)))
+        (declare (type (unsigned-byte 32) w val cnt))
+        (cond ((< val cnt) (return cell_sync_error_busy))
+              ((csync-cas barrier w (logior (ash (wrap 16 (- val cnt)) 16) cnt))
+               (hle-retry-wake barrier)
+               (return cell_ok)))))))
+
+(defhle "cellSync" "cellSyncBarrierTryWait" ((barrier u32))
+  (csync-barrier-wait-step barrier))
+
+(defhle "cellSync" "cellSyncBarrierWait" ((barrier u32))
+  (let ((r (csync-barrier-wait-step barrier)))
+    (if (= r cell_sync_error_busy) (hle-retry cpu barrier) r)))
+
+;;; ---- CellSyncRwm -----------------------------------------------------------------
+
+(defun csync-rwm-error (rwm)
+  (declare (type (unsigned-byte 32) rwm))
+  (cond ((= rwm 0) cell_sync_error_null_pointer)
+        ((/= (logand rwm 15) 0) cell_sync_error_align)
+        (t cell_ok)))
+
+(defhle "cellSync" "cellSyncRwmInitialize" ((rwm u32) (buffer u32) (buffer-size u32))
+  (let ((e (csync-rwm-error rwm)))
+    (cond ((/= e cell_ok) e)
+          ((= buffer 0) cell_sync_error_null_pointer)
+          ((or (/= (logand buffer 127) 0) (= buffer-size 0) (/= (logand buffer-size 15) 0) (> buffer-size #x4000))
+           cell_sync_error_inval)
+          (t (mem-write 32 rwm 0)
+             (mem-write 32 (+ rwm 4) buffer-size)
+             (mem-write 32 (+ rwm 8) buffer)
+             (mem-write 32 (+ rwm 12) 0)
+             cell_ok))))
+
+(defun csync-rwm-read-try (rwm buffer)
+  (declare (type (unsigned-byte 32) rwm buffer))
+  (let ((e (csync-rwm-error rwm)))
+    (when (/= e cell_ok) (return-from csync-rwm-read-try e))
+    (when (= buffer 0) (return-from csync-rwm-read-try cell_sync_error_null_pointer))
+    (loop
+      (let* ((w (mem-read 32 rwm)) (rd (ldb (byte 16 16) w)) (wr (ldb (byte 16 0) w)))
+        (declare (type (unsigned-byte 32) w rd wr))
+        (cond ((/= wr 0) (return cell_sync_error_busy))
+              ((csync-cas rwm w (logior (ash (wrap 16 (+ rd 1)) 16) wr))
+               (guest-copy buffer (mem-read 32 (+ rwm 8)) (mem-read 32 (+ rwm 4)))
+               (loop
+                 (let ((w2 (mem-read 32 rwm)))
+                   (when (csync-cas rwm w2 (logior (ash (wrap 16 (- (ldb (byte 16 16) w2) 1)) 16)
+                                                   (ldb (byte 16 0) w2)))
+                     (return))))
+               (hle-retry-wake rwm)
+               (return cell_ok)))))))
+
+(defhle "cellSync" "cellSyncRwmTryRead" ((rwm u32) (buffer u32))
+  (csync-rwm-read-try rwm buffer))
+
+(defhle "cellSync" "cellSyncRwmRead" ((rwm u32) (buffer u32))
+  (let ((r (csync-rwm-read-try rwm buffer)))
+    (if (= r cell_sync_error_busy) (hle-retry cpu rwm) r)))
+
+(defun csync-rwm-write-try (rwm buffer)
+  (declare (type (unsigned-byte 32) rwm buffer))
+  (let ((e (csync-rwm-error rwm)))
+    (when (/= e cell_ok) (return-from csync-rwm-write-try e))
+    (when (= buffer 0) (return-from csync-rwm-write-try cell_sync_error_null_pointer))
+    (loop
+      (let ((w (mem-read 32 rwm)))
+        (declare (type (unsigned-byte 32) w))
+        (cond ((/= w 0) (return cell_sync_error_busy))
+              ((csync-cas rwm 0 1)
+               (guest-copy (mem-read 32 (+ rwm 8)) buffer (mem-read 32 (+ rwm 4)))
+               (loop (when (csync-cas rwm (mem-read 32 rwm) 0) (return)))
+               (hle-retry-wake rwm)
+               (return cell_ok)))))))
+
+(defhle "cellSync" "cellSyncRwmTryWrite" ((rwm u32) (buffer u32))
+  (csync-rwm-write-try rwm buffer))
+
+(defhle "cellSync" "cellSyncRwmWrite" ((rwm u32) (buffer u32))
+  (let ((r (csync-rwm-write-try rwm buffer)))
+    (if (= r cell_sync_error_busy) (hle-retry cpu rwm) r)))
+
+;;; ---- CellSyncQueue ---------------------------------------------------------------
+
+(defun csync-queue-error (queue)
+  (declare (type (unsigned-byte 32) queue))
+  (cond ((= queue 0) cell_sync_error_null_pointer)
+        ((/= (logand queue 31) 0) cell_sync_error_align)
+        (t cell_ok)))
+
+(defhle "cellSync" "cellSyncQueueInitialize" ((queue u32) (buffer u32) (size u32) (depth u32))
+  (let ((e (csync-queue-error queue)))
+    (cond ((/= e cell_ok) e)
+          ((= buffer 0) cell_sync_error_null_pointer)
+          ((or (= size 0) (/= (logand size 15) 0) (= depth 0) (> depth #x7FFF)) cell_sync_error_inval)
+          (t (guest-fill queue 32 0)
+             (mem-write 32 (+ queue 8) size)
+             (mem-write 32 (+ queue 12) depth)
+             (mem-write 32 (+ queue 16) buffer)
+             cell_ok))))
+
+(defun csync-queue-push-try (queue ptr)
+  (declare (type (unsigned-byte 32) queue ptr))
+  (let ((e (csync-queue-error queue)))
+    (when (/= e cell_ok) (return-from csync-queue-push-try e))
+    (when (= ptr 0) (return-from csync-queue-push-try cell_sync_error_null_pointer))
+    (let* ((size (mem-read 32 (+ queue 8)))
+           (depth (mem-read 32 (+ queue 12)))
+           (buf (mem-read 32 (+ queue 16)))
+           (pop-p (mem-read 16 queue))
+           (push-p (mem-read 16 (+ queue 2)))
+           (cnt (mem-read 16 (+ queue 4))))
+      (declare (type (unsigned-byte 32) size depth buf pop-p push-p cnt))
+      (cond ((or (= depth 0) (>= cnt depth)) cell_sync_error_busy)
+            (t (guest-copy (wrap 32 (+ buf (* push-p size))) ptr size)
+               (mem-write 16 (+ queue 2) (mod (+ push-p 1) depth))
+               (mem-write 16 (+ queue 4) (+ cnt 1))
+               (hle-retry-wake queue)
+               cell_ok)))))
+
+(defhle "cellSync" "cellSyncQueueTryPush" ((queue u32) (ptr u32))
+  (csync-queue-push-try queue ptr))
+
+(defhle "cellSync" "cellSyncQueuePush" ((queue u32) (ptr u32))
+  (let ((r (csync-queue-push-try queue ptr)))
+    (if (= r cell_sync_error_busy) (hle-retry cpu queue) r)))
+
+(defun csync-queue-pop-try (queue ptr consume)
+  (declare (type (unsigned-byte 32) queue ptr) (type (unsigned-byte 8) consume))
+  (let ((e (csync-queue-error queue)))
+    (when (/= e cell_ok) (return-from csync-queue-pop-try e))
+    (when (= ptr 0) (return-from csync-queue-pop-try cell_sync_error_null_pointer))
+    (let* ((size (mem-read 32 (+ queue 8)))
+           (depth (mem-read 32 (+ queue 12)))
+           (buf (mem-read 32 (+ queue 16)))
+           (pop-p (mem-read 16 queue))
+           (cnt (mem-read 16 (+ queue 4))))
+      (declare (type (unsigned-byte 32) size depth buf pop-p cnt))
+      (cond ((or (= depth 0) (= cnt 0)) cell_sync_error_busy)
+            (t (guest-copy ptr (wrap 32 (+ buf (* pop-p size))) size)
+               (when (/= consume 0)
+                 (mem-write 16 queue (mod (+ pop-p 1) depth))
+                 (mem-write 16 (+ queue 4) (- cnt 1))
+                 (hle-retry-wake queue))
+               cell_ok)))))
+
+(defhle "cellSync" "cellSyncQueueTryPop" ((queue u32) (ptr u32))
+  (csync-queue-pop-try queue ptr 1))
+
+(defhle "cellSync" "cellSyncQueuePop" ((queue u32) (ptr u32))
+  (let ((r (csync-queue-pop-try queue ptr 1)))
+    (if (= r cell_sync_error_busy) (hle-retry cpu queue) r)))
+
+(defhle "cellSync" "cellSyncQueueTryPeek" ((queue u32) (ptr u32))
+  (csync-queue-pop-try queue ptr 0))
+
+(defhle "cellSync" "cellSyncQueuePeek" ((queue u32) (ptr u32))
+  (let ((r (csync-queue-pop-try queue ptr 0)))
+    (if (= r cell_sync_error_busy) (hle-retry cpu queue) r)))
+
+(defhle "cellSync" "cellSyncQueueSize" ((queue u32))
+  (let ((e (csync-queue-error queue)))
+    (if (/= e cell_ok) e (mem-read 16 (+ queue 4)))))
+
+(defhle "cellSync" "cellSyncQueueClear" ((queue u32))
+  (let ((e (csync-queue-error queue)))
+    (when (= e cell_ok)
+      (mem-write 16 queue 0)
+      (mem-write 16 (+ queue 2) 0)
+      (mem-write 16 (+ queue 4) 0)
+      (hle-retry-wake queue))
+    e))
+
 (defhle-todo "cellSync"
-  "cellSyncBarrierInitialize" "cellSyncBarrierNotify" "cellSyncBarrierTryNotify" "cellSyncBarrierWait"
-  "cellSyncBarrierTryWait"
-  "cellSyncRwmInitialize" "cellSyncRwmRead" "cellSyncRwmTryRead" "cellSyncRwmWrite" "cellSyncRwmTryWrite"
-  "cellSyncQueueInitialize" "cellSyncQueuePush" "cellSyncQueueTryPush" "cellSyncQueuePop" "cellSyncQueueTryPop"
-  "cellSyncQueuePeek" "cellSyncQueueTryPeek" "cellSyncQueueSize" "cellSyncQueueClear"
   "cellSyncLFQueueInitialize" "cellSyncLFQueueGetEntrySize" "cellSyncLFQueueSize" "cellSyncLFQueueClear"
   "cellSyncLFQueueGetDirection" "cellSyncLFQueueDepth" "_cellSyncLFQueueGetSignalAddress"
   "_cellSyncLFQueueGetPushPointer" "_cellSyncLFQueueGetPushPointer2" "_cellSyncLFQueueCompletePushPointer"

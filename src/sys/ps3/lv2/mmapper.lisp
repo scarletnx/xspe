@@ -385,10 +385,26 @@
              (mem-write 32 mem-id (obj-id found))
              cell_ok))))
 
+(deflv2 333 "sys_mmapper_set_shared_memory_flag" ((addr u32) (flags u64))
+  (if (= (mm-area-of addr) mm-area-max) cell_einval cell_ok))
+
+(deflv2 338 "sys_mmapper_get_shared_memory_attribute" ((addr u32) (attr u32))
+  (cond ((= attr 0) cell_efault)
+        ((= (mm-area-of addr) mm-area-max) cell_einval)
+        (t (mem-write 64 attr sys_memory_prot_read_write)
+           (mem-write 64 (+ attr 8) sys_memory_access_right_any)
+           (mem-write 32 (+ attr 16) (mm-area-page (mm-area-of addr)))
+           (mem-write 32 (+ attr 20) 0)
+           cell_ok)))
+
 ;;; ---- sysPrxForUser's wrappers ------------------------------------------------------
 
 (defhle "sysPrxForUser" "sys_mmapper_allocate_memory" ((size u32) (flags u64) (mem-id u32))
   (call-lv2 "sys_mmapper_allocate_shared_memory" cpu sys_mmapper_no_shm_key size flags mem-id))
+
+(defhle "sysPrxForUser" "sys_mmapper_allocate_memory_from_container"
+    ((size u32) (cid u32) (flags u64) (mem-id u32))
+  (call-lv2 "sys_mmapper_allocate_shared_memory_from_container" cpu sys_mmapper_no_shm_key size cid flags mem-id))
 
 (defhle "sysPrxForUser" "sys_mmapper_free_memory" ((mem-id u32))
   (call-lv2 "sys_mmapper_free_shared_memory" cpu mem-id))
@@ -454,6 +470,20 @@
           (t (guest-set sys-memory-info total-user-memory mem-info (mc-size s))
              (guest-set sys-memory-info available-user-memory mem-info (- (mc-size s) (mc-used s)))
              cell_ok))))
+
+(deflv2 344 "sys_memory_budget_set" ((a1 u64) (a2 u64))
+  (if (not (process-root-p)) cell_enosys cell_ok))
+
+(deflv2 345 "sys_memory_container_destroy_parent_with_childs" ((cid u32) (must-0 u32) (mc-child u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((/= must-0 0) cell_einval)
+        (t (call-lv2 "sys_memory_container_destroy" cpu cid))))
+
+(deflv2 356 "sys_memory_allocate_colored" ((size u64) (flags u64) (alloc-addr u32))
+  (call-lv2 "sys_memory_allocate" cpu size flags alloc-addr))
+
+(deflv2 361 "sys_memory_allocate_from_container_colored" ((size u64) (cid u32) (flags u64) (alloc-addr u32))
+  (call-lv2 "sys_memory_allocate_from_container" cpu size cid flags alloc-addr))
 
 (deflv2 350 "sys_memory_allocate_from_container" ((size u64) (cid u32) (flags u64) (alloc-addr u32))
   (let ((align (memory-page-align flags)) (s (obj-find cid obj-mcont)))

@@ -49,9 +49,58 @@
   ;; no result
   (hle-process-exit status))
 
-(deflv2-todo
-  (3 "sys_process_exit3")
-  (26 "_sys_process_exit2"))
+;; Process lifecycle & child/debug queries ([RPCS3] lv2/sys_process.cpp, [CHONKYPS3], facts only).
+(deflv2 2 "sys_process_wait_for_child" ((pid u32) (status u32) (unk u64))
+  (if (not (process-root-p)) cell_enosys cell_esrch))
+
+(deflv2 3 "sys_process_exit3" ((status s32) (arg2 u32) (arg3 u32))
+  (:returns void)
+  (hle-process-exit status))
+
+(deflv2 4 "sys_process_get_status" ((pid u32))
+  (cond ((not (process-debug-or-root-p)) cell_enosys)
+        ;; SYS_PROCESS_STATE_RUNNING = 2 *(unverified)*
+        ((= pid process-pid) 2)
+        (t cell_esrch)))
+
+(deflv2 5 "sys_process_detach_child" ((pid u32))
+  (if (not (process-debug-or-root-p)) cell_enosys cell_esrch))
+
+(deflv2 19 "sys_process_kill" ((pid u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((= pid process-pid) (hle-process-exit 0) cell_ok)
+        (t cell_esrch)))
+
+(deflv2 21 "_sys_process_spawn"
+    ((pid u32) (prio u32) (flags u64) (stack u32) (stack-size u32) (mem-id u32) (sfo u32) (dbg u32))
+  (if (not (process-root-p)) cell_enosys cell_enotsup))
+
+(deflv2 23 "sys_process_wait_for_child2" ((a1 u64) (a2 u64) (a3 u64) (a4 u64) (a5 u64) (a6 u64))
+  (if (not (process-root-p)) cell_enosys cell_esrch))
+
+(deflv2 26 "_sys_process_exit2" ((status s32) (arg2 u32) (arg3 u32))
+  (:returns void)
+  (hle-process-exit status))
+
+(deflv2 31 "sys_process_get_ppu_guid" ()
+  (:returns u64)
+  0)
+
+;;; ---- trace (60..69, 77) --------------------------------------------------------
+;;; LV2 kernel trace buffers are a debug-kit facility; retail consoles answer
+;;; CELL_ENOSYS ([RPCS3] lv2/lv2.cpp, facts only).
+
+(deflv2 60 "sys_trace_create" () cell_enosys)
+(deflv2 61 "sys_trace_start" () cell_enosys)
+(deflv2 62 "sys_trace_stop" () cell_enosys)
+(deflv2 63 "sys_trace_update_top_index" () cell_enosys)
+(deflv2 64 "sys_trace_destroy" () cell_enosys)
+(deflv2 65 "sys_trace_drain" () cell_enosys)
+(deflv2 66 "sys_trace_attach_process" () cell_enosys)
+(deflv2 67 "sys_trace_allocate_buffer" () cell_enosys)
+(deflv2 68 "sys_trace_free_buffer" () cell_enosys)
+(deflv2 69 "sys_trace_create2" () cell_enosys)
+(deflv2 77 "sys_trace_create2_in_cbepm" () cell_enosys)
 
 ;;; ---- the process's exception handler ------------------------------------------------
 ;;; Syscall 988 gives LV2 a handler for the exceptions of the process's PPU
@@ -65,10 +114,24 @@
 (deflv2 988 "sys_dbg_register_ppu_exception_handler" ()
   cell_ok)
 
-;; Debug-console-only syscall called by liblv2dbg_for_cex.sprx: retail consoles
-;; answer CELL_ENOSYS.
+;; Debug-console-only syscalls: retail consoles answer CELL_ENOSYS
+;; ([RPCS3] lv2/lv2.cpp, facts only).
+(deflv2 215 "sys_dbg_mat_set_condition_215" ((addr u32) (cond u64))
+  (if (process-debug-p) cell_ok cell_enosys))
+
+(deflv2 216 "sys_dbg_mat_get_condition" ((addr u32) (cond u32))
+  (cond ((not (process-debug-p)) cell_enosys)
+        ((= cond 0) cell_efault)
+        (t (mem-write 64 cond 0) cell_ok)))
+
 (deflv2 956 "sys_dbg_mat_set_condition" ()
   cell_enosys)
+
+(deflv2 985 "sys_dbg_get_console_type" ((type u32))
+  (cond ((not (process-debug-or-root-p)) cell_enosys)
+        ((= type 0) cell_efault)
+        ;; 1 = CEX retail console ([RPCS3] lv2/sys_dbg.cpp, facts only)
+        (t (mem-write 64 type 1) cell_ok)))
 
 ;;; ---- tty -----------------------------------------------------------------------
 
@@ -88,6 +151,15 @@
 ;;; CPU (SEL 0) or the RSX (SEL 1) in whole degrees Celsius in the word's top
 ;;; byte (what PKGi PS3 reads: temp >> 24, and 70 or more is high). There is no
 ;;; console here: the answer is a made-up 50, said once.
+
+(deflv2 372 "_sys_game_watchdog_start" ((timeout s32))
+  (if (< timeout 0) cell_einval cell_ok))
+
+(deflv2 373 "_sys_game_watchdog_stop" ()
+  cell_ok)
+
+(deflv2 374 "_sys_game_watchdog_clear" ()
+  cell_ok)
 
 (deflv2 377 "sys_sm_set_shop_mode" ((mode s32))
   cell_ok)
@@ -151,6 +223,69 @@
            (when (/= hw-config 0) (mem-write 64 hw-config 0))
            cell_ok)))
 
+;; Additional sys_sm and game board/RTC syscalls ([RPCS3] lv2/sys_sm.cpp,
+;; lv2/sys_game.cpp, facts only).
+(deflv2 385 "sys_sm_request_led" ((led-id u8) (led-action u32))
+  (cond ((= led-action 0) cell_efault)
+        ((> led-id 2) cell_einval)
+        (t (mem-write 8 led-action 1) cell_ok)))
+
+(deflv2 387 "sys_sm_get_system_info" ((platform-info u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((= platform-info 0) cell_efault)
+        (t (guest-fill platform-info 24 0) cell_ok)))
+
+(deflv2 389 "sys_sm_set_fan_policy" ((arg0 u8) (arg1 u8) (arg2 u8))
+  (if (not (process-root-p)) cell_enosys cell_ok))
+
+(deflv2 394 "sys_sm_request_scversion" ((ver u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((= ver 0) cell_efault)
+        (t (mem-write 64 ver 0) cell_ok)))
+
+(deflv2 396 "sys_sm_set_rtc_alarm" ((a1 u64))
+  (if (not (process-root-p)) cell_enosys cell_ok))
+
+(deflv2 397 "sys_sm_get_rtc_alarm" ((out u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((= out 0) cell_efault)
+        (t (mem-write 64 out 0) cell_ok)))
+
+(deflv2 409 "sys_sm_get_fan_policy" ((id u8) (st u32) (mode u32) (speed u32) (unk u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        (t (when (/= st 0) (mem-write 8 st 0))
+           (when (/= mode 0) (mem-write 8 mode 1))
+           (when (/= speed 0) (mem-write 8 speed #x40))
+           (when (/= unk 0) (mem-write 8 unk 0))
+           cell_ok)))
+
+(deflv2 410 "_sys_game_board_storage_read" ((buf u32) (status u32))
+  (cond ((or (= buf 0) (= status 0)) cell_efault)
+        (t (guest-fill buf 16 0) (mem-write 8 status 0) cell_ok)))
+
+(deflv2 411 "_sys_game_board_storage_write" ((buf u32) (status u32))
+  (cond ((or (= buf 0) (= status 0)) cell_efault)
+        (t (mem-write 8 status 0) cell_ok)))
+
+(deflv2 412 "_sys_game_get_rtc_status" ((status u32))
+  (cond ((= status 0) cell_efault)
+        (t (mem-write 32 status 0) cell_ok)))
+
+;; GPIO & FSW stubs ([RPCS3] lv2/sys_gpio.cpp, lv2/lv2.cpp, facts only).
+(deflv2 630 "sys_gpio_set" ((dev-id u64) (mask u64) (value u64))
+  (if (not (process-root-p)) cell_enosys cell_ok))
+
+(deflv2 631 "sys_gpio_get" ((dev-id u64) (value u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((= value 0) cell_efault)
+        (t (mem-write 64 value 0) cell_ok)))
+
+(deflv2 633 "sys_fsw_connect_event" ((eq-id u32))
+  (if (= (obj-find eq-id obj-equeue) obj-max) cell_esrch cell_ok))
+
+(deflv2 634 "sys_fsw_disconnect_event" ()
+  cell_ok)
+
 ;;; ---- time ----------------------------------------------------------------------
 
 (defconstant timebase-frequency 79800000)
@@ -158,6 +293,10 @@
 (deflv2 "sys_time_get_timebase_frequency"
   ;; a u64
   timebase-frequency)
+
+(deflv2 149 "sys_time_get_system_time" ()
+  (:returns u64)
+  (clock-now))
 
 ;;; ---- memory --------------------------------------------------------------------
 

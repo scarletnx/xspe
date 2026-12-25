@@ -177,6 +177,9 @@
 (defparameter *spt-unbegun* 0
   "how many started threads have not begun: while it is 0, an SPU's command asks nothing more (MFC-LATER-P)")
 
+(declaim (type (unsigned-byte 8) *raw-spu-said*))
+(defparameter *raw-spu-said* 0)
+
 (defun sputhr-reset ()
   (dotimes (g spug-max)
     (setf (aref *spug-state* g) spug-free (aref *spug-num* g) 0 (aref *spug-init* g) 0
@@ -193,7 +196,7 @@
   (dotimes (i 768) (setf (aref *spt-spuq-num* i) 0 (aref *spt-spuq-eq* i) 0))
   (dotimes (i spt-max) (setf (aref *spt-begun* i) 1))
   (dotimes (g spug-max) (setf (aref *spug-awaited* g) 0))
-  (setq *spt-late-said* 0 *spt-unbegun* 0))
+  (setq *spt-late-said* 0 *spt-unbegun* 0 *raw-spu-said* 0))
 
 (defun spug-id (g)
   (declare (type (unsigned-byte 32) g))
@@ -1265,8 +1268,76 @@
         ((or (= command 1) (= command 2)) cell_ok)
         (t cell_einval)))
 
-(deflv2-todo
-  (156 "sys_spu_image_open"))
+(deflv2 156 "sys_spu_image_open" ((img u32) (path u32))
+  (when (or (= img 0) (= path 0)) (return-from hle cell_efault))
+  (let* ((mark lib::*stage-top*)
+         (buf (prx-read-file cpu path))
+         (r (if (= buf 0)
+                (mem-read 32 (prx-scratch))
+                (call-lv2 "_sys_spu_image_import" cpu img buf (mem-read 32 (+ (prx-scratch) 8)) 0))))
+    (setq lib::*stage-top* mark)
+    r))
+
+(deflv2 260 "sys_spu_image_open_by_fd" ((img u32) (fd u32) (offset u64))
+  (when (= img 0) (return-from hle cell_efault))
+  (let* ((w (prx-scratch))
+         (e1 (call-lv2 "sys_fs_lseek" cpu fd 0 cell_fs_seek_end (+ w 8)))
+         (fsize (if (= e1 cell_ok) (mem-read 64 (+ w 8)) 0)))
+    (declare (type (unsigned-byte 32) w e1) (type (unsigned-byte 64) fsize))
+    (when (/= e1 cell_ok) (return-from hle e1))
+    (when (or (>= offset fsize) (> (- fsize offset) #x10000000)) (return-from hle cell_einval))
+    (let* ((size (wrap 32 (- fsize offset)))
+           (mark lib::*stage-top*)
+           (buf (lib:stage-alloc size))
+           (got 0))
+      (declare (type (unsigned-byte 32) size buf) (type (unsigned-byte 64) got))
+      (when (= buf 0) (setq lib::*stage-top* mark) (return-from hle cell_enomem))
+      (call-lv2 "sys_fs_lseek" cpu fd (sext 64 offset) cell_fs_seek_set (+ w 8))
+      (loop while (< got size) do
+        (let ((r (call-lv2 "sys_fs_read" cpu fd (wrap 32 (+ buf got)) (- size got) (+ w 8))))
+          (when (or (/= r cell_ok) (= (mem-read 64 (+ w 8)) 0)) (return nil))
+          (setq got (+ got (mem-read 64 (+ w 8))))))
+      (let ((res (if (< got size)
+                     cell_eio
+                     (call-lv2 "_sys_spu_image_import" cpu img buf size 0))))
+        (setq lib::*stage-top* mark)
+        res))))
+
+(deflv2 167 "sys_spu_thread_group_start_on_exit" ((id u32))
+  (let ((g (spug-find id)))
+    (cond ((= g spug-max) cell_esrch)
+          ((not (spug-cooperative-p (aref *spug-type* g))) cell_einval)
+          (t cell_ok))))
+
+(deflv2 198 "sys_spu_thread_recover_page_fault" ((id u32))
+  (if (= (spt-find id) spt-max) cell_esrch cell_ok))
+
+;; Raw SPU syscalls (150..154, 160, 161, 163, 196, 197, 199): raw SPUs are not
+;; modelled here; creation refuses with CELL_EAGAIN (said once), and operations
+;; on an unknown raw SPU ID return CELL_ESRCH ([RPCS3] lv2/sys_spu.cpp, facts only).
+
+(deflv2 160 "sys_raw_spu_create" ((id u32) (attr u32))
+  (cond ((= id 0) cell_efault)
+        (t (when (= *raw-spu-said* 0)
+             (setq *raw-spu-said* 1)
+             (lib:say 0 "spu: sys_raw_spu_create refused (CELL_EAGAIN): raw SPUs are not modelled"))
+           cell_eagain)))
+
+(deflv2 161 "sys_raw_spu_destroy" ((id u32)) cell_esrch)
+(deflv2 150 "sys_raw_spu_create_interrupt_tag" ((id u32) (class-id u32) (hwthread u32) (intrtag u32))
+  (if (= intrtag 0) cell_efault cell_esrch))
+(deflv2 151 "sys_raw_spu_set_int_mask" ((id u32) (class-id u32) (mask u64)) cell_esrch)
+(deflv2 152 "sys_raw_spu_get_int_mask" ((id u32) (class-id u32) (mask u32))
+  (if (= mask 0) cell_efault cell_esrch))
+(deflv2 153 "sys_raw_spu_set_int_stat" ((id u32) (class-id u32) (stat u64)) cell_esrch)
+(deflv2 154 "sys_raw_spu_get_int_stat" ((id u32) (class-id u32) (stat u32))
+  (if (= stat 0) cell_efault cell_esrch))
+(deflv2 163 "sys_raw_spu_read_puint_mb" ((id u32) (value u32))
+  (if (= value 0) cell_efault cell_esrch))
+(deflv2 196 "sys_raw_spu_set_spu_cfg" ((id u32) (value u32)) cell_esrch)
+(deflv2 197 "sys_raw_spu_get_spu_cfg" ((id u32) (value u32))
+  (if (= value 0) cell_efault cell_esrch))
+(deflv2 199 "sys_raw_spu_recover_page_fault" ((id u32)) cell_esrch)
 
 ;; One SPU port of every thread of a group at once ([RPCS3] lv2/sys_spu.cpp, facts only): 251 connects
 ;; event queue EQ to the first port of the mask REQ that no thread of the group has connected, and

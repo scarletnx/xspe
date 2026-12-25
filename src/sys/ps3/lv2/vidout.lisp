@@ -284,4 +284,9 @@
            (guest-set cell-video-out-device-info available-mode-count info k))
          cell_ok)))
 
-(defhle-todo "cellSysutil" "cellVideoOutRegisterCallback" "cellVideoOutUnregisterCallback")
+(defhle "cellSysutil" "cellVideoOutRegisterCallback" ((slot u32) (func u32) (userdata u32))
+  (declare (ignorable func userdata))
+  (if (>= slot 4) cell_video_out_error_illegal_parameter cell_ok))
+
+(defhle "cellSysutil" "cellVideoOutUnregisterCallback" ((slot u32))
+  (if (>= slot 4) cell_video_out_error_illegal_parameter cell_ok))

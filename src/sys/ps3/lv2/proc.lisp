@@ -42,8 +42,9 @@
          (when (and (/= (aref *fs-dir-open* i) 0) (= (aref *fs-dir-closing* i) 0)) (setq n (+ n 1))))
        n))
     ((= type sys_prx_object) (prx-count))
-    ((or (= type sys_intr_tag_object) (= type sys_intr_service_handle_object)
-         (= type sys_trace_object) (= type sys_spuimage_object)
+    ((= type sys_intr_tag_object) (intr-tag-count))
+    ((= type sys_intr_service_handle_object) (intr-hdl-count))
+    ((or (= type sys_trace_object) (= type sys_spuimage_object)
          (= type sys_spuport_object) (= type sys_overlay_object))
      0)
     (t
@@ -60,6 +61,65 @@
     (cond ((< n 0) cell_einval)
           ((= nump 0) cell_efault)
           (t (mem-write 32 nump n) cell_ok))))
+
+(defun process-get-object-ids (type buff size set-size)
+  "write up to SIZE live object IDs of TYPE into BUFF and the count into SET-SIZE
+   ([RPCS3] lv2/sys_process.cpp, facts only)"
+  (declare (type (unsigned-byte 32) type buff size set-size))
+  (let ((total (process-object-count type)))
+    (declare (type (signed-byte 32) total))
+    (cond ((< total 0) cell_einval)
+          ((= set-size 0) cell_efault)
+          ((and (> size 0) (= buff 0)) cell_efault)
+          (t
+           (let ((n 0))
+             (declare (type (unsigned-byte 32) n))
+             (cond
+               ((= type sys_fs_fd_object)
+                (dotimes (i fs-fd-max)
+                  (when (and (< n size) (>= (aref *fs-fd-host* i) 0))
+                    (mem-write 32 (+ buff (* 4 n)) (+ fs-fd-base i))
+                    (setq n (+ n 1))))
+                (dotimes (i fs-dir-max)
+                  (when (and (< n size) (/= (aref *fs-dir-open* i) 0))
+                    (mem-write 32 (+ buff (* 4 n)) (+ fs-dir-base i))
+                    (setq n (+ n 1)))))
+               ((= type sys_prx_object)
+                (dotimes (i prx-max)
+                  (when (and (< n size) (/= (aref *prx-state* i) prx-free))
+                    (mem-write 32 (+ buff (* 4 n)) (prx-id i))
+                    (setq n (+ n 1)))))
+               ((= type sys_intr_tag_object)
+                (dotimes (i intr-max)
+                  (when (and (< n size) (/= (aref *intr-tag-used* i) 0))
+                    (mem-write 32 (+ buff (* 4 n)) (intr-tag-id i))
+                    (setq n (+ n 1)))))
+               ((= type sys_intr_service_handle_object)
+                (dotimes (i intr-max)
+                  (when (and (< n size) (/= (aref *intr-hdl-used* i) 0))
+                    (mem-write 32 (+ buff (* 4 n)) (intr-hdl-id i))
+                    (setq n (+ n 1)))))
+               (t
+                (dotimes (i obj-max)
+                  (when (and (< n size) (/= (aref *obj-kind* i) obj-free)
+                             (= (obj-tag (aref *obj-kind* i)) type))
+                    (mem-write 32 (+ buff (* 4 n)) (obj-id i))
+                    (setq n (+ n 1))))))
+             (mem-write 32 set-size n)
+             cell_ok)))))
+
+(deflv2 13 "sys_process_get_id" ((type u32) (buff u32) (size u32) (set-size u32))
+  (process-get-object-ids type buff size set-size))
+
+(deflv2 28 "_sys_process_get_number_of_object" ((type u32) (nump u32))
+  (if (not (process-root-p))
+      cell_enosys
+      (call-lv2 "sys_process_get_number_of_object" cpu type nump)))
+
+(deflv2 29 "sys_process_get_id2" ((type u32) (buff u32) (size u32) (set-size u32))
+  (if (not (process-root-p))
+      cell_enosys
+      (process-get-object-ids type buff size set-size)))
 
 ;;; ---- memory an SPU may reserve ---------------------------------------------------
 ;;;; sys_process_is_spu_lock_line_reservation_address (14): may an SPU of
@@ -219,6 +279,11 @@
   (if (= flag 0)
       cell_efault
       (progn (mem-write 64 flag #xFE) cell_ok)))
+
+(deflv2 860 "sys_ss_get_cache_of_analog_sunset_flag" ((flag u32))
+  (if (= flag 0)
+      cell_efault
+      (progn (mem-write 8 flag 0) cell_ok)))
 
 (deflv2 875 "sys_ss_get_boot_device" ((dev u32))
   (if (= dev 0)

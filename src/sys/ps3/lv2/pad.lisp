@@ -251,5 +251,51 @@
            (mem-write 32 info pad-capability)
            cell_ok)))
 
-(defhle-todo "sys_io"
-  "cellPadGetDataExtra" "cellPadGetRawData")
+;; Additional cellPad functions & sys_pad_ldd syscalls ([RPCS3] Modules/cellPad.cpp,
+;; lv2/lv2.cpp, [CHONKYPS3], facts only).
+(defhle "sys_io" "cellPadGetDataExtra" ((port-no u32) (dev-type u32) (data u32))
+  (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
+        ((or (>= port-no cell_max_pads) (= dev-type 0) (= data 0)) cell_pad_error_invalid_parameter)
+        ((or (>= port-no *pad-max-connect*) (not (pad-connected port-no))) cell_pad_error_no_device)
+        (t (mem-write 32 dev-type cell_pad_dev_type_standard)
+           (call-hle "sys_io" "cellPadGetData" cpu port-no data))))
+
+(defhle "sys_io" "cellPadGetRawData" ((port-no u32) (data u32))
+  (call-hle "sys_io" "cellPadGetData" cpu port-no data))
+
+(defhle "sys_io" "cellPadPeriphGetInfo" ((info u32))
+  (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
+        ((= info 0) cell_pad_error_invalid_parameter)
+        (t (guest-fill info 112 0)
+           (mem-write 32 info *pad-max-connect*)
+           cell_ok)))
+
+(defhle "sys_io" "cellPadPeriphGetData" ((port-no u32) (data u32))
+  (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
+        ((or (>= port-no cell_max_pads) (= data 0)) cell_pad_error_invalid_parameter)
+        (t cell_pad_error_no_device)))
+
+(defhle "sys_io" "cellPadFilterIIRInit" ((p-sos u32) (cutoff s32))
+  (cond ((= p-sos 0) cell_pad_error_invalid_parameter)
+        ((> cutoff 2) cell_pad_error_invalid_parameter)
+        (t (guest-fill p-sos 44 0) cell_ok)))
+
+(defhle "sys_io" "cellPadFilterIIRFilter" ((p-sos u32) (filter-in u32))
+  (if (= p-sos 0) cell_pad_error_invalid_parameter filter-in))
+
+(defhle "sys_io" "cellPadLddRegisterController" ()
+  (if (= *pad-max-connect* 0) cell_pad_error_uninitialized cell_pad_error_too_many_devices))
+(defhle "sys_io" "cellPadLddUnregisterController" ((handle s32))
+  (if (= *pad-max-connect* 0) cell_pad_error_uninitialized cell_pad_error_invalid_parameter))
+(defhle "sys_io" "cellPadLddGetPortNo" ((handle s32))
+  (if (= *pad-max-connect* 0) cell_pad_error_uninitialized cell_pad_error_invalid_parameter))
+(defhle "sys_io" "cellPadLddDataInsert" ((handle s32) (data u32))
+  (if (= *pad-max-connect* 0) cell_pad_error_uninitialized cell_pad_error_invalid_parameter))
+
+;; LV2 sys_pad_ldd syscalls (570..575) ([RPCS3] lv2/lv2.cpp, facts only).
+(deflv2 570 "sys_pad_ldd_register_controller" ((a1 u32) (a2 u32) (a3 u32) (a4 u32)) cell_enosys)
+(deflv2 571 "sys_pad_ldd_unregister_controller" ((handle s32)) cell_enosys)
+(deflv2 572 "sys_pad_ldd_data_insert" ((handle s32) (data u32)) cell_enosys)
+(deflv2 573 "sys_pad_dbg_ldd_set_data_insert_mode" ((handle s32) (a2 u32) (a3 u32) (a4 u32)) cell_enosys)
+(deflv2 574 "sys_pad_ldd_register_controller_574" ((a1 u32) (a2 u32) (a3 u32) (a4 u32)) cell_enosys)
+(deflv2 575 "sys_pad_ldd_get_port_no" ((handle s32)) cell_enosys)

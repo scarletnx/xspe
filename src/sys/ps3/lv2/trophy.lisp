@@ -605,8 +605,44 @@
                  (mem-write 8 (+ data 12) (aref *trophy-unlocked* trophy-id)))
                cell_ok)))))
 
+;; Remaining sceNpTrophy queries ([RPCS3] Modules/sceNpTrophy.cpp, [CHONKYPS3], facts only).
+(defhle "sceNpTrophy" "sceNpTrophySetSoundLevel" ((context u32) (handle u32) (level u32) (options u64))
+  (declare (ignorable level options))
+  (trophy-check context handle))
+
+(defhle "sceNpTrophy" "sceNpTrophyGetGameProgress" ((context u32) (handle u32) (percentage u32))
+  (let ((e (trophy-check context handle)))
+    (cond ((/= e cell_ok) e)
+          ((= percentage 0) sce_np_trophy_error_invalid_argument)
+          ((not (trophy-registered context)) sce_np_trophy_error_context_not_registered)
+          (t (let ((unlocked 0))
+               (declare (type (unsigned-byte 32) unlocked))
+               (dotimes (i *trophy-n*)
+                 (when (/= (aref *trophy-unlocked* i) 0) (setq unlocked (+ unlocked 1))))
+               (mem-write 32 percentage (if (= *trophy-n* 0) 0 (floor (* unlocked 100) *trophy-n*)))
+               cell_ok)))))
+
+(defhle "sceNpTrophy" "sceNpTrophyGetGameDetails" ((context u32) (handle u32) (details u32))
+  (call-hle "sceNpTrophy" "sceNpTrophyGetGameInfo" cpu context handle details 0))
+
+(defhle "sceNpTrophy" "sceNpTrophyGetTrophyDetails" ((context u32) (handle u32) (trophy-id u32) (details u32))
+  (call-hle "sceNpTrophy" "sceNpTrophyGetTrophyInfo" cpu context handle trophy-id details 0))
+
+(defhle "sceNpTrophy" "sceNpTrophyGetUserInfo" ((context u32) (handle u32) (info u32))
+  (let ((e (trophy-check context handle)))
+    (cond ((/= e cell_ok) e)
+          ((= info 0) sce_np_trophy_error_invalid_argument)
+          (t (guest-fill info 32 0) cell_ok))))
+
+(defhle "sceNpTrophy" "sceNpTrophyGetLatestTrophies" ((context u32) (handle u32) (list u32) (num u32))
+  (let ((e (trophy-check context handle)))
+    (cond ((/= e cell_ok) e)
+          ((or (= list 0) (= num 0)) sce_np_trophy_error_invalid_argument)
+          (t (mem-write 32 num 0) cell_ok))))
+
+(defhle "sceNpTrophy" "sceNpTrophyNetworkSync" ((context u32) (handle u32) (options u64))
+  (declare (ignorable options))
+  (trophy-check context handle))
+
 (defhle-todo "sceNpTrophy"
-  "sceNpTrophyGetGameProgress" "sceNpTrophySetSoundLevel"
-  "sceNpTrophyGetGameDetails" "sceNpTrophyGetLatestTrophies"
-  "sceNpTrophyGetUserInfo" "sceNpTrophyGetTrophyIcon" "sceNpTrophyGetTrophyDetails"
-  "sceNpTrophyGetGameIcon" "sceNpTrophyNetworkSync")
+  "sceNpTrophyGetTrophyIcon" "sceNpTrophyGetGameIcon")

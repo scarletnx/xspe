@@ -233,10 +233,15 @@
            (mem-write 8 status cell_sysutil_bgmplayback_status_stop)
            cell_ok)))
 
-;; cellSysCache: game.lisp; cellSaveData: savedata.lisp; cellAudioOut: avconf.lisp; cellMsgDialog: msgdlg.lisp; cellOskDialog: osk.lisp
-(defhle-todo "cellSysutil"
-  "cellSysutilEnableBgmPlaybackEx" "cellSysutilDisableBgmPlaybackEx"
-  "cellSysutilSetBgmPlaybackExtraParam")
+;; BGM Ex variants ([RPCS3] Modules/cellSysutil.cpp, [CHONKYPS3], facts only).
+(defhle "cellSysutil" "cellSysutilEnableBgmPlaybackEx" ((param u32))
+  (if (= param 0) cell_sysutil_bgmplayback_ex_error_param (progn (setq *sysutil-bgm-enabled* 1) cell_ok)))
+
+(defhle "cellSysutil" "cellSysutilDisableBgmPlaybackEx" ((param u32))
+  (if (= param 0) cell_sysutil_bgmplayback_ex_error_param (progn (setq *sysutil-bgm-enabled* 0) cell_ok)))
+
+(defhle "cellSysutil" "cellSysutilSetBgmPlaybackExtraParam" ((param u32))
+  (if (= param 0) cell_sysutil_bgmplayback_ex_error_param cell_ok))
 
 ;;; ---- cellSysmodule: track loaded module IDs in HLE (mle runs libsysmodule.sprx) ------------
 
@@ -266,3 +271,41 @@
       cell_sysmodule_error_unloaded))
 (defhle "cellSysmodule" "cellSysmoduleIsLoaded" ((id u16))
   (if (sysmod-loaded-p id) cell_sysmodule_loaded cell_sysmodule_error_unloaded))
+
+;; Additional cellSysmodule exports ([RPCS3] Modules/cellSysmodule.cpp, [CHONKYPS3], facts only).
+(defhle "cellSysmodule" "cellSysmoduleLoadModuleInternal" ((id u32))
+  (sysmod-set-loaded (ldb (byte 16 0) id) 1)
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleUnloadModuleInternal" ((id u32))
+  (let ((k (ldb (byte 16 0) id)))
+    (if (sysmod-loaded-p k) (progn (sysmod-set-loaded k 0) cell_ok) cell_sysmodule_error_unloaded)))
+(defhle "cellSysmodule" "cellSysmoduleLoadModuleEx" ((id u16) (flag u32) (opt u32))
+  (declare (ignorable flag opt))
+  (sysmod-set-loaded id 1)
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleUnloadModuleEx" ((id u16) (flag u32) (opt u32))
+  (declare (ignorable flag opt))
+  (if (sysmod-loaded-p id) (progn (sysmod-set-loaded id 0) cell_ok) cell_sysmodule_error_unloaded))
+(defhle "cellSysmodule" "cellSysmoduleIsLoadedEx" ((id u16))
+  (if (sysmod-loaded-p id) cell_sysmodule_loaded cell_sysmodule_error_unloaded))
+(defhle "cellSysmodule" "cellSysmoduleLoadModuleFile" ((path u32) (opt u32))
+  (declare (ignorable opt))
+  (if (= path 0) cell_einval cell_ok))
+(defhle "cellSysmodule" "cellSysmoduleUnloadModuleFile" ((id u32))
+  (declare (ignorable id))
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleGetImagesize" ((id u16))
+  (declare (ignorable id))
+  0)
+(defhle "cellSysmodule" "cellSysmoduleFetchImage" ((id u16) (buf u32))
+  (declare (ignorable id buf))
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleSetMemcontainer" ((cid u32))
+  (declare (ignorable cid))
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleSetDebugmode" ((mode u32))
+  (declare (ignorable mode))
+  cell_ok)
+(defhle "cellSysmodule" "cellSysmoduleSetInternalmode" ((mode u32))
+  (declare (ignorable mode))
+  cell_ok)

@@ -110,3 +110,40 @@
   (cond ((= *mouse-max-connect* 0) cell_mouse_error_uninitialized)
         ((or (>= port cell_max_mice) (= data 0)) cell_mouse_error_invalid_parameter)
         (t cell_mouse_error_no_device)))
+
+;; Remaining cellKb & cellMouse exports with no device connected
+;; ([RPCS3] Modules/cellKb.cpp, Modules/cellMouse.cpp, [CHONKYPS3], facts only).
+(defhle "sys_io" "cellKbSetLEDStatus" ((port u32) (led u8))
+  (cond ((= *kb-max-connect* 0) cell_kb_error_uninitialized)
+        ((>= port cell_kb_max_keyboards) cell_kb_error_invalid_parameter)
+        (t cell_kb_error_no_device)))
+
+(defhle "sys_io" "cellKbCnvRawCode" ((arrange u32) (mkey u32) (led u32) (rawcode u16))
+  (:returns u16)
+  (declare (ignorable arrange mkey led rawcode))
+  0)
+
+(defhle "sys_io" "cellMouseGetData" ((port u32) (data u32))
+  (cond ((= *mouse-max-connect* 0) cell_mouse_error_uninitialized)
+        ((or (>= port cell_max_mice) (= data 0)) cell_mouse_error_invalid_parameter)
+        (t cell_mouse_error_no_device)))
+
+(defhle "sys_io" "cellMouseGetRawData" ((port u32) (data u32))
+  (cond ((= *mouse-max-connect* 0) cell_mouse_error_uninitialized)
+        ((or (>= port cell_max_mice) (= data 0)) cell_mouse_error_invalid_parameter)
+        (t cell_mouse_error_no_device)))
+
+(defhle "sys_io" "cellMouseInfoTabletMode" ((port u32) (info u32))
+  (cond ((= *mouse-max-connect* 0) cell_mouse_error_uninitialized)
+        ((or (>= port cell_max_mice) (= info 0)) cell_mouse_error_invalid_parameter)
+        (t (mem-write 32 info 0) (mem-write 32 (+ info 4) 1) cell_ok)))
+
+(defhle "sys_io" "cellMouseSetTabletMode" ((port u32) (mode u32))
+  (cond ((= *mouse-max-connect* 0) cell_mouse_error_uninitialized)
+        ((>= port cell_max_mice) cell_mouse_error_invalid_parameter)
+        (t cell_mouse_error_no_device)))
+
+(defhle "sys_io" "cellMouseGetTabletDataList" ((port u32) (data u32))
+  (cond ((= *mouse-max-connect* 0) cell_mouse_error_uninitialized)
+        ((or (>= port cell_max_mice) (= data 0)) cell_mouse_error_invalid_parameter)
+        (t cell_mouse_error_no_device)))

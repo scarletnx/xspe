@@ -188,8 +188,11 @@
 (defparameter *sd-ret-lr* 0)
 (defparameter *sd-ret-thunk* 0)       ; the thunk of the function that started the operation
 
+(declaim (type (unsigned-byte 8) *sd-overlay*))
+(defparameter *sd-overlay* 0)
+
 (defun savedata-reset ()
-  (setq *sd-ctx* 0 *sd-stage* sd-stage-idle *sd-entry-count* 0))
+  (setq *sd-ctx* 0 *sd-stage* sd-stage-idle *sd-entry-count* 0 *sd-overlay* 0))
 
 (defun sd (offset)
   (declare (type (unsigned-byte 32) offset))
@@ -1005,8 +1008,17 @@
   :user-name "cellSaveDataUserListDelete" :module "cellSaveData"
   :set-list set-list :set-buf set-buf :func-list func-list :func-done func-done :userdata userdata)
 
+(defhle "cellSysutil" "cellSaveDataEnableOverlay" ((enable s32))
+  (setq *sd-overlay* (if (/= enable 0) 1 0))
+  cell_ok)
+
+(defhle "cellSysutil" "cellSaveDataGetEnableOverlay" ((enable u32))
+  (if (= enable 0)
+      cell_savedata_error_param
+      (progn (mem-write 32 enable *sd-overlay*) cell_ok)))
+
 (defhle-todo "cellSysutil"
-  "cellSaveDataDelete2" "cellSaveDataDelete" "cellSaveDataEnableOverlay" "cellSaveDataGetEnableOverlay")
+  "cellSaveDataDelete2" "cellSaveDataDelete")
 
 (defhle-todo "cellSaveData"
   "cellSaveDataUserGetListItem" "cellSaveDataGetListItem"

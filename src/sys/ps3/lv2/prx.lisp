@@ -595,6 +595,58 @@
 (deflv2 480 "_sys_prx_load_module" ((path u32) (flags u64) (opt u32))
   (prx-load-module cpu path flags))
 
+(defun prx-load-module-by-fd (cpu fd offset flags)
+  "load a PRX module from an open sys_fs descriptor FD at OFFSET -> module id or error"
+  (declare (type ppu cpu) (type (unsigned-byte 32) fd) (type (unsigned-byte 64) offset flags))
+  (unless (= flags 0) (return-from prx-load-module-by-fd cell_einval))
+  (let ((slot prx-max))
+    (declare (type (unsigned-byte 32) slot))
+    (dotimes (i prx-max)
+      (when (and (= slot prx-max) (= (aref *prx-state* i) prx-free)) (setq slot i)))
+    (when (= slot prx-max) (return-from prx-load-module-by-fd cell_enomem))
+    (let* ((w (prx-scratch))
+           (e1 (call-lv2 "sys_fs_lseek" cpu fd 0 cell_fs_seek_end (+ w 8)))
+           (fsize (if (= e1 cell_ok) (mem-read 64 (+ w 8)) 0)))
+      (declare (type (unsigned-byte 32) w e1) (type (unsigned-byte 64) fsize))
+      (when (/= e1 cell_ok) (return-from prx-load-module-by-fd e1))
+      (when (or (>= offset fsize) (> (- fsize offset) #x10000000))
+        (return-from prx-load-module-by-fd cell_einval))
+      (let* ((size (wrap 32 (- fsize offset)))
+             (mark lib::*stage-top*)
+             (buf (lib:stage-alloc size))
+             (got 0))
+        (declare (type (unsigned-byte 32) size buf) (type (unsigned-byte 64) got))
+        (when (= buf 0) (setq lib::*stage-top* mark) (return-from prx-load-module-by-fd cell_enomem))
+        (call-lv2 "sys_fs_lseek" cpu fd (sext 64 offset) cell_fs_seek_set (+ w 8))
+        (loop while (< got size) do
+          (let ((r (call-lv2 "sys_fs_read" cpu fd (wrap 32 (+ buf got)) (- size got) (+ w 8))))
+            (when (or (/= r cell_ok) (= (mem-read 64 (+ w 8)) 0)) (return nil))
+            (setq got (+ got (mem-read 64 (+ w 8))))))
+        (let ((res (if (< got size) cell_eio (prx-load-image buf size slot))))
+          (setq lib::*stage-top* mark)
+          (cond ((/= res cell_ok) (prx-free-slot slot) res)
+                (t (setf (aref *prx-state* slot) prx-loaded) (prx-id slot))))))))
+
+(deflv2 463 "_sys_prx_load_module_by_fd" ((fd u32) (offset u64) (flags u64) (opt u32))
+  (prx-load-module-by-fd cpu fd offset flags))
+
+(deflv2 464 "_sys_prx_load_module_on_memcontainer_by_fd"
+    ((fd u32) (offset u64) (mem-ct u32) (flags u64) (opt u32))
+  (prx-load-module-by-fd cpu fd offset flags))
+
+(deflv2 467 "sys_prx_get_ppu_guid" ((id u32))
+  (:returns u64)
+  (if (= (prx-slot id) prx-max) (wrap 64 (sext 32 cell_esrch)) 0))
+
+(deflv2 470 "sys_npdrm_check_ekc" ((a1 u64) (a2 u64)) cell_ok)
+(deflv2 471 "sys_npdrm_regist_ekc" ((a1 u64) (a2 u64)) cell_ok)
+
+(deflv2 488 "_sys_prx_link_library" () cell_ok)
+(deflv2 489 "_sys_prx_unlink_library" () cell_ok)
+(deflv2 490 "_sys_prx_query_library" () cell_ok)
+(deflv2 498 "_sys_prx_start" () cell_ok)
+(deflv2 499 "_sys_prx_stop" () cell_ok)
+
 (deflv2 497 "_sys_prx_load_module_on_memcontainer" ((path u32) (mem-ct u32) (flags u64) (opt u32))
   (prx-load-module cpu path flags))
 
@@ -1010,14 +1062,52 @@
 (defhle "sysPrxForUser" "sys_prx_load_module" ((path u32) (flags u64) (opt u32))
   (call-lv2 "_sys_prx_load_module" cpu path flags opt))
 
+(defhle "sysPrxForUser" "sys_prx_load_module_on_memcontainer" ((path u32) (mem-ct u32) (flags u64) (opt u32))
+  (call-lv2 "_sys_prx_load_module_on_memcontainer" cpu path mem-ct flags opt))
+
+(defhle "sysPrxForUser" "sys_prx_load_module_list" ((count u32) (list u32) (flags u64) (opt u32) (ids u32))
+  (call-lv2 "_sys_prx_load_module_list" cpu count list flags opt ids))
+
+(defhle "sysPrxForUser" "sys_prx_load_module_list_on_memcontainer"
+    ((count u32) (list u32) (mem-ct u32) (flags u64) (opt u32) (ids u32))
+  (call-lv2 "_sys_prx_load_module_list_on_memcontainer" cpu count list mem-ct flags opt ids))
+
+(defhle "sysPrxForUser" "sys_prx_load_module_by_fd" ((fd u32) (offset u64) (flags u64) (opt u32))
+  (call-lv2 "_sys_prx_load_module_by_fd" cpu fd offset flags opt))
+
+(defhle "sysPrxForUser" "sys_prx_load_module_on_memcontainer_by_fd"
+    ((fd u32) (offset u64) (mem-ct u32) (flags u64) (opt u32))
+  (call-lv2 "_sys_prx_load_module_on_memcontainer_by_fd" cpu fd offset mem-ct flags opt))
+
 (defhle "sysPrxForUser" "sys_prx_unload_module" ((id u32) (flags u64) (opt u32))
   (call-lv2 "_sys_prx_unload_module" cpu id flags opt))
 
 (defhle "sysPrxForUser" "sys_prx_register_library" ((library u32))
   (call-lv2 "_sys_prx_register_library" cpu library))
 
+(defhle "sysPrxForUser" "sys_prx_unregister_library" ((library u32))
+  (call-lv2 "_sys_prx_unregister_library" cpu library))
+
 (defhle "sysPrxForUser" "sys_prx_get_module_list" ((flags u64) (pinfo u32))
   (call-lv2 "_sys_prx_get_module_list" cpu (logior flags 2) pinfo))
+
+(defhle "sysPrxForUser" "sys_prx_get_module_id_by_address" ((addr u32))
+  (call-lv2 "_sys_prx_get_module_id_by_address" cpu addr))
+
+(defhle "sysPrxForUser" "sys_prx_get_module_id_by_name" ((name u32) (flags u64) (opt u32))
+  (call-lv2 "_sys_prx_get_module_id_by_name" cpu name flags opt))
+
+(defhle "sysPrxForUser" "sys_prx_get_module_info" ((id u32) (flags u64) (info u32))
+  (if (= info 0)
+      cell_efault
+      (let ((opt (prx-scratch)))
+        (mem-write 64 opt #x10)
+        (mem-write 32 (+ opt 8) info)
+        (mem-write 32 (+ opt 12) 0)
+        (call-lv2 "_sys_prx_get_module_info" cpu id flags opt))))
+
+(defhle "sysPrxForUser" "sys_prx_get_my_module_id" ()
+  (call-lv2 "_sys_prx_get_module_id_by_address" cpu (wrap 32 (ppu-lr cpu))))
 
 ;; Called again through its thunk when module_start returns, its result in r3.
 (defhle "sysPrxForUser" "sys_prx_start_module"

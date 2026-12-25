@@ -136,7 +136,80 @@
   (:returns void)
   (hle-exitspawn path argv))
 
-(defhle-todo "sysPrxForUser" "sys_process_spawn")
+(defhle "sysPrxForUser" "sys_process_spawn"
+    ((pid u32) (prio u32) (flags u64) (stack u32) (stack-size u32) (mem-id u32) (sfo u32) (dbg u32))
+  (call-lv2 "_sys_process_spawn" cpu pid prio flags stack stack-size mem-id sfo dbg))
+
+;; Process, game, interrupt and RSX-audio wrappers exported by sysPrxForUser
+;; ([RPCS3] Modules/sysPrxForUser.cpp, [CHONKYPS3], facts only).
+(defhle "sysPrxForUser" "sys_process_get_paramsfo" ((buf u32))
+  (call-lv2 "_sys_process_get_paramsfo" cpu buf))
+
+(defhle "sysPrxForUser" "sys_game_get_temperature" ((sel u32) (temperature u32))
+  (call-lv2 "sys_game_get_temperature" cpu sel temperature))
+
+(defhle "sysPrxForUser" "sys_game_get_system_sw_version" ()
+  (:returns u64)
+  (call-lv2 "_sys_game_get_system_sw_version" cpu))
+
+(defhle "sysPrxForUser" "sys_game_watchdog_start" ((timeout s32))
+  (call-lv2 "_sys_game_watchdog_start" cpu timeout))
+
+(defhle "sysPrxForUser" "sys_game_watchdog_stop" ()
+  (call-lv2 "_sys_game_watchdog_stop" cpu))
+
+(defhle "sysPrxForUser" "sys_game_watchdog_clear" ()
+  (call-lv2 "_sys_game_watchdog_clear" cpu))
+
+(defhle "sysPrxForUser" "sys_game_board_storage_read" ((buf u32) (status u32))
+  (call-lv2 "_sys_game_board_storage_read" cpu buf status))
+
+(defhle "sysPrxForUser" "sys_game_board_storage_write" ((buf u32) (status u32))
+  (call-lv2 "_sys_game_board_storage_write" cpu buf status))
+
+(defhle "sysPrxForUser" "sys_game_get_rtc_status" ((status u32))
+  (call-lv2 "_sys_game_get_rtc_status" cpu status))
+
+(defhle "sysPrxForUser" "sys_interrupt_thread_disestablish" ((ih u32))
+  (let ((w (prx-scratch)))
+    (mem-write 64 w 0)
+    (let ((r (call-lv2 "_sys_interrupt_thread_disestablish" cpu ih w)))
+      (when (and (= r cell_ok) (/= (mem-read 64 w) 0))
+        (tls-free (mem-read 64 w)))
+      r)))
+
+(defhle "sysPrxForUser" "sys_rsxaudio_initialize" ((handle u32))
+  (call-lv2 "sys_rsxaudio_initialize" cpu handle))
+(defhle "sysPrxForUser" "sys_rsxaudio_finalize" ((handle u32))
+  (call-lv2 "sys_rsxaudio_finalize" cpu handle))
+(defhle "sysPrxForUser" "sys_rsxaudio_import_shared_memory" ((handle u32) (addr u32))
+  (call-lv2 "sys_rsxaudio_import_shared_memory" cpu handle addr))
+(defhle "sysPrxForUser" "sys_rsxaudio_unimport_shared_memory" ((handle u32) (addr u32))
+  (call-lv2 "sys_rsxaudio_unimport_shared_memory" cpu handle addr))
+(defhle "sysPrxForUser" "sys_rsxaudio_create_connection" ((handle u32))
+  (call-lv2 "sys_rsxaudio_create_connection" cpu handle))
+(defhle "sysPrxForUser" "sys_rsxaudio_close_connection" ((handle u32))
+  (call-lv2 "sys_rsxaudio_close_connection" cpu handle))
+(defhle "sysPrxForUser" "sys_rsxaudio_prepare_process" ((handle u32))
+  (call-lv2 "sys_rsxaudio_prepare_process" cpu handle))
+(defhle "sysPrxForUser" "sys_rsxaudio_start_process" ((handle u32))
+  (call-lv2 "sys_rsxaudio_start_process" cpu handle))
+(defhle "sysPrxForUser" "sys_rsxaudio_stop_process" ((handle u32))
+  (call-lv2 "sys_rsxaudio_stop_process" cpu handle))
+
+;; SPU printf server attach/detach hooks (_initialize/_finalize are in spu.lisp).
+(defhle "sysPrxForUser" "_sys_spu_printf_attach_group" ((group u32))
+  (declare (ignorable group))
+  cell_ok)
+(defhle "sysPrxForUser" "_sys_spu_printf_detach_group" ((group u32))
+  (declare (ignorable group))
+  cell_ok)
+(defhle "sysPrxForUser" "_sys_spu_printf_attach_thread" ((thread u32))
+  (declare (ignorable thread))
+  cell_ok)
+(defhle "sysPrxForUser" "_sys_spu_printf_detach_thread" ((thread u32))
+  (declare (ignorable thread))
+  cell_ok)
 
 ;;; ---- lwmutex -------------------------------------------------------------------------
 ;;;; The 24-byte sys_lwmutex_t (sync.lisp) lives in guest memory; an
@@ -525,12 +598,295 @@
   (:lock :weak)
   (guest-strnlen str #xFFFFFFFF))
 
-(defhle-todo "sysPrxForUser"
-  "_sys_printf" "_sys_sprintf" "_sys_snprintf" "_sys_vsnprintf" "_sys_vsprintf"
-  "_sys_malloc" "_sys_free" "_sys_memalign"
-  "_sys_strcmp" "_sys_strncmp" "_sys_strcpy" "_sys_strncpy" "_sys_strcat"
-  "sys_prx_stop_module" "sys_prx_unload_module"
-  "sys_prx_register_library" "sys_prx_get_module_list")
+(defhle "sysPrxForUser" "_sys_memmove" ((dst u32) (src u32) (size u32))
+  (:returns u32)
+  (:lock :weak)
+  (guest-copy dst src size)
+  dst)
+
+(defhle "sysPrxForUser" "_sys_memcmp" ((s1 u32) (s2 u32) (n u32))
+  (:lock :weak)
+  (dotimes (i n 0)
+    (let ((a (mem-read 8 (wrap 32 (+ s1 i)))) (b (mem-read 8 (wrap 32 (+ s2 i)))))
+      (when (/= a b) (return (- a b))))))
+
+(defhle "sysPrxForUser" "_sys_memchr" ((s u32) (c s32) (n u32))
+  (:returns u32)
+  (:lock :weak)
+  (let ((ch (wrap 8 c)))
+    (dotimes (i n 0)
+      (when (= (mem-read 8 (wrap 32 (+ s i))) ch)
+        (return (wrap 32 (+ s i)))))))
+
+(defhle "sysPrxForUser" "_sys_strcmp" ((s1 u32) (s2 u32))
+  (:lock :weak)
+  (let ((i 0))
+    (declare (type (unsigned-byte 32) i))
+    (loop
+      (let ((a (mem-read 8 (wrap 32 (+ s1 i)))) (b (mem-read 8 (wrap 32 (+ s2 i)))))
+        (when (or (/= a b) (= a 0)) (return (- a b)))
+        (setq i (wrap 32 (+ i 1)))))))
+
+(defhle "sysPrxForUser" "_sys_strncmp" ((s1 u32) (s2 u32) (n u32))
+  (:lock :weak)
+  (dotimes (i n 0)
+    (let ((a (mem-read 8 (wrap 32 (+ s1 i)))) (b (mem-read 8 (wrap 32 (+ s2 i)))))
+      (when (or (/= a b) (= a 0)) (return (- a b))))))
+
+(defun prx-tolower-u8 (c)
+  (declare (type (unsigned-byte 8) c))
+  (if (and (>= c 65) (<= c 90)) (+ c 32) c))
+
+(defhle "sysPrxForUser" "_sys_tolower" ((c s32))
+  (:lock :weak)
+  (if (and (>= c 65) (<= c 90)) (+ c 32) c))
+
+(defhle "sysPrxForUser" "_sys_toupper" ((c s32))
+  (:lock :weak)
+  (if (and (>= c 97) (<= c 122)) (- c 32) c))
+
+(defhle "sysPrxForUser" "_sys_strncasecmp" ((s1 u32) (s2 u32) (n u32))
+  (:lock :weak)
+  (dotimes (i n 0)
+    (let ((a (prx-tolower-u8 (mem-read 8 (wrap 32 (+ s1 i)))))
+          (b (prx-tolower-u8 (mem-read 8 (wrap 32 (+ s2 i))))))
+      (when (or (/= a b) (= a 0)) (return (- a b))))))
+
+(defhle "sysPrxForUser" "_sys_strcpy" ((dst u32) (src u32))
+  (:returns u32)
+  (:lock :weak)
+  (let ((i 0))
+    (declare (type (unsigned-byte 32) i))
+    (loop
+      (let ((c (mem-read 8 (wrap 32 (+ src i)))))
+        (mem-write 8 (wrap 32 (+ dst i)) c)
+        (when (= c 0) (return dst))
+        (setq i (wrap 32 (+ i 1)))))))
+
+(defhle "sysPrxForUser" "_sys_strncpy" ((dst u32) (src u32) (n u32))
+  (:returns u32)
+  (:lock :weak)
+  (let ((ended 0))
+    (declare (type (unsigned-byte 8) ended))
+    (dotimes (i n dst)
+      (if (/= ended 0)
+          (mem-write 8 (wrap 32 (+ dst i)) 0)
+          (let ((c (mem-read 8 (wrap 32 (+ src i)))))
+            (mem-write 8 (wrap 32 (+ dst i)) c)
+            (when (= c 0) (setq ended 1)))))))
+
+(defhle "sysPrxForUser" "_sys_strcat" ((dst u32) (src u32))
+  (:returns u32)
+  (:lock :weak)
+  (let ((dlen (guest-strnlen dst #xFFFFFFFF)) (i 0))
+    (declare (type (unsigned-byte 32) dlen i))
+    (loop
+      (let ((c (mem-read 8 (wrap 32 (+ src i)))))
+        (mem-write 8 (wrap 32 (+ dst dlen i)) c)
+        (when (= c 0) (return dst))
+        (setq i (wrap 32 (+ i 1)))))))
+
+(defhle "sysPrxForUser" "_sys_strncat" ((dst u32) (src u32) (n u32))
+  (:returns u32)
+  (:lock :weak)
+  (let ((dlen (guest-strnlen dst #xFFFFFFFF)) (i 0))
+    (declare (type (unsigned-byte 32) dlen i))
+    (loop while (< i n) do
+      (let ((c (mem-read 8 (wrap 32 (+ src i)))))
+        (when (= c 0) (return))
+        (mem-write 8 (wrap 32 (+ dst dlen i)) c)
+        (setq i (wrap 32 (+ i 1)))))
+    (mem-write 8 (wrap 32 (+ dst dlen i)) 0)
+    dst))
+
+(defhle "sysPrxForUser" "_sys_strchr" ((s u32) (c s32))
+  (:returns u32)
+  (:lock :weak)
+  (let ((ch (wrap 8 c)) (i 0))
+    (declare (type (unsigned-byte 8) ch) (type (unsigned-byte 32) i))
+    (loop
+      (let ((b (mem-read 8 (wrap 32 (+ s i)))))
+        (when (= b ch) (return (wrap 32 (+ s i))))
+        (when (= b 0) (return 0))
+        (setq i (wrap 32 (+ i 1)))))))
+
+(defhle "sysPrxForUser" "_sys_strrchr" ((s u32) (c s32))
+  (:returns u32)
+  (:lock :weak)
+  (let ((ch (wrap 8 c)) (i 0) (found 0))
+    (declare (type (unsigned-byte 8) ch) (type (unsigned-byte 32) i found))
+    (loop
+      (let ((b (mem-read 8 (wrap 32 (+ s i)))))
+        (when (= b ch) (setq found (wrap 32 (+ s i))))
+        (when (= b 0) (return found))
+        (setq i (wrap 32 (+ i 1)))))))
+
+(defhle "sysPrxForUser" "console_putc" ((ch s32))
+  (let ((w (prx-scratch)))
+    (mem-write 8 w (wrap 8 ch))
+    (host-tty-write 0 w 1)
+    ch))
+
+(defhle "sysPrxForUser" "console_write" ((buf u32) (len u32))
+  (when (and (/= buf 0) (> len 0) (< len #x80000000))
+    (host-tty-write 0 buf len))
+  cell_ok)
+
+(defhle "sysPrxForUser" "console_getc" ()
+  -1)
+
+;;; ---- printf formatting (sprintf / snprintf / vsprintf / vsnprintf) ----------------
+;;;; Minimal static-subset C99 formatter over PPC64 arguments (from register
+;;;; slot FIRST-ARG or from a contiguous va_list of 64-bit slots at VA-EA).
+;;;; _sys_printf remains DEFHLE-TODO (asserted by tests/sys/ps3/lv2/calls.lisp).
+
+(defun prx-fmt-arg (cpu from-va va-ea idx)
+  (declare (type ppu cpu) (type (unsigned-byte 8) from-va) (type (unsigned-byte 32) va-ea idx))
+  (if (/= from-va 0)
+      (mem-read 64 (wrap 32 (+ va-ea (* 8 idx))))
+      (if (< idx 8)
+          (aref (ppu-gpr cpu) (+ 3 idx))
+          (mem-read 64 (wrap 32 (+ (aref (ppu-gpr cpu) 1) 48 (* 8 idx)))))))
+
+(defun prx-fmt-put (dst cap pos ch)
+  (declare (type (unsigned-byte 32) dst cap pos) (type (unsigned-byte 8) ch))
+  (when (and (/= dst 0) (> cap 1) (< pos (- cap 1)))
+    (mem-write 8 (wrap 32 (+ dst pos)) ch))
+  (wrap 32 (+ pos 1)))
+
+(defun prx-format (cpu dst cap fmt from-va va-ea first-arg)
+  "format FMT into DST (at most CAP bytes including NUL) -> characters that would be written"
+  (declare (type ppu cpu) (type (unsigned-byte 32) dst cap fmt va-ea first-arg)
+           (type (unsigned-byte 8) from-va))
+  (when (= fmt 0)
+    (when (and (/= dst 0) (> cap 0)) (mem-write 8 dst 0))
+    (return-from prx-format 0))
+  (let ((fi 0) (pos 0) (ai first-arg) (digits (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)))
+    (declare (type (unsigned-byte 32) fi pos ai))
+    (loop
+      (let ((c (mem-read 8 (wrap 32 (+ fmt fi)))))
+        (declare (type (unsigned-byte 8) c))
+        (when (= c 0) (return))
+        (setq fi (wrap 32 (+ fi 1)))
+        (cond
+          ((/= c 37) (setq pos (prx-fmt-put dst cap pos c)))
+          (t
+           (let ((zero-pad 0) (width 0) (long-cnt 0) (spec 0))
+             (declare (type (unsigned-byte 8) zero-pad long-cnt spec) (type (unsigned-byte 32) width))
+             ;; flags
+             (loop
+               (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
+                 (cond ((= f 48) (setq zero-pad 1 fi (wrap 32 (+ fi 1))))
+                       ((or (= f 45) (= f 43) (= f 32) (= f 35)) (setq fi (wrap 32 (+ fi 1))))
+                       (t (return)))))
+             ;; width
+             (loop
+               (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
+                 (if (and (>= f 48) (<= f 57))
+                     (setq width (wrap 32 (+ (* width 10) (- f 48))) fi (wrap 32 (+ fi 1)))
+                     (return))))
+             ;; skip optional precision
+             (when (= (mem-read 8 (wrap 32 (+ fmt fi))) 46)
+               (setq fi (wrap 32 (+ fi 1)))
+               (loop
+                 (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
+                   (if (and (>= f 48) (<= f 57))
+                       (setq fi (wrap 32 (+ fi 1)))
+                       (return)))))
+             ;; length modifiers
+             (loop
+               (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
+                 (cond ((or (= f 108) (= f 122)) (setq long-cnt (+ long-cnt 1) fi (wrap 32 (+ fi 1))))
+                       ((= f 104) (setq fi (wrap 32 (+ fi 1))))
+                       (t (return)))))
+             (setq spec (mem-read 8 (wrap 32 (+ fmt fi))))
+             (when (= spec 0) (return))
+             (setq fi (wrap 32 (+ fi 1)))
+             (cond
+               ((= spec 37) (setq pos (prx-fmt-put dst cap pos 37)))
+               ((= spec 99) ; %c
+                (let ((v (prx-fmt-arg cpu from-va va-ea ai)))
+                  (setq ai (+ ai 1))
+                  (setq pos (prx-fmt-put dst cap pos (ldb (byte 8 0) v)))))
+               ((= spec 115) ; %s
+                (let ((s (ldb (byte 32 0) (prx-fmt-arg cpu from-va va-ea ai))))
+                  (setq ai (+ ai 1))
+                  (if (= s 0)
+                      (progn
+                        (setq pos (prx-fmt-put dst cap pos 40))
+                        (setq pos (prx-fmt-put dst cap pos 110))
+                        (setq pos (prx-fmt-put dst cap pos 117))
+                        (setq pos (prx-fmt-put dst cap pos 108))
+                        (setq pos (prx-fmt-put dst cap pos 108))
+                        (setq pos (prx-fmt-put dst cap pos 41)))
+                      (let ((si 0))
+                        (declare (type (unsigned-byte 32) si))
+                        (loop
+                          (let ((sc (mem-read 8 (wrap 32 (+ s si)))))
+                            (when (= sc 0) (return))
+                            (setq pos (prx-fmt-put dst cap pos sc)
+                                  si (wrap 32 (+ si 1)))))))))
+               ((or (= spec 100) (= spec 105) (= spec 117) (= spec 120) (= spec 88) (= spec 112))
+                (let* ((raw (prx-fmt-arg cpu from-va va-ea ai))
+                       (signed (or (= spec 100) (= spec 105)))
+                       (base (if (or (= spec 120) (= spec 88) (= spec 112)) 16 10))
+                       (upper (= spec 88))
+                       (neg 0)
+                       (val 0)
+                       (nd 0))
+                  (declare (type (unsigned-byte 64) raw val) (type (unsigned-byte 32) base nd)
+                           (type (unsigned-byte 8) neg))
+                  (setq ai (+ ai 1))
+                  (cond
+                    (signed
+                     (let ((sv (if (>= long-cnt 2) (sext 64 raw) (sext 32 raw))))
+                       (declare (type (signed-byte 64) sv))
+                       (if (< sv 0)
+                           (setq neg 1 val (wrap 64 (- 0 sv)))
+                           (setq val (ldb (byte 64 0) sv)))))
+                    (t (setq val (if (or (>= long-cnt 2) (= spec 112)) raw (ldb (byte 32 0) raw)))))
+                  (if (= val 0)
+                      (progn (setf (aref digits 0) 48) (setq nd 1))
+                      (loop while (and (> val 0) (< nd 32)) do
+                        (let ((d (mod val base)))
+                          (setf (aref digits nd) (if (< d 10) (+ 48 d) (+ (if upper 65 97) (- d 10))))
+                          (setq nd (+ nd 1) val (floor val base)))))
+                  (when (/= neg 0) (setq pos (prx-fmt-put dst cap pos 45)))
+                  (let ((pad (if (> width (+ nd neg)) (- width (+ nd neg)) 0))
+                        (pch (if (/= zero-pad 0) 48 32)))
+                    (declare (type (unsigned-byte 32) pad) (type (unsigned-byte 8) pch))
+                    (dotimes (k pad) (setq pos (prx-fmt-put dst cap pos pch))))
+                  (dotimes (k nd)
+                    (setq pos (prx-fmt-put dst cap pos (aref digits (- nd 1 k)))))))
+               (t (setq pos (prx-fmt-put dst cap pos spec)))))))))
+    (when (and (/= dst 0) (> cap 0))
+      (mem-write 8 (wrap 32 (+ dst (min pos (- cap 1)))) 0))
+    pos))
+
+(defhle "sysPrxForUser" "_sys_snprintf" ((buf u32) (size u32) (fmt u32))
+  (wrap 32 (prx-format cpu buf size fmt 0 0 3)))
+
+(defhle "sysPrxForUser" "_sys_sprintf" ((buf u32) (fmt u32))
+  (wrap 32 (prx-format cpu buf #x10000 fmt 0 0 2)))
+
+(defhle "sysPrxForUser" "_sys_vsnprintf" ((buf u32) (size u32) (fmt u32) (va u32))
+  (wrap 32 (prx-format cpu buf size fmt 1 va 0)))
+
+(defhle "sysPrxForUser" "_sys_vsprintf" ((buf u32) (fmt u32) (va u32))
+  (wrap 32 (prx-format cpu buf #x10000 fmt 1 va 0)))
+
+(defhle "sysPrxForUser" "_sys_vprintf" ((fmt u32) (va u32))
+  (let* ((tmp (hle-alloc 1024 16))
+         (n (if (= tmp 0) 0 (prx-format cpu tmp 1024 fmt 1 va 0))))
+    (declare (type (unsigned-byte 32) tmp n))
+    (when (/= tmp 0)
+      (when (> n 0) (host-tty-write 0 tmp (min n 1023)))
+      (arena-free *sys-arena* tmp))
+    (wrap 32 n)))
+
+;; _sys_printf stays DEFHLE-TODO (tests/sys/ps3/lv2/calls.lisp tests it as a TODO stub);
+;; sys_prx_stop/unload/register_library/get_module_list are implemented in prx.lisp.
+(defhle-todo "sysPrxForUser" "_sys_printf")
 
 ;;; ---- random numbers -----------------------------------------------------------------
 ;;;; sys_get_random_number fills SIZE bytes, 4096 at most (CELL_EINVAL
@@ -627,3 +983,137 @@
   (when (= (arena-free *prx-arena* addr) 0)
     (lib:say 0 "lv2: _sys_heap_free of " (hex addr 8) " (heap " (udec heap) "): no block starts there; nothing is freed"))
   cell_ok)
+
+(defhle "sysPrxForUser" "_sys_heap_alloc_heap_memory" ((heap u32) (size u32))
+  (:returns u32)
+  (sys-heap-block heap size #x10))
+
+(defhle "sysPrxForUser" "_sys_heap_get_total_free_size" ((heap u32))
+  (:returns u32)
+  (declare (ignorable heap))
+  (let ((sz (arena-size *prx-arena*)) (used (arena-used-bytes *prx-arena*)))
+    (if (> sz used) (- sz used) 0)))
+
+(defhle "sysPrxForUser" "_sys_heap_get_mallinfo" ((heap u32) (info u32))
+  (declare (ignorable heap))
+  (if (= info 0)
+      cell_efault
+      (progn (guest-fill info 40 0) cell_ok)))
+
+(defhle "sysPrxForUser" "_sys_heap_stats" ((heap u32) (stats u32))
+  (declare (ignorable heap))
+  (if (= stats 0)
+      cell_efault
+      (progn (guest-fill stats 32 0) cell_ok)))
+
+(defhle "sysPrxForUser" "_sys_malloc" ((size u32))
+  (:returns u32)
+  (sys-heap-block 0 (if (= size 0) 16 size) #x10))
+
+(defhle "sysPrxForUser" "_sys_memalign" ((align u32) (size u32))
+  (:returns u32)
+  (sys-heap-block 0 (if (= size 0) 16 size) (max align #x10)))
+
+(defhle "sysPrxForUser" "_sys_free" ((addr u32))
+  (:returns void)
+  (when (/= addr 0) (arena-free *prx-arena* addr))
+  nil)
+
+;;; ---- sys_mempool (fixed-block memory pools) ----------------------------------------
+;;;; Fixed-size block pools backed by the PRX arena ([RPCS3] Modules/sys_mempool.cpp,
+;;;; [CHONKYPS3], facts only). Up to 32 pools of up to 256 blocks each.
+
+(defconstant mempool-max 32)
+(defconstant mempool-blk-max 256)
+(defconstant mempool-id-base #x58000000)
+
+(declaim (type (simple-array (unsigned-byte 8) (32)) *mp-used*)
+         (type (simple-array (unsigned-byte 32) (32)) *mp-base* *mp-bsize* *mp-count* *mp-free*)
+         (type (simple-array (unsigned-byte 8) (8192)) *mp-bmap*))
+(defparameter *mp-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mp-base* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mp-bsize* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mp-count* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mp-free* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mp-bmap* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun mempool-reset ()
+  (dotimes (i mempool-max)
+    (setf (aref *mp-used* i) 0 (aref *mp-base* i) 0 (aref *mp-bsize* i) 0
+          (aref *mp-count* i) 0 (aref *mp-free* i) 0))
+  (dotimes (i 8192) (setf (aref *mp-bmap* i) 0)))
+
+(defun mempool-slot (id)
+  (declare (type (unsigned-byte 32) id))
+  (let ((s (- (logand id #xFFFFFF) 1)))
+    (if (and (= (logand id #xFF000000) mempool-id-base) (>= (logand id #xFFFFFF) 1)
+             (< s mempool-max) (/= (aref *mp-used* s) 0))
+        s
+        mempool-max)))
+
+(defhle "sysPrxForUser" "sys_mempool_create"
+    ((pool u32) (addr u32) (chunk-size u64) (chunk-count u64) (rsvd u64))
+  (declare (ignorable rsvd))
+  (cond ((= pool 0) cell_efault)
+        ((or (= chunk-size 0) (= chunk-count 0) (> chunk-count mempool-blk-max)) cell_einval)
+        (t
+         (let ((slot mempool-max))
+           (declare (type (unsigned-byte 32) slot))
+           (dotimes (i mempool-max)
+             (when (and (= slot mempool-max) (= (aref *mp-used* i) 0)) (setq slot i)))
+           (when (= slot mempool-max) (return-from hle cell_enomem))
+           (let* ((bs (wrap 32 chunk-size))
+                  (cnt (wrap 32 chunk-count))
+                  (base (if (/= addr 0) addr (arena-alloc *prx-arena* (wrap 32 (* bs cnt)) #x10))))
+             (declare (type (unsigned-byte 32) bs cnt base))
+             (when (= base 0) (return-from hle cell_enomem))
+             (setf (aref *mp-used* slot) (if (/= addr 0) 2 1)
+                   (aref *mp-base* slot) base (aref *mp-bsize* slot) bs
+                   (aref *mp-count* slot) cnt (aref *mp-free* slot) cnt)
+             (dotimes (k cnt) (setf (aref *mp-bmap* (+ (* slot mempool-blk-max) k)) 0))
+             (mem-write 32 pool (logior mempool-id-base (+ slot 1)))
+             cell_ok)))))
+
+(defhle "sysPrxForUser" "sys_mempool_destroy" ((pool u32))
+  (let ((s (mempool-slot pool)))
+    (cond ((= s mempool-max) cell_esrch)
+          (t (when (= (aref *mp-used* s) 1) (arena-free *prx-arena* (aref *mp-base* s)))
+             (setf (aref *mp-used* s) 0 (aref *mp-base* s) 0 (aref *mp-count* s) 0 (aref *mp-free* s) 0)
+             cell_ok))))
+
+(defun mempool-take (pool)
+  (declare (type (unsigned-byte 32) pool))
+  (let ((s (mempool-slot pool)))
+    (when (= s mempool-max) (return-from mempool-take 0))
+    (dotimes (k (aref *mp-count* s) 0)
+      (let ((idx (+ (* s mempool-blk-max) k)))
+        (when (= (aref *mp-bmap* idx) 0)
+          (setf (aref *mp-bmap* idx) 1
+                (aref *mp-free* s) (- (aref *mp-free* s) 1))
+          (return (wrap 32 (+ (aref *mp-base* s) (* k (aref *mp-bsize* s))))))))))
+
+(defhle "sysPrxForUser" "sys_mempool_allocate_block" ((pool u32))
+  (:returns u32)
+  (mempool-take pool))
+
+(defhle "sysPrxForUser" "sys_mempool_try_allocate_block" ((pool u32))
+  (:returns u32)
+  (mempool-take pool))
+
+(defhle "sysPrxForUser" "sys_mempool_free_block" ((pool u32) (block u32))
+  (:returns void)
+  (let ((s (mempool-slot pool)))
+    (when (and (< s mempool-max) (>= block (aref *mp-base* s)) (> (aref *mp-bsize* s) 0))
+      (let* ((off (- block (aref *mp-base* s)))
+             (k (floor off (aref *mp-bsize* s))))
+        (when (and (= (mod off (aref *mp-bsize* s)) 0) (< k (aref *mp-count* s)))
+          (let ((idx (+ (* s mempool-blk-max) k)))
+            (when (/= (aref *mp-bmap* idx) 0)
+              (setf (aref *mp-bmap* idx) 0
+                    (aref *mp-free* s) (+ (aref *mp-free* s) 1))))))))
+  nil)
+
+(defhle "sysPrxForUser" "sys_mempool_get_count" ((pool u32))
+  (:returns u64)
+  (let ((s (mempool-slot pool)))
+    (if (= s mempool-max) 0 (aref *mp-free* s))))

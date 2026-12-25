@@ -1044,8 +1044,102 @@
 
 (defhle-todo "sys_fs"
   "cellFsOpendir" "cellFsReaddir" "cellFsClosedir" "cellFsRename" "cellFsRmdir" "cellFsUnlink"
-  "cellFsTruncate" "cellFsFtruncate" "cellFsChmod"
-  "cellFsGetBlockSize" "cellFsFGetBlockSize")
+  "cellFsTruncate" "cellFsFtruncate" "cellFsChmod")
+
+;; Additional sys_fs LV2 syscalls and cellFs wrappers ([RPCS3] lv2/sys_fs.cpp,
+;; Modules/cellFs.cpp, [CHONKYPS3], facts only).
+(deflv2 800 "sys_fs_test" ((arg1 u32) (arg2 u32) (arg3 u32) (arg4 u32) (buf u32) (buf-size u32))
+  (cond ((= arg1 6)
+         (when (and (/= buf 0) (> buf-size 0)) (mem-write 8 buf 0))
+         cell_ok)
+        (t cell_enotsup)))
+
+(deflv2 810 "sys_fs_link" ((from u32) (to u32))
+  (if (or (= from 0) (= to 0)) cell_efault cell_enotsup))
+
+(deflv2 823 "sys_fs_acl_read" ((path u32) (ptr u32))
+  (if (or (= path 0) (= ptr 0)) cell_efault cell_enotsup))
+
+(deflv2 824 "sys_fs_acl_write" ((path u32) (ptr u32))
+  (if (or (= path 0) (= ptr 0)) cell_efault cell_enotsup))
+
+(deflv2 833 "sys_fs_symbolic_link" ((oldpath u32) (newpath u32))
+  (if (or (= oldpath 0) (= newpath 0)) cell_efault cell_enotsup))
+
+(deflv2 836 "sys_fs_newfs" ((dev-name u32) (fs-type u32) (arg3 u32) (arg4 u32))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((or (= dev-name 0) (= fs-type 0)) cell_efault)
+        (t cell_ok)))
+
+(deflv2 843 "sys_fs_get_fs_info_size" ((len u32))
+  (if (= len 0) cell_efault (progn (mem-write 64 len 0) cell_ok)))
+
+(deflv2 844 "sys_fs_get_fs_info" ((info u32) (len u64) (out-len u32))
+  (if (or (= info 0) (= out-len 0)) cell_efault (progn (mem-write 64 out-len 0) cell_ok)))
+
+(deflv2 845 "sys_fs_mapped_allocate" ((fd u32) (size u64) (out u32))
+  (cond ((< (fs-host fd) 0) cell_ebadf)
+        ((= out 0) cell_efault)
+        ((or (= size 0) (/= (mod size #x10000) 0)) cell_einval)
+        (t (let ((a (arena-alloc *user-arena* size #x10000)))
+             (if (= a 0) cell_enomem (progn (mem-write 32 out a) cell_ok))))))
+
+(deflv2 846 "sys_fs_mapped_free" ((fd u32) (addr u32))
+  (cond ((< (fs-host fd) 0) cell_ebadf)
+        ((not (arena-holds *user-arena* addr)) cell_einval)
+        (t (if (= (arena-free *user-arena* addr) 0) cell_einval cell_ok))))
+
+(defhle "sys_fs" "cellFsFdatasync" ((fd u32)) (call-lv2 "sys_fs_fdatasync" cpu fd))
+(defhle "sys_fs" "cellFsAccess" ((path u32) (mode s32)) (call-lv2 "sys_fs_access" cpu path mode))
+(defhle "sys_fs" "cellFsChown" ((path u32) (uid s32) (gid s32)) (call-lv2 "sys_fs_chown" cpu path uid gid))
+(defhle "sys_fs" "cellFsFcntl" ((fd u32) (op u32) (arg u32) (size u32))
+  (call-lv2 "sys_fs_fcntl" cpu fd op arg size))
+(defhle "sys_fs" "cellFsLink" ((from u32) (to u32)) (call-lv2 "sys_fs_link" cpu from to))
+(defhle "sys_fs" "cellFsSymbolicLink" ((oldpath u32) (newpath u32))
+  (call-lv2 "sys_fs_symbolic_link" cpu oldpath newpath))
+(defhle "sys_fs" "cellFsAclRead" ((path u32) (ptr u32)) (call-lv2 "sys_fs_acl_read" cpu path ptr))
+(defhle "sys_fs" "cellFsAclWrite" ((path u32) (ptr u32)) (call-lv2 "sys_fs_acl_write" cpu path ptr))
+(defhle "sys_fs" "cellFsTruncate2" ((fd u32) (size u64)) (call-lv2 "sys_fs_ftruncate" cpu fd size))
+(defhle "sys_fs" "cellFsGetBlockSize" ((path u32) (sector-size u32) (block-size u32))
+  (call-lv2 "sys_fs_get_block_size" cpu path sector-size block-size 0))
+(defhle "sys_fs" "cellFsFGetBlockSize" ((fd u32) (sector-size u32) (block-size u32))
+  (call-lv2 "sys_fs_fget_block_size" cpu fd sector-size block-size 0 0))
+(defhle "sys_fs" "cellFsGetBlockSize2" ((path u32) (sector-size u32) (block-size u32) (arg4 u32))
+  (call-lv2 "sys_fs_get_block_size" cpu path sector-size block-size arg4))
+(defhle "sys_fs" "cellFsFGetBlockSize2" ((fd u32) (sector-size u32) (block-size u32) (arg4 u32))
+  (call-lv2 "sys_fs_fget_block_size" cpu fd sector-size block-size arg4 0))
+(defhle "sys_fs" "cellFsMappedAllocate" ((fd u32) (size u64) (out u32))
+  (call-lv2 "sys_fs_mapped_allocate" cpu fd size out))
+(defhle "sys_fs" "cellFsMappedFree" ((fd u32) (addr u32))
+  (call-lv2 "sys_fs_mapped_free" cpu fd addr))
+(defhle "sys_fs" "cellFsOpen2" ((path u32) (flags s32) (fd u32) (arg u32) (size u64))
+  (call-lv2 "sys_fs_open" cpu path flags fd #o666 arg size))
+(defhle "sys_fs" "cellFsSdataOpenWithVersion" ((path u32) (flags s32) (fd u32) (arg u32) (size u64) (ver u32))
+  (call-hle "sys_fs" "cellFsSdataOpen" cpu path flags fd arg size))
+(defhle "sys_fs" "cellFsSetIoBuffer" ((fd u32) (buf-size u64) (page-type s32) (alloc-type s32) (buf u32))
+  (cond ((< (fs-host fd) 0) cell_ebadf)
+        ((and (/= page-type 1) (/= page-type 2)) cell_einval)
+        (t cell_ok)))
+(defhle "sys_fs" "cellFsSetDefaultContainer" ((cid u32) (total-limit u64))
+  (if (and (/= cid #xFFFFFFFF) (= (obj-find cid obj-mcont) obj-max)) cell_esrch cell_ok))
+(defhle "sys_fs" "cellFsSetIoBufferFromDefaultContainer" ((fd u32) (buf-size u64) (page-type s32))
+  (if (< (fs-host fd) 0) cell_ebadf cell_ok))
+(defhle "sys_fs" "cellFsSetDiscReadRetrySetting" ((setting s32))
+  cell_ok)
+(defhle "sys_fs" "cellFsAllocateFileAreaWithInitialData" ((path u32) (size u64))
+  (call-lv2 "sys_fs_truncate" cpu path size))
+(defhle "sys_fs" "cellFsAllocateFileAreaWithoutZeroFill" ((path u32) (size u64))
+  (call-lv2 "sys_fs_truncate" cpu path size))
+(defhle "sys_fs" "cellFsAllocateFileAreaByFdWithInitialData" ((fd u32) (size u64))
+  (call-lv2 "sys_fs_ftruncate" cpu fd size))
+(defhle "sys_fs" "cellFsAllocateFileAreaByFdWithoutZeroFill" ((fd u32) (size u64))
+  (call-lv2 "sys_fs_ftruncate" cpu fd size))
+(defhle "sys_fs" "cellFsChangeFileSizeWithoutAllocation" ((path u32) (size u64))
+  (call-lv2 "sys_fs_truncate" cpu path size))
+(defhle "sys_fs" "cellFsChangeFileSizeByFdWithoutAllocation" ((fd u32) (size u64))
+  (call-lv2 "sys_fs_ftruncate" cpu fd size))
+(defhle "sys_fs" "cellFsUnregisterL10nCallbacks" () cell_ok)
+(defhle "sys_fs" "cellFsRegisterConversionCallback" ((cb u32)) cell_ok)
 
 ;;; ---- I/O at an offset ----------------------------------------------------------------------
 ;;;; The file's own position is neither used nor moved: sys_fs_fcntl's 8000000A (read) and 8000000B (write), on a

@@ -129,6 +129,7 @@
           (aref *thr-stack-size* i) 0 (aref *thr-arg* i) 0
           (aref *thr-arg2* i) 0 (aref *thr-exit* i) 0))
   (setq *thr-names* 0 *thr-created* 0 *sched-adopt* 0)
+  (intr-reset)
   (clock-reset)
   (setq *clock-epoch* (if (sched-host-mode-p) (host-time-usec 1) lv2-deterministic-epoch)))
 
@@ -442,6 +443,135 @@
           ((= name 0) cell_efault)
           (t (thread-set-name slot name) cell_ok))))
 
-(deflv2-todo
-  (50 "sys_ppu_thread_stop")
-  (51 "sys_ppu_thread_restart"))
+;; Root/debug-only PPU thread suspension syscalls ([RPCS3] lv2/sys_ppu_thread.cpp, facts only).
+(deflv2 50 "sys_ppu_thread_stop" ((thread-id u64))
+  (cond ((not (process-root-p)) cell_enosys)
+        ((= (ppu-thread-slot thread-id) ppu-thread-max) cell_esrch)
+        (t cell_ok)))
+
+(deflv2 51 "sys_ppu_thread_restart" ()
+  (if (not (process-root-p)) cell_enosys cell_ok))
+
+;;; ---- interrupt tags and interrupt threads (80, 81, 84, 88, 89) --------------------
+;;;; Interrupt tags (tag 0x0A) and interrupt service handles (tag 0x0B)
+;;;; ([RPCS3] lv2/sys_interrupt.cpp, [CHONKYPS3], facts only). Hardware
+;;;; interrupts are not delivered asynchronously here; tags and handles track
+;;;; their associations cleanly and answer exact LV2 error codes.
+
+(defconstant intr-max 32)
+(defconstant intr-tag-base #x0A000000)
+(defconstant intr-hdl-base #x0B000000)
+
+(declaim (type (simple-array (unsigned-byte 8) (32)) *intr-tag-used* *intr-hdl-used*)
+         (type (simple-array (unsigned-byte 32) (32)) *intr-tag-irq* *intr-tag-hw* *intr-hdl-tag*)
+         (type (simple-array (unsigned-byte 64) (32)) *intr-hdl-thread* *intr-hdl-arg1* *intr-hdl-arg2*))
+(defparameter *intr-tag-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *intr-tag-irq* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *intr-tag-hw* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *intr-hdl-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *intr-hdl-tag* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *intr-hdl-thread* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *intr-hdl-arg1* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *intr-hdl-arg2* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun intr-reset ()
+  (dotimes (i intr-max)
+    (setf (aref *intr-tag-used* i) 0 (aref *intr-tag-irq* i) 0 (aref *intr-tag-hw* i) 0
+          (aref *intr-hdl-used* i) 0 (aref *intr-hdl-tag* i) 0
+          (aref *intr-hdl-thread* i) 0 (aref *intr-hdl-arg1* i) 0 (aref *intr-hdl-arg2* i) 0)))
+
+(defun intr-tag-id (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (logior intr-tag-base (+ slot 1)))
+
+(defun intr-hdl-id (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (logior intr-hdl-base (+ slot 1)))
+
+(defun intr-tag-slot (id)
+  (declare (type (unsigned-byte 32) id))
+  (let ((s (- (logand id #xFFFFFF) 1)))
+    (if (and (= (logand id #xFF000000) intr-tag-base) (>= (logand id #xFFFFFF) 1)
+             (< s intr-max) (/= (aref *intr-tag-used* s) 0))
+        s
+        intr-max)))
+
+(defun intr-hdl-slot (id)
+  (declare (type (unsigned-byte 32) id))
+  (let ((s (- (logand id #xFFFFFF) 1)))
+    (if (and (= (logand id #xFF000000) intr-hdl-base) (>= (logand id #xFFFFFF) 1)
+             (< s intr-max) (/= (aref *intr-hdl-used* s) 0))
+        s
+        intr-max)))
+
+(defun intr-tag-count ()
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i intr-max n)
+      (when (/= (aref *intr-tag-used* i) 0) (setq n (+ n 1))))))
+
+(defun intr-hdl-count ()
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i intr-max n)
+      (when (/= (aref *intr-hdl-used* i) 0) (setq n (+ n 1))))))
+
+(deflv2 80 "sys_interrupt_tag_create" ((intrtag u32) (irq u32) (hwthread u32))
+  (cond ((= intrtag 0) cell_efault)
+        (t (let ((slot intr-max))
+             (declare (type (unsigned-byte 32) slot))
+             (dotimes (i intr-max)
+               (when (and (= slot intr-max) (= (aref *intr-tag-used* i) 0)) (setq slot i)))
+             (if (= slot intr-max)
+                 cell_eagain
+                 (progn
+                   (setf (aref *intr-tag-used* slot) 1
+                         (aref *intr-tag-irq* slot) irq
+                         (aref *intr-tag-hw* slot) hwthread)
+                   (mem-write 32 intrtag (intr-tag-id slot))
+                   cell_ok))))))
+
+(deflv2 81 "sys_interrupt_tag_destroy" ((intrtag u32))
+  (let ((s (intr-tag-slot intrtag)))
+    (cond ((= s intr-max) cell_esrch)
+          ((dotimes (i intr-max nil)
+             (when (and (/= (aref *intr-hdl-used* i) 0) (= (aref *intr-hdl-tag* i) intrtag))
+               (return t)))
+           cell_ebusy)
+          (t (setf (aref *intr-tag-used* s) 0 (aref *intr-tag-irq* s) 0 (aref *intr-tag-hw* s) 0)
+             cell_ok))))
+
+(deflv2 84 "_sys_interrupt_thread_establish" ((ih u32) (intrtag u32) (intrthread u64) (arg1 u64) (arg2 u64))
+  (let ((ts (intr-tag-slot intrtag)) (ths (ppu-thread-slot intrthread)))
+    (cond ((or (= ts intr-max) (= ths ppu-thread-max)) cell_esrch)
+          ((/= (aref *thr-join* ths) join-interrupt) cell_estat)
+          ((= ih 0) cell_efault)
+          (t (let ((slot intr-max))
+               (declare (type (unsigned-byte 32) slot))
+               (dotimes (i intr-max)
+                 (when (and (= slot intr-max) (= (aref *intr-hdl-used* i) 0)) (setq slot i)))
+               (if (= slot intr-max)
+                   cell_eagain
+                   (progn
+                     (setf (aref *intr-hdl-used* slot) 1
+                           (aref *intr-hdl-tag* slot) intrtag
+                           (aref *intr-hdl-thread* slot) intrthread
+                           (aref *intr-hdl-arg1* slot) arg1
+                           (aref *intr-hdl-arg2* slot) arg2)
+                     (mem-write 32 ih (intr-hdl-id slot))
+                     cell_ok)))))))
+
+(deflv2 88 "sys_interrupt_thread_eoi" ()
+  (:returns void)
+  (setq *sched-switch* 1)
+  nil)
+
+(deflv2 89 "_sys_interrupt_thread_disestablish" ((ih u32) (r13 u32))
+  (let ((s (intr-hdl-slot ih)))
+    (cond ((= s intr-max) cell_esrch)
+          (t (let ((ths (ppu-thread-slot (aref *intr-hdl-thread* s))))
+               (when (and (/= r13 0) (< ths ppu-thread-max))
+                 (mem-write 64 r13 (aref *thr-tls* ths))))
+             (setf (aref *intr-hdl-used* s) 0 (aref *intr-hdl-tag* s) 0
+                   (aref *intr-hdl-thread* s) 0 (aref *intr-hdl-arg1* s) 0 (aref *intr-hdl-arg2* s) 0)
+             cell_ok))))

@@ -163,8 +163,17 @@
      (guest-set cell-audio-out-configuration down-mixer config *audio-out-downmixer*)
      cell_ok)))
 
-(defhle-todo "cellSysutil"
-  "cellAudioOutSetCopyControl" "cellAudioOutRegisterCallback" "cellAudioOutUnregisterCallback")
+(defhle "cellSysutil" "cellAudioOutSetCopyControl" ((audio-out u32) (control u32))
+  (cond ((> audio-out cell_audio_out_secondary) cell_audio_out_error_illegal_parameter)
+        ((> control 2) cell_audio_out_error_illegal_parameter)
+        (t cell_ok)))
+
+(defhle "cellSysutil" "cellAudioOutRegisterCallback" ((slot u32) (func u32) (userdata u32))
+  (declare (ignorable func userdata))
+  (if (>= slot 4) cell_audio_out_error_illegal_parameter cell_ok))
+
+(defhle "cellSysutil" "cellAudioOutUnregisterCallback" ((slot u32))
+  (if (>= slot 4) cell_audio_out_error_illegal_parameter cell_ok))
 
 ;;; ---- cellSysutilAvconfExt -------------------------------------------------------------
 
@@ -192,10 +201,66 @@
   ;; no microphones
   (if (= count 0) cell_audio_out_error_illegal_parameter 0))
 
-(defhle-todo "cellSysutilAvconfExt"
-  "cellAudioOutUnregisterDevice" "cellAudioOutGetDeviceInfo2" "cellVideoOutSetXVColor"
-  "cellVideoOutSetupDisplay" "cellAudioInGetDeviceInfo" "cellVideoOutConvertCursorColor"
-  "cellAudioOutRegisterDevice" "cellAudioOutSetDeviceMode" "cellAudioInSetDeviceMode"
-  "cellAudioInRegisterDevice" "cellAudioInUnregisterDevice" "cellVideoOutSetCopyControl"
-  "cellVideoOutConfigure2" "cellAudioOutGetConfiguration2" "cellAudioOutConfigure2"
-  "cellVideoOutGetResolutionAvailability2")
+;; Remaining cellSysutilAvconfExt exports ([RPCS3] Modules/cellSysutilAvconfExt.cpp,
+;; [CHONKYPS3], facts only).
+(defhle "cellSysutilAvconfExt" "cellVideoOutSetXVColor" ((video-out u32) (xv u32))
+  (declare (ignorable xv))
+  (if (/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out cell_ok))
+
+(defhle "cellSysutilAvconfExt" "cellVideoOutSetCopyControl" ((video-out u32) (control u32))
+  (declare (ignorable control))
+  (if (/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out cell_ok))
+
+(defhle "cellSysutilAvconfExt" "cellVideoOutSetupDisplay" ((video-out u32))
+  (if (/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out cell_ok))
+
+(defhle "cellSysutilAvconfExt" "cellVideoOutConvertCursorColor"
+    ((video-out u32) (vol s32) (gamma f32) (in-buf u32) (out-buf u32) (size u32))
+  (declare (ignorable vol gamma))
+  (cond ((/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out)
+        ((or (= in-buf 0) (= out-buf 0)) cell_video_out_error_illegal_parameter)
+        (t (guest-copy out-buf in-buf size) cell_ok)))
+
+(defhle "cellSysutilAvconfExt" "cellVideoOutConfigure2" ((video-out u32) (config u32) (option u32) (wait u32))
+  (call-hle "cellSysutil" "cellVideoOutConfigure" cpu video-out config option wait))
+
+(defhle "cellSysutilAvconfExt" "cellVideoOutGetResolutionAvailability2"
+    ((video-out u32) (res-id u32) (aspect u32) (option u32))
+  (call-hle "cellSysutil" "cellVideoOutGetResolutionAvailability" cpu video-out res-id aspect option))
+
+(defhle "cellSysutilAvconfExt" "cellAudioOutConfigure2" ((audio-out u32) (config u32) (option u32) (wait u32))
+  (call-hle "cellSysutil" "cellAudioOutConfigure" cpu audio-out config option wait))
+
+(defhle "cellSysutilAvconfExt" "cellAudioOutGetConfiguration2" ((audio-out u32) (config u32) (option u32))
+  (call-hle "cellSysutil" "cellAudioOutGetConfiguration" cpu audio-out config option))
+
+(defhle "cellSysutilAvconfExt" "cellAudioOutGetDeviceInfo2" ((audio-out u32) (dev-idx u32) (info u32))
+  (call-hle "cellSysutil" "cellAudioOutGetDeviceInfo" cpu audio-out dev-idx info))
+
+(defhle "cellSysutilAvconfExt" "cellAudioOutSetDeviceMode" ((mode u32))
+  (declare (ignorable mode))
+  cell_ok)
+
+(defhle "cellSysutilAvconfExt" "cellAudioInSetDeviceMode" ((mode u32))
+  (declare (ignorable mode))
+  cell_ok)
+
+(defhle "cellSysutilAvconfExt" "cellAudioInGetDeviceInfo" ((audio-in u32) (dev-idx u32) (info u32))
+  (declare (ignorable audio-in dev-idx))
+  (if (= info 0) cell_audio_out_error_illegal_parameter cell_audio_out_error_device_not_found))
+
+(defhle "cellSysutilAvconfExt" "cellAudioOutRegisterDevice" ((dev-type u32) (name u32) (info u32) (arg u32))
+  (declare (ignorable dev-type name info arg))
+  cell_audio_out_error_device_not_found)
+
+(defhle "cellSysutilAvconfExt" "cellAudioOutUnregisterDevice" ((dev-idx u32))
+  (declare (ignorable dev-idx))
+  cell_audio_out_error_device_not_found)
+
+(defhle "cellSysutilAvconfExt" "cellAudioInRegisterDevice" ((dev-type u32) (name u32) (info u32) (arg u32))
+  (declare (ignorable dev-type name info arg))
+  cell_audio_out_error_device_not_found)
+
+(defhle "cellSysutilAvconfExt" "cellAudioInUnregisterDevice" ((dev-idx u32))
+  (declare (ignorable dev-idx))
+  cell_audio_out_error_device_not_found)

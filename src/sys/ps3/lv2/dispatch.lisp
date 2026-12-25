@@ -402,6 +402,7 @@
   (csync-reset)
   (random-reset)
   (sys-heap-reset)
+  (mempool-reset)
   (sail-reset)
   (resc-reset)
   (sq-reset)
@@ -409,6 +410,8 @@
   (temperature-reset)
   (pngdec-reset)
   (jpgdec-reset)
+  (userinfo-reset)
+  (mediaext-reset)
   (vsh-reset))
 
 ;; the PPU's opcode-1 trap (isa.ppc:hle-trap) lands here

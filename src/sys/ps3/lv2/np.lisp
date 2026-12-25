@@ -160,7 +160,122 @@
   (cond ((= *np-score-init* 0) sce_np_community_error_not_initialized)
         (t sce_np_community_error_invalid_id)))
 
-(defhle-todo "sceNp" "sceNpScoreCreateTitleCtx")
+;; Signed out of PSN: title context creation, ticket queries, basic lists and
+;; bandwidth tests answer offline / empty lists cleanly ([RPCS3] Modules/sceNp.cpp,
+;; Modules/sceNpUtil.cpp, [CHONKYPS3], facts only).
+(defconstant sce_np_basic_error_no_event #x8002A669)
+
+(defhle "sceNp" "sceNpScoreCreateTitleCtx" ((comm-id u32) (passphrase u32) (options u32))
+  (declare (ignorable passphrase options))
+  (cond ((= *np-score-init* 0) sce_np_community_error_not_initialized)
+        ((= comm-id 0) sce_np_error_invalid_argument)
+        (t sce_np_error_offline)))
+
+(defhle "sceNp" "sceNpBasicGetEvent" ((event u32) (from u32) (data u32) (size u32))
+  (declare (ignorable event from data size))
+  (if (= *np-init* 0) sce_np_basic_error_not_initialized sce_np_basic_error_no_event))
+
+(defhle "sceNp" "sceNpBasicGetFriendListEntryCount" ((count u32))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        ((= count 0) sce_np_basic_error_invalid_argument)
+        (t (mem-write 32 count 0) cell_ok)))
+
+(defhle "sceNp" "sceNpBasicGetFriendListEntry" ((index u32) (np-id u32))
+  (declare (ignorable index))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        ((= np-id 0) sce_np_basic_error_invalid_argument)
+        (t sce_np_basic_error_invalid_argument)))
+
+(defhle "sceNp" "sceNpBasicGetBlockListEntryCount" ((count u32))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        ((= count 0) sce_np_basic_error_invalid_argument)
+        (t (mem-write 32 count 0) cell_ok)))
+
+(defhle "sceNp" "sceNpBasicGetBlockListEntry" ((index u32) (np-id u32))
+  (declare (ignorable index))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        ((= np-id 0) sce_np_basic_error_invalid_argument)
+        (t sce_np_basic_error_invalid_argument)))
+
+(defhle "sceNp" "sceNpBasicGetMessageEntryCount" ((type u32) (count u32))
+  (declare (ignorable type))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        ((= count 0) sce_np_basic_error_invalid_argument)
+        (t (mem-write 32 count 0) cell_ok)))
+
+(defhle "sceNp" "sceNpBasicGetMatchingInvitationEntryCount" ((count u32))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        ((= count 0) sce_np_basic_error_invalid_argument)
+        (t (mem-write 32 count 0) cell_ok)))
+
+(defhle "sceNp" "sceNpBasicRegisterContextSensitiveHandler" ((context u32) (handler u32) (arg u32))
+  (call-hle "sceNp" "sceNpBasicRegisterHandler" cpu context handler arg))
+
+(defhle "sceNp" "sceNpBasicAddPlayersHistory" ((np-ids u32) (count u32) (description u32))
+  (declare (ignorable np-ids count description))
+  (if (= *np-init* 0) sce_np_basic_error_not_initialized cell_ok))
+
+(defhle "sceNp" "sceNpBasicAddPlayersHistoryAsync" ((np-ids u32) (count u32) (description u32) (req-id u32))
+  (declare (ignorable np-ids count description))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        (t (when (/= req-id 0) (mem-write 32 req-id 1)) cell_ok)))
+
+(defhle "sceNp" "sceNpManagerRequestTicket" ((version u32) (service-id u32) (cookie u32) (cookie-size u32)
+                                             (entitlement-id u32) (consumed-count u32))
+  (declare (ignorable version service-id cookie cookie-size entitlement-id consumed-count))
+  (if (= *np-init* 0) sce_np_error_not_initialized sce_np_error_offline))
+
+(defhle "sceNp" "sceNpManagerRequestTicket2" ((np-id u32) (version u32) (service-id u32) (cookie u32)
+                                              (cookie-size u32) (entitlement-id u32) (consumed-count u32))
+  (declare (ignorable np-id version service-id cookie cookie-size entitlement-id consumed-count))
+  (if (= *np-init* 0) sce_np_error_not_initialized sce_np_error_offline))
+
+(defhle "sceNp" "sceNpManagerGetTicket" ((buf u32) (size u32))
+  (declare (ignorable buf size))
+  (if (= *np-init* 0) sce_np_error_not_initialized sce_np_error_offline))
+
+(defhle "sceNp" "sceNpManagerGetTicketParam" ((ticket-buf u32) (ticket-size u32) (param-num s32) (param u32))
+  (declare (ignorable ticket-buf ticket-size param-num param))
+  (if (= *np-init* 0) sce_np_error_not_initialized sce_np_error_invalid_argument))
+
+(defhle "sceNp" "sceNpManagerSubSignin" ((ctx u32) (param u32) (handler u32) (arg u32))
+  (declare (ignorable ctx param handler arg))
+  (if (= *np-init* 0) sce_np_error_not_initialized sce_np_error_offline))
+
+(defhle "sceNp" "sceNpManagerSubSigninAbortGui" ((ctx u32))
+  (declare (ignorable ctx))
+  (if (= *np-init* 0) sce_np_error_not_initialized cell_ok))
+
+(defhle "sceNp" "sceNpUtilCmpNpId" ((id1 u32) (id2 u32))
+  (cond ((or (= id1 0) (= id2 0)) sce_np_error_invalid_argument)
+        (t (dotimes (i 16 0)
+             (let ((a (mem-read 8 (+ id1 i))) (b (mem-read 8 (+ id2 i))))
+               (when (/= a b) (return (if (< a b) -1 1)))
+               (when (= a 0) (return 0)))))))
+
+(defhle "sceNp" "sceNpUtilCmpNpIdInOrder" ((id1 u32) (id2 u32) (order u32))
+  (cond ((or (= id1 0) (= id2 0)) sce_np_error_invalid_argument)
+        (t (let ((r (call-hle "sceNp" "sceNpUtilCmpNpId" cpu id1 id2)))
+             (when (/= order 0) (mem-write 32 order (wrap 32 r)))
+             cell_ok))))
+
+(defhle "sceNp" "sceNpDrmOpen" ((klicensee u32) (path u32) (flags s32) (fd u32) (arg u32) (size u64))
+  (when (/= klicensee 0) (np-install-klicensee klicensee))
+  (call-hle "sys_fs" "cellFsOpen" cpu path flags fd arg size))
+
+;; sceNpUtil bandwidth test: offline ([RPCS3] Modules/sceNpUtil.cpp, facts only).
+(defhle "sceNpUtil" "sceNpUtilBandwidthTestInitStart" ((prio u32) (stack-size u32))
+  (declare (ignorable prio stack-size))
+  sce_np_error_offline)
+(defhle "sceNpUtil" "sceNpUtilBandwidthTestGetStatus" ((ctx u32) (status u32))
+  (declare (ignorable ctx))
+  (if (= status 0) sce_np_error_invalid_argument (progn (mem-write 32 status 0) sce_np_error_offline)))
+(defhle "sceNpUtil" "sceNpUtilBandwidthTestShutdown" ((ctx u32) (result u32))
+  (declare (ignorable ctx result))
+  cell_ok)
+(defhle "sceNpUtil" "sceNpUtilBandwidthTestAbort" ((ctx u32))
+  (declare (ignorable ctx))
+  cell_ok)
 
 ;; A game sold as a trial asks whether the user has the licence that makes
 ;; it the full game (an .edat of the content id in the user's exdata). The

@@ -414,10 +414,62 @@
              (when (= exit 1) (sysutil-post-event cell_sysutil_request_exitgame 0))
              cell_ok))))
 
-(defhle-todo "cellGame"
-  "cellGameDeleteGameData" "cellGameSetParamString"
-  "cellGameGetLocalWebContentPath"
-  "cellGameThemeInstall" "cellGameThemeInstallFromBuffer")
+;; Remaining cellGame & cellGameExec functions ([RPCS3] Modules/cellGame.cpp,
+;; Modules/cellGameExec.cpp, [CHONKYPS3], facts only).
+(defhle "cellGame" "cellGameDeleteGameData" ((dir-name u32))
+  (if (= dir-name 0) cell_game_error_param cell_ok))
+
+(defhle "cellGame" "cellGameSetParamString" ((id u32) (buf u32) (bufsize u32))
+  (declare (ignorable id))
+  (if (or (= buf 0) (= bufsize 0)) cell_game_error_param cell_ok))
+
+(defhle "cellGame" "cellGameGetLocalWebContentPath" ((content-path u32))
+  (if (= content-path 0)
+      cell_game_error_param
+      (progn (mem-write 8 content-path 0) cell_ok)))
+
+(defhle "cellGame" "cellGameThemeInstall" ((usrdir-path u32) (file-name u32) (option u32))
+  (declare (ignorable option))
+  (if (or (= usrdir-path 0) (= file-name 0)) cell_game_error_param cell_ok))
+
+(defhle "cellGame" "cellGameThemeInstallFromBuffer"
+    ((file-size u32) (buf-size u32) (buf u32) (func u32) (option u32))
+  (declare (ignorable file-size buf-size func option))
+  (if (= buf 0) cell_game_error_param cell_ok))
+
+;; cellGameExec: home paths and exit-param state ([RPCS3] Modules/cellGameExec.cpp, facts only).
+(defhle "cellGameExec" "cellGameGetHomePath" ((content-info u32) (usrdir u32))
+  (when (/= content-info 0) (guest-write-literal content-info "/dev_hdd0/home/00000001"))
+  (when (/= usrdir 0) (guest-write-literal usrdir "/dev_hdd0/home/00000001"))
+  cell_ok)
+(defhle "cellGameExec" "cellGameGetHomeDataExportPath" ((export-path u32))
+  (if (= export-path 0) cell_game_error_param (progn (guest-write-literal export-path "/dev_hdd0/home/00000001/exdata") cell_ok)))
+(defhle "cellGameExec" "cellGameGetHomeDataImportPath" ((import-path u32))
+  (if (= import-path 0) cell_game_error_param (progn (guest-write-literal import-path "/dev_hdd0/home/00000001/exdata") cell_ok)))
+(defhle "cellGameExec" "cellGameGetHomeLaunchOptionPath" ((common-path u32) (personal-path u32))
+  (when (/= common-path 0) (guest-write-literal common-path "/dev_hdd0/home/00000001"))
+  (when (/= personal-path 0) (guest-write-literal personal-path "/dev_hdd0/home/00000001"))
+  cell_ok)
+(defhle "cellGameExec" "cellGameSetExitParam" ((size u32) (buf u32) (flag u32))
+  (declare (ignorable size buf flag))
+  cell_ok)
+(defhle "cellGameExec" "cellGameGetBootGameInfo" ((type u32) (dir-name u32) (execdata u32))
+  (when (/= type 0) (mem-write 32 type cell_game_gametype_disc))
+  (when (/= dir-name 0) (mem-write 8 dir-name 0))
+  (when (/= execdata 0) (mem-write 32 execdata 0))
+  cell_ok)
+(defhle "cellGameExec" "cellGameGetExitGameInfo" ((size u32) (buf u32))
+  (when (/= size 0) (mem-write 32 size 0))
+  (declare (ignorable buf))
+  cell_ok)
+(defhle "cellGameExec" "cellGameGetList" ((list u32) (num u32))
+  (declare (ignorable list))
+  (if (= num 0) cell_game_error_param (progn (mem-write 32 num 0) cell_ok)))
+(defhle "cellGameExec" "cellGameDeleteGame" ((dir-name u32))
+  (if (= dir-name 0) cell_game_error_param cell_ok))
+(defhle "cellGameExec" "cellGameExecGame" ((type u32) (dir-name u32) (execdata u32) (option u32))
+  (declare (ignorable type dir-name execdata option))
+  cell_game_error_notsupported)
 
 ;;; ---- the system cache (cellSysutil) ----------------------------------------------------
 ;;;; /dev_hdd1 is the game's cache. The first mount of a process reports a

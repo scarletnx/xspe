@@ -523,9 +523,44 @@
 (defhle "cellAudio" "cellAudioSendAck" ((data3 u64))
   (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
 
-(defhle-todo "cellAudio"
-  "cellAudioAdd2chData" "cellAudioAdd6chData"
-  "cellAudioMiscSetAccessoryVolume"
-  "cellAudioSetPersonalDevice" "cellAudioUnsetPersonalDevice")
+;; 2ch/6ch mixing helpers ([RPCS3] Modules/cellAudio.cpp, [CHONKYPS3], facts only).
+(defun audio-add-ch-data (port-num src samples volume src-ch)
+  (declare (type (unsigned-byte 32) port-num src samples src-ch) (type single-float volume))
+  (when (= *audio-init* 0) (return-from audio-add-ch-data cell_audio_error_not_init))
+  (when (or (>= port-num audio-port-count) (= src 0) (/= (logand src 3) 0)
+            (/= samples cell_audio_block_samples))
+    (return-from audio-add-ch-data cell_audio_error_param))
+  (audio-update)
+  (let ((ch (aref *audio-port-channels* port-num)))
+    (when (or (= ch 0) (= (aref *audio-port-state* port-num) audio-closed))
+      (return-from audio-add-ch-data cell_ok))
+    (let ((dst (audio-block-addr port-num)) (v (audio-volume volume))
+          (copy-ch (min ch src-ch)))
+      (declare (type (unsigned-byte 32) dst copy-ch) (type single-float v))
+      (dotimes (f samples)
+        (dotimes (c copy-ch)
+          (let ((d (+ dst (* 4 (+ (* f ch) c))))
+                (s (+ src (* 4 (+ (* f src-ch) c)))))
+            (mem-write 32 d (f32-bits (+ (bits-f32 (mem-read 32 d))
+                                         (* (bits-f32 (mem-read 32 s)) v)))))))
+      cell_ok)))
+
+(defhle "cellAudio" "cellAudioAdd2chData" ((port-num u32) (src u32) (samples u32) (volume f32))
+  (audio-add-ch-data port-num src samples volume 2))
+
+(defhle "cellAudio" "cellAudioAdd6chData" ((port-num u32) (src u32) (samples u32) (volume f32))
+  (audio-add-ch-data port-num src samples volume 6))
+
+(defhle "cellAudio" "cellAudioMiscSetAccessoryVolume" ((dev-num u32) (volume f32))
+  (declare (ignorable dev-num volume))
+  (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
+
+(defhle "cellAudio" "cellAudioSetPersonalDevice" ((i-personal-stream u32) (i-device u32))
+  (declare (ignorable i-personal-stream i-device))
+  (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
+
+(defhle "cellAudio" "cellAudioUnsetPersonalDevice" ((i-personal-stream u32))
+  (declare (ignorable i-personal-stream))
+  (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
 
 (lock-allow machine :audio-wait audio-period :issue 5210)

@@ -1328,10 +1328,39 @@
 (defhle "cellGcmSys" "cellGcmTerminate" ()
   cell_ok)
 
-(defhle-todo "cellGcmSys"
-  "cellGcmDumpGraphicsError" "cellGcmSortRemapEaIoAddress" "cellGcmInitCursor"
-  "cellGcmSetCursorPosition" "cellGcmSetCursorDisable" "cellGcmSetCursorEnable" "cellGcmUpdateCursor"
-  "cellGcmSetCursorImageOffset")
+;; Cursor, secondary-head, IO reserve and diagnostic cellGcmSys functions
+;; ([RPCS3] Modules/cellGcmSys.cpp, [CHONKYPS3], facts only).
+(defhle "cellGcmSys" "cellGcmDumpGraphicsError" () (:returns void) nil)
+(defhle "cellGcmSys" "cellGcmSortRemapEaIoAddress" () cell_ok)
+(defhle "cellGcmSys" "cellGcmInitCursor" () cell_ok)
+(defhle "cellGcmSys" "cellGcmSetCursorPosition" ((x s32) (y s32)) (declare (ignorable x y)) cell_ok)
+(defhle "cellGcmSys" "cellGcmSetCursorDisable" () cell_ok)
+(defhle "cellGcmSys" "cellGcmSetCursorEnable" () cell_ok)
+(defhle "cellGcmSys" "cellGcmUpdateCursor" () cell_ok)
+(defhle "cellGcmSys" "cellGcmSetCursorImageOffset" ((offset u32))
+  (if (/= (logand offset #x3FFF) 0) cell_gcm_error_invalid_value cell_ok))
+
+(defhle "cellGcmSys" "cellGcmGetCurrentField" () 0)
+
+(defhle "cellGcmSys" "cellGcmGetLastSecondVTime" ()
+  (:returns u64)
+  *gcm-last-flip-time*)
+
+(defhle "cellGcmSys" "cellGcmSetFlipMode2" ((mode u32))
+  (:returns void)
+  (declare (ignorable mode))
+  nil)
+
+(defhle "cellGcmSys" "cellGcmGetFlipStatus2" () 0)
+(defhle "cellGcmSys" "cellGcmResetFlipStatus2" () (:returns void) nil)
+(defhle "cellGcmSys" "cellGcmSetFlipStatus2" () (:returns void) nil)
+(defhle "cellGcmSys" "cellGcmGetLastFlipTime2" () (:returns u64) *gcm-last-flip-time*)
+(defhle "cellGcmSys" "cellGcmGetVBlankCount2" () (:returns u64) *gcm-vblank-count*)
+(defhle "cellGcmSys" "cellGcmGpadGetStatus" ((status u32))
+  (when (/= status 0) (mem-write 32 status 0))
+  cell_ok)
+(defhle "cellGcmSys" "cellGcmGpadNotifyCaptureSurface" ((surface u32)) (declare (ignorable surface)) cell_ok)
+(defhle "cellGcmSys" "cellGcmGpadCaptureSnapshot" ((num u32)) (declare (ignorable num)) cell_ok)
 
 (defun gcm-report ()
   "a line on the RSX's FIFO: GET, PUT, why it stopped, and the words around GET"

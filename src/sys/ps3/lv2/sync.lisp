@@ -291,7 +291,11 @@
           ((= (lwm-signaled s) 1) (setf (lwm-signaled s) 0) cell_ok)
           (t cell_ebusy))))
 
-(deflv2-todo (117 "_sys_lwmutex_unlock2"))
+(deflv2 117 "_sys_lwmutex_unlock2" ((lwmutex-id u32))
+  (let ((s (obj-find lwmutex-id obj-lwmutex)))
+    (if (= s obj-max)
+        cell_esrch
+        (progn (lwmutex-unlock-kernel s) cell_ok))))
 
 ;;; ---- lwcond -------------------------------------------------------------------------------------
 ;;;; sys_lwcond_t {lwmutex, lwcond_queue} in guest memory; the kernel words:
@@ -718,7 +722,8 @@
                    (sched-wake w cell_ok))))
              cell_ok))))
 
-(deflv2-todo (148 "_sys_rwlock_trywlock"))
+(deflv2 148 "_sys_rwlock_trywlock" ((rwlock-id u32))
+  (call-lv2 "sys_rwlock_trywlock" cpu rwlock-id))
 
 ;;; ---- event flag ----------------------------------------------------------------------------------------
 ;;;; A = the bit pattern; the attribute word is the waiter type. A waiter
