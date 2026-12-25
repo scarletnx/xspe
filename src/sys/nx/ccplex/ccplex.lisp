@@ -489,16 +489,117 @@
           (ash (a64-event (aref *ccplex* 2)) 2)
           (ash (a64-event (aref *ccplex* 3)) 3)))
 
+(declaim (inline ccplex-quiet-p ccplex-same-p))
+(defun ccplex-quiet-p (n)
+  "true while core N is held, stopped or waiting"
+  (declare (type u32 n))
+  (or (logbitp n *ccplex-stopped*)
+      (/= (a64-wait (aref *ccplex* n)) 0)
+      (= (soc-cpu-running n) 0)))
+
 (defun ccplex-quiet-mask ()
   "the cores that are held, stopped or waiting, a bit each"
   (let ((m 0))
     (declare (type u32 m))
     (dotimes (n +ccplex-cores+)
-      (when (or (logbitp n *ccplex-stopped*)
-                (/= (a64-wait (aref *ccplex* n)) 0)
-                (= (soc-cpu-running n) 0))
-        (setq m (logior m (ash 1 n)))))
+      (when (ccplex-quiet-p n) (setq m (logior m (ash 1 n)))))
     m))
+
+(defun ccplex-same-p (n irq fiq)
+  "true while all that quiet core N's last quiet turn depended on is as it was then"
+  (declare (type u32 n irq fiq))
+  (and (logbitp n *ccplex-core-valid*)
+       (= (aref *ccplex-core-ctr-gen* n) (soc-counter-gen))
+       (= (aref *ccplex-core-timer-gen* n) (a64-timer-gen))
+       (= (aref *ccplex-core-touch-gen* n) *soc-touch-gen*)
+       (= (aref *ccplex-core-irq* n) irq)
+       (= (aref *ccplex-core-fiq* n) fiq)
+       (= (aref *ccplex-core-event* n) (a64-event (aref *ccplex* n)))))
+
+(defun ccplex-insn (n irq fiq)
+  "core N, which runs, steps with IRQ and FIQ on its inputs; what its new state asks for is done"
+  (declare (type u32 n irq fiq))
+  (let ((c (aref *ccplex* n)))
+    (setq *soc-cpu* n)
+    (setf (a64-irq c) irq (a64-fiq c) fiq)
+    (let ((el (a64-el c)))
+      (a64-step c)
+      (unless (= *ccplex-watch-said* *a64-watch-n*)
+        (ccplex-say-watch n c))
+      (unless (= (a64-el c) el)
+        (when (> (a64-el c) el) (ccplex-note-entry n c el))
+        (when (and (= (a64-el c) 0) (>= *fmt-verbose* 2))
+          (ccplex-note-return n c))))
+    (setq *soc-cpu* 0)
+    (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))
+    (when (/= (a64-wait c) 0)
+      (when (= (a64-warm-req c) 1)
+        (setf (a64-rvbar c) (soc-cpu-reset-vector))
+        (a64-warm-reset c)
+        (say 1 "nx ccplex: core " (udec n) " warm reset at "
+             (hex (a64-pc c) 10)))
+      (when (/= (a64-wait c) 0)
+        (flow-cpu-sync n 0 0 0 (a64-wait c))))
+    (unless (= (a64-exc c) 0) (ccplex-refused n)))
+  nil)
+
+(defun ccplex-turn (n)
+  "core N's turn in a step, all its inputs asked -> bit 0: its count rose, bit 1: it is quiet now, bit 2: it was
+   quiet and the turn was skipped or changed nothing of it, so with the same inputs its next would be the same"
+  (declare (type u32 n))
+  (let* ((c (aref *ccplex* n))
+         (bit (ash 1 n))
+         (irq (gic-irq *gic* n))
+         (fiq (gic-fiq *gic* n))
+         (was-quiet (if (ccplex-quiet-p n) 1 0)))
+    (declare (type u32 bit irq fiq was-quiet))
+    (if (and (= was-quiet 1) (ccplex-same-p n irq fiq))
+        (if (logbitp n *ccplex-core-raised*)
+            (progn (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1)) 7)
+            6)
+        (let ((cgen0 (soc-counter-gen)) (tgen0 (a64-timer-gen)) (touch0 *soc-touch-gen*)
+              (event0 (a64-event c)) (irq0 irq) (fiq0 fiq) (raised 0)
+              ;; a WFE that an interrupt held off by PSTATE.I ends may meet the next WFE in the same turn: it
+              ;; waited before and waits after, and has gone on
+              (pc0 (a64-pc c)) (wait0 (a64-wait c)) (pstate0 (isa.a64::a64-pstate c)) (exc0 (a64-exc c))
+              (on0 (logand *ccplex-on* bit)) (stopped0 (logand *ccplex-stopped* bit)))
+          (declare (type u64 cgen0 tgen0 touch0 pc0)
+                   (type u32 event0 irq0 fiq0 raised wait0 pstate0 exc0 on0 stopped0))
+          (when (= (flow-cpu-sync n irq fiq (a64-event c) (a64-wait c)) 1)
+            (setq *ccplex-on* (logand *ccplex-on* (lognot bit))))
+          (if (= (soc-cpu-running n) 0)
+              (when (= (flow-cpu-halted-p n) 0)
+                (setq *ccplex-on* (logand *ccplex-on* (lognot bit))))
+              (progn
+                (unless (logbitp n *ccplex-on*)
+                  (setq *ccplex-on* (logior *ccplex-on* bit)
+                        *ccplex-stopped* (logand *ccplex-stopped* (lognot bit)))
+                  (ccplex-start n))
+                (unless (logbitp n *ccplex-stopped*)
+                  (when (= (ccplex-timer-sync n c) 1)
+                    (setq irq (gic-irq *gic* n) fiq (gic-fiq *gic* n)))
+                  (ccplex-insn n irq fiq)
+                  (setq raised 1))))
+          (if (and (= was-quiet 1) (ccplex-quiet-p n)
+                   (= (a64-pc c) pc0) (= (a64-wait c) wait0) (= (isa.a64::a64-pstate c) pstate0)
+                   (= (a64-exc c) exc0) (= (logand *ccplex-on* bit) on0)
+                   (= (logand *ccplex-stopped* bit) stopped0))
+              (progn
+                (setf (aref *ccplex-core-ctr-gen* n) cgen0
+                      (aref *ccplex-core-timer-gen* n) tgen0
+                      (aref *ccplex-core-touch-gen* n) touch0
+                      (aref *ccplex-core-irq* n) irq0
+                      (aref *ccplex-core-fiq* n) fiq0
+                      (aref *ccplex-core-event* n) event0)
+                (setq *ccplex-core-valid* (logior *ccplex-core-valid* bit)
+                      *ccplex-core-raised* (if (= raised 1)
+                                               (logior *ccplex-core-raised* bit)
+                                               (logand *ccplex-core-raised* (lognot bit))))
+                (logior 6 raised))
+              (progn
+                (setq *ccplex-core-valid* (logand *ccplex-core-valid* (lognot bit))
+                      *ccplex-core-raised* (logand *ccplex-core-raised* (lognot bit)))
+                (if (ccplex-quiet-p n) (logior 2 raised) raised)))))))
 
 (defun ccplex-step ()
   "an instruction of each core the SoC lets run; a core released starts at its reset, one held stops"
@@ -515,138 +616,101 @@
              (= *ccplex-cache-irq* irqout)
              (= *ccplex-cache-fiq* fiqout)
              (= *ccplex-cache-events* events))
-        (progn
-          (dotimes (n +ccplex-cores+)
-            (when (logbitp n *ccplex-cache-mask*)
-              (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))))
-          nil)
-        (progn
+        (dotimes (n +ccplex-cores+)
+          (when (logbitp n *ccplex-cache-mask*)
+            (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))))
+        (let ((quiet-before (ccplex-quiet-mask))
+              (quiet-after 0)
+              (steady 0)                    ; the cores whose turn was skipped or changed nothing of them
+              (raised 0))
+          (declare (type u32 quiet-before quiet-after steady raised))
           (setq *ccplex-cache-valid* 0)
-          (let ((quiet-before (ccplex-quiet-mask))
-                (quiet-after 0)
-                (raised 0)
-                (steady #xF))               ; the cores whose turn was skipped or changed nothing of them
-            (declare (type u32 quiet-before quiet-after raised steady))
-            (setq quiet-after quiet-before)
-            (dotimes (n +ccplex-cores+)
-              (let* ((c (aref *ccplex* n))
-                     (bit (ash 1 n))
-                     (irq (gic-irq *gic* n))
-                     (fiq (gic-fiq *gic* n))
-                     (was-quiet (if (or (logbitp n *ccplex-stopped*)
-                                        (/= (a64-wait c) 0)
-                                        (= (soc-cpu-running n) 0))
-                                    1 0))
-                     (skip 0)
-                     (cgen0 0) (tgen0 0) (touch0 0) (event0 0) (in-irq 0) (in-fiq 0)
-                     ;; a WFE that an interrupt held off by PSTATE.I ends may meet the next WFE in the same turn: it
-                     ;; waited before and waits after, and has gone on
-                     (pc0 (a64-pc c)) (wait0 (a64-wait c)) (pstate0 (isa.a64::a64-pstate c)) (exc0 (a64-exc c))
-                     (on0 (logand *ccplex-on* bit)) (stopped0 (logand *ccplex-stopped* bit)))
-                (declare (type u32 bit was-quiet skip in-irq in-fiq event0 wait0 pstate0 exc0 on0 stopped0)
-                         (type u64 cgen0 tgen0 touch0 pc0))
-                (when (= was-quiet 1)
-                  (setq cgen0 (soc-counter-gen)
-                        tgen0 (a64-timer-gen)
-                        touch0 *soc-touch-gen*
-                        event0 (a64-event c)
-                        in-irq irq
-                        in-fiq fiq)
-                  (when (and (logbitp n *ccplex-core-valid*)
-                             (= (aref *ccplex-core-ctr-gen* n) cgen0)
-                             (= (aref *ccplex-core-timer-gen* n) tgen0)
-                             (= (aref *ccplex-core-touch-gen* n) touch0)
-                             (= (aref *ccplex-core-irq* n) irq)
-                             (= (aref *ccplex-core-fiq* n) fiq)
-                             (= (aref *ccplex-core-event* n) event0))
-                    (setq skip 1)))
-                (if (= skip 1)
-                    (progn
-                      (setq quiet-after (logior quiet-after bit))
-                      (when (logbitp n *ccplex-core-raised*)
-                        (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))
-                        (setq raised (logior raised bit))))
-                    (let ((raised-n 0))
-                      (declare (type u32 raised-n))
-                      (when (= (flow-cpu-sync n irq fiq (a64-event c) (a64-wait c)) 1)
-                        (setq *ccplex-on* (logand *ccplex-on* (lognot bit))))
-                      (if (= (soc-cpu-running n) 0)
-                          (when (= (flow-cpu-halted-p n) 0)
-                            (setq *ccplex-on* (logand *ccplex-on* (lognot bit))))
-                          (progn
-                            (unless (logbitp n *ccplex-on*)
-                              (setq *ccplex-on* (logior *ccplex-on* bit)
-                                    *ccplex-stopped* (logand *ccplex-stopped* (lognot bit)))
-                              (ccplex-start n))
-                            (unless (logbitp n *ccplex-stopped*)
-                              (setq *soc-cpu* n)
-                              (when (= (ccplex-timer-sync n c) 1)
-                                (setq irq (gic-irq *gic* n) fiq (gic-fiq *gic* n)))
-                              (setf (a64-irq c) irq (a64-fiq c) fiq)
-                              (let ((el (a64-el c)))
-                                (a64-step c)
-                                (unless (= *ccplex-watch-said* *a64-watch-n*)
-                                  (ccplex-say-watch n c))
-                                (unless (= (a64-el c) el)
-                                  (when (> (a64-el c) el) (ccplex-note-entry n c el))
-                                  (when (and (= (a64-el c) 0) (>= *fmt-verbose* 2))
-                                    (ccplex-note-return n c))))
-                              (setq *soc-cpu* 0)
-                              (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))
-                              (setq raised-n 1 raised (logior raised bit))
-                              (when (and (= (a64-warm-req c) 1) (/= (a64-wait c) 0))
-                                (setf (a64-rvbar c) (soc-cpu-reset-vector))
-                                (a64-warm-reset c)
-                                (say 1 "nx ccplex: core " (udec n) " warm reset at "
-                                     (hex (a64-pc c) 10)))
-                              (when (/= (a64-wait c) 0)
-                                (flow-cpu-sync n 0 0 0 (a64-wait c)))
-                              (unless (= (a64-exc c) 0) (ccplex-refused n)))))
-                      (let ((now-quiet (if (or (logbitp n *ccplex-stopped*)
-                                               (/= (a64-wait c) 0)
-                                               (= (soc-cpu-running n) 0))
-                                           1 0)))
-                        (declare (type u32 now-quiet))
-                        (if (= now-quiet 1)
-                            (setq quiet-after (logior quiet-after bit))
-                            (setq quiet-after (logand quiet-after (lognot bit))))
-                        (if (and (= was-quiet 1) (= now-quiet 1)
-                                 (= (a64-pc c) pc0) (= (a64-wait c) wait0) (= (isa.a64::a64-pstate c) pstate0)
-                                 (= (a64-exc c) exc0) (= (logand *ccplex-on* bit) on0)
-                                 (= (logand *ccplex-stopped* bit) stopped0))
-                            (progn
-                              (setf (aref *ccplex-core-ctr-gen* n) cgen0
-                                    (aref *ccplex-core-timer-gen* n) tgen0
-                                    (aref *ccplex-core-touch-gen* n) touch0
-                                    (aref *ccplex-core-irq* n) in-irq
-                                    (aref *ccplex-core-fiq* n) in-fiq
-                                    (aref *ccplex-core-event* n) event0)
-                              (setq *ccplex-core-valid* (logior *ccplex-core-valid* bit))
-                              (if (= raised-n 1)
-                                  (setq *ccplex-core-raised* (logior *ccplex-core-raised* bit))
-                                  (setq *ccplex-core-raised* (logand *ccplex-core-raised* (lognot bit)))))
-                            (setq steady (logand steady (lognot bit))
-                                  *ccplex-core-valid* (logand *ccplex-core-valid* (lognot bit))
-                                  *ccplex-core-raised* (logand *ccplex-core-raised* (lognot bit)))))))))
-            (let ((cgen2 (soc-counter-gen))
-                  (tgen2 (a64-timer-gen))
-                  (touch2 *soc-touch-gen*)
-                  (irqout2 (gic-irq-out *gic*))
-                  (fiqout2 (gic-fiq-out *gic*))
-                  (events2 (ccplex-event-mask)))
-              (if (and (= quiet-before #xF) (= quiet-after #xF) (= steady #xF)
-                       (= cgen cgen2) (= tgen tgen2) (= touch touch2)
-                       (= irqout irqout2) (= fiqout fiqout2) (= events events2))
-                  (setq *ccplex-cache-valid* 1
-                        *ccplex-cache-ctr-gen* cgen
-                        *ccplex-cache-timer-gen* tgen
-                        *ccplex-cache-touch-gen* touch
-                        *ccplex-cache-irq* irqout
-                        *ccplex-cache-fiq* fiqout
-                        *ccplex-cache-events* events
-                        *ccplex-cache-mask* raised)
-                  (setq *ccplex-cache-valid* 0))))
-          nil))))
+          (dotimes (n +ccplex-cores+)
+            (let ((r (ccplex-turn n)))
+              (declare (type u32 r))
+              (setq raised (logior raised (ash (ldb (byte 1 0) r) n))
+                    quiet-after (logior quiet-after (ash (ldb (byte 1 1) r) n))
+                    steady (logior steady (ash (ldb (byte 1 2) r) n)))))
+          (when (and (= quiet-before #xF) (= quiet-after #xF) (= steady #xF)
+                     (= cgen (soc-counter-gen)) (= tgen (a64-timer-gen)) (= touch *soc-touch-gen*)
+                     (= irqout (gic-irq-out *gic*)) (= fiqout (gic-fiq-out *gic*))
+                     (= events (ccplex-event-mask)))
+            (setq *ccplex-cache-valid* 1
+                  *ccplex-cache-ctr-gen* cgen
+                  *ccplex-cache-timer-gen* tgen
+                  *ccplex-cache-touch-gen* touch
+                  *ccplex-cache-irq* irqout
+                  *ccplex-cache-fiq* fiqout
+                  *ccplex-cache-events* events
+                  *ccplex-cache-mask* raised)))))
+  nil)
+
+;;; ---- a stretch of steps ----------------------------------------------------------------------------
+;;; Mostly one core works and the others sleep. While nothing a turn asks for changes, a full turn of a core
+;;; at work comes down to CCPLEX-INSN, and that of a quiet core to its count. What a turn asks for:
+;;; the counter, the SoC's registers (CAR, PMC, the flow controller: SOC-CPU-RUNNING, FLOW-CPU-SYNC) and
+;;; the event registers of the other cores: their writers change *SOC-TOUCH-GEN*; the timers' registers:
+;;; A64-TIMER-GEN; the GIC's outputs, which a read (IAR) changes too: compared themselves.
+
+(defun ccplex-awake ()
+  "the cores at work, a bit each, when a stretch may start: the next turn of each other core would only
+   raise its count, and that of each core at work only step it; else 0"
+  (let ((awake 0))
+    (declare (type u32 awake))
+    (dotimes (n +ccplex-cores+)
+      (if (ccplex-quiet-p n)
+          (unless (ccplex-same-p n (gic-irq *gic* n) (gic-fiq *gic* n)) (return-from ccplex-awake 0))
+          (progn
+            ;; released and not yet started; its timers' outputs not yet told; FLOW-CPU-SYNC not idle:
+            ;; it looks at the core's own event register while the power gate's bit is set
+            (unless (and (logbitp n *ccplex-on*)
+                         (= (aref *ccplex-timer-soc-gen* n) (soc-counter-gen))
+                         (= (aref *ccplex-timer-a64-gen* n) (a64-timer-gen))
+                         (not (logbitp n *flow-cpu-pwrgated*)))
+              (return-from ccplex-awake 0))
+            (setq awake (logior awake (ash 1 n))))))
+    awake))
+
+(defun ccplex-stretch (most)
+  "up to MOST steps of the cores at work alone -> the steps done (0: none could be). It ends with the step in
+   which one of them changed an input of a core or *SOC-HALT-GEN* (SOC-HALT-BUMP), or stopped working; the cores after it
+   have their full turns in that step, as those before it had theirs before the change"
+  (declare (type u32 most))
+  (let ((awake (ccplex-awake))
+        (touch *soc-touch-gen*) (tgen (a64-timer-gen))
+        (irqout (gic-irq-out *gic*)) (fiqout (gic-fiq-out *gic*))
+        (asleep 0) (ran 0) (last +ccplex-cores+))
+    (declare (type u32 awake irqout fiqout asleep ran last) (type u64 touch tgen))
+    (when (= awake 0) (return-from ccplex-stretch 0))
+    (setq asleep (logand *ccplex-core-raised* (lognot awake)))
+    (loop while (and (< ran most) (= last +ccplex-cores+)) do
+      (dotimes (n +ccplex-cores+)
+        (when (logbitp n awake)
+          (ccplex-insn n (ldb (byte 1 n) irqout) (ldb (byte 1 n) fiqout))
+          (unless (and (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)
+                       (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout)
+                       (= (a64-wait (aref *ccplex* n)) 0) (= (a64-exc (aref *ccplex* n)) 0))
+            (setq last n)
+            (return))))
+      (setq ran (+ ran 1)))
+    ;; the sleepers' counts: a step for each done, but the last for a core that has its full turn in it
+    (dotimes (n +ccplex-cores+)
+      (when (logbitp n asleep)
+        (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) (if (> n last) (- ran 1) ran)))))
+    (loop for n from (+ last 1) below +ccplex-cores+ do (ccplex-turn n))
+    ran))
+
+(defun ccplex-run (most)
+  "CCPLEX-STEP up to MOST times, to the step in which *SOC-HALT-GEN* changes -> the steps done"
+  (declare (type u32 most))
+  (let ((hgen *soc-halt-gen*) (ran 0))
+    (declare (type u64 hgen) (type u32 ran))
+    (loop while (and (< ran most) (= *soc-halt-gen* hgen)) do
+      (ccplex-step)
+      (setq ran (+ ran 1))
+      (when (and (< ran most) (= *soc-halt-gen* hgen))
+        (setq ran (+ ran (ccplex-stretch (- most ran))))))
+    ran))
 
 (defun ccplex-say-summary ()
   (dotimes (n +ccplex-cores+)

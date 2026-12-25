@@ -370,7 +370,7 @@
   "fast path while BPMP is FLOW-halted with no pending COP IRQ/FIQ, no pending exception/reset, and quiet ADSP:
    - all four CCPLEX cores off and synced: jump straight to the next SoC event, frame or limit;
    - all four CCPLEX cores quiet (WFI/WFE/off): prove one step quiet and skip the rest of the microsecond;
-   - CCPLEX active: tight inner loop of CCPLEX-STEP up to the microsecond boundary, leaving on *SOC-HALT-GEN*."
+   - CCPLEX active: CCPLEX-RUN up to the microsecond boundary, leaving on *SOC-HALT-GEN*."
   (declare (type u64 limit))
   (let ((c *bpmp*)
         (rem (- +insns-per-us+ *bpmp-tick*)))
@@ -455,21 +455,17 @@
                 (soc-advance 1))
               (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1))
               (return-from bpmp-run-halted nil)))))
-    ;; Case 3: CCPLEX active -> tight inner loop for up to REM ticks, breaking on any *SOC-HALT-GEN* change
+    ;; Case 3: CCPLEX active -> its steps alone for up to REM ticks, ended by any *SOC-HALT-GEN* change
     (let ((hgen *soc-halt-gen*)
-          (ran 0))
+          (ran (ccplex-run rem)))
       (declare (type u64 hgen) (type u32 ran))
-      (loop while (< ran rem) do
-        (ccplex-step)
-        (setq ran (+ ran 1))
-        (unless (= *soc-halt-gen* hgen)
-          (adsp-step)
-          (when (/= *soc-pmc-reset-req* 0)
-            (bpmp-say-reset)
-            (soc-pmc-reboot)
-            (nx-cpu-direct-reset)
-            (setq ran 1))
-          (return)))
+      (unless (= *soc-halt-gen* hgen)
+        (adsp-step)
+        (when (/= *soc-pmc-reset-req* 0)
+          (bpmp-say-reset)
+          (soc-pmc-reboot)
+          (nx-cpu-direct-reset)
+          (setq ran 1)))
       (setq *bpmp-insns* (+ *bpmp-insns* ran)
             *bpmp-tick* (+ *bpmp-tick* ran))
       (when (>= *bpmp-tick* +insns-per-us+)

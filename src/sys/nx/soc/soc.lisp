@@ -249,8 +249,10 @@
 
 (declaim (inline soc-halt-bump))
 (defun soc-halt-bump ()
-  "bump *SOC-HALT-GEN* whenever a source that can end a BPMP halt, wake ADSP, or reset the SoC changes"
-  (setq *soc-halt-gen* (wrap 64 (+ *soc-halt-gen* 1)))
+  "bump *SOC-HALT-GEN* whenever a source that can end a BPMP halt, wake ADSP, or reset the SoC changes;
+   *SOC-TOUCH-GEN* too, so that who watches the one number also stops for these"
+  (setq *soc-halt-gen* (wrap 64 (+ *soc-halt-gen* 1))
+        *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
   nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words

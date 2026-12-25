@@ -1,0 +1,38 @@
+ok SEV of core 0 to three in WFE: as single steps from every start
+ok SEV of core 3 to three in WFE: as single steps from every start
+ok a timer that the core itself starts: as single steps from every start
+ok an IRQ acknowledged: as single steps from every start
+ok an FIQ acknowledged: as single steps from every start
+ok WFI of one core, three at work: as single steps from every start
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+nx ccplex: core 0 stops: AArch32 is not described
+ok a core refused, three at work: as single steps from every start
+ok a core reset and released by another: as single steps from every start
+ok a core halted and let go by another: as single steps from every start
+ok a write of CAR, all four at work: as single steps from every start
+ok a store to a core's exclusive: as single steps from every start
+ok SEVL with the power gate's bit set: as single steps from every start
+ok 32 steps of three cores at work, one held
+ok the first step asks all four cores, the others none
+ok each core at work steps each time
+ok 32 steps with a core that goes to sleep
+ok the sleeper steps 6 times, the other 32
+ok none before the cores are started
+ok all four after two steps
+ok none once the counter moved
+ok none while a core at work is not started
+ok a bump of the halt number is one of the touch number
+nx_ccplex_run: all passed
+[exit 0]

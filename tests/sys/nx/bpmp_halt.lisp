@@ -176,7 +176,7 @@
   (reset-call-counts)
   (bpmp-run-frame 320) ; 10 us
   (check "halted active-ccplex: ccplex ran 320 steps, sync/adsp skipped"
-         (list *bpmp-insns* *soc-us* (= *ccplex-calls* 320) (<= *sync-calls* 20) (<= *adsp-calls* 20))
+         (list *bpmp-insns* *soc-us* (= (aref *ccplex-insns* 0) 320) (<= *sync-calls* 20) (<= *adsp-calls* 20))
          '(320 10 t t t))
 
   ;; C: BPMP halted, CCPLEX core 0 sleeping in WFI, ADSP off -> ccplex skipped per us
