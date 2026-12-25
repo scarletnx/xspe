@@ -10,7 +10,7 @@ function(xspe_amd29k_files var models)
     set(l ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/state.lisp ${d}/defa29k.lisp ${d}/gen/opcodes.lisp
         ${d}/alu.lisp ${d}/mem.lisp ${d}/flow.lisp ${d}/fpu.lisp
-        ${d}/exec.lisp ${d}/enc.lisp ${d}/asm.lisp ${d}/cost.lisp)
+        ${d}/exec.lisp ${d}/enc.lisp ${d}/asm.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_amd29k_files(xspe_amd29k_l "${XSPE_AMD29K_MODELS}")

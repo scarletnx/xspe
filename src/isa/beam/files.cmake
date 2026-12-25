@@ -11,7 +11,7 @@ function(xspe_beam_files var models)
     set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/optab.lisp ${d}/state.lisp ${d}/defbeam.lisp
         ${d}/alu.lisp ${d}/flow.lisp ${d}/term.lisp
-        ${d}/exec.lisp ${d}/asm.lisp)
+        ${d}/exec.lisp ${d}/asm.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 

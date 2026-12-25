@@ -30,6 +30,7 @@ function(xspe_or1k_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_or1k_files(xspe_or1k_model_files ${XSPE_OR1K_MODEL})

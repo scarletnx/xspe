@@ -4,5 +4,5 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 set(xspe_uxn_d ${CMAKE_CURRENT_LIST_DIR})
 set(XSPE_UXN_FILES ${xspe_uxn_d}/package.lisp ${xspe_uxn_d}/state.lisp ${xspe_uxn_d}/sem.lisp
-    ${xspe_uxn_d}/exec.lisp ${xspe_uxn_d}/asm.lisp)
+    ${xspe_uxn_d}/exec.lisp ${xspe_uxn_d}/asm.lisp ${xspe_uxn_d}/abi.lisp)
 list(APPEND XSPE_LISP ${XSPE_UXN_FILES})

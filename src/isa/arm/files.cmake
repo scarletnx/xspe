@@ -73,6 +73,7 @@ set(xspe_a32_body
     ${CMAKE_CURRENT_LIST_DIR}/a32/crypto.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/cycles.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/exec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/a32/abi.lisp
 )
 list(APPEND XSPE_A32 ${xspe_a32_body})
 # flat-memory AArch32 description without a machine's bus (a32/bus.lisp) or wide-space overlay
@@ -133,7 +134,8 @@ set(XSPE_A64
     ${CMAKE_CURRENT_LIST_DIR}/a64/vfp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a64/crypto.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a64/exec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/cost.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/a64/cost.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/a64/abi.lisp)
 
 # Pair-model registration for src/isel/files.cmake: a32 and a64 pairs (a32x86, a64x86, a64a64, ...)
 set(XSPE_PAIR_MODELS_arm a32 a64)

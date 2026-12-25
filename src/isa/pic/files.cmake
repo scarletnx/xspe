@@ -21,6 +21,7 @@ function(xspe_pic_files var model)
         ${d}/flow.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_pic_files(xspe_pic_model_files ${XSPE_PIC_MODEL})

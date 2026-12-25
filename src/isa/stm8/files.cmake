@@ -19,6 +19,7 @@ function(xspe_stm8_files var model)
         ${d}/alu.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_stm8_files(xspe_stm8_model_files ${XSPE_STM8_MODEL})

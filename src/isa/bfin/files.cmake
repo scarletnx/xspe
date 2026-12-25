@@ -29,6 +29,7 @@ function(xspe_bfin_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_bfin_files(xspe_bfin_model_files ${XSPE_BFIN_MODEL})

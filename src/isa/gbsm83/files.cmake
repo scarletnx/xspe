@@ -9,4 +9,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/defgbsm83.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/opcodes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sem.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/exec.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)

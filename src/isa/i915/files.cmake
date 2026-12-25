@@ -18,7 +18,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/kmd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/drm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/wait.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/bcheck.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/bcheck.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)
 # the encoder of whole EU instructions: the Pre_Xe encoding as gen 9 reads it (gen 11 has other type numbers),
 # on a model of gen 9 (cfl, kbl)
 if(XSPE_I915_GEN EQUAL 90)

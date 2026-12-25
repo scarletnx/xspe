@@ -10,7 +10,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/derive.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cmd.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/blend.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/blend.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)
 # the planner, which inverts the commands (plan.lisp): where the SGX is the build's GPU host
 set(XSPE_GXM_PLAN ${CMAKE_CURRENT_LIST_DIR}/plan.lisp)
 # the platform's SceGxm (host.lisp: a host function for each command) and the reference SGX that answers

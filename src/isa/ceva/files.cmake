@@ -28,6 +28,7 @@ function(xspe_ceva_files var model)
             ${d}/cevax/asm.lisp
             ${d}/cevax/enc.lisp
             ${d}/cevax/cost.lisp
+            ${d}/abi.lisp
             PARENT_SCOPE)
     else()
         set(${var}
@@ -45,6 +46,7 @@ function(xspe_ceva_files var model)
             ${d}/asm.lisp
             ${d}/enc.lisp
             ${d}/cost.lisp
+            ${d}/abi.lisp
             PARENT_SCOPE)
     endif()
 endfunction()

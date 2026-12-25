@@ -4,5 +4,5 @@
 set(xspe_i432_d ${CMAKE_CURRENT_LIST_DIR})
 set(XSPE_I432 ${xspe_i432_d}/package.lisp ${xspe_i432_d}/state.lisp ${xspe_i432_d}/mmu.lisp
     ${xspe_i432_d}/table.lisp ${xspe_i432_d}/sem.lisp ${xspe_i432_d}/exec.lisp
-    ${xspe_i432_d}/sys.lisp ${xspe_i432_d}/enc.lisp)
+    ${xspe_i432_d}/sys.lisp ${xspe_i432_d}/enc.lisp ${xspe_i432_d}/abi.lisp)
 list(APPEND XSPE_LISP ${XSPE_I432})

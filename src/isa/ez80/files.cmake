@@ -24,6 +24,7 @@ function(xspe_ez80_files var model)
         ${d}/exec.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_ez80_files(xspe_ez80_model_files ${XSPE_EZ80_MODEL})

@@ -14,7 +14,7 @@ function(xspe_jvm_files var models)
     set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/optab.lisp ${d}/state.lisp ${d}/defjvm.lisp ${d}/stack.lisp ${d}/arith.lisp ${d}/flow.lisp
         ${d}/array.lisp ${d}/object.lisp
-        ${d}/exec.lisp ${d}/asm.lisp)
+        ${d}/exec.lisp ${d}/asm.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_jvm_files(xspe_jvm_l "${XSPE_JVM_MODELS}")

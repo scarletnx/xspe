@@ -36,7 +36,8 @@ function(xspe_cris_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
-        ${d}/cost.lisp)
+        ${d}/cost.lisp
+        ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_cris_files(xspe_cris_model_files ${XSPE_CRIS_MODEL} "${XSPE_CRIS_BUS}")

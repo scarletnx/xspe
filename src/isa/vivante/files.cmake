@@ -15,6 +15,7 @@ function(xspe_vivante_files var model)
         ${d}/state.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_vivante_files(xspe_vivante_model_files ${XSPE_VIVANTE_MODEL})

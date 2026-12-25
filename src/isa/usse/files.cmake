@@ -15,7 +15,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gxp.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/enc.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/enc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)
 # the SGX543MP4+'s cost model (role :gpu) only where the SGX is the build's GPU host (XSPE_GPU=sgx): a
 # build of the Vita on Vulkan keeps its Vulkan GPU's model; XSPE_USSE_COST for the tests
 set(XSPE_USSE_COST ${CMAKE_CURRENT_LIST_DIR}/cost.lisp)

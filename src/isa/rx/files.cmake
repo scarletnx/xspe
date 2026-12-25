@@ -18,7 +18,7 @@ function(xspe_rx_files var models)
     endif()
     list(APPEND l ${d}/defrx.lisp ${d}/gen/opcodes.lisp
         ${d}/alu.lisp ${d}/mem.lisp ${d}/bit.lisp ${d}/flow.lisp
-        ${d}/fpu.lisp ${d}/sys.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
+        ${d}/fpu.lisp ${d}/sys.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 

@@ -35,7 +35,8 @@ function(xspe_cy180_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
-        ${d}/cost.lisp)
+        ${d}/cost.lisp
+        ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_cy180_files(xspe_cy180_model_files ${XSPE_CY180_MODEL} "${XSPE_CY180_BUS}")

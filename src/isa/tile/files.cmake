@@ -33,6 +33,7 @@ function(xspe_tile_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_tile_files(xspe_tile_model_files ${XSPE_TILE_MODEL})

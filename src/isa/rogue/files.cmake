@@ -15,6 +15,7 @@ function(xspe_rogue_files var model)
         ${d}/state.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_rogue_files(xspe_rogue_model_files ${XSPE_ROGUE_MODEL})

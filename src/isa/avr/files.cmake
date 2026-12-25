@@ -30,6 +30,7 @@ function(xspe_avr_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_avr_files(xspe_avr_model_files ${XSPE_AVR_MODEL})

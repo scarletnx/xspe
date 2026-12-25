@@ -16,7 +16,7 @@ function(xspe_pdp11_files var models)
     set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/state.lisp ${d}/defpdp11.lisp ${d}/gen/opcodes.lisp ${d}/mmu.lisp ${d}/ea.lisp
         ${d}/alu.lisp ${d}/eis.lisp ${d}/flow.lisp ${d}/fpp.lisp ${d}/cis.lisp ${d}/exc.lisp ${d}/exec.lisp
-        ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
+        ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_pdp11_files(xspe_pdp11_l "${XSPE_PDP11_MODELS}")

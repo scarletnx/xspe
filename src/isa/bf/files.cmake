@@ -9,7 +9,7 @@ function(xspe_bf_files var models)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files bf ${d} "${models}")
     set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp ${d}/sem.lisp
-        ${d}/exec.lisp PARENT_SCOPE)
+        ${d}/exec.lisp ${d}/abi.lisp PARENT_SCOPE)
 endfunction()
 xspe_bf_files(xspe_bf_l "${XSPE_BF_MODELS}")
 list(APPEND XSPE_LISP ${xspe_bf_l})

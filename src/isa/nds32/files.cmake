@@ -28,6 +28,7 @@ function(xspe_nds32_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_nds32_files(xspe_nds32_model_files ${XSPE_NDS32_MODEL})

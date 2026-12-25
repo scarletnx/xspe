@@ -18,6 +18,7 @@ function(xspe_videocore_files var model)
         ${d}/alu.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_videocore_files(xspe_videocore_model_files ${XSPE_VIDEOCORE_MODEL})
