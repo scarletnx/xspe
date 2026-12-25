@@ -282,10 +282,30 @@
                ran)))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun wait-quiet-overlap-p (a b)
+    "true when an address is in both entries A and B of a DEFINE-WAIT-QUIET"
+    (destructuring-bind (base size &key (count 1) (stride 0) &allow-other-keys) a
+      (destructuring-bind (base2 size2 &key ((:count count2) 1) ((:stride stride2) 0) &allow-other-keys) b
+        (dotimes (i count nil)
+          (dotimes (j count2)
+            (let ((x (+ base (* i stride))) (y (+ base2 (* j stride2))))
+              (when (and (< x (+ y size2)) (< y (+ x size))) (return-from wait-quiet-overlap-p t))))))))
+
+  (defun wait-quiet-check-holes (name entries)
+    "an entry with :until 0 makes no clause without the profiler, so its address would fall through to a later entry
+     and count as quiet: refused when one covers it"
+    (loop for (e . later) on entries
+          when (eql (getf (cddr e) :until) 0)
+          do (dolist (l later)
+               (when (wait-quiet-overlap-p e l)
+                 (error "define-wait-quiet ~A: the entry at ~X is never quiet, but the later one at ~X covers it"
+                        name (first e) (first l))))))
+
   (defun wait-quiet-clauses (name addr entries i-sym mode)
     "Build COND clauses for DEFINE-WAIT-QUIET.
      MODE :wait emits WAIT-NOTE-QUIET clauses (skipping literal :until 0 entries before destructuring
      so OFF allocates no extra gensyms); MODE :prof emits guestprof timer/dev read notes over all entries."
+    (when (eq mode :wait) (wait-quiet-check-holes name entries))
     (loop for entry in entries
           unless (and (eq mode :wait) (eql (getf (cddr entry) :until) 0))
           collect
