@@ -31,3 +31,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp)
+if(XSPE_GPU_HAS_DX12)
+    list(APPEND XSPE_LISP ${XSPE_PRESENT_DX12_GRV})
+endif()

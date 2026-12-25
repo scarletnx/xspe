@@ -22,8 +22,8 @@ set(XSPE_MACHINE_MODES hle)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake)
 set(XSPE_MACHINE_CPU ${XSPE_PPC_MODEL})
 set(XSPE_PPC_BUS ON)
-# the GPU host it is described for: Vulkan, through the presenter (the VI's picture)
-set(XSPE_MACHINE_GPUS vk)
+# the GPU hosts it is described for: Vulkan, Direct3D 12, Metal, and raw/SW hosts via host-neutral core:grv
+set(XSPE_MACHINE_GPUS vk dx12 mtl)
 # the binary only: GX drawn through the presenter (gpupresent.lisp over src/present/vkgfx.lisp on Vulkan hosts,
 # else gpugen.lisp with the reference rasterizer), the picture shown through it, the entry
 if(XSPE_GPU_HAS_VK)

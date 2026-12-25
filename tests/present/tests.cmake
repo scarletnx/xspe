@@ -1059,7 +1059,8 @@ target_compile_options(present_dx12_d24_wb PRIVATE -std=c99 -O2 -Wall -Wextra -W
 add_test(NAME present_dx12_d24_wb COMMAND present_dx12_d24_wb)
 # shared grv -> DXIL presenter shader bridge (src/present/dx12grv.lisp)
 set(present_dx12_grv_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
-    ${XSPE_ISEL_FMODEL_EXACT} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
+    ${XSPE_ISEL_FMODEL_EXACT} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/gxtev.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
     ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV})
 xspe_eval_test(present_dx12_grv_trace ${present_dx12_grv_lisp} ${present_t}/dx12grvtrace.lisp)
@@ -1204,6 +1205,40 @@ xspe_eval_test(present_envshade ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/pack
 if(XSPE_GX)
     xspe_eval_test(present_gxtev ${XSPE_CORE} ${XSPE_GX} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/gxtev.lisp)
+    # GX TEV core:grv graphs lowered through DX12/DXIL (dx12grv.lisp) and Metal/AIR 2.9 (mtlgrv.lisp)
+    xspe_eval_test(present_gxtev_dx12 ${present_dx12_grv_lisp} ${XSPE_GX} ${present_t}/gxtev_dx12.lisp)
+    set_tests_properties(present_gxtev_dx12 PROPERTIES LABELS "golden;build:grvdxil_plans")
+    xspe_eval_test(present_gxtev_mtl ${XSPE_CORE} ${XSPE_GX} ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
+        ${XSPE_PRESENT_MTL_GRV} ${present_t}/gxtev_mtl.lisp)
+    # GX TEV core:grv graphs lowered through raw GPU hosts: AM3D/RDNA (am3d.lisp + gxgrv.lisp), RSX (rsxraster.lisp), NVIDIA SM89 (nvgrv.lisp)
+    set(present_gxtev_am3d_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_GX} ${XSPE_RDNA_GFX1036}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+        ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp
+        ${XSPE_PRESENT_AMPKG} ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp ${PROJECT_SOURCE_DIR}/src/present/gxgrv.lisp
+        ${present_t}/gxtev_am3d.lisp)
+    list(REMOVE_DUPLICATES present_gxtev_am3d_lisp)
+    xspe_eval_test(present_gxtev_am3d ${present_gxtev_am3d_lisp})
+    set_tests_properties(present_gxtev_am3d PROPERTIES LABELS "golden;build:grvrdna_plans")
+    set(present_gxtev_rsx_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GX} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE}
+        ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvrsxpl.lisp
+        ${XSPE_PRESENT_RSX} ${PROJECT_SOURCE_DIR}/src/present/gxgrv.lisp ${present_t}/gxtev_rsx.lisp)
+    list(REMOVE_DUPLICATES present_gxtev_rsx_lisp)
+    xspe_eval_test(present_gxtev_rsx ${present_gxtev_rsx_lisp})
+    set_tests_properties(present_gxtev_rsx PROPERTIES LABELS "golden;build:grvrsx_plans")
+    if(TARGET grvnv_plans AND XSPE_NVSASS_SM89 AND XSPE_ISEL_SM89 AND XSPE_HOSTISA_NVRM)
+        set(present_gxtev_nv_lisp ${XSPE_CORE} ${XSPE_GX} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+            ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans}
+            ${XSPE_HOSTISA_NVRM} ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
+            ${PROJECT_SOURCE_DIR}/src/present/gxgrv.lisp ${present_t}/gxtev_nv.lisp)
+        list(REMOVE_DUPLICATES present_gxtev_nv_lisp)
+        xspe_eval_test(present_gxtev_nv ${present_gxtev_nv_lisp})
+        set_tests_properties(present_gxtev_nv PROPERTIES LABELS "golden;build:grvnv_plans")
+    endif()
 endif()
 # the work of the compressed texture codecs' decoders, counted from their rows (src/core/gfx/texdeck.lisp) as the graphs
 # run on sample blocks, each texel against core's codec (no GPU needed)
