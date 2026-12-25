@@ -1,60 +1,12 @@
-;;;; draw.lisp - the std VGA's picture, pixel by pixel: text, the planar and 256-colour modes, the VBE modes.
+;;;; draw.lisp - the std VGA's picture, bound to src/isa/vgavid/pixel.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; What [QEMU-PC]'s display update draws (hw/display/vga.c vga_draw_text,
-;;;; vga_draw_graphic and vga-helpers.h, read for facts), as VGA-SIZE
-;;;; (width + 65536 x height) and VGA-PIXEL (#xRRGGBBAA) for a machine's
-;;;; DEFINE-PICTURE-SHOW (src/lib/picture.lisp):
-;;;;
-;;;; - Blank while the Attribute Controller's index has PAS (bit 5) clear:
-;;;;   the last size, black.
-;;;; - Text (GR6 bit 0 clear): cells of 8 or 9 dots (SR1 bit 0; 16 with SR1
-;;;;   bit 3) by CR9's scan lines, CR1 + 1 columns; the character and its
-;;;;   attribute in planes 0 and 1, the font in plane 2 (32 bytes a
-;;;;   glyph, its two maps by SR3), the ninth dot repeated for B0h-DFh with
-;;;;   AR10 bit 2, blink (AR10 bit 3) as the background's high bit gone,
-;;;;   the cursor (CRA-CRF) drawn in the foreground. Blinking text and the
-;;;;   cursor are shown in their visible phase: the picture has no clock.
-;;;; - Graphics: GR5's shift mode: 16 colours from the four planes, 4
-;;;;   colours (CGA), 256 colours one byte a pixel; doubled dots by SR1
-;;;;   bit 3 (and for the 256-colour mode outside VBE); CR9's scan lines
-;;;;   and double scan, the CRTC's CGA and Hercules addressing (CR17 bits 0
-;;;;   and 1), the line compare (from line 0 again).
-;;;; - VBE: XRES x YRES of 8 (the DAC), 15, 16 (5:6:5), 24 (B, G, R) or 32
-;;;;   (B, G, R, x) bits from the mode's start, the virtual width's bytes a
-;;;;   line.
-;;;; - The colours: a 16-colour index through AR0-AR15 and AR14 into the
-;;;;   DAC; the DAC's 6-bit values widened as QEMU does (v << 2 | b0 << 1 |
-;;;;   b0), its 8-bit values (VBE's DAC bit) as they are.
-;;;;
-;;;; Not drawn: horizontal pel panning (AR13), the 4-bit VBE mode's
-;;;; quirks beyond the planar drawing.
+;;;; The pixel rules live in src/isa/vgavid/pixel.lisp (DEFISA ISA.VGAVID:SCREEN);
+;;;; this file computes mode geometry (VGA-SIZE) and per-scanline CRTC addresses,
+;;;; latches rows for CPU and GPU presentation (VGA-ROWS, VGA-LATCH-PICTURE), and
+;;;; serves single-pixel queries (VGA-PIXEL) through ISA.VGAVID:SCREEN-STEP.
 
 (in-package :dev.video.vga)
-
-(defun c6-to-8 (x)
-  (declare (type u32 x))
-  (let ((b (logand x 1)) (v (logand x #x3F)))
-    (declare (type u32 b v))
-    (logior (ash v 2) (ash b 1) b)))
-
-(defun dac-colour (v i wide)
-  "DAC entry I as #xRRGGBBFF, its values 8 bits when WIDE is 1, else 6"
-  (declare (type vga v) (type u32 i wide))
-  (let ((r (rf v (+ +pal+ (* i 3)))) (g (rf v (+ +pal+ (* i 3) 1))) (b (rf v (+ +pal+ (* i 3) 2))))
-    (declare (type u32 r g b))
-    (when (= wide 0) (setq r (c6-to-8 r) g (c6-to-8 g) b (c6-to-8 b)))
-    (logior (ash (logand r #xFF) 24) (ash (logand g #xFF) 16) (ash (logand b #xFF) 8) #xFF)))
-
-(defun colour16 (v i)
-  "the 16-colour index I through the Attribute Controller's palette into the DAC ([QEMU-PC] update_palette16)"
-  (declare (type vga v) (type u32 i))
-  (let ((x (ar v (logand i 15))))
-    (declare (type u32 x))
-    (dac-colour v (if (logbitp 7 (ar v #x10))
-                      (logior (ash (logand (ar v #x14) #xF) 4) (logand x #xF))
-                      (logior (ash (logand (ar v #x14) #xC) 4) (logand x #x3F)))
-                0)))
 
 (defun vga-text-p (v)
   "the text mode: GR6 bit 0 clear"
@@ -111,7 +63,7 @@
     (setf (vga-lastsize v) (drawn-size v)))
   (vga-lastsize v))
 
-;;; ---- text ----------------------------------------------------------------------------------
+;;; ---- scanline addressing & mode selection --------------------------------------------------
 
 (defun font-base (v map)
   "the byte of plane 2 where character map MAP (0 or 1, the attribute's bit 3) starts"
@@ -122,39 +74,6 @@
                   (logior (logand (ash s3 -5) 1) (logand (ash s3 -1) 6)))))
     (declare (type u32 s3 sel))
     (+ (* sel 32768) 2)))
-
-(defun text-pixel (v x y)
-  (declare (type vga v) (type u32 x y))
-  (let* ((cw (cell-width v)) (ch (cell-height v)) (cx (floor x cw)) (col (- x (* cx cw)))
-         (cy (floor y ch)) (line (- y (* cy ch)))
-         (lo (ash (cr v #x13) 3)) (start (logior (ash (cr v #xC) 8) (cr v #xD)))
-         (lc (logior (cr v #x18) (ash (logand (cr v 7) #x10) 4) (ash (logand (cr v 9) #x40) 3)))
-         (split (floor (+ lc (- ch 1)) ch))
-         (off (if (and (> lc 0) (>= cy split)) (* (- cy split) lo) (+ (* start 4) (* cy lo))))
-         (a 0) (c 0) (attr 0) (font 0) (fg 0) (bg 0) (bit 0))
-    (declare (type u32 cw ch cx col cy line lo start lc split off a c attr font fg bg bit))
-    (setq a (+ off (* cx 4)))
-    (if (> (+ a 2) (vga-vsize v))
-        #x000000FF
-        (progn
-          (setq c (vram8 v a) attr (vram8 v (+ a 1)))
-          (setq font (vram8 v (+ (font-base v (logand (ash attr -3) 1)) (* 128 c) (* 4 line))))
-          (if (logbitp 3 (ar v #x10))
-              (setq bg (colour16 v (logand (ash attr -4) 7)) fg (colour16 v (logand attr 15)))
-              (setq bg (colour16 v (ash attr -4)) fg (colour16 v (logand attr 15))))
-          (setq bit (cond ((= cw 16) (ldb (byte 1 (- 7 (ash col -1))) font))
-                          ((< col 8) (ldb (byte 1 (- 7 col)) font))
-                          ((and (>= c #xB0) (<= c #xDF) (logbitp 2 (ar v #x10))) (logand font 1))
-                          (t 0)))
-          ;; the cursor
-          (let ((cur (logior (ash (cr v #xE) 8) (cr v #xF))) (ls (logand (cr v #xA) #x1F))
-                (le (min (logand (cr v #xB) #x1F) (- ch 1))))
-            (declare (type u32 cur ls le))
-            (when (and (= a (* cur 4)) (not (logbitp 5 (cr v #xA))) (>= le ls) (< ls ch) (>= line ls) (<= line le))
-              (setq bit 1)))
-          (if (= bit 1) fg bg)))))
-
-;;; ---- graphics ------------------------------------------------------------------------------
 
 (defun lines-counted (n mask)
   "the lines K below N with K & MASK = MASK: the CRTC's line address steps"
@@ -188,53 +107,226 @@
       (setq a (logior (logand a #xFFFF7FFF) (ash (logand y1 2) 14))))
     (wrap 32 a)))
 
-(defun planar-dword (v a)
-  "the four planes' bytes at legacy byte A (a multiple of 4), the planes AR12 does not enable cleared"
-  (declare (type vga v) (type u32 a))
-  (logand (vram32 v (logand a (- +plane-bytes+ 4))) (mask16 (logand (ar v #x12) #xF))))
+(defun vga-mode-opcode (v)
+  "the ISA.VGAVID:SCREEN opcode for V's current display mode"
+  (declare (type vga v))
+  (cond
+    ((blank-p v) isa.vgavid:+mode-blank+)
+    ((and (not (vga-vbe-p v)) (vga-text-p v))
+     (case (cell-width v)
+       (8 isa.vgavid:+mode-text8+)
+       (16 isa.vgavid:+mode-text16+)
+       (t isa.vgavid:+mode-text9+)))
+    ((vga-vbe-p v)
+     (case (vbe v +vbe-bpp+)
+       (8 isa.vgavid:+mode-vbe8+)
+       (15 isa.vgavid:+mode-vbe15+)
+       (16 isa.vgavid:+mode-vbe16+)
+       (24 isa.vgavid:+mode-vbe24+)
+       (32 isa.vgavid:+mode-vbe32+)
+       (t (if (= (shift-mode v) 0) isa.vgavid:+mode-planar4+ isa.vgavid:+mode-planar2+))))
+    ((>= (shift-mode v) 2) isa.vgavid:+mode-chain4+)
+    ((= (shift-mode v) 0) isa.vgavid:+mode-planar4+)
+    (t isa.vgavid:+mode-planar2+)))
 
-(defun planar-pixel (v a x sm)
-  "the dot X of a 16-colour (SM 0) or 4-colour (SM 1) line from byte A"
-  (declare (type vga v) (type u32 a x sm))
-  (let* ((d (planar-dword v (+ a (* (ash x -3) 4)))) (k (logand x 7)) (i 0))
-    (declare (type u32 d k i))
-    (if (= sm 0)
-        (dotimes (p 4)
-          (setq i (logior i (ash (ldb (byte 1 (+ (* 8 p) (- 7 k))) d) p))))
-        (let ((lo (if (< k 4) 0 1)) (s (- 6 (* 2 (logand k 3)))))   ; planes 0 and 2, then 1 and 3
-          (declare (type u32 lo s))
-          (setq i (logior (ldb (byte 2 (+ (* 8 lo) s)) d) (ash (ldb (byte 2 (+ (* 8 (+ lo 2)) s)) d) 2)))))
-    (colour16 v i)))
+(defun vga-dac-word (v i)
+  "DAC entry I packed as raw #x00RRGGBB"
+  (declare (type vga v) (type u32 i))
+  (let ((r (logand (rf v (+ +pal+ (* i 3))) #xFF))
+        (g (logand (rf v (+ +pal+ (* i 3) 1)) #xFF))
+        (b (logand (rf v (+ +pal+ (* i 3) 2)) #xFF)))
+    (declare (type u32 r g b))
+    (logior (ash r 16) (ash g 8) b)))
 
-(defun graphics-pixel (v x y)
-  (declare (type vga v) (type u32 x y))
-  (let ((a (line-addr v y)) (sm (shift-mode v)))
-    (declare (type u32 a sm))
-    (when (planar-double-p v) (setq x (ash x -1)))
-    (cond ((vga-vbe-p v)
-           (case (vbe v +vbe-bpp+)
-             (8 (dac-colour v (vram8 v (+ a x)) (vga-dac8 v)))
-             (15 (let ((p (logior (vram8 v (+ a (* x 2))) (ash (vram8 v (+ a (* x 2) 1)) 8))))
-                   (declare (type u32 p))
-                   (logior (ash (logand (ash p -7) #xF8) 24) (ash (logand (ash p -2) #xF8) 16)
-                           (ash (logand (ash p 3) #xF8) 8) #xFF)))
-             (16 (let ((p (logior (vram8 v (+ a (* x 2))) (ash (vram8 v (+ a (* x 2) 1)) 8))))
-                   (declare (type u32 p))
-                   (logior (ash (logand (ash p -8) #xF8) 24) (ash (logand (ash p -3) #xFC) 16)
-                           (ash (logand (ash p 3) #xF8) 8) #xFF)))
-             (24 (let ((b (+ a (* x 3))))
-                   (declare (type u32 b))
-                   (logior (ash (vram8 v (+ b 2)) 24) (ash (vram8 v (+ b 1)) 16) (ash (vram8 v b) 8) #xFF)))
-             (32 (let ((b (+ a (* x 4))))
-                   (declare (type u32 b))
-                   (logior (ash (vram8 v (+ b 2)) 24) (ash (vram8 v (+ b 1)) 16) (ash (vram8 v b) 8) #xFF)))
-             (t (planar-pixel v a x sm))))
-          ((>= sm 2) (dac-colour v (vram8 v (+ a (ash x -1))) (vga-dac8 v)))  ; 256 colours, dots doubled
-          (t (planar-pixel v a x sm)))))
+;;; ---- picture rows for CPU and GPU presentation ---------------------------------------------
+
+(defconstant +vga-rows-max-w+ 1280)
+(defconstant +vga-rows-max-h+ 1024)
+
+(declaim (type vga *vga-active*)
+         (type u32 *vga-now-w* *vga-now-h* *vga-frame-words*
+               *vga-line-mode* *vga-line-row* *vga-line-vmask* *vga-line-pmask*
+               *vga-line-dbl* *vga-line-dac8* *vga-line-p54s* *vga-line-ar14*
+               *vga-line-cell* *vga-line-font0* *vga-line-font1*
+               *vga-line-blink* *vga-line-dup9* *vga-line-cur* *vga-line-vsize*))
+
+(defvar *vga-active* (make-vga))
+(defparameter *vga-now-w* 0)
+(defparameter *vga-now-h* 0)
+(defparameter *vga-frame-words* 0)
+(defparameter *vga-line-mode* 0)
+(defparameter *vga-line-row* 0)
+(defparameter *vga-line-vmask* #xFFFFFF)
+(defparameter *vga-line-pmask* #xFFFFFFFF)
+(defparameter *vga-line-dbl* 0)
+(defparameter *vga-line-dac8* 0)
+(defparameter *vga-line-p54s* 0)
+(defparameter *vga-line-ar14* 0)
+(defparameter *vga-line-cell* 0)
+(defparameter *vga-line-font0* 2)
+(defparameter *vga-line-font1* 2)
+(defparameter *vga-line-blink* 0)
+(defparameter *vga-line-dup9* 0)
+(defparameter *vga-line-cur* #x1000000)
+(defparameter *vga-line-vsize* #x1000000)
+(define-run-variables *vga-active* *vga-now-w* *vga-now-h* *vga-frame-words*
+  *vga-line-mode* *vga-line-row* *vga-line-vmask* *vga-line-pmask*
+  *vga-line-dbl* *vga-line-dac8* *vga-line-p54s* *vga-line-ar14*
+  *vga-line-cell* *vga-line-font0* *vga-line-font1*
+  *vga-line-blink* *vga-line-dup9* *vga-line-cur* *vga-line-vsize*)
+
+(define-picture-rows vga-rows
+  :isa isa.vgavid:screen :step isa.vgavid:screen-step :state (isa.vgavid:make-screen)
+  :size (+vga-rows-max-w+ +vga-rows-max-h+)
+  :now (*vga-now-w* *vga-now-h*)
+  :x isa.vgavid::x :y isa.vgavid::y :colour isa.vgavid::rgb
+  :program (1 k *vga-line-mode*)
+  :values ((isa.vgavid::row *vga-line-row*)
+           (isa.vgavid::vmask *vga-line-vmask*)
+           (isa.vgavid::pmask *vga-line-pmask*)
+           (isa.vgavid::dbl *vga-line-dbl*)
+           (isa.vgavid::dac8 *vga-line-dac8*)
+           (isa.vgavid::p54s *vga-line-p54s*)
+           (isa.vgavid::ar14 *vga-line-ar14*)
+           (isa.vgavid::line *vga-line-cell*)
+           (isa.vgavid::font0 *vga-line-font0*)
+           (isa.vgavid::font1 *vga-line-font1*)
+           (isa.vgavid::blink *vga-line-blink*)
+           (isa.vgavid::dup9 *vga-line-dup9*)
+           (isa.vgavid::cur *vga-line-cur*)
+           (isa.vgavid::vsize *vga-line-vsize*))
+  :memories ((isa.vgavid::dac 256 i (vga-dac-word *vga-active* i))
+             (isa.vgavid::ar 16 i (logand (ar *vga-active* i) #x3F))
+             (isa.vgavid::vram 4194304 i (vram32 *vga-active* (ash i 2))
+                               :words *vga-frame-words*)))
+
+(defun vga-prepare-line (v y mode)
+  "populate the per-line row, text scanline, and cursor registers for scanline Y"
+  (declare (type vga v) (type u32 y mode))
+  (cond
+    ((= mode isa.vgavid:+mode-blank+)
+     (setq *vga-line-row* 0 *vga-line-cell* 0 *vga-line-cur* #x1000000))
+    ((or (= mode isa.vgavid:+mode-text8+) (= mode isa.vgavid:+mode-text9+) (= mode isa.vgavid:+mode-text16+))
+     (let* ((ch (cell-height v))
+            (cy (floor y ch))
+            (line (- y (* cy ch)))
+            (lo (ash (cr v #x13) 3))
+            (start (logior (ash (cr v #xC) 8) (cr v #xD)))
+            (lc (logior (cr v #x18) (ash (logand (cr v 7) #x10) 4) (ash (logand (cr v 9) #x40) 3)))
+            (split (floor (+ lc (- ch 1)) ch))
+            (off (if (and (> lc 0) (>= cy split)) (* (- cy split) lo) (+ (* start 4) (* cy lo))))
+            (cur (logior (ash (cr v #xE) 8) (cr v #xF)))
+            (ls (logand (cr v #xA) #x1F))
+            (le (min (logand (cr v #xB) #x1F) (- ch 1)))
+            (cur-on (and (not (logbitp 5 (cr v #xA))) (>= le ls) (< ls ch) (>= line ls) (<= line le))))
+       (declare (type u32 ch cy line lo start lc split off cur ls le))
+       (setq *vga-line-row* (min off #x1000000)
+             *vga-line-cell* (logand line #x1F)
+             *vga-line-cur* (if cur-on (* cur 4) #x1000000))))
+    (t
+     (setq *vga-line-row* (logand (line-addr v y) (- (vga-vsize v) 1))
+           *vga-line-cell* 0
+           *vga-line-cur* #x1000000)))
+  nil)
+
+(defun vga-prepare-frame (v mode)
+  "populate the frame-constant register values for MODE"
+  (declare (type vga v) (type u32 mode))
+  (setq *vga-line-mode* mode
+        *vga-line-vmask* (logand (- (vga-vsize v) 1) #xFFFFFF)
+        *vga-line-pmask* (mask16 (logand (ar v #x12) #xF))
+        *vga-line-dbl* (if (planar-double-p v) 1 0)
+        *vga-line-dac8* (logand (vga-dac8 v) 1)
+        *vga-line-p54s* (if (logbitp 7 (ar v #x10)) 1 0)
+        *vga-line-ar14* (logand (ar v #x14) #xF)
+        *vga-line-font0* (font-base v 0)
+        *vga-line-font1* (font-base v 1)
+        *vga-line-blink* (if (logbitp 3 (ar v #x10)) 1 0)
+        *vga-line-dup9* (if (logbitp 2 (ar v #x10)) 1 0)
+        *vga-line-vsize* (min (vga-vsize v) #x1000000))
+  nil)
+
+(defun vga-latch-picture (v)
+  "latch all scanlines of V into VGA-ROWS for CPU and GPU presentation"
+  (declare (type vga v))
+  (let* ((sz (vga-size v))
+         (w (logand sz #xFFFF))
+         (h (ash sz -16)))
+    (declare (type u32 sz w h))
+    (setq *vga-active* v)
+    (if (and (> w 0) (> h 0) (<= w +vga-rows-max-w+) (<= h +vga-rows-max-h+))
+        (let ((mode (vga-mode-opcode v))
+              (vwords (ash (vga-vsize v) -2))
+              (max-row 0))
+          (declare (type u32 mode vwords max-row))
+          (setq *vga-now-w* w *vga-now-h* h)
+          (vga-prepare-frame v mode)
+          (dotimes (y h)
+            (vga-prepare-line v y mode)
+            (when (> *vga-line-row* max-row) (setq max-row *vga-line-row*))
+            (vga-rows-line y))
+          (let ((row-bytes (cond
+                             ((= mode isa.vgavid:+mode-blank+) 0)
+                             ((or (= mode isa.vgavid:+mode-text8+) (= mode isa.vgavid:+mode-text9+) (= mode isa.vgavid:+mode-text16+))
+                              (* (+ (cr v 1) 1) 4))
+                             ((or (= mode isa.vgavid:+mode-planar4+) (= mode isa.vgavid:+mode-planar2+)) 0)
+                             ((= mode isa.vgavid:+mode-chain4+) (ash (+ w 1) -1))
+                             ((= mode isa.vgavid:+mode-vbe8+) w)
+                             ((or (= mode isa.vgavid:+mode-vbe15+) (= mode isa.vgavid:+mode-vbe16+)) (ash w 1))
+                             ((= mode isa.vgavid:+mode-vbe24+) (* w 3))
+                             (t (ash w 2)))))
+            (declare (type u32 row-bytes))
+            (setq *vga-frame-words*
+                  (cond
+                    ((= mode isa.vgavid:+mode-blank+) 0)
+                    ((or (= mode isa.vgavid:+mode-planar4+) (= mode isa.vgavid:+mode-planar2+)) (min vwords 65536))
+                    ((or (= mode isa.vgavid:+mode-text8+) (= mode isa.vgavid:+mode-text9+) (= mode isa.vgavid:+mode-text16+))
+                     (if (<= (+ max-row row-bytes) (vga-vsize v))
+                         (min vwords (max 65536 (ash (+ max-row row-bytes 3) -2)))
+                         vwords))
+                    ((<= (+ max-row row-bytes) (vga-vsize v))
+                     (min vwords (ash (+ max-row row-bytes 3) -2)))
+                    (t vwords)))))
+        (setq *vga-rows-draws* 0)))
+  nil)
 
 (defun vga-pixel (v x y)
-  "the picture's pixel at X, Y as #xRRGGBBAA (black while blanked)"
+  "the picture's pixel at X, Y as #xRRGGBBAA (black while blanked), via ISA.VGAVID:SCREEN-STEP"
   (declare (type vga v) (type u32 x y))
-  (cond ((blank-p v) #x000000FF)
-        ((and (not (vga-vbe-p v)) (vga-text-p v)) (text-pixel v x y))
-        (t (graphics-pixel v x y))))
+  (let ((mode (vga-mode-opcode v))
+        (s *vga-px*))
+    (declare (type u32 mode))
+    (when (= mode isa.vgavid:+mode-blank+)
+      (return-from vga-pixel #x000000FF))
+    (unless (and (= *vga-px-vram* (vga-vram v)) (= *vga-px-seq* (vga-vram-seq v)))
+      (let ((nw (ash (vga-vsize v) -2))
+            (arr (isa.vgavid::screen-vram s)))
+        (declare (type u32 nw))
+        (dotimes (i nw) (setf (aref arr i) (vram32 v (ash i 2))))
+        (setq *vga-px-vram* (vga-vram v) *vga-px-seq* (vga-vram-seq v))))
+    (unless (= *vga-px-pal-seq* (vga-pal-seq v))
+      (let ((darr (isa.vgavid::screen-dac s))
+            (aarr (isa.vgavid::screen-ar s)))
+        (dotimes (i 256) (setf (aref darr i) (vga-dac-word v i)))
+        (dotimes (i 16) (setf (aref aarr i) (logand (ar v i) #x3F)))
+        (setq *vga-px-pal-seq* (vga-pal-seq v))))
+    (vga-prepare-frame v mode)
+    (vga-prepare-line v y mode)
+    (setf (isa.vgavid::screen-row s) *vga-line-row*
+          (isa.vgavid::screen-vmask s) *vga-line-vmask*
+          (isa.vgavid::screen-pmask s) *vga-line-pmask*
+          (isa.vgavid::screen-dbl s) *vga-line-dbl*
+          (isa.vgavid::screen-dac8 s) *vga-line-dac8*
+          (isa.vgavid::screen-p54s s) *vga-line-p54s*
+          (isa.vgavid::screen-ar14 s) *vga-line-ar14*
+          (isa.vgavid::screen-line s) *vga-line-cell*
+          (isa.vgavid::screen-font0 s) *vga-line-font0*
+          (isa.vgavid::screen-font1 s) *vga-line-font1*
+          (isa.vgavid::screen-blink s) *vga-line-blink*
+          (isa.vgavid::screen-dup9 s) *vga-line-dup9*
+          (isa.vgavid::screen-cur s) *vga-line-cur*
+          (isa.vgavid::screen-vsize s) *vga-line-vsize*
+          (isa.vgavid::screen-x s) (logand x #x3FFF)
+          (isa.vgavid::screen-y s) (logand y #x3FFF))
+    (isa.vgavid:screen-step s mode)
+    (logior (ash (isa.vgavid::screen-rgb s) 8) #xFF)))

@@ -3,4 +3,5 @@
 
 (in-package :sys.jaguar)
 
-(define-picture-show jaguar-show (jaguar-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show jaguar-show (jaguar-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::tomvid-screen-nodes :rows tom-rows)

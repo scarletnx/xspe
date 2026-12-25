@@ -8,7 +8,7 @@
 # - jaguar_mkbin / jaguar_kit: boots a generated Jaguar Cartridge ROM (.j64) in kit.jaguar.m68000.hle.
 if(XSPE_MACHINE STREQUAL "jaguar")
     set(jag_t ${CMAKE_CURRENT_LIST_DIR})
-    set(jag_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_JAGUAR})
+    set(jag_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_TOMVID} ${XSPE_JAGUAR})
     xspe_eval_test(jaguar_dev ${jag_lisp} ${jag_t}/dev.lisp)
     xspe_eval_test(jaguar_low ${jag_lisp} ${jag_t}/low.lisp ${jag_t}/run.lisp)
     xspe_lower_test(jaguar_low ${jag_lisp} ${jag_t}/low.lisp)

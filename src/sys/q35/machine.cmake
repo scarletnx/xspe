@@ -7,7 +7,7 @@
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PC (Q35)")
 set(XSPE_MACHINE_KIND computer)
-set(XSPE_GUESTS x86)
+set(XSPE_GUESTS x86 vgavid)
 # the CPU's accesses go through the machine's map (cpu.lisp: paging, then RAM, the BIOS, MMIO) and the system level
 set(XSPE_I386_BUS ON)
 set(XSPE_I386_SYSTEM ON)
@@ -28,6 +28,7 @@ set(XSPE_MACHINE_MODES lle)
 set(XSPE_MACHINE_IMAGE_OPTIONAL ON)
 set(XSPE_MACHINE_IMAGE_ARGS --bios no-such-bios.bin)
 set(XSPE_MACHINE_CPU ${XSPE_I386_MODELS})
+set(XSPE_MACHINE_PIXELS vgavid:screen)
 # the devices of src/dev the board's glue uses (src/sys/q35/files.cmake)
 set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/bus/pci dev/irq/i8259 dev/timer/i8254 dev/timer/rtc dev/io/uart dev/misc/fwcfg dev/irq/ioapic dev/irq/lapic
     dev/timer/hpet dev/timer/acpipm dev/storage/blk dev/storage/ata dev/storage/ahci dev/video/vga dev/input/ps2 dev/bus/isa dev/audio/opl dev/audio/sb16 dev/audio/gus dev/storage/pflash)

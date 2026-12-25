@@ -12,7 +12,7 @@
 (defun screen-pixel (x y)
   "Rendered 320x240 pixel at (X, Y) as #x00RRGGBB."
   (declare (type u32 x y))
-  (mem-read 32 (+ +screen+ (* (+ x (* y +screen-w+)) 4))))
+  (tom-rows-pixel x y))
 
 (define-picture-hash jaguar-frame-hash (jaguar-size) (x y) (screen-pixel x y))
 

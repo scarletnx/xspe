@@ -7,7 +7,7 @@
 set(XSPE_MACHINE_NAME "Dimension XPS H266")
 set(XSPE_MACHINE_MAKER "Dell")
 set(XSPE_MACHINE_KIND computer)
-set(XSPE_GUESTS x86)
+set(XSPE_GUESTS x86 vgavid)
 # the CPU's accesses go through the machine's map (cpu.lisp) and the system level
 set(XSPE_I386_BUS ON)
 set(XSPE_I386_SYSTEM ON)
@@ -24,6 +24,7 @@ set(XSPE_MACHINE_MODES lle)
 set(XSPE_MACHINE_IMAGE_OPTIONAL ON)
 set(XSPE_MACHINE_IMAGE_ARGS --bios no-such-bios.bin)
 set(XSPE_MACHINE_CPU ${XSPE_I386_MODELS})
+set(XSPE_MACHINE_PIXELS vgavid:screen)
 # the devices of src/dev the board's glue uses (src/sys/xpsh266/files.cmake)
 set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/bus/pci dev/irq/i8259 dev/timer/i8254 dev/timer/rtc dev/irq/lapic dev/storage/blk dev/storage/ata dev/video/vga dev/input/ps2
     dev/bus/isa dev/storage/pflash)

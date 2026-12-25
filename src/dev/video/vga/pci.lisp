@@ -38,7 +38,7 @@
   (setf (vga-misc v) 0 (vga-st01 v) 0 (vga-fcr v) 0 (vga-sri v) 0 (vga-gri v) 0 (vga-ari v) 0 (vga-flip v) 0
         (vga-cri v) 0 (vga-dri v) 0 (vga-dwi v) 0 (vga-dsub v) 0 (vga-dstate v) 0 (vga-dcache v) 0
         (vga-latch v) 0 (vga-bank v) 0 (vga-vbei v) 0 (vga-vline v) 0 (vga-vstart v) 0 (vga-dac8 v) 0
-        (vga-lastsize v) 0 (vga-writes v) 0)
+        (vga-lastsize v) 0 (vga-pal-seq v) (wrap 32 (+ (vga-pal-seq v) 1)) (vga-writes v) 0)
   (setf (vbe v +vbe-id+) #xB0C5)
   (cfg-reset v (vga-cfg v))
   nil)

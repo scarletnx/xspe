@@ -5,6 +5,7 @@
 # tests/dev/video/vga/vga.lisp; lower_dev_vga lowers the same file to C and runs it.
 set(xspe_vga_saved ${XSPE_LISP})
 set(XSPE_LISP)
+include(${PROJECT_SOURCE_DIR}/src/isa/vgavid/files.cmake)
 include(${PROJECT_SOURCE_DIR}/src/dev/dev/files.cmake)
 include(${PROJECT_SOURCE_DIR}/src/dev/bus/pci/files.cmake)
 include(${PROJECT_SOURCE_DIR}/src/dev/video/vga/files.cmake)

@@ -9,9 +9,14 @@
                    *gpu-flags* *gpu-ctrl* *gpu-pc*
                    *a1-base* *a1-flags* *a1-pixel* *a1-step*
                    *a2-base* *a2-flags* *a2-pixel* *a2-step*
-                   *b-cmd* *b-count* *b-patd-hi* *b-patd-lo*)
+                   *b-cmd* *b-count* *b-patd-hi* *b-patd-lo*
+                   *line-obj-n* *line-mode* *line-varmod* *dram-seen-any*)
          (type (simple-array (unsigned-byte 16) (256)) *clut*)
-         (type (simple-array (unsigned-byte 8) (4096)) *gpu-sram*))
+         (type (simple-array (unsigned-byte 8) (4096)) *gpu-sram*)
+         (type (simple-array (unsigned-byte 8) (512)) *dram-marks* *dram-seen*)
+         (type (simple-array (unsigned-byte 8) (1)) *clut-marks* *objs-marks*)
+         (type (simple-array u32 (128)) *line-objs*)
+         (type (simple-array u32 (65)) *line-prog*))
 
 (defparameter *pit-cnt* 0)
 (defparameter *olp* 0)
@@ -36,6 +41,18 @@
 (defparameter *b-patd-lo* 0)
 (defparameter *clut* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *gpu-sram* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *dram-marks* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 1))
+(defvar *dram-seen* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *clut-marks* (make-array 1 :element-type '(unsigned-byte 8) :initial-element 1))
+(defvar *objs-marks* (make-array 1 :element-type '(unsigned-byte 8) :initial-element 1))
+(defvar *line-objs* (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *line-prog* (make-array 65 :element-type 'u32 :initial-element 0))
+(defparameter *line-obj-n* 0)
+(defparameter *line-mode* 0)
+(defparameter *line-varmod* 0)
+(defparameter *dram-seen-any* 0)
+(define-run-variables *dram-marks* *dram-seen* *clut-marks* *objs-marks*
+  *line-objs* *line-prog* *line-obj-n* *line-mode* *line-varmod* *dram-seen-any*)
 
 ;;; The registers and the CLUT, 16 bits each. $3000-$3FFF is the GPU's SRAM and no register (the bus map below).
 ;;; A 32-bit register is two, the high word first (but OLP's).
@@ -61,7 +78,8 @@
   :write ((setq *int1-pend* (logand *int1-pend* (logxor #xFFFF (ldb (byte 5 8) v))))
           (tom-update-irq)))
 (defdevreg tom int2    #x00E2 :access :wo :keep 0 :write ((tom-update-irq))) ; interrupt resume acknowledge
-(defdevreg tom clut    (#x0400 :count 256 :stride 2) :place (aref *clut* i))
+(defdevreg tom clut    (#x0400 :count 256 :stride 2) :place (aref *clut* i)
+  :write ((setf (aref *clut-marks* 0) 1)))
 ;; GPU control registers ($F02100-$F0211F); G_CTRL's bit 0 is GO, which nothing runs yet
 (defdevreg tom gpu-flags-high #x2100 :place (ldb (byte 16 16) *gpu-flags*))
 (defdevreg tom gpu-flags-low  #x2102 :place (ldb (byte 16 0) *gpu-flags*))
@@ -103,6 +121,24 @@
 (defdevreg tom b-patd-lo-low  #x226E :place (ldb (byte 16 0) *b-patd-lo*) :access :wo)
 (define-device-access tom :read tom-reg-read :write tom-reg-write)
 
+(define-picture-rows tom-rows
+  :isa isa.tomvid:screen :step isa.tomvid:screen-step :state (isa.tomvid:make-screen)
+  :size (+screen-w+ +screen-h+)
+  :x isa.tomvid::x :y isa.tomvid::y :colour isa.tomvid::rgb
+  :program (65 k (aref *line-prog* k))
+  :idle 0
+  :values ((isa.tomvid::bg *bg*)
+           (isa.tomvid::mode *line-mode*)
+           (isa.tomvid::varmod *line-varmod*))
+  :memories ((isa.tomvid::dram 524288 i (mem-read 32 (+ +dram-base+ (ash i 2)) :be)
+                               :page 1024 :marks *dram-marks* :copies 768
+                               :seen (p (/= (aref *dram-seen* p) 0)))
+             (isa.tomvid::clut 256 i (aref *clut* i)
+                               :page 256 :marks *clut-marks* :copies 64)
+             (isa.tomvid::objs 128 i (aref *line-objs* i)
+                               :page 128 :marks *objs-marks* :copies 256
+                               :seen (p (> *line-obj-n* 0)))))
+
 (defun tom-reset ()
   (tom-registers-reset)
   (setq *pit-cnt* 0 *olp* 0
@@ -110,9 +146,16 @@
         *gpu-flags* 0 *gpu-ctrl* 0 *gpu-pc* 0
         *a1-base* 0 *a1-flags* 0 *a1-pixel* 0 *a1-step* 0
         *a2-base* 0 *a2-flags* 0 *a2-pixel* 0 *a2-step* 0
-        *b-cmd* 0 *b-count* 0 *b-patd-hi* 0 *b-patd-lo* 0)
+        *b-cmd* 0 *b-count* 0 *b-patd-hi* 0 *b-patd-lo* 0
+        *line-obj-n* 0 *line-mode* 0 *line-varmod* 0 *dram-seen-any* 0)
   (dotimes (i 256) (setf (aref *clut* i) 0))
   (dotimes (i 4096) (setf (aref *gpu-sram* i) 0))
+  (dotimes (i 512) (setf (aref *dram-marks* i) 1 (aref *dram-seen* i) 0))
+  (setf (aref *clut-marks* 0) 1 (aref *objs-marks* 0) 1)
+  (dotimes (i 128) (setf (aref *line-objs* i) 0))
+  (dotimes (i 65) (setf (aref *line-prog* i) 0))
+  (setf (aref *line-prog* 0) isa.tomvid:+op-bg-off+)
+  (dotimes (y +screen-h+) (tom-rows-line y))
   nil)
 
 ;;; ---- Interrupt controller (INT1/INT2 -> MC68000 IPL 2, user vector $40) --------------------
@@ -171,16 +214,6 @@
     (declare (type u8 cr cg y cb) (type u32 rc gc bc r g b))
     (logior (ash (logand r #xFF) 16) (ash (logand g #xFF) 8) (logand b #xFF))))
 
-(defun tom-pixel-to-rgb888 (pix)
-  "Convert a 16-bit line-buffer pixel according to VMODE (MODE=0 CRY16, MODE=2/3 RGB16, VARMOD)."
-  (declare (type u16 pix))
-  (let ((mode (ldb (byte 2 1) *vmode*))
-        (varmod (ldb (byte 1 8) *vmode*)))
-    (declare (type u8 mode varmod))
-    (cond ((or (= mode 2) (= mode 3)) (rgb16-to-rgb888 pix))
-          ((and (= mode 0) (= varmod 1) (= (logand pix 1) 1)) (rgb16-to-rgb888 pix))
-          (t (cry16-to-rgb888 pix)))))
-
 ;;; ---- Tom Object Processor (bitmap, branch, GPU, stop objects -> 320x240) -------------------
 
 (defun dram-r32 (addr)
@@ -189,6 +222,7 @@
 
 (defun dram-w32 (addr v)
   (declare (type u32 addr v))
+  (mark-picture-page *dram-marks* 1024 (ash (logand addr #x1FFFFC) -2))
   (mem-write 32 (+ +dram-base+ (logand addr #x1FFFFC)) v)
   nil)
 
@@ -198,6 +232,7 @@
 
 (defun dram-w16 (addr v)
   (declare (type u32 addr) (type u16 v))
+  (mark-picture-page *dram-marks* 1024 (ash (logand addr #x1FFFFE) -2))
   (mem-write 16 (+ +dram-base+ (logand addr #x1FFFFE)) v)
   nil)
 
@@ -207,45 +242,38 @@
 
 (defun dram-w8 (addr v)
   (declare (type u32 addr) (type u8 v))
+  (mark-picture-page *dram-marks* 1024 (ash (logand addr #x1FFFFF) -2))
   (mem-write 8 (+ +dram-base+ (logand addr #x1FFFFF)) v)
   nil)
 
-(defun put-fb-pixel (x y rgb)
-  (declare (type s32 x) (type u32 y rgb))
-  (when (and (>= x 0) (< x +screen-w+) (< y +screen-h+))
-    (mem-write 32 (+ +screen+ (* (+ (wrap 32 x) (* y +screen-w+)) 4)) rgb))
-  nil)
-
-(defun op-draw-bitmap (y data-addr xpos depth pitch iwidth trans)
-  (declare (type u32 y data-addr iwidth) (type s32 xpos) (type u8 depth pitch trans))
-  (let ((step (* (if (= pitch 0) 1 pitch) 8))
-        (px xpos)
-        (src data-addr))
-    (declare (type u32 step src) (type s32 px))
-    (dotimes (phr iwidth)
-      (cond
-        ((= depth 4)                    ; 16bpp: 4 pixels per 64-bit phrase (CRY16 / RGB16)
-         (dotimes (k 4)
-           (let ((pix (dram-r16 (wrap 32 (+ src (* k 2))))))
-             (declare (type u16 pix))
-             (when (or (= trans 0) (/= pix 0))
-               (put-fb-pixel px y (tom-pixel-to-rgb888 pix)))
-             (setq px (+ px 1)))))
-        ((= depth 3)                    ; 8bpp CLUT: 8 pixels per 64-bit phrase
-         (dotimes (k 8)
-           (let ((idx (dram-r8 (wrap 32 (+ src k)))))
-             (declare (type u8 idx))
-             (when (or (= trans 0) (/= idx 0))
-               (put-fb-pixel px y (tom-pixel-to-rgb888 (aref *clut* idx))))
-             (setq px (+ px 1)))))
-        ((= depth 5)                    ; 24bpp / 32-bit direct: 2 pixels per phrase
-         (dotimes (k 2)
-           (let ((w (dram-r32 (wrap 32 (+ src (* k 4))))))
-             (declare (type u32 w))
-             (when (or (= trans 0) (/= w 0))
-               (put-fb-pixel px y (logand w #xFFFFFF)))
-             (setq px (+ px 1))))))
-      (setq src (logand (+ src step) #x1FFFF8))))
+(defun op-latch-bitmap (data-addr xpos depth pitch iwidth trans)
+  "record an active Object Processor bitmap span for the current scanline's pixel program"
+  (declare (type u32 data-addr iwidth) (type s32 xpos) (type u8 depth pitch trans))
+  (let ((base-op (cond ((= depth 3) isa.tomvid:+op-clut8+)
+                       ((= depth 4) isa.tomvid:+op-pix16+)
+                       ((= depth 5) isa.tomvid:+op-rgb24+)
+                       (t 0)))
+        (px-per-phr (cond ((= depth 3) 8) ((= depth 4) 4) ((= depth 5) 2) (t 0))))
+    (declare (type u32 base-op px-per-phr))
+    (when (and (/= base-op 0) (> iwidth 0) (< *line-obj-n* isa.tomvid:+max-objs+)
+               (< xpos +screen-w+) (> (+ xpos (* (the s32 iwidth) (the s32 px-per-phr))) 0))
+      (let* ((slot *line-obj-n*)
+             (p (if (= pitch 0) 1 pitch))
+             (step (ash p 3))
+             (xbiased (logand (+ xpos 2048) #xFFF))
+             (w0 (logior xbiased (ash (logand iwidth #x3FF) 12) (ash p 22) (ash (logand trans 1) 25)))
+             (w1 (logand (ash data-addr -3) #x3FFFF))
+             (src (logand data-addr #x1FFFF8)))
+        (declare (type u32 slot p step xbiased w0 w1 src))
+        (setf (aref *line-objs* (ash slot 1)) w0
+              (aref *line-objs* (+ (ash slot 1) 1)) w1
+              (aref *line-prog* (+ slot 1)) (logior base-op slot)
+              (aref *objs-marks* 0) 1
+              *line-obj-n* (+ slot 1)
+              *dram-seen-any* 1)
+        (dotimes (phr iwidth)
+          (setf (aref *dram-seen* (ash src -12)) 1)
+          (setq src (logand (+ src step) #x1FFFF8))))))
   nil)
 
 (defun tom-walk-op (y)
@@ -305,7 +333,7 @@
                       (type s32 xpos) (type u8 depth pitch trans))
              (when (and (> height 0) (>= *vc* ypos))
                (setq *op-objects* (+ *op-objects* 1))
-               (op-draw-bitmap y (ash data-p 3) xpos depth pitch iwidth trans)
+               (op-latch-bitmap (ash data-p 3) xpos depth pitch iwidth trans)
                ;; Hardware OP mutates DATA += DWIDTH and HEIGHT -= 1 in Phrase 0
                (let* ((nh (- height 1))
                       (nd (logand (+ data-p dwidth) #x1FFFFF))
@@ -321,20 +349,27 @@
   nil)
 
 (defun tom-render-line (scanline)
-  "Update VC, fire VI IRQ if VC == VI, and render visible scanline into +screen+."
+  "Update VC, fire VI IRQ if VC == VI, and latch visible scanline for CPU and GPU presentation."
   (declare (type u32 scanline))
   (setq *vc* (logand (* scanline 2) #x7FF))
   (when (and (> *vi* 0) (= *vc* (logand *vi* #x7FF)))
     (setq *vi-irqs* (+ *vi-irqs* 1))
     (tom-raise-irq #x0001))             ; bit 0: Video VI IRQ
   (when (and (>= scanline +vdisp-start+) (< scanline (+ +vdisp-start+ +screen-h+)))
-    (let* ((y (- scanline +vdisp-start+))
-           (bg-rgb (if (/= (logand *vmode* 1) 0) (tom-pixel-to-rgb888 *bg*) 0))
-           (row-off (+ +screen+ (* y +screen-w+ 4))))
-      (declare (type u32 y bg-rgb row-off))
-      (dotimes (x +screen-w+)
-        (mem-write 32 (+ row-off (* x 4)) bg-rgb))
-      (tom-walk-op y)))
+    (let ((y (- scanline +vdisp-start+)))
+      (declare (type u32 y))
+      (when (/= *dram-seen-any* 0)
+        (dotimes (p 512) (setf (aref *dram-seen* p) 0))
+        (setq *dram-seen-any* 0))
+      (setq *line-obj-n* 0
+            *line-mode* (ldb (byte 2 1) *vmode*)
+            *line-varmod* (ldb (byte 1 8) *vmode*))
+      (setf (aref *line-prog* 0)
+            (if (/= (logand *vmode* 1) 0) isa.tomvid:+op-bg-on+ isa.tomvid:+op-bg-off+))
+      (tom-walk-op y)
+      (loop for k from (+ *line-obj-n* 1) below isa.tomvid:+screen-steps+ do
+        (setf (aref *line-prog* k) isa.tomvid:+op-idle+))
+      (tom-rows-line y)))
   nil)
 
 ;;; ---- Tom Blitter ($F02200-$F0229F): basic A1/A2/B_CMD fill & copy --------------------------

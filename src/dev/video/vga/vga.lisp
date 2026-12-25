@@ -96,7 +96,17 @@
   (vstart 0 :type u32)                    ; and its first byte / 4
   (dac8 0 :type u32)                      ; 1: the DAC's entries are 8 bits
   (lastsize 0 :type u32)                  ; the picture's size last drawn (shown black while blanked)
+  (vram-seq 0 :type u32)                  ; incremented on VRAM writes to keep the pixel executor mirror coherent
+  (pal-seq 1 :type u32)                   ; incremented on DAC/AR palette writes
   (writes 0 :type u64))                   ; window writes
+
+(declaim (type isa.vgavid:screen *vga-px*)
+         (type u32 *vga-px-vram* *vga-px-seq* *vga-px-pal-seq*))
+(defvar *vga-px* (isa.vgavid:make-screen))
+(defparameter *vga-px-vram* 0)
+(defparameter *vga-px-seq* 0)
+(defparameter *vga-px-pal-seq* 0)
+(define-run-variables *vga-px* *vga-px-vram* *vga-px-seq* *vga-px-pal-seq*)
 
 (defmacro rf (v i) `(aref (dev-regs ,v) ,i))
 
@@ -131,10 +141,27 @@
   (logior (if (logbitp 0 m) #xFF 0) (if (logbitp 1 m) #xFF00 0) (if (logbitp 2 m) #xFF0000 0)
           (if (logbitp 3 m) #xFF000000 0)))
 
+(defun vram-mirror (v off)
+  "mirror the 32-bit VRAM word containing byte OFF into *VGA-PX* when it tracks V"
+  (declare (type vga v) (type u32 off))
+  (let* ((mask (- (vga-vsize v) 4))
+         (a (logand off mask))
+         (seq (wrap 32 (+ (vga-vram-seq v) 1))))
+    (declare (type u32 mask a seq))
+    (when (and (= *vga-px-vram* (vga-vram v)) (= *vga-px-seq* (vga-vram-seq v)))
+      (setf (aref (isa.vgavid::screen-vram *vga-px*) (ash a -2)) (vram32 v a)
+            *vga-px-seq* seq))
+    (setf (vga-vram-seq v) seq))
+  nil)
+
 (defun vga-set-vram (v flat size)
   "the video memory: SIZE bytes (a power of 2, 256 KiB at least) at flat FLAT"
   (declare (type vga v) (type u32 flat size))
-  (setf (vga-vram v) flat (vga-vsize v) size)
+  (setf (vga-vram v) flat (vga-vsize v) size (vga-vram-seq v) 0)
+  (if (= *vga-px-vram* 0)
+      (setq *vga-px-vram* flat *vga-px-seq* 0)
+      (when (= *vga-px-vram* flat)
+        (setq *vga-px-seq* #xFFFFFFFF)))
   nil)
 
 (defun vga-set-rom (v flat len)
@@ -214,9 +241,16 @@
   (vbe-fixup d)
   (vbe-legacy d)
   (unless (logbitp 7 v)
-    (let ((n (* (vbe d +vbe-yres+) (vga-vline d))))
-      (declare (type u32 n))
-      (dotimes (k (ash n -2)) (mem-write 32 (+ (vga-vram d) (* k 4)) 0 :le))))
+    (let* ((n (* (vbe d +vbe-yres+) (vga-vline d)))
+           (nw (ash n -2))
+           (mirror (and (= *vga-px-vram* (vga-vram d)) (= *vga-px-seq* (vga-vram-seq d))))
+           (seq (wrap 32 (+ (vga-vram-seq d) 1))))
+      (declare (type u32 n nw seq))
+      (dotimes (k nw)
+        (mem-write 32 (+ (vga-vram d) (* k 4)) 0 :le)
+        (when mirror (setf (aref (isa.vgavid::screen-vram *vga-px*) k) 0)))
+      (setf (vga-vram-seq d) seq)
+      (when mirror (setq *vga-px-seq* seq))))
   nil)
 
 (defmacro vbe-or-most (register most)
@@ -271,7 +305,8 @@
 
 ;; the Attribute Controller
 (defdevice vga-ar :size 32 :width 8 :state (vga d :declared t))
-(defdevreg vga-ar palette (0 :count 16) :place (ar d i) :keep #x3F)
+(defdevreg vga-ar palette (0 :count 16) :place (ar d i) :keep #x3F
+  :write ((setf (vga-pal-seq d) (wrap 32 (+ (vga-pal-seq d) 1)))))
 (defdevreg vga-ar mode-control #x10 :place (ar d #x10) :keep #xEF)
 (defdevreg vga-ar overscan #x11 :place (ar d #x11))
 (defdevreg vga-ar plane-enable #x12 :place (ar d #x12) :keep #x3F)
@@ -317,7 +352,8 @@
   (when (= (vga-dsub v) 3)
     (dotimes (k 3)
       (setf (rf v (+ +pal+ (* (vga-dwi v) 3) k)) (ldb (byte 8 (* 8 k)) (vga-dcache v))))
-    (setf (vga-dsub v) 0 (vga-dcache v) 0 (vga-dwi v) (logand (+ (vga-dwi v) 1) #xFF)))
+    (setf (vga-dsub v) 0 (vga-dcache v) 0 (vga-dwi v) (logand (+ (vga-dwi v) 1) #xFF)
+          (vga-pal-seq v) (wrap 32 (+ (vga-pal-seq v) 1))))
   nil)
 
 (defun status-1-take (v)
@@ -425,6 +461,7 @@
     (when (and (/= a #xFFFFFFFF) chain4 (= (logand mask #xF) #xF))           ; QEMU's chain-4 alias
       (setf (vga-writes v) (+ (vga-writes v) 1))
       (mem-write 8 (+ (vga-vram v) (logand a (- (vga-vsize v) 1))) x)
+      (vram-mirror v a)
       (setq a #xFFFFFFFF))
     (unless (= a #xFFFFFFFF)
       (setf (vga-writes v) (+ (vga-writes v) 1))
@@ -438,7 +475,10 @@
       (when (< (* a 4) (vga-vsize v))
         (if chain4
             (unless (= mask 0)
-              (mem-write 8 (+ (vga-vram v) (logior (ash a 2) plane)) x))
+              (let ((ba (logior (ash a 2) plane)))
+                (declare (type u32 ba))
+                (mem-write 8 (+ (vga-vram v) ba) x)
+                (vram-mirror v ba)))
             (let ((w 0) (wm (gr v 5)) (direct nil))
               (declare (type u32 w wm))
               (case (logand wm 3)
@@ -461,7 +501,8 @@
                 (setq w (logior (logand w bm) (logand (vga-latch v) (wrap 32 (lognot bm))))))
               (let* ((m (mask16 mask)) (ea (+ (vga-vram v) (* a 4))) (old (mem-read 32 ea :le)))
                 (declare (type u32 m ea old))
-                (mem-write 32 ea (logior (logand old (wrap 32 (lognot m))) (logand w m)) :le)))))))
+                (mem-write 32 ea (logior (logand old (wrap 32 (lognot m))) (logand w m)) :le)
+                (vram-mirror v (* a 4))))))))
   nil)
 
 ;;; ---- the linear frame buffer (BAR0) --------------------------------------------------------
@@ -475,9 +516,17 @@
 
 (defun vga-lfb-write (v off size val)
   (declare (type vga v) (type u32 off size val))
-  (let ((ea (+ (vga-vram v) (logand off (- (vga-vsize v) 1)))))
-    (declare (type u32 ea))
-    (case size (1 (mem-write 8 ea val)) (2 (mem-write 16 ea val :le)) (t (mem-write 32 ea val :le))))
+  (let* ((mask (- (vga-vsize v) 1))
+         (a0 (logand off mask))
+         (ea (+ (vga-vram v) a0)))
+    (declare (type u32 mask a0 ea))
+    (case size (1 (mem-write 8 ea val)) (2 (mem-write 16 ea val :le)) (t (mem-write 32 ea val :le)))
+    (vram-mirror v a0)
+    (when (> size 1)
+      (let ((a1 (logand (+ off (- size 1)) mask)))
+        (declare (type u32 a1))
+        (unless (= (ash a0 -2) (ash a1 -2))
+          (vram-mirror v a1)))))
   nil)
 
 ;;; ---- the MMIO BAR (BAR2): [QEMU-PC] vga-pci.c ---------------------------------------------

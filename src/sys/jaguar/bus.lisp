@@ -54,6 +54,8 @@
 
 (defun jag-write8 (addr v)
   (declare (type u32 addr) (type u8 v))
+  (when (< (logand addr #xFFFFFF) +dram-size+)
+    (mark-picture-page *dram-marks* 1024 (ash (logand addr #x1FFFFF) -2)))
   (jag-map-write8 addr v))
 
 (defun jag-read16 (addr)
@@ -62,6 +64,8 @@
 
 (defun jag-write16 (addr v)
   (declare (type u32 addr) (type u16 v))
+  (when (< (logand addr #xFFFFFF) +dram-size+)
+    (mark-picture-page *dram-marks* 1024 (ash (logand addr #x1FFFFF) -2)))
   (jag-map-write16 addr v))
 
 (defun jag-read32 (addr)
