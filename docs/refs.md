@@ -10653,3 +10653,23 @@ code is never translated or copied. Cite the file and the commit.
   `UL_COMPARE_AND_WAIT = 1`, `ULF_WAKE_ALL = 0x100`, `ULF_NO_ERRNO = 0x01000000`),
   https://github.com/apple-oss-distributions/xnu *(unverified: from memory)*. Facts only; used for
   `tools/ctil/resolute/unix/darwinw.h` and `unix.c`.
+
+### Mattel Intellivision (src/isa/cp1610, src/sys/intv)
+
+- **[GI-CP1600]** General Instrument Microelectronics. *CP1600 Microprocessor Users Manual* (1975) *(unverified)*.
+- **[GI-STIC]** General Instrument Microelectronics. *AY-3-8900-1 Standard Television Interface Chip (STIC) Data Manual* *(unverified)*.
+- **[GI-AY8914]** General Instrument Microelectronics. *AY-3-8914 Programmable Sound Generator Data Manual* (Mattel Intellivision register map and 2-bit envelope shift scaling) *(unverified)*.
+- **[INTV-TECH]** Mattel Electronics / Intellivision technical memory map, EXEC/GROM/GRAM, hand controller matrix, Intellicart/CC3 `.rom` format, Intellivoice (`SP0256-012`), and ECS hardware notes, cross-checked against `[MAME]` (`src/mame/mattel/intv.cpp`, `src/devices/video/stic.cpp`, `src/devices/cpu/cp1610/cp1610.cpp`, `src/devices/sound/ay8910.cpp`, `src/devices/sound/sp0256.cpp`) *(unverified)*.
+
+### Mattel HyperScan / Sunplus SPG290 (src/sys/hyperscan, src/dev/soc/spg290)
+
+- **[MAME-SPG290]** `[MAME]` (BSD-3-Clause): `src/mame/tvgames/spg29x.cpp` (formerly `hyperscan.cpp`),
+  `src/mame/tvgames/hyperscan_card.cpp`, and `spg290_i2c` — facts only: Sunplus SPG290
+  108 MHz S+core7 CPU clock, 29-bit physical mask `0x1FFFFFFF` aliasing KSEG0/KSEG1 over
+  16 MiB SDRAM (`0x00000000`) and 8 MiB NOR Flash (`0x1F000000`), SPG290 peripheral blocks
+  (`0x08030000` TVE, `0x08040000` LCD/Display, `0x08070000` MIU with status at `+005Ch`,
+  `0x08090000` Buffer/DMA, `0x08160000` Timers at `0x400` stride, `0x08210000` Clock
+  Controller), even/odd sprite control/attribute words, 4096×16-bit SPU DAC ping-pong FIFO
+  with IRQ vector 63, and ISO/IEC 15693 13.56 MHz RFID IntelliCard protocol (8-byte TI
+  Tag-it HF-I UID, CRC-16-CCITT poly `0x8408`, 64×4-byte blocks) (`src/dev/soc/spg290`,
+  `src/sys/hyperscan`).
