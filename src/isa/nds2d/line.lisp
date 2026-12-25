@@ -119,6 +119,27 @@
     (setf (e2d-lines e) (+ (e2d-lines e) 1)))
   nil)
 
+(defun e2d-line-mosaic (e line)
+  "start of LINE: latch BG2's and BG3's mosaic reference points on mosaic block boundaries"
+  (declare (type e2d e) (type u32 line))
+  (let ((mos (reg16 e #x4C)))
+    (declare (type u32 mos))
+    (when (= (mod line (+ 1 (bit-field mos 4 4))) 0)
+      (dotimes (k 2)
+        (setf (aref (e2d-mref-x e) k) (aref (e2d-ref-x e) k)
+              (aref (e2d-mref-y e) k) (aref (e2d-ref-y e) k)))))
+  nil)
+
+(defun e2d-line-advance (e)
+  "end of LINE: advance BG2's and BG3's affine reference points by PB and PD and count the line"
+  (declare (type e2d e))
+  (dotimes (k 2)
+    (let ((at (+ #x20 (* 16 k))))
+      (setf (aref (e2d-ref-x e) k) (sext 32 (wrap 32 (+ (aref (e2d-ref-x e) k) (sext 16 (reg16 e (+ at 2))))))
+            (aref (e2d-ref-y e) k) (sext 32 (wrap 32 (+ (aref (e2d-ref-y e) k) (sext 16 (reg16 e (+ at 6)))))))))
+  (setf (e2d-lines e) (+ (e2d-lines e) 1))
+  nil)
+
 (defun e2d-line (e line)
   "the engine's line LINE made (MAKE-LINE), as the DS's engines do or as the GBA's display"
   (declare (type e2d e) (type u32 line))

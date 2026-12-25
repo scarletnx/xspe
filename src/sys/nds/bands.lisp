@@ -281,7 +281,8 @@
 
 (defun board-loaded ()
   "a state was loaded: its memories are not the copy's, and a frame that had begun is not compared"
-  (setq *picture-changed* +changed-all+ *compose-changed* +changed-all+ *compose-copied* +changed-all+ *bands-ready* 0)
+  (setq *picture-changed* +changed-all+ *compose-changed* +changed-all+ *compose-copied* +changed-all+ *pic-changed* +changed-all+ *bands-ready* 0)
+  (nds-pic-reset)
   (saves-loaded)
   (nds-gx-thread-start)
   nil)

@@ -429,12 +429,19 @@
 ;; +CHANGED-PAL+ for the palettes
 (defconstant +changed-pal+ 24)
 (defconstant +changed-all+ (- (ash 1 25) 1))
-(declaim (type u64 *picture-changed*))
+(declaim (type u64 *picture-changed* *pic-changed*))
 (defvar *picture-changed* +changed-all+)
-(define-run-variables *picture-changed*)    ; no part of a save state: a loaded one marks everything
+(defvar *pic-changed* +changed-all+)
+(define-run-variables *picture-changed* *pic-changed*)    ; no part of a save state: a loaded one marks everything
 
-(defmacro mark-vram (at) "VRAM's byte AT was written" `(setq *picture-changed* (logior *picture-changed* (ash 1 (ash ,at -12)))))
-(defmacro mark-palette () `(setq *picture-changed* (logior *picture-changed* (ash 1 +changed-pal+))))
+(defmacro mark-vram (at) "VRAM's byte AT was written"
+  `(let ((bit (ash 1 (ash ,at -12))))
+     (declare (type u64 bit))
+     (setq *picture-changed* (logior *picture-changed* bit)
+           *pic-changed* (logior *pic-changed* bit))))
+(defmacro mark-palette ()
+  `(setq *picture-changed* (logior *picture-changed* (ash 1 +changed-pal+))
+         *pic-changed* (logior *pic-changed* (ash 1 +changed-pal+))))
 
 (defmacro bitmap-mode-p () '(>= (bg-mode) 3))
 (defmacro eeprom-p () '(>= *save-kind* +save-eeprom+))

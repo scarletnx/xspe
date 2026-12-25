@@ -10,6 +10,9 @@
     #:+sp-bg+ #:+sp-obj+ #:+sp-bgext+ #:+sp-objext+ #:+sp-lcdc+
     #:e2d-out #:e2d-shown #:e2d-dispcnt #:e2d-capcnt #:e2d-lines #:e2d-captured
     ;; a line (line.lisp, cap.lisp)
-    #:e2d-line #:e2d-rgb6 #:e2d-capture-line #:e2d-vblank
+    #:e2d-line #:e2d-line-mosaic #:e2d-line-advance #:e2d-rgb6 #:e2d-capture-line #:e2d-vblank
     ;; the composition of a line, which each board defines (E2D-COMPOSE), by the rules of a pixel (lines.lisp)
-    #:e2d-compose #:e2d-draw-objects #:p2 #:p2o #:make-p2o #:p2o-line #:p2o-sync #:p2o-ovram #:p2o-opal #:p2o-oext #:+p2o-unit-pal+ #:+p2o-unit-ext+ #:make-p2 #:p2-compose #:p2-sync #:p2-vram #:p2-extended #:p2-palette #:+p2-unit-ext+ #:+p2-unit-pal+))
+    #:e2d-compose #:e2d-draw-objects #:p2 #:p2o #:make-p2o #:p2o-line #:p2o-sync #:p2o-ovram #:p2o-opal #:p2o-oext #:+p2o-unit-pal+ #:+p2o-unit-ext+ #:make-p2 #:p2-compose #:p2-sync #:p2-vram #:p2-extended #:p2-palette #:+p2-unit-ext+ #:+p2-unit-pal+
+    ;; whole-frame pixel assembly and passplan DAG (pixel.lisp, plan.lisp)
+    #:p2-step #:p2-assemble-frame #:p2-pack-obj #:p2-program #:p2-steps #:p2-mb-f #:p2-rgb #:p2-obj-buf #:p2-aux-buf
+    #:nds2d-frame-ops #:nds2d-plan-frame #:nds2d-plan-prefers-gpu-p))

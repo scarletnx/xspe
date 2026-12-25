@@ -43,6 +43,8 @@
   (vram (make-array 262144 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (262144)))
   (extended (make-array 16384 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (16384)))
   (palette (make-array 1024 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (1024)))
+  (obj-buf (make-array 49152 :element-type 'u32 :initial-element 0) :type (simple-array u32 (49152)))
+  (aux-buf (make-array 49152 :element-type 'u32 :initial-element 0) :type (simple-array u32 (49152)))
   ;; the line's, for the text backgrounds
   (hofs (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (4)))
   (vofs (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (4)))
@@ -63,11 +65,14 @@
   (bg (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
   (o-col 0 :type u32) (o-prio 0 :type u32) (o-kind 0 :type u32) (o-alpha 0 :type u32) (o-win 0 :type u32)
   (mask 0 :type u32) (top 0 :type u32) (under 0 :type u32) (top-key 0 :type u32) (under-key 0 :type u32) (out 0 :type u32)
+  (mb-f 0 :type u32) (rgb 0 :type u32)
   (program (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
   (steps 0 :type u32))
 
 (defregs p2
   (vram :count 262144 :width 16) (extended :count 16384 :width 16) (palette :count 1024 :width 16)
+  (obj-buf :count 49152 :width 32 :doc "per-pixel packed object dot for frame pictures (256 x 192)")
+  (aux-buf :count 49152 :width 32 :doc "per-pixel 3D BG0 or direct display-mode pixel for engine A (256 x 192)")
   (bgcnt :count 4 :width 16 :doc "BGxCNT") (control :width 16 :storage 32 :doc "that of the background being made")
   (win-on :width 3 :storage 32 :doc "DISPCNT bits 13 to 15: window 0, window 1, the objects'")
   (bldcnt :width 16 :storage 32) (bldalpha :width 16 :storage 32)
@@ -84,7 +89,7 @@
   (engine-b :width 1 :storage 32 :doc "1: the second engine, whose palettes come after the first's")
   (xo :width 10 :storage 32 :doc "the dot's place in the background") (yo :width 10 :storage 32)
   (entry :width 16 :storage 32 :doc "its tile's entry in the map") (index :width 8 :storage 32 :doc "its colour's number")
-  (y :width 8 :storage 32) (x :width 8 :storage 32)
+  (y :width 8 :below 192 :storage 32) (x :width 8 :storage 32)
   (backdrop :width 24 :storage 32 :doc "palette entry 0, 6 bits a channel") (evy :width 5 :storage 32 :doc "BLDY")
   (winin :width 16 :storage 32) (winout :width 16 :storage 32)
   (win-h :count 2 :width 16 :doc "WINxH: the end, and the start above it") (win-v :count 2 :width 16)
@@ -95,14 +100,17 @@ bits and alpha in bits 24 to 28")
   (o-win :width 1 :storage 32 :doc "1: in the objects' window")
   (mask :width 6 :storage 32 :doc "what the windows let through: the backgrounds, the objects, the effects")
   (top :width 24 :storage 32) (under :width 24 :storage 32) (top-key :width 6 :storage 32) (under-key :width 6 :storage 32)
-  (out :width 24 :storage 32 :doc "what the engine shows, before the master brightness"))
+  (out :width 24 :storage 32 :doc "what the engine shows, before the master brightness")
+  (mb-f :width 5 :storage 32 :doc "master brightness factor 0-16")
+  (rgb :width 24 :storage 32 :doc "8-bit #x00RRGGBB pixel for the presenter"))
 
 ;;; ---- the instructions -----------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *p2-stages* '(blank begin window objects place map texel colour colour-extended layer picture effect
                               turn hold-map hold-bitmap hold-large map-turned map-turned-wide texel-bitmap direct
-                              blank-agb objects-agb layer-agb effect-agb screen-agb direct-agb front)
+                              blank-agb objects-agb layer-agb effect-agb screen-agb direct-agb front
+                              no-obj load-obj no-3d load-3d disp-off disp-direct mb-up mb-down show-agb show-ds)
     "a pixel's stages; a stage's place is its number")
   (defun p2-stage (name)
     (or (position name *p2-stages*) (error "no pixel stage ~S (the stages: ~{~(~A~)~^ ~})" name *p2-stages*))))
@@ -316,6 +324,76 @@ bits and alpha in bits 24 to 28")
   (:doc "no effect can show: the front layer")
   (set-reg out (reg top)))
 
+;; whole-frame stages for GPU / presenter pictures (DEFINE-PIXEL-PICTURE): per-pixel object and 3D/direct inputs,
+;; display modes, master brightness, and 8-bit #x00RRGGBB widening from the same DEFINSN rules
+
+(defp2 no-obj no-obj "00 --------------------------------"
+  (:doc "objects disabled on this line: empty object dot")
+  (progn (set-reg o-col 0) (set-reg o-prio 4) (set-reg o-kind 0) (set-reg o-alpha 0) (set-reg o-win 0)))
+
+(defp2 load-obj load-obj "00 --------------------------------"
+  (:doc "unpack this pixel's object dot from OBJ-BUF")
+  (let ((w (reg obj-buf (+ (ash (reg y) 8) (reg x)))))
+    (set-reg o-col (bit-field w 0 16))
+    (set-reg o-prio (bit-field w 16 3))
+    (set-reg o-kind (bit-field w 19 2))
+    (set-reg o-alpha (bit-field w 21 5))
+    (set-reg o-win (bit-field w 26 1))))
+
+(defp2 no-3d no-3d "00 --------------------------------"
+  (:doc "no 3D picture on BG0: clear BG 0 before backgrounds and effects")
+  (set-reg bg 0 0))
+
+(defp2 load-3d load-3d "00 --------------------------------"
+  (:doc "engine A's 3D picture pixel moved by BG0's horizontal scroll, 0 outside 0..255 or where alpha is 0")
+  (let* ((sx (+ (reg x) (sext 9 (reg hofs 0))))
+         (in (and (>= sx 0) (< sx 256)))
+         (c (if in (reg aux-buf (+ (ash (reg y) 8) (logand sx #xFF))) 0)))
+    (set-reg bg 0 (if (= (ash c -24) 0) 0 c))))
+
+(defp2 disp-off disp-off "00 --------------------------------"
+  (:doc "engine A powered off: black")
+  (set-reg out 0))
+
+(defp2 disp-direct disp-direct "00 --------------------------------"
+  (:doc "VRAM or main memory display mode: 15-bit colour from AUX-BUF at 6 bits a channel")
+  (set-reg out (six (logand (reg aux-buf (+ (ash (reg y) 8) (reg x))) #xFFFF))))
+
+(defp2 mb-up mb-up "00 --------------------------------"
+  (:doc "master brightness toward white by MB-F (0-16)")
+  (let* ((c0 (reg out)) (c1 c0) (f (min 16 (reg mb-f))))
+    (set-reg out (each-channel 63 (logand (+ a (ash (* (- 63 a) f) -4)) 63)))))
+
+(defp2 mb-down mb-down "00 --------------------------------"
+  (:doc "master brightness toward black by MB-F (0-16)")
+  (let* ((c0 (reg out)) (c1 c0) (f (min 16 (reg mb-f))))
+    (set-reg out (each-channel 63 (logand (- a (ash (* a f) -4)) 63)))))
+
+(defp2 show-agb show-agb "00 --------------------------------"
+  (:doc "widen the GBA's 5-bit #x00BBGGRR pixel to 8-bit #x00RRGGBB (matching frame-rgba)")
+  (let* ((c (reg out))
+         (r (bit-field c 0 5)) (g (bit-field c 8 5)) (b (bit-field c 16 5)))
+    (set-reg rgb (logior (ash (logior (ash r 3) (ash r -3)) 16)
+                         (ash (logior (ash g 3) (ash g -3)) 8)
+                         (logior (ash b 3) (ash b -3))))))
+
+(defp2 show-ds show-ds "00 --------------------------------"
+  (:doc "widen the DS's 6-bit #x00BBGGRR pixel to 8-bit #x00RRGGBB (matching c6to8)")
+  (let* ((c (reg out))
+         (r (bit-field c 0 6)) (g (bit-field c 8 6)) (b (bit-field c 16 6)))
+    (set-reg rgb (logior (ash (logior (ash r 2) (ash r -4)) 16)
+                         (ash (logior (ash g 2) (ash g -4)) 8)
+                         (logior (ash b 2) (ash b -4))))))
+
+(defun p2-pack-obj (col prio kind alpha win)
+  "pack one object pixel's five fields into a u32 for OBJ-BUF"
+  (declare (type u32 col prio kind alpha win))
+  (logior (logand col #xFFFF)
+          (ash (logand prio 7) 16)
+          (ash (logand kind 3) 19)
+          (ash (logand alpha 31) 21)
+          (ash (logand win 1) 26)))
+
 (defun p2-illegal (cpu insn)
   (declare (type p2 cpu) (type (unsigned-byte 40) insn) (ignore cpu))
   (host-write-string "nds2d: no instruction of a pixel has the word ") (host-write-hex insn 10) (host-newline)
@@ -376,15 +454,16 @@ bits and alpha in bits 24 to 28")
   (declare (type p2 p) (type e2d e))
   (p2-sync p e (- (ash 1 35) 1)))
 
-(defun p2-assemble (p e y)
-  "the program of engine E's line Y and the values it takes, from the registers as they are"
+(defun p2-fill-values (p e y)
+  "populate P's per-line register values from engine E at scanline Y"
   (declare (type p2 p) (type e2d e) (type u32 y))
   (let* ((cnt (e2d-dispcnt e)) (agb (e2d-agb e)) (main (if (and (= agb 0) (= (e2d-id e) 0)) 1 0))
-         (three (if (and (= main 1) (logbitp 3 cnt) (logbitp 8 cnt)) 1 0)) (dot0 (e2d-pal e 16 (* (e2d-id e) #x400))))
-    (declare (type u32 cnt agb main three dot0))
-    (setf (p2-steps p) 0 (p2-y p) y (p2-backdrop p) (if (= agb 1) (five dot0) (six dot0))
+         (dot0 (e2d-pal e 16 (* (e2d-id e) #x400))) (mb (reg16 e #x6C)))
+    (declare (type u32 cnt agb main dot0 mb))
+    (setf (p2-y p) y (p2-backdrop p) (if (= agb 1) (five dot0) (six dot0))
           (p2-win-on p) (bit-field cnt 13 3) (p2-bldcnt p) (reg16 e #x50) (p2-bldalpha p) (reg16 e #x52)
-          (p2-evy p) (logand (reg16 e #x54) 31) (p2-winin p) (reg16 e #x48) (p2-winout p) (reg16 e #x4A))
+          (p2-evy p) (logand (reg16 e #x54) 31) (p2-winin p) (reg16 e #x48) (p2-winout p) (reg16 e #x4A)
+          (p2-mb-f p) (if (= agb 1) 0 (min 16 (bit-field mb 0 5))))
     (dotimes (n 4)
       ;; the GBA's BGxCNT has nothing in bits 4 and 5, where the DS's has more of the tiles' place
       (setf (aref (p2-bgcnt p) n) (logand (bgcnt e n) (if (= agb 1) #xFFCF #xFFFF))
@@ -401,10 +480,18 @@ bits and alpha in bits 24 to 28")
     (setf (p2-mosaic-w p) (bit-field (reg16 e #x4C) 0 4) (p2-mosaic-h p) (bit-field (reg16 e #x4C) 4 4) (p2-engine-b p) (e2d-id e)
           (p2-tiles-at p) (if (= main 1) (bit-field cnt 24 3) 0) (p2-maps-at p) (if (= main 1) (bit-field cnt 27 3) 0))
     (dotimes (w 2)
-      (setf (aref (p2-win-h p) w) (reg16 e (+ #x40 (* 2 w))) (aref (p2-win-v p) w) (reg16 e (+ #x44 (* 2 w)))))
+      (setf (aref (p2-win-h p) w) (reg16 e (+ #x40 (* 2 w))) (aref (p2-win-v p) w) (reg16 e (+ #x44 (* 2 w))))))
+  nil)
+
+(defun p2-emit-compose (p e)
+  "emit the composition stages of engine E into P's program"
+  (declare (type p2 p) (type e2d e))
+  (let* ((cnt (e2d-dispcnt e)) (agb (e2d-agb e)) (main (if (and (= agb 0) (= (e2d-id e) 0)) 1 0))
+         (three (if (and (= main 1) (logbitp 3 cnt) (logbitp 8 cnt)) 1 0)))
+    (declare (type u32 cnt agb main three))
     (when (logbitp 7 cnt)
       (if (= agb 1) (p2-emit blank-agb 0 #x80) (p2-emit blank 0 #x80))
-      (return-from p2-assemble nil))
+      (return-from p2-emit-compose nil))
     (p2-emit begin 0 0) (p2-emit window 0 (if (= (p2-win-on p) 0) 0 #xE000))
     (if (= agb 1) (p2-emit objects-agb 0 0) (p2-emit objects 0 0))
     (dotimes (n 4)
@@ -435,4 +522,43 @@ bits and alpha in bits 24 to 28")
              (p2-emit front 0 0))
             ((= agb 1) (p2-emit effect-agb 0 effect))
             (t (p2-emit effect 0 effect)))))
+  nil)
+
+(defun p2-assemble (p e y)
+  "the program of engine E's line Y and the values it takes, from the registers as they are"
+  (declare (type p2 p) (type e2d e) (type u32 y))
+  (setf (p2-steps p) 0)
+  (p2-fill-values p e y)
+  (p2-emit-compose p e)
+  nil)
+
+(defun p2-assemble-frame (p e y)
+  "whole-frame program of engine E's line Y into P's program (padded with 0 to 32 words), ending in 8-bit RGB"
+  (declare (type p2 p) (type e2d e) (type u32 y))
+  (let* ((agb (e2d-agb e)) (cnt (e2d-dispcnt e))
+         (display (if (= agb 1) 1 (logand (ash cnt -16) (if (= (e2d-id e) 0) 3 1))))
+         (main (if (and (= agb 0) (= (e2d-id e) 0)) 1 0))
+         (three (if (and (= main 1) (logbitp 3 cnt) (logbitp 8 cnt)) 1 0))
+         (mb (reg16 e #x6C)) (f (min 16 (bit-field mb 0 5))) (bm (bit-field mb 14 2)))
+    (declare (type u32 agb cnt display main three mb f bm))
+    (setf (p2-steps p) 0)
+    (p2-fill-values p e y)
+    (cond ((= (e2d-on e) 0)
+           (if (= (e2d-id e) 0) (p2-emit disp-off 0 0) (p2-emit blank 0 #x80)))
+          ((= display 0)
+           (p2-emit blank 0 #x80))
+          ((or (= display 2) (= display 3))
+           (p2-emit disp-direct 0 0))
+          ((logbitp 7 cnt)
+           (if (= agb 1) (p2-emit blank-agb 0 #x80) (p2-emit blank 0 #x80)))
+          (t
+           (if (logbitp 12 cnt) (p2-emit load-obj 0 0) (p2-emit no-obj 0 0))
+           (when (= agb 0)
+             (if (= three 1) (p2-emit load-3d 0 0) (p2-emit no-3d 0 0)))
+           (p2-emit-compose p e)))
+    (when (= agb 0)
+      (when (and (= bm 1) (> f 0)) (p2-emit mb-up 0 0))
+      (when (and (= bm 2) (> f 0)) (p2-emit mb-down 0 0)))
+    (if (= agb 1) (p2-emit show-agb 0 0) (p2-emit show-ds 0 0))
+    (loop for k from (p2-steps p) below 32 do (setf (aref (p2-program p) k) 0)))
   nil)

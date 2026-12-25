@@ -23,6 +23,16 @@ set(nds_gpu_board ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${X
     ${PROJECT_SOURCE_DIR}/src/sys/nds/gpu.lisp ${nds_t}/gpuboard.lisp)
 xspe_eval_test(nds_gpu_board ${nds_gpu_board} ${nds_t}/runboard.lisp)
 xspe_lower_test(nds_gpu_board ${nds_gpu_board})
+# Board-level regression test loading src/sys/nds/gpu.lisp + pic.lisp + gpushow.lisp over swgrvraster:
+# nds-pic-reset / (NAME-picture-reset) mid-frame scanline jump, :zero-unmapped mid-frame VRAM mapping, and dual-screen guards.
+set(nds_pic_reset ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp ${XSPE_PIXEL_SEARCH}
+    ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${nds_t}/boardfix.lisp ${nds_t}/picfix.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nds/gpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/nds/pic.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nds/gpushow.lisp ${nds_t}/picreset.lisp)
+xspe_lower_test(nds_pic_reset ${nds_pic_reset})
 # The DS's 512 MiB card image and GBA slot need the whole 4 GiB guest memory: refused in a 1 GiB window.
 xspe_eval_test(nds_ownmem_1g EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/gbads/package.lisp

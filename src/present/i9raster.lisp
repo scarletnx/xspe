@@ -926,6 +926,13 @@
       (i9r-param-shadow-clear)
       at)))
 
+(defun present-raster-block-room (bytes)
+  "ensure BYTES of upload room fit in one ring slot (rotating an earlier slot if needed) -> 1, or 0"
+  (declare (type u32 bytes))
+  (if (and (= *i9r-open* 1) (<= bytes *i9r-up-slot-bytes*)
+           (= (i9r-ensure-room (* 32 +i9r-dispatch-dw+) (* 32 +i9r-curbe-stride+) bytes 1) 1))
+      1 0))
+
 (defun present-raster-data-word (at)
   "u32 word index into binding 3 of the first bulk data word of block AT (at AT + 1024)"
   (declare (type u32 at))

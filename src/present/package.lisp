@@ -194,7 +194,7 @@
     #:present-raster-want-w #:present-raster-want-h
     #:rs-dispatches
     #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
-    #:present-raster-module-failed #:present-raster-block #:present-raster-block-data
+    #:present-raster-module-failed #:present-raster-block #:present-raster-block-data #:present-raster-block-room
     #:present-raster-data-word #:present-raster-dispatch #:rs-bits #:present-raster-output
     #:present-raster-hash-rgb #:present-raster-hash-later #:present-raster-hashes
     #:present-raster-hash-take #:present-raster-hashes-settle

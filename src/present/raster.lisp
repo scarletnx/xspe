@@ -370,6 +370,25 @@
       (setf (pr-upload p) (if (= bytes 0) (+ at +raster-param-bytes+) (+ at 1024 bytes)))
       at)))
 
+(defun present-raster-block-room (bytes)
+  "ensure BYTES of upload room fit in one upload chunk (flushing if needed) -> 1, or 0"
+  (declare (type u32 bytes))
+  (let* ((p *present*)
+         (range (let ((r (min (pr-upload-chunk p) (host-vkp-raster-data-range))))
+                  (if (> r 1024) (- r 1024) r))))
+    (declare (type u32 range))
+    (when (or (= (pr-open p) 0) (> bytes range))
+      (return-from present-raster-block-room 0))
+    (present-frame p)
+    (present-upload-room p bytes)
+    (let ((at (logand (+ (pr-upload p) (- +raster-param-bytes+ 1)) (lognot (- +raster-param-bytes+ 1)))))
+      (declare (type u32 at))
+      (when (or (> (+ at bytes) (pr-upload-size p)) (> (+ (present-upload-local p at) bytes) range))
+        (if (< (pr-upload-size p) (pr-upload-total p))
+            (present-upload-chunk-at p (pr-upload-size p))
+            (progn (present-flush p) (present-frame p)))))
+    1))
+
 (defun present-raster-data-word (at)
   "the index, among the words of its chunk (a shader's (UP K)), of the first data word of the block at AT"
   (declare (type u32 at))

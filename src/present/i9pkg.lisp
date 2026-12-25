@@ -32,7 +32,7 @@
     #:+put-span-words+
     #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
     #:present-raster-module-failed
-    #:present-raster-block #:present-raster-block-data #:present-raster-data-word
+    #:present-raster-block #:present-raster-block-data #:present-raster-block-room #:present-raster-data-word
     #:present-raster-put16 #:present-raster-put32 #:present-raster-put64 #:present-raster-up-get64
     #:present-raster-put-words
     #:present-raster-put-span #:present-raster-put-pages #:present-raster-put-span64 #:present-raster-get #:present-raster-get-span

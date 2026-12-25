@@ -30,3 +30,10 @@ xspe_lower_test(nds2d_lines ${nds2d_judge} ${XSPE_PIXEL_LOOPS} ${PROJECT_SOURCE_
 set(nds2d_capture ${XSPE_CORE} ${XSPE_NDS2D} ${nds2d_before} ${nds2d_t}/capture.lisp)
 xspe_eval_test(nds2d_capture ${nds2d_capture} ${nds2d_t}/run.lisp)
 xspe_lower_test(nds2d_capture ${nds2d_capture})
+# whole-frame GBA and dual-screen DS 2D engines via DEFINSN core:grv graphs (DEFINE-PIXEL-PICTURE) + core:passplan
+set(nds2d_grv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
+    ${XSPE_PIXEL_SEARCH} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${nds2d_t}/grv.lisp)
+xspe_lower_test(nds2d_grv ${nds2d_grv})

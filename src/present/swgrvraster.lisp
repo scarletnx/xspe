@@ -514,6 +514,11 @@
       (setq *swg-up-pos* (if (= bytes 0) (+ rel +swg-param-bytes+) (+ rel 1024 bytes)))
       at)))
 
+(defun present-raster-block-room (bytes)
+  "ensure BYTES of upload room fit in one active slot (rotating an earlier slot if needed) -> 1, or 0"
+  (declare (type u32 bytes))
+  (if (and (= *swg-open* 1) (= (swg-ensure-room bytes) 1)) 1 0))
+
 (defun present-raster-data-word (at)
   "u32 word index into *SWG-UP* (binding 3) of the first bulk data word of block AT (at AT + 1024)"
   (declare (type u32 at))

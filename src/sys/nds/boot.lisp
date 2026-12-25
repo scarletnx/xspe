@@ -36,6 +36,7 @@
   (guest-zero +dtcm-store+ +dtcm-size+)
   (guest-zero +arm7-wram-store+ #x18000)
   (guest-zero +vram-store+ +vram-size+)
+  (nds-pic-reset)
   nil)
 
 (defmacro w8 (a v) `(mem-write 8 (main-at ,a) ,v :le))
@@ -73,7 +74,8 @@
   (spu-reset)
   (dotimes (b 9) (setf (aref *vramcnt* b) 0))
   (vram-remap)
-  (setq *compose-changed* +changed-all+)
+  (setq *compose-changed* +changed-all+ *pic-changed* +changed-all+)
+  (nds-pic-reset)
   (lcd-reset)
   nil)
 

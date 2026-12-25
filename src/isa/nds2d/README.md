@@ -31,7 +31,8 @@ Package `ISA.NDS2D` (uses `CL` and `CORE`). Pair name: `nds2d`.
 | `cap.lisp` | engine A's display capture: its graphics or the 3D picture, VRAM or the main memory display, or the two blended, into an LCDC bank |
 | `cappixel.lisp` | `defisa p2c`: a captured pixel's rules; `cap.lisp` runs its program a pixel |
 | `line.lisp` | `e2d-line`: the objects' line, the board's `e2d-compose`, the display modes, the master brightness, the capture |
-| `pixel.lisp` | `defisa p2`: the rules of a pixel as instructions, every kind of background among them, and the program a line's registers give, for the DS and the GBA |
+| `pixel.lisp` | `defisa p2`: the rules of a pixel as instructions, every kind of background among them, whole-frame object/3D/direct/master-brightness/RGB8 stages (`p2-assemble-frame`), and the program a line's registers give, for the DS and the GBA |
+| `plan.lisp` | `nds2d-frame-ops`, `nds2d-plan-frame`: declarative `core:passplan` frame DAG and verified placement for GBA and dual-screen DS 2D frames (including display capture writeback hazards) |
 | `lines.lisp`, `loops.lisp` | `p2-compose`: a line by those rules as loops over 64 pixels, from the board's copy of the memories (`p2-sync`); the boards' `e2d-compose` calls it (src/sys/nds/compose.lisp, src/sys/gba/compose.lisp) |
 | `objpixel.lisp`, `objlines.lisp`, `objloops.lisp` | the same for an object's pixel (`p2o-sync`, `p2o-line`); the boards' `e2d-draw-objects` calls them |
 
@@ -94,3 +95,5 @@ faults planted in the rules; of the other 32 two were the test's (the
 lower edge of a rotated background, the effects bit of the objects'
 window; both are found now), and the rest change no pixel: a bit that
 nothing reads, a limit that no value reaches.
+
+`lower_nds2d_grv` (grv.lisp): whole-frame GBA (`240 x 160`) and dual-screen DS (`256 x 384`, Engine A and B, screen swaps, 3D BG0, display modes 0-3, master brightness, mid-frame VRAM/palette/register splits) drawn from `core::nds2d-p2-nodes` (`core:grv` graphs via `present:define-pixel-picture` on `swgrvraster.lisp`), verified bit-exact against `e2d-line`, plus `core:passplan` frame DAG verification.

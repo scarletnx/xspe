@@ -1484,6 +1484,15 @@
       (amr-param-shadow-clear)
       at)))
 
+(defun present-raster-block-room (bytes)
+  "ensure BYTES of upload room fit in one ring slot (rotating an earlier slot if needed) -> 1, or 0"
+  (declare (type u32 bytes))
+  (let ((lim (bufplan-ring-case (:amdgpu ib)
+               (:slots *amr-up-slot-bytes*)
+               (:bytes *amr-up-total*))))
+    (declare (type u32 lim))
+    (if (and (= *amr-open* 1) (<= bytes lim) (= (amr-ensure-room 2048 (* 32 +amr-kernarg-stride+) bytes 1) 1)) 1 0)))
+
 (defun present-raster-data-word (at)
   "the u32 word index into binding 3 (the upload ring) of the first bulk data word of block AT (at AT + 1024)"
   (declare (type u32 at))

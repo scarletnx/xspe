@@ -134,19 +134,29 @@
 (defun bands-line (line) "before LINE is made" (declare (type u32 line) (ignore line)) nil)
 (defun bands-frame () "after line 191, before the vertical blank's work" nil)
 
+;; the binary defines these again when GPU pixel pictures are loaded (pic.lisp, gpushow.lisp): no direct calls
+(declaim (notinline nds-pic-active-p nds-pic-reset nds-pic-record-line nds-frame-pixel))
+(defun nds-pic-active-p () 0)
+(defun nds-pic-reset () nil)
+(defun nds-pic-record-line (line) (declare (type u32 line) (ignore line)) 0)
+(defun nds-frame-pixel (x y)
+  (declare (type u32 x y))
+  (aref *nds-frame* (+ x (* 256 y))))
+
 (defun nds-gpu-line (line)
-  "the start of LINE's HBlank (0-262): lines 0-191 made; the frame begun again at 262"
+  "the start of LINE's HBlank (0-262): lines 0-191 made (or recorded for the GPU); the frame begun again at 262"
   (declare (type u32 line))
   (when (< line 192)
     (bands-line line)
-    (let* ((top-a (bit-at *powcnt1* 15))
-           (ra (if (= top-a 1) line (+ line 192))) (rb (if (= top-a 1) (+ line 192) line)))
-      (declare (type u32 top-a ra rb))
-      (isa.nds2d:e2d-line *nds-ea* line)
-      (isa.nds2d:e2d-line *nds-eb* line)
-      (dotimes (x 256)
-        (setf (aref *nds-frame* (+ (* ra 256) x)) (aref (isa.nds2d:e2d-out *nds-ea*) x)
-              (aref *nds-frame* (+ (* rb 256) x)) (aref (isa.nds2d:e2d-out *nds-eb*) x)))))
+    (when (= (nds-pic-record-line line) 0)
+      (let* ((top-a (bit-at *powcnt1* 15))
+             (ra (if (= top-a 1) line (+ line 192))) (rb (if (= top-a 1) (+ line 192) line)))
+        (declare (type u32 top-a ra rb))
+        (isa.nds2d:e2d-line *nds-ea* line)
+        (isa.nds2d:e2d-line *nds-eb* line)
+        (dotimes (x 256)
+          (setf (aref *nds-frame* (+ (* ra 256) x)) (aref (isa.nds2d:e2d-out *nds-ea*) x)
+                (aref *nds-frame* (+ (* rb 256) x)) (aref (isa.nds2d:e2d-out *nds-eb*) x))))))
   (when (= line 262)
     (isa.nds2d:e2d-frame-start *nds-ea*)
     (isa.nds2d:e2d-frame-start *nds-eb*))
@@ -176,7 +186,7 @@
   nil)
 
 ;; the frame's hash (lib/picture.lisp): both screens, 256 x 384, 6 bits a channel
-(define-picture-hash nds-frame-hash (+ 256 (* 65536 384)) (x y) (aref *nds-frame* (+ x (* 256 y))))
+(define-picture-hash nds-frame-hash (+ 256 (* 65536 384)) (x y) (nds-frame-pixel x y))
 
 (defun nds-gpu-reset ()
   (isa.ndsgx:gx-reset *nds-gx*)
@@ -184,4 +194,5 @@
   (isa.nds2d:e2d-reset *nds-eb* 1)
   (powcnt1-write 0 #x820F)
   (setq *gpu-frames* 0)
+  (nds-pic-reset)
   nil)

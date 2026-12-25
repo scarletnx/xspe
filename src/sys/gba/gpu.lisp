@@ -65,14 +65,24 @@
 
 ;;; ---- lines and frames ----
 
+;; the binary defines these again when GPU pixel pictures are loaded (pic.lisp, gpushow.lisp): no direct calls
+(declaim (notinline gba-pic-record-line gba-pic-active-p gba-pic-reset gba-frame-pixel))
+(defun gba-pic-active-p () 0)
+(defun gba-pic-reset () nil)
+(defun gba-pic-record-line (line) (declare (type u32 line) (ignore line)) 0)
+(defun gba-frame-pixel (x y)
+  (declare (type u32 x y))
+  (aref *gba-frame* (+ x (* 240 y))))
+
 (defun gpu-line (line)
-  "line LINE (0-159) made into the frame"
+  "line LINE (0-159) made into the frame (or recorded as a pixel-picture row for the GPU)"
   (declare (type (integer 0 159) line))
-  (isa.nds2d:e2d-line *gba-2d* line)
-  (let ((at (* line 240)))
-    (declare (type (integer 0 38160) at))
-    (dotimes (x 240)
-      (setf (aref *gba-frame* (+ at x)) (aref (isa.nds2d:e2d-out *gba-2d*) x))))
+  (when (= (gba-pic-record-line line) 0)
+    (isa.nds2d:e2d-line *gba-2d* line)
+    (let ((at (* line 240)))
+      (declare (type (integer 0 38160) at))
+      (dotimes (x 240)
+        (setf (aref *gba-frame* (+ at x)) (aref (isa.nds2d:e2d-out *gba-2d*) x)))))
   nil)
 
 (defun gpu-frame-start ()
@@ -93,10 +103,11 @@
   nil)
 
 ;; the frame's hash (lib/picture.lisp): 240 x 160, 6 bits a channel
-(define-picture-hash board-frame-hash (+ 240 (* 65536 160)) (x y) (aref *gba-frame* (+ x (* 240 y))))
+(define-picture-hash board-frame-hash (+ 240 (* 65536 160)) (x y) (gba-frame-pixel x y))
 
 (defun gba-gpu-reset ()
   (isa.nds2d:e2d-reset *gba-2d* 0)
   (setq *gpu-frames* 0)
   (dotimes (i 38400) (setf (aref *gba-frame* i) 0))
+  (gba-pic-reset)
   nil)

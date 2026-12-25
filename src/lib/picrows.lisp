@@ -18,6 +18,7 @@
 ;;;;
 ;;;;   (NAME-line y)      line Y begins: its program, its row, and what it can see of the memories that have pages. Line 0
 ;;;;                      begins a picture; the lines come in their order
+;;;;   (NAME-picture-reset) discard any picture in progress (*draws*, *next*, *from*, *partly* to 0; memories restarted)
 ;;;;   (NAME-pixel x y)   the processor's picture, #xRRGGBB: the first one that is asked for makes all lines so far
 ;;;;   (NAME-finish)      the same without a pixel
 ;;;;
@@ -31,7 +32,9 @@
 ;;;;
 ;;;; MARKS is an array of a byte a page. The machine's writer sets it (MARK-PICTURE-PAGE); a line that sees the page takes the
 ;;;; mark away. A mark on a page that no line sees waits. SEEN says of page P whether the line that begins can read it, every
-;;;; one when it is left out; too many cost a copy, one too few is a wrong picture. A memory with :PAGE and no :MARKS is kept
+;;;; one when it is left out; too many cost a copy, one too few is a wrong picture. When :ZERO-UNMAPPED is true on a paged
+;;;; memory, a page unseen on earlier lines reads 0 there, so becoming seen on a later line starts a new band instead of filling
+;;;; the earlier band in place. A memory with :PAGE and no :MARKS is kept
 ;;;; as the first line that sees a page finds it, and once more when the room was full. One without :PAGE is never changed
 ;;;; while a picture is on its way: it is read when the picture is made; :WORDS is how many of its words the picture has then,
 ;;;; when they are fewer, and no pixel may read past them. A big one that hardly ever changes, as a cartridge's cells, says
@@ -49,13 +52,14 @@
 
   (defun rows-memory-wrong (name key m)
     "what is wrong with M of :MEMORIES, or nil"
-    (destructuring-bind (file count var form &key page marks seen copies words still) m
+    (destructuring-bind (file count var form &key page marks seen copies words still zero-unmapped) m
       (declare (ignore var form marks seen))
       (let* ((all (core::rf-count (core::regs-file key file))) (width (core::rf-width (core::regs-file key file))))
         (flet ((say (fmt &rest args) (format nil "define-picture-rows ~A: the memory ~A ~?" name (symbol-name file) fmt args)))
           (cond ((/= count all) (say "has ~D words, ~D are given" all count))
                 ((and page still) (say "has pages, and :MARKS say what of it changed: no :STILL"))
                 ((and page words) (say "has pages, and what the picture has of it is their matter: no :WORDS"))
+                ((and (null page) zero-unmapped) (say "has no pages: no :ZERO-UNMAPPED"))
                 ((null page) nil)
                 ((not (and (= (logcount page) 1) (= (mod count page) 0) (<= (if (<= width 8) 4 (if (<= width 16) 2 1)) page) (<= (/ count page) 4096)))
                  (say "has pages of ~D words; a power of two is taken, at least a packed word's and at most 4096 pages of ~D words" page count))
@@ -71,13 +75,14 @@
     "M of :MEMORIES -> a plist: its file, words, form, and for one that has pages their size, the elements of a packed word,
      how many there are, and the room"
     (let ((wrong (rows-memory-wrong name key m))) (when wrong (error "~A" wrong)))
-    (destructuring-bind (file count var form &key page marks seen copies words still) m
+    (destructuring-bind (file count var form &key page marks seen copies words still zero-unmapped) m
       (let ((width (core::rf-width (core::regs-file key file))))
         (append (list :file file :count count :var var :form form :width width :per (if (<= width 8) 4 (if (<= width 16) 2 1)))
                 (when words (list :words words))
                 (when still (list :still still))
                 (when page
-                  (list :page page :pages (/ count page) :marks marks :seen (or seen '(p t)) :copies (or copies (* 2 (/ count page))))))))))
+                  (list :page page :pages (/ count page) :marks marks :seen (or seen '(p t)) :copies (or copies (* 2 (/ count page)))
+                        :zero-unmapped zero-unmapped)))))))
 
 (defun rows-more (what most given)
   (declare (type string what) (type u32 most given))
@@ -117,7 +122,8 @@
           nil))
 
 (defmacro define-picture-rows (name &key isa step state size now x y colour program idle values memories)
-  (let* ((key (isa-state (find-isa isa))) (w (eval (first size))) (h (eval (second size))) (nw (first program))
+  (let* ((desc (find-isa isa)) (key (isa-state desc)) (wtype (if (> (core::isa-word-bits desc) 32) 'u64 'u32))
+         (w (eval (first size))) (h (eval (second size))) (nw (first program))
          (mems (loop for m in memories for i from 0 collect (append (rows-memory name key m) (list :number i))))
          (paged (remove-if-not (lambda (m) (getf m :page)) mems)) (still (remove-if-not (lambda (m) (getf m :still)) mems)) (np (length paged)) (stride (+ np (length values))))
     (labels ((sym (fmt &rest args) (intern (string-upcase (apply #'format nil fmt name args))))
@@ -129,11 +135,12 @@
       (let ((*state* (global "state")) (*rows* (global "rows")) (*draw* (global "draw")) (*first* (global "first")) (*draws* (global "draws"))
             (*words* (global "words")) (*next* (global "next")) (*from* (global "from")) (*partly* (global "partly")) (*picture* (global "picture")) (*said* (global "said")) (*late* (global "late"))
             (*more* (global "more")) (*wide* (if now (global "wide") w)) (*high* (if now (global "high") h))
-            (make-lines (sym "~A-make-lines")) (line (sym "~A-line")) (keep (sym "~A-keep")) (restart (sym "~A-restart")))
+            (make-lines (sym "~A-make-lines")) (line (sym "~A-line")) (keep (sym "~A-keep"))
+            (restart (sym "~A-restart")) (reset (sym "~A-picture-reset")))
         `(progn
            (eval-when (:compile-toplevel :load-toplevel :execute)
              (setq *picture-rows*
-                   (cons '(,name :isa ,isa :size (,w ,h) :now (,*wide* ,*high*) :more ,*more* :x ,x :y ,y :colour ,colour :words ,nw :values ,(mapcar #'first values)
+                   (cons '(,name :isa ,isa :size (,w ,h) :now (,*wide* ,*high*) :more ,*more* :x ,x :y ,y :colour ,colour :words ,nw :idle ,idle :values ,(mapcar #'first values)
                                  :memories ,(loop for m in mems
                                                   collect (append (when (getf m :page) (list :table (of m "table") :used (of m "used") :pool (of m "pool")
                                                                                              :bands (of m "bands")))
@@ -141,7 +148,7 @@
                                  :stride ,stride :rows ,*rows* :draw ,*draw* :first ,*first* :draws ,*draws* :program ,*words* :next ,*next* :partly ,*partly*)
                          (remove ',name *picture-rows* :key #'first))))
            (declaim (type (simple-array u32 (,(* h (max stride 1)))) ,*rows*) (type (simple-array u32 (,h)) ,*draw*)
-                    (type (simple-array u32 (,(+ h 1))) ,*first*) (type (simple-array u32 (,(* h nw))) ,*words*)
+                    (type (simple-array u32 (,(+ h 1))) ,*first*) (type (simple-array ,wtype (,(* h nw))) ,*words*)
                     (type (simple-array u32 (,(* w h))) ,*picture*) (type u32 ,*draws* ,*next* ,*from* ,*partly* ,*said* ,*late* ,*more* ,@(when now (list *wide* *high*)))
                     (type ,key ,*state*)
                     ,@(loop for m in still collect `(type u64 ,(of m "still")))
@@ -153,7 +160,7 @@
            (defvar ,*rows* (make-array ,(* h (max stride 1)) :element-type 'u32 :initial-element 0))     ; line: its bands, its registers
            (defvar ,*draw* (make-array ,h :element-type 'u32 :initial-element 0))            ; line: its draw
            (defvar ,*first* (make-array ,(+ h 1) :element-type 'u32 :initial-element 0))     ; draw: its first line
-           (defvar ,*words* (make-array ,(* h nw) :element-type 'u32 :initial-element 0))    ; draw: its program
+           (defvar ,*words* (make-array ,(* h nw) :element-type ',wtype :initial-element 0))    ; draw: its program
            (defvar ,*picture* (make-array ,(* w h) :element-type 'u32 :initial-element 0))
            (defparameter ,*draws* 0) (defparameter ,*next* 0)
            (defparameter ,*from* 0 "the first line that the processor has not made")
@@ -194,20 +201,26 @@
                                 (dotimes (p ,(getf m :pages))
                                   (let ((c (aref ,(of m "table") (+ t1 p))))
                                     (declare (type u32 c))
-                                    (unless (or (= c 0) (and (/= t0 #xFFFFFFFF) (= c (aref ,(of m "table") (+ t0 p)))))
-                                      (dotimes (j ,(/ (getf m :page) (getf m :per)))
-                                        (let ((v (aref ,(of m "pool") (+ (* (- c 1) ,(/ (getf m :page) (getf m :per))) j))) (at (+ (* p ,(getf m :page)) (* j ,(getf m :per)))))
-                                          (declare (type u32 v at))
-                                          ,@(loop for e below (getf m :per)
-                                                  collect `(setf (aref (,(slot (getf m :file)) s) (+ at ,e))
-                                                                 (logand (ash v ,(- (* e (floor 32 (getf m :per))))) ,(- (ash 1 (getf m :width)) 1))))))))))))
+                                    (cond ((= c 0)
+                                           (when (or (= t0 #xFFFFFFFF) (/= (aref ,(of m "table") (+ t0 p)) 0))
+                                             (let ((base (* p ,(getf m :page))))
+                                               (declare (type u32 base))
+                                               (dotimes (j ,(getf m :page))
+                                                 (setf (aref (,(slot (getf m :file)) s) (+ base j)) 0)))))
+                                          ((and (/= t0 #xFFFFFFFF) (= c (aref ,(of m "table") (+ t0 p)))) nil)
+                                          (t (dotimes (j ,(/ (getf m :page) (getf m :per)))
+                                               (let ((v (aref ,(of m "pool") (+ (* (- c 1) ,(/ (getf m :page) (getf m :per))) j))) (at (+ (* p ,(getf m :page)) (* j ,(getf m :per)))))
+                                                 (declare (type u32 v at))
+                                                 ,@(loop for e below (getf m :per)
+                                                         collect `(setf (aref (,(slot (getf m :file)) s) (+ at ,e))
+                                                                        (logand (ash v ,(- (* e (floor 32 (getf m :per))))) ,(- (ash 1 (getf m :width)) 1)))))))))))))
                    ,@(loop for (r) in values for i from np collect (put r `(aref ,*rows* (+ r ,i))))
                    ,(put y 'y)
                    (dotimes (x ,*wide*)
                      ,(put x 'x)
                      (dotimes (k ,nw)
                        ,(if idle
-                            `(let ((word (aref ,*words* (+ d k)))) (when (= word ,idle) (return)) (,step s word))
+                            `(let ((word (aref ,*words* (+ d k)))) (declare (type ,wtype word)) (when (= word ,idle) (return)) (,step s word))
                             `(,step s (aref ,*words* (+ d k)))))
                      (setf (aref ,*picture* (+ (* y ,*wide*) x)) (,(slot colour) s))))))
              nil)
@@ -217,6 +230,12 @@
              ,@(loop for m in paged
                      append `((setq ,(of m "bands") 0 ,(of m "used") 0)
                               (dotimes (p ,(getf m :pages)) (setf (aref ,(of m "table") p) 0))))
+             nil)
+
+           (defun ,reset ()
+             "discard any picture in progress: the next line 0 begins afresh"
+             (setq ,*draws* 0 ,*next* 0 ,*from* 0 ,*partly* 0)
+             (,restart)
              nil)
 
            (defun ,keep (y)
@@ -231,8 +250,10 @@
                             (declare (type u32 p))
                             (when (and (or (= (aref ,(of m "table") (+ table p)) 0) ,@(when (getf m :marks) `((/= (aref ,(getf m :marks) p) 0)))) ,(second (getf m :seen)))
                               (when (= ,(of m "used") ,(getf m :copies)) (return-from ,keep 0))
-                              ;; a line above has seen this page as it was: the band ends there
-                              (when (and (= fresh 0) (/= (aref ,(of m "table") (+ table p)) 0))
+                              ;; a line above has seen this page as it was (or read 0 while unmapped when :ZERO-UNMAPPED): the band ends there
+                              (when (and (= fresh 0) ,(if (getf m :zero-unmapped)
+                                                          `(or (/= (aref ,(of m "table") (+ table p)) 0) (> y ,*from*))
+                                                          `(/= (aref ,(of m "table") (+ table p)) 0)))
                                 (dotimes (q ,(getf m :pages))
                                   (setf (aref ,(of m "table") (+ table ,(getf m :pages) q)) (aref ,(of m "table") (+ table q))))
                                 (setq ,(of m "bands") (+ ,(of m "bands") 1) table (+ table ,(getf m :pages)) fresh 1))
@@ -290,7 +311,7 @@
                (declare (type u32 at))
                (dotimes (,(second program) ,nw)
                  (let ((v ,(third program)))
-                   (declare (type u32 v))
+                   (declare (type ,wtype v))
                    (when (and same (/= v (aref ,*words* (+ (- at ,nw) ,(second program))))) (setq same nil))
                    (setf (aref ,*words* (+ at ,(second program))) v)))
                (unless same

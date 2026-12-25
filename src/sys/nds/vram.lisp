@@ -147,21 +147,27 @@
 ;; The board's copies of what the engines compose from (compose.lisp) take the same marks, on their own: the live
 ;; memories' in *COMPOSE-CHANGED*, those that bands.lisp has moved into its copy in *COMPOSE-COPIED*. *COMPOSE-BANDS*
 ;; is 1 while the lines of that copy are made.
-(declaim (type u64 *compose-changed* *compose-copied*) (type u8 *compose-bands*))
+(declaim (type u64 *compose-changed* *compose-copied* *pic-changed*) (type u8 *compose-bands*))
 (defparameter *compose-changed* +changed-all+)
 (defparameter *compose-copied* +changed-all+)
+(defparameter *pic-changed* +changed-all+)
 (defparameter *compose-bands* 0)
 
 (defmacro picture-changed (bit)
-  `(setq *picture-changed* (logior *picture-changed* (wrap 64 (ash 1 ,bit)))
-         *compose-changed* (logior *compose-changed* (wrap 64 (ash 1 ,bit)))))
+  `(let ((m (wrap 64 (ash 1 ,bit))))
+     (declare (type u64 m))
+     (setq *picture-changed* (logior *picture-changed* m)
+           *compose-changed* (logior *compose-changed* m)
+           *pic-changed* (logior *pic-changed* m))))
 
 ;; A write that the engine which makes it needs no mark for, as it has the bytes, marked for compose.lisp's copies
 ;; alone: A is the store's address of what VRAM-ADDR gave, in bands.lisp's copy while *COMPOSE-BANDS* is 1
 (defmacro copies-changed (a)
   `(let ((bit (wrap 64 (ash 1 (ash (- ,a (if (= *compose-bands* 1) +bands-store+ +vram-store+)) -14)))))
      (declare (type u64 bit))
-     (setq *compose-changed* (logior *compose-changed* bit) *compose-copied* (logior *compose-copied* bit))))
+     (setq *compose-changed* (logior *compose-changed* bit)
+           *compose-copied* (logior *compose-copied* bit)
+           *pic-changed* (logior *pic-changed* bit))))
 
 (declaim (type u8 *textures-changed*))
 (defparameter *textures-changed* 0)     ; 1: a bank became or was the 3D engine's since it last drew

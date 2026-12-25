@@ -59,6 +59,16 @@
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
 # the line's composition as written by hand, for the tests whose memories take no marks (tests/isa/nds2d/before.lisp)
 set(nds2d_before ${PROJECT_SOURCE_DIR}/tests/isa/nds2d/before.lisp)
+# Board-level regression test loading src/sys/gba/gpu.lisp + pic.lisp + gpushow.lisp over swgrvraster:
+# gba-pic-reset / (gba-pic-rows-picture-reset) mid-frame scanline jump and bit-exact next frame.
+set(gba_pic_reset ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NDS2D} ${nds2d_before}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp ${XSPE_PIXEL_SEARCH}
+    ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${CMAKE_CURRENT_LIST_DIR}/picfix.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/gba/gpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/gba/pic.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/gba/gpushow.lisp ${CMAKE_CURRENT_LIST_DIR}/picreset.lisp)
+xspe_lower_test(gba_pic_reset ${gba_pic_reset})
 if(XSPE_MACHINE STREQUAL "gba")
     xspe_test_input(XSPE_GBA_TESTS_DIR PATH "a jsmolka/gba-tests checkout ([GBATESTS], docs/refs.md)" gba_jsmolka_*)
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
