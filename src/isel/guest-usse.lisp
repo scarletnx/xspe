@@ -30,12 +30,17 @@
   (defparameter *usse-writes* '("USSE-VEC-WRITE" "USSE-INT-WRITE" "USSE-ANY-WRITE" "USSE-PRED-WRITE")
     "the write forms of the bodies")
 
-  (defun usse-lane-fmap (form)
-    "FMAP forms as the VMAP they are"
+  (defun usse-lane-fmap (form &optional static)
+    "FMAP forms as the VMAP they are; with STATIC, also expand lane-wise USSE-DERIVATIVE and constant VEC4-SPLAT."
     (cond ((atom form) form)
           ((eq (car form) 'quote) form)
-          ((eq (car form) 'fmap) (usse-lane-fmap (macroexpand-1 form)))
-          (t (mapcar #'usse-lane-fmap form))))
+          ((eq (car form) 'fmap) (usse-lane-fmap (macroexpand-1 form) static))
+          ((and static (symbolp (car form)) (string= (symbol-name (car form)) "USSE-DERIVATIVE") (= (length form) 4))
+           `(vmap 32 (lambda (a) (isa.usse::usse-deriv ,(fourth form) a)) ,(usse-lane-fmap (third form) static)))
+          ((and static (symbolp (car form)) (string= (symbol-name (car form)) "VEC4-SPLAT") (= (length form) 2)
+                (not (mentions-p (second form) '(vec4-dot))))
+           `(vmap 32 (lambda () ,(second form))))
+          (t (mapcar (lambda (x) (usse-lane-fmap x static)) form))))
 
   (defun usse-lane-leaf-p (x)
     "an operand form of the USSE's bodies"
@@ -206,9 +211,9 @@
           (usse-write-path (insn-body insn)))
       (when (and w (or static (and (null conds) (not (mentions-p (canon (usse-write-value w)) '(isa.usse::cpu))))))
         (multiple-value-bind (params body args)
-            (lane-map (canon (usse-lane-fmap (usse-write-value w))) (usse-insn-fields insn)
+            (lane-map (canon (usse-lane-fmap (usse-write-value w) static)) (usse-insn-fields insn)
                       :operand-p #'usse-lane-leaf-p :static static)
-          (and params (values params body args (mapcar #'canon conds)))))))
+          (and body (values params body args (mapcar #'canon conds)))))))
 
   (defun usse-lane-map-static (insn)
     (usse-lane-map insn :static t)))
