@@ -87,14 +87,15 @@ set(XSPE_A32_FLAT ${xspe_a32_head} ${xspe_a32_body})
 #
 # XSPE_A64_MODEL: the CPU model the build loads (a64/model/<name>.lisp, a core defmodel of the ISA a64): el0 (a
 # Switch program at EL0 under an HLE system, Horizon's, with the Cortex-A57's instructions: the default), a78c
-# (a Switch 2 program at EL0 under an HLE system, with the Cortex-A78C's instructions) or a57 (the Switch's
+# (a Switch 2 program at EL0 under an HLE system, with the Cortex-A78C's instructions), a57 (the Switch's
 # Cortex-A57 at EL0 to EL3, with its MMU, its exceptions and interrupts, every physical access through the
-# machine's bus); a machine sets its default before this (src/sys/nx/machine.cmake: a57 in lle;
-# src/sys/ounce/machine.cmake: a78c). sreg.lisp, el.lisp, mmu.lisp
-# and bus.lisp are loaded for every model and define nothing without the a57 model's features.
+# machine's bus), g4 (Google Tensor G4, ARMv9.2-A at EL0) or oryon3 (Qualcomm SM8975/Hawi Oryon 3 at EL0 to EL3,
+# with MMU and ARMv9 extensions); a machine sets its default before this (src/sys/nx/machine.cmake: a57 in lle;
+# src/sys/ounce/machine.cmake: a78c; src/sys/arm/qcom/machine.cmake: oryon3). sreg.lisp, el.lisp, mmu.lisp
+# and bus.lisp are loaded for every model and define nothing without the :el3/:mmu features.
 file(GLOB xspe_a64_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/a64/model ${CMAKE_CURRENT_LIST_DIR}/a64/model/*.lisp)
 list(TRANSFORM xspe_a64_models REPLACE "\\.lisp$" "")
-set(XSPE_A64_MODEL el0 CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a78c, a57, g4)")
+set(XSPE_A64_MODEL el0 CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a78c, a57, g4, oryon3)")
 set_property(CACHE XSPE_A64_MODEL PROPERTY STRINGS ${xspe_a64_models})
 if(NOT XSPE_A64_MODEL IN_LIST xspe_a64_models)
     message(FATAL_ERROR "XSPE_A64_MODEL=${XSPE_A64_MODEL}: no such model (${xspe_a64_models})")
