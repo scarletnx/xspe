@@ -84,15 +84,34 @@
         (declare (type u8 c r g b))
         (logior (ash (the u32 r) 16) (ash (the u32 g) 8) b))))
 
+(defun vdp-mode-height ()
+  "active display height (192, 224 or 240) from R0 bit 1 (M2) and R1 bits 4/3 (M1/M3) on 315-5246/5378 [MESEN]"
+  (if (or (machine-model-has sms :vdp-5246) (machine-model-has sms :vdp-5378))
+      (let ((r0 (aref *vdp-regs* 0))
+            (r1 (aref *vdp-regs* 1)))
+        (declare (type u8 r0 r1))
+        (if (and (logbitp 2 r0) (logbitp 1 r0))
+            (cond ((and (logbitp 4 r1) (not (logbitp 3 r1))) 224)
+                  ((and (not (logbitp 4 r1)) (logbitp 3 r1)) 240)
+                  (t 192))
+            192))
+      192))
+
 (defun vdp-vcounter ()
-  "VDP V-counter with hardware jump-back [MAME src/devices/video/315_5124.cpp]:
-   NTSC 192-line: 00h-DAh then D5h-FFh; PAL 192-line: 00h-F2h then BAh-FFh"
-  (let ((y *scanline*))
-    (declare (type u16 y))
+  "VDP V-counter with hardware jump-back [MESEN; MAME src/devices/video/315_5124.cpp]:
+   NTSC 192: 00h-DAh then D5h-FFh; NTSC 224: 00h-EAh then E5h-FFh;
+   PAL 192: 00h-F2h then BAh-FFh; PAL 224: 00h-FFh,00h-02h then CAh-FFh; PAL 240: 00h-FFh,00h-0Ah then D2h-FFh"
+  (let ((y *scanline*)
+        (h (vdp-mode-height)))
+    (declare (type u16 y h))
     (logand #xFF
             (if (= (machine-model-value sms :pal) 1)
-                (if (> y #xF2) (- y 57) y)
-                (if (> y #xDA) (- y 6) y)))))
+                (let ((jump (case h (224 #x102) (240 #x10A) (t #xF2))))
+                  (declare (type u16 jump))
+                  (if (> y jump) (- y 57) y))
+                (let ((jump (if (= h 224) #xEA #xDA)))
+                  (declare (type u16 jump))
+                  (if (> y jump) (- y 6) y))))))
 
 (defun vdp-latch-hcounter ()
   "latch live H-counter on port 3Fh TH low->high transition [MAME src/devices/video/315_5124.cpp]"
@@ -105,10 +124,12 @@
   (if (= *vdp-h-latched* 1) *vdp-h-latch* (logand (ash *line-cycles* -1) #xFF)))
 
 (defun vdp-write-ctrl (v)
-  "write byte V to VDP control port (BFh)"
+  "write byte V to VDP control port (BFh); first byte updates address low 8 bits immediately [MESEN]"
   (declare (type u8 v))
   (if (= *vdp-second* 0)
-      (setq *vdp-latch* v *vdp-second* 1)
+      (setq *vdp-latch* v
+            *vdp-addr* (logior (logand *vdp-addr* #x3F00) v)
+            *vdp-second* 1)
       (let ((code (logand (ash v -6) 3))
             (addr (logior *vdp-latch* (ash (logand v #x3F) 8))))
         (declare (type u8 code) (type u16 addr))
@@ -188,22 +209,24 @@
         (let ((sy (aref *vdp-vram* (+ sat i))))
           (declare (type u8 sy))
           (when (= sy #xD0) (return))
-          (let ((top (logand (+ sy 1) #xFF)))
-            (declare (type u16 top))
-            (when (and (>= y top) (< y (+ top tall)))
+          ;; Top-edge sprite Y wrap (>= D1h -> sy - 255) matching src/isa/segavdp/mode4.lisp [MESEN]
+          (let* ((top (if (>= sy #xD1) (- (the s32 sy) 255) (+ (the s32 sy) 1)))
+                 (row (- (the s32 y) top)))
+            (declare (type s32 top row))
+            (when (and (>= row 0) (< row tall))
               (when (>= seen 8) (return))
               (setq seen (+ seen 1))
-              (let* ((row (- y top))
+              (let* ((row-u (logand row #x1F))
                      (sx (- (the s32 (aref *vdp-vram* (+ sat 128 (* i 2)))) xshift))
                      (tn (aref *vdp-vram* (+ sat 129 (* i 2))))
                      (tile (if (= tall 16) (logand tn #xFE) tn))
-                     (addr (logand (+ tbase (* (the u16 tile) 32) (* row 4)) #x3FFF))
+                     (addr (logand (+ tbase (* (the u16 tile) 32) (* (the u16 row-u) 4)) #x3FFF))
                      (p0 (aref *vdp-vram* addr))
                      (p1 (aref *vdp-vram* (logand (+ addr 1) #x3FFF)))
                      (p2 (aref *vdp-vram* (logand (+ addr 2) #x3FFF)))
                      (p3 (aref *vdp-vram* (logand (+ addr 3) #x3FFF)))
                      (mask (logior p0 p1 p2 p3)))
-                (declare (type u16 row addr) (type s32 sx) (type u8 tn tile p0 p1 p2 p3 mask))
+                (declare (type u16 row-u addr) (type s32 sx) (type u8 tn tile p0 p1 p2 p3 mask))
                 (when (/= mask 0)
                   (dotimes (dx 8)
                     (let ((px (+ sx dx)))

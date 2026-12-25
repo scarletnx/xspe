@@ -68,6 +68,7 @@
   (setq *cycles* (wrap 64 (+ *cycles* 1)))
   (master-step before)
   (apu-cycle)
+  (mapper-cpu-cycle)
   (pad-cycle (if (get-cycle-p) 0 1))
   nil)
 

@@ -67,8 +67,10 @@
   (let* ((c (aref *dma-control* ch)) (word (if (or (= fifo 1) (logbitp 10 c)) 1 0)) (width (if (= word 1) 32 16))
          (step (if (= word 1) 4 2)) (count (if (= fifo 1) 4 (aref *dma-left* ch)))
          (smode (ldb (byte 2 7) c)) (dmode (if (= fifo 1) 2 (ldb (byte 2 5) c)))
+         (smask (if (= ch 0) #x07FFFFFF #x0FFFFFFF))
+         (dmask (if (= ch 3) #x0FFFFFFF #x07FFFFFF))
          (s (aref *dma-at-src* ch)) (d (aref *dma-at-dst* ch)) (cycles 2) (first 1))
-    (declare (type u8 word width step smode dmode first) (type u32 count s d cycles))
+    (declare (type u8 word width step smode dmode first) (type u32 count smask dmask s d cycles))
     (dotimes (i count)
       (let* ((from-cart (if (>= s #x08000000) 1 0)) (to-cart (if (>= d #x08000000) 1 0))
              (read-seq (if (and (= first 1) (= from-cart 1)) 0 1))
@@ -89,10 +91,13 @@
                    (if (and (= (page-of to) 13) (eeprom-at-p to))
                        (eeprom-write (logand (aref *dma-latch* ch) #xFFFF) (- count i))
                        (bus-store 16 to (bit-field (aref *dma-latch* ch) (* 8 (logand to 2)) 16)))))
-        (setq s (wrap 32 (if (< (wrap 32 (- s #x08000000)) #x06000000)
-                             (+ s step)
-                             (case smode (1 (- s step)) (2 s) (t (+ s step)))))
-              d (wrap 32 (case dmode (1 (- d step)) (2 d) (t (+ d step)))))))
+        ;; Wrap stepped addresses to each channel's 27/28-bit hardware bus width [MESEN]
+        (setq s (logand (wrap 32 (if (< (wrap 32 (- s #x08000000)) #x06000000)
+                                     (+ s step)
+                                     (case smode (1 (- s step)) (2 s) (t (+ s step)))))
+                        smask)
+              d (logand (wrap 32 (case dmode (1 (- d step)) (2 d) (t (+ d step))))
+                        dmask))))
     (setq *dma-units* (+ *dma-units* count) *cycles* (+ *cycles* cycles) *bus-next* 0)
     (setf (aref *dma-at-src* ch) s)
     (if (and (logbitp 9 c) (/= (dma-timing c) +dma-now+))
@@ -107,11 +112,12 @@
 ;; GBADMA-READ is what the console's read gives: DMAxCNT_H, the others nothing.
 
 (defun dma-control-written (ch was v)
-  "DMAxCNT_H written V over WAS: the addresses are taken; bit 15's rise takes the count and may start at once"
+  "DMAxCNT_H written V over WAS: internal addresses and count latch only on bit 15's 0->1 rise [MESEN]"
   (declare (type u8 ch) (type u16 was v))
-  (setf (aref *dma-at-src* ch) (aref *dma-src* ch) (aref *dma-at-dst* ch) (aref *dma-dst* ch))
   (when (and (not (logbitp 15 was)) (logbitp 15 v))
-    (setf (aref *dma-left* ch) (dma-units ch))
+    (setf (aref *dma-at-src* ch) (aref *dma-src* ch)
+          (aref *dma-at-dst* ch) (aref *dma-dst* ch)
+          (aref *dma-left* ch) (dma-units ch))
     (when (= (dma-timing v) +dma-now+) (dma-run ch 0)))
   nil)
 

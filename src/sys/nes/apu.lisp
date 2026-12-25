@@ -140,11 +140,15 @@
   (:branch (:while (= (aref *len-halt* 2) 0)) (:set *lin-flag* 0)))
 
 (defun sweep-target (i)
+  "pulse channel I's sweep target period: pulse 1 uses ones'-complement (- p d 1),
+   pulse 2 uses two's-complement (- p d), clamped at 0 [NESDEV \"APU Sweep\"; MESEN]"
   (declare (type u8 i))
   (let* ((p (aref *sweep-period* i)) (d (ash p (- (logand (aref *sweep-reg* i) 7)))))
     (declare (type u16 p d))
     (if (logbitp 3 (aref *sweep-reg* i))
-        (max 0 (- p d (if (= i 0) 1 0)))
+        (let ((sub (+ d (if (= i 0) 1 0))))
+          (declare (type u16 sub))
+          (if (> p sub) (- p sub) 0))
         (+ p d))))
 
 (defvoice nes-length (i 4)
@@ -165,7 +169,7 @@
 ;; the sound's timers and sequencers
 (declaim (type (simple-array u16 (4)) *ch-timer*) (type (simple-array u8 (4)) *ch-step*)
          (type u16 *nz-lfsr*) (type u8 *nz-ctrl* *audio-on*) (type u64 *snd-acc*)
-         (type single-float *hp-x* *hp-y*) (type (simple-array u16 (16)) *nz-periods*))
+         (type single-float *hp-x* *hp-y* *hp2-x* *hp2-y* *lp-y*) (type (simple-array u16 (16)) *nz-periods*))
 (defparameter *ch-timer* (make-array 4 :element-type 'u16 :initial-element 0))
 (defparameter *ch-step* (make-array 4 :element-type 'u8 :initial-element 0))
 (defparameter *nz-lfsr* 1)
@@ -182,6 +186,27 @@
 (defparameter *snd-acc* 0)              ; 48000 x CPU cycles, against *CPU-HZ* a sample
 (defparameter *hp-x* 0.0)
 (defparameter *hp-y* 0.0)
+(defparameter *hp2-x* 0.0)
+(defparameter *hp2-y* 0.0)
+(defparameter *lp-y* 0.0)
+
+(declaim (ftype (function (single-float) single-float) apu-filter))
+(defun apu-filter (x)
+  "the console's output filters at 48 kHz: in HLE the single 37 Hz DC high-pass; in MLE/LLE the
+   90 Hz and 440 Hz high-pass stages and 14 kHz low-pass stage [NESDEV \"APU Mixer\"; MESEN]"
+  (declare (type single-float x))
+  (build-case
+    (:hle
+      (setq *hp-y* (+ (- x *hp-x*) (* 0.99517 *hp-y*))
+            *hp-x* x)
+      *hp-y*)
+    (t
+      (let* ((y1 (* 0.98836 (+ *hp-y* (- x *hp-x*))))
+             (y2 (* 0.94554 (+ *hp2-y* (- y1 *hp2-x*))))
+             (y3 (+ *lp-y* (* 0.64694 (- y2 *lp-y*)))))
+        (declare (type single-float y1 y2 y3))
+        (setq *hp-x* x *hp-y* y1 *hp2-x* y1 *hp2-y* y2 *lp-y* y3)
+        y3))))
 
 ;;; ---- the channels ----------------------------------------------------------------------------------------
 
@@ -293,10 +318,9 @@
                             (/ (float (voices-level (nes-noise)) 1.0) 12241.0)
                             (/ (float (voices-level (nes-dmc)) 1.0) 22638.0))))
   (:let (tn single-float (if (= tt 0.0) 0.0 (/ 159.79 (+ (/ 1.0 tt) 100.0)))))
-  (:let (x single-float (+ pa tn)))
-  (:set *hp-y* (+ (- x *hp-x*) (* 0.99517 *hp-y*)))
-  (:set *hp-x* x)
-  (:do (audio-put *hp-y* *hp-y*)))
+  (:let (x single-float (+ pa tn (mapper-audio))))
+  (:let (y single-float (apu-filter x)))
+  (:do (audio-put y y)))
 
 (defvoices nes-dmc-unit (nes-dmc))
 (defvoices nes-output-clock (nes-output))
@@ -419,9 +443,25 @@
 (define-device-access apu :read apu-register-read :write apu-write)
 
 (defun apu-power-on (reset)
-  "the APU at power on (RESET 0: as if $4017 were written 0) or reset ($4017's last value written again)"
+  "the APU at power on (RESET 0: as if $4017 were written 0, all channel state cleared) or reset
+   (RESET 1: $4017's last value written again, channels silenced, DMC DAC bit 0 cleared)
+   [NESDEV \"CPU power up state\"; MESEN]"
   (declare (type u8 reset))
-  (when (= reset 0) (setq *fc-written* 0 *fc-flag* 0))
+  (when (= reset 0)
+    (setq *fc-written* 0 *fc-flag* 0
+          *tri-period* 0 *lin-counter* 0 *lin-reload* 0 *lin-flag* 0 *nz-ctrl* 0
+          *dmc-load* 0 *dmc-len* 0 *dmc-out* 0 *dmc-shift* 0 *dmc-buf* 0
+          *dmc-cur* 0 *dmc-addr* 0 *dmc-dma-at* 0 *dmc-reload-at* 0)
+    (dotimes (i 4)
+      (setf (aref *len-halt* i) 0 (aref *env-start* i) 0 (aref *env-div* i) 0
+            (aref *env-decay* i) 0 (aref *env-param* i) 0 (aref *env-const* i) 0
+            (aref *ch-timer* i) 0 (aref *ch-step* i) 0))
+    (dotimes (i 2)
+      (setf (aref *sweep-period* i) 0 (aref *sweep-reg* i) 0 (aref *sweep-div* i) 0
+            (aref *sweep-reload* i) 0 (aref *pulse-duty* i) 0)))
+  (when (= reset 1)
+    ;; RP2A03G clears bit 0 of $4011 on soft reset while keeping bits 1-6 [NESDEV; MESEN]
+    (setq *dmc-out* (logand *dmc-out* #xFE)))
   (dotimes (i 16)
     (setf (aref *dmc-rates* i) (if (= *tv* 2) (aref *dmc-rates-pal* i) (aref *dmc-rates-ntsc* i))
           (aref *nz-periods* i) (if (= *tv* 2) (aref *nz-periods-pal* i) (aref *nz-periods-ntsc* i))))
@@ -432,6 +472,6 @@
         *dmc-silent* 1
         *dmc-timer* (- (ash (aref *dmc-rates* 0) -1) 1))
   (irq-set +irq-dmc+ 0)
-  (setq *nz-lfsr* 1 *snd-acc* 0 *hp-x* 0.0 *hp-y* 0.0)
+  (setq *nz-lfsr* 1 *snd-acc* 0 *hp-x* 0.0 *hp-y* 0.0 *hp2-x* 0.0 *hp2-y* 0.0 *lp-y* 0.0)
   (apu-write #x4017 *fc-written*)
   nil)

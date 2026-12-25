@@ -93,11 +93,15 @@
   (loop while (>= *line-cyc* +line-cycles+) do
     (setq *line-cyc* (- *line-cyc* +line-cycles+))
     (when (< *scanline* +screen-h+)
+      (when (= *scanline* 0) (vdc-byr-reload))
       (when (= (+ *scanline* 64) (logand (aref *vdc-regs* #x06) #x3FF))
         (vdc-raise #x04 #x04))          ; RCR scanline compare IRQ
-      (vdc-render-line *scanline*))
+      (vdc-render-line *scanline*)
+      (vdc-byr-step))
     (setq *scanline* (+ *scanline* 1))
     (cond ((= *scanline* +screen-h+)
+           (when (= (+ +screen-h+ 64) (logand (aref *vdc-regs* #x06) #x3FF))
+             (vdc-raise #x04 #x04))     ; RCR compare at active-display end (line 240 -> RCR 304) [MESEN]
            (when (or (/= (logand (aref *vdc-regs* #x0F) #x10) 0) (= *vdc-satb-pend* 1))
              (vdc-run-satb-dma))        ; auto/pending VRAM->SATB DMA on VBlank
            (vdc-raise #x20 #x08)        ; VBlank IRQ

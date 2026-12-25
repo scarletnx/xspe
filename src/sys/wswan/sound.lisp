@@ -13,7 +13,7 @@
 
 (declaim (type u8 *audio-on* *snd-wave-base* *snd-ctrl* *snd-output*
                *snd-sweep-val* *snd-sweep-time* *snd-noise-ctrl* *snd-voice-vol*
-               *hv-ctrl*)
+               *hv-ctrl* *hv-phase*)
          (type u64 *audio-samples* *audio-nonzero* *snd-phase-acc*)
          (type (simple-array u16 (4)) *snd-freq* *snd-cnt*)
          (type (simple-array u8 (4)) *snd-vol* *snd-pos*)
@@ -41,6 +41,7 @@
 (defparameter *hv-left* 0)
 (defparameter *hv-right* 0)
 (defparameter *hv-ctrl* 0)
+(defparameter *hv-phase* 0)
 
 (define-sound-out wswan-sound-out (:rate 48000) (:full 16384))
 
@@ -49,10 +50,29 @@
   (setq *audio-samples* 0 *audio-nonzero* 0 *snd-phase-acc* 0
         *snd-wave-base* 0 *snd-ctrl* 0 *snd-output* 0
         *snd-sweep-val* 0 *snd-sweep-time* 0 *snd-noise-ctrl* 0 *snd-voice-vol* 0
-        *snd-lfsr* 0 *snd-sweep-cnt* 0 *hv-left* 0 *hv-right* 0 *hv-ctrl* 0)
+        *snd-lfsr* 0 *snd-sweep-cnt* 0 *hv-left* 0 *hv-right* 0 *hv-ctrl* 0 *hv-phase* 0)
   (dotimes (i 4)
     (setf (aref *snd-freq* i) 0 (aref *snd-cnt* i) 0
           (aref *snd-vol* i) 0 (aref *snd-pos* i) 0))
+  nil)
+
+(defun sound-hypervoice-push (v)
+  "Push an 8-bit sample (port 69h or SDMA target=HyperVoice) using 6Ah format bits 5:4 and stereo/mono bit 0 [MESEN]."
+  (declare (type u8 v))
+  (when (machine-model-has wswan :hypervoice)
+    (let ((mode (logand (ash *hv-ctrl* -4) 3)))
+      (declare (type u8 mode))
+      (when (< mode 3)
+        (let ((s (case mode
+                   (0 (wrap 16 (ash (the u16 v) 8)))
+                   (1 (wrap 16 (- #x10000 (ash (the u16 v) 8))))
+                   (t (wrap 16 (ash (sext 8 v) 8))))))
+          (declare (type u16 s))
+          (if (logbitp 0 *hv-ctrl*)
+              (setq *hv-left* s *hv-right* s)
+              (if (= *hv-phase* 0)
+                  (setq *hv-left* s *hv-phase* 1)
+                  (setq *hv-right* s *hv-phase* 0)))))))
   nil)
 
 (defun sound-wave-sample (ch pos)

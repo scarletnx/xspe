@@ -137,7 +137,13 @@
   (declare (type u8 x y x0 y0 x1 y1))
   (and (>= x x0) (<= x x1) (>= y y0) (<= y y1)))
 
-;;; ---- Scanline Renderer (SCR1, SCR2 + Window, 128 Sprites + Priority/Window) --------------------
+(defun ppu-pixel-opaque-p (pal ci)
+  "true when colour index CI in palette PAL is opaque: in 2bpp, palettes 0..3 & 8..11 have opaque colour 0;
+   palettes 4..7 & 12..15 (bit 2 set) and all 4bpp palettes treat colour 0 as transparent [MESEN]"
+  (declare (type u8 pal ci))
+  (or (/= ci 0) (and (not (ppu-4bpp-p)) (not (logbitp 2 pal)))))
+
+;;; ---- Scanline Renderer (SCR1, SCR2 + Window, 128 Sprites / 32-per-line + Priority/Window) ------
 
 (defun ppu-render-bg (y map-addr sx sy is-scr2)
   "Composite 32x32 tilemap layer (SCR1 or SCR2) onto *LINE-RGB* for scanline Y."
@@ -167,52 +173,70 @@
                  (ty (if (logbitp 15 attr) (- 7 ty-raw) ty-raw))
                  (ci (ppu-tile-pixel tile bank tx ty)))
             (declare (type u8 px col tx-raw pal bank tx ty ci) (type u32 ea) (type u16 attr tile))
-            ;; Colour 0 is transparent on palettes 4..7 (mono) or all palettes in 4bpp, and on SCR2
-            (let ((opaque (or (/= ci 0) (and (= is-scr2 0) (not (ppu-4bpp-p)) (not (logbitp 2 pal))))))
-              (when opaque
-                (setf (aref *line-rgb* x) (ppu-palette-rgb pal ci))
-                (when (= is-scr2 1) (setf (aref *line-scr2-opaque* x) 1)))))))))
+            (when (ppu-pixel-opaque-p pal ci)
+              (setf (aref *line-rgb* x) (ppu-palette-rgb pal ci))
+              (when (= is-scr2 1) (setf (aref *line-scr2-opaque* x) 1))))))))
   nil)
 
 (defun ppu-render-sprites (y)
-  "Composite active hardware sprites (up to 128) on scanline Y with priority & window clipping."
+  "Composite up to 32 hardware sprites on scanline Y (from up to 128 in OAM) with front-to-back priority,
+   2bpp palette 8..11 opaque colour 0, and sprite window clipping [MESEN; MAME wswan_v.cpp]."
   (declare (type u8 y))
   (let* ((cnt (min 128 *spr-count*))
-         (sbase (ash (logand *spr-base* #x3F) 9))
-         (swin-en (logbitp 3 *disp-ctrl*)))
-    (declare (type u32 cnt sbase))
-    ;; Draw in reverse order so lower sprite indices appear in front [MAME wswan_v.cpp]
+         (sbase (ash (logand *spr-base* (if (= (machine-model-value wswan :color) 1) #x3F #x1F)) 9))
+         (swin-en (logbitp 3 *disp-ctrl*))
+         (n-found 0)
+         (spr-list (make-array 32 :element-type 'u8 :initial-element 0))
+         (spr-hit (make-array 224 :element-type 'u8 :initial-element 0))
+         (spr-front (make-array 224 :element-type 'u8 :initial-element 0))
+         (spr-rgb (make-array 224 :element-type 'u32 :initial-element 0)))
+    (declare (type u32 cnt sbase) (type u8 n-found))
+    ;; Scan forward from *SPR-FIRST* and collect at most 32 sprites covering scanline Y [MESEN]
     (dotimes (k cnt)
-      (let* ((idx (logand (+ *spr-first* (- cnt 1 k)) #x7F))
+      (let* ((idx (logand (+ *spr-first* k) #x7F))
              (ea (+ +iram+ (logand (+ sbase (* idx 4)) #xFFFF)))
+             (sy (mem-read 8 (+ ea 2))))
+        (declare (type u32 idx ea) (type u8 sy))
+        (when (< (wrap 8 (- y sy)) 8)
+          (setf (aref spr-list n-found) (logand idx #x7F))
+          (setq n-found (+ n-found 1))
+          (when (= n-found 32) (return)))))
+    ;; Resolve front-to-back so the highest-priority sprite pixel decides both colour and SCR2 priority [MESEN]
+    (dotimes (m n-found)
+      (let* ((idx (aref spr-list m))
+             (ea (+ +iram+ (logand (+ sbase (* (the u32 idx) 4)) #xFFFF)))
              (attr (logior (mem-read 8 ea) (ash (mem-read 8 (+ ea 1)) 8)))
              (sy (mem-read 8 (+ ea 2)))
              (sx (mem-read 8 (+ ea 3)))
-             (dy (wrap 8 (- y sy))))
-        (declare (type u32 idx ea) (type u16 attr) (type u8 sy sx dy))
-        (when (< dy 8)
-          (let* ((tile (logand attr #x01FF))
-                 (pal (logior 8 (logand (ash attr -9) 7)))
-                 (clip-out (logbitp 12 attr))
-                 (in-front (logbitp 13 attr))
-                 (hflip (logbitp 14 attr))
-                 (vflip (logbitp 15 attr))
-                 (ty (if vflip (- 7 dy) dy)))
-            (declare (type u16 tile) (type u8 pal ty))
-            (dotimes (dx 8)
-              (let ((x (wrap 8 (+ sx dx))))
-                (declare (type u8 x))
-                (when (< x +ws-w+)
-                  (let ((win-ok t))
-                    (when swin-en
-                      (let ((in (ppu-in-win-p x y *spr-wx0* *spr-wy0* *spr-wx1* *spr-wy1*)))
-                        (setq win-ok (if clip-out (not in) in))))
-                    (when (and win-ok (or in-front (= (aref *line-scr2-opaque* x) 0)))
-                      (let* ((tx (if hflip (- 7 dx) dx))
-                             (ci (ppu-tile-pixel tile 0 tx ty)))
-                        (declare (type u8 tx ci))
-                        (when (/= ci 0)
-                          (setf (aref *line-rgb* x) (ppu-palette-rgb pal ci))))))))))))))
+             (dy (wrap 8 (- y sy)))
+             (tile (logand attr #x01FF))
+             (pal (logior 8 (logand (ash attr -9) 7)))
+             (clip-out (logbitp 12 attr))
+             (in-front (if (logbitp 13 attr) 1 0))
+             (hflip (logbitp 14 attr))
+             (vflip (logbitp 15 attr))
+             (ty (if vflip (- 7 dy) dy)))
+        (declare (type u8 idx sy sx dy pal in-front ty) (type u32 ea) (type u16 attr tile))
+        (dotimes (dx 8)
+          (let ((x (wrap 8 (+ sx dx))))
+            (declare (type u8 x))
+            (when (and (< x +ws-w+) (= (aref spr-hit x) 0))
+              (let ((win-ok t))
+                (when swin-en
+                  (let ((in (ppu-in-win-p x y *spr-wx0* *spr-wy0* *spr-wx1* *spr-wy1*)))
+                    (setq win-ok (if clip-out (not in) in))))
+                (when win-ok
+                  (let* ((tx (if hflip (- 7 dx) dx))
+                         (ci (ppu-tile-pixel tile 0 tx ty)))
+                    (declare (type u8 tx ci))
+                    (when (ppu-pixel-opaque-p pal ci)
+                      (setf (aref spr-hit x) 1
+                            (aref spr-front x) in-front
+                            (aref spr-rgb x) (ppu-palette-rgb pal ci)))))))))))
+    (dotimes (x +ws-w+)
+      (when (and (= (aref spr-hit x) 1)
+                 (or (= (aref spr-front x) 1) (= (aref *line-scr2-opaque* x) 0)))
+        (setf (aref *line-rgb* x) (aref spr-rgb x)))))
   nil)
 
 (defun ppu-render-line (y)

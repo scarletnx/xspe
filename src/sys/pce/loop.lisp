@@ -6,7 +6,7 @@
 (defun pce-reset ()
   "Reset all PC Engine hardware, clearing Work RAM, VRAM and SATB."
   (setq *cycles* 0 *insns* 0 *frames* 0 *scanline* 0 *line-cyc* 0 *pce-stop* 0 *frame-done* 0)
-  (dotimes (i #x2000) (mem-write 8 (+ +ram-base+ i) 0))
+  (dotimes (i (machine-model-value pce :ram-mirror)) (mem-write 8 (+ +ram-base+ i) 0))
   (dotimes (i #x10000) (mem-write 8 (+ +vram-base+ i) 0))
   (dotimes (i #x200) (mem-write 8 (+ +satb-base+ i) 0))
   (bus-reset)

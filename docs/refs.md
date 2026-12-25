@@ -10139,6 +10139,14 @@ code is never translated or copied. Cite the file and the commit.
   reals), and QEMU 10.0 SVE2 at 256 bits (`ld1 {v1.d}[1], [x1]` preserving
   upper lanes `[255:128]` where Neoverse V1 zeroes them,
   `results/emulators.txt`).
+- **[MESEN]** MesenCE (Mesen Community Edition),
+  https://github.com/nesdev-org/MesenCE/, GPL-3.0-or-later (`LICENSE`,
+  facts only, never copied verbatim): cycle-accurate hardware behaviour
+  reference covering NES (2C02 PPU, 2A03/2A07 CPU/APU/DMA, MMC1, MMC3
+  Rev A/Rev B, MMC5, MMC6, VRC2/4/6/7, Sunsoft FME-7/5B), SNES, GB/GBC,
+  GBA, PC Engine, SMS/Game Gear, and WonderSwan (`src/sys/nes`,
+  `src/isa/ppu2c02`). *Commit not pinned; cross-checked against [NESDEV]
+  and [ACCURACYCOIN].*
 
 ## Measurements
 

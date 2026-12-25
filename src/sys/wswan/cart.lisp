@@ -18,7 +18,8 @@
 (declaim (type u16 *bank-rom2* *bank-ram* *bank-rom0* *bank-rom1*
                *ieep-data* *ieep-addr* *ceep-data* *ceep-addr*)
          (type u8 *ieep-cmd* *ieep-wr-en* *ceep-cmd* *ceep-wr-en*
-               *rtc-cmd* *rtc-idx* *rtc-len*)
+               *rtc-cmd* *rtc-idx* *rtc-len* *rtc-status*)
+         (type u32 *rtc-cyc*)
          (type (simple-array u8 (8)) *rtc-buf*))
 
 (defparameter *bank-rom2* #xFF)
@@ -36,13 +37,15 @@
 (defparameter *rtc-cmd* 0)
 (defparameter *rtc-idx* 0)
 (defparameter *rtc-len* 0)
+(defparameter *rtc-status* #x40)        ; S-3511A status register (bit 6 = 24-hour mode) [MESEN]
+(defparameter *rtc-cyc* 0)
 (defparameter *rtc-buf* (make-array 8 :element-type 'u8 :initial-contents '(0 1 1 0 12 0 0 0)))
 
 (defun cart-reset ()
   (setq *bank-rom2* #xFF *bank-ram* 0 *bank-rom0* #xFF *bank-rom1* #xFF
         *ieep-data* 0 *ieep-addr* 0 *ieep-cmd* 0 *ieep-wr-en* 0
         *ceep-data* 0 *ceep-addr* 0 *ceep-cmd* 0 *ceep-wr-en* 0
-        *rtc-cmd* 0 *rtc-idx* 0 *rtc-len* 0)
+        *rtc-cmd* 0 *rtc-idx* 0 *rtc-len* 0 *rtc-status* #x40 *rtc-cyc* 0)
   (setf (aref *rtc-buf* 0) #x00         ; year 2000 (BCD)
         (aref *rtc-buf* 1) #x01         ; month Jan
         (aref *rtc-buf* 2) #x01         ; day 1
@@ -97,7 +100,53 @@
   (setq *ceep-data* (eeprom-exec +ceeprom+ #x7FE *ceep-addr* *ceep-data* *ceep-wr-en* v))
   nil)
 
-;;; ---- Seiko S-3511A Cartridge RTC (Ports CAh/CBh) -----------------------------------------------
+;;; ---- Seiko S-3511A Cartridge RTC (Ports CAh/CBh) [MESEN] ---------------------------------------
+
+(defun bcd-inc (b)
+  "Increment a 2-digit BCD byte B."
+  (declare (type u8 b))
+  (let ((lo (+ (logand b #x0F) 1))
+        (hi (ash b -4)))
+    (declare (type u8 lo hi))
+    (if (>= lo 10)
+        (logior (ash (+ hi 1) 4) 0)
+        (logior (ash hi 4) lo))))
+
+(defun rtc-tick-second ()
+  "Advance S-3511A BCD clock by one second."
+  (let ((sec (bcd-inc (aref *rtc-buf* 6))))
+    (declare (type u8 sec))
+    (if (< sec #x60)
+        (setf (aref *rtc-buf* 6) sec)
+        (let ((min (bcd-inc (aref *rtc-buf* 5))))
+          (declare (type u8 min))
+          (setf (aref *rtc-buf* 6) 0)
+          (if (< min #x60)
+              (setf (aref *rtc-buf* 5) min)
+              (let ((hr (bcd-inc (logand (aref *rtc-buf* 4) #x3F))))
+                (declare (type u8 hr))
+                (setf (aref *rtc-buf* 5) 0)
+                (if (< hr #x24)
+                    (setf (aref *rtc-buf* 4) (logior (if (>= hr #x12) #x80 0) hr))
+                    (let ((dow (mod (+ (aref *rtc-buf* 3) 1) 7))
+                          (day (bcd-inc (aref *rtc-buf* 2))))
+                      (declare (type u8 dow day))
+                      (setf (aref *rtc-buf* 4) 0
+                            (aref *rtc-buf* 3) dow)
+                      (if (<= day #x28)
+                          (setf (aref *rtc-buf* 2) day)
+                          (setf (aref *rtc-buf* 2) 1)))))))))
+  nil)
+
+(defun rtc-advance (cycles)
+  "Accumulate CYCLES at 3.072 MHz and step the cartridge RTC once per second [MESEN]."
+  (declare (type u32 cycles))
+  (when (= *rom-has-rtc* 1)
+    (setq *rtc-cyc* (+ *rtc-cyc* cycles))
+    (loop while (>= *rtc-cyc* +cpu-hz+) do
+      (setq *rtc-cyc* (- *rtc-cyc* +cpu-hz+))
+      (rtc-tick-second)))
+  nil)
 
 (defun rtc-ctrl-read ()
   (if (= *rom-has-rtc* 1) (logior *rtc-cmd* #x80) #xFF))
@@ -107,11 +156,11 @@
   (setq *rtc-cmd* v *rtc-idx* 0)
   (let ((cmd (logand v #x1F)))
     (declare (type u8 cmd))
+    (when (= cmd #x10) (setq *rtc-status* #x40))
     (setq *rtc-len* (case cmd
                       (#x10 0)          ; reset
-                      (#x12 1)          ; status
-                      (#x14 7)          ; set datetime
-                      (#x15 7)          ; get datetime
+                      ((#x12 #x13) 1)   ; status write / read
+                      ((#x14 #x15) 7)   ; set / get datetime
                       (#x18 2)          ; alarm
                       (t 0))))
   nil)
@@ -119,16 +168,28 @@
 (defun rtc-data-read ()
   (if (= *rom-has-rtc* 0)
       #xFF
-      (let ((v (if (< *rtc-idx* *rtc-len*) (aref *rtc-buf* (logand *rtc-idx* 7)) 0)))
-        (declare (type u8 v))
-        (when (< *rtc-idx* *rtc-len*) (setq *rtc-idx* (+ *rtc-idx* 1)))
-        v)))
+      (let ((cmd (logand *rtc-cmd* #x1F)))
+        (declare (type u8 cmd))
+        (cond
+          ((= cmd #x13)
+           (when (< *rtc-idx* *rtc-len*) (setq *rtc-idx* (+ *rtc-idx* 1)))
+           *rtc-status*)
+          ((< *rtc-idx* *rtc-len*)
+           (let ((v (aref *rtc-buf* (logand *rtc-idx* 7))))
+             (declare (type u8 v))
+             (setq *rtc-idx* (+ *rtc-idx* 1))
+             v))
+          (t 0)))))
 
 (defun rtc-data-write (v)
   (declare (type u8 v))
   (when (and (= *rom-has-rtc* 1) (< *rtc-idx* *rtc-len*))
-    (setf (aref *rtc-buf* (logand *rtc-idx* 7)) v)
-    (setq *rtc-idx* (+ *rtc-idx* 1)))
+    (let ((cmd (logand *rtc-cmd* #x1F)))
+      (declare (type u8 cmd))
+      (if (= cmd #x12)
+          (setq *rtc-status* (logand v #x6A))
+          (setf (aref *rtc-buf* (logand *rtc-idx* 7)) v))
+      (setq *rtc-idx* (+ *rtc-idx* 1))))
   nil)
 
 ;;; ---- Cartridge ROM/SRAM Access -----------------------------------------------------------------
