@@ -29,11 +29,18 @@
     #:ppc-bus-cas32 #:ppc-bus-cas64
     ;; and what its two threads owe each other (slb.lisp)
     #:ppc64-phys-cas64 #:ppc-fence #:ppc-icbi
-<<<<<<< HEAD
     #:ppu-host-isa
-    ;; declarative Cell PPU cost model (cost.lisp)
+    ;; declarative Cell PPU cost model + GCC PowerPC -mcpu= fallback models (cost.lisp)
     #:*ppc-cost* #:cell-ppu #:ppc-insn-class #:ppc-insn-cost #:ppc-insn-cost-units
-    #:ppc-working-set-latency-cycles #:ppc-gddr3-transfer-ns #:ppc-work-cost-ns))
+    #:ppc-working-set-latency-cycles #:ppc-gddr3-transfer-ns #:ppc-work-cost-ns
+    #:ppc-601-gcc #:ppc-603-gcc #:ppc-603e-gcc #:ppc-604-gcc #:ppc-604e-gcc
+    #:ppc-750-gcc #:ppc-7400-gcc #:ppc-7450-gcc
+    #:ppc-405-gcc #:ppc-440-gcc #:ppc-476-gcc #:ppc-a2-gcc
+    #:ppc-e300c2-gcc #:ppc-e300c3-gcc #:ppc-e500mc-gcc #:ppc-e500mc64-gcc
+    #:ppc-e5500-gcc #:ppc-e6500-gcc #:ppc-titan-gcc
+    #:ppc-970-gcc #:ppc-cell-gcc
+    #:ppc-power4-gcc #:ppc-power5-gcc #:ppc-power5p-gcc #:ppc-power6-gcc
+    #:ppc-power7-gcc #:ppc-power8-gcc #:ppc-power9-gcc #:ppc-power10-gcc #:ppc-power11-gcc))
 
 (in-package :isa.ppc)
 
@@ -53,16 +60,3 @@
     "the host PPU ISA for tile derivation and code emission: cell's own ISA when a
      guest model of another PowerPC variant holds PPU, else PPU"
     (if (find-model 'cell nil) (model-isa-of 'cell 'ppu) 'ppu)))
-=======
-    ;; declarative Cell PPU cost model + GCC PowerPC -mcpu= fallback models (cost.lisp)
-    #:*ppc-cost* #:cell-ppu #:ppc-insn-class #:ppc-insn-cost #:ppc-insn-cost-units
-    #:ppc-working-set-latency-cycles #:ppc-gddr3-transfer-ns #:ppc-work-cost-ns
-    #:ppc-601-gcc #:ppc-603-gcc #:ppc-603e-gcc #:ppc-604-gcc #:ppc-604e-gcc
-    #:ppc-750-gcc #:ppc-7400-gcc #:ppc-7450-gcc
-    #:ppc-405-gcc #:ppc-440-gcc #:ppc-476-gcc #:ppc-a2-gcc
-    #:ppc-e300c2-gcc #:ppc-e300c3-gcc #:ppc-e500mc-gcc #:ppc-e500mc64-gcc
-    #:ppc-e5500-gcc #:ppc-e6500-gcc #:ppc-titan-gcc
-    #:ppc-970-gcc #:ppc-cell-gcc
-    #:ppc-power4-gcc #:ppc-power5-gcc #:ppc-power5p-gcc #:ppc-power6-gcc
-    #:ppc-power7-gcc #:ppc-power8-gcc #:ppc-power9-gcc #:ppc-power10-gcc #:ppc-power11-gcc))
->>>>>>> bd477e6e (isa: add full GCC CPU and cost model catalogs across all 46 architectures)
