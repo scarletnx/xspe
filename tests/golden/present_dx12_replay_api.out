@@ -1,21 +1,23 @@
-ok pc returns nil on dx12
-ok stage-cache 0 returns nil
-ok stage-cache 1 returns nil
-ok stage queries default to 0
+ok pc delegates to dgx-pc
+ok stage-cache 0 delegates to dgx-vs-cache
+ok stage-cache 1 delegates to dgx-fs-cache
+ok stage-inputs 0 0
+ok stage-samplers 0 0
+ok stage-samplers 1 0
+ok stage-aux 1 0
 ok counters read from dx12gfx
 ok add-untranslated and inc-failed mutate dx12gfx
 ok vp/fp cache accessors
-ok set-vb-count updates dgx-vb-count
-ok tex-image defaults to 0
-ok srgb-by-view defaults to 0
+ok set-vb-count updates pc-vb-count
+ok tex-image delegates to pc-tex-image
+ok srgb-by-view delegates
 ok shade-debug defaults to 0
 ok topology matches triangle-list
 ok vertex-format-ok-p returns bool
 ok target-at-for defaults to 0
 ok depth-target-at-p defaults to nil
-ok mark-target defaults to nil
-ok target-current-p defaults to 1
-ok overwritten defaults to 0
+ok target-current-p: 1 while the machine notes no target
+ok overwritten delegates
 ok record-readback defaults to 0
 ok progs-async enqueues slot
 ok progs-async pending count
@@ -23,5 +25,55 @@ ok progs-async poll queued
 ok progs-async take-next matches slot
 ok progs-async ready handle
 ok progs-async poll ready
+ok put-guest swap=1
+ok put-guest swap=2
+ok put-guest swap=4 with 2 trailing bytes
+ok put-guest-strided normal
+ok put-guest-strided count=0 no-op
+ok put-guest-strided src overflow no-op
+ok put-guest-strided dst span u32 overflow no-op
+ok put-constants first 2 words
+ok put-constants last word and zero-fill past 1872
+ok put-indices 16-bit largest
+ok put-indices 16-bit words
+ok put-indices 32-bit largest
+ok put-indices 32-bit words
+ok put-indices count overflow
+ok put-indices src overflow
+ok put-quad-indices ok
+ok put-quad-indices words
+ok put-quad-indices overflow
+ok convert-be gbytes=hbytes copy
+ok convert-be gbytes<hbytes zero-pad
+ok 24-bit format transform is repack
+ok 24-bit repack bytes
+ok texture flags 2D -> 0
+ok texture flags 2D/sRGB -> 0
+ok texture flags 3D -> 2
+ok texture flags 3D/sRGB -> 2
+ok texture flags cube -> 4
+ok texture flags cube/sRGB -> 4
+ok texture flags 2D-array/sRGB -> 0
+ok image-copy mip level 2 layer 5
+ok image-copy trace uses copy-image-mip
+ok image-copy level 0 layer 0
+ok image-copy rejects src=0/dst=0/oob
+ok target allocs bump image-gen
+ok present-target-free bumps image-gen
+ok present-dx12-texture bumps image-gen
+ok present-dx12-image-free bumps image-gen
+ok view-make color format & mapping
+ok view-make stencil aspect uses stencil SRV format
+ok rh-srgb-format returns 0
+ok present-replay-srgb-by-view returns 0
+ok rh-clip-y negates
+ok present-reset-upload slice bounds
+ok present-upload-block 256-byte align & overflow
+ok pair-view-limit + present-srvs <= DX12P_MAX_SRV_VIEWS
+ok pair-view-of filled to limit
+ok pair-view-of frees victim BEFORE srv-make
+ok pair-sampler-key filled to cap
+ok pair-sampler-key frees victim BEFORE sampler-make
+ok close-root-sig waits before freeing resources
 ok reset clears replay counters
 [exit 0]

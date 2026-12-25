@@ -31,6 +31,7 @@
   `(progn (if ,self (setf (pr-want-read ,p) 1) (present-sample-image ,p ,image)) ,image))
 (defmacro rh-image-gen (image) "how often IMAGE's number was given to a new image" `(host-vkp-image-gen ,image))
 (defmacro rh-image-copy (src dst level layer w h) `(host-vkp-image-blit ,src ,dst ,level ,layer ,w ,h))
+(defmacro rh-view-cap () 2048)
 (defmacro rh-view-make (p image format view-type swizzle aspect levels layers)
   `(prog1 (vk-emit-image-view *present-arena* (pr-device ,p) (host-vkp-image-handle ,image)
                               ,format ,view-type ,swizzle ,aspect ,levels ,layers)

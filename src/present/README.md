@@ -3,7 +3,7 @@
 (On a 3dfx Voodoo, `-DXSPE_GPU=voodoo`, the same interface is vdpkg.lisp,
 vdhosts.lisp, vdframe.lisp and vdraster.lisp: src/isa/voodoo/README.md,
 "The GPU host". On Direct3D 12, `-DXSPE_GPU=dx12`, it is dx12pkg.lisp,
-dx12hosts.lisp, dx12shader.lisp and dx12frame.lisp. On Metal 4,
+dx12hosts.lisp, dx12shader.lisp, dx12frame.lisp, dx12hook.lisp and dx12gfx.lisp. On Metal 4,
 `-DXSPE_GPU=mtl`, it is
 mtlpkg.lisp, mtlhosts.lisp, mtlshade.lisp, state.lisp, mtlstate.lisp, common.lisp,
 mtlplan.lisp and mtlframe.lisp. On the CPU, `-DXSPE_GPU=sw`, it is swpkg.lisp, vdhosts.lisp,
@@ -45,6 +45,7 @@ areas, before `src/isel` (whose pairs use it).
 | `vkcache.lisp` | generic Vulkan `VkImageView`, `VkSampler`, and render-target crop ring caches, constant-bank staging, paged guest-memory helpers, unit descriptor binding, and two-stage texture-unit continuation cache (`present-vkcache-*`, `present-texpart-*`, `present-stage-cbufs`) |
 | `texup.lisp` | generic Vulkan texture upload, detile/decode/repack staging, render-target alias/crop lookup, view/format/corner helpers, and mip/slice/band cache-sync orchestration (`present-vk-tex-*`, `present-upload-region-body`, `present-tex-cache-sync`) |
 | `vkhook.lisp` | what the shared replay layer (`src/core/gfx/pairtab.lisp`, `replay.lisp`: `present-replay-*`) asks of its host, as Vulkan's calls: the `rh-*` macros |
+| `dx12hook.lisp` | what the shared replay layer (`src/core/gfx/pairtab.lisp`, `replay.lisp`: `present-replay-*`) asks of its host, as Direct3D 12's calls: the `rh-*` macros |
 | `vkgfx.lisp` | guest-agnostic `core:gfx` + `core:grv` Vulkan draw and compute replay layer (`vkgfx`, `*vkgfx*`, `present-vkgfx-module`, `-texture-image`, `-prepare-textures`, `-stage-draw-data`, `-draw`, `-dispatch`) |
 | `spvadapt.lisp` | SPIR-V shader interface type adapter (`present-spv-adapt-interface`) rewriting float-typed translated modules for UINT/SINT vertex attributes, colour targets, textures, and vertex position swizzles |
 | `raster.lisp` | Vulkan compute rasterizer primitives (`present-raster-memory`, `-module-pipeline`, `-block`, `-block-data`, `-dispatch`, `-upload*`, `-read`, `-output`, `-hash-*`) over `host-vkp-raster-*` |
@@ -143,8 +144,8 @@ device (default: the first discrete GPU).
   the memory is read until the GPU writes the target again. So is a target the GPU never wrote (a depth surface
   bound with its test off). A block format, or a texel of another size than the target's, is never read from the
   target. Only a machine that prepares its units with `present-replay-prepare-gfx-unit` (the PS3) goes through
-  this. On Direct3D 12 the replay API's three functions for it (`dx12gfx.lisp`) answer constants: a target is always
-  taken as the newer, as before. Not seen: a write that leaves every hashed line as it was; a write by the CPU
+  this. Both Vulkan and Direct3D 12 share these functions through `src/core/gfx/replay.lisp`
+  (`present-replay-target-current-p` returns `1` for any machine that notes no target). Not seen: a write that leaves every hashed line as it was; a write by the CPU
   between two draws to the same surfaces in one run of the FIFO; and, as the hash is taken when a clear or a draw is
   carried out and not when the program queued it, a write the program makes before that without waiting for the GPU.
   Tests: `present_rttreuse`, `present_rttreusegpu`.

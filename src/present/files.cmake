@@ -113,8 +113,11 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12frame.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dx12hook.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/pairtab.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/dx12gfx.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/dx12gfx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/replay.lisp)
 set(XSPE_PRESENT_DX12_GRV
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progscbfold.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12grv.lisp)

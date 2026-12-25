@@ -23,16 +23,11 @@
 
 (defmacro define-dx12gfx-struct ()
   (let ((ns (build-value :present-snaps 16)))
-    `(defstruct (dx12gfx (:conc-name dgx-))
+    `(defstruct (dx12gfx (:include replay) (:conc-name dgx-))
        (gfx (make-gfx) :type gfx)
        (clear-serial 0 :type u32) (draw-serial 0 :type u32) (pso-dirty 1 :type u1)
        (color-img 0 :type u32) (depth-img 0 :type u32)
        (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (last-image 0 :type u32)
-       (made 0 :type u32) (failed 0 :type u32) (untranslated 0 :type u32)
-       ;; shared refusal record for texture format refusals and decoded formats
-       (refusal (make-texrefusal) :type texrefusal) (tex-decoded 0 :type u32)
-       (vp-up 0 :type u32) (vp-off 0 :type u32) (fp-up 0 :type u32) (fp-off 0 :type u32)
-       (vb-count 0 :type u32)
        (snap-src (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
        (snap-dst (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
        (snap-w   (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
@@ -52,27 +47,25 @@
   (declare (type dx12gfx s))
   (progs-disk-reset)
   (progs-async-reset)
-  (setf (dgx-clear-serial s) 0 (dgx-draw-serial s) 0 (dgx-pso-dirty s) 1
-        (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-last-image s) 0
-        (dgx-made s) 0 (dgx-failed s) 0 (dgx-untranslated s) 0
-        (dgx-tex-decoded s) 0
-        (dgx-vp-up s) 0 (dgx-vp-off s) 0 (dgx-fp-up s) 0 (dgx-fp-off s) 0
-        (dgx-vb-count s) 0)
+  (replay-reset s 0)
+  (setf (pc-vb-count (dgx-pc s)) 0
+        (dgx-clear-serial s) 0 (dgx-draw-serial s) 0 (dgx-pso-dirty s) 1
+        (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-last-image s) 0)
   (dotimes (i (+dx12-snap-cap+))
     (setf (aref (dgx-snap-src s) i) 0 (aref (dgx-snap-dst s) i) 0
           (aref (dgx-snap-w s) i) 0 (aref (dgx-snap-h s) i) 0
           (aref (dgx-snap-layers s) i) 0 (aref (dgx-snap-levels s) i) 0
           (aref (dgx-snap-fmt s) i) 0 (aref (dgx-snap-gen s) i) 0))
   (setf (dgx-snap-used s) 0 (dgx-snap-next s) 0)
-  (texrefusal-reset (dgx-refusal s))
   0)
 
 (defun present-dx12gfx-open-root-sig (p cb-banks tex-units &optional (s *dx12gfx*))
   "Reset texture cache and bind a dedicated VS/PS CBV+SRV+sampler root signature on P -> root-sig handle."
   (declare (type present p) (type u32 cb-banks tex-units) (type dx12gfx s))
   (texcache-reset)
-  (texrefusal-reset (dgx-refusal s))
-  (setf (dgx-last-image s) 0 (dgx-tex-decoded s) 0)
+  (pair-cache-open (dgx-pc s))
+  (replay-reset s 0)
+  (setf (dgx-last-image s) 0)
   (multiple-value-bind (rs saved) (present-dx12-build-gfx-root-sig p cb-banks tex-units)
     (declare (type u64 rs saved))
     (setf (dgx-root-sig s) rs (dgx-saved-root-sig s) saved) rs))
@@ -80,12 +73,14 @@
 (defun present-dx12gfx-close-root-sig (p &optional (s *dx12gfx*))
   "Tear down the dedicated DX12 graphics root signature and reset cached state -> 0."
   (declare (type present p) (type dx12gfx s))
+  (present-wait 4)
+  (pair-cache-close (dgx-pc s) p)
+  (replay-reset s (pr-device p))
   (dotimes (i (+dx12-snap-cap+))
     (let ((d (aref (dgx-snap-dst s) i)))
       (declare (type u32 d))
       (when (/= d 0)
-        (present-srvs-drop d)
-        (host-dx12p-image-free d)
+        (present-dx12-image-free d)
         (setf (aref (dgx-snap-src s) i) 0 (aref (dgx-snap-dst s) i) 0
               (aref (dgx-snap-w s) i) 0 (aref (dgx-snap-h s) i) 0
               (aref (dgx-snap-layers s) i) 0 (aref (dgx-snap-levels s) i) 0
@@ -128,7 +123,7 @@
         (when (/= old 0)
           (present-srvs-drop old)
           (present-target-free old)))
-      (setq dst (host-dx12p-texture w h 1 layers levels dxf 0))
+      (setq dst (present-dx12-bump-image-gen (host-dx12p-texture w h 1 layers levels dxf 0)))
       (setf (aref (dgx-snap-src s) slot) (if (/= dst 0) rt 0)
             (aref (dgx-snap-dst s) slot) dst
             (aref (dgx-snap-w s) slot) w
@@ -616,8 +611,7 @@
             (,sg (present:texcache-look-gen (core:wrap 32 (present:pr-frames ,p)) ,job-gen)))
        (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz))
        (unless (= present:*texcache-evicted* 0)
-         (present:present-srvs-drop present:*texcache-evicted*)
-         (present:host-dx12p-image-free present:*texcache-evicted*))
+         (present:present-dx12-image-free present:*texcache-evicted*))
        (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form)
        (when (and (= present:*texcache-fresh* 1)
                   (/= (present:texcache-image ,iv) 0)
@@ -802,76 +796,7 @@
            (dotimes (i ,s-nb a) (setf (aref a i) (aref (isa.dxil:dxm-out ,s-gdm) i)))))
        (defconstant ,len-name ,s-nb))))
 
-;;; ---- backend-neutral presenter replay facade (present-replay-*) ---------------------------------
-;;; Parity with src/present/vkgfx.lisp so guest presenter bridges and backend-neutral callers
-;;; compile and run identically against Direct3D 12 (*dx12gfx* / present-dx12gfx-*).
-
-(defun present-replay-pc ()
-  "active replay backend's pair-cache (NIL on DX12)"
-  nil)
-
-(defun present-replay-stage-cache (frag-p)
-  "active replay backend's shader stage cache (0 = vertex, 1 = fragment; NIL on DX12)"
-  (declare (type u1 frag-p) (ignore frag-p))
-  nil)
-
-(defun present-replay-stage-inputs (frag-p slot)
-  "input attribute bitmask stored for stage FRAG-P at SLOT (0 on DX12)"
-  (declare (type u1 frag-p) (type u32 slot) (ignore frag-p slot))
-  0)
-
-(defun present-replay-stage-samplers (frag-p slot)
-  "sampler unit bitmask stored for stage FRAG-P at SLOT (0 on DX12)"
-  (declare (type u1 frag-p) (type u32 slot) (ignore frag-p slot))
-  0)
-
-(defun present-replay-stage-aux (frag-p slot)
-  "auxiliary metadata stored for stage FRAG-P at SLOT (0 on DX12)"
-  (declare (type u1 frag-p) (type u32 slot) (ignore frag-p slot))
-  0)
-
-(defun present-replay-made () (dgx-made *dx12gfx*))
-(defun present-replay-failed () (dgx-failed *dx12gfx*))
-(defun present-replay-untranslated () (dgx-untranslated *dx12gfx*))
-(defun present-replay-no-format () (texrefusal-count (dgx-refusal *dx12gfx*)))
-(defun present-replay-tex-decoded () (dgx-tex-decoded *dx12gfx*))
-
-(defun present-replay-add-untranslated (n)
-  (declare (type u32 n))
-  (setf (dgx-untranslated *dx12gfx*) (+ (dgx-untranslated *dx12gfx*) n)))
-
-(defun present-replay-inc-failed ()
-  (setf (dgx-failed *dx12gfx*) (+ (dgx-failed *dx12gfx*) 1)))
-
-(defun present-replay-vp-up () (dgx-vp-up *dx12gfx*))
-(defun present-replay-vp-off () (dgx-vp-off *dx12gfx*))
-(defun present-replay-fp-up () (dgx-fp-up *dx12gfx*))
-(defun present-replay-fp-off () (dgx-fp-off *dx12gfx*))
-
-(defun present-replay-set-vp-cache (up off)
-  (declare (type u32 up off))
-  (setf (dgx-vp-up *dx12gfx*) up (dgx-vp-off *dx12gfx*) off))
-
-(defun present-replay-set-fp-cache (up off)
-  (declare (type u32 up off))
-  (setf (dgx-fp-up *dx12gfx*) up (dgx-fp-off *dx12gfx*) off))
-
-(defun present-replay-set-vb-count (n)
-  (declare (type u32 n))
-  (setf (dgx-vb-count *dx12gfx*) n))
-
-(defun present-replay-tex-image (slot)
-  (declare (type u32 slot) (ignore slot))
-  0)
-
-(defun present-replay-srgb-by-view (code srgb)
-  (declare (type u32 code) (type u4 srgb) (ignore code srgb))
-  0)
-
-(defun present-replay-depth-target-at-p (p address want-w want-h)
-  (declare (type present p) (type u64 address) (type u32 want-w want-h)
-           (ignore p address want-w want-h))
-  nil)
+;;; ---- DX12-specific replay hooks (the host-neutral part is src/core/gfx/replay.lisp) -----------
 
 (defun present-replay-shade-debug ()
   0)
@@ -889,93 +814,9 @@
            (ignore p sc frag-p hash aux allow-fpow state-key guest-hash guest-bytes))
   0)
 
-(defmacro present-replay-put-constants (vp arr bytes)
-  (declare (ignore vp arr bytes))
-  nil)
-
-(defun present-replay-put32 (at val)
-  (declare (type u32 at val))
-  (present-put32 at val)
-  nil)
-
-(defun present-replay-viewport-params (g at)
-  (declare (type gfx g) (type u32 at) (ignore g at))
-  nil)
-
 (defun present-replay-bind-programs (up vp fp)
   (declare (type u32 up vp fp) (ignore up vp fp))
   nil)
-
-(defmacro present-replay-upload-gfx-texture
-    ((p g u use image &key face-bytes-form level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn))
-  (declare (ignore p g u use image face-bytes-form level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn))
-  0)
-
-(defmacro present-replay-ensure-gfx-texture ((p g u use bytes-form upload-fn &key picture-hash-form))
-  (declare (ignore p g u use bytes-form upload-fn picture-hash-form))
-  0)
-
-(defmacro present-replay-prepare-gfx-unit
-    ((p g u ch-var &key depth-fmt-form rtt-channel-form ensure-tex-form face-bytes-form level-offset-fn))
-  (declare (ignore p g u ch-var depth-fmt-form rtt-channel-form ensure-tex-form face-bytes-form level-offset-fn))
-  0)
-
-(defun present-replay-texture-faces (g u)
-  (declare (type gfx g) (type u8 u))
-  (let ((k (gfx-ref g texture u kind))
-        (layers (max 1 (gfx-ref g texture u layers))))
-    (declare (type u8 k) (type u32 layers))
-    (cond ((or (gfx-texture-cube-p k) (gfx-texture-cube-array-p k)) (max 6 layers))
-          ((gfx-texture-d2-array-p k) layers)
-          (t 1))))
-
-(defun present-replay-texture-shadow-p (g u)
-  (declare (type gfx g) (type u8 u))
-  (let ((k (gfx-ref g texture u kind)))
-    (or (= k (gfx-code texture-kind d2-shadow))
-        (= k (gfx-code texture-kind cube-shadow))
-        (= k (gfx-code texture-kind d2-array-shadow))
-        (= k (gfx-code texture-kind cube-array-shadow)))))
-
-(defun present-replay-host-block-bytes (code use)
-  (declare (type u32 code) (type u8 use))
-  (case use
-    (0 (dx12-format-host-bytes code :texture))
-    (1 (dx12-format-host-bytes code :shadow))
-    (2 (dx12-format-host-bytes code :color))
-    (otherwise (dx12-format-host-bytes code :vertex))))
-
-(defun present-replay-convert-be (use code src dst n gbytes hbytes)
-  (declare (type u8 use) (type u32 code src dst n gbytes hbytes)
-           (ignore use code src dst n gbytes hbytes))
-  nil)
-
-(defun present-replay-upload-const4 (p w0 w1 w2 w3)
-  (declare (type present p) (type u32 w0 w1 w2 w3) (ignore p w0 w1 w2 w3))
-  #xFFFFFFFF)
-
-(defun present-replay-vertex-format-ok-p (code)
-  (declare (type u32 code))
-  (/= (dx12-format-of code :vertex) 0))
-
-(defmacro present-replay-upload-imm4 ((p arr count attr-idx))
-  (declare (ignore p arr count attr-idx))
-  #xFFFFFFFF)
-
-(defun present-replay-bind-vertex-attr (pg loc nbind code on imm-p stride at)
-  (declare (type gfx pg) (type u8 loc) (type u32 nbind code stride at)
-           (ignore pg loc nbind code on imm-p stride at))
-  nil)
-
-(defun present-replay-topology (topology)
-  "canonical topology for TOPOLOGY (or its DEFGFXREWRITE), #xFF when unsupported"
-  (declare (type u8 topology))
-  (let ((h (gfx-rewrite-topology topology)))
-    (if (> h (gfx-code topology triangle-fan)) #xFF h)))
-
-(defmacro present-replay-upload-indices ((p g topology indexed count first k-var) guest-index-form)
-  (declare (ignore p g topology indexed count first k-var guest-index-form))
-  #xFFFFFFFF)
 
 (defun present-replay-commit-draw (p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask)
   (declare (type present p) (type gfx g pg) (type u8 topology listed)
@@ -983,76 +824,7 @@
            (ignore p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask))
   0)
 
-(defmacro present-replay-note-main-targets ((p g local-base code-var) format-bytes-form)
-  (declare (ignore p g local-base code-var format-bytes-form))
-  nil)
-
-(defmacro present-replay-target-containing ((p address code-var) format-bytes-form)
-  (declare (ignore p address code-var format-bytes-form))
-  0)
-
-(defun present-replay-target-at-for (p address want-depth &optional (want-w 0) (want-h 0))
-  (declare (type present p) (type u64 address) (type u1 want-depth) (type u32 want-w want-h)
-           (ignore p address want-depth want-w want-h))
-  0)
-
-(defun present-replay-mark-target (p address pitch row-bytes rows)
-  (declare (type present p) (type u64 address) (type u32 pitch row-bytes rows)
-           (ignore p address pitch row-bytes rows))
-  nil)
-
-(defun present-replay-target-current-p (address)
-  (declare (type u64 address) (ignore address))
-  1)
-
-(defun present-replay-invalidate-rect (address stride row-bytes rows)
-  (declare (type u64 address) (type u32 stride row-bytes rows) (ignore address stride row-bytes rows))
-  0)
-
-(defun present-replay-overwritten () 0)
-
 (defun present-replay-record-readback (p slot bpp write-back)
   (declare (type present p) (type u32 slot bpp) (type u8 write-back)
            (ignore p slot bpp write-back))
   0)
-
-(defun present-replay-async-enable (on)
-  "Enable (non-zero) or disable (0, deterministic synchronous default) async shader/PSO enqueueing."
-  (declare (type u32 on))
-  (setf *progs-async-enabled* (if (/= on 0) 1 0))
-  *progs-async-enabled*)
-
-(defun present-replay-async-enqueue (key-lo key-hi stage)
-  "Enqueue (KEY-LO, KEY-HI, STAGE) on the backend-neutral async compile queue -> slot or +PROGS-ASYNC-CAP+."
-  (declare (type u64 key-lo key-hi) (type u8 stage))
-  (progs-async-enqueue key-lo key-hi stage))
-
-(defun present-replay-async-poll (key-lo key-hi stage)
-  "Return the async compile state (+PROGS-ASYNC-STATE-*+) for (KEY-LO, KEY-HI, STAGE)."
-  (declare (type u64 key-lo key-hi) (type u8 stage))
-  (progs-async-poll key-lo key-hi stage))
-
-(defun present-replay-async-pump (budget)
-  "Claim up to BUDGET queued async compile jobs -> number of jobs claimed."
-  (declare (type u32 budget))
-  (let ((taken 0))
-    (declare (type u32 taken))
-    (dotimes (i budget taken)
-      (declare (ignore i))
-      (let ((slot (progs-async-take-next)))
-        (declare (type u32 slot))
-        (if (>= slot (+progs-async-cap+))
-            (return taken)
-            (setq taken (+ taken 1)))))))
-
-(defun present-replay-async-pending ()
-  "Total async shader/PSO jobs currently queued or compiling."
-  (progs-async-pending-count))
-
-(defun present-replay-async-stats ()
-  "Log summary counters for the backend-neutral async shader/PSO compile queue."
-  (progs-async-stats))
-
-(defun present-replay-async-reset ()
-  "Clear all queued/compiling/completed async shader/PSO compile entries and counters."
-  (progs-async-reset))

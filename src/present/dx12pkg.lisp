@@ -36,7 +36,7 @@
     #:present-cap-render-passes
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
-    #:pr-pipeline #:pr-upload #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height
+    #:pr-pipeline #:pr-upload #:pr-upload-size #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height
     ;; presenter lifecycle & run-layer interface
     #:present-open #:present-close #:present-poll #:present-video-mode #:present-fit-rect #:present-shot
     #:present-gpu-open #:present-gpu-close
@@ -71,7 +71,20 @@
     #:present-dx12gfx-rt-overlay-tex
     #:present-dx12gfx-dirty #:present-dx12gfx-flush #:present-dx12gfx-define-bridge
     #:present-dx12gfx-define-compute-shader
-    ;; backend-neutral presenter replay API (dx12gfx.lisp; parity with src/present/package.lisp)
+    ;; a pair's caches (core/gfx/pairtab.lisp)
+    #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close
+    #:pair-sampler #:pair-sampler-key #:pair-view-of #:pair-forget-views
+    #:pair-texture-find #:pair-texture-new #:pair-texture-recheck
+    #:pair-texture-ensure #:pair-texture-check
+    #:pair-vertex-binding-set #:pair-bind-upload-vbs #:pair-upload-vertex-stream
+    #:present-sampler-key
+    #:pc-tex-uploads #:pc-tex-hits #:pc-tex-rtt #:pc-tex-full #:pc-tex-failed
+    #:pc-tex-image #:pc-tex-hash #:pc-tex-address #:pc-tex-key #:pc-tex-format #:pc-tex-checked
+    #:pc-views #:pc-samplers #:pc-layouts #:pc-vb-offsets #:pc-vb-count #:pc-main-addrs #:pc-main-count
+    #:stage-cache #:make-stage-cache #:sc-handle #:sc-inputs #:sc-samplers #:sc-aux
+    #:stage-cache-reset #:stage-cache-find #:stage-cache-store
+    #:replay #:make-replay #:replay-reset
+    ;; backend-neutral presenter replay API (core/gfx/replay.lisp; dx12gfx.lisp for the host's own part)
     #:present-replay-pc #:present-replay-stage-cache
     #:present-replay-stage-inputs #:present-replay-stage-samplers #:present-replay-stage-aux
     #:present-replay-made #:present-replay-failed #:present-replay-untranslated
@@ -92,6 +105,9 @@
     #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
     #:present-replay-record-readback #:present-replay-mark-target #:present-replay-target-current-p
     #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten
+    #:present-replay-dummy #:present-replay-sampler-normalized #:present-replay-swizzle-word
+    #:present-replay-tex-finish-upload #:present-replay-texture-decoded #:present-replay-texture-key
+    #:present-replay-texture-no-format #:present-replay-texture-target #:present-replay-upload-gfx-level
     #:present-replay-async-enable #:present-replay-async-enqueue
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats
@@ -121,6 +137,7 @@
     #:*gfx-rt-mip-offs* #:gfx-rt-mip-offs-reset #:gfx-rt-mip-offs-set #:gfx-rt-mip-offs-get #:gfx-rt-mip-offs-count
     #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
+    #:present-upload-block #:present-end-pass #:present-emit-upload-vb #:present-dx12-image-free
     #:present-upload #:present-put8 #:present-put16 #:present-put32
     #:present-put-wmem #:present-wb-to-wmem #:present-zero #:present-paged-put-wmem #:present-paged-get-wmem #:host-dx12p-wb-to-wmem
     #:present-upload-gpu-va #:present-shader-stage-arena

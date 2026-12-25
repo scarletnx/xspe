@@ -186,11 +186,29 @@
 (defun present-reset-upload (p)
   (declare (type present p))
   (let* ((slice (present-upload-slice))
-         (base (wrap 32 (* (pr-slot p) slice))))
-    (declare (type u32 slice base))
+         (base (wrap 32 (* (pr-slot p) slice)))
+         (end (min #xFFFFFFFF (+ (the u64 base) slice))))
+    (declare (type u32 slice base end))
     (setf (pr-upload p) base
+          (pr-upload-size p) end
+          (pr-upload-limit p) end
           (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1)))
     (dx12a-init (pr-arena p))))
+
+(defun present-upload-block (p bytes)
+  "BYTES of the upload space, 256-byte aligned -> their offset, or #xFFFFFFFF when the frame has no room"
+  (declare (type present p) (type u32 bytes))
+  (present-reserve-upload p bytes 256 0))
+
+(defun present-end-pass (p)
+  "DX12 records commands inline without a persistent dynamic rendering pass."
+  (declare (type present p) (ignore p))
+  nil)
+
+(defun present-emit-upload-vb (p b at)
+  "Bind upload-buffer offset AT on vertex binding B (DX12 emits VBs from pg during commit-draw)."
+  (declare (type present p) (type u32 b at) (ignore p b at))
+  nil)
 
 (defun present-invalidate-dyn-state (p)
   "Invalidate cached per-command-list dynamic state on P."
@@ -404,7 +422,7 @@
       (present-pipe-ht-reset p)
       (present-failed-pso-clear)
       (when (/= (pr-pic-image p) 0)
-        (host-dx12p-image-free (pr-pic-image p))
+        (present-dx12-free-raw-image (pr-pic-image p))
         (setf (pr-pic-image p) 0))
       (host-dx12p-close)
       (present-targets-reset p)
@@ -663,11 +681,11 @@
 
 (defun present-target (width height format)
   (declare (type u32 width height format))
-  (host-dx12p-image width height format))
+  (present-dx12-bump-image-gen (host-dx12p-image width height format)))
 
 (defun present-target-shared (width height format)
   (declare (type u32 width height format))
-  (host-dx12p-image-shared width height format))
+  (present-dx12-bump-image-gen (host-dx12p-image-shared width height format)))
 
 (defun present-target-export-handle (img)
   (declare (type u32 img))
@@ -675,7 +693,7 @@
 
 (defun present-target-import-handle (nt-handle width height format)
   (declare (type u64 nt-handle) (type u32 width height format))
-  (host-dx12p-image-import-handle nt-handle width height format))
+  (present-dx12-bump-image-gen (host-dx12p-image-import-handle nt-handle width height format)))
 
 (defun present-handle-close (nt-handle)
   (declare (type u64 nt-handle))
@@ -685,7 +703,7 @@
   "Free target image IMG and resync Lisp command-list state if freeing closed the active recording."
   (declare (type u32 img))
   (present-pass-targets-invalidate)
-  (host-dx12p-image-free img)
+  (present-dx12-free-raw-image img)
   (let ((p *present*))
     (when (and p (/= (pr-cmd p) 0) (= (host-dx12p-recording) 0))
       (present-end-cmd p)))
@@ -2267,7 +2285,7 @@
   (declare (type present p) (type u64 custom-rs saved-rs))
   (present-wait 4)
   (present-units-reset)
-  (gfx-clear-table i (+texcache-entries+) (texcache-image i) host-dx12p-image-free)
+  (gfx-clear-table i (+texcache-entries+) (texcache-image i) present-dx12-free-raw-image)
   (texcache-reset)
   (dotimes (i (+progs-entries+))
     (when (= (progs-handle-first-p i) 1)
@@ -2844,7 +2862,8 @@
                                (present-texture-put at layer level z n)
                                (present-texture-put-band at layer level z n y0 band-h))
                            (when (= image 0)
-                             (setq image (host-dx12p-texture width height depth layers levels format dim-kind))
+                             (setq image (present-dx12-bump-image-gen
+                                          (host-dx12p-texture width height depth layers levels format dim-kind)))
                              (texcache-set-image i image))
                            (when (= image 0)
                              (host-dx12p-tex-cpu-end)
@@ -3460,8 +3479,9 @@
       (return-from present-picture 0))
     (when (or (= (pr-pic-image p) 0) (/= (pr-pic-width p) width) (/= (pr-pic-height p) height))
       (when (/= (pr-pic-image p) 0)
-        (host-dx12p-image-free (pr-pic-image p)))
-      (let ((img (host-dx12p-texture width height 1 1 1 (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM") 1)))
+        (present-dx12-free-raw-image (pr-pic-image p)))
+      (let ((img (present-dx12-bump-image-gen
+                  (host-dx12p-texture width height 1 1 1 (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM") 1))))
         (declare (type u32 img))
         (when (= img 0)
           (setf (pr-pic-image p) 0)
@@ -3503,8 +3523,9 @@
       (present-frame p)
       (let ((img (if (/= (pr-pic-image p) 0)
                      (pr-pic-image p)
-                     (host-dx12p-image (max 1 (pr-width p)) (max 1 (pr-height p))
-                                       (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")))))
+                     (present-dx12-bump-image-gen
+                      (host-dx12p-image (max 1 (pr-width p)) (max 1 (pr-height p))
+                                        (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM"))))))
         (declare (type u32 img))
         (when (/= img 0)
           (setf (pr-pic-image p) img)
