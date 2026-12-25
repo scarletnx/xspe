@@ -3,6 +3,16 @@
 
 (in-package :sys.sms)
 
+(defun detect-mapper (sz)
+  "auto-detect Codemasters ROMs via complementary checksum at 7FE6h/7FE8h [MAME sega8/rom.cpp]; default Sega (0)"
+  (declare (type u32 sz))
+  (if (>= sz #x8000)
+      (let ((csum (logior (mem-read 8 (+ +cart+ #x7FE6)) (ash (mem-read 8 (+ +cart+ #x7FE7)) 8)))
+            (comp (logior (mem-read 8 (+ +cart+ #x7FE8)) (ash (mem-read 8 (+ +cart+ #x7FE9)) 8))))
+        (declare (type u16 csum comp))
+        (if (and (/= csum 0) (= (logand (+ csum comp) #xFFFF) 0)) 1 0))
+      0))
+
 (defun cart-load-bytes (buf len)
   "load a Master System ROM from guest staging buffer BUF (LEN bytes) into +cart+"
   (declare (type u32 buf len))
@@ -14,8 +24,9 @@
     (when (> sz +cart-max+) (setq sz +cart-max+))
     (dotimes (i sz)
       (mem-write 8 (+ +cart+ i) (mem-read 8 (+ buf off i))))
-    (setq *cart-size* sz)
-    (say 1 "sms: loaded cartridge (" (udec *cart-size*) " bytes)")
+    (setq *cart-size* sz
+          *mapper-kind* (detect-mapper sz))
+    (say 1 "sms: loaded cartridge (" (udec *cart-size*) " bytes, mapper " (udec *mapper-kind*) ")")
     0))
 
 (defun cart-load (arg)

@@ -17,11 +17,86 @@
 (in-package :sys.threedo)
 
 (defconstant +madam-rev+ #x01020000)
+(defconstant +int0-cel+  #x00000004)    ; CLIO INT0 bit 2: MADAM CEL engine complete [MAME 3do_m.cpp]
+
+(declaim (notinline clio-raise-int0))
+
+(declaim (type (simple-array u32 (16)) *math-m*)
+         (type (simple-array u32 (4)) *math-v* *math-out*)
+         (type u32 *cel-count*))
+(defparameter *math-m* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *math-v* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *math-out* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *cel-count* 0)
+
+(defun madam-math-run (op)
+  "MADAM hardware 16.16 fixed-point matrix-vector multiply / divider [MAME src/mame/3do/3do_m.cpp] *(unverified)*:
+   0 = 3x3*v, 1 = 3x3*v + trans, 2 = 4x4*v, 3 = 16.16 divide (v0 / v1 -> out0)."
+  (declare (type u32 op))
+  (cond
+    ((= (logand op 3) 3)
+     (let ((num (sext 32 (aref *math-v* 0)))
+           (den (sext 32 (aref *math-v* 1))))
+       (declare (type s64 num den))
+       (setf (aref *math-out* 0)
+             (if (= den 0) #x7FFFFFFF (wrap 32 (truncate (ash num 16) den))))))
+    (t
+     (let ((dim (if (= (logand op 3) 2) 4 3))
+           (add-t (= (logand op 3) 1)))
+       (declare (type u8 dim))
+       (dotimes (r dim)
+         (let ((acc (if add-t (ash (sext 32 (aref *math-m* (+ (* r 4) 3))) 16) 0)))
+           (declare (type s64 acc))
+           (dotimes (c dim)
+             (setq acc (+ acc (* (sext 32 (aref *math-m* (+ (* r 4) c)))
+                                 (sext 32 (aref *math-v* c))))))
+           (setf (aref *math-out* r) (wrap 32 (ash acc -16))))))))
+  nil)
+
+(defun cel-run ()
+  "Walk MADAM CCB linked list from *CEL-NEXT* and render uncoded 16-bit RGB555 axis-aligned cels to VRAM,
+   raising CLIO INT0 bit 2 on completion [MAME src/mame/3do/3do_m.cpp] *(unverified: subset of CCB flags)*."
+  (let ((ccb (logand *cel-next* #x001FFFFC)))
+    (declare (type u32 ccb))
+    (dotimes (iter 256)
+      (when (= ccb 0) (return))
+      (let* ((flags (mem-read 32 (+ +dram+ ccb) :be))
+             (next  (mem-read 32 (+ +dram+ (logand (+ ccb 4) #x1FFFFC)) :be))
+             (src   (mem-read 32 (+ +dram+ (logand (+ ccb 8) #x1FFFFC)) :be))
+             (xpos  (sext 16 (ldb (byte 16 16) (mem-read 32 (+ +dram+ (logand (+ ccb 16) #x1FFFFC)) :be))))
+             (ypos  (sext 16 (ldb (byte 16 16) (mem-read 32 (+ +dram+ (logand (+ ccb 20) #x1FFFFC)) :be))))
+             (pre0  (mem-read 32 (+ +dram+ (logand (+ ccb 48) #x1FFFFC)) :be))
+             (pre1  (mem-read 32 (+ +dram+ (logand (+ ccb 52) #x1FFFFC)) :be))
+             (skip  (logbitp 31 flags))
+             (last  (logbitp 30 flags))
+             (uncoded (logbitp 4 pre0))
+             (bpp   (logand pre0 7))
+             (h     (+ (ldb (byte 10 6) pre0) 1))
+             (w     (+ (ldb (byte 11 0) pre1) 1)))
+        (declare (type u32 flags next src pre0 pre1 h w) (type s32 xpos ypos) (type u8 bpp))
+        (when (and (not skip) uncoded (= bpp 6) (> src 0) (< src #x200000))
+          (dotimes (row (min h 240))
+            (let ((py (+ ypos row)))
+              (declare (type s32 py))
+              (when (and (>= py 0) (< py 240))
+                (dotimes (col (min w 320))
+                  (let ((px (+ xpos col)))
+                    (declare (type s32 px))
+                    (when (and (>= px 0) (< px 320))
+                      (let ((pix (mem-read 16 (+ +dram+ (logand (+ src (* (+ (* row w) col) 2)) #x1FFFFE)) :be)))
+                        (declare (type u16 pix))
+                        (when (or (/= pix 0) (logbitp 20 flags))
+                          (mem-write 16 (+ +vram+ (* (+ (* py 320) px) 2)) pix :be))))))))))
+        (setq *cel-count* (+ *cel-count* 1))
+        (when last (return))
+        (setq ccb (if (logbitp 28 flags) (logand next #x001FFFFC) (logand (+ ccb next 8) #x001FFFFC))))))
+  (clio-raise-int0 +int0-cel+)
+  nil)
 
 ;; a write of 1 to SPORT_CTRL fills a page, of 2 copies one
 
 (defdevice madam :size #x10000)
-(defdevreg madam rev         #x0000 :access :ro :read +madam-rev+)
+(defdevreg madam rev         #x0000 :access :ro :read (machine-model-value threedo :madam-rev))
 (defdevreg madam sysbits     #x0004 :var *madam-sysbits* :reset #x00000038 ; 2 MiB DRAM + 1 MiB VRAM
   :write ((setq *rom-overlay* (if (and (> *rom-size* 0) (= (logand v 1) 1)) 1 0))))
 (defdevreg madam mctl        #x0008 :var *madam-mctl*)
@@ -32,13 +107,21 @@
   :write ((cond ((= v 1) (sport-fill *sport-dst* *sport-color* *sport-mask*))
                 ((= v 2) (sport-copy *sport-src* *sport-dst* *sport-mask*)))))
 (defdevreg madam sport-dst   #x0050 :var *sport-dst*)
-(defdevreg madam cel-ctrl    #x0100 :var *cel-ctrl*)
+(defdevreg madam cel-ctrl    #x0100 :var *cel-ctrl*
+  :write ((when (logbitp 0 v) (cel-run))))
 (defdevreg madam cel-next    #x0104 :var *cel-next*)
 (defdevreg madam vdl-head    #x0580 :var *vdl-head*)
+(defdevreg madam math-m      (#x0600 :count 16 :stride 4) :place (aref *math-m* i))
+(defdevreg madam math-v      (#x0640 :count 4 :stride 4)  :place (aref *math-v* i))
+(defdevreg madam math-out    (#x0650 :count 4 :stride 4)  :place (aref *math-out* i))
+(defdevreg madam math-start  #x07FC :access :wo :keep 0 :write ((madam-math-run v)))
 (define-device-access madam :read madam-read32 :write madam-write32)
 
 (defun madam-power-on ()
   (madam-registers-reset)
+  (setq *cel-count* 0)
+  (dotimes (i 16) (setf (aref *math-m* i) 0))
+  (dotimes (i 4) (setf (aref *math-v* i) 0 (aref *math-out* i) 0))
   (when (> *rom-size* 0) (setq *madam-sysbits* #x00000039)) ; the boot ROM lies over address 0
   nil)
 

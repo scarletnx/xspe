@@ -3,8 +3,12 @@
 # clocks and memory layout (sched.lisp), HuC6270 VDC & HuC6260 VCE video (vdc.lisp),
 # picture hashing (present.lisp), 21-bit memory map and hardware I/O page (bus.lisp),
 # .pce HuCard loader (loader.lisp), and reset / run loop (loop.lisp).
+if(NOT DEFINED XSPE_PCE_MODEL_FILES)
+    xspe_machine_revisions(pce ${CMAKE_CURRENT_LIST_DIR} ntsc)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_PCE_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/vdc.lisp

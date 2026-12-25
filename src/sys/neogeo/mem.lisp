@@ -18,7 +18,9 @@
 
 (in-package :sys.neogeo)
 
-(declaim (type u8 *bios-vectors* *sram-unlocked* *prom-bank* *dipsw* *p1-cnt* *p2-cnt* *status-b*))
+(declaim (type u8 *bios-vectors* *sram-unlocked* *prom-bank* *dipsw* *p1-cnt* *p2-cnt* *status-b*
+               *rtc-cmd* *rtc-clk-prev* *rtc-stb-prev* *rtc-bit*)
+         (type u64 *rtc-shift*))
 (defparameter *bios-vectors* 0)         ; 1: 000000h-00007Fh reads BIOS vectors
 (defparameter *sram-unlocked* 0)        ; 1: writes to D00000h Backup RAM enabled
 (defparameter *prom-bank* 0)            ; 1 MiB bank index for 200000h-2FFFFFh
@@ -26,6 +28,12 @@
 (defparameter *p1-cnt* #xFF)            ; Player 1 inputs (active-low)
 (defparameter *p2-cnt* #xFF)            ; Player 2 inputs (active-low)
 (defparameter *status-b* #x0F)          ; Start/Select active-low (low 4 bits = 1)
+;; MVS uPD4990A serial calendar RTC ($380051 write, $320001 bits 6-7 read) [MAME upd1990a.cpp]
+(defparameter *rtc-cmd* 0)
+(defparameter *rtc-clk-prev* 0)
+(defparameter *rtc-stb-prev* 0)
+(defparameter *rtc-bit* 1)              ; bit 7 of REG_STATUS_A (1 at power-on so default reads #xFF)
+(defparameter *rtc-shift* #x0101010000) ; deterministic BCD 2026-01-01 00:00:00
 ;; Work RAM
 (define-code-watch :base #x100000 :bytes #x10000 :views (0))
 
@@ -36,11 +44,39 @@
         *dipsw* #xFF
         *p1-cnt* #xFF
         *p2-cnt* #xFF
-        *status-b* #x0F)
+        *status-b* #x0F
+        *rtc-cmd* 0
+        *rtc-clk-prev* 0
+        *rtc-stb-prev* 0
+        *rtc-bit* 1
+        *rtc-shift* #x2601010000)
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   (dotimes (i #x10000) (mem-write 8 (+ +sram+ i) 0))
   (dotimes (i #x800) (mem-write 8 (+ +memcard+ i) 0))
   nil)
+
+(defun rtc-write (v)
+  "MVS uPD4990A serial RTC write at $380051: bit 0=DATA, bit 1=CLK, bit 2=STB [MAME upd1990a.cpp]"
+  (declare (type u8 v))
+  (let ((din (logand v 1))
+        (clk (ldb (byte 1 1) v))
+        (stb (ldb (byte 1 2) v)))
+    (declare (type u8 din clk stb))
+    (when (and (= *rtc-clk-prev* 0) (= clk 1))
+      (setq *rtc-cmd* (logior (ash *rtc-cmd* -1) (ash din 3)))
+      (when (= *rtc-cmd* 1)
+        (setq *rtc-bit* (logand *rtc-shift* 1)
+              *rtc-shift* (ash *rtc-shift* -1))))
+    (when (and (= *rtc-stb-prev* 0) (= stb 1))
+      (when (= (logand *rtc-cmd* 7) 3)
+        (setq *rtc-shift* #x2601010000
+              *rtc-bit* (logand *rtc-shift* 1))))
+    (setq *rtc-clk-prev* clk *rtc-stb-prev* stb))
+  nil)
+
+(defun status-a-read ()
+  "REG_STATUS_A ($320001): bits 0-5 coins/service (active-low 1), bit 6 RTC TP pulse, bit 7 RTC data out"
+  (logior #x7F (ash (logand *rtc-bit* 1) 7)))
 
 (defun pad-set (port bits)
   "update active-low Neo Geo controller state from abstract HID pad bits"
@@ -94,10 +130,11 @@
   (dipsw     #x300000 #x020000 :lane (1 2) :value *dipsw* :access :ro)
   (watchdog  #x300000 #x020000 :width 8 :write (setq *watchdog-frames* 0 *watchdog-kicks* (+ *watchdog-kicks* 1)))
   (sound     #x320000 #x020000 :lane (0 2) :value *sound-reply* :write (z80-send-command v) :before-read (z80-catch-up))
-  (status-a  #x320000 #x020000 :width 8 :read #xFF :quiet t :write :ignored) ; the coins and the service button: none pressed
+  (status-a  #x320000 #x020000 :width 8 :read (status-a-read) :quiet t :write :ignored)
   (p2-cnt    #x340000 #x040000 :lane (0 2) :value *p2-cnt* :access :ro)
   (status-b  #x380000 #x020000 :lane (0 2) :read (logior *status-b* #x30) :quiet t :when (= *aes-mode* 1)) ; no memory card
   (status-bm #x380000 #x020000 :lane (0 2) :read (logior *status-b* #xB0) :quiet t) ; bit 7: an MVS
+  (rtc-ctl   (:decode #xFE00FF #x380051) :access :wo :write (rtc-write v))
   (noshadow  (:decode #xFE001F #x3A0001) :write (lspc-set-shadow 0))
   (shadow    (:decode #xFE001F #x3A0011) :write (lspc-set-shadow 1))
   (swpbios   (:decode #xFE001F #x3A0003) :write (setq *bios-vectors* 1 *code-overflow* 1)

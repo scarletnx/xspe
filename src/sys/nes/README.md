@@ -17,7 +17,8 @@ firmware the games call: hle, mle and lle are the same machine.
 |---|---|
 | `sched.lisp` | the master clock, the CPU's cycles, where each memory sits in guest memory, the IRQ sources |
 | `cart.lisp` | the iNES header, the image read in, PRG RAM's save (`--saves`) |
-| `mapper.lisp` | the mappers (NROM, MMC1, UxROM, CNROM, MMC3): the PRG and CHR banks, PRG RAM, the nametables' wiring, the MMC3's IRQ on the PPU's A12 |
+| `mapper.lisp` | the mappers (NROM, MMC1, UxROM, CNROM, MMC3, AxROM): the PRG and CHR banks, PRG RAM, the nametables' wiring, the MMC3's IRQ on the PPU's A12 |
+| `model/` | hardware revision `defmodel`s (`ntsc`, `pal`, `famicom`; `-DXSPE_NES_MODELS`) |
 | `present.lisp` | the 512 colours from the 2C02's signal, the screen's hash (`--frame-hash`), a frame's end |
 | `ppu.lisp` | the PPU's registers, its I/O latch and its decay, its memory, VBlank and the NMI, dot by dot |
 | `render.lisp` | what `src/isa/ppu2c02` is given: its memories, the screen's lines, the dot's run |
@@ -63,7 +64,7 @@ page they used. AccuracyCoin's tests ([ACCURACYCOIN]), each checked on an NTSC c
 - SHA, SHX, SHY and SHS with RDY, and the interrupt sequence's NMI timing (BRK and IRQ
   hijacked): src/isa/m6502's.
 - The console's other audio filters (a 667 Hz high-pass, a 14 kHz low-pass).
-- Mappers past 0-4: an image that names another is refused by its number.
+- Mappers other than 0-4 and 7 (NROM, MMC1, UxROM, CNROM, MMC3, AxROM): an image that names another is refused by its number.
 - PAL's OAM refresh during its long vertical blank, and the 2A07's own DMA quirks.
 
 ## Options

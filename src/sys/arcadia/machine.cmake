@@ -6,6 +6,8 @@
 set(XSPE_MACHINE_NAME "Arcadia 2001")
 set(XSPE_MACHINE_MAKER "Emerson")
 set(XSPE_MACHINE_KIND home)
+# Arcadia 2001 revisions (src/core/model.lisp, :role :machine): ntsc by default
+xspe_machine_revisions(arcadia ${CMAKE_CURRENT_LIST_DIR} ntsc)
 set(XSPE_GUESTS s2650 s2637)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU s2650)

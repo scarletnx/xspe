@@ -4,20 +4,26 @@
 
 (in-package :sys.jaguar)
 
-(declaim (type u32 *jpit-cnt* *dsp-flags* *dsp-ctrl* *dsp-pc* *jrisc-refusals*)
+(declaim (type u32 *jpit-cnt* *jpit2-cnt* *dsp-flags* *dsp-ctrl* *dsp-pc* *jrisc-refusals*
+               *i2s-ltxd* *i2s-rtxd*)
          (type (simple-array (unsigned-byte 8) (8192)) *dsp-sram*))
 
 (defparameter *jpit-cnt* 0)
+(defparameter *jpit2-cnt* 0)
 (defparameter *dsp-flags* 0)
 (defparameter *dsp-ctrl* 0)
 (defparameter *dsp-pc* 0)
 (defparameter *jrisc-refusals* 0)
+(defparameter *i2s-ltxd* 0)
+(defparameter *i2s-rtxd* 0)
 (defparameter *dsp-sram* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
 
 ;;; The registers, 16 bits each. $B000-$CFFF is the DSP's SRAM and no register (the bus map below).
 (defdevice jerry :size #x10000 :width 16)
 (defdevreg jerry jpit1         #x0000 :var *jpit1* :access :wo)
 (defdevreg jerry jpit2         #x0002 :var *jpit2* :access :wo :write ((setq *jpit-cnt* v)))
+(defdevreg jerry jpit3         #x0004 :var *jpit3* :access :wo)
+(defdevreg jerry jpit4         #x0006 :var *jpit4* :access :wo :write ((setq *jpit2-cnt* v)))
 ;; J_INT: a read gives the pending bits; a write stores the enables, and bits 8-13 clear pending ones
 (defdevreg jerry int-pending   #x0020 :var *j-int-pend* :access :ro)
 (defdevreg jerry int-control   #x0020 :var *j-int-enable* :access :wo :keep #x003F
@@ -25,8 +31,9 @@
 ;; active low, all released. A write selects the joypad matrix's row (bit 15 = audio mute) and leaves the high byte 1
 (defdevreg jerry joystick      #x4000 :var *joystick* :reset #xFFFF
   :write ((setq *joystick* (logior #xFF00 (logand v #x00FF)))))
-;; active-low fire buttons (released) and bit 4 NTSC = 1
-(defdevreg jerry joybuts       #x4002 :var *joybuts* :access :ro :reset #x001F)
+;; active-low fire buttons (released) and bit 4 NTSC (1) / PAL (0) from model
+(defdevreg jerry joybuts       #x4002 :var *joybuts* :access :ro :reset #x001F
+  :read (logior (logand *joybuts* #xFFEF) (machine-model-value jaguar :ntsc-bit)))
 (defdevreg jerry dsp-flags-high #xA100 :place (ldb (byte 16 16) *dsp-flags*))
 (defdevreg jerry dsp-flags-low  #xA102 :place (ldb (byte 16 0) *dsp-flags*))
 (defdevreg jerry dsp-pc-high    #xA110 :place (ldb (byte 16 16) *dsp-pc*))
@@ -39,16 +46,23 @@
                   *jag-stop* 2)
             (say 0 "jaguar: Jerry JRISC DSP execution (D_CTRL GO=1, D_PC 0x"
                  (hex *dsp-pc* 6) ") is not described yet"))))
+;; Jerry I2S audio interface ($F1A148-$F1A156) [JAG-SRM; MAME jaguar.cpp]
+(defdevreg jerry rtxd-hi        #xA148 :place (ldb (byte 16 16) *i2s-rtxd*))
+(defdevreg jerry rtxd-lo        #xA14A :place (ldb (byte 16 0) *i2s-rtxd*))
+(defdevreg jerry ltxd-hi        #xA14C :place (ldb (byte 16 16) *i2s-ltxd*))
+(defdevreg jerry ltxd-lo        #xA14E :place (ldb (byte 16 0) *i2s-ltxd*))
+(defdevreg jerry sclk           #xA150 :var *i2s-sclk* :access :wo)
+(defdevreg jerry smode          #xA154 :var *i2s-smode* :access :wo)
 (define-device-access jerry :read jerry-reg-read :write jerry-reg-write)
 
 (defun jerry-reset ()
   (jerry-registers-reset)
-  (setq *jpit-cnt* 0 *dsp-flags* 0 *dsp-ctrl* 0 *dsp-pc* 0)
+  (setq *jpit-cnt* 0 *jpit2-cnt* 0 *dsp-flags* 0 *dsp-ctrl* 0 *dsp-pc* 0 *i2s-ltxd* 0 *i2s-rtxd* 0)
   (dotimes (i 8192) (setf (aref *dsp-sram* i) 0))
   nil)
 
 (defun jerry-step-line ()
-  "Tick Jerry programmable timer (JPIT1/JPIT2) once per scanline."
+  "Tick Jerry programmable timers (JPIT1/JPIT2 -> bit 3, JPIT3/JPIT4 -> bit 4) once per scanline [MAME jaguar.cpp]."
   (when (and (> *jpit1* 0) (> *jpit2* 0))
     (if (> *jpit-cnt* 0)
         (setq *jpit-cnt* (- *jpit-cnt* 1))
@@ -57,6 +71,14 @@
                 *j-int-pend* (logior *j-int-pend* #x0008)) ; bit 3: Timer 1
           (when (/= (logand *j-int-pend* *j-int-enable*) 0)
             (tom-raise-irq #x0010)))))  ; bit 4 in Tom INT1: Jerry IRQ
+  (when (and (> *jpit3* 0) (> *jpit4* 0))
+    (if (> *jpit2-cnt* 0)
+        (setq *jpit2-cnt* (- *jpit2-cnt* 1))
+        (progn
+          (setq *jpit2-cnt* *jpit4*
+                *j-int-pend* (logior *j-int-pend* #x0010)) ; bit 4: Timer 2
+          (when (/= (logand *j-int-pend* *j-int-enable*) 0)
+            (tom-raise-irq #x0010)))))
   nil)
 
 (defun jerry-sram-w8 (off v)

@@ -4,8 +4,12 @@
 # memory map & I/O decode for TMS9918A/SN76489/i8255 (mem.lisp), cartridge
 # ROM loader (cart.lisp), 256x192 picture hashing (present.lisp), and
 # NTSC scanline / VBlank IRQ run loop (loop.lisp).
+if(NOT DEFINED XSPE_SG1000_MODEL_FILES)
+    xspe_machine_revisions(sg1000 ${CMAKE_CURRENT_LIST_DIR} sg1000)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_SG1000_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${XSPE_CORE_BUSMAP}

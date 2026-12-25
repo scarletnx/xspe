@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+if(NOT DEFINED XSPE_VB_MODEL_FILES)
+    xspe_machine_revisions(vb ${CMAKE_CURRENT_LIST_DIR} vb)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_VB_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${XSPE_CORE_DEVREG}

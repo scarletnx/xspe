@@ -6,7 +6,7 @@
 ;; Forward-declared IRQ helper (defined in bus.lisp)
 (declaim (notinline pce-update-irq))
 
-(declaim (type u8 *vdc-ar* *vdc-sr* *vdc-irq-line*)
+(declaim (type u8 *vdc-ar* *vdc-sr* *vdc-irq-line* *vdc-satb-pend*)
          (type u16 *vdc-read-buf* *vdc-write-lo* *vce-cta*)
          (type u32 *vdc-dmas*)
          (type (simple-array (unsigned-byte 16) (32)) *vdc-regs*)
@@ -17,6 +17,7 @@
 (defparameter *vdc-ar* 0)               ; selected VDC register (0..1Fh)
 (defparameter *vdc-sr* 0)               ; VDC status: bit2=RCR, bit3=DS, bit4=DV, bit5=VBlank
 (defparameter *vdc-irq-line* 0)         ; 1 when VDC asserts IRQ1
+(defparameter *vdc-satb-pend* 0)        ; 1 when DVSSR write armed a VBlank SATB DMA [MAME huc6270.cpp]
 (defparameter *vdc-read-buf* 0)
 (defparameter *vdc-write-lo* 0)
 (defparameter *vdc-dmas* 0)
@@ -47,11 +48,20 @@
 (define-device-access vce :read vce-read8 :write vce-write8)
 
 (defun vdc-reset ()
-  (setq *vdc-ar* 0 *vdc-sr* 0 *vdc-irq-line* 0 *vdc-read-buf* 0 *vdc-write-lo* 0 *vdc-dmas* 0
+  (setq *vdc-ar* 0 *vdc-sr* 0 *vdc-irq-line* 0 *vdc-satb-pend* 0 *vdc-read-buf* 0 *vdc-write-lo* 0 *vdc-dmas* 0
         *vce-ctrl* 0 *vce-cta* 0)
   (dotimes (i 32) (setf (aref *vdc-regs* i) 0))
   (dotimes (i 512) (setf (aref *vce-pal* i) 0))
   nil)
+
+(defun vce-dot-clock ()
+  "HuC6260 VCE dot clock selector (CR bits 1..0): 0=5.37MHz(256px), 1=7.16MHz(352px), 2/3=10.74MHz(512px)
+   [MAME src/devices/video/huc6260.cpp]"
+  (logand *vce-ctrl* 3))
+
+(defun vce-frame-lines ()
+  "HuC6260 frame height: 263 scanlines when CR bit 2 is set, else 262 [MAME huc6260.cpp]"
+  (if (logbitp 2 *vce-ctrl*) 263 262))
 
 (defun vram-r16 (waddr)
   (declare (type u32 waddr))
@@ -118,6 +128,7 @@
     (dotimes (i 256)
       (satb-w16 i (vram-r16 (+ src i))))
     (setq *vdc-dmas* (+ *vdc-dmas* 1)
+          *vdc-satb-pend* 0
           *vdc-sr* (logior *vdc-sr* #x08))
     (when (/= (logand dcr 1) 0)
       (setq *vdc-irq-line* 1)
@@ -154,7 +165,7 @@
               (setf (aref *vdc-regs* 0) (logand (+ mawr (vdc-inc-step)) #x7FFF))))))
 (defdevreg vdc-reg plain-low (#x06 :count 15 :stride 2) :place (aref *vdc-regs* (+ 3 i)))
 (defvdcreg lenr  #x12 (vdc-run-vram-dma))
-(defvdcreg dvssr #x13 (vdc-run-satb-dma))
+(defvdcreg dvssr #x13 (setq *vdc-satb-pend* 1) (vdc-run-satb-dma))
 (defdevreg vdc-reg plain-high (#x28 :count 12 :stride 2) :place (aref *vdc-regs* (+ 20 i)))
 (define-device-access vdc-reg :parts (vdc-reg-get vdc-reg-put))
 

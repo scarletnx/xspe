@@ -35,7 +35,7 @@ mooneye-test-suite and blargg, through Amberlith's runner (`tools/autotests.py .
 - The Color's sound differences (blargg's cgb_sound).
 - The STAT and mode 0 timings that differ on the Color (mooneye's stat_lyc_onoff, intr_2_mode0_timing_sprites,
   vblank_stat_intr-C).
-- Infrared ($FF56) and the PCM registers ($FF76, $FF77).
+- Infrared ($FF56) external peer link (register RP and PCM12/PCM34 readback at $FF76/$FF77 are modelled).
 
 ## Inputs
 

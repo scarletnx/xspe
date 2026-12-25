@@ -15,10 +15,13 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
   (`05A00000h`), 512 KiB VDP1 VRAM + 256 KiB VDP1 Framebuffer (`05C00000h` / `05C80000h`),
   512 KiB VDP2 VRAM + 4 KiB CRAM (`05E00000h` / `05F00000h`), and cache-through mirrors via
   SH-2 address masking.
-- **SCU & SMPC (`scu.lisp`):** 3-channel synchronous direct-mode SCU DMA (`05FE0000h`), SCU
-  interrupt controller (`IMS`/`IST` routing VBlank-in `40h`, VBlank-out `41h`, HBlank-in `42h`,
-  SMPC `47h`, DMA `4Bh`, and VDP1 `4Dh` to Master SH-2), hardware revision register (`VER=4`),
-  and SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `INTBACK` controller/region/RTC).
+- **SCU & SMPC (`scu.lisp`, `model/`):** 3-channel synchronous direct- and indirect-mode SCU DMA
+  (`05FE0000h`), SCU Timer 0/1 scanline compare IRQs, SCU interrupt controller (`IMS`/`IST` routing
+  VBlank-in `40h`, VBlank-out `41h`, HBlank-in `42h`, Timer0 `43h`, Timer1 `44h`, SMPC `47h`,
+  DMA2/1/0 `49h`/`4Ah`/`4Bh`, and VDP1 `4Dh` to Master SH-2), hardware revision register (`VER=4`),
+  SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `SNDON`, `SNDOFF`, `CDON`, `CDOFF`, `SYSRES`,
+  `CKCHG352`, `CKCHG320`, `INTBACK`, `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
+  (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURN_MODELS`).
 - **VDP1 & VDP2 (`vdp.lisp`, `present.lisp`, `show.lisp`):** VDP1 command table processor
   (local coordinates, clipping, solid polygons, normal RGB555/paletted sprites, `EDSR` status
   and VDP1 draw-end IRQ) composited over VDP2 back-screen colour and NBG0 bitmap layer (256-col
@@ -29,7 +32,7 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
 ## What is not described yet
 
 - M68EC000 sound CPU + SCSP FM/PCM audio synthesis
-- SCU DSP coprocessor and indirect DMA mode
+- SCU DSP coprocessor
 - VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps
 - CD block SH-1 / disc image mounting
 

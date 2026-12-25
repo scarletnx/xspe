@@ -4,8 +4,12 @@
 # Intel 8244/8245 VDC 160x200 grid/char/sprite renderer (vdc.lisp), 8048 Harvard bus
 # & P1/P2 port/keyboard wiring (mem.lisp), cartridge & BIOS loader (loader.lisp),
 # picture hashing (present.lisp), and frame loop (loop.lisp).
+if(NOT DEFINED XSPE_ODYSSEY2_MODEL_FILES)
+    xspe_machine_revisions(odyssey2 ${CMAKE_CURRENT_LIST_DIR} ntsc)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_ODYSSEY2_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${XSPE_CORE_DEVREG}

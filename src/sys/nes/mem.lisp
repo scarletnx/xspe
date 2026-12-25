@@ -92,8 +92,8 @@
               :after-read (setq *bus* v) :share 50000)
   (oam-dma    #x4014 1 :write (nes-oam-request v))
   (apu-status #x4015 1 :read (logior (apu-status) (logand *ibus* #x20)) :peek (values *bus*))
-  (pad-0      #x4016 1 :read (logior (pad-read 0) (logand *bus* #xE0)) :write (pad-strobe v) :peek (values *bus*)
-              :after-read (setq *bus* v))
+  (pad-0      #x4016 1 :read (logior (pad-read 0) (logand *bus* (if (machine-model-has nes :famicom-pad) #xF8 #xE0)))
+              :write (pad-strobe v) :peek (values *bus*) :after-read (setq *bus* v))
   (pad-1      #x4017 1 :read (logior (pad-read 1) (logand *bus* #xE0)) :peek (values *bus*) :after-read (setq *bus* v))
   (apu        #x4000 #x18 :write (apu-write a v))
   ;; the APU's test registers: nothing, on a retail console

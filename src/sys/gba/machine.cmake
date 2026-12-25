@@ -11,6 +11,8 @@
 set(XSPE_MACHINE_NAME "Game Boy Advance")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND handheld)
+# GBA hardware revisions (src/core/model.lisp, :role :machine): agb001 by default
+xspe_machine_revisions(gba ${CMAKE_CURRENT_LIST_DIR} agb001)
 set(XSPE_GUESTS arm nds2d)
 set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp

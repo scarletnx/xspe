@@ -109,11 +109,12 @@
   nil)
 
 (defun pad-read (port)
-  "a read of port PORT's register: bit 0 its next button (bits 1-4 0)"
+  "a read of port PORT's register: bit 0 its next button (bits 1-4 0); NES-001 reads 1 past bit 7,
+   Famicom HVC-001 hardwired pads read 0 [NESDEV \"Standard controller\"; MAME joypad.cpp] *(unverified)*"
   (declare (type u8 port))
   (when (= *strobe* 1) (pad-latch))
   (if (>= (aref *pad-count* port) 8)
-      1
+      (if (machine-model-has nes :famicom-pad) 0 1)
       (let ((b (logand (aref *pad-shift* port) 1)))
         (declare (type u8 b))
         (when (= *strobe* 0)

@@ -9,6 +9,8 @@
 set(XSPE_MACHINE_NAME "SNK Neo Geo")
 set(XSPE_MACHINE_MAKER "SNK")
 set(XSPE_MACHINE_KIND arcade)
+# Neo Geo hardware revisions (src/core/model.lisp, :role :machine): mvs by default
+xspe_machine_revisions(neogeo ${CMAKE_CURRENT_LIST_DIR} mvs)
 set(XSPE_GUESTS m68k z80 lspc2)
 xspe_machine_models(m68k m68000 REQUIRE m68000)
 set(XSPE_MACHINE_REC m68k)

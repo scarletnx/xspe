@@ -6,6 +6,8 @@
 set(XSPE_MACHINE_NAME "Odyssey 2")
 set(XSPE_MACHINE_MAKER "Magnavox")
 set(XSPE_MACHINE_KIND home)
+# Odyssey 2 / Videopac revisions (src/core/model.lisp, :role :machine): ntsc by default
+xspe_machine_revisions(odyssey2 ${CMAKE_CURRENT_LIST_DIR} ntsc)
 set(XSPE_GUESTS mcs48 i8244)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU mcs48)

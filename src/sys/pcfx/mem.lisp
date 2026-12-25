@@ -24,6 +24,7 @@
 (declaim (type u16 *icu-mask* *icu-prio0* *icu-prio1* *icu-pending*
                    *timer-ctrl* *timer-period* *timer-counter* *bram-ctrl*
                    *pad0-ctrl* *pad1-ctrl*)
+         (type u8 *pad-irq*)
          (type u32 *timer-prescale* *pad0-data* *pad1-data*)
          (type u64 *pcfx-unmapped*))
 
@@ -41,6 +42,7 @@
 
 (defparameter *pad0-ctrl* 0)
 (defparameter *pad1-ctrl* 0)
+(defparameter *pad-irq* 0)              ; ICU source 3 (FX-PAD serial transfer complete IRQ)
 (defparameter *pad0-data* #xF0000000)   ; standard 6-button FX-PAD signature, no buttons pressed
 (defparameter *pad1-data* #xF0000000)
 (defparameter *pcfx-unmapped* 0)
@@ -48,20 +50,45 @@
 (defun mem-reset ()
   (setq *icu-mask* #x007F *icu-prio0* 0 *icu-prio1* 0 *icu-pending* 0
         *timer-ctrl* 0 *timer-period* 0 *timer-counter* 0 *timer-prescale* 0
-        *bram-ctrl* 0 *pad0-ctrl* 0 *pad1-ctrl* 0
+        *bram-ctrl* 0 *pad0-ctrl* 0 *pad1-ctrl* 0 *pad-irq* 0
         *pad0-data* #xF0000000 *pad1-data* #xF0000000
         *pcfx-unmapped* 0)
   nil)
 
 (defun pcfx-update-irq ()
-  "Recompute pending ICU source lines from VDC-A (bit 5), VDC-B (bit 2) and Timer (bit 1)."
+  "Recompute pending ICU source lines: 0=RAINBOW, 1=Timer, 2=VDC-B, 3=Pad, 4=KING, 5=VDC-A [MAME pcfx.cpp]."
   (let ((pend 0))
     (declare (type u16 pend))
+    (when (/= *rainbow-irq* 0) (setq pend (logior pend #x01)))
     (when (/= (logand *timer-ctrl* 4) 0) (setq pend (logior pend #x02)))
     (when (/= (aref *vdc-irq-line* 1) 0) (setq pend (logior pend #x04)))
+    (when (/= *pad-irq* 0) (setq pend (logior pend #x08)))
+    (when (/= *king-irq* 0) (setq pend (logior pend #x10)))
     (when (/= (aref *vdc-irq-line* 0) 0) (setq pend (logior pend #x20)))
     (setq *icu-pending* pend))
   nil)
+
+(defun pcfx-pad-ctrl-write (port v)
+  "FX-PAD serial control write (0000h/0080h): bit 0 triggers latch & sets bit 3 ready, bit 2 enables Pad IRQ
+   [MAME src/mame/nec/pcfx.cpp]."
+  (declare (type u8 port) (type u32 v))
+  (let ((nv (logand v #xFFFF)))
+    (declare (type u16 nv))
+    (when (logbitp 0 nv)
+      ;; Synchronous latch completes immediately: clear busy (bit 0), set data-ready (bit 3)
+      (setq nv (logior (logand nv #xFFFE) #x0008))
+      (when (logbitp 2 nv)
+        (setq *pad-irq* 1)
+        (pcfx-update-irq)))
+    (if (= port 0) (setq *pad0-ctrl* nv) (setq *pad1-ctrl* nv)))
+  nil)
+
+(defun pcfx-pad-data-read (port)
+  (declare (type u8 port))
+  (when (/= *pad-irq* 0)
+    (setq *pad-irq* 0)
+    (pcfx-update-irq))
+  (if (= port 0) *pad0-data* *pad1-data*))
 
 (defun icu-source-prio (src)
   "Return 3-bit ICU priority (0..7) for source SRC (0..6)."
@@ -170,10 +197,10 @@
 (defbusmap pcfx-io (:bits 16 :sizes (8 16 32) :order :le :aligned t
                     :default (:read (progn (setq *pcfx-unmapped* (+ *pcfx-unmapped* 1)) 0)
                               :write (setq *pcfx-unmapped* (+ *pcfx-unmapped* 1))))
-  (pad0-ctrl (:decode #xFFFC #x0000) :value *pad0-ctrl* :store-mask #xFFFF)
-  (pad0-data (:decode #xFFFC #x0040) :value *pad0-data* :access :ro)
-  (pad1-ctrl (:decode #xFFFC #x0080) :value *pad1-ctrl* :store-mask #xFFFF)
-  (pad1-data (:decode #xFFFC #x00C0) :value *pad1-data* :access :ro)
+  (pad0-ctrl (:decode #xFFFC #x0000) :read *pad0-ctrl* :write (pcfx-pad-ctrl-write 0 v))
+  (pad0-data (:decode #xFFFC #x0040) :read (pcfx-pad-data-read 0) :access :ro)
+  (pad1-ctrl (:decode #xFFFC #x0080) :read *pad1-ctrl* :write (pcfx-pad-ctrl-write 1 v))
+  (pad1-data (:decode #xFFFC #x00C0) :read (pcfx-pad-data-read 1) :access :ro)
   (pads      #x0000 #x100 :read 0 :write :ignored)
   (vce       #x0300 #x100 :read (vce-read16 off) :write (vce-write16 off (logand v #xFFFF)))
   (vdc-a     #x0400 #x100 :read (vdc-read16 0 off) :write (vdc-write16 0 off (logand v #xFFFF)))
