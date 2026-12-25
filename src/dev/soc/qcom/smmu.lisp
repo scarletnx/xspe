@@ -34,8 +34,8 @@
   (cbar (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
   (cba2r (make-array 16 :element-type 'u32 :initial-element 1) :type (simple-array u32 (16)))
   ;; Per-context-bank registers (16 banks)
-  (cb-sctlr (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
-  (cb-ttbr0 (make-array 16 :element-type 'u64 :initial-element 0) :type (simple-array u64 (16)))
+  (cb-sctlrs (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
+  (cb-ttbr0s (make-array 16 :element-type 'u64 :initial-element 0) :type (simple-array u64 (16)))
   (cb-ttbr1 (make-array 16 :element-type 'u64 :initial-element 0) :type (simple-array u64 (16)))
   (cb-tcr (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
   (cb-fsr (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
@@ -55,8 +55,8 @@
   (dotimes (i +qcom-smmu-cbs+)
     (setf (aref (qsmmu-cbar m) i) 0
           (aref (qsmmu-cba2r m) i) 1
-          (aref (qsmmu-cb-sctlr m) i) 0
-          (aref (qsmmu-cb-ttbr0 m) i) 0
+          (aref (qsmmu-cb-sctlrs m) i) 0
+          (aref (qsmmu-cb-ttbr0s m) i) 0
           (aref (qsmmu-cb-ttbr1 m) i) 0
           (aref (qsmmu-cb-tcr m) i) 0
           (aref (qsmmu-cb-fsr m) i) 0
@@ -65,11 +65,11 @@
 
 (defun qsmmu-cb-sctlr (m cb)
   (declare (type qcom-smmu m) (type u32 cb))
-  (if (< cb +qcom-smmu-cbs+) (aref (qsmmu-cb-sctlr m) cb) 0))
+  (if (< cb +qcom-smmu-cbs+) (aref (qsmmu-cb-sctlrs m) cb) 0))
 
 (defun qsmmu-cb-ttbr0 (m cb)
   (declare (type qcom-smmu m) (type u32 cb))
-  (if (< cb +qcom-smmu-cbs+) (aref (qsmmu-cb-ttbr0 m) cb) 0))
+  (if (< cb +qcom-smmu-cbs+) (aref (qsmmu-cb-ttbr0s m) cb) 0))
 
 ;;; ---- Global Register Spaces GR0 (+0000h) and GR1 (+1000h) ------------------------------------
 
@@ -99,19 +99,19 @@
 (defdevice qsmmu-cb :size #x1000 :width 32 :lanes t :with ((cb u32)) :state (qcom-smmu m :declared t)
   :rest 0)
 
-(defdevreg qsmmu-cb sctlr #x0000 :place (aref (qsmmu-cb-sctlr m) (logand cb 15)))
-(defdevreg qsmmu-cb ttbr0-lo #x0020 :keep 0 :read (ldb (byte 32 0) (aref (qsmmu-cb-ttbr0 m) (logand cb 15)))
+(defdevreg qsmmu-cb sctlr #x0000 :place (aref (qsmmu-cb-sctlrs m) (logand cb 15)))
+(defdevreg qsmmu-cb ttbr0-lo #x0020 :keep 0 :read (ldb (byte 32 0) (aref (qsmmu-cb-ttbr0s m) (logand cb 15)))
   :write ((let* ((k (logand cb 15))
-                 (cur (aref (qsmmu-cb-ttbr0 m) k))
+                 (cur (aref (qsmmu-cb-ttbr0s m) k))
                  (lo (dev-merge (ldb (byte 32 0) cur) v mask)))
             (declare (type u32 k lo) (type u64 cur))
-            (setf (aref (qsmmu-cb-ttbr0 m) k) (logior (logand cur #xFFFFFFFF00000000) lo)))))
-(defdevreg qsmmu-cb ttbr0-hi #x0024 :keep 0 :read (ldb (byte 32 32) (aref (qsmmu-cb-ttbr0 m) (logand cb 15)))
+            (setf (aref (qsmmu-cb-ttbr0s m) k) (logior (logand cur #xFFFFFFFF00000000) lo)))))
+(defdevreg qsmmu-cb ttbr0-hi #x0024 :keep 0 :read (ldb (byte 32 32) (aref (qsmmu-cb-ttbr0s m) (logand cb 15)))
   :write ((let* ((k (logand cb 15))
-                 (cur (aref (qsmmu-cb-ttbr0 m) k))
+                 (cur (aref (qsmmu-cb-ttbr0s m) k))
                  (hi (dev-merge (ldb (byte 32 32) cur) v mask)))
             (declare (type u32 k hi) (type u64 cur))
-            (setf (aref (qsmmu-cb-ttbr0 m) k) (logior (ash hi 32) (ldb (byte 32 0) cur))))))
+            (setf (aref (qsmmu-cb-ttbr0s m) k) (logior (ash hi 32) (ldb (byte 32 0) cur))))))
 (defdevreg qsmmu-cb ttbr1-lo #x0028 :keep 0 :read (ldb (byte 32 0) (aref (qsmmu-cb-ttbr1 m) (logand cb 15)))
   :write ((let* ((k (logand cb 15))
                  (cur (aref (qsmmu-cb-ttbr1 m) k))
