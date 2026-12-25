@@ -10,8 +10,8 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)  ; amdgrv.lisp names them as a build without GCN reads them too
-  (import '(isa.gcn:gcn-smem-op isa.gcn:gcn-smem-base isa.gcn:gcn-smem-dst isa.gcn:gcn-smem-offset isa.gcn:gcn-vop3-op
-            isa.gcn:gcn-vop3-clamp isa.gcn:gcn-mtbuf-op isa.gcn:gcn-mtbuf-fmt isa.gcn:gcn-vsharp-fmt isa.gcn:gcn-tsharp-size)))
+  (import '(isa.gcn:gcn-smem-base isa.gcn:gcn-smem-dst isa.gcn:gcn-smem-offset
+            isa.gcn:gcn-vop3-clamp isa.gcn:gcn-mtbuf-fmt isa.gcn:gcn-vsharp-fmt isa.gcn:gcn-tsharp-size)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *guest-gcn-loaded* t)
@@ -45,18 +45,24 @@
        (otherwise 255))))
 (define-gcn-afmt)
 
-(defun gcn-literal-of (lo)
-  "1 when the instruction whose first dword is LO carries a 32-bit literal after it"
-  (declare (type u32 lo))
-  (let ((f (gcn-afmt lo)) (s0 (ldb (byte 8 0) lo)) (s1 (ldb (byte 8 8) lo)) (v0 (ldb (byte 9 0) lo)))
-    (cond ((or (= f (gcn-gfmt vop2)) (= f (gcn-gfmt vop1)) (= f (gcn-gfmt vopc)))
-           (if (or (= v0 255)
-                   (and (= f (gcn-gfmt vop2)) (or (= (ldb (byte 6 25) lo) 32) (= (ldb (byte 6 25) lo) 33))))
-               1 0))
-          ((or (= f (gcn-gfmt sop2)) (= f (gcn-gfmt sopc))) (if (or (= s0 255) (= s1 255)) 1 0))
-          ((= f (gcn-gfmt sop1)) (if (= s0 255) 1 0))
-          ((= f (gcn-gfmt smrd)) (if (and (= (ldb (byte 1 8) lo) 0) (= (ldb (byte 8 0) lo) 255)) 1 0))
-          (t 0))))
+(defmacro define-gcn-literal-of ()
+  (let ((k-ops (loop for o in (isa.gcn::gcn-op-list)
+                     for sem = (isa.gcn:find-gcn-sem (isa.gcn:gcno-name o))
+                     when (and (string-equal (symbol-name (isa.gcn:gcno-format o)) "vop2") sem
+                               (mentions-p (isa.gcn:gcns-body sem) '(isa.gcn::gcn-k)))
+                       collect (isa.gcn:gcno-opcode o))))
+    `(defun gcn-literal-of (lo)
+       "1 when the instruction whose first dword is LO carries a 32-bit literal after it"
+       (declare (type u32 lo))
+       (let ((f (gcn-afmt lo)) (s0 (ldb (byte 8 0) lo)) (s1 (ldb (byte 8 8) lo)) (v0 (ldb (byte 9 0) lo)))
+         (cond ((or (= f (gcn-gfmt vop2)) (= f (gcn-gfmt vop1)) (= f (gcn-gfmt vopc)))
+                (if (or (= v0 255) (and (= f (gcn-gfmt vop2)) (or ,@(mapcar (lambda (c) `(= (ldb (byte 6 25) lo) ,c)) k-ops))))
+                    1 0))
+               ((or (= f (gcn-gfmt sop2)) (= f (gcn-gfmt sopc))) (if (or (= s0 255) (= s1 255)) 1 0))
+               ((= f (gcn-gfmt sop1)) (if (= s0 255) 1 0))
+               ((= f (gcn-gfmt smrd)) (if (and (= (ldb (byte 1 8) lo) 0) (= (ldb (byte 8 0) lo) 255)) 1 0))
+               (t 0))))))
+(define-gcn-literal-of)
 
 (defun gcn-insn-dwords (lo)
   (declare (type u32 lo))
