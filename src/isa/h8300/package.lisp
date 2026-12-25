@@ -15,5 +15,6 @@
     #:defh8enc #:defh8 #:h8300-encoding #:h8300-encodings #:h8300-encoding-entry
     ;; guest role (exec.lisp, exc.lisp, asm.lisp)
     #:h8300-assemble
-    ;; encoders (enc.lisp)
-    #:h8300-encoder-name #:h8300-emit16))
+    ;; encoders (enc.lisp) and cost model (cost.lisp)
+    #:h8300-encoder-name #:h8300-emit16
+    #:h8300-gcc #:h8300-insn-cost #:h8300-insn-cost-units))

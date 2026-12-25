@@ -91,7 +91,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mn-models ()
-    (family-models 'mn10300))
+    (family-models 'mn10300 :cpu))
   (defun mn-model-isa (m)
     (model-isa-of m (intern (symbol-name m) :isa.mn10300)))
   (defun mn-sym (m suffix)

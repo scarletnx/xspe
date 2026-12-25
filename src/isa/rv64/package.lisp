@@ -15,7 +15,7 @@
     #:rv64-execute #:rv64-decode #:rv64-step #:rv64-run #:rv64-fetch
     #:rv64-assemble #:rv64-load-program
     ;; the host role (enc.lisp, cost.lisp)
-    #:rv64-emit32 #:rv64-encoder-name #:rv64-insn-cost #:rv64-insn-cost-units))
+    #:rv64-emit32 #:rv64-encoder-name #:rv64-gcc #:rv64-insn-cost #:rv64-insn-cost-units))
 
 (in-package :isa.rv64)
 

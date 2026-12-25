@@ -36,6 +36,8 @@
    #:fr-labels
    #:fr-assemble
    #:fr-emit
+   #:fr-gcc
+   #:fr-insn-cost
    #:fr-insn-cost-units
    #:+enc-refused+
    #:gpr

@@ -41,4 +41,7 @@
    #:crx-reset
    #:crx-enc16
    #:crx-enc32
-   #:crx-enc48))
+   #:crx-enc48
+   #:crx-gcc
+   #:crx-insn-cost
+   #:crx-insn-cost-units))

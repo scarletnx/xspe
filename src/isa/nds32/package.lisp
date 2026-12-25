@@ -18,4 +18,4 @@
            #:nds32-decode #:nds16-decode #:nds32-exec #:nds16-exec
            #:nds-step #:nds-run #:nds-asm #:nds-load-program
            #:nds-encodings #:nds-model-encodings #:nds-scalar-encodings
-           #:nds-insn-cost #:nds-insn-cost-units))
+           #:nds32-n13-gcc #:nds-insn-cost #:nds-insn-cost-units))

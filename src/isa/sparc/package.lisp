@@ -37,4 +37,4 @@
            #:sparc-execute #:sparc-decode #:sparc-fetch #:sparc-reset-pc
            #:sparc-step #:sparc-run #:sparc-step-sys #:sparc-run-sys
            #:sparc-emit32 #:sparc-assemble #:sparc-load-program
-           #:sparc-insn-cost #:sparc-insn-cost-units))
+           #:sparc-ultrasparc-gcc #:sparc-insn-cost #:sparc-insn-cost-units))

@@ -19,4 +19,6 @@
     ;; the encoder (enc.lisp)
     #:ia64-slot #:ia64-bundle #:ia64-bundle-word
     ;; the floating-point register format (fp.lisp)
-    #:+natval+ #:+fr-one+))
+    #:+natval+ #:+fr-one+
+    ;; cost model (cost.lisp)
+    #:ia64-itanium2-gcc #:ia64-insn-cost #:ia64-insn-cost-units))

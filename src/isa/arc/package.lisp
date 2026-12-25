@@ -29,4 +29,4 @@
            #:arc-encodings #:arc-meta
            #:arc32-execute #:arc16-execute #:arc32-decode #:arc16-decode
            #:arc-step #:arc-run #:arc-asm #:arc-load-program
-           #:arc-insn-cost #:arc-insn-cost-units))
+           #:arc-gcc #:arc-insn-cost #:arc-insn-cost-units))

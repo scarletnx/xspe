@@ -2,4 +2,5 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :isa.score
-  (:use :cl :core))
+  (:use :cl :core)
+  (:export #:score7-gcc #:score-insn-cost #:score-insn-cost-units))

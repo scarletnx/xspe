@@ -44,4 +44,6 @@
    #:ns32532-decode #:ns32532-execute #:ns32532-step #:ns32532-run
    #:ns32532-step-sys #:ns32532-run-sys
    ;; assembler & encoder
-   #:ns32k-enc-header #:ns32k-enc-disp #:ns32k-assemble #:ns32k-load))
+   #:ns32k-enc-header #:ns32k-enc-disp #:ns32k-assemble #:ns32k-load
+   ;; cost model (cost.lisp)
+   #:ns32k-532-gcc #:ns32k-insn-cost #:ns32k-insn-cost-units))

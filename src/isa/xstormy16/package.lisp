@@ -27,4 +27,7 @@
    #:xstormy16-fetch
    #:xstormy16-insn-length
    #:xstormy16-assemble
-   #:xstormy16-labels))
+   #:xstormy16-labels
+   #:xstormy16-gcc
+   #:xstormy16-insn-cost
+   #:xstormy16-insn-cost-units))

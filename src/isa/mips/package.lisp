@@ -61,5 +61,7 @@
     ;; Octeon (octeon.lisp): step/run/execute and multiplier/product registers
     #:octeon-step #:octeon-run #:octeon-execute
     #:mips-mpl0 #:mips-mpl1 #:mips-mpl2 #:mips-p0 #:mips-p1 #:mips-p2
-    ;; the host role (enc.lisp)
-    #:mips-emit32 #:mips-encoder-name))
+    ;; the host role (enc.lisp, cost.lisp)
+    #:mips-emit32 #:mips-encoder-name
+    #:mips-gcc #:mips-r4000 #:mips-r5900
+    #:mips-insn-cost #:mips-insn-cost-units))

@@ -36,4 +36,4 @@
            #:or1k-execute #:or1k-decode #:or1k-fetch #:or1k-reset-pc
            #:or1k-step #:or1k-run #:or1k-step-sys #:or1k-run-sys
            #:or1k-emit32 #:or1k-assemble #:or1k-load-program
-           #:or1k-insn-cost #:or1k-insn-cost-units))
+           #:or1k-gcc #:or1k-insn-cost #:or1k-insn-cost-units))

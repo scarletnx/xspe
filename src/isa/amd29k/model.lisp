@@ -7,7 +7,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun amd29k-models ()
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'amd29k)))
+    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'amd29k :cpu)))
 
   (defun amd29k-model-isa (m)
     (model-isa-of m (intern (symbol-name m) :isa.amd29k)))

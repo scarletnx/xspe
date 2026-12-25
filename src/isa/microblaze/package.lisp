@@ -31,4 +31,4 @@
            #:mb-execute #:mb-decode #:mb-fetch #:mb-reset-pc
            #:mb-step #:mb-run #:mb-step-sys #:mb-run-sys
            #:mb-emit32 #:mb-assemble #:mb-load-program
-           #:mb-insn-cost #:mb-insn-cost-units))
+           #:microblaze-gcc #:mb-insn-cost #:mb-insn-cost-units))

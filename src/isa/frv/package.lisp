@@ -16,4 +16,4 @@
            #:frv-cr-read #:frv-cr-write #:frv-spr-read #:frv-spr-write
            #:frv-execute #:frv-decode #:frv-fetch #:frv-step #:frv-run
            #:frv-emit32 #:frv-assemble #:frv-load-program
-           #:frv-insn-cost #:frv-insn-cost-units))
+           #:frv-gcc #:frv-insn-cost #:frv-insn-cost-units))

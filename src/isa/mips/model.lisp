@@ -44,7 +44,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mips-models ()
     "the build's MIPS models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'mips)))
+    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'mips :cpu)))
 
   (defun mips-model-isa (m)
     "the ISA symbol of model M (:r3000a -> R3000A), as DEFISA names it"

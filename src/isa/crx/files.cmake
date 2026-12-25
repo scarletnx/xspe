@@ -22,6 +22,7 @@ function(xspe_crx_files var model)
         ${d}/flow.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
+        ${d}/cost.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_crx_files(xspe_crx_model_files ${XSPE_CRX_MODEL})

@@ -29,4 +29,6 @@
    ;; encoding & assembly helpers
    #:csky-encodings #:csky-encode #:csky-asm-word #:csky-asm-hword
    #:csky-load-program #:csky-mem-r8 #:csky-mem-r16 #:csky-mem-r32
-   #:csky-mem-w8 #:csky-mem-w16 #:csky-mem-w32))
+   #:csky-mem-w8 #:csky-mem-w16 #:csky-mem-w32
+   ;; cost model
+   #:csky-gcc #:csky-insn-cost #:csky-insn-cost-units))

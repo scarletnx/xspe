@@ -25,4 +25,4 @@
            #:lm32-execute #:lm32-decode #:lm32-fetch #:lm32-reset-pc
            #:lm32-step #:lm32-run #:lm32-step-sys #:lm32-run-sys
            #:lm32-emit32 #:lm32-assemble #:lm32-load-program
-           #:lm32-insn-cost #:lm32-insn-cost-units))
+           #:lm32-gcc #:lm32-insn-cost #:lm32-insn-cost-units))
