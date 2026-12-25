@@ -359,6 +359,7 @@
   (present-failed-pso-clear)
   nil)
 
+(declaim (notinline present-pair-reset))
 (defun present-open (width height mode)
   (declare (type u32 width height mode))
   (let ((p *present*))
@@ -378,6 +379,7 @@
       (present-dx12-ensure-shaders p)
       (present-reset-upload p)
       (present-gpu-open p)
+      (present-pair-reset)
       0)))
 
 (defun present-close ()
@@ -389,6 +391,7 @@
       (host-newline))
     (when (= (pr-open p) 1)
       (present-gpu-close p)
+      (present-pair-reset)
       (dotimes (i (pr-pipe-count p))
         (unless (= (aref (pr-pipe-handle p) i) 0)
           (host-dx12-release (aref (pr-pipe-handle p) i))
@@ -625,6 +628,22 @@
     (declare (type s32 rc))
     (maybe-prof-present 0)
     rc))
+
+(declaim (notinline present-pair-reset))
+(defun present-pair-reset ()
+  "reset per-machine presenter bridge state on presenter open/close (overridden by machine pairs)"
+  nil)
+
+(defmacro present-gpu-wait ()
+  "drain all in-flight presenter queue work"
+  `(present-wait 1))
+(defmacro present-query-clear () nil)
+(defmacro present-query-room () 0)
+(defmacro present-query-mark () 0)
+(defmacro present-query-mark-read (id)
+  (declare (ignore id))
+  0)
+(defmacro present-query-marks-reset () nil)
 
 (defun present-wait (&optional (site 1))
   "Drain all in-flight presenter queue work (including swapchain creation and present) while preserving any active recording slot."

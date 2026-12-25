@@ -12,4 +12,6 @@ ok second vblank completes follow-up VSYNC flip
 ok failed-start test armed rsx-work-thread = 1
 ok failed lazy start falls back inline and delivers queue/flip/user handlers
 ok failed lazy start falls back inline and delivers LV2 events
+ok threaded report-sync runs on unit 16 outside sched_lock
+ok inline host-mode report-sync releases sched_lock
 [exit 0]

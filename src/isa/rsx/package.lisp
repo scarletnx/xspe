@@ -41,6 +41,8 @@
     #:rsx-rtt-channel #:rsx-depth-texture-format-p #:rsx-rtt-depth-color-bits #:rsx-guest-index
     #:rsx-event #:+rsx-event-clear+ #:+rsx-event-draw+ #:+rsx-event-flip+ #:+rsx-event-sync+ #:+rsx-event-vblank+
     #:+rsx-event-write+ #:+rsx-event-prepare-write+
+    #:+rsx-event-zpass-clear+ #:+rsx-event-zpass-report+ #:+rsx-event-report-sync+
+    #:*rsx-report-addr* #:*rsx-report-handled*
     #:rsx-sync-addr #:rsx-sync-stride #:rsx-sync-row #:rsx-sync-rows
     #:+rsx-running+ #:+rsx-idle+ #:+rsx-spin+ #:+rsx-blocked+ #:+rsx-limit+ #:+rsx-error+
     ;; the vertex program (vp.lisp): two ISAs over one word, the interpreter, assembler/disassembler

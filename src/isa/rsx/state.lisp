@@ -165,9 +165,13 @@
   (render-enabled 1 :type u1)           ; conditional rendering gate (NV4097_SET_RENDER_ENABLE)
   (stream (make-rsx-stream-ctx) :type rsx-stream-ctx)) ; live command-stream resolver bridge (stream.lisp)
 
-(declaim (type u32 *rsx-prog-serial-seq* *rsx-const-serial-seq*))
+(declaim (type u32 *rsx-prog-serial-seq* *rsx-const-serial-seq* *rsx-report-addr*)
+         (type u1 *rsx-report-handled*))
 (defparameter *rsx-prog-serial-seq* 0 "monotonic non-zero serial generator for RSX VP program uploads")
 (defparameter *rsx-const-serial-seq* 0 "monotonic non-zero serial generator for RSX VP constant uploads")
+(defparameter *rsx-report-addr* 0 "transient guest address for +rsx-event-zpass-report+ / +rsx-event-report-sync+ (0 = all)")
+(defparameter *rsx-report-handled* 0 "1 when presenter handled +rsx-event-zpass-report+")
+(define-run-variables *rsx-report-addr* *rsx-report-handled*)
 
 (defun rsx-next-prog-serial ()
   (let ((n (wrap 32 (+ *rsx-prog-serial-seq* 1))))
@@ -267,8 +271,10 @@
            (rsx-texture-formats rsx) 0
            (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0 (rsx-display-hashed rsx) 0
            (rsx-sync-addr rsx) 0 (rsx-sync-stride rsx) 0 (rsx-sync-row rsx) 0 (rsx-sync-rows rsx) 0
-           (rsx-report-zpass rsx) 0 (rsx-report-zcull rsx) 0 (rsx-const-gen rsx) 0
+           (rsx-report-zpass rsx) 0 (rsx-report-zcull rsx) 0
+           (rsx-const-gen rsx) 0
            (rsx-prog-serial rsx) 0 (rsx-const-serial rsx) 0 (rsx-render-enabled rsx) 1)
+     (setq *rsx-report-addr* 0 *rsx-report-handled* 0)
      (rsx-reset-clip rsx)
      (rsx-stream-ctx-reset (rsx-stream rsx))
      nil))
@@ -281,6 +287,9 @@
 (defconstant +rsx-event-vblank+ 5)   ; the display's vblank: a flip it took (RSX-FLIP-LATCH) is done there
 (defconstant +rsx-event-write+ 6)          ; a transfer wrote 2D rect (sync-addr/stride/row/rows) in guest memory
 (defconstant +rsx-event-prepare-write+ 7)  ; a transfer will write 2D rect: flush partially-overlapped dirty surfaces
+(defconstant +rsx-event-zpass-clear+ 8)    ; NV4097_CLEAR_REPORT_VALUE(1): reset presenter's ZPASS pixel counter
+(defconstant +rsx-event-zpass-report+ 9)   ; NV4097_GET_REPORT(type=1): write/queue 16-byte report at report-addr
+(defconstant +rsx-event-report-sync+ 10)   ; consumer reads report-addr (0 = all): flush any pending ZPASS reports
 
 ;; a machine defines it again (src/sys/ps3/present.lisp): no direct calls
 (declaim (notinline rsx-event))

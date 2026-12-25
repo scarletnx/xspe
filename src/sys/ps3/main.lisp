@@ -377,6 +377,7 @@
 
 (defun machine-before-save ()
   (gcm-work-quiesce)
+  (gcm-report-sync-unlocked 0)
   (setq *state-version* ps3-state-version)
   (sys.ps3.lv2::page-fault-open-all))
 (defun machine-before-load ()

@@ -496,6 +496,17 @@
   nil)
 (defhost host-vkp-query-read () u64
   0)
+;; batched occlusion query marks: snapshot current range since clear -> 1-based mark ID (0 if full/unavailable),
+;; read accumulated result after flush+wait, reset all marks
+(defhost host-vkp-query-mark () u32
+  (present-ref-trace "query-mark")
+  0)
+(defhost host-vkp-query-mark-read ((id u32)) u64
+  (declare (ignore id))
+  0)
+(defhost host-vkp-query-marks-reset () nil
+  (present-ref-trace "query-marks-reset")
+  nil)
 ;; stream-out device-local buffers (set 2 bindings 8..11 + dynamic params binding 12)
 (defhost host-vkp-so-buf-make ((bytes u64)) u64
   (declare (ignore bytes))
@@ -523,6 +534,15 @@
 (defmacro present-query-room ()
   "the occlusion queries the frame can still begin, 0 for none"
   `(host-vkp-query-room))
+(defmacro present-query-mark ()
+  "snapshot the occlusion queries since the last clear -> 1-based mark ID, 0 if unavailable or full"
+  `(host-vkp-query-mark))
+(defmacro present-query-mark-read (id)
+  "the samples accumulated for mark ID after flush + wait"
+  `(host-vkp-query-mark-read ,id))
+(defmacro present-query-marks-reset ()
+  "release all batched occlusion query marks"
+  `(host-vkp-query-marks-reset))
 
 ;;; ---- the rasterizers' memory (raster.lisp) ------------------------------------------------------
 ;;; An R16_UINT or R32_UINT image a GPU's own memory is kept in, written by

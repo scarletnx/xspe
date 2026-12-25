@@ -5,6 +5,9 @@
 
 (defparameter *test-self* thread-max)
 (defparameter *test-vb-ev-held* 99)
+(defparameter *test-rs-ev-held* 99)
+(defparameter *test-rs-ev-addr* 0)
+(defparameter *test-rs-ev-count* 0)
 
 (let ((orig-start (symbol-function 'sched::host-sched-start))
       (orig-wait (symbol-function 'sched:host-sched-wait))
@@ -29,6 +32,10 @@
         (lambda (rsx kind)
           (when (= kind +rsx-event-vblank+)
             (setq *test-vb-ev-held* (host-sched-held)))
+          (when (= kind +rsx-event-report-sync+)
+            (setq *test-rs-ev-held* (host-sched-held)
+                  *test-rs-ev-addr* *rsx-report-addr*
+                  *test-rs-ev-count* (+ *test-rs-ev-count* 1)))
           (funcall orig-ev rsx kind)))
 
   (flet ((pump-rsx-unit-16 ()
@@ -266,6 +273,46 @@
                      (guest-ref sys-event data2 (+ ring (* 2 (guest-sizeof sys-event)))))
                (list 0 0 t #x10000 0 3 #x1234
                      (ash rsx-event-flip-base 1) (ash rsx-event-queue-base 1) rsx-event-user-cmd)))
+      (sched-lock-leave))
+
+    ;; 5. ZPASS +rsx-event-report-sync+ runs outside sched_lock on threaded unit 16 and inline host-mode fallback
+    (setf (symbol-function 'sched::host-sched-start) (lambda (who) (declare (ignore who)) 0))
+    ;; 5a. Threaded mode (4-core non-det): cellGcmGetReportDataLocation routes through unit 16 outside sched_lock
+    (setup-4core-host 0)
+    (gcm-unit-prepare)
+    (let ((cpu (make-cpu))
+          (gcm (hle-module "cellGcmSys"))
+          (m #x00200000)
+          (io #x30100000))
+      (sched-lock-enter +sched-lc-unit-sync+)
+      (setq *sched-stop* sched-stop-running)
+      (call cpu gcm (compute-nid "_cellGcmInitBody") (+ m #x700) #x10000 #x100000 io)
+      (setq *test-rs-ev-held* 99 *test-rs-ev-addr* 0 *test-rs-ev-count* 0)
+      (call cpu gcm (compute-nid "cellGcmGetReportDataLocation") 3 cell_gcm_location_local)
+      (check "threaded report-sync runs on unit 16 outside sched_lock"
+             (list *rsx-work-thread* *test-rs-ev-held*
+                   (= *test-rs-ev-addr* (+ *gcm-labels* #x1400 (* 16 3)))
+                   (> *test-rs-ev-count* 0) (host-sched-held))
+             (list 1 0 t t 1))
+      (sched-lock-leave))
+
+    ;; 5b. Inline host-mode fallback (1-core / det): cellGcmGetReport releases sched_lock via rsx-work-inline-locked
+    (setup-4core-host 1)
+    (gcm-unit-prepare)
+    (let ((cpu (make-cpu))
+          (gcm (hle-module "cellGcmSys"))
+          (m #x00200000)
+          (io #x30100000))
+      (sched-lock-enter +sched-lc-unit-sync+)
+      (setq *sched-stop* sched-stop-running)
+      (call cpu gcm (compute-nid "_cellGcmInitBody") (+ m #x700) #x10000 #x100000 io)
+      (setq *test-rs-ev-held* 99 *test-rs-ev-addr* 0 *test-rs-ev-count* 0)
+      (call cpu gcm (compute-nid "cellGcmGetReport") 1 5)
+      (check "inline host-mode report-sync releases sched_lock"
+             (list *rsx-work-thread* *test-rs-ev-held*
+                   (= *test-rs-ev-addr* (+ *gcm-labels* #x1400 (* 16 5)))
+                   (> *test-rs-ev-count* 0) (host-sched-held))
+             (list 0 0 t t 1))
       (sched-lock-leave))
 
     ;; Restore default before returning

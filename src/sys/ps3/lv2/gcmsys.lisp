@@ -133,6 +133,7 @@
 (defconstant +rsx-op-run+ 0)
 (defconstant +rsx-op-vblank+ 1)
 (defconstant +rsx-op-imm-flip+ 2)
+(defconstant +rsx-op-report-sync+ 3)
 
 ;; Reserve unit slots 0..15 for LV2 SPUs (spu-max = 16); RSX occupies slot 16 via generic :STREAM unit machinery.
 ;; Enabled by default on >= 2-thread non-deterministic hosts via CORE:CONCPLAN (#5381); inline on 1-core / --deterministic.
@@ -556,8 +557,19 @@
   "Synchronous RSX FIFO drain (deterministic / 1-core inline path)."
   (if (= *gcm-control* 0)
       +rsx-idle+
-      (let ((flips (rsx-flips *gcm-rsx*)) (before (rsx-status *gcm-rsx*)))
+      (let ((flips (rsx-flips *gcm-rsx*)) (before (rsx-status *gcm-rsx*)) (cmds (rsx-commands *gcm-rsx*)))
         (rsx-run *gcm-rsx* gcm-service-budget)
+        (when (= (rsx-commands *gcm-rsx*) cmds)
+          (build-case
+            (:threads-host
+             (if (and (sched-host-mode-p) (= *sched-conc-deterministic* 0) (= (host-sched-held) 1))
+                 (rsx-work-inline-locked +rsx-op-report-sync+ 0)
+                 (progn
+                   (setq *rsx-report-addr* 0)
+                   (rsx-event *gcm-rsx* +rsx-event-report-sync+))))
+            (t
+             (setq *rsx-report-addr* 0)
+             (rsx-event *gcm-rsx* +rsx-event-report-sync+))))
         (when (and (= (rsx-status *gcm-rsx*) +rsx-error+) (/= before +rsx-error+))
           (lib:say 0 "rsx: the command at GET cannot run, and nothing after it does: no such command, a GET that is not "
                    "mapped, or a label whose memory was never named (method 0060h or 01A4h names it). A console may hang here")
@@ -587,6 +599,9 @@
          (cmds0 (rsx-commands r)))
     (declare (type (unsigned-byte 64) flips cmds0) (type (unsigned-byte 8) before))
     (rsx-run r budget)
+    (when (= cmds0 (rsx-commands r))
+      (setq *rsx-report-addr* 0)
+      (rsx-event r +rsx-event-report-sync+))
     (let* ((new-err (and (= (rsx-status r) +rsx-error+) (/= before +rsx-error+)))
            (lost (and (/= *rsx-lost-object* 0) (/= *rsx-lost-object* #xFFFFFFFF)))
            (flipped (/= flips (rsx-flips r)))
@@ -682,7 +697,10 @@
                (rsx-lv2-on-flip now id)))
            (rsx-lv2-drain-events)
            (plat-handlers)
-           0)))))
+           0)))
+      ((= op +rsx-op-report-sync+)
+       (setq *rsx-report-addr* (ldb (byte 32 0) arg1))
+       (rsx-event *gcm-rsx* +rsx-event-report-sync+))))
   nil)
 
 (define-unit-runs :prefix rsx-units-)
@@ -1114,27 +1132,74 @@
   (:returns u32)
   (gcm-report-address index cell_gcm_location_local))
 
+(defun gcm-report-sync-unlocked (addr)
+  "Resolve any pending GPU ZPASS report overlapping ADDR (0 = all) when sched_lock is NOT held
+   (e.g. MACHINE-BEFORE-SAVE between runs)."
+  (declare (type (unsigned-byte 32) addr))
+  (build-case
+    (:threads-host
+     (if (rsx-work-threaded-p)
+         (progn
+           (rsx-work-enqueue +rsx-op-report-sync+ addr)
+           (rsx-work-sync))
+         (progn
+           (setq *rsx-report-addr* addr)
+           (rsx-event *gcm-rsx* +rsx-event-report-sync+))))
+    (t
+     (setq *rsx-report-addr* addr)
+     (rsx-event *gcm-rsx* +rsx-event-report-sync+)))
+  nil)
+
+(defun gcm-sync-report-at (addr)
+  "Drain RSX FIFO and resolve any pending GPU ZPASS report at ADDR outside sched_lock -> ADDR."
+  (declare (type (unsigned-byte 32) addr))
+  (build-case
+    (:threads-host
+     (cond
+       ((rsx-work-threaded-p)
+        (when (and (/= *gcm-control* 0)
+                   (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4)))
+                   (not (gcm-rsx-tail-is-run-p)))
+          (rsx-work-enqueue-locked +rsx-op-run+ gcm-service-budget))
+        (unless (= addr 0)
+          (rsx-work-enqueue-locked +rsx-op-report-sync+ addr))
+        (rsx-work-sync-locked))
+       ((sched-host-mode-p)
+        (when (and (/= *gcm-control* 0)
+                   (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4))))
+          (gcm-service-inline))
+        (unless (= addr 0)
+          (rsx-work-inline-locked +rsx-op-report-sync+ addr)))
+       (t
+        (gcm-service-inline)
+        (unless (= addr 0)
+          (without-lock (machine)
+            (setq *rsx-report-addr* addr)
+            (rsx-event *gcm-rsx* +rsx-event-report-sync+))))))
+    (t
+     (gcm-service-inline)
+     (unless (= addr 0)
+       (setq *rsx-report-addr* addr)
+       (rsx-event *gcm-rsx* +rsx-event-report-sync+))))
+  addr)
+
 (defhle "cellGcmSys" "cellGcmGetReportDataLocation" ((index u32) (location u32))
   (:returns u32)
-  (gcm-service)
-  (mem-read 32 (+ (gcm-report-address index location) 8)))
+  (mem-read 32 (+ (gcm-sync-report-at (gcm-report-address index location)) 8)))
 
 (defhle "cellGcmSys" "cellGcmGetReport" ((type u32) (index u32))
   (:returns u32)
-  (gcm-service)
   (if (or (< type 1) (> type 5))
-      #xFFFFFFFF
-      (mem-read 32 (+ (gcm-report-address index cell_gcm_location_local) 8))))
+      (progn (gcm-service) #xFFFFFFFF)
+      (mem-read 32 (+ (gcm-sync-report-at (gcm-report-address index cell_gcm_location_local)) 8))))
 
 (defhle "cellGcmSys" "cellGcmGetTimeStamp" ((index u32))
   (:returns u64)
-  (gcm-service)
-  (mem-read 64 (gcm-report-address index cell_gcm_location_local)))
+  (mem-read 64 (gcm-sync-report-at (gcm-report-address index cell_gcm_location_local))))
 
 (defhle "cellGcmSys" "cellGcmGetTimeStampLocation" ((index u32) (location u32))
   (:returns u64)
-  (gcm-service)
-  (mem-read 64 (gcm-report-address index location)))
+  (mem-read 64 (gcm-sync-report-at (gcm-report-address index location))))
 
 ;;; ---- the IO map ----------------------------------------------------------------------------------
 

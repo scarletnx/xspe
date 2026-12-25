@@ -73,6 +73,11 @@
           (i915-drm-close d)
           0))))
 
+(declaim (notinline present-pair-summary present-i9-raster-close present-sw-zpass-reset))
+(defun present-sw-zpass-reset ()
+  "reset software rasterizer ZPASS occlusion query state on presenter open/close (defined in swraster.lisp)"
+  nil)
+
 (defun present-open (width height mode)
   "the platform's screen: MODE 0 a window if there is a display, 1 a window, 2 offscreen -> 0, or negative"
   (declare (type u32 width height mode))
@@ -84,6 +89,7 @@
       (return-from present-open r)))
   (setq *i9-open* 1 *i9-screen* 1 *i9-frames* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0)
+  (present-sw-zpass-reset)
   (setq *i9-gpu* (i9-gpu-open))
   0)
 
@@ -221,7 +227,6 @@
         ((= (host-scr-dump path) 0) 0)
         (t -2)))
 
-(declaim (notinline present-pair-summary present-i9-raster-close))
 (defun present-pair-summary ()
   "the machine's pair summary, overridden by the machine when it has one"
   nil)
@@ -234,6 +239,7 @@
   (when (= *i9-open* 1)
     (present-i9-raster-close)
     (present-i9-status)
+    (present-sw-zpass-reset)
     (present-pair-summary)
     (i915-drm-close *i9*)
     (when (= *i9-screen* 1) (host-scr-close))

@@ -1,0 +1,44 @@
+ok    rsx draws (1 skipped by SET_RENDER_ENABLE): 8
+ok    local report 0 value: 64
+ok    local report 0 pad: 0
+ok    local report 0 time monotonic: T
+ok    local report 1 value: 0
+ok    local report 1 pad: 0
+ok    local report 1 time monotonic: T
+ok    local report 2 value: 32
+ok    local report 2 pad: 0
+ok    local report 2 time monotonic: T
+ok    local report 3 value: 96
+ok    local report 3 pad: 0
+ok    local report 3 time monotonic: T
+ok    local report 4 value: 0
+ok    local report 4 pad: 0
+ok    local report 4 time monotonic: T
+ok    local report 5 value: 0
+ok    local report 5 pad: 0
+ok    local report 5 time monotonic: T
+ok    local report 6 value: 64
+ok    local report 6 pad: 0
+ok    local report 6 time monotonic: T
+ok    nv0039 copy 0 time matches: T
+ok    nv0039 copy 0 value matches: 64
+ok    nv0039 copy 0 pad: 0
+ok    nv0039 copy 1 time matches: T
+ok    nv0039 copy 1 value matches: 0
+ok    nv0039 copy 1 pad: 0
+ok    nv0039 copy 2 time matches: T
+ok    nv0039 copy 2 value matches: 32
+ok    nv0039 copy 2 pad: 0
+ok    nv0039 copy 3 time matches: T
+ok    nv0039 copy 3 value matches: 96
+ok    nv0039 copy 3 pad: 0
+ok    nv0039 copy 4 time matches: T
+ok    nv0039 copy 4 value matches: 0
+ok    nv0039 copy 4 pad: 0
+ok    clear/skipped-cond (4,4): 204080FF
+ok    occluder (16,16): FF0000FF
+ok    passed-cond (28,28): 00FF00FF
+present: sw: draws 8, skipped 0, clears 2, triangles 16, fragments 704, flips 1, written back 1
+present: RSX on the CPU: flips 1, shown from guest memory 0
+0 wrong
+[exit 0]

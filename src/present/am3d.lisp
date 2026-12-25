@@ -2237,7 +2237,8 @@
             (setf (aref *am3d-sf-gpu* slot) 0)))
         (progn
           (when (= (aref *am3d-zf-sclear* slot) 1)
-            (am3d-flush-stencil-clear slot))
+            (am3d-flush-stencil-clear slot)
+            (setf (aref *am3d-zf-cpu-dirty* slot) 1))
           (when (= (aref *am3d-zf-zclear* slot) 1)
             (am3d-flush-pending-clears 0 +sw-surfaces+ 1 slot))
           (when (= (aref *am3d-zf-gpu* slot) 1)
@@ -2245,11 +2246,15 @@
             (am3d-flush)
             (when (and (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 1))
               (am3d-download-depth slot))
-            (setf (aref *am3d-zf-gpu* slot) 0))
+            (setf (aref *am3d-zf-gpu* slot) 0
+                  (aref *am3d-zf-cpu-dirty* slot) 1))
           (when (= (aref *am3d-zf-sgpu* slot) 1)
             (when (and (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 1))
               (am3d-download-stencil slot))
-            (setf (aref *am3d-zf-sgpu* slot) 0)))))
+            (setf (aref *am3d-zf-sgpu* slot) 0
+                  (aref *am3d-zf-cpu-dirty* slot) 1))
+          (when (and (= *sw-zpass-on* 1) (or (= *sw-depth-write* 1) (= *sw-stencil-test* 1)))
+            (setf (aref *am3d-zf-cpu-dirty* slot) 1)))))
   nil)
 
 (defun present-sw-gpu-sync ()

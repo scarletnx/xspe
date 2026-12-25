@@ -209,6 +209,7 @@ struct target {
 			   picture made from its rules one a program, 32 at most: pixelpicture.lisp) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
 #define QUERY_POOL_CAP 8192 /* occlusion queries per frame-in-flight slot */
+#define QUERY_MARK_CAP 256u /* batched occlusion-query marks pending readback */
 #define RT_POOL_CAP 256u /* recyclable render target + texture count cap */
 #define RT_POOL_MAX_BYTES (512ULL << 20) /* 512 MiB device-memory cap for recyclable render targets + textures */
 #define PIPE_CACHE_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted VkPipelineCache blobs */
@@ -476,6 +477,12 @@ static struct {
 	uint64_t q_gen;
 	uint64_t q_accum;
 	uint32_t q_active;
+	struct {
+		uint64_t accum;
+		uint32_t begin[FRAMES_IN_FLIGHT];
+		uint32_t end[FRAMES_IN_FLIGHT];
+	} q_marks[QUERY_MARK_CAP];
+	uint32_t q_mark_n;
 	/* transform feedback / stream-out (set 2: bindings 8..11 SO buffers, binding 12 dynamic params) */
 	int so_vertex_stores;
 	VkDescriptorSetLayout so_layout;
@@ -1360,30 +1367,58 @@ static void hash_push(uint64_t h)
 }
 
 /* slot S's fence was waited for: what its frame freed, occlusion query results, and the hash of the picture it copied */
-static void slot_done(uint32_t s)
+static void slot_done(uint32_t s, int submit_ok)
 {
 	drain_retire(s);
 	if (P.qpool[s] && P.q_used[s] > 0) {
-		if (P.q_slot_gen[s] == P.q_gen && P.q_base[s] < P.q_used[s]) {
-			uint32_t off = P.q_base[s];
-			uint32_t rem = P.q_used[s] - off;
-			uint64_t vals[256];
-			int got = 0;
-			while (rem > 0) {
-				uint32_t chunk = rem > 256u ? 256u : rem;
-				if (vkGetQueryPoolResults(P.dev, P.qpool[s], off, chunk,
-							  (size_t)chunk * sizeof(uint64_t), vals, sizeof(uint64_t),
-							  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
-					uint32_t k;
-					for (k = 0; k < chunk; k++)
-						P.q_accum += vals[k];
-					got = 1;
-				}
-				off += chunk;
-				rem -= chunk;
+		uint32_t j;
+		if (submit_ok) {
+			uint32_t min_off = P.q_used[s];
+			int need_accum = (P.q_slot_gen[s] == P.q_gen && P.q_base[s] < P.q_used[s]);
+			if (need_accum && P.q_base[s] < min_off)
+				min_off = P.q_base[s];
+			for (j = 0; j < P.q_mark_n; j++) {
+				if (P.q_marks[j].begin[s] < P.q_marks[j].end[s] && P.q_marks[j].begin[s] < min_off)
+					min_off = P.q_marks[j].begin[s];
 			}
-			if (got)
-				VKP_STATE_SYNC();
+			if (min_off < P.q_used[s]) {
+				uint32_t off = min_off;
+				uint32_t rem = P.q_used[s] - off;
+				uint64_t vals[256];
+				int got = 0;
+				while (rem > 0) {
+					uint32_t chunk = rem > 256u ? 256u : rem;
+					if (vkGetQueryPoolResults(P.dev, P.qpool[s], off, chunk,
+								  (size_t)chunk * sizeof(uint64_t), vals, sizeof(uint64_t),
+								  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
+						uint32_t k;
+						if (need_accum && P.q_base[s] < off + chunk) {
+							uint32_t lo = P.q_base[s] > off ? P.q_base[s] - off : 0u;
+							for (k = lo; k < chunk; k++)
+								P.q_accum += vals[k];
+							got = 1;
+						}
+						for (j = 0; j < P.q_mark_n; j++) {
+							uint32_t mb = P.q_marks[j].begin[s];
+							uint32_t me = P.q_marks[j].end[s];
+							if (mb < me && mb < off + chunk && me > off) {
+								uint32_t lo = mb > off ? mb - off : 0u;
+								uint32_t hi = me < off + chunk ? me - off : chunk;
+								for (k = lo; k < hi; k++)
+									P.q_marks[j].accum += vals[k];
+							}
+						}
+					}
+					off += chunk;
+					rem -= chunk;
+				}
+				if (got)
+					VKP_STATE_SYNC();
+			}
+		}
+		for (j = 0; j < P.q_mark_n; j++) {
+			P.q_marks[j].begin[s] = 0;
+			P.q_marks[j].end[s] = 0;
 		}
 		P.q_used[s] = 0;
 		P.q_base[s] = 0;
@@ -4092,7 +4127,7 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 				vkResetFences(P.dev, 1, &P.fence[s]);
 			}
 			P.submitted[s] = 0;
-			slot_done(s);
+			slot_done(s, submit_ok);
 		}
 	}
 	/* a picture copied in a frame whose submission failed: its hash 0, so the others keep their places */
@@ -4124,6 +4159,11 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	prog_bound_valid = 0;
 	if (P.qpool[s]) {
 		if (P.q_used[s] > 0) {
+			uint32_t j;
+			for (j = 0; j < P.q_mark_n; j++) {
+				P.q_marks[j].begin[s] = 0;
+				P.q_marks[j].end[s] = 0;
+			}
 			P.q_used[s] = 0;
 			P.q_base[s] = 0;
 			P.q_dirty[s] = 1;
@@ -6336,12 +6376,13 @@ void CTIL_N(host_vkp_wait)(void)
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		uint32_t s = (P.slot + i) % FRAMES_IN_FLIGHT;
 		if (P.submitted[s]) {
-			if (vkp_wait_slot_submit(s)) {
+			int submit_ok = vkp_wait_slot_submit(s);
+			if (submit_ok) {
 				vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
 				vkResetFences(P.dev, 1, &P.fence[s]);
 			}
 			P.submitted[s] = 0;
-			slot_done(s);
+			slot_done(s, submit_ok);
 		}
 	}
 	if (!P.recording) {
@@ -6362,12 +6403,13 @@ void CTIL_N(host_vkp_wait_last)(void)
 		return;
 	other = (P.in_flight > 1u) ? (s ^ 1u) : s;
 	if (other != s && P.submitted[other] && P.hash_px[other] && P.hash_px[s]) {
-		if (vkp_wait_slot_submit(other)) {
+		int submit_ok = vkp_wait_slot_submit(other);
+		if (submit_ok) {
 			vkWaitForFences(P.dev, 1, &P.fence[other], VK_TRUE, UINT64_MAX);
 			vkResetFences(P.dev, 1, &P.fence[other]);
 		}
 		P.submitted[other] = 0;
-		slot_done(other);
+		slot_done(other, submit_ok);
 	}
 	{
 		int submit_ok = vkp_wait_slot_submit(s);
@@ -6377,7 +6419,7 @@ void CTIL_N(host_vkp_wait_last)(void)
 				vkResetFences(P.dev, 1, &P.fence[s]);
 			}
 			P.submitted[s] = 0;
-			slot_done(s);
+			slot_done(s, submit_ok);
 		}
 	}
 }
@@ -7461,9 +7503,9 @@ uint32_t CTIL_N(host_vkp_query_begin)(void)
 	uint32_t s = P.slot;
 	if (!P.open || !P.recording || !P.qpool[s] || P.q_active || P.q_used[s] >= QUERY_POOL_CAP)
 		return 0;
-	if (P.q_used[s] == 0) {
+	if (P.q_used[s] == 0 || P.q_slot_gen[s] != P.q_gen) {
 		P.q_slot_gen[s] = P.q_gen;
-		P.q_base[s] = 0;
+		P.q_base[s] = P.q_used[s];
 	}
 	vkCmdBeginQuery(P.cb[s], P.qpool[s], P.q_used[s],
 			P.occ_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
@@ -7506,6 +7548,37 @@ uint64_t CTIL_N(host_vkp_query_read)(void)
 	return P.q_accum;
 }
 #endif
+
+uint32_t CTIL_N(host_vkp_query_mark)(void)
+{
+	uint32_t id, k;
+	if (!P.open || !P.qpool[P.slot] || P.q_mark_n >= QUERY_MARK_CAP)
+		return 0;
+	id = P.q_mark_n++;
+	P.q_marks[id].accum = P.q_accum;
+	for (k = 0; k < FRAMES_IN_FLIGHT; k++) {
+		if (P.q_slot_gen[k] == P.q_gen && P.q_base[k] < P.q_used[k]) {
+			P.q_marks[id].begin[k] = P.q_base[k];
+			P.q_marks[id].end[k] = P.q_used[k];
+		} else {
+			P.q_marks[id].begin[k] = 0;
+			P.q_marks[id].end[k] = 0;
+		}
+	}
+	return id + 1u;
+}
+
+uint64_t CTIL_N(host_vkp_query_mark_read)(uint32_t id)
+{
+	if (id == 0 || id > P.q_mark_n)
+		return 0;
+	return P.q_marks[id - 1u].accum;
+}
+
+void CTIL_N(host_vkp_query_marks_reset)(void)
+{
+	P.q_mark_n = 0;
+}
 
 uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes)
 {
