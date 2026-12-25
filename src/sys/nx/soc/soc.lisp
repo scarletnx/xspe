@@ -243,7 +243,7 @@
 (defparameter *ctr-ticks-us* 0)         ; CTR-TICKS of *CTR-US*
 (defparameter *soc-ctr-gen* 0)          ; changes whenever soc-counter may change
 (declaim (type u8 *soc-wait-hint*))
-(defparameter *soc-touch-gen* 0)         ; changes when a device register or SoC control changes
+(defparameter *soc-touch-gen* 0)         ; changes when a device register or SoC control changes, not memory
 (defparameter *soc-halt-gen* 0)          ; changes when BPMP halt/LIC COP lines/ADSP CAR/PMC/FLOW change
 (defparameter *soc-wait-hint* 0)         ; 1 when a declared quiet register was read outside a proof
 
@@ -1824,10 +1824,16 @@
 (defparameter *soc-ring* (make-array 192 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *soc-ring-n* 0)
 
+(declaim (inline soc-device-p))
+(defun soc-device-p (pa)
+  "true for the devices' space, 5000_0000h-7FFF_FFFFh less TZRAM: below are the boot ROM and IRAM, above DRAM"
+  (declare (type u64 pa))
+  (and (>= pa #x50000000) (< pa #x80000000)
+       (not (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+))))))
+
 (defun soc-note (pa v w)
   (declare (type u64 pa) (type u32 v w))
-  (unless (or (< pa #x50000000) (>= pa #x80000000) (= pa #x60005010)
-              (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+))))
+  (when (and (soc-device-p pa) (/= pa #x60005010))
     (let ((last (* 3 (logand (- *soc-ring-n* 1) 63))))
       (unless (and (> *soc-ring-n* 0) (= (aref *soc-ring* last) (wrap 32 pa))
                    (= (aref *soc-ring* (+ last 1)) v) (= (aref *soc-ring* (+ last 2)) w))
@@ -2386,9 +2392,9 @@
 
 (defun soc-read32-at (pa)
   (declare (type u64 pa))
-  (unless (or (< pa #x50000000) (>= pa #x80000000))
+  (when (and (>= pa #x50000000) (< pa #x80000000))
     (setq *soc-last-read* pa)
-    (unless (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+)))
+    (when (soc-device-p pa)
       (if (= *wait-proving* 1)
           (soc-wait-quiet (wrap 32 pa))
           (when (or (= pa #x60005010) (= pa #x7000E010) (= pa #x700B0030) (= pa #x50040048))
@@ -2400,7 +2406,10 @@
   (declare (type u64 pa) (type u32 v mask))
   (when (= *wait-proving* 1) (setq *wait-broken* 1))
   (soc-note pa v 1)
-  (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
+  ;; a store to memory changes no register: a core that waits looks at none of it, and the one whose
+  ;; exclusive it clears is woken by its event, which the CCPLEX's snoop sets and counts here itself
+  (when (soc-device-p pa)
+    (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
   (soc-bus-write32 pa v mask)
   nil)
 

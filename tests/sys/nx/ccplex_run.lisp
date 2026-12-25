@@ -149,6 +149,11 @@
   '(#xD53800A0 #x12000401 #x52B00404 #x340000C1 #x91000442 #x91000442 #xB9000081 #x91000442 #x17FFFFFF
     #x885F7C83 #xD503205F #x17FFFFFC))
 
+;; core 0: stores to DRAM again and again; the others: WFI
+(defparameter *prog-stores*
+  '(#xD53800A0 #x12000401 #x35000081 #x52B00404 #xB9000081 #x17FFFFFF #xD503207F #x17FFFFFF))
+
+(compare "stores to DRAM, three asleep" *prog-stores* #xF 8)
 (compare "SEV of core 0 to three in WFE" *prog-sev* #xF 7)
 (compare "SEV of core 3 to three in WFE" *prog-sev3* #xF 8)
 (compare "a timer that the core itself starts" *prog-timer* 1 5)
@@ -192,6 +197,16 @@
   (dotimes (i 3) (ccplex-step))
   (setq *ccplex-on* 0)
   (check "none while a core at work is not started" (ccplex-awake) 0)
+  ;; a store to memory is no change of a register: the sleepers stay out of it
+  (setup *prog-stores* #xF)
+  (dotimes (i 8) (ccplex-step))
+  (setq *run-turns* 0)
+  (check "32 steps of a core that stores to DRAM, three asleep" (ccplex-run 32) 32)
+  (check "only the first asks the sleepers" *run-turns* 4)
+  (check "stores that change the touch number: boot ROM, IRAM, a device, below, in and above TZRAM, a device, DRAM"
+         (loop for pa in '(#x0 #x4003FFFC #x50000000 #x7C00FFFC #x7C010000 #x7C01FFFC #x7C020000 #x7FFFFFFC #x80000000)
+               collect (let ((touch *soc-touch-gen*)) (w32 pa 0) (- *soc-touch-gen* touch)))
+         '(0 0 1 1 0 0 1 1 0))
   (let ((touch *soc-touch-gen*))
     (soc-halt-bump)
     (check "a bump of the halt number is one of the touch number" (- *soc-touch-gen* touch) 1)))

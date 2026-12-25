@@ -1,3 +1,4 @@
+ok stores to DRAM, three asleep: as single steps from every start
 ok SEV of core 0 to three in WFE: as single steps from every start
 ok SEV of core 3 to three in WFE: as single steps from every start
 ok a timer that the core itself starts: as single steps from every start
@@ -33,6 +34,9 @@ ok none before the cores are started
 ok all four after two steps
 ok none once the counter moved
 ok none while a core at work is not started
+ok 32 steps of a core that stores to DRAM, three asleep
+ok only the first asks the sleepers
+ok stores that change the touch number: boot ROM, IRAM, a device, below, in and above TZRAM, a device, DRAM
 ok a bump of the halt number is one of the touch number
 nx_ccplex_run: all passed
 [exit 0]
