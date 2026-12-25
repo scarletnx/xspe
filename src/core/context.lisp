@@ -77,19 +77,32 @@
             (t :twos-complement))))
 
   (defun solver-infer-isa-facts (isa-name)
-    "Extract ISA semantics facts directly from DEFISA and DEFREGS declarations."
+    "Extract ISA semantics facts directly from DEFISA, DEFREGS, and DEFCONTROL declarations."
     (let ((info (and isa-name (boundp '*isas*) (solver-lookup-alist-or-table isa-name *isas*))))
       (if (null info)
           nil
           (let* ((wb (isa-word-bits info))
                  (width (isa-width info))
+                 (st (isa-state info))
+                 (ctrl (when (fboundp 'find-control)
+                         (or (ignore-errors (funcall 'find-control (isa-name info) nil))
+                             (and st (ignore-errors (funcall 'find-control st nil))))))
+                 (ctrl-ib (and ctrl (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes)))
                  (fixed-bytes (or (isa-fixed-bytes info)
+                                  ctrl-ib
                                   (and (null (isa-word info)) (null (isa-encoder info))
                                        (>= width 8) (zerop (mod width 8))
                                        (floor width 8))))
-                 (gpr-width (when (and (fboundp 'find-regs) (fboundp 'rf-width))
+                 (rfs (cond
+                        ((fboundp 'find-regs)
+                         (or (and st (ignore-errors (funcall 'find-regs st nil)))
+                             (ignore-errors (funcall 'find-regs (isa-name info) nil))))
+                        ((fboundp 'regs-files)
+                         (or (and st (ignore-errors (funcall 'regs-files st)))
+                             (ignore-errors (funcall 'regs-files (isa-name info)))))
+                        (t nil)))
+                 (gpr-width (when (and rfs (fboundp 'rf-width))
                               (let* ((iname (isa-name info))
-                                     (rfs (funcall 'find-regs iname nil))
                                      (gpr (or (and (fboundp 'rf-role)
                                                    (find :gpr rfs :key (lambda (f) (funcall 'rf-role f))))
                                               (first rfs)))
@@ -111,7 +124,13 @@
                                                   resolved
                                                   (and (fboundp 'rf-storage) (funcall 'rf-storage gpr)))))))
                                 (and (integerp raw) (> raw 0) raw))))
-                 (has-delay nil)
+                 (has-flag-reg (and rfs
+                                    (some (lambda (f)
+                                            (or (and (fboundp 'rf-role) (eq (funcall 'rf-role f) :flags))
+                                                (and (fboundp 'rf-fields) (not (null (funcall 'rf-fields f))))))
+                                          rfs)))
+                 (has-delay (and ctrl (not (null (getf ctrl :nnpc)))))
+                 (has-load-delay (and ctrl (not (null (getf ctrl :load-delay)))))
                  (has-flags nil)
                  (insn-count (length (isa-insns info))))
             (dolist (insn (isa-insns info))
@@ -137,6 +156,8 @@
                   :variable-length (null fixed-bytes)
                   :insn-count insn-count
                   :has-delay-slot has-delay
+                  :has-load-delay has-load-delay
+                  :has-flags (or has-flags has-flag-reg)
                   :has-carry-flags has-flags
                   :number-rep (solver-infer-number-rep info))))))
 
@@ -202,6 +223,7 @@
                   :unwind-kind (getf info :unwind)
                   :object-model-kind (getf omodel :kind)
                   :reloc-kind (getf elf-r :rel-kind)
+                  :patch-bytes (getf elf-r :patch-bytes)
                   :elf-machine (getf elf-r :machine))))))
 
   (defun solver-infer-tls-facts (tls-name)
@@ -359,7 +381,13 @@
            (isa-facts (solver-infer-isa-facts resolved-isa))
            (tls-facts (solver-infer-tls-facts tls))
            (os-facts (solver-infer-os-facts os abi))
-           (cost-facts (solver-infer-cost-facts resolved-isa cost-model))
+           (cost-facts0 (solver-infer-cost-facts resolved-isa cost-model))
+           (abi-isa (getf abi-facts :abi-isa))
+           (cost-facts (if (and (null cost-model) abi-isa
+                                (or (null cost-facts0)
+                                    (eq (getf cost-facts0 :cost-model-isa) :generic)))
+                           (or (solver-infer-cost-facts abi-isa nil) cost-facts0)
+                           cost-facts0))
            (merged nil))
       (labels ((put-plist (pl)
                  (loop for (k v) on pl by #'cddr

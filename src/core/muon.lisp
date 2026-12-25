@@ -635,114 +635,268 @@
             :grad-norm last-gnorm
             :converged converged)))
 
+  (defun muon-resolve-context (context &key isa abi os tls cost-model)
+    "Resolve ahead-of-time solver context plist from CONTEXT and/or explicit
+     :ISA, :ABI, :OS, :TLS, :COST-MODEL keys via CORE:DERIVE-SOLVER-CONTEXT."
+    (if (fboundp 'adamw-resolve-context)
+        (funcall 'adamw-resolve-context context
+                 :isa isa :abi abi :os os :tls tls :cost-model cost-model)
+        (cond ((and (null context) (not (or isa abi os tls cost-model))) nil)
+              ((and (fboundp 'derive-solver-context) (or isa abi os tls cost-model))
+               (funcall 'derive-solver-context :isa isa :abi abi :os os :tls tls
+                        :cost-model cost-model :extra context))
+              (t context))))
+
+  (defun muon-context-feature-vec (ctx &optional (keys t))
+    "Extract a double-float feature vector and matching key list from solver context CTX
+     via CORE:SOLVER-CONTEXT-NUMERIC-FEATURES / CORE:SOLVER-CONTEXT-FACT."
+    (if (fboundp 'adamw-context-feature-vec)
+        (funcall 'adamw-context-feature-vec ctx keys)
+        (values (make-array 0 :element-type 'double-float :initial-element 0.0d0) nil)))
+
+  (defun muon-context-prior-matrix (ctx rows cols &key prior-matrix prior-keys prior-map)
+    "Build a ROWS x COLS prior matrix and boolean mask from PRIOR-MATRIX or PRIOR-KEYS
+     resolved against solver context CTX. PRIOR-KEYS may be a flat sequence of length
+     ROWS*COLS or a sequence of ROWS row-sequences of length COLS (NIL leaves an entry unanchored).
+     Returns (values pmat pmask any-p)."
+    (let* ((n (* rows cols))
+           (pmat (muon-mat-make rows cols 0.0d0))
+           (pmask (make-array n :initial-element nil))
+           (any-p nil))
+      (cond
+        (prior-matrix
+         (let ((src (muon-mat-copy prior-matrix)))
+           (dotimes (i (min n (length src)))
+             (setf (aref pmat i) (aref src i)
+                   (aref pmask i) t
+                   any-p t))))
+        ((and ctx prior-keys)
+         (let ((nested-p (and (= (length prior-keys) rows)
+                              (> rows 0)
+                              (or (listp (elt prior-keys 0)) (vectorp (elt prior-keys 0))))))
+           (if nested-p
+               (dotimes (i rows)
+                 (let ((row (elt prior-keys i)))
+                   (dotimes (j (min cols (length row)))
+                     (let* ((k (elt row j))
+                            (v (cond ((numberp k) (float k 1.0d0))
+                                     ((and k (fboundp 'adamw-context-term-prior))
+                                      (funcall 'adamw-context-term-prior ctx k prior-map))
+                                     (t nil))))
+                       (when v
+                         (setf (aref pmat (+ (* i cols) j)) v
+                               (aref pmask (+ (* i cols) j)) t
+                               any-p t))))))
+               (dotimes (idx (min n (length prior-keys)))
+                 (let* ((k (elt prior-keys idx))
+                        (v (cond ((numberp k) (float k 1.0d0))
+                                 ((and k (fboundp 'adamw-context-term-prior))
+                                  (funcall 'adamw-context-term-prior ctx k prior-map))
+                                 (t nil))))
+                   (when v
+                     (setf (aref pmat idx) v
+                           (aref pmask idx) t
+                           any-p t))))))))
+      (values pmat pmask any-p)))
+
+  (defun muon-append-ctx-rows (rows ctx-fvec)
+    "Return a copy of row array ROWS with double-float vector CTX-FVEC appended to each row."
+    (let* ((n (length rows))
+           (cf-len (length ctx-fvec))
+           (out (make-array n)))
+      (dotimes (k n out)
+        (let* ((src (aref rows k))
+               (slen (length src))
+               (aug (make-array (+ slen cf-len) :element-type 'double-float :initial-element 0.0d0)))
+          (dotimes (j slen) (setf (aref aug j) (aref src j)))
+          (dotimes (j cf-len) (setf (aref aug (+ slen j)) (aref ctx-fvec j)))
+          (setf (aref out k) aug)))))
+
   (defun muon-fit-linear-op (xs ys &key (lr 0.08d0) (steps 1500) (momentum 0.90d0)
                                         (nesterov t) (wd 0.0d0) (schedule :cosine)
-                                        (min-lr 1.0d-4) (ns-steps 5) (polish 0))
+                                        (min-lr 1.0d-4) (ns-steps 5) (polish 0)
+                                        context isa abi os tls cost-model
+                                        context-features prior-keys prior-matrix
+                                        prior-map (prior-strength 0.0d0) init-weights)
     "Fit multi-output linear operator Y_k ~ W X_k (W is D_out x D_in) using Muon.
      XS is a sequence of N input vectors (length D_in), YS is a sequence of N target vectors (length D_out).
-     Returns (:weights :rows :cols :mse :max-err :steps)."
-    (let* ((n (length xs))
-           (xrows (let ((arr (make-array n)))
-                    (dotimes (i n arr) (setf (aref arr i) (adamw-to-f64-vec (elt xs i))))))
+     Optional CONTEXT (or :ISA/:ABI/:OS/:TLS/:COST-MODEL via CORE:DERIVE-SOLVER-CONTEXT) supports:
+       - :CONTEXT-FEATURES (T or list of fact keys) to append contextual numeric features to X_k;
+       - :PRIOR-KEYS / :PRIOR-MATRIX to warm-start W and, when :PRIOR-STRENGTH > 0, apply L2 prior
+         regularization 0.5*prior-strength*(W_ij - P_ij)^2.
+     Returns (:weights :rows :cols :mse :max-err :steps ...)."
+    (let* ((ctx (muon-resolve-context context :isa isa :abi abi :os os
+                                      :tls tls :cost-model cost-model))
+           (n (length xs))
+           (xrows0 (let ((arr (make-array n)))
+                     (dotimes (i n arr) (setf (aref arr i) (adamw-to-f64-vec (elt xs i))))))
            (yrows (let ((arr (make-array n)))
                     (dotimes (i n arr) (setf (aref arr i) (adamw-to-f64-vec (elt ys i))))))
-           (din (length (aref xrows 0)))
-           (dout (length (aref yrows 0)))
-           (inv-n (/ 1.0d0 (float (max 1 n) 1.0d0)))
-           (init (muon-mat-make dout din 0.0d0))
-           (res (muon-minimize
-                 init dout din
-                 (lambda (w)
-                   (let ((loss 0.0d0)
-                         (g (muon-mat-make dout din 0.0d0)))
-                     (dotimes (k n)
-                       (let ((xk (aref xrows k))
-                             (yk (aref yrows k)))
-                         (dotimes (i dout)
-                           (let ((pred 0.0d0) (ri (* i din)))
-                             (dotimes (j din)
-                               (incf pred (* (aref w (+ ri j)) (aref xk j))))
-                             (let ((err (- pred (aref yk i))))
-                               (incf loss (* 0.5d0 inv-n err err))
-                               (let ((we (* inv-n err)))
-                                 (dotimes (j din)
-                                   (incf (aref g (+ ri j)) (* we (aref xk j))))))))))
-                     (values loss g)))
-                 :steps steps :lr lr :momentum momentum :nesterov nesterov
-                 :wd wd :schedule schedule :min-lr min-lr
-                 :ns-steps ns-steps :polish polish))
-           (w (getf res :params))
-           (sq-err 0.0d0)
-           (max-err 0.0d0)
-           (cnt (* n dout)))
-      (dotimes (k n)
-        (let ((xk (aref xrows k)) (yk (aref yrows k)))
-          (dotimes (i dout)
-            (let ((pred 0.0d0) (ri (* i din)))
-              (dotimes (j din) (incf pred (* (aref w (+ ri j)) (aref xk j))))
-              (let ((ae (abs (- pred (aref yk i)))))
-                (incf sq-err (* ae ae))
-                (when (> ae max-err) (setq max-err ae)))))))
-      (list :weights w :rows dout :cols din
-            :mse (/ sq-err (float (max 1 cnt) 1.0d0))
-            :max-err max-err
-            :steps (getf res :steps))))
+           (ctx-fvec nil)
+           (ctx-fnames nil))
+      (when (and ctx context-features)
+        (multiple-value-setq (ctx-fvec ctx-fnames)
+          (muon-context-feature-vec ctx context-features)))
+      (let* ((xrows (if (and ctx-fvec (> (length ctx-fvec) 0))
+                        (muon-append-ctx-rows xrows0 ctx-fvec)
+                        xrows0))
+             (din (length (aref xrows 0)))
+             (dout (length (aref yrows 0)))
+             (inv-n (/ 1.0d0 (float (max 1 n) 1.0d0)))
+             (ps (float prior-strength 1.0d0)))
+        (multiple-value-bind (pmat pmask has-prior)
+            (muon-context-prior-matrix ctx dout din
+                                       :prior-matrix prior-matrix
+                                       :prior-keys prior-keys
+                                       :prior-map prior-map)
+          (let* ((has-prior-reg (and has-prior (> ps 0.0d0)))
+                 (init (cond (init-weights (muon-mat-copy init-weights))
+                             (has-prior (muon-mat-copy pmat))
+                             (t (muon-mat-make dout din 0.0d0))))
+                 (total (* dout din))
+                 (res (muon-minimize
+                       init dout din
+                       (lambda (w)
+                         (let ((loss 0.0d0)
+                               (g (muon-mat-make dout din 0.0d0)))
+                           (dotimes (k n)
+                             (let ((xk (aref xrows k))
+                                   (yk (aref yrows k)))
+                               (dotimes (i dout)
+                                 (let ((pred 0.0d0) (ri (* i din)))
+                                   (dotimes (j din)
+                                     (incf pred (* (aref w (+ ri j)) (aref xk j))))
+                                   (let ((err (- pred (aref yk i))))
+                                     (incf loss (* 0.5d0 inv-n err err))
+                                     (let ((we (* inv-n err)))
+                                       (dotimes (j din)
+                                         (incf (aref g (+ ri j)) (* we (aref xk j))))))))))
+                           (when has-prior-reg
+                             (dotimes (idx total)
+                               (when (aref pmask idx)
+                                 (let ((diff (- (aref w idx) (aref pmat idx))))
+                                   (incf loss (* 0.5d0 ps diff diff))
+                                   (incf (aref g idx) (* ps diff))))))
+                           (values loss g)))
+                       :steps steps :lr lr :momentum momentum :nesterov nesterov
+                       :wd wd :schedule schedule :min-lr min-lr
+                       :ns-steps ns-steps :polish polish))
+                 (w (getf res :params))
+                 (sq-err 0.0d0)
+                 (max-err 0.0d0)
+                 (cnt (* n dout)))
+            (dotimes (k n)
+              (let ((xk (aref xrows k)) (yk (aref yrows k)))
+                (dotimes (i dout)
+                  (let ((pred 0.0d0) (ri (* i din)))
+                    (dotimes (j din) (incf pred (* (aref w (+ ri j)) (aref xk j))))
+                    (let ((ae (abs (- pred (aref yk i)))))
+                      (incf sq-err (* ae ae))
+                      (when (> ae max-err) (setq max-err ae)))))))
+            (append (list :weights w :rows dout :cols din
+                          :mse (/ sq-err (float (max 1 cnt) 1.0d0))
+                          :max-err max-err
+                          :steps (getf res :steps))
+                    (when ctx (list :context ctx))
+                    (when ctx-fnames (list :context-feature-names ctx-fnames))))))))
 
   (defun muon-fit-bilinear (xs zs ys &key (lr 0.08d0) (steps 1500) (momentum 0.90d0)
                                           (nesterov t) (wd 0.0d0) (schedule :cosine)
-                                          (min-lr 1.0d-4) (ns-steps 5) (polish 0))
+                                          (min-lr 1.0d-4) (ns-steps 5) (polish 0)
+                                          context isa abi os tls cost-model
+                                          context-x-features context-z-features
+                                          prior-keys prior-matrix prior-map
+                                          (prior-strength 0.0d0) init-weights)
     "Fit bilinear model y_k ~ x_k^T W z_k (W is D_x x D_z) using Muon.
-     Returns (:weights :rows :cols :mse :max-err :steps)."
-    (let* ((n (length ys))
-           (xrows (let ((arr (make-array n)))
-                    (dotimes (i n arr) (setf (aref arr i) (adamw-to-f64-vec (elt xs i))))))
-           (zrows (let ((arr (make-array n)))
-                    (dotimes (i n arr) (setf (aref arr i) (adamw-to-f64-vec (elt zs i))))))
+     Optional CONTEXT (or :ISA/:ABI/:OS/:TLS/:COST-MODEL via CORE:DERIVE-SOLVER-CONTEXT) supports
+     feature enrichment (:CONTEXT-X-FEATURES / :CONTEXT-Z-FEATURES) and prior warm-start /
+     L2 regularization (:PRIOR-KEYS / :PRIOR-MATRIX / :PRIOR-STRENGTH).
+     Returns (:weights :rows :cols :mse :max-err :steps ...)."
+    (let* ((ctx (muon-resolve-context context :isa isa :abi abi :os os
+                                      :tls tls :cost-model cost-model))
+           (n (length ys))
+           (xrows0 (let ((arr (make-array n)))
+                     (dotimes (i n arr) (setf (aref arr i) (adamw-to-f64-vec (elt xs i))))))
+           (zrows0 (let ((arr (make-array n)))
+                     (dotimes (i n arr) (setf (aref arr i) (adamw-to-f64-vec (elt zs i))))))
            (yv (adamw-to-f64-vec ys))
-           (dx (length (aref xrows 0)))
-           (dz (length (aref zrows 0)))
-           (inv-n (/ 1.0d0 (float (max 1 n) 1.0d0)))
-           (init (muon-mat-make dx dz 0.0d0))
-           (res (muon-minimize
-                 init dx dz
-                 (lambda (w)
-                   (let ((loss 0.0d0)
-                         (g (muon-mat-make dx dz 0.0d0)))
-                     (dotimes (k n)
-                       (let ((xk (aref xrows k))
-                             (zk (aref zrows k))
-                             (pred 0.0d0))
-                         (dotimes (i dx)
-                           (let ((xi (aref xk i)) (ri (* i dz)))
-                             (dotimes (j dz)
-                               (incf pred (* xi (aref w (+ ri j)) (aref zk j))))))
-                         (let* ((err (- pred (aref yv k)))
-                                (we (* inv-n err)))
-                           (incf loss (* 0.5d0 inv-n err err))
-                           (dotimes (i dx)
-                             (let ((wxi (* we (aref xk i))) (ri (* i dz)))
-                               (dotimes (j dz)
-                                 (incf (aref g (+ ri j)) (* wxi (aref zk j)))))))))
-                     (values loss g)))
-                 :steps steps :lr lr :momentum momentum :nesterov nesterov
-                 :wd wd :schedule schedule :min-lr min-lr
-                 :ns-steps ns-steps :polish polish))
-           (w (getf res :params))
-           (sq-err 0.0d0)
-           (max-err 0.0d0))
-      (dotimes (k n)
-        (let ((xk (aref xrows k)) (zk (aref zrows k)) (pred 0.0d0))
-          (dotimes (i dx)
-            (let ((xi (aref xk i)) (ri (* i dz)))
-              (dotimes (j dz)
-                (incf pred (* xi (aref w (+ ri j)) (aref zk j))))))
-          (let ((ae (abs (- pred (aref yv k)))))
-            (incf sq-err (* ae ae))
-            (when (> ae max-err) (setq max-err ae)))))
-      (list :weights w :rows dx :cols dz
-            :mse (/ sq-err (float (max 1 n) 1.0d0))
-            :max-err max-err
-            :steps (getf res :steps))))
+           (ctx-xvec nil) (ctx-xnames nil)
+           (ctx-zvec nil) (ctx-znames nil))
+      (when (and ctx context-x-features)
+        (multiple-value-setq (ctx-xvec ctx-xnames)
+          (muon-context-feature-vec ctx context-x-features)))
+      (when (and ctx context-z-features)
+        (multiple-value-setq (ctx-zvec ctx-znames)
+          (muon-context-feature-vec ctx context-z-features)))
+      (let* ((xrows (if (and ctx-xvec (> (length ctx-xvec) 0))
+                        (muon-append-ctx-rows xrows0 ctx-xvec)
+                        xrows0))
+             (zrows (if (and ctx-zvec (> (length ctx-zvec) 0))
+                        (muon-append-ctx-rows zrows0 ctx-zvec)
+                        zrows0))
+             (dx (length (aref xrows 0)))
+             (dz (length (aref zrows 0)))
+             (inv-n (/ 1.0d0 (float (max 1 n) 1.0d0)))
+             (ps (float prior-strength 1.0d0)))
+        (multiple-value-bind (pmat pmask has-prior)
+            (muon-context-prior-matrix ctx dx dz
+                                       :prior-matrix prior-matrix
+                                       :prior-keys prior-keys
+                                       :prior-map prior-map)
+          (let* ((has-prior-reg (and has-prior (> ps 0.0d0)))
+                 (init (cond (init-weights (muon-mat-copy init-weights))
+                             (has-prior (muon-mat-copy pmat))
+                             (t (muon-mat-make dx dz 0.0d0))))
+                 (total (* dx dz))
+                 (res (muon-minimize
+                       init dx dz
+                       (lambda (w)
+                         (let ((loss 0.0d0)
+                               (g (muon-mat-make dx dz 0.0d0)))
+                           (dotimes (k n)
+                             (let ((xk (aref xrows k))
+                                   (zk (aref zrows k))
+                                   (pred 0.0d0))
+                               (dotimes (i dx)
+                                 (let ((xi (aref xk i)) (ri (* i dz)))
+                                   (dotimes (j dz)
+                                     (incf pred (* xi (aref w (+ ri j)) (aref zk j))))))
+                               (let* ((err (- pred (aref yv k)))
+                                      (we (* inv-n err)))
+                                 (incf loss (* 0.5d0 inv-n err err))
+                                 (dotimes (i dx)
+                                   (let ((wxi (* we (aref xk i))) (ri (* i dz)))
+                                     (dotimes (j dz)
+                                       (incf (aref g (+ ri j)) (* wxi (aref zk j)))))))))
+                           (when has-prior-reg
+                             (dotimes (idx total)
+                               (when (aref pmask idx)
+                                 (let ((diff (- (aref w idx) (aref pmat idx))))
+                                   (incf loss (* 0.5d0 ps diff diff))
+                                   (incf (aref g idx) (* ps diff))))))
+                           (values loss g)))
+                       :steps steps :lr lr :momentum momentum :nesterov nesterov
+                       :wd wd :schedule schedule :min-lr min-lr
+                       :ns-steps ns-steps :polish polish))
+                 (w (getf res :params))
+                 (sq-err 0.0d0)
+                 (max-err 0.0d0))
+            (dotimes (k n)
+              (let ((xk (aref xrows k)) (zk (aref zrows k)) (pred 0.0d0))
+                (dotimes (i dx)
+                  (let ((xi (aref xk i)) (ri (* i dz)))
+                    (dotimes (j dz)
+                      (incf pred (* xi (aref w (+ ri j)) (aref zk j))))))
+                (let ((ae (abs (- pred (aref yv k)))))
+                  (incf sq-err (* ae ae))
+                  (when (> ae max-err) (setq max-err ae)))))
+            (append (list :weights w :rows dx :cols dz
+                          :mse (/ sq-err (float (max 1 n) 1.0d0))
+                          :max-err max-err
+                          :steps (getf res :steps))
+                    (when ctx (list :context ctx))
+                    (when ctx-xnames (list :context-x-feature-names ctx-xnames))
+                    (when ctx-znames (list :context-z-feature-names ctx-znames))))))))
 
   (defun muon-det-init (rows cols seed &optional (scale 0.5d0))
     "Deterministic pseudo-random matrix initialization (LCG, zero OS randomness)."
@@ -757,12 +911,22 @@
   (defun muon-fit-factorize (target rows cols rank
                              &key (lr 0.08d0) (steps 1500) (momentum 0.90d0)
                                   (nesterov t) (wd 0.0d0) (schedule :cosine)
-                                  (min-lr 1.0d-4) (ns-steps 5) (polish 0) (seed 42))
+                                  (min-lr 1.0d-4) (ns-steps 5) (polish 0) (seed 42)
+                                  context isa abi os tls cost-model)
     "Low-rank matrix factorization TARGET (ROWS x COLS) ~ U (ROWS x RANK) * V (RANK x COLS)
      using coupled Muon optimizers on U and V.
-     Returns (:u :v :approx :rows :cols :rank :mse :rel-err :steps)."
-    (let* ((tgt (muon-mat-copy target))
-           (r (max 1 (min rank (min rows cols))))
+     Optional CONTEXT (or :ISA/:ABI/:OS/:TLS/:COST-MODEL via CORE:DERIVE-SOLVER-CONTEXT)
+     allows RANK :AUTO/NIL to default from contextual :ISSUE-WIDTH and attaches :CONTEXT.
+     Returns (:u :v :approx :rows :cols :rank :mse :rel-err :steps ...)."
+    (let* ((ctx (muon-resolve-context context :isa isa :abi abi :os os
+                                      :tls tls :cost-model cost-model))
+           (tgt (muon-mat-copy target))
+           (eff-rank (if (or (null rank) (eq rank :auto))
+                         (let ((iw (and ctx (fboundp 'solver-context-fact)
+                                        (funcall 'solver-context-fact ctx :issue-width nil))))
+                           (if (and (numberp iw) (> iw 0)) (round iw) 2))
+                         (round rank)))
+           (r (max 1 (min eff-rank (min rows cols))))
            (u0 (muon-det-init rows r seed 0.5d0))
            (v0 (muon-det-init r cols (+ (* seed 131) 17) 0.5d0))
            (opt-u (muon-make-opt u0 rows r :lr lr :momentum momentum :nesterov nesterov
@@ -807,10 +971,11 @@
         (dotimes (i n)
           (let ((d (- (aref approx i) (aref tgt i))))
             (incf diff-sq (* d d))))
-        (list :u best-u :v best-v :approx approx
-              :rows rows :cols cols :rank r
-              :mse (/ diff-sq (float (max 1 n) 1.0d0))
-              :rel-err (/ (sqrt diff-sq) tgt-norm)
-              :steps steps-run))))
+        (append (list :u best-u :v best-v :approx approx
+                      :rows rows :cols cols :rank r
+                      :mse (/ diff-sq (float (max 1 n) 1.0d0))
+                      :rel-err (/ (sqrt diff-sq) tgt-norm)
+                      :steps steps-run)
+                (when ctx (list :context ctx))))))
 
 ) ; eval-when

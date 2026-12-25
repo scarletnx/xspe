@@ -529,114 +529,272 @@
               (r2 (if (> ss-tot 1.0d-15) (- 1.0d0 (/ sum-sq ss-tot)) (if (<= sum-sq 1.0d-15) 1.0d0 0.0d0))))
           (list :mse mse :mae mae :max-err max-err :r2 r2)))))
 
+  (defun adamw-resolve-context (context &key isa abi os tls cost-model)
+    "Resolve ahead-of-time solver context plist from CONTEXT and/or explicit
+     :ISA, :ABI, :OS, :TLS, :COST-MODEL keys via CORE:DERIVE-SOLVER-CONTEXT.
+     Returns NIL when no contextual inputs are provided."
+    (let* ((ctx-plist (and (consp context) context))
+           (has-keys (or isa abi os tls cost-model))
+           (ctx-has-spec (and ctx-plist
+                              (not (getf ctx-plist :word-mask))
+                              (or (getf ctx-plist :isa)
+                                  (getf ctx-plist :abi)
+                                  (getf ctx-plist :os)
+                                  (getf ctx-plist :tls)
+                                  (getf ctx-plist :cost-model)))))
+      (cond
+        ((and (null ctx-plist) (not has-keys)) nil)
+        ((and (fboundp 'derive-solver-context) (or has-keys ctx-has-spec))
+         (funcall 'derive-solver-context
+                  :isa (or isa (and ctx-plist (getf ctx-plist :isa)))
+                  :abi (or abi (and ctx-plist (getf ctx-plist :abi)))
+                  :os (or os (and ctx-plist (getf ctx-plist :os)))
+                  :tls (or tls (and ctx-plist (getf ctx-plist :tls)))
+                  :cost-model (or cost-model (and ctx-plist (getf ctx-plist :cost-model)))
+                  :extra ctx-plist))
+        (t ctx-plist))))
+
+  (defun adamw-context-feature-vec (ctx &optional (keys t))
+    "Extract a double-float feature vector and matching key list from solver context CTX
+     via CORE:SOLVER-CONTEXT-NUMERIC-FEATURES / CORE:SOLVER-CONTEXT-FACT.
+     KEYS may be T (all numeric features in CTX) or an explicit list of fact keywords.
+     Returns (values f64-vec key-list)."
+    (if (null ctx)
+        (values (make-array 0 :element-type 'double-float :initial-element 0.0d0) nil)
+        (let ((num-feats (when (fboundp 'solver-context-numeric-features)
+                           (funcall 'solver-context-numeric-features ctx))))
+          (cond
+            ((eq keys t)
+             (let* ((klist (mapcar #'car num-feats))
+                    (vec (make-array (length num-feats) :element-type 'double-float :initial-element 0.0d0)))
+               (loop for pair in num-feats for idx from 0 do
+                 (setf (aref vec idx) (float (cdr pair) 1.0d0)))
+               (values vec klist)))
+            ((consp keys)
+             (let* ((n (length keys))
+                    (vec (make-array n :element-type 'double-float :initial-element 0.0d0)))
+               (loop for k in keys for idx from 0 do
+                 (let* ((hit (assoc k num-feats :test #'eq))
+                        (raw (if hit
+                                 (cdr hit)
+                                 (if (fboundp 'solver-context-fact)
+                                     (funcall 'solver-context-fact ctx k nil)
+                                     (getf ctx k nil)))))
+                   (setf (aref vec idx)
+                         (cond ((numberp raw) (float raw 1.0d0))
+                               ((eq raw t) 1.0d0)
+                               (t 0.0d0)))))
+               (values vec (copy-list keys))))
+            (t (values (make-array 0 :element-type 'double-float :initial-element 0.0d0) nil))))))
+
+  (defun adamw-context-term-prior (ctx key &optional prior-map)
+    "Look up an ahead-of-time numeric prior for KEY in solver context CTX.
+     Checks PRIOR-MAP (alist or plist), direct fact KEY, derived KEY-LAT fact,
+     and SOLVER-CONTEXT-NUMERIC-FEATURES. Returns a double-float or NIL."
+    (when (and ctx key)
+      (labels ((lookup-ctx (k)
+                 (when k
+                   (let ((v (if (fboundp 'solver-context-fact)
+                                (funcall 'solver-context-fact ctx k nil)
+                                (getf ctx k nil))))
+                     (cond ((numberp v) (float v 1.0d0))
+                           ((fboundp 'solver-context-numeric-features)
+                            (let ((hit (assoc k (funcall 'solver-context-numeric-features ctx) :test #'eq)))
+                              (and hit (numberp (cdr hit)) (float (cdr hit) 1.0d0))))
+                           (t nil)))))
+               (lookup-map (k)
+                 (cond ((null prior-map) nil)
+                       ((consp (car prior-map)) (cdr (assoc k prior-map :test #'eq)))
+                       (t (getf prior-map k nil)))))
+        (let ((mapped (lookup-map key)))
+          (cond
+            ((numberp mapped) (float mapped 1.0d0))
+            ((keywordp mapped) (lookup-ctx mapped))
+            ((numberp key) (float key 1.0d0))
+            ((symbolp key)
+             (or (lookup-ctx key)
+                 (let ((lat-k (find-symbol (concatenate 'string (symbol-name key) "-LAT") :keyword)))
+                   (and lat-k (lookup-ctx lat-k)))))
+            (t nil))))))
+
+  (defun adamw-context-priors (ctx keys &optional prior-map)
+    "Resolve numeric priors from CTX for sequence KEYS.
+     Returns (values prior-vec mask-vec alist) where MASK-VEC[j] is T iff KEYS[j] had a prior."
+    (let* ((d (length keys))
+           (pvec (make-array d :element-type 'double-float :initial-element 0.0d0))
+           (mvec (make-array d :initial-element nil))
+           (alist nil))
+      (dotimes (j d (values pvec mvec (nreverse alist)))
+        (let* ((k (elt keys j))
+               (v (adamw-context-term-prior ctx k prior-map)))
+          (when v
+            (setf (aref pvec j) v
+                  (aref mvec j) t)
+            (push (cons k v) alist))))))
+
   (defun adamw-fit-linear (xs ys &key (loss :l2) (huber-delta 1.0d0) (wd 0.0d0)
                                       (ridge 0.0d0) (intercept t) (lr 0.08d0)
                                       (steps 2500) (schedule :cosine) (min-lr 1.0d-4)
-                                      (clip-norm 0.0d0) (normalize t) weights)
+                                      (clip-norm 0.0d0) (normalize t) weights
+                                      context isa abi os tls cost-model
+                                      context-features context-prior-keys prior-map
+                                      (prior-strength 0.0d0) init-weights)
     "Fit linear model y ~ intercept + w . x using AdamW under :l2, :huber, or :l1 loss,
      with optional decoupled weight decay WD and L2 RIDGE regularization (intercept unpenalized).
      XS is a sequence of feature rows (each a sequence of D numbers, or scalar for D=1).
-     Returns (:weights :intercept :mse :mae :max-err :r2 :loss :steps)."
-    (let* ((n (length ys))
+     Optional CONTEXT (or :ISA/:ABI/:OS/:TLS/:COST-MODEL keys via CORE:DERIVE-SOLVER-CONTEXT)
+     supports:
+       - :CONTEXT-FEATURES (T or list of fact keys) to append contextual numeric features to XS;
+       - :CONTEXT-PRIOR-KEYS (list of fact keys per feature) to warm-start weights and, when
+         :PRIOR-STRENGTH > 0, apply L2 prior regularization 0.5*prior-strength*(w_j - p_j)^2.
+     Returns (:weights :intercept :mse :mae :max-err :r2 :loss :steps ...)."
+    (let* ((ctx (adamw-resolve-context context :isa isa :abi abi :os os
+                                       :tls tls :cost-model cost-model))
+           (n (length ys))
            (yv (adamw-to-f64-vec ys))
-           (rows (let ((arr (make-array n)))
-                   (dotimes (i n arr)
-                     (let ((row (elt xs i)))
-                       (setf (aref arr i)
-                             (if (numberp row)
-                                 (adamw-to-f64-vec (list row))
-                                 (adamw-to-f64-vec row)))))))
-           (d (if (> n 0) (length (aref rows 0)) 0))
-           (wv (if weights (adamw-to-f64-vec weights)
-                   (make-array n :element-type 'double-float :initial-element 1.0d0)))
-           (wsum (let ((s 0.0d0)) (dotimes (i n (max 1.0d-12 s)) (incf s (aref wv i)))))
-           (means (make-array d :element-type 'double-float :initial-element 0.0d0))
-           (stds (make-array d :element-type 'double-float :initial-element 1.0d0))
-           (use-norm (and normalize intercept (> n 1) (zerop wd) (zerop ridge))))
-      ;; Compute feature standardization when unregularized (keeps WD/ridge in original units if active).
-      (when use-norm
-        (dotimes (j d)
-          (let ((mu 0.0d0))
-            (dotimes (i n) (incf mu (aref (aref rows i) j)))
-            (setq mu (/ mu (float n 1.0d0)))
-            (setf (aref means j) mu)
-            (let ((var 0.0d0))
-              (dotimes (i n)
-                (let ((dx (- (aref (aref rows i) j) mu)))
-                  (incf var (* dx dx))))
-              (let ((sd (sqrt (/ var (float n 1.0d0)))))
-                (setf (aref stds j) (if (> sd 1.0d-12) sd 1.0d0)))))))
-      (let* ((xnorm (make-array n))
-             (pdim (+ d (if intercept 1 0)))
-             (init (make-array pdim :element-type 'double-float :initial-element 0.0d0))
-             (wd-mask (let ((m (make-array pdim :initial-element t)))
-                        (when intercept (setf (aref m d) nil))
-                        m))
-             (hd (float huber-delta 1.0d0))
-             (rg (float ridge 1.0d0)))
-        (when (and intercept (> n 0))
-          (let ((ymean 0.0d0))
-            (dotimes (i n) (incf ymean (* (/ (aref wv i) wsum) (aref yv i))))
-            (setf (aref init d) ymean)))
-        (dotimes (i n)
-          (let ((v (make-array d :element-type 'double-float :initial-element 0.0d0))
-                (src (aref rows i)))
+           (ctx-fvec nil)
+           (ctx-fnames nil))
+      (when (and ctx context-features)
+        (multiple-value-setq (ctx-fvec ctx-fnames)
+          (adamw-context-feature-vec ctx context-features)))
+      (let* ((cf-len (if ctx-fvec (length ctx-fvec) 0))
+             (rows (let ((arr (make-array n)))
+                     (dotimes (i n arr)
+                       (let* ((row (elt xs i))
+                              (base (if (numberp row)
+                                        (adamw-to-f64-vec (list row))
+                                        (adamw-to-f64-vec row))))
+                         (if (> cf-len 0)
+                             (let* ((blen (length base))
+                                    (aug (make-array (+ blen cf-len)
+                                                     :element-type 'double-float
+                                                     :initial-element 0.0d0)))
+                               (dotimes (j blen) (setf (aref aug j) (aref base j)))
+                               (dotimes (j cf-len) (setf (aref aug (+ blen j)) (aref ctx-fvec j)))
+                               (setf (aref arr i) aug))
+                             (setf (aref arr i) base))))))
+             (d (if (> n 0) (length (aref rows 0)) 0))
+             (wv (if weights (adamw-to-f64-vec weights)
+                     (make-array n :element-type 'double-float :initial-element 1.0d0)))
+             (wsum (let ((s 0.0d0)) (dotimes (i n (max 1.0d-12 s)) (incf s (aref wv i)))))
+             (means (make-array d :element-type 'double-float :initial-element 0.0d0))
+             (stds (make-array d :element-type 'double-float :initial-element 1.0d0))
+             (ps (float prior-strength 1.0d0))
+             (prior-vec nil)
+             (prior-mask nil)
+             (prior-alist nil))
+        (when (and ctx context-prior-keys (> d 0))
+          (multiple-value-bind (pv mv al) (adamw-context-priors ctx context-prior-keys prior-map)
+            (when al
+              (setq prior-vec pv prior-mask mv prior-alist al))))
+        (let* ((has-prior-reg (and prior-vec (> ps 0.0d0)))
+               (use-norm (and normalize intercept (> n 1) (zerop wd) (zerop ridge) (not has-prior-reg))))
+          ;; Compute feature standardization when unregularized (keeps WD/ridge/prior in original units if active).
+          (when use-norm
             (dotimes (j d)
-              (setf (aref v j)
-                    (if use-norm
-                        (/ (- (aref src j) (aref means j)) (aref stds j))
-                        (aref src j))))
-            (setf (aref xnorm i) v)))
-        (let* ((res
-                 (adamw-minimize
-                  init
-                  (lambda (theta)
-                    (let ((tot-loss 0.0d0)
-                          (g (make-array pdim :element-type 'double-float :initial-element 0.0d0))
-                          (b (if intercept (aref theta d) 0.0d0)))
-                      (dotimes (i n)
-                        (let ((xi (aref xnorm i))
-                              (pred b)
-                              (wi (/ (aref wv i) wsum)))
-                          (dotimes (j d)
-                            (incf pred (* (aref theta j) (aref xi j))))
-                          (multiple-value-bind (li dli)
-                              (adamw-residual-loss-and-deriv (- pred (aref yv i)) loss hd)
-                            (incf tot-loss (* wi li))
-                            (let ((w-dl (* wi dli)))
-                              (dotimes (j d)
-                                (incf (aref g j) (* w-dl (aref xi j))))
-                              (when intercept
-                                (incf (aref g d) w-dl))))))
-                      (when (> rg 0.0d0)
-                        (dotimes (j d)
-                          (let ((tj (aref theta j)))
-                            (incf tot-loss (* 0.5d0 rg tj tj))
-                            (incf (aref g j) (* rg tj)))))
-                      (values tot-loss g)))
-                  :steps steps :lr lr :wd wd :clip-norm clip-norm
-                  :schedule schedule :min-lr min-lr :wd-mask wd-mask
-                  :tol 1.0d-14 :grad-tol 1.0d-11))
-               (theta (getf res :params))
-               (w-out (make-array d :element-type 'double-float :initial-element 0.0d0))
-               (b-out (if intercept (aref theta d) 0.0d0)))
-          (dotimes (j d)
-            (if use-norm
-                (let ((wj (/ (aref theta j) (aref stds j))))
-                  (setf (aref w-out j) wj)
-                  (decf b-out (* wj (aref means j))))
-                (setf (aref w-out j) (aref theta j))))
-          (let ((preds (make-array n :element-type 'double-float :initial-element 0.0d0)))
+              (let ((mu 0.0d0))
+                (dotimes (i n) (incf mu (aref (aref rows i) j)))
+                (setq mu (/ mu (float n 1.0d0)))
+                (setf (aref means j) mu)
+                (let ((var 0.0d0))
+                  (dotimes (i n)
+                    (let ((dx (- (aref (aref rows i) j) mu)))
+                      (incf var (* dx dx))))
+                  (let ((sd (sqrt (/ var (float n 1.0d0)))))
+                    (setf (aref stds j) (if (> sd 1.0d-12) sd 1.0d0)))))))
+          (let* ((xnorm (make-array n))
+                 (pdim (+ d (if intercept 1 0)))
+                 (init (make-array pdim :element-type 'double-float :initial-element 0.0d0))
+                 (wd-mask (let ((m (make-array pdim :initial-element t)))
+                            (when intercept (setf (aref m d) nil))
+                            m))
+                 (hd (float huber-delta 1.0d0))
+                 (rg (float ridge 1.0d0))
+                 (init-w (when init-weights (adamw-to-f64-vec init-weights))))
+            ;; Initialize weights from explicit INIT-WEIGHTS or context priors when present.
+            (dotimes (j d)
+              (let ((wj (cond ((and init-w (< j (length init-w))) (aref init-w j))
+                              ((and prior-vec (< j (length prior-vec)) (aref prior-mask j)) (aref prior-vec j))
+                              (t 0.0d0))))
+                (setf (aref init j) (if use-norm (* wj (aref stds j)) wj))))
+            (when (and intercept (> n 0))
+              (let ((ymean 0.0d0))
+                (dotimes (i n) (incf ymean (* (/ (aref wv i) wsum) (aref yv i))))
+                (when (not use-norm)
+                  (dotimes (j d)
+                    (let ((xmean 0.0d0))
+                      (dotimes (i n) (incf xmean (* (/ (aref wv i) wsum) (aref (aref rows i) j))))
+                      (decf ymean (* (aref init j) xmean)))))
+                (setf (aref init d) ymean)))
             (dotimes (i n)
-              (let ((xi (aref rows i))
-                    (p b-out))
-                (dotimes (j d) (incf p (* (aref w-out j) (aref xi j))))
-                (setf (aref preds i) p)))
-            (append (list :weights w-out
-                          :intercept b-out
-                          :loss (getf res :loss)
-                          :steps (getf res :steps))
-                    (adamw-eval-metrics preds yv)))))))
+              (let ((v (make-array d :element-type 'double-float :initial-element 0.0d0))
+                    (src (aref rows i)))
+                (dotimes (j d)
+                  (setf (aref v j)
+                        (if use-norm
+                            (/ (- (aref src j) (aref means j)) (aref stds j))
+                            (aref src j))))
+                (setf (aref xnorm i) v)))
+            (let* ((res
+                     (adamw-minimize
+                      init
+                      (lambda (theta)
+                        (let ((tot-loss 0.0d0)
+                              (g (make-array pdim :element-type 'double-float :initial-element 0.0d0))
+                              (b (if intercept (aref theta d) 0.0d0)))
+                          (dotimes (i n)
+                            (let ((xi (aref xnorm i))
+                                  (pred b)
+                                  (wi (/ (aref wv i) wsum)))
+                              (dotimes (j d)
+                                (incf pred (* (aref theta j) (aref xi j))))
+                              (multiple-value-bind (li dli)
+                                  (adamw-residual-loss-and-deriv (- pred (aref yv i)) loss hd)
+                                (incf tot-loss (* wi li))
+                                (let ((w-dl (* wi dli)))
+                                  (dotimes (j d)
+                                    (incf (aref g j) (* w-dl (aref xi j))))
+                                  (when intercept
+                                    (incf (aref g d) w-dl))))))
+                          (when (> rg 0.0d0)
+                            (dotimes (j d)
+                              (let ((tj (aref theta j)))
+                                (incf tot-loss (* 0.5d0 rg tj tj))
+                                (incf (aref g j) (* rg tj)))))
+                          (when has-prior-reg
+                            (let ((pm-len (min d (length prior-vec))))
+                              (dotimes (j pm-len)
+                                (when (aref prior-mask j)
+                                  (let ((diff (- (aref theta j) (aref prior-vec j))))
+                                    (incf tot-loss (* 0.5d0 ps diff diff))
+                                    (incf (aref g j) (* ps diff)))))))
+                          (values tot-loss g)))
+                      :steps steps :lr lr :wd wd :clip-norm clip-norm
+                      :schedule schedule :min-lr min-lr :wd-mask wd-mask
+                      :tol 1.0d-14 :grad-tol 1.0d-11))
+                   (theta (getf res :params))
+                   (w-out (make-array d :element-type 'double-float :initial-element 0.0d0))
+                   (b-out (if intercept (aref theta d) 0.0d0)))
+              (dotimes (j d)
+                (if use-norm
+                    (let ((wj (/ (aref theta j) (aref stds j))))
+                      (setf (aref w-out j) wj)
+                      (decf b-out (* wj (aref means j))))
+                    (setf (aref w-out j) (aref theta j))))
+              (let ((preds (make-array n :element-type 'double-float :initial-element 0.0d0)))
+                (dotimes (i n)
+                  (let ((xi (aref rows i))
+                        (p b-out))
+                    (dotimes (j d) (incf p (* (aref w-out j) (aref xi j))))
+                    (setf (aref preds i) p)))
+                (append (list :weights w-out
+                              :intercept b-out
+                              :loss (getf res :loss)
+                              :steps (getf res :steps))
+                        (adamw-eval-metrics preds yv)
+                        (when ctx (list :context ctx))
+                        (when ctx-fnames (list :context-feature-names ctx-fnames))
+                        (when prior-alist (list :priors prior-alist))))))))))
 
   (defun adamw-poly-unscale (coeffs mean scale)
     "Transform polynomial sum_{k=0..d} coeffs[k] * ((x - mean) / scale)^k into monomial basis c0 + c1*x + ... ."
@@ -661,10 +819,13 @@
 
   (defun adamw-fit-poly (xs ys degree &key (loss :l2) (huber-delta 1.0d0) (wd 0.0d0)
                                            (ridge 0.0d0) (lr 0.08d0) (steps 3500)
-                                           (schedule :cosine) (min-lr 1.0d-4) weights)
+                                           (schedule :cosine) (min-lr 1.0d-4) weights
+                                           context isa abi os tls cost-model)
     "Fit univariate polynomial c0 + c1*x + ... + cd*x^d using AdamW over a centered/scaled
      basis for numerical conditioning, returning exact monomial coefficients (:coeffs :degree ...)."
-    (let* ((deg (max 0 (round degree)))
+    (let* ((ctx (adamw-resolve-context context :isa isa :abi abi :os os
+                                       :tls tls :cost-model cost-model))
+           (deg (max 0 (round degree)))
            (xv (adamw-to-f64-vec xs))
            (yv (adamw-to-f64-vec ys))
            (n (length xv))
@@ -683,7 +844,8 @@
                             0.0d0)))
             (let ((preds (make-array n :element-type 'double-float :initial-element mean-y)))
               (append (list :coeffs (adamw-to-f64-vec (list mean-y)) :degree 0 :steps 0)
-                      (adamw-eval-metrics preds yv))))
+                      (adamw-eval-metrics preds yv)
+                      (when ctx (list :context ctx)))))
           (let ((feat-rows (make-array n)))
             (dotimes (i n)
               (let ((z (/ (- (aref xv i) mu) sc))
@@ -697,7 +859,8 @@
                                           :loss loss :huber-delta huber-delta
                                           :wd wd :ridge ridge :intercept t
                                           :lr lr :steps steps :schedule schedule
-                                          :min-lr min-lr :normalize t :weights weights))
+                                          :min-lr min-lr :normalize t :weights weights
+                                          :context ctx))
                    (sc-coeffs (make-array (1+ deg) :element-type 'double-float :initial-element 0.0d0))
                    (w (getf fit :weights)))
               (setf (aref sc-coeffs 0) (getf fit :intercept))
@@ -712,30 +875,53 @@
                     (setf (aref preds i) acc)))
                 (append (list :coeffs coeffs :degree deg
                               :loss (getf fit :loss) :steps (getf fit :steps))
-                        (adamw-eval-metrics preds yv))))))))
+                        (adamw-eval-metrics preds yv)
+                        (when ctx (list :context ctx)))))))))
 
   (defun adamw-fit-nonlinear (init-params model-fn xs ys
                               &key grad-fn (loss :l2) (huber-delta 1.0d0) (wd 0.0d0)
                                    (lr 0.03d0) (steps 3000) (schedule :cosine)
                                    (min-lr 1.0d-4) (clip-norm 10.0d0) (fd-eps 1.0d-6)
-                                   weights)
+                                   weights context isa abi os tls cost-model
+                                   context-prior-keys (prior-strength 0.0d0))
     "Fit nonlinear model y_hat = (MODEL-FN params x) against samples (XS, YS) using AdamW.
      If GRAD-FN is supplied, (GRAD-FN params x) returns the gradient vector d(y_hat)/d(params);
      otherwise central finite differences with step FD-EPS are computed automatically.
-     Returns (:params :mse :mae :max-err :r2 :loss :steps)."
-    (let* ((n (length ys))
+     Optional CONTEXT (or :ISA/:ABI/:OS/:TLS/:COST-MODEL) + :CONTEXT-PRIOR-KEYS fills NIL
+     initial parameter entries from ahead-of-time context facts and applies L2 prior
+     regularization when :PRIOR-STRENGTH > 0.
+     Returns (:params :mse :mae :max-err :r2 :loss :steps ...)."
+    (let* ((ctx (adamw-resolve-context context :isa isa :abi abi :os os
+                                       :tls tls :cost-model cost-model))
+           (n (length ys))
            (yv (adamw-to-f64-vec ys))
            (xarr (coerce xs 'vector))
            (wv (if weights (adamw-to-f64-vec weights)
                    (make-array n :element-type 'double-float :initial-element 1.0d0)))
            (wsum (let ((s 0.0d0)) (dotimes (i n (max 1.0d-12 s)) (incf s (aref wv i)))))
            (pdim (length init-params))
-           (hd (float huber-delta 1.0d0))
-           (hh (float fd-eps 1.0d0))
-           (inv2h (/ 0.5d0 hh)))
-      (let* ((res
+           (ps (float prior-strength 1.0d0))
+           (prior-vec nil)
+           (prior-mask nil)
+           (prior-alist nil))
+      (when (and ctx context-prior-keys (> pdim 0))
+        (multiple-value-bind (pv mv al) (adamw-context-priors ctx context-prior-keys)
+          (when al (setq prior-vec pv prior-mask mv prior-alist al))))
+      (let* ((init-vec (let ((v (make-array pdim :element-type 'double-float :initial-element 0.0d0)))
+                         (dotimes (j pdim v)
+                           (let ((e (elt init-params j)))
+                             (setf (aref v j)
+                                   (cond ((numberp e) (float e 1.0d0))
+                                         ((and prior-vec (< j (length prior-vec)) (aref prior-mask j))
+                                          (aref prior-vec j))
+                                         (t 0.0d0)))))))
+             (has-prior-reg (and prior-vec (> ps 0.0d0)))
+             (hd (float huber-delta 1.0d0))
+             (hh (float fd-eps 1.0d0))
+             (inv2h (/ 0.5d0 hh))
+             (res
                (adamw-minimize
-                init-params
+                init-vec
                 (lambda (theta)
                   (let ((tot-loss 0.0d0)
                         (g (make-array pdim :element-type 'double-float :initial-element 0.0d0)))
@@ -759,6 +945,13 @@
                                       (let ((fm (float (funcall model-fn theta xi) 1.0d0)))
                                         (setf (aref theta j) orig)
                                         (incf (aref g j) (* w-dl (* (- fp fm) inv2h))))))))))))
+                    (when has-prior-reg
+                      (let ((pm-len (min pdim (length prior-vec))))
+                        (dotimes (j pm-len)
+                          (when (aref prior-mask j)
+                            (let ((diff (- (aref theta j) (aref prior-vec j))))
+                              (incf tot-loss (* 0.5d0 ps diff diff))
+                              (incf (aref g j) (* ps diff)))))))
                     (values tot-loss g)))
                 :steps steps :lr lr :wd wd :clip-norm clip-norm
                 :schedule schedule :min-lr min-lr
@@ -770,16 +963,24 @@
         (append (list :params best-p
                       :loss (getf res :loss)
                       :steps (getf res :steps))
-                (adamw-eval-metrics preds yv)))))
+                (adamw-eval-metrics preds yv)
+                (when ctx (list :context ctx))
+                (when prior-alist (list :priors prior-alist))))))
 
   (defun adamw-fit-cost-terms (samples term-names
                                &key (loss :huber) (huber-delta 1.0d0) (wd 0.0d0)
-                                    (lr 0.08d0) (steps 2500) (schedule :cosine))
+                                    (ridge 0.0d0) (lr 0.08d0) (steps 2500)
+                                    (schedule :cosine) context isa abi os tls
+                                    cost-model prior-map (prior-strength 0.0d0))
     "Fit a COST-FIT-PRICE-compatible additive cost model A + sum_k B_k * count_k from SAMPLES.
      Each entry of SAMPLES is (counts-plist . measured-value). TERM-NAMES is a list of
-     category keywords (e.g. (:bytes :draws)). Returns a plist with :points, :resid,
-     :mse, :r2, and :terms ((:a val stderr) (term val stderr) ...)."
-    (let* ((n (length samples))
+     category keywords (e.g. (:bytes :draws)). Optional CONTEXT (or :ISA/:ABI/:OS/:TLS/:COST-MODEL)
+     derives ahead-of-time priors for TERM-NAMES via CORE:DERIVE-SOLVER-CONTEXT (matched directly,
+     via <TERM>-LAT, or via PRIOR-MAP) to warm-start parameters and optionally anchor them with
+     :PRIOR-STRENGTH > 0. Returns a plist with :points, :resid, :mse, :r2, and :terms."
+    (let* ((ctx (adamw-resolve-context context :isa isa :abi abi :os os
+                                       :tls tls :cost-model cost-model))
+           (n (length samples))
            (d (length term-names))
            (xs (make-array n))
            (ys (make-array n :element-type 'double-float :initial-element 0.0d0)))
@@ -792,8 +993,12 @@
           (setf (aref xs i) row
                 (aref ys i) (float (cdr s) 1.0d0))))
       (let* ((fit (adamw-fit-linear xs ys :loss loss :huber-delta huber-delta
-                                          :wd wd :intercept t :lr lr :steps steps
-                                          :schedule schedule))
+                                          :wd wd :ridge ridge :intercept t :lr lr :steps steps
+                                          :schedule schedule
+                                          :context ctx
+                                          :context-prior-keys (when ctx term-names)
+                                          :prior-map prior-map
+                                          :prior-strength prior-strength))
              (w (getf fit :weights))
              (a (getf fit :intercept))
              (mse (getf fit :mse))
@@ -814,10 +1019,12 @@
               (push (list (nth j term-names) (aref w j)
                           (/ rmse (sqrt (max 1.0d-12 norm2))))
                     terms)))
-          (list :points n
-                :resid worst-rel
-                :mse mse
-                :r2 (getf fit :r2)
-                :terms (nreverse terms))))))
+          (append (list :points n
+                        :resid worst-rel
+                        :mse mse
+                        :r2 (getf fit :r2)
+                        :terms (nreverse terms))
+                  (when ctx (list :context ctx))
+                  (when (getf fit :priors) (list :priors (getf fit :priors))))))))
 
 ) ; eval-when
