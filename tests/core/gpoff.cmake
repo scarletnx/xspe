@@ -23,6 +23,8 @@ file(WRITE "${base_lisp}" [[(in-package :core)
 (defparameter *toy-q* 1)
 (defparameter *toy-acc* 0)
 (defparameter *toy-ram* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *toy-map* 3)
+;;
 ;;
 ;;
 ;;
@@ -40,6 +42,7 @@ file(WRITE "${base_lisp}" [[(in-package :core)
         42)))
 (defun toy-wr (a v)
   (declare (type u32 a v))
+  ;;
   (when (< a 64)
     ;;
     (setf (aref *toy-ram* (logand (ash a -2) 15)) v))
@@ -59,6 +62,9 @@ file(WRITE "${base_lisp}" [[(in-package :core)
   ;;
   ;;
   ;;
+  ;;
+  ;;
+  (setq *toy-acc* (wrap 32 (+ *toy-acc* *toy-map*)))
   (host-write-udec *toy-acc*)
   (host-newline)
   0)
@@ -72,6 +78,8 @@ file(WRITE "${off_lisp}" [[(in-package :core)
 (defparameter *toy-q* 1)
 (defparameter *toy-acc* 0)
 (defparameter *toy-ram* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(with-guest-prof-busmap (:io-reads ((io . nil))) (defparameter *toy-map* 3))
+(when-guest-profile (defparameter *toy-only-on* 1))
 (define-guest-prof-cpu toy :label "toy" :quiet-others *toy-q* :pc-bits 32)
 (define-guest-prof-reads toy-io-rd (a)
   (64 4 :kind :timer)
@@ -89,6 +97,7 @@ file(WRITE "${off_lisp}" [[(in-package :core)
         42)))
 (defun toy-wr (a v)
   (declare (type u32 a v))
+  (guest-prof-note-dev-write)
   (when (< a 64)
     (guest-prof-note-ram-write)
     (setf (aref *toy-ram* (logand (ash a -2) 15)) v))
@@ -108,6 +117,9 @@ file(WRITE "${off_lisp}" [[(in-package :core)
   (guest-prof-skip toy 0 :ram-loop 20 5)
   (guest-prof-ext-change toy)
   (guest-prof-report toy)
+  (guest-prof-recompiled toy 7)
+  (guest-prof-flush toy)
+  (if-guest-profile (setq *toy-acc* 0) (setq *toy-acc* (wrap 32 (+ *toy-acc* *toy-map*))))
   (host-write-udec *toy-acc*)
   (host-newline)
   0)

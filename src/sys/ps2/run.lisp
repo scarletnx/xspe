@@ -111,7 +111,7 @@
   (run-events)
   (if-guest-profile
     (let ((pc0 (mips-pc *ee*)) (irq0 *in-irq*))
-      (declare (type (unsigned-byte 32) pc0) (type (unsigned-byte 8) irq0))
+      (declare (type (unsigned-byte 32) pc0 irq0))
       (kern-interrupts)
       (when (or (/= (mips-pc *ee*) pc0) (/= *in-irq* irq0))
         (guest-prof-ext-change ee)))

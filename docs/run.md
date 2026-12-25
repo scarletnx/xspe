@@ -1225,11 +1225,13 @@ pad already), the rest as usual.
   instructions by class: `timer-poll`, `timer-dev`, `dev-poll` and `ram-loop`
   are loops that only read a clock, a device or a flag, `halted` is idle time,
   `work` is the rest. `others_quiet` and `q=` are the part in which no other
-  processor did anything, `stretch` how long such waits last (`b14=1/19993`: one
-  of 2^14 instructions or more, 19993 in all), and `loop #1` to `#10` the
-  waiting loops that took the most. It tells what skipping waits can win before
-  anybody writes it. The PlayStation 2's EE and IOP, the GameCube's Gekko and
-  the Wii's Broadway have it; blocks run recompiled are not seen, so run with
+  processor did anything. `stretch` is how long the waits and halts last without a
+  break, whatever the other processors do (`b14=1/19993`: one of 2^14 to 2^15-1
+  instructions, 19993 in all; the last, `b23`, has no upper end), and `loop #1` to
+  `#10` are the waiting loops that took the most. It tells what skipping waits can
+  win before anybody writes it. The PlayStation 2's EE and IOP, the GameCube's
+  Gekko, the Wii's Broadway and the Switch's boot processor (lle) have it; blocks
+  run recompiled are not seen, so run with
   `--interp`. A processor is declared with `DEFINE-GUEST-PROF-CPU`
   (src/core/guestprof.lisp).
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.

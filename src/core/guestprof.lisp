@@ -100,9 +100,11 @@
                 (io-entry (assoc name io-reads :test #'same-name-p)))
            (cond
              (is-ram
-              (let* ((addr-form (if (and (integerp mirror) (> mirror 0) (= (logcount mirror) 1))
-                                    `(logand a ,(1- mirror))
-                                    'a))
+              (let* ((flat (getf props :ram))
+                     ;; a mirrored line's word by its place in the flat memory, so that two lines' are not taken for one
+                     (addr-form (cond ((not (and (integerp mirror) (> mirror 0) (= (logcount mirror) 1))) 'a)
+                                      ((member flat '(0 t)) `(logand a ,(1- mirror)))
+                                      (t `(+ ,flat (logand a ,(1- mirror))))))
                      (p1 (gp-busmap-add-hook props :before-read `(guest-prof-note-ram-read ,addr-form)))
                      (p2 (gp-busmap-add-hook p1 :before-write '(guest-prof-note-ram-write))))
                 (append head p2)))

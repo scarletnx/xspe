@@ -96,6 +96,9 @@
   (setq isa.vu::*vu-micro-written* 1)
   (apply-options)
   (rec-reset-if-any)
+  ;; an open wait is the run's before the load
+  (guest-prof-ext-change sys.ps2::ee)
+  (guest-prof-ext-change sys.ps2::iop)
   (setq sys.ps2::*video-told* 0
         ;; what the last slice was belongs to the run before the load (waits.lisp)
         sys.ps2::*ee-waits* 0 sys.ps2::*ee-whole* 0)

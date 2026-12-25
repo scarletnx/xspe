@@ -8,6 +8,7 @@
 (defun iop-cpu-reset ()
   "the IOP at reset with the kernel's vector in place: interrupts off, nothing to run"
   (r3000a-reset *iop*)
+  (guest-prof-ext-change iop)
   (setq *iop-istat* 0 *iop-imask* 0 *iop-ictrl* 0 *iop-cont-depth* 0 *iop-halt* 0 *iop-idle* 1
         *iop-intr-idle* 0 *iop-intr-lines* 0 *iop-insns* 0 *iop-intrs* 0 *iop-syscalls* 0
         *iop-intr-nohandler* 0 *iop-intr-said* 0 *iop-dma-said* 0)
