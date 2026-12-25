@@ -35,6 +35,8 @@
    #:ip2k-assemble
    #:ip2k-emit
    #:ip2k-gcc
+   #:ip2022-gcc
+   #:ip2022ext-gcc
    #:ip2k-insn-cost
    #:ip2k-insn-cost-units
    #:+enc-refused+

@@ -44,7 +44,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun sh-models ()
     "the build's SuperH models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'sh)))
+    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'sh :cpu)))
 
   (defun sh-model-isa (m)
     "the ISA symbol of model M (:sh4 -> SH4), as DEFISA names it"

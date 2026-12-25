@@ -52,4 +52,27 @@
     #:x86-rip #:x86-nrip #:x86-fsbase #:x86-gsbase #:x86-tsc #:x86-tsc-aux #:x86-rdrand #:x86-rdseed #:x86-rtm-active
     #:x86-cpuid #:x86-xcr #:x86-sreg #:x86-set-sreg #:x86-load #:x86-store #:canonical-p
     #:x86-step #:x86-say-form #:x86-fetch #:x86-cache-flush #:x86-decode-at #:*x86-last-form* #:*xc-len*
-    #:+x86-ok+ #:+x86-fault+ #:+x86-undecoded+ #:+x86-unread+ #:+x86-hireg+))
+    #:+x86-ok+ #:+x86-fault+ #:+x86-undecoded+ #:+x86-unread+ #:+x86-hireg+
+    ;; GCC x86-64 and IA-32 -march/-mtune fallback cost models (gcccost.lisp)
+    #:i386-i386-gcc #:i386-i486-gcc #:i386-lakemont-gcc
+    #:i386-pentium-gcc #:i386-pentium-mmx-gcc #:i386-winchip-c6-gcc #:i386-winchip2-gcc
+    #:i386-c3-gcc #:i386-c3-2-gcc #:i386-geode-gcc
+    #:i386-pentiumpro-gcc #:i386-pentium2-gcc #:i386-pentium3-gcc #:i386-pentium-m-gcc
+    #:i386-pentium4-gcc #:i386-prescott-gcc #:i386-yonah-gcc
+    #:i386-k6-gcc #:i386-k6-2-gcc #:i386-k6-3-gcc #:i386-athlon-gcc #:i386-athlon-xp-gcc
+    #:x86-x86-64-gcc #:x86-x86-64-v2-gcc #:x86-x86-64-v3-gcc #:x86-x86-64-v4-gcc
+    #:x86-k8-gcc #:x86-k8-sse3-gcc #:x86-amdfam10-gcc #:x86-nocona-gcc #:x86-core2-gcc
+    #:x86-nehalem-gcc #:x86-westmere-gcc
+    #:x86-bonnell-gcc #:x86-silvermont-gcc #:x86-goldmont-gcc #:x86-goldmont-plus-gcc
+    #:x86-tremont-gcc #:x86-gracemont-gcc #:x86-sierraforest-gcc #:x86-grandridge-gcc
+    #:x86-clearwaterforest-gcc #:x86-btver1-gcc #:x86-btver2-gcc
+    #:x86-sandybridge-gcc #:x86-ivybridge-gcc #:x86-haswell-gcc #:x86-broadwell-gcc
+    #:x86-skylake-gcc #:x86-alderlake-gcc #:x86-raptorlake-gcc #:x86-meteorlake-gcc
+    #:x86-arrowlake-gcc #:x86-arrowlake-s-gcc #:x86-lunarlake-gcc #:x86-pantherlake-gcc
+    #:x86-knl-gcc #:x86-knm-gcc #:x86-skylake-avx512-gcc #:x86-cascadelake-gcc
+    #:x86-cooperlake-gcc #:x86-cannonlake-gcc #:x86-icelake-client-gcc #:x86-icelake-server-gcc
+    #:x86-tigerlake-gcc #:x86-rocketlake-gcc #:x86-sapphirerapids-gcc #:x86-emeraldrapids-gcc
+    #:x86-graniterapids-gcc #:x86-graniterapids-d-gcc #:x86-diamondrapids-gcc
+    #:x86-bdver1-gcc #:x86-bdver2-gcc #:x86-bdver3-gcc #:x86-bdver4-gcc
+    #:x86-znver1-gcc #:x86-znver2-gcc #:x86-znver3-gcc #:x86-znver4-gcc #:x86-znver5-gcc #:x86-znver6-gcc
+    #:x86-lujiazui-gcc #:x86-yongfeng-gcc #:x86-shijidadao-gcc))

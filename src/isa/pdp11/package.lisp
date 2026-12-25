@@ -19,4 +19,5 @@
     ;; the guest role (exec.lisp, exc.lisp, asm.lisp), per model: lsi11-step, j11-run ...
     #:pdp11-assemble
     ;; the host role (enc.lisp, cost.lisp)
-    #:pdp11-encoder-name #:pdp11-enc-spec #:pdp11-emit16 #:pdp11-insn-time #:pdp11-insn-cost-units))
+    #:pdp11-encoder-name #:pdp11-enc-spec #:pdp11-emit16 #:pdp11-insn-time #:pdp11-insn-cost-units
+    #:pdp11-10-gcc #:pdp11-40-gcc #:pdp11-45-gcc #:pdp11-70-gcc #:pdp11-j11-gcc))

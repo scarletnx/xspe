@@ -20,5 +20,8 @@
     #:ia64-slot #:ia64-bundle #:ia64-bundle-word
     ;; the floating-point register format (fp.lisp)
     #:+natval+ #:+fr-one+
-    ;; cost model (cost.lisp)
-    #:ia64-itanium2-gcc #:ia64-insn-cost #:ia64-insn-cost-units))
+    ;; cost models (cost.lisp)
+    #:ia64-itanium1-gcc #:ia64-merced-gcc #:ia64-itanium2-gcc
+    #:ia64-mckinley-gcc #:ia64-madison-gcc #:ia64-montecito-gcc
+    #:ia64-tukwila-gcc #:ia64-poulson-gcc
+    #:ia64-insn-cost #:ia64-insn-cost-units))

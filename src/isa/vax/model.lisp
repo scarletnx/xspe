@@ -55,7 +55,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun vax-models ()
     "the build's VAX models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'vax)))
+    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'vax :cpu)))
 
   (defun vax-model-isa (m)
     "the ISA symbol of model M (:uvax2 -> UVAX2), as DEFISA names it"

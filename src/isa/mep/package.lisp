@@ -68,6 +68,9 @@
    #:mep-emit32
    #:mep-emit
    #:mep-gcc
+   #:mep-c1-gcc
+   #:mep-c4-gcc
+   #:mep-h1-gcc
    #:mep-insn-cost
    #:mep-insn-cost-units
    #:+enc-refused+

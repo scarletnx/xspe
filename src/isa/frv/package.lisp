@@ -16,4 +16,6 @@
            #:frv-cr-read #:frv-cr-write #:frv-spr-read #:frv-spr-write
            #:frv-execute #:frv-decode #:frv-fetch #:frv-step #:frv-run
            #:frv-emit32 #:frv-assemble #:frv-load-program
-           #:frv-gcc #:frv-insn-cost #:frv-insn-cost-units))
+           #:frv-gcc #:fr300-gcc #:fr400-gcc #:fr405-gcc #:fr450-gcc
+           #:fr500-gcc #:fr550-gcc #:tomcat-gcc
+           #:frv-insn-cost #:frv-insn-cost-units))

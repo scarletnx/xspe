@@ -30,4 +30,9 @@
            #:avr-encodings #:avr-encoding #:avr-feature
            #:avr-execute #:avr-decode #:avr-fetch #:avr-step #:avr-run
            #:avr-emit16 #:avr-assemble #:avr-load-program
-           #:avr-gcc #:avr-insn-cost #:avr-insn-cost-units))
+           #:avr-gcc
+           #:avr2-gcc #:avr25-gcc #:avr3-gcc #:avr31-gcc #:avr35-gcc
+           #:avr4-gcc #:avr5-gcc #:avr51-gcc #:avr6-gcc
+           #:avrxmega2-gcc #:avrxmega3-gcc #:avrxmega4-gcc
+           #:avrxmega5-gcc #:avrxmega6-gcc #:avrxmega7-gcc #:avrtiny-gcc
+           #:avr-insn-cost #:avr-insn-cost-units))

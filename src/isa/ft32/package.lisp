@@ -49,6 +49,8 @@
    #:ft32-emit32
    #:ft32-emit-program
    #:ft32-gcc
+   #:ft32a-gcc
+   #:ft32b-gcc
    #:ft32-insn-cost
    #:ft32-insn-cost-units
    #:+enc-refused+

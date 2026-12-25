@@ -20,4 +20,6 @@
     #:defrxenc #:defrx #:rx-encoding #:rx-encodings
     ;; guest & host helpers (exec.lisp, asm.lisp, enc.lisp, cost.lisp)
     #:rx-assemble #:rx-encoder-name #:rx-emit-bytes
-    #:rx-gcc #:rx-insn-cost #:rx-insn-cost-units))
+    #:rx-gcc #:rx100-gcc #:rx200-gcc #:rx600-gcc #:rx610-gcc
+    #:rxv2-gcc #:rxv3-gcc #:rxv3-dfpu-gcc
+    #:rx-insn-cost #:rx-insn-cost-units))

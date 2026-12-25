@@ -18,4 +18,6 @@
            #:v810-encodings #:v810-encoding #:v810-feature #:v810-len
            #:v810-execute #:v810-decode #:v810-fetch #:v810-reset-pc #:v810-interrupt #:v810-step #:v810-run
            #:v810-emit16 #:v810-assemble #:v810-load-program
-           #:v850-gcc #:v810-insn-cost #:v810-insn-cost-units))
+           #:v850-gcc #:v810-gcc #:v850e-gcc #:v850e1-gcc
+           #:v850e2-gcc #:v850e2v3-gcc #:v850e3v5-gcc
+           #:v810-insn-cost #:v810-insn-cost-units))

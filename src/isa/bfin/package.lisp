@@ -23,4 +23,10 @@
            #:bfin16-execute #:bfin32-execute #:bfin16-decode #:bfin32-decode
            #:bfin-fetch16 #:bfin-step #:bfin-run
            #:bfin-emit16 #:bfin-emit32 #:bfin-assemble #:bfin-load-program
-           #:bfin-gcc #:bfin-insn-cost #:bfin-insn-cost-units))
+           #:bfin-gcc
+           #:bf512-gcc #:bf514-gcc #:bf516-gcc #:bf518-gcc
+           #:bf522-gcc #:bf523-gcc #:bf524-gcc #:bf525-gcc #:bf526-gcc #:bf527-gcc
+           #:bf531-gcc #:bf532-gcc #:bf533-gcc #:bf534-gcc #:bf536-gcc #:bf537-gcc #:bf538-gcc #:bf539-gcc
+           #:bf542-gcc #:bf544-gcc #:bf547-gcc #:bf548-gcc #:bf549-gcc
+           #:bf561-gcc #:bf592-gcc
+           #:bfin-insn-cost #:bfin-insn-cost-units))

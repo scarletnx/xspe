@@ -61,7 +61,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun m68k-models ()
     "the build's 680x0 models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'm68k)))
+    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'm68k :cpu)))
 
   (defun m68k-model-isa (m)
     "the ISA symbol of model M (:m68030 -> M68030), as DEFISA names it"

@@ -43,5 +43,6 @@
    #:crx-enc32
    #:crx-enc48
    #:crx-gcc
+   #:cr16c-gcc
    #:crx-insn-cost
    #:crx-insn-cost-units))

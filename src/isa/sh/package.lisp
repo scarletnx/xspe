@@ -24,4 +24,5 @@
     #:sh-bus-read8 #:sh-bus-read16 #:sh-bus-read32 #:sh-bus-write8 #:sh-bus-write16 #:sh-bus-write32
     ;; the host role (enc.lisp, cost.lisp)
     #:sh-encoder-name #:sh-emit16 #:sh-insn-cycles #:sh-insn-cost-units
-    #:sh4-gcc #:sh-insn-cost))
+    #:sh1-gcc #:sh2-gcc #:sh2e-gcc #:sh2a-gcc #:sh3-gcc #:sh3e-gcc
+    #:sh4-gcc #:sh4a-gcc #:sh4-nofpu-gcc #:sh-insn-cost))

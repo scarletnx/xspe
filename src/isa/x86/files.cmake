@@ -121,6 +121,7 @@ if(XSPE_I386_COST)
 endif()
 if(XSPE_HOST STREQUAL "i386")
     list(APPEND XSPE_I386
+        ${CMAKE_CURRENT_LIST_DIR}/gcccost.lisp
         ${CMAKE_CURRENT_LIST_DIR}/ia32/cost/${xspe_i386_cost_${xspe_i386_model}}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/ia32/cost.lisp)
 endif()
@@ -229,7 +230,8 @@ if(NOT xspe_x86_need_ia32 OR XSPE_HOST STREQUAL "x86" OR XSPE_X86_SYSTEM)
         ${CMAKE_CURRENT_LIST_DIR}/enc.lisp
         ${CMAKE_CURRENT_LIST_DIR}/tables.lisp
         ${CMAKE_CURRENT_LIST_DIR}/cost/xclass.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/costk.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/costk.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gcccost.lisp)
     if(NOT xspe_x86_cost STREQUAL "generic")
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/cost/${xspe_x86_cost}.lisp)
     endif()

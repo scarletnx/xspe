@@ -3,4 +3,5 @@
 
 (defpackage :isa.score
   (:use :cl :core)
-  (:export #:score7-gcc #:score-insn-cost #:score-insn-cost-units))
+  (:export #:score7-gcc #:score3-gcc #:score5-gcc #:score5u-gcc #:score7d-gcc
+           #:score-insn-cost #:score-insn-cost-units))
