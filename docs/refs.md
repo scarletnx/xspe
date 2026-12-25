@@ -10673,3 +10673,25 @@ code is never translated or copied. Cite the file and the commit.
   with IRQ vector 63, and ISO/IEC 15693 13.56 MHz RFID IntelliCard protocol (8-byte TI
   Tag-it HF-I UID, CRC-16-CCITT poly `0x8408`, 64×4-byte blocks) (`src/dev/soc/spg290`,
   `src/sys/hyperscan`).
+
+### Philips CD-i, Apple Bandai Pippin, and NeXTcube (src/sys/cdi, src/sys/pippin, src/sys/next)
+
+- **[MAME-CDI]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only,
+  `src/mame/philips/cdi.cpp`, `mcd212.cpp`, `cdicdic.cpp`, `cdislave.cpp`, and
+  `scc68070.cpp`: Philips CD-i (`cdi210`, `cdi220`, `cdi450`, `cdi910`) memory
+  map, SCC68070 internal peripherals (`80001000h`–`8000807Fh`), MCD212 VDSC
+  ICA/DCA display control programs, DYUV/CLUT/RGB555/QHY/RL3/RL7 decoding, CDIC
+  Mode 2 Form 1/2 & ADPCM Level A/B/C, SLAVE MCU, and MK48T08 Timekeeper RTC
+  (`src/sys/cdi`).
+- **[MAME-PIPPIN]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only,
+  `src/mame/apple/pippin.cpp`: Apple Bandai Pippin (`pippin-atmark`,
+  `pippin-world`) 66 MHz PowerPC 603 memory map (6 MiB RAM, 4 MiB ROM, 128 KiB
+  NVRAM), TAOS ASIC video/flicker-filter/IRQ/DMA, 4x CD-ROM, AppleJack P-ADB,
+  GeoPort SCC, and AWACS-style stereo audio (`src/sys/pippin`).
+- **[MAME-NEXT]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only,
+  `src/mame/next/next.cpp`: NeXTcube / NeXTstation (`next-cube040`,
+  `next-cube030`, `next-station`, `next-station-color`) System ASIC (`INT`,
+  12-ch DMA, `SCR1`/`SCR2`, Event Counter, MC68HC68T1/MCS1850 RTC), Z8530 SCC,
+  NCR 53C90 SCSI, MB8795 Ethernet, 82077AA Floppy, Canon MO, DSP56001 Host
+  Interface, Soundbox/KMS, and 1120x832 MegaPixel Mono & Color displays
+  (`src/sys/next`).
