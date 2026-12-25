@@ -1,0 +1,76 @@
+;;;; loop.lisp - Atari 5200 power-on reset, cycle-accurate SALLY/ANTIC/GTIA/POKEY loop, and frame loop.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.a5200)
+
+(defun a52-tick-cycle ()
+  "advance POKEY, ANTIC scanlines/DLI/VBI/WSYNC and pot counters by one 1.79 MHz cycle"
+  (setq *cycles* (wrap 64 (+ *cycles* 1))
+        *line-cycles* (+ *line-cycles* 1))
+  (a52-audio-tick)
+  (a52-update-irq)
+  (when (= *nmi-pulse* 1)
+    (setf (m6502-nmi *cpu*) 0)
+    (setq *nmi-pulse* 0))
+  (when (and (= *wsync* 1) (>= *line-cycles* 105))
+    (setq *wsync* 0)
+    (setf (m6502-rdy *cpu*) 1))
+  (when (>= *line-cycles* +cycles-per-line+)
+    (setq *line-cycles* (- *line-cycles* +cycles-per-line+)
+          *scanline* (+ *scanline* 1))
+    (a52-pot-tick-line)
+    (when (= *scanline* 8)
+      (antic-frame-start))
+    (when (and (>= *scanline* 8) (< *scanline* 248))
+      (antic-step-scanline (- *scanline* 8) 1))
+    (when (= *scanline* 248)
+      (setq *antic-nmist* (logior (logand *antic-nmist* #x3F) #x40))
+      (when (logbitp 6 *antic-nmien*)
+        (setf (m6502-nmi *cpu*) 1)
+        (setq *nmi-pulse* 1)))
+    (when (>= *scanline* +lines-per-frame+)
+      (setq *scanline* 0
+            *frames* (wrap 64 (+ *frames* 1))
+            *frame-done* 1)
+      (a52-poll-pads)
+      (a52-frame)))
+  nil)
+
+(defun a52-power-on (&optional (clear-ram 1))
+  (declare (type u8 clear-ram))
+  (setq *cycles* 0 *insns* 0 *frames* 0 *a52-stop* 0 *frame-done* 0
+        *scanline* 0 *line-cycles* 0 *wsync* 0 *nmi-pulse* 0)
+  (when (= clear-ram 1)
+    (dotimes (i #x4000) (mem-write 8 (+ +ram+ i) 0)))
+  (antic-reset)
+  (cart-reset)
+  (a52-io-reset)
+  (a52-audio-power-on)
+  (when (= *bios-size* 0)
+    (a52-install-hle-bios)
+    ;; Initialize Atari 5200 OS RAM interrupt vectors ($0200..$020D)
+    (mem-write 8 (+ +ram+ #x0200) #x00) (mem-write 8 (+ +ram+ #x0201) #xFC) ; VDSLST -> RTI
+    (mem-write 8 (+ +ram+ #x0202) #x30) (mem-write 8 (+ +ram+ #x0203) #xFC) ; VVBLKI -> default VBI
+    (mem-write 8 (+ +ram+ #x0204) #x30) (mem-write 8 (+ +ram+ #x0205) #xFC) ; VVBLKD
+    (mem-write 8 (+ +ram+ #x0206) #x00) (mem-write 8 (+ +ram+ #x0207) #xFC)) ; VIMIRQ -> RTI
+  (let ((cpu *cpu*))
+    (declare (type m6502 cpu))
+    (m6502-init-cpu cpu)
+    (setf (m6502-rdy cpu) 1)
+    (let ((vec (logior (a52-peek8 #xFFFC) (ash (a52-peek8 #xFFFD) 8))))
+      (declare (type u16 vec))
+      (setf (m6502-pc cpu) vec (m6502-npc cpu) vec)))
+  nil)
+
+(defun a52-step (cpu)
+  (declare (type m6502 cpu))
+  (isa.m6502::mos6502-step cpu)
+  (setq *insns* (wrap 64 (+ *insns* 1)))
+  nil)
+
+(defun a52-run ()
+  (let ((cpu *cpu*))
+    (declare (type m6502 cpu))
+    (run-until-frame-end (*a52-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+      (m6502-step-or-fault cpu (a52-step cpu) *a52-stop*)))
+  nil)

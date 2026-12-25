@@ -58,6 +58,7 @@
   (setq *cycles* (wrap 64 (+ *cycles* 1)))
   (tia-tick) (tia-tick) (tia-tick)
   (riot-tick)
+  (when (= *cart-kind* +cart-dpc+) (dpc-tick-cycle))
   (when (and (/= *wsync* 0) (= *hclk* 0))
     (setq *wsync* 0)
     (setf (m6502-rdy *cpu*) 1))
