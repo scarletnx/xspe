@@ -9019,6 +9019,24 @@ code is never translated or copied. Cite the file and the commit.
   NIDs, arguments and results (`src/core/libraries/`); the Liverpool's
   PM4 packets and registers (`src/video_core/amdgpu/`). Each use names
   its file (src/os/orbis, src/sys/ps4).
+- **[FPPS4]** red-prig, *fpPS4*, https://github.com/red-prig/fpPS4/tree/whereismyjit,
+  branch `whereismyjit` *(commit not pinned; accessed 2026-12-25)*, LGPL-2.1.
+  A clean-room reference for facts and behaviour only: no code is ported
+  from it. Used for Orbis/PS4 kernel and system library facts (function
+  names, NIDs, error codes, struct layouts and sizes, flag bits, and
+  edge-case semantics) across `kernel/` (`ps4_libkernel.pas`,
+  `ps4_map_mm.pas`, `ps4_queue.pas`, `ps4_pthread.pas`, `ps4_mutex.pas`,
+  `ps4_cond.pas`, `ps4_rwlock.pas`, `ps4_sema.pas`, `ps4_event_flag.pas`,
+  `ps4_time.pas`, `ps4_signal.pas`), media/audio/video/input/font/device
+  libraries (`libSceAudioOut`, `libSceAudioIn`, `libSceAudio3d`,
+  `libSceAudiodec`, `libSceAjm`, `libSceNgs2`, `libSceAvPlayer`,
+  `libSceVideodec`, `libSceVideoOut`, `libScePad`, `libSceVoice`,
+  `libScePngDec`, `libSceFont`, `libSceFreeType`, `libSceSystemGesture`,
+  `libSceMbus`, `libSceUsbd`), and system/services/NP/network/libc
+  libraries (`libSceSystemService`, `libSceUserService`, `libSceAppContent`,
+  `libSceSaveData`, `libScePlayGo`, `libSceFios2`, `libSceNet`,
+  `libSceNp*`, `libSceLibcInternal`, `libSceFiber`, `libSceUlt`,
+  `libSceRtc`) (src/os/orbis/hle).
 - **[ANYPS5]** AnyPS5, https://github.com/boykopovar/AnyPS5, commit
   `4c882c3a942a3dabbae1870bf67145efe9734c2b` (2026-12-08), GPL-2.0-only:
   a relinker of PS5 executables and implementations of the PS5's system

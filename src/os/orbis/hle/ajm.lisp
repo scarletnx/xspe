@@ -39,9 +39,19 @@
 
 (in-package :os.orbis)
 
+(defconstant +ajm-error-unknown+ #x80930001)
 (defconstant +ajm-error-invalid-context+ #x80930002)
+(defconstant +ajm-error-invalid-instance+ #x80930003)
+(defconstant +ajm-error-invalid-batch+ #x80930004)
 (defconstant +ajm-error-invalid-parameter+ #x80930005)
+(defconstant +ajm-error-out-of-memory+ #x80930006)
+(defconstant +ajm-error-out-of-resources+ #x80930007)
+(defconstant +ajm-error-codec-not-supported+ #x80930008)
+(defconstant +ajm-error-busy+ #x8093000D)
+(defconstant +ajm-error-bad-priority+ #x8093000E)
+(defconstant +ajm-error-in-progress+ #x8093000F)
 (defconstant +ajm-error-job-creation+ #x80930012)
+(defconstant +ajm-error-cancelled+ #x80930017)
 (defconstant +ajm-result-invalid-parameter+ 4)
 (defconstant +ajm-control-job-size+ 48)
 (defconstant +ajm-run-job-size+ 64)
@@ -68,8 +78,10 @@
 (defparameter *ajm-sf-size* (make-array 128 :element-type 'u32 :initial-element 0))
 (defparameter *ajm-sf-frames* (make-array 128 :element-type 'u32 :initial-element 0))
 (defparameter *ajm-frame-samples* (make-array 128 :element-type 'u32 :initial-element 0))
-(declaim (type (simple-array u32 (128)) *ajm-rate*))
+(declaim (type (simple-array u32 (128)) *ajm-rate* *ajm-resample-ratio* *ajm-resample-flags*))
 (defparameter *ajm-rate* (make-array 128 :element-type 'u32 :initial-element 0))   ; 0: 48 kHz
+(defparameter *ajm-resample-ratio* (make-array 128 :element-type 'u32 :initial-element #x3F800000))
+(defparameter *ajm-resample-flags* (make-array 128 :element-type 'u32 :initial-element 0))
 (defparameter *ajm-flags* (make-array 128 :element-type 'u64 :initial-element 0))
 (defparameter *ajm-decoded* (make-array 128 :element-type 'u64 :initial-element 0))
 (defparameter *ajm-serial* 0)
@@ -149,20 +161,22 @@
     (dotimes (i +ajm-instances+) (when (and (= s +ajm-instances+) (= (aref *ajm-inst* i) 0)) (setq s i)))
     (cond ((= out 0) +ajm-error-invalid-parameter+)
           ((/= (wrap 32 ctx) 1) +ajm-error-invalid-context+)
-          ((= s +ajm-instances+) +ajm-error-invalid-parameter+)  ; *unverified*: the console's limit and code
+          ((= s +ajm-instances+) +ajm-error-out-of-resources+)  ; [FPPS4]: SCE_AJM_ERROR_OUT_OF_RESOURCES
           (t (setq *ajm-serial* (+ 1 (mod *ajm-serial* #x3FFF)))
              (let ((h (wrap 32 (logior (ash c 14) *ajm-serial*))))
                (setf (aref *ajm-inst* s) h (aref *ajm-codec* s) c (aref *ajm-flags* s) flags (aref *ajm-decoded* s) 0
                      (aref *ajm-gl-total* s) 0 (aref *ajm-gl-skip* s) 0 (aref *ajm-sf-size* s) 0
-                     (aref *ajm-sf-frames* s) 0 (aref *ajm-frame-samples* s) 0 (aref *ajm-rate* s) 0)
+                     (aref *ajm-sf-frames* s) 0 (aref *ajm-frame-samples* s) 0 (aref *ajm-rate* s) 0
+                     (aref *ajm-resample-ratio* s) #x3F800000 (aref *ajm-resample-flags* s) 0)
                (ajm-gapless-reset s)
                (mem-write 32 out h :le)
                0)))))
 
 (defhle "libSceAjm" "sceAjmInstanceDestroy" :ret :i32 :args ((ctx :u32) (inst :u32))
   (let ((s (ajm-find (wrap 32 inst))))
-    (when (< s +ajm-instances+) (setf (aref *ajm-inst* s) 0))
-    0))
+    (cond ((/= (wrap 32 ctx) 1) +ajm-error-invalid-context+)
+          ((= s +ajm-instances+) +ajm-error-invalid-instance+)
+          (t (setf (aref *ajm-inst* s) 0) 0))))
 
 ;;; ---- batches ----------------------------------------------------------------------------------------
 
@@ -173,18 +187,24 @@
              (mem-write 64 (+ info 24) 0 :le) (mem-write 64 (+ info 32) 0 :le)
              0)))
 
-;; (ctx info priority *error *batch): the batch's jobs are done already; its id
+;; (ctx info priority *error *batch): the batch's jobs are done already; its id ([FPPS4])
 (defhle "libSceAjm" "sceAjmBatchStart" :ret :i32 :args ((ctx :u32) (info :addr) (priority :i32) (err :addr) (out :addr))
-  (cond ((or (= info 0) (= out 0)) +ajm-error-invalid-parameter+)
+  (cond ((/= (wrap 32 ctx) 1) +ajm-error-invalid-context+)
+        ((or (= info 0) (= out 0)) +ajm-error-invalid-parameter+)
         (t (when (/= err 0) (ajm-zero err 32))
            (setq *ajm-batch* (wrap 32 (+ *ajm-batch* 1)))
+           (when (= *ajm-batch* 0) (setq *ajm-batch* 1))
            (mem-write 32 out *ajm-batch* :le)
            0)))
 
 (defhle "libSceAjm" "sceAjmBatchWait" :ret :i32 :args ((ctx :u32) (batch :u32) (timeout :u32) (err :addr))
-  (when (/= err 0) (ajm-zero err 32))
-  0)
-(defhle "libSceAjm" "sceAjmBatchCancel" :ret :i32 :args ((ctx :u32) (batch :u32)) 0)
+  (cond ((/= (wrap 32 ctx) 1) +ajm-error-invalid-context+)
+        ((= (wrap 32 batch) 0) +ajm-error-invalid-batch+)
+        (t (when (/= err 0) (ajm-zero err 32)) 0)))
+(defhle "libSceAjm" "sceAjmBatchCancel" :ret :i32 :args ((ctx :u32) (batch :u32))
+  (cond ((/= (wrap 32 ctx) 1) +ajm-error-invalid-context+)
+        ((= (wrap 32 batch) 0) +ajm-error-invalid-batch+)
+        (t 0)))
 (defhle "libSceAjm" "sceAjmBatchErrorDump" :ret :i32 :args ((info :addr) (err :addr))
   (when (/= err 0) (ajm-zero err 32))
   0)
@@ -312,7 +332,7 @@
         (let ((n (ajm-codec-info-size s)))
           (when (<= (+ at n) size) (ajm-codec-info s (+ out at)) (setq at (+ at n)))))
       (when (and (logbitp 44 flags) (<= (+ at 40) size))
-        (mem-write 32 (+ out at) #x3F800000 :le)
+        (mem-write 32 (+ out at) (aref *ajm-resample-ratio* s) :le)
         (setq at (+ at 40)))
       (when (and (logbitp 45 flags) (<= (+ at 8) size))
         (mem-write 32 (+ out at) (aref *ajm-cur-total* s) :le)
@@ -351,11 +371,15 @@
     (when (and (= r 0) (logbitp 15 flags))
       (if (or (= p 0) (< n 8) (not (logbitp 12 (aref *ajm-flags* s))))
           (setq r +ajm-result-invalid-parameter+)
-          (setq p (+ p 8) n (- n 8))))
+          (progn (setf (aref *ajm-resample-ratio* s) (mem-read 32 p :le)
+                       (aref *ajm-resample-flags* s) (mem-read 32 (+ p 4) :le))
+                 (setq p (+ p 8) n (- n 8)))))
     (when (and (= r 0) (logbitp 16 flags))
       (if (or (= p 0) (< n 12) (not (logbitp 12 (aref *ajm-flags* s))))
           (setq r +ajm-result-invalid-parameter+)
-          (setq p (+ p 12) n (- n 12))))
+          (progn (setf (aref *ajm-resample-ratio* s) (mem-read 32 p :le)
+                       (aref *ajm-resample-flags* s) (mem-read 32 (+ p 8) :le))
+                 (setq p (+ p 12) n (- n 12)))))
     (when (and (= r 0) (logbitp 13 flags))
       (ajm-gapless-reset s)
       (setf (aref *ajm-decoded* s) 0))
@@ -487,22 +511,27 @@
   "an f32's bits R: finite and above 0"
   (declare (type u64 r))
   (and (/= (logand r #x7F800000) #x7F800000) (= (ldb (byte 1 31) r) 0) (/= (logand r #x7FFFFFFF) 0)))
-(defun ajm-resample-job (info inst result)
-  (declare (type u64 info inst result))
+(defun ajm-resample-job (info inst ratio flags result)
+  (declare (type u64 info inst ratio flags result))
   (let ((s (ajm-find (wrap 32 inst))))
+    (when (< s +ajm-instances+)
+      (setf (aref *ajm-resample-ratio* s) (wrap 32 ratio)
+            (aref *ajm-resample-flags* s) (wrap 32 flags)))
     (ajm-result result 8 (if (= s +ajm-instances+) +ajm-result-invalid-parameter+ 0))
     (ajm-job info 72)))
 ;; (info inst, the ratio in XMM0, flags, result)
 (defhle "libSceAjm" "sceAjmBatchJobSetResampleParameters" :ret :i32 :args ((info :addr) (inst :u32) (ratio :f32) (flags :u32) (result :addr))
-  (if (or (= info 0) (not (ajm-ratio-ok (ldb (byte 32 0) (hle-xmm 0)))))
-      +ajm-error-invalid-parameter+
-      (ajm-resample-job info inst result)))
+  (let ((rb (ldb (byte 32 0) (hle-xmm 0))))
+    (if (or (= info 0) (not (ajm-ratio-ok rb)))
+        +ajm-error-invalid-parameter+
+        (ajm-resample-job info inst rb flags result))))
 ;; (info inst, the start ratio and its change a sample in XMM0 and XMM1, flags, result)
 (defhle "libSceAjm" "sceAjmBatchJobSetResampleParametersEx" :ret :i32 :args ((info :addr) (inst :u32) (ratio-start :f32) (ratio-change-per-sample :f32) (flags :u32) (result :addr))
-  (if (or (= info 0) (not (ajm-ratio-ok (ldb (byte 32 0) (hle-xmm 0))))
-          (= (logand (ldb (byte 32 0) (hle-xmm 1)) #x7F800000) #x7F800000))
-      +ajm-error-invalid-parameter+
-      (ajm-resample-job info inst result)))
+  (let ((rb (ldb (byte 32 0) (hle-xmm 0))))
+    (if (or (= info 0) (not (ajm-ratio-ok rb))
+            (= (logand (ldb (byte 32 0) (hle-xmm 1)) #x7F800000) #x7F800000))
+        +ajm-error-invalid-parameter+
+        (ajm-resample-job info inst rb flags result))))
 
 ;;; ---- parsers --------------------------------------------------------------------------------------
 
@@ -742,6 +771,25 @@
 ;; (position inst flags in-buffers in-count out-buffers out-count sideband its-size return-address)
 (defhle "libSceAjm" "sceAjmBatchJobRunSplitBufferRa" :ret :addr :args ((pos :addr) (inst :u32) (flags :u64) (ins :addr) (nin :usize) (outs :addr) (output-buffers-num :usize) (sideband-output :addr) (sideband-output-size :usize) (return-address :addr))
   (ajm-run-chunks pos inst flags ins nin outs (stack-arg 0) (stack-arg 1) (stack-arg 2) (stack-arg 3)))
+;; non-Ra buffer builders ([FPPS4]): identical to *BufferRa with return-address 0
+(defhle "libSceAjm" "sceAjmBatchJobControlBuffer" :ret :addr
+    :args ((pos :addr) (inst :u32) (flags :u64) (in :addr) (insize :usize) (out :addr) (sideband-output-size :usize))
+  (let* ((at (ajm-chunk-begin pos 0))
+         (at (ajm-chunk-buffer at 2 in insize))
+         (at (ajm-chunk-flags at 3 (logand flags #x000060000000E7FF)))
+         (at (ajm-chunk-buffer at 18 out (stack-arg 0))))
+    (ajm-chunk-end pos at inst)))
+(defhle "libSceAjm" "sceAjmBatchJobRunBuffer" :ret :addr
+    :args ((pos :addr) (inst :u32) (flags :u64) (in :addr) (insize :usize) (out :addr) (data-output-size :usize) (sideband-output :addr) (sideband-output-size :usize))
+  (let* ((at (ajm-chunk-begin pos 0))
+         (at (ajm-chunk-buffer at 1 in insize))
+         (at (ajm-chunk-flags at 4 (logand flags #x0000E00000001FFF)))
+         (at (ajm-chunk-buffer at 17 out (stack-arg 0)))
+         (at (ajm-chunk-buffer at 18 (stack-arg 1) (stack-arg 2))))
+    (ajm-chunk-end pos at inst)))
+(defhle "libSceAjm" "sceAjmBatchJobRunSplitBuffer" :ret :addr
+    :args ((pos :addr) (inst :u32) (flags :u64) (ins :addr) (nin :usize) (outs :addr) (output-buffers-num :usize) (sideband-output :addr) (sideband-output-size :usize))
+  (ajm-run-chunks pos inst flags ins nin outs (stack-arg 0) (stack-arg 1) (stack-arg 2) 0))
 ;; (position data size *address): the data inline -> past it
 (defhle "libSceAjm" "sceAjmBatchJobInlineBuffer" :ret :addr :args ((pos :addr) (data :addr) (size :usize) (outaddr :addr))
   (let ((n (logand (+ size 7) (lognot 7))))
@@ -832,6 +880,26 @@
                         (setq *ajm-batch* (wrap 32 (+ *ajm-batch* 1)))
                         (mem-write 32 out *ajm-batch* :le)
                         0))))))
+
+;;; ---- libSceAjm: internal sceAjmi* aliases ([FPPS4] / Orbis NID table) ---------------------------
+(defhle "libSceAjm" "sceAjmiInitialize" :ret :i32 :args ((reserved :i64) (ctx :addr)) (hle-as "sceAjmInitialize"))
+(defhle "libSceAjm" "sceAjmiFinalize" :ret :i32 :args ((ctx :u32)) (hle-as "sceAjmFinalize"))
+(defhle "libSceAjm" "sceAjmiModuleRegister" :ret :i32 :args ((ctx :u32) (codec :u32) (reserved :i64)) (hle-as "sceAjmModuleRegister"))
+(defhle "libSceAjm" "sceAjmiModuleUnregister" :ret :i32 :args ((ctx :u32) (codec :u32)) (hle-as "sceAjmModuleUnregister"))
+(defhle "libSceAjm" "sceAjmiInstanceCreate" :ret :i32 :args ((ctx :u32) (codec :u32) (flags :u64) (out :addr)) (hle-as "sceAjmInstanceCreate"))
+(defhle "libSceAjm" "sceAjmiInstanceDestroy" :ret :i32 :args ((ctx :u32) (inst :u32)) (hle-as "sceAjmInstanceDestroy"))
+(defhle "libSceAjm" "sceAjmiInstanceExtend" :ret :i32 :args ((ctx :u32) (codec :u32) (flags :u64)) (hle-as "sceAjmInstanceExtend"))
+(defhle "libSceAjm" "sceAjmiInstanceSwitch" :ret :i32 :args ((ctx :u32) (codec :u32) (flags :u64)) (hle-as "sceAjmInstanceSwitch"))
+(defhle "libSceAjm" "sceAjmiInstanceCodecType" :ret :u32 :args ((inst :u32)) (hle-as "sceAjmInstanceCodecType"))
+(defhle "libSceAjm" "sceAjmiMemoryRegister" :ret :i32 :args ((ctx :u32) (p :addr) (pages :usize)) (hle-as "sceAjmMemoryRegister"))
+(defhle "libSceAjm" "sceAjmiMemoryUnregister" :ret :i32 :args ((ctx :u32) (p :addr)) (hle-as "sceAjmMemoryUnregister"))
+(defhle "libSceAjm" "sceAjmiBatchStartBuffer" :ret :i32 :args ((ctx :u32) (batch :addr) (size :u32) (prio :i32) (err :addr) (out :addr)) (hle-as "sceAjmBatchStartBuffer"))
+(defhle "libSceAjm" "sceAjmiBatchWait" :ret :i32 :args ((ctx :u32) (batch :u32) (timeout :u32) (err :addr)) (hle-as "sceAjmBatchWait"))
+(defhle "libSceAjm" "sceAjmiBatchCancel" :ret :i32 :args ((ctx :u32) (batch :u32)) (hle-as "sceAjmBatchCancel"))
+(defhle "libSceAjm" "sceAjmiBatchErrorDump" :ret :i32 :args ((info :addr) (err :addr)) (hle-as "sceAjmBatchErrorDump"))
+(defhle "libSceAjm" "sceAjmiDecAt9ParseConfigData" :ret :i32 :args ((cfg :addr) (info :addr)) (hle-as "sceAjmDecAt9ParseConfigData"))
+(defhle "libSceAjm" "sceAjmiDecMp3ParseFrame" :ret :i32 :args ((st :addr) (size :u32) (ofl :i32) (frame :addr)) (hle-as "sceAjmDecMp3ParseFrame"))
+(defhle "libSceAjm" "sceAjmiStrError" :ret :addr :args ((err :i32)) (hle-as "sceAjmStrError"))
 
 ;;; ---- libSceAjm: private / unnamed NID exports (validated no-op responses)
 

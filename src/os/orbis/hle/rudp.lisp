@@ -160,7 +160,7 @@
                    ((= (rudp-sock-slot (wrap 32 sock)) +rudp-sock-max+) +rudp-invalid-socket+)
                    (t 0))))
 (defhle "libSceRudp" "sceRudpGetMaxSegmentSize" :ret :i32 :args ((out :addr))
-  (with-rudp (if (= out 0) +rudp-invalid-argument+ (progn (mem-write 16 out 1410 :le) 0))))
+  (with-rudp (if (= out 0) +rudp-invalid-argument+ (progn (mem-write 16 out *rudp-mss* :le) 0))))
 (defhle "libSceRudp" "sceRudpSetMaxSegmentSize" :ret :i32 :args ((mss :u16))
   (with-rudp (if (/= (rudp-io-thread-ctxs) 0) +rudp-not-acceptable+ (progn (setq *rudp-mss* (wrap 16 mss)) 0))))
 (defun rudp-io-thread-ctxs ()

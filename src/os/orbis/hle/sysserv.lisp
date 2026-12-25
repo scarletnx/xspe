@@ -17,12 +17,18 @@
 
 (in-package :os.orbis)
 
-;; SceSystemServiceStatus: event count, then flags (the system UI over the game, in the background, ...):
-;; all 0
+(defconstant +ss-error-parameter+ #x80A10003)
+
+;; SceSystemServiceStatus (136 bytes): eventNum (i32) at 0, isSystemUiOverlaid (4),
+;; isInBackgroundExecution (5), isCpuMode7CpuNormal (6), isGameLiveStreamingOnAir (7),
+;; isOutOfVrPlayArea (8), reserved[127]: all 0 ([FPPS4])
 (defhle "libSceSystemService" "sceSystemServiceGetStatus" :ret :i32 :args ((out :addr))
-  (dotimes (i 8) (mem-write 64 (+ out (* 8 i)) 0 :le))
-  (dotimes (i 9) (mem-write 64 (+ out 64 (* 8 i)) 0 :le))
-  0)
+  (if (= out 0)
+      +ss-error-parameter+
+      (progn
+        (dotimes (i 8) (mem-write 64 (+ out (* 8 i)) 0 :le))
+        (dotimes (i 9) (mem-write 64 (+ out 64 (* 8 i)) 0 :le))
+        0)))
 ;; SceSystemServiceDisplaySafeAreaInfo: the ratio (float) of the screen the game may use, then 128
 ;; reserved bytes: the whole screen (1.0), as shadPS4's systemservice.cpp. Unity asks it every frame and
 ;; reads its ratio whatever the call returned
@@ -48,7 +54,6 @@
 ;; (bool *skip): whether the game may skip its notice screen; KytyPS5 answers its configuration
 ;; [KYTYPS5]; here true, the notice taken as seen (*unverified* as the console's default; [ANYPS5] has
 ;; false until sceSystemServiceSetNoticeScreenSkipFlag)
-(defconstant +ss-error-parameter+ #x80A10003)
 (declaim (type u8 *notice-skip*))
 (defparameter *notice-skip* 1)
 (defhle "libSceSystemService" "sceSystemServiceGetNoticeScreenSkipFlag" :ret :i32 :args ((out :addr))
@@ -96,15 +101,20 @@
 
 (defhle "libSceSystemService" "sceSystemServiceDisableMusicPlayer" :ret :i32 :args () 0)
 (defhle "libSceSystemService" "sceSystemServiceReenableMusicPlayer" :ret :i32 :args () 0)
-;; parameters (OrbisSystemServiceParamId): language 1 (English, United States), date format 0, time
-;; format 0 (12 hours), time zone 0, summer time 0, game parental level 0, the enter button 1 (cross)
+;; parameters (SceSystemServiceParamId, [FPPS4]): 1 LANG (1 = EN_US), 2 DATE_FORMAT (0 = YYYYMMDD),
+;; 3 TIME_FORMAT (0 = 12-hour), 4 TIME_ZONE (0 = UTC), 5 SUMMERTIME (0 = off), 6 SYSTEM_NAME (string
+;; only), 8 GAME_PARENTAL_LEVEL (0 = off), 1000 ENTER_BUTTON_ASSIGN (1 = cross)
 (defhle "libSceSystemService" "sceSystemServiceParamGetInt" :ret :i32 :args ((id :i32) (out :addr))
-  (if (= out 0)
-      +ss-error-parameter+
-      (progn (mem-write 32 out (case id (1 1) (1000 1) (t 0)) :le) 0)))
+  (let ((pid (wrap 32 id)))
+    (cond ((or (= out 0) (= pid 6)) +ss-error-parameter+)
+          (t (mem-write 32 out (case pid (1 1) (1000 1) (t 0)) :le) 0))))
 (defhle "libSceSystemService" "sceSystemServiceParamGetString" :ret :i32 :args ((id :i32) (buf :addr) (size :usize))
-  (cond ((= buf 0) +ss-error-parameter+)
-        (t (when (>= size 1) (mem-write 8 buf 0)) 0)))
+  (let ((pid (wrap 32 id)))
+    (cond ((= buf 0) +ss-error-parameter+)
+          ;; ID 6: system/console name (*unverified* whether PS4 returns "PS4" or user nickname; [FPPS4])
+          ((and (= pid 6) (>= size 4))
+           (mem-write 8 buf 107) (mem-write 8 (+ buf 1) 105) (mem-write 8 (+ buf 2) 116) (mem-write 8 (+ buf 3) 0) 0)
+          (t (when (>= size 1) (mem-write 8 buf 0)) 0))))
 
 ;;; ---- the running application -----------------------------------------------------------------------
 
@@ -149,6 +159,9 @@
   `(progn ,@(mapcar (lambda (n) `(defhle ,lib ,n () ,value)) names)))
 
 (defhle "libSceSystemService" "sceSystemServiceGetAppIdOfRunningBigApp" :ret :i32 :args () +ss-app-id+)
+;; no mini app runs alongside the big app ([FPPS4])
+(defhle "libSceSystemService" "sceSystemServiceGetAppIdOfMiniApp" :ret :i32 :args () #xFFFFFFFF)
+(defhle "libSceSystemService" "sceSystemServiceIsInBackgroundExecution" :ret :i32 :args () 0)
 (defhle "libSceSystemService" "sceSystemServiceGetAppId" :ret :i32 :args ((title :addr)) (ss-app-id title))
 (defhle "libSceSystemService" "sceSystemServiceGetAppTitleId" :ret :i32 :args ((app :i32) (buf :addr))
   (if (or (/= (wrap 32 app) +ss-app-id+) (= buf 0)) +ss-error-parameter+ (progn (ss-title-put buf) 0)))

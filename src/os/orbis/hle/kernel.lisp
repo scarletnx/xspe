@@ -176,22 +176,40 @@
 (defhle "libkernel" "sceKernelGetProcessTimeCounterFrequency" :ret :u64 :args () 1600000000)
 
 ;; struct timespec {tv_sec, tv_nsec}, struct timeval {tv_sec, tv_usec}
-(defun put-timespec (ea)
-  (declare (type u64 ea))
+;; FreeBSD/Orbis clock IDs: 0..19 (REALTIME..EXT_RAW_NETWORK) or bit-31 thread CPU clock ([FPPS4] ps4_time.pas)
+(defun clock-id-valid-p (clock)
+  (declare (type u64 clock))
+  (let ((c (wrap 32 clock)))
+    (or (<= c 19) (logbitp 31 c))))
+(defun put-timespec-clock (clock ea)
+  (declare (type u64 clock ea))
   (let ((ns (guest-nsec)))
     (mem-write 64 ea (floor ns 1000000000) :le)
-    (mem-write 64 (+ ea 8) (mod ns 1000000000) :le))
+    ;; CLOCK_SECOND (13) returns whole seconds with tv_nsec = 0
+    (mem-write 64 (+ ea 8) (if (= (wrap 32 clock) 13) 0 (mod ns 1000000000)) :le))
   0)
+(defun put-timespec (ea)
+  (declare (type u64 ea))
+  (put-timespec-clock 0 ea))
 (defun put-timeval (ea)
   (declare (type u64 ea))
   (let ((us (guest-usec)))
     (mem-write 64 ea (floor us 1000000) :le)
     (mem-write 64 (+ ea 8) (mod us 1000000) :le))
   0)
-(defhle "libkernel" "sceKernelClockGettime" :ret :i32 :args ((clock :i32) (tp :addr)) (put-timespec tp))
-(defhle "libkernel" "clock_gettime" :ret :i32 :args ((clock :i32) (tp :addr)) (put-timespec tp))
-(defhle "libkernel" "sceKernelGettimeofday" :ret :i32 :args ((tv :addr)) (put-timeval tv))
-(defhle "libkernel" "gettimeofday" :ret :i32 :args ((tv :addr) (tz :addr)) (if (= tv 0) 0 (put-timeval tv)))
+(defhle "libkernel" "sceKernelClockGettime" :ret :i32 :args ((clock :i32) (tp :addr))
+  (cond ((= tp 0) #x8002000E)                                   ; EFAULT
+        ((not (clock-id-valid-p clock)) #x80020016)             ; EINVAL
+        (t (put-timespec-clock clock tp))))
+(defhle "libkernel" "clock_gettime" :ret :i32 :args ((clock :i32) (tp :addr))
+  (cond ((= tp 0) (set-errno 14) #xFFFFFFFFFFFFFFFF)            ; EFAULT
+        ((not (clock-id-valid-p clock)) (set-errno 22) #xFFFFFFFFFFFFFFFF) ; EINVAL
+        (t (put-timespec-clock clock tp))))
+(defhle "libkernel" "sceKernelGettimeofday" :ret :i32 :args ((tv :addr))
+  (if (= tv 0) #x8002000E (put-timeval tv)))
+(defhle "libkernel" "gettimeofday" :ret :i32 :args ((tv :addr) (tz :addr))
+  (unless (= tz 0) (mem-write 64 tz 0 :le))
+  (if (= tv 0) 0 (put-timeval tv)))
 ;; The console has no time zone here: the local time is UTC, no daylight saving. struct timezone
 ;; {minuteswest s32, dsttime s32}; SceKernelTimesec {t s64, westsec u32, dstsec u32}.
 ;; (local reserved *utc *tz *dstsec): TZ NULL is EINVAL; (utc *local *timesec *dstsec): any output may be
@@ -241,18 +259,22 @@
 (defparameter *dm-next* 0)
 
 (defun direct-alloc (len align type out)
-  "LEN bytes of direct memory, ALIGN-aligned, of memory TYPE; their offset to *OUT -> 0 or EAGAIN"
+  "LEN bytes of direct memory, ALIGN-aligned, of memory TYPE; their offset to *OUT -> 0, EINVAL, or ENOMEM
+   ([FPPS4] ps4_map_mm.pas: 16 KiB aligned non-zero length, power-of-two alignment)"
   (declare (type u64 len align type out))
-  (let* ((a (max #x4000 align)) (off (logand (+ *dm-next* (- a 1)) (lognot (- a 1)))))
-    (declare (type u64 a off))
-    (if (>= *db-count* +dblocks+)
-        #x80020009                       ; SCE_KERNEL_ERROR_EAGAIN
-        (let ((i *db-count*))
-          (setf (aref *db-start* i) off (aref *db-len* i) len (aref *db-type* i) (wrap 32 type)
-                (aref *db-addr* i) 0 (aref *db-own* i) 0 (aref *db-shared* i) 0)
-          (setq *db-count* (+ i 1) *dm-next* (+ off len))
-          (mem-write 64 out off :le)
-          0))))
+  (cond ((or (= out 0) (= len 0) (/= (logand len #x3FFF) 0)) #x80020016)              ; EINVAL
+        ((and (/= align 0) (/= (logand align (- align 1)) 0)) #x80020016)            ; EINVAL
+        ((>= *db-count* +dblocks+) #x8002000C)                                       ; ENOMEM
+        (t (let* ((a (max #x4000 align)) (off (logand (+ *dm-next* (- a 1)) (lognot (- a 1)))))
+             (declare (type u64 a off))
+             (if (> (+ off len) +direct-memory-size+)
+                 #x8002000C                                                          ; ENOMEM
+                 (let ((i *db-count*))
+                   (setf (aref *db-start* i) off (aref *db-len* i) len (aref *db-type* i) (wrap 32 type)
+                         (aref *db-addr* i) 0 (aref *db-own* i) 0 (aref *db-shared* i) 0)
+                   (setq *db-count* (+ i 1) *dm-next* (+ off len))
+                   (mem-write 64 out off :le)
+                   0))))))
 
 (defun direct-block (offset)
   "the block holding OFFSET -> its index, or -1"
@@ -412,6 +434,14 @@
     (kmem-free addr (logand (+ len #x3FFF) (lognot #x3FFF)) 0))
   0)
 
+(defun vrange-mem-type (i)
+  "memory type for virtual range I: direct block's type for direct mappings, 0 otherwise ([FPPS4] ps4_map_mm.pas)"
+  (declare (type (signed-byte 32) i))
+  (if (= (aref *vr-kind* i) +vr-direct+)
+      (let ((db (direct-block (aref *vr-offset* i))))
+        (if (>= db 0) (aref *db-type* db) 0))
+      0))
+
 (defhle "libkernel" "sceKernelVirtualQuery" :ret :i32 :args ((addr :addr) (flags :i32) (info :addr) (size :u64))
   (let ((i (if (or (= info 0) (/= size 72) (> flags 1)) -2 (vrange-find addr flags))))
     (cond ((= i -2) #x80020016)                                  ; EINVAL
@@ -422,6 +452,7 @@
                (mem-write 64 (+ info 8) (aref *vr-end* i) :le)
                (mem-write 64 (+ info 16) (aref *vr-offset* i) :le)
                (mem-write 32 (+ info 24) (aref *vr-prot* i) :le)
+               (mem-write 32 (+ info 28) (vrange-mem-type i) :le)
                (mem-write 32 (+ info 32) (case k (0 #b10001) (1 #b10010) (t 0)) :le)
                (when (/= name 0)
                  (guest-move (wrap 32 (+ info 36)) (wrap 32 name) (cstr-len (wrap 32 name) 31)))
@@ -446,6 +477,7 @@
                    (mem-write 64 (+ info 8) (aref *vr-end* vi) :le)
                    (mem-write 64 (+ info 16) (aref *vr-offset* vi) :le)
                    (mem-write 32 (+ info 24) (aref *vr-prot* vi) :le)
+                   (mem-write 32 (+ info 28) (vrange-mem-type vi) :le)
                    (mem-write 32 (+ info 32) (case k (0 #b10001) (1 #b10010) (t 0)) :le)
                    (when (/= name 0)
                      (guest-move (wrap 32 (+ info 36)) (wrap 32 name) (cstr-len (wrap 32 name) 31)))
@@ -461,6 +493,15 @@
                  0)
                 (t #x8002000D))))))
 
+;; (addr *start): starting virtual address of the mapped direct memory region holding ADDR ([FPPS4])
+(defhle "libkernel" "sceKernelGetDirectMemoryStartAddress" :ret :i32 :args ((addr :addr) (start :addr))
+  (if (= start 0)
+      #x80020016
+      (let ((i (vrange-find addr 0)))
+        (if (and (>= i 0) (= (aref *vr-kind* i) +vr-direct+))
+            (progn (mem-write 64 start (aref *vr-start* i) :le) 0)
+            #x8002000D))))
+
 ;; (addr): 1 when ADDR lies in a mapped/reserved range, loaded module, stack, or kernel data area, else 0
 (defhle "libkernel" "sceKernelIsAddressSpace" :ret :i32 :args ((addr :addr))
   (let ((in (if (or (>= (vrange-find addr 0) 0)
@@ -474,19 +515,26 @@
     in))
 
 ;; (*addr len flags align): a range of addresses kept for later fixed mappings; MAP_FIXED (#x10)
-;; takes *addr as it is
+;; takes *addr as it is ([FPPS4] ps4_map_mm.pas: 16 KiB aligned length, power-of-two alignment)
 (defhle "libkernel" "sceKernelReserveVirtualRange" :ret :i32 :args ((addr :addr) (len :usize) (flags :i32) (align :usize))
-  (let ((p (if (and (logbitp 4 flags) (/= (mem-read 64 addr :le) 0))
-               (progn (kmem-claim (mem-read 64 addr :le) len) (mem-read 64 addr :le))
-               (kmem-alloc len (if (= align 0) #x4000 align)))))
-    (if (= p 0)
-        #x8002000C
-        (progn (mem-write 64 addr p :le) (vrange-add p len 0 0 +vr-reserved+ 0) 0))))
-;; (addr len name): the name of a range
+  (cond ((or (= addr 0) (= len 0) (/= (logand len #x3FFF) 0)) #x80020016)
+        ((and (/= align 0) (/= (logand align (- align 1)) 0)) #x80020016)
+        (t (let ((p (if (and (logbitp 4 flags) (/= (mem-read 64 addr :le) 0))
+                        (progn (kmem-claim (mem-read 64 addr :le) len) (mem-read 64 addr :le))
+                        (kmem-alloc len (if (= align 0) #x4000 align)))))
+             (if (= p 0)
+                 #x8002000C
+                 (progn (mem-write 64 addr p :le) (vrange-add p len 0 0 +vr-reserved+ 0) 0))))))
+;; (addr len name): the name of every virtual range overlapping [ADDR, ADDR + LEN)
 (defhle "libkernel" "sceKernelSetVirtualRangeName" :ret :i32 :args ((addr :addr) (len :u64) (name :addr))
-  (let ((i (vrange-find addr 0)))
-    (when (>= i 0) (setf (aref *vr-name* i) name))
-    0))
+  (if (or (= addr 0) (= len 0) (= name 0))
+      #x80020016
+      (let ((end (+ addr len)))
+        (declare (type u64 end))
+        (dotimes (i *vr-count*)
+          (when (and (< (aref *vr-start* i) end) (> (aref *vr-end* i) addr))
+            (setf (aref *vr-name* i) name)))
+        0)))
 
 (defun direct-share-block (i)
   "share block I's kernel-owned backing range once so sub-range aliases reuse one host shared range"
@@ -498,9 +546,12 @@
   nil)
 
 (defun direct-map (addr len prot flags offset align name)
-  "map LEN bytes of direct memory from OFFSET (MAP_FIXED: at *ADDR); the address to *ADDR -> 0, or
-   ENOMEM"
+  "map LEN bytes of direct memory from OFFSET (MAP_FIXED: at *ADDR); the address to *ADDR -> 0, EINVAL, or
+   ENOMEM ([FPPS4] ps4_map_mm.pas)"
   (declare (type u64 addr len prot flags offset align name))
+  (when (or (= addr 0) (= len 0) (/= (logand len #x3FFF) 0) (logbitp 63 offset) (/= (logand offset #x3FFF) 0)
+            (and (/= align 0) (/= (logand align (- align 1)) 0)))
+    (return-from direct-map #x80020016))
   (let* ((i (direct-block offset)) (want (mem-read 64 addr :le)) (fixed (and (logbitp 4 flags) (/= want 0)))
          (p 0) (aliased 0))
     (declare (type (signed-byte 32) i) (type u64 want p aliased))
@@ -546,71 +597,98 @@
 (defhle "libkernel" "sceKernelInternalMapDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize))
   (direct-map addr len prot flags offset align 0))
 (defhle "libkernel" "sceKernelMapNamedDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize) (name-arg :addr))
-  (direct-map addr len prot flags offset align (stack-arg 0)))
+  (direct-map addr len prot flags offset align name-arg))
 (defhle "libkernel" "sceKernelInternalMapNamedDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize) (name-arg :addr))
   (direct-map addr len prot flags offset align name-arg))
 (defhle "libkernel" "sceKernelProtectDirectMemory" :ret :i32 :args ((start :i64) (len :usize) (prot :i32))
-  (let ((end (+ start len)))
-    (declare (type u64 end))
-    (dotimes (i *vr-count*)
-      (when (and (= (aref *vr-kind* i) +vr-direct+)
-                 (< (aref *vr-offset* i) end)
-                 (> (+ (aref *vr-offset* i) (- (aref *vr-end* i) (aref *vr-start* i))) start))
-        (setf (aref *vr-prot* i) (wrap 32 prot)))))
+  (if (or (= len 0) (logbitp 63 start) (/= (logand start #x3FFF) 0) (/= (logand len #x3FFF) 0))
+      #x80020016
+      (let ((end (+ start len)))
+        (declare (type u64 end))
+        (dotimes (i *vr-count*)
+          (when (and (= (aref *vr-kind* i) +vr-direct+)
+                     (< (aref *vr-offset* i) end)
+                     (> (+ (aref *vr-offset* i) (- (aref *vr-end* i) (aref *vr-start* i))) start))
+            (setf (aref *vr-prot* i) (wrap 32 prot))))
+        0)))
+(defun direct-release-ex (start len checked)
+  "release direct memory [START, START + LEN): when CHECKED is 1, fail EBUSY if any direct virtual mapping
+   still overlaps it; supports full and head/tail partial block release ([FPPS4] ps4_map_mm.pas)"
+  (declare (type u64 start len) (type u32 checked))
+  (when (or (= len 0) (logbitp 63 start) (/= (logand start #x3FFF) 0) (/= (logand len #x3FFF) 0))
+    (return-from direct-release-ex #x80020016))
+  (let ((rend (+ start len)))
+    (declare (type u64 rend))
+    (when (= checked 1)
+      (dotimes (j *vr-count*)
+        (when (and (= (aref *vr-kind* j) +vr-direct+)
+                   (< (aref *vr-offset* j) rend)
+                   (> (+ (aref *vr-offset* j) (- (aref *vr-end* j) (aref *vr-start* j))) start))
+          (return-from direct-release-ex #x80020010))))         ; EBUSY
+    (dotimes (i *db-count*)
+      (let* ((bs (aref *db-start* i)) (bl (aref *db-len* i)) (bend (+ bs bl)))
+        (declare (type u64 bs bl bend))
+        (cond ((and (= bs start) (>= len bl))
+               (dotimes (j *vr-count*)
+                 (when (and (= (aref *vr-kind* j) +vr-direct+) (= (aref *vr-alias* j) 1)
+                            (>= (aref *vr-offset* j) bs) (< (aref *vr-offset* j) bend))
+                   (let ((vs (aref *vr-start* j)) (vl (- (aref *vr-end* j) (aref *vr-start* j))))
+                     (declare (type u64 vs vl))
+                     (when (= (logand (logior vs vl) #xFFF) 0)
+                       (host-fmem-unalias (wrap 32 vs) (wrap 32 vl))))
+                   (setf (aref *vr-alias* j) 0)))
+               (when (= (aref *db-own* i) 1) (kmem-free (aref *db-addr* i) bl 1))
+               (when (= bend *dm-next*) (setq *dm-next* bs))
+               (setq *db-count* (- *db-count* 1))
+               (setf (aref *db-start* i) (aref *db-start* *db-count*) (aref *db-len* i) (aref *db-len* *db-count*)
+                     (aref *db-type* i) (aref *db-type* *db-count*) (aref *db-addr* i) (aref *db-addr* *db-count*)
+                     (aref *db-own* i) (aref *db-own* *db-count*) (aref *db-shared* i) (aref *db-shared* *db-count*))
+               (return-from direct-release-ex 0))
+              ((and (= bs start) (< len bl))
+               (setf (aref *db-start* i) (+ bs len) (aref *db-len* i) (- bl len))
+               (when (/= (aref *db-addr* i) 0) (setf (aref *db-addr* i) (+ (aref *db-addr* i) len)))
+               (return-from direct-release-ex 0))
+              ((and (> start bs) (= rend bend))
+               (setf (aref *db-len* i) (- start bs))
+               (when (= bend *dm-next*) (setq *dm-next* start))
+               (return-from direct-release-ex 0))))))
   0)
 (defun direct-release (start len)
-  "the direct memory block at offset START given back (its memory, when it is the kernel range's own);
-   out of the query's blocks"
-  (declare (type u64 start len) (ignorable len))
-  (dotimes (i *db-count*)
-    (when (= (aref *db-start* i) start)
-      (let ((bend (+ start (aref *db-len* i))))
-        (declare (type u64 bend))
-        (dotimes (j *vr-count*)
-          (when (and (= (aref *vr-kind* j) +vr-direct+) (= (aref *vr-alias* j) 1)
-                     (>= (aref *vr-offset* j) start) (< (aref *vr-offset* j) bend))
-            (let ((vs (aref *vr-start* j)) (vl (- (aref *vr-end* j) (aref *vr-start* j))))
-              (declare (type u64 vs vl))
-              (when (= (logand (logior vs vl) #xFFF) 0)
-                (host-fmem-unalias (wrap 32 vs) (wrap 32 vl))))
-            (setf (aref *vr-alias* j) 0)))
-        (when (= (aref *db-own* i) 1) (kmem-free (aref *db-addr* i) (aref *db-len* i) 1))
-        (when (= bend *dm-next*) (setq *dm-next* start))
-        (setq *db-count* (- *db-count* 1))
-        (setf (aref *db-start* i) (aref *db-start* *db-count*) (aref *db-len* i) (aref *db-len* *db-count*)
-              (aref *db-type* i) (aref *db-type* *db-count*) (aref *db-addr* i) (aref *db-addr* *db-count*)
-              (aref *db-own* i) (aref *db-own* *db-count*) (aref *db-shared* i) (aref *db-shared* *db-count*))
-        (return-from direct-release 0))))
-  0)
-(defhle "libkernel" "sceKernelCheckedReleaseDirectMemory" :ret :i32 :args ((start :i64) (len :usize)) (direct-release start len))
-(defhle "libkernel" "sceKernelReleaseDirectMemory" :ret :i32 :args ((start :i64) (len :usize)) (direct-release start len))
-(defhle "libkernel" "sceKernelMunmap" :ret :i32 :args ((addr :u64) (len :usize)) (kmem-unmap addr len))
+  (declare (type u64 start len))
+  (direct-release-ex start len 0))
+(defhle "libkernel" "sceKernelCheckedReleaseDirectMemory" :ret :i32 :args ((start :i64) (len :usize)) (direct-release-ex start len 1))
+(defhle "libkernel" "sceKernelReleaseDirectMemory" :ret :i32 :args ((start :i64) (len :usize)) (direct-release-ex start len 0))
+(defhle "libkernel" "sceKernelMunmap" :ret :i32 :args ((addr :u64) (len :usize))
+  (if (= len 0) #x80020016 (kmem-unmap addr len)))
 
-;; (*addr len prot flags): fresh pages
-(defun kmem-map-flexible (addr len prot name)
-  (declare (type u64 addr len prot name))
-  (if (= addr 0)
-      #x80020016
-      (let ((p (kmem-alloc len #x4000)))
-        (mem-write 64 addr p :le)
-        (vrange-add p len 0 prot +vr-flexible+ name)
-        (if (= p 0) #x8002000C 0))))      ; SCE_KERNEL_ERROR_ENOMEM
+(defun flexible-map (addr len prot flags name)
+  "map LEN bytes of flexible memory (MAP_FIXED #x10 maps at *ADDR when non-zero) -> 0, EINVAL, or ENOMEM
+   ([FPPS4] ps4_map_mm.pas)"
+  (declare (type u64 addr len prot flags name))
+  (cond ((or (= addr 0) (= len 0) (/= (logand len #x3FFF) 0)) #x80020016)
+        (t (let* ((want (mem-read 64 addr :le)) (fixed (and (logbitp 4 flags) (/= want 0)))
+                  (p (if fixed (progn (kmem-claim want len) (kmem-zero want len) want) (kmem-alloc len #x4000))))
+             (declare (type u64 want p))
+             (if (= p 0)
+                 #x8002000C
+                 (progn (mem-write 64 addr p :le) (vrange-add p len 0 prot +vr-flexible+ name) 0))))))
+
 (defhle "libkernel" "sceKernelMapFlexibleMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32))
-  (kmem-map-flexible addr len prot 0))
+  (flexible-map addr len prot flags 0))
 ;; (*addr len prot flags name): the same, named
 (defhle "libkernel" "sceKernelMapNamedFlexibleMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (name :addr))
-  (kmem-map-flexible addr len prot name))
+  (flexible-map addr len prot flags name))
 
 ;; (*addr len prot flags name): the system's own call under MapNamedFlexibleMemory; its flag #x8000 (a
 ;; system mapping) changes nothing here
 (defhle "libkernel" "sceKernelMapNamedFlexibleMemoryInternal" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (name :addr))
-  (kmem-map-flexible addr len prot name))
+  (flexible-map addr len prot flags name))
 (defhle "libkernel" "sceKernelMapFlexibleMemoryInternal" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32))
-  (kmem-map-flexible addr len prot 0))
+  (flexible-map addr len prot flags 0))
 (defhle "libkernel" "sceKernelMapFlexibleMemoryInternal2" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32))
-  (kmem-map-flexible addr len prot 0))
+  (flexible-map addr len prot flags 0))
 (defhle "libkernel" "sceKernelMapNamedFlexibleMemoryInternal2" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (name :addr))
-  (kmem-map-flexible addr len prot name))
+  (flexible-map addr len prot flags name))
 (defhle "libkernel" "sceKernelMlockall" :ret :i32 :args ((how :i32))
   (if (or (= how 0) (/= (logand how (lognot 3)) 0)) #x80020016 0))
 (defhle "libkernel" "sceKernelMsync" :ret :i32 :args ((addr :addr) (len :usize) (flags :i32)) 0)
@@ -1044,11 +1122,15 @@
 ;; its id (the module's index + 1). The start runs as guest code after this call: the HLE returns
 ;; into it, with _kit_start_done as its return address, which then returns the id to the caller
 ;; (the stack: the start's address, the done thunk, a pad keeping the start's entry aligned).
-(declaim (type u64 *start-id*))
+(declaim (type u64 *start-id* *start-res*))
 (defparameter *start-id* 0)
+(defparameter *start-res* 0)
 
 (defhle "kit" "_kit_start_done" :ret :u64 :args ()
   (cpu-pop)                              ; the pad
+  (when (/= *start-res* 0)
+    (mem-write 32 *start-res* (wrap 32 (gpr 0)) :le)
+    (setq *start-res* 0))
   *start-id*)
 
 (defun module-find (path)
@@ -1067,10 +1149,17 @@
     r))
 
 ;; A module already loaded is not loaded again: its id comes back and nothing starts (FreeBSD's
-;; dlopen(3) of a loaded object; shadPS4's Linker::LoadAndStartModule, FindByName). Unity asks again
-;; for each plugin it looks up; copies would each keep their own state.
+;; dlopen(3) of a loaded object; shadPS4's Linker::LoadAndStartModule, FindByName; [FPPS4]). Unity asks
+;; again for each plugin it looks up; copies would each keep their own state.
 (defhle "libkernel" "sceKernelLoadStartModule" :ret :i32 :args ((path :addr) (argc :usize) (argv :addr) (flags :u32) (opt :addr) (res :addr))
-  (load-start-module path argc argv 1))
+  (cond ((= path 0) #x8002000E)                                 ; EFAULT
+        ((/= (wrap 32 flags) 0) #x80020016)                     ; EINVAL
+        (t (setq *start-res* res)
+           (let ((r (load-start-module path argc argv 1)))
+             (when (or (>= r #x80000000) (/= r 0))
+               (when (and (< r #x80000000) (/= res 0)) (mem-write 32 res 0 :le))
+               (setq *start-res* 0))
+             r))))
 
 (defun load-start-module (path argc argv id)
   "load and start guest path PATH (argc, argv) -> what the caller gets: when ID is 1 the module's id,
@@ -1097,37 +1186,52 @@
          (setf (gpr 7) argc (gpr 6) argv (gpr 2) 0)
          0)))))
 
-;; (handles* n *count): the loaded modules' ids
+;; (handles* n *count): the loaded modules' ids ([FPPS4]: EFAULT on null, ENOMEM if buffer too small)
 (defhle "libkernel" "sceKernelGetModuleList" :ret :i32 :args ((out :addr) (n :usize) (count :addr))
-  (let ((k (min n *mod-count*)))
-    (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (+ i 1) :le))
-    (mem-write 64 count k :le)
-    0))
+  (if (or (= out 0) (= count 0))
+      #x8002000E
+      (let ((k (min n *mod-count*)))
+        (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (+ i 1) :le))
+        (mem-write 64 count *mod-count* :le)
+        (if (< n *mod-count*) #x8002000C 0))))
 (defhle "libkernel" "sceKernelIsModuleLoaded" :ret :i32 :args ((name :addr))
   (if (and (/= name 0) (>= (module-find name) 0)) 1 0))
 
 ;; (handle symbol *addr): the address module HANDLE - 1 exports for SYMBOL's NID; handle 0 is the
 ;; executable's, as module 1 (a Unity game asks the executable for its exports so: [KYTYPS5]
-;; src/libs/libKernel.cpp, KernelDlsym, has handle 0 for the program). No such module: ESRCH
+;; src/libs/libKernel.cpp, KernelDlsym, has handle 0 for the program); RTLD_DEFAULT (-2) searches
+;; all loaded modules and then HLE thunks ([FPPS4] ps4_libkernel.pas). No such symbol: ENOENT
+(defun dlsym-in-mod (mm nid)
+  (declare (type u32 mm) (type u64 nid))
+  (let ((r 0))
+    (declare (type u64 r))
+    (dotimes (i (floor (aref *mod-symsz* mm) (guest-sizeof oelf-sym)))
+      (let* ((s (module-sym mm i)) (name (+ (aref *mod-strtab* mm) (guest-ref oelf-sym name s))))
+        (when (and (= r 0) (/= (guest-ref oelf-sym value s) 0) (/= (ash (guest-ref oelf-sym info s) -4) 0)
+                   (= (cstr-len (wrap 32 name) 11) 11) (= (nid-decode name) nid))
+          (setq r (+ (aref *mod-base* mm) (guest-ref oelf-sym value s))))))
+    r))
 (defun dlsym-addr (handle sym)
-  "the address module HANDLE - 1 (0 the executable) exports for SYMBOL's NID -> it, or 0"
+  "the address module HANDLE - 1 (0 the executable, -2/-1 global) exports for SYMBOL's NID -> it, or 0"
   (declare (type u64 handle sym))
-  (let ((m (if (= handle 0) 0 (- handle 1))) (nid (nid-of sym (cstr-len (wrap 32 sym) 240))) (r 0))
-    (declare (type u64 m r))
-    (when (< m *mod-count*)
-      (let ((mm (wrap 32 m)))
-        (dotimes (i (floor (aref *mod-symsz* mm) (guest-sizeof oelf-sym)))
-          (let* ((s (module-sym mm i)) (name (+ (aref *mod-strtab* mm) (guest-ref oelf-sym name s))))
-            (when (and (= r 0) (/= (guest-ref oelf-sym value s) 0) (/= (ash (guest-ref oelf-sym info s) -4) 0)
-                       (= (cstr-len (wrap 32 name) 11) 11) (= (nid-decode name) nid))
-              (setq r (+ (aref *mod-base* mm) (guest-ref oelf-sym value s))))))))
+  (let ((h32 (wrap 32 handle)) (nid (nid-of sym (cstr-len (wrap 32 sym) 240))) (r 0))
+    (declare (type u64 h32 nid r))
+    (cond ((or (= h32 #xFFFFFFFE) (= h32 #xFFFFFFFF))
+           (dotimes (m *mod-count*)
+             (when (= r 0) (setq r (dlsym-in-mod m nid))))
+           (when (= r 0)
+             (let ((idx (hle-resolve 0 nid)))
+               (when (>= idx 0) (setq r (+ +thunk-base+ (* 16 idx)))))))
+          (t (let ((m (if (= h32 0) 0 (- h32 1))))
+               (when (< m *mod-count*) (setq r (dlsym-in-mod (wrap 32 m) nid))))))
     r))
 (defhle "libkernel" "sceKernelDlsym" :ret :i32 :args ((handle :i32) (sym :addr) (out :addr))
-  (let ((r (dlsym-addr handle sym)))
-    (if (= r 0)
-        (progn (say 1 "kernel: dlsym found nothing for " (text (wrap 32 sym) (cstr-len (wrap 32 sym) 240)))
-               #x80020002)
-        (progn (mem-write 64 out r :le) 0))))
+  (cond ((or (= sym 0) (= out 0)) #x8002000E)
+        (t (let ((r (dlsym-addr handle sym)))
+             (if (= r 0)
+                 (progn (say 1 "kernel: dlsym found nothing for " (text (wrap 32 sym) (cstr-len (wrap 32 sym) 240)))
+                        #x80020002)
+                 (progn (mem-write 64 out r :le) 0))))))
 
 ;;; ---- the kernel's variables (FreeBSD's libc names; shadPS4's src/core/libraries/kernel/kernel.cpp
 ;;; exports them as LIB_OBJ [SHADPS4]) -------------------------------------------------------------

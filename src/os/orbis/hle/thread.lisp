@@ -68,12 +68,14 @@
 (defconstant +wait-equeue+ 7)
 (defconstant +wait-evf+ 8)
 (defconstant +wait-addr+ 10)            ; sceKernelSyncOnAddressWait: an address (+wait-net+ is 9)
+(defconstant +wait-suspend+ 11)         ; scePthreadAttrSetcreatesuspend / scePthreadSuspend
 
 ;; the tables' sizes: +max-threads+ rows (192), 16 registers (3072) or 256 keys (49152) a row
 (declaim (type (simple-array u64 (192)) *thr-state* *thr-wait-kind* *thr-wait-obj* *thr-wake-at* *thr-timed-out*
                *thr-phase* *thr-seq* *thr-rip* *thr-rflags* *thr-mxcsr* *thr-x87* *thr-fs* *thr-gs* *thr-entry*
                *thr-arg* *thr-ret* *thr-stack* *thr-stacksize* *thr-detached* *thr-prio* *thr-affinity* *thr-saved*
                *thr-own-stack* *thr-own-stacksize* *thr-tcb-block*)
+         (type (simple-array u8 (192)) *thr-canceled* *thr-suspended*)
          (type (simple-array u64 (3072)) *thr-gpr*)
          (type (simple-array (unsigned-byte 128) (3072)) *thr-xmm* *thr-ymmh*)
          (type (simple-array u64 (49152)) *thr-tsd*)
@@ -93,6 +95,8 @@
   *thr-stacksize* *thr-detached* *thr-saved*
   *thr-own-stack* *thr-own-stacksize*   ; a row's stack block of the kernel's range (0: none), kept
   *thr-tcb-block*)                      ; a row's TCB block of the kernel's range (0: none), kept
+(defparameter *thr-canceled* (make-array +max-threads+ :element-type 'u8 :initial-element 0))
+(defparameter *thr-suspended* (make-array +max-threads+ :element-type 'u8 :initial-element 0))
 (defparameter *thr-prio* (make-array +max-threads+ :element-type 'u64 :initial-element 700))
 (defparameter *thr-affinity* (make-array +max-threads+ :element-type 'u64 :initial-element #x7F))
 (defparameter *thr-gpr* (make-array 3072 :element-type 'u64 :initial-element 0))
@@ -157,20 +161,22 @@
       (setf (aref *thr-state* i) +thr-run+ (aref *thr-timed-out* i) 1 (aref *thr-wake-at* i) 0))))
 
 (defun thread-next ()
-  "the runnable thread after the current one (itself last), or 64; with none, the clock jumps to
-   the first wake-up"
+  "the runnable (non-suspended) thread after the current one (itself last), or +max-threads+; with none,
+   the clock jumps to the first wake-up"
   (thread-wake-sleepers)
   (let ((r +max-threads+))
     (declare (type u32 r))
     (dotimes (k *thr-count*)
       (let ((i (mod (+ *cur-thread* 1 k) *thr-count*)))
         (declare (type u32 i))
-        (when (and (= r +max-threads+) (= (aref *thr-state* i) +thr-run+)) (setq r i))))
+        (when (and (= r +max-threads+) (= (aref *thr-state* i) +thr-run+) (= (aref *thr-suspended* i) 0))
+          (setq r i))))
     (loop while (= r +max-threads+) do
       (let ((first 0))
         (declare (type u64 first))
         (dotimes (i *thr-count*)
-          (when (and (= (aref *thr-state* i) +thr-blocked+) (/= (aref *thr-wake-at* i) 0)
+          (when (and (= (aref *thr-state* i) +thr-blocked+) (= (aref *thr-suspended* i) 0)
+                     (/= (aref *thr-wake-at* i) 0)
                      (or (= first 0) (< (aref *thr-wake-at* i) first)))
             (setq first (aref *thr-wake-at* i))))
         ;; the machine's timer (cpu.lisp's sched-timer-next: a display's vblank)
@@ -187,7 +193,8 @@
           (dotimes (k *thr-count*)
             (let ((i (mod (+ *cur-thread* 1 k) *thr-count*)))
               (declare (type u32 i))
-              (when (and (= r +max-threads+) (= (aref *thr-state* i) +thr-run+)) (setq r i)))))))
+              (when (and (= r +max-threads+) (= (aref *thr-state* i) +thr-run+) (= (aref *thr-suspended* i) 0))
+                (setq r i)))))))
     r))
 
 ;;; ---- signals: exception handlers ------------------------------------------------------------------
@@ -203,6 +210,7 @@
 ;;; Unity's GC (PS4Util.prx's handler) stops the world with these.
 
 (defconstant +sigusr1+ 30)
+(defconstant +sigusr2+ 31)
 (declaim (type (simple-array u64 (128)) *exc-handler*)
          (type (simple-array u64 (192)) *thr-sig-pending* *thr-sig-active* *sig-rip* *sig-rflags* *sig-mxcsr*
                *sig-phase*)
@@ -267,8 +275,9 @@
   (if (or (= sig 0) (>= sig 128)) #x80020016 (progn (setf (aref *exc-handler* sig) 0) 0)))
 (defhle "libkernel" "sceKernelRaiseException" :ret :i32 :args ((h :addr) (sig :i32))
   (let ((t1 (thread-of-handle h)))
-    (cond ((/= sig +sigusr1+) #x80020016)
-          ((or (>= t1 *thr-count*) (= (aref *thr-state* t1) +thr-exited+)) #x80020003)
+    (cond ((not (or (= sig +sigusr1+) (= sig +sigusr2+))) #x80020016)
+          ((or (= h 0) (>= t1 *thr-count*) (= (aref *thr-state* t1) +thr-exited+) (= (aref *thr-state* t1) +thr-free+))
+           #x80020003)
           (t (setf (aref *thr-sig-pending* t1) sig)
              (when (= (aref *thr-state* t1) +thr-blocked+)
                (setf (aref *thr-state* t1) +thr-run+ (aref *thr-wake-at* t1) 0 (aref *thr-timed-out* t1) 0))
@@ -299,7 +308,8 @@
     (thread-wake-sleepers)
     (let ((other 0))
       (dotimes (i *thr-count*)
-        (when (and (/= i *cur-thread*) (= (aref *thr-state* i) +thr-run+)) (setq other 1)))
+        (when (and (/= i *cur-thread*) (= (aref *thr-state* i) +thr-run+) (= (aref *thr-suspended* i) 0))
+          (setq other 1)))
       (if (= other 1) (thread-switch) (setq *slice-end* (wrap 64 (+ *cpu-insns* +slice+))))))
   nil)
 
@@ -314,11 +324,23 @@
       (let ((i *cur-thread*))
         (setq *wait-seq* (wrap 64 (+ *wait-seq* 1)))
         (setf (aref *thr-state* i) +thr-blocked+ (aref *thr-wait-kind* i) kind (aref *thr-wait-obj* i) obj
-              (aref *thr-timed-out* i) 0 (aref *thr-seq* i) *wait-seq*
+              (aref *thr-timed-out* i) 0 (aref *thr-canceled* i) 0 (aref *thr-seq* i) *wait-seq*
               (aref *thr-wake-at* i) (if (= usec 0) 0 (+ *cpu-insns* (max 1 (* usec 1600)))))
         (setq *cpu-rip-set* 1)            ; RIP stays at the thunk: the call is made again
         (thread-switch)
         1)))
+
+(defun thread-cancel (kind obj)
+  "wake and mark canceled every thread blocked on (KIND OBJ) -> how many ([FPPS4] ps4_sema.pas, ps4_event_flag.pas)"
+  (declare (type u64 kind obj))
+  (let ((n 0))
+    (declare (type u32 n))
+    (dotimes (i *thr-count*)
+      (when (and (= (aref *thr-state* i) +thr-blocked+) (= (aref *thr-wait-kind* i) kind)
+                 (= (aref *thr-wait-obj* i) obj))
+        (setf (aref *thr-state* i) +thr-run+ (aref *thr-wake-at* i) 0 (aref *thr-canceled* i) 1)
+        (setq n (+ n 1))))
+    n))
 
 (defun thread-wait-seq () "the count of blocking waits begun so far" *wait-seq*)
 (defun thread-call-done (seq th)
@@ -406,8 +428,10 @@
 (defun attr-obj (a) (declare (type u64 a)) (if (= a 0) 0 (mem-read 64 a :le)))
 
 (defun thread-create (out attr entry arg name)
-  "a new runnable thread running ENTRY (ARG) -> 0 or an errno; *OUT its handle"
+  "a new runnable (or suspended, when createsuspend is set) thread running ENTRY (ARG) -> 0 or an errno;
+   *OUT its handle"
   (declare (type u64 out attr entry arg name) (ignorable name))
+  (when (or (= out 0) (= entry 0)) (return-from thread-create 22))
   (let ((i *thr-count*))
     (declare (type u32 i))
     (dotimes (k *thr-count*) (when (and (= i *thr-count*) (> k 0) (= (aref *thr-state* k) +thr-free+)) (setq i k)))
@@ -419,6 +443,7 @@
                (size (if (/= given 0) asked (page-up (max #x40000 asked) #x4000)))
                (base (if (/= given 0) given (thread-stack-for i size)))
                (tcb-base (thread-tcb-base i))
+               (susp (if (and (/= ao 0) (= (mem-read 32 (+ ao 56) :le) 1)) 1 0))
                (top (+ base size)) (tcb (thread-tcb i)) (sp (- top 64)))
          (if (or (= base 0) (= tcb-base 0))
           (progn (say 1 "kernel: no memory for a thread's stack of " (hex size 8) " bytes") 35)   ; EAGAIN
@@ -436,7 +461,11 @@
                 (aref *thr-rip* i) entry (aref *thr-rflags* i) 2 (aref *thr-mxcsr* i) #x1F80
                 (aref *thr-x87* i) #xFFFF0000037F   ; FNINIT's words: fcw 37F, fsw 0, ftw FFFF
                 (aref *thr-fs* i) tcb (aref *thr-gs* i) 0
-                (aref *thr-state* i) +thr-run+ (aref *thr-phase* i) 0 (aref *thr-timed-out* i) 0
+                (aref *thr-state* i) (if (= susp 1) +thr-blocked+ +thr-run+)
+                (aref *thr-wait-kind* i) (if (= susp 1) +wait-suspend+ 0)
+                (aref *thr-wait-obj* i) 0 (aref *thr-wake-at* i) 0
+                (aref *thr-suspended* i) susp (aref *thr-canceled* i) 0
+                (aref *thr-phase* i) 0 (aref *thr-timed-out* i) 0
                 (aref *thr-entry* i) entry (aref *thr-arg* i) arg (aref *thr-ret* i) 0
                 (aref *thr-stack* i) (- top size) (aref *thr-stacksize* i) size
                 (aref *thr-detached* i) (if (= ao 0) 0 (mem-read 32 (+ ao 16) :le))
@@ -560,9 +589,23 @@
   0)
 (defhle "libkernel" "usleep" :ret :i32 :args ((usec :u32)) (thread-sleep usec))
 (defun timespec-usec (ts) (declare (type u64 ts)) (+ (* 1000000 (mem-read 64 ts :le)) (floor (mem-read 64 (+ ts 8) :le) 1000)))
-(defhle "libkernel" "nanosleep" :ret :i32 :args ((req :addr) (rem :addr)) (thread-sleep (timespec-usec req)))
-(defhle "libkernel" "_nanosleep" :ret :i32 :args ((req :addr) (rem :addr)) (thread-sleep (timespec-usec req)))
-(defhle "libkernel" "sceKernelNanosleep" :ret :i32 :args ((req :addr) (rem :addr)) (thread-sleep (timespec-usec req)))
+(defun nanosleep-run (req rem posix)
+  "validate timespec REQ, sleep, zero REM on completion -> 0 or kernel/POSIX error ([FPPS4] ps4_time.pas)"
+  (declare (type u64 req rem posix))
+  (cond ((= req 0) (if (= posix 1) (progn (set-errno 14) #xFFFFFFFFFFFFFFFF) #x8002000E))
+        (t (let ((sec (mem-read 64 req :le)) (nsec (mem-read 64 (+ req 8) :le)))
+             (declare (type u64 sec nsec))
+             (cond ((or (logbitp 63 sec) (logbitp 63 nsec) (>= nsec 1000000000))
+                    (if (= posix 1) (progn (set-errno 22) #xFFFFFFFFFFFFFFFF) #x80020016))
+                   (t (let ((us (if (and (= sec 0) (> nsec 0) (< nsec 1000)) 1 (+ (* sec 1000000) (floor nsec 1000)))))
+                        (declare (type u64 us))
+                        (thread-sleep us)
+                        (when (and (= (thread-phase) 0) (/= rem 0))
+                          (mem-write 64 rem 0 :le) (mem-write 64 (+ rem 8) 0 :le))
+                        0)))))))
+(defhle "libkernel" "nanosleep" :ret :i32 :args ((req :addr) (rem :addr)) (nanosleep-run req rem 1))
+(defhle "libkernel" "_nanosleep" :ret :i32 :args ((req :addr) (rem :addr)) (nanosleep-run req rem 1))
+(defhle "libkernel" "sceKernelNanosleep" :ret :i32 :args ((req :addr) (rem :addr)) (nanosleep-run req rem 0))
 (defhle "libkernel" "sceKernelSleep" :ret :u32 :args ((sec :u32)) (thread-sleep (* sec 1000000)))
 
 ;; priorities, affinity, names: persisted per thread
@@ -616,17 +659,22 @@
 (defhle "libkernel" "sched_get_priority_min" :ret :i32 :args ((policy :i32)) 767)
 
 ;; attributes
-(defpthread ("scePthreadAttrInit" "pthread_attr_init") (a) (mem-write 64 a (attr-new) :le) 0)
-(defpthread ("scePthreadAttrDestroy" "pthread_attr_destroy") (a) 0)
+(defpthread ("scePthreadAttrInit" "pthread_attr_init") (a)
+  (if (= a 0) 22 (progn (mem-write 64 a (attr-new) :le) 0)))
+(defpthread ("scePthreadAttrDestroy" "pthread_attr_destroy") (a)
+  (if (= (attr-obj a) 0) 22 0))
 (defmacro defattr-set (sce posix off size)
   `(defpthread (,sce ,posix) (a v) (let ((o (attr-obj a))) (if (= o 0) 22 (progn (mem-write ,size (+ o ,off) v :le) 0)))))
 (defmacro defattr-get (sce posix off size)
-  `(defpthread (,sce ,posix) (a out) (let ((o (attr-obj a))) (if (= o 0) 22 (progn (mem-write ,size out (mem-read ,size (+ o ,off) :le) :le) 0)))))
-(defattr-set "scePthreadAttrSetstacksize" "pthread_attr_setstacksize" 0 64)
+  `(defpthread (,sce ,posix) (a out) (let ((o (attr-obj a))) (if (or (= o 0) (= out 0)) 22 (progn (mem-write ,size out (mem-read ,size (+ o ,off) :le) :le) 0)))))
+;; FreeBSD PTHREAD_STACK_MIN = 2048; detachstate 0 (JOINABLE) or 1 (DETACHED) ([FPPS4] ps4_pthread.pas)
+(defpthread ("scePthreadAttrSetstacksize" "pthread_attr_setstacksize") (a v)
+  (let ((o (attr-obj a))) (if (or (= o 0) (< v 2048)) 22 (progn (mem-write 64 o v :le) 0))))
 (defattr-get "scePthreadAttrGetstacksize" "pthread_attr_getstacksize" 0 64)
 (defattr-set "scePthreadAttrSetstackaddr" "pthread_attr_setstackaddr" 8 64)
 (defattr-get "scePthreadAttrGetstackaddr" "pthread_attr_getstackaddr" 8 64)
-(defattr-set "scePthreadAttrSetdetachstate" "pthread_attr_setdetachstate" 16 32)
+(defpthread ("scePthreadAttrSetdetachstate" "pthread_attr_setdetachstate") (a v)
+  (let ((o (attr-obj a))) (if (or (= o 0) (> (wrap 32 v) 1)) 22 (progn (mem-write 32 (+ o 16) v :le) 0))))
 (defattr-get "scePthreadAttrGetdetachstate" "pthread_attr_getdetachstate" 16 32)
 (defattr-set "scePthreadAttrSetschedpolicy" "pthread_attr_setschedpolicy" 20 32)
 (defattr-get "scePthreadAttrGetschedpolicy" "pthread_attr_getschedpolicy" 20 32)
@@ -660,34 +708,50 @@
              0))))
 (defpthread ("scePthreadAttrGet" "pthread_attr_get_np") (h a) (thread-attr-get h a))
 
-;; thread-specific data: keys 1..255, a value per thread
-(declaim (type u32 *tsd-keys*))
-(defparameter *tsd-keys* 1)
+;; thread-specific data: keys 1..255, recycled on delete ([FPPS4] ps4_pthread.pas)
+(declaim (type (simple-array u8 (256)) *tsd-used*))
+(defparameter *tsd-used* (make-array 256 :element-type 'u8 :initial-element 0))
 (defpthread ("scePthreadKeyCreate" "pthread_key_create") (key dtor)
-  (if (>= *tsd-keys* 256)
-      11
-      (progn (mem-write 32 key *tsd-keys* :le) (setq *tsd-keys* (wrap 32 (+ *tsd-keys* 1))) 0)))
+  (if (= key 0)
+      22
+      (let ((found 0))
+        (declare (type u32 found))
+        (loop for k from 1 below 256 do
+          (when (and (= found 0) (= (aref *tsd-used* k) 0))
+            (setf (aref *tsd-used* k) 1)
+            (dotimes (i *thr-count*) (setf (aref *thr-tsd* (+ (* i 256) k)) 0))
+            (mem-write 32 key k :le)
+            (setq found k)))
+        (if (= found 0) 35 0))))                                 ; EAGAIN
 (defpthread ("scePthreadKeyDelete" "pthread_key_delete") (key)
   (let ((k (wrap 32 key)))
-    (if (or (= k 0) (>= k *tsd-keys*) (>= k 256))
+    (if (or (= k 0) (>= k 256) (= (aref *tsd-used* k) 0))
         22
-        (progn (dotimes (i *thr-count*) (setf (aref *thr-tsd* (+ (* i 256) k)) 0)) 0))))
-(defhle "libkernel" "scePthreadGetspecific" :ret :addr :args ((key :i32)) (aref *thr-tsd* (+ (* *cur-thread* 256) (logand key 255))))
-(defhle "libkernel" "pthread_getspecific" :ret :addr :args ((key :i32)) (aref *thr-tsd* (+ (* *cur-thread* 256) (logand key 255))))
+        (progn (setf (aref *tsd-used* k) 0)
+               (dotimes (i *thr-count*) (setf (aref *thr-tsd* (+ (* i 256) k)) 0))
+               0))))
+(defhle "libkernel" "scePthreadGetspecific" :ret :addr :args ((key :i32))
+  (let ((k (wrap 32 key)))
+    (if (or (= k 0) (>= k 256) (= (aref *tsd-used* k) 0)) 0 (aref *thr-tsd* (+ (* *cur-thread* 256) k)))))
+(defhle "libkernel" "pthread_getspecific" :ret :addr :args ((key :i32))
+  (let ((k (wrap 32 key)))
+    (if (or (= k 0) (>= k 256) (= (aref *tsd-used* k) 0)) 0 (aref *thr-tsd* (+ (* *cur-thread* 256) k)))))
 (defpthread ("scePthreadSetspecific" "pthread_setspecific") (key v)
-  (setf (aref *thr-tsd* (+ (* *cur-thread* 256) (logand key 255))) v)
-  0)
+  (let ((k (wrap 32 key)))
+    (if (or (= k 0) (>= k 256) (= (aref *tsd-used* k) 0))
+        22
+        (progn (setf (aref *thr-tsd* (+ (* *cur-thread* 256) k)) v) 0))))
 
 ;; (once *fn): pthread_once_t {int state, pthread_mutex_t mutex}: 0 needs the call, 2 done. The call
 ;; is made as guest code returning to the caller of pthread_once (whose result is then fn's).
 (defun thread-once (o fn)
   (declare (type u64 o fn))
-  (if (/= (mem-read 32 o :le) 0)
-      0
-      (progn (mem-write 32 o 2 :le)
-             (setf (isa.x86:x86-rip *cpu*) fn)
-             (setq *cpu-rip-set* 1)
-             0)))
+  (cond ((or (= o 0) (= fn 0)) 22)
+        ((/= (mem-read 32 o :le) 0) 0)
+        (t (mem-write 32 o 2 :le)
+           (setf (isa.x86:x86-rip *cpu*) fn)
+           (setq *cpu-rip-set* 1)
+           0)))
 (defpthread ("scePthreadOnce" "pthread_once") (o fn) (thread-once o fn))
 
 ;;; ---- mutexes ------------------------------------------------------------------------------------
@@ -699,22 +763,35 @@
   (let ((p (heap-alloc 32 16))) (guest-zero (wrap 32 p) 32) (mem-write 32 (+ p 8) type :le) p))
 
 (defun mutex-obj (m)
-  "the mutex block of the mutex at M (made on first use: FreeBSD's static initialisers are 0..3)"
+  "the mutex block of the mutex at M (made on first use: FreeBSD's static initialisers are 0 default,
+   1 errorcheck, 2 recursive, 3 adaptive; [FPPS4] ps4_mutex.pas)"
   (declare (type u64 m))
   (let ((o (mem-read 64 m :le)))
     (if (< o 4)
-        (let ((p (mutex-new 1))) (mem-write 64 m p :le) p)
+        (let ((p (mutex-new (case o (2 2) (3 4) (t 1))))) (mem-write 64 m p :le) p)
         o)))
 
 (defun mutex-init (m attr)
   (declare (type u64 m attr))
-  (let ((ao (attr-obj attr)))
-    (mem-write 64 m (mutex-new (if (= ao 0) 1 (max 1 (mem-read 32 ao :le)))) :le)
-    0))
+  (if (= m 0)
+      22
+      (let ((ao (attr-obj attr)))
+        (mem-write 64 m (mutex-new (if (= ao 0) 1 (max 1 (mem-read 32 ao :le)))) :le)
+        0)))
+
+(defun mutex-destroy (m)
+  (declare (type u64 m))
+  (if (= m 0)
+      22
+      (let ((o (mem-read 64 m :le)))
+        (cond ((< o 4) (mem-write 64 m 0 :le) 0)
+              ((/= (mem-read 32 o :le) 0) 16)                   ; EBUSY
+              (t (mem-write 64 m 0 :le) 0)))))
 
 (defun mutex-lock (m try)
   "lock the mutex at M -> 0 or an errno; blocks (unless TRY) when another thread has it"
   (declare (type u64 m try))
+  (when (= m 0) (return-from mutex-lock 22))
   (let* ((o (mutex-obj m)) (owner (mem-read 32 o :le)) (me (+ *cur-thread* 1)))
     (cond ((= owner 0) (mem-write 32 o me :le) (mem-write 32 (+ o 4) 1 :le) 0)
           ((= owner me)
@@ -727,6 +804,7 @@
 
 (defun mutex-unlock (m)
   (declare (type u64 m))
+  (when (= m 0) (return-from mutex-unlock 22))
   (let* ((o (mutex-obj m)) (me (+ *cur-thread* 1)))
     (if (/= (mem-read 32 o :le) me)
         1                                                               ; EPERM
@@ -740,6 +818,7 @@
 (defun mutex-lock-timed (m usec)
   "lock mutex at M waiting at most USEC microseconds -> 0, ETIMEDOUT (60), EDEADLK (11)"
   (declare (type u64 m usec))
+  (when (= m 0) (return-from mutex-lock-timed 22))
   (let* ((o (mutex-obj m)) (owner (mem-read 32 o :le)) (me (+ *cur-thread* 1)))
     (cond ((= owner 0) (mem-write 32 o me :le) (mem-write 32 (+ o 4) 1 :le) 0)
           ((= owner me)
@@ -752,29 +831,30 @@
           (t 60))))
 
 (defpthread ("scePthreadMutexInit" "pthread_mutex_init") (m attr) (mutex-init m attr))
-(defpthread ("scePthreadMutexDestroy" "pthread_mutex_destroy") (m) 0)
+(defpthread ("scePthreadMutexDestroy" "pthread_mutex_destroy") (m) (mutex-destroy m))
 (defpthread ("scePthreadMutexLock" "pthread_mutex_lock") (m) (mutex-lock m 0))
 (defpthread ("scePthreadMutexTrylock" "pthread_mutex_trylock") (m) (mutex-lock m 1))
 ;; sce takes relative microseconds (u32); POSIX takes absolute struct timespec *
 (defhle "libkernel" "scePthreadMutexTimedlock" :ret :i32 :args ((m :addr) (usec :u32))
   (let ((e (mutex-lock-timed m (wrap 32 usec)))) (if (= e 0) 0 (+ #x80020000 e))))
 (defhle "libkernel" "pthread_mutex_timedlock" :ret :i32 :args ((m :addr) (ts :addr))
-  (if (= ts 0)
-      22
-      (let ((now (guest-usec)) (at (timespec-usec ts)))
-        (mutex-lock-timed m (if (> at now) (- at now) 0)))))
+  (cond ((or (= m 0) (= ts 0) (>= (mem-read 64 (+ ts 8) :le) 1000000000)) 22)
+        (t (let ((now (guest-usec)) (at (timespec-usec ts)))
+             (mutex-lock-timed m (if (> at now) (- at now) 0))))))
 (defpthread ("scePthreadMutexUnlock" "pthread_mutex_unlock") (m) (mutex-unlock m))
 (defhle "libkernel" "pthread_mutex_isowned_np" :ret :i32 :args ((m :addr))
-  (let ((o (mem-read 64 m :le))) (if (< o 4) 0 (b2i (= (mem-read 32 o :le) (+ *cur-thread* 1))))))
+  (if (= m 0) 0 (let ((o (mem-read 64 m :le))) (if (< o 4) 0 (b2i (= (mem-read 32 o :le) (+ *cur-thread* 1)))))))
 (defpthread ("scePthreadMutexattrInit" "pthread_mutexattr_init") (a)
-  (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 32 p 1 :le) (mem-write 64 a p :le) 0))
-(defpthread ("scePthreadMutexattrDestroy" "pthread_mutexattr_destroy") (a) 0)
+  (if (= a 0) 22 (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 32 p 1 :le) (mem-write 64 a p :le) 0)))
+(defpthread ("scePthreadMutexattrDestroy" "pthread_mutexattr_destroy") (a)
+  (if (= (attr-obj a) 0) 22 0))
 (defpthread ("scePthreadMutexattrSettype" "pthread_mutexattr_settype") (a type)
-  (let ((o (attr-obj a))) (if (= o 0) 22 (progn (mem-write 32 o type :le) 0))))
+  (let ((o (attr-obj a)) (ty (wrap 32 type)))
+    (if (or (= o 0) (= ty 0) (> ty 4)) 22 (progn (mem-write 32 o ty :le) 0))))
 (defpthread ("scePthreadMutexattrGettype" "pthread_mutexattr_gettype") (a out)
-  (let ((o (attr-obj a))) (if (= o 0) 22 (progn (mem-write 32 out (mem-read 32 o :le) :le) 0))))
+  (let ((o (attr-obj a))) (if (or (= o 0) (= out 0)) 22 (progn (mem-write 32 out (mem-read 32 o :le) :le) 0))))
 (defpthread ("scePthreadMutexattrSetprotocol" "pthread_mutexattr_setprotocol") (a p)
-  (let ((o (attr-obj a))) (if (= o 0) 22 (progn (mem-write 32 (+ o 4) p :le) 0))))
+  (let ((o (attr-obj a))) (if (or (= o 0) (> (wrap 32 p) 2)) 22 (progn (mem-write 32 (+ o 4) p :le) 0))))
 (defpthread-ok "pthread_mutex_setname_np")
 
 ;;; ---- condition variables ----------------------------------------------------------------------
@@ -800,13 +880,15 @@
           (if (= timed 2) 60 0))                                         ; ETIMEDOUT
         (progn (thread-block +wait-mutex+ mo 0) 0))))
 
-(defun cond-wait (c m usec)
-  "wait on the condition variable at C with the mutex at M (held), at most USEC microseconds (0: no
-   limit) -> 0, or an errno"
-  (declare (type u64 c m usec))
+(defun cond-wait-ex (c m usec timed)
+  "wait on the condition variable at C with the mutex at M (held), at most USEC microseconds when TIMED = 1
+   (0 when TIMED = 0: no limit) -> 0, or an errno ([FPPS4] ps4_cond.pas)"
+  (declare (type u64 c m usec timed))
+  (when (or (= c 0) (= m 0)) (return-from cond-wait-ex 22))
   (let* ((co (cond-obj c)) (mo (mutex-obj m)) (me (+ *cur-thread* 1)))
     (cond ((/= (thread-phase) 0) (cond-reacquire mo))
           ((/= (mem-read 32 mo :le) me) 1)                               ; EPERM
+          ((and (= timed 1) (= usec 0)) 60)                              ; ETIMEDOUT
           (t
            ;; give the mutex up, keeping its count; blocked, the call is made again in phase 1
            (setf (aref *thr-saved* *cur-thread*) (mem-read 32 (+ mo 4) :le))
@@ -814,25 +896,35 @@
            (mem-write 32 (+ mo 4) 0 :le)
            (thread-wake +wait-mutex+ mo)
            (set-thread-phase 1)
-           (if (= (thread-block +wait-cond+ co usec) 1) 0 (cond-reacquire mo))))))
+           (if (= (thread-block +wait-cond+ co (if (= timed 1) usec 0)) 1) 0 (cond-reacquire mo))))))
+
+(defun cond-wait (c m usec)
+  (declare (type u64 c m usec))
+  (cond-wait-ex c m usec (if (= usec 0) 0 1)))
 
 (defpthread ("scePthreadCondInit" "pthread_cond_init") (c attr)
-  (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 64 c p :le) 0))
-(defpthread ("scePthreadCondDestroy" "pthread_cond_destroy") (c) 0)
-(defpthread ("scePthreadCondWait" "pthread_cond_wait") (c m) (cond-wait c m 0))
+  (if (= c 0) 22 (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 64 c p :le) 0)))
+(defpthread ("scePthreadCondDestroy" "pthread_cond_destroy") (c)
+  (if (= c 0) 22 (progn (mem-write 64 c 0 :le) 0)))
+(defpthread ("scePthreadCondWait" "pthread_cond_wait") (c m) (cond-wait-ex c m 0 0))
 ;; the sce call's time is relative, in microseconds; POSIX's an absolute struct timespec
 (defhle "libkernel" "scePthreadCondTimedwait" :ret :i32 :args ((c :addr) (m :addr) (usec :u32))
-  (let ((e (cond-wait c m (max 1 usec)))) (if (= e 0) 0 (+ #x80020000 e))))
+  (let ((e (cond-wait-ex c m (wrap 32 usec) 1))) (if (= e 0) 0 (+ #x80020000 e))))
 (defhle "libkernel" "pthread_cond_timedwait" :ret :i32 :args ((c :addr) (m :addr) (ts :addr))
-  (let ((now (guest-usec)) (at (timespec-usec ts)))
-    (cond-wait c m (if (> at now) (- at now) 1))))
-(defhle "libkernel" "pthread_cond_reltimedwait_np" :ret :i32 :args ((c :addr) (m :addr) (usec :u32)) (cond-wait c m (max 1 usec)))
-(defpthread ("scePthreadCondSignal" "pthread_cond_signal") (c) (thread-wake-one +wait-cond+ (cond-obj c)) 0)
-(defpthread ("scePthreadCondBroadcast" "pthread_cond_broadcast") (c) (thread-wake +wait-cond+ (cond-obj c)) 0)
+  (cond ((or (= ts 0) (>= (mem-read 64 (+ ts 8) :le) 1000000000)) 22)
+        (t (let ((now (guest-usec)) (at (timespec-usec ts)))
+             (cond-wait-ex c m (if (> at now) (- at now) 0) 1)))))
+(defhle "libkernel" "pthread_cond_reltimedwait_np" :ret :i32 :args ((c :addr) (m :addr) (usec :u32))
+  (cond-wait-ex c m (wrap 32 usec) 1))
+(defpthread ("scePthreadCondSignal" "pthread_cond_signal") (c)
+  (if (= c 0) 22 (progn (thread-wake-one +wait-cond+ (cond-obj c)) 0)))
+(defpthread ("scePthreadCondBroadcast" "pthread_cond_broadcast") (c)
+  (if (= c 0) 22 (progn (thread-wake +wait-cond+ (cond-obj c)) 0)))
 ;; an attribute block: the clock at 0, process-shared at 4 (pthrex.lisp reads and sets them)
 (defpthread ("scePthreadCondattrInit" "pthread_condattr_init") (a)
-  (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 64 a p :le) 0))
-(defpthread ("scePthreadCondattrDestroy" "pthread_condattr_destroy") (a) 0)
+  (if (= a 0) 22 (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 64 a p :le) 0)))
+(defpthread ("scePthreadCondattrDestroy" "pthread_condattr_destroy") (a)
+  (if (= (attr-obj a) 0) 22 0))
 (defpthread-ok "pthread_cond_setname_np")
 
 ;;; ---- read-write locks ---------------------------------------------------------------------------
@@ -842,10 +934,11 @@
 
 (defun rwlock-lock (l wr try)
   (declare (type u64 l wr try))
+  (when (= l 0) (return-from rwlock-lock 22))
   (let* ((o (rwlock-obj l)) (w (mem-read 32 o :le)) (r (mem-read 32 (+ o 4) :le)) (me (+ *cur-thread* 1)))
-    (cond ((and (= wr 0) (or (= w 0) (= w me))) (mem-write 32 (+ o 4) (+ r 1) :le) 0)
+    (cond ((= w me) (if (= try 1) 16 11))                                ; EBUSY / EDEADLK ([FPPS4] ps4_rwlock.pas)
+          ((and (= wr 0) (= w 0)) (mem-write 32 (+ o 4) (+ r 1) :le) 0)
           ((and (= wr 1) (= w 0) (= r 0)) (mem-write 32 o me :le) 0)
-          ((and (= wr 1) (= w me)) 11)                                ; EDEADLK
           ((= try 1) 16)                                                 ; EBUSY
           ((= (thread-block +wait-rwlock+ o 0) 1) 0)
           ((= wr 1) (mem-write 32 o me :le) 0)
@@ -853,27 +946,34 @@
 
 (defun rwlock-unlock (l)
   (declare (type u64 l))
-  (let* ((o (rwlock-obj l)) (me (+ *cur-thread* 1)))
-    (cond ((= (mem-read 32 o :le) me) (mem-write 32 o 0 :le))
-          ((> (mem-read 32 (+ o 4) :le) 0) (mem-write 32 (+ o 4) (- (mem-read 32 (+ o 4) :le) 1) :le)))
-    (thread-wake +wait-rwlock+ o)
-    0))
+  (when (= l 0) (return-from rwlock-unlock 22))
+  (let* ((o (rwlock-obj l)) (w (mem-read 32 o :le)) (r (mem-read 32 (+ o 4) :le)) (me (+ *cur-thread* 1)))
+    (cond ((= w me) (mem-write 32 o 0 :le) (thread-wake +wait-rwlock+ o) 0)
+          ((and (= w 0) (> r 0)) (mem-write 32 (+ o 4) (- r 1) :le) (thread-wake +wait-rwlock+ o) 0)
+          (t 1))))                                                       ; EPERM
 
 (defun rwlock-lock-timed (l wr usec)
   "lock rwlock at L waiting at most USEC microseconds -> 0, ETIMEDOUT (60), EDEADLK (11)"
   (declare (type u64 l wr usec))
+  (when (= l 0) (return-from rwlock-lock-timed 22))
   (let* ((o (rwlock-obj l)) (w (mem-read 32 o :le)) (r (mem-read 32 (+ o 4) :le)) (me (+ *cur-thread* 1)))
-    (cond ((and (= wr 0) (or (= w 0) (= w me))) (mem-write 32 (+ o 4) (+ r 1) :le) 0)
+    (cond ((= w me) 11)                                                  ; EDEADLK
+          ((and (= wr 0) (= w 0)) (mem-write 32 (+ o 4) (+ r 1) :le) 0)
           ((and (= wr 1) (= w 0) (= r 0)) (mem-write 32 o me :le) 0)
-          ((and (= wr 1) (= w me)) 11)
           ((= (thread-timed-out-p) 1) (setf (aref *thr-timed-out* *cur-thread*) 0) 60)
           ((= usec 0) 60)
           ((= (thread-block +wait-rwlock+ o usec) 1) 0)
           (t 60))))
 
 (defpthread ("scePthreadRwlockInit" "pthread_rwlock_init") (l attr)
-  (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 64 l p :le) 0))
-(defpthread ("scePthreadRwlockDestroy" "pthread_rwlock_destroy") (l) 0)
+  (if (= l 0) 22 (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 64 l p :le) 0)))
+(defpthread ("scePthreadRwlockDestroy" "pthread_rwlock_destroy") (l)
+  (if (= l 0)
+      22
+      (let ((o (mem-read 64 l :le)))
+        (cond ((< o 4) (mem-write 64 l 0 :le) 0)
+              ((or (/= (mem-read 32 o :le) 0) (/= (mem-read 32 (+ o 4) :le) 0)) 16) ; EBUSY
+              (t (mem-write 64 l 0 :le) 0)))))
 (defpthread ("scePthreadRwlockRdlock" "pthread_rwlock_rdlock") (l) (rwlock-lock l 0 0))
 (defpthread ("scePthreadRwlockWrlock" "pthread_rwlock_wrlock") (l) (rwlock-lock l 1 0))
 (defpthread ("scePthreadRwlockTryrdlock" "pthread_rwlock_tryrdlock") (l) (rwlock-lock l 0 1))
@@ -884,32 +984,112 @@
 (defhle "libkernel" "scePthreadRwlockTimedwrlock" :ret :i32 :args ((l :addr) (usec :u32))
   (let ((e (rwlock-lock-timed l 1 (wrap 32 usec)))) (if (= e 0) 0 (+ #x80020000 e))))
 (defhle "libkernel" "pthread_rwlock_timedrdlock" :ret :i32 :args ((l :addr) (ts :addr))
-  (if (= ts 0)
-      22
-      (let ((now (guest-usec)) (at (timespec-usec ts)))
-        (rwlock-lock-timed l 0 (if (> at now) (- at now) 0)))))
+  (cond ((or (= l 0) (= ts 0) (>= (mem-read 64 (+ ts 8) :le) 1000000000)) 22)
+        (t (let ((now (guest-usec)) (at (timespec-usec ts)))
+             (rwlock-lock-timed l 0 (if (> at now) (- at now) 0))))))
 (defhle "libkernel" "pthread_rwlock_timedwrlock" :ret :i32 :args ((l :addr) (ts :addr))
-  (if (= ts 0)
-      22
-      (let ((now (guest-usec)) (at (timespec-usec ts)))
-        (rwlock-lock-timed l 1 (if (> at now) (- at now) 0)))))
+  (cond ((or (= l 0) (= ts 0) (>= (mem-read 64 (+ ts 8) :le) 1000000000)) 22)
+        (t (let ((now (guest-usec)) (at (timespec-usec ts)))
+             (rwlock-lock-timed l 1 (if (> at now) (- at now) 0))))))
 (defpthread ("scePthreadRwlockUnlock" "pthread_rwlock_unlock") (l) (rwlock-unlock l))
 ;; an attribute block: the type at 0 (1 at the start, as [KYTYPS5]'s), process-shared at 4
 (defpthread ("scePthreadRwlockattrInit" "pthread_rwlockattr_init") (a)
-  (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 32 p 1 :le) (mem-write 64 a p :le) 0))
-(defpthread ("scePthreadRwlockattrDestroy" "pthread_rwlockattr_destroy") (a) 0)
+  (if (= a 0) 22 (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 32 p 1 :le) (mem-write 64 a p :le) 0)))
+(defpthread ("scePthreadRwlockattrDestroy" "pthread_rwlockattr_destroy") (a)
+  (if (= (attr-obj a) 0) 22 0))
+
+;;; ---- named kernel sync registry (semaphores & event flags) --------------------------------------
+
+(defconstant +sync-named-max+ 64)
+(declaim (type (simple-array u64 (64)) *ksem-reg-obj* *kevf-reg-obj*)
+         (type (simple-array u8 (2048)) *ksem-reg-name* *kevf-reg-name*))
+(defparameter *ksem-reg-obj* (make-array 64 :element-type 'u64 :initial-element 0))
+(defparameter *ksem-reg-name* (make-array 2048 :element-type 'u8 :initial-element 0))
+(defparameter *kevf-reg-obj* (make-array 64 :element-type 'u64 :initial-element 0))
+(defparameter *kevf-reg-name* (make-array 2048 :element-type 'u8 :initial-element 0))
+
+(defun sync-name-put (names slot name)
+  (declare (type (simple-array u8 (2048)) names) (type u32 slot) (type u64 name))
+  (let ((n (if (= name 0) 0 (cstr-len (wrap 32 name) 31))))
+    (dotimes (k 32) (setf (aref names (+ (* slot 32) k)) (if (< k n) (mem-read 8 (+ name k)) 0))))
+  nil)
+
+(defun sync-name-match (names slot name)
+  (declare (type (simple-array u8 (2048)) names) (type u32 slot) (type u64 name))
+  (let ((n (cstr-len (wrap 32 name) 31)) (same 1))
+    (declare (type u32 n same))
+    (dotimes (k 32)
+      (let ((c (if (< k n) (mem-read 8 (+ name k)) 0)))
+        (when (/= (aref names (+ (* slot 32) k)) c) (setq same 0))))
+    (= same 1)))
+
+(defun sema-register-name (obj name)
+  (declare (type u64 obj name))
+  (when (/= name 0)
+    (dotimes (i +sync-named-max+)
+      (when (= (aref *ksem-reg-obj* i) 0)
+        (setf (aref *ksem-reg-obj* i) obj)
+        (sync-name-put *ksem-reg-name* i name)
+        (return))))
+  nil)
+
+(defun sema-unregister-name (obj)
+  (declare (type u64 obj))
+  (dotimes (i +sync-named-max+)
+    (when (= (aref *ksem-reg-obj* i) obj) (setf (aref *ksem-reg-obj* i) 0)))
+  nil)
+
+(defun sema-find-by-name (name)
+  "named kernel semaphore handle matching NAME, or 0"
+  (declare (type u64 name))
+  (when (= name 0) (return-from sema-find-by-name 0))
+  (dotimes (i +sync-named-max+ 0)
+    (when (and (/= (aref *ksem-reg-obj* i) 0) (sync-name-match *ksem-reg-name* i name))
+      (return (aref *ksem-reg-obj* i)))))
+
+(defun evf-register-name (obj name)
+  (declare (type u64 obj name))
+  (when (/= name 0)
+    (dotimes (i +sync-named-max+)
+      (when (= (aref *kevf-reg-obj* i) 0)
+        (setf (aref *kevf-reg-obj* i) obj)
+        (sync-name-put *kevf-reg-name* i name)
+        (return))))
+  nil)
+
+(defun evf-unregister-name (obj)
+  (declare (type u64 obj))
+  (dotimes (i +sync-named-max+)
+    (when (= (aref *kevf-reg-obj* i) obj) (setf (aref *kevf-reg-obj* i) 0)))
+  nil)
+
+(defun evf-find-by-name (name)
+  "named kernel event flag handle matching NAME, or 0"
+  (declare (type u64 name))
+  (when (= name 0) (return-from evf-find-by-name 0))
+  (dotimes (i +sync-named-max+ 0)
+    (when (and (/= (aref *kevf-reg-obj* i) 0) (sync-name-match *kevf-reg-name* i name))
+      (return (aref *kevf-reg-obj* i)))))
 
 ;;; ---- semaphores ---------------------------------------------------------------------------------
 ;;; The kernel's (SceKernelSema: an id) and POSIX's (sem_t: a pointer to a block): the count at 0,
-;;; its maximum at 4. A wait takes NEED when there are, or blocks; a signal wakes every waiter.
+;;; its maximum at 4, initial count at 8 ([FPPS4] ps4_sema.pas). A wait takes NEED when there are,
+;;; or blocks; a signal wakes every waiter; cancel wakes every waiter with ECANCELED (85).
 
 (defun sema-new (init max)
   (declare (type u64 init max))
-  (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 32 p init :le) (mem-write 32 (+ p 4) max :le) p))
+  (let ((p (heap-alloc 16 16)))
+    (guest-zero (wrap 32 p) 16)
+    (mem-write 32 p init :le) (mem-write 32 (+ p 4) max :le) (mem-write 32 (+ p 8) init :le)
+    p))
 
 (defun sema-wait (o need usec try)
-  "take NEED from the semaphore block O -> 0, EBUSY (TRY), ETIMEDOUT"
+  "take NEED from the semaphore block O -> 0, ESRCH (3), EBUSY (16), ETIMEDOUT (60), ECANCELED (85)"
   (declare (type u64 o need usec try))
+  (when (= o 0) (return-from sema-wait 3))
+  (when (= (aref *thr-canceled* *cur-thread*) 1)
+    (setf (aref *thr-canceled* *cur-thread*) 0)
+    (return-from sema-wait 85))                                          ; ECANCELED
   (let ((n (mem-read 32 o :le)))
     (cond ((>= n need) (mem-write 32 o (- n need) :le) 0)
           ((= try 1) 16)
@@ -919,55 +1099,115 @@
 
 (defun sema-signal (o n)
   (declare (type u64 o n))
-  (mem-write 32 o (+ n (mem-read 32 o :le)) :le)
-  (thread-wake +wait-sema+ o)
-  0)
+  (cond ((= o 0) #x80020003)                                             ; ESRCH
+        ((or (= (wrap 32 n) 0) (logbitp 31 n)) #x80020016)               ; EINVAL
+        (t (let ((cur (mem-read 32 o :le)) (mx (mem-read 32 (+ o 4) :le)) (k (wrap 32 n)))
+             (declare (type u64 cur mx k))
+             (if (> (+ cur k) mx)
+                 #x80020016                                              ; EINVAL (exceeds max)
+                 (progn (mem-write 32 o (+ cur k) :le)
+                        (thread-wake +wait-sema+ o)
+                        0))))))
 
 ;; (*sema name attr init max opt)
 (defhle "libkernel" "sceKernelCreateSema" :ret :i32 :args ((out :addr) (name :addr) (attr :u32) (init :i32) (max :i32) (opt :addr))
-  (mem-write 64 out (sema-new init max) :le)
-  0)
-(defhle "libkernel" "sceKernelDeleteSema" :ret :i32 :args ((s :addr)) 0)
-;; (sema need *timeout): the timeout's microseconds, 0 no limit
+  (cond ((or (= out 0) (logbitp 31 init) (logbitp 31 max) (= (wrap 32 max) 0) (> (wrap 32 init) (wrap 32 max)))
+         #x80020016)
+        (t (let ((p (sema-new (wrap 32 init) (wrap 32 max))))
+             (sema-register-name p name)
+             (mem-write 64 out p :le)
+             0))))
+(defhle "libkernel" "sceKernelDeleteSema" :ret :i32 :args ((s :addr))
+  (if (= s 0)
+      #x80020003
+      (progn (sema-unregister-name s) (thread-cancel +wait-sema+ s) 0)))
+;; (sema need *timeout): the timeout's microseconds, 0 no limit; *timeout = 0 polls immediately -> ETIMEDOUT
 (defhle "libkernel" "sceKernelWaitSema" :ret :i32 :args ((s :addr) (need :i32) (tp :addr))
-  (let ((e (sema-wait s need (if (= tp 0) 0 (max 1 (mem-read 32 tp :le))) 0))) (if (= e 0) 0 (+ #x80020000 e))))
+  (cond ((= s 0) #x80020003)
+        ((or (= (wrap 32 need) 0) (logbitp 31 need) (> (wrap 32 need) (mem-read 32 (+ s 4) :le))) #x80020016)
+        ((and (/= tp 0) (= (mem-read 32 tp :le) 0))
+         (let ((e (sema-wait s (wrap 32 need) 0 1)))
+           (cond ((= e 0) 0) ((= e 16) #x8002003C) (t (+ #x80020000 e)))))
+        (t (let ((e (sema-wait s (wrap 32 need) (if (= tp 0) 0 (mem-read 32 tp :le)) 0)))
+             (when (and (= e 60) (/= tp 0)) (mem-write 32 tp 0 :le))
+             (if (= e 0) 0 (+ #x80020000 e))))))
 (defhle "libkernel" "sceKernelPollSema" :ret :i32 :args ((s :addr) (need :i32))
-  (let ((e (sema-wait s need 0 1))) (if (= e 0) 0 (+ #x80020000 e))))
+  (cond ((= s 0) #x80020003)
+        ((or (= (wrap 32 need) 0) (logbitp 31 need) (> (wrap 32 need) (mem-read 32 (+ s 4) :le))) #x80020016)
+        (t (let ((e (sema-wait s (wrap 32 need) 0 1))) (if (= e 0) 0 (+ #x80020000 e))))))
 (defhle "libkernel" "sceKernelSignalSema" :ret :i32 :args ((s :addr) (n :i32)) (sema-signal s n))
 (defhle "libkernel" "sceKernelCancelSema" :ret :i32 :args ((s :addr) (n :i32) (out :addr))
-  (unless (= out 0) (mem-write 32 out 0 :le))
-  (mem-write 32 s n :le)
-  0)
+  (cond ((= s 0) #x80020003)
+        ((and (not (logbitp 31 n)) (> (wrap 32 n) (mem-read 32 (+ s 4) :le))) #x80020016)
+        (t (let ((woken (thread-cancel +wait-sema+ s))
+                 (v (if (logbitp 31 n) (mem-read 32 (+ s 8) :le) (wrap 32 n))))
+             (mem-write 32 s v :le)
+             (unless (= out 0) (mem-write 32 out woken :le))
+             0))))
 
 ;; POSIX: -1 and errno on an error
 (defun sem-ret (e) (declare (type u64 e)) (if (= e 0) 0 (progn (set-errno e) #xFFFFFFFFFFFFFFFF)))
-(defhle "libkernel" "sem_init" :ret :i32 :args ((s :addr) (pshared :i32) (v :u32)) (mem-write 64 s (sema-new v #x7FFFFFFF) :le) 0)
-(defhle "libkernel" "sem_destroy" :ret :i32 :args ((s :addr)) 0)
-(defhle "libkernel" "sem_wait" :ret :i32 :args ((s :addr)) (sem-ret (sema-wait (mem-read 64 s :le) 1 0 0)))
-(defhle "libkernel" "sem_trywait" :ret :i32 :args ((s :addr)) (sem-ret (let ((e (sema-wait (mem-read 64 s :le) 1 0 1))) (if (= e 16) 35 e))))
+(defhle "libkernel" "sem_init" :ret :i32 :args ((s :addr) (pshared :i32) (v :u32))
+  (if (or (= s 0) (> (wrap 32 v) #x7FFFFFFF))
+      (sem-ret 22)
+      (progn (mem-write 64 s (sema-new (wrap 32 v) #x7FFFFFFF) :le) 0)))
+(defhle "libkernel" "sem_destroy" :ret :i32 :args ((s :addr))
+  (if (or (= s 0) (= (mem-read 64 s :le) 0))
+      (sem-ret 22)
+      (progn (mem-write 64 s 0 :le) 0)))
+(defhle "libkernel" "sem_wait" :ret :i32 :args ((s :addr))
+  (let ((o (if (= s 0) 0 (mem-read 64 s :le))))
+    (if (= o 0) (sem-ret 22) (sem-ret (sema-wait o 1 0 0)))))
+(defhle "libkernel" "sem_trywait" :ret :i32 :args ((s :addr))
+  (let ((o (if (= s 0) 0 (mem-read 64 s :le))))
+    (if (= o 0) (sem-ret 22) (sem-ret (let ((e (sema-wait o 1 0 1))) (if (= e 16) 35 e))))))
 (defhle "libkernel" "sem_timedwait" :ret :i32 :args ((s :addr) (ts :addr))
-  (let ((now (guest-usec)) (at (timespec-usec ts)))
-    (sem-ret (sema-wait (mem-read 64 s :le) 1 (if (> at now) (- at now) 1) 0))))
-(defhle "libkernel" "sem_post" :ret :i32 :args ((s :addr)) (sema-signal (mem-read 64 s :le) 1))
-(defhle "libkernel" "sem_getvalue" :ret :i32 :args ((s :addr) (out :addr)) (mem-write 32 out (mem-read 32 (mem-read 64 s :le) :le) :le) 0)
+  (let ((o (if (= s 0) 0 (mem-read 64 s :le))))
+    (cond ((or (= o 0) (= ts 0) (>= (mem-read 64 (+ ts 8) :le) 1000000000)) (sem-ret 22))
+          (t (let ((now (guest-usec)) (at (timespec-usec ts)))
+               (if (<= at now)
+                   (let ((e (sema-wait o 1 0 1))) (sem-ret (if (= e 16) 60 e)))
+                   (sem-ret (sema-wait o 1 (- at now) 0))))))))
+(defhle "libkernel" "sem_post" :ret :i32 :args ((s :addr))
+  (let ((o (if (= s 0) 0 (mem-read 64 s :le))))
+    (cond ((= o 0) (sem-ret 22))
+          ((>= (mem-read 32 o :le) #x7FFFFFFF) (sem-ret 84))             ; EOVERFLOW
+          (t (sema-signal o 1) 0))))
+(defhle "libkernel" "sem_getvalue" :ret :i32 :args ((s :addr) (out :addr))
+  (let ((o (if (= s 0) 0 (mem-read 64 s :le))))
+    (if (or (= o 0) (= out 0)) (sem-ret 22) (progn (mem-write 32 out (mem-read 32 o :le) :le) 0))))
 
 ;;; ---- event flags ----------------------------------------------------------------------------------
-;;; A block: the bits at 0. A wait (bits, mode: 1 all of them, 2 any; #x10 clears all once satisfied,
-;;; #x20 the bits waited for) blocks until satisfied.
+;;; A block: the bits at 0 (u64), attr at 8 (u32). A wait (bits, mode: 1 AND, 2 OR; #x10 clears all
+;;; once satisfied, #x20 clears the waited bits) blocks until satisfied, timed out, or canceled
+;;; ([FPPS4] ps4_event_flag.pas).
+
+(defun evf-mode-bad (mode)
+  (declare (type u64 mode))
+  (let ((wm (logand mode 3)) (cm (logand mode #x30)))
+    (or (= wm 0) (= wm 3) (= cm #x30))))
 
 (defun evf-match (o bits mode)
   (declare (type u64 o bits mode))
   (let ((v (mem-read 64 o :le)))
-    (if (= (logand mode 15) 2) (/= (logand v bits) 0) (= (logand v bits) bits))))
+    (if (= (logand mode 3) 2) (/= (logand v bits) 0) (= (logand v bits) bits))))
 
 (defun evf-wait (o bits mode out usec try)
   (declare (type u64 o bits mode out usec try))
-  (cond ((evf-match o bits mode)
+  (cond ((= o 0) #x80020003)                                             ; ESRCH
+        ((or (= bits 0) (evf-mode-bad mode)) #x80020016)                 ; EINVAL
+        ((= (aref *thr-canceled* *cur-thread*) 1)
+         (setf (aref *thr-canceled* *cur-thread*) 0)
+         (unless (= out 0) (mem-write 64 out (mem-read 64 o :le) :le))
+         #x80020055)                                                     ; ECANCELED
+        ((evf-match o bits mode)
          (unless (= out 0) (mem-write 64 out (mem-read 64 o :le) :le))
          (cond ((= (logand mode #x10) #x10) (mem-write 64 o 0 :le))
                ((= (logand mode #x20) #x20) (mem-write 64 o (logand (mem-read 64 o :le) (lognot bits)) :le)))
          0)
-        ((= try 1) #x80020010)                                           ; EBUSY
+        ((= try 1)
+         (unless (= out 0) (mem-write 64 out (mem-read 64 o :le) :le))
+         #x80020010)                                                     ; EBUSY
         ((= (thread-timed-out-p) 1)
          (setf (aref *thr-timed-out* *cur-thread*) 0)
          (unless (= out 0) (mem-write 64 out (mem-read 64 o :le) :le))
@@ -977,21 +1217,43 @@
 
 ;; (*ef name attr init opt)
 (defhle "libkernel" "sceKernelCreateEventFlag" :ret :i32 :args ((out :addr) (name :addr) (attr :u32) (init :u64) (opt :addr))
-  (let ((p (heap-alloc 16 16))) (mem-write 64 p init :le) (mem-write 64 out p :le) 0))
-(defhle "libkernel" "sceKernelDeleteEventFlag" :ret :i32 :args ((ef :addr)) 0)
+  (if (= out 0)
+      #x80020016
+      (let ((p (heap-alloc 16 16)))
+        (mem-write 64 p init :le) (mem-write 32 (+ p 8) (wrap 32 attr) :le) (mem-write 32 (+ p 12) 0 :le)
+        (evf-register-name p name)
+        (mem-write 64 out p :le)
+        0)))
+(defhle "libkernel" "sceKernelDeleteEventFlag" :ret :i32 :args ((ef :addr))
+  (if (= ef 0)
+      #x80020003
+      (progn (evf-unregister-name ef) (thread-cancel +wait-evf+ ef) 0)))
 (defhle "libkernel" "sceKernelSetEventFlag" :ret :i32 :args ((ef :addr) (bits :u64))
-  (mem-write 64 ef (logior bits (mem-read 64 ef :le)) :le)
-  (thread-wake +wait-evf+ ef)
-  0)
-(defhle "libkernel" "sceKernelClearEventFlag" :ret :i32 :args ((ef :addr) (bits :u64)) (mem-write 64 ef (logand bits (mem-read 64 ef :le)) :le) 0)
+  (if (= ef 0)
+      #x80020003
+      (progn (mem-write 64 ef (logior bits (mem-read 64 ef :le)) :le)
+             (thread-wake +wait-evf+ ef)
+             0)))
+(defhle "libkernel" "sceKernelClearEventFlag" :ret :i32 :args ((ef :addr) (bits :u64))
+  (if (= ef 0)
+      #x80020003
+      (progn (mem-write 64 ef (logand bits (mem-read 64 ef :le)) :le) 0)))
 ;; (ef bits mode *result *timeout)
 (defhle "libkernel" "sceKernelWaitEventFlag" :ret :i32 :args ((ef :addr) (bits :u64) (mode :u32) (out :addr) (tp :addr))
-  (evf-wait ef bits mode out (if (= tp 0) 0 (max 1 (mem-read 32 tp :le))) 0))
+  (cond ((and (/= tp 0) (= (mem-read 32 tp :le) 0))
+         (let ((e (evf-wait ef bits mode out 0 1)))
+           (if (= e #x80020010) #x8002003C e)))
+        (t (let ((e (evf-wait ef bits mode out (if (= tp 0) 0 (mem-read 32 tp :le)) 0)))
+             (when (and (= e #x8002003C) (/= tp 0)) (mem-write 32 tp 0 :le))
+             e))))
 (defhle "libkernel" "sceKernelPollEventFlag" :ret :i32 :args ((ef :addr) (bits :u64) (mode :u32) (out :addr)) (evf-wait ef bits mode out 0 1))
 (defhle "libkernel" "sceKernelCancelEventFlag" :ret :i32 :args ((ef :addr) (bits :u64) (out :addr))
-  (unless (= out 0) (mem-write 32 out 0 :le))
-  (mem-write 64 ef bits :le)
-  0)
+  (if (= ef 0)
+      #x80020003
+      (let ((woken (thread-cancel +wait-evf+ ef)))
+        (mem-write 64 ef bits :le)
+        (unless (= out 0) (mem-write 32 out woken :le))
+        0)))
 
 ;; at a run's end (--log 2): each thread's state, what it waits for, its RIP
 (defun thread-say-all ()

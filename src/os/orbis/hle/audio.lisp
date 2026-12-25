@@ -27,10 +27,18 @@
 
 ;;; ---- audio out: port state, pad speaker mix ------------------------------------------------------
 
+(defconstant +aout-error-not-init+ #x80260001)
+(defconstant +aout-error-already-init+ #x80260002)
 (defconstant +aout-error-invalid-port+ #x80260003)
 (defconstant +aout-error-invalid-pointer+ #x80260004)
 (defconstant +aout-error-port-full+ #x80260005)
+(defconstant +aout-error-invalid-flag+ #x80260009)
 (defconstant +aout-error-invalid-port-type+ #x8026000A)
+(defconstant +aout-error-out-of-memory+ #x8026000D)
+(defconstant +aout-error-not-implemented+ #x8026000E)
+(defconstant +aout-error-memory+ #x8026000F)
+(defconstant +aout-error-trans-size+ #x80260012)
+(defconstant +aout-error-busy+ #x80260013)
 (defconstant +aout-error-invalid-mixlevel+ #x80260014)
 (defconstant +aout-port-padspk+ 4)
 
@@ -290,24 +298,37 @@
               (aref *aout-grain* h))))))
 
 ;;; ---- audio out: extended opens, device/passthrough ports, status and mixer controls --------------
-;;; Facts from [SHADPS4] src/core/libraries/audio/audioout.cpp, [KYTYPS5] src/libs/audio.cpp, and
-;;; [ANYPS5] core/libs/prx/libSceAudioOut. Note: sceAudioOutMasteringInit/SetParam live in
+;;; Facts from [SHADPS4] src/core/libraries/audio/audioout.cpp, [KYTYPS5] src/libs/audio.cpp,
+;;; [ANYPS5] core/libs/prx/libSceAudioOut, and [FPPS4] ps4_libSceAudioOut. Note:
+;;; sceAudioOutMasteringInit/SetParam live in
 ;;; src/sys/ps5/hle/aout2.lisp.
 
-(defconstant +aout-error-invalid-size-ex+ #x80260005)
 (defconstant +aout-error-invalid-format+ #x80260007)
 (defconstant +aout-error-invalid-freq+ #x80260008)
 (defconstant +aout-type-pt+ #x1002)
 (defconstant +aout-type-ex-pt+ #x1003)
 
+(defun aout-port-type-ok (type)
+  "valid AudioOut port types (0 MAIN, 1 BGM, 2 VOICE, 3 PERSONAL, 4 PADSPK, 10 VIBRATION, 127 AUX, PT) [FPPS4]"
+  (declare (type u64 type))
+  (or (<= type 4) (= type 10) (= type 127) (= type +aout-type-pt+)))
+
 (defun aout-std-open (type len freq param)
-  "standard AudioOut port open validation and allocation"
+  "standard AudioOut port open validation and allocation ([FPPS4]: pad speaker accepts 64-step grains and 16/48 kHz)"
   (declare (type u64 type len freq param))
-  (let ((fmt (logand param #xFF)))
-    (cond ((or (< len 256) (> len 2048) (/= (logand len 255) 0)) +aout-error-invalid-size-ex+)
-          ((and (/= freq 48000) (/= freq 0)) +aout-error-invalid-freq+)
+  (let ((fmt (logand param #xFF))
+        (padspk (= type +aout-port-padspk+)))
+    (cond ((not (aout-port-type-ok type)) +aout-error-invalid-port-type+)
+          ((if padspk
+               (or (< len 64) (> len 2048) (/= (logand len 63) 0))
+               (or (< len 256) (> len 2048) (/= (logand len 255) 0)))
+           +aout-error-invalid-size+)
+          ((if padspk
+               (and (/= freq 48000) (/= freq 16000) (/= freq 0))
+               (and (/= freq 48000) (/= freq 0)))
+           +aout-error-invalid-freq+)
           ((> fmt 7) +aout-error-invalid-format+)
-          (t (aout-open-port type len 48000 fmt)))))
+          (t (aout-open-port type len (if (= freq 0) 48000 freq) fmt)))))
 
 (defhle "libSceAudioOut" "sceAudioOutOpenEx" :ret :i32 :args ((user :i32) (type :i32) (index :i32) (len :u32) (freq :u32) (param :u32))
   (aout-std-open (wrap 32 type) (wrap 32 len) (wrap 32 freq) (wrap 32 param)))
@@ -420,6 +441,37 @@
   0)
 (defhle "libSceAudioOut" "sceAudioOutGetFocusEnablePid" :ret :i32 :args ((pid :addr))
   (if (= pid 0) +aout-error-invalid-pointer+ (progn (mem-write 32 pid *aout-focus-pid* :le) 0)))
+(defhle "libSceAudioOut" "sceAudioOutChangeAppModuleState" :ret :i32 :args ((id :i32) (state :i32)) 0)
+;; additional PS4 AudioOut control, routing, and info queries ([FPPS4], [SHADPS4])
+(defhle "libSceAudioOut" "sceAudioOutInitEx" :ret :i32 :args ((param :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutMbusInit" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutResetVolume" :ret :i32 :args ((handle :i32))
+  (let ((h (wrap 32 handle)))
+    (if (not (aout-port-open-p h))
+        +aout-error-invalid-port+
+        (progn (dotimes (c 8) (setf (aref *aout-vol* (+ (* h 8) c)) 32768)) 0))))
+(defhle "libSceAudioOut" "sceAudioOutSetConnections" :ret :i32 :args ((con :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetConnectionsForUser" :ret :i32 :args ((user :i32) (con :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetDevConnection" :ret :i32 :args ((dev :i32) (con :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetMorpheusParam" :ret :i32 :args ((param :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetMorpheusWorkingMode" :ret :i32 :args ((mode :u32)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetPortConnections" :ret :i32 :args ((con :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetPortStatuses" :ret :i32 :args ((st :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetSparkParam" :ret :i32 :args ((param :addr)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetSparkSideTone" :ret :i32 :args ((tone :u32)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetSparkVss" :ret :i32 :args ((vss :u32)) 0)
+(defhle "libSceAudioOut" "sceAudioOutSetSparkEQ" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutSetChatBalance" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutSetCaesarVolume" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutSetCompressorPreGain" :ret :i32 :args ((gain :f32)) 0)
+(defhle "libSceAudioOut" "sceAudioOutExConfigureOutputMode" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutSysConfigureOutputMode" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutExGetOutputInfo" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutSysGetOutputInfo" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutSysGetMonitorInfo" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutEnable3DAudioForUser" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutEnableTVVirtual" :ret :i32 :args () 0)
+(defhle "libSceAudioOut" "sceAudioOutEnableMonoHpOutput" :ret :i32 :args () 0)
 
 ;;; ---- audio in: a silent device -----------------------------------------------------------------
 
@@ -505,8 +557,14 @@
 (defconstant +ain-error-invalid-pointer+ #x80260105)
 (defconstant +ain-error-invalid-state+ #x80260109)
 (defconstant +ain-error-invalid-device+ #x8026010F)
-(declaim (type u64 *ain-mode*))
+(declaim (type u64 *ain-mode*)
+         (type (simple-array u32 (8)) *ain-mute* *ain-mic-level*)
+         (type (simple-array u32 (5)) *ain-vmic-used* *ain-vmic-mute*))
 (defparameter *ain-mode* 0)
+(defparameter *ain-mute* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *ain-mic-level* (make-array 8 :element-type 'u32 :initial-element 100))
+(defparameter *ain-vmic-used* (make-array 5 :element-type 'u32 :initial-element 0))
+(defparameter *ain-vmic-mute* (make-array 5 :element-type 'u32 :initial-element 0))
 
 (defhle "libSceAudioIn" "sceAudioInInit" :ret :i32 :args () 0)
 ;; (user type index extra len freq param)
@@ -540,28 +598,38 @@
            (if (ain-open-p (wrap 32 h)) 0 +ain-error-invalid-handle+))))
 (defhle "libSceAudioIn" "sceAudioInGetRerouteCount" :ret :i32 :args ((h :i32)) (if (ain-open-p (wrap 32 h)) 0 +ain-error-invalid-handle+))
 (defhle "libSceAudioIn" "sceAudioInGetRerouteState" :ret :i32 :args ((h :i32)) (if (ain-open-p (wrap 32 h)) 0 +ain-error-invalid-handle+))
-;; (handle *info): the info's layout is not known: left as it is
-(defhle "libSceAudioIn" "sceAudioInGetHandleStatusInfo" :ret :i32 :args ((h :i32) (info :addr)) (if (ain-open-p (wrap 32 h)) 0 +ain-error-invalid-handle+))
+;; (handle *info): zero status info when handle is open ([FPPS4])
+(defhle "libSceAudioIn" "sceAudioInGetHandleStatusInfo" :ret :i32 :args ((h :i32) (info :addr))
+  (cond ((= info 0) +ain-error-invalid-pointer+)
+        ((not (ain-open-p (wrap 32 h))) +ain-error-invalid-handle+)
+        (t (dotimes (i 4) (mem-write 32 (+ info (* 4 i)) 0 :le)) 0)))
 (defhle "libSceAudioIn" "sceAudioInIsPadEmbeddedMic" :ret :i32 :args ((h :i32)) (if (ain-open-p (logand h #xFF)) 0 +ain-error-invalid-state+))
 (defhle "libSceAudioIn" "sceAudioInIsSharedDevice" :ret :i32 :args ((h :i32)) (if (ain-open-p (logand h #xFF)) 0 +ain-error-invalid-state+))
 ;; (type device mute): types 1..7 but 5
 (defhle "libSceAudioIn" "sceAudioInSetDeviceMuteStatus" :ret :i32 :args ((type :i32) (dev :u64) (mute :i32))
   (let ((i (logand type #x7FFFFFFF)))
-    (if (or (= i 0) (> (- i 1) 6) (= (logand (ash #x6F (- 1 i)) 1) 0)) +ain-error-invalid-device+ 0)))
+    (if (or (= i 0) (> (- i 1) 6) (= (logand (ash #x6F (- 1 i)) 1) 0))
+        +ain-error-invalid-device+
+        (progn (setf (aref *ain-mute* i) (if (= (wrap 32 mute) 0) 0 1)) 0))))
 ;; (type device level ...): level 0..100, types 1..4
 (defhle "libSceAudioIn" "sceAudioInSetMicLevel" :ret :i32 :args ((type :i32) (dev :u64) (level :i32) (arg4 :i32) (arg5 :i32))
-  (cond ((> (wrap 32 level) 100) +ain-error-invalid-param+)
-        ((or (< (wrap 32 type) 1) (> (wrap 32 type) 4)) +ain-error-invalid-device+)
-        (t 0)))
+  (let ((ty (wrap 32 type)) (lv (wrap 32 level)))
+    (cond ((> lv 100) +ain-error-invalid-param+)
+          ((or (< ty 1) (> ty 4)) +ain-error-invalid-device+)
+          (t (setf (aref *ain-mic-level* ty) lv) 0))))
 (defhle "libSceAudioIn" "sceAudioInSetMode2" :ret :i32 :args ((mode :i32) (value :i32) (arg :addr))
   (when (= (wrap 32 mode) 0) (setq *ain-mode* (wrap 32 value)))
   0)
 (defhle "libSceAudioIn" "sceAudioInSetNoiseGateThreshold" :ret :i32 :args () 0)
-;; (user len freq param): a virtual microphone's checks; none is made (no behaviour known past them)
+;; (user len freq param): virtual microphone handles 1..4 ([FPPS4])
 (defhle "libSceAudioIn" "sceAudioInVmicCreate" :ret :i32 :args ((user :i32) (len :u32) (freq :u32) (param :u32))
   (cond ((and (/= (wrap 32 len) 256) (/= (wrap 32 len) 128)) +ain-error-invalid-size+)
         ((and (/= (wrap 32 freq) 48000) (/= (wrap 32 freq) 16000)) +ain-error-invalid-freq+)
-        (t 0)))
+        (t (let ((h 0))
+             (dotimes (k 4) (when (and (= h 0) (= (aref *ain-vmic-used* (+ k 1)) 0)) (setq h (+ k 1))))
+             (if (= h 0)
+                 +ain-error-port-full+
+                 (progn (setf (aref *ain-vmic-used* h) 1 (aref *ain-vmic-mute* h) 0) h))))))
 (defhle "libSceAudioIn" "sceAudioInDeviceIdAsyncOpen" :ret :i32 :args ((user :i32) (type :u32) (dev :u32) (len :u32) (freq :u32) (param :u32))
   (ain-device-open (wrap 32 type) (wrap 32 len) (wrap 32 freq) (wrap 32 param)))
 ;; (user type device extra len freq param)
@@ -569,15 +637,18 @@
   (ain-device-open (wrap 32 type) (wrap 32 len) (wrap 32 freq) (wrap 32 (stack-arg 0))))
 
 (defhle "libSceAudioIn" "sceAudioInSetMicrophoneLevel" :ret :i32 :args ((type :i32) (dev :u64) (level :i32) (arg :i32))
-  (cond ((> (wrap 32 level) 100) +ain-error-invalid-param+)
-        ((or (< (wrap 32 type) 1) (> (wrap 32 type) 4)) +ain-error-invalid-device+)
-        (t 0)))
+  (let ((ty (wrap 32 type)) (lv (wrap 32 level)))
+    (cond ((> lv 100) +ain-error-invalid-param+)
+          ((or (< ty 1) (> ty 4)) +ain-error-invalid-device+)
+          (t (setf (aref *ain-mic-level* ty) lv) 0))))
 (defhle "libSceAudioIn" "sceAudioInSetMode" :ret :i32 :args ((mode :i32) (value :i32))
   (when (= (wrap 32 mode) 0) (setq *ain-mode* (wrap 32 value)))
   0)
 (defhle "libSceAudioIn" "sceAudioInSetUserMute" :ret :i32 :args ((type :i32) (dev :u64) (mute :i32))
   (let ((i (logand type #x7FFFFFFF)))
-    (if (or (= i 0) (> (- i 1) 6) (= (logand (ash #x6F (- 1 i)) 1) 0)) +ain-error-invalid-device+ 0)))
+    (if (or (= i 0) (> (- i 1) 6) (= (logand (ash #x6F (- 1 i)) 1) 0))
+        +ain-error-invalid-device+
+        (progn (setf (aref *ain-mute* i) (if (= (wrap 32 mute) 0) 0 1)) 0))))
 
 ;;; ---- libSceAudioIn: extended ports, virtual mic and routing controls ------------------------------
 
@@ -616,6 +687,36 @@
                            (dest (mem-read 64 (+ params (* 16 i) 8) :le)))
                        (when (/= dest 0) (ain-fill h dest))))
                    (aref *ain-grain* first))))))
+(defhle "libSceAudioIn" "sceAudioInSetCompressorPreGain" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetConnections" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetConnectionsForUser" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetDevConnection" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetFocusForUser" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetPortConnections" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetPortStatuses" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetSparkParam" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetSparkSideTone" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInSetUsbGain" :ret :i32 :args () 0)
+(defhle "libSceAudioIn" "sceAudioInVmicDestroy" :ret :i32 :args ((handle :i32))
+  (let ((h (wrap 32 handle)))
+    (if (and (>= h 1) (<= h 4) (/= (aref *ain-vmic-used* h) 0))
+        (progn (setf (aref *ain-vmic-used* h) 0) 0)
+        +ain-error-invalid-handle+)))
+(defhle "libSceAudioIn" "sceAudioInVmicGetStatus" :ret :i32 :args ((handle :i32) (status :addr))
+  (let ((h (wrap 32 handle)))
+    (cond ((= status 0) +ain-error-invalid-pointer+)
+          ((not (and (>= h 1) (<= h 4) (/= (aref *ain-vmic-used* h) 0))) +ain-error-invalid-handle+)
+          (t (mem-write 32 status (aref *ain-vmic-mute* h) :le) 0))))
+(defhle "libSceAudioIn" "sceAudioInVmicSetMute" :ret :i32 :args ((handle :i32) (mute :u32))
+  (let ((h (wrap 32 handle)))
+    (if (and (>= h 1) (<= h 4) (/= (aref *ain-vmic-used* h) 0))
+        (progn (setf (aref *ain-vmic-mute* h) (if (= (wrap 32 mute) 0) 0 1)) 0)
+        +ain-error-invalid-handle+)))
+(defhle "libSceAudioIn" "sceAudioInVmicWrite" :ret :i32 :args ((handle :i32) (src :addr))
+  (let ((h (wrap 32 handle)))
+    (cond ((= src 0) +ain-error-invalid-pointer+)
+          ((not (and (>= h 1) (<= h 4) (/= (aref *ain-vmic-used* h) 0))) +ain-error-invalid-handle+)
+          (t 0))))
 
 ;;; ---- libSceAudioSystem: system audio server lifecycle and private NIDs ---------------------------
 (declaim (type u32 *asys-init*))

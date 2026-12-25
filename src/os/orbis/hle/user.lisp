@@ -15,7 +15,29 @@
 (in-package :os.orbis)
 
 (defconstant +user-id+ 1)
+(defconstant +user-error-not-initialized+ #x80960002)
+(defconstant +user-error-invalid-argument+ #x80960005)
 (defconstant +user-error-no-event+ #x80960007)
+(defconstant +user-error-not-logged-in+ #x80960009)
+(defconstant +user-error-buffer-too-short+ #x8096000A)
+(defconstant +user-error-unknown-user+ #x80960105)
+(defconstant +user-kernel-enoent+ #x80020002)
+(defconstant +user-max+ 4)               ; users logged in at once: ids 1 to 4
+(defconstant +user-groups-max+ 128)
+
+(defun user-known-p (user)
+  "is USER one of the ids a logged-in user can have"
+  (declare (type u64 user))
+  (let ((u (wrap 32 user))) (and (>= u +user-id+) (< u (+ +user-id+ +user-max+)))))
+(defun user-logged-in-p (user)
+  (declare (type u64 user))
+  (= (wrap 32 user) +user-id+))
+
+;; user 1's display name (up to 16 bytes + NUL, default "kit"; updatable via sceUserServiceSetUserName [FPPS4])
+(declaim (type (simple-array u8 (17)) *user-name*) (type u32 *user-name-len*))
+(defparameter *user-name*
+  (make-array 17 :element-type 'u8 :initial-contents '(107 105 116 0 0 0 0 0 0 0 0 0 0 0 0 0 0)))
+(defparameter *user-name-len* 3)
 
 ;; initialized: once Initialize or Initialize2 ran (Terminate forgets it). A second initialization is
 ;; accepted ([KYTYPS5]; [ANYPS5] answers ALREADY_INITIALIZED): the game and its plugins may each do it
@@ -27,16 +49,23 @@
 ;; core/libs/prx/libSceUserService/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only).
 (defhle "libSceUserService" "sceUserServiceInitializeForShellCore" :ret :i32 :args ((callbacks :addr)) (setq *user-init* 1) 0)
 (defhle "libSceUserService" "sceUserServiceTerminateForShellCore" :ret :i32 :args () (setq *user-init* 0) 0)
-(defhle "libSceUserService" "sceUserServiceGetInitialUser" :ret :i32 :args ((out :addr)) (mem-write 32 out +user-id+ :le) 0)
-;; SceUserServiceLoginUserIdList: four user ids, -1 where none
+(defhle "libSceUserService" "sceUserServiceGetInitialUser" :ret :i32 :args ((out :addr))
+  (if (= out 0) +user-error-invalid-argument+ (progn (mem-write 32 out +user-id+ :le) 0)))
+;; SceUserServiceLoginUserIdList: four user ids, -1 where none ([FPPS4])
 (defhle "libSceUserService" "sceUserServiceGetLoginUserIdList" :ret :i32 :args ((out :addr))
-  (mem-write 32 out +user-id+ :le)
-  (dotimes (i 3) (mem-write 32 (+ out 4 (* 4 i)) #xFFFFFFFF :le))
-  0)
+  (if (= out 0)
+      +user-error-invalid-argument+
+      (progn
+        (mem-write 32 out +user-id+ :le)
+        (dotimes (i 3) (mem-write 32 (+ out 4 (* 4 i)) #xFFFFFFFF :le))
+        0)))
 (defhle "libSceUserService" "sceUserServiceGetUserName" :ret :i32 :args ((user :i32) (name :addr) (size :usize))
-  (when (>= size 4)
-    (mem-write 8 name 107) (mem-write 8 (+ name 1) 105) (mem-write 8 (+ name 2) 116) (mem-write 8 (+ name 3) 0))
-  0)
+  (cond ((= name 0) +user-error-invalid-argument+)
+        ((not (user-logged-in-p user)) +user-error-not-logged-in+)
+        ((< size (+ *user-name-len* 1)) +user-error-buffer-too-short+)
+        (t (dotimes (i *user-name-len*) (mem-write 8 (+ name i) (aref *user-name* i)))
+           (mem-write 8 (+ name *user-name-len*) 0)
+           0)))
 ;; SceUserServiceEvent (type: 0 login, 1 logout; the user id): user 1's login, once, as the system
 ;; queues it when the user is logged in at boot (shadPS4's user_manager.cpp LoginUser, AddUserServiceEvent);
 ;; then no login or logout ever happens. Unity's PS4 player fills its user slots (id, colour, name,
@@ -46,7 +75,8 @@
 (defun user-pop-event (event)
   "the next user event, or NO_EVENT: the one logged-in user's login, once"
   (declare (type u64 event))
-  (cond ((= *user-login-sent* 1) +user-error-no-event+)
+  (cond ((= event 0) +user-error-invalid-argument+)
+        ((= *user-login-sent* 1) +user-error-no-event+)
         (t (setq *user-login-sent* 1)
            (mem-write 32 event 0 :le)
            (mem-write 32 (+ event 4) +user-id+ :le)
@@ -55,10 +85,10 @@
 ;; VSH's variant reports the same event queue ([ANYPS5] core/libs/prx/libSceUserService/Export.cpp,
 ;; commit 4c882c3, facts only, GPL-2.0-only).
 (defhle "libSceUserService" "sceUserServiceGetEventVsh" :ret :i32 :args ((event :addr)) (user-pop-event event))
-;; SceUserServiceUserColor: 0 blue, the first player's
+;; SceUserServiceUserColor: 0 blue, the first player's ([FPPS4])
 (defhle "libSceUserService" "sceUserServiceGetUserColor" :ret :i32 :args ((user :i32) (out :addr))
-  (cond ((= out 0) #x80960005)          ; SCE_USER_SERVICE_ERROR_INVALID_ARGUMENT
-        ((/= user +user-id+) #x80960009)  ; _NOT_LOGGED_IN
+  (cond ((= out 0) +user-error-invalid-argument+)
+        ((not (user-logged-in-p user)) +user-error-not-logged-in+)
         (t (mem-write 32 out 0 :le) 0)))
 ;; The user's settings: the accessibility ones a game reads (u32 each: chat transcription off, the
 ;; press-and-hold delay 0 (normal), trigger effects on, vibration on, zoom off, zoom following the
@@ -66,8 +96,6 @@
 ;; 40 bytes: its size u64 at 0, then difficulty, priority, four view inversions, subtitles and audio
 ;; language, u32 each, all 0), as [ANYPS5] core/libs/prx/libSceUserService/Export.cpp and [KYTYPS5]
 ;; src/libs/libUserService.cpp answer them
-(defconstant +user-error-invalid-argument+ #x80960005)
-(defconstant +user-error-not-logged-in+ #x80960009)
 (defmacro define-user-setting (name value)
   `(defhle "libSceUserService" ,name (user out)
      (cond ((/= (wrap 32 user) +user-id+) +user-error-not-logged-in+)
@@ -99,21 +127,6 @@
              0))))
 
 ;;; ---- the rest of what the references describe ----------------------------------------------------
-
-(defconstant +user-error-not-initialized+ #x80960002)
-(defconstant +user-error-buffer-too-short+ #x8096000A)
-(defconstant +user-error-unknown-user+ #x80960105)
-(defconstant +user-kernel-enoent+ #x80020002)
-(defconstant +user-max+ 4)               ; users logged in at once: ids 1 to 4
-(defconstant +user-groups-max+ 128)
-
-(defun user-known-p (user)
-  "is USER one of the ids a logged-in user can have"
-  (declare (type u64 user))
-  (let ((u (wrap 32 user))) (and (>= u +user-id+) (< u (+ +user-id+ +user-max+)))))
-(defun user-logged-in-p (user)
-  (declare (type u64 user))
-  (= (wrap 32 user) +user-id+))
 
 (defun put-hex8 (ea v)
   "store V as eight lower-case hex digits at EA"
@@ -285,6 +298,15 @@
   (if (user-logged-in-p user-id) 1 0))
 (defhle "libSceUserService" "sceUserServiceGetUserWithHearingAssist" :ret :i32 :args ((user-id :addr))
   (if (= user-id 0) +user-error-invalid-argument+ (progn (mem-write 32 user-id #xFFFFFFFF :le) 0)))
+(defhle "libSceUserService" "sceUserServiceSetUserName" :ret :i32 :args ((user :i32) (name :addr))
+  (cond ((= name 0) +user-error-invalid-argument+)
+        ((not (user-logged-in-p user)) +user-error-not-logged-in+)
+        (t (let ((n (min 16 (cstr-len (wrap 32 name) 16))))
+             (declare (type u32 n))
+             (when (> n 0)
+               (dotimes (i n) (setf (aref *user-name* i) (mem-read 8 (+ name i))))
+               (setf (aref *user-name* n) 0 *user-name-len* n))
+             0))))
 
 ;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
 (defhle-todo "libSceUserService"
@@ -801,7 +823,6 @@
   "sceUserServiceSetTraditionalChineseInputType" :ret :i32 :args ()
   "sceUserServiceSetTriggerEffectEnabled" :ret :i32 :args ()
   "sceUserServiceSetTriggerEffectStrength" :ret :i32 :args ()
-  "sceUserServiceSetUserName" :ret :i32 :args ()
   "sceUserServiceSetUserStatus" :ret :i32 :args ()
   "sceUserServiceSetUserWithHearingAssist" :ret :i32 :args ()
   "sceUserServiceSetVibrationEnabled" :ret :i32 :args ()

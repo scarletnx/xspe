@@ -17,7 +17,9 @@
 
 ;;; ---- dialogs, system modules ----------------------------------------------------------
 
-(defhle "libSceCommonDialog" "sceCommonDialogInitialize" :ret :i32 :args () 0)
+(declaim (type u8 *cdlg-init*))
+(defparameter *cdlg-init* 0)
+(defhle "libSceCommonDialog" "sceCommonDialogInitialize" :ret :i32 :args () (setq *cdlg-init* 1) 0)
 (defhle "libSceCommonDialog" "sceCommonDialogIsUsed" :ret :bool :args () 0)
 ;; A system module the game ships (sysmodule's "game" modules, flag 4 in shadPS4's
 ;; sysmodule_table.h: /app0/sce_module/<name>.prx) is loaded and started as guest code (LLE),
@@ -66,18 +68,23 @@
   nil)
 
 (defhle "libSceSysmodule" "sceSysmoduleLoadModule" :ret :i32 :args ((id :u16))
-  (let ((r (sysmodule-game-load id)))
-    (if (= r #xFFFFFFFF)
-        (progn (sysmod-mark id 1) 0)
-        (progn (when (= r 0) (sysmod-mark id 1)) r))))
+  (let ((mid (wrap 16 id)))
+    (if (= mid 0)
+        +sysmodule-invalid+                                   ; SCE_SYSMODULE_INVALID [FPPS4]
+        (let ((r (sysmodule-game-load mid)))
+          (if (= r #xFFFFFFFF)
+              (progn (sysmod-mark mid 1) 0)
+              (progn (when (= r 0) (sysmod-mark mid 1)) r))))))
 (defhle "libSceSysmodule" "sceSysmoduleLoadModuleInternal" :ret :i32 :args ((id :u32))
   (if (= (logand id #x7FFFFFFF) 0) +sysmodule-invalid+ 0))
 (defhle "libSceSysmodule" "sceSysmoduleLoadModuleInternalWithArg" :ret :i32 :args ((id :u32) (argc :i32) (argv :addr) (unk :u64) (ret :addr))
   (cond ((= (logand id #x7FFFFFFF) 0) +sysmodule-invalid+)
         (t (unless (= ret 0) (mem-write 32 ret 0 :le)) 0)))
 (defhle "libSceSysmodule" "sceSysmoduleUnloadModule" :ret :i32 :args ((id :u16))
-  (sysmod-mark id 0) 0)
-(defhle "libSceSysmodule" "sceSysmoduleIsLoaded" :ret :i32 :args ((id :u16)) 0)
+  (let ((mid (wrap 16 id)))
+    (if (= mid 0) +sysmodule-invalid+ (progn (sysmod-mark mid 0) 0))))
+(defhle "libSceSysmodule" "sceSysmoduleIsLoaded" :ret :i32 :args ((id :u16))
+  (if (= (wrap 16 id) 0) +sysmodule-invalid+ 0))
 ;; the Internal calls ([ANYPS5] core/libs/prx/libSceSysmodule/Export.cpp): an id of 0 (its top bit aside)
 ;; is SCE_SYSMODULE_ERROR_INVALID_VALUE; any other is a module loaded (the HLE's), unloaded with success
 ;; (it stays, as sceSysmoduleUnloadModule's do); WithArg's *RET 0

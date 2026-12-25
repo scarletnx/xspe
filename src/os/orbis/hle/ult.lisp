@@ -49,6 +49,8 @@
 (defconstant +ult-rwlock+ 7)           ; readers 0, writer 1, waiters 2, wpool 3
 (defconstant +ult-runtime+ 8)          ; ulthreads 0, workers 1, work area 2
 (defconstant +ult-thread+ 9)           ; thread 0, runtime 1, joining 2
+(defconstant +ult-ufac+ 10)            ; ulthread factory: max-threads 0, workers 1, work area 2
+(defconstant +ult-kfac+ 11)            ; kernel thread factory: max-threads 0
 
 (defconstant +ult-max+ 1024)
 (declaim (type (simple-array u64 (1024)) *ult-addr* *ult-kind*) (type (simple-array u64 (8192)) *ult-f*)
@@ -180,14 +182,14 @@
 ;; the runtime's: after the version, the words #x4000 0 #x1FFF 0 #x2BC 4 ([ANYPS5])
 (defun ult-runtime-opt-init (p build)
   (declare (type u64 p build))
-  (if (= p 0)
-      +ult-null+
-      (progn (guest-zero (wrap 32 p) 128)
-             (mem-write 32 p #x6C696275 :le) (mem-write 32 (+ p 4) #x6C746D61 :le)
-             (mem-write 32 (+ p 8) #x67696300 :le) (mem-write 32 (+ p 12) build :le)
-             (mem-write 32 (+ p 16) #x4000 :le) (mem-write 32 (+ p 24) #x1FFF :le)
-             (mem-write 32 (+ p 32) #x2BC :le) (mem-write 32 (+ p 36) 4 :le)
-             0)))
+  (cond ((= p 0) +ult-null+)
+        ((/= (logand p 7) 0) +ult-alignment+)
+        (t (guest-zero (wrap 32 p) 128)
+           (mem-write 32 p #x6C696275 :le) (mem-write 32 (+ p 4) #x6C746D61 :le)
+           (mem-write 32 (+ p 8) #x67696300 :le) (mem-write 32 (+ p 12) build :le)
+           (mem-write 32 (+ p 16) #x4000 :le) (mem-write 32 (+ p 24) #x1FFF :le)
+           (mem-write 32 (+ p 32) #x2BC :le) (mem-write 32 (+ p 36) 4 :le)
+           0)))
 (defhle "libSceUlt" "sceUltUlthreadRuntimeOptParamInitialize" :ret :i32 :args ((p :addr) (build :u32)) (ult-runtime-opt-init p build))
 (defhle "libSceUlt" "_sceUltUlthreadRuntimeOptParamInitialize" :ret :i32 :args ((p :addr) (build :u32)) (ult-runtime-opt-init p build))
 
@@ -849,6 +851,79 @@
                (mem-write 32 (+ info 52) (uf s 0) :le)
                (mem-write 32 (+ info 56) (uf s 1) :le)
                0)))))
+
+;;; ---- abstract, kernel, and ulthread factories -------------------------------------------------------
+;;; Thread factory interface (replaces defhle-todo stubs; exact parameter structs *(unverified)*,
+;;; backed by thread.lisp's scheduler and ult.lisp's object table; [FPPS4]).
+
+(defun ult-fac-find (fac)
+  "slot of ulthread or kernel-thread factory at FAC, or +ult-max+"
+  (declare (type u64 fac))
+  (let ((s (ult-find fac +ult-ufac+)))
+    (if (= s +ult-max+) (ult-find fac +ult-kfac+) s)))
+
+(defhle "libSceUlt" "sceUltUlthreadFactoryGetWorkAreaSize" :ret :u64 :args ((maxu :u32) (workers :u32))
+  (let* ((mx (wrap 32 maxu)) (w (wrap 32 workers)) (total (+ mx w))
+         (nodes (* 32 (+ (* 2 mx) 4)))
+         (area (logand (+ nodes (* 4 mx) 7) #x3FFFFFFFF8))
+         (sched (+ (* 32 (+ (* 2 w) 4)) (* 32 (+ (* 2 total) 4)))))
+    (+ area sched (* 512 w) (* 8 (+ mx total)))))
+
+(defhle "libSceUlt" "sceUltUlthreadFactoryInitialize" :ret :i32
+  :args ((fac :addr) (name :addr) (maxu :u32) (workers :u32) (wa :addr) (opt :addr))
+  (cond ((= fac 0) +ult-null+)
+        ((/= (logand fac 7) 0) +ult-alignment+)
+        ((/= (ult-fac-find fac) +ult-max+) +ult-state+)
+        (t (let ((s (ult-new fac +ult-ufac+ name 256)))
+             (if (= s +ult-max+)
+                 +ult-again+
+                 (progn (setf (uf s 0) (max 1 (wrap 32 maxu)) (uf s 1) (wrap 32 workers) (uf s 2) wa) 0))))))
+
+(defhle "libSceUlt" "sceUltUlthreadFactoryFinalize" :ret :i32 :args ((fac :addr))
+  (let ((s (ult-find fac +ult-ufac+)))
+    (if (= s +ult-max+) (ult-missing fac) (ult-free s))))
+
+(defhle "libSceUlt" "sceUltUlthreadFactoryGetFactoryPointer" :ret :addr :args ((fac :addr))
+  (if (= (ult-find fac +ult-ufac+) +ult-max+) 0 fac))
+
+(defhle "libSceUlt" "sceUltKernelThreadFactoryInitialize" :ret :i32
+  :args ((fac :addr) (name :addr) (maxt :u32) (opt :addr))
+  (cond ((= fac 0) +ult-null+)
+        ((/= (logand fac 7) 0) +ult-alignment+)
+        ((/= (ult-fac-find fac) +ult-max+) +ult-state+)
+        (t (let ((s (ult-new fac +ult-kfac+ name 256)))
+             (if (= s +ult-max+)
+                 +ult-again+
+                 (progn (setf (uf s 0) (max 1 (wrap 32 maxt))) 0))))))
+
+(defhle "libSceUlt" "sceUltKernelThreadFactoryFinalize" :ret :i32 :args ((fac :addr))
+  (let ((s (ult-find fac +ult-kfac+)))
+    (if (= s +ult-max+) (ult-missing fac) (ult-free s))))
+
+(defhle "libSceUlt" "sceUltKernelThreadFactoryGetFactoryPointer" :ret :addr :args ((fac :addr))
+  (if (= (ult-find fac +ult-kfac+) +ult-max+) 0 fac))
+
+(defhle "libSceUlt" "sceUltAbstractThreadFactoryGetNumMaxThreads" :ret :i32 :args ((fac :addr))
+  (let ((s (ult-fac-find fac)))
+    (if (= s +ult-max+) (ult-missing fac) (wrap 32 (uf s 0)))))
+
+(defhle "libSceUlt" "sceUltAbstractThreadFactoryCreateThread" :ret :i32
+  :args ((fac :addr) (out :addr) (name :addr) (entry :addr) (arg :u64) (ctx :addr) (size :u64))
+  (let ((fs (ult-fac-find fac)))
+    (cond ((or (= fac 0) (= out 0) (= entry 0)) +ult-null+)
+          ((= fs +ult-max+) +ult-state+)
+          ((/= (ult-find out +ult-thread+) +ult-max+) +ult-state+)
+          (t (let ((s (ult-new out +ult-thread+ name 512)))
+               (cond ((= s +ult-max+) +ult-again+)
+                     ((/= (thread-create out 0 entry arg name) 0)
+                      (ult-free s) (guest-zero (wrap 32 out) 8) +ult-again+)
+                     (t (setf (uf s 0) (thread-of-handle (mem-read 64 out :le)) (uf s 1) fac (uf s 2) 0) 0)))))))
+
+(defhle "libSceUlt" "sceUltAbstractThreadFactoryJoinThread" :ret :i32
+  :args ((fac :addr) (u :addr) (status :addr))
+  (cond ((or (= fac 0) (= u 0)) +ult-null+)
+        ((= (ult-fac-find fac) +ult-max+) +ult-state+)
+        (t (ult-join u status 0))))
 
 ;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
 (defhle-todo "libSceUlt"

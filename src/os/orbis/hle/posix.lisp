@@ -132,34 +132,57 @@
 
 ;;; ---- memory ---------------------------------------------------------------------------------
 ;;; MAP_FIXED #x10, MAP_ANON #x1000 (FreeBSD); a fixed address is taken as it is (the kernel's range
-;;; is the guest's, nothing else maps there).
+;;; is the guest's, nothing else maps there). Recorded in vrange so sceKernelVirtualQuery and
+;;; sceKernelQueryMemoryProtection observe mmap'd regions ([FPPS4] ps4_map_mm.pas).
+
+(defun do-mmap-prot (addr len prot flags fd off)
+  "the address mapped, or a kernel error"
+  (declare (type u64 addr len prot flags fd off))
+  (if (= len 0)
+      (kerr -22)
+      (let* ((mlen (page-up len #x4000))
+             (p (if (and (/= addr 0) (logbitp 4 flags))
+                    (progn (kmem-claim addr mlen) addr)
+                    (kmem-alloc mlen #x4000))))
+        (cond ((= p 0) (kerr -12))                                ; ENOMEM
+              ((logbitp 12 flags) (vrange-add p mlen 0 prot +vr-flexible+ 0) p)
+              ((fd-ok fd) (file-read fd p len off) (vrange-add p mlen 0 prot +vr-flexible+ 0) p)
+              (t (kmem-unmap p mlen) (kerr -9))))))
 
 (defun do-mmap (addr len flags fd off)
-  "the address mapped, or a kernel error"
   (declare (type u64 addr len flags fd off))
-  (let ((p (if (and (/= addr 0) (logbitp 4 flags))
-               (progn (kmem-claim addr len) addr)
-               (kmem-alloc (page-up len #x4000) #x4000))))
-    (cond ((= p 0) (kerr -12))                                ; ENOMEM
-          ((logbitp 12 flags) p)
-          ((fd-ok fd) (file-read fd p len off) p)
-          (t (kerr -9)))))
+  (do-mmap-prot addr len 3 flags fd off))
 
-(defposix ("mmap" "_mmap") (addr len prot flags fd off) (do-mmap addr len flags fd off))
-(defposix ("munmap" "_munmap") (addr len) (kmem-unmap addr len))
-(defposix ("msync" "_msync" "mprotect" "_mprotect" "madvise" "_madvise") (addr len) 0)
+(defposix ("mmap" "_mmap") (addr len prot flags fd off) (do-mmap-prot addr len prot flags fd off))
+(defposix ("munmap" "_munmap") (addr len) (if (= len 0) (kerr -22) (kmem-unmap addr len)))
+(defposix ("mprotect" "_mprotect") (addr len prot)
+  (if (/= (logand prot (lognot #x37)) 0) (kerr -22) (vrange-set-prot addr len prot)))
+(defposix ("msync" "_msync" "madvise" "_madvise") (addr len) 0)
 
 ;; (addr len prot flags fd off *result)
 (defhle "libkernel" "sceKernelMmap" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (fd :i32) (off :i64) (res :addr))
-  (let ((r (do-mmap addr len flags fd off)) (out (mem-read 64 (+ (gpr 4) 8) :le)))
-    (if (and (>= r #x80020000) (< r #x80030000)) r (progn (mem-write 64 out r :le) 0))))
+  (if (= res 0)
+      #x80020016
+      (let ((r (do-mmap-prot addr len prot flags fd off)))
+        (if (and (>= r #x80020000) (< r #x80030000)) r (progn (mem-write 64 res r :le) 0)))))
 (defhle "libkernel" "sceKernelMprotect" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32))
-  (vrange-set-prot addr len prot))
+  (if (or (= addr 0) (= len 0) (/= (logand prot (lognot #x37)) 0))
+      #x80020016
+      (vrange-set-prot addr len prot)))
 (defhle "libkernel" "sceKernelMtypeprotect" :ret :i32 :args ((addr :addr) (len :usize) (type :i32) (prot :i32))
-  (vrange-set-prot addr len prot))
+  (if (or (= addr 0) (= len 0) (/= (logand prot (lognot #x37)) 0))
+      #x80020016
+      (vrange-set-prot addr len prot)))
 (defhle "libkernel" "sceKernelAvailableFlexibleMemorySize" :ret :i32 :args ((out :addr))
-  (mem-write 64 out (- +kmem-end+ *kmem-next*) :le)
-  0)
+  (if (= out 0)
+      #x80020016
+      (let ((avail (- +kmem-end+ *kmem-next*)))
+        (declare (type u64 avail))
+        (dotimes (i *kf-count*)
+          (when (and (>= (aref *kf-start* i) +kmem-base+) (< (aref *kf-start* i) +kmem-end+))
+            (setq avail (+ avail (aref *kf-len* i)))))
+        (mem-write 64 out avail :le)
+        0)))
 
 ;;; ---- the process ------------------------------------------------------------------------------
 
@@ -194,7 +217,9 @@
 
 ;; (handle *info): the module of id HANDLE (its index + 1)
 (defhle "libkernel" "sceKernelGetModuleInfo" :ret :i32 :args ((handle :i32) (info :addr))
-  (if (or (= handle 0) (> handle *mod-count*)) #x80020003 (put-module-info (wrap 32 (- handle 1)) info)))
+  (cond ((= info 0) (kerr -14))
+        ((or (= handle 0) (> handle *mod-count*)) #x80020003)
+        (t (put-module-info (wrap 32 (- handle 1)) info))))
 ;; (name *info): look up loaded module by name ([SHADPS4] module.cpp)
 (defhle "libkernel" "sceKernelGetModuleInfoByName" :ret :i32 :args ((name :addr) (info :addr))
   (cond ((or (= name 0) (= info 0)) (kerr -14))
@@ -219,6 +244,7 @@
 ;; encoding DW_EH_PE_pcrel|sdata4, #x1B, as compilers write it: LSB 3.0, 10.6.2 [LSB-EH]).
 (defun module-info-for-unwind (addr info)
   (declare (type u64 addr info))
+  (when (= info 0) (return-from module-info-for-unwind (kerr -14)))
   (let ((m (module-of-addr addr)))
     (if (< m 0)
         #x80020003                                    ; ESRCH
@@ -344,11 +370,11 @@
               (setq r 1))))
         r)))
 
-;; (handle args argp flags *opt *result): FLAGS 0 and no options, else EINVAL; a module not loaded ESRCH.
-;; A module stays in memory (others may hold its code): its stop function is not run, *RESULT 0.
-;; [KYTYPS5] src/libs/libKernel.cpp KernelStopUnloadModule (the arguments, ESRCH)
+;; (handle args argp flags *opt *result): FLAGS 0 and either no options or a valid 8-byte option struct,
+;; else EINVAL; a module not loaded ESRCH. A module stays in memory (others may hold its code): its stop
+;; function is not run, *RESULT 0. [KYTYPS5] src/libs/libKernel.cpp, [FPPS4] ps4_libkernel.pas
 (defhle "libkernel" "sceKernelStopUnloadModule" :ret :i32 :args ((handle :i32) (args :usize) (argp :addr) (flags :u32) (opt :addr) (res :addr))
-  (cond ((or (/= flags 0) (/= opt 0) (= handle 0)) (kerr -22))
+  (cond ((or (/= flags 0) (and (/= opt 0) (/= (mem-read 64 opt :le) 8)) (= handle 0)) (kerr -22))
         ((> handle *mod-count*) (kerr -3))
         (t (say 1 "kernel: module " (udec handle) " stopped and unloaded: it stays in memory")
            (unless (= res 0) (mem-write 32 res 0 :le))
@@ -488,19 +514,39 @@
         ((= (aref *fd-kind* fd) +fd-sock+) (kerr -45))
         ((= (logand op 11) 0) (kerr -22))
         (t 0)))
-;; normalize a guest path: collapse repeated slashes and strip trailing slash (except "/")
+;; normalize a guest path: collapse repeated slashes, resolve "." and "..", strip trailing slash (except "/")
+;; ([FPPS4] ps4_libkernel.pas: ENAMETOOLONG when normalized output exceeds SIZE)
 (defhle "libkernel" "sceKernelNormalizePath" :ret :i32 :args ((path :addr) (out :addr) (size :usize))
   (cond ((or (= path 0) (= out 0) (= size 0)) (kerr -22))
-        (t (let ((len (cstr-len (wrap 32 path) 1024)) (w 0) (prev-slash 0))
-             (declare (type u32 len w prev-slash))
-             (dotimes (i len)
-               (let ((c (mem-read 8 (+ path i))))
-                 (when (and (or (/= c 47) (= prev-slash 0)) (< (+ w 1) size))
-                   (mem-write 8 (+ out w) c)
-                   (setq w (+ w 1) prev-slash (if (= c 47) 1 0)))))
-             (when (and (> w 1) (= (mem-read 8 (+ out (- w 1))) 47)) (setq w (- w 1)))
-             (mem-write 8 (+ out w) 0)
-             0))))
+        (t (let ((len (cstr-len (wrap 32 path) 1024)) (i 0) (w 0) (overflow 0))
+             (declare (type u32 len i w overflow))
+             (when (and (> len 0) (= (mem-read 8 path) 47))
+               (if (< 1 size) (progn (mem-write 8 out 47) (setq w 1)) (setq overflow 1)))
+             (loop while (and (< i len) (= overflow 0)) do
+               (loop while (and (< i len) (= (mem-read 8 (+ path i)) 47)) do (setq i (+ i 1)))
+               (let ((seg i))
+                 (declare (type u32 seg))
+                 (loop while (and (< i len) (/= (mem-read 8 (+ path i)) 47)) do (setq i (+ i 1)))
+                 (let ((slen (- i seg)))
+                   (declare (type u32 slen))
+                   (cond ((= slen 0))
+                         ((and (= slen 1) (= (mem-read 8 (+ path seg)) 46)))
+                         ((and (= slen 2) (= (mem-read 8 (+ path seg)) 46) (= (mem-read 8 (+ path seg 1)) 46))
+                          (when (> w 1)
+                            (when (= (mem-read 8 (+ out (- w 1))) 47) (setq w (- w 1)))
+                            (loop while (and (> w 0) (/= (mem-read 8 (+ out (- w 1))) 47)) do (setq w (- w 1)))
+                            (when (= w 0) (setq w (if (= (mem-read 8 path) 47) 1 0)))))
+                         (t (when (and (> w 0) (/= (mem-read 8 (+ out (- w 1))) 47))
+                              (if (< (+ w 1) size) (progn (mem-write 8 (+ out w) 47) (setq w (+ w 1))) (setq overflow 1)))
+                            (when (= overflow 0)
+                              (if (< (+ w slen) size)
+                                  (progn (dotimes (k slen) (mem-write 8 (+ out w k) (mem-read 8 (+ path seg k))))
+                                         (setq w (+ w slen)))
+                                  (setq overflow 1))))))))
+             (when (and (= overflow 0) (> w 1) (= (mem-read 8 (+ out (- w 1))) 47)) (setq w (- w 1)))
+             (if (= overflow 1)
+                 (kerr -63)
+                 (progn (mem-write 8 (+ out w) 0) 0))))))
 (defhle "libkernel" "is_in_sandbox" :ret :i32 :args () 1)
 (defhle "libkernel" "statfs" :ret :i32 :args ((path :addr) (st :addr))
   (posix-ret (if (= path 0) (kerr -14) (put-statfs st))))

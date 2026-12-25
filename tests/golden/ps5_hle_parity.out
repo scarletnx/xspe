@@ -51,7 +51,7 @@ sceVideoOutColorSettingsSetGamma ok 0
   gamma[0] 3FC00000
   gamma[1] 40000000
 todo FT_New_Face 1
-todo scePthreadSuspend 1
+todo scePthreadSuspend 0
 todo sceSaveDataMount5 1
 todo sceFiosIOFilterCache 1
-todo sceVideoOutAddBuffer 1
+todo sceVideoOutAddBuffer 0

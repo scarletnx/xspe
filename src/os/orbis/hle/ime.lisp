@@ -224,7 +224,8 @@
            0)))
 (defhle "libSceIme" "sceImeOpen" :ret :i32 :args ((p :addr) (ext :addr)) (ime-open p ext))
 (defhle "libSceIme" "sceImeClose" :ret :i32 :args () (ime-close))
-;; [ANYPS5]'s own export names, answered as the plain functions
+;; internal PS4/PS5 entry point ([FPPS4], [ANYPS5])
+(defhle "libSceIme" "sceImeOpenInternal" :ret :i32 :args ((p :addr) (ext :addr)) (ime-open p ext))
 
 ;; (handler): the events of the session (or the keyboard) whose handler it is, each to handler(arg,
 ;; event); NOT_OPENED when neither is open with that handler

@@ -346,3 +346,39 @@
 (defhle "libSceLibcInternal" "catchReturnFromMain" :ret :addr :args ((status :i32))
   (say 1 "libc: return from main = " (udec (wrap 32 status)))
   0)
+
+;;; ---- BSD IPv4 address string helpers (net.lisp / scenet.lisp loaded before libci.lisp; [FPPS4]) ---
+
+(declaim (type u64 *lci-ntoa-buf*))
+(defparameter *lci-ntoa-buf* 0)
+
+(defhle "libSceLibcInternal" "inet_aton" :ret :i32 :args ((cp :addr) (inp :addr))
+  (if (= cp 0)
+      0
+      (let* ((top *stage-top*) (tmp (stage-alloc 4)) (ok (inet4-parse cp tmp)))
+        (declare (type u64 ok))
+        (when (and (= ok 1) (/= inp 0)) (mem-write 32 inp (mem-read 32 tmp :le) :le))
+        (setq *stage-top* top)
+        ok)))
+(defhle "libSceLibcInternal" "inet_addr" :ret :u32 :args ((cp :addr))
+  (if (= cp 0)
+      #xFFFFFFFF
+      (let* ((top *stage-top*) (tmp (stage-alloc 4)) (ok (inet4-parse cp tmp))
+             (v (if (= ok 1) (mem-read 32 tmp :le) #xFFFFFFFF)))
+        (setq *stage-top* top)
+        v)))
+(defun lci-inet-ntoa (in buf cap)
+  (declare (type u64 in buf cap))
+  (if (or (= buf 0) (< cap 16))
+      0
+      (let* ((top *stage-top*) (tmp (stage-alloc 4)))
+        (mem-write 32 tmp (wrap 32 in) :le)
+        (let ((n (ntop-v4 buf tmp)))
+          (mem-write 8 (+ buf n) 0))
+        (setq *stage-top* top)
+        buf)))
+(defhle "libSceLibcInternal" "inet_ntoa" :ret :addr :args ((in :u32))
+  (when (= *lci-ntoa-buf* 0) (setq *lci-ntoa-buf* (heap-alloc 32 16)))
+  (lci-inet-ntoa in *lci-ntoa-buf* 32))
+(defhle "libSceLibcInternal" "inet_ntoa_r" :ret :addr :args ((in :u32) (buf :addr) (size :usize))
+  (lci-inet-ntoa in buf size))

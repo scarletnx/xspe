@@ -157,9 +157,10 @@
                         (mem-write 32 out *a3d-next* :le)
                         0))))))
 (defhle "libSceAudio3d" "sceAudio3dObjectUnreserve" :ret :i32 :args ((id :u32) (obj :u32))
-  (cond ((not (a3d-port-p id)) +a3d-port+)
-        ((= (a3d-object (wrap 32 obj)) +a3d-objects+) +a3d-object+)
-        (t (setf (aref *a3d-ids* (a3d-object (wrap 32 obj))) 0) 0)))
+  (let ((s (a3d-object (wrap 32 obj))))
+    (cond ((not (a3d-port-p id)) +a3d-port+)
+          ((= s +a3d-objects+) +a3d-object+)
+          (t (setf (aref *a3d-ids* s) 0) (a3d-reset-object s) 0))))
 
 (defun a3d-attr (a)
   "attribute A's check -> 0, the parameter error, or 1 when its value is missing"
@@ -364,12 +365,14 @@
 (defhle "libSceAudio3d" "sceAudio3dPortGetParameters" :ret :i32 :args ((id :u32) (params :addr))
   (cond ((not (a3d-port-p id)) +a3d-port+)
         ((= params 0) +a3d-param+)
-        (t (dotimes (k 4) (mem-write 64 (+ params (* 8 k)) 0 :le))
-           (mem-write 64 params #x20 :le)
-           (mem-write 32 (+ params 8) *a3d-grain* :le)
-           (mem-write 32 (+ params #x10) *a3d-max* :le)
-           (mem-write 32 (+ params #x14) *a3d-depth* :le)
-           (mem-write 32 (+ params #x18) *a3d-mode* :le)
+        (t (let ((want (if (= (mem-read 64 params :le) #x28) #x28 #x20)))
+             (dotimes (k 4) (mem-write 64 (+ params (* 8 k)) 0 :le))
+             (mem-write 64 params want :le)
+             (mem-write 32 (+ params 8) *a3d-grain* :le)
+             (mem-write 32 (+ params #x10) *a3d-max* :le)
+             (mem-write 32 (+ params #x14) *a3d-depth* :le)
+             (mem-write 32 (+ params #x18) *a3d-mode* :le)
+             (when (= want #x28) (mem-write 64 (+ params #x20) *a3d-nbeds* :le)))
            0)))
 (defhle "libSceAudio3d" "sceAudio3dPortGetList" :ret :i32 :args ((ports :addr) (max :u32) (count :addr))
   (cond ((= *a3d-init* 0) +a3d-not-ready+)
@@ -476,9 +479,19 @@
                (setf (aref *aout-grain* (wrap 32 h)) 0)
                0))))
 
-;; (grain rate reserved *id): the PS4's open, parameters of #x10 bytes: refused by a PS5 process's
-;; open (its parameters #x20 or #x28 bytes), as [ANYPS5] has it
+;; (grain rate reserved *id): PS4 Audio3d port creation ([FPPS4]): grain multiple of 256 (>= 256),
+;; rate 0 (48 kHz) or 48000, reserved 0; opens port 0 with defaults (512 objects, depth 2, mode 2, 2 beds)
 (defhle "libSceAudio3d" "sceAudio3dPortCreate" :ret :i32 :args ((grain :u32) (rate :u32) (reserved :i64) (out :addr))
-  (cond ((/= reserved 0) +a3d-param+)
-        ((= *a3d-init* 0) +a3d-not-ready+)
-        (t +a3d-param+)))
+  (let ((g (wrap 32 grain)) (r (wrap 32 rate)))
+    (cond ((= *a3d-init* 0) +a3d-not-ready+)
+          ((or (/= reserved 0) (= out 0)) +a3d-param+)
+          ((and (/= r 0) (/= r 48000)) +a3d-param+)
+          ((or (< g 256) (/= (logand g 255) 0)) +a3d-param+)
+          ((= *a3d-open* 1) +a3d-resources+)
+          (t (setq *a3d-open* 1 *a3d-depth* 2 *a3d-grain* g *a3d-mode* 2 *a3d-max* +a3d-objects+
+                   *a3d-nbeds* 2 *a3d-level* 0 *a3d-beds* 0 *a3d-due* 0 *a3d-next* 0
+                   *a3d-bed-buf* 0 *a3d-bed-ch* 0 *a3d-bed-fmt* 0 *a3d-bed-n* 0 *a3d-mix-len* 0
+                   *a3d-attr-reverb* 0 *a3d-attr-spread* #x3F800000 *a3d-attr-height* 0)
+             (dotimes (i +a3d-objects+) (setf (aref *a3d-ids* i) 0) (a3d-reset-object i))
+             (mem-write 32 out 0 :le)
+             0))))

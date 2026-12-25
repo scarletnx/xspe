@@ -134,11 +134,11 @@
     (t-expect "  gamma[0]" (mem-read 32 q :le) #x3FC00000)
     (t-expect "  gamma[1]" (mem-read 32 (+ q 4) :le) #x40000000)
 
-    ;; defhle-todo restoration on unimplemented exports
+    ;; defhle-todo restoration on unimplemented exports (scePthreadSuspend and sceVideoOutAddBuffer now implemented)
     (t-expect "todo FT_New_Face" (if (hle-todo-p (wrap 32 (hle-resolve 0 (orbis-nid "FT_New_Face")))) 1 0) 1)
-    (t-expect "todo scePthreadSuspend" (if (hle-todo-p (wrap 32 (hle-resolve 0 (orbis-nid "scePthreadSuspend")))) 1 0) 1)
+    (t-expect "todo scePthreadSuspend" (if (hle-todo-p (wrap 32 (hle-resolve 0 (orbis-nid "scePthreadSuspend")))) 1 0) 0)
     (t-expect "todo sceSaveDataMount5" (if (hle-todo-p (wrap 32 (hle-resolve 0 (orbis-nid "sceSaveDataMount5")))) 1 0) 1)
     (t-expect "todo sceFiosIOFilterCache" (if (hle-todo-p (wrap 32 (hle-resolve 0 (orbis-nid "sceFiosIOFilterCache")))) 1 0) 1)
-    (t-expect "todo sceVideoOutAddBuffer" (if (hle-todo-p (wrap 32 (hle-resolve 0 (orbis-nid "sceVideoOutAddBuffer")))) 1 0) 1))
+    (t-expect "todo sceVideoOutAddBuffer" (if (hle-todo-p (wrap 32 (hle-resolve 0 (orbis-nid "sceVideoOutAddBuffer")))) 1 0) 0))
   nil)
 #-ctil (main)

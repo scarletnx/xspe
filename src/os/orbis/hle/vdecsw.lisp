@@ -103,7 +103,7 @@
 (defhle "libSceVdecsw" "sceVdecswQueryComputeMemoryInfo" :ret :i32 :args ((mem :addr))
   (cond ((= mem 0) +vdsw-argument-pointer+)
         ((/= (mem-read 64 mem :le) 24) +vdsw-struct-size+)
-        (t (mem-write 64 (+ mem 8) 8 :le) 0)))
+        (t (mem-write 64 (+ mem 8) 8 :le) (mem-write 64 (+ mem 16) 0 :le) 0)))
 
 (defhle "libSceVdecsw" "sceVdecswAllocateComputeQueue" :ret :i32 :args ((cfg :addr) (mem :addr) (out :addr))
   (cond ((or (= cfg 0) (= mem 0) (= out 0)) +vdsw-argument-pointer+)
@@ -240,7 +240,7 @@
 (defhle "libSceVdecsw" "sceVdecswSyncDecodeOutput" :ret :i32 :args ((d :addr) (out :addr)) (vdsw-try-output d out))
 
 (defhle "libSceVdecsw" "sceVdecswFinalizeDecodeSequence" :ret :i32 :args ((d :addr))
-  (if (vdsw-dec-p d) 0 +vdsw-decoder-instance+))
+  (if (vdsw-dec-p d) (progn (mem-write 64 (+ d #x38) 0 :le) 0) +vdsw-decoder-instance+))
 
 (defhle "libSceVdecsw" "sceVdecswResetDecoder" :ret :i32 :args ((d :addr))
   (if (vdsw-dec-p d)

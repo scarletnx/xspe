@@ -24,9 +24,25 @@
 (defconstant +pgo-error-bad-optional-type+ #x80B20024)
 
 (declaim (type u32 *pgo-chunks* *pgo-speed*) (type u64 *pgo-lang-mask*))
-(defparameter *pgo-chunks* 0)          ; the game's chunks (playgo-chunk.dat is not read: 0)
+(defparameter *pgo-chunks* 0)          ; chunk count from /app0/sce_sys/playgo-chunk.dat (0 when absent)
 (defparameter *pgo-speed* 2)           ; 2 = full install speed
 (defparameter *pgo-lang-mask* #xFFFFFFFFFFFFFFFF)
+
+(defun pgo-load-chunks ()
+  "read chunk count from /app0/sce_sys/playgo-chunk.dat (magic \"plgo\", u16 chunk_count at +0x0A; [FPPS4])"
+  (when (= *pgo-chunks* 0)
+    (let* ((top *stage-top*) (path (stage-alloc 64)) (hdr (stage-alloc 32)))
+      (mem-write 8 (+ path (put-literal path "/app0/sce_sys/playgo-chunk.dat")) 0)
+      (let ((fd (file-open path 0)))
+        (when (>= fd 0)
+          (mem-write 64 hdr 0 :le)
+          (mem-write 64 (+ hdr 8) 0 :le)
+          (let ((n (file-read fd hdr 16 0)))
+            (fd-close fd)
+            (when (and (< n #x80000000) (>= n 12) (= (mem-read 32 hdr :le) #x6F676C70))
+              (setq *pgo-chunks* (mem-read 16 (+ hdr 10) :le))))))
+      (setq *stage-top* top)))
+  nil)
 
 (defun pgo-chunks-ok (ids n)
   "1 when each of the N u16 chunk ids at IDS is a chunk of the game"
@@ -71,9 +87,10 @@
 (defhle "libScePlayGo" "scePlayGoInitialize" :ret :i32 :args ((init :addr))
   (cond ((or (= init 0) (= (mem-read 64 init :le) 0)) +pgo-error-bad-pointer+)
         ((< (mem-read 32 (+ init 8) :le) #x200000) +pgo-error-bad-size+)
-        (t 0)))
+        (t (pgo-load-chunks) 0)))
 (defhle "libScePlayGo" "scePlayGoTerminate" :ret :i32 :args () 0)
 (defhle "libScePlayGo" "scePlayGoOpen" :ret :i32 :args ((out :addr) (param :addr))
+  (pgo-load-chunks)
   (cond ((= out 0) +pgo-error-bad-pointer+)
         ((/= param 0) +pgo-error-invalid-argument+)
         ((= *pgo-chunks* 0) +pgo-error-not-started+)

@@ -151,19 +151,23 @@
                   (= d #xFFFFFFFF) (and (/= sep 84) (/= sep 116)) (= h #xFFFFFFFF) (/= (mem-read 8 (+ s 13)) 58)
                   (= mi #xFFFFFFFF) (/= (mem-read 8 (+ s 16)) 58) (= sec #xFFFFFFFF))
           (setq bad 1))
-        ;; the fraction
+        ;; the fraction (RFC 3339 requires at least one digit after '.')
         (when (and (= bad 0) (= (mem-read 8 at) 46))
           (setq at (+ at 1))
-          (loop while (and (>= (mem-read 8 at) 48) (<= (mem-read 8 at) 57))
-                do (setq us (+ us (* (- (mem-read 8 at) 48) scale)) scale (floor scale 10) at (+ at 1))))
-        ;; the offset
+          (let ((fdigits 0))
+            (declare (type u32 fdigits))
+            (loop while (and (>= (mem-read 8 at) 48) (<= (mem-read 8 at) 57))
+                  do (setq us (+ us (* (- (mem-read 8 at) 48) scale)) scale (floor scale 10)
+                           at (+ at 1) fdigits (+ fdigits 1)))
+            (when (= fdigits 0) (setq bad 1))))
+        ;; the offset ([FPPS4] ps4_libscertc: hour <= 23, minute <= 59)
         (when (= bad 0)
           (let ((c (mem-read 8 at)))
             (declare (type u64 c))
             (cond ((or (= c 43) (= c 45))
                    (let ((oh (rtc-digits (+ at 1) 2)) (om (rtc-digits (+ at 4) 2)))
                      (declare (type u64 oh om))
-                     (if (or (= oh #xFFFFFFFF) (/= (mem-read 8 (+ at 3)) 58) (= om #xFFFFFFFF))
+                     (if (or (= oh #xFFFFFFFF) (> oh 23) (/= (mem-read 8 (+ at 3)) 58) (= om #xFFFFFFFF) (> om 59))
                          (setq bad 1)
                          (setq off (if (= c 45) (- (+ (* oh 60) om)) (+ (* oh 60) om))))))
                   ((or (= c 90) (= c 122)))
@@ -174,13 +178,13 @@
               (declare (type u64 e))
               (if (/= e 0)
                   e
-                  (progn
-                    (mem-write 64 utc
-                               (wrap 64 (- (+ (* (rtc-days-from-civil y mo d) +ticks-per-day+)
-                                              (* (+ (* h 3600) (* mi 60) sec) 1000000) us)
-                                           (* off +ticks-per-minute+)))
-                               :le)
-                    0)))))))
+                  (let ((v (- (+ (* (rtc-days-from-civil y mo d) +ticks-per-day+)
+                                 (* (+ (* h 3600) (* mi 60) sec) 1000000) us)
+                              (* off +ticks-per-minute+))))
+                    (declare (type (signed-byte 64) v))
+                    (if (or (< v 0) (> v +rtc-max-tick+))
+                        +rtc-error-invalid-year+
+                        (progn (mem-write 64 utc (wrap 64 v) :le) 0)))))))))
 
 ;;; ---- libSceRandom ------------------------------------------------------------------------------
 

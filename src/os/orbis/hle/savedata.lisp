@@ -160,11 +160,14 @@
 
 (defun sd-sys-path (buf len file)
   "after the directory path at BUF (LEN bytes): \"/sce_sys\" (made), then FILE's name (0 param.bin, 1
-   blocks.bin) -> the length"
+   blocks.bin, 2 icon0.png) -> the length ([FPPS4])"
   (declare (type u64 buf len file))
   (let ((n (+ len (put-literal (+ buf len) "/sce_sys"))))
     (host-fs-mkdir (wrap 32 buf) n)
-    (+ n (if (= file 0) (put-literal (+ buf n) "/param.bin") (put-literal (+ buf n) "/blocks.bin")))))
+    (+ n (case file
+           (0 (put-literal (+ buf n) "/param.bin"))
+           (1 (put-literal (+ buf n) "/blocks.bin"))
+           (otherwise (put-literal (+ buf n) "/icon0.png"))))))
 
 (defun sd-param-load (buf len dst)
   "the parameters of the directory at BUF (LEN bytes) at DST (all 0 when it has none) -> 0 or BROKEN"
@@ -247,16 +250,16 @@
            (say 2 "savedata: mount " (text (wrap 32 buf) len) " at /savedata" (udec slot))
            0))))
 
-;; SceSaveDataMount2: userId (s32) at 0, dirName* at 8, blocks (u64) at 16, mountMode (u32) at 24
+;; SceSaveDataMount2: userId (s32) at 0, dirName* at 8, blocks (u64) at 16, mountMode (u32) at 24 ([FPPS4])
 (defhle "libSceSaveData" "sceSaveDataMount2" :ret :i32 :args ((mount :addr) (result :addr))
   (let ((dirname (if (= mount 0) 0 (mem-read 64 (+ mount 8) :le))))
-    (if (or (= dirname 0) (= result 0))
-        +sd-error-parameter+
-        (let* ((top *stage-top*) (buf (stage-alloc 512))
-               (r (sd-mount buf (sd-dir-path buf dirname) (mem-read 32 (+ mount 24) :le)
-                            (mem-read 64 (+ mount 16) :le) result)))
-          (setq *stage-top* top)
-          r))))
+    (cond ((or (= dirname 0) (= result 0) (= (mem-read 8 dirname) 0)) +sd-error-parameter+)
+          ((logbitp 31 (mem-read 32 mount :le)) +sd-error-invalid-login-user+)
+          (t (let* ((top *stage-top*) (buf (stage-alloc 512))
+                    (r (sd-mount buf (sd-dir-path buf dirname) (mem-read 32 (+ mount 24) :le)
+                                 (mem-read 64 (+ mount 16) :le) result)))
+               (setq *stage-top* top)
+               r)))))
 ;; SceSaveDataMount3: userId at 0, dirName* at 8, blocks at 16, systemBlocks at 24, mountMode (u32) at
 ;; 32, resource (s32: a transaction's) at 40
 (defhle "libSceSaveData" "sceSaveDataMount3" :ret :i32 :args ((mount :addr) (result :addr))
@@ -414,7 +417,10 @@
   (let ((r (sd-umount mp)))
     (when (and (= r 0) (logbitp 16 mode)) (sd-event 1 0 0 0 0))
     r))
-(defhle "libSceSaveData" "sceSaveDataUmountWithBackup" :ret :i32 :args ((mp :addr)) (sd-umount mp))
+(defhle "libSceSaveData" "sceSaveDataUmountWithBackup" :ret :i32 :args ((mp :addr))
+  (let ((r (sd-umount mp)))
+    (when (= r 0) (sd-event 1 +user-id+ 1 0 0) (setq *sd-backup-done* 1))
+    r))
 
 ;; initialized: by any Initialize, until Terminate (the calls that need it say NOT_INITIALIZED, as
 ;; [ANYPS5]; the others answer either way)
@@ -479,10 +485,34 @@
         (setq *stage-top* top)
         r)))
 
-;; SceSaveDataIcon {buf* at 0, bufSize at 8, dataSize at 16}: no icon is kept, so none is loaded
-(defhle "libSceSaveData" "sceSaveDataSaveIcon" :ret :i32 :args ((mp :addr) (icon :addr)) (if (or (= mp 0) (= icon 0)) +sd-error-parameter+ 0))
+;; SceSaveDataIcon {buf* at 0, bufSize at 8, dataSize at 16}: persisted at sce_sys/icon0.png ([FPPS4])
+(defhle "libSceSaveData" "sceSaveDataSaveIcon" :ret :i32 :args ((mp :addr) (icon :addr))
+  (if (or (= mp 0) (= icon 0))
+      +sd-error-parameter+
+      (let* ((top *stage-top*) (buf (stage-alloc 512)) (len (sd-mount-dir mp buf))
+             (ibuf (mem-read 64 icon :le)) (bsize (mem-read 64 (+ icon 8) :le))
+             (dsize (mem-read 64 (+ icon 16) :le))
+             (r (cond ((= len 0) +sd-error-not-mounted+)
+                      ((or (= ibuf 0) (= dsize 0)) 0)
+                      ((> dsize bsize) +sd-error-parameter+)
+                      (t (sd-file-write buf (sd-sys-path buf len 2) ibuf dsize)))))
+        (setq *stage-top* top)
+        r)))
 (defhle "libSceSaveData" "sceSaveDataLoadIcon" :ret :i32 :args ((mp :addr) (icon :addr))
-  (if (or (= mp 0) (= icon 0)) +sd-error-parameter+ (progn (mem-write 64 (+ icon 16) 0 :le) 0)))
+  (if (or (= mp 0) (= icon 0))
+      +sd-error-parameter+
+      (let* ((top *stage-top*) (buf (stage-alloc 512)) (len (sd-mount-dir mp buf))
+             (ibuf (mem-read 64 icon :le)) (bsize (mem-read 64 (+ icon 8) :le)) (r 0))
+        (declare (type u64 r))
+        (if (= len 0)
+            (setq r +sd-error-not-mounted+)
+            (let* ((plen (sd-sys-path buf len 2))
+                   (sz (if (= ibuf 0) -1 (sd-file-read buf plen ibuf bsize))))
+              (declare (type (signed-byte 64) sz))
+              (cond ((< sz 0) (mem-write 64 (+ icon 16) 0 :le))
+                    (t (mem-write 64 (+ icon 16) (min (wrap 64 sz) bsize) :le)))))
+        (setq *stage-top* top)
+        r)))
 
 ;; SceSaveDataMountInfo (48 bytes): blocks at 0, freeBlocks at 8 (all of them: nothing is counted)
 (defhle "libSceSaveData" "sceSaveDataGetMountInfo" :ret :i32 :args ((mp :addr) (info :addr))
@@ -743,14 +773,35 @@
           (when (/= x y) (setq done 1 r (if (< x y) 1 0))))))
     (if (= done 1) (= r 1) (< la lb))))
 
+(declaim (type (simple-array u64 (64)) *sd-sort-u* *sd-sort-b* *sd-sort-t*))
+(defparameter *sd-sort-u* (make-array 64 :element-type 'u64 :initial-element 0))
+(defparameter *sd-sort-b* (make-array 64 :element-type 'u64 :initial-element 0))
+(defparameter *sd-sort-t* (make-array 64 :element-type 'u64 :initial-element 0))
+
+(defun sd-entry-less (a b key)
+  "compare search entries A and B by SceSaveDataSortKey KEY (0 dirName, 1 userParam, 2 blocks, 3 mtime; [FPPS4])"
+  (declare (type u32 a b key))
+  (case key
+    (1 (let ((x (aref *sd-sort-u* a)) (y (aref *sd-sort-u* b)))
+         (if (/= x y) (< x y) (sd-name-less a b))))
+    (2 (let ((x (aref *sd-sort-b* a)) (y (aref *sd-sort-b* b)))
+         (if (/= x y) (< x y) (sd-name-less a b))))
+    (3 (let ((x (aref *sd-sort-t* a)) (y (aref *sd-sort-t* b)))
+         (if (/= x y) (< x y) (sd-name-less a b))))
+    (otherwise (sd-name-less a b))))
+
 (defun sd-swap (a b)
   (declare (type u32 a b))
   (dotimes (k 32)
     (let ((x (aref *sd-names* (+ (* 32 a) k))))
       (setf (aref *sd-names* (+ (* 32 a) k)) (aref *sd-names* (+ (* 32 b) k))
             (aref *sd-names* (+ (* 32 b) k)) x)))
-  (let ((l (aref *sd-name-len* a)))
-    (setf (aref *sd-name-len* a) (aref *sd-name-len* b) (aref *sd-name-len* b) l))
+  (let ((l (aref *sd-name-len* a)) (u (aref *sd-sort-u* a))
+        (bl (aref *sd-sort-b* a)) (tm (aref *sd-sort-t* a)))
+    (setf (aref *sd-name-len* a) (aref *sd-name-len* b) (aref *sd-name-len* b) l
+          (aref *sd-sort-u* a) (aref *sd-sort-u* b) (aref *sd-sort-u* b) u
+          (aref *sd-sort-b* a) (aref *sd-sort-b* b) (aref *sd-sort-b* b) bl
+          (aref *sd-sort-t* a) (aref *sd-sort-t* b) (aref *sd-sort-t* b) tm))
   nil)
 
 ;; SceSaveDataDirNameSearchCond: userId at 0, titleId* at 8, dirName* (the pattern) at 16, key (u32)
@@ -763,10 +814,11 @@
   (if (or (= cnd 0) (= result 0))
       +sd-error-parameter+
       (let* ((top *stage-top*) (buf (stage-alloc 512)) (len (sd-root-of buf (mem-read 64 (+ cnd 8) :le)))
-             (name (stage-alloc 64))
+             (name (stage-alloc 64)) (pbuf (stage-alloc +sd-param-size+))
              (pat (mem-read 64 (+ cnd 16) :le)) (plen (if (= pat 0) 0 (cstr-len (wrap 32 pat) 32)))
+             (skey (wrap 32 (mem-read 32 (+ cnd 24) :le)))
              (count 0) (stop 0))
-        (declare (type u32 count stop plen))
+        (declare (type u32 count stop plen skey))
         (loop for i from 0 below 1024
               while (and (= stop 0) (< count 64))
               do (let ((e (host-fs-dirent (wrap 32 buf) len i (wrap 32 name) 32)))
@@ -776,12 +828,22 @@
                          (let ((k (logand e #xFFFF)))
                            (dotimes (j k) (setf (aref *sd-names* (+ (* 32 count) j)) (mem-read 8 (+ name j))))
                            (setf (aref *sd-name-len* count) k)
-                           (when (or (= plen 0) (sd-match count pat plen)) (setq count (+ count 1))))))))
-        ;; sorted by name (insertion), then reversed for a descending order
+                           (when (or (= plen 0) (sd-match count pat plen))
+                             (let ((dl (+ len 1 (min 31 k))))
+                               (mem-write 8 (+ buf len) 47)
+                               (dotimes (j (min 31 k)) (mem-write 8 (+ buf len 1 j) (mem-read 8 (+ name j))))
+                               (setf (aref *sd-sort-u* count) 0 (aref *sd-sort-b* count) 0 (aref *sd-sort-t* count) 0)
+                               (when (or (= skey 1) (= skey 3))
+                                 (sd-param-load buf dl pbuf)
+                                 (setf (aref *sd-sort-u* count) (mem-read 32 (+ pbuf 1280) :le)
+                                       (aref *sd-sort-t* count) (mem-read 64 (+ pbuf 1288) :le)))
+                               (when (= skey 2) (setf (aref *sd-sort-b* count) (sd-blocks buf dl))))
+                             (setq count (+ count 1))))))))
+        ;; sorted by requested SceSaveDataSortKey (insertion), then reversed for descending order
         (loop for i from 1 below count
               do (let ((j i))
                    (declare (type u32 j))
-                   (loop while (and (> j 0) (sd-name-less j (- j 1)))
+                   (loop while (and (> j 0) (sd-entry-less j (- j 1) skey))
                          do (sd-swap j (- j 1)) (setq j (- j 1)))))
         (when (= (mem-read 32 (+ cnd 28) :le) 1)
           (dotimes (i (floor count 2)) (sd-swap i (- count 1 i))))
@@ -1003,17 +1065,17 @@
 ;;; ---- Mount v1, progress, mounted count, cloud/system/internal calls -------------------------------
 
 ;; SceSaveDataMount (v1): userId at 0, titleId* at 8, dirName* at 16, fingerprint* at 24,
-;; blocks (u64) at 32, mountMode (u32) at 40
+;; blocks (u64) at 32, mountMode (u32) at 40 ([FPPS4])
 (defhle "libSceSaveData" "sceSaveDataMount" :ret :i32 :args ((mount :addr) (result :addr))
   (let ((dirname (if (= mount 0) 0 (mem-read 64 (+ mount 16) :le))))
-    (if (or (= dirname 0) (= result 0))
-        +sd-error-parameter+
-        (let* ((top *stage-top*) (buf (stage-alloc 512))
-               (r (sd-mount buf (sd-dir-path-of buf (mem-read 64 (+ mount 8) :le) dirname)
-                            (mem-read 32 (+ mount 40) :le)
-                            (mem-read 64 (+ mount 32) :le) result)))
-          (setq *stage-top* top)
-          r))))
+    (cond ((or (= dirname 0) (= result 0) (= (mem-read 8 dirname) 0)) +sd-error-parameter+)
+          ((logbitp 31 (mem-read 32 mount :le)) +sd-error-invalid-login-user+)
+          (t (let* ((top *stage-top*) (buf (stage-alloc 512))
+                    (r (sd-mount buf (sd-dir-path-of buf (mem-read 64 (+ mount 8) :le) dirname)
+                                 (mem-read 32 (+ mount 40) :le)
+                                 (mem-read 64 (+ mount 32) :le) result)))
+               (setq *stage-top* top)
+               r)))))
 
 (defhle "libSceSaveData" "sceSaveDataClearProgress" :ret :i32 :args ()
   (if (= *sd-init* 0) +sd-error-not-initialized+ (progn (setq *sd-backup-done* 0) 0)))

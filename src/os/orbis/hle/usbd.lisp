@@ -18,14 +18,25 @@
 
 (in-package :os.orbis)
 
+(defconstant +usbd-error-io+ #x80240001)
 (defconstant +usbd-error-invalid-arg+ #x80240002)
+(defconstant +usbd-error-access+ #x80240003)
 (defconstant +usbd-error-no-device+ #x80240004)
 (defconstant +usbd-error-not-found+ #x80240005)
+(defconstant +usbd-error-busy+ #x80240006)
+(defconstant +usbd-error-timeout+ #x80240007)
+(defconstant +usbd-error-overflow+ #x80240008)
+(defconstant +usbd-error-pipe+ #x80240009)
+(defconstant +usbd-error-interrupted+ #x8024000A)
+(defconstant +usbd-error-no-mem+ #x8024000B)
+(defconstant +usbd-error-not-supported+ #x8024000C)
+(defconstant +usbd-error-other+ #x80240063)
 
-(declaim (type u64 *usbd-init* *usbd-empty* *usbd-events*))
+(declaim (type u64 *usbd-init* *usbd-empty* *usbd-events* *usbd-err-str*))
 (defparameter *usbd-init* 0)       ; Init's count
 (defparameter *usbd-empty* 0)      ; the empty device list (a NULL entry)
 (defparameter *usbd-events* 0)     ; the thread holding the event lock + 1, 0 none
+(defparameter *usbd-err-str* 0)    ; static error text block
 
 (defhle "libSceUsbd" "sceUsbdInit" :ret :i32 :args () (setq *usbd-init* (+ *usbd-init* 1)) 0)
 (defhle "libSceUsbd" "sceUsbdExit" :ret :void :args () (when (> *usbd-init* 0) (setq *usbd-init* (- *usbd-init* 1))) 0)
@@ -206,3 +217,29 @@
 (defhle "libSceUsbd" "sceUsbdEventHandlerActive" :ret :i32 :args () (if (/= *usbd-events* 0) 1 0))
 (defhle "libSceUsbd" "sceUsbdLockEventWaiters" :ret :void :args () 0)
 (defhle "libSceUsbd" "sceUsbdUnlockEventWaiters" :ret :void :args () 0)
+
+;;; ---- additional libusb-compatible USBD helpers ([FPPS4]) ----------------------------------------
+(defhle "libSceUsbd" "sceUsbdHandleEventsTimeoutCompleted" :ret :i32 :args ((tv :addr) (completed :addr))
+  (cond ((= tv 0) +usbd-error-invalid-arg+)
+        ((and (/= completed 0) (/= (mem-read 32 completed :le) 0)) 0)
+        (t (usbd-wait tv))))
+(defhle "libSceUsbd" "sceUsbdGetNextTimeout" :ret :i32 :args ((tv :addr))
+  (if (= tv 0) +usbd-error-invalid-arg+ (progn (mem-write 64 tv 0 :le) (mem-write 64 (+ tv 8) 0 :le) 0)))
+(defhle "libSceUsbd" "sceUsbdHasCapability" :ret :i32 :args ((cap :u32))
+  (if (= (wrap 32 cap) 0) 1 0))
+(defhle "libSceUsbd" "sceUsbdSetDebug" :ret :void :args ((level :i32)) 0)
+(defhle "libSceUsbd" "sceUsbdGetPortNumber" :ret :u8 :args ((dev :addr)) 0)
+(defhle "libSceUsbd" "sceUsbdGetParent" :ret :addr :args ((dev :addr)) 0)
+(defhle "libSceUsbd" "sceUsbdGetIsoPacketBufferSimple" :ret :addr :args ((t0 :addr) (k :u32))
+  (if (= t0 0)
+      0
+      (let ((n (mem-read 32 (+ t0 56) :le)) (b (mem-read 64 (+ t0 48) :le)) (len (mem-read 32 (+ t0 20) :le)))
+        (if (or (logbitp 31 n) (>= (wrap 32 k) n) (= b 0) (logbitp 31 len))
+            0
+            (let ((off (* (wrap 32 k) (mem-read 32 (+ t0 60) :le))))
+              (if (> (+ off (mem-read 32 (+ t0 60) :le)) len) 0 (+ b off)))))))
+(defhle "libSceUsbd" "sceUsbdErrorName" :ret :addr :args ((err :i32))
+  (when (= *usbd-err-str* 0)
+    (setq *usbd-err-str* (kmem-alloc 16 16))
+    (mem-write 64 *usbd-err-str* #x0044425355 :le)) ; "USBD"
+  *usbd-err-str*)
