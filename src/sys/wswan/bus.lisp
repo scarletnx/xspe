@@ -19,7 +19,7 @@
                *dma-ctrl* *sdma-ctrl*
                *pad-y* *pad-x* *pad-btn*)
          (type u16 *hbl-pre* *vbl-pre* *hbl-cnt* *vbl-cnt* *dma-dst* *dma-len*)
-         (type u32 *dma-src* *sdma-src* *sdma-len* *sdma-acc*))
+         (type u32 *dma-src* *sdma-src* *sdma-len* *sdma-init-src* *sdma-init-len* *sdma-acc*))
 
 (defparameter *sys-ctrl1* 0)
 (defparameter *tmr-ctrl* 0)
@@ -40,6 +40,8 @@
 (defparameter *dma-ctrl* 0)
 (defparameter *sdma-src* 0)
 (defparameter *sdma-len* 0)
+(defparameter *sdma-init-src* 0)
+(defparameter *sdma-init-len* 0)
 (defparameter *sdma-ctrl* 0)
 (defparameter *sdma-acc* 0)
 (defparameter *pad-y* 0)                ; bits 0..3 = Y1..Y4 (active-high in keypad readback)
@@ -52,7 +54,7 @@
         *int-base* 0 *int-enable* 0 *int-status* 0
         *ser-data* 0 *ser-status* #x04 *keypad-sel* 0 *nmi-ctrl* 0
         *dma-src* 0 *dma-dst* 0 *dma-len* 0 *dma-ctrl* 0
-        *sdma-src* 0 *sdma-len* 0 *sdma-ctrl* 0 *sdma-acc* 0
+        *sdma-src* 0 *sdma-len* 0 *sdma-init-src* 0 *sdma-init-len* 0 *sdma-ctrl* 0 *sdma-acc* 0
         *pad-y* 0 *pad-x* 0 *pad-btn* 0)
   nil)
 
@@ -153,40 +155,57 @@
 ;;; ---- WSC GDMA & Sound DMA (Ports 40h-53h) ------------------------------------------------------
 
 (defun wswan-gdma-run ()
-  "Execute WonderSwan Color General DMA transfer from 20-bit *DMA-SRC* to IRAM *DMA-DST* [MAME]."
+  "Execute WonderSwan Color General DMA from 20-bit *DMA-SRC* to IRAM *DMA-DST* with 5 + 2*words CPU stall;
+   aborts if length is 0 or source targets 8-bit SRAM segment 1 [MESEN; MAME]."
   (when (machine-model-has wswan :dma)
     (let ((step (if (logbitp 6 *dma-ctrl*) -2 2))
           (src (logand *dma-src* #xFFFFE))
           (dst (logand *dma-dst* #xFFFE))
           (len (logand *dma-len* #xFFFE)))
       (declare (type s32 step) (type u32 src dst len))
-      (loop while (> len 0) do
-        (mem-write 8 (+ +iram+ dst) (wswan-phys-read8 src))
-        (mem-write 8 (+ +iram+ (logand (+ dst 1) #xFFFF)) (wswan-phys-read8 (+ src 1)))
-        (setq src (logand (+ src step) #xFFFFF)
-              dst (logand (+ dst step) #xFFFF)
-              len (- len 2)))
-      (setq *dma-src* src *dma-dst* dst *dma-len* 0
+      (when (and (> len 0) (/= (ash src -16) 1))
+        (let ((stall (+ 5 len)))
+          (declare (type u32 stall))
+          (loop while (> len 0) do
+            (when (= (ash src -16) 1) (return))
+            (mem-write 8 (+ +iram+ dst) (wswan-phys-read8 src))
+            (mem-write 8 (+ +iram+ (logand (+ dst 1) #xFFFF)) (wswan-phys-read8 (+ src 1)))
+            (setq src (logand (+ src step) #xFFFFF)
+                  dst (logand (+ dst step) #xFFFF)
+                  len (- len 2)))
+          (setq *cycles* (wrap 64 (+ *cycles* stall))
+                *line-cyc* (wrap 16 (+ *line-cyc* (min stall #x7FFF))))))
+      (setq *dma-src* src *dma-dst* dst *dma-len* (wrap 16 len)
             *dma-ctrl* (logandc2 *dma-ctrl* #x80))))
   nil)
 
 (defun wswan-sdma-advance (clocks)
-  "Advance WonderSwan Color Sound DMA feeding channel 2 voice register (port 89h) [MAME]."
+  "Advance WonderSwan Color Sound DMA (port 52h: bits 1:0 rate, bit 2 hold, bit 3 repeat, bit 4 target
+   0=Ch2 Voice / 1=HyperVoice, bit 6 dec, bit 7 enable) [MESEN; MAME]."
   (declare (type u32 clocks))
   (when (and (machine-model-has wswan :dma) (logbitp 7 *sdma-ctrl*) (> *sdma-len* 0))
     ;; Rate select bits 1:0 -> 4000 / 6000 / 12000 / 24000 Hz (clocks per byte: 768 / 512 / 256 / 128)
     (let ((div (case (logand *sdma-ctrl* 3) (0 768) (1 512) (2 256) (t 128)))
-          (step (if (logbitp 6 *sdma-ctrl*) -1 1)))
+          (step (if (logbitp 6 *sdma-ctrl*) -1 1))
+          (hold (logbitp 2 *sdma-ctrl*))
+          (repeat (logbitp 3 *sdma-ctrl*))
+          (to-hv (logbitp 4 *sdma-ctrl*)))
       (declare (type u32 div) (type s32 step))
       (setq *sdma-acc* (+ *sdma-acc* clocks))
-      (loop while (and (>= *sdma-acc* div) (> *sdma-len* 0)) do
+      (loop while (and (>= *sdma-acc* div) (logbitp 7 *sdma-ctrl*) (> *sdma-len* 0)) do
         (setq *sdma-acc* (- *sdma-acc* div))
-        (unless (logbitp 4 *sdma-ctrl*)
-          (setf (aref *snd-vol* 1) (wswan-phys-read8 *sdma-src*))
-          (setq *sdma-src* (logand (+ *sdma-src* step) #xFFFFF)
-                *sdma-len* (- *sdma-len* 1))
-          (when (= *sdma-len* 0)
-            (setq *sdma-ctrl* (logandc2 *sdma-ctrl* #x80)))))))
+        (let ((sample (if hold 0 (wswan-phys-read8 *sdma-src*))))
+          (declare (type u8 sample))
+          (if to-hv
+              (sound-hypervoice-push sample)
+              (setf (aref *snd-vol* 1) sample))
+          (unless hold
+            (setq *sdma-src* (logand (+ *sdma-src* step) #xFFFFF)
+                  *sdma-len* (- *sdma-len* 1))
+            (when (= *sdma-len* 0)
+              (if (and repeat (> *sdma-init-len* 0))
+                  (setq *sdma-src* *sdma-init-src* *sdma-len* *sdma-init-len*)
+                  (setq *sdma-ctrl* (logandc2 *sdma-ctrl* #x80)))))))))
   nil)
 
 ;;; ---- I/O Ports (00h-FFh) [MAME wswan.cpp] ------------------------------------------------------
@@ -242,14 +261,17 @@
        (#xBA (wrap 8 *ieep-data*)) (#xBB (wrap 8 (ash *ieep-data* -8)))
        (#xBC (wrap 8 *ieep-addr*)) (#xBD (wrap 8 (ash *ieep-addr* -8)))
        (#xBE (logior *ieep-cmd* #x03))
-       ;; Cartridge mapper, EEPROM, RTC
+       ;; Cartridge mapper (Bandai 2001 C0h-C3h + Bandai 2003 CFh/D0h-D5h [MESEN]), EEPROM, RTC
        (#xC0 (wrap 8 *bank-rom2*)) (#xC1 (wrap 8 *bank-ram*))
        (#xC2 (wrap 8 *bank-rom0*)) (#xC3 (wrap 8 *bank-rom1*))
        (#xC4 (wrap 8 *ceep-data*)) (#xC5 (wrap 8 (ash *ceep-data* -8)))
        (#xC6 (wrap 8 *ceep-addr*)) (#xC7 (wrap 8 (ash *ceep-addr* -8)))
        (#xC8 (logior *ceep-cmd* #x03))
        (#xCA (rtc-ctrl-read)) (#xCB (rtc-data-read))
-       (#xCF (wrap 8 (ash *bank-rom2* -8)))
+       (#xCF (wrap 8 *bank-rom2*))
+       (#xD0 (wrap 8 *bank-ram*))  (#xD1 (wrap 8 (ash *bank-ram* -8)))
+       (#xD2 (wrap 8 *bank-rom0*)) (#xD3 (wrap 8 (ash *bank-rom0* -8)))
+       (#xD4 (wrap 8 *bank-rom1*)) (#xD5 (wrap 8 (ash *bank-rom1* -8)))
        (otherwise #x90)))))
 
 (defun wswan-port-write8 (port v)
@@ -274,20 +296,21 @@
        (#x46 (setq *dma-len* (dpb v (byte 8 0) *dma-len*)))
        (#x47 (setq *dma-len* (dpb v (byte 8 8) *dma-len*)))
        (#x48 (setq *dma-ctrl* v) (when (logbitp 7 v) (wswan-gdma-run)))
-       (#x4A (setq *sdma-src* (dpb v (byte 8 0) *sdma-src*)))
-       (#x4B (setq *sdma-src* (dpb v (byte 8 8) *sdma-src*)))
-       (#x4C (setq *sdma-src* (dpb (logand v #x0F) (byte 4 16) *sdma-src*)))
-       (#x4E (setq *sdma-len* (dpb v (byte 8 0) *sdma-len*)))
-       (#x4F (setq *sdma-len* (dpb v (byte 8 8) *sdma-len*)))
-       (#x50 (setq *sdma-len* (dpb (logand v #x0F) (byte 4 16) *sdma-len*)))
+       (#x4A (setq *sdma-src* (dpb v (byte 8 0) *sdma-src*) *sdma-init-src* *sdma-src*))
+       (#x4B (setq *sdma-src* (dpb v (byte 8 8) *sdma-src*) *sdma-init-src* *sdma-src*))
+       (#x4C (setq *sdma-src* (dpb (logand v #x0F) (byte 4 16) *sdma-src*) *sdma-init-src* *sdma-src*))
+       (#x4E (setq *sdma-len* (dpb v (byte 8 0) *sdma-len*) *sdma-init-len* *sdma-len*))
+       (#x4F (setq *sdma-len* (dpb v (byte 8 8) *sdma-len*) *sdma-init-len* *sdma-len*))
+       (#x50 (setq *sdma-len* (dpb (logand v #x0F) (byte 4 16) *sdma-len*) *sdma-init-len* *sdma-len*))
        (#x52 (setq *sdma-ctrl* v))
-       ;; WSC display mode & HyperVoice
+       ;; WSC display mode & HyperVoice (69h streaming input, 6Ah control + bit 7 stereo reset [MESEN])
        (#x60 (when (= (machine-model-value wswan :color) 1) (setq *disp-mode* v)))
        (#x64 (setq *hv-left* (dpb v (byte 8 0) *hv-left*)))
        (#x65 (setq *hv-left* (dpb v (byte 8 8) *hv-left*)))
        (#x66 (setq *hv-right* (dpb v (byte 8 0) *hv-right*)))
        (#x67 (setq *hv-right* (dpb v (byte 8 8) *hv-right*)))
-       (#x6A (setq *hv-ctrl* v))
+       (#x69 (sound-hypervoice-push v))
+       (#x6A (setq *hv-ctrl* v) (when (logbitp 7 v) (setq *hv-phase* 0)))
        ;; Sound ports
        (#x80 (setf (aref *snd-freq* 0) (dpb v (byte 8 0) (aref *snd-freq* 0))))
        (#x81 (setf (aref *snd-freq* 0) (dpb (logand v 7) (byte 3 8) (aref *snd-freq* 0))))
@@ -300,7 +323,7 @@
        (#x88 (setf (aref *snd-vol* 0) v)) (#x89 (setf (aref *snd-vol* 1) v))
        (#x8A (setf (aref *snd-vol* 2) v)) (#x8B (setf (aref *snd-vol* 3) v))
        (#x8C (setq *snd-sweep-val* v)) (#x8D (setq *snd-sweep-time* v))
-       (#x8E (setq *snd-noise-ctrl* v) (when (logbitp 3 v) (setq *snd-lfsr* 0)))
+       (#x8E (when (logbitp 3 v) (setq *snd-lfsr* 0)) (setq *snd-noise-ctrl* (logand v #x17)))
        (#x8F (setq *snd-wave-base* v)) (#x90 (setq *snd-ctrl* v))
        (#x91 (setq *snd-output* v)) (#x94 (setq *snd-voice-vol* v))
        ;; System, Timers, IRQs, Keypad, Internal EEPROM
@@ -320,18 +343,24 @@
        (#xBC (setq *ieep-addr* (dpb v (byte 8 0) *ieep-addr*)))
        (#xBD (setq *ieep-addr* (dpb v (byte 8 8) *ieep-addr*)))
        (#xBE (ieeprom-cmd-write v))
-       ;; Cartridge mapper, EEPROM, RTC
+       ;; Cartridge mapper (Bandai 2001 C0h-C3h + Bandai 2003 CFh/D0h-D5h [MESEN]), EEPROM, RTC
        (#xC0 (setq *bank-rom2* (dpb v (byte 8 0) *bank-rom2*)))
-       (#xC1 (setq *bank-ram* v))
-       (#xC2 (setq *bank-rom0* v))
-       (#xC3 (setq *bank-rom1* v))
+       (#xC1 (setq *bank-ram* (dpb v (byte 8 0) *bank-ram*)))
+       (#xC2 (setq *bank-rom0* (dpb v (byte 8 0) *bank-rom0*)))
+       (#xC3 (setq *bank-rom1* (dpb v (byte 8 0) *bank-rom1*)))
        (#xC4 (setq *ceep-data* (dpb v (byte 8 0) *ceep-data*)))
        (#xC5 (setq *ceep-data* (dpb v (byte 8 8) *ceep-data*)))
        (#xC6 (setq *ceep-addr* (dpb v (byte 8 0) *ceep-addr*)))
        (#xC7 (setq *ceep-addr* (dpb v (byte 8 8) *ceep-addr*)))
        (#xC8 (ceeprom-cmd-write v))
        (#xCA (rtc-ctrl-write v)) (#xCB (rtc-data-write v))
-       (#xCF (setq *bank-rom2* (dpb v (byte 8 8) *bank-rom2*)))
+       (#xCF (setq *bank-rom2* (dpb v (byte 8 0) *bank-rom2*)))
+       (#xD0 (setq *bank-ram* (dpb v (byte 8 0) *bank-ram*)))
+       (#xD1 (setq *bank-ram* (dpb v (byte 8 8) *bank-ram*)))
+       (#xD2 (setq *bank-rom0* (dpb v (byte 8 0) *bank-rom0*)))
+       (#xD3 (setq *bank-rom0* (dpb v (byte 8 8) *bank-rom0*)))
+       (#xD4 (setq *bank-rom1* (dpb v (byte 8 0) *bank-rom1*)))
+       (#xD5 (setq *bank-rom1* (dpb v (byte 8 8) *bank-rom1*)))
        (otherwise nil))))
   nil)
 

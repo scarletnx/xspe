@@ -44,11 +44,21 @@
       (vdp-latch-hcounter)))
   nil)
 
+(defun sms-read-dc ()
+  "port DCh: P1/P2 inputs + Port A TR output loopback on export consoles [MESEN; MAME sms.cpp]"
+  (let ((dc *pad-dc*))
+    (declare (type u8 dc))
+    (when (and (machine-model-has sms :export) (not (logbitp 0 *io-ctrl*)))
+      (setq dc (logior (logand dc #xDF) (ash (ldb (byte 1 4) *io-ctrl*) 5))))
+    dc))
+
 (defun sms-read-dd ()
-  "port DDh: P2 inputs + TH loopback on export consoles (SMS1/SMS2/GG) [MAME sms.cpp]"
+  "port DDh: P2 inputs + TR/TH output loopback on export consoles (SMS1/SMS2/GG) [MESEN; MAME sms.cpp]"
   (let ((dd *pad-dd*))
     (declare (type u8 dd))
     (when (machine-model-has sms :export)
+      (unless (logbitp 2 *io-ctrl*)
+        (setq dd (logior (logand dd #xF7) (ash (ldb (byte 1 6) *io-ctrl*) 3))))
       (unless (logbitp 1 *io-ctrl*)
         (setq dd (logior (logand dd #xBF) (ash (ldb (byte 1 5) *io-ctrl*) 6))))
       (unless (logbitp 3 *io-ctrl*)
@@ -122,9 +132,13 @@
 ;;; ---- the bus (Z80, src/isa/z80/bus.lisp) -------------------------------------------------------
 
 (defun sms-bank (bank)
-  "where the 16 KiB page BANK begins in the cartridge, whose pages repeat past its last"
+  "where the 16 KiB page BANK begins in the cartridge, with Sega FFFCh bits 1:0 bank shift [MESEN]"
   (declare (type u8 bank))
-  (ash (mod bank (max 1 (ash (+ *cart-size* #x3FFF) -14))) 14))
+  (let ((shift (if (= *mapper-kind* 0)
+                   (case (logand *ram-ctrl* 3) (0 0) (1 24) (2 16) (t 8))
+                   0)))
+    (declare (type u8 shift))
+    (ash (mod (+ (the u32 bank) shift) (max 1 (ash (+ *cart-size* #x3FFF) -14))) 14)))
 
 ;; the first KiB is page 0 on the Sega mapper (Codemasters maps all 16 KiB of slot 0); Sega mapper registers
 ;; listen to FFFCh-FFFFh, while Codemasters (0000h/4000h/8000h) and Korean (A000h) catch cartridge writes.
@@ -162,5 +176,5 @@
              :write (setf (aref *fm-regs* *fm-addr*) v))
   (fm-ctrl   #xF2 1 :when (machine-model-has sms :fm-unit)
              :read (logand *fm-ctrl* 7) :write (setq *fm-ctrl* (logand v 7)))
-  (pad-dc    (:decode #xC1 #xC0) :value *pad-dc* :access :ro)
+  (pad-dc    (:decode #xC1 #xC0) :read (sms-read-dc) :access :ro)
   (pad-dd    (:decode #xC1 #xC1) :read (sms-read-dd) :access :ro))

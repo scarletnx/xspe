@@ -46,8 +46,8 @@
 (defconstant +mbc3+ 3)
 (defconstant +mbc5+ 5)
 
-(declaim (type u8 *cart-mbc* *cart-battery* *cart-rtc* *ram-on* *mbc1-mode* *mbc-ram-bank* *mbc1-hi* *rtc-latch*
-               *cart-dirty* *saves* *cart-name-len*)
+(declaim (type u8 *cart-mbc* *cart-battery* *cart-rtc* *ram-on* *mbc1-mode* *mbc1m* *mbc-ram-bank* *mbc1-hi*
+               *rtc-latch* *cart-dirty* *saves* *cart-name-len*)
          (type u32 *cart-rom-size* *cart-ram-size* *mbc-rom-bank* *cart-name*)
          (type (simple-array u8 (5)) *rtc* *rtc-latched*)
          (type u64 *rtc-dots*))
@@ -60,6 +60,7 @@
 (defparameter *mbc-rom-bank* 1)         ; the bank register(s) as written: MBC1's 5 bits, MBC3's 7, MBC5's 9
 (defparameter *mbc1-hi* 0)              ; MBC1's 2-bit register
 (defparameter *mbc1-mode* 0)
+(defparameter *mbc1m* 0)                ; 1: 1 MiB MBC1M multicart wiring (BANK2 << 4, 4-bit BANK1) [MESEN]
 (defparameter *mbc-ram-bank* 0)         ; MBC3's and MBC5's RAM bank (MBC3: $08-$0C a clock register)
 (defparameter *rtc* (make-array 5 :element-type 'u8 :initial-element 0))          ; S M H DL DH, counting
 (defparameter *rtc-latched* (make-array 5 :element-type 'u8 :initial-element 0))  ; what the program reads
@@ -78,13 +79,20 @@
   (mod n (rom-banks)))
 
 (defun cart-bank0 ()
-  "the bank $0000-$3FFF shows"
-  (if (and (= *cart-mbc* +mbc1+) (= *mbc1-mode* 1)) (bank-mask (ash *mbc1-hi* 5)) 0))
+  "the bank $0000-$3FFF shows (MBC1M shifts the 2-bit register by 4 instead of 5 [MESEN])"
+  (if (and (= *cart-mbc* +mbc1+) (= *mbc1-mode* 1))
+      (bank-mask (ash *mbc1-hi* (if (= *mbc1m* 1) 4 5)))
+      0))
 
 (defun cart-bankx ()
-  "the bank $4000-$7FFF shows"
+  "the bank $4000-$7FFF shows (MBC1M checks 5-bit zero-to-one before masking low 4 bits [MESEN])"
   (case *cart-mbc*
-    (1 (bank-mask (logior (ash *mbc1-hi* 5) (if (= (logand *mbc-rom-bank* #x1F) 0) 1 (logand *mbc-rom-bank* #x1F)))))
+    (1 (let* ((lo (logand *mbc-rom-bank* #x1F))
+              (b (if (= lo 0) 1 lo)))
+         (declare (type u32 lo b))
+         (if (= *mbc1m* 1)
+             (bank-mask (logior (ash *mbc1-hi* 4) (logand b #x0F)))
+             (bank-mask (logior (ash *mbc1-hi* 5) b)))))
     (2 (bank-mask (if (= (logand *mbc-rom-bank* #x0F) 0) 1 (logand *mbc-rom-bank* #x0F))))
     (3 (bank-mask (if (= (logand *mbc-rom-bank* #x7F) 0) 1 (logand *mbc-rom-bank* #x7F))))
     (5 (bank-mask (logand *mbc-rom-bank* #x1FF)))
@@ -152,29 +160,35 @@
   (halves      #xA000 #x2000 :mirror #x200 :read (logior #xF0 (logand (mem-read 8 (+ +cart-ram+ off)) #x0F))
                :write (mem-write 8 (+ +cart-ram+ off) (logand v #x0F)) :after-write (setq *cart-dirty* 1) :quiet t
                :when (and (= *ram-on* 1) (= *cart-mbc* +mbc2+)))
-  ;; MBC3's clock in the RAM's place: the register that the bank names, and nothing past the five
+  ;; MBC3's clock in the RAM's place: the register that the bank names (only when RTC present [MESEN])
   (clock       #xA000 #x2000 :value (aref *rtc-latched* (- *mbc-ram-bank* 8)) :write (rtc-write (- *mbc-ram-bank* 8) v)
-               :when (and (= *ram-on* 1) (= *cart-mbc* +mbc3+) (<= 8 *mbc-ram-bank* #x0C)))
-  (no-clock    #xA000 #x2000 :read #xFF :write :ignored :when (and (= *cart-mbc* +mbc3+) (> *mbc-ram-bank* #x0C)))
+               :when (and (= *ram-on* 1) (= *cart-mbc* +mbc3+) (= *cart-rtc* 1) (<= 8 *mbc-ram-bank* #x0C)))
+  (no-clock    #xA000 #x2000 :read #xFF :write :ignored
+               :when (and (= *cart-mbc* +mbc3+) (or (> *mbc-ram-bank* #x0C) (and (= *cart-rtc* 0) (>= *mbc-ram-bank* 8)))))
   (ram         #xA000 #x2000 :ram +cart-ram+ :from (* (cart-ram-bank) #x2000) :wraps *cart-ram-size*
                :after-write (setq *cart-dirty* 1) :when (and (= *ram-on* 1) (> *cart-ram-size* 0))))
 
 (defun rtc-second ()
-  "one second more on the clock's counters, with their carries; the day counter's carry stays until written"
+  "one second more on the clock's counters, with hardware out-of-range rollover without carry [MESEN];
+   the day counter's carry stays until written"
   (setq *cart-dirty* 1)
-  (if (< (aref *rtc* 0) 59)
-      (setf (aref *rtc* 0) (+ (aref *rtc* 0) 1))
-      (progn
-        (setf (aref *rtc* 0) 0)
-        (if (< (aref *rtc* 1) 59)
-            (setf (aref *rtc* 1) (+ (aref *rtc* 1) 1))
-            (progn
-              (setf (aref *rtc* 1) 0)
-              (if (< (aref *rtc* 2) 23)
-                  (setf (aref *rtc* 2) (+ (aref *rtc* 2) 1))
-                  (progn
-                    (setf (aref *rtc* 2) 0)
-                    (rtc-day)))))))
+  (let ((s (aref *rtc* 0)))
+    (declare (type u8 s))
+    (if (= s 59)
+        (progn
+          (setf (aref *rtc* 0) 0)
+          (let ((m (aref *rtc* 1)))
+            (declare (type u8 m))
+            (if (= m 59)
+                (progn
+                  (setf (aref *rtc* 1) 0)
+                  (let ((h (aref *rtc* 2)))
+                    (declare (type u8 h))
+                    (if (= h 23)
+                        (progn (setf (aref *rtc* 2) 0) (rtc-day))
+                        (setf (aref *rtc* 2) (logand (+ h 1) #x1F)))))
+                (setf (aref *rtc* 1) (logand (+ m 1) #x3F)))))
+        (setf (aref *rtc* 0) (logand (+ s 1) #x3F))))
   nil)
 
 (defun rtc-day ()
@@ -220,12 +234,37 @@
   (declare (type u8 code))
   (case code (2 #x2000) (3 #x8000) (4 #x20000) (5 #x10000) (t 0)))
 
+(defun gb-header-checksum-ok-p (base)
+  "true when the 256 KiB slot at BASE holds a valid GB header checksum at +014Dh [MESEN]"
+  (declare (type u32 base))
+  (let ((x 0) (nz 0))
+    (declare (type u8 x nz))
+    (dotimes (j 25)
+      (let ((b (mem-read 8 (+ +cart-rom+ base #x134 j))))
+        (declare (type u8 b))
+        (setq nz (logior nz b)
+              x (logand (- (+ (the u32 x) 512) b 1) #xFF))))
+    (and (/= nz 0) (= x (mem-read 8 (+ +cart-rom+ base #x14D))))))
+
+(defun cart-detect-mbc1m ()
+  "detect 1 MiB MBC1M multicart wiring via valid GB header checksums at 256 KiB boundaries [MESEN]"
+  (if (and (= *cart-mbc* +mbc1+) (= *cart-rom-size* #x100000))
+      (let ((hits 0))
+        (declare (type u8 hits))
+        (when (gb-header-checksum-ok-p #x40000) (setq hits (+ hits 1)))
+        (when (gb-header-checksum-ok-p #x80000) (setq hits (+ hits 1)))
+        (when (gb-header-checksum-ok-p #xC0000) (setq hits (+ hits 1)))
+        (if (>= hits 2) 1 0))
+      0))
+
 (defun cart-power-on ()
   "the controller's registers at power on: all 0, the ROM bank reading as 1 [PANDOCS \"MBC1\"]; MBC5's, which
    reads 0 as bank 0, is 1 (mooneye's emulator-only/mbc5 programs call bank 1 before writing it, and pass on a
    genuine MBC5 [MOONEYE])"
   (setq *ram-on* 0 *mbc-rom-bank* (if (= *cart-mbc* +mbc5+) 1 0) *mbc1-hi* 0 *mbc1-mode* 0 *mbc-ram-bank* 0
         *rtc-latch* 1 *cart-dirty* 0)
+  (unless (and (= *cart-mbc* +mbc1+) (= *cart-rom-size* #x100000))
+    (setq *mbc1m* 0))
   nil)
 
 (defun cart-load (i)
@@ -259,6 +298,7 @@
                                                          (if (= (cart-has-ram type) 1)
                                                              (cart-ram-bytes (mem-read 8 (+ +cart-rom+ #x149))) 0)))
                                (setq *cart-name* (path-name-start name len) *cart-name-len* (- len (- (path-name-start name len) name)))
+                               (setq *mbc1m* (cart-detect-mbc1m))
                                (cart-power-on)
                                0)))))))))))
 

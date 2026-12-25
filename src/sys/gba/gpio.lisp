@@ -68,7 +68,9 @@
     (declare (type u64 secs days tod hour) (type (signed-byte 64) ymd y m d))
     (setf (aref *rtc-time* 0) (bcd8 (mod y 100)) (aref *rtc-time* 1) (bcd8 m) (aref *rtc-time* 2) (bcd8 d)
           (aref *rtc-time* 3) (bcd8 (mod (+ days 4) 7))
-          (aref *rtc-time* 4) (bcd8 (if (logbitp 6 *rtc-control*) hour (mod hour 12)))
+          ;; S-3511A hour byte bit 7 is the PM flag (set for hours >= 12) [MESEN]
+          (aref *rtc-time* 4) (logior (if (>= hour 12) #x80 0)
+                                      (bcd8 (if (logbitp 6 *rtc-control*) hour (mod hour 12))))
           (aref *rtc-time* 5) (bcd8 (floor (mod tod 3600) 60)) (aref *rtc-time* 6) (bcd8 (mod tod 60))))
   nil)
 
@@ -126,7 +128,7 @@
                    (setq *rtc-bits* (logand *rtc-bits* (logxor (ash 1 *rtc-count*) #xFF))))
                  (setq *rtc-count* (+ *rtc-count* 1))
                  (when (= *rtc-count* 8)
-                   (when (= (rtc-cmd) 4) (setq *rtc-control* *rtc-bits*))
+                   (when (= (rtc-cmd) 4) (setq *rtc-control* (logand *rtc-bits* #x6A)))
                    (setq *rtc-bits* 0)
                    (rtc-next-byte))))
               (t (when (and (= *rtc-sck* 1) (= (logand *gp-pins* 1) 0))
