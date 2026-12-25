@@ -595,6 +595,10 @@ if(XSPE_HOST STREQUAL "x86")
             string(REPLACE "/src/rec/guest.lisp" "/src/rec/block.lisp;${PROJECT_SOURCE_DIR}/src/rec/guest.lisp"
                 rec_machform_lisp "${rec_onlymem_lisp}")
             xspe_eval_test(rec_machform ${rec_machform_lisp} ${CMAKE_CURRENT_LIST_DIR}/machform.lisp)
+            string(REPLACE "/src/rec/guest.lisp"
+                "/src/isa/x86/shortwords.lisp;${PROJECT_SOURCE_DIR}/src/rec/emitx86.lisp;${PROJECT_SOURCE_DIR}/src/rec/vec.lisp;${PROJECT_SOURCE_DIR}/src/rec/space.lisp;${PROJECT_SOURCE_DIR}/src/rec/gen.lisp"
+                rec_multiseed_lisp "${rec_onlymem_lisp}")
+            xspe_eval_test(rec_multiseed ${rec_multiseed_lisp} ${CMAKE_CURRENT_LIST_DIR}/multiseed.lisp)
         elseif(m STREQUAL "cellhv")
             xspe_eval_test(rec_onlymem_cellhv ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymem.lisp)
         endif()
