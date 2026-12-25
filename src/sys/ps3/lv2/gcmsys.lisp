@@ -1340,12 +1340,6 @@
 (defhle "cellGcmSys" "cellGcmSetCursorImageOffset" ((offset u32))
   (if (/= (logand offset #x3FFF) 0) cell_gcm_error_invalid_value cell_ok))
 
-(defhle "cellGcmSys" "cellGcmGetCurrentField" () 0)
-
-(defhle "cellGcmSys" "cellGcmGetLastSecondVTime" ()
-  (:returns u64)
-  *gcm-last-flip-time*)
-
 (defhle "cellGcmSys" "cellGcmSetFlipMode2" ((mode u32))
   (:returns void)
   (declare (ignorable mode))
