@@ -214,7 +214,7 @@
             (w (aref (crusoe-sb-width cpu) i)))
         (declare (type (unsigned-byte 32) addr val) (type (unsigned-byte 8) sp w))
         (if (= sp +sel-psr+)
-            (setf (aref (crusoe-psr-cells cpu) (logand addr 63)) val)
+            (setf (aref (crusoe-psr-cells cpu) (logand (ash addr -2) 63)) val)
             (cond ((= w 0) (crusoe-mem-w8 cpu addr val))
                   ((= w 1) (crusoe-mem-w16 cpu addr val))
                   (t (crusoe-mem-w32 cpu addr val)))))))

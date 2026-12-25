@@ -171,6 +171,13 @@
         (logior u #xFF80)
         u)))
 
+(defun ceva-sext7-18 (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((u (logand v #x7F)))
+    (if (/= (logand u #x40) 0)
+        (logior u #x3FF80)
+        u)))
+
 (defun ceva-sext6-16 (v)
   (declare (type (unsigned-byte 32) v))
   (let ((u (logand v #x3F)))

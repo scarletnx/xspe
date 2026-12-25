@@ -108,16 +108,19 @@
 
 (deftricore rr.ji      (:doc "JI A[a]")                           (branch-to (logandc2 (ga s1) 1)))
 (deftricore rr.jli     (:doc "JLI A[a]")
-  (set-a 11 (tricore-npc cpu))
-  (branch-to (logandc2 (ga s1) 1)))
+  (let ((target (logandc2 (ga s1) 1)))
+    (set-a 11 (tricore-npc cpu))
+    (branch-to target)))
 (deftricore rr.calli   (:doc "CALLI A[a]")
-  (tc-save-upper-ctx cpu)
-  (when (/= (tricore-exc cpu) 0) (return-from tc-sem 0))
-  (set-a 11 (tricore-npc cpu))
-  (branch-to (logandc2 (ga s1) 1)))
+  (let ((target (logandc2 (ga s1) 1)))
+    (tc-save-upper-ctx cpu)
+    (when (/= (tricore-exc cpu) 0) (return-from tc-sem 0))
+    (set-a 11 (tricore-npc cpu))
+    (branch-to target)))
 (deftricore rr.fcalli  (:doc "FCALLI A[a]")
-  (set-a 11 (tricore-npc cpu))
-  (branch-to (logandc2 (ga s1) 1)))
+  (let ((target (logandc2 (ga s1) 1)))
+    (set-a 11 (tricore-npc cpu))
+    (branch-to target)))
 
 ;;; ---- 32-bit NOP and FRET (system ops live in sys.lisp) ---------------------
 

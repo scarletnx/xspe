@@ -1,7 +1,7 @@
 ;;;; fpu.lisp - Adapteva Epiphany IEEE 754 single-precision FPU and dual-mode IALU2 semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; CONFIG.TRM (bit 0): 0 = round-to-nearest-even (0), 1 = truncate/round-toward-zero (1).
+;;;; CONFIG.TRM (bit 0): 0 = round-to-nearest-even (core 0), 1 = truncate/round-toward-zero (core 2).
 ;;;; CONFIG.ARITHMODE (bits 19..17): 0 = IEEE binary32 floating point, 4 = signed 32-bit integer
 ;;;; for fadd/fsub/fmul/fmadd/fmsub (iadd/isub/imul/imadd/imsub share the same opcodes).
 
@@ -9,7 +9,7 @@
 
 (defun ep-fp-rm (cpu)
   (declare (type epiphany cpu))
-  (logand (ep-config cpu) 1))
+  (if (/= (logand (ep-config cpu) 1) 0) 2 0))
 
 (defun ep-fp-update-bflags (cpu res fexc)
   (declare (type epiphany cpu) (type u32 res) (type u8 fexc))

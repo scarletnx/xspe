@@ -34,7 +34,7 @@
   (:asm)
   (:doc "Subroutine Call with W and PCLATH")
   (pic-push cpu (pic-npc cpu))
-  (setf (pic-npc cpu) (logior (ash (logand (pic-pclath cpu) #x1F) 8) (pic-w cpu))))
+  (setf (pic-npc cpu) (logior (ash (logand (pic-pclath cpu) #x7F) 8) (pic-w cpu))))
 
 (defpic brw "00 0000 0000 001011"
   (:asm)
@@ -63,17 +63,17 @@
   (:asm k)
   (:doc "Subroutine Call")
   (pic-push cpu (pic-npc cpu))
-  (setf (pic-npc cpu) (logior (ash (logand (pic-pclath cpu) #x18) 8) k)))
+  (setf (pic-npc cpu) (logior (ash (logand (pic-pclath cpu) #x78) 8) k)))
 
 (defpic goto "00 101 k:11"
   (:asm k)
   (:doc "Unconditional Branch")
-  (setf (pic-npc cpu) (logior (ash (logand (pic-pclath cpu) #x18) 8) k)))
+  (setf (pic-npc cpu) (logior (ash (logand (pic-pclath cpu) #x78) 8) k)))
 
 (defpic movlp "00 1100 011 k:7"
   (:asm k)
   (:doc "Move Literal to PCLATH")
-  (setf (pic-pclath cpu) (logand k #x1F)))
+  (setf (pic-pclath cpu) (logand k #x7F)))
 
 (defpic bra "00 1100 1 k:9"
   (:asm (s9 k))

@@ -98,7 +98,9 @@
               (if is-signed (wrap 32 (truncate (sext 32 s0) (sext 32 s2)))
                             (wrap 32 (truncate s0 s2)))))
     (#x4C (wrap 32 (+ (wrap 32 (* (the u64 s0) (the u64 s1))) s2)))
-    (#x54 (wrap 32 (ash (+ (the (signed-byte 64) (sext 32 s0)) (the (signed-byte 64) (sext 32 s2))) -1)))
+    (#x54 (if is-signed
+              (wrap 32 (ash (+ (the (signed-byte 64) (sext 32 s0)) (the (signed-byte 64) (sext 32 s2))) -1))
+              (wrap 32 (ash (+ (the u64 s0) (the u64 s2)) -1))))
     (#x57 (let ((sv (sext 32 s2))) (wrap 32 (if (< sv 0) (- sv) sv))))
     (#x58 (viv-clz32 s2))
     (#x59 (wrap 32 (ash s0 (logand s2 31))))

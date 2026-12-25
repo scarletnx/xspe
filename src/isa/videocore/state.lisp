@@ -137,14 +137,14 @@
   (declare (type u32 addr val))
   (with-isa (videocore) (set-mem 32 addr (wrap 32 val))))
 
-(defun vc4-width-shift (ww)
-  "Byte scale log2 for indexed load/store width WW (0->4B, 1->2B, 2->1B, 3->2B/1B)."
-  (declare (type u8 ww))
+(defun vc4-width-shift (ww &optional (st 0))
+  "Byte scale log2 for indexed load/store width WW and ST bit (0->4B, 1->2B, 2->1B, 3+st=0->2B ldsh, 3+st=1->1B ldsb)."
+  (declare (type u8 ww st))
   (case (logand ww 3)
     (0 2)
     (1 1)
     (2 0)
-    (t 1)))
+    (t (if (/= st 0) 0 1))))
 
 (defun vc4-load-w (ww addr)
   "Load according to 2-bit VideoCore IV width WW (0=u32, 1=u16, 2=u8, 3=s16)."

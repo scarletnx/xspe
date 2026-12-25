@@ -108,7 +108,7 @@
       (12 (let ((hit (logand a (ash (the u32 1) sh))))
             (vc4-set-zncv cpu (if (= hit 0) 1 0) 0 0 0)))
       (13 (vc4-set-reg cpu rd (logior a b)))
-      (14 (vc4-set-reg cpu rd (logand a (1- (ash (the u32 1) sh)))))
+      (14 (vc4-set-reg cpu rd (logand a (if (= sh 0) #xFFFFFFFF (1- (ash (the u32 1) sh))))))
       (15 (vc4-set-reg cpu rd (wrap 32 (max (sext 32 a) (sext 32 b)))))
       (16 (vc4-set-reg cpu rd (logior a (ash (the u32 1) sh))))
       (17 (vc4-set-reg cpu rd (wrap 32 (min (sext 32 a) (sext 32 b)))))

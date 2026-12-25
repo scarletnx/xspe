@@ -389,8 +389,8 @@
     (set-reg gpr rd
              (la-word-res
               (if (= sh 0)
-                  lo
-                  (logior (ash lo (- sh)) (wrap 32 (ash hi (- 32 sh)))))))))
+                  hi
+                  (logior (wrap 32 (ash hi sh)) (ash lo (- sh 32))))))))
 
 (defla bytepick.d (:doc "Byte Pick Doubleword")
   (let ((lo (reg gpr rj))
@@ -398,8 +398,8 @@
         (sh (* sa 8)))
     (set-reg gpr rd
              (if (= sh 0)
-                 lo
-                 (logior (ash lo (- sh)) (wrap 64 (ash hi (- 64 sh))))))))
+                 hi
+                 (logior (wrap 64 (ash hi sh)) (ash lo (- sh 64)))))))
 
 (defla maskeqz (:doc "Mask to Zero if rk Equal Zero")
   (set-reg gpr rd (if (= (la-reg-u rk) 0) 0 (la-reg-u rj))))

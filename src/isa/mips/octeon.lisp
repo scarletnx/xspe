@@ -137,10 +137,14 @@
 
 (defmips div (:only :octeon) (:asm "div" rs rt) (:doc "Divide Word")
   (let ((n (sext 32 (reg gpr rs))) (d (sext 32 (reg gpr rt))))
-    (when (/= d 0)
-      (let ((q (truncate n d)))
-        (set-reg lo (reg32 q))
-        (set-reg hi (reg32 (- n (* q d))))))))
+    (cond ((= d 0) nil)
+          ((and (= n #x-80000000) (= d -1))
+           (set-reg lo (reg32 n))
+           (set-reg hi 0))
+          (t
+           (let ((q (truncate n d)))
+             (set-reg lo (reg32 q))
+             (set-reg hi (reg32 (- n (* q d)))))))))
 
 (defmips divu (:only :octeon) (:asm "divu" rs rt) (:doc "Divide Unsigned Word")
   (let ((n (wrap 32 (reg gpr rs))) (d (wrap 32 (reg gpr rt))))
@@ -164,10 +168,14 @@
 (defmips ddiv (:only :octeon) (:asm "ddiv" rs rt) (:doc "Doubleword Divide")
   (op64
     (let ((n (sext 64 (reg gpr rs))) (d (sext 64 (reg gpr rt))))
-      (when (/= d 0)
-        (let ((q (truncate n d)))
-          (set-reg lo (wrap 64 q))
-          (set-reg hi (wrap 64 (- n (* q d)))))))))
+      (cond ((= d 0) nil)
+            ((and (= n #x-8000000000000000) (= d -1))
+             (set-reg lo (wrap 64 n))
+             (set-reg hi 0))
+            (t
+             (let ((q (truncate n d)))
+               (set-reg lo (wrap 64 q))
+               (set-reg hi (wrap 64 (- n (* q d))))))))))
 
 (defmips ddivu (:only :octeon) (:asm "ddivu" rs rt) (:doc "Doubleword Divide Unsigned")
   (op64

@@ -213,11 +213,11 @@
     (declare (type u32 src) (type s64 a b))
     (when (< b a) (setf (aref (rx-r cpu) rd) src))))
 
-(defrx sat (:doc "Saturate 32-bit Signed Value on O and C flags")
+(defrx sat (:doc "Saturate 32-bit Signed Value on O and S flags")
   (let ((o (not (zerop (logand (rx-psw cpu) +psw-o+))))
-        (c (not (zerop (logand (rx-psw cpu) +psw-c+)))))
+        (s (not (zerop (logand (rx-psw cpu) +psw-s+)))))
     (when o
-      (setf (aref (rx-r cpu) rd) (if c #x80000000 #x7FFFFFFF)))))
+      (setf (aref (rx-r cpu) rd) (if s #x7FFFFFFF #x80000000)))))
 
 (defrx satr (:doc "Saturate 64-bit Multiply-Accumulate Result (R6:R5:R4)")
   (when (not (zerop (logand (rx-psw cpu) +psw-o+)))

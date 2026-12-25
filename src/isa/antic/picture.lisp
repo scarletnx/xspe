@@ -28,7 +28,7 @@
           (glyph (ram (+ chbase (ash (logand ch #x7F) 3) row)))
           (bit-val (logand (ash glyph (- (- 7 (logand x 7)))) 1))
           (inv-val (logand (ash ch -7) 1)))
-    (:shows t) (:colour (if (= (logxor bit-val inv-val) 1) colpf1 colpf2)) (:rank 1))
+    (:shows t) (:colour (if (= (logxor bit-val inv-val) 1) (logior (logand colpf2 #x78) (logand colpf1 7)) colpf2)) (:rank 1))
   (:layer modee
     (:when (= mode 2))
     (:let (b (ram (+ msc (ash x -3))))
@@ -40,5 +40,5 @@
     (:when (= mode 3))
     (:let (b (ram (+ msc (ash x -3)))))
     (:shows t)
-    (:colour (if (logbitp (- 7 (logand x 7)) b) colpf1 colpf2))
+    (:colour (if (logbitp (- 7 (logand x 7)) b) (logior (logand colpf2 #x78) (logand colpf1 7)) colpf2))
     (:rank 1)))

@@ -33,7 +33,7 @@
   (:layer ball (:shows (= bl 1)) (:colour field-colour) (:rank (if over 2 5)))
   (:layer playfield
     (:shows pf)
-    (:colour (if score (if right second-colour first-colour) field-colour))  ; D1: each half in its player's colour
+    (:colour (if (and score (not over)) (if right second-colour first-colour) field-colour))  ; D1: each half in its player's colour unless PFP (D2) is set
     (:rank (if over 1 6)))
   ;; the collision registers $00 to $07, D7 and D6 of each [2K6SPECS]
   (:pairs collision (not blank)

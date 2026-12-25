@@ -290,12 +290,12 @@
 (defvp sca snop #x00 "No operation")
 (defvp sca smov #x01 "Move" (vp-sca-write (fmap (c) c (vp-srcx 2))))
 (defvp sca srcp #x02 "Reciprocal" (vp-sca-write (fmap (c) (fdiv :f32 :rne (fconst :f32 1.0) c) (vp-srcx 2))))
-(defvp sca srcc #x03 "Reciprocal, magnitude clamped to [5.42101e-20, 1.884467e19]"
+(defvp sca srcc #x03 "Reciprocal, magnitude clamped to [2^-64, 2^64]"
   (vp-sca-write (fmap (c) (let* ((r (fdiv :f32 :rne (fconst :f32 1.0) c)) (m (fabs :f32 r)))
-                            (cond ((= (flt :f32 (fconst :f32 1.884467e19) m) 1)
-                                   (if (= (flt :f32 r 0) 1) (fconst :f32 -1.884467e19) (fconst :f32 1.884467e19)))
-                                  ((= (flt :f32 m (fconst :f32 5.42101e-20)) 1)
-                                   (if (= (flt :f32 r 0) 1) (fconst :f32 -5.42101e-20) (fconst :f32 5.42101e-20)))
+                            (cond ((= (flt :f32 (fconst :f32 1.8446744e19) m) 1)
+                                   (if (= (flt :f32 r 0) 1) (fconst :f32 -1.8446744e19) (fconst :f32 1.8446744e19)))
+                                  ((= (flt :f32 m (fconst :f32 5.421011e-20)) 1)
+                                   (if (= (flt :f32 r 0) 1) (fconst :f32 -5.421011e-20) (fconst :f32 5.421011e-20)))
                                   (t r)))
                       (vp-srcx 2))))
 (defvp sca srsq #x04 "Reciprocal square root of |x|"

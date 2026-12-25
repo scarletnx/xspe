@@ -34,11 +34,11 @@
   (set-rf! s dst (fdiv :f32 :rne #x3F800000 (fsqrt :f32 :rne (rf (xside s x) src2)))))
 
 (defc6x cmpeqsp.s (:doc "cmpeqsp.S src1, xsrc2, dst")
-  (set-rf! s dst (if (feq :f32 (rf s src1) (rf (xside s x) src2)) 1 0)))
+  (set-rf! s dst (feq :f32 (rf s src1) (rf (xside s x) src2))))
 (defc6x cmpgtsp.s (:doc "cmpgtsp.S src1, xsrc2, dst")
-  (set-rf! s dst (if (flt :f32 (rf (xside s x) src2) (rf s src1)) 1 0)))
+  (set-rf! s dst (flt :f32 (rf (xside s x) src2) (rf s src1))))
 (defc6x cmpltsp.s (:doc "cmpltsp.S src1, xsrc2, dst")
-  (set-rf! s dst (if (flt :f32 (rf s src1) (rf (xside s x) src2)) 1 0)))
+  (set-rf! s dst (flt :f32 (rf s src1) (rf (xside s x) src2))))
 
 ;; Double precision (odd:even pairs)
 (defc6x adddp.l (:doc "adddp.L src1_64, xsrc2_64, dst64")
@@ -78,11 +78,11 @@
     (set-rf64! s dst (fdiv :f64 :rne #x3FF0000000000000 (fsqrt :f64 :rne v)))))
 
 (defc6x cmpeqdp.s (:doc "cmpeqdp.S src1_64, xsrc2_64, dst")
-  (set-rf! s dst (if (feq :f64 (rf64 s src1) (rf64 (xside s x) src2)) 1 0)))
+  (set-rf! s dst (feq :f64 (rf64 s src1) (rf64 (xside s x) src2))))
 (defc6x cmpgtdp.s (:doc "cmpgtdp.S src1_64, xsrc2_64, dst")
-  (set-rf! s dst (if (flt :f64 (rf64 (xside s x) src2) (rf64 s src1)) 1 0)))
+  (set-rf! s dst (flt :f64 (rf64 (xside s x) src2) (rf64 s src1))))
 (defc6x cmpltdp.s (:doc "cmpltdp.S src1_64, xsrc2_64, dst")
-  (set-rf! s dst (if (flt :f64 (rf64 s src1) (rf64 (xside s x) src2)) 1 0)))
+  (set-rf! s dst (flt :f64 (rf64 s src1) (rf64 (xside s x) src2))))
 
 ;; Conversions
 (defc6x intsp.l (:doc "intsp.L xsrc2, dst")

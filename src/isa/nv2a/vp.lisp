@@ -41,7 +41,7 @@
 ;;;;    products and DST multiply so; a dot product's infinite sum is fixed the same way;
 ;;;;  - SLT and SGE take -0 < +0;
 ;;;;  - RCP: 1 of 1, a signed infinity of a zero; RCC clamps |1/x| to
-;;;;    [5.42101e-20, 1.884467e19] (the upper bound as bits #x5F800000);
+;;;;    [2^-64, 2^64] ([5.421011e-20, 1.8446744e19], bits #x1F800000..#x5F800000);
 ;;;;    RSQ of |x|, of 0 +inf;
 ;;;;  - LOG: (exponent, mantissa in [1, 2), log2 |x|, 1) from |x|'s bits; the
 ;;;;    exponent is signed here ([NV2AVSH] converts it as unsigned, which its
@@ -190,15 +190,15 @@
 (defnvp ilu ircp 2 "1 / C.x: 1 of 1, a signed infinity of a zero"
   (nvp-ilu (fmap (c) (if (= (feq :f32 c (fconst :f32 1.0)) 1) (fconst :f32 1.0) (fdiv :f32 :rne (fconst :f32 1.0) c))
                  (nvp-srcx c))))
-(defnvp ilu ircc 3 "1 / C.x, its magnitude clamped to [5.42101e-20, 1.884467e19]"
+(defnvp ilu ircc 3 "1 / C.x, its magnitude clamped to [2^-64, 2^64]"
   (nvp-ilu (fmap (c) (if (= (feq :f32 c (fconst :f32 1.0)) 1)
                          (fconst :f32 1.0)
                          (let ((r (fdiv :f32 :rne (fconst :f32 1.0) c)))
                            (if (= (flt :f32 0 r) 1)
-                               (if (= (flt :f32 r (fconst :f32 5.42101e-20)) 1) (fconst :f32 5.42101e-20)
-                                   (if (= (flt :f32 (fconst :f32 1.884467e19) r) 1) #x5F800000 r))
-                               (if (= (flt :f32 r (fconst :f32 -1.884467e19)) 1) #xDF800000
-                                   (if (= (flt :f32 (fconst :f32 -5.42101e-20) r) 1) (fconst :f32 -5.42101e-20) r)))))
+                               (if (= (flt :f32 r (fconst :f32 5.421011e-20)) 1) #x1F800000
+                                   (if (= (flt :f32 (fconst :f32 1.8446744e19) r) 1) #x5F800000 r))
+                               (if (= (flt :f32 r (fconst :f32 -1.8446744e19)) 1) #xDF800000
+                                   (if (= (flt :f32 (fconst :f32 -5.421011e-20) r) 1) #x9F800000 r)))))
                  (nvp-srcx c))))
 (defnvp ilu irsq 4 "1 / sqrt(|C.x|): 1 of 1, +inf of 0"
   (nvp-ilu (fmap (c) (if (= (feq :f32 (fabs :f32 c) (fconst :f32 1.0)) 1)

@@ -39,7 +39,7 @@
   (when (ceva-cond-p cpu cond) (setf (ceva-npc cpu) (logior word2 (ash address18_2 16)))))
 
 (defceva brr (:asm reladdr7 cond) 
-  (when (ceva-cond-p cpu cond) (if (= reladdr7 #x7F) (setf (ceva-stop cpu) 1) (setf (ceva-npc cpu) (logand (+ (ceva-npc cpu) (ceva-sext7-16 reladdr7)) #x3FFFF)))))
+  (when (ceva-cond-p cpu cond) (if (= reladdr7 #x7F) (setf (ceva-stop cpu) 1) (setf (ceva-npc cpu) (logand (+ (ceva-npc cpu) (ceva-sext7-18 reladdr7)) #x3FFFF)))))
 
 (defceva break (:asm) 
   (ceva-block-break cpu))
@@ -54,7 +54,7 @@
   (progn (ceva-push-pc cpu (ceva-npc cpu)) (setf (ceva-npc cpu) (logand (ceva-get-ax cpu ax) #x3FFFF))))
 
 (defceva callr (:asm reladdr7 cond) 
-  (when (ceva-cond-p cpu cond) (ceva-push-pc cpu (ceva-npc cpu)) (setf (ceva-npc cpu) (logand (+ (ceva-npc cpu) (ceva-sext7-16 reladdr7)) #x3FFFF))))
+  (when (ceva-cond-p cpu cond) (ceva-push-pc cpu (ceva-npc cpu)) (setf (ceva-npc cpu) (logand (+ (ceva-npc cpu) (ceva-sext7-18 reladdr7)) #x3FFFF))))
 
 (defceva ret (:asm cond) 
   (when (ceva-cond-p cpu cond) (setf (ceva-npc cpu) (ceva-pop-pc cpu))))

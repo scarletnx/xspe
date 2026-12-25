@@ -230,6 +230,44 @@
     `(let ((,va ,a) (,vb ,b))
        (if (or (fzero-p :f32 ,va) (fzero-p :f32 ,vb)) 0 (fmul :f32 :rne ,va ,vb)))))
 
+(defmacro rdna-fma-dx9 (a b c)
+  "DX9 legacy f32 fused multiply-add ([AMDMRISA] RDNA 3/4 V_FMA/FMAC_DX9_ZERO_F32): 0 * anything = +0.0, else fused FMA"
+  (let ((va (gensym "A")) (vb (gensym "B")) (vc (gensym "C")))
+    `(let ((,va ,a) (,vb ,b) (,vc ,c))
+       (if (or (fzero-p :f32 ,va) (fzero-p :f32 ,vb)) (fadd :f32 :rne 0 ,vc) (ffma :f32 :rne ,va ,vb ,vc)))))
+
+(defmacro rdna-div-scale (fmt what s0 s1 s2)
+  "V_DIV_SCALE_F32, _F64 ([RDNA1ISA]/[RDNA2ISA] 12.12): S0 (S1 denom or S2 numer) scaled so no step
+   of the division meets a subnormal; WHAT is :d (scaled value) or :vcc (1 when V_DIV_FMAS must scale back)."
+  (multiple-value-bind (ew ep near tiny up down)
+      (ecase fmt (:f32 (values 8 23 96 23 #x5F800000 #x1F800000))
+                 (:f64 (values 11 52 768 53 #x47F0000000000000 #x37F0000000000000)))
+    (let ((vx (gensym "X")) (vd (gensym "D")) (vn (gensym "N"))
+          (ed (gensym "ED")) (en (gensym "EN"))
+          (rd (gensym "RD")) (qd (gensym "QD")) (k (gensym "K")))
+      `(let* (,@(when (eq what :d) `((,vx ,s0)))
+              (,vd ,s1) (,vn ,s2)
+              (,ed (ldb (byte ,ew ,ep) ,vd)) (,en (ldb (byte ,ew ,ep) ,vn))
+              (,rd (fsubnormal-p ,fmt (fdiv ,fmt :rne (fconst ,fmt 1.0) ,vd)))
+              (,qd (fsubnormal-p ,fmt (fdiv ,fmt :rne ,vn ,vd)))
+              (,k (cond ((or (fzero-p ,fmt ,vn) (fzero-p ,fmt ,vd)) 0)
+                        ((>= (- ,en ,ed) ,near) 1)
+                        ((fsubnormal-p ,fmt ,vd) 2)
+                        ((and ,rd ,qd) 1)
+                        (,rd 3)
+                        (,qd 4)
+                        ((<= ,en ,tiny) 2)
+                        (t 5))))
+         ,(ecase what
+            (:vcc `(b2i (or (= ,k 1) (= ,k 4))))
+            (:d `(case ,k
+                   (0 (fdefault-nan ,fmt))
+                   (1 (if (= (feq ,fmt ,vx ,vd) 1) (fmul ,fmt :rne ,vx ,up) ,vx))
+                   (2 (fmul ,fmt :rne ,vx ,up))
+                   (3 (fmul ,fmt :rne ,vx ,down))
+                   (4 (if (= (feq ,fmt ,vx ,vn) 1) (fmul ,fmt :rne ,vx ,up) ,vx))
+                   (t ,vx))))))))
+
 (defmacro rdna-div-fixup (fmt q d n)
   "IEEE division fixup ([RDNA2ISA] 12.12 V_DIV_FIXUP_F*): Q=S0, D=S1 (denom), N=S2 (numer)"
   (let ((vq (gensym "Q")) (vd (gensym "D")) (vn (gensym "N")) (sgn (gensym "S")))
@@ -398,10 +436,10 @@
   (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFFFFFFFFFF)) #xFFFFFFFF (+ 1 (cls 64 (rdna-s 0))))))
 
 (defrdnasem-hand s_cls_i32 32 "[AMDMRISA] RDNA 3/4 rename of S_FLBIT_I32"
-  (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFF)) #xFFFFFFFF (cls 32 (rdna-s 0)))))
+  (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFF)) #xFFFFFFFF (+ 1 (cls 32 (rdna-s 0))))))
 
 (defrdnasem-hand s_cls_i32_i64 64 "[AMDMRISA] RDNA 3/4 rename of S_FLBIT_I32_I64"
-  (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFFFFFFFFFF)) #xFFFFFFFF (cls 64 (rdna-s 0)))))
+  (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFFFFFFFFFF)) #xFFFFFFFF (+ 1 (cls 64 (rdna-s 0))))))
 
 (defrdnasem-hand s_bitset0_b32 32 "[RDNA2ISA] 12.3 S_BITSET0_B32: clear bit S0[4:0] of D"
   (rdna-d (logand (rdna-d) (wrap 32 (lognot (ash 1 (ldb (byte 5 0) (rdna-s 0))))))))
@@ -550,7 +588,7 @@
   (rdna-d (rdna-mul-dx9 (rdna-s 0) (rdna-s 1))))
 
 (defrdnasem-hand v_fmac_dx9_zero_f32 32 "[AMDMRISA] RDNA 3/4 rename of V_FMAC_LEGACY_F32"
-  (rdna-d (fadd :f32 :rne (rdna-mul-dx9 (rdna-s 0) (rdna-s 1)) (rdna-d))))
+  (rdna-d (rdna-fma-dx9 (rdna-s 0) (rdna-s 1) (rdna-d))))
 
 (defrdnasem-hand v_pk_fmac_f16 32 "[RDNA2ISA] 12.7 V_PK_FMAC_F16: packed binary16 fmac with D"
   (rdna-d (logior (ash (ldb (byte 16 0) (ffma :f16 :rne (ldb (byte 16 16) (rdna-s 0))
@@ -617,7 +655,7 @@
   (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFF)) #xFFFFFFFF (+ 1 (cls 32 (rdna-s 0))))))
 
 (defrdnasem-hand v_cls_i32 32 "[AMDMRISA] RDNA 3/4 rename of V_FFBH_I32"
-  (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFF)) #xFFFFFFFF (cls 32 (rdna-s 0)))))
+  (rdna-d (if (or (= (rdna-s 0) 0) (= (rdna-s 0) #xFFFFFFFF)) #xFFFFFFFF (+ 1 (cls 32 (rdna-s 0))))))
 
 (defrdnasem-hand v_cvt_f16_u16 16 "[RDNA2ISA] 12.8 V_CVT_F16_U16: uint16 -> binary16"
   (rdna-d (int-to-f :f16 :rne (ldb (byte 16 0) (rdna-s 0)))))
@@ -752,7 +790,7 @@
   (rdna-set-exec (rdna-ieee-class :f16 (ldb (byte 16 0) (rdna-s 0)) (rdna-s 1))))
 
 (defrdnasem-hand v_cmp_t_f32 32 "[AMDMRISA] RDNA 3/4 rename of V_CMP_TRU_F32"
-  (rdna-d (fconst :f32 1.0)))
+  (rdna-d 1))
 
 (defrdnasem-hand v_cmp_t_f64 64 "[AMDMRISA] RDNA 3/4 rename of V_CMP_TRU_F64"
   (rdna-d 1))
@@ -1004,23 +1042,23 @@
                   (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 0))) (fconst :f32 65535.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) 0 65535))))
 
 (defrdnasem-hand v_cvt_pk_norm_i16_f32 32 "[AMDMRISA] RDNA 3/4 rename of V_CVT_PKNORM_I16_F32"
-  (rdna-d (logior (ash (wrap 16 (fcvt-to-int :f32 :rne (fmul :f32 :rne (rdna-s 1) (fconst :f32 32767.0)) -32767 32767)) 16)
-                  (wrap 16 (fcvt-to-int :f32 :rne (fmul :f32 :rne (rdna-s 0) (fconst :f32 32767.0)) -32767 32767)))))
+  (rdna-d (logior (ash (wrap 16 (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (rdna-s 1) (fconst :f32 32767.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) -32767 32767)) 16)
+                  (wrap 16 (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (rdna-s 0) (fconst :f32 32767.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) -32767 32767)))))
 
 (defrdnasem-hand v_cvt_pk_norm_u16_f32 32 "[AMDMRISA] RDNA 3/4 rename of V_CVT_PKNORM_U16_F32"
-  (rdna-d (logior (ash (fcvt-to-int :f32 :rne (fmul :f32 :rne (rdna-s 1) (fconst :f32 65535.0)) 0 65535) 16)
-                  (fcvt-to-int :f32 :rne (fmul :f32 :rne (rdna-s 0) (fconst :f32 65535.0)) 0 65535))))
+  (rdna-d (logior (ash (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (rdna-s 1) (fconst :f32 65535.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) 0 65535) 16)
+                  (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (rdna-s 0) (fconst :f32 65535.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) 0 65535))))
 
 (defrdnasem-hand v_cvt_pk_norm_i16_f16 32 "[AMDMRISA] RDNA 3/4 rename of V_CVT_PKNORM_I16_F16"
-  (rdna-d (logior (ash (wrap 16 (fcvt-to-int :f32 :rne (fmul :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 1))) (fconst :f32 32767.0)) -32767 32767)) 16)
-                  (wrap 16 (fcvt-to-int :f32 :rne (fmul :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 0))) (fconst :f32 32767.0)) -32767 32767)))))
+  (rdna-d (logior (ash (wrap 16 (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 1))) (fconst :f32 32767.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) -32767 32767)) 16)
+                  (wrap 16 (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 0))) (fconst :f32 32767.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) -32767 32767)))))
 
 (defrdnasem-hand v_cvt_pk_norm_u16_f16 32 "[AMDMRISA] RDNA 3/4 rename of V_CVT_PKNORM_U16_F16"
-  (rdna-d (logior (ash (fcvt-to-int :f32 :rne (fmul :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 1))) (fconst :f32 65535.0)) 0 65535) 16)
-                  (fcvt-to-int :f32 :rne (fmul :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 0))) (fconst :f32 65535.0)) 0 65535))))
+  (rdna-d (logior (ash (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 1))) (fconst :f32 65535.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) 0 65535) 16)
+                  (fcvt-to-int :f32 :rne (fsub :f32 :rne (ffma :f32 :rne (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 0))) (fconst :f32 65535.0) (fconst :f32 12582912.0)) (fconst :f32 12582912.0)) 0 65535))))
 
 (defrdnasem-hand v_fma_dx9_zero_f32 32 "[AMDMRISA] RDNA 3/4 rename of V_FMA_LEGACY_F32"
-  (rdna-d (fadd :f32 :rne (rdna-mul-dx9 (rdna-s 0) (rdna-s 1)) (rdna-s 2))))
+  (rdna-d (rdna-fma-dx9 (rdna-s 0) (rdna-s 1) (rdna-s 2))))
 
 (defrdnasem-hand v_cubeid_f32 32 "[RDNA2ISA] 12.12 V_CUBEID_F32: cubemap face ID (0..5)"
   (rdna-d (let ((ax (fabs :f32 (rdna-s 0))) (ay (fabs :f32 (rdna-s 1))) (az (fabs :f32 (rdna-s 2))))
@@ -1097,20 +1135,12 @@
   (rdna-set-vcc (ldb (byte 1 64) (+ (* (sext 32 (rdna-s 0)) (sext 32 (rdna-s 1))) (sext 64 (rdna-s 2))))))
 
 (defrdnasem-hand v_div_scale_f32 32 "[RDNA2ISA] 12.12 V_DIV_SCALE_F32: pre-division scaling, VCC = scaled"
-  (rdna-d (if (and (not (fzero-p :f32 (rdna-s 1))) (not (finf-p :f32 (rdna-s 1))) (not (fnan-p :f32 (rdna-s 1)))
-                   (< (funit-exp :f32 (rdna-s 1)) -96))
-              (fmul :f32 :rne (rdna-s 0) (fconst :f32 4294967296.0))
-              (rdna-s 0)))
-  (rdna-set-vcc (b2i (and (not (fzero-p :f32 (rdna-s 1))) (not (finf-p :f32 (rdna-s 1))) (not (fnan-p :f32 (rdna-s 1)))
-                          (< (funit-exp :f32 (rdna-s 1)) -96)))))
+  (rdna-d (rdna-div-scale :f32 :d (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+  (rdna-set-vcc (rdna-div-scale :f32 :vcc (rdna-s 0) (rdna-s 1) (rdna-s 2))))
 
 (defrdnasem-hand v_div_scale_f64 64 "[RDNA2ISA] 12.12 V_DIV_SCALE_F64: pre-division scaling, VCC = scaled"
-  (rdna-d (if (and (not (fzero-p :f64 (rdna-s 1))) (not (finf-p :f64 (rdna-s 1))) (not (fnan-p :f64 (rdna-s 1)))
-                   (< (funit-exp :f64 (rdna-s 1)) -960))
-              (fmul :f64 :rne (rdna-s 0) (fconst :f64 1.8446744073709552d19))
-              (rdna-s 0)))
-  (rdna-set-vcc (b2i (and (not (fzero-p :f64 (rdna-s 1))) (not (finf-p :f64 (rdna-s 1))) (not (fnan-p :f64 (rdna-s 1)))
-                          (< (funit-exp :f64 (rdna-s 1)) -960)))))
+  (rdna-d (rdna-div-scale :f64 :d (rdna-s 0) (rdna-s 1) (rdna-s 2)))
+  (rdna-set-vcc (rdna-div-scale :f64 :vcc (rdna-s 0) (rdna-s 1) (rdna-s 2))))
 
 ;; ---- VOP3P hand semantics (all packed 16-bit, dot products, fma_mix) ----
 (defrdnasem-hand v_pk_add_f16 32 "[RDNA2ISA] 12.13 V_PK_ADD_F16: packed binary16 add"

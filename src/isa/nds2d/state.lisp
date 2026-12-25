@@ -137,13 +137,25 @@
 ;;; ---- the registers -------------------------------------------------------------------------
 ;;; ADDR is the offset from the engine's base (4000000h or 4001000h).
 
+(defun load-ref-x (e k)
+  "BG2's (K 0) or BG3's (1) internal X reference point from BGxX (28 bits, signed)"
+  (declare (type e2d e) (type u8 k))
+  (let ((v (sext 28 (logand (reg32 e (+ #x28 (* 16 k))) #xFFFFFFF))))
+    (setf (aref (e2d-ref-x e) k) v (aref (e2d-mref-x e) k) v))
+  nil)
+
+(defun load-ref-y (e k)
+  "BG2's (K 0) or BG3's (1) internal Y reference point from BGxY (28 bits, signed)"
+  (declare (type e2d e) (type u8 k))
+  (let ((v (sext 28 (logand (reg32 e (+ #x2C (* 16 k))) #xFFFFFFF))))
+    (setf (aref (e2d-ref-y e) k) v (aref (e2d-mref-y e) k) v))
+  nil)
+
 (defun load-ref (e k)
   "BG2's (K 0) or BG3's (1) internal reference point from BGxX and BGxY (28 bits, signed)"
   (declare (type e2d e) (type u8 k))
-  (let ((at (+ #x28 (* 16 k))))
-    (setf (aref (e2d-ref-x e) k) (sext 28 (logand (reg32 e at) #xFFFFFFF))
-          (aref (e2d-ref-y e) k) (sext 28 (logand (reg32 e (+ at 4)) #xFFFFFFF))
-          (aref (e2d-mref-x e) k) (aref (e2d-ref-x e) k) (aref (e2d-mref-y e) k) (aref (e2d-ref-y e) k)))
+  (load-ref-x e k)
+  (load-ref-y e k)
   nil)
 
 (defun e2d-io-write (e width addr value)
@@ -154,14 +166,17 @@
       (dotimes (k (if (= width 32) 2 1))
         (setf (aref (e2d-mmem e) (e2d-mmem-at e)) (bit-field value (* 16 k) 16)
               (e2d-mmem-at e) (if (>= (+ (e2d-mmem-at e) 1) 49152) 0 (+ (e2d-mmem-at e) 1))))
-      (progn
+      (let ((end (+ addr (ash width -3))))
+        (declare (type u32 end))
         (dotimes (i (ash width -3))
           (when (< (+ addr i) 112)
             (setf (reg8 e (+ addr i)) (bit-field value (* 8 i) 8))))
-        ;; BG2X/Y, BG3X/Y: the internal point reloaded
-        (when (and (< addr #x40) (>= (+ addr (ash width -3)) #x28))
-          (when (and (< addr #x30) (>= (+ addr (ash width -3)) #x29)) (load-ref e 0))
-          (when (>= (+ addr (ash width -3)) #x39) (load-ref e 1)))))
+        ;; BG2X/Y, BG3X/Y: reload only the axis written ([GBATEK] LCD I/O BG Rotation/Scaling)
+        (when (and (< addr #x40) (> end #x28))
+          (when (and (< addr #x2C) (> end #x28)) (load-ref-x e 0))
+          (when (and (< addr #x30) (> end #x2C)) (load-ref-y e 0))
+          (when (and (< addr #x3C) (> end #x38)) (load-ref-x e 1))
+          (when (and (< addr #x40) (> end #x3C)) (load-ref-y e 1)))))
   nil)
 
 (defun e2d-io-read (e width addr)

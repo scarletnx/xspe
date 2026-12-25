@@ -780,8 +780,9 @@
                (* (ldb (byte 8 16) c1) (/ 1.0 255.0)) (* (ldb (byte 8 8) c1) (/ 1.0 255.0))
                (* (ldb (byte 8 0) c1) (/ 1.0 255.0)) (* (ldb (byte 8 24) c1) (/ 1.0 255.0))
                (* (ldb (byte 16 0) (vd-r vd "zaColor")) (/ 1.0 65535.0)) 0
-               (ldb (byte 10 16) lr) (ldb (byte 10 16) ly)
-               (max 0 (- (ldb (byte 10 0) lr) (ldb (byte 10 16) lr))) (max 0 (- (ldb (byte 10 0) ly) (ldb (byte 10 16) ly))))
+               (ldb (byte +vd-clip-bits+ 16) lr) (ldb (byte +vd-clip-bits+ 16) ly)
+               (max 0 (- (ldb (byte +vd-clip-bits+ 0) lr) (ldb (byte +vd-clip-bits+ 16) lr)))
+               (max 0 (- (ldb (byte +vd-clip-bits+ 0) ly) (ldb (byte +vd-clip-bits+ 16) ly))))
     (vd-fastfill vd)))
 
 (defvd swapbufferCMD (:cost :swap)

@@ -302,9 +302,13 @@
       (t nil))))
 
 (defun mn-fp-rm (cpu)
-  "map AM33-2 FPCR.RM (0=RN, 1=RZ, 2=RP, 3=RM) to core rounding mode code (0=RN, 1=RZ, 2=RP, 3=RM)"
+  "map AM33-2 FPCR.RM (0=RN, 1=RZ, 2=RP, 3=RM) to core rounding mode code (0=:rne, 2=:rtz, 3=:rup, 4=:rdn)"
   (declare (type mn10300 cpu))
-  (ldb (byte 2 16) (mn10300-fpcr cpu)))
+  (case (ldb (byte 2 16) (mn10300-fpcr cpu))
+    (0 0)
+    (1 2)
+    (2 3)
+    (t 4)))
 
 (defun mn-fp-set-fcc (cpu l g e u)
   (declare (type mn10300 cpu) (type u8 l g e u))

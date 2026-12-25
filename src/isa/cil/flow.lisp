@@ -41,8 +41,7 @@
          (n (mem 32 p))
          (u (wrap 32 idx)))
     (when (< u n)
-      (branch-to (wrap 32 (+ (cil-npc cpu) (sext 32 (mem 32 (+ p 4 (* 4 u)))))))))
-  (move-sp -1))
+      (branch-to (wrap 32 (+ (cil-npc cpu) (sext 32 (mem 32 (+ p 4 (* 4 u))))))))))
 
 ;;; Method invocation & return
 ;;; Frame link (7 u64 slots stored at slots[new-lp + nlocals + 0..6]):

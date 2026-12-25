@@ -63,7 +63,7 @@
                   (t (logand cram-v 7))))
                (t
                 (if bit cram-v bg0))))
-    (:rank 2))
+    (:rank (if (if (or (and bmm mcm) (and (not bmm) mcm (logbitp 3 cram-v))) (>= pair 2) bit) 2 4)))
   (:sprites sprite (n 8)
     (:when (and active-y (/= (r #x15) 0)))
     (:skip (not (logbitp n (r #x15))))
@@ -92,4 +92,4 @@
                    (2 scol)
                    (t mc1))
                  scol))
-    (:rank 1)))
+    (:rank (if (logbitp n (r #x1B)) 3 1))))

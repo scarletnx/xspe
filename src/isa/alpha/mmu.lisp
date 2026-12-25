@@ -211,10 +211,12 @@ otherwise raises +exc-itb-miss+ / +exc-dtb-miss-single+ for PALcode software ref
   (declare (type alpha cpu) (type u64 va) (type u8 access cm walk-on-miss))
   (when (= (alpha-mmu-en cpu) 0)
     (return-from alpha-mmu-translate va))
-  ;; KSEG superpage direct physical mapping (Kernel mode only)
+  ;; KSEG superpage direct physical mapping (Kernel mode only):
+  ;; 43-bit VA KSEG maps VA[40:0] (41-bit PA incl. bit 40 I/O), 48-bit EV6 KSEG maps VA[43:0] (44-bit PA).
   (when (/= (alpha-kseg-p cpu va) 0)
     (if (= (logand cm 3) 0)
-        (return-from alpha-mmu-translate (logand va #x000000FFFFFFFFFF))
+        (return-from alpha-mmu-translate
+          (logand va (if (= (alpha-va-48 cpu) 0) #x000001FFFFFFFFFF #x00000FFFFFFFFFFF)))
         (progn
           (alpha-record-mm-fault cpu va access +exc-acv+ +mm-stat-acv+)
           (return-from alpha-mmu-translate 0))))

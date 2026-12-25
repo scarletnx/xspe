@@ -110,7 +110,7 @@
 
 (defst bgr (:w16 0 0 2 rd)
   (:asm "br" rd)
-  (branch-to (wrap 24 (+ (insn-pc) 2 (reg gr rd)))))
+  (branch-to (wrap 24 (+ (insn-pc) 2 (sext 16 (reg gr rd))))))
 
 (defst br (:w16 1 rhi rmid ((rlo 3) (0 1)))
   (:asm "br" (:pcrel12a rhi rmid rlo))
@@ -129,7 +129,7 @@
 
 (defst callrgr (:w16 0 0 1 rd)
   (:asm "callr" rd)
-  (st-do-call (+ (insn-pc) 2 (reg gr rd)) 2))
+  (st-do-call (+ (insn-pc) 2 (sext 16 (reg gr rd))) 2))
 
 (defst callrimm (:w16 1 rhi rmid ((rlo 3) (1 1)))
   (:asm "callr" (:pcrel12a rhi rmid rlo))
@@ -146,7 +146,7 @@
 
 (defst icallrgr (:w16 0 0 3 rd)
   (:asm "icallr" rd)
-  (st-do-calli (+ (insn-pc) 2 (reg gr rd)) 2))
+  (st-do-calli (+ (insn-pc) 2 (sext 16 (reg gr rd))) 2))
 
 (defst icallgr (:w16 0 0 ((3 3) (rbj 1)) rd)
   (:asm "icall" rbj rd)
