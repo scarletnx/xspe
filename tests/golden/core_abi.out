@@ -45,4 +45,10 @@ frame aapcs64: size 112, call-area 0, lr 8, save-base 16 (10 regs), extra 96, to
 frame sysv-x86-64: size 64, call-area 0, lr NIL, save-base 0 (6 regs), extra 48, toc NIL; call5 size 48 base 0
 frame win64: size 112, call-area 32, lr NIL, save-base 32 (8 regs), extra 96, toc NIL; call5 size 80 base 32
 frame sysv-i386: size 32, call-area 0, lr NIL, save-base 0 (4 regs), extra 16, toc NIL; call5 size 32 base 0
+frame-opt lp64d: order ascending bc NIL; sel2 size 32 sp-adj 32 lr 0; leaf2 size 16 rz NIL base 0; leaf0 need NIL
+frame-opt ppc64-elf: order ascending bc T; sel2 size 128 sp-adj 128 lr 144; leaf2 size 0 rz T base -16; leaf0 need NIL
+frame-opt ppc64-elfv2: order ascending bc T; sel2 size 48 sp-adj 48 lr 64; leaf2 size 0 rz T base -16; leaf0 need NIL
+frame-opt aapcs64: order ascending bc NIL; sel2 size 32 sp-adj 32 lr 8; leaf2 size 16 rz NIL base 0; leaf0 need NIL
+frame-opt sysv-x86-64: order descending bc NIL; sel2 size 16 sp-adj 24 lr NIL; leaf2 size 0 rz T base -16; leaf0 need NIL
+frame-opt win64: order ascending bc NIL; sel2 size 48 sp-adj 56 lr NIL; leaf2 size 16 rz NIL base 0; leaf0 need NIL
 [exit 0]

@@ -130,11 +130,64 @@
       (error "cas.b mismatch: old=~X bytes=(~X ~X ~X)" old-b b4 b5 b6)))
   (format t "atomics-exec: fence + amoadd.d (100->107) + cas.b (#x55->#xAA, neighbors intact) bit-exact~%"))
 
-;; 5. Verify prologue/epilogue (JIT keeps 60-byte epilogue at 0; AOT shares one cold epilogue),
-;;    and AOT hooks (atomics, indirect link, thunk) word counts and encodings
-(setq *rec-pos* 0 *rec-aot* 0)
+;; 5. Verify DEFABI-derived prologue/epilogue (selective callee-saved regs + leaf omission in standalone JIT;
+;;    uniform 112-byte frame in AOT/chained mode), execute selective & leaf frames on isa.rv64,
+;;    and verify AOT hooks (atomics, indirect link, thunk) word counts and encodings
+(setq *rec-pos* 0 *rec-aot* 0 *rec-chain* 0 *rec-leaf* 0)
 (let ((entry (rec-emit-prologue)))
-  (format t "prologue (jit): entry=~D bytes, total=~D bytes~%" entry *rec-pos*))
+  (format t "prologue (jit): entry=~D bytes, total=~D bytes~%" entry *rec-pos*)
+  ;; Execute the selective JIT prologue + body + epilogue on isa.rv64 and verify all s0..s11 & sp stay intact!
+  (rec-mov-imm +rv64-ret0+ 77)
+  (rec-emit-jmp 0)
+  (let* ((base #x10000) (ret-pc #x90000) (sp-base #x80000) (ctx #x20000) (mem #x30000)
+         (cpu (isa.rv64::make-rv64)))
+    (loop for p from 0 below *rec-pos* do (mem-write 8 (+ base p) (aref *rec-code* p)))
+    (setf (aref (isa.rv64::rv64-x cpu) 1) ret-pc
+          (aref (isa.rv64::rv64-x cpu) 2) sp-base
+          (aref (isa.rv64::rv64-x cpu) 8) #xAA08
+          (aref (isa.rv64::rv64-x cpu) 9) #xAA09
+          (aref (isa.rv64::rv64-x cpu) 10) ctx
+          (aref (isa.rv64::rv64-x cpu) 11) mem
+          (isa.rv64::rv64-pc cpu) (+ base entry))
+    (dotimes (k 10) (setf (aref (isa.rv64::rv64-x cpu) (+ 18 k)) (+ #xBB00 k)))
+    (isa.rv64::rv64-run cpu ret-pc 200)
+    (unless (and (= (isa.rv64::rv64-pc cpu) ret-pc)
+                 (= (isa.rv64::rv64-exc cpu) 0)
+                 (= (aref (isa.rv64::rv64-x cpu) 2) sp-base)
+                 (= (aref (isa.rv64::rv64-x cpu) 10) 77)
+                 (= (aref (isa.rv64::rv64-x cpu) 8) #xAA08)
+                 (= (aref (isa.rv64::rv64-x cpu) 9) #xAA09))
+      (error "selective JIT prologue/epilogue mismatch"))
+    (dotimes (k 10)
+      (unless (= (aref (isa.rv64::rv64-x cpu) (+ 18 k)) (+ #xBB00 k))
+        (error "selective JIT clobbered s~D" (+ k 2))))))
+
+;; Leaf block (*rec-leaf* = 1): omits ra save/restore completely and executes cleanly on isa.rv64
+(setq *rec-pos* 0 *rec-aot* 0 *rec-chain* 0 *rec-leaf* 1)
+(let ((entry (rec-emit-prologue)))
+  (format t "prologue (jit-leaf): entry=~D bytes, total=~D bytes, save-lr=~D~%"
+          entry *rec-pos* *rec-frame-save-lr*)
+  (rec-mov-imm +rv64-ret0+ 99)
+  (rec-emit-jmp 0)
+  (let* ((base #x10000) (ret-pc #x90000) (sp-base #x80000)
+         (cpu (isa.rv64::make-rv64)))
+    (loop for p from 0 below *rec-pos* do (mem-write 8 (+ base p) (aref *rec-code* p)))
+    (setf (aref (isa.rv64::rv64-x cpu) 1) ret-pc
+          (aref (isa.rv64::rv64-x cpu) 2) sp-base
+          (aref (isa.rv64::rv64-x cpu) 10) #x20000
+          (aref (isa.rv64::rv64-x cpu) 11) #x30000
+          (isa.rv64::rv64-pc cpu) (+ base entry))
+    (dotimes (k 10) (setf (aref (isa.rv64::rv64-x cpu) (+ 18 k)) (+ #xCC00 k)))
+    (isa.rv64::rv64-run cpu ret-pc 200)
+    (unless (and (= (isa.rv64::rv64-pc cpu) ret-pc)
+                 (= (isa.rv64::rv64-exc cpu) 0)
+                 (= (aref (isa.rv64::rv64-x cpu) 2) sp-base)
+                 (= (aref (isa.rv64::rv64-x cpu) 10) 99))
+      (error "leaf JIT prologue/epilogue mismatch"))
+    (dotimes (k 10)
+      (unless (= (aref (isa.rv64::rv64-x cpu) (+ 18 k)) (+ #xCC00 k))
+        (error "leaf JIT clobbered s~D" (+ k 2))))))
+(setq *rec-leaf* 0)
 
 (setq *rec-pos* 0 *rec-aot* 1)
 (let ((entry (rec-emit-prologue)))

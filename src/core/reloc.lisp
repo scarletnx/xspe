@@ -181,6 +181,27 @@
               (let ((bits `(ldb (byte ,sw ,dlsb) ,src-expr)))
                 (push (if (= cur 0) bits `(ash ,bits ,cur)) out))))))))
 
+  (defun reloc-pack-field-expr (abi reloc-name field-name src-expr)
+    "form packing SRC-EXPR into FIELD-NAME's bit layout (LSB 0) derived from DEFABI-RELOCS"
+    (let* ((e (or (abi-reloc abi reloc-name) (error "no reloc ~S on ABI ~S" reloc-name abi)))
+           (fspec (or (find field-name (getf e :slices) :key #'first :test #'reloc-same-name-p)
+                      (error "reloc ~S on ~S has no slice for field ~S" reloc-name abi field-name)))
+           (parts (rest fspec))
+           (cur (reduce #'+ parts :key #'second))
+           (out nil))
+      (dolist (p parts)
+        (let ((dlsb (first p)) (sw (second p)))
+          (decf cur sw)
+          (let ((bits `(ldb (byte ,sw ,dlsb) ,src-expr)))
+            (push (if (= cur 0) bits `(ash ,bits ,cur)) out))))
+      (if (= (length out) 1) (first out) `(logior ,@(nreverse out)))))
+
+  (defun reloc-pack-word-form (abi reloc-name isa-sym base-word-expr src-expr)
+    "form packing SRC-EXPR into all relocation bit-slices of RELOC-NAME on BASE-WORD-EXPR"
+    (let* ((e (or (abi-reloc abi reloc-name) (error "no reloc ~S on ABI ~S" reloc-name abi)))
+           (r (reloc-resolve e isa-sym)))
+      `(logior ,base-word-expr ,@(reloc-pack-exprs r src-expr))))
+
   (defun reloc-patch-word-form (resolved w-expr at-expr target-expr &key (check-range t))
     "generate static-subset Lisp code patching instruction word W-EXPR at AT-EXPR to TARGET-EXPR
      according to RESOLVED; when CHECK-RANGE is true, returns (ash 1 32) on range or alignment overflow"

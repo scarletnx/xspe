@@ -152,6 +152,98 @@
          ,@(when after-save-k (list after-save-k))
          (rec-prologue-finish entry)))))
 
+(defmacro define-rec-derived-frame (host-key &key extra-slots a0 a1 a2 sp lr mem-fn add-sp-fn
+                                             chain-epilogue fp-epilogue ret-insn after-save-k)
+  "define TLS frame state, selective DEFABI-derived REC-CHOOSE-SAVED (uniform full frame for chained/AOT
+   blocks per #3674 Decision D; only touched callee-saved regs and optional leaf frame omission for
+   standalone blocks), REC-EMIT-POPS, REC-EMIT-EPILOGUE, and REC-EMIT-PROLOGUE"
+  (let* ((abi-name (abi-of-host host-key))
+         (lay (abi-frame-layout abi-name :extra-slots (or extra-slots 1)))
+         (slot-bytes (getf lay :slot-bytes))
+         (align (getf lay :align))
+         (red-zone (getf lay :red-zone))
+         (call-area (getf lay :call-area))
+         (full-size (getf lay :size))
+         (full-save-base (getf lay :save-base))
+         (lr-off (or (getf lay :lr-off) 0))
+         (lr-bytes (- full-save-base call-area))
+         (chain-slot (getf lay :extra-base)))
+    `(progn
+       (declaim (type (simple-array u8 (32)) *rec-frame-regs*)
+                (type u8 *rec-frame-nregs* *rec-frame-save-lr* *rec-leaf*)
+                (type u32 *rec-frame-size*)
+                (type (signed-byte 32) *rec-frame-save-base*))
+       (define-tls *rec-frame-regs* *rec-frame-nregs* *rec-frame-save-lr*
+                   *rec-frame-size* *rec-frame-save-base* *rec-leaf*)
+       (defparameter *rec-frame-regs* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+         "callee-saved host registers saved by the active block")
+       (defparameter *rec-frame-nregs* 0 "number of callee-saved host registers saved by the active block")
+       (defparameter *rec-frame-save-lr* 1 "1 when the active block saves/restores the link register")
+       (defparameter *rec-frame-size* ,full-size "aligned stack frame size in bytes for the active block")
+       (defparameter *rec-frame-save-base* ,full-save-base "signed SP offset of saved register 0")
+       (defparameter *rec-leaf* 0 "1 when the block is a leaf (may omit link save and use red zone / frameless path)")
+
+       (defun rec-choose-saved ()
+         "choose callee-saved registers and frame size from DEFABI: uniform full frame for chained/AOT
+          blocks, minimal touched registers (with leaf frame/link omission) for standalone blocks"
+         (setq *rec-npush* 0 *rec-frame-nregs* 0)
+         (let ((uniform (or (= *rec-aot* 1) (= *rec-aot-frame* 1) (= *rec-chain* 1))))
+           (dotimes (i (length *rec-saved*))
+             (let ((r (aref *rec-saved* i)))
+               (declare (type u8 r))
+               (when (or uniform (rec-reg-used-p r))
+                 (setf (aref *rec-frame-regs* *rec-frame-nregs*) r)
+                 (setq *rec-frame-nregs* (+ *rec-frame-nregs* 1)))))
+           (if uniform
+               (setq *rec-frame-save-lr* 1
+                     *rec-frame-save-base* ,full-save-base
+                     *rec-frame-size* ,full-size)
+               (let* ((leaf (= *rec-leaf* 1))
+                      (save-lr (if leaf 0 1))
+                      (carea (if leaf 0 ,call-area))
+                      (sbase (+ carea (if (= save-lr 1) ,lr-bytes 0)))
+                      (raw (+ sbase (* ,slot-bytes *rec-frame-nregs*))))
+                 (declare (type u8 save-lr) (type u32 carea sbase raw))
+                 (setq *rec-frame-save-lr* save-lr)
+                 (cond
+                   ((= raw 0)
+                    (setq *rec-frame-save-base* 0 *rec-frame-size* 0))
+                   ((and leaf (> ,red-zone 0) (<= raw ,red-zone))
+                    (setq *rec-frame-save-base* (- (the (signed-byte 32) raw))
+                          *rec-frame-size* 0))
+                   (t
+                    (setq *rec-frame-save-base* (the (signed-byte 32) sbase)
+                          *rec-frame-size* (logand (+ raw ,(- align 1)) ,(lognot (- align 1)))))))))
+         nil)
+
+       (defun rec-emit-pops ()
+         "restore link and active callee-saved registers and release the derived ABI frame"
+         (when (= *rec-frame-save-lr* 1)
+           (,mem-fn ,slot-bytes 1 ,lr ,sp ,lr-off))
+         (dotimes (i *rec-frame-nregs*)
+           (,mem-fn ,slot-bytes 1 (aref *rec-frame-regs* i) ,sp
+                    (the u32 (+ *rec-frame-save-base* (* ,slot-bytes i)))))
+         (when (> *rec-frame-size* 0)
+           (,add-sp-fn (the (signed-byte 32) *rec-frame-size*)))
+         nil)
+
+       (define-rec-fixed-frame
+         :a0 ,a0 :a1 ,a1
+         :chain-epilogue ,chain-epilogue
+         ,@(when fp-epilogue (list :fp-epilogue fp-epilogue))
+         :ret-insn ,ret-insn
+         ,@(when after-save-k (list :after-save-k after-save-k))
+         :save-frame (progn
+                       (when (> *rec-frame-size* 0)
+                         (,add-sp-fn (- (the (signed-byte 32) *rec-frame-size*))))
+                       (when (= *rec-frame-save-lr* 1)
+                         (,mem-fn ,slot-bytes 0 ,lr ,sp ,lr-off))
+                       (dotimes (i *rec-frame-nregs*)
+                         (,mem-fn ,slot-bytes 0 (aref *rec-frame-regs* i) ,sp
+                                  (the u32 (+ *rec-frame-save-base* (* ,slot-bytes i)))))
+                       (when (= *rec-chain* 1)
+                         (,mem-fn ,slot-bytes 0 ,a2 ,sp ,chain-slot)))))))
+
 (defmacro define-rec-cell-repatch (imm64-bytes cell-reg imm64-fixed)
   "define REC-CELL-REPATCH-AT by rewinding *rec-pos* over IMM64-BYTES and re-emitting IMM64-FIXED"
   `(defun rec-cell-repatch-at (imm-pos cell)
@@ -431,6 +523,27 @@
      (setq *rec-aot-stub-epilogue* *rec-pos*)
      (rec-emit-epilogue)
      nil))
+
+(defmacro define-rec-aot-dense-indirect (&key ctx ip1 a0 range-check load-entry-zero
+                                              compute-target-inline compute-target-stub jump-target)
+  "define both REC-AOT-EMIT-INDIRECT-LINK and REC-AOT-EMIT-INDIRECT-STUBS from one shared dense-table spec"
+  `(progn
+     (defun rec-aot-emit-indirect-link (base ncode table-sym text-sym ctx-arg mem-arg)
+       "emit inline dense-table tail-jump on the stored next pc"
+       (declare (type u64 base ncode) (type u32 table-sym text-sym) (type u8 ctx-arg mem-arg))
+       (emit-rec-aot-indirect-link ctx-arg mem-arg
+         :range-check ,range-check
+         :load-entry-zero ,load-entry-zero
+         :compute-target ,compute-target-inline
+         :jump-target ,jump-target)
+       nil)
+
+     (define-rec-aot-indirect-stubs
+       :ctx ,ctx :ip1 ,ip1 :a0 ,a0
+       :range-check ,range-check
+       :load-entry-zero ,load-entry-zero
+       :compute-target ,compute-target-stub
+       :jump-target ,jump-target)))
 
 ;;; ---- shared 128-bit vector host table and move/ctx glue --------------------------------------------
 

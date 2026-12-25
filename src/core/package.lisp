@@ -309,7 +309,8 @@
     #:abi-fixed-regs #:abi-callee-saved-slots #:abi-of-build #:abi-hosts #:abi-isa-names #:abi-of-host #:abi-number #:abi-dwarf
     ;; ABI relocation facts and DEFINSN-derived patching (reloc.lisp)
     #:defabi-relocs #:abi-relocs #:abi-reloc #:abi-reloc-elf #:abi-reloc-emit #:abi-live-patchable-p
-    #:reloc-resolve #:reloc-reach #:reloc-patch-word-form #:reloc-dispatch-form
+    #:reloc-resolve #:reloc-reach #:reloc-pack-field-expr #:reloc-pack-word-form
+    #:reloc-patch-word-form #:reloc-dispatch-form
     ;; parallel-move solver and two-ABI call/thunk bridge (pmove.lisp)
     #:plan-parallel-move #:abi-float-reg-number #:plan-thunk-frame
     #:host-model #:host-dynamic-p #:host-model-case #:host-model-of

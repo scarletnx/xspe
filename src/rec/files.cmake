@@ -65,6 +65,8 @@ if(xspe_rec_pairs)
     if(xspe_rec_family STREQUAL "x86")
         # the forms' shorter words, proved (REC-SHORT-FORM, emitx86.lisp)
         list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/isa/x86/shortwords.lisp)
+    elseif(xspe_rec_family STREQUAL "rv64")
+        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/emitsolv.lisp)
     endif()
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}.lisp)
