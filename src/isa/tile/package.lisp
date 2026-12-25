@@ -16,4 +16,4 @@
            #:tile-pack-x #:tile-pack-y
            #:tile-step #:tile-run
            #:tile-assemble #:tile-load-program
-           #:tile-insn-cost #:tile-insn-cost-units))
+           #:tilegx-gcc #:tile-insn-cost #:tile-insn-cost-units))

@@ -26,6 +26,7 @@ function(xspe_csky_files var models)
         ${d}/exec.lisp
         ${d}/asm.lisp
         ${d}/enc.lisp
+        ${d}/cost.lisp
         PARENT_SCOPE)
 endfunction()
 

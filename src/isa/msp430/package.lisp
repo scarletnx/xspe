@@ -12,4 +12,4 @@
            #:msp430-encodings #:msp430-encoding #:msp430-feature
            #:msp430-execute #:msp430-decode #:msp430-fetch16 #:msp430-reset-pc #:msp430-step #:msp430-run
            #:msp430-emit16 #:msp430-assemble #:msp430-load-program
-           #:msp430-insn-cost #:msp430-insn-cost-units))
+           #:msp430-gcc #:msp430-insn-cost #:msp430-insn-cost-units))

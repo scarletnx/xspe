@@ -18,5 +18,6 @@
     #:+exc-priv+ #:+exc-access+ #:+exc-ill+ #:+exc-fpu+ #:+exc-brk+ #:+exc-int+
     ;; encodings (defrx.lisp, gen/opcodes.lisp)
     #:defrxenc #:defrx #:rx-encoding #:rx-encodings
-    ;; guest & host helpers (exec.lisp, asm.lisp, enc.lisp)
-    #:rx-assemble #:rx-encoder-name #:rx-emit-bytes))
+    ;; guest & host helpers (exec.lisp, asm.lisp, enc.lisp, cost.lisp)
+    #:rx-assemble #:rx-encoder-name #:rx-emit-bytes
+    #:rx-gcc #:rx-insn-cost #:rx-insn-cost-units))

@@ -32,7 +32,10 @@
     #:a32-has #:a32-models
     ;; a machine's bus (bus.lisp, XSPE_A32_BUS): defined again by the machine
     #:arm-bus-read8 #:arm-bus-read16 #:arm-bus-read32 #:arm-bus-read64
-    #:arm-bus-write8 #:arm-bus-write16 #:arm-bus-write32 #:arm-bus-write64))
+    #:arm-bus-write8 #:arm-bus-write16 #:arm-bus-write32 #:arm-bus-write64
+    ;; cost model (cost.lisp)
+    #:a32-gcc #:a32-insn-cost #:a32-insn-cost-units
+    #:a32-fetch-units #:a32-form-units #:a32-const-units))
 
 (in-package :isa.a32)
 
@@ -45,7 +48,7 @@
 (define-model-family a32)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun a32-models () (family-models 'a32))
+  (defun a32-models () (family-models 'a32 :cpu))
 
   (defun a32-isa (set model)
     "the ISA of instruction set SET (A32, T32 or T16) in MODEL (nil: the build's first model)"

@@ -23,4 +23,6 @@
    #:am29000-decode #:am29000-execute #:am29000-step #:am29000-run
    #:am29050-decode #:am29050-execute #:am29050-step #:am29050-run
    ;; encoder & assembler
-   #:a29k-enc #:a29k-assemble #:a29k-load))
+   #:a29k-enc #:a29k-assemble #:a29k-load
+   ;; cost model (cost.lisp)
+   #:amd29k-29050-gcc #:amd29k-insn-cost #:amd29k-insn-cost-units))

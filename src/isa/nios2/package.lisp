@@ -28,4 +28,5 @@
            #:r2-decode16 #:r2-decode32 #:r2-execute16 #:r2-execute32
            #:r2-step #:r2-run #:r2-step-sys #:r2-run-sys #:r2-start
            #:nios2-encode #:nios2-assemble #:nios2-write-code
-           #:nios2-encodings #:nios2-encoding))
+           #:nios2-encodings #:nios2-encoding
+           #:nios2-f-gcc #:nios2-insn-cost #:nios2-insn-cost-units))

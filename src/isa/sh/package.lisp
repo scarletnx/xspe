@@ -23,4 +23,5 @@
     ;; a machine's bus (bus.lisp, XSPE_SH_BUS), defined again by the machine
     #:sh-bus-read8 #:sh-bus-read16 #:sh-bus-read32 #:sh-bus-write8 #:sh-bus-write16 #:sh-bus-write32
     ;; the host role (enc.lisp, cost.lisp)
-    #:sh-encoder-name #:sh-emit16 #:sh-insn-cycles #:sh-insn-cost-units))
+    #:sh-encoder-name #:sh-emit16 #:sh-insn-cycles #:sh-insn-cost-units
+    #:sh4-gcc #:sh-insn-cost))

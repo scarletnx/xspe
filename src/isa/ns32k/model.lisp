@@ -15,7 +15,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun ns32k-models ()
     "the build's NS32000 models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'ns32k)))
+    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'ns32k :cpu)))
 
   (defun ns32k-model-isa (m)
     "the ISA symbol of model M (:ns32032 -> NS32032)"

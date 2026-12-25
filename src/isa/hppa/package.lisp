@@ -25,5 +25,6 @@
     #:defhppaenc #:defhppa #:hppa-encoding #:hppa-encodings
     ;; the guest role (exec.lisp, asm.lisp)
     #:hppa-assemble
-    ;; the host role (enc.lisp)
-    #:hppa-encoder-name #:hppa-emit32))
+    ;; the host role (enc.lisp, cost.lisp)
+    #:hppa-encoder-name #:hppa-emit32
+    #:hppa-pa8000-gcc #:hppa-insn-cost #:hppa-insn-cost-units))

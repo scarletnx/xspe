@@ -30,5 +30,7 @@
    #:iq2000-labels
    #:iq2000-assemble
    #:iq2000-emit
+   #:iq2000-gcc
+   #:iq2000-insn-cost
    #:iq2000-insn-cost-units
    #:+enc-refused+))

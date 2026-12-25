@@ -81,7 +81,7 @@
 (define-model-family epiphany)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun ep-models () (family-models 'epiphany))
+  (defun ep-models () (family-models 'epiphany :cpu))
   (defun ep-model-isa (m) (model-isa-of m (intern (symbol-name m) :isa.epiphany)))
   (defun ep-sym (m suffix)
     (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.epiphany)))

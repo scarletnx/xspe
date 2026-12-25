@@ -23,4 +23,4 @@
            #:bfin16-execute #:bfin32-execute #:bfin16-decode #:bfin32-decode
            #:bfin-fetch16 #:bfin-step #:bfin-run
            #:bfin-emit16 #:bfin-emit32 #:bfin-assemble #:bfin-load-program
-           #:bfin-insn-cost #:bfin-insn-cost-units))
+           #:bfin-gcc #:bfin-insn-cost #:bfin-insn-cost-units))

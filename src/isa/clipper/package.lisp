@@ -33,4 +33,6 @@
     #:clipper-deliver-exception #:clipper-check-interrupts
     #:clipper-reset-sys #:clipper-step-sys #:clipper-run-sys
     ;; the assembler (asm.lisp), at transpile time
-    #:clipper-assemble))
+    #:clipper-assemble
+    ;; cost model (cost.lisp)
+    #:clipper-c300-gcc #:clipper-insn-cost #:clipper-insn-cost-units))

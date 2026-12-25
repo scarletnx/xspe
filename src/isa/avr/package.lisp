@@ -30,4 +30,4 @@
            #:avr-encodings #:avr-encoding #:avr-feature
            #:avr-execute #:avr-decode #:avr-fetch #:avr-step #:avr-run
            #:avr-emit16 #:avr-assemble #:avr-load-program
-           #:avr-insn-cost #:avr-insn-cost-units))
+           #:avr-gcc #:avr-insn-cost #:avr-insn-cost-units))

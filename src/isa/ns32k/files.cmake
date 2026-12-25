@@ -11,6 +11,7 @@ function(xspe_ns32k_files var models)
     list(APPEND l ${d}/state.lisp ${d}/mmu.lisp ${d}/defns32k.lisp ${d}/gen/opcodes.lisp
         ${d}/addr.lisp ${d}/alu.lisp ${d}/move.lisp ${d}/flow.lisp ${d}/fpu.lisp
         ${d}/exc.lisp ${d}/sys.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp)
+        ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_ns32k_files(xspe_ns32k_l "${XSPE_NS32K_MODELS}")

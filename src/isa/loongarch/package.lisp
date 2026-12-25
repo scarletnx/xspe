@@ -17,4 +17,6 @@
            #:la-model-encodings #:la-scalar-encodings
            #:la-csr-read #:la-csr-write #:la-fcsr-read #:la-fcsr-write
            #:la-crc32 #:la-crcc32
-           #:la-insn-cost #:la-insn-cost-units))
+           #:loongarch-la464-gcc #:loongarch-la664-gcc
+           #:la-insn-cost #:la-insn-cost-units
+           #:loongarch-insn-cost #:loongarch-insn-cost-units))
