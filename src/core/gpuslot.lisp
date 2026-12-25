@@ -188,17 +188,45 @@
     (let ((v (or (getf slot :fadd-fs) (getf slot :cycle-fs) (getf slot :op-fs))))
       (and (integerp v) (> v 0) v)))
 
-  (defun gpu-model-copy-mbps (model)
-    "Host-visible buffer transfer bandwidth in MB/s derived from MODEL's measured
-     defvkcost fit of vkCmdCopyBuffer (\"src host-visible\"), or nil when unmeasured."
+  (defvar *gpu-slot-command-defaults*
+    '((:copy       . ("vkCmdCopyBuffer" . "src host-visible"))
+      (:dispatch   . ("vkCmdDispatch" . nil))
+      (:fence-wait . ("vkWaitForFences" . "submit+wait round trip")))
+    "Default (command-name . group) specs for measured GPU command fits by semantic role.
+     Cost models (:commands plist on DEFCOSTMODEL) or hosts (:commands on REGISTER-GPU-SLOT-HOST)
+     or slots (:commands on DEFGPUSLOT) override these declaratively for non-Vulkan APIs.")
+
+  (defun register-gpu-slot-command (role command &optional group)
+    "Register or override the default measured command spec (COMMAND . GROUP) for semantic ROLE."
+    (setq *gpu-slot-command-defaults*
+          (cons (cons role (cons command group))
+                (remove role *gpu-slot-command-defaults* :key #'car)))
+    role)
+
+  (defun gpu-slot-command-spec (model slot role)
+    "Resolve (values command-name group) for semantic command ROLE (:copy, :dispatch, :fence-wait)
+     from SLOT's :commands, its host's *GPU-SLOT-HOSTS* :commands, MODEL's :commands prop, or
+     *GPU-SLOT-COMMAND-DEFAULTS*."
+    (let* ((info (and slot (gpu-slot-host-info (getf slot :host))))
+           (spec (or (and slot (getf (getf slot :commands) role))
+                     (and info (getf (getf info :commands) role))
+                     (and model (getf (getf (costm-props model) :commands) role))
+                     (cdr (assoc role *gpu-slot-command-defaults*)))))
+      (cond ((consp spec) (values (car spec) (cdr spec)))
+            ((stringp spec) (values spec nil))
+            (t (values nil nil)))))
+
+  (defun gpu-model-copy-mbps (model &optional slot)
+    "Host-visible buffer transfer bandwidth in MB/s derived from MODEL's measured :copy command
+     fit (default vkCmdCopyBuffer / \"src host-visible\"), or nil when unmeasured."
     (let ((m (and model (find-cost-model model nil))))
       (when (and m (costm-commands m))
-        (let ((t0 (cost-command-price m "vkCmdCopyBuffer" :group "src host-visible"
-                                      :counts '(:bytes 0) :metric :gpu))
-              (t1 (cost-command-price m "vkCmdCopyBuffer" :group "src host-visible"
-                                      :counts '(:bytes 1048576) :metric :gpu)))
-          (when (and (numberp t0) (numberp t1) (> t1 t0))
-            (max 1 (round (/ (* 1048576.0d0 1000.0d0) (- t1 t0)))))))))
+        (multiple-value-bind (cmd grp) (gpu-slot-command-spec m slot :copy)
+          (when cmd
+            (let ((t0 (cost-command-price m cmd :group grp :counts '(:bytes 0) :metric :gpu))
+                  (t1 (cost-command-price m cmd :group grp :counts '(:bytes 1048576) :metric :gpu)))
+              (when (and (numberp t0) (numberp t1) (> t1 t0))
+                (max 1 (round (/ (* 1048576.0d0 1000.0d0) (- t1 t0)))))))))))
 
   (defun gpu-raw-items-units (items)
     "Fallback item count sum when no cost model is loaded for a runtime-calibrated slot."
@@ -315,11 +343,14 @@
             (unless lu (return-from gpu-slot-price (values nil (format nil "slot ~D: ~A" index why))))
             (let* (;; the dispatch command's fixed part: the fits' price a group is the time their own kernels ran,
                    ;; which :item prices for this one
-                   (vk (and m (costm-commands m) (cost-command-price m "vkCmdDispatch")))
-                   ;; the CPU's round trip of a submit and its wait (tools/vkcost): the latency of the slot's
+                   (vk (and m (costm-commands m)
+                            (multiple-value-bind (cmd grp) (gpu-slot-command-spec m slot :dispatch)
+                              (and cmd (cost-command-price m cmd :group grp)))))
+                   ;; the CPU's round trip of a submit and its wait: the latency of the slot's
                    ;; link as the CPU sees it, an iGPU's shorter than a dGPU's behind PCIe
                    (rt (and m (costm-commands m)
-                            (cost-command-price m "vkWaitForFences" :group "submit+wait round trip" :metric :cpu)))
+                            (multiple-value-bind (cmd grp) (gpu-slot-command-spec m slot :fence-wait)
+                              (and cmd (cost-command-price m cmd :group grp :metric :cpu)))))
                    (launch (if cal-launch
                                (round (+ (* lu fs) cal-launch))
                                (round (+ (* lu fs) (* (+ (or vk 0) (or rt 0)) 1000000)))))
@@ -339,7 +370,7 @@
                    (shared (gpu-slot-shared-p slot))
                    (mbps (or (let ((v (getf slot :link-mbps))) (and (integerp v) (> v 0) v))
                              (let ((v (getf slot :copy-mbps))) (and (integerp v) (> v 0) v))
-                             (and m (not shared) (gpu-model-copy-mbps m))))
+                             (and m (not shared) (gpu-model-copy-mbps m slot))))
                    (move (if (and (> total-xfer 0) (not shared) mbps)
                              (gpu-probe-bytes-fs up-b rb-b mbps)
                              0))

@@ -679,8 +679,11 @@
                       (not (null (portcost-class-row model :vec-alu :x)))
                       (> (uarch-positive-int (uarch-prop model :vector-regs 0) 0) 0)))
            (max-bits (cond (has-z 512) (has-y 256) (has-x 128) (t 0)))
-           (bulk-rep (not (null (uarch-prop model :fast-bulk-rep (or has-y has-z))))))
-      (list :max-vec-bits max-bits :bulk-rep-p bulk-rep :word-bits 64)))
+           (bulk-rep (not (null (uarch-prop model :fast-bulk-rep (or has-y has-z)))))
+           (word-bits (or (uarch-prop model :word-bits nil)
+                          (and cm (getf (costm-props cm) :word-bits))
+                          64)))
+      (list :max-vec-bits max-bits :bulk-rep-p bulk-rep :word-bits word-bits)))
 
   (defun idiom-strategy-supported-p (strategy caps op)
     (let ((max-vec (getf caps :max-vec-bits 0))

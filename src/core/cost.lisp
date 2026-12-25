@@ -65,14 +65,28 @@
     role           ; :cpu or :gpu: the *COST-CPU* or *COST-GPU* it becomes
     unit           ; :cycle :fadd
     doc props
+    (priority 20)  ; numeric priority: :measured/:silicon/:ucas = 30, :level = 25, :manual = 20, :gcc = 10, :generic = 0
+    (fallback nil) ; optional parent/fallback model symbol for missing class/width rows
     (classes (make-hash-table :test 'eq))    ; class -> ((width . cost-entry) ...)
     (commands nil))                          ; DEFVKCOST: (((command . group) gpu-fit cpu-fit) ...)
+
+  (defparameter *cost-priority-levels*
+    '((:measured . 30) (:silicon . 30) (:ucas . 30) (:amberlith . 30) (:hw . 30) (:hardware . 30)
+      (:level    . 25)
+      (:manual   . 20) (:sog . 20) (:arch . 20) (:spec . 20) (:cbeph . 20)
+      (:gcc      . 10) (:gcc-md . 10) (:gcc-rtx . 10) (:libgcc . 10)
+      (:generic  . 0))
+    "Declarative priority ranks for cost models: measured/silicon/ucas > level > manual > gcc > generic.")
 
   (defvar *cost-models* nil "every cost model loaded, the last defined first")
   (defvar *cost-cpu* nil "the CPU host's model the build selected (XSPE_COST_CPU), a symbol")
   (defvar *cost-gpu* nil "the GPU host's model the build selected (XSPE_COST_GPU), a symbol")
   (defvar *cost-gpu-device* nil
     "the model of the build's own GPU and why, (model . why), src/isa/vk/gpus.lisp's; nil in a build without Vulkan")
+  (defvar *arch-cost-models* (make-hash-table :test 'eq)
+    "ISA keyword -> highest-priority registered architecture CPU cost model symbol")
+  (defvar *arch-gcc-cost-models* (make-hash-table :test 'eq)
+    "ISA keyword -> GCC-derived fallback CPU cost model symbol for that ISA")
 
   (defun cost-key (name)
     (string-upcase (if (symbolp name) (symbol-name name) name)))
@@ -98,31 +112,199 @@
   (defvar *cost-kinds* nil
     "ISA -> (:widths ((width bits feature) ...) :rows ((kind class lane-bits) ...)), DEFCOSTKINDS's")
 
-  (defun register-cost-model (name isa role unit doc props rows)
+  (defun cost-priority-rank (prio)
+    "Resolve declarative cost-model priority PRIO (integer, keyword in *COST-PRIORITY-LEVELS*, or NIL)."
+    (cond ((null prio) nil)
+          ((integerp prio) prio)
+          ((keywordp prio)
+           (or (cdr (assoc prio *cost-priority-levels*))
+               (error "unknown cost model priority ~S (known: ~{~S~^ ~})"
+                      prio (mapcar #'car *cost-priority-levels*))))
+          (t (error "invalid cost model priority ~S" prio))))
+
+  (defun cost-row-srcs (rows)
+    "Collect distinct source tags present across expanded cost ROWS."
+    (let ((srcs nil))
+      (dolist (row rows srcs)
+        (dolist (w (cdr row))
+          (when (and (consp w) (>= (length w) 6) (sixth w))
+            (pushnew (sixth w) srcs :test #'eq))))))
+
+  (defun cost-gcc-spec-p (props rows &optional src)
+    "True when PROPS, ROWS, or SRC declare a GCC-derived cost model."
+    (let ((psrc (getf props :source))
+          (rsrcs (and rows (cost-row-srcs rows))))
+      (or (member src '(:gcc :gcc-md :gcc-rtx :libgcc) :test #'eq)
+          (getf props :gcc-backend)
+          (getf props :gcc-tune)
+          (getf props :gcc-version)
+          (member psrc '(:gcc :gcc-md :gcc-rtx :libgcc) :test #'eq)
+          (and (stringp psrc) (not (null (search "GCC" (string-upcase psrc)))))
+          (and rsrcs (some (lambda (s) (member s '(:gcc :gcc-md :gcc-rtx) :test #'eq)) rsrcs)))))
+
+  (defun cost-gcc-model-p (model)
+    "True when cost MODEL (struct or name) is a GCC-derived cost model."
+    (let ((m (find-cost-model model nil)))
+      (and m
+           (or (= (costm-priority m) 10)
+               (and (<= (costm-priority m) 10)
+                    (cost-gcc-spec-p (costm-props m) nil))))))
+
+  (defun infer-cost-model-priority (name isa doc props rows &optional src base-model)
+    "Infer numeric priority for cost model NAME from explicit :priority, :props, :rows, SRC, or BASE-MODEL.
+     Hierarchy: measured/silicon/ucas (30) > ucas-level (25) > manual (20) > gcc (10) > generic (0)."
+    (let ((pprop (getf props :priority))
+          (psrc (getf props :source))
+          (rsrcs (and rows (cost-row-srcs rows))))
+      (cond
+        (pprop (cost-priority-rank pprop))
+        ((or (getf props :soc)
+             (getf props :fadd-fs)
+             (getf props :measured)
+             (member psrc '(:measured :silicon :ucas :amberlith :hw :hardware) :test #'eq)
+             (some (lambda (s)
+                     (member s '(:m :h :u :z :amberlith :measured :silicon :ucas) :test #'eq))
+                   rsrcs))
+         (if (and (getf props :ucas) (stringp doc) (search "generic" (string-downcase doc)))
+             25
+             30))
+        ((getf props :ucas)
+         (if (and (stringp doc) (search "generic" (string-downcase doc))) 25 30))
+        ((cost-gcc-spec-p props rows src) 10)
+        ((or (eq isa :generic) (search "GENERIC" (cost-key name))) 0)
+        (base-model (costm-priority base-model))
+        (t 20))))
+
+  (defun cost-model-priority (model &optional (errorp t))
+    "Numeric priority of cost model MODEL (or NIL when unknown and ERRORP is NIL)."
+    (let ((m (find-cost-model model errorp)))
+      (and m (costm-priority m))))
+
+  (defun merge-cost-props (base-props child-props)
+    "Return a fresh plist merging CHILD-PROPS on top of BASE-PROPS."
+    (let ((out (copy-list base-props)))
+      (loop for (k v) on child-props by #'cddr
+            do (setf (getf out k) v))
+      out))
+
+  (defun copy-cost-classes (src-table)
+    "Return a fresh eq hash-table cloning class -> ((width . cost-entry) ...) from SRC-TABLE."
+    (let ((dst (make-hash-table :test 'eq)))
+      (maphash (lambda (k v)
+                 (setf (gethash k dst) (mapcar (lambda (p) (cons (car p) (cdr p))) v)))
+               src-table)
+      dst))
+
+  (defun overlay-cost-rows (table rows)
+    "Install or merge expanded cost ROWS into class hash-table TABLE (per width within a class)."
+    (dolist (row rows table)
+      (let ((cls (car row))
+            (cur (copy-list (gethash (car row) table))))
+        (dolist (w (cdr row))
+          (destructuring-bind (width lat rtp uops ports src) w
+            (let ((entry (make-cost-entry :lat lat :rtp rtp :uops uops :ports ports :src src))
+                  (cell (assoc width cur)))
+              (if cell
+                  (setf (cdr cell) entry)
+                  (setq cur (append cur (list (cons width entry))))))))
+        (setf (gethash cls table) cur))))
+
+  (defun arch-cost-model (isa &optional (fallback 'generic-cpu))
+    "The highest-priority registered architecture CPU cost model symbol for ISA keyword, or FALLBACK."
+    (or (gethash isa *arch-cost-models*) fallback))
+
+  (defun arch-gcc-cost-model (isa &optional fallback)
+    "The registered GCC-derived fallback CPU cost model symbol for ISA keyword, or FALLBACK."
+    (or (gethash isa *arch-gcc-cost-models*) fallback))
+
+  (defun record-arch-cost-model (name m &optional (default t))
+    "Update *ARCH-COST-MODELS* and *ARCH-GCC-COST-MODELS* for CPU model M of (COSTM-ISA M).
+     Higher-priority models (e.g. :measured/:silicon/:ucas=30, :manual=20) always win over
+     lower-priority models (e.g. :gcc=10, :generic=0) in *ARCH-COST-MODELS*, regardless of load order.
+     GCC-derived models are always recorded in *ARCH-GCC-COST-MODELS* as automatic per-ISA fallbacks."
+    (let ((isa (costm-isa m)))
+      (when (and (eq (costm-role m) :cpu) isa (not (eq isa :generic)))
+        (let* ((cur-sym (gethash isa *arch-cost-models*))
+               (cur-m (and cur-sym (find-cost-model cur-sym nil)))
+               (new-p (costm-priority m))
+               (cur-p (and cur-m (costm-priority cur-m))))
+          (when (and default (or (null cur-m) (>= new-p cur-p)))
+            (setf (gethash isa *arch-cost-models*) name)))
+        (when (cost-gcc-model-p m)
+          (when (or default (null (gethash isa *arch-gcc-cost-models*)))
+            (setf (gethash isa *arch-gcc-cost-models*) name)))))
+    name)
+
+  (defun register-cost-model (name isa role unit doc props rows &key priority fallback inherit (default t) src)
     (unless (member role '(:cpu :gpu :uop))
       (error "cost model ~A of ~S: :role must be :cpu, :gpu or :uop, not ~S" name isa role))
-    (let ((profile (assoc name (getf (cdr (assoc isa *cost-kinds*)) :profiles) :test #'same-name-p)))
-      (when profile (setq props (append props (cdr profile)))))
-    (let ((m (make-cost-model :name (cost-key name) :isa isa :role role :unit unit :doc doc :props props)))
-      (dolist (row rows)
-        (setf (gethash (car row) (costm-classes m))
-              (mapcar (lambda (w)
-                        (destructuring-bind (width lat rtp uops ports src) w
-                          (cons width (make-cost-entry :lat lat :rtp rtp :uops uops
-                                                       :ports ports :src src))))
-                      (cdr row))))
-      (setq *cost-models*
-            (cons m (remove (costm-name m) *cost-models* :key #'costm-name :test #'string=)))
-      (case role
-        (:cpu (setq *cost-cpu* name))
-        (:gpu (setq *cost-gpu* name)))
-      ;; a model of its host ISA, as every model is (model.lisp, docs/norm.md topic 9)
-      (register-model name (list* :family isa :role :cost :cost-role role :doc doc props))
-      m))
+    (let* ((base-m (and inherit (find-cost-model inherit t)))
+           (eff-isa (or isa (and base-m (costm-isa base-m))))
+           (eff-unit (or unit (and base-m (costm-unit base-m)) :cycle))
+           (eff-props (if base-m (merge-cost-props (costm-props base-m) props) (copy-list props)))
+           (profile (assoc name (getf (cdr (assoc eff-isa *cost-kinds*)) :profiles) :test #'same-name-p)))
+      (when profile (setq eff-props (append eff-props (cdr profile))))
+      (let* ((eff-prio (or (cost-priority-rank priority)
+                           (cost-priority-rank (getf props :priority))
+                           (infer-cost-model-priority name eff-isa doc eff-props rows src base-m)))
+             (eff-fb (or fallback inherit))
+             (classes (if base-m (copy-cost-classes (costm-classes base-m)) (make-hash-table :test 'eq)))
+             (m (make-cost-model :name (cost-key name) :isa eff-isa :role role :unit eff-unit
+                                 :doc doc :props eff-props :priority eff-prio :fallback eff-fb
+                                 :classes classes)))
+        (overlay-cost-rows (costm-classes m) rows)
+        (setq *cost-models*
+              (cons m (remove (costm-name m) *cost-models* :key #'costm-name :test #'string=)))
+        (case role
+          (:cpu (setq *cost-cpu* name))
+          (:gpu (setq *cost-gpu* name)))
+        (record-arch-cost-model name m default)
+        ;; a model of its host ISA, as every model is (model.lisp, docs/norm.md topic 9)
+        (register-model name (list* :family eff-isa :role :cost :cost-role role :priority eff-prio :doc doc eff-props))
+        m)))
+
+  (defun cost-width-allowed-p (m width)
+    "True when WIDTH is legal on cost model M under *COST-KINDS* :widths and M's :features."
+    (if (eq width :x)
+        t
+        (let* ((map (cdr (assoc (costm-isa m) *cost-kinds*)))
+               (wrow (and map (assoc width (getf map :widths))))
+               (feat (and wrow (third wrow)))
+               (feats (getf (costm-props m) :features)))
+          (or (null feat) (null feats) (member feat feats :test #'string=)))))
 
   (defun cost-class-entry (model class &optional (width :x))
-    "the entry of CLASS at WIDTH in MODEL, or nil if the model lacks it"
-    (cdr (assoc width (gethash class (costm-classes (find-cost-model model))))))
+    "the entry of CLASS at WIDTH in MODEL, walking MODEL's :fallback chain and then
+     (ARCH-GCC-COST-MODEL (COSTM-ISA MODEL)) (with cycle protection) before returning nil"
+    (let* ((root (find-cost-model model))
+           (hit (cdr (assoc width (gethash class (costm-classes root))))))
+      (when hit (return-from cost-class-entry hit))
+      (unless (cost-width-allowed-p root width)
+        (return-from cost-class-entry nil))
+      (let ((visited (list root))
+            (cur root)
+            (gcc-tried nil))
+        (loop
+          (let* ((fb-name (costm-fallback cur))
+                 (next (and fb-name (find-cost-model fb-name nil))))
+            (cond
+              ((and next (not (member next visited :test #'eq)))
+               (push next visited)
+               (setq cur next)
+               (let ((e (cdr (assoc width (gethash class (costm-classes next))))))
+                 (when e (return e))))
+              ((not gcc-tried)
+               (setq gcc-tried t)
+               (let* ((gcc-name (arch-gcc-cost-model (costm-isa root)))
+                      (gcc-m (and gcc-name (find-cost-model gcc-name nil))))
+                 (if (and gcc-m (not (member gcc-m visited :test #'eq)))
+                     (progn
+                       (push gcc-m visited)
+                       (setq cur gcc-m)
+                       (let ((e (cdr (assoc width (gethash class (costm-classes gcc-m))))))
+                         (when e (return e))))
+                     (return nil))))
+              (t (return nil))))))))
 
   (defun cost-model-classes (model)
     "the classes MODEL prices, in no particular order"
@@ -731,21 +913,26 @@
      (register-cost-kinds ,isa ',widths ',rows ',vector-files ',profiles)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *arch-cost-models* (make-hash-table :test 'eq)
-    "ISA keyword -> default registered architecture cost model symbol (from DEFARCHCOST)")
-
-  (defun register-arch-cost-model (name isa unit doc props rows &optional (default t))
+  (defun register-arch-cost-model (name isa unit doc props rows &rest opts)
     "Register an architecture CPU cost model NAME for ISA without clobbering *COST-CPU* or *COST-GPU*.
-     When DEFAULT is true (the default), records NAME as (ARCH-COST-MODEL ISA)."
-    (let ((cpu *cost-cpu*) (gpu *cost-gpu*))
-      (register-cost-model name isa :cpu unit doc props rows)
-      (setq *cost-cpu* cpu *cost-gpu* gpu)
-      (when default (setf (gethash isa *arch-cost-models*) name))
-      name))
-
-  (defun arch-cost-model (isa &optional (fallback 'generic-cpu))
-    "The default registered architecture cost model symbol for ISA keyword, or FALLBACK."
-    (or (gethash isa *arch-cost-models*) fallback))
+     OPTS accepts either an optional leading DEFAULT boolean followed by keyword options
+     (:priority :fallback :inherit :src), or a keyword plist including :default.
+     Never overwrites a higher-priority model already recorded in *ARCH-COST-MODELS* for ISA,
+     while always recording GCC-derived models in *ARCH-GCC-COST-MODELS*."
+    (let ((default t) (kw opts))
+      (when (and opts (not (keywordp (car opts))))
+        (setq default (car opts) kw (cdr opts)))
+      (when (member :default kw)
+        (setq default (getf kw :default)))
+      (let ((cpu *cost-cpu*) (gpu *cost-gpu*))
+        (register-cost-model name isa :cpu unit doc props rows
+                             :default default
+                             :priority (getf kw :priority)
+                             :fallback (getf kw :fallback)
+                             :inherit (getf kw :inherit)
+                             :src (getf kw :src))
+        (setq *cost-cpu* cpu *cost-gpu* gpu)
+        name)))
 
   (defun expand-arch-cost-row (row default-src)
     "Normalize one DEFARCHCOST row into ((kind (width lat rtp uops ports src) ...) ...).
@@ -806,21 +993,33 @@
             (push r out)))
         (nreverse out)))))
 
-(defmacro defcostmodel (name &key isa role unit doc props rows)
+(defmacro defcostmodel (name &key isa role unit doc props rows priority fallback inherit)
   "Define cost model NAME of host ISA (a keyword); ROLE :cpu makes it the
-   build's *COST-CPU*, :gpu its *COST-GPU*. See the file's header for ROWS."
+   build's *COST-CPU*, :gpu its *COST-GPU*. Optional :PRIORITY (:measured/:silicon/:ucas=30,
+   :manual=20, :gcc=10, :generic=0), :FALLBACK parent model, and :INHERIT base model.
+   See the file's header for ROWS."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (register-cost-model ',name ,isa ,role ,unit ,doc ',props ',rows)
+     (register-cost-model ',name ,isa ,role ,unit ,doc ',props ',rows
+                          :priority ',priority :fallback ',fallback :inherit ',inherit)
      ',name))
 
-(defmacro defarchcost (name &key isa (unit :cycle) doc props rows (default t) (src :gcc) soft-div soft-float)
+(defmacro defarchcost (name &key isa (unit :cycle unit-p) doc props rows (default t) (src :gcc src-p)
+                            priority fallback inherit soft-div soft-float)
   "Define architecture cost model NAME for ISA without overwriting the build's *COST-CPU*.
    ROWS accepts both explicit (:kind (:x lat rtp uops ports src) ...) and concise grouped/shorthand
    forms ((:k1 :k2 ...) lat rtp [uops] [ports] [src]); optional :SOFT-DIV and :SOFT-FLOAT expand
-   standard libgcc rows cleanly."
-  (let ((expanded (expand-arch-cost-rows rows :src src :soft-div soft-div :soft-float soft-float)))
+   standard libgcc rows cleanly. Optional :INHERIT copies a base model's props and rows before
+   applying overrides; :PRIORITY (:measured/:silicon/:ucas=30, :manual=20, :gcc=10, :generic=0)
+   controls precedence in *ARCH-COST-MODELS*; :FALLBACK sets an explicit parent model searched
+   before the ISA's automatic GCC fallback."
+  (let* ((row-src (if (and inherit (not src-p)) :inherit src))
+         (expanded (expand-arch-cost-rows rows :src row-src :soft-div soft-div :soft-float soft-float))
+         (eff-unit (if (and inherit (not unit-p)) nil unit))
+         (eff-src (if (and inherit (not src-p)) nil src)))
     `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (register-arch-cost-model ',name ,isa ,unit ,doc ',props ',expanded ,default)
+       (register-arch-cost-model ',name ,isa ,eff-unit ,doc ',props ',expanded ,default
+                                 :priority ',priority :fallback ',fallback
+                                 :inherit ',inherit :src ',eff-src)
        ',name)))
 
 (defmacro def-isa-cost-accessors (prefix &key isas models-fn model-isa-fn (default-model 'generic-cpu)
