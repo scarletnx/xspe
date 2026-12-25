@@ -31,6 +31,7 @@ function(xspe_sparc_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_sparc_files(xspe_sparc_model_files ${XSPE_SPARC_MODEL})

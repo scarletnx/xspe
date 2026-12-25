@@ -26,6 +26,7 @@ function(xspe_arc_files var model)
         ${d}/asm.lisp
         ${d}/enc.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_arc_files(xspe_arc_model_files ${XSPE_ARC_MODEL})

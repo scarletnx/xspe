@@ -26,6 +26,7 @@ function(xspe_pru_files var model)
         ${d}/asm.lisp
         ${d}/enc.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 

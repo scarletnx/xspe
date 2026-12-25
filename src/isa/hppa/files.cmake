@@ -12,7 +12,7 @@ function(xspe_hppa_files var models)
     set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/state.lisp ${d}/defhppa.lisp ${d}/gen/opcodes.lisp
         ${d}/alu.lisp ${d}/shift.lisp ${d}/mem.lisp ${d}/flow.lisp
-        ${d}/fpu.lisp ${d}/sys.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
+        ${d}/fpu.lisp ${d}/sys.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 

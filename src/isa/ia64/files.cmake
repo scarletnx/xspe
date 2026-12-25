@@ -57,7 +57,7 @@ function(xspe_ia64_files var model)
     set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model/${model}.lisp ${opt} ${d}/state.lisp ${d}/defia64.lisp
         ${d}/gen/opcodes.lisp ${d}/frame.lisp ${d}/int.lisp ${d}/mm.lisp ${d}/mem.lisp ${d}/fp.lisp ${d}/fpp.lisp
         ${d}/sys.lisp
-        ${d}/branch.lisp ${d}/exec.lisp ${d}/enc.lisp ${d}/cost.lisp PARENT_SCOPE)
+        ${d}/branch.lisp ${d}/exec.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp PARENT_SCOPE)
 endfunction()
 xspe_ia64_files(xspe_ia64_l ${XSPE_IA64_MODEL})
 list(APPEND XSPE_LISP ${xspe_ia64_l})

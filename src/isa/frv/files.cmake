@@ -30,6 +30,7 @@ function(xspe_frv_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_frv_files(xspe_frv_model_files ${XSPE_FRV_MODEL})

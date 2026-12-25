@@ -26,6 +26,7 @@ function(xspe_crusoe_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 

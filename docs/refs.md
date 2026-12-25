@@ -11040,3 +11040,61 @@ code is never translated or copied. Cite the file and the commit.
 - **[FIREBEE]** Atari ColdFire Project. *FireBee Hardware Reference* (MCF5474/5475 V4e,
   FireTOS ROM `#xE0000000`, Atari FPGA I/O `#xFFFF8000`) *(unverified: from memory)*.
   Used for `src/sys/m68k/boards/model/firebee.lisp`.
+
+### ISA ABI references (`src/isa/*/abi.lisp`)
+
+- **[A29KABI]** Advanced Micro Devices. *Am29000 Family Calling Convention / MetaWare High C & GCC a29k ABI* *(unverified: from memory)*.
+- **[ALPHACALL]** Digital Equipment Corporation / Compaq. *Calling Standard for Alpha Systems* (Rev. 2.0 / Tru64 UNIX) *(unverified: from memory)*.
+- **[AVR-GCC-ABI]** GNU GCC. *AVR-GCC Calling Convention* (`gcc/config/avr/avr.cc`) *(unverified: from memory)*.
+- **[CC65]** cc65 Project. *cc65 6502 C Compiler Documentation* (calling convention and parameter stack) *(unverified: from memory)*.
+- **[CEVAXABI]** CEVA, Inc. *CEVA-X C Compiler Application Binary Interface* *(unverified: from memory)*.
+- **[CMOC]** Pierre Sarrazin. *CMOC: A 6809-generating Cross-Compiler for a Subset of the C Language* (calling convention) *(unverified: from memory)*.
+- **[CRXABI]** National Semiconductor / GNU GCC. *CompactRISC CRX Application Binary Interface (`crx-elf`)* *(unverified: from memory)*.
+- **[DJGPPABI]** DJ Delorie. *DJGPP 32-bit DOS DPMI / COFF C Calling Convention* *(unverified: from memory)*.
+- **[EZ80-ADL-ABI]** Zilog / CE C Toolchain. *ZDS II eZ80Acclaim! C Compiler & LLVM eZ80 24-bit ADL ABI* *(unverified: from memory)*.
+- **[FR30ABI]** Fujitsu / GNU GCC. *FR30 / FR60 ELF Application Binary Interface (`fr30-elf`)* *(unverified: from memory)*.
+- **[FT32ABI]** FTDI / GNU GCC. *FT32 Application Binary Interface (`ft32-elf`)* *(unverified: from memory)*.
+- **[GCC-IP2K]** GNU GCC. *Ubicom IP2022 (`ip2k`) Backend Calling Convention* (`gcc/config/ip2k/ip2k.h`) *(unverified: from memory)*.
+- **[GCC-IQ2000]** GNU GCC. *Vitesse IQ2000/IQ10 (`iq2000-elf`) Backend ABI* (`gcc/config/iq2000/iq2000.h`) *(unverified: from memory)*.
+- **[GCC6809]** Brian Dominy. *`gcc6809` Motorola 6809 Port* (`-mabi=bx` calling convention) *(unverified: from memory)*.
+- **[HEXABI]** Qualcomm Technologies. *Hexagon Application Binary Interface Specification* (80-N2040-23) *(unverified: from memory)*.
+- **[I386DARWIN]** Apple Inc. *OS X ABI Function Call Guide: IA-32 Function Calling Conventions* *(unverified: from memory)*.
+- **[I4004-UM]** Intel Corporation. *MCS-4 Micro Computer Set Users Manual* (4004 architecture) *(unverified: from memory)*.
+- **[IA16ABI]** GNU GCC `ia16-elf`. *16-bit x86 / MS-DOS Small-Model cdecl Calling Convention* *(unverified: from memory)*.
+- **[IXP-ME-C]** Intel Corporation. *IXP2400/IXP2800 Network Processor Microengine C Compiler Language Support Reference Manual* *(unverified: from memory)*.
+- **[LAABI]** Loongson Technology. *ELF psABI Specification for the LoongArch Architecture* (v2.x) *(unverified: from memory)*.
+- **[LLVM-MOS-ABI]** LLVM-MOS Project. *LLVM-MOS Calling Convention Documentation* (`llvm-mos.org`) *(unverified: from memory)*.
+- **[MC6800-PM]** Motorola, Inc. *M6800 Microprocessor Programming Reference Manual* *(unverified: from memory)*.
+- **[MCS48-UM]** Intel Corporation. *MCS-48 Family of Single Chip Microcomputers User's Manual* (8048/8049) *(unverified: from memory)*.
+- **[MIPSN32]** Silicon Graphics. *MIPSpro N32 ABI Handbook* (007-2816-004, N32 and N64 calling conventions) *(unverified: from memory)*.
+- **[MSARMABI]** Microsoft Corporation. *Overview of ARM32 ABI Conventions* (Windows on ARM) *(unverified: from memory)*.
+- **[MSARM64ABI]** Microsoft Corporation. *Overview of ARM64 ABI Conventions* (Windows on ARM64) *(unverified: from memory)*.
+- **[MSP430-EABI]** Texas Instruments. *MSP430 Embedded Application Binary Interface* (SLAA534) *(unverified: from memory)*.
+- **[MSX86ABI]** Microsoft Corporation. *x86 Calling Conventions (cdecl/stdcall, Win32)* *(unverified: from memory)*.
+- **[PDP11ABI]** Bell Labs / GNU GCC. *Unix V7 / 2.11BSD / GCC `pdp11` C Calling Convention* *(unverified: from memory)*.
+- **[PPCDARWIN]** Apple Inc. *Mac OS X ABI Function Call Guide: 32-bit and 64-bit PowerPC Function Calling Conventions* *(unverified: from memory)*.
+- **[PPCSVR4]** Sun Microsystems / IBM. *System V Application Binary Interface: PowerPC Processor Supplement* (SVR4) *(unverified: from memory)*.
+- **[PRUABI]** Texas Instruments. *PRU Optimizing C/C++ Compiler User's Guide* (SPRUHV7) / GCC `pru-elf` ABI *(unverified: from memory)*.
+- **[RXABI]** Renesas Electronics. *RX Family C/C++ Compiler ABI Specification* / GCC `rx-elf` *(unverified: from memory)*.
+- **[S2650-UM]** Signetics Corporation. *2650 Microprocessor Manual* *(unverified: from memory)*.
+- **[S390ABI]** IBM / Linux Foundation. *ESA/390 ELF Application Binary Interface Supplement* *(unverified: from memory)*.
+- **[S390XABI]** IBM / Linux Foundation. *zSeries ELF Application Binary Interface Supplement* (s390x) *(unverified: from memory)*.
+- **[SCOREABI]** Sunplus Technology. *S+core Application Binary Interface* / GCC `score-elf` *(unverified: from memory)*.
+- **[SDCC]** Small Device C Compiler Project. *SDCC User Guide* (`__sdcccall(1)` / `__sdcccall(0)` for Z80, eZ80, SM83, STM8, PIC14) *(unverified: from memory)*.
+- **[SH2ASM]** Renesas Electronics. *SH-2A, SH2A-FPU Software Manual* *(unverified: from memory)*.
+- **[SPARC64ABI]** SPARC International. *SPARC Compliance Definition 2.4.1* (64-bit SPARC V9 psABI) *(unverified: from memory)*.
+- **[SPC700-UM]** Sony / Nintendo. *SPC700 / S-SMP Audio Processor Reference* *(unverified: from memory)*.
+- **[TCEABI]** Infineon Technologies. *TriCore EABI (Embedded Application Binary Interface)* *(unverified: from memory)*.
+- **[TIC6X-EABI]** Texas Instruments. *The C6000 Embedded Application Binary Interface Application Report* (SPRAB89) *(unverified: from memory)*.
+- **[TILEABI]** Tilera Corporation. *TILE-Gx / TILEPro Application Binary Interface* *(unverified: from memory)*.
+- **[TMS9900GCC]** GNU GCC `tms9900`. *TMS9900 Port Workspace Calling Convention* *(unverified: from memory)*.
+- **[UCOM4-UM]** NEC Electronics. *uCOM-43/44/45 Single-Chip Microcomputer User's Manual* *(unverified: from memory)*.
+- **[V810ABI]** NEC Electronics. *V810 C Compiler / GCC Calling Convention* *(unverified: from memory)*.
+- **[V850ABI]** NEC / Renesas Electronics. *V850 Embedded Application Binary Interface* / GCC `v850-elf` *(unverified: from memory)*.
+- **[VAXABI]** Digital Equipment Corporation. *VAX Procedure Calling and Condition Handling Standard* (4BSD / NetBSD ELF) *(unverified: from memory)*.
+- **[WASMCABI]** WebAssembly Tool Conventions. *Basic C ABI* (`WebAssembly/tool-conventions`, `BasicCABI.md`: `wasm32` ILP32 and `wasm64` LP64) *(unverified: from memory)*.
+- **[XC8-UG]** Microchip Technology. *MPLAB XC8 C Compiler User's Guide* (DS50002737) *(unverified: from memory)*.
+- **[XSTORMY16ABI]** Sanyo / Red Hat. *Xstormy16 GCC Application Binary Interface* *(unverified: from memory)*.
+- **[XTENSAABI]** Cadence Tensilica. *Xtensa System Software Reference Manual: Windowed and Call0 ABIs* *(unverified: from memory)*.
+- **[Z88DK]** z88dk Project. *z88dk C Development Kit (`sccz80` calling convention)* *(unverified: from memory)*.
+- **[ZOSLINK]** IBM. *z/OS Language Environment Vendor Interfaces: XPLINK-64 Linkage Conventions* *(unverified: from memory)*.

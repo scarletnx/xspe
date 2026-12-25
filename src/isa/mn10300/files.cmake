@@ -27,6 +27,7 @@ function(xspe_mn10300_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_mn10300_files(xspe_mn10300_model_files ${XSPE_MN10300_MODEL})

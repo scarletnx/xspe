@@ -14,7 +14,7 @@ function(xspe_xstormy16_files var model)
     set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model/${model}.lisp ${d}/state.lisp ${d}/defst.lisp
         ${d}/alu.lisp ${d}/ldst.lisp ${d}/flow.lisp ${d}/exec.lisp ${d}/asm.lisp PARENT_SCOPE)
     set(${var} ${d}/package.lisp ${d}/model/${model}.lisp ${d}/state.lisp ${d}/defst.lisp
-        ${d}/alu.lisp ${d}/ldst.lisp ${d}/flow.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/cost.lisp PARENT_SCOPE)
+        ${d}/alu.lisp ${d}/ldst.lisp ${d}/flow.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/cost.lisp ${d}/abi.lisp PARENT_SCOPE)
 endfunction()
 xspe_xstormy16_files(xspe_xstormy16_model_files ${XSPE_XSTORMY16_MODEL})
 list(APPEND XSPE_LISP ${xspe_xstormy16_model_files})

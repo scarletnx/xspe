@@ -171,6 +171,69 @@
        (setq *abis* (acons ',name ',plist (remove ',name *abis* :key #'car)))
        ',name))
 
+  (defun abi-auto-assign (isa &key sp fp link)
+    "derive (:sp :fp :fp-optional :link :args :results :callee-saved) automatically from ISA's DEFABI-ISA GPR list"
+    (let* ((entry (cdr (assoc isa *abi-isas* :test (lambda (a b) (string= (symbol-name a) (symbol-name b))))))
+           (gprs (getf entry :gprs))
+           (n (length gprs)))
+      (cond
+        ((= n 0)
+         (list :sp nil :fp nil :fp-optional nil :link (or link :stack)
+               :args '(:int ()) :results '(:int ()) :callee-saved nil))
+        ((<= n 3)
+         (let* ((sp-reg (or sp (find-if (lambda (r) (or (string-equal r "SP") (string-equal r "S"))) gprs)))
+                (avail (remove sp-reg gprs :test #'string-equal))
+                (r0 (first avail)))
+           (list :sp sp-reg :fp fp :fp-optional (if fp t nil) :link (or link :stack)
+                 :args (list :int (if r0 (list r0) nil))
+                 :results (list :int (if r0 (list r0) nil))
+                 :callee-saved nil)))
+        ((<= n 7)
+         (let* ((sp-reg (or sp (find-if (lambda (r) (or (string-equal r "SP") (string-equal r "S"))) gprs)))
+                (avail (remove sp-reg gprs :test #'string-equal))
+                (na (length avail))
+                (narg (max 1 (min 2 (floor na 2))))
+                (args (subseq avail 0 narg))
+                (rest (subseq avail narg))
+                (ncal (floor (length rest) 2))
+                (saved (subseq rest (- (length rest) ncal))))
+           (list :sp sp-reg :fp fp :fp-optional (if fp t nil) :link (or link :stack)
+                 :args (list :int args)
+                 :results (list :int (subseq args 0 (min 2 (length args))))
+                 :callee-saved saved)))
+        (t
+         (let* ((zero (find-if (lambda (r) (or (string-equal r "ZERO") (string-equal r "ZR"))) gprs))
+                (pool (remove zero gprs :test #'string-equal))
+                (sp-reg (or sp (find-if (lambda (r) (string-equal r "SP")) pool) (car (last pool))))
+                (pool (remove sp-reg pool :test #'string-equal))
+                (link-reg (or link (find-if (lambda (r) (or (string-equal r "LR") (string-equal r "RA"))) pool) :stack))
+                (pool (if (stringp link-reg) (remove link-reg pool :test #'string-equal) pool))
+                (fp-reg (or fp (find-if (lambda (r) (or (string-equal r "FP") (string-equal r "BP"))) pool) (car (last pool))))
+                (pool (remove fp-reg pool :test #'string-equal))
+                (na (length pool))
+                (narg (max 1 (min 6 (floor na 2))))
+                (args (subseq pool 0 narg))
+                (rest (subseq pool narg))
+                (ncal (floor (length rest) 2))
+                (saved (subseq rest (- (length rest) ncal))))
+           (list :sp sp-reg :fp fp-reg :fp-optional t :link link-reg
+                 :args (list :int args)
+                 :results (list :int (subseq args 0 (min 2 (length args))))
+                 :callee-saved saved))))))
+
+  (defmacro defabi-auto (name &key isa word-bits align ref c-model (unwind :flag) host (grows :down) sp fp link)
+    "automatically assign a calling convention ABI for an ISA with no standard ABI (e.g. subleq, bf, minimal ISAs)"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (let* ((derived (abi-auto-assign ',isa :sp ',sp :fp ',fp :link ',link))
+              (plist (append (list :isa ',isa :auto t :ref ,(or ref "automatic assignment (no published ABI)")
+                                   :unwind ',unwind :word-bits ,word-bits :grows ',grows
+                                   :align ,(or align `(max 1 (ash (+ ,word-bits 7) -3)))
+                                   :red-zone 0 :reserved nil :c-model ',c-model :object-model nil)
+                             ,(when host `(list :host ',host))
+                             derived)))
+         (setq *abis* (acons ',name plist (remove ',name *abis* :key #'car)))
+         ',name)))
+
   (defvar *tlses* nil "((name . plist) ...): DEFTLS's")
 
   (defmacro deftls (name &rest plist)
@@ -326,20 +389,22 @@
     (getf (abi-object-model name variant) key))
 
   (defun abi-c-model (name)
-    "the C data model of ABI NAME as a plist (:short :int :long :llong :ptr :ldouble :max-align :char-signed),
+    "the C data model of ABI NAME as a plist (:short :int :long :llong :ptr :ldouble :max-align :char-signed :char-bits),
      derived from :word-bits, :align and :c-model"
     (let* ((wb (abi name :word-bits))
            (cm (abi name :c-model))
-           (ptr (if wb (ash wb -3) 0)))
+           (cb (or (getf cm :char-bits) 8))
+           (ptr (or (getf cm :ptr) (if wb (max 1 (ceiling wb cb)) 0))))
       (when (and wb (> ptr 0))
-        (list :short 2
-              :int 4
-              :long (or (getf cm :long) ptr)
-              :llong 8
+        (list :short (or (getf cm :short) (if (<= cb 8) 2 1))
+              :int (or (getf cm :int) (if (and (<= wb 16) (<= cb 8)) 2 (if (<= cb 8) 4 1)))
+              :long (or (getf cm :long) (max ptr (if (<= cb 8) 4 1)))
+              :llong (or (getf cm :llong) (if (<= cb 8) 8 (max 1 (ceiling 64 cb))))
               :ptr ptr
-              :ldouble (or (getf cm :ldouble) (if (= wb 64) 16 8))
+              :ldouble (or (getf cm :ldouble) (if (<= cb 8) (if (= wb 64) 16 8) (max 1 (ceiling 64 cb))))
               :max-align (or (getf cm :max-align) (abi name :align) ptr)
-              :char-signed (if (getf cm :char-signed) 1 0)))))
+              :char-signed (if (getf cm :char-signed) 1 0)
+              :char-bits cb))))
 
   (defun abi-of-build ()
     "the guest ABI the build's machine names (its machine.cmake's XSPE_MACHINE_ABI), none when it names none"

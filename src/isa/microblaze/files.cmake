@@ -36,7 +36,8 @@ function(xspe_microblaze_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
-        ${d}/cost.lisp)
+        ${d}/cost.lisp
+        ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_microblaze_files(xspe_mb_model_files ${XSPE_MICROBLAZE_MODEL} "${XSPE_MICROBLAZE_BUS}")

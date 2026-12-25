@@ -27,6 +27,7 @@ function(xspe_c6x_files var models)
         ${d}/asm.lisp
         ${d}/enc.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 

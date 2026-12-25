@@ -3,4 +3,5 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 set(XSPE_ISEL_FAMILY_agc acc)
 list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/package.lisp ${CMAKE_CURRENT_LIST_DIR}/state.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sem.lisp ${CMAKE_CURRENT_LIST_DIR}/exec.lisp ${CMAKE_CURRENT_LIST_DIR}/asm.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/sem.lisp ${CMAKE_CURRENT_LIST_DIR}/exec.lisp ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)

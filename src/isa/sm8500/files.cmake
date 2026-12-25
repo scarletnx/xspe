@@ -13,5 +13,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/alu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sys.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/asm.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)
 list(REMOVE_DUPLICATES XSPE_LISP)

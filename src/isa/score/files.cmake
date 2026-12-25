@@ -35,7 +35,8 @@ function(xspe_score_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
-        ${d}/cost.lisp)
+        ${d}/cost.lisp
+        ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_score_files(xspe_score_model_files ${XSPE_SCORE_MODEL} "${XSPE_SCORE_BUS}")

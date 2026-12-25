@@ -33,7 +33,8 @@ function(xspe_lm32_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
-        ${d}/cost.lisp)
+        ${d}/cost.lisp
+        ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_lm32_files(xspe_lm32_model_files ${XSPE_LM32_MODEL} "${XSPE_LM32_BUS}")

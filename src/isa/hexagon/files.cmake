@@ -20,7 +20,7 @@ function(xspe_hexagon_files var models)
     endif()
     list(APPEND l ${d}/csem.lisp ${d}/macros.lisp ${d}/ctrl.lisp ${d}/sys.lisp ${d}/fp.lisp ${d}/hvx.lisp ${d}/hvxfp.lisp ${d}/qfloat.lisp ${d}/vtcm.lisp ${d}/defhex.lisp
         ${d}/gen/tables.lisp ${d}/gen/insns.lisp ${d}/gen/hvx.lisp ${d}/packet.lisp ${d}/asm.lisp
-        ${d}/cost.lisp ${d}/kmd.lisp)
+        ${d}/cost.lisp ${d}/abi.lisp ${d}/kmd.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_hexagon_files(xspe_hexagon_l "${XSPE_HEXAGON_MODELS}" "${XSPE_HEXAGON_BUS}")

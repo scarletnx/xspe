@@ -40,6 +40,7 @@ function(xspe_rv64_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_rv64_files(xspe_rv64_model_files ${XSPE_RV64_MODEL})

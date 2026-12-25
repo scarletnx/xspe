@@ -28,6 +28,7 @@ function(xspe_m32r_files var model)
         ${d}/enc.lisp
         ${d}/asm.lisp
         ${d}/cost.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 xspe_m32r_files(xspe_m32r_model_files ${XSPE_M32R_MODEL})

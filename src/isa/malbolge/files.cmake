@@ -9,7 +9,7 @@ function(xspe_malbolge_files var models)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files malbolge ${d} "${models}")
     set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/table.lisp ${d}/trit.lisp
-        ${d}/state.lisp ${d}/sem.lisp ${d}/exec.lisp ${d}/asm.lisp PARENT_SCOPE)
+        ${d}/state.lisp ${d}/sem.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/abi.lisp PARENT_SCOPE)
 endfunction()
 xspe_malbolge_files(xspe_malbolge_l "${XSPE_MALBOLGE_MODELS}")
 list(APPEND XSPE_LISP ${xspe_malbolge_l})

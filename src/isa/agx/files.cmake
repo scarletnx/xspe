@@ -24,4 +24,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cdm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dev.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/drm.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/drm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)

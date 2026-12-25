@@ -11,4 +11,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/flow.lisp
     ${CMAKE_CURRENT_LIST_DIR}/object.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/asm.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)

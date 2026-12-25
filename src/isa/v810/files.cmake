@@ -35,7 +35,8 @@ function(xspe_v810_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp
-        ${d}/cost.lisp)
+        ${d}/cost.lisp
+        ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_v810_files(xspe_v810_model_files ${XSPE_V810_MODEL} "${XSPE_V810_BUS}")

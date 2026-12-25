@@ -17,6 +17,7 @@ function(xspe_ixp_files var model)
         ${d}/model/${model}.lisp
         ${d}/state.lisp
         ${d}/sem.lisp
+        ${d}/abi.lisp
         PARENT_SCOPE)
 endfunction()
 

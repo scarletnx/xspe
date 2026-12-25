@@ -126,6 +126,7 @@ foreach(_m ${xspe_nvsass_models})
             ${CMAKE_CURRENT_LIST_DIR}/sasssch.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-emit.lisp
             ${CMAKE_CURRENT_LIST_DIR}/sassseq.lisp)
     endif()
+    list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)
     set(XSPE_NVSASS_${_M} ${_files})
 endforeach()
 
