@@ -59,6 +59,10 @@ set(XSPE_MACHINE_SW_RASTER ON)
 # KGSL, whose presenter is the CPU's with a copy by its 2D engine (cmake/gpudefault.cmake), first
 # under auto where the device has one
 set(XSPE_MACHINE_GPUS vk mtl voodoo sw)
+if(XSPE_GPU_HAS_RASTER)
+    # the RDP on the graphics chip: its rows and pixels as the nodes that the kit's build writes (src/isa/rdp/prim.lisp, rules.lisp)
+    set(XSPE_MACHINE_PIXELS rdp:rdp-row rdp:rdp-pixel)
+endif()
 # the RDP's pixel, its rules as loops over a line (src/isa/rdp/line.lisp)
 set(XSPE_MACHINE_LOOPS rdp:rdp-loops:src/isa/rdp/loops.lisp)
 # the binary only: the picture shown through the presenter, the entry

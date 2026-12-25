@@ -11,4 +11,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/cmd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/geom.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/rules.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/rules.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/prim.lisp)
