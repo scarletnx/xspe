@@ -381,8 +381,11 @@
    the GCM functions that wait for the RSX call it themselves."
   (if (= *gcm-control* 0)
       +rsx-idle+
-      (let ((flips (rsx-flips *gcm-rsx*)) (before (rsx-status *gcm-rsx*)))
+      (let ((flips (rsx-flips *gcm-rsx*)) (before (rsx-status *gcm-rsx*)) (cmds (rsx-commands *gcm-rsx*)))
         (rsx-run *gcm-rsx* gcm-service-budget)
+        (when (= (rsx-commands *gcm-rsx*) cmds)
+          (setf (rsx-report-addr *gcm-rsx*) 0)
+          (rsx-event *gcm-rsx* +rsx-event-report-sync+))
         (when (and (= (rsx-status *gcm-rsx*) +rsx-error+) (/= before +rsx-error+))
           (lib:say 0 "rsx: the command at GET cannot run, and nothing after it does: no such command, a GET that is not "
                    "mapped, or a label whose memory was never named (method 0060h or 01A4h names it). A console may hang here")
@@ -739,27 +742,35 @@
   (:returns u32)
   (gcm-report-address index cell_gcm_location_local))
 
+(defun gcm-sync-report-at (addr)
+  "resolve any pending GPU ZPASS report at ADDR before the PPU reads it"
+  (declare (type (unsigned-byte 32) addr))
+  (unless (= addr 0)
+    (setf (rsx-report-addr *gcm-rsx*) addr)
+    (rsx-event *gcm-rsx* +rsx-event-report-sync+))
+  addr)
+
 (defhle "cellGcmSys" "cellGcmGetReportDataLocation" ((index u32) (location u32))
   (:returns u32)
   (gcm-service)
-  (mem-read 32 (+ (gcm-report-address index location) 8)))
+  (mem-read 32 (+ (gcm-sync-report-at (gcm-report-address index location)) 8)))
 
 (defhle "cellGcmSys" "cellGcmGetReport" ((type u32) (index u32))
   (:returns u32)
   (gcm-service)
   (if (or (< type 1) (> type 5))
       #xFFFFFFFF
-      (mem-read 32 (+ (gcm-report-address index cell_gcm_location_local) 8))))
+      (mem-read 32 (+ (gcm-sync-report-at (gcm-report-address index cell_gcm_location_local)) 8))))
 
 (defhle "cellGcmSys" "cellGcmGetTimeStamp" ((index u32))
   (:returns u64)
   (gcm-service)
-  (mem-read 64 (gcm-report-address index cell_gcm_location_local)))
+  (mem-read 64 (gcm-sync-report-at (gcm-report-address index cell_gcm_location_local))))
 
 (defhle "cellGcmSys" "cellGcmGetTimeStampLocation" ((index u32) (location u32))
   (:returns u64)
   (gcm-service)
-  (mem-read 64 (gcm-report-address index location)))
+  (mem-read 64 (gcm-sync-report-at (gcm-report-address index location))))
 
 ;;; ---- the IO map ----------------------------------------------------------------------------------
 

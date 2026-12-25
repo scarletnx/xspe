@@ -218,6 +218,7 @@
         ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
         (t 0)))
 
+(declaim (notinline present-pair-reset))
 (defun present-open (width height mode)
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
    (2), or whichever the platform has (0) -> 0, or a negative error; MODE's
@@ -265,6 +266,7 @@
     (present-pick-formats)
     (present-vk-sync-plan)
     (present-gpu-open p)
+    (present-pair-reset)
     0))
 
 ;;; BY HAND (docs/plan.md, "Presenters"): the profiling macros. Wanted: one set in src/core/gfx/common.lisp.
@@ -339,6 +341,7 @@
       (when (= (pr-in-flight p) 2)
         (present-destroy-retired p))
       (present-gpu-close p)
+      (present-pair-reset)
       (host-vk-destroy-shader-module (pr-device p) (pr-vs p) 0)
       (host-vk-destroy-shader-module (pr-device p) (pr-fs p) 0)
       (dotimes (i 9)
@@ -375,10 +378,14 @@
 ;;; A GPU whose own objects the presenter keeps (the RSX's textures and
 ;;; translated programs, src/isel/rsxvk*.lisp) defines these again.
 
-(declaim (notinline present-gpu-open present-gpu-close present-vk-sync-plan))
+(declaim (notinline present-gpu-open present-gpu-close present-pair-reset present-vk-sync-plan))
 
 (defun present-vk-sync-plan ()
   "sync :vk-pages buffer-plan classes and apply present/dump plan choices (defined in raster.lisp)"
+  nil)
+
+(defun present-pair-reset ()
+  "reset per-machine presenter bridge state on presenter open/close (overridden by machine pairs)"
   nil)
 
 (defun present-gpu-open (p)

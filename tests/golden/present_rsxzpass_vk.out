@@ -1,0 +1,15 @@
+rsx-draws 8
+vk-draws 8
+skipped 0
+report 0 val 64 pad 0
+report 1 val 0 pad 0
+report 2 val 32 pad 0
+report 3 val 96 pad 0
+report 4 val 0 pad 0
+report 5 val 0 pad 0
+report 6 val 64 pad 0
+monotonic 1
+nv0039-copy-ok 1
+clear/skipped-cond (4,4) 204080FF
+occluder (16,16) FF0000FF
+passed-cond (28,28) 00FF00FF

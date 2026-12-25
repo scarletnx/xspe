@@ -14,7 +14,7 @@
     #:pr-open #:pr-frames #:pr-width #:pr-height #:pr-refusal
     #:texrefusal-count #:texrefusal-said
     #:pr-device #:pr-root-sig
-    #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
+    #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads #:pr-zpass-count
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
@@ -39,7 +39,9 @@
     #:pr-pipeline #:pr-upload #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height
     ;; presenter lifecycle & run-layer interface
     #:present-open #:present-close #:present-poll #:present-video-mode #:present-fit-rect #:present-shot
-    #:present-gpu-open #:present-gpu-close
+    #:present-gpu-open #:present-gpu-close #:present-pair-reset
+    #:present-gpu-wait #:present-query-clear #:present-query-room
+    #:present-query-mark #:present-query-mark-read #:present-query-marks-reset
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     ;; frame, target, state & drawing API (for Direct3D 12 & dx12gfx)
     #:dx12gfx #:make-dx12gfx #:*dx12gfx* #:dgx-gfx #:dgx-color-img #:dgx-depth-img

@@ -257,6 +257,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/reuse.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_reusegpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/reusegpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_reusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # RSX ZPASS occlusion queries + NV0039 report copy + SET_RENDER_ENABLE on Vulkan (#5256)
+    add_test(NAME present_rsxzpass_vk
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rsxzpass_vk.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_lisp_pinned};${present_t}/rsxzpass.lisp;${present_t}/rsxzpass_vk.lisp"
+            -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rsxzpass_vk.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxzpassvk -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_rsxzpass_vk PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # a target and the memory under it, the newer sampled: the pixels (rttreuse.lisp)
     add_test(NAME present_rttreusegpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rttreusegpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -1272,6 +1280,7 @@ xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/p
 if(present_rsx)
     xspe_eval_test(present_rsx_xfer_sw ${present_sw_lisp} ${present_t}/rsxxfer.lisp ${present_t}/rsxxfer_sw.lisp)
     xspe_eval_test(present_rsx_xfer_vk ${present_lisp_pinned} ${present_t}/rsxxfer.lisp ${present_t}/rsxxfer_vk.lisp)
+    xspe_eval_test(present_rsxzpass_sw ${present_sw_lisp} ${present_t}/rsxzpass.lisp ${present_t}/rsxzpass_sw.lisp)
 endif()
 # an indexed draw's vertices: each one through the vertex program once, however often it is named (no GPU needed)
 xspe_eval_test(present_sw_vertex ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp

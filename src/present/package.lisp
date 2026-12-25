@@ -11,7 +11,7 @@
     #:present-note-depth-clip-control #:*present-depth-clip-control-dropped* #:*present-depth-clip-control-said*
     #:texrefusal-count #:texrefusal-said
     #:present-sampler-key #:present-surface-vk-format
-    #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-target-forget
+    #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-pair-reset #:present-target-forget
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
     #:present-read-rect #:present-read-rect-enqueue #:present-read-flush-wait
     #:present-read-depth-stencil-rect #:present-read-image-wait
@@ -73,6 +73,7 @@
     #:present-tex-format #:present-target-surface-format #:present-format-float-p #:present-format-d24s8-p
     #:present-format-d32fs8-p #:present-tex-host-bytes #:present-tex-host-transform #:present-readback-get
     #:present-unpack-color #:present-gpu-wait #:present-query-count #:present-query-clear #:present-query-room
+    #:present-query-mark #:present-query-mark-read #:present-query-marks-reset
     #:present-format-numeric-kind #:present-format-srgb-p #:present-vertex-format #:present-surface-format
     #:present-tex-image-bytes #:present-tex-image-transform #:present-tex-decode-format #:present-tex-decode-bytes
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
@@ -220,6 +221,7 @@
     #:host-vkp-hash-later #:host-vkp-hashes #:host-vkp-hash-take #:host-vkp-bind-programs #:host-vkp-bind-gcn
     #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-bind-vertex-buffer
     #:host-vkp-query-begin #:host-vkp-query-end #:host-vkp-query-room #:host-vkp-query-clear #:host-vkp-query-read
+    #:host-vkp-query-mark #:host-vkp-query-mark-read #:host-vkp-query-marks-reset
     #:host-vkp-so-buf-make #:host-vkp-so-buf-free #:host-vkp-so-bind #:host-vkp-so-barrier
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*
     #:host-vkp-raster-open #:host-vkp-recs-open #:host-vkp-recs-put32 #:host-vkp-recs-put-span #:host-vkp-raster-pipeline

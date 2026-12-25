@@ -46,6 +46,7 @@
   (shader-count 0 :type u32)
   (shader-next 0 :type u32)
   (picture-put-idx 0 :type u32)
+  (zpass-count 0 :type u1)
   ;; per-command-list dynamic-state cache for redundant D3D12 emit elision
   (dyn-valid 0 :type u1)
   (dyn-vp-valid 0 :type u1)
