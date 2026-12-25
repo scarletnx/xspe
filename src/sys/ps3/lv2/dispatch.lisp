@@ -354,6 +354,7 @@
         *process-sdk-version* #xFFFFFFFF
         *process-authid* 0
         *process-ctrl-flags* 0
+        *lv2-said* 0
         *gcm-system-mode* 0)
   (setf (arena-count *user-arena*) (ash (build-line-size ps3 user) -16))
   (arena-reset *user-arena*)
@@ -412,6 +413,7 @@
   (jpgdec-reset)
   (userinfo-reset)
   (mediaext-reset)
+  (rtc-reset)
   (vsh-reset))
 
 ;; the PPU's opcode-1 trap (isa.ppc:hle-trap) lands here

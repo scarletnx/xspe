@@ -75,6 +75,8 @@
 (defparameter *fs-keep-lock* 0)
 (defparameter *fs-waiters* 0)
 (defconstant fs-disc-handle #x7FFFFFFF)
+(declaim (type (unsigned-byte 8) *fs-said*))
+(defparameter *fs-said* 0)
 
 (defun fs-wait-world-stop ()
   "Park under sched_lock while sched-stop-world is active, restoring *THR-CURRENT* on wake."
@@ -323,7 +325,7 @@
   nil)
 
 (defun fs-reset ()
-  (setq *fs-path-norm* 0 *np-klic-count* 0 *edat-scratch* 0
+  (setq *fs-path-norm* 0 *np-klic-count* 0 *edat-scratch* 0 *fs-said* 0
         *fs-disc-busy* 0 *fs-write-busy* 0 *fs-keep-lock* 0 *fs-waiters* 0)
   (fs-aio-reset)
   (fs-mnt-seed)
@@ -1050,6 +1052,9 @@
 ;; Modules/cellFs.cpp, [CHONKYPS3], facts only).
 (deflv2 800 "sys_fs_test" ((arg1 u32) (arg2 u32) (arg3 u32) (arg4 u32) (buf u32) (buf-size u32))
   (cond ((= arg1 6)
+         (unless (logbitp 0 *fs-said*)
+           (setq *fs-said* (logior *fs-said* 1))
+           (lib:say 0 "lv2: sys_fs_test(6): returns empty path string (answered CELL_OK)"))
          (when (and (/= buf 0) (> buf-size 0)) (mem-write 8 buf 0))
          cell_ok)
         (t cell_enotsup)))
@@ -1069,7 +1074,10 @@
 (deflv2 836 "sys_fs_newfs" ((dev-name u32) (fs-type u32) (arg3 u32) (arg4 u32))
   (cond ((not (process-root-p)) cell_enosys)
         ((or (= dev-name 0) (= fs-type 0)) cell_efault)
-        (t cell_ok)))
+        (t (unless (logbitp 1 *fs-said*)
+             (setq *fs-said* (logior *fs-said* 2))
+             (lib:say 0 "lv2: sys_fs_newfs: host filesystem is not formatted (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 843 "sys_fs_get_fs_info_size" ((len u32))
   (if (= len 0) cell_efault (progn (mem-write 64 len 0) cell_ok)))
@@ -1081,8 +1089,8 @@
   (cond ((< (fs-host fd) 0) cell_ebadf)
         ((= out 0) cell_efault)
         ((or (= size 0) (/= (mod size #x10000) 0)) cell_einval)
-        (t (let ((a (arena-alloc *user-arena* size #x10000)))
-             (if (= a 0) cell_enomem (progn (mem-write 32 out a) cell_ok))))))
+        ((or (> size #xFFFFFFFF) (> size (user-memory-free))) cell_enomem)
+        (t (user-memory-take size #x10000 0 out))))
 
 (deflv2 846 "sys_fs_mapped_free" ((fd u32) (addr u32))
   (cond ((< (fs-host fd) 0) cell_ebadf)
@@ -1118,7 +1126,8 @@
   (call-hle "sys_fs" "cellFsSdataOpen" cpu path flags fd arg size))
 (defhle "sys_fs" "cellFsSetIoBuffer" ((fd u32) (buf-size u64) (page-type s32) (alloc-type s32) (buf u32))
   (cond ((< (fs-host fd) 0) cell_ebadf)
-        ((and (/= page-type 1) (/= page-type 2)) cell_einval)
+        ;; CELL_FS_IO_BUFFER_PAGE_SIZE_64KB = 2, CELL_FS_IO_BUFFER_PAGE_SIZE_1MB = 4 ([RPCS3] Modules/cellFs.h)
+        ((and (/= page-type 2) (/= page-type 4)) cell_einval)
         (t cell_ok)))
 (defhle "sys_fs" "cellFsSetDefaultContainer" ((cid u32) (total-limit u64))
   (if (and (/= cid #xFFFFFFFF) (= (obj-find cid obj-mcont) obj-max)) cell_esrch cell_ok))
@@ -1139,7 +1148,12 @@
 (defhle "sys_fs" "cellFsChangeFileSizeByFdWithoutAllocation" ((fd u32) (size u64))
   (call-lv2 "sys_fs_ftruncate" cpu fd size))
 (defhle "sys_fs" "cellFsUnregisterL10nCallbacks" () cell_ok)
-(defhle "sys_fs" "cellFsRegisterConversionCallback" ((cb u32)) cell_ok)
+(defhle "sys_fs" "cellFsRegisterConversionCallback" ((cb u32))
+  (declare (ignorable cb))
+  (unless (logbitp 2 *fs-said*)
+    (setq *fs-said* (logior *fs-said* 4))
+    (lib:say 0 "lv2: cellFsRegisterConversionCallback: path conversion callbacks are not invoked (answered CELL_OK)"))
+  cell_ok)
 
 ;;; ---- I/O at an offset ----------------------------------------------------------------------
 ;;;; The file's own position is neither used nor moved: sys_fs_fcntl's 8000000A (read) and 8000000B (write), on a

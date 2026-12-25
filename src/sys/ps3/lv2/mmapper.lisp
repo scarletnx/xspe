@@ -390,7 +390,7 @@
 
 (deflv2 338 "sys_mmapper_get_shared_memory_attribute" ((addr u32) (attr u32))
   (cond ((= attr 0) cell_efault)
-        ((= (mm-area-of addr) mm-area-max) cell_einval)
+        ((or (= (mm-area-of addr) mm-area-max) (mm-range-free-p addr 1)) cell_einval)
         (t (mem-write 64 attr sys_memory_prot_read_write)
            (mem-write 64 (+ attr 8) sys_memory_access_right_any)
            (mem-write 32 (+ attr 16) (mm-area-page (mm-area-of addr)))

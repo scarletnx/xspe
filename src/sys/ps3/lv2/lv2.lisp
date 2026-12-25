@@ -14,8 +14,10 @@
 (defconstant hle-stop-thread 1)    ; the current PPU thread exited
 (defconstant hle-stop-process 2)   ; the process exited
 
-(declaim (type (unsigned-byte 32) *hle-stop*))
+(declaim (type (unsigned-byte 32) *hle-stop*)
+         (type (unsigned-byte 8) *lv2-said*))
 (defparameter *hle-stop* 0)
+(defparameter *lv2-said* 0)
 
 (defun hle-process-exit (status)
   (declare (type (signed-byte 32) status))
@@ -236,7 +238,11 @@
         (t (guest-fill platform-info 24 0) cell_ok)))
 
 (deflv2 389 "sys_sm_set_fan_policy" ((arg0 u8) (arg1 u8) (arg2 u8))
-  (if (not (process-root-p)) cell_enosys cell_ok))
+  (cond ((not (process-root-p)) cell_enosys)
+        (t (unless (logbitp 0 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 1))
+             (lib:say 0 "lv2: sys_sm_set_fan_policy: fan control hardware is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 394 "sys_sm_request_scversion" ((ver u32))
   (cond ((not (process-root-p)) cell_enosys)
@@ -253,7 +259,10 @@
 
 (deflv2 409 "sys_sm_get_fan_policy" ((id u8) (st u32) (mode u32) (speed u32) (unk u32))
   (cond ((not (process-root-p)) cell_enosys)
-        (t (when (/= st 0) (mem-write 8 st 0))
+        (t (unless (logbitp 1 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 2))
+             (lib:say 0 "lv2: sys_sm_get_fan_policy: returns default fan policy (mode 1, speed 0x40)"))
+           (when (/= st 0) (mem-write 8 st 0))
            (when (/= mode 0) (mem-write 8 mode 1))
            (when (/= speed 0) (mem-write 8 speed #x40))
            (when (/= unk 0) (mem-write 8 unk 0))
@@ -261,11 +270,17 @@
 
 (deflv2 410 "_sys_game_board_storage_read" ((buf u32) (status u32))
   (cond ((or (= buf 0) (= status 0)) cell_efault)
-        (t (guest-fill buf 16 0) (mem-write 8 status 0) cell_ok)))
+        (t (unless (logbitp 2 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 4))
+             (lib:say 0 "lv2: _sys_game_board_storage_read: board storage is not modelled; returns 16 zero bytes"))
+           (guest-fill buf 16 0) (mem-write 8 status 0) cell_ok)))
 
 (deflv2 411 "_sys_game_board_storage_write" ((buf u32) (status u32))
   (cond ((or (= buf 0) (= status 0)) cell_efault)
-        (t (mem-write 8 status 0) cell_ok)))
+        (t (unless (logbitp 3 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 8))
+             (lib:say 0 "lv2: _sys_game_board_storage_write: board storage is not modelled (answered CELL_OK)"))
+           (mem-write 8 status 0) cell_ok)))
 
 (deflv2 412 "_sys_game_get_rtc_status" ((status u32))
   (cond ((= status 0) cell_efault)
@@ -273,12 +288,19 @@
 
 ;; GPIO & FSW stubs ([RPCS3] lv2/sys_gpio.cpp, lv2/lv2.cpp, facts only).
 (deflv2 630 "sys_gpio_set" ((dev-id u64) (mask u64) (value u64))
-  (if (not (process-root-p)) cell_enosys cell_ok))
+  (cond ((not (process-root-p)) cell_enosys)
+        (t (unless (logbitp 4 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 16))
+             (lib:say 0 "lv2: sys_gpio_set: GPIO hardware is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 631 "sys_gpio_get" ((dev-id u64) (value u32))
   (cond ((not (process-root-p)) cell_enosys)
         ((= value 0) cell_efault)
-        (t (mem-write 64 value 0) cell_ok)))
+        (t (unless (logbitp 5 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 32))
+             (lib:say 0 "lv2: sys_gpio_get: GPIO hardware is not modelled; returns 0"))
+           (mem-write 64 value 0) cell_ok)))
 
 (deflv2 633 "sys_fsw_connect_event" ((eq-id u32))
   (if (= (obj-find eq-id obj-equeue) obj-max) cell_esrch cell_ok))

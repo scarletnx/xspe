@@ -1,0 +1,58 @@
+ok cursor color 7-arg copy
+ok cursor color null src
+ok cursor color negative num
+ok audio out device info2
+ok userinfo get stat
+ok userinfo select invokes callback with full 68B stat
+ok userinfo select returns CELL_OK to caller
+ok barrier init
+ok barrier notify full is BUSY
+ok barrier wait ok
+ok rwm unaligned buffer -> ALIGN
+ok rwm 16B-aligned init + 64-bit BE EA
+ok rwm write/read round-trip
+ok queue init + 64-bit BE EA
+ok queue push
+ok queue size null ptr
+ok queue size 2-arg
+ok queue peek
+ok queue pop + size 0
+ok queue clear
+ok audio add 6ch 3-arg
+ok music decode read uninit leaves outputs untouched
+lv2: cellMusicDecodeUtility: XMB music decode is not modelled; callbacks are not invoked
+ok music decode read 5-arg writes 64-bit 0
+ok l10n overlong utf8 rejected
+ok l10n unpaired high surrogate rejected
+ok l10n UTF16stoUTF32s unpaired high -> illegal
+ok l10n surrogate pair UTF16->UTF8
+ok l10n converter utf8->ucs4 valid
+ok l10n_convert 4-byte UTF-8 -> surrogate UTF-16
+ok rtc rfc2822 UTC
+ok rtc rfc2822 -0500
+ok rtc tick add large seconds wraps
+ok fs set io buffer rejects 1
+ok fs set io buffer accepts 64KB (2)
+ok fs set io buffer accepts 1MB (4)
+ok fs mapped allocate >4GiB -> ENOMEM
+ok fs mapped allocate updates user-memory-free
+ok fs mapped free
+ok spu image open by fd preserves SEEK_CUR
+ok pad periph info zeroes 180B
+ok pad filter iir cutoff < 0
+ok pad filter iir cutoff 2
+ok mempool u64 wrap rejected
+ok mempool product overflow rejected
+ok snprintf sign padding
+ok snprintf %.3s precision
+ok sysmodule internal does not collide with public
+ok sysmodule unload internal
+ok boot game info disc
+ok boot game info hdd
+ok np cmp case-insensitive match
+ok np cmp mismatch -> NOT_MATCH
+ok np cmp in order
+ok lwmutex unlock2 empty -> EBUSY
+ok lwmutex trylock after unlock2 -> EBUSY
+ok mmapper attr unmapped -> EINVAL
+[exit 0]

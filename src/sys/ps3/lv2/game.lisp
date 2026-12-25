@@ -154,14 +154,17 @@
 (defparameter *gd-ret-thunk* 0)
 (defparameter *gd-dir-len* 0)
 (defparameter *gd-is-new* 0)
-(declaim (type (unsigned-byte 32) *gd-stage* *gd-ctx* *gd-ret-lr* *gd-ret-thunk* *gd-dir-len* *gd-is-new*))
+(defparameter *game-said* 0)
+(declaim (type (unsigned-byte 32) *gd-stage* *gd-ctx* *gd-ret-lr* *gd-ret-thunk* *gd-dir-len* *gd-is-new*)
+         (type (unsigned-byte 8) *game-said*))
 
 (defun game-reset ()
   (setq *game-sfo* 0 *game-sfo-size* 0 *boot-dir* 0 *boot-dir-len* 0 *game-mode* game-mode-none
         *game-dir* 0 *game-dir-len* 0 *game-exists* 0
         *data-sfo* 0 *cur-sfo* 0 *cur-sfo-size* 0 *syscache-mounted* 0
         *game-can-create* 0 *game-temp* 0 *game-temp-count* 0 *game-init* 0
-        *gd-stage* 0 *gd-ctx* 0 *gd-ret-lr* 0 *gd-ret-thunk* 0 *gd-dir-len* 0 *gd-is-new* 0))
+        *gd-stage* 0 *gd-ctx* 0 *gd-ret-lr* 0 *gd-ret-thunk* 0 *gd-dir-len* 0 *gd-is-new* 0
+        *game-said* 0))
 
 (defun game-use-disc-sfo ()
   (setq *cur-sfo* *game-sfo* *cur-sfo-size* *game-sfo-size*
@@ -417,11 +420,19 @@
 ;; Remaining cellGame & cellGameExec functions ([RPCS3] Modules/cellGame.cpp,
 ;; Modules/cellGameExec.cpp, [CHONKYPS3], facts only).
 (defhle "cellGame" "cellGameDeleteGameData" ((dir-name u32))
-  (if (= dir-name 0) cell_game_error_param cell_ok))
+  (cond ((= dir-name 0) cell_game_error_param)
+        (t (unless (logbitp 0 *game-said*)
+             (setq *game-said* (logior *game-said* 1))
+             (lib:say 0 "lv2: cellGameDeleteGameData: host directory is not removed (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellGame" "cellGameSetParamString" ((id u32) (buf u32) (bufsize u32))
   (declare (ignorable id))
-  (if (or (= buf 0) (= bufsize 0)) cell_game_error_param cell_ok))
+  (cond ((or (= buf 0) (= bufsize 0)) cell_game_error_param)
+        (t (unless (logbitp 1 *game-said*)
+             (setq *game-said* (logior *game-said* 2))
+             (lib:say 0 "lv2: cellGameSetParamString: PARAM.SFO string update is not persisted (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellGame" "cellGameGetLocalWebContentPath" ((content-path u32))
   (if (= content-path 0)
@@ -430,12 +441,20 @@
 
 (defhle "cellGame" "cellGameThemeInstall" ((usrdir-path u32) (file-name u32) (option u32))
   (declare (ignorable option))
-  (if (or (= usrdir-path 0) (= file-name 0)) cell_game_error_param cell_ok))
+  (cond ((or (= usrdir-path 0) (= file-name 0)) cell_game_error_param)
+        (t (unless (logbitp 2 *game-said*)
+             (setq *game-said* (logior *game-said* 4))
+             (lib:say 0 "lv2: cellGameThemeInstall: XMB theme installation is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellGame" "cellGameThemeInstallFromBuffer"
     ((file-size u32) (buf-size u32) (buf u32) (func u32) (option u32))
   (declare (ignorable file-size buf-size func option))
-  (if (= buf 0) cell_game_error_param cell_ok))
+  (cond ((= buf 0) cell_game_error_param)
+        (t (unless (logbitp 3 *game-said*)
+             (setq *game-said* (logior *game-said* 8))
+             (lib:say 0 "lv2: cellGameThemeInstallFromBuffer: XMB theme installation is not modelled; callback not invoked (answered CELL_OK)"))
+           cell_ok)))
 
 ;; cellGameExec: home paths and exit-param state ([RPCS3] Modules/cellGameExec.cpp, facts only).
 (defhle "cellGameExec" "cellGameGetHomePath" ((content-info u32) (usrdir u32))
@@ -454,8 +473,13 @@
   (declare (ignorable size buf flag))
   cell_ok)
 (defhle "cellGameExec" "cellGameGetBootGameInfo" ((type u32) (dir-name u32) (execdata u32))
-  (when (/= type 0) (mem-write 32 type cell_game_gametype_disc))
-  (when (/= dir-name 0) (mem-write 8 dir-name 0))
+  (when (/= type 0)
+    (mem-write 32 type (if (= *boot-dir-len* 0) cell_game_gametype_disc cell_game_gametype_hdd)))
+  (when (/= dir-name 0)
+    (if (= *boot-dir-len* 0)
+        (mem-write 8 dir-name 0)
+        (progn (guest-copy dir-name *boot-dir* *boot-dir-len*)
+               (mem-write 8 (+ dir-name *boot-dir-len*) 0))))
   (when (/= execdata 0) (mem-write 32 execdata 0))
   cell_ok)
 (defhle "cellGameExec" "cellGameGetExitGameInfo" ((size u32) (buf u32))
@@ -466,7 +490,11 @@
   (declare (ignorable list))
   (if (= num 0) cell_game_error_param (progn (mem-write 32 num 0) cell_ok)))
 (defhle "cellGameExec" "cellGameDeleteGame" ((dir-name u32))
-  (if (= dir-name 0) cell_game_error_param cell_ok))
+  (cond ((= dir-name 0) cell_game_error_param)
+        (t (unless (logbitp 4 *game-said*)
+             (setq *game-said* (logior *game-said* 16))
+             (lib:say 0 "lv2: cellGameDeleteGame: host directory is not removed (answered CELL_OK)"))
+           cell_ok)))
 (defhle "cellGameExec" "cellGameExecGame" ((type u32) (dir-name u32) (execdata u32) (option u32))
   (declare (ignorable type dir-name execdata option))
   cell_game_error_notsupported)

@@ -49,15 +49,21 @@
 ;; 1 once the game lets the system's background music play over its own
 ;; sound (cellSysutilEnableBgmPlayback)
 (declaim (type (unsigned-byte 32) *sysutil-bgm-enabled*)
-         (type (simple-array (unsigned-byte 8) (8192)) *sysmod-loaded*))
+         (type (unsigned-byte 8) *sysutil-said*)
+         (type (simple-array (unsigned-byte 8) (8192)) *sysmod-loaded* *sysmod-internal-loaded*))
 (defparameter *sysutil-bgm-enabled* 0)
+(defparameter *sysutil-said* 0)
 ;; 65536-bit bitmap of module IDs loaded via cellSysmoduleLoadModule (all u16 IDs, including 0xF0xx)
 (defparameter *sysmod-loaded* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
+;; separate 65536-bit bitmap for internal module IDs (0x8000xxxx) so they never collide with public IDs
+(defparameter *sysmod-internal-loaded* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun sysutil-reset ()
   (dotimes (i 4) (setf (aref *sysutil-cb-func* i) 0 (aref *sysutil-cb-data* i) 0))
-  (dotimes (i 8192) (setf (aref *sysmod-loaded* i) 0))
-  (setq *sysutil-ev-head* 0 *sysutil-ev-count* 0 *sysutil-bgm-enabled* 0))
+  (dotimes (i 8192)
+    (setf (aref *sysmod-loaded* i) 0
+          (aref *sysmod-internal-loaded* i) 0))
+  (setq *sysutil-ev-head* 0 *sysutil-ev-count* 0 *sysutil-bgm-enabled* 0 *sysutil-said* 0))
 
 ;; the platform's way in: queue an event (e.g. CELL_SYSUTIL_REQUEST_EXITGAME
 ;; when the window closes); -> 1, or 0 when the queue is full
@@ -258,9 +264,21 @@
     (setf (aref *sysmod-loaded* idx) (if (= on 1) (logior cur mask) (logand cur (logxor mask #xFF)))))
   nil)
 
+(defun sysmod-internal-loaded-p (id)
+  (declare (type (unsigned-byte 16) id))
+  (logbitp (logand id 7) (aref *sysmod-internal-loaded* (ash id -3))))
+
+(defun sysmod-internal-set-loaded (id on)
+  (declare (type (unsigned-byte 16) id) (type (unsigned-byte 1) on))
+  (let* ((idx (ash id -3)) (mask (ash 1 (logand id 7))) (cur (aref *sysmod-internal-loaded* idx)))
+    (setf (aref *sysmod-internal-loaded* idx) (if (= on 1) (logior cur mask) (logand cur (logxor mask #xFF)))))
+  nil)
+
 (defhle "cellSysmodule" "cellSysmoduleInitialize" () cell_ok)
 (defhle "cellSysmodule" "cellSysmoduleFinalize" ()
-  (dotimes (i 8192) (setf (aref *sysmod-loaded* i) 0))
+  (dotimes (i 8192)
+    (setf (aref *sysmod-loaded* i) 0
+          (aref *sysmod-internal-loaded* i) 0))
   cell_ok)
 (defhle "cellSysmodule" "cellSysmoduleLoadModule" ((id u16))
   (sysmod-set-loaded id 1)
@@ -274,11 +292,13 @@
 
 ;; Additional cellSysmodule exports ([RPCS3] Modules/cellSysmodule.cpp, [CHONKYPS3], facts only).
 (defhle "cellSysmodule" "cellSysmoduleLoadModuleInternal" ((id u32))
-  (sysmod-set-loaded (ldb (byte 16 0) id) 1)
+  (sysmod-internal-set-loaded (ldb (byte 16 0) id) 1)
   cell_ok)
 (defhle "cellSysmodule" "cellSysmoduleUnloadModuleInternal" ((id u32))
   (let ((k (ldb (byte 16 0) id)))
-    (if (sysmod-loaded-p k) (progn (sysmod-set-loaded k 0) cell_ok) cell_sysmodule_error_unloaded)))
+    (if (sysmod-internal-loaded-p k)
+        (progn (sysmod-internal-set-loaded k 0) cell_ok)
+        cell_sysmodule_error_unloaded)))
 (defhle "cellSysmodule" "cellSysmoduleLoadModuleEx" ((id u16) (flag u32) (opt u32))
   (declare (ignorable flag opt))
   (sysmod-set-loaded id 1)
@@ -290,7 +310,11 @@
   (if (sysmod-loaded-p id) cell_sysmodule_loaded cell_sysmodule_error_unloaded))
 (defhle "cellSysmodule" "cellSysmoduleLoadModuleFile" ((path u32) (opt u32))
   (declare (ignorable opt))
-  (if (= path 0) cell_einval cell_ok))
+  (cond ((= path 0) cell_einval)
+        (t (unless (logbitp 0 *sysutil-said*)
+             (setq *sysutil-said* (logior *sysutil-said* 1))
+             (lib:say 0 "lv2: cellSysmoduleLoadModuleFile: external module file is not loaded (answered CELL_OK)"))
+           cell_ok)))
 (defhle "cellSysmodule" "cellSysmoduleUnloadModuleFile" ((id u32))
   (declare (ignorable id))
   cell_ok)
@@ -299,6 +323,9 @@
   0)
 (defhle "cellSysmodule" "cellSysmoduleFetchImage" ((id u16) (buf u32))
   (declare (ignorable id buf))
+  (unless (logbitp 1 *sysutil-said*)
+    (setq *sysutil-said* (logior *sysutil-said* 2))
+    (lib:say 0 "lv2: cellSysmoduleFetchImage: firmware module image is not copied (answered CELL_OK)"))
   cell_ok)
 (defhle "cellSysmodule" "cellSysmoduleSetMemcontainer" ((cid u32))
   (declare (ignorable cid))

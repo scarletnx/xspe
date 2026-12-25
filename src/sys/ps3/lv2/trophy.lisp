@@ -625,7 +625,7 @@
 (defhle "sceNpTrophy" "sceNpTrophyGetGameDetails" ((context u32) (handle u32) (details u32))
   (call-hle "sceNpTrophy" "sceNpTrophyGetGameInfo" cpu context handle details 0))
 
-(defhle "sceNpTrophy" "sceNpTrophyGetTrophyDetails" ((context u32) (handle u32) (trophy-id u32) (details u32))
+(defhle "sceNpTrophy" "sceNpTrophyGetTrophyDetails" ((context u32) (handle u32) (trophy-id s32) (details u32))
   (call-hle "sceNpTrophy" "sceNpTrophyGetTrophyInfo" cpu context handle trophy-id details 0))
 
 (defhle "sceNpTrophy" "sceNpTrophyGetUserInfo" ((context u32) (handle u32) (info u32))

@@ -295,7 +295,12 @@
   (let ((s (obj-find lwmutex-id obj-lwmutex)))
     (if (= s obj-max)
         cell_esrch
-        (progn (lwmutex-unlock-kernel s) cell_ok))))
+        ;; [RPCS3] lv2/sys_lwmutex.cpp: wakes a waiter with CELL_EBUSY; does not
+        ;; leave a normal signaled token when the sleep queue is empty
+        (let ((w (sched-waiter wait-lwmutex s (aref *obj-proto* s))))
+          (if (< w ppu-thread-max)
+              (progn (sched-wake w cell_ebusy) cell_ok)
+              cell_ebusy)))))
 
 ;;; ---- lwcond -------------------------------------------------------------------------------------
 ;;;; sys_lwcond_t {lwmutex, lwcond_queue} in guest memory; the kernel words:

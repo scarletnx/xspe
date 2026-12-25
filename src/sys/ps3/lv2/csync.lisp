@@ -44,6 +44,13 @@
     (when ok (line-stored ea))
     ok))
 
+(defun csync-cas64 (ea old new)
+  "the 64-bit doubleword at EA is OLD: it becomes NEW -> T; else nothing is written"
+  (declare (type (unsigned-byte 32) ea) (type (unsigned-byte 64) old new))
+  (let ((ok (= (core::line-cas ea (mem-cas 64 ea old new)) 1)))
+    (when ok (line-stored ea))
+    ok))
+
 (defun csync-mutex-error (mutex)
   (declare (type (unsigned-byte 32) mutex))
   (cond ((= mutex 0) cell_sync_error_null_pointer)
@@ -101,14 +108,18 @@
 
 ;;; ---- CellSyncBarrier, CellSyncRwm, CellSyncQueue ---------------------------------
 ;;;; Atomic PPU/SPU synchronization primitives over guest memory ([RPCS3]
-;;;; Modules/cellSync.h, cellSync.cpp, [CHONKYPS3], facts only; exact field
-;;;; packing of CellSyncQueue control word *(unverified)*).
+;;;; Modules/cellSync.h, cellSync.cpp, [CHONKYPS3], facts only).
 ;;;;   CellSyncBarrier (4 bytes, 4-aligned): u16 value (notified), u16 count (total)
-;;;;   CellSyncRwm (16 bytes, 16-aligned):   u16 readers, u16 writers, u32 buffer_size, u32 addr, u32 pad
-;;;;   CellSyncQueue (32 bytes, 32-aligned): u16 pop_ptr, u16 push_ptr, u16 count, u16 rsvd,
-;;;;                                         u32 size, u32 depth, u32 buffer, u32 pad[3]
+;;;;   CellSyncRwm (16 bytes, 16-aligned):   u32 ctrl (u16 readers, u16 writers), u32 size, u64 buffer
+;;;;   CellSyncQueue (32 bytes, 32-aligned): u64 ctrl (u32 x0: 8b pop-lock + 24b next,
+;;;;                                         u32 x4: 8b push-lock + 24b count), u32 size, u32 depth,
+;;;;                                         u64 buffer, u64 reserved
 
-(defconstant cell_sync_error_overflow #x80410109)
+(define-guest-struct cell-sync-rwm
+  (ctrl u32) (size u32) (buffer u64))
+
+(define-guest-struct cell-sync-queue
+  (ctrl u64) (size u32) (depth u32) (buffer u64) (reserved u64))
 
 (defun csync-barrier-error (barrier)
   (declare (type (unsigned-byte 32) barrier))
@@ -123,8 +134,8 @@
           (t (loop (when (csync-cas barrier (mem-read 32 barrier) total-count) (return)))
              cell_ok))))
 
-(defun csync-barrier-notify-step (barrier try-only)
-  (declare (type (unsigned-byte 32) barrier) (type (unsigned-byte 8) try-only))
+(defun csync-barrier-notify-step (barrier)
+  (declare (type (unsigned-byte 32) barrier))
   (let ((e (csync-barrier-error barrier)))
     (when (/= e cell_ok) (return-from csync-barrier-notify-step e))
     (loop
@@ -132,18 +143,17 @@
              (val (ldb (byte 16 16) w))
              (cnt (ldb (byte 16 0) w)))
         (declare (type (unsigned-byte 32) w val cnt))
-        (cond ((>= val cnt)
-               (return (if (/= try-only 0) cell_sync_error_busy cell_sync_error_overflow)))
+        (cond ((>= val cnt) (return cell_sync_error_busy))
               ((csync-cas barrier w (logior (ash (wrap 16 (+ val 1)) 16) cnt))
                (hle-retry-wake barrier)
                (return cell_ok)))))))
 
 (defhle "cellSync" "cellSyncBarrierTryNotify" ((barrier u32))
-  (csync-barrier-notify-step barrier 1))
+  (csync-barrier-notify-step barrier))
 
 (defhle "cellSync" "cellSyncBarrierNotify" ((barrier u32))
-  (let ((r (csync-barrier-notify-step barrier 0)))
-    (if (= r cell_sync_error_overflow) (hle-retry cpu barrier) r)))
+  (let ((r (csync-barrier-notify-step barrier)))
+    (if (= r cell_sync_error_busy) (hle-retry cpu barrier) r)))
 
 (defun csync-barrier-wait-step (barrier)
   (declare (type (unsigned-byte 32) barrier))
@@ -178,12 +188,13 @@
   (let ((e (csync-rwm-error rwm)))
     (cond ((/= e cell_ok) e)
           ((= buffer 0) cell_sync_error_null_pointer)
-          ((or (/= (logand buffer 127) 0) (= buffer-size 0) (/= (logand buffer-size 15) 0) (> buffer-size #x4000))
+          ((/= (logand buffer 15) 0) cell_sync_error_align)
+          ((or (= buffer-size 0) (/= (logand buffer-size 15) 0) (> buffer-size #x4000))
            cell_sync_error_inval)
-          (t (mem-write 32 rwm 0)
-             (mem-write 32 (+ rwm 4) buffer-size)
-             (mem-write 32 (+ rwm 8) buffer)
-             (mem-write 32 (+ rwm 12) 0)
+          (t (guest-fill rwm (guest-sizeof cell-sync-rwm) 0)
+             (guest-set cell-sync-rwm size rwm buffer-size)
+             (guest-set cell-sync-rwm buffer rwm buffer)
+             (loop (when (csync-cas rwm (mem-read 32 rwm) 0) (return)))
              cell_ok))))
 
 (defun csync-rwm-read-try (rwm buffer)
@@ -196,7 +207,8 @@
         (declare (type (unsigned-byte 32) w rd wr))
         (cond ((/= wr 0) (return cell_sync_error_busy))
               ((csync-cas rwm w (logior (ash (wrap 16 (+ rd 1)) 16) wr))
-               (guest-copy buffer (mem-read 32 (+ rwm 8)) (mem-read 32 (+ rwm 4)))
+               (guest-copy buffer (ldb (byte 32 0) (guest-ref cell-sync-rwm buffer rwm))
+                           (guest-ref cell-sync-rwm size rwm))
                (loop
                  (let ((w2 (mem-read 32 rwm)))
                    (when (csync-cas rwm w2 (logior (ash (wrap 16 (- (ldb (byte 16 16) w2) 1)) 16)
@@ -222,7 +234,8 @@
         (declare (type (unsigned-byte 32) w))
         (cond ((/= w 0) (return cell_sync_error_busy))
               ((csync-cas rwm 0 1)
-               (guest-copy (mem-read 32 (+ rwm 8)) buffer (mem-read 32 (+ rwm 4)))
+               (guest-copy (ldb (byte 32 0) (guest-ref cell-sync-rwm buffer rwm)) buffer
+                           (guest-ref cell-sync-rwm size rwm))
                (loop (when (csync-cas rwm (mem-read 32 rwm) 0) (return)))
                (hle-retry-wake rwm)
                (return cell_ok)))))))
@@ -235,6 +248,8 @@
     (if (= r cell_sync_error_busy) (hle-retry cpu rwm) r)))
 
 ;;; ---- CellSyncQueue ---------------------------------------------------------------
+;;;; Control doubleword at +0 (big-endian): high word x0 = (pop_lock:8 << 24) | next:24,
+;;;; low word x4 = (push_lock:8 << 24) | count:24 ([RPCS3] Modules/cellSync.h, cellSync.cpp).
 
 (defun csync-queue-error (queue)
   (declare (type (unsigned-byte 32) queue))
@@ -246,11 +261,14 @@
   (let ((e (csync-queue-error queue)))
     (cond ((/= e cell_ok) e)
           ((= buffer 0) cell_sync_error_null_pointer)
-          ((or (= size 0) (/= (logand size 15) 0) (= depth 0) (> depth #x7FFF)) cell_sync_error_inval)
-          (t (guest-fill queue 32 0)
-             (mem-write 32 (+ queue 8) size)
-             (mem-write 32 (+ queue 12) depth)
-             (mem-write 32 (+ queue 16) buffer)
+          ((/= (logand buffer 15) 0) cell_sync_error_align)
+          ((or (= size 0) (/= (logand size 15) 0) (> size #x4000) (= depth 0) (> depth #x7FFF))
+           cell_sync_error_inval)
+          (t (guest-fill queue (guest-sizeof cell-sync-queue) 0)
+             (guest-set cell-sync-queue size queue size)
+             (guest-set cell-sync-queue depth queue depth)
+             (guest-set cell-sync-queue buffer queue buffer)
+             (loop (when (csync-cas64 queue (mem-read 64 queue) 0) (return)))
              cell_ok))))
 
 (defun csync-queue-push-try (queue ptr)
@@ -258,19 +276,40 @@
   (let ((e (csync-queue-error queue)))
     (when (/= e cell_ok) (return-from csync-queue-push-try e))
     (when (= ptr 0) (return-from csync-queue-push-try cell_sync_error_null_pointer))
-    (let* ((size (mem-read 32 (+ queue 8)))
-           (depth (mem-read 32 (+ queue 12)))
-           (buf (mem-read 32 (+ queue 16)))
-           (pop-p (mem-read 16 queue))
-           (push-p (mem-read 16 (+ queue 2)))
-           (cnt (mem-read 16 (+ queue 4))))
-      (declare (type (unsigned-byte 32) size depth buf pop-p push-p cnt))
-      (cond ((or (= depth 0) (>= cnt depth)) cell_sync_error_busy)
-            (t (guest-copy (wrap 32 (+ buf (* push-p size))) ptr size)
-               (mem-write 16 (+ queue 2) (mod (+ push-p 1) depth))
-               (mem-write 16 (+ queue 4) (+ cnt 1))
-               (hle-retry-wake queue)
-               cell_ok)))))
+    (let* ((size (guest-ref cell-sync-queue size queue))
+           (depth (guest-ref cell-sync-queue depth queue))
+           (buf (ldb (byte 32 0) (guest-ref cell-sync-queue buffer queue)))
+           (pos 0))
+      (declare (type (unsigned-byte 32) size depth buf pos))
+      (when (= depth 0) (return-from csync-queue-push-try cell_sync_error_inval))
+      ;; Phase 1: acquire push lock (bit 24 of low word x4) when count + pop_lock < depth
+      (loop
+        (let* ((ctrl (mem-read 64 queue))
+               (pop-lock (ldb (byte 8 56) ctrl))
+               (next (ldb (byte 24 32) ctrl))
+               (push-lock (ldb (byte 8 24) ctrl))
+               (cnt (ldb (byte 24 0) ctrl)))
+          (declare (type (unsigned-byte 64) ctrl)
+                   (type (unsigned-byte 32) pop-lock next push-lock cnt))
+          (when (or (/= push-lock 0) (>= (+ cnt pop-lock) depth))
+            (return-from csync-queue-push-try cell_sync_error_busy))
+          (let* ((next2 (if (= (+ next 1) depth) 0 (+ next 1)))
+                 (locked (logior (ash pop-lock 56) (ash next2 32) (ash 1 24) cnt)))
+            (declare (type (unsigned-byte 32) next2) (type (unsigned-byte 64) locked))
+            (when (csync-cas64 queue ctrl locked)
+              (setq pos next)
+              (return)))))
+      (guest-copy (wrap 32 (+ buf (wrap 32 (* pos size)))) ptr size)
+      ;; Phase 2: release push lock and increment count atomically
+      (loop
+        (let* ((ctrl (mem-read 64 queue))
+               (x0 (ldb (byte 32 32) ctrl))
+               (cnt (ldb (byte 24 0) ctrl))
+               (done (logior (ash x0 32) (ldb (byte 24 0) (+ cnt 1)))))
+          (declare (type (unsigned-byte 64) ctrl done) (type (unsigned-byte 32) x0 cnt))
+          (when (csync-cas64 queue ctrl done) (return))))
+      (hle-retry-wake queue)
+      cell_ok)))
 
 (defhle "cellSync" "cellSyncQueueTryPush" ((queue u32) (ptr u32))
   (csync-queue-push-try queue ptr))
@@ -284,19 +323,40 @@
   (let ((e (csync-queue-error queue)))
     (when (/= e cell_ok) (return-from csync-queue-pop-try e))
     (when (= ptr 0) (return-from csync-queue-pop-try cell_sync_error_null_pointer))
-    (let* ((size (mem-read 32 (+ queue 8)))
-           (depth (mem-read 32 (+ queue 12)))
-           (buf (mem-read 32 (+ queue 16)))
-           (pop-p (mem-read 16 queue))
-           (cnt (mem-read 16 (+ queue 4))))
-      (declare (type (unsigned-byte 32) size depth buf pop-p cnt))
-      (cond ((or (= depth 0) (= cnt 0)) cell_sync_error_busy)
-            (t (guest-copy ptr (wrap 32 (+ buf (* pop-p size))) size)
-               (when (/= consume 0)
-                 (mem-write 16 queue (mod (+ pop-p 1) depth))
-                 (mem-write 16 (+ queue 4) (- cnt 1))
-                 (hle-retry-wake queue))
-               cell_ok)))))
+    (let* ((size (guest-ref cell-sync-queue size queue))
+           (depth (guest-ref cell-sync-queue depth queue))
+           (buf (ldb (byte 32 0) (guest-ref cell-sync-queue buffer queue)))
+           (pos 0))
+      (declare (type (unsigned-byte 32) size depth buf pos))
+      (when (= depth 0) (return-from csync-queue-pop-try cell_sync_error_inval))
+      ;; Phase 1: acquire pop lock (bit 56 = high byte of x0) when count > 0
+      (loop
+        (let* ((ctrl (mem-read 64 queue))
+               (pop-lock (ldb (byte 8 56) ctrl))
+               (next (ldb (byte 24 32) ctrl))
+               (push-lock (ldb (byte 8 24) ctrl))
+               (cnt (ldb (byte 24 0) ctrl)))
+          (declare (type (unsigned-byte 64) ctrl)
+                   (type (unsigned-byte 32) pop-lock next push-lock cnt))
+          (when (or (/= pop-lock 0) (= cnt 0))
+            (return-from csync-queue-pop-try cell_sync_error_busy))
+          (let* ((cnt2 (if (/= consume 0) (- cnt 1) cnt))
+                 (locked (logior (ash 1 56) (ash next 32) (ash push-lock 24) cnt2)))
+            (declare (type (unsigned-byte 32) cnt2) (type (unsigned-byte 64) locked))
+            (when (csync-cas64 queue ctrl locked)
+              (let ((eff (+ cnt push-lock)))
+                (declare (type (unsigned-byte 32) eff))
+                (setq pos (if (>= next eff) (- next eff) (- (+ next depth) eff))))
+              (return)))))
+      (guest-copy ptr (wrap 32 (+ buf (wrap 32 (* pos size)))) size)
+      ;; Phase 2: release pop lock atomically
+      (loop
+        (let* ((ctrl (mem-read 64 queue))
+               (done (logand ctrl #x00FFFFFFFFFFFFFF)))
+          (declare (type (unsigned-byte 64) ctrl done))
+          (when (csync-cas64 queue ctrl done) (return))))
+      (when (/= consume 0) (hle-retry-wake queue))
+      cell_ok)))
 
 (defhle "cellSync" "cellSyncQueueTryPop" ((queue u32) (ptr u32))
   (csync-queue-pop-try queue ptr 1))
@@ -312,16 +372,23 @@
   (let ((r (csync-queue-pop-try queue ptr 0)))
     (if (= r cell_sync_error_busy) (hle-retry cpu queue) r)))
 
-(defhle "cellSync" "cellSyncQueueSize" ((queue u32))
+(defhle "cellSync" "cellSyncQueueSize" ((queue u32) (size u32))
   (let ((e (csync-queue-error queue)))
-    (if (/= e cell_ok) e (mem-read 16 (+ queue 4)))))
+    (cond ((/= e cell_ok) e)
+          ((= size 0) cell_sync_error_null_pointer)
+          (t (mem-write 32 size (ldb (byte 24 0) (mem-read 32 (+ queue 4))))
+             cell_ok))))
 
 (defhle "cellSync" "cellSyncQueueClear" ((queue u32))
   (let ((e (csync-queue-error queue)))
     (when (= e cell_ok)
-      (mem-write 16 queue 0)
-      (mem-write 16 (+ queue 2) 0)
-      (mem-write 16 (+ queue 4) 0)
+      (loop
+        (let ((ctrl (mem-read 64 queue)))
+          (declare (type (unsigned-byte 64) ctrl))
+          (when (and (= (ldb (byte 8 56) ctrl) 0) (= (ldb (byte 8 24) ctrl) 0))
+            (when (csync-cas64 queue ctrl 0) (return)))
+          (when (or (/= (ldb (byte 8 56) ctrl) 0) (/= (ldb (byte 8 24) ctrl) 0))
+            (return-from hle (hle-retry cpu queue)))))
       (hle-retry-wake queue))
     e))
 

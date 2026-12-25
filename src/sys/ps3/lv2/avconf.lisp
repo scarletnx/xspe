@@ -41,6 +41,13 @@
   (port-type u8) (available-mode-count u8) (state u8) (reserved u8 3) (latency u16)
   (modes u8 128))
 
+(define-guest-struct cell-audio-out-sound-mode2
+  (type u8) (channel u8) (fs u16) (reserved u8 4))
+
+(define-guest-struct cell-audio-out-device-info2
+  (port-type u8) (available-mode-count u8) (state u8) (device-number u8) (reserved u8 12)
+  (device-id u64) (type u64) (name u8 64) (modes u8 128))
+
 (define-guest-struct cell-audio-out-configuration
   (channel u8) (encoder u8) (reserved u8 10) (down-mixer u32))
 
@@ -58,16 +65,26 @@
     (t cell_audio_out_speaker_layout_2ch)))
 
 (declaim (type (unsigned-byte 32) *audio-out-channels* *audio-out-encoder* *audio-out-downmixer*
-               *audio-out-mode* *video-out-gamma*))
+               *audio-out-mode* *video-out-gamma*)
+         (type (unsigned-byte 8) *avconf-said*))
 (defparameter *audio-out-channels* 2)   ; the configuration
 (defparameter *audio-out-encoder* 0)
 (defparameter *audio-out-downmixer* 0)
 (defparameter *audio-out-mode* 2)       ; the sound mode in use (an index of the modes)
 (defparameter *video-out-gamma* #x3F800000)   ; 1.0
+(defparameter *avconf-said* 0)          ; one-time notices bitmask
 
 (defun avconf-reset ()
   (setq *audio-out-channels* 2 *audio-out-encoder* 0 *audio-out-downmixer* 0
-        *audio-out-mode* 2 *video-out-gamma* (f32-bits 1.0)))
+        *audio-out-mode* 2 *video-out-gamma* (f32-bits 1.0) *avconf-said* 0))
+
+(defun audio-out-write-mode2 (ea i)
+  "the sound mode2 I at EA"
+  (declare (type (unsigned-byte 32) ea i))
+  (let ((ch (audio-out-mode-channels i)))
+    (guest-set cell-audio-out-sound-mode2 type ea cell_audio_out_coding_type_lpcm)
+    (guest-set cell-audio-out-sound-mode2 channel ea ch)
+    (guest-set cell-audio-out-sound-mode2 fs ea cell_audio_out_fs_48khz)))
 
 (defun audio-out-write-mode (ea i)
   "the sound mode I at EA"
@@ -170,7 +187,11 @@
 
 (defhle "cellSysutil" "cellAudioOutRegisterCallback" ((slot u32) (func u32) (userdata u32))
   (declare (ignorable func userdata))
-  (if (>= slot 4) cell_audio_out_error_illegal_parameter cell_ok))
+  (cond ((>= slot 4) cell_audio_out_error_illegal_parameter)
+        (t (unless (logbitp 0 *avconf-said*)
+             (setq *avconf-said* (logior *avconf-said* 1))
+             (lib:say 0 "lv2: cellAudioOutRegisterCallback: audio-out hotplug events are not delivered (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellSysutil" "cellAudioOutUnregisterCallback" ((slot u32))
   (if (>= slot 4) cell_audio_out_error_illegal_parameter cell_ok))
@@ -215,11 +236,13 @@
   (if (/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out cell_ok))
 
 (defhle "cellSysutilAvconfExt" "cellVideoOutConvertCursorColor"
-    ((video-out u32) (vol s32) (gamma f32) (in-buf u32) (out-buf u32) (size u32))
-  (declare (ignorable vol gamma))
+    ((video-out u32) (disp-fmt s32) (gamma f32) (src-fmt s32) (src u32) (dst u32) (num s32))
+  (declare (ignorable disp-fmt gamma src-fmt))
   (cond ((/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out)
-        ((or (= in-buf 0) (= out-buf 0)) cell_video_out_error_illegal_parameter)
-        (t (guest-copy out-buf in-buf size) cell_ok)))
+        ((or (= src 0) (= dst 0)) cell_video_out_error_illegal_parameter)
+        ((or (< num 0) (> num #x3FFFFFFF)) cell_video_out_error_parameter_out_of_range)
+        (t (when (> num 0) (guest-copy dst src (wrap 32 (* 4 num))))
+           cell_ok)))
 
 (defhle "cellSysutilAvconfExt" "cellVideoOutConfigure2" ((video-out u32) (config u32) (option u32) (wait u32))
   (call-hle "cellSysutil" "cellVideoOutConfigure" cpu video-out config option wait))
@@ -235,7 +258,19 @@
   (call-hle "cellSysutil" "cellAudioOutGetConfiguration" cpu audio-out config option))
 
 (defhle "cellSysutilAvconfExt" "cellAudioOutGetDeviceInfo2" ((audio-out u32) (dev-idx u32) (info u32))
-  (call-hle "cellSysutil" "cellAudioOutGetDeviceInfo" cpu audio-out dev-idx info))
+  (cond ((= info 0) cell_audio_out_error_illegal_parameter)
+        ((> audio-out cell_audio_out_secondary) cell_audio_out_error_illegal_parameter)
+        ((= audio-out cell_audio_out_secondary)
+         (guest-fill info (guest-sizeof cell-audio-out-device-info2) 0) cell_ok)
+        ((/= dev-idx 0) cell_audio_out_error_parameter_out_of_range)
+        (t (guest-fill info (guest-sizeof cell-audio-out-device-info2) 0)
+           (guest-set cell-audio-out-device-info2 port-type info cell_audio_out_port_hdmi)
+           (guest-set cell-audio-out-device-info2 available-mode-count info audio-out-mode-count)
+           (guest-set cell-audio-out-device-info2 state info cell_audio_out_device_state_available)
+           (guest-set cell-audio-out-device-info2 device-number info 0)
+           (dotimes (i audio-out-mode-count)
+             (audio-out-write-mode2 (+ info (guest-offset cell-audio-out-device-info2 modes) (* 8 i)) i))
+           cell_ok)))
 
 (defhle "cellSysutilAvconfExt" "cellAudioOutSetDeviceMode" ((mode u32))
   (declare (ignorable mode))

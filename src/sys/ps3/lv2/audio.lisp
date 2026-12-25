@@ -83,6 +83,7 @@
          (type (simple-array (unsigned-byte 64) (8)) *audio-port-attr* *audio-port-counter*
                *audio-port-stamp*)
          (type (unsigned-byte 32) *audio-init* *audio-area*)
+         (type (unsigned-byte 8) *audio-said*)
          (type (unsigned-byte 64) *audio-counter* *audio-start-usec* *audio-forgotten* *audio-last-usec*))
 (defparameter *audio-port-state* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *audio-port-channels* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -94,6 +95,7 @@
 (defparameter *audio-port-stamp* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *audio-init* 0)
 (defparameter *audio-area* 0)
+(defparameter *audio-said* 0)          ; one-time notices bitmask
 (defparameter *audio-counter* 0)       ; periods since cellAudioInit
 (defparameter *audio-start-usec* 0)    ; the clock at period 0
 (defparameter *audio-forgotten* 0)     ; periods due that no update ran, since cellAudioInit
@@ -164,8 +166,8 @@
                      (if (logtest flags cell_audio_eventflag_beforemix) (aref *audio-notify-source* i) 0))))))))
 
 (defun audio-reset ()
-  (setq *audio-init* 0 *audio-area* 0 *audio-counter* 0 *audio-start-usec* 0 *audio-forgotten* 0
-        *audio-last-usec* 0)
+  (setq *audio-init* 0 *audio-area* 0 *audio-said* 0 *audio-counter* 0 *audio-start-usec* 0
+        *audio-forgotten* 0 *audio-last-usec* 0)
   (audio-notify-reset)
   (dotimes (p audio-port-count)
     (setf (aref *audio-port-state* p) audio-closed)))
@@ -548,19 +550,31 @@
 (defhle "cellAudio" "cellAudioAdd2chData" ((port-num u32) (src u32) (samples u32) (volume f32))
   (audio-add-ch-data port-num src samples volume 2))
 
-(defhle "cellAudio" "cellAudioAdd6chData" ((port-num u32) (src u32) (samples u32) (volume f32))
-  (audio-add-ch-data port-num src samples volume 6))
+(defhle "cellAudio" "cellAudioAdd6chData" ((port-num u32) (src u32) (volume f32))
+  (audio-add-ch-data port-num src cell_audio_block_samples volume 6))
 
 (defhle "cellAudio" "cellAudioMiscSetAccessoryVolume" ((dev-num u32) (volume f32))
   (declare (ignorable dev-num volume))
-  (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
+  (cond ((= *audio-init* 0) cell_audio_error_not_init)
+        (t (unless (logbitp 0 *audio-said*)
+             (setq *audio-said* (logior *audio-said* 1))
+             (lib:say 0 "lv2: cellAudioMiscSetAccessoryVolume: accessory audio devices are not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellAudio" "cellAudioSetPersonalDevice" ((i-personal-stream u32) (i-device u32))
   (declare (ignorable i-personal-stream i-device))
-  (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
+  (cond ((= *audio-init* 0) cell_audio_error_not_init)
+        (t (unless (logbitp 1 *audio-said*)
+             (setq *audio-said* (logior *audio-said* 2))
+             (lib:say 0 "lv2: cellAudioSetPersonalDevice: personal audio devices are not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellAudio" "cellAudioUnsetPersonalDevice" ((i-personal-stream u32))
   (declare (ignorable i-personal-stream))
-  (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
+  (cond ((= *audio-init* 0) cell_audio_error_not_init)
+        (t (unless (logbitp 2 *audio-said*)
+             (setq *audio-said* (logior *audio-said* 4))
+             (lib:say 0 "lv2: cellAudioUnsetPersonalDevice: personal audio devices are not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (lock-allow machine :audio-wait audio-period :issue 5210)

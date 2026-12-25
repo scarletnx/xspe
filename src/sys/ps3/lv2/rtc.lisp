@@ -115,6 +115,13 @@
 (defconstant cell_rtc_error_invalid_microsecond #x80010627)
 (defconstant rtc-win32-epoch 50491123200000000) ; 1601-01-01 00:00:00 in ticks
 
+(declaim (type (unsigned-byte 8) *rtc-said*))
+(defparameter *rtc-said* 0)
+
+(defun rtc-reset ()
+  (setq *rtc-said* 0)
+  nil)
+
 (defun rtc-leap-p (year)
   (declare (type (signed-byte 32) year))
   (and (= (mod year 4) 0) (or (/= (mod year 100) 0) (= (mod year 400) 0))))
@@ -175,18 +182,18 @@
 (defhle "cellRtc" "cellRtcTickAddMicroseconds" ((dst u32) (src u32) (n s64))
   (rtc-add-delta dst src n))
 (defhle "cellRtc" "cellRtcTickAddSeconds" ((dst u32) (src u32) (n s64))
-  (rtc-add-delta dst src (* n 1000000)))
+  (rtc-add-delta dst src (sext 64 (wrap 64 (* n 1000000)))))
 (defhle "cellRtc" "cellRtcTickAddMinutes" ((dst u32) (src u32) (n s64))
-  (rtc-add-delta dst src (* n 60000000)))
+  (rtc-add-delta dst src (sext 64 (wrap 64 (* n 60000000)))))
 (defhle "cellRtc" "cellRtcTickAddHours" ((dst u32) (src u32) (n s32))
-  (rtc-add-delta dst src (* n 3600000000)))
+  (rtc-add-delta dst src (sext 64 (wrap 64 (* n 3600000000)))))
 (defhle "cellRtc" "cellRtcTickAddDays" ((dst u32) (src u32) (n s32))
-  (rtc-add-delta dst src (* n rtc-usec-per-day)))
+  (rtc-add-delta dst src (sext 64 (wrap 64 (* n rtc-usec-per-day)))))
 (defhle "cellRtc" "cellRtcTickAddWeeks" ((dst u32) (src u32) (n s32))
-  (rtc-add-delta dst src (* n 7 rtc-usec-per-day)))
+  (rtc-add-delta dst src (sext 64 (wrap 64 (* (wrap 64 (* n 7)) rtc-usec-per-day)))))
 
 (defun rtc-add-ym (dst src add-months)
-  (declare (type (unsigned-byte 32) dst src) (type (signed-byte 32) add-months))
+  (declare (type (unsigned-byte 32) dst src) (type (signed-byte 64) add-months))
   (when (or (= dst 0) (= src 0)) (return-from rtc-add-ym cell_rtc_error_invalid_pointer))
   (let* ((tick (mem-read 64 src))
          (days (floor tick rtc-usec-per-day))
@@ -198,7 +205,7 @@
          (tot (+ (* (- y 1) 12) (- m 1) add-months)))
     (declare (type (unsigned-byte 64) tick days us) (type (signed-byte 64) ymd tot)
              (type (signed-byte 32) y m d))
-    (when (< tot 0) (return-from rtc-add-ym cell_rtc_error_invalid_value))
+    (when (or (< tot 0) (> tot 119999)) (return-from rtc-add-ym cell_rtc_error_invalid_value))
     (let* ((ny (+ (floor tot 12) 1))
            (nm (+ (mod tot 12) 1))
            (nd (min d (rtc-days-in-month ny nm))))
@@ -211,13 +218,13 @@
   (rtc-add-ym dst src n))
 
 (defhle "cellRtc" "cellRtcTickAddYears" ((dst u32) (src u32) (n s32))
-  (rtc-add-ym dst src (* n 12)))
+  (rtc-add-ym dst src (sext 64 (wrap 64 (* n 12)))))
 
 (defhle "cellRtc" "cellRtcConvertUtcToLocalTime" ((utc u32) (local u32))
-  (rtc-add-delta local utc (* (+ *lv2-timezone* *lv2-summertime*) 60000000)))
+  (rtc-add-delta local utc (sext 64 (wrap 64 (* (wrap 64 (+ *lv2-timezone* *lv2-summertime*)) 60000000)))))
 
 (defhle "cellRtc" "cellRtcConvertLocalTimeToUtc" ((local u32) (utc u32))
-  (rtc-add-delta utc local (- (* (+ *lv2-timezone* *lv2-summertime*) 60000000))))
+  (rtc-add-delta utc local (sext 64 (wrap 64 (- 0 (wrap 64 (* (wrap 64 (+ *lv2-timezone* *lv2-summertime*)) 60000000)))))))
 
 (defhle "cellRtc" "cellRtcGetCurrentSecureTick" ((tick u32))
   (if (= tick 0) cell_rtc_error_invalid_pointer (progn (mem-write 64 tick (rtc-now)) cell_ok)))
@@ -229,10 +236,18 @@
   (call-hle "cellRtc" "cellRtcSetTime_t" cpu dt t-time))
 
 (defhle "cellRtc" "cellRtcSetCurrentTick" ((tick u32))
-  (if (= tick 0) cell_rtc_error_invalid_pointer cell_ok))
+  (cond ((= tick 0) cell_rtc_error_invalid_pointer)
+        (t (unless (logbitp 0 *rtc-said*)
+             (setq *rtc-said* (logior *rtc-said* 1))
+             (lib:say 0 "lv2: cellRtcSetCurrentTick: virtual clock is not modified (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellRtc" "cellRtcSetCurrentSecureTick" ((tick u32))
-  (if (= tick 0) cell_rtc_error_invalid_pointer cell_ok))
+  (cond ((= tick 0) cell_rtc_error_invalid_pointer)
+        (t (unless (logbitp 1 *rtc-said*)
+             (setq *rtc-said* (logior *rtc-said* 2))
+             (lib:say 0 "lv2: cellRtcSetCurrentSecureTick: virtual clock is not modified (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellRtc" "cellRtcSetConf" ((tz s32) (st s32) (tick u64))
   (declare (ignorable tick))
@@ -284,9 +299,45 @@
       (setq v (floor v 10))))
   (+ off width))
 
+(defun rtc-put-3ch (ea off c0 c1 c2)
+  (declare (type (unsigned-byte 32) ea off) (type (unsigned-byte 8) c0 c1 c2))
+  (mem-write 8 (+ ea off) c0)
+  (mem-write 8 (+ ea off 1) c1)
+  (mem-write 8 (+ ea off 2) c2)
+  (+ off 3))
+
+(defun rtc-put-wday (ea off wd)
+  "3-letter English weekday name (0 = Sun .. 6 = Sat)"
+  (declare (type (unsigned-byte 32) ea off wd))
+  (case wd
+    (0 (rtc-put-3ch ea off 83 117 110)) ; Sun
+    (1 (rtc-put-3ch ea off 77 111 110)) ; Mon
+    (2 (rtc-put-3ch ea off 84 117 101)) ; Tue
+    (3 (rtc-put-3ch ea off 87 101 100)) ; Wed
+    (4 (rtc-put-3ch ea off 84 104 117)) ; Thu
+    (5 (rtc-put-3ch ea off 70 114 105)) ; Fri
+    (t (rtc-put-3ch ea off 83 97 116)))) ; Sat
+
+(defun rtc-put-month (ea off mo)
+  "3-letter English month name (1 = Jan .. 12 = Dec)"
+  (declare (type (unsigned-byte 32) ea off mo))
+  (case mo
+    (1  (rtc-put-3ch ea off 74 97 110))  ; Jan
+    (2  (rtc-put-3ch ea off 70 101 98))  ; Feb
+    (3  (rtc-put-3ch ea off 77 97 114))  ; Mar
+    (4  (rtc-put-3ch ea off 65 112 114)) ; Apr
+    (5  (rtc-put-3ch ea off 77 97 121))  ; May
+    (6  (rtc-put-3ch ea off 74 117 110)) ; Jun
+    (7  (rtc-put-3ch ea off 74 117 108)) ; Jul
+    (8  (rtc-put-3ch ea off 65 117 103)) ; Aug
+    (9  (rtc-put-3ch ea off 83 101 112)) ; Sep
+    (10 (rtc-put-3ch ea off 79 99 116))  ; Oct
+    (11 (rtc-put-3ch ea off 78 111 118)) ; Nov
+    (t  (rtc-put-3ch ea off 68 101 99)))) ; Dec
+
 (defun rtc-format-rfc3339 (buf tick tz-min)
   (declare (type (unsigned-byte 32) buf) (type (unsigned-byte 64) tick) (type (signed-byte 32) tz-min))
-  (let* ((adj (wrap 64 (+ tick (* tz-min 60000000))))
+  (let* ((adj (wrap 64 (+ tick (sext 64 (wrap 64 (* tz-min 60000000))))))
          (days (floor adj rtc-usec-per-day))
          (us (mod adj rtc-usec-per-day))
          (ymd (days-to-civil days +civil-epoch-0001+))
@@ -307,11 +358,45 @@
     (setq p (rtc-put-dec buf p (floor (mod us 1000000) 10000) 2))
     (if (= tz-min 0)
         (progn (mem-write 8 (+ buf p) 90) (setq p (+ p 1))) ; Z
-        (let ((az (if (< tz-min 0) (- tz-min) tz-min)))
+        (let ((az (if (< tz-min 0) (wrap 32 (- 0 tz-min)) (wrap 32 tz-min))))
+          (declare (type (unsigned-byte 32) az))
           (mem-write 8 (+ buf p) (if (< tz-min 0) 45 43)) (setq p (+ p 1))
           (setq p (rtc-put-dec buf p (floor az 60) 2))
           (mem-write 8 (+ buf p) 58) (setq p (+ p 1))
           (setq p (rtc-put-dec buf p (mod az 60) 2))))
+    (mem-write 8 (+ buf p) 0)
+    cell_ok))
+
+(defun rtc-format-rfc2822 (buf tick tz-min)
+  "format TICK + TZ-MIN as RFC 2822: 'Day, DD Mon YYYY HH:MM:SS +HHMM'"
+  (declare (type (unsigned-byte 32) buf) (type (unsigned-byte 64) tick) (type (signed-byte 32) tz-min))
+  (let* ((adj (wrap 64 (+ tick (sext 64 (wrap 64 (* tz-min 60000000))))))
+         (days (floor adj rtc-usec-per-day))
+         (us (mod adj rtc-usec-per-day))
+         (ymd (days-to-civil days +civil-epoch-0001+))
+         (wd (ldb (byte 32 0) (mod (+ days 1) 7)))
+         (az (if (< tz-min 0) (wrap 32 (- 0 tz-min)) (wrap 32 tz-min)))
+         (p 0))
+    (declare (type (unsigned-byte 64) adj days us) (type (signed-byte 64) ymd)
+             (type (unsigned-byte 32) wd az p))
+    (setq p (rtc-put-wday buf p wd))
+    (mem-write 8 (+ buf p) 44) (setq p (+ p 1)) ; ,
+    (mem-write 8 (+ buf p) 32) (setq p (+ p 1)) ; space
+    (setq p (rtc-put-dec buf p (civil-day ymd) 2))
+    (mem-write 8 (+ buf p) 32) (setq p (+ p 1))
+    (setq p (rtc-put-month buf p (civil-month ymd)))
+    (mem-write 8 (+ buf p) 32) (setq p (+ p 1))
+    (setq p (rtc-put-dec buf p (civil-year ymd) 4))
+    (mem-write 8 (+ buf p) 32) (setq p (+ p 1))
+    (setq p (rtc-put-dec buf p (floor us 3600000000) 2))
+    (mem-write 8 (+ buf p) 58) (setq p (+ p 1))
+    (setq p (rtc-put-dec buf p (mod (floor us 60000000) 60) 2))
+    (mem-write 8 (+ buf p) 58) (setq p (+ p 1))
+    (setq p (rtc-put-dec buf p (mod (floor us 1000000) 60) 2))
+    (mem-write 8 (+ buf p) 32) (setq p (+ p 1))
+    (mem-write 8 (+ buf p) (if (< tz-min 0) 45 43)) (setq p (+ p 1))
+    (setq p (rtc-put-dec buf p (floor az 60) 2))
+    (setq p (rtc-put-dec buf p (mod az 60) 2))
     (mem-write 8 (+ buf p) 0)
     cell_ok))
 
@@ -328,16 +413,21 @@
 (defhle "cellRtc" "cellRtcFormatRfc2822" ((buf u32) (tick u32) (tz s32))
   (if (or (= buf 0) (= tick 0))
       cell_rtc_error_invalid_pointer
-      (rtc-format-rfc3339 buf (mem-read 64 tick) tz)))
+      (rtc-format-rfc2822 buf (mem-read 64 tick) tz)))
 
 (defhle "cellRtc" "cellRtcFormatRfc2822LocalTime" ((buf u32) (tick u32))
   (if (or (= buf 0) (= tick 0))
       cell_rtc_error_invalid_pointer
-      (rtc-format-rfc3339 buf (mem-read 64 tick) (+ *lv2-timezone* *lv2-summertime*))))
+      (rtc-format-rfc2822 buf (mem-read 64 tick) (+ *lv2-timezone* *lv2-summertime*))))
 
 ;; cellRtcAlarm: no wake alarms scheduled ([RPCS3] Modules/cellRtcAlarm.cpp, facts only).
 (defhle "cellRtcAlarm" "cellRtcAlarmRegister" ((id u32) (param u32))
-  (if (or (= id 0) (= param 0)) cell_rtc_error_invalid_pointer (progn (mem-write 32 id 1) cell_ok)))
+  (cond ((or (= id 0) (= param 0)) cell_rtc_error_invalid_pointer)
+        (t (unless (logbitp 2 *rtc-said*)
+             (setq *rtc-said* (logior *rtc-said* 4))
+             (lib:say 0 "lv2: cellRtcAlarmRegister: wake alarms are not scheduled (answered CELL_OK)"))
+           (mem-write 32 id 1)
+           cell_ok)))
 (defhle "cellRtcAlarm" "cellRtcAlarmUnregister" ((id u32)) cell_ok)
 (defhle "cellRtcAlarm" "cellRtcAlarmGetStatus" ((id u32) (status u32))
   (if (= status 0) cell_rtc_error_invalid_pointer (progn (mem-write 32 status 0) cell_ok)))

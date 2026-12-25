@@ -263,11 +263,16 @@
 (defhle "sys_io" "cellPadGetRawData" ((port-no u32) (data u32))
   (call-hle "sys_io" "cellPadGetData" cpu port-no data))
 
+(define-guest-struct cell-pad-periph-info
+  (max-connect u32) (now-connect u32) (system-info u32)
+  (port-status u32 7) (port-setting u32 7) (device-capability u32 7)
+  (device-type u32 7) (pclass-type u32 7) (pclass-profile u32 7))
+
 (defhle "sys_io" "cellPadPeriphGetInfo" ((info u32))
   (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
         ((= info 0) cell_pad_error_invalid_parameter)
-        (t (guest-fill info 112 0)
-           (mem-write 32 info *pad-max-connect*)
+        (t (guest-fill info (guest-sizeof cell-pad-periph-info) 0)
+           (guest-set cell-pad-periph-info max-connect info *pad-max-connect*)
            cell_ok)))
 
 (defhle "sys_io" "cellPadPeriphGetData" ((port-no u32) (data u32))
@@ -277,7 +282,7 @@
 
 (defhle "sys_io" "cellPadFilterIIRInit" ((p-sos u32) (cutoff s32))
   (cond ((= p-sos 0) cell_pad_error_invalid_parameter)
-        ((> cutoff 2) cell_pad_error_invalid_parameter)
+        ((or (< cutoff 0) (> cutoff 2)) cell_pad_error_invalid_parameter)
         (t (guest-fill p-sos 44 0) cell_ok)))
 
 (defhle "sys_io" "cellPadFilterIIRFilter" ((p-sos u32) (filter-in u32))

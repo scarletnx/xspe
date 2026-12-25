@@ -771,28 +771,36 @@
         (cond
           ((/= c 37) (setq pos (prx-fmt-put dst cap pos c)))
           (t
-           (let ((zero-pad 0) (width 0) (long-cnt 0) (spec 0))
-             (declare (type (unsigned-byte 8) zero-pad long-cnt spec) (type (unsigned-byte 32) width))
+           (let ((zero-pad 0) (width 0) (has-prec 0) (prec 0) (long-cnt 0) (spec 0))
+             (declare (type (unsigned-byte 8) zero-pad has-prec long-cnt spec)
+                      (type (unsigned-byte 32) width prec))
              ;; flags
              (loop
                (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
                  (cond ((= f 48) (setq zero-pad 1 fi (wrap 32 (+ fi 1))))
                        ((or (= f 45) (= f 43) (= f 32) (= f 35)) (setq fi (wrap 32 (+ fi 1))))
                        (t (return)))))
-             ;; width
+             ;; width (clamped to avoid guest-triggered spin on huge widths)
              (loop
                (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
                  (if (and (>= f 48) (<= f 57))
-                     (setq width (wrap 32 (+ (* width 10) (- f 48))) fi (wrap 32 (+ fi 1)))
+                     (setq width (min #x10000 (+ (* width 10) (- f 48))) fi (wrap 32 (+ fi 1)))
                      (return))))
-             ;; skip optional precision
+             ;; optional precision (.N or .*)
              (when (= (mem-read 8 (wrap 32 (+ fmt fi))) 46)
-               (setq fi (wrap 32 (+ fi 1)))
-               (loop
-                 (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
-                   (if (and (>= f 48) (<= f 57))
-                       (setq fi (wrap 32 (+ fi 1)))
-                       (return)))))
+               (setq fi (wrap 32 (+ fi 1)) has-prec 1 prec 0)
+               (if (= (mem-read 8 (wrap 32 (+ fmt fi))) 42)
+                   (let ((pv (sext 32 (prx-fmt-arg cpu from-va va-ea ai))))
+                     (declare (type (signed-byte 64) pv))
+                     (setq fi (wrap 32 (+ fi 1)) ai (+ ai 1))
+                     (if (< pv 0)
+                         (setq has-prec 0 prec 0)
+                         (setq prec (ldb (byte 32 0) pv))))
+                   (loop
+                     (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
+                       (if (and (>= f 48) (<= f 57))
+                           (setq prec (wrap 32 (+ (* prec 10) (- f 48))) fi (wrap 32 (+ fi 1)))
+                           (return))))))
              ;; length modifiers
              (loop
                (let ((f (mem-read 8 (wrap 32 (+ fmt fi)))))
@@ -812,16 +820,18 @@
                 (let ((s (ldb (byte 32 0) (prx-fmt-arg cpu from-va va-ea ai))))
                   (setq ai (+ ai 1))
                   (if (= s 0)
-                      (progn
-                        (setq pos (prx-fmt-put dst cap pos 40))
-                        (setq pos (prx-fmt-put dst cap pos 110))
-                        (setq pos (prx-fmt-put dst cap pos 117))
-                        (setq pos (prx-fmt-put dst cap pos 108))
-                        (setq pos (prx-fmt-put dst cap pos 108))
-                        (setq pos (prx-fmt-put dst cap pos 41)))
+                      (let ((lim (if (/= has-prec 0) (min prec 6) 6)))
+                        (declare (type (unsigned-byte 32) lim))
+                        (when (>= lim 1) (setq pos (prx-fmt-put dst cap pos 40)))
+                        (when (>= lim 2) (setq pos (prx-fmt-put dst cap pos 110)))
+                        (when (>= lim 3) (setq pos (prx-fmt-put dst cap pos 117)))
+                        (when (>= lim 4) (setq pos (prx-fmt-put dst cap pos 108)))
+                        (when (>= lim 5) (setq pos (prx-fmt-put dst cap pos 108)))
+                        (when (>= lim 6) (setq pos (prx-fmt-put dst cap pos 41))))
                       (let ((si 0))
                         (declare (type (unsigned-byte 32) si))
                         (loop
+                          (when (and (/= has-prec 0) (>= si prec)) (return))
                           (let ((sc (mem-read 8 (wrap 32 (+ s si)))))
                             (when (= sc 0) (return))
                             (setq pos (prx-fmt-put dst cap pos sc)
@@ -851,11 +861,14 @@
                         (let ((d (mod val base)))
                           (setf (aref digits nd) (if (< d 10) (+ 48 d) (+ (if upper 65 97) (- d 10))))
                           (setq nd (+ nd 1) val (floor val base)))))
-                  (when (/= neg 0) (setq pos (prx-fmt-put dst cap pos 45)))
-                  (let ((pad (if (> width (+ nd neg)) (- width (+ nd neg)) 0))
-                        (pch (if (/= zero-pad 0) 48 32)))
-                    (declare (type (unsigned-byte 32) pad) (type (unsigned-byte 8) pch))
-                    (dotimes (k pad) (setq pos (prx-fmt-put dst cap pos pch))))
+                  (let ((pad (if (> width (+ nd neg)) (- width (+ nd neg)) 0)))
+                    (declare (type (unsigned-byte 32) pad))
+                    (cond ((/= zero-pad 0)
+                           (when (/= neg 0) (setq pos (prx-fmt-put dst cap pos 45)))
+                           (dotimes (k pad) (setq pos (prx-fmt-put dst cap pos 48))))
+                          (t
+                           (dotimes (k pad) (setq pos (prx-fmt-put dst cap pos 32)))
+                           (when (/= neg 0) (setq pos (prx-fmt-put dst cap pos 45))))))
                   (dotimes (k nd)
                     (setq pos (prx-fmt-put dst cap pos (aref digits (- nd 1 k)))))))
                (t (setq pos (prx-fmt-put dst cap pos spec)))))))))
@@ -942,10 +955,14 @@
 ;;;; free gives it back. No room answers 0, and is said.
 
 (defconstant sys-heap-max 1024)
-(declaim (type (simple-array (unsigned-byte 8) (1024)) *sys-heap-live*))
+(declaim (type (simple-array (unsigned-byte 8) (1024)) *sys-heap-live*)
+         (type (unsigned-byte 8) *sys-heap-said*))
 (defparameter *sys-heap-live* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sys-heap-said* 0)
 
-(defun sys-heap-reset () (dotimes (i sys-heap-max) (setf (aref *sys-heap-live* i) 0)))
+(defun sys-heap-reset ()
+  (setq *sys-heap-said* 0)
+  (dotimes (i sys-heap-max) (setf (aref *sys-heap-live* i) 0)))
 
 (defhle "sysPrxForUser" "_sys_heap_create_heap" ((name u32) (arg2 u32) (arg3 u32) (arg4 u32))
   (:returns u32)
@@ -996,15 +1013,21 @@
 
 (defhle "sysPrxForUser" "_sys_heap_get_mallinfo" ((heap u32) (info u32))
   (declare (ignorable heap))
-  (if (= info 0)
-      cell_efault
-      (progn (guest-fill info 40 0) cell_ok)))
+  (cond ((= info 0) cell_efault)
+        (t (unless (logbitp 0 *sys-heap-said*)
+             (setq *sys-heap-said* (logior *sys-heap-said* 1))
+             (lib:say 0 "lv2: _sys_heap_get_mallinfo: returns zeroed mallinfo (answered CELL_OK)"))
+           (guest-fill info 40 0)
+           cell_ok)))
 
 (defhle "sysPrxForUser" "_sys_heap_stats" ((heap u32) (stats u32))
   (declare (ignorable heap))
-  (if (= stats 0)
-      cell_efault
-      (progn (guest-fill stats 32 0) cell_ok)))
+  (cond ((= stats 0) cell_efault)
+        (t (unless (logbitp 1 *sys-heap-said*)
+             (setq *sys-heap-said* (logior *sys-heap-said* 2))
+             (lib:say 0 "lv2: _sys_heap_stats: returns zeroed heap stats (answered CELL_OK)"))
+           (guest-fill stats 32 0)
+           cell_ok)))
 
 (defhle "sysPrxForUser" "_sys_malloc" ((size u32))
   (:returns u32)
@@ -1055,7 +1078,9 @@
     ((pool u32) (addr u32) (chunk-size u64) (chunk-count u64) (rsvd u64))
   (declare (ignorable rsvd))
   (cond ((= pool 0) cell_efault)
-        ((or (= chunk-size 0) (= chunk-count 0) (> chunk-count mempool-blk-max)) cell_einval)
+        ((or (= chunk-size 0) (= chunk-count 0) (> chunk-count mempool-blk-max)
+             (> chunk-size #xFFFFFFFF) (> chunk-size (floor #xFFFFFFFF chunk-count)))
+         cell_einval)
         (t
          (let ((slot mempool-max))
            (declare (type (unsigned-byte 32) slot))

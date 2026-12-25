@@ -52,7 +52,7 @@
   (resolution-id u8) (format u8) (aspect u8) (reserved u8 9) (pitch u32))
 
 (declaim (type (unsigned-byte 8) *video-resolution-id* *video-aspect* *video-system-id* *video-system-scan*
-               *video-system-aspect* *video-system-refresh*)
+               *video-system-aspect* *video-system-refresh* *video-cb-said*)
          (type (unsigned-byte 32) *video-pitch*))
 (defparameter *video-resolution-id* 1)  ; the output's resolution: the system's until the game configures one
 (defparameter *video-aspect* 2)         ; 16:9
@@ -62,6 +62,7 @@
 (defparameter *video-system-scan* 1)
 (defparameter *video-system-aspect* 2)
 (defparameter *video-system-refresh* 1)
+(defparameter *video-cb-said* 0)
 
 (defun video-system-set (id scan aspect refresh)
   "the system's video setting: resolution ID, SCAN mode, ASPECT, REFRESH rate code; the output's mode at boot"
@@ -74,7 +75,8 @@
   "reset the active output mode to the system's setting (before PARAM.SFO or cellVideoOutConfigure)"
   (setq *video-resolution-id* *video-system-id*
         *video-aspect* *video-system-aspect*
-        *video-pitch* 0)
+        *video-pitch* 0
+        *video-cb-said* 0)
   nil)
 
 (defun video-resolution-width (id)
@@ -286,7 +288,11 @@
 
 (defhle "cellSysutil" "cellVideoOutRegisterCallback" ((slot u32) (func u32) (userdata u32))
   (declare (ignorable func userdata))
-  (if (>= slot 4) cell_video_out_error_illegal_parameter cell_ok))
+  (cond ((>= slot 4) cell_video_out_error_illegal_parameter)
+        (t (when (= *video-cb-said* 0)
+             (setq *video-cb-said* 1)
+             (lib:say 0 "lv2: cellVideoOutRegisterCallback: video-out hotplug events are not delivered (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellSysutil" "cellVideoOutUnregisterCallback" ((slot u32))
   (if (>= slot 4) cell_video_out_error_illegal_parameter cell_ok))
