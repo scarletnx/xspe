@@ -77,11 +77,16 @@
     (format t "count ~A: ~A temps=~D regs=~{ r~D~}~%" (first case) ok *rec-temps-max*
             (loop for g below 32 when (> (aref *rec-uses* g) 0) collect g))))
 
+;; an instruction of this test alone, for the build's PowerPC. DEFPPU makes one per model of the family, and a cost model
+;; (cost.lisp, loaded by now) is in it with no ISA
+(defmacro isa.ppc::def-test-insn (name pieces &rest options-and-body)
+  `(definsn isa.ppc::ppu ,name ,(isa.ppc::ppu-enc pieces) ,@options-and-body))
+
 ;; bodies that cut bits off an address or a value, or that keep more bits of one than an address has (the register is
 ;; wider): no fact says so, so none of them is one access, but the first two are, which do neither
 (defmacro define-cuts (&rest bodies)
   `(progn ,@(loop for (name . body) in bodies for k from 0
-                  collect `(isa.ppc::defppu ,name ((1 6) "rt:5 ra:5 rb:5" (,k 11)) (:asm ,(string-downcase (symbol-name name)) rt ra rb)
+                  collect `(isa.ppc::def-test-insn ,name ((1 6) "rt:5 ra:5 rb:5" (,k 11)) (:asm ,(string-downcase (symbol-name name)) rt ra rb)
                              (:doc "a body of this test") ,@body))))
 (in-package :isa.ppc)
 (rec::define-cuts
@@ -103,13 +108,13 @@
                (set-reg gpr ra (+ (reg gpr ra) (reg gpr rb)))))
 ;; synthetic narrowing-wrap bodies must come out as no access (REC-ACCESS-OF -> nil),
 ;; and incf / core::mem-cas beside a load must not pass REC-ONLY-MEMORY-P
-(defppu onlymem-narrow-64 ((5 6) "rt:5 ra:5 d:16")
+(def-test-insn onlymem-narrow-64 ((5 6) "rt:5 ra:5 d:16")
   (ppu-commit (set-reg gpr rt (wrap 32 (mem 64 (ea-d ra d))))))
-(defppu onlymem-incf-load ((5 6) "rt:5 ra:5 d:16")
+(def-test-insn onlymem-incf-load ((5 6) "rt:5 ra:5 d:16")
   (let ((ea (ea-d ra d)))
     (incf (ppu-ctr cpu))
     (ppu-commit (set-reg gpr rt (mem 32 ea)))))
-(defppu onlymem-cas-load ((5 6) "rt:5 ra:5 d:16")
+(def-test-insn onlymem-cas-load ((5 6) "rt:5 ra:5 d:16")
   (let ((ea (ea-d ra d)))
     (core::mem-cas 32 ea 0 1)
     (ppu-commit (set-reg gpr rt (mem 32 ea)))))
