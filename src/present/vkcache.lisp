@@ -811,7 +811,7 @@
            (tcb-half-off (if (and (= (pr-in-flight p) 2) (/= (pr-slot p) 0)) tcb-cap 0))
            (use-tcb (if (> tcb-cap 0) 1 0))
            (bytes (if (= use-tcb 1)
-                      (if (/= win-used 0) (* 4 1024 1024) (* 1024 1024))
+                      (* 4 1024 1024)
                       (* 16 1024 1024)))
            (stage-wseen (present-wpg-now)))
       (declare (type u32 raw-sz raw-ch tcb-total tcb-cap tcb-tail-start tcb-half-off use-tcb bytes)

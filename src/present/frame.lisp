@@ -230,12 +230,16 @@
   (present-reset-vk p))
 
 (defun present-cb-table-bytes (raw-sz raw-ch)
-  "Bytes reserved at the end of a single-chunk Vulkan upload buffer for the fixed-offset frame-persistent
-   constant-buffer table (binding 3): 64 MiB on >=128 MiB buffers, 16 MiB on >=32 MiB buffers, else 0."
+  "Bytes reserved at the end of the Vulkan upload space for the fixed-offset frame-persistent
+   constant-buffer table (binding 3): on a single-chunk buffer, 64 MiB on >=128 MiB or 16 MiB on >=32 MiB;
+   on a multi-chunk buffer (up_n >= 2) with chunks >= 32 MiB, the final chunk (raw-ch); else 0."
   (declare (type u32 raw-sz raw-ch))
-  (cond ((/= raw-ch raw-sz) 0)
-        ((>= raw-sz (* 128 1024 1024)) (* 64 1024 1024))
-        ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
+  (cond ((= raw-ch raw-sz)
+         (cond ((>= raw-sz (* 128 1024 1024)) (* 64 1024 1024))
+               ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
+               (t 0)))
+        ((and (>= raw-ch (* 32 1024 1024)) (>= raw-sz (* 2 raw-ch)))
+         raw-ch)
         (t 0)))
 
 (defun present-open (width height mode)
