@@ -5,7 +5,7 @@
 # - vb_kit: runs a generated .vb ROM image through kit.vb.v810vue.lle.
 if(XSPE_MACHINE STREQUAL "vb")
     set(vb_t ${CMAKE_CURRENT_LIST_DIR})
-    set(vb_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_V810} ${XSPE_VB})
+    set(vb_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_V810} ${XSPE_VBVIP} ${XSPE_VB})
     xspe_eval_test(vb_dev ${vb_lisp} ${vb_t}/dev.lisp)
     xspe_eval_test(vb_low ${vb_lisp} ${vb_t}/low.lisp ${vb_t}/run.lisp)
     xspe_lower_test(vb_low ${vb_lisp} ${vb_t}/low.lisp)

@@ -550,6 +550,7 @@ src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of
 src/isa/apple2video  the Apple II's video: a pixel of its picture as instructions
 src/isa/bbcvula     the BBC Micro's Video ULA: a pixel of its picture as instructions
 src/isa/cpcga       the CPC's Gate Array: a pixel of its picture as instructions
+src/isa/vbvip     the drawing of its video processor (worlds and objects into the frame buffers) as pixel instructions
 src/isa/zxula     the ZX Spectrum's ULA: a pixel of its picture as instructions
 src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS
 src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, its drawing as instructions
