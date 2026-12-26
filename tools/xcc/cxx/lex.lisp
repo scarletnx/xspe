@@ -230,7 +230,8 @@
   (let ((v (gensym "S")))
     `(let ((,v ,s))
        (declare (type (unsigned-byte 32) ,v))
-       (and (= (xcc::tx xcc::nm-len ,v) ,(length text))
+       (and (< ,v xcc::+names-cap+)
+            (= (xcc::tx xcc::nm-len ,v) ,(length text))
             ,@(loop for c across text for k from 0 collect `(= (xcc::name-byte ,v ,k) ,(char-code c)))))))
 
 (defmacro def-name-switch (sym-expr default-expr &rest clauses)
@@ -244,12 +245,14 @@
                 (push (list (length nm) (cons nm body)) by-len))))))
     `(let ((,sv ,sym-expr))
        (declare (type (unsigned-byte 32) ,sv))
-       (case (xcc::tx xcc::nm-len ,sv)
-         ,@(loop for (len . entries) in by-len
-                 collect `((,len) (cond ,@(loop for (nm . body) in entries
-                                                collect `((name-is ,sv ,nm) ,@body))
-                                        (t ,default-expr))))
-         (t ,default-expr)))))
+       (if (>= ,sv xcc::+names-cap+)
+           ,default-expr
+           (case (xcc::tx xcc::nm-len ,sv)
+             ,@(loop for (len . entries) in by-len
+                     collect `((,len) (cond ,@(loop for (nm . body) in entries
+                                                    collect `((name-is ,sv ,nm) ,@body))
+                                            (t ,default-expr))))
+             (t ,default-expr))))))
 
 (defmacro defwords (name table)
   "a function of a name's kind: one test of its length, then of its bytes"
