@@ -195,7 +195,8 @@ path of a file loaded: the same bytes from another file are the same input.
   results of a right one. The binary counts without the paths of the prelude
   and of the symbols' file, the only bytes in it that say where it was built
   (`paths.c` holds them in a field of a fixed length). Debug information
-  holds paths too: a build with it (`RelWithDebInfo`, `Debug`) shares its
+  holds paths too: a build with it (`Debug`; the default
+  `RelWithDebInfo` links ctil without it, and digests 5 MB, not 38) shares its
   runs with the trees of its own folders alone.
 * `(%form-digest NAME TAG)` is `%input-digest` of one tag: of each file
   loaded with a tagged form (`(%form-tag TAG OWNED...)`, which core's

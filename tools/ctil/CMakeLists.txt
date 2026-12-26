@@ -92,6 +92,11 @@ function(ctil_program name dir engines)
         target_link_libraries(${name} PRIVATE m Threads::Threads)
     else()
         target_link_libraries(${name} PRIVATE m Threads::Threads ${CMAKE_DL_LIBS})
+        # ctil reads and digests its whole binary at each start with --cache, and the debug sections are most of it.
+        # The functions' names stay; a build for a debugger (Debug) or a sanitizer keeps the lines too. Mach-O holds none
+        if(NOT APPLE AND CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize")
+            target_link_options(${name} PRIVATE -Wl,--strip-debug)
+        endif()
     endif()
 endfunction()
 
