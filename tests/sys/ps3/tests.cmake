@@ -4,9 +4,9 @@
 #   RPCS3 tree XSPE_RPCS3_DIR names (XSPE_REGEN, tools/isagen/sources.cmake)
 # Bidirectional Cell (PPU + 6x SPU + RSX) multi-domain passplan dispatch, real ISA lowering, and handwritten assembly benchmark
 xspe_eval_test(ps3_cell_dispatch ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
-    ${PROJECT_SOURCE_DIR}/src/sys/ps3/cellplan.lisp ${CMAKE_CURRENT_LIST_DIR}/cell_dispatch.lisp)
+    ${XSPE_LV2_CELLPLAN} ${PROJECT_SOURCE_DIR}/src/sys/ps3/cellplan.lisp ${CMAKE_CURRENT_LIST_DIR}/cell_dispatch.lisp)
 xspe_eval_test(ps3_cellbench_export ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
-    ${PROJECT_SOURCE_DIR}/src/sys/ps3/cellplan.lisp ${CMAKE_CURRENT_LIST_DIR}/cellbench/export_payloads.lisp
+    ${XSPE_LV2_CELLPLAN} ${PROJECT_SOURCE_DIR}/src/sys/ps3/cellplan.lisp ${CMAKE_CURRENT_LIST_DIR}/cellbench/export_payloads.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cellbench_export.lisp)
 # the lle's two PPU threads on host threads: on x86-64 alone, refused by name elsewhere (threadshost.cmake)
 add_test(NAME ps3_threads_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}

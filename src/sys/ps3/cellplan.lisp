@@ -22,18 +22,20 @@
 ;;;;      (CELL-EXECUTE-BUNDLE) across xspe's PPU, SPU, and RSX interpreters for bit-exact verification.
 
 (defpackage :sys.ps3.cellplan
-  (:use :cl :core :isa.ppc :isa.spu :isa.rsx)
+  (:use :cl :core :os.lv2.cellplan :isa.ppc :isa.spu :isa.rsx)
   (:export
-    ;; Compile-time baked :cell domain/memory/op/hardware constants
+    ;; Compile-time baked :cell domain/memory/op/hardware constants (re-exported from :os.lv2.cellplan)
     #:+cell-dom-ppu+ #:+cell-dom-spu+ #:+cell-dom-rsx+
     #:+cell-mem-xdr+ #:+cell-mem-ls+ #:+cell-mem-gddr3+
     #:+cell-op-scalar+ #:+cell-op-dispatch+ #:+cell-op-draw+
     #:+cell-op-clear+ #:+cell-op-copy+ #:+cell-op-fill+ #:+cell-op-flip+
     #:+cell-spu-ls-bytes+ #:+cell-spu-usable-ls-bytes+
     #:+cell-mfc-max-dma-bytes+ #:+cell-spu-cores+
-    ;; Zero-allocation C99-lowerable runtime Cell dispatcher
-    #:cell-init-rt-table #:cell-rt-tile-count #:cell-rt-mfc-chunks
-    #:cell-rt-pick-domain #:cell-rt-solve-dag
+    ;; Zero-allocation C99-lowerable runtime Cell dispatcher (re-exported from :os.lv2.cellplan)
+    #:cell-ensure-pass-host #:*cell-rt-table* #:*cell-rt-ready*
+    #:cell-init-rt-table #:cell-rt-ensure-init #:cell-rt-tile-count #:cell-rt-mfc-chunks
+    #:cell-rt-pick-domain #:cell-rt-solve-dag #:cell-rt-domain-cost #:cell-rt-domain-name
+    #:cell-rt-set-rsx-avail #:cell-rt-set-spu-avail
     ;; Declarative Cell workload specs, tiling, planning, lowering, cost & execution
     #:cell-op #:make-cell-op #:cell-op-p
     #:cop-id #:cop-kind #:cop-kernel #:cop-items #:cop-bytes
@@ -51,45 +53,7 @@
 
 ;; Ensure :cell pass-host is refreshed with the loaded CELL-PPU, CELL-SPU, and RSX-NV47 models.
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (cell-register-pass-host :cell))
-
-;;; ---- compile-time hardware & passplan index constants (zero runtime overhead in C99) ----------
-
-(defconstant +cell-dom-ppu+   (passplan-domain-index :cell :ppu))
-(defconstant +cell-dom-spu+   (passplan-domain-index :cell :spu))
-(defconstant +cell-dom-rsx+   (passplan-domain-index :cell :rsx))
-
-(defconstant +cell-mem-xdr+   (passplan-mem-index :cell :xdr))
-(defconstant +cell-mem-ls+    (passplan-mem-index :cell :ls))
-(defconstant +cell-mem-gddr3+ (passplan-mem-index :cell :gddr3))
-
-(defconstant +cell-op-scalar+   (passplan-op-code :cell :scalar))
-(defconstant +cell-op-dispatch+ (passplan-op-code :cell :dispatch))
-(defconstant +cell-op-draw+     (passplan-op-code :cell :draw))
-(defconstant +cell-op-clear+    (passplan-op-code :cell :clear))
-(defconstant +cell-op-copy+     (passplan-op-code :cell :copy))
-(defconstant +cell-op-fill+     (passplan-op-code :cell :fill))
-(defconstant +cell-op-flip+     (passplan-op-code :cell :flip))
-
-(defconstant +cell-spu-ls-bytes+        (passplan-domain-prop :cell :spu :local-capacity))
-(defconstant +cell-spu-usable-ls-bytes+ (passplan-domain-prop :cell :spu :usable-capacity))
-(defconstant +cell-mfc-max-dma-bytes+   (passplan-domain-prop :cell :spu :dma-chunk-bytes))
-(defconstant +cell-spu-cores+           (passplan-domain-prop :cell :spu :cores))
-
-;;; ---- Data-Oriented static-subset C99-lowerable runtime Cell dispatcher ------------------------
-
-(define-passplan-rt-table cell-init-rt-table :cell)
-(define-passplan-rt-tiler cell-rt-tile-count cell-rt-mfc-chunks :cell :spu)
-
-(defun cell-rt-pick-domain (tbl op-kind items bytes src-mem dst-mem)
-  "Zero-allocation O(ndomains) runtime Cell placement query over baked :cell PP-RT-TABLE."
-  (declare (type pp-rt-table tbl) (type u32 op-kind src-mem dst-mem) (type u64 items bytes))
-  (pp-rt-pick-domain tbl op-kind items bytes src-mem dst-mem))
-
-(defun cell-rt-solve-dag (dag tbl)
-  "Zero-allocation Data-Oriented runtime Cell heterogeneous DAG solver -> total placement cost."
-  (declare (type pp-rt-dag dag) (type pp-rt-table tbl))
-  (pp-rt-solve-dag dag tbl))
+  (cell-ensure-pass-host :cell))
 
 ;;; ---- Compile-time / eval-time declarative Cell planner, LS tiler & real ISA lowerer -----------
 

@@ -97,6 +97,13 @@ if(XSPE_MACHINE STREQUAL "ps1")
     # PS1 :STREAM units (PS1-GPU & PS1-SPU) via CORE:CONCPLAN: bit-exact parity across inline, threaded, apart=0, and 1-core
     xspe_eval_test(ps1_units ${ps1_lisp} ${ps1_t}/units.lisp)
     xspe_lower_run(lower_ps1_units ps1_units ${ps1_lisp} ${ps1_t}/units.lisp)
+    # PS1-GPU (:pass-op :gfx-raster) LV2/Cell pass-planner domain choice, fallback, and startup log
+    set(ps1_passplan_lisp ${XSPE_CORE} ${ps1_t}/rsxfill_build.lisp ${XSPE_LIB}
+        ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2_CELLPLAN}
+        ${XSPE_MIPS} ${XSPE_PSXGPU} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_PS1}
+        ${ps1_t}/passplan.lisp)
+    xspe_eval_test(ps1_passplan ${ps1_passplan_lisp})
+    xspe_lower_run(lower_ps1_passplan ps1_passplan ${ps1_passplan_lisp})
     # PS1 2D VRAM ownership transitions through core:gpuown and show.lisp
     set(ps1_vramown_lisp ${ps1_lisp}
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp

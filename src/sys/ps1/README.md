@@ -170,7 +170,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 | `--frame-hash N` | 0: never | print `frame F hash H size WxH draws D` every N frames: an FNV-1a hash of the displayed picture's RGB (what the tests compare; needs no GPU) |
 | `--present-every N` | 1 | show one frame in N (headless: write one PPM in N), 1 or more |
 | `--show-vram` | off | show all of VRAM (1024 x 512) instead of the display area |
-| `--raster N` | 0 | 1: the GPU's primitives also drawn on Vulkan, exactly (src/present/raster.lisp), and VRAM shown from there; the machine's VRAM stays the reference's; 0 or 1, and 1 is refused with `--no-gpu` |
+| `--raster N` | pass-planner | 1: the GPU's primitives drawn on the GPU host too (Vulkan: exactly, src/present/raster.lisp; Voodoo/PICA200/RSX: hardware rasterizer), VRAM shown from there; 0: in software only; default chosen by the host pass-planner for `ps1-gpu` (`0` or `1`, and `1` is refused with `--no-gpu`) |
 | `--raster-check N` | 0: never | every N frames shown, the Vulkan VRAM read back and compared with the reference's (`raster check frame F: VRAM equal`); refused without `--raster 1` |
 | `--raster-check-draws N` | 0: never | with `--raster 1`: after each primitive the GPU host drew, its rectangle against the reference's; the first N that differ are named with their state |
 | `--cpi N` | the R3000A's costs | every instruction N cycles, 1 to 64, instead of the R3000A's costs: 1 from the instruction cache, a miss's words refilled on top, an uncached fetch at its region's access time (RAM 7, the BIOS ROM from its Delay/Size), a load's wait for its memory |

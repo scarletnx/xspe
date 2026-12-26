@@ -497,11 +497,16 @@
   (declare (type u32 x y w h) (ignore x y w h))
   nil)
 
-(declaim (type u32 *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))
+(declaim (type u32 *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*)
+         (type u64 *ps1-vram-rb-bytes* *ps1-pass-prev-pixels* *ps1-pass-prev-rb-bytes*))
 (defparameter *ps1-rd-x* 0)
 (defparameter *ps1-rd-y* 0)
 (defparameter *ps1-rd-w* 0)
 (defparameter *ps1-rd-h* 0)
+(defparameter *ps1-vram-rb-bytes* 0
+  "cumulative guest VRAM readback bytes (GP0(C0h) StoreImage, GP0(80h) MoveImage, masked GP0(A0h))")
+(defparameter *ps1-pass-prev-pixels* 0)
+(defparameter *ps1-pass-prev-rb-bytes* 0)
 
 (defun ps1-gp0-write-direct (w)
   "GP0 command/data word executed directly on *GPU*: land GPU-owned VRAM before GP0(80h) copy
@@ -524,8 +529,10 @@
                     (hh (+ (logand (- (ldb (byte 16 16) w) 1) #x1FF) 1))
                     (gfx (gpu-gfx *gpu*)))
                (declare (type u32 w1 w2 sx sy dx dy ww hh))
+               (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (* (the u64 ww) (the u64 hh) 2)))
                (ps1-vram-readback sx sy ww hh)
                (when (= (gs mask-bit test) 1)
+                 (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (* (the u64 ww) (the u64 hh) 2)))
                  (ps1-vram-readback dx dy ww hh))))
             ;; GP0(A0h) LoadImage (3rd word): when mask-bit test is on, land dest rect for STP check
             ((and (= op 5) (= cnt 2))
@@ -536,6 +543,7 @@
                         (ww (+ (logand (- (ldb (byte 16 0) w) 1) #x3FF) 1))
                         (hh (+ (logand (- (ldb (byte 16 16) w) 1) #x1FF) 1)))
                    (declare (type u32 w1 dx dy ww hh))
+                   (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (* (the u64 ww) (the u64 hh) 2)))
                    (ps1-vram-readback dx dy ww hh)))))
             ;; GP0(C0h) StoreImage (3rd word): record download rect for ps1-gpu-read
             ((and (= op 6) (= cnt 2))
@@ -748,11 +756,13 @@
   nil)
 
 (defun ps1-gpu-read ()
-  "GPUREAD (1F801810h or DMA channel 2): drain pending PS1-GPU stream, land any GPU-owned VRAM
+  "GPUREAD (1F801810h or DMA channel 2): drain pending PS1-GPU stream, count and land any GPU-owned VRAM
    overlapping an active GP0(C0h) download, then read"
   (ps1-gpu-sync-all)
-  (when (and (logbitp 27 (gpu-status *gpu*)) (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
-    (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))
+  (when (logbitp 27 (gpu-status *gpu*))
+    (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* 4))
+    (when (and (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
+      (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*)))
   (gpu-read *gpu*))
 
 (defun dma-device-write (ch w)
@@ -1280,8 +1290,10 @@
   (when (= words 0) (return-from dma-run-to-ram addr))
   (when (= ch 2)
     (ps1-gpu-sync-all)
-    (when (and (logbitp 27 (gpu-status *gpu*)) (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
-      (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*)))
+    (when (logbitp 27 (gpu-status *gpu*))
+      (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (ash (the u64 words) 2)))
+      (when (and (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
+        (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))))
   (let* ((p0 (logand addr #x1FFFFC))
          (bytes (ash words 2))
          (contig (if (and (< words #x80000)

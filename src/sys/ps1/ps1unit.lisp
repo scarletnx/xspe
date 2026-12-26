@@ -29,7 +29,7 @@
   :body ps1-gpu-step :batch-body ps1-gpu-step-batch :items 65536 :batch 1024 :arity 2
   :apart (= *ps1-gpu-apart* 1)
   :role :compute :switches 1
-  :reads (vram) :writes (vram) :pass-op :gfx-raster
+  :reads (vram) :writes (vram) :pass-op :gfx-raster :pass-item :pixel
   :syncs ((vram-read :wait-ns 15000 :late-weight 3)
           (vblank-show :wait-ns 20000 :late-weight 2)))
 

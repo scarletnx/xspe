@@ -50,7 +50,10 @@
 ;;; ---- passplan compile-time policies (src/core/passplan.lisp, src/isa/vk/cost.lisp) --------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *present-vk-pass-host* (isa.vk:vk-active-pass-host :vk-calibrated)))
+  (defparameter *present-vk-pass-host* (isa.vk:vk-active-pass-host :vk-calibrated))
+  (when (eq (core:unit-passplan-host) :cpu)
+    (core:unit-set-passplan-host *present-vk-pass-host*
+                                 :unit-suffix (if (eq *present-vk-pass-host* :vk-calibrated) " ps" ""))))
 
 (defmacro present-vk-defer-clear-p ()
   `(passplan-defer-clear-p ,*present-vk-pass-host*))

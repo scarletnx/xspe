@@ -10,6 +10,14 @@ xspe_ctil_opts(TESTS lv2_imports OPTS --set callers=${CMAKE_CURRENT_LIST_DIR}/im
 ctil_golden(lv2_imports_unknown --eval ${CMAKE_CURRENT_LIST_DIR}/unknown.out EXPECT_NONZERO ${lv2_imp})
 xspe_ctil_opts(TESTS lv2_imports_unknown OPTS --set callers=${CMAKE_CURRENT_LIST_DIR}/unknown.c)
 
+# LV2-as-host :cell runtime pass-planner (src/os/lv2/cellplan.lisp) without src/sys/ps3/ or XSPE_SPU
+set(lv2_cellplan_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2_CELLPLAN} ${CMAKE_CURRENT_LIST_DIR}/cellplan.lisp)
+xspe_eval_test(lv2_cellplan ${lv2_cellplan_lisp})
+xspe_lower_run(lower_lv2_cellplan lv2_cellplan ${lv2_cellplan_lisp})
+set(lv2_cellplan_sw_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_LV2_CELLPLAN} ${CMAKE_CURRENT_LIST_DIR}/cellplan_sw.lisp)
+xspe_eval_test(lv2_cellplan_sw ${lv2_cellplan_sw_lisp})
+xspe_lower_run(lower_lv2_cellplan_sw lv2_cellplan_sw ${lv2_cellplan_sw_lisp})
+
 # the tests' ctil: what they make with it is small and made in a moment, so no run of it is kept (tests/caches.cmake)
 set(lv2_ctil -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF)
 

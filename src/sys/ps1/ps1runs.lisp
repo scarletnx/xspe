@@ -4,6 +4,7 @@
 (in-package :sys.ps1)
 
 (sched:define-unit-runs)
+(define-unit-passplan)
 
 (defun ps1-units-start ()
   "select execution mode via CORE:CONCPLAN and start PS1-GPU / PS1-SPU worker threads when threaded wins"

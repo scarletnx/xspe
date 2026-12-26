@@ -23,7 +23,9 @@
 
 (declaim (type u64 *opt-exe* *opt-hash* *opt-cpi* *opt-every* *opt-cards* *opt-vram* *opt-raster*
                *opt-raster-check* *opt-raster-check-draws*)
-         (type u32 *opt-bios*))
+         (type u32 *opt-bios* *ps1-pass-last-dom*)
+         (type u8 *ps1-raster-cli* *ps1-raster-logged* *ps1-raster-opened*))
+(defconstant +raster-auto+ 2 "no --raster given on CLI: let the host pass-planner choose")
 (defparameter *opt-exe* 0)
 (defparameter *opt-hash* 0)
 (defparameter *opt-cpi* 0)
@@ -31,8 +33,12 @@
 (defparameter *opt-bios* arg-none)
 (defparameter *opt-cards* 0)
 (defparameter *opt-vram* 0)
-;; on the Voodoo and PICA200 the primitives go to the presenter's hardware rasterizer by default (RSX opt-in via --raster 1)
-(defparameter *opt-raster* (build-case (:gpu-voodoo 1) (:gpu-pica 1) (t 0)))
+;; resolved from the host pass-planner for PS1-GPU (:pass-op :gfx-raster :pass-item :pixel) unless forced by --raster 0/1
+(defparameter *opt-raster* +raster-auto+)
+(defparameter *ps1-raster-cli* 0)
+(defparameter *ps1-raster-logged* 0)
+(defparameter *ps1-raster-opened* 0)
+(defparameter *ps1-pass-last-dom* #xFFFFFFFF)
 (defparameter *opt-raster-check* 0)
 (defparameter *opt-raster-check-draws* 0)
 (declaim (type u64 *opt-cd-read-speed*))
@@ -47,7 +53,7 @@
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the displayed picture every N frames (default 0: never)")
   (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N; default 1)" :range (1 nil))
   (:flag "--show-vram" *opt-vram* "show all of VRAM instead of the display area")
-  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on the GPU host too (Vulkan: exactly; Voodoo/PICA200/RSX: hardware rasterizer), VRAM shown from there (default 0 on Vulkan/RSX, 1 on Voodoo/PICA200; 0: in software only)" :range (0 1))
+  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on the GPU host too (Vulkan: exactly; Voodoo/PICA200/RSX: hardware rasterizer), VRAM shown from there; 0: in software only (default: chosen by the host pass-planner for ps1-gpu)" :range (0 1))
   (:number "--raster-check" *opt-raster-check* "N" "with --raster 1: every N frames, Vulkan's VRAM against the reference's (default 0: never)")
   (:number "--raster-check-draws" *opt-raster-check-draws* "N" "with --raster 1: after each primitive the GPU host drew, its rectangle against the reference's; the first N that differ are named with their state (default 0: never)")
   (:number "--cpi" *opt-cpi* "N" "CPU cycles every instruction takes, 1 to 64, instead of the R3000A's costs (default: those, 1 from the instruction cache, a fetch from RAM or the BIOS ROM at its access time, and a load's wait for its memory)" :range (1 64))
@@ -94,8 +100,85 @@
 (defun machine-peek (address) (declare (type u32 address)) (ram-read32 (logand address #x1FFFFC)))
 (defun machine-title-id () (and (/= *boot-path* 0) (title-boot-serial *boot-path* *boot-path-len*)))
 
+(defun ps1-pass-gpu-avail ()
+  "1 when this build's GPU backend can replace CPU software rasterization and --no-gpu is off.
+   Vulkan currently dual-draws beside CPU software raster (show.lisp), so only direct hardware
+   backends (RSX/Voodoo/PICA200) offload ps1-gpu without an explicit --raster 1 override."
+  (build-case ((:gpu-rsx :gpu-voodoo :gpu-pica) (if (= *opt-no-gpu* 1) 0 1))
+              (t 0)))
+
+(defun ps1-raster-override-dom ()
+  (if (= *ps1-raster-cli* 1)
+      (if (= *opt-raster* 1)
+          (if (/= sys.ps1::+unit-pass-first-gpu-dom+ #xFFFFFFFF)
+              sys.ps1::+unit-pass-first-gpu-dom+
+              sys.ps1::+unit-pass-cpu-dom+)
+          sys.ps1::+unit-pass-cpu-dom+)
+      #xFFFFFFFF))
+
+(defun ps1-resolve-raster ()
+  "Query the active host pass-planner for PS1-GPU (:pass-op :gfx-raster :pass-item :pixel)
+   from declared static k and launch costs (frame 0, before any frame has run) and derive
+   *OPT-RASTER* unless explicitly overridden by --raster 0 or --raster 1 on the command line."
+  (let ((gpu-avail (ps1-pass-gpu-avail))
+        (src-mem sys.ps1::+unit-pass-host-mem+))
+    (declare (type u32 gpu-avail src-mem))
+    (sys.ps1::ps1-gpu-pass-set-gpu-avail gpu-avail)
+    (let ((d (sys.ps1::ps1-gpu-pass-pick-static src-mem)))
+      (declare (type u32 d))
+      (setq *ps1-pass-last-dom* d))
+    (if (= *opt-raster* +raster-auto+)
+        (setq *ps1-raster-cli* 0
+              *opt-raster*
+              (if (/= sys.ps1::+unit-pass-gpu-mask+ 0)
+                  (sys.ps1::ps1-gpu-pass-gpu-p)
+                  gpu-avail))
+        (setq *ps1-raster-cli* 1)))
+  nil)
+
+(defun ps1-say-raster-plan ()
+  "Log PS1-GPU's pass-planner domain choice and evaluated domain costs (startup or changed frame)."
+  (let ((src-mem sys.ps1::+unit-pass-host-mem+)
+        (override (ps1-raster-override-dom)))
+    (declare (type u32 src-mem override))
+    (sys.ps1::ps1-gpu-pass-say src-mem override))
+  nil)
+
+(defun sys.ps1::ps1-pass-frame (pixels readback-bytes)
+  "At each vblank, re-evaluate PS1-GPU's host pass-planner with the completed frame's real
+   (PIXELS, READBACK-BYTES), log whenever the decision changes, and apply the new domain
+   when --raster was not forced on the CLI."
+  (declare (type u64 pixels readback-bytes))
+  (when (and (/= sys.ps1::+unit-pass-gpu-mask+ 0)
+             (or (> pixels 0) (> readback-bytes 0)))
+    (let* ((src-mem sys.ps1::+unit-pass-host-mem+)
+           (prev *ps1-pass-last-dom*)
+           (dom (sys.ps1::ps1-gpu-pass-pick pixels readback-bytes src-mem)))
+      (declare (type u32 src-mem prev dom))
+      (when (/= dom prev)
+        (setq *ps1-pass-last-dom* dom)
+        (when (>= *opt-log* 1)
+          (ps1-say-raster-plan))
+        (when (= *ps1-raster-cli* 0)
+          (let ((want-gpu (sys.ps1::ps1-gpu-pass-gpu-p)))
+            (declare (type u32 want-gpu))
+            (cond
+              ((and (= want-gpu 0) (= sys.ps1::*vk-raster* 1))
+               (sys.ps1::ps1-vram-readback 0 0 1024 512)
+               (setq sys.ps1::*vk-raster* 0))
+              ((and (= want-gpu 1) (= sys.ps1::*vk-raster* 0) (= (ps1-pass-gpu-avail) 1))
+               (if (= *ps1-raster-opened* 1)
+                   (progn
+                     (sys.ps1::ps1-vram-own-reset)
+                     (sys.ps1::raster-upload 0 0 1024 512)
+                     (setq sys.ps1::*vk-raster* 1))
+                   (when (= (sys.ps1::ps1-raster-open) 0)
+                     (setq *ps1-raster-opened* 1))))))))))
+  nil)
+
 (defun machine-options-check ()
   "the options that would be given for nothing -> 0, or -1 after saying which"
+  (ps1-resolve-raster)
   (cond ((and (= *opt-exe* 1) (/= *opt-bios* arg-none))
          (option-error
            (host-write-string "--exe side-loads IMAGE with the HLE BIOS, and --bios puts a BIOS image in the ROM: give one"))
@@ -115,6 +198,8 @@
         (t 0)))
 
 (defun machine-boot ()
+  (when (= *opt-raster* +raster-auto+)
+    (ps1-resolve-raster))
   (apply-options)
   (ps1-reset)
   (let ((r (cond ((= *opt-exe* 1) (bios-boot-exe *opt-image*))
@@ -132,6 +217,9 @@
       (setq r (card-open 0))
       (when (= r 0) (setq r (card-open 1))))
     (when (= r 0)
+      (when (and (= *ps1-raster-logged* 0) (>= *opt-log* 1))
+        (ps1-say-raster-plan)
+        (setq *ps1-raster-logged* 1))
       ;; Both PS1 :stream units stay inline by default until batched DMA/ring work pays (#5288).
       (setq sys.ps1::*ps1-gpu-apart* 0 sys.ps1::*ps1-spu-apart* 0)
       (sys.ps1::ps1-units-start))
@@ -141,8 +229,9 @@
   "the presenter is open: with --raster 1 the GPU's primitives are drawn on it too"
   (when (= *opt-raster* 1)
     (let ((v (sys.ps1::ps1-raster-open)))
-      (unless (= v 0)
-        (say 0 "run: no rasterizer on the GPU host (" (dec v) "): VRAM is drawn in software only"))))
+      (if (= v 0)
+          (setq *ps1-raster-opened* 1)
+          (say 0 "run: no rasterizer on the GPU host (" (dec v) "): VRAM is drawn in software only"))))
   (when (and (= sys.ps1::*vk-raster* 1) (/= sys.ps1::*ps1-gpu-apart* 0))
     (setq sys.ps1::*ps1-gpu-apart* 0)
     (sys.ps1::ps1-gpu-thread-start))
@@ -185,6 +274,8 @@
   (when (= sys.ps1::*vk-raster* 1)
     (sys.ps1::ps1-vram-own-reset)
     (sys.ps1::raster-upload 0 0 1024 512))
+  (setq sys.ps1::*ps1-pass-prev-pixels* (gpu-pixels *gpu*)
+        sys.ps1::*ps1-pass-prev-rb-bytes* sys.ps1::*ps1-vram-rb-bytes*)
   (setq sys.ps1::*ps1-gpu-apart* 0 sys.ps1::*ps1-spu-apart* 0)
   (sys.ps1::ps1-units-start)
   nil)

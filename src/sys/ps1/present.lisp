@@ -18,9 +18,15 @@
 (defparameter *show-vram* 0)            ; 1: all of VRAM is shown (15-bit), for debugging
 
 ;; the binary defines it again (show.lisp): no direct calls
-(declaim (notinline ps1-show))
+(declaim (notinline ps1-show ps1-pass-frame))
 (defun ps1-show ()
   "show the picture: nothing without a presenter"
+  nil)
+
+(defun ps1-pass-frame (pixels readback-bytes)
+  "frame-boundary hook for PS1-GPU pass-planner re-evaluation on real (PIXELS, READBACK-BYTES);
+   defined again by main.lisp when the emulator binary is active"
+  (declare (type u64 pixels readback-bytes) (ignore pixels readback-bytes))
   nil)
 
 (defun display-size ()
@@ -53,4 +59,11 @@
     (say 0 "frame " (udec *frames*) " hash " (hex (ps1-frame-hash) 16) " size "
          (udec (gpu-display-width *gpu*)) "x" (udec (gpu-display-height *gpu*))
          " draws " (udec (gpu-draws *gpu*))))
+  (let* ((cur-pix (gpu-pixels *gpu*))
+         (cur-rb *ps1-vram-rb-bytes*)
+         (dpix (if (>= cur-pix *ps1-pass-prev-pixels*) (- cur-pix *ps1-pass-prev-pixels*) cur-pix))
+         (drb (if (>= cur-rb *ps1-pass-prev-rb-bytes*) (- cur-rb *ps1-pass-prev-rb-bytes*) cur-rb)))
+    (declare (type u64 cur-pix cur-rb dpix drb))
+    (setq *ps1-pass-prev-pixels* cur-pix *ps1-pass-prev-rb-bytes* cur-rb)
+    (ps1-pass-frame dpix drb))
   nil)

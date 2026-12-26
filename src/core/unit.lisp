@@ -63,6 +63,7 @@
 ;;;;   :reads (...) :writes (...)                ; declarative state read/write tags
 ;;;;   :syncs ((NAME :wait-ns N :wait-p99-ns N :waiters N :late-weight N :fd-mux-p BOOL) ...)
 ;;;;   :pass-op KEYWORD                          ; optional passplan execution-domain op
+;;;;   :pass-item KEYWORD                        ; optional passplan work-item unit (e.g. :pixel, :sample; default :item)
 ;;;;
 ;;;;   (units-rest)             before the host drops or changes code that units run: each that is on a thread of its own rests
 
@@ -70,8 +71,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(defunit unit-get unit-kind unit-symbol unit-words unit-steps unit-again unit-home
-            units-windowed units-stream units-scheduled units-rest
-            unit-role-code unit-conc-tasks unit-conc-syncs *units*))
+            units-windowed units-stream units-scheduled units-rest units-pass-op
+            unit-role-code unit-conc-tasks unit-conc-syncs *units*
+            unit-set-passplan-host unit-passplan-host unit-passplan-pick-fn unit-passplan-unit-suffix
+            unit-pass-op-kind unit-pass-op-item define-unit-passplan))
 
   (defvar *units* nil "((NAME . plist) ...), each unit declared, in order")
 
@@ -139,7 +142,7 @@
       (if (and (getf options :body) (not (getf options :isa)))
           (destructuring-bind (&key body batch-body (items 64) batch (arity 2) (apart t) leaves
                                     (role :compute) (work-ns nil) (work-max-ns nil work-max-p) (switches 1)
-                                    reads writes syncs pass-op) options
+                                    reads writes syncs pass-op pass-item) options
             (unless (and (symbolp body) (not (keywordp body)))
               (error "~A: :body ~S is not a function name" where body))
             (when batch-body
@@ -153,6 +156,8 @@
                 (error "~A: :batch ~S is not from 1 to :items (~D)" where b items))
               (unless (and (integerp arity) (<= 1 arity 4))
                 (error "~A: :arity ~S is not from 1 to 4" where arity))
+              (when (and pass-item (not (keywordp pass-item)))
+                (error "~A: :pass-item ~S is not a keyword" where pass-item))
               (dolist (l leaves) (unit-left-check where l))
               (unit-meta-check where role work-ns wmax switches syncs)
               (setq *units*
@@ -160,11 +165,12 @@
                             (list (list name :package (package-name *package*) :kind :stream
                                              :body body :batch-body batch-body :items items :batch b :arity arity :apart apart :leaves leaves
                                              :role role :work-ns work-ns :work-max-ns wmax :switches switches
-                                             :reads reads :writes writes :syncs syncs :pass-op pass-op))))
+                                             :reads reads :writes writes :syncs syncs
+                                             :pass-op pass-op :pass-item pass-item))))
               name))
           (destructuring-bind (&key isa cpu step code memory registers ran pages lost clock window span (idle nil idle-given) (apart t) leaves
                                     (role :compute) (work-ns nil) (work-max-ns nil work-max-p) (switches 1)
-                                    reads writes syncs pass-op) options
+                                    reads writes syncs pass-op pass-item) options
             (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages) (:lost ,lost))
                   do (unless value (error "~A: ~S is needed" where key)))
             (find-isa isa)
@@ -179,6 +185,8 @@
                     do (unless value (error "~A: ~S is needed too for a unit in windows of time" where key)))
               (unless (and (integerp window) (<= 1 window #xFFFF)) (error "~A: :window ~S is not from 1 to ~D" where window #xFFFF))
               (dolist (l leaves) (unit-left-check where l)))
+            (when (and pass-item (not (keywordp pass-item)))
+              (error "~A: :pass-item ~S is not a keyword" where pass-item))
             (let ((wmax (if work-max-p work-max-ns (and (integerp work-ns) (* 4 work-ns)))))
               (unit-meta-check where role work-ns wmax switches syncs)
               (let ((code (unit-place where (first code) (second code) (cddr code) '(:read :new)))
@@ -192,7 +200,8 @@
                                                :registers registers :ran ran :pages pages :lost lost
                                                :clock clock :window window :span span :idle idle :apart apart :leaves leaves
                                                :role role :work-ns work-ns :work-max-ns wmax :switches switches
-                                               :reads reads :writes writes :syncs syncs :pass-op pass-op)))))
+                                               :reads reads :writes writes :syncs syncs
+                                               :pass-op pass-op :pass-item pass-item)))))
               name)))))
 
   (defun unit-entry (name)
@@ -213,6 +222,45 @@
 
   (defun units-scheduled () "the names of all scheduled units (windowed ISA and stream units), in order: a place in it is the unit's number there"
     (loop for (name . has) in *units* when (or (getf has :span) (eq (getf has :kind) :stream)) collect name))
+
+  (defun units-pass-op ()
+    "the names of all declared units that carry a :PASS-OP tag, in declaration order"
+    (loop for (name . has) in *units* when (getf has :pass-op) collect name))
+
+  (defun unit-set-passplan-host (host &key (pick-fn 'pp-rt-pick-domain) (unit-suffix ""))
+    "register HOST as the active host pass-planner for DEFUNIT :PASS-OP runtime selection"
+    (setf (get '*unit-passplan* :host) host
+          (get '*unit-passplan* :pick-fn) pick-fn
+          (get '*unit-passplan* :unit-suffix) unit-suffix)
+    host)
+
+  (defun unit-passplan-host ()
+    "active registered pass-planner host keyword for DEFUNIT :PASS-OP units (defaults to :cpu)"
+    (let ((h (get '*unit-passplan* :host)))
+      (if (and h (assoc h *passplan-hosts*)) h :cpu)))
+
+  (defun unit-passplan-pick-fn ()
+    "runtime domain picker symbol for DEFUNIT :PASS-OP units"
+    (let ((fn (get '*unit-passplan* :pick-fn)))
+      (if (and fn (fboundp fn)) fn 'pp-rt-pick-domain)))
+
+  (defun unit-passplan-unit-suffix ()
+    "cost unit suffix string for passplan logs"
+    (or (get '*unit-passplan* :unit-suffix) ""))
+
+  (defun unit-pass-op-kind (pass-op)
+    "map a DEFUNIT :PASS-OP keyword to a CORE:PASSPLAN op capability keyword"
+    (case pass-op
+      (:gfx-raster :draw)
+      (:gfx-clear  :clear)
+      (:gfx-copy   :copy)
+      (:audio-mix  :dispatch)
+      (:compute    :dispatch)
+      (otherwise   pass-op)))
+
+  (defun unit-pass-op-item (name)
+    "declared work-item unit keyword for :PASS-OP unit NAME (e.g. :PIXEL, default :ITEM)"
+    (or (unit-get name :pass-item) :item))
 
   (defun unit-role-code (name)
     "the +CC-ROLE-*+ runtime code for unit NAME's declared :ROLE"
@@ -327,3 +375,254 @@
 (defmacro units-rest ()
   "see the header"
   `(progn ,@(mapcar (lambda (name) (list (unit-symbol name "~A-THREAD-REST"))) (units-scheduled)) nil))
+
+(defmacro define-unit-passplan (&key host units)
+  "Generate zero-allocation C99-lowerable runtime host domain selection and logging for every
+   DEFUNIT declaring :PASS-OP, baked from the active CORE:PASSPLAN host model.
+   Startup (before any frame runs) chooses strictly from each domain's declared static slope k
+   and fixed launch overhead (zero invented item counts, independent of any ring :ITEMS capacity).
+   Frame boundaries pass real measured (ITEMS, READBACK-BYTES) into the active host picker."
+  (let* ((units (or units (units-pass-op)))
+         (h-key (or host (unit-passplan-host)))
+         (h (passplan-host h-key))
+         (engines (getf h :engines))
+         (mems (getf h :memories))
+         (nd (min +pp-rt-max-domains+ (length engines)))
+         (picker (unit-passplan-pick-fn))
+         (suffix (unit-passplan-unit-suffix))
+         (pkg *package*)
+         (host-mem (or (position (getf (cdar engines) :memory) mems) 0))
+         (gpu-mask 0)
+         (first-gpu #xFFFFFFFF)
+         (first-cpu #xFFFFFFFF)
+         (gpu-mem #xFFFFFFFF))
+    (loop for e in engines for d from 0 below nd do
+      (if (getf (cdr e) :pass-capable)
+          (progn
+            (setq gpu-mask (logior gpu-mask (ash 1 d)))
+            (when (= first-gpu #xFFFFFFFF)
+              (setq first-gpu d
+                    gpu-mem (or (position (getf (cdr e) :memory) mems) #xFFFFFFFF))))
+          (when (= first-cpu #xFFFFFFFF)
+            (setq first-cpu d))))
+    (flet ((ps (name) (intern name pkg)))
+      (let ((c-host-mem (ps "+UNIT-PASS-HOST-MEM+"))
+            (c-gpu-mem  (ps "+UNIT-PASS-GPU-MEM+"))
+            (c-gpu-mask (ps "+UNIT-PASS-GPU-MASK+"))
+            (c-gpu-dom  (ps "+UNIT-PASS-FIRST-GPU-DOM+"))
+            (c-cpu-dom  (ps "+UNIT-PASS-CPU-DOM+"))
+            (init-fn    (ps "UNIT-PASSPLAN-INIT-TABLE"))
+            (name-fn    (ps "UNIT-PASSPLAN-DOMAIN-NAME")))
+        `(progn
+           (defconstant ,c-host-mem ,host-mem)
+           (defconstant ,c-gpu-mem  ,gpu-mem)
+           (defconstant ,c-gpu-mask ,gpu-mask)
+           (defconstant ,c-gpu-dom  ,first-gpu)
+           (defconstant ,c-cpu-dom  ,first-cpu)
+           (define-passplan-rt-table ,init-fn ,h-key)
+           (defun ,name-fn (dom)
+             (declare (type u32 dom))
+             (case dom
+               ,@(loop for (ename . nil) in engines for d from 0 below nd
+                       collect `(,d ,(string-downcase (symbol-name ename))))
+               (t "none")))
+           ,@(loop for u in units
+                   for s = (lambda (fmt) (unit-symbol u fmt))
+                   for op-kind = (unit-pass-op-kind (unit-get u :pass-op))
+                   for op-code = (passplan-op-kind-code op-kind h-key)
+                   for item-label = (string-downcase (symbol-name (unit-pass-op-item u)))
+                   for item-plural = (concatenate 'string " " item-label "s, ")
+                   for slope-unit = (concatenate 'string suffix "/" item-label)
+                   for label = (string-downcase (symbol-name u))
+                   for tbl-var = (funcall s "*~A-PASS-TABLE*")
+                   for ready-var = (funcall s "*~A-PASS-READY*")
+                   for dom-var = (funcall s "*~A-PASS-DOMAIN*")
+                   for items-var = (funcall s "*~A-PASS-ITEMS*")
+                   for rb-var = (funcall s "*~A-PASS-READBACK*")
+                   for meas-var = (funcall s "*~A-PASS-MEASURED*")
+                   for ensure-fn = (funcall s "~A-PASS-ENSURE-INIT")
+                   for avail-fn = (funcall s "~A-PASS-SET-GPU-AVAIL")
+                   for slope-fn = (funcall s "~A-PASS-DOMAIN-SLOPE")
+                   for launch-fn = (funcall s "~A-PASS-DOMAIN-LAUNCH")
+                   for cost-fn = (funcall s "~A-PASS-DOMAIN-COST")
+                   for pick-static-fn = (funcall s "~A-PASS-PICK-STATIC")
+                   for pick-fn = (funcall s "~A-PASS-PICK")
+                   for gpu-p-fn = (funcall s "~A-PASS-GPU-P")
+                   for say-fn = (funcall s "~A-PASS-SAY")
+                   for threaded-sym = (funcall s "~A-THREADED-P")
+                   for has-threaded = (and (macro-function threaded-sym) t)
+                   for capable-doms = (loop for (ename . ep) in engines
+                                            for d from 0 below nd
+                                            when (member op-kind (getf ep :ops))
+                                              collect (list d (string-downcase (symbol-name ename))
+                                                            (if (getf ep :pass-capable) 1 0)))
+                   append
+                   `((declaim (type pp-rt-table ,tbl-var)
+                              (type u8 ,ready-var ,meas-var)
+                              (type u32 ,dom-var)
+                              (type u64 ,items-var ,rb-var))
+                     (defparameter ,tbl-var (make-pp-rt-table))
+                     (defparameter ,ready-var 0)
+                     (defparameter ,dom-var #xFFFFFFFF)
+                     (defparameter ,items-var 0)
+                     (defparameter ,rb-var 0)
+                     (defparameter ,meas-var 0)
+                     (defun ,ensure-fn ()
+                       (when (= ,ready-var 0)
+                         (,init-fn ,tbl-var)
+                         (setq ,ready-var 1))
+                       ,tbl-var)
+                     (defun ,avail-fn (avail)
+                       (declare (type u32 avail))
+                       (,ensure-fn)
+                       ,@(loop for d from 0 below nd
+                               when (logbitp d gpu-mask)
+                                 collect `(pp-rt-set-domain-avail ,tbl-var ,d avail))
+                       nil)
+                     (defun ,slope-fn (dom)
+                       (declare (type u32 dom))
+                       (,ensure-fn)
+                       (let ((avail (pprt-dom-avail ,tbl-var))
+                             (op-bit ,(ash 1 (logand op-code 31))))
+                         (declare (type u32 avail op-bit))
+                         (if (and (< dom (pprt-ndomains ,tbl-var))
+                                  (logbitp dom avail)
+                                  (/= (logand (aref (pprt-dom-op-mask ,tbl-var) dom) op-bit) 0))
+                             (aref (pprt-dom-per-item ,tbl-var) (+ (* dom 32) ,(logand op-code 31)))
+                             #xFFFFFFFFFFFFFFFF)))
+                     (defun ,launch-fn (dom src-mem)
+                       (declare (type u32 dom src-mem))
+                       (,ensure-fn)
+                       (let ((avail (pprt-dom-avail ,tbl-var))
+                             (op-bit ,(ash 1 (logand op-code 31))))
+                         (declare (type u32 avail op-bit))
+                         (if (and (< dom (pprt-ndomains ,tbl-var))
+                                  (logbitp dom avail)
+                                  (/= (logand (aref (pprt-dom-op-mask ,tbl-var) dom) op-bit) 0))
+                             (let* ((mem (aref (pprt-dom-mem ,tbl-var) dom))
+                                    (launch (aref (pprt-dom-launch ,tbl-var) dom))
+                                    (cin (if (< src-mem +pp-rt-max-mems+)
+                                             (pp-rt-xfer-cost ,tbl-var src-mem mem 0)
+                                             0)))
+                               (declare (type u32 mem) (type u64 launch cin))
+                               (pp-rt-sat-add launch cin))
+                             #xFFFFFFFFFFFFFFFF)))
+                     (defun ,cost-fn (dom items readback-bytes src-mem)
+                       (declare (type u32 dom src-mem) (type u64 items readback-bytes))
+                       (,ensure-fn)
+                       (let ((avail (pprt-dom-avail ,tbl-var))
+                             (op-bit ,(ash 1 (logand op-code 31)))
+                             (dst-mem (if (> readback-bytes 0) src-mem #xFFFFFFFF)))
+                         (declare (type u32 avail op-bit dst-mem))
+                         (if (and (< dom (pprt-ndomains ,tbl-var))
+                                  (logbitp dom avail)
+                                  (/= (logand (aref (pprt-dom-op-mask ,tbl-var) dom) op-bit) 0))
+                             (let ((cap (aref (pprt-dom-cap ,tbl-var) dom))
+                                   (minb (aref (pprt-dom-min-bytes ,tbl-var) dom)))
+                               (declare (type u64 cap minb))
+                               (if (and (or (= cap 0) (<= readback-bytes cap))
+                                        (or (= readback-bytes 0) (>= readback-bytes minb)))
+                                   (let* ((mem (aref (pprt-dom-mem ,tbl-var) dom))
+                                          (exec (pp-rt-exec-cost ,tbl-var dom ,op-code items))
+                                          (cin (if (< src-mem +pp-rt-max-mems+)
+                                                   (pp-rt-xfer-cost ,tbl-var src-mem mem readback-bytes)
+                                                   0))
+                                          (cout (if (< dst-mem +pp-rt-max-mems+)
+                                                    (pp-rt-xfer-cost ,tbl-var mem dst-mem readback-bytes)
+                                                    0)))
+                                     (declare (type u32 mem) (type u64 exec cin cout))
+                                     (pp-rt-sat-add exec (pp-rt-sat-add cin cout)))
+                                   #xFFFFFFFFFFFFFFFF))
+                             #xFFFFFFFFFFFFFFFF)))
+                     (defun ,pick-static-fn (src-mem)
+                       (declare (type u32 src-mem))
+                       (,ensure-fn)
+                       (let ((best #xFFFFFFFF)
+                             (best-k #xFFFFFFFFFFFFFFFF)
+                             (best-l #xFFFFFFFFFFFFFFFF)
+                             (nd (pprt-ndomains ,tbl-var)))
+                         (declare (type u32 best nd) (type u64 best-k best-l))
+                         (dotimes (d nd)
+                           (let ((k (,slope-fn d)))
+                             (declare (type u64 k))
+                             (when (/= k #xFFFFFFFFFFFFFFFF)
+                               (let ((l (,launch-fn d src-mem)))
+                                 (declare (type u64 l))
+                                 (when (or (= best #xFFFFFFFF)
+                                           (< k best-k)
+                                           (and (= k best-k) (< l best-l)))
+                                   (setq best d best-k k best-l l))))))
+                         (setq ,dom-var best
+                               ,items-var 0
+                               ,rb-var 0
+                               ,meas-var 0)
+                         best))
+                     (defun ,pick-fn (items readback-bytes src-mem)
+                       (declare (type u32 src-mem) (type u64 items readback-bytes))
+                       (,ensure-fn)
+                       (let* ((dst-mem (if (> readback-bytes 0) src-mem #xFFFFFFFF))
+                              (d (,picker ,tbl-var ,op-code items readback-bytes src-mem dst-mem)))
+                         (declare (type u32 dst-mem d))
+                         (setq ,dom-var d
+                               ,items-var items
+                               ,rb-var readback-bytes
+                               ,meas-var 1)
+                         d))
+                     (defun ,gpu-p-fn ()
+                       (if (and (< ,dom-var +pp-rt-max-domains+)
+                                (/= (logand ,c-gpu-mask (ash 1 ,dom-var)) 0))
+                           1 0))
+                     (defun ,say-fn (src-mem override-dom)
+                       (declare (type u32 src-mem override-dom))
+                       (,ensure-fn)
+                       (when (= ,dom-var #xFFFFFFFF)
+                         (,pick-static-fn src-mem))
+                       (let ((shown (if (= override-dom #xFFFFFFFF) ,dom-var override-dom)))
+                         (declare (type u32 shown))
+                         (host-write-string ,(concatenate 'string label ": "))
+                         (host-write-string (,name-fn shown))
+                         (host-write-string " (")
+                         (when (and (/= override-dom #xFFFFFFFF) (/= override-dom ,dom-var))
+                           (host-write-string "override; planner: ")
+                           (host-write-string (,name-fn ,dom-var))
+                           (host-write-string ", "))
+                         (if (= ,meas-var 0)
+                             (host-write-string "startup; ")
+                             (progn
+                               (host-write-udec ,items-var)
+                               (host-write-string ,item-plural)
+                               (host-write-udec ,rb-var)
+                               (host-write-string " B readback; ")))
+                         ,@(loop for (d dname gpu-p) in capable-doms
+                                 for first-p = t then nil
+                                 append
+                                 `(,@(unless first-p `((host-write-string ", ")))
+                                   (host-write-string ,dname)
+                                   ,@(when (and (= gpu-p 0) has-threaded)
+                                       `((when (,threaded-sym)
+                                           (host-write-string " [worker]"))))
+                                   (host-write-string " ")
+                                   (if (= ,meas-var 0)
+                                       (let ((k (,slope-fn ,d)))
+                                         (declare (type u64 k))
+                                         (if (= k #xFFFFFFFFFFFFFFFF)
+                                             (host-write-string "unavailable")
+                                             (let ((l (,launch-fn ,d src-mem)))
+                                               (declare (type u64 l))
+                                               (host-write-udec k)
+                                               (host-write-string ,slope-unit)
+                                               (host-write-string " + ")
+                                               (host-write-udec l)
+                                               ,@(when (> (length suffix) 0)
+                                                   `((host-write-string ,suffix))))))
+                                       (let ((c (,cost-fn ,d ,items-var ,rb-var src-mem)))
+                                         (declare (type u64 c))
+                                         (if (= c #xFFFFFFFFFFFFFFFF)
+                                             (host-write-string "unavailable")
+                                             (progn
+                                               (host-write-udec c)
+                                               ,@(when (> (length suffix) 0)
+                                                   `((host-write-string ,suffix)))))))))
+                         (host-write-string ")")
+                         (host-newline))
+                       nil))))))))

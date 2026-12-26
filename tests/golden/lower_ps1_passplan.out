@@ -1,0 +1,7 @@
+ps1-gpu: rsx (startup; ppu 16 ns/pixel + 50 ns, rsx 1 ns/pixel + 29104 ns)
+ps1-gpu: ppu (override; planner: rsx, startup; ppu 16 ns/pixel + 50 ns, rsx 1 ns/pixel + 29104 ns)
+ps1-gpu: rsx (87000 pixels, 0 B readback; ppu 1392050 ns, rsx 116104 ns)
+ps1-gpu: ppu (87000 pixels, 102400 B readback; ppu 1392050 ns, rsx 12934054 ns)
+ps1-gpu: rsx (override; planner: ppu, 87000 pixels, 102400 B readback; ppu 1392050 ns, rsx 12934054 ns)
+ps1-gpu: ppu (87000 pixels, 0 B readback; ppu 1392050 ns, rsx unavailable)
+ps1_passplan: ok

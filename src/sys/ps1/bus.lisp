@@ -421,7 +421,8 @@
   (r3000a-reset *cpu*)
   (r3k-icache-flush *itag*)
   (gpu-reset *gpu*)
-  (setq *gpu-busy-until* 0 *gpu-work-seen* (gpu-work *gpu*) *gpu-sh-dirty* 0)
+  (setq *gpu-busy-until* 0 *gpu-work-seen* (gpu-work *gpu*) *gpu-sh-dirty* 0
+        *ps1-vram-rb-bytes* 0 *ps1-pass-prev-pixels* (gpu-pixels *gpu*) *ps1-pass-prev-rb-bytes* 0)
   (setq *now* 0 *insns* 0 *vblanks* 0 *frames* 0 *ps1-stop* 0 *muldiv-free* 0 *gte-free* 0 *dma-busy-until* 0
         *i-stat* 0 *i-mask* 0 *irq-due* 0 *line* 0 *in-hblank* 0 *odd-line* 0 *field* 0
         *video-gclk* 2560 *video-base-gclk* 0 *video-base-cycle* 0 *dpcr* #x07654321 *dicr* 0)

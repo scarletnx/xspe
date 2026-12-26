@@ -15,6 +15,12 @@ LV2 is the PS3's kernel (GameOS). xspe is on both sides of it: the PS3 machine a
   `lv2_files_lisp` (`tests/lv2`) hold both to the same answers, on the guest's kernel.
 - `sputhread.lisp`: one SPU's thread for a kit that gives it work ([src/rec/spulink.lisp](../../rec/spulink.lisp)): its
   start from a program in guest memory, and its end.
+- `cellplan.lisp`: the LV2-as-host `:cell` pass-planner runtime (`OS.LV2.CELLPLAN`), loaded automatically by every
+  `XSPE_PLATFORM=lv2` kit (`src/files.cmake`, `XSPE_LV2_CELLPLAN`). Derives the zero-allocation C99-lowerable runtime
+  dispatcher (`cell-init-rt-table`, `cell-rt-pick-domain`, `cell-rt-solve-dag`, `cell-rt-tile-count`,
+  `cell-rt-mfc-chunks`) from `CELL-PPU`, `CELL-SPU`, and `RSX-NV47`, and wires `defunit` `:pass-op` / `:pass-item`
+  units to pick their execution domain from declared static `k`/launch at startup and real frame work + readback bytes
+  at frame boundaries.
 - The bodies stay with the guest's kernel: `(deflv2 "sys_fs_read" body...)`.
 - The kit's C has a header made from the same declarations. A call that is not
   declared does not compile, nor one with another number of arguments.
