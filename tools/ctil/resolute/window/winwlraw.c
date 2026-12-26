@@ -106,7 +106,7 @@
 #include <sys/eventfd.h>
 #include <linux/dma-buf.h>
 #include <linux/udmabuf.h>
-#include <drm/drm.h>
+#include "wlsync.h"
 #define WL_LINUX 1
 #else
 #define WL_LINUX 0

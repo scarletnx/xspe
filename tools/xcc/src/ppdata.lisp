@@ -1049,7 +1049,21 @@ int iswalnum(wint_t c); int iswalpha(wint_t c); int iswblank(wint_t c); int iswc
 typedef unsigned char char8_t; typedef __UINT16_TYPE__ char16_t; typedef __UINT32_TYPE__ char32_t;
 size_t mbrtoc8(char8_t *__restrict c, const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t c8rtomb(char *__restrict s, char8_t c, mbstate_t *__restrict ps); size_t mbrtoc16(char16_t *__restrict c, const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t c16rtomb(char *__restrict s, char16_t c, mbstate_t *__restrict ps); size_t mbrtoc32(char32_t *__restrict c, const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t c32rtomb(char *__restrict s, char32_t c, mbstate_t *__restrict ps);
 "))
-      *math-preludes*))
+      *math-preludes*
+      (list (list "linux/input.h"
+                  (with-output-to-string (out)
+                    (format out "#include <stdint.h>~%#include <sys/time.h>~%#include <sys/ioctl.h>~%")
+                    (dolist (run os.linux.input:*codes*)
+                      (loop for name in (cdr run) for n from (car run)
+                            do (format out "#define ~A ~D~%" name n)))
+                    (dolist (record os.linux.input:*records*)
+                      (format out "struct ~(~A~) {" (car record))
+                      (dolist (group (cdr record))
+                        (dolist (field (cdr group))
+                          (format out " ~A ~(~A~);" (car group) field)))
+                      (format out " };~%"))
+                    (dolist (request os.linux.input:*requests*)
+                      (format out "#define ~A ~A~%" (first request) (second request))))))))
   
     ;; GCC's built-in forms of library functions [GCC16]: each is the function declared with its type, under the
     ;; library's own name, so a call links to the program's definition or to the C library's. A row is the name,
