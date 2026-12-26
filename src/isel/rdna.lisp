@@ -224,6 +224,6 @@
 
   (define-isel-host :rdna-grv
     :tiles rdna-grv-tiles :leaf-p lane-leaf-p :cost rdna-grv-tile-cost
-    :operand rdna-grv-operand-value :partial t :expand t :floats t
+    :operand rdna-grv-operand-value :fenv (:denorm :preserve :nan :preserve) :partial t :expand t :floats t
     :own ("popcnt" "clz" "fdiv" "fmin2" "fmax2" "fsin" "fcos" "ffract" "fpow" "fne"
           "f2h" "h2f" "fquant16" "fpack-unorm8" "funpack-unorm8")))
