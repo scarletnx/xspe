@@ -348,6 +348,28 @@
             (gfx-ref g attachment 0 address) 0
             (gfx-ref g color-target 0 format) 0)
       (rtcache-clear-slot *rtcache* 82)
+      ;; Interior overlapping RT not at a (layer, level) boundary:
+      ;; clean unattached interior RT is allowed; dirty or attached interior RT must bail.
+      (present-target-store p (+ obase #x1000) 32 32 fmt-rgba 806 1)
+      (rtcache-record 85 806 1 (+ obase #x1000) 32 32 fmt-rgba fmt-rgba 0 128 0 #x1000 0)
+      (multiple-value-bind (hic imgic)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay allows clean unattached interior RT" (list hic imgic) (list 1 oimg)))
+      (rtcache-mark-dirty 806)
+      (multiple-value-bind (hid imgid)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay refuses dirty interior RT" (list hid imgid) '(0 0)))
+      (rtcache-record 85 806 1 (+ obase #x1000) 32 32 fmt-rgba fmt-rgba 0 128 0 #x1000 0)
+      (setf (gfx-ref g color-target count) 1
+            (gfx-ref g attachment 0 address) (+ obase #x1000)
+            (gfx-ref g color-target 0 format) fmt-rgba)
+      (multiple-value-bind (hia imgia)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay refuses attached interior RT" (list hia imgia) '(0 0)))
+      (setf (gfx-ref g color-target count) 0
+            (gfx-ref g attachment 0 address) 0
+            (gfx-ref g color-target 0 format) 0)
+      (rtcache-clear-slot *rtcache* 85)
       ;; Multi-layer Vulkan RT (layers > 1) must be refused cleanly.
       (present-target-store p (+ obase #x00000) 128 128 fmt-rgba om0 2)
       (multiple-value-bind (hm imgm)

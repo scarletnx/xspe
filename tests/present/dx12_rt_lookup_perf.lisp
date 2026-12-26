@@ -418,11 +418,25 @@
                      (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
               (texcache-clear-dirty slot)
               (rtcache-record 28 hm1 1 (+ hbase #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
-              ;; 10c. Interior overlapping RT not at a (layer, level) boundary -> must refuse overlay.
+              ;; 10c. Interior overlapping RT not at a (layer, level) boundary:
+              ;; clean unattached interior RT is already coherent with guest RAM (allowed),
+              ;; while a dirty or currently-attached interior RT must still refuse overlay.
               (let ((hm-int (present-target 64 64 d16)))
                 (rtcache-record 30 hm-int 1 (+ hbase #x1000) 64 64 d16 #x13 0 128 0 #x4000 1)
-                (check "hybrid RT overlay refuses interior overlapping RT"
+                (check "hybrid RT overlay allows clean unattached interior overlapping RT"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) htex)
+                (rtcache-mark-dirty hm-int)
+                (check "hybrid RT overlay refuses dirty interior overlapping RT"
                        (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (rtcache-record 30 hm-int 1 (+ hbase #x1000) 64 64 d16 #x13 0 128 0 #x4000 1)
+                (setf (gfx-ref g color-target count) 1
+                      (gfx-ref g attachment 0 address) (+ hbase #x1000)
+                      (gfx-ref g color-target 0 format) #x13)
+                (check "hybrid RT overlay refuses attached interior overlapping RT"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (setf (gfx-ref g color-target count) 0
+                      (gfx-ref g attachment 0 address) 0
+                      (gfx-ref g color-target 0 format) 0)
                 (rtcache-clear-slot *rtcache* 30))
               ;; 10d. Attached non-layer-0 RT flags *texcache-rt-ov-attached* and keeps rt-gen 0.
               (let ((hm-l1 (present-target 256 256 d16)))
