@@ -606,7 +606,7 @@
   "the registers a guest's glue loaded a value into: what a plan reads as
    (:reg +loaded-reg+), its low half, and (:reg +loaded-high-reg+), its high half")
 
-(declaim (type u32 *rec-pinned* *rec-vpinned*))
+(declaim (type u32 *rec-pinned*) (type u64 *rec-vpinned*))
 (defparameter *rec-pinned* 0
   "a bit per general register (by its number) holding a value later forms of the instruction read again")
 (defparameter *rec-vpinned* 0 "the same for the XMM registers (vec.lisp)")
