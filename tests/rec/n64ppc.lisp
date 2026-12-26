@@ -110,6 +110,31 @@
   (isa.mips::sw  :rt 3 :rs 6 :imm 4)
   (isa.mips::sd  :rt 4 :rs 6 :imm 8))
 
+;; VR4300 mul/div single-instruction programs (rs=r1, rt=r2)
+(def-mips-prog isa.mips::vr4300 *vr-muldiv-ops*
+  (isa.mips::mult   :rs 1 :rt 2)
+  (isa.mips::multu  :rs 1 :rt 2)
+  (isa.mips::div    :rs 1 :rt 2)
+  (isa.mips::divu   :rs 1 :rt 2)
+  (isa.mips::dmult  :rs 1 :rt 2)
+  (isa.mips::dmultu :rs 1 :rt 2)
+  (isa.mips::ddiv   :rs 1 :rt 2)
+  (isa.mips::ddivu  :rs 1 :rt 2))
+
+(declaim (type (simple-array u64 (16)) *vr-muldiv-a* *vr-muldiv-b*))
+(defparameter *vr-muldiv-a*
+  (make-array 16 :element-type '(unsigned-byte 64)
+                 :initial-contents '(#x0000000012345678 #xFFFFFFFF80000000 #xFFFFFFFF80000000 #x0000000000000007
+                                     #xFFFFFFFFFFFFFFF9 #x8000000000000000 #x8000000000000000 #x7FFFFFFFFFFFFFFF
+                                     #xFFFFFFFFFFFFFFFF #x0000000000000000 #x00000000DEADBEEF #x123456789ABCDEF0
+                                     #xFEDCBA9876543210 #x0000000000000001 #xFFFFFFFFFFFFFFFF #x0000000080000001)))
+(defparameter *vr-muldiv-b*
+  (make-array 16 :element-type '(unsigned-byte 64)
+                 :initial-contents '(#xFFFFFFFF87654321 #xFFFFFFFFFFFFFFFF #x0000000000000000 #x0000000000000000
+                                     #x0000000000000000 #xFFFFFFFFFFFFFFFF #x0000000000000000 #x0000000000000000
+                                     #x0000000000000003 #x0000000000000005 #x0000000500000003 #xFFFFFFFBFFFFFFFD
+                                     #x0000000380000000 #xFFFFFFFF7FFFFFFF #x0000000000000000 #x0000000000000002)))
+
 ;; RSP program 1: 32-bit ALU, bitwise, shifts
 (def-mips-prog isa.mips::rsp *rsp-alu*
   (isa.mips::addu  :rd 10 :rs 1 :rt 2)
@@ -218,11 +243,23 @@
     (declare (type u64 sp junk) (type u32 word))
     (unless (= (aref (isa.ppc::ppu-gpr ppu) 3) +ppc-ctx-base+) (fail-hex "C call" "context" (aref (isa.ppc::ppu-gpr ppu) 3) +ppc-ctx-base+))
     (dotimes (g 32) (setf (aref (isa.mips::mips-gpr cpu) g) (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips gpr) (* 8 g)))))
+    (setf (isa.mips::mips-hi cpu) (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips hi)))
+          (isa.mips::mips-lo cpu) (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips lo))))
     (ppc-c-slots ppc-c-take) (ppc-c-wides :take)
     ;; the state's pc is the instruction's, and its word is the argument
-    (unless (= word (mem-read 32 (+ isa.mips:+rsp-imem+ (logand (isa.mips::mips-pc cpu) #xFFC)))) (fail-hex "C call" "word" word (wrap 32 (isa.mips::mips-pc cpu))))
-    (isa.mips::rsp-step cpu)
+    (let ((pc (isa.mips::mips-pc cpu)))
+      (declare (type u32 pc))
+      (if (>= pc #x80000000)
+          (progn
+            (unless (= word (mem-read 32 (logand pc #x1FFFFFFF))) (fail-hex "C call" "vr word" word pc))
+            (setf (aref (isa.mips::mips-gaps cpu) isa.mips:+vr-gap-div-sign+) 1)
+            (isa.mips::vr4300-step cpu))
+          (progn
+            (unless (= word (mem-read 32 (+ isa.mips:+rsp-imem+ (logand pc #xFFC)))) (fail-hex "C call" "word" word pc))
+            (isa.mips::rsp-step cpu))))
     (dotimes (g 32) (mem-write 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips gpr) (* 8 g)) (aref (isa.mips::mips-gpr cpu) g)))
+    (mem-write 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips hi)) (isa.mips::mips-hi cpu))
+    (mem-write 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips lo)) (isa.mips::mips-lo cpu))
     (ppc-c-slots ppc-c-give) (ppc-c-wides :give)
     (dotimes (g 13) (unless (= g 1) (setf (aref (isa.ppc::ppu-gpr ppu) g) (wrap 64 (+ junk g)))))
     (dotimes (f 14) (setf (aref (isa.ppc::ppu-fpr ppu) f) (wrap 64 (logxor junk f))))
@@ -1171,12 +1208,60 @@
     (host-write-udec same) (host-write-string " of ") (host-write-udec +rv-programs+) (host-newline))
   nil)
 
+(defun vr-muldiv-edges ()
+  "All 8 VR4300 mul/div ops (mult, multu, div, divu, dmult, dmultu, ddiv, ddivu) native on PPC64:
+   zero fallbacks, bit-exact LO/HI parity across sext-35, INT_MIN/-1, div-by-zero, and DIV bit63!=bit31 trap exit."
+  (let ((pc #x80000400) (phys #x400) (cpu *mips-ref*) (fails-before *fail-count*))
+    (declare (type u32 pc phys fails-before))
+    (dotimes (op 8)
+      (mem-write 32 phys (aref *vr-muldiv-ops* op))
+      (mem-write 32 (+ phys 4) #x03E00008)
+      (mem-write 32 (+ phys 8) #x03E00008)
+      (rec-reset)
+      (let* ((fb-before *rec-fallback*)
+             (slot (rec-translate-key pc pc 0))
+             (entry (aref *rec-entry* slot))
+             (len (aref *rec-len* slot))
+             (code-len (- *rec-pos* entry)))
+        (declare (type u32 fb-before slot entry len code-len))
+        (unless (= len 1) (fail-hex "muldiv" "block len" len 1))
+        (unless (= *rec-fallback* fb-before)
+          (fail-hex "muldiv" "unexpected fallback" op (- *rec-fallback* fb-before)))
+        (dotimes (c 16)
+          (let* ((a (aref *vr-muldiv-a* c)) (b (aref *vr-muldiv-b* c))
+                 (div-gap (and (= op 2) (/= (bit-at b 63) (bit-at b 31)))))
+            (declare (type u64 a b))
+            (mips-init-state cpu pc 64)
+            (setf (aref (isa.mips::mips-gpr cpu) 1) a
+                  (aref (isa.mips::mips-gpr cpu) 2) b)
+            (mips-sync-to-ppc cpu +ppc-ctx-base+)
+            (let* ((calls0 *ppc-c-calls*)
+                   (ran (ppc-exec-block "muldiv" entry code-len +ppc-ctx-base+ +ppc-mem-base+))
+                   (called (- *ppc-c-calls* calls0)))
+              (declare (type u64 calls0 called) (type u32 ran))
+              (unless (= ran 1) (fail-hex "muldiv" "expected ran=1" (+ (* op 100) c) ran))
+              (unless (= called (if div-gap 1 0))
+                (fail-hex "muldiv" "unexpected C call count" called (if div-gap 1 0)))
+              (setf (aref (isa.mips::mips-gaps cpu) isa.mips:+vr-gap-div-sign+) 1)
+              (isa.mips::vr4300-step cpu)
+              (let ((got-hi (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips hi))))
+                    (got-lo (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips lo)))))
+                (unless (= got-hi (isa.mips::mips-hi cpu))
+                  (fail-hex "muldiv" "HI mismatch" got-hi (isa.mips::mips-hi cpu)))
+                (unless (= got-lo (isa.mips::mips-lo cpu))
+                  (fail-hex "muldiv" "LO mismatch" got-lo (isa.mips::mips-lo cpu)))))))))
+    (when (= *fail-count* fails-before)
+      (setq *pass-count* (+ *pass-count* 1))
+      (host-write-string "ok vr4300 muldiv") (host-newline)))
+  nil)
+
 (define-entry main "main" ()
   (vr-diff-block "alu" *vr-alu* 20)
   (vr-diff-block "br-taken" *vr-br-taken* 3)
   (vr-diff-block "br-nottaken" *vr-br-nottaken* 3)
   (vr-diff-block "loads" *vr-loads* 7)
   (vr-decode-only "stores-decode" *vr-stores* 4)
+  (vr-muldiv-edges)
   (rsp-diff-block "alu" *rsp-alu* 13)
   (rsp-diff-block "dmem" *rsp-dmem* 8)
   (rsp-diff-block "br" *rsp-br* 3)

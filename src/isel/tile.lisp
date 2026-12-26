@@ -3495,6 +3495,9 @@
            (let* ((k (second (third expr))) (sh (third (third expr))) (x (second sh)) (n (third sh)) (w (- k n)))
              (when (and (<= w 64) (not (static-p x)))
                (push `(wrap 64 (ash (sext ,w (wrap ,w ,x)) ,n)) out))))
+         ;; arbitrary-width sign extension (wrap 64 (sext k x)), 0 < k < 64 not byte/half/word:
+         ;; shift left by (64 - k), then arithmetic right shift by (64 - k)
+         (let ((sx (sext-shift-alternative expr #'static-p))) (when sx (push sx out)))
          ;; a signed value narrower than the register, shifted: the register that holds it sign-extended
          ;; (a word shifted right algebraically: MOVSXD, then SAR)
          (when (and (eq (car expr) 'wrap) (eql (second expr) 64) (consp (third expr)) (eq (car (third expr)) 'ash)
@@ -3730,7 +3733,7 @@
          (let* ((ic (if (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3)) (third expr) expr))
                 (iw (and (consp ic) (eq (car ic) 'int-to-f) (= (length ic) 4) (uwidth (fourth ic)))))
            (dolist (r (ieee-cvt-alternatives expr iw)) (push (simp r) out)))
-         (dolist (r (narrow-division-alternatives expr)) (push r out))
+         (dolist (r (division-alternatives expr #'uwidth)) (push r out))
          (when (and (eq (car expr) 'if) (= (length expr) 4)
                     (not (and (ieee-ordered-select-p expr) (tile-matches expr kind))))
            (let ((spelled (fexact-spell-test (second expr))))
@@ -3747,16 +3750,6 @@
   (defun funnel-shift-alternatives (expr)
     "128-bit rotate/shift by N < 64 as a 64-bit lane map (core:funnel-shift-forms)."
     (funnel-shift-forms expr #'uwidth #'const-range))
-
-  (defun narrow-division-alternatives (expr)
-    "a signed quotient or remainder of W-bit values, W < 64 ((truncate (sext W A) (sext W B)),
-     (rem ...), or its low 64 bits), as the same of their 64-bit registers sign-extended: a 64-bit
-     signed division never overflows on narrow operands"
-    (let ((q (if (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 64)) (third expr) expr)))
-      (when (and (consp q) (member (car q) '(truncate rem)) (= (length q) 3))
-        (flet ((narrow-signed (x) (and (consp x) (eq (car x) 'sext) (integerp (second x)) (< (second x) 64))))
-          (when (and (narrow-signed (second q)) (narrow-signed (third q)))
-            (list `(wrap 64 (,(car q) (sext 64 (wrap 64 ,(second q))) (sext 64 (wrap 64 ,(third q)))))))))))
 
   ;; ---- tile-driven scalar FP comparison & saturating truncation alternatives ----------------
 
