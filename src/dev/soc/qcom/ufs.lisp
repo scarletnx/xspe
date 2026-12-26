@@ -71,7 +71,7 @@
 (defun qufs-attach (u path-ea path-len)
   "Attach a backing raw UFS image from stage buffer PATH-EA (PATH-LEN bytes) -> 1 ok, 0 error."
   (declare (type qcom-ufs u) (type u32 path-ea path-len))
-  (blk-open (qufs-blk u) path-ea path-len))
+  (blk-open (qufs-blk u) path-ea path-len 4096))
 
 (defun qufs-hcs (u)
   (declare (type qcom-ufs u))
