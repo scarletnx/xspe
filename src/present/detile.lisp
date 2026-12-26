@@ -52,21 +52,6 @@
 
 (in-package :present)
 
-(defun detile-div (a b)
-  "A / B (grv nodes of values that are not negative)"
-  (declare (type u32 a b))
-  (sxg-node "sdiv" a b))
-
-(defun detile-rem (a b)
-  "A rem B (grv nodes of values that are not negative)"
-  (declare (type u32 a b))
-  (sxg-node "srem" a b))
-
-(defun detile-store (index value)
-  "word INDEX (a grv node) of the block := VALUE"
-  (declare (type u32 index value))
-  (sxg-store 1 (sxg-node "add" (sxg-node "param" :imm 0) (sxg-node "shl" index (sxg-const 2))) value))
-
 ;;; ---- the blocks and the shader -------------------------------------------------------------------------------
 
 (defconstant +detile-window+ #x1000000) ; the bytes of binding 2's window: a block's most
@@ -167,7 +152,7 @@
     `(progn
        (declaim (type u64 ,pipe))
        (defparameter ,pipe 0)
-       ,(detile-body-defun body lane es)
+       (define-detile-body ,name ,lane ,n)
        (defun ,close (p)
          (declare (type present p))
          (unless (= ,pipe 0) (host-vk-destroy-pipeline (pr-device p) ,pipe 0))

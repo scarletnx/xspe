@@ -1,10 +1,8 @@
 ;;;; detilebody.lisp - the detile shader's body, the same for every SX sink: the lane's form in SX's terms.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; DEFINE-DETILE (detile.lisp for the Vulkan host's SPIR-V, detilegrv.lisp for grv on the raw GPUs) makes
-;;;; its body with DETILE-BODY-DEFUN, from DETILE-FORM of the lane (see detile.lisp's header). The body
-;;;; uses only what both sinks give: SX forms, SX-GID, SX-CONST, SX-WHEN-BEGIN and -END, and the sink's
-;;;; DETILE-DIV, DETILE-REM and DETILE-STORE.
+;;;; Vulkan and the raw i915 host build the same grv nodes through sxgrv.lisp. Binding 1 holds
+;;;; the source and destination words. Parameter zero is the block's byte offset.
 ;;;;
 ;;;;   (detile-body-defun body lane es)   the form (defun BODY () ...) of LANE with the layout words ES
 
@@ -80,3 +78,23 @@
           (sx-when-end m2))
         (sx-when-end merge))
       nil)))
+
+(defun detile-div (a b)
+  "A / B (grv nodes of values that are not negative)"
+  (declare (type u32 a b))
+  (sxg-node "sdiv" a b))
+
+(defun detile-rem (a b)
+  "A rem B (grv nodes of values that are not negative)"
+  (declare (type u32 a b))
+  (sxg-node "srem" a b))
+
+(defun detile-store (index value)
+  "word INDEX (a grv node) of the block := VALUE"
+  (declare (type u32 index value))
+  (sxg-store 1 (sxg-node "add" (sxg-node "param" :imm 0) (sxg-node "shl" index (sxg-const 2))) value))
+
+(defmacro define-detile-body (name lane n)
+  (let ((body (intern (format nil "~A-BODY" (symbol-name name)) (symbol-package name)))
+        (es (loop for k below n collect (intern (format nil "E~D" k) :present))))
+    (detile-body-defun body lane es)))

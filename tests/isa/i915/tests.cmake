@@ -233,7 +233,7 @@ if(DEFINED XSPE_ISEL_I915)
     # the block linear detile shader (src/core/gfx/detilebody.lisp from gob.lisp's MX-BL-OFFSET) as grv: on the
     # EU guest, and on the device (i915_grvdetdev), whose lines must be present_mxdetile.out's (Vulkan's)
     set(i915_det ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${PROJECT_SOURCE_DIR}/src/core/gfx/detilebody.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/detilegrv.lisp ${i915_t}/grvdet.lisp)
+        ${i915_t}/grvdet.lisp)
     xspe_eval_test(i915_grvdet ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euexec.lisp ${i915_grv} ${i915_det}
         ${i915_t}/grvdete.lisp)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/i915_grvdetdev.c

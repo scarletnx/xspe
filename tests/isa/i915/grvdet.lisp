@@ -3,14 +3,14 @@
 ;;;;
 ;;;; tests/present/mxdetile.lisp's two cases, the same surfaces: case A, 64 x 40 texels of 4 bytes, blocks 4
 ;;;; GOBs high (the word path); case B, 50 x 20 x 3 texels of 1 byte, blocks 2 GOBs high and 2 slices deep
-;;;; (the byte path). The detile body is built by detilegrv.lisp's sink, lowered by grvi915.lisp and run
+;;;; (the byte path). The detile body is built by the shared grv sink, lowered by grvi915.lisp and run
 ;;;; over the output's words (16 a thread group). Each line is mxdetile's: the bytes, those unlike the
 ;;;; CPU walk of MX-BL-OFFSET, and FNV-1a of every byte of the packed rows. The digests must be
 ;;;; tests/golden/present_mxdetile.out's, which the Vulkan device's read-back gave: byte for byte the same.
 
 (in-package :dev.gpu.nvgpu)
 
-(present::define-detile mx-bl-detile mx-bl-offset 4)
+(present::define-detile-body mx-bl-detile mx-bl-offset 4)
 
 (defconstant +det-block+ #x1000 "the block's byte offset in the data buffer")
 
