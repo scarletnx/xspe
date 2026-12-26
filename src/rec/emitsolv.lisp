@@ -1876,7 +1876,7 @@
                     :restore-link (when write-link
                                     `((:load-mem ,ptr-bytes +isa-ip0+ +isa-sp+ off)
                                       ,(solv-pack-step (insn-name (first write-link)) (second write-link)
-                                                       (list (cons (third write-link) '+isa-ip0+))))))))))))
+                                                       (list (cons (third write-link) '+isa-ip0+)))))))))))))
 
   ;;; ---- top-level cached solver for active host ----------------------------------------------------
 
