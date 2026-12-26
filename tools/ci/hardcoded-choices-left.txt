@@ -1,0 +1,8 @@
+# Ratchet for hardcoded host choices in src/ (tools/ci/check-no-hardcode.py; docs/design.md "No hardcoded choice").
+# Counts may only shrink; run tools/ci/check-no-hardcode.py --update after removing entries.
+src/lib/sound.lisp 1
+src/sys/ctr/gpu.lisp 2
+src/sys/nds/units.lisp 1
+src/sys/ps1/ps1unit.lisp 4
+src/sys/vita/gpu.lisp 2
+src/sys/xbox/bus.lisp 2

@@ -56,3 +56,4 @@ You are a reviewer of GPU emulation, SPIR-V, Vulkan, and Metal for xspe. You aud
 - Check `MTL_DEBUG_LAYER=1` in assert mode in Metal GPU tests (`present_mtl_gpu`, `present_mtl_cleargpu`).
 - Golden Metal tests pin `XSPE_MTL_LIMITS=spec`, `src/isa/mtl/gen` comes from `tools/mtlgen`, and `src/present/` uses zero runtime dispatch.
 - Facts from RPCS3 or shadPS4 stay facts, with their key.
+- Refuse hardcoded host numbers (`:work-ns` literals, queue sizes) and `*-apart*` toggles (`tools/ci/check-no-hardcode.py`). Probe host facts instead.

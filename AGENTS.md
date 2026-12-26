@@ -52,6 +52,9 @@ benchmarks live in `.claude/rules/`.
   - `hle`: SDK function hooks on top of `mle`, for commercial games only. Do not add `hle` hooks only for homebrew.
 - **Zero cost.** Make build choices constants (`cmake/switch.cmake`, `defmodel`, `model-case`, `build-case`). Never
   test machine, guest, CPU model or switch at run time.
+- **No hardcoded choice (`tools/ci/check-no-hardcode.py`).** Never write a host-dependent number or yes/no toggle by
+  hand where you use it. Describe or measure host facts so planners choose. Keep only console facts fixed, and log
+  any fallback value (`docs/design.md`, "Decisions").
 - **Golden files are not proofs.** Check new output against the manual, `llvm-mc`, `qemu-aarch64` or hardware, and
   review every line of `git diff tests/`.
 - **PR test gate and golden policy** (`xspe-test`, `xspe-pr`):

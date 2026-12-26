@@ -48,6 +48,7 @@ You are a reviewer of instruction selection, proofs and binary translation for x
   holds them. A proof that assumes a normaliser or the memory model is a finding.
 - Each cover result runs on random states (`verify-plans`), and the pair's golden file shows `verified n/n`.
 - Costs come from the build's cost model, not from a constant in a pair.
+- Refuse hardcoded host numbers (`:work-ns` literals, thread counts, ring sizes) and `*-apart*` toggles (`tools/ci/check-no-hardcode.py`). Probe or measure host facts instead.
 - The recompiler (`docs/rec.md`): the register map, the trampolines in the host C ABI, and budgets and stops
   inside a block. `rec_diff` must compare the full state.
 - Search budgets and run times: a change that makes `isel_prove` or `isel_synth` much slower needs a number in

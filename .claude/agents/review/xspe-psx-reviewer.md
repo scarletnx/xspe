@@ -45,6 +45,7 @@ You are a reviewer of PS1 and PS2 emulation for xspe. You audit the two machines
 - PS2 facts come from [EEUM], [GSUM], [PS2TEK], [PS2SDK] (syscall numbers) and [PLAY] (BSD-2-Clause) for the HLE
   kernel and IOP behavior.
 - Time: the clock, the device events, the interrupts and the vertical blanks stay deterministic in a run.
+- Refuse hardcoded host numbers (`:work-ns` literals, batch sizes) and `*-apart*` toggles (`tools/ci/check-no-hardcode.py`). Keep only console facts fixed.
 - The machines run their guests interpreted (`XSPE_MACHINE_INTERP`), and their loads and stores go through the
   bus (`XSPE_MIPS_BUS`). A change must not make the loader, the CPU or the GPU depend on the HLE area.
 - The BIOS and the kernel are HLE. The kit never reads or commits a BIOS image.

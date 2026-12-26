@@ -49,6 +49,7 @@ You are a reviewer of compilers, build systems and C99 for xspe. You audit ctil,
   cache too (PR #41 found a crash there).
 - A name that the generated C shares with a resolute starts with `CTIL_N`. Refuse any new `getenv` or `CTIL_ENV` read (`tools/ci/check-getenv.py`). Use command-line options or `ctil --set`. A resolute
   knows no machine, except in its marked sections for a machine's host interfaces.
+- Refuse hardcoded host numbers (`:work-ns` literals, thread counts, batch sizes) and `*-apart*` toggles (`tools/ci/check-no-hardcode.py`). Log any fallback value.
 - A new reject or error case has its `.out` file with the message and the exit status.
 - CMake: a switch is one `xspe_switch` line in `cmake/switch.cmake` and a row in `docs/design.md`. `cpmfile.json` pins
   each dependency. A test that needs a tool or a file skips when it is not there, and says so.

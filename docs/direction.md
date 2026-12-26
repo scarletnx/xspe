@@ -96,6 +96,9 @@ path by hand.
   one target.
 * **The build never looks at a game** ([meta.md](meta.md), "A general
   recompiler"). Rules come from the descriptions alone.
+* **No hardcoded choice** ([design.md](design.md#decisions)). Describe a
+  host fact once or measure it at start or in the run so the planners
+  choose; only a console fact stays fixed, and a fallback logs its value.
 
 ## Layers the user sees
 
