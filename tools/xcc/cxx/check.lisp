@@ -81,8 +81,10 @@
           do (when (and (= (aref *q-fn* i) f) (= (aref *q-busy* i) 0))
                (setf (aref *q-busy* i) 1)
                (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
-                                 *cur-node* *cfail* *in-template* *unevaluated*)
-                 (setq *cfail* 0 *in-template* 0 *unevaluated* 0)
+                                 *cur-node* *cfail* *in-template* *unevaluated*
+                                 *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params*
+                                 *found-naming* *found-class* *no-user*)
+                 (setq *cfail* 0 *in-template* 0 *unevaluated* 0 *no-user* 0)
                  (run-queued i 1)
                  0)
                (setf (aref *q-busy* i) 0)
@@ -91,12 +93,14 @@
 (defun check-defaulted (f)
   "a constructor declared = default: each base and member is initialized by default"
   (declare (type (unsigned-byte 32) f))
+  (setq *nchecked* (+ *nchecked* 1))
   (let ((from *ntmp*) (class (entity-class f)))
     (declare (type (unsigned-byte 32) from class))
     (when (cflag class +cf-no-default+) (fail +r-need-init+ (aref *en-node* f)))
     (setq *this* (ptr-to (etype class)) *cur-fn* f *depth* 0)
     (check-mem-initializers f 0 (aref *en-node* class))
     (setf (aref *en-init* f) (xnew +x-block+ (s-type) +prvalue+ 0 from))
+    (sir-pin)
     (setq *ntmp* from *this* 0 *cur-fn* 0)))
 
 ;;; ---- the unit -----------------------------------------------------------------------------------
@@ -106,13 +110,14 @@
   (xcc::sym-intern-scr s len))
 
 (defun checker-reset ()
-  (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *cur-node* 0 *nlp* 1 *ntmp* 0 *nx* 0 *ncand* 0 *nics* 0
+  (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *cur-node* 0 *nlp* 1 *lp-pin* 1 *ntmp* 0 *nx* 0 *x-pin* 0 *nchecked* 0 *ncand* 0 *nics* 0
         *cur-class* 0 *cur-fn* 0 *this* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
         *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *nstr* 0 *ngl* 0
         *dep-qual* 0 *unevaluated* 0 *nfr* 0 *in-var-spec* 0 *fn-constrained* 0 *elide-i* 0
-        *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0 *cfail* 0
+        *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0 *cfail* 0 *lam-pos* 0
         *ce-sp* 0 *ce-asp* 0 *ce-base* 0 *ce-flow* 0 *ce-steps* 0 *ce-ret* 0)
+  (dotimes (k +lam-cache+) (setf (aref *lam-node* k) 0 (aref *lam-cls* k) 0))
   (types-reset)
   (scopes-reset)
   (templates-reset)
@@ -120,6 +125,12 @@
     (declare (type (unsigned-byte 32) s))
     (xcc::scr-lit "main")
     (setq *main-sym* (sym-of-text s 4))
+    (setf (xcc::tx xcc::nscr) s)
+    (xcc::scr-lit "begin")
+    (setq *sym-begin* (sym-of-text s 5))
+    (setf (xcc::tx xcc::nscr) s)
+    (xcc::scr-lit "end")
+    (setq *sym-end* (sym-of-text s 3))
     (setf (xcc::tx xcc::nscr) s)))
 
 (defun check-unit (root)
