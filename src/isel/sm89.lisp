@@ -1278,25 +1278,22 @@ MUFU takes turns, and radians over 2 pi round, so no tile proves them (grvnv.lis
              (or (sm89-tree-has-p (car tree) item) (sm89-tree-has-p (cdr tree) item)))))
 
   (defun sm89-finite-f32-assumes (insn body)
-    "Finite exponent guards for FP32 ops (avoids prove.lisp NaN-payload free relaxation)."
-    (when (and (not (sm89-tree-has-p body :f16))
-               (some (lambda (s) (sm89-tree-has-p body s)) '(core::fadd core::fmul core::ffma)))
-      (let ((checks nil)
-            (cbufs nil))
+    "Finite exponent guards for FP32/FP16x2 ops (avoids prove.lisp NaN-payload free relaxation)."
+    (when (some (lambda (s) (sm89-tree-has-p body s)) '(core::fadd core::fmul core::ffma))
+      (let ((f16 (sm89-tree-has-p body :f16)) (vals nil) (checks nil))
         (dolist (f '(isa.nvsass::ra isa.nvsass::rb isa.nvsass::rc))
-          (when (sm89-tree-has-p body `(:reg ,f))
-            (push `(< (bit-field (:reg ,f) 23 8) 255) checks)))
-        (when (assoc 'isa.nvsass::imm (insn-fields insn))
-          (push `(< (bit-field isa.nvsass::imm 23 8) 255) checks))
+          (when (sm89-tree-has-p body `(:reg ,f)) (push `(:reg ,f) vals)))
+        (when (assoc 'isa.nvsass::imm (insn-fields insn)) (push 'isa.nvsass::imm vals))
         (labels ((collect-cbuf (x)
                    (when (consp x)
                      (if (and (eq (car x) 'aref) (eq (second x) 'isa.nvsass::*sm89-cb*))
-                         (pushnew x cbufs :test #'equal)
+                         (pushnew x vals :test #'equal)
                          (progn (collect-cbuf (car x)) (collect-cbuf (cdr x)))))))
           (collect-cbuf body))
-        (dolist (cb (nreverse cbufs))
-          (push `(< (bit-field ,cb 23 8) 255) checks))
-        (nreverse checks))))
+        (dolist (v (nreverse vals) (nreverse checks))
+          (if f16
+              (progn (push `(< (bit-field ,v 10 5) 31) checks) (push `(< (bit-field ,v 26 5) 31) checks))
+              (push `(< (bit-field ,v 23 8) 255) checks))))))
 
   (defun sm89-pair-assume (insn traps gwrite)
     "the assumption of an SM89 -> SM89 covering's proof (PROVE-INSN-PAIR's ASSUME-FN): no trap condition
