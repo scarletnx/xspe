@@ -159,4 +159,22 @@
          (list (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil))
                (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil t))
                (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 t nil)))
-         '((#x80300040 0) (0 13) (0 13))))
+         '((#x80300040 0) (0 13) (0 13)))
+  ;; The TLB: an empty second-level table over a section in use shows after the invalidation only
+  (dev-dma-write32 #x80400000 0)
+  (dev-dma-write32 (+ l1 (* 4 #x100)) (logior #x80400000 1))
+  (check "mmu tlb: a section stays until its invalidation by MVA, then the table is walked"
+         (list (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10000040 nil nil))
+               (progn (isa.a32::arm-cp15-written *adsp* #x0871 #x10100000)
+                      (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10000040 nil nil)))
+               (progn (isa.a32::arm-cp15-written *adsp* #x0871 #x10000000)
+                      (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10000040 nil nil))))
+         '((#x80200040 0) (#x80200040 0) (0 7)))
+  (dev-dma-write32 (+ l1 (* 4 #x101)) 0)
+  (check "mmu tlb: TLBIALL drops every section; a fault is not held"
+         (list (progn (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil)
+                      (isa.a32::arm-cp15-written *adsp* #x0870 0)
+                      (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil)))
+               (progn (dev-dma-write32 (+ l1 (* 4 #x101)) (logior #x80300000 (ash 1 10) 2))
+                      (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil))))
+         '((0 5) (#x80300040 0))))

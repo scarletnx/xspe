@@ -26,6 +26,11 @@
 ;;;; The ADSP's MMU implements ARMv7-A short-descriptor translation ([ARMv7AR] B3.5) when SCTLR.M is set:
 ;;;; TTBR0/TTBR1 split by TTBCR.N/PD0/PD1, 1 MiB sections, 16 MiB supersections, 64 KiB large pages, and
 ;;;; 4 KiB small pages, with DACR domain checks, AP[2:0]/AFE permission checks, and CP15 AT (PAR) lookups.
+;;;; The TLB keeps the global sections read by a walk until their invalidation (c8, by MVA or all): the firmware
+;;;; puts an empty second-level table over the section its own code runs in and fills the table then ([ARMARM7]
+;;;; B3.9 and B3.10: a translation may be held until then; faults never are). The architecture lets any entry
+;;;; go earlier: that they all stay, and that pages, which are walked each time, do
+;;;; not, are this model's choices.
 ;;;; Cacheability/shareability/XN attributes and SCTLR.AFE are *unverified* against live audio firmware.
 ;;;; The timers count the ADSP's instructions (its PERIPHCLK here), divided by their prescalers: the global
 ;;;; timer is interrupt 27, the private timer 29, the watchdog 30, of the A9's controller, edge-triggered
@@ -55,11 +60,27 @@
 (defparameter *adsp-said* 0)       ; the exceptions said
 (defparameter *adsp-mmu-said* 0)
 (defparameter *adsp-rom-said* 0)
+(declaim (type (simple-array (unsigned-byte 32) (4096)) *adsp-tlb*))
+;; the section descriptor held for each MiB of virtual addresses, 0 none
+(defparameter *adsp-tlb* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *adsp-ptmr-div* 0)   ; the instructions since the private timer's last tick
 (defparameter *adsp-gtmr-div* 0)
 (defparameter *adsp-wdog-div* 0)   ; the instructions since the private watchdog's last tick
 (defparameter *adsp-wdog-dis* 0)   ; 1 once WATCHDOG_DISABLE saw 0x12345678
 (defparameter *adsp-armed* 0)      ; 1 once its reset has been seen asserted
+
+(defun adsp-tlb-drop-all ()
+  (dotimes (i 4096) (setf (aref *adsp-tlb* i) 0))
+  nil)
+
+(defun adsp-tlb-drop (va)
+  "the translation held for VA goes: a supersection's from each of its sixteen places"
+  (declare (type u32 va))
+  (let ((i (ldb (byte 12 20) va)))
+    (if (logbitp 18 (aref *adsp-tlb* i))
+        (dotimes (k 16) (setf (aref *adsp-tlb* (logior (logand i #xFF0) k)) 0))
+        (setf (aref *adsp-tlb* i) 0)))
+  nil)
 
 (defun adsp-reset ()
   "the A9 at its reset: Supervisor mode, ARM state, the vectors low; SCTLR its reset value ([A9TRM] 4.3.9),
@@ -79,6 +100,7 @@
   (gic-ppi-edge *adsp-gic* 0 29)
   (gic-ppi-edge *adsp-gic* 0 30)
   (dev-reset *adsp-scu*)
+  (adsp-tlb-drop-all)
   (ape-adsp-wfi 0)
   nil)
 
@@ -268,9 +290,10 @@
                         (logand (aref cp +cp15-ttbr1+) #xFFFFC000)
                         (logand (aref cp +cp15-ttbr0+) (logand #xFFFFFFFF (lognot (- (ash 1 (- 14 n)) 1))))))
            (l1-idx (if use-ttbr1 (ldb (byte 12 20) va) (ldb (byte (- 12 n) 20) va)))
-           (desc (adsp-phys-read (wrap 32 (+ l1-base (* 4 l1-idx))) 4))
+           (held (aref *adsp-tlb* (ldb (byte 12 20) va)))
+           (desc (if (= held 0) (adsp-phys-read (wrap 32 (+ l1-base (* 4 l1-idx))) 4) held))
            (kind (logand desc 3)))
-      (declare (type u32 l1-base l1-idx desc kind))
+      (declare (type u32 l1-base l1-idx held desc kind))
       (cond
         ((= kind 2)
          (let* ((super (logbitp 18 desc))
@@ -284,6 +307,8 @@
                  (adsp-ap-allowed-p (ldb (byte 1 15) desc) (ldb (byte 2 10) desc) afe write-p user-p)
                (unless ok
                  (return-from adsp-mmu-translate (values 0 (if af 3 13))))))
+           (when (and (= held 0) (not (logbitp 17 desc)))        ; not nG; and nothing that faulted
+             (setf (aref *adsp-tlb* (ldb (byte 12 20) va)) desc))
            (values (if super
                        (logior (logand desc #xFF000000) (logand va #x00FFFFFF))
                        (logior (logand desc #xFFF00000) (logand va #x000FFFFF)))
@@ -366,7 +391,8 @@
 ;;; ---- CP15's hook -------------------------------------------------------------------------------------
 
 (defun arm-cp15-written (cpu key value)
-  "the ADSP's CP15: update PAR on stage-1 AT translations (c7, c8, 0..3) when the MMU is enabled"
+  "the ADSP's CP15: update PAR on stage-1 AT translations (c7, c8, 0..3) when the MMU is enabled; the TLB's
+   maintenance (c8)"
   (declare (type arm cpu) (type (unsigned-byte 16) key) (type (unsigned-byte 32) value) (ignore cpu))
   (let ((cp (arm-cp15 *adsp*)))
     (when (and (= (logand key #xFFFC) #x0780) (logbitp 0 (aref cp +cp15-control+)))
@@ -374,6 +400,10 @@
           (adsp-mmu-translate (logand value #xFFFFF000) (logbitp 0 key) (logbitp 1 key))
         (setf (aref cp isa.a32::+cp15-par+)
               (if (= fs 0) (logand pa #xFFFFF000) (logior 1 (ash fs 1)))))))
+  (when (= (logand key #xFF00) #x0800)
+    (case (logand key 7)
+      (0 (adsp-tlb-drop-all))
+      ((1 3) (adsp-tlb-drop value))))         ; 2, by ASID: the held are global
   nil)
 
 ;;; ---- the step ------------------------------------------------------------------------------------------

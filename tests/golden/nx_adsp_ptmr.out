@@ -16,4 +16,6 @@ ok mmu ap: AFE=0 kernel and user permissions
 ok mmu ap: AFE=1 access flag fault when AP[0]=0
 ok mmu translate: AP=010 allows kernel write and user read, faults user write
 ok mmu translate: AP=101 allows kernel read, faults user read and kernel write
+ok mmu tlb: a section stays until its invalidation by MVA, then the table is walked
+ok mmu tlb: TLBIALL drops every section; a fault is not held
 [exit 0]
