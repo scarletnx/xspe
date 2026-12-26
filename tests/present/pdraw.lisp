@@ -1036,6 +1036,31 @@
                 (present-target-forget p #x920000)
                 (present-target-forget p #x930000)))
           (setf (symbol-function 'present-surface-vk-format) orig-sf)))
+      ;; Shared dynamic-state dirty hint (present-dyn-hint-set/reset) parity checks (silent on pass)
+      (let ((a *present-arena*)
+            (cb (pr-cb p)))
+        (present-cb-invalidate p)
+        (present-dyn-hint-set 0)
+        ;; When pr-dyn-valid == 0 (new CB / after present-cb-invalidate), hint 0 MUST be ignored and all 6 groups emitted
+        (let ((d0 (present-emit-dynamic-state
+                   p a cb 0.0 0.0 128.0 128.0 0.0 1.0 0 0 128 128 1 1 2 0 0 7 7 1 0.1 0.2 0.3 0.4)))
+          (unless (and (= d0 +present-dyn-all+) (= (present-dyn-hint-get) +present-dyn-all+))
+            (error "present_pdraw: dyn-hint=0 with pr-dyn-valid=0 must emit all 6 groups (got ~X hint=~X)"
+                   d0 (present-dyn-hint-get))))
+        ;; When pr-dyn-valid == 1 and hint == 0, skip all 6 groups (0 emitted, +6 skipped, hint auto-reset)
+        (let ((sk0 (pr-dyn-skipped p)))
+          (present-dyn-hint-set 0)
+          (let ((d1 (present-emit-dynamic-state
+                     p a cb 0.0 0.0 128.0 128.0 0.0 1.0 0 0 128 128 1 1 2 0 0 7 7 1 0.1 0.2 0.3 0.4)))
+            (unless (and (= d1 0) (= (- (pr-dyn-skipped p) sk0) 6) (= (present-dyn-hint-get) +present-dyn-all+))
+              (error "present_pdraw: dyn-hint=0 fast skip failed (d1=~X dskip=~D)" d1 (- (pr-dyn-skipped p) sk0)))))
+        ;; When only +present-dyn-sc+ is hinted and scissor changes, only scissor is emitted
+        (present-dyn-hint-set +present-dyn-sc+)
+        (let ((d2 (present-emit-dynamic-state
+                   p a cb 0.0 0.0 128.0 128.0 0.0 1.0 4 4 64 64 1 1 2 0 0 7 7 1 0.1 0.2 0.3 0.4)))
+          (unless (= d2 +present-dyn-sc+)
+            (error "present_pdraw: dyn-hint scissor-only emit failed (got ~X)" d2)))
+        (vka-reset a))
       (present-win-reset)
       ;; Hoisted vk-repack-span checks (count=0 no-op, stride=0 broadcast, strided 3-component)
       ;; and >256-entry present-vrepack cache hit + range invalidation
