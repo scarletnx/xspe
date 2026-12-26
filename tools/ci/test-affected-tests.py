@@ -87,7 +87,10 @@ endforeach()
 add_custom_target(gen ALL DEPENDS ${CMAKE_BINARY_DIR}/gen.txt ${CMAKE_BINARY_DIR}/gen2.txt)
 add_test(NAME r_gen COMMAND ${CMAKE_COMMAND} "-DGEN=${CMAKE_BINARY_DIR}/gen.txt;${CMAKE_BINARY_DIR}/gen2.txt"
     -P ${CMAKE_SOURCE_DIR}/gen.cmake)
+add_test(NAME r_bar COMMAND ${CMAKE_COMMAND} "-DFILES=${CMAKE_SOURCE_DIR}/a.lisp|${CMAKE_SOURCE_DIR}/b.lisp"
+    -P ${CMAKE_SOURCE_DIR}/gen.cmake)
 """,
+    'a.lisp': '(a)\n', 'b.lisp': '(b)\n',
     'gen.cmake': 'file(READ ${GEN} t)\n', 'gen.in': '1\n', 'gen2.in': '2\n',
 }
 
@@ -695,6 +698,9 @@ with tempfile.TemporaryDirectory() as tmp:
     if new.tests != old.tests or not {'gen.in', 'gen2.in'} <= new.tests['r_gen']['files']:
         bad += 1
         print('FAIL reads with and without ninja -t multi-inputs: %s, %s' % (new.tests['r_gen'], old.tests['r_gen']))
+    if new.tests['r_bar']['files'] != {'a.lisp', 'b.lisp', 'gen.cmake'}:
+        bad += 1
+        print('FAIL a list joined by |: %s' % sorted(new.tests['r_bar']['files']))
 
 print('OK' if bad == 0 else '%d failed' % bad)
 sys.exit(1 if bad else 0)

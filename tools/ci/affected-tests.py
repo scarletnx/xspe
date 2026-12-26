@@ -386,7 +386,8 @@ class Reads:
                 if a.startswith('-D') and '=' in a:
                     key, v = a[2:].split('=', 1)
                     key = key.split(':', 1)[0]
-                    vals = v.split(';')
+                    # a list may be joined by | instead, so that no ; is lost on its way (tests/core/devregslips.cmake)
+                    vals = re.split('[;|]', v)
                     dvars[key] = v
                 elif i > 0 and a.startswith('-') and '=' in a:
                     vals = a.split('=', 1)[1].split(';')
