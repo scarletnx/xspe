@@ -3659,7 +3659,8 @@ static int query_int_info(cbc_fn_ctx *fc, L expr, int depth, int *out_bits)
 			if (st == 1 && se == 1)
 				return 1;
 		}
-		if ((sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "ROW-MAJOR-AREF")) &&
+		if ((sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "ROW-MAJOR-AREF") ||
+		     sym_is_cl(op, "ATOMIC-AREF")) &&
 		    n >= 2) {
 			int eb = 8, es = 1, evk = VK_INT;
 			if (query_array_info(fc, CAR(a), &eb, &es, NULL, NULL, &evk) && evk == VK_INT) {
@@ -5811,13 +5812,15 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		return emit_array_load(fc, CAR(args), CAR(CDR(args)), dst, depth, form, 1);
 	}
 
-	if (sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "%AREF")) {
+	if (sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "%AREF") ||
+	    sym_is_cl(op, "ATOMIC-AREF")) {
 		if (list_length(args) != 2)
 			ctil_error(form, "cbc: 1D %s requires 2 arguments", SYM_NAME(op));
 		return emit_array_load(fc, CAR(args), CAR(CDR(args)), dst, depth, form, 0);
 	}
 
-	if (sym_is_cl(op, "%SET-AREF") || sym_is_cl(op, "%SET-SVREF")) {
+	if (sym_is_cl(op, "%SET-AREF") || sym_is_cl(op, "%SET-SVREF") ||
+	    sym_is_cl(op, "ATOMIC-SET-AREF")) {
 		if (list_length(args) != 3)
 			ctil_error(form, "cbc: %s requires 3 arguments", SYM_NAME(op));
 		return emit_array_store(fc, nth(0, args), nth(1, args), nth(2, args), dst, depth, form, 0);

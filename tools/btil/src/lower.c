@@ -3833,6 +3833,60 @@ static cv lw_aref(fctx *c, L form, int set)
 	}
 }
 
+static cv lw_atomic_aref(fctx *c, L form, int set)
+{
+	L a = CDR(form);
+	L af, idxf, vf = ABSENT;
+	cv arr, idx;
+	char *lv;
+	int bits;
+	if (!CONSP(a) || !CONSP(CDR(a)) || (set ? (!CONSP(CDR(CDR(a))) || CDR(CDR(CDR(a))) != NIL) : CDR(CDR(a)) != NIL))
+		ctil_error(form, "%s takes %d arguments", set ? "ATOMIC-SET-AREF" : "ATOMIC-AREF", set ? 3 : 2);
+	af = car(a);
+	idxf = car(CDR(a));
+	if (set)
+		vf = car(CDR(CDR(a)));
+	arr = lw(c, af, 1);
+	idx = lw(c, idxf, 1);
+	if (arr.t->k != LT_ARRAY)
+		ctil_error(form, "%s of %s", set ? "ATOMIC-SET-AREF" : "ATOMIC-AREF", lt_str(arr.t));
+	if (arr.t->elem->k != LT_INT || arr.t->elem->bits > 64)
+		ctil_error(form, "%s requires an integer array of at most 64 bits",
+			   set ? "ATOMIC-SET-AREF" : "ATOMIC-AREF");
+	idx = need_int(idx, form);
+	if (set)
+		idx = materialise(c, idx);
+	lv = fmt("(%s)[%s]", arr.e, aref_index_expr(c, arr, idx, idxf, form, set != 0));
+	pf_mem(arr.t->elem, set != 0);
+	bits = arr.t->elem->bits <= 8 ? 8 : arr.t->elem->bits <= 16 ? 16 : arr.t->elem->bits <= 32 ? 32 : 64;
+	if (!set) {
+		char *t = newtmp(c, "a");
+		if (arr.t->elem->sgn)
+			emit(c, "%s %s = (%s)ctil_atomic_load%d_relaxed((const uint%d_t *)&(%s));",
+			     lt_ctype(arr.t->elem), t, lt_ctype(arr.t->elem), bits, bits, lv);
+		else
+			emit(c, "%s %s = ctil_atomic_load%d_relaxed(&(%s));",
+			     lt_ctype(arr.t->elem), t, bits, lv);
+		return CV(t, arr.t->elem);
+	}
+	{
+		cv v = lw(c, vf, 1);
+		char *t = newtmp(c, "t");
+		emit(c, "%s %s = %s;", lt_ctype(arr.t->elem), t, conv(c, v, arr.t->elem, form));
+		if (arr.t->elem->sgn)
+			emit(c, "ctil_atomic_store%d_relaxed((uint%d_t *)&(%s), (uint%d_t)%s);",
+			     bits, bits, lv, bits, t);
+		else
+			emit(c, "ctil_atomic_store%d_relaxed(&(%s), %s);", bits, lv, t);
+		{
+			const char *ep = gpu_epoch_of_form(c, af, c->fenv);
+			if (ep && !indep_in_worker)
+				emit(c, "++%s;", ep);
+		}
+		return CV("0", lt_k(LT_NIL));
+	}
+}
+
 /* ---- variables ------------------------------------------------------------------- */
 
 static var *find_var(fctx *c, L sym)
@@ -13374,6 +13428,12 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			cv b = lw(c, car(a), 1);
 			return CV(fmt("ctil_host_to_guest_byte(%s)", conv(c, b, lt_int(0, 8), form)), lt_int(0, 8));
 		}
+	}
+	if (SYM_HOME(op) && NV_EQ(SYM_HOME(op)->nv, NV(CORE))) {
+		if (!strcmp(n, "ATOMIC-AREF"))
+			return lw_atomic_aref(c, form, 0);
+		if (!strcmp(n, "ATOMIC-SET-AREF"))
+			return lw_atomic_aref(c, form, 1);
 	}
 	if (sym_is(op, NV(MAKE_ARRAY)) && SYM_HOME(op) == pkg_cl)
 		return lw_local_array(c, form);
