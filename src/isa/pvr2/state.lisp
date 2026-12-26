@@ -30,6 +30,7 @@
   (some 0 :type u32) (inv 0 :type u32) (x0 0 :type u32) (x1 0 :type u32) (y0 0 :type u32) (y1 0 :type u32)
   (ex (pv-words 2) :type (pv-words 2)) (ey (pv-words 2) :type (pv-words 2)) (uz (pv-words 3) :type (pv-words 3)) (vvz (pv-words 3) :type (pv-words 3))
   (lu 3 :type u32) (lv 3 :type u32) (pitch 8 :type u32) (base 0 :type u32) (sof 0 :type u32) (stride 0 :type u32)
+  (plane 0 :type u32) (behind 0 :type u32)
   ;; once a row
   (y 0 :type u32) (first 0 :type u32) (past 0 :type u32) (ry (pv-words 2) :type (pv-words 2))
   ;; once a pixel
@@ -55,6 +56,7 @@
   (pitch :width 11 :storage 32 :doc "the texels from a row to the next where it lies row by row")
   (base :width 25 :storage 32 :doc "the byte of video memory that the texture's largest level begins at, not yet held within it")
   (sof :width 23 :storage 32 :doc "the frame buffer's first byte, and its bytes from a row to the next") (stride :width 12 :storage 32)
+  (plane :width 23 :storage 32 :doc "the first byte of the scene's parameters, by the 32-bit bus") (behind :width 24 :storage 32 :doc "the colour behind the scene")
   ;; ---- a row's, which PV-ROW's write
   (y :width 9 :below 480 :storage 32) (first :width 10 :storage 32 :doc "the pixels tried: the first, and the one past the last") (past :width 10 :storage 32)
   (ry :count 2 :width 32 :doc "an edge's share of the row in its weight, a float")

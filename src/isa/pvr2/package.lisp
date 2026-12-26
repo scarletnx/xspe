@@ -11,4 +11,4 @@
     #:pv-fb-w-ctrl #:pv-fb-w-linestride #:pv-fb-w-sof1 #:pv-text-control #:pv-pal-ram-ctrl #:pv-pt-alpha-ref
     #:pv-wide #:pv-high
     ;; the drawing (prim.lisp)
-    #:pv-triangle #:pv-texel))
+    #:pv-triangle #:pv-fill #:pv-background #:pv-texture-base #:pv-texel #:pv-level-texel))

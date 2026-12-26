@@ -43,6 +43,9 @@
   (text-control "--------------------------- units:5" "a strided texture's row in 32 texels")
   (pal-ram-ctrl "------------------------------ form:2" "what an entry of the palette is")
   (pt-alpha-ref "------------------------ ref:8" "the alpha that a punch-through pixel needs")
+  (param-base "--------- word:21 --" "where the scene's parameters begin")
+  (backgnd-t "-------- tag:21 ---" "the background's parameters: how many words after that they lie")
+  (colour "-------- r:8 g:8 b:8" "a colour that the program is given")
   (none "--------------------------------" "nothing rules it"))
 
 (defmacro defpv (isa name stage word doc &body body)
@@ -233,6 +236,10 @@
     (declare (type u32 low high place))
     (when (= (reg keep) 1) (set-reg target place (wrap 16 low)))
     (when (and (= (reg keep) 1) (not (of-16))) (set-reg target (logior place 1) (wrap 16 high)))))
+
+;;; a scene begins with one colour everywhere, behind all that is drawn: such a pixel is FLAT, AIM, ZSTORE and STORE
+(defpv pv-pixel flat 25 colour "that colour, and a 1/W of 0: as far away as can be"
+  (set-registers ((c 0) r) ((c 1) g) ((c 2) b) (z 0) (keep 1) (at (+ (* 640 (reg y)) (reg x)))))
 
 (defun pv-pixel-unassigned (p stage value)
   "a stage of no instruction, which no program of PV-PIXEL-PROGRAM's has"

@@ -3,10 +3,8 @@
 
 (in-package :sys.dreamcast)
 
-(define-picture-show dreamcast-show-pixels
-    (dreamcast-size)
-    (x y)
-    (logior (ash (screen-pixel x y) 8) #xFF))
+;; the scan-out's own rules (src/isa/scanout/pixel.lisp), run by the graphics chip on video memory
+(define-picture-show dreamcast-show-pixels (dreamcast-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::scanout-scan-nodes :rows screen)
 
 (defmacro define-dreamcast-show ()
   (let ((vk-img (find-symbol "*DC-VK-IMAGE*" :present))

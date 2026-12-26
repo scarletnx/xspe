@@ -8,10 +8,6 @@
 
 (defun dreamcast-size () (+ *screen-w* (ash *screen-h* 16)))
 
-(defun screen-pixel (x y)
-  (declare (type u32 x y))
-  (mem-read 32 (+ +screen+ (* 4 (+ x (* *screen-w* y)))) :le))
-
 (define-picture-hash dreamcast-frame-hash (dreamcast-size) (x y) (screen-pixel x y))
 
 (declaim (notinline dreamcast-show))
