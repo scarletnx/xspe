@@ -1,0 +1,12 @@
+m2r addi->bnz kept: ok
+m2r addi->bz kept: ok
+m2r addi->cas(rd) kept: ok
+m2r addi->lih(rd) kept: ok
+m2r bnz marks f1 (r80 avoided): ok
+hook-inline bails on CBCREL01 shift: ok
+hook-inline bails on CBCVOL01 shift: ok
+hook-inline control inlines without rel/vol: ok
+volatile SP ptr not folded or promoted: ok
+volatile dead local store kept: ok
+m2r hcall r10/r11 live: ok
+[exit 0]

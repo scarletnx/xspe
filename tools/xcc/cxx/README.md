@@ -2,8 +2,8 @@
 
 C++26 [N4950](../../../docs/refs.md) with GNU extensions. There is a parser,
 a semantic checker and lowering through the shared IR (`toir.lisp`,
-`../src/cxfront.lisp`); `xcc -o`, `-c` and `--exe` take `.cpp`, `.cc` or
-`.cxx` files beside C files. Everything is in the static
+`../src/cxfront.lisp`); `xcc -o`, `-c` and `--exe` take `.cpp`, `.cc`, `.cxx`,
+`.C` or `.ii` files beside C files. Everything is in the static
 subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)). `cxxparse
 [--tree] FILE` writes `ok`, the tree, or the place and the reason (exit 0, 1
 refused or a syntax error, 2 the file or the preprocessor).
@@ -129,21 +129,29 @@ Checked:
   partial specializations; SFINAE-safe deduction and memoized instantiation.
 
 Refused by the checker, by name: incomparable function-template partial ordering,
-floating constant expressions, block-scope linkage specifications, coroutines,
-the standard library.
+block-scope linkage specifications, coroutines, the standard library.
 
 ## Programs
 
-`xcc -o`, `-c` and `--exe` take `.cpp`, `.cc` or `.cxx` files beside C files:
-the unit is preprocessed, parsed and checked, and what `main` (or all TU
-functions in `-c` mode) and static initializers reach is lowered through the
-shared IR (`../ir.md`) on 32-bit and 64-bit targets, with IEEE `float`/`double`
-support and Itanium C++ ABI symbol export. Global `extern "C"` function
-declarations resolve against C units and the built-in C library. Variadic
-functions, dynamic initializers of static local variables, 128-bit integers,
-`long double`, extended floating types, `_Complex`, `dynamic_cast`, inline
-`asm`, unimplemented builtins, `goto`, `try`/`catch`, `<=>`, `delete`,
-`throw`, and undefined functions are refused by name during lowering.
+`xcc -o`, `-c` and `--exe` take `.cpp`, `.cc`, `.cxx`, `.C` or `.ii` files
+beside C files: the unit is preprocessed, parsed and checked, and what `main`
+(or all TU functions and `.init_array` constructors in `-c` standalone object
+mode via `cbcaot --tu-obj`) and static initializers reach is lowered through
+the shared IR (`../ir.md`) on 32-bit and 64-bit targets. Lowering supports
+IEEE `float`/`double`, target-derived 16-byte `long double` (x87 `f80` on x86,
+IEEE `f128` elsewhere), endian-aware `__int128`, Itanium C++ ABI symbol
+export and pointer-to-member-functions, lambdas with captures, guarded
+dynamic initializers of static locals, variadic functions (`__xcc_va_area`),
+`goto`, `new`/`delete`/`try`/`catch`/`throw` in host mode, GNU builtins
+(`__builtin_bswap*`, `__builtin_rotate*`, carry/overflow/atomic builtins),
+and selected inline `asm` forms (`nop`, `.p2align`, `pause`, `trap`, `rdtsc`,
+`cpuid`, `xgetbv`). Global `extern "C"` and external C++ function
+declarations resolve against C units, the built-in C library, or host calls
+with ELF relocations. Extended floating types, `_Complex`, `dynamic_cast`,
+other inline `asm`, unimplemented builtins, `<=>`, non-host `new`/`delete`/
+`throw`, external calls returning a register-class aggregate with more than
+8 arguments, and undefined non-host functions are refused by name during
+lowering.
 
 ## Test
 

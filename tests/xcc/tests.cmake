@@ -518,6 +518,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_idiom_extra}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/idiom_volatile.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_idiom_volatile -P ${cc_t}/idiom_volatile.cmake)
+            add_test(NAME xcc_vol_local
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_idiom_extra}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/vol_local.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_vol_local -P ${cc_t}/vol_local.cmake)
         endif()
         add_test(NAME xcc_goto_loop
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/goto_loop.c
@@ -1230,7 +1234,8 @@ if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(TARGET cxxcheck)
         add_test(NAME xcc_cxx_stream_regress
             COMMAND ${CMAKE_COMMAND} -DCXXCHECK=$<TARGET_FILE:cxxcheck> -DXCC=$<TARGET_FILE:xcc>
-                -DCBCAOT=$<TARGET_FILE:cbcaot> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cxx_stream_regress
+                -DCBCAOT=$<TARGET_FILE:cbcaot> -DCC=${CMAKE_C_COMPILER}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cxx_stream_regress
                 -P ${CMAKE_CURRENT_LIST_DIR}/cxx/stream_regress.cmake)
     endif()
 endif()

@@ -1,0 +1,124 @@
+;;;; aotm2r.lisp - regression tests for AOT mem2reg, SP-addr folding, hook inlining, and CBCVOL01/CBCREL01 guards.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :rec)
+
+(defun aotm2r-put-u32 (ea v)
+  (dotimes (b 4)
+    (mem-write 8 (+ ea b) (logand (ash v (* -8 b)) 255))))
+
+(defun aotm2r-setup (program &key rels vols host-name)
+  (let ((words (isa.cbc::cbc-assemble program #x10000)))
+    (setq *aot-base* #x10000 *aot-ncode* (length words) *aot-words* (length words)
+          *aot-entry* #x10000 *aot-nsyms* 0 *aot-nhosts* 0 *aot-hosts* 0
+          *aot-vol-ea* 0 *aot-vol-n* 0 *aot-rel-ea* 0 *aot-rel-n* 0 *aot-tu-obj* 0)
+    (loop for w in words for i from 0 do
+      (aot-put-word (+ +aot-load+ (* 8 i)) w)
+      (mem-write 8 (+ +aot-mark+ i) 0))
+    (when rels
+      (let ((ea (+ +aot-load+ #x2000)))
+        (loop for idx in rels for k from 0 do (aotm2r-put-u32 (+ ea (* 4 k)) idx))
+        (setq *aot-rel-ea* ea *aot-rel-n* (length rels) *aot-tu-obj* 1)))
+    (when vols
+      (let ((ea (+ +aot-load+ #x2400)))
+        (loop for idx in vols for k from 0 do (aotm2r-put-u32 (+ ea (* 4 k)) idx))
+        (setq *aot-vol-ea* ea *aot-vol-n* (length vols))))
+    (when host-name
+      (let ((tbl-addr #x11000) (str-addr #x11100))
+        (aot-put-word (aot-image-at tbl-addr) str-addr)
+        (loop for c across host-name for k from 0 do
+          (mem-write 8 (+ (aot-image-at str-addr) k) (char-code c)))
+        (mem-write 8 (+ (aot-image-at str-addr) (length host-name)) 0)
+        (setq *aot-hosts* tbl-addr *aot-nhosts* 1)))
+    (aot-mark-all)
+    (mem-write 8 +aot-mark+ (logior (mem-read 8 +aot-mark+) 4))
+    (length words)))
+
+(defun aotm2r-emptied-p (i)
+  (/= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0))
+
+(defun aotm2r-check (label ok)
+  (format t "~A: ~:[FAIL~;ok~]~%" label ok))
+
+;; 1. aot-cbc-reads-reg-p & aot-mem2reg-fn: addi r5, r255, 16 consumed by bnz/bz/cas/lih must NOT be dropped
+(let ((n (aotm2r-setup '((addi 255 255 -32) (st64 1 16 255) (addi 5 255 16)
+                         (bnz 5 done) (li 0 1) done (addi 255 255 32) (jr 254)))))
+  (aot-mem2reg-fn 0 n)
+  (aotm2r-check "m2r addi->bnz kept" (and (not (aotm2r-emptied-p 1)) (not (aotm2r-emptied-p 2)))))
+
+(let ((n (aotm2r-setup '((addi 255 255 -32) (st64 1 16 255) (addi 5 255 16)
+                         (bz 5 done) (li 0 1) done (addi 255 255 32) (jr 254)))))
+  (aot-mem2reg-fn 0 n)
+  (aotm2r-check "m2r addi->bz kept" (and (not (aotm2r-emptied-p 1)) (not (aotm2r-emptied-p 2)))))
+
+(let ((n (aotm2r-setup '((addi 255 255 -32) (st64 1 16 255) (addi 5 255 16)
+                         (cas64 5 2 3) (zext64 0 5) (addi 255 255 32) (jr 254)))))
+  (aot-mem2reg-fn 0 n)
+  (aotm2r-check "m2r addi->cas(rd) kept" (and (not (aotm2r-emptied-p 1)) (not (aotm2r-emptied-p 2)))))
+
+(let ((n (aotm2r-setup '((addi 255 255 -32) (st64 1 16 255) (addi 5 255 16)
+                         (lih 5 1) (zext64 0 5) (addi 255 255 32) (jr 254)))))
+  (aot-mem2reg-fn 0 n)
+  (aotm2r-check "m2r addi->lih(rd) kept" (and (not (aotm2r-emptied-p 1)) (not (aotm2r-emptied-p 2)))))
+
+;; 2. aot-m2r-mark-regs: bnz/bz marks f1 (condition reg r80) so mem2reg does not allocate r80
+(let ((n (aotm2r-setup '((addi 255 255 -32)
+                         top (st64 1 8 255) (ld64 2 8 255) (add64 0 0 2)
+                         (bnz 80 top) (addi 255 255 32) (jr 254)))))
+  (aot-mem2reg-fn 0 n)
+  (let* ((w-st (aot-word (+ +aot-load+ (* 8 1))))
+         (op-st (ldb (byte 8 56) w-st))
+         (dst-reg (ldb (byte 16 32) w-st)))
+    (aotm2r-check "m2r bnz marks f1 (r80 avoided)" (and (= op-st #x18) (/= dst-reg 80) (= dst-reg 81)))))
+
+;; 3. aot-hook-inline-all: must NOT shift words covered by CBCREL01 or CBCVOL01
+(progn
+  (aotm2r-setup '((li 2 8) (li 1 #x1234) (hcall 0) (jr 254))
+                :rels '(1) :host-name "memcpy")
+  (let ((ch (aot-hook-inline-all)))
+    (aotm2r-check "hook-inline bails on CBCREL01 shift"
+                  (and (= ch 0) (= (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 2)))) #x37)))))
+
+(progn
+  (aotm2r-setup '((li 2 8) (ld64 1 0 3) (hcall 0) (jr 254))
+                :vols '(1) :host-name "memcpy")
+  (let ((ch (aot-hook-inline-all)))
+    (aotm2r-check "hook-inline bails on CBCVOL01 shift"
+                  (and (= ch 0) (= (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 2)))) #x37)))))
+
+;; Control: without CBCREL01/CBCVOL01, memcpy 8B still inlines
+(progn
+  (aotm2r-setup '((li 2 8) (li 1 #x1234) (hcall 0) (jr 254))
+                :host-name "memcpy")
+  (let ((ch (aot-hook-inline-all)))
+    (aotm2r-check "hook-inline control inlines without rel/vol"
+                  (and (= ch 1) (= (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 2)))) #x21)))))
+
+;; 4. CBCVOL01 respected by aot-fold-sp-addr, aot-mem2reg-fn (Pass A & B), and aot-opt-all
+(let ((n (aotm2r-setup '((addi 255 255 -32) (addi 3 255 16) (st64 3 8 255) (ld64 4 8 255)
+                         (ld64 0 0 4) (addi 255 255 32) (jr 254))
+                       :vols '(2 3))))
+  (aot-fold-sp-addr)
+  (aot-mem2reg-fn 0 n)
+  (aot-opt-all)
+  (let ((op-st (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 2)))))
+        (op-ld (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 3))))))
+    (aotm2r-check "volatile SP ptr not folded or promoted"
+                  (and (not (aotm2r-emptied-p 2)) (not (aotm2r-emptied-p 3))
+                       (= op-st #x21) (= op-ld #x20)))))
+
+(let ((n (aotm2r-setup '((addi 255 255 -32) (st32 1 8 255) (addi 255 255 32) (jr 254))
+                       :vols '(1))))
+  (aot-mem2reg-fn 0 n)
+  (aotm2r-check "volatile dead local store kept"
+                (and (not (aotm2r-emptied-p 1))
+                     (= (ldb (byte 8 56) (aot-word (+ +aot-load+ (* 8 1)))) #x21))))
+
+;; 5. hcall r10/r11 liveness in aot-m2r-addr-escapes-p
+(let ((n (aotm2r-setup '((addi 255 255 -48) (st64 1 16 255) (st64 2 24 255)
+                         (addi 10 255 16) (addi 11 255 24) (hcall 0)
+                         (addi 255 255 48) (jr 254)))))
+  (aot-mem2reg-fn 0 n)
+  (aotm2r-check "m2r hcall r10/r11 live"
+                (and (not (aotm2r-emptied-p 1)) (not (aotm2r-emptied-p 2))
+                     (not (aotm2r-emptied-p 3)) (not (aotm2r-emptied-p 4)))))
