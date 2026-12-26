@@ -539,6 +539,7 @@ src/isa/psxgpu    the PS1's GPU: GP0/GP1 commands on the abstract graphics state
 src/isa/gbppu     the picture of the Game Boy's PPU, the Color's too: a map, its window and 10 objects a line (DEFLAYERS)
 src/isa/mc6847    Motorola's MC6847: a pixel of its picture as instructions, the CoCo's and the MC-10's; no letters yet
 src/isa/tms9918a  Texas Instruments' TMS9918A: a pixel of its picture as instructions, for MSX1, ColecoVision, SG-1000, TI-99
+src/isa/satvdp    the Saturn's VDP1 (erase, polygon, sprite at three rates) and the VDP2's picture (DEFLAYERS)
 src/isa/segavdp   the pictures of the 315-5124 and its kin as layers and sprites (DEFLAYERS); so far mode 4 of the 315-5124
 src/isa/cavevid   CAVE 1st-Gen 320x240 picture: one scrolling tilemap and 256 16x16 sprites (DEFLAYERS)
 src/isa/tp1vid    Toaplan 1 320x240 picture: four scrolling tilemaps and 128 16x16 sprites (DEFLAYERS)
