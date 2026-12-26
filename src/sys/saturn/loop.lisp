@@ -6,6 +6,7 @@
 (defun scanline-event ()
   (setq *scanline* (+ *scanline* 1))
   (cdb-tick)
+  (scsp-scanline)
   ;; SCU Timer 0 scanline compare & Timer 1 [MAME src/mame/sega/saturn.cpp]
   (when (logbitp 0 *scu-t1md*)
     (when (= *scanline* *scu-t0c*)
@@ -42,6 +43,7 @@
   (sched-reset)
   (bus-reset)
   (scu-reset)
+  (scsp-reset)
   (cdb-reset)
   (vdp-reset)
   (bios-install-hle)

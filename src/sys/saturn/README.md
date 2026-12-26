@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # src/sys/saturn: Saturn
 
-The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed through `XSPE_SH_BUS`).
+The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed through `XSPE_SH_BUS`)
+and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is described
 
@@ -23,9 +24,16 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
   `CDON`, `CDOFF`, `SYSRES`, `CKCHG352`, `CKCHG320`, `INTBACK` Phase A status + Phase B standard/3D pad
   peripheral stream with CONTINUE/BREAK, `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
   (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURNHW_MODELS`).
+- **SCSP & M68EC000 (`scsp.lisp`):** Declarative YMF292-F SCSP register map (`05B00000h..05B00FFFh`
+  on SH-2, mirrored at `100000h..1FFFFFh` on M68EC000), 44.1 kHz Timers A/B/C and sample IRQ,
+  `SCILV0..2` 3-bit 68k IPL routing, `SCIEB`/`SCIPD`/`SCIRE`, `MCIEB`/`MCIPD`/`MCIRE` -> SCU bit 6
+  (`46h`), SCSP DMA (`DMEA`/`DRGA`/`DTLG`/`DEXE`), `KYONEX`/`MSLC` slot monitor, and the M68EC000
+  sound CPU (`isa.m68k` model `m68000`) executing from 512 KiB SCSP Sound RAM (`000000h..07FFFFh`)
+  on SMPC `SNDON`/`SNDOFF`.
 - **CD Block (`cdblock.lisp`):** Declarative YGR/SH-1 host interface (`05800000h..058FFFFFh`: `DTR`,
-  `HIRQ`, `HIRQMASK`, `CR1..CR4`, `MPEGRGB`), 200-sector buffer pool, 24 filters/partitions, TOC/session/
-  subcode/ISO 9660 file-system commands (`00h..E1h`), 2x playback feed, and SCU A-Bus Ext0 IRQ.
+  `HIRQ`, `HIRQMASK`, `CR1..CR4`, `MPEGRGB`), 200-sector buffer pool with buffer-full backpressure,
+  24 filters/partitions with per-sector Mode 2 XA subheader matching, TOC/session/subcode/ISO 9660
+  file-system commands (`00h..E1h`), 2x playback feed, and SCU A-Bus Ext0 IRQ.
 - **BIOS HLE (`bios.lisp`):** Work RAM vector table (`06000000h..060003FFh`), SH-2 SCU IRQ wrappers
   (`SYS_SETUINT`/`SYS_GETUINT`), direct SH-2 vectors (`SYS_SETSINT`/`SYS_GETSINT`), clock/IMS/semaphore
   services (`SYS_CHGSYSCK`, `SYS_TASSEM`/`CLRSEM`, `SYS_SETSCUIM`/`CHGSCUIM`, `SYS_CHGUIPR`), and
@@ -40,7 +48,7 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
 
 ## What is not described yet
 
-- M68EC000 sound CPU + SCSP FM/PCM audio synthesis
+- SCSP FM/PCM audio synthesis and DSP audio output
 - SCU DSP coprocessor
 - VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps (`src/isa/satvdp/README.md` has the whole list)
 

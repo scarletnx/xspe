@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.saturn
-  (:use :cl :core :lib :isa.sh :isa.satvdp)
+  (:use :cl :core :lib :isa.sh :isa.m68k :isa.satvdp)
   (:export
     ;; CPUs and clock (sched.lisp, loop.lisp)
     #:*msh2* #:*ssh2* #:*active-sh2* #:*ssh2-on*
@@ -17,6 +17,10 @@
     ;; SCU & SMPC (scu.lisp)
     #:*scu-ist* #:*scu-ims* #:*scu-dma-count* #:*smpc-pad1* #:*smpc-pad1-analog*
     #:scu-raise-irq #:scu-read32 #:scu-write32 #:smpc-read8 #:smpc-write8
+    ;; SCSP & M68EC000 (scsp.lisp)
+    #:*m68k* #:*m68k-insns* #:*scsp-scieb* #:*scsp-scipd* #:*scsp-mcieb* #:*scsp-mcipd*
+    #:*scsp-dma-cnt* #:scsp-reset #:scsp-read8 #:scsp-read16 #:scsp-write8 #:scsp-write16
+    #:scsp-snd-on #:scsp-snd-off #:scsp-scanline
     ;; CD Block (cdblock.lisp)
     #:*cdb-hirq* #:*cdb-hirqmask* #:*cdb-cr1* #:*cdb-cr2* #:*cdb-cr3* #:*cdb-cr4*
     #:*cdb-cmds-run* #:*cdb-free-blocks* #:*cdb-status*

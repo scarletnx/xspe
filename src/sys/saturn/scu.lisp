@@ -10,6 +10,7 @@
 (defconstant +scu-irq-hbl-in+  #x00000004)  ; bit 2  -> vec 42h, level 13
 (defconstant +scu-irq-timer0+  #x00000008)  ; bit 3  -> vec 43h, level 12
 (defconstant +scu-irq-timer1+  #x00000010)  ; bit 4  -> vec 44h, level 11
+(defconstant +scu-irq-sound+   #x00000040)  ; bit 6  -> vec 46h, level 9 (SCSP Sound Request)
 (defconstant +scu-irq-smpc+    #x00000080)  ; bit 7  -> vec 47h, level 8
 (defconstant +scu-irq-pad+     #x00000100)  ; bit 8  -> vec 48h, level 8
 (defconstant +scu-irq-dma2+    #x00000200)  ; bit 9  -> vec 49h, level 6
@@ -51,6 +52,7 @@
 ;; Forward declarations
 (declaim (notinline sat-read8 sat-write8 sat-read32 sat-write32
                     cdb-update-irq smpc-ireg0-write saturn-slave-on
+                    scsp-snd-on scsp-snd-off
                     sat-frt-irq-level sat-frt-irq-vec))
 
 ;;; ---- SCU registers (05FE0000h): three DMA channels of 20h bytes, the timers and interrupts -----
@@ -114,6 +116,7 @@
           ((/= (logand pend +scu-irq-hbl-in+) 0)  (setq lvl 13 vec #x42))
           ((/= (logand pend +scu-irq-timer0+) 0)  (setq lvl 12 vec #x43))
           ((/= (logand pend +scu-irq-timer1+) 0)  (setq lvl 11 vec #x44))
+          ((/= (logand pend +scu-irq-sound+) 0)   (setq lvl 9  vec #x46))
           ((/= (logand pend +scu-irq-smpc+) 0)    (setq lvl 8  vec #x47))
           ((/= (logand pend +scu-irq-pad+) 0)     (setq lvl 8  vec #x48))
           ((/= (logand pend +scu-irq-abus0+) 0)   (setq lvl 7  vec #x50))
@@ -292,16 +295,17 @@
   (saturn-slave-on))
 (definsn smpc slave-off "00000011" (:doc "03h SSHOFF: the Slave SH-2 halts")
   (setq *ssh2-on* 0))
-(definsn smpc snd-on "00000110" (:doc "06h SNDON: release M68EC000 sound CPU reset")
-  (setq *smpc-snd-on* 1))
-(definsn smpc snd-off "00000111" (:doc "07h SNDOFF: assert M68EC000 sound CPU reset")
-  (setq *smpc-snd-on* 0))
+(definsn smpc snd-on "00000110" (:doc "06h SNDON: release M68EC000 sound CPU reset [YMIR], [MEDNAFEN-SS]")
+  (scsp-snd-on))
+(definsn smpc snd-off "00000111" (:doc "07h SNDOFF: assert M68EC000 sound CPU reset [YMIR], [MEDNAFEN-SS]")
+  (scsp-snd-off))
 (definsn smpc cd-on "00001000" (:doc "08h CDON: power on CD block")
   (setq *smpc-cd-on* 1))
 (definsn smpc cd-off "00001001" (:doc "09h CDOFF: power off CD block")
   (setq *smpc-cd-on* 0))
 (definsn smpc sysres "00001101" (:doc "0Dh SYSRES: system reset")
-  (setq *ssh2-on* 0 *smpc-snd-on* 0))
+  (setq *ssh2-on* 0)
+  (scsp-snd-off))
 (definsn smpc ckchg352 "00001110" (:doc "0Eh CKCHG352: switch master clock to 352-dot mode")
   (setq *smpc-dotsel* 1)
   (scu-raise-irq +scu-irq-smpc+))

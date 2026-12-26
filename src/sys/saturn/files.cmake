@@ -18,6 +18,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/vdp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${XSPE_CORE_BUSMAP}
+    ${CMAKE_CURRENT_LIST_DIR}/scsp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bios.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader.lisp

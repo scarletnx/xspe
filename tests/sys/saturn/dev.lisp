@@ -139,6 +139,42 @@
   (chk "ssh2-frt-clr"     (sh-irq *ssh2*) 0)
   (sat-write8 #x2010001F #x03)          ; SSHOFF
 
+  ;; 3d. M68EC000 sound CPU (isa.m68k) and SCSP (05B00000h): SNDON, SCILV0..2 IPL, MCIPD->SCU, DMA
+  (sat-write32 #x25A00000 #x00010000)   ; initial M68K SSP
+  (sat-write32 #x25A00004 #x00000100)   ; initial M68K PC
+  (sat-write16 #x25A00100 #x31FC)       ; MOVE.W #$CAFE, ($0700).W
+  (sat-write16 #x25A00102 #xCAFE)
+  (sat-write16 #x25A00104 #x0700)
+  (sat-write16 #x25A00106 #x4E72)       ; STOP #$2700
+  (sat-write16 #x25A00108 #x2700)
+  (sat-write8 #x2010001F #x06)          ; SMPC SNDON
+  (scsp-scanline)
+  (chk "m68k-snd-wrote" (sat-read16 #x25A00700) #xCAFE)
+  ;; SCILV0..2 -> 68k IPL 3 on manual CPU IRQ bit 5 (0020h)
+  (sat-write16 #x25B00422 #x07FF)       ; SCIRE clear all
+  (sat-write16 #x25B00424 #x0020)       ; SCILV0 bit 5 = 1
+  (sat-write16 #x25B00426 #x0020)       ; SCILV1 bit 5 = 1
+  (sat-write16 #x25B00428 #x0000)       ; SCILV2 bit 5 = 0 -> IPL 3
+  (sat-write16 #x25B0041E #x0020)       ; SCIEB bit 5
+  (sat-write16 #x25B00420 #x0020)       ; SCIPD W1S bit 5
+  (chk "scsp-68k-ipl"   (m68k-irq *m68k*) 3)
+  (sat-write16 #x25B00422 #x0020)       ; SCIRE clear bit 5
+  (chk "scsp-68k-clr"   (m68k-irq *m68k*) 0)
+  ;; MCIEB/MCIPD bit 5 -> SCU IST bit 6 (0040h, vec 46h)
+  (sat-write16 #x25B0042E #x07FF)       ; MCIRE clear all
+  (sat-write32 #x25FE00A4 #xFFFFFFBF)   ; clear SCU IST bit 6
+  (sat-write16 #x25B0042A #x0020)       ; MCIEB bit 5
+  (sat-write16 #x25B0042C #x0020)       ; MCIPD W1S bit 5
+  (chk "scsp-scu-ist"   (logand (sat-read32 #x25FE00A4) #x0040) #x0040)
+  ;; SCSP DMA: Sound RAM 2000h -> SCSP reg 0002h (2 bytes)
+  (sat-write16 #x25A02000 #xBEEF)
+  (sat-write16 #x25B00412 #x2000)       ; DMEA lo
+  (sat-write16 #x25B00414 #x0002)       ; DMEA hi=0, DRGA=0002h
+  (sat-write16 #x25B00416 #x1002)       ; DEXE=1, DTLG=2
+  (chk "scsp-dma-reg"   (sat-read16 #x25B00002) #xBEEF)
+  (chk "scsp-dma-irq"   (logand (sat-read16 #x25B00420) #x0010) #x0010)
+  (sat-write8 #x2010001F #x07)          ; SMPC SNDOFF
+
   ;; 4. SCU DMA Channel 0 synchronous transfer + SCU VER
   (chk "scu-ver" (sat-read32 #x25FE00C8) 4)
   (sat-write32 #x06010000 #x11223344)

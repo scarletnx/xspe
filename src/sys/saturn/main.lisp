@@ -61,7 +61,7 @@
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", vdp1 " (udec *vdp1-cmds-run*) ", dma " (udec *scu-dma-count*)
          ", cdb " (udec *cdb-cmds-run*) ", bios " (udec *bios-calls*)
-         ", pc " (hex (sh-pc *msh2*) 8))
+         ", m68k " (udec *m68k-insns*) ", pc " (hex (sh-pc *msh2*) 8))
     (say-run-times virtual real-us *frames* *insns*))
   nil)
 

@@ -172,7 +172,10 @@
   (smpc   (:decode #xC7FFFF80 #x00100000) :sizes (8) :read (smpc-read8 off) :write (smpc-write8 off v) :mirror #x80)
   (minit  (:decode #xC7800000 #x01000000) :sizes (16 32) :write (sat-doorbell 1 v))
   (sinit  (:decode #xC7800000 #x01800000) :sizes (16 32) :write (sat-doorbell 0 v))
-  (sound  (:decode #xC7FFF000 #x05B00000) :read 0 :write :ignored)
+  (sound-b (:decode #xC7FFF000 #x05B00000) :sizes (8)
+           :read (scsp-read8 off) :write (scsp-write8 off v))
+  (sound-w (:decode #xC7FFF000 #x05B00000) :width 16 :sizes (16 32)
+           :read (scsp-read16 off) :write (scsp-write16 off v))
   (cd     (:decode #xC7F00000 #x05800000) :width 16 :sizes (16 32)
           :read (cdb-read16 off) :write (cdb-write16 off v)))
 
