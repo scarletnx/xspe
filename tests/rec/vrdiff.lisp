@@ -654,6 +654,8 @@
             (host-write-string " ibtc=") (host-write-udec (rec-ibtc-entries))
             (host-write-string " r9=") (host-write-udec (aref (isa.mips::mips-gpr *b*) 9))
             (host-newline)))))
+    (rec-reset)))
+
 ;; VR4300 mul/div edge-case words (rs=r1, rt=r2)
 (defmacro define-muldiv-words ()
   (let ((names '(isa.mips::mult isa.mips::multu isa.mips::div isa.mips::divu
