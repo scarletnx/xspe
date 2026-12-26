@@ -463,6 +463,68 @@
     (host-newline)
     (rec-reset)))
 
+;; VR4300 mul/div edge-case words (rs=r1, rt=r2)
+(defmacro define-muldiv-words ()
+  (let ((names '(isa.mips::mult isa.mips::multu isa.mips::div isa.mips::divu
+                 isa.mips::dmult isa.mips::dmultu isa.mips::ddiv isa.mips::ddivu)))
+    `(progn
+       (declaim (type (simple-array u32 (,(length names))) *muldiv-words*))
+       (defparameter *muldiv-words*
+         (make-array ,(length names) :element-type '(unsigned-byte 32)
+                     :initial-contents ',(mapcar (lambda (n) (isa-encode 'isa.mips::vr4300 n :rs 1 :rt 2)) names))))))
+(define-muldiv-words)
+
+(declaim (type (simple-array u64 (16)) *md-a* *md-b*))
+(defparameter *md-a*
+  (make-array 16 :element-type '(unsigned-byte 64)
+                 :initial-contents '(#x0000000012345678 #xFFFFFFFF80000000 #xFFFFFFFF80000000 #x0000000000000007
+                                     #xFFFFFFFFFFFFFFF9 #x8000000000000000 #x8000000000000000 #x7FFFFFFFFFFFFFFF
+                                     #xFFFFFFFFFFFFFFFF #x0000000000000000 #x00000000DEADBEEF #x123456789ABCDEF0
+                                     #xFEDCBA9876543210 #x0000000000000001 #xFFFFFFFFFFFFFFFF #x0000000080000001)))
+(defparameter *md-b*
+  (make-array 16 :element-type '(unsigned-byte 64)
+                 :initial-contents '(#xFFFFFFFF87654321 #xFFFFFFFFFFFFFFFF #x0000000000000000 #x0000000000000000
+                                     #x0000000000000000 #xFFFFFFFFFFFFFFFF #x0000000000000000 #x0000000000000000
+                                     #x0000000000000003 #x0000000000000005 #x0000000500000003 #xFFFFFFFBFFFFFFFD
+                                     #x0000000380000000 #xFFFFFFFF7FFFFFFF #x0000000000000000 #x0000000000000002)))
+
+(defun muldiv-edges ()
+  "Verify all 8 VR4300 mul/div ops across sext-35, INT_MIN/-1, div-by-zero, and DIV bit63!=bit31 gap."
+  (let ((same 0) (total 0) (fb-all 0))
+    (declare (type u32 same total fb-all))
+    (dotimes (op 8)
+      (isa.mips::mips-bus-write32 +org+ (aref *muldiv-words* op))
+      (isa.mips::mips-bus-write32 (+ +org+ 4) #x03E00008)
+      (isa.mips::mips-bus-write32 (+ +org+ 8) 0)
+      (dotimes (c 16)
+        (let ((a (aref *md-a* c)) (b (aref *md-b* c)) (na 0) (nb 0) (ha 0) (hb 0) (fb0 0))
+          (declare (type u64 a b ha hb) (type u32 na nb fb0))
+          (rec-reset)
+          (init *a* 0)
+          (setf (aref (isa.mips::mips-gpr *a*) 1) a
+                (aref (isa.mips::mips-gpr *a*) 2) b
+                (aref (isa.mips::mips-gaps *a*) isa.mips:+vr-gap-div-sign+) 1)
+          (setq *rec-enabled* 0 sys.n64::*budget* 1)
+          (setq na (sys.n64::cpu-steps *a* 1) ha (state-hash *a*))
+          (init *b* 0)
+          (setf (aref (isa.mips::mips-gpr *b*) 1) a
+                (aref (isa.mips::mips-gpr *b*) 2) b
+                (aref (isa.mips::mips-gaps *b*) isa.mips:+vr-gap-div-sign+) 1)
+          (setq *rec-enabled* 1 fb0 *rec-fallback* sys.n64::*budget* 1)
+          (setq nb (sys.n64::cpu-steps *b* 1) hb (state-hash *b*))
+          (setq fb-all (+ fb-all (- *rec-fallback* fb0)) total (+ total 1))
+          (if (and (= na 1) (= nb 1) (= ha hb) (same-p *a* *b*)
+                   (= (aref (isa.mips::mips-gaps *a*) isa.mips:+vr-gap-div-sign+)
+                      (aref (isa.mips::mips-gaps *b*) isa.mips:+vr-gap-div-sign+)))
+              (setq same (+ same 1))
+              (progn
+                (host-write-string "muldiv DIFFER op=") (host-write-udec op)
+                (host-write-string " c=") (host-write-udec c) (host-newline))))))
+    (host-write-string "muldiv edges: ") (host-write-udec same)
+    (host-write-string "/") (host-write-udec total)
+    (host-write-string " cases same, fallbacks ") (host-write-udec fb-all) (host-newline)
+    (rec-reset)))
+
 (define-entry main "main" ()
   ;; The decoded NOP must have an entry of its own, even on a model with slot state.
   (when (= (rec-step-address 0) (entry-address rec-step))
@@ -494,6 +556,7 @@
   (host-newline)
   (bc1-branches)
   (self-loops)
+  (muldiv-edges)
   #+ctil (byte-slots)
   #+ctil (linked-exit))
 

@@ -834,24 +834,6 @@
          (multiple-value-bind (lo hi) (const-range n)
            (if (and lo hi) (and (>= lo 0) (<= hi 63)) (let ((un (uwidth n))) (and un (<= un 6)))))))
 
-  (defun a64-divd-alt (expr)
-    "Bridge signed 64-bit div-by-0 / INT64_MIN/-1 -> 0 (PPU DIVD) to A64 SDIV-64."
-    (let ((tr (and (eql (third expr) 0) (consp (fourth expr)) (eq (car (fourth expr)) 'wrap)
-                   (eql (second (fourth expr)) 64) (third (fourth expr)))))
-      (when (and (consp tr) (eq (car tr) 'truncate) (= (length tr) 3)
-                 (consp (second tr)) (eq (car (second tr)) 'sext) (eql (second (second tr)) 64)
-                 (consp (third tr)) (eq (car (third tr)) 'sext) (eql (second (third tr)) 64))
-        (let* ((a (third (second tr))) (b (third (third tr)))
-               (want-s `(if (= (sext 64 ,b) 0) (= (sext 64 ,b) 0)
-                            (if (= (sext 64 ,a) -9223372036854775808) (= (sext 64 ,b) -1) nil)))
-               (want-u `(if (= ,b 0) (= ,b 0)
-                            (if (= ,a 9223372036854775808) (= ,b 18446744073709551615) nil))))
-          (when (or (equal (second expr) want-s) (equal (second expr) want-u))
-            `(if (and (= ,a #x8000000000000000) (= ,b #xFFFFFFFFFFFFFFFF)) 0
-                 (if (= ,b 0) 0
-                     (if (= ,b 18446744073709551615) (wrap 64 (- ,a))
-                         (wrap 64 (truncate (sext 64 ,a) (sext 64 ,b)))))))))))
-
   (defun a64-alternatives (expr kind)
     "Sound scalar A64 identities (plus VOCABULARY-ALTERNATIVES) mapping guest expressions onto derived A64
      scalar tiles."
@@ -956,7 +938,7 @@
                             (consp a) (eq (car a) 'sext) (integerp (second a)) (< (second a) (second b)))
                    (push `(if (,op (sext ,(second b) (wrap ,(second b) ,a)) ,b) ,tb ,fb) out))))
              (when (eq kind :i64)
-               (let ((d (a64-divd-alt expr))) (when d (push d out))))))
+               (let ((d (sdiv64-total-alt expr))) (when d (push d out))))))
           ((b2i)
            (when (and (= (length expr) 2) (consp (second expr)))
              (let ((c (second expr)))
