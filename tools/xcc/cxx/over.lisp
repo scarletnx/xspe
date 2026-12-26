@@ -667,7 +667,8 @@
                            (when (and (or (= explicit-ok 1) (not (eflag e +ef-explicit+)))
                                       (or (= rt target)
                                           (and (or (arith-p rt) (enum-p rt) (ptr-p rt))
-                                               (or (arith-p target) (ptr-p target)))))
+                                               (or (arith-p target) (ptr-p target)))
+                                          (and (memptr-p rt) (= target (t-bool)))))
                              (add-candidate e (etype e) 0 x 0 0)))))
                      (setq cur (class-base cur)))))
         (setq *no-user* 0)
@@ -731,11 +732,17 @@
     (result-of-call ty m 1)))
 
 (defun converting-bool (x)
-  "contextual conversion of class expression X via operator bool() ([conv.general]/4), or 0"
+  "contextual conversion of class expression X via operator bool() or safe-bool memptr ([conv.general]/4), or 0"
   (declare (type (unsigned-byte 32) x))
   (let ((f (converting-fn x (t-bool) 1)))
     (declare (type (unsigned-byte 32) f))
-    (if (= f 0) 0 (apply-conv-fn f x))))
+    (if (= f 0)
+        0
+        (let ((r (apply-conv-fn f x)))
+          (declare (type (unsigned-byte 32) r))
+          (if (and (= *bad* 0) (/= (unqual (xty r)) (t-bool)))
+              (to-bool r)
+              r)))))
 
 (defun construct-one (f x to)
   "the class TO made by its constructor F of the one argument X"
