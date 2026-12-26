@@ -108,46 +108,53 @@
       (check "grv-const-bank1" (aref banks 2048) #x3F800000)))
   nil)
 
-;;; ---- 2. TMEM tile decode tests (RGBA16, IA8, CI4 + TLUT) -----------------------------------------
+;;; ---- 2. DEFINSN TMEM tile decode parity (RGBA16, CI4 + TLUT) -------------------------------------
 
 (defun test-tmem-decode (rdp)
   (declare (type rdp rdp))
-  (rg-test-init-rdp rdp 1)
-  ;; 4x4 RGBA16 checkerboard in RDRAM
-  (dotimes (y 4)
-    (dotimes (x 4)
-      (let ((c (if (= (logand (+ x y) 1) 0)
-                   (rg-test-rgba5551 31 0 0 1)
-                   (rg-test-rgba5551 0 31 0 1))))
-        (mem-write 16 (+ +rg-test-tex+ (* 2 (+ (* y 4) x))) c))))
-  (emit (c-tex-image +fmt-rgba+ +siz-16+ 4 +rg-test-tex+))
-  (emit (c-set-tile +fmt-rgba+ +siz-16+ 1 0 0 0 2 0 2 0))
-  (emit (c-tile-cmd #x34 0 0 0 12 12)) ; Load Tile 4x4
-  (run-list rdp)
-  (check "tmem-rgba16-prep" (sys.n64.rdpgrv::rg-prepare-tile rdp 0 0 0 0 0 0 0 0) 0)
-  (let ((addr (aref sys.n64.rdpgrv::*rg-tu-addr* 0)))
-    (declare (type u32 addr))
-    (check "tmem-rgba16-px00" (mem-read 32 addr) #xFF0000FF)
-    (check "tmem-rgba16-px10" (mem-read 32 (+ addr 4)) #xFF00FF00))
-  ;; 4x4 CI4 + RGBA16 TLUT
-  (mem-write 16 +rg-test-tlut+ (rg-test-rgba5551 0 0 31 1))
-  (mem-write 16 (+ +rg-test-tlut+ 2) (rg-test-rgba5551 31 31 0 1))
-  (dotimes (y 4)
-    (dotimes (x 2)
-      (mem-write 8 (+ +rg-test-tex+ #x100 (* y 2) x) #x01)))
-  (emit (c-other-modes (logior (ash 1 47) (ash 0 52)))) ; EN_TLUT = 1
-  (emit (c-tex-image +fmt-rgba+ +siz-16+ 1 +rg-test-tlut+))
-  (emit (c-set-tile 0 0 0 256 1 0 0 0 0 0))
-  (emit (c-tile-cmd #x30 1 0 0 4 0)) ; Load TLUT 2 entries
-  (emit (c-tex-image +fmt-ci+ +siz-4+ 4 (+ +rg-test-tex+ #x100)))
-  (emit (c-set-tile +fmt-ci+ +siz-4+ 1 0 2 0 2 0 2 0))
-  (emit (c-tile-cmd #x34 2 0 0 12 12))
-  (run-list rdp)
-  (check "tmem-ci4-prep" (sys.n64.rdpgrv::rg-prepare-tile rdp 0 2 0 0 0 0 0 0) 0)
-  (let ((addr (aref sys.n64.rdpgrv::*rg-tu-addr* 0)))
-    (declare (type u32 addr))
-    (check "tmem-ci4-px00" (mem-read 32 addr) #xFFFF0000)
-    (check "tmem-ci4-px10" (mem-read 32 (+ addr 4)) #xFF00FFFF))
+  (let ((c-red (rg-test-rgba5551 31 0 0 1))
+        (c-grn (rg-test-rgba5551 0 31 0 1))
+        (c-blu (rg-test-rgba5551 0 0 31 1))
+        (c-yel (rg-test-rgba5551 31 31 0 1)))
+    (declare (type u16 c-red c-grn c-blu c-yel))
+    (rg-test-init-rdp rdp 1)
+    ;; 4x4 RGBA16 checkerboard in RDRAM -> draw through DEFINSN RDP-PIXEL onto framebuffer
+    (dotimes (y 4)
+      (dotimes (x 4)
+        (mem-write 16 (+ +rg-test-tex+ (* 2 (+ (* y 4) x)))
+                   (if (= (logand (+ x y) 1) 0) c-red c-grn))))
+    (emit (c-scissor 0 0 (* +rg-test-w+ 4) (* +rg-test-h+ 4)))
+    (emit (c-color-image +fmt-rgba+ +siz-16+ +rg-test-w+ +rg-test-fb+))
+    (emit (c-tex-image +fmt-rgba+ +siz-16+ 4 +rg-test-tex+))
+    (emit (c-set-tile +fmt-rgba+ +siz-16+ 1 0 0 0 2 0 2 0))
+    (emit (c-tile-cmd #x34 0 0 0 12 12)) ; Load Tile 4x4
+    (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 42) (ash 3 38) (ash 3 36))))
+    (emit (c-combine 15 15 31 1 7 7 7 6)) ; TEXEL0 RGB, 1 A
+    (emit (c-tex-rect 0 0 0 (* 4 4) (* 4 4) 0))
+    (emit (c-tex-coords 0 0 #x0400 #x0400))
+    (emit (c-sync-full))
+    (run-list rdp)
+    (check "tmem-rgba16-px00" (mem-read 16 +rg-test-fb+) c-red)
+    (check "tmem-rgba16-px10" (mem-read 16 (+ +rg-test-fb+ 2)) c-grn)
+    ;; 4x4 CI4 + RGBA16 TLUT
+    (mem-write 16 +rg-test-tlut+ c-blu)
+    (mem-write 16 (+ +rg-test-tlut+ 2) c-yel)
+    (dotimes (y 4)
+      (dotimes (x 2)
+        (mem-write 8 (+ +rg-test-tex+ #x100 (* y 2) x) #x01)))
+    (emit (c-other-modes (logior (ash 1 47) (ash +cycle-1+ 52) (ash 3 42) (ash 3 38) (ash 3 36)))) ; EN_TLUT = 1
+    (emit (c-tex-image +fmt-rgba+ +siz-16+ 1 +rg-test-tlut+))
+    (emit (c-set-tile 0 0 0 256 1 0 0 0 0 0))
+    (emit (c-tile-cmd #x30 1 0 0 4 0)) ; Load TLUT 2 entries
+    (emit (c-tex-image +fmt-ci+ +siz-4+ 4 (+ +rg-test-tex+ #x100)))
+    (emit (c-set-tile +fmt-ci+ +siz-4+ 1 0 2 0 2 0 2 0))
+    (emit (c-tile-cmd #x34 2 0 0 12 12))
+    (emit (c-tex-rect 2 (* 8 4) 0 (* 12 4) (* 4 4) 0))
+    (emit (c-tex-coords 0 0 #x0400 #x0400))
+    (emit (c-sync-full))
+    (run-list rdp)
+    (check "tmem-ci4-px00" (mem-read 16 (+ +rg-test-fb+ 16)) c-blu)
+    (check "tmem-ci4-px10" (mem-read 16 (+ +rg-test-fb+ 18)) c-yel))
   nil)
 
 ;;; ---- 3. End-to-end RDP command list parity vs reference rasteriser -------------------------------
@@ -219,26 +226,25 @@
   ;; Paired rdpgrv + swraster pass
   (rg-test-init-rdp rdp 1)
   (emit-scene rdp)
-  ;; Check parity within 1 5-bit step (rounding tolerance between fixed-point and float)
-  (rg-test-fb-diff "scene-parity" 1)
+  ;; Exact 0-error halfword parity from DEFINSN RDP-ROW + RDP-PIXEL rules
+  (rg-test-fb-diff "scene-parity" 0)
   (check "scene-clears" (if (>= sys.n64.rdpgrv:*rg-clears* 2) 1 0) 1)
   (check "scene-batches" (if (>= sys.n64.rdpgrv:*rg-batches* 4) 1 0) 1)
   (check "scene-fallbacks-zero" sys.n64.rdpgrv:*rg-fallbacks* 0)
   (check "scene-writebacks" (if (>= sys.n64.rdpgrv:*rg-writebacks* 1) 1 0) 1)
-  ;; Verify clean fallback on noise combiner
+  ;; Verify clean fallback when colour and Z images overlap with depth test enabled
   (emit (c-sync-pipe))
-  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 38) (ash 3 36))))
-  (emit (c-combine 7 7 7 7 7 7 7 6))
-  ;; Noise is A=7 in cycle 1
-  (emit (c-combine2 7 7 7 7 7 7 7 6  7 7 6 7 7 7 7 6))
+  (emit (c-z-image +rg-test-fb+))
+  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 38) (ash 3 36) (ash 1 5) (ash 1 4))))
+  (emit (c-combine 15 15 31 3 7 7 7 6))
   (emit (c-fill-rect (* 2 4) (* 2 4) (* 6 4) (* 6 4)))
   (emit (c-sync-full))
   (run-list rdp)
-  (check "noise-fallback-counted" (if (>= sys.n64.rdpgrv:*rg-fallbacks* 1) 1 0) 1)
+  (check "overlap-fallback-counted" (if (>= sys.n64.rdpgrv:*rg-fallbacks* 1) 1 0) 1)
   nil)
 
 (defun test-surface-keys-and-arena (rdp)
-  "verify decoded TMEM arena bounds and that synthetic surface keys never trigger swraster guest-memory writes or aliases"
+  "verify table arena bounds and core:*gpuown* surface tracking / writeback without aliasing"
   (declare (type rdp rdp))
   (check "tex-arena-base" sys.n64.rdpgrv::+rg-tex-arena-base+ #x38000000)
   (check "tex-arena-in-window"
@@ -246,33 +252,21 @@
   (check "depth-bias-distinct"
          (if (/= sys.n64.rdpgrv::+rg-surf-addr-bias+ sys.n64.rdpgrv::+rg-depth-addr-bias+) 1 0) 1)
   (rg-test-init-rdp rdp 1)
-  (setq present::*sw-written-back* 0)
-  ;; Use the SAME RDRAM address (+RG-TEST-FB+) for both colour and depth to prove colour/depth keys never alias
+  (sys.n64.rdpgrv:rg-enable-direct-present)
+  ;; Use distinct colour and Z targets in lazy mode -> core:*gpuown* holds the colour surface until flush
   (emit (c-scissor 0 0 (* +rg-test-w+ 4) (* +rg-test-h+ 4)))
-  (emit (c-z-image +rg-test-fb+))
+  (emit (c-z-image +rg-test-zb+))
   (emit (c-other-modes (ash +cycle-fill+ 52)))
   (emit (c-color-image +fmt-rgba+ +siz-16+ +rg-test-w+ +rg-test-fb+))
-  (emit (c-fill-color #xFFFCFFFC))
-  (emit (c-fill-rect 0 0 (* (- +rg-test-w+ 1) 4) (* (- +rg-test-h+ 1) 4)))
-  (emit (c-sync-pipe))
-  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 38) (ash 3 36) (ash 1 5) (ash 1 4) (ash 1 2))))
-  (emit (c-prim-depth #x4000 0))
-  (emit (c-prim-color #xF80000FF))
-  (emit (c-combine 15 15 31 3 7 7 7 6))
-  (emit (c-fill-rect 0 0 (* 16 4) (* 16 4)))
+  (emit (c-fill-color #xF801F801))
+  (emit (c-fill-rect 0 0 (* 15 4) (* 15 4)))
   (emit (c-sync-full))
   (run-list rdp)
-  (let ((dirty-any 0))
-    (declare (type u32 dirty-any))
-    (dotimes (i present::+sw-surfaces+)
-      (when (and (= (aref present::*sw-sf-used* i) 1)
-                 (= (aref present::*sw-sf-dirty* i) 1)
-                 (>= (aref present::*sw-sf-address* i) sys.n64.rdpgrv::+rg-surf-addr-bias+))
-        (setq dirty-any 1)))
-    (check "sw-dirty-disarmed" dirty-any 0))
-  ;; Force swraster pool eviction (sw-surfaces-forget) and verify zero generic guest-memory writebacks occur
-  (present::sw-surfaces-forget)
-  (check "sw-written-back-zero" present::*sw-written-back* 0)
+  (check "gpuown-armed-lazy" (if (> (core:go-owners-active core:*gpuown*) 0) 1 0) 1)
+  (check "lazy-rdram-untouched" (mem-read 16 +rg-test-fb+) 0)
+  (sys.n64.rdpgrv:rg-flush-all rdp)
+  (check "gpuown-dropped-after-flush" (core:go-owners-active core:*gpuown*) 0)
+  (check "flushed-pixel-exact" (mem-read 16 +rg-test-fb+) #xF801)
   nil)
 
 (defun run-tests ()
