@@ -2969,6 +2969,15 @@
     :i386 (nil))
   nil)
 
+(defun rec-aot-hcall-deref-pair (r0 r1)
+  "Dereference 16-byte struct pointer in R1 into (R0 = [R1+0], R1 = [R1+8])."
+  (declare (type u8 r0 r1) (ignorable r0 r1))
+  (rec-host-case
+    :x86-64 ((rec-x86-at (rec-glue :load 64) r0 r1 0 0)
+             (rec-x86-at (rec-glue :load 64) r1 r1 8 0))
+    :i386 (nil))
+  nil)
+
 (defun rec-aot-hcall-store-agg-ret (bytes)
   "Store small-struct return value in rax (BYTES = 1/2/4/8) into [state.r[8]], then store state.r[8] in state.r[0]."
   (declare (type u8 bytes) (ignorable bytes))
@@ -2979,6 +2988,16 @@
                (2 (rec-x86-at (rec-form mov.r/m16.r16) 0 1 0 0))
                (4 (rec-x86-at (rec-form mov.r/m32.r32) 0 1 0 0))
                (8 (rec-x86-at (rec-glue :store 64) 0 1 0 0)))
+             (rec-store-gpr 0 1))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-hcall-store-pair-ret ()
+  "Store 16-byte struct return value in (rax, rdx) into [state.r[8]+0..15], then store state.r[8] in state.r[0]."
+  (rec-host-case
+    :x86-64 ((rec-load-gpr 1 8)
+             (rec-x86-at (rec-glue :store 64) 0 1 0 0)
+             (rec-x86-at (rec-glue :store 64) 2 1 8 0)
              (rec-store-gpr 0 1))
     :i386 (nil))
   nil)
@@ -3006,9 +3025,15 @@
                  (progn (rec-load-gpr 0 9)
                         (rec-x86-at (rec-glue :load 64) 0 0 (* 8 (- g 8)) 0))
                  (rec-load-gpr 0 g))
-             (when (> deref-bytes 0)
-               (rec-aot-hcall-deref 0 deref-bytes))
-             (rec-x86 (rec-form push.r64) 0 0 0 0))
+             (cond ((= deref-bytes 16)
+                    (rec-x86-at (rec-glue :load 64) 1 0 8 0)
+                    (rec-x86 (rec-form push.r64) 0 1 0 0)
+                    (rec-x86-at (rec-glue :load 64) 0 0 0 0)
+                    (rec-x86 (rec-form push.r64) 0 0 0 0))
+                   (t
+                    (when (> deref-bytes 0)
+                      (rec-aot-hcall-deref 0 deref-bytes))
+                    (rec-x86 (rec-form push.r64) 0 0 0 0))))
     :i386 ((when (= wide 1)
              (rec-load-gpr 0 (+ g 256))
              (rec-x86 (rec-glue :push) 0 0 0 0))
@@ -3063,6 +3088,102 @@
                  (rec-x86-ctx (rec-form movq.xmm/m64.xmm) 0 (rec-gpr-off g))
                  (progn (rec-x86 (rec-form movd.r/m32.xmm) 0 0 0 0)
                         (rec-store-gpr g 0))))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-thunk-fp-arg (double v g)
+  "store incoming host FP arg V (float DOUBLE=0, double DOUBLE=1) into guest register G"
+  (declare (type u8 double v) (type u16 g) (ignorable double v g))
+  (rec-host-case
+    :x86-64 ((if (= double 1)
+                 (rec-x86-ctx (rec-form movq.xmm/m64.xmm) v (rec-gpr-off g))
+                 (progn (rec-x86 (rec-form movd.r/m32.xmm) v 0 0 0)
+                        (rec-store-gpr g 0))))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-thunk-supported-p ()
+  "true on x86-64 where direct host-ABI entry thunks are implemented"
+  (rec-host-case :x86-64 (t) :i386 (nil)))
+
+(defun rec-aot-direct-enter (total-bytes sp-off)
+  "Direct host-ABI thunk prologue: save callee-saved regs from DEFABI, allocate stack ctx+CBC frame, set ctx & sp."
+  (declare (type u32 total-bytes sp-off) (ignorable total-bytes sp-off))
+  (rec-host-case
+    :x86-64 ((dotimes (i (length *rec-saved*))
+               (rec-x86 (rec-glue :push) 0 (aref *rec-saved* i) 0 0))
+             (let ((adj (if (= (logand (length *rec-saved*) 1) 0)
+                            (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
+                            (logand (+ total-bytes 15) #xFFFFFFF0))))
+               (declare (type u32 adj))
+               (rec-x86 (rec-form sub.r/m64.imm32) 0 4 0 adj)
+               (rec-mov (rec-reg :context) 4)
+               (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) 4 sp-off 0)))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-leave (total-bytes)
+  "Direct host-ABI thunk epilogue: release stack frame, restore callee-saved regs from DEFABI, return."
+  (declare (type u32 total-bytes) (ignorable total-bytes))
+  (rec-host-case
+    :x86-64 ((let ((adj (if (= (logand (length *rec-saved*) 1) 0)
+                            (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
+                            (logand (+ total-bytes 15) #xFFFFFFF0))))
+               (declare (type u32 adj))
+               (rec-x86 (rec-form add.r/m64.imm32) 0 4 0 adj)
+               (dotimes (i (length *rec-saved*))
+                 (rec-x86 (rec-glue :pop) 0 (aref *rec-saved* (- (length *rec-saved*) 1 i)) 0 0))
+               (rec-x86 (rec-glue :return) 0 0 0 0)))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-lea-ctx (g off)
+  "Store (ctx + OFF) into guest register G using scratch RAX (never an incoming SysV arg reg)."
+  (declare (type u16 g) (type u32 off) (ignorable g off))
+  (rec-host-case
+    :x86-64 ((rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
+             (rec-store-gpr g 0))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-store-ctx-off (off reg)
+  "Store 64-bit host GPR REG into [ctx + OFF]."
+  (declare (type u32 off) (type u8 reg) (ignorable off reg))
+  (rec-host-case
+    :x86-64 ((rec-x86-ctx (rec-glue :store 64) reg off))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-load-ctx-ret (off bytes)
+  "Load BYTES (1/2/4/8/16) aggregate return value from [ctx + OFF] into host return register(s)."
+  (declare (type u32 off) (type u8 bytes) (ignorable off bytes))
+  (rec-host-case
+    :x86-64 ((case bytes
+               (1 (rec-x86-ctx (rec-form movzx.r32.r/m8) 0 off))
+               (2 (rec-x86-ctx (rec-form movzx.r32.r/m16) 0 off))
+               (4 (rec-x86-ctx (rec-form mov.r32.r/m32) 0 off))
+               (8 (rec-x86-ctx (rec-glue :load 64) 0 off))
+               (16 (rec-x86-ctx (rec-glue :load 64) 0 off)
+                   (rec-x86-ctx (rec-glue :load 64) 2 (+ off 8)))))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-local-call (stub target-off)
+  "Emit a direct PC-relative call within .text from STUB + *rec-pos* to TARGET-OFF."
+  (declare (type u32 stub target-off) (ignorable stub target-off))
+  (rec-host-case
+    :x86-64 ((let ((rel (wrap 32 (- target-off (+ stub *rec-pos* 5)))))
+               (declare (type u32 rel))
+               (rec-x86 (rec-form call.rel32) 0 0 0 rel)))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-emit-pcrel-addr (reg addr)
+  "Emit PC-relative lea into host GPR REG for relocatable TU image address ADDR (relocation kind 14)."
+  (declare (type u8 reg) (type u64 addr) (ignorable reg addr))
+  (rec-host-case
+    :x86-64 ((rec-emit-m (rec-form lea.r64.m) reg 16 (rec-no-index) 1 0 0 0)
+             (rec-aot-note addr 14))
     :i386 (nil))
   nil)
 

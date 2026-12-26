@@ -1320,8 +1320,75 @@
 
 ;;; ---- host/external calls and symbol export (architecture-agnostic via DEFABI / hcall) -----------
 
+(defun cx-trivial-for-calls-p (ty depth)
+  "Itanium C++ ABI 3.1.1: true when class type TY is trivial for the purposes of calls (no user dtor, no non-defaulted copy/move ctor, not polymorphic, all bases/fields trivial)"
+  (declare (type (unsigned-byte 32) ty depth))
+  (when (> depth 16) (return-from cx-trivial-for-calls-p nil))
+  (let ((u (unqual ty)))
+    (declare (type (unsigned-byte 32) u))
+    (cond ((not (class-p u)) t)
+          (t (let ((c (ta u)))
+               (declare (type (unsigned-byte 32) c))
+               (when (or (cflag c +cf-polymorphic+) (cflag c +cf-user-dtor+))
+                 (return-from cx-trivial-for-calls-p nil))
+               ;; Check declared copy/move constructors: any non-defaulted one makes it non-trivial for calls
+               (when (cflag c +cf-user-ctor+)
+                 (let ((e (scope-first (aref *en-members* c) +sym-ctor+ 0)))
+                   (declare (type (unsigned-byte 32) e))
+                   (loop while (/= e 0)
+                         do (let ((r (resolve-using e)))
+                              (declare (type (unsigned-byte 32) r))
+                              (when (and (= (ek r) +e-func+) (not (eflag r +ef-defaulted+)))
+                                (let ((ft (etype r)))
+                                  (declare (type (unsigned-byte 32) ft))
+                                  (when (= (fn-nparams ft) 1)
+                                    (let ((p0 (fn-param ft 0)))
+                                      (declare (type (unsigned-byte 32) p0))
+                                      (when (and (ref-p p0) (= (unqual (elem p0)) u))
+                                        (return-from cx-trivial-for-calls-p nil)))))))
+                            (setq e (aref *en-next* e)))))
+               ;; Check base class
+               (let ((b (class-base c)))
+                 (declare (type (unsigned-byte 32) b))
+                 (when (and (/= b 0) (not (cx-trivial-for-calls-p (etype b) (+ depth 1))))
+                   (return-from cx-trivial-for-calls-p nil)))
+               ;; Check non-static fields
+               (let ((fld (first-field c)))
+                 (declare (type (unsigned-byte 32) fld))
+                 (loop while (/= fld 0)
+                       do (let ((ft (unqual (etype fld))))
+                            (declare (type (unsigned-byte 32) ft))
+                            (loop while (array-p ft) do (setq ft (unqual (elem ft))))
+                            (when (and (class-p ft) (not (cx-trivial-for-calls-p ft (+ depth 1))))
+                              (return-from cx-trivial-for-calls-p nil)))
+                          (setq fld (next-field c fld))))
+               t)))))
+
+(defun cx-int-class-p (ty depth)
+  "true when every scalar sub-member of class TY is integer/pointer/reference/enum (no float/double fields)"
+  (declare (type (unsigned-byte 32) ty depth))
+  (when (> depth 16) (return-from cx-int-class-p nil))
+  (let ((u (unqual ty)))
+    (declare (type (unsigned-byte 32) u))
+    (cond ((float-p u) nil)
+          ((or (arith-p u) (enum-p u) (ptr-p u) (ref-p u)) t)
+          ((array-p u) (cx-int-class-p (elem u) (+ depth 1)))
+          ((class-p u)
+           (let* ((c (ta u)) (b (class-base c)) (fld (first-field c)))
+             (declare (type (unsigned-byte 32) c b fld))
+             (when (and (/= b 0) (not (cx-int-class-p (etype b) (+ depth 1))))
+               (return-from cx-int-class-p nil))
+             (loop while (/= fld 0)
+                   do (unless (cx-int-class-p (etype fld) (+ depth 1))
+                        (return-from cx-int-class-p nil))
+                      (setq fld (next-field c fld)))
+             t))
+          (t nil))))
+
 (defun cx-host-class (ty result)
-  "CBC host-table signature byte for C++ type TY (RESULT 1 for return type, 0 for parameter), 0 if unsupported"
+  "CBC host-table signature byte for C++ type TY (RESULT 1 for return type, 0 for parameter), 0 if unsupported.
+   Returns 's' (115) for hidden-sret aggregate returns (non-trivial or >16B), 'p' (112) for 16B trivial int-class
+   aggregates, '1'/'2'/'4'/'8' for exact 1/2/4/8B trivial int-class aggregates, 'i' (105) for non-trivial class params."
   (declare (type (unsigned-byte 32) ty result))
   (let ((u (unqual ty)))
     (declare (type (unsigned-byte 32) u))
@@ -1334,24 +1401,40 @@
              (case (type-size u)
                (1 (if sg 98 66)) (2 (if sg 104 72)) (t (if sg 119 87))))) ; b B h H w W
           ((and (or (arith-p u) (enum-p u)) (<= (type-size u) 8)) 105) ; i
+          ((class-p u)
+           (let ((sz (type-size u)) (triv (cx-trivial-for-calls-p u 0)))
+             (declare (type (unsigned-byte 32) sz))
+             (cond ((not triv)
+                    ;; Itanium C++ ABI 3.1.1 / 3.1.4: non-trivial class returned via hidden sret, passed by invisible ptr
+                    (if (= result 1) 115 105)) ; 's' or 'i'
+                   ((and (cx-int-class-p u 0)
+                         (or (= sz 1) (= sz 2) (= sz 4) (= sz 8) (= sz 16)))
+                    (case sz (1 49) (2 50) (4 52) (8 56) (t 112))) ; '1' '2' '4' '8' 'p'
+                   ((and (= result 1) (> sz 16)) 115) ; 's' hidden sret
+                   (t 0))))
           (t 0))))
 
-(defun cx-fn-sig (f)
-  "write host signature \"r:aa...\" for C++ function F at (XCC::LW XCC::NSIGS) -> 0 ok, else non-zero"
-  (declare (type (unsigned-byte 32) f))
+(defun cx-fn-sig (f &optional (export 0))
+  "write host signature \"r:aa...\" for C++ function F at (XCC::LW XCC::NSIGS) -> 0 ok, else non-zero.
+   When EXPORT=0 (hcall caller), hidden-sret return 's' becomes \"v:i...\" (sret ptr as arg 0).
+   When EXPORT=1 (exported thunk), hidden-sret stays \"s:...\" so the thunk routes host arg 0 to CBC r8."
+  (declare (type (unsigned-byte 32) f export))
   (let* ((ft (etype f)) (at (xcc::lw xcc::nsigs)) (np (fn-nparams ft))
-         (has-t (if (has-this f) 1 0)) (all (+ np has-t)) (c 0))
-    (declare (type (unsigned-byte 32) ft at np has-t all c))
+         (has-t (if (has-this f) 1 0)) (rc (cx-host-class (fn-ret ft) 1))
+         (sret-arg (if (and (= export 0) (= rc 115)) 1 0))
+         (all (+ sret-arg has-t np)) (c 0))
+    (declare (type (unsigned-byte 32) ft at np has-t rc sret-arg all c))
     (when (> (+ at 4 all) xcc::+sigs-cap+) (return-from cx-fn-sig 1))
     (when (> all xcc::+host-maxarg+) (return-from cx-fn-sig 2))
-    (setq c (cx-host-class (fn-ret ft) 1))
-    (when (= c 0) (return-from cx-fn-sig 3))
-    (setf (xcc::lw xcc::sigs at) c (xcc::lw xcc::sigs (+ at 1)) 58) ; ':'
-    (when (= has-t 1) (setf (xcc::lw xcc::sigs (+ at 2)) 105)) ; 'i' for this
+    (when (= rc 0) (return-from cx-fn-sig 3))
+    (setf (xcc::lw xcc::sigs at) (if (= sret-arg 1) 118 rc)
+          (xcc::lw xcc::sigs (+ at 1)) 58) ; ':'
+    (when (= sret-arg 1) (setf (xcc::lw xcc::sigs (+ at 2)) 105)) ; 'i' for sret ptr
+    (when (= has-t 1) (setf (xcc::lw xcc::sigs (+ at 2 sret-arg)) 105)) ; 'i' for this
     (dotimes (i np)
       (setq c (cx-host-class (fn-param ft i) 0))
       (when (= c 0) (return-from cx-fn-sig (+ 4 i)))
-      (setf (xcc::lw xcc::sigs (+ at 2 has-t i)) c))
+      (setf (xcc::lw xcc::sigs (+ at 2 sret-arg has-t i)) c))
     (setf (xcc::lw xcc::sigs (+ at 2 all)) 0)
     0))
 
@@ -1567,13 +1650,18 @@
          (when (= *lw-bad* 0)
            (cond
              ((/= hidx #xFFFFFFFF)
-              ;; hcall takes arguments in r0..r(all-1) directly
-              (let ((nreg (min all xcc::+host-maxarg+)))
-                (declare (type (unsigned-byte 32) nreg))
-                (when (= object 1) (lw-get 0 (- obj 1)))
-                (loop for i from 0 below (min count (- nreg object))
-                      do (lw-get (+ object i) (+ places (* 8 i))))
+              ;; hcall takes arguments in r0..r(all-1) directly; hidden-sret ('s') passes dslot as arg 0,
+              ;; while register-returned small aggregates ('1'/'2'/'4'/'8'/'p') pass dslot in r8 (ir-pass-result-ptr)
+              (let* ((sret (if (and (/= dslot 0) (= (cx-host-class (fn-ret (etype f)) 1) 115)) 1 0))
+                     (tot (+ sret all))
+                     (nreg (min tot xcc::+host-maxarg+)))
+                (declare (type (unsigned-byte 32) sret tot nreg))
+                (when (= sret 1) (lw-get 0 (- dslot 1)))
+                (when (= object 1) (lw-get sret (- obj 1)))
+                (loop for i from 0 below (min count (- nreg (+ sret object)))
+                      do (lw-get (+ sret object i) (+ places (* 8 i))))
                 (xcc::ir-pass-args 0 nreg nil 0 nil 0)
+                (when (and (/= dslot 0) (= sret 0)) (xcc::ir-pass-result-ptr (- dslot 1)))
                 (xcc::ir-call-host hidx)))
              (t
               (let ((nreg (min all 8)) (va 0))
@@ -1848,6 +1936,8 @@
                   (default-subobject ty dslot x))
            (default-object (ta ty) dslot x)))
       ((> count 7) (lw-no x "more than 7 arguments of a constructor"))
+      ((cx-can-inline-p f count)
+       (cx-inline-fn f x 0 count 0 (+ dslot 1) 0 0))
       ((and (= (aref *en-init* f) 0) (= (xcc::lw xcc::host) 1))
        ;; external constructor declared in another TU (-c): call via Itanium-mangled host hcall
        (let ((sig-err (cx-fn-sig f)))
@@ -2349,7 +2439,7 @@
                             (eflag f +ef-constexpr+) (eflag f +ef-instance+))
                         1 0)))
         (declare (type (unsigned-byte 32) f sym sig local))
-        (when (= (cx-fn-sig f) 0)
+        (when (= (cx-fn-sig f 1) 0)
           (setq sig (xcc::lw xcc::nsigs))
           (setf (xcc::lw xcc::nsigs) (+ (xcc::lw xcc::nsigs) (xcc::ir-sig-len sig) 1)))
         (xcc::isy-add sym sig local 1 (xcc::ir-code-address (fn-label f)))))
