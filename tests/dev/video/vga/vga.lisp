@@ -56,7 +56,7 @@
 (defun vr32 (a) (declare (type u32 a)) (mem-read 32 (+ +vram+ a) :le))
 (defun wm (off x) (declare (type u32 off x)) (vga-mem-write *v* off x))
 (defun rm (off) (declare (type u32 off)) (vga-mem-read *v* off))
-(defun px (x y) (declare (type u32 x y)) (vga-pixel *v* x y))
+(defun px (x y) (declare (type u32 x y)) (vga-picture *v*) (vga-pixel *v* x y))
 
 ;;; ---- the PCI function ------------------------------------------------------------------------
 

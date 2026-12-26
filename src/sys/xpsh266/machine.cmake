@@ -7,7 +7,8 @@
 set(XSPE_MACHINE_NAME "Dimension XPS H266")
 set(XSPE_MACHINE_MAKER "Dell")
 set(XSPE_MACHINE_KIND computer)
-set(XSPE_GUESTS x86)
+set(XSPE_GUESTS x86 vga)
+set(XSPE_MACHINE_PIXELS vga:screen)
 # the CPU's accesses go through the machine's map (cpu.lisp) and the system level
 set(XSPE_I386_BUS ON)
 set(XSPE_I386_SYSTEM ON)

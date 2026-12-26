@@ -3,5 +3,9 @@
 
 (in-package :sys.q35)
 
-;; src/lib/picture.lisp: the presenter's picture from the VGA's pixels (#xRRGGBBAA)
-(define-picture-show q35-show (dev.video.vga:vga-size *vga*) (x y) (dev.video.vga:vga-pixel *vga* x y))
+;; src/lib/picture.lisp: the presenter's picture from the VGA's pixels (#xRRGGBBAA), a graphics chip's where it can
+(define-picture-show q35-picture (dev.video.vga:vga-size *vga*) (x y) (dev.video.vga:vga-pixel *vga* x y)
+  :nodes core::vga-screen-nodes :rows dev.video.vga::vga-rows)
+(defun q35-show ()
+  (dev.video.vga:vga-picture *vga*)
+  (q35-picture))

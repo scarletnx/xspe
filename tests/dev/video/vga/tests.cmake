@@ -7,6 +7,7 @@ set(xspe_vga_saved ${XSPE_LISP})
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/dev/dev/files.cmake)
 include(${PROJECT_SOURCE_DIR}/src/dev/bus/pci/files.cmake)
+include(${PROJECT_SOURCE_DIR}/src/isa/vga/files.cmake)
 include(${PROJECT_SOURCE_DIR}/src/dev/video/vga/files.cmake)
 set(xspe_vga_files ${XSPE_LISP})
 set(XSPE_LISP ${xspe_vga_saved})
@@ -19,3 +20,5 @@ add_test(NAME lower_dev_vga
         -DNAME=dev_vga -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_dev_vga.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_dev_vga PROPERTIES LABELS golden)
+# the picture on random states: its hashes (the text before the description made them) and a graphics chip's graph of it
+xspe_picture_tests(vga ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${xspe_vga_files})

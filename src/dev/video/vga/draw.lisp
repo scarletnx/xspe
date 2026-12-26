@@ -2,9 +2,11 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; What [QEMU-PC]'s display update draws (hw/display/vga.c vga_draw_text,
-;;;; vga_draw_graphic and vga-helpers.h, read for facts), as VGA-SIZE
-;;;; (width + 65536 x height) and VGA-PIXEL (#xRRGGBBAA) for a machine's
-;;;; DEFINE-PICTURE-SHOW (src/lib/picture.lisp):
+;;;; vga_draw_graphic and vga-helpers.h, read for facts). A pixel is
+;;;; ISA.VGA's instructions (src/isa/vga/pixel.lisp); here the registers say
+;;;; each line's kind and registers (DEFINE-PICTURE-ROWS). A machine shows
+;;;; VGA-PICTURE's size (width + 65536 x height) and then VGA-PIXEL
+;;;; (#xRRGGBBAA). At most 2560 x 1600: what is larger is cut, and it is said.
 ;;;;
 ;;;; - Blank while the Attribute Controller's index has PAS (bit 5) clear:
 ;;;;   the last size, black.
@@ -111,7 +113,7 @@
     (setf (vga-lastsize v) (drawn-size v)))
   (vga-lastsize v))
 
-;;; ---- text ----------------------------------------------------------------------------------
+;;; ---- a line's registers --------------------------------------------------------------------
 
 (defun font-base (v map)
   "the byte of plane 2 where character map MAP (0 or 1, the attribute's bit 3) starts"
@@ -123,36 +125,24 @@
     (declare (type u32 s3 sel))
     (+ (* sel 32768) 2)))
 
-(defun text-pixel (v x y)
-  (declare (type vga v) (type u32 x y))
-  (let* ((cw (cell-width v)) (ch (cell-height v)) (cx (floor x cw)) (col (- x (* cx cw)))
-         (cy (floor y ch)) (line (- y (* cy ch)))
+(defun cell-line-addr (v y)
+  "the memory byte where the row of text cells that has line Y starts"
+  (declare (type vga v) (type u32 y))
+  (let* ((ch (cell-height v)) (cy (floor y ch))
          (lo (ash (cr v #x13) 3)) (start (logior (ash (cr v #xC) 8) (cr v #xD)))
          (lc (logior (cr v #x18) (ash (logand (cr v 7) #x10) 4) (ash (logand (cr v 9) #x40) 3)))
-         (split (floor (+ lc (- ch 1)) ch))
-         (off (if (and (> lc 0) (>= cy split)) (* (- cy split) lo) (+ (* start 4) (* cy lo))))
-         (a 0) (c 0) (attr 0) (font 0) (fg 0) (bg 0) (bit 0))
-    (declare (type u32 cw ch cx col cy line lo start lc split off a c attr font fg bg bit))
-    (setq a (+ off (* cx 4)))
-    (if (> (+ a 2) (vga-vsize v))
-        #x000000FF
-        (progn
-          (setq c (vram8 v a) attr (vram8 v (+ a 1)))
-          (setq font (vram8 v (+ (font-base v (logand (ash attr -3) 1)) (* 128 c) (* 4 line))))
-          (if (logbitp 3 (ar v #x10))
-              (setq bg (colour16 v (logand (ash attr -4) 7)) fg (colour16 v (logand attr 15)))
-              (setq bg (colour16 v (ash attr -4)) fg (colour16 v (logand attr 15))))
-          (setq bit (cond ((= cw 16) (ldb (byte 1 (- 7 (ash col -1))) font))
-                          ((< col 8) (ldb (byte 1 (- 7 col)) font))
-                          ((and (>= c #xB0) (<= c #xDF) (logbitp 2 (ar v #x10))) (logand font 1))
-                          (t 0)))
-          ;; the cursor
-          (let ((cur (logior (ash (cr v #xE) 8) (cr v #xF))) (ls (logand (cr v #xA) #x1F))
-                (le (min (logand (cr v #xB) #x1F) (- ch 1))))
-            (declare (type u32 cur ls le))
-            (when (and (= a (* cur 4)) (not (logbitp 5 (cr v #xA))) (>= le ls) (< ls ch) (>= line ls) (<= line le))
-              (setq bit 1)))
-          (if (= bit 1) fg bg)))))
+         (split (floor (+ lc (- ch 1)) ch)))
+    (declare (type u32 ch cy lo start lc split))
+    (if (and (> lc 0) (>= cy split)) (* (- cy split) lo) (+ (* start 4) (* cy lo)))))
+
+(defun cursor-addr (v y)
+  "the memory byte of the cell that the cursor shows on in line Y of a text mode, #xFFFFFFFF for none"
+  (declare (type vga v) (type u32 y))
+  (let* ((ch (cell-height v)) (line (mod y ch))
+         (cur (logior (ash (cr v #xE) 8) (cr v #xF))) (ls (logand (cr v #xA) #x1F))
+         (le (min (logand (cr v #xB) #x1F) (- ch 1))))
+    (declare (type u32 ch line cur ls le))
+    (if (and (not (logbitp 5 (cr v #xA))) (>= le ls) (< ls ch) (>= line ls) (<= line le)) (* cur 4) #xFFFFFFFF)))
 
 ;;; ---- graphics ------------------------------------------------------------------------------
 
@@ -188,53 +178,89 @@
       (setq a (logior (logand a #xFFFF7FFF) (ash (logand y1 2) 14))))
     (wrap 32 a)))
 
-(defun planar-dword (v a)
-  "the four planes' bytes at legacy byte A (a multiple of 4), the planes AR12 does not enable cleared"
-  (declare (type vga v) (type u32 a))
-  (logand (vram32 v (logand a (- +plane-bytes+ 4))) (mask16 (logand (ar v #x12) #xF))))
+;;; ---- the picture ---------------------------------------------------------------------------
 
-(defun planar-pixel (v a x sm)
-  "the dot X of a 16-colour (SM 0) or 4-colour (SM 1) line from byte A"
-  (declare (type vga v) (type u32 a x sm))
-  (let* ((d (planar-dword v (+ a (* (ash x -3) 4)))) (k (logand x 7)) (i 0))
-    (declare (type u32 d k i))
-    (if (= sm 0)
-        (dotimes (p 4)
-          (setq i (logior i (ash (ldb (byte 1 (+ (* 8 p) (- 7 k))) d) p))))
-        (let ((lo (if (< k 4) 0 1)) (s (- 6 (* 2 (logand k 3)))))   ; planes 0 and 2, then 1 and 3
-          (declare (type u32 lo s))
-          (setq i (logior (ldb (byte 2 (+ (* 8 lo) s)) d) (ash (ldb (byte 2 (+ (* 8 (+ lo 2)) s)) d) 2)))))
-    (colour16 v i)))
-
-(defun graphics-pixel (v x y)
-  (declare (type vga v) (type u32 x y))
-  (let ((a (line-addr v y)) (sm (shift-mode v)))
-    (declare (type u32 a sm))
-    (when (planar-double-p v) (setq x (ash x -1)))
-    (cond ((vga-vbe-p v)
+(defun line-kind (v)
+  "the kind of the picture's lines, ISA.VGA's"
+  (declare (type vga v))
+  (let ((sm (shift-mode v)))
+    (declare (type u32 sm))
+    (cond ((blank-p v) isa.vga:+blank+)
+          ((vga-vbe-p v)
            (case (vbe v +vbe-bpp+)
-             (8 (dac-colour v (vram8 v (+ a x)) (vga-dac8 v)))
-             (15 (let ((p (logior (vram8 v (+ a (* x 2))) (ash (vram8 v (+ a (* x 2) 1)) 8))))
-                   (declare (type u32 p))
-                   (logior (ash (logand (ash p -7) #xF8) 24) (ash (logand (ash p -2) #xF8) 16)
-                           (ash (logand (ash p 3) #xF8) 8) #xFF)))
-             (16 (let ((p (logior (vram8 v (+ a (* x 2))) (ash (vram8 v (+ a (* x 2) 1)) 8))))
-                   (declare (type u32 p))
-                   (logior (ash (logand (ash p -8) #xF8) 24) (ash (logand (ash p -3) #xFC) 16)
-                           (ash (logand (ash p 3) #xF8) 8) #xFF)))
-             (24 (let ((b (+ a (* x 3))))
-                   (declare (type u32 b))
-                   (logior (ash (vram8 v (+ b 2)) 24) (ash (vram8 v (+ b 1)) 16) (ash (vram8 v b) 8) #xFF)))
-             (32 (let ((b (+ a (* x 4))))
-                   (declare (type u32 b))
-                   (logior (ash (vram8 v (+ b 2)) 24) (ash (vram8 v (+ b 1)) 16) (ash (vram8 v b) 8) #xFF)))
-             (t (planar-pixel v a x sm))))
-          ((>= sm 2) (dac-colour v (vram8 v (+ a (ash x -1))) (vga-dac8 v)))  ; 256 colours, dots doubled
-          (t (planar-pixel v a x sm)))))
+             (8 isa.vga:+vbe8+)
+             (15 isa.vga:+vbe15+)
+             (16 isa.vga:+vbe16+)
+             (24 isa.vga:+vbe24+)
+             (32 isa.vga:+vbe32+)
+             (t (if (= sm 0) isa.vga:+planar16+ isa.vga:+planar4+))))
+          ((vga-text-p v)
+           (case (cell-width v) (8 isa.vga:+text8+) (9 isa.vga:+text9+) (t isa.vga:+text16+)))
+          ((>= sm 2) isa.vga:+c256+)
+          ((= sm 0) isa.vga:+planar16+)
+          (t isa.vga:+planar4+))))
+
+(defun dots-doubled (v)
+  "1: each dot of memory is two of the picture"
+  (declare (type vga v))
+  (if (and (planar-double-p v) (or (vga-vbe-p v) (not (vga-text-p v)))) 1 0))
+
+(defun row-addr (v y)
+  "the memory byte where line Y of the picture begins"
+  (declare (type vga v) (type u32 y))
+  (cond ((and (not (vga-vbe-p v)) (vga-text-p v)) (wrap 32 (cell-line-addr v y)))
+        (t (line-addr v y))))
+
+(defun words-read (v)
+  "how many words of the video memory the picture can read, from its first one on"
+  (declare (type vga v))
+  (let ((all (ash (vga-vsize v) -2)) (kind (line-kind v)) (s (drawn-size v)) (end 0))
+    (declare (type u32 all kind s end))
+    (cond ((= kind isa.vga:+blank+) 0)
+          ;; characters, their attributes and the glyphs lie in the first 512 KiB; the planes in the first 256
+          ((<= kind isa.vga:+text16+) (min all #x20000))
+          ((<= kind isa.vga:+planar4+) (min all #x10000))
+          (t (dotimes (y (ash s -16))
+               (setq end (max end (line-addr v y))))
+             (setq end (wrap 32 (+ end (* 4 (+ (logand s #xFFFF) 1)))))
+             ;; a line that reaches past the memory's end goes on at its start
+             (if (> end (vga-vsize v)) all (min all (ash (+ end 3) -2)))))))
+
+;; The picture is made when the display is shown: the video memory and the registers as they are then
+(declaim (type vga *shown*))
+(defparameter *shown* (make-vga) "the VGA whose picture the rows make")
+(declaim (type u32 *line*))
+(defparameter *line* 0 "the line whose registers the rows read")
+
+(define-picture-rows vga-rows
+  :isa isa.vga:screen :step isa.vga:screen-step :state (isa.vga:make-screen)
+  :size (2560 1600) :now ((logand (vga-lastsize *shown*) #xFFFF) (ash (vga-lastsize *shown*) -16))
+  :x isa.vga::x :y isa.vga::y :colour isa.vga::rgb
+  :program (4 k (isa.vga:screen-insn k (line-kind *shown*) (dots-doubled *shown*)))
+  :values ((isa.vga::addr (row-addr *shown* *line*))
+           (isa.vga::row (mod *line* (cell-height *shown*)))
+           (isa.vga::font0 (font-base *shown* 0))
+           (isa.vga::font1 (font-base *shown* 1))
+           (isa.vga::cursor (cursor-addr *shown* *line*))
+           (isa.vga::flags (logior (if (logbitp 3 (ar *shown* #x10)) 1 0) (if (logbitp 2 (ar *shown* #x10)) 2 0)))
+           (isa.vga::planes (mask16 (logand (ar *shown* #x12) #xF)))
+           (isa.vga::vmask (- (vga-vsize *shown*) 1)))
+  :memories ((isa.vga::memory #x400000 i (vram32 *shown* (* 4 i)) :words (words-read *shown*))
+             (isa.vga::dac 256 i (ash (dac-colour *shown* i (vga-dac8 *shown*)) -8))
+             (isa.vga::att 16 i (ash (colour16 *shown* i) -8))))
+
+(defun vga-picture (v)
+  "a new picture, by the registers and the memory as they are now -> its size, width + 65536 x height"
+  (declare (type vga v))
+  (setq *shown* v)
+  (let ((s (vga-size v)))
+    (declare (type u32 s))
+    (dotimes (y (ash s -16))
+      (setq *line* y)
+      (vga-rows-line y))
+    s))
 
 (defun vga-pixel (v x y)
-  "the picture's pixel at X, Y as #xRRGGBBAA (black while blanked)"
-  (declare (type vga v) (type u32 x y))
-  (cond ((blank-p v) #x000000FF)
-        ((and (not (vga-vbe-p v)) (vga-text-p v)) (text-pixel v x y))
-        (t (graphics-pixel v x y))))
+  "the last picture's (VGA-PICTURE) pixel at X, Y as #xRRGGBBAA"
+  (declare (type vga v) (type u32 x y) (ignore v))
+  (logior (ash (vga-rows-pixel x y) 8) #xFF))
