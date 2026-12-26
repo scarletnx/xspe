@@ -16,7 +16,7 @@
 (in-package :sys.pce)
 
 (declaim (type u8 *irq-disable* *irq-status* *timer-counter* *timer-reload* *timer-enable*
-               *joy-sel* *joy-pad* *io-latch* *sf2-bank*
+               *joy-sel* *joy-pad* *io-latch* *hucard-bank*
                *psg-ch* *psg-main-bal* *psg-lfo-freq* *psg-lfo-ctrl*)
          (type u32 *timer-prescale*)
          (type u64 *pce-unmapped*)
@@ -35,7 +35,7 @@
 (defparameter *joy-sel* 0)
 (defparameter *joy-pad* #xFF)           ; active-low: low nibble=dpad, high nibble=I/II/SEL/RUN
 (defparameter *io-latch* 0)
-(defparameter *sf2-bank* 0)             ; Street Fighter II' 2.5 MiB HuCard bank (0..3) [MAME pce_rom.cpp]
+(defparameter *hucard-bank* 0)             ; 2.5 MiB HuCard bank (0..3) [MAME pce_rom.cpp]
 (defparameter *pce-unmapped* 0)
 (defparameter *psg-regs* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *psg-ch* 0)
@@ -53,7 +53,7 @@
 
 (defun bus-reset ()
   (setq *irq-disable* 0 *irq-status* 0 *timer-counter* 0 *timer-reload* 0 *timer-enable* 0
-        *timer-prescale* 0 *joy-sel* 0 *joy-pad* #xFF *io-latch* 0 *sf2-bank* 0 *pce-unmapped* 0
+        *timer-prescale* 0 *joy-sel* 0 *joy-pad* #xFF *io-latch* 0 *hucard-bank* 0 *pce-unmapped* 0
         *psg-ch* 0 *psg-main-bal* 0 *psg-lfo-freq* 0 *psg-lfo-ctrl* 0)
   (dotimes (i 16) (setf (aref *psg-regs* i) 0))
   (dotimes (i 6)
@@ -204,16 +204,16 @@
 
 ;;; ---- the map: PCE-READ8, -WRITE8, -PEEK8, and the HuC6280's cycles over it -----------------------
 
-;; a 384 KiB HuCard is split: its first 256 KiB at 0, its last 128 KiB from 40000h up. A >1 MiB SF2 HuCard
+;; a 384 KiB HuCard is split: its first 256 KiB at 0, its last 128 KiB from 40000h up. A >1 MiB banked HuCard
 ;; keeps 000000h..07FFFFh fixed and switches 080000h..0FFFFFh across four 512 KiB banks via writes to 001FF0h..001FF3h.
 ;; Each access of the CPU is a cycle, the devices moved after it.
 (defbusmap pce (:bits 21 :sizes (8) :peek (8)
                 :default (:read (pce-unmapped-read) :write (pce-unmapped-write) :peek #xFF)
                 :for ((isa.m6502::m6502-bus :sizes (8) :after (pce-tick-cycles 1))))
-  (sf2-bank     #x001FF0 #x000004 :access :wo :when (> *rom-size* #x100000)
-                :write (setq *sf2-bank* (logand a 3)))
-  (sf2-lo       #x000000 #x080000 :rom +rom-base+ :when (> *rom-size* #x100000) :share 100000)
-  (sf2-hi       #x080000 #x080000 :rom +rom-base+ :from (+ #x80000 (* (the u32 *sf2-bank*) #x80000))
+  (hucard-bank     #x001FF0 #x000004 :access :wo :when (> *rom-size* #x100000)
+                :write (setq *hucard-bank* (logand a 3)))
+  (hucard-lo       #x000000 #x080000 :rom +rom-base+ :when (> *rom-size* #x100000) :share 100000)
+  (hucard-hi       #x080000 #x080000 :rom +rom-base+ :from (+ #x80000 (* (the u32 *hucard-bank*) #x80000))
                 :limit *rom-size* :when (> *rom-size* #x100000) :share 100000)
   (rom384-lo    #x000000 #x040000 :rom +rom-base+ :when (= *rom-size* #x60000) :share 100000)
   (rom384-hi    #x040000 #x0C0000 :rom +rom-base+ :from #x40000 :mirror #x20000 :when (= *rom-size* #x60000)

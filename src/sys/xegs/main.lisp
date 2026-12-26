@@ -14,8 +14,8 @@
 (defparameter *opt-rom* arg-none)
 
 (define-machine-options "IMAGE: an Atari XEGS .XEX executable, .CAR image, or 8K-128K cartridge ROM (optional with --rom)"
-  (:path "--rom" *opt-rom* "FILE" "optional 32 KiB XEGS system ROM (Missile Command + BASIC + OS; required in lle)")
-  (:flag "--keyboard" *opt-kbd* "attach detachable XEGS keyboard (GTIA TRIG2 = 0; detached boots Missile Command)")
+  (:path "--rom" *opt-rom* "FILE" "optional 32 KiB XEGS system ROM (built-in ROM + BASIC + OS; required in lle)")
+  (:flag "--keyboard" *opt-kbd* "attach detachable XEGS keyboard (GTIA TRIG2 = 0; detached boots the built-in ROM)")
   (:number "--mapper" *opt-mapper* "N" "cartridge mapper: 0 auto (default), 1 XEGS non-switchable, 2 XEGS switchable")
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 

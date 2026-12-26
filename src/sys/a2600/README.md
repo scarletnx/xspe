@@ -19,7 +19,7 @@ has no firmware and no services, so hle, mle and lle are the same machine
 |---|---|
 | `model/a2600_ntsc.lisp`, `a2600_pal.lisp`, `a2600_secam.lisp` | NTSC, PAL and SECAM `:role :machine` models (`a2600hw`) |
 | `sched.lisp` | the clock: the CPU's cycles, the colour clocks, the frames and the 400-line guard, power on, reset, the virtual clock |
-| `cart.lisp` | the cartridge: 2K, 4K, CommaVid, F8/F6/F4 (+SuperChip), FA, E0, 3F, E7, FE, and DPC (Pitfall II) boards |
+| `cart.lisp` | the cartridge: 2K, 4K, CommaVid, F8/F6/F4 (+SuperChip), FA, E0, 3F, E7, FE, and DPC boards |
 | `riot.lisp` | the 6532: its RAM, its two ports, the timer and its flags, the console switches and the joystick and paddle wiring |
 | `pal.lisp` | the TIA's palette: a colour byte to a pixel, on NTSC and on PAL |
 | `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the five

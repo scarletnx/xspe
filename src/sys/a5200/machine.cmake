@@ -2,7 +2,7 @@
 # Atari 5200 SuperSystem (src/sys/a5200/README.md): SALLY 6502C at 1.79 MHz
 # (src/isa/m6502, model mos6502, XSPE_M6502_BUS), 16 KiB RAM (0000h-3FFFh),
 # GTIA (C000h), ANTIC (D400h), POKEY (E800h, 4-port analog pots + keypad scan),
-# 2 KiB BIOS (F800h-FFFFh), 16K 1/2-chip, 32K, and Bounty Bob 40K mappers.
+# 2 KiB BIOS (F800h-FFFFh), 16K 1/2-chip, 32K, and banked 40K mappers.
 set(XSPE_MACHINE_NAME "Atari 5200")
 set(XSPE_MACHINE_MAKER "Atari")
 set(XSPE_MACHINE_KIND home)

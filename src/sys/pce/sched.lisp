@@ -10,7 +10,7 @@
 (defconstant +screen-h+ 240)
 
 ;; Disjoint flat guest memory backing windows
-(defconstant +rom-base+   #x01000000)   ; up to 2.5 MiB HuCard ROM (supports SF2 bankswitching)
+(defconstant +rom-base+   #x01000000)   ; up to 2.5 MiB HuCard ROM (supports 512 KiB bankswitching)
 (defconstant +rom-max+    #x00280000)
 (defconstant +bram-base+  #x001EE000)   ; 8 KiB Backup RAM
 (defconstant +ram-base+   #x001F0000)   ; 8 KiB (PCE) or 32 KiB (SuperGrafx) Work RAM

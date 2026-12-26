@@ -4,12 +4,12 @@
 ;;;; PIA Port B ($D301) MMU bits [ATARI-XEGS] [MAME atari400.cpp]:
 ;;;;   Bit 0 = 1: OS ROM enabled at C000h..CFFFh & D800h..FFFFh (0 = underlying RAM)
 ;;;;   Bit 1 = 0: Atari BASIC ROM enabled at A000h..BFFFh (when no external cart)
-;;;;   Bit 6 = 0: Built-in Missile Command ROM enabled at A000h..BFFFh (when no cart & BASIC off)
+;;;;   Bit 6 = 0: Built-in ROM enabled at A000h..BFFFh (when no cart & BASIC off)
 ;;;;   Bit 7 = 0: Self-Test 2 KiB ROM enabled at 5000h..57FFh (when OS bit 0 = 1)
 ;;;;
 ;;;; Cartridge control ($D500..$D5FF) [MAME a800/a800.cpp]:
 ;;;;   XEGS non-switchable (32/64/128K): low bits select 8 KiB bank at 8000h..9FFFh; A000h..BFFFh fixed last bank.
-;;;;   XEGS switchable: bit 7 = 1 disables cart (exposing RAM/BASIC/Missile Command); bit 7 = 0 enables & selects bank.
+;;;;   XEGS switchable: bit 7 = 1 disables cart (exposing RAM/BASIC/built-in ROM); bit 7 = 0 enables & selects bank.
 
 (in-package :sys.xegs)
 
@@ -89,12 +89,12 @@
   ;; External Cartridge A000h..BFFFh (8K, upper half of 16K, or XEGS fixed top bank)
   (cart-hi     #xA000 #x2000 :read (xegs-cart-high-read off) :quiet t :when (= *cart-on* 1))
   (cart-hi-wr  #xA000 #x2000 :write :ignored :when (= *cart-on* 1))
-  ;; Internal Atari BASIC (sys-rom 2000h..3FFFh) and Missile Command (sys-rom 0000h..1FFFh) at A000h..BFFFh
+  ;; Internal Atari BASIC (sys-rom 2000h..3FFFh) and built-in ROM (sys-rom 0000h..1FFFh) at A000h..BFFFh
   (basic       #xA000 #x2000 :rom (+ +sys-rom+ #x2000) :when (xegs-basic-en-p))
   (basic-wr    #xA000 #x2000 :write :ignored :when (xegs-basic-en-p))
   (missile     #xA000 #x2000 :rom +sys-rom+ :when (xegs-missile-en-p))
   (missile-wr  #xA000 #x2000 :write :ignored :when (xegs-missile-en-p))
-  ;; Lower 48 KiB RAM (0000h..BFFFh) when not overlaid by Self-Test/Cart/BASIC/Missile Command
+  ;; Lower 48 KiB RAM (0000h..BFFFh) when not overlaid by Self-Test/Cart/BASIC/built-in ROM
   (ram-lo      #x0000 #xC000 :ram +ram+)
   ;; OS ROM low 4 KiB at C000h..CFFFh (sys-rom 4000h..4FFFh)
   (os-lo       #xC000 #x1000 :rom (+ +sys-rom+ #x4000) :when (xegs-os-en-p))
