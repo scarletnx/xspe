@@ -73,6 +73,32 @@ HCR_EL2.VM: refused, stage 2                 0000000000000003
 core 3: mrs x0, mpidr_el1                    0000000080000003
 core 1: wfe, waits                           0000000000000002
 core 2: sev; core 1 woken                    0000000040000008
+tlbi vmalle1is: no core keeps its entry      0000000000000000
+tlbi vae1is, x0                              0000000000000000
+tlbi aside1is, x0                            0000000000000000
+tlbi vaae1is, x0                             0000000000000000
+tlbi vale1is, x0                             0000000000000000
+tlbi vaale1is, x0                            0000000000000000
+tlbi ipas2e1is, x0                           0000000000000000
+tlbi ipas2le1is, x0                          0000000000000000
+tlbi alle2is                                 0000000000000000
+tlbi vae2is, x0                              0000000000000000
+tlbi alle1is                                 0000000000000000
+tlbi vale2is, x0                             0000000000000000
+tlbi vmalls12e1is                            0000000000000000
+tlbi alle3is                                 0000000000000000
+tlbi vae3is, x0                              0000000000000000
+tlbi vale3is, x0                             0000000000000000
+tlbi vmalle1: the other three keep theirs    000000000000000E
+tlbi vae1, x0                                000000000000000E
+tlbi ipas2e1, x0                             000000000000000E
+tlbi alle2                                   000000000000000E
+tlbi alle1                                   000000000000000E
+tlbi alle3                                   000000000000000E
+ic ialluis: no TLB is touched                000000000000000F
+HCR_EL2.FB, Non-secure EL1: tlbi vmalle1     0000000000000000
+  tlbi vaale1, x0                            0000000000000000
+  Secure EL1: FB does nothing                000000000000000E
 cold reset: mrs x1, rmr_el3: AA64            0000000000000001
   mrs x2, oslsr_el1: OSLM 2, OSLK            000000000000000A
 msr oslar_el1, xzr: OSLK clear               0000000000000008

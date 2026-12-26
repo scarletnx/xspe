@@ -344,8 +344,16 @@
 ;; DC ZVA (EL0 with SCTLR_EL1.DZE; trapped to EL2 by HCR_EL2.TDZ), DC CVAC,
 ;; CVAU, CIVAC (EL0 with UCI): those by VA translate the address (a fault is a
 ;; Data Abort with CM 1) and do nothing else, there being no cache; AT
-;; (mmu.lisp, A64-AT); TLBI, each of ARMv8.0's, empties the TLB. A disabled
+;; (mmu.lisp, A64-AT); TLBI, each of ARMv8.0's, empties the TLB, and one that
+;; reaches the Inner Shareable domain (TLBI-SHARED-P) the other cores' too. A disabled
 ;; EL0 access is trapped to EL1 (EC #x18, the ISS of SYS: Op0 1).
+;;
+;; What reaches the other cores ([ARMARM] D5.10.2 *(unverified: the section's number)*): the ...IS
+;; forms, whatever they select (all of a regime, by VA, ASID or VMID, by IPA). Each empties the whole
+;; TLB, which is more than it selects and allowed: an entry may go at any time. It is done when the
+;; instruction ends, so the DSB ISH after it, which waits until every core has done it and has ended
+;; the accesses that used the old entries, has nothing to wait for: a machine steps whole
+;; instructions. IC IALLUIS, IC IVAU and DC by VA reach the other cores as well, and find no cache.
 (when-a64-has (:el3)
 (defmacro sys-trap (el)
   `(raise-sync +ec-sysreg+ (logior (ash 1 20) (ash op2 17) (ash op1 14) (ash crn 10) (ash rt 5) (ash crm 1)) :el ,el))
@@ -355,6 +363,11 @@
 (defmacro sys-va (acc)
   `(progn (a64-pa-of cpu (xreg rt 64) (logior +acc-maint+ ,acc))
           (when (/= (a64-exc cpu) 0) (return-from a64-sem 0))))
+
+;; the TLBI of OP1, CRM reaches the Inner Shareable domain: CRm 3 (and op1 4's CRm 0, IPAS2E1IS and
+;; IPAS2LE1IS); at Non-secure EL1 with HCR_EL2.FB (bit 9) EL1's own forms (op1 0) do too
+(defmacro tlbi-shared-p ()
+  `(or (= crm 3) (= crm 0) (and (= op1 0) (= el 1) (= (hcr-bit 9) 1))))
 
 (defmacro sys-a57 ()
   `(let ((el (a64-el cpu)) (k (logior (ash op1 11) (ash crn 7) (ash crm 3) op2)))
@@ -366,7 +379,8 @@
                  (and (= op1 4) (or (= crm 3) (= crm 7)) (member-of op2 0 1 4 5 6))
                  (and (= op1 6) (or (= crm 3) (= crm 7)) (member-of op2 0 1 5))))
         (sys-el (case op1 (0 1) (4 2) (t 3)))
-        (a64-tlb-flush cpu))
+        (a64-tlb-flush cpu)
+        (when (tlbi-shared-p) (a64-tlb-flush-others cpu)))
        ;; AT (CRn 7, CRm 8): op1 0 S1E1R/W, S1E0R/W; 4 S1E2R/W, S12E1R/W, S12E0R/W; 6 S1E3R/W
        ((and (= crn 7) (= crm 8) (or (and (= op1 0) (< op2 4)) (and (= op1 4) (/= op2 2) (/= op2 3))
                                     (and (= op1 6) (< op2 2))))

@@ -36,6 +36,15 @@
 ;;;; A64-EXCL-GLOBAL keeps its default (passes): the local monitor, cleared
 ;;;; here, already says whether another core wrote.
 ;;;;
+;;;; TLBI ...IS: the four cores are one Inner Shareable domain, so one
+;;;; empties every core's TLB (A64-TLB-FLUSH-OTHERS), at once: a core that
+;;;; waits or whose quiet turns are skipped too, so it wakes without the old
+;;;; translations. That wakes no core and is no input of a turn: no change
+;;;; of *SOC-TOUCH-GEN*. The A57 lets a core take part only with
+;;;; CPUECTLR_EL1.SMPEN set ([A57TRM] *(unverified)*); here each takes part,
+;;;; which only drops entries that a TLB may drop at any time. A core out of
+;;;; power starts with its TLB empty (A64-RESET).
+;;;;
 ;;;; Time: CCPLEX-STEP runs one instruction of each running core; the BPMP's
 ;;;; loop calls it once for each instruction of its own, so the cores run at
 ;;;; the BPMP's rate (their 1 GHz against its 408 MHz not modelled).
@@ -181,6 +190,13 @@
   (declare (type a64 cpu) (ignore cpu))
   (dotimes (n +ccplex-cores+) (setf (a64-event (aref *ccplex* n)) 1))
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
+  nil)
+
+(defun a64-tlb-flush-others (cpu)
+  "a TLBI that reaches the Inner Shareable domain: the TLB of every core but the current one emptied"
+  (declare (type a64 cpu) (ignore cpu))
+  (dotimes (n +ccplex-cores+)
+    (unless (= n *soc-cpu*) (a64-tlb-flush (aref *ccplex* n))))
   nil)
 
 ;;; ---- reset and the step ----------------------------------------------------------------------------
