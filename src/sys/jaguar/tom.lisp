@@ -141,46 +141,6 @@
           (tom-raise-irq #x0008))))     ; bit 3: Tom PIT IRQ
   nil)
 
-;;; ---- Jaguar RGB16 (R5-B5-G6) & CRY16 color conversion --------------------------------------
-
-(defun rgb16-to-rgb888 (c)
-  "Convert Jaguar 16-bit RGB16 (bits 15..11 R5, 10..6 B5, 5..0 G6) to #x00RRGGBB."
-  (declare (type u16 c))
-  (let* ((r5 (ldb (byte 5 11) c))
-         (b5 (ldb (byte 5 6) c))
-         (g6 (ldb (byte 6 0) c))
-         (r (logior (ash r5 3) (ash r5 -2)))
-         (g (logior (ash g6 2) (ash g6 -4)))
-         (b (logior (ash b5 3) (ash b5 -2))))
-    (declare (type u8 r5 b5 g6 r g b))
-    (logior (ash r 16) (ash g 8) b)))
-
-(defun cry16-to-rgb888 (c)
-  "Convert Jaguar 16-bit CRY (bits 15..12 red chroma, 11..8 green chroma, 7..0 Y) to #x00RRGGBB."
-  (declare (type u16 c))
-  (let* ((cr (ldb (byte 4 12) c))
-         (cg (ldb (byte 4 8) c))
-         (y  (ldb (byte 8 0) c))
-         (cb (if (> cr cg) cr cg))
-         (rc (if (>= cr 8) 255 (* cr 34)))
-         (gc (if (>= cg 8) 255 (* cg 34)))
-         (bc (if (<= cb 8) 255 (* (- 15 cb) 36)))
-         (r  (floor (* rc y) 255))
-         (g  (floor (* gc y) 255))
-         (b  (floor (* bc y) 255)))
-    (declare (type u8 cr cg y cb) (type u32 rc gc bc r g b))
-    (logior (ash (logand r #xFF) 16) (ash (logand g #xFF) 8) (logand b #xFF))))
-
-(defun tom-pixel-to-rgb888 (pix)
-  "Convert a 16-bit line-buffer pixel according to VMODE (MODE=0 CRY16, MODE=2/3 RGB16, VARMOD)."
-  (declare (type u16 pix))
-  (let ((mode (ldb (byte 2 1) *vmode*))
-        (varmod (ldb (byte 1 8) *vmode*)))
-    (declare (type u8 mode varmod))
-    (cond ((or (= mode 2) (= mode 3)) (rgb16-to-rgb888 pix))
-          ((and (= mode 0) (= varmod 1) (= (logand pix 1) 1)) (rgb16-to-rgb888 pix))
-          (t (cry16-to-rgb888 pix)))))
-
 ;;; ---- Tom Object Processor (bitmap, branch, GPU, stop objects -> 320x240) -------------------
 
 (defun dram-r32 (addr)
@@ -230,6 +190,18 @@
       (setq i (+ i 1))))
   (op-retire-step s 0))
 
+(defun tom-colour (vmode pix)
+  "the 16-bit pixel PIX as #xRRGGBB under VMODE (src/isa/jagtom/screen.lisp), for who has one pixel"
+  (declare (type u32 vmode) (type u16 pix))
+  (let ((s *op*))
+    (declare (type op s))
+    (setf (op-x s) 0 (aref (op-line s) 0) pix)
+    (op-screen-step s (op-screen-insn vmode))
+    (op-rgb s)))
+
+(defun rgb16-to-rgb888 (c) (declare (type u16 c)) (tom-colour #x0006 c))
+(defun cry16-to-rgb888 (c) (declare (type u16 c)) (tom-colour 0 c))
+
 (defun tom-walk-op ()
   "Walk the object list from *OLP* for the line at *VC* into the line buffer."
   (when (or (= (logand *vmode* 1) 0) (= *olp* 0) (>= *olp* +dram-size+))
@@ -265,10 +237,12 @@
       (declare (type (simple-array u32 (320)) buffer) (type u32 ground row))
       (dotimes (x +screen-w+) (setf (aref buffer x) ground))
       (tom-walk-op)
-      (dotimes (x +screen-w+)
-        (let ((w (aref buffer x)))
-          (declare (type u32 w))
-          (mem-write 32 (+ row (* x 4)) (if (logbitp 24 w) (logand w #xFFFFFF) (tom-pixel-to-rgb888 (logand w #xFFFF))))))))
+      (let ((s *op*) (insn (op-screen-insn *vmode*)))
+        (declare (type op s) (type u32 insn))
+        (dotimes (x +screen-w+)
+          (setf (op-x s) x)
+          (op-screen-step s insn)
+          (mem-write 32 (+ row (* x 4)) (op-rgb s))))))
   nil)
 
 ;;; ---- Tom Blitter ($F02200-$F0229F): basic A1/A2/B_CMD fill & copy --------------------------

@@ -27,7 +27,7 @@
   (xpos 0 :type u32) (depth 0 :type u32) (pitch 0 :type u32) (dwidth 0 :type u32) (iwidth 0 :type u32) (trans 0 :type u32)
   (stride 0 :type u32) (first 0 :type u32) (past 0 :type u32)
   ;; a pixel
-  (i 0 :type u32) (value 0 :type u32) (direct 0 :type u32) (keep 0 :type u32)
+  (i 0 :type u32) (x 0 :type u32) (rgb 0 :type u32) (value 0 :type u32) (direct 0 :type u32) (keep 0 :type u32)
   (program (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (4))))
 
 (defregs op
@@ -45,6 +45,7 @@
   (stride :width 32 :slot op-stride :doc "bytes from a phrase of the data to the next")
   (first :width 32 :slot op-first) (past :width 32 :slot op-past)
   (i :width 32 :slot op-i :doc "the pixel's number in the bitmap's line")
+  (x :width 32 :slot op-x) (rgb :width 24 :storage 32 :slot op-rgb)
   (value :width 32 :slot op-value) (direct :width 1 :storage 32 :slot op-direct) (keep :width 1 :storage 32 :slot op-keep))
 
 ;;; ---- the list's phrases ----------------------------------------------------------------------------
