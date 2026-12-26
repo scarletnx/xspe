@@ -12,9 +12,10 @@ if(XSPE_MACHINE STREQUAL "jaguar")
     xspe_eval_test(jaguar_dev ${jag_lisp} ${jag_t}/dev.lisp)
     xspe_eval_test(jaguar_low ${jag_lisp} ${jag_t}/low.lisp ${jag_t}/run.lisp)
     xspe_lower_test(jaguar_low ${jag_lisp} ${jag_t}/low.lisp)
-    # the pictures of random object lists (tests/grv/picstates.lisp); the golden is the hand-written text's
+    # the pictures of random object lists and blits (tests/grv/picstates.lisp); the goldens are the hand-written text's
     set(jag_grv ${CMAKE_CURRENT_LIST_DIR}/../../grv)
     xspe_eval_test(jaguar_picture ${jag_lisp} ${jag_grv}/picstates.lisp ${jag_t}/picture.lisp ${jag_grv}/sums.lisp)
+    xspe_eval_test(jaguar_blit ${jag_lisp} ${jag_grv}/picstates.lisp ${jag_t}/blit.lisp ${jag_grv}/sums.lisp)
 endif()
 if(XSPE_MACHINE STREQUAL "jaguar" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
     find_package(Python3 COMPONENTS Interpreter QUIET)
