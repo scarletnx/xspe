@@ -25,7 +25,7 @@
   (let ((at (position register (third (assoc nodes core::*pixel-programs*)) :test (lambda (r it) (and (core::same-name-p r (car it)) (null (cdr it)))))))
     (when at `(setf (aref ,*nodes* ,at) ,node))))
 
-(defmacro define-rows-judge (name &key rows states (pictures *rows-pictures*))
+(defmacro define-rows-judge (name &key rows states (pictures *rows-pictures*) width)
   (let* ((r (cdr (or (assoc rows lib::*picture-rows*) (error "define-rows-judge ~S: no DEFINE-PICTURE-ROWS ~S is loaded" name rows)))) (isa (getf r :isa)) (memories (getf r :memories))
          (paged (remove-if-not (lambda (m) (getf m :page)) memories)) (np (length paged)) (stride (getf r :stride))
          (now (when (symbolp (first (getf r :now))) (first (getf r :now)))) (text (string-downcase (symbol-name name)))) ; NOW: the picture's pixels a line, when it is no constant
@@ -87,7 +87,7 @@
                (when (= ,(getf r :partly) 0) (return nil))
                (setq ,over (+ ,over 1))
                (when (> ,over ,(* 4 pictures)) (return nil))))
-           (define-judge ,name :size ,(getf r :size) :states ,(* 8 pictures) :lines 3
+           (define-judge ,name :size ,(if width (list width (second (getf r :size))) (getf r :size)) :states ,(* 8 pictures) :lines 3
              :state ((when (= n 0) (setq ,next 0 ,over 0))
                      (when (= (logand n 7) 0) (,take))
                      (when (= n ,(1- (* 8 pictures)))

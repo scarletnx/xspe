@@ -91,5 +91,22 @@ ok the bank 3: A0010h is the memory's 30010h: AB
 ok read back through the window: AB
 ok VBE off: the bank's offset 0: 00
 window writes: 20
+ok text above 512 KiB: picture 8 x 302: 12E0008
+ok text above 512 KiB: words-read past 512 KiB: 01
+ok text above 512 KiB: line 300 dot 0 white: FFFFFFFF
+ok text above 512 KiB: line 300 dot 1 blue: A8FF
+picture rows: vga-rows's line has room for 2560 and is given 2568: the rest is left out
+ok VBE 2568 x 2 clamped to 2560 x 2: 20A00
+ok VBE 2568 x 2 shown-size clamped: 20A00
+ok VBE 2568 x 2 right edge pixel (2559, 1): F800F8FF
+ok VBE 8 x 1604 clamped to 8 x 1600: 6400008
+ok VBE 8 x 1604 bottom edge pixel (7, 1599): F800F8FF
+ok VBE 3200 x 2000 clamped to 2560 x 1600: 6400A00
+ok VBE 3200 x 2000 shown-size clamped: 6400A00
+ok 0-height after non-empty: picture 0: 00
+ok 0-height after non-empty: rows-draws 0: 00
+ok 0-height after non-empty: rows-next 0: 00
+ok 0-height after non-empty: rows-high 0: 00
+ok 0-height after non-empty: shown-words 0: 00
 failures: 0
 [exit 0]

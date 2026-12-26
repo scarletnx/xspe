@@ -108,7 +108,7 @@
 (defun q35-picture-size ()
   "the picture's size, width + 65536 x height (0 while the VGA has shown nothing)"
   (dev.video.vga:vga-size *vga*))
-(define-picture-hash q35-picture-hash (dev.video.vga:vga-size *vga*) (x y) (dev.video.vga:vga-pixel *vga* x y))
+(define-picture-hash q35-picture-hash (dev.video.vga:vga-picture *vga*) (x y) (dev.video.vga:vga-pixel *vga* x y))
 
 ;; the picture through the presenter: show.lisp defines it again where the presenter is loaded
 (declaim (notinline q35-show))
