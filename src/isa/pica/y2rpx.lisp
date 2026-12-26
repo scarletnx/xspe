@@ -2,9 +2,10 @@
 ;;;; where a rotation takes it from and where the 8x8 layout puts it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The arithmetic is Azahar's core/hw/y2r.cpp (GPL-2.0-or-later) through ScarletNX's src/3ds/gpu/y2r.c ([SCARLETNX]). The
-;;;; engine's registers, its strips and its streams are the machine's (src/sys/ctr/y2r.lisp). An instruction's word is its
-;;;; stage (8 bits), and its field in the low 4 bits of the word.
+;;;; The arithmetic is Azahar's core/hw/y2r.cpp (Copyright 2015-2024 Citra Emulator Project / Azahar Emulator Project,
+;;;; GPL-2.0-or-later) [AZAHAR] through ScarletNX's src/3ds/gpu/y2r.c ([SCARLETNX]). The engine's registers, its strips
+;;;; and its streams are the machine's (src/sys/ctr/y2r.lisp). An instruction's word is its stage (8 bits), and its field
+;;;; in the low 4 bits of the word.
 
 (in-package :isa.pica)
 

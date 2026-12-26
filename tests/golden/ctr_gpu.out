@@ -1,2 +1,2 @@
-ctr gpu: 300 states, 241 wrote, 19 fills, 185 transfers, 40 copies, 18 refused, 77 near, 0 differ
+ctr gpu: 300 states, 227 wrote, 19 fills, 177 transfers, 32 copies, 23 refused, 68 near, 0 line-fast, 0 differ
 [exit 0]

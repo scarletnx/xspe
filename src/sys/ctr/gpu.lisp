@@ -178,9 +178,11 @@
 ;; a pixel's programs: its two places (XFER-AT), then the source pixels, the average and the output's encoding (XFER)
 (defvar *xfer-places* (make-array 8 :element-type 'u32 :initial-element 0))
 (defvar *xfer-words* (make-array 8 :element-type 'u32 :initial-element 0))
-(declaim (type u32 *xfer-n* *xfer-taps*))
+(declaim (type u32 *xfer-n* *xfer-taps* *xfer-line-hits*))
 (defparameter *xfer-n* 0 "the words of the program")
 (defparameter *xfer-taps* 0 "the source pixels of one output pixel")
+(defparameter *xfer-line-hits* 0 "display transfers drawn through gpuline.lisp's 64-pixel line loops")
+(define-run-variables *xfer-line-hits*)
 
 (defun gpu-fill (start end value control)
   "MemoryFill of [START, END) (virtual, rounded down to 8 bytes) with VALUE: 16-bit, 24-bit (CONTROL bit 8) or
@@ -203,11 +205,6 @@
           (isa.ctrxfer:xfer-at-step p isa.ctrxfer:+dst-linear+)
           (va-write (wrap 32 (+ a (isa.ctrxfer:at-dst p))) n value)))))
   nil)
-
-;; the words of each, and the source pixels of one output pixel
-(declaim (type u32 *xfer-n* *xfer-taps*))
-(defparameter *xfer-n* 0)
-(defparameter *xfer-taps* 0)
 
 (defun xfer-program (in-fmt out-fmt linear flip no-swizzle scaling)
   "the words of a pixel of this transfer"
