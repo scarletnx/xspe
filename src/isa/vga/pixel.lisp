@@ -117,7 +117,7 @@
   (let ((v (ash (reg data) (- (logxor (reg col) 7)))))
     (set-reg data (logior (logand v 1) (logand (ash v -7) 2) (logand (ash v -14) 4) (logand (ash v -21) 8)))))
 (definsn screen index-planar4 "0010 0101" (:doc "2 bits of planes 0 and 2, or 1 and 3 from the fourth dot on")
-  (let ((v (ash (reg data) (- (+ (ash (logand (reg col) 4) 1) (logxor (ash (logand (reg col) 3) 1) 6))))))
+  (let ((v (ash (ash (reg data) (- (ash (logand (reg col) 4) 1))) (- (logxor (ash (logand (reg col) 3) 1) 6)))))
     (set-reg data (logior (logand v 3) (logand (ash v -14) #xC)))))
 (defmacro join () "the bytes from the next word on, above the ones of this word"
   `(set-reg data (logior (reg data) (logand (ash (ash (next-word (reg at)) 1) (logxor (ash (logand (reg at) 3) 3) 31)) #xFFFFFFFF))))
@@ -131,12 +131,12 @@
 ;; step 3: the colour
 (defmacro glyph-colour (bit) "the foreground where BIT of the glyph's byte is set or the cursor is, else the background"
   `(let ((attr (logand (ash (reg data) -8) #xFF)))
-     (set-reg rgb (if (> (+ (reg at) 2) (+ (reg vmask) 1))
+     (set-reg rgb (if (>= (reg at) (reg vmask))
                       0
                       (if (or (= (reg at) (reg cursor)) (= ,bit 1))
                           (reg att (logand attr 15))
                           (reg att (logand (ash attr -4) (if (logbitp 0 (reg flags)) 7 15))))))))
-(defmacro glyph-bit (n) "bit N of the glyph's byte, 0 the leftmost dot" `(logand (ash (reg data) (- (+ 16 (logxor ,n 7)))) 1))
+(defmacro glyph-bit (n) "bit N of the glyph's byte, 0 the leftmost dot" `(logand (ash (ash (reg data) -16) (- (logxor ,n 7))) 1))
 (definsn screen colour-blank "0011 0000" (:doc "black") (set-reg rgb 0))
 (definsn screen colour-text8 "0011 0001" (:doc "8 dots a cell") (glyph-colour (glyph-bit (logand (reg col) 7))))
 (definsn screen colour-text9 "0011 0010" (:doc "the ninth is the background's, or the eighth again for B0h-DFh")
