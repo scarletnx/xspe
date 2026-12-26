@@ -125,7 +125,7 @@
     (gfx-ranges-add *set* (* i 16) (+ (* i 16) 8)))
   (+ (- 1 (gfx-ranges-add *set* 100000 100008)) (- 1 (gfx-ranges-remove *set* 2 4))))
 
-(defun main ()
+(define-entry main "main" ()
   (host-write-string "gfxranges: 3000 steps, the first wrong one ")
   (host-write-udec (ranges-run 3000 0))
   (host-write-string ", ranges at the end ")
