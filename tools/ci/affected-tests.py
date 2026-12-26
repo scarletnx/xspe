@@ -705,6 +705,12 @@ class Reads:
                 (name, line, args, self._named(args) if name not in TEXT_COMMANDS and name != 'include' else [])
                 for name, line, args, _ in cmake_commands(open(p, encoding='utf-8', errors='replace').read())]
         for name, line, args, named in self._cmake_cmds[p]:
+            # in a function's body, the folder of the file that defines it, this one; in a macro's body the variable is
+            # its caller's, not known here
+            if name == 'function':
+                vars_['CMAKE_CURRENT_FUNCTION_LIST_DIR'] = os.path.dirname(p)
+            elif name in ('endfunction', 'macro'):
+                vars_.pop('CMAKE_CURRENT_FUNCTION_LIST_DIR', None)
             if name == 'set' and len(args) >= 2 and re.match(r'^\w+$', args[0]) and 'CACHE' not in args:
                 v = ';'.join(unquote(a) for a in args[1:] if a != 'PARENT_SCOPE')
                 v = self._subst(v, vars_)

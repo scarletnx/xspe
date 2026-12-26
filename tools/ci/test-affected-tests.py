@@ -87,10 +87,15 @@ endforeach()
 add_custom_target(gen ALL DEPENDS ${CMAKE_BINARY_DIR}/gen.txt ${CMAKE_BINARY_DIR}/gen2.txt)
 add_test(NAME r_gen COMMAND ${CMAKE_COMMAND} "-DGEN=${CMAKE_BINARY_DIR}/gen.txt;${CMAKE_BINARY_DIR}/gen2.txt"
     -P ${CMAKE_SOURCE_DIR}/gen.cmake)
+add_test(NAME r_fn COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/fn.cmake)
+add_test(NAME r_mac COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/mac.cmake)
 add_test(NAME r_bar COMMAND ${CMAKE_COMMAND} "-DFILES=${CMAKE_SOURCE_DIR}/a.lisp|${CMAKE_SOURCE_DIR}/b.lisp"
     -P ${CMAKE_SOURCE_DIR}/gen.cmake)
 """,
     'a.lisp': '(a)\n', 'b.lisp': '(b)\n',
+    'fn.cmake': 'function(f)\n  include(${CMAKE_CURRENT_FUNCTION_LIST_DIR}/lib/x.cmake)\nendfunction()\nf()\n',
+    'mac.cmake': 'macro(f)\n  include(${CMAKE_CURRENT_FUNCTION_LIST_DIR}/lib/x.cmake)\nendmacro()\nf()\n',
+    'lib/x.cmake': 'set(x 1)\n',
     'gen.cmake': 'file(READ ${GEN} t)\n', 'gen.in': '1\n', 'gen2.in': '2\n',
 }
 
@@ -701,6 +706,11 @@ with tempfile.TemporaryDirectory() as tmp:
     if new.tests['r_bar']['files'] != {'a.lisp', 'b.lisp', 'gen.cmake'}:
         bad += 1
         print('FAIL a list joined by |: %s' % sorted(new.tests['r_bar']['files']))
+    # a function's own folder is known; a macro's is its caller's, so the test counts as one that reads the whole tree
+    if (new.tests['r_fn']['files'] != {'fn.cmake', 'lib/x.cmake'} or new.tests['r_fn']['whole']
+            or not new.tests['r_mac']['whole']):
+        bad += 1
+        print('FAIL CMAKE_CURRENT_FUNCTION_LIST_DIR: %s, %s' % (new.tests['r_fn'], new.tests['r_mac']))
 
 print('OK' if bad == 0 else '%d failed' % bad)
 sys.exit(1 if bad else 0)
