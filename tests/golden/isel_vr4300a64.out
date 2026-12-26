@@ -1,8 +1,17 @@
 vr4300 -> a64, cost model generic-cpu
+add [3507] when (/= rd 0)
+  (trap): (%1 add-addsub-shift-64 (reg rs) (reg rt)) (%2 eor-log-shift-32 (reg rs) %1) (%3 eor-log-shift-32 (reg rt) %1) (%4 and-log-shift-32 %2 %3) (%5 ubfm-32/shr31 %4)
+  (gpr rd): (%1 add-addsub-shift-32 (reg rs) (reg rt)) (%2 sbfm-64/ext32 %1)
+addi [4509] when (/= rt 0)
+  (trap): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm))) (%2 eor-log-shift-32 (reg rs) %1) (%3 eor-log-shift-32 (wrap 64 (sext 16 imm)) %1) (%4 and-log-shift-32 %2 %3) (%5 ubfm-32/shr31 %4)
+  (gpr rt): (%1 add-addsub-shift-32 (reg rs) (wrap 32 (sext 16 imm))) (%2 sbfm-64/ext32 %1)
 addu [1002] when (/= rd 0)
   (gpr rd): (%1 add-addsub-shift-32 (reg rs) (reg rt)) (%2 sbfm-64/ext32 %1)
 addiu [1503] when (/= rt 0)
   (gpr rt): (%1 add-addsub-shift-32 (reg rs) (wrap 32 (sext 16 imm))) (%2 sbfm-64/ext32 %1)
+sub [3507] when (/= rd 0)
+  (trap): (%1 eor-log-shift-32 (reg rs) (reg rt)) (%2 sub-addsub-shift-64 (reg rs) (reg rt)) (%3 eor-log-shift-32 (reg rs) %2) (%4 and-log-shift-32 %1 %3) (%5 ubfm-32/shr31 %4)
+  (gpr rd): (%1 sub-addsub-shift-32 (reg rs) (reg rt)) (%2 sbfm-64/ext32 %1)
 subu [1002] when (/= rd 0)
   (gpr rd): (%1 sub-addsub-shift-32 (reg rs) (reg rt)) (%2 sbfm-64/ext32 %1)
 and [501] when (/= rd 0)
@@ -45,15 +54,18 @@ mfhi [0] when (/= rd 0)
   (gpr rd):
 mflo [0] when (/= rd 0)
   (gpr rd):
-dadd [3507] when (/= rd 0)
-  (trap): (%1 add-addsub-shift-64 (reg rs) (reg rt)) (%2 eor-log-shift-64 (reg rs) %1) (%3 eor-log-shift-64 (reg rt) %1) (%4 (cc tst 64 mi nil cset) %2 %3) (%5 (cc cmp 32 eq imm cset) %4 1)
+dadd [2505] when (/= rd 0)
+  (trap): (%1 add-addsub-shift-64 (reg rs) (reg rt)) (%2 eor-log-shift-64 (reg rs) %1) (%3 eor-log-shift-64 (reg rt) %1) (%4 (cc tst 64 mi nil cset) %2 %3)
   (gpr rd): (%1 add-addsub-shift-64 (reg rs) (reg rt))
 daddu [501] when (/= rd 0)
   (gpr rd): (%1 add-addsub-shift-64 (reg rs) (reg rt))
+daddi [3006] when (/= rt 0)
+  (trap): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm))) (%2 eor-log-shift-64 (reg rs) %1) (%3 eor-log-shift-64 (wrap 64 (sext 16 imm)) %1) (%4 and-log-shift-64 %2 %3) (%5 ubfm-64/shr63 %4)
+  (gpr rt): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm)))
 daddiu [1002] when (/= rt 0)
   (gpr rt): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm)))
-dsub [4509] when (/= rd 0)
-  (trap): (%1 eor-log-shift-64 (reg rt) (reg rs)) (%2 sub-addsub-shift-64 (reg rs) (reg rt)) (%3 eor-log-shift-64 (reg rs) %2) (%4 and-log-shift-64 %1 %3) (%5 ubfm-64/shr63 %4) (%6 and-log-shift-32 %5 1) (%7 (cc cmp 32 eq imm cset) %6 1)
+dsub [2505] when (/= rd 0)
+  (trap): (%1 eor-log-shift-64 (reg rs) (reg rt)) (%2 sub-addsub-shift-64 (reg rs) (reg rt)) (%3 eor-log-shift-64 (reg rs) %2) (%4 and-log-shift-64 %1 %3) (%5 ubfm-64/shr63 %4)
   (gpr rd): (%1 sub-addsub-shift-64 (reg rs) (reg rt))
 dsubu [501] when (/= rd 0)
   (gpr rd): (%1 sub-addsub-shift-64 (reg rs) (reg rt))
@@ -75,16 +87,25 @@ dsrlv [1503] when (/= rd 0)
   (gpr rd): (%1 and-log-shift-32 (reg rs) 63) (%2 lsrv-64 (reg rt) %1)
 dsrav [1503] when (/= rd 0)
   (gpr rd): (%1 and-log-shift-32 (reg rs) 63) (%2 asrv-64 (reg rt) %1)
-cfc1 [2381] when (/= rt 0)
-  (trap): (%1 fmov-float-gen-s2w/ft0 (rf cop0 12)) (%2 (cc tst 32 eq nil cset) %1 536870912)
+mfc1 [2381] when (= vrmode 2) (/= rt 0)
+  (gpr rt): (%1 fmov-float-gen-d2x/ft1 (rf fpd (logand fs 30))) (%2 lsrv-64 %1 (* 32 (logand fs 1))) (%3 ubfm-64/ext32 %2) (%4 sbfm-64/ext32 %3)
+dmfc1 [377] when (= vrmode 2) (/= rt 0)
+  (gpr rt): (%1 fmov-float-gen-d2x/ft1 (rf fpd (logand fs 30)))
+cfc1 [501] when (or (= vrmode 2) (= vrmode 3)) (/= rt 0)
   (gpr rt): (%1 sbfm-64/ext32 (slot fcr31)) (%2 static (eql rd '31) %1 (wrap 64 (sext 32 0))) (%3 static (eql rd '0) (wrap 64 (sext 32 2560)) %2)
-vr4300: 38 instructions with one GPR result, 38 covered
+vr4300: 44 instructions with one GPR result, 44 covered
 not covered:
-to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu mfhi mflo daddu daddiu dsubu dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav
+to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu mfhi mflo daddu daddiu dsubu dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav mfc1 dmfc1 cfc1
+add: proved
+add/2: proved
+addi: proved
+addi/2: proved
 addu: proved
 addu/r0: proved
 addiu: proved
 addiu/r0: proved
+sub: proved
+sub/2: proved
 subu: proved
 subu/r0: proved
 and: proved
@@ -131,6 +152,8 @@ dadd: proved
 dadd/2: proved
 daddu: proved
 daddu/r0: proved
+daddi: proved
+daddi/2: proved
 daddiu: proved
 daddiu/r0: proved
 dsub: proved
@@ -155,9 +178,17 @@ dsrlv: proved
 dsrlv/r0: proved
 dsrav: proved
 dsrav/r0: proved
+mfc1: proved
+mfc1/r0: proved
+mfc1/2: proved
+mfc1/r0/2: proved
+dmfc1: proved
+dmfc1/r0: proved
+dmfc1/2: proved
+dmfc1/r0/2: proved
 cfc1: proved
-cfc1/2: proved
-vr4300 -> a64: 76 coverings, 76 proved, 0 refuted, 0 unknown, 0 unsupported
+cfc1/r0: proved
+vr4300 -> a64: 92 coverings, 92 proved, 0 refuted, 0 unknown, 0 unsupported
 beq: when (= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 64 (+ (wrap 64 (sext 32 (isa.mips:mips-npc cpu))) (sext 18 (ash isa.mips::offset 2))))
 bne: when (/= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 64 (+ (wrap 64 (sext 32 (isa.mips:mips-npc cpu))) (sext 18 (ash isa.mips::offset 2))))
 blez: when (<= (sext 64 (:reg isa.mips::rs)) 0), target (wrap 64 (+ (wrap 64 (sext 32 (isa.mips:mips-npc cpu))) (sext 18 (ash isa.mips::offset 2))))
@@ -247,6 +278,20 @@ ld (64 bits)
 lwu (32 bits)
   (keep 0): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm)))
   (gpr rt): (%1 ubfm-64/ext32 (reg 1024))
+lwc1 (32 bits)
+  when (= vrmode 2)
+  (keep 0): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm)))
+  (rf fpd (logand ft 30)): (%1 fmov-float-gen-d2x/ft1 (rf fpd (logand ft 30))) (%2 and-log-shift-64 %1 (wrap 64 (lognot (ash 4294967295 (* 32 (logand ft 1)))))) (%3 ubfm-64/ext32 (reg 1024)) (%4 lslv-64 %3 (* 32 (logand ft 1))) (%5 orr-log-shift-64 %2 %4)
+  when (= vrmode 3)
+  (keep 0): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm)))
+  (rf fpd ft): (%1 fmov-float-gen-d2x/ft1 (rf fpd ft)) (%2 fmov-float-gen-x2d/v128 %1) (%3 ins-advsimd-gen/i4 %2 (reg 1024)) (%4 umov-advsimd/q1-i8 %3)
+ldc1 (64 bits)
+  when (= vrmode 2)
+  (keep 0): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm)))
+  (rf fpd (logand ft 30)):
+  when (= vrmode 3)
+  (keep 0): (%1 add-addsub-shift-64 (reg rs) (wrap 64 (sext 16 imm)))
+  (rf fpd ft):
 lb address: proved
 lb value: proved
 lbu address: proved
@@ -261,5 +306,13 @@ ld address: proved
 ld value: proved
 lwu address: proved
 lwu value: proved
-vr4300 -> a64, loads: 14 coverings, 14 proved, 0 refuted, 0 unknown, 0 unsupported
+lwc1/1 address: proved
+lwc1/1 value: proved
+lwc1/2 address: proved
+lwc1/2 value: proved
+ldc1/1 address: proved
+ldc1/1 value: proved
+ldc1/2 address: proved
+ldc1/2 value: proved
+vr4300 -> a64, loads: 22 coverings, 22 proved, 0 refuted, 0 unknown, 0 unsupported
 [exit 0]

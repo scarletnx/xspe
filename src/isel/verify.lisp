@@ -483,7 +483,7 @@
       (and acc (fboundp acc) (symbol-function acc))))
 
   (defun verify-plans (insn plans samples &key guards assume traps host (image #'identity) slots files
-                                                statics slot-value bytes registers clobbered dead canon exprs values)
+                                                statics slot-value file-value bytes registers clobbered dead canon exprs values)
     "-> how many of SAMPLES random runs (header) of guest instruction INSN
      its PLANS ((target . plan) ..., of HOST's tiles: a host table) do alike,
      and how many the plans applied to (a static choice may leave the
@@ -652,7 +652,8 @@
                                     ;; reads 0 (the CDC 6600's B0, DEFREGS :zero) holds 0, as the guest reads it;
                                     ;; and a :join view's high part holds 0 at its low file's :zero register
                                     (loop for r below (or (core::rf-count f) 1)
-                                          collect (cons (cons name r) (if (eql r z) 0 (rnd w)))))))
+                                          for rv = (if (eql r z) 0 (rnd w))
+                                          collect (cons (cons name r) (if file-value (funcall file-value name r rv) rv))))))
                  ;; every sampled register: ((name . n) . value), names as strings
                  (state (append (and gsym (mapcar (lambda (r) (cons (cons gsym (car r)) (cdr r))) regs))
                                 (mapcar (lambda (x) (cons (cons (symbol-name (car x)) 0) (cdr x))) sl)
