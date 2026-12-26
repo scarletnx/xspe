@@ -1,0 +1,18 @@
+aux slots: 6
+x86 READ 0: proved fits, writes 1, traps 0, forms 0
+x86 READ 1: proved fits, writes 1, traps 0, forms 0
+x86 READ 2: proved fits, writes 2, traps 0, forms 0
+x86 READ 3: proved fits, writes 1, traps 0, forms 0
+x86 READ 4: proved fits, writes 1, traps 0, forms 0
+x86 READ 5: proved fits, writes 1, traps 0, forms 0
+x86 READ 6: proved fits, writes 1, traps 0, forms 0
+x86 READ 7: proved fits, writes 1, traps 0, forms 0
+x86 WRITE 0: proved fits, writes 1, traps 0, forms 1
+x86 WRITE 1: proved fits, writes 0, traps 0, forms 0
+x86 WRITE 2: proved fits, writes 1, traps 0, forms 0
+x86 WRITE 3: proved fits, writes 1, traps 0, forms 0
+x86 WRITE 4: proved fits, writes 2, traps 0, forms 5
+x86 WRITE 5: proved fits, writes 2, traps 1, forms 24
+x86 WRITE 6: proved fits, writes 0, traps 0, forms 0
+x86 WRITE 7: proved fits, writes 0, traps 0, forms 0
+[exit 0]

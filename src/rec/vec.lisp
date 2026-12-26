@@ -63,7 +63,8 @@
 (defconstant +rec-vconst-max+ 32 "max distinct 128-bit constants tracked per block for constant aliasing")
 
 (declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix* *rec-insn-index*
-               *rec-valias-slots* *rec-valias-mask* *rec-vdirty*)
+               *rec-valias-slots* *rec-vdirty*)
+         (type u64 *rec-valias-mask*)
          (type u8 *rec-vtemps-max* *rec-valias-n* *rec-kfree* *rec-kpinned* *rec-vrp-n*
                *rec-vslot-n* *rec-vban-n* *rec-vconst-n*)
          (type u16 *rec-vloop-scale* *rec-vcalls*)
@@ -426,7 +427,7 @@
                 (setf (aref *rec-valias-xmm* slot) vreg)
                 (unless extra
                   (setq *rec-valias-slots* (logior *rec-valias-slots* (ash 1 idx))))
-                (setq *rec-valias-mask* (logior *rec-valias-mask* (ash 1 vreg))
+                (setq *rec-valias-mask* (logior *rec-valias-mask* (ash (the u64 1) vreg))
                       *rec-valias-n* (+ slot 1)))))))))
   nil)
 
@@ -470,7 +471,7 @@
 (defun rec-vtemp-p (r)
   "is vector register R a temporary (not a vector alias of this block)?"
   (declare (type u8 r))
-  (and (< r 32) (not (logbitp r *rec-valias-mask*))))
+  (and (< r 64) (not (logbitp r *rec-valias-mask*))))
 
 (defun rec-vec-want (g)
   "where a 128-bit result for guest GPR G is best computed: its vector alias, or +no-reg+"
@@ -500,18 +501,18 @@
 (defun rec-vpin (r)
   "as REC-PIN for a vector register"
   (declare (type u8 r))
-  (when (< r 32) (setq *rec-vpinned* (logior *rec-vpinned* (ash 1 r))))
+  (when (< r 64) (setq *rec-vpinned* (logior *rec-vpinned* (ash (the u64 1) r))))
   nil)
 
 (defun rec-vunpin (r)
   "as REC-UNPIN for a vector register"
   (declare (type u8 r))
-  (when (< r 32) (setq *rec-vpinned* (logand *rec-vpinned* (lognot (ash 1 r)))))
+  (when (< r 64) (setq *rec-vpinned* (logand *rec-vpinned* (lognot (ash (the u64 1) r)))))
   nil)
 
 (defun rec-vpinned-p (r)
   (declare (type u8 r))
-  (and (< r 32) (logbitp r *rec-vpinned*)))
+  (and (< r 64) (logbitp r *rec-vpinned*)))
 
 (defun rec-vstate-in (off)
   "a vector temporary loaded with the 128 bits of the state at OFF"

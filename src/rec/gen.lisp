@@ -600,6 +600,10 @@
 
   (defun then-write-p (w) (member (caar w) '(:gpr-then :gpr-seq :word-then)))
 
+  (defun table-op-p (p &optional kind)
+    (declare (ignore kind))
+    (and (consp p) (eq (car p) :op) (consp (second p)) (eq (car (second p)) :table)))
+
   (defun plan-kind (target plan)
     "the kind of the value PLAN computes for TARGET: :effect for a store,
      :call for a defcall, :i64 for a (:call-arg ...), (:gpr-then n), (:gpr-seq n) or (:goal ...),
@@ -609,6 +613,7 @@
     (cond ((eq (car target) :store) :effect)
           ((eq (car target) :call) :call)
           ((eq (car target) :call-arg) :i64)
+          ((eq (car target) :vout) :v128)
           ((member (car target) '(:gpr-then :gpr-seq :word :word-then :goal)) :i64)
           ((and plan (eq (car plan) :op)) (third plan))
           (isel::*prove-isa* (isel::write-kind target))
@@ -1178,13 +1183,27 @@
 
   (defun variant-share (writes)
     "VARIANT-SHARE-NEED of WRITES when the plans so shared fit the scratch
-     registers and an instruction's share of the pool, else nil: the
-     variant is then emitted as trees, if those fit"
+     registers and an instruction's share of the pool, else retry sharing only
+     non-leaf subplans when pinning repeated leaves overflows scratch, else nil"
     (let ((share (variant-share-need writes)))
-      (and share
-           (<= (store-watch-temps writes (getf (cdr share) :temps)) +rec-nscratch+) (<= (getf (cdr share) :vtemps) +rec-nvscratch+)
-           (<= (getf (cdr share) :values) +rec-pool-insn+) (<= (getf (cdr share) :loads) +rec-pool-insn-loads+)
-           share)))
+      (flet ((fits (s)
+               (and s
+                    (<= (store-watch-temps writes (getf (cdr s) :temps)) +rec-nscratch+)
+                    (<= (getf (cdr s) :vtemps) +rec-nvscratch+)
+                    (<= (getf (cdr s) :values) +rec-pool-insn+)
+                    (<= (getf (cdr s) :loads) +rec-pool-insn-loads+))))
+        (cond ((fits share) share)
+              (share
+               (let ((base (variant-share-base writes)))
+                 (when base
+                   (destructuring-bind (pwrites kinds uses nvalues loads) base
+                     (let* ((op-uses (remove-if (lambda (e) (eq (car (cdar e)) :leaf)) uses))
+                            (s2 (and (some (lambda (e) (> (cdr e) 1)) op-uses)
+                                     (list :share :uses op-uses :defs nil
+                                           :temps (shared-temps pwrites kinds op-uses :i64)
+                                           :vtemps (shared-temps pwrites kinds op-uses :v128)
+                                           :values nvalues :loads loads))))
+                       (when (fits s2) s2))))))))))
 
   (defun writes-op-count (writes &optional once)
     "the host operations of WRITES' plans on the longest path through their static choices: as trees, or with
@@ -2411,7 +2430,9 @@
                       v))
                    ((and (eq kind :v128) (> +rec-nvscratch+ 0))
                     (let ((v (new-var 'u8)))
-                      (cond ((and (consp x) (eq (car x) :reg))
+                      (cond ((and (consp x) (eq (car x) :vreg))
+                             (push `(setq ,v ,(second x)) forms))
+                            ((and (consp x) (eq (car x) :reg))
                              (push `(setq ,v (rec-vec-in ,(second x))) forms))
                             ((and (consp x) (eq (car x) :slot))
                              (push `(setq ,v (rec-vslot-in (rec-state-off ,(second x)))) forms))
@@ -2583,7 +2604,7 @@
             (setq root (funcall post-root root kind want #'new-var #'emit)))
           (values (nreverse forms) root (nreverse vars))))))
 
-  (defun gen-variant (writes &optional cold-exact-p conservative-p)
+  (defun gen-variant (writes &optional cold-exact-p conservative-p early-trap)
     "-> the forms that emit the variant's WRITES ((target . plan) ...), the
      forms that count its registers, and its variables, its operands in
      WRITES-ORDER's order. A (:gpr-then n) write (a VR4300's high half from
@@ -2591,9 +2612,9 @@
      after the others' commits"
     (multiple-value-bind (order ordered fits plan) (writes-order writes)
       (declare (ignore fits))
-      (with-operand-order (order) (gen-variant-1 ordered plan cold-exact-p conservative-p))))
+      (with-operand-order (order) (gen-variant-1 ordered plan cold-exact-p conservative-p early-trap))))
 
-  (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p)
+  (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p early-trap)
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
            (calls (remove-if-not (lambda (w) (eq (caar w) :call)) writes))
@@ -2622,14 +2643,15 @@
            ;; a host form that traps itself where the instruction's conditions hold (x86's DIV: isel's
            ;; :traps tiles) runs only once they are tested: the trap condition's plan first, and its test
            (early (and trap
-                       (some (lambda (w)
-                               (> (plan-count (cdr w) (lambda (p kind)
-                                                        (declare (ignore kind))
-                                                        (and (eq (car p) :op)
-                                                             (or (host-tile-traps-p (second p))
-                                                                 (and (consp (second p)) (eq (car (second p)) :mem))))))
-                                  0))
-                             writes)))
+                       (or early-trap
+                           (some (lambda (w)
+                                   (> (plan-count (cdr w) (lambda (p kind)
+                                                            (declare (ignore kind))
+                                                            (and (eq (car p) :op)
+                                                                 (or (host-tile-traps-p (second p))
+                                                                     (and (consp (second p)) (eq (car (second p)) :mem))))))
+                                      0))
+                                 writes))))
            (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
            (staged 0)
            (emit nil) (commit nil) (vars nil))
@@ -2696,6 +2718,7 @@
                                                     `((rec-vjoin-out ,(third target) (rec-file-off ,hi ,(third target)) ,root)))
                                                    (t
                                                     `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root))))))
+                                          (:vout `((setq ,(second target) ,root)))
                                           (:trap (setq trap-root root trap-kind :v128) nil)
                                           (t (error "no emitter for the 128-bit target ~S" target)))
                                         (case (car target)
@@ -2945,7 +2968,8 @@
                                       ;; a field's commit copies an alias to a temporary
                                       (if (find :field writes :key #'caar) 1 0)
                                       staged))
-                  (rec-need-vtemps ,(if share (getf (cdr share) :vtemps) (writes-temps writes :v128)))
+                  (rec-need-vtemps ,(+ (if share (getf (cdr share) :vtemps) (writes-temps writes :v128))
+                                       (if (some (lambda (w) (> (plan-count (cdr w) #'table-op-p) 0)) writes) 2 0)))
                   ,@(mapcar (lambda (g) `(rec-gpr-count ,g)) gprs)
                   ,@(if (or trap calls conservative-p)
                         (mapcar (lambda (g) `(rec-gpr-read ,g)) gprs)
@@ -2994,7 +3018,8 @@
           (> (writes-temps writes :k64) 0)
           (some (lambda (w) (> (plan-count (cdr w) (lambda (p kind) (declare (ignore p)) (member kind '(:f32 :f64)))) 0)) writes)
           (some (lambda (w) (> (plan-count (cdr w) #'pool-leaf-p) 0)) writes)
-          (some (lambda (w) (> (plan-count (cdr w) #'space-store-p) 0)) writes))))
+          (some (lambda (w) (> (plan-count (cdr w) #'space-store-p) 0)) writes)
+          (some (lambda (w) (> (plan-count (cdr w) #'table-op-p) 0)) writes))))
 
   (defun write-orders (writes)
     "WRITES as given, then with the writes other than the stores and the
@@ -3735,3 +3760,885 @@
               ,say
               (setq *rec-overrun* 0)
               nil))))
+
+;;; ---- declarative unit device registers (core/devreg.lisp + core/unit.lisp) ----------------------------------
+;;; Turns CORE:UNIT-REGISTER-WRITES (derived from DEFDEVREG :read, :write, :fields, :access and DEFUNIT :idle)
+;;; into standard isel-covered, SAT-proved variants emitted through GEN-VARIANT on any host (SPU, PPC64,
+;;; x86-64, A64). (:leave-when cond) uses gen.lisp's existing (:trap) side exit.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  (defun unit-reg-slot-sym (index width)
+    "canonical state-slot symbol for unit register slot INDEX of WIDTH bits"
+    (let ((sym (intern (format nil "UNIT-REG-~D" index) :rec)))
+      (setf (get sym :unit-reg-index) index
+            (get sym :unit-reg-width) width)
+      sym))
+
+  (defun devreg-slots-in (expr &optional width)
+    "alist ((slot-sym . width) ...) for all (:slot S) leaves in EXPR"
+    (let ((out nil))
+      (labels ((walk (x)
+                 (cond ((atom x) nil)
+                       ((and (eq (car x) :slot) (symbolp (second x)) (null (cddr x)))
+                        (pushnew (cons (second x) (or (get (second x) :unit-reg-width) width 32)) out :key #'car))
+                       (t (walk (car x)) (walk (cdr x))))))
+        (walk expr)
+        out)))
+
+  (defun devreg-simplify-leave (cond-expr width)
+    "convert boolean condition COND-EXPR into an integer expression that is /= 0 iff COND-EXPR holds"
+    (let ((e (isel::simp cond-expr)))
+      (cond ((and (consp e) (eq (car e) '/=) (= (length e) 3) (eql (third e) 0))
+             `(wrap ,width ,(second e)))
+            ((and (consp e) (eq (car e) 'logbitp) (= (length e) 3) (integerp (second e)))
+             `(wrap ,width (logand ,(third e) ,(ash 1 (second e)))))
+            (t `(wrap ,width (if ,e 1 0))))))
+
+  (defun plan-devreg-writes (writes host &key (width 32) (reg-var 'v) val-target (prove t) slot-widths-by-index)
+    "cover and SAT-prove unit-register state-writes WRITES on isel HOST -> standard variant (cost nil plan-writes nil),
+     or nil when any write cannot be covered or fails SAT proof"
+    (let* ((host-tbl (if (keywordp host) (isel::isel-host host) host))
+           (tiles (funcall (isel::host-entry host-tbl :tiles)))
+           (operand (isel::host-entry host-tbl :operand))
+           (slot-widths nil)
+           (plan-writes nil)
+           (total-cost 0))
+      (labels ((slot-width-of (idx)
+                 (or (cdr (assoc idx slot-widths-by-index)) width))
+               (rewrite (x)
+                 (cond ((atom x) x)
+                       ((and (eq (car x) :unit-reg) (= (length x) 2) (integerp (second x)))
+                        (let* ((sw (slot-width-of (second x)))
+                               (s (unit-reg-slot-sym (second x) sw)))
+                          (pushnew (cons s sw) slot-widths :key #'car)
+                          (list :slot s)))
+                       ((and (eq (car x) :reg) (= (length x) 2))
+                        (list :reg reg-var))
+                       (t (cons (rewrite (car x)) (rewrite (cdr x)))))))
+        (isel::with-isel-host (host-tbl)
+          (let ((isel::*uwidth-leaf*
+                  (lambda (x)
+                    (cond ((and (consp x) (eq (car x) :slot)) (or (get (second x) :unit-reg-width) width))
+                          ((and (consp x) (eq (car x) :reg)) width)
+                          (t nil))))
+                (memo (make-hash-table :test 'equal)))
+            (dolist (pair writes)
+              (let ((k (car pair)) (raw-v (cdr pair)))
+                (cond
+                  ((and (eq k :value) (null val-target)) nil)
+                  ((eq k :leave-when)
+                   (let* ((cond-r (isel::simp (rewrite raw-v)))
+                          (expr (isel::simp (devreg-simplify-leave cond-r width))))
+                     (multiple-value-bind (c p) (isel::cover expr :i64 nil memo)
+                       (unless c (return-from plan-devreg-writes nil))
+                       (when prove
+                         (let* ((pe (isel::simp (isel::plan-expr p tiles operand)))
+                                (pr (isel::prove-same `(if ,cond-r 1 0) `(if (/= ,pe 0) 1 0)
+                                                      :reg-width width :slots slot-widths)))
+                           (unless (eq (car pr) :proved)
+                             (return-from plan-devreg-writes nil))))
+                       (incf total-cost c)
+                       (push (cons '(:trap) p) plan-writes))))
+                  (t
+                   (let* ((tgt-w (cond ((eq k :value) width)
+                                       ((and (consp k) (eq (car k) :unit-reg)) (slot-width-of (second k)))
+                                       (t (return-from plan-devreg-writes nil))))
+                          (tgt (cond ((eq k :value) (list :gpr val-target))
+                                     ((and (consp k) (eq (car k) :unit-reg))
+                                      (let ((s (unit-reg-slot-sym (second k) tgt-w)))
+                                        (pushnew (cons s tgt-w) slot-widths :key #'car)
+                                        (list :slot s tgt-w)))
+                                     (t (return-from plan-devreg-writes nil))))
+                          (rhs (isel::simp `(wrap ,tgt-w ,(rewrite raw-v)))))
+                     (multiple-value-bind (c p) (isel::cover rhs :i64 nil memo)
+                       (unless c (return-from plan-devreg-writes nil))
+                       (when prove
+                         (let* ((pe (isel::simp (isel::plan-expr p tiles operand)))
+                                (pr (isel::prove-same rhs pe :reg-width width :slots slot-widths)))
+                           (unless (eq (car pr) :proved)
+                             (return-from plan-devreg-writes nil))))
+                       (incf total-cost c)
+                       (push (cons tgt p) plan-writes)))))))))
+        (list total-cost nil (nreverse plan-writes) nil))))
+
+  (defun devreg-subform (tag x)
+    "first subform (TAG ...) in X"
+    (cond ((atom x) nil)
+          ((eq (car x) tag) x)
+          (t (or (devreg-subform tag (car x)) (devreg-subform tag (cdr x)))))))
+
+(defmacro define-unit-registers (prefix isa reg-writes host &key plain-var (prove t))
+  "generate emitters (PREFIX/NAME insn emit) for ISA's instructions that call REG-WRITES' :read-fn or :write-fn,
+   lowering every register access via PLAN-DEVREG-WRITES + GEN-VARIANT on HOST with (:leave-when) as (:trap)"
+  (let* ((rw (eval reg-writes))
+         (read-fn (getf rw :read-fn))
+         (write-fn (getf rw :write-fn))
+         (slots (getf rw :slots))
+         (slot-width-map (loop for s in slots
+                               for sn = (first s)
+                               for sw = (third s)
+                               do (unless (and (integerp sn) (integerp sw) (plusp sw))
+                                    (error "define-unit-registers: invalid slot ~S" s))
+                               collect (cons sn sw)))
+         (default-width (or (cdar slot-width-map) 32))
+         (zero-gpr (isa-zero-gpr isa))
+         (isel::*prove-isa* isa)
+         (defs nil)
+         (names nil))
+    (flet ((emit-body (variant)
+             (multiple-value-bind (emit count vars) (gen-variant (third variant) nil nil t)
+               (list emit count vars))))
+      (dolist (insn (isa-insn-list isa))
+        (let ((writes (isel::guest-writes insn (isel::guest-assumptions insn)))
+              (field-names (mapcar #'first (insn-fields insn))))
+          (dolist (dir (list (cons :read read-fn) (cons :write write-fn)))
+            (let* ((read-p (eq (car dir) :read))
+                   (fn-sym (cdr dir))
+                   (eff-entry (and fn-sym (assoc (list :effect fn-sym) writes :test #'equal)))
+                   (call (cdr eff-entry)))
+              (when call
+                (let* ((to (and read-p (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :reg))) writes)))
+                       (extra (remove-if (lambda (w) (or (eq w eff-entry) (and read-p (eq w to)))) writes))
+                       (g-expr (if read-p (and to (second (car to))) (second (devreg-subform :reg (third call))))))
+                  (when (and (null extra)
+                             (or (not read-p) to)
+                             (symbolp g-expr)
+                             (member g-expr field-names))
+                    (let* ((g-sym g-expr)
+                           (fn (intern (format nil "~A/~A" (symbol-name prefix) (symbol-name (insn-name insn))) :rec))
+                           (entries (getf rw (if read-p :reads :writes)))
+                           (emit-cases nil) (count-cases nil))
+                      (dolist (ent entries)
+                        (let* ((n (car ent)) (wlist (cdr ent))
+                               (w-n (or (cdr (assoc n slot-width-map)) default-width))
+                               (v-full (plan-devreg-writes wlist host :width w-n :reg-var g-sym :val-target (and read-p g-sym)
+                                                           :prove prove :slot-widths-by-index slot-width-map))
+                               (v-z (when (and read-p zero-gpr)
+                                      (plan-devreg-writes wlist host :width w-n :reg-var g-sym :val-target nil
+                                                          :prove prove :slot-widths-by-index slot-width-map))))
+                          (when (and v-full (variant-fits-p v-full) (or (null v-z) (variant-fits-p v-z)))
+                            (let ((b-full (emit-body v-full))
+                                  (b-z (when v-z (emit-body v-z))))
+                              (flet ((wrap-let (b)
+                                       (destructuring-bind (em ct vs) b
+                                         (declare (ignore ct))
+                                         `(let ,(mapcar (lambda (v) `(,(car v) 0)) vs)
+                                            (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vs)
+                                                     (ignorable ,@(mapcar #'car vs)))
+                                            (rec-begin-insn)
+                                            ,@em))))
+                                (push `(,n ,(if (and read-p zero-gpr)
+                                                `(if (= ,g-sym ,zero-gpr) ,(wrap-let b-z) ,(wrap-let b-full))
+                                                (wrap-let b-full))
+                                           t)
+                                      emit-cases)
+                                (push `(,n ,@(second b-full) t) count-cases))))))
+                      (when emit-cases
+                        (push (insn-name insn) names)
+                        (push `(defun ,fn (insn emit)
+                                 (declare (type ,*rec-gen-word-type* insn))
+                                 (let ,(loop for (field pos width) in (insn-fields insn) collect `(,field (ldb (byte ,width ,pos) insn)))
+                                   (declare (ignorable ,@(mapcar #'first (insn-fields insn))))
+                                   (let ((n ,(second call)))
+                                     (declare (type u32 n))
+                                     (if emit
+                                         (case n ,@(nreverse emit-cases) (t nil))
+                                         (case n ,@(nreverse count-cases) (t nil))))))
+                              defs))))))))))
+    `(progn
+       ,@(when plain-var
+           `((eval-when (:compile-toplevel :load-toplevel :execute)
+               (dolist (nm ',(nreverse names)) (pushnew nm ,plain-var)))))
+       ,@(nreverse defs)))))
+
+;;; ---- constant-table reads (:table) and host-neutral lane-rotation factoring --------------------------------
+;;; Constant tables live in the host's table pool (*REC-GEN-TABLES*, packed by REC-TABLE-BYTES), and a table
+;;; read is a general plan op (:op (:table tid bits) :i64 (:i64) idx-plan). Any instruction whose control fields
+;;; only rotate 128-bit input or read-modify-write registers is factored once from its DEFINSN body without
+;;; naming any guest fields, covered on HOST, SAT-proved, and emitted through GEN-VARIANT + REC-VROTL-BYTES.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  (defvar *rec-gen-tables* nil "packed byte lists of constant tables registered by GEN-REGISTER-TABLE")
+
+  (defun rec-table-bytes (numbers bits &optional (pad-to 16))
+    "big-endian byte list of NUMBERS (each BITS wide: 8, 16, or 32), padded to PAD-TO bytes"
+    (unless (member bits '(8 16 32)) (error "rec-table-bytes: unsupported width ~S" bits))
+    (let* ((bpe (floor bits 8))
+           (bytes (loop for v in numbers
+                        append (loop for k downfrom (1- bpe) to 0 collect (ldb (byte 8 (* 8 k)) v))))
+           (pad (mod (- pad-to (mod (length bytes) pad-to)) pad-to)))
+      (if (= pad 0) bytes (append bytes (make-list pad :initial-element 0)))))
+
+  (defun gen-register-table (sym bits)
+    "register constant global vector SYM of BITS-bit elements in *REC-GEN-TABLES* -> its 0-based table index"
+    (let* ((bytes (rec-table-bytes (coerce (symbol-value sym) 'list) bits))
+           (pos (position bytes *rec-gen-tables* :test #'equal)))
+      (or pos (progn (setq *rec-gen-tables* (append *rec-gen-tables* (list bytes)))
+                     (1- (length *rec-gen-tables*))))))
+
+  (defun gen-table-pool-layout (tables)
+    "-> (values offsets total-bytes flat-bytes) for constant byte-table list TABLES"
+    (let ((at 0) (offs (list 0)))
+      (dolist (tb tables) (incf at (length tb)) (push at offs))
+      (values (nreverse offs) at (loop for tb in tables append tb))))
+
+  (defun gen-rf-width (isa fname)
+    (let ((f (find-if (lambda (r) (core::same-name-p (core::rf-name r) fname)) (core::find-regs isa nil))))
+      (and f (core::static-value (core::rf-width f) nil))))
+
+  (defun gen-expr-refs (x)
+    "collect all (:rf ...) forms appearing in X"
+    (let ((out nil))
+      (labels ((walk (e)
+                 (cond ((atom e) nil)
+                       ((eq (car e) :rf) (pushnew e out :test #'equal))
+                       (t (walk (car e)) (walk (cdr e))))))
+        (walk x)
+        (nreverse out))))
+
+  (defun gen-abstract-arefs (x &optional table-alist)
+    "replace every (aref SYM IDX) in X with (:reg tblK), returning (values expr table-alist)"
+    (let ((alist table-alist))
+      (labels ((walk (e)
+                 (cond ((atom e) e)
+                       ((and (eq (car e) 'aref) (= (length e) 3) (symbolp (second e)))
+                        (let* ((sym (second e))
+                               (idx (isel::simp (walk (third e))))
+                               (key (cons sym idx))
+                               (hit (assoc key alist :test #'equal)))
+                          (if hit (cdr hit)
+                              (let* ((bits (second (array-element-type (symbol-value sym))))
+                                     (r `(wrap ,bits (:reg ,(intern (format nil "TBL~D" (length alist)) :rec)))))
+                                (push (cons key r) alist)
+                                r))))
+                       (t (cons (walk (car e)) (walk (cdr e)))))))
+        (values (walk x) alist))))
+
+  (defun gen-writes-concrete (insn field-vals)
+    "evaluate INSN's canonical guest-writes with FIELD-VALS ((field . int) ...) substituted and simplified"
+    (let* ((isel::*canon-expand-calls* t)
+           (raw (isel::latest-writes (isel::guest-writes insn field-vals))))
+      (loop for (tgt . rhs) in raw
+            collect (cons (sublis field-vals tgt) (isel::simp (sublis field-vals rhs))))))
+
+  (defun gen-rf-to-regs (expr rf-map)
+    "substitute (:rf ...) forms according to RF-MAP (((:rf ...) . (:reg sym)) ...) for SAT proving"
+    (sublis rf-map expr :test #'equal))
+
+  (defun gen-collect-subforms (pred x)
+    "collect unique subforms of X satisfying PRED"
+    (let ((out nil))
+      (labels ((walk (e)
+                 (when (consp e)
+                   (when (funcall pred e) (pushnew e out :test #'equal))
+                   (walk (car e)) (walk (cdr e)))))
+        (walk x)
+        (nreverse out))))
+
+  (defun gen-prove-writes-equiv (isa w-a w-b rf-map &optional equiv-cache)
+    "SAT-prove two concrete write lists W-A and W-B equivalent (abstracting identical (aref SYM IDX) reads
+     and SAT-proved equivalent lane-extracts / identical vsplats by congruence)"
+    (let ((isel::*prove-isa* isa))
+      (labels ((proved-same-p (x y)
+                 (or (equal x y)
+                     (let ((k (cons x y)))
+                       (if (and equiv-cache (nth-value 1 (gethash k equiv-cache)))
+                           (gethash k equiv-cache)
+                           (let ((ok (eq :proved (car (isel::prove-same x y :reg-width 128 :isa isa)))))
+                             (when equiv-cache (setf (gethash k equiv-cache) ok))
+                             ok)))))
+               (lane-extract-p (e)
+                 (and (consp e)
+                      (or (and (eq (car e) 'bit-field) (= (length e) 4)
+                               (integerp (third e)) (integerp (fourth e))
+                               (consp (second e)) (eq (car (second e)) :reg))
+                          (and (eq (car e) 'ash) (= (length e) 3)
+                               (integerp (third e)) (< (third e) 0)
+                               (consp (second e))
+                               (or (eq (car (second e)) :reg)
+                                   (and (eq (car (second e)) 'rotl) (= (length (second e)) 4)
+                                        (consp (third (second e))) (eq (car (third (second e))) :reg))))))))
+        (and (= (length w-a) (length w-b))
+             (every (lambda (pa)
+                      (let ((pb (assoc (car pa) w-b :test #'equal)))
+                        (and pb
+                             (or (core::alpha-equal (cdr pa) (cdr pb))
+                                 (let ((ra (gen-rf-to-regs (cdr pa) rf-map))
+                                       (rb (gen-rf-to-regs (cdr pb) rf-map)))
+                                   ;; 1. Congruence: replace SAT-proved equivalent lane extracts with a shared fresh reg
+                                   (let ((la (gen-collect-subforms #'lane-extract-p ra))
+                                         (lb (gen-collect-subforms #'lane-extract-p rb))
+                                         (li 0))
+                                     (dolist (xb lb)
+                                       (let ((xa (find-if (lambda (x) (proved-same-p x xb)) la)))
+                                         (when xa
+                                           (let* ((w (if (eq (car xa) 'bit-field) (fourth xa) (+ 128 (third xa))))
+                                                  (fresh (if (and (integerp w) (plusp w) (< w 128))
+                                                             `(wrap ,w (:reg ,(intern (format nil "LANE~D" li) :rec)))
+                                                             `(:reg ,(intern (format nil "LANE~D" li) :rec)))))
+                                             (when (proved-same-p xa `(wrap ,w ,xa))
+                                               (incf li)
+                                               (setq ra (subst fresh xa ra :test #'equal)
+                                                     rb (subst fresh xb rb :test #'equal))))))))
+                                   (or (core::alpha-equal ra rb)
+                                       ;; 2. Abstract identical (aref SYM IDX) reads
+                                       (multiple-value-bind (ea aa) (gen-abstract-arefs ra)
+                                         (multiple-value-bind (eb ab) (gen-abstract-arefs rb aa)
+                                           (let ((eb2 eb))
+                                             (dolist (kb (set-difference ab aa :test #'equal))
+                                               (let ((match (find-if (lambda (ka)
+                                                                       (and (eq (caar ka) (caar kb))
+                                                                            (proved-same-p (cdar ka) (cdar kb))))
+                                                                     aa)))
+                                                 (unless match (return-from gen-prove-writes-equiv nil))
+                                                 (setq eb2 (subst (cdr match) (cdr kb) eb2 :test #'equal))))
+                                             ;; 3. Congruence: replace identical (vsplat lw X) subforms with (vsplat lw (:reg vsplK))
+                                             (let ((vb (gen-collect-subforms (lambda (e) (and (consp e) (eq (car e) 'vsplat) (= (length e) 3))) eb2))
+                                                   (vi 0))
+                                               (dolist (vs (gen-collect-subforms (lambda (e) (and (consp e) (eq (car e) 'vsplat) (= (length e) 3))) ea))
+                                                 (when (member vs vb :test #'equal)
+                                                   (let ((fresh `(vsplat ,(second vs) (:reg ,(intern (format nil "VSPL~D" vi) :rec)))))
+                                                     (incf vi)
+                                                     (setq ea (subst fresh vs ea :test #'equal)
+                                                           eb2 (subst fresh vs eb2 :test #'equal))))))
+                                             (proved-same-p ea eb2))))))))))
+                    w-a)))))
+
+  (defun gen-factor-rotated-table-insn (insn host &key (prove t))
+    "for ANY instruction INSN whose DEFINSN reads a constant table (aref SYM IDX), discover declaratively:
+       - which non-register fields only rotate a 128-bit input register (ROT-INS)
+       - which non-register fields only conjugate a 128-bit read-modify-write register (ROT-IOS)
+       - which non-table side writes depend on a control field (SIDE-WRITES, covered directly on HOST)
+     Then cover and SAT-prove the single canonical core0 (all rotation fields = 0) using :table ops on HOST.
+     Returns a plist describing the factored instruction, or nil if INSN does not fit."
+    (let* ((isa (insn-isa insn))
+           (isel::*prove-isa* isa)
+           (equiv-cache (make-hash-table :test 'equal))
+           (fields (insn-fields insn))
+           (raw-all (let ((isel::*canon-expand-calls* t)) (isel::latest-writes (isel::guest-writes insn nil)))))
+      (unless (and raw-all (some (lambda (w) (isel::mentions-p (cdr w) '(aref))) raw-all))
+        (return-from gen-factor-rotated-table-insn nil))
+      ;; Partition fields into register-index fields (used as index of (:rf FILE field)) and control fields
+      (let ((reg-fields nil) (ctrl-fields nil) (all-rfs nil))
+        (dolist (w raw-all)
+          (dolist (rf (append (gen-expr-refs (car w)) (gen-expr-refs (cdr w))))
+            (pushnew rf all-rfs :test #'equal)
+            (when (and (cddr rf) (symbolp (third rf)) (find (third rf) fields :key #'first))
+              (pushnew (third rf) reg-fields))))
+        (dolist (f fields)
+          (unless (member (first f) reg-fields) (push f ctrl-fields)))
+        (setq reg-fields (nreverse reg-fields) ctrl-fields (nreverse ctrl-fields))
+        ;; Assign distinct concrete register numbers 1, 2, ... to reg-fields and 0 to ctrl-fields
+        (let* ((reg-vals (loop for rf in reg-fields for k from 1 collect (cons rf k)))
+               (ctrl0 (loop for f in ctrl-fields collect (cons (first f) 0)))
+               (base-vals (append reg-vals ctrl0))
+               (ws0 (gen-writes-concrete insn base-vals))
+               ;; Side writes: non-table writes whose target is not read by any other write and whose value
+               ;; varies with a control field without affecting table reads (e.g. broadcast/shuffle scratch)
+               (core-reads nil)
+               (side-targets nil))
+          (dolist (w ws0)
+            (when (isel::mentions-p (cdr w) '(aref))
+              (dolist (rf (gen-expr-refs (cdr w))) (pushnew rf core-reads :test #'equal))))
+          (dolist (w ws0)
+            (let ((tgt (car w)))
+              (when (and (consp tgt) (eq (car tgt) :place) (consp (second tgt)) (eq (car (second tgt)) :rf)
+                         (not (isel::mentions-p (cdr w) '(aref)))
+                         (not (member (second tgt) core-reads :test #'equal))
+                         (= (gen-rf-width isa (second (second tgt))) 128)
+                         ;; depends on some control field
+                         (some (lambda (cf)
+                                 (let* ((f (first cf))
+                                        (w1 (gen-writes-concrete insn (cons (cons f 1) (remove f base-vals :key #'car)))))
+                                   (not (core::alpha-equal (cdr (assoc tgt w1 :test #'equal)) (cdr w)))))
+                               ctrl-fields))
+                (push tgt side-targets))))
+          (let* ((core0 (remove-if (lambda (w) (member (car w) side-targets :test #'equal)) ws0))
+                 ;; Collect all 128-bit indexed (:rf FILE k) read/written in core0
+                 (rf-conc-map nil)
+                 (rfs-in-core nil)
+                 (written-rfs (loop for (tgt . nil) in core0
+                                    when (and (consp tgt) (eq (car tgt) :place) (consp (second tgt)) (eq (car (second tgt)) :rf))
+                                      collect (second tgt))))
+            (dolist (w core0)
+              (dolist (rf (gen-expr-refs (cdr w)))
+                (pushnew rf rfs-in-core :test #'equal)))
+            (dolist (rf (union rfs-in-core written-rfs :test #'equal))
+              (pushnew (cons rf (list :reg (intern (format nil "RF~D" (length rf-conc-map)) :rec))) rf-conc-map :key #'car :test #'equal))
+            ;; Discover for each control field whether it rotates an input 128-bit reg or conjugates an in-place 128-bit reg
+            (let ((rot-ins nil) (rot-ios nil) (cand-128 (remove-if-not (lambda (rf) (and (cddr rf) (= (gen-rf-width isa (second rf)) 128))) rfs-in-core)))
+              (dolist (cf ctrl-fields)
+                (let* ((fname (first cf)) (fwidth (third cf)) (fcount (ash 1 fwidth))
+                       (found nil))
+                  ;; Check if core writes are invariant under cf (e.g. cf only affects side-writes)
+                  (when (loop for k from 1 below fcount always
+                              (let ((ck (remove-if (lambda (w) (member (car w) side-targets :test #'equal))
+                                                   (gen-writes-concrete insn (cons (cons fname k) (remove fname base-vals :key #'car))))))
+                                (equal ck core0)))
+                    (setq found :invariant))
+                  ;; Test A: input rotation of a 128-bit read register R
+                  (unless found
+                    (dolist (r cand-128)
+                      (unless (or found (member r written-rfs :test #'equal)
+                                  (find r rot-ins :key (lambda (x) (sublis reg-vals (second x))) :test #'equal))
+                        (dolist (lw '(16 32 8 64))
+                          (let ((period (floor 128 lw)) (proved (make-hash-table :test 'equal)))
+                            (when (and (not found)
+                                       (loop for k from 1 below fcount always
+                                             (let* ((ck (remove-if (lambda (w) (member (car w) side-targets :test #'equal))
+                                                                   (gen-writes-concrete insn (cons (cons fname k) (remove fname base-vals :key #'car)))))
+                                                    (sh (* lw (mod k period)))
+                                                    (rot-r (if (= sh 0) r `(rotl 128 ,r ,sh)))
+                                                    (exp-k (loop for (t0 . e0) in core0 collect (cons t0 (subst rot-r r e0 :test #'equal))))
+                                                    (pair (cons ck exp-k)))
+                                               (or (equal ck exp-k) (gethash pair proved)
+                                                   (and (gen-prove-writes-equiv isa ck exp-k rf-conc-map equiv-cache) (setf (gethash pair proved) t))))))
+                              (let ((rfield (car (rassoc (third r) reg-vals))))
+                                (push (list fname (list :rf (second r) rfield) lw period) rot-ins)
+                                (setq found :rot-in))))))))
+                  ;; Test B: read-modify-write conjugation of a 128-bit written+read register R
+                  (unless found
+                    (dolist (r cand-128)
+                      (when (and (not found) (member r written-rfs :test #'equal)
+                                 (not (find r rot-ios :key (lambda (x) (sublis reg-vals (second x))) :test #'equal)))
+                        (dolist (lw '(16 32 8 64))
+                          (let ((period (floor 128 lw)) (proved (make-hash-table :test 'equal)))
+                            (when (and (not found)
+                                       (loop for k from 1 below fcount always
+                                             (let* ((ck (remove-if (lambda (w) (member (car w) side-targets :test #'equal))
+                                                                   (gen-writes-concrete insn (cons (cons fname k) (remove fname base-vals :key #'car)))))
+                                                    (sh (* lw (mod k period)))
+                                                    (rot-in (if (= sh 0) r `(rotl 128 ,r ,sh)))
+                                                    (exp-k (loop for (t0 . e0) in core0
+                                                                 collect (if (equal t0 (list :place r))
+                                                                             (cons t0 (if (= sh 0) e0 `(rotl 128 ,(subst rot-in r e0 :test #'equal) ,(- 128 sh))))
+                                                                             (cons t0 e0))))
+                                                    (pair (cons ck exp-k)))
+                                               (or (equal ck exp-k) (gethash pair proved)
+                                                   (and (gen-prove-writes-equiv isa ck exp-k rf-conc-map equiv-cache) (setf (gethash pair proved) t))))))
+                              (let ((rfield (car (rassoc (third r) reg-vals))))
+                                (push (list fname (list :rf (second r) rfield) lw period) rot-ios)
+                                (setq found :rot-io))))))))
+                  (unless found (return-from gen-factor-rotated-table-insn nil))))
+              ;; When factoring > 1 control field, verify joint independence across all simultaneous non-zero tuples
+              ;; (catches cross-term interactions between control fields and verifies side-writes depend only on their single field).
+              (let ((side-dep-map nil))
+                (dolist (st side-targets)
+                  (let* ((dep-cf (find-if (lambda (cf)
+                                            (let* ((f (first cf))
+                                                   (w1 (gen-writes-concrete insn (cons (cons f 1) (remove f base-vals :key #'car)))))
+                                              (not (core::alpha-equal (cdr (assoc st w1 :test #'equal)) (cdr (assoc st ws0 :test #'equal))))))
+                                          ctrl-fields))
+                         (sf (first dep-cf)) (scount (ash 1 (third dep-cf)))
+                         (expected-by-k (make-hash-table :test 'eql)))
+                    (dotimes (k scount)
+                      (let ((wk (gen-writes-concrete insn (cons (cons sf k) (remove sf base-vals :key #'car)))))
+                        (setf (gethash k expected-by-k) (cdr (assoc st wk :test #'equal)))))
+                    (push (list st dep-cf expected-by-k) side-dep-map)))
+                (when (> (length ctrl-fields) 1)
+                  ;; First attempt fast compositional non-interference proof on symbolic RAW-ALL:
+                  ;; if every side-write mentions only its own dep-cf, and every multi-field core write
+                  ;; decomposes as OUTER(io-cf, (vsplat lw X(in-cf))) where OUTER satisfies conjugation
+                  ;; universally over (:reg hole) and X does not read the conjugated register, then all
+                  ;; simultaneous control-field tuples are proved without enumerating the Cartesian product.
+                  ;; Otherwise fall back to exhaustive tuple enumeration (up to 4096 combinations).
+                  (let* ((all-cf-names (mapcar #'first ctrl-fields))
+                         (side-ok
+                           (every (lambda (sd)
+                                    (destructuring-bind (st dep-cf exp-tbl) sd
+                                      (declare (ignore exp-tbl))
+                                      (let* ((w (find-if (lambda (rw) (equal (sublis reg-vals (car rw)) st)) raw-all))
+                                             (other-cfs (remove (first dep-cf) all-cf-names)))
+                                        (and w (not (isel::mentions-p (cdr w) other-cfs))))))
+                                  side-dep-map))
+                         (comp-ok
+                           (and side-ok
+                                (every (lambda (rw)
+                                         (or (member (sublis reg-vals (car rw)) side-targets :test #'equal)
+                                             (let ((used-cfs (remove-if-not (lambda (f) (isel::mentions-p (cdr rw) (list f))) all-cf-names)))
+                                               (cond
+                                                 ((<= (length used-cfs) 1) t)
+                                                 (t
+                                                  (let* ((tgt (car rw))
+                                                         (rf (and (consp tgt) (eq (car tgt) :place) (second tgt)))
+                                                         (ro (and rf (find rf rot-ios :key #'second :test #'equal))))
+                                                    (when ro
+                                                      (destructuring-bind (io-cf io-rf lw period) ro
+                                                        (declare (ignore io-rf))
+                                                        (let ((vsp (devreg-subform 'vsplat (cdr rw))))
+                                                          (when (and vsp (eql (second vsp) lw))
+                                                            (let* ((hole-vsp `(vsplat ,lw (:reg hole)))
+                                                                   (outer (subst hole-vsp vsp (cdr rw) :test #'equal))
+                                                                   (inner (third vsp))
+                                                                   (other-cfs (remove io-cf all-cf-names))
+                                                                   (inner-cfs (remove-if-not (lambda (f) (isel::mentions-p inner (list f))) all-cf-names)))
+                                                              (when (and (not (isel::mentions-p outer other-cfs))
+                                                                         (<= (length inner-cfs) 1)
+                                                                         (not (member io-cf inner-cfs))
+                                                                         (not (member rf (gen-expr-refs inner) :test #'equal)))
+                                                                (let* ((cf-spec (find io-cf ctrl-fields :key #'first))
+                                                                       (fcount (ash 1 (third cf-spec)))
+                                                                       (outer-0 (isel::simp (sublis (list (cons io-cf 0)) outer)))
+                                                                       (c-rf (sublis reg-vals rf))
+                                                                       (c-outer-0 (sublis reg-vals outer-0))
+                                                                       (hole-proved (make-hash-table :test 'equal)))
+                                                                  (loop for k from 1 below fcount always
+                                                                        (let* ((sh (* lw (mod k period)))
+                                                                               (c-outer-k (sublis reg-vals (isel::simp (sublis (list (cons io-cf k)) outer))))
+                                                                               (c-exp-k (if (= sh 0) c-outer-0
+                                                                                            `(rotl 128 ,(subst `(rotl 128 ,c-rf ,sh) c-rf c-outer-0 :test #'equal) ,(- 128 sh))))
+                                                                               (pair (cons c-outer-k c-exp-k)))
+                                                                          (or (core::alpha-equal c-outer-k c-exp-k)
+                                                                              (gethash pair hole-proved)
+                                                                              (and (eq :proved (car (isel::prove-same
+                                                                                                     (gen-rf-to-regs c-outer-k rf-conc-map)
+                                                                                                     (gen-rf-to-regs c-exp-k rf-conc-map)
+                                                                                                     :reg-width 128 :isa isa)))
+                                                                                   (setf (gethash pair hole-proved) t))))))))))))))))))
+                                       raw-all))))
+                    (unless comp-ok
+                      (let ((total-combos (reduce #'* ctrl-fields :key (lambda (cf) (ash 1 (third cf))))))
+                        (when (> total-combos 4096) (return-from gen-factor-rotated-table-insn nil))
+                        (let ((joint-proved (make-hash-table :test 'equal)))
+                          (labels ((expected-core (cvals)
+                                     (let ((res core0))
+                                       (dolist (ri rot-ins)
+                                         (destructuring-bind (cf rf lw period) ri
+                                           (let* ((r (sublis reg-vals rf))
+                                                  (k (cdr (assoc cf cvals)))
+                                                  (sh (* lw (mod k period))))
+                                             (when (/= sh 0)
+                                               (let ((rot-r `(rotl 128 ,r ,sh)))
+                                                 (setq res (loop for (t0 . e0) in res
+                                                                 collect (cons t0 (subst rot-r r e0 :test #'equal)))))))))
+                                       (dolist (ro rot-ios)
+                                         (destructuring-bind (cf rf lw period) ro
+                                           (let* ((r (sublis reg-vals rf))
+                                                  (k (cdr (assoc cf cvals)))
+                                                  (sh (* lw (mod k period))))
+                                             (when (/= sh 0)
+                                               (let ((rot-in `(rotl 128 ,r ,sh)))
+                                                 (setq res (loop for (t0 . e0) in res
+                                                                 collect (if (equal t0 (list :place r))
+                                                                             (cons t0 `(rotl 128 ,(subst rot-in r e0 :test #'equal) ,(- 128 sh)))
+                                                                             (cons t0 e0)))))))))
+                                       res))
+                                   (check-tuples (rem acc nonzero)
+                                     (if (null rem)
+                                         (when (>= nonzero 2)
+                                           (let* ((wk (gen-writes-concrete insn (append reg-vals acc)))
+                                                  (ck (remove-if (lambda (w) (member (car w) side-targets :test #'equal)) wk))
+                                                  (exp-k (expected-core acc))
+                                                  (pair (cons ck exp-k)))
+                                             (unless (or (core::alpha-equal ck exp-k) (gethash pair joint-proved)
+                                                         (and (gen-prove-writes-equiv isa ck exp-k rf-conc-map equiv-cache)
+                                                              (setf (gethash pair joint-proved) t)))
+                                               (return-from gen-factor-rotated-table-insn nil))
+                                             (dolist (sd side-dep-map)
+                                               (destructuring-bind (st dep-cf exp-tbl) sd
+                                                 (let ((actual (cdr (assoc st wk :test #'equal)))
+                                                       (expect (gethash (cdr (assoc (first dep-cf) acc)) exp-tbl)))
+                                                   (unless (core::alpha-equal actual expect)
+                                                     (return-from gen-factor-rotated-table-insn nil)))))))
+                                         (let* ((cf (first rem)) (fname (first cf)) (fcount (ash 1 (third cf))))
+                                           (dotimes (k fcount)
+                                             (check-tuples (rest rem) (cons (cons fname k) acc)
+                                                           (if (= k 0) nonzero (1+ nonzero))))))))
+                            (check-tuples ctrl-fields nil 0)))))))
+                ;; Now cover side-writes and canonical core0 on HOST!
+                (let* ((host-tbl (if (keywordp host) (isel::isel-host host) host))
+                       (tiles (funcall (isel::host-entry host-tbl :tiles)))
+                       (operand (isel::host-entry host-tbl :operand))
+                       (word-place (isel::host-entry host-tbl :word-place nil))
+                       (sym-core0 (loop for (t0 . e0) in (gen-writes-concrete insn ctrl0)
+                                        unless (member (sublis reg-vals t0) side-targets :test #'equal)
+                                          collect (cons t0 e0)))
+                       (side-plans nil)
+                       (core-plans nil)
+                       (rot-in-vars (loop for ri in rot-ins collect (cons (second ri) (gensym "RIN"))))
+                       (rot-io-vars (loop for ro in rot-ios collect (cons (second ro) (cons (gensym "RIOIN") (gensym "RIOOUT"))))))
+                  (unless (integerp word-place) (return-from gen-factor-rotated-table-insn nil))
+                  ;; 1. Cover each side write across its control field
+                  (isel::with-isel-host (host-tbl)
+                    (dolist (st side-targets)
+                      (let* ((sym-st (car (find-if (lambda (w) (equal (sublis reg-vals (car w)) st)) raw-all)))
+                             (rf-tgt (second sym-st))
+                             (dep-cf (second (assoc st side-dep-map :test #'equal)))
+                             (sf (first dep-cf)) (scount (ash 1 (third dep-cf)))
+                             (cases nil))
+                        (dotimes (k scount)
+                          (let* ((wk (gen-writes-concrete insn (cons (cons sf k) (remove sf ctrl0 :key #'car))))
+                                 (expr (cdr (assoc sym-st wk :test #'equal)))
+                                 (isel::*uwidth-leaf* (lambda (x) (when (and (consp x) (eq (car x) :rf)) (gen-rf-width isa (second x))))))
+                            (multiple-value-bind (c p) (isel::cover expr :v128 nil (make-hash-table :test 'equal))
+                              (unless c (return-from gen-factor-rotated-table-insn nil))
+                              (when prove
+                                (let* ((pe (isel::simp (isel::plan-expr p tiles operand)))
+                                       (pr (isel::prove-same expr pe :reg-width 128 :isa isa)))
+                                  (unless (eq (car pr) :proved)
+                                    (return-from gen-factor-rotated-table-insn nil))))
+                              (push (cons k p) cases))))
+                        (push (list (list :slot (second rf-tgt) 128) sf (nreverse cases)) side-plans)))
+                    ;; 2. Cover core0: extract top lane of rotated inputs via (:op :word), lift (aref SYM IDX) -> (:op (:table tid bits))
+                    (let* ((memo (make-hash-table :test 'equal))
+                           (table-plans nil)
+                           (slot-widths nil)
+                           (src-subs nil))
+                      ;; Map each rotated input's top lane (lane-le lw R (- period 1)) -> scalar shift of (:op :word)
+                      (dolist (ri rot-ins)
+                        (destructuring-bind (cf rf lw period) ri
+                          (declare (ignore cf))
+                          (let* ((vvar (cdr (assoc rf rot-in-vars :test #'equal)))
+                                 (lane-expr `(lane-le ,lw ,rf ,(- period 1)))
+                                 (ash-expr `(ash ,rf ,(- lw 128)))
+                                 (wrap-ash-expr `(wrap ,lw ,ash-expr))
+                                 (bf-expr `(bit-field ,rf ,(- 128 lw) ,lw))
+                                 (sym-src (intern (format nil "VSRC~D" (length src-subs)) :rec))
+                                 (wshift (- 32 lw))
+                                 (word-plan (list :op :word :i64 '(:v128) (list :leaf (list :vreg vvar))))
+                                 (src-plan (if (= wshift 0) word-plan
+                                               (let* ((src-expr (isel::simp `(wrap 32 (ash (:reg w0) ,(- wshift)))))
+                                                      (isel::*uwidth-leaf* (lambda (x) (when (and (consp x) (eq (car x) :reg)) 32))))
+                                                 (multiple-value-bind (c p) (isel::cover src-expr :i64 nil memo)
+                                                   (unless c (return-from gen-factor-rotated-table-insn nil))
+                                                   (when prove
+                                                     (let* ((pe (isel::simp (isel::plan-expr p tiles operand)))
+                                                            (pr (isel::prove-same src-expr pe :reg-width 32 :isa isa)))
+                                                       (unless (eq (car pr) :proved)
+                                                         (return-from gen-factor-rotated-table-insn nil))))
+                                                   (subst word-plan '(:leaf (:reg w0)) p :test #'equal))))))
+                            ;; Verify the composed (:op :word) + shift plan actually extracts the top LW-bit lane on HOST
+                            (when prove
+                              (let* ((pe (isel::simp (isel::plan-expr
+                                                      (subst (list :leaf rf) (list :leaf (list :vreg vvar)) src-plan :test #'equal)
+                                                      tiles operand)))
+                                     (pr (isel::prove-same (isel::simp lane-expr) pe :reg-width 128 :isa isa)))
+                                (unless (eq (car pr) :proved)
+                                  (return-from gen-factor-rotated-table-insn nil))))
+                            (dolist (le (list lane-expr wrap-ash-expr ash-expr bf-expr))
+                              (push (list le sym-src src-plan lw) src-subs)))))
+                      (labels ((prep-scalar (x)
+                                 (cond ((atom x) x)
+                                       ((assoc x src-subs :test #'equal)
+                                        (list :reg (second (assoc x src-subs :test #'equal))))
+                                       ((and (eq (car x) :rf) (null (cddr x)))
+                                        (let ((w (gen-rf-width isa (second x))))
+                                          (pushnew (cons (second x) w) slot-widths :key #'car)
+                                          (list :slot (second x))))
+                                       ((and (eq (car x) 'ash) (integerp (third x)) (> (third x) 0)
+                                             (let ((isel::*uwidth-leaf* (lambda (z) (when (and (consp z) (eq (car z) :rf)) (gen-rf-width isa (second z))))))
+                                               (<= (+ (or (isel::uwidth (second x)) 33) (third x)) 32)))
+                                        `(wrap 32 (ash ,(prep-scalar (second x)) ,(third x))))
+                                       (t (cons (prep-scalar (car x)) (prep-scalar (cdr x))))))
+                               (lift-and-cover-tables (x)
+                                 (cond ((atom x) x)
+                                       ((and (eq (car x) 'aref) (= (length x) 3) (symbolp (second x)))
+                                        (let* ((sym (second x))
+                                               (bits (second (array-element-type (symbol-value sym))))
+                                               (idx (isel::simp `(wrap 32 ,(lift-and-cover-tables (third x)))))
+                                               (key (cons sym idx))
+                                               (hit (assoc key table-plans :test #'equal)))
+                                          (if hit (second hit)
+                                              (let ((isel::*uwidth-leaf*
+                                                      (lambda (z) (when (and (consp z) (member (car z) '(:slot :reg))) 32))))
+                                                (multiple-value-bind (c p) (isel::cover idx :i64 nil memo)
+                                                  (unless c (return-from gen-factor-rotated-table-insn nil))
+                                                  (when prove
+                                                    (let ((pr (isel::prove-same idx (isel::simp (isel::plan-expr p tiles operand))
+                                                                                :reg-width 32 :slots slot-widths)))
+                                                      (unless (eq (car pr) :proved)
+                                                        (return-from gen-factor-rotated-table-insn nil))))
+                                                  (let* ((tid (gen-register-table sym bits))
+                                                         (tsym (intern (format nil "TBL~D" (length table-plans)) :rec))
+                                                         (tplan (list :op (list :table tid bits) :i64 '(:i64) p))
+                                                         (ref `(wrap ,bits (:reg ,tsym))))
+                                                    (push (list key ref tsym tplan bits) table-plans)
+                                                    ref))))))
+                                       (t (cons (lift-and-cover-tables (car x)) (lift-and-cover-tables (cdr x))))))
+                               (plug-plan (p)
+                                 (let ((res p))
+                                   (dolist (tp table-plans)
+                                     (setq res (subst (fourth tp) (list :leaf (list :reg (third tp))) res :test #'equal)))
+                                   (dolist (ss src-subs)
+                                     (setq res (subst (third ss) (list :leaf (list :reg (second ss))) res :test #'equal)))
+                                   res))
+                               (cover-scalar-32 (expr)
+                                 (let* ((prepped (isel::simp (prep-scalar expr)))
+                                        (lifted (isel::simp `(wrap 32 ,(lift-and-cover-tables prepped))))
+                                        (isel::*uwidth-leaf*
+                                          (lambda (z) (when (and (consp z) (member (car z) '(:slot :reg))) 32))))
+                                   (multiple-value-bind (c p) (isel::cover lifted :i64 nil memo)
+                                     (unless c (return-from gen-factor-rotated-table-insn nil))
+                                     (when prove
+                                       (let ((pr (isel::prove-same lifted (isel::simp (isel::plan-expr p tiles operand))
+                                                                   :reg-width 32 :slots slot-widths)))
+                                         (unless (eq (car pr) :proved)
+                                           (return-from gen-factor-rotated-table-insn nil))))
+                                     (plug-plan p)))))
+                        (dolist (w sym-core0)
+                          (let* ((rf (second (car w)))
+                                 (rw (gen-rf-width isa (second rf)))
+                                 (rhs (cdr w))
+                                 (io-entry (assoc rf rot-io-vars :test #'equal)))
+                            (cond
+                              ;; Conjugated 128-bit output: extract scalar lane-0 expression and SAT-prove RHS == lane-0 insert
+                              (io-entry
+                               (let* ((ro (find rf rot-ios :key #'second :test #'equal))
+                                      (lw (third ro))
+                                      (nlanes (floor 128 lw))
+                                      (idx-mask (loop for j below nlanes sum (ash j (* lw (- nlanes 1 j)))))
+                                      (vsplat-form (devreg-subform 'vsplat rhs))
+                                      (scalar-expr (and vsplat-form (eql (second vsplat-form) lw) (third vsplat-form))))
+                                 (unless scalar-expr (return-from gen-factor-rotated-table-insn nil))
+                                 ;; SAT-prove that RHS actually equals the lane-0 insert of SCALAR-EXPR into RF
+                                 (let ((rhs-template (isel::simp
+                                                      `(vmap ,lw (lambda (n x old) (if (= n 0) x old))
+                                                             ,idx-mask
+                                                             (vsplat ,lw ,scalar-expr)
+                                                             ,rf))))
+                                   (unless (gen-prove-writes-equiv isa
+                                                                   (list (cons (sublis reg-vals (car w)) (sublis reg-vals rhs)))
+                                                                   (list (cons (sublis reg-vals (car w)) (sublis reg-vals rhs-template)))
+                                                                   rf-conc-map)
+                                     (return-from gen-factor-rotated-table-insn nil)))
+                                 (let* ((sc-plan (cover-scalar-32 scalar-expr))
+                                        ;; Insert low LW bits of scalar word 0 into lane 0 (top lane) of pre-rotated R
+                                        (lo-lane (- (floor (+ word-place lw) lw) 1))
+                                        (v-in (cadr io-entry)) (v-out (cddr io-entry))
+                                        (ins-expr (isel::simp
+                                                   `(vmap ,lw (lambda (n x old) (if (= n 0) x old))
+                                                          ,idx-mask
+                                                          (vsplat ,lw (lane-le ,lw (:rf ,(second rf) rres) ,lo-lane))
+                                                          ,rf)))
+                                        (isel::*uwidth-leaf* (lambda (z) (when (and (consp z) (eq (car z) :rf)) 128))))
+                                   (multiple-value-bind (c ip) (isel::cover ins-expr :v128 nil memo)
+                                     (unless c (return-from gen-factor-rotated-table-insn nil))
+                                     (when prove
+                                       (let* ((pe (isel::simp (isel::plan-expr ip tiles operand)))
+                                              (pr (isel::prove-same ins-expr pe :reg-width 128 :isa isa)))
+                                         (unless (eq (car pr) :proved)
+                                           (return-from gen-factor-rotated-table-insn nil))))
+                                     (let* ((ip1 (subst (list :leaf (list :vreg v-in)) (list :leaf rf) ip :test #'equal))
+                                            (ip2 (subst (list :op :to-v128 :v128 '(:i64) sc-plan)
+                                                        (list :leaf (list :rf (second rf) 'rres)) ip1 :test #'equal)))
+                                       (push (cons (list :vout v-out) ip2) core-plans))))))
+                              ;; Narrow scalar state slot write (e.g. rspdivout, rspdph)
+                              ((and (null (cddr rf)) (<= rw 32))
+                               (push (cons (list :slot (second rf) rw) (cover-scalar-32 rhs)) core-plans))
+                              (t (return-from gen-factor-rotated-table-insn nil))))))
+                      (let ((core-variant (list 1 nil (nreverse core-plans) nil)))
+                        (when (variant-fits-p core-variant)
+                          (list :insn insn :rot-ins rot-ins :rot-ios rot-ios
+                                :rot-in-vars rot-in-vars :rot-io-vars rot-io-vars
+                                :side-plans (nreverse side-plans)
+                                :core-variant core-variant))))))))))))))
+
+(defmacro define-rotated-table-emitters (prefix isa host &key plain-var (prove t))
+  "discover, cover, SAT-prove and emit all constant-table lane-rotated instructions of ISA on HOST.
+   Host backend contract required by emitted code:
+     - isel host entry :WORD-PLACE (bit offset of a 32-bit scalar in a 128-bit vector reg; SAT-checked
+       against top-lane extraction via (:op :word)) and :to-v128 / :word tiles;
+     - plan op (:table tid bits) in GEN-VARIANT's backend emitter reading zero-extended BITS-bit
+       big-endian elements from *REC-GEN-TABLES* (packed by REC-TABLE-BYTES / GEN-TABLE-POOL-LAYOUT);
+     - (REC-VROTL-BYTES dst src bytes) rotating 128-bit vector reg SRC left by (mod BYTES 16) bytes into DST;
+     - standard vector-rec hooks (REC-VSLOT-IN/OUT/COUNT/READ, REC-VSTATE-IN/OUT, REC-VTEMP/FREE, REC-VPIN/UNPIN)."
+  (let* ((isel::*prove-isa* isa)
+         (defs nil) (names nil))
+    (dolist (insn (isa-insn-list isa))
+      (let ((f (gen-factor-rotated-table-insn insn host :prove prove)))
+        (when f
+          (let* ((fn (intern (format nil "~A/~A" (symbol-name prefix) (symbol-name (insn-name insn))) :rec))
+                 (rot-ins (getf f :rot-ins)) (rot-ios (getf f :rot-ios))
+                 (rot-in-vars (getf f :rot-in-vars)) (rot-io-vars (getf f :rot-io-vars))
+                 (side-plans (getf f :side-plans)) (core-v (getf f :core-variant)))
+            (multiple-value-bind (c-emit c-count c-vars) (gen-variant (third core-v))
+              (let ((side-emits nil) (side-counts nil) (side-vars nil))
+                (dolist (sp side-plans)
+                  (destructuring-bind (tgt sf cases) sp
+                    (let ((ec nil) (cc nil))
+                      (dolist (kc cases)
+                        (multiple-value-bind (em ct vs) (gen-variant (list (cons tgt (cdr kc))))
+                          (setq side-vars (append side-vars vs))
+                          (push `(,(car kc) ,@em) ec)
+                          (push `(,(car kc) ,@ct) cc)))
+                      (push `(case ,sf ,@(nreverse ec)) side-emits)
+                      (push `(case ,sf ,@(nreverse cc)) side-counts))))
+                (let* ((all-vars (append c-vars side-vars
+                                         (loop for (nil . v) in rot-in-vars collect (cons v 'u8))
+                                         (loop for (nil . (vi . vo)) in rot-io-vars append (list (cons vi 'u8) (cons vo 'u8)))))
+                       (pre-in (loop for (cf rf lw period) in rot-ins
+                                     for v = (cdr (assoc rf rot-in-vars :test #'equal))
+                                     for step = (floor lw 8)
+                                     collect `(let ((r (,(if (gen-vec-file-p (second rf)) 'rec-vslot-in 'rec-vstate-in)
+                                                        (rec-file-off ,(second rf) ,(third rf))))
+                                                    (sh (logand ,cf ,(1- period))))
+                                                (declare (type u8 r) (type u32 sh))
+                                                (if (/= sh 0)
+                                                    (progn (setq ,v (rec-vtemp)) (rec-vrotl-bytes ,v r (* ,step sh)) (rec-vtemp-free r 255))
+                                                    (setq ,v r))
+                                                (rec-vpin ,v))))
+                       (pre-io (loop for (cf rf lw period) in rot-ios
+                                     for vi = (cadr (assoc rf rot-io-vars :test #'equal))
+                                     for step = (floor lw 8)
+                                     collect `(let ((r (,(if (gen-vec-file-p (second rf)) 'rec-vslot-in 'rec-vstate-in)
+                                                        (rec-file-off ,(second rf) ,(third rf))))
+                                                    (sh (logand ,cf ,(1- period))))
+                                                (declare (type u8 r) (type u32 sh))
+                                                (if (/= sh 0)
+                                                    (progn (setq ,vi (rec-vtemp)) (rec-vrotl-bytes ,vi r (* ,step sh)) (rec-vtemp-free r 255))
+                                                    (setq ,vi r))
+                                                (rec-vpin ,vi))))
+                       (post-io (loop for (cf rf lw period) in rot-ios
+                                      for vi = (cadr (assoc rf rot-io-vars :test #'equal))
+                                      for vo = (cddr (assoc rf rot-io-vars :test #'equal))
+                                      for step = (floor lw 8)
+                                      collect `(let ((sh (logand ,cf ,(1- period))))
+                                                 (declare (type u32 sh))
+                                                 (rec-vunpin ,vi)
+                                                 (rec-vtemp-free ,vi ,vo)
+                                                 (when (/= sh 0) (rec-vrotl-bytes ,vo ,vo (- 16 (* ,step sh))))
+                                                 (,(if (gen-vec-file-p (second rf)) 'rec-vslot-out 'rec-vstate-out)
+                                                  (rec-file-off ,(second rf) ,(third rf)) ,vo)
+                                                 (rec-vtemp-free ,vo 255))))
+                       (post-in (loop for (nil . v) in rot-in-vars
+                                      collect `(progn (rec-vunpin ,v) (rec-vtemp-free ,v 255))))
+                       (cnt-rot (append
+                                 (loop for (nil rf) in rot-ins
+                                       when (gen-vec-file-p (second rf))
+                                         append `((rec-vslot-count (rec-file-off ,(second rf) ,(third rf)))
+                                                  (rec-vslot-read (rec-file-off ,(second rf) ,(third rf)))))
+                                 (loop for (nil rf) in rot-ios
+                                       when (gen-vec-file-p (second rf))
+                                         append `((rec-vslot-count (rec-file-off ,(second rf) ,(third rf)))
+                                                  (rec-vslot-read (rec-file-off ,(second rf) ,(third rf))))))))
+                  (push (insn-name insn) names)
+                  (push `(defun ,fn (insn emit)
+                           (declare (type ,*rec-gen-word-type* insn))
+                           (let ,(loop for (field pos width) in (insn-fields insn) collect `(,field (ldb (byte ,width ,pos) insn)))
+                             (declare (ignorable ,@(mapcar #'first (insn-fields insn))))
+                             (if emit
+                                 (let ,(mapcar (lambda (v) `(,(car v) 0)) all-vars)
+                                   (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) all-vars)
+                                            (ignorable ,@(mapcar #'car all-vars)))
+                                   (rec-begin-insn)
+                                   (rec-vec-begin)
+                                   ,@(nreverse side-emits)
+                                   ,@pre-in
+                                   ,@pre-io
+                                   ,@c-emit
+                                   ,@post-io
+                                   ,@post-in)
+                                 (progn
+                                   ,@(nreverse side-counts)
+                                   ,@c-count
+                                   (rec-need-vtemps ,(+ (length rot-ins) (length rot-ios) 4))
+                                   ,@cnt-rot))
+                             t))
+                        defs))))))))
+    `(progn
+       ,@(when plain-var
+           `((eval-when (:compile-toplevel :load-toplevel :execute)
+               (dolist (nm ',(nreverse names)) (pushnew nm ,plain-var)))))
+       ,@(nreverse defs))))

@@ -250,7 +250,8 @@
 
 (declaim (type pp-rt-table *spu-plan-table*)
          (type pp-rt-env *spu-plan-env*)
-         (type u32 *spu-plan-cross* *spu-regime*)
+         (type u32 *spu-plan-cross* *spu-regime* *spu-regime-seen*)
+         (type u64 *spu-regime-switches*)
          (type u8 *spu-plan-ready* *spu-plan-warned* *spu-turn-ran*)
          (type u32 *spu-while*)
          (type u64 *spu-whiles* *spu-while-from* *spu-while-ran*)
@@ -263,6 +264,7 @@
 (defparameter *spu-plan-ready* 0 "1: *SPU-PLAN-TABLE* and *SPU-PLAN-CROSS* are initialized")
 (defparameter *spu-plan-cross* #xFFFFFFFF "static crossover instruction count where SPU beats PPU (from PP-RT-ENVELOPE)")
 (defparameter *spu-regime* #xFFFFFFFF "last logged execution domain (+CELL-DOM-PPU+ or +CELL-DOM-SPU+)")
+(defparameter *spu-regime-seen* 0) (defparameter *spu-regime-switches* 0)
 (defparameter *spu-plan-warned* 0 "1: runtime job-latency divergence note already emitted")
 (defparameter *spu-turn-ran* 0 "1: SPU executed at least one job in the current turn (cleared by UNIT-HOME)")
 (defparameter *spu-check* 0 "1 while the caller's processor runs each job again")
@@ -393,8 +395,10 @@
   "a run of K instructions has left the unit at PC for the reason WHY"
   (declare (type u32 pc k why))
   ;; the next instruction is the caller's: by what it is, or as its block has more than may run. Where there is no code the unit
-  ;; has jumped there
-  (when (> k 0) (if (= why (spu-n "SPU-STOP-NO-CODE")) (setq *spu-jumped* 1) (setq *spu-stop* pc)))
+  ;; has jumped there. A guarded block-ender that trips its guard on its very first instruction (k = 0, why = CALLER) also hands off to the caller.
+  (cond ((= why (spu-n "SPU-STOP-CALLER")) (setq *spu-stop* pc))
+        ((and (> k 0) (= why (spu-n "SPU-STOP-NO-CODE"))) (setq *spu-jumped* 1))
+        ((> k 0) (setq *spu-stop* pc)))
   (cond ((= why (spu-n "SPU-STOP-LEFT")) (setq *spu-short* (+ *spu-short* 1)))
         ((= why (spu-n "SPU-STOP-NO-CODE")) (setq *spu-no-code* (+ *spu-no-code* 1))))
   nil)
@@ -475,10 +479,7 @@
     (dotimes (s nsegs)
       (when (and (= cross #xFFFFFFFF) (= (aref (ppe-dom *spu-plan-env*) s) os.lv2.cellplan:+cell-dom-spu+))
         (setq cross (wrap 32 (aref (ppe-from *spu-plan-env*) s)))))
-    (setq *spu-plan-cross* cross
-          *spu-plan-ready* 1
-          *spu-regime* #xFFFFFFFF
-          *spu-plan-warned* 0))
+    (setq *spu-plan-cross* cross *spu-plan-ready* 1 *spu-regime* #xFFFFFFFF *spu-regime-seen* 0 *spu-regime-switches* 0 *spu-plan-warned* 0))
   (dotimes (i +most+)
     (setf (aref *spu-prog-saved* i) +spu-balance-cap-ns+
           (aref *spu-prog-jobs* i) 0
@@ -525,11 +526,13 @@
   nil)
 
 (defun spu-regime-set (dom)
-  "record active execution domain DOM and log whenever the regime changes"
+  "record active execution domain DOM; log each domain once and count all switches"
   (declare (type u32 dom))
   (when (/= dom *spu-regime*)
-    (setq *spu-regime* dom)
-    (spu-say-choice dom))
+    (setq *spu-regime* dom *spu-regime-switches* (+ *spu-regime-switches* 1))
+    (when (= (logand *spu-regime-seen* (ash 1 dom)) 0)
+      (setq *spu-regime-seen* (logior *spu-regime-seen* (ash 1 dom)))
+      (spu-say-choice dom)))
   nil)
 
 (defun spu-plan-validate ()
@@ -638,20 +641,14 @@
      #xFFFFFFFF))
 (define-state-differs)
 
-;;; the words of the devices' registers behind it (UNIT-WORDS), by the functions that the unit's instructions have for them
+;;; the words of the devices' registers behind it (UNIT-REGISTER-WRITES's :slots)
 (defmacro register-at (n) `(mem-read 32 (+ +state+ (glue-n "REGISTERS") ,(* 4 n))))
 (defmacro registers-put ()
-  (destructuring-bind (&optional ((read . words)) &rest writes) (written "*SPU-UNIT-REGISTERS*")
-    (declare (ignore writes))
-    `(progn ,@(loop for (n) in words collect `(mem-write 32 (+ +state+ (glue-n "REGISTERS") ,(* 4 n)) (,read ,n))))))
+  `(progn ,@(loop for (n place) in (getf (written "*SPU-UNIT-REG-WRITES*") :slots) collect `(mem-write 32 (+ +state+ (glue-n "REGISTERS") ,(* 4 n)) ,place))))
 (defmacro registers-take ()
-  (destructuring-bind (&optional reads ((write . words))) (written "*SPU-UNIT-REGISTERS*")
-    (declare (ignore reads))
-    `(progn ,@(loop for (n) in words collect `(,write ,n (register-at ,n))))))
+  `(progn ,@(loop for (n place nil wp) in (getf (written "*SPU-UNIT-REG-WRITES*") :slots) when wp collect `(setf ,place (register-at ,n)))))
 (defmacro registers-differ-p ()
-  (destructuring-bind (&optional ((read . reads)) ((write . words))) (written "*SPU-UNIT-REGISTERS*")
-    (declare (ignore reads write))
-    `(or ,@(loop for (n mask) in words collect `(/= (logand (register-at ,n) ,mask) (,read ,n))) nil)))
+  `(or ,@(loop for (n place nil wp) in (getf (written "*SPU-UNIT-REG-WRITES*") :slots) when wp collect `(/= (register-at ,n) ,place)) nil))
 
 ;;; ---- the comparison ------------------------------------------------------------------------------------------
 

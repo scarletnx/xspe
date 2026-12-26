@@ -101,7 +101,7 @@
                               (4 (spuw cwd :rt +spu-own1+ :ra 1 :i7 place))
                               (t (spuw cdd :rt +spu-own1+ :ra 1 :i7 (- place 4)))))
           (when (= size 8) (rec-spu (spuw rotqmbyi :rt +spu-own0+ :ra r :i7 (- 128 4))))
-          (let ((v (if (= size 8) +spu-own0+ r)) (q (if (= size 8) (+ +spu-own1+ 1) +spu-own0+)))
+          (let ((v (if (= size 8) +spu-own0+ r)) (q (if (or (= size 8) (= r +spu-own0+)) (+ +spu-own1+ 1) +spu-own0+)))
             (declare (type u8 v q))
             (rec-spu-quad 1 q at)
             (rec-spu (spuw shufb :rt q :ra v :rb q :rc +spu-own1+))
@@ -220,13 +220,58 @@
   (let ((r (rec-vtemp)))
     (declare (type u8 r))
     (when (/= *rec-spu-tables-at* 0)
-      (rec-spu (spuw ila :rt r :i18 (+ *rec-spu-tables-at* (* 256 table))))
+      (rec-spu (spuw ila :rt r :i18 (+ *rec-spu-tables-at* (aref *rec-spu-table-off* table))))
       (return-from rec-spu-table-in r))
     (setf (aref *rec-spu-table-fix* (* 2 *rec-spu-ntable*)) *rec-pos*
           (aref *rec-spu-table-fix* (+ (* 2 *rec-spu-ntable*) 1)) table)
     (setq *rec-spu-ntable* (+ *rec-spu-ntable* 1))
     (rec-spu (spuw ila :rt r :i18 0))
     r))
+
+(defun rec-spu-table-read (dst idx tid bits)
+  "DST = zero-extended BITS-bit big-endian element at index IDX of constant table TID"
+  (declare (type u8 dst idx bits) (type u32 tid))
+  (let ((base (rec-spu-table-in tid)) (off (rec-vtemp)))
+    (declare (type u8 base off))
+    (cond ((= bits 32) (rec-spu (spuw shli :rt off :ra idx :i7 2)))
+          ((= bits 16) (rec-spu (spuw shli :rt off :ra idx :i7 1)))
+          (t (rec-mov off idx)))
+    (rec-spu (spuw lqx :rt dst :ra base :rb off))
+    (rec-spu (spuw rotqby :rt dst :ra dst :rb off))
+    (when (< bits 32)
+      (rec-spu (spuw rotmi :rt dst :ra dst :i7 (- 128 (- 32 bits)))))
+    (rec-vtemp-free off 255)
+    (rec-vtemp-free base 255))
+  nil)
+
+(defun rec-vrotl-bytes (dst src bytes)
+  "rotate 128-bit vector register SRC left by BYTES (0..15) bytes into DST"
+  (declare (type u8 dst src) (type u32 bytes))
+  (let ((n (logand bytes 15)))
+    (declare (type u32 n))
+    (if (= n 0)
+        (rec-vmov dst src)
+        (rec-spu (spuw rotqbyi :rt dst :ra src :i7 n))))
+  nil)
+
+(defun rec-trap-check (r)
+  "branch to side exit when word 0 of R /= 0 -> patch position"
+  (declare (type u8 r))
+  (let ((at *rec-pos*))
+    (declare (type u32 at))
+    (rec-spu (spuw brnz :rt r :i16 0))
+    at))
+
+(defun rec-seed-join (slow insn)
+  "side exit after native commits: jump past stub, stub leaves to caller at *rec-insn-pc*"
+  (declare (type u32 slow) (type u64 insn) (ignore insn))
+  (let ((done *rec-pos*))
+    (declare (type u32 done))
+    (rec-spu (spuw br :i16 0))
+    (rec-pool-patch slow *rec-pos* 0)
+    (rec-spu-side-exit)
+    (rec-pool-patch done *rec-pos* 0))
+  nil)
 
 ;;; ---- a block ----------------------------------------------------------------------------------------------
 

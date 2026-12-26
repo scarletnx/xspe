@@ -1182,6 +1182,16 @@ xspe_eval_test(rec_grvspu ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_CORE_GRVDERIVE} $
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp
     ${XSPE_REC_GRVSPU} ${CMAKE_CURRENT_LIST_DIR}/grvspu.lisp)
+# host-neutral DEFDEVREG -> DEVREG-STATE-WRITES -> PLAN-DEVREG-WRITES -> SAT-proved GEN-VARIANT
+# verified on a second unit (AUX) and a second host (:x86) with zero arch-specific lines
+set(rec_unitreg_lisp ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CBC} ${XSPE_X86}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
+xspe_rec_auto_regmap(rec_unitreg_lisp "${rec_auto_gen}" cbc x86)
+foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86)
+    list(APPEND rec_unitreg_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+xspe_eval_test(rec_unitreg ${rec_unitreg_lisp} ${CMAKE_CURRENT_LIST_DIR}/unitreg.lisp)
 
 if(NOT "ppc" IN_LIST XSPE_GUESTS)
     return()

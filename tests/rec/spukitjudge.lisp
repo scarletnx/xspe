@@ -3,22 +3,47 @@
 
 (in-package :rec)
 
-;; the RSP's COP0 as the machine has it where a write only keeps bits (the ISA's own keeps all: rsp.lisp, for its tests)
-(defun isa.mips:rsp-cop0-write (n v)
-  (declare (type (unsigned-byte 4) n) (type (unsigned-byte 32) v))
-  (setf (aref isa.mips::*rsp-cop0* n) (logand v (or (second (assoc n (rest (assoc 'isa.mips:rsp-cop0-write *spu-unit-registers*)))) #xFFFFFFFF)))
-  nil)
+;; the RSP's COP0 as the machine has it, driven directly by *SPU-UNIT-REG-WRITES* (core/unit.lisp)
+(defmacro define-spu-kit-cop0 ()
+  (labels ((eval-form (expr)
+             (cond ((atom expr) expr)
+                   ((and (eq (car expr) :unit-reg) (= (length expr) 2)) `(aref isa.mips::*rsp-cop0* ,(second expr)))
+                   ((and (eq (car expr) :reg) (= (length expr) 2)) 'v)
+                   (t (cons (car expr) (mapcar #'eval-form (cdr expr)))))))
+    `(progn
+       (defun isa.mips:rsp-cop0-read (n)
+         (declare (type (unsigned-byte 4) n))
+         (case n
+           ,@(loop for (k . ws) in (getf *spu-unit-reg-writes* :reads)
+                   for val = (cdr (assoc :value ws))
+                   for muts = (remove-if (lambda (w) (member (car w) '(:value :leave-when))) ws)
+                   collect `(,k (let ((res (wrap 32 ,(eval-form val))))
+                                  ,@(loop for (tgt . rhs) in muts
+                                          collect `(setf (aref isa.mips::*rsp-cop0* ,(second tgt)) (wrap 32 ,(eval-form rhs))))
+                                  res)))
+           (t (aref isa.mips::*rsp-cop0* n))))
+       (defun isa.mips:rsp-cop0-write (n v)
+         (declare (type (unsigned-byte 4) n) (type (unsigned-byte 32) v))
+         (case n
+           ,@(loop for (k . ws) in (getf *spu-unit-reg-writes* :writes)
+                   for muts = (remove-if (lambda (w) (member (car w) '(:value :leave-when))) ws)
+                   collect `(,k ,@(or (loop for (tgt . rhs) in muts
+                                            collect `(setf (aref isa.mips::*rsp-cop0* ,(second tgt)) (wrap 32 ,(eval-form rhs))))
+                                      '(nil))))
+           (t (setf (aref isa.mips::*rsp-cop0* n) v)))
+         nil))))
+(define-spu-kit-cop0)
 
 (defun spu-kit-cop0-in (state)
   "the RSP's COP0 registers as the words that a caller fills in the page STATE"
   (dotimes (n 16 state)
-    (dotimes (k 4) (setf (aref state (+ +spu-unit-registers+ (* 4 n) k)) (ldb (byte 8 (* 8 (- 3 k))) (isa.mips:rsp-cop0-read n))))))
+    (dotimes (k 4) (setf (aref state (+ +spu-unit-registers+ (* 4 n) k)) (ldb (byte 8 (* 8 (- 3 k))) (aref isa.mips::*rsp-cop0* n))))))
 
 (defun spu-kit-cop0-wrong (state)
   "the numbers of the registers whose words in the page STATE are not what the RSP's own step left"
   (loop for n below 16
         unless (= (loop with v = 0 for k below 4 do (setq v (logior (ash v 8) (aref state (+ +spu-unit-registers+ (* 4 n) k)))) finally (return v))
-                  (isa.mips:rsp-cop0-read n))
+                  (aref isa.mips::*rsp-cop0* n))
           collect n))
 
 (defun spu-kit-cop0-p (word)

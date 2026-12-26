@@ -64,11 +64,11 @@
     0))
 
 (defparameter *plan-wait-cop0*
-  ;; Wait-heavy program in large turns: polls PPU-only COP0 register every 3 instructions
+  ;; Wait-heavy program in large turns: polls PPU-only COP0 register (DPC_CLOCK, :moves t) every 3 instructions
   (isa.mips::mips-assemble :rsp
     '((addi 10 0 600)
       top
-      (mfc0 8 7) (addi 10 10 -1) (bne 10 0 top) (addu 13 13 8)
+      (mfc0 8 12) (addi 10 10 -1) (bne 10 0 top) (addu 13 13 8)
       (sw 13 #x108 0) (break 0 0))
     0))
 

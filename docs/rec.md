@@ -355,8 +355,8 @@ aliases. The vector lists come from the host ISA's description, not from the lay
 bits, EVEX 5, with AVX-512VL in the host's model; A64's 5) and the ABI's `:callee-saved-bits` (AAPCS64's D8-D15),
 in `host-vector-split`. On A64 the same facts give `vec.lisp`'s V0-V7 and V16-V23 scratch and V24-V31
 aliases. On x86-64 this is the table above. The SPU has one file of 128 registers for numbers and vectors (the layer's
-`:one-file`): scratch and context as above, the vector scratch the others below 32, which is as far as `vec.lisp`'s masks
-name one, and from there on an alias for each of the guest's GPRs. A pair constrains a role with its reason: `(:hard role (register ...)
+`:one-file`): scratch and context as above, the vector scratch the others below 42 (`vec.lisp`'s `u64` masks
+name up to 64), and from there on an alias for each of the guest's GPRs. A pair constrains a role with its reason: `(:hard role (register ...)
 reason)` gives its registers (a pin, written `(role (register ...) reason)` in `:pins` before), and `(:prefer
 role (register ...) weight reason)` adds a finite weight to a register in a role of several registers, the rule's
 role worth 1, so that without a preference the rule's map stands; the test

@@ -43,6 +43,7 @@
   (defconstant +spu-unit-code-words+ (floor +spu-unit-code-bytes+ 4))
   (defconstant +spu-unit-code-mask+ (- +spu-unit-code-bytes+ 4))
   (defparameter *spu-unit-registers* (unit-words (spu-unit-name)) "((function (number [mask]) ...) ...): UNIT-WORDS")
+  (defparameter *spu-unit-reg-writes* (unit-register-writes (spu-unit-name)) "declarative register state-writes: UNIT-REGISTER-WRITES")
 
   (defun spu-unit-model-p (form) "a form over the models of the unit's ISA, T or none" (or (null form) (let ((core::*isa-context* *spu-guest*)) (core::static-value form nil))))
   (defun spu-unit-misfit ()
@@ -109,7 +110,7 @@
   (defconstant +spu-unit-spill+ (* 16 (ceiling (loop for (nil at bytes n) in *spu-unit-slots* maximize (+ at (* bytes (or n 1)))) 16)))
   (defconstant +spu-unit-registers+ (+ +spu-unit-spill+ (* 16 (rec-gen-spill-slots))))
   (defun spu-unit-registers-end ()
-    (+ +spu-unit-registers+ (* 4 (+ 1 (reduce #'max (mapcan (lambda (f) (mapcar #'first (rest f))) (unit-words (spu-unit-name))) :initial-value -1)))))
+    (+ +spu-unit-registers+ (* 4 (+ 1 (reduce #'max (mapcar #'first (getf *spu-unit-reg-writes* :slots)) :initial-value -1)))))
 
   (defun spu-unit-reached ()
     "((from . to) ...): what of the state's page the instructions read or write, the registers' words, and the caller's line"
@@ -127,8 +128,10 @@
 ;;; ---- the instructions ---------------------------------------------------------------------------------------
 
 ;; the guest's glue, as far as a straight block asks for it
-(defmacro rec-state-off (slot) (values (spu-unit-place slot)))
-(defmacro rec-state-width (slot) (spu-guest-bits (list slot)))
+(defmacro rec-state-off (slot)
+  (if (and (symbolp slot) (get slot :unit-reg-index)) `(+ +spu-unit-registers+ ,(* 4 (get slot :unit-reg-index))) (values (spu-unit-place slot))))
+(defmacro rec-state-width (slot)
+  (if (and (symbolp slot) (get slot :unit-reg-width)) (get slot :unit-reg-width) (spu-guest-bits (list slot))))
 (defmacro rec-file-off (file n) (multiple-value-bind (at step) (spu-unit-place file) `(+ ,at (* ,step ,n))))
 (defmacro rec-file-width (file) (spu-guest-bits (list file)))
 (defmacro spu-unit-pc (key) (- (spu-slot (car (getf (find-control *spu-guest*) key))) +spu-state+))
@@ -160,6 +163,9 @@
   (let ((out nil))
     (dolist (r (spu-unit-pair isa))
       (let ((vs (and (not (eq (second r) :refused)) (remove-if-not #'consp (rest r)))) (isel::*prove-isa* isa))
+        (when (and vs (not (some #'variant-fits-p vs)))
+          (let ((split (variants-static-split vs)))
+            (when (some #'variant-fits-p split) (setq vs split))))
         (when (and (or (some #'third vs) (null (isel::guest-writes (find-insn isa (first r)) nil))) (some #'variant-fits-p vs)
                    (notany (lambda (v) (some (lambda (w) (member (car (car w)) '(:branch :jump-reg))) (third v))) vs))
           (push (first r) *spu-unit-plain*)
@@ -195,8 +201,10 @@
             (defun spu-unit-branch-target (insn) (declare (type u32 insn)) (cond ,@targets (t 0)))
             (defun spu-unit-links-p (insn) (declare (type u32 insn)) (or ,@links nil)))))
 (define-spu-unit-branches)
-(defmacro define-spu-unit-steps () `(define-rec-spu-steps spu-unit ,*spu-guest*))
-(define-spu-unit-steps)
+(defmacro define-spu-unit-tables-and-steps ()
+  `(progn (define-rotated-table-emitters spu-unit ,*spu-guest* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*)
+          (define-rec-spu-steps spu-unit ,*spu-guest*)))
+(define-spu-unit-tables-and-steps)
 
 ;;; ---- who runs them ----------------------------------------------------------------------------------------------
 ;;; The local store: a job's memory at 0, the state's page and the programs from +SPU-PROGRAM+ on (genspu.lisp) up to the shuffle
@@ -231,42 +239,9 @@
 
 ;;; ---- the instructions that reach devices, and blocks ---------------------------------------------------------------
 
-;; the caller fills the words of *SPU-UNIT-REGISTERS* before a run, and takes those that are written back after it, of which a write
-;; keeps the bits of MASK. Every other access does something, or changes by itself as a clock, and is the caller's
-(defmacro define-spu-unit-registers (&aux (isa *spu-guest*))
-  "the emitters of ISA's instructions that call a function of *SPU-UNIT-REGISTERS*, for its numbers alone"
-  (let ((defs nil))
-    (dolist (i (isa-insn-list isa))
-      (let ((writes (isel::guest-writes i (isel::guest-assumptions i))))
-        (loop for (f . numbers) in *spu-unit-registers*
-              do (let ((call (cdr (assoc (list :effect f) writes :test #'equal))) (to (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :reg))) writes)) (fn (intern (format nil "SPU-UNIT/~A" (symbol-name (insn-name i))) :rec)))
-                   (when call
-                     (push (insn-name i) *spu-unit-plain*)
-                     (push `(defun ,fn (insn emit)
-                              (declare (type u32 insn))
-                              (let ,(loop for (field pos width) in (insn-fields i) collect `(,field (ldb (byte ,width ,pos) insn)))
-                                (declare (ignorable ,@(mapcar #'first (insn-fields i))))
-                                (let ((n ,(second call)) (g ,(if to (second (car to)) (second (spu-subform :reg (third call))))))
-                                  (declare (type u32 n g))
-                                  (cond ((not (logbitp n ,(loop for (k) in numbers sum (ash 1 k)))) nil)
-                                        (emit
-                                         (rec-begin-insn)
-                                         ,(if to
-                                              `(when (/= g 0)
-                                                 (let ((r (rec-gpr-want g)))
-                                                   (declare (type u8 r))
-                                                   (when (= r +no-reg+) (setq r (rec-temp)))
-                                                   (rec-spu-ctx 4 1 r (+ +spu-unit-registers+ (* 4 n)))
-                                                   (rec-gpr-out g r)))
-                                              `(let ((r (rec-temp)))
-                                                 (declare (type u8 r))
-                                                 (rec-mov-imm r (case n ,@(loop for (k mask) in numbers collect (list k mask)) (t 0)))
-                                                 (rec-spu (spuw and :rt r :ra r :rb (rec-gpr-in g)))
-                                                 (rec-spu-ctx 4 0 r (+ +spu-unit-registers+ (* 4 n)))))
-                                         t)
-                                        (t (rec-need-temps 2) (rec-count g) t)))))
-                           defs))))))
-    `(progn ,@(reverse defs))))
+;; device register accesses derived from DEFDEVREG (core/devreg.lisp) and lowered through gen.lisp's host-neutral cover & (:trap) side exits
+(defmacro define-spu-unit-registers ()
+  `(define-unit-registers spu-unit ,*spu-guest* *spu-unit-reg-writes* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*))
 (define-spu-unit-registers)
 
 (defmacro define-spu-unit-native (&aux (isa *spu-guest*))
@@ -294,7 +269,7 @@
 (defconstant +spu-unit-most+ 48 "the instructions of a block")
 
 (defun spu-unit-start ()
-  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-gpr-bytes* (spu-unit-gpr-bytes) *rec-gpr-stride* (spu-unit-gpr-stride) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
+  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* 0 *rec-reserved* 0 *rec-tcold-on* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-gpr-bytes* (spu-unit-gpr-bytes) *rec-gpr-stride* (spu-unit-gpr-stride) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
         *rec-spu-at* +spu-program+)
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
   (rec-vbegin-block)
@@ -324,6 +299,14 @@
   (rec-spu (spuw bi :ra 0))
   nil)
 
+(defun spu-unit-finish (pc ran)
+  "write PC/NPC/NNPC and return to caller with RAN executed instructions"
+  (declare (type u32 pc ran))
+  (spu-unit-put (spu-unit-pc :pc) pc)
+  (spu-unit-put (spu-unit-pc :npc) (code-pc (+ pc 4)))
+  (spu-unit-put (spu-unit-pc :nnpc) (code-pc (+ pc 4)))
+  (spu-unit-answer +spu-stop-caller+ ran))
+
 (defun spu-unit-write (pc to room)
   "-> the bytes written at TO, the address to start at, and the words of the code that it is made of (the head of this file)"
   (declare (type u32 pc to room))
@@ -336,7 +319,7 @@
       (unless (spu-unit-native (spu-unit-word (+ first (* 4 n))) nil) (return))
       (setq n (+ n 1)))
     (when (= n 0) (return-from spu-unit-write (values 0 0 0)))
-    (setq *rec-pos* 0 *rec-dirty* 0 *rec-npool* 0 *rec-nfix* 0 *rec-spu-ntable* 0)
+    (setq *rec-pos* 0 *rec-dirty* 0 *rec-npool* 0 *rec-nfix* 0 *rec-spu-ntable* 0 *spu-unit-block-n* 0)
     ;; is that much left?
     (rec-spu (spuw lqa :rt +spu-own0+ :i16 (ash +spu-line+ -2)))
     (rec-mov-imm +spu-own1+ n)
@@ -350,12 +333,7 @@
       (spu-unit-native (spu-unit-word (+ first (* 4 i))) t))
     (rec-flush-dirty)
     ;; as a step leaves them: the two after the pc are the instruction after it
-    (let ((next (code-pc (+ first (* 4 n)))))
-      (declare (type u32 next))
-      (spu-unit-put (spu-unit-pc :pc) next)
-      (spu-unit-put (spu-unit-pc :npc) (code-pc (+ next 4)))
-      (spu-unit-put (spu-unit-pc :nnpc) (code-pc (+ next 4))))
-    (spu-unit-answer +spu-stop-caller+ n)
+    (spu-unit-finish (code-pc (+ first (* 4 n))) n)
     ;; too little: the branch at SHORT comes here
     (rec-pool-patch short *rec-pos* 0)
     (spu-unit-answer +spu-stop-left+ 0)
@@ -423,7 +401,7 @@
 (defconstant +spu-unit-t0+ 104)
 (defconstant +spu-unit-t1+ 105)
 
-(declaim (type u32 *spu-unit-nfix* *spu-unit-p* *spu-unit-dispatch* *spu-unit-stop*))
+(declaim (type u32 *spu-unit-nfix* *spu-unit-p* *spu-unit-dispatch* *spu-unit-stop* *spu-unit-block-n*))
 (defmacro define-spu-unit-lists ()
   `(progn
      (declaim (type (simple-array u8 (,+spu-unit-code-words+)) *spu-unit-leader*) (type (simple-array u32 (,(* 4 +spu-unit-code-words+))) *spu-unit-fix*))
@@ -436,6 +414,15 @@
 (defparameter *spu-unit-p* 0 "the program being written")
 (defparameter *spu-unit-dispatch* 0 "the local store address of the way to the code for the pc in its register")
 (defparameter *spu-unit-stop* 0 "of the way out, the pc and the reason in theirs")
+(defparameter *spu-unit-block-n* 0 "instructions in the program block being written, 0 in SPU-UNIT-WRITE")
+
+(defun rec-spu-side-exit ()
+  "side exit from inside a block (REC-SEED-JOIN): restore unexecuted instructions and leave to caller at *REC-INSN-PC*"
+  (if (> *spu-unit-block-n* 0)
+      (progn (rec-spu (spuw ai :rt +spu-unit-left+ :ra +spu-unit-left+ :i10 (- *spu-unit-block-n* *rec-insn-index*)))
+             (spu-unit-leave-at *rec-insn-pc* +spu-stop-caller+))
+      (spu-unit-finish *rec-insn-pc* *rec-insn-index*))
+  nil)
 
 (defmacro spu-unit-head (at) `(mem-read 32 (+ *spu-unit-p* ,at)))
 (defun spu-unit-head-set (at v) (declare (type u32 at v)) (mem-write 32 (+ *spu-unit-p* at) v) nil)
@@ -596,8 +583,8 @@
           ((not (spu-unit-branch w nil)) 0)
           (t (let ((slot (spu-unit-word (+ pc 4))))
                (declare (type u32 slot))
-               (setq *rec-insn-pc* (code-pc (+ pc 4)))
-               (if (and (= (spu-unit-branch-kind slot) 0) (spu-unit-native slot nil)) (+ kind 1) 0))))))
+               (setq *rec-insn-pc* (code-pc (+ pc 4)) *rec-two-ways* 0)
+               (if (and (= (spu-unit-branch-kind slot) 0) (spu-unit-native slot nil) (= *rec-two-ways* 0)) (+ kind 1) 0))))))
 
 (defun spu-unit-scan (pc)
   "the piece from PC on: where blocks begin, along what runs next and along the branches"
@@ -663,6 +650,7 @@
     ;; caller-only leader: do not install a 0-insn exit stub in the dispatch table so spu-has-p
     ;; skips it on the PPU without submitting a wasted SPU job (branches reaching it exit in spu-unit-tie)
     (when (= n 0) (return-from spu-unit-block 1))
+    (setq *spu-unit-block-n* n)
     (spu-unit-open)
     (when (> n 0)
       (rec-spu (spuw ai :rt +spu-unit-left+ :ra +spu-unit-left+ :i10 (- 1024 n)))
