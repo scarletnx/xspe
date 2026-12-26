@@ -22,17 +22,17 @@
       (let* ((tcw (pv-tcw p)) (rows (and (logbitp 26 tcw) (not (logbitp 30 tcw)) (/= (ldb (byte 3 27) tcw) 5) (/= (ldb (byte 3 27) tcw) 6)))
              ;; the texture from its code book on to the end of its largest level, at 16 bits a texel, the most that there is
              (from (* 8 (ldb (byte 21 0) tcw)))
-             (bytes (- (+ (pv-base p) (* 2 (if rows (* (pv-pitch p) (ash 1 (pv-lv p))) (ash 1 (+ (pv-lu p) (pv-lv p)))))) from))
+             (end (+ (pv-base p) (* 2 (if rows (* (pv-pitch p) (ash 1 (pv-lv p))) (ash 1 (+ (pv-lu p) (pv-lv p)))))))
              ;; the frame buffer's rows of the triangle, by the 32-bit bus
              (pixel (if (<= (ldb (byte 3 0) (pv-fb-w-ctrl p)) 2) 2 4))
              (first (+ (pv-sof p) (* (pv-y0 p) (pv-stride p)) (* (pv-x0 p) pixel)))
              (last (+ (pv-sof p) (* (- (pv-y1 p) 1) (pv-stride p)) (* (pv-x1 p) pixel))))
-        (declare (type u32 tcw from bytes pixel first last))
+        (declare (type u32 tcw from end pixel first last))
         ;; whatever goes around the end of video memory, or over the middle of the 32-bit bus's order, is taken for one that meets
-        (and (<= (+ from bytes) 8388608) (<= last 8388608) (= (ash first -22) (ash (- last 1) -22))
+        (and (<= end 8388608) (<= last 8388608) (= (ash first -22) (ash (- last 1) -22))
              (let ((low (* 2 (logand first #x3FFFF8))) (high (+ (* 2 (logand (- last 1) #x3FFFF8)) 16)))
                (declare (type u32 low high))
-               (or (<= (+ from bytes) low) (<= high from)))))))
+               (or (<= end low) (<= high from)))))))
 
 (defun pv-rows-apart-p (p)
   "has each pixel of the triangle's rows a place of its own in the frame buffer?"
