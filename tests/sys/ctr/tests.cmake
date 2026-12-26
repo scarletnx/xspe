@@ -66,9 +66,10 @@ xspe_eval_test(ctr_xfer_graph ${XSPE_CORE} ${XSPE_PICA} ${XSPE_CTRXFER} ${XSPE_I
 # an output with gaps, a stream it refuses.
 xspe_eval_test(ctr_y2r ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA}
     ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${ctr_src}/y2r.lisp ${ctr_t}/y2rconv.lisp)
-# its pixel's instructions (src/isa/pica/y2rpx.lisp) against the same written by hand on random states
-xspe_eval_test(ctr_y2r_random ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA}
-    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${ctr_src}/y2r.lisp ${ctr_t}/y2r_before.lisp
+# its pixel's instructions (src/isa/pica/y2rpx.lisp) against the same written by hand on random states, and with a
+# fault at one of them (y2r_plant.lisp; y2r_hook.lisp stands before the calls)
+xspe_eval_test(ctr_y2r_random ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${ctr_t}/y2r_hook.lisp
+    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${ctr_src}/y2r.lisp ${ctr_t}/y2r_plant.lisp ${ctr_t}/y2r_before.lisp
     ${ctr_t}/y2r_states.lisp ${ctr_t}/y2r_random.lisp)
 # FCRAM at its linear address and at each mapping (src/sys/ctr/mem.lisp on core's HOST-FMEM-ALIAS): the loader's
 # and the heap's pages, ControlMemory MAP and UNMAP with their refusals and their table of 16, a memory block at a
