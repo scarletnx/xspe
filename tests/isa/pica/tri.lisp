@@ -83,7 +83,7 @@
              (92 (turn (aref (isa.pica::pf-arg p) 0) #x40)) (93 (turn (isa.pica::pf-rgb p) #x40)) (94 (turn (isa.pica::pf-prev p) #x40))
              ((95 96 97 98 99) (turn (isa.pica::pf-buffer p) #x40))
              (102 (turn (isa.pica::pf-keep p) 1)) (104 (turn (isa.pica::pf-colour p) #x40))
-             (105 (turn (pf-bpp p) 1)) (106 (turn (isa.pica::pf-format p) 1)) (107 (turn (isa.pica::pf-buf p) 64)) (108 (turn (isa.pica::pf-place p) 4))
+             (105 (turn (isa.pica::pf-bpp p) 1)) (106 (turn (isa.pica::pf-format p) 1)) (107 (turn (isa.pica::pf-buf p) 64)) (108 (turn (isa.pica::pf-place p) 4))
              (109 (turn (isa.pica::pf-z p) 256)) (110 (turn (isa.pica::pf-writes p) 1)) (111 (turn (isa.pica::pf-ops p) #x249)) (112 (turn (isa.pica::pf-keep p) 1))
              (113 (turn (isa.pica::pf-keep p) 1)) (114 (turn (isa.pica::pf-sbyte p) 1)) (115 (turn (isa.pica::pf-dst p) #x40)) (116 (turn (isa.pica::pf-blendk p) #x80))
              ((117 118 119) (turn (isa.pica::pf-out p) #x40)) (120 (turn (aref (pf-c p) 0) #x40)))))
