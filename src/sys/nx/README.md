@@ -67,7 +67,8 @@ in the wide space at their physical addresses, the devices of src/dev in
 their windows (Tegra's blocks, src/dev/soc/tegra: I2C1-6, SPI1-4, GPIO, MC and EMC,
 SDMMC1-4, DC, DSI, SE, TSEC; TMR, the RTC, CAR, APB_MISC, PMC, PINMUX and
 FUSE as baseline devices with what their drivers wait for), and the board
-around them (the SD card in SDMMC1 with its detect pin PZ1, the charger,
+around them (the SD card in SDMMC1 with its detect pin PZ1, an empty game
+card slot with its detect pin PS3, the charger,
 fuel gauge and temperature sensor on I2C1, the PMIC, its RTC and the CPU
 and GPU regulators on I2C5, the LSM6DS3H six-axis sensor on SPI4's chip
 select 0, src/dev/bus/spi). The binary takes a payload and `--sd FILE`

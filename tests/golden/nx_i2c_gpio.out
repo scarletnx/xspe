@@ -1,3 +1,4 @@
+ok no game card and no SD card: their detects PS3 and PZ1 are high
 ok GPIO rising edge sets INT_STA, GIC SPI 32, and LIC bank 1 bit 0
 ok GPIO INT_CLR deasserts INT_STA, GIC SPI 32, and LIC bank 1 bit 0
 ok GPIO output mode OUT/IN readback

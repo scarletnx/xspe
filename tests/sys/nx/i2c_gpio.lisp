@@ -43,6 +43,14 @@
   (w32 (+ +i2c5+ #x50) (logior (ash addr 1) #x80000))
   (logand (r32 (+ +i2c5+ #x54)) #xFF))
 
+(defun test-card-slots ()
+  ;; PS3 and PZ1 GPIOs and inputs: what the board drives, both slots empty
+  (w32 (+ +gpio+ #x408) 8)
+  (w32 (+ +gpio+ #x604) 2)
+  (check "no game card and no SD card: their detects PS3 and PZ1 are high"
+         (list (logand (r32 (+ +gpio+ #x438)) 8) (logand (r32 (+ +gpio+ #x634)) 2))
+         '(8 2)))
+
 (defun test-gpio ()
   ;; Bank 0 port 0 pin 0: GPIO mode (CNF), input (OE=0), rising-edge high (INT_LVL=#x0101), enable IRQ (INT_ENB=1)
   (w32 (+ +gpio+ #x00) 1)
@@ -157,6 +165,7 @@
 ;; Enable GIC distributor + SPIs 32 (GPIO0), 36 (UART-A), 53 (I2C5), 59 (SPI1) in ISENABLER2
 (w32 +gicd-ctlr+ 1)
 (w32 +gicd-isenabler2+ (logior (ash 1 0) (ash 1 4) (ash 1 21) (ash 1 27)))
+(test-card-slots)
 (test-gpio)
 (test-i2c5)
 (test-uarta-spi1)

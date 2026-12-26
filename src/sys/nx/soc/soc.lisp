@@ -41,7 +41,8 @@
 ;;;; (with --log 1); any other address reads 0 and drops writes.
 ;;;;
 ;;;; The board: SDMMC1 holds the SD card, whose slot drives GPIO PZ1 low
-;;;; while a card is in it; I2C1 has the BQ24193 charger (6Bh), the MAX17050
+;;;; while a card is in it; the game card slot is empty, its detect PS3
+;;;; high; I2C1 has the BQ24193 charger (6Bh), the MAX17050
 ;;;; fuel gauge (36h), the TMP451 sensor (4Ch) and the BM92T36 USB-PD
 ;;;; controller (18h); I2C5 has the MAX77620 PMIC
 ;;;; (3Ch) with its RTC (68h) and the MAX77621 CPU and GPU regulators (1Bh,
@@ -330,6 +331,7 @@
 (defconstant +port-k+ 10)
 (defconstant +port-x+ 23)
 (defconstant +port-y+ 24)
+(defconstant +port-s+ 18)
 (defconstant +port-z+ 25)
 
 (defmacro soc-reset-devices ()
@@ -403,6 +405,9 @@
     (i2c-attach b5 #x1C +max77621+))
   ;; the SD slot's card detect: high (pulled up) with no card
   (tgpio-drive *gpio* +port-z+ 2 1)
+  ;; the game card slot's detect, PS3 ([SWITCHBREW] "GPIO services": GameCardCd; [AMS]
+  ;; gpio_internal_pad_map_combination.inc): high, as there is no card *(active low as the SD slot's: unverified)*
+  (tgpio-drive *gpio* +port-s+ 8 1)
   ;; the pads Horizon's pinmux pulls up (58h at 7000_3230h-323Ch: PULL_UP, [HEKATE] bdk/soc/pinmux.h),
   ;; with nothing on the board driving them low: BUTTON_POWER_ON PX5, VOL_UP PX6, VOL_DOWN PX7 (active
   ;; low, [HEKATE] bdk/utils/btn.c: released) and BUTTON_SLIDE_SW PY0, which Horizon takes as an active-low
