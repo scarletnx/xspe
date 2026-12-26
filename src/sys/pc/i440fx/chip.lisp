@@ -139,7 +139,8 @@
   ;; PIIX3 IDE: 8086:7010, class 010180h (legacy + bus master IDE), BAR4 = 16-byte I/O
   (pci-cfg-init *ide-cfg* #x8086 #x7010 #x00 #x010180 #x0005)
   (pci-cfg-set *ide-cfg* #x04 #x02800005 #x0005)
-  (pci-cfg-bar *ide-cfg* 4 +pci-bar-io+ #x10 #xC000)
+  (pci-cfg-bar *ide-cfg* 4 +pci-bar-io+ #x10)
+  (pci-cfg-write *ide-cfg* #x20 #xC000 #xFFFFFFFF)
   (setq *ide-tim0* #x8000 *ide-tim1* #x8000 *ide-sidetim* 0)
   ;; PIIX4 PM: 8086:7113, class 068000h, IRQ 9
   (pci-cfg-init *pm-cfg* #x8086 #x7113 #x03 #x068000 #x0007)
@@ -151,7 +152,8 @@
     (when (model-has :xen-platform)
       (pci-cfg-init *xen-cfg* #x5853 #x0001 #x01 #xFF8000 #x0007)
       (pci-cfg-pin *xen-cfg* 1)
-      (pci-cfg-bar *xen-cfg* 0 +pci-bar-io+ #x100 #xC100)
-      (pci-cfg-bar *xen-cfg* 1 +pci-bar-mem32+ #x1000000 0)
+      (pci-cfg-bar *xen-cfg* 0 +pci-bar-io+ #x100)
+      (pci-cfg-write *xen-cfg* #x10 #xC100 #xFFFFFFFF)
+      (pci-cfg-bar *xen-cfg* 1 +pci-bar-mem32+ #x1000000)
       (setq *xen-flags* 0 *xen-unplug* 0 *xen-log-len* 0)))
   nil)

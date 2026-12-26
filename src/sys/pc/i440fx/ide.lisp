@@ -102,10 +102,14 @@
 
 (defun ide-bm-read (off size)
   (declare (type u32 off size))
-  (dev.storage.ata:ata-bm-read (ide-chan (ash off -3)) (logand off 7) size))
+  (let ((w (dev.storage.ata:ata-bm-read (ide-chan (ash off -3)) (logand off 4))))
+    (declare (type u32 w))
+    (dev-lane-value w off size)))
 
 (defun ide-bm-write (off size v)
   (declare (type u32 off size v))
-  (dev.storage.ata:ata-bm-write (ide-chan (ash off -3)) (logand off 7) size v)
+  (dev.storage.ata:ata-bm-write (ide-chan (ash off -3)) (logand off 4)
+                                (wrap 32 (ash v (dev-lane-shift off)))
+                                (dev-lane-mask off size))
   (ide-sync)
   nil)

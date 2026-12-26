@@ -43,8 +43,7 @@
 (defun or1k-virt-boot ()
   (or1k-virt-reset)
   (let ((c *cpu*))
-    (or1k-reset-sys c)
-    (or1k-reset-pc c *entry*)
+    (or1k-reset-sys c *entry*)
     (setf (aref (or1k-r c) 3) *dtb-addr*)) ; r3 = DTB PA
   (setq *insns* 0 *cycles* 0 *ticks* 0)
   nil)

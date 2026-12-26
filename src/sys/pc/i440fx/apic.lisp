@@ -17,7 +17,10 @@
       (loop (let ((m (ioapic-take *ioapic*)))
               (declare (type u64 m))
               (when (= m 0) (return))
-              (lapic-accept *lapic* (wrap 32 m))))))
+              (let ((mode (ldb (byte 3 8) m)))
+                (declare (type u32 mode))
+                (when (<= mode 1)
+                  (lapic-accept *lapic* (ldb (byte 8 0) m) (ldb (byte 1 15) m))))))))
   nil)
 
 (defun ioapic-mmio-read (off size)

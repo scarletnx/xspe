@@ -37,10 +37,8 @@
                   (vq (wrap 32 (aref (s390-g cpu) 3))))
               (declare (type u32 sub sch vq))
               (if (= sub 3)
-                  (let ((d (ccw-vio-of (wrap 16 sch))))
-                    (when d
-                      (let ((ev (vio-ccw-notify d vq)))
-                        (ccw-dispatch-event (wrap 16 sch) ev)))
+                  (progn
+                    (ccw-vio-notify (wrap 16 sch) vq)
                     (setf (aref (s390-g cpu) 2) 0))
                   (setf (aref (s390-g cpu) 2) (wrap 64 -38)))) ; -ENOSYS
             (setf (s390-pc cpu) (wrap 64 (+ pc 4)) (s390-npc cpu) (s390-pc cpu))

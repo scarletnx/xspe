@@ -46,14 +46,6 @@
 
 ;;; ---- VirtIO-CCW device lookup & dispatch -------------------------------------------------------
 
-(defun ccw-vio-of (unit)
-  (declare (type u16 unit))
-  (case unit
-    (0 *vblk*)
-    (1 *vrng*)
-    (2 *vnet*)
-    (t nil)))
-
 (defun ccw-dispatch-event (unit ev)
   (declare (type u16 unit) (type u32 ev))
   (when (/= ev +vio-ev-none+)
@@ -63,6 +55,27 @@
       (2 (virtnet-event *vnet* ev))
       (t nil)))
   nil)
+
+(defun ccw-vio-notify (unit vq)
+  (declare (type u16 unit) (type u32 vq))
+  (case unit
+    (0 (ccw-dispatch-event unit (vio-ccw-notify *vblk* vq)))
+    (1 (ccw-dispatch-event unit (vio-ccw-notify *vrng* vq)))
+    (2 (ccw-dispatch-event unit (vio-ccw-notify *vnet* vq)))
+    (t nil))
+  nil)
+
+(defun ccw-vio-cmd (d unit cmd count)
+  (declare (type vio d) (type u16 unit) (type u8 cmd) (type u32 count))
+  ;; Copy command buffer between *css-buf* and *vio-ccw-buf*
+  (let ((n (min count 65536)))
+    (declare (type u32 n))
+    (dotimes (i n) (setf (aref *vio-ccw-buf* i) (aref *css-buf* i)))
+    (let ((res (vio-ccw-command d cmd n)))
+      (declare (type u32 res))
+      (dotimes (i n) (setf (aref *css-buf* i) (aref *vio-ccw-buf* i)))
+      (ccw-dispatch-event unit (vio-take-event d))
+      res)))
 
 ;;; ---- VirtIO DMA & CCW interrupt hooks ----------------------------------------------------------
 
@@ -105,25 +118,20 @@
 
 (defun dev.bus.css:css-device-start (kind unit)
   (declare (type u8 kind) (type u16 unit) (ignore kind))
-  (let ((d (ccw-vio-of unit)))
-    (when d (vio-ccw-enable d)))
+  (case unit
+    (0 (vio-ccw-enable *vblk*))
+    (1 (vio-ccw-enable *vrng*))
+    (2 (vio-ccw-enable *vnet*))
+    (t nil))
   0)
 
 (defun dev.bus.css:css-device-ccw (kind unit cmd count chained)
   (declare (type u8 kind cmd chained) (type u16 unit) (type u32 count) (ignore kind chained))
-  (let ((d (ccw-vio-of unit)))
-    (if (null d)
-        #x02 ; unit check
-        (progn
-          ;; Copy command buffer between *css-buf* and *vio-ccw-buf*
-          (let ((n (min count 65536)))
-            (declare (type u32 n))
-            (dotimes (i n) (setf (aref *vio-ccw-buf* i) (aref *css-buf* i)))
-            (let ((res (vio-ccw-command d cmd n)))
-              (declare (type u32 res))
-              (dotimes (i n) (setf (aref *css-buf* i) (aref *vio-ccw-buf* i)))
-              (ccw-dispatch-event unit (vio-take-event d))
-              res))))))
+  (case unit
+    (0 (ccw-vio-cmd *vblk* unit cmd count))
+    (1 (ccw-vio-cmd *vrng* unit cmd count))
+    (2 (ccw-vio-cmd *vnet* unit cmd count))
+    (t #x02))) ; unit check
 
 (defun dev.bus.css:css-device-halt (kind unit)
   (declare (type u8 kind) (type u16 unit) (ignore kind unit))

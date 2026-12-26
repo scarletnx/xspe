@@ -77,8 +77,11 @@
                (a64-rvbar c) *entry*)
          (a64-reset c)
          (when (= *start-el* 1)
-           (setf (a64-el c) 1
-                 (a64-pc c) *entry*
+           ;; Linux ARM64 boot protocol: Non-Secure EL1h, DAIF masked, MMU off, X0 = DTB PA, X1..X3 = 0
+           (setf (aref (a64-sr c) isa.a64::+sr-scr-el3+) #x501
+                 (aref (a64-sr c) isa.a64::+sr-hcr-el2+) (ash 1 31))
+           (isa.a64::a64-set-pstate c #x3C5)
+           (setf (a64-pc c) *entry*
                  (a64-npc c) *entry*
                  (aref (a64-x c) 0) *dtb-addr*
                  (aref (a64-x c) 1) 0

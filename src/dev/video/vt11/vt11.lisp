@@ -298,12 +298,12 @@
   (vt11-refresh-irq v)
   nil)
 
-(defdevice vt11 :size 16 :width 16 :order :le :lanes t :state (vt11 v :declared t) :rest 0)
+(defdevice vt11 :size 16 :width 16 :order :le :lanes t :state (vt11 vt :declared t) :rest 0)
 
-(defdevreg vt11 dpc    #x00 :keep #xFFFE :write ((vt11-dpc-write v)))
+(defdevreg vt11 dpc    #x00 :keep #xFFFE :write ((vt11-dpc-write vt)))
 (defdevreg vt11 status #x02 :reset #x8000
   :fields ((param 0 8) (stpie 8 1) (res 9 5 :ro) (lphit 14 1 :w0c) (stop 15 1 :w0c))
-  :write ((vt11-refresh-irq v)))
+  :write ((vt11-refresh-irq vt)))
 (defdevreg vt11 xpos   #x04 :keep #x03FF)
 (defdevreg vt11 ypos   #x06 :keep #x03FF)
 (defdevreg vt11 name   #x08)

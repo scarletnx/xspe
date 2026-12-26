@@ -45,7 +45,7 @@
       (declare (type (signed-byte 64) size))
       (when (or (<= size 0) (> size +ram-max+))
         (host-file-close h)
-        (return-from pdp11-load-image fmt-e-size))
+        (return-from pdp11-load-image fmt-e-space))
       (let* ((sz (wrap 32 size))
              (ea (stage-alloc sz)))
         (declare (type u32 sz ea))
