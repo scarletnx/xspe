@@ -57,7 +57,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
     if(XSPE_MODE STREQUAL "mle")
         # an mle kit runs the firmware's own liblv2
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
-            lv2_memory lv2_clock lv2_math lv2_threads lv2_files lv2_args lv2_args_kept lv2_trap lv2_pads lv2_pads_lisp lv2_port lv2_sound lv2_blocks
+            lv2_memory lv2_clock lv2_math lv2_threads lv2_sched_pingpong lv2_files lv2_args lv2_args_kept lv2_trap lv2_pads lv2_pads_lisp lv2_port lv2_sound lv2_blocks
             lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal
             lv2_spuexit lv2_spuexit_fatal
             lv2_watchdog lv2_watchdog_fire lv2_still_spin lv2_still_wait lv2_still_spu lv2_still_beater lv2_still_last lv2_still_slow lv2_still_off
@@ -83,7 +83,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # fault_turns: the same on the deterministic scheduler, whose other threads run inside the access
         set(lv2_core_args ${lv2_ctil} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
-        foreach(t memory clock math round threads files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
+        foreach(t memory clock math round threads sched_pingpong files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
                 newcode code rsxio rsxexit rsxexit_fatal spuexit spuexit_fatal watchdog watchdog_fire)
             set(name ${t})
             set(want "${t}: PASS")
@@ -107,6 +107,9 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(want "kit: this system lets no program write code [^\n]+: --interp, [^\n]+\n(kit: [^\n]+\n)*\\[--fs-root\\]\n\\[/dev_hdd0/x\\]\n\\[a game.gba\\]\n\\[--interp\\]\n-1234567890123\n0000BEEF\nan error's line\nkit: not on the LV2 host: save states\nargs: PASS")
                 set(defs -DLV2_CODE_ASKED=CTIL_NAME)
                 set(more -DMORE=lv2/codelv2.c)
+            elseif(t STREQUAL "sched_pingpong")
+                set(defs -UCTIL_ONE_THREAD)
+                set(want "sched_pingpong: 10000 handoffs in [0-9]+ usec \\([0-9]+ handoffs/s\\), timed_wait=[0-9]+ usec\nPASS: 10000 ping-pong handoffs\nsched_pingpong: PASS")
             elseif(t STREQUAL "files")
                 set(want "kit: sys_fs_open \\(801\\) answered 80010012: [^\n]+/fs/t\nfiles: PASS")
             elseif(t STREQUAL "trap")

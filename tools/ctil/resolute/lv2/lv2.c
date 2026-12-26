@@ -238,7 +238,45 @@ static void con_tty(int err, const char *buf, unsigned n)
 static uint64_t con_usec(void) { return lv2_usec(); }
 static const char *con_dir(void) { return self_dir; }
 
+static uint64_t thread_storage(void)
+{
+	uint64_t r13;
+	__asm__ __volatile__("mr %0, 13" : "=r"(r13));
+	return r13;
+}
+
+#ifndef CTIL_ONE_THREAD
+/* one thread at a time in conhost.h's console buffer; re-entrant for the owner so a log write failure or lv2_fatal
+ * from inside con_flush never deadlocks */
+static uint64_t con_owner;
+static uint32_t con_depth;
+static void lv2_con_lock(void)
+{
+	uint64_t me = thread_storage();
+	if (__atomic_load_n(&con_owner, __ATOMIC_RELAXED) == me) {
+		con_depth++;
+		return;
+	}
+	for (;;) {
+		uint64_t zero = 0;
+		if (__atomic_compare_exchange_n(&con_owner, &zero, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+			con_depth = 1;
+			return;
+		}
+		LV2_SC(sys_timer_usleep, 100u);
+	}
+}
+static void lv2_con_unlock(void)
+{
+	if (con_depth && --con_depth == 0)
+		__atomic_store_n(&con_owner, 0u, __ATOMIC_RELEASE);
+}
+#define CON_LOCK() lv2_con_lock()
+#define CON_UNLOCK() lv2_con_unlock()
+#endif
+
 #include "conhost.h"
+#include "cputoport.h"
 
 /* ---- the console, under the names the resolute's other files use ---- */
 
@@ -476,12 +514,7 @@ void lv2_step(const char *what)
 	log_sync();
 }
 
-static uint64_t thread_storage(void)
-{
-	uint64_t r13;
-	__asm__ __volatile__("mr %0, 13" : "=r"(r13));
-	return r13;
-}
+static void lv2_sched_shutdown(void);
 
 /* the machine's thread alone: another one that goes on (a sound's, a pad's) says nothing of the run */
 void lv2_heartbeat(void)
@@ -508,6 +541,7 @@ static void close_all(int verbose)
 {
 	if (__atomic_exchange_n(&closing, 1u, __ATOMIC_ACQ_REL))
 		return;
+	lv2_sched_shutdown();
 	step_verbose = verbose;
 	while (closers_n) {
 		void (*fn)(void) = closers[--closers_n];
@@ -641,32 +675,46 @@ static void fp_init(void)
 struct thread_start {
 	void (*fn)(void *);
 	void *arg;
+	uint32_t in_use;
 };
-#define THREADS_MAX 16u
+#define THREADS_MAX 32u
 static struct thread_start thread_starts[THREADS_MAX];
-static uint32_t thread_count;
 
 __attribute__((used)) static void thread_enter(uint64_t start)
 {
-	const struct thread_start *s = (const struct thread_start *)(uintptr_t)start;
+	struct thread_start *s = (struct thread_start *)(uintptr_t)start;
+	void (*fn)(void *) = s->fn;
+	void *arg = s->arg;
+	__atomic_store_n(&s->in_use, 0u, __ATOMIC_RELEASE);
 	fp_init();
-	s->fn(s->arg);
+	fn(arg);
 	sys_ppu_thread_exit(0);
 }
 LV2_OPD(lv2_thread_opd, thread_enter);
 
 int64_t lv2_thread_start(uint64_t *id, void (*fn)(void *), void *arg, int32_t prio, uint32_t stack, const char *name)
 {
-	struct thread_start *s;
-	uint32_t slot = __atomic_fetch_add(&thread_count, 1, __ATOMIC_RELAXED);
-	if (slot >= THREADS_MAX)
-		lv2_fatal("more than 16 threads were started: the last is", name);
-	s = &thread_starts[slot];
+	struct thread_start *s = NULL;
+	uint32_t i;
+	int64_t r;
+	for (i = 0; i < THREADS_MAX; i++) {
+		uint32_t zero = 0;
+		if (__atomic_compare_exchange_n(&thread_starts[i].in_use, &zero, 1u, 0, __ATOMIC_ACQ_REL,
+						__ATOMIC_RELAXED)) {
+			s = &thread_starts[i];
+			break;
+		}
+	}
+	if (!s)
+		return (int64_t)(int32_t)LV2_EBUSY;
 	s->fn = fn;
 	s->arg = arg;
-	return lv2_answer("sys_ppu_thread_create", 0, name, 0,
-			  sys_ppu_thread_create(lv2_ptr(id), lv2_ptr(&lv2_thread_opd), lv2_ptr(s), prio, stack,
-						1 /* joinable */, lv2_ptr(name)));
+	r = lv2_answer("sys_ppu_thread_create", 0, name, 0,
+		       sys_ppu_thread_create(lv2_ptr(id), lv2_ptr(&lv2_thread_opd), lv2_ptr(s), prio, stack,
+					     1 /* joinable */, lv2_ptr(name)));
+	if (r < 0)
+		__atomic_store_n(&s->in_use, 0u, __ATOMIC_RELEASE);
+	return r;
 }
 
 int64_t lv2_thread_join(uint64_t id)
@@ -849,17 +897,6 @@ static void start_other(const char *path, uint32_t argv)
 	lv2_puts(CTIL_NAME ": it did not start\n");
 }
 
-/* the thread machinery's host mode: none yet (XSPE_THREADS_HOST off). The guest's threads take turns on this one, so its
- * lock keeps nobody out; its other functions are in no kit without host threads */
-void CTIL_N(host_sched_lock)(void) {}
-void CTIL_N(host_sched_unlock)(void) {}
-void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
-{
-	(void)who;
-	CTIL_N(host_sleep_usec)(usec);
-}
-void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
-
 /* a name's letters in LV2's 8 bytes, the last one 0 */
 static void name8(char out[8], const char *name)
 {
@@ -898,6 +935,432 @@ int64_t lv2_cond_make(uint32_t *c, uint32_t m, const char *name)
 int64_t lv2_cond_wait(uint32_t c, uint64_t usec) { return LV2_CALL(LV2_ETIMEDOUT, "a condition", sys_cond_wait, c, usec); }
 int64_t lv2_cond_signal(uint32_t c) { return LV2_CALL(0, "a condition", sys_cond_signal, c); }
 int64_t lv2_cond_free(uint32_t c) { return LV2_CALL(0, "a condition", sys_cond_destroy, c); }
+
+/* ---- the thread machinery's host mode (src/core/sched/hosts.lisp, host.lisp) ---- */
+
+#define SCHED_SLOTS 256u
+#define SCHED_UNITS 16u
+#define SCHED_WHO (SCHED_SLOTS + 1u + SCHED_UNITS)
+
+#ifndef CTIL_ONE_THREAD
+
+#define LV2_SCHED_WORKERS 16u
+#define LV2_SCHED_STACK 0x20000u /* 128 KiB per PPU worker thread */
+#define LV2_SCHED_PRIO 1001      /* same as the main thread (start.c) */
+
+/* weak: a program without the scheduler has no sched_thread entry and starts no workers */
+__attribute__((weak)) void CTIL_N(sched_thread)(uint32_t slot);
+extern void con_counts_leave(void) __attribute__((weak));
+
+struct sched_worker {
+	uint64_t tid;
+	uint32_t slot;
+	uint32_t state; /* 0: free, 1: running, 2: exited (awaiting join), 3: reaping */
+};
+
+static uint32_t sched_init_state; /* 0: uninit, 1: initing, 2: ready, 3: failed */
+static uint32_t sched_mutex, sched_pool_mutex;
+static uint32_t sched_cond[SCHED_WHO];
+static uint8_t sched_cond_ok[SCHED_WHO];
+static uint16_t sched_cond_used[SCHED_WHO];
+static uint32_t sched_cond_used_n;
+static uint16_t sched_waiters[SCHED_WHO];
+static volatile uint32_t sched_stopping;
+static uint32_t sched_shutdown_done;
+static uint32_t sched_live;
+static struct sched_worker sched_workers[LV2_SCHED_WORKERS];
+
+/* the who of this host thread: slot + 1, 0: the main / run loop thread */
+static __thread uint32_t sched_self_1;
+static __thread struct sched_worker *sched_worker_mine;
+
+#ifdef CTIL_HAVE_HOST_VAR_SCHED_HELD
+#define sched_held CTIL_N(sched_held)
+#else
+static __thread uint8_t sched_held;
+#endif
+
+static int sched_init(void)
+{
+	uint32_t st = __atomic_load_n(&sched_init_state, __ATOMIC_ACQUIRE);
+	if (st == 2u)
+		return 0;
+	if (st == 3u)
+		return -1;
+	st = 0u;
+	if (__atomic_compare_exchange_n(&sched_init_state, &st, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		if (lv2_mutex_make(&sched_mutex, "schedm") != 0) {
+			__atomic_store_n(&sched_init_state, 3u, __ATOMIC_RELEASE);
+			return -1;
+		}
+		if (lv2_mutex_make(&sched_pool_mutex, "schedp") != 0) {
+			lv2_mutex_free(sched_mutex);
+			sched_mutex = 0;
+			__atomic_store_n(&sched_init_state, 3u, __ATOMIC_RELEASE);
+			return -1;
+		}
+		__atomic_store_n(&sched_init_state, 2u, __ATOMIC_RELEASE);
+		return 0;
+	}
+	while ((st = __atomic_load_n(&sched_init_state, __ATOMIC_ACQUIRE)) == 1u)
+		LV2_SC(sys_timer_usleep, 100u);
+	return st == 2u ? 0 : -1;
+}
+
+static void sched_worker_finish(void)
+{
+	struct sched_worker *w = sched_worker_mine;
+	if (con_counts_leave)
+		con_counts_leave();
+	__atomic_sub_fetch(&sched_live, 1u, __ATOMIC_RELEASE);
+	if (w) {
+		sched_worker_mine = NULL;
+		__atomic_store_n(&w->state, 2u, __ATOMIC_RELEASE);
+	}
+}
+
+static __attribute__((noreturn)) void sched_worker_abort_on_stop(void)
+{
+	if (sched_held) {
+		sched_held = 0;
+		lv2_mutex_unlock(sched_mutex);
+	}
+	sched_worker_finish();
+	sys_ppu_thread_exit(0);
+	for (;;)
+		;
+}
+
+static void sched_worker_entry(void *arg)
+{
+	struct sched_worker *w = (struct sched_worker *)arg;
+	sched_self_1 = w->slot + 1u;
+	sched_worker_mine = w;
+	__atomic_add_fetch(&sched_live, 1u, __ATOMIC_ACQ_REL);
+	if (!__atomic_load_n(&sched_stopping, __ATOMIC_ACQUIRE))
+		CTIL_N(sched_thread)(w->slot);
+	sched_worker_finish();
+}
+
+static void sched_reap_exited(void)
+{
+	uint64_t tids[LV2_SCHED_WORKERS];
+	uint32_t idxs[LV2_SCHED_WORKERS];
+	uint32_t n = 0, i;
+	for (i = 0; i < LV2_SCHED_WORKERS; i++) {
+		if (__atomic_load_n(&sched_workers[i].state, __ATOMIC_ACQUIRE) == 2u && sched_workers[i].tid != 0u) {
+			tids[n] = sched_workers[i].tid;
+			idxs[n] = i;
+			sched_workers[i].tid = 0;
+			__atomic_store_n(&sched_workers[i].state, 3u, __ATOMIC_RELEASE);
+			n++;
+		}
+	}
+	if (!n)
+		return;
+	lv2_mutex_unlock(sched_pool_mutex);
+	for (i = 0; i < n; i++)
+		lv2_thread_join(tids[i]);
+	lv2_mutex_lock(sched_pool_mutex);
+	for (i = 0; i < n; i++)
+		__atomic_store_n(&sched_workers[idxs[i]].state, 0u, __ATOMIC_RELEASE);
+}
+
+/* Wake and join all spawned PPU worker threads BEFORE _sys_process_exit / exitspawn: leaving a live PPU thread
+ * across sys_process_exit hangs a real PS3 console. */
+static void lv2_sched_shutdown(void)
+{
+	uint32_t i, count;
+	if (sched_self_1 != 0u)
+		return;
+	if (__atomic_load_n(&sched_init_state, __ATOMIC_ACQUIRE) != 2u)
+		return;
+	if (__atomic_exchange_n(&sched_shutdown_done, 1u, __ATOMIC_ACQ_REL))
+		return;
+	if (!sched_held) {
+		lv2_mutex_lock(sched_mutex);
+		sched_held = 1;
+	}
+	__atomic_store_n(&sched_stopping, 1u, __ATOMIC_RELEASE);
+	count = __atomic_load_n(&sched_cond_used_n, __ATOMIC_ACQUIRE);
+	for (i = 0; i < count; i++) {
+		uint32_t who = sched_cond_used[i];
+		uint32_t n = sched_waiters[who] ? sched_waiters[who] : 1u;
+		if (__atomic_load_n(&sched_cond_ok[who], __ATOMIC_ACQUIRE))
+			while (n--)
+				lv2_cond_signal(sched_cond[who]);
+	}
+	sched_held = 0;
+	lv2_mutex_unlock(sched_mutex);
+
+	lv2_mutex_lock(sched_pool_mutex);
+	for (i = 0; i < LV2_SCHED_WORKERS; i++) {
+		uint32_t st = __atomic_load_n(&sched_workers[i].state, __ATOMIC_ACQUIRE);
+		if ((st == 1u || st == 2u) && sched_workers[i].tid != 0u) {
+			uint64_t tid = sched_workers[i].tid;
+			sched_workers[i].tid = 0;
+			__atomic_store_n(&sched_workers[i].state, 3u, __ATOMIC_RELEASE);
+			lv2_mutex_unlock(sched_pool_mutex);
+			lv2_thread_join(tid);
+			lv2_mutex_lock(sched_pool_mutex);
+			__atomic_store_n(&sched_workers[i].state, 0u, __ATOMIC_RELEASE);
+		}
+	}
+	lv2_mutex_unlock(sched_pool_mutex);
+
+	for (i = 0; i < count; i++) {
+		uint32_t who = sched_cond_used[i];
+		if (sched_cond_ok[who]) {
+			lv2_cond_free(sched_cond[who]);
+			sched_cond_ok[who] = 0;
+			sched_cond[who] = 0;
+		}
+	}
+	sched_cond_used_n = 0;
+	if (sched_mutex) {
+		lv2_mutex_free(sched_mutex);
+		sched_mutex = 0;
+	}
+	if (sched_pool_mutex) {
+		lv2_mutex_free(sched_pool_mutex);
+		sched_pool_mutex = 0;
+	}
+	__atomic_store_n(&sched_init_state, 0u, __ATOMIC_RELEASE);
+}
+
+uint32_t CTIL_N(host_sched_self)(void) { return sched_self_1 ? sched_self_1 - 1u : SCHED_SLOTS; }
+
+int32_t CTIL_N(host_sched_start)(uint32_t slot)
+{
+	struct sched_worker *w = NULL;
+	uint32_t i;
+	int64_t r;
+	if (slot == SCHED_SLOTS || slot >= SCHED_WHO || !CTIL_N(sched_thread))
+		return -1;
+	if (sched_init() != 0)
+		return -1;
+	if (__atomic_load_n(&sched_stopping, __ATOMIC_ACQUIRE))
+		return -1;
+	lv2_mutex_lock(sched_pool_mutex);
+	sched_reap_exited();
+	for (i = 0; i < LV2_SCHED_WORKERS; i++) {
+		if (__atomic_load_n(&sched_workers[i].state, __ATOMIC_ACQUIRE) == 0u) {
+			w = &sched_workers[i];
+			break;
+		}
+	}
+	if (!w) {
+		lv2_mutex_unlock(sched_pool_mutex);
+		return -1;
+	}
+	w->slot = slot;
+	w->tid = 0;
+	__atomic_store_n(&w->state, 1u, __ATOMIC_RELEASE);
+	r = lv2_thread_start(&w->tid, sched_worker_entry, w, LV2_SCHED_PRIO, LV2_SCHED_STACK, "schedw");
+	if (r < 0) {
+		w->tid = 0;
+		__atomic_store_n(&w->state, 0u, __ATOMIC_RELEASE);
+		lv2_mutex_unlock(sched_pool_mutex);
+		return -1;
+	}
+	lv2_mutex_unlock(sched_pool_mutex);
+	return 0;
+}
+
+void CTIL_N(host_sched_lock)(void)
+{
+	if (sched_self_1 && __atomic_load_n(&sched_stopping, __ATOMIC_ACQUIRE))
+		sched_worker_abort_on_stop();
+	if (sched_init() != 0)
+		return;
+	lv2_mutex_lock(sched_mutex);
+	sched_held = 1;
+	if (sched_self_1 && __atomic_load_n(&sched_stopping, __ATOMIC_ACQUIRE))
+		sched_worker_abort_on_stop();
+}
+
+void CTIL_N(host_sched_unlock)(void)
+{
+	if (__atomic_load_n(&sched_init_state, __ATOMIC_ACQUIRE) != 2u)
+		return;
+	sched_held = 0;
+	lv2_mutex_unlock(sched_mutex);
+}
+
+#ifndef CTIL_HOST_BODY_HOST_SCHED_HELD
+uint8_t CTIL_N(host_sched_held)(void) { return sched_held; }
+#endif
+
+void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
+{
+	if (who >= SCHED_WHO || __atomic_load_n(&sched_init_state, __ATOMIC_ACQUIRE) != 2u)
+		return;
+	if (sched_self_1 && __atomic_load_n(&sched_stopping, __ATOMIC_ACQUIRE))
+		sched_worker_abort_on_stop();
+	if (!sched_cond_ok[who]) {
+		uint32_t c = 0;
+		if (lv2_cond_make(&c, sched_mutex, "schedc") != 0) {
+			/* Fallback without leaking conds if LV2 is out of condvar handles */
+			sched_held = 0;
+			lv2_mutex_unlock(sched_mutex);
+			LV2_SC(sys_timer_usleep, usec ? usec : 1000u);
+			lv2_mutex_lock(sched_mutex);
+			sched_held = 1;
+			if (sched_self_1 && __atomic_load_n(&sched_stopping, __ATOMIC_ACQUIRE))
+				sched_worker_abort_on_stop();
+			return;
+		}
+		sched_cond[who] = c;
+		sched_cond_used[sched_cond_used_n] = (uint16_t)who;
+		__atomic_store_n(&sched_cond_used_n, sched_cond_used_n + 1u, __ATOMIC_RELEASE);
+		__atomic_store_n(&sched_cond_ok[who], 1u, __ATOMIC_RELEASE);
+	}
+	sched_waiters[who]++;
+	/* LV2 sys_cond_wait: timeout 0 = infinite wait, nonzero = relative microseconds (LV2_ETIMEDOUT on expiry) */
+	lv2_cond_wait(sched_cond[who], usec);
+	sched_waiters[who]--;
+	if (sched_self_1 && __atomic_load_n(&sched_stopping, __ATOMIC_ACQUIRE))
+		sched_worker_abort_on_stop();
+}
+
+void CTIL_N(host_sched_signal)(uint32_t who)
+{
+	if (who < SCHED_WHO && __atomic_load_n(&sched_cond_ok[who], __ATOMIC_ACQUIRE))
+		lv2_cond_signal(sched_cond[who]);
+}
+
+void CTIL_N(host_sched_broadcast)(void)
+{
+	uint32_t i, count = __atomic_load_n(&sched_cond_used_n, __ATOMIC_ACQUIRE);
+	for (i = 0; i < count; i++) {
+		uint32_t who = sched_cond_used[i];
+		if (__atomic_load_n(&sched_cond_ok[who], __ATOMIC_ACQUIRE)) {
+			uint32_t n = sched_waiters[who] ? sched_waiters[who] : 1u;
+			while (n--)
+				lv2_cond_signal(sched_cond[who]);
+		}
+	}
+}
+
+#else /* CTIL_ONE_THREAD */
+
+static void lv2_sched_shutdown(void) {}
+int32_t CTIL_N(host_sched_start)(uint32_t slot) { (void)slot; return -1; }
+void CTIL_N(host_sched_lock)(void) {}
+void CTIL_N(host_sched_unlock)(void) {}
+void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
+{
+	(void)who;
+	if (usec)
+		CTIL_N(host_sleep_usec)(usec);
+}
+void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
+void CTIL_N(host_sched_broadcast)(void) {}
+uint32_t CTIL_N(host_sched_self)(void) { return SCHED_SLOTS; }
+#ifndef CTIL_HOST_BODY_HOST_SCHED_HELD
+uint8_t CTIL_N(host_sched_held)(void) { return 1; }
+#endif
+
+#endif /* CTIL_ONE_THREAD */
+
+uint64_t CTIL_N(host_sched_usec)(void) { return lv2_usec(); }
+int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
+{
+	(void)lo;
+	(void)hi;
+	return 0;
+}
+
+/* ---- wait lateness & spin/sleep waits (src/core/wait.lisp) ---- */
+
+static uint64_t lv2_wait_late_ns;
+static uint32_t lv2_wait_late_done;
+
+uint64_t CTIL_N(host_wait_late)(void)
+{
+	uint32_t st = __atomic_load_n(&lv2_wait_late_done, __ATOMIC_ACQUIRE);
+	if (st == 2u)
+		return lv2_wait_late_ns;
+	st = 0u;
+	if (__atomic_compare_exchange_n(&lv2_wait_late_done, &st, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		uint64_t late[7];
+		int i, j;
+		for (i = 0; i < 7; i++) {
+			uint64_t t0 = CTIL_N(host_dev_now_ns)();
+			LV2_SC(sys_timer_usleep, 100u);
+			uint64_t dt = CTIL_N(host_dev_now_ns)() - t0;
+			late[i] = dt > 100000u ? dt - 100000u : 0u;
+		}
+		for (i = 1; i < 7; i++) {
+			uint64_t v = late[i];
+			for (j = i; j > 0 && late[j - 1] > v; j--)
+				late[j] = late[j - 1];
+			late[j] = v;
+		}
+		lv2_wait_late_ns = late[3];
+		__atomic_store_n(&lv2_wait_late_done, 2u, __ATOMIC_RELEASE);
+		return lv2_wait_late_ns;
+	}
+	while (__atomic_load_n(&lv2_wait_late_done, __ATOMIC_ACQUIRE) == 1u)
+		LV2_SC(sys_timer_usleep, 100u);
+	return lv2_wait_late_ns;
+}
+
+void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
+{
+	uint64_t end;
+	(void)mhz;
+	if (way == 1 || way < 1 || way > 5) {
+		CTIL_N(host_sleep_usec)((ns + 999u) / 1000u);
+		return;
+	}
+	end = CTIL_N(host_dev_now_ns)() + ns;
+	if (way == 4 || way == 5) {
+		uint64_t late = CTIL_N(host_wait_late)();
+		if (ns > late)
+			CTIL_N(host_sleep_usec)((ns - late) / 1000u);
+	}
+	while (CTIL_N(host_dev_now_ns)() < end)
+		__asm__ __volatile__("or 27,27,27" : : : "memory");
+	__asm__ __volatile__("or 2,2,2" : : : "memory");
+}
+
+/* ---- /dev/ntsync multi-object syncpoints: none on LV2 ---- */
+
+uint8_t CTIL_N(host_ntsync_avail)(void) { return 0; }
+int32_t CTIL_N(host_ntsync_event_create)(uint8_t manual, uint8_t signaled)
+{
+	(void)manual;
+	(void)signaled;
+	return -1;
+}
+int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count)
+{
+	(void)count;
+	(void)max_count;
+	return -1;
+}
+int32_t CTIL_N(host_ntsync_close)(int32_t handle) { (void)handle; return -1; }
+int32_t CTIL_N(host_ntsync_event_set)(int32_t handle) { (void)handle; return -1; }
+int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle) { (void)handle; return -1; }
+int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count)
+{
+	(void)handle;
+	(void)count;
+	return -1;
+}
+int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1, int32_t h2, int32_t h3, uint32_t count,
+				 uint64_t timeout_us)
+{
+	(void)wait_all;
+	(void)h0;
+	(void)h1;
+	(void)h2;
+	(void)h3;
+	(void)count;
+	(void)timeout_us;
+	return -2;
+}
 
 /* ---- memory ---- */
 
@@ -1789,6 +2252,7 @@ int main(int argc, char **argv, char **envp)
 	mem_init();
 	watchdog_start();
 	CTIL_N(main)();
+	lv2_sched_shutdown();
 	watchdog_stop();
 	lv2_flush();
 	fs_close_all();

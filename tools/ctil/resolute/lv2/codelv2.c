@@ -80,6 +80,36 @@ static void *lv2_code_links_alloc(uint32_t bytes)
 }
 #define CON_CODE_LINKS_ALLOC(bytes) lv2_code_links_alloc(bytes)
 
+#ifndef CTIL_ONE_THREAD
+static uint64_t code_owner;
+static void lv2_code_owner(void)
+{
+	uint64_t me, zero = 0;
+	__asm__ __volatile__("mr %0, 13" : "=r"(me));
+	if (!__atomic_compare_exchange_n(&code_owner, &zero, me, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED) && zero != me)
+		CTIL_N(trap)("a second host thread runs recompiled code, which the LV2 code cache does not keep apart yet (--deterministic or --interp)",
+			     "lv2_code_owner");
+}
+#define CON_CODE_OWN() lv2_code_owner()
+
+static uint32_t counts_spin;
+static void lv2_counts_lock(void)
+{
+	for (;;) {
+		uint32_t zero = 0;
+		if (__atomic_compare_exchange_n(&counts_spin, &zero, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+			return;
+		LV2_SC(sys_timer_usleep, 50u);
+	}
+}
+static void lv2_counts_unlock(void)
+{
+	__atomic_store_n(&counts_spin, 0u, __ATOMIC_RELEASE);
+}
+#define CON_COUNTS_LOCK() lv2_counts_lock()
+#define CON_COUNTS_UNLOCK() lv2_counts_unlock()
+#endif
+
 #include "concode.h"
 
 uint32_t lv2_code_blocks_bytes(void) { return CON_CODE_BYTES; }
