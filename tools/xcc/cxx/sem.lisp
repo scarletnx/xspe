@@ -252,11 +252,3 @@
 (defun pl (at i)
   (declare (type (unsigned-byte 32) at i))
   (aref *lp* (+ at i)))
-
-(defmacro with-saved-vars (vars &body body)
-  "Save u32 globals VARS before BODY and restore them afterwards, returning BODY's value."
-  (let ((saves (mapcar (lambda (v) (cons v (gensym (symbol-name v)))) vars)))
-    `(let ,(mapcar (lambda (p) `(,(cdr p) ,(car p))) saves)
-       (declare (type (unsigned-byte 32) ,@(mapcar #'cdr saves)))
-       (prog1 (progn ,@body)
-         (setq ,@(loop for (v . s) in saves append (list v s)))))))

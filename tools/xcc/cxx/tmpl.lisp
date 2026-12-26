@@ -615,6 +615,13 @@
         (return-from declarator-param-count cnt))))
   #xFFFFFFFF)
 
+(defun ftmpl-node-param-count (tn)
+  "count +N-PARAM+ nodes of function template +N-TEMPLATE+ node TN, or #xFFFFFFFF"
+  (declare (type (unsigned-byte 32) tn))
+  (let* ((decl (last-kid tn)) (sc (spec-count decl)))
+    (declare (type (unsigned-byte 32) decl sc))
+    (if (< sc (nn decl)) (declarator-param-count (kid decl sc)) #xFFFFFFFF)))
+
 (defun ftmpl-node-params (tn)
   "return the +N-PARAMS+ node of a +N-TEMPLATE+ function template node TN, or 0"
   (declare (type (unsigned-byte 32) tn))
@@ -727,10 +734,10 @@
         (return-from ftmpl-specs-eq-p nil))
       (setq i1 (+ i1 1) i2 (+ i2 1)))))
 
-(defun ftmpl-same-sig-p (tn1 tn2)
-  "true if two +N-TEMPLATE+ function templates TN1 and TN2 have equivalent template params, return type,
-   declarator, parameter list, and requires signatures"
-  (declare (type (unsigned-byte 32) tn1 tn2))
+(defun ftmpl-same-sig-p (tn1 tn2 &optional (check-specs 1))
+  "true if two +N-TEMPLATE+ function templates TN1 and TN2 have equivalent template params, return type
+   (when CHECK-SPECS is 1), declarator, parameter list, and requires signatures"
+  (declare (type (unsigned-byte 32) tn1 tn2 check-specs))
   (let ((c1 (tmpl-param-count tn1)) (c2 (tmpl-param-count tn2)))
     (declare (type (unsigned-byte 32) c1 c2))
     (when (/= c1 c2) (return-from ftmpl-same-sig-p nil))
@@ -784,7 +791,7 @@
            (p1 (ftmpl-node-params tn1)) (p2 (ftmpl-node-params tn2)))
       (declare (type (unsigned-byte 32) d1 d2 sc1 sc2 p1 p2))
       (and (/= p1 0) (/= p2 0) (< sc1 (nn d1)) (< sc2 (nn d2))
-           (ftmpl-specs-eq-p tn1 c1 d1 sc1 tn2 c2 d2 sc2)
+           (or (= check-specs 0) (ftmpl-specs-eq-p tn1 c1 d1 sc1 tn2 c2 d2 sc2))
            (ftmpl-ast-eq-p tn1 c1 (kid d1 sc1) tn2 c2 (kid d2 sc2) 0)
            (ftmpl-ast-eq-p tn1 c1 (ftmpl-head-requires tn1 c1) tn2 c2 (ftmpl-head-requires tn2 c2) 0)
            (ftmpl-ast-eq-p tn1 c1 (find-requires-clause d1 p1)
@@ -793,16 +800,18 @@
 (defun ftmpl-find-proto (scope sym count tn)
   "find an existing undefined +E-FTMPL+ prototype in SCOPE matching SYM, COUNT and signature of TN, or 0"
   (declare (type (unsigned-byte 32) scope sym count tn))
-  (let ((e (scope-first scope sym 0)))
-    (declare (type (unsigned-byte 32) e))
+  (let ((e (scope-first scope sym 0)) (fallback 0) (nfb 0))
+    (declare (type (unsigned-byte 32) e fallback nfb))
     (loop while (/= e 0)
           do (when (and (= (ek e) +e-ftmpl+)
                         (= (aref *en-size* e) count)
-                        (not (eflag e +ef-defined+))
-                        (ftmpl-same-sig-p (aref *en-node* e) tn))
-               (return-from ftmpl-find-proto e))
+                        (not (eflag e +ef-defined+)))
+               (when (ftmpl-same-sig-p (aref *en-node* e) tn 1)
+                 (return-from ftmpl-find-proto e))
+               (when (ftmpl-same-sig-p (aref *en-node* e) tn 0)
+                 (setq fallback e nfb (+ nfb 1))))
              (setq e (aref *en-next* e)))
-    0))
+    (if (= nfb 1) fallback 0)))
 
 (defun declare-simple-template (n count decl scope)
   "function template prototype, CTAD deduction guide, or variable template declaration/partial spec"
@@ -1256,8 +1265,8 @@
 
 (defun add-template (ns sym ty count n)
   (declare (type (unsigned-byte 32) ns sym ty count n))
-  (let ((e (scope-first ns sym 0)) (proto 0) (np (fn-nparams ty)))
-    (declare (type (unsigned-byte 32) e proto np))
+  (let ((e (scope-first ns sym 0)) (proto 0) (loose 0) (nloose 0))
+    (declare (type (unsigned-byte 32) e proto loose nloose))
     (loop while (/= e 0)
           do (let ((re (resolve-using e)))
                (declare (type (unsigned-byte 32) re))
@@ -1269,9 +1278,14 @@
                          (setq proto re))
                         ((and (= e re) (/= (etype re) 0) (= (etype re) ty) (= (aref *en-size* re) count)
                               (ftmpl-same-sig-p (aref *en-node* re) n))
-                         (fail-name +r-redefinition+ n sym))))
+                         (fail-name +r-redefinition+ n sym))
+                        ((and (= e re) (= proto 0) (not (eflag re +ef-defined+))
+                              (= (aref *en-size* re) count)
+                              (ftmpl-same-sig-p (aref *en-node* re) n 0))
+                         (setq loose re nloose (+ nloose 1)))))
                      ((/= (ek re) +e-func+) (fail-name +r-conflict+ n sym))))
              (setq e (aref *en-next* e)))
+    (when (and (= proto 0) (= nloose 1)) (setq proto loose))
     (cond ((/= *bad* 0) 0)
           ((/= proto 0)
            (when (= (aref *en-defargs* proto) 0)
@@ -2929,17 +2943,17 @@
               (setf (aref *sp-tmpl* idx) 0 (aref *sp-ent* idx) 0))
             (if (and (= *bad* 0) (/= ve 0)) (var-ref ve n) (bad-x))))))))
 
-(defun constraint-ok-p (e cfail-ok)
+(defun constraint-ok-p (e cfail-ok &optional (loc e))
   "evaluate constraint expression E with C++20 [temp.constr.op] short-circuiting for && and ||"
-  (declare (type (unsigned-byte 32) e))
+  (declare (type (unsigned-byte 32) e loc))
   (loop while (= (nk e) +n-paren-expr+) do (setq e (kid e 0)))
   (cond
     ((and (= (nk e) +n-binary+) (= (op-tk e) +k-ampamp+))
-     (and (constraint-ok-p (kid e 0) cfail-ok)
-          (constraint-ok-p (kid e 1) cfail-ok)))
+     (and (constraint-ok-p (kid e 0) cfail-ok loc)
+          (constraint-ok-p (kid e 1) cfail-ok loc)))
     ((and (= (nk e) +n-binary+) (= (op-tk e) +k-pipepipe+))
-     (or (constraint-ok-p (kid e 0) cfail-ok)
-         (constraint-ok-p (kid e 1) cfail-ok)))
+     (or (constraint-ok-p (kid e 0) cfail-ok loc)
+         (constraint-ok-p (kid e 1) cfail-ok loc)))
     (t (let ((bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (nq0 *nq*))
          (declare (type (unsigned-byte 32) bad0 bt0 bs0 nq0))
          (let ((x (to-bool (check-expr e))))
@@ -2958,19 +2972,20 @@
                             (setq *cfail* 0)
                             (when (refusal-not-sfinae-p r)
                               (unwind-queue nq0)
-                              (fail r e)
+                              (fail r loc)
                               (return-from constraint-ok-p nil))
                             (unless cfail-ok (unwind-queue nq0))
-                            cfail-ok)))))))))
+                            cfail-ok))))))))))
 
-(defun eval-concept-with-args (tmpl args nargs)
+(defun eval-concept-with-args (tmpl args nargs &optional (loc 0))
   "evaluate concept TMPL with evaluated (ARGS, NARGS) -> 1 if satisfied, 0 otherwise (SFINAE-safe)"
-  (declare (type (unsigned-byte 32) tmpl args nargs))
+  (declare (type (unsigned-byte 32) tmpl args nargs loc))
   (let* ((tn (aref *en-node* tmpl))
          (decl (last-kid tn))
          (expr (last-kid decl))
+         (eloc (if (/= loc 0) loc expr))
          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (nq0 *nq*) (res 0))
-    (declare (type (unsigned-byte 32) tn decl expr bad0 bt0 bs0 nq0 res))
+    (declare (type (unsigned-byte 32) tn decl expr eloc bad0 bt0 bs0 nq0 res))
     (with-ephemeral-x
       (with-ephemeral-scope
         (let ((s (new-scope +s-param+ (aref *en-scope* tmpl) 0)))
@@ -2978,11 +2993,12 @@
           (bind-tparams-into s tn (tmpl-param-count tn) args nargs)
           (with-saved-vars (*scope* *vis* *tscope* *in-template* *cur-node* *no-user*)
             (setq *scope* s *vis* #xFFFFFFFF *tscope* 0 *in-template* 0 *no-user* 0)
-            (setq res (if (constraint-ok-p expr nil) 1 0))
+            (setq res (if (constraint-ok-p expr nil eloc) 1 0))
             nil))
         nil))
     (when (= res 0) (unwind-queue nq0))
-    (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
+    (unless (and (/= *bad* bad0) (refusal-not-sfinae-p *bad*))
+      (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0))
     res))
 
 (defun tparam-constraint-ok-p (q arg-ty)
@@ -3015,7 +3031,7 @@
           (declare (type (unsigned-byte 32) args))
           (if (/= *bad* bad0)
               (progn (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0) nil)
-              (/= (eval-concept-with-args ce args nargs) 0)))))))
+              (/= (eval-concept-with-args ce args nargs q) 0)))))))
 
 (defun concept-specialization (tmpl targs n)
   "evaluate concept TMPL<TARGS> -> bool constant expression"
@@ -3024,7 +3040,9 @@
     (declare (type (unsigned-byte 32) args nargs))
     (when (/= *bad* 0) (return-from concept-specialization (bad-x)))
     (when (/= *eval-ta-dep* 0) (return-from concept-specialization (dep-typed-x (t-bool))))
-    (xconst (eval-concept-with-args tmpl args nargs) (t-bool))))
+    (let ((res (eval-concept-with-args tmpl args nargs n)))
+      (declare (type (unsigned-byte 32) res))
+      (if (/= *bad* 0) (bad-x) (xconst res (t-bool))))))
 
 ;;; ---- function template instances & deduction ----------------------------------------------------
 
@@ -3049,7 +3067,7 @@
   "evaluate +N-REQUIRES-CLAUSE+ RC in the active instantiated scope -> T if satisfied, NIL otherwise.
    Propagates unchecked refusals (e.g. +R-FLOAT-CONST+) in *BAD* instead of silently answering true or false."
   (declare (type (unsigned-byte 32) rc))
-  (constraint-ok-p (kid rc 0) t))
+  (constraint-ok-p (kid rc 0) t rc))
 
 (defun ftmpl-lookup-scope (f)
   "enclosing lookup scope for function template F (befriending class scope for a hidden friend template, else its own scope)"

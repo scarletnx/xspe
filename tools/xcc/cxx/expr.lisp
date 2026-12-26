@@ -3006,7 +3006,7 @@
                             (cond ((and (/= *bad* bad0) (refusal-not-sfinae-p *bad*)) (setq ok 2))
                                   ((/= *bad* bad0) (setq ok 0))))))))
                  (setq i (+ i 1)))
-        0)))))
+        nil)))))
     (when (= ok 2) (return-from check-requires-expr (bad-x)))
     (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0 *cfail* cf0)
     (xconst ok (t-bool))))
