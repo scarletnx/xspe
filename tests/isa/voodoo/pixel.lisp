@@ -50,6 +50,9 @@
   (declare (type u32 register))
   register)
 
+(declaim (type (simple-array u8 (9)) *vd-tex-fmts*))
+(defparameter *vd-tex-fmts* (make-array 9 :element-type 'u8 :initial-contents '(0 2 3 4 8 10 11 12 13)))
+
 (defun random-state ()
   (both "fbzColorPath" (random-bits))
   (both "fogMode" (logand (random-bits) #x3F))
@@ -72,7 +75,7 @@
     (tmu-both tmu (vd-reg-index "textureMode")
               (let ((m (random-bits)))
                 (declare (type u32 m))
-                (if (chance 2) m (dpb (aref #(0 2 3 4 8 10 11 12 13) (below 9)) (byte 4 8) m))))
+                (if (chance 2) m (dpb (aref *vd-tex-fmts* (below 9)) (byte 4 8) m))))
     (tmu-both tmu (vd-reg-index "tLOD")
               (logior (* 4 (below 9)) (ash (* 4 (below 9)) 6) (ash (logand (random-bits) #x3F) 18)
                       (if (chance 4) (ash 1 24) 0)))
@@ -200,32 +203,36 @@
             (aref (vd-tex *vd*) (+ +vd-tex-bytes+ i)) a)))
   nil)
 
+(declaim (type (simple-array u32 (48)) *faults*))
 (defparameter *faults*
-  '(1001 1016 1017 1018 1019 1020 1021 1022 1023 1024 1025 1026 1027          ; set-up
-    2001 2002 2003 2016 2017                                                   ; iteration
-    3001 3002 3003 3004 3008 3009 3016 3017 3018 3019 3032 3033 3034 3035 3036 3040 3041 3048 3056 3057 3058 3059 ; pixel
-    4001                                                                       ; a row
-    100 101 102 103 104 105 106)                                               ; places
+  (make-array 48 :element-type 'u32 :initial-contents
+    '(1001 1016 1017 1018 1019 1020 1021 1022 1023 1024 1025 1026 1027          ; set-up
+      2001 2002 2003 2016 2017                                                   ; iteration
+      3001 3002 3003 3004 3008 3009 3016 3017 3018 3019 3032 3033 3034 3035 3036 3040 3041 3048 3056 3057 3058 3059 ; pixel
+      4001                                                                       ; a row
+      100 101 102 103 104 105 106))                                              ; places
   "what is planted, one after the other")
 
 (defun faults-judge ()
   "-> how many planted faults no state of 96 finds"
   (let ((planted 0) (missed 0))
     (declare (type u32 planted missed))
-    (dolist (f *faults*)
-      (unless (and (= +vd-tmus+ 1) (member f '(2017 3016 3017 105 106)))
-        (setq planted (+ planted 1))
-        (when (= f 106) (swap-textures))
-        (let ((found 0))
-          (declare (type u32 found))
-          (loop for k below 96 while (= found 0) do
-            (setq *fault* f)
-            (unless (= (one-state (if (= (logand k 7) 7) 1 0)) 0) (setq found 1)))
-          (setq *fault* 0)
+    (dotimes (fi 48)
+      (let ((f (aref *faults* fi)))
+        (declare (type u32 f))
+        (unless (and (= +vd-tmus+ 1) (or (= f 2017) (= f 3016) (= f 3017) (= f 105) (= f 106)))
+          (setq planted (+ planted 1))
           (when (= f 106) (swap-textures))
-          (when (= found 0)
-            (setq missed (+ missed 1))
-            (host-write-string "voodoo-draw: planted fault ") (host-write-dec f) (host-write-string " not found") (host-newline)))))
+          (let ((found 0))
+            (declare (type u32 found))
+            (loop for k below 96 while (= found 0) do
+              (setq *fault* f)
+              (unless (= (one-state (if (= (logand k 7) 7) 1 0)) 0) (setq found 1)))
+            (setq *fault* 0)
+            (when (= f 106) (swap-textures))
+            (when (= found 0)
+              (setq missed (+ missed 1))
+              (host-write-string "voodoo-draw: planted fault ") (host-write-dec f) (host-write-string " not found") (host-newline))))))
     (host-write-string "voodoo-draw: ") (host-write-dec planted) (host-write-string " faults planted, ")
     (host-write-dec (- planted missed)) (host-write-string " found") (host-newline)
     missed))
