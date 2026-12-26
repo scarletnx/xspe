@@ -47,13 +47,27 @@
   (loop for i from from below *nq*
         do (when (= (aref *q-vis* i) 0) (setf (aref *q-vis* i) *nents*))))
 
+(defun unwind-queue (nq0)
+  "neutralize function-template bodies speculatively queued during a failed SFINAE/constraint check (preserving class members)"
+  (declare (type (unsigned-byte 32) nq0))
+  (loop for i from nq0 below *nq*
+        do (let ((f (aref *q-fn* i)) (inst (aref *q-instance* i)))
+             (declare (type (unsigned-byte 32) f inst))
+             (when (and (/= f 0) (= (aref *en-init* f) 0) (/= inst 0) (<= inst *nsp*)
+                        (= (aref *sp-ent* (- inst 1)) f))
+               (setf (aref *sp-queued* (- inst 1)) 0
+                     (aref *q-fn* i) 0
+                     (aref *en-flags* f) (logandc2 (aref *en-flags* f) +ef-used+))))))
+
 (defun run-queued (i &optional (force 0))
   (declare (type (unsigned-byte 32) i force))
   (let ((f (aref *q-fn* i)) (body (aref *q-body* i)) (params (aref *q-params* i)))
     (declare (type (unsigned-byte 32) f body params))
-    (when (/= (aref *en-init* f) 0) (return-from run-queued nil))
-    ;; [temp.inst]/2: member functions of class template specializations are instantiated only when ODR-used
-    (when (and (= force 0) (/= (aref *q-instance* i) 0) (eflag f +ef-member+) (not (eflag f +ef-used+)))
+    (when (or (= f 0) (/= (aref *en-init* f) 0)) (return-from run-queued nil))
+    ;; [temp.inst]/2: member functions and friends of class template specializations are instantiated only when ODR-used
+    (when (and (= force 0) (/= (aref *q-instance* i) 0)
+               (or (eflag f +ef-member+) (eflag f +ef-friend+))
+               (not (eflag f +ef-used+)))
       (return-from run-queued nil))
     (setq *scope* (if (and (eflag f +ef-friend+) (/= (aref *en-link* f) 0))
                       (aref *en-members* (aref *en-link* f))
@@ -69,26 +83,33 @@
           (t (check-defaulted f)))
     ;; an instance's member that nothing uses need not be valid: a reason there is no error of the
     ;; program, and the body is not accepted either
-    (when (and (/= *bad* 0) (/= *instance* 0) (eflag f +ef-member+) (not (eflag f +ef-used+))
+    (when (and (/= *bad* 0) (/= *instance* 0)
+               (or (eflag f +ef-member+) (eflag f +ef-friend+))
+               (not (eflag f +ef-used+))
                (reason-error-p *bad*))
       (setq *bad* +r-instantiation+))))
 
 (defun ensure-fn-checked (f)
-  "if function F's body is waiting in *Q-FN*, check it on demand so constexpr evaluation or auto return deduction can run it"
+  "if function F's body is waiting in *Q-FN* or *OOMF-*, check it on demand so constexpr evaluation or auto return deduction can run it"
   (declare (type (unsigned-byte 32) f))
   (when (= (aref *en-init* f) 0)
-    (loop for i from *nq-done* below *nq*
-          do (when (and (= (aref *q-fn* i) f) (= (aref *q-busy* i) 0))
-               (setf (aref *q-busy* i) 1)
-               (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
-                                 *cur-node* *cfail* *in-template* *unevaluated*
-                                 *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params*
-                                 *found-naming* *found-class* *no-user*)
-                 (setq *cfail* 0 *in-template* 0 *unevaluated* 0 *no-user* 0)
-                 (run-queued i 1)
-                 0)
-               (setf (aref *q-busy* i) 0)
-               (return)))))
+    (let ((found 0))
+      (declare (type (unsigned-byte 32) found))
+      (loop for i from *nq-done* below *nq*
+            do (when (and (= (aref *q-fn* i) f) (= (aref *q-busy* i) 0))
+                 (setq found 1)
+                 (setf (aref *q-busy* i) 1)
+                 (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
+                                   *cur-node* *cfail* *in-template* *unevaluated*
+                                   *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params*
+                                   *found-naming* *found-class* *no-user*)
+                   (setq *cfail* 0 *in-template* 0 *unevaluated* 0 *no-user* 0)
+                   (run-queued i 1)
+                   0)
+                 (setf (aref *q-busy* i) 0)
+                 (return)))
+      (when (and (= found 0) (= (aref *en-init* f) 0) (eflag f +ef-member+))
+        (ensure-oomf-checked f)))))
 
 (defun check-defaulted (f)
   "a constructor declared = default: each base and member is initialized by default"
@@ -110,7 +131,7 @@
   (xcc::sym-intern-scr s len))
 
 (defun checker-reset ()
-  (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *cur-node* 0 *nlp* 1 *lp-pin* 1 *ntmp* 0 *nx* 0 *x-pin* 0 *nchecked* 0 *ncand* 0 *nics* 0
+  (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *cur-node* 0 *nlp* 1 *lp-pin* 1 *ntmp* 0 *nx* 0 *x-pin* 0 *nchecked* 0 *ncand* 0 *nics* 0 *nce-obj* 0
         *cur-class* 0 *cur-fn* 0 *this* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
         *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *nstr* 0 *ngl* 0
@@ -137,11 +158,29 @@
   (declare (type (unsigned-byte 32) root))
   (dotimes (i (nn root))
     (when (= *bad* 0) (check-declaration (kid root i))))
-  (loop while (and (< *nq-done* *nq*) (= *bad* 0))
-        do (let ((i *nq-done*))
-             (declare (type (unsigned-byte 32) i))
-             (setq *nq-done* (+ i 1))
-             (run-queued i)))
+  (loop while (= *bad* 0)
+        do (loop while (and (< *nq-done* *nq*) (= *bad* 0))
+                 do (let ((i *nq-done*))
+                      (declare (type (unsigned-byte 32) i))
+                      (setq *nq-done* (+ i 1))
+                      (run-queued i)))
+           (let ((did 0))
+             (declare (type (unsigned-byte 32) did))
+             ;; check any earlier-skipped class template member/friend that became ODR-used during draining
+             (loop for i from 0 below *nq-done*
+                   do (let ((f (aref *q-fn* i)))
+                        (declare (type (unsigned-byte 32) f))
+                        (when (and (= *bad* 0) (/= f 0) (= (aref *en-init* f) 0) (eflag f +ef-used+))
+                          (run-queued i)
+                          (when (/= (aref *en-init* f) 0) (setq did 1)))))
+             (when (and (= *bad* 0) (> *noomf* 0))
+               (loop for e from 1 to *nents*
+                     do (when (and (= *bad* 0) (= (ek e) +e-func+) (eflag e +ef-member+)
+                                   (eflag e +ef-used+) (= (aref *en-init* e) 0)
+                                   (not (eflag e +ef-defined+)) (not (eflag e +ef-deleted+)))
+                          (ensure-oomf-checked e)
+                          (when (/= (aref *en-init* e) 0) (setq did 1)))))
+             (when (or (= did 0) (/= *bad* 0)) (return))))
   ;; a default argument that no call used is checked all the same
   (dotimes (i *ndd*)
     (when (= *bad* 0) (default-arg (aref *dd-fn* i) (aref *dd-i* i)))))

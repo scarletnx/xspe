@@ -162,15 +162,15 @@
   "cpu.c's macro_list of the literal LIST: \"#define NAME 1\" for each name"
   `(progn ,@(loop for w in (words list) collect `(cd-lit ,(format nil "#define ~A 1~%" w)))))
 
+(defparameter *tg-model-isa-tab*
+  (make-array +ntargets+ :element-type '(unsigned-byte 8)
+              :initial-contents '#.(loop for e in *targets* collect (isa-id (nth 12 e)))))
+(declaim (type (simple-array (unsigned-byte 8) (#.+ntargets+)) *tg-model-isa-tab*))
+
 (defun model-isa (tg)
   "cpu.c's cc_model_isa: the ISA id (in *cc-model-isas*) of the cost models of target TG, 0 for none"
   (declare (type (unsigned-byte 32) tg))
-  (macrolet ((each ()
-               `(case tg
-                  ,@(loop for e in *targets* for i from 0
-                          collect `((,i) ,(isa-id (nth 12 e))))
-                  (t 0))))
-    (each)))
+  (if (< tg +ntargets+) (aref *tg-model-isa-tab* tg) 0))
 
 (defmacro model-cases (var form-of)
   "a case on model index VAR, each arm FORM-OF applied to the model's entry"
