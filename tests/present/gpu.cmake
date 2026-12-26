@@ -9,7 +9,9 @@
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files"
 #       -DEXPECTED=gpu.out -DOUT=dir [-DACCEPT=ON] [-DVALIDATE=ON|SYNC] [-DUNORM_TOL=1 -DUNORM_LINES=REGEX] [-DTEXEL_TOL=N]
 #       [-DRUN_CACHE=dir -DRUN_CACHE_MAX=mib] [-DCC_LAUNCHER="..."] [-DRES_DIR=dir]
-#       [-DBUILD_ONLY=ON] [-DRUN_ONLY=ON -DBIN=path [-DARGS=args]] -P gpu.cmake
+#       [-DPARTS=N] [-DBUILD_ONLY=ON] [-DRUN_ONLY=ON -DBIN=path [-DARGS=args]] -P gpu.cmake
+# With -DPARTS=N above 1, ctil writes the presenter as N C files (--emit-parts, as the kit's own, cmake/kit.cmake) and
+# they are compiled side by side: a presenter of the Switch's is some 300 MB of C, minutes for one compiler.
 # With -DRES_DIR=dir, the presenter links the resolute objects the build made there (xspe_vk_resolute_objs,
 # resolute.cmake) and fails when one is older than its C file or a header it includes; without it, the test compiles
 # them in OUT, again when one of those files, the compiler or its flags changed.
@@ -316,15 +318,43 @@ else()
     file(MAKE_DIRECTORY ${OUT})
     include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
     xspe_write_rsp(${OUT}/present.rsp ${INPUT})
-    execute_process(COMMAND ${CTIL} --emit ${OUT}/present.c ${ctil_cache_args} -R ${res_plat},vulkan ${ctil_prefix} @${OUT}/present.rsp
+    set(gen_src ${OUT}/present.c)
+    set(parts_args)
+    set(parts_flags)
+    if(PARTS GREATER 1)
+        set(parts_args --emit-parts ${PARTS})
+        math(EXPR last "${PARTS} - 1")
+        foreach(p RANGE 1 ${last})
+            list(APPEND gen_src ${OUT}/present_p${p}.c)
+        endforeach()
+        if(WIN32)
+            # a thread's variables over the parts through a call, which every Windows compiler gets right (tlsprobe.cmake)
+            set(parts_flags -DCTIL_TLS_BY_CALL=1)
+        endif()
+    endif()
+    execute_process(COMMAND ${CTIL} --emit ${OUT}/present.c ${parts_args} ${ctil_cache_args} -R ${res_plat},vulkan ${ctil_prefix} @${OUT}/present.rsp
         ERROR_VARIABLE err RESULT_VARIABLE rc)
     file(REMOVE ${OUT}/present.rsp)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "ctil --emit failed: ${err}")
     endif()
     _xspe_gpu_resolute_objs(res_objs)
-    _xspe_gpu_compile_obj(${OUT}/present.c ${OUT}/present.o)
-    execute_process(COMMAND ${CC} ${OUT}/present.o ${res_objs} ${plat_libs} -o ${out_bin}
+    # one execute_process runs its commands side by side (as a pipe, and a compiler reads and writes none)
+    get_filename_component(base ${OUT} DIRECTORY)
+    set(gen_objs)
+    set(compiles)
+    foreach(src IN LISTS gen_src)
+        string(REGEX REPLACE "[.]c$" ".o" obj "${src}")
+        list(APPEND gen_objs ${obj})
+        list(APPEND compiles COMMAND ${CC_LAUNCHER} ${CC} ${res_flags} ${parts_flags} ${res_incs} -c ${src} -o ${obj})
+    endforeach()
+    execute_process(${compiles} WORKING_DIRECTORY ${base} ERROR_VARIABLE err RESULTS_VARIABLE rcs)
+    foreach(rc IN LISTS rcs)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "compiling ${gen_src} failed (${rcs}): ${err}")
+        endif()
+    endforeach()
+    execute_process(COMMAND ${CC} ${gen_objs} ${res_objs} ${plat_libs} -o ${out_bin}
         ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "linking the presenter failed: ${err}")
