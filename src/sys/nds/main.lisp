@@ -38,7 +38,7 @@
   (:flag "--frame-hashes" *opt-hashes* "say each frame's hash (its pixels, both screens)")
   (:flag "--check-bands" *opt-bands*
     "make each frame a second time from the marks of what changed between its lines, as a GPU would; at the end: what differed, and how many draws a frame took")
-  (:number "--raster" *opt-raster* "N" "1: the 3D engine's picture drawn on the GPU host (Vulkan), from its rules (default 0: the processor draws it)" :range (0 1))
+  (:number "--raster" *opt-raster* "N" "1: the 3D engine's picture drawn on the GPU host, from its rules (default 0: the processor draws it)" :range (0 1))
   (:number "--raster-check" *opt-raster-check* "N" "with --raster 1: every N pictures, the GPU's against the processor's (default 0: never)")
   (:flag "--state-hash" *opt-state-hash* "at the end: a hash of the ARM9's registers and of main memory"))
 
@@ -64,11 +64,12 @@
               :except (*opt-hashes* *opt-state-hash* *opt-raster* *opt-raster-check* *trail-said*))
 (defconstant nds-state-version 3)
 (defun machine-before-save () (units-rest) (setq *state-version* nds-state-version) nil)
-(defun machine-before-load () (units-rest) (sys.nds::saves-before-load) (setq *state-version* 0) nil)
+(defun machine-before-load () (units-rest) (isa.ndsgx:gx-card-invalidate) (sys.nds::saves-before-load) (setq *state-version* 0) nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) (state-version-check r nds-state-version))
 (defun machine-deterministic-p ()
-  "T when DS runs completely on the main thread (--deterministic, no host threads, or 1-thread host)"
+  "T when DS runs completely on the main thread (--deterministic, --raster 1, no host threads, or 1-thread host)"
   (or (= *opt-deterministic* 1)
+      (= *opt-raster* 1)
       (not (build-has :threads-host))
       (= (sched:sched-conc-units-default-p) 0)))
 
@@ -82,13 +83,17 @@
          -1)
         (t 0)))
 
-(defun machine-open ()
-  "the presenter is open: with --raster 1 the 3D engine's picture is drawn on it"
+(defun board-open ()
+  "the presenter is open: with --raster 1 the 3D engine's picture is drawn on it (kept inline on the main thread)"
   (when (= *opt-raster* 1)
     (setq isa.ndsgx:*gx-card-check* *opt-raster-check*)
     (let ((r (isa.ndsgx:gx-card-open)))
       (unless (= r 0)
-        (say 0 "run: no rasterizer on the GPU host (" (dec r) "): the processor draws the 3D picture"))))
+        (say 0 "run: no rasterizer on the GPU host (" (dec r) "): the processor draws the 3D picture")))
+    (when (= isa.ndsgx:*gx-card* 1)
+      (sched:sched-conc-set-deterministic 1)
+      (sched:sched-host-set 0)
+      (sys.nds::nds-gx-thread-start)))
   0)
 
 (defun machine-size () (+ 256 (* 65536 384)))

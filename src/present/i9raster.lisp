@@ -39,11 +39,12 @@
 (defconstant +i9r-param-bytes+ 512 "parameter block alignment & size (matching raster.lisp)")
 (defconstant +i9r-curbe-stride+ 64 "per-dispatch CURBE stride in state BO (64-byte aligned, 1 GRF + pad)")
 (defconstant +i9r-idd-stride+ 32 "INTERFACE_DESCRIPTOR_DATA byte size (32-byte aligned)")
-(defconstant +i9r-max-pipes+ 16 "maximum compiled grvi915 compute pipelines")
-;; the surface state's page, from *I9R-IDD-BASE* (the surface state's base)
+(defconstant +i9r-max-pipes+ 512 "maximum compiled grvi915 compute pipelines")
+;; the surface state's region, from *I9R-IDD-BASE* (the surface state's base, inside its 64 KiB window)
 (defconstant +i9r-bindings+ 4 "a slot's binding table: binding K of a graph is its entry K")
 (defconstant +i9r-table-at+ (* 3 +i9r-max-pipes+ +i9r-idd-stride+) "the slots' binding tables, 32 bytes each, after the IDDs")
 (defconstant +i9r-surface-at+ (+ +i9r-table-at+ 128) "the surfaces, 64 bytes each: 0 local memory, 1 upload, 2 on the slots' pictures")
+(defconstant +i9r-surface-bytes+ (* (ceiling (+ +i9r-surface-at+ 512) 4096) 4096) "page-aligned bytes reserved for IDDs, binding tables and surfaces (< 64 KiB)")
 (defconstant +i9r-rb-words+ 1048576 "4 MiB CPU readback staging buffer")
 (defconstant +i9r-rb-bytes+ (* +i9r-rb-words+ 4))
 (defconstant +i9r-slot-max+ #x1000000 "16 MiB max single i915-drm BO (+DRM-SLOT+)")
@@ -112,7 +113,7 @@
          (type (simple-array u64 (3)) *i9r-slot-show-fence*)
          (type (simple-array u32 (3)) *i9r-slot-show-w* *i9r-slot-show-h*)
          (type (simple-array u32 (7)) *i9r-param-shadow*)
-         (type (simple-array u8 (16)) *i9r-pipe-pass*)
+         (type (simple-array u8 (512)) *i9r-pipe-pass*)
          (type (simple-array u32 (1048576)) *i9r-rb*)
          (type u32 *i9r-mem-w* *i9r-mem-h* *i9r-mem-bits* *i9r-mem-bytes*
                *i9r-code-limit* *i9r-idd-base* *i9r-curbe-base* *i9r-state-total*
@@ -156,7 +157,7 @@
    (declaim (type (simple-array u64 (4096)) *i9r-chunk-hashes*))
    (defvar *i9r-chunk-hashes* (make-array 4096 :element-type 'u64 :initial-element 0)))
   (:drop nil))
-(defvar *i9r-pipe-pass*         (make-array 16 :element-type 'u8  :initial-element 1)
+(defvar *i9r-pipe-pass*         (make-array 512 :element-type 'u8  :initial-element 1)
   "PR 10 pass kind per pipeline: 1 draws (writes mem), 2 picture (writes out only)")
 (defvar *i9r-rb*                (make-array 1048576 :element-type 'u32 :initial-element 0))
 (defparameter *i9r-mem-w* 0)
@@ -660,7 +661,7 @@
            (pic-slot (i9r-slot-slice *i9r-out-bytes* n-slots))
            (code-lim (i9r-align-up (max 4096 *i9r-code-bytes*) 4096))
            (idd-base code-lim)
-           (curbe-base (+ idd-base 4096))
+           (curbe-base (+ idd-base +i9r-surface-bytes+))
            (ka-total (* n-slots ka-slot))
            ;; the surface state is 64 KiB from its base (the binding table entries are offsets)
            (state-total (max (+ idd-base #x10000) (+ curbe-base ka-total)))
@@ -804,7 +805,7 @@
       1)))
 
 (defun present-raster-module-pipeline ()
-  "compile the current grv graph with grvi915-compile (SIMD16) into *I9R-BO-STATE* -> 1..16, or 0"
+  "compile the current grv graph with grvi915-compile (SIMD16) into *I9R-BO-STATE* -> 1..512, or 0"
   (when (or (= *i9r-open* 0) (= *i9-gpu* 0) (>= *i9r-npipes* +i9r-max-pipes+))
     (return-from present-raster-module-pipeline 0))
   (let ((idx *i9r-npipes*))

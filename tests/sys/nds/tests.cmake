@@ -222,6 +222,25 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
                     TIMEOUT 300 SKIP_REGULAR_EXPRESSION "skipped" PASS_REGULAR_EXPRESSION "the same pixels")
             endforeach()
         endif()
+        # nds_raster_check: gx3d.nds with --raster 1 --raster-check 1 exercises board-open -> gx-card-open -> gx-card-render
+        # alongside 2D GPU pixel-raster-open on a real kit binary (sw directly, or vk under lavapipe)
+        if(XSPE_GPU_HAS_RASTER)
+            if(XSPE_GPU STREQUAL "sw")
+                add_test(NAME nds_raster_check COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless
+                    --frames 4 --raster 1 --raster-check 1 ${nds_out}/gx3d.nds)
+                set_tests_properties(nds_raster_check PROPERTIES FIXTURES_REQUIRED nds_card TIMEOUT 60
+                    PASS_REGULAR_EXPRESSION "nds: raster check, picture 1: equal"
+                    FAIL_REGULAR_EXPRESSION "pixels differ|no rasterizer|makes no picture|does not draw")
+            elseif(XSPE_GPU STREQUAL "vk" AND XSPE_LVP_ICD)
+                add_test(NAME nds_raster_check COMMAND ${CMAKE_COMMAND} -E env
+                    VK_DRIVER_FILES=${XSPE_LVP_ICD} VK_ICD_FILENAMES=${XSPE_LVP_ICD}
+                    $<TARGET_FILE:${XSPE_PREFIX}> --headless
+                    --frames 4 --raster 1 --raster-check 1 ${nds_out}/gx3d.nds)
+                set_tests_properties(nds_raster_check PROPERTIES FIXTURES_REQUIRED nds_card TIMEOUT 120
+                    PASS_REGULAR_EXPRESSION "nds: raster check, picture 1: equal"
+                    FAIL_REGULAR_EXPRESSION "pixels differ|no rasterizer|makes no picture|does not draw")
+            endif()
+        endif()
         # nds_gba_slot: slot.nds, whose two programs (slot9.s, slot7.s) read the empty GBA slot, each with and without
         # it, and leave what they saw at 02300000h (slot9.s's header says what each word is)
         add_test(NAME nds_gba_slot COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
