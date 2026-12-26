@@ -3533,6 +3533,20 @@ uint32_t CTIL_N(host_vkp_astc_ldr)(void)
 	return P.open ? (uint32_t)P.tex_astc_ldr : 0u;
 }
 
+uint32_t CTIL_N(host_vkp_uma_capacity)(void)
+{
+#ifdef VK_EXT_external_memory_host
+	VkPhysicalDeviceProperties props;
+	if (P.open && P.ext_mem_host) {
+		vkGetPhysicalDeviceProperties(P.pd, &props);
+		if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ||
+		    props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+			return (uint32_t)(sizeof P.host_bufs / sizeof P.host_bufs[0]);
+	}
+#endif
+	return 0;
+}
+
 /* minImportedHostPointerAlignment in bytes when VK_EXT_external_memory_host is active, else 0 */
 uint32_t CTIL_N(host_vkp_host_mem_import_align)(void)
 {
@@ -3603,15 +3617,7 @@ uint64_t CTIL_N(host_vkp_import_host_buffer)(uint64_t ptr, uint64_t size)
 			break;
 		}
 	}
-	if (best == UINT32_MAX) {
-		for (i = 0; i < mp.memoryTypeCount; i++) {
-			if (mask & (1u << i)) {
-				best = i;
-				break;
-			}
-		}
-	}
-	if (best == UINT32_MAX) {
+	if (best == UINT32_MAX || mr.size > size) {
 		vkDestroyBuffer(P.dev, buf, NULL);
 		return 0;
 	}

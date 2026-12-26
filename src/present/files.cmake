@@ -19,6 +19,7 @@ endif()
 set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuuma.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp

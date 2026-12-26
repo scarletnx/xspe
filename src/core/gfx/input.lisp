@@ -40,6 +40,15 @@
 (declaim (type (simple-array (unsigned-byte 8) (65536)) *present-idx-scratch*)
          (type (simple-array u32 (16)) *present-vb-staged-bytes*))
 
+(declaim (type u64 *present-import-offset*))
+(defparameter *present-import-offset* 0)
+
+(declaim (notinline present-import-vb))
+(defun present-import-vb (address bytes)
+  "A machine with stable guest pages can return a host buffer and set *present-import-offset*."
+  (declare (type u64 address) (type u32 bytes) (ignore address bytes))
+  0)
+
 (declaim (notinline present-guest-put present-guest-get))
 (defun present-guest-put (at address bytes)
   "BYTES of guest memory at ADDRESS into the upload space at AT -> 1, or 0 when no machine gives them (here). A
@@ -226,11 +235,12 @@
                     (setq max-v (present-draw-max-vertex p gfx)
                           have-max-v 1))
                   (let* ((bytes (present-stage-vb-span gfx b max-v))
-                         (at (present-stage p address bytes 4)))
-                    (declare (type u32 bytes at))
+                         (buf (present-import-vb address bytes))
+                         (at (if (= buf 0) (present-stage p address bytes 4) 0)))
+                    (declare (type u32 bytes at) (type u64 buf))
                     (unless (= at #xFFFFFFFF)
-                      (setf (gfx-ref gfx vertex-buffer b buffer) (present-upload-buffer-of p at)
-                            (gfx-ref gfx vertex-buffer b offset) (present-upload-local p at)
+                      (setf (gfx-ref gfx vertex-buffer b buffer) (if (= buf 0) (present-upload-buffer-of p at) buf)
+                            (gfx-ref gfx vertex-buffer b offset) (if (= buf 0) (present-upload-local p at) *present-import-offset*)
                             (aref *present-vb-staged-bytes* b) bytes)
                       (setq n (+ n 1))))))))))
     n))

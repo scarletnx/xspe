@@ -126,6 +126,11 @@
         '(when (= *opt-gpuwb* 1)
            (say 0 "nx: --gpuwb: this build has no GPU writeback trap layer (requires Vulkan or DX12 presenter)")))))
 
+(defmacro nx-apply-uma ()
+  (let ((sym (and (find-package "DEV.GPU.NVGPU")
+                  (find-symbol "*MX-UMA-SERIAL*" "DEV.GPU.NVGPU"))))
+    (when sym `(setq ,sym (if (machine-deterministic-p) 1 0)))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *horizon-trace* (if (>= *opt-log* 4) 1 0))
   (nx-apply-ldn)
@@ -134,6 +139,7 @@
   ;; a hook is judged by the program's own code (--hook-verify), or live GPU writeback traps are active (--gpuwb)
   (build-case (:services (horizon-threads (if (machine-deterministic-p) 1 0))) (t nil))
   (nx-apply-hook-verify)
+  (nx-apply-uma)
   (nx-apply-gpuwb))
 
 (defun machine-deterministic-p ()
