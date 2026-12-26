@@ -24,6 +24,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 /* a function that a hot path calls only on its sad path (the console's text): the C compiler moves the code that
    leads to a call of one out of the hot paths */
@@ -73,6 +76,8 @@
 #ifndef CTIL_ALIGN
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
 #define CTIL_ALIGN(n) __attribute__((aligned(n)))
+#elif defined(_MSC_VER)
+#define CTIL_ALIGN(n) __declspec(align(n))
 #else
 #define CTIL_ALIGN(n)
 #endif
@@ -279,6 +284,119 @@ CTIL_INLINE void ctil_atomic_store32(uintptr_t a, uint32_t v)
 	__atomic_store_n((uint32_t *)a, v, __ATOMIC_RELEASE);
 #else
 	*(volatile uint32_t *)a = v;
+#endif
+}
+/* Relaxed typed-array atomic loads and stores (core:atomic-aref, core:atomic-set-aref). */
+CTIL_INLINE uint8_t ctil_atomic_load8_relaxed(const uint8_t *p)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
+	return (uint8_t)__iso_volatile_load8((const volatile char *)p);
+#else
+	return *(const volatile uint8_t *)p;
+#endif
+}
+CTIL_INLINE void ctil_atomic_store8_relaxed(uint8_t *p, uint8_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
+	__iso_volatile_store8((volatile char *)p, (char)v);
+#else
+	*(volatile uint8_t *)p = v;
+#endif
+}
+CTIL_INLINE uint16_t ctil_atomic_load16_relaxed(const uint16_t *p)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
+	return (uint16_t)__iso_volatile_load16((const volatile short *)p);
+#else
+	return *(const volatile uint16_t *)p;
+#endif
+}
+CTIL_INLINE void ctil_atomic_store16_relaxed(uint16_t *p, uint16_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
+	__iso_volatile_store16((volatile short *)p, (short)v);
+#else
+	*(volatile uint16_t *)p = v;
+#endif
+}
+CTIL_INLINE uint32_t ctil_atomic_load32_relaxed(const uint32_t *p)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
+	return (uint32_t)__iso_volatile_load32((const volatile int *)p);
+#else
+	return *(const volatile uint32_t *)p;
+#endif
+}
+CTIL_INLINE void ctil_atomic_store32_relaxed(uint32_t *p, uint32_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#elif defined(_MSC_VER)
+	__iso_volatile_store32((volatile int *)p, (int)v);
+#else
+	*(volatile uint32_t *)p = v;
+#endif
+}
+CTIL_INLINE uint64_t ctil_atomic_load64_relaxed(const uint64_t *p)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+#if defined(__GCC_ATOMIC_LLONG_LOCK_FREE) && __GCC_ATOMIC_LLONG_LOCK_FREE != 2 && \
+    (defined(CTIL_ONE_THREAD) || defined(__DJGPP__) || defined(__MSDOS__))
+	return *(const volatile uint64_t *)p;
+#else
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#endif
+#elif defined(_MSC_VER)
+#if defined(_M_X64) || defined(_M_ARM64)
+	return (uint64_t)__iso_volatile_load64((const volatile __int64 *)p);
+#elif defined(_M_IX86)
+	return (uint64_t)_InterlockedCompareExchange64((volatile __int64 *)p, 0, 0);
+#elif defined(CTIL_ONE_THREAD)
+	return *(const volatile uint64_t *)p;
+#else
+	return (uint64_t)_InterlockedCompareExchange64((volatile __int64 *)p, 0, 0);
+#endif
+#elif defined(CTIL_ONE_THREAD) || defined(__DJGPP__) || defined(__MSDOS__)
+	return *(const volatile uint64_t *)p;
+#else
+	return (CTIL_N(trap)("atomic64 unavailable", "ctilrt.h"), (uint64_t)0);
+#endif
+}
+CTIL_INLINE void ctil_atomic_store64_relaxed(uint64_t *p, uint64_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+#if defined(__GCC_ATOMIC_LLONG_LOCK_FREE) && __GCC_ATOMIC_LLONG_LOCK_FREE != 2 && \
+    (defined(CTIL_ONE_THREAD) || defined(__DJGPP__) || defined(__MSDOS__))
+	*(volatile uint64_t *)p = v;
+#else
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#endif
+#elif defined(_MSC_VER)
+#if defined(_M_X64) || defined(_M_ARM64)
+	__iso_volatile_store64((volatile __int64 *)p, (__int64)v);
+#elif defined(_M_IX86)
+	(void)_InterlockedExchange64((volatile __int64 *)p, (__int64)v);
+#elif defined(CTIL_ONE_THREAD)
+	*(volatile uint64_t *)p = v;
+#else
+	(void)_InterlockedExchange64((volatile __int64 *)p, (__int64)v);
+#endif
+#elif defined(CTIL_ONE_THREAD) || defined(__DJGPP__) || defined(__MSDOS__)
+	*(volatile uint64_t *)p = v;
+#else
+	(void)p;
+	(void)v;
+	CTIL_N(trap)("atomic64 unavailable", "ctilrt.h");
 #endif
 }
 
@@ -1182,13 +1300,13 @@ CTIL_INLINE double CTIL_N(ddiv)(double x, double y)
  * and store state slots directly without a stack bounce. On big-endian hosts
  * { hi, lo } matches native 128-bit register byte order (hi << 64 | lo). */
 
-typedef struct {
+typedef struct CTIL_ALIGN(16) {
 #if (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__) || defined(__BIG_ENDIAN__)
 	uint64_t hi, lo;
 #else
 	uint64_t lo, hi;
 #endif
-} CTIL_ALIGN(16) CTIL_N(u128);
+} CTIL_N(u128);
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(mk128)(uint64_t hi, uint64_t lo)
 {

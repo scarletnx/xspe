@@ -2678,6 +2678,25 @@ static int compile_progn(cbc_fn_ctx *fc, L forms, int dst, int depth)
 	return vk;
 }
 
+static void check_atomic_array(cbc_fn_ctx *fc, L arr_expr, L form, const char *opname)
+{
+	int ebytes = 8, esgn = 1, evk = VK_INT;
+	L e = arr_expr;
+	while (CONSP(e) && SYMBOLP(CAR(e)) && sym_is_cl(CAR(e), "THE") && list_length(CDR(e)) == 2)
+		e = nth(2, e);
+	if (STRP(e) || KIND(e) == K_VEC)
+		ctil_error(form, "cbc: %s requires an integer array of at most 64 bits", opname);
+	if (SYMBOLP(e) && !find_local(fc, e) && (SYM_FLAGS(e) & SF_BOUND)) {
+		L sv = SYM_VALUE(e);
+		if (STRP(sv) || KIND(sv) == K_VEC)
+			ctil_error(form, "cbc: %s requires an integer array of at most 64 bits", opname);
+	}
+	if (!query_array_info(fc, arr_expr, &ebytes, &esgn, NULL, NULL, &evk))
+		ctil_error(form, "cbc: %s requires a typed integer array", opname);
+	if (evk != VK_INT || ebytes <= 0 || ebytes > 8)
+		ctil_error(form, "cbc: %s requires an integer array of at most 64 bits", opname);
+}
+
 static int emit_array_load(cbc_fn_ctx *fc, L arr_expr, L idx_expr, int dst, int depth, L form, int force_u8)
 {
 	int ebytes = 8, esgn = 1, evk = VK_INT;
@@ -3659,7 +3678,8 @@ static int query_int_info(cbc_fn_ctx *fc, L expr, int depth, int *out_bits)
 			if (st == 1 && se == 1)
 				return 1;
 		}
-		if ((sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "ROW-MAJOR-AREF")) &&
+		if ((sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "ROW-MAJOR-AREF") ||
+		     sym_is_cl(op, "ATOMIC-AREF")) &&
 		    n >= 2) {
 			int eb = 8, es = 1, evk = VK_INT;
 			if (query_array_info(fc, CAR(a), &eb, &es, NULL, NULL, &evk) && evk == VK_INT) {
@@ -5817,10 +5837,26 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		return emit_array_load(fc, CAR(args), CAR(CDR(args)), dst, depth, form, 0);
 	}
 
+	if (sym_is_cl(op, "ATOMIC-AREF")) {
+		if (list_length(args) != 2)
+			ctil_error(form, "cbc: ATOMIC-AREF takes 2 arguments");
+		check_atomic_array(fc, CAR(args), form, "ATOMIC-AREF");
+		return emit_array_load(fc, CAR(args), CAR(CDR(args)), dst, depth, form, 0);
+	}
+
 	if (sym_is_cl(op, "%SET-AREF") || sym_is_cl(op, "%SET-SVREF")) {
 		if (list_length(args) != 3)
 			ctil_error(form, "cbc: %s requires 3 arguments", SYM_NAME(op));
 		return emit_array_store(fc, nth(0, args), nth(1, args), nth(2, args), dst, depth, form, 0);
+	}
+
+	if (sym_is_cl(op, "ATOMIC-SET-AREF")) {
+		if (list_length(args) != 3)
+			ctil_error(form, "cbc: ATOMIC-SET-AREF takes 3 arguments");
+		check_atomic_array(fc, nth(0, args), form, "ATOMIC-SET-AREF");
+		emit_array_store(fc, nth(0, args), nth(1, args), nth(2, args), dst, depth, form, 0);
+		emit_const64(fc->m, dst, 0);
+		return VK_INT;
 	}
 
 	if (sym_is_cl(op, "FUNCALL")) {

@@ -1,0 +1,3 @@
+in-bounds: 9
+aborted
+kit: trap: index out of bounds at atomic_aref_trap.lisp:12
