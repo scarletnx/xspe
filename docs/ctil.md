@@ -368,10 +368,14 @@ takes every object that a tree of the same bytes compiled. With the build
 folder elsewhere it takes `kit.c.o` alone, whose compile names no path outside
 the build folder (the resolutes' headers by the link `<build>/resolute`).
 Debug information names the build folder `.`: start a debugger there, or give
-gdb `set substitute-path . <build>`.
+gdb `set substitute-path . <build>`. With ThinLTO (`ld.lld`), the kit's link
+keeps its objects in `<XSPE_CCACHE_DIR>/thinlto` (at most 4 GiB, or
+`<build>/thinlto` without `XSPE_CCACHE_DIR` or ccache), so a second tree
+takes those too.
 `XSPE_CCACHE_DIR` is ccache's folder for the build: empty for
 `CCACHE_DIR` of the environment at the first configure, else ccache's own;
-or an absolute path. `build_ccache` tests both places on two trees.
+or an absolute path. `build_ccache` tests both places on two trees, and the
+ThinLTO link's cache when `ld.lld` is present.
 
 ## Engines
 

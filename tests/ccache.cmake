@@ -6,7 +6,10 @@
 # object. With the headers by their path in the source tree, as without the link, the second tree compiles too: why
 # the link is there. Then the build folders in the source trees: a source of the tree, with a header by its path
 # there, is taken by the second tree, the same bytes, and compiled again after a change to the tree's own header.
-# cmake -DCCACHE=<ccache> "-DCC=<compiler and flags>" -DMODULE=<cmake/ccache.cmake> -DOUT=<dir> -P ccache.cmake
+# With LLD (a clang that links with it), the kit's ThinLTO link the same way: the second tree's keeps no new
+# object, a changed source does.
+# cmake -DCCACHE=<ccache> "-DCC=<compiler and flags>" -DMODULE=<cmake/ccache.cmake> [-DLLD=<ld.lld>]
+#       -DOUT=<dir> -P ccache.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${MODULE})
 # the build passes the compiler and its flags with each ";" escaped (XSPE_CC_ARG): a list here
@@ -109,3 +112,61 @@ endif()
 file(WRITE ${in_b}/src/rt.h "#define RT 5\n")
 compile_in(b)
 expect("the second tree with its build folder in it, after its own header changed" b NO)
+
+if(NOT LLD)
+    message("no LLD given: the ThinLTO link's cache is not tested")
+    return()
+endif()
+# link(tree): kit.c and resolute/rt.c compiled through the launcher and linked as the kit's parts are; <n> is the
+# objects the cache holds after it. (The launcher's compile names its source from the tree: a path there would be
+# in the object, and the link's objects the tree's alone)
+foreach(t a b)
+    file(WRITE ${OUT}/src-${t}/rt/rt.c "#include \"rt.h\"\nint rt_val(void) { return RT; }\n")
+endforeach()
+function(link t)
+    set(src ${OUT}/src-${t})
+    set(tree ${OUT}/tree-${t})
+    xspe_ccache_env(env flag ${src} ${tree} ${OUT}/ccache)
+    set(launcher ${CMAKE_COMMAND} -E env ${env} ${CCACHE})
+    set(objs)
+    foreach(c ${tree}/kit.c ${tree}/resolute/rt.c)
+        get_filename_component(obj ${c} NAME_WE)
+        execute_process(COMMAND ${launcher} ${cc} -O2 -fPIC -flto=thin -g0 ${flag} -I${tree}/resolute -I${tree}/gen -o ${obj}.lto.o -c ${c}
+            WORKING_DIRECTORY ${tree} COMMAND_ERROR_IS_FATAL ANY)
+        list(APPEND objs ${obj}.lto.o)
+    endforeach()
+    xspe_lto_cache(opts ${OUT}/thinlto)
+    execute_process(COMMAND ${cc} -O2 -flto=thin -shared -fuse-ld=lld --ld-path=${LLD} ${opts} -o kit.so ${objs}
+        WORKING_DIRECTORY ${tree} OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "the ThinLTO link in ${tree}: exit ${rc}, '${out}'")
+    endif()
+    file(GLOB kept ${OUT}/thinlto/llvmcache-*)
+    list(LENGTH kept n)
+    set(n ${n} PARENT_SCOPE)
+endfunction()
+file(WRITE ${OUT}/src-b/rt/rt.h "#define RT 1\n")
+link(a)
+if(n LESS 1)
+    message(FATAL_ERROR "the ThinLTO link kept nothing in ${OUT}/thinlto")
+endif()
+set(first ${n})
+link(b)
+if(NOT n EQUAL first)
+    message(FATAL_ERROR "the second tree's ThinLTO link kept ${n} objects, the first's ${first}: it took none")
+endif()
+file(SHA256 ${OUT}/tree-a/kit.so sa)
+file(SHA256 ${OUT}/tree-b/kit.so sb)
+if(NOT sa STREQUAL sb)
+    message(FATAL_ERROR "the two trees' ThinLTO links differ: ${sa}, ${sb}")
+endif()
+file(WRITE ${OUT}/src-b/rt/rt.h "#define RT 2\n")
+link(b)
+if(NOT n GREATER first)
+    message(FATAL_ERROR "a changed source's ThinLTO link kept nothing new: it took a stale object")
+endif()
+file(SHA256 ${OUT}/tree-b/kit.so sb_changed)
+if(sb_changed STREQUAL sa)
+    message(FATAL_ERROR "a changed source's ThinLTO link gave the same bytes: ${sb_changed}")
+endif()
+message("the ThinLTO link: the second tree took the first's objects, a changed source did not")

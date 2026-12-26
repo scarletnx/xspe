@@ -21,8 +21,16 @@
 #   (empty)        the environment variable CCACHE_DIR at the first configure when it is set, else ccache's
 #                  own (its configuration's, ~/.cache/ccache)
 #   /an/abs/path   that folder; any other value stops the configure, named
+# The kit's ThinLTO link compiles its parts again, whole programs at a time: ld.lld keeps the objects of that in
+# <XSPE_CCACHE_DIR>/thinlto by the bytes of what went in, not by a path, and at most 4 GiB of them (without
+# XSPE_CCACHE_DIR, or without ccache, in <build>/thinlto, for the tree's own links).
 
 include(CheckCCompilerFlag)
+
+# xspe_lto_cache(<out> <folder>): the options that make ld.lld keep a ThinLTO link's objects in FOLDER
+function(xspe_lto_cache out folder)
+    set(${out} "-Wl,--thinlto-cache-dir=${folder}" "-Wl,--thinlto-cache-policy=cache_size_bytes=4g" PARENT_SCOPE)
+endfunction()
 
 # xspe_ccache_env(<out> <flag out> <source tree> <build folder> <ccache's folder, or empty>): ccache's settings for that
 # build, NAME=VALUE each, and the compiler's flag that names the build folder "." in debug information and __FILE__
@@ -96,5 +104,12 @@ macro(xspe_ccache_setup)
         else()
             message(STATUS "ccache: not installed, the build compiles without it")
         endif()
+    endif()
+    if(xspe_ccache AND XSPE_CCACHE_DIR)
+        cmake_path(SET _xspe_thinlto_dir NORMALIZE "${XSPE_CCACHE_DIR}/thinlto")
+        xspe_lto_cache(xspe_lto_cache_opts "${_xspe_thinlto_dir}")
+        unset(_xspe_thinlto_dir)
+    else()
+        xspe_lto_cache(xspe_lto_cache_opts "${CMAKE_BINARY_DIR}/thinlto")
     endif()
 endmacro()

@@ -603,7 +603,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         if(_xspe_lto_jobs LESS 1)
             set(_xspe_lto_jobs 1)
         endif()
-        list(APPEND kit_thinlto_link_opts "-Wl,--thinlto-jobs=${_xspe_lto_jobs}")
+        list(APPEND kit_thinlto_link_opts "-Wl,--thinlto-jobs=${_xspe_lto_jobs}" ${xspe_lto_cache_opts})
         message(STATUS "Kit ThinLTO: ${kit_parts_n} parts, --thinlto-jobs=${_xspe_lto_jobs} (${XSPE_KIT_LLD}, host RAM ${_xspe_ram_mb} MiB)")
     endif()
     set(kit_host_h ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}_host.h)
