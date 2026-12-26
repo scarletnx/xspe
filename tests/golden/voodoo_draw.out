@@ -1,0 +1,4 @@
+voodoo-draw: 400 states, 21635 pixels in, 3425 out, 2187 depth, 885 chroma, 534 alpha; states that differ: 0
+voodoo-draw: pixels drawn in lines: 0
+voodoo-draw: 48 faults planted, 48 found
+[exit 0]

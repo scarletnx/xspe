@@ -15,7 +15,10 @@ that rasterizes into memory.
 | `state.lisp` | the machine: registers, iterated parameters, frame and texture memory, counters, `vd-refuse` |
 | `format.lisp` | textureMode's formats as core formats, codes #x14000 + n |
 | `combine.lisp` | the combine units: one declared expression, `*vd-combine-expr*` |
-| `raster.lisp` | the reference Voodoo: coverage, parameters, TMUs, the pixel pipeline, fastfill, LFB and texture writes |
+| `raster.lisp` | the reference Voodoo's shared parts: dither, W-float, texture levels and formats, fog, blend, LFB and texture writes |
+| `pixel.lisp` | a pixel's rules as instructions (`VDPX`): clip, stipple, depth, TMUs, chroma, mask, combine, alpha test, fog, blend, stores |
+| `prim.lisp` | a primitive's set-up, rows and iterated values as instructions; `vd-triangle` and `vd-fastfill` run the programs |
+| `loops.lisp`, `line.lisp` | a triangle's rows in runs of 64 pixels, for a build that writes the pixel's loops; the iterated values stay a pixel at a time, as do the stipple register's turning and buffers less than a run apart |
 | `sem.lisp` | `defvd`: each register write's meaning; `vd-write`, the decoder |
 | `cost.lisp` | the cost model (`:role :gpu`, graphics clocks) |
 | `plan.lisp` | `vd-op-plan`: the presenter's operations onto instructions, or refused with a reason |
@@ -204,11 +207,18 @@ registers are implemented in `sem.lisp`.
 Where [SST1] and [MAME] differ, the specification wins: fog's difference
 is signed and the sum clamped once (MAME clamps the product to 0..255).
 
+Drawn otherwise than by the chip, inferred, with no source yet: with alpha
+planes the blend takes the auxiliary buffer's whole 16-bit word as the
+destination alpha, not 8 bits of it.
+
 ## Tests (tests/isa/voodoo)
 
 `voodoo_regs` (the tables against the bit rows and optn64's offsets),
 `voodoo_display` (the display's set-up and a picture on the reference),
 `voodoo_regen` (REGEN builds), `voodoo_raster` (hand-computed pixels),
+`voodoo_draw`, `lower_voodoo_draw`, `voodoo_lines`, `lower_voodoo_lines`
+(400 random triangles and fastfills against `before.lisp` with fault
+planting, a pixel at a time and through 64-pixel row loops),
 `voodoo_plan`, `voodoo_combine` (about 9 minutes), `lower_voodoo_lower`,
 `voodoo_present` (the presenter in FULL against the PS1 GPU's reference:
 flat rectangles equal pixel for pixel, triangles within 1 edge pixel in

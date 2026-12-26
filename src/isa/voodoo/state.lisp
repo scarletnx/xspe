@@ -44,8 +44,20 @@
     '(remap lfb-pipeline lfb-format texture-format bilinear mipmap detail-factor local-override
       dither-subtract antialias register unknown)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vd-drawing-registers*
+    '(ax ay bx by cx cy covered y fate x sy dx dy fillz texel texel0 texel1 other local color prefog final dold depth wf zi ir ig ib ia taddr0 taddr1
+      y0 y1 pxa pya first past yorg row cbase zbase lodn0 lodn1 lodoff0 lodoff1 smax0 smax1 tmax0 tmax1)
+    "what the drawing's instructions (prim.lisp, pixel.lisp) pass from one to the next: the pixel's, the row's, the
+     primitive's, 32 bits each, the slot of NAME qNAME"))
+
 (defmacro define-vd-struct ()
  `(defstruct (vd (:conc-name vd-))
+  ,@(mapcar (lambda (n) `(,(intern (format nil "Q~A" n) :isa.voodoo) 0 :type (unsigned-byte 32))) *vd-drawing-registers*)
+  (qgrad (make-array 36 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (36)))
+  (qstart (make-array 12 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (12)))
   (reg (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (treg (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)

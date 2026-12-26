@@ -17,7 +17,7 @@
    ;; the combine units, as semantics
    #:vd-cc #:vd-combine #:vd-combine-expr #:vd-combine-config #:vd-combine-configs #:vd-tc
    ;; the reference rasterizer
-   #:vd-pixel #:vd-buffer-base #:vd-row-pixels #:vd-texel #:vd-dither #:vd-fog-alpha #:vd-wfloat #:vd-blend-1
+   #:vd-pixel #:vd-buffer-base #:vd-row-pixels #:vd-dither #:vd-fog-alpha #:vd-wfloat #:vd-blend-1
    ;; costs and plans
    #:vd-cost #:vd-op-plan #:vd-op-commands #:*vd-cost-classes*
    ;; the platform
