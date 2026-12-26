@@ -49,6 +49,15 @@
       (= fsc (aref *en-scope* ent))
       (= fsc (enclosing-namespace (aref *en-scope* ent)))))
 
+(defun next-enclosing-class (k)
+  "the nearest enclosing class entity around class entity K (walking through block and param scopes), or 0"
+  (declare (type (unsigned-byte 32) k))
+  (let ((sc (aref *en-scope* k)))
+    (declare (type (unsigned-byte 32) sc))
+    (loop while (and (/= sc 0) (or (= (sk sc) +s-param+) (= (sk sc) +s-block+)))
+          do (setq sc (sparent sc)))
+    (if (and (/= sc 0) (= (sk sc) +s-class+)) (aref *s2-entity* sc) 0)))
+
 (defun friend-of-class-p (c)
   "true if current function, class, or any enclosing class ([class.access.nest]) is a declared friend of C"
   (declare (type (unsigned-byte 32) c))
@@ -65,9 +74,7 @@
             (loop while (/= k 0)
                   do (when (and (= s (esym k)) (friend-scope-match-p fsc k))
                        (return-from friend-of-class-p t))
-                     (let ((sc (aref *en-scope* k)))
-                       (declare (type (unsigned-byte 32) sc))
-                       (setq k (if (= (sk sc) +s-class+) (aref *s2-entity* sc) 0)))))))))
+                     (setq k (next-enclosing-class k))))))))
   nil)
 
 (defun context-in-class (c)
@@ -80,9 +87,7 @@
     (declare (type (unsigned-byte 32) k))
     (loop while (/= k 0)
           do (when (= k c) (return-from context-in-class t))
-             (let ((cs (enclosing-class-scope (aref *en-scope* k))))
-               (declare (type (unsigned-byte 32) cs))
-               (setq k (if (/= cs 0) (aref *s2-entity* cs) 0)))))
+             (setq k (next-enclosing-class k))))
   nil)
 
 (defun find-using-for-member (cls e depth)
@@ -129,9 +134,7 @@
     (declare (type (unsigned-byte 32) k))
     (loop while (/= k 0)
           do (when (< (base-depth k c) 100) (return-from context-derived-from-p k))
-             (let ((cs (enclosing-class-scope (aref *en-scope* k))))
-               (declare (type (unsigned-byte 32) cs))
-               (setq k (if (/= cs 0) (aref *s2-entity* cs) 0)))))
+             (setq k (next-enclosing-class k))))
   0)
 
 (defun check-access-ex (e naming obj-cls n)
@@ -421,7 +424,8 @@
                              (declare (type (unsigned-byte 32) pk))
                              (when (= (nk pk) +n-param+)
                                (when (< seen nargs)
-                                 (setq s (+ s (param-pattern-score pk 0))))
+                                 (setq s (+ s (param-pattern-score pk 0)
+                                            (if (node-has-any-pack-p pk 0) 0 10))))
                                (setq seen (+ seen 1))))))))))))))
     (+ 100 s (- (min 50 (aref *en-size* f))))))
 
@@ -720,7 +724,7 @@
     (declare (type (unsigned-byte 32) ty cls m))
     (when (eflag f +ef-deleted+) (fail +r-deleted+ 0))
     (check-access f 0 *cur-node*)
-    (when (= *in-template* 0) (set-eflag f +ef-used+))
+    (when (and (= *in-template* 0) (= *unevaluated* 0)) (set-eflag f +ef-used+))
     (tmp-push (x0 +x-func+ ty +lvalue+ f))
     (tmp-push (to-base (if (= (xcat x) +prvalue+) (temp x) x)
                        (add-cv (etype cls) (cv (xty x)))))
@@ -812,7 +816,8 @@
   (declare (type (unsigned-byte 32) x))
   (let ((ty (value-type x)))
     (declare (type (unsigned-byte 32) ty))
-    (cond ((class-p ty) (fail +r-construct+ 0) x)
+    (cond ((and (class-p ty) (= *unevaluated* 0)) (fail +r-construct+ 0) x)
+          ((class-p ty) x)
           ((void-p ty) (fail +r-bad-operands+ 0) x)
           ((and (float-p ty) (= (ta ty) +a-float+)) (convert-std x (arith +a-double+)))
           (t (promoted x)))))
