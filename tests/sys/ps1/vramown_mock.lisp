@@ -26,6 +26,7 @@
          (type (simple-array u16 (524288)) *mock-read*)
          (type (simple-array u32 (524288)) *mock-pic*)
          (type u32 *mock-uploads* *mock-reads* *mock-draws* *mock-want-x* *mock-want-y* *mock-want-w* *mock-want-h*
+               *mock-read-x* *mock-read-y* *mock-read-w* *mock-read-h*
                *mock-pic-w* *mock-pic-h* *mock-pic-shows*)
          (type u8 *mock-draw-rc* *mock-pic-capture*)
          (type u16 *mock-draw-fill*))
@@ -40,6 +41,10 @@
 (defparameter *mock-want-y* 0)
 (defparameter *mock-want-w* 0)
 (defparameter *mock-want-h* 0)
+(defparameter *mock-read-x* 0)
+(defparameter *mock-read-y* 0)
+(defparameter *mock-read-w* 0)
+(defparameter *mock-read-h* 0)
 (defparameter *mock-pic-w* 0)
 (defparameter *mock-pic-h* 0)
 (defparameter *mock-pic-shows* 0)
@@ -93,7 +98,8 @@
 
 (defun present-raster-read (x y w h)
   (declare (type u32 x y w h))
-  (setq *mock-reads* (+ *mock-reads* 1))
+  (setq *mock-reads* (+ *mock-reads* 1)
+        *mock-read-x* x *mock-read-y* y *mock-read-w* w *mock-read-h* h)
   (dotimes (j h)
     (dotimes (i w)
       (setf (aref *mock-read* (+ i (* j w)))

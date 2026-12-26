@@ -34,6 +34,7 @@
 (defhost host-rsx-vram-read32 ((off u32)) u32 0)
 (defhost host-rsx-io-write32 ((off u32) (val u32)) nil nil)
 (defhost host-rsx-io-read32 ((off u32)) u32 0)
+(defhost host-rsx-io-read-u16-le ((io-off u32) (dst (simple-array u16 (524288))) (dst-off u32) (count u32)) nil nil)
 (defhost host-rsx-submit ((io-off u32) (count u32)) s32 -1)
 (defhost host-rsx-present ((vram-off u32) (pitch u32) (src-x u32) (src-y u32) (w u32) (h u32)) s32 -1)
 (defhost host-rsx-flip-gen () u32 0)
@@ -375,6 +376,26 @@
         (let ((w (ash off -2)))
           (declare (type u32 w))
           (if (< w 524288) (aref *rsxr-ref-io* w) 0)))))
+
+(defun rsxr-io-read-u16-le (off dst dst-off count)
+  "Read COUNT little-endian 16-bit halfwords from IO offset OFF (2-byte aligned) directly into DST[DST-OFF..]."
+  (declare (type u32 off dst-off count)
+           (type (simple-array u16 (524288)) dst))
+  (when (= count 0) (return-from rsxr-io-read-u16-le nil))
+  (rsxr-if-lv2
+    (host-rsx-io-read-u16-le (wrap 32 (+ *rsxr-io-base* off)) dst dst-off count)
+    (if (= *rsxr-hw* 1)
+        (host-rsx-io-read-u16-le (wrap 32 (+ *rsxr-io-base* off)) dst dst-off count)
+        (dotimes (i count)
+          (let* ((bi (+ off (* 2 i)))
+                 (wi (ash bi -2))
+                 (w (if (< wi 524288) (aref *rsxr-ref-io* wi) 0))
+                 (p (if (= (logand bi 2) 0)
+                        (logior (ldb (byte 8 24) w) (ash (ldb (byte 8 16) w) 8))
+                        (logior (ldb (byte 8 8) w) (ash (ldb (byte 8 0) w) 8)))))
+            (declare (type u32 bi wi w) (type u16 p))
+            (setf (aref dst (logand (+ dst-off i) 524287)) p)))))
+  nil)
 
 (defun rsxr-align64 (n)
   (declare (type u32 n))
@@ -2208,7 +2229,8 @@
 (defconstant +rsxr-pr-fp-max+     128                            "cached compiled PR fragment programs")
 (defconstant +rsxr-pr-batch-max+  255                            "max vertices per DRAW_ARRAYS (85 triangles)")
 
-(declaim (type u8 *rsxr-pr-open* *rsxr-pr-raw-dirty* *rsxr-pr-b-nvary* *rsxr-pr-b-tmask*)
+(declaim (type u8 *rsxr-pr-open* *rsxr-pr-raw-dirty* *rsxr-pr-b-nvary* *rsxr-pr-b-tmask*
+               *rsxr-pr-pack16-ok* *rsxr-pr-pack16-regs*)
          (type u32 *rsxr-pr-w* *rsxr-pr-h*
                *rsxr-pr-want-x* *rsxr-pr-want-y* *rsxr-pr-want-w* *rsxr-pr-want-h*
                *rsxr-pr-vtx-pos* *rsxr-pr-batch-voff* *rsxr-pr-batch-n* *rsxr-pr-fifo-pos*
@@ -2218,6 +2240,7 @@
                *rsxr-pr-fx0* *rsxr-pr-fy0* *rsxr-pr-fx1* *rsxr-pr-fy1*
                *rsxr-pr-ftex-pages* *rsxr-pr-fclut-x0* *rsxr-pr-fclut-y0* *rsxr-pr-fclut-x1* *rsxr-pr-fclut-y1*
                *rsxr-pr-rdx0* *rsxr-pr-rdy0* *rsxr-pr-rdx1* *rsxr-pr-rdy1*
+               *rsxr-pr-pack16-off* *rsxr-pr-raw-syncs* *rsxr-pr-copies*
                *rsxr-pr-nfp* *rsxr-pr-draws* *rsxr-pr-batches* *rsxr-pr-submits*
                *rsxr-pr-refused* *rsxr-pr-uploads* *rsxr-pr-reads* *rsxr-pr-approx-lines*)
          (type (simple-array u16 (524288)) *rsxr-pr-stage*)
@@ -2264,6 +2287,11 @@
 (defparameter *rsxr-pr-rdy0* 512)
 (defparameter *rsxr-pr-rdx1* 0)
 (defparameter *rsxr-pr-rdy1* 0)
+(defparameter *rsxr-pr-pack16-ok* 0)
+(defparameter *rsxr-pr-pack16-off* 0)
+(defparameter *rsxr-pr-pack16-regs* 2)
+(defparameter *rsxr-pr-raw-syncs* 0)
+(defparameter *rsxr-pr-copies* 0)
 (defparameter *rsxr-pr-nfp* 0)
 (defparameter *rsxr-pr-draws* 0)
 (defparameter *rsxr-pr-batches* 0)
@@ -2637,6 +2665,167 @@
                                 (logior (logand old #xFFFF0000) hi))))
   nil)
 
+(defun rsxr-pr-ensure-pack16-fp ()
+  "Compile and cache the declarative RSX fragment program that packs pairs of 1024x512 A8R8G8B8
+   color pixels into 512x512 A8R8G8B8 raw VRAM words ([lo0, hi0, lo1, hi1] = two little-endian
+   16-bit A1B5G5R5 pixels) on the RSX card -> 1 if ready, 0 on failure."
+  (when (= *rsxr-pr-pack16-ok* 1) (return-from rsxr-pr-ensure-pack16-fp 1))
+  (grv-reset)
+  (let* ((st (grv "state0" :imm 0))
+         (c0 (grv "const" :imm 0))
+         (c-half (rsxr-pr-fconst 0.5))
+         (wx (grv "ffloor" (grv "input" :imm 0)))
+         (wy (grv "ffloor" (grv "input" :imm 1)))
+         (x2 (grv "fmul" wx (rsxr-pr-fconst 2.0)))
+         (u0 (grv "fmul" (grv "fadd" x2 c-half) (rsxr-pr-fconst (/ 1.0 1024.0))))
+         (u1 (grv "fmul" (grv "fadd" x2 (rsxr-pr-fconst 1.5)) (rsxr-pr-fconst (/ 1.0 1024.0))))
+         (vv (grv "fmul" (grv "fadd" wy c-half) (rsxr-pr-fconst (/ 1.0 512.0))))
+         (k-to5 (rsxr-pr-fconst (/ 255.0 8.0)))
+         (k-eps (rsxr-pr-fconst 0.0625))
+         (k-inv255 (rsxr-pr-fconst (/ 1.0 255.0)))
+         (k-0 (rsxr-pr-fconst 0.0))
+         (k-31 (rsxr-pr-fconst 31.0))
+         (k-128 (rsxr-pr-fconst 128.0))
+         (k-32 (rsxr-pr-fconst 32.0))
+         (k-8 (rsxr-pr-fconst 8.0))
+         (k-4 (rsxr-pr-fconst 4.0))
+         (k-eighth (rsxr-pr-fconst 0.125))
+         (lo0 0) (hi0 0) (lo1 0) (hi1 0))
+    (declare (type u32 st c0 c-half wx wy x2 u0 u1 vv k-to5 k-eps k-inv255
+                   k-0 k-31 k-128 k-32 k-8 k-4 k-eighth lo0 hi0 lo1 hi1))
+    (dotimes (side 2)
+      (grv-stage 0 (if (= side 0) u0 u1))
+      (grv-stage 1 vv)
+      (grv-stage 2 c0)
+      (grv-stage 3 c0)
+      (let* ((smp (grv-sample 0 (gfx-code shade-dim dim-2d) (gfx-code shade-lod implicit) 0 4))
+             (r (grv-out smp 0 +grv-u32+))
+             (g (grv-out smp 1 +grv-u32+))
+             (b (grv-out smp 2 +grv-u32+))
+             (a (grv-out smp 3 +grv-u32+))
+             (r5 (grv "fmin2" k-31 (grv "fmax2" k-0 (grv "ffloor" (grv "fadd" (grv "fmul" r k-to5) k-eps)))))
+             (g5 (grv "fmin2" k-31 (grv "fmax2" k-0 (grv "ffloor" (grv "fadd" (grv "fmul" g k-to5) k-eps)))))
+             (b5 (grv "fmin2" k-31 (grv "fmax2" k-0 (grv "ffloor" (grv "fadd" (grv "fmul" b k-to5) k-eps)))))
+             (a1 (grv "select" (grv "fle" c-half a) k-128 k-0))
+             (g-hi (grv "ffloor" (grv "fmul" g5 k-eighth)))
+             (g-lo (rsxr-pr-fsub g5 (grv "fmul" g-hi k-8)))
+             (lo-f (grv "fmul" (grv "fadd" r5 (grv "fmul" g-lo k-32)) k-inv255))
+             (hi-f (grv "fmul" (grv "fadd" (grv "fadd" g-hi (grv "fmul" b5 k-4)) a1) k-inv255)))
+        (declare (type u32 smp r g b a r5 g5 b5 a1 g-hi g-lo lo-f hi-f))
+        (if (= side 0)
+            (setq lo0 lo-f hi0 hi-f)
+            (setq lo1 lo-f hi1 hi-f))))
+    ;; RSX A8R8G8B8 word = (A<<24)|(R<<16)|(G<<8)|B = (lo0<<24)|(hi0<<16)|(lo1<<8)|hi1
+    (setq st (grv "output" st hi0 :imm 0))
+    (setq st (grv "output" st lo1 :imm 1))
+    (setq st (grv "output" st hi1 :imm 2))
+    (setq st (grv "output" st lo0 :imm 3))
+    (grv-root st))
+  (let ((ns (isel::grvrsx-fp-compile 1)))
+    (declare (type u32 ns))
+    (when (= ns 0) (return-from rsxr-pr-ensure-pack16-fp 0))
+    (let* ((nw (* 4 ns))
+           (bytes (rsxr-align64 (* 4 nw)))
+           (off *rsxr-fp-next*))
+      (declare (type u32 nw bytes off))
+      (when (> (+ off bytes) +rsxr-fp-limit+)
+        (return-from rsxr-pr-ensure-pack16-fp 0))
+      (setq *rsxr-fp-next* (+ off bytes))
+      (dotimes (i nw)
+        (rsxr-vram-write32 (+ off (* 4 i)) (isel::grvrsx-fp-memory-word i)))
+      (setq *rsxr-pr-pack16-off* off
+            *rsxr-pr-pack16-regs* (max 2 isel::*grx-registers*))
+      (when (= (rsxr-ensure-vp 0) 0)
+        (return-from rsxr-pr-ensure-pack16-fp 0))
+      (setq *rsxr-pr-pack16-ok* 1)
+      1)))
+
+(defun rsxr-pr-emit-pack-raw-rect (x0 y0 x1 y1)
+  "Emit one on-card RSX quad draw converting color VRAM [X0, X1) x [Y0, Y1) into packed 16-bit
+   little-endian words inside *RSXR-PR-RAW-OFF* (512x512 A8R8G8B8, pitch 2048) -> 0 or -1."
+  (declare (type u32 x0 y0 x1 y1))
+  (when (or (>= x0 x1) (>= y0 y1)) (return-from rsxr-pr-emit-pack-raw-rect 0))
+  (when (= (rsxr-pr-ensure-pack16-fp) 0) (return-from rsxr-pr-emit-pack-raw-rect -1))
+  (when (> *rsxr-pr-batch-n* 0) (rsxr-pr-emit-batch))
+  (when (or (> (+ *rsxr-pr-vtx-pos* 96) +rsxr-pr-vtx-limit+)
+            (> *rsxr-pr-fifo-pos* 3600))
+    (when (/= (rsxr-pr-submit-fifo) 0)
+      (return-from rsxr-pr-emit-pack-raw-rect -1)))
+  (let* ((rx0 (ash x0 -1))
+         (rx1 (min 512 (ash (+ x1 1) -1)))
+         (ry0 (min 511 y0))
+         (ry1 (min 512 y1))
+         (cx0 (- (* (float rx0 1.0) (/ 1.0 256.0)) 1.0))
+         (cx1 (- (* (float rx1 1.0) (/ 1.0 256.0)) 1.0))
+         (cy0 (- (* (float ry0 1.0) (/ 1.0 256.0)) 1.0))
+         (cy1 (- (* (float ry1 1.0) (/ 1.0 256.0)) 1.0))
+         (voff *rsxr-pr-vtx-pos*)
+         (vp-nw (aref *rsxr-vp-nwords* 0)))
+    (declare (type u32 rx0 rx1 ry0 ry1 voff vp-nw)
+             (type single-float cx0 cx1 cy0 cy1))
+    ;; 6 clip-space vertices (2 triangles covering [rx0, rx1) x [ry0, ry1))
+    (dotimes (v 6)
+      (let ((at (+ voff (* v 16)))
+            (px (if (or (= v 1) (= v 3) (= v 4)) cx1 cx0))
+            (py (if (or (= v 2) (= v 4) (= v 5)) cy1 cy0)))
+        (declare (type u32 at) (type single-float px py))
+        (rsxr-io-write32 at (f32-bits px))
+        (rsxr-io-write32 (+ at 4) (f32-bits py))
+        (rsxr-io-write32 (+ at 8) (f32-bits 0.5))
+        (rsxr-io-write32 (+ at 12) (f32-bits 1.0))))
+    (setq *rsxr-pr-vtx-pos* (+ voff 96)
+          *rsxr-pr-batch-voff* *rsxr-pr-vtx-pos*)
+    (setq isa.rsx:*rsx-hd-surf-w* 512 isa.rsx:*rsx-hd-surf-h* 512
+          isa.rsx:*rsx-hd-surf-pitch* 2048
+          isa.rsx:*rsx-hd-surf-fmt* 8
+          isa.rsx:*rsx-hd-surf-off* (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-raw-off*))
+          isa.rsx:*rsx-hd-depth-pitch* 4096
+          isa.rsx:*rsx-hd-depth-off* (wrap 32 (+ *rsxr-vram-base* *rsxr-df-base*))
+          isa.rsx:*rsx-hd-vp-x* 0 isa.rsx:*rsx-hd-vp-y* 0 isa.rsx:*rsx-hd-vp-w* 512 isa.rsx:*rsx-hd-vp-h* 512
+          isa.rsx:*rsx-hd-vp-sx* (f32-bits 256.0) isa.rsx:*rsx-hd-vp-sy* (f32-bits 256.0)
+          isa.rsx:*rsx-hd-vp-ox* (f32-bits 256.0) isa.rsx:*rsx-hd-vp-oy* (f32-bits 256.0)
+          isa.rsx:*rsx-hd-vp-sz* (f32-bits 0.5) isa.rsx:*rsx-hd-vp-oz* (f32-bits 0.5)
+          isa.rsx:*rsx-hd-sc-x* rx0 isa.rsx:*rsx-hd-sc-y* ry0
+          isa.rsx:*rsx-hd-sc-w* (- rx1 rx0) isa.rsx:*rsx-hd-sc-h* (- ry1 ry0)
+          isa.rsx:*rsx-hd-color-mask* #x01010101
+          isa.rsx:*rsx-hd-depth-en* 0 isa.rsx:*rsx-hd-depth-write* 0
+          isa.rsx:*rsx-hd-blend-en* 0
+          isa.rsx:*rsx-hd-blend-sf* #x00010001
+          isa.rsx:*rsx-hd-blend-df* 0
+          isa.rsx:*rsx-hd-blend-eq* #x80068006
+          isa.rsx:*rsx-hd-cull-en* 0
+          isa.rsx:*rsx-hd-vp-start* 0
+          isa.rsx:*rsx-hd-vp-nwords* vp-nw
+          isa.rsx:*rsx-hd-vp-nconsts* 0
+          isa.rsx:*rsx-hd-vp-in-mask* (aref *rsxr-vp-inmask* 0)
+          isa.rsx:*rsx-hd-vp-out-mask* (aref *rsxr-vp-outmask* 0)
+          isa.rsx:*rsx-hd-fp-off* (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-pack16-off*))
+          isa.rsx:*rsx-hd-fp-loc* 1
+          isa.rsx:*rsx-hd-fp-control*
+          (isa.rsx:rsx-word isa.rsx::NV4097_SET_SHADER_CONTROL
+                            :registers *rsxr-pr-pack16-regs*
+                            :kills 0 :bit-10 1 :whole 1)
+          isa.rsx:*rsx-hd-va-dirty* 1
+          isa.rsx:*rsx-hd-tex-dirty* 1
+          isa.rsx:*rsx-hd-topology* (isa.rsx:gfx->rsx topology (gfx-code topology triangle-list))
+          isa.rsx:*rsx-hd-first* 0
+          isa.rsx:*rsx-hd-count* 6)
+    (dotimes (u 16) (setf (aref isa.rsx::*rsx-hd-tex-u-en* u) 0))
+    (setq isa.rsx:*rsx-hd-tex-en* 0)
+    (isa.rsx:rsx-hd-set-tex-u 0 1 1 (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off*))
+                              #xA5 isa.rsx:*rsx-hd-tex-remap* 1024 512 4096 1 1 1 1 1 0)
+    (dotimes (k vp-nw)
+      (setf (aref isa.rsx:*rsx-hd-vp-words* k) (aref *rsxr-vp-cache* k)))
+    (dotimes (a 16)
+      (if (= a 0)
+          (isa.rsx:rsx-hd-set-va 0 (logior #x80000000 (wrap 32 (+ *rsxr-io-base* voff))) 2 4 16)
+          (setf (aref isa.rsx:*rsx-hd-va-en* a) 0
+                (aref isa.rsx:*rsx-hd-va-off* a) 0
+                (aref isa.rsx:*rsx-hd-va-fmt* a) 2)))
+    (setq *rsxr-pr-fifo-pos* (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* *rsxr-pr-fifo-pos*)
+          isa.rsx:*rsx-hd-tex-dirty* 1))
+  0)
+
 (defun rsxr-pr-read-vram-strip (x y w h)
   "Copy non-wrapping VRAM rectangle (X, Y, W, H) from GDDR3 color VRAM into *RSXR-PR-STAGE* via M2MF on LV2 -> 0 or -1."
   (declare (type u32 x y w h))
@@ -2675,37 +2864,154 @@
   (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (ash (* (the u64 w) (the u64 h)) 2))))
   0)
 
+(defun rsxr-pr-read-vram16 (x y w h dst dst-stride dst-x dst-y)
+  "Convert any dirty part of [X, X+W) x [Y, Y+H) to 16-bit on the RSX into *RSXR-PR-RAW-OFF*,
+   M2MF-copy 2 bytes/pixel out of GDDR3 into IO main RAM, and land directly into DST with stride
+   DST-STRIDE at (DST-X, DST-Y) in one single pass (no PPU unpack, no second loop) -> 0 or -1."
+  (declare (type u32 x y w h dst-stride dst-x dst-y)
+           (type (simple-array u16 (524288)) dst))
+  (when (= *rsxr-pr-open* 0) (return-from rsxr-pr-read-vram16 -1))
+  (when (or (= w 0) (= h 0)) (return-from rsxr-pr-read-vram16 0))
+  (when (or (> (+ x w) 1024) (> (+ y h) 512)) (return-from rsxr-pr-read-vram16 -1))
+  ;; On-card RSX conversion of dirty pixels in [x, x+w) x [y, y+h) -> 2 bytes/px in *rsxr-pr-raw-off*
+  (let ((used-pack 1))
+    (declare (type u8 used-pack))
+    (when (= *rsxr-pr-raw-dirty* 1)
+      (let ((ox0 (max x *rsxr-pr-rdx0*))
+            (oy0 (max y *rsxr-pr-rdy0*))
+            (ox1 (min (+ x w) *rsxr-pr-rdx1*))
+            (oy1 (min (+ y h) *rsxr-pr-rdy1*)))
+        (declare (type u32 ox0 oy0 ox1 oy1))
+        (when (and (< ox0 ox1) (< oy0 oy1))
+          (if (= (rsxr-pr-emit-pack-raw-rect ox0 oy0 ox1 oy1) 0)
+              (when (and (<= x *rsxr-pr-rdx0*) (<= y *rsxr-pr-rdy0*)
+                         (>= (+ x w) *rsxr-pr-rdx1*) (>= (+ y h) *rsxr-pr-rdy1*))
+                (setq *rsxr-pr-raw-dirty* 0
+                      *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0))
+              (setq used-pack 0)))))
+    (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-read-vram16 -1))
+    (if (= used-pack 1)
+        (let* ((xe (logand x #xFFFFFFFE))
+               (xend (min 1024 (logand (+ x w 1) #xFFFFFFFE)))
+               (ew (- xend xe))
+               (xskip (- x xe))
+               (row-bytes (* ew 2))
+               (strip-h (max 1 (floor 1048576 (max 4 row-bytes))))
+               (row 0))
+          (declare (type u32 xe xend ew xskip row-bytes strip-h row))
+          (if (or (= *rsxr-hw* 1) (= *rsxr-force-m2mf* 1))
+              (loop while (< row h) do
+                (let* ((rh (min strip-h (- h row)))
+                       (src (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-raw-off* (* (+ y row) 2048) (* xe 2))))
+                       (io-dst (wrap 32 (+ *rsxr-io-base* +rsxr-rb-io+)))
+                       (n (isa.rsx:rsx-hd-emit-copy *rsxr-init-fifo* 0 +rsxr-dma-local+ +rsxr-dma-main+
+                                                    src io-dst 2048 row-bytes row-bytes rh)))
+                  (declare (type u32 rh src io-dst n))
+                  (when (/= (rsxr-submit-buf *rsxr-init-fifo* n) 0)
+                    (rsxr-why +rsxr-r-submit+)
+                    (setq *rsxr-inited* 0 *rsxr-pr-open* 0)
+                    (host-rsx-close)
+                    (return-from rsxr-pr-read-vram16 -1))
+                  (dotimes (j rh)
+                    (rsxr-io-read-u16-le (+ +rsxr-rb-io+ (* j row-bytes) (* xskip 2))
+                                         dst (+ (* (+ dst-y row j) dst-stride) dst-x) w))
+                  (incf row rh)))
+              ;; Reference RSX direct raw-VRAM read (already 16-bit packed by RSX pack16 FP)
+              (dotimes (j h)
+                (let ((vrow (+ *rsxr-pr-raw-off* (* (+ y j) 2048)))
+                      (dbase (+ (* (+ dst-y j) dst-stride) dst-x)))
+                  (declare (type u32 vrow dbase))
+                  (dotimes (i w)
+                    (let* ((bi (+ vrow (* (+ x i) 2)))
+                           (w32 (rsxr-vram-read32 (logand bi #xFFFFFFFC)))
+                           (p (if (= (logand bi 2) 0)
+                                  (logior (ldb (byte 8 24) w32) (ash (ldb (byte 8 16) w32) 8))
+                                  (logior (ldb (byte 8 8) w32) (ash (ldb (byte 8 0) w32) 8)))))
+                      (declare (type u32 bi w32) (type u16 p))
+                      (setf (aref dst (logand (+ dbase i) 524287)) p))))))
+          (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (* (the u64 row-bytes) (the u64 h))))))
+        ;; Fallback if FP cache could not compile pack16: legacy 32-bit M2MF + unpack
+        (progn
+          (when (/= (rsxr-pr-read-vram-strip x y w h) 0)
+            (return-from rsxr-pr-read-vram16 -1))
+          (dotimes (j h)
+            (let ((sbase (* j w))
+                  (dbase (+ (* (+ dst-y j) dst-stride) dst-x)))
+              (declare (type u32 sbase dbase))
+              (dotimes (i w)
+                (setf (aref dst (logand (+ dbase i) 524287))
+                      (aref *rsxr-pr-stage* (+ sbase i)))))))))
+  (incf *rsxr-pr-reads*)
+  0)
+
+(defun rsxr-pr-copy-rect (sx sy dx dy w h)
+  "On-card RSX VRAM-to-VRAM copy for non-wrapping, non-overlapping GP0(80h) MoveImage -> 1 copied, 0 fallback."
+  (declare (type u32 sx sy dx dy w h))
+  (when (or (= *rsxr-pr-open* 0) (= w 0) (= h 0)) (return-from rsxr-pr-copy-rect 0))
+  (when (or (> (+ sx w) 1024) (> (+ sy h) 512) (> (+ dx w) 1024) (> (+ dy h) 512))
+    (return-from rsxr-pr-copy-rect 0))
+  (when (= (rsxr-pr-rect-overlaps-p (the s32 sx) (the s32 sy) (the s32 (+ sx w)) (the s32 (+ sy h))
+                                    (the s32 dx) (the s32 dy) (the s32 (+ dx w)) (the s32 (+ dy h))) 1)
+    (return-from rsxr-pr-copy-rect 0))
+  (when (> *rsxr-pr-batch-n* 0) (rsxr-pr-emit-batch))
+  (when (> *rsxr-pr-fifo-pos* 3900)
+    (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-copy-rect 0)))
+  (let* ((src (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off* (* sy 4096) (* sx 4))))
+         (dst (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off* (* dy 4096) (* dx 4))))
+         (pos (isa.rsx:rsx-hd-emit-copy *rsxr-fifo* *rsxr-pr-fifo-pos* +rsxr-dma-local+ +rsxr-dma-local+
+                                        src dst 4096 4096 (* w 4) h)))
+    (declare (type u32 src dst pos))
+    (when (= pos *rsxr-pr-fifo-pos*) (return-from rsxr-pr-copy-rect 0))
+    (setq *rsxr-pr-fifo-pos* pos
+          *rsxr-pr-fx0* (min *rsxr-pr-fx0* (min sx dx))
+          *rsxr-pr-fy0* (min *rsxr-pr-fy0* (min sy dy))
+          *rsxr-pr-fx1* (max *rsxr-pr-fx1* (max (+ sx w) (+ dx w)))
+          *rsxr-pr-fy1* (max *rsxr-pr-fy1* (max (+ sy h) (+ dy h)))
+          *rsxr-pr-raw-dirty* 1
+          *rsxr-pr-rdx0* (min *rsxr-pr-rdx0* dx)
+          *rsxr-pr-rdy0* (min *rsxr-pr-rdy0* dy)
+          *rsxr-pr-rdx1* (max *rsxr-pr-rdx1* (+ dx w))
+          *rsxr-pr-rdy1* (max *rsxr-pr-rdy1* (+ dy h))
+          isa.rsx:*rsx-hd-tex-dirty* 1)
+    (incf *rsxr-pr-copies*))
+  1)
+
 (defun rsxr-pr-sync-raw-dirty ()
-  "Sync the GPU-drawn bounding box from color VRAM into raw byte VRAM so 4/8-bit RTT sees GPU draws -> 0 or -1."
+  "Sync the GPU-drawn bounding box from color VRAM into raw byte VRAM on the RSX card (no CPU
+   readback) so 4/8-bit RTT sees GPU draws -> 0 or -1."
   (when (= *rsxr-pr-raw-dirty* 0) (return-from rsxr-pr-sync-raw-dirty 0))
-  (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-sync-raw-dirty -1))
   (let* ((x0 (min 1023 *rsxr-pr-rdx0*))
          (y0 (min 511 *rsxr-pr-rdy0*))
          (x1 (min 1024 *rsxr-pr-rdx1*))
          (y1 (min 512 *rsxr-pr-rdy1*)))
     (declare (type u32 x0 y0 x1 y1))
     (when (and (< x0 x1) (< y0 y1))
-      (let ((w (- x1 x0)) (h (- y1 y0)))
-        (declare (type u32 w h))
-        (when (/= (rsxr-pr-read-vram-strip x0 y0 w h) 0)
-          (return-from rsxr-pr-sync-raw-dirty -1))
-        (dotimes (j h)
-          (let ((i 0) (ry (+ y0 j)) (sbase (* j w)))
-            (declare (type u32 i ry sbase))
-            (when (and (< i w) (= (logand (+ x0 i) 1) 1))
-              (rsxr-pr-raw-put16 (+ x0 i) ry (aref *rsxr-pr-stage* (+ sbase i)))
-              (incf i))
-            (loop while (<= (+ i 2) w) do
-              (let* ((p0 (aref *rsxr-pr-stage* (+ sbase i)))
-                     (p1 (aref *rsxr-pr-stage* (+ sbase i 1)))
-                     (w32 (logior (ash (ldb (byte 8 0) p0) 24) (ash (ldb (byte 8 8) p0) 16)
-                                  (ash (ldb (byte 8 0) p1) 8) (ldb (byte 8 8) p1))))
-                (declare (type u16 p0 p1) (type u32 w32))
-                (rsxr-vram-write32 (+ *rsxr-pr-raw-off* (* ry 2048) (* (+ x0 i) 2)) w32))
-              (incf i 2))
-            (when (< i w)
-              (rsxr-pr-raw-put16 (+ x0 i) ry (aref *rsxr-pr-stage* (+ sbase i))))))
-        (setq isa.rsx:*rsx-hd-tex-dirty* 1))))
+      (if (= (rsxr-pr-emit-pack-raw-rect x0 y0 x1 y1) 0)
+          (incf *rsxr-pr-raw-syncs*)
+          ;; Fallback only if pack16 FP could not compile: legacy M2MF + PPU unpack
+          (let ((w (- x1 x0)) (h (- y1 y0)))
+            (declare (type u32 w h))
+            (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-sync-raw-dirty -1))
+            (when (/= (rsxr-pr-read-vram-strip x0 y0 w h) 0)
+              (return-from rsxr-pr-sync-raw-dirty -1))
+            (dotimes (j h)
+              (let ((i 0) (ry (+ y0 j)) (sbase (* j w)))
+                (declare (type u32 i ry sbase))
+                (when (and (< i w) (= (logand (+ x0 i) 1) 1))
+                  (rsxr-pr-raw-put16 (+ x0 i) ry (aref *rsxr-pr-stage* (+ sbase i)))
+                  (incf i))
+                (loop while (<= (+ i 2) w) do
+                  (let* ((p0 (aref *rsxr-pr-stage* (+ sbase i)))
+                         (p1 (aref *rsxr-pr-stage* (+ sbase i 1)))
+                         (w32 (logior (ash (ldb (byte 8 0) p0) 24) (ash (ldb (byte 8 8) p0) 16)
+                                      (ash (ldb (byte 8 0) p1) 8) (ldb (byte 8 8) p1))))
+                    (declare (type u16 p0 p1) (type u32 w32))
+                    (rsxr-vram-write32 (+ *rsxr-pr-raw-off* (* ry 2048) (* (+ x0 i) 2)) w32))
+                  (incf i 2))
+                (when (< i w)
+                  (rsxr-pr-raw-put16 (+ x0 i) ry (aref *rsxr-pr-stage* (+ sbase i))))))
+            (setq isa.rsx:*rsx-hd-tex-dirty* 1)
+            (incf *rsxr-pr-raw-syncs*)))))
   (setq *rsxr-pr-raw-dirty* 0 *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0)
   0)
 
@@ -2723,6 +3029,8 @@
         *rsxr-pr-ftex-pages* 0
         *rsxr-pr-fclut-x0* 1024 *rsxr-pr-fclut-y0* 512 *rsxr-pr-fclut-x1* 0 *rsxr-pr-fclut-y1* 0
         *rsxr-pr-raw-dirty* 0 *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0
+        *rsxr-pr-pack16-ok* 0 *rsxr-pr-pack16-off* 0 *rsxr-pr-pack16-regs* 2
+        *rsxr-pr-raw-syncs* 0 *rsxr-pr-copies* 0
         *rsxr-pr-nfp* 0 *rsxr-pr-draws* 0 *rsxr-pr-batches* 0 *rsxr-pr-submits* 0
         *rsxr-pr-refused* 0 *rsxr-pr-uploads* 0 *rsxr-pr-reads* 0 *rsxr-pr-read-bytes* 0 *rsxr-pr-approx-lines* 0)
   (dotimes (i +rsxr-pr-fp-max+)
@@ -2819,16 +3127,15 @@
   nil)
 
 (defun present-raster-read (x y w h)
-  "Read back rectangle (X, Y, W, H) from RSX color VRAM into staging as 16-bit A1B5G5R5 -> 0 or -1."
+  "Read back rectangle (X, Y, W, H) from RSX VRAM into staging as 16-bit A1B5G5R5 -> 0 or -1."
   (declare (type u32 x y w h))
   (when (= *rsxr-pr-open* 0) (return-from present-raster-read -1))
   (when (or (= w 0) (= h 0)) (return-from present-raster-read 0))
   (when (> (* w h) 524288) (return-from present-raster-read -1))
-  (when (/= (rsxr-pr-submit-fifo) 0) (return-from present-raster-read -1))
   (if (and (<= (+ x w) 1024) (<= (+ y h) 512))
-      (when (/= (rsxr-pr-read-vram-strip x y w h) 0)
-        (return-from present-raster-read -1))
+      (rsxr-pr-read-vram16 x y w h *rsxr-pr-stage* w 0 0)
       (progn
+        (when (/= (rsxr-pr-submit-fifo) 0) (return-from present-raster-read -1))
         (dotimes (j h)
           (let ((vrow (+ *rsxr-pr-col-off* (* (logand (+ y j) 511) 4096)))
                 (sbase (* j w)))
@@ -2836,9 +3143,9 @@
             (dotimes (i w)
               (setf (aref *rsxr-pr-stage* (+ sbase i))
                     (rsxr-pr-unpack-argb (rsxr-vram-read32 (+ vrow (* (logand (+ x i) 1023) 4))))))))
-        (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (ash (* (the u64 w) (the u64 h)) 2))))))
-  (incf *rsxr-pr-reads*)
-  0)
+        (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (ash (* (the u64 w) (the u64 h)) 2))))
+        (incf *rsxr-pr-reads*)
+        0)))
 
 (defun present-raster-get (at bytes)
   "Read 16-bit pixel at byte offset AT of the last PRESENT-RASTER-READ."
@@ -3318,6 +3625,8 @@
     (host-write-string " uploads=") (host-write-udec *rsxr-pr-uploads*)
     (host-write-string " reads=") (host-write-udec *rsxr-pr-reads*)
     (host-write-string " read-bytes=") (host-write-udec *rsxr-pr-read-bytes*)
+    (host-write-string " raw-syncs=") (host-write-udec *rsxr-pr-raw-syncs*)
+    (host-write-string " copies=") (host-write-udec *rsxr-pr-copies*)
     (host-write-string " approx-lines=") (host-write-udec *rsxr-pr-approx-lines*)
     (host-newline)
     (setq *rsxr-pr-open* 0))

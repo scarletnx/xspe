@@ -224,12 +224,18 @@
     (check-cond "self-overlapping texture refused cleanly" (= *rsxr-pr-refused* (+ ref0 1))))
   (compare-box "self-overlap fallback" 44 204 24 24)
 
-  ;; 10. Render-to-texture raw-VRAM sync: GPU draws into (64, 0) [tbx=1], then 8-bit CLUT reads from (64, 0)
+  ;; 10. Render-to-texture raw-VRAM sync: GPU draws into (64, 4) [tbx=1 = 64..192], then 8-bit CLUT reads
+  ;;     from (64, 4) into non-overlapping (200, 208) -> sync runs entirely on-card via RSX pack16 FP (0 readback bytes!)
   (gp0 #xE1000000 #xE3000000 (logior #xE4000000 255 (ash 255 10)))
   (gp0 #x605090D0 (xy 64 4) (xy 16 16))
-  (gp0 #xE1000081) ; 8-bit CLUT page at tbx=1 (x=64, y=0)
-  (gp0 #x65808080 (xy 80 208) (uv-clut 0 4 0 256) (xy 16 16))
-  (compare-box "8-bit RTT raw-VRAM sync" 76 204 24 24)
+  (let ((rb0 *rsxr-pr-read-bytes*) (rs0 *rsxr-pr-raw-syncs*) (ref0 *rsxr-pr-refused*))
+    (gp0 #xE1000081) ; 8-bit CLUT page at tbx=1 (x=64..192, y=0..256)
+    (gp0 #x65808080 (xy 200 208) (uv-clut 0 4 0 256) (xy 16 16))
+    (check-cond "8-bit RTT raw-sync stays on RSX (0 CPU readback bytes, not refused)"
+                (and (= *rsxr-pr-read-bytes* rb0)
+                     (= *rsxr-pr-raw-syncs* (+ rs0 1))
+                     (= *rsxr-pr-refused* ref0))))
+  (compare-box "8-bit RTT raw-VRAM sync" 196 204 24 24)
 
   ;; 11. Multi-primitive batching: 12 sprites across different pages & CLUTs batch into 1 DRAW_ARRAYS
   (upload-vram-halfwords 0 258 256 1
@@ -344,6 +350,25 @@
     (upload-vram-halfwords 0 260 128 1 (lambda (i j) (declare (ignore i j)) (rgb15 0 0 31 0)))
     (check-cond "wrapped CLUT upload flushes FIFO" (= *rsxr-pr-submits* (+ s2 1))))
   (compare-box "wrapped clut-hit upload ordering" 300 208 8 8)
+
+  ;; 22. On-card RSX VRAM-to-VRAM copy (rsxr-pr-copy-rect) + odd-x/odd-width M2MF 16-bit direct land
+  (gp0 #xE1000000 #xE3000000 (logior #xE4000000 511 (ash 255 10)))
+  (gp0 #x6020A0E0 (xy 320 208) (xy 15 11))
+  (let ((rb0 *rsxr-pr-read-bytes*) (cp0 *rsxr-pr-copies*))
+    (check-cond "on-card rsxr-pr-copy-rect -> 1" (= (rsxr-pr-copy-rect 320 208 352 208 15 11) 1))
+    (check-cond "on-card copy adds 0 CPU readback bytes"
+                (and (= *rsxr-pr-read-bytes* rb0) (= *rsxr-pr-copies* (+ cp0 1)))))
+  ;; Exercise M2MF 2-byte/px + rsxr-io-read-u16-le direct land on an odd-x, odd-width rect (353, 209, 13x9)
+  (let ((dst (make-array 524288 :element-type 'u16 :initial-element 0))
+        (bad-c 0)
+        (*rsxr-force-m2mf* 1))
+    (check-cond "m2mf odd-x/odd-w direct 16-bit read -> 0" (= (rsxr-pr-read-vram16 353 209 13 9 dst 1024 353 209) 0))
+    (dotimes (j 9)
+      (dotimes (i 13)
+        (unless (= (aref dst (+ 353 i (* 1024 (+ 209 j))))
+                   (isa.psxgpu:vram-ref *gpu* (+ 321 i) (+ 209 j)))
+          (incf bad-c))))
+    (check-cond "m2mf odd-x/odd-w copied pixels exact" (= bad-c 0)))
 
   (present-sw-raster-close)
   (when (/= *bad* 0)

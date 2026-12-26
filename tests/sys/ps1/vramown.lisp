@@ -116,7 +116,8 @@
   (vown-chk "target-a-gpu-owned" (< (gpuown-lookup-rect *gpuown* (ps1-vram-off 0 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))
   (vown-chk "target-b-gpu-owned" (< (gpuown-lookup-rect *gpuown* (ps1-vram-off 320 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))
 
-  ;; 2. GP0(C0h) readback of Target B via io-read32 GPUREAD (#x1F801810) lands ONLY Target B
+  ;; 2. GP0(C0h) readback of a small sub-rect inside Target B via io-read32 GPUREAD (#x1F801810)
+  ;;    reads ONLY the requested 8x4 box (never Target B's full 320x240) and keeps Target A + B's 4 strips GPU-owned
   (let ((reads0 present::*mock-reads*))
     (declare (type u32 reads0))
     (vown-gp0-download-start 340 20 8 4)
@@ -124,9 +125,12 @@
       (declare (type u32 w))
       (vown-chk "download-b-io-lands-gpu-pixels" (= w #x56785678))
       (vown-chk "download-b-read-called-once" (= present::*mock-reads* (+ reads0 1)))
-      (vown-chk "download-b-leaves-a-owned" (= (go-owners-active *gpuown*) 1))
+      (vown-chk "download-b-clipped-to-8x4" (and (= present::*mock-read-x* 340) (= present::*mock-read-y* 20)
+                                                 (= present::*mock-read-w* 8) (= present::*mock-read-h* 4)))
+      (vown-chk "download-b-keeps-a-plus-4-b-strips" (= (go-owners-active *gpuown*) 5))
       (vown-chk "download-b-a-still-lookup" (< (gpuown-lookup-rect *gpuown* (ps1-vram-off 0 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))
-      (vown-chk "download-b-cleared" (= (gpuown-lookup-rect *gpuown* (ps1-vram-off 320 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))))
+      (vown-chk "download-b-subrect-cleared" (= (gpuown-lookup-rect *gpuown* (ps1-vram-off 340 20) +ps1-vram-pitch+ 16 4) +gpuown-max+))
+      (vown-chk "download-b-caller-attributed" (> (aref *ps1-rb-calls* +ps1-rb-gp0-c0-pio+) 0))))
 
   ;; 3. Second readback of Target B via DMA channel 2 triggers ZERO GPU reads (already CPU-owned)
   (let ((reads1 present::*mock-reads*))
@@ -154,6 +158,10 @@
       (vown-chk "mid-c0-second-word-lands-intervening-draw" (= w1 #x43214321))))
 
   ;; 5. Partial GP0(A0h) upload inside Target A preserves the 4 unwritten GPU-owned strips!
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 319 239)
+  (setq present::*mock-draw-fill* #x1234)
+  (vown-gp0-rect 0 0 320 240 #x102030)
   (let ((ups0 present::*mock-uploads*))
     (declare (type u32 ups0))
     (vown-gp0-upload 100 50 16 8 #x7ABC)
@@ -323,6 +331,23 @@
   (vown-chk-vram-corner "show-vram-1022-511" 1022 511)
   (vown-chk-vram-corner "show-vram-1023-511" 1023 511)
   (setq *show-vram* 0 present::*mock-pic-capture* 0)
+
+  ;; 16. Sparse disjoint GPU rects inside a wide readback split into tight reads instead of reading the empty gap
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 15 15)
+  (setq present::*mock-draw-fill* #x1122)
+  (vown-gp0-rect 0 0 16 16 #x101010)
+  (vown-gp0-area 500 0 515 15)
+  (setq present::*mock-draw-fill* #x3344)
+  (vown-gp0-rect 500 0 16 16 #x202020)
+  (let ((r0 present::*mock-reads*)
+        (b0 *ps1-actual-rb-bytes*))
+    (declare (type u32 r0) (type u64 b0))
+    (ps1-vram-readback 0 0 516 16 +ps1-rb-other+)
+    (vown-chk "sparse-splits-into-2-tight-reads" (= present::*mock-reads* (+ r0 2)))
+    (vown-chk "sparse-reads-only-1024B-not-16KB" (= (- *ps1-actual-rb-bytes* b0) 1024))
+    (vown-chk "sparse-left-landed" (= (vram-ref *gpu* 4 4) #x1122))
+    (vown-chk "sparse-right-landed" (= (vram-ref *gpu* 504 4) #x3344)))
 
   (host-write-string "ps1_vramown: ok")
   (host-newline)

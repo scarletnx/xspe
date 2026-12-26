@@ -22,8 +22,8 @@
 (in-package :sys.ps1.main)
 
 (declaim (type u64 *opt-exe* *opt-hash* *opt-cpi* *opt-every* *opt-cards* *opt-vram* *opt-raster*
-               *opt-raster-check* *opt-raster-check-draws* *opt-no-idle-skip*)
-         (type u32 *opt-bios* *ps1-pass-last-dom*)
+               *opt-raster-check* *opt-raster-check-draws* *opt-no-idle-skip* *ps1-pass-switch-credit*)
+         (type u32 *opt-bios* *ps1-pass-last-dom* *ps1-pass-switch-target*)
          (type u8 *ps1-raster-cli* *ps1-raster-logged* *ps1-raster-opened*))
 (defconstant +raster-auto+ 2 "no --raster given on CLI: let the host pass-planner choose")
 (defparameter *opt-exe* 0)
@@ -39,6 +39,8 @@
 (defparameter *ps1-raster-logged* 0)
 (defparameter *ps1-raster-opened* 0)
 (defparameter *ps1-pass-last-dom* #xFFFFFFFF)
+(defparameter *ps1-pass-switch-target* #xFFFFFFFF)
+(defparameter *ps1-pass-switch-credit* 0)
 (defparameter *opt-raster-check* 0)
 (defparameter *opt-raster-check-draws* 0)
 (defparameter *opt-no-idle-skip* 0)
@@ -148,10 +150,24 @@
     (sys.ps1::ps1-gpu-pass-say src-mem override))
   nil)
 
+(defun ps1-pass-roundtrip-cost ()
+  "Declared host transfer cost of a 1 MiB VRAM round-trip (host->gpu + gpu->host) from the active
+   pass-planner table: switching domain must pay back this transfer cost in sustained frame savings
+   rather than flipping on a single low-readback or noisy frame."
+  (let ((tbl (sys.ps1::ps1-gpu-pass-ensure-init))
+        (hmem sys.ps1::+unit-pass-host-mem+)
+        (gmem sys.ps1::+unit-pass-gpu-mem+))
+    (declare (type u32 hmem gmem))
+    (if (and (< hmem +pp-rt-max-mems+) (< gmem +pp-rt-max-mems+))
+        (pp-rt-sat-add (pp-rt-xfer-cost tbl hmem gmem sys.ps1::+ps1-vram-bytes+)
+                       (pp-rt-xfer-cost tbl gmem hmem sys.ps1::+ps1-vram-bytes+))
+        0)))
+
 (defun sys.ps1::ps1-pass-frame (pixels readback-bytes)
   "At each vblank, re-evaluate PS1-GPU's host pass-planner with the completed frame's real
-   (PIXELS, READBACK-BYTES), log whenever the decision changes, and apply the new domain
-   when --raster was not forced on the CLI."
+   (PIXELS, READBACK-BYTES). Accumulate net cost gain toward a domain switch against the declared
+   1 MiB VRAM round-trip transfer cost so single fluke frames (e.g. 4-byte PIO reads) never thrash
+   while sustained readback-heavy or 3D stretches switch cleanly."
   (declare (type u64 pixels readback-bytes))
   (when (and (/= sys.ps1::+unit-pass-gpu-mask+ 0)
              (or (> pixels 0) (> readback-bytes 0)))
@@ -159,25 +175,56 @@
            (prev *ps1-pass-last-dom*)
            (dom (sys.ps1::ps1-gpu-pass-pick pixels readback-bytes src-mem)))
       (declare (type u32 src-mem prev dom))
-      (when (/= dom prev)
-        (setq *ps1-pass-last-dom* dom)
-        (when (>= *opt-log* 1)
-          (ps1-say-raster-plan))
-        (when (= *ps1-raster-cli* 0)
-          (let ((want-gpu (sys.ps1::ps1-gpu-pass-gpu-p)))
-            (declare (type u32 want-gpu))
-            (cond
-              ((and (= want-gpu 0) (= sys.ps1::*vk-raster* 1))
-               (sys.ps1::ps1-vram-readback 0 0 1024 512)
-               (setq sys.ps1::*vk-raster* 0))
-              ((and (= want-gpu 1) (= sys.ps1::*vk-raster* 0) (= (ps1-pass-gpu-avail) 1))
-               (if (= *ps1-raster-opened* 1)
-                   (progn
-                     (sys.ps1::ps1-vram-own-reset)
-                     (sys.ps1::raster-upload 0 0 1024 512)
-                     (setq sys.ps1::*vk-raster* 1))
-                   (when (= (sys.ps1::ps1-raster-open) 0)
-                     (setq *ps1-raster-opened* 1))))))))))
+      (cond
+        ((= prev #xFFFFFFFF)
+         (setq *ps1-pass-last-dom* dom *ps1-pass-switch-target* #xFFFFFFFF *ps1-pass-switch-credit* 0))
+        ((= dom prev)
+         ;; Current domain won this frame: decay any accumulated credit toward switching away
+         (when (and (/= *ps1-pass-switch-target* #xFFFFFFFF) (> *ps1-pass-switch-credit* 0))
+           (let* ((c-cur (sys.ps1::ps1-gpu-pass-domain-cost prev pixels readback-bytes src-mem))
+                  (c-alt (sys.ps1::ps1-gpu-pass-domain-cost *ps1-pass-switch-target* pixels readback-bytes src-mem))
+                  (margin (if (> c-alt c-cur) (- c-alt c-cur) 0)))
+             (declare (type u64 c-cur c-alt margin))
+             (setq *ps1-pass-switch-credit*
+                   (if (> *ps1-pass-switch-credit* margin) (- *ps1-pass-switch-credit* margin) 0))
+             (when (= *ps1-pass-switch-credit* 0)
+               (setq *ps1-pass-switch-target* #xFFFFFFFF)))))
+        (t
+         ;; Alternative domain DOM won this frame: accumulate net savings vs round-trip VRAM cost
+         (let* ((c-prev (sys.ps1::ps1-gpu-pass-domain-cost prev pixels readback-bytes src-mem))
+                (c-dom  (sys.ps1::ps1-gpu-pass-domain-cost dom pixels readback-bytes src-mem))
+                (gain (if (> c-prev c-dom) (- c-prev c-dom) 0))
+                (thresh (ps1-pass-roundtrip-cost)))
+           (declare (type u64 c-prev c-dom gain thresh))
+           (unless (= *ps1-pass-switch-target* dom)
+             (setq *ps1-pass-switch-target* dom *ps1-pass-switch-credit* 0))
+           (setq *ps1-pass-switch-credit* (pp-rt-sat-add *ps1-pass-switch-credit* gain))
+           (when (>= *ps1-pass-switch-credit* thresh)
+             (setq *ps1-pass-last-dom* dom
+                   *ps1-pass-switch-target* #xFFFFFFFF
+                   *ps1-pass-switch-credit* 0)
+             (when (>= *opt-log* 1)
+               (ps1-say-raster-plan))
+             (when (= *ps1-raster-cli* 0)
+               (let ((want-gpu (sys.ps1::ps1-gpu-pass-gpu-p)))
+                 (declare (type u32 want-gpu))
+                 (cond
+                   ((and (= want-gpu 0) (= sys.ps1::*vk-raster* 1))
+                    (sys.ps1::ps1-vram-readback 0 0 1024 512 sys.ps1::+ps1-rb-disable+)
+                    (setq sys.ps1::*vk-raster* 0
+                          sys.ps1::*ps1-gpu-apart* 1)
+                    (sys.ps1::ps1-gpu-thread-start))
+                   ((and (= want-gpu 1) (= sys.ps1::*vk-raster* 0) (= (ps1-pass-gpu-avail) 1))
+                    (if (= *ps1-raster-opened* 1)
+                        (progn
+                          (sys.ps1::ps1-vram-own-reset)
+                          (sys.ps1::raster-upload 0 0 1024 512)
+                          (setq sys.ps1::*vk-raster* 1))
+                        (when (= (sys.ps1::ps1-raster-open) 0)
+                          (setq *ps1-raster-opened* 1)))
+                    (when (= sys.ps1::*vk-raster* 1)
+                      (setq sys.ps1::*ps1-gpu-apart* 0)
+                      (sys.ps1::ps1-gpu-thread-start))))))))))))
   nil)
 
 (defun machine-options-check ()
@@ -256,7 +303,7 @@
   (setq sys.ps1::*gpu-sh-dirty* 0)
   (sys.ps1::cards-note)
   (when (= sys.ps1::*vk-raster* 1)
-    (sys.ps1::ps1-vram-readback 0 0 1024 512))
+    (sys.ps1::ps1-vram-readback 0 0 1024 512 sys.ps1::+ps1-rb-save+))
   nil)
 
 (defun machine-before-load ()
@@ -281,6 +328,9 @@
     (sys.ps1::raster-upload 0 0 1024 512))
   (setq sys.ps1::*ps1-pass-prev-pixels* (gpu-pixels *gpu*)
         sys.ps1::*ps1-pass-prev-rb-bytes* sys.ps1::*ps1-vram-rb-bytes*
+        sys.ps1::*ps1-pass-prev-actual-rb* sys.ps1::*ps1-actual-rb-bytes*
+        *ps1-pass-switch-target* #xFFFFFFFF
+        *ps1-pass-switch-credit* 0
         sys.ps1::*ps1-gpu-apart* (if (= sys.ps1::*vk-raster* 1) 0 1)
         sys.ps1::*ps1-spu-apart* 1)
   (sys.ps1::ps1-units-start)
@@ -307,6 +357,7 @@
          ", pc " (hex (mips-pc *cpu*) 8))
     (exception-summary)
     (say-run-times virtual real-us *frames* *insns*)
+    (sys.ps1::ps1-readback-summary)
     (rec-say-summary)
     (ps1-rec-summary)
     (say 2 "run: regs " (hex (wrap 32 (aref (mips-gpr *cpu*) 2)) 8) " " (hex (wrap 32 (aref (mips-gpr *cpu*) 4)) 8)

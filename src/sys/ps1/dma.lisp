@@ -490,23 +490,47 @@
               *gpu-work-seen* w))))
   nil)
 
-;; the binary defines it again (show.lisp) to land GPU-owned VRAM before CPU reads or RMW transfers
-(declaim (notinline ps1-vram-readback))
-(defun ps1-vram-readback (x y w h)
+(defconstant +ps1-rb-other+       0)
+(defconstant +ps1-rb-gp0-80+      1)
+(defconstant +ps1-rb-gp0-a0-mask+ 2)
+(defconstant +ps1-rb-gp0-c0-pio+  3)
+(defconstant +ps1-rb-gp0-c0-dma+  4)
+(defconstant +ps1-rb-refuse-dst+  5)
+(defconstant +ps1-rb-refuse-tex+  6)
+(defconstant +ps1-rb-disable+     7)
+(defconstant +ps1-rb-overflow+    8)
+(defconstant +ps1-rb-show+        9)
+(defconstant +ps1-rb-hash+       10)
+(defconstant +ps1-rb-save+       11)
+(defconstant +ps1-rb-check+      12)
+(defconstant +ps1-rb-count+      13)
+
+;; the binary defines these again (show.lisp) to land GPU-owned VRAM or keep GP0(80h) copies on the card
+(declaim (notinline ps1-vram-readback ps1-rsx-copy-active-p))
+(defun ps1-vram-readback (x y w h &optional (reason +ps1-rb-other+))
   "ensure VRAM rectangle (X, Y, W, H) is CPU-readable before GP0(C0h)/GP0(80h)/masked-GP0(A0h); nothing without a presenter"
-  (declare (type u32 x y w h) (ignore x y w h))
+  (declare (type u32 x y w h reason) (ignore x y w h reason))
   nil)
 
+(defun ps1-rsx-copy-active-p (sx sy dx dy w h)
+  "1 when GP0(80h) MoveImage (SX,SY)->(DX,DY) WxH will execute directly on the RSX card (no CPU readback)"
+  (declare (type u32 sx sy dx dy w h) (ignore sx sy dx dy w h))
+  0)
+
 (declaim (type u32 *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*)
-         (type u64 *ps1-vram-rb-bytes* *ps1-pass-prev-pixels* *ps1-pass-prev-rb-bytes*))
+         (type u64 *ps1-vram-rb-bytes* *ps1-actual-rb-bytes*
+               *ps1-pass-prev-pixels* *ps1-pass-prev-rb-bytes* *ps1-pass-prev-actual-rb*))
 (defparameter *ps1-rd-x* 0)
 (defparameter *ps1-rd-y* 0)
 (defparameter *ps1-rd-w* 0)
 (defparameter *ps1-rd-h* 0)
 (defparameter *ps1-vram-rb-bytes* 0
   "cumulative guest VRAM readback bytes (GP0(C0h) StoreImage, GP0(80h) MoveImage, masked GP0(A0h))")
+(defparameter *ps1-actual-rb-bytes* 0
+  "cumulative actual host GPU readback bytes from PRESENT-RASTER-READ / RSXR-PR-READ-VRAM16")
 (defparameter *ps1-pass-prev-pixels* 0)
 (defparameter *ps1-pass-prev-rb-bytes* 0)
+(defparameter *ps1-pass-prev-actual-rb* 0)
 
 (defun ps1-gp0-write-direct (w)
   "GP0 command/data word executed directly on *GPU*: land GPU-owned VRAM before GP0(80h) copy
@@ -529,11 +553,12 @@
                     (hh (+ (logand (- (ldb (byte 16 16) w) 1) #x1FF) 1))
                     (gfx (gpu-gfx *gpu*)))
                (declare (type u32 w1 w2 sx sy dx dy ww hh))
-               (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (* (the u64 ww) (the u64 hh) 2)))
-               (ps1-vram-readback sx sy ww hh)
-               (when (= (gs mask-bit test) 1)
+               (when (= (ps1-rsx-copy-active-p sx sy dx dy ww hh) 0)
                  (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (* (the u64 ww) (the u64 hh) 2)))
-                 (ps1-vram-readback dx dy ww hh))))
+                 (ps1-vram-readback sx sy ww hh +ps1-rb-gp0-80+)
+                 (when (= (gs mask-bit test) 1)
+                   (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (* (the u64 ww) (the u64 hh) 2)))
+                   (ps1-vram-readback dx dy ww hh +ps1-rb-gp0-80+)))))
             ;; GP0(A0h) LoadImage (3rd word): when mask-bit test is on, land dest rect for STP check
             ((and (= op 5) (= cnt 2))
              (let ((gfx (gpu-gfx *gpu*)))
@@ -544,7 +569,7 @@
                         (hh (+ (logand (- (ldb (byte 16 16) w) 1) #x1FF) 1)))
                    (declare (type u32 w1 dx dy ww hh))
                    (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (* (the u64 ww) (the u64 hh) 2)))
-                   (ps1-vram-readback dx dy ww hh)))))
+                   (ps1-vram-readback dx dy ww hh +ps1-rb-gp0-a0-mask+)))))
             ;; GP0(C0h) StoreImage (3rd word): record download rect for ps1-gpu-read
             ((and (= op 6) (= cnt 2))
              (let* ((w1 (aref (gpu-fifo *gpu*) 1))
@@ -762,7 +787,7 @@
   (when (logbitp 27 (gpu-status *gpu*))
     (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* 4))
     (when (and (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
-      (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*)))
+      (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h* +ps1-rb-gp0-c0-pio+)))
   (gpu-read *gpu*))
 
 (defun dma-device-write (ch w)
@@ -1293,7 +1318,7 @@
     (when (logbitp 27 (gpu-status *gpu*))
       (setq *ps1-vram-rb-bytes* (+ *ps1-vram-rb-bytes* (ash (the u64 words) 2)))
       (when (and (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
-        (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))))
+        (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h* +ps1-rb-gp0-c0-dma+))))
   (let* ((p0 (logand addr #x1FFFFC))
          (bytes (ash words 2))
          (contig (if (and (< words #x80000)

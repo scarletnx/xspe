@@ -58,6 +58,18 @@ uint32_t CTIL_N(host_rsx_io_read32)(uint32_t off)
 	return 0;
 }
 
+void CTIL_N(host_rsx_io_read_u16_le)(uint32_t off, uint16_t *dst, uint32_t dst_off, uint32_t count)
+{
+	if (!rsx_ready || count == 0 || off < rsx_io_off ||
+	    (uint64_t)(off - rsx_io_off) + (uint64_t)count * 2u > rsx_io_len ||
+	    (uint64_t)dst_off + count > 524288u)
+		return;
+	const uint8_t *src = (const uint8_t *)(uintptr_t)(rsx_io_addr + (off - rsx_io_off));
+	uint16_t *out = dst + dst_off;
+	for (uint32_t i = 0; i < count; i++)
+		out[i] = (uint16_t)src[2u * i] | ((uint16_t)src[2u * i + 1u] << 8);
+}
+
 int32_t CTIL_N(host_rsx_submit)(uint32_t io_off, uint32_t count)
 {
 	if (!rsx_ready || io_off < rsx_io_off || count == 0 ||
@@ -96,6 +108,10 @@ void CTIL_N(host_rsx_vram_write32)(uint32_t off, uint32_t val) { (void)off; (voi
 uint32_t CTIL_N(host_rsx_vram_read32)(uint32_t off) { (void)off; return 0; }
 void CTIL_N(host_rsx_io_write32)(uint32_t off, uint32_t val) { (void)off; (void)val; }
 uint32_t CTIL_N(host_rsx_io_read32)(uint32_t off) { (void)off; return 0; }
+void CTIL_N(host_rsx_io_read_u16_le)(uint32_t off, uint16_t *dst, uint32_t dst_off, uint32_t count)
+{
+	(void)off; (void)dst; (void)dst_off; (void)count;
+}
 int32_t CTIL_N(host_rsx_submit)(uint32_t io_off, uint32_t count) { (void)io_off; (void)count; return -1; }
 int32_t CTIL_N(host_rsx_present)(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
 				 uint32_t w, uint32_t h)
