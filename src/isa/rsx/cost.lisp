@@ -693,6 +693,7 @@
            (sp (and spu-m (costm-props spu-m)))
            (rp (costm-props rsx-m))
            (rsx-mhz (getf rp :clock-mhz))
+           (ppu-cores (max 1 (* (or (getf pp :cores) 1) (or (getf pp :smt-threads) 2))))
            (ppu-launch (or (getf pp :dispatch-overhead-ns) 40))
            (spu-launch (or (getf sp :dispatch-overhead-ns) 1570))
            (rsx-launch (getf rp :fifo-submit-ns))
@@ -705,6 +706,8 @@
            (mfc-setup (or (getf sp :mfc-setup-ns) 75))
            (mfc-wait (or (getf sp :mfc-tag-wait-ns) 70))
            (mbox-ns (or (getf pp :spu-mbox-kick-ns) 785))
+           (spu-signal-ns (or (getf sp :spu-signal-ns) (getf pp :spu-signal-ns) 80))
+           (rsx-fifo-ns (or (getf pp :rsx-fifo-write-ns) 80))
            (xdr-eff-mbps (or (getf sp :xdr-effective-mbps) 11600))
            (rsx-xdr-read-mbps (getf rp :xdr-read-mbps))
            (rsx-dma-setup (getf rp :dma-setup-ns))
@@ -729,6 +732,7 @@
                       :ops '(:scalar :dispatch :copy :fill :clear :write-back :flip)
                       :memory :xdr
                       :local-capacity nil
+                      :cores ppu-cores
                       :pass-capable nil
                       :launch-cost ppu-launch
                       :base-cost 10
@@ -777,7 +781,7 @@
                 (list :xdr :gddr3 :launch rsx-dma-setup
                       :per-kib (mbps->ns/kib rsx-xdr-read-mbps) :domains '(:host :copy))
                 ;; SPU MFC DMA write-combining put to GDDR3 (~4 GB/s)
-                (list :ls :gddr3 :launch (+ 80 mfc-wait)
+                (list :ls :gddr3 :launch (+ rsx-fifo-ns mfc-wait)
                       :per-kib (mbps->ns/kib spu-gddr3-write-mbps) :domains '(:copy :vertex))
                 ;; Severe asymmetric PPU/SPU uncached GDDR3 readback penalty (7.63 MB/s silicon-measured!)
                 (list :gddr3 :xdr :launch (+ ppu-gddr3-read-setup rsx-fence-ns)
@@ -788,9 +792,10 @@
                             :tile-read nil :pixel-interlock nil)
                :barriers
                (list
-                (list :cell-mfc-fence :cost mfc-wait        :domains '(:copy :shader))
-                (list :cell-ppu-sync  :cost 30              :domains '(:host))
-                (list :cell-spu-mbox  :cost mbox-ns         :domains '(:host :shader :copy))
+                (list :cell-mfc-fence  :cost mfc-wait        :domains '(:copy :shader))
+                (list :cell-spu-signal :cost spu-signal-ns   :domains '(:shader :copy))
+                (list :cell-ppu-sync   :cost 30              :domains '(:host))
+                (list :cell-spu-mbox   :cost mbox-ns         :domains '(:host :shader :copy))
                 (list :rsx-inv-vertex :cost vtx-inv-ns      :domains '(:vertex))
                 (list :rsx-inv-tex-l2 :cost tex-inv-ns      :domains '(:texture))
                 (list :rsx-inv-zcull  :cost zcull-inv-ns    :domains '(:depth))

@@ -150,4 +150,52 @@
       (format t "scenario F (64 KiB GDDR3 output): stay-RSX=~D ns, NV0039->XDR=~D ns, PPU-read=~D ns~%"
               t-stay t-nv0039 t-ppu-rd))))
 
+;; 11. :cell passplan host registration, derived engine/memory/transfer facts & DAG placement
+(check ":cell registered in passplan hosts" (member :cell (passplan-hosts)))
+(check ":cell :ppu has 2 HW threads in :xdr"
+       (and (= (core::passplan-engine-cores :cell :ppu) 2)
+            (eq (core::passplan-engine-memory :cell :ppu) :xdr)
+            (null (core::passplan-engine-capacity :cell :ppu))))
+(check ":cell :spu has 6 cores and 256 KiB :ls"
+       (and (= (core::passplan-engine-cores :cell :spu) 6)
+            (eq (core::passplan-engine-memory :cell :spu) :ls)
+            (= (core::passplan-engine-capacity :cell :spu) 262144)
+            (= (core::passplan-engine-usable-capacity :cell :spu) 229376)
+            (= (core::passplan-engine-dma-chunk-bytes :cell :spu) 16384)))
+(check ":cell :rsx has 256 MiB :gddr3"
+       (and (eq (core::passplan-engine-memory :cell :rsx) :gddr3)
+            (= (core::passplan-engine-capacity :cell :rsx) 268435456)
+            (core::passplan-engine-pass-capable-p :cell :rsx)))
+(let ((cell-barriers (getf (core::passplan-host :cell) :barriers)))
+  (check ":cell-spu-mbox barrier derived from spu-mbox-kick-ns (785)"
+         (eql (getf (find :cell-spu-mbox cell-barriers :key (lambda (b) (getf b :name))) :cost) 785))
+  (check ":cell-spu-signal barrier derived from spu-signal-ns (80)"
+         (eql (getf (find :cell-spu-signal cell-barriers :key (lambda (b) (getf b :name))) :cost) 80)))
+(check ":cell :ls->:gddr3 launch uses rsx-fifo-write-ns + mfc-tag-wait-ns (150)"
+       (eql (getf (core::passplan-transfer-rule :cell :ls :gddr3) :launch) 150))
+(check ":cell :gddr3->:xdr 8 MB/s readback cliff >> :xdr->:ls DMA"
+       (> (core::passplan-transfer-cost :cell :gddr3 :xdr 65536)
+          (* 500 (core::passplan-transfer-cost :cell :xdr :ls 65536))))
+(let* ((cell-ops
+         (list
+           (core::gfx->pass-op :scalar :id 1 :src '(:in-buf) :dst '(:ppu-ctl)
+                                :items 16 :bytes 64 :label "tiny-ctl")
+           (core::gfx->pass-op :dispatch :id 2 :src '(:ppu-ctl) :dst '(:vtx-buf)
+                                :items 4096 :bytes 65536 :label "spu-simd")
+           (core::gfx->pass-op :clear :id 3 :targets '(:rt0) :items 65536 :bytes 262144 :label "rsx-clear")
+           (core::gfx->pass-op :draw :id 4 :targets '(:rt0) :vertex-buffers '(:vtx-buf)
+                                :items 65536 :bytes 65536 :label "rsx-draw")
+           (core::gfx->pass-op :flip :id 5 :src '(:rt0) :items 0 :bytes 0 :label "rsx-flip")))
+       (plan (core::passplan-solve :cell cell-ops
+                                   :initial-residency '((:in-buf . :xdr))
+                                   :final-residency '((:rt0 . :gddr3))))
+       (ver (core::passplan-verify cell-ops plan :host :cell)))
+  (check ":cell representative DAG verifies" (eq (car ver) :ok))
+  (check "tiny scalar in XDR placed on :ppu"
+         (eq (getf (find 1 (getf plan :placement) :key (lambda (p) (getf p :id))) :engine) :ppu))
+  (check "64 KiB dispatch placed on :spu"
+         (eq (getf (find 2 (getf plan :placement) :key (lambda (p) (getf p :id))) :engine) :spu))
+  (check "render pass placed on :rsx"
+         (eq (getf (find 4 (getf plan :placement) :key (lambda (p) (getf p :id))) :engine) :rsx)))
+
 (format t "rsx_cost: ok~%")
