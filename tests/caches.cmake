@@ -71,13 +71,15 @@ function(xspe_cc_build exe)
     endif()
     set(objs)
     foreach(src IN LISTS cc_SOURCES)
-        # the folder's name in the object's: a test's generated C and a resolute's file may share a stem
+        # the folder's name in the object's: a test's generated C and a resolute's file may share a stem. Where the
+        # folders' names are one too (<build>/tests/lower, tests/lower), its place in the list
         get_filename_component(sdir "${src}" DIRECTORY)
         get_filename_component(sdir "${sdir}" NAME)
         get_filename_component(stem "${src}" NAME_WE)
         set(obj "${objdir}/${sdir}_${stem}.o")
         if(obj IN_LIST objs)
-            message(FATAL_ERROR "xspe_cc_build(${exe}): two sources make ${obj}, ${src} the second (SOURCES: ${cc_SOURCES})")
+            list(LENGTH objs n)
+            set(obj "${objdir}/${sdir}_${stem}.${n}.o")
         endif()
         execute_process(COMMAND ${CC_LAUNCHER} ${CC} ${flags} -c "${src}" -o "${obj}"
             OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)

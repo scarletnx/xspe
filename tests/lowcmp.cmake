@@ -46,11 +46,8 @@ foreach(f ${INPUT})
 endforeach()
 # ctil's run cache (cmake/ctilcache.cmake), which tests/CMakeLists.txt gives the test as -DRUN_CACHE and
 # -DRUN_CACHE_MAX (xspe_lowcmp_cache): a run that read the same files again takes the C it wrote (the same
-# bytes), and the plan searches it did are not run again
-set(ctil_cache_args)
-if(RUN_CACHE AND NOT RUN_CACHE STREQUAL "OFF")
-    set(ctil_cache_args --cache ${RUN_CACHE} --cache-max ${RUN_CACHE_MAX})
-endif()
+# bytes), and the plan searches it did are not run again. And xspe_cc_build, the compile through -DCC_LAUNCHER
+include(${CMAKE_CURRENT_LIST_DIR}/caches.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/rsp.cmake)
 
 # The headers given go before the generated C and the extra C only, each through a file that
@@ -114,7 +111,8 @@ function(lowcmp_compile_run stem c_file out_var err_var)
         foreach(s ${sources})
             math(EXPR oi "${oi} + 1")
             set(obj ${OUT}/${stem}-k${oi}.o)
-            execute_process(COMMAND ${KIT_CC} ${base_cflags} -fexec-charset=IBM1047 -DCTIL_KIT_EBCDIC=1 -c ${s} -o ${obj}
+            execute_process(COMMAND ${CC_LAUNCHER} ${KIT_CC} ${base_cflags} -fexec-charset=IBM1047 -DCTIL_KIT_EBCDIC=1
+                    -c ${s} -o ${obj}
                 OUTPUT_VARIABLE s_out ERROR_VARIABLE s_err RESULT_VARIABLE rc)
             string(APPEND out "${s_out}")
             string(APPEND err "${s_err}")
@@ -127,7 +125,7 @@ function(lowcmp_compile_run stem c_file out_var err_var)
             foreach(s ${host_src})
                 math(EXPR oi "${oi} + 1")
                 set(obj ${OUT}/${stem}-h${oi}.o)
-                execute_process(COMMAND ${CC} ${base_cflags} -DCTIL_KIT_EBCDIC=1 -c ${s} -o ${obj}
+                execute_process(COMMAND ${CC_LAUNCHER} ${CC} ${base_cflags} -DCTIL_KIT_EBCDIC=1 -c ${s} -o ${obj}
                     OUTPUT_VARIABLE s_out ERROR_VARIABLE s_err RESULT_VARIABLE rc)
                 string(APPEND out "${s_out}")
                 string(APPEND err "${s_err}")
@@ -143,7 +141,17 @@ function(lowcmp_compile_run stem c_file out_var err_var)
             string(APPEND out "${s_out}")
             string(APPEND err "${s_err}")
         endif()
+    elseif(NOT hflag)
+        # the resolute's files are the same for nearly every test and take about two seconds to compile, more than
+        # most tests' own C: each source alone, so that the launcher keeps it
+        set(media_cflags ${MEDIA})
+        list(FILTER media_cflags INCLUDE REGEX "^-[DI]")
+        xspe_cc_build(${OUT}/${stem}${host_exe} FLAGS ${base_cflags} ${media_cflags} SOURCES ${sources} ${host_src}
+            LINK ${MEDIA} ${host_libs})
+        file(REMOVE_RECURSE ${OUT}/${stem}${host_exe}.o.d)
+        set(rc 0)
     else()
+        # one command, past the launcher: a kept compile would say the headers (-H) of the tree that ran it
         execute_process(COMMAND ${CC} ${base_cflags} ${sources} ${host_src} ${MEDIA} ${host_libs}
                 -o ${OUT}/${stem}${host_exe}
             OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
