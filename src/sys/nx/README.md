@@ -180,7 +180,11 @@ an Icosa in production (RESERVED_ODM4 204h).
 
     build-nxlle/kit.nx.a57.lle --headless --shot --deterministic --frames 180 hekate.bin --sd sd.img
 
-The TSEC's Falcon is not described (its ISA, and the
+The TSEC and the media engines (VIC, NVJPG, NVDEC, NVENC) share one
+Falcon host interface (src/dev/soc/tegra/falcon.lisp): its DMA moves the
+microcode into the engine's IMEM and DMEM, the media engines' through the
+MC's SMMU. Their Falcons run nothing: STARTCPU halts them at once, said
+once for each. The TSEC's Falcon is not described (its ISA, and the
 signed firmware it runs): STARTCPU halts it at once. **Open issue: the
 TSEC as HLE.** For now, with `--keys FILE` (a keys file, `name = hex`, as
 Lockpick_RCM writes one; it stays outside the tree) holding `tsec_key`

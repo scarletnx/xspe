@@ -147,9 +147,9 @@
            (list (aref (a64-x c0) 2) (aref (a64-x c0) 3) (aref (a64-x c0) 4))
            (list #x83 #x204 (first *test-sbk*)))
     (check "TSEC Falcon IMEM DMA transferred 256 bytes from DRAM"
-           (list (aref (ttsec-imem *tsec*) 0)
-                 (aref (ttsec-imem *tsec*) 3)
-                 (aref (ttsec-imem *tsec*) 252))
+           (list (aref (tfalcon-imem *tsec*) 0)
+                 (aref (tfalcon-imem *tsec*) 3)
+                 (aref (tfalcon-imem *tsec*) 252))
            '(#x00 #xF0 #x3F))
     (check "TSEC STARTCPU halted with MAILBOX1=B0B0B0B0 and W1C IRQSTAT"
            (list (aref (a64-x c0) 5) (aref (a64-x c0) 6) (aref (a64-x c0) 7)

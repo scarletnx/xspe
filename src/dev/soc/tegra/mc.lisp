@@ -180,6 +180,11 @@
   (cond ((= client-reg #x240) 1)                  ; display0a
         ((= client-reg #x270) (if write-p 59 29)) ; PPCS read=29 write=59
         ((= client-reg #xA94) (if write-p 100 96)) ; SDMMC1A read=96 write=100
+        ;; the media engines ([LINUXFALCON] tegra210.c)
+        ((= client-reg #x264) (if write-p #x2B #x1C)) ; NVENC
+        ((= client-reg #x284) (if write-p #x6D #x6C)) ; VIC
+        ((= client-reg #xAB4) (if write-p #x79 #x78)) ; NVDEC
+        ((= client-reg #xAC0) (if write-p #x7F #x7E)) ; NVJPG
         (t (logand client-reg #xFF))))
 
 (defun tmc-perm-ok (e dir)

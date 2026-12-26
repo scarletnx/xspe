@@ -8797,6 +8797,18 @@ code is never translated or copied. Cite the file and the commit.
   of INCR_SYNCPT has a name in this tree, nor in drivers/gpu/drm/tegra
   dc.h or dc.c. Used by src/sys/nx/soc.
 
+- **[LINUXFALCON]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-26
+  for facts only: drivers/gpu/drm/tegra/falcon.h (SHA-256
+  b35b054f43a2ba7c4bf11baa4577665b0b9006a44c4a1228bf20225b7873a6d5) and
+  falcon.c (e5c63dc10ad360e9659e03325857322b49f40564e7530eeeb221048c084042e3):
+  the Falcon's host registers and the order VIC's driver uses them in, a
+  copy of 256 bytes for each DMATRFCMD; drivers/memory/tegra/tegra210.c
+  (a4218704578578fc53e9db1efb74955b73362d196cc0aa3543ce358e8d95af5d):
+  the SMMU's ASID registers of VIC (284h), NVENC (264h), NVDEC (AB4h),
+  NVJPG (AC0h) and TSEC (294h), and the MC's client ids of their reads and
+  writes. Used by src/dev/soc/tegra (falcon.lisp, tsec.lisp, mc.lisp) and
+  src/sys/nx/soc.
+
 - **[LINUXFUSE]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-07
   for facts only: drivers/soc/tegra/fuse/tegra-apbmisc.c (SHA-256
   a9426887868b5667e32cb857e513f702f26cf1cbf5088febb422deeb47ff7de7):
