@@ -4230,6 +4230,7 @@
             ((and (< f1 256) (aot-cbc-writes-reg-p w f1))
              (setf (aref *aot-sp-off* f1) 0)
              (aot-base-kill f1))))))
+    (dotimes (s max-slot) (setf (aref *aot-sp-slot* s) 0))
     changed))
 
 (defun aot-kill-dead-frame-stores ()
@@ -4264,7 +4265,8 @@
                                   (setq changed 1))
                                 (setf (aref *aot-sp-slot* s) 0))))
                    (loop for s from lo-s below (min uo max-st)
-                         do (when (> (+ s (ash 1 (aref *aot-m2r-st* s))) uo)
+                         do (when (and (/= (aref *aot-sp-slot* s) 0)
+                                       (> (+ s (ash 1 (aref *aot-m2r-st* s))) uo))
                               (setf (aref *aot-sp-slot* s) 0)))
                    (when (>= uo max-st) (setq max-st (+ uo 1)))
                    (setf (aref *aot-sp-slot* uo) (+ i 1)
@@ -4284,6 +4286,7 @@
                  (and (= op #x1C) (= f1 255)))
              (dotimes (s max-st) (setf (aref *aot-sp-slot* s) 0))
              (setq max-st 0))))))
+    (dotimes (s max-st) (setf (aref *aot-sp-slot* s) 0))
     changed))
 
 (defun aot-m2r-addr-escapes-p (lo n q f1 max-off lim-esc)
