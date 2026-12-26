@@ -114,5 +114,7 @@ PAL: rendering on, two frames are 2 x 531960 master clocks, no dot skipped: ok
 PAL: frame counter, no flag at 33251: ok
 PAL: frame counter, the flag at 33252: ok
 PAL: PPUMASK's bit 5 is the 2C07's green, kept as the screen's bit 1: ok
+128-byte CHR read mirror: ok
+128-byte CHR write mirror: ok
 0 wrong
 [exit 0]

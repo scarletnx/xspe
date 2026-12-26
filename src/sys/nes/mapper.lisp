@@ -932,6 +932,13 @@
 
 ;;; ---- PPU pattern table & nametable wiring -------------------------------------------------------------
 
+(defun chr-address (base a)
+  "Mirror the entire byte address when a 1 KiB window extends past CHR."
+  (declare (type u32 base) (type u16 a))
+  (let ((off (+ base (logand a #x3FF))))
+    (declare (type u32 off))
+    (+ +chr+ (if (< off *chr-size*) off (mod off *chr-size*)))))
+
 (defun chr-read (a)
   "the pattern tables' byte at the PPU's A ($0000-$1FFF)"
   (declare (type u16 a))
@@ -948,18 +955,18 @@
               (declare (type u32 bank))
               (mem-read 8 (+ +chr+ (mod (+ (* bank 4096) (logand a #xFFF)) *chr-size*)))))
            ((logbitp 5 *ppu-ctrl*)
-            (mem-read 8 (+ +chr+ (aref *mmc5-chr-bg-map* (ash a -10)) (logand a #x3FF))))
-           (t (mem-read 8 (+ +chr+ (aref *chr-map* (ash a -10)) (logand a #x3FF))))))
+            (mem-read 8 (chr-address (aref *mmc5-chr-bg-map* (ash a -10)) a)))
+           (t (mem-read 8 (chr-address (aref *chr-map* (ash a -10)) a)))))
         ((= *mmc5-spr-fetch* 1)
-         (mem-read 8 (+ +chr+ (aref *chr-map* (ash a -10)) (logand a #x3FF))))
+         (mem-read 8 (chr-address (aref *chr-map* (ash a -10)) a)))
         ((and (= *mmc5-last-chr* 1) (logbitp 5 *ppu-ctrl*))
-         (mem-read 8 (+ +chr+ (aref *mmc5-chr-bg-map* (ash a -10)) (logand a #x3FF))))
-        (t (mem-read 8 (+ +chr+ (aref *chr-map* (ash a -10)) (logand a #x3FF)))))
-      (mem-read 8 (+ +chr+ (aref *chr-map* (ash a -10)) (logand a #x3FF)))))
+         (mem-read 8 (chr-address (aref *mmc5-chr-bg-map* (ash a -10)) a)))
+        (t (mem-read 8 (chr-address (aref *chr-map* (ash a -10)) a))))
+      (mem-read 8 (chr-address (aref *chr-map* (ash a -10)) a))))
 
 (defun chr-write (a v)
   (declare (type u16 a) (type u8 v))
-  (when (= *chr-ram* 1) (mem-write 8 (+ +chr+ (aref *chr-map* (ash a -10)) (logand a #x3FF)) v))
+  (when (= *chr-ram* 1) (mem-write 8 (chr-address (aref *chr-map* (ash a -10)) a) v))
   nil)
 
 (defun nametable-offset (a)
