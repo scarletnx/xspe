@@ -383,6 +383,7 @@
                          do (unless (or (devreg-read-changes-p device at) (devreg-moves-p device at))
                               (push n readable)
                               (push (list n (unit-read-form device at)) all-forms))))
+          (setq readable (intersection readable (mapcar #'first (rest (first (unit-words name))))))
           (loop for ((from device) (next)) on places
                 do (loop for at from 0 below (getf (cdr (device-entry device)) :size) by 4
                          for n from from

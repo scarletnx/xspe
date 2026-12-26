@@ -73,3 +73,36 @@
   (show "the first one's window is 16 bytes: its control" (port-read p 0))
   (wide-port-registers-reset w)
   (show "reset" (wide-port-read w 0) (wide-port-read w 8) (wide-port-read w #x10)))
+
+;;; direct unit tests for devreg-write-noop-p, devreg-latch, devreg-cond-store, devreg-guarded-clear-set
+(format t "write-noop: ~S ~S ~S~%"
+        (devreg-write-noop-p 'box #x1C) (devreg-write-noop-p 'box #x18) (devreg-write-noop-p 'box #x04))
+
+(defdevice ops-dev :size #x40)
+(defdevreg ops-dev ro-noop #x00 :access :ro)
+(defdevreg ops-dev ro-act #x04 :access :ro :fields ((trig 0 1 :act ((push :trig *said*)))))
+(defdevreg ops-dev sem #x08 :slot t :read-acts t
+  :read (let ((was (devreg ops-dev sem))) (setf (devreg ops-dev sem) 1) was)
+  :write ((setf (devreg ops-dev sem) 0)))
+(defdevreg ops-dev status #x0C :fields ((busy 0 1 :ro)))
+(defdevreg ops-dev start #x10 :access :ro :slot t
+  :write ((when (= 0 (devfield ops-dev status busy)) (setf (devreg ops-dev start) (logand v #xFFFFFC)))
+          (set-devfield ops-dev status busy 1)))
+(defdevreg ops-dev gcs-ok #x14
+  :fields ((a 0 1 :clear-set 0 :keep) (b 1 1 :clear-set 2 :keep) (sig 4 1 :act ((push :sig *said*))))
+  :write ((when (logbitp 6 v) (push :g *said*))))
+(defdevreg ops-dev gcs-nil #x18 :fields ((a 0 1 :clear-set 0 :keep) (plain 2 1)))
+(defdevreg ops-dev gcs-w0c #x1C :fields ((a 0 1 :clear-set 0 :keep) (w0c 2 1 :w0c)))
+(defdevreg ops-dev gcs-oob #x20 :fields ((a 0 1 :clear-set 0 :keep))
+  :write ((when (logbitp 32 v) (push :oob *said*))))
+(define-device-access ops-dev)
+
+(let ((*print-pretty* nil))
+  (format t "ops write-noop: ~S ~S~%" (devreg-write-noop-p 'ops-dev #x00) (devreg-write-noop-p 'ops-dev #x04))
+  (format t "ops latch: ~S ~S~%" (devreg-latch 'ops-dev #x08) (devreg-latch 'box #x3C))
+  (format t "ops cond-store: ~S ~S~%" (devreg-cond-store 'ops-dev #x10) (devreg-cond-store 'ops-dev #x0C))
+  (format t "ops guarded-cs: ok ~S nil ~S w0c ~S oob ~S~%"
+          (devreg-guarded-clear-set 'ops-dev #x14)
+          (devreg-guarded-clear-set 'ops-dev #x18)
+          (devreg-guarded-clear-set 'ops-dev #x1C)
+          (devreg-guarded-clear-set 'ops-dev #x20)))

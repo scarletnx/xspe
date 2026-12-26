@@ -48,4 +48,9 @@ the control of each: F1 FF1
 the derived one, by the first one's body: 7 B 77
 the first one's window is 16 bytes: its control: 1
 reset: 0 0 77
+write-noop: T NIL NIL
+ops write-noop: T NIL
+ops latch: (*OPS-DEV-SEM* 1 0) NIL
+ops cond-store: (*OPS-DEV-START* 16777212 *OPS-DEV-STATUS* 12 0) NIL
+ops guarded-cs: ok (*OPS-DEV-GCS-OK* 80 ((0 2 0))) nil NIL w0c NIL oob NIL
 [exit 0]

@@ -60,3 +60,31 @@
   :isa toy :cpu *toy* :step toy-step :code (+toy-code+ #x100 :read) :memory (((+ +toy-code+ #x1000) #x200 :read))
   :registers ((twins-read twins-write) (0 twin)) :ran *toy-ran* :pages (#x10000 #x80000) :lost (setq *toy-lost* 1))
 (dolist (w (unit-words 'twins)) (format t "words: ~S~%" w))
+
+;; unit-register-ops: :noop, :latch, :cond-store, :guarded-cs, plus alias-filtered readable check
+(defdevice rops :size #x20)
+(defdevreg rops ro-noop #x00 :access :ro)
+(defdevreg rops sem #x04 :slot t :read-acts t
+  :read (let ((was (devreg rops sem))) (setf (devreg rops sem) 1) was)
+  :write ((setf (devreg rops sem) 0)))
+(defdevreg rops status #x08 :fields ((busy 0 1 :ro)))
+(defdevreg rops start #x0C :access :ro :slot t
+  :write ((when (= 0 (devfield rops status busy)) (setf (devreg rops start) (logand v #xFFFFFC)))
+          (set-devfield rops status busy 1)))
+(defdevreg rops ctrl #x10 :fields ((a 0 1 :clear-set 0 :keep) (sig 2 1 :act ((push :sig *said*)))))
+;; alias-status shares storage with plain-rw: unit-words omits alias-status, so alias-start must not become :cond-store
+(defvar *rops-shared* 0)
+(defdevreg rops plain-rw #x14 :var *rops-shared*)
+(defdevreg rops alias-status #x18 :place *rops-shared* :fields ((busy 0 1 :ro)))
+(defdevreg rops alias-start #x1C :access :ro :slot t
+  :write ((when (= 0 (devfield rops alias-status busy)) (setf (devreg rops alias-start) (logand v #xFFFFFC)))
+          (set-devfield rops alias-status busy 1)))
+(define-device-access rops)
+(defun rops-read (n) (rops-read n))
+(defun rops-write (n v) (rops-write n v))
+(defunit regops-unit
+  :isa toy :cpu *toy* :step toy-step :code (+toy-code+ #x100 :read) :memory (((+ +toy-code+ #x1000) #x200 :read))
+  :registers ((rops-read rops-write) (0 rops)) :ran *toy-ran* :pages (#x10000 #x80000) :lost (setq *toy-lost* 1))
+(let ((*print-pretty* nil))
+  (format t "toy reg-ops: ~S~%" (unit-register-ops 'toy))
+  (format t "regops-unit: ~S~%" (unit-register-ops 'regops-unit)))

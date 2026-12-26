@@ -622,10 +622,11 @@ a function's macros may be expanded when it is first called)"
                              (equal (reg-read-form device r2 nil) (devreg-place device n2)))
                     (list place1 (third (third (third w1))) (devreg-place device n2) (getf r2 :offset) (second fld)))))))))))
 
-  (defun devreg-write-guard-bit (form)
-    "when FORM is (when TEST ...), where TEST requires a bit of V to be 1, that bit's number; else nil"
+  (defun devreg-write-guard-bit (form width)
+    "when FORM is (when TEST ...), where TEST requires a bit of V in 0..WIDTH-1 to be 1, that bit's number; else nil"
     (labels ((bit-of (x)
                (cond ((and (consp x) (eq (car x) 'logbitp) (= (length x) 3) (integerp (second x))
+                           (<= 0 (second x)) (< (second x) width)
                            (symbolp (third x)) (string= (symbol-name (third x)) "V"))
                       (second x))
                      ((and (consp x) (eq (car x) 'and))
@@ -640,10 +641,11 @@ a function's macros may be expanded when it is first called)"
                  (reg-slot-p r) (not (getf r :moves)) (not (getf r :read-acts))
                  (eq (getf r :access) :rw) (null (getf r :read)) (null (getf r :ones)) (null (getf r :keep))
                  (getf r :fields)
+                 (notany (lambda (f) (member (fourth f) '(nil :w0c))) (getf r :fields))
                  (equal (reg-read-form device r nil) (devreg-place device (getf r :name))))
         (let ((exit-mask 0) (ok t))
           (dolist (wf (getf r :write))
-            (let ((b (devreg-write-guard-bit wf)))
+            (let ((b (devreg-write-guard-bit wf (getf r :width))))
               (if b (setq exit-mask (logior exit-mask (ash 1 b))) (setq ok nil))))
           (when ok
             (dolist (f (getf r :fields))

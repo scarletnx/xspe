@@ -195,40 +195,43 @@
             (push (list* insn names offset (mapcar (lambda (w) (if (eq (car w) :nothing) (list nil nil nil 0 (mapcar (constantly 255) names) 0) (spu-steps (spu-steps-code w) names))) ways)) out))))))
 
   (defun spu-table-writes-match-p (isa insn core0 vte-slot vd-reg vt-reg)
-    "verify declaratively that INSN's SPU-GUEST-WRITES across all e=0..15 and de=0..7 match CORE0 with VT rotated by
-     2*(e&7) bytes and VD pre/post-rotated by 2*de bytes"
+    "verify declaratively that INSN's SPU-GUEST-WRITES across all e=0..15 and vs=0..31 match CORE0 with VT rotated by
+     2*(e&7) bytes and VD pre/post-rotated by 2*(vs&7) bytes"
     (let* ((vd-expr0 (cdr (assoc vd-reg core0 :test #'equal)))
            (non-vd0 (remove vd-reg core0 :key #'car :test #'equal))
            (src0 `(wrap 16 (ash (:reg ,vt-reg) -112))))
       (and vd-expr0
-           ;; verify non-vd writes (steps and narrow outputs) depend on VT only through lane (e & 7)
+           ;; verify all core writes (vd-reg, steps, and narrow outputs) depend on VT only through lane (e & 7)
            (loop for e below 16 always
                  (let* ((w (isa-encode isa (insn-name insn) :vd 1 :vs 0 :vt 2 :e e))
                         (ws (remove vte-slot (spu-guest-writes isa w) :key #'car :test #'equal))
                         (sh (* -16 (- 7 (logand e 7))))
                         (src-e (if (= sh 0) `(wrap 16 (:reg ,vt-reg)) `(wrap 16 (ash (:reg ,vt-reg) ,sh))))
                         (src-e2 `(lane-le 16 (:reg ,vt-reg) (- 7 (wrap 3 ,e))))
-                        (norm (subst src0 src-e2 (subst src0 src-e (remove vd-reg ws :key #'car :test #'equal) :test #'equal) :test #'equal)))
-                   (equal norm non-vd0)))
-           ;; verify VD write at each de=0..7 equals rotating VD left by 2*de bytes, applying de=0 write, and rotating right
-           (loop for de below 8 always
-                 (let* ((w (isa-encode isa (insn-name insn) :vd 1 :vs de :vt 2 :e 0))
-                        (ws (spu-guest-writes isa w))
-                        (vd-de (cdr (assoc vd-reg ws :test #'equal))))
-                   (flet ((abs-vals (x)
-                            (let ((y (subst '(:reg vd) `(:reg ,vd-reg) x :test #'equal)))
-                              ;; replace (:step K) references with symbolic (:reg sK) so prove-same treats the table result identically
-                              (labels ((rep (z)
-                                         (cond ((atom z) z)
-                                               ((and (eq (car z) :reg) (consp (second z)) (eq (car (second z)) :step))
-                                                `(:reg ,(intern (format nil "S~D" (second (second z))) :rec)))
-                                               (t (cons (rep (car z)) (rep (cdr z)))))))
-                                (rep y)))))
-                     (let* ((lhs (abs-vals vd-de))
-                            (rhs0 (abs-vals vd-expr0))
-                            (rot-in (if (= de 0) '(:reg vd) `(rotl 128 (:reg vd) ,(* 16 de))))
-                            (rhs (if (= de 0) rhs0 `(rotl 128 ,(subst rot-in '(:reg vd) rhs0 :test #'equal) ,(* 16 (- 8 de))))))
-                       (eq :proved (car (prove-same lhs rhs :reg-width 128))))))))))
+                        (norm (subst src0 src-e2 (subst src0 src-e ws :test #'equal) :test #'equal)))
+                   (equal norm core0)))
+           ;; verify VD write at each 5-bit vs=0..31 equals rotating VD left by 2*de bytes (de = vs & 7),
+           ;; applying vs=0 write, and rotating right, and that non-VD core writes are invariant across vs=0..31
+           (loop for vs below 32 always
+                 (let* ((de (logand vs 7))
+                        (w (isa-encode isa (insn-name insn) :vd 1 :vs vs :vt 2 :e 0))
+                        (ws (remove vte-slot (spu-guest-writes isa w) :key #'car :test #'equal))
+                        (vd-vs (cdr (assoc vd-reg ws :test #'equal))))
+                   (and (equal (remove vd-reg ws :key #'car :test #'equal) non-vd0)
+                        (flet ((abs-vals (x)
+                                 (let ((y (subst '(:reg vd) `(:reg ,vd-reg) x :test #'equal)))
+                                   ;; replace (:step K) references with symbolic (:reg sK) so prove-same treats the table result identically
+                                   (labels ((rep (z)
+                                              (cond ((atom z) z)
+                                                    ((and (eq (car z) :reg) (consp (second z)) (eq (car (second z)) :step))
+                                                     `(:reg ,(intern (format nil "S~D" (second (second z))) :rec)))
+                                                    (t (cons (rep (car z)) (rep (cdr z)))))))
+                                     (rep y)))))
+                          (let* ((lhs (abs-vals vd-vs))
+                                 (rhs0 (abs-vals vd-expr0))
+                                 (rot-in (if (= de 0) '(:reg vd) `(rotl 128 (:reg vd) ,(* 16 de))))
+                                 (rhs (if (= de 0) rhs0 `(rotl 128 ,(subst rot-in '(:reg vd) rhs0 :test #'equal) ,(* 16 (- 8 de))))))
+                            (eq :proved (car (prove-same lhs rhs :reg-width 128)))))))))))
 
   (defun spu-table-step-forms (isa)
     "((insn vte-slot vte-forms core-names core-step) ...): instructions of ISA whose SPU-GUEST-WRITES read a static table
