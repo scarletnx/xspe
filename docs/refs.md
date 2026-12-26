@@ -153,7 +153,6 @@
 * [macOS / Darwin host resolutes](#macos--darwin-host-resolutes)
   * [QEMU Machine Families (src/sys/virt, arm, ppc, mips, sparc, pc, alpha, hppa, sh, avr, m68k, mblaze, nios2, rx, tricore, cris, lm32)](#qemu-machine-families-srcsysvirt-arm-ppc-mips-sparc-pc-alpha-hppa-sh-avr-m68k-mblaze-nios2-rx-tricore-cris-lm32)
   * [OpenSIMH peripheral references (`src/dev/`, `src/sys/pdp11/`, `src/sys/vax/`, `src/sys/s390/`, `src/sys/cyber/`)](#opensimh-peripheral-references-srcdev-srcsyspdp11-srcsysvax-srcsyss390-srcsyscyber)
-
   * [Mattel Intellivision (src/isa/cp1610, src/sys/intv)](#mattel-intellivision-srcisacp1610-srcsysintv)
   * [Mattel HyperScan / Sunplus SPG290 (src/sys/hyperscan, src/dev/soc/spg290)](#mattel-hyperscan--sunplus-spg290-srcsyshyperscan-srcdevsocspg290)
   * [Philips CD-i, Apple Bandai Pippin, and NeXTcube (src/sys/cdi, src/sys/pippin, src/sys/next)](#philips-cd-i-apple-bandai-pippin-and-nextcube-srcsyscdi-srcsyspippin-srcsysnext)
