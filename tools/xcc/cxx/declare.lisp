@@ -1010,11 +1010,14 @@
          (old (scope-first *scope* sym tag))
          (is-fn (or (= k +e-func+) (= k +e-ftmpl+))))
     (declare (type (unsigned-byte 32) sym k tag old))
-    ;; skip duplicate import of the exact same entity in the chain
+    ;; skip duplicate import, and [namespace.udecl]/13: derived class member hides base member with same signature
     (let ((cur old))
       (declare (type (unsigned-byte 32) cur))
       (loop while (/= cur 0)
-            do (when (= (resolve-using cur) target) (return-from import-name nil))
+            do (when (or (= (resolve-using cur) target)
+                         (and (at-class) (= k +e-func+) (= (ek cur) +e-func+)
+                              (same-signature (etype cur) (etype target))))
+                 (return-from import-name nil))
                (setq cur (aref *en-next* cur))))
     (let ((old-fn (and (/= old 0)
                        (let ((ok (ek (resolve-using old))))
@@ -2039,7 +2042,10 @@
               ;; an unconstrained overload after a satisfied constrained one is shadowed
               (return-from declare-function 0))
              (t (when (and (= member 1) (not qualified)) (fail-name +r-redefinition+ n sym))
-                (when (and (= static 1) (not (eflag f +ef-static+))) (fail-name +r-conflict+ n sym)))))
+                (when (and (= static 1) (not (eflag f +ef-static+))) (fail-name +r-conflict+ n sym))
+                ;; [class.friend]/7: namespace redeclaration makes a previously hidden friend visible to ordinary lookup
+                (when (and (= member 0) (= *cur-class* 0) (eflag f +ef-friend+))
+                  (setf (aref *en-flags* f) (logandc2 (aref *en-flags* f) +ef-friend+))))))
           (qualified (fail-name +r-no-member+ n sym))
           (t (setq f (new-entity +e-func+ sym ty n))
              (when (and (= sym (main-sym)) (= s +global2+)) (check-main ty flags n))
@@ -2061,8 +2067,8 @@
           (when (/= *last-nxq* 0)
             (setf (aref *nxq-fn* (- *last-nxq* 1)) f)
             (setq *last-nxq* 0))
-          (when (/= (logand flags (logior +ds-inline+ +ds-constexpr+)) 0) (set-eflag f +ef-inline+))
-          (when (/= (logand flags +ds-constexpr+) 0) (set-eflag f +ef-constexpr+))
+          (when (/= (logand flags (logior +ds-inline+ +ds-constexpr+ +ds-consteval+)) 0) (set-eflag f +ef-inline+))
+          (when (/= (logand flags (logior +ds-constexpr+ +ds-consteval+)) 0) (set-eflag f +ef-constexpr+))
           (merge-defaults f params n))))
     (if (= f 0) 1 f)))
 

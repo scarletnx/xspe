@@ -33,9 +33,21 @@
   +x-this+
   (+x-bswap+ "A: byte width (2, 4, 8); child 0: integer value to byte-swap")
   (+x-bitop+ "A: (bits << 4) | kind (0=clz, 1=ctz, 2=popcount, 3=ffs); child 0: value, optional child 1: zero-default")
+  (+x-builtin+ "A: +BI-...+ kind; children: evaluated call arguments")
+  (+x-new+ "A: flags (bit 0: placement, bit 1: array); B: allocated type; children: [placement-ptr?, init-expr?]")
+  (+x-delete+ "A: flags (bit 0: array); child 0: pointer expression")
+  (+x-throw+ "throw expression: 0 children for rethrow, 1 child for thrown value")
   (+x-const-eval+ "__builtin_is_constant_evaluated(): 1 during constant evaluation, 0 at runtime")
   (+x-depval+ "a value-dependent expression in a template body")
   (+x-unlowered+ "checked construct not lowered by toir.lisp; A: +UL-...+ reason"))
+(def-enum-consts 1
+  +bi-memcpy+ +bi-memmove+ +bi-memset+ +bi-memchr+ +bi-memcmp+
+  +bi-strlen+ +bi-strcmp+ +bi-strchr+ +bi-strrchr+ +bi-strstr+ +bi-strpbrk+
+  +bi-op-new+ +bi-op-delete+
+  +bi-unreachable+ +bi-trap+ +bi-abort+
+  +bi-labs+ +bi-llabs+ +bi-fabsf+ +bi-fabs+
+  +bi-isnan+ +bi-isinf+ +bi-isfinite+ +bi-signbit+
+  +bi-add-ovf+ +bi-sub-ovf+ +bi-mul-ovf+)
 (def-enum-consts 1 +ul-builtin+ +ul-goto+ +ul-try+ +ul-spaceship+ +ul-delete+ +ul-throw+
                  +ul-dynamic-cast+ +ul-asm+)
 ;; statements
@@ -46,7 +58,9 @@
   (+x-for+ "the init, condition, step and body; a missing one is +X-EMPTY+")
   +x-switch+
   (+x-case+ "the value in *X-VAL*; the statement")
-  +x-default+ +x-break+ +x-continue+ +x-return+ +x-empty+)
+  +x-default+ +x-break+ +x-continue+ +x-return+ +x-empty+
+  (+x-try+ "child 0: try body; children 1..N-1: +X-CATCH+ handlers")
+  (+x-catch+ "A: catch variable entity (0 for catch(...)); B: catch type (0 for catch(...)); child 0: handler body"))
 
 (def-enum-consts 1
   (+cv-int+ "an integral conversion or promotion")
@@ -109,7 +123,9 @@
         (declare (type (unsigned-byte 32) x n))
         (setq *nx* x)
         (setf (aref *x-op* x) op (aref *x-ty* x) ty (aref *x-cat* x) cat (aref *x-a* x) a
-              (aref *x-b* x) 0 (aref *x-n* x) n (aref *x-node* x) *cur-node* (aref *x-val* x) 0)
+              (aref *x-b* x) 0 (aref *x-n* x) n
+              (aref *x-node* x) (if (and (/= *cur-node* 0) (< *cur-node* *nnodes*)) (t0 *cur-node*) 0)
+              (aref *x-val* x) 0)
         (setf (aref *x-first* x) (lp-take from))
         x)))
 

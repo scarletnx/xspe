@@ -1449,3 +1449,48 @@
       (declare (type (unsigned-byte 32) sym))
       (setf (xcc::tx xcc::nscr) s)
       sym)))
+
+(defun mng-size-type ()
+  "target size_t arithmetic type derived from target pointer/long/int widths"
+  (let ((psz (xcc::tg-size-ptr *cxx-tg*)))
+    (declare (type (unsigned-byte 32) psz))
+    (arith (cond ((= psz (xcc::tg-size-long *cxx-tg*)) +a-ulong+)
+                 ((= psz (xcc::tg-size-int *cxx-tg*)) +a-uint+)
+                 (t +a-ullong+)))))
+
+(defun mng-alloc-sym (kind)
+  "Itanium-mangle standard global allocation/deallocation symbol: 0=new(_Znw<sz>), 1=new[](_Zna<sz>), 2=delete(_ZdlPv), 3=delete[](_ZdaPv)"
+  (declare (type (unsigned-byte 32) kind))
+  (let ((s (xcc::tx xcc::nscr)))
+    (declare (type (unsigned-byte 32) s))
+    (setq *mng-nsub* 0)
+    (cond ((= kind 0) (mng-lit "_Znw") (mng-type (mng-size-type) 0))
+          ((= kind 1) (mng-lit "_Zna") (mng-type (mng-size-type) 0))
+          ((= kind 2) (mng-lit "_ZdlPv"))
+          (t (mng-lit "_ZdaPv")))
+    (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
+      (declare (type (unsigned-byte 32) sym))
+      (setf (xcc::tx xcc::nscr) s)
+      sym)))
+
+(defun mng-builtin-op (is-del x)
+  "Itanium-mangle __builtin_operator_new (IS-DEL=0) or __builtin_operator_delete (IS-DEL=1) call X"
+  (declare (type (unsigned-byte 32) is-del x))
+  (let ((s (xcc::tx xcc::nscr)) (n (xn x)) (sz (mng-size-type)))
+    (declare (type (unsigned-byte 32) s n sz))
+    (setq *mng-nsub* 0)
+    (cond
+      ((= is-del 0)
+       (mng-lit "_Znw")
+       (mng-type sz 0)
+       (loop for i from 1 below n do (mng-type (unqual (xty (xk x i))) 0)))
+      (t
+       (mng-lit "_ZdlPv")
+       (loop for i from 1 below n
+             do (let ((at (unqual (xty (xk x i)))))
+                  (declare (type (unsigned-byte 32) at))
+                  (mng-type (if (enum-p at) at sz) 0)))))
+    (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
+      (declare (type (unsigned-byte 32) sym))
+      (setf (xcc::tx xcc::nscr) s)
+      sym)))
