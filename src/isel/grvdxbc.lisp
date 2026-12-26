@@ -60,7 +60,7 @@
 
   (define-isel-host :dxbc-grv
     :tiles grvdxbc-tiles :leaf-p grvdxbc-leaf-p :cost grvdxbc-cost :operand dxbc-operand-value
-    :bool-mask t :partial t :expand t :floats t :trees t)
+    :fenv (:denorm :preserve :nan :preserve) :bool-mask t :partial t :expand t :floats t :trees t)
 
   (defun gx-code-of (name) (isa.dxbc::dxbci-opcode (isa.dxbc:dxbc-find-inst name)))
 

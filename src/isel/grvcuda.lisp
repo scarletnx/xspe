@@ -59,7 +59,7 @@
 
   (define-isel-host :cuda-grv
     :tiles grvcuda-tiles :leaf-p grvcuda-leaf-p :cost cuda-scalar-tile-cost :operand cuda-operand-value
-    :partial t :expand t :floats t :trees t)
+    :fenv (:denorm :preserve :nan :preserve) :partial t :expand t :floats t :trees t)
 
   (defun grvcuda-call (op arg-plans)
     "the static-Lisp emitter call writing PTX's OP on ARG-PLANS into *GC-BODY*"

@@ -79,7 +79,7 @@
   (defun grv-op-host (late)
     (append (list :tiles #'grv-op-tiles :leaf-p #'grv-op-leaf-p :cost #'grv-op-cost :unify-hook #'grv-op-unify-hook
                   :alternatives (if late #'grv-op-late-alternatives #'grv-op-alternatives)
-                  :operand (lambda (kind x) (case kind (:u32 `(wrap 32 ,x)) (:u64 `(wrap 64 ,x)) (t x))))
+                  :operand (lambda (kind x) (case kind (:u32 `(wrap 32 ,x)) (:u64 `(wrap 64 ,x)) (t x))) :fenv '(:denorm :preserve :nan :preserve))
             (and *grv-op-cost-table* (getf *grv-op-cost-table* :leaf-cost)
                  (list :leaf-cost #'grv-op-leaf-cost))))
 

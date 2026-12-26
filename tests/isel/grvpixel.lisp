@@ -15,7 +15,8 @@
 (setq *body-range* (lambda (x facts) (let ((*range-facts* facts)) (const-range x)))
       *body-cover* (lambda (steps kinds) (grv-op-plan steps :u32 kinds))
       *body-nodes* (lambda (plan leafmap) (grv-op-form plan :u32 leafmap))
-      *body-prover* #'op-prove-plan-eq)
+      *body-prover* (lambda (a b fields assume &optional w)
+                      (let ((*prove-host-ieee-nan* t)) (op-prove-plan-eq a b fields assume w))))
 
 (defstruct (tpx (:conc-name tpx-))
   (mem (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (64)))

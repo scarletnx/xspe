@@ -12,7 +12,8 @@
 ;; what the search does for core's pass
 (setq *body-range* (lambda (x facts) (let ((*range-facts* facts)) (const-range x)))
       *body-cover* (lambda (steps kinds) (grv-op-plan steps :u32 kinds))
-      *body-prover* #'op-prove-plan-eq)
+      *body-prover* (lambda (a b fields assume &optional w)
+                      (let ((*prove-host-ieee-nan* t)) (op-prove-plan-eq a b fields assume w))))
 
 (format t "rows proved (words, rules): ~S~%" (body-prove))
 (dolist (row '(((< a b) (b2i (< a b)) :signed :signed)
@@ -61,8 +62,9 @@
                                   append (if (< lo 0) `((<= ,lo ,e) (<= ,e ,hi)) `((<= ,lo ,e) (<= ,e ,hi)))))))
     (format t "~A: ~:[no plan~;~:*~D nodes~], the points that are the body: ~A; its steps, the body written out: ~A~%" name (and plan (gbt-nodes plan))
             (and steps (gbt-agrees x steps ranges))
-            (and steps (car (op-prove-plan-eq `(wrap 32 ,(sublis value (body-expand x))) `(wrap 32 ,steps)
-                                              (mapcar (lambda (r) (cons (first r) 32)) ranges) assume 32))))))
+            (and steps (car (let ((*prove-host-ieee-nan* t))
+                              (op-prove-plan-eq `(wrap 32 ,(sublis value (body-expand x))) `(wrap 32 ,steps)
+                                                (mapcar (lambda (r) (cons (first r) 32)) ranges) assume 32)))))))
 
 (defun gbt-here (x)
   "X, another package's form, with its variables here"

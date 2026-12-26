@@ -47,4 +47,4 @@
     (if (eq kind :u32) `(wrap 32 ,x) x))
 
   (define-isel-host :i915-scalar
-    :tiles i915-tiles :leaf-p i915-leaf-p :cost i915-tile-cost :operand i915-operand-value))
+    :tiles i915-tiles :leaf-p i915-leaf-p :cost i915-tile-cost :operand i915-operand-value :fenv (:denorm :preserve :nan :preserve)))

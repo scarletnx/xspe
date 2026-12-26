@@ -161,7 +161,7 @@
       `(progn (defun ,tiles () (rsxfp-tiles ,prog))
               (defun ,cost (op kind) (declare (ignore kind)) (rsxfp-tile-cost ,prog op))
               (define-isel-host ,prog
-                :tiles ,tiles :leaf-p lane-leaf-p :cost ,cost :partial t :floats t
+                :tiles ,tiles :leaf-p lane-leaf-p :cost ,cost :fenv (:denorm :preserve :nan :preserve) :partial t :floats t
                 :operand (lambda (kind x) (if (eq kind :u32) `(wrap 32 ,x) x))))))
   (define-rsxfp-host :rsx-fp)
   (define-rsxfp-host :rsx-vp))
