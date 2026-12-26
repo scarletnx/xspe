@@ -54,6 +54,7 @@
   (setq *now* 0 *insns* 0 *cycles* 0 *frames* 0 *vblanks* 0 *scanline* 0
         *hs-stop* 0 *frame-done* 0 *frame-presented* 0 *exit-code* 0
         *unmapped-reads* 0 *unmapped-writes* 0 *dma-xfers* 0 *hle-calls* 0
+        *apb-dma-active* 0 *cd-dma-active* 0
         *entry-pc* +hle-code-base+ *image-fmt* 0 *image-size* 0
         *bios-loaded* 0 *iso-loaded* 0)
   (stage-reset)
