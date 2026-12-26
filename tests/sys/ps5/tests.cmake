@@ -92,9 +92,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/ps5_cs.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${ps5_gpu_inputs};${CMAKE_CURRENT_LIST_DIR}/cs.lisp"
-            -DEXPECTED=${CMAKE_CURRENT_LIST_DIR}/cs.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cs -DVALIDATE=ON
+            -DEXPECTED=${CMAKE_CURRENT_LIST_DIR}/cs.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps5_cs -DVALIDATE=ON
             -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
-    set_tests_properties(ps5_cs PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(ps5_cs PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # libSceAudioOut2's queue level and pacing, libSceAjm's batch jobs and their results, libSceAudioIn's
 # silent device (audio.lisp)

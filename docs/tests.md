@@ -81,7 +81,10 @@ tools/ci/run-tests.py --build build --accept -R '^isel_'  # write their goldens,
   lists the files the run wrote, and runs the selection again as the check. A selected test whose command passes
   no `-DACCEPT=ON` (`xspe_golden_args`, read by `tests/golden.cmake`) cannot write a golden: each is named in a
   line of its own.
-* A test with `RUN_SERIAL` (the GPU's: ctest runs each alone and leaves the other CPUs idle) gets a ctest of its
+* A test whose program draws or computes on the graphics card, and is compared by what it prints, takes the card for
+  that program alone (`tests/card.cmake`): its ctil and its compiler, nearly all of its time, run beside other tests.
+* A test with `RUN_SERIAL` (a measurement, a window, a raw device node, a GPU test whose script does not take the card:
+  ctest runs each alone and leaves the other CPUs idle) gets a ctest of its
   own, side by side beside the ctest of the others, all within one budget of `-j` (half of it for the
   `RUN_SERIAL` tests when there are both kinds). The setups of the fixtures they require run once, first, and each
   `RUN_SERIAL` ctest skips them (`-FS`); each ctest writes its own JUnit file under

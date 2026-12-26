@@ -241,43 +241,43 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/frame.lisp" -DEXPECTED=${present_t}/gpu.out
             # the device opened is the build's (cmake/vkgpuid.cmake): its name, said by the presenter
             "-DWANT_DEVICE=${XSPE_VK_DEVICE_NAME}"
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the same frame with its arrays interleaved: the same pixels (interleave.lisp)
     add_test(NAME present_interleavegpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_interleavegpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/interleave.lisp" -DEXPECTED=${present_t}/gpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/interleavegpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_interleavegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_interleavegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the arrays reused in a run and copied again in the next: the next run's new colours (reuse.lisp)
     add_test(NAME present_reusegpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_reusegpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/reuse.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_reusegpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/reusegpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_reusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_reusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a target and the memory under it, the newer sampled: the pixels (rttreuse.lisp)
     add_test(NAME present_rttreusegpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rttreusegpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/rttreuse.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rttreusegpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rttreusegpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_rttreusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_rttreusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the pixels of the words the CPU changed in a display buffer (cpuflip.lisp)
     add_test(NAME present_cpuflipgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_cpuflipgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/cpuflip.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_cpuflipgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpuflipgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_cpuflipgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_cpuflipgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # more targets than the table holds, each sampled: none shows a target whose image was freed (targetevict.lisp)
     add_test(NAME present_targetevictgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_targetevictgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/targetevict.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_targetevictgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/targetevictgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_targetevictgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_targetevictgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a cube map whose faces are render targets: made of them, again when one was drawn (cubetarget.lisp)
     xspe_eval_test(present_cubetarget ${present_lisp_pinned} ${present_t}/cubetarget.lisp ${present_t}/cpufliptrace.lisp)
     # its pixels; a validation layer's message fails it (cubetarget.lisp)
@@ -286,35 +286,35 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/cubetarget.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_cubetargetgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cubetargetgpu -DACCEPT=${XSPE_ACCEPT} -DVALIDATE=ON -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_cubetargetgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_cubetargetgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the pixels of what the CPU wrote into a texture between its uses (texatlas.lisp)
     add_test(NAME present_texatlasgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_texatlasgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/texatlas.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texatlasgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texatlasgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_texatlasgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_texatlasgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the colours of the constants each draw had, the bank put in one call (consts.lisp)
     add_test(NAME present_constsgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_constsgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/consts.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_constsgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/constsgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_constsgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_constsgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the same frame from index arrays: the same pixels, more commands (indices.lisp)
     add_test(NAME present_indicesgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_indicesgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/indices.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_indicesgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/indicesgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_indicesgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_indicesgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # textures, vertex formats, render to texture, write-back (texgpu.lisp)
     add_test(NAME present_texgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_texgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/texgpu.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_texgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_texgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a dynamic build (XSPE_VK_LIMITS=dynamic, docs/build-models.md): the presenter fills vklimits.h's struct from
     # the device and asks it at run time (the sampler's anisotropy, mirror clamp, custom border). The frame of
     # present_gpu and the textures of present_texgpu: the pixels of the spec-pinned runs, as the plans are the
@@ -332,7 +332,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
                 "-DINPUT=${present_lisp_dyn};${in}" -DEXPECTED=${want}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${t}_dyn -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_${t}_dyn PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_${t}_dyn PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     endforeach()
     # the same textures with the device's BC formats and sampler anisotropy turned off as a driver table line
     # does (--vk-off): the DXT textures take the decode plan, the run's facts lose the feature (the driver
@@ -345,7 +345,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DARGS=--vk-off;VK_FORMAT_BC1_RGBA_UNORM_BLOCK,VK_FORMAT_BC2_UNORM_BLOCK,VK_FORMAT_BC3_UNORM_BLOCK,samplerAnisotropy"
             "-DEXPECT_ERR=VK_FORMAT_BC1_RGBA_UNORM_BLOCK off [(]--vk-off[)].*samplerAnisotropy taken as absent"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texgpu_dynoff -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_texgpu_dynoff PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_texgpu_dynoff PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the DXT formats with random interpolated blocks: the GPU decode under the pinned spec limits with BC turned off
     # via --vk-off, bit-exact (texbc.lisp; present_texgpu samples BC1..3 natively on endpoint-only blocks). The
     # upload buffer in memory that the CPU caches (--vk-upload-host cached), as few devices have it by themselves:
@@ -360,7 +360,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DEXPECT_ERR=--vk-upload-host cached: (the upload buffer is in cached host memory|no HOST_VISIBLE)"
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texbc.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texbc -DVALIDATE=SYNC -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_texbc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_texbc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the same blocks sampled natively (VK_FORMAT_BC1..3 on, as on any device with BC): the device's own decoder
     # rounds the interpolated texels its way within the Khronos Data Format / D3D10-D3D12 BC1-BC3 spec bound
     # (3% of UNORM8 range: 0.03 * 255 = 7.65, so TEXEL_TOL=8; measured maxima: 1 on lavapipe, 2 on RADV,
@@ -374,21 +374,21 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/texbc.lisp;${present_t}/texgpu.lisp"
             -DTEXEL_TOL=8 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texbc_native.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texbc_native -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_texbc_native PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_texbc_native PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the masked clear's pixels: the channels it masks keep the first clear's (clearmask.lisp)
     add_test(NAME present_cleargpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_cleargpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/clearmask.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_cleargpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cleargpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_cleargpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_cleargpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a viewport over a space of its own: positions outside [-1, 1] drawn, cut at the clip (viewport.lisp)
     add_test(NAME present_viewgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_viewgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/viewport.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_viewgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/viewgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_viewgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_viewgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # persistent on-disk SPIR-V shader cache in vkgfx/PS3: cold compile+save, warm disk hit skipping grv/grvspv
     # with bit-identical SPIR-V and inline FP constants, shader invalidation, and --shader-cache off opt-out
     add_test(NAME present_vkgfx_disk_cache
@@ -397,7 +397,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/vkgfx_disk_cache.lisp"
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_vkgfx_disk_cache.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkgfx_disk_cache -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_vkgfx_disk_cache PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_vkgfx_disk_cache PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # gpu.cmake starts the presenter with no shader an earlier run kept in its folder (gpu_shader_cache.cmake; no device)
 add_test(NAME present_gpu_shader_cache
@@ -429,7 +429,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${present_raster_lisp}"
             -DEXPECTED=${present_t}/raster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/raster -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_raster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_raster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # sx's 64-bit integers, bulk data (UP) and atomics on a 32-bit raster memory, against Lisp's
     # arithmetic word for word (sxgpu.lisp); a validation layer's message fails it
     add_test(NAME present_sxgpu
@@ -438,7 +438,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${present_t}/sxgpu.lisp"
             -DEXPECTED=${present_t}/sxgpu.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sxgpu -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_sxgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_sxgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the GS's local memory on the device (src/sys/ps2/gsqueue.lisp): random transfers of every format, copies and
     # sprites, memory and pictures against the reference's (gsgpu.lisp); a validation layer's message fails it
     add_test(NAME present_gsgpu
@@ -447,7 +447,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsgpu.lisp"
             -DEXPECTED=${present_t}/gsgpu.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsgpu -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the GS's primitives on the device against the reference (gsraster.lisp): random states and primitives,
     # memory compared with HLE's float bounds; a validation layer's message fails it
     add_test(NAME present_gsraster
@@ -456,7 +456,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsraster.lisp"
             -DEXPECTED=${present_t}/gsraster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsraster -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsraster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsraster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the GS's CLUT on the device (gsclut.lisp): sprites sharing a CLUT take a copy of it, made once a change
     # (and once a frame), not 1 KiB of it each dispatch; the upload space's bytes and the copies counted, the
     # memory equal to the reference's
@@ -466,7 +466,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsclut.lisp"
             -DEXPECTED=${present_t}/gsclut.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsclut -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsclut PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsclut PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a CLUT loaded from pages the device drew (gsclutd.lisp, the hooks of --gs gpu): loaded there, in the
     # queue's order, with no read back; the CLUT brought back and the device's memory hashed
     add_test(NAME present_gsclutd
@@ -475,7 +475,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsclutd.lisp"
             -DEXPECTED=${present_t}/gsclutd.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsclutd -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsclutd PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsclutd PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the GS's primitives queued and drawn in batches (gsbatch.lisp): overlapping ones with the depth test and
     # blending, 32- and 16-bit frames, points, a sprite sampling pages the batch wrote; the memory equal to the
     # reference's, 801 primitives in 3 dispatches
@@ -485,7 +485,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsbatch.lisp"
             -DEXPECTED=${present_t}/gsbatch.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsbatch -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsbatch PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsbatch PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the GS's CLUT loads into a ring of rows (gsring.lisp): loads and indexed sprites in turn, the batch kept
     # queued but before a load of pages it writes and a load into a row it reads; the memory equal to the
     # reference's, 1201 loads and 3 batches
@@ -495,7 +495,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsring.lisp"
             -DEXPECTED=${present_t}/gsring.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsring -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsring PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsring PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the GS's host to local transfers queued and dispatched together (gsxfer.lisp): back to back ones, some on
     # the page of the one before, CLUT loads of pages just sent, words cut into chunks; the memory equal to the
     # reference's, 210 transfers in 65 dispatches
@@ -505,7 +505,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsxfer.lisp"
             -DEXPECTED=${present_t}/gsxfer.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsxfer -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsxfer PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsxfer PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a primitive's pages listed once each (gspages.lisp): GSVK-PAGE-MARK against GSVK-PAGES-OF on random
     # rectangles; a batch drawn for the reason of its lowest page, a sampled one or one of two buffers; the
     # memory equal to the reference's
@@ -515,7 +515,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gspages.lisp"
             -DEXPECTED=${present_t}/gspages.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gspages -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gspages PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gspages PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # every PSM a primitive may name drawn on the device (gspsm.lisp): FRAME in the Z and texture formats and in
     # PSMs the GS does not name, ZBUF and the texture in such PSMs; the memory equal to the reference's, none
     # declined
@@ -525,7 +525,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gspsm.lisp"
             -DEXPECTED=${present_t}/gspsm.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gspsm -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gspsm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gspsm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # primitives whose FRAME and ZBUF share pages (gsshare.lisp): a clear of all of local memory through both at
     # one base, an indexed sprite, random ones over each pair of formats, drawn page by page in the reference's
     # order; the memory equal to the reference's; a ZBUF a page past FRAME's and a line still declined
@@ -535,7 +535,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsshare.lisp"
             -DEXPECTED=${present_t}/gsshare.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsshare -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsshare PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsshare PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # primitives that sample pages they write (gsfeed.lisp): a scaled sprite of its own buffer, a PSMT8H texture
     # of its frame's alpha, triangles and sprites copying from their own buffer, random ones moved a few pixels;
     # the texels as they are or from a copy where the reference's order allows it; the memory equal to the
@@ -546,7 +546,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsfeed.lisp"
             -DEXPECTED=${present_t}/gsfeed.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsfeed -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsfeed PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsfeed PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a transfer's words into the upload buffer in one copy (gsspan.lisp): HOST-VKP-PUT-SPAN64's words low half
     # first, nothing past its span; 24-bit transfers across frame ends (a pixel's bits held) and across the upload
     # buffer's chunks of 32 MB; the memory equal to the reference's. Opened with mode 16: the buffer in device
@@ -559,7 +559,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DARGS=--vk-upload-chunk;32"
             "-DEXPECT_ERR=the upload buffer is 8 allocations of 32 MB.*the upload buffer is in (device memory the host writes|host memory)"
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsspan PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsspan PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the same with the upload buffer kept in host memory (--vk-upload-host): the same words, the same memory
     add_test(NAME present_gsspanhost
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_gsspanhost.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
@@ -568,7 +568,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${present_t}/gsspan.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsspanhost -DVALIDATE=ON
             "-DARGS=--vk-upload-host;1" "-DEXPECT_ERR=the upload buffer is in host memory [(]memory type [0-9]+[)]: --vk-upload-host"
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsspanhost PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsspanhost PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # host to local transfers the device takes stored there alone (gsmirror.lisp): the machine's memory not
     # written, each transfer ended where the reference's does, one read back for a local to host transfer of
     # one, a transfer read back in its middle newer on the device again; then all of it equal to the reference's
@@ -578,7 +578,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gsmirror.lisp"
             -DEXPECTED=${present_t}/gsmirror.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gsmirror -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gsmirror PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gsmirror PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # headless frames not waited for at their end (frdefer.lisp): two in flight, the shown frame's pixels the
     # last frame's when read
     add_test(NAME present_frdefer
@@ -587,7 +587,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/frdefer.lisp"
             -DEXPECTED=${present_t}/frdefer.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/frdefer -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_frdefer PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_frdefer PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the device's picture hashed by the device layer in one call (gshash.lisp): each frame's hash, and a row's
     # alone, the FNV-1a the CPU makes of the same picture
     add_test(NAME present_gshash
@@ -596,7 +596,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gshash.lisp"
             -DEXPECTED=${present_t}/gshash.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gshash -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gshash PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gshash PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # the device's picture hashed once its frame has run, not waited for (gshashlater.lisp): two frames in flight,
     # the hashes made at their slots' next waits, in the frames' order, each the CPU's; one hashed at once
     add_test(NAME present_gshashlater
@@ -605,7 +605,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GS};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${xspe_gs_card};${present_t}/gshashlater.lisp"
             -DEXPECTED=${present_t}/gshashlater.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gshashlater -DVALIDATE=ON
             -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_gshashlater PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_gshashlater PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # GX's draws through the shared Vulkan presenter (src/present/vkgfx.lisp + src/sys/gc/gpupresent.lisp), each compared
     # with the reference rasterizer's (--raster-check 1: "raster check copy C: EFB equal") (gxgpu.lisp)
     if(XSPE_GX)
@@ -616,7 +616,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GX};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${xspe_gc_present};${present_t}/gxgpu.lisp"
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_gxgpu.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gxgpu
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_gxgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_gxgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
         # the same with the upload buffer split across eight 32 MB allocations (--vk-upload-chunk 32): slot 1
         # binds only the fragment constant bank (vp_offset = 0) from a chunk past chunk 0 (xspe #4682)
         add_test(NAME present_gxgpu_split
@@ -626,7 +626,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_gxgpu.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gxgpu_split
                 "-DARGS=--vk-upload-chunk;32" "-DEXPECT_ERR=the upload buffer is 8 allocations of 32 MB"
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_gxgpu_split PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_gxgpu_split PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
         # GX's copies kept on the GPU against the same copies made on the CPU's side: each format's bytes once
         # written back, a kept copy sampled, a display copy's image, a CPU write inside a kept copy (gxcopy.lisp)
         add_test(NAME present_gxcopy
@@ -635,7 +635,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_GX};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${xspe_gc_present};${present_t}/gxcopy.lisp"
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_gxcopy.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gxcopy
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_gxcopy PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_gxcopy PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     endif()
     # a PICA200 triangle through the shared Vulkan presenter (src/present/vkgfx.lisp + src/sys/ctr/present.lisp),
     # written back to guest memory in 8x8 tiles (picagpu.lisp)
@@ -649,7 +649,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 # the float-to-UNORM conversions: the vertex colours interpolated, the lit colour; the texture's
                 # texels come through exact
                 -DVALIDATE=ON -DUNORM_TOL=1 "-DUNORM_LINES=^(inside|lit) " -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_picagpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_picagpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
         # a D24S8 depth buffer loaded from and written back to guest memory, texture levels (picadep.lisp)
         add_test(NAME present_picadep
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_picadep.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -657,7 +657,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PICA};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${xspe_ctr_present};${present_t}/picadep.lisp"
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_picadep.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/picadep
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_picadep PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_picadep PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
         # the procedural texture against its description (picaproc.lisp)
         add_test(NAME present_picaproc
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_picaproc.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -665,7 +665,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PICA};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${xspe_ctr_present};${present_t}/picaproc.lisp"
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_picaproc.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/picaproc
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_picaproc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_picaproc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
         # cube, projected and shadow textures (picacube.lisp)
         add_test(NAME present_picacube
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_picacube.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -673,7 +673,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PICA};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${xspe_ctr_present};${present_t}/picacube.lisp"
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_picacube.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/picacube
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_picacube PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_picacube PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
         # fragment lighting's shadow and bump map (picalit.lisp)
         add_test(NAME present_picalit
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_picalit.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -681,7 +681,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PICA};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${xspe_ctr_present};${present_t}/picalit.lisp"
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_picalit.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/picalit
                 -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-        set_tests_properties(present_picalit PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+        set_tests_properties(present_picalit PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     endif()
     # the device layer with the SDL3 window compiles; SDL3 audio out plays
     find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
@@ -807,8 +807,9 @@ endif()
 # the C compiler's launcher, as xspe_test_caches gives it (tests/CMakeLists.txt): empty for none
 set(present_cc_launcher_arg "-DCC_LAUNCHER=${xspe_cc_launcher_esc}")
 # _present_vk_gpu_test(name cc_arg res_dir res_target input expected out [-D...]): two tests, <name>_build, which lowers,
-# compiles and links the presenter (minutes, no device), and <name>, which runs it. Only the second has RUN_SERIAL, so
-# neither ctest nor who takes the card for a run (ctest -R '^<name>$' -FS after the first) holds it for the build.
+# compiles and links the presenter (minutes, no device), and <name>, which runs it. Only the second takes the card
+# (tests/card.cmake); who takes it for a run of its own does ctest -R '^<name>$' -FS after the first. RESOURCE_LOCK: a
+# test that only runs is started when the card is free, for file(LOCK) looks again but once a second.
 # RES_TARGET: the target that builds RES_DIR's objects (xspe_vk_resolute_objs), which the test that links them declares
 # with the label build:<target> so that tools/ci/run-tests.py builds it first
 function(_present_vk_gpu_test name cc_arg res_dir res_target input expected out)
@@ -832,7 +833,7 @@ function(_present_vk_gpu_test name cc_arg res_dir res_target input expected out)
         COMMAND ${CMAKE_COMMAND} -DRUN_ONLY=ON -DBIN=${bin} -DEXPECTED=${expected} -DOUT=${out} -DVALIDATE=ON
             ${ARGN} -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(${name} PROPERTIES
-        SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE FIXTURES_REQUIRED ${name}_build)
+        SKIP_REGULAR_EXPRESSION "SKIP: " RESOURCE_LOCK xspe_card FIXTURES_REQUIRED ${name}_build)
 endfunction()
 # _present_mx_kit_test(name case expected out [-D...] [SETTINGS option value...]): the kit run with CASE, then the
 # settings' options (src/core/setting.lisp)
@@ -843,7 +844,7 @@ function(_present_mx_kit_test name case expected out)
             -DEXPECTED=${expected} -DOUT=${out} -DVALIDATE=ON ${mx_UNPARSED_ARGUMENTS} -DACCEPT=${XSPE_ACCEPT}
             -P ${present_t}/gpu.cmake)
     set_tests_properties(${name} PROPERTIES
-        SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE FIXTURES_REQUIRED present_mx_kit)
+        SKIP_REGULAR_EXPRESSION "SKIP: " RESOURCE_LOCK xspe_card FIXTURES_REQUIRED present_mx_kit)
 endfunction()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # the resolute objects the GPU tests link, built (and built again when their C files or headers change) by the
@@ -941,7 +942,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${present_t}/clearintfmt.lisp;${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT_VK};${present_t}/clearint.lisp"
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_clearint.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/clearint -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_clearint PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_clearint PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # GPU compute decode shaders (src/present/texdec.lisp): execute BC1..BC7, E5B9G9R9 and ASTC on the device
     add_test(NAME present_texdec_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_texdec_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -949,7 +950,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/texdecgpu.lisp"
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_texdecgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texdecgpu -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_texdec_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_texdec_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # live Vulkan ETC1/ETC2/EAC optional-format pick (native when supported, GPU decode fallback when absent or off)
     add_test(NAME present_etc2_dyn
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_etc2_dyn.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_DYN_CC_ARG}
@@ -957,7 +958,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/isa/vk/etc2fmt.lisp;${XSPE_SPIRV};${XSPE_VK_PINNED_DYN};${XSPE_PRESENT_VK};${present_t}/etc2pick.lisp"
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_etc2_dyn.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/etc2_dyn -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_etc2_dyn PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_etc2_dyn PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     add_test(NAME present_etc2_dynoff
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_etc2_dynoff.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_DYN_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
@@ -966,14 +967,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DEXPECT_ERR=textureCompressionETC2 off [(]--vk-off[)]"
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_etc2_dyn.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/etc2_dynoff -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_etc2_dynoff PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_etc2_dynoff PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     add_test(NAME present_dsaspect
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dsaspect.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/dsaspect.lisp"
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_dsaspect.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dsaspect -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
-    set_tests_properties(present_dsaspect PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(present_dsaspect PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # Switch (Maxwell/SM53) compressed texture upload path (mx-vk-texture -> mx-bl-detile -> texdec-dispatch-block);
     # disable native optional BC4/BC6H picking so texdec-dispatch-block decodes to R32_SFLOAT / RGBA16F
     _present_mx_kit_test(present_mxdec_gpu mxdecgpu ${XSPE_GOLDEN_DIR}/present_mxdecgpu.out

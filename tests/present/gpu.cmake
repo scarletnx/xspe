@@ -247,6 +247,7 @@ if(CHECK_ONLY)
     return()
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../card.cmake)
 if(BUILD_ONLY AND RUN_ONLY)
     message(FATAL_ERROR "gpu.cmake: -DBUILD_ONLY=ON and -DRUN_ONLY=ON are mutually exclusive")
 endif()
@@ -412,8 +413,10 @@ if(VALIDATE)
     endif()
 endif()
 xspe_drop_shader_cache(${OUT})
+xspe_card_take(${OUT})
 execute_process(COMMAND ${run} WORKING_DIRECTORY ${OUT}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+xspe_card_free(${OUT})
 message("${out}${err}")
 # the device it opened: the build's (WANT_DEVICE, its name; empty in a build with no device), checked before a SKIP: a
 # device build whose device is gone fails

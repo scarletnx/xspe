@@ -331,7 +331,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${rsxspv_lisp_pinned};${CMAKE_CURRENT_LIST_DIR}/rsxgpu.lisp" -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxgpu -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
-    set_tests_properties(isel_rsxspv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(isel_rsxspv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # grv's DXIL back end (src/isel/grvdxil.lisp): proved DXIL plans + compute DXBC modules
 foreach(model exact unsafe)
@@ -1255,7 +1255,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${ussespv_lisp};${CMAKE_CURRENT_LIST_DIR}/ussegpu.lisp" -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ussegpu -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
-    set_tests_properties(isel_ussespv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(isel_ussespv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # The USSE as a host (src/isel/usse.lisp): lane bodies covered by tiles from the USSE's own semantics, the words
 # found by the ISA's decode inverted (src/isa/usse/enc.lisp), run on the USSE's interpreter against the bodies
@@ -1290,7 +1290,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${picaspv_lisp};${CMAKE_CURRENT_LIST_DIR}/pvtgpu.lisp" -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pvtgpu -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
-    set_tests_properties(isel_picaspvt_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(isel_picaspvt_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # the PICA200 as a host (src/isel/pica.lisp): its tiles from its lane semantics, lane expressions covered,
 # assembled and run in its interpreter against the expression
@@ -1524,7 +1524,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${sm53spv_lisp};${grvspv_xl_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53gpu.lisp"
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53gpu
             -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
-    set_tests_properties(isel_sm53spv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(isel_sm53spv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # SM53's integer instructions on the ROCm host's RDNA tiles (src/isel/rdna.lisp, :rdna-scalar: the VALU opcodes of
 # src/isa/rdna's semantics) through the generic front, as isel_sm53spv onto SPIR-V: each plan checked on samples
@@ -1660,7 +1660,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm86gpu
             -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
     xspe_ctil_opts(TESTS isel_sm86spv_gpu OPTS --workers ${XSPE_CTIL_WORKERS})
-    set_tests_properties(isel_sm86spv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(isel_sm86spv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # SM86 -> SPIR-V translator core (src/isel/guest-sm86.lisp, DEFINE-SM86-TRANSLATOR): SPH v4 vertex/dual-VS/fragment interfaces,
 # combined modifiers, bindless handle tracking, and runtime refusals, validated through spirv-val
@@ -1960,7 +1960,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/dx12_to_vk_gpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12_to_vk_gpu -DVALIDATE=ON
             -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
-    set_tests_properties(dx12_to_vk_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    set_tests_properties(dx12_to_vk_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
 # NV2A vertex programs (the Xbox's) -> grv -> SPIR-V (src/isel/guest-nv2a.lisp + src/isel/grvspv.lisp):
 # every lane-mapped op against the NV2A's semantics
