@@ -22,7 +22,9 @@
 (def-enum-consts 13
   (+tk-tparam+ "A: the place of a template's type parameter")
   (+tk-dep+ "a type-dependent type or expression in a template body")
-  (+tk-memptr+ "A: class entity; the list: member type"))
+  (+tk-memptr+ "A: class entity; the list: member type")
+  (+tk-vector+ "GNU vector type: A is lane count; the list: element type")
+  (+tk-complex+ "C99/GNU _Complex type; the list: element type"))
 
 ;; the arithmetic types; the integral ones in the order of their ranks
 (def-enum-consts 0
@@ -93,7 +95,7 @@
         (declare (type (unsigned-byte 32) e))
         (setq *nty* e)
         (setf (aref *ty-kind* e) kind (aref *ty-a* e) a (aref *ty-n* e) n)
-        (setf (aref *ty-first* e) (lp-take from))
+        (setf (aref *ty-first* e) (lp-take-perm from))
         (setf (aref *ty-hash* slot) e)
         (ash e 2)))))
 
@@ -140,6 +142,12 @@
 (defun array-of (e bound)
   (declare (type (unsigned-byte 32) e bound))
   (mk1 +tk-array+ bound e))
+(defun vector-of (e lanes)
+  (declare (type (unsigned-byte 32) e lanes))
+  (mk1 +tk-vector+ lanes e))
+(defun complex-of (e)
+  (declare (type (unsigned-byte 32) e))
+  (mk1 +tk-complex+ 0 e))
 (defun ptr-to (x) (declare (type (unsigned-byte 32) x)) (mk1 +tk-ptr+ 0 x))
 (defun memptr-of (cls x) (declare (type (unsigned-byte 32) cls x)) (mk1 +tk-memptr+ cls x))
 (defun lref-to (x) (declare (type (unsigned-byte 32) x)) (mk1 +tk-lref+ 0 x))
@@ -186,6 +194,8 @@
 (defun enum-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-enum+))
 (defun func-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-func+))
 (defun array-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-array+))
+(defun vector-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-vector+))
+(defun complex-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-complex+))
 (defun void-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-void+))
 
 (defun a-size (a)

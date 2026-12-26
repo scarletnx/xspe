@@ -187,11 +187,17 @@
   (cond
     ((eflag f +ef-static+) +rank-ignore+)
     ((= obj 0) +rk-none+)
-    (t (let* ((c (entity-class f))
+    (t (let* ((ec (entity-class f))
+              ;; [over.match.funcs.general]/4: base member introduced via using-declaration in D has implicit object type D&
+              (c (if (and (/= *found-naming* 0) (/= *found-naming* ec)
+                          (/= (scope-first (aref *en-members* *found-naming*) (esym f) 0) 0)
+                          (< (base-depth *found-naming* ec) 100))
+                     *found-naming*
+                     ec))
               (fcv (logior (if (fn-flag ty +fn-const+) +const+ 0)
                            (if (fn-flag ty +fn-volatile+) +volatile+ 0)))
               (ot (xty obj)))
-         (declare (type (unsigned-byte 32) c fcv ot))
+         (declare (type (unsigned-byte 32) ec c fcv ot))
          (setq *r-to* (add-cv (etype c) fcv)
                *r-flags* (logior +i-ref+ +i-nq+ (if (= (xcat obj) +lvalue+) 0 +i-rvalue+)))
          (cond ((/= (logandc2 (cv ot) fcv) 0) +rk-none+)
