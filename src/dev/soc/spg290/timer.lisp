@@ -67,7 +67,8 @@
                     ;; Timer expired: latch status bit 0, reload if auto-reload (bit 1)
                     (setf (aref (stmr-status tm) k) (logior (aref (stmr-status tm) k) 1))
                     (if (logbitp 1 c1)
-                        (setf (aref (stmr-count tm) k) (if (= pre 0) #xFFFF pre))
+                        (setf (aref (stmr-count tm) k)
+                              (spg-reloaded-count (if (= pre 0) #xFFFF pre) (- step cnt)))
                         (setf (aref (stmr-count tm) k) 0
                               (aref (stmr-ctrl1 tm) k) (logand c1 #xFFFFFFFE))))
                   (setf (aref (stmr-count tm) k) (- cnt step)))))))))

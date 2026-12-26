@@ -50,6 +50,11 @@
   (declare (type spg-clk c))
   (if (and (logbitp 0 (sclk-wdt-sts c)) (logbitp 1 (sclk-wdt-ctrl c))) 1 0))
 
+(defun spg-reloaded-count (period elapsed)
+  "Count after expiry and ELAPSED further ticks, including any full periods."
+  (declare (type u32 period elapsed))
+  (- period (mod elapsed period)))
+
 (defun sclk-tick (c cycles)
   "Advance the SPG290 Watchdog Timer by CYCLES CPU clocks."
   (declare (type spg-clk c) (type u32 cycles))
@@ -58,7 +63,9 @@
       (declare (type u32 cnt))
       (if (<= cnt cycles)
           (progn
-            (setf (sclk-wdt-count c) (if (= (sclk-wdt-reload c) 0) #x00FFFFFF (sclk-wdt-reload c))
+            (setf (sclk-wdt-count c)
+                  (spg-reloaded-count (if (= (sclk-wdt-reload c) 0) #x00FFFFFF (sclk-wdt-reload c))
+                                      (- cycles cnt))
                   (sclk-wdt-sts c) (logior (sclk-wdt-sts c) 1))
             (when (logbitp 1 (sclk-wdt-ctrl c))
               (setf (dev-irq c) 1)))
