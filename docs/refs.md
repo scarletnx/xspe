@@ -3646,6 +3646,10 @@ they belong to.
   registers by offset from 5F8000h (0CCh the VBlank interrupt's lines, 0D8h
   the lines and clocks of a frame, 10Ch the sync status), and
   `include/dc/asic.h`, the system bus's interrupt bits. Facts only.
+- **[KOS-PVRTEX]** the same commit's texture tool, `utils/pvrtex`: `pvr_texture.c` (MipMapOffset: a level of N x N texels
+  begins at texel 3 + (N x N - 1) / 3 of the texture, whatever a texel takes, and with VQ a cell is four of them) and
+  `pvr_texture_encoder.c` (the level of 1 x 1 is texel 3, and is stored as RGB565 where the texture is YUV). What it
+  has of its own may be used as public domain or by a BSD or MIT licence (`readme_unformatted.txt`). Facts only.
 - **[MAME-PVR2]** MAME (the commit of [MAME]), BSD-3-Clause,
   `src/mame/sega/powervr2.cpp`: the same offsets by the maker's names
   (SPG_VBLANK_INT 0CCh, SPG_LOAD 0D8h), and the PVR DMA's registers from

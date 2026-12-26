@@ -632,7 +632,7 @@ w13 to w15; D's UV is A + C - B")
        (64 #x156) (128 #x556) (256 #x1556) (512 #x5556) (t #x15556)))
     ((= fmt 5) ; PAL4BPP (0.5 byte/texel)
      (case dim
-       (1 #x03) (2 #x04) (4 #x06) (8 #x0C) (16 #x2C) (32 #xAC)
+       (1 #x01) (2 #x02) (4 #x04) (8 #x0C) (16 #x2C) (32 #xAC)
        (64 #x2AC) (128 #xAAC) (256 #x2AAC) (512 #xAAAC) (t #x2AAAC)))
     ((= fmt 6) ; PAL8BPP (1 byte/texel)
      (case dim
@@ -682,6 +682,19 @@ w13 to w15; D's UV is A + C - B")
 (defun pvr-texel-mip-xy (tcw dim tx ty)
   "Decode one ARGB8888 texel at (TX, TY) of square mip level DIM (1..1024) in mipmapped TCW."
   (declare (type u32 tcw dim tx ty))
+  ;; the level of 1 x 1 is the last of the four texels that the texture begins with, the other three are none; with YUV it is
+  ;; stored as 5, 6 and 5 bits ([KOS-PVRTEX])
+  (when (= dim 1)
+    (let* ((vq (ldb (byte 1 30) tcw)) (fmt (ldb (byte 3 27) tcw)) (fmt1 (if (= fmt 3) 1 fmt)) (addr (ash (logand tcw #x1FFFFF) 3)))
+      (declare (type u32 vq fmt fmt1 addr))
+      (return-from pvr-texel-mip-xy
+        (cond ((= vq 1)
+               (let ((code (mem-read 8 (+ +vram+ (logand (+ addr 2048) #x007FFFFF)))))
+                 (declare (type u32 code))
+                 (pvr-decode-16 (mem-read 16 (+ +vram+ (logand (+ addr (* code 8) 6) #x007FFFFE)) :le) fmt1)))
+              ((= fmt 5) (pvr-pal-color (+ (ash (ldb (byte 6 21) tcw) 4) (ash (mem-read 8 (+ +vram+ (logand (+ addr 1) #x007FFFFF))) -4))))
+              ((= fmt 6) (pvr-pal-color (+ (ash (ldb (byte 2 25) tcw) 8) (mem-read 8 (+ +vram+ (logand (+ addr 3) #x007FFFFF))))))
+              (t (pvr-decode-16 (mem-read 16 (+ +vram+ (logand (+ addr 6) #x007FFFFE)) :le) fmt1))))))
   (let* ((vq (ldb (byte 1 30) tcw))
          (fmt (ldb (byte 3 27) tcw))
          (addr (ash (logand tcw #x1FFFFF) 3))
