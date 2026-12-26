@@ -37,18 +37,19 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-pixel-picture pixel-card-reset pixel-card-memory pixel-card-stores
-            pixel-raster-open pixel-picture-room pixel-picture-output pixel-picture-show)))
+            pixel-raster-open pixel-raster-open-memory pixel-picture-room pixel-picture-output pixel-picture-show)))
 
 (defconstant +pixel-programs+ 32 "the programs of one picture that are kept compiled")
 (defconstant +pixel-draws+ 16 "the draws of a picture; past that the processor makes it")
 (defconstant +pixel-block-bytes+ 1024 "from one draw's block to the next one's")
 
 (declaim (type u32 *pixel-raster*)
-         (type (simple-array u32 (16)) *pixel-memory-at* *pixel-band* *pixel-page*))
+         (type (simple-array u32 (16)) *pixel-memory-at* *pixel-band* *pixel-page* *pixel-base*))
 (defparameter *pixel-raster* 0 "0 not asked yet, 1 the host has the calls, 2 it has not")
 ;; of each memory of the program being made
 (defvar *pixel-memory-at* (make-array 16 :element-type 'u32 :initial-element 0) "where it begins in the data, in words; of one that has pages the block's word that tells it")
 (defvar *pixel-page* (make-array 16 :element-type 'u32 :initial-element 0) "a page's words, or 0: it has no pages")
+(defvar *pixel-base* (make-array 16 :element-type 'u32 :initial-element 0) "of a memory that stays on the card: its first word in it")
 (defvar *pixel-band* (make-array 16 :element-type 'u32 :initial-element 0) "the node of the first word of the line's table, when it has; of one on the card the node of its first row, or 0")
 
 (defun pixel-data (at)
@@ -63,10 +64,13 @@
 (defun core:pixel-word (memory width place)
   (declare (type u32 memory width place))
   (when (= (aref *pixel-page* memory) +pixel-card+)
-    (let* ((k (aref *pixel-memory-at* memory)) (first (aref *pixel-band* memory)) (row (sxg-node "shr" place (sxg-const k))))
-      (declare (type u32 k first row))
+    (let* ((k (aref *pixel-memory-at* memory)) (first (aref *pixel-band* memory))
+           (base (aref *pixel-base* memory))
+           (at (if (= base 0) place (sxg-node "add" place (sxg-const base))))
+           (row (sxg-node "shr" at (sxg-const k))))
+      (declare (type u32 k first base at row))
       (return-from core:pixel-word
-        (sx-mem-read (sxg-node "and" place (sxg-const (- (ash 1 k) 1))) (if (= first 0) row (sxg-node "add" row first))))))
+        (sx-mem-read (sxg-node "and" at (sxg-const (- (ash 1 k) 1))) (if (= first 0) row (sxg-node "add" row first))))))
   (when (= (aref *pixel-page* memory) +pixel-no-memory+) (setq *pixel-why* 6) (return-from core:pixel-word (sxg-const 0)))
   (let* ((k (if (<= width 8) 2 (if (<= width 16) 1 0))) (page (aref *pixel-page* memory)) (at (aref *pixel-memory-at* memory))
          (w (cond ((= page 0)
@@ -92,7 +96,8 @@
   (dotimes (i 16)
     (setf (aref *pixel-page* i) +pixel-no-memory+
           (aref *pixel-memory-at* i) 0
-          (aref *pixel-band* i) 0))
+          (aref *pixel-band* i) 0
+          (aref *pixel-base* i) 0))
   nil)
 
 (defun pixel-card-memory (memory shift first)
@@ -100,7 +105,8 @@
   (declare (type u32 memory shift first))
   (setf (aref *pixel-page* memory) +pixel-card+
         (aref *pixel-memory-at* memory) shift
-        (aref *pixel-band* memory) first)
+        (aref *pixel-band* memory) first
+        (aref *pixel-base* memory) 0)
   nil)
 
 (defun pixel-card-stores (merge-atomic)
@@ -136,6 +142,14 @@
       (sx-when-end when)))
   (setq core:*pixel-store-n* 0)
   nil)
+
+(defun pixel-raster-open-memory (width height bits)
+  "open the compute rasterizer's local memory (WIDTH x HEIGHT x BITS) and record *PIXEL-RASTER* so 2D PIXEL-RASTER-OPEN reuses it -> 0 or negative"
+  (declare (type u32 width height bits))
+  (let ((r (present-raster-memory width height bits)))
+    (declare (type s32 r))
+    (setq *pixel-raster* (if (= r 0) 1 2))
+    r))
 
 (defun pixel-raster-open ()
   "has this host the compute rasterizer's calls? They want a memory of their own, a small one: no picture here reads it"
@@ -368,7 +382,8 @@
                      (present-raster-put32 block data)
                      (present-raster-put32 (+ block 20) first)
                      (present-raster-put32 (+ block 24) y-off)
-                     (present-raster-dispatch (aref ,*of* d) block ,now-w (- (aref ,(getf r :first) (+ d 1)) first))))
+                     (when (= (present-raster-dispatch (aref ,*of* d) block ,now-w (- (aref ,(getf r :first) (+ d 1)) first)) 0)
+                       (return-from ,draw 0))))
                  image))
              (defun ,name ()
                ,(format nil "the picture of ~(~A~) by the graphics chip, as the frame -> 1, or 0 when it was not made" isa)

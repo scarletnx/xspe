@@ -25,8 +25,8 @@
          (type u32 *vkr-recs-epoch* *vkr-recs-a-pos* *vkr-recs-b-pos* *vkr-recs-a-end* *vkr-recs-b-end*
                *vkr-npipes* *vkr-barriers-visible* *vkr-barriers-wait* *vkr-barriers-elided*)
          (type u64 *vkr-dispatches*)
-         (type (simple-array u64 (64)) *vkr-pipe-handles*)
-         (type (simple-array u8 (64)) *vkr-pipe-pass*)
+         (type (simple-array u64 (512)) *vkr-pipe-handles*)
+         (type (simple-array u8 (512)) *vkr-pipe-pass*)
          (type (simple-array u32 (256)) *vkr-run-starts* *vkr-run-counts*))
 (defparameter *vkr-memory* 0)
 (defparameter *vkr-bits* 16)
@@ -45,8 +45,8 @@
 (defparameter *vkr-barriers-wait* 0 "PR 10 execution-only (:wait) barriers emitted (0 memory barriers)")
 (defparameter *vkr-barriers-elided* 0 "PR 10 redundant barriers elided by bufplan-barrier")
 (defparameter *vkr-dispatches* 0)
-(defvar *vkr-pipe-handles* (make-array 64 :element-type 'u64 :initial-element 0))
-(defvar *vkr-pipe-pass* (make-array 64 :element-type 'u8 :initial-element 2))
+(defvar *vkr-pipe-handles* (make-array 512 :element-type 'u64 :initial-element 0))
+(defvar *vkr-pipe-pass* (make-array 512 :element-type 'u8 :initial-element 2))
 (defvar *vkr-run-starts* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *vkr-run-counts* (make-array 256 :element-type 'u32 :initial-element 0))
 
@@ -292,7 +292,7 @@
           0
           (let ((h (host-vkp-raster-pipeline module)))
             (declare (type u64 h))
-            (when (and (/= h 0) (< *vkr-npipes* 64))
+            (when (and (/= h 0) (< *vkr-npipes* 512))
               (setf (aref *vkr-pipe-handles* *vkr-npipes*) h
                     (aref *vkr-pipe-pass* *vkr-npipes*) pass)
               (setq *vkr-npipes* (+ *vkr-npipes* 1)))
@@ -553,8 +553,10 @@
   (host-vkp-raster-output w h))
 
 (defun present-raster-dispatch (pipeline at w h)
-  "PIPELINE over W x H invocations (8 x 8 a workgroup; parameters :W and :H set) with the block at AT"
+  "PIPELINE over W x H invocations (8 x 8 a workgroup; parameters :W and :H set) with the block at AT -> 1 or 0"
   (declare (type u64 pipeline) (type u32 at w h))
+  (when (or (= *vkr-memory* 0) (= pipeline 0) (= w 0) (= h 0))
+    (return-from present-raster-dispatch 0))
   (let ((pass (vkr-pipeline-pass pipeline)))
     (declare (type u8 pass))
     (vkr-emit-pre-barrier pass)
@@ -563,7 +565,7 @@
     (host-vkp-raster-dispatch pipeline at (floor (+ w 7) 8) (floor (+ h 7) 8))
     (setq *vkr-last-pass* pass
           *vkr-dispatches* (+ *vkr-dispatches* 1)))
-  nil)
+  1)
 
 ;;; ---- upload, readback, and hashing ---------------------------------------------------------------
 

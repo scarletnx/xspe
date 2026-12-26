@@ -16,10 +16,15 @@
 ;;;;     :rows (first past) :row (y FORM ...)      ; registers with a value for each row. FORM ... makes row Y's; the first two
 ;;;;                                               ; are the first covered pixel and the one past the last
 ;;;;     :reach px-reach                           ; what its instructions can read of the memory that it draws into (DEFINE-PIXEL-REACH)
+;;;;     :span ((x-of s) (past-of s))              ; a row's first covered pixel and the one past the last, where the first two
+;;;;                                               ; registers of :ROWS do not say them
 ;;;;     :start ((keep 1))                         ; what a pixel begins with
 ;;;;     :x x :y y                                 ; its place
 ;;;;     :memories ((vram :card 1024)              ; in the card's memory, rows of 1024 words (PRESENT-RASTER-MEMORY)
 ;;;;                (clut :table 256 i FORM)))     ; words that the processor gives with each primitive
+;;;;
+;;;; Several :CARD memories are one raster memory: each has the same row width and :AT, its first word in it (0 when left
+;;;; out).
 ;;;;
 ;;;; (NAME s command from to) draws the primitive
 ;;;; that S holds, its rows FROM to before TO -> 1, or 0 where it covers no pixel, or 2 where this host does not draw it: the
@@ -42,7 +47,7 @@
 
 (defconstant +pixel-kinds+ 256 "the programs of one machine's primitives that are kept compiled")
 
-(defmacro define-pixel-draws ((name (state type) command) &key nodes words steps primitive rows row reach start x y memories)
+(defmacro define-pixel-draws ((name (state type) command) &key nodes words steps primitive rows row span reach start x y memories)
   (let* ((entry (cdr (or (assoc nodes core::*pixel-programs*) (error "define-pixel-draws ~S: no nodes ~S are loaded (XSPE_MACHINE_PIXELS)" name nodes))))
          (isa (first entry)) (registers (second entry)) (storages (third entry)) (n (length registers)) (key (isa-state (find-isa isa)))
          (bits (isa-word-bits (find-isa isa))) (parts (ceiling bits 32)) (most (first words)) (text (string-downcase (symbol-name name)))
@@ -65,13 +70,13 @@
                (once (what) `(when (= ,*said* 0) (setq ,*said* 1) (pixel-say ,text ,what))))
         `(progn
            (declaim (type (simple-array u32 (,n)) ,*nodes*) (type (simple-array u64 (,most)) ,*words*) (type (simple-array u32 (,most)) ,*kinds*)
-                    (type (simple-array u64 (,+pixel-kinds+)) ,*keys* ,*pipes*) (type u32 ,*made* ,*said*) (type (simple-array u32 (,(* 1024 nr))) ,*rows*))
+                    (type (simple-array u64 (,+pixel-kinds+)) ,*keys* ,*pipes*) (type u32 ,*made* ,*said*) (type (simple-array u32 (,(* 1024 (max 1 nr)))) ,*rows*))
            (defvar ,*nodes* (make-array ,n :element-type 'u32 :initial-element 0))
            (defvar ,*words* (make-array ,most :element-type 'u64 :initial-element 0))
            (defvar ,*kinds* (make-array ,most :element-type 'u32 :initial-element 0))
            (defvar ,*keys* (make-array ,+pixel-kinds+ :element-type 'u64 :initial-element 0))
            (defvar ,*pipes* (make-array ,+pixel-kinds+ :element-type 'u64 :initial-element 0) "a program's pipeline, 0 when it could not be made")
-           (defvar ,*rows* (make-array ,(* 1024 nr) :element-type 'u32 :initial-element 0))
+           (defvar ,*rows* (make-array ,(* 1024 (max 1 nr)) :element-type 'u32 :initial-element 0))
            (defparameter ,*made* 0)
            (declaim (type u64 ,*met*))
            (defparameter ,*met* 0 "the primitives left to the processor because they meet what they read")
@@ -85,7 +90,8 @@
                (declare (type u32 gx gy row) (ignorable row))
                ,@(loop for (m kind . more) in memories
                        collect (if (eq kind :card)
-                                   `(setf (aref *pixel-page* ,(number m)) +pixel-card+ (aref *pixel-memory-at* ,(number m)) ,(1- (integer-length (first more))) (aref *pixel-band* ,(number m)) 0)
+                                   `(setf (aref *pixel-page* ,(number m)) +pixel-card+ (aref *pixel-memory-at* ,(number m)) ,(1- (integer-length (first more)))
+                                          (aref *pixel-band* ,(number m)) 0 (aref *pixel-base* ,(number m)) ,(getf (rest more) :at 0))
                                    `(setf (aref *pixel-page* ,(number m)) 0 (aref *pixel-memory-at* ,(number m)) ,(first (find m tables :key (lambda (x) (first (third x))))))))
                (dotimes (k ,n) (setf (aref ,*nodes* k) core:+pixel-unset+))
                ,@(give x '(sxg-node "add" gx (sxg-param (sxg-const 5))))
@@ -104,13 +110,15 @@
                (let ((inside (sx (and (< gx (param 3)) (< gy (param 4))))))
                  (declare (type u32 inside))
                  (dotimes (i *pixel-store-n*)
-                   ,@(let ((cards (loop for (m kind . more) in memories when (eq kind :card) collect (list (number m) (1- (integer-length (first more)))))))
-                       `((let ((shift (case (aref *pixel-store-storage* i) ,@cards (t 0))))
-                           (declare (type u32 shift))
+                   ,@(let ((cards (loop for (m kind . more) in memories when (eq kind :card) collect (list (number m) (1- (integer-length (first more))))))
+                         (bases (loop for (m kind . more) in memories when (eq kind :card) collect (list (number m) (getf (rest more) :at 0)))))
+                       `((let ((shift (case (aref *pixel-store-storage* i) ,@cards (t 0)))
+                               (base (case (aref *pixel-store-storage* i) ,@bases (t 0))))
+                           (declare (type u32 shift base))
                            (when (= shift 0)
                              (host-write-string ,(format nil "present: ~A's program stores to a memory that is not the card's" text)) (host-newline)
                              (return-from ,make 0))
-                           (let* ((at (aref *pixel-store-place* i))
+                           (let* ((at (if (= base 0) (aref *pixel-store-place* i) (sxg-node "add" (aref *pixel-store-place* i) (sxg-const base))))
                                   (merge (sx-when-begin (sxg-node "band" inside (sxg-node "ne" (aref *pixel-store-when* i) (sxg-const 0))))))
                              (declare (type u32 at merge))
                              (sx-mem-write (sxg-node "and" at (sxg-const (- (ash 1 shift) 1))) (sxg-node "shr" at (sxg-const shift)) (aref *pixel-store-value* i))
@@ -145,7 +153,8 @@
                ;; the box is that of the covered pixels
                (loop for ,(first row) from from below to do
                  ,@(rest row)
-                 (let ((a (sext 32 ,(value (first rows)))) (b (sext 32 ,(value (second rows)))) (i (* ,nr (- ,(first row) from))))
+                 (let ((a (sext 32 ,(if span (first span) (value (first rows))))) (b (sext 32 ,(if span (second span) (value (second rows)))))
+                       (i (* ,nr (- ,(first row) from))))
                    (declare (type s32 a b) (type u32 i))
                    (when (< a b) (setq x0 (min x0 a) x1 (max x1 b) y0 (min y0 ,(first row)) y1 (max y1 (+ ,(first row) 1))))
                    (setf ,@(loop for v in rows for j from 0 append `((aref ,*rows* (+ i ,j)) ,(value v))))))
@@ -173,5 +182,4 @@
                                                           (logior ,@(loop for b below per collect `(let ((,var (+ (* ,per j) ,b))) (declare (type u32 ,var)) (wrap 32 (ash (the u32 ,form) ,(* b (floor 32 per)))))))))))
                (dotimes (j (* ,nr (- y1 y0)))
                  (present-raster-put32 (+ base (* 4 (+ ,table-words j))) (aref ,*rows* (+ (* ,nr (- y0 from)) j))))
-               (present-raster-dispatch pipe at (- x1 x0) (- y1 y0))
-               1)))))))
+               (if (= (present-raster-dispatch pipe at (- x1 x0) (- y1 y0)) 0) 2 1))))))))

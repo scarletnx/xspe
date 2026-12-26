@@ -22,7 +22,7 @@ xspe_eval_test(ndsgx_passplan_rt ${XSPE_CORE} ${XSPE_NDSGX} ${ndsgx_t}/passplan_
 xspe_lower_test(ndsgx_passplan_rt ${XSPE_CORE} ${XSPE_NDSGX} ${ndsgx_t}/passplan_rt.lisp)
 # whole polygons and pictures by those rules (prim.lisp, draw.lisp) against the same by hand: a pixel at a time, and in lines of
 # pixels (loops.lisp, line.lisp)
-set(ndsgx_draws ${ndsgx_t}/before.lisp ${ndsgx_t}/draw.lisp)
+set(ndsgx_draws ${ndsgx_t}/before.lisp ${ndsgx_t}/any.lisp ${ndsgx_t}/draw.lisp)
 xspe_eval_test(ndsgx_draw ${XSPE_CORE} ${XSPE_NDSGX} ${ndsgx_draws} ${ndsgx_t}/run.lisp)
 xspe_lower_test(ndsgx_draw ${XSPE_CORE} ${XSPE_NDSGX} ${ndsgx_draws})
 xspe_lower_test(ndsgx_lines ${XSPE_CORE} ${XSPE_NDSGX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}

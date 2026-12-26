@@ -95,19 +95,27 @@
     (gx-polygon gx p))
   nil)
 
-(defun gx-render (gx)
-  "the picture of the render list: the rear plane, every polygon (degenerate ones and those
-   past the screen's bottom are not drawn), edge marking, fog"
+(defun gx-render-picture (gx)
+  "the rear plane, every polygon of the render list (degenerate ones and those past the screen's bottom are not drawn),
+   edge marking, fog"
   (declare (type prim gx))
-  (when (= (gx-bound gx) 0) (px-bind-textures gx) (setf (gx-bound gx) 1))
-  (px-bind-toon gx)
-  (pass-bind gx)
   (gx-pass gx 0)
   (dotimes (k (gx-render-count gx))
     (let ((p (aref (gx-rlist gx) k)))
       (unless (logbitp 0 (aref (gx-p-flags gx) p))
         (polygon-gfx gx p))))
   (gx-pass gx 1)
+  nil)
+
+(defun gx-render (gx)
+  "the picture of the render list, by the processor or a graphics chip"
+  (declare (type prim gx))
+  (when (= (gx-bound gx) 0) (px-bind-textures gx) (setf (gx-bound gx) 1))
+  (px-bind-toon gx)
+  (pass-bind gx)
+  (when (= (gx-card-render gx) 0) (gx-render-picture gx))
+  (let ((dc (gx-render-disp-cnt gx)))
+    (when (logbitp 4 dc) (gx-gap gx +gap-antialias+)))
   nil)
 
 (defun gx-line-rgba (gx x y)
