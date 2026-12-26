@@ -239,6 +239,10 @@
 (defparameter *line-addr* 0) (defparameter *line-row* 0) (defparameter *line-cursor* 0)
 (defvar *shown-dac* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *shown-att* (make-array 16 :element-type 'u32 :initial-element 0))
+(define-run-variables *shown-size* *shown-kind* *shown-doubled* *shown-height*
+                      *shown-font0* *shown-font1* *shown-flags* *shown-planes*
+                      *shown-vmask* *shown-vram* *shown-words*
+                      *line-addr* *line-row* *line-cursor* *shown-dac* *shown-att*)
 
 (define-picture-rows vga-rows
   :isa isa.vga:screen :step isa.vga:screen-step :state (isa.vga:make-screen)
