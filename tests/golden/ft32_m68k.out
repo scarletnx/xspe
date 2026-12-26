@@ -4,7 +4,7 @@ ft32 host tiles (50): add addi ror rori sub subi ldl ldli logand_r andi logior_r
   negl d0        [cost=1754] -> (ISA.FT32::LDK 3 0) (ISA.FT32::SUB 2 3 1) | sat=proved | parity=10/10
   addql #5,d0    [cost=877] -> (ISA.FT32::ADDI 2 1 5) | sat=proved | parity=10/10
   addql #8,d0    [cost=877] -> (ISA.FT32::ADDI 2 1 8) | sat=proved | parity=10/10
-  subql #3,d0    [cost=877] -> (ISA.FT32::ADDI 2 1 1021) | sat=proved | parity=10/10
+  subql #3,d0    [cost=877] -> (ISA.FT32::SUBI 2 1 3) | sat=proved | parity=10/10
   moveq #x5A,d0  [cost=877] -> (ISA.FT32::LDK 2 90) | sat=proved | parity=10/10
   moveq #-7,d0   [cost=877] -> (ISA.FT32::LDK 2 1048569) | sat=proved | parity=10/10
 m68k -> ft32 single-insn: 8/8 SAT-proved, 80/80 runs match

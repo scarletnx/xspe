@@ -37,7 +37,8 @@
   (antic-render-frame)
   (chk "list-blank" (screen-pixel 0 7) (gtia-color-rgb #x82))
   (chk "list-e" (screen-pixel 0 8) (gtia-color-rgb #x46))
-  (chk "list-f-on" (screen-pixel 0 9) (gtia-color-rgb #xCA))
+  ;; ANTIC Mode F hi-res foreground uses COLPF2 hue (#x10) + COLPF1 luma (#x0A) -> #x1A
+  (chk "list-f-on" (screen-pixel 0 9) (gtia-color-rgb #x1A))
   (chk "list-f-off" (screen-pixel 1 9) (gtia-color-rgb #x1E))
   (chk "list-after" (screen-pixel 0 10) (gtia-color-rgb #x82))
   (chk "list-last" (screen-pixel 319 191) (gtia-color-rgb #x82))

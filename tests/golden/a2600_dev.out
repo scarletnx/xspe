@@ -118,8 +118,10 @@ the playfield in front, no score mode: COLUPF on the right half: ok
 no priority: player 0 takes COLUP0 over the playfield: ok
 no priority: player 1 takes COLUP1 over the playfield: ok
 no priority: the ball takes COLUPF over the playfield: ok
-the playfield in front, score mode: COLUP0 on the left half: ok
-the playfield in front, score mode: COLUP1 on the right half: ok
+score mode, no priority: COLUP0 on the left half: ok
+score mode, no priority: COLUP1 on the right half: ok
+the playfield in front, score mode: COLUPF on the left half: ok
+the playfield in front, score mode: COLUPF on the right half: ok
 the ball in front, score mode: the ball keeps COLUPF on the left: ok
 the ball in front, score mode: the ball keeps COLUPF on the right: ok
 a wrap held by a strobe's level does not count: ok

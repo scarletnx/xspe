@@ -596,13 +596,20 @@
          (dot-of 0 1 0 0 0 10) (colour #x22))
   (check "no priority: the ball takes COLUPF over the playfield"
          (dot-of 0 0 0 0 1 10) (colour #x33))
-  (m6502-bus-write8 #x000A #x06)                 ; D2 and D1: priority and the score mode
+  (m6502-bus-write8 #x000A #x02)                 ; D1: score mode without priority
   (tia-tick)
   (tia-tick)
-  (check "the playfield in front, score mode: COLUP0 on the left half"
+  (check "score mode, no priority: COLUP0 on the left half"
          (dot-of 0 0 0 0 0 10) (colour #x11))
-  (check "the playfield in front, score mode: COLUP1 on the right half"
+  (check "score mode, no priority: COLUP1 on the right half"
          (dot-of 0 0 0 0 0 90) (colour #x22))
+  (m6502-bus-write8 #x000A #x06)                 ; D2 and D1: priority beats score mode (PFP > SCORE)
+  (tia-tick)
+  (tia-tick)
+  (check "the playfield in front, score mode: COLUPF on the left half"
+         (dot-of 0 0 0 0 0 10) (colour #x33))
+  (check "the playfield in front, score mode: COLUPF on the right half"
+         (dot-of 0 0 0 0 0 90) (colour #x33))
   (check "the ball in front, score mode: the ball keeps COLUPF on the left"
          (dot-of 0 0 0 0 1 20) (colour #x33))
   (check "the ball in front, score mode: the ball keeps COLUPF on the right"
