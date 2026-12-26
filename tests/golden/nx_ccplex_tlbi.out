@@ -1,0 +1,82 @@
+tlbi vmalle1is
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok   each core read page A
+ok   cores 1 and 3 sleep, their turns skipped
+ok   after it: core 0 reads page B
+ok   core 2, at work
+ok   cores 1 and 3 still sleep
+ok   cores 1 and 3, woken
+ok   no exception
+tlbi vae1is, x14
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok   each core read page A
+ok   cores 1 and 3 sleep, their turns skipped
+ok   after it: core 0 reads page B
+ok   core 2, at work
+ok   cores 1 and 3 still sleep
+ok   cores 1 and 3, woken
+ok   no exception
+tlbi aside1is, x14
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok   each core read page A
+ok   cores 1 and 3 sleep, their turns skipped
+ok   after it: core 0 reads page B
+ok   core 2, at work
+ok   cores 1 and 3 still sleep
+ok   cores 1 and 3, woken
+ok   no exception
+tlbi vaale1is, x14
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok   each core read page A
+ok   cores 1 and 3 sleep, their turns skipped
+ok   after it: core 0 reads page B
+ok   core 2, at work
+ok   cores 1 and 3 still sleep
+ok   cores 1 and 3, woken
+ok   no exception
+tlbi vmalle1, this core's alone
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok   each core read page A
+ok   cores 1 and 3 sleep, their turns skipped
+ok   after it: core 0 reads page B
+ok   core 2, at work
+ok   cores 1 and 3 still sleep
+ok   cores 1 and 3, woken
+ok   no exception
+nx_ccplex_tlbi: all passed
+[exit 0]

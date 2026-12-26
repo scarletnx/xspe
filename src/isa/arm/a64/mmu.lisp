@@ -65,6 +65,11 @@
 ;;;; TLBI empties it all (more than an entry: allowed), and so does a write
 ;;;; of SCTLR, TCR, TTBR, MAIR of any EL, HCR_EL2 and SCR_EL3 (sreg.lisp's
 ;;;; :flush): a program that changes them without TLBI sees the change.
+;;;; The TLB is the only place a translation is kept: a fetch looks in it as
+;;;; a load does. A TLBI that reaches the Inner Shareable domain (the ...IS
+;;;; forms, and at Non-secure EL1 the others too under HCR_EL2.FB, sys.lisp)
+;;;; empties the other cores' TLBs through A64-TLB-FLUSH-OTHERS, the
+;;;; machine's, before the instruction ends.
 ;;;;
 ;;;; In a body, the core's MEM and SET-MEM become A64-VA-READ8 ..
 ;;;; A64-VA-WRITE64 (state.lisp's DEFMEM :bus a64-va): the access as above,
@@ -157,6 +162,13 @@
   "the TLB empty (every TLBI; a write of the translation's registers)"
   (declare (type a64 cpu))
   (dotimes (i 64) (setf (aref (a64-tlb-va cpu) i) 0))
+  nil)
+
+(declaim (notinline a64-tlb-flush-others))
+(defun a64-tlb-flush-others (cpu)
+  "a TLBI of CPU that reaches the Inner Shareable domain: the TLBs of the system's other cores empty
+   (A64-TLB-FLUSH of each). Nothing with one core; a machine with more defines it again"
+  (declare (type a64 cpu) (ignore cpu))
   nil)
 
 ;; the PA size of TCR's IPS or PS field F, at most the A57's 44 bits
