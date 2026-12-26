@@ -3,4 +3,5 @@
 
 (in-package :sys.saturn)
 
-(define-picture-show saturn-show (saturn-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/satvdp/vdp2.lisp, run by the graphics chip on what the vertical blank found (vdp.lisp)
+(define-picture-show saturn-show (saturn-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::satvdp-vdp2-nodes :rows vdp2-picture-rows)

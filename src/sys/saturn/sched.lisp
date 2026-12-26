@@ -23,7 +23,6 @@
 (defconstant +wramh-size+ #x00100000)
 (defconstant +cache-ram0+ #x07000000)   ; 4 KiB Master SH-2 cache-as-RAM
 (defconstant +cache-ram1+ #x07001000)   ; 4 KiB Slave SH-2 cache-as-RAM
-(defconstant +screen+     #x07100000)   ; Rendered 32-bit XRGB8888 output framebuffer (up to 704x240)
 (defconstant +stage-base+ #x08000000)   ; Loader staging buffer
 
 ;; Dual SH-2 processors

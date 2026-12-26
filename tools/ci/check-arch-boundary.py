@@ -34,7 +34,7 @@ GPU_ISA_FAMILY = {
     'cps1ppu': 'cps1ppu', 'huc6261': 'huc6261', 'huc6270': 'huc6270', 'lspc2': 'lspc2',
     'mc6847': 'mc6847', 'mw8080': 'mw8080', 'zxula': 'zxula', 'nds2d': 'nds2d', 'ndsgx': 'ndsgx', 'nv2a': 'nv2a', 'nvmme': 'nvmme',
     'nvsass': 'nvsass', 'pica': 'pica', 'pm4': 'pm4', 'psxgpu': 'psxgpu', 'r700': 'r700', 'rdna': 'rdna', 'rdp': 'rdp',
-    's16bvid': 's16bvid', 'tms9918a': 'tms9918a', 'ppu2c02': 'ppu2c02', 'rogue': 'rogue', 'rsx': 'rsx', 'scanout': 'scanout', 'segavdp': 'segavdp',
+    's16bvid': 's16bvid', 'satvdp': 'satvdp', 'tms9918a': 'tms9918a', 'ppu2c02': 'ppu2c02', 'rogue': 'rogue', 'rsx': 'rsx', 'scanout': 'scanout', 'segavdp': 'segavdp',
     'tf2vid': 'tf2vid', 'tia': 'tia', 'tp1vid': 'tp1vid', 'usse': 'usse', 'uxnscreen': 'uxnscreen', 'vecbeam': 'vecbeam', 'videocore': 'videocore', 'vivante': 'vivante',
     'voodoo': 'voodoo',
 }
