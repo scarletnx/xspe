@@ -1,0 +1,5 @@
+a64: alu=11 pc_const=12 mem_copy=5 call_ind=27 vec_fp=11 ok
+cbc: alu=11 pc_const=12 mem_copy=7 call_ind=27 vec_fp=11 ok
+rv64: alu=10 pc_const=11 mem_copy=6 call_ind=26 vec_fp=10 ok
+rec_cpubench_synth: ok
+[exit 0]

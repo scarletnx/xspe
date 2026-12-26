@@ -760,7 +760,29 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64hot PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64hot "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64hot.lisp")
     xspe_ctil_opts(TESTS rec_a64hot OPTS --workers ${xspe_rec_workers})
-    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr rec_a64codegone rec_a64hot INPUT ${rec_a64_x86_search_lisp})
+    # declarative multi-guest CPU micro-benchmark (cpubench.lisp) on A64 -> x86-64:
+    # fast smoke CTest verifies bit-exact parity across all 5 synthesized workloads;
+    # rec_cpubench_a64 target runs warm/cold timing + in-process PMU counters + optional CSV append
+    xspe_lower_run(rec_cpubench_a64_smoke rec_cpubench_a64_smoke NO_ECL ONLY "^rec_cpubench_a64_smoke:"
+        ${rec_a64_x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp ${CMAKE_CURRENT_LIST_DIR}/cpubencha64smoke.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/benchpmu.h ${CMAKE_CURRENT_LIST_DIR}/benchpmu.c)
+    set_tests_properties(rec_cpubench_a64_smoke PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_cpubench_a64_smoke OPTS --workers ${xspe_rec_workers})
+    set(XSPE_CPUBENCH_CSV "" CACHE FILEPATH "Optional CSV file to append declarative CPU benchmark rows per commit")
+    set(rec_cpubench_csv_arg)
+    if(XSPE_CPUBENCH_CSV)
+        set(rec_cpubench_csv_arg "-DCSV=${XSPE_CPUBENCH_CSV}")
+    endif()
+    add_custom_target(rec_cpubench_a64
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cpubench_a64_smoke.rsp
+            -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubencha64
+            -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
+            ${rec_cpubench_csv_arg}
+            "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubencha64.lisp"
+            -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
+        DEPENDS ctil USES_TERMINAL VERBATIM)
+    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr rec_a64codegone rec_a64hot rec_cpubench_a64_smoke INPUT ${rec_a64_x86_search_lisp})
     # what DMB, DSB and ISB order between two threads on two host threads: outcomes that may never come, counted (no
     # ECL: each thread waits for the other). rec_a64_x86's files in a build whose guest threads run at once, with the
     # plans of its own few instructions
@@ -894,6 +916,38 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_cbc_idiom.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_cbc_idiom PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_cbc_idiom OPTS --workers ${xspe_rec_workers})
+    # declarative multi-guest CPU micro-benchmark on CBC -> x86-64 (interp, jit_cold, jit_warm + cbcaot aot_warm)
+    set(XSPE_CPUBENCH_CSV "" CACHE FILEPATH "Optional CSV file to append declarative CPU benchmark rows per commit")
+    set(rec_cpubench_cbc_csv_arg)
+    if(XSPE_CPUBENCH_CSV)
+        set(rec_cpubench_cbc_csv_arg "-DCSV=${XSPE_CPUBENCH_CSV}")
+    endif()
+    set(rec_cpubench_cbc_aot_lisp ${XSPE_CORE} ${XSPE_CBC} ${XSPE_ISEL_CORE}
+        ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/cpubenchcbcaot.lisp)
+    if(TARGET cbcaot AND TARGET cbcaot_exe)
+        add_custom_target(rec_cpubench_cbc
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cbc_idiom.rsp
+                -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchcbc
+                -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
+                ${rec_cpubench_cbc_csv_arg}
+                "-DINPUT=${rec_cbc_idiom_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchcbc.lisp"
+                "-DAOT_LISP=${rec_cpubench_cbc_aot_lisp}"
+                -DCBCAOT=$<TARGET_FILE:cbcaot> -DCBCAOT_EXE=$<TARGET_FILE:cbcaot_exe>
+                -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
+            DEPENDS ctil cbcaot cbcaot_exe USES_TERMINAL VERBATIM)
+    else()
+        add_custom_target(rec_cpubench_cbc
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cbc_idiom.rsp
+                -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchcbc
+                -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
+                ${rec_cpubench_cbc_csv_arg}
+                "-DINPUT=${rec_cbc_idiom_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchcbc.lisp"
+                -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
+            DEPENDS ctil USES_TERMINAL VERBATIM)
+    endif()
     # what the recompiler may emit on a build CPU without AVX-512 (hostv3.lisp in the place of the build's CPU)
     set(rec_hostfeat_lisp ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
     list(TRANSFORM rec_hostfeat_lisp REPLACE "^.*/hostcpu\\.lisp$" "${CMAKE_CURRENT_LIST_DIR}/hostv3.lisp"
@@ -937,6 +991,10 @@ xspe_rv64_files(rec_idiom_rv64_isa rv64g)
 xspe_eval_test(rec_idiom_multi ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${rec_devirt_a32_isa} ${XSPE_CBC}
     ${rec_idiom_rv64_isa} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp ${CMAKE_CURRENT_LIST_DIR}/idiom_multi.lisp)
+# declarative DEFINSN CPU benchmark workload synthesis (tests/rec/cpubench.lisp) across A64, CBC, RV64
+xspe_eval_test(rec_cpubench_synth ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${rec_devirt_a32_isa} ${XSPE_CBC}
+    ${rec_idiom_rv64_isa} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp ${CMAKE_CURRENT_LIST_DIR}/cpubenchsynth.lisp)
 # an access with an order of its own is no part of an idiom where the guest's threads run at once
 xspe_eval_test(rec_idiom_order ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/orderbuild.lisp ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp ${CMAKE_CURRENT_LIST_DIR}/idiomorder.lisp)
