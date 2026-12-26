@@ -3399,6 +3399,8 @@
                                           (step-address (insn) (declare (type u32 insn)))
                                           (mem-read (n high) (declare (type u32 n high)))
                                           (mem-write (n high) (declare (type u32 n high)))
+                                          (mem-rmw-read (n) (declare (type u32 n)))
+                                          (mem-rmw-write (n) (declare (type u32 n)))
                                           (ram-writes-p ()) (ram-write-temps ()))
              for name = (symbol-name hook)
              collect `(define-rec-by-cpu ,(rec-guest-name 'rec name)

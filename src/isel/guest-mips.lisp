@@ -146,8 +146,17 @@
     (if (and (consp a) (eq (car a) 'wrap) (eql (second a) 32) (consp (third a))
              (eq (car (third a)) 'isa.mips:vr4300-translate))
         (destructuring-bind (va a0 sz fault) (cddr (third a))
-          (and (eql a0 acc) (eql (* 8 sz) n) (equal va fault) va))
+          (and (eql a0 acc) (eql (* 8 sz) n)
+               (or (equal va fault)
+                   (multiple-value-bind (base k) (core:aligned-sub-base va)
+                     (and base (equal base fault) (eql (ash 1 k) sz))))
+               va))
         a))
+
+  (defun mips-bus-read-effect-p (k)
+    (and (consp k) (eq (car k) :effect) isa.mips::*mips-bus*
+         (eql 0 (search (format nil "~A-READ" (symbol-name isa.mips::*mips-bus*))
+                        (symbol-name (second k))))))
 
   (defun mips-bus-op-bits (e suffix arity)
     "width in bits of bus call E matching (*MIPS-BUS* SUFFIX N) with ARITY elements, else nil"
@@ -172,9 +181,7 @@
                         (= (length (second k)) 3) (symbolp (third (second k))) (null high))
                    (setq high x))
                   ((mips-translate-effect-p k))
-                  ((and (consp k) (eq (car k) :effect) isa.mips::*mips-bus*
-                        (eql 0 (search (format nil "~A-READ" (symbol-name isa.mips::*mips-bus*))
-                                       (symbol-name (second k))))))
+                  ((mips-bus-read-effect-p k))
                   (t (setq ok nil)))))
         (when (and (null rt) (null ldr) high) (setq rt high high nil))
         (when (and ok (or rt (and ldr ldv (symbolp (cdr ldr)))))
@@ -184,8 +191,10 @@
             (when v
               (labels ((walk (e)
                          (cond ((atom e))
-                               ((and (eq (car e) 'mem-read) (integerp (second e))) (push (list (second e) (third e) e) reads))
-                               ((mips-bus-op-bits e "-READ" 2) (push (list (mips-bus-op-bits e "-READ" 2) (second e) e) reads))
+                               ((and (eq (car e) 'mem-read) (integerp (second e)))
+                                (pushnew (list (second e) (third e) e) reads :test #'equal))
+                               ((mips-bus-op-bits e "-READ" 2)
+                                (pushnew (list (mips-bus-op-bits e "-READ" 2) (second e) e) reads :test #'equal))
                                (t (mapc #'walk e)))))
                 (walk v))
               (when (= (length reads) 1)
@@ -211,13 +220,14 @@
   ;; guarded on VR4300 by (= (mips-exc cpu) 0) around VR4300-TRANSLATE. For SB/SH, X is the lane-shifted
   ;; word (wrap 32 (ash V S)); for 128-bit SQ, :high names the upper 64-bit register file slot.
   (defun mips-store-info (insn)
-    "for a store of one write of the machine's bus: (:n bits :va VA :value X :high H :traps traps); else nil"
+    "for a store of one write of the machine's bus: (:n bits :va VA :value X :high H :traps traps :rmw R); else nil"
     (when isa.mips::*mips-bus*
       (let* ((p (format nil "~A-WRITE" (symbol-name isa.mips::*mips-bus*)))
              (*guarded-effects*
               (append (mapcar (lambda (n) (format nil "~A~D" p n)) '(8 16 32 64 128)) *guarded-effects*)))
         (multiple-value-bind (w traps) (mips-writes insn)
-          (let ((w (remove-if (lambda (x) (mips-translate-effect-p (car x))) (drop-place-reads w))))
+          (let ((w (remove-if (lambda (x) (or (mips-translate-effect-p (car x)) (mips-bus-read-effect-p (car x))))
+                              (drop-place-reads w))))
             (when (and (= (length w) 1) (consp (car (first w))) (eq (car (car (first w))) :effect)
                        (not (member :unknown traps)))
               (let* ((raw (cdr (first w)))
@@ -226,7 +236,7 @@
                             (third raw) raw))
                      (n (mips-bus-op-bits e "-WRITE" 3))
                      (va (and n (mips-unwrap-va (second e) 1 n)))
-                     (x (and va (third e))) (high nil))
+                     (x (and va (third e))) (high nil) (rmw nil))
                 (when (and x (< n 32))
                   (setq x (and (consp x) (eq (car x) 'wrap) (eql (second x) 32) (consp (third x))
                                (eq (car (third x)) 'ash) (= (length (third x)) 3) (second (third x)))))
@@ -237,7 +247,22 @@
                          (h (and hi (second hi))))
                     (setq high (and h (consp h) (eq (car h) :rf) (= (length h) 3) (symbolp (third h)) h)
                           x (and high (find-if-not (lambda (u) (eq u hi)) terms)))))
-                (when x (list :n n :va va :value x :high high :traps traps))))))))))
+                (when (and x (member n '(32 64)))
+                  (let ((reads nil))
+                    (labels ((walk (u)
+                               (cond ((atom u))
+                                     ((mips-bus-op-bits u "-READ" 2)
+                                      (pushnew (list (mips-bus-op-bits u "-READ" 2) (second u) u) reads :test #'equal))
+                                     (t (mapc #'walk u)))))
+                      (walk x))
+                    (when reads
+                      (destructuring-bind (rn ra rform) (first reads)
+                        (if (and (= (length reads) 1) (= rn n) (equal ra (second e)))
+                            (setq rmw t
+                                  x (subst (if (>= n 64) `(:reg ,+loaded-reg+) `(wrap ,n (:reg ,+loaded-reg+)))
+                                           rform x :test #'equal))
+                            (setq x nil))))))
+                (when x (list :n n :va va :value x :high high :traps traps :rmw rmw))))))))))
 
 ;; Windows. The RSP's loads and stores reach its DMEM, 4 KiB of guest memory
 ;; at 0400_0000h, each byte's address cut to 12 bits (src/isa/mips/rsp.lisp,
@@ -501,7 +526,12 @@
       (with-isel-host (host)
         (let ((*tile-source* (lambda () these)))
           (search-variants insn
-                           (lambda (i) (list (list (guest-assumptions i) writes (lambda () (insn-pair-guards i)))))
+                           (lambda (i)
+                             (list (list (guest-assumptions i) writes
+                                         (lambda ()
+                                           (remove-if-not (lambda (g)
+                                                            (mentions-p writes (remove-if-not #'symbolp (cdr g))))
+                                                          (insn-pair-guards i))))))
                            (normal-cover-strategy (mips-field-widths insn)))))))
 
   (defun mips-noop-variant-p (v)
@@ -601,12 +631,14 @@
                        out)))))))))
 
   (defun mips-access-base (va)
-    "the base register field of a load's or store's address VA: MIPS-BASE's, or of (logand A M) under wraps of
-     32 or 64 bits, M a number (LQ's and SQ's address, its low bits ignored): A's"
+    "the base register field of a load's or store's address VA: MIPS-BASE's, or of (logand A M) or
+     (- A (wrap K A)) under wraps of 32 or 64 bits (LQ/SQ/LWL..SDR): A's"
     (let ((x va))
       (loop while (and (consp x) (eq (car x) 'wrap) (member (second x) '(32 64))) do (setq x (third x)))
-      (if (and (consp x) (eq (car x) 'logand) (= (length x) 3) (integerp (third x)))
-          (mips-base (second x))
+      (or (and (consp x) (eq (car x) 'logand) (= (length x) 3) (integerp (third x)) (mips-base (second x)))
+          (multiple-value-bind (base k) (core:aligned-sub-base x)
+            (declare (ignore k))
+            (and base (mips-base base)))
           (mips-base va))))
 
   (defun mips-rec-store-writes (key insn)
@@ -784,7 +816,7 @@
     (loop for (name nil avs vvs) in rows
           for insn = (find-insn guest name)
           for info = (mips-store-info insn)
-          for view = (mips-rec-view key insn nil)
+          for view = (mips-rec-view key insn (getf info :rmw))
           for bits = (mips-rec-host key guest :bits)
           for base = (let ((*field-widths* (mips-field-widths insn))) (mips-access-base (getf info :va)))
           for va = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :va) :test #'equal))

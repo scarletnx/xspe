@@ -110,6 +110,85 @@
   (isa.mips::sw  :rt 3 :rs 6 :imm 4)
   (isa.mips::sd  :rt 4 :rs 6 :imm 8))
 
+;; VR4300 program 6: KSEG0 RDRAM unaligned word loads (lwl/lwr all 4 offsets, sign-ext vs hi32 preserve, r0)
+(def-mips-prog isa.mips::vr4300 *vr-unalign-wloads*
+  (isa.mips::lwl :rt 10 :rs 6 :imm 0)
+  (isa.mips::lwl :rt 11 :rs 6 :imm 1)
+  (isa.mips::lwl :rt 12 :rs 6 :imm 2)
+  (isa.mips::lwl :rt 13 :rs 6 :imm 3)
+  (isa.mips::lwl :rt 14 :rs 6 :imm 4)
+  (isa.mips::lwr :rt 15 :rs 6 :imm 0)
+  (isa.mips::lwr :rt 16 :rs 6 :imm 1)
+  (isa.mips::lwr :rt 17 :rs 6 :imm 2)
+  (isa.mips::lwr :rt 18 :rs 6 :imm 3)
+  (isa.mips::lwr :rt 19 :rs 6 :imm 4)
+  (isa.mips::lwr :rt 20 :rs 6 :imm 7)
+  (isa.mips::lwl :rt 21 :rs 6 :imm 1)
+  (isa.mips::lwr :rt 21 :rs 6 :imm 4)
+  (isa.mips::lwl :rt 0  :rs 6 :imm 2)
+  (isa.mips::lwr :rt 0  :rs 6 :imm 3))
+
+;; VR4300 program 7: KSEG0 RDRAM unaligned doubleword loads (ldl/ldr all 8 offsets, pair, r0)
+(def-mips-prog isa.mips::vr4300 *vr-unalign-dloads*
+  (isa.mips::ldl :rt 10 :rs 6 :imm 0)
+  (isa.mips::ldl :rt 11 :rs 6 :imm 1)
+  (isa.mips::ldl :rt 12 :rs 6 :imm 2)
+  (isa.mips::ldl :rt 13 :rs 6 :imm 3)
+  (isa.mips::ldl :rt 14 :rs 6 :imm 4)
+  (isa.mips::ldl :rt 15 :rs 6 :imm 5)
+  (isa.mips::ldl :rt 16 :rs 6 :imm 6)
+  (isa.mips::ldl :rt 17 :rs 6 :imm 7)
+  (isa.mips::ldr :rt 18 :rs 6 :imm 0)
+  (isa.mips::ldr :rt 19 :rs 6 :imm 1)
+  (isa.mips::ldr :rt 20 :rs 6 :imm 2)
+  (isa.mips::ldr :rt 21 :rs 6 :imm 3)
+  (isa.mips::ldr :rt 22 :rs 6 :imm 4)
+  (isa.mips::ldr :rt 23 :rs 6 :imm 5)
+  (isa.mips::ldr :rt 24 :rs 6 :imm 6)
+  (isa.mips::ldr :rt 25 :rs 6 :imm 7)
+  (isa.mips::ldl :rt 26 :rs 6 :imm 3)
+  (isa.mips::ldr :rt 26 :rs 6 :imm 10)
+  (isa.mips::ldl :rt 0  :rs 6 :imm 5)
+  (isa.mips::ldr :rt 0  :rs 6 :imm 6))
+
+;; VR4300 program 8: KSEG0 RDRAM unaligned word RMW stores (swl/swr all 4 offsets + pair readback)
+(def-mips-prog isa.mips::vr4300 *vr-unalign-wstores*
+  (isa.mips::swl :rt 1  :rs 6 :imm 32)
+  (isa.mips::swl :rt 2  :rs 6 :imm 37)
+  (isa.mips::swl :rt 3  :rs 6 :imm 42)
+  (isa.mips::swl :rt 4  :rs 6 :imm 47)
+  (isa.mips::swr :rt 1  :rs 6 :imm 48)
+  (isa.mips::swr :rt 2  :rs 6 :imm 53)
+  (isa.mips::swr :rt 3  :rs 6 :imm 58)
+  (isa.mips::swr :rt 4  :rs 6 :imm 63)
+  (isa.mips::swl :rt 3  :rs 6 :imm 65)
+  (isa.mips::swr :rt 3  :rs 6 :imm 68)
+  (isa.mips::lwl :rt 20 :rs 6 :imm 65)
+  (isa.mips::lwr :rt 20 :rs 6 :imm 68))
+
+;; VR4300 program 9: KSEG0 RDRAM unaligned doubleword RMW stores (sdl/sdr all 8 offsets + pair readback)
+(def-mips-prog isa.mips::vr4300 *vr-unalign-dstores*
+  (isa.mips::sdl :rt 1  :rs 6 :imm 32)
+  (isa.mips::sdl :rt 2  :rs 6 :imm 41)
+  (isa.mips::sdl :rt 3  :rs 6 :imm 50)
+  (isa.mips::sdl :rt 4  :rs 6 :imm 59)
+  (isa.mips::sdl :rt 1  :rs 6 :imm 68)
+  (isa.mips::sdl :rt 2  :rs 6 :imm 77)
+  (isa.mips::sdl :rt 3  :rs 6 :imm 86)
+  (isa.mips::sdl :rt 4  :rs 6 :imm 95)
+  (isa.mips::sdr :rt 1  :rs 6 :imm 96)
+  (isa.mips::sdr :rt 2  :rs 6 :imm 105)
+  (isa.mips::sdr :rt 3  :rs 6 :imm 114)
+  (isa.mips::sdr :rt 4  :rs 6 :imm 123)
+  (isa.mips::sdr :rt 1  :rs 6 :imm 132)
+  (isa.mips::sdr :rt 2  :rs 6 :imm 141)
+  (isa.mips::sdr :rt 3  :rs 6 :imm 150)
+  (isa.mips::sdr :rt 4  :rs 6 :imm 159)
+  (isa.mips::sdl :rt 2  :rs 6 :imm 163)
+  (isa.mips::sdr :rt 2  :rs 6 :imm 170)
+  (isa.mips::ldl :rt 21 :rs 6 :imm 163)
+  (isa.mips::ldr :rt 21 :rs 6 :imm 170))
+
 ;; RSP program 1: 32-bit ALU, bitwise, shifts
 (def-mips-prog isa.mips::rsp *rsp-alu*
   (isa.mips::addu  :rd 10 :rs 1 :rt 2)
@@ -248,6 +327,11 @@
             (let ((word (mem-read 32 (wrap 32 pc))))
               (cond ((= word (ppc-c-load +ppc-r0+ :entry)) (setf (aref (isa.ppc::ppu-gpr ppu) 0) +ppc-c-entry+ (isa.ppc::ppu-pc ppu) (wrap 64 (+ pc 4))))
                     ((= word (ppc-c-load +ppc-toc+ :toc)) (setf (aref (isa.ppc::ppu-gpr ppu) 2) #x5566778811223344 (isa.ppc::ppu-pc ppu) (wrap 64 (+ pc 4))))
+                    ((and (= (logand word #xFC0007FE) #x7C0000AE)
+                          (= (aref (isa.ppc::ppu-gpr ppu) (ldb (byte 5 16) word)) (host-rec-lines-at sys.n64::*code-lines*)))
+                     (let ((idx (aref (isa.ppc::ppu-gpr ppu) (ldb (byte 5 11) word))))
+                       (setf (aref (isa.ppc::ppu-gpr ppu) (ldb (byte 5 21) word)) (aref sys.n64::*code-lines* idx)
+                             (isa.ppc::ppu-pc ppu) (wrap 64 (+ pc 4)))))
                     (t (isa.ppc::ppu-step ppu)))))
         (setq n (+ n 1))))))
 
@@ -328,11 +412,15 @@
         (isa.mips::mips-jmp cpu) 0
         (isa.mips::mips-exc cpu) 0)
   (if (= xlen 64)
-      (setf (aref (isa.mips::mips-gpr cpu) 1) #x0000000012345678
-            (aref (isa.mips::mips-gpr cpu) 2) #xFFFFFFFF87654321
-            (aref (isa.mips::mips-gpr cpu) 3) #x00000000CAFEBABE
-            (aref (isa.mips::mips-gpr cpu) 4) #x0000000000000042
-            (aref (isa.mips::mips-gpr cpu) 6) #xFFFFFFFF80001000)
+      (progn
+        (dotimes (g 20)
+          (setf (aref (isa.mips::mips-gpr cpu) (+ g 10))
+                (wrap 64 (+ #x1122334455667788 (* (+ g 1) #x0102030405060708)))))
+        (setf (aref (isa.mips::mips-gpr cpu) 1) #x0102030412345678
+              (aref (isa.mips::mips-gpr cpu) 2) #xFFFFFFFF87654321
+              (aref (isa.mips::mips-gpr cpu) 3) #xA5A6A7A8CAFEBABE
+              (aref (isa.mips::mips-gpr cpu) 4) #x9988776600000042
+              (aref (isa.mips::mips-gpr cpu) 6) #xFFFFFFFF80001000))
       (setf (aref (isa.mips::mips-gpr cpu) 1) #x0000000012345678
             (aref (isa.mips::mips-gpr cpu) 2) #x0000000087654321
             (aref (isa.mips::mips-gpr cpu) 3) #x00000000CAFEBABE
@@ -355,19 +443,21 @@
       (mem-write 32 (+ phys (* 4 i)) (aref words i)))
     (mem-write 32 (+ phys (* 4 n)) #x03E00008)
     (mem-write 32 (+ phys (* 4 (+ n 1))) #x03E00008)
-    ;; Seed big-endian RDRAM data at 0x1000 in both guest memory and PPC64 mem-base mirror
-    (dotimes (i 8)
-      (let ((a (+ #x1000 (* 4 i))) (w (aref *vr-test-data* i)))
+    ;; Seed big-endian RDRAM data at 0x1000..0x10BF in both guest memory and PPC64 mem-base mirror
+    (dotimes (i 48)
+      (let ((a (+ #x1000 (* 4 i)))
+            (w (if (< i 8) (aref *vr-test-data* i) (wrap 32 (+ #xA5005A00 (* i #x01020304))))))
         (mem-write 32 a w)
         (mem-write 32 (+ +ppc-mem-base+ a) w)))
     ;; Translate block
     (rec-reset)
     (let* ((fb-before *rec-fallback*)
+           (c-before *ppc-c-calls*)
            (slot (rec-translate-key pc pc 0))
            (entry (aref *rec-entry* slot))
            (len (aref *rec-len* slot))
            (code-len (- *rec-pos* entry)))
-      (declare (type u32 fb-before slot entry len code-len))
+      (declare (type u32 fb-before slot entry len code-len) (type u64 c-before))
       (unless (= len n)
         (fail-hex label "block len" len n))
       (unless (= *rec-fallback* fb-before)
@@ -378,15 +468,22 @@
       (let ((ran (ppc-exec-block label entry code-len +ppc-ctx-base+ +ppc-mem-base+)))
         (declare (type u32 ran))
         (unless (= ran n)
-          (fail-hex label "returned insn count" ran n)))
+          (fail-hex label "returned insn count" ran n))
+        (unless (= *ppc-c-calls* c-before)
+          (fail-hex label "unexpected C call(s)" (- *ppc-c-calls* c-before) 0)))
       ;; Run reference VR4300 interpreter
       (dotimes (i n) (isa.mips::vr4300-step cpu))
-      ;; Compare GPRs, PC, NPC
+      ;; Compare GPRs, PC, NPC, and RDRAM bytes 0x1000..0x10BF
       (dotimes (g 32)
         (let ((got (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips gpr) (* 8 g))))
               (want (aref (isa.mips::mips-gpr cpu) g)))
           (unless (= got want)
             (fail-hex label "GPR mismatch" got want))))
+      (dotimes (i 192)
+        (let ((got (mem-read 8 (+ +ppc-mem-base+ #x1000 i)))
+              (want (mem-read 8 (+ #x1000 i))))
+          (unless (= got want)
+            (fail-hex label "RDRAM byte mismatch" got want))))
       (let ((got-pc (mem-read 32 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips pc))))
             (want-pc (isa.mips::mips-pc cpu)))
         (unless (= got-pc want-pc) (fail-hex label "PC mismatch" got-pc want-pc)))
@@ -1176,6 +1273,11 @@
   (vr-diff-block "br-taken" *vr-br-taken* 3)
   (vr-diff-block "br-nottaken" *vr-br-nottaken* 3)
   (vr-diff-block "loads" *vr-loads* 7)
+  (vr-diff-block "stores" *vr-stores* 4)
+  (vr-diff-block "unalign-wloads" *vr-unalign-wloads* 15)
+  (vr-diff-block "unalign-dloads" *vr-unalign-dloads* 20)
+  (vr-diff-block "unalign-wstores" *vr-unalign-wstores* 12)
+  (vr-diff-block "unalign-dstores" *vr-unalign-dstores* 20)
   (vr-decode-only "stores-decode" *vr-stores* 4)
   (rsp-diff-block "alu" *rsp-alu* 13)
   (rsp-diff-block "dmem" *rsp-dmem* 8)
