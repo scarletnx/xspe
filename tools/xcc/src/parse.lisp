@@ -309,16 +309,31 @@
   (declare (type (unsigned-byte 32) i))
   (and (= *gnu89* 1) (name-is (tks i) "restrict")))
 
+;; by name: 0 not looked up yet, else 1 no word that starts a type, 2 one, 3 one of C23's
+(defstore tyw *tyw* (word +names-cap+ (unsigned-byte 8)))
+(defaccess tyw *tyw*)
+
+(defun tyspec-word (s)
+  "does the spelling S start a type: 1 no, 2 yes, 3 where no declaration has it (C23's words), kept by name"
+  (declare (type (unsigned-byte 32) s))
+  (let ((v (if (< s +names-cap+) (tyw word s) 0)))
+    (declare (type (unsigned-byte 32) v))
+    (when (= v 0)
+      (macrolet ((one-of (words) `(or ,@(loop for w in (symbol-value words) collect `(name-is s ,w)))))
+        (setq v (cond ((one-of *tyspec-words*) 2) ((one-of *tyspec-c23*) 3) (t 1))))
+      (when (< s +names-cap+) (setf (tyw word s) v)))
+    v))
+
 (defun starts-type (i)
   (declare (type (unsigned-byte 32) i))
   (and (= (tkk i) +ck-id+)
        (not (gnu89-name-p i))
-       (macrolet ((words () `(or ,@(loop for w in *tyspec-words* collect `(name-is (tks i) ,w))
-                                 ,@(loop for w in *tyspec-c23* collect `(kw23 i ,w)))))
-         (or (words)
+       (let* ((s (tks i)) (w (tyspec-word s)))
+         (declare (type (unsigned-byte 32) s w))
+         (or (= w 2)
+             (and (= w 3) (= *gnu89* 0) (= (sc-find s 0) 0))
              (and (tg-win-p (ct tg))
-                  (or (name-is (tks i) "__int64") (name-is (tks i) "__int32")
-                      (name-is (tks i) "__int16") (name-is (tks i) "__int8")))
+                  (or (name-is s "__int64") (name-is s "__int32") (name-is s "__int16") (name-is s "__int8")))
              (is-typedef-name i)))
        t))
 
