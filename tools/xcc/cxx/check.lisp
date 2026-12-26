@@ -91,9 +91,18 @@
       (setq *bad* +r-instantiation+))))
 
 (defun ensure-fn-checked (f)
-  "if function F's body is waiting in *Q-FN* or *OOMF-*, check it on demand so constexpr evaluation or auto return deduction can run it"
+  "if function F's body is waiting in *Q-FN*, un-queued as an instance, or in *OOMF-*, check it on demand"
   (declare (type (unsigned-byte 32) f))
   (when (= (aref *en-init* f) 0)
+    ;; if F is a function template specialization deferred in an unevaluated context, queue it now on demand
+    (when (eflag f +ef-instance+)
+      (let ((sp (find-spec-of-entity f)))
+        (declare (type (unsigned-byte 32) sp))
+        (when (and (/= sp 0) (= (aref *sp-queued* (- sp 1)) 0))
+          (let ((tmpl (aref *sp-tmpl* (- sp 1))))
+            (declare (type (unsigned-byte 32) tmpl))
+            (when (and (/= tmpl 0) (= (ek tmpl) +e-ftmpl+))
+              (instantiate-function tmpl sp 0))))))
     (let ((found 0))
       (declare (type (unsigned-byte 32) found))
       (loop for i from 0 below *nq*
@@ -133,13 +142,13 @@
 
 (defun checker-reset ()
   (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *cur-node* 0 *nlp* 1 *lp-pin* 1 *ntmp* 0 *nx* 0 *x-pin* 0 *nchecked* 0 *ncand* 0 *nics* 0 *nce-obj* 0
-        *cur-class* 0 *cur-fn* 0 *this* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
+        *cur-class* 0 *cur-fn* 0 *this* 0 *lambda-this-field* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
         *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *c-linkage-single* 0 *nstr* 0 *ngl* 0
         *dep-qual* 0 *unevaluated* 0 *nfr* 0 *in-var-spec* 0 *fn-constrained* 0 *elide-i* 0
         *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0 *cfail* 0 *lam-pos* 0
         *ce-sp* 0 *ce-asp* 0 *ce-base* 0 *ce-flow* 0 *ce-steps* 0 *ce-ret* 0)
-  (dotimes (k +lam-cache+) (setf (aref *lam-node* k) 0 (aref *lam-cls* k) 0))
+  (dotimes (k +lam-cache+) (setf (aref *lam-node* k) 0 (aref *lam-cls* k) 0 (aref *lam-capx* k) 0))
   (types-reset)
   (scopes-reset)
   (templates-reset)

@@ -2471,18 +2471,21 @@
   (dotimes (k *aot-nhosts*)
     (let* ((e (aot-image-at (+ *aot-hosts* (* 24 k)))) (name (aot-image-at (aot-word e)))
            (sig (aot-image-at (aot-word (+ e 8)))))
-      (when (= (mem-read 8 sig) (aot-ch #\*))
-        (if (aot-host-be-p)
-            (let ((nlen (aot-strlen name)))
-              (declare (type u32 nlen))
-              (aot-refuse-start) (host-write-string "host object ")
-              (dotimes (j nlen) (host-write-char (mem-read 8 (+ name j))))
-              (host-write-string ": host objects are not supported on big-endian hosts")
-              (host-newline))
-            (elfout:elf-reloc elfout:+elf-data+
-                              (+ image (- (+ *aot-hosts* (* 24 k) 16) *aot-base*))
-                              (elfout:elf-symbol name (aot-strlen name) elfout:+elf-undef+ 0 0 elfout:+elf-object+ 1)
-                              (aot-abs64) 0)))))
+      (let ((s0 (mem-read 8 sig)))
+        (declare (type u8 s0))
+        (when (or (= s0 (aot-ch #\*)) (= s0 (aot-ch #\&)))
+          (if (aot-host-be-p)
+              (let ((nlen (aot-strlen name)))
+                (declare (type u32 nlen))
+                (aot-refuse-start) (host-write-string "host object ")
+                (dotimes (j nlen) (host-write-char (mem-read 8 (+ name j))))
+                (host-write-string ": host objects are not supported on big-endian hosts")
+                (host-newline))
+              (elfout:elf-reloc elfout:+elf-data+
+                                (+ image (- (+ *aot-hosts* (* 24 k) 16) *aot-base*))
+                                (elfout:elf-symbol name (aot-strlen name) elfout:+elf-undef+ 0 0
+                                                   (if (= s0 (aot-ch #\&)) elfout:+elf-func+ elfout:+elf-object+) 1)
+                                (aot-abs64) 0))))))
   nil)
 
 ;;; ---- the host's ways into the image's functions ---------------------------------------------------

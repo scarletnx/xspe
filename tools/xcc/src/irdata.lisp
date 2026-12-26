@@ -207,12 +207,13 @@
   (let ((k 0)) (declare (type (unsigned-byte 32) k)) (loop while (/= (lw sigs (+ a k)) 0) do (setq k (+ k 1))) k))
 
 (defun ir-host-add (name star)
-  "a new entry of the host table: NAME, the signature fn-sig left at (LW NSIGS), or \"*\" for STAR 1"
+  "a new entry of the host table: NAME, the signature fn-sig left at (LW NSIGS), \"*\" for STAR 1 (object), or \"&\" for STAR 2 (function address)"
   (declare (type (unsigned-byte 32) name star))
   (when (or (>= (lw nhost) +hosts-cap+) (> (+ (lw nsigs) 4 +host-maxarg+) +sigs-cap+))
     (lw-full)
     (return-from ir-host-add 0))
-  (when (= star 1) (setf (lw sigs (lw nsigs)) 42 (lw sigs (+ (lw nsigs) 1)) 0))
+  (cond ((= star 1) (setf (lw sigs (lw nsigs)) 42 (lw sigs (+ (lw nsigs) 1)) 0))
+        ((= star 2) (setf (lw sigs (lw nsigs)) 38 (lw sigs (+ (lw nsigs) 1)) 0)))
   (setf (lw hostname (lw nhost)) name (lw hostsig (lw nhost)) (lw nsigs)
         (lw nsigs) (+ (lw nsigs) (ir-sig-len (lw nsigs)) 1))
   (setf (lw nhost) (+ (lw nhost) 1))
@@ -268,12 +269,15 @@
    the one host symbol"
   (declare (type (unsigned-byte 32) name at variadic))
   (dotimes (i (lw nhost))
-    (when (and (= (lw hostname i) name) (or (= variadic 0) (ir-sig-same (lw hostsig i) at)))
-      (unless (ir-sig-same (lw hostsig i) at)
-        (lrefuse "the host function " (:name name) " is called as " (:sig at) " here and as "
-                (:sig (lw hostsig i)) " before: one host function, one signature")
-        (return-from ir-host-function 0))
-      (return-from ir-host-function i)))
+    (let ((s0 (lw sigs (lw hostsig i))))
+      (declare (type (unsigned-byte 32) s0))
+      (when (and (= (lw hostname i) name) (/= s0 42) (/= s0 38)
+                 (or (= variadic 0) (ir-sig-same (lw hostsig i) at)))
+        (unless (ir-sig-same (lw hostsig i) at)
+          (lrefuse "the host function " (:name name) " is called as " (:sig at) " here and as "
+                  (:sig (lw hostsig i)) " before: one host function, one signature")
+          (return-from ir-host-function 0))
+        (return-from ir-host-function i))))
   (when (/= (lw hostoff) +nooff+)
     (lrefuse "the host function " (:name name) ", first called in the second pass")
     (return-from ir-host-function 0))
@@ -287,6 +291,17 @@
       (return-from ir-host-sig (+ i 1))))
   (when (/= (lw hostoff) +nooff+) (return-from ir-host-sig 0))
   (+ (ir-host-add +nooff+ 0) 1))
+
+(defun ir-host-func-addr (name)
+  "the host table's address-slot entry of the external function NAME: its signature \"&\", its third word filled by the link"
+  (declare (type (unsigned-byte 32) name))
+  (dotimes (i (lw nhost))
+    (when (and (= (lw hostname i) name) (= (lw sigs (lw hostsig i)) 38) (= (lw sigs (+ (lw hostsig i) 1)) 0))
+      (return-from ir-host-func-addr i)))
+  (when (/= (lw hostoff) +nooff+)
+    (lrefuse "the host function address " (:name name) ", first used in the second pass")
+    (return-from ir-host-func-addr 0))
+  (ir-host-add name 2))
 
 (defun ir-host-object (name)
   "the host table's entry of the object NAME, made at its first use: its signature \"*\", its third word the
