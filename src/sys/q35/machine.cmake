@@ -7,7 +7,8 @@
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PC (Q35)")
 set(XSPE_MACHINE_KIND computer)
-set(XSPE_GUESTS x86)
+set(XSPE_GUESTS x86 vga)
+set(XSPE_MACHINE_PIXELS vga:screen)
 # the CPU's accesses go through the machine's map (cpu.lisp: paging, then RAM, the BIOS, MMIO) and the system level
 set(XSPE_I386_BUS ON)
 set(XSPE_I386_SYSTEM ON)
