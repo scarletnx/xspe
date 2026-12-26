@@ -22,7 +22,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
   Pad `48h`, A-Bus Ext0 / CD Block `50h`, DMA2/1/0 `49h`/`4Ah`/`4Bh`, and VDP1 `4Dh` to Master SH-2),
   hardware revision register (`VER=4`), SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `SNDON`, `SNDOFF`,
   `CDON`, `CDOFF`, `SYSRES`, `CKCHG352`, `CKCHG320`, `INTBACK` Phase A status + Phase B standard/3D pad
-  peripheral stream with CONTINUE/BREAK, `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
+  peripheral stream with CONTINUE/BREAK (`defhid-pad saturn-pad`), `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
   (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURNHW_MODELS`).
 - **SCSP & M68EC000 (`scsp.lisp`):** Declarative YMF292-F SCSP register map (`05B00000h..05B00FFFh`
   on SH-2, mirrored at `100000h..1FFFFFh` on M68EC000), 44.1 kHz Timers A/B/C and sample IRQ,

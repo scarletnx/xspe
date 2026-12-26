@@ -147,7 +147,7 @@
                 :default (:read (sat-unmapped) :write (sat-unmapped)))
   (wramh  (:decode #xC7F00000 #x06000000) :ram +wramh-base+ :mirror #x100000)
   (wraml  (:decode #xC7F00000 #x00200000) :ram +wraml-base+ :mirror #x100000)
-  (bios   (:decode #xC7F80000 #x00000000) :ram +bios-base+ :mirror #x80000)
+  (bios   (:decode #xC7F80000 #x00000000) :rom +bios-base+ :mirror #x80000)
   (cache0 #xC0000000 #x1000 :ram +cache-ram0+ :when (= *active-sh2* 0))
   (cache1 #xC0000000 #x1000 :ram +cache-ram1+)
   (vdp1-vram (:decode #xC7F80000 #x05C00000) :ram +vdp1-vram+ :mirror #x80000)

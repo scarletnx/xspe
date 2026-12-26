@@ -80,6 +80,7 @@
 
 (defun saturn-run-frame ()
   "run dual SH-2 until a frame ends, a limit is reached, or Master SH-2 faults"
+  (saturn-pad-set (host-hid-sample 0))
   (let ((cpi *cpi*))
     (declare (type u32 cpi))
     (run-until-frame-end (*saturn-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)

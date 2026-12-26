@@ -23,13 +23,22 @@
   (chk "divu-quot" (sat-read32 #xFFFFFF14) 14)
   (chk "divu-rem"  (sat-read32 #xFFFFFF10) 2)
 
-  ;; 3. SMPC SSHON / SSHOFF / INTBACK and MINIT/SINIT FRT doorbells
+  ;; 3. SMPC SSHON / SSHOFF / INTBACK, Boot ROM read-only protection, and MINIT/SINIT FRT doorbells
   (chk "ssh2-off-init" *ssh2-on* 0)
-  (sat-write32 #x00000000 #x06006000)
-  (sat-write32 #x00000004 #x060FC000)
+  ;; Guest writes to Boot ROM (00000000h..0007FFFFh) are ignored (:rom); HLE BIOS stubs remain intact
+  (let ((stub0 (sat-read32 #x00000400)))
+    (declare (type u32 stub0))
+    (sat-write32 #x00000400 #xDEADBEEF)
+    (chk "bios-rom-ro" (sat-read32 #x00000400) stub0)
+    (chk "bios-rom-ro-cnt" (wrap 32 *sat-unmapped*) 1)
+    (setq *sat-unmapped* 0))
+  (mem-write 32 (+ +bios-base+ 0) #x06006000)
+  (mem-write 32 (+ +bios-base+ 4) #x060FC000)
   (sat-write8 #x2010001F #x02)          ; SSHON
   (chk "ssh2-on" *ssh2-on* 1)
   (chk "ssh2-pc" (sh-pc *ssh2*) #x06006000)
+  (mem-write 32 (+ +bios-base+ 0) 0)
+  (mem-write 32 (+ +bios-base+ 4) 0)
   (sat-write16 #x21000000 #x1234)       ; MINIT -> Slave FRT FTCSR bit 7
   (setq *active-sh2* 1)
   (chk "slave-frt-flag" (logand (sat-read8 #xFFFFFE11) #x80) #x80)
@@ -228,6 +237,34 @@
   (chk "dma-w0" (sat-read32 #x05C00000) #x11223344)
   (chk "dma-w1" (sat-read32 #x05C00004) #x55667788)
   (chk "dma-cnt" *scu-dma-count* 1)
+
+  ;; 4b. SCU Indirect DMA (DXMD bit 24) reads 3-word descriptors from DXW (*dma-dst*), not DXR
+  (sat-write32 #x06012000 #xAABBCCDD)   ; source payload 1
+  (sat-write32 #x06012010 #x55667799)   ; source payload 2
+  (sat-write32 #x06013000 0) (sat-write32 #x06013004 0) (sat-write32 #x06013008 0) ; zeroed D0R decoy
+  ;; 2-entry indirect table at 06014000h: (cnt, dst, src), bit 31 of src ends table
+  (sat-write32 #x06014000 4)
+  (sat-write32 #x06014004 #x05C00080)
+  (sat-write32 #x06014008 #x06012000)
+  (sat-write32 #x0601400C 4)
+  (sat-write32 #x06014010 #x05C00084)
+  (sat-write32 #x06014014 #x86012010)   ; bit 31 = end of indirect table
+  (sat-write32 #x25FE0000 #x06013000)   ; D0R decoy (ignored in indirect mode)
+  (sat-write32 #x25FE0004 #x06014000)   ; D0W = indirect table address
+  (sat-write32 #x25FE000C #x00000102)   ; D0AD (+4/+4)
+  (sat-write32 #x25FE0014 #x01000007)   ; D0MD: indirect mode (bit 24)
+  (sat-write32 #x25FE0010 #x00000101)   ; D0EN: enable + start
+  (chk "dma-ind-w0" (sat-read32 #x05C00080) #xAABBCCDD)
+  (chk "dma-ind-w1" (sat-read32 #x05C00084) #x55667799)
+  (chk "dma-ind-cnt" *scu-dma-count* 2)
+  (sat-write32 #x25FE0014 #x00000007)   ; restore direct mode
+
+  ;; 4c. Declarative HID pad (saturn-pad-set): idle = FFFFh, Start (bit 3->11) + Up (bit 4->12)
+  (saturn-pad-set (ash 1 32))
+  (chk "hid-pad-idle" *smpc-pad1* #xFFFF)
+  (saturn-pad-set (logior (ash 1 32) (ash 1 3) (ash 1 4)))
+  (chk "hid-pad-start-up" *smpc-pad1* #xE7FF)
+  (saturn-pad-set (ash 1 32))
 
   ;; 5. VDP2 Back Screen + VDP1 Polygon compositing
   (sat-write16 #x05E00000 #xFC00)       ; pure blue BGR555 at VDP2 VRAM 0

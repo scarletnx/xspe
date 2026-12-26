@@ -10,12 +10,12 @@
          (type u32 *opt-bios*))
 (defparameter *opt-hash* 0)
 (defparameter *opt-load* 0)
-(defparameter *opt-bios* 0)
+(defparameter *opt-bios* arg-none)
 
 (define-machine-options "IMAGE: a Saturn disc (.cue, .chd, .iso), raw SH-2 binary (.bin) or big-endian SH-2 ELF32 (.elf)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)")
   (:number "--load" *opt-load* "ADDR" "load/entry address in decimal for raw binaries (default 0: 06004000h)")
-  (:arg "--bios" *opt-bios* "PATH" "optional 512 KiB Saturn Boot ROM for LLE boot"))
+  (:path "--bios" *opt-bios* "PATH" "optional 512 KiB Saturn Boot ROM for LLE boot"))
 
 (define-state :packages (:sys.saturn))
 
@@ -36,7 +36,7 @@
   (apply-options)
   (saturn-reset)
   (when (/= *opt-load* 0) (setq *sat-load-addr* (wrap 32 *opt-load*)))
-  (when (/= *opt-bios* 0)
+  (when (/= *opt-bios* arg-none)
     (let ((br (saturn-load-bios *opt-bios*)))
       (when (/= br 0) (return-from machine-boot br))))
   (let ((r (saturn-load-file *opt-image*)))

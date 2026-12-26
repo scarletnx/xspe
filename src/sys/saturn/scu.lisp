@@ -166,8 +166,8 @@
          (dstep (case dcode (0 0) (1 2) (2 4) (3 8) (4 16) (5 32) (6 64) (t 128))))
     (declare (type u32 add md sstep dcode dstep))
     (if (logbitp 24 md)
-        ;; Indirect mode: 3-word descriptors (cnt, dst, src) at *DMA-SRC*, bit 31 of src ends table
-        (let ((tbl (logand (aref *dma-src* ch) #x07FFFFFC)))
+        ;; Indirect mode: 3-word descriptors (cnt, dst, src) at DXW (*DMA-DST*), bit 31 of src ends table
+        (let ((tbl (logand (aref *dma-dst* ch) #x07FFFFFC)))
           (declare (type u32 tbl))
           (dotimes (iter 256)
             (let* ((dcnt (logand (sat-read32 tbl) (if (= ch 0) #xFFFFF #xFFF)))
@@ -179,7 +179,7 @@
               (scu-dma-copy ch dsrc ddst n sstep dstep)
               (setq tbl (wrap 32 (+ tbl 12)))
               (when (logbitp 31 dsrc-raw) (return))))
-          (setf (aref *dma-src* ch) tbl
+          (setf (aref *dma-dst* ch) tbl
                 (aref *dma-cnt* ch) 0))
         ;; Direct mode
         (let* ((src (aref *dma-src* ch))
@@ -277,6 +277,35 @@
       ((/= (logand v #x80) *smpc-ib-cont*) ; CONTINUE: toggle bit 7 (accepts 80h on 1st continue)
        (setq *smpc-ib-cont* (logand v #x80))
        (smpc-emit-peripherals))))
+  nil)
+
+(defhid-pad saturn-pad
+  (l     :button :place (-30 -30) :bit 3  :low t)
+  (z     :button :place (40 -10)  :bit 4  :low t)
+  (y     :button :place (30 -10)  :bit 5  :low t)
+  (x     :button :place (20 -10)  :bit 6  :low t)
+  (r     :button :place (30 -30)  :bit 7  :low t)
+  (b     :button :place (30 10)   :bit 8  :low t)
+  (c     :button :place (40 10)   :bit 9  :low t)
+  (a     :button :place (20 10)   :bit 10 :low t)
+  (start :button :place (0 0)     :bit 11 :low t :role :start)
+  (up    :button :place (-30 -10) :bit 12 :low t)
+  (down  :button :place (-30 10)  :bit 13 :low t)
+  (left  :button :place (-40 0)   :bit 14 :low t)
+  (right :button :place (-20 0)   :bit 15 :low t)
+  (lx    :axis   :axis :x :place (-15 -15) :form :u8)
+  (ly    :axis   :axis :y :place (-15 -15) :form :u8)
+  (lt    :axis   :axis :z :place (-30 -30) :form :u8)
+  (rt    :axis   :axis :z :place (30 -30)  :form :u8))
+
+(defun saturn-pad-set (s)
+  "Apply abstract HID sample S to SMPC Port 1 buttons and 3D Control Pad axes."
+  (declare (type u64 s))
+  (setq *smpc-pad1*   (logior (hid-pad-buttons saturn-pad s 0) #x0007)
+        *smpc-pad1-x* (hid-pad-axis saturn-pad lx 0 s)
+        *smpc-pad1-y* (hid-pad-axis saturn-pad ly 0 s)
+        *smpc-pad1-r* (hid-pad-axis saturn-pad rt 0 s)
+        *smpc-pad1-l* (hid-pad-axis saturn-pad lt 0 s))
   nil)
 
 (defun smpc-vblank ()
