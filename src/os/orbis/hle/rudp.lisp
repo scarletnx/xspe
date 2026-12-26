@@ -355,8 +355,11 @@
                   ((= i +rudp-ctx-max+) +rudp-invalid-context-id+)
                   ((= (aref *rudp-listen* i) 0) +rudp-not-acceptable+)
                   ((/= (aref *rudp-opt* (+ (* i 21) 7)) 0) +rudp-wouldblock+)
-                  ((= (thread-block +wait-rudp+ (aref *rudp-id* i) 0) 1) (set-thread-phase 1) 0)
-                  (t +rudp-cancelled+)))))))
+                  ;; the phase before the switch, which makes another thread the current one
+                  (t (set-thread-phase 1)
+                     (if (= (thread-block +wait-rudp+ (aref *rudp-id* i) 0) 1)
+                         0
+                         (progn (set-thread-phase 0) +rudp-cancelled+)))))))))
 
 ;;; ---- polls -----------------------------------------------------------------------------------------
 
@@ -411,10 +414,11 @@
                   ((= p +rudp-poll-max+) +rudp-invalid-poll-id+)
                   ((= (aref *rudp-poll-cancel* p) 1) (setf (aref *rudp-poll-cancel* p) 0) +rudp-cancelled+)
                   ((= timeout 0) 0)
-                  ((= (thread-block +wait-rudp+ (+ #x100000000 (aref *rudp-poll-id* p)) (if (> timeout (floor #x7FFFFFFFFFFFFFFF 2000)) 0 timeout)) 1)
-                   (set-thread-phase 1) (setf (aref *rudp-poll-waiters* p) (+ (aref *rudp-poll-waiters* p) 1))
-                   0)
-                  (t 0)))))))
+                  (t (set-thread-phase 1)
+                     (if (= (thread-block +wait-rudp+ (+ #x100000000 (aref *rudp-poll-id* p)) (if (> timeout (floor #x7FFFFFFFFFFFFFFF 2000)) 0 timeout)) 1)
+                         (setf (aref *rudp-poll-waiters* p) (+ (aref *rudp-poll-waiters* p) 1))
+                         (set-thread-phase 0))
+                     0)))))))
 ;; (poll): its waiters end with CANCELLED; with none, the next wait does
 (defhle "libSceRudp" "sceRudpPollCancel" :ret :i32 :args ((id :i32))
   (with-rudp

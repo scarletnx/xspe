@@ -56,6 +56,8 @@ if(XSPE_MACHINE STREQUAL "vita")
     xspe_eval_test(vita_hidpad ${vt_hookdecl_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
     # SceAudiodec's decoders opened again after a state load, as they were made (audiodec.lisp)
     xspe_eval_test(vita_audiodec ${vt_hookdecl_in} ${CMAKE_CURRENT_LIST_DIR}/audiodec.lisp)
+    # a call that waits marks its own thread before the switch, not the one that runs next (waitphase.lisp)
+    xspe_eval_test(vita_wait_phase ${vt_hookdecl_in} ${CMAKE_CURRENT_LIST_DIR}/waitphase.lisp)
     # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
     xspe_eval_test(vita_sound_out ${vt_hookdecl_in} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
     # core:concplan verification of Vita's declared :STREAM unit (vita-gxm) across host profiles

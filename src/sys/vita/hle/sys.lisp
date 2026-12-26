@@ -45,7 +45,7 @@
   (if (= (thread-phase) 1)
       (progn (set-thread-phase 0) 0)
       (let ((at (+ *dsp-next-vblank* (* (max 1 n) +dsp-refresh-insns+) (- +dsp-refresh-insns+))))
-        (when (= (thread-block-until +w-vblank+ 0 at) 1) (set-thread-phase 1))
+        (thread-block-once +w-vblank+ 0 at)
         0)))
 
 (defvhle "sceDisplayWaitVblankStart" :ret :u32 :args () (vblank-wait 1))
@@ -112,8 +112,8 @@
 (defvhle "sceCtrlReadBufferPositive" :ret :u32 :args ((port :u32) (data :addr) (count :u32))
   (if (= (thread-phase) 1)
       (progn (set-thread-phase 0) (ctrl-peek data count))
-      (if (= (thread-block-until +w-vblank+ 0 *dsp-next-vblank*) 1)
-          (progn (set-thread-phase 1) 0)
+      (if (= (thread-block-once +w-vblank+ 0 *dsp-next-vblank*) 1)
+          0
           (ctrl-peek data count))))
 (defvhle "sceCtrlSetSamplingMode" :ret :u32 :args ()
   (let ((old *ctrl-mode*)) (setq *ctrl-mode* (min 2 (gr 0))) old))

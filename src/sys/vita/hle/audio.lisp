@@ -135,8 +135,8 @@
              (unless (= buf 0)
                (setf (aref *ao-next* p) (+ start (port-mix p buf start))))
              (let ((until (if (= buf 0) (aref *ao-next* p) start)))
-               (if (and (> until now) (= (thread-block-until +w-sleep+ 0 (* until +insns-per-frame+)) 1))
-                   (progn (set-thread-phase 1) 0)
+               (if (and (> until now) (= (thread-block-once +w-sleep+ 0 (* until +insns-per-frame+)) 1))
+                   0
                    (if (= buf 0) 0 (aref *ao-len* p)))))))))
 
 (defvhle "sceAudioOutSetConfig" :ret :u32 :args ((id :u32) (len :i32) (freq :i32) (mode :i32))
@@ -190,7 +190,8 @@
         (t (guest-zero dest (* 2 *ai-grain*))
            (let* ((now *cpu-insns*) (start (max now *ai-next*)))
              (setq *ai-next* (+ start (floor (* *ai-grain* +cpu-hz+) *ai-freq*)))
-             (if (= (thread-block-until +w-sleep+ 0 *ai-next*) 1) (progn (set-thread-phase 1) 0) 0)))))
+             (thread-block-once +w-sleep+ 0 *ai-next*)
+             0))))
 (defvhle "sceAudioInGetStatus" :ret :u32 :args ((select :u32)) 0)
 (defvhle "sceAudioInGetAdopt" :ret :u32 :args ((type :u32)) 1)
 

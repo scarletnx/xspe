@@ -238,10 +238,25 @@
         (thread-switch)
         1)))
 
+(defun wait-end (usec)
+  "the guest time USEC microseconds from now (0: no limit, 0)"
+  (declare (type u64 usec))
+  (if (= usec 0) 0 (+ *cpu-insns* (max 1 (* usec +insns-per-usec+)))))
+
 (defun thread-block (kind obj usec)
   "block for at most USEC microseconds (0: no limit): thread-block-until"
   (declare (type u32 kind obj) (type u64 usec))
-  (thread-block-until kind obj (if (= usec 0) 0 (+ *cpu-insns* (max 1 (* usec +insns-per-usec+))))))
+  (thread-block-until kind obj (wait-end usec)))
+
+(defun thread-block-once (kind obj at)
+  "THREAD-BLOCK-UNTIL for a call that has to know, when it is made again, that it has waited: the thread that
+   waits is in phase 1 then. It is set before the switch: after it, SET-THREAD-PHASE is another thread's"
+  (declare (type u32 kind obj) (type u64 at))
+  (let ((i *cur-thread*))
+    (setf (aref *thr-phase* i) 1)
+    (if (= (thread-block-until kind obj at) 1)
+        1
+        (progn (setf (aref *thr-phase* i) 0) 0))))
 
 (defun thread-wait-seq () "the count of blocking waits begun so far" *wait-seq*)
 (defun thread-call-done (seq th)
@@ -414,7 +429,7 @@
   (declare (type u32 usec))
   (if (= (thread-phase) 1)
       (progn (set-thread-phase 0) 0)
-      (progn (when (= (thread-block +w-sleep+ 0 (max 1 usec)) 1) (set-thread-phase 1)) 0)))
+      (progn (thread-block-once +w-sleep+ 0 (wait-end (max 1 usec))) 0)))
 (defvhle "sceKernelDelayThread" :ret :u32 :args ((usec :u32)) (delay usec))
 (defvhle "sceKernelDelayThreadCB" :ret :u32 :args ((usec :u32)) (delay usec))
 
@@ -638,8 +653,8 @@
                (setf (aref *thr-saved* i) (aref *obj-b* o) (aref *obj-a* o) 0 (aref *obj-b* o) 0
                      (aref *thr-signaled* i) 0 (aref *thr-result* i) 0)
                (thread-wake mkind mkey)
-               (if (= (thread-block ckind cobj (timeout-usec timeout)) 1)
-                   (progn (set-thread-phase 1) 0)
+               (if (= (thread-block-once ckind cobj (wait-end (timeout-usec timeout))) 1)
+                   0
                    (progn (setf (aref *obj-a* o) (+ i 1) (aref *obj-b* o) (aref *thr-saved* i)) 0)))))
       (t
        (when (and (= (thread-phase) 1) (= (thread-timed-out-p) 1)) (setf (aref *thr-result* i) +kerr-wait-timeout+))

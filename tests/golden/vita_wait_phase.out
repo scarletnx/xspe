@@ -1,0 +1,10 @@
+delay: the first waits ((1 8) (0 0)), the second too ((1 8) (1 8)); made again ((0 0) (1 0)), ((0 0) (0 0))
+vblank: the first waits ((1 9) (0 0)), the second too ((1 9) (1 9)); made again ((0 0) (1 0)), ((0 0) (0 0))
+pad: the first waits ((1 9) (0 0)), the second too ((1 9) (1 9)); made again ((0 0) (1 0)), ((0 0) (0 0))
+touch: the first waits ((1 9) (0 0)), the second too ((1 9) (1 9)); made again ((0 0) (1 0)), ((0 0) (0 0))
+condition: the first waits ((1 6) (0 0)), the mutex is free
+the second too ((1 6) (1 6)), the mutex is free
+signaled, the first returns 0 ((0 0) (1 0)), the mutex is the first's
+the second waits for the mutex ((0 0) (2 3))
+given up, the second returns 0 ((0 0) (0 0)), the mutex is the second's
+[exit 0]
