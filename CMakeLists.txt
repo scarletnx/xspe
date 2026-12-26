@@ -204,6 +204,8 @@ if(XSPE_BUILD_VKCOST)
     add_subdirectory(tools/vkcost)
 endif()
 if(XSPE_ENABLE_TESTING)
+    # asked here so that every folder below sees the answer (cmake/FindPython3.cmake)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
     add_subdirectory(tests)
 endif()
 # the build's GPU's driver alone for every test (XSPE_VK_ICD, cmake/vkgpuid.cmake): no test reaches another GPU
