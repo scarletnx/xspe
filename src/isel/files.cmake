@@ -83,6 +83,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/mca.lisp
     ${CMAKE_CURRENT_LIST_DIR}/placesat.lisp
     ${PROJECT_SOURCE_DIR}/src/core/laneplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/unalign.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ranged.lisp
     ${CMAKE_CURRENT_LIST_DIR}/subadd.lisp

@@ -106,7 +106,7 @@
 
 ;; one word of each VR4300 load a block may run natively
 (defmacro define-load-words ()
-  (let ((names '("lb" "lbu" "lh" "lhu" "lw" "ld" "lwu")))
+  (let ((names '("lb" "lbu" "lh" "lhu" "lw" "ld" "lwu" "lwl" "lwr" "ldl" "ldr")))
     `(progn
        (declaim (type (simple-array u32 (,(length names))) *load-words*))
        (defparameter *load-words*
@@ -463,6 +463,189 @@
     (host-newline)
     (rec-reset)))
 
+;; VR4300 unaligned loads and stores (lwl/lwr/ldl/ldr/swl/swr/sdl/sdr) across all 4/8 byte offsets,
+;; verifying partial register preservation, sign-extension (lwl all offsets, lwr offset 3 only),
+;; r0 destination, RMW byte preservation, combined pairs, marked code-line store fallback, and
+;; non-RDRAM fallback safety against the interpreter.
+(defmacro define-unalign-progs ()
+  (flet ((enc (op &rest args) (apply #'isa-encode 'isa.mips::vr4300 op args)))
+    (let* ((wloads
+             (list
+              ;; Pre-seed r1..r10 with distinct non-zero upper+lower 32 bits from data[0..9],
+              ;; then test LWL offsets 0..3 (both high-bit-set and positive source words) and
+              ;; LWR offsets 0..3 (offset 3 sign-extends, offsets 0..2 keep upper 32 bits).
+              (enc 'isa.mips::lwl :rt 1 :rs 29 :imm 0)
+              (enc 'isa.mips::lwl :rt 2 :rs 29 :imm 1)
+              (enc 'isa.mips::lwl :rt 3 :rs 29 :imm 2)
+              (enc 'isa.mips::lwl :rt 4 :rs 29 :imm 3)
+              (enc 'isa.mips::lwl :rt 5 :rs 29 :imm 4)
+              (enc 'isa.mips::lwl :rt 6 :rs 29 :imm 5)
+              (enc 'isa.mips::lwr :rt 7 :rs 29 :imm 0)
+              (enc 'isa.mips::lwr :rt 8 :rs 29 :imm 1)
+              (enc 'isa.mips::lwr :rt 9 :rs 29 :imm 2)
+              (enc 'isa.mips::lwr :rt 10 :rs 29 :imm 3)
+              (enc 'isa.mips::lwr :rt 11 :rs 29 :imm 4)
+              (enc 'isa.mips::lwr :rt 12 :rs 29 :imm 7)
+              ;; Combined LWL+LWR unaligned 32-bit word loads at offsets 1 and 2
+              (enc 'isa.mips::lwl :rt 13 :rs 29 :imm 1)
+              (enc 'isa.mips::lwr :rt 13 :rs 29 :imm 4)
+              (enc 'isa.mips::lwl :rt 14 :rs 29 :imm 2)
+              (enc 'isa.mips::lwr :rt 14 :rs 29 :imm 5)
+              ;; r0 destination must remain 0
+              (enc 'isa.mips::lwl :rt 0 :rs 29 :imm 1)
+              (enc 'isa.mips::lwr :rt 0 :rs 29 :imm 3)))
+           (dloads
+             (list
+              ;; All 8 offsets for LDL (r1..r8) and LDR (r9..r16), plus combined LDL+LDR pairs and r0
+              (enc 'isa.mips::ldl :rt 1 :rs 29 :imm 0)
+              (enc 'isa.mips::ldl :rt 2 :rs 29 :imm 1)
+              (enc 'isa.mips::ldl :rt 3 :rs 29 :imm 2)
+              (enc 'isa.mips::ldl :rt 4 :rs 29 :imm 3)
+              (enc 'isa.mips::ldl :rt 5 :rs 29 :imm 4)
+              (enc 'isa.mips::ldl :rt 6 :rs 29 :imm 5)
+              (enc 'isa.mips::ldl :rt 7 :rs 29 :imm 6)
+              (enc 'isa.mips::ldl :rt 8 :rs 29 :imm 7)
+              (enc 'isa.mips::ldr :rt 9 :rs 29 :imm 0)
+              (enc 'isa.mips::ldr :rt 10 :rs 29 :imm 1)
+              (enc 'isa.mips::ldr :rt 11 :rs 29 :imm 2)
+              (enc 'isa.mips::ldr :rt 12 :rs 29 :imm 3)
+              (enc 'isa.mips::ldr :rt 13 :rs 29 :imm 4)
+              (enc 'isa.mips::ldr :rt 14 :rs 29 :imm 5)
+              (enc 'isa.mips::ldr :rt 15 :rs 29 :imm 6)
+              (enc 'isa.mips::ldr :rt 16 :rs 29 :imm 7)
+              (enc 'isa.mips::ldl :rt 17 :rs 29 :imm 3)
+              (enc 'isa.mips::ldr :rt 17 :rs 29 :imm 10)
+              (enc 'isa.mips::ldl :rt 18 :rs 29 :imm 5)
+              (enc 'isa.mips::ldr :rt 18 :rs 29 :imm 12)
+              (enc 'isa.mips::ldl :rt 0 :rs 29 :imm 3)
+              (enc 'isa.mips::ldr :rt 0 :rs 29 :imm 5)))
+           (stores
+             (list
+              ;; SWL offsets 0..3 into distinct aligned words (+32..+44)
+              (enc 'isa.mips::swl :rt 1 :rs 29 :imm 32)
+              (enc 'isa.mips::swl :rt 2 :rs 29 :imm 37)
+              (enc 'isa.mips::swl :rt 3 :rs 29 :imm 42)
+              (enc 'isa.mips::swl :rt 4 :rs 29 :imm 47)
+              ;; SWR offsets 0..3 into distinct aligned words (+48..+60)
+              (enc 'isa.mips::swr :rt 5 :rs 29 :imm 48)
+              (enc 'isa.mips::swr :rt 6 :rs 29 :imm 53)
+              (enc 'isa.mips::swr :rt 7 :rs 29 :imm 58)
+              (enc 'isa.mips::swr :rt 8 :rs 29 :imm 63)
+              ;; Combined SWL+SWR unaligned store + LWL+LWR readback
+              (enc 'isa.mips::swl :rt 9 :rs 29 :imm 65)
+              (enc 'isa.mips::swr :rt 9 :rs 29 :imm 68)
+              (enc 'isa.mips::lwl :rt 20 :rs 29 :imm 65)
+              (enc 'isa.mips::lwr :rt 20 :rs 29 :imm 68)
+              ;; SDL offsets 0..7 into distinct aligned dwords (+72..+128)
+              (enc 'isa.mips::sdl :rt 1 :rs 29 :imm 72)
+              (enc 'isa.mips::sdl :rt 2 :rs 29 :imm 81)
+              (enc 'isa.mips::sdl :rt 3 :rs 29 :imm 90)
+              (enc 'isa.mips::sdl :rt 4 :rs 29 :imm 99)
+              (enc 'isa.mips::sdl :rt 5 :rs 29 :imm 108)
+              (enc 'isa.mips::sdl :rt 6 :rs 29 :imm 117)
+              (enc 'isa.mips::sdl :rt 7 :rs 29 :imm 126)
+              (enc 'isa.mips::sdl :rt 8 :rs 29 :imm 135)
+              ;; SDR offsets 0..7 into distinct aligned dwords (+136..+192)
+              (enc 'isa.mips::sdr :rt 1 :rs 29 :imm 136)
+              (enc 'isa.mips::sdr :rt 2 :rs 29 :imm 145)
+              (enc 'isa.mips::sdr :rt 3 :rs 29 :imm 154)
+              (enc 'isa.mips::sdr :rt 4 :rs 29 :imm 163)
+              (enc 'isa.mips::sdr :rt 5 :rs 29 :imm 172)
+              (enc 'isa.mips::sdr :rt 6 :rs 29 :imm 181)
+              (enc 'isa.mips::sdr :rt 7 :rs 29 :imm 190)
+              (enc 'isa.mips::sdr :rt 8 :rs 29 :imm 199)
+              ;; Combined SDL+SDR unaligned store + LDL+LDR readback
+              (enc 'isa.mips::sdl :rt 10 :rs 29 :imm 203)
+              (enc 'isa.mips::sdr :rt 10 :rs 29 :imm 210)
+              (enc 'isa.mips::ldl :rt 21 :rs 29 :imm 203)
+              (enc 'isa.mips::ldr :rt 21 :rs 29 :imm 210)))
+           (fallbacks
+             (list
+              ;; Store into marked code line (+org+ + 24 holds an instruction in this block!) -> must fallback & invalidate
+              (enc 'isa.mips::swl :rt 1 :rs 28 :imm 24)
+              (enc 'isa.mips::swr :rt 1 :rs 28 :imm 27)
+              ;; Non-RDRAM KSEG1 (SP DMEM 0xA4000000 in r27) -> must take slow path cleanly
+              (enc 'isa.mips::swl :rt 2 :rs 27 :imm 1)
+              (enc 'isa.mips::swr :rt 2 :rs 27 :imm 4)
+              (enc 'isa.mips::lwl :rt 22 :rs 27 :imm 1)
+              (enc 'isa.mips::lwr :rt 22 :rs 27 :imm 4)
+              ;; Target word modified above (initially ADDIU r23, r0, 1; overwritten with ADDIU r23, r0, 99)
+              (enc 'isa.mips::addiu :rt 23 :rs 0 :imm 1))))
+      (flet ((pad32 (xs) (append xs (make-list (- 32 (length xs)) :initial-element 0))))
+        `(progn
+           (defconstant +unalign-wloads-len+ ,(length wloads))
+           (defconstant +unalign-dloads-len+ ,(length dloads))
+           (defconstant +unalign-stores-len+ ,(length stores))
+           (defconstant +unalign-fb-len+ ,(length fallbacks))
+           (declaim (type (simple-array u32 (32)) *unalign-wloads* *unalign-dloads* *unalign-stores* *unalign-fb*))
+           (defparameter *unalign-wloads* (make-array 32 :element-type '(unsigned-byte 32) :initial-contents ',(pad32 wloads)))
+           (defparameter *unalign-dloads* (make-array 32 :element-type '(unsigned-byte 32) :initial-contents ',(pad32 dloads)))
+           (defparameter *unalign-stores* (make-array 32 :element-type '(unsigned-byte 32) :initial-contents ',(pad32 stores)))
+           (defparameter *unalign-fb* (make-array 32 :element-type '(unsigned-byte 32) :initial-contents ',(pad32 fallbacks))))))))
+
+(define-unalign-progs)
+
+(defun unalign-init (cpu)
+  (declare (type isa.mips::mips cpu))
+  (init cpu 0)
+  ;; Distinct 64-bit register patterns (non-zero high and low 32 bits)
+  (dotimes (i 26)
+    (setf (aref (isa.mips::mips-gpr cpu) (+ i 1))
+          (wrap 64 (+ #x1122334455667788 (* (+ i 1) #x01030507090B0D0F)))))
+  ;; r1 for SMC test: ADDIU r23, r0, 99 (#x24170063)
+  (setf (aref (isa.mips::mips-gpr cpu) 1) #xDEADBEEF24170063
+        (aref (isa.mips::mips-gpr cpu) 27) #xFFFFFFFFA4000000
+        (aref (isa.mips::mips-gpr cpu) 28) #xFFFFFFFF80001000
+        (aref (isa.mips::mips-gpr cpu) 29) #xFFFFFFFF80040000)
+  ;; Distinct high-bit-set and positive source words in data[0..7]
+  (isa.mips::mips-bus-write32 (+ +data+ 0) #x89ABCDEF)
+  (isa.mips::mips-bus-write32 (+ +data+ 4) #x12345678)
+  (isa.mips::mips-bus-write32 (+ +data+ 8) #xFEDCBA98)
+  (isa.mips::mips-bus-write32 (+ +data+ 12) #x76543210)
+  (isa.mips::mips-bus-write32 (+ +data+ 16) #xA1B2C3D4)
+  (isa.mips::mips-bus-write32 (+ +data+ 20) #x5E6F7A8B)
+  ;; Clear SP DMEM scratch words used by non-RDRAM fallback case
+  (isa.mips::mips-bus-write32 #x04000000 #xAAAAAAAA)
+  (isa.mips::mips-bus-write32 #x04000004 #xBBBBBBBB)
+  nil)
+
+(defun unalign-run-case (prog len require-zero-fb)
+  (declare (type (simple-array u32 (32)) prog) (type u32 len require-zero-fb))
+  (let ((na 0) (nb 0) (ha 0) (hb 0) (fb0 0) (fb 0))
+    (declare (type u32 na nb) (type u64 ha hb fb0 fb))
+    (dotimes (i len) (isa.mips::mips-bus-write32 (+ +org+ (* 4 i)) (aref prog i)))
+    (unalign-init *a*)
+    (setq *rec-enabled* 0)
+    (loop (when (>= na len) (return))
+          (setq sys.n64::*budget* (- len na))
+          (setq na (+ na (sys.n64::cpu-steps *a* 1))))
+    (setq ha (mix (mix (state-hash *a*) (isa.mips::mips-bus-read32 #x04000000))
+                  (isa.mips::mips-bus-read32 #x04000004)))
+    (rec-reset)
+    (dotimes (i len) (isa.mips::mips-bus-write32 (+ +org+ (* 4 i)) (aref prog i)))
+    (unalign-init *b*)
+    (setq *rec-enabled* 1 fb0 *rec-fallback*)
+    (loop (when (>= nb len) (return))
+          (setq sys.n64::*budget* (- len nb))
+          (setq nb (+ nb (sys.n64::cpu-steps *b* 1))))
+    (setq fb (- *rec-fallback* fb0)
+          hb (mix (mix (state-hash *b*) (isa.mips::mips-bus-read32 #x04000000))
+                  (isa.mips::mips-bus-read32 #x04000004)))
+    (and (= na len) (= nb len) (= ha hb) (same-p *a* *b*)
+         (or (= require-zero-fb 0) (/= (rec-word-bits) 64) (= fb 0)))))
+
+(defun unaligned-mem ()
+  (let ((same 0))
+    (declare (type u32 same))
+    (when (unalign-run-case *unalign-wloads* +unalign-wloads-len+ 1) (setq same (+ same 1)))
+    (when (unalign-run-case *unalign-dloads* +unalign-dloads-len+ 1) (setq same (+ same 1)))
+    (when (unalign-run-case *unalign-stores* +unalign-stores-len+ 1) (setq same (+ same 1)))
+    (when (unalign-run-case *unalign-fb* +unalign-fb-len+ 0) (setq same (+ same 1)))
+    (host-write-string "unaligned mem: ") (host-write-udec same)
+    (host-write-string "/4 suites same")
+    (host-newline)
+    (rec-reset)))
+
 (define-entry main "main" ()
   ;; The decoded NOP must have an entry of its own, even on a model with slot state.
   (when (= (rec-step-address 0) (entry-address rec-step))
@@ -494,6 +677,7 @@
   (host-newline)
   (bc1-branches)
   (self-loops)
+  (unaligned-mem)
   #+ctil (byte-slots)
   #+ctil (linked-exit))
 
