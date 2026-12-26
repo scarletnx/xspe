@@ -118,4 +118,6 @@ Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 | `--save-size BYTES` | the game's own word, else its file's size, else 8192 and no file | the save memory's size, the card's own (with a wrong one the game's writes land wrong in the save), for a program that drives its chip (`mle`, `lle`, homebrew): 512, 8192, 65536, 131072 (EEPROM), 262144, 524288, 1048576 (flash) |
 | `--frame-hashes` | off | say each frame's hash (its pixels, both screens) |
 | `--check-bands` | off | make each frame a second time from the marks of what changed between its lines, as a GPU would, and compare; at the end what differed, and how many bands and draws the frames took (`bands.lisp`) |
+| `--raster N` | `0` (CPU) | `1`: draw the 3D engine's picture on the GPU host (Vulkan), from its rules (`gxcard.lisp`) |
+| `--raster-check N` | `0` (never) | with `--raster 1`: every `N` pictures, compare the GPU's picture against the processor's |
 | `--state-hash` | off | at the end: a hash of the ARM9's registers and of main memory |
