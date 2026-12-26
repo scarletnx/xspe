@@ -73,7 +73,7 @@
 (defun context-in-class (c)
   "is the current context inside a member or friend of the class entity C, or of a class nested in it"
   (declare (type (unsigned-byte 32) c))
-  (when (and (/= *cur-fn* 0) (eflag *cur-fn* +ef-friend+) (= (aref *en-link* *cur-fn*) c))
+  (when (and (/= *cur-fn* 0) (not (eflag *cur-fn* +ef-member+)) (= (aref *en-link* *cur-fn*) c))
     (return-from context-in-class t))
   (when (friend-of-class-p c) (return-from context-in-class t))
   (let ((k *cur-class*))
@@ -210,6 +210,10 @@
             ((or (= k +tk-class+) (= k +tk-enum+))
              (let* ((e (ta ty)) (s (aref *en-scope* e)))
                (declare (type (unsigned-byte 32) e s))
+               ;; [temp.inst]/2, [basic.lookup.argdep]: ADL requires associated class specializations to be complete
+               ;; so hidden friends and base classes are visible
+               (when (and (= k +tk-class+) (= (aref *en-state* e) 0))
+                 (ensure-complete-class e))
                ;; [basic.lookup.argdep]/3.2: enclosing classes are also associated classes
                (let ((es s))
                  (declare (type (unsigned-byte 32) es))
@@ -711,6 +715,7 @@
     (declare (type (unsigned-byte 32) a from ty))
     (when (eflag f +ef-deleted+) (fail +r-deleted+ 0))
     (check-access f 0 *cur-node*)
+    (when (and (= *in-template* 0) (= *unevaluated* 0)) (set-eflag f +ef-used+))
     (tmp-push a)
     (loop for i from 1 below (fn-nparams ty) do (tmp-push (default-arg f i)))
     (xnew +x-construct+ (unqual to) +prvalue+ f from)))
@@ -765,6 +770,7 @@
                 (when (eflag f +ef-deleted+) (fail +r-deleted+ n))
                 (when (and (= copy 1) (eflag f +ef-explicit+)) (fail +r-no-convert+ n))
                 (check-access f 0 n)
+                (when (and (= *in-template* 0) (= *unevaluated* 0)) (set-eflag f +ef-used+))
                 (let ((list (call-args f ty args nargs)) (m *ntmp*))
                   (declare (type (unsigned-byte 32) list m))
                   (dotimes (i (arg-total ty nargs)) (tmp-push (pl list i)))

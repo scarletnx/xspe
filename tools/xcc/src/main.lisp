@@ -2306,7 +2306,7 @@
                  (stream-close)
                  (return-from run 1))
                (stream-close)))
-            ((or (= (mn lang-cxx) 1) (ext-is pn ".cpp") (ext-is pn ".cc") (ext-is pn ".cxx") (ext-is pn ".C"))
+            ((or (= (mn lang-cxx) 1) (ext-is pn ".cpp") (ext-is pn ".cc") (ext-is pn ".cxx") (ext-is pn ".C") (ext-is pn ".ii"))
              (let ((len (if (= start +stream-start+) (tx ssize) (text-len start))))
                (declare (type (unsigned-byte 32) len))
                (cond
@@ -2324,10 +2324,6 @@
                         (when (= (cc-unit ntok pn (mn to)) 0) (return-from run 1)))))
                  ((= (mn want-c) 1)
                   ;; compile C++26 translation unit to a native relocatable object via CBC IR + cbcaot --obj
-                  (when (= start +stream-start+)
-                    (stream-close)
-                    (say "xcc: " (:st pn) ": streamed C++ unit not supported yet")
-                    (return-from run 2))
                   (setq *cx-obj* 1)
                   (unless (= (cx-unit pn start len) 1)
                     (stream-close)
@@ -2353,7 +2349,7 @@
                       (setq *cx-file* 0 *cx-obj* 0)
                       (when (= ok 0) (return-from run 1)))))
                  (t
-                  (when (or (= start +stream-start+) (> nmember 0) (and (= (mn link-mode) 0) (= (mn want-code) 0)))
+                  (when (or (> nmember 0) (and (= (mn link-mode) 0) (= (mn want-code) 0)))
                     (stream-close)
                     (say "xcc: " (:st pn) ": a C++ file goes with -c, -E, -M, the link or --exe, with no archive")
                     (return-from run 2))
