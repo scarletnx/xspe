@@ -249,12 +249,142 @@
               (check "hybrid RT overlay re-copies after CPU re-upload fallback"
                      (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) htex)
               (check "hybrid RT overlay re-copy adds +2 mip copies (total 32)" (trace-count "copy-image-mip") 32)
-              ;; Non-zero look-gen recheck bailout (due at gen >= 6, clean at gen = 5).
+              ;; Non-zero look-gen recheck:
+              ;; (1) Without guest-bytes-hash hook (returns 0), bails cleanly when due, hits when not due.
               (texcache-reset-clean slot 5)
-              (check "hybrid RT overlay bails when non-zero look-gen is due for recheck"
+              (check "hybrid RT overlay bails when non-zero look-gen is due without hash hook"
                      (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 6) 0)
               (check "hybrid RT overlay hits when non-zero look-gen is not yet due"
                      (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 5) htex)
+              ;; (2) With guest-bytes-hash hook:
+              ;;     - Unseeded (prev == 0) on a due recheck MUST bail (never accept unverified RAM).
+              ;;     - Seeding on a guaranteed-clean (not-due) hit records nonrt-hash; subsequent due frames
+              ;;       with unchanged non-RT bytes pass & advance texcache-note-clean; mutated bytes bail.
+              ;;     - RT/non-RT subset swap never collides because (sl, lv, addr, len) are mixed into hash.
+              ;;     - 100%-RT skips recheck & clears nonrt-hash so Hybrid->100%-RT->Hybrid never reuses stale hash.
+              (let ((fake-nonrt-val #x1122334455667788)
+                    (hash-calls 0))
+                (setf (symbol-function 'present-guest-bytes-hash)
+                      (lambda (addr bytes)
+                        (declare (ignore addr bytes))
+                        (incf hash-calls)
+                        fake-nonrt-val))
+                (texcache-set-nonrt-hash slot 0)
+                (texcache-reset-clean slot 5)
+                (check "hybrid RT overlay bails on due recheck when nonrt-hash is unseeded (prev=0)"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 6) 0)
+                ;; Not-due hit (gen=5 < check-serial=6) seeds nonrt-hash at guaranteed-clean point.
+                (check "hybrid RT overlay seeds nonrt-hash on not-due hit"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 5) htex)
+                (check "hybrid RT overlay seeded nonrt-hash is non-zero" (/= (texcache-nonrt-hash slot) 0) t)
+                (check "hybrid RT overlay passes non-RT rehash on first due frame"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 6) htex)
+                (check "hybrid RT overlay advances clean streak after first non-RT rehash"
+                       (aref (tcx-clean *texcache*) slot) 1)
+                (check "hybrid RT overlay passes non-RT rehash on second due frame"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 7) htex)
+                (check "hybrid RT overlay advances clean streak on second due frame"
+                       (aref (tcx-clean *texcache*) slot) 2)
+                ;; Mutate non-RT guest memory without dirty bit -> must bail on next due frame.
+                (setq fake-nonrt-val #x99AABBCCDDEEFF01)
+                (check "hybrid RT overlay bails when non-RT guest bytes mutate on recheck"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 8) 0)
+                (setq fake-nonrt-val #x1122334455667788)
+                ;; RT/non-RT subset swap (Layer 0 CPU / Layer 1 RT) with identical byte hash must still bail.
+                (let ((hm-l1m0 (present-target 256 256 d16))
+                      (hm-l1m1 (present-target 128 128 d16)))
+                  (rtcache-clear-slot *rtcache* 27)
+                  (rtcache-clear-slot *rtcache* 28)
+                  (rtcache-record 32 hm-l1m0 1 (+ hbase hstride #x00000) 256 256 d16 #x13 0 512 0 #x20000 1)
+                  (rtcache-record 33 hm-l1m1 1 (+ hbase hstride #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
+                  (check "hybrid RT overlay detects RT/non-RT subset swap on due recheck"
+                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 8) 0)
+                  ;; Restore Layer 0 RTs -> now 100%-RT (all 4 subresources active RTs).
+                  (rtcache-record 27 hm0 1 (+ hbase #x00000) 256 256 d16 #x13 0 512 0 #x20000 1)
+                  (rtcache-record 28 hm1 1 (+ hbase #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
+                  (let ((hc-before hash-calls))
+                    (texcache-reset-clean slot 5)
+                    (check "100%-RT overlay hits even when look-gen is past check-serial"
+                           (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 99) htex)
+                    (check "100%-RT overlay skips guest-bytes-hash completely" (- hash-calls hc-before) 0)
+                    (check "100%-RT overlay clears nonrt-hash" (texcache-nonrt-hash slot) 0))
+                  (rtcache-clear-slot *rtcache* 32)
+                  (rtcache-clear-slot *rtcache* 33)
+                  ;; Hybrid->100%-RT->Hybrid: cleared nonrt-hash forces due recheck to bail cleanly.
+                  (check "Hybrid->100%-RT->Hybrid bails on due recheck without stale hash"
+                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 99) 0)
+                  ;; Catch #2: Hybrid (clean >= 4) -> 100%-RT -> Hybrid on a NOT-DUE look-gen.
+                  ;; Advance clean streak to 4 at frame 10 -> check-serial pushed to frame 12.
+                  (texcache-reset-clean slot (ash 10 32))
+                  (dotimes (k 4) (texcache-note-clean slot (ash 10 32)))
+                  (check "Hybrid clean>=4 makes frame 11 not-due before 100%-RT"
+                         (texcache-needs-recheck-p slot (ash 11 32)) 0)
+                  (rtcache-record 32 hm-l1m0 1 (+ hbase hstride #x00000) 256 256 d16 #x13 0 512 0 #x20000 1)
+                  (rtcache-record 33 hm-l1m1 1 (+ hbase hstride #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
+                  (check "100%-RT overlay hits on not-due frame 11"
+                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride (ash 11 32)) htex)
+                  (check "100%-RT overlay resets check-serial to 0" (texcache-check-serial slot) 0)
+                  (check "100%-RT overlay resets clean streak to 0" (aref (tcx-clean *texcache*) slot) 0)
+                  (rtcache-clear-slot *rtcache* 32)
+                  (rtcache-clear-slot *rtcache* 33)
+                  (setq fake-nonrt-val #xDEADBEEF12345678)
+                  (check "Hybrid after 100%-RT immediately sees needs-recheck-p=1 on formerly not-due frame 11"
+                         (texcache-needs-recheck-p slot (ash 11 32)) 1)
+                  (check "Hybrid->100%-RT->Hybrid bails on formerly not-due frame 11 instead of re-seeding"
+                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride (ash 11 32)) 0)
+                  (check "Hybrid->100%-RT->Hybrid bail leaves nonrt-hash at 0" (texcache-nonrt-hash slot) 0)
+                  (setq fake-nonrt-val #x1122334455667788))
+                ;; Real-world lifecycle: full upload -> texcache-seed-nonrt-hash -> next frame (gen+1, DUE!) HITS!
+                (texcache-uploaded slot)
+                (texcache-clear-dirty slot)
+                (texcache-reset-clean slot 10)
+                (check "texcache-seed-nonrt-hash seeds after full upload"
+                       (/= (texcache-seed-nonrt-hash slot hbase d16 256 256 2 2 hstride hsize
+                                                     *gfx-rt-mip-offs* (gfx-rt-mip-offs-count)) 0) t)
+                (check "hybrid RT overlay hits on next frame (DUE gen+1) after upload seed"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 11) htex)
+                (check "hybrid RT overlay advances clean streak after upload-seeded DUE hit"
+                       (aref (tcx-clean *texcache*) slot) 1)
+                ;; Catch #1 & #3: partial upload no-seed, clean-recheck seeding, and >4MiB skip-upload no-seed.
+                (let ((orig-up (symbol-function 'present-texture-upload)))
+                  (setf (symbol-function 'present-texture-upload)
+                        (lambda (pp ii ww hh dd ll lv fm dk st)
+                          (declare (ignore pp ww hh dd ll lv fm dk st))
+                          (texcache-uploaded ii)
+                          (values 1 0)))
+                  ;; Partial upload (existing image + tight dirty range) must NOT seed nonrt-hash.
+                  (texcache-wrote hbase #x1000)
+                  (texcache-mark-dirty slot hbase (+ hbase #x1000))
+                  (multiple-value-bind (pimg pmade)
+                      (present-dx12gfx-tex-cache-upload p hbase #x18167 256 256 1 2 2 0 1 512 hsize
+                                                        1 d16 0 0 #xCAFE nil identity s 20 hstride)
+                    (check "partial upload returns cached image and made=1" (list pimg pmade) (list htex 1))
+                    (check "partial upload leaves nonrt-hash at 0 (no seed)" (texcache-nonrt-hash slot) 0))
+                  ;; Regular clean recheck (texcache-recheck-hash match on <=4MiB) seeds unseeded nonrt-hash.
+                  (multiple-value-bind (rimg rmade)
+                      (present-dx12gfx-tex-cache-upload p hbase #x18167 256 256 1 2 2 0 1 512 hsize
+                                                        1 d16 0 0 #xCAFE nil identity s 21 hstride)
+                    (check "clean recheck hit returns cached image and made=0" (list rimg rmade) (list htex 0))
+                    (check "clean recheck match seeds unseeded nonrt-hash" (/= (texcache-nonrt-hash slot) 0) t))
+                  ;; > 4 MiB empty-dirty skip-upload must NOT seed nonrt-hash (unverified bytes).
+                  (let* ((big-base #x92000000)
+                         (big-stride #x280000)
+                         (big-size (* 2 big-stride))
+                         (big-slot (texcache-find big-base #x18167 256 256 1 1 0 1 512 big-size)))
+                    (texcache-set-image big-slot htex)
+                    (texcache-uploaded big-slot)
+                    (texcache-clear-dirty big-slot)
+                    (rtcache-record 34 hm0 1 big-base 256 256 d16 #x13 0 512 0 #x20000 1)
+                    (texcache-wrote big-base #x1000)
+                    (multiple-value-bind (bimg bmade)
+                        (present-dx12gfx-tex-cache-upload p big-base #x18167 256 256 1 2 1 0 1 512 big-size
+                                                          1 d16 0 0 #xBEEF nil identity s 22 big-stride)
+                      (check ">4MiB empty-dirty skip-upload returns cached image and made=0" (list bimg bmade) (list htex 0))
+                      (check ">4MiB empty-dirty skip-upload leaves nonrt-hash at 0" (texcache-nonrt-hash big-slot) 0))
+                    (rtcache-clear-slot *rtcache* 34))
+                  (setf (symbol-function 'present-texture-upload) orig-up))
+                (setf (symbol-function 'present-guest-bytes-hash)
+                      (lambda (addr bytes) (declare (ignore addr bytes)) 0)))
               ;; texcache-wrote with empty dirty range must bail cleanly.
               (texcache-wrote (+ hbase hstride) #x1000)
               (check "hybrid RT overlay bails on texcache-wrote with empty dirty range"
@@ -288,11 +418,25 @@
                      (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
               (texcache-clear-dirty slot)
               (rtcache-record 28 hm1 1 (+ hbase #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
-              ;; 10c. Interior overlapping RT not at a (layer, level) boundary -> must refuse overlay.
+              ;; 10c. Interior overlapping RT not at a (layer, level) boundary:
+              ;; clean unattached interior RT is already coherent with guest RAM (allowed),
+              ;; while a dirty or currently-attached interior RT must still refuse overlay.
               (let ((hm-int (present-target 64 64 d16)))
                 (rtcache-record 30 hm-int 1 (+ hbase #x1000) 64 64 d16 #x13 0 128 0 #x4000 1)
-                (check "hybrid RT overlay refuses interior overlapping RT"
+                (check "hybrid RT overlay allows clean unattached interior overlapping RT"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) htex)
+                (rtcache-mark-dirty hm-int)
+                (check "hybrid RT overlay refuses dirty interior overlapping RT"
                        (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (rtcache-record 30 hm-int 1 (+ hbase #x1000) 64 64 d16 #x13 0 128 0 #x4000 1)
+                (setf (gfx-ref g color-target count) 1
+                      (gfx-ref g attachment 0 address) (+ hbase #x1000)
+                      (gfx-ref g color-target 0 format) #x13)
+                (check "hybrid RT overlay refuses attached interior overlapping RT"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (setf (gfx-ref g color-target count) 0
+                      (gfx-ref g attachment 0 address) 0
+                      (gfx-ref g color-target 0 format) 0)
                 (rtcache-clear-slot *rtcache* 30))
               ;; 10d. Attached non-layer-0 RT flags *texcache-rt-ov-attached* and keeps rt-gen 0.
               (let ((hm-l1 (present-target 256 256 d16)))
