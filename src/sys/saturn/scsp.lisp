@@ -386,17 +386,20 @@
                  (let ((neg (if (>= er 62) 0 (max 0 (- (the s32 eg) (+ 1 (ash (* (the s32 eg) inc) -4)))))))
                    (declare (type s32 neg))
                    (setq eg (wrap 16 neg))
-                   (when (and (= eg 0) (not (logbitp 5 w4))) (setq st 1))))
+                   (when (and (= eg 0) (not (logbitp 5 w4)) (not (logbitp 14 w5)))
+                     (setq st 1))))
                 (1
-                 (setq eg (wrap 16 (min #x3FF (+ (the s32 eg) inc))))
-                 (when (>= eg (ash (ldb (byte 5 5) w5) 5)) (setq st 2)))
+                 (setq eg (wrap 16 (min #x3FF (+ (the s32 eg) inc)))))
                 (2
                  (setq eg (wrap 16 (min #x3FF (+ (the s32 eg) inc)))))
                 (t
                  (setq eg (wrap 16 (min #x3FF (+ (the s32 eg) inc))))
-                 (when (>= eg #x3FF) (setf (aref *scsp-active* s) 0))))))
-          (setf (aref *scsp-eg-state* s) st
-                (aref *scsp-eg-val* s) eg))
+                 (when (>= eg #x3FF) (setf (aref *scsp-active* s) 0)))))))
+        ;; Decay 1 -> Decay 2 check runs even when D1R=0 (er=0, e.g. DL=0) [MEDNAFEN-SS], [YMIR]
+        (when (and (= st 1) (>= eg (ash (ldb (byte 5 5) w5) 5)))
+          (setq st 2))
+        (setf (aref *scsp-eg-state* s) st
+              (aref *scsp-eg-val* s) eg)
         ;; Hardware 10-bit piecewise-linear level attenuation (bypassed when SDIR=1)
         (let ((out raw))
           (declare (type s32 out))

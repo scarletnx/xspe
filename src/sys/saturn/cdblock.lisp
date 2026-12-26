@@ -278,8 +278,8 @@
 (declaim (notinline scsp-cdda-push scsp-cdda-clear))
 
 (defun cdb-reset ()
-  (scsp-cdda-clear)
   "Reset CD Block registers, 200-sector pool, 24 filters and ISO FS state."
+  (scsp-cdda-clear)
   (cdb-registers-reset)
   (setq *cdb-cmd-cr1* 0 *cdb-cmd-cr2* 0 *cdb-cmd-cr3* 0 *cdb-cmd-cr4* 0
         *cdb-get-sec-len* 2048 *cdb-put-sec-len* 2048

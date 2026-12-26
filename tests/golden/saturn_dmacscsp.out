@@ -51,5 +51,8 @@ ok scsp-pp-2b
 ok scsp-pp-1b
 ok scsp-pp-2c
 ok scsp-fm-carrier
+ok scsp-lpslnk-hold
+ok scsp-lpslnk-hold2
+ok scsp-d1r0-dl0-d2
 PASS saturn_dmacscsp
 [exit 0]

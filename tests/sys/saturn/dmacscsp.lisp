@@ -266,6 +266,26 @@
   (scsp-write16 #x0A0 #x1820)           ; Slot 5 KYONEX=1, KYONB=1, LPCTL=1
   (scsp-tick-sample)
   (check-s32 "scsp-fm-carrier" *scsp-last-l* #x5555)
+  (scsp-write16 #x080 #x0000) (scsp-write16 #x0A0 #x1000)
+  (scsp-write16 #x0B6 0)
+
+  ;; 8. EG edge cases: LPSLNK=1 holds Attack until LSA, and D1R=0 + DL=0 advances Decay 1 -> Decay 2
+  (scsp-write16 #x0C2 #x1000)           ; Slot 6 SA = 0x1000
+  (scsp-write16 #x0C4 3)                ; LSA = 3
+  (scsp-write16 #x0C6 8)                ; LEA = 8
+  (scsp-write16 #x0C8 #x001F)           ; D2R=0, D1R=0, AR=31 (instant Attack to eg=0)
+  (scsp-write16 #x0CA #x4000)           ; LPSLNK=1, DL=0, RR=0
+  (scsp-write16 #x0CC #x0000)           ; SDIR=0, TL=0
+  (scsp-write16 #x0D0 #x0000)           ; OCT=0, FNS=0 (1 sample/tick)
+  (scsp-write16 #x0D6 #x0000)
+  (scsp-write16 #x0C0 #x1820)           ; KYONEX=1, KYONB=1, LPCTL=1
+  (scsp-write16 #x408 #x3000)           ; MSLC = slot 6 (6 << 11 = 0x3000)
+  (scsp-tick-sample)                    ; addr 0 -> 1 (< LSA=3): stays Attack (SGC=0)
+  (check-eq "scsp-lpslnk-hold" (ldb (byte 2 5) (scsp-read16 #x408)) 0)
+  (scsp-tick-sample)                    ; addr 1 -> 2 (< LSA=3): still Attack (SGC=0)
+  (check-eq "scsp-lpslnk-hold2" (ldb (byte 2 5) (scsp-read16 #x408)) 0)
+  (scsp-tick-sample)                    ; addr 2 -> 3 (>= LSA=3): LPSLNK -> Decay 1, D1R=0 & DL=0 -> Decay 2 (SGC=2)
+  (check-eq "scsp-d1r0-dl0-d2" (ldb (byte 2 5) (scsp-read16 #x408)) 2)
   nil)
 
 (define-entry main "main" ()
