@@ -1,0 +1,7 @@
+gfxranges: 3000 steps, the first wrong one 0, ranges at the end 22
+fault 1: found at step 3
+fault 2: found at step 3
+fault 3: found at step 3
+fault 4: found at step 3
+full: refused 2 of 2
+[exit 0]

@@ -196,17 +196,17 @@
   (mx-flush-targets)
   nil)
 
-(defconstant +mx-res-cap+ 2048)
-(declaim (type (simple-array (unsigned-byte 64) (2048)) *mx-res-base* *mx-res-end*)
-         (type (unsigned-byte 32) *mx-res-n*))
-(defparameter *mx-res-base* (make-array +mx-res-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-res-end* (make-array +mx-res-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-res-n* 0)
+;; the guest's memory that the card alone sees: the pools whose flags say that the CPU has no access, or that it says when
+;; it has written (src/sys/nx/nvn/pool.lisp adds and removes them as it maps)
+(declaim (type gfx-ranges *mx-resident*))
+(defparameter *mx-resident* (make-gfx-ranges))
+(declaim (type u8 *mx-res-said*))
+(defparameter *mx-res-said* 0)
+(define-run-variables *mx-res-said*)
 
-;;; BY HAND (#4247): the ranges that only the card sees. Wanted: a set of CORE:GFX by the pool's flags.
 (defun mx-gpu-resident-reset ()
   "clear all GPU-resident pool ranges"
-  (setq *mx-res-n* 0)
+  (gfx-ranges-clear *mx-resident*)
   nil)
 
 (defun mx-gpu-resident-add (gva size)
@@ -215,63 +215,26 @@
   (when (and (> size 0) (/= (mx-valid-va-p gva) 0))
     (let ((end (wrap 64 (+ gva size))))
       (declare (type (unsigned-byte 64) end))
-      (when (> end gva)
-        (dotimes (i *mx-res-n*)
-          (when (= (aref *mx-res-base* i) gva)
-            (setf (aref *mx-res-end* i) (max (aref *mx-res-end* i) end))
-            (return-from mx-gpu-resident-add nil)))
-        (when (< *mx-res-n* +mx-res-cap+)
-          (let ((k *mx-res-n*))
-            (declare (type (unsigned-byte 32) k))
-            (setf (aref *mx-res-base* k) gva (aref *mx-res-end* k) end
-                  *mx-res-n* (+ k 1)))))))
+      (when (and (> end gva) (= (gfx-ranges-add *mx-resident* gva end) 0) (if (logbitp 0 *mx-res-said*) nil (progn (setq *mx-res-said* (logior *mx-res-said* 1)) t)))
+        (say 0 "maxwell: the GPU-resident ranges are " (dec +gfx-ranges-max+) ", all in use: 0x" (hex gva 10) " of 0x"
+             (hex size 8) " bytes is treated as CPU-visible (the first; the others are not said)"))))
   nil)
 
 (defun mx-gpu-resident-remove (gva size)
   "remove or trim [GVA, GVA + SIZE) from the GPU-resident range table"
   (declare (type (unsigned-byte 64) gva size))
   (when (> size 0)
-    (let ((end (wrap 64 (+ gva size)))
-          (i 0))
-      (declare (type (unsigned-byte 64) end) (type (unsigned-byte 32) i))
-      (when (> end gva)
-        (loop while (< i *mx-res-n*) do
-          (let ((b (aref *mx-res-base* i))
-                (e (aref *mx-res-end* i)))
-            (declare (type (unsigned-byte 64) b e))
-            (cond
-              ((or (<= e gva) (>= b end))
-               (setq i (+ i 1)))
-              ((and (>= b gva) (<= e end))
-               (let ((last (- *mx-res-n* 1)))
-                 (declare (type (unsigned-byte 32) last))
-                 (when (< i last)
-                   (setf (aref *mx-res-base* i) (aref *mx-res-base* last)
-                         (aref *mx-res-end* i) (aref *mx-res-end* last)))
-                 (setq *mx-res-n* last)))
-              ((and (< b gva) (> e end))
-               (setf (aref *mx-res-end* i) gva)
-               (when (< *mx-res-n* +mx-res-cap+)
-                 (let ((k *mx-res-n*))
-                   (declare (type (unsigned-byte 32) k))
-                   (setf (aref *mx-res-base* k) end
-                         (aref *mx-res-end* k) e
-                         *mx-res-n* (+ k 1))))
-               (setq i (+ i 1)))
-              ((< b gva)
-               (setf (aref *mx-res-end* i) gva)
-               (setq i (+ i 1)))
-              (t
-               (setf (aref *mx-res-base* i) end)
-               (setq i (+ i 1)))))))))
+    (let ((end (wrap 64 (+ gva size))))
+      (declare (type (unsigned-byte 64) end))
+      (when (and (> end gva) (= (gfx-ranges-remove *mx-resident* gva end) 0) (if (logbitp 1 *mx-res-said*) nil (progn (setq *mx-res-said* (logior *mx-res-said* 2)) t)))
+        (say 0 "maxwell: the GPU-resident ranges are " (dec +gfx-ranges-max+) ", all in use: removing 0x" (hex gva 10)
+             " of 0x" (hex size 8) " cuts one in two, and the part above is dropped too (the first)"))))
   nil)
 
 (defun mx-gpu-resident-p (gva)
   "1 when GVA falls inside a registered GPU-resident range, else 0"
   (declare (type (unsigned-byte 64) gva))
-  (dotimes (i *mx-res-n* 0)
-    (when (and (>= gva (aref *mx-res-base* i)) (< gva (aref *mx-res-end* i)))
-      (return 1))))
+  (gfx-ranges-has *mx-resident* gva))
 
 (defun mx-gpu-resident-span-p (gva bytes)
   "1 when the entire span [GVA, GVA + BYTES) is contained inside a registered GPU-resident range, else 0"

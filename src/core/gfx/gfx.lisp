@@ -2252,3 +2252,97 @@ Returns the number of packed items."
             htag-of htag-imm-p htag-mask-bit htag-combine htag-imm-op htag-or-and htag-lut3
             htag-shift htag-wrap htag-not htag-word)
           :core))
+
+;;; ---- a set of addresses, held as ranges ------------------------------------------------------------------------
+;;; The guest's memory that has a property as a whole (that the card alone sees it): adding and removing are the set's
+;;; union and difference. The ranges are sorted and neither meet nor touch, so a question is a binary search.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(gfx-ranges make-gfx-ranges gfx-ranges-clear gfx-ranges-add gfx-ranges-remove gfx-ranges-has grs-n grs-base grs-end
+            +gfx-ranges-max+) :core))
+
+(defconstant +gfx-ranges-max+ 2048)
+
+(defstruct (gfx-ranges (:conc-name grs-))
+  (n 0 :type (unsigned-byte 32))
+  (base (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (2048)))
+  (end (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (2048))))
+
+(defun gfx-ranges-clear (s)
+  (declare (type gfx-ranges s))
+  (setf (grs-n s) 0)
+  nil)
+
+(defun gfx-ranges-past (s a)
+  "the first range that ends past A, or the count of ranges"
+  (declare (type gfx-ranges s) (type (unsigned-byte 64) a))
+  (let ((lo 0) (hi (grs-n s)))
+    (declare (type (unsigned-byte 32) lo hi))
+    (loop while (< lo hi) do
+      (let ((mid (ash (+ lo hi) -1)))
+        (declare (type (unsigned-byte 32) mid))
+        (if (> (aref (grs-end s) mid) a)
+            (setq hi mid)
+            (setq lo (+ mid 1)))))
+    lo))
+
+(defun gfx-ranges-has (s a)
+  "1 when A is in the set, else 0"
+  (declare (type gfx-ranges s) (type (unsigned-byte 64) a))
+  (let ((i (gfx-ranges-past s a)))
+    (declare (type (unsigned-byte 32) i))
+    (if (and (< i (grs-n s)) (<= (aref (grs-base s) i) a)) 1 0)))
+
+(defun gfx-ranges-replace (s i j k)
+  "the ranges I to before J become K places, whose values the caller writes"
+  (declare (type gfx-ranges s) (type (unsigned-byte 32) i j k))
+  (let* ((n (grs-n s)) (tail (- n j)) (to (+ i k)))
+    (declare (type (unsigned-byte 32) n tail to))
+    (if (< to j)
+        (dotimes (m tail)
+          (setf (aref (grs-base s) (+ to m)) (aref (grs-base s) (+ j m))
+                (aref (grs-end s) (+ to m)) (aref (grs-end s) (+ j m))))
+        (dotimes (m tail)
+          (let ((at (- tail 1 m)))
+            (declare (type (unsigned-byte 32) at))
+            (setf (aref (grs-base s) (+ to at)) (aref (grs-base s) (+ j at))
+                  (aref (grs-end s) (+ to at)) (aref (grs-end s) (+ j at))))))
+    (setf (grs-n s) (+ to tail)))
+  nil)
+
+(defun gfx-ranges-add (s base end)
+  "[BASE, END) joins the set -> 1, or 0 where the set is full and the range meets none of it"
+  (declare (type gfx-ranges s) (type (unsigned-byte 64) base end))
+  (when (<= end base) (return-from gfx-ranges-add 1))
+  (let* ((i (gfx-ranges-past s (if (= base 0) 0 (- base 1)))) (j i) (lo base) (hi end))
+    (declare (type (unsigned-byte 32) i j) (type (unsigned-byte 64) lo hi))
+    ;; those that meet or touch the new one become one with it
+    (loop while (and (< j (grs-n s)) (<= (aref (grs-base s) j) end)) do
+      (setq lo (min lo (aref (grs-base s) j)) hi (max hi (aref (grs-end s) j)) j (+ j 1)))
+    (when (and (= i j) (= (grs-n s) +gfx-ranges-max+)) (return-from gfx-ranges-add 0))
+    (gfx-ranges-replace s i j 1)
+    (setf (aref (grs-base s) i) lo (aref (grs-end s) i) hi))
+  1)
+
+(defun gfx-ranges-remove (s base end)
+  "[BASE, END) leaves the set -> 1, or 0 where it would cut one range in two and the set is full (the part past END is
+   then lost with it)"
+  (declare (type gfx-ranges s) (type (unsigned-byte 64) base end))
+  (when (<= end base) (return-from gfx-ranges-remove 1))
+  (let* ((i (gfx-ranges-past s base)) (j i) (ok 1))
+    (declare (type (unsigned-byte 32) i j) (type (unsigned-byte 8) ok))
+    (loop while (and (< j (grs-n s)) (< (aref (grs-base s) j) end)) do (setq j (+ j 1)))
+    (when (< i j)
+      (let* ((left (aref (grs-base s) i)) (right (aref (grs-end s) (- j 1)))
+             (before (< left base)) (after (> right end))
+             (k (+ (if before 1 0) (if after 1 0))))
+        (declare (type (unsigned-byte 64) left right) (type boolean before after) (type (unsigned-byte 32) k))
+        (when (and (= k 2) (= (- j i) 1) (= (grs-n s) +gfx-ranges-max+))
+          (setq after nil k 1 ok 0))
+        (gfx-ranges-replace s i j k)
+        (when before (setf (aref (grs-base s) i) left (aref (grs-end s) i) base))
+        (when after
+          (let ((at (+ i (if before 1 0))))
+            (declare (type (unsigned-byte 32) at))
+            (setf (aref (grs-base s) at) end (aref (grs-end s) at) right)))))
+    ok))
