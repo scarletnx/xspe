@@ -1134,7 +1134,7 @@ add_test(NAME xcc_ir_seam
 # small tables, run by the C bitcode's interpreter
 if(XCC_LISP_SRCS)
     set(xcc_unwind_lisp ${XCC_LISP_SRCS})
-    list(FILTER xcc_unwind_lisp EXCLUDE REGEX "/src/core/|/xcc/src/main\\.lisp$")
+    list(FILTER xcc_unwind_lisp EXCLUDE REGEX "/src/core/|/xcc/src/(main|nolock)\\.lisp$")   # nolock.lisp stands for core/lock.lisp
     xspe_eval_test(xcc_unwind ${XSPE_CORE} ${XSPE_CBC} ${xcc_unwind_lisp} ${CMAKE_CURRENT_LIST_DIR}/unwind.lisp)
     set(xcc_unwind_opts)
     foreach(c words=65536 labels=8192 data=65536 tls=4096 funcs=64 hosts=64 ctors=64 undef=64 gotos=64 calls=256
