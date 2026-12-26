@@ -273,30 +273,57 @@
     (spu-tick (max n 1))
     (setq *time-ppu* (+ *time-ppu* (- t1 t0)) *time-spu* (+ *time-spu* (- (time-mark) t1)))))
 
-(defun os-busy-p () (spu-busy-p))
+(defun os-busy-p () (or (spu-busy-p) (gcm-busy-p)))
 
-;; the host mode: each SPU of the pool is a unit of the machinery, on a host
-;; thread of its own (spu.lisp, "The host mode")
+;; the host mode: each SPU of the pool (slots 0..spu-max-1) and the RSX stream unit
+;; (slot spu-max, gcmsys.lisp) run on host threads of their own
 (defun os-units-dispatch () (spurs-dispatch) (sputhr-dispatch))
-(defun os-unit-ready-p (u) (declare (type (unsigned-byte 32) u)) (spu-runnable-p u))
+(defun os-unit-ready-p (u)
+  (declare (type (unsigned-byte 32) u))
+  (if (< u spu-max)
+      (spu-runnable-p u)
+      (build-case
+        (:threads-host (rsx-units-os-unit-ready-p u))
+        (t nil))))
 ;; a unit that is not ready and is about to sleep: an SPU that waits for a lost reservation has its line
 ;; watched from now (spu.lisp); the line has changed already: look again at once
 (defun os-unit-recheck (u)
   (declare (type (unsigned-byte 32) u))
-  (if (spu-line-watch u) 1 (spu-recheck-usec u)))
+  (if (< u spu-max)
+      (if (spu-line-watch u) 1 (spu-recheck-usec u))
+      0))
 (defun os-unit-begin (u)
   (declare (type (unsigned-byte 32) u))
-  (spu-line-unwatch u)
-  (spu-slot-before u))
+  (if (< u spu-max)
+      (progn (spu-line-unwatch u) (spu-slot-before u))
+      (build-case
+        (:threads-host (rsx-units-os-unit-begin u))
+        (t nil))))
 (defun os-unit-run (u max)
   (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) max))
-  (spu-slot-timed-run u max))
+  (if (< u spu-max)
+      (spu-slot-timed-run u max)
+      (build-case
+        (:threads-host (rsx-units-os-unit-run u max))
+        (t 0))))
 (defun os-unit-end (u n)
   (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) n))
-  (setq *time-spu* (+ *time-spu* (aref *spu-run-us* u)))
-  (spu-slot-after u n)
-  (sputhr-dispatch)                           ; an SPU thread that ended during the turn
+  (if (< u spu-max)
+      (progn
+        (setq *time-spu* (+ *time-spu* (aref *spu-run-us* u)))
+        (spu-slot-after u n)
+        (sputhr-dispatch))                          ; an SPU thread that ended during the turn
+      (build-case
+        (:threads-host (rsx-units-os-unit-end u n))
+        (t nil)))
   nil)
+(defun os-unit-role (u)
+  (declare (type (unsigned-byte 32) u))
+  (if (< u spu-max)
+      +cc-role-compute+
+      (build-case
+        (:threads-host (rsx-units-os-unit-role u))
+        (t +cc-role-compute+))))
 
 (defun os-idle-run ()
   "only SPUs run: a quantum of them -> the instructions they ran"
@@ -477,13 +504,15 @@
                   (hle-write-call-name (aref *thr-last-call* i)))))
         (host-newline))))
   (dotimes (u unit-max)
-    (when (or (= (aref *unit-host* u) 1) (os-unit-ready-p u))
-      (host-write-string "  unit ") (host-write-udec u)
-      (host-write-string (if (os-unit-ready-p u) ": has code to run" ": nothing to run"))
-      (when (= (aref *unit-host* u) 1) (host-write-string ", on a host thread"))
-      (when (= (aref *unit-running* u) 1) (host-write-string ", running"))
-      (when (= (aref *unit-parked* u) 1) (host-write-string ", parked"))
-      (host-newline)))
+    (let ((w (aref *unit-worker* u)))
+      (declare (type (unsigned-byte 32) w))
+      (when (or (= (aref *unit-host* w) 1) (os-unit-ready-p u))
+        (host-write-string "  unit ") (host-write-udec u)
+        (host-write-string (if (os-unit-ready-p u) ": has code to run" ": nothing to run"))
+        (when (= (aref *unit-host* w) 1) (host-write-string ", on a host thread"))
+        (when (= (aref *unit-running* u) 1) (host-write-string ", running"))
+        (when (= (aref *unit-parked* w) 1) (host-write-string ", parked"))
+        (host-newline))))
   (dotimes (i obj-max)
     (when (and (= (aref *obj-kind* i) obj-equeue) (> (eq-count i) 0))
       (lib:say 0 "  equeue " (hex (obj-id i) 8) " (name " (hex (aref *obj-name* i) 16) ") holds " (udec (eq-count i))
@@ -530,6 +559,7 @@
     (ppu-copy-state (thr-cpu 0) boot)
     (ppu-thread-init-tb (thr-cpu 0))
     (setq *sched-adopt* 0))
+  (gcm-unit-prepare)
   (sched-loop max)
   (when (/= *sched-log* 0) (sched-report))
   *sched-ran*)

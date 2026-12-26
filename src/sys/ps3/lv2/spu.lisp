@@ -498,23 +498,37 @@
 ;; the run's, not the machine's: a load finds them as they are, and the wait they stand for ends by itself
 (define-run-variables *rsx-spu-count* *rsx-spu-since* *rsx-spu-owed* *rsx-spu-gaveup*)
 
+(defun rsx-acquired-record ()
+  "Record SPU instruction counts at an RSX acquire; returns 0 for ctil type inference under sched-unit-locked."
+  (setq *rsx-spu-owed* 1 *rsx-spu-since* (clock-now))
+  (dotimes (i spu-max) (setf (aref *rsx-spu-count* i) (isa.spu:spu-insn-count (spu-cpu i))))
+  0)
+
 (defun isa.rsx::rsx-acquired (rsx)
   (declare (type rsx rsx) (ignore rsx))
   (when (sched-host-mode-p)
-    (setq *rsx-spu-owed* 1 *rsx-spu-since* (clock-now))
-    (dotimes (i spu-max) (setf (aref *rsx-spu-count* i) (isa.spu:spu-insn-count (spu-cpu i)))))
+    (if (= (host-sched-held) 0)
+        (sched-unit-locked (rsx-acquired-record))
+        (rsx-acquired-record)))
   nil)
+
+(defun rsx-signal-due-check ()
+  "Check SPU lead and wait bound for pending RSX signal; returns 0 for ctil type inference under sched-unit-locked."
+  (when (dotimes (i spu-max t)
+          (when (and (spu-runnable-p i)
+                     (< (wrap 64 (- (isa.spu:spu-insn-count (spu-cpu i)) (aref *rsx-spu-count* i))) rsx-spu-lead))
+            (return nil)))
+    (setq *rsx-spu-owed* 0))
+  (when (and (= *rsx-spu-owed* 1) (>= (- (clock-now) *rsx-spu-since*) rsx-spu-wait-max))
+    (setq *rsx-spu-owed* 0 *rsx-spu-gaveup* (+ *rsx-spu-gaveup* 1)))
+  0)
 
 (defun isa.rsx::rsx-signal-due-p (rsx)
   (declare (type rsx rsx) (ignore rsx))
   (when (= *rsx-spu-owed* 1)
-    (when (dotimes (i spu-max t)
-            (when (and (spu-runnable-p i)
-                       (< (wrap 64 (- (isa.spu:spu-insn-count (spu-cpu i)) (aref *rsx-spu-count* i))) rsx-spu-lead))
-              (return nil)))
-      (setq *rsx-spu-owed* 0))
-    (when (and (= *rsx-spu-owed* 1) (>= (- (clock-now) *rsx-spu-since*) rsx-spu-wait-max))
-      (setq *rsx-spu-owed* 0 *rsx-spu-gaveup* (+ *rsx-spu-gaveup* 1))))
+    (if (and (sched-host-mode-p) (= (host-sched-held) 0))
+        (sched-unit-locked (rsx-signal-due-check))
+        (rsx-signal-due-check)))
   (= *rsx-spu-owed* 0))
 
 (defun spu-recheck-usec (slot)

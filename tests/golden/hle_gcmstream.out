@@ -1,0 +1,15 @@
+ok det rsx-work-thread is 0
+ok det unit-host is 0
+ok det inline mode does not spawn worker
+ok default-on rsx-work-thread is 1
+ok lv2 rsx eq slot created
+ok vsync flip waiting before vblank
+ok before +rsx-op-vblank+ executes: no vblank visible ahead of flip
+ok after +rsx-op-vblank+ commits: vblank and flip visible atomically in order
+ok follow-up fifo stopped at WaitFlip before vblank
+ok follow-up WaitFlip + second VSYNC flip preserves label 1 and flip order
+ok second vblank completes follow-up VSYNC flip
+ok failed-start test armed rsx-work-thread = 1
+ok failed lazy start falls back inline and delivers queue/flip/user handlers
+ok failed lazy start falls back inline and delivers LV2 events
+[exit 0]

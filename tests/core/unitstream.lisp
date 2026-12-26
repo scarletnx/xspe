@@ -158,9 +158,10 @@
           (getf p-lv2 :execution) (getf p-det :execution) (getf p-1c :execution) (getf p-dos :execution)))
 
 ;; ---- 3. Mocked host-thread runtime for :STREAM units ----
+(defparameter *mock-start-rc* 0)
 (declaim (notinline sched:host-sched-self sched::host-sched-start sched:host-sched-wait))
 (defun sched:host-sched-self () *self*)
-(defun sched::host-sched-start (who) (declare (ignore who)) 0)
+(defun sched::host-sched-start (who) (declare (ignore who)) *mock-start-rc*)
 
 (defun pump-one-batch ()
   (dotimes (u 2)
@@ -414,6 +415,33 @@
   (gfx-stream-sync)
   (us-assert (= *gfx-count* 3) "sync auto-flushes partial staged tail")
   (us-assert (= *gfx-stream-enqueues* 1) "partial staged tail flushes under 1 lock, got ~D" *gfx-stream-enqueues*)
+
+  ;; (3a2) Lazy NAME-THREAD-ARM + failed host-sched-start (-1): must fall back to inline and drain
+  ;; without hanging on both locked and unlocked paths (including :LEAVES delivery).
+  (let ((*mock-start-rc* -1))
+    (setf (aref sched:*unit-host* (aref sched:*unit-worker* 0)) 0)
+    (setq *gfx-count* 0 *gfx-irqs* 0)
+    (gfx-stream-stream-reset)
+    (gfx-stream-thread-arm)
+    (us-assert (= *gfx-stream-thread* 1) "thread-arm selects threaded mode")
+    (us-assert (= (aref sched:*unit-host* (aref sched:*unit-worker* 0)) 0) "thread-arm does not eagerly spawn host thread")
+    (gfx-stream-push-locked 7 1)
+    (us-assert (= *gfx-stream-thread* 0) "failed lazy start on locked push falls back to inline")
+    (us-assert (= *gfx-count* 1) "failed lazy start on locked push drained item inline")
+    (gfx-stream-sync-locked)
+    (us-assert (= *gfx-irqs* 1) "sync-locked after failed lazy start delivers staged :leaves")
+    (us-assert (= *gfx-stream-in-flight* 0) "sync-locked after failed lazy start clears in-flight")
+    ;; Same on unlocked push/sync path
+    (setq *gfx-count* 0 *gfx-irqs* 0)
+    (gfx-stream-stream-reset)
+    (gfx-stream-thread-arm)
+    (us-assert (= *gfx-stream-thread* 1) "thread-arm selects threaded mode (unlocked)")
+    (gfx-stream-push 7 1)
+    (us-assert (= *gfx-stream-thread* 0) "failed lazy start on unlocked push falls back to inline")
+    (us-assert (= *gfx-count* 1) "failed lazy start on unlocked push drained item inline")
+    (gfx-stream-sync)
+    (us-assert (= *gfx-irqs* 1) "sync after failed lazy start delivers staged :leaves")
+    (us-assert (= *gfx-stream-in-flight* 0) "sync after failed lazy start clears in-flight"))
 
   ;; (3b) --deterministic with host=1 -> concplan forces inline, AND sched-conc-reset preserves it
   (sched:sched-conc-set-deterministic 1)

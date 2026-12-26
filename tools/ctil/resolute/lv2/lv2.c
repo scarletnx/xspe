@@ -939,7 +939,7 @@ int64_t lv2_cond_free(uint32_t c) { return LV2_CALL(0, "a condition", sys_cond_d
 /* ---- the thread machinery's host mode (src/core/sched/hosts.lisp, host.lisp) ---- */
 
 #define SCHED_SLOTS 256u
-#define SCHED_UNITS 16u
+#define SCHED_UNITS 24u
 #define SCHED_WHO (SCHED_SLOTS + 1u + SCHED_UNITS)
 
 #ifndef CTIL_ONE_THREAD

@@ -29,6 +29,10 @@ xspe_eval_test(hle_areas32 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/hostmap
 xspe_eval_test(hle_fsunlock ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${hle_tests}/check.lisp ${hle_tests}/fsunlock.lisp)
 
+# Default-off RSX-WORK inline check (#5288) and threaded vblank->flip visibility ordering (#5169).
+xspe_eval_test(hle_gcmstream ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${hle_tests}/check.lisp ${hle_tests}/gcmstream.lisp)
+
 # The flip log: a line per flip with the RSX's counts and the time each part spent.
 xspe_eval_test(hle_timeline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/timeline.lisp)

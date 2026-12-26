@@ -1,0 +1,27 @@
+det thread 00000000
+det unit host 00000000
+det ev locked==count 00000001
+det ev clears 00000001
+det ev flips 00000001
+det flip status 00000000
+det flips 00000001
+det ref 00000007
+stop 00000006
+rsx unit host 00000001
+rsx thread 00000001
+ev locked 00000000
+ev clears 00000001
+ev flips 00000003
+ev vblanks>=1 00000001
+flip status 00000000
+flips 00000003
+ref 00000022
+clear r 3E008081
+label 1 00000000
+imm1 ref 00000011
+imm1 caught 00000001
+kick q1 00000003
+kick q2 00000003
+imm2 ref 00000022
+imm2 caught 00000001
+lower_gcm_stream: PASS

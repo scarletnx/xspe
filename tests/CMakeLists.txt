@@ -2659,6 +2659,8 @@ xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
 # the RSX's signal after an acquire waits for the SPUs that have code to run, on host threads
 xspe_lower_test(rsxlead ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsxlead.lisp)
+# Track D (#5169): PS3 RSX gcm-service offloaded outside sched_lock on a :STREAM unit worker thread
+xspe_lower_test(gcm_stream NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm_stream.lisp)
 # cellJpgDec over the media layer on FFmpeg, in a build that has it (cmake/ffmpeg.cmake)
 if(TARGET FFmpeg::avcodec)
     set(xspe_lower_media -DCTIL_MEDIA_FFMPEG "-I$<TARGET_PROPERTY:FFmpeg::avutil,INTERFACE_INCLUDE_DIRECTORIES>"

@@ -309,10 +309,12 @@
   (if (= (logand *unit-shared-mask* (ash 1 w)) 0)
       (if (and (= (aref *unit-worker* w) w) (os-unit-ready-p w)) w unit-max)
       (dotimes (k unit-max unit-max)
-        (let ((u (logand (+ cursor k) (- unit-max 1))))
-          (declare (type (unsigned-byte 32) u))
-          (when (and (= (aref *unit-worker* u) w) (os-unit-ready-p u))
-            (return u))))))
+        (let ((s (+ cursor k)))
+          (declare (type (unsigned-byte 32) s))
+          (let ((u (if (>= s unit-max) (- s unit-max) s)))
+            (declare (type (unsigned-byte 32) u))
+            (when (and (= (aref *unit-worker* u) w) (os-unit-ready-p u))
+              (return u)))))))
 
 (defun sched-worker-recheck (w)
   "Under sched_lock: smallest non-zero os-unit-recheck across units assigned to worker W, or 0."
@@ -350,7 +352,9 @@
            (if (>= u unit-max)
                (sched-lock-wait (unit-who w) (sched-worker-recheck w) +sched-lc-unit+)
                (progn
-                 (setq cursor (logand (+ u 1) (- unit-max 1)))
+                 (let ((next (+ u 1)))
+                   (declare (type (unsigned-byte 32) next))
+                   (setq cursor (if (>= next unit-max) 0 next)))
                  (os-unit-begin u)
                  (setf (aref *unit-running* u) 1)
                  (let ((q (sched-host-quantum)))

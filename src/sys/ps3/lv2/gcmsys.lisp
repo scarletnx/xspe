@@ -130,6 +130,53 @@
 (defconstant rsx-event-queue-base 32)
 (defconstant rsx-event-user-cmd 128)
 (defconstant rsx-event-second-vblank-base 1024)
+(defconstant +rsx-op-run+ 0)
+(defconstant +rsx-op-vblank+ 1)
+(defconstant +rsx-op-imm-flip+ 2)
+
+;; Reserve unit slots 0..15 for LV2 SPUs (spu-max = 16); RSX occupies slot 16 via generic :STREAM unit machinery.
+;; Enabled by default on >= 2-thread non-deterministic hosts via CORE:CONCPLAN (#5381); inline on 1-core / --deterministic.
+(define-unit-slot-base 16)
+(defunit rsx-work
+  :body rsx-work-exec :items 32 :batch 1 :arity 2
+  :role :compute :switches 1
+  :reads (fifo vram) :writes (fb)
+  :syncs ((drain :wait-ns 5000 :late-weight 2)))
+(define-unit-stream rsx-work)
+
+(defmacro define-ps3-trace-sched-hooks ()
+  "When sys.ps3.present is loaded, synchronize trace-draw / ps3sw-trace stdout emissions against sched_lock
+   using balanced SCHED-UNIT-LOCKED when called off-lock (RSX worker thread)."
+  (let ((draw-call (and (find-package :sys.ps3.present)
+                        (find-symbol "PS3-TRACE-DRAW-CALL" :sys.ps3.present)))
+        (draw-emit (and (find-package :sys.ps3.present)
+                        (find-symbol "TRACE-DRAW-EMIT" :sys.ps3.present)))
+        (sw-call (and (find-package :sys.ps3.present)
+                      (find-symbol "PS3-SW-TRACE-CALL" :sys.ps3.present)))
+        (sw-emit (and (find-package :sys.ps3.present)
+                      (find-symbol "PS3SW-TRACE-EMIT" :sys.ps3.present))))
+    `(progn
+       ,@(when (and draw-call draw-emit)
+           `((defun ,draw-call (rsx skipped)
+               (declare (type rsx rsx) (type u8 skipped))
+               (build-case
+                 (:threads-host
+                  (if (and (sched-host-mode-p) (= (host-sched-held) 0))
+                      (sched-unit-locked (,draw-emit rsx skipped) 0)
+                      (progn (,draw-emit rsx skipped) 0)))
+                 (t (,draw-emit rsx skipped) 0))
+               nil)))
+       ,@(when (and sw-call sw-emit)
+           `((defun ,sw-call (rsx drawn frags)
+               (declare (type rsx rsx) (type u8 drawn) (type u64 frags))
+               (build-case
+                 (:threads-host
+                  (if (and (sched-host-mode-p) (= (host-sched-held) 0))
+                      (sched-unit-locked (,sw-emit rsx drawn frags) 0)
+                      (progn (,sw-emit rsx drawn frags) 0)))
+                 (t (,sw-emit rsx drawn frags) 0))
+               nil))))))
+(define-ps3-trace-sched-hooks)
 
 (declaim (type rsx *gcm-rsx*)
          (type (unsigned-byte 32) *gcm-io-address* *gcm-io-size* *gcm-context* *gcm-control*
@@ -138,10 +185,14 @@
                *gcm-queue-handler* *gcm-graphics-handler* *gcm-flip-mode* *gcm-vblank-count*
                *gcm-vblank-handlers* *gcm-second-v-handlers* *gcm-vblank-frequency*
                *gcm-second-v-frequency* *gcm-reserved* *gcm-command-size* *gcm-segment-size* *gcm-handler-arg*
-               *rsx-ctx-id* *rsx-ctx-eq-slot* *rsx-local-alloc-size* *rsx-mem-handle*)
-         (type (unsigned-byte 64) *gcm-last-flip-time* *gcm-last-vblank-time*)
+               *rsx-ctx-id* *rsx-ctx-eq-slot* *rsx-local-alloc-size* *rsx-mem-handle*
+               *gcm-flip-handlers* *gcm-user-head* *gcm-user-count*)
+         (type (unsigned-byte 64) *gcm-last-flip-time* *gcm-last-vblank-time* *gcm-flips-seen*)
          (type (unsigned-byte 8) *gcm-trace* *gcm-fifo-local* *gcm-imm-flip-pending* *gcm-imm-flip-id* *gcm-flip-queue-read*
-               *gcm-flip-queue-write* *rsx-dev-mapped* *rsx-second-v-en*)
+               *gcm-flip-queue-write* *rsx-dev-mapped* *rsx-second-v-en*
+               *gcm-flip-wait* *gcm-flip-latch* *gcm-flip-status* *gcm-shown-buffer* *gcm-rsx-status*)
+         (type (simple-array (unsigned-byte 32) (2)) *gcm-q-handlers*)
+         (type (simple-array (unsigned-byte 32) (64)) *gcm-user-causes*)
          (type (simple-array (unsigned-byte 8) (8)) *gcm-flip-queue*)
          (type (simple-array (unsigned-byte 8) (128)) *gcm-cb-sp*)
          (type (simple-array (unsigned-byte 8) (512)) *gcm-cb-op*)
@@ -190,6 +241,21 @@
 (defparameter *rsx-mem-handle* 0)
 (defparameter *rsx-dev-mapped* 0)
 (defparameter *rsx-second-v-en* 1)
+;; sched_lock-owned mirrors and event queues for host-threaded RSX execution (excluded from deterministic save-state)
+(defparameter *gcm-flip-wait* 0)
+(defparameter *gcm-flip-latch* 0)
+(defparameter *gcm-flip-status* cell_gcm_display_flip_status_done)
+(defparameter *gcm-shown-buffer* 0)
+(defparameter *gcm-rsx-status* +rsx-idle+)
+(defparameter *gcm-flips-seen* 0)
+(defparameter *gcm-flip-handlers* 0)
+(defparameter *gcm-user-head* 0)
+(defparameter *gcm-user-count* 0)
+(defparameter *gcm-q-handlers* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gcm-user-causes* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(define-run-variables *gcm-flip-wait* *gcm-flip-latch* *gcm-flip-status* *gcm-shown-buffer* *gcm-rsx-status*
+                      *gcm-flips-seen* *gcm-flip-handlers* *gcm-user-head* *gcm-user-count*
+                      *gcm-q-handlers* *gcm-user-causes*)
 ;; the flip queue: the display buffer cellGcmSetPrepareFlip queued under each flip index; the indices after the one
 ;; cellGcmSetFlipImmediate took last, up to the one cellGcmSetPrepareFlip gave last, are queued [PS3GCMSYS]
 (defparameter *gcm-flip-queue* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -219,7 +285,47 @@
 (declaim (type (unsigned-byte 16) *gcm-ext-said*))
 (defparameter *gcm-ext-said* 0)
 
+(defun gcm-sync-shadows ()
+  "Under sched_lock (or between runs): mirror RSX status/flip fields for race-free kernel reads."
+  (let ((r *gcm-rsx*))
+    (setq *gcm-flip-wait* (rsx-flip-wait r)
+          *gcm-flip-latch* (rsx-flip-latch r)
+          *gcm-flip-status* (rsx-flip-status r)
+          *gcm-shown-buffer* (rsx-shown-buffer r)
+          *gcm-rsx-status* (rsx-status r)
+          *gcm-flips-seen* (rsx-flips r)))
+  nil)
+
+(defun gcm-work-quiesce ()
+  "Drain any in-flight RSX stream work before mutating *GCM-RSX* directly; safe whether sched_lock is held or not."
+  (build-case
+    (:threads-host
+     (when (or (/= *rsx-work-in-flight* 0) (/= *rsx-work-busy* 0))
+       (if (= (host-sched-held) 1)
+           (rsx-work-sync-locked)
+           (rsx-work-sync))))
+    (t nil))
+  nil)
+
+(defun gcm-busy-p ()
+  "T when the host-threaded RSX stream unit has queued or in-flight work."
+  (build-case
+    (:threads-host (and (rsx-work-threaded-p) (/= *rsx-work-in-flight* 0)))
+    (t nil)))
+
+(defun gcm-unit-prepare ()
+  "Before SCHED-LOOP: arm RSX :STREAM execution mode via CORE:CONCPLAN (lazy worker spawn on first push)."
+  (rsx-work-thread-arm)
+  (gcm-sync-shadows)
+  nil)
+
+(defun gcm-after-load ()
+  "Refresh sched_lock-owned RSX mirrors after loading a saved state."
+  (gcm-sync-shadows)
+  nil)
+
 (defun gcm-reset ()
+  (gcm-work-quiesce)
   (rsx-reset *gcm-rsx*)
   (setq *gcm-ext-said* 0)
   (setq *gcm-io-address* 0 *gcm-io-size* 0 *gcm-context* 0 *gcm-context-pointer* 0 *gcm-control* 0
@@ -235,7 +341,10 @@
         *gcm-imm-flip-pending* 0 *gcm-imm-flip-id* 0
         *gcm-flip-queue-read* 0 *gcm-flip-queue-write* 0
         *rsx-ctx-id* 0 *rsx-ctx-eq-slot* obj-max *rsx-local-alloc-size* rsx-local-size
-        *rsx-mem-handle* 0 *rsx-dev-mapped* 0 *rsx-second-v-en* 1)
+        *rsx-mem-handle* 0 *rsx-dev-mapped* 0 *rsx-second-v-en* 1
+        *gcm-flip-handlers* 0 *gcm-user-head* 0 *gcm-user-count* 0)
+  (setf (aref *gcm-q-handlers* 0) 0 (aref *gcm-q-handlers* 1) 0)
+  (dotimes (i 64) (setf (aref *gcm-user-causes* i) 0))
   (dotimes (i 8) (setf (aref *gcm-flip-queue* i) 0))
   (dotimes (i ppu-thread-max) (setf (aref *gcm-cb-sp* i) 0))
   (dotimes (i gcm-cb-slots)
@@ -243,7 +352,8 @@
           (aref *gcm-cb-a0* i) 0 (aref *gcm-cb-a1* i) 0 (aref *gcm-cb-a2* i) 0))
   (setf (rsx-flip-sync *gcm-rsx*) 1)    ; the VSYNC mode's
   (dotimes (i 4096) (setf (aref *gcm-ea-io* i) #xFFFF))
-  (dotimes (i 512) (setf (aref *gcm-io-map-size* i) 0)))
+  (dotimes (i 512) (setf (aref *gcm-io-map-size* i) 0))
+  (gcm-sync-shadows))
 
 ;;; ---- tracing -------------------------------------------------------------------------------------
 
@@ -266,6 +376,7 @@
   "map SIZE bytes at EA to IO offset IO (multiples of 1 MiB), in the RSX, the
    reverse table and the guest's offset table"
   (declare (type (unsigned-byte 32) ea io size))
+  (gcm-work-quiesce)
   (let ((pages (ash size -20)) (base-o (ash io -20)))
     (rsx-map-io *gcm-rsx* ea io size)
     (dotimes (i pages)
@@ -281,6 +392,7 @@
 (defun gcm-unmap (io size)
   "unmap SIZE bytes of IO space at IO"
   (declare (type (unsigned-byte 32) io size))
+  (gcm-work-quiesce)
   (dotimes (i (ash size -20))
     (let ((o (+ (ash io -20) i)))
       (when (< o 512)
@@ -336,17 +448,79 @@
     (rsx-lv2-send-event (ash rsx-event-flip-base 1)))
   nil)
 
+(defun gcm-user-cause-push (cause)
+  "Under sched_lock: append CAUSE to *GCM-USER-CAUSES* ring."
+  (declare (type (unsigned-byte 32) cause))
+  (when (< *gcm-user-count* 64)
+    (let ((tail (logand (+ *gcm-user-head* *gcm-user-count*) 63)))
+      (declare (type (unsigned-byte 32) tail))
+      (setf (aref *gcm-user-causes* tail) cause)
+      (setq *gcm-user-count* (+ *gcm-user-count* 1))))
+  nil)
+
+(defun gcm-user-cause-pop ()
+  "Under sched_lock: pop one cause from *GCM-USER-CAUSES*."
+  (if (= *gcm-user-count* 0)
+      0
+      (let ((c (aref *gcm-user-causes* *gcm-user-head*)))
+        (declare (type (unsigned-byte 32) c))
+        (setq *gcm-user-head* (logand (+ *gcm-user-head* 1) 63)
+              *gcm-user-count* (- *gcm-user-count* 1))
+        c)))
+
+(defun gcm-transfer-rsx-events ()
+  "Under sched_lock (called from RSX worker after a batch): drain *GCM-RSX* handler/user queues into LV2's."
+  (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
+    (dotimes (h 2)
+      (let ((n (aref q h)))
+        (declare (type (unsigned-byte 32) n))
+        (when (> n 0)
+          (setf (aref *gcm-q-handlers* h) (+ (aref *gcm-q-handlers* h) n)
+                (aref q h) 0))))
+    (let ((fh (rsx-flip-handlers r)))
+      (declare (type (unsigned-byte 32) fh))
+      (when (> fh 0)
+        (setq *gcm-flip-handlers* (+ *gcm-flip-handlers* fh))
+        (setf (rsx-flip-handlers r) 0)))
+    (loop while (> (rsx-user-count r) 0) do
+      (gcm-user-cause-push (rsx-take-user-cause r))))
+  nil)
+
 (defun rsx-lv2-drain-events ()
   "forward FIFO queue and user-command events to the LV2 RSX event queue"
   (when (< *rsx-ctx-eq-slot* obj-max)
-    (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
-      (dotimes (h 2)
-        (loop while (> (aref q h) 0) do
-          (setf (aref q h) (- (aref q h) 1))
-          (rsx-lv2-send-event (ash rsx-event-queue-base h))))
-      (loop while (> (rsx-user-count r) 0) do
-        (mem-write 32 (+ lv2-rsx-driver-info #x12CC) (rsx-take-user-cause r))
-        (rsx-lv2-send-event rsx-event-user-cmd))))
+    (if (rsx-work-threaded-p)
+        (progn
+          (dotimes (h 2)
+            (loop while (> (aref *gcm-q-handlers* h) 0) do
+              (setf (aref *gcm-q-handlers* h) (- (aref *gcm-q-handlers* h) 1))
+              (rsx-lv2-send-event (ash rsx-event-queue-base h))))
+          (loop while (> *gcm-user-count* 0) do
+            (mem-write 32 (+ lv2-rsx-driver-info #x12CC) (gcm-user-cause-pop))
+            (rsx-lv2-send-event rsx-event-user-cmd)))
+        (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
+          (dotimes (h 2)
+            (loop while (> (aref q h) 0) do
+              (setf (aref q h) (- (aref q h) 1))
+              (rsx-lv2-send-event (ash rsx-event-queue-base h))))
+          (loop while (> (rsx-user-count r) 0) do
+            (mem-write 32 (+ lv2-rsx-driver-info #x12CC) (rsx-take-user-cause r))
+            (rsx-lv2-send-event rsx-event-user-cmd)))))
+  nil)
+
+(defun gcm-record-vblank (at)
+  "Under sched_lock: count vblank at AT, owe vblank/second-V handlers, and emit RsxDriverInfo/equeue vblank events."
+  (declare (type (unsigned-byte 64) at))
+  (setq *gcm-vblank-count* (wrap 32 (+ *gcm-vblank-count* 1))
+        *gcm-last-vblank-time* at)
+  ;; one call per vblank, the late ones too: the system library's interrupt thread takes the RSX's events one
+  ;; sys_event_queue_receive at a time and calls the handler for each event with the vblank bit [PS3GCMSYS]
+  (unless (or (= *gcm-vblank-handler* 0) (= *gcm-vblank-frequency* cell_gcm_display_frequency_disable))
+    (setq *gcm-vblank-handlers* (wrap 32 (+ *gcm-vblank-handlers* 1))))
+  ;; a progressive output has one field: its second V is this vblank
+  (unless (or (= *gcm-second-v-handler* 0) (= *gcm-second-v-frequency* cell_gcm_display_frequency_disable))
+    (setq *gcm-second-v-handlers* (wrap 32 (+ *gcm-second-v-handlers* 1))))
+  (rsx-lv2-on-vblank at)
   nil)
 
 (defun rsx-lv2-on-vblank (at)
@@ -378,11 +552,8 @@
       (and (< *rsx-ctx-eq-slot* obj-max)
            (/= (logand (mem-read 32 (+ lv2-rsx-driver-info #x12C0)) #xC02) 0))))
 
-(defun gcm-service ()
-  "Run the RSX's FIFO from GET towards PUT -> its status (+RSX-IDLE+ when it
-   caught up). Cheap when there is nothing to do. The PPU scheduler calls it
-   whenever a thread yields, sleeps or waits and when every thread waits;
-   the GCM functions that wait for the RSX call it themselves."
+(defun gcm-service-inline ()
+  "Synchronous RSX FIFO drain (deterministic / 1-core inline path)."
   (if (= *gcm-control* 0)
       +rsx-idle+
       (let ((flips (rsx-flips *gcm-rsx*)) (before (rsx-status *gcm-rsx*)))
@@ -403,7 +574,171 @@
             (setq *gcm-last-flip-time* now)
             (rsx-lv2-on-flip now (rsx-flip-buffer *gcm-rsx*))))
         (rsx-lv2-drain-events)
+        (gcm-sync-shadows)
         (rsx-status *gcm-rsx*))))
+
+(defun rsx-work-run-fifo (budget)
+  "Under RSX worker (outside sched_lock): run RSX FIFO up to BUDGET and commit shadows, flips,
+   events, error reports, and wakeups under sched_lock."
+  (declare (type (unsigned-byte 32) budget))
+  (let* ((r *gcm-rsx*)
+         (flips (rsx-flips r))
+         (before (rsx-status r))
+         (cmds0 (rsx-commands r)))
+    (declare (type (unsigned-byte 64) flips cmds0) (type (unsigned-byte 8) before))
+    (rsx-run r budget)
+    (let* ((new-err (and (= (rsx-status r) +rsx-error+) (/= before +rsx-error+)))
+           (lost (and (/= *rsx-lost-object* 0) (/= *rsx-lost-object* #xFFFFFFFF)))
+           (flipped (/= flips (rsx-flips r)))
+           (flip-done (and flipped (/= (rsx-flip-wait r) 1)))
+           (flip-buf (rsx-flip-buffer r))
+           (ran (/= cmds0 (rsx-commands r))))
+      (declare (type (unsigned-byte 32) flip-buf))
+      (sched-unit-locked
+        (gcm-sync-shadows)
+        (when (rsx-work-threaded-p)
+          (gcm-transfer-rsx-events))
+        (when new-err
+          (lib:say 0 "rsx: the command at GET cannot run, and nothing after it does: no such command, a GET that is not "
+                   "mapped, or a label whose memory was never named (method 0060h or 01A4h names it). A console may hang here")
+          (gcm-report))
+        (when lost
+          (lib:say 0 "rsx: a label in memory that is not described: DMA object " (hex *rsx-lost-object* 8) ", offset "
+                   (hex *rsx-lost-offset* 8) " (said once). Nothing is written there, and no wait for one waits")
+          (setq *rsx-lost-object* #xFFFFFFFF))
+        (when flipped (setq *gcm-imm-flip-pending* 0))
+        (when flip-done
+          (let ((now (clock-now)))
+            (setq *gcm-last-flip-time* now)
+            (rsx-lv2-on-flip now flip-buf)))
+        (rsx-lv2-drain-events)
+        (when (or ran (= *gcm-rsx-status* +rsx-idle+)) (hle-retry-wake *gcm-control*))
+        (plat-handlers)
+        (when (or flipped (= *gcm-flip-wait* 1) (= *gcm-flip-latch* 1))
+          (sched-lock-signal thread-max))
+        0)))
+  nil)
+
+(defun rsx-work-exec (op-arg arg1)
+  "RSX :STREAM unit worker body (runs OUTSIDE sched_lock in host-threaded mode; #5169).
+   Takes sched_lock via SCHED-UNIT-LOCKED only for brief kernel notifications (flip, vblank,
+   events, errors, retry wake, and shadow updates)."
+  (declare (type (unsigned-byte 64) op-arg arg1))
+  (let ((op (logand op-arg #xFF)))
+    (declare (type (unsigned-byte 8) op))
+    (cond
+      ((= op +rsx-op-run+)
+       (when (/= *gcm-control* 0)
+         (rsx-work-run-fifo (ldb (byte 32 0) arg1))))
+      ((= op +rsx-op-vblank+)
+       (let* ((r *gcm-rsx*)
+              (imm (logand (ash op-arg -8) 1))
+              (imm-id (logand (ash op-arg -16) #xFF))
+              (at arg1))
+         (declare (type (unsigned-byte 8) imm imm-id) (type (unsigned-byte 64) at))
+         (rsx-event r +rsx-event-vblank+)
+         (let* ((waited (rsx-vblank r))
+                (waited-buf (rsx-flip-buffer r))
+                (imm-flip (if (and (= imm 1) (= waited 0)) 1 0)))
+           (declare (type (unsigned-byte 8) waited imm-flip)
+                    (type (unsigned-byte 32) waited-buf))
+           (when (= imm-flip 1)
+             (rsx-flip r imm-id))
+           ;; Commit vblank and waited/imm flip before follow-up rsx-run so label 1 and flip order
+           ;; match inline gcm-vblank (a second VSYNC flip in follow-up FIFO keeps label 1 = #xFFFFFFFF).
+           (sched-unit-locked
+             (gcm-sync-shadows)
+             (when (rsx-work-threaded-p)
+               (gcm-transfer-rsx-events))
+             (gcm-record-vblank at)
+             (when (= waited 1)
+               (setq *gcm-last-flip-time* at)
+               (rsx-lv2-on-flip at waited-buf))
+             (when (= imm-flip 1)
+               (setq *gcm-last-flip-time* at)
+               (rsx-lv2-on-flip at imm-id))
+             (rsx-lv2-drain-events)
+             (when (and (/= *gcm-control* 0) (= waited 1))
+               (hle-retry-wake *gcm-control*))
+             (plat-handlers)
+             (sched-lock-signal thread-max)
+             0)
+           (when (and (/= *gcm-control* 0)
+                      (or (= waited 1)
+                          (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4)))))
+             (rsx-work-run-fifo gcm-service-budget)))))
+      ((= op +rsx-op-imm-flip+)
+       (let ((id (ldb (byte 8 0) arg1))
+             (notify-lv2 (logand (ash op-arg -8) 1)))
+         (declare (type (unsigned-byte 8) id notify-lv2))
+         (rsx-flip *gcm-rsx* id)
+         (sched-unit-locked
+           (gcm-sync-shadows)
+           (when (rsx-work-threaded-p)
+             (gcm-transfer-rsx-events))
+           (let ((now (clock-now)))
+             (setq *gcm-last-flip-time* now)
+             (when (= notify-lv2 1)
+               (rsx-lv2-on-flip now id)))
+           (rsx-lv2-drain-events)
+           (plat-handlers)
+           0)))))
+  nil)
+
+(define-unit-runs :prefix rsx-units-)
+
+(defun gcm-rsx-tail-is-run-p ()
+  "Under sched_lock: T when the tail queued RSX work item is already an unstarted +RSX-OP-RUN+."
+  (build-case
+    (:threads-host
+     (and (> *rsx-work-q-count* 0)
+          (= (logand (aref *rsx-work-q-a0*
+                           (logand (+ *rsx-work-q-tail* (- +rsx-work-items+ 1))
+                                   (- +rsx-work-items+ 1)))
+                     #xFF)
+             +rsx-op-run+)))
+    (t nil)))
+
+(defun gcm-service-kick ()
+  "Non-blocking RSX FIFO kick under sched_lock: in host-threaded mode enqueues one RSX run item
+   when PUT /= GET (coalesced only when the tail queued op is already +RSX-OP-RUN+) so RSX draws
+   outside sched_lock (#5169). In deterministic / inline mode runs synchronously."
+  (if (= *gcm-control* 0)
+      +rsx-idle+
+      (build-case
+        (:threads-host
+         (if (rsx-work-threaded-p)
+             (progn
+               (when (and (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4)))
+                          (not (gcm-rsx-tail-is-run-p)))
+                 (rsx-work-enqueue-locked +rsx-op-run+ gcm-service-budget))
+               *gcm-rsx-status*)
+             (gcm-service-inline)))
+        (t (gcm-service-inline)))))
+
+(defun gcm-service ()
+  "Synchronous RSX FIFO drain -> its status (+RSX-IDLE+ when caught up). In host-threaded mode
+   offloads RSX drawing to the RSX worker thread and releases sched_lock while waiting via
+   RSX-WORK-SYNC-LOCKED (#5135/#5169); in deterministic mode runs inline."
+  (if (= *gcm-control* 0)
+      +rsx-idle+
+      (build-case
+        (:threads-host
+         (if (rsx-work-threaded-p)
+             (progn
+               (if (= (host-sched-held) 1)
+                   (progn
+                     (when (and (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4)))
+                                (not (gcm-rsx-tail-is-run-p)))
+                       (rsx-work-enqueue-locked +rsx-op-run+ gcm-service-budget))
+                     (rsx-work-sync-locked))
+                   (progn
+                     (when (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4)))
+                       (rsx-work-enqueue +rsx-op-run+ gcm-service-budget))
+                     (rsx-work-sync)))
+               *gcm-rsx-status*)
+             (gcm-service-inline)))
+        (t (gcm-service-inline)))))
 
 (defun gcm-flip-immediate-vsync (id)
   "an immediate flip to display buffer ID in the VSYNC mode: at the next vblank, in the place of an immediate one that
@@ -411,7 +746,7 @@
    (src/isa/rsx/README.md, \"Flips on a console\")"
   (declare (type (unsigned-byte 8) id))
   (gcm-service)                          ; what the game flushed before this call runs before it, a flip too
-  (unless (= (rsx-flip-wait *gcm-rsx*) 1)
+  (unless (= (if (rsx-work-threaded-p) *gcm-flip-wait* (rsx-flip-wait *gcm-rsx*)) 1)
     (setq *gcm-imm-flip-pending* 1 *gcm-imm-flip-id* id))
   nil)
 
@@ -420,36 +755,39 @@
    platform's timer): count it, owe the vblank handler a call, and end the
    flip that waits for it (VSYNC), at AT"
   (declare (type (unsigned-byte 64) at))
-  (setq *gcm-vblank-count* (wrap 32 (+ *gcm-vblank-count* 1))
-        *gcm-last-vblank-time* at)
-  ;; the display's vblank: a flip it took is done here (its flip handler then owed below, in order)
-  (rsx-event *gcm-rsx* +rsx-event-vblank+)
-  (rsx-lv2-on-vblank at)
-  ;; one call per vblank, the late ones too: the system library's interrupt thread takes the RSX's events one
-  ;; sys_event_queue_receive at a time and calls the handler for each event with the vblank bit [PS3GCMSYS]
-  (unless (or (= *gcm-vblank-handler* 0) (= *gcm-vblank-frequency* cell_gcm_display_frequency_disable))
-    (setq *gcm-vblank-handlers* (wrap 32 (+ *gcm-vblank-handlers* 1))))
-  ;; a progressive output has one field: its second V is this vblank
-  (unless (or (= *gcm-second-v-handler* 0) (= *gcm-second-v-frequency* cell_gcm_display_frequency_disable))
-    (setq *gcm-second-v-handlers* (wrap 32 (+ *gcm-second-v-handlers* 1))))
-  ;; the FIFO's flip that waited is over before an immediate one shows, and the FIFO goes on after both
-  (let ((waited (rsx-vblank *gcm-rsx*)))
-    (when (= waited 1)
-      (setq *gcm-last-flip-time* at)
-      (rsx-lv2-on-flip at (rsx-flip-buffer *gcm-rsx*)))
-    (when (= *gcm-imm-flip-pending* 1)
-      (setq *gcm-imm-flip-pending* 0)
-      (rsx-flip *gcm-rsx* *gcm-imm-flip-id*)
-      (setq *gcm-last-flip-time* at)
-      (rsx-lv2-on-flip at *gcm-imm-flip-id*))
-    (when (and (= waited 1) (/= *gcm-control* 0))
-      (gcm-service)                      ; the FIFO, where it waited for label 1
-      (hle-retry-wake *gcm-control*)))   ; a full command buffer waits for the FIFO
+  (if (rsx-work-threaded-p)
+      ;; Defer all vblank visibility (RsxDriverInfo, vblank count/handlers, equeue) until +rsx-op-vblank+
+      ;; commits on unit 16 under sched_lock, matching inline vblank -> flip atomicity.
+      (let ((imm *gcm-imm-flip-pending*)
+            (imm-id *gcm-imm-flip-id*))
+        (declare (type (unsigned-byte 8) imm imm-id))
+        (setq *gcm-imm-flip-pending* 0)
+        (rsx-work-push-locked (logior +rsx-op-vblank+ (ash imm 8) (ash imm-id 16)) at))
+      (progn
+        ;; the display's vblank: a flip it took is done here (its flip handler then owed below, in order)
+        (rsx-event *gcm-rsx* +rsx-event-vblank+)
+        (gcm-record-vblank at)
+        ;; the FIFO's flip that waited is over before an immediate one shows, and the FIFO goes on after both
+        (let ((waited (rsx-vblank *gcm-rsx*)))
+          (when (= waited 1)
+            (setq *gcm-last-flip-time* at)
+            (rsx-lv2-on-flip at (rsx-flip-buffer *gcm-rsx*)))
+          (when (= *gcm-imm-flip-pending* 1)
+            (setq *gcm-imm-flip-pending* 0)
+            (rsx-flip *gcm-rsx* *gcm-imm-flip-id*)
+            (setq *gcm-last-flip-time* at)
+            (rsx-lv2-on-flip at *gcm-imm-flip-id*))
+          (gcm-sync-shadows)
+          (when (and (= waited 1) (/= *gcm-control* 0))
+            (gcm-service-inline)         ; the FIFO, where it waited for label 1
+            (hle-retry-wake *gcm-control*))))) ; a full command buffer waits for the FIFO
   nil)
 
 (defun gcm-flip-waits-p ()
   "does a VSYNC flip (the FIFO's or an immediate one) wait for the next vblank, or a flip for the display to take it?"
-  (or (= (rsx-flip-wait *gcm-rsx*) 1) (= *gcm-imm-flip-pending* 1) (= (rsx-flip-latch *gcm-rsx*) 1)))
+  (if (rsx-work-threaded-p)
+      (or (= *gcm-flip-wait* 1) (= *gcm-imm-flip-pending* 1) (= *gcm-flip-latch* 1))
+      (or (= (rsx-flip-wait *gcm-rsx*) 1) (= *gcm-imm-flip-pending* 1) (= (rsx-flip-latch *gcm-rsx*) 1))))
 
 (defun gcm-next-handler ()
   "The next handler call the RSX owes the PPU -> the OPD of the handler (0
@@ -458,35 +796,65 @@
    handlers, then user handlers (the cause of each user command, in order),
    then vblank handlers. The scheduler runs it as an interrupt thread would:
    handler(arg), on a stack of its own."
-  (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
-    (when (and (> (rsx-user-count r) 0) (= *gcm-user-handler* 0))
-      (loop while (> (rsx-user-count r) 0) do (rsx-take-user-cause r)))   ; nobody to tell
-    (when (= *gcm-queue-handler* 0)
-      (setf (aref q 0) 0 (aref q 1) 0))                                     ; nobody to tell
-    (cond ((> (aref q 0) 0)
-           (setf (aref q 0) (- (aref q 0) 1))
-           (setq *gcm-handler-arg* 0)
-           *gcm-queue-handler*)
-          ((> (aref q 1) 0)
-           (setf (aref q 1) (- (aref q 1) 1))
-           (setq *gcm-handler-arg* 1)
-           *gcm-queue-handler*)
-          ((and (> (rsx-flip-handlers r) 0) (/= *gcm-flip-handler* 0))
-           (setf (rsx-flip-handlers r) (- (rsx-flip-handlers r) 1))
-           (setq *gcm-handler-arg* 1)            ; the head
-           *gcm-flip-handler*)
-          ((> (rsx-user-count r) 0)
-           (setq *gcm-handler-arg* (rsx-take-user-cause r))
-           *gcm-user-handler*)
-          ((> *gcm-vblank-handlers* 0)
-           (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
-           *gcm-vblank-handler*)
-          ((> *gcm-second-v-handlers* 0)
-           (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
-           *gcm-second-v-handler*)
-          (t
-           (setf (rsx-flip-handlers r) 0)        ; nobody to tell
-           0))))
+  (if (rsx-work-threaded-p)
+      (progn
+        (when (and (> *gcm-user-count* 0) (= *gcm-user-handler* 0))
+          (setq *gcm-user-head* 0 *gcm-user-count* 0))
+        (when (= *gcm-queue-handler* 0)
+          (setf (aref *gcm-q-handlers* 0) 0 (aref *gcm-q-handlers* 1) 0))
+        (cond ((> (aref *gcm-q-handlers* 0) 0)
+               (setf (aref *gcm-q-handlers* 0) (- (aref *gcm-q-handlers* 0) 1))
+               (setq *gcm-handler-arg* 0)
+               *gcm-queue-handler*)
+              ((> (aref *gcm-q-handlers* 1) 0)
+               (setf (aref *gcm-q-handlers* 1) (- (aref *gcm-q-handlers* 1) 1))
+               (setq *gcm-handler-arg* 1)
+               *gcm-queue-handler*)
+              ((and (> *gcm-flip-handlers* 0) (/= *gcm-flip-handler* 0))
+               (setq *gcm-flip-handlers* (- *gcm-flip-handlers* 1)
+                     *gcm-handler-arg* 1)
+               *gcm-flip-handler*)
+              ((> *gcm-user-count* 0)
+               (setq *gcm-handler-arg* (gcm-user-cause-pop))
+               *gcm-user-handler*)
+              ((> *gcm-vblank-handlers* 0)
+               (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
+               *gcm-vblank-handler*)
+              ((> *gcm-second-v-handlers* 0)
+               (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
+               *gcm-second-v-handler*)
+              (t
+               (setq *gcm-flip-handlers* 0)
+               0)))
+      (let ((r *gcm-rsx*) (q (rsx-queue-handlers *gcm-rsx*)))
+        (when (and (> (rsx-user-count r) 0) (= *gcm-user-handler* 0))
+          (loop while (> (rsx-user-count r) 0) do (rsx-take-user-cause r)))   ; nobody to tell
+        (when (= *gcm-queue-handler* 0)
+          (setf (aref q 0) 0 (aref q 1) 0))                                     ; nobody to tell
+        (cond ((> (aref q 0) 0)
+               (setf (aref q 0) (- (aref q 0) 1))
+               (setq *gcm-handler-arg* 0)
+               *gcm-queue-handler*)
+              ((> (aref q 1) 0)
+               (setf (aref q 1) (- (aref q 1) 1))
+               (setq *gcm-handler-arg* 1)
+               *gcm-queue-handler*)
+              ((and (> (rsx-flip-handlers r) 0) (/= *gcm-flip-handler* 0))
+               (setf (rsx-flip-handlers r) (- (rsx-flip-handlers r) 1))
+               (setq *gcm-handler-arg* 1)            ; the head
+               *gcm-flip-handler*)
+              ((> (rsx-user-count r) 0)
+               (setq *gcm-handler-arg* (rsx-take-user-cause r))
+               *gcm-user-handler*)
+              ((> *gcm-vblank-handlers* 0)
+               (setq *gcm-vblank-handlers* (- *gcm-vblank-handlers* 1) *gcm-handler-arg* 1)
+               *gcm-vblank-handler*)
+              ((> *gcm-second-v-handlers* 0)
+               (setq *gcm-second-v-handlers* (- *gcm-second-v-handlers* 1) *gcm-handler-arg* 1)
+               *gcm-second-v-handler*)
+              (t
+               (setf (rsx-flip-handlers r) 0)        ; nobody to tell
+               0)))))
 
 ;;; ---- the command buffer --------------------------------------------------------------------------
 
@@ -514,7 +882,7 @@
     (let ((o (gcm-fifo-offset (guest-ref cell-gcm-context-data current context))))
       (unless (= o #xFFFFFFFF)
         (guest-set cell-gcm-control put *gcm-control* o))))
-  (gcm-service))
+  (gcm-service-kick))
 
 (defun gcm-wrap (context)
   "the default context's segment is full: flush it, end it with a jump to the
@@ -527,7 +895,7 @@
     (guest-set cell-gcm-context-data begin context next)
     (guest-set cell-gcm-context-data current context next)
     (guest-set cell-gcm-context-data end context (- (+ (logand next (lognot (- gcm-segment 1))) gcm-segment) 4))
-    (gcm-trace "wrap" current next (rsx-status *gcm-rsx*))
+    (gcm-trace "wrap" current next (if (rsx-work-threaded-p) *gcm-rsx-status* (rsx-status *gcm-rsx*)))
     cell_ok))
 
 (defun gcm-next-free-p (context)
@@ -540,7 +908,9 @@
          (from (gcm-fifo-offset next))
          (to (gcm-fifo-offset (+ (logand next (lognot (- gcm-segment 1))) gcm-segment)))
          (get (guest-ref cell-gcm-control get *gcm-control*)))
-    (not (and (/= (rsx-status *gcm-rsx*) +rsx-idle+) (>= get from) (< get to)))))
+    (not (and (or (/= (if (rsx-work-threaded-p) *gcm-rsx-status* (rsx-status *gcm-rsx*)) +rsx-idle+)
+                  (gcm-busy-p))
+              (>= get from) (< get to)))))
 
 (defhle "cellGcmSys" "cellGcmCallback" ((context u32) (count u32))
   ;; context->callback of the default context: the next segment once the RSX
@@ -630,6 +1000,7 @@
              (when (and (/= io-size 0) (/= io-address 0))
                (gcm-map io-address 0 io-size))
              (gcm-initial-registers)
+             (gcm-sync-shadows)
              (guest-set cell-gcm-control put *gcm-control* #x1000)
              (guest-set cell-gcm-control get *gcm-control* #x1000)
              (guest-set cell-gcm-control ref *gcm-control* #xFFFFFFFF)
@@ -855,12 +1226,17 @@
 
 (defun time-flip-check ()
   "the flip log's line (timeline.lisp) when the RSX flipped since the last one"
-  (unless (= (rsx-flips *gcm-rsx*) *time-flips*)
-    (time-flip-line *gcm-rsx* (sched-usec) (clock-now))))
+  (if (rsx-work-threaded-p)
+      (unless (= *gcm-flips-seen* *time-flips*)
+        (gcm-work-quiesce)
+        (time-flip-line *gcm-rsx* (sched-usec) (clock-now)))
+      (unless (= (rsx-flips *gcm-rsx*) *time-flips*)
+        (time-flip-line *gcm-rsx* (sched-usec) (clock-now)))))
 
 (defun gcm-set-display-buffer (id offset pitch width height)
   "register RSX display buffer ID (0..7); the table of cellGcmGetDisplayInfo is cellGcmSetDisplayBuffer's to write"
   (declare (type u8 id) (type u32 offset pitch width height))
+  (gcm-work-quiesce)
   (let ((r *gcm-rsx*))
     (setf (aref (rsx-display-offset r) id) offset (aref (rsx-display-pitch r) id) pitch
           (aref (rsx-display-width r) id) width (aref (rsx-display-height r) id) height)
@@ -887,21 +1263,33 @@
 
 (defhle "cellGcmSys" "cellGcmGetCurrentDisplayBufferId" ((id u32))
   ;; the buffer on the screen: a flip that waits for the vblank has not changed it yet
-  (mem-write 8 id (rsx-shown-buffer *gcm-rsx*))
+  (mem-write 8 id (if (rsx-work-threaded-p) *gcm-shown-buffer* (rsx-shown-buffer *gcm-rsx*)))
   cell_ok)
+
+(defun gcm-flip-status-get ()
+  "Current flip status (under sched_lock: reads shadow in host-threaded mode)."
+  (if (rsx-work-threaded-p) *gcm-flip-status* (rsx-flip-status *gcm-rsx*)))
+
+(defun gcm-flip-status-set (val)
+  "Update flip status (under sched_lock: quiesces RSX worker before mutating *GCM-RSX*)."
+  (declare (type (unsigned-byte 8) val))
+  (gcm-work-quiesce)
+  (setf (rsx-flip-status *gcm-rsx*) val)
+  (setq *gcm-flip-status* val)
+  nil)
 
 (defhle "cellGcmSys" "cellGcmGetFlipStatus" ()
   (:returns u32)
-  (gcm-service)
-  (rsx-flip-status *gcm-rsx*))
+  (gcm-service-kick)
+  (gcm-flip-status-get))
 
 (defhle "cellGcmSys" "cellGcmResetFlipStatus" ()
   (:returns void)
-  (setf (rsx-flip-status *gcm-rsx*) cell_gcm_display_flip_status_waiting))
+  (gcm-flip-status-set cell_gcm_display_flip_status_waiting))
 
 (defhle "cellGcmSys" "cellGcmSetFlipStatus" ()
   (:returns void)
-  (setf (rsx-flip-status *gcm-rsx*) cell_gcm_display_flip_status_done))
+  (gcm-flip-status-set cell_gcm_display_flip_status_done))
 
 (defhle "cellGcmSys" "cellGcmSetFlipMode" ((mode u32))
   (:returns void)
@@ -910,6 +1298,7 @@
               (= mode cell_gcm_display_hsync_with_noise))
     (lib:say 0 "gcm: cellGcmSetFlipMode: mode " (udec mode) " is none of 1 (HSYNC), 2 (VSYNC) and 3"
              " (HSYNC_WITH_NOISE); flips show at once, as in HSYNC"))
+  (gcm-work-quiesce)
   (setq *gcm-flip-mode* mode)
   (setf (rsx-flip-sync *gcm-rsx*) (if (= mode cell_gcm_display_vsync) 1 0)))
 
@@ -1129,8 +1518,12 @@
           ((= *gcm-flip-mode* cell_gcm_display_vsync)
            (gcm-flip-immediate-vsync id)
            cell_ok)
+          ((rsx-work-threaded-p)
+           (rsx-work-push-locked +rsx-op-imm-flip+ id)
+           cell_ok)
           (t (rsx-flip *gcm-rsx* id)
              (setq *gcm-last-flip-time* (clock-now))
+             (gcm-sync-shadows)
              cell_ok))))
 
 (defhle "cellGcmSys" "cellGcmGetDisplayBufferByFlipIndex" ((index u32))
@@ -1376,13 +1769,18 @@
 
 (defun gcm-report ()
   "a line on the RSX's FIFO: GET, PUT, why it stopped, and the words around GET"
-  (let* ((rsx *gcm-rsx*) (control (rsx-control rsx)))
+  (let ((control *gcm-control*))
     (unless (= control 0)
-      (let* ((get (mem-read 32 (+ control 4))) (ea (rsx-fifo-address rsx (wrap 32 (- get 8)))))
-        (lib:say 0 "  rsx get " (hex get 8) " put " (hex (mem-read 32 control) 8) " status " (udec (rsx-status rsx))
-                 " commands " (udec (rsx-commands rsx)) " words from get-8 " (hex (mem-read 32 ea) 8) " "
-                 (hex (mem-read 32 (+ ea 4)) 8) " " (hex (mem-read 32 (+ ea 8)) 8) " " (hex (mem-read 32 (+ ea 12)) 8) " "
-                 (hex (mem-read 32 (+ ea 16)) 8) " " (hex (mem-read 32 (+ ea 20)) 8))))))
+      (if (and (rsx-work-threaded-p) (gcm-busy-p) (not (rsx-work-side-p)))
+          (let ((get (mem-read 32 (+ control 4))))
+            (lib:say 0 "  rsx get " (hex get 8) " put " (hex (mem-read 32 control) 8)
+                     " status " (udec *gcm-rsx-status*) " (worker active)"))
+          (let* ((rsx *gcm-rsx*) (get (mem-read 32 (+ control 4)))
+                 (ea (rsx-fifo-address rsx (wrap 32 (- get 8)))))
+            (lib:say 0 "  rsx get " (hex get 8) " put " (hex (mem-read 32 control) 8) " status " (udec (rsx-status rsx))
+                     " commands " (udec (rsx-commands rsx)) " words from get-8 " (hex (mem-read 32 ea) 8) " "
+                     (hex (mem-read 32 (+ ea 4)) 8) " " (hex (mem-read 32 (+ ea 8)) 8) " " (hex (mem-read 32 (+ ea 12)) 8) " "
+                     (hex (mem-read 32 (+ ea 16)) 8) " " (hex (mem-read 32 (+ ea 20)) 8)))))))
 
 ;;; ---- LV2 RSX syscalls (666..677) ----------------------------------------------------------------
 ;;;; Direct LV2 RSX driver interface used by system software and libgcm_sys.
@@ -1462,6 +1860,7 @@
                (setq *rsx-ctx-eq-slot* slot)))
            ;; initialize DMA control and RSX machine
            (guest-fill rsx-lv2-dma-control #x80 0)
+           (gcm-work-quiesce)
            (let ((r *gcm-rsx*))
              (setf (rsx-control r) lv2-rsx-control
                    (rsx-label-base r) lv2-rsx-reports
@@ -1472,7 +1871,8 @@
                    (rsx-display-waits r) 0)
              (when (logtest system-mode #x10)
                (setq *gcm-fifo-local* 1)
-               (setf (rsx-fifo-local r) 1 (rsx-io-mapped r) 1)))
+               (setf (rsx-fifo-local r) 1 (rsx-io-mapped r) 1))
+             (gcm-sync-shadows))
            ;; the registers are bare: what a program finds after cellGcmInit is the work of libgcm's own first commands
            ;; (GCM-INITIAL-REGISTERS); one that opens the RSX without it names the labels' memory itself
            (mem-write 32 context-id rsx-lv2-ctx-id)
@@ -1483,7 +1883,8 @@
 
 (deflv2 "sys_rsx_context_free"
   (cond ((or (= *rsx-ctx-id* 0) (/= context-id *rsx-ctx-id*)) cell_einval)
-        (t (when (< *rsx-ctx-eq-slot* obj-max)
+        (t (gcm-work-quiesce)
+           (when (< *rsx-ctx-eq-slot* obj-max)
              (let ((s *rsx-ctx-eq-slot*))
                (loop
                  (let ((w (sched-waiter wait-equeue s sys_sync_fifo)))
@@ -1519,12 +1920,14 @@
     (return-from hle cell_einval))
   (case package-id
     (#x001  ; FIFO_RESET: a3 = get, a4 = put
+     (gcm-work-quiesce)
      (guest-set cell-gcm-control get *gcm-control* (ldb (byte 32 0) a3))
      (guest-set cell-gcm-control put *gcm-control* (ldb (byte 32 0) a4))
-     (gcm-service)
+     (gcm-service-kick)
      cell_ok)
     (#x100 cell_ok)  ; DISPLAY_MODE
     (#x101           ; DISPLAY_VSYNC: a4 == 2 vsync, 1 hsync
+     (gcm-work-quiesce)
      (setq *gcm-flip-mode* (ldb (byte 32 0) a4))
      (setf (rsx-flip-sync *gcm-rsx*) (if (= a4 2) 1 0))
      cell_ok)
@@ -1537,23 +1940,29 @@
              (setq flip-idx (if (> idx 7)
                                 (mem-read 32 (+ lv2-rsx-driver-info #x10B8 (* h #x40) #x14))
                                 (ldb (byte 32 0) idx))))
-           (let ((off (ldb (byte 32 0) a4)) (cnt (rsx-display-count r)))
-             (dotimes (i cnt)
-               (when (= (aref (rsx-display-offset r) i) off)
-                 (setq flip-idx i)
-                 (return)))))
-       (when (> flip-idx 7) (setq flip-idx 0))
-       (if (= *gcm-flip-mode* cell_gcm_display_vsync)
-           (gcm-flip-immediate-vsync (ldb (byte 8 0) flip-idx))
            (progn
-             (rsx-flip r flip-idx)
-             (let ((now (clock-now)))
-               (setq *gcm-last-flip-time* now)
-               (rsx-lv2-on-flip now flip-idx))))
+             (gcm-work-quiesce)
+             (let ((off (ldb (byte 32 0) a4)) (cnt (rsx-display-count r)))
+               (dotimes (i cnt)
+                 (when (= (aref (rsx-display-offset r) i) off)
+                   (setq flip-idx i)
+                   (return))))))
+       (when (> flip-idx 7) (setq flip-idx 0))
+       (cond ((= *gcm-flip-mode* cell_gcm_display_vsync)
+              (gcm-flip-immediate-vsync (ldb (byte 8 0) flip-idx)))
+             ((rsx-work-threaded-p)
+              (rsx-work-push-locked (logior +rsx-op-imm-flip+ (ash 1 8)) flip-idx))
+             (t
+              (rsx-flip r flip-idx)
+              (let ((now (clock-now)))
+                (setq *gcm-last-flip-time* now)
+                (rsx-lv2-on-flip now flip-idx))
+              (gcm-sync-shadows)))
        cell_ok))
     (#x103           ; DISPLAY_QUEUE: a3 = head, a4 = buffer id
      (let ((h (if (< a3 2) (ldb (byte 32 0) a3) 1))
            (buf (ldb (byte 32 0) a4)))
+       (gcm-work-quiesce)
        (let ((head (+ lv2-rsx-driver-info #x10B8 (* h #x40))))
          (mem-write 32 (+ head #x14) buf)
          (mem-write 32 (+ head 8) (logior (mem-read 32 (+ head 8)) #x40000000 (if (< buf 32) (ash 1 buf) 0))))
@@ -1570,23 +1979,26 @@
     (#x105 cell_ok)  ; DISPLAY_BUFFER_RESET
     (#x106 cell_ok)  ; perfmon
     (#x108           ; DISPLAY_VBLANK
-     (cond ((= a5 1) (setq *gcm-flip-mode* cell_gcm_display_vsync) (setf (rsx-flip-sync *gcm-rsx*) 1))
+     (cond ((= a5 1) (gcm-work-quiesce) (setq *gcm-flip-mode* cell_gcm_display_vsync) (setf (rsx-flip-sync *gcm-rsx*) 1))
            ((= a5 2) (setq *rsx-second-v-en* (if (= a4 4) 0 1))))
      cell_ok)
     (#x10A           ; FLIP_STATUS: a3 = head, a4 = and-mask, a5 = or-mask
      (if (> a3 7)
          -17
-         (let* ((h (if (< a3 2) (ldb (byte 32 0) a3) 1))
-                (addr (+ lv2-rsx-driver-info #x10B8 (* h #x40) 8))
-                (cur (mem-read 32 addr)))
-           (mem-write 32 addr (logior (logand cur (ldb (byte 32 0) a4)) (ldb (byte 32 0) a5)))
-           cell_ok)))
+         (progn
+           (gcm-work-quiesce)
+           (let* ((h (if (< a3 2) (ldb (byte 32 0) a3) 1))
+                  (addr (+ lv2-rsx-driver-info #x10B8 (* h #x40) 8))
+                  (cur (mem-read 32 addr)))
+             (mem-write 32 addr (logior (logand cur (ldb (byte 32 0) a4)) (ldb (byte 32 0) a5)))
+             cell_ok))))
     ((#x10B #x10C #x10D #x300 #x301 #x302 #x600 #x601 #x602 #x603) cell_ok)
     (otherwise cell_einval)))
 
 (deflv2 "sys_rsx_device_map" ; dev-addr a2 dev-id
   (cond ((= dev-addr 0) cell_efault)
-        (t (setq *rsx-dev-mapped* 1)
+        (t (gcm-work-quiesce)
+           (setq *rsx-dev-mapped* 1)
            (guest-fill rsx-lv2-dev-addr #x1000 0)
            (setf (rsx-device-base *gcm-rsx*) rsx-lv2-dev-addr)
            (mem-write 32 (+ rsx-lv2-dev-addr rsx-display-label) 1)
@@ -1604,8 +2016,8 @@
             ") is answered and not done")))
   cell_ok)
 
-(lock-allow machine :gpu-wait gcm-service :issue 5169)
-(lock-allow machine :compile gcm-service :issue 5169)
+(lock-allow machine :gpu-wait gcm-service-inline :issue 5169)
+(lock-allow machine :compile gcm-service-inline :issue 5169)
 (lock-allow machine :gpu-wait gcm-vblank :issue 5169)
 (lock-allow machine :compile gcm-vblank :issue 5169)
 (lock-allow machine :gpu-wait gcm-init-body :issue 5169)

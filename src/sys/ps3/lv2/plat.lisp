@@ -151,7 +151,7 @@
 (defun plat-tick ()
   "everything the platform does by the time CLOCK-NOW says it is"
   (let ((now (clock-now)) (deferred nil))
-    (gcm-service)
+    (gcm-service-kick)
     (loop
       (let* ((next-n (+ *plat-vblanks* 1))
              (vb-at (vblank-time next-n)))

@@ -92,4 +92,4 @@
     #:sched-lock-signal #:sched-lock-broadcast
     #:sched-wmask-add #:sched-wmask-del #:sched-wmask-clear #:sched-wmask-wake-all
     ;; a machine's units in windows of time or item streams (unit.lisp)
-    #:define-unit-windows #:define-unit-stream #:define-unit-window-runs #:define-unit-runs))
+    #:define-unit-slot-base #:define-unit-windows #:define-unit-stream #:define-unit-window-runs #:define-unit-runs))

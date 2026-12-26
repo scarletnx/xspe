@@ -29,7 +29,7 @@
 ;; deterministic mode runs them between slices (os-slice-done, os-idle-run);
 ;; the host mode gives each a host thread (host.lisp). A unit's waits and
 ;; wakes go to UNIT-WHO, after the threads' slots and the run loop's.
-(defconstant unit-max 16)
+(defconstant unit-max 24)
 (defmacro unit-who (u) `(+ thread-max 1 ,u))
 
 (defconstant thread-free 0)
@@ -66,17 +66,17 @@
          (type (unsigned-byte 64) *sched-seq*)
          (type (unsigned-byte 8) *sched-switch*))
 
-(declaim (type (simple-array (unsigned-byte 8) (16)) *unit-host* *unit-running* *unit-parked* *unit-worker*)
+(declaim (type (simple-array (unsigned-byte 8) (24)) *unit-host* *unit-running* *unit-parked* *unit-worker*)
          (type (unsigned-byte 32) *unit-active* *unit-shared-mask*))
-(defparameter *unit-host* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *unit-host* (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)
   "1: the unit worker host thread W was started (the host mode)")
-(defparameter *unit-running* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *unit-running* (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)
   "1: unit U runs its code now on its worker thread, the machine lock let go")
-(defparameter *unit-parked* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *unit-parked* (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)
   "1: worker host thread W waits for a stopped run to go on")
 (defparameter *unit-worker*
-  (make-array 16 :element-type '(unsigned-byte 8)
-              :initial-contents '(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15))
+  (make-array 24 :element-type '(unsigned-byte 8)
+              :initial-contents '(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23))
   "host worker slot (0..UNIT-MAX-1) owning unit U; 1:1 when host threads >= 1 + units, packed when fewer")
 (defparameter *unit-active* 0
   "bitmask of units (0..UNIT-MAX-1) currently running off-thread")

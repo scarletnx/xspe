@@ -129,9 +129,9 @@
 
 (defhle "cellResc" "cellRescGetFlipStatus" ()
   (:returns u32)
-  (gcm-service)
-  (rsx-flip-status *gcm-rsx*))
+  (gcm-service-kick)
+  (gcm-flip-status-get))
 
 (defhle "cellResc" "cellRescResetFlipStatus" ()
   (:returns void)
-  (setf (rsx-flip-status *gcm-rsx*) cell_gcm_display_flip_status_waiting))
+  (gcm-flip-status-set cell_gcm_display_flip_status_waiting))

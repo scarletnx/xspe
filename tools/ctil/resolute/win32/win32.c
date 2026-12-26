@@ -5880,7 +5880,7 @@ uint32_t CTIL_N(host_code_last_cell)(void)
 /* ---- host threads (src/core/sched/host.lisp) ---- */
 
 #define SCHED_SLOTS 256
-#define SCHED_UNITS 16
+#define SCHED_UNITS 24
 #define SCHED_WHO (SCHED_SLOTS + 1 + SCHED_UNITS)
 
 __attribute__((weak)) void CTIL_N(sched_thread)(uint32_t slot)

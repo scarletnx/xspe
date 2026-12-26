@@ -631,7 +631,8 @@
       (host-write-string " col")
       (dotimes (k 4) (trace-f (* 1000.0 (bits-f32 (aref (sh-out sh) (+ 4 k)))))))))
 
-(defun trace-draw (rsx skipped)
+(declaim (notinline ps3-trace-draw-call))
+(defun trace-draw-emit (rsx skipped)
   (declare (type rsx rsx) (type u8 skipped))
   (let ((gfx (rsx-gfx rsx)))
     (host-write-string "draw") (trace-dec (rsx-flips rsx)) (trace-dec (gs draw serial))
@@ -665,7 +666,18 @@
       (host-write-string " vpn") (trace-dec (- end start)) (trace-hex (ldb (byte 32 0) h)))
     (trace-position rsx)
     (when (= skipped 1) (host-write-string " skipped"))
-    (host-newline)))
+    (host-newline))
+  nil)
+
+(defun ps3-trace-draw-call (rsx skipped)
+  "Emit one draw trace line; redefined in LV2 under SCHED-UNIT-LOCKED when tracing off-lock."
+  (declare (type rsx rsx) (type u8 skipped))
+  (trace-draw-emit rsx skipped)
+  nil)
+
+(defun trace-draw (rsx skipped)
+  (declare (type rsx rsx) (type u8 skipped))
+  (ps3-trace-draw-call rsx skipped))
 
 ;;; ---- dumping the RSX programs a game uses -------------------------------------------------------
 ;;; With the platform setting RSX_DUMP (kit --dump-programs DIR), each

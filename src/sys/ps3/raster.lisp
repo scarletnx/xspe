@@ -354,9 +354,8 @@
   (host-write-string " ")
   (host-write-dec (if (and (< x 1.0e6) (> x -1.0e6)) (floor (* 1000.0 x)) -999999999)))
 
-(defun ps3sw-trace (rsx drawn frags)
-  "a line for a draw: frame, serial, topology, count, kind, drawn, triangles set up, fragments so far, the
-   viewport and the pass, the first vertex's clip position in thousandths"
+(declaim (notinline ps3-sw-trace-call))
+(defun ps3sw-trace-emit (rsx drawn frags)
   (declare (type rsx rsx) (type u8 drawn) (type u64 frags))
   (let ((gfx (rsx-gfx rsx)))
     (host-write-string "draw ") (host-write-udec (rsx-flips rsx)) (host-write-string " ") (host-write-udec (gs draw serial))
@@ -397,6 +396,18 @@
         (dotimes (c 4) (ps3sw-f (present::sw-fs-out 0 0 c)))))
     (host-newline))
   nil)
+
+(defun ps3-sw-trace-call (rsx drawn frags)
+  "Emit one software-rasterizer draw trace line; redefined in LV2 under SCHED-UNIT-LOCKED when tracing off-lock."
+  (declare (type rsx rsx) (type u8 drawn) (type u64 frags))
+  (ps3sw-trace-emit rsx drawn frags)
+  nil)
+
+(defun ps3sw-trace (rsx drawn frags)
+  "a line for a draw: frame, serial, topology, count, kind, drawn, triangles set up, fragments so far, the
+   viewport and the pass, the first vertex's clip position in thousandths"
+  (declare (type rsx rsx) (type u8 drawn) (type u64 frags))
+  (ps3-sw-trace-call rsx drawn frags))
 
 (defun ps3-trace-until (frames)
   "the control mode's trace N: a line for each draw of the frames before N (PS3SW-TRACE)"

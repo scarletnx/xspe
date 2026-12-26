@@ -48,4 +48,5 @@
     #:sched-stop-syscall-todo #:sched-stop-syscall-unknown #:sched-stop-exit #:sched-stop-deadlock
     #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof
     ;; the RSX's driver (gcmsys.lisp): what the scheduler calls
-    #:*gcm-rsx* #:gcm-service #:gcm-vblank #:gcm-next-handler #:*gcm-handler-arg* #:*gcm-trace*))
+    #:*gcm-rsx* #:gcm-service #:gcm-service-kick #:gcm-vblank #:gcm-next-handler #:*gcm-handler-arg* #:*gcm-trace*
+    #:gcm-after-load #:gcm-work-quiesce))
