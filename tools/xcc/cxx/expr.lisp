@@ -261,7 +261,7 @@
       ((= k +e-tconst+)
        (check-access e 0 n)
        (if (eflag e +ef-depconst+)
-           (x0 +x-var+ (etype e) +prvalue+ e)
+           (x0 +x-depval+ (deref-type (etype e)) +prvalue+ e)
            (xconst (aref *en-val* e) (etype e))))
       ((= k +e-field+)
        (check-access e *found-naming* n)
