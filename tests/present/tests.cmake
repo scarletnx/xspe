@@ -1235,6 +1235,14 @@ xspe_eval_test(present_ps1rules ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PSXGPU} ${XSPE_I
     ${XSPE_PIXEL_SEARCH}
     ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${PROJECT_SOURCE_DIR}/src/present/pixeldraws.lisp ${present_t}/ps1draws.lisp
     ${PROJECT_SOURCE_DIR}/tests/isa/psxgpu/any.lisp ${present_t}/ps1few.lisp ${present_t}/ps1rules.lisp)
+# random pictures of the DS's 3D engine by its rules on the software host, each against the processor, and planted faults
+xspe_eval_test(present_dsrules ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NDSGX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
+    ${XSPE_PIXEL_SEARCH}
+    ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${PROJECT_SOURCE_DIR}/src/present/pixeldraws.lisp ${present_t}/dsdraws.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nds/gxcard.lisp
+    ${PROJECT_SOURCE_DIR}/tests/isa/ndsgx/any.lisp ${present_t}/dsfew.lisp ${present_t}/dsrules.lisp)
 # full PS2 GS compute rasterizer (gsshader.lisp + src/sys/ps2/gsqueue.lisp) over sxgrv + grvrun + swgrvraster (no GPU needed)
 xspe_eval_test(present_gssw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}

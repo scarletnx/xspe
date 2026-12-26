@@ -48,8 +48,8 @@
   (declare (type prim p) (type u32 swap))
   (px-draw-one-by-one p swap))
 
-(defun px-polygon (p i)
-  "polygon I of polygon RAM, which the abstract state has, into the picture"
+(defun px-say (p i)
+  "polygon I of polygon RAM, which the abstract state has, taken: its program, its corners and sides; -> its SWAP_BUFFERS"
   (declare (type prim p) (type u32 i))
   (let* ((attr (aref (gx-p-attr p) i)) (wbuf (bit-field (aref (gx-p-flags p) i) 6 1)) (swap (ash wbuf 1)))
     (declare (type u32 attr wbuf swap))
@@ -58,7 +58,12 @@
     (px-take p)
     (px-assemble p attr (aref (gx-p-texp p) i) swap)
     (px-setup-run p swap)
-    (px-draw-part p swap))
+    swap))
+
+(defun px-polygon (p i)
+  "polygon I of polygon RAM, which the abstract state has, into the picture"
+  (declare (type prim p) (type u32 i))
+  (px-draw-part p (px-say p i))
   nil)
 
 (defun pass-one-by-one (p)
@@ -79,6 +84,11 @@
   (if (= end 1) (pass-assemble-end p) (pass-assemble-rear p))
   (when (> (pixel-steps p) 0) (gx-pass-run p))
   nil)
+
+;;; The picture by a graphics chip (src/sys/nds/gxcard.lisp defines this again): 1 when it drew the picture into the three
+;;; memories, 0 when the processor is to draw it.
+(declaim (notinline gx-card-render))
+(defun gx-card-render (p) (declare (type prim p) (ignore p)) 0)
 
 ;;; a polygon and a pass. The tests' judge takes the place of both (tests/isa/ndsgx/before.lisp)
 (declaim (notinline gx-polygon gx-pass))
