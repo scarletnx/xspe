@@ -116,6 +116,29 @@ void CTIL_N(host_write_buf)(const char *s, uint32_t n)
 #endif
 }
 
+void CTIL_N(host_write_string)(const char *s)
+{
+	CTIL_N(host_write_buf)(s, (uint32_t)strlen(s));
+}
+
+/* DJGPP's crt0 allocates the stack before main. Its bounds reflect the
+ * actual allocation even when the stub specifies a different size. */
+#ifdef __DJGPP__
+unsigned int _stklen = 4u * 1024u * 1024u;
+#endif
+
+uint64_t CTIL_N(host_stack_reserve)(uint64_t want)
+{
+#ifdef __DJGPP__
+	extern unsigned long __djgpp_stack_top, __djgpp_stack_limit;
+	unsigned long bytes = __djgpp_stack_top - __djgpp_stack_limit;
+	return bytes < want ? bytes : want;
+#else
+	(void)want;
+	return 0;
+#endif
+}
+
 void CTIL_N(host_write_bytes)(uint32_t ea, uint32_t len)
 {
 	FILE *out = console_err ? stderr : stdout;
