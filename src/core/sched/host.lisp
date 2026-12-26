@@ -917,9 +917,12 @@
   (when (= *sched-probe-active* 1)
     (sched-conc-probe-worker)
     (return-from sched-thread-entry nil))
-  (if (> slot thread-max)
-      (sched-host-unit (- slot thread-max 1))
-      (sched-host-thread slot))
+  ;; without the host mode no other host thread starts (sched-host-mode-p is NIL in all that start one): the entry
+  ;; would keep the guest's whole step and every call in a program whose main reaches none of them
+  (when (build-has :threads-host)
+    (if (> slot thread-max)
+        (sched-host-unit (- slot thread-max 1))
+        (sched-host-thread slot)))
   nil)
 
 (defun sched-ready-p ()
