@@ -11,7 +11,7 @@ import re
 
 VERSION = '1'  # of what summary returns: a kept summary of another version is not read
 CALLABLE = {'DEFUN', 'DEFMACRO', 'DEFHOST', 'DEFINE-ENTRY', 'DEFGENERIC', 'DEFSEMANTICS'}
-CL = set((pathlib.Path(__file__).resolve().parent / 'common-lisp-names.txt').read_text().split())
+CL = set((pathlib.Path(__file__).resolve().parent / 'common-lisp-names.txt').read_text(encoding='utf-8').split())
 BINDS = {
     'LET',
     'LET*',

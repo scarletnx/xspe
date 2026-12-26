@@ -15,6 +15,7 @@ import argparse
 import collections
 import importlib.util
 import json
+import multiprocessing
 import os
 import pickle
 import re
@@ -35,10 +36,11 @@ LIMIT = 90  # the seconds that one may take
 KEPT = 300  # so many files read anew are worth keeping main again
 # cmake, saying each file that it reads
 TRACED = '#!/bin/sh\nexec cmake --trace --trace-format=json-v1 --trace-redirect="$PWD/trace" "$@"\n'
+TRACED_WIN = '@echo off\r\ncmake --trace --trace-format=json-v1 --trace-redirect="%CD%\\trace" %*\r\n'
 
 
 def git(root, *args):
-    return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, check=True).stdout
+    return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, encoding='utf-8', errors='replace', check=True).stdout
 
 
 SUMMARY = OUTPUT = ''
@@ -87,7 +89,7 @@ def read(root, blobs, known):
     """KNOWN with the summaries of BLOBS; how many were read"""
     need = sorted(set(blobs) - set(known))
     jobs = os.cpu_count() or 1
-    if len(need) < 200:
+    if len(need) < 200 or not Path(__file__).exists() or multiprocessing.get_start_method() != 'fork':
         known.update(summaries(root, need))
     else:
         with ProcessPoolExecutor(jobs) as pool:
@@ -112,7 +114,7 @@ def list_case(cm, root, work, cmake, case):
         _, files, why = cm.resolve(root, cmake, folder, work / 'resolve.cmake', case['machine'], case['gpu'], 60)
     except subprocess.TimeoutExpired:
         return None
-    here = [os.path.relpath(f, root) for f in files if Path(f).is_relative_to(root)]
+    here = [os.path.relpath(f, root).replace('\\', '/') for f in files if Path(f).is_relative_to(root)]
     return [case['name'], [f for f in here if os.path.basename(f) not in case['left_out']], why[:300]]
 
 
@@ -123,7 +125,7 @@ def keep_main(root, keep):
     files = files_at(root, 'HEAD')
     known = load_names(keep)
     count = read(root, lisp_of(files).values(), known)
-    old = json.loads((keep / 'main.json').read_text()) if (keep / 'main.json').exists() else []
+    old = json.loads((keep / 'main.json').read_text(encoding='utf-8')) if (keep / 'main.json').exists() else []
     # as good as new while every file that cmake read is what it was
     fresh = (
         bool(old)
@@ -134,10 +136,14 @@ def keep_main(root, keep):
         cm = machines(root)
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp).resolve()
-            (work / 'resolve.cmake').write_text(cm.RESOLVE_CMAKE)
-            traced = work / 'traced.sh'
-            traced.write_text(TRACED)
-            traced.chmod(0o755)
+            (work / 'resolve.cmake').write_text(cm.RESOLVE_CMAKE, encoding='utf-8')
+            if os.name == 'nt':
+                traced = work / 'traced.cmd'
+                traced.write_bytes(TRACED_WIN.encode('utf-8'))
+            else:
+                traced = work / 'traced.sh'
+                traced.write_text(TRACED, encoding='utf-8')
+                traced.chmod(0o755)
             jobs = os.cpu_count() or 1
             cases = [*cm.DEFAULT_CASES, *cm.every_mode(root, 'cmake', work, work / 'resolve.cmake', 60, jobs)]
             cases = [dict(name=f'{machine}:{gpu}', machine=machine, gpu=gpu, left_out=sorted(left_out)) for machine, gpu, left_out in cases]
@@ -148,11 +154,14 @@ def keep_main(root, keep):
                 case['machines'] = machine_files(files)
                 case['read'] = {}
                 for trace in (work / re.sub(r'\W', '_', case['name'])).rglob('trace'):
-                    for path in set(re.findall(r'"file":"([^"]+)"', trace.read_text(errors='replace'))):
-                        path = os.path.relpath(os.path.realpath(path), root)
+                    for path in set(re.findall(r'"file":"([^"]+)"', trace.read_text(encoding='utf-8', errors='replace'))):
+                        try:
+                            path = os.path.relpath(os.path.realpath(path), root).replace('\\', '/')
+                        except ValueError:
+                            continue
                         if path in files:
                             case['read'][path] = files[path]
-        (keep / 'main.json').write_text(json.dumps(cases))
+        (keep / 'main.json').write_text(json.dumps(cases), encoding='utf-8')
     wanted = set(lisp_of(files).values())
     (keep / 'names.pickle').write_bytes(pickle.dumps((lisp_names.VERSION, {blob: known[blob] for blob in wanted}), 5))
     tell('changed', '1' if not fresh or count >= KEPT else '')
@@ -188,7 +197,7 @@ def changed(root, keep, base, head):
     diff = set(git(root, 'diff', '--name-only', '--no-renames', base, head, '--', 'src', 'cmake', 'tools').splitlines())
     lisp = {path for path in diff if path.endswith('.lisp')}
     build = {path for path in diff if path.endswith(('.cmake', 'CMakeLists.txt')) or path == 'tools/ci/check-machines.py'}
-    cases = [case for case in json.loads((keep / 'main.json').read_text()) if lisp & set(case['files']) or build & set(case['read'])]
+    cases = [case for case in json.loads((keep / 'main.json').read_text(encoding='utf-8')) if lisp & set(case['files']) or build & set(case['read'])]
     if not cases:
         return {}, cases
     names = load_names(keep)
@@ -201,7 +210,7 @@ def changed(root, keep, base, head):
         cm = machines(root)
         with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(os.cpu_count()) as pool:
             work = Path(tmp).resolve()
-            (work / 'resolve.cmake').write_text(cm.RESOLVE_CMAKE)
+            (work / 'resolve.cmake').write_text(cm.RESOLVE_CMAKE, encoding='utf-8')
 
             def one(case):
                 if case['read'] and all(trees[rev].get(path) == blob for path, blob in case['read'].items()):
@@ -256,7 +265,7 @@ def names(root, keep, base, head):
     if left:
         text += f' {left} names are on none of these, and are left to the check before the landing.'
     say(text)
-    (keep / 'plan.json').write_text(json.dumps(plan))
+    (keep / 'plan.json').write_text(json.dumps(plan), encoding='utf-8')
     tell('ask', '1' if plan else '')
 
 
@@ -277,11 +286,17 @@ def ask(root, ctil, case):
             tmp,
             case,
         ]
-        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True) as p:
+        popen_kwargs = {'start_new_session': True} if os.name != 'nt' else {}
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', **popen_kwargs
+        ) as p:
             try:
                 said, _ = p.communicate(timeout=LIMIT)
             except subprocess.TimeoutExpired:
-                os.killpg(p.pid, signal.SIGKILL)
+                if os.name == 'nt':
+                    p.kill()
+                else:
+                    os.killpg(p.pid, signal.SIGKILL)
                 p.communicate()
                 return 'undecided', time.time() - start, f'no answer in {LIMIT} s'
     seconds = time.time() - start
@@ -303,7 +318,7 @@ def ask_all(root, ctil, cases):
 
 
 def with_change(root, keep, ctil):
-    plan = json.loads((keep / 'plan.json').read_text())
+    plan = json.loads((keep / 'plan.json').read_text(encoding='utf-8'))
     got = ask_all(root, ctil, plan)
     red = [case for case in plan if got[case][0] == 'red']
     for case, again in ask_all(root, ctil, red).items():  # red by chance is not red
@@ -312,7 +327,7 @@ def with_change(root, keep, ctil):
     for case, (answer, seconds, why) in got.items():
         say(f'{case}: {answer} with the change ({seconds:.0f} s)' + (f'\n```\n{why}\n```' if why else ''))
     red = [case for case in plan if got[case][0] == 'red']
-    (keep / 'red.json').write_text(json.dumps(red))
+    (keep / 'red.json').write_text(json.dumps(red), encoding='utf-8')
     tell('red', json.dumps(red) if red else '')
 
 
