@@ -160,5 +160,5 @@
       (return-from gx-card-render 0))
     (if (= check 1)
         (progn (gx-render-picture p) (gx-card-compare p))
-        (replace (gx-col p) *gx-card-col*)))
+        (dotimes (i 49152) (setf (aref (gx-col p) i) (aref *gx-card-col* i)))))
   1)

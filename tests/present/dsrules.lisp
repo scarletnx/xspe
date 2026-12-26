@@ -102,7 +102,7 @@
   "GX-RENDER itself, the card's with --raster-check 1: one polygon in its list"
   (both (setq *any-seed* 77) #'any-registers)
   (dolist (g (list *cpu* *card*))
-    (setf (gx-render-count g) 1 (aref (gx-rlist g) 0) 0 (prim-bound g) 0))
+    (setf (gx-render-count g) 1 (aref (gx-rlist g) 0) 0 (gx-bound g) 0))
   (both (setq *any-seed* 78) #'any-polygon)
   (setq *gx-card* 0) (gx-render *cpu*)
   (setq *gx-card* 1 *gx-card-check* 1) (gx-render *card*)
