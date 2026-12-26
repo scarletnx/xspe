@@ -117,10 +117,15 @@
       (cond ((null tests) t) ((null (cdr tests)) (car tests)) (t `(and ,@tests)))))
 
   (defun m68k-size-of (name)
-    "the size in bits the mnemonic of NAME gives by its last letter: b 8, w 16, l 32"
-    (let* ((s (symbol-name name)) (mn (subseq s 0 (or (position #\. s) (length s)))))
-      (ecase (char-downcase (char mn (1- (length mn))))
-        (#\b 8) (#\w 16) (#\l 32))))
+    "the size in bits the mnemonic of NAME gives by its last letter (or .b/.w/.l segment): b 8, w 16, l 32"
+    (let* ((s (symbol-name name))
+           (dot (position #\. s))
+           (mn (subseq s 0 (or dot (length s))))
+           (ch (char-downcase (char mn (1- (length mn))))))
+      (case ch
+        (#\b 8) (#\w 16) (#\l 32)
+        (t (ecase (and dot (< (1+ dot) (length s)) (char-downcase (char s (1+ dot))))
+             (#\b 8) (#\w 16) (#\l 32))))))
 
   (defun m68k-tree-has-p (sym tree)
     "true when SYM occurs anywhere inside TREE"
