@@ -2785,3 +2785,5 @@
         (declare (type single-float l r))
         (audio-put (max -1.0 (min 1.0 l)) (max -1.0 (min 1.0 r))))))
   nil)
+
+(lock-allow machine :audio-wait ard-host-end :issue 5210)

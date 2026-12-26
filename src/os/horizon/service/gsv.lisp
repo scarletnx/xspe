@@ -2127,3 +2127,5 @@
                 (gsv-video-fence s (aref *nv-img-fence* idx) fence)
                 (gsv-codec-kick s)
                 rc-ok))))))
+
+(lock-allow machine :gpu-wait gsv-vi2-frames-check :issue 5169)

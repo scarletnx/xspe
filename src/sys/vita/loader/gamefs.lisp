@@ -23,6 +23,8 @@
 (defhost host-fs-unlink ((path u32) (len u32)) s32 -1)
 (defhost host-fs-replace ((from u32) (flen u32) (to u32) (tlen u32)) s32 -1)
 (defhost host-fs-dirent ((path u32) (len u32) (index u32) (name u32) (max u32)) s32 -1)
+(host-does :file host-fs-open host-fs-close host-fs-read host-fs-write host-fs-seek
+           host-fs-size host-fs-stat host-fs-mkdir host-fs-unlink host-fs-dirent)
 (defconstant +host-fs-isdir+ -3)
 (defconstant +host-fs-dirent-dir+ #x10000)
 ;; host-fs-open's flags: write only, made when missing, cut to 0

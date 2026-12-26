@@ -527,3 +527,5 @@
   "cellAudioAdd2chData" "cellAudioAdd6chData"
   "cellAudioMiscSetAccessoryVolume"
   "cellAudioSetPersonalDevice" "cellAudioUnsetPersonalDevice")
+
+(lock-allow machine :audio-wait audio-period :issue 5210)

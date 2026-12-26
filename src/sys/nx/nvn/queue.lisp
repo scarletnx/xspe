@@ -771,3 +771,6 @@
   (nv-gpu-wait-idle)
   (mx-flush-targets)
   nil)
+
+(lock-allow machine :gpu-wait nvn-queue-finish :issue 5169)
+(lock-allow machine :gpu-wait dev.gpu.nvgpu::mx-wrote :issue 5169)

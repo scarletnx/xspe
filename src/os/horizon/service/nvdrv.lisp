@@ -427,7 +427,8 @@
         (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
               *nv-gpu-busy* 1)
         (sched-host-unlock-step)
-        (maxwell-run now)
+        (without-lock (machine)
+          (maxwell-run now))
         (sched-host-relock-step saved-cur)
         (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
               do (sched-lock-wait me 0 +sched-lc-step+))
@@ -438,7 +439,8 @@
           (ipc-suspend-restore me)
           (hook-suspend-restore me))
         (sched-wmask-wake-all *nv-gpu-wait-mask*))
-      (maxwell-run now))
+      (without-lock (machine)
+        (maxwell-run now)))
   nil)
 
 (defun nv-gpu-run ()
@@ -2743,3 +2745,5 @@
   :buffers ((buf0 #x5) (buf1 #x5))
   :outs ((out-raw (bytes #x4 4)))
   (sysh-zero-out out-raw 4) rc-ok)
+
+(lock-allow machine :gpu-wait ioctl-ctrl :issue 5169)

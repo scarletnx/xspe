@@ -309,11 +309,17 @@
    which that SPU's host thread does not hold"
   (declare (type (unsigned-byte 32) t1 k v from))
   (let ((held (or (not (sched-host-mode-p)) (= (host-sched-held) 1))))
-    (unless held (sched-lock-enter +sched-lc-unit-wake+))
-    (ll-note-signal t1 k v from)
-    (spt-snr-keep t1 k v)
-    (spt-sent-put t1)
-    (unless held (sched-lock-leave)))
+    (if held
+        (progn
+          (ll-note-signal t1 k v from)
+          (spt-snr-keep t1 k v)
+          (spt-sent-put t1))
+        (progn
+          (sched-lock-enter +sched-lc-unit-wake+)
+          (ll-note-signal t1 k v from)
+          (spt-snr-keep t1 k v)
+          (spt-sent-put t1)
+          (sched-lock-leave))))
   nil)
 
 (defun spu-peer-copy (cpu peer get lsa at size)

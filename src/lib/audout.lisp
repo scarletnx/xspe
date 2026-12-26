@@ -175,6 +175,7 @@
   "the writes the host keeps that the device has not reached yet"
   0)
 (storeless-hosts host-synth-write host-synth-pending)
+(host-does :audio-wait host-synth-open host-synth-write)
 
 ;;; ---- the ring ---------------------------------------------------------------------------------------
 

@@ -189,3 +189,6 @@
     (cond ((or (gethash p *ref-fs-files*) (gethash p *ref-fs-dirs*)) host-fs-eexist)
           ((not (gethash (ref-fs-parent p) *ref-fs-dirs*)) host-fs-enoent)
           (t (setf (gethash p *ref-fs-dirs*) t) 0))))
+
+(host-does :file host-fs-open host-fs-close host-fs-read host-fs-write host-fs-seek
+           host-fs-size host-fs-stat host-fs-mtime host-fs-mkdir)

@@ -50,6 +50,8 @@
 (defhost host-fs-mkdir ((path u32) (len u32)) s32 0)
 (defhost host-fs-unlink ((path u32) (len u32)) s32 0)
 (defhost host-fs-replace ((from u32) (flen u32) (to u32) (tlen u32)) s32 -1)
+(host-does :file host-fs-open host-fs-close host-fs-read host-fs-size host-fs-seek
+           host-fs-write host-fs-mkdir host-fs-unlink host-fs-replace)
 
 ;; each of a machine's save files by its number, 0 to 3
 (declaim (type (simple-array u8 (4)) *save-file-wait* *save-file-failed*) (type u8 *save-file-last*))

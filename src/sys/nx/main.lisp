@@ -385,9 +385,12 @@
             (unless (= ,(ssym "*SCHED-DUMP*") 0)
               (setq ,(ssym "*SCHED-DUMP*") 0)
               (say 0 "run: watchdog: the run ended before its next turn; its threads as it ended:")
-              (when (,(ssym "SCHED-HOST-MODE-P")) (,(ssym "HOST-SCHED-LOCK")))
-              (nx-stall-body)
-              (when (,(ssym "SCHED-HOST-MODE-P")) (,(ssym "HOST-SCHED-UNLOCK"))))
+              (if (,(ssym "SCHED-HOST-MODE-P"))
+                  (progn
+                    (,(ssym "HOST-SCHED-LOCK"))
+                    (nx-stall-body)
+                    (,(ssym "HOST-SCHED-UNLOCK")))
+                  (nx-stall-body)))
             nil)))
       ((not (build-has :boot-direct))
        `(progn

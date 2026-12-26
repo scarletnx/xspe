@@ -53,6 +53,12 @@
   (unless cond-p (sc-fail code))
   nil)
 
+(defun sc-start-contended (slot)
+  "Test helper: start SLOT while holding sched_lock so SLOT blocks in sched-lock-enter for contention check 808..813."
+  (declare (type (unsigned-byte 32) slot))
+  (host-sched-start slot))
+(lock-allow machine :thread sc-start-contended :issue 5210)
+
 (define-entry main "main" ()
   (sched-threads-reset)
   (sched-reset)
@@ -85,20 +91,20 @@
                 (= *sched-conc-ntsync-wait-ns* 0))
             108)
 
-  ;; 1b. O(1) *sched-spawn-pending*: starts armed, clears on sched-host-spawn, re-arms on sched-spawn-arm/sched-resume
+  ;; 1b. O(1) *sched-spawn-pending*: starts armed, clears on sched-host-spawn-unlocked, re-arms on sched-spawn-arm/sched-resume
   (host-sched-lock)
   (sc-check (= *sched-spawn-pending* 1) 110)
-  (sched-host-spawn)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
   (sc-check (= *sched-spawn-pending* 0) 111)
   (sched-spawn-arm)
   (sc-check (= *sched-spawn-pending* 1) 112)
-  (sched-host-spawn)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
   (sc-check (= *sched-spawn-pending* 0) 113)
   (setf (aref *thr-state* 0) thread-waiting (aref *thr-host* 0) 0)
   (sched-resume 0)
   (sc-check (= *sched-spawn-pending* 1) 114)
   (setf (aref *thr-state* 0) thread-free)
-  (sched-host-spawn)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
   (sc-check (= *sched-spawn-pending* 0) 115)
   (host-sched-unlock)
 
@@ -432,29 +438,33 @@
               *sc-nt-h0* h0
               *sc-nt-h1* h1
               *sc-nt-stage* 1)
-        (setf (aref *thr-state* 1) thread-ready)
+        (setf (aref *thr-state* 1) thread-ready
+              (aref *thr-host* 1) 1)
+        (host-sched-unlock)
         (let ((started (host-sched-start 1)))
           (declare (type (signed-byte 32) started))
+          (host-sched-lock)
           (sc-check (= started 0) 742)
-          (when (= started 0)
-            (setf (aref *thr-host* 1) 1)
-            ;; WAIT_ANY over (h0, h1): worker signals h1 -> returns ready index 1
-            (let ((r-any (sched-host-wait-multi 0 0 h0 h1 -1 -1 2 #xFFFFFFFFFFFFFFFF)))
-              (declare (type (signed-byte 32) r-any))
-              (sc-check (= r-any 1) 743))
-            ;; Wake worker (parked via single-object futex sched-block!) for stage 3 WAIT_ALL
-            (loop while (/= (aref *thr-state* 1) thread-waiting) do
-              (host-sched-wait thread-max 100))
-            (setq *sc-nt-stage* 3)
-            (sched-wake 1 0)
-            ;; WAIT_ALL over (h0, h1): worker signals both h0 and h1 -> returns 0
-            (let ((r-all (sched-host-wait-multi 0 1 h0 h1 -1 -1 2 #xFFFFFFFFFFFFFFFF)))
-              (declare (type (signed-byte 32) r-all))
-              (sc-check (= r-all 0) 744))
-            (loop while (/= (aref *thr-host* 1) 0) do
-              (host-sched-wait thread-max 100))
-            (sc-check (= *sc-nt-stage* 4) 745)
-            (sc-check (= (- *sched-conc-ntsync-sleeps* before-sleeps) 3) 746)))
+          (if (/= started 0)
+              (setf (aref *thr-host* 1) 0)
+              (progn
+                ;; WAIT_ANY over (h0, h1): worker signals h1 -> returns ready index 1
+                (let ((r-any (sched-host-wait-multi 0 0 h0 h1 -1 -1 2 #xFFFFFFFFFFFFFFFF)))
+                  (declare (type (signed-byte 32) r-any))
+                  (sc-check (= r-any 1) 743))
+                ;; Wake worker (parked via single-object futex sched-block!) for stage 3 WAIT_ALL
+                (loop while (/= (aref *thr-state* 1) thread-waiting) do
+                  (host-sched-wait thread-max 100))
+                (setq *sc-nt-stage* 3)
+                (sched-wake 1 0)
+                ;; WAIT_ALL over (h0, h1): worker signals both h0 and h1 -> returns 0
+                (let ((r-all (sched-host-wait-multi 0 1 h0 h1 -1 -1 2 #xFFFFFFFFFFFFFFFF)))
+                  (declare (type (signed-byte 32) r-all))
+                  (sc-check (= r-all 0) 744))
+                (loop while (/= (aref *thr-host* 1) 0) do
+                  (host-sched-wait thread-max 100))
+                (sc-check (= *sc-nt-stage* 4) 745)
+                (sc-check (= (- *sched-conc-ntsync-sleeps* before-sleeps) 3) 746))))
         (host-sched-unlock)
         (sc-check (= (host-ntsync-close h0) 0) 747)
         (sc-check (= (host-ntsync-close h1) 0) 748))))
@@ -495,7 +505,7 @@
   (setq *sched-stop* sched-stop-running *sched-world-stop* 0 *sc-nt-stage* 0)
   (setf (aref *thr-state* 2) thread-zombie)
   (sched-lock-enter +sched-lc-loop+)
-  (let ((started (host-sched-start 2)))
+  (let ((started (sc-start-contended 2)))
     (declare (type (signed-byte 32) started))
     (sc-check (= started 0) 808)
     (if (= started 0)
@@ -530,13 +540,15 @@
     (sched-lock-enter +sched-lc-loop+)
     (setf (aref *thr-state* 3) thread-waiting
           (aref *thr-wait* 3) 12
-          (aref *thr-deadline* 3) no-deadline)
+          (aref *thr-deadline* 3) no-deadline
+          (aref *thr-host* 3) 1)
+    (sched-lock-leave)
     (let ((started (host-sched-start 3)))
       (declare (type (signed-byte 32) started))
+      (sched-lock-enter +sched-lc-loop+)
       (sc-check (= started 0) 815)
       (if (= started 0)
           (progn
-            (setf (aref *thr-host* 3) 1)
             (loop while (= *sched-conc-futex-sleeps* before-futex) do
               (sched-lock-wait thread-max 1000 +sched-lc-loop+))
             ;; Signal slot 3 while holding sched_lock for 50 ms, then send a late second signal

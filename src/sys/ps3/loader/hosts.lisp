@@ -31,3 +31,5 @@
         -1
         (progn (dotimes (i 16) (mem-write 8 (+ ea i) (elt (cdr lic) i)))
                (car lic)))))
+
+(host-does :file host-disc-key host-npdrm-license)

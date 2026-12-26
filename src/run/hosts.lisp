@@ -118,3 +118,6 @@
 ;; this machine (-3; nothing changed but the guest's open host files)
 (defhost host-state-load () s32
   1)
+
+(host-does :file host-state-save host-state-load)
+(host-does :thread-join host-sleep-usec host-frame-wait host-control-wait)
