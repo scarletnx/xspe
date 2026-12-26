@@ -27,9 +27,9 @@ imad-ru: 6 plans, verified 48/48
 uimad-rr: 5 plans, verified 40/40
 uimad-wide-rr: 5 plans, verified 40/40
 imad-hi-rr: 7 plans, verified 56/56
-imnmx-rr: 4 plans, verified 28/28
-imnmx-ur: 4 plans, verified 8/8
-uimnmx-rr: 3 plans, verified 12/12
+imnmx-rr: 4 plans, verified 16/16
+imnmx-ur: 4 plans, verified 24/24
+uimnmx-rr: 3 plans, verified 9/9
 flo-rr: 5 plans, verified 40/40
 uflo-rr: 4 plans, verified 32/32
 sgxt-rr: 3 plans, verified 24/24
@@ -282,9 +282,9 @@ f2i64-rr: 5 plans, verified 40/40
 f2i64-ir: 3 plans, verified 24/24
 f2i64-cr: 5 plans, verified 40/40
 f2i64-ur: 5 plans, verified 40/40
-hsetp2-rr: 6 plans, verified 42/42
+hsetp2-rr: 6 plans, verified 36/36
 i2fp-rr: 3 plans, verified 24/24
-:spv-float proofs: proved 65, unsupported 10, not proved 20
+:spv-float proofs: proved 95, unsupported 0, not proved 0
 :spv-float no plan:
 == :spv-float-flush
 fadd-rr: 2 plans, verified 16/16
@@ -294,16 +294,16 @@ fmul-rr: 2 plans, verified 16/16
 == :spv-float-any
 ffma-rr: 10 plans, verified 80/80
 fmnmx-rr: 8 plans, verified 64/64
-mufu-rr: 5 plans, verified 32/40
+mufu-rr: 5 plans, verified 34/40
 f2f-ir: 2 plans, verified 16/16
-hadd2-rr: 8 plans, verified 58/64
-hmul2-rr: 7 plans, verified 56/56
+hadd2-rr: 8 plans, verified 64/64
+hmul2-rr: 7 plans, verified 51/56
 hmnmx2-rr: 7 plans, verified 56/56
-hfma2-rr: 11 plans, verified 88/88
+hfma2-rr: 11 plans, verified 78/88
 f2fp-rr: 6 plans, verified 48/48
 hfma2-mma-rr: 4 plans, verified 0/0
 hfma2-mma-ri: 2 plans, verified 0/0
-:spv-float-any proofs: proved 11, unsupported 43, not proved 16
+:spv-float-any proofs: proved 14, unsupported 4, not proved 52
 :spv-float-any no plan:
 == wave2 memory and barriers
 ldg: 4 plans, verified 32/32
@@ -351,4 +351,76 @@ imad-wide-ir: 6 plans, verified 48/48
 imad-wide-cr: 7 plans, verified 56/56
 imad-wide-ur: 7 plans, verified 56/56
 imad-wide-ru: 6 plans, verified 48/48
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
+<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 2): unknown
 [exit 0]
