@@ -24,7 +24,7 @@
 (defconstant +most+ 4096)               ; pixels that a state compares
 (defconstant +states+ (if (boundp 'cl-user::*pvr2-states*) (symbol-value 'cl-user::*pvr2-states*) 1500))
 (declaim (type pv *p*) (type u64 *seed*) (type u32 *wide* *high* *sof* *stride* *bytes* *left* *top* *right* *low* *apart* *pixels* *drawn* *texels* *kind* *param* *tag* *out-isa* *out-stage*)
-         (type (simple-array u64 (4096)) *start* *want*) (type (simple-array u32 (4096)) *start-z* *want-z*))
+         (type (simple-array u64 (4096)) *start* *start2* *want* *want2*) (type (simple-array u32 (4096)) *start-z* *want-z*))
 (defvar *p* (make-pv))
 (defparameter *seed* 88172645463325252)
 (defparameter *wide* 0) (defparameter *high* 0) (defparameter *sof* 0) (defparameter *stride* 0) (defparameter *bytes* 2)
@@ -33,7 +33,9 @@
 (defparameter *kind* 0) (defparameter *param* 0) (defparameter *tag* 0)     ; 1: the clear, by those two registers
 (defparameter *out-isa* 9) (defparameter *out-stage* 0)                                                 ; the instruction left out
 (defvar *start* (make-array 4096 :element-type 'u64 :initial-element 0))
+(defvar *start2* (make-array 4096 :element-type 'u64 :initial-element 0))
 (defvar *want* (make-array 4096 :element-type 'u64 :initial-element 0))
+(defvar *want2* (make-array 4096 :element-type 'u64 :initial-element 0))
 (defvar *start-z* (make-array 4096 :element-type 'u32 :initial-element 0))
 (defvar *want-z* (make-array 4096 :element-type 'u32 :initial-element 0))
 
@@ -116,8 +118,10 @@
     (setf (pv-list *p*) list (aref *ta-tri-list* 0) list (pv-textured *p*) tex (aref *ta-tri-tex* 0) tex (pv-offset *p*) off (aref *ta-tri-off* 0) off))
   (both-word pv-isp *ta-tri-isp* (case (below 8) (0 0) ((1 2 3) (logior (logand (word) #x1FFFFFFF) #xC0000000)) (4 (logior (word) #xE0000000)) (t (word))))
   (both-word pv-tsp *ta-tri-tsp* (if (chance 8) (logior (logand (word) #x03FFFFFF) #x20000000) (word)))
-  (let ((bytes (if (<= (logand (pv-fb-w-ctrl *p*) 7) 2) 2 4)) (units (logand (pv-fb-w-linestride *p*) #x1FF)))
-    (declare (type u32 bytes units))
+  (let* ((pack (logand (pv-fb-w-ctrl *p*) 7))
+         (bytes (if (<= pack 3) 2 (if (= pack 4) 3 4)))
+         (units (logand (pv-fb-w-linestride *p*) #x1FF)))
+    (declare (type u32 pack bytes units))
     (setq *bytes* bytes *stride* (if (= units 0) (* *wide* bytes) (* 8 units)) *sof* (logand (pv-fb-w-sof1 *p*) #x7FFFFC)))
   (both-word pv-tcw *ta-tri-tcw* (if (chance 8) (logior (logand (word) #xFFE00000) (ash (vram-off-32 *sof*) -3)) (word)))
   nil)
@@ -129,17 +133,21 @@
        (loop for ,x of-type u32 from *left* below *right* do
          ,@body
          (setq ,i (+ ,i 1))))))
-(defmacro place (x y) "the 8 bytes of video memory that hold the pixel" `(+ +vram+ (logand (vram-off-32 (logand (+ *sof* (* ,y *stride*) (* ,x *bytes*)) #x7FFFFF)) #x7FFFF8)))
+(defmacro place (x y) "the 8 bytes of video memory that hold the pixel's first byte" `(+ +vram+ (logand (vram-off-32 (logand (+ *sof* (* ,y *stride*) (* ,x *bytes*)) #x7FFFFF)) #x7FFFF8)))
+(defmacro place2 (x y) "the 8 bytes of video memory that hold byte +2 (for 3-byte RGB888 pixels spanning a 4-byte boundary)" `(+ +vram+ (logand (vram-off-32 (logand (+ *sof* (* ,y *stride*) (* ,x *bytes*) 2) #x7FFFFF)) #x7FFFF8)))
+
+(defun lowest-coord (a)
+  (declare (type (simple-array single-float (3)) a))
+  (max 0 (min 639 (- (the s32 (truncate (min (aref a 0) (min (aref a 1) (aref a 2))))) 2))))
 
 (defun compared-pixels (small)
   "the whole of a small picture, or what lies around the triangle"
   (declare (type u32 small))
   (if (= small 1)
       (setq *left* 0 *top* 0 *right* *wide* *low* *high*)
-      (flet ((lowest (a) (declare (type (simple-array single-float (3)) a)) (max 0 (min 639 (- (the s32 (truncate (min (aref a 0) (min (aref a 1) (aref a 2))))) 2)))))
-        (let ((l (lowest *ta-tri-x*)) (tp (lowest *ta-tri-y*)))
-          (declare (type s32 l tp))
-          (setq *left* (wrap 32 (min l *wide*)) *top* (wrap 32 (min tp *high*)) *right* (min *wide* (+ *left* 40)) *low* (min *high* (+ *top* 40))))))
+      (let ((l (lowest-coord *ta-tri-x*)) (tp (lowest-coord *ta-tri-y*)))
+        (declare (type s32 l tp))
+        (setq *left* (wrap 32 (min l *wide*)) *top* (wrap 32 (min tp *high*)) *right* (min *wide* (+ *left* 40)) *low* (min *high* (+ *top* 40)))))
   nil)
 
 (defun depths-for-it ()
@@ -148,19 +156,24 @@
     (let ((z (case (below 4) (0 (aref *ta-tri-z* (below 3))) (1 0.0) (t (a-depth)))) (at (+ (* y *wide*) x)))
       (declare (type single-float z) (type u32 at))
       (setf (aref *pvr-zbuf* at) z (aref (pv-zbuf *p*) (+ (* 640 y) x)) (f32-bits z) (aref *start-z* i) (f32-bits z))
-      (setf (aref *start* i) (mem-read 64 (place x y) :le))))
+      (setf (aref *start* i) (mem-read 64 (place x y) :le)
+            (aref *start2* i) (mem-read 64 (place2 x y) :le))))
   nil)
 
 (defun back ()
   "what the compared pixels were"
   (do-compared (i x y)
     (mem-write 64 (place x y) (aref *start* i) :le)
+    (mem-write 64 (place2 x y) (aref *start2* i) :le)
     (setf (aref *pvr-zbuf* (+ (* y *wide*) x)) (bits-f32 (aref *start-z* i)) (aref (pv-zbuf *p*) (+ (* 640 y) x)) (aref *start-z* i)))
   nil)
 
 (defun by-hand ()
   (if (= *kind* 1) (pvr-clear (wrap 16 *wide*) (wrap 16 *high*)) (lists-by-hand))
-  (do-compared (i x y) (setf (aref *want* i) (mem-read 64 (place x y) :le) (aref *want-z* i) (f32-bits (aref *pvr-zbuf* (+ (* y *wide*) x)))))
+  (do-compared (i x y)
+    (setf (aref *want* i) (mem-read 64 (place x y) :le)
+          (aref *want2* i) (mem-read 64 (place2 x y) :le)
+          (aref *want-z* i) (f32-bits (aref *pvr-zbuf* (+ (* y *wide*) x)))))
   nil)
 
 (defun lists-by-hand ()
@@ -217,8 +230,14 @@
     (do-compared (i x y)
       (let ((z (aref (pv-zbuf *p*) (+ (* 640 y) x))))
         (declare (type u32 z))
-        (unless (and (= (mem-read 64 (place x y) :le) (aref *want* i)) (= z (aref *want-z* i))) (setq n (+ n 1)))
-        (unless (and (= (aref *want* i) (aref *start* i)) (= z (aref *start-z* i))) (setq drawn (+ drawn 1)))))
+        (unless (and (= (mem-read 64 (place x y) :le) (aref *want* i))
+                     (= (mem-read 64 (place2 x y) :le) (aref *want2* i))
+                     (= z (aref *want-z* i)))
+          (setq n (+ n 1)))
+        (unless (and (= (aref *want* i) (aref *start* i))
+                     (= (aref *want2* i) (aref *start2* i))
+                     (= z (aref *start-z* i)))
+          (setq drawn (+ drawn 1)))))
     (when (= count 1) (setq *drawn* (+ *drawn* drawn) *pixels* (+ *pixels* (* (- *right* *left*) (- *low* *top*)))))
     n))
 
@@ -237,6 +256,33 @@
       (host-newline)))
   nil)
 
+(defun expected-mip-texel (tcw level x y)
+  "Verbatim before.lisp mip texel, with the two named [KOS-PVRTEX] corrections where src/isa/pvr2 fixes before.lisp:
+   (1) 1x1 level (level=0): last of the first four texels, RGB565 for YUV;
+   (2) PAL4BPP non-VQ at 2x2 (level=1) and 4x4 (level=2): offsets 0x02 and 0x04 instead of before.lisp's 0x04 and 0x06."
+  (declare (type u32 tcw level x y))
+  (let* ((vq (ldb (byte 1 30) tcw)) (fmt (ldb (byte 3 27) tcw)) (addr (ash (logand tcw #x1FFFFF) 3)) (dim (ash 1 level)))
+    (declare (type u32 vq fmt addr dim))
+    (cond
+      ((= level 0)
+       (let ((fmt1 (if (= fmt 3) 1 fmt)))
+         (declare (type u32 fmt1))
+         (cond ((= vq 1)
+                (let ((code (mem-read 8 (+ +vram+ (logand (+ addr 2048) #x007FFFFF)))))
+                  (declare (type u32 code))
+                  (pvr2-before::pvr-decode-16 (mem-read 16 (+ +vram+ (logand (+ addr (* code 8) 6) #x007FFFFE)) :le) fmt1)))
+               ((= fmt 5) (pvr2-before::pvr-pal-color (+ (ash (ldb (byte 6 21) tcw) 4) (ash (mem-read 8 (+ +vram+ (logand (+ addr 1) #x007FFFFF))) -4))))
+               ((= fmt 6) (pvr2-before::pvr-pal-color (+ (ash (ldb (byte 2 25) tcw) 8) (mem-read 8 (+ +vram+ (logand (+ addr 3) #x007FFFFF))))))
+               (t (pvr2-before::pvr-decode-16 (mem-read 16 (+ +vram+ (logand (+ addr 6) #x007FFFFE)) :le) fmt1)))))
+      ((and (= vq 0) (= fmt 5) (or (= level 1) (= level 2)))
+       (let* ((base (+ addr (if (= level 1) #x02 #x04)))
+              (ti (pvr2-before::pvr-twiddle-idx x y dim dim))
+              (b (mem-read 8 (+ +vram+ (logand (+ base (ash ti -1)) #x007FFFFF))))
+              (nib (if (= (logand ti 1) 0) (logand b #xF) (ash b -4))))
+         (declare (type u32 base ti) (type u8 b nib))
+         (pvr2-before::pvr-pal-color (+ (ash (ldb (byte 6 21) tcw) 4) nib))))
+      (t (pvr-texel-mip-xy tcw dim x y)))))
+
 (defun one-texel ()
   "the texel in a random place of the state's texture"
   (let* ((tsp (pv-tsp *p*)) (tcw (pv-tcw *p*)) (tw (ash 8 (ldb (byte 3 3) tsp))) (th (ash 8 (ldb (byte 3 0) tsp))) (x (below tw)) (y (below th)))
@@ -248,7 +294,7 @@
   (let* ((level (below 11)) (dim (ash 1 level)) (x (below dim)) (y (below dim)) (tcw (pv-tcw *p*)))
     (declare (type u32 level dim x y tcw))
     (setq *texels* (+ *texels* 1))
-    (unless (= (pvr-texel-mip-xy tcw dim x y) (pv-level-texel *p* level x y))
+    (unless (= (expected-mip-texel tcw level x y) (pv-level-texel *p* level x y))
       (setq *apart* (+ *apart* 1))
       (when (<= *apart* 4) (say-state t) (say "  of level " level " at " x " " y) (host-newline)))
     (setf (pv-tcw *p*) tcw))

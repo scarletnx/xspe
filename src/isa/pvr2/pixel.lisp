@@ -205,17 +205,33 @@
 (defmacro by-32 (at)
   "the halfword of video memory that holds byte AT of it as the 32-bit bus has it: the words of the first half and of the last by turns"
   `(let ((a (within ,at))) (declare (type u32 a)) (logior (logand a #x3FFFFC) (ash (logand a #x400000) -21) (ldb (byte 1 1) a))))
-(defmacro of-16 () "is a pixel 16 bits?" '(<= pack 2))
+(defmacro bpp-of () "bytes a pixel in the frame buffer: 2 for 16-bit (0..3), 3 for RGB888 (4), 4 for 32-bit (5..7)"
+  '(if (<= pack 3) 2 (if (= pack 4) 3 4)))
+(defmacro target-byte (at) "byte AT in 32-bit video memory, from TARGET's 16-bit halfwords"
+  `(let ((a ,at)) (declare (type u32 a)) (logand (ash (reg target (by-32 a)) (- (* 8 (logand a 1)))) 255)))
 
-(defpv pv-pixel aim 20 fb-w-ctrl "the pixel's place, the first of its two halfwords where it has 32 bits"
-  (set-registers (place (by-32 (+ (reg sof) (* (reg y) (reg stride)) (* (reg x) (if (of-16) 2 4)))))))
+(defpv pv-pixel aim 20 fb-w-ctrl "the pixel's byte offset in 32-bit video memory"
+  (set-registers (place (within (+ (reg sof) (* (reg y) (reg stride)) (* (reg x) (bpp-of)))))))
 
-(defpv pv-pixel load 21 fb-w-ctrl "the colour that is there"
-  (let ((low (reg target (reg place))) (high (reg target (logior (reg place) 1))))
-    (declare (type u32 low high))
-    (set-registers ((d 0) (if (of-16) (logior (ash (ldb (byte 5 11) low) 3) (ldb (byte 3 13) low)) (logand high 255)))
-                   ((d 1) (if (of-16) (logior (ash (ldb (byte 6 5) low) 2) (ldb (byte 2 9) low)) (ash low -8)))
-                   ((d 2) (if (of-16) (logior (ash (ldb (byte 5 0) low) 3) (ldb (byte 3 2) low)) (logand low 255))))))
+(defpv pv-pixel load 21 fb-w-ctrl "the colour that is there (0=0555, 1=565, 2=4444, 3=1555, 4=RGB888, 5..7=XRGB8888)"
+  (let* ((p (reg place)) (hw (by-32 p)) (low (reg target hw)) (high (reg target (logior hw 1))))
+    (declare (type u32 p hw low high))
+    (set-registers
+      ((d 0) (cond ((or (= pack 0) (= pack 3)) (logior (ash (ldb (byte 5 10) low) 3) (ldb (byte 3 12) low)))
+                   ((= pack 1) (logior (ash (ldb (byte 5 11) low) 3) (ldb (byte 3 13) low)))
+                   ((= pack 2) (logior (ash (ldb (byte 4 8) low) 4) (ldb (byte 4 8) low)))
+                   ((= pack 4) (target-byte (+ p 2)))
+                   (t (logand high 255))))
+      ((d 1) (cond ((or (= pack 0) (= pack 3)) (logior (ash (ldb (byte 5 5) low) 3) (ldb (byte 3 7) low)))
+                   ((= pack 1) (logior (ash (ldb (byte 6 5) low) 2) (ldb (byte 2 9) low)))
+                   ((= pack 2) (logior (ash (ldb (byte 4 4) low) 4) (ldb (byte 4 4) low)))
+                   ((= pack 4) (target-byte (+ p 1)))
+                   (t (ash low -8))))
+      ((d 2) (cond ((or (= pack 0) (= pack 3)) (logior (ash (ldb (byte 5 0) low) 3) (ldb (byte 3 2) low)))
+                   ((= pack 1) (logior (ash (ldb (byte 5 0) low) 3) (ldb (byte 3 2) low)))
+                   ((= pack 2) (logior (ash (ldb (byte 4 0) low) 4) (ldb (byte 4 0) low)))
+                   ((= pack 4) (target-byte p))
+                   (t (logand low 255)))))))
 
 (defmacro factor (by alpha other)
   "of 255: 0 nothing, 1 all, 2 the other colour, 3 what that lacks, 4 the pixel's alpha, 5 what that lacks, 6 all, 7 nothing"
@@ -228,14 +244,26 @@
 (defpv pv-pixel zstore 23 isp "its 1/W, but where NOWRITE is set"
   (when (and (= (reg keep) 1) (= nowrite 0)) (set-reg zbuf (reg at) (reg z))))
 
-(defpv pv-pixel store 24 fb-w-ctrl "its colour: 5, 6 and 5 bits, or 8 of each below an alpha of 255"
-  (let ((low (if (of-16)
-                 (logior (ash (ash (reg c 0) -3) 11) (ash (ash (reg c 1) -2) 5) (ash (reg c 2) -3))
-                 (logior (ash (reg c 1) 8) (reg c 2))))
-        (high (logior #xFF00 (reg c 0))) (place (reg place)))
-    (declare (type u32 low high place))
-    (when (= (reg keep) 1) (set-reg target place (wrap 16 low)))
-    (when (and (= (reg keep) 1) (not (of-16))) (set-reg target (logior place 1) (wrap 16 high)))))
+(defpv pv-pixel store 24 fb-w-ctrl "its colour in FB_W_CTRL pack mode (0=0555, 1=565, 2=4444, 3=1555, 4=RGB888, 5..7=XRGB8888)"
+  (let* ((p (reg place)) (r (reg c 0)) (g (reg c 1)) (b (reg c 2))
+         (hw0 (by-32 p)) (hw2 (if (= pack 4) (by-32 (+ p 2)) (logior hw0 1)))
+         (odd (logand p 1))
+         (w0 (cond ((= pack 0) (logior (ash (ash r -3) 10) (ash (ash g -3) 5) (ash b -3)))
+                   ((= pack 1) (logior (ash (ash r -3) 11) (ash (ash g -2) 5) (ash b -3)))
+                   ((= pack 2) (logior #xF000 (ash (ash r -4) 8) (ash (ash g -4) 4) (ash b -4)))
+                   ((= pack 3) (logior #x8000 (ash (ash r -3) 10) (ash (ash g -3) 5) (ash b -3)))
+                   ((= pack 4) (if (= odd 0)
+                                   (logior (ash g 8) b)
+                                   (logior (logand (reg target hw0) #x00FF) (ash b 8))))
+                   (t (logior (ash g 8) b))))
+         (w1 (if (= pack 4)
+                 (if (= odd 0)
+                     (logior (logand (reg target hw2) #xFF00) r)
+                     (logior (ash r 8) g))
+                 (logior #xFF00 r))))
+    (declare (type u32 p r g b hw0 hw2 odd w0 w1))
+    (when (= (reg keep) 1) (set-reg target hw0 (wrap 16 w0)))
+    (when (and (= (reg keep) 1) (>= pack 4)) (set-reg target hw2 (wrap 16 w1)))))
 
 ;;; a scene begins with one colour everywhere, behind all that is drawn: such a pixel is FLAT, AIM, ZSTORE and STORE
 (defpv pv-pixel flat 25 colour "that colour, and a 1/W of 0: as far away as can be"

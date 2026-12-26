@@ -563,31 +563,70 @@ w13 to w15; D's UV is A + C - B")
   nil)
 
 ;;; what a texel and a triangle are is src/isa/pvr2's
+(defun pvr-rules-registers (&optional (pal-p t))
+  "the registers and (when PAL-P) the palette that rule a texel, as they are now, for the chip's rules"
+  (setf (pv-text-control *pv*) (pvr-reg #xE4) (pv-pal-ram-ctrl *pv*) (pvr-reg #x108))
+  (when pal-p
+    (dotimes (i 1024) (setf (aref (pv-pal *pv*) i) (aref *pvr-pal* i))))
+  nil)
+
+(defun pvr-tcw-pal-p (tcw)
+  "T when TCW uses palette RAM (PAL4BPP=5 or PAL8BPP=6, non-VQ)"
+  (declare (type u32 tcw))
+  (and (= (ldb (byte 1 30) tcw) 0)
+       (let ((fmt (ldb (byte 3 27) tcw)))
+         (declare (type u32 fmt))
+         (or (= fmt 5) (= fmt 6)))))
+
 (defun pvr-texture-base (tsp tcw)
   "the byte of video memory, before it is held within it, at which the texture's largest level begins: with VQ its cells' numbers"
   (declare (type u32 tsp tcw))
   (setf (pv-tsp *pv*) tsp (pv-tcw *pv*) tcw (pv-text-control *pv*) (pvr-reg #xE4))
   (pv-texture-base *pv*))
 
+(defun pvr-texel-begin (tsp tcw)
+  "Set up *PV* registers, palette (if paletted), and texture base once before decoding texels of TSP/TCW."
+  (declare (type u32 tsp tcw))
+  (setf (pv-tsp *pv*) tsp (pv-tcw *pv*) tcw)
+  (pvr-rules-registers (pvr-tcw-pal-p tcw))
+  (pv-texture-base *pv*)
+  nil)
+
+(defun pvr-texel-at (tx ty)
+  "ARGB8888 texel TX,TY of the texture prepared by PVR-TEXEL-BEGIN."
+  (declare (type u32 tx ty))
+  (pv-texel-there *pv* tx ty))
+
+(defun pvr-texel-mip-prepare (tcw)
+  "Set up *PV* registers and palette (if paletted) once before decoding mip levels of TCW."
+  (declare (type u32 tcw))
+  (pvr-rules-registers (pvr-tcw-pal-p tcw))
+  nil)
+
+(defun pvr-texel-mip-begin (tcw dim)
+  "Set up *PV* for square mip level DIM (1..1024) of TCW once before decoding that level's texels."
+  (declare (type u32 tcw dim))
+  (setf (pv-tcw *pv*) tcw)
+  (pv-level-setup *pv* (- (integer-length dim) 1))
+  nil)
+
+(defun pvr-texel-mip-at (dim tx ty)
+  "ARGB8888 texel TX,TY of the mip level prepared by PVR-TEXEL-MIP-BEGIN."
+  (declare (type u32 dim tx ty))
+  (if (= dim 1) (pv-texel-there *pv* 1 1) (pv-texel-there *pv* tx ty)))
+
 (defun pvr-texel-mip-xy (tcw dim tx ty)
   "ARGB8888 texel TX,TY of the level of DIM x DIM texels (1..1024) of a texture that has its smaller levels, by the chip's rules."
   (declare (type u32 tcw dim tx ty))
-  (setf (pv-tcw *pv*) tcw)
-  (pvr-rules-registers)
-  (pv-level-texel *pv* (- (integer-length dim) 1) tx ty))
+  (pvr-texel-mip-prepare tcw)
+  (pvr-texel-mip-begin tcw dim)
+  (pvr-texel-mip-at dim tx ty))
 
 (defun pvr-texel-xy (tsp tcw tw th tx ty)
   "ARGB8888 texel TX,TY of a texture whose size TSP says (TW x TH), by the chip's rules (src/isa/pvr2)."
   (declare (type u32 tsp tcw tw th tx ty) (ignorable tw th))
-  (setf (pv-tsp *pv*) tsp (pv-tcw *pv*) tcw)
-  (pvr-rules-registers)
-  (pv-texel *pv* tx ty))
-
-(defun pvr-rules-registers ()
-  "the registers and the palette that rule a texel, as they are now, for the chip's rules"
-  (setf (pv-text-control *pv*) (pvr-reg #xE4) (pv-pal-ram-ctrl *pv*) (pvr-reg #x108))
-  (dotimes (i 1024) (setf (aref (pv-pal *pv*) i) (aref *pvr-pal* i)))
-  nil)
+  (pvr-texel-begin tsp tcw)
+  (pvr-texel-at tx ty))
 
 (defun pvr-draw-list (pass)
   "Draw the queued triangles of list PASS (0 opaque, 2 translucent, 4 punch-through) by the chip's rules (src/isa/pvr2)."
@@ -611,50 +650,6 @@ w13 to w15; D's UV is A + C - B")
   (let ((tag (pvr-reg #x8C)))
     (declare (type u32 tag))
     (if (= tag 0) (logand (pvr-reg #x40) #xFFFFFF) (pv-background *pv* (pvr-reg #x20) tag))))
-
-(defun pvr-pack-fb16 (col fmt)
-  "Pack 24-bit #xRRGGBB into PowerVR2 16-bit FB_W_CTRL format (0=0555, 1=565, 2=4444, 3=1555)."
-  (declare (type u32 col fmt))
-  (let ((r (ldb (byte 8 16) col))
-        (g (ldb (byte 8 8) col))
-        (b (ldb (byte 8 0) col)))
-    (declare (type u32 r g b))
-    (case fmt
-      (0 (logior (ash (ash r -3) 10) (ash (ash g -3) 5) (ash b -3)))
-      (2 (logior #xF000 (ash (ash r -4) 8) (ash (ash g -4) 4) (ash b -4)))
-      (3 (logior #x8000 (ash (ash r -3) 10) (ash (ash g -3) 5) (ash b -3)))
-      (t (logior (ash (ash r -3) 11) (ash (ash g -2) 5) (ash b -3))))))
-
-(defun pvr-unpack-fb16 (raw fmt)
-  "Unpack PowerVR2 16-bit FB_W_CTRL pixel RAW (0=0555, 1=565, 2=4444, 3=1555) to 24-bit #xRRGGBB."
-  (declare (type u16 raw) (type u32 fmt))
-  (case fmt
-    ((0 3) (let* ((r5 (ldb (byte 5 10) raw)) (g5 (ldb (byte 5 5) raw)) (b5 (ldb (byte 5 0) raw)))
-             (declare (type u8 r5 g5 b5))
-             (logior (ash (logior (ash r5 3) (ash r5 -2)) 16)
-                     (ash (logior (ash g5 3) (ash g5 -2)) 8)
-                     (logior (ash b5 3) (ash b5 -2)))))
-    (2     (let* ((r4 (ldb (byte 4 8) raw)) (g4 (ldb (byte 4 4) raw)) (b4 (ldb (byte 4 0) raw)))
-             (declare (type u8 r4 g4 b4))
-             (logior (ash (logior (ash r4 4) r4) 16)
-                     (ash (logior (ash g4 4) g4) 8)
-                     (logior (ash b4 4) b4))))
-    (t     (rgb565-to-rgb888 raw))))
-
-(defun pvr-read-fb24 (fb-off)
-  "Read one packed 24-bit RGB888 framebuffer pixel at 32-bit VRAM offset FB-OFF."
-  (declare (type u32 fb-off))
-  (logior (ash (mem-read 8 (+ +vram+ (vram-off-32 (logand (+ fb-off 2) #x007FFFFF)))) 16)
-          (ash (mem-read 8 (+ +vram+ (vram-off-32 (logand (+ fb-off 1) #x007FFFFF)))) 8)
-          (mem-read 8 (+ +vram+ (vram-off-32 (logand fb-off #x007FFFFF))))))
-
-(defun pvr-write-fb24 (fb-off col)
-  "Write one packed 24-bit RGB888 framebuffer pixel COL (#xRRGGBB) at 32-bit VRAM offset FB-OFF."
-  (declare (type u32 fb-off col))
-  (mem-write 8 (+ +vram+ (vram-off-32 (logand fb-off #x007FFFFF))) (ldb (byte 8 0) col))
-  (mem-write 8 (+ +vram+ (vram-off-32 (logand (+ fb-off 1) #x007FFFFF))) (ldb (byte 8 8) col))
-  (mem-write 8 (+ +vram+ (vram-off-32 (logand (+ fb-off 2) #x007FFFFF))) (ldb (byte 8 16) col))
-  nil)
 
 (defun pvr-render-scene ()
   "Rasterize queued TA triangles (opaque -> punch-through -> translucent) into VRAM framebuffer, then raise render-done IRQs."
@@ -712,8 +707,14 @@ w13 to w15; D's UV is A + C - B")
   (sched-in +ev-spg+ +line-cycles+)
   nil)
 
-;;; ---- the shown picture (FB_R_CTRL, FB_R_SIZE, FB_R_SOF1; VO_BORDER_COL): its pixels are src/isa/scanout's
+;;; ---- the shown picture (FB_R_CTRL, FB_R_SIZE, FB_R_SOF1/2; VO_BORDER_COL): its pixels are src/isa/scanout's
 
+(defun scanout-base ()
+  "FB_R_SOF2 on odd interlaced fields when non-zero, else FB_R_SOF1."
+  (let ((sof1 (logand (pvr-reg #x50) #x7FFFFC))
+        (sof2 (logand (pvr-reg #x54) #x7FFFFC)))
+    (declare (type u32 sof1 sof2))
+    (if (and (= *pvr-field* 1) (logbitp 4 (pvr-reg #xD0)) (/= sof2 0)) sof2 sof1)))
 (defun scanout-size ()
   "the size that the registers ask for, as far as there is a picture for it"
   (let* ((size (pvr-reg #x5C)) (words (+ (ldb (byte 10 0) size) 1)))
@@ -735,7 +736,7 @@ w13 to w15; D's UV is A + C - B")
     (if (logbitp 3 (pvr-reg #x44)) words (* 2 words))))
 (define-fb-picture screen
   :size (+max-w+ +max-h+) :now (*screen-w* *screen-h*) :format (scanout-format) :stride (scanout-stride) :border (logand (pvr-reg #x40) #xFFFFFF)
-  :word (i (mem-read 32 (+ +vram+ (vram-off-32 (logand (+ (logand (pvr-reg #x50) #x7FFFFC) (* 4 i)) #x7FFFFF))) :le)))
+  :word (i (mem-read 32 (+ +vram+ (vram-off-32 (logand (+ (scanout-base) (* 4 i)) #x7FFFFF))) :le)))
 
 (defun pvr-scanout ()
   "a new picture, by the registers as they are now"

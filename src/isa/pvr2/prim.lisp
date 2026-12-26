@@ -61,7 +61,7 @@
 
 (defpv pv-setup begin-at 8 fb-w-sof1 "the frame buffer" (set-registers (sof (* 4 word))))
 (defpv pv-setup row-bytes 9 fb-w-linestride "its rows" (set-registers (stride (* 8 units))))
-(defpv pv-setup row-full 10 fb-w-ctrl "where that register is 0, a row after the other" (set-registers (stride (* (reg wide) (if (of-16) 2 4)))))
+(defpv pv-setup row-full 10 fb-w-ctrl "where that register is 0, a row after the other" (set-registers (stride (* (reg wide) (bpp-of)))))
 
 (defpv pv-setup parameters 11 param-base "the scene's" (set-registers (plane (* 4 word))))
 (defpv pv-setup background 12 backgnd-t "its colour is its first vertex's, which stands after three words that rule it, the vertex's place and, with a texture, its place there"
@@ -256,14 +256,20 @@
   (pv-texture-base p)
   (pv-texel-there p column row))
 
-(defun pv-level-texel (p level column row)
-  "the same of its level of 2^LEVEL x 2^LEVEL texels, 0 to 10; P's texture control word is then that level's own. The level of one
-   texel is the last of the four that the texture begins with, and has 5, 6 and 5 bits where the others are YUV ([KOS-PVRTEX])"
-  (declare (type pv p) (type u32 level column row))
+(defun pv-level-setup (p level)
+  "set up P for its mipmap level of 2^LEVEL x 2^LEVEL texels (0..10), updating TCW/LU/LV/BASE once for the whole level"
+  (declare (type pv p) (type u32 level))
   (let* ((tcw (pv-tcw p)) (format (ldb (byte 3 27) tcw)))
     (declare (type u32 tcw format))
     (unless (or (= format 5) (= format 6)) (setq tcw (logand tcw #xF9FFFFFF)))           ; a texture that has levels is twiddled
     (setq tcw (if (= level 0) (logand tcw (if (= format 3) #x6FFFFFFF #x7FFFFFFF)) (logior tcw #x80000000)))
     (setf (pv-tcw p) tcw (pv-lu p) (max 1 level) (pv-lv p) (max 1 level))
     (let ((n (with-program (pv-setup *pv-setup*) (stage level tcw)))) (pv-run p pv-setup-step *pv-setup* n)))
+  nil)
+
+(defun pv-level-texel (p level column row)
+  "the same of its level of 2^LEVEL x 2^LEVEL texels, 0 to 10; P's texture control word is then that level's own. The level of one
+   texel is the last of the four that the texture begins with, and has 5, 6 and 5 bits where the others are YUV ([KOS-PVRTEX])"
+  (declare (type pv p) (type u32 level column row))
+  (pv-level-setup p level)
   (if (= level 0) (pv-texel-there p 1 1) (pv-texel-there p column row)))

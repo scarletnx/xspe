@@ -24,10 +24,11 @@
              (from (* 8 (ldb (byte 21 0) tcw)))
              (end (+ (pv-base p) (* 2 (if rows (* (pv-pitch p) (ash 1 (pv-lv p))) (ash 1 (+ (pv-lu p) (pv-lv p)))))))
              ;; the frame buffer's rows of the triangle, by the 32-bit bus
-             (pixel (if (<= (ldb (byte 3 0) (pv-fb-w-ctrl p)) 2) 2 4))
+             (pack (ldb (byte 3 0) (pv-fb-w-ctrl p)))
+             (pixel (if (<= pack 3) 2 (if (= pack 4) 3 4)))
              (first (+ (pv-sof p) (* (pv-y0 p) (pv-stride p)) (* (pv-x0 p) pixel)))
              (last (+ (pv-sof p) (* (- (pv-y1 p) 1) (pv-stride p)) (* (pv-x1 p) pixel))))
-        (declare (type u32 tcw from end pixel first last))
+        (declare (type u32 tcw from end pack pixel first last))
         ;; whatever goes around the end of video memory, or over the middle of the 32-bit bus's order, is taken for one that meets
         (and (<= end 8388608) (<= last 8388608) (= (ash first -22) (ash (- last 1) -22))
              (let ((low (* 2 (logand first #x3FFFF8))) (high (+ (* 2 (logand (- last 1) #x3FFFF8)) 16)))
@@ -37,14 +38,16 @@
 (defun pv-rows-apart-p (p)
   "has each pixel of the triangle's rows a place of its own in the frame buffer?"
   (declare (type pv p))
-  (let ((pixel (if (<= (ldb (byte 3 0) (pv-fb-w-ctrl p)) 2) 2 4)))
-    (declare (type u32 pixel))
+  (let* ((pack (ldb (byte 3 0) (pv-fb-w-ctrl p)))
+         (pixel (if (<= pack 3) 2 (if (= pack 4) 3 4))))
+    (declare (type u32 pack pixel))
     (and (<= (* (- (pv-x1 p) (pv-x0 p)) pixel) (pv-stride p))
          (<= (+ (* (- (pv-y1 p) (pv-y0 p)) (pv-stride p)) (* pixel (- (pv-x1 p) (pv-x0 p)))) 8388608))))
 
 (defun pv-pixels (p rows n)
   (declare (type pv p) (type u32 rows n))
-  (if (or (not (pv-texture-apart-p p)) (= (pv-loops-load p *pv-pixel* n) 0))
+  ;; 24-bit packed RGB888 (pack = 4) shares 16-bit halfwords across adjacent pixels, so run pixel-by-pixel
+  (if (or (= (ldb (byte 3 0) (pv-fb-w-ctrl p)) 4) (not (pv-texture-apart-p p)) (= (pv-loops-load p *pv-pixel* n) 0))
       (pv-one-by-one p rows n)
       (let ((held 0) (on (if (pv-rows-apart-p p) 1 0)))
         (declare (type (integer 0 64) held) (type (unsigned-byte 1) on))

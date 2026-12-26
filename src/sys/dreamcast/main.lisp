@@ -22,7 +22,7 @@
   (:path "--disc" *opt-disc* "FILE" "optional GD-ROM disc image"))
 
 (define-state :packages (:sys.dreamcast) :variables (*state-version*))
-(define-state-version 1) ; 0: before SH-4 P4 peripherals, Flash ROM FSM and TMU event slot
+(define-state-version 2) ; 0: before SH-4 P4 peripherals, Flash ROM FSM and TMU event slot; 1: before *pv* / pvr2 & scanout
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
