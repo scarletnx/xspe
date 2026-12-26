@@ -348,12 +348,15 @@
                                          :slots sl :addr-slots addr-names))
                (operand (host-entry host :operand))
                (wl (* limb-width limbs)))
+          (multiple-value-bind (cname centry cval field-assume)
+              (guest-carried-assume (find-predicate isa) #'guest-predicate-carried-sym assume)
           (multiple-value-bind (effects pin)
-              (guest-proof-effects isa insn guards (mapcar #'list joined) assume :host host :slots sl :files fl
-                                   :extra-readers extra-readers :fpr-compat fpr-compat)
+              (guest-proof-effects isa insn guards (mapcar #'list joined) field-assume :host host :slots sl :files fl
+                                   :extra-readers extra-readers :fpr-compat fpr-compat :carried cval)
             (if (or (eq effects :fail) (not (equal (mapcar #'car effects) joined)))
                 (values (list :unsupported "symexec gives other writes") nil)
-                (let* ((pre `(and ,@(remove-if #'seed-guard-p guards) ,@(and pin (list pin))))
+                (let* ((pre `(and ,@(and centry `((= ,cname ,cval)))
+                                  ,@(remove-if #'seed-guard-p guards) ,@(and pin (list pin))))
                        ;; trap conditions (*TRAP-GUESTS*): their plan's value not 0 exactly where they hold,
                        ;; the other writes where none holds (PROVE-TRAP-WRITES)
                        (trap (let ((e (assoc *guest-trap-place* effects :test #'equal)))
@@ -419,7 +422,7 @@
                              unless (eq (car r) :proved) return (append r (list target))
                              do (setq all (static-sides-proved r all)))
                        all)
-                   pin))))))))
+                   pin)))))))))
 
   (defun guest-wide-exprs (writes host stride slots limbs limb-width view &key addr-slots isa)
     "((place . expression) ...): each guest place WRITES write, its limbs' plans (PLAN-EXPR, with the
@@ -471,13 +474,22 @@
                ;; the trap conditions' plan: where its value is not 0 the interpreter runs the instruction
                (trap (cdr (assoc *guest-trap-place* all :test #'equal)))
                (exprs (remove *guest-trap-place* all :key #'car :test #'equal)))
-          (multiple-value-bind (canon base) (guest-address-map-sampling isa insn)
-          (let ((*verify-base* (or base *verify-base*)))
-          (verify-plans insn (mapcar (lambda (e) (list (car e))) exprs) samples
-                        :canon canon
-                        :traps (and trap (list `(b2i (/= (wrap ,limb-width ,trap) 0))))
-                        :guards (remove-if #'seed-guard-p guards) :assume assume :host host :slots sl :files fl
-                        :exprs exprs
-                        :values (guest-branch-values isa insn assume (mapcar #'car exprs)
-                                                     :slots sl :files fl :extra-readers extra-readers)
-                        :clobbered (guest-branch-clobbered (mapcar #'car exprs))))))))))
+          (let* ((pred (find-predicate isa))
+                 (cfields (and pred (getf (getf pred :carried) :fields)))
+                 (cact (and cfields (guest-predicate-carried-p isa insn))))
+            (multiple-value-bind (cname centry cval field-assume)
+                (guest-carried-assume pred #'guest-predicate-carried-sym assume)
+              (declare (ignore centry))
+              (multiple-value-bind (canon base) (guest-address-map-sampling isa insn)
+                (let ((*verify-base* (or base *verify-base*)))
+                  (verify-plans insn (mapcar (lambda (e) (list (car e))) exprs) samples
+                                :canon (if pred (guest-predicate-canon isa insn cval canon) canon)
+                                :traps (and trap (list `(b2i (/= (wrap ,limb-width ,trap) 0))))
+                                :guards (remove-if #'seed-guard-p guards) :assume field-assume :host host
+                                :slots sl :files fl :statics (and cname (list (cons cname cval)))
+                                :slot-value (when cact (lambda (slot v) (carried-apply-slot isa cfields cval nil nil slot v)))
+                                :file-value (when cact (lambda (file idx v) (carried-apply-file cfields cval file idx v)))
+                                :exprs exprs
+                                :values (guest-branch-values isa insn field-assume (mapcar #'car exprs)
+                                                             :slots sl :files fl :extra-readers extra-readers :carried cval)
+                                :clobbered (guest-branch-clobbered (mapcar #'car exprs))))))))))))

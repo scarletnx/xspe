@@ -148,6 +148,14 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             "-DINPUT=${rec_r3k_bench_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchr3kx86.lisp"
             -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
+    # VR4300 COP1 moves, loads, and stores (FR=0, FR=1, CU1=0, runtime mtc0 mode switches, delay slots)
+    add_test(NAME rec_vr4300_fpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_vr4300_fpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_vr_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/vrfpu.lisp" -DNAME=rec_vr4300_fpu
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vr4300_fpu.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_vr4300_fpu PROPERTIES LABELS golden ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_vr4300_fpu OPTS --workers ${xspe_rec_workers})
 # The N64's RSP recompiled onto x86-64 (src/rec/n64.lisp, its map n64x86m.lisp, the CPU's glue first: mips.lisp,
 # whose macros it takes) against its interpreter (rspdiff.lisp): both MIPS models, its code in IMEM
 # kept by content (lcode.lisp)
@@ -289,6 +297,10 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND XSPE_LV2_BENCH_LLD)
             -P ${CMAKE_CURRENT_LIST_DIR}/cpubench_lv2.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
 endif()
+xspe_lower_run(rec_vr4300_fpu_ppc rec_vr4300_fpu_ppc NO_ECL
+    ${rec_n64_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/vrfpuppc.lisp)
+set_tests_properties(rec_vr4300_fpu_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS rec_vr4300_fpu_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
 # PS2 R5900 on PPC64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=ppc, XSPE_MACHINE=ps2,
 # zero-file mipsppc auto-pair + auto-regmap), verifying PPC64 decode and bit-exact execution through isa.ppc
 xspe_mips_files(rec_r59_ppc_mips "r5900" ON)

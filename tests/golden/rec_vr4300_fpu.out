@@ -1,0 +1,11 @@
+all10 FR=1: same (fallback 0)
+all10 FR=0: same (fallback 0)
+FR=0 vs FR=1 distinct: yes
+CU1=0 FR=0 CpU: 10/10 same
+CU1=0 FR=1 CpU: 10/10 same
+runtime mtc0 mode switch: same
+delay slots FR=1: same (fallback 0)
+delay slots FR=0: same (fallback 0)
+delay slots CU1=0: same
+unaligned FR=1: same
+unaligned FR=0: same

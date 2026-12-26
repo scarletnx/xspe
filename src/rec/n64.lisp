@@ -159,8 +159,19 @@
     (and (/= v 1)
          (or (/= v (wrap 64 (sext 32 v))) (= (rec-phys (wrap 32 v)) #xFFFFFFFF)))))
 
+(defun n64-rec-mode (cpu)
+  "the VR4300 block mode from Status (COP0 12): bit 0 = FR (bit 26), bit 1 = CU1 (bit 29)"
+  (declare (type isa.mips::mips cpu))
+  (let ((st (aref (isa.mips::mips-cop0 cpu) 12)))
+    (logior (bit-at st 26) (ash (bit-at st 29) 1))))
+
+(defun n64-rec-key (cpu)
+  "block table key: 32-bit PC with VR4300 COP1 mode (CU1, FR) in bits 33..32"
+  (declare (type isa.mips::mips cpu))
+  (logior (wrap 32 (isa.mips::mips-pc cpu)) (ash (n64-rec-mode cpu) 32)))
+
 (defmacro rec-step-body (form)
-  `(let ((pc (isa.mips::mips-pc cpu)))
+  `(let ((pc (isa.mips::mips-pc cpu)) (mode (n64-rec-mode cpu)))
      ;; a device access: the block leaves before it, so that the run loop
      ;; brings time, the RSP and the events up to it first and steps it
      (cond
@@ -178,6 +189,7 @@
                      t)
               (progn (isa.mips::vr4300-step cpu)
                      (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
+                         (/= (n64-rec-mode cpu) mode)
                          (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0)
                          (isa.mips::vr4300-interrupt-p cpu))))))
        ((rec-io-p insn cpu)
@@ -186,6 +198,7 @@
        (t
         ,form
         (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
+            (/= (n64-rec-mode cpu) mode)
             ;; a store into translated code (the next instruction may be new), or
             ;; one that raised an interrupt the CPU takes before the next
             (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0)
@@ -224,13 +237,14 @@
   `(defun rec-link-probe-p () ,(not (rec-i386-p))))
 (define-n64-link-probe)
 
-(define-rec-reference-links isa.mips::mips (isa.mips::mips-pc cpu) (rec-step cpu 0) (= *rec-unrun* 1))
+(define-rec-reference-links isa.mips::mips (isa.mips::mips-pc cpu) (rec-step cpu 0) (= *rec-unrun* 1)
+                            k rec-reference-links (n64-rec-key cpu))
 
 (defhost host-code-run-chain ((entry u32) (cpu isa.mips::mips) (left u32)) u32
   (rec-reference-links entry cpu left))
 
 (defun rec-reference-run (entry cpu)
-  (let* ((slot (rec-slot (isa.mips::mips-pc cpu))) (len (aref *rec-len* slot)) (n 0))
+  (let* ((slot (rec-slot (n64-rec-key cpu))) (len (aref *rec-len* slot)) (n 0))
     (unless (= (aref *rec-entry* slot) entry)
       (error "no block at ~X has entry ~D" (isa.mips::mips-pc cpu) entry))
     (loop
@@ -247,8 +261,9 @@
 (declaim (type u32 *rec-waited*))
 (defparameter *rec-waited* 0 "what the loop that waits ran and counted")
 
-;; the drop of the blocks of a written code line, from the machine's DEFINE-CODE-WATCH (block.lisp)
-(define-rec-code-check :sys.n64 isa.mips::mips)
+;; the drop of the blocks of a written code line across all four COP1 (CU1, FR) modes (block.lisp)
+(define-rec-code-check :sys.n64 isa.mips::mips
+  :keys ((0 4) (#x100000000 4) (#x200000000 4) (#x300000000 4)))
 
 ;; The self-loop: a branch or jump to its own address (B ., J to itself, or
 ;; a conditional branch with offset -1: a poll of a register, BEQ v0, r0, .)
@@ -262,6 +277,7 @@
 
 (defun rec-step-one (cpu)
   (declare (type isa.mips::mips cpu))
+  (rec-link-forget)
   (lib:with-time-bucket-void (:step)
     (isa.mips::vr4300-step cpu)
     (sys.n64::n64-exception cpu))
@@ -334,19 +350,19 @@
     (rec-room gen cause))
   nil)
 
-(defun n64-rec-lookup (pc)
-  "the slot of the VR4300's block at PC, translated if need be under the
-   translation lock; one that does not fit drops every block (rec-room,
+(defun n64-rec-lookup (pc key)
+  "the slot of the VR4300's block at PC in mode KEY, translated if need be under
+   the translation lock; one that does not fit drops every block (rec-room,
    the RSP's thread out of its window) and is translated again"
-  (declare (type u64 pc))
-  (let ((slot (rec-slot pc)) (key (wrap 64 (+ pc 1))))
-    (declare (type u32 slot) (type u64 key))
-    (if (= (host-rec-tag *rec-tag* slot) key)
+  (declare (type u64 pc key))
+  (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
+    (declare (type u32 slot) (type u64 tag))
+    (if (= (host-rec-tag *rec-tag* slot) tag)
         slot
         (loop
           (rec-lock)
-          (let* ((s (rec-slot pc))
-                 (r (if (= (host-rec-tag *rec-tag* s) key) s (rec-translate-key pc pc 0)))
+          (let* ((s (rec-slot key))
+                 (r (if (= (host-rec-tag *rec-tag* s) tag) s (rec-translate-key pc key 0)))
                  (gen *rec-gen*) (cause *rec-room-cause*))
             (declare (type u32 s r gen) (type u8 cause))
             (host-rec-unlock)
@@ -373,8 +389,9 @@
       (unless go (return))
       (setq go nil)
       (rec-code-check)
-      (let* ((pc (isa.mips::mips-pc cpu)) (slot (n64-rec-lookup pc)) (len (aref *rec-len* slot)))
-        (rec-link-after pc slot len)
+      (let* ((pc (isa.mips::mips-pc cpu)) (key (n64-rec-key cpu))
+             (slot (n64-rec-lookup pc key)) (len (aref *rec-len* slot)))
+        (rec-link-after pc slot len key)
         (when (and (> len 0) (<= len (- budget total)))
           (let ((n (progn (setq *rec-entered* (+ *rec-entered* 1))
                           (host-code-run-chain (aref *rec-entry* slot) cpu (- budget total)))))
@@ -382,7 +399,7 @@
             (when (= *rec-unrun* 1)
               ;; it left before its last instruction, a device access
               (setq *rec-unrun* 0 n (- n 1) *rec-step-next* 1))
-            (rec-count-chain len n (isa.mips::mips-pc cpu))
+            (rec-count-chain len n (n64-rec-key cpu))
             ;; what inline HLE calls charged beyond their one instruction each
             (setq total (+ total n sys.n64.libultra:*ultra-extra*) sys.n64.libultra:*ultra-extra* 0)
             (if (/= (isa.mips::mips-exc cpu) 0)

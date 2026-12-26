@@ -25,10 +25,10 @@
 
   (defun mips-xlen (isa) (isa.mips:mips-model-prop :xlen (mips-model-key isa)))
 
-  (defun mips-writes (insn &optional (assume (guest-assumptions insn)))
+  (defun mips-writes (insn &optional (assume (guest-assumptions insn)) canon)
     "what INSN writes when no trap condition holds, latest first, and its trap
      conditions: GUEST-WRITES with the traps apart"
-    (guest-writes insn assume :traps t))
+    (guest-writes insn assume :traps t :canon canon))
 
   (defun drop-place-reads (w)
     "the writes W without the accessor calls symexec records for the places
@@ -156,10 +156,15 @@
            (loop for n in '(8 16 32 64 128)
                  thereis (and (string= (symbol-name (car e)) (format nil "~A~D" p n)) n)))))
 
-  (defun mips-load-info (insn)
+  (defun mips-load-info (insn &optional canon)
     "for a load that writes one register (or puts it in flight) from one memory read:
      (:dest field :n bits :va VA :value V :inflight T-or-nil :traps traps :high H); else nil"
-    (multiple-value-bind (w traps) (mips-writes insn)
+    (let* ((isa (insn-isa insn)) (*field-widths* (or *field-widths* (mips-field-widths insn))))
+      (when (and (null canon) (guest-predicate-carried-p isa insn))
+        (return-from mips-load-info
+          (loop for (cval) in (guest-predicate-carried-cases isa insn)
+                thereis (and cval (mips-load-info insn (guest-predicate-canon isa insn cval))))))
+    (multiple-value-bind (w traps) (mips-writes insn (guest-assumptions insn) canon)
       (let* ((w (drop-place-reads w))
              (ldr (find '(:place (isa.mips:mips-ldr cpu)) w :key #'car :test #'equal))
              (ldv (find '(:place (isa.mips:mips-ldv cpu)) w :key #'car :test #'equal))
@@ -169,7 +174,7 @@
             (cond ((or (eq x ldr) (eq x ldv)))
                   ((and (consp k) (eq (car k) :reg) (null rt) (null ldr)) (setq rt x))
                   ((and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) :rf)
-                        (= (length (second k)) 3) (symbolp (third (second k))) (null high))
+                        (= (length (second k)) 3) (static-p (third (second k))) (null high))
                    (setq high x))
                   ((mips-translate-effect-p k))
                   ((and (consp k) (eq (car k) :effect) isa.mips::*mips-bus*
@@ -180,7 +185,12 @@
         (when (and ok (or rt (and ldr ldv (symbolp (cdr ldr)))))
           (let ((reads nil)
                 (v (if ldr (cdr ldv)
-                       (let ((e (cdr rt))) (if (and (consp e) (eq (car e) 'if) (equal (fourth e) (car rt))) (third e) e)))))
+                       (let* ((raw (cdr rt))
+                              (e (if (mentions-p raw '(isa.mips:mips-exc))
+                                     (simp (subst t '(= (isa.mips:mips-exc core:cpu) 0) raw :test #'equal))
+                                     raw))
+                              (old (if (eq (caar rt) :place) (second (car rt)) (car rt))))
+                         (if (and (consp e) (eq (car e) 'if) (equal (fourth e) old)) (third e) e)))))
             (when v
               (labels ((walk (e)
                          (cond ((atom e))
@@ -198,7 +208,7 @@
                             :value (subst (if (>= n 64) `(:reg ,+loaded-reg+) `(wrap ,n (:reg ,+loaded-reg+)))
                                           form v :test #'equal)
                             :inflight (and ldr t) :traps traps
-                            :high (and high (second (car high))))))))))))))
+                            :high (and high (second (car high)))))))))))))))
 
   (defun mips-base (va)
     "the base register field of address VA, (+ (:reg f) static) under 32/64-bit wraps, else nil"
@@ -210,13 +220,18 @@
   ;; A store in a block (src/rec/mips.lisp, REC-EMIT-STORE): one bus write (PREFIX-WRITEn VA X),
   ;; guarded on VR4300 by (= (mips-exc cpu) 0) around VR4300-TRANSLATE. For SB/SH, X is the lane-shifted
   ;; word (wrap 32 (ash V S)); for 128-bit SQ, :high names the upper 64-bit register file slot.
-  (defun mips-store-info (insn)
+  (defun mips-store-info (insn &optional canon)
     "for a store of one write of the machine's bus: (:n bits :va VA :value X :high H :traps traps); else nil"
     (when isa.mips::*mips-bus*
+      (let ((isa (insn-isa insn)))
+        (when (and (null canon) (guest-predicate-carried-p isa insn))
+          (return-from mips-store-info
+            (loop for (cval) in (guest-predicate-carried-cases isa insn)
+                  thereis (and cval (mips-store-info insn (guest-predicate-canon isa insn cval)))))))
       (let* ((p (format nil "~A-WRITE" (symbol-name isa.mips::*mips-bus*)))
              (*guarded-effects*
               (append (mapcar (lambda (n) (format nil "~A~D" p n)) '(8 16 32 64 128)) *guarded-effects*)))
-        (multiple-value-bind (w traps) (mips-writes insn)
+        (multiple-value-bind (w traps) (mips-writes insn (guest-assumptions insn) canon)
           (let ((w (remove-if (lambda (x) (mips-translate-effect-p (car x))) (drop-place-reads w))))
             (when (and (= (length w) 1) (consp (car (first w))) (eq (car (car (first w))) :effect)
                        (not (member :unknown traps)))
@@ -355,14 +370,12 @@
     :ranges ((0 #x7FFFFFFF (wrap 32 va)) (#xFFFFFFFF80000000 #xFFFFFFFFFFFFFFFF (wrap 32 va))))
 
   (defun mips-uwidth (insn bits)
-    "the leaves' widths in a host's terms: a register BITS, a register of
-     another file (:rf FILE f) or a slot (:slot FILE) its file's, a field its own"
-    (lambda (x)
-      (cond ((and (consp x) (eq (car x) :reg)) bits)
-            ((and (consp x) (member (car x) '(:rf :slot)) (symbolp (second x)))
-             (let ((f (core::regs-file (insn-isa insn) (second x) nil))) (and f (integerp (core::rf-width f)) (core::rf-width f))))
-            ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
-            (t nil))))
+    "the leaves' widths in a host's terms: a register BITS, else the ISA's leaf widths"
+    (let ((base (guest-uwidth-leaf-for (insn-isa insn))))
+      (lambda (x)
+        (cond ((and (consp x) (eq (car x) :reg)) bits)
+              ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
+              (t (funcall base x))))))
 
   (defun mips-normal (x insn bits)
     "X with the wraps and sign extensions that cannot change it dropped
@@ -494,14 +507,17 @@
      them at every build (src/rec/mips.lisp), and the build's search cache keeps them"
     (pair-search (format nil "MIPS ~(~A~) -> ~(~A~) ~A" (mips-model-key guest) key what) search))
 
-  (defun mips-rec-search (key insn writes)
+  (defun mips-rec-search (key insn writes &optional extra-assume extra-guards)
     "the variants of host KEY's tiles that cover WRITES of INSN, by the tiles that cannot trap"
     (let* ((host (isel-host key))
            (these (remove-if (lambda (tl) (getf tl :traps)) (funcall (host-entry host :tiles)))))
       (with-isel-host (host)
-        (let ((*tile-source* (lambda () these)))
+        (let ((*tile-source* (lambda () these))
+              (*prove-isa* (insn-isa insn)))
           (search-variants insn
-                           (lambda (i) (list (list (guest-assumptions i) writes (lambda () (insn-pair-guards i)))))
+                           (lambda (i)
+                             (list (list (append extra-assume (guest-assumptions i)) writes
+                                         (lambda () (append extra-guards (insn-pair-guards i))))))
                            (normal-cover-strategy (mips-field-widths insn)))))))
 
   (defun mips-noop-variant-p (v)
@@ -570,11 +586,13 @@
      address's alignment, which the block tests before the native way? (a
      byte's none; checked by MIPS-REC-LOAD-ALIGN-PROOF)"
     (let ((traps (getf info :traps)))
-      (or (null traps) (and (null (cdr traps)) (> (getf info :n) 8)))))
+      (or (null traps)
+          (and (null (cdr traps)) (> (getf info :n) 8)
+               (not (eq (first traps) t)) (not (eq (first traps) :unknown))))))
 
-  (defun mips-rec-load-writes (key insn)
-    "-> the address and value writes of load INSN in host KEY's terms (loaded bits (:reg +LOADED-REG+))"
-    (let* ((info (mips-load-info insn))
+  (defun mips-rec-load-writes (key insn &optional canon)
+    "-> the address, value writes and bit width of load INSN in host KEY's terms (loaded bits (:reg +LOADED-REG+))"
+    (let* ((info (mips-load-info insn canon))
            (base (and info (mips-load-align-p info) (mips-access-base (getf info :va)))))
       (when base
         (let* ((isa (insn-isa insn))
@@ -582,7 +600,7 @@
                (value (if (getf info :inflight)
                           (funcall (mips-rec-host key isa :inflight) insn (getf info :value))
                           (funcall (mips-rec-host key isa :value) insn (getf info :dest) (getf info :value)))))
-          (when (and addr value) (values addr value))))))
+          (when (and addr value) (values addr value (getf info :n)))))))
 
   (defun mips-rec-load-variants (key guest)
     "(name bits address-variants value-variants) of each load of GUEST
@@ -590,15 +608,21 @@
     (mips-rec-kept
      "loads" key guest
      (lambda ()
-       (let ((out nil))
+       (let* ((pred (find-predicate guest))
+              (cname (and pred (getf pred :carried) (guest-predicate-carried-sym pred)))
+              (out nil))
          (dolist (insn (isa-insn-list guest) (nreverse out))
-           ;; the fields' widths bound first: the base's offset is static (MIPS-BASE)
            (with-mips-rec-leaves (key insn)
-             (multiple-value-bind (addr value) (mips-rec-load-writes key insn)
-               (when addr
-                 (push (list (insn-name insn) (getf (mips-load-info insn) :n)
-                             (mips-rec-search key insn addr) (mips-rec-search key insn value))
-                       out)))))))))
+             (let ((avs nil) (vvs nil) (bits nil))
+               (dolist (cv (guest-predicate-carried-cases guest insn))
+                 (destructuring-bind (cval cguards) cv
+                   (multiple-value-bind (addr value n)
+                       (mips-rec-load-writes key insn (and cval (guest-predicate-canon guest insn cval)))
+                     (when addr
+                       (let ((ea (and cval cname (list (cons cname cval)))))
+                         (setq bits n avs (append avs (mips-rec-search key insn addr ea cguards))
+                               vvs (append vvs (mips-rec-search key insn value ea cguards))))))))
+               (when (and avs vvs) (push (list (insn-name insn) bits avs vvs) out)))))))))
 
   (defun mips-access-base (va)
     "the base register field of a load's or store's address VA: MIPS-BASE's, or of (logand A M) under wraps of
@@ -609,18 +633,15 @@
           (mips-base (second x))
           (mips-base va))))
 
-  (defun mips-rec-store-writes (key insn)
-    "-> the address writes and the value writes of store INSN (MIPS-STORE-INFO) in host KEY's terms; nil for
-     another instruction, a store whose address is not a base register and an offset, one with a trap condition
-     other than its alignment, or a host with no store (:stored)"
-    (let* ((info (mips-store-info insn))
+  (defun mips-rec-store-writes (key insn &optional canon)
+    "-> the address, value writes and bit width of store INSN (MIPS-STORE-INFO) in host KEY's terms"
+    (let* ((info (mips-store-info insn canon))
            (base (and info (mips-load-align-p info) (mips-access-base (getf info :va))))
            (isa (insn-isa insn)))
       (when (and base (mips-rec-host key isa :stored))
         (let ((addr (funcall (mips-rec-host key isa :address) insn (getf info :va) base))
               (value (funcall (mips-rec-host key isa :stored) insn (getf info :value))))
-          (when (and addr value)
-            (values addr value))))))
+          (when (and addr value) (values addr value (getf info :n)))))))
 
   (defun mips-rec-store-variants (key guest)
     "(name bits address-variants value-variants) of each store of GUEST to the machine's memory
@@ -628,14 +649,21 @@
     (mips-rec-kept
      "stores" key guest
      (lambda ()
-       (let ((out nil))
+       (let* ((pred (find-predicate guest))
+              (cname (and pred (getf pred :carried) (guest-predicate-carried-sym pred)))
+              (out nil))
          (dolist (insn (isa-insn-list guest) (nreverse out))
            (with-mips-rec-leaves (key insn)
-             (multiple-value-bind (addr value) (mips-rec-store-writes key insn)
-               (when addr
-                 (push (list (insn-name insn) (getf (mips-store-info insn) :n)
-                             (mips-rec-search key insn addr) (mips-rec-search key insn value))
-                       out)))))))))
+             (let ((avs nil) (vvs nil) (bits nil))
+               (dolist (cv (guest-predicate-carried-cases guest insn))
+                 (destructuring-bind (cval cguards) cv
+                   (multiple-value-bind (addr value n)
+                       (mips-rec-store-writes key insn (and cval (guest-predicate-canon guest insn cval)))
+                     (when addr
+                       (let ((ea (and cval cname (list (cons cname cval)))))
+                         (setq bits n avs (append avs (mips-rec-search key insn addr ea cguards))
+                               vvs (append vvs (mips-rec-search key insn value ea cguards))))))))
+               (when (and avs vvs) (push (list (insn-name insn) bits avs vvs) out)))))))))
 
   (defun mips-rec-window-variants (key guest)
     "(name kind bits address-variants value-variants) of each load (KIND
@@ -740,81 +768,83 @@
           (and (not (eq (car r) :proved)) r)))))
 
   (defun prove-mips-rec-loads (key guest rows)
-    "((name status microseconds) ...): each load's plans proved, in host
-     KEY's registers and the loaded bits (:reg +LOADED-REG+): its address against VA
-     (and what the host's :check adds, and its trap condition against the
-     block's alignment test), its value against V"
-    (loop for (name nil avs vvs) in rows
-          for insn = (find-insn guest name)
-          for info = (mips-load-info insn)
-          for dest = (getf info :dest)
-          for view = (mips-rec-view key insn t)
-          for base = (let ((*field-widths* (mips-field-widths insn))) (mips-access-base (getf info :va)))
-          for va = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :va) :test #'equal))
-          for v = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :value) :test #'equal))
-          when (and avs vvs)
-            append (list (multiple-value-bind (r us)
-                             (timed
-                               (let ((r (mips-rec-prove-writes
-                                         key guest insn (third (first avs))
-                                         (lambda (target)
-                                           (if (equal target '(:keep 0))
-                                               `(wrap ,(mips-rec-host key guest :bits) ,va)
-                                               (funcall (mips-rec-host key guest :want) target base view))))))
-                                 (if (eq (car r) :proved)
-                                     (let ((check (mips-rec-host key guest :check)))
-                                       (or (and check (funcall check insn va base view))
-                                           (mips-rec-load-align-proof
-                                            insn (list* :traps (mapcar (lambda (tr) (sublis view tr :test #'equal))
-                                                                       (getf info :traps))
-                                                        info)
-                                            va)
-                                           r))
-                                     r)))
-                           (list (format nil "~(~A~) address" name) r us))
-                         (multiple-value-bind (r us)
-                             (timed (mips-rec-prove-writes key guest insn (third (first vvs))
-                                                           (mips-rec-value-want key guest dest v) dest v))
-                           (list (format nil "~(~A~) value" name) r us)))))
+    "((name status microseconds) ...): each load's plans proved, in host KEY's registers and (:reg +LOADED-REG+)"
+    (let ((pred (find-predicate guest)))
+      (loop for (name nil avs vvs) in rows
+            for insn = (find-insn guest name)
+            for view = (mips-rec-view key insn t)
+            when (and avs vvs)
+              append (loop for av in avs for vv in vvs for k from 1
+                           for tag = (if (cdr avs) (format nil "~(~A~)/~D" name k) (format nil "~(~A~)" name))
+                           for cval = (nth-value 2 (guest-carried-assume pred #'guest-predicate-carried-sym (fourth vv)))
+                           for centry = (nth-value 1 (guest-carried-assume pred #'guest-predicate-carried-sym (fourth vv)))
+                           for info = (mips-load-info insn (and centry (guest-predicate-canon guest insn cval)))
+                           for dest = (getf info :dest)
+                           for base = (let ((*field-widths* (mips-field-widths insn))) (mips-access-base (getf info :va)))
+                           for va = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :va) :test #'equal))
+                           for v = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :value) :test #'equal))
+                           append (list (multiple-value-bind (r us)
+                                            (timed
+                                              (let ((r (mips-rec-prove-writes
+                                                        key guest insn (third av)
+                                                        (lambda (target)
+                                                          (if (equal target '(:keep 0))
+                                                              `(wrap ,(mips-rec-host key guest :bits) ,va)
+                                                              (funcall (mips-rec-host key guest :want) target base view))))))
+                                                (if (eq (car r) :proved)
+                                                    (let ((check (mips-rec-host key guest :check)))
+                                                      (or (and check (funcall check insn va base view))
+                                                          (mips-rec-load-align-proof
+                                                           insn (list* :traps (mapcar (lambda (tr) (sublis view tr :test #'equal))
+                                                                                      (getf info :traps))
+                                                                       info)
+                                                           va)
+                                                          r))
+                                                    r)))
+                                          (list (format nil "~A address" tag) r us))
+                                        (multiple-value-bind (r us)
+                                            (timed (mips-rec-prove-writes key guest insn (third vv)
+                                                                          (mips-rec-value-want key guest dest v) dest v))
+                                          (list (format nil "~A value" tag) r us)))))))
 
   (defun prove-mips-rec-stores (key guest rows)
-    "((name status microseconds) ...): each store's plans proved, in host KEY's registers: its address against
-     VA (and what the host's :check adds, and its trap condition against the block's alignment test), its value
-     against X (MIPS-STORE-INFO)"
-    (loop for (name nil avs vvs) in rows
-          for insn = (find-insn guest name)
-          for info = (mips-store-info insn)
-          for view = (mips-rec-view key insn nil)
-          for bits = (mips-rec-host key guest :bits)
-          for base = (let ((*field-widths* (mips-field-widths insn))) (mips-access-base (getf info :va)))
-          for va = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :va) :test #'equal))
-          for v = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :value) :test #'equal))
-          when (and avs vvs)
-            append (list (multiple-value-bind (r us)
-                             (timed
-                               (let ((r (mips-rec-prove-writes
-                                         key guest insn (third (first avs))
-                                         (lambda (target)
-                                           (if (equal target '(:keep 0))
-                                               `(wrap ,bits ,va)
-                                               (funcall (mips-rec-host key guest :want) target base view))))))
-                                 (if (eq (car r) :proved)
-                                     (let ((check (mips-rec-host key guest :check)))
-                                       (or (and check (funcall check insn va base view))
-                                           (mips-rec-load-align-proof
-                                            insn (list* :traps (mapcar (lambda (tr) (sublis view tr :test #'equal))
-                                                                       (getf info :traps))
-                                                        info)
-                                            va)
-                                           r))
-                                     r)))
-                           (list (format nil "~(~A~) address" name) r us))
-                         (multiple-value-bind (r us)
-                             (timed (mips-rec-prove-writes key guest insn (third (first vvs))
-                                                           (lambda (target)
-                                                             (declare (ignore target))
-                                                             `(wrap ,bits ,v))))
-                           (list (format nil "~(~A~) register" name) r us)))))
+    "((name status microseconds) ...): each store's plans proved, in host KEY's registers"
+    (let ((pred (find-predicate guest)) (bits (mips-rec-host key guest :bits)))
+      (loop for (name nil avs vvs) in rows
+            for insn = (find-insn guest name)
+            for view = (mips-rec-view key insn nil)
+            when (and avs vvs)
+              append (loop for av in avs for vv in vvs for k from 1
+                           for tag = (if (cdr avs) (format nil "~(~A~)/~D" name k) (format nil "~(~A~)" name))
+                           for cval = (nth-value 2 (guest-carried-assume pred #'guest-predicate-carried-sym (fourth vv)))
+                           for centry = (nth-value 1 (guest-carried-assume pred #'guest-predicate-carried-sym (fourth vv)))
+                           for info = (mips-store-info insn (and centry (guest-predicate-canon guest insn cval)))
+                           for base = (let ((*field-widths* (mips-field-widths insn))) (mips-access-base (getf info :va)))
+                           for va = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :va) :test #'equal))
+                           for v = (let ((*field-widths* (mips-field-widths insn))) (sublis view (getf info :value) :test #'equal))
+                           append (list (multiple-value-bind (r us)
+                                            (timed
+                                              (let ((r (mips-rec-prove-writes
+                                                        key guest insn (third av)
+                                                        (lambda (target)
+                                                          (if (equal target '(:keep 0))
+                                                              `(wrap ,bits ,va)
+                                                              (funcall (mips-rec-host key guest :want) target base view))))))
+                                                (if (eq (car r) :proved)
+                                                    (let ((check (mips-rec-host key guest :check)))
+                                                      (or (and check (funcall check insn va base view))
+                                                          (mips-rec-load-align-proof
+                                                           insn (list* :traps (mapcar (lambda (tr) (sublis view tr :test #'equal))
+                                                                                      (getf info :traps))
+                                                                       info)
+                                                           va)
+                                                          r))
+                                                    r)))
+                                          (list (format nil "~A address" tag) r us))
+                                        (multiple-value-bind (r us)
+                                            (timed (mips-rec-prove-writes key guest insn (third vv)
+                                                                          (lambda (target) (declare (ignore target)) `(wrap ,bits ,v))))
+                                          (list (format nil "~A register" tag) r us)))))))
 
   (defun prove-mips-rec-windows (key guest rows)
     "((name status microseconds) ...): each window access's plans proved
@@ -921,8 +951,10 @@
         (destructuring-bind (name n avs vvs) x
           (format t "~(~A~) (~D bits~:[~;, the high 64 to the state~])~:[ not covered~;~]~%" name n
                   (getf (mips-load-info (find-insn guest name)) :high) (and avs vvs))
-          (dolist (v (list (first avs) (first vvs)))
-            (when v (print-mips-rec-writes (third v))))))
+          (loop for av in avs for vv in vvs
+                do (when (and (cdr vvs) (second vv)) (format t "  when~{ ~(~A~)~}~%" (second vv)))
+                   (print-mips-rec-writes (third av))
+                   (print-mips-rec-writes (third vv)))))
       (prove-report (format nil "~(~A~) -> ~A, loads" guest (mips-rec-title key guest))
                     (prove-mips-rec-loads key guest rows))))
 
@@ -934,8 +966,10 @@
         (destructuring-bind (name n avs vvs) x
           (format t "~(~A~) (~D bits~:[~;, the high 64 from the state~])~:[ not covered~;~]~%" name n
                   (getf (mips-store-info (find-insn guest name)) :high) (and avs vvs))
-          (dolist (v (list (first avs) (first vvs)))
-            (when v (print-mips-rec-writes (third v))))))
+          (loop for av in avs for vv in vvs
+                do (when (and (cdr vvs) (second vv)) (format t "  when~{ ~(~A~)~}~%" (second vv)))
+                   (print-mips-rec-writes (third av))
+                   (print-mips-rec-writes (third vv)))))
       (prove-report (format nil "~(~A~) -> ~A, stores" guest (mips-rec-title key guest))
                     (prove-mips-rec-stores key guest rows))))
 

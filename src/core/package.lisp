@@ -612,6 +612,8 @@
     #:guest-flag-field-p #:load-delay-place #:guest-mode-field-p #:guest-mode-field-modes
     #:guest-insn-bytes #:guest-default-npc
     #:guest-predicate-field #:guest-predicate-own-p #:guest-predicate-carried-field-p
+    #:carried-body-reads-p #:carried-field-value #:carried-fold-canon
+    #:carried-coalesce-cases #:carried-apply-slot #:carried-apply-file #:guest-carried-assume
     #:explicit-conditions #:pack-dpb-lanes #:collect-add-terms
     #:pass-through-lane-of #:pass-through-lanes-p #:lane-slice-form #:normalize-packed-lane
     #:guard-fixed-fields #:subst-guard-fields
