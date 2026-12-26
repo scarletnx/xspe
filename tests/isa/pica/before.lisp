@@ -264,6 +264,13 @@
         (setq out (logior out (ash (pica-blend-channel eq (pica-chan src k) (pica-chan dst k) sf df) (* 8 k))))))
     out))
 
+(defun pr-clamp (x lo hi)
+  "X held to LO .. HI, matching PF-MIN/PF-MAX (a NaN becomes HI)"
+  (declare (type single-float x lo hi))
+  (let ((a (if (< x lo) lo x)))
+    (declare (type single-float a))
+    (if (< a hi) a hi)))
+
 (defun pica-fog-apply (g depth c)
   "FOG_MODE 5's fog on the colour C at DEPTH (0-1): the LUT's factor k of the depth times 128 (1 - depth with
    bit 16), Cout = k C + (1 - k) FOG_COLOR [SCARLETNX] (raster.c fog)"
@@ -271,15 +278,18 @@
   (if (/= (ldb (byte 3 0) (pg-reg g +r-fog-mode+)) 5)
       c
       (let* ((index (if (logbitp 16 (pg-reg g +r-fog-mode+)) (* (- 1.0 depth) 128.0) (* depth 128.0)))
-             (i (min (max (bits-f32 (fround-int :f32 :rdn (f32-bits index))) 0.0) 127.0))
-             (f (- index i)) (e (aref (pg-lut-fog g) (truncate i)))
+             (i (pr-clamp (bits-f32 (fround-int :f32 :rdn (f32-bits index))) 0.0 127.0))
+             (f (- index i)) (e (aref (pg-lut-fog g) (fcvt-to-int :f32 :rtz (f32-bits i) 0 127)))
              (diff (float (sext 13 (ldb (byte 13 0) e)) 1.0))
-             (k (min (max (+ (/ (float (ldb (byte 11 13) e) 1.0) 2047.0) (* (/ diff 2047.0) f)) 0.0) 1.0))
+             (k (pr-clamp (+ (/ (float (ldb (byte 11 13) e) 1.0) 2047.0) (* (/ diff 2047.0) f)) 0.0 1.0))
              (fc (pg-reg g +r-fog-color+)) (out (logand c #xFF000000)))
         (declare (type single-float index i f diff k) (type u32 e fc out))
         (dotimes (ch 3)
-          (setq out (logior out (ash (ldb (byte 8 0) (truncate (+ (* k (float (pica-chan c ch) 1.0))
-                                                                  (* (- 1.0 k) (float (pica-chan fc ch) 1.0)))))
+          (setq out (logior out (ash (logand (fcvt-to-int :f32 :rtz
+                                                          (f32-bits (+ (* k (float (pica-chan c ch) 1.0))
+                                                                       (* (- 1.0 k) (float (pica-chan fc ch) 1.0))))
+                                                          -2147483648 2147483647)
+                                             255)
                                      (* 8 ch)))))
         out)))
 
@@ -477,7 +487,7 @@
          (stencil (and (logbitp 0 st) (= zf 3)))
          (ref (ldb (byte 8 16) st)) (in-mask (ldb (byte 8 24) st))
          (word (pr-depth-word g x y)) (old (ldb (byte 8 24) word))
-         (z (truncate (* depth (if (= zf 0) 65535.0 16777215.0))))
+         (z (wrap 32 (fcvt-to-int :f32 :rtz (f32-bits (* depth (if (= zf 0) 65535.0 16777215.0))) 0 4294967295)))
          (stored (if (= zf 0) (ldb (byte 16 0) word) (ldb (byte 24 0) word))))
     (declare (type u32 st op om zf write ref in-mask word old z stored))
     (when (and stencil (= (pica-compare-op (ldb (byte 3 4) st) (logand ref in-mask) (logand old in-mask)) 0))
@@ -538,7 +548,7 @@
     (declare (type single-float f0 f1 f2 wi zw depth) (type u32 main primary c))
     (unless (logbitp 0 (pg-reg g +r-depthmap-enable+))
       (setq depth (* depth (* wi (float wsum 1.0)))))
-    (setq depth (min (max depth 0.0) 1.0))
+    (setq depth (pr-clamp depth 0.0 1.0))
     (dotimes (k 4)
       (setq primary (logior primary (ash (ldb (byte 8 0) (pr-s32 (pr-round (* (pr-interp buf i0 i1 i2 (+ 8 k) f0 f1 f2 wi) 255.0))))
                                          (* 8 k)))))
