@@ -132,10 +132,13 @@
 
 (defun enet-write (off bytes v)
   (declare (type u64 off v) (type u32 bytes))
-  (let* ((o (wrap 32 (logand off #x7C)))
-         (le-v (if (= bytes 4) (bswap 32 (wrap 32 v)) (wrap 32 v))))
-    (declare (type u32 o le-v))
-    (enet-w32 o le-v))
+  (let* ((o (wrap 32 (logand off #x7F)))
+         (reg (logand o #x7C))
+         (le-v (if (= reg #x20)
+                   (mmio-le32-w1c o bytes v)
+                   (mmio-le32-merge (enet-r32 reg) o bytes v))))
+    (declare (type u32 o reg le-v))
+    (enet-w32 reg le-v))
   nil)
 
 (defun say-enet ()

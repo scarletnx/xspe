@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Late retail Sega Dreamcast VA2/VA2.1 board: SH-4 at 200 MHz, 16 MiB Main RAM,
-;;;; 8 MiB VRAM, 2 MiB AICA Sound RAM, 128 KiB Macronix Flash ROM (MX29LV001T),
+;;;; 8 MiB VRAM, 2 MiB AICA Sound RAM, 128 KiB Macronix Flash ROM (MX29LV002T, [MX29LV002T]),
 ;;;; GD-ROM controller integrated into Holly ASIC (MIL-CD boot disabled in BIOS)
 ;;;; *(unverified: from [WASHDC])*.
 

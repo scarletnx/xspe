@@ -166,8 +166,9 @@
       r)))
 
 (defun orbis-start ()
-  "start the loaded program: the modules' inits, then the executable's entry (to run)"
+  "start the loaded program: CPU reset, IFUNC relocations, the modules' inits, then the executable's entry"
   (cpu-reset)
+  (link-irelative-all)
   (loop for m from 1 below *mod-count* do (module-start m 0 0))
   (let ((params (+ +kdata-base+ #x10000)) (name (+ +kdata-base+ #x10100)))
     (put-literal name "/app0/eboot.bin")

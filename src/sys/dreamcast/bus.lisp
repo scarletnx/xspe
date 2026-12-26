@@ -72,8 +72,11 @@
   (vram     (:decode #x1D000000 #x04000000) :mirror #x800000 :ram +vram+ :after-write nil)
   (vram-32  (:decode #x1D000000 #x05000000)
             :read vram-32-read :write vram-32-write
-            :peek (mem-read 32 (+ +vram+ (vram-off-32 (logand off #x7FFFFF))) :le))
-  (p4       #xFF000000 #x01000000 :read (p4-periph-read a) :write (p4-periph-write a v))
+            :peek vram-32-read)
+  ;; SH-4 P4 (0xFF000000..0xFFFFFFFF) and physical Area 7 mirror (0x1F000000..0x1FFFFFFF) [SH4HW]
+  (p4       (:decode #x1F000000 #x1F000000)
+            :read (p4-periph-read (logior #xFF000000 (logand a #x00FFFFFF)))
+            :write (p4-periph-write (logior #xFF000000 (logand a #x00FFFFFF)) v))
   ;; the tile accelerator's inputs take words, and read as 0
   (ta-fifo  (:decode #x1F800000 #x10000000) :sizes (32) :write (ta-fifo-write32 (dc-pa a) v))
   (ta-yuv   (:decode #x1F800000 #x10800000) :sizes (32) :write (ta-yuv-write32 (dc-pa a) v))

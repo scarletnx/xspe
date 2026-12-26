@@ -119,6 +119,8 @@
                               ((= *cpu-stopped* 1) (setq r +cpu-stop+))
                               (t (setf (isa.x86:x86-rip c) (cpu-pop)))))))
                  ((and (= (mem-read 8 pc) #x0F) (= (mem-read 8 (+ pc 1)) #x05))
+                  (setf (aref sys.x64::*cpu-trail* (wrap 4 sys.x64::*cpu-trail-n*)) pc
+                        sys.x64::*cpu-trail-n* (wrap 32 (+ sys.x64::*cpu-trail-n* 1)))
                   (setq k (+ k 1) *orbis-syscalls* (wrap 64 (+ *orbis-syscalls* 1)))
                   (orbis-syscall-enter c)
                   (cond ((= *cpu-rip-set* 1) (setq *cpu-rip-set* 0))
@@ -126,10 +128,14 @@
                         (t (setf (isa.x86:x86-rip c) (wrap 64 (+ pc 2))))))
                  (t
                   (let ((s (isa.x86:x86-step c)))
+                    (setf (aref sys.x64::*cpu-trail* (wrap 4 sys.x64::*cpu-trail-n*)) pc
+                          sys.x64::*cpu-trail-n* (wrap 32 (+ sys.x64::*cpu-trail-n* 1)))
                     (setq k (+ k 1))
                     (unless (or (= s isa.x86:+x86-ok+)
                                 (and (= s isa.x86:+x86-fault+) (= (sys.x64:cpu-fault) 1)))
                       (say-stop s)
+                      (when (= *exit-code* 0)
+                        (setq *exit-code* (if (/= (isa.x86:x86-fault c) 0) (isa.x86:x86-fault c) 1)))
                       (setq *cpu-stopped* 1 r +cpu-stop+)))))))
     (setq *cpu-insns* (+ *cpu-insns* k))
     r))

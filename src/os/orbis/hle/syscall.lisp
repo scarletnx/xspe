@@ -54,11 +54,16 @@
 (defun ko-fd-copy (from to)
   "duplicate descriptor FROM into slot TO -> TO"
   (declare (type u64 from to))
-  (setf (aref *fd-host* to) (aref *fd-host* from) (aref *fd-pos* to) (aref *fd-pos* from)
-        (aref *fd-size* to) (aref *fd-size* from) (aref *fd-kind* to) (aref *fd-kind* from))
-  (when (= (aref *fd-kind* from) +fd-dirent+)
-    (guest-move (wrap 32 (+ +fd-paths+ (* to +fd-path-max+)))
-                (wrap 32 (+ +fd-paths+ (* from +fd-path-max+))) +fd-path-max+))
+  (let ((k (aref *fd-kind* from)))
+    (declare (type u64 k))
+    (setf (aref *fd-host* to) (aref *fd-host* from) (aref *fd-pos* to) (aref *fd-pos* from)
+          (aref *fd-size* to) (aref *fd-size* from) (aref *fd-kind* to) k)
+    (when (or (= k +fd-jitshm+) (= k +fd-shm+))
+      (let ((s (fd-h from)))
+        (when (< s +ko-shm-max+) (setf (aref *ko-shm-ref* s) (+ (aref *ko-shm-ref* s) 1)))))
+    (when (= k +fd-dirent+)
+      (guest-move (wrap 32 (+ +fd-paths+ (* to +fd-path-max+)))
+                  (wrap 32 (+ +fd-paths+ (* from +fd-path-max+))) +fd-path-max+)))
   to)
 
 (defun ko-fcntl (fd cmd arg)
@@ -76,8 +81,9 @@
         (t (say 2 "syscall: fcntl fd " (udec fd) " cmd " (udec cmd) " arg " (hex arg 1) ": EINVAL")
            (kerr -22))))
 
-(defun ko-poll (fds count timeout)
-  (declare (type u64 fds count timeout))
+(defun ko-poll-us (fds count usec infinite)
+  "poll FDS[0..COUNT-1] waiting up to USEC microseconds (or indefinitely when INFINITE=1)"
+  (declare (type u64 fds count usec infinite))
   (let ((ready 0))
     (declare (type u64 ready))
     (dotimes (i count)
@@ -89,9 +95,15 @@
         (declare (type u64 got))
         (mem-write 16 (+ p 6) got :le)
         (unless (= got 0) (setq ready (+ ready 1)))))
-    (cond ((or (> ready 0) (= (wrap 32 timeout) 0) (= (thread-timed-out-p) 1)) (onet-woken) ready)
-          ((= (thread-block +wait-net+ 0 (if (logbitp 31 timeout) 0 (* 1000 (wrap 32 timeout)))) 1) 0)
+    (cond ((or (> ready 0) (and (= infinite 0) (= usec 0)) (= (thread-timed-out-p) 1)) (onet-woken) ready)
+          ((= (thread-block +wait-net+ 0 (if (= infinite 1) 0 usec)) 1) 0)
           (t ready))))
+
+(defun ko-poll (fds count timeout)
+  (declare (type u64 fds count timeout))
+  (if (logbitp 31 timeout)
+      (ko-poll-us fds count 0 1)
+      (ko-poll-us fds count (* 1000 (wrap 32 timeout)) 0)))
 
 (defun ko-select (nfds rd wr ex usec has-zero)
   (declare (type u64 nfds rd wr ex usec has-zero))
@@ -331,9 +343,13 @@
   (233 (kerr -1))                                               ; clock_settime -> EPERM
   (234 (when (/= a1 0) (mem-write 64 a1 0 :le) (mem-write 64 (+ a1 8) 1 :le)) 0) ; clock_getres
   (240 (cond ((= a0 0) (kerr -14))
-             (t (let ((us (timespec-usec a0)))
+             ((not (timespec-valid-p a0)) (kerr -22))
+             (t (let ((sec (mem-read 64 a0 :le)) (nsec (mem-read 64 (+ a0 8) :le))
+                      (us (timespec-usec a0)))
                   (when (/= a1 0) (mem-write 64 a1 0 :le) (mem-write 64 (+ a1 8) 0 :le))
-                  (if (= us 0) (orbis-syscall-yield) (thread-sleep us)))))) ; nanosleep
+                  (if (and (= sec 0) (= nsec 0))
+                      (orbis-syscall-yield)
+                      (thread-sleep (max 1 us))))))) ; nanosleep
   (253 0)                                                       ; issetugid
   (272 (fd-getdents a0 a1 a2))                                  ; getdents
   (276 (path-there a0))                                         ; lutimes
@@ -370,7 +386,7 @@
   (392 (ko-uuidgen a0 a1))                                      ; uuidgen
   (396 (if (= a0 0) (kerr -14) (put-statfs a1)))                ; statfs
   (397 (cond ((not (fd-ok a0)) (kerr -9)) ((= (aref *fd-kind* a0) +fd-sock+) (kerr -45)) (t (put-statfs a1)))) ; fstatfs
-  (416 (cond ((or (< (wrap 32 a0) 1) (> (wrap 32 a0) 128)) (kerr -22))
+  (416 (cond ((or (< (wrap 32 a0) 1) (>= (wrap 32 a0) 128)) (kerr -22))
              (t (when (/= a2 0) (guest-zero (wrap 32 a2) 32))
                 (when (/= a1 0) (setf (aref *exc-handler* (wrap 32 a0)) (mem-read 64 a1 :le)))
                 0)))                                            ; sigaction
@@ -414,8 +430,10 @@
   (499 (let ((fd (file-open a1 a2))) (if (< fd 0) (kerr fd) fd))) ; openat
   (501 (path-rename a1 a3))                                     ; renameat
   (503 (if (logbitp 9 a2) (path-rmdir a1) (path-unlink a1)))    ; unlinkat
-  (522 (let ((usec (if (= a4 0) 0 (timespec-usec a4))))
-         (ko-select a0 a1 a2 a3 usec (if (and (/= a4 0) (= usec 0)) 1 0)))) ; pselect
+  (522 (if (and (/= a4 0) (not (timespec-valid-p a4)))
+           (kerr -22)
+           (let ((usec (if (= a4 0) 0 (timespec-usec a4))))
+             (ko-select a0 a1 a2 a3 usec (if (and (/= a4 0) (= (mem-read 64 a4 :le) 0) (= (mem-read 64 (+ a4 8) :le) 0)) 1 0))))) ; pselect
   ;; ---- Sony Orbis OS custom syscalls (532..675, *(unverified: from [PROSPERITY])*) -----------------
   (532 (orbis-regmgr-call a0 a1 a2 a3))                         ; regmgr_call
   (533 (orbis-jitshm-create a0 a1 a2))                          ; jitshm_create

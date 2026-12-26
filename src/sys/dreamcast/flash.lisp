@@ -1,9 +1,10 @@
-;;;; flash.lisp - Dreamcast 128 KiB Flash ROM (Macronix MX29LV001T / MX29F001T) JEDEC LLE state machine.
+;;;; flash.lisp - Dreamcast 128 KiB Flash ROM (Macronix MX29LV002T / MX29F002T) JEDEC LLE state machine.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Mapped at physical 0x00200000..0x0021FFFF (G1 bus). Supports standard AMD/JEDEC
+;;;; Mapped at physical 0x00200000..0x0021FFFF (G1 bus; A17 tied low on 2 Mbit Macronix
+;;;; MX29LV002T/MX29F002T, device ID 0xB0 [MX29LV002T]). Supports standard AMD/JEDEC
 ;;;; software command sequences used by the Dreamcast Boot ROM and Katana/KallistiOS
-;;;; flash drivers *(unverified: from [WASHDC])*:
+;;;; flash drivers [MX29LV002T] *(unverified: from [WASHDC])*:
 ;;;;   - Read / Reset: 0xF0 at any address
 ;;;;   - Autoselect (0x5555<-0xAA, 0x2AAA<-0x55, 0x5555<-0x90): manufacturer ID, device ID,
 ;;;;     and sector write-protect status (factory partition 0x1A000..0x1BFFF protected)

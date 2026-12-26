@@ -588,6 +588,16 @@
   (thread-wake +wait-addr+ addr)
   0)
 (defhle "libkernel" "usleep" :ret :i32 :args ((usec :u32)) (thread-sleep usec))
+(defun timespec-valid-p (ts)
+  "T when struct timespec {tv_sec s64, tv_nsec s64} at TS has tv_sec >= 0 and 0 <= tv_nsec < 1e9."
+  (declare (type u64 ts))
+  (let ((sec (mem-read 64 ts :le))
+        (nsec (mem-read 64 (+ ts 8) :le)))
+    (declare (type u64 sec nsec))
+    (and (not (logbitp 63 sec))
+         (not (logbitp 63 nsec))
+         (< nsec 1000000000))))
+
 (defun timespec-usec (ts) (declare (type u64 ts)) (+ (* 1000000 (mem-read 64 ts :le)) (floor (mem-read 64 (+ ts 8) :le) 1000)))
 (defun nanosleep-run (req rem posix)
   "validate timespec REQ, sleep, zero REM on completion -> 0 or kernel/POSIX error ([FPPS4] ps4_time.pas)"

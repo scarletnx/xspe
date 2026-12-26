@@ -208,11 +208,13 @@
 
 (defun iic-write (off bytes v)
   (declare (type u64 off v) (type u32 bytes))
-  (let ((o (wrap 32 (logand off #x7FFF))))
-    (declare (type u32 o))
-    (if (= bytes 8)
-        (iic-word-write (logand o #xFFFFFFF8) v)
-        (iic-word-write (logand o #xFFFFFFF8) (wrap 64 v))))
+  (let* ((o (wrap 32 (logand off #x7FFF)))
+         (aligned (logand o #xFFFFFFF8))
+         (reg (logand aligned #xFFF))
+         ;; Only RMW non-destructive RW registers; WO/ack registers merge against 0 to avoid triggering read-acts
+         (old (if (or (= reg #x00) (= reg #x08) (= reg #x20)) (iic-word-read aligned) 0)))
+    (declare (type u32 o aligned reg) (type u64 old))
+    (iic-word-write aligned (mmio-be64-merge old o bytes v)))
   nil)
 
 (defun say-iic ()

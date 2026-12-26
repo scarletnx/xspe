@@ -48,14 +48,16 @@
 (defconstant +sfcx-page-spare+       16)
 (defconstant +sfcx-page-raw+         528)
 
-(declaim (type (simple-array u8 (528)) *sfcx-pbuf*)
+(declaim (type (simple-array u8 (528)) *sfcx-pbuf* *sfcx-lin-buf*)
          (type (signed-byte 32) *nand-fd*)
          (type u32 *sfcx-config* *sfcx-status* *sfcx-addr* *sfcx-logical*
                    *sfcx-physical* *sfcx-dphys* *sfcx-mphys* *sfcx-unlock*
+                   *sfcx-lin-pg*
                    *nand-loaded* *nand-has-spare* *nand-cb-off* *nand-cb-ver*
                    *nand-cd-off* *nand-ce-off* *nand-stage-buf*)
          (type u64 *nand-bytes* *sfcx-reads* *sfcx-dmas*))
 (defparameter *sfcx-pbuf*      (make-array 528 :element-type 'u8 :initial-element #xFF))
+(defparameter *sfcx-lin-buf*   (make-array 528 :element-type 'u8 :initial-element #xFF))
 (defparameter *nand-fd*        -1)
 (defparameter *sfcx-config*    0)
 (defparameter *sfcx-status*    0)
@@ -65,6 +67,7 @@
 (defparameter *sfcx-dphys*     0)
 (defparameter *sfcx-mphys*     0)
 (defparameter *sfcx-unlock*    0)
+(defparameter *sfcx-lin-pg*    #xFFFFFFFF)
 (defparameter *nand-loaded*    0)
 (defparameter *nand-has-spare* 1)       ; 1: 528-byte raw pages, 0: 512-byte stripped pages
 (defparameter *nand-bytes*     0)
@@ -84,7 +87,7 @@
     (t                         #x01198030))) ; Xenon/Zephyr/Falcon/Trinity 16 MiB small-block
 
 (defun sfcx-reset ()
-  (dotimes (i 528) (setf (aref *sfcx-pbuf* i) #xFF))
+  (dotimes (i 528) (setf (aref *sfcx-pbuf* i) #xFF (aref *sfcx-lin-buf* i) #xFF))
   (setq *sfcx-config*   (sfcx-default-config)
         *sfcx-status*   0
         *sfcx-addr*     0
@@ -93,6 +96,8 @@
         *sfcx-dphys*    0
         *sfcx-mphys*    0
         *sfcx-unlock*   0
+        *sfcx-lin-pg*   #xFFFFFFFF
+        *nand-stage-buf* 0
         *sfcx-reads*    0
         *sfcx-dmas*     0)
   nil)
@@ -100,49 +105,53 @@
 ;;; ---- 26-bit Xbox 360 NAND Hamming ECC calculation -----------------------------------------
 
 (defun sfcx-compute-ecc (buf)
-  "Compute 26-bit Xbox 360 NAND ECC over 512 data bytes + 12 metadata bytes in BUF."
+  "Compute 26-bit Xbox 360 NAND ECC (polynomial 0x06954559 over 4198 bits) for BUF."
   (declare (type (simple-array u8 (528)) buf))
-  (let ((val 0)
-        (reg 0))
-    (declare (type u32 val reg))
-    (dotimes (bit-i 4192) ; (512 + 12) * 8 = 4192 bits
+  (let ((val 0))
+    (declare (type u32 val))
+    (dotimes (bit-i 4198) ; 512 data + 12 spare bytes + 6 low bits of spare[12] = 0x1066 bits
       (let* ((bi (ash bit-i -3))
-             (b  (logand (ash (aref buf bi) (- (logand bit-i 7))) 1))
-             (t1 (logxor b (logand reg 1))))
-        (declare (type u32 bi b t1))
-        (setq reg (ash reg -1))
-        (when (= t1 1)
-          (setq reg (logxor reg #x02800000)))
-        (setq val reg)))
+             (b  (logand (ash (aref buf bi) (- (logand bit-i 7))) 1)))
+        (declare (type u32 bi b))
+        (setq val (logxor val b))
+        (when (= (logand val 1) 1)
+          (setq val (logxor val #x06954559)))
+        (setq val (ash val -1))))
     (logand (lognot val) #x03FFFFFF)))
+
+(defun sfcx-read-page-into (page-idx dst)
+  "Load physical NAND page PAGE-IDX into 528-byte buffer DST."
+  (declare (type u32 page-idx) (type (simple-array u8 (528)) dst))
+  (dotimes (i 528) (setf (aref dst i) #xFF))
+  (when (and (= *nand-loaded* 1) (>= *nand-fd* 0))
+    (when (= *nand-stage-buf* 0) (setq *nand-stage-buf* (stage-alloc 1024)))
+    (when (/= *nand-stage-buf* 0)
+      (let* ((stride (if (= *nand-has-spare* 1) +sfcx-page-raw+ +sfcx-page-data+))
+             (foff (* (wrap 64 page-idx) stride)))
+        (declare (type u32 stride) (type u64 foff))
+        (when (< foff *nand-bytes*)
+          (let ((n (host-file-read (wrap 32 *nand-fd*) foff *nand-stage-buf* stride)))
+            (declare (type s64 n))
+            (when (> n 0)
+              (dotimes (i (min (wrap 32 n) stride))
+                (setf (aref dst i) (mem-read 8 (wrap 32 (+ *nand-stage-buf* i)))))
+              (when (= *nand-has-spare* 0)
+                ;; Synthesize clean 16-byte spare metadata + 26-bit ECC packed LE as (ecc << 6)
+                (dotimes (i 16) (setf (aref dst (+ 512 i)) 0))
+                (setf (aref dst (+ 512 5)) #xFF) ; good-block marker
+                (let ((ecc (sfcx-compute-ecc dst)))
+                  (declare (type u32 ecc))
+                  (setf (aref dst (+ 512 12)) (wrap 8 (ash ecc 6))
+                        (aref dst (+ 512 13)) (wrap 8 (ash ecc -2))
+                        (aref dst (+ 512 14)) (wrap 8 (ash ecc -10))
+                        (aref dst (+ 512 15)) (wrap 8 (ash ecc -18)))))))))))
+  (setq *sfcx-reads* (wrap 64 (+ *sfcx-reads* 1)))
+  nil)
 
 (defun sfcx-read-page-to-pbuf (page-idx)
   "Load physical NAND page PAGE-IDX into 528-byte *sfcx-pbuf*."
   (declare (type u32 page-idx))
-  (dotimes (i 528) (setf (aref *sfcx-pbuf* i) #xFF))
-  (when (and (= *nand-loaded* 1) (>= *nand-fd* 0))
-    (when (= *nand-stage-buf* 0) (setq *nand-stage-buf* (stage-alloc 1024)))
-    (let* ((stride (if (= *nand-has-spare* 1) +sfcx-page-raw+ +sfcx-page-data+))
-           (foff (* (wrap 64 page-idx) stride)))
-      (declare (type u32 stride) (type u64 foff))
-      (when (< foff *nand-bytes*)
-        (let ((n (host-file-read (wrap 32 *nand-fd*) foff *nand-stage-buf* stride)))
-          (declare (type s64 n))
-          (when (> n 0)
-            (dotimes (i (min (wrap 32 n) stride))
-              (setf (aref *sfcx-pbuf* i) (mem-read 8 (wrap 32 (+ *nand-stage-buf* i)))))
-            (when (= *nand-has-spare* 0)
-              ;; Synthesize clean 16-byte spare metadata + 26-bit Hamming ECC for stripped dumps
-              (dotimes (i 16) (setf (aref *sfcx-pbuf* (+ 512 i)) 0))
-              (setf (aref *sfcx-pbuf* (+ 512 5)) #xFF) ; good-block marker
-              (let ((ecc (sfcx-compute-ecc *sfcx-pbuf*)))
-                (declare (type u32 ecc))
-                (setf (aref *sfcx-pbuf* (+ 512 12)) (wrap 8 (ash ecc -18))
-                      (aref *sfcx-pbuf* (+ 512 13)) (wrap 8 (ash ecc -10))
-                      (aref *sfcx-pbuf* (+ 512 14)) (wrap 8 (ash ecc -2))
-                      (aref *sfcx-pbuf* (+ 512 15)) (wrap 8 (ash ecc 6))))))))))
-  (setq *sfcx-reads* (wrap 64 (+ *sfcx-reads* 1)))
-  nil)
+  (sfcx-read-page-into page-idx *sfcx-pbuf*))
 
 (defun sfcx-dma-to-ram (data-pa spare-pa)
   "DMA 512-byte data payload and 16-byte spare from *sfcx-pbuf* into GDDR3 RAM."
@@ -233,22 +242,27 @@
 
 (defun sfcx-mmio-write (off bytes v)
   (declare (type u64 off v) (type u32 bytes))
-  (let* ((o (wrap 32 (logand off #xFFC)))
-         (le-v (if (= bytes 4) (bswap 32 (wrap 32 v)) (wrap 32 v))))
-    (declare (type u32 o le-v))
-    (sfcx-w32 o le-v))
+  (let* ((o (wrap 32 (logand off #xFFF)))
+         (reg (logand o #xFFC))
+         (le-v (if (or (= reg #x04) (= reg #x08) (= reg #x10))
+                   (mmio-le32-w1c o bytes v)
+                   (mmio-le32-merge (sfcx-r32 reg) o bytes v))))
+    (declare (type u32 o reg le-v))
+    (sfcx-w32 reg le-v))
   nil)
 
 ;;; ---- Memory-mapped linear NAND window (0xC8000000 .. 0xCBFFFFFF) --------------------------
 
 (defun sfcx-flash-byte (off)
-  "Read linear logical byte OFF from the NAND flash (skipping 16-byte spare per 512-byte page)."
+  "Read linear logical byte OFF from NAND flash via dedicated linear cache without clobbering *sfcx-pbuf*."
   (declare (type u32 off))
   (let ((pg (ash off -9))
         (in-pg (logand off #x1FF)))
     (declare (type u32 pg in-pg))
-    (sfcx-read-page-to-pbuf pg)
-    (aref *sfcx-pbuf* in-pg)))
+    (when (/= pg *sfcx-lin-pg*)
+      (sfcx-read-page-into pg *sfcx-lin-buf*)
+      (setq *sfcx-lin-pg* pg))
+    (aref *sfcx-lin-buf* in-pg)))
 
 (defun sfcx-flash-read (off bytes)
   (declare (type u64 off) (type u32 bytes))
@@ -293,6 +307,7 @@
       (setq *nand-fd* fd
             *nand-bytes* (wrap 64 sz)
             *nand-loaded* 1
+            *sfcx-lin-pg* #xFFFFFFFF
             ;; Raw dumps are multiples of 528 bytes (e.g. 17301504 for 16 MiB); stripped dumps of 512
             *nand-has-spare* (if (= (mod *nand-bytes* +sfcx-page-raw+) 0) 1 0)
             *nand-cb-off* 0 *nand-cb-ver* 0 *nand-cd-off* 0 *nand-ce-off* 0)

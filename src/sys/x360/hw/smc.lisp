@@ -32,7 +32,7 @@
 (declaim (type (simple-array u8 (16)) *smc-tx* *smc-rx*)
          (type (simple-array u8 (256)) *smc-uart-buf*)
          (type u32 *smc-tx-idx* *smc-rx-idx* *smc-rx-ready* *smc-irq-stat* *smc-irq-mask*
-                   *smc-uart-ctrl* *smc-uart-n* *smc-tray-state* *smc-led-state*
+                   *smc-uart-ctrl* *smc-uart-n* *smc-uart-stage* *smc-tray-state* *smc-led-state*
                    *smc-fan-cpu* *smc-fan-gpu* *smc-audio-mute* *smc-power-off* *smc-reset-req*)
          (type u64 *smc-rtc-ms* *smc-rtc-next-tick* *smc-cmds*))
 (defparameter *smc-tx*            (make-array 16 :element-type 'u8 :initial-element 0))
@@ -45,6 +45,7 @@
 (defparameter *smc-irq-mask*      0)
 (defparameter *smc-uart-ctrl*     0)
 (defparameter *smc-uart-n*        0)
+(defparameter *smc-uart-stage*    0)
 (defparameter *smc-tray-state*    #x60) ; closed, media present
 (defparameter *smc-led-state*     #x01)
 (defparameter *smc-fan-cpu*       #x32)
@@ -65,6 +66,7 @@
         *smc-irq-mask* 0
         *smc-uart-ctrl* 0
         *smc-uart-n* 0
+        *smc-uart-stage* 0
         *smc-tray-state* #x60
         *smc-led-state* #x01
         *smc-fan-cpu* #x32
@@ -88,11 +90,11 @@
 
 (defun smc-uart-flush ()
   (when (> *smc-uart-n* 0)
-    (let ((buf (stage-alloc 256)))
-      (declare (type u32 buf))
+    (when (= *smc-uart-stage* 0) (setq *smc-uart-stage* (stage-alloc 256)))
+    (when (/= *smc-uart-stage* 0)
       (dotimes (i *smc-uart-n*)
-        (mem-write 8 (wrap 32 (+ buf i)) (aref *smc-uart-buf* i)))
-      (say 0 "x360: uart: " (text buf *smc-uart-n*)))
+        (mem-write 8 (wrap 32 (+ *smc-uart-stage* i)) (aref *smc-uart-buf* i)))
+      (say 0 "x360: uart: " (text *smc-uart-stage* *smc-uart-n*)))
     (setq *smc-uart-n* 0))
   nil)
 
@@ -225,7 +227,7 @@
   (declare (type u32 off))
   (case off
     (#x10 0)                                                  ; UART RX data
-    (#x18 #x02000000)                                         ; UART status: TX ready
+    (#x18 #x00000002)                                         ; UART status: TX ready (BE 0x02000000)
     (#x1C *smc-uart-ctrl*)
     (#x50 *smc-irq-stat*)
     (#x58 *smc-irq-mask*)
@@ -245,7 +247,7 @@
 (defun smc-write-le32 (off v)
   (declare (type u32 off v))
   (case off
-    (#x14 (smc-uart-put (wrap 8 (ash v -24))))                ; UART TX byte (high byte in LE or low byte)
+    (#x14 (smc-uart-put (wrap 8 v)))                          ; UART TX byte (LE low byte = BE high byte)
     (#x1C (setq *smc-uart-ctrl* v))
     (#x50
      (setq *smc-irq-stat* (logand *smc-irq-stat* (lognot v)))
@@ -280,16 +282,17 @@
 
 (defun smc-write (off bytes v)
   (declare (type u64 off v) (type u32 bytes))
-  (let ((o (wrap 32 (logand off #xFF))))
-    (declare (type u32 o))
+  (let* ((o (wrap 32 (logand off #xFF)))
+         (reg (logand o #xFC)))
+    (declare (type u32 o reg))
     (cond
       ;; Single-byte UART TX convenience (libxenon/Linux write byte directly to 0xEA001014)
-      ((and (= (logand o #xFC) #x14) (= bytes 1))
+      ((and (= reg #x14) (= bytes 1))
        (smc-uart-put (wrap 8 v)))
-      ((= bytes 4)
-       (smc-write-le32 (logand o #xFC) (bswap 32 (wrap 32 v))))
+      ((or (= reg #x1C) (= reg #x58))
+       (smc-write-le32 reg (mmio-le32-merge (smc-read-le32 reg) o bytes v)))
       (t
-       (smc-write-le32 (logand o #xFC) (wrap 32 v)))))
+       (smc-write-le32 reg (mmio-le32-w1c o bytes v)))))
   nil)
 
 (defun say-smc ()

@@ -46,7 +46,12 @@
     ;; 689: procctl(idtype, id, cmd, data)
     (689 0)
     ;; 690: ppoll(fds, nfds, *ts, *sigmask)
-    (690 (ko-poll a0 a1 (if (= a2 0) #xFFFFFFFF (floor (timespec-usec a2) 1000))))
+    (690 (cond ((= a2 0) (ko-poll-us a0 a1 0 1))
+               ((not (timespec-valid-p a2)) (kerr -22))
+               (t (let ((sec (mem-read 64 a2 :le)) (nsec (mem-read 64 (+ a2 8) :le)))
+                    (if (and (= sec 0) (= nsec 0))
+                        (ko-poll-us a0 a1 0 0)
+                        (ko-poll-us a0 a1 (max 1 (timespec-usec a2)) 0))))))
     ;; 691..692: futimens / utimensat
     (691 (fd-chmod a0))
     (692 (path-there a1))

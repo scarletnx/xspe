@@ -6,14 +6,25 @@
 #   thunks, paints a 64x48 XRGB8888 framebuffer, swaps via VdSwap and exits cleanly;
 # - x360_kit_xex / x360_kit_elf: runs a synthetic uncompressed XEX2 (with xboxkrnl/xam ordinal
 #   imports) and a big-endian PPC64 ELF64 through the compiled kit.x360.xenon.hle binary.
-if(XSPE_MACHINE STREQUAL "x360")
+if(XSPE_MACHINE STREQUAL "x360" AND XSPE_MODE STREQUAL "lle")
+    set(xspe_x360_saved ${XSPE_LISP})
+    set(XSPE_LISP)
+    foreach(area dev/dev dev/usb/ohci dev/usb/ehci sys/x360/hw)
+        include(${PROJECT_SOURCE_DIR}/src/${area}/files.cmake)
+    endforeach()
+    set(xspe_x360_hw ${XSPE_LISP})
+    set(XSPE_LISP ${xspe_x360_saved})
+    xspe_eval_test(x360_lle_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${xspe_x360_hw}
+        ${CMAKE_CURRENT_LIST_DIR}/lle_hw.lisp)
+endif()
+if(XSPE_MACHINE STREQUAL "x360" AND XSPE_MODE STREQUAL "hle")
     set(x360_t ${CMAKE_CURRENT_LIST_DIR})
     set(x360_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_X360KRNL} ${XSPE_X360})
     xspe_eval_test(x360_dev ${x360_lisp} ${x360_t}/dev.lisp)
     xspe_eval_test(x360_low ${x360_lisp} ${x360_t}/low.lisp ${x360_t}/run.lisp)
     xspe_lower_test(x360_low ${x360_lisp} ${x360_t}/low.lisp)
 endif()
-if(XSPE_MACHINE STREQUAL "x360" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
+if(XSPE_MACHINE STREQUAL "x360" AND XSPE_MODE STREQUAL "hle" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         set(x360_out ${CMAKE_CURRENT_BINARY_DIR}/x360)

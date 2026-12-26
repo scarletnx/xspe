@@ -285,7 +285,8 @@
 (definsn gd-ata device-reset "00001000" (:doc "08h DEVICE RESET") (gd-ata-done))
 (definsn gd-ata identify-packet "10100001" (:doc "A1h IDENTIFY PACKET DEVICE: 512-byte ATAPI identify block")
   (dotimes (i 512) (setf (aref *gd-pio-buf* i) 0))
-  (setf (aref *gd-pio-buf* 0) #x85 (aref *gd-pio-buf* 1) #x80) ; ATAPI CD-ROM, 12-byte packets
+  ;; Word 0 = 0x8580 little-endian (ATAPI CD-ROM, removable, 12-byte packets)
+  (setf (aref *gd-pio-buf* 0) #x80 (aref *gd-pio-buf* 1) #x85)
   (gdrom-start-pio 512))
 (definsn gd-ata standby "11100000" (:doc "E0h STANDBY IMMEDIATE") (gd-ata-done))
 (definsn gd-ata idle "11100001" (:doc "E1h IDLE IMMEDIATE") (gd-ata-done))

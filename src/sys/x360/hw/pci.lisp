@@ -242,12 +242,13 @@
 
 (defun pci-root-write (off bytes v)
   (declare (type u64 off v) (type u32 bytes))
-  (let ((idx (wrap 32 (logand (ash off -2) 63))))
-    (declare (type u32 idx))
+  (let* ((o (wrap 32 off))
+         (idx (logand (ash o -2) 63)))
+    (declare (type u32 o idx))
     (if (= bytes 8)
         (progn (setf (aref *pci-root-regs* idx) (wrap 32 (ash v -32)))
                (setf (aref *pci-root-regs* (logand (+ idx 1) 63)) (wrap 32 v)))
-        (setf (aref *pci-root-regs* idx) (wrap 32 v))))
+        (setf (aref *pci-root-regs* idx) (mmio-be32-merge (aref *pci-root-regs* idx) o bytes v))))
   nil)
 
 ;;; ---- Southbridge PCIe Bridge & IRQ Router (0xEA000000, 4 KiB) -----------------------------
@@ -273,9 +274,10 @@
 
 (defun pci-bridge-write (off bytes v)
   (declare (type u64 off v) (type u32 bytes))
-  (let ((o (wrap 32 (logand off #xFFF))))
-    (declare (type u32 o))
-    (pci-bridge-w32 (logand o #xFFFFFFFC) (wrap 32 v)))
+  (let* ((o (wrap 32 (logand off #xFFF)))
+         (reg (logand o #xFFFFFFFC)))
+    (declare (type u32 o reg))
+    (pci-bridge-w32 reg (mmio-be32-merge (pci-bridge-r32 reg) o bytes v)))
   nil)
 
 (defun say-pci ()

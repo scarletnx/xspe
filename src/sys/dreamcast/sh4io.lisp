@@ -120,7 +120,7 @@
 (defdevreg p4 rfcr   #xFF800028 :var *bsc-rfcr*  :access :ro :slot t
   :read (let ((r (logand (+ *bsc-rfcr* 1) #x3FF))) (declare (type u32 r)) (setq *bsc-rfcr* r) r)
   :read-acts t
-  :write ((when (= (ldb (byte 8 8) v) #xA5) (setq *bsc-rfcr* (logand v #x3FF)))))
+  :write ((when (= (logand v #xFC00) #xA400) (setq *bsc-rfcr* (logand v #x3FF)))))
 ;; Dreamcast Port A GPIO: PDTRA bits [9:8] report video cable type (0=VGA, 2=RGB, 3=Composite) [KOS-PVR]
 (defdevreg p4 pctra  #xFF80002C :var *bsc-pctra*)
 (defdevreg p4 pdtra  #xFF800030 :var *bsc-pdtra* :keep #xFFFF

@@ -1,0 +1,5 @@
+ps5_phys_page_size 4000
+ps5_ppoll_bad_ts_errno 16
+ps5_ppoll_bad_ts_cf 1
+ps5_ppoll_subms_ready 1
+ps5_ppoll_subms_cf 0

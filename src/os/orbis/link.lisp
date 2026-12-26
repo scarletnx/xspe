@@ -225,7 +225,7 @@
                          :le))                                                              ; TPOFF32
           (24 (let ((s (bind-symbol m sym)))                                                ; PC64
                 (mem-write 64 where (wrap 64 (- (+ s addend) where)) :le)))
-          (37 (mem-write 64 where (guest-call (wrap 64 (+ base addend)) 0 0 0 0) :le))      ; IRELATIVE
+          (37 nil)                                                                          ; IRELATIVE (deferred until cpu-reset)
           (0 nil)
           (otherwise (say 1 "orbis: relocation type " (udec type) " at " (hex where 8) " not done")))))))
 
@@ -252,6 +252,28 @@
   (relocate-table m (aref *mod-rela* m) (aref *mod-relasz* m))
   (relocate-table m (aref *mod-jmprel* m) (aref *mod-jmprelsz* m)))
 
+(defun relocate-irelative-table (m tab size)
+  "resolve R_X86_64_IRELATIVE (37) IFUNC entries after CPU stack and TLS are initialized"
+  (declare (type u32 m) (type u64 tab size))
+  (let ((base (aref *mod-base* m)))
+    (dotimes (k (floor size (guest-sizeof oelf-rela)))
+      (let* ((r (+ tab (* k (guest-sizeof oelf-rela))))
+             (info (guest-ref oelf-rela info r))
+             (type (ldb (byte 32 0) info)))
+        (when (= type 37)
+          (let ((where (+ base (guest-ref oelf-rela offset r)))
+                (addend (guest-ref oelf-rela addend r)))
+            (mem-write 64 where (guest-call (wrap 64 (+ base addend)) 0 0 0 0) :le)))))))
+
+(defun module-relocate-irelative (m)
+  (declare (type u32 m))
+  (relocate-irelative-table m (aref *mod-rela* m) (aref *mod-relasz* m))
+  (relocate-irelative-table m (aref *mod-jmprel* m) (aref *mod-jmprelsz* m)))
+
+(defun link-irelative-all ()
+  "resolve deferred R_X86_64_IRELATIVE relocations across all loaded modules (requires initialized CPU)"
+  (dotimes (m *mod-count*) (module-relocate-irelative m)))
+
 (defun link-module (m)
   "link module M, loaded after start-up: its exports, its relocations, and the imports of the
    other modules that it now provides (as shadPS4's RelocateAnyImports [SHADPS4])"
@@ -259,6 +281,7 @@
   (module-tls-static m)
   (module-exports m)
   (module-relocate m)
+  (when (/= (gpr 4) 0) (module-relocate-irelative m))
   (dotimes (k *mod-count*)
     (unless (= k m)
       (rebind-table k (aref *mod-rela* k) (aref *mod-relasz* k))

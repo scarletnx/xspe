@@ -37,7 +37,7 @@
 
 (defun ppu-timebase ()
   "Global Xenon 49.875 MHz timebase (redefines ISA.PPC:PPU-TIMEBASE)."
-  (if (= *tb-enabled* 1)
+  (if (= *soc-tb-enabled* 1)
       (floor (+ *ticks* *slice-i*) +tb-ratio+)
       0))
 

@@ -369,12 +369,14 @@
 
 (defun holly-sort-dma ()
   "Execute Holly Sort-DMA linked-list transfer from Main RAM to TA FIFO *(unverified: from [WASHDC])*."
-  (let ((link-addr (logand *sb-sdstaw* #x00FFFFFC))
-        (base-addr (logand *sb-sdbaaw* #x00FFFFFF))
-        (wlt *sb-sdwlt*)
-        (las *sb-sdlas*)
-        (done 0))
-    (declare (type u32 link-addr base-addr wlt las) (type u8 done))
+  (let* ((wlt *sb-sdwlt*)
+         (las *sb-sdlas*)
+         (link-mask (if (= wlt 1) #x00FFFFFC #x00FFFFFE))
+         (link-step (if (= wlt 1) 4 2))
+         (link-addr (logand *sb-sdstaw* link-mask))
+         (base-addr (logand *sb-sdbaaw* #x00FFFFFF))
+         (done 0))
+    (declare (type u32 wlt las link-mask link-step link-addr base-addr) (type u8 done))
     (dotimes (iter 4096)
       (when (= done 0)
         (let* ((entry (if (= wlt 1)
@@ -393,7 +395,7 @@
                     (let ((a (logand (+ src-off (* b 32) (* w 4)) #x00FFFFFC)))
                       (declare (type u32 a))
                       (ta-fifo-write32 #x10000000 (mem-read 32 (+ +ram+ a) :le)))))
-                (setq link-addr (logand (+ link-addr (if (= wlt 1) 4 2)) #x00FFFFFC)))))))
+                (setq link-addr (logand (+ link-addr link-step) link-mask)))))))
     (holly-raise-nrm +ist-sort-dma+))
   nil)
 
@@ -428,13 +430,15 @@
                (mem-write 32 (+ +vram+ voff) (mem-read 32 (+ +ram+ sa) :le) :le))
               (t
                (mem-write 32 (+ +ram+ sa) (mem-read 32 (+ +vram+ voff) :le) :le)
-               (dc-note-ram-write sa)))))))
-    (setq *sb-pdstar*  (wrap 32 (+ *sb-pdstar* len))
-          *sb-pdstap*  (wrap 32 (+ *sb-pdstap* len))
-          *sb-pdstard* *sb-pdstar*
-          *sb-pdstapd* *sb-pdstap*
-          *sb-pdlend*  len)
-    (holly-raise-nrm +ist-pvr-dma+))
+               (dc-note-ram-write sa))))))
+      (setq *sb-pdstar*  (wrap 32 (+ *sb-pdstar* len))
+            *sb-pdstap*  (wrap 32 (+ *sb-pdstap* len))
+            *sb-pdstard* *sb-pdstar*
+            *sb-pdstapd* *sb-pdstap*
+            *sb-pdlend*  len
+            ;; Clear SB_PDEN before raising completion IRQ so SB_PDTSEL/SB_PDTNRM cannot recurse
+            *sb-pden*    0)
+      (holly-raise-nrm +ist-pvr-dma+)))
   nil)
 
 ;;; ---------------------------------------------------------------------------
@@ -478,27 +482,27 @@
                       (dc-write32 da (mem-read 32 (+ +ram+ sa) :le))
                       (progn
                         (mem-write 32 (+ +ram+ sa) (dc-read32 da) :le)
-                        (dc-note-ram-write sa))))))))
-      (let ((new-star (wrap 32 (+ star len)))
-            (new-stag (wrap 32 (+ stag len))))
-        (declare (type u32 new-star new-stag))
-        (case ch
-          (0 (setq *sb-adstar* new-star *sb-adstag* new-stag)
-             (when disable-after (setq *sb-aden* 0)))
-          (1 (setq *sb-e1star* new-star *sb-e1stag* new-stag)
-             (when disable-after (setq *sb-e1en* 0)))
-          (2 (setq *sb-e2star* new-star *sb-e2stag* new-stag)
-             (when disable-after (setq *sb-e2en* 0)))
-          (t (setq *sb-ddstar* new-star *sb-ddstag* new-stag)
-             (when disable-after (setq *sb-dden* 0))))
-        (setf (aref *sb-g2-stard* ch) new-star
-              (aref *sb-g2-stagd* ch) new-stag
-              (aref *sb-g2-lend*  ch) len))
-      (holly-raise-nrm (case ch
-                         (0 +ist-spu-dma+)
-                         (1 +ist-ext1-dma+)
-                         (2 +ist-ext2-dma+)
-                         (t +ist-dev-dma+)))))
+                        (dc-note-ram-write sa)))))))
+        (let ((new-star (wrap 32 (+ star len)))
+              (new-stag (wrap 32 (+ stag len))))
+          (declare (type u32 new-star new-stag))
+          (case ch
+            (0 (setq *sb-adstar* new-star *sb-adstag* new-stag)
+               (when disable-after (setq *sb-aden* 0)))
+            (1 (setq *sb-e1star* new-star *sb-e1stag* new-stag)
+               (when disable-after (setq *sb-e1en* 0)))
+            (2 (setq *sb-e2star* new-star *sb-e2stag* new-stag)
+               (when disable-after (setq *sb-e2en* 0)))
+            (t (setq *sb-ddstar* new-star *sb-ddstag* new-stag)
+               (when disable-after (setq *sb-dden* 0))))
+          (setf (aref *sb-g2-stard* ch) new-star
+                (aref *sb-g2-stagd* ch) new-stag
+                (aref *sb-g2-lend*  ch) len))
+        (holly-raise-nrm (case ch
+                           (0 +ist-spu-dma+)
+                           (1 +ist-ext1-dma+)
+                           (2 +ist-ext2-dma+)
+                           (t +ist-dev-dma+))))))
   nil)
 
 (defun holly-aica-dma ()

@@ -49,3 +49,60 @@
   "Select active Xbox 360 board revision index IDX when multiple X360HW revisions are subscribed."
   (declare (type u8 idx))
   (set-active-model-index x360hw idx))
+
+;;; ---- Big-endian PowerPC bus <-> little/big-endian MMIO sub-word lane helpers --------------
+
+(defun mmio-le32-merge (old-le off bytes v)
+  "Merge a BYTES-wide (1, 2 or 4) big-endian bus write V at byte offset OFF into 32-bit LE register OLD-LE."
+  (declare (type u32 old-le off bytes) (type u64 v))
+  (case bytes
+    (4 (bswap 32 (wrap 32 v)))
+    (2 (let* ((sh (* 8 (logand off 2)))
+              (lane (wrap 32 (bswap 16 (wrap 16 v)))))
+         (declare (type u32 sh lane))
+         (logior (logand old-le (lognot (ash #xFFFF sh))) (ash lane sh))))
+    (t (let* ((sh (* 8 (logand off 3)))
+              (lane (wrap 32 (wrap 8 v))))
+         (declare (type u32 sh lane))
+         (logior (logand old-le (lognot (ash #xFF sh))) (ash lane sh))))))
+
+(defun mmio-le32-w1c (off bytes v)
+  "Align a BYTES-wide (1, 2 or 4) big-endian bus write V at byte offset OFF into a 32-bit LE W1C/WO word."
+  (declare (type u32 off bytes) (type u64 v))
+  (case bytes
+    (4 (bswap 32 (wrap 32 v)))
+    (2 (ash (wrap 32 (bswap 16 (wrap 16 v))) (* 8 (logand off 2))))
+    (t (ash (wrap 32 (wrap 8 v)) (* 8 (logand off 3))))))
+
+(defun mmio-be32-merge (old-be off bytes v)
+  "Merge a BYTES-wide (1, 2 or 4) big-endian bus write V at byte offset OFF into 32-bit BE register OLD-BE."
+  (declare (type u32 old-be off bytes) (type u64 v))
+  (case bytes
+    (4 (wrap 32 v))
+    (2 (let ((sh (* 8 (- 2 (logand off 2)))))
+         (declare (type u32 sh))
+         (logior (logand old-be (lognot (ash #xFFFF sh))) (ash (logand (wrap 32 v) #xFFFF) sh))))
+    (t (let ((sh (* 8 (- 3 (logand off 3)))))
+         (declare (type u32 sh))
+         (logior (logand old-be (lognot (ash #xFF sh))) (ash (logand (wrap 32 v) #xFF) sh))))))
+
+(defun mmio-be64-merge (old-be off bytes v)
+  "Merge a BYTES-wide (1, 2, 4 or 8) big-endian bus write V at byte offset OFF into 64-bit BE register OLD-BE."
+  (declare (type u64 old-be v) (type u32 off bytes))
+  (case bytes
+    (8 (wrap 64 v))
+    (4 (let* ((sh (* 8 (- 4 (logand off 4))))
+              (mask (wrap 64 (ash (wrap 64 #xFFFFFFFF) sh)))
+              (lane (wrap 64 (ash (wrap 64 (wrap 32 v)) sh))))
+         (declare (type u32 sh) (type u64 mask lane))
+         (logior (logand old-be (lognot mask)) lane)))
+    (2 (let* ((sh (* 8 (- 6 (logand off 6))))
+              (mask (wrap 64 (ash (wrap 64 #xFFFF) sh)))
+              (lane (wrap 64 (ash (wrap 64 (wrap 16 v)) sh))))
+         (declare (type u32 sh) (type u64 mask lane))
+         (logior (logand old-be (lognot mask)) lane)))
+    (t (let* ((sh (* 8 (- 7 (logand off 7))))
+              (mask (wrap 64 (ash (wrap 64 #xFF) sh)))
+              (lane (wrap 64 (ash (wrap 64 (wrap 8 v)) sh))))
+         (declare (type u32 sh) (type u64 mask lane))
+         (logior (logand old-be (lognot mask)) lane)))))

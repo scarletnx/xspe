@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Early consumer Sega Dreamcast VA0 board: SH-4 at 200 MHz, 16 MiB Main RAM,
-;;;; 8 MiB VRAM, 2 MiB AICA Sound RAM, 5V 128 KiB Macronix Flash ROM (MX29F001T),
+;;;; 8 MiB VRAM, 2 MiB AICA Sound RAM, 5V 128 KiB Macronix Flash ROM (MX29F002T, [MX29LV002T]),
 ;;;; early PowerVR2 CLX2 stepping, composite/S-Video cable default *(unverified: from [WASHDC])*.
 
 (in-package :sys.dreamcast)

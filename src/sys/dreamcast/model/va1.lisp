@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Standard retail Sega Dreamcast VA1 board: SH-4 at 200 MHz, 16 MiB Main RAM,
-;;;; 8 MiB VRAM, 2 MiB AICA Sound RAM, 3.3V 128 KiB Macronix Flash ROM (MX29LV001T),
+;;;; 8 MiB VRAM, 2 MiB AICA Sound RAM, 3.3V 128 KiB Macronix Flash ROM (MX29LV002T, [MX29LV002T]),
 ;;;; Holly SB_SBREV 0Bh, PowerVR2 CLX2 revision 11h [KOS-PVR] [MAME-PVR2].
 
 (in-package :sys.dreamcast)

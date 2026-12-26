@@ -151,9 +151,6 @@
 * [Win32 DLL Wine-parity references (`src/os/win32/dll/`)](#win32-dll-wine-parity-references-srcoswin32dll)
 * [N64 libultra OS layer (`src/os/ultra/`)](#n64-libultra-os-layer-srcosultra)
 * [macOS / Darwin host resolutes](#macos--darwin-host-resolutes)
-* [Xbox 360 LLE references (`src/sys/x360/hw/`)](#xbox-360-lle-references-srcsysx360hw)
-* [Sega Dreamcast LLE references (`src/sys/dreamcast/`)](#sega-dreamcast-lle-references-srcsysdreamcast)
-* [PlayStation 4 / PlayStation 5 Orbis MLE references (`src/os/orbis/`, `src/sys/ps4/`, `src/sys/ps5/`)](#playstation-4--playstation-5-orbis-mle-references-srcosorbis-srcsysps4-srcsysps5)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -3655,6 +3652,31 @@ they belong to.
   5F7C00h: SB_PDSTAP (video memory) at 00h, SB_PDSTAR (main memory) at 04h;
   `dc.h` there: the interrupt bits of SB_ISTNRM (IST_DMA_PVR, bit 11). Facts
   only.
+- **[WASHDC]** snickerbockers / Wash Emulation. *washDC (WashingtonDC)*,
+  https://gitlab.com/washemu/washdc, commit
+  `7e91e0acdc2e46dade7c0a6d86ca2b823373dff8` (2026-12-25), GPL-3.0-or-later
+  (read as a facts reference only — never ported): Dreamcast hardware register
+  layouts and LLE details marked *(unverified: from `[WASHDC]`)* across
+  `src/sys/dreamcast/` (Holly System Bus Sort-DMA, `SB_FFST`, `SB_ISTERR`
+  error bits, G2 4-channel DMA and status registers, SH-4 DMAC DDT/INTC IRLM
+  details, PowerVR2 TA OPB/ISP pointer allocation, AICA `MVOL`/`MONO`/Wave-DMA,
+  Flash ROM JEDEC command sequences, and VA0/VA2/NAOMI hardware revision
+  parameters).
+- **[SH4HW]** Hitachi / Renesas. *SH7750 Series (SH7750, SH7750S, SH7750R)
+  Hardware Manual*, REJ09B0319 / ADE-602-124C: P4 on-chip peripheral register
+  addresses and bit layouts for BSC (`0xFF800000`, including 6-bit `0xA400`
+  `RFCR` write password), DMAC channels 0–3 and `DMAOR` (`0xFFA00000`), CPG
+  (`0xFFC00000`), RTC (`0xFFC80000`), INTC `ICR`/`IPRA`–`IPRC` and `INTEVT`
+  codes (`0xFFD00000`), TMU channels 0–2 (`0xFFD80000`), SCI1 (`0xFFE00000`),
+  and SCIF (`0xFFE80000`) in `src/sys/dreamcast/sh4io.lisp` and
+  `src/sys/dreamcast/bus.lisp`.
+- **[MX29LV002T]** Macronix International. *MX29LV002T/B (2M-Bit CMOS
+  Single-Voltage Flash Memory) Datasheet* (device ID `0xB0`, manufacturer ID
+  `0xC2`; 128 KiB wired on Dreamcast): top-boot sector geometry
+  (64/32/8/8/16 KiB) and JEDEC software command sequences (`0x5555`/`0x2AAA`
+  unlock, autoselect `0x90`, byte program `0xA0`, sector/chip erase
+  `0x80`+`0x30`/`0x10`, reset `0xF0`) in `src/sys/dreamcast/flash.lisp` and
+  `src/sys/dreamcast/model/va0.lisp`..`va2.lisp`.
 
 ### The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)
 
@@ -5383,6 +5405,17 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   `XboxHardwareInfo` 344, `XexGetProcedureAddress` 407, `VdQueryVideoMode` 452,
   `VdSetDisplayMode` 456, `VdSwap` 461; `XamInputGetState` 401, `XamLoaderTerminateTitle` 651)
   and XEX2 import library descriptor encoding (`src/sys/x360/krnl.lisp`, `src/sys/x360/loader.lisp`).
+- **[XENON-EMU]** Xenon Emulator contributors. *Xenon*,
+  https://github.com/xenon-emu/xenon, commit
+  `0284bbe6c8125935d97bf54ab3132089c6c65c8b` (2026-12-25), GPL-2.0-only
+  (read as a facts reference only — never copied or ported): Xbox 360
+  low-level hardware facts (Xenon IIC per-thread register banks and priority
+  numbers, SoC 1BL/SRAM/eFuse/BIU/POST layout, PCIe bridge IRQ routing and
+  Xenos PCI device ID, SMC UART/IRQ registers, SFCX DMA/ECC/revision config
+  defaults, SATA register/BMDMA offsets, ENET and XMA register offsets,
+  Xenos R500 CP ring buffer / D1GRPH / ANA-HANA register layout, and
+  Xenon/Zephyr/Falcon/Jasper/Trinity/Corona revision attributes;
+  `src/sys/x360/hw/`) *(unverified: from `[XENON-EMU]`)*.
 
 ### Microsoft Xbox Series X|S (src/os/xbox, src/sys/xsx, tools/xgdkgen)
 
@@ -9022,8 +9055,9 @@ code is never translated or copied. Cite the file and the commit.
   NIDs, arguments and results (`src/core/libraries/`); the Liverpool's
   PM4 packets and registers (`src/video_core/amdgpu/`). Each use names
   its file (src/os/orbis, src/sys/ps4).
-- **[FPPS4]** red-prig, *fpPS4*, https://github.com/red-prig/fpPS4/tree/whereismyjit,
-  branch `whereismyjit` *(commit not pinned; accessed 2026-12-25)*, LGPL-2.1.
+- **[FPPS4]** red-prig, *fpPS4*, https://github.com/red-prig/fpPS4,
+  branch `whereismyjit`, commit `482f8c6ca46a458ee90dae56c2fbc73509c5fa88`
+  (2026-12-25), LGPL-2.1-only.
   A clean-room reference for facts and behaviour only: no code is ported
   from it. Used for Orbis/PS4 kernel and system library facts (function
   names, NIDs, error codes, struct layouts and sizes, flag bits, and
@@ -9040,6 +9074,15 @@ code is never translated or copied. Cite the file and the commit.
   `libSceSaveData`, `libScePlayGo`, `libSceFios2`, `libSceNet`,
   `libSceNp*`, `libSceLibcInternal`, `libSceFiber`, `libSceUlt`,
   `libSceRtc`) (src/os/orbis/hle).
+- **[PROSPERITY]** Force67 / Prosperity contributors. *Prosperity*,
+  https://github.com/Force67/prosperity, commit
+  `2ef9b3b86f1f89efc4dc2a0ce1ea011fc12f9f3d` (2026-12-25), GPL-2.0-only
+  (read as a facts reference only — never copied or ported): PlayStation 4 /
+  PlayStation 5 Orbis MLE facts (SELF/ELF segment flags, dynamic module
+  loading/relocation details, Orbis kernel object handles, PS4/PS5 syscall
+  table numbers and entry semantics, and process/boot parameters in
+  `src/os/orbis/`, `src/sys/ps4/`, `src/sys/ps5/`) *(unverified: from
+  `[PROSPERITY]`)*.
 - **[ANYPS5]** AnyPS5, https://github.com/boykopovar/AnyPS5, commit
   `4c882c3a942a3dabbae1870bf67145efe9734c2b` (2026-12-08), GPL-2.0-only:
   a relinker of PS5 executables and implementations of the PS5's system
@@ -10674,17 +10717,3 @@ code is never translated or copied. Cite the file and the commit.
   `UL_COMPARE_AND_WAIT = 1`, `ULF_WAKE_ALL = 0x100`, `ULF_NO_ERRNO = 0x01000000`),
   https://github.com/apple-oss-distributions/xnu *(unverified: from memory)*. Facts only; used for
   `tools/ctil/resolute/unix/darwinw.h` and `unix.c`.
-
-## Xbox 360 LLE references (`src/sys/x360/hw/`)
-
-- **[XENON-EMU]** Xenon Emulator contributors. *Xenon* (`https://github.com/xenon-emu/xenon`, GPL-2.0, read as a facts reference only — never copied or ported): Xbox 360 low-level hardware facts (Xenon IIC per-thread register banks and priority numbers, SoC 1BL/SRAM/eFuse/BIU/POST layout, PCIe bridge IRQ routing and Xenos PCI device ID, SMC UART/IRQ registers, SFCX DMA/ECC/revision config defaults, SATA register/BMDMA offsets, ENET and XMA register offsets, Xenos R500 CP ring buffer / D1GRPH / ANA-HANA register layout, and Xenon/Zephyr/Falcon/Jasper/Trinity/Corona revision attributes; `src/sys/x360/hw/`) *(unverified: from `[XENON-EMU]`)*.
-
-## Sega Dreamcast LLE references (`src/sys/dreamcast/`)
-
-- **[WASHDC]** snickerbockers / Wash Emulation. *washDC (WashingtonDC)* (`https://gitlab.com/washemu/washdc`, GPL-3.0-or-later, read as a facts reference only — never ported): Dreamcast hardware register layouts and LLE details marked *(unverified: from `[WASHDC]`)* across `src/sys/dreamcast/` (Holly System Bus Sort-DMA, `SB_FFST`, `SB_ISTERR` error bits, G2 4-channel DMA and status registers, SH-4 DMAC DDT/INTC IRLM details, PowerVR2 TA OPB/ISP pointer allocation, AICA `MVOL`/`MONO`/Wave-DMA, Flash ROM JEDEC command sequences, and VA0/VA2/NAOMI hardware revision parameters).
-- **[SH4HW]** Hitachi / Renesas. *SH7750 Series (SH7750, SH7750S, SH7750R) Hardware Manual*, REJ09B0318 / ADE-602-124C: P4 on-chip peripheral register addresses and bit layouts for BSC (`0xFF800000`), DMAC channels 0–3 and `DMAOR` (`0xFFA00000`), CPG (`0xFFC00000`), RTC (`0xFFC80000`), INTC `ICR`/`IPRA`–`IPRC` and `INTEVT` codes (`0xFFD00000`), TMU channels 0–2 (`0xFFD80000`), SCI1 (`0xFFE00000`), and SCIF (`0xFFE80000`) in `src/sys/dreamcast/sh4io.lisp`.
-- **[MX29LV001T]** Macronix International. *MX29LV001T/B (1M-Bit CMOS Single-Voltage Flash Memory) Datasheet*: top-boot sector geometry (64/32/8/8/16 KiB) and JEDEC software command sequences (`0x5555`/`0x2AAA` unlock, autoselect `0x90`, byte program `0xA0`, sector/chip erase `0x80`+`0x30`/`0x10`, reset `0xF0`) in `src/sys/dreamcast/flash.lisp`.
-
-## PlayStation 4 / PlayStation 5 Orbis MLE references (`src/os/orbis/`, `src/sys/ps4/`, `src/sys/ps5/`)
-
-- **[PROSPERITY]** Force67 / Prosperity contributors. *Prosperity* (`https://github.com/Force67/prosperity`, GPL-2.0, read as a facts reference only — never copied or ported): PlayStation 4 / PlayStation 5 Orbis MLE facts (SELF/ELF segment flags, dynamic module loading/relocation details, Orbis kernel object handles, PS4/PS5 syscall table numbers and entry semantics, and process/boot parameters in `src/os/orbis/`, `src/sys/ps4/`, `src/sys/ps5/`) *(unverified: from `[PROSPERITY]`)*.

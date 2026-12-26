@@ -26,7 +26,15 @@
 (defun machine-image-optional-p () t)
 (defun machine-options-check () 0)
 
-(define-state :packages (:sys.x360.hw) :variables (*frames* *next-frame*))
+(define-state :packages (:sys.x360.hw) :variables (*frames* *next-frame*)
+  :except (sys.x360.hw::*pc-now* sys.x360.hw::*now* sys.x360.hw::*slice-i*
+           sys.x360.hw::*wmem-reserved*
+           sys.x360.hw::*nand-fd* sys.x360.hw::*nand-stage-buf*
+           sys.x360.hw::*sata-fds* sys.x360.hw::*sata-stage*
+           sys.x360.hw::*smc-uart-stage*
+           sys.x360.hw::*opt-1bl* sys.x360.hw::*opt-nand* sys.x360.hw::*opt-fuses*
+           sys.x360.hw::*opt-hdd* sys.x360.hw::*opt-odd* sys.x360.hw::*opt-elf*
+           sys.x360.hw::*boot-stage*))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))

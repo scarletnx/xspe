@@ -425,4 +425,105 @@
 (check "gdrom status peek32 keeps irq" (logand *sb-istext* +ist-ext-gdrom+) +ist-ext-gdrom+)
 (holly-clear-ext +ist-ext-gdrom+)
 
+;; 22. SH-4 RFCR 6-bit password (0xA400) & physical Area 7 mirror (0x1F000000..0x1FFFFFFF)
+(dc-write16 #xFF800028 #xA405)          ; valid 6-bit password -> sets RFCR = 5
+(check "sh4 rfcr 0xA400 accepted" (dc-read16 #xFF800028) 6) ; read increments 5->6
+(dc-write16 #xFF800028 #xA800)          ; wrong 6-bit password -> ignored
+(check "sh4 rfcr 0xA800 ignored" (dc-read16 #xFF800028) 7)
+(dc-write16 #x1F800028 #xA410)          ; physical Area 7 write reaches BSC RFCR
+(check "sh4 area7 rfcr read" (dc-read16 #x9F800028) #x11)
+
+;; 23. Holly 16-bit Sort-DMA advances by 2 bytes & terminates on sentinel
+(dc-write32 #xA05F6900 #xFFFFFFFF)      ; clear SB_ISTNRM
+(let ((before-ta *ta-writes*))
+  ;; Link table at 0x0C050000: entry 0 = offset 0x0040 (block at 0x0C050040), entry 1 = 1 (stop)
+  (dc-write16 #x8C050000 #x0040)
+  (dc-write16 #x8C050002 #x0001)
+  (dotimes (w 8) (dc-write32 (+ #x8C050040 (* w 4)) (if (= w 7) 1 0)))
+  (dc-write32 #xA05F6810 #x0C050000)    ; SB_SDSTAW
+  (dc-write32 #xA05F6814 #x0C050000)    ; SB_SDBAAW
+  (dc-write32 #xA05F6818 0)             ; SB_SDWLT = 0 (16-bit links)
+  (dc-write32 #xA05F681C 0)             ; SB_SDLAS = 0
+  (dc-write32 #xA05F6820 1)             ; SB_SDST = 1
+  (check "sort-dma 16-bit wrote 8 words" (- *ta-writes* before-ta) 8)
+  (check "sort-dma ist set" (logand *sb-istnrm* +ist-sort-dma+) +ist-sort-dma+))
+
+;; 24. Holly PVR-DMA & G2-DMA disabled-channel guard and non-recursive PDTSEL/PDTNRM
+(dc-write32 #xA05F6900 #xFFFFFFFF)
+(dc-write32 #xA05F7C00 #x00004000)      ; SB_PDSTAP
+(dc-write32 #xA05F7C04 #x0C020000)      ; SB_PDSTAR
+(dc-write32 #xA05F7C08 64)             ; SB_PDLEN
+(dc-write32 #xA05F7C14 0)              ; SB_PDEN = 0 (disabled)
+(dc-write32 #xA05F7C18 1)              ; SB_PDST = 1 -> must NOT advance or raise IRQ
+(check "pvr-dma en=0 keeps pdstar" (dc-read32 #xA05F7C04) #x0C020000)
+(check "pvr-dma en=0 no irq" (logand *sb-istnrm* +ist-pvr-dma+) 0)
+;; Interrupt-triggered PVR-DMA with bit 11 in SB_PDTNRM must clear SB_PDEN and not recurse
+(dc-write32 #xA05F6940 +ist-pvr-dma+)   ; SB_PDTNRM includes +ist-pvr-dma+
+(dc-write32 #xA05F7C10 1)              ; SB_PDTSEL = 1
+(dc-write32 #xA05F7C14 1)              ; SB_PDEN = 1
+(holly-raise-nrm +ist-pvr-dma+)
+(check "pvr-dma pdtsel cleared pden" (dc-read32 #xA05F7C14) 0)
+(check "pvr-dma pdtsel ran once" (dc-read32 #xA05F7C04) #x0C020040)
+(dc-write32 #xA05F7C10 0)
+(dc-write32 #xA05F6940 0)
+
+;; G2 DMA Ch0 disabled (SB_ADEN = 0) must not advance registers or raise IRQ
+(dc-write32 #xA05F6900 #xFFFFFFFF)
+(dc-write32 #xA05F7800 #x00800100)      ; SB_ADSTAG
+(dc-write32 #xA05F7804 #x0C020000)      ; SB_ADSTAR
+(dc-write32 #xA05F7808 32)             ; SB_ADLEN
+(dc-write32 #xA05F7814 0)              ; SB_ADEN = 0
+(dc-write32 #xA05F7818 1)              ; SB_ADST = 1
+(check "g2-dma en=0 keeps adstar" (dc-read32 #xA05F7804) #x0C020000)
+(check "g2-dma en=0 no irq" (logand *sb-istnrm* +ist-spu-dma+) 0)
+
+;; 25. PVR2 SPG_HBLANK_INT line_comp_val in bits [9:0] and TA_ALLOC_CTRL OPB_MODE polarity (bit 20 = 0 grows up)
+(dc-write32 #xA05F6900 #xFFFFFFFF)
+(dc-write32 #xA05F80C8 5)              ; mode 0 (line match), line_comp_val = 5
+(setq *pvr-line* 4)
+(pvr-spg-event)
+(check "spg hbi no fire on line 4" (logand *sb-istnrm* +ist-hblank-in+) 0)
+(pvr-spg-event)                        ; line 5 matches
+(check "spg hbi fires on line 5" (logand *sb-istnrm* +ist-hblank-in+) +ist-hblank-in+)
+
+(dc-write32 #xA05F6908 #xFFFFFFFF)      ; clear SB_ISTERR
+(dc-write32 #xA05F8124 #x00100000)      ; TA_OL_BASE
+(dc-write32 #xA05F812C #x00180000)      ; TA_OL_LIMIT (> base: upward default)
+(dc-write32 #xA05F8164 #x00100000)      ; TA_NEXT_OPB_INIT
+(dc-write32 #xA05F8140 #x00000001)      ; TA_ALLOC_CTRL: OPB_MODE=0 (grow up), Opaque 32B
+(dc-write32 #xA05F8144 1)              ; TA_LIST_INIT
+(ta-close-list-opb 0)
+(check "ta opb_mode=0 grew up" *ta-next-opb* #x00100020)
+(check "ta opb_mode=0 no limit err" (logand *sb-isterr* +ist-err-opb-limit+) 0)
+
+;; 26. PVR2 RGB888 3-byte writes (no 4th-byte clobber) & 16-bit FB unpack
+(let ((off #x00300000))
+  (mem-write 8 (+ +vram+ (vram-off-32 (+ off 3))) #x5A)
+  (pvr-write-fb24 off #x123456)
+  (check "pvr fb24 readback" (pvr-read-fb24 off) #x123456)
+  (check "pvr fb24 preserves byte 3" (mem-read 8 (+ +vram+ (vram-off-32 (+ off 3)))) #x5A)
+  (check "pvr unpack 0555" (pvr-unpack-fb16 (wrap 16 (pvr-pack-fb16 #xF80000 0)) 0) #xFF0000)
+  (check "pvr unpack 4444" (pvr-unpack-fb16 (wrap 16 (pvr-pack-fb16 #x00FF00 2)) 2) #x00FF00))
+
+;; 27. GD-ROM IDENTIFY PACKET (0xA1) word 0 little-endian = 0x8580
+(dc-write32 #xA05F709C #xA1)
+(check "gdrom identify word 0" (dc-read16 #xA05F7080) #x8580)
+
+;; 28. AICA arm-rst 8-bit write preserves *aica-vreg* bits [9:8]
+(dc-write32 #xA0702C00 #x00000301)      ; VREG=3 (Composite), ARMRST=1
+(dc-write8  #xA0702C00 #x00)            ; 8-bit write releases ARM reset without clobbering VREG
+(check "aica vreg preserved on 8-bit arm-rst" (logand (dc-read32 #xA0702C00) #x301) #x300)
+
+;; 29. Flash ROM JEDEC autoselect (MX29LV002T: mfr 0xC2, dev 0xB0) & vram-32 sub-word peek
+(flash-reset)
+(dc-write8 #xA0205555 #xAA)
+(dc-write8 #xA0202AAA #x55)
+(dc-write8 #xA0205555 #x90)
+(check "flash mfr C2" (dc-read8 #xA0200000) #xC2)
+(check "flash dev B0" (dc-read8 #xA0200001) #xB0)
+(dc-write8 #xA0200000 #xF0)
+(dc-write32 #xA5003000 #xDDCCBBAA)
+(check "vram-32 peek8" (dc-peek8 #xA5003001) #xBB)
+(check "vram-32 peek16" (dc-peek16 #xA5003002) #xDDCC)
+
 (format t "dreamcast_dev: ~D failures~%" *fails*)

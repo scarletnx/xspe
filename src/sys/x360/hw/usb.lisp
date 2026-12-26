@@ -84,10 +84,15 @@
 
 (defun usb-ohci-wr (hc idx irq-line off bytes v)
   (declare (type dev.usb.ohci:ohci hc) (type u32 idx irq-line bytes) (type u64 off v))
-  (let* ((o (wrap 32 (logand off #xFFC)))
-         (le-v (if (= bytes 4) (bswap 32 (wrap 32 v)) (wrap 32 v))))
-    (declare (type u32 o le-v))
-    (dev.usb.ohci:ohci-write hc o le-v #xFFFFFFFF)
+  (let* ((o (wrap 32 (logand off #xFFF)))
+         (reg (logand o #xFFC))
+         (le-v (mmio-le32-w1c o bytes v))
+         (mask (case bytes
+                 (4 #xFFFFFFFF)
+                 (2 (ash #xFFFF (* 8 (logand o 2))))
+                 (t (ash #xFF   (* 8 (logand o 3)))))))
+    (declare (type u32 o reg le-v mask))
+    (dev.usb.ohci:ohci-write hc reg le-v mask)
     (usb-sync-line idx (dev.usb.ohci:ohci-line hc) irq-line))
   nil)
 
@@ -103,10 +108,15 @@
 
 (defun usb-ehci-wr (hc idx irq-line off bytes v)
   (declare (type dev.usb.ehci:ehci hc) (type u32 idx irq-line bytes) (type u64 off v))
-  (let* ((o (wrap 32 (logand off #xFFC)))
-         (le-v (if (= bytes 4) (bswap 32 (wrap 32 v)) (wrap 32 v))))
-    (declare (type u32 o le-v))
-    (dev.usb.ehci:ehci-write hc o le-v #xFFFFFFFF)
+  (let* ((o (wrap 32 (logand off #xFFF)))
+         (reg (logand o #xFFC))
+         (le-v (mmio-le32-w1c o bytes v))
+         (mask (case bytes
+                 (4 #xFFFFFFFF)
+                 (2 (ash #xFFFF (* 8 (logand o 2))))
+                 (t (ash #xFF   (* 8 (logand o 3)))))))
+    (declare (type u32 o reg le-v mask))
+    (dev.usb.ehci:ehci-write hc reg le-v mask)
     (usb-sync-line idx (dev.usb.ehci:ehci-line hc) irq-line))
   nil)
 

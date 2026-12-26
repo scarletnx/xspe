@@ -32,7 +32,7 @@
          (type (simple-array u64 (12)) *efuses*)
          (type (simple-array u64 (512)) *biu-regs*)
          (type u64 *rng-state* *post-count*)
-         (type u32 *rom-loaded* *post-code* *tb-enabled*))
+         (type u32 *rom-loaded* *post-code* *soc-tb-enabled*))
 (defparameter *rom*        (make-array 32768 :element-type 'u8 :initial-element 0))
 (defparameter *sram*       (make-array 65536 :element-type 'u8 :initial-element 0))
 (defparameter *efuses*     (make-array 12 :element-type 'u64 :initial-element 0))
@@ -41,7 +41,7 @@
 (defparameter *rom-loaded* 0)
 (defparameter *post-code*  0)
 (defparameter *post-count* 0)
-(defparameter *tb-enabled* 1)
+(defparameter *soc-tb-enabled* 1)
 
 (defun sec-init-default-fuses ()
   "Populate default retail/test eFuse lines consistent with the active X360HW revision."
@@ -75,7 +75,7 @@
   (setq *rng-state* #x58454E4F4E333630
         *post-code* 0
         *post-count* 0
-        *tb-enabled* 1)
+        *soc-tb-enabled* 1)
   nil)
 
 ;;; ---- 1BL Boot ROM and Secure SRAM byte-array accessors (big-endian) -----------------------
@@ -205,7 +205,7 @@
   (let* ((o (wrap 32 (logand off #xFFFF)))
          (w (cond
               ((= (logand o #xFFF8) #x1010) (ash (wrap 64 *post-code*) 56))
-              ((= (logand o #xFFF8) #x11A0) (wrap 64 *tb-enabled*))
+              ((= (logand o #xFFF8) #x11A0) (wrap 64 *soc-tb-enabled*))
               ((< o #x1000) (aref *biu-regs* (ash o -3)))
               (t 0))))
     (declare (type u32 o) (type u64 w))
@@ -227,9 +227,13 @@
                *post-count* (wrap 64 (+ *post-count* 1)))
          (say 1 "x360: POST " (hex code 2) " (pc " (hex *pc-now* 16) ")")))
       ((= (logand o #xFFF8) #x11A0)
-       (setq *tb-enabled* (wrap 32 (logand v 1))))
+       (let ((nv (mmio-be64-merge (wrap 64 *soc-tb-enabled*) o bytes v)))
+         (declare (type u64 nv))
+         (setq *soc-tb-enabled* (wrap 32 (logand nv 1)))))
       ((< o #x1000)
-       (setf (aref *biu-regs* (ash o -3)) (wrap 64 v)))))
+       (let ((idx (ash o -3)))
+         (declare (type u32 idx))
+         (setf (aref *biu-regs* idx) (mmio-be64-merge (aref *biu-regs* idx) o bytes v))))))
   nil)
 
 (defun say-sec ()
