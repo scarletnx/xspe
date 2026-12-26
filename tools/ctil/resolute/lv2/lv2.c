@@ -974,6 +974,12 @@ static struct sched_worker sched_workers[LV2_SCHED_WORKERS];
 static __thread uint32_t sched_self_1;
 static __thread struct sched_worker *sched_worker_mine;
 
+#if !defined(CTIL_ONE_THREAD) && defined(CTIL_HAVE_HOST_VAR_SCHED_HELD)
+/* cmake/lv2plat.cmake defines CTIL_TLS= so ctil_tls stays outside liblv2's 256 KiB PT_TLS pool, which would make
+ * any lowered define-tls variable (such as *host-sched-held*) shared across PPU threads. */
+#error "lv2.c defines CTIL_TLS empty; CTIL_HAVE_HOST_VAR_SCHED_HELD would make *host-sched-held* shared across PPU threads"
+#endif
+
 #ifdef CTIL_HAVE_HOST_VAR_SCHED_HELD
 #define sched_held CTIL_N(sched_held)
 #else
