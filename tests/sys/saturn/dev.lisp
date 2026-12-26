@@ -37,9 +37,84 @@
   (sat-write8 #x2010001F #x03)          ; SSHOFF
   (chk "ssh2-off" *ssh2-on* 0)
   (setq *smpc-pad1* #xBEEF)
+  ;; Hardware SMPC INTBACK: Phase A status report -> CONTINUE -> Phase B peripheral stream
+  (sat-write8 #x20100001 #x01)          ; IREG0: status request
+  (sat-write8 #x20100003 #x08)          ; IREG1: PEN=1, 15-byte mode
+  (sat-write8 #x20100005 #xF0)          ; IREG2: F0h
   (sat-write8 #x2010001F #x10)          ; INTBACK
-  (chk "smpc-pad-hi" (sat-read8 #x20100035) #xBE) ; OREG10
-  (chk "smpc-pad-lo" (sat-read8 #x20100037) #xEF) ; OREG11
+  (chk "smpc-stat-sr"   (sat-read8 #x20100061) #x6F) ; PDL=1, NPE=1, P1/P2=3
+  (chk "smpc-area"      (sat-read8 #x20100033) #x04) ; OREG9: NA area code
+  (sat-write8 #x20100001 #x80)          ; IREG0: CONTINUE (bit 7 toggle)
+  (chk "smpc-per-sr"    (sat-read8 #x20100061) #xC0) ; bit7=1 (periph), PDL=1, NPE=0
+  (chk "smpc-port1-hdr" (sat-read8 #x20100021) #xF1) ; OREG0: direct, 1 conn
+  (chk "smpc-pad-id"    (sat-read8 #x20100023) #x02) ; OREG1: Standard Pad (02h)
+  (chk "smpc-pad-hi"    (sat-read8 #x20100025) #xBE) ; OREG2
+  (chk "smpc-pad-lo"    (sat-read8 #x20100027) #xEF) ; OREG3
+  (chk "smpc-port2-hdr" (sat-read8 #x20100029) #xF0) ; OREG4: unconnected
+
+  ;; 3b. CD Block (CS2 at 25890000h / 25818000h) + SCU A-Bus Ext0 IRQ
+  (sat-write16 #x25890008 #xFFFE)       ; clear CMOK (w0c)
+  (sat-write16 #x2589000C #x0001)       ; HIRQMASK = CMOK
+  (sat-write16 #x25890018 #x5000)       ; CR1: 50h Get Buffer Size
+  (sat-write16 #x2589001C 0)
+  (sat-write16 #x25890020 0)
+  (sat-write16 #x25890024 0)            ; CR4 write dispatches command
+  (chk "cdb-free-blks"  (sat-read16 #x2589001C) 200)
+  (chk "cdb-max-flts"   (sat-read16 #x25890020) #x1800)
+  (chk "cdb-max-blks"   (sat-read16 #x25890024) 200)
+  (chk "cdb-abus-ist"   (logand (sat-read32 #x25FE00A4) #x00010000) #x00010000)
+  (sat-write16 #x2589000C 0)            ; mask HIRQMASK
+  (sat-write32 #x25FE00A8 1)            ; SCU AIACK clears A-Bus IST
+  (chk "cdb-aiack-clr"  (logand (sat-read32 #x25FE00A4) #x00010000) 0)
+  ;; Put Sector Data (64h) -> DTR write -> Get & Delete (63h) -> 32-bit DTR read at 25818000h
+  (sat-write16 #x25890018 #x6400)       ; Put Sector Data: part 0, 1 sector
+  (sat-write16 #x2589001C 0)
+  (sat-write16 #x25890020 #x0000)
+  (sat-write16 #x25890024 1)
+  (sat-write32 #x25818000 #x12345678)
+  (sat-write16 #x25890018 #x0600)       ; End Data Transfer
+  (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
+  (sat-write16 #x25890018 #x5100)       ; Get Sector Number (part 0)
+  (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
+  (chk "cdb-part0-cnt"  (sat-read16 #x25890024) 1)
+  (sat-write16 #x25890018 #x6300)       ; Get Then Delete Sector Data (part 0, off 0, cnt 1)
+  (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 1)
+  (chk "cdb-dtr-r32"    (sat-read32 #x25818000) #x12345678)
+  (sat-write16 #x25890018 #x0600)       ; End Data Transfer -> deletes sector
+  (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
+  (sat-write16 #x25890018 #x5100)       ; Get Sector Number -> 0
+  (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
+  (chk "cdb-part0-del"  (sat-read16 #x25890024) 0)
+
+  ;; 3c. Saturn BIOS HLE Work RAM table (06000300h..06000358h), Slave SSHON via vec 94h, BCR1 and FRT ICI
+  (chk "bios-setuint-ptr" (sat-read32 #x06000300) #x00000814)
+  (chk "bios-setsint-ptr" (sat-read32 #x06000310) #x0000081C)
+  (chk "bios-chgsysck-ptr" (sat-read32 #x06000320) #x00000824)
+  (chk "bios-getscuim"    (sat-read32 #x06000348) #x0000BFFF)
+  (chk "bios-bupinit-ptr" (sat-read32 #x06000358) #x00000838)
+  (chk "bios-2rdy"        (sat-read32 #x06000240) #x32524459)
+  (chk "bcr1-master"      (sat-read32 #xFFFFFFE0) 0)
+  (setq *active-sh2* 1)
+  (chk "bcr1-slave"       (sat-read32 #xFFFFFFE0) #x8000)
+  (setq *active-sh2* 0)
+  ;; Install Slave entry via SYS_SETSINT(0x94, #x06006800) and trigger SSHON -> HLE Boot ROM Slave handoff
+  (setf (aref (sh-r *msh2*) 4) #x94
+        (aref (sh-r *msh2*) 5) #x06006800)
+  (saturn-bios-call +bios-fn-setsint+)
+  (chk "bios-slave-vec94" (sat-read32 #x06000250) #x06006800)
+  (sat-write8 #x2010001F #x02)          ; SSHON
+  (chk "ssh2-hle-pc"      (sh-pc *ssh2*) #x06006800)
+  (chk "ssh2-hle-vbr"     (sh-vbr *ssh2*) #x06000400)
+  (chk "ssh2-hle-sr"      (sh-sr *ssh2*) 0)
+  (chk "ssh2-hle-2rds"    (sat-read32 #x06000244) #x32524453)
+  (sat-write16 #x21000000 #x5678)       ; MINIT -> Slave FRT ICI (level 15, vec 64h)
+  (chk "ssh2-frt-irq"     (sh-irq *ssh2*) 15)
+  (chk "ssh2-frt-ivec"    (sh-ivec *ssh2*) #x64)
+  (setq *active-sh2* 1)
+  (sat-write8 #xFFFFFE11 #x00)          ; clear FTCSR.ICF -> clears Slave FRT IRQ
+  (setq *active-sh2* 0)
+  (chk "ssh2-frt-clr"     (sh-irq *ssh2*) 0)
+  (sat-write8 #x2010001F #x03)          ; SSHOFF
 
   ;; 4. SCU DMA Channel 0 synchronous transfer + SCU VER
   (chk "scu-ver" (sat-read32 #x25FE00C8) 4)

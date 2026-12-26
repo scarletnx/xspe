@@ -190,14 +190,94 @@ def write_elf(path, code):
         f.write(code)
 
 
+def make_mode1_sector(fad, payload):
+    """Wrap up to 2048 user bytes in a 2352-byte CD-ROM Mode 1 sector."""
+    sec = bytearray(2352)
+    sec[0:12] = b"\x00" + b"\xff" * 10 + b"\x00"
+    m = fad // (60 * 75)
+    s = (fad // 75) % 60
+    f = fad % 75
+    sec[12] = ((m // 10) << 4) | (m % 10)
+    sec[13] = ((s // 10) << 4) | (s % 10)
+    sec[14] = ((f // 10) << 4) | (f % 10)
+    sec[15] = 1
+    sec[16:16 + len(payload)] = payload
+    return bytes(sec)
+
+
+def make_iso_dir_rec(lba, size, flags, name):
+    nlen = len(name)
+    rlen = 33 + nlen + (0 if (nlen & 1) else 1)
+    rec = bytearray(rlen)
+    rec[0] = rlen
+    struct.pack_into("<I", rec, 2, lba)
+    struct.pack_into(">I", rec, 6, lba)
+    struct.pack_into("<I", rec, 10, size)
+    struct.pack_into(">I", rec, 14, size)
+    rec[25] = flags
+    rec[28:32] = b"\x01\x00\x00\x01"
+    rec[32] = nlen
+    rec[33:33 + nlen] = name
+    return bytes(rec)
+
+
+def write_saturn_disc(cue_path, code):
+    """Write a synthetic Mode 1 Saturn .cue + .bin with IP.BIN, ISO 9660 PVD, root dir, and 1st Read File."""
+    bin_path = os.path.splitext(cue_path)[0] + "_disc.bin"
+    bin_name = os.path.basename(bin_path)
+    total_secs = 24
+    sectors = [bytearray(2048) for _ in range(total_secs)]
+    # Sector 0 (FAD 150): IP.BIN header
+    ip = sectors[0]
+    ip[0:16] = b"SEGA SEGASATURN "
+    ip[16:32] = b"SEGA ENTERPRISES"
+    ip[0x40:0x4A] = b"U         "
+    struct.pack_into(">I", ip, 0xE0, 0x1000)      # IP size
+    struct.pack_into(">I", ip, 0xE8, 0x06002000)  # Master SP
+    struct.pack_into(">I", ip, 0xEC, 0x06001000)  # Slave SP
+    struct.pack_into(">I", ip, 0xF0, 0x06004000)  # 1st Read File load address
+    # Sector 16 (FAD 166): ISO 9660 Primary Volume Descriptor
+    pvd = sectors[16]
+    pvd[0] = 1
+    pvd[1:6] = b"CD001"
+    pvd[6] = 1
+    struct.pack_into("<I", pvd, 80, total_secs)
+    struct.pack_into(">I", pvd, 84, total_secs)
+    struct.pack_into("<H", pvd, 128, 2048)
+    struct.pack_into(">H", pvd, 130, 2048)
+    root_rec = make_iso_dir_rec(18, 2048, 2, b"\x00")
+    pvd[156:156 + len(root_rec)] = root_rec
+    # Sector 18 (FAD 168): Root directory with '.', '..', and 1st Read File at LBA 20
+    rdir = sectors[18]
+    r0 = make_iso_dir_rec(18, 2048, 2, b"\x00")
+    r1 = make_iso_dir_rec(18, 2048, 2, b"\x01")
+    r2 = make_iso_dir_rec(20, len(code), 0, b"0TEST.BIN;1")
+    rdir[0:len(r0)] = r0
+    rdir[len(r0):len(r0) + len(r1)] = r1
+    rdir[len(r0) + len(r1):len(r0) + len(r1) + len(r2)] = r2
+    # Sector 20+ (FAD 170+): 1st Read File
+    for i in range(0, len(code), 2048):
+        chunk = code[i:i + 2048]
+        sectors[20 + i // 2048][0:len(chunk)] = chunk
+    with open(bin_path, "wb") as f:
+        for lba, payload in enumerate(sectors):
+            f.write(make_mode1_sector(150 + lba, payload))
+    with open(cue_path, "w", encoding="ascii") as f:
+        f.write(f'FILE "{bin_name}" BINARY\n')
+        f.write("  TRACK 01 MODE1/2352\n")
+        f.write("    INDEX 01 00:00:00\n")
+
+
 def main():
-    if len(sys.argv) != 3:
-        sys.exit("usage: mksaturn.py OUT.bin OUT.elf")
+    if len(sys.argv) not in (3, 4):
+        sys.exit("usage: mksaturn.py OUT.bin OUT.elf [OUT.cue]")
     os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
     code = build_saturn_prog()
     with open(sys.argv[1], "wb") as f:
         f.write(code)
     write_elf(sys.argv[2], code)
+    if len(sys.argv) == 4:
+        write_saturn_disc(sys.argv[3], code)
 
 
 if __name__ == "__main__":

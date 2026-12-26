@@ -23,6 +23,7 @@
 (defconstant +wramh-size+ #x00100000)
 (defconstant +cache-ram0+ #x07000000)   ; 4 KiB Master SH-2 cache-as-RAM
 (defconstant +cache-ram1+ #x07001000)   ; 4 KiB Slave SH-2 cache-as-RAM
+(defconstant +cdb-buf+    #x07010000)   ; 512 KiB CD Block 200-sector buffer + transfer staging
 (defconstant +stage-base+ #x08000000)   ; Loader staging buffer
 
 ;; Dual SH-2 processors

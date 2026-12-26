@@ -6,7 +6,8 @@
 (declaim (type u64 *sat-unmapped*)
          (type (simple-array (unsigned-byte 32) (2)) *div-dvsr* *div-dvcr* *div-dvdnth* *div-dvdntl*)
          (type (simple-array (unsigned-byte 8) (2)) *frt-tier* *frt-ftcsr* *frt-tcr* *frt-tocr*)
-         (type (simple-array (unsigned-byte 16) (2)) *frt-icr* *frt-ocra* *frt-ocrb*))
+         (type (simple-array (unsigned-byte 16) (2)) *frt-icr* *frt-ocra* *frt-ocrb*
+               *intc-iprb* *intc-vcra* *intc-vcrb* *intc-vcrc* *intc-vcrd*))
 
 (defparameter *sat-unmapped* 0)
 (defparameter *div-dvsr*   (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -20,6 +21,11 @@
 (defparameter *frt-icr*    (make-array 2 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *frt-ocra*   (make-array 2 :element-type '(unsigned-byte 16) :initial-element #xFFFF))
 (defparameter *frt-ocrb*   (make-array 2 :element-type '(unsigned-byte 16) :initial-element #xFFFF))
+(defparameter *intc-iprb*  (make-array 2 :element-type '(unsigned-byte 16) :initial-element #x0F00))
+(defparameter *intc-vcra*  (make-array 2 :element-type '(unsigned-byte 16) :initial-element #x6061))
+(defparameter *intc-vcrb*  (make-array 2 :element-type '(unsigned-byte 16) :initial-element #x6263))
+(defparameter *intc-vcrc*  (make-array 2 :element-type '(unsigned-byte 16) :initial-element #x6465))
+(defparameter *intc-vcrd*  (make-array 2 :element-type '(unsigned-byte 16) :initial-element #x6600))
 
 (defun bus-reset ()
   (setq *sat-unmapped* 0)
@@ -28,7 +34,30 @@
           (aref *div-dvdnth* i) 0 (aref *div-dvdntl* i) 0
           (aref *frt-tier* i) 0 (aref *frt-ftcsr* i) 0
           (aref *frt-tcr* i) 0 (aref *frt-tocr* i) 0
-          (aref *frt-icr* i) 0 (aref *frt-ocra* i) #xFFFF (aref *frt-ocrb* i) #xFFFF))
+          (aref *frt-icr* i) 0 (aref *frt-ocra* i) #xFFFF (aref *frt-ocrb* i) #xFFFF
+          (aref *intc-iprb* i) #x0F00 (aref *intc-vcra* i) #x6061
+          (aref *intc-vcrb* i) #x6263 (aref *intc-vcrc* i) #x6465
+          (aref *intc-vcrd* i) #x6600))
+  nil)
+
+(defun sat-frt-irq-level (c)
+  (declare (type u8 c))
+  (if (and (logbitp 7 (aref *frt-ftcsr* c))
+           (logbitp 7 (aref *frt-tier* c)))
+      (ldb (byte 4 8) (aref *intc-iprb* c))
+      0))
+
+(defun sat-frt-irq-vec (c)
+  (declare (type u8 c))
+  (ldb (byte 7 8) (aref *intc-vcrc* c)))
+
+(defun sat-update-frt-irq (c)
+  "Reflect FRT input-capture interrupt (MINIT/SINIT -> FTCSR.ICF & TIER.ICIE) onto SH-2 core C."
+  (declare (type u8 c))
+  (if (= c 1)
+      (setf (sh-irq *ssh2*) (sat-frt-irq-level 1)
+            (sh-ivec *ssh2*) (sat-frt-irq-vec 1))
+      (scu-update-irq))
   nil)
 
 (defun sh7604-div32 (c dvdnt)
@@ -68,8 +97,9 @@
 
 ;; the free-running timer, bytes: FRC counts with the clock, ICR is what the other SH-2's doorbell latched
 (defdevice frt :size #x10 :width 8)
-(defdevreg frt tier  #x0 :place (aref *frt-tier* *active-sh2*))
-(defdevreg frt ftcsr #x1 :place (aref *frt-ftcsr* *active-sh2*) :fields ((flags 0 8 :w0c)))
+(defdevreg frt tier  #x0 :place (aref *frt-tier* *active-sh2*) :write ((sat-update-frt-irq *active-sh2*)))
+(defdevreg frt ftcsr #x1 :place (aref *frt-ftcsr* *active-sh2*) :fields ((flags 0 8 :w0c))
+  :write ((sat-update-frt-irq *active-sh2*)))
 (defdevreg frt frc-h #x2 :access :ro :moves t :read (ldb (byte 8 11) *now*))
 (defdevreg frt frc-l #x3 :access :ro :moves t :read (ldb (byte 8 3) *now*))
 (defdevreg frt tcr   #x6 :place (aref *frt-tcr* *active-sh2*))
@@ -77,6 +107,15 @@
 (defdevreg frt icr-h #x8 :access :ro :read (ldb (byte 8 8) (aref *frt-icr* *active-sh2*)))
 (defdevreg frt icr-l #x9 :access :ro :read (ldb (byte 8 0) (aref *frt-icr* *active-sh2*)))
 (define-device-access frt)
+
+;; SH7604 on-chip INTC (FFFFFE60h..FFFFFE6Fh): IPRB (FRT priority) and VCRA..VCRD (FRT ICI vector)
+(defdevice shintc :size #x10 :width 16)
+(defdevreg shintc iprb #x0 :place (aref *intc-iprb* *active-sh2*) :write ((sat-update-frt-irq *active-sh2*)))
+(defdevreg shintc vcra #x2 :place (aref *intc-vcra* *active-sh2*))
+(defdevreg shintc vcrb #x4 :place (aref *intc-vcrb* *active-sh2*))
+(defdevreg shintc vcrc #x6 :place (aref *intc-vcrc* *active-sh2*) :write ((sat-update-frt-irq *active-sh2*)))
+(defdevreg shintc vcrd #x8 :place (aref *intc-vcrd* *active-sh2*))
+(define-device-access shintc :read shintc-read16 :write shintc-write16)
 
 ;; the division unit, words: a write of the dividend divides, by 32 bits at 04h and by 64 at 14h
 (defdevice divu :size #x20)
@@ -94,10 +133,11 @@
   0)
 
 (defun sat-doorbell (c v)
-  "a write latches SH-2 C's FRT input capture flag (FTCSR bit 7)"
+  "a write latches SH-2 C's FRT input capture flag (FTCSR bit 7) and updates its FRT ICI IRQ"
   (declare (type u8 c) (type u32 v))
   (setf (aref *frt-ftcsr* c) (logior (aref *frt-ftcsr* c) #x80)
         (aref *frt-icr* c) (ldb (byte 16 0) v))
+  (sat-update-frt-irq c)
   nil)
 
 ;;; ---- the map --------------------------------------------------------------------------------
@@ -117,7 +157,10 @@
   (scsp-ram  (:decode #xC7F80000 #x05A00000) :ram +scsp-ram+ :mirror #x80000)
   (backup    (:decode #xC7FF0000 #x00180000) :ram +bup-ram+ :mirror #x10000)
   (divu   #xFFFFFF00 #x20 :sizes (32) :read (divu-read off) :write (divu-write off v))
+  (bcr1-m #xFFFFFFE0 #x04 :sizes (32) :read 0 :write :ignored :when (= *active-sh2* 0))
+  (bcr1-s #xFFFFFFE0 #x04 :sizes (32) :read #x8000 :write :ignored)
   (frt    #xFFFFFE10 #x10 :sizes (8 16) :width 8 :read (frt-read off) :write (frt-write off v))
+  (shintc #xFFFFFE60 #x10 :sizes (16) :width 16 :read (shintc-read16 off) :write (shintc-write16 off v))
   (onchip #xFFFFFE00 #x200 :read 0 :write :ignored)
   ;; a size that a chip does not take goes on to the default: it counts as unmapped and reads 0
   (scu    (:decode #xC7FFFF00 #x05FE0000) :read (scu-read32 off) :width 32 :part :read :mirror #x100)
@@ -130,8 +173,8 @@
   (minit  (:decode #xC7800000 #x01000000) :sizes (16 32) :write (sat-doorbell 1 v))
   (sinit  (:decode #xC7800000 #x01800000) :sizes (16 32) :write (sat-doorbell 0 v))
   (sound  (:decode #xC7FFF000 #x05B00000) :read 0 :write :ignored)
-  (cd     (:decode #xC7F80000 #x05800000) :read 0 :write :ignored)
-  (cd-end (:decode #xC7FF0000 #x05880000) :read 0 :write :ignored))
+  (cd     (:decode #xC7F00000 #x05800000) :width 16 :sizes (16 32)
+          :read (cdb-read16 off) :write (cdb-write16 off v)))
 
 (defun sat-peek32 (pa)
   "the monitor's read; it is SAT-READ32, with what that does to a device and to *SAT-UNMAPPED*"

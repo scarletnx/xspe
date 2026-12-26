@@ -16,25 +16,33 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
   512 KiB VDP2 VRAM + 4 KiB CRAM (`05E00000h` / `05F00000h`), and cache-through mirrors via
   SH-2 address masking.
 - **SCU & SMPC (`scu.lisp`, `model/`):** 3-channel synchronous direct- and indirect-mode SCU DMA
-  (`05FE0000h`), SCU Timer 0/1 scanline compare IRQs, SCU interrupt controller (`IMS`/`IST` routing
-  VBlank-in `40h`, VBlank-out `41h`, HBlank-in `42h`, Timer0 `43h`, Timer1 `44h`, SMPC `47h`,
-  DMA2/1/0 `49h`/`4Ah`/`4Bh`, and VDP1 `4Dh` to Master SH-2), hardware revision register (`VER=4`),
-  SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `SNDON`, `SNDOFF`, `CDON`, `CDOFF`, `SYSRES`,
-  `CKCHG352`, `CKCHG320`, `INTBACK`, `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
+  (`05FE0000h`), SCU Timer 0/1 scanline compare IRQs, SCU interrupt controller (`IMS`/`IST`/`AIACK`
+  routing VBlank-in `40h`, VBlank-out `41h`, HBlank-in `42h`, Timer0 `43h`, Timer1 `44h`, SMPC `47h`,
+  Pad `48h`, A-Bus Ext0 / CD Block `50h`, DMA2/1/0 `49h`/`4Ah`/`4Bh`, and VDP1 `4Dh` to Master SH-2),
+  hardware revision register (`VER=4`), SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `SNDON`, `SNDOFF`,
+  `CDON`, `CDOFF`, `SYSRES`, `CKCHG352`, `CKCHG320`, `INTBACK` Phase A status + Phase B standard/3D pad
+  peripheral stream with CONTINUE/BREAK, `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
   (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURNHW_MODELS`).
+- **CD Block (`cdblock.lisp`):** Declarative YGR/SH-1 host interface (`05800000h..058FFFFFh`: `DTR`,
+  `HIRQ`, `HIRQMASK`, `CR1..CR4`, `MPEGRGB`), 200-sector buffer pool, 24 filters/partitions, TOC/session/
+  subcode/ISO 9660 file-system commands (`00h..E1h`), 2x playback feed, and SCU A-Bus Ext0 IRQ.
+- **BIOS HLE (`bios.lisp`):** Work RAM vector table (`06000000h..060003FFh`), SH-2 SCU IRQ wrappers
+  (`SYS_SETUINT`/`SYS_GETUINT`), direct SH-2 vectors (`SYS_SETSINT`/`SYS_GETSINT`), clock/IMS/semaphore
+  services (`SYS_CHGSYSCK`, `SYS_TASSEM`/`CLRSEM`, `SYS_SETSCUIM`/`CHGSCUIM`, `SYS_CHGUIPR`), and
+  `BUP_Init` backup RAM jump-table services.
 - **VDP1 & VDP2 (`vdp.lisp`, `present.lisp`, `show.lisp`):** VDP1 command table processor
   (local coordinates, clipping, solid polygons, normal RGB555/paletted sprites, `EDSR` status
   and VDP1 draw-end IRQ) composited over VDP2 back-screen colour and NBG0 bitmap layer (256-col
   CRAM and 15-bit BGR555) with FNV-1a frame hashing. What both draw is `src/isa/satvdp`, as instructions.
-- **Loader (`loader.lisp`):** Raw big-endian SH-2 binaries (default `06004000h`) and big-endian
-  32-bit SuperH `ELF32` (`EM_SH`).
+- **Loader (`loader.lisp`):** Saturn CD disc images (`.cue`/`.bin`, `.chd`, `.iso` via `src/lib/cdisc.lisp`,
+  loading `IP.BIN` to `06002000h` and the ISO 9660 1st Read File), raw big-endian SH-2 binaries
+  (default `06004000h`), big-endian 32-bit SuperH `ELF32` (`EM_SH`), and optional `--bios` Boot ROM.
 
 ## What is not described yet
 
 - M68EC000 sound CPU + SCSP FM/PCM audio synthesis
-- SCU DSP coprocessor and indirect DMA mode
+- SCU DSP coprocessor
 - VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps (`src/isa/satvdp/README.md` has the whole list)
-- CD block SH-1 / disc image mounting
 
 ## Building and testing
 
@@ -50,5 +58,6 @@ Modes: `hle` (`-DXSPE_MODE`).
 <!-- options -->
 | Option | Default | |
 |---|---|---|
+| `--bios PATH` | none | optional 512 KiB Saturn Boot ROM for LLE boot |
 | `--frame-hash N` | 0: never | print a hash of the screen every N frames |
 | `--load ADDR` | 0: 06004000h | load/entry address in decimal for raw binaries |

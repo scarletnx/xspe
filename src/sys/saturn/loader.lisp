@@ -1,4 +1,4 @@
-;;;; loader.lisp - Saturn raw binary, IP.BIN and big-endian SH-2 ELF32 loader.
+;;;; loader.lisp - Saturn disc (.cue/.chd/.iso/raw BIN), IP.BIN, raw binary, ELF32 and Boot ROM loader.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.saturn)
@@ -8,10 +8,12 @@
 (defconstant +default-load+ #x06004000)
 (defconstant +default-sp+   #x060FF000)
 
-(declaim (type u32 *sat-entry* *sat-load-addr* *sat-image-kind*))
+(declaim (type u32 *sat-entry* *sat-load-addr* *sat-sp-m* *sat-sp-s* *sat-image-kind*))
 (defparameter *sat-entry* +default-load+)
 (defparameter *sat-load-addr* +default-load+)
-(defparameter *sat-image-kind* 0)       ; 1: raw binary, 2: ELF32
+(defparameter *sat-sp-m* +default-sp+)
+(defparameter *sat-sp-s* #x060FC000)
+(defparameter *sat-image-kind* 0)       ; 1: raw binary, 2: ELF32, 3: Saturn CD disc
 
 (defun load-elf32 (base size)
   (declare (type u32 base size))
@@ -38,7 +40,7 @@
           (when (> memsz filesz)
             (dotimes (k (- memsz filesz))
               (sat-write8 (wrap 32 (+ vaddr filesz k)) 0))))))
-    (setq *sat-entry* entry *sat-image-kind* 2)
+    (setq *sat-entry* entry *sat-sp-m* +default-sp+ *sat-image-kind* 2)
     fmt-ok))
 
 (defun saturn-load-bytes (base size)
@@ -52,22 +54,149 @@
               (= (mem-read 16 (+ base 18)) +em-sh+))
          (load-elf32 base size))
         (t
-         ;; Raw SH-2 binary (or IP.BIN payload) loaded at *sat-load-addr* (default 06004000h)
+         ;; Raw SH-2 binary loaded at *sat-load-addr* (default 06004000h)
          (let ((dst *sat-load-addr*))
            (declare (type u32 dst))
            (dotimes (i size)
              (sat-write8 (wrap 32 (+ dst i)) (mem-read 8 (+ base i))))
-           (setq *sat-entry* dst *sat-image-kind* 1)
+           (setq *sat-entry* dst *sat-sp-m* +default-sp+ *sat-image-kind* 1)
            fmt-ok))))
+
+(defun saturn-boot-disc ()
+  "Load IP.BIN (06002000h) and the ISO 9660 1st Read File from the mounted Saturn disc [YMIR], [YABAUSE]."
+  (let ((sec +stage-base+))
+    (declare (type u32 sec))
+    ;; Read sector 0 (FAD 150) IP.BIN header
+    (cdisc-read-user 150 sec)
+    (unless (bytes= sec "SEGA SEGASATURN ")
+      (say 0 "saturn: missing SEGA SEGASATURN header in sector 0")
+      (return-from saturn-boot-disc fmt-e-format))
+    ;; Parse IP.BIN header fields (E0h..F7h, big-endian)
+    (let* ((ip-sz-raw (mem-read 32 (+ sec #xE0)))
+           (ip-sz (if (and (>= ip-sz-raw #x1000) (<= ip-sz-raw #x8000)) ip-sz-raw #x1000))
+           (sp-m-raw (mem-read 32 (+ sec #xE8)))
+           (sp-s-raw (mem-read 32 (+ sec #xEC)))
+           (read1-raw (mem-read 32 (+ sec #xF0)))
+           (sp-m (cond ((= sp-m-raw 0) #x06002000)
+                       ((logbitp 31 sp-m-raw) (logior #x06000000 (logand sp-m-raw #xFFFF)))
+                       (t sp-m-raw)))
+           (sp-s (cond ((= sp-s-raw 0) #x06001000)
+                       ((logbitp 31 sp-s-raw) (logior #x06000000 (logand sp-s-raw #xFFFF)))
+                       (t sp-s-raw)))
+           (read1 (if (= read1-raw 0) +default-load+ read1-raw))
+           (ip-secs (floor (+ ip-sz 2047) 2048)))
+      (declare (type u32 ip-sz-raw ip-sz sp-m-raw sp-s-raw read1-raw sp-m sp-s read1 ip-secs))
+      ;; Copy IP.BIN (up to 32 KiB) to 06002000h
+      (dotimes (s ip-secs)
+        (cdisc-read-user (+ 150 s) sec)
+        (let ((take (min 2048 (- ip-sz (* s 2048)))))
+          (declare (type u32 take))
+          (dotimes (k take)
+            (sat-write8 (wrap 32 (+ #x06002000 (* s 2048) k)) (mem-read 8 (+ sec k))))))
+      ;; Copy IP.BIN E0h..FFh to BIOS Work RAM slot 060002A0h..060002BFh ([ERINGS] ip_bin.md)
+      (dotimes (k 32)
+        (sat-write8 (wrap 32 (+ #x060002A0 k)) (sat-read8 (wrap 32 (+ #x060020E0 k)))))
+      ;; Read ISO 9660 PVD at FAD 166 (LBA 16)
+      (cdisc-read-user (+ 150 16) sec)
+      (unless (and (= (mem-read 8 sec) 1) (bytes= (+ sec 1) "CD001"))
+        (say 0 "saturn: missing ISO 9660 PVD at FAD 166")
+        (return-from saturn-boot-disc fmt-e-format))
+      ;; Locate first regular file (file ID 2, after '.' and '..') in root directory
+      (let* ((root-lba (mem-read 32 (+ sec 158) :le))
+             (root-sz (mem-read 32 (+ sec 166) :le))
+             (root-secs (max 1 (min 32 (floor (+ root-sz 2047) 2048))))
+             (found-lba 0)
+             (found-sz 0))
+        (declare (type u32 root-lba root-sz root-secs found-lba found-sz))
+        (dotimes (rs root-secs)
+          (when (= found-lba 0)
+            (cdisc-read-user (+ root-lba 150 rs) sec)
+            (let ((off 0))
+              (declare (type u32 off))
+              (loop while (< off 2048) do
+                (let ((rlen (mem-read 8 (+ sec off))))
+                  (declare (type u8 rlen))
+                  (if (or (= rlen 0) (> (+ off rlen) 2048))
+                      (setq off 2048)
+                      (let ((flags (mem-read 8 (+ sec off 25))))
+                        (declare (type u8 flags))
+                        ;; Skip directories (bit 1 of ISO flags)
+                        (when (= (logand flags 2) 0)
+                          (setq found-lba (mem-read 32 (+ sec off 2) :le)
+                                found-sz (mem-read 32 (+ sec off 10) :le)
+                                off 2048))
+                        (setq off (+ off rlen)))))))))
+        (when (= found-lba 0)
+          (say 0 "saturn: no 1st Read File found in ISO 9660 root directory")
+          (return-from saturn-boot-disc fmt-e-format))
+        ;; Load 1st Read File into guest RAM at READ1
+        (let ((secs (floor (+ found-sz 2047) 2048))
+              (done 0))
+          (declare (type u32 secs done))
+          (dotimes (i secs)
+            (cdisc-read-user (+ found-lba 150 i) sec)
+            (let ((take (min 2048 (- found-sz done))))
+              (declare (type u32 take))
+              (dotimes (k take)
+                (sat-write8 (wrap 32 (+ read1 done k)) (mem-read 8 (+ sec k))))
+              (setq done (+ done take)))))
+        (cdb-disc-inserted)
+        (setq *sat-entry* read1
+              *sat-sp-m* sp-m
+              *sat-sp-s* sp-s
+              *sat-image-kind* 3)
+        (say 1 "saturn: loaded 1st Read File (" (udec found-sz) " bytes) from FAD "
+             (udec (+ found-lba 150)) " to " (hex read1 8))
+        fmt-ok))))
+
+(defun saturn-disc-bin-p (path-arg)
+  "Return 1 if PATH-ARG is a raw 2352-byte Saturn CD image starting with SEGA SEGASATURN."
+  (declare (type u32 path-arg))
+  (let* ((name (stage-alloc 4096))
+         (len (host-arg path-arg name 4000)))
+    (declare (type u32 name) (type s32 len))
+    (when (<= len 0) (return-from saturn-disc-bin-p 0))
+    (let ((h (host-file-open name (wrap 32 len))))
+      (declare (type s32 h))
+      (when (< h 0) (return-from saturn-disc-bin-p 0))
+      (let ((buf +stage-base+))
+        (declare (type u32 buf))
+        (guest-zero buf 48)
+        (host-file-read h 0 buf 48)
+        (host-file-close h)
+        (if (or (bytes= buf "SEGA SEGASATURN ")
+                (bytes= (+ buf 16) "SEGA SEGASATURN "))
+            1 0)))))
+
+(defun saturn-load-bios (path-arg)
+  "Load an optional 512 KiB Saturn Boot ROM from CLI argument PATH-ARG -> 0 or error."
+  (declare (type u32 path-arg))
+  (arg-file-load (size path-arg +bios-base+ #x10000 +bios-size+) "saturn" "the Boot ROM"
+    (progn
+      (setq *bios-loaded* 1)
+      fmt-ok)))
 
 (defun saturn-load-file (path-arg)
   (declare (type u32 path-arg))
-  (arg-file-load (size path-arg +stage-base+ 2 #x00100000) "saturn" "the program"
-    (saturn-load-bytes +stage-base+ size)))
+  (if (or (= (cdisc-arg-p path-arg) 1) (= (saturn-disc-bin-p path-arg) 1))
+      (let ((r (cdisc-open-arg path-arg)))
+        (declare (type s32 r))
+        (if (= r 0) (saturn-boot-disc) r))
+      (arg-file-load (size path-arg +stage-base+ 2 #x00100000) "saturn" "the program"
+        (saturn-load-bytes +stage-base+ size))))
 
 (defun saturn-boot ()
-  "Start Master SH-2 at *sat-entry* with stack at 060FF000h and VBR at 06000000h."
-  (isa.sh::sh2-start *msh2* *sat-entry* +default-sp+)
-  (setf (sh-vbr *msh2*) #x06000000)
+  "Start Master SH-2 at *sat-entry* (or Boot ROM reset vector if --bios was loaded)."
+  (if (= *bios-loaded* 1)
+      (let ((pc (sat-read32 0))
+            (sp (sat-read32 4)))
+        (declare (type u32 pc sp))
+        (isa.sh::sh2-start *msh2* pc sp)
+        (setf (sh-vbr *msh2*) 0))
+      (progn
+        (isa.sh::sh2-start *msh2* *sat-entry* *sat-sp-m*)
+        (isa.sh::sh2-start *ssh2* *sat-entry* *sat-sp-s*)
+        (setf (sh-vbr *msh2*) #x06000000
+              (sh-vbr *ssh2*) #x06000400)))
   (setq *active-sh2* 0 *ssh2-on* 0)
   nil)

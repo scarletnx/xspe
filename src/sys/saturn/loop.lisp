@@ -5,6 +5,7 @@
 
 (defun scanline-event ()
   (setq *scanline* (+ *scanline* 1))
+  (cdb-tick)
   ;; SCU Timer 0 scanline compare & Timer 1 [MAME src/mame/sega/saturn.cpp]
   (when (logbitp 0 *scu-t1md*)
     (when (= *scanline* *scu-t0c*)
@@ -14,6 +15,7 @@
     (when (and (not (logbitp 8 *scu-t1md*)) (< *scanline* +vblank-start+))
       (scu-raise-irq +scu-irq-timer1+)))
   (cond ((= *scanline* +vblank-start+)
+         (smpc-vblank)
          (vdp2-render-frame)
          (setq *frames* (+ *frames* 1)
                *frame-done* 1)
@@ -36,15 +38,17 @@
 
 (defun saturn-reset ()
   (setq *now* 0 *insns* 0 *frames* 0 *scanline* 0 *saturn-stop* 0 *frame-done* 0
-        *active-sh2* 0 *ssh2-on* 0)
+        *active-sh2* 0 *ssh2-on* 0 *bios-loaded* 0)
   (sched-reset)
   (bus-reset)
   (scu-reset)
+  (cdb-reset)
   (vdp-reset)
+  (bios-install-hle)
   (isa.sh::sh2-start *msh2* +default-load+ +default-sp+)
   (isa.sh::sh2-start *ssh2* +default-load+ #x060FC000)
   (setf (sh-vbr *msh2*) #x06000000
-        (sh-vbr *ssh2*) #x06000000)
+        (sh-vbr *ssh2*) #x06000400)
   (sched-in ev-scanline +line-cycles+)
   nil)
 
@@ -52,6 +56,11 @@
   "step Master SH-2 (and Slave SH-2 when enabled), advance the clock, and run due events"
   (declare (type u32 cpi))
   (setq *active-sh2* 0)
+  (when (= *bios-loaded* 0)
+    (let ((pc (sh-pc *msh2*)))
+      (declare (type u32 pc))
+      (when (and (= (logand pc 3) 0) (>= pc +bios-stub-base+) (< pc +bios-stub-end+) (/= pc +bios-empty-rts+))
+        (saturn-bios-call pc))))
   (isa.sh::sh2-step *msh2*)
   (when (>= (sh-stop *msh2*) 2)
     (return-from saturn-step nil))

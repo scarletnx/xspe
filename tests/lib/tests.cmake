@@ -536,6 +536,10 @@ xspe_eval_test(lib_chdcodec ${lib_chdcodec} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_chdcodec lib_chdcodec ${lib_chdcodec})
 # MAME CHD v3/v4/v5 reader (src/lib/chd.lisp) and ISO 9660 over CHD (src/lib/iso.lisp)
 xspe_eval_test(lib_chd ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/chd.lisp)
+# Multi-track optical disc reader (src/lib/cdisc.lisp): CUE/BIN, PREGAP, raw/user/audio sector reads, evaluated and lowered
+set(lib_cdisc ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/cdisc.lisp)
+xspe_eval_test(lib_cdisc ${lib_cdisc} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_cdisc lib_cdisc ${lib_cdisc})
 # the Vorbis decoder and the Ogg demultiplexer (src/lib/vorbis, src/lib/ogg.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/vorbis/tests.cmake)
 # <string.h> as src/lib/libc declares it, on 6-bit characters and 18-bit addresses (libc6bnd.lisp): the declarations

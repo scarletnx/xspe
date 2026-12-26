@@ -1,0 +1,146 @@
+;;;; cdisc.lisp - tests for src/lib/cdisc.lisp: CUE/BIN, GDI, raw BIN, ISO, PREGAP, GD-ROM and sector reads.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :lib)
+
+(declaim (type u32 *cd-fails* *cd-buf* *cd-path*))
+(defparameter *cd-fails* 0)
+(defparameter *cd-buf* 0)
+(defparameter *cd-path* 0)
+
+(defun cd-chk (what got want)
+  (declare (type u64 got want))
+  (unless (= got want)
+    (setq *cd-fails* (+ *cd-fails* 1))
+    (host-write-string "FAIL ") (host-write-string what)
+    (host-write-string ": got ") (host-write-hex got 8)
+    (host-write-string " want ") (host-write-hex want 8)
+    (host-newline))
+  nil)
+
+(defmacro cd-put-str (dst s)
+  (let ((n (length s)))
+    `(progn
+       ,@(loop for i below n collect `(mem-write 8 (+ ,dst ,i) ,(char-code (char s i))))
+       ,n)))
+
+(defmacro cd-write-file (name-str buf len)
+  `(let* ((nlen (cd-put-str *cd-path* ,name-str))
+          (h (host-file-create *cd-path* nlen)))
+     (declare (type u32 nlen) (type s32 h))
+     (when (>= h 0)
+       (host-file-write h 0 ,buf ,len)
+       (host-file-close h))
+     nil))
+
+(defmacro cd-rm-file (name-str)
+  `(let ((nlen (cd-put-str *cd-path* ,name-str)))
+     (declare (type u32 nlen))
+     (host-file-remove *cd-path* nlen)
+     nil))
+
+(define-entry main "main" ()
+  (setq *cd-fails* 0
+        *cd-buf* (stage-alloc 16384)
+        *cd-path* (stage-alloc 512))
+  ;; 1. MSF / FAD / BCD conversions
+  (cd-chk "bcd-59" (cdisc-bcd 59) #x59)
+  (cd-chk "msf-150" (cdisc-msf-to-fad 0 2 0) 150)
+  (cd-chk "fad-min" (cdisc-fad-min 4650) 1)
+  (cd-chk "fad-sec" (cdisc-fad-sec 4650) 2)
+  (cd-chk "fad-frm" (cdisc-fad-frame 4651) 1)
+
+  ;; 2. Build a synthetic 2-track Redump CUE (Track 1 MODE1/2352 x 2 secs, Track 2 AUDIO x 2 secs with INDEX 00/01)
+  (let ((t1 (stage-alloc (* 2 2352)))
+        (t2 (stage-alloc (* 2 2352)))
+        (cue (stage-alloc 1024))
+        (out (stage-alloc 2352)))
+    (declare (type u32 t1 t2 cue out))
+    (guest-zero t1 (* 2 2352))
+    (guest-zero t2 (* 2 2352))
+    ;; Track 1 sector 0 (FAD 150): Mode 1 header + "SAT1" at user offset 16
+    (cdisc-make-raw-header 150 t1 1)
+    (mem-write 32 (+ t1 16) #x53415431)
+    ;; Track 1 sector 1 (FAD 151): Mode 1 header + "SEC2" at user offset 16
+    (cdisc-make-raw-header 151 (+ t1 2352) 1)
+    (mem-write 32 (+ t1 2352 16) #x53454332)
+    ;; Track 2 sector 0 (pregap FAD 152) = 0, sector 1 (INDEX 01 FAD 153) = #xBEEF at byte 0
+    (mem-write 16 (+ t2 2352) #xBEEF :le)
+    (cd-write-file "cdisc-t1.bin" t1 (* 2 2352))
+    (cd-write-file "cdisc-t2.bin" t2 (* 2 2352))
+    (let ((clen (cd-put-str cue
+                  "FILE \"cdisc-t1.bin\" BINARY
+  TRACK 01 MODE1/2352
+    INDEX 01 00:00:00
+FILE \"cdisc-t2.bin\" BINARY
+  TRACK 02 AUDIO
+    INDEX 00 00:00:00
+    INDEX 01 00:00:01
+")))
+      (declare (type u32 clen))
+      (cd-write-file "cdisc-t.cue" cue clen))
+    (let ((nlen (cd-put-str *cd-path* "cdisc-t.cue")))
+      (declare (type u32 nlen))
+      (cd-chk "cue-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+    (cd-chk "cue-tracks" *cdisc-tracks* 2)
+    (cd-chk "cue-end" *cdisc-end* 154)
+    (cd-chk "t1-start" (cdisc-track-start 1) 150)
+    (cd-chk "t1-ctrl" (cdisc-track-ctrl 1) 4)
+    (cd-chk "t2-idx0" (cdisc-track-index0 2) 152)
+    (cd-chk "t2-start" (cdisc-track-start 2) 153)
+    (cd-chk "t2-ctrl" (cdisc-track-ctrl 2) 0)
+    (cd-chk "tr-of-151" (cdisc-track-of 151) 1)
+    (cd-chk "tr-of-152" (cdisc-track-of 152) 2)
+    (cd-chk "tr-of-154" (cdisc-track-of 154) 0)
+    ;; Read user data from Track 1
+    (cd-chk "read-u150" (cdisc-read-user 150 out) 1)
+    (cd-chk "u150-magic" (mem-read 32 out) #x53415431)
+    (cd-chk "read-u151" (cdisc-read-user 151 out) 1)
+    (cd-chk "u151-magic" (mem-read 32 out) #x53454332)
+    ;; Read audio data from Track 2
+    (cd-chk "read-a153" (cdisc-read-audio 153 out) 2)
+    (cd-chk "a153-pcm" (mem-read 16 out :le) #xBEEF)
+    ;; Audio read on data track returns 0 and zeroes output
+    (cd-chk "read-a150-data" (cdisc-read-audio 150 out) 0)
+    (cd-chk "a150-zero" (mem-read 32 out) 0)
+    (cdisc-close)
+
+    ;; 3. Cooked 2048-byte MODE1/2048 CUE synthesizes valid ECMA-130 raw header
+    (let ((iso (stage-alloc 2048)))
+      (declare (type u32 iso))
+      (guest-zero iso 2048)
+      (mem-write 32 iso #x49534F31)
+      (cd-write-file "cdisc-iso.bin" iso 2048)
+      (let ((clen (cd-put-str cue
+                    "FILE \"cdisc-iso.bin\" BINARY
+  TRACK 01 MODE1/2048
+    PREGAP 00:00:02
+    INDEX 01 00:00:00
+")))
+        (declare (type u32 clen))
+        (cd-write-file "cdisc-iso.cue" cue clen))
+      (let ((nlen (cd-put-str *cd-path* "cdisc-iso.cue")))
+        (declare (type u32 nlen))
+        (cd-chk "iso-cue-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+      (cd-chk "iso-idx0" (cdisc-track-index0 1) 150)
+      (cd-chk "iso-start" (cdisc-track-start 1) 152)
+      ;; Silent unbacked PREGAP sector 150 has valid sync/header and zero user data
+      (cd-chk "iso-pregap-raw" (cdisc-read-raw 150 out) 1)
+      (cd-chk "iso-pregap-sync" (mem-read 8 (+ out 1)) #xFF)
+      (cd-chk "iso-pregap-mode" (mem-read 8 (+ out 15)) 1)
+      (cd-chk "iso-pregap-zero" (mem-read 32 (+ out 16)) 0)
+      ;; Backed sector 152 carries user data at +16 in raw read and +0 in user read
+      (cd-chk "iso-raw-152" (cdisc-read-raw 152 out) 1)
+      (cd-chk "iso-raw-frm" (mem-read 8 (+ out 14)) #x02)
+      (cd-chk "iso-raw-data" (mem-read 32 (+ out 16)) #x49534F31)
+      (cd-chk "iso-usr-152" (cdisc-read-user 152 out) 1)
+      (cd-chk "iso-usr-data" (mem-read 32 out) #x49534F31)
+      (cdisc-close)))
+
+  (cd-rm-file "cdisc-t1.bin")
+  (cd-rm-file "cdisc-t2.bin")
+  (cd-rm-file "cdisc-t.cue")
+  (cd-rm-file "cdisc-iso.bin")
+  (cd-rm-file "cdisc-iso.cue")
+  (host-write-string "lib_cdisc: ") (host-write-udec *cd-fails*) (host-write-string " failures") (host-newline)
+  *cd-fails*)

@@ -286,6 +286,14 @@
     #:*iso-file-lba* #:*iso-file-size* #:*iso-file-mtime* #:*iso-file-dir* #:*iso-rec-size* #:*iso-rec-mtime*
     #:iso-read-raw #:iso-read #:iso-next-record #:iso-extents-size #:iso-find-in-dir #:iso-dirent #:iso-lookup
     #:iso-lookup-literal #:iso-attach #:iso-attach-chd #:iso-read-volume #:iso-volume-name-length
+    ;; Multi-track optical disc images (cdisc.lisp)
+    #:+cdisc-max-tracks+ #:+cdisc-raw-sector+ #:+cdisc-user-sector+ #:+cdisc-pregap+
+    #:+cdisc-hd-lba+ #:+cdisc-hd-fad+ #:+cdisc-tr-mode2+ #:+cdisc-tr-mode1+ #:+cdisc-tr-audio+
+    #:*cdisc-open* #:*cdisc-chd* #:*cdisc-tracks* #:*cdisc-hd-start* #:*cdisc-end* #:*cdisc-sd-end*
+    #:cdisc-bcd #:cdisc-fad-min #:cdisc-fad-sec #:cdisc-fad-frame #:cdisc-msf-to-fad
+    #:cdisc-track-start #:cdisc-track-index0 #:cdisc-track-sectors #:cdisc-track-type #:cdisc-track-ctrl
+    #:cdisc-track-of #:cdisc-make-raw-header #:cdisc-close #:cdisc-open-path #:cdisc-open-arg #:cdisc-arg-p
+    #:cdisc-read-raw #:cdisc-read-user #:cdisc-read-audio
     ;; XDVDFS, the Xbox's discs (xdvdfs.lisp)
     #:xdvd-sector #:xdvd-attr-dir #:*xdvd-handle* #:*xdvd-root-lba* #:*xdvd-root-size* #:*xdvd-file-lba*
     #:*xdvd-file-size* #:*xdvd-file-attr* #:*xdvd-name* #:*xdvd-name-len* #:xdvd-attach #:xdvd-find
