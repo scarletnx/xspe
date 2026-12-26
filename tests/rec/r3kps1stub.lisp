@@ -40,7 +40,7 @@
 
 (defun ps1-cpu-step (cpu)
   (declare (type mips cpu))
-  (r3000a-step cpu)
+  (isa.mips::r3000a-step cpu)
   (setq *insns* (+ *insns* 1))
   nil)
 

@@ -4,6 +4,7 @@
  */
 #ifndef XSPE_REC_BENCHPMU_H
 #define XSPE_REC_BENCHPMU_H
+#ifndef __ASSEMBLER__
 
 #define REC_BENCH_PASTE(p, n) p##_##n
 #define REC_BENCH_N(p, n) REC_BENCH_PASTE(p, n)
@@ -20,4 +21,5 @@ void REC_BENCH_N(CTIL_PREFIX, host_bench_pmu_end)(void);
 REC_BENCH_U64 REC_BENCH_N(CTIL_PREFIX, host_bench_pmu_insns)(void);
 REC_BENCH_U64 REC_BENCH_N(CTIL_PREFIX, host_bench_pmu_cycles)(void);
 
+#endif
 #endif

@@ -1,5 +1,6 @@
 /* benchpmu.c - monotonic nanosecond clock and in-process Linux perf_event_open
  * user-space instruction/cycle counters for tests/rec/cpubench.lisp.
+ * On freestanding PS3 LV2 (__STDC_HOSTED__ == 0), uses host_dev_now_ns() (mftb).
  * Falls back cleanly to 0 (printed as n/a) when PMU access is unavailable.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -10,7 +11,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#ifdef _WIN32
+#if defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 0
+#define REC_BENCH_LV2 1
+#elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -19,7 +22,7 @@
 #include <time.h>
 #endif
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(REC_BENCH_LV2)
 #include <linux/perf_event.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
@@ -29,10 +32,14 @@
 #define REC_BENCH_C_PASTE(p, n) p##_##n
 #define REC_BENCH_C_N(p, n) REC_BENCH_C_PASTE(p, n)
 
+#ifdef REC_BENCH_LV2
+uint64_t REC_BENCH_C_N(CTIL_PREFIX, host_dev_now_ns)(void);
+#endif
+
 static uint64_t g_pmu_insns = 0;
 static uint64_t g_pmu_cycles = 0;
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(REC_BENCH_LV2)
 static int g_pmu_init = 0;
 static int g_fd_insns = -1;
 static int g_fd_cycles = -1;
@@ -62,7 +69,9 @@ static void pmu_ensure_open(void)
 
 uint64_t REC_BENCH_C_N(CTIL_PREFIX, host_bench_ns)(void)
 {
-#ifdef _WIN32
+#ifdef REC_BENCH_LV2
+	return REC_BENCH_C_N(CTIL_PREFIX, host_dev_now_ns)();
+#elif defined(_WIN32)
 	static LARGE_INTEGER freq;
 	LARGE_INTEGER now;
 	if (freq.QuadPart == 0)
@@ -87,7 +96,7 @@ void REC_BENCH_C_N(CTIL_PREFIX, host_bench_pmu_begin)(void)
 {
 	g_pmu_insns = 0;
 	g_pmu_cycles = 0;
-#ifdef __linux__
+#if defined(__linux__) && !defined(REC_BENCH_LV2)
 	pmu_ensure_open();
 	if (g_fd_insns >= 0) {
 		(void)ioctl(g_fd_insns, PERF_EVENT_IOC_RESET, 0);
@@ -102,7 +111,7 @@ void REC_BENCH_C_N(CTIL_PREFIX, host_bench_pmu_begin)(void)
 
 void REC_BENCH_C_N(CTIL_PREFIX, host_bench_pmu_end)(void)
 {
-#ifdef __linux__
+#if defined(__linux__) && !defined(REC_BENCH_LV2)
 	uint64_t v = 0;
 	if (g_fd_insns >= 0) {
 		(void)ioctl(g_fd_insns, PERF_EVENT_IOC_DISABLE, 0);

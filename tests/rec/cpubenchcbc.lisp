@@ -43,7 +43,9 @@
   :org #x10000
   :data #x80000
   :smoke-iters 200
-  :warm-iters 100000)
+  :warm-iters 5000000
+  :mem-warm-iters 65536
+  :expect-checksum-p t)
 
 (define-entry main "main" ()
   (if (= (cbcb-run-all 0) 1) 0 1))

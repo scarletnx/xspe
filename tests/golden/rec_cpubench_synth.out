@@ -1,5 +1,8 @@
-a64: alu=11 pc_const=12 mem_copy=5 call_ind=27 vec_fp=11 ok
-cbc: alu=11 pc_const=12 mem_copy=7 call_ind=27 vec_fp=11 ok
-rv64: alu=10 pc_const=11 mem_copy=6 call_ind=26 vec_fp=10 ok
+a64: alu=11 pc_const=12 mem_copy=5 call_ind=27 vec_fp=11 block_hop=13 ok
+cbc: alu=11 pc_const=12 mem_copy=7 call_ind=27 vec_fp=11 block_hop=13 ok
+rv64: alu=10 pc_const=11 mem_copy=6 call_ind=27 vec_fp=10 block_hop=12 ok
+vr4300: alu=12 pc_const=13 mem_copy=8 call_ind=38 vec_fp=12 block_hop=17 ok
+r3000a: alu=12 pc_const=13 mem_copy=8 call_ind=42 vec_fp=0 block_hop=17 ok
+ppu: alu=11 pc_const=12 mem_copy=7 call_ind=32 vec_fp=11 block_hop=13 ok
 rec_cpubench_synth: ok
 [exit 0]

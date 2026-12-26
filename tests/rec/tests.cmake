@@ -10,6 +10,11 @@
 # whole runs are kept for the next run (tests/CMakeLists.txt: the search cache and ctil's run cache).
 math(EXPR xspe_rec_workers "(${XSPE_CTIL_WORKERS} + 1) / 2")
 set(xspe_rec_props PROCESSORS ${xspe_rec_workers})
+set(XSPE_CPUBENCH_CSV "" CACHE FILEPATH "Optional CSV file to append declarative CPU benchmark rows per commit")
+set(rec_cpubench_csv_arg)
+if(XSPE_CPUBENCH_CSV)
+    set(rec_cpubench_csv_arg "-DCSV=${XSPE_CPUBENCH_CSV}")
+endif()
 
 # Parallel sharded xspe_search_fixture setups: splits a slow search into PARTS fixture CTests
 # (<prefix>_0..<prefix>_<PARTS-1>) that share ctil workers and populate XSPE_SEARCH_CACHE in parallel.
@@ -112,6 +117,37 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vr4300_top10.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_vr4300_top10 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_vr4300_top10 OPTS --workers ${xspe_rec_workers})
+    # declarative CPU micro-benchmark on VR4300 -> x86-64 (interp, jit_cold, jit_warm + PMU)
+    add_custom_target(rec_cpubench_vr4300_x86
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_vr4300_x86.rsp
+            -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchvrx86
+            -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
+            ${rec_cpubench_csv_arg}
+            "-DINPUT=${rec_vr_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchvrx86.lisp"
+            -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
+        DEPENDS ctil USES_TERMINAL VERBATIM)
+    # declarative CPU micro-benchmark on R3000A -> x86-64 (works in any x86-64 build via r3kps1stub.lisp)
+    xspe_mips_files(rec_r3k_x86_mips "r3000a" ON)
+    set(rec_r3k_bench_x86_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kps1.lisp ${rec_r3k_x86_mips}
+        ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
+    foreach(f package regmap)
+        list(APPEND rec_r3k_bench_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_r3k_bench_x86_lisp "${rec_auto_gen}" mips x86)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest mips ps1)
+        list(APPEND rec_r3k_bench_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    add_custom_target(rec_cpubench_r3000a_x86
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_vr4300_x86.rsp
+            -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchr3kx86
+            -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
+            ${rec_cpubench_csv_arg}
+            "-DINPUT=${rec_r3k_bench_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchr3kx86.lisp"
+            -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
+        DEPENDS ctil USES_TERMINAL VERBATIM)
 # The N64's RSP recompiled onto x86-64 (src/rec/n64.lisp, its map n64x86m.lisp, the CPU's glue first: mips.lisp,
 # whose macros it takes) against its interpreter (rspdiff.lisp): both MIPS models, its code in IMEM
 # kept by content (lcode.lisp)
@@ -176,6 +212,21 @@ xspe_lower_run(rec_r3000a_ppc rec_r3000a_ppc NO_ECL
     ${rec_r3k_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/r3kppc.lisp)
 set_tests_properties(rec_r3000a_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_r3000a_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
+# declarative CPU micro-benchmark on R3000A -> PPC64 (parity + emitted_host_i/g + dynamic PPC64 host_i/g)
+xspe_lower_run(rec_cpubench_r3000a_ppc_smoke rec_cpubench_r3000a_ppc_smoke NO_ECL ONLY "^rec_cpubench_r3000a_ppc:"
+    ${rec_r3k_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp ${CMAKE_CURRENT_LIST_DIR}/cpubenchr3kppc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/benchpmu.h ${CMAKE_CURRENT_LIST_DIR}/benchpmu.c)
+set_tests_properties(rec_cpubench_r3000a_ppc_smoke PROPERTIES TIMEOUT 1800 ${xspe_rec_props})
+xspe_ctil_opts(TESTS rec_cpubench_r3000a_ppc_smoke OPTS --workers ${xspe_rec_workers})
+add_custom_target(rec_cpubench_r3000a_ppc
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cpubench_r3000a_ppc_smoke.rsp
+        -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchr3kppc
+        -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
+        ${rec_cpubench_csv_arg}
+        "-DINPUT=${rec_r3k_ppc_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchr3kppc.lisp"
+        -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
+    DEPENDS ctil USES_TERMINAL VERBATIM)
 # N64 (VR4300 + RSP) on PPC64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=ppc, XSPE_MACHINE=n64,
 # zero-file mipsppc auto-pair and auto-regmaps), verifying PPC64 decode and bit-exact execution through isa.ppc
 xspe_mips_files(rec_n64_ppc_mips "vr4300;rsp" ON)
@@ -196,6 +247,48 @@ xspe_lower_run(rec_n64_ppc rec_n64_ppc NO_ECL
     ${rec_n64_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64ppc.lisp)
 set_tests_properties(rec_n64_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_n64_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
+# declarative CPU micro-benchmark on VR4300 -> PPC64 (parity + emitted_host_i/g + dynamic PPC64 host_i/g)
+xspe_lower_run(rec_cpubench_vr4300_ppc_smoke rec_cpubench_vr4300_ppc_smoke NO_ECL ONLY "^rec_cpubench_vr4300_ppc:"
+    ${rec_n64_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp ${CMAKE_CURRENT_LIST_DIR}/cpubenchvrppc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/benchpmu.h ${CMAKE_CURRENT_LIST_DIR}/benchpmu.c)
+set_tests_properties(rec_cpubench_vr4300_ppc_smoke PROPERTIES TIMEOUT 1800 ${xspe_rec_props})
+xspe_ctil_opts(TESTS rec_cpubench_vr4300_ppc_smoke OPTS --workers ${xspe_rec_workers})
+add_custom_target(rec_cpubench_vr4300_ppc
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cpubench_vr4300_ppc_smoke.rsp
+        -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchvrppc
+        -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
+        ${rec_cpubench_csv_arg}
+        "-DINPUT=${rec_n64_ppc_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchvrppc.lisp"
+        -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
+    DEPENDS ctil USES_TERMINAL VERBATIM)
+# Zero-argument standalone PS3 GameOS/LV2 ELF micro-benchmarks (VR4300 -> PPC64 and R3000A -> PPC64):
+# built freestanding with clang + ld.lld + codelv2.c and checked with tools/lv2/lv2pack.py check
+find_program(XSPE_LV2_BENCH_LLD NAMES ld.lld ld.lld-23)
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND XSPE_LV2_BENCH_LLD)
+    set(rec_vr_lv2_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrlv2build.lisp ${rec_n64_ppc_mips}
+        ${rec_n64_stand} ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${XSPE_ISEL_MIPSPPC} ${rec_n64_ppc_rec})
+    add_custom_target(rec_cpubench_vr4300_lv2
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cpubench_vr4300_ppc_smoke.rsp
+            -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LV2_BENCH_LLD} -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchvrlv2 -DNAME=cpubench_vr4300_lv2
+            -DMIB=8
+            "-DINPUT=${rec_vr_lv2_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchvrlv2.lisp"
+            -P ${CMAKE_CURRENT_LIST_DIR}/cpubench_lv2.cmake
+        DEPENDS ctil USES_TERMINAL VERBATIM)
+    set(rec_r3k_lv2_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/r3klv2build.lisp ${rec_r3k_ppc_mips}
+        ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+        ${XSPE_ISEL_MIPSPPC} ${rec_r3k_ppc_rec})
+    add_custom_target(rec_cpubench_r3000a_lv2
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cpubench_r3000a_ppc_smoke.rsp
+            -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LV2_BENCH_LLD} -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchr3klv2 -DNAME=cpubench_r3000a_lv2
+            -DMIB=2
+            "-DINPUT=${rec_r3k_lv2_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchr3klv2.lisp"
+            -P ${CMAKE_CURRENT_LIST_DIR}/cpubench_lv2.cmake
+        DEPENDS ctil USES_TERMINAL VERBATIM)
+endif()
 # PS2 R5900 on PPC64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=ppc, XSPE_MACHINE=ps2,
 # zero-file mipsppc auto-pair + auto-regmap), verifying PPC64 decode and bit-exact execution through isa.ppc
 xspe_mips_files(rec_r59_ppc_mips "r5900" ON)
@@ -778,11 +871,6 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         ${CMAKE_CURRENT_LIST_DIR}/benchpmu.h ${CMAKE_CURRENT_LIST_DIR}/benchpmu.c)
     set_tests_properties(rec_cpubench_a64_smoke PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_cpubench_a64_smoke OPTS --workers ${xspe_rec_workers})
-    set(XSPE_CPUBENCH_CSV "" CACHE FILEPATH "Optional CSV file to append declarative CPU benchmark rows per commit")
-    set(rec_cpubench_csv_arg)
-    if(XSPE_CPUBENCH_CSV)
-        set(rec_cpubench_csv_arg "-DCSV=${XSPE_CPUBENCH_CSV}")
-    endif()
     add_custom_target(rec_cpubench_a64
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cpubench_a64_smoke.rsp
             -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
@@ -927,11 +1015,6 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set_tests_properties(rec_cbc_idiom PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_cbc_idiom OPTS --workers ${xspe_rec_workers})
     # declarative multi-guest CPU micro-benchmark on CBC -> x86-64 (interp, jit_cold, jit_warm + cbcaot aot_warm)
-    set(XSPE_CPUBENCH_CSV "" CACHE FILEPATH "Optional CSV file to append declarative CPU benchmark rows per commit")
-    set(rec_cpubench_cbc_csv_arg)
-    if(XSPE_CPUBENCH_CSV)
-        set(rec_cpubench_cbc_csv_arg "-DCSV=${XSPE_CPUBENCH_CSV}")
-    endif()
     set(rec_cpubench_cbc_aot_lisp ${XSPE_CORE} ${XSPE_CBC} ${XSPE_ISEL_CORE}
         ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp
         ${CMAKE_CURRENT_LIST_DIR}/cpubenchcbcaot.lisp)
@@ -941,7 +1024,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
                 -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchcbc
                 -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
-                ${rec_cpubench_cbc_csv_arg}
+                ${rec_cpubench_csv_arg}
                 "-DINPUT=${rec_cbc_idiom_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchcbc.lisp"
                 "-DAOT_LISP=${rec_cpubench_cbc_aot_lisp}"
                 -DCBCAOT=$<TARGET_FILE:cbcaot> -DCBCAOT_EXE=$<TARGET_FILE:cbcaot_exe>
@@ -953,7 +1036,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
                 -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchcbc
                 -DPMU_H=${CMAKE_CURRENT_LIST_DIR}/benchpmu.h -DPMU_C=${CMAKE_CURRENT_LIST_DIR}/benchpmu.c
-                ${rec_cpubench_cbc_csv_arg}
+                ${rec_cpubench_csv_arg}
                 "-DINPUT=${rec_cbc_idiom_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchcbc.lisp"
                 -P ${CMAKE_CURRENT_LIST_DIR}/cpubench.cmake
             DEPENDS ctil USES_TERMINAL VERBATIM)
@@ -1001,9 +1084,11 @@ xspe_rv64_files(rec_idiom_rv64_isa rv64g)
 xspe_eval_test(rec_idiom_multi ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${rec_devirt_a32_isa} ${XSPE_CBC}
     ${rec_idiom_rv64_isa} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp ${CMAKE_CURRENT_LIST_DIR}/idiom_multi.lisp)
-# declarative DEFINSN CPU benchmark workload synthesis (tests/rec/cpubench.lisp) across A64, CBC, RV64
+# declarative DEFINSN CPU benchmark workload synthesis (tests/rec/cpubench.lisp) across 6 ISAs
+# (A64, CBC, RV64, VR4300, R3000A, PPU) and all 6 workloads (including block_hop)
+xspe_mips_files(rec_cpubench_synth_mips "vr4300;r3000a" ON)
 xspe_eval_test(rec_cpubench_synth ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${rec_devirt_a32_isa} ${XSPE_CBC}
-    ${rec_idiom_rv64_isa} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+    ${rec_idiom_rv64_isa} ${rec_cpubench_synth_mips} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp ${CMAKE_CURRENT_LIST_DIR}/cpubenchsynth.lisp)
 # an access with an order of its own is no part of an idiom where the guest's threads run at once
 xspe_eval_test(rec_idiom_order ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/orderbuild.lisp ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
@@ -1547,6 +1632,19 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
             "-DINPUT=${rec_lisp_build};${rec_t}/spubench.lisp" -P ${rec_t}/bench.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
 
+    # declarative CPU micro-benchmark on PPU -> x86-64 (parity smoke CTest + warm/PMU target)
+    xspe_lower_run(rec_cpubench_ppu_smoke rec_cpubench_ppu_smoke NO_ECL ONLY "^rec_cpubench_ppu_smoke:"
+        ${rec_lisp_build} ${rec_t}/cpubench.lisp ${rec_t}/cpubenchppusmoke.lisp
+        ${rec_t}/benchpmu.h ${rec_t}/benchpmu.c)
+    add_custom_target(rec_cpubench_ppu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctilw_rsp} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpubenchppu
+            -DPMU_H=${rec_t}/benchpmu.h -DPMU_C=${rec_t}/benchpmu.c
+            ${rec_cpubench_csv_arg}
+            "-DINPUT=${rec_lisp_build};${rec_t}/cpubench.lisp;${rec_t}/cpubenchppu.lisp"
+            -P ${rec_t}/cpubench.cmake
+        DEPENDS ctil USES_TERMINAL VERBATIM)
+
     # blocks of code in a guest's own memory (lcode.lisp), found by content, on
     # SPU local stores: jobs loaded over each other, writes told and not told
     xspe_lower_run(rec_lcode rec_lcode ${rec_lisp_build} ${rec_t}/lcode.lisp)
@@ -1577,7 +1675,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads rec_parcompile rec_link)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads rec_parcompile rec_link rec_cpubench_ppu_smoke)
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets

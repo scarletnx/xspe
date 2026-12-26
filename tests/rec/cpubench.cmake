@@ -56,8 +56,16 @@ endif()
 # Optional CBC AOT warm steady-state benchmark via cbcaot --march=native --exec
 set(aot_out "")
 if(AOT_LISP AND CBCAOT AND EXISTS "${CBCAOT}" AND CBCAOT_EXE AND EXISTS "${CBCAOT_EXE}")
+    # Forward verified 64-bit state checksums ("AOT_EXPECT,<name>,<hex16>") from JIT run into AOT generator
+    set(aot_expect_args)
+    string(REPLACE "\n" ";" jit_lines "${out}")
+    foreach(jl ${jit_lines})
+        if(jl MATCHES "^AOT_EXPECT,([^,]+),([0-9A-Fa-f]+)$")
+            list(APPEND aot_expect_args --set "AOT_EXPECT_${CMAKE_MATCH_1}=${CMAKE_MATCH_2}")
+        endif()
+    endforeach()
     execute_process(
-        COMMAND ${CTIL} --set "AOT_OUT=${OUT}" --eval ${ctil_cache_args} ${AOT_LISP}
+        COMMAND ${CTIL} --set "AOT_OUT=${OUT}" ${aot_expect_args} --eval ${ctil_cache_args} ${AOT_LISP}
         OUTPUT_VARIABLE aot_gen_out
         ERROR_VARIABLE aot_gen_err
         RESULT_VARIABLE aot_gen_rc)
@@ -148,7 +156,7 @@ print(f'{ns_i},{m_s},{hi_g},{hc_g}')"
             endif()
         endif()
         string(APPEND aot_out "aot_warm ${wname}: ${ns_i} ns/i (${m_s} M/s), host_i/g ${hi_g}, host_c/g ${hc_g} same\n")
-        string(APPEND aot_out "CSV,cbc,aot_warm,${wname},${g_insns},n/a,n/a,${ns_i},${m_s},${hi_g},${hc_g},same\n")
+        string(APPEND aot_out "CSV,cbc,aot_warm,${wname},${g_insns},n/a,n/a,n/a,${ns_i},${m_s},${hi_g},${hc_g},same\n")
     endforeach()
     if(aot_out)
         message("${aot_out}")
@@ -173,7 +181,7 @@ if(CSV)
     string(TIMESTAMP ts "%Y-%m-%dT%H:%M:%SZ" UTC)
     if(NOT EXISTS "${CSV}")
         file(WRITE "${CSV}"
-            "commit,timestamp,guest,mode,workload,guest_insns,compile_us_per_blk,code_bytes_per_insn,ns_per_insn,m_insns_per_s,host_insns_per_guest,host_cycles_per_guest,parity\n")
+            "commit,timestamp,guest,mode,workload,guest_insns,compile_us_per_blk,code_bytes_per_insn,emitted_host_i_per_guest,ns_per_insn,m_insns_per_s,host_insns_per_guest,host_cycles_per_guest,parity\n")
     endif()
     set(combined "${out}\n${aot_out}")
     string(REPLACE "\n" ";" lines "${combined}")

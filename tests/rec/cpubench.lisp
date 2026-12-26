@@ -1,18 +1,19 @@
 ;;;; cpubench.lisp - declarative DEFINSN CPU backend micro-benchmark synthesizer and runner.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Describes 5 portable CPU micro-benchmark workloads once in abstract form and synthesizes
+;;;; Describes 6 portable CPU micro-benchmark workloads once in abstract form and synthesizes
 ;;;; native guest instruction sequences purely from each ISA's DEFINSN, DEFCONTROL, DEFREGS,
 ;;;; and DEFABI declarations (zero guest ISA names, zero hardcoded guest opcodes):
-;;;;   1. alu      - tight integer ALU dependency/ILP loop (regalloc, write-first, Pass-1)
-;;;;   2. pc_const - constant-base (ADRP/ADR/AUIPC/LI) + ADD-imm chains (2-insn const folding)
-;;;;   3. mem_copy - byte-copy self-loop (loop-idiom fast-paths & memory ops)
-;;;;   4. call_ind - direct call/ret + 4-target indirect call dispatch (save/load, IBTC/devirt)
-;;;;   5. vec_fp   - FP/SIMD inner loop (vector/FP regalloc & lowering; n/a if ISA lacks FP)
+;;;;   1. alu       - tight integer ALU dependency/ILP loop (regalloc, write-first, Pass-1)
+;;;;   2. pc_const  - constant-base (ADRP/ADR/AUIPC/LUI/ADDIS/LI) + ADD-imm chains (2-insn const folding)
+;;;;   3. mem_copy  - byte-copy self-loop (loop-idiom fast-paths & memory ops)
+;;;;   4. call_ind  - direct call/ret + 4-target indirect call dispatch (save/load, IBTC/devirt)
+;;;;   5. vec_fp    - FP/SIMD inner loop (vector/FP regalloc & lowering; n/a if ISA lacks FP)
+;;;;   6. block_hop - 4 non-sequential chained short blocks with live cross-block registers (chaining & LHS)
 ;;;;
 ;;;; Adding a new guest ISA is one (DEFINE-CPU-BENCH ...) form.
-;;;; Reports parity (same/DIFFER), cold compile (us/block, bytes/insn), warm steady-state
-;;;; (ns/insn, M insns/s, speedup vs interp, host instructions/guest, host cycles/guest), and
+;;;; Reports parity (same/DIFFER), cold compile (us/block, bytes/insn, emitted host_i/g), warm
+;;;; steady-state (ns/insn, M insns/s, host instructions/guest, host cycles/guest), and
 ;;;; machine-parseable CSV lines for commit-over-commit tracking.
 
 (in-package :rec)
@@ -30,6 +31,10 @@
   (defun cb-head-is (expr name)
     (and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) name)))
 
+  (defun cb-ends-with (str suffix)
+    (let ((ls (length str)) (lf (length suffix)))
+      (and (>= ls lf) (string= str suffix :start1 (- ls lf)))))
+
   (defun cb-strip-wrap (expr gw)
     "Strip redundant (WRAP n x) layers where n >= GW."
     (if (and (cb-head-is expr "WRAP") (= (length expr) 3)
@@ -42,17 +47,39 @@
         (cb-unwrap-bswap (third expr))
         expr))
 
-  (defun cb-strip-zguard-write (rd expr)
-    "Unwrap zero-register write guard (IF (= rd z) (:REG rd) val) or shift-illegal guard."
+  (defun cb-unwrap-target (expr)
+    "Unwrap target-canonicalisation helpers such as (VR4300-PC-TARGET cpu inner)."
+    (let ((e (if (and (cb-head-is expr "WRAP") (= (length expr) 3)) (third expr) expr)))
+      (if (and (consp e) (symbolp (car e)) (cb-ends-with (symbol-name (car e)) "PC-TARGET")
+               (>= (length e) 3))
+          (cb-unwrap-target (third e))
+          e)))
+
+  (defun cb-strip-write-guards (rd expr)
+    "Unwrap zero-register, exception, or alignment write guards of the form (IF c old val) or (IF c val old)."
     (cond
       ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
             (equal (third expr) (list :reg rd)))
-       (cb-strip-zguard-write rd (fourth expr)))
+       (cb-strip-write-guards rd (fourth expr)))
+      ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+            (equal (fourth expr) (list :reg rd)))
+       (cb-strip-write-guards rd (third expr)))
+      (t expr)))
+
+  (defun cb-strip-place-guards (place expr)
+    "Unwrap (IF c place val) or (IF c val place) guards around a non-GPR place write."
+    (cond
+      ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+            (equal (third expr) place))
+       (cb-strip-place-guards place (fourth expr)))
+      ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+            (equal (fourth expr) place))
+       (cb-strip-place-guards place (third expr)))
       (t expr)))
 
   (defun cb-unwrap-reg (expr gw)
-    "If EXPR (modulo wide WRAP / zero-reg read guard / shift-0 mux) is (:REG r), return (values r extra-alist)."
-    (let ((e (cb-strip-wrap expr gw)))
+    "If EXPR (modulo wide WRAP / zero-reg read guard / shift-0 mux / PC-TARGET) is (:REG r), return (values r extra-alist)."
+    (let ((e (cb-strip-wrap (cb-unwrap-target expr) gw)))
       (cond
         ((and (consp e) (eq (car e) :reg)) (values (second e) nil))
         ;; (IF (= r z) 0 (:REG r))
@@ -98,59 +125,102 @@
         (walk expr))
       (nreverse out)))
 
-  (defun cb-eval-static (expr env)
-    "Evaluate pure compile-time immediate expression EXPR with field bindings ENV -> integer or nil."
+  (defun cb-eval-static (expr env &optional flag-env)
+    "Evaluate pure compile-time expression EXPR with field bindings ENV and optional FLAG-ENV -> integer/bool or nil."
     (cond
+      ((null expr) nil)
+      ((eq expr t) t)
       ((integerp expr) expr)
       ((symbolp expr)
        (let ((p (assoc expr env :test #'eq)))
          (if p (cdr p) (if (boundp expr) (symbol-value expr) nil))))
       ((not (consp expr)) nil)
       ((eq (car expr) 'quote) (second expr))
+      ((eq (car expr) :flag)
+       (let ((p (assoc expr flag-env :test #'equal)))
+         (if p (cdr p)
+             (let ((p2 (assoc :any-flag flag-env :test #'eq)))
+               (if p2 (cdr p2) :cb-unk)))))
+      ((eq (car expr) :rf)
+       (let ((p (assoc (second expr) flag-env :test #'eq)))
+         (if p (cdr p)
+             (let ((p2 (assoc :any-rf flag-env :test #'eq)))
+               (if p2 (cdr p2) :cb-unk)))))
       (t
        (let ((op (and (symbolp (car expr)) (symbol-name (car expr)))))
          (cond
            ((string= op "+")
-            (let ((vs (mapcar (lambda (a) (cb-eval-static a env)) (cdr expr))))
+            (let ((vs (mapcar (lambda (a) (cb-eval-static a env flag-env)) (cdr expr))))
               (when (every #'integerp vs) (apply #'+ vs))))
            ((string= op "-")
-            (let ((vs (mapcar (lambda (a) (cb-eval-static a env)) (cdr expr))))
+            (let ((vs (mapcar (lambda (a) (cb-eval-static a env flag-env)) (cdr expr))))
               (when (every #'integerp vs) (apply #'- vs))))
            ((string= op "*")
-            (let ((vs (mapcar (lambda (a) (cb-eval-static a env)) (cdr expr))))
+            (let ((vs (mapcar (lambda (a) (cb-eval-static a env flag-env)) (cdr expr))))
               (when (every #'integerp vs) (apply #'* vs))))
            ((string= op "ASH")
-            (let ((a (cb-eval-static (second expr) env)) (b (cb-eval-static (third expr) env)))
+            (let ((a (cb-eval-static (second expr) env flag-env)) (b (cb-eval-static (third expr) env flag-env)))
               (when (and (integerp a) (integerp b)) (ash a b))))
            ((string= op "LOGAND")
-            (let ((vs (mapcar (lambda (a) (cb-eval-static a env)) (cdr expr))))
+            (let ((vs (mapcar (lambda (a) (cb-eval-static a env flag-env)) (cdr expr))))
               (when (every #'integerp vs) (apply #'logand vs))))
            ((string= op "LOGIOR")
-            (let ((vs (mapcar (lambda (a) (cb-eval-static a env)) (cdr expr))))
+            (let ((vs (mapcar (lambda (a) (cb-eval-static a env flag-env)) (cdr expr))))
               (when (every #'integerp vs) (apply #'logior vs))))
            ((string= op "LOGXOR")
-            (let ((vs (mapcar (lambda (a) (cb-eval-static a env)) (cdr expr))))
+            (let ((vs (mapcar (lambda (a) (cb-eval-static a env flag-env)) (cdr expr))))
               (when (every #'integerp vs) (apply #'logxor vs))))
            ((string= op "LOGNOT")
-            (let ((a (cb-eval-static (second expr) env)))
+            (let ((a (cb-eval-static (second expr) env flag-env)))
               (when (integerp a) (lognot a))))
            ((string= op "SEXT")
-            (let ((w (cb-eval-static (second expr) env)) (v (cb-eval-static (third expr) env)))
+            (let ((w (cb-eval-static (second expr) env flag-env)) (v (cb-eval-static (third expr) env flag-env)))
               (when (and (integerp w) (integerp v) (> w 0))
                 (let ((u (ldb (byte w 0) v)))
                   (if (logbitp (- w 1) u) (- u (ash 1 w)) u)))))
            ((string= op "WRAP")
-            (let ((w (cb-eval-static (second expr) env)) (v (cb-eval-static (third expr) env)))
+            (let ((w (cb-eval-static (second expr) env flag-env)) (v (cb-eval-static (third expr) env flag-env)))
               (when (and (integerp w) (integerp v) (> w 0)) (ldb (byte w 0) v))))
            ((string= op "BIT-AT")
-            (let ((v (cb-eval-static (second expr) env)) (b (cb-eval-static (third expr) env)))
+            (let ((v (cb-eval-static (second expr) env flag-env)) (b (cb-eval-static (third expr) env flag-env)))
               (when (and (integerp v) (integerp b)) (ldb (byte 1 b) v))))
            ((string= op "BIT-FIELD")
-            (let ((v (cb-eval-static (second expr) env))
-                  (p (cb-eval-static (third expr) env))
-                  (w (cb-eval-static (fourth expr) env)))
+            (let ((v (cb-eval-static (second expr) env flag-env))
+                  (p (cb-eval-static (third expr) env flag-env))
+                  (w (cb-eval-static (fourth expr) env flag-env)))
               (when (and (integerp v) (integerp p) (integerp w)) (ldb (byte w p) v))))
-           (t nil))))))
+           ((string= op "B2I")
+            (let ((a (cb-eval-static (second expr) env flag-env)))
+              (cond ((eq a :cb-unk) :cb-unk)
+                    (a 1)
+                    (t 0))))
+           ((string= op "=")
+            (let ((a (cb-eval-static (second expr) env flag-env)) (b (cb-eval-static (third expr) env flag-env)))
+              (if (and (integerp a) (integerp b)) (= a b) :cb-unk)))
+           ((string= op "/=")
+            (let ((a (cb-eval-static (second expr) env flag-env)) (b (cb-eval-static (third expr) env flag-env)))
+              (if (and (integerp a) (integerp b)) (/= a b) :cb-unk)))
+           ((string= op "AND")
+            (let ((res t))
+              (dolist (arg (cdr expr) res)
+                (let ((v (cb-eval-static arg env flag-env)))
+                  (cond ((null v) (return nil))
+                        ((eq v :cb-unk) (setq res :cb-unk)))))))
+           ((string= op "OR")
+            (let ((res nil))
+              (dolist (arg (cdr expr) res)
+                (let ((v (cb-eval-static arg env flag-env)))
+                  (cond ((and v (not (eq v :cb-unk))) (return t))
+                        ((eq v :cb-unk) (setq res :cb-unk)))))))
+           ((string= op "IF")
+            (let ((c (cb-eval-static (second expr) env flag-env)))
+              (cond ((eq c :cb-unk) :cb-unk)
+                    (c (cb-eval-static (third expr) env flag-env))
+                    (t (cb-eval-static (fourth expr) env flag-env)))))
+           ((string= op "NOT")
+            (let ((a (cb-eval-static (second expr) env flag-env)))
+              (if (eq a :cb-unk) :cb-unk (not a))))
+           (t :cb-unk))))))
 
   (defun cb-solve-imm (expr fields target &optional (fixed nil))
     "Solve linear bitfield immediate expression EXPR over FIELDS for integer TARGET.
@@ -162,7 +232,6 @@
       (when (integerp base)
         (when (= base target)
           (return-from cb-solve-imm (mapcar (lambda (f) (cons f 0)) used)))
-        ;; Probe each single bit of each used field to discover linear bit-mapping (out-bit -> (field . in-bit))
         (let ((bit-map (make-hash-table :test 'eql))
               (sign-bit nil)
               (vals (mapcar (lambda (f) (cons f 0)) used)))
@@ -181,7 +250,6 @@
                         ((and (< d 0) (= (logand (- d) (- (- d) 1)) 0))
                          (let ((ob (- (integer-length (- d)) 1)))
                            (setq sign-bit (list ob f b)))))))))))
-          ;; Reconstruct field bits from TARGET - BASE
           (let ((need (- target base)))
             (when (and (< need 0) sign-bit)
               (let* ((sob (first sign-bit)) (sf (second sign-bit)) (sb (third sign-bit))
@@ -199,7 +267,6 @@
                             (setq rem (logand rem (lognot (ash 1 ob)))))
                           (setq ok nil)))))
                 (when (and ok (= rem 0))
-                  ;; Verify exact match by evaluating EXPR with solved values
                   (let ((got (cb-eval-static expr (append vals fixed))))
                     (when (and (integerp got) (= got target))
                       vals))))))))))
@@ -238,7 +305,6 @@
         (lnum (values lnum nil))
         (lname (values nil (string lname)))
         (t
-         ;; No ABI supplied: infer from DEFINSN call instructions writing (+ pc ib)
          (let* ((ctrl (core:find-control isa nil))
                 (pc-form (getf ctrl :pc))
                 (ib (or (and (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes)) 4)))
@@ -271,27 +337,47 @@
            (fp (cb-abi-reg-opt abi (and abi (core:abi abi :fp))))
            (avoid (remove nil (list 0 z sp fp link-num (when (= cnt 32) 31))))
            (out nil))
-      ;; Prefer low non-avoided registers 1..cnt-1
       (loop for r from 1 below cnt
             while (< (length out) 8)
             unless (member r avoid :test #'eql)
               do (push r out))
       (nreverse out)))
 
-  (defun cb-mem-read-op-p (op)
-    (and (symbolp op)
-         (member (symbol-name op) '("MEM-READ" "WMEM-READ" "SMEM-READ") :test #'string=)))
+  (defun cb-mem-read-info (expr)
+    "If EXPR is a memory/bus read call, return (values width-bits addr-expr); else (values nil nil)."
+    (when (and (consp expr) (symbolp (car expr)))
+      (let ((n (symbol-name (car expr))))
+        (cond
+          ((member n '("MEM-READ" "WMEM-READ" "SMEM-READ") :test #'string=)
+           (values (second expr) (third expr)))
+          ((cb-ends-with n "-DREAD")
+           (values (third expr) (fourth expr)))
+          ((cb-ends-with n "-BUS-READ8")  (values 8  (second expr)))
+          ((cb-ends-with n "-BUS-READ16") (values 16 (second expr)))
+          ((cb-ends-with n "-BUS-READ32") (values 32 (second expr)))
+          ((cb-ends-with n "-BUS-READ64") (values 64 (second expr)))
+          (t (values nil nil))))))
 
   (defun cb-mem-write-op-p (op)
     (and (symbolp op)
-         (member (symbol-name op) '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE") :test #'string=)))
+         (let ((n (symbol-name op)))
+           (or (member n '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE") :test #'string=)
+               (cb-ends-with n "-BUS-WRITE8")
+               (cb-ends-with n "-DWRITE")))))
 
   (defun cb-strip-addr (expr gw)
-    "Strip LDB/WRAP around an address expression."
-    (let ((e (cb-strip-wrap expr gw)))
-      (if (and (cb-head-is e "LDB") (= (length e) 3))
-          (cb-strip-addr (third e) gw)
-          e)))
+    "Strip WRAP, LDB, SEXT, and address-translation wrappers around an address expression."
+    (let ((e (if (and (cb-head-is expr "WRAP") (= (length expr) 3)) (third expr) expr)))
+      (cond
+        ((and (cb-head-is e "LDB") (= (length e) 3))
+         (cb-strip-addr (third e) gw))
+        ((and (cb-head-is e "SEXT") (= (length e) 3))
+         (cb-strip-addr (third e) gw))
+        ((and (consp e) (symbolp (car e)) (cb-ends-with (symbol-name (car e)) "-TRANSLATE") (>= (length e) 3))
+         (cb-strip-addr (third e) gw))
+        ((not (eq e expr))
+         (cb-strip-addr e gw))
+        (t e))))
 
   (defun cb-only-optional-flag-writes-p (writes gpr-w)
     "True when every write other than GPR-W is a flag write guarded by (= field 1), returning fixed-0 alist."
@@ -307,34 +393,108 @@
                (pushnew (cons (second (second rhs)) 0) fixed :key #'car :test #'eq))
               (t (return-from cb-only-optional-flag-writes-p (values nil nil)))))))))
 
-  (defun cb-match-pc-rel (expr pc-form fields)
-    "If EXPR (modulo WRAP) is (+ pc-form imm-expr), return imm-expr; else nil."
-    (let ((e (cb-strip-wrap expr 64)))
+  (defun cb-match-pc-rel (expr pc-form npc-form ib)
+    "If EXPR (modulo WRAP / PC-TARGET / AA-guard) is PC-relative (+ base imm), return (values imm-expr rel-next-p aa-fix)."
+    (let ((e (cb-unwrap-target (cb-strip-wrap expr 64))))
       (cond
+        ;; (IF (= aa 1) abs rel)
+        ((and (consp e) (eq (car e) 'if) (= (length e) 4)
+              (cb-head-is (second e) "=") (symbolp (second (second e))) (eql (third (second e)) 1))
+         (multiple-value-bind (imm rel-next more) (cb-match-pc-rel (fourth e) pc-form npc-form ib)
+           (when imm
+             (values imm rel-next (cons (cons (second (second e)) 0) more)))))
+        ;; (+ pc-form imm)
         ((and (cb-head-is e "+") (= (length e) 3) (equal (second e) pc-form)
               (not (cb-expr-has-reg-p (third e))))
-         (third e))
-        ;; PPC B: (IF (= aa 1) abs (+ pc rel))
-        ((and (consp e) (eq (car e) 'if) (= (length e) 4)
-              (cb-head-is (second e) "=") (eql (third (second e)) 1))
-         (cb-match-pc-rel (fourth e) pc-form fields))
-        (t nil))))
+         (values (third e) nil nil))
+        ;; (+ pc-form ib imm)  (e.g. R3000A delay-slot relative branch)
+        ((and (cb-head-is e "+") (= (length e) 4) (equal (second e) pc-form) (eql (third e) ib)
+              (not (cb-expr-has-reg-p (fourth e))))
+         (values (fourth e) t nil))
+        ;; (+ base-containing-npc imm)  (e.g. VR4300 delay-slot relative branch)
+        ((and (cb-head-is e "+") (= (length e) 3) npc-form
+              (cb-expr-contains-p (second e) npc-form)
+              (not (cb-expr-has-reg-p (second e)))
+              (not (cb-expr-has-reg-p (third e))))
+         (values (third e) t nil))
+        (t (values nil nil nil)))))
+
+  (defun cb-bo-leaves-rfs-p (raw env link-rf)
+    "True when no non-link (:PLACE (:RF name)) write in RAW triggers under ENV."
+    (dolist (w raw t)
+      (let ((lhs (car w)) (rhs (cdr w)))
+        (when (and (consp lhs) (eq (car lhs) :place)
+                   (consp (second lhs)) (eq (car (second lhs)) :rf)
+                   (or (null link-rf) (not (string-equal (symbol-name (second (second lhs))) link-rf))))
+          (unless (and (consp rhs) (eq (car rhs) 'if) (= (length rhs) 4)
+                       (equal (fourth rhs) (second lhs))
+                       (null (cb-eval-static (second rhs) env '((:any-flag . 0) (:any-rf . 0)))))
+            (return-from cb-bo-leaves-rfs-p nil))))))
+
+  (defun cb-find-bo-uncond (cond-expr fields raw link-rf)
+    "If COND-EXPR tests a single small mode field (such as PPC BO) against CR/CTR, find an unconditional value
+     that evaluates true for both flag=0/1 and rf=0/1 and leaves non-link RFs untouched (returns (field . val) or nil)."
+    (let* ((fnames (mapcar #'first fields))
+           (used (cb-expr-fields cond-expr fnames)))
+      (when (and (>= (length used) 1) (<= (length used) 2))
+        (let ((bf (find-if (lambda (f) (<= (third (assoc f fields :test #'eq)) 5)) used)))
+          (when bf
+            (let ((w (third (assoc bf fields :test #'eq)))
+                  (other (remove bf used :test #'eq)))
+              (loop for v below (ash 1 w) do
+                (let* ((env (cons (cons bf v) (mapcar (lambda (o) (cons o 0)) other)))
+                       (t00 (cb-eval-static cond-expr env '((:any-flag . 0) (:any-rf . 0))))
+                       (t01 (cb-eval-static cond-expr env '((:any-flag . 0) (:any-rf . 1))))
+                       (t10 (cb-eval-static cond-expr env '((:any-flag . 1) (:any-rf . 0))))
+                       (t11 (cb-eval-static cond-expr env '((:any-flag . 1) (:any-rf . 1)))))
+                  (when (and (eq t00 t) (eq t01 t) (eq t10 t) (eq t11 t)
+                             (cb-bo-leaves-rfs-p raw env link-rf))
+                    (return-from cb-find-bo-uncond (cons bf v)))))))))))
+
+  (defun cb-find-bo-flag-zero (cond-expr fields raw link-rf)
+    "Find (field . val) such that COND-EXPR is TRUE when :any-flag=0 and NIL when :any-flag=1,
+     independent of :any-rf and leaving non-link RFs untouched."
+    (let* ((fnames (mapcar #'first fields))
+           (used (cb-expr-fields cond-expr fnames)))
+      (when (and (>= (length used) 1) (<= (length used) 2))
+        (let ((bf (find-if (lambda (f) (<= (third (assoc f fields :test #'eq)) 5)) used)))
+          (when bf
+            (let ((w (third (assoc bf fields :test #'eq)))
+                  (other (remove bf used :test #'eq)))
+              (loop for v below (ash 1 w) do
+                (let* ((env (cons (cons bf v) (mapcar (lambda (o) (cons o 0)) other)))
+                       (t00 (cb-eval-static cond-expr env '((:any-flag . 0) (:any-rf . 0))))
+                       (t01 (cb-eval-static cond-expr env '((:any-flag . 0) (:any-rf . 1))))
+                       (t10 (cb-eval-static cond-expr env '((:any-flag . 1) (:any-rf . 0))))
+                       (t11 (cb-eval-static cond-expr env '((:any-flag . 1) (:any-rf . 1)))))
+                  (when (and (eq t00 t) (eq t01 t) (null t10) (null t11)
+                             (cb-bo-leaves-rfs-p raw env link-rf))
+                    (return-from cb-find-bo-flag-zero (cons bf v)))))))))))
 
   (defun cb-discover-isa (isa &key abi)
     "Walk ISA's DEFINSN semantics once and return a plist of declarative instruction encoders."
     (let* ((ctrl (core:find-control isa nil))
            (pc-form (getf ctrl :pc))
-           (npc-form (or (getf ctrl :nnpc) (getf ctrl :npc)))
+           (npc-base (getf ctrl :npc))
+           (npc-form (or (getf ctrl :nnpc) npc-base))
+           (ld-info (getf ctrl :load-delay))
+           (ld-reg-place (and ld-info (list :place (getf ld-info :reg))))
+           (ld-val-place (and ld-info (list :place (getf ld-info :value))))
            (ib (or (and (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes)) 4))
            (delay (or (and (integerp (getf ctrl :delay)) (getf ctrl :delay)) 0))
            (aw (or (and (integerp (getf ctrl :addr-width)) (getf ctrl :addr-width)) 64))
            (gw (cb-gpr-width isa))
            (z (cb-zero-gpr isa))
-           (tbl (make-hash-table :test 'eq)))
+           (tbl (make-hash-table :test 'eq))
+           (prio (make-hash-table :test 'eq))
+           (has-load-delay nil))
       (multiple-value-bind (link-num link-rf) (cb-find-link-info isa abi)
         (let ((regs (cb-pick-regs isa abi link-num)))
-          (flet ((put (k v) (unless (gethash k tbl) (setf (gethash k tbl) v)))
-                 (put! (k v) (setf (gethash k tbl) v)))
+          (flet ((put (k v &optional (p 1))
+                   (when (> p (or (gethash k prio) 0))
+                     (setf (gethash k tbl) v (gethash k prio) p)))
+                 (put! (k v)
+                   (setf (gethash k tbl) v (gethash k prio) 10)))
             (dolist (insn (core:isa-insn-list isa))
               (let* ((fields (core:insn-fields insn))
                      (fnames (mapcar #'first fields))
@@ -353,7 +513,7 @@
                     (when (and (= (length raw) 1) (= (length raises) 1)
                                (consp (cdr (first raises)))
                                (eq (second (cdr (first raises))) :breakpoint))
-                      (put :halt (list insn nil)))
+                      (put :halt (list insn nil) 5))
 
                     ;; 2. Control-flow instructions
                     (when npc
@@ -372,10 +532,11 @@
                              (link-cond (when link-w
                                           (let* ((lhs (car link-w))
                                                  (lrhs (if (and (consp lhs) (eq (car lhs) :reg))
-                                                           (cb-strip-zguard-write (second lhs) (cdr link-w))
+                                                           (cb-strip-write-guards (second lhs) (cdr link-w))
                                                            (cdr link-w))))
                                             (cond
-                                              ((cb-expr-contains-p lrhs pc-form)
+                                              ((or (cb-expr-contains-p lrhs pc-form)
+                                                   (and npc-base (cb-expr-contains-p lrhs npc-base)))
                                                (if (and (consp lrhs) (eq (car lrhs) 'if) (cb-head-is (second lrhs) "="))
                                                    (list :cond (second (second lrhs)) (third (second lrhs)))
                                                    (if (and (consp lhs) (eq (car lhs) :reg) (symbolp (second lhs))
@@ -383,88 +544,184 @@
                                                        (list :reg-field (second lhs))
                                                        :always)))
                                               (t nil))))))
-                        ;; Unconditional PC-relative branch / call
-                        (let ((rel (cb-match-pc-rel ne pc-form fields)))
+                        ;; 2a. Unconditional PC-relative branch / call
+                        (multiple-value-bind (rel rel-next aa-fix) (cb-match-pc-rel ne pc-form npc-base ib)
                           (when (and rel (not (and (consp ne) (eq (car ne) 'if) (equal (fourth ne) npc-form))))
-                            (let ((aa-fix (when (and (consp (cb-strip-wrap ne 64)) (eq (car (cb-strip-wrap ne 64)) 'if)
-                                                     (cb-head-is (second (cb-strip-wrap ne 64)) "="))
-                                            (list (cons (second (second (cb-strip-wrap ne 64))) 0)))))
-                              (when (and link-cond (cb-solve-imm rel fields (* 4 ib) aa-fix))
-                                (let ((fix (append aa-fix
-                                                   (cond
-                                                     ((and (consp link-cond) (eq (car link-cond) :cond))
-                                                      (list (cons (second link-cond) (third link-cond))))
-                                                     ((and (consp link-cond) (eq (car link-cond) :reg-field))
-                                                      (list (cons (second link-cond) link-num)))
-                                                     (t nil)))))
-                                  (put :call-rel (list insn rel fix))))
-                              (when (cb-solve-imm rel fields (* 4 ib) aa-fix)
-                                (let ((no-link-fix (cond
-                                                     ((null link-cond) aa-fix)
-                                                     ((and (consp link-cond) (eq (car link-cond) :cond))
-                                                      (append aa-fix (list (cons (second link-cond) 0))))
-                                                     ((and (consp link-cond) (eq (car link-cond) :reg-field) z)
-                                                      (append aa-fix (list (cons (second link-cond) z))))
-                                                     (t :skip))))
-                                  (unless (eq no-link-fix :skip)
-                                    (put :b-rel (list insn rel no-link-fix))))))))
+                            (when (and link-cond (cb-solve-imm rel fields (* 4 ib) aa-fix))
+                              (let ((fix (append aa-fix
+                                                 (cond
+                                                   ((and (consp link-cond) (eq (car link-cond) :cond))
+                                                    (list (cons (second link-cond) (third link-cond))))
+                                                   ((and (consp link-cond) (eq (car link-cond) :reg-field))
+                                                    (list (cons (second link-cond) link-num)))
+                                                   (t nil)))))
+                                (put :call-rel (list insn rel fix rel-next) 5)))
+                            (when (cb-solve-imm rel fields (* 4 ib) aa-fix)
+                              (let ((no-link-fix (cond
+                                                   ((null link-cond) aa-fix)
+                                                   ((and (consp link-cond) (eq (car link-cond) :cond))
+                                                    (append aa-fix (list (cons (second link-cond) 0))))
+                                                   ((and (consp link-cond) (eq (car link-cond) :reg-field) z)
+                                                    (append aa-fix (list (cons (second link-cond) z))))
+                                                   (t :skip))))
+                                (unless (eq no-link-fix :skip)
+                                  (put :b-rel (list insn rel no-link-fix rel-next) 5))))))
 
-                        ;; Conditional branch-if-nonzero: (IF (/= reg 0) (+ pc rel) npc) or (IF (/= rs1 rs2) ...)
+                        ;; 2b. Conditional PC-relative branches
                         (when (and (consp ne) (eq (car ne) 'if) (= (length ne) 4)
-                                   (equal (fourth ne) npc-form) (cb-head-is (second ne) "/="))
-                          (let ((rel (cb-match-pc-rel (third ne) pc-form fields))
-                                (c1 (second (second ne)))
-                                (c2 (third (second ne))))
-                            (when (and rel (cb-solve-imm rel fields (* -4 ib)))
-                              (multiple-value-bind (r1 e1) (cb-unwrap-reg c1 gw)
-                                (declare (ignore e1))
+                                   (equal (fourth ne) npc-form))
+                          (multiple-value-bind (rel rel-next aa-fix) (cb-match-pc-rel (third ne) pc-form npc-base ib)
+                            (when (and rel (cb-solve-imm rel fields (* -4 ib) aa-fix))
+                              (let ((cnd (second ne)))
                                 (cond
-                                  ((and r1 (symbolp r1) (eql c2 0))
-                                   (put! :br-nz (list insn r1 rel nil)))
-                                  ((and r1 (symbolp r1) z)
-                                   (multiple-value-bind (r2 e2) (cb-unwrap-reg c2 gw)
-                                     (declare (ignore e2))
-                                     (when (and r2 (symbolp r2))
-                                       (put :br-nz (list insn r1 rel (list (cons r2 z))))))))))))
+                                  ;; (/= r 0) or (/= r1 r2) -> :br-nz
+                                  ((cb-head-is cnd "/=")
+                                   (let ((c1 (second cnd)) (c2 (third cnd)))
+                                     (multiple-value-bind (r1 e1) (cb-unwrap-reg c1 gw)
+                                       (declare (ignore e1))
+                                       (cond
+                                         ((and r1 (symbolp r1) (eql c2 0))
+                                          (put :br-nz (list :reg insn r1 rel aa-fix rel-next) 6))
+                                         ((and r1 (symbolp r1) z)
+                                          (multiple-value-bind (r2 e2) (cb-unwrap-reg c2 gw)
+                                            (declare (ignore e2))
+                                            (when (and r2 (symbolp r2))
+                                              (put :br-nz (list :reg insn r1 rel (cons (cons r2 z) aa-fix) rel-next) 5))))))))
+                                  ;; (= r1 r2) -> :br-eq (fallback for :b-rel via z==z)
+                                  ((and (cb-head-is cnd "=") z (null link-cond))
+                                   (multiple-value-bind (r1 e1) (cb-unwrap-reg (second cnd) gw)
+                                     (declare (ignore e1))
+                                     (multiple-value-bind (r2 e2) (cb-unwrap-reg (third cnd) gw)
+                                       (declare (ignore e2))
+                                       (when (and r1 (symbolp r1) r2 (symbolp r2))
+                                         (put :b-rel (list insn rel (append (list (cons r1 z) (cons r2 z)) aa-fix) rel-next) 3)))))
+                                  ;; (>= (sext w r1) 0) with link -> :call-rel fallback via z>=0 (MIPS BGEZAL)
+                                  ((and (cb-head-is cnd ">=") (eql (third cnd) 0) link-cond z)
+                                   (let ((lhs (if (cb-head-is (second cnd) "SEXT") (third (second cnd)) (second cnd))))
+                                     (multiple-value-bind (r1 e1) (cb-unwrap-reg lhs gw)
+                                       (declare (ignore e1))
+                                       (when (and r1 (symbolp r1))
+                                         (put :call-rel (list insn rel (cons (cons r1 z) aa-fix) rel-next) 3)))))
+                                  ;; Flag-conditioned branch (e.g. PPC BC: BO solved for flag==0, LK=0)
+                                  ((cb-expr-contains-p cnd :flag)
+                                   (let ((bo (cb-find-bo-flag-zero cnd fields raw link-rf)))
+                                     (when bo
+                                       (let* ((lk-fix (if (and (consp link-cond) (eq (car link-cond) :cond))
+                                                          (list (cons (second link-cond) 0)) nil))
+                                              (bi-f (find-if (lambda (f) (and (not (eq f (car bo)))
+                                                                              (cb-expr-contains-p cnd f)))
+                                                             fnames)))
+                                         (put :bc-flag0 (list insn rel bo bi-f (append lk-fix aa-fix) rel-next) 4))))))))))
 
-                        ;; Register indirect call / return
+                        ;; 2c. Register or RF indirect call / return
                         (when (not (cb-expr-contains-p ne pc-form))
-                          (let* ((ne0 (cb-strip-wrap ne gw))
-                                 (ne1 (if (cb-head-is ne0 "LOGANDC2") (cb-strip-wrap (second ne0) gw) ne0))
-                                 (ne2 (if (and (cb-head-is ne1 "+") (= (length ne1) 3)) (second ne1) ne1)))
-                            (multiple-value-bind (rr ex) (cb-unwrap-reg ne2 gw)
-                              (declare (ignore ex))
-                              (when (and rr (symbolp rr))
+                          (let* ((is-cond (and (consp ne) (eq (car ne) 'if) (= (length ne) 4) (equal (fourth ne) npc-form)))
+                                 (bo (when is-cond (cb-find-bo-uncond (second ne) fields raw link-rf)))
+                                 (tgt-raw (if is-cond (and bo (third ne)) ne)))
+                            (when tgt-raw
+                              (let* ((ne0 (cb-unwrap-target (cb-strip-wrap tgt-raw gw)))
+                                     (ne1 (if (or (cb-head-is ne0 "LOGANDC2") (cb-head-is ne0 "LOGAND"))
+                                              (cb-strip-wrap (second ne0) gw) ne0))
+                                     (ne2 (if (and (cb-head-is ne1 "+") (= (length ne1) 3)) (second ne1) ne1)))
                                 (cond
-                                  ((and link-cond
-                                        (or (eq link-cond :always)
-                                            (and (consp link-cond) (eq (car link-cond) :reg-field))))
-                                   (let ((fix (when (and (consp link-cond) (eq (car link-cond) :reg-field))
-                                                (list (cons (second link-cond) link-num)))))
-                                     (put :icall (list insn rr fix))
-                                     (when (and (consp link-cond) (eq (car link-cond) :reg-field) z)
-                                       (put :ret (list insn rr (list (cons (second link-cond) z)))))))
-                                  ((null link-cond)
-                                   (put! :ret (list insn rr nil))))))))))
+                                  ;; Indirect through a special register (:RF name), e.g. PPC BCLR (LR) or BCCTR (CTR)
+                                  ((and (consp ne2) (eq (car ne2) :rf) (symbolp (second ne2)))
+                                   (let ((rf-sym (second ne2))
+                                         (base-fix (if bo (list bo) nil)))
+                                     (when (and link-rf (string-equal (symbol-name rf-sym) link-rf))
+                                       (let ((ret-fix (if (and (consp link-cond) (eq (car link-cond) :cond))
+                                                          (cons (cons (second link-cond) 0) base-fix) base-fix)))
+                                         (put :ret (list insn nil ret-fix) 5)))
+                                     (when (and link-cond (or (null link-rf) (not (string-equal (symbol-name rf-sym) link-rf))))
+                                       (let ((call-fix (if (and (consp link-cond) (eq (car link-cond) :cond))
+                                                           (cons (cons (second link-cond) (third link-cond)) base-fix) base-fix)))
+                                         (put :icall-rf (list insn rf-sym call-fix) 4)))))
+                                  ;; Indirect through a GPR field (A64 BLR/RET, RV64 JALR, MIPS JALR/JR, CBC CALLR/RET)
+                                  (t
+                                   (multiple-value-bind (rr ex) (cb-unwrap-reg ne2 gw)
+                                     (declare (ignore ex))
+                                     (when (and rr (symbolp rr))
+                                       (cond
+                                         ((and link-cond
+                                               (or (eq link-cond :always)
+                                                   (and (consp link-cond) (eq (car link-cond) :reg-field))))
+                                          (let ((fix (when (and (consp link-cond) (eq (car link-cond) :reg-field))
+                                                       (list (cons (second link-cond) link-num)))))
+                                            (put :icall (list :reg insn rr fix) 6)
+                                            (when (and (consp link-cond) (eq (car link-cond) :reg-field) z)
+                                              (put :ret (list insn rr (list (cons (second link-cond) z))) 4))))
+                                         ((null link-cond)
+                                          (put :ret (list insn rr nil) 6)))))))))))))
+
+                    ;; 2d. Move GPR -> special RF (e.g. PPC MTSPR CTR, rS) and compare-zero (e.g. PPC CMPI)
+                    (when (and (null npc) (null mw) (null regw))
+                      (dolist (w raw)
+                        (let ((lhs (car w)) (rhs (cdr w)))
+                          ;; MTSPR-style write to (:PLACE (:RF name)) guarded by (= spr-expr const)
+                          (when (and (consp lhs) (eq (car lhs) :place) (consp (second lhs)) (eq (car (second lhs)) :rf))
+                            (let ((rf-sym (second (second lhs))))
+                              (labels ((find-rf-arm (e)
+                                         (cond
+                                           ((and (consp e) (eq (car e) 'if) (= (length e) 4)
+                                                 (cb-head-is (second e) "="))
+                                            (multiple-value-bind (rs ex) (cb-unwrap-reg (third e) gw)
+                                              (declare (ignore ex))
+                                              (if (and rs (symbolp rs))
+                                                  (let ((want (cb-eval-static (third (second e)) nil)))
+                                                    (when (integerp want)
+                                                      (let ((sol (cb-solve-imm (second (second e)) fields want)))
+                                                        (when sol (list rs sol)))))
+                                                  (find-rf-arm (fourth e)))))
+                                           (t nil))))
+                                (let ((hit (find-rf-arm rhs)))
+                                  (when hit
+                                    (put (intern (format nil "MT-RF-~A" (symbol-name rf-sym)) :keyword)
+                                         (list insn (first hit) (second hit)) 4))))))
+                          ;; Flag-setting compare-immediate against 0 (e.g. PPC CMPI)
+                          (when (and (= (length raw) 1) (null raises) (consp lhs) (eq (car lhs) :place)
+                                     (consp (second lhs)) (eq (car (second lhs)) :flag)
+                                     (cb-expr-contains-p rhs '<) (cb-expr-contains-p rhs '>))
+                            (let* ((f-ra nil) (f-imm nil) (f-bf (fourth (second lhs)))
+                                   (f-l (find-if (lambda (f) (and (= (third f) 1) (string= (symbol-name (first f)) "L"))) fields)))
+                              ;; Find the (:REG ra) and (SEXT w imm) inside the first (< a b)
+                              (labels ((find-cmp (e)
+                                         (cond
+                                           ((and (cb-head-is e "<") (= (length e) 3))
+                                            (let* ((a (second e)) (b (third e))
+                                                   (a1 (if (and (consp a) (eq (car a) 'if) (= (length a) 4)) (third a) a))
+                                                   (a2 (if (cb-head-is a1 "SEXT") (third a1) a1)))
+                                              (multiple-value-bind (r ex) (cb-unwrap-reg a2 gw)
+                                                (declare (ignore ex))
+                                                (when (and r (symbolp r) (not (cb-expr-has-reg-p b)))
+                                                  (setq f-ra r f-imm b)))))
+                                           ((consp e) (unless f-ra (find-cmp (car e)) (find-cmp (cdr e)))))))
+                                (find-cmp rhs))
+                              (when (and f-ra f-imm)
+                                (let* ((fix (append (when (symbolp f-bf) (list (cons f-bf 0)))
+                                                    (when (and f-l (= gw 64)) (list (cons (first f-l) 1)))))
+                                       (zsol (cb-solve-imm f-imm fields 0 fix)))
+                                  (when zsol
+                                    ;; EQ bit is the bit NOT shifted by 3 (LT) or 2 (GT), i.e. bit 1 of 4-bit CR field -> BI = 2 (MSB-0)
+                                    (put :cmp-z (list insn f-ra (append zsol fix) 2) 4)))))))))
 
                     ;; 3. Post/pre-increment byte load & store (for mem_copy idiom)
                     (when (and (null npc) (= (length regw) 2) (null mw))
-                      ;; 2 GPR writes: one is base += imm, one is rt = mem-read 8
                       (let ((upd nil) (ld nil))
                         (dolist (w regw)
                           (let* ((rd (second (car w)))
-                                 (v (cb-strip-wrap (cb-strip-zguard-write rd (cdr w)) gw)))
-                            (cond
-                              ((and (cb-head-is v "+") (= (length v) 3))
-                               (multiple-value-bind (ra ex) (cb-unwrap-reg (second v) gw)
-                                 (declare (ignore ex))
-                                 (when (and (eq ra rd) (not (cb-expr-has-reg-p (third v))))
-                                   (setq upd (list rd (third v))))))
-                              ((and (consp v) (cb-mem-read-op-p (car v)) (eql (second v) 8))
-                               (setq ld (list rd (cb-strip-addr (third v) gw))))
-                              ((and (cb-head-is v "WRAP") (consp (third v))
-                                    (cb-mem-read-op-p (car (third v))) (eql (second (third v)) 8))
-                               (setq ld (list rd (cb-strip-addr (third (third v)) gw)))))))
+                                 (v (cb-strip-wrap (cb-strip-write-guards rd (cdr w)) gw)))
+                            (multiple-value-bind (mw-bits maddr) (cb-mem-read-info v)
+                              (cond
+                                ((and (cb-head-is v "+") (= (length v) 3))
+                                 (multiple-value-bind (ra ex) (cb-unwrap-reg (second v) gw)
+                                   (declare (ignore ex))
+                                   (when (and (eq ra rd) (not (cb-expr-has-reg-p (third v))))
+                                     (setq upd (list rd (third v))))))
+                                ((eql mw-bits 8)
+                                 (setq ld (list rd (cb-strip-addr maddr gw))))
+                                ((and (cb-head-is v "WRAP") (= (length v) 3))
+                                 (multiple-value-bind (wb ma) (cb-mem-read-info (third v))
+                                   (when (eql wb 8) (setq ld (list rd (cb-strip-addr ma gw))))))))))
                         (when (and upd ld)
                           (let* ((rn (first upd)) (imm-e (second upd))
                                  (rt (first ld)) (addr (second ld))
@@ -473,11 +730,11 @@
                               (multiple-value-bind (ar ex) (cb-unwrap-reg addr gw)
                                 (declare (ignore ex))
                                 (when (eq ar rn)
-                                  (put :ld8-post (list insn rt rn sol nil)))))))))
+                                  (put :ld8-post (list insn rt rn sol nil) 5))))))))
 
                     (when (and (null npc) (= (length regw) 1) (= (length mw) 1))
                       (let* ((w (first regw)) (rd (second (car w)))
-                             (v (cb-strip-wrap (cb-strip-zguard-write rd (cdr w)) gw))
+                             (v (cb-strip-wrap (cb-strip-write-guards rd (cdr w)) gw))
                              (m (cdr (first mw))))
                         (when (and (cb-head-is v "+") (= (length v) 3)
                                    (consp m) (eql (second m) 8))
@@ -492,50 +749,99 @@
                                     (multiple-value-bind (rv e2) (cb-unwrap-reg (fourth m) 8)
                                       (declare (ignore e2))
                                       (when (and (eq ar rd) rv (symbolp rv))
-                                        (put :st8-post (list insn rv rd sol nil))))))))))))
+                                        (put :st8-post (list insn rv rd sol nil) 5)))))))))))
 
-                    ;; 4. Plain offset-0 byte load/store & pointer load
-                    (when (and (null npc) (= (length regw) 1) (null mw))
-                      (let* ((w (first regw)) (rd (second (car w)))
-                             (v0 (cb-strip-zguard-write rd (cdr w)))
-                             (v1 (cb-unwrap-bswap (cb-strip-wrap v0 gw)))
-                             (v (if (and (cb-head-is v1 "WRAP") (consp (third v1)) (cb-mem-read-op-p (car (third v1))))
-                                    (third v1) v1)))
-                        (when (and (symbolp rd) (consp v) (cb-mem-read-op-p (car v)))
-                          (let* ((mw-bits (second v))
-                                 (addr (cb-strip-addr (third v) gw)))
-                            (when (and (cb-head-is addr "+") (= (length addr) 3)
-                                       (not (cb-expr-has-reg-p (third addr))))
-                              (multiple-value-bind (ra ex) (cb-unwrap-reg (second addr) gw)
-                                (declare (ignore ex))
-                                (when (and ra (symbolp ra))
-                                  (let ((zsol (cb-solve-imm (third addr) fields 0)))
-                                    (when zsol
-                                      (when (eql mw-bits 8) (put :ld8 (list insn rd ra (third addr) zsol)))
-                                      (when (eql mw-bits aw) (put :ld-ptr (list insn rd ra (third addr) zsol))))))))))))
+                    ;; 4a. Plain offset-0 byte load & pointer load (direct GPR write OR load-delay place write)
+                    (when (and (null npc) (null mw))
+                      (let ((rd nil) (val-expr nil) (via-ld nil))
+                        (cond
+                          ((= (length regw) 1)
+                           (setq rd (second (car (first regw)))
+                                 val-expr (cb-strip-write-guards rd (cdr (first regw)))))
+                          ((and (null regw) ld-reg-place ld-val-place)
+                           (let ((rw (find ld-reg-place raw :key #'car :test #'equal))
+                                 (vw (find ld-val-place raw :key #'car :test #'equal)))
+                             (when (and rw vw)
+                               (let ((r1 (cb-strip-place-guards (second ld-reg-place) (cdr rw)))
+                                     (v1 (cb-strip-place-guards (second ld-val-place) (cdr vw))))
+                                 (when (symbolp r1)
+                                   (setq rd r1 val-expr v1 via-ld t)))))))
+                        (when (and rd (symbolp rd) val-expr)
+                          (let* ((v1 (cb-unwrap-bswap (cb-strip-wrap val-expr gw)))
+                                 (v2 (if (and (cb-head-is v1 "SEXT") (= (length v1) 3)) (third v1) v1))
+                                 (v3 (if (and (cb-head-is v2 "WRAP") (= (length v2) 3)) (third v2) v2)))
+                            (multiple-value-bind (mw-bits maddr) (cb-mem-read-info v3)
+                              (when (and mw-bits maddr)
+                                (let ((addr (cb-strip-addr maddr gw)))
+                                  (when (and (cb-head-is addr "+") (= (length addr) 3)
+                                             (not (cb-expr-has-reg-p (third addr))))
+                                    (multiple-value-bind (ra ex) (cb-unwrap-reg (second addr) gw)
+                                      (declare (ignore ex))
+                                      (when (and ra (symbolp ra))
+                                        (let ((zsol (cb-solve-imm (third addr) fields 0)))
+                                          (when zsol
+                                            (when (eql mw-bits 8)
+                                              (when via-ld (setq has-load-delay t))
+                                              (put :ld8 (list insn rd ra (third addr) zsol)
+                                                   ;; Prefer unsigned byte load (no SEXT 8) over signed LB
+                                                   (if (cb-expr-contains-p val-expr '(sext 8)) 3 5)))
+                                            (when (eql mw-bits aw)
+                                              (when via-ld (setq has-load-delay t))
+                                              (put :ld-ptr (list insn rd ra (third addr) zsol)
+                                                   (if (null raises) 5 3)))))))))))))))
 
+                    ;; 4b. Plain offset-0 byte store (MEM-WRITE / BUS-WRITE8 / DWRITE + TRANSLATE)
                     (when (and (null npc) (null regw) (= (length mw) 1))
-                      (let ((m (cdr (first mw))))
-                        (when (and (consp m) (eql (second m) 8))
-                          (let ((addr (cb-strip-addr (third m) gw)))
-                            (when (and (cb-head-is addr "+") (= (length addr) 3)
-                                       (not (cb-expr-has-reg-p (third addr))))
-                              (multiple-value-bind (ra e1) (cb-unwrap-reg (second addr) gw)
-                                (declare (ignore e1))
-                                (multiple-value-bind (rv e2) (cb-unwrap-reg (fourth m) 8)
-                                  (declare (ignore e2))
-                                  (when (and ra (symbolp ra) rv (symbolp rv))
-                                    (let ((zsol (cb-solve-imm (third addr) fields 0)))
-                                      (when zsol (put :st8 (list insn rv ra (third addr) zsol))))))))))))
+                      (let* ((m-entry (first mw))
+                             (m-op (second (car m-entry)))
+                             (m (cdr m-entry))
+                             (addr nil) (rv nil))
+                        (cond
+                          ;; (MEM-WRITE 8 addr val)
+                          ((and (consp m) (eql (second m) 8) (>= (length m) 4))
+                           (setq addr (cb-strip-addr (third m) gw))
+                           (multiple-value-bind (r e2) (cb-unwrap-reg (fourth m) 8)
+                             (declare (ignore e2))
+                             (setq rv r)))
+                          ;; (xxx-BUS-WRITE8 addr val)
+                          ((and (consp m) (cb-ends-with (symbol-name m-op) "-BUS-WRITE8") (>= (length m) 3))
+                           (setq addr (cb-strip-addr (second m) gw))
+                           (let ((v-fields (remove-if (lambda (f) (cb-expr-contains-p addr f))
+                                                      (cb-expr-fields (third m) fnames))))
+                             (when (= (length v-fields) 1) (setq rv (first v-fields)))))
+                          ;; Conditional :UNKNOWN write paired with a TRANSLATE effect (e.g. VR4300 SB)
+                          ((eq m :unknown)
+                           (let ((tr (find-if (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
+                                                               (cb-ends-with (symbol-name (second (car x))) "-TRANSLATE")
+                                                               (consp (cdr x)) (>= (length (cdr x)) 5)))
+                                              raw)))
+                             (when (and tr (or (cb-ends-with (symbol-name m-op) "-BUS-WRITE8")
+                                               (and (cb-ends-with (symbol-name m-op) "-DWRITE")
+                                                    (eql (fourth (cdr tr)) 1) (eql (fifth (cdr tr)) 1))))
+                               (setq addr (cb-strip-addr (third (cdr tr)) gw))
+                               (let ((rem (remove-if (lambda (f) (cb-expr-contains-p addr f)) fnames)))
+                                 (when (= (length rem) 1) (setq rv (first rem))))))))
+                        (when (and addr rv (symbolp rv) (cb-head-is addr "+") (= (length addr) 3)
+                                   (not (cb-expr-has-reg-p (third addr))))
+                          (multiple-value-bind (ra e1) (cb-unwrap-reg (second addr) gw)
+                            (declare (ignore e1))
+                            (when (and ra (symbolp ra))
+                              (let ((zsol (cb-solve-imm (third addr) fields 0)))
+                                (when zsol (put :st8 (list insn rv ra (third addr) zsol) 5))))))))
 
                     ;; 5. Pure GPR ALU, MOV-IMM, PC-CONST, ADD-RI, SUB-RI
                     (when (and (null npc) (null mw) (= (length regw) 1))
                       (let* ((w (first regw)) (rd (second (car w))))
                         (multiple-value-bind (ok-flags flag-fix) (cb-only-optional-flag-writes-p raw w)
                           (when (and ok-flags (symbolp rd))
-                            (let* ((v0 (cb-strip-zguard-write rd (cdr w)))
-                                   (v (cb-strip-wrap v0 gw)))
-                              ;; Must be full-width (no narrow inner wrap)
+                            (let* ((v0 (cb-strip-write-guards rd (cdr w)))
+                                   (v1 (cb-strip-wrap v0 gw))
+                                   (is-sext32 (and (= gw 64) (cb-head-is v1 "SEXT") (eql (second v1) 32)))
+                                   (v (if is-sext32 (cb-strip-wrap (third v1) 32) v1))
+                                   (aprio (cond ((and (null raises) (not is-sext32)) 6)
+                                                ((null raises) 4)
+                                                ((not is-sext32) 2)
+                                                (t 1))))
                               (unless (and (cb-head-is v "WRAP") (integerp (second v)) (< (second v) gw))
                                 (cond
                                   ;; PC-relative constant producer (ADRP / ADR / AUIPC), never a literal memory load
@@ -548,36 +854,42 @@
                                                (has-mread v))))
                                    (let ((imm-f (remove rd fnames :test #'eq)))
                                      (when imm-f
-                                       ;; Prefer shifted/page-aligned producer (ADRP/AUIPC) over byte-offset ADR
-                                       (if (cb-expr-contains-p v 'ash)
-                                           (put! :pc-const (list insn rd flag-fix))
-                                           (put :pc-const (list insn rd flag-fix))))))
+                                       (put :pc-const (list insn rd flag-fix)
+                                            (if (cb-expr-contains-p v 'ash) 6 4)))))
+
+                                  ;; Shifted-immediate constant producer without reg read (LUI: (ASH imm 16))
+                                  ((and (not (cb-expr-contains-p v pc-form)) (not (cb-expr-has-reg-p v))
+                                        (cb-head-is v "ASH") (eql (third v) 16))
+                                   (put :pc-const (list insn rd flag-fix) 3))
 
                                   ;; Immediate constant load (MOVZ / LI)
                                   ((and (not (cb-expr-contains-p v pc-form)) (not (cb-expr-has-reg-p v)))
                                    (let ((sol1 (cb-solve-imm v fields 7 flag-fix)))
                                      (when sol1
-                                       (put :mov-imm (list insn rd v flag-fix)))))
+                                       (put :mov-imm (list insn rd v flag-fix) aprio))))
 
                                   ;; Binary reg-reg or reg-imm ops
                                   ((and (consp v) (symbolp (car v)))
                                    (let ((op (symbol-name (car v))))
                                      (cond
-                                       ;; ADD / ADD-RI / SUB-RI (lognot + 1)
+                                       ;; ADD / ADD-RI / SUB-RI / shifted-imm ADDIS
                                        ((and (string= op "+") (or (= (length v) 3) (and (= (length v) 4) (eql (fourth v) 0))))
                                         (multiple-value-bind (ra exa) (cb-unwrap-reg (second v) gw)
                                           (when (and ra (symbolp ra))
                                             (multiple-value-bind (rb exb) (cb-unwrap-reg (third v) gw)
                                               (cond
                                                 ((and rb (symbolp rb))
-                                                 (put :add-rr (list insn rd ra rb (append flag-fix exa exb))))
+                                                 (put :add-rr (list insn rd ra rb (append flag-fix exa exb)) aprio))
                                                 ((and (not (cb-expr-has-reg-p (third v))) (not (cb-expr-contains-p (third v) pc-form)))
                                                  (let ((fix (append flag-fix exa)))
                                                    (when (cb-solve-imm (third v) fields 7 fix)
-                                                     (put :add-ri (list insn rd ra (third v) fix))
-                                                     ;; If signed imm supports -1, also serves as :sub-ri!
+                                                     (put :add-ri (list insn rd ra (third v) fix) aprio)
                                                      (when (cb-solve-imm (third v) fields -1 fix)
-                                                       (put :sub-ri (list insn rd ra (third v) fix t)))))))))))
+                                                       (put :sub-ri (list insn rd ra (third v) fix t) aprio)))
+                                                   ;; Shifted-imm (+ (if (= ra 0) 0 ra) (ash imm 16)) -> ADDIS/LIS for :pc-const
+                                                   (when (and (cb-head-is (third v) "ASH") (eql (third (third v)) 16)
+                                                              (consp (second v)) (eq (car (second v)) 'if) (eql (third (second v)) 0))
+                                                     (put :pc-const (list insn rd (cons (cons ra 0) fix)) 3)))))))))
                                        ;; SUB-RI via (+ ra (lognot imm) 1) (A64 sub-addsub-imm-64)
                                        ((and (string= op "+") (= (length v) 4) (eql (fourth v) 1))
                                         (multiple-value-bind (ra exa) (cb-unwrap-reg (second v) gw)
@@ -586,13 +898,13 @@
                                                        (not (cb-expr-has-reg-p (second b))))
                                               (let ((fix (append flag-fix exa)))
                                                 (when (cb-solve-imm (second b) fields 1 fix)
-                                                  (put! :sub-ri (list insn rd ra (second b) fix nil))))))))
+                                                  (put :sub-ri (list insn rd ra (second b) fix nil) (+ aprio 1))))))))
                                        ;; SUB-RR
                                        ((and (string= op "-") (= (length v) 3))
                                         (multiple-value-bind (ra exa) (cb-unwrap-reg (second v) gw)
                                           (multiple-value-bind (rb exb) (cb-unwrap-reg (third v) gw)
                                             (when (and ra (symbolp ra) rb (symbolp rb))
-                                              (put :sub-rr (list insn rd ra rb (append flag-fix exa exb)))))))
+                                              (put :sub-rr (list insn rd ra rb (append flag-fix exa exb)) aprio)))))
                                        ;; XOR-RR / AND-RR / OR-RR
                                        ((and (member op '("LOGXOR" "LOGAND" "LOGIOR") :test #'string=) (= (length v) 3))
                                         (multiple-value-bind (ra exa) (cb-unwrap-reg (second v) gw)
@@ -601,28 +913,31 @@
                                               (let ((k (cond ((string= op "LOGXOR") :xor-rr)
                                                              ((string= op "LOGAND") :and-rr)
                                                              (t :or-rr))))
-                                                (put k (list insn rd ra rb (append flag-fix exa exb))))))))
+                                                (put k (list insn rd ra rb (append flag-fix exa exb)) aprio))))))
                                        ;; GPR-hosted IEEE FP (CBC fadd64 / fmul64)
                                        ((and (cb-expr-contains-p v 'core::fadd)
                                              (not (cb-expr-contains-p v 'core::fmul)))
                                         (let ((rf-used (remove rd (cb-expr-fields v fnames) :test #'eq)))
                                           (when (= (length rf-used) 2)
-                                            (put :fadd (list insn :gpr rd (first rf-used) (second rf-used) flag-fix)))))
+                                            (put :fadd (list insn :gpr rd (first rf-used) (second rf-used) flag-fix) 5))))
                                        ((and (cb-expr-contains-p v 'core::fmul)
                                              (not (cb-expr-contains-p v 'core::fadd)))
                                         (let ((rf-used (remove rd (cb-expr-fields v fnames) :test #'eq)))
                                           (when (= (length rf-used) 2)
-                                            (put :fmul (list insn :gpr rd (first rf-used) (second rf-used) flag-fix)))))))))))))))
+                                            (put :fmul (list insn :gpr rd (first rf-used) (second rf-used) flag-fix) 5))))))))))))))
 
-                    ;; 6. Non-GPR FP / SIMD fadd & fmul (e.g. A64 fadd-advsimd / fadd-float)
+                    ;; 6. Non-GPR FP / SIMD fadd & fmul (e.g. A64 fadd-float, RV64 fadd.d, PPU fadd, VR4300 add.d)
                     (when (and (null npc) (null mw) (null regw))
-                      (let ((rfw (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :place)
-                                                           (consp (second (car w))) (eq (car (second (car w))) :rf)
-                                                           (= (length (second (car w))) 3)))
+                      (let ((rfw (find-if (lambda (w)
+                                            (and (consp (car w)) (eq (caar w) :place) (consp (second (car w)))
+                                                 (or (and (eq (car (second (car w))) :rf) (= (length (second (car w))) 3))
+                                                     (and (eq (car (second (car w))) 'aref) (= (length (second (car w))) 3)))))
                                           raw)))
                         (when rfw
-                          (let* ((rf-name (second (second (car rfw))))
-                                 (rd (third (second (car rfw))))
+                          (let* ((place (second (car rfw)))
+                                 (is-aref (eq (car place) 'aref))
+                                 (rf-name (second place))
+                                 (rd (third place))
                                  (rhs (cdr rfw)))
                             (when (symbolp rd)
                               (labels ((has-name-sub (e sub)
@@ -634,6 +949,9 @@
                                       (is-mul (and (or (cb-expr-contains-p rhs 'core::fmul) (has-name-sub rhs "FP-MUL"))
                                                    (not (has-name-sub rhs "FP-MULX"))))
                                       (is-vec (cb-expr-contains-p rhs 'core::vmap))
+                                      (is-f64 (or (cb-expr-contains-p rhs :f64) (has-name-sub (core:insn-name insn) ".D")))
+                                      (is-f32 (or (cb-expr-contains-p rhs :f32) (has-name-sub (core:insn-name insn) ".S")
+                                                  (cb-ends-with (symbol-name (core:insn-name insn)) "S")))
                                       (src-rfs nil))
                                   (when (and (or is-add is-mul) (not (and is-add is-mul))
                                              (not (has-name-sub (core:insn-name insn) "ADDP"))
@@ -641,9 +959,11 @@
                                              (not (has-name-sub (core:insn-name insn) "MULX")))
                                     (labels ((find-srcs (e)
                                                (cond
-                                                 ((and (consp e) (eq (car e) :rf) (eq (second e) rf-name)
-                                                       (symbolp (third e)) (not (eq (third e) rd)))
-                                                  (pushnew (third e) src-rfs :test #'eq))
+                                                 ((and (consp e)
+                                                       (if is-aref (eq (car e) 'aref) (eq (car e) :rf))
+                                                       (equal (second e) rf-name))
+                                                  (dolist (sf (cb-expr-fields (third e) fnames))
+                                                    (unless (eq sf rd) (pushnew sf src-rfs :test #'eq))))
                                                  ((consp e) (find-srcs (car e)) (find-srcs (cdr e))))))
                                       (find-srcs rhs))
                                     (when (= (length src-rfs) 2)
@@ -652,46 +972,31 @@
                                                             collect (cons f (if (string= (symbol-name f) "Q") 1
                                                                                 (if (string= (symbol-name f) "FTYPE") 1 0)))))
                                              (k (if is-add :fadd :fmul))
+                                             (fprio (cond (is-vec 2) ((and is-f64 (not is-f32)) 6) (t 4)))
                                              (entry (list insn rf-name rd (first src-rfs) (second src-rfs) extra)))
-                                        ;; Prefer standard scalar IEEE FP (FADD-FLOAT / FMUL-FLOAT / FADD-D) when present,
-                                        ;; falling back to vector SIMD if no scalar form exists
-                                        (if (not is-vec) (put! k entry) (put k entry)))))))))))))))))
+                                        (put k entry fprio))))))))))))))))
 
-          ;; Fallback for :mov-imm via :add-ri with hardwired zero register (PPU ADDI rD, 0, imm; RV64 ADDI rd, x0, imm)
+          ;; Synthesize 2-word :br-nz from :cmp-z + :bc-flag0 when ISA lacks single-instruction :br-nz (e.g. PPU)
+          (when (and (null (gethash :br-nz tbl)) (gethash :cmp-z tbl) (gethash :bc-flag0 tbl))
+            (setf (gethash :br-nz tbl) (list :cmp-bc (gethash :cmp-z tbl) (gethash :bc-flag0 tbl))))
+          ;; Synthesize 2-word :icall from :mt-rf-<rf> + :icall-rf (e.g. PPU mtctr + bctrl)
+          (when (and (null (gethash :icall tbl)) (gethash :icall-rf tbl))
+            (destructuring-bind (bc-insn rf-sym bc-fix) (gethash :icall-rf tbl)
+              (let ((mt (gethash (intern (format nil "MT-RF-~A" (symbol-name rf-sym)) :keyword) tbl)))
+                (when mt
+                  (setf (gethash :icall tbl) (list :mt-bc mt (list bc-insn bc-fix)))))))
+          ;; Fallback for :mov-imm via :add-ri with hardwired zero register (PPU ADDI rD, 0, imm; RV64/MIPS ADDI(U) rd, r0, imm)
           (when (and (null (gethash :mov-imm tbl)) (gethash :add-ri tbl))
             (destructuring-bind (insn rd ra imm-e fix) (gethash :add-ri tbl)
               (let ((zreg (or z 0)))
                 (setf (gethash :mov-imm tbl) (list insn rd imm-e (cons (cons ra zreg) fix))))))
-          ;; Fallback for :pc-const via :mov-imm when ISA has no PC-relative data op
+          ;; Fallback for :pc-const via :mov-imm when ISA has no PC-relative or shifted-imm producer
           (when (and (null (gethash :pc-const tbl)) (gethash :mov-imm tbl))
             (setf (gethash :pc-const tbl) (cons :from-mov (gethash :mov-imm tbl))))
-          ;; Fallback for :sub-rr via :xor-rr if ISA has inverted SUBF only
-          (list :isa isa :ib ib :delay delay :aw aw :gw gw :z z
+          (list :isa isa :ib ib :delay delay :load-delay has-load-delay :aw aw :gw gw :z z
                 :link-num link-num :link-rf link-rf :regs regs :tbl tbl)))))
 
-  ;; ---- Portable encoder helpers over discovered table ----
-
-  (defun cb-enc-mov (d rd imm)
-    (let* ((isa (getf d :isa)) (e (gethash :mov-imm (getf d :tbl))))
-      (unless e (error "cpubench: ~S lacks :mov-imm" isa))
-      (destructuring-bind (insn f-rd imm-e fix) e
-        (let ((sol (cb-solve-imm imm-e (core:insn-fields insn) imm fix)))
-          (unless sol (error "cpubench: ~S cannot encode :mov-imm ~D" isa imm))
-          (cb-encode-with isa insn (cons (cons f-rd rd) (append sol fix)))))))
-
-  (defun cb-enc-pc-const (d rd k)
-    (let* ((isa (getf d :isa)) (e (gethash :pc-const (getf d :tbl))))
-      (unless e (error "cpubench: ~S lacks :pc-const" isa))
-      (if (eq (car e) :from-mov)
-          (cb-enc-mov d rd k)
-          (destructuring-bind (insn f-rd fix) e
-            ;; Set first immediate field to small non-zero page/offset K so each producer is distinct
-            (let* ((imm-f (find-if (lambda (f) (and (not (eq (first f) f-rd))
-                                                    (not (assoc (first f) fix :test #'eq))))
-                                   (core:insn-fields insn)))
-                   (binds (cons (cons f-rd rd)
-                                (if imm-f (cons (cons (first imm-f) k) fix) fix))))
-              (cb-encode-with isa insn binds))))))
+  ;; ---- Portable encoder helpers over discovered table (each returns a list of words) ----
 
   (defun cb-enc-mov-imm (d rd imm)
     (let* ((isa (getf d :isa)) (e (gethash :mov-imm (getf d :tbl))))
@@ -700,6 +1005,19 @@
         (let ((sol (cb-solve-imm imm-e (core:insn-fields insn) imm fix)))
           (unless sol (error "cpubench: ~S cannot encode :mov-imm ~D" isa imm))
           (cb-encode-with isa insn (append (list (cons f-rd rd)) sol fix))))))
+
+  (defun cb-enc-pc-const (d rd k)
+    (let* ((isa (getf d :isa)) (e (gethash :pc-const (getf d :tbl))))
+      (unless e (error "cpubench: ~S lacks :pc-const" isa))
+      (if (eq (car e) :from-mov)
+          (cb-enc-mov-imm d rd k)
+          (destructuring-bind (insn f-rd fix) e
+            (let* ((imm-f (find-if (lambda (f) (and (not (eq (first f) f-rd))
+                                                    (not (assoc (first f) fix :test #'eq))))
+                                   (core:insn-fields insn)))
+                   (binds (cons (cons f-rd rd)
+                                (if imm-f (cons (cons (first imm-f) k) fix) fix))))
+              (cb-encode-with isa insn binds))))))
 
   (defun cb-enc-rr (d kind rd ra rb)
     (let* ((isa (getf d :isa)) (e (gethash kind (getf d :tbl))))
@@ -723,6 +1041,13 @@
                (sol (cb-solve-imm imm-e (core:insn-fields insn) want fix)))
           (unless sol (error "cpubench: ~S cannot encode :sub-ri ~D" isa imm))
           (cb-encode-with isa insn (append (list (cons f-rd rd) (cons f-ra ra)) sol fix))))))
+
+  (defun cb-enc-nop (d)
+    "Synthesize a no-op word from discovered :add-ri or :or-rr (zero hardcoded opcodes)."
+    (let ((z (or (getf d :z) 0)))
+      (if (gethash :add-ri (getf d :tbl))
+          (cb-enc-add-ri d z z 0)
+          (cb-enc-rr d :or-rr z z z))))
 
   (defun cb-enc-ld8-post (d rt rn)
     (let* ((isa (getf d :isa)) (e (gethash :ld8-post (getf d :tbl))))
@@ -757,42 +1082,94 @@
         (let ((sol (or (cb-solve-imm imm-e (core:insn-fields insn) off) zsol)))
           (cb-encode-with isa insn (append (list (cons f-rt rt) (cons f-rn rn)) sol))))))
 
-  (defun cb-enc-br-nz (d rt delta-bytes)
-    (let* ((isa (getf d :isa)) (e (gethash :br-nz (getf d :tbl))))
+  (defun cb-enc-br-nz-len (d)
+    (let ((e (gethash :br-nz (getf d :tbl))))
+      (+ (if (and e (eq (car e) :cmp-bc)) 2 1) (getf d :delay))))
+
+  (defun cb-enc-br-nz-words (d rt from-idx target-idx)
+    (let* ((isa (getf d :isa)) (ib (getf d :ib)) (delay (getf d :delay))
+           (e (gethash :br-nz (getf d :tbl)))
+           (nops (loop repeat delay collect (cb-enc-nop d))))
       (unless e (error "cpubench: ~S lacks :br-nz" isa))
-      (destructuring-bind (insn f-rt rel-e fix) e
-        (let ((sol (cb-solve-imm rel-e (core:insn-fields insn) delta-bytes fix)))
-          (unless sol (error "cpubench: ~S cannot encode :br-nz delta ~D" isa delta-bytes))
-          (cb-encode-with isa insn (append (list (cons f-rt rt)) sol fix))))))
+      (ecase (car e)
+        (:reg
+         (destructuring-bind (tag insn f-rt rel-e fix rel-next) e
+           (declare (ignore tag))
+           (let* ((base-idx (+ from-idx (if rel-next 1 0)))
+                  (delta (* (- target-idx base-idx) ib))
+                  (sol (cb-solve-imm rel-e (core:insn-fields insn) delta fix)))
+             (unless sol (error "cpubench: ~S cannot encode :br-nz delta ~D" isa delta))
+             (cons (cb-encode-with isa insn (append (list (cons f-rt rt)) sol fix)) nops))))
+        (:cmp-bc
+         (destructuring-bind (tag cmp-e bc-e) e
+           (declare (ignore tag))
+           (destructuring-bind (c-insn c-ra c-fix bi-val) cmp-e
+             (destructuring-bind (b-insn rel-e bo-pair bi-f b-fix rel-next) bc-e
+               (let* ((br-idx (+ from-idx 1))
+                      (base-idx (+ br-idx (if rel-next 1 0)))
+                      (delta (* (- target-idx base-idx) ib))
+                      (bfix (append (list bo-pair) (when bi-f (list (cons bi-f bi-val))) b-fix))
+                      (sol (cb-solve-imm rel-e (core:insn-fields b-insn) delta bfix)))
+                 (unless sol (error "cpubench: ~S cannot encode :bc-flag0 delta ~D" isa delta))
+                 (append (list (cb-encode-with isa c-insn (cons (cons c-ra rt) c-fix))
+                               (cb-encode-with isa b-insn (append sol bfix)))
+                         nops)))))))))
 
-  (defun cb-enc-b-rel (d delta-bytes)
-    (let* ((isa (getf d :isa)) (e (gethash :b-rel (getf d :tbl))))
+  (defun cb-enc-b-rel-words (d from-idx target-idx)
+    (let* ((isa (getf d :isa)) (ib (getf d :ib)) (delay (getf d :delay))
+           (e (gethash :b-rel (getf d :tbl)))
+           (nops (loop repeat delay collect (cb-enc-nop d))))
       (unless e (error "cpubench: ~S lacks :b-rel" isa))
-      (destructuring-bind (insn rel-e fix) e
-        (let ((sol (cb-solve-imm rel-e (core:insn-fields insn) delta-bytes fix)))
-          (unless sol (error "cpubench: ~S cannot encode :b-rel delta ~D" isa delta-bytes))
-          (cb-encode-with isa insn (append sol fix))))))
+      (destructuring-bind (insn rel-e fix rel-next) e
+        (let* ((base-idx (+ from-idx (if rel-next 1 0)))
+               (delta (* (- target-idx base-idx) ib))
+               (sol (cb-solve-imm rel-e (core:insn-fields insn) delta fix)))
+          (unless sol (error "cpubench: ~S cannot encode :b-rel delta ~D" isa delta))
+          (cons (cb-encode-with isa insn (append sol fix)) nops)))))
 
-  (defun cb-enc-call-rel (d delta-bytes)
-    (let* ((isa (getf d :isa)) (e (gethash :call-rel (getf d :tbl))))
+  (defun cb-enc-call-rel-words (d from-idx target-idx)
+    (let* ((isa (getf d :isa)) (ib (getf d :ib)) (delay (getf d :delay))
+           (e (gethash :call-rel (getf d :tbl)))
+           (nops (loop repeat delay collect (cb-enc-nop d))))
       (unless e (error "cpubench: ~S lacks :call-rel" isa))
-      (destructuring-bind (insn rel-e fix) e
-        (let ((sol (cb-solve-imm rel-e (core:insn-fields insn) delta-bytes fix)))
-          (unless sol (error "cpubench: ~S cannot encode :call-rel delta ~D" isa delta-bytes))
-          (cb-encode-with isa insn (append sol fix))))))
+      (destructuring-bind (insn rel-e fix rel-next) e
+        (let* ((base-idx (+ from-idx (if rel-next 1 0)))
+               (delta (* (- target-idx base-idx) ib))
+               (sol (cb-solve-imm rel-e (core:insn-fields insn) delta fix)))
+          (unless sol (error "cpubench: ~S cannot encode :call-rel delta ~D" isa delta))
+          (cons (cb-encode-with isa insn (append sol fix)) nops)))))
 
-  (defun cb-enc-icall (d rm)
-    (let* ((isa (getf d :isa)) (e (gethash :icall (getf d :tbl))))
+  (defun cb-enc-icall-len (d)
+    (let ((e (gethash :icall (getf d :tbl))))
+      (+ (if (and e (eq (car e) :mt-bc)) 2 1) (getf d :delay))))
+
+  (defun cb-enc-icall-words (d rm)
+    (let* ((isa (getf d :isa)) (delay (getf d :delay))
+           (e (gethash :icall (getf d :tbl)))
+           (nops (loop repeat delay collect (cb-enc-nop d))))
       (unless e (error "cpubench: ~S lacks :icall" isa))
-      (destructuring-bind (insn f-rm fix) e
-        (cb-encode-with isa insn (cons (cons f-rm rm) fix)))))
+      (ecase (car e)
+        (:reg
+         (destructuring-bind (tag insn f-rm fix) e
+           (declare (ignore tag))
+           (cons (cb-encode-with isa insn (cons (cons f-rm rm) fix)) nops)))
+        (:mt-bc
+         (destructuring-bind (tag mt-e bc-e) e
+           (declare (ignore tag))
+           (destructuring-bind (mt-insn f-rs mt-fix) mt-e
+             (destructuring-bind (bc-insn bc-fix) bc-e
+               (append (list (cb-encode-with isa mt-insn (cons (cons f-rs rm) mt-fix))
+                             (cb-encode-with isa bc-insn bc-fix))
+                       nops))))))))
 
-  (defun cb-enc-ret (d)
-    (let* ((isa (getf d :isa)) (e (gethash :ret (getf d :tbl))))
+  (defun cb-enc-ret-words (d)
+    (let* ((isa (getf d :isa)) (delay (getf d :delay))
+           (e (gethash :ret (getf d :tbl)))
+           (nops (loop repeat delay collect (cb-enc-nop d))))
       (unless e (error "cpubench: ~S lacks :ret" isa))
       (destructuring-bind (insn f-rm fix) e
         (let ((lnum (getf d :link-num)))
-          (cb-encode-with isa insn (if (and f-rm lnum) (cons (cons f-rm lnum) fix) fix))))))
+          (cons (cb-encode-with isa insn (if (and f-rm lnum) (cons (cons f-rm lnum) fix) fix)) nops)))))
 
   (defun cb-enc-fp (d kind fd fa fb)
     (let* ((isa (getf d :isa)) (e (gethash kind (getf d :tbl))))
@@ -805,32 +1182,79 @@
     (let* ((isa (getf d :isa)) (e (gethash :halt (getf d :tbl))))
       (when e (cb-encode-with isa (first e) (second e)))))
 
-  ;; ---- The 5 portable workloads described ONCE ----
+  ;; ---- 2-pass symbolic label emitter (handles delay slots & 1-or-2-word branches cleanly) ----
+
+  (defun cb-assemble (d items)
+    "Assemble symbolic ITEMS into (values word-list label-byte-offset-alist).
+     Items: (:label sym), (:word w), (:br-nz reg target-label), (:b-rel target-label),
+            (:call-rel target-label), (:icall reg), (:ret), (:nop)."
+    (let ((ib (getf d :ib))
+          (delay (getf d :delay))
+          (labels (make-hash-table :test 'eq))
+          (pos 0))
+      ;; Pass 1: record word index of every label
+      (dolist (it items)
+        (ecase (car it)
+          (:label (setf (gethash (second it) labels) pos))
+          (:word  (incf pos 1))
+          (:nop   (incf pos 1))
+          (:br-nz (incf pos (cb-enc-br-nz-len d)))
+          (:b-rel (incf pos (+ 1 delay)))
+          (:call-rel (incf pos (+ 1 delay)))
+          (:icall (incf pos (cb-enc-icall-len d)))
+          (:ret   (incf pos (+ 1 delay)))))
+      ;; Pass 2: emit words
+      (let ((out nil) (idx 0))
+        (dolist (it items)
+          (ecase (car it)
+            (:label nil)
+            (:word (push (second it) out) (incf idx 1))
+            (:nop  (push (cb-enc-nop d) out) (incf idx 1))
+            (:br-nz
+             (let ((ws (cb-enc-br-nz-words d (second it) idx (gethash (third it) labels))))
+               (dolist (w ws) (push w out) (incf idx 1))))
+            (:b-rel
+             (let ((ws (cb-enc-b-rel-words d idx (gethash (second it) labels))))
+               (dolist (w ws) (push w out) (incf idx 1))))
+            (:call-rel
+             (let ((ws (cb-enc-call-rel-words d idx (gethash (second it) labels))))
+               (dolist (w ws) (push w out) (incf idx 1))))
+            (:icall
+             (let ((ws (cb-enc-icall-words d (second it))))
+               (dolist (w ws) (push w out) (incf idx 1))))
+            (:ret
+             (let ((ws (cb-enc-ret-words d)))
+               (dolist (w ws) (push w out) (incf idx 1))))))
+        (let ((offs nil))
+          (maphash (lambda (k v) (push (cons k (* v ib)) offs)) labels)
+          (values (nreverse out) offs)))))
+
+  ;; ---- The 6 portable workloads described ONCE ----
 
   (defun cb-synth-workloads (isa &key abi)
-    "Synthesize the 5 portable CPU benchmark workloads for ISA from DEFINSN.
-     Returns plist (:ib IB :regs REGS :link LINK :fp-rf FP-RF :has-halt BOOL
-                    :alu WORDS :pc-const WORDS :mem-copy WORDS :call-ind (WORDS . TARGET-OFFS) :vec-fp WORDS-OR-NIL).
-     Register convention (using discovered safe scratch registers R0..R7):
-       R0 = loop counter (initialized by harness)
-       R1 = dst pointer / table base (initialized by harness)
-       R2 = src pointer / accumulator (initialized by harness)
-       R3..R7 = working scratch / accumulators."
+    "Synthesize the 6 portable CPU benchmark workloads for ISA from DEFINSN.
+     Returns plist (:ib IB :delay DELAY :load-delay BOOL :aw AW :gw GW :regs REGS :link-num LINK
+                    :fp-rf FP-RF :has-halt BOOL
+                    :alu WORDS :pc-const WORDS :mem-copy WORDS :call-ind (WORDS . TARGET-OFFS)
+                    :vec-fp WORDS-OR-NIL :block-hop WORDS-OR-NIL)."
     (let* ((d (cb-discover-isa isa :abi abi))
            (ib (getf d :ib))
+           (ld-delay (getf d :load-delay))
            (regs (getf d :regs))
            (r0 (nth 0 regs)) (r1 (nth 1 regs)) (r2 (nth 2 regs)) (r3 (nth 3 regs))
            (r4 (nth 4 regs)) (r5 (nth 5 regs)) (r6 (nth 6 regs)) (r7 (nth 7 regs))
            (halt-w (cb-enc-halt d))
-           (end-w (if halt-w (list halt-w) nil))
+           (end-it (if halt-w (list (list :word halt-w)) nil))
            (tbl (getf d :tbl)))
       (flet ((loop-back (body-words)
-               (let* ((step (cb-enc-sub-ri d r0 r0 1))
-                      (n (+ (length body-words) 1))
-                      (br (cb-enc-br-nz d r0 (- (* n ib)))))
-                 (append body-words (list step br) end-w))))
-        ;; 1. ALU tight register loop (10 insns/iter)
-        (let* ((alu
+               (cb-assemble d
+                 (append (list '(:label :top))
+                         (mapcar (lambda (w) (list :word w)) body-words)
+                         (list (list :word (cb-enc-sub-ri d r0 r0 1))
+                               (list :br-nz r0 :top))
+                         end-it))))
+        (let* (;; 1. ALU tight register loop
+               (alu
                  (loop-back
                   (list (cb-enc-rr d :add-rr r2 r2 r3)
                         (cb-enc-rr d :xor-rr r4 r2 r5)
@@ -841,7 +1265,7 @@
                         (cb-enc-rr d :xor-rr r2 r2 r7)
                         (cb-enc-add-ri d r3 r3 7))))
 
-               ;; 2. Constant-base + ADD-imm chains (10 insns/iter: 4x const-base + add-ri + combine)
+               ;; 2. Constant-base + ADD-imm chains (ADRP/AUIPC/LUI/ADDIS + ADDI)
                (pc-const
                  (loop-back
                   (list (cb-enc-pc-const d r3 1)
@@ -854,7 +1278,8 @@
                         (cb-enc-add-ri d r7 r3 #x369)
                         (cb-enc-rr d :add-rr r2 r2 r7))))
 
-               ;; 3. Byte-copy self-loop (post-inc if DEFINSN has it, else ld8+st8+addi+addi)
+               ;; 3. Byte-copy self-loop (post-inc if DEFINSN has it; else ld8 + inc src + st8 + inc dst
+               ;; so load-delay slots on R3000A are filled usefully without a wasted NOP)
                (mem-copy
                  (if (and (gethash :ld8-post tbl) (gethash :st8-post tbl))
                      (loop-back
@@ -862,62 +1287,44 @@
                             (cb-enc-st8-post d r3 r1)))
                      (loop-back
                       (list (cb-enc-ld8 d r3 r2)
-                            (cb-enc-st8 d r3 r1)
                             (cb-enc-add-ri d r2 r2 1)
+                            (cb-enc-st8 d r3 r1)
                             (cb-enc-add-ri d r1 r1 1)))))
 
                ;; 4. Direct call/ret + 4-target indirect call dispatch
-               ;; Layout:
-               ;;   0: call-rel helper
-               ;;   1: r3 = r0 & 3  (selects target 0..3 via table at r1) -> use low bits * ptr-bytes via add+add
-               ;;   Wait: simple table walk: r4 = r1 + (r3 * 8) where r3 cycles 0,8,16,24 via mask!
-               ;;   Even simpler and 100% portable (no shift needed):
-               ;;     r6 = ld-ptr [r1 + 0]; icall r6   (target 0)
-               ;;     r6 = ld-ptr [r1 + 8]; icall r6   (target 1)
-               ;;     r6 = ld-ptr [r1 + 16]; icall r6  (target 2)
-               ;;     r6 = ld-ptr [r1 + 24]; icall r6  (target 3)
-               ;;     call-rel helper
-               ;;     sub-ri r0, r0, 1; br-nz r0, 0; halt
-               ;;   helper: add-ri r2, r2, 3; xor-rr r2, r2, r3; ret
-               ;;   target k (k=0..3): add-ri r3, r3, (k+1); add-rr r2, r2, r3; ret
                (call-ind
                  (when (and (gethash :call-rel tbl) (gethash :icall tbl) (gethash :ret tbl) (gethash :ld-ptr tbl))
-                   (let* ((ptr-b (floor (getf d :aw) 8))
-                          (loop-len (+ 9 2 (if halt-w 1 0))) ; 4*(ld-ptr+icall) + call-rel + sub + br-nz + [halt]
-                          (helper-idx loop-len)
-                          (t0-idx (+ helper-idx 3))
-                          (target-offs (loop for k below 4 collect (* (+ t0-idx (* k 3)) ib)))
-                          (body
-                            (append
-                              (list (cb-enc-ld-ptr d r6 r1 (* 0 ptr-b))
-                                    (cb-enc-icall d r6)
-                                    (cb-enc-ld-ptr d r6 r1 (* 1 ptr-b))
-                                    (cb-enc-icall d r6)
-                                    (cb-enc-ld-ptr d r6 r1 (* 2 ptr-b))
-                                    (cb-enc-icall d r6)
-                                    (cb-enc-ld-ptr d r6 r1 (* 3 ptr-b))
-                                    (cb-enc-icall d r6)
-                                    (cb-enc-call-rel d (* (- helper-idx 8) ib))
-                                    (cb-enc-sub-ri d r0 r0 1)
-                                    (cb-enc-br-nz d r0 (- (* 10 ib))))
-                              end-w
-                              ;; helper (3 words)
-                              (list (cb-enc-add-ri d r2 r2 3)
-                                    (cb-enc-rr d :xor-rr r2 r2 r3)
-                                    (cb-enc-ret d))
-                              ;; 4 indirect targets (3 words each)
-                              (loop for k below 4
-                                    append (list (cb-enc-add-ri d r3 r3 (+ k 1))
-                                                 (cb-enc-rr d :add-rr r2 r2 r3)
-                                                 (cb-enc-ret d))))))
-                     (cons body target-offs))))
+                   (let ((ptr-b (floor (getf d :aw) 8)))
+                     (multiple-value-bind (ws offs)
+                         (cb-assemble d
+                           (append
+                             (list '(:label :top))
+                             (loop for k below 4
+                                   append (append (list (list :word (cb-enc-ld-ptr d r6 r1 (* k ptr-b))))
+                                                  (when ld-delay (list '(:nop)))
+                                                  (list (list :icall r6))))
+                             (list '(:call-rel :helper)
+                                   (list :word (cb-enc-sub-ri d r0 r0 1))
+                                   (list :br-nz r0 :top))
+                             (if halt-w end-it (list '(:b-rel :done)))
+                             (list '(:label :helper)
+                                   (list :word (cb-enc-add-ri d r2 r2 3))
+                                   (list :word (cb-enc-rr d :xor-rr r2 r2 r3))
+                                   '(:ret))
+                             (loop for k below 4
+                                   for lbl = (nth k '(:t0 :t1 :t2 :t3))
+                                   append (list (list :label lbl)
+                                                (list :word (cb-enc-add-ri d r3 r3 (+ k 1)))
+                                                (list :word (cb-enc-rr d :add-rr r2 r2 r3))
+                                                '(:ret)))
+                             (unless halt-w (list '(:label :done)))))
+                       (cons ws (mapcar (lambda (l) (cdr (assoc l offs :test #'eq))) '(:t0 :t1 :t2 :t3)))))))
 
                ;; 5. FP/SIMD inner loop (8 FP ops/iter)
                (fp-info (gethash :fadd tbl))
                (fp-rf (and fp-info (second fp-info)))
                (vec-fp
                  (when (and (gethash :fadd tbl) (gethash :fmul tbl))
-                   ;; If FP lives in GPRs (like CBC), use high scratch GPRs r4..r7; else use FP regs 0..3
                    (let ((f0 (if (eq fp-rf :gpr) r4 0))
                          (f1 (if (eq fp-rf :gpr) r5 1))
                          (f2 (if (eq fp-rf :gpr) r6 2))
@@ -930,12 +1337,38 @@
                             (cb-enc-fp d :fadd f0 f0 f3)
                             (cb-enc-fp d :fmul f1 f1 f2)
                             (cb-enc-fp d :fadd f2 f2 f0)
-                            (cb-enc-fp d :fmul f3 f3 f1)))))))
-          (list :ib ib :delay (getf d :delay) :aw (getf d :aw) :gw (getf d :gw)
-                :regs regs :link-num (getf d :link-num) :fp-rf fp-rf :has-halt (and halt-w t)
-                :alu alu :pc-const pc-const :mem-copy mem-copy :call-ind call-ind :vec-fp vec-fp))))))
+                            (cb-enc-fp d :fmul f3 f3 f1))))))
 
-;;; ---- Formatting helpers (static subset, CTIL C99 safe) ----
+               ;; 6. Cross-block register transfer / load-hit-store (LHS) workload:
+               ;; 4 short non-sequential blocks (A -> C -> B -> D -> A) carrying live guest registers
+               ;; across every boundary to measure block chaining and Cell PPU in-order LHS stalls
+               (block-hop
+                 (when (gethash :b-rel tbl)
+                   (cb-assemble d
+                     (append
+                       (list '(:label :a)
+                             (list :word (cb-enc-rr d :add-rr r2 r2 r3))
+                             (list :word (cb-enc-rr d :xor-rr r4 r4 r2))
+                             '(:b-rel :c)
+                             '(:label :b)
+                             (list :word (cb-enc-add-ri d r3 r3 5))
+                             (list :word (cb-enc-rr d :xor-rr r5 r5 r3))
+                             '(:b-rel :d)
+                             '(:label :c)
+                             (list :word (cb-enc-rr d :add-rr r6 r4 r5))
+                             (list :word (cb-enc-add-ri d r2 r2 1))
+                             '(:b-rel :b)
+                             '(:label :d)
+                             (list :word (cb-enc-rr d :xor-rr r7 r6 r2))
+                             (list :word (cb-enc-sub-ri d r0 r0 1))
+                             (list :br-nz r0 :a))
+                       end-it)))))
+          (list :ib ib :delay (getf d :delay) :load-delay ld-delay :aw (getf d :aw) :gw (getf d :gw)
+                :regs regs :link-num (getf d :link-num) :fp-rf fp-rf :has-halt (and halt-w t)
+                :alu alu :pc-const pc-const :mem-copy mem-copy :call-ind call-ind
+                :vec-fp vec-fp :block-hop block-hop))))))
+
+;;; ---- Formatting & checksum helpers (static subset, CTIL C99 safe) ----
 
 (defun cb-write-fixed2 (num den)
   "Print (NUM / DEN) to 2 decimal places (integer fixed-point, no runtime float formatting)."
@@ -952,8 +1385,8 @@
         (host-write-udec frac)))
   nil)
 
-(defun cb-emit-csv-row (guest mode wname insns comp-us blks bytes-num bytes-den ns pmu-i pmu-c parity)
-  (declare (type u64 insns comp-us blks bytes-num bytes-den ns pmu-i pmu-c) (type u8 parity))
+(defun cb-emit-csv-row (guest mode wname insns comp-us blks bytes-num bytes-den host-ib ns pmu-i pmu-c parity)
+  (declare (type u64 insns comp-us blks bytes-num bytes-den host-ib ns pmu-i pmu-c) (type u8 parity))
   (host-write-string "CSV,")
   (host-write-string guest) (host-write-string ",")
   (host-write-string mode) (host-write-string ",")
@@ -965,13 +1398,18 @@
   ;; code_bytes_per_insn
   (if (= bytes-den 0) (host-write-string "n/a") (cb-write-fixed2 bytes-num bytes-den))
   (host-write-string ",")
+  ;; emitted_host_i_per_guest (exact static emitted host words/guest for fixed-width hosts like PPC64/A64/RV64)
+  (if (or (= bytes-den 0) (= host-ib 0))
+      (host-write-string "n/a")
+      (cb-write-fixed2 (floor bytes-num (max 1 host-ib)) bytes-den))
+  (host-write-string ",")
   ;; ns_per_insn
   (cb-write-fixed2 ns (max 1 insns))
   (host-write-string ",")
   ;; m_insns_per_s = insns * 1000 / ns
   (cb-write-fixed2 (* insns 1000) (max 1 ns))
   (host-write-string ",")
-  ;; host_insns_per_guest
+  ;; host_insns_per_guest (PMU or exact cross-host dynamic counter)
   (if (= pmu-i 0) (host-write-string "n/a") (cb-write-fixed2 pmu-i (max 1 insns)))
   (host-write-string ",")
   ;; host_cycles_per_guest
@@ -990,7 +1428,12 @@
                                         code-write mem-write-u8 mem-read-u8 mem-write-ptr
                                         (org #x10000) (data #x80000)
                                         (smoke-iters 200) (warm-iters 20000)
-                                        (init-mem-fn nil))
+                                        (mem-warm-iters 2048)
+                                        (host-insn-bytes 0)
+                                        (init-mem-fn nil)
+                                        (extra-init-fn nil)
+                                        (host-insns-fn nil)
+                                        (expect-checksum-p nil))
   "Generate a complete cold/warm/parity/PMU CPU benchmark harness for GUEST-NAME in one form."
   (let* ((syn (cb-synth-workloads isa :abi abi))
          (ib (getf syn :ib))
@@ -1007,11 +1450,13 @@
          (ci-w (car ci-pair))
          (ci-offs (cdr ci-pair))
          (fp-w (getf syn :vec-fp))
+         (hop-w (getf syn :block-hop))
          (v-alu (cb-sym prefix "ALU-W"))
          (v-pc (cb-sym prefix "PC-W"))
          (v-mem (cb-sym prefix "MEM-W"))
          (v-ci (cb-sym prefix "CI-W"))
          (v-fp (cb-sym prefix "FP-W"))
+         (v-hop (cb-sym prefix "HOP-W"))
          (v-ca (cb-sym prefix "CA"))
          (v-cb (cb-sym prefix "CB"))
          (fn-zero (cb-sym prefix "ZERO-CPU"))
@@ -1020,19 +1465,30 @@
          (fn-init (cb-sym prefix "INIT"))
          (fn-run1 (cb-sym prefix "BENCH-ONE"))
          (fn-all (cb-sym prefix "RUN-ALL"))
-         (gpr-cnt (core::rf-count (find :gpr (core:find-regs (core:isa-state (core:find-isa isa)) nil) :key #'core::rf-role))))
+         (gpr-cnt (core::rf-count (find :gpr (core:find-regs (core:isa-state (core:find-isa isa)) nil) :key #'core::rf-role)))
+         (ptr-b (floor (getf syn :aw) 8))
+         ;; If org is a KSEG0 32-bit address on a 64-bit MIPS guest, sign-extend pointers written to GPRs
+         (reg-org (if (and (= (getf syn :gw) 64) (= (getf syn :aw) 32) (logbitp 31 org))
+                      (ldb (byte 64 0) (- org (ash 1 32))) org))
+         (reg-data (if (and (= (getf syn :gw) 64) (= (getf syn :aw) 32) (logbitp 31 data))
+                       (ldb (byte 64 0) (- data (ash 1 32))) data))
+         (src-off (max #x1000 mem-warm-iters))
+         (reg-src (if (and (= (getf syn :gw) 64) (= (getf syn :aw) 32) (logbitp 31 (+ data src-off)))
+                      (ldb (byte 64 0) (- (+ data src-off) (ash 1 32))) (+ data src-off))))
     `(progn
        (declaim (type (simple-array ,wt (,(length alu-w))) ,v-alu)
                 (type (simple-array ,wt (,(length pc-w))) ,v-pc)
                 (type (simple-array ,wt (,(length mem-w))) ,v-mem)
                 ,@(when ci-w `((type (simple-array ,wt (,(length ci-w))) ,v-ci)))
                 ,@(when fp-w `((type (simple-array ,wt (,(length fp-w))) ,v-fp)))
+                ,@(when hop-w `((type (simple-array ,wt (,(length hop-w))) ,v-hop)))
                 (type ,state-type ,v-ca ,v-cb))
        (defparameter ,v-alu (make-array ,(length alu-w) :element-type ',wt-lisp :initial-contents ',alu-w))
        (defparameter ,v-pc  (make-array ,(length pc-w)  :element-type ',wt-lisp :initial-contents ',pc-w))
        (defparameter ,v-mem (make-array ,(length mem-w) :element-type ',wt-lisp :initial-contents ',mem-w))
        ,@(when ci-w `((defparameter ,v-ci (make-array ,(length ci-w) :element-type ',wt-lisp :initial-contents ',ci-w))))
        ,@(when fp-w `((defparameter ,v-fp (make-array ,(length fp-w) :element-type ',wt-lisp :initial-contents ',fp-w))))
+       ,@(when hop-w `((defparameter ,v-hop (make-array ,(length hop-w) :element-type ',wt-lisp :initial-contents ',hop-w))))
        (defvar ,v-ca (,make-cpu))
        (defvar ,v-cb (,make-cpu))
 
@@ -1058,37 +1514,36 @@
          (declare (type ,state-type cpu) (type u8 kind) (type u64 iters))
          (,fn-zero cpu)
          (setf (aref (,gpr-accessor cpu) ,r0) iters
-               (aref (,gpr-accessor cpu) ,r1) ,data
-               (aref (,gpr-accessor cpu) ,r2) (+ ,data #x1000)
+               (aref (,gpr-accessor cpu) ,r1) ,reg-data
+               (aref (,gpr-accessor cpu) ,r2) (if (= kind 2) ,reg-src #x01234567)
                (aref (,gpr-accessor cpu) ,r3) #x13579BDF
                (aref (,gpr-accessor cpu) ,r4) #x2468ACE1
                (aref (,gpr-accessor cpu) ,r5) #x0F1E2D3C
                (aref (,gpr-accessor cpu) ,r6) #x55AA33CC
-               (aref (,gpr-accessor cpu) ,r7) #x9E3779B9)
+               (aref (,gpr-accessor cpu) ,r7) #x1E3779B9)
          (when (= kind 2)
-           ;; mem_copy: seed 2048 bytes at src (+ data #x1000) and clear dst (data)
-           (dotimes (i 2048)
-             (,mem-write-u8 (+ ,data i) 0)
-             (,mem-write-u8 (+ ,data #x1000 i) (logand (+ (* i 37) #x5A) #xFF))))
+           (let ((lim (min 65536 (max 2048 iters))))
+             (declare (type u64 lim))
+             (dotimes (i lim)
+               (,mem-write-u8 (+ ,data i) 0)
+               (,mem-write-u8 (+ ,data ,src-off i) (logand (+ (* i 37) #x5A) #xFF)))))
          ,@(when ci-offs
              `((when (= kind 3)
-                 ;; call_ind: write 4 indirect call target addresses into table at DATA
                  ,@(loop for off in ci-offs for k from 0
-                         collect `(,mem-write-ptr (+ ,data ,(* k (floor (getf syn :aw) 8))) (+ ,org ,off))))))
+                         collect `(,mem-write-ptr (+ ,data ,(* k ptr-b)) (+ ,org ,off))))))
          ,@(when fp-w
              `((when (= kind 4)
-                 ;; Seed finite non-zero IEEE-754 float values (1.0, 1.0001, 0.9999, 1.0002)
                  ,(if (eq fp-rf :gpr)
                       `(setf (aref (,gpr-accessor cpu) ,r4) #x3FF0000000000000
                              (aref (,gpr-accessor cpu) ,r5) #x3FF00068DB8BAC71
                              (aref (,gpr-accessor cpu) ,r6) #x3FEFFF2E48E8A71E
                              (aref (,gpr-accessor cpu) ,r7) #x3FF000D1B71758E2)
                       (when fp-accessor
-                        ;; 64-bit IEEE-754 double in low 64 bits (matches A64 FADD-FLOAT/FMUL-FLOAT FTYPE=1 and RV64 FADD.D)
                         `(setf (aref (,fp-accessor cpu) 0) #x3FF0000000000000
                                (aref (,fp-accessor cpu) 1) #x3FF00068DB8BAC71
                                (aref (,fp-accessor cpu) 2) #x3FEFFF2E48E8A71E
                                (aref (,fp-accessor cpu) 3) #x3FF000D1B71758E2))))))
+         ,@(when extra-init-fn `((,extra-init-fn cpu kind ,org)))
          nil)
 
        (defun ,fn-load (kind)
@@ -1099,6 +1554,7 @@
            (2 (dotimes (i ,(length mem-w)) (,code-write (+ ,org (* i ,ib)) (aref ,v-mem i))) ,(length mem-w))
            ,@(when ci-w `((3 (dotimes (i ,(length ci-w)) (,code-write (+ ,org (* i ,ib)) (aref ,v-ci i))) ,(length ci-w))))
            ,@(when fp-w `((4 (dotimes (i ,(length fp-w)) (,code-write (+ ,org (* i ,ib)) (aref ,v-fp i))) ,(length fp-w))))
+           ,@(when hop-w `((5 (dotimes (i ,(length hop-w)) (,code-write (+ ,org (* i ,ib)) (aref ,v-hop i))) ,(length hop-w))))
            (t 0)))
 
        (defun ,fn-run1 (wname kind smoke-n warm-n)
@@ -1142,7 +1598,7 @@
              (when (= kind 2)
                (setq mem-ok (and (= m0 (,mem-read-u8 ,data))
                                  (= m1 (,mem-read-u8 (+ ,data (min 255 (- smoke-n 1))))))))
-             (setq parity (if (and (= na nb) mem-ok (,fn-same ,v-ca ,v-cb)) 1 0)))
+             (setq parity (if (and (= na nb) (>= na smoke-n) mem-ok (,fn-same ,v-ca ,v-cb)) 1 0)))
            ;; 3. Warm JIT run (steady-state on already-translated blocks)
            (,fn-init ,v-cb kind warm-n)
            (host-bench-pmu-begin)
@@ -1150,9 +1606,30 @@
            (setq nw-ran (,rec-run-fn ,v-cb end-pc #xFFFFFFFF))
            (setq t1 (host-bench-ns))
            (host-bench-pmu-end)
+           (when (< nw-ran warm-n) (setq parity 0))
            (setq ns-w (wrap 64 (- t1 t0))
                  pi-w (host-bench-pmu-insns)
                  pc-w (host-bench-pmu-cycles))
+           ,@(when host-insns-fn
+               `((setq pi-w (,host-insns-fn) pc-w 0)))
+           ,@(when expect-checksum-p
+               ;; Print verified 64-bit address-independent state hash for AOT parity checking
+               `((let ((h (wrap 64 (logxor (aref (,gpr-accessor ,v-cb) ,r0)
+                                           (aref (,gpr-accessor ,v-cb) ,r3)
+                                           (aref (,gpr-accessor ,v-cb) ,r4)
+                                           (aref (,gpr-accessor ,v-cb) ,r5)
+                                           (aref (,gpr-accessor ,v-cb) ,r7)))))
+                   (declare (type u64 h))
+                   (when (/= kind 2)
+                     (setq h (wrap 64 (logxor h (aref (,gpr-accessor ,v-cb) ,r2)))))
+                   (when (and (/= kind 2) (/= kind 3))
+                     (setq h (wrap 64 (logxor h (aref (,gpr-accessor ,v-cb) ,r6)))))
+                   (when (= kind 2)
+                     (setq h (wrap 64 (logxor h (,mem-read-u8 ,data)
+                                                (,mem-read-u8 (+ ,data 127))
+                                                (,mem-read-u8 (+ ,data 255))))))
+                   (host-write-string "AOT_EXPECT,") (host-write-string wname) (host-write-string ",")
+                   (host-write-hex h 16) (host-newline))))
            ;; Human-readable summary line
            (host-write-string wname)
            (host-write-string ": interp ") (cb-write-fixed2 ns-i (max 1 na)) (host-write-string " ns/i, jit_warm ")
@@ -1160,14 +1637,19 @@
            (cb-write-fixed2 (* nw-ran 1000) (max 1 ns-w)) (host-write-string " M/s), cold ")
            (cb-write-fixed2 (floor ns-c 1000) (max 1 c-blks)) (host-write-string " us/blk (")
            (host-write-udec c-blks) (host-write-string " blks, ")
-           (cb-write-fixed2 c-pos (max 1 (+ c-nat c-fall))) (host-write-string " B/i), host_i/g ")
+           (cb-write-fixed2 c-pos (max 1 (+ c-nat c-fall))) (host-write-string " B/i")
+           ,@(when (> host-insn-bytes 0)
+               `((host-write-string ", emit ")
+                 (cb-write-fixed2 (floor c-pos ,host-insn-bytes) (max 1 (+ c-nat c-fall)))
+                 (host-write-string " hi/g")))
+           (host-write-string "), host_i/g ")
            (if (= pi-w 0) (host-write-string "n/a") (cb-write-fixed2 pi-w (max 1 nw-ran)))
            (host-write-string " ") (host-write-string (if (= parity 1) "same" "DIFFER"))
            (host-newline)
            ;; Machine-parseable CSV rows
-           (cb-emit-csv-row ,guest-name "interp"   wname na     0                   0      0     0                 ns-i pi-i pc-i parity)
-           (cb-emit-csv-row ,guest-name "jit_cold" wname nb     (floor ns-c 1000)   c-blks c-pos (+ c-nat c-fall)  ns-c 0    0    parity)
-           (cb-emit-csv-row ,guest-name "jit_warm" wname nw-ran 0                   0      c-pos (+ c-nat c-fall)  ns-w pi-w pc-w parity)
+           (cb-emit-csv-row ,guest-name "interp"   wname na     0                 0      0     0                0                ns-i pi-i pc-i parity)
+           (cb-emit-csv-row ,guest-name "jit_cold" wname nb     (floor ns-c 1000) c-blks c-pos (+ c-nat c-fall) ,host-insn-bytes ns-c 0    0    parity)
+           (cb-emit-csv-row ,guest-name "jit_warm" wname nw-ran 0                 0      c-pos (+ c-nat c-fall) ,host-insn-bytes ns-w pi-w pc-w parity)
            parity))
 
        (defun ,fn-all (smoke-only)
@@ -1177,11 +1659,12 @@
                (sn ,smoke-iters)
                (wn (if (= smoke-only 1) ,smoke-iters ,warm-iters))
                (m-sn (min 256 ,smoke-iters))
-               (m-wn (if (= smoke-only 1) (min 256 ,smoke-iters) 2048)))
+               (m-wn (if (= smoke-only 1) (min 256 ,smoke-iters) ,mem-warm-iters)))
            (declare (type u8 ok) (type u64 sn wn m-sn m-wn))
-           (when (= (,fn-run1 "alu"      0 sn   wn)   0) (setq ok 0))
-           (when (= (,fn-run1 "pc_const" 1 sn   wn)   0) (setq ok 0))
-           (when (= (,fn-run1 "mem_copy" 2 m-sn m-wn) 0) (setq ok 0))
-           ,@(when ci-w `((when (= (,fn-run1 "call_ind" 3 (min 200 sn) (if (= smoke-only 1) (min 200 sn) (floor wn 4))) 0) (setq ok 0))))
-           ,@(when fp-w `((when (= (,fn-run1 "vec_fp"   4 sn   wn)   0) (setq ok 0))))
+           (when (= (,fn-run1 "alu"       0 sn   wn)   0) (setq ok 0))
+           (when (= (,fn-run1 "pc_const"  1 sn   wn)   0) (setq ok 0))
+           (when (= (,fn-run1 "mem_copy"  2 m-sn m-wn) 0) (setq ok 0))
+           ,@(when ci-w `((when (= (,fn-run1 "call_ind"  3 (min 200 sn) (if (= smoke-only 1) (min 200 sn) (floor wn 4))) 0) (setq ok 0))))
+           ,@(when fp-w `((when (= (,fn-run1 "vec_fp"    4 sn   wn)   0) (setq ok 0))))
+           ,@(when hop-w `((when (= (,fn-run1 "block_hop" 5 sn   wn)   0) (setq ok 0))))
            ok)))))
