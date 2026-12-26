@@ -58,12 +58,16 @@
   (or (= tg +tg-x86-64-win64+) (= tg +tg-aarch64+) (= tg +tg-arm+)))
 
 (macrolet ((field (fn k doc)
-             `(defun ,fn (tg)
-                ,doc
-                (declare (type (unsigned-byte 32) tg))
-                (case tg
-                  ,@(loop for e in *targets* for i from 0 collect `((,i) ,(nth k e)))
-                  (t 0)))))
+             (let ((tab (intern (format nil "*~A-TAB*" fn) :xcc)))
+               `(progn
+                  (defparameter ,tab
+                    (make-array +ntargets+ :element-type '(unsigned-byte 8)
+                                :initial-contents ',(loop for e in *targets* collect (nth k e))))
+                  (declaim (type (simple-array (unsigned-byte 8) (,+ntargets+)) ,tab))
+                  (defun ,fn (tg)
+                    ,doc
+                    (declare (type (unsigned-byte 32) tg))
+                    (if (< tg +ntargets+) (aref ,tab tg) 0))))))
   (field tg-size-short 1 "bytes of short")
   (field tg-size-int 2 "bytes of int")
   (field tg-size-long 3 "bytes of long")
@@ -78,11 +82,37 @@
   (field tg-char-bits 14 "bits of a char (CHAR_BIT)")
   (field tg-unwind 15 "how the ABI unwinds: 0 not said, 1 tables, 2 a flag"))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *tg-name-blob*
+    (let ((bytes nil) (offs nil) (lens nil) (pos 0))
+      (dolist (e *targets*)
+        (let ((s (first e)))
+          (push pos offs)
+          (push (length s) lens)
+          (loop for c across s do (push (char-code c) bytes))
+          (incf pos (length s))))
+      (list (nreverse bytes) (nreverse offs) (nreverse lens)))))
+
+(defconstant +tg-name-bytes-len+ #.(length (first *tg-name-blob*)))
+(defparameter *tg-name-bytes*
+  (make-array +tg-name-bytes-len+ :element-type '(unsigned-byte 8)
+              :initial-contents '#.(first *tg-name-blob*)))
+(defparameter *tg-name-off*
+  (make-array +ntargets+ :element-type '(unsigned-byte 32)
+              :initial-contents '#.(second *tg-name-blob*)))
+(defparameter *tg-name-len*
+  (make-array +ntargets+ :element-type '(unsigned-byte 8)
+              :initial-contents '#.(third *tg-name-blob*)))
+(declaim (type (simple-array (unsigned-byte 8) (#.+tg-name-bytes-len+)) *tg-name-bytes*)
+         (type (simple-array (unsigned-byte 32) (#.+ntargets+)) *tg-name-off*)
+         (type (simple-array (unsigned-byte 8) (#.+ntargets+)) *tg-name-len*))
+
 (defmacro tg-name-to (tg emit)
   "the target's name, a byte at a time, each by (EMIT byte)"
-  `(case ,tg
-     ,@(loop for e in *targets* for i from 0
-             collect `((,i) ,@(loop for c across (first e) collect `(,emit ,(char-code c)))))))
+  `(when (< ,tg +ntargets+)
+     (let ((o (aref *tg-name-off* ,tg)) (l (aref *tg-name-len* ,tg)))
+       (declare (type (unsigned-byte 32) o l))
+       (dotimes (i l) (,emit (aref *tg-name-bytes* (+ o i)))))))
 
 (defun scr-target-name (tg) (declare (type (unsigned-byte 32) tg)) (tg-name-to tg scr-byte))
 (defun out-target-name (tg) (declare (type (unsigned-byte 32) tg)) (tg-name-to tg out-byte))
@@ -91,14 +121,13 @@
 (defun target-find-scr (off len)
   "the target named by the scratch's LEN bytes at OFF, or #xFFFFFFFF"
   (declare (type (unsigned-byte 32) off len))
-  (let ((r #xFFFFFFFF))
-    (declare (type (unsigned-byte 32) r))
-    (macrolet ((tries ()
-                 `(progn
-                    ,@(loop for e in *targets* for i from 0
-                            collect `(when (and (= r #xFFFFFFFF) (= len ,(length (first e)))
-                                                ,@(loop for c across (first e) for j from 0
-                                                        collect `(= (tx scr (+ off ,j)) ,(char-code c))))
-                                       (setq r ,i))))))
-      (tries))
-    r))
+  (dotimes (i +ntargets+)
+    (when (= len (aref *tg-name-len* i))
+      (let ((o (aref *tg-name-off* i)) (eq 1))
+        (declare (type (unsigned-byte 32) o eq))
+        (dotimes (j len)
+          (when (/= (tx scr (+ off j)) (aref *tg-name-bytes* (+ o j)))
+            (setq eq 0)
+            (return)))
+        (when (= eq 1) (return-from target-find-scr i)))))
+  #xFFFFFFFF)
