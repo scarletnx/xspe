@@ -224,6 +224,7 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
         endif()
         # nds_raster_check: gx3d.nds with --raster 1 --raster-check 1 exercises board-open -> gx-card-open -> gx-card-render
         # alongside 2D GPU pixel-raster-open on a real kit binary (sw directly, or vk under lavapipe)
+        # --vk-device 0: a kit built for this machine's own card opens no other device unless it is told to
         if(XSPE_GPU_HAS_RASTER)
             if(XSPE_GPU STREQUAL "sw")
                 add_test(NAME nds_raster_check COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless
@@ -234,7 +235,7 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
             elseif(XSPE_GPU STREQUAL "vk" AND XSPE_LVP_ICD)
                 add_test(NAME nds_raster_check COMMAND ${CMAKE_COMMAND} -E env
                     VK_DRIVER_FILES=${XSPE_LVP_ICD} VK_ICD_FILENAMES=${XSPE_LVP_ICD}
-                    $<TARGET_FILE:${XSPE_PREFIX}> --headless
+                    $<TARGET_FILE:${XSPE_PREFIX}> --headless --vk-device 0
                     --frames 4 --raster 1 --raster-check 1 ${nds_out}/gx3d.nds)
                 set_tests_properties(nds_raster_check PROPERTIES FIXTURES_REQUIRED nds_card TIMEOUT 120
                     PASS_REGULAR_EXPRESSION "nds: raster check, picture 1: equal"
