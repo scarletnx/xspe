@@ -101,6 +101,9 @@ def cache_entries(build):
 # --- CMake's language, as far as this script needs it: tokens, commands, variables
 
 _BRACKET = re.compile(r'\[(=*)\[')
+# what stands at a place where no bracket argument or comment opens: space, a line comment, a parenthesis, a quoted
+# argument (to the text's end where it is not closed), an unquoted one
+_TOKEN = re.compile(r'\s+|#[^\n]*|[()]|"(?:[^"\\]|\\.)*(?:"|\\?\Z)|(?:[^\s()#"\\]|\\.)+\\?|\\', re.S)
 
 
 def cmake_tokens(text):
@@ -108,44 +111,15 @@ def cmake_tokens(text):
     a quoted or bracket argument whole, an unquoted one, a parenthesis"""
     toks, i, n, line = [], 0, len(text), 1
     while i < n:
-        c = text[i]
-        if c == '\n':
-            line += 1
-            i += 1
-            continue
-        if c.isspace():
-            i += 1
-            continue
-        if c == '#':
-            m = _BRACKET.match(text, i + 1)
-            if m:
-                end = text.find(']' + m.group(1) + ']', m.end())
-                j = n if end < 0 else end + len(m.group(1)) + 2
-            else:
-                j = text.find('\n', i)
-                j = n if j < 0 else j
-            line += text.count('\n', i, j)
-            i = j
-            continue
-        start = i
-        if c in '()':
-            j = i + 1
-        elif c == '"':
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == '\\' else 1
-            j += 1
+        m = _BRACKET.match(text, i + (text[i] == '#')) if text[i] in '#[' else None
+        if m:
+            end = text.find(']' + m.group(1) + ']', m.end())
+            j = n if end < 0 else end + len(m.group(1)) + 2
         else:
-            m = _BRACKET.match(text, i)
-            if m:
-                end = text.find(']' + m.group(1) + ']', m.end())
-                j = n if end < 0 else end + len(m.group(1)) + 2
-            else:
-                j = i
-                while j < n and not text[j].isspace() and text[j] not in '()#"':
-                    j += 2 if text[j] == '\\' else 1
-        toks.append((line, text[start:j]))
-        line += text.count('\n', start, j)
+            j = _TOKEN.match(text, i).end()
+        if text[i] != '#' and not text[i].isspace():
+            toks.append((line, text[i:j]))
+        line += text.count('\n', i, j)
         i = j
     return toks
 
@@ -278,6 +252,7 @@ class Reads:
         self.tree = _Tree(self.build, self.src)
         self.tests = None
         self._cmake_cmds = {}
+        self._places, self._refs = {}, {}  # _place's and _ref's answers: the trees do not change while they are read
 
     def ninja(self, *args):
         # -n: a tool run keeps the logs of a build that may be running in the tree as they are
@@ -386,7 +361,8 @@ class Reads:
         self.sites = {(os.path.normcase(os.path.realpath(files[n['file']])), n.get('line'))
                       for n in graph.get('nodes', [])
                       if 'file' in n and n['file'] < len(files)}
-        self._built = {}
+        self._built, self._inputs = {}, {}
+        self._prefetch(j['tests'])
         tests, written = {}, None
         for t in j['tests']:
             props = {p['name']: p['value'] for p in t.get('properties', [])}
@@ -418,16 +394,16 @@ class Reads:
                     continue
                 for v in vals:
                     if not (script and key and os.path.isdir(v)):
-                        self._arg(v, r, root_ok=False)
+                        self._arg(v, r)
             if script:
                 self._script(script, dvars, r, set())
             for e in props.get('ENVIRONMENT') or []:
                 if '=' in e:
                     for v in re.split(r';|:(?![\\/])', e.split('=', 1)[1]):
-                        self._arg(v, r, root_ok=False)
+                        self._arg(v, r)
             wd = props.get('WORKING_DIRECTORY')
             if wd:
-                self._arg(wd, r, root_ok=False)
+                self._arg(wd, r)
             # a build target the test declares (LABELS build:<target>): it reads what the target makes; a name that is
             # no output of build.ninja stays as it is, and resolve_targets makes the whole build for it
             for lab in props.get('LABELS') or []:
@@ -499,31 +475,43 @@ class Reads:
         return out
 
     # what one value of a command line reads
-    def _arg(self, v, r, root_ok):
+    def _arg(self, v, r):
         for pre in ('-I', '-L'):
             if v.startswith(pre) and is_abs(v[len(pre):]):
                 v = v[len(pre):]
+        kind, at = self._place(v)
+        if kind == 'built':
+            self._built_reads(at, r)
+        elif kind == 'folder':  # not 'root': a script decides what it reads of the source root (_ref)
+            r['prefixes'].add(at)
+        elif kind == 'file':
+            r['files'].add(at)
+            r.setdefault('direct_src_files', set()).add(at)
+
+    def _place(self, v):
+        """where the path V lies, asked of the file system once: ('built', its path) for a file of the build tree,
+        ('root', None), ('folder', its prefix) or ('file', its name) in the source tree, (None, None) elsewhere"""
+        got = self._places.get(v)
+        if got is None:
+            got = self._places[v] = self._find_place(v)
+        return got
+
+    def _find_place(self, v):
         if not is_abs(v):
-            return
+            return None, None
         p = os.path.normpath(v)
         if self.tree.inbuild(p):
             if os.path.normcase(p) == self.tree._build_nc or os.path.isdir(p):
-                return
-            self._built_reads(p, r)
-            return
+                return None, None
+            return 'built', p
         rel = self.tree.rel(p)
         if rel is None:
-            return
+            return None, None
         if rel == '.':
-            # the source root itself: a script decides what it reads of it (_script); elsewhere all of it
-            if root_ok:
-                r['prefixes'].add('')
-            return
+            return 'root', None
         if os.path.isdir(p):
-            r['prefixes'].add(rel.rstrip('/') + '/')
-        else:
-            r['files'].add(rel)
-            r.setdefault('direct_src_files', set()).add(rel)
+            return 'folder', rel.rstrip('/') + '/'
+        return 'file', rel
 
     @staticmethod
     def _ninja_paths(text):
@@ -623,6 +611,39 @@ class Reads:
                 return ['all']
         return sorted(targets)
 
+    def _prefetch(self, tests):
+        """ask ninja in one run for the inputs of every build output the TESTS' command lines name (ninja -t
+        multi-inputs, ninja 1.13): one run for each output reads build.ninja again each time. An older ninja, or an
+        output only a script names, is asked for by itself (_inputs_of)"""
+        want = set()
+        for t in tests:
+            for a in t.get('command') or []:
+                for v in re.split('[;=]', a):
+                    if is_abs(v) and self.tree.inbuild(v):
+                        relb = os.path.relpath(v, self.build).replace('\\', '/')
+                        if relb in self.outputs:
+                            want.add(relb)
+        want = sorted(want)
+        for i in range(0, len(want), 200):  # a command line's length is bounded (32 KiB on Windows)
+            part = want[i:i + 200]
+            try:
+                out = self.ninja('-t', 'multi-inputs', '--delimiter', '\t', *part)
+            except (Failed, OSError):
+                return
+            got = {o: [] for o in part}
+            for line in out.splitlines():
+                o, _, x = line.partition('\t')
+                if o not in got:
+                    return
+                got[o].append(x)
+            self._inputs.update(got)
+
+    def _inputs_of(self, relb):
+        """what ninja reads to make the output RELB"""
+        if relb not in self._inputs:
+            self._inputs[relb] = self.ninja('-t', 'inputs', relb).splitlines()
+        return self._inputs[relb]
+
     def _built_reads(self, path, r):
         """what reading the build-tree file PATH reads: ninja's inputs to make it, the source files its objects'
         compile definitions name, and its objects' headers (from the deps log, or for an object not built yet
@@ -632,7 +653,7 @@ class Reads:
         if relb not in self._built:
             got = {'files': set(), 'written': {}, 'hfiles': set(), 'hprefixes': set(), 'unbuilt': set()}
             if relb in self.outputs:
-                for line in self.ninja('-t', 'inputs', relb).splitlines():
+                for line in self._inputs_of(relb):
                     line = line.strip()
                     if not line:
                         continue
@@ -679,8 +700,10 @@ class Reads:
         vars_['CMAKE_CURRENT_LIST_DIR'] = os.path.dirname(p)
         vars_['CMAKE_CURRENT_LIST_FILE'] = p
         if p not in self._cmake_cmds:
-            self._cmake_cmds[p] = cmake_commands(open(p, encoding='utf-8', errors='replace').read())
-        for name, line, args, _ in self._cmake_cmds[p]:
+            self._cmake_cmds[p] = [
+                (name, line, args, self._named(args) if name not in TEXT_COMMANDS and name != 'include' else [])
+                for name, line, args, _ in cmake_commands(open(p, encoding='utf-8', errors='replace').read())]
+        for name, line, args, named in self._cmake_cmds[p]:
             if name == 'set' and len(args) >= 2 and re.match(r'^\w+$', args[0]) and 'CACHE' not in args:
                 v = ';'.join(unquote(a) for a in args[1:] if a != 'PARENT_SCOPE')
                 v = self._subst(v, vars_)
@@ -696,28 +719,65 @@ class Reads:
                 elif is_abs(v):
                     self._script(v, dvars, r, seen)
                 continue
-            if name in TEXT_COMMANDS:
-                continue
-            for a in args:
-                for m in re.finditer(r'\$\{(\w+)\}((?:[\\/][A-Za-z0-9_.+\-/\\]*)?)', unquote(a)):
-                    val = vars_.get(m.group(1))
-                    if val is None:
-                        continue
-                    for item in val.split(';'):
-                        if not is_abs(item) or self.tree.rel(item) is None:
-                            continue
-                        if not m.group(2) and os.path.normcase(os.path.normpath(item)) == self.tree._src_nc:
-                            r['whole'].append('%s:%d hands on the source tree (%s)' % (rel, line, m.group(0)))
-                            r['prefixes'].add('')
-                            continue
-                        q = os.path.normpath(item + m.group(2))
-                        tail = a[a.index(m.group(0)) + len(m.group(0)):] if m.group(0) in a else ''
-                        if tail[:1] in ('*', '?', '['):
-                            q = os.path.dirname(q) if not os.path.isdir(q) else q
-                        if os.path.isfile(q) and q.endswith('.cmake'):
-                            self._script(q, dvars, r, seen)
-                        else:
-                            self._arg(q, r, root_ok=True)
+            for ref, var, rest, glob in named:
+                val = vars_.get(var)
+                if val is None:
+                    continue
+                for what, at in self._ref(val, rest, glob):
+                    if what == 'whole':
+                        r['whole'].append('%s:%d hands on the source tree (%s)' % (rel, line, ref))
+                        r['prefixes'].add('')
+                    elif what == 'script':
+                        self._script(at, dvars, r, seen)
+                    elif what == 'built':
+                        self._built_reads(at, r)
+                    else:
+                        r['prefixes'] |= at[0]
+                        r['files'] |= at[1]
+                        r.setdefault('direct_src_files', set()).update(at[1])
+
+    @staticmethod
+    def _named(args):
+        """each ${V}REST a command's ARGS hold: (its text, V, REST, whether a pattern follows it)"""
+        out = []
+        for a in args:
+            for m in re.finditer(r'\$\{(\w+)\}((?:[\\/][A-Za-z0-9_.+\-/\\]*)?)', unquote(a)):
+                tail = a[a.index(m.group(0)) + len(m.group(0)):] if m.group(0) in a else ''
+                out.append((m.group(0), m.group(1), m.group(2), tail[:1] in ('*', '?', '[')))
+        return out
+
+    def _ref(self, val, rest, glob):
+        """what a script's ${V}REST names where V holds VAL (a list, often the same long one for many tests), in order:
+        ('whole', None) for the source root itself, ('script', path) for a .cmake file, ('built', path) for a file
+        of the build tree, and last ('reads', (folders, files)) for the rest; with GLOB, a pattern follows REST, which
+        names its folder"""
+        got = self._refs.get((val, rest, glob))
+        if got is None:
+            got, folders, files = [], set(), set()
+            for item in val.split(';'):
+                at = self._place(item)[0]
+                if at in (None, 'built'):
+                    continue
+                if not rest and at == 'root':
+                    got.append(('whole', None))
+                    continue
+                q = os.path.normpath(item + rest)
+                if glob:
+                    q = os.path.dirname(q) if not os.path.isdir(q) else q
+                if q.endswith('.cmake') and os.path.isfile(q):
+                    got.append(('script', q))
+                    continue
+                kind, at = self._place(q)
+                if kind == 'built':
+                    got.append((kind, at))
+                elif kind == 'file':
+                    files.add(at)
+                elif kind:  # the source root is the folder ''
+                    folders.add(at or '')
+            if folders or files:
+                got.append(('reads', (folders, files)))
+            self._refs[(val, rest, glob)] = got
+        return got
 
     @staticmethod
     def _subst(text, vars_):

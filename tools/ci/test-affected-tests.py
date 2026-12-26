@@ -75,6 +75,22 @@ message("${shown}")
     'README.md': 'fake\n',
 }
 
+READS_FILES = {
+    'CMakeLists.txt': """cmake_minimum_required(VERSION 3.20)
+project(reads NONE)
+enable_testing()
+foreach(g gen gen2)
+    add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${g}.txt
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/${g}.in ${CMAKE_BINARY_DIR}/${g}.txt
+        DEPENDS ${CMAKE_SOURCE_DIR}/${g}.in)
+endforeach()
+add_custom_target(gen ALL DEPENDS ${CMAKE_BINARY_DIR}/gen.txt ${CMAKE_BINARY_DIR}/gen2.txt)
+add_test(NAME r_gen COMMAND ${CMAKE_COMMAND} "-DGEN=${CMAKE_BINARY_DIR}/gen.txt;${CMAKE_BINARY_DIR}/gen2.txt"
+    -P ${CMAKE_SOURCE_DIR}/gen.cmake)
+""",
+    'gen.cmake': 'file(READ ${GEN} t)\n', 'gen.in': '1\n', 'gen2.in': '2\n',
+}
+
 
 def sh(*cmd, cwd=None):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
@@ -136,6 +152,10 @@ if code != ['set', '(', 'a', '1', ')', 'set', '(', 'b', '"x # y"', ')']:
 if at.code_of('set(a  1)\n# new\n') != at.code_of('set(a 1)'):
     bad += 1
     print('FAIL code_of: layout and a comment changed what CMake runs')
+toks = at.cmake_tokens('a"b\\"\n c"[=[ d\n]]]=]#[[ e\n]]f\\ g[h\n#i\n"j')
+if toks != [(1, 'a'), (1, '"b\\"\n c"'), (2, '[=[ d\n]]]=]'), (4, 'f\\ g[h'), (6, '"j')]:
+    bad += 1
+    print('FAIL cmake_tokens: %s' % toks)
 if at.ctest_regex(['a.b', 'c+d']) != r'^(a\.b|c\+d)$':
     bad += 1
     print('FAIL ctest_regex: %s' % at.ctest_regex(['a.b', 'c+d']))
@@ -656,6 +676,25 @@ with tempfile.TemporaryDirectory() as tmp:
                 or idx.reaches(['lib.lisp', 'app.lisp'], {'U1'})):
             bad += 1
             print('FAIL LispIndex unit checks')
+
+# what one configured tree's tests read, asked of Reads itself
+with tempfile.TemporaryDirectory() as tmp:
+    repo, build = os.path.join(tmp, 'src'), os.path.join(tmp, 'build')
+    os.makedirs(repo)
+    for name, text in READS_FILES.items():
+        write(repo, name, text)
+    configure(repo, build)
+
+    class OldNinja(mod.Reads):
+        """a ninja before 1.13, which has no -t multi-inputs"""
+        def ninja(self, *args):
+            if 'multi-inputs' in args:
+                raise mod.Failed('unknown tool')
+            return super().ninja(*args)
+    new, old = mod.Reads(build).load(), OldNinja(build).load()
+    if new.tests != old.tests or not {'gen.in', 'gen2.in'} <= new.tests['r_gen']['files']:
+        bad += 1
+        print('FAIL reads with and without ninja -t multi-inputs: %s, %s' % (new.tests['r_gen'], old.tests['r_gen']))
 
 print('OK' if bad == 0 else '%d failed' % bad)
 sys.exit(1 if bad else 0)
