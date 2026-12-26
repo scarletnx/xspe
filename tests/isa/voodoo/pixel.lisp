@@ -230,7 +230,7 @@
     (host-write-dec (- planted missed)) (host-write-string " found") (host-newline)
     missed))
 
-(defun main ()
+(define-entry main "main" ()
   (let ((differ (draws-judge 400)))
     (declare (type u32 differ))
     (if (and (= (faults-judge) 0) (= differ 0)) 0 1)))

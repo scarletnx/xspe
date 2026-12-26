@@ -294,11 +294,13 @@
 
 ;; line.lisp has it again, for a machine whose build wrote the pixel's loops
 (declaim (notinline vd-draw-rows))
+(defmacro vd-row-span () (insn-match (find-insn 'vdrow 'span)))
+
 (defun vd-draw-rows (vd iter pixel rows)
   "the rows of the triangle that VD-SET-PROGRAM set up: ITER and PIXEL words of their programs; ROWS 0 plants a row's
    word left out"
   (declare (type vd vd) (type u32 iter pixel rows))
-  (let ((span (logior (insn-match (find-insn 'vdrow 'span)) (vd-r vd "fbzMode"))))
+  (let ((span (logior (vd-row-span) (vd-r vd "fbzMode"))))
     (declare (type (unsigned-byte 64) span))
     (loop for y from (sext 32 (vd-qy0 vd)) below (sext 32 (vd-qy1 vd)) do
       (setf (vd-qy vd) (wrap 32 y))

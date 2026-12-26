@@ -24,7 +24,7 @@
 
 (defun vd-draw-rows (vd iter pixel rows)
   (declare (type vd vd) (type u32 iter pixel rows))
-  (let ((span (logior (insn-match (find-insn 'vdrow 'span)) (vd-r vd "fbzMode")))
+  (let ((span (logior (vd-row-span) (vd-r vd "fbzMode")))
         (lines (vd-lines-can vd)))
     (declare (type (unsigned-byte 64) span) (type u32 lines))
     (when (and (= lines 1) (= (vdpx-loops-load vd *vd-pixel-program* pixel) 0))
