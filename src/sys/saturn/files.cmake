@@ -3,8 +3,12 @@
 # clocks and CPU state (sched.lisp), SCU and SMPC (scu.lisp), VDP1/VDP2 video (vdp.lisp),
 # picture hashing (present.lisp), memory map and SH7604 on-chip peripherals (bus.lisp),
 # binary/ELF loader (loader.lisp), and reset / run loop (loop.lisp).
+if(NOT DEFINED XSPE_SATURNHW_MODEL_FILES)
+    xspe_machine_revisions(saturnhw ${CMAKE_CURRENT_LIST_DIR} ntsc_u)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_SATURNHW_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_COMMANDS}

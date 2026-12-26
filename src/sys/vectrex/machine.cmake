@@ -7,6 +7,8 @@
 set(XSPE_MACHINE_NAME "Vectrex")
 set(XSPE_MACHINE_MAKER "GCE")
 set(XSPE_MACHINE_KIND home)
+# Vectrex hardware revisions (src/core/model.lisp, :role :machine): vectrex by default
+xspe_machine_revisions(vectrex ${CMAKE_CURRENT_LIST_DIR} vectrex)
 set(XSPE_GUESTS m6809 vecbeam)
 set(XSPE_MACHINE_BASE dev/io/m6522 dev/audio/ay8910)
 set(XSPE_MACHINE_MODES hle)

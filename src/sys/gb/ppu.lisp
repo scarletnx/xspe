@@ -96,10 +96,10 @@
   nil)
 
 (defun stat-write (v)
-  "a write to STAT: its selects. On the monochrome consoles it acts as $FF for one M-cycle first, which may
-   request the interrupt [PANDOCS \"LCD Status Registers\", spurious STAT interrupts]"
+  "a write to STAT: its selects. On the monochrome consoles (+GB-COLOR+ 0, not CGB in DMG mode) it acts as $FF
+   for one M-cycle first, which may request the interrupt [PANDOCS \"LCD Status Registers\"; MESEN]"
   (declare (type u8 v))
-  (when (= *cgb* 0)
+  (when (= +gb-color+ 0)
     (let ((l (stat-level #x78)))
       (when (and (= l 1) (= *stat-line* 0)) (irq-request +irq-stat+))
       (setq *stat-line* l)))
@@ -223,7 +223,7 @@
     (setq d (+ d 1))
     (when (= d 456)
       (setq d 0 *ly* (+ *ly* 1))
-      (cond ((= *ly* 144) (setq *ppu-mode* 1 *m2-at-144* (if (= *cgb* 1) 0 1)) (irq-request +irq-vblank+) (frame-end))
+      (cond ((= *ly* 144) (setq *ppu-mode* 1 *m2-at-144* (if (= +gb-color+ 1) 0 1)) (irq-request +irq-vblank+) (frame-end))
             ((= *ly* 154) (setq *ly* 0 *win-line* 0 *win-y-hit* 0)))
       (setq *ppu-dot* d)
       (stat-update))

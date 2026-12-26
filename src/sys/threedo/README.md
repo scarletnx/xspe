@@ -30,8 +30,10 @@ overrides), and an AIF / Opera / raw ARM60 binary loader. The ARM60 and the bus 
 - **Memory map:** 2 MiB DRAM (`$00000000`), 1 MiB VRAM (`$00200000`), 1 MiB BIOS ROM (`$03000000`,
   overlaid at `$00000000` until MADAM `MSYSBITS` clears bit 0), 32 KiB NVRAM (`$03140000`, byte on
   4-byte word stride), MADAM (`$03300000`), and CLIO (`$03400000`).
-- **MADAM & SPORT:** Hardware revision/memory configuration, DMA control, and 2 KiB VRAM page colour
-  fill and VRAM-to-VRAM page copy with 32-bit write mask.
+- **MADAM & SPORT (`madam.lisp`, `model/`):** Hardware revision/memory configuration (`fz1` Green /
+  `fz10` Anvil `defmodel`s), DMA control, 2 KiB VRAM page colour fill and copy with 32-bit write
+  mask, synchronous uncoded 16-bit RGB555 CCB CEL chain engine with CLIO INT0 completion IRQ, and
+  16.16 fixed-point matrix-vector multiply / divider co-processor (`+$0600`–`+$07FC`).
 - **CLIO timers & interrupts:** 16 x 16-bit timers with auto-reload and odd-timer INT0 interrupt
   generation, VBlank `V0`/`V1` interrupts, and INT0/INT1 routing to ARM60 `IRQ` and `FIQ`.
 - **VDL display scan-out:** Direct linear 320x240 16-bit RGB555 framebuffer or chained VDL nodes
@@ -59,8 +61,8 @@ disc image, whose `LaunchMe` is started. A refused call gives exit status 3; a p
 
 ## Gaps
 
-- MADAM CEL quad rasteriser, hardware matrix/divider co-processor, CLIO audio DSP, CD-ROM drive
-  protocol, and most of Portfolio ([src/os/portfolio](../../os/portfolio/README.md), "Refused") are not described yet.
+- Coded/packed/perspective-warped MADAM CEL modes, CLIO audio DSP, CD-ROM drive protocol, and most
+  of Portfolio ([src/os/portfolio](../../os/portfolio/README.md), "Refused") are not described yet.
 - Without `--portfolio` and without a BIOS, an Opera image is not booted: the loader copies its first sector and
   enters it.
 

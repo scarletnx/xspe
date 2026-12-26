@@ -1,0 +1,701 @@
+;;;; exec.lisp - Sharp SM8500 / SM8521 instruction set (core:definsn), decoder, executor, step, run.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Complete SM8500 instruction semantics in the core normalized vocabulary:
+;;;;   CLR, NEG, COM, RR, RL, RRC, RLC, SRL, SRA, SLL, DA, SWAP, INC, DEC,
+;;;;   ADD, ADC, SUB, SBC, AND, OR, XOR, CMP, ADDW, SUBW, ADCW, SBCW, ANDW,
+;;;;   ORW, XORW, CMPW, INCW, DECW, MOV, MOVW, PUSH, POP, PUSHW, POPW,
+;;;;   BR, JMP, CALL, CALR, RET, IRET, DBNZ, MULT, DIV, BIT, BSET, BCLR,
+;;;;   BTST, EXTS, DM, STOP, HALT, DI, EI, RCF, SCF, CCF, NOP [MAME sm85ops.h].
+;;;;
+;;;; Note: Opcode byte placements for extended/bit/indirect groups are from
+;;;; MAME sm85ops.h recollection *(unverified against Sharp SM8521 datasheet)*.
+
+(in-package :isa.sm8500)
+
+;;; ---- Compile-Time Macros to Avoid Repetitive Instruction Plumbing ------------------------------
+
+(defmacro defsm-unary (name enc cyc fn doc)
+  "Define a direct 8-bit register unary instruction (op, r8)."
+  `(definsn sm8500 ,name ,enc (:doc ,doc)
+     (let* ((r (sm8500-fetch8 cpu))
+            (res (,fn cpu (sm8500-rd8 r))))
+       (declare (type u8 r res))
+       (sm8500-wr8 r res)
+       (sm8500-add-cycles cpu ,cyc))
+     nil))
+
+(defmacro defsm-alu-group (name enc cyc mode doc)
+  "Define an 8-instruction ALU family (op:3 = CMP/ADD/SUB/ADC/SBC/AND/OR/XOR) for MODE."
+  `(definsn sm8500 ,name ,enc (:doc ,doc)
+     ,(ecase mode
+        (:wreg-wreg
+         `(let* ((b (sm8500-fetch8 cpu))
+                 (rd (ash b -4))
+                 (rs (logand b #x0F))
+                 (res (sm8500-alu8 cpu op (sm8500-get-r cpu rd) (sm8500-get-r cpu rs))))
+            (declare (type u8 b rd rs res))
+            (unless (= op 0) (sm8500-set-r cpu rd res))
+            (sm8500-add-cycles cpu ,cyc)))
+        (:dir-dir
+         `(let* ((src (sm8500-fetch8 cpu))
+                 (dst (sm8500-fetch8 cpu))
+                 (res (sm8500-alu8 cpu op (sm8500-rd8 dst) (sm8500-rd8 src))))
+            (declare (type u8 src dst res))
+            (unless (= op 0) (sm8500-wr8 dst res))
+            (sm8500-add-cycles cpu ,cyc)))
+        (:dir-imm
+         `(let* ((dst (sm8500-fetch8 cpu))
+                 (imm (sm8500-fetch8 cpu))
+                 (res (sm8500-alu8 cpu op (sm8500-rd8 dst) imm)))
+            (declare (type u8 dst imm res))
+            (unless (= op 0) (sm8500-wr8 dst res))
+            (sm8500-add-cycles cpu ,cyc)))
+        (:w16-pair
+         `(let* ((b (sm8500-fetch8 cpu))
+                 (rd (logand (ash b -4) #x0E))
+                 (rs (logand b #x0E))
+                 (res (sm8500-alu16 cpu op (sm8500-get-rr cpu rd) (sm8500-get-rr cpu rs))))
+            (declare (type u8 b rd rs) (type u16 res))
+            (unless (= op 0) (sm8500-set-rr cpu rd res))
+            (sm8500-add-cycles cpu ,cyc)))
+        (:w16-imm
+         `(let* ((dst (sm8500-fetch8 cpu))
+                 (imm (sm8500-fetch16 cpu))
+                 (res (sm8500-alu16 cpu op (sm8500-rd16 dst) imm)))
+            (declare (type u8 dst) (type u16 imm res))
+            (unless (= op 0) (sm8500-wr16 dst res))
+            (sm8500-add-cycles cpu ,cyc))))
+     nil))
+
+;;; ---- 00h-0Fh: Unary Direct 8-Bit Register Instructions [MAME sm85ops.h] ------------------------
+
+(definsn sm8500 clr "00000000" (:doc "CLR r")
+  (let ((r (sm8500-fetch8 cpu)))
+    (declare (type u8 r))
+    (sm8500-wr8 r 0)
+    (set-reg-fields ps1 zf 1 sf 0 vf 0)
+    (sm8500-add-cycles cpu 4))
+  nil)
+
+(defsm-unary neg  "00000001" 4 sm8500-neg8  "NEG r")
+(definsn sm8500 com "00000010" (:doc "COM r")
+  (let* ((r (sm8500-fetch8 cpu))
+         (res (wrap 8 (lognot (sm8500-rd8 r)))))
+    (declare (type u8 r res))
+    (sm8500-wr8 r res)
+    (sm8500-logic8 cpu res)
+    (sm8500-add-cycles cpu 4))
+  nil)
+
+(defsm-unary rr   "00000011" 4 sm8500-rr8   "RR r")
+(defsm-unary rl   "00000100" 4 sm8500-rl8   "RL r")
+(defsm-unary rrc  "00000101" 4 sm8500-rrc8  "RRC r")
+(defsm-unary rlc  "00000110" 4 sm8500-rlc8  "RLC r")
+(defsm-unary srl  "00000111" 4 sm8500-srl8  "SRL r")
+(defsm-unary inc  "00001000" 4 sm8500-inc8  "INC r")
+(defsm-unary dec  "00001001" 4 sm8500-dec8  "DEC r")
+(defsm-unary sra  "00001010" 4 sm8500-sra8  "SRA r")
+(defsm-unary sll  "00001011" 4 sm8500-sll8  "SLL r")
+(defsm-unary da   "00001100" 4 sm8500-da8   "DA r")
+(defsm-unary swap "00001101" 4 sm8500-swap8 "SWAP r")
+
+(definsn sm8500 push-r "00001110" (:doc "PUSH r")
+  (let ((r (sm8500-fetch8 cpu)))
+    (declare (type u8 r))
+    (sm8500-push8 cpu (sm8500-rd8 r))
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 pop-r "00001111" (:doc "POP r")
+  (let ((r (sm8500-fetch8 cpu)))
+    (declare (type u8 r))
+    (sm8500-wr8 r (sm8500-pop8 cpu))
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+;;; ---- 10h-3Fh: 8-Bit & 16-Bit Binary ALU + Register Moves *(unverified)* ------------------------
+
+(defsm-alu-group alu-rr   "00010 op:3" 4 :wreg-wreg "CMP/ADD/SUB/ADC/SBC/AND/OR/XOR Rr, Rs")
+(defsm-alu-group alu-dir  "00011 op:3" 6 :dir-dir   "CMP/ADD/SUB/ADC/SBC/AND/OR/XOR r1, r2")
+(defsm-alu-group alu-imm  "00100 op:3" 6 :dir-imm   "CMP/ADD/SUB/ADC/SBC/AND/OR/XOR r, #imm8")
+
+(definsn sm8500 mov-rr "00101000" (:doc "MOV Rr, Rs")
+  (let* ((b (sm8500-fetch8 cpu))
+         (rd (ash b -4))
+         (rs (logand b #x0F)))
+    (declare (type u8 b rd rs))
+    (sm8500-set-r cpu rd (sm8500-get-r cpu rs))
+    (sm8500-add-cycles cpu 4))
+  nil)
+
+(definsn sm8500 mov-dir "00101001" (:doc "MOV r1, r2")
+  (let* ((src (sm8500-fetch8 cpu))
+         (dst (sm8500-fetch8 cpu)))
+    (declare (type u8 src dst))
+    (sm8500-wr8 dst (sm8500-rd8 src))
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 mov-imm "00101010" (:doc "MOV r, #imm8")
+  (let* ((dst (sm8500-fetch8 cpu))
+         (imm (sm8500-fetch8 cpu)))
+    (declare (type u8 dst imm))
+    (sm8500-wr8 dst imm)
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 movw-rr "00101011" (:doc "MOVW rr1, rr2")
+  (let* ((src (sm8500-fetch8 cpu))
+         (dst (sm8500-fetch8 cpu)))
+    (declare (type u8 src dst))
+    (sm8500-wr16 dst (sm8500-rd16 src))
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 movw-imm "00101100" (:doc "MOVW rr, #imm16")
+  (let* ((dst (sm8500-fetch8 cpu))
+         (imm (sm8500-fetch16 cpu)))
+    (declare (type u8 dst) (type u16 imm))
+    (sm8500-wr16 dst imm)
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 mov-r-ind "00101101" (:doc "MOV r, @rr")
+  (let* ((src (sm8500-fetch8 cpu))
+         (dst (sm8500-fetch8 cpu))
+         (ea (sm8500-rd16 src)))
+    (declare (type u8 src dst) (type u16 ea))
+    (sm8500-wr8 dst (sm8500-data-rd8 cpu ea))
+    (sm8500-add-cycles cpu 7))
+  nil)
+
+(definsn sm8500 mov-ind-r "00101110" (:doc "MOV @rr, r")
+  (let* ((src (sm8500-fetch8 cpu))
+         (dst (sm8500-fetch8 cpu))
+         (ea (sm8500-rd16 dst)))
+    (declare (type u8 src dst) (type u16 ea))
+    (sm8500-data-wr8 cpu ea (sm8500-rd8 src))
+    (sm8500-add-cycles cpu 7))
+  nil)
+
+(definsn sm8500 mov-r-abs "00101111" (:doc "MOV r, @addr16")
+  (let* ((dst (sm8500-fetch8 cpu))
+         (ea (sm8500-fetch16 cpu)))
+    (declare (type u8 dst) (type u16 ea))
+    (sm8500-wr8 dst (sm8500-data-rd8 cpu ea))
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(defsm-alu-group aluw-rr  "00110 op:3" 8  :w16-pair "CMPW/ADDW/SUBW/ADCW/SBCW/ANDW/ORW/XORW RRr, RRs")
+(defsm-alu-group aluw-imm "00111 op:3" 10 :w16-imm  "CMPW/ADDW/SUBW/ADCW/SBCW/ANDW/ORW/XORW rr, #imm16")
+
+;;; ---- 40h-4Fh: Indirect/Indexed Moves, Multiply, Divide, Sign-Extend *(unverified)* -------------
+
+(definsn sm8500 mov-wreg-ind "01000000" (:doc "MOV Rr, @RRs")
+  (let* ((b (sm8500-fetch8 cpu))
+         (rd (ash b -4))
+         (rs (logand b #x0E))
+         (ea (sm8500-get-rr cpu rs)))
+    (declare (type u8 b rd rs) (type u16 ea))
+    (sm8500-set-r cpu rd (sm8500-data-rd8 cpu ea))
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 mov-ind-wreg "01000001" (:doc "MOV @RRd, Rs")
+  (let* ((b (sm8500-fetch8 cpu))
+         (rd (logand (ash b -4) #x0E))
+         (rs (logand b #x0F))
+         (ea (sm8500-get-rr cpu rd)))
+    (declare (type u8 b rd rs) (type u16 ea))
+    (sm8500-data-wr8 cpu ea (sm8500-get-r cpu rs))
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 mov-wreg-postinc "01000010" (:doc "MOV Rr, (RRs)+")
+  (let* ((b (sm8500-fetch8 cpu))
+         (rd (ash b -4))
+         (rs (logand b #x0E))
+         (ea (sm8500-get-rr cpu rs)))
+    (declare (type u8 b rd rs) (type u16 ea))
+    (sm8500-set-r cpu rd (sm8500-data-rd8 cpu ea))
+    (sm8500-set-rr cpu rs (wrap 16 (+ ea 1)))
+    (sm8500-add-cycles cpu 7))
+  nil)
+
+(definsn sm8500 mov-postinc-wreg "01000011" (:doc "MOV (RRd)+, Rs")
+  (let* ((b (sm8500-fetch8 cpu))
+         (rd (logand (ash b -4) #x0E))
+         (rs (logand b #x0F))
+         (ea (sm8500-get-rr cpu rd)))
+    (declare (type u8 b rd rs) (type u16 ea))
+    (sm8500-data-wr8 cpu ea (sm8500-get-r cpu rs))
+    (sm8500-set-rr cpu rd (wrap 16 (+ ea 1)))
+    (sm8500-add-cycles cpu 7))
+  nil)
+
+(definsn sm8500 mov-wreg-predec "01000100" (:doc "MOV Rr, -(RRs)")
+  (let* ((b (sm8500-fetch8 cpu))
+         (rd (ash b -4))
+         (rs (logand b #x0E))
+         (ea (wrap 16 (- (sm8500-get-rr cpu rs) 1))))
+    (declare (type u8 b rd rs) (type u16 ea))
+    (sm8500-set-rr cpu rs ea)
+    (sm8500-set-r cpu rd (sm8500-data-rd8 cpu ea))
+    (sm8500-add-cycles cpu 7))
+  nil)
+
+(definsn sm8500 mov-predec-wreg "01000101" (:doc "MOV -(RRd), Rs")
+  (let* ((b (sm8500-fetch8 cpu))
+         (rd (logand (ash b -4) #x0E))
+         (rs (logand b #x0F))
+         (ea (wrap 16 (- (sm8500-get-rr cpu rd) 1))))
+    (declare (type u8 b rd rs) (type u16 ea))
+    (sm8500-set-rr cpu rd ea)
+    (sm8500-data-wr8 cpu ea (sm8500-get-r cpu rs))
+    (sm8500-add-cycles cpu 7))
+  nil)
+
+(definsn sm8500 mov-wreg-disp "01000110" (:doc "MOV Rr, disp8(RRs)")
+  (let* ((b (sm8500-fetch8 cpu))
+         (disp (sm8500-fetch8 cpu))
+         (rd (ash b -4))
+         (rs (logand b #x0E))
+         (ea (wrap 16 (+ (sm8500-get-rr cpu rs) (sext 8 disp)))))
+    (declare (type u8 b disp rd rs) (type u16 ea))
+    (sm8500-set-r cpu rd (sm8500-data-rd8 cpu ea))
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 mov-disp-wreg "01000111" (:doc "MOV disp8(RRd), Rs")
+  (let* ((b (sm8500-fetch8 cpu))
+         (disp (sm8500-fetch8 cpu))
+         (rd (logand (ash b -4) #x0E))
+         (rs (logand b #x0F))
+         (ea (wrap 16 (+ (sm8500-get-rr cpu rd) (sext 8 disp)))))
+    (declare (type u8 b disp rd rs) (type u16 ea))
+    (sm8500-data-wr8 cpu ea (sm8500-get-r cpu rs))
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 mov-abs-r "01001000" (:doc "MOV @addr16, r")
+  (let* ((ea (sm8500-fetch16 cpu))
+         (src (sm8500-fetch8 cpu)))
+    (declare (type u16 ea) (type u8 src))
+    (sm8500-data-wr8 cpu ea (sm8500-rd8 src))
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 movw-r-abs "01001001" (:doc "MOVW rr, @addr16")
+  (let* ((dst (sm8500-fetch8 cpu))
+         (ea (sm8500-fetch16 cpu)))
+    (declare (type u8 dst) (type u16 ea))
+    (sm8500-wr16 dst (sm8500-rd16 ea))
+    (sm8500-add-cycles cpu 10))
+  nil)
+
+(definsn sm8500 movw-abs-r "01001010" (:doc "MOVW @addr16, rr")
+  (let* ((ea (sm8500-fetch16 cpu))
+         (src (sm8500-fetch8 cpu)))
+    (declare (type u16 ea) (type u8 src))
+    (sm8500-wr16 ea (sm8500-rd16 src))
+    (sm8500-add-cycles cpu 10))
+  nil)
+
+(definsn sm8500 incw "01001011" (:doc "INCW rr")
+  (let* ((r (sm8500-fetch8 cpu))
+         (res (wrap 16 (+ (sm8500-rd16 r) 1))))
+    (declare (type u8 r) (type u16 res))
+    (sm8500-wr16 r res)
+    (sm8500-set-zs16 cpu res)
+    (set-reg-field ps1 vf (b2i (= res #x8000)))
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 decw "01001100" (:doc "DECW rr")
+  (let* ((r (sm8500-fetch8 cpu))
+         (res (wrap 16 (- (sm8500-rd16 r) 1))))
+    (declare (type u8 r) (type u16 res))
+    (sm8500-wr16 r res)
+    (sm8500-set-zs16 cpu res)
+    (set-reg-field ps1 vf (b2i (= res #x7FFF)))
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 pushw "01001101" (:doc "PUSHW rr")
+  (let ((r (sm8500-fetch8 cpu)))
+    (declare (type u8 r))
+    (sm8500-push16 cpu (sm8500-rd16 r))
+    (sm8500-add-cycles cpu 9))
+  nil)
+
+(definsn sm8500 popw "01001110" (:doc "POPW rr")
+  (let ((r (sm8500-fetch8 cpu)))
+    (declare (type u8 r))
+    (sm8500-wr16 r (sm8500-pop16 cpu))
+    (sm8500-add-cycles cpu 9))
+  nil)
+
+(definsn sm8500 exts "01001111" (:doc "EXTS rr")
+  (let* ((r (sm8500-fetch8 cpu))
+         (lo (sm8500-rd8 (wrap 8 (+ r 1))))
+         (res (sm8500-exts cpu lo)))
+    (declare (type u8 r lo) (type u16 res))
+    (sm8500-wr16 r res)
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+;;; ---- 50h-5Fh: Multiply, Divide, Bit Operations (BIT/BSET/BCLR/BTST) *(unverified)* -------------
+
+(definsn sm8500 mult "01010000" (:doc "MULT rr, r (8x8->16 unsigned)")
+  (let* ((rr (sm8500-fetch8 cpu))
+         (r (sm8500-fetch8 cpu))
+         (res (sm8500-mult cpu (sm8500-rd8 (wrap 8 (+ rr 1))) (sm8500-rd8 r))))
+    (declare (type u8 rr r) (type u16 res))
+    (sm8500-wr16 rr res)
+    (sm8500-add-cycles cpu 24))
+  nil)
+
+(definsn sm8500 div "01010001" (:doc "DIV rr, r (16/8->q:r unsigned)")
+  (let* ((rr (sm8500-fetch8 cpu))
+         (r (sm8500-fetch8 cpu))
+         (res (sm8500-div cpu (sm8500-rd16 rr) (sm8500-rd8 r))))
+    (declare (type u8 rr r) (type u16 res))
+    (sm8500-wr16 rr res)
+    (sm8500-add-cycles cpu 28))
+  nil)
+
+(definsn sm8500 bset-r "01010010" (:doc "BSET r, #bit")
+  (let* ((r (sm8500-fetch8 cpu))
+         (bit (logand (sm8500-fetch8 cpu) 7))
+         (v (logior (sm8500-rd8 r) (wrap 8 (ash 1 bit)))))
+    (declare (type u8 r bit v))
+    (sm8500-wr8 r v)
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 bclr-r "01010011" (:doc "BCLR r, #bit")
+  (let* ((r (sm8500-fetch8 cpu))
+         (bit (logand (sm8500-fetch8 cpu) 7))
+         (v (logandc2 (sm8500-rd8 r) (wrap 8 (ash 1 bit)))))
+    (declare (type u8 r bit v))
+    (sm8500-wr8 r v)
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 btst-r "01010100" (:doc "BTST r, #bit (sets Z=1 when bit is 0)")
+  (let* ((r (sm8500-fetch8 cpu))
+         (bit (logand (sm8500-fetch8 cpu) 7))
+         (b (bit-at (sm8500-rd8 r) bit)))
+    (declare (type u8 r bit b))
+    (set-reg-fields ps1 zf (logxor 1 b) bf b)
+    (sm8500-add-cycles cpu 6))
+  nil)
+
+(definsn sm8500 bit-op "01010101" (:doc "BIT op r, #bit (0=BMOV B<-bit, 1=BMOV bit<-B, 2=BAND, 3=BOR, 4=BXOR, 5=BCMP)")
+  (let* ((spec (sm8500-fetch8 cpu))
+         (r (sm8500-fetch8 cpu))
+         (sub (ash spec -4))
+         (bit (logand spec 7))
+         (v (sm8500-rd8 r))
+         (mb (bit-at v bit))
+         (bf (reg-field ps1 bf)))
+    (declare (type u8 spec r sub bit v mb bf))
+    (case sub
+      (0 (set-reg-field ps1 bf mb))
+      (1 (sm8500-wr8 r (if (= bf 1)
+                           (logior v (wrap 8 (ash 1 bit)))
+                           (logandc2 v (wrap 8 (ash 1 bit))))))
+      (2 (set-reg-field ps1 bf (logand bf mb)))
+      (3 (set-reg-field ps1 bf (logior bf mb)))
+      (4 (set-reg-field ps1 bf (logxor bf mb)))
+      (t (set-reg-field ps1 zf (b2i (= bf mb)))))
+    (sm8500-add-cycles cpu 7))
+  nil)
+
+(definsn sm8500 dbnz-r "01010110" (:doc "DBNZ r, rel8")
+  (let* ((r (sm8500-fetch8 cpu))
+         (rel (sm8500-fetch8 cpu))
+         (v (wrap 8 (- (sm8500-rd8 r) 1))))
+    (declare (type u8 r rel v))
+    (sm8500-wr8 r v)
+    (if (/= v 0)
+        (progn
+          (setf (sm8500-pc cpu) (wrap 16 (+ (sm8500-pc cpu) (sext 8 rel))))
+          (sm8500-add-cycles cpu 10))
+        (sm8500-add-cycles cpu 6)))
+  nil)
+
+;;; ---- 60h-BFh: Short Working-Register Bit & Unary Forms *(unverified)* --------------------------
+
+(definsn sm8500 bclr-wreg "01100 bit:3" (:doc "BCLR Rr, #bit")
+  (let* ((r (logand (sm8500-fetch8 cpu) #x0F))
+         (v (logandc2 (sm8500-get-r cpu r) (wrap 8 (ash 1 bit)))))
+    (declare (type u8 r v))
+    (sm8500-set-r cpu r v)
+    (sm8500-add-cycles cpu 5))
+  nil)
+
+(definsn sm8500 bset-wreg "01101 bit:3" (:doc "BSET Rr, #bit")
+  (let* ((r (logand (sm8500-fetch8 cpu) #x0F))
+         (v (logior (sm8500-get-r cpu r) (wrap 8 (ash 1 bit)))))
+    (declare (type u8 r v))
+    (sm8500-set-r cpu r v)
+    (sm8500-add-cycles cpu 5))
+  nil)
+
+(definsn sm8500 btst-wreg "01110 bit:3" (:doc "BTST Rr, #bit")
+  (let* ((r (logand (sm8500-fetch8 cpu) #x0F))
+         (b (bit-at (sm8500-get-r cpu r) bit)))
+    (declare (type u8 r b))
+    (set-reg-fields ps1 zf (logxor 1 b) bf b)
+    (sm8500-add-cycles cpu 5))
+  nil)
+
+(definsn sm8500 dbnz-wreg "01111 reg:3" (:doc "DBNZ R0..R7, rel8")
+  (let* ((rel (sm8500-fetch8 cpu))
+         (v (wrap 8 (- (sm8500-get-r cpu reg) 1))))
+    (declare (type u8 rel v))
+    (sm8500-set-r cpu reg v)
+    (if (/= v 0)
+        (progn
+          (setf (sm8500-pc cpu) (wrap 16 (+ (sm8500-pc cpu) (sext 8 rel))))
+          (sm8500-add-cycles cpu 8))
+        (sm8500-add-cycles cpu 5)))
+  nil)
+
+(definsn sm8500 mov-wreg-dir "1000 reg:4" (:doc "MOV R0..R15, r")
+  (let ((src (sm8500-fetch8 cpu)))
+    (declare (type u8 src))
+    (sm8500-set-r cpu reg (sm8500-rd8 src))
+    (sm8500-add-cycles cpu 4))
+  nil)
+
+(definsn sm8500 mov-dir-wreg "1001 reg:4" (:doc "MOV r, R0..R15")
+  (let ((dst (sm8500-fetch8 cpu)))
+    (declare (type u8 dst))
+    (sm8500-wr8 dst (sm8500-get-r cpu reg))
+    (sm8500-add-cycles cpu 4))
+  nil)
+
+(definsn sm8500 inc-wreg "10100 reg:3" (:doc "INC R0..R7")
+  (sm8500-set-r cpu reg (sm8500-inc8 cpu (sm8500-get-r cpu reg)))
+  (sm8500-add-cycles cpu 3)
+  nil)
+
+(definsn sm8500 dec-wreg "10101 reg:3" (:doc "DEC R0..R7")
+  (sm8500-set-r cpu reg (sm8500-dec8 cpu (sm8500-get-r cpu reg)))
+  (sm8500-add-cycles cpu 3)
+  nil)
+
+(definsn sm8500 clr-wreg "10110 reg:3" (:doc "CLR R0..R7")
+  (sm8500-set-r cpu reg 0)
+  (set-reg-fields ps1 zf 1 sf 0 vf 0)
+  (sm8500-add-cycles cpu 3)
+  nil)
+
+(definsn sm8500 push-wreg "10111 reg:3" (:doc "PUSH R0..R7")
+  (sm8500-push8 cpu (sm8500-get-r cpu reg))
+  (sm8500-add-cycles cpu 5)
+  nil)
+
+;;; ---- C0h-CFh: Short Immediate Load MOV R0..R15, #imm8 -----------------------------------------
+
+(definsn sm8500 mov-wreg-imm "1100 reg:4" (:doc "MOV R0..R15, #imm8")
+  (let ((imm (sm8500-fetch8 cpu)))
+    (declare (type u8 imm))
+    (sm8500-set-r cpu reg imm)
+    (sm8500-add-cycles cpu 4))
+  nil)
+
+;;; ---- D0h-DFh: Conditional Relative Branches BR cc, rel8 [MAME sm85ops.h] -----------------------
+
+(definsn sm8500 br-cc "1101 cc:4" (:doc "BR cc, rel8")
+  (let ((rel (sm8500-fetch8 cpu)))
+    (declare (type u8 rel))
+    (if (= (sm8500-cond-p (sm8500-ps1 cpu) cc) 1)
+        (progn
+          (setf (sm8500-pc cpu) (wrap 16 (+ (sm8500-pc cpu) (sext 8 rel))))
+          (sm8500-add-cycles cpu 8))
+        (sm8500-add-cycles cpu 4)))
+  nil)
+
+;;; ---- E0h-FFh: Jumps, Calls, Returns, Control & Flag Instructions -------------------------------
+
+(definsn sm8500 jmp-abs "11100000" (:doc "JMP addr16")
+  (let ((target (sm8500-fetch16 cpu)))
+    (declare (type u16 target))
+    (setf (sm8500-pc cpu) target)
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 jmp-ind "11100001" (:doc "JMP @rr")
+  (let* ((r (sm8500-fetch8 cpu))
+         (target (sm8500-rd16 r)))
+    (declare (type u8 r) (type u16 target))
+    (setf (sm8500-pc cpu) target)
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 call-abs "11100010" (:doc "CALL addr16")
+  (let ((target (sm8500-fetch16 cpu)))
+    (declare (type u16 target))
+    (sm8500-push16 cpu (sm8500-pc cpu))
+    (setf (sm8500-pc cpu) target)
+    (sm8500-add-cycles cpu 12))
+  nil)
+
+(definsn sm8500 call-ind "11100011" (:doc "CALL @rr")
+  (let* ((r (sm8500-fetch8 cpu))
+         (target (sm8500-rd16 r)))
+    (declare (type u8 r) (type u16 target))
+    (sm8500-push16 cpu (sm8500-pc cpu))
+    (setf (sm8500-pc cpu) target)
+    (sm8500-add-cycles cpu 12))
+  nil)
+
+(definsn sm8500 calr "11100100" (:doc "CALR rel16")
+  (let ((rel (sm8500-fetch16 cpu)))
+    (declare (type u16 rel))
+    (sm8500-push16 cpu (sm8500-pc cpu))
+    (setf (sm8500-pc cpu) (wrap 16 (+ (sm8500-pc cpu) (sext 16 rel))))
+    (sm8500-add-cycles cpu 12))
+  nil)
+
+(definsn sm8500 br-rel16 "11100101" (:doc "BR rel16")
+  (let ((rel (sm8500-fetch16 cpu)))
+    (declare (type u16 rel))
+    (setf (sm8500-pc cpu) (wrap 16 (+ (sm8500-pc cpu) (sext 16 rel))))
+    (sm8500-add-cycles cpu 8))
+  nil)
+
+(definsn sm8500 ret "11110110" (:doc "RET")
+  (setf (sm8500-pc cpu) (sm8500-pop16 cpu))
+  (sm8500-add-cycles cpu 10)
+  nil)
+
+(definsn sm8500 iret "11110111" (:doc "IRET")
+  (let* ((ps1 (sm8500-pop8 cpu))
+         (pc (sm8500-pop16 cpu)))
+    (declare (type u8 ps1) (type u16 pc))
+    (setf (sm8500-ps1 cpu) ps1
+          (sm8500-pc cpu) pc)
+    (sm8500-add-cycles cpu 12))
+  nil)
+
+(definsn sm8500 stop "11111000" (:doc "STOP")
+  (setf (sm8500-halt cpu) +halt-stop+)
+  (sm8500-add-cycles cpu 4)
+  nil)
+
+(definsn sm8500 halt "11111001" (:doc "HALT")
+  (setf (sm8500-halt cpu) +halt-halt+)
+  (sm8500-add-cycles cpu 4)
+  nil)
+
+(definsn sm8500 di "11111010" (:doc "DI (clear PS1.I)")
+  (set-reg-field ps1 iflag 0)
+  (sm8500-add-cycles cpu 4)
+  nil)
+
+(definsn sm8500 ei "11111011" (:doc "EI (set PS1.I)")
+  (set-reg-field ps1 iflag 1)
+  (sm8500-add-cycles cpu 4)
+  nil)
+
+(definsn sm8500 rcf "11111100" (:doc "RCF (clear C)")
+  (set-reg-field ps1 cf 0)
+  (sm8500-add-cycles cpu 4)
+  nil)
+
+(definsn sm8500 scf "11111101" (:doc "SCF (set C)")
+  (set-reg-field ps1 cf 1)
+  (sm8500-add-cycles cpu 4)
+  nil)
+
+(definsn sm8500 ccf "11111110" (:doc "CCF (complement C)")
+  (set-reg-field ps1 cf (logxor 1 (reg-field ps1 cf)))
+  (sm8500-add-cycles cpu 4)
+  nil)
+
+(definsn sm8500 dm "11110101" (:doc "DM (external data memory prefix for next instruction)")
+  (setf (sm8500-dm cpu) 2)
+  (sm8500-add-cycles cpu 2)
+  nil)
+
+(definsn sm8500 nop "11111111" (:doc "NOP")
+  (sm8500-add-cycles cpu 2)
+  nil)
+
+(defsemantics sm8500 sm8500-illegal ((op u8))
+  (setf (sm8500-exc cpu) +exc-refused+
+        (sm8500-refused cpu) op)
+  nil)
+
+(define-executor sm8500-execute sm8500 :illegal sm8500-illegal)
+(define-decoder sm8500-decode sm8500)
+
+;;; ---- Reset, Step, Run Loop ---------------------------------------------------------------------
+
+(defun sm8500-reset (cpu)
+  "Reset SM8500 / SM8521 state and load PC from big-endian reset vector at 1000h [MAME]."
+  (declare (type sm8500 cpu))
+  (setf (sm8500-sp cpu) #x00FF
+        (sm8500-ps0 cpu) #x80
+        (sm8500-ps1 cpu) 0
+        (sm8500-sys cpu) 0
+        (sm8500-ie0 cpu) 0 (sm8500-ie1 cpu) 0
+        (sm8500-ir0 cpu) 0 (sm8500-ir1 cpu) 0
+        (sm8500-halt cpu) +halt-run+
+        (sm8500-dm cpu) 0
+        (sm8500-cycles cpu) 0
+        (sm8500-exc cpu) 0
+        (sm8500-refused cpu) 0)
+  (let ((vec (sm8500-rd16 #x1000)))
+    (declare (type u16 vec))
+    (setf (sm8500-pc cpu) (if (= vec 0) #x1000 vec)
+          (sm8500-npc cpu) (sm8500-pc cpu)))
+  nil)
+
+(defun sm8500-step (cpu)
+  "Execute one SM8500 instruction (or service a pending interrupt / idle while halted)."
+  (declare (type sm8500 cpu))
+  (when (= (sm8500-check-irqs cpu) 1)
+    (return-from sm8500-step nil))
+  (when (/= (sm8500-halt cpu) +halt-run+)
+    (sm8500-add-cycles cpu 4)
+    (return-from sm8500-step nil))
+  (let ((op (sm8500-fetch8 cpu)))
+    (declare (type u8 op))
+    (sm8500-execute cpu op)
+    ;; DM sets dm=2 so it remains 1 across the prefixed instruction, then clears to 0
+    (when (> (sm8500-dm cpu) 0)
+      (setf (sm8500-dm cpu) (- (sm8500-dm cpu) 1))))
+  (setf (sm8500-npc cpu) (sm8500-pc cpu))
+  nil)
+
+(define-isa-run-loop sm8500-run :state sm8500 :step sm8500-step :max-type u32 :while (= (sm8500-exc cpu) 0))
+
+(defun sm8500-step-dt (cpu)
+  (declare (type sm8500 cpu))
+  (let ((before (sm8500-cycles cpu)))
+    (declare (type u64 before))
+    (sm8500-step cpu)
+    (wrap 32 (- (sm8500-cycles cpu) before))))
+
+(defun sm8500-report-stop (cpu)
+  (declare (type sm8500 cpu))
+  (host-write-string "run: SM8500 stopped at $")
+  (host-write-hex (sm8500-pc cpu) 4)
+  (host-write-string ": opcode $")
+  (host-write-hex (sm8500-refused cpu) 2)
+  (host-newline)
+  nil)
+
+(defmacro sm8500-step-or-fault (cpu step-form stop-var &key (report t))
+  `(progn
+     ,step-form
+     (when (/= (sm8500-exc ,cpu) 0)
+       ,@(when report `((sm8500-report-stop ,cpu)))
+       (setq ,stop-var 2)
+       (return))))

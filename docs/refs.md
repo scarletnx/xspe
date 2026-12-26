@@ -151,6 +151,11 @@
 * [Win32 DLL Wine-parity references (`src/os/win32/dll/`)](#win32-dll-wine-parity-references-srcoswin32dll)
 * [N64 libultra OS layer (`src/os/ultra/`)](#n64-libultra-os-layer-srcosultra)
 * [macOS / Darwin host resolutes](#macos--darwin-host-resolutes)
+  * [Mattel Intellivision (src/isa/cp1610, src/sys/intv)](#mattel-intellivision-srcisacp1610-srcsysintv)
+  * [Mattel HyperScan / Sunplus SPG290 (src/sys/hyperscan, src/dev/soc/spg290)](#mattel-hyperscan--sunplus-spg290-srcsyshyperscan-srcdevsocspg290)
+  * [Philips CD-i, Apple Bandai Pippin, and NeXTcube (src/sys/cdi, src/sys/pippin, src/sys/next)](#philips-cd-i-apple-bandai-pippin-and-nextcube-srcsyscdi-srcsyspippin-srcsysnext)
+  * [Tiger Game.com, WonderSwan, and Atari Lynx (src/isa/sm8500, src/sys/gamecom, src/sys/wswan, src/sys/lynx)](#tiger-gamecom-wonderswan-and-atari-lynx-srcisasm8500-srcsysgamecom-srcsyswswan-srcsyslynx)
+  * [Atari 800, 5200, XEGS & 7800 (src/sys/atari800, src/sys/a5200, src/sys/xegs, src/sys/a7800, src/dev/video/maria)](#atari-800-5200-xegs--7800-srcsysatari800-srcsysa5200-srcsysxegs-srcsysa7800-srcdevvideomaria)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -10139,6 +10144,14 @@ code is never translated or copied. Cite the file and the commit.
   reals), and QEMU 10.0 SVE2 at 256 bits (`ld1 {v1.d}[1], [x1]` preserving
   upper lanes `[255:128]` where Neoverse V1 zeroes them,
   `results/emulators.txt`).
+- **[MESEN]** MesenCE (Mesen Community Edition),
+  https://github.com/nesdev-org/MesenCE/, GPL-3.0-or-later (`LICENSE`,
+  facts only, never copied verbatim): cycle-accurate hardware behaviour
+  reference covering NES (2C02 PPU, 2A03/2A07 CPU/APU/DMA, MMC1, MMC3
+  Rev A/Rev B, MMC5, MMC6, VRC2/4/6/7, Sunsoft FME-7/5B), SNES, GB/GBC,
+  GBA, PC Engine, SMS/Game Gear, and WonderSwan (`src/sys/nes`,
+  `src/isa/ppu2c02`). *Commit not pinned; cross-checked against [NESDEV]
+  and [ACCURACYCOIN].*
 
 ## Measurements
 
@@ -10653,3 +10666,72 @@ code is never translated or copied. Cite the file and the commit.
   `UL_COMPARE_AND_WAIT = 1`, `ULF_WAKE_ALL = 0x100`, `ULF_NO_ERRNO = 0x01000000`),
   https://github.com/apple-oss-distributions/xnu *(unverified: from memory)*. Facts only; used for
   `tools/ctil/resolute/unix/darwinw.h` and `unix.c`.
+
+### Mattel Intellivision (src/isa/cp1610, src/sys/intv)
+
+- **[GI-CP1600]** General Instrument Microelectronics. *CP1600 Microprocessor Users Manual* (1975) *(unverified)*.
+- **[GI-STIC]** General Instrument Microelectronics. *AY-3-8900-1 Standard Television Interface Chip (STIC) Data Manual* *(unverified)*.
+- **[GI-AY8914]** General Instrument Microelectronics. *AY-3-8914 Programmable Sound Generator Data Manual* (Mattel Intellivision register map and 2-bit envelope shift scaling) *(unverified)*.
+- **[INTV-TECH]** Mattel Electronics / Intellivision technical memory map, EXEC/GROM/GRAM, hand controller matrix, Intellicart/CC3 `.rom` format, Intellivoice (`SP0256-012`), and ECS hardware notes, cross-checked against `[MAME]` (`src/mame/mattel/intv.cpp`, `src/devices/video/stic.cpp`, `src/devices/cpu/cp1610/cp1610.cpp`, `src/devices/sound/ay8910.cpp`, `src/devices/sound/sp0256.cpp`) *(unverified)*.
+
+### Mattel HyperScan / Sunplus SPG290 (src/sys/hyperscan, src/dev/soc/spg290)
+
+- **[MAME-SPG290]** `[MAME]` (BSD-3-Clause): `src/mame/tvgames/spg29x.cpp` (formerly `hyperscan.cpp`),
+  `src/mame/tvgames/hyperscan_card.cpp`, and `spg290_i2c` — facts only: Sunplus SPG290
+  108 MHz S+core7 CPU clock, 29-bit physical mask `0x1FFFFFFF` aliasing KSEG0/KSEG1 over
+  16 MiB SDRAM (`0x00000000`) and 8 MiB NOR Flash (`0x1F000000`), SPG290 peripheral blocks
+  (`0x08030000` TVE, `0x08040000` LCD/Display, `0x08070000` MIU with status at `+005Ch`,
+  `0x08090000` Buffer/DMA, `0x08160000` Timers at `0x400` stride, `0x08210000` Clock
+  Controller), even/odd sprite control/attribute words, 4096×16-bit SPU DAC ping-pong FIFO
+  with IRQ vector 63, and ISO/IEC 15693 13.56 MHz RFID IntelliCard protocol (8-byte TI
+  Tag-it HF-I UID, CRC-16-CCITT poly `0x8408`, 64×4-byte blocks) (`src/dev/soc/spg290`,
+  `src/sys/hyperscan`).
+
+### Philips CD-i, Apple Bandai Pippin, and NeXTcube (src/sys/cdi, src/sys/pippin, src/sys/next)
+
+- **[MAME-CDI]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only,
+  `src/mame/philips/cdi.cpp`, `mcd212.cpp`, `cdicdic.cpp`, `cdislave.cpp`, and
+  `scc68070.cpp`: Philips CD-i (`cdi210`, `cdi220`, `cdi450`, `cdi910`) memory
+  map, SCC68070 internal peripherals (`80001000h`–`8000807Fh`), MCD212 VDSC
+  ICA/DCA display control programs, DYUV/CLUT/RGB555/QHY/RL3/RL7 decoding, CDIC
+  Mode 2 Form 1/2 & ADPCM Level A/B/C, SLAVE MCU, and MK48T08 Timekeeper RTC
+  (`src/sys/cdi`).
+- **[MAME-PIPPIN]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only,
+  `src/mame/apple/pippin.cpp`: Apple Bandai Pippin (`pippin-atmark`,
+  `pippin-world`) 66 MHz PowerPC 603 memory map (6 MiB RAM, 4 MiB ROM, 128 KiB
+  NVRAM), TAOS ASIC video/flicker-filter/IRQ/DMA, 4x CD-ROM, AppleJack P-ADB,
+  GeoPort SCC, and AWACS-style stereo audio (`src/sys/pippin`).
+- **[MAME-NEXT]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only,
+  `src/mame/next/next.cpp`: NeXTcube / NeXTstation (`next-cube040`,
+  `next-cube030`, `next-station`, `next-station-color`) System ASIC (`INT`,
+  12-ch DMA, `SCR1`/`SCR2`, Event Counter, MC68HC68T1/MCS1850 RTC), Z8530 SCC,
+  NCR 53C90 SCSI, MB8795 Ethernet, 82077AA Floppy, Canon MO, DSP56001 Host
+  Interface, Soundbox/KMS, and 1120x832 MegaPixel Mono & Color displays
+  (`src/sys/next`).
+
+### Tiger Game.com, WonderSwan, and Atari Lynx (src/isa/sm8500, src/sys/gamecom, src/sys/wswan, src/sys/lynx)
+
+- **[MAME-SM8500]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only, no text taken:
+  `src/devices/cpu/sm8500/sm8500.cpp` and `sm85ops.h` (Sharp SM8500/SM8521 register file mapped via `PS0[7:3]`,
+  `PS1` flags `C/Z/S/V/D/H/B/I`, 8/16-bit `SP`, `DM` prefix, instruction semantics) and
+  `src/mame/tiger/gamecom.cpp`, `gamecom_v.cpp`, `gamecom_a.cpp` (Game.com 200x160 4-shade LCD, dual VRAM banks,
+  DMA bit-blitter, dual cartridge slots, touchscreen, timers, and 4-channel sound).
+- **[MAME-WSWAN]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only, no text taken:
+  `src/mame/bandai/wswan.cpp`, `wswan_v.cpp`, `wswan_s.cpp`, and `src/devices/bus/wswan/rom.cpp` (3.072 MHz V30MZ
+  real-mode memory/port map, 16/64 KiB RAM, 1/2 KiB 93LCx6 internal EEPROM, ASWAN/SPHINX 224x144 mono & 4096-colour
+  4bpp planar/packed PPU, SCR1/SCR2/128 sprites/windows, GDMA/SDMA, 4-ch wavetable/voice/sweep/noise + HyperVoice,
+  Bandai 2001/2003 banking, Seiko S-3511A RTC, `.ws`/`.wsc` footer).
+- **[MAME-LYNX]** MAME (the commit of `[MAME]`), BSD-3-Clause, facts only, no text taken:
+  `src/mame/atari/lynx.cpp` and `src/devices/sound/lynx.cpp` (4 MHz 65SC02, 64 KiB RAM, 512 B Boot ROM, `MAPCTL`
+  `FFF9h`, Suzy SCB sprite engine with literal/packed RLE, 8 sprite types, scaling/stretching/tilting, collision
+  buffer, 16x16->32 multiply & 32/16 divide, Mikey 160x102 12-bit RGB444 LCD DMA, 8 cascaded timers `TIM0-TIM7`,
+  4-ch 12-bit LFSR audio with integrate mode & Lynx II stereo panning, ComLynx UART, `.lnx`/`.lyx`/`.o` formats).
+
+### Atari 800, 5200, XEGS & 7800 (src/sys/atari800, src/sys/a5200, src/sys/xegs, src/sys/a7800, src/dev/video/maria)
+
+- **[ATARI-HM]** Atari Inc. *Atari 400/800 Hardware Manual* (C016555 Rev. 2, 1982). ANTIC Display List modes 2–F, `HSCROL`/`VSCROL`, DLI/VBI NMI, `WSYNC`, PMG DMA, GTIA `PRIOR` (priority, 5th player, multi-colour players, GTIA 9/10/11), 16 collision latches (`M0PF`–`P3PL`, `HITCLR`), and NTSC/PAL timing (`src/sys/atari800`, `src/sys/a5200`, `src/sys/xegs`).
+- **[A5200-HM]** Atari Inc. *Atari 5200 SuperSystem Hardware Manual / Field Service Manual* (FD100258, 1982). 5200 memory map (`C000h` GTIA, `D400h` ANTIC, `E800h` POKEY, `F800h` 2 KiB BIOS), 4-port/2-port analog pot mux (`CONSOL`), keypad scan (`KBCODE`, `SKSTAT` top fire), and 16K/32K cartridge mapping (`src/sys/a5200`).
+- **[ATARI-XEGS]** Atari Corp. *Atari XE Game System Service Manual* (1987). 64 KiB RAM + 32 KiB system ROM layout (Missile Command, BASIC, XL/XE OS, Self-Test), PIA Port B MMU bits 0/1/6/7, GTIA `TRIG2` detachable keyboard detection, and `D500h` XEGS bankswitching (`src/sys/xegs`).
+- **[A7800-SG]** Atari Corp. / GCC. *Atari 7800 Software Guide* (1984, rev. 1987). SALLY 6502C fast/slow clock stretching, MARIA register map (`0020h`–`003Fh`), `INPTCTRL` lock register, DLL + 4/5-byte DL headers, 160A/160B/320A/320B/320C/320D modes, Kangaroo mode, Holey DMA, 2-button ProLine inputs, and `.a78` cartridge formats (`src/dev/video/maria`, `src/sys/a7800`).
+- **[MARIA-SPEC]** General Computer Corporation (GCC). *GCC1702B MARIA-2 Hardware Specification* (1984). MARIA 7.16 MHz DMA cycle-stealing budget, DLL/DL fetch timings, indirect character mode (`CW`), and 256-colour chroma/luma encoding (`src/dev/video/maria`).
+- **[MAME-ATARI]** MAME (same commit as `[MAME]`, BSD-3-Clause, facts only). `src/mame/atari/a5200.cpp`, `src/mame/atari/atari400.cpp`, `src/mame/atari/a7800.cpp`, `src/mame/atari/maria.cpp`, `src/devices/video/antic.cpp`, `src/devices/video/gtia.cpp`, `src/devices/bus/a800/a800.cpp` (Bounty Bob 40K, XEGS/SWXEGS), `src/devices/bus/a7800/rom.cpp` (SuperGame, Absolute, Activision), `src/devices/bus/vcs/dpc.cpp` (DPC Pitfall II). Unverified MAME-only details are marked `*(unverified)*` in code.

@@ -10,17 +10,25 @@
 (defconstant +scu-irq-timer0+  #x0008)  ; bit 3  -> vec 43h, level 12
 (defconstant +scu-irq-timer1+  #x0010)  ; bit 4  -> vec 44h, level 11
 (defconstant +scu-irq-smpc+    #x0100)  ; bit 8  -> vec 47h, level 8
+(defconstant +scu-irq-dma2+    #x0200)  ; bit 9  -> vec 49h, level 6
+(defconstant +scu-irq-dma1+    #x0400)  ; bit 10 -> vec 4Ah, level 6
 (defconstant +scu-irq-dma0+    #x0800)  ; bit 11 -> vec 4Bh, level 5
 (defconstant +scu-irq-vdp1+    #x2000)  ; bit 13 -> vec 4Dh, level 2
 
-;; what no register keeps: DMA transfers done, and the pad (active-low 16-bit Saturn pad: all 1s = no buttons pressed)
+;; what no register keeps: DMA transfers done, SMPC battery SMEM (4 bytes) + reset-enable, and pad1
 (declaim (type u32 *scu-dma-count* *smpc-pad1*)
+         (type u8 *smpc-snd-on* *smpc-cd-on* *smpc-res-en*)
          (type (simple-array (unsigned-byte 32) (3)) *dma-cnt*)
+         (type (simple-array (unsigned-byte 8) (4)) *smpc-smem*)
          (type (simple-array (unsigned-byte 8) (7)) *smpc-ireg*)
          (type (simple-array (unsigned-byte 8) (32)) *smpc-oreg*))
 (defparameter *scu-dma-count* 0)
 (defparameter *smpc-pad1* #xFFFF)
+(defparameter *smpc-snd-on* 0)
+(defparameter *smpc-cd-on* 1)
+(defparameter *smpc-res-en* 0)
 (defparameter *dma-cnt* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *smpc-smem* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *smpc-ireg* (make-array 7 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *smpc-oreg* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 
@@ -62,11 +70,12 @@
 (defun scu-reset ()
   (scu-registers-reset)
   (smpc-registers-reset)
-  (setq *scu-dma-count* 0 *smpc-pad1* #xFFFF)
+  (setq *scu-dma-count* 0 *smpc-pad1* #xFFFF *smpc-snd-on* 0 *smpc-cd-on* 1 *smpc-res-en* 0)
+  (dotimes (i 4) (setf (aref *smpc-smem* i) 0))
   nil)
 
 (defun scu-update-irq ()
-  "Reflect highest-priority unmasked SCU interrupt onto Master SH-2 sh-irq / sh-ivec."
+  "Reflect highest-priority unmasked SCU interrupt onto Master SH-2 sh-irq / sh-ivec [MAME saturn.cpp]."
   (let ((pend (logandc2 *scu-ist* *scu-ims*))
         (lvl 0)
         (vec 0))
@@ -77,6 +86,8 @@
           ((/= (logand pend +scu-irq-timer0+) 0)  (setq lvl 12 vec #x43))
           ((/= (logand pend +scu-irq-timer1+) 0)  (setq lvl 11 vec #x44))
           ((/= (logand pend +scu-irq-smpc+) 0)    (setq lvl 8  vec #x47))
+          ((/= (logand pend +scu-irq-dma2+) 0)    (setq lvl 6  vec #x49))
+          ((/= (logand pend +scu-irq-dma1+) 0)    (setq lvl 6  vec #x4A))
           ((/= (logand pend +scu-irq-dma0+) 0)    (setq lvl 5  vec #x4B))
           ((/= (logand pend +scu-irq-vdp1+) 0)    (setq lvl 2  vec #x4D)))
     (setf (sh-irq *msh2*) lvl
@@ -89,33 +100,57 @@
   (scu-update-irq)
   nil)
 
+(defun scu-dma-copy (ch src dst n sstep dstep)
+  (declare (type u8 ch) (type u32 src dst n sstep dstep))
+  (let ((left n))
+    (declare (type u32 left))
+    (loop while (>= left 4) do
+      (sat-write32 dst (sat-read32 src))
+      (setq src (wrap 32 (+ src sstep))
+            dst (wrap 32 (+ dst (if (= dstep 2) 4 dstep)))
+            left (- left 4)))
+    (loop while (> left 0) do
+      (sat-write8 dst (sat-read8 src))
+      (setq src (wrap 32 (+ src 1))
+            dst (wrap 32 (+ dst 1))
+            left (- left 1))))
+  (setf (aref *dma-src* ch) src
+        (aref *dma-dst* ch) dst)
+  nil)
+
 (defun scu-run-dma (ch)
-  "Execute synchronous direct-mode SCU DMA transfer on channel CH (0..2)."
+  "Execute synchronous direct- or indirect-mode SCU DMA transfer on channel CH (0..2) [MAME saturn.cpp]."
   (declare (type u8 ch))
-  (let* ((src (aref *dma-src* ch))
-         (dst (aref *dma-dst* ch))
-         (cnt (aref *dma-cnt* ch))
-         (add (aref *dma-add* ch))
+  (let* ((add (aref *dma-add* ch))
+         (md (aref *dma-md* ch))
          (sstep (if (/= (logand (ash add -8) 1) 0) 4 0))
          (dcode (logand add 7))
-         (dstep (case dcode (0 0) (1 2) (2 4) (3 8) (4 16) (5 32) (6 64) (t 128)))
-         (n (if (= cnt 0) (if (= ch 0) #x100000 #x1000) cnt)))
-    (declare (type u32 src dst cnt add sstep dcode dstep n))
-    (let ((left n))
-      (declare (type u32 left))
-      (loop while (>= left 4) do
-        (sat-write32 dst (sat-read32 src))
-        (setq src (wrap 32 (+ src sstep))
-              dst (wrap 32 (+ dst (if (= dstep 2) 4 dstep)))
-              left (- left 4)))
-      (loop while (> left 0) do
-        (sat-write8 dst (sat-read8 src))
-        (setq src (wrap 32 (+ src 1))
-              dst (wrap 32 (+ dst 1))
-              left (- left 1))))
-    (setf (aref *dma-src* ch) src
-          (aref *dma-dst* ch) dst
-          (aref *dma-cnt* ch) 0)
+         (dstep (case dcode (0 0) (1 2) (2 4) (3 8) (4 16) (5 32) (6 64) (t 128))))
+    (declare (type u32 add md sstep dcode dstep))
+    (if (logbitp 24 md)
+        ;; Indirect mode: 3-word descriptors (cnt, dst, src) at *DMA-SRC*, bit 31 of src ends table
+        (let ((tbl (logand (aref *dma-src* ch) #x07FFFFFC)))
+          (declare (type u32 tbl))
+          (dotimes (iter 256)
+            (let* ((dcnt (logand (sat-read32 tbl) (if (= ch 0) #xFFFFF #xFFF)))
+                   (ddst (logand (sat-read32 (wrap 32 (+ tbl 4))) #x07FFFFFF))
+                   (dsrc-raw (sat-read32 (wrap 32 (+ tbl 8))))
+                   (dsrc (logand dsrc-raw #x07FFFFFF))
+                   (n (if (= dcnt 0) (if (= ch 0) #x100000 #x1000) dcnt)))
+              (declare (type u32 dcnt ddst dsrc-raw dsrc n))
+              (scu-dma-copy ch dsrc ddst n sstep dstep)
+              (setq tbl (wrap 32 (+ tbl 12)))
+              (when (logbitp 31 dsrc-raw) (return))))
+          (setf (aref *dma-src* ch) tbl
+                (aref *dma-cnt* ch) 0))
+        ;; Direct mode
+        (let* ((src (aref *dma-src* ch))
+               (dst (aref *dma-dst* ch))
+               (cnt (aref *dma-cnt* ch))
+               (n (if (= cnt 0) (if (= ch 0) #x100000 #x1000) cnt)))
+          (declare (type u32 src dst cnt n))
+          (scu-dma-copy ch src dst n sstep dstep)
+          (setf (aref *dma-cnt* ch) 0)))
     (setq *scu-dma-count* (+ *scu-dma-count* 1))
     (scu-raise-irq (ash +scu-irq-dma0+ (- 0 ch))))
   nil)
@@ -144,16 +179,40 @@
     (setq *ssh2-on* 1)))
 (definsn smpc slave-off "00000011" (:doc "03h SSHOFF: the Slave SH-2 halts")
   (setq *ssh2-on* 0))
+(definsn smpc snd-on "00000110" (:doc "06h SNDON: release M68EC000 sound CPU reset")
+  (setq *smpc-snd-on* 1))
+(definsn smpc snd-off "00000111" (:doc "07h SNDOFF: assert M68EC000 sound CPU reset")
+  (setq *smpc-snd-on* 0))
+(definsn smpc cd-on "00001000" (:doc "08h CDON: power on CD block")
+  (setq *smpc-cd-on* 1))
+(definsn smpc cd-off "00001001" (:doc "09h CDOFF: power off CD block")
+  (setq *smpc-cd-on* 0))
+(definsn smpc sysres "00001101" (:doc "0Dh SYSRES: system reset")
+  (setq *ssh2-on* 0 *smpc-snd-on* 0))
+(definsn smpc ckchg352 "00001110" (:doc "0Eh CKCHG352: switch master clock to 352-dot mode")
+  (scu-raise-irq +scu-irq-smpc+))
+(definsn smpc ckchg320 "00001111" (:doc "0Fh CKCHG320: switch master clock to 320-dot mode")
+  (scu-raise-irq +scu-irq-smpc+))
 (definsn smpc intback "00010000" (:doc "10h INTBACK: the system's status and the peripheral data")
-  ;; OREG0: status, OREG1..7: RTC, OREG9: region (4=NA), OREG10..11: pad1
+  ;; OREG0: status, OREG1..7: RTC, OREG9: area code from model, OREG10..11: pad1 [MAME smpc.cpp]
   (setf (aref *smpc-oreg* 0) #x80
         (aref *smpc-oreg* 1) #x20 (aref *smpc-oreg* 2) #x26
         (aref *smpc-oreg* 3) #x01 (aref *smpc-oreg* 4) #x01
-        (aref *smpc-oreg* 9) #x04
+        (aref *smpc-oreg* 5) (aref *smpc-smem* 0)
+        (aref *smpc-oreg* 6) (aref *smpc-smem* 1)
+        (aref *smpc-oreg* 7) (aref *smpc-smem* 2)
+        (aref *smpc-oreg* 8) (aref *smpc-smem* 3)
+        (aref *smpc-oreg* 9) (machine-model-value saturnhw :area-code)
         (aref *smpc-oreg* 10) (ldb (byte 8 8) *smpc-pad1*)
         (aref *smpc-oreg* 11) (ldb (byte 8 0) *smpc-pad1*))
   (setq *smpc-sr* #x80)
   (scu-raise-irq +scu-irq-smpc+))
+(definsn smpc setsmem "00010111" (:doc "17h SETSMEM: store 4 bytes from IREG0..3 into battery SMEM")
+  (dotimes (i 4) (setf (aref *smpc-smem* i) (aref *smpc-ireg* i))))
+(definsn smpc resenab "00011010" (:doc "1Ah RESENAB: enable reset button NMI")
+  (setq *smpc-res-en* 1))
+(definsn smpc resdisa "00011011" (:doc "1Bh RESDISA: disable reset button NMI")
+  (setq *smpc-res-en* 0))
 (define-commands smpc :run smpc-command)
 
 (defun smpc-exec (cmd)

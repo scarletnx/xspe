@@ -18,9 +18,10 @@
   nil)
 
 (defun sms-advance-line ()
-  "render current scanline, step VDP line counter / VBlank IRQ, wrap frame at line 262"
+  "render current scanline, step VDP line counter / VBlank IRQ, wrap frame at model's scanlines"
   (when (< *scanline* +screen-h+)
-    (vdp-line *scanline*))
+    (vdp-line *scanline*)
+    (vdp-check-sprite-collision *scanline*))
   ;; Line interrupt counter decrements on lines 0..192, reloads on lines > 192
   (if (<= *scanline* +screen-h+)
       (if (= *vdp-line-cnt* 0)
@@ -34,7 +35,7 @@
   (when (= *scanline* +screen-h+)
     (setq *vdp-status* (logior *vdp-status* #x80))
     (sms-update-irq))
-  (when (>= *scanline* +lines-per-frame+)
+  (when (>= *scanline* (machine-model-value sms :lines))
     (setq *scanline* 0
           *frames* (wrap 64 (+ *frames* 1))
           *frame-done* 1)

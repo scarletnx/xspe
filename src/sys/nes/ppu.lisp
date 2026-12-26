@@ -112,7 +112,7 @@
     (declare (type u16 a))
     (ppu-bus a)
     (cond ((< a #x2000) (chr-read a))
-          ((< a #x3F00) (mem-read 8 (+ +ciram+ (nametable-offset a))))
+          ((< a #x3F00) (mapper-nt-read a))
           (t (mem-read 8 (+ +pal-ram+ (palette-index a)))))))
 
 (defun ppu-mem-write (a v)
@@ -121,7 +121,7 @@
     (declare (type u16 a))
     (ppu-bus a)
     (cond ((< a #x2000) (chr-write a v))
-          ((< a #x3F00) (mem-write 8 (+ +ciram+ (nametable-offset a)) v))
+          ((< a #x3F00) (mapper-nt-write a v))
           (t (mem-write 8 (+ +pal-ram+ (palette-index a)) (logand v #x3F))
              (nes-picture-changed))))
   nil)
@@ -188,8 +188,9 @@
               (let ((v (logior (logand (ppu-mem-read a) (if (logbitp 0 *ppu-mask*) #x30 #x3F))
                                (logand (latch-read) #xC0))))
                 (declare (type u8 v))
-                ;; the buffer takes the nametable byte under the palette
-                (setq *rbuf* (ppu-mem-read (- a #x1000)))
+                ;; the buffer takes the nametable byte shadowed under the palette without
+                ;; dropping A12 to $2F00 on the external address bus [NESDEV "PPU registers"; MESEN]
+                (setq *rbuf* (mapper-nt-read a))
                 (v-step)
                 (latch-fill v #x3F)
                 v)
@@ -236,6 +237,7 @@
              (setq *vbl* 0 *s0hit* 0 *ovf* 0 *ppu-ready* 1)
              (nmi-update))
             (t nil)))
+    (mapper-ppu-dot line dot *pre-line* (if (rendering-p) 1 0))
     (when (or (< line 240) (= line *pre-line*)) (ppu-render-dot line dot))
     ;; NTSC's odd frames skip the pre-render line's last dot; PAL's 2C07 skips none
     (cond ((and (= line *pre-line*) (= dot 339) (= *ppu-odd* 1) (= *tv* 1) (rendering-p))
@@ -249,7 +251,7 @@
   "the PPU at power on (RESET 0) or reset (1): PPUCTRL, PPUMASK, the toggle and the buffer cleared, the writes
    held until the first pre-render line; at power on also the flags, the addresses and the dot"
   (declare (type u8 reset))
-  (setq *ppu-ctrl* 0 *ppu-mask* 0 *mask-in* 0 *flags-next* 0 *w* 0 *rbuf* 0 *ppu-ready* 0 *nmi-line* 0 *vbl-suppress* 0)
+  (setq *ppu-ctrl* 0 *ppu-mask* 0 *mask-next* 0 *mask-in* 0 *flags-next* 0 *w* 0 *rbuf* 0 *ppu-ready* 0 *nmi-line* 0 *vbl-suppress* 0)
   (when (= reset 0)
     (setq *vbl* 0 *s0hit* 0 *ovf* 0 *oam-addr* 0 *oam2-addr* 0 *oam2-full* 0 *v* 0 *t* 0 *fine-x* 0 *latch* 0
           *ppu-line* 0 *ppu-dot* 0 *ppu-odd* 0)

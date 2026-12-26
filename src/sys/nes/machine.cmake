@@ -6,6 +6,8 @@
 set(XSPE_MACHINE_NAME "Nintendo Entertainment System")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
+# NES hardware revisions (src/core/model.lisp, :role :machine): ntsc by default (zero-cost folding)
+xspe_machine_revisions(nes ${CMAKE_CURRENT_LIST_DIR} ntsc)
 set(XSPE_GUESTS m6502 ppu2c02)
 # the picture's pixels on a graphics chip
 set(XSPE_MACHINE_PIXELS ppu2c02:picture)

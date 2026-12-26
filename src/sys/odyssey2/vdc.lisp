@@ -5,9 +5,12 @@
 
 (declaim (type (simple-array u8 (256)) *vdc-regs*)
          (type (simple-array u32 (16)) *o2-pal*)
-         (type (simple-array u8 (128)) *o2-font*))
+         (type (simple-array u8 (128)) *o2-font*)
+         (type u8 *vdc-collision* *voice-latch*))
 
 (defparameter *vdc-regs* (make-array 256 :element-type 'u8 :initial-element 0))
+(defparameter *vdc-collision* 0)        ; Intel 8244/8245 collision latch ($A2, read-and-clear) [MAME i8244.cpp]
+(defparameter *voice-latch* 0)          ; The Voice (SP0256-019) allophone latch
 
 ;; Standard 16-colour Odyssey 2 / Intel 8244 RGB palette (8 dim + 8 bright)
 (defparameter *o2-pal*
@@ -45,13 +48,39 @@
 
 (defun o2-vdc-reset ()
   (dotimes (i 256) (setf (aref *vdc-regs* i) 0))
-  (setq *vdc-status* 0)
+  (setq *vdc-status* 0 *vdc-collision* 0 *voice-latch* 0)
   (dotimes (y +screen-h+) (o2-pic-line y))
+  nil)
+
+(defun o2-latch-collision ()
+  "Compute Intel 8244/8245 sprite-vs-sprite collision bits (0..3) gated by $A2 enable mask [MAME i8244.cpp]."
+  (let ((en (aref *vdc-regs* #xA2))
+        (hit 0))
+    (declare (type u8 en hit))
+    (when (/= en 0)
+      (dotimes (a 4)
+        (let ((ay (aref *vdc-regs* (* a 4)))
+              (ax (aref *vdc-regs* (+ (* a 4) 1))))
+          (declare (type u8 ay ax))
+          (when (< ay #xF0)
+            (dotimes (b 4)
+              (when (/= a b)
+                (let ((by (aref *vdc-regs* (* b 4)))
+                      (bx (aref *vdc-regs* (+ (* b 4) 1))))
+                  (declare (type u8 by bx))
+                  (when (and (< by #xF0)
+                             (< (if (>= ax bx) (- ax bx) (- bx ax)) 8)
+                             (< (if (>= ay by) (- ay by) (- by ay)) 8))
+                    (when (logbitp a en) (setq hit (logior hit (ash 1 b))))
+                    (when (logbitp b en) (setq hit (logior hit (ash 1 a))))))))))))
+    (setq *vdc-collision* (logior *vdc-collision* hit)))
   nil)
 
 ;; 256 bytes of storage; what is read or done elsewhere is a register
 (defdevice o2-vdc :size #x100 :width 8 :rest (aref *vdc-regs* off) :rest-write ((setf (aref *vdc-regs* off) v)))
 (defdevreg o2-vdc status #xA1 :place (aref *vdc-regs* #xA1) :read *vdc-status*)
+(defdevreg o2-vdc collision #xA2 :place (aref *vdc-regs* #xA2) :read-acts t
+  :read (prog1 *vdc-collision* (setq *vdc-collision* 0)))
 (defdevreg o2-vdc beam-y #xA4 :place (aref *vdc-regs* #xA4) :read (logand *scanline* #xFF))
 (defdevreg o2-vdc beam-x #xA5 :place (aref *vdc-regs* #xA5) :read (logand (* *line-cycles* 7) #xFF))
 (defdevreg o2-vdc sound  (#xA7 :count 4) :place (aref *vdc-regs* (+ #xA7 i))
@@ -59,8 +88,9 @@
 (define-device-access o2-vdc :read o2-vdc-read :write o2-vdc-write)
 
 (defun o2-vdc-render ()
-  "record Intel 8244/8245 160x200 frame: background, programmable grid, 12 chars & 4 sprites"
+  "record Intel 8244/8245 160x200 frame: background, programmable grid, 12 chars & 4 sprites, and latch collisions"
   (dotimes (y +screen-h+) (o2-pic-line y))
+  (o2-latch-collision)
   nil)
 
 (defun o2-pixel (x y)

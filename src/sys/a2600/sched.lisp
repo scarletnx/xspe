@@ -35,8 +35,18 @@
 (defconstant +pal+ 2)
 (defconstant +secam+ 3)
 
+(defmacro a2600-model-region ()
+  "default TV region from the built a2600hw :machine model, or +NTSC+ when loaded standalone"
+  (if (family-models 'a2600hw :machine)
+      '(machine-model-value a2600hw :region)
+      '+ntsc+))
+
+(defun a2600-default-region ()
+  "TV region of the active a2600hw hardware revision"
+  (a2600-model-region))
+
 (declaim (type u8 *region*))
-(defparameter *region* +ntsc+)
+(defparameter *region* (a2600-default-region))
 
 ;;; ---- the processors and the counters ------------------------------------------------------------
 

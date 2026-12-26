@@ -42,6 +42,18 @@
   (unless (vram-blocked-p) (setf (aref pal (logand index 63)) v) (palettes-changed))
   (if (logbitp 7 index) (logior #x80 (logand (+ index 1) 63)) index))
 
+(defun cgb-pcm-nibble (ch)
+  "4-bit digital PCM amplitude (0..15) of APU channel CH for PCM12 ($FF76) / PCM34 ($FF77)
+   [PANDOCS \"CGB Registers\"; MAME src/devices/sound/gb.cpp]."
+  (declare (type u8 ch))
+  (if (= (aref *ps-on* ch) 0)
+      0
+      (let ((s (aref *ps-sample* ch)))
+        (declare (type s32 s))
+        (if (= ch 2)
+            (logand (max 0 (min 15 (+ (ash s -4) 8))) #x0F)
+            (if (> s 0) (logand (aref *env-vol* ch) #x0F) 0)))))
+
 (defdevice cgb :size #x100 :width 8 :rest #xFF)
 ;; bit 7 the speed (*DOUBLE*)
 (defdevreg cgb key1 #x4D :var *key1* :reset 0 :keep #x01 :when (= *cgb* 1)
@@ -54,6 +66,8 @@
 (defdevreg cgb hdma5 #x55 :keep 0 :when (= *cgb* 1)
   :read (logior (if (= *hdma-on* 1) 0 #x80) (logand *hdma-left* #x7F))
   :write ((hdma-write v)))
+;; RP ($FF56): infrared port (bit 0 LED out, bit 1 IR RX 1=idle, bits 6-7 read enable, bits 2-5 read 1) [PANDOCS; MAME]
+(defdevreg cgb rp #x56 :var *rp* :reset #x02 :keep #xC1 :ones #x3E :when (= *cgb* 1))
 (defdevreg cgb bcps #x68 :var *bcps* :reset 0 :keep #xBF :ones #x40 :when (= *cgb* 1))
 (defdevreg cgb bcpd #x69 :keep 0 :when (= *cgb* 1)
   :read (if (vram-blocked-p) #xFF (aref *bg-pal* (logand *bcps* 63)))
@@ -71,6 +85,11 @@
 (defdevreg cgb ff73 #x73 :var *ff73* :reset 0)
 (defdevreg cgb ff74 #x74 :var *ff74* :reset 0 :when (= *cgb* 1))
 (defdevreg cgb ff75 #x75 :var *ff75* :reset 0 :keep #x70 :ones #x8F)
+;; PCM12 ($FF76) and PCM34 ($FF77): digital APU channel amplitude readback (read-only) [PANDOCS; MAME]
+(defdevreg cgb pcm12 #x76 :access :ro :when (= *cgb* 1)
+  :read (progn (psg-catch-up (psg-now)) (logior (cgb-pcm-nibble 0) (ash (cgb-pcm-nibble 1) 4))))
+(defdevreg cgb pcm34 #x77 :access :ro :when (= *cgb* 1)
+  :read (progn (psg-catch-up (psg-now)) (logior (cgb-pcm-nibble 2) (ash (cgb-pcm-nibble 3) 4))))
 (define-device-access cgb)
 
 (defun io-read-more (a)

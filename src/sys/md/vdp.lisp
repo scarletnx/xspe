@@ -52,10 +52,10 @@
 (declaim (type (simple-array (unsigned-byte 8) (32)) *vreg*))
 (defparameter *vreg* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 
-(declaim (type u8 *vcode* *vpending* *vfill* *vint-pending* *hint-pending* *vcol* *vovr* *said-mode4* *said-ilace*
-               *said-v30*)
-         (type u16 *vaddr* *vline* *hint-counter* *lines*)
-         (type u64 *line-start*))
+(declaim (type u8 *vcode* *vpending* *vfill* *vint-pending* *hint-pending* *vcol* *vovr* *hv-latched*
+               *said-mode4* *said-ilace* *said-v30*)
+         (type u16 *vaddr* *vline* *hint-counter* *lines* *hv-latch*)
+         (type u64 *line-start* *vdp-dma-end* *vdp-fifo-end*))
 (defparameter *vcode* 0)                ; the code register, CD5-CD0
 (defparameter *vaddr* 0)                ; the address register
 (defparameter *vpending* 0)             ; 1: a command's second word is awaited
@@ -64,10 +64,14 @@
 (defparameter *hint-pending* 0)
 (defparameter *vcol* 0)                 ; the status register's sprite collision flag
 (defparameter *vovr* 0)                 ; its sprite overflow flag
+(defparameter *hv-latched* 0)           ; 1: HV counter latched (register 0 bit 1, M3)
+(defparameter *hv-latch* 0)             ; latched HV counter value
 (defparameter *vline* 0)                ; the line now
 (defparameter *hint-counter* 0)
 (defparameter *lines* 262)              ; lines a frame
 (defparameter *line-start* 0)           ; the master clock the line began at
+(defparameter *vdp-dma-end* 0)          ; master clock when fill/copy DMA completes (status bit 1)
+(defparameter *vdp-fifo-end* 0)         ; master clock when 4-word write FIFO drains (status bits 9/8)
 (defparameter *said-mode4* 0)
 (defparameter *said-ilace* 0)
 (defparameter *said-v30* 0)
@@ -161,7 +165,11 @@
 
 (defdevice vdp-regs :size 32 :width 8)
 (defdevreg vdp-regs mode-1           0 :place (vreg 0)
-  :write ((update-irq)))
+  :write ((if (logbitp 1 v)
+              (when (= *hv-latched* 0)
+                (setq *hv-latch* (vdp-hv-live) *hv-latched* 1))
+              (setq *hv-latched* 0))
+          (update-irq)))
 (defdevreg vdp-regs mode-2           1 :place (vreg 1)
   :write ((update-irq)
           (when (and (not (logbitp 2 v)) (= *said-mode4* 0))
@@ -253,7 +261,7 @@
 
 (defun dma-fill (v)
   "a fill after the data port's word V: V's high byte (CRAM, VSRAM: V) over LENGTH places, from the address the
-   word's write left"
+   word's write left; the 68000 is not halted on fill, DMA busy stays set for the transfer duration [MDVDP; MAME]"
   (declare (type u16 v))
   (let ((n (dma-length)) (c (logand *vcode* #xF)))
     (declare (type u32 n) (type u8 c))
@@ -266,11 +274,12 @@
       (vdp-step-addr))
     (dma-done 0)
     (setf (vreg 21) 0 (vreg 22) 0)
-    (md-cycles (* (ash (+ n 1) -1) (dma-word-clocks))))
+    (setq *vdp-dma-end* (+ *now* (* (ash (+ n 1) -1) (dma-word-clocks)))))
   nil)
 
 (defun dma-copy ()
-  "a VRAM copy: LENGTH bytes from registers 21-22's address to the address register's"
+  "a VRAM copy: LENGTH bytes from registers 21-22's address to the address register's; DMA busy stays set
+   for the transfer duration [MDVDP; MAME 315_5313.cpp]"
   (let ((n (dma-length)) (src (logior (vreg 21) (ash (vreg 22) 8))))
     (declare (type u32 n src))
     (dotimes (k n)
@@ -278,13 +287,24 @@
       (setq src (logand (+ src 1) #xFFFF))
       (vdp-step-addr))
     (setf (vreg 19) 0 (vreg 20) 0 (vreg 21) (logand src #xFF) (vreg 22) (ash src -8))
-    (setq *vcode* (logand *vcode* #x1F))
-    (md-cycles (* n (dma-word-clocks))))
+    (setq *vcode* (logand *vcode* #x1F)
+          *vdp-dma-end* (+ *now* (* n (dma-word-clocks)))))
+  nil)
+
+(defun vdp-fifo-push ()
+  "account for one word pushed into the VDP's 4-entry write FIFO [MDVDP \"FIFO\"; MAME 315_5313.cpp]"
+  (let* ((slot (dma-word-clocks))
+         (base (if (> *vdp-fifo-end* *now*) *vdp-fifo-end* *now*))
+         (next (+ base slot))
+         (cap (+ *now* (* 4 slot))))
+    (declare (type u64 slot base next cap))
+    (setq *vdp-fifo-end* (if (> next cap) cap next)))
   nil)
 
 (defun vdp-data-write (v)
   (declare (type u16 v))
   (setq *vpending* 0)
+  (vdp-fifo-push)
   (vdp-write-word v)
   (when (= *vfill* 1)
     (dma-fill v))
@@ -335,14 +355,18 @@
   (min (- *now* *line-start*) (- +line-clocks+ 1)))
 
 (defun vdp-status-read ()
-  "the status register: FIFO empty (bit 9), F (7), sprite overflow (6) and collision (5), VBlank (3), HBlank
-   (2), PAL (0); a read clears the flags of 6 and 5 and a pending command. Bits 15-10 read 0 (the console's are
-   the 68000's bus: not described); bit 4 (an odd interlaced frame) and bit 1 (DMA busy) read 0"
-  (let ((s (logior #x200 (ash *vint-pending* 7) (ash *vovr* 6) (ash *vcol* 5)
-                   (if (or (not (display-on-p)) (>= *vline* (active-lines))) 8 0)
-                   (if (>= (line-pos) (hblank-at)) 4 0)
-                   *pal*)))
-    (declare (type u16 s))
+  "the status register: FIFO empty (bit 9), FIFO full (bit 8), F (7), sprite overflow (6) and collision (5),
+   VBlank (3), HBlank (2), DMA busy (1), PAL (0); a read clears the flags of 6 and 5 and a pending command.
+   Bits 15-10 read 0 (the console's are the 68000's bus); bit 4 (odd interlaced frame) reads 0"
+  (let* ((slot (dma-word-clocks))
+         (fifo-empty (if (<= *vdp-fifo-end* *now*) #x200 0))
+         (fifo-full (if (>= *vdp-fifo-end* (+ *now* (* 4 slot))) #x100 0))
+         (dma-busy (if (< *now* *vdp-dma-end*) 2 0))
+         (s (logior fifo-empty fifo-full (ash *vint-pending* 7) (ash *vovr* 6) (ash *vcol* 5)
+                    (if (or (not (display-on-p)) (>= *vline* (active-lines))) 8 0)
+                    (if (>= (line-pos) (hblank-at)) 4 0)
+                    dma-busy *pal*)))
+    (declare (type u64 slot) (type u16 fifo-empty fifo-full dma-busy s))
     (setq *vpending* 0 *vovr* 0 *vcol* 0)
     s))
 
@@ -364,9 +388,13 @@
         (let ((s (floor (* pos 210) +line-clocks+))) (declare (type u64 s)) (if (> s #xB6) (+ s (- #xE4 #xB7)) s))
         (let ((s (floor pos 20))) (declare (type u64 s)) (if (> s #x93) (+ s (- #xE9 #x94)) s)))))
 
-(defun vdp-hv-read ()
-  "the HV counter; its latch (register 0's M3, a pad's TH) is not described: the counters as they run"
+(defun vdp-hv-live ()
+  "the live HV counter value"
   (logior (ash (vcounter) 8) (logand (hcounter) #xFF)))
+
+(defun vdp-hv-read ()
+  "the HV counter: returns the latched value while register 0 bit 1 (M3) is set [MDVDP; MAME 315_5313.cpp]"
+  (if (= *hv-latched* 1) *hv-latch* (vdp-hv-live)))
 
 ;;; ---- the lines ------------------------------------------------------------------------------------
 
@@ -417,6 +445,7 @@
   (dotimes (k #x10000) (set-vram8 k 0))
   (dotimes (k 64) (set-cram16 k 0) (set-vsram16 k 0))
   (setq *vcode* 0 *vaddr* 0 *vpending* 0 *vfill* 0 *vint-pending* 0 *hint-pending* 0 *vcol* 0 *vovr* 0
+        *hv-latched* 0 *hv-latch* 0 *vdp-dma-end* 0 *vdp-fifo-end* 0
         *hint-counter* 0 *lines* (if (= *pal* 1) 313 262) *vline* (- *lines* 1) *line-start* 0
         *said-mode4* 0 *said-ilace* 0 *said-v30* 0 *screen-w* 320 *screen-h* 224)
   (sched-reset)

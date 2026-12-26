@@ -8,3 +8,9 @@
 (in-package :sys.gb)
 
 (defconstant +gb-color+ 0)              ; 0 the Game Boy, 1 the Game Boy Color
+
+(defmodel dmg :family gb :role :machine
+  :doc "Nintendo Game Boy (DMG-01): Sharp SM83 at 4.194304 MHz, 4-shade monochrome LCD"
+  :clock-hz 4194304
+  :color 0
+  :features (:dmg :mono-lcd))

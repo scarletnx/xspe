@@ -5,8 +5,12 @@
 # 32-bit bus map & ARM bus callbacks (mem.lisp), AIF/Opera/BIOS loaders (loader.lisp),
 # Portfolio's hooks on this machine (portfolio.lisp, src/os/portfolio),
 # and reset / run loop (loop.lisp).
+if(NOT DEFINED XSPE_THREEDO_MODEL_FILES)
+    xspe_machine_revisions(threedo ${CMAKE_CURRENT_LIST_DIR} fz1)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_THREEDO_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/madam.lisp

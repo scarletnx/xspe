@@ -17,8 +17,9 @@ has no firmware and no services, so hle, mle and lle are the same machine
 
 | File | What it holds |
 |---|---|
+| `model/a2600_ntsc.lisp`, `a2600_pal.lisp`, `a2600_secam.lisp` | NTSC, PAL and SECAM `:role :machine` models (`a2600hw`) |
 | `sched.lisp` | the clock: the CPU's cycles, the colour clocks, the frames and the 400-line guard, power on, reset, the virtual clock |
-| `cart.lisp` | the cartridge: a 2 KiB or a 4 KiB board, a CommaVid board, their windows and the reset vector |
+| `cart.lisp` | the cartridge: 2K, 4K, CommaVid, F8/F6/F4 (+SuperChip), FA, E0, 3F, E7, FE, and DPC (Pitfall II) boards |
 | `riot.lisp` | the 6532: its RAM, its two ports, the timer and its flags, the console switches and the joystick and paddle wiring |
 | `pal.lisp` | the TIA's palette: a colour byte to a pixel, on NTSC and on PAL |
 | `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the five
@@ -98,8 +99,8 @@ Named here so that a run says what it cannot do, and not silently:
   the three `collision/merge-delivery-replant` ROMs (above). 132 of the
   no-verdicts are the bankswitching boards this refuses (below); the rest
   are ROMs whose verdict is the picture and not a byte at $80.
-- The bankswitching boards (F8, F6, F4, E0, 3F, ...): an image whose size
-  names one is refused, with the name of what is needed (`cart.lisp`).
+- Uncommon/homebrew bankswitching boards beyond `2K`/`4K`/`CV`/`F8`/`F6`/`F4`/`FA`/`E0`/`3F`/`E7`/`FE`/`DPC`
+  (such as `UA`, `DPC+`, `ARM`/Melody): an image whose size names an unknown board is refused (`cart.lisp`).
 
 ## Quirks to keep in mind
 
@@ -122,8 +123,8 @@ and no services.
 <!-- options -->
 | Option | Default | |
 |---|---|---|
-| `--mapper N` | 0: by the image's size | the cartridge board: 1 CommaVid, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE |
-| `--tv N` | 1 | the TV standard: 1 NTSC, 2 PAL, 3 SECAM |
+| `--mapper N` | 0: by the image's size | the cartridge board: 1 CommaVid, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE, 10 DPC |
+| `--tv N` | 0: model default | the TV standard: 0 model default, 1 NTSC, 2 PAL, 3 SECAM |
 | `--difficulty N` | 0 | the console's difficulty switches: bit 0 player 0, bit 1 player 1; a bit set is pro (A) |
 | `--bw` | off: colour | the colour / black and white switch at black and white |
 | `--p0 N` | 0 | the left port's controller: 0 joystick, 1 paddles |

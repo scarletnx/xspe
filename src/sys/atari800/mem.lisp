@@ -8,49 +8,6 @@
         (if (or (= (pokey-irq-p) 1) (= (pia-irq-p *pia*) 1)) 1 0))
   nil)
 
-(defun gtia-read (r)
-  (declare (type u8 r))
-  (case (logand r #x1F)
-    (#x14 #x01) ; PAL/NTSC (bit 0 = 1: NTSC)
-    (#x1F *gtia-consol*)
-    (t #x00)))
-
-(defun gtia-write (r v)
-  (declare (type u8 r v))
-  (let ((reg (logand r #x1F)))
-    (declare (type u8 reg))
-    (cond
-      ((and (>= reg #x12) (<= reg #x15)) (setf (aref *gtia-colpm* (- reg #x12)) v))
-      ((and (>= reg #x16) (<= reg #x19)) (setf (aref *gtia-colpf* (- reg #x16)) v))
-      ((= reg #x1A) (setq *gtia-colbk* v))
-      ((= reg #x1B) (setq *gtia-prior* v))
-      ((= reg #x1D) (setq *gtia-gractl* v))
-      (t nil)))
-  nil)
-
-(defun antic-read (r)
-  (declare (type u8 r))
-  (case (logand r #x0F)
-    (#x0B (logand (ash *scanline* -1) #xFF)) ; VCOUNT
-    (#x0F *antic-nmist*)                     ; NMIST
-    (t #xFF)))
-
-(defun antic-write (r v)
-  (declare (type u8 r v))
-  (case (logand r #x0F)
-    (#x00 (setq *antic-dmactl* v))
-    (#x01 (setq *antic-chactl* v))
-    (#x02 (setq *antic-dlist* (logior (logand *antic-dlist* #xFF00) v)))
-    (#x03 (setq *antic-dlist* (logior (logand *antic-dlist* #x00FF) (ash v 8))))
-    (#x04 (setq *antic-hscrol* v))
-    (#x05 (setq *antic-vscrol* v))
-    (#x07 (setq *antic-pmbase* v))
-    (#x09 (setq *antic-chbase* v))
-    (#x0E (setq *antic-nmien* v))
-    (#x0F (setq *antic-nmist* 0)) ; NMIRES
-    (t nil))
-  nil)
-
 ;;; ---- the 6502 bus -----------------------------------------------------------------------------
 
 (declaim (notinline a8-tick-cycle))

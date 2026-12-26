@@ -51,8 +51,9 @@
 (defconstant +cart-3f+ 9)
 (defconstant +cart-e7+ 10)
 (defconstant +cart-fe+ 11)
+(defconstant +cart-dpc+ 12)
 
-;;; the mapper the command line told: 0 auto by size, 1 CV, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE
+;;; the mapper the command line told: 0 auto by size, 1 CV, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE, 10 DPC
 (defconstant +mapper-auto+ 0)
 (defconstant +mapper-cv+ 1)
 (defconstant +mapper-f8+ 2)
@@ -63,6 +64,7 @@
 (defconstant +mapper-3f+ 7)
 (defconstant +mapper-e7+ 8)
 (defconstant +mapper-fe+ 9)
+(defconstant +mapper-dpc+ 10)
 
 ;;; cartridge RAM: 2 KiB covers CV (1 KiB), SuperChip (128 B), FA (256 B), and E7 (2 KiB)
 (defconstant +cart-ram-cells+ 2048)
@@ -73,7 +75,12 @@
 
 (declaim (type u8 *cart-mapper* *cart-kind* *cart-sc* *cart-bank* *cart-ram-bank* *cart-fe-arm* *cart-3f-arm* *cart-3f-val*))
 (declaim (type u32 *cart-size*))
-(declaim (type (simple-array (unsigned-byte 8) (4)) *cart-slot*))
+(declaim (type (simple-array (unsigned-byte 8) (4)) *cart-slot*)
+         ;; DPC (Pitfall II Display Processor Chip: 8 data fetchers, 3-voice music, 8-bit LFSR RNG) [HORTON] [MAME]
+         (type (simple-array (unsigned-byte 8) (8)) *dpc-top* *dpc-bot* *dpc-flag* *dpc-music*)
+         (type (simple-array (unsigned-byte 16) (8)) *dpc-cnt*)
+         (type u8 *dpc-rng*)
+         (type u32 *dpc-clk*))
 (defparameter *cart-mapper* +mapper-auto+)
 (defparameter *cart-kind* +cart-none+)
 (defparameter *cart-sc* 0)                 ; 1 when SuperChip 128 B RAM is active (F8SC/F6SC/F4SC)
@@ -85,10 +92,19 @@
 (defparameter *cart-size* 0)               ; loaded image size in bytes
 (defparameter *cart-slot* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)
   "E0 1 KiB slice indices for slots 0..3")
+(defparameter *dpc-top*   (make-array 8 :element-type '(unsigned-byte 8)  :initial-element 0))
+(defparameter *dpc-bot*   (make-array 8 :element-type '(unsigned-byte 8)  :initial-element 0))
+(defparameter *dpc-flag*  (make-array 8 :element-type '(unsigned-byte 8)  :initial-element 0))
+(defparameter *dpc-music* (make-array 8 :element-type '(unsigned-byte 8)  :initial-element 0))
+(defparameter *dpc-cnt*   (make-array 8 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *dpc-rng*   1)
+(defparameter *dpc-clk*   0)
 
 (defconstant +cart-2k-size+ 2048)
 (defconstant +cart-4k-size+ 4096)
 (defconstant +cart-8k-size+ 8192)
+(defconstant +cart-dpc-size+ 10240)
+(defconstant +cart-dpc-full-size+ 10495)
 (defconstant +cart-12k-size+ 12288)
 (defconstant +cart-16k-size+ 16384)
 (defconstant +cart-32k-size+ 32768)
@@ -98,9 +114,14 @@
   "the slot empty at power on (the machine-boot order, src/sys/ps1's too): the board's kind is
    the image's size, and the cartridge RAM is zeroed"
   (setq *cart-kind* +cart-none+ *cart-sc* 0 *cart-bank* 0 *cart-ram-bank* 0
-        *cart-fe-arm* 0 *cart-3f-arm* 0 *cart-3f-val* 0 *cart-size* 0)
+        *cart-fe-arm* 0 *cart-3f-arm* 0 *cart-3f-val* 0 *cart-size* 0
+        *dpc-rng* 1 *dpc-clk* 0)
   (setf (aref *cart-slot* 0) 0 (aref *cart-slot* 1) 0
         (aref *cart-slot* 2) 0 (aref *cart-slot* 3) 7)
+  (dotimes (i 8)
+    (setf (aref *dpc-top* i) 0 (aref *dpc-bot* i) 0
+          (aref *dpc-flag* i) 0 (aref *dpc-music* i) 0
+          (aref *dpc-cnt* i) 0))
   (dotimes (i +cart-ram-cells+)
     (declare (type u16 i))
     (setf (aref *cart-ram* i) 0))
@@ -112,6 +133,7 @@
   (cond ((= n +cart-2k-size+) +cart-2k+)
         ((= n +cart-4k-size+) +cart-4k+)
         ((= n +cart-8k-size+) +cart-f8+)
+        ((or (= n +cart-dpc-size+) (= n +cart-dpc-full-size+)) +cart-dpc+)
         ((= n +cart-12k-size+) +cart-fa+)
         ((= n +cart-16k-size+) +cart-f6+)
         ((= n +cart-32k-size+) +cart-f4+)
@@ -144,9 +166,103 @@
   (when (logbitp 0 v) (setq *cart-bank* bank))
   nil)
 
+(defun dpc-rng-step ()
+  "advance the DPC 8-bit LFSR RNG (taps 7, 5, 4, 3) [HORTON] [MAME]"
+  (let* ((r *dpc-rng*)
+         (b (logand (logxor (ash r -7) (ash r -5) (ash r -4) (ash r -3)) 1)))
+    (declare (type u8 r b))
+    (setq *dpc-rng* (logior (logand (ash r 1) #xFE) b))
+    *dpc-rng*))
+
+(defun dpc-music-sample ()
+  "mix the 3 DPC music oscillators (fetchers 5, 6, 7) to a 4-bit AUDV sample [MAME] *(unverified)*"
+  (let ((acc 0))
+    (declare (type u8 acc))
+    (when (and (/= (aref *dpc-music* 5) 0) (/= (aref *dpc-flag* 5) 0)) (setq acc (+ acc 4)))
+    (when (and (/= (aref *dpc-music* 6) 0) (/= (aref *dpc-flag* 6) 0)) (setq acc (+ acc 5)))
+    (when (and (/= (aref *dpc-music* 7) 0) (/= (aref *dpc-flag* 7) 0)) (setq acc (+ acc 6)))
+    acc))
+
+(defun dpc-tick-cycle ()
+  "advance DPC 20 kHz music clock (~60 CPU cycles per tick) for fetchers 5..7 [MAME] *(unverified)*"
+  (setq *dpc-clk* (+ *dpc-clk* 1))
+  (when (>= *dpc-clk* 60)
+    (setq *dpc-clk* (- *dpc-clk* 60))
+    (dotimes (k 3)
+      (let ((f (+ 5 k)))
+        (declare (type u8 f))
+        (when (/= (aref *dpc-music* f) 0)
+          (let ((low (logand (aref *dpc-cnt* f) #xFF)))
+            (declare (type u8 low))
+            (if (= low 0)
+                (setf (aref *dpc-cnt* f)
+                      (logior (logand (aref *dpc-cnt* f) #x0700) (aref *dpc-top* f)))
+                (setf (aref *dpc-cnt* f) (logand (wrap 16 (- (aref *dpc-cnt* f) 1)) #x07FF)))
+            (let ((nlow (logand (aref *dpc-cnt* f) #xFF)))
+              (declare (type u8 nlow))
+              (when (= nlow (aref *dpc-top* f)) (setf (aref *dpc-flag* f) #xFF))
+              (when (= nlow (aref *dpc-bot* f)) (setf (aref *dpc-flag* f) 0))))))))
+  nil)
+
+(defun dpc-fetch (f masked)
+  "read DPC data fetcher F (0..7) from 2 KiB display data ROM (reversed), decrementing counter"
+  (declare (type u8 f masked))
+  (let* ((cnt (aref *dpc-cnt* f))
+         (low (logand cnt #xFF)))
+    (declare (type u16 cnt) (type u8 low))
+    (when (= low (aref *dpc-top* f)) (setf (aref *dpc-flag* f) #xFF))
+    (when (= low (aref *dpc-bot* f)) (setf (aref *dpc-flag* f) 0))
+    (let* ((raw (mem-read 8 (+ +cart-base+ #x2000 (- 2047 (logand cnt #x7FF)))))
+           (val (if (/= masked 0) (logand raw (aref *dpc-flag* f)) raw)))
+      (declare (type u8 raw val))
+      (setf (aref *dpc-cnt* f) (logand (wrap 16 (- cnt 1)) #x07FF))
+      val)))
+
+(defun dpc-read (off)
+  "read DPC register OFF (00h..3Fh -> $1000..$103F) [HORTON] [MAME]"
+  (declare (type u8 off))
+  (let ((fn (ash off -3))
+        (f (logand off 7)))
+    (declare (type u8 fn f))
+    (case fn
+      (0 (if (< f 4) (dpc-rng-step) (dpc-music-sample)))
+      (1 (dpc-fetch f 0))
+      ((2 3 4 5 6) (dpc-fetch f 1))
+      (t (aref *dpc-flag* f)))))
+
+(defun dpc-peek (off)
+  "peek DPC register OFF without side effects"
+  (declare (type u8 off))
+  (let ((fn (ash off -3))
+        (f (logand off 7)))
+    (declare (type u8 fn f))
+    (case fn
+      (0 (if (< f 4) *dpc-rng* (dpc-music-sample)))
+      (1 (mem-read 8 (+ +cart-base+ #x2000 (- 2047 (logand (aref *dpc-cnt* f) #x7FF)))))
+      ((2 3 4 5 6) (logand (mem-read 8 (+ +cart-base+ #x2000 (- 2047 (logand (aref *dpc-cnt* f) #x7FF))))
+                           (aref *dpc-flag* f)))
+      (t (aref *dpc-flag* f)))))
+
+(defun dpc-write (off v)
+  "write DPC register OFF (00h..3Fh -> $1040..$107F) [HORTON] [MAME]"
+  (declare (type u8 off v))
+  (let ((fn (ash off -3))
+        (f (logand off 7)))
+    (declare (type u8 fn f))
+    (case fn
+      (0 (setf (aref *dpc-top* f) v (aref *dpc-flag* f) 0))
+      (1 (setf (aref *dpc-bot* f) v))
+      (2 (setf (aref *dpc-cnt* f) (logior (logand (aref *dpc-cnt* f) #x0700) v)))
+      (3 (setf (aref *dpc-cnt* f) (logior (logand (aref *dpc-cnt* f) #x00FF) (ash (logand v 7) 8)))
+         (when (>= f 5) (setf (aref *dpc-music* f) (if (logbitp 4 v) 1 0))))
+      (4 (when (>= f 5) (setf (aref *dpc-music* f) (if (logbitp 4 v) 1 0))))
+      (6 (setq *dpc-rng* 1))
+      (t nil)))
+  nil)
+
 ;; the bank switches: an access to one of these addresses of the window selects the bank by the address
 (defbusmap cart-hot (:bits 13 :sizes (8) :open #xFF)
-  (f8      #x1FF8 2 :when (= *cart-kind* +cart-f8+)
+  (f8      #x1FF8 2 :when (or (= *cart-kind* +cart-f8+) (= *cart-kind* +cart-dpc+))
            :write (setq *cart-bank* off))
   (f6      #x1FF6 4 :when (= *cart-kind* +cart-f6+)
            :write (setq *cart-bank* off))
@@ -196,6 +312,9 @@
   *residue*)
 
 (defbusmap cart (:bits 13 :sizes (8) :open 0 :peek ((8 cart-peek)))
+  ;; DPC (Pitfall II): read registers $1000-$103F, write registers $1040-$107F
+  (dpc-rd     #x1000 #x0040 :read (dpc-read off) :peek (dpc-peek off) :when (= *cart-kind* +cart-dpc+))
+  (dpc-wr     #x1040 #x0040 :write (dpc-write off v) :when (= *cart-kind* +cart-dpc+))
   ;; the RAM: a port that reads its cells and one that stores into them, told apart by the address alone
   (cv-cells   #x1000 #x0400 :value (aref *cart-ram* off) :access :ro :when (= *cart-kind* +cart-cv+))
   (cv-store   #x1400 #x0400 :value (aref *cart-ram* off) :read (cart-latch off) :peek (values *residue*)
@@ -258,6 +377,7 @@
         ((= m +mapper-3f+) +cart-3f+)
         ((= m +mapper-e7+) +cart-e7+)
         ((= m +mapper-fe+) +cart-fe+)
+        ((= m +mapper-dpc+) +cart-dpc+)
         (t (cart-kind-by-size size))))
 
 (defun cart-load (i)
@@ -274,7 +394,7 @@
           (progn
             (setq *cart-kind* kind
                   *cart-size* (wrap 32 size)
-                  *cart-bank* 0
+                  *cart-bank* (if (= kind +cart-dpc+) 1 0)
                   *cart-ram-bank* 0
                   *cart-fe-arm* 0
                   *cart-sc* (if (or (= kind +cart-f8+) (= kind +cart-f6+) (= kind +cart-f4+))
@@ -314,5 +434,7 @@
          (say 1 "cart: E7 board (M-Network), entry " (hex (cart-entry) 4)))
         ((= *cart-kind* +cart-fe+)
          (say 1 "cart: FE board (Activision), entry " (hex (cart-entry) 4)))
+        ((= *cart-kind* +cart-dpc+)
+         (say 1 "cart: DPC board (Pitfall II, 8 KiB ROM + 2 KiB data), entry " (hex (cart-entry) 4)))
         (t (say 1 "cart: no cartridge")))
   nil)

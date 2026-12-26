@@ -1,4 +1,4 @@
-;;;; sched.lisp - Atari 800 NTSC timing (1.7897725 MHz) and flat guest memory layout.
+;;;; sched.lisp - Atari 800 NTSC/PAL timing (1.79 / 1.77 MHz) and flat guest memory layout.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.atari800)
@@ -22,7 +22,7 @@
          (type u64 *cycles* *insns* *frames* *frame-limit* *insn-limit*)
          (type u32 *scanline* *line-cycles* *os-size* *cart-size*)
          (type u16 *entry-addr*)
-         (type u8 *a8-stop* *frame-done*))
+         (type u8 *a8-stop* *frame-done* *wsync* *nmi-pulse*))
 
 (defparameter *cpu* (make-m6502))
 (defparameter *pia* (make-pia))
@@ -39,7 +39,27 @@
 (defparameter *entry-addr* #x2000)
 (defparameter *a8-stop* 0)
 (defparameter *frame-done* 0)
+(defparameter *wsync* 0)
+(defparameter *nmi-pulse* 0)
+
+(defun a8-pal-p ()
+  "1 when built/selected as PAL Atari 800, 0 for NTSC"
+  (machine-feature-case atari800hw
+    (:pal 1)
+    (t 0)))
+
+(defun a8-cpu-hz ()
+  "CPU clock in Hz from the active Atari 800 hardware model"
+  (machine-model-value atari800hw :cpu-hz))
+
+(defun a8-lines-per-frame ()
+  "total scanlines per frame: 262 (NTSC) or 312 (PAL)"
+  (machine-model-value atari800hw :lines-per-frame))
+
+(defun a8-pal-reg ()
+  "GTIA PAL register ($D014): 0Fh on NTSC, 01h on PAL [ATARI-HM] [MAME]"
+  (machine-model-value atari800hw :pal-reg))
 
 (defun a8-clock-usec ()
-  "virtual microseconds from 1.789773 MHz MOS 6502 cycles"
-  (floor (* *cycles* 1000000) +cpu-hz+))
+  "virtual microseconds from MOS 6502 / SALLY cycles"
+  (floor (* *cycles* 1000000) (a8-cpu-hz)))

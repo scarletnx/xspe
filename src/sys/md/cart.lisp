@@ -27,10 +27,11 @@
 
 (in-package :sys.md)
 
-(defconstant +rom-max+ #x400000)
+(defconstant +rom-max+ #x800000)        ; up to 8 MiB (supports SSF2 bankswitching)
 
 (declaim (type u32 *rom-size* *sram-start* *sram-end* *sram-size* *cart-name* *cart-name-len* *save-buf*)
-         (type u8 *sram-kind* *sram-on* *sram-wp* *saves* *cart-dirty*))
+         (type u8 *sram-kind* *sram-on* *sram-wp* *saves* *cart-dirty* *ssf-on*)
+         (type (simple-array u8 (8)) *ssf-banks*))
 (defparameter *rom-size* 0)             ; the image's bytes
 (defparameter *sram-start* 0)           ; the battery RAM's first and last 68000 addresses (0 0: none)
 (defparameter *sram-end* 0)
@@ -38,11 +39,41 @@
 (defparameter *sram-kind* 0)            ; 0 none, 1 odd bytes, 2 even bytes, 3 words
 (defparameter *sram-on* 0)              ; 1: mapped over the ROM (A130F1's bit 0, on at power for a ROM of 2 MiB or less)
 (defparameter *sram-wp* 0)              ; 1: written protected (A130F1's bit 1)
+(defparameter *ssf-on* 0)               ; 1: SSF2 512 KiB ROM banking active (A130F3h-A130FFh)
+(defparameter *ssf-banks* (make-array 8 :element-type 'u8 :initial-contents '(0 1 2 3 4 5 6 7)))
 (defparameter *cart-name* 0)            ; staging: the image's file name (the saves')
 (defparameter *cart-name-len* 0)
 (defparameter *saves* 0)                ; --saves
 (defparameter *cart-dirty* 0)           ; 1: SRAM written since the last save
 (defparameter *save-buf* 0)             ; staging: the save's path
+
+(defun ssf-reset ()
+  "reset SSF2 512 KiB ROM bank map to identity 0..7 [MAME src/devices/bus/megadrive/cart/ssf.cpp]"
+  (dotimes (i 8) (setf (aref *ssf-banks* i) i))
+  (setq *ssf-on* (if (> *rom-size* #x400000) 1 0))
+  nil)
+
+(defun ssf-bank-write (slot v)
+  "SSF2 mapper register A130F3h..A130FFh: assign 512 KiB ROM bank V to SLOT (1..7)"
+  (declare (type u32 slot) (type u8 v))
+  (when (and (>= slot 1) (< slot 8))
+    (setf (aref *ssf-banks* slot) (logand v #x3F))
+    (setq *ssf-on* 1))
+  nil)
+
+(defun ssf-rom-read8 (a)
+  "banked ROM byte read via SSF2 512 KiB window"
+  (declare (type u32 a))
+  (let ((off (logior (ash (aref *ssf-banks* (logand (ash a -19) 7)) 19) (logand a #x7FFFF))))
+    (declare (type u32 off))
+    (if (< off *rom-size*) (mem-read 8 (+ +rom+ off)) #xFF)))
+
+(defun ssf-rom-read16 (a)
+  "banked ROM big-endian 16-bit read via SSF2 512 KiB window"
+  (declare (type u32 a))
+  (let ((off (logior (ash (aref *ssf-banks* (logand (ash a -19) 7)) 19) (logand a #x7FFFE))))
+    (declare (type u32 off))
+    (if (< (+ off 1) *rom-size*) (mem-read 16 (+ +rom+ off) :be) #xFFFF)))
 
 (defun rom8 (a)
   "the ROM's byte at A, $FF past its end"
@@ -103,6 +134,7 @@
       (declare (type u32 base))
       (setq *rom-size* size *cart-name* base *cart-name-len* (- len (- base name)) *cart-dirty* 0))
     (sram-parse)
+    (ssf-reset)
     0))
 
 (define-cartridge-save save-file-load save-file-store "md" *cart-name* *cart-name-len* *save-buf* +sram+)

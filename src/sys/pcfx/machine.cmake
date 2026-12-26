@@ -9,6 +9,8 @@
 set(XSPE_MACHINE_NAME "NEC PC-FX")
 set(XSPE_MACHINE_MAKER "NEC")
 set(XSPE_MACHINE_KIND home)
+# PC-FX hardware revisions (src/core/model.lisp, :role :machine): pcfx by default
+xspe_machine_revisions(pcfx ${CMAKE_CURRENT_LIST_DIR} pcfx)
 set(XSPE_GUESTS v810 huc6261)
 set(XSPE_V810_MODEL v810)
 set(XSPE_V810_BUS ON)

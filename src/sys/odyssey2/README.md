@@ -8,7 +8,8 @@ Magnavox Odyssey 2 / Philips Videopac G7000 home console (`package :sys.odyssey2
 | Component | Description |
 |---|---|
 | CPU | Intel 8048 (`src/isa/mcs48`, 64 B internal RAM, 5.37 MHz XTAL = 358 kHz machine clock) |
-| Video & Sound | Intel 8244/8245 VDC (`MOVX` when `P1.3 = 0`): 160×200 framebuffer, 9×8 programmable grid, 12 foreground characters + 4 quad groups (built-in 64-glyph 8×7 ROM), 4 8×8 sprites (`00h–0Fh` / `80h–9Fh`), 24-bit shift-register sound (`A7h–AAh`) at 983/3933 Hz |
+| Video & Sound | Intel 8244/8245 VDC (`MOVX` when `P1.3 = 0`): 160×200 framebuffer, 9×8 programmable grid, 12 foreground characters + 4 quad groups (built-in 64-glyph 8×7 ROM), 4 8×8 sprites (`00h–0Fh` / `80h–9Fh`), collision register (`$A2` read-and-clear), 24-bit shift-register sound (`A7h–AAh`) at 983/3933 Hz |
+| Models | Hardware revision `defmodel`s `ntsc` (Odyssey 2 / i8244) and `pal` (Videopac G7000 / i8245; `-DXSPE_ODYSSEY2_MODELS`) |
 | External RAM | 128 B static RAM (`MOVX` `00h–7Fh` when `P1.4 = 0`) |
 | Ports | `P1[1:0]` ROM bank, `P1.2` keyboard scan, `P1.3` `/VDC_CS`, `P1.4` `/RAM_CS`; `P2` keyboard row/col; `T1` VBlank sync; `/INT` (`003h`) VBlank IRQ |
 | Loader | 2/4/8 KiB flat cartridge ROM (mapped at `0400h` with built-in reset/IRQ trampoline) or `"O2RM"` BIOS+cart image |

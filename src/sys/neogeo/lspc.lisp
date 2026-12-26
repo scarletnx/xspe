@@ -110,7 +110,9 @@
   nil)
 
 (defun lspc-schedule-timer ()
-  (if (and (logbitp 4 *lspc-mode*) (= (logand *lspc-mode* #x80) 0) (> *timer-count* 0))
+  "schedule LSPC2 raster timer IRQ when REG_LSPCMODE bit 4 (enable) is set and counter > 0
+   [MAME src/mame/neogeo/neogeo.cpp]: bits 4=enable, 5=reload on TIMERLOW write, 6=reload on 0, 7=reload on VBlank"
+  (if (and (logbitp 4 *lspc-mode*) (> *timer-count* 0))
       ;; timer decrements at 6 MHz pixel clock = 4 master clocks per tick
       (sched-in +ev-timer+ (* (the u64 *timer-count*) 4))
       (sched-cancel +ev-timer+))
@@ -119,9 +121,10 @@
 (defun lspc-timer-event ()
   (setq *irq-pending* (logior *irq-pending* 2))
   (lspc-update-irq)
+  ;; bit 6 of REG_LSPCMODE ($3C0006): auto-reload timer counter when reaching 0 [MAME neogeo.cpp]
   (if (logbitp 6 *lspc-mode*)
       (progn (setq *timer-count* *timer-reload*) (lspc-schedule-timer))
-      (sched-cancel +ev-timer+))
+      (progn (setq *timer-count* 0) (sched-cancel +ev-timer+)))
   nil)
 
 ;;; ---- LSPC2 scanline renderer (320x224) -------------------------------------------------------
@@ -153,7 +156,7 @@
     (z80-catch-up)
     (setq line (+ line 1))
     (when (= line +screen-h+)
-      ;; VBlank begins: raise level 1 IRQ, tick auto-animation and complete frame
+      ;; VBlank begins: raise level 1 IRQ, tick auto-animation, watchdog and complete frame
       (setq *irq-pending* (logior *irq-pending* 4)
             *frames* (+ *frames* 1)
             *frame-done* 1)
@@ -163,9 +166,15 @@
           (if (>= *auto-anim-cnt* speed)
               (setq *auto-anim-cnt* 0 *auto-anim* (logand (+ *auto-anim* 1) 7))
               (setq *auto-anim-cnt* (+ *auto-anim-cnt* 1)))))
-      (when (logbitp 6 *lspc-mode*)
+      ;; bit 7 of REG_LSPCMODE ($3C0006): reload timer counter at VBlank [MAME neogeo.cpp]
+      (when (logbitp 7 *lspc-mode*)
         (setq *timer-count* *timer-reload*)
         (lspc-schedule-timer))
+      ;; Watchdog timer: reset 68000 if not kicked within 8 frames (~0.13 s) [MAME neogeo.cpp]
+      (setq *watchdog-frames* (+ *watchdog-frames* 1))
+      (when (>= *watchdog-frames* 8)
+        (setq *watchdog-frames* 0)
+        (isa.m68k::m68000-reset *cpu*))
       (lspc-update-irq)
       (neogeo-frame))
     (when (>= line +lines-per-frame+)

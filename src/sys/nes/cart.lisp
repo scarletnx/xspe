@@ -11,8 +11,9 @@
 ;;;; So an iNES image has PRG RAM at $6000 whatever its mapper, as the format
 ;;;; says and AccuracyCoin's notes allow; a NES 2.0 one has what its header gives.
 ;;;;
-;;;; The mappers 0 to 4 (NROM, MMC1, UxROM, CNROM, MMC3) are mapper.lisp's; an
-;;;; image with another is refused by its number.
+;;;; The mappers 0-5, 7, 21-26, 69 and 85 (NROM, MMC1, UxROM, CNROM, MMC3/MMC6,
+;;;; MMC5, AxROM, VRC2/4, VRC6, FME-7/5B, VRC7) are mapper.lisp's; an image with
+;;;; another is refused by its number [NESDEV; MESEN].
 ;;;;
 ;;;; The saves (--saves): a battery's PRG RAM in the file nes/NAME.sav of the
 ;;;; platform's file system root, NAME the image's file name, read at power on
@@ -27,12 +28,13 @@
 (defconstant +chr-max+ (* 1024 1024))
 
 (declaim (type u32 *prg-size* *chr-size* *prg-ram-size* *cart-name* *cart-name-len*)
-         (type u16 *mapper*) (type u8 *chr-ram* *mirror* *battery*))
+         (type u16 *mapper*) (type u8 *submapper* *chr-ram* *mirror* *battery*))
 (defparameter *prg-size* 0)             ; PRG ROM's bytes
-(defparameter *chr-size* 0)             ; CHR's bytes (ROM, or 8 KiB of RAM)
+(defparameter *chr-size* 0)             ; CHR's bytes (ROM, or CHR RAM)
 (defparameter *chr-ram* 0)              ; 1: CHR is RAM
 (defparameter *prg-ram-size* 0)         ; PRG RAM's bytes at $6000 (0: none)
 (defparameter *mapper* 0)
+(defparameter *submapper* 0)            ; NES 2.0 submapper (0 when iNES 1.0)
 (defparameter *mirror* 0)               ; 0 horizontal, 1 vertical, 2 four screens
 (defparameter *battery* 0)
 (defparameter *cart-name* 0)            ; staging: the image's file name (the saves')
@@ -42,23 +44,45 @@
 (defparameter *cart-dirty* 0)           ; 1: PRG RAM written since the last save
 (defparameter *save-buf* 0)             ; staging: the save's path
 
+(defun mapper-supported-p (m)
+  "mapper M is described by mapper.lisp"
+  (declare (type u16 m))
+  (case m
+    ((0 1 2 3 4 5 7 21 22 23 24 25 26 69 85) t)
+    (t nil)))
+
 (defun say-mapper-name (m)
   "the common name of mapper M, when it has one the README lists"
   (declare (type u16 m))
-  (host-write-string (case m (1 "(MMC1) ") (2 "(UxROM) ") (3 "(CNROM) ") (4 "(MMC3) ") (7 "(AxROM) ") (t "")))
+  (host-write-string
+    (case m
+      (1 "(MMC1) ") (2 "(UxROM) ") (3 "(CNROM) ") (4 "(MMC3) ") (5 "(MMC5) ") (7 "(AxROM) ")
+      ((21 23 25) "(VRC2/4) ") (22 "(VRC2a) ") (24 "(VRC6a) ") (26 "(VRC6b) ")
+      (69 "(FME-7/5B) ") (85 "(VRC7) ") (t "")))
   nil)
 
 (defun prg-ram-bytes (head)
   "PRG RAM's size from the iNES header at HEAD: NES 2.0's byte 10 (64 << n bytes of RAM, low nibble, and of
-   battery RAM, high nibble; 0 none), else iNES's byte 8 in 8 KiB units, 0 meaning 8 KiB; at most 32 KiB"
+   battery RAM, high nibble; 0 none), else iNES's byte 8 in 8 KiB units, 0 meaning 8 KiB; at most 64 KiB"
   (declare (type u32 head))
   (let ((b8 (mem-read 8 (+ head 8))) (b10 (mem-read 8 (+ head 10))))
     (declare (type u8 b8 b10))
-    (min 32768
+    (min 65536
          (if (= (logand (mem-read 8 (+ head 7)) #x0C) #x08)
              (+ (if (= (logand b10 15) 0) 0 (ash 64 (logand b10 15)))
                 (if (= (ash b10 -4) 0) 0 (ash 64 (ash b10 -4))))
              (* (max b8 1) 8192)))))
+
+(defun chr-ram-bytes (head)
+  "CHR RAM's size from a NES 2.0 header's byte 11 (or 8 KiB by default), at most +CHR-MAX+"
+  (declare (type u32 head))
+  (if (= (logand (mem-read 8 (+ head 7)) #x0C) #x08)
+      (let* ((b11 (mem-read 8 (+ head 11)))
+             (lo (logand b11 15)) (hi (ash b11 -4))
+             (sz (+ (if (= lo 0) 0 (ash 64 lo)) (if (= hi 0) 0 (ash 64 hi)))))
+        (declare (type u8 b11 lo hi) (type u32 sz))
+        (if (= sz 0) 8192 (min +chr-max+ sz)))
+      8192))
 
 (defun cart-load (i)
   "the image named by command-line argument I -> 0, or an error (said): not an iNES image, too large, or a mapper
@@ -75,30 +99,37 @@
                      (say 0 "cart: the image is no iNES image (its first bytes are not \"NES\" $1A)")
                      fmt-e-format)
               (let* ((f6 (mem-read 8 (+ head 6))) (f7 (mem-read 8 (+ head 7)))
-                     (prg (* (mem-read 8 (+ head 4)) 16384)) (chr (* (mem-read 8 (+ head 5)) 8192))
+                     (nes2 (= (logand f7 #x0C) #x08))
+                     (b8 (mem-read 8 (+ head 8))) (b9 (mem-read 8 (+ head 9)))
+                     (prg-msb (if (and nes2 (< (logand b9 15) 15)) (ash (logand b9 15) 8) 0))
+                     (chr-msb (if (and nes2 (< (ash b9 -4) 15)) (ash (ash b9 -4) 8) 0))
+                     (prg (* (logior (mem-read 8 (+ head 4)) prg-msb) 16384))
+                     (chr (* (logior (mem-read 8 (+ head 5)) chr-msb) 8192))
                      (skip (+ 16 (if (logbitp 2 f6) 512 0)))
-                     (m (logior (ash f6 -4) (logand f7 #xF0))))
-                (declare (type u8 f6 f7) (type u32 prg chr skip) (type u16 m))
+                     (m (logior (ash f6 -4) (logand f7 #xF0) (if nes2 (ash (logand b8 15) 8) 0)))
+                     (sub (if nes2 (ash b8 -4) 0)))
+                (declare (type u8 f6 f7 b8 b9 sub) (type u32 prg-msb chr-msb prg chr skip) (type u16 m))
                 (cond ((or (= prg 0) (> prg +prg-rom-max+) (> chr +chr-max+) (< size (+ skip prg chr)))
                        (host-file-close h)
                        (say 0 "cart: the header gives " (udec prg) " bytes of PRG ROM and " (udec chr)
                             " of CHR ROM, which the image's " (dec size) " bytes do not hold")
                        fmt-e-format)
-                      ((> m 4)
+                      ((not (mapper-supported-p m))
                        (host-file-close h)
                        (host-write-string "cart: mapper ")
                        (host-write-udec m)
                        (host-write-string " ")
                        (say-mapper-name m)
-                       (say 0 "is not described yet (0 NROM, 1 MMC1, 2 UxROM, 3 CNROM and 4 MMC3 are; "
-                            "src/sys/nes/README.md)")
+                       (say 0 "is not described yet (0 NROM, 1 MMC1, 2 UxROM, 3 CNROM, 4 MMC3/MMC6, 5 MMC5, "
+                            "7 AxROM, 21-26 VRC2/4/6, 69 FME-7/5B and 85 VRC7 are; src/sys/nes/README.md)")
                        fmt-e-unsupported)
                       (t
                        (host-file-read h skip +prg-rom+ prg)
                        (when (> chr 0) (host-file-read h (+ skip prg) +chr+ chr))
                        (host-file-close h)
-                       (setq *prg-size* prg *chr-size* (if (= chr 0) 8192 chr) *chr-ram* (if (= chr 0) 1 0)
-                             *mapper* m *mirror* (if (logbitp 3 f6) 2 (logand f6 1)) *battery* (bit-at f6 1)
+                       (setq *prg-size* prg *chr-size* (if (= chr 0) (chr-ram-bytes head) chr)
+                             *chr-ram* (if (= chr 0) 1 0) *mapper* m *submapper* sub
+                             *mirror* (if (logbitp 3 f6) 2 (logand f6 1)) *battery* (bit-at f6 1)
                              *prg-ram-size* (prg-ram-bytes head)
                              *cart-name* (path-name-start name len)
                              *cart-name-len* (- len (- (path-name-start name len) name)))

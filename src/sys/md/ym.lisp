@@ -10,14 +10,16 @@
 (in-package :sys.md)
 
 (defconstant +ym-sample-clocks+ 1008)   ; master clocks per YM2612 FM sample (144 * 7)
+(defconstant +ym-busy-clocks+ 1344)     ; 32 FM clocks (192 YM clocks * 7) [NEMESIS-YM2612; MAME ymfm_opn.cpp]
 
 (declaim (type u8 *md-ym-status* *md-ym-ctl* *audio-on*)
-         (type u64 *ym-a-next* *ym-b-next* *aud-master* *aud-acc* *ym-clk-acc* *psg-clk-acc*))
+         (type u64 *ym-a-next* *ym-b-next* *ym-busy-until* *aud-master* *aud-acc* *ym-clk-acc* *psg-clk-acc*))
 
 (defparameter *md-ym-status* 0)
 (defparameter *md-ym-ctl* 0)
 (defparameter *ym-a-next* 0)
 (defparameter *ym-b-next* 0)
+(defparameter *ym-busy-until* 0)
 (defparameter *audio-on* 1)
 (defparameter *aud-master* 0)
 (defparameter *aud-acc* 0)
@@ -38,7 +40,11 @@
     (let ((p (ym-a-period)))
       (declare (type u64 p))
       (setq *ym-a-next* (+ *ym-a-next* (* p (+ (floor (- *now* *ym-a-next*) p) 1))))
-      (when (logbitp 2 *md-ym-ctl*) (setq *md-ym-status* (logior *md-ym-status* 1)))))
+      (when (logbitp 2 *md-ym-ctl*) (setq *md-ym-status* (logior *md-ym-status* 1)))
+      ;; CSM mode (reg 27h bits 7-6 = 10b): auto key-on / key-off channel 3 on Timer A overflow [NEMESIS-YM2612; MAME]
+      (when (= (logand *md-ym-ctl* #xC0) #x80)
+        (ym2612-reg-write 0 #x28 #xF2)
+        (ym2612-reg-write 0 #x28 #x02))))
   (when (and (logbitp 1 *md-ym-ctl*) (>= *now* *ym-b-next*))
     (let ((p (ym-b-period)))
       (declare (type u64 p))
@@ -100,15 +106,19 @@
 ;;; ---- YM2612 ports & power-on ---------------------------------------------------------------------
 
 (defun ym-read (a)
-  "a read of port A (0-3): the status"
+  "a read of port A (0-3): the status (timers A/B + LLE busy flag bit 7)"
   (declare (type u32 a) (ignore a))
   (ym-catch-up)
-  *md-ym-status*)
+  (logior *md-ym-status*
+          (build-case (:lle (if (< *now* *ym-busy-until*) #x80 0))
+                      (t 0))))
 
 (defun ym-write (a v)
   "port A (0-3) written with V: 0 and 2 an address of part I and II, 1 and 3 a data write"
   (declare (type u32 a) (type u8 v))
   (audio-catch-up)
+  (when (logbitp 0 a)
+    (setq *ym-busy-until* (+ *now* +ym-busy-clocks+)))
   (when (and (= (logand a 3) 1) (= (logand *ym-addr* #xFF) #x27))
     (ym-ctl-write v))
   (ym2612-write a v)
@@ -116,6 +126,6 @@
 
 (defun ym-power-on ()
   (ym2612-reset)
-  (setq *md-ym-status* 0 *md-ym-ctl* 0 *ym-a-next* 0 *ym-b-next* 0
+  (setq *md-ym-status* 0 *md-ym-ctl* 0 *ym-a-next* 0 *ym-b-next* 0 *ym-busy-until* 0
         *aud-master* 0 *aud-acc* 0 *ym-clk-acc* 0 *psg-clk-acc* 0)
   nil)

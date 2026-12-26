@@ -17,7 +17,7 @@
 (declaim (type u64 *opt-hash* *opt-saves* *opt-tv*))
 (defparameter *opt-hash* 0)
 (defparameter *opt-saves* 0)
-(defparameter *opt-tv* 1)
+(defparameter *opt-tv* #xFFFFFFFF)      ; unset: take the active NES model's :tv
 
 (define-machine-options "IMAGE: a cartridge image (.nes, iNES; NROM is described)"
   (:flag "--saves" *opt-saves* "battery RAM kept in FS-ROOT/nes/NAME.sav, NAME the image's file name (default: none kept)")
@@ -37,11 +37,13 @@
 
 (defun tv-refused ()
   "--tv's standard set, or its value refused (said, with the standards there are) -> an error, or 0"
-  (cond ((= *opt-tv* 1) (tv-set 1) 0)
-        ((= *opt-tv* 2) (tv-set 2) (say 1 "run: TV PAL: the 2A07 and the 2C07") 0)
-        (t
-         (say 0 "run: --tv " (udec *opt-tv*) " is no TV standard of the NES: 1 NTSC or 2 PAL")
-         fmt-e-format)))
+  (let ((tv (if (= *opt-tv* #xFFFFFFFF) (machine-model-value sys.nes::nes :tv) *opt-tv*)))
+    (declare (type u64 tv))
+    (cond ((= tv 1) (tv-set 1) 0)
+          ((= tv 2) (tv-set 2) (say 1 "run: TV PAL: the 2A07 and the 2C07") 0)
+          (t
+           (say 0 "run: --tv " (udec *opt-tv*) " is no TV standard of the NES: 1 NTSC or 2 PAL")
+           fmt-e-format))))
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) --------------------------------------------
 

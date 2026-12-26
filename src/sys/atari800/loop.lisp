@@ -1,26 +1,37 @@
-;;;; loop.lisp - Atari 800 power-on reset, cycle-accurate POKEY/ANTIC/VBI loop, and frame loop.
+;;;; loop.lisp - Atari 800 power-on reset, cycle-accurate POKEY/ANTIC/DLI/VBI/WSYNC loop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.atari800)
 
 (defun a8-tick-cycle ()
-  "advance POKEY audio/timers and ANTIC NTSC scanline/VBI by one 1.79 MHz cycle"
+  "advance POKEY audio/timers and ANTIC scanline/DLI/VBI/WSYNC by one CPU cycle"
   (setq *cycles* (wrap 64 (+ *cycles* 1))
         *line-cycles* (+ *line-cycles* 1))
   (a8-audio-tick)
   (a8-update-irq)
+  ;; Release NMI pulse after 1 cycle so 6502 edge-triggered NMI can fire again on subsequent DLIs
+  (when (= *nmi-pulse* 1)
+    (setf (m6502-nmi *cpu*) 0)
+    (setq *nmi-pulse* 0))
+  ;; Release WSYNC CPU halt at horizontal blank (cycle 105 of 114 [ATARI-HM])
+  (when (and (= *wsync* 1) (>= *line-cycles* 105))
+    (setq *wsync* 0)
+    (setf (m6502-rdy *cpu*) 1))
   (when (>= *line-cycles* +cycles-per-line+)
     (setq *line-cycles* (- *line-cycles* +cycles-per-line+)
           *scanline* (+ *scanline* 1))
+    ;; Scanline 8: start Display List; scanlines 8..247: per-scanline render & DLI NMI
+    (when (= *scanline* 8)
+      (antic-frame-start))
+    (when (and (>= *scanline* 8) (< *scanline* 248))
+      (antic-step-scanline (- *scanline* 8) 1))
     ;; Scanline 248: VBI (Vertical Blank Interrupt) NMI if NMIEN bit 6 set
     (when (= *scanline* 248)
-      (antic-render-frame)
       (setq *antic-nmist* (logior (logand *antic-nmist* #x3F) #x40))
       (when (logbitp 6 *antic-nmien*)
-        (setf (m6502-nmi *cpu*) 1)))
-    (when (= *scanline* 249)
-      (setf (m6502-nmi *cpu*) 0))
-    (when (>= *scanline* +lines-per-frame+)
+        (setf (m6502-nmi *cpu*) 1)
+        (setq *nmi-pulse* 1)))
+    (when (>= *scanline* (a8-lines-per-frame))
       (setq *scanline* 0
             *frames* (wrap 64 (+ *frames* 1))
             *frame-done* 1)
@@ -30,7 +41,7 @@
 (defun a8-power-on (&optional (clear-ram 1))
   (declare (type u8 clear-ram))
   (setq *cycles* 0 *insns* 0 *frames* 0 *a8-stop* 0 *frame-done* 0
-        *scanline* 0 *line-cycles* 0)
+        *scanline* 0 *line-cycles* 0 *wsync* 0 *nmi-pulse* 0)
   (when (= clear-ram 1)
     (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0)))
   (antic-reset)
@@ -41,6 +52,7 @@
   (let ((cpu *cpu*))
     (declare (type m6502 cpu))
     (m6502-init-cpu cpu)
+    (setf (m6502-rdy cpu) 1)
     (if (> *os-size* 0)
         (let ((vec (logior (a8-peek8 #xFFFC) (ash (a8-peek8 #xFFFD) 8))))
           (declare (type u16 vec))
