@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.lm32b
-  (:use :cl :core :lib :isa.lm32 :dev :dev.storage.pflash :run)
+  (:use :cl :core :lib :isa.lm32 :dev :dev.storage.pflash)
   (:export #:lm32b #:*cpu* #:*lm-cycles* #:*lm-insns* #:*lm-frames* #:*lm-stop*
            #:lmb-reset #:lmb-step #:lmb-load-image))
 

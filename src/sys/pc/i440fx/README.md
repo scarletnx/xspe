@@ -35,3 +35,25 @@ cmake -S . -B build-pc -G Ninja -DXSPE_MACHINE=pc/i440fx -DXSPE_PC_MODELS="i440f
 * Intel 82371AB PIIX4 Datasheet `[PIIX4]`
 * IBM PC/AT Technical Reference `[IBMAT]`
 * QEMU `pc-i440fx`, `isapc`, `xenfv` memory map, PCI slot layout, and `fw_cfg` keys `[QEMU-PC]` `[QEMU-FWCFG]` *(unverified)*
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | BIOS image (e.g. SeaBIOS bios-256k.bin) mapped at top of 4 GiB and E0000h..FFFFFh |
+| `--board N` | none | subscribed board model index when multiplexed (0=first, 1=second, ...) |
+| `--cdrom VALUE` | none | option `--cdrom` |
+| `--commit [NAME]` | none | commit disk overlays into their images before the run |
+| `--hda FILE` | none | disk image for hda (writes go to overlay) |
+| `--hda-rw FILE` | none | read-write disk image for hda (written in place) |
+| `--hdb FILE` | none | disk image for hdb (writes go to overlay) |
+| `--hdb-rw FILE` | none | read-write disk image for hdb (written in place) |
+| `--hdc FILE` | none | disk image for hdc (writes go to overlay) |
+| `--hdc-rw FILE` | none | read-write disk image for hdc (written in place) |
+| `--hdd FILE` | none | disk image for hdd (writes go to overlay) |
+| `--hdd-rw FILE` | none | read-write disk image for hdd (written in place) |
+| `--ovmf VALUE` | none | option `--ovmf` |
+| `--vgabios VALUE` | none | option `--vgabios` |
+| `-m SIZE` | default | guest RAM size |

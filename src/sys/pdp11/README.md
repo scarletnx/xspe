@@ -51,3 +51,13 @@ I/O page at `17760000`-`17777777` in 22-bit space, `760000`-`777777` in 18-bit s
 - **Network**: `dev.net.deqna` (`174440`, Q-bus models), `dev.net.deuna` (`174510`, UNIBUS models),
   `dev.net.dmc11` (`160070`), `dev.net.imp` (`167000`)
 - **Video**: `dev.video.vt11` (`172000` vector graphics display processor)
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--model N` | none | subscribed PDP-11 model revision index (0 = default) |
+| `--entry ADDR` | none | override 16-bit start address (default 512 / 01000) |
+| `--regs` | off | print R0..R6, PC and PSW at exit |

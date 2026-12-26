@@ -19,3 +19,14 @@ Virtual and reference RISC-V platforms modelled as `:role :machine` revisions of
 - RISC-V Unprivileged and Privileged Architecture Specifications (`[RVUNPRIV]`), RISC-V SBI Specification,
   SiFive FU540/FE310 manuals, OASIS VirtIO 1.2 (`[VIRTIO12]`).
 - QEMU board memory maps and IRQ numbers follow QEMU's `hw/riscv/*.c` *(unverified)* `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | pflash0 firmware image (OpenSBI / bare-metal ROM) |
+| `--drive FILE` | none | raw disk image for VirtIO-blk |
+| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index when multiple revisions are subscribed |

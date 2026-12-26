@@ -18,3 +18,14 @@ Virtual and FPGA reference Xtensa platforms modelled as `:role :machine` revisio
 - Cadence Tensilica Xtensa ISA Reference Manual (`[XTISA]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
 - Board memory maps, FPGA register offsets and SIMCALL numbers follow QEMU's `hw/xtensa/virt.c`,
   `hw/xtensa/sim.c` and `hw/xtensa/xtfpga.c` *(unverified)* `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | pflash ROM image (for lx60/lx200/ml605/kc705) |
+| `--drive FILE` | none | raw disk image for VirtIO-blk |
+| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index when multiple revisions are subscribed |

@@ -3,6 +3,9 @@
 
 (in-package :sys.rxgdb)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (use-package :run))
+
 (declaim (type u64 *opt-model* *opt-entry*)
          (type u32 *opt-regs*))
 (defparameter *opt-model* 0)

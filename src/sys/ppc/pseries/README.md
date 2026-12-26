@@ -20,3 +20,13 @@ IBM 64-bit PowerPC server platforms built on `src/isa/ppc` (`cellhv` 64-bit Book
 - PowerNV XSCOM, PSI, LPC, and OPAL boot conventions from `[OPAL-SPEC]` and `[POWER9-UM]`.
 - QEMU-specific MMIO windows, default PVR/chip IDs, and PHB/TIMA base addresses are marked `*(unverified)*` citing
   `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional PNOR / SLOF firmware ROM image |
+| `--entry ADDR` | none | override start address (default: ELF entry or 0x100) |
+| `--model-index N` | none | subscribed pseries revision index (0 = default) |

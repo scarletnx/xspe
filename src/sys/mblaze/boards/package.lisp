@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.mblaze
-  (:use :cl :core :lib :isa.microblaze :dev :dev.io.uart :dev.storage.pflash :run)
+  (:use :cl :core :lib :isa.microblaze :dev :dev.io.uart :dev.storage.pflash)
   (:export #:mblaze #:*cpu* #:*mbz-cycles* #:*mbz-insns* #:*mbz-frames* #:*mbz-stop*
            #:mbz-reset #:mbz-step #:mbz-load-image))
 

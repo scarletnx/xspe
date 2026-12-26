@@ -26,3 +26,13 @@ of family `virt_s390x` (`-DXSPE_MACHINE=virt/s390x`, `-DXSPE_VIRT_S390X_MODELS=c
   ("Virtio Over Channel I/O", `[VIRTIO12]`).
 - QEMU `s390-ccw-virtio` SCLP codes, `DIAG 500h` / `DIAG 308h` conventions and lowcore parmblock
   offsets follow QEMU's `hw/s390x/` *(unverified)* `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--drive FILE` | none | raw disk image for VirtIO-CCW blk (devno 0000) |
+| `--ram MIB` | none | guest storage size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index |

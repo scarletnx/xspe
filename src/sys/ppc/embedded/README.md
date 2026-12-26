@@ -23,3 +23,13 @@ PowerPC embedded, PReP, and CHRP desktop boards built on 32-bit PowerPC (`src/is
 - Freescale MPC8544 / e500 CCSR & MPIC (`[MPC8544RM]`, `[MPIC]`), IBM PReP (`[PREP]`), AMCC PPC405/440/460 UIC
   (`[PPC440UM]`), Xilinx XPS INTC/Timer, and National Semiconductor PC16550D (`[PC16550D]`).
 - QEMU-specific board map addresses and IRQ routing are marked `*(unverified)*` citing `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional U-Boot / OpenFirmware / flash ROM image |
+| `--entry ADDR` | none | override start address |
+| `--model-index N` | none | subscribed ppcemb revision index (0 = default) |

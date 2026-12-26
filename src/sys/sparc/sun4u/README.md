@@ -19,3 +19,14 @@ Sun 64-bit SPARC v9 sun4u, sun4v, and UltraSPARC T1/T2 Niagara platforms built o
   ATA-6 (`[ATA6]`), and PCI VGA.
 - QEMU-specific Sabre/Simba/EBus/Niagara physical MMIO windows and default PCI slot assignments are marked
   `*(unverified)*` citing `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional OpenBIOS / OBP PROM image (up to 4 MiB) |
+| `--entry ADDR` | none | override start address |
+| `--frame-hash N` | none | print a hash of the screen every N frames (0: never) |
+| `--model-index N` | none | subscribed sun4u revision index (0 = default) |

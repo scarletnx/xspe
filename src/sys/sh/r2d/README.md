@@ -33,3 +33,17 @@ cmake -S . -B build-sh   -G Ninja -DXSPE_MACHINE=sh/r2d -DXSPE_R2D_MODELS="r2d;s
 * Renesas RTS7751R2D Plus (R2D-PLUS) Board Manual `[R2DPLUS]` *(unverified)*
 * Silicon Motion SM501 Databook `[SM501]` *(unverified)*
 * QEMU `hw/sh4/r2d.c`, `hw/sh4/shix.c`, `hw/sh4/sh7750.c`, `hw/display/sm501.c` `[QEMU]` *(unverified)*
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | boot flash/ROM image mapped at 0x00000000 (0xA0000000 P2) |
+| `--board N` | none | subscribed board model index when multiplexed (0=r2d, 1=shix) |
+| `--commit [NAME]` | none | commit disk overlays into their images before the run |
+| `--hda FILE` | none | disk image for hda (writes go to overlay) |
+| `--hda-rw FILE` | none | read-write disk image for hda (written in place) |
+| `--hdb FILE` | none | disk image for hdb (writes go to overlay) |
+| `--hdb-rw FILE` | none | read-write disk image for hdb (written in place) |

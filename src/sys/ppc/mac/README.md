@@ -18,3 +18,14 @@ xspe's `:role :machine` hardware revision model (`-DXSPE_PPCMAC_MODELS=...`).
 - Zilog Z8530 ESCC (`dev/io/z8530`), MOS 6522 VIA (`dev/io/m6522`), ADB (`dev/input/adb`), ATA-6 (`dev/storage/ata`),
   and PCI VGA (`dev/video/vga`).
 - QEMU-specific memory map windows, BAR defaults, and IRQ line assignments are marked `*(unverified)*` citing `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional OpenBIOS / NewWorld BootROM image (up to 1 MiB at FFF00000h) |
+| `--entry ADDR` | none | override start address (default: ELF entry or FFF00100h) |
+| `--frame-hash N` | none | print a hash of the screen every N frames (0: never) |
+| `--model-index N` | none | subscribed ppcmac revision index (0 = default) |

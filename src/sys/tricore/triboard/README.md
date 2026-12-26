@@ -24,3 +24,13 @@ ASCLIN, Ch. 22 STM). QEMU board aliases and testboard sizing are marked
 * `mem.lisp`: `defbusmap` address decode wired to `isa.tricore::tc-bus`.
 * `load.lisp`: little-endian ELF32 (`EM_TRICORE`) and raw binary loader.
 * `main.lisp`: kit options, CSA pool setup, state registration and run loop.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--model N` | none | select subscribed board revision index (default 0) |
+| `--entry ADDR` | none | override start address (decimal or #x hex) |
+| `--regs` | off | print D0..D15, A0..A15, PSW and PC at exit |

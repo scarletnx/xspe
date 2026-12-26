@@ -20,3 +20,13 @@ Virtual Motorola 68040 platform modelled as `:role :machine` revision `virt` of 
 - Motorola MC68040 User's Manual (`[MC68040UM]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
 - Board memory map, Goldfish PIC/TTY/VirtCtrl registers, and `bootinfo` tags follow QEMU's
   `hw/m68k/virt.c` *(unverified)* `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--drive FILE` | none | raw disk image for VirtIO-blk |
+| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index |

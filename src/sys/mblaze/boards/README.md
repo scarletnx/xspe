@@ -26,3 +26,13 @@ are marked *(unverified)* citing `[QEMU]`.
 * `mem.lisp`: `defbusmap` address decode and `isa.microblaze` bus callbacks.
 * `load.lisp`: ELF32 (`EM_MICROBLAZE`) and raw binary loader.
 * `main.lisp`: kit options, state registration and deterministic run loop.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--model N` | none | select subscribed board revision index (default 0) |
+| `--entry ADDR` | none | override start address (decimal or #x hex) |
+| `--regs` | off | print R0..R31, MSR and PC at exit |

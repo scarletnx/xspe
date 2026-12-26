@@ -151,6 +151,8 @@
 * [Win32 DLL Wine-parity references (`src/os/win32/dll/`)](#win32-dll-wine-parity-references-srcoswin32dll)
 * [N64 libultra OS layer (`src/os/ultra/`)](#n64-libultra-os-layer-srcosultra)
 * [macOS / Darwin host resolutes](#macos--darwin-host-resolutes)
+  * [QEMU Machine Families (src/sys/virt, arm, ppc, mips, sparc, pc, alpha, hppa, sh, avr, m68k, mblaze, nios2, rx, tricore, cris, lm32)](#qemu-machine-families-srcsysvirt-arm-ppc-mips-sparc-pc-alpha-hppa-sh-avr-m68k-mblaze-nios2-rx-tricore-cris-lm32)
+  * [OpenSIMH peripheral references (`src/dev/`, `src/sys/pdp11/`, `src/sys/vax/`, `src/sys/s390/`, `src/sys/cyber/`)](#opensimh-peripheral-references-srcdev-srcsyspdp11-srcsysvax-srcsyss390-srcsyscyber)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it

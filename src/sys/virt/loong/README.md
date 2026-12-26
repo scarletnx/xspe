@@ -17,3 +17,14 @@ Virtual LoongArch64 platform modelled as `:role :machine` revision `virt` of fam
 - LoongArch Reference Manual Vol. 1 (`[LAREF]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
 - Board memory map, PCH-PIC/EIOINTC register layout and IRQ routing follow QEMU's
   `hw/loongarch/virt.c` *(unverified)* `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | pflash0 firmware image (LoongArch UEFI / ROM) |
+| `--drive FILE` | none | raw disk image for VirtIO-blk |
+| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index |

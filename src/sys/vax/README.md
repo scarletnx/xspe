@@ -42,3 +42,14 @@ and VAXstation SCSI/graphics apertures:
   `dev.storage.tm11`, `dev.storage.tu58`, `dev.storage.ht11`, `dev.storage.scsi` (NCR 53C9x on VS3100/VS4000)
 - **Network**: `dev.net.deqna`, `dev.net.deuna`, `dev.net.ni` (SGEC/DEBNA/DEBNI), `dev.net.dmc11`, `dev.net.imp`
 - **Video**: `dev.video.vt11` (QVSS/QDSS VAXstation graphics)
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--rom FILE` | none | optional VAX boot ROM image (for example ka655x.bin) |
+| `--model N` | none | subscribed VAX model revision index (0 = default) |
+| `--entry ADDR` | none | override 32-bit start address |
+| `--regs` | off | print R0..R15 and PSL at exit |

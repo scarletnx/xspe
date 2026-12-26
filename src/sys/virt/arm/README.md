@@ -18,3 +18,15 @@ Virtual ARM reference platforms modelled as `:role :machine` revisions of family
   Architecture (`[SBSA]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
 - Platform-specific base addresses and SPI assignments matching QEMU's `virt` and `sbsa-ref`
   boards are marked `*(unverified)*` citing `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | pflash0 firmware image (UEFI/AAVMF or bare-metal ROM) |
+| `--pflash1 FILE` | none | pflash1 variable store image |
+| `--drive FILE` | none | raw block image for VirtIO-blk / SBSA AHCI |
+| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index when multiple revisions are subscribed |

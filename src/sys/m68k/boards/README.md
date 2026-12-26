@@ -27,3 +27,14 @@ citing `[QEMU]`.
 * `mem.lisp`: `defbusmap` address decode and `isa.m68k` bus callbacks.
 * `load.lisp`: big-endian ELF32 (`EM_68K`) and raw binary/ROM loader.
 * `main.lisp`: kit options, video mode setup, state registration and run loop.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--model N` | none | select subscribed board revision index (default 0) |
+| `--entry ADDR` | none | override start address (decimal or #x hex) |
+| `--rom FILE` | none | optional NeXTcube boot ROM image |
+| `--regs` | off | print D0..D7, A0..A7, SR and PC at exit |

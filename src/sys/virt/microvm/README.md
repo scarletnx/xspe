@@ -23,3 +23,14 @@ modelled as `:role :machine` revision `microvm` of family `virt_microvm`
 
 - Intel 64 and IA-32 Architectures Software Developer's Manual (`[SDM3]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
 - MicroVM MMIO/IO map and GSI assignments follow QEMU's `hw/i386/microvm.c` *(unverified)* `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional firmware/BIOS image (mapped at top of 4 GiB) |
+| `--drive FILE` | none | raw disk image for VirtIO-blk |
+| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index |

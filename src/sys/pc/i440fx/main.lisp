@@ -48,7 +48,7 @@
            dev.storage.blk::*blk-counts* dev.storage.blk::*blk-sizes* dev.storage.blk::*blk-bases*
            dev.storage.blk::*blk-bss* dev.storage.blk::*blk-rws* dev.storage.blk::*blk-hashes*
            dev.storage.blk::*blk-names* dev.storage.blk::*blk-name-n* dev.storage.blk::*blk-lent*
-           dev.storage.blk:*opt-commit* dev.storage.blk:*opt-commit-given* dev.storage.blk:*commit-matched*))
+           dev.storage.blk:*opt-commit* dev.storage.blk:*opt-commit-given* dev.storage.blk::*commit-matched*))
 
 (defun machine-before-save () (dev.storage.blk:blk-state-note) nil)
 (defun machine-before-load () (dev.storage.blk:blk-state-forget) nil)

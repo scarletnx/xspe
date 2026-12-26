@@ -21,3 +21,14 @@ MIPS system boards built on `src/isa/mips` (`vr4300` MIPS III 64-bit with COP0/T
 - Galileo GT-64120 (`[GT64120]`), MIPS Malta User's Manual (`[MALTA-UM]`), Algorithmics Bonito64 (`[BONITO64]`),
   Loongson 3A/3-virt (`[LOONGSON3]`), Intel PIIX4/8259A/8254, MC146818, PC16550D, ATA-6, and PCI VGA.
 - QEMU-specific board map addresses, FPGA IDs, and IRQ routing are marked `*(unverified)*` citing `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional YAMON / PMON / flash ROM image at 0x1FC00000 |
+| `--entry ADDR` | none | override start address (default: ELF entry or 0xBFC00000) |
+| `--frame-hash N` | none | print a hash of the screen every N frames (0: never) |
+| `--model-index N` | none | subscribed mipsbrd revision index (0 = default) |

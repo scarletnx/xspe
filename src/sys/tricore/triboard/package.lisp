@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.tribrd
-  (:use :cl :core :lib :isa.tricore :dev :run)
+  (:use :cl :core :lib :isa.tricore :dev)
   (:export #:tribrd #:*cpu* #:*tc-cycles* #:*tc-insns* #:*tc-frames* #:*tc-stop*
            #:tri-reset #:tri-step #:tri-load-image))
 

@@ -29,3 +29,24 @@ chipset (`Cchip`, `Dchip`, `Pchip0`) with PCI bus 0 and Cypress 82C693 ISA perip
 * Compaq Alpha 21264 Hardware Reference Manual `[EV6HRM]`
 * Compaq 21272 Core Logic Chipset Technical Reference Manual `[21272HRM]`
 * QEMU `hw/alpha/dp264.c` & `hw/alpha/typhoon.c` memory map, IRQ routing, and HWRPB layout `[QEMU]` *(unverified)*
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | PALcode / SRM firmware image (ELF64 or raw binary) |
+| `--board N` | none | subscribed board model index when multiplexed |
+| `--cdrom VALUE` | none | option `--cdrom` |
+| `--commit [NAME]` | none | commit disk overlays into their images before the run |
+| `--hda FILE` | none | disk image for hda (writes go to overlay) |
+| `--hda-rw FILE` | none | read-write disk image for hda (written in place) |
+| `--hdb FILE` | none | disk image for hdb (writes go to overlay) |
+| `--hdb-rw FILE` | none | read-write disk image for hdb (written in place) |
+| `--hdc FILE` | none | disk image for hdc (writes go to overlay) |
+| `--hdc-rw FILE` | none | read-write disk image for hdc (written in place) |
+| `--hdd FILE` | none | disk image for hdd (writes go to overlay) |
+| `--hdd-rw FILE` | none | read-write disk image for hdd (written in place) |
+| `--vgabios VALUE` | none | option `--vgabios` |
+| `-m SIZE` | default | guest RAM size |

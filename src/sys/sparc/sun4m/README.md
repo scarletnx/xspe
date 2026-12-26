@@ -25,3 +25,14 @@ SRMMU and TBR trap delivery) and xspe's `:role :machine` revision model (`-DXSPE
   Gaisler GRLIB IP Core User's Manual (`[GRLIB]`), Zilog Z8530 (`[Z8530]`), and NCR 53C9x ESP (`[NCR53C9X]`).
 - QEMU-specific sun4m physical map addresses, machine IDPROM bytes, and IRQ bit assignments are marked `*(unverified)*`
   citing `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional OpenBIOS / Sun PROM image (up to 1 MiB) |
+| `--entry ADDR` | none | override start address |
+| `--frame-hash N` | none | print a hash of the screen every N frames (0: never) |
+| `--model-index N` | none | subscribed sun4m revision index (0 = default) |

@@ -14,3 +14,13 @@ Virtual OpenRISC 1000 platforms modelled as `:role :machine` revisions of family
 - OpenRISC 1000 Architecture Manual (`[OR1KARCH]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
 - Board memory maps, OMPIC layout and IRQ assignments follow QEMU's `hw/openrisc/virt.c` and
   `hw/openrisc/openrisc_sim.c` *(unverified)* `[QEMU]`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--drive FILE` | none | raw disk image for VirtIO-blk |
+| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--model IDX` | none | active machine revision index when multiple revisions are subscribed |

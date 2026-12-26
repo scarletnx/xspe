@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.avr.arduino
-  (:use :cl :core :lib :isa.avr :dev :dev.io.gpio :run)
+  (:use :cl :core :lib :isa.avr :dev :dev.io.gpio)
   (:export #:arduino #:*cpu* #:*ard-cycles* #:*ard-insns* #:*ard-frames* #:*ard-stop*
            #:ard-reset #:ard-step #:ard-load-image #:ard-usart-rx))
 

@@ -39,3 +39,14 @@ cmake -S . -B build-hppa   -G Ninja -DXSPE_MACHINE=hppa/parisc -DXSPE_PARISC_MOD
 * HP Dino GSC-to-PCI Bridge ERS `[HP-DINO]` *(unverified)*
 * HP Astro & Elroy I/O Architecture ERS `[HP-ASTRO]` *(unverified)*
 * QEMU `hw/hppa/machine.c`, `hw/pci-host/dino.c`, `hw/pci-host/astro.c`, `hw/display/artist.c` `[QEMU-HPPA]` *(unverified)*
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | SeaBIOS-hppa firmware image (mapped at 0xF0000000) |
+| `--board N` | none | subscribed board model index when multiplexed (0=b160l, 1=c3700) |
+| `--vgabios VALUE` | none | option `--vgabios` |
+| `-m SIZE` | default | guest RAM size |

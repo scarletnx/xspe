@@ -283,26 +283,7 @@
         (t (set-reg preg idx val)))))
   nil)
 
-;;; ---- physical memory helpers & arithmetic/move flags ----------------------
-
-(defun-in-place cris-mem-read (nbytes addr)
-  "NBYTES (1, 2 or 4) of physical guest memory at ADDR."
-  (declare (type (unsigned-byte 8) nbytes) (type (unsigned-byte 32) addr))
-  (with-isa (cris)
-    (case nbytes
-      (1 (mem 8 addr))
-      (2 (mem 16 addr))
-      (t (mem 32 addr)))))
-
-(defun-in-place cris-mem-write (nbytes addr val)
-  "Store the low NBYTES (1, 2 or 4) of VAL to physical guest memory at ADDR."
-  (declare (type (unsigned-byte 8) nbytes) (type (unsigned-byte 32) addr val))
-  (with-isa (cris)
-    (case nbytes
-      (1 (set-mem 8 addr (wrap 8 val)))
-      (2 (set-mem 16 addr (wrap 16 val)))
-      (t (set-mem 32 addr val))))
-  nil)
+;;; ---- arithmetic/move flags ----------------------
 
 (defun cris-size-bytes (m)
   (declare (type (unsigned-byte 8) m))

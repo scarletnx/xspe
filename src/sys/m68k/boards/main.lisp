@@ -3,6 +3,9 @@
 
 (in-package :sys.m68kb)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (use-package :run))
+
 (declaim (type u64 *opt-model* *opt-entry*)
          (type u32 *opt-regs* *opt-rom*))
 (defparameter *opt-model* 0)

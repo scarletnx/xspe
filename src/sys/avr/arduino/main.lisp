@@ -3,6 +3,9 @@
 
 (in-package :sys.avr.arduino)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (use-package :run))
+
 (declaim (type u64 *opt-model*) (type u32 *opt-regs*))
 (defparameter *opt-model* 0)
 (defparameter *opt-regs* 0)

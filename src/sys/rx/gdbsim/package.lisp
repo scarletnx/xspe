@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.rxgdb
-  (:use :cl :core :lib :isa.rx :dev :run)
+  (:use :cl :core :lib :isa.rx :dev)
   (:export #:rxgdb #:*cpu* #:*rx-cycles* #:*rx-insns* #:*rx-frames* #:*rx-stop*
            #:rxg-reset #:rxg-step #:rxg-load-image))
 

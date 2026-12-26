@@ -29,3 +29,12 @@ select the active board at run time via `--model N`.
 * `mem.lisp`: AVR Flash, SRAM, EEPROM, standard I/O and extended I/O hook overrides.
 * `load.lisp`: AVR ELF32 (`EM_AVR`), Intel HEX and raw flash binary loader.
 * `main.lisp`: kit options, state registration and deterministic run loop.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--model N` | none | select subscribed board revision index (default 0) |
+| `--regs` | off | print R0..R31, SREG, SP and PC at exit |
