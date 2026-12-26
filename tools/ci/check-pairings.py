@@ -41,7 +41,7 @@ LEGACY_HOST_EMITTING_FILES = frozenset()
 KNOWN_GUEST_TOKENS = frozenset({
     'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'apple2video', 'arc', 'arm',
     'avm1', 'avm2', 'avr', 'bbcvula', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
-    'cavevid', 'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cpcga', 'cps1ppu', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
+    'cavevid', 'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cpcga', 'cps1ppu', 'cris', 'crusoe', 'crx', 'csky', 'ctrxfer', 'cuda',
     'cy180', 'cy200', 'dex', 'dx12', 'dxbc', 'dxil', 'epiphany', 'ez80', 'f8',
     'frv', 'gbppu', 'mdvdp', 'gbsm83', 'gcdsp', 'gcn', 'gs', 'gx', 'gxm', 'h8300', 'hexagon', 'hppa', 'huc6261', 'huc6270',
     'hps', 'i386', 'i432', 'i915', 'ia64', 'ip2k', 'iq2000', 'jvm', 'lm32', 'lspc2',
