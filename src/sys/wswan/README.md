@@ -24,3 +24,12 @@ Hardware description of the Bandai **WonderSwan** (1999), **WonderSwan Color** (
 - Runs on `src/isa/x86` `i486` in 16-bit real mode; V30MZ-specific cycle timings and NEC-only undocumented opcodes (if any) are not modelled separately from IA-32 real mode.
 - Serial link (`B1h`/`B3h`) returns TX-ready loopback status only; external link-cable peer transport is not wired yet.
 - Internal WonderSwan boot ROM splash screen is bypassed (`SYS_CTRL1` lockout bit pre-set so cartridges boot directly from `FFFF:0000`).
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hash N` | `0` | print a hash of the screen every N frames (`0`: never) |
+| `--rotate MODE` | `2` | orientation: `0` horizontal, `1` vertical, `2` auto |

@@ -87,9 +87,9 @@
 (defdevreg cgb ff75 #x75 :var *ff75* :reset 0 :keep #x70 :ones #x8F)
 ;; PCM12 ($FF76) and PCM34 ($FF77): digital APU channel amplitude readback (read-only) [PANDOCS; MAME]
 (defdevreg cgb pcm12 #x76 :access :ro :when (= *cgb* 1)
-  :read (progn (apu-catch-up) (logior (cgb-pcm-nibble 0) (ash (cgb-pcm-nibble 1) 4))))
+  :read (progn (psg-catch-up (psg-now)) (logior (cgb-pcm-nibble 0) (ash (cgb-pcm-nibble 1) 4))))
 (defdevreg cgb pcm34 #x77 :access :ro :when (= *cgb* 1)
-  :read (progn (apu-catch-up) (logior (cgb-pcm-nibble 2) (ash (cgb-pcm-nibble 3) 4))))
+  :read (progn (psg-catch-up (psg-now)) (logior (cgb-pcm-nibble 2) (ash (cgb-pcm-nibble 3) 4))))
 (define-device-access cgb)
 
 (defun io-read-more (a)

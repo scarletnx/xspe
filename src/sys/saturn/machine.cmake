@@ -9,7 +9,7 @@ set(XSPE_MACHINE_NAME "Sega Saturn")
 set(XSPE_MACHINE_MAKER "Sega")
 set(XSPE_MACHINE_KIND home)
 # Saturn hardware revisions (src/core/model.lisp, :role :machine): ntsc_u by default
-xspe_machine_revisions(saturn ${CMAKE_CURRENT_LIST_DIR} ntsc_u)
+xspe_machine_revisions(saturnhw ${CMAKE_CURRENT_LIST_DIR} ntsc_u)
 set(XSPE_GUESTS sh)
 xspe_machine_models(sh sh2 REQUIRE sh2)
 set(XSPE_SH_BUS ON)

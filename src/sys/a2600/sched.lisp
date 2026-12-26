@@ -37,7 +37,7 @@
 
 (defmacro a2600-model-region ()
   "default TV region from the built a2600hw :machine model, or +NTSC+ when loaded standalone"
-  (if (subscribed-family-models 'a2600hw)
+  (if (family-models 'a2600hw :machine)
       '(machine-model-value a2600hw :region)
       '+ntsc+))
 

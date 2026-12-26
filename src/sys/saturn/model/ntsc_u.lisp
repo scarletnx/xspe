@@ -6,7 +6,7 @@
 
 (in-package :sys.saturn)
 
-(defmodel ntsc-u :family saturn :role :machine
+(defmodel ntsc-u :family saturnhw :role :machine
   :doc "Sega Saturn (NTSC-U, North America): dual SH-2, SMPC area code 4"
   :area-code #x04
   :lines 262

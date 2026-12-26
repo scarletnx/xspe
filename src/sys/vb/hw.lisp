@@ -40,7 +40,7 @@
             (unless (logbitp 7 *comm-ccr*) (vb-irq-set 3 1)))))
 (defdevreg hw comm-stat   #x04 :var *comm-ccsr* :reset #xFF :ones #xFE)
 (defdevreg hw comm-tx     #x08 :var *comm-cdtr* :reset 0)
-(defdevreg hw comm-rx     #x0C :var *comm-cdrr* :access :ro :reset #xFF
+(defdevreg hw comm-rx     #x0C :var *comm-cdrr* :slot t :access :ro :reset #xFF
   :read (prog1 *comm-cdrr* (vb-irq-set 3 0)))
 (defdevreg hw pad-low     #x10 :var *pad-sdlr* :access :ro :reset 2)
 (defdevreg hw pad-high    #x14 :var *pad-sdhr* :access :ro)

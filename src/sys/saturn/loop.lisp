@@ -19,7 +19,7 @@
                *frame-done* 1)
          (saturn-frame)
          (scu-raise-irq +scu-irq-vbl-in+))
-        ((>= *scanline* (machine-model-value saturn :lines))
+        ((>= *scanline* (machine-model-value saturnhw :lines))
          (setq *scanline* 0)
          (when (= (logand *vdp1-ptmr* 3) 2)
            (vdp1-exec))

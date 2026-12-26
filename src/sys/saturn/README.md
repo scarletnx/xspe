@@ -21,7 +21,7 @@ The Saturn machine built on `src/isa/sh` (model `sh2`, big-endian, routed throug
   DMA2/1/0 `49h`/`4Ah`/`4Bh`, and VDP1 `4Dh` to Master SH-2), hardware revision register (`VER=4`),
   SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `SNDON`, `SNDOFF`, `CDON`, `CDOFF`, `SYSRES`,
   `CKCHG352`, `CKCHG320`, `INTBACK`, `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
-  (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURN_MODELS`).
+  (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURNHW_MODELS`).
 - **VDP1 & VDP2 (`vdp.lisp`, `present.lisp`, `show.lisp`):** VDP1 command table processor
   (local coordinates, clipping, solid polygons, normal RGB555/paletted sprites, `EDSR` status
   and VDP1 draw-end IRQ) composited over VDP2 back-screen colour and NBG0 bitmap layer (256-col

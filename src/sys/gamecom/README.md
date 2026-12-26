@@ -25,3 +25,13 @@ Hardware description of the Tiger Electronics **Game.com** (1997) handheld conso
 
 - Exact SM8521 custom SFR register offsets for LCD/DMA/Sound (`0030h–0059h`) are marked `*(unverified)*` pending byte-for-byte cross-check against MAME `gamecom.cpp` and Sharp SM8521 documentation.
 - Serial modem / Tiger.net link port is not wired yet.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional 4 KiB SM8521 internal system ROM |
+| `--slot1 FILE` | none | optional secondary cartridge ROM for slot 1 |
+| `--frame-hash N` | `0` | print a hash of the screen every N frames (`0`: never) |

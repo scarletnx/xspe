@@ -6,7 +6,7 @@
 
 (in-package :sys.saturn)
 
-(defmodel ntsc-j :family saturn :role :machine
+(defmodel ntsc-j :family saturnhw :role :machine
   :doc "Sega Saturn (NTSC-J, Japan): dual SH-2, SMPC area code 1"
   :area-code #x01
   :lines 262
