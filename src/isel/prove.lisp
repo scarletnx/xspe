@@ -379,30 +379,8 @@
           (setq d (aig-or d (aig-xor (bv-bit a bit) (bv-bit b bit))))))))
 
   (defun bv-mul-find-congruent (exact n fa fb)
-    "Look up an existing abstracted product entry whose operands are structurally
-     or semantically equal to (FA, FB) under *PROVE-MUL-PRE*."
-    (let ((tag (if exact :exact n))
-          (la (coerce fa 'list))
-          (lb (coerce fb 'list)))
-      (multiple-value-bind (hit found) (gethash (list tag la lb) *prove-mul-memo*)
-        (when found (return-from bv-mul-find-congruent hit)))
-      ;; Semantic congruence check (64-conflict cap): two differently-spelled
-      ;; byte-extract/sign-extend operands that compute identical values share one multiplier.
-      (let ((pre (or *prove-mul-pre* 1)))
-        (flet ((ops-eq-p (x y)
-                 (let ((diff (if exact
-                                 (logxor 1 (bv-eq x y))
-                                 (bv-slice-differ x y 0 n))))
-                   (or (eql diff 0)
-                       (eq (aig-sat (aig-and pre diff) 64) :unsat)))))
-          (dolist (entry *prove-mul-entries*)
-            (destructuring-bind ((e-tag e-fa e-fb) . e-vec) entry
-              (when (or (eql e-tag tag) (and (not exact) (eq e-tag :exact)))
-                (when (or (and (ops-eq-p fa e-fa) (ops-eq-p fb e-fb))
-                          (and (ops-eq-p fa e-fb) (ops-eq-p fb e-fa)))
-                  (let ((res (if (eql e-tag tag) e-vec (bv-sext e-vec n))))
-                    (setf (gethash (list tag la lb) *prove-mul-memo*) res)
-                    (return-from bv-mul-find-congruent res))))))))))
+    (mul-find-congruent exact n fa fb *prove-mul-memo* *prove-mul-entries* (or *prove-mul-pre* 1)
+                        #'bv-eq #'bv-slice-differ #'bv-sext #'aig-and #'aig-sat))
 
   (defun bv-mul (a b need)
     "A * B: modulo 2^w, two's complement products are those of the w-bit
@@ -527,16 +505,11 @@
     "nil, or in the division congruence attempt (PROVE-SAME) a cell whose car is the divisions blasted,
      ((kind a b . result) ...), each result a fresh vector (BV-DIVREM); its cdr (:rems) a REM too, not A - Q*B")
 
+  (defun bv-mul-ackermann ()
+    (mul-ackermann-lit *prove-mul-entries* #'bv-eq #'bv-slice-differ #'bv-neg #'bv-const #'aig-and #'aig-or))
+
   (defun bv-div-ackermann ()
-    "the literal: abstracted divisions (*PROVE-DIV-ABSTRACT*) of one kind with equal operands have equal
-     results (Ackermann's constraints for an uninterpreted function)"
-    (let ((r 1))
-      (loop for (e . rest) on (car *prove-div-abstract*)
-            do (dolist (f rest)
-                 (when (eq (first e) (first f))
-                   (setq r (aig-and r (aig-or (logxor 1 (aig-and (bv-eq (second e) (second f)) (bv-eq (third e) (third f))))
-                                              (bv-eq (cdddr e) (cdddr f))))))))
-      r))
+    (div-ackermann-lit (car *prove-div-abstract*) #'bv-eq #'bv-neg #'bv-const #'aig-and #'aig-or))
 
   (defun bv-divrem (a b kind)
     "Exact signed/unsigned Common Lisp TRUNCATE, REM, FLOOR, or MOD of two's-complement
@@ -2049,7 +2022,7 @@
             (when (and (if (member op '(flt fle feq))
                            (some #'nan vals)
                            (nan (ldb (byte w 0) (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals)))))
-                       (not (and (eq op 'feq) (= (first vals) (second vals)))))
+                       (not (and (eq op 'feq) (equal (third x) (fourth x)))))
               (push (cons (list op fmt rm) vals) *prove-run-fed*)
               (when *prove-run-other*
                 (return-from run-float
@@ -2369,7 +2342,7 @@
            (bytes (flet ((values-of (bs) (mapcar (lambda (b) (cons (bv-value (car b)) (bv-value (cdr b)))) bs)))
                     (cons (cons :flat (values-of *prove-bytes*))
                           (mapcar (lambda (c) (cons (car c) (values-of (cdr c)))) *prove-space-bytes*))))
-           (run (and sides *prove-floats* (run-verdict inputs bytes sides assume))))
+           (run (and sides (or *prove-floats* *prove-fround-nans*) (run-verdict inputs bytes sides assume))))
       (flet ((refuted (at r &optional sampled)
                (append (list :refuted at :values (list (second r) (third r)))
                        (and (fourth r) (list :fed (fourth r)))
@@ -2550,9 +2523,10 @@
                           (incf lo slice-w))
                  :unsat)))
            (attempt (a b fields assume &optional abstract)
-             ;; ABSTRACT: nil, :muls (products by congruence), :divs (divisions by congruence) or :rems (and REMs)
+             ;; ABSTRACT: nil, :muls (products by congruence), :divs (divisions by congruence),
+             ;; :divmuls (both divisions and products by congruence), or :rems (and REMs)
              (with-prover (fields reg-width slots isa)
-               (let ((*prove-mul-memo* (and (eq abstract :muls) (make-hash-table :test 'equal)))
+               (let ((*prove-mul-memo* (and (member abstract '(:muls :divmuls)) (make-hash-table :test 'equal)))
                      (*prove-mul-entries* nil)
                      (*prove-mul-hits* 0)
                      (*prove-no-twosum* (and (fp-directed-fadd64-p b) (not (and (consp a) (eq (car a) 'ffma)))))
@@ -2560,7 +2534,7 @@
                                                  (fp-tree-has-const-p b #x4330000000000000)))
                      (*prove-magic-truncate* (or (fp-tree-has-const-p a #x4338000000000000)
                                                  (fp-tree-has-const-p b #x4338000000000000)))
-                     (*prove-div-abstract* (case abstract (:divs (list nil)) (:rems (list nil :rems)))))
+                     (*prove-div-abstract* (case abstract ((:divs :divmuls) (list nil)) (:rems (list nil :rems)))))
                  (let ((pre 1) (pre-exact nil))
                    (when assume
                      (let ((*prove-exact* nil))
@@ -2573,9 +2547,9 @@
                           (vb (or vb0 (let ((*prove-host* t)) (blast b nil nil)))))
                      (dolist (e (nreverse pre-exact)) (pushnew e *prove-exact* :test #'string=))
                      (when abstract
-                       (when (or (if (member abstract '(:divs :rems))
+                       (when (or (if (member abstract '(:divs :rems :divmuls))
                                      (null (car *prove-div-abstract*))
-                                     (zerop *prove-mul-hits*))
+                                     (and (zerop *prove-mul-hits*) (< (length *prove-mul-entries*) 2)))
                                  *prove-floats* *prove-exact*)
                          (return-from attempt (list :unknown))))
                      (let* ((sides (lambda () (list (bv-constant (blast a nil nil))
@@ -2583,7 +2557,7 @@
                             (r (if abstract
                                    (progn
                                      (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
-                                     (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (aig-and (float-facts) (bv-div-ackermann)))))))
+                                     (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (aig-and (float-facts) (aig-and (bv-div-ackermann) (bv-mul-ackermann))))))))
                                             (goal (aig-and (logxor 1 (bv-eq va vb)) context))
                                             (sat (aig-sat-memo goal *prove-budget*)))
                                        (cond ((eq sat :unsat) (list :proved))
@@ -2608,7 +2582,7 @@
                 ;; kept when that proves; two divider circuits are a question past CDCL's budget
                 (and (division-form-p a) (division-form-p b)
                      (some (lambda (k) (let ((dr (attempt a b fields assume k))) (and (eq (car dr) :proved) dr)))
-                           '(:rems :divs)))
+                           '(:rems :divmuls :divs)))
                 (and (mentions-p a '(*)) (mentions-p b '(*))
                      (let* ((*prove-budget* (min *prove-budget* 2000))
                             (mr (attempt a b fields assume :muls)))

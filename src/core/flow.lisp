@@ -360,9 +360,122 @@
     (and (guest-predicate-field isa insn) (getf (insn-props insn) :own-cond) t))
 
   (defun guest-predicate-carried-field-p (x cfields)
-    "match X as (:flag reg field) in CFIELDS ((reg field shift) ...)"
-    (and (consp x) (eq (car x) :flag) (null (cdddr x))
-         (find-if (lambda (cf)
-                    (and (same-name-p (second x) (first cf))
-                         (same-name-p (third x) (second cf))))
-                  cfields))))
+    "match X as (:flag reg field) in 3-element CFIELDS ((reg field shift) ...) or as
+     (bit-at (:rf file idx) pos) / (bit-field (:rf file idx) pos width) in 5-element
+     CFIELDS ((file idx pos width shift) ...)"
+    (cond ((and (consp x) (eq (car x) :flag) (null (cdddr x)))
+           (find-if (lambda (cf)
+                      (and (= (length cf) 3)
+                           (same-name-p (second x) (first cf))
+                           (same-name-p (third x) (second cf))))
+                    cfields))
+          ((and (consp x) (member (car x) '(bit-at bit-field))
+                (consp (second x)) (eq (car (second x)) :rf) (= (length (second x)) 3)
+                (integerp (third (second x))) (integerp (third x))
+                (or (eq (car x) 'bit-at) (integerp (fourth x))))
+           (let ((file (second (second x)))
+                 (idx (third (second x)))
+                 (pos (third x))
+                 (w (if (eq (car x) 'bit-at) 1 (fourth x))))
+             (find-if (lambda (cf)
+                        (and (= (length cf) 5)
+                             (same-name-p file (first cf))
+                             (eql idx (second cf))
+                             (eql pos (third cf))
+                             (eql w (fourth cf))))
+                      cfields)))))
+
+  (defun carried-body-reads-p (isa body)
+    "true when canonical BODY reads a field of ISA's :carried predicate state"
+    (let* ((pred (find-predicate isa))
+           (cfields (and pred (getf (getf pred :carried) :fields))))
+      (when cfields
+        (labels ((walk (x)
+                   (cond ((atom x) nil)
+                         ((eq (car x) 'quote) nil)
+                         ((guest-predicate-carried-field-p x cfields) t)
+                         (t (or (walk (car x)) (walk (cdr x)))))))
+          (walk body)))))
+
+  (defun carried-field-value (isa x hit val)
+    "extract the value of carried field HIT matching X from carried state VAL, or nil"
+    (if (= (length hit) 5)
+        (ldb (byte (fourth hit) (fifth hit)) val)
+        (let ((w (field-position isa x)))
+          (and (integerp w) (ldb (byte w (third hit)) val)))))
+
+  (defun carried-fold-canon (isa body pf own uncond cfields val)
+    "fold predicate field PF -> UNCOND (when not OWN) and carried field reads in BODY to VAL"
+    (if (and (or (null pf) own (null uncond)) (null cfields))
+        body
+        (labels ((walk (x)
+                   (cond ((and pf (not own) uncond (eq x pf)) uncond)
+                         ((atom x) x)
+                         ((eq (car x) 'quote) x)
+                         ((and cfields (guest-predicate-carried-field-p x cfields))
+                          (let ((v (carried-field-value isa x (guest-predicate-carried-field-p x cfields) val)))
+                            (if (integerp v) v x)))
+                         ((eq (car x) 'setf)
+                          (cons 'setf (loop for (p v) on (cdr x) by #'cddr append (list p (walk v)))))
+                         ((symbolp (car x)) (cons (car x) (mapcar #'walk (cdr x))))
+                         (t (mapcar #'walk x)))))
+          (walk body))))
+
+  (defun carried-coalesce-cases (cases writes cvar cname active-guard same-fn)
+    "coalesce carried CASES ((val guards) ...) whose WRITES match under SAME-FN"
+    (flet ((fix (gs) (subst cname cvar gs))
+           (same (a b) (funcall same-fn a b)))
+      (cond ((every (lambda (w) (same w (first writes))) (cdr writes))
+             (list (list nil nil)))
+            ((and (> (length cases) 2)
+                  active-guard
+                  (every (lambda (w) (same w (second writes))) (cddr writes)))
+             (list (list (first (first cases)) (fix (second (first cases))))
+                   (list (first (second cases)) (list (fix active-guard)))))
+            (active-guard
+             (mapcar (lambda (c) (list (first c) (fix (second c)))) cases))
+            (t
+             (let ((groups nil))
+               (loop for c in cases for w in writes
+                     for g = (find-if (lambda (e) (same (first e) w)) groups)
+                     do (if g
+                            (setf (third g) (append (third g) (list (second c))))
+                            (push (list w (first c) (list (second c))) groups)))
+               (loop for (nil val glist) in (nreverse groups)
+                     collect (if (null (cdr glist))
+                                 (list val (fix (first glist)))
+                                 (list val (list (fix (cons 'or
+                                                            (mapcar (lambda (gs)
+                                                                      (if (cdr gs) (cons 'and gs) (first gs)))
+                                                                    glist))))))))))))
+
+  (defun carried-apply-slot (isa cfields cval pass-slots seeds slot v)
+    "apply carried 3-element fields, pass-slots, and seeds to sampled SLOT value V"
+    (dolist (cf cfields)
+      (when (and (= (length cf) 3) (same-name-p slot (first cf)))
+        (multiple-value-bind (w pos) (field-position isa (list :flag (first cf) (second cf)))
+          (when (and (integerp w) (integerp pos))
+            (setq v (dpb (ldb (byte w (third cf)) cval) (byte w pos) v))))))
+    (dolist (ps pass-slots)
+      (when (same-name-p slot (first ps))
+        (multiple-value-bind (w pos) (field-position isa (list :flag (first ps) (second ps)))
+          (when (and (integerp w) (integerp pos))
+            (setq v (dpb (third ps) (byte w pos) v))))))
+    (dolist (sd seeds v)
+      (when (same-name-p slot (first sd))
+        (setq v (dpb (fourth sd) (byte (third sd) (second sd)) v)))))
+
+  (defun carried-apply-file (cfields cval file idx v)
+    "apply carried 5-element fields ((file idx pos width shift) ...) to sampled FILE[IDX] value V"
+    (dolist (cf cfields v)
+      (when (and (= (length cf) 5) (same-name-p file (first cf)) (eql idx (second cf)))
+        (setq v (dpb (ldb (byte (fourth cf) (fifth cf)) cval) (byte (fourth cf) (third cf)) v)))))
+
+  (defun guest-carried-assume (pred sym-fn assume)
+    "-> (values cname centry cval field-assume) extracting PRED's carried binding from ASSUME"
+    (let* ((carried (and pred (getf pred :carried)))
+           (cname (and carried (funcall sym-fn pred)))
+           (centry (and cname (assoc cname assume)))
+           (cval (if centry (cdr centry) 0))
+           (field-assume (if cname (remove cname assume :key #'car) assume)))
+      (values cname centry cval field-assume))))

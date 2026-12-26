@@ -3,6 +3,7 @@ ok vr4300 br-taken
 ok vr4300 br-nottaken
 ok vr4300 loads
 ok vr4300 stores-decode
+ok vr4300 muldiv
 ok rsp alu
 ok rsp dmem
 ok rsp br
@@ -17,4 +18,4 @@ ok ppc fp-plans
 rsp vectors that call the C: vrcp vrcpl vrsq vrsql
 rsp vectors: 39 native, programs as the executor's: 48 of 48
 rsp vectors around calls of the C: programs with a call 47, of them with registers held over it 47, as the executor's: 48 of 48
-rec_n64_ppc: 17 passed, 0 failed
+rec_n64_ppc: 18 passed, 0 failed

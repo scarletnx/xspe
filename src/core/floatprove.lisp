@@ -34,7 +34,7 @@
             fp-bv-pow2-candidate-p fp-bv-scale
             fp-bv-add fp-bv-sub fp-bv-mul fp-bv-div fp-bv-sqrt fp-bv-fma
             fp-bv-arith-facts fp-bv-pair-axioms
-            fp-tree-has-const-p prove-proof-kind))
+            fp-tree-has-const-p fp-host-ieee-nan-p prove-proof-kind))
 
   ;; ---- AIG hooks (bound once by the prover at load time) --------------------------------
 
@@ -1164,6 +1164,10 @@
                           (or (walk (car y)) (walk (cdr y)))))
                        (t nil))))
         (walk x))))
+
+  (defun fp-host-ieee-nan-p (host)
+    "True when HOST's :fenv declares :nan :preserve (IEEE 754 ordered NaN comparisons)."
+    (and (consp host) (eq (getf (getf host :fenv) :nan) :preserve)))
 
   (defun prove-proof-kind (status)
     "Classify a prover STATUS list:

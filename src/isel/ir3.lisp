@@ -84,7 +84,7 @@
     (if (eq kind :u32) `(wrap 32 ,x) x))
 
   (define-isel-host :ir3-scalar
-    :tiles ir3-tiles :leaf-p ir3-leaf-p :cost ir3-tile-cost :operand ir3-operand-value :partial t :expand t
+    :tiles ir3-tiles :leaf-p ir3-leaf-p :cost ir3-tile-cost :operand ir3-operand-value :fenv (:denorm :flush :nan :preserve) :partial t :expand t
     :floats t :flush-meaning ir3-flush-meaning
     ;; binary16 through a half register by cat1's cov (AD-HALF); fdiv via rcp*a (AD-FDIV); fpow via log2/mul/exp2
     ;; (AD-FPOW); fsub via add.f with (neg) on src2; f2i/f2u/i2f/u2f via native cat1 cov; clz via clz.b + min.u

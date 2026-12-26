@@ -46,3 +46,12 @@
                    vr4300-tlb-write vr4300-tlb-probe vr4300-cache-op)
   :features (:translate :fpu64 :caches :rel-npc :slot-bd :pc64))
 (defisa vr4300 :width 32 :endian :big :state mips :doc "MIPS, the model vr4300")
+
+;; Block-carried COP1 mode from Status (COP0 12): bit 0 = FR (bit 26), bit 1 = CU1 (bit 29).
+;; MTC0/DMTC0 (vr4300-cop0-write), ERET and exceptions end blocks, so Status.CU1/FR stay
+;; constant across every block.
+(defpredicate vr4300
+  :carried (:name vrmode :width 2
+            :fields ((cop0 12 26 1 0) (cop0 12 29 1 1))
+            :cases ((0 ((= vrmode 0))) (1 ((= vrmode 1)))
+                    (2 ((= vrmode 2))) (3 ((= vrmode 3))))))

@@ -455,7 +455,7 @@
      the meaning, of each other spelling the table gives (each proved equal to the meaning first, under the
      meaning's definedness), and the cheapest single tile -> (values cost plan :proved), or nil"
     (let* ((params (second lam)) (fields (mapcar (lambda (p k) (cons p (op-kind-width k))) params okinds))
-           (best nil) (best-plan nil))
+           (*prove-host-ieee-nan* (fp-host-ieee-nan-p host)) (best nil) (best-plan nil))
       (multiple-value-bind (def assume) (grv-strip-all-undef (third lam))
         (flet ((try (c plan) (when (and plan (or (null best) (< c best))) (setq best c best-plan plan))))
           (multiple-value-bind (c plan status) (op-match-on lam rkind okinds host)
@@ -609,7 +609,7 @@
     "((pattern cost plan) ...): the two-node patterns one form of HOST computes for less than their kinds'
      plans together, each proved"
     (let* ((tiles (funcall (host-entry host :tiles))) (cost (host-entry host :cost))
-           (bool-mask (getf host :bool-mask)) (out nil)
+           (bool-mask (getf host :bool-mask)) (out nil) (*prove-host-ieee-nan* (fp-host-ieee-nan-p host))
            ;; each pattern's search is independent: one pattern an item of the workers (ctil --workers,
            ;; docs/ctil.md); the results kept in the patterns' order
            (found (worker-map (lambda (p) (grv-host-fusion p kind-plans tiles cost bool-mask)) (grv-fuse-patterns)
@@ -646,7 +646,7 @@
 
   (defun grv-host-plans-key (name host macro floats)
     (list :v2 name macro floats *grv-float-model* (grv-kind-list) (grv-expansion-kinds)
-          (loop for k in '(:partial :wide64 :expand :bool-mask :own :flush-meaning :spellings :trees) collect (getf host k))
+          (loop for k in '(:partial :wide64 :expand :bool-mask :own :flush-meaning :spellings :trees :fenv) collect (getf host k))
           (loop for tl in (funcall (host-entry host :tiles))
                 collect (cons (funcall (host-entry host :cost) (getf tl :op) (getf tl :rkind)) tl))))
 
