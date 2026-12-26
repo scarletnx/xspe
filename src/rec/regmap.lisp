@@ -64,7 +64,7 @@
             :own ("R0" "R3" "R11" "R12") :big-endian t
             :vector-file (:package "ISA.PPC" :state "PPU" :file "VR" :prefix "V" :alias :pool))
       (:spu :name "SPU" :word-bits 32 :cmake-host :spu :isel-host :spu :layer "spurun.lisp" :membase nil :bulk-mem nil :lcode-chain nil
-            :min-scratch 6 :own ("R0" "R124" "R125" "R126") :big-endian t :one-file 32))
+            :min-scratch 6 :own ("R0" "R124" "R125" "R126") :big-endian t :one-file 42))
     "the recompiler's host layers' own facts, by host key")
 
   (defparameter *regmap-scratch-want* 8

@@ -22,7 +22,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (import (mapcar (lambda (n) (intern n :spulink))
-                  '("+LINE+" "SPU-WHILE-OVER" "*SPU-AWAY*" "*SPU-SEQ*" "*SPU-RUNS*" "*SPU-RAN*" "*SPU-NO-RUN*" "*SPU-WHILES*" "*SPU-WHILE-RAN*" "*SPU-CHECKED*" "*SPU-BAD*"))))
+                  '("+LINE+" "SPU-WHILE-OVER" "*SPU-AWAY*" "*SPU-SEQ*" "*SPU-RUNS*" "*SPU-RAN*" "*SPU-NO-RUN*" "*SPU-WHILES*" "*SPU-WHILE-RAN*" "*SPU-CHECKED*" "*SPU-BAD*" "*SPU-OWN-KEPT*" "*SPU-OWN-OTHERS*"))))
 (run:define-unit-options rsp)
 (defun run:machine-frames () *frames*)
 
@@ -183,6 +183,79 @@
       (break 0 0))
     0))
 
+(defparameter *link-step2-vu*
+  ;; Step 2A: vrcp, vrcpl, vrsq, vrsql (single & double precision, edge values 0/-1/1/-32768/32767, vd==vt, varied e/de),
+  ;; plus ltv, stv, vrndp, vrndn — all SPU-native (0 :kept PPU exits)
+  (isa.mips::mips-assemble :rsp
+    '((ori 3 0 #x100)
+      (lqv 1 0 0 3)      ; edge inputs: 0, -1, 1, -32768, 32767, -2, 2, 0x4000
+      (lqv 2 0 1 3)      ; high halves for double-precision: 0, -1, 0, -1, 0, 0x7FFF, 0x8000, 0x1234
+      ;; single-precision vrcp across all 8 edge inputs (varied e & de, including vd == vt)
+      (vrcp 4 0 1 8) (vrcp 4 1 1 9) (vrcp 4 2 1 10) (vrcp 4 3 1 11)
+      (vrcp 4 4 1 12) (vrcp 4 5 1 13) (vrcp 4 6 1 14) (vrcp 4 7 1 15)
+      (vrcph 5 0 2 8) (vrcpl 5 1 1 9) (vrcph 5 2 2 10) (vrcpl 5 3 1 11)
+      (vrcph 5 4 2 12) (vrcpl 5 5 1 13) (vrcph 5 6 2 14) (vrcpl 5 7 1 15)
+      ;; vrcpl with dph=0 (single-precision mode) and vd==vt
+      (vrcpl 6 3 1 0) (vrcpl 6 4 6 3)
+      ;; vrsq across edge inputs + double-precision vrsqh/vrsql + single-precision vrsql
+      (vrsq 7 0 1 8) (vrsq 7 1 1 9) (vrsq 7 2 1 10) (vrsq 7 3 1 11)
+      (vrsq 7 4 1 12) (vrsq 7 5 1 13) (vrsq 7 6 1 14) (vrsq 7 7 1 15)
+      (vrsqh 8 0 2 8) (vrsql 8 1 1 9) (vrsqh 8 2 2 10) (vrsql 8 3 1 11)
+      (vrsqh 8 4 2 12) (vrsql 8 5 1 13) (vrsqh 8 6 2 14) (vrsql 8 7 1 15)
+      (vrsql 9 5 1 2) (vrsql 9 5 9 5)
+      ;; vrndp / vrndn (both vector and scalar elements, using live accumulator)
+      (vmudh 10 1 2 0) (vrndp 11 0 1 0) (vrndn 12 1 2 8) (vrndp 13 1 4 4) (vrndn 14 0 7 15)
+      ;; ltv / stv (aligned, non-zero e, and near DMEM wrap #xFF0)
+      (ori 4 0 #x200) (ori 5 0 #xFF0)
+      (ltv 16 0 0 3) (ltv 16 6 0 4) (ltv 24 10 0 5)
+      (stv 16 0 0 4) (stv 16 4 1 4) (stv 24 8 0 5)
+      (sqv 4 0 2 4) (sqv 5 0 3 4) (sqv 6 0 4 4) (sqv 7 0 5 4)
+      (sqv 8 0 6 4) (sqv 9 0 7 4) (sqv 11 0 8 4) (sqv 12 0 9 4)
+      (sqv 13 0 10 4) (sqv 14 0 11 4)
+      (break 0 0))
+    0))
+
+(defparameter *link-step2-cop0*
+  ;; Step 2B: SP_SEMAPHORE (rd=7), RO mtc0 (rd=5,6,10,12..15), DPC_START (rd=8),
+  ;; and signal-only + guard-tripping SP_STATUS (rd=4)
+  (isa.mips::mips-assemble :rsp
+    '(;; SP_SEMAPHORE acquire (0->1), contended (1->1), release (->0), acquire to $0 (still latches 1!), verify, release with non-zero reg
+      (ori 5 0 #x1234)
+      (mfc0 1 7) (mfc0 2 7) (mtc0 0 7) (mfc0 0 7) (mfc0 3 7) (mtc0 5 7) (mfc0 4 7)
+      ;; RO mtc0: no-op on SPU, must not mutate registers
+      (mtc0 5 5) (mtc0 5 6) (mtc0 5 10) (mtc0 5 12) (mtc0 5 13) (mtc0 5 14) (mtc0 5 15)
+      ;; DPC_START: first write updates DPC_START (masked #x00FFFFF8) & sets DPC_STATUS.start-valid (bit 10);
+      ;; second write while start-valid=1 leaves DPC_START unchanged
+      (lui 6 #xF123) (ori 6 6 #x456F)
+      (mtc0 6 8) (mfc0 7 8) (mfc0 8 11)
+      (lui 9 #x00AB) (ori 9 9 #xCDE8)
+      (mtc0 9 8) (mfc0 10 8)
+      ;; Signal-only SP_STATUS: set-sig0 + set-intr-on-break (#x0500), simultaneous clr+set sig0 (:keep cancel, #x0600),
+      ;; set-sig7 (#x01000000), clr-intr-on-break (#x0080) — all have (logand v #x1F) == 0
+      (ori 11 0 #x0500) (mtc0 11 4) (mfc0 12 4)
+      (ori 11 0 #x0600) (mtc0 11 4) (mfc0 13 4)
+      (lui 11 #x0100) (mtc0 11 4) (mfc0 14 4)
+      (ori 11 0 #x0080) (mtc0 11 4) (mfc0 15 4)
+      ;; Save observed values before guard-tripping writes
+      (sw 1 #x300 0) (sw 2 #x304 0) (sw 3 #x308 0) (sw 4 #x30C 0)
+      (sw 7 #x310 0) (sw 8 #x314 0) (sw 10 #x318 0)
+      (sw 12 #x31C 0) (sw 13 #x320 0) (sw 14 #x324 0) (sw 15 #x328 0)
+      ;; Guard-tripping SP_STATUS: clr-intr (bit 3 = #x0008 -> exits cleanly to PPU, then continues)
+      (ori 11 0 #x0008) (mtc0 11 4) (mfc0 16 4) (sw 16 #x32C 0)
+      ;; Guard-tripping SP_STATUS: set-halt (bit 1 = #x0002 -> exits to PPU and halts; next insn must NOT run)
+      (ori 11 0 #x0002) (mtc0 11 4)
+      (ori 17 0 #xBEEF) (sw 17 #x330 0)
+      (break 0 0))
+    0))
+
+(defun link-seed-step2-vu ()
+  (let ((edges '(#x0000 #xFFFF #x0001 #x8000 #x7FFF #xFFFE #x0002 #x4000
+                 #x0000 #xFFFF #x0000 #xFFFF #x0000 #x7FFF #x8000 #x1234)))
+    (loop for v in edges for i from 0 do (mem-write 16 (+ +dmem+ #x100 (* 2 i)) v))))
+
+(defun link-look-cop0 ()
+  (list (link-look) *sp-semaphore* *dpc-start* *dpc-status* *sp-status*))
+
 (defun link-digest (v) (let ((h 7)) (dotimes (i (length v) h) (setq h (ldb (byte 60 0) (+ (* h 1000003) (aref v i)))))))
 (defun link-look ()
   "what anybody may see of the RSP between two of its runs"
@@ -206,7 +279,7 @@
   (when *link-spu*
     (isa.spu::spu-run *link-spu* 2000)
     (format t "the thread ended with ~X~%" (isa.spu::spu-stop-code *link-spu*)))
-  (setq *spu-no-run* 0 *spu-whiles* 0 *spu-while-ran* 0 *spu-checked* 0 *spu-bad* 0 *link-spu* nil *link-asleep* nil *link-last* nil *n64-stop* 0 *rsp-runner* 0 *spu-seq* 0 *spu-ran* 0 *spu-runs* 0))
+  (setq *spu-no-run* 0 *spu-whiles* 0 *spu-while-ran* 0 *spu-checked* 0 *spu-bad* 0 *spu-own-kept* 0 *spu-own-others* 0 *link-spu* nil *link-asleep* nil *link-last* nil *n64-stop* 0 *rsp-runner* 0 *spu-seq* 0 *spu-ran* 0 *spu-runs* 0))
 
 (setq *fmt-verbose* 0)                                ; what a user sees without asking for more
 (let ((waits (link-wait-run)) (works (progn (link-program *link-work*) (link-run))) (steps (progn (link-start) (link-run))) (*print-pretty* nil))
@@ -257,6 +330,32 @@
     (unless (and (= *spu-bad* 0) (equal ref (link-look)))
       (error "deferred unit-home compared failed: bad=~D" *spu-bad*))
     (format t "deferred unit-home compared: ~D diffs~%" *spu-bad*)
+    (link-close))
+  ;; Step 2A: vrcp/vrcpl/vrsq/vrsql + ltv/stv + vrndp/vrndn all run natively on SPU (0 :kept exits, 0 diffs)
+  (let ((ref (progn (link-program *link-step2-vu*) (link-seed-step2-vu) (rsp-run-cycles 500) (link-look))))
+    (link-program *link-step2-vu*) (link-seed-step2-vu)
+    (rsp-unit-open 5)
+    (rsp-run-cycles 500)
+    (let ((got (link-look)))
+      (unless (and (equal ref got) (= *spu-ran* 62) (= *spu-own-kept* 0) (= *spu-no-run* 0) (= *spu-bad* 0))
+        (error "step2 vu/tables failed: ran=~D kept=~D no-run=~D bad=~D" *spu-ran* *spu-own-kept* *spu-no-run* *spu-bad*))
+      (format t "step2 vu/tables compared: ~D/~D insns on SPU, kept-exits=~D, diffs=~D~%"
+              *spu-ran* *rsp-insns* *spu-own-kept* *spu-bad*))
+    (link-close))
+  ;; Step 2B: SP_SEMAPHORE, RO mtc0, DPC_START, and signal-only + guard-tripping SP_STATUS (0 diffs)
+  (let ((ref (progn (link-program *link-step2-cop0*) (rsp-run-cycles 500) (link-look-cop0))))
+    (link-program *link-step2-cop0*)
+    (rsp-unit-open 5)
+    (rsp-run-cycles 500)
+    (let ((got (link-look-cop0)))
+      (unless (and (equal ref got) (= *spu-bad* 0))
+        (error "step2 cop0 mismatch: bad=~D got=~S ref=~S" *spu-bad* got ref))
+      ;; In HLE (guarded SP_STATUS active), only the 2 guard-tripping SP_STATUS writes + break exit to PPU
+      (when (getf rec-spu::*spu-unit-reg-ops* :guarded-cs)
+        (unless (<= *spu-own-others* 3)
+          (error "step2 cop0 expected <=3 PPU exits in HLE, got ~D" *spu-own-others*)))
+      (format t "step2 cop0 compared: diffs=~D, halted=~A, sem=~D, dpc-start=~X~%"
+              *spu-bad* (/= (logand *sp-status* sp-halt) 0) *sp-semaphore* *dpc-start*))
     (link-close))
   (link-start)
   (format t "open with a comparison: ~D~%" (rsp-unit-open 5))

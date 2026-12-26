@@ -1,14 +1,14 @@
-4 instructions: 864 bytes, digest 5746183EBEE00EFF
-4 instructions: 480 bytes, digest 33297B828C8E4B2F
-4 instructions: 432 bytes, digest 8D4F229471E73F38
-4 instructions: 448 bytes, digest 93C15F1BD75C5EDE
-16 instructions: 1040 bytes, digest AD84C26E3556C08A
-16 instructions: 2208 bytes, digest AB290008017DA2BF
-16 instructions: 2192 bytes, digest 87AF35D53E970EF6
-16 instructions: 3120 bytes, digest B23D0859325D64FD
-48 instructions: 5744 bytes, digest 9F36059EAB0FB909
-48 instructions: 7104 bytes, digest 6174F75F792132CF
-48 instructions: 5152 bytes, digest F67F5F7599F9036B
-48 instructions: 6448 bytes, digest 38F8397C7ED02B94
-10 instructions: 416 bytes, digest B45D8D8C08F263A8
-633 instructions in 364 blocks: 149952 bytes, digest 6C724F20687AD18E; other words behind the block change 0 of them
+4 instructions: 944 bytes, digest 5757789133406D8A
+4 instructions: 432 bytes, digest 47EA384DBE5CF949
+4 instructions: 1168 bytes, digest F189C4C686A12130
+4 instructions: 1280 bytes, digest DF3D575BD322389D
+16 instructions: 4432 bytes, digest 597235C75E39AACE
+16 instructions: 5136 bytes, digest D10A8D780124FBE5
+16 instructions: 2032 bytes, digest 5D0AA9F4EC294190
+16 instructions: 3664 bytes, digest 8CBE5F75C50B6FFA
+48 instructions: 8160 bytes, digest 0A9F02D9EA3D2619
+48 instructions: 10400 bytes, digest 9190BF3978C8ED42
+48 instructions: 8144 bytes, digest 5B2C6D8E63EDC3AA
+48 instructions: 10192 bytes, digest 25F50D7F00993AA2
+10 instructions: 416 bytes, digest 690C32688DDC508E
+657 instructions in 388 blocks: 196288 bytes, digest BF67E98DE4D515E8; other words behind the block change 0 of them

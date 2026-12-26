@@ -43,6 +43,7 @@
   (defconstant +spu-unit-code-words+ (floor +spu-unit-code-bytes+ 4))
   (defconstant +spu-unit-code-mask+ (- +spu-unit-code-bytes+ 4))
   (defparameter *spu-unit-registers* (unit-words (spu-unit-name)) "((function (number [mask]) ...) ...): UNIT-WORDS")
+  (defparameter *spu-unit-reg-ops* (unit-register-ops (spu-unit-name)) "declarative special register ops: UNIT-REGISTER-OPS")
 
   (defun spu-unit-model-p (form) "a form over the models of the unit's ISA, T or none" (or (null form) (let ((core::*isa-context* *spu-guest*)) (core::static-value form nil))))
   (defun spu-unit-misfit ()
@@ -109,7 +110,14 @@
   (defconstant +spu-unit-spill+ (* 16 (ceiling (loop for (nil at bytes n) in *spu-unit-slots* maximize (+ at (* bytes (or n 1)))) 16)))
   (defconstant +spu-unit-registers+ (+ +spu-unit-spill+ (* 16 (rec-gen-spill-slots))))
   (defun spu-unit-registers-end ()
-    (+ +spu-unit-registers+ (* 4 (+ 1 (reduce #'max (mapcan (lambda (f) (mapcar #'first (rest f))) (unit-words (spu-unit-name))) :initial-value -1)))))
+    (let ((ops *spu-unit-reg-ops*))
+      (+ +spu-unit-registers+
+         (* 4 (+ 1 (reduce #'max
+                           (append (mapcan (lambda (f) (mapcar #'first (rest f))) (unit-words (spu-unit-name)))
+                                   (mapcar #'first (getf ops :latch))
+                                   (mapcan (lambda (c) (list (first c) (fourth c))) (getf ops :cond-store))
+                                   (mapcar #'first (getf ops :guarded-cs)))
+                           :initial-value -1))))))
 
   (defun spu-unit-reached ()
     "((from . to) ...): what of the state's page the instructions read or write, the registers' words, and the caller's line"
@@ -160,6 +168,9 @@
   (let ((out nil))
     (dolist (r (spu-unit-pair isa))
       (let ((vs (and (not (eq (second r) :refused)) (remove-if-not #'consp (rest r)))) (isel::*prove-isa* isa))
+        (when (and vs (not (some #'variant-fits-p vs)))
+          (let ((split (variants-static-split vs)))
+            (when (some #'variant-fits-p split) (setq vs split))))
         (when (and (or (some #'third vs) (null (isel::guest-writes (find-insn isa (first r)) nil))) (some #'variant-fits-p vs)
                    (notany (lambda (v) (some (lambda (w) (member (car (car w)) '(:branch :jump-reg))) (third v))) vs))
           (push (first r) *spu-unit-plain*)
@@ -195,7 +206,7 @@
             (defun spu-unit-branch-target (insn) (declare (type u32 insn)) (cond ,@targets (t 0)))
             (defun spu-unit-links-p (insn) (declare (type u32 insn)) (or ,@links nil)))))
 (define-spu-unit-branches)
-(defmacro define-spu-unit-steps () `(define-rec-spu-steps spu-unit ,*spu-guest*))
+(defmacro define-spu-unit-steps () `(define-rec-spu-steps spu-unit ,*spu-guest* ,*spu-unit-reg-ops*))
 (define-spu-unit-steps)
 
 ;;; ---- who runs them ----------------------------------------------------------------------------------------------
@@ -231,42 +242,151 @@
 
 ;;; ---- the instructions that reach devices, and blocks ---------------------------------------------------------------
 
-;; the caller fills the words of *SPU-UNIT-REGISTERS* before a run, and takes those that are written back after it, of which a write
-;; keeps the bits of MASK. Every other access does something, or changes by itself as a clock, and is the caller's
+;; the caller fills the words of *SPU-UNIT-REGISTERS* and *SPU-UNIT-REG-OPS* before a run, and takes those that are written
+;; back after it. Plain words, write no-ops, atomic latches, and conditional stores run inside blocks; guarded clear-set writes
+;; end a block and fall through when the guard holds or exit cleanly to the caller otherwise. All arithmetic/select/bit-pair
+;; sequences for conditional stores and guarded clear-set writes are derived through the SPU solver (*SPU-UNIT-REG-FORMS*).
 (defmacro define-spu-unit-registers (&aux (isa *spu-guest*))
-  "the emitters of ISA's instructions that call a function of *SPU-UNIT-REGISTERS*, for its numbers alone"
-  (let ((defs nil))
-    (dolist (i (isa-insn-list isa))
-      (let ((writes (isel::guest-writes i (isel::guest-assumptions i))))
-        (loop for (f . numbers) in *spu-unit-registers*
-              do (let ((call (cdr (assoc (list :effect f) writes :test #'equal))) (to (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :reg))) writes)) (fn (intern (format nil "SPU-UNIT/~A" (symbol-name (insn-name i))) :rec)))
-                   (when call
-                     (push (insn-name i) *spu-unit-plain*)
-                     (push `(defun ,fn (insn emit)
-                              (declare (type u32 insn))
-                              (let ,(loop for (field pos width) in (insn-fields i) collect `(,field (ldb (byte ,width ,pos) insn)))
-                                (declare (ignorable ,@(mapcar #'first (insn-fields i))))
-                                (let ((n ,(second call)) (g ,(if to (second (car to)) (second (spu-subform :reg (third call))))))
-                                  (declare (type u32 n g))
-                                  (cond ((not (logbitp n ,(loop for (k) in numbers sum (ash 1 k)))) nil)
-                                        (emit
-                                         (rec-begin-insn)
-                                         ,(if to
-                                              `(when (/= g 0)
-                                                 (let ((r (rec-gpr-want g)))
-                                                   (declare (type u8 r))
-                                                   (when (= r +no-reg+) (setq r (rec-temp)))
-                                                   (rec-spu-ctx 4 1 r (+ +spu-unit-registers+ (* 4 n)))
-                                                   (rec-gpr-out g r)))
-                                              `(let ((r (rec-temp)))
-                                                 (declare (type u8 r))
-                                                 (rec-mov-imm r (case n ,@(loop for (k mask) in numbers collect (list k mask)) (t 0)))
-                                                 (rec-spu (spuw and :rt r :ra r :rb (rec-gpr-in g)))
-                                                 (rec-spu-ctx 4 0 r (+ +spu-unit-registers+ (* 4 n)))))
-                                         t)
-                                        (t (rec-need-temps 2) (rec-count g) t)))))
-                           defs))))))
-    `(progn ,@(reverse defs))))
+  "the emitters of ISA's instructions that call a function of *SPU-UNIT-REGISTERS*, for its numbers and *SPU-UNIT-REG-OPS* alone"
+  (let* ((ops *spu-unit-reg-ops*)
+         (rforms *spu-unit-reg-forms*)
+         (noops (getf ops :noop))
+         (latches (getf ops :latch))
+         (conds (remove-if-not (lambda (c) (assoc (cons :cond-store (first c)) rforms :test #'equal))
+                               (getf ops :cond-store)))
+         (guarded (remove-if-not (lambda (g)
+                                   (and (assoc (cons :guarded-cs (first g)) rforms :test #'equal)
+                                        (or (= (third g) 0) (assoc (cons :guarded-test (first g)) rforms :test #'equal))))
+                                 (getf ops :guarded-cs)))
+         (defs nil)
+         (gclauses nil))
+    (flet ((rform (kind n) (or (cdr (assoc (cons kind n) rforms :test #'equal)) (error "no solver form for ~S ~D" kind n))))
+      (dolist (i (isa-insn-list isa))
+        (let ((writes (isel::guest-writes i (isel::guest-assumptions i))))
+          (loop for (f . numbers) in *spu-unit-registers*
+                do (let ((call (cdr (assoc (list :effect f) writes :test #'equal)))
+                         (to (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :reg))) writes))
+                         (fn (intern (format nil "SPU-UNIT/~A" (symbol-name (insn-name i))) :rec)))
+                     (when call
+                       (push (insn-name i) *spu-unit-plain*)
+                       (let* ((plain-mask (loop for (k) in numbers sum (ash 1 k)))
+                              (latch-mask (loop for l in latches sum (ash 1 (first l))))
+                              (noop-mask (if to 0 (loop for k in noops sum (ash 1 k))))
+                              (cond-mask (if to 0 (loop for c in conds sum (ash 1 (first c)))))
+                              (all-mask (logior plain-mask latch-mask noop-mask cond-mask))
+                              (cond-vneed (if (and (not to) conds)
+                                              (loop for c in conds maximize (second (rform :cond-store (first c))))
+                                              0)))
+                         (push `(defun ,fn (insn emit)
+                                  (declare (type u32 insn))
+                                  (let ,(loop for (field pos width) in (insn-fields i) collect `(,field (ldb (byte ,width ,pos) insn)))
+                                    (declare (ignorable ,@(mapcar #'first (insn-fields i))))
+                                    (let ((n ,(second call)) (g ,(if to (second (car to)) (second (spu-subform :reg (third call))))))
+                                      (declare (type u32 n g))
+                                      (cond ((not (logbitp n ,all-mask)) nil)
+                                            (emit
+                                             (rec-begin-insn)
+                                             ,(if to
+                                                  `(cond
+                                                     ,@(when latches
+                                                         `(((logbitp n ,latch-mask)
+                                                            (let ((r (if (/= g 0) (rec-gpr-want g) +no-reg+)) (r2 (rec-temp)))
+                                                              (declare (type u8 r r2))
+                                                              (when (and (/= g 0) (= r +no-reg+)) (setq r (rec-temp)))
+                                                              (when (/= g 0) (rec-spu-ctx 4 1 r (+ +spu-unit-registers+ (* 4 n))))
+                                                              (rec-mov-imm r2 (case n ,@(loop for (k nil rval) in latches collect (list k rval)) (t 0)))
+                                                              (rec-spu-ctx 4 0 r2 (+ +spu-unit-registers+ (* 4 n)))
+                                                              (when (/= g 0) (rec-gpr-out g r))))))
+                                                     (t (when (/= g 0)
+                                                          (let ((r (rec-gpr-want g)))
+                                                            (declare (type u8 r))
+                                                            (when (= r +no-reg+) (setq r (rec-temp)))
+                                                            (rec-spu-ctx 4 1 r (+ +spu-unit-registers+ (* 4 n)))
+                                                            (rec-gpr-out g r)))))
+                                                  `(cond
+                                                     ,@(when noops `(((logbitp n ,noop-mask) nil)))
+                                                     ,@(when latches
+                                                         `(((logbitp n ,latch-mask)
+                                                            (let ((r (rec-temp)))
+                                                              (declare (type u8 r))
+                                                              (rec-mov-imm r (case n ,@(loop for (k nil nil wval) in latches collect (list k wval)) (t 0)))
+                                                              (rec-spu-ctx 4 0 r (+ +spu-unit-registers+ (* 4 n)))))))
+                                                     ,@(when conds
+                                                         `(((logbitp n ,cond-mask)
+                                                            (case n
+                                                              ,@(loop for (n1 nil nil n2) in conds
+                                                                      for form-idx = (first (rform :cond-store n1))
+                                                                      collect `(,n1
+                                                                                (rec-vec-begin)
+                                                                                (let ((r-st (rec-vtemp)) (r-old (rec-vtemp)))
+                                                                                  (declare (type u8 r-st r-old))
+                                                                                  (rec-spu-ctx 4 1 r-st (+ +spu-unit-registers+ ,(* 4 n2)))
+                                                                                  (rec-spu-ctx 4 1 r-old (+ +spu-unit-registers+ ,(* 4 n1)))
+                                                                                  (setf (aref *rec-spu-reg* ,(+ +spu-steps-in+ 0)) r-st
+                                                                                        (aref *rec-spu-reg* ,(+ +spu-steps-in+ 1)) r-old
+                                                                                        (aref *rec-spu-reg* ,(+ +spu-steps-in+ 2)) (rec-gpr-in g))
+                                                                                  (rec-spu-steps ,form-idx)
+                                                                                  (rec-spu-ctx 4 0 (rec-spu-steps-out ,form-idx 1) (+ +spu-unit-registers+ ,(* 4 n1)))
+                                                                                  (rec-spu-ctx 4 0 (rec-spu-steps-out ,form-idx 0) (+ +spu-unit-registers+ ,(* 4 n2))))))))))
+                                                     (t (let ((r (rec-temp)))
+                                                          (declare (type u8 r))
+                                                          (rec-mov-imm r (case n ,@(loop for (k mask) in numbers collect (list k mask)) (t 0)))
+                                                          (rec-spu (spuw and :rt r :ra r :rb (rec-gpr-in g)))
+                                                          (rec-spu-ctx 4 0 r (+ +spu-unit-registers+ (* 4 n)))))))
+                                             t)
+                                            (t (rec-need-temps 2)
+                                               ,@(when (> cond-vneed 0) `((when (logbitp n ,cond-mask) (rec-need-vtemps ,cond-vneed))))
+                                               (rec-count g) t)))))
+                               defs)
+                         (when (and (not to) guarded)
+                           (let ((gmask (loop for g in guarded sum (ash 1 (first g))))
+                                 (gvneed (loop for g in guarded
+                                               maximize (max (second (rform :guarded-cs (first g)))
+                                                             (if (/= (third g) 0) (second (rform :guarded-test (first g))) 0)))))
+                             (push `((= (logand insn ,(insn-mask i)) ,(insn-match i))
+                                     (let ,(loop for (field pos width) in (insn-fields i) collect `(,field (ldb (byte ,width ,pos) insn)))
+                                       (declare (ignorable ,@(mapcar #'first (insn-fields i))))
+                                       (let ((n ,(second call)) (g ,(second (spu-subform :reg (third call)))))
+                                         (declare (type u32 n g))
+                                         (cond ((not (logbitp n ,gmask)) nil)
+                                               (emit
+                                                (case n
+                                                  ,@(loop for (rn nil exit-mask) in guarded
+                                                          for upd-idx = (first (rform :guarded-cs rn))
+                                                          for test-idx = (when (/= exit-mask 0) (first (rform :guarded-test rn)))
+                                                          collect `(,rn
+                                                                    (let ((rv (aref *rec-scratch* 0)))
+                                                                      (declare (type u8 rv))
+                                                                      (if (= g 0)
+                                                                          (rec-mov-imm rv 0)
+                                                                          (rec-load-gpr rv g))
+                                                                      ,@(when test-idx
+                                                                          `((rec-vec-begin)
+                                                                            (setf (aref *rec-spu-reg* ,(+ +spu-steps-in+ 0)) rv)
+                                                                            (rec-spu-steps ,test-idx)
+                                                                            (let ((rtest (rec-spu-steps-out ,test-idx 1)) (skip *rec-pos*))
+                                                                              (declare (type u8 rtest) (type u32 skip))
+                                                                              (rec-spu (spuw brz :rt rtest :i16 0))
+                                                                              (rec-spu (spuw ai :rt +spu-unit-left+ :ra +spu-unit-left+ :i10 1))
+                                                                              (spu-unit-leave-at at +spu-stop-caller+)
+                                                                              (rec-pool-patch skip *rec-pos* 0))))
+                                                                      (rec-vec-begin)
+                                                                      (let ((rold (rec-vtemp)))
+                                                                        (declare (type u8 rold))
+                                                                        (rec-spu-ctx 4 1 rold (+ +spu-unit-registers+ ,(* 4 rn)))
+                                                                        (setf (aref *rec-spu-reg* ,(+ +spu-steps-in+ 0)) rv
+                                                                              (aref *rec-spu-reg* ,(+ +spu-steps-in+ 1)) rold)
+                                                                        (rec-spu-steps ,upd-idx)
+                                                                        (rec-spu-ctx 4 0 (rec-spu-steps-out ,upd-idx 1) (+ +spu-unit-registers+ ,(* 4 rn))))))))
+                                                t)
+                                               (t (rec-need-vtemps ,gvneed) t)))))
+                                   gclauses)))))))))
+      `(progn
+         ,@(reverse defs)
+         (defun spu-unit-guarded (insn emit at)
+           "a block-ending guarded register write at AT: nil when INSN is none; with EMIT appends the guard and update"
+           (declare (type u32 insn at) (ignorable insn emit at))
+           (cond ,@(reverse gclauses) (t nil)))))))
 (define-spu-unit-registers)
 
 (defmacro define-spu-unit-native (&aux (isa *spu-guest*))
@@ -587,12 +707,12 @@
 ;;; ---- a piece
 
 (defun spu-unit-at (pc)
-  "what is at PC: 0 one for the caller, 1 an instruction, else a branch with a slot that can be written: SPU-UNIT-BRANCH-KIND's + 1"
+  "what is at PC: 0 one for the caller, 1 an instruction, 5 a guarded block-ending instruction, else a branch with a slot that can be written: SPU-UNIT-BRANCH-KIND's + 1"
   (declare (type u32 pc))
   (let* ((w (spu-unit-word pc)) (kind 0))
     (declare (type u32 w kind))
     (setq *rec-insn-pc* (code-pc pc) kind (spu-unit-branch-kind w))
-    (cond ((= kind 0) (if (spu-unit-native w nil) 1 0))
+    (cond ((= kind 0) (cond ((spu-unit-native w nil) 1) ((spu-unit-guarded w nil 0) 5) (t 0)))
           ((not (spu-unit-branch w nil)) 0)
           (t (let ((slot (spu-unit-word (+ pc 4))))
                (declare (type u32 slot))
@@ -620,6 +740,9 @@
                   (when (= u 0)
                     ;; the caller's: it comes back behind it
                     (when (spu-unit-goes-on-p (spu-unit-word at)) (spu-unit-leads (+ at 4)))
+                    (return))
+                  (when (= u 5)
+                    (spu-unit-leads (+ at 4))
                     (return))
                   (when (> u 1)
                     (let ((w (spu-unit-word at)))
@@ -659,7 +782,8 @@
       (setq n (+ n 1) at (code-pc (+ at 4)))
       (when (or (spu-unit-begins-p at) (>= n (- +spu-unit-most+ 2))) (return)))
     (setq plain n)
-    (when (> unit 1) (setq n (+ n 2)))
+    (cond ((= unit 5) (setq n (+ n 1)))
+          ((> unit 1) (setq n (+ n 2))))
     ;; caller-only leader: do not install a 0-insn exit stub in the dispatch table so spu-has-p
     ;; skips it on the PPU without submitting a wasted SPU job (branches reaching it exit in spu-unit-tie)
     (when (= n 0) (return-from spu-unit-block 1))
@@ -674,7 +798,7 @@
       (dotimes (i plain)
         (setq *rec-insn-pc* (code-pc (+ pc (* 4 i))) *rec-insn-index* i)
         (spu-unit-native (spu-unit-word *rec-insn-pc*) t))
-      (when (> unit 1)
+      (when (and (> unit 1) (< unit 5))
         (setq *rec-insn-pc* at *rec-insn-index* plain)
         (spu-unit-branch (spu-unit-word at) t)
         (setq kept (aref *rec-kept* 0) *rec-insn-pc* (code-pc (+ at 4)) *rec-insn-index* (+ plain 1))
@@ -688,6 +812,9 @@
       (3 (setq *rec-insn-pc* at)
          (spu-unit-go (logior (ash kept 16) (spu-unit-branch-target (spu-unit-word at))))
          (spu-unit-go (code-pc (+ at 8))))
+      (5 (setq *rec-insn-pc* at)
+         (spu-unit-guarded (spu-unit-word at) t at)
+         (spu-unit-go (code-pc (+ at 4))))
       (t (rec-mov +spu-unit-pc+ kept)
          (rec-spu (spuw br :i16 (spu-unit-to *spu-unit-dispatch*)))))
     (when (> n 0)

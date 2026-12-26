@@ -3,22 +3,36 @@
 
 (in-package :rec)
 
-;; the RSP's COP0 as the machine has it where a write only keeps bits (the ISA's own keeps all: rsp.lisp, for its tests)
+;; the RSP's COP0 as the machine has it where a write only keeps bits, latches, stores conditionally, or is a :ro no-op
+(defun isa.mips:rsp-cop0-read (n)
+  (declare (type (unsigned-byte 4) n))
+  (let* ((v (aref isa.mips::*rsp-cop0* n))
+         (latch (assoc n (getf *spu-unit-reg-ops* :latch))))
+    (when latch (setf (aref isa.mips::*rsp-cop0* n) (third latch)))
+    v))
 (defun isa.mips:rsp-cop0-write (n v)
   (declare (type (unsigned-byte 4) n) (type (unsigned-byte 32) v))
-  (setf (aref isa.mips::*rsp-cop0* n) (logand v (or (second (assoc n (rest (assoc 'isa.mips:rsp-cop0-write *spu-unit-registers*)))) #xFFFFFFFF)))
+  (let ((latch (assoc n (getf *spu-unit-reg-ops* :latch)))
+        (cs (assoc n (getf *spu-unit-reg-ops* :cond-store))))
+    (cond ((member n (getf *spu-unit-reg-ops* :noop)) nil)
+          (latch (setf (aref isa.mips::*rsp-cop0* n) (fourth latch)))
+          (cs (let ((freg (fourth cs)) (bit (sixth cs)))
+                (when (= 0 (logand (aref isa.mips::*rsp-cop0* freg) (ash 1 bit)))
+                  (setf (aref isa.mips::*rsp-cop0* n) (logand v (third cs))))
+                (setf (aref isa.mips::*rsp-cop0* freg) (logior (aref isa.mips::*rsp-cop0* freg) (ash 1 bit)))))
+          (t (setf (aref isa.mips::*rsp-cop0* n) (logand v (or (second (assoc n (rest (assoc 'isa.mips:rsp-cop0-write *spu-unit-registers*)))) #xFFFFFFFF))))))
   nil)
 
 (defun spu-kit-cop0-in (state)
   "the RSP's COP0 registers as the words that a caller fills in the page STATE"
   (dotimes (n 16 state)
-    (dotimes (k 4) (setf (aref state (+ +spu-unit-registers+ (* 4 n) k)) (ldb (byte 8 (* 8 (- 3 k))) (isa.mips:rsp-cop0-read n))))))
+    (dotimes (k 4) (setf (aref state (+ +spu-unit-registers+ (* 4 n) k)) (ldb (byte 8 (* 8 (- 3 k))) (aref isa.mips::*rsp-cop0* n))))))
 
 (defun spu-kit-cop0-wrong (state)
   "the numbers of the registers whose words in the page STATE are not what the RSP's own step left"
   (loop for n below 16
         unless (= (loop with v = 0 for k below 4 do (setq v (logior (ash v 8) (aref state (+ +spu-unit-registers+ (* 4 n) k)))) finally (return v))
-                  (isa.mips:rsp-cop0-read n))
+                  (aref isa.mips::*rsp-cop0* n))
           collect n))
 
 (defun spu-kit-cop0-p (word)
