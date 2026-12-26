@@ -2820,6 +2820,8 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 	return (int64_t)done;
 }
 
+static uint64_t wmem_size;
+
 int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n)
 {
 	int fd = host_file_fd(h);
@@ -5474,9 +5476,6 @@ static int mem_held(unsigned char *held)
 
 /* the flat memory's aliases are gone (a state load mapped guest memory again): defined with them, below */
 static void fmem_forget(void);
-#ifdef CTIL_MEM_IN_WMEM
-static uint64_t wmem_size;
-#endif
 
 /* (re)map guest memory, zero: the window or 4 GiB at CTIL_N(mem), or each region or line; FIXED: over the
    mapping there is (a state load) -> 0, or -1 */
@@ -7097,9 +7096,6 @@ int main(int argc, char **argv)
 /* ---- the wide space (src/core/mem.lisp) ---- */
 
 uint8_t *CTIL_N(wmem);
-#ifndef CTIL_MEM_IN_WMEM
-static uint64_t wmem_size;
-#endif
 static int wmem_native_used; /* CTIL_WMEM_NATIVE: host_wmem_reserve was called */
 
 /* the guest's address space of 2^BITS bytes, which the host did not give: what it was, and the most the host does give */
