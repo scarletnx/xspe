@@ -608,6 +608,8 @@ add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
 xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${xspe_tests}/core/bc.lisp)
 # BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/lib/texfmt/bc.lisp), cross-checked against ScarletNX bcn.c
 xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${xspe_tests}/core/bcn.lisp)
+# a set of addresses as ranges (src/core/gfx/gfx.lisp) against the table that it replaced, with faults planted
+xspe_eval_test(core_gfxranges ${XSPE_CORE} ${xspe_tests}/core/gfxranges.lisp ${xspe_tests}/core/run.lisp)
 # ASTC LDR blocks decoded across all 14 2D footprints (src/lib/texfmt/astc.lisp), cross-checked against ScarletNX astc.c
 xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/astc.lisp)
 # ASTC and BC1..BC7 full-block decoders (src/lib/texfmt/{astc,bc}.lisp) parity against per-texel decoders, evaluated and lowered
@@ -2100,6 +2102,7 @@ xspe_lower_test(commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/c
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(non2crt ${XSPE_CORE} ${xspe_tests}/core/non2crt.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
+xspe_lower_test(gfxranges ${XSPE_CORE} ${xspe_tests}/core/gfxranges.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)
 xspe_lower_test(logten ${XSPE_CORE} ${xspe_tests}/core/logten.lisp)
 xspe_lower_test(fltwide ${XSPE_CORE} ${xspe_tests}/core/fltwide.lisp)
