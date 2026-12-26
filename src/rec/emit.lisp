@@ -1329,7 +1329,7 @@
 ;; the instructions an ahead-of-time block writes itself, instead of a plan or the interpreter (aot.lisp
 ;; redefines both: the C bitcode's hcall, a host function by SysV, and its atomics, which threads share):
 ;; none in a build without it
-(declaim (notinline rec-aot-own-p rec-aot-own rec-aot-emit-jump))
+(declaim (notinline rec-aot-own-p rec-aot-own rec-aot-emit-jump rec-aot-emit-step-stub rec-aot-emit-tls-ie))
 (defun rec-aot-own-p (insn)
   (declare (type u64 insn) (ignore insn))
   nil)
@@ -1341,6 +1341,15 @@
 (defun rec-aot-emit-jump (pc kind)
   (declare (type u64 pc) (type u8 kind) (ignore pc kind))
   nil)
+
+(defun rec-aot-emit-step-stub ()
+  "emit a target-native standalone __cbcaot_step(cpu, insn) helper into *REC-CODE* -> 1 if emitted, else 0"
+  0)
+
+(defun rec-aot-emit-tls-ie (sym)
+  "emit target-native Initial-Exec TLS address load for STT_TLS symbol SYM into CBC r0 -> 1 if emitted, else 0"
+  (declare (type u32 sym) (ignore sym))
+  0)
 
 ;; A variant with trap conditions (isel's (:trap) write: the conditions under which the instruction raises
 ;; on what it reads, or'ed; docs/norm.md, topic 3) is the instruction's native code only where their value
@@ -2398,6 +2407,8 @@
        (declare (type u32 off) (type u8 bytes) (ignore off bytes)) nil)
      (defun rec-aot-direct-local-call (stub target-off)
        (declare (type u32 stub target-off) (ignore stub target-off)) nil)
+     (defun rec-aot-direct-trampoline-call (stub blk-off)
+       (declare (type u32 stub blk-off) (ignore stub blk-off)) nil)
      (defun rec-aot-emit-pcrel-addr (reg addr)
        (declare (type u8 reg) (type u64 addr) (ignore reg addr)) nil)
      (defun rec-aot-hcall-indirect-call () nil)
