@@ -89,9 +89,8 @@
             (= ,ge (if (or (= ,gt 1) (= ,eq 1)) 1 0)))))
 
   (defun cmp-prove-pred (composed cand &key fields (reg-width 64) assume isa)
-    (eq (car (prove-same `(b2i ,composed) `(b2i ,cand)
-                         :fields fields :reg-width reg-width :assume assume :isa isa))
-        :proved))
+    (let ((*prove-host-ieee-nan* t))
+      (eq (car (prove-same `(b2i ,composed) `(b2i ,cand) :fields fields :reg-width reg-width :assume assume :isa isa)) :proved)))
 
   (defun cmp-match-consumers (flag-expr consumers candidates
                               &key params reg-sym sample-pairs fields (reg-width 64) assume isa (prove t))
