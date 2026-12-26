@@ -39,9 +39,12 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
   services (`SYS_CHGSYSCK`, `SYS_TASSEM`/`CLRSEM`, `SYS_SETSCUIM`/`CHGSCUIM`, `SYS_CHGUIPR`), and
   `BUP_Init` backup RAM jump-table services.
 - **VDP1 & VDP2 (`vdp.lisp`, `present.lisp`, `show.lisp`):** VDP1 command table processor
-  (local coordinates, clipping, solid polygons, normal RGB555/paletted sprites, `EDSR` status
-  and VDP1 draw-end IRQ) composited over VDP2 back-screen colour and NBG0 bitmap layer (256-col
-  CRAM and 15-bit BGR555) with FNV-1a frame hashing. What both draw is `src/isa/satvdp`, as instructions.
+  (full 3-bit `JP` Skip/Next/Assign/Call/Return, System and User clipping, local coordinates,
+  all 6 colour modes `CM=0..5`, normal/scaled/distorted sprites, quad polygons, polylines, lines,
+  `EDSR` status and VDP1 draw-end IRQ) composited over VDP2 back-screen colour, NBG0/1 bitmaps
+  (256/32768/16.77M `XBGR8888`, `LSTA0`/`VCSTA0`), NBG0..3 cell tilemaps, Window 0/1 + `LWTA0`/`LWTA1`,
+  15/24-bit CRAM, and `PRINA`/`PRINB`/`PRISA` priorities with FNV-1a frame hashing. What both draw is
+  `src/isa/satvdp`, as instructions.
 - **Loader (`loader.lisp`):** Saturn CD disc images (`.cue`/`.bin`, `.chd`, `.iso` via `src/lib/cdisc.lisp`,
   loading `IP.BIN` to `06002000h` and the ISO 9660 1st Read File), raw big-endian SH-2 binaries
   (default `06004000h`), big-endian 32-bit SuperH `ELF32` (`EM_SH`), and optional `--bios` Boot ROM.
@@ -50,7 +53,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 - SCSP FM/PCM audio synthesis and DSP audio output
 - SCU DSP coprocessor
-- VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps (`src/isa/satvdp/README.md` has the whole list)
+- VDP1 Gouraud shading/mesh/half-transparency and VDP2 `RBG0`/colour calculation (`src/isa/satvdp/README.md` has the whole list)
 
 ## Building and testing
 

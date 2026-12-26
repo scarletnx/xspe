@@ -307,6 +307,87 @@
   (sat-write16 #x25D00004 1)
   (chk "normal-sprite" (sat-read16 #x05C80000) #x83E0)
   (chk "sprite-count" *vdp1-cmds-run* 3)
+
+  ;; 7. VDP1 CM=0..4, DIR H-flip, User Clip (8h), Scaled/Distorted/Polyline/Line and JP Call/Return
+  (vdp-reset)
+  (sat-write16 #x25D00006 #x0000)       ; EWDR = 0 (clear FB)
+  ;; Cmd 0 (0000h): System Clip (0,0)-(319,223)
+  (sat-write16 #x05C00000 #x0009) (sat-write16 #x05C00014 319) (sat-write16 #x05C00016 223)
+  ;; Cmd 1 (0020h): User Clip (4,4)-(20,20)
+  (sat-write16 #x05C00020 #x0008)
+  (sat-write16 #x05C0002C 4) (sat-write16 #x05C0002E 4)
+  (sat-write16 #x05C00034 20) (sat-write16 #x05C00036 20)
+  ;; Cmd 2 (0040h): CM=1 4bpp LUT normal sprite (8x1) at (0,0), LUT at byte 200h, tex at 100h
+  (sat-write16 #x05C00100 #x1200)       ; nibbles 1, 2, 0, 0
+  (sat-write16 #x05C00202 #x801F)       ; LUT[1] = red
+  (sat-write16 #x05C00204 #x83E0)       ; LUT[2] = green
+  (sat-write16 #x05C00040 #x0000)       ; COMM=0 normal sprite
+  (sat-write16 #x05C00044 #x0008)       ; CM=1 (4bpp LUT)
+  (sat-write16 #x05C00046 #x0040)       ; CMDCOLR = 40h -> byte 200h
+  (sat-write16 #x05C00048 #x0020)       ; CMDSRCA = 20h -> byte 100h
+  (sat-write16 #x05C0004A #x0101)       ; 8x1
+  (sat-write16 #x05C0004C 0) (sat-write16 #x05C0004E 0)
+  ;; Cmd 3 (0060h): Distorted sprite (2h) with User Clip + DIR H-flip, drawing CM=1 into (2,6)-(9,6)
+  (sat-write16 #x05C00060 #x0012)       ; COMM=2 distorted sprite, DIR=H-flip (bit 4)
+  (sat-write16 #x05C00064 #x0408)       ; CLIP=1 (bit 10), CM=1
+  (sat-write16 #x05C00066 #x0040) (sat-write16 #x05C00068 #x0020) (sat-write16 #x05C0006A #x0101)
+  (sat-write16 #x05C0006C 2) (sat-write16 #x05C0006E 6)
+  (sat-write16 #x05C00070 9) (sat-write16 #x05C00072 6)
+  (sat-write16 #x05C00074 9) (sat-write16 #x05C00076 6)
+  (sat-write16 #x05C00078 2) (sat-write16 #x05C0007A 6)
+  ;; Cmd 4 (0080h): JP=2 Draw + Call subroutine at link=0018h (18h * 8 = byte C0h)
+  (sat-write16 #x05C00080 #x2006)       ; JP=2 (Call), COMM=6 (Line) from (10,10)-(12,10)
+  (sat-write16 #x05C00082 #x0018)       ; CMDLINK -> 18h * 8 = C0h
+  (sat-write16 #x05C00086 #xFC00)       ; blue
+  (sat-write16 #x05C0008C 10) (sat-write16 #x05C0008E 10)
+  (sat-write16 #x05C00090 12) (sat-write16 #x05C00092 10)
+  ;; Cmd 5 (00A0h): End of Command List (reached after Return from C0h)
+  (sat-write16 #x05C000A0 #x8000)
+  ;; Subroutine at 00C0h: JP=3 Draw + Return, COMM=6 Line (10,12)-(10,12) yellow (#x83FF)
+  (sat-write16 #x05C000C0 #x3006)
+  (sat-write16 #x05C000C6 #x83FF)
+  (sat-write16 #x05C000CC 10) (sat-write16 #x05C000CE 12)
+  (sat-write16 #x05C000D0 10) (sat-write16 #x05C000D2 12)
+  (sat-write16 #x25D00004 1)
+  (chk "vdp1-cm1-px0" (sat-read16 #x05C80000) #x801F) ; nib 1 -> red
+  (chk "vdp1-cm1-px1" (sat-read16 #x05C80002) #x83E0) ; nib 2 -> green
+  (chk "vdp1-uclip-out" (sat-read16 (+ #x05C80000 (* 6 1024) (* 2 2))) 0)      ; x=2 clipped out (<4)
+  (chk "vdp1-hflip-in"  (sat-read16 (+ #x05C80000 (* 6 1024) (* 9 2))) #x801F) ; u=0 flipped to x=9 -> red
+  (chk "vdp1-line"      (sat-read16 (+ #x05C80000 (* 10 1024) (* 11 2))) #xFC00)
+  (chk "vdp1-call-ret"  (sat-read16 (+ #x05C80000 (* 12 1024) (* 10 2))) #x83FF)
+
+  ;; 8. VDP2 16.77M XBGR8888 bitmap + LSTA0/VCSTA0 + Window 0/LWTA0 + 4bpp NBG1 cell + CRMD 24-bit CRAM
+  (vdp-reset)
+  (guest-zero +vdp1-fb+ #x40000)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224
+  (sat-write16 #x25F8000E #x2000)       ; RAMCTL: CRMD=2 (24-bit CRAM)
+  (sat-write16 #x25F80020 #x0003)       ; BGON: NBG0 + NBG1
+  (sat-write16 #x25F80028 #x0042)       ; CHCTLA: NBG0 16M bitmap (N0CHCN=4, N0BMEN=1), NBG1 4bpp 8x8 cell
+  (sat-write16 #x25F80032 #x8000)       ; PNCN1: 1-word pattern name
+  (sat-write16 #x25F8003C #x0000)       ; MPOFN = 0
+  (sat-write16 #x25F80044 #x0101)       ; MPABN1: page 1 (word 1000h = byte 2000h)
+  (sat-write16 #x25F800F8 #x0502)       ; PRINA: NBG0 prio 2, NBG1 prio 5 (NBG1 in front)
+  ;; NBG0 16M XBGR8888 pixel (0,0) = opaque pure red (B=0, G=0, R=FF -> 8000_00FFh)
+  (sat-write32 #x05E00000 #x800000FF)
+  ;; NBG1 cell map at byte 2000h: tile 16 (word 100h = byte 200h), pal 0; pixel (0,0) nib=1, (1,0) nib=0
+  (sat-write16 #x05E02000 #x0010)
+  (sat-write16 #x05E00200 #x1000)
+  ;; 24-bit CRAM[1] at byte 4..7 = pure green (0000_FF00h)
+  (sat-write32 #x05F00004 #x0000FF00)
+  ;; Window 0 clips NBG0 to x=[0..0] (WPSX0=0, WPEX0=1, WPSY0=0, WPEY0=0, WCTLA=0003h)
+  (sat-write16 #x25F800C0 0) (sat-write16 #x25F800C2 0)
+  (sat-write16 #x25F800C4 1) (sat-write16 #x25F800C6 0)
+  (sat-write16 #x25F800D0 #x0003)
+  ;; Also put opaque red at NBG0 (2,0) — must be clipped out by Window 0
+  (sat-write32 #x05E00008 #x800000FF)
+  (vdp2-render-frame)
+  (chk "vdp2-nbg1-prio" (screen-pixel 0 0) #x00FF00) ; NBG1 (prio 5) over NBG0 (prio 2), 24-bit CRAM green
+  (chk "vdp2-win0-clip" (screen-pixel 2 0) #x000000) ; NBG0 (2,0) clipped outside Window 0
+  ;; Disable NBG1 -> NBG0 16M XBGR8888 red shows at (0,0)
+  (sat-write16 #x25F80020 #x0001)
+  (vdp2-render-frame)
+  (chk "vdp2-nbg0-16m"  (screen-pixel 0 0) #xFF0000)
+
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 
   (format t "saturn_dev: ~D failures~%" *fail*))
