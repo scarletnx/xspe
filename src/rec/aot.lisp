@@ -4290,7 +4290,7 @@
     changed))
 
 (defun aot-m2r-addr-escapes-p (lo n q f1 max-off lim-esc)
-  "True if addi F1, r255, off at LO+Q can reach any non-dead-store read, call (if F1<8), or return (if F1=0)."
+  "True if addi F1, r255, off at LO+Q can reach any non-dead-store read, call (if F1<10: r0..r7 args, r8 sret, r9 stack/va args), or return (if F1=0)."
   (declare (type u64 lo) (type u32 n q f1 max-off lim-esc))
   (when (>= f1 244) (return-from aot-m2r-addr-escapes-p t))
   ;; 1. Fast same-BB check: if F1 is redefined (or returns with F1 /= 0) before leaving BB,
@@ -4357,7 +4357,7 @@
                    ((and (= pop #x35) (= pf2 254))
                     (setq inv (if (= f1 0) 1 0)))
                    ((or (= pop #x33) (= pop #x34) (= pop #x36) (= pop #x37) (= pop #x38))
-                    (setq inv (if (< f1 8) 1 out)))
+                    (setq inv (if (or (< f1 10) (and (= pop #x34) (= pf2 f1))) 1 out)))
                    ((and (= pop #x21) (= pf2 255) (= pf3 f1)
                          (let ((uo (wrap 32 (sext 16 pf1))))
                            (declare (type u32 uo))
