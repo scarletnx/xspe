@@ -75,8 +75,16 @@
 
 ;;; ---- DMA & CD-DMA bus execution --------------------------------------------
 
+;; MMIO writes during a transfer may queue another channel. The outer
+;; service loop owns the pending mask until the current channel completes.
+(declaim (type u8 *apb-dma-active* *cd-dma-active*))
+(defparameter *apb-dma-active* 0)
+(defparameter *cd-dma-active* 0)
+
 (defun hs-service-dma ()
   "Execute any pending SPG290 APBDMA channels across the HyperScan bus."
+  (when (/= *apb-dma-active* 0) (return-from hs-service-dma nil))
+  (setq *apb-dma-active* 1)
   (let ((d (spg-dma-dev *soc*)))
     (declare (type spg-dma d))
     (loop
@@ -104,13 +112,15 @@
                   done (+ done step)))
           (setq *dma-xfers* (wrap 64 (+ *dma-xfers* 1)))
           (sdma-complete d ch)))))
+  (setq *apb-dma-active* 0)
   nil)
 
 (defun hs-service-cd-dma ()
   "Transfer buffered CD-ROM sector data to SDRAM when CD-DMA is triggered."
   (let ((cd (spg-cdide-dev *soc*)))
     (declare (type spg-cdide cd))
-    (when (/= (scd-dma-pending-p cd) 0)
+    (when (and (= *cd-dma-active* 0) (/= (scd-dma-pending-p cd) 0))
+      (setq *cd-dma-active* 1)
       (let ((dst (scd-dma-dst cd))
             (len (min (scd-dma-len cd) 2048))
             (buf (scd-sector-buf cd)))
@@ -118,7 +128,8 @@
         (dotimes (i len)
           (hs-bus-write8 (wrap 32 (+ dst i)) (aref buf i)))
         (setq *dma-xfers* (wrap 64 (+ *dma-xfers* 1)))
-        (scd-dma-done cd))))
+        (scd-dma-done cd)
+        (setq *cd-dma-active* 0))))
   nil)
 
 (defun hs-peek32 (addr)

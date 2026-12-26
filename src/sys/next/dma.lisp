@@ -58,7 +58,11 @@
 (defparameter *dma-xfers* 0)
 (defparameter *next-audio-frames* 0)
 
+(declaim (type u8 *dma-copy-active*))
+(defparameter *dma-copy-active* 0)
+
 (defun dma-reset ()
+  (setq *dma-copy-active* 0)
   (dotimes (i 12)
     (setf (aref *dma-csr* i) 0 (aref *dma-next* i) 0 (aref *dma-limit* i) 0
           (aref *dma-start* i) 0 (aref *dma-stop* i) 0))
@@ -92,7 +96,8 @@
 
 (defun dma-try-m2r-r2m ()
   "Execute Memory-to-Memory DMA when both M2R (10) and R2M (11) channels are enabled."
-  (when (and (/= (logand (aref *dma-csr* +dma-m2r+) +csr-enable+) 0)
+  (when (and (= *dma-copy-active* 0)
+             (/= (logand (aref *dma-csr* +dma-m2r+) +csr-enable+) 0)
              (/= (logand (aref *dma-csr* +dma-r2m+) +csr-enable+) 0))
     (let* ((src (aref *dma-next* +dma-m2r+))
            (slim (aref *dma-limit* +dma-m2r+))
@@ -102,12 +107,15 @@
            (dlen (if (> dlim dst) (- dlim dst) 0))
            (cnt (min slen dlen)))
       (declare (type u32 src slim dst dlim slen dlen cnt))
+      ;; Both channels share the transfer, including writes to either CSR.
+      (setq *dma-copy-active* 1)
       (dotimes (i cnt)
         (next-bus-write8 (wrap 32 (+ dst i)) (next-bus-read8 (wrap 32 (+ src i)))))
       (setf (aref *dma-next* +dma-m2r+) (wrap 32 (+ src cnt))
             (aref *dma-next* +dma-r2m+) (wrap 32 (+ dst cnt)))
       (when (>= (aref *dma-next* +dma-m2r+) slim) (dma-complete-buf +dma-m2r+))
-      (when (>= (aref *dma-next* +dma-r2m+) dlim) (dma-complete-buf +dma-r2m+))))
+      (when (>= (aref *dma-next* +dma-r2m+) dlim) (dma-complete-buf +dma-r2m+))
+      (setq *dma-copy-active* 0)))
   nil)
 
 (defun dma-tick-sound ()

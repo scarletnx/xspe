@@ -88,6 +88,9 @@
 (defparameter *mmu-ctrl* 0)
 (defparameter *mmu-desc* (make-array 32 :element-type 'u16 :initial-element 0))
 
+(declaim (type (simple-array u8 (2)) *dma-active*))
+(defparameter *dma-active* (make-array 2 :element-type 'u8 :initial-element 0))
+
 (defun scc-reset ()
   (setq *scc-lir* 0 *scc-picr1* 0 *scc-picr2* 0 *scc-irq-pend* 0
         *scc-tx-chars* 0 *scc-dma-xfers* 0
@@ -97,7 +100,7 @@
         *tmr-tsr* 0 *tmr-tcr* 0 *tmr-rr* 0 *tmr-t0* 0 *tmr-t1* 0 *tmr-t2* 0
         *mmu-stat* 0 *mmu-ctrl* 0)
   (dotimes (i 2)
-    (setf (aref *dma-csr* i) 0 (aref *dma-cer* i) 0 (aref *dma-dcr* i) 0
+    (setf (aref *dma-active* i) 0 (aref *dma-csr* i) 0 (aref *dma-cer* i) 0 (aref *dma-dcr* i) 0
           (aref *dma-ocr* i) 0 (aref *dma-scr* i) 0 (aref *dma-ccr* i) 0
           (aref *dma-cpr* i) 0 (aref *dma-mfc* i) 0 (aref *dma-dfc* i) 0
           (aref *dma-mtc* i) 0 (aref *dma-mar* i) 0 (aref *dma-dar* i) 0))
@@ -165,7 +168,7 @@
   (let ((ccr (aref *dma-ccr* ch))
         (mtc (aref *dma-mtc* ch)))
     (declare (type u8 ccr) (type u16 mtc))
-    (when (and (logbitp 7 ccr) (> mtc 0)) ; STR=1
+    (when (and (logbitp 7 ccr) (> mtc 0) (= (aref *dma-active* ch) 0)) ; STR=1
       (let* ((ocr (aref *dma-ocr* ch))
              (scr (aref *dma-scr* ch))
              (dir (ldb (byte 1 7) ocr))   ; 0: mem->dev, 1: dev->mem
@@ -176,6 +179,8 @@
              (mar (aref *dma-mar* ch))
              (dar (aref *dma-dar* ch)))
         (declare (type u8 ocr scr dir size step mac dac) (type u32 mar dar))
+        ;; A bus write can reach this channel through either DMA controller register bank.
+        (setf (aref *dma-active* ch) 1)
         (dotimes (i mtc)
           (if (= size 1)
               (if (= dir 1)
@@ -188,7 +193,8 @@
                 ((= mac 2) (setq mar (wrap 32 (- mar step)))))
           (cond ((= dac 1) (setq dar (wrap 32 (+ dar step))))
                 ((= dac 2) (setq dar (wrap 32 (- dar step))))))
-        (setf (aref *dma-mar* ch) mar
+        (setf (aref *dma-active* ch) 0
+              (aref *dma-mar* ch) mar
               (aref *dma-dar* ch) dar
               (aref *dma-mtc* ch) 0
               (aref *dma-ccr* ch) (logandc2 ccr #x80) ; clear STR

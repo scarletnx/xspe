@@ -1543,9 +1543,12 @@ foreach(area
         sys/gb
         sys/gbc
         sys/nes
+        sys/hyperscan
         sys/md
         sys/neogeo
+        sys/next
         sys/msx1
+        sys/cdi
         sys/coleco
         sys/zxspec
         sys/midway8080
