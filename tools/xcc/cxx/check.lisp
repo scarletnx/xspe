@@ -6,7 +6,7 @@
 
 (in-package :xcc.cxx)
 
-(defconstant +q-cap+ 8192)
+(defconstant +q-cap+ 32768)
 (defarray *q-fn* +q-cap+)
 (defarray *q-params* +q-cap+)
 (defarray *q-body* +q-cap+)
@@ -47,11 +47,14 @@
   (loop for i from from below *nq*
         do (when (= (aref *q-vis* i) 0) (setf (aref *q-vis* i) *nents*))))
 
-(defun run-queued (i)
-  (declare (type (unsigned-byte 32) i))
+(defun run-queued (i &optional (force 0))
+  (declare (type (unsigned-byte 32) i force))
   (let ((f (aref *q-fn* i)) (body (aref *q-body* i)) (params (aref *q-params* i)))
     (declare (type (unsigned-byte 32) f body params))
     (when (/= (aref *en-init* f) 0) (return-from run-queued nil))
+    ;; [temp.inst]/2: member functions of class template specializations are instantiated only when ODR-used
+    (when (and (= force 0) (/= (aref *q-instance* i) 0) (eflag f +ef-member+) (not (eflag f +ef-used+)))
+      (return-from run-queued nil))
     (setq *scope* (if (and (eflag f +ef-friend+) (/= (aref *en-link* f) 0))
                       (aref *en-members* (aref *en-link* f))
                       (aref *en-scope* f))
@@ -71,7 +74,7 @@
       (setq *bad* +r-instantiation+))))
 
 (defun ensure-fn-checked (f)
-  "if function F's body is waiting in *Q-FN*, check it on demand so constexpr evaluation can run it"
+  "if function F's body is waiting in *Q-FN*, check it on demand so constexpr evaluation or auto return deduction can run it"
   (declare (type (unsigned-byte 32) f))
   (when (= (aref *en-init* f) 0)
     (loop for i from *nq-done* below *nq*
@@ -80,7 +83,7 @@
                (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
                                  *cur-node* *cfail* *in-template* *unevaluated*)
                  (setq *cfail* 0 *in-template* 0 *unevaluated* 0)
-                 (run-queued i)
+                 (run-queued i 1)
                  0)
                (setf (aref *q-busy* i) 0)
                (return)))))
