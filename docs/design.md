@@ -500,6 +500,7 @@ src/isa/xtensa    Cadence Tensilica Xtensa: one configuration a build as a model
 src/isa/vax       the DEC VAX: the VAX-11/780, MicroVAX II, VAX 8600 and NVAX as models of one description
                   (gen/ from binutils, tools/isagen/vax.lisp); a guest ISA, the CPU only, no machine yet
 src/isa/jvm       the Java Virtual Machine: the editions of the specification (JDK 1.0.2 to SE 21) as models of
+src/isa/jagtom    the Jaguar's Tom: the object list's phrases and a bitmap's pixel as instructions
                   one description, its stack effects in the opcode table; a guest, its runtime in src/sys/jvm
 src/isa/subleq    SUBLEQ, the one-instruction computer: 8- to 64-bit cells, the Mazonka-Kolodin and
                   esolangs.org I/O, SUBNEG, as models of one description; a guest, and a host (src/isel/sq.lisp)
