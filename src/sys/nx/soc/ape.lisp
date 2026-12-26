@@ -17,8 +17,9 @@
 ;;;;                      2 KiB at APERTURE_BASE's 20:11)
 ;;;;   AGIC   702F_8000h  (23.1.8) a GIC-400 (dev/irq/gic) with two CPU interfaces: 0 the CCPLEX's, 1 the ADSP's;
 ;;;;                      its distributor at 702F_9000h and CPU interface at 702F_A000h ([LINUXDT] tegra210.dtsi,
-;;;;                      the agic node's reg). Its SPIs (23.1.8.1, Table 117): the mailboxes full (32-35:
-;;;;                      SHRD_MBOX n's TAG set) and empty (36-39: TAG clear), the ADSP in WFI (84). Interface 0's
+;;;;                      the agic node's reg). Its interrupts (23.1.8.1, Table 117), numbered as the GIC does,
+;;;;                      the first SPI 32 ([L4TAGIC]): the mailboxes full (32-35: SHRD_MBOX n's TAG set) and
+;;;;                      empty (36-39: TAG clear), the ADSP in WFI (84). Interface 0's
 ;;;;                      IRQ goes to the CCPLEX's GIC as APE_INT1, SPI 102 (interrupt 134, which audio waits
 ;;;;                      on), its FIQ as APE_INT0, SPI 103 ([T210TRM] 3.2, the interrupt table)
 ;;;;
@@ -82,7 +83,7 @@
     (unless (= v *ape-lines*)
       (dotimes (k 8)
         (unless (= (ldb (byte 1 k) v) (ldb (byte 1 k) *ape-lines*))
-          (gic-spi *agic* (+ 32 32 k) (ldb (byte 1 k) v))))
+          (gic-spi *agic* (+ 32 k) (ldb (byte 1 k) v))))
       (setq *ape-lines* v)))
   (let ((o (logior (gic-irq *agic* 0) (ash (gic-fiq *agic* 0) 1))))
     (unless (= o *ape-out*)
@@ -96,7 +97,7 @@
   (declare (type u32 w))
   (unless (= w *ape-adsp-wfi*)
     (setq *ape-adsp-wfi* w)
-    (gic-spi *agic* (+ 32 84) w)
+    (gic-spi *agic* 84 w)
     (ape-lines))
   nil)
 

@@ -48,12 +48,12 @@
 (soc-write32 #x6000629C #x80 +all+)
 (soc-write32 #x600062AC #x80 +all+)
 (dotimes (i 5) (adsp-step))
-(check "adsp wfi enter: stores pre-WFI word, sets halted, raises ADSP_STATUS and AGIC SPI 84"
+(check "adsp wfi enter: stores pre-WFI word, sets halted, raises ADSP_STATUS and AGIC ID 84"
        (list (soc-read32 #x702EF824)
              (arm-halted *adsp*)
              (arm-pc *adsp*)
              (soc-read32 #x702EC014)
-             (logbitp 20 (gic-dist-read *agic* 0 0 #x20C)))
+             (logbitp 20 (gic-dist-read *agic* 0 0 #x208)))
        '(#x12344321 1 #x00401010 #xC0000000 t))
 
 ;; Idle steps while no IRQ is asserted do not advance PC or leave WFI
@@ -64,26 +64,26 @@
              (soc-read32 #x702EF82C))
        '(1 #x00401010 0))
 
-;; 2. Wake ADSP from WFI via APE shared mailbox 1 full IRQ (SPI 33 -> AGIC ID 65 -> CPU interface 1)
+;; 2. Wake ADSP from WFI via APE shared mailbox 1 full IRQ (AGIC ID 33 -> CPU interface 1)
 (soc-write32 #x702F9000 3 +all+)                                 ; AGIC GICD_CTLR
-(soc-write32 #x702F9108 #x02 +all+)                               ; enable AGIC ID 65 (mailbox 1 full)
-(soc-write32 #x702F9840 #x00000200 #x0000FF00)                    ; target AGIC ID 65 -> CPU 1 (ADSP)
+(soc-write32 #x702F9104 #x02 +all+)                               ; enable AGIC ID 33 (mailbox 1 full)
+(soc-write32 #x702F9820 #x00000200 #x0000FF00)                    ; target AGIC ID 33 -> CPU 1 (ADSP)
 (gic-cpu-write *agic* 1 0 #x00 3 +all+)                           ; AGIC CPU1 GICC_CTLR
 (gic-cpu-write *agic* 1 0 #x04 #xF8 +all+)                        ; AGIC CPU1 GICC_PMR
 (soc-write32 #x702EC05C #x8000CAFE +all+)                         ; MBOX1 TAG=1 (full)
 (check "ape mbox1: TAG=1 raises AGIC CPU1 IRQ"
-       (list (logbitp 1 (gic-dist-read *agic* 0 0 #x208))
+       (list (logbitp 1 (gic-dist-read *agic* 0 0 #x204))
              (gic-irq *agic* 1))
        '(t 1))
 
 ;; Step wakes ADSP (bypassing disabled ADSP GIC CPU0) and runs post-WFI instructions
 (dotimes (i 3) (adsp-step))
-(check "adsp wfi wake: clears halted, resumes post-WFI store, clears ADSP_STATUS and AGIC SPI 84"
+(check "adsp wfi wake: clears halted, resumes post-WFI store, clears ADSP_STATUS and AGIC ID 84"
        (list (arm-halted *adsp*)
              (arm-pc *adsp*)
              (soc-read32 #x702EF82C)
              (soc-read32 #x702EC014)
-             (logbitp 20 (gic-dist-read *agic* 0 0 #x20C)))
+             (logbitp 20 (gic-dist-read *agic* 0 0 #x208)))
        '(0 #x0040101C #x56788765 #x80000000 nil))
 
 (soc-write32 #x702EC05C 0 +all+)                                  ; clear MBOX1 TAG

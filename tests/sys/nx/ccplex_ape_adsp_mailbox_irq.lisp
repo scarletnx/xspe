@@ -124,11 +124,11 @@
   (w32 (+ +gicc+ #x004) #xF0)
 
   ;; 2. Configure AGIC:
-  ;;    ID 64 (SPI 32, MBOX0 full) -> CPU 1 (ADSP)
-  ;;    ID 65 (SPI 33, MBOX1 full) -> CPU 0 (CCPLEX)
+  ;;    ID 32 (MBOX0 full) -> CPU 1 (ADSP)
+  ;;    ID 33 (MBOX1 full) -> CPU 0 (CCPLEX)
   (w32 (+ +agicd+ #x000) 3)
-  (w32 (+ +agicd+ #x108) #x03)
-  (soc-write32 (+ +agicd+ #x840) #x00000102 #x0000FFFF)
+  (w32 (+ +agicd+ #x104) #x03)
+  (soc-write32 (+ +agicd+ #x820) #x00000102 #x0000FFFF)
   (w32 (+ +agicc0+ #x000) 3)
   (w32 (+ +agicc0+ #x004) #xF8)
   (dev.irq.gic:gic-cpu-write *agic* 1 0 #x00 3 +all+)
@@ -200,7 +200,7 @@
   (emit (a64-ldrw 12 11 #x0C))     ; w12 = CCPLEX GICC_IAR (134)
   (emit (a64-strw 12 10 #x00))
   (emit-imm32 13 +agicc0+)
-  (emit (a64-ldrw 14 13 #x0C))     ; w14 = AGIC CPU0_IAR (65)
+  (emit (a64-ldrw 14 13 #x0C))     ; w14 = AGIC CPU0_IAR (33)
   (emit (a64-strw 14 10 #x04))
   (emit-imm32 15 +amisc+)
   (emit (a64-ldrw 16 15 #x5C))     ; w16 = MBOX1 (0x8000CAFE)
@@ -269,7 +269,7 @@
                (r32 (+ +res-base+ #x14))
                (dev.irq.gic:gic-irq *agic* 0)
                (dev.irq.gic:gic-irq *gic* 0))
-         '(134 65 #x8000CAFE #x12CB5687 #x8000BEEF 1 0 0))
+         '(134 33 #x8000CAFE #x12CB5687 #x8000BEEF 1 0 0))
   (check "no unmapped SoC accesses" *soc-unmapped* 0))
 
 (test-ccplex-ape-adsp-mailbox-irq)

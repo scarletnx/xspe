@@ -29,9 +29,9 @@
 
 (soc-reset)
 
-;; 1. Reset state: empty mailbox SPIs (36..39 -> IDs 68..71 -> GICD_ISPENDR2 bits 7:4), WFI clear, PL310 ID
-(check "ape reset: mailbox empty SPIs raised in AGIC"
-       (logand (gic-dist-read *agic* 0 0 #x208) #xFF) #xF0)
+;; 1. Reset state: empty mailbox IDs (36..39 -> GICD_ISPENDR1 bits 7:4), WFI clear, PL310 ID
+(check "ape reset: mailbox empty IDs raised in AGIC"
+       (logand (gic-dist-read *agic* 0 0 #x204) #xFF) #xF0)
 (check "ape reset: ADSP_STATUS not in WFI"
        (soc-read32 #x702EC014) #x80000000)
 (check "adsp pl310: ID and cache type"
@@ -40,18 +40,18 @@
 
 ;; 2. Shared mailboxes + AGIC -> CCPLEX GIC SPI 102 (ID 134 -> GICD_ISPENDR4 bit 6)
 (soc-write32 #x702F9000 3 +all+)                                 ; AGIC GICD_CTLR
-(soc-write32 #x702F9108 #x01 +all+)                               ; enable AGIC ID 64 (mailbox 0 full)
-(soc-write32 #x702F9840 #x01 +all+)                               ; target AGIC ID 64 -> CPU 0 (CCPLEX)
+(soc-write32 #x702F9104 #x01 +all+)                               ; enable AGIC ID 32 (mailbox 0 full)
+(soc-write32 #x702F9820 #x01 +all+)                               ; target AGIC ID 32 -> CPU 0 (CCPLEX)
 (soc-write32 #x702FA000 3 +all+)                                 ; AGIC CPU0 GICC_CTLR
 (soc-write32 #x702FA004 #xF8 +all+)                               ; AGIC CPU0 GICC_PMR
 (soc-write32 #x702EC058 #x80000001 +all+)                         ; MBOX0 TAG=1 (full)
-(check "ape mailbox: TAG=1 sets full SPI and forwards AGIC -> CCPLEX SPI 102"
-       (list (logand (gic-dist-read *agic* 0 0 #x208) #xFF)
+(check "ape mailbox: TAG=1 sets full ID and forwards AGIC -> CCPLEX SPI 102"
+       (list (logand (gic-dist-read *agic* 0 0 #x204) #xFF)
              (logbitp 6 (gic-dist-read *gic* 0 0 #x210)))
        '(#xE1 t))
 (soc-write32 #x702EC058 0 +all+)                                  ; clear MBOX0 TAG
-(check "ape mailbox: TAG=0 restores empty SPI and clears CCPLEX SPI 102"
-       (list (logand (gic-dist-read *agic* 0 0 #x208) #xFF)
+(check "ape mailbox: TAG=0 restores empty ID and clears CCPLEX SPI 102"
+       (list (logand (gic-dist-read *agic* 0 0 #x204) #xFF)
              (logbitp 6 (gic-dist-read *gic* 0 0 #x210)))
        '(#xF0 nil))
 
@@ -90,11 +90,11 @@
 (soc-write32 #x6000629C #x80 +all+)
 (soc-write32 #x600062AC #x80 +all+)
 (dotimes (i 5) (adsp-step))
-(check "adsp exec: ARAM store via MOVW/MOVT/STR + WFI raises ADSP_STATUS and AGIC SPI 84"
+(check "adsp exec: ARAM store via MOVW/MOVT/STR + WFI raises ADSP_STATUS and AGIC ID 84"
        (list (soc-read32 #x702EF820)
              (arm-halted *adsp*)
              (soc-read32 #x702EC014)
-             (logbitp 20 (gic-dist-read *agic* 0 0 #x20C)))
+             (logbitp 20 (gic-dist-read *agic* 0 0 #x208)))
        '(#xABCD1234 1 #xC0000000 t))
 
 ;; Private timer tick while halted: triggers PPI 29 on ADSP GIC
@@ -119,12 +119,12 @@
              (logbitp 30 (gic-dist-read *adsp-gic* 0 0 #x200)))
        '(#x80001234 1 t))
 
-;; Holding ADSP back in reset clears ADSP_STATUS WFI bit and AGIC SPI 84
+;; Holding ADSP back in reset clears ADSP_STATUS WFI bit and AGIC ID 84
 (soc-write32 #x600062A8 #x80 +all+)
 (adsp-step)
-(check "adsp hold in reset: clears ADSP_STATUS WFI bit and AGIC SPI 84"
+(check "adsp hold in reset: clears ADSP_STATUS WFI bit and AGIC ID 84"
        (list (soc-read32 #x702EC014)
-             (logbitp 20 (gic-dist-read *agic* 0 0 #x20C)))
+             (logbitp 20 (gic-dist-read *agic* 0 0 #x208)))
        '(#x80000000 nil))
 
 (adsp-power-reset)

@@ -26,54 +26,54 @@
   (w32 #x702EC014 0)
   (check "ADSP_STATUS is RO" (soc-read32 #x702EC014) #x80000000)
   (check "AMC reset value at 08h is Fh" (soc-read32 #x702EF008) #xF)
-  (check "AGIC empty mailbox SPIs 36..39 raised at reset"
-         (logand (gic-dist-read *agic* 0 0 #x208) #xFF) #xF0)
+  (check "AGIC empty mailbox IDs 36..39 raised at reset"
+         (logand (gic-dist-read *agic* 0 0 #x204) #xFF) #xF0)
   (check "reset unmapped count is 0" *soc-unmapped* 0))
 
 (defun test-ape-mailboxes ()
   (soc-reset)
-  ;; Enable AGIC distributor and CPU0 interface, route mailbox-full SPIs 32..35 (IDs 64..67) to CPU0
+  ;; Enable AGIC distributor and CPU0 interface, route mailbox-full IDs 32..35 to CPU0
   (w32 #x702F9000 3)
-  (w32 #x702F9108 #x0F)
-  (w32 #x702F9840 #x01010101)
+  (w32 #x702F9104 #x0F)
+  (w32 #x702F9820 #x01010101)
   (w32 #x702FA000 3)
   (w32 #x702FA004 #xF8)
   ;; Write MBOX0 with TAG=1
   (w32 #x702EC058 #x8000CAFE)
   (check "MBOX0 read preserves TAG and payload"
          (soc-read32 #x702EC058) #x8000CAFE)
-  (check "MBOX0 TAG=1 sets full SPI 32 and CCPLEX SPI 102"
-         (list (logand (gic-dist-read *agic* 0 0 #x208) #xFF)
+  (check "MBOX0 TAG=1 sets full ID 32 and CCPLEX SPI 102"
+         (list (logand (gic-dist-read *agic* 0 0 #x204) #xFF)
                (logbitp 6 (gic-dist-read *gic* 0 0 #x210)))
          '(#xE1 t))
   ;; Fill MBOX1..3
   (w32 #x702EC05C #x80001111)
   (w32 #x702EC060 #x80002222)
   (w32 #x702EC064 #x80003333)
-  (check "MBOX0..3 all full sets SPIs 32..35 and clears empty SPIs 36..39"
-         (logand (gic-dist-read *agic* 0 0 #x208) #xFF) #x0F)
+  (check "MBOX0..3 all full sets IDs 32..35 and clears empty IDs 36..39"
+         (logand (gic-dist-read *agic* 0 0 #x204) #xFF) #x0F)
   ;; Clear MBOX0 TAG while MBOX1..3 stay full
   (w32 #x702EC058 #x00001234)
   (check "clearing MBOX0 keeps CCPLEX SPI 102 asserted while MBOX1..3 full"
          (list (soc-read32 #x702EC058)
-               (logand (gic-dist-read *agic* 0 0 #x208) #xFF)
+               (logand (gic-dist-read *agic* 0 0 #x204) #xFF)
                (logbitp 6 (gic-dist-read *gic* 0 0 #x210)))
          '(#x00001234 #x1E t))
   ;; Clear MBOX1..3
   (w32 #x702EC05C 0)
   (w32 #x702EC060 0)
   (w32 #x702EC064 0)
-  (check "clearing all mailboxes restores empty SPIs and clears CCPLEX SPI 102"
-         (list (logand (gic-dist-read *agic* 0 0 #x208) #xFF)
+  (check "clearing all mailboxes restores empty IDs and clears CCPLEX SPI 102"
+         (list (logand (gic-dist-read *agic* 0 0 #x204) #xFF)
                (logbitp 6 (gic-dist-read *gic* 0 0 #x210)))
          '(#xF0 nil))
-  ;; ADSP-master write to MBOX2 sets full SPI 34 and raises CCPLEX SPI 102
+  ;; ADSP-master write to MBOX2 sets full ID 34 and raises CCPLEX SPI 102
   (setq *ape-master* 1)
   (w32 #x702EC060 #x80005678)
   (setq *ape-master* 0)
-  (check "ADSP write to MBOX2 sets full SPI 34 and raises CCPLEX SPI 102"
+  (check "ADSP write to MBOX2 sets full ID 34 and raises CCPLEX SPI 102"
          (list (soc-read32 #x702EC060)
-               (logand (gic-dist-read *agic* 0 0 #x208) #xFF)
+               (logand (gic-dist-read *agic* 0 0 #x204) #xFF)
                (logbitp 6 (gic-dist-read *gic* 0 0 #x210)))
          '(#x80005678 #xB4 t))
   (w32 #x702EC060 0)
@@ -172,7 +172,7 @@
   (soc-reset)
   (check "soc-reset clears mailboxes, semaphores, TSC latch, and ARAM"
          (list (soc-read32 #x702EC058)
-               (logand (gic-dist-read *agic* 0 0 #x208) #xFF)
+               (logand (gic-dist-read *agic* 0 0 #x204) #xFF)
                (soc-read32 #x702EC01C)
                (soc-read32 #x702EC028)
                (soc-read32 #x702EC034)

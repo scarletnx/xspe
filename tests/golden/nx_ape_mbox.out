@@ -1,14 +1,14 @@
 ok AMISC reset values (04/08/0C/10/14/50/54)
 ok ADSP_STATUS is RO
 ok AMC reset value at 08h is Fh
-ok AGIC empty mailbox SPIs 36..39 raised at reset
+ok AGIC empty mailbox IDs 36..39 raised at reset
 ok reset unmapped count is 0
 ok MBOX0 read preserves TAG and payload
-ok MBOX0 TAG=1 sets full SPI 32 and CCPLEX SPI 102
-ok MBOX0..3 all full sets SPIs 32..35 and clears empty SPIs 36..39
+ok MBOX0 TAG=1 sets full ID 32 and CCPLEX SPI 102
+ok MBOX0..3 all full sets IDs 32..35 and clears empty IDs 36..39
 ok clearing MBOX0 keeps CCPLEX SPI 102 asserted while MBOX1..3 full
-ok clearing all mailboxes restores empty SPIs and clears CCPLEX SPI 102
-ok ADSP write to MBOX2 sets full SPI 34 and raises CCPLEX SPI 102
+ok clearing all mailboxes restores empty IDs and clears CCPLEX SPI 102
+ok ADSP write to MBOX2 sets full ID 34 and raises CCPLEX SPI 102
 ok mailboxes unmapped count is 0
 ok SHRD_SMP_STA reset is 0
 ok SHRD_SMP_SET sets bits and reads 0

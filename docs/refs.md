@@ -8911,6 +8911,15 @@ code is never translated or copied. Cite the file and the commit.
   EP_PAUSE (54h), EP_RELOAD (58h), EP_STCHG (5Ch) and the waits on them
   (ep_reload, ep_pause, ep_halt). Used by src/dev/soc/tegra/xusb.lisp.
 
+- **[L4TAGIC]** NVIDIA's kernel 4.4 for the Tegra (GPL-2.0), as in
+  antmicro/tx2-deep-learning-kit-bsp at
+  2cc8eb0b12be88d5f39717d63605a8a4f47464c7,
+  include/dt-bindings/interrupt-controller/tegra-t21x-agic.h (SHA-256
+  93ba05def66a7642d2c8273e84a34598af094eed5788e0f3f41ae3186dd63fa9),
+  read 2026-12-26 for facts only: the T210 AGIC's interrupt numbers count
+  from the GIC's 0, not from the first SPI (mailboxes full 32-35, empty
+  36-39, the ADSP's WFI 84). Used by src/sys/nx/soc/ape.lisp.
+
 - **[L4TBM92]** The Switch's L4T kernel, CTCaer/switch-l4t-kernel-4.9
   (branch linux-dev at 2d0059fd3167a8df756de2aa0489d4aa70a9fc15, GPL-2.0),
   drivers/misc/bm92txx.c (SHA-256
