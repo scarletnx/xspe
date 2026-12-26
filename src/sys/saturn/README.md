@@ -9,8 +9,8 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 - **CPUs (`sched.lisp`, `loop.lisp`, `bus.lisp`):** Dual Hitachi SH-2 (SH7604) at 28.63636 MHz
   (Master + Slave SH-2; Slave started/stopped by SMPC `SSHON`/`SSHOFF`, Master/Slave FRT
   input capture doorbells at `01000000h` / `01800000h`), plus SH7604 on-chip 32/64-bit divider
-  (`DIVU` at `FFFFFF00h`), free-running timer (`FRT` at `FFFFFE10h`), and 4 KiB cache-as-RAM
-  scratchpad (`C0000000h`).
+  (`DIVU` at `FFFFFF00h`), 2-channel on-chip DMAC (`FFFFFF80h..FFFFFFBFh`, `DRCR0/1`, `IPRA`),
+  free-running timer (`FRT` at `FFFFFE10h`), and 4 KiB cache-as-RAM scratchpad (`C0000000h`).
 - **Memory map (`bus.lisp`):** 512 KiB Boot ROM (`00000000h`), 64 KiB Backup RAM (`00180000h`),
   1 MiB Low Work RAM (`00200000h`), 1 MiB High Work RAM (`06000000h`), 512 KiB SCSP Sound RAM
   (`05A00000h`), 512 KiB VDP1 VRAM + 256 KiB VDP1 Framebuffer (`05C00000h` / `05C80000h`),
@@ -25,11 +25,13 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
   peripheral stream with CONTINUE/BREAK (`defhid-pad saturn-pad`), `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
   (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURNHW_MODELS`).
 - **SCSP & M68EC000 (`scsp.lisp`):** Declarative YMF292-F SCSP register map (`05B00000h..05B00FFFh`
-  on SH-2, mirrored at `100000h..1FFFFFh` on M68EC000), 44.1 kHz Timers A/B/C and sample IRQ,
+  on SH-2, mirrored at `100000h..1FFFFFh` on M68EC000), 32-slot PCM/FM/ADSR synthesis (`defvoice` /
+  `defsoundchip`: 8/16-bit PCM, `SBCTL`, 17-bit noise LFSR, `OCT`/`FNS`, `LPCTL` 0–3, 10-bit ADSR EG,
+  `TL`/`DISDL`/`DIPAN`/`MVOL`, sound stack FM, and `408h` `CA`/`SGC`/`EG` monitor), CD-DA `EXTS[0..1]`
+  mixing through slots 16–17 `EFSDL`/`EFPAN` with `core:audio` 44.1 kHz stereo output, Timers A/B/C,
   `SCILV0..2` 3-bit 68k IPL routing, `SCIEB`/`SCIPD`/`SCIRE`, `MCIEB`/`MCIPD`/`MCIRE` -> SCU bit 6
-  (`46h`), SCSP DMA (`DMEA`/`DRGA`/`DTLG`/`DEXE`), `KYONEX`/`MSLC` slot monitor, and the M68EC000
-  sound CPU (`isa.m68k` model `m68000`) executing from 512 KiB SCSP Sound RAM (`000000h..07FFFFh`)
-  on SMPC `SNDON`/`SNDOFF`.
+  (`46h`), SCSP DMA (`DMEA`/`DRGA`/`DTLG`/`DEXE`), and the M68EC000 sound CPU (`isa.m68k` model
+  `m68000`) executing from 512 KiB SCSP Sound RAM (`000000h..07FFFFh`) on SMPC `SNDON`/`SNDOFF`.
 - **CD Block (`cdblock.lisp`):** Declarative YGR/SH-1 host interface (`05800000h..058FFFFFh`: `DTR`,
   `HIRQ`, `HIRQMASK`, `CR1..CR4`, `MPEGRGB`), 200-sector buffer pool with buffer-full backpressure,
   24 filters/partitions with per-sector Mode 2 XA subheader matching, TOC/session/subcode/ISO 9660
@@ -48,7 +50,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is not described yet
 
-- SCSP FM/PCM audio synthesis and DSP audio output
+- SCSP DSP microcode effects processor (`MPRO`/`COEF`/`MADRS`)
 - SCU DSP coprocessor
 - VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps (`src/isa/satvdp/README.md` has the whole list)
 

@@ -7,6 +7,7 @@
 if(NOT DEFINED XSPE_SATURNHW_MODEL_FILES)
     xspe_machine_revisions(saturnhw ${CMAKE_CURRENT_LIST_DIR} ntsc_u)
 endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/soundchip.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_SATURNHW_MODEL_FILES}

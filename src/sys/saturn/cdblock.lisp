@@ -274,7 +274,11 @@
     (dotimes (f +cdb-max-parts+) (setf (aref *cdb-flt-false* f) #xFF)))
   nil)
 
+;; Forward declarations for SCSP CD-DA streaming
+(declaim (notinline scsp-cdda-push scsp-cdda-clear))
+
 (defun cdb-reset ()
+  (scsp-cdda-clear)
   "Reset CD Block registers, 200-sector pool, 24 filters and ISO FS state."
   (cdb-registers-reset)
   (setq *cdb-cmd-cr1* 0 *cdb-cmd-cr2* 0 *cdb-cmd-cr3* 0 *cdb-cmd-cr4* 0
@@ -626,27 +630,40 @@
 ;;; ---- Periodic playback tick (called from scanline-event) ---------------------------------
 
 (defun cdb-tick ()
-  "Advance CD Block periodic subcode Q (~75 Hz in PAUSE/PLAY) and 2x playback (~150 sectors/s)."
+  "Advance CD Block periodic subcode Q (~75 Hz in PAUSE/PLAY), 1x CD-DA audio, and 2x data playback."
   (when (= *cdisc-open* 1)
     (cond
       ((= *cdb-status* +cdb-stat-play+)
        (setq *cdb-play-lines* (+ *cdb-play-lines* 1))
-       (when (>= *cdb-play-lines* 100)
-         (setq *cdb-play-lines* 0)
-         (if (<= *cdb-fad* *cdb-play-end*)
-             (if (and (< *cdb-cddev-con* +cdb-max-parts+) (= *cdb-free-blocks* 0))
-                 (cdb-set-hirq (logior +hirq-bful+ +hirq-scdq+))
-                 (progn
-                   (when (< *cdb-cddev-con* +cdb-max-parts+)
-                     (cdb-store-sector *cdb-cddev-con* *cdb-fad*))
-                   (setq *cdb-fad* (+ *cdb-fad* 1))
-                   (cdb-set-hirq +hirq-scdq+)
-                   (when (> *cdb-fad* *cdb-play-end*)
-                     (setq *cdb-status* +cdb-stat-pause+)
-                     (cdb-set-hirq +hirq-pend+))))
-             (progn
-               (setq *cdb-status* +cdb-stat-pause+)
-               (cdb-set-hirq +hirq-pend+)))))
+       (let* ((tr (cdisc-track-of *cdb-fad*))
+              (is-audio (if (and (/= tr 0) (= (cdisc-track-type tr) +cdisc-tr-audio+)) 1 0))
+              (period (if (= is-audio 1) 210 100)))
+         (declare (type u32 tr) (type u8 is-audio) (type u16 period))
+         (when (>= *cdb-play-lines* period)
+           (setq *cdb-play-lines* 0)
+           (if (<= *cdb-fad* *cdb-play-end*)
+               (if (= is-audio 1)
+                   (progn
+                     (cdisc-read-raw *cdb-fad* +cdb-raw-tmp+)
+                     (scsp-cdda-push +cdb-raw-tmp+)
+                     (setq *cdb-fad* (+ *cdb-fad* 1))
+                     (cdb-set-hirq +hirq-scdq+)
+                     (when (> *cdb-fad* *cdb-play-end*)
+                       (setq *cdb-status* +cdb-stat-pause+)
+                       (cdb-set-hirq +hirq-pend+)))
+                   (if (and (< *cdb-cddev-con* +cdb-max-parts+) (= *cdb-free-blocks* 0))
+                       (cdb-set-hirq (logior +hirq-bful+ +hirq-scdq+))
+                       (progn
+                         (when (< *cdb-cddev-con* +cdb-max-parts+)
+                           (cdb-store-sector *cdb-cddev-con* *cdb-fad*))
+                         (setq *cdb-fad* (+ *cdb-fad* 1))
+                         (cdb-set-hirq +hirq-scdq+)
+                         (when (> *cdb-fad* *cdb-play-end*)
+                           (setq *cdb-status* +cdb-stat-pause+)
+                           (cdb-set-hirq +hirq-pend+)))))
+               (progn
+                 (setq *cdb-status* +cdb-stat-pause+)
+                 (cdb-set-hirq +hirq-pend+))))))
       ((or (= *cdb-status* +cdb-stat-pause+) (= *cdb-status* +cdb-stat-standby+))
        (setq *cdb-play-lines* (+ *cdb-play-lines* 1))
        (when (>= *cdb-play-lines* 210)

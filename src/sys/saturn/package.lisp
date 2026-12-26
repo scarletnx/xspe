@@ -13,14 +13,16 @@
     #:+bios-base+ #:+wraml-base+ #:+wramh-base+ #:+vdp1-vram+ #:+vdp1-fb+
     #:+vdp2-vram+ #:+vdp2-cram+ #:+scsp-ram+ #:+bup-ram+ #:+cdb-buf+
     #:sat-read8 #:sat-read16 #:sat-read32 #:sat-write8 #:sat-write16 #:sat-write32
-    #:sat-peek32 #:*sat-unmapped*
+    #:sat-peek32 #:*sat-unmapped* #:*sh-dmac-count*
     ;; SCU & SMPC (scu.lisp)
     #:*scu-ist* #:*scu-ims* #:*scu-dma-count* #:*smpc-pad1* #:*smpc-pad1-analog*
     #:scu-raise-irq #:scu-read32 #:scu-write32 #:smpc-read8 #:smpc-write8
     ;; SCSP & M68EC000 (scsp.lisp)
     #:*m68k* #:*m68k-insns* #:*scsp-scieb* #:*scsp-scipd* #:*scsp-mcieb* #:*scsp-mcipd*
-    #:*scsp-dma-cnt* #:scsp-reset #:scsp-read8 #:scsp-read16 #:scsp-write8 #:scsp-write16
-    #:scsp-snd-on #:scsp-snd-off #:scsp-scanline
+    #:*scsp-dma-cnt* #:*scsp-sample-cnt* #:*scsp-last-l* #:*scsp-last-r* #:*audio-on*
+    #:scsp-reset #:scsp-read8 #:scsp-read16 #:scsp-write8 #:scsp-write16
+    #:scsp-snd-on #:scsp-snd-off #:scsp-scanline #:scsp-tick-sample
+    #:scsp-cdda-push #:scsp-cdda-clear
     ;; CD Block (cdblock.lisp)
     #:*cdb-hirq* #:*cdb-hirqmask* #:*cdb-cr1* #:*cdb-cr2* #:*cdb-cr3* #:*cdb-cr4*
     #:*cdb-cmds-run* #:*cdb-free-blocks* #:*cdb-status*

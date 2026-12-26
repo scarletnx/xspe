@@ -1,0 +1,277 @@
+;;;; dmacscsp.lisp - unit tests for Saturn SH7604 on-chip DMAC and YMF292-F SCSP 32-slot synth & CD-DA.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.saturn)
+
+(declaim (type u32 *dmacscsp-fails*))
+(defparameter *dmacscsp-fails* 0)
+
+(defmacro check-eq (label got want)
+  (let ((g (gensym "G")) (w (gensym "W")))
+    `(let ((,g ,got) (,w ,want))
+       (declare (type u32 ,g ,w))
+       (if (= ,g ,w)
+           (say 0 "ok " ,label)
+           (progn
+             (setq *dmacscsp-fails* (+ *dmacscsp-fails* 1))
+             (say 0 "FAIL " ,label " got " (hex ,g 8) " want " (hex ,w 8))))
+       nil)))
+
+(defmacro check-s32 (label got want)
+  (let ((g (gensym "G")) (w (gensym "W")))
+    `(let ((,g ,got) (,w ,want))
+       (declare (type s32 ,g ,w))
+       (if (= ,g ,w)
+           (say 0 "ok " ,label)
+           (progn
+             (setq *dmacscsp-fails* (+ *dmacscsp-fails* 1))
+             (say 0 "FAIL " ,label " got " (hex (wrap 32 ,g) 8) " want " (hex (wrap 32 ,w) 8))))
+       nil)))
+
+(defun test-sh7604-dmac ()
+  (saturn-reset)
+  (setq *audio-on* 0)
+
+  ;; 1. DRCR0/1 (FFFFFE71h/72h) and IPRA (FFFFFEE2h) readback & masking
+  (sat-write8 #xFFFFFE71 #xFF)
+  (sat-write8 #xFFFFFE72 #x02)
+  (check-eq "dmac-drcr0" (sat-read8 #xFFFFFE71) #x03)
+  (check-eq "dmac-drcr1" (sat-read8 #xFFFFFE72) #x02)
+  (sat-write16 #xFFFFFEE2 #xABCD)
+  (check-eq "dmac-ipra" (sat-read16 #xFFFFFEE2) #xABC0)
+
+  ;; 2. Level-sensitive CHCR1.DE before DMAOR.DME (16-bit auto-request, CHCR=5601h, DMAOR=09h)
+  (dotimes (i 8)
+    (sat-write16 (+ #x06040000 (* i 2)) (wrap 16 (+ #x1000 i)))
+    (sat-write16 (+ #x06040100 (* i 2)) 0))
+  (sat-write32 #xFFFFFF90 #x06040000)   ; SAR1
+  (sat-write32 #xFFFFFF94 #x06040100)   ; DAR1
+  (sat-write32 #xFFFFFF98 8)            ; TCR1 = 8 words (16 bytes)
+  (sat-write32 #xFFFFFF9C #x5601)       ; CHCR1: DM=01, SM=01, TS=01 (16-bit), AR=1, DE=1 (DME still 0)
+  (check-eq "dmac-ch1-armed-idle" (sat-read16 #x06040100) 0)
+  (sat-write32 #xFFFFFFB0 #x0009)       ; DMAOR: PR=1, DME=1 -> triggers armed CH1
+  (check-eq "dmac-ch1-16b-first" (sat-read16 #x06040100) #x1000)
+  (check-eq "dmac-ch1-16b-last"  (sat-read16 #x0604010E) #x1007)
+  (check-eq "dmac-ch1-sar-adv"   (sat-read32 #xFFFFFF90) #x06040010)
+  (check-eq "dmac-ch1-dar-adv"   (sat-read32 #xFFFFFF94) #x06040110)
+  (check-eq "dmac-ch1-tcr-zero"  (sat-read32 #xFFFFFF98) 0)
+
+  ;; 3. Hardware read-1-then-write-0 TE clearing rule
+  (sat-write32 #xFFFFFF9C 0)            ; write 0 BEFORE reading CHCR1 -> TE stays 1
+  (check-eq "dmac-te-sticky" (logand (sat-read32 #xFFFFFF9C) 2) 2)
+  (sat-write32 #xFFFFFF9C 0)            ; write 0 AFTER reading CHCR1 -> TE clears
+  (check-eq "dmac-te-cleared" (logand (sat-read32 #xFFFFFF9C) 2) 0)
+
+  ;; 4. 16-byte burst transfer (TS=3, 8 longwords = 32 bytes, DM=01 inc & DM=10 dec)
+  (dotimes (i 8)
+    (sat-write32 (+ #x06040200 (* i 4)) (wrap 32 (+ #xCAFE0000 i)))
+    (sat-write32 (+ #x06040300 (* i 4)) 0))
+  (sat-write32 #xFFFFFF80 #x06040200)   ; SAR0
+  (sat-write32 #xFFFFFF84 #x06040300)   ; DAR0
+  (sat-write32 #xFFFFFF88 8)            ; TCR0 = 8 longwords (2 x 16-byte bursts)
+  (sat-write32 #xFFFFFF8C #x5E01)       ; CHCR0: DM=01, SM=01, TS=11 (16B), AR=1, DE=1
+  (check-eq "dmac-16B-w0" (sat-read32 #x06040300) #xCAFE0000)
+  (check-eq "dmac-16B-w7" (sat-read32 #x0604031C) #xCAFE0007)
+  (check-eq "dmac-16B-sar" (sat-read32 #xFFFFFF80) #x06040220)
+  (check-eq "dmac-16B-dar" (sat-read32 #xFFFFFF84) #x06040320)
+  (sat-read32 #xFFFFFF8C)
+  (sat-write32 #xFFFFFF8C 0)
+
+  ;; 5. 8-bit fixed-source fill (TS=0, SM=00 fixed, DM=01 inc)
+  (sat-write8 #x06040400 #x5A)
+  (sat-write32 #x06040410 0)
+  (sat-write32 #xFFFFFF80 #x06040400)
+  (sat-write32 #xFFFFFF84 #x06040410)
+  (sat-write32 #xFFFFFF88 4)
+  (sat-write32 #xFFFFFF8C #x4201)       ; DM=01, SM=00, TS=00 (8-bit), AR=1, DE=1
+  (check-eq "dmac-8b-fill" (sat-read32 #x06040410) #x5A5A5A5A)
+  (sat-read32 #xFFFFFF8C)
+  (sat-write32 #xFFFFFF8C 0)
+
+  ;; 6. DMAC IRQ routing (IPRA[11:8] + VCRDMA0/1, Ch0 beats Ch1 on tie) and Slave SH-2 isolation
+  (sat-write16 #xFFFFFEE2 #x0A00)       ; DMAC priority = 10
+  (sat-write32 #xFFFFFFA0 #x68)         ; VCRDMA0 = 0x68
+  (sat-write32 #xFFFFFFA8 #x69)         ; VCRDMA1 = 0x69
+  (sat-write32 #xFFFFFF90 #x06040200)
+  (sat-write32 #xFFFFFF94 #x06040500)
+  (sat-write32 #xFFFFFF98 1)
+  (sat-write32 #xFFFFFF9C #x5A05)       ; CH1 32-bit, AR=1, IE=1, DE=1
+  (check-eq "dmac-irq-ch1-lvl" (sh-irq *msh2*) 10)
+  (check-eq "dmac-irq-ch1-vec" (sh-ivec *msh2*) #x69)
+  (sat-write32 #xFFFFFF80 #x06040200)
+  (sat-write32 #xFFFFFF84 #x06040504)
+  (sat-write32 #xFFFFFF88 1)
+  (sat-write32 #xFFFFFF8C #x5A05)       ; CH0 32-bit, AR=1, IE=1, DE=1 -> Ch0 wins tie
+  (check-eq "dmac-irq-ch0-tie" (sh-ivec *msh2*) #x68)
+  ;; Slave SH-2 has independent DMAC state
+  (setq *active-sh2* 1)
+  (check-eq "dmac-slave-isolated" (sat-read32 #xFFFFFFB0) 0)
+  (setq *active-sh2* 0)
+
+  ;; 7. Misaligned 32-bit DAR sets DMAOR.AE and aborts without writing
+  (sat-read32 #xFFFFFF8C)
+  (sat-write32 #xFFFFFF8C 0)
+  (sat-write32 #x06040600 #x11223344)
+  (sat-write32 #xFFFFFF80 #x06040200)
+  (sat-write32 #xFFFFFF84 #x06040602)   ; misaligned for 32-bit
+  (sat-write32 #xFFFFFF88 1)
+  (sat-write32 #xFFFFFF8C #x5A01)
+  (check-eq "dmac-ae-set" (logand (sat-read32 #xFFFFFFB0) 4) 4)
+  (check-eq "dmac-ae-no-write" (sat-read32 #x06040600) #x11223344)
+  nil)
+
+(defun test-scsp-synth ()
+  (saturn-reset)
+  (setq *audio-on* 0)
+
+  ;; 1. 16-bit big-endian PCM playback with SDIR=1, DISDL=7, DIPAN=0 (center), MVOL=15
+  (mem-write 16 (+ +scsp-ram+ #x1000) #x4000) ; +16384
+  (mem-write 16 (+ +scsp-ram+ #x1002) #x2000) ; +8192
+  (mem-write 16 (+ +scsp-ram+ #x1004) #xE000) ; -8192
+  (mem-write 16 (+ +scsp-ram+ #x1006) #xC000) ; -16384
+  (scsp-write16 #x400 #x020F)           ; MEM4MB=1, MVOL=15 (0 dB)
+  (scsp-write16 #x002 #x1000)           ; Slot 0 SA = 0x1000
+  (scsp-write16 #x004 0)                ; LSA = 0
+  (scsp-write16 #x006 4)                ; LEA = 4
+  (scsp-write16 #x008 #x001F)           ; AR = 31 (instant attack)
+  (scsp-write16 #x00A #x001F)           ; RR = 31
+  (scsp-write16 #x00C #x0100)           ; SDIR = 1, TL = 0
+  (scsp-write16 #x010 #x0000)           ; OCT = 0, FNS = 0 (1.0 sample/tick)
+  (scsp-write16 #x016 #xE000)           ; DISDL = 7 (0 dB), DIPAN = 0 (center)
+  (scsp-write16 #x000 #x1820)           ; KYONEX=1, KYONB=1, LPCTL=1 (Normal), PCM8B=0
+  (scsp-tick-sample)
+  (check-s32 "scsp-pcm16-s0-l" *scsp-last-l* 16384)
+  (check-s32 "scsp-pcm16-s0-r" *scsp-last-r* 16384)
+  (scsp-tick-sample)
+  (check-s32 "scsp-pcm16-s1-l" *scsp-last-l* 8192)
+  ;; Test DIPAN: 0Fh = hard Right (Left muted), 1Fh = hard Left (Right muted)
+  (scsp-write16 #x016 #xEF00)           ; DISDL=7, DIPAN=0Fh -> Right only
+  (scsp-tick-sample)
+  (check-s32 "scsp-pan-r-only-l" *scsp-last-l* 0)
+  (check-s32 "scsp-pan-r-only-r" *scsp-last-r* -8192)
+  (scsp-write16 #x016 #xFF00)           ; DISDL=7, DIPAN=1Fh -> Left only
+  (scsp-tick-sample)
+  (check-s32 "scsp-pan-l-only-l" *scsp-last-l* -16384)
+  (check-s32 "scsp-pan-l-only-r" *scsp-last-r* 0)
+  ;; Normal loop wraps back to LSA=0 -> +16384
+  (scsp-write16 #x016 #xE000)
+  (scsp-tick-sample)
+  (check-s32 "scsp-loop-normal-wrap" *scsp-last-l* 16384)
+
+  ;; 2. Key-off enters Release (SGC=3 in monitor 408h) and eventually silences slot
+  (scsp-write16 #x408 #x0000)           ; MSLC = slot 0
+  (scsp-write16 #x00C #x0000)           ; SDIR = 0 (enable EG attenuation)
+  (scsp-write16 #x000 #x1020)           ; KYONEX=1, KYONB=0 -> key-off
+  (check-eq "scsp-mon-sgc-rel" (ldb (byte 2 5) (scsp-read16 #x408)) 3)
+  (dotimes (k 400) (scsp-tick-sample))
+  (check-eq "scsp-rel-eg-max" (ldb (byte 5 0) (scsp-read16 #x408)) 31)
+  (check-s32 "scsp-rel-silent" *scsp-last-l* 0)
+
+  ;; 3. 8-bit PCM (PCM8B=1), SBCTL bit-XOR, and LPCTL=0 one-shot stop at LEA
+  (mem-write 8 (+ +scsp-ram+ #x2000) #x40) ; +16384
+  (mem-write 8 (+ +scsp-ram+ #x2001) #x20) ; +8192
+  (scsp-write16 #x022 #x2000)           ; Slot 1 SA = 0x2000
+  (scsp-write16 #x024 0)                ; LSA = 0
+  (scsp-write16 #x026 2)                ; LEA = 2
+  (scsp-write16 #x028 #x001F)           ; AR = 31
+  (scsp-write16 #x02C #x0100)           ; SDIR = 1
+  (scsp-write16 #x030 #x0000)           ; OCT=0, FNS=0
+  (scsp-write16 #x036 #xE000)           ; DISDL=7, DIPAN=0
+  (scsp-write16 #x020 #x1C10)           ; KYONEX=1, KYONB=1, SBCTL1=1 (XOR 8000h), LPCTL=0, PCM8B=1
+  (scsp-tick-sample)
+  ;; 0x4000 ^ 0x8000 = 0xC000 = -16384
+  (check-s32 "scsp-pcm8-sbctl" *scsp-last-l* -16384)
+  (scsp-tick-sample)
+  ;; 0x2000 ^ 0x8000 = 0xA000 = -24576
+  (check-s32 "scsp-pcm8-s1" *scsp-last-l* -24576)
+  (scsp-tick-sample)
+  ;; Past LEA=2 in LPCTL=0 -> stopped (0)
+  (check-s32 "scsp-lpctl0-stop" *scsp-last-l* 0)
+  ;; Key-off slot 1
+  (scsp-write16 #x020 #x1000)
+
+  ;; 4. SSCTL=1 17-bit noise LFSR produces non-zero output
+  (scsp-write16 #x048 #x001F)           ; Slot 2 AR = 31
+  (scsp-write16 #x04C #x0100)           ; SDIR = 1
+  (scsp-write16 #x056 #xE000)           ; DISDL = 7
+  (scsp-write16 #x040 #x1880)           ; KYONEX=1, KYONB=1, SSCTL=1 (Noise)
+  (scsp-tick-sample)
+  (check-eq "scsp-noise-nz" (if (/= *scsp-last-l* 0) 1 0) 1)
+  (scsp-write16 #x040 #x1000)           ; Key-off slot 2
+  (scsp-write16 #x056 0)                ; Mute slot 2
+
+  ;; 5. CD-DA EXTS[0..1] mix via Slot 16 (216h) and Slot 17 (236h) EFSDL/EFPAN
+  (dotimes (i 588)
+    (mem-write 16 (+ +stage-base+ (ash i 2)) #x3000 :le)     ; L = +12288
+    (mem-write 16 (+ +stage-base+ (ash i 2) 2) #x1000 :le))  ; R = +4096
+  (scsp-cdda-push +stage-base+)
+  ;; EFSDL=0 on slots 16 & 17 -> muted (no fallback to DISDL)
+  (scsp-write16 #x216 #xE000)           ; Slot 16 DISDL=7, EFSDL=0
+  (scsp-write16 #x236 #xE000)           ; Slot 17 DISDL=7, EFSDL=0
+  (scsp-tick-sample)
+  (check-s32 "scsp-cdda-muted-l" *scsp-last-l* 0)
+  (check-s32 "scsp-cdda-muted-r" *scsp-last-r* 0)
+  (check-eq  "scsp-exts-ee0" (scsp-read16 #xEE0) #x3000)
+  (check-eq  "scsp-exts-ee2" (scsp-read16 #xEE2) #x1000)
+  ;; Route Slot 16 EXTS[0] hard Left (EFSDL=7, EFPAN=1Fh) and Slot 17 EXTS[1] hard Right (EFSDL=7, EFPAN=0Fh)
+  (scsp-write16 #x216 #x00FF)
+  (scsp-write16 #x236 #x00EF)
+  (scsp-tick-sample)
+  (check-s32 "scsp-cdda-mix-l" *scsp-last-l* 12288)
+  (check-s32 "scsp-cdda-mix-r" *scsp-last-r* 4096)
+  ;; MVOL = 0xD (-6 dB -> /2)
+  (scsp-write16 #x400 #x020D)
+  (scsp-tick-sample)
+  (check-s32 "scsp-mvol-6db-l" *scsp-last-l* 6144)
+  (check-s32 "scsp-mvol-6db-r" *scsp-last-r* 2048)
+  ;; Mute CD-DA before remaining tests
+  (scsp-write16 #x216 0)
+  (scsp-write16 #x236 0)
+  (scsp-write16 #x400 #x020F)
+
+  ;; 6. LPCTL=3 Alternate (ping-pong) loop between LSA=1 and LEA=3
+  (mem-write 16 (+ +scsp-ram+ #x3000) #x1000)
+  (mem-write 16 (+ +scsp-ram+ #x3002) #x2000)
+  (mem-write 16 (+ +scsp-ram+ #x3004) #x3000)
+  (mem-write 16 (+ +scsp-ram+ #x3006) #x4000)
+  (scsp-write16 #x062 #x3000)           ; Slot 3 SA = 0x3000
+  (scsp-write16 #x064 1)                ; LSA = 1
+  (scsp-write16 #x066 3)                ; LEA = 3
+  (scsp-write16 #x068 #x001F)           ; AR = 31
+  (scsp-write16 #x06C #x0100)           ; SDIR = 1
+  (scsp-write16 #x070 #x0000)           ; OCT = 0, FNS = 0
+  (scsp-write16 #x076 #xE000)           ; DISDL = 7, DIPAN = 0
+  (scsp-write16 #x060 #x1860)           ; KYONEX=1, KYONB=1, LPCTL=3 (Alternate)
+  (scsp-tick-sample) (check-s32 "scsp-pp-0" *scsp-last-l* #x1000)
+  (scsp-tick-sample) (check-s32 "scsp-pp-1" *scsp-last-l* #x2000)
+  (scsp-tick-sample) (check-s32 "scsp-pp-2" *scsp-last-l* #x3000)
+  (scsp-tick-sample) (check-s32 "scsp-pp-3" *scsp-last-l* #x4000)
+  (scsp-tick-sample) (check-s32 "scsp-pp-2b" *scsp-last-l* #x3000)
+  (scsp-tick-sample) (check-s32 "scsp-pp-1b" *scsp-last-l* #x2000)
+  (scsp-tick-sample) (check-s32 "scsp-pp-2c" *scsp-last-l* #x3000)
+  (scsp-write16 #x060 #x1000)
+  (scsp-write16 #x076 0)
+
+  ;; 7. Sound stack FM modulation (Slot 4 writes +16384 to stack[4], Slot 5 MDL=9 reads offset +256)
+  (mem-write 16 (+ +scsp-ram+ #x4000) #x4000) ; Slot 4 modulator = +16384
+  (mem-write 16 (+ +scsp-ram+ #x5000) #x1111) ; Slot 5 carrier[0]
+  (mem-write 16 (+ +scsp-ram+ #x5200) #x5555) ; Slot 5 carrier[256] (+16384 >> 6 = 256)
+  (scsp-write16 #x082 #x4000) (scsp-write16 #x084 0) (scsp-write16 #x086 1)
+  (scsp-write16 #x088 #x001F) (scsp-write16 #x08C #x0100) (scsp-write16 #x090 #x0000) (scsp-write16 #x096 0)
+  (scsp-write16 #x0A2 #x5000) (scsp-write16 #x0A4 0) (scsp-write16 #x0A6 512)
+  (scsp-write16 #x0A8 #x001F) (scsp-write16 #x0AC #x0100)
+  (scsp-write16 #x0AE #x9104)           ; MDL=9, MDXSL=4, MDYSL=4 (both stack[4])
+  (scsp-write16 #x0B0 #x0000) (scsp-write16 #x0B6 #xE000)
+  (scsp-write16 #x080 #x0820)           ; Slot 4 KYONB=1, LPCTL=1
+  (scsp-write16 #x0A0 #x1820)           ; Slot 5 KYONEX=1, KYONB=1, LPCTL=1
+  (scsp-tick-sample)
+  (check-s32 "scsp-fm-carrier" *scsp-last-l* #x5555)
+  nil)
+
+(define-entry main "main" ()
+  (test-sh7604-dmac)
+  (test-scsp-synth)
+  (if (= *dmacscsp-fails* 0)
+      (say 0 "PASS saturn_dmacscsp")
+      (say 0 "FAIL saturn_dmacscsp count=" (udec *dmacscsp-fails*)))
+  (if (= *dmacscsp-fails* 0) 0 1))

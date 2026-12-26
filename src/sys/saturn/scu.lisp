@@ -53,7 +53,8 @@
 (declaim (notinline sat-read8 sat-write8 sat-read32 sat-write32
                     cdb-update-irq smpc-ireg0-write saturn-slave-on
                     scsp-snd-on scsp-snd-off
-                    sat-frt-irq-level sat-frt-irq-vec))
+                    sat-frt-irq-level sat-frt-irq-vec
+                    sat-dmac-irq-level sat-dmac-irq-vec))
 
 ;;; ---- SCU registers (05FE0000h): three DMA channels of 20h bytes, the timers and interrupts -----
 
@@ -124,10 +125,13 @@
           ((/= (logand pend +scu-irq-dma1+) 0)    (setq lvl 6  vec #x4A))
           ((/= (logand pend +scu-irq-dma0+) 0)    (setq lvl 5  vec #x4B))
           ((/= (logand pend +scu-irq-vdp1+) 0)    (setq lvl 2  vec #x4D)))
-    (let ((flvl (sat-frt-irq-level 0)))
-      (declare (type u8 flvl))
+    (let ((flvl (sat-frt-irq-level 0))
+          (dlvl (sat-dmac-irq-level 0)))
+      (declare (type u8 flvl dlvl))
       (when (> flvl lvl)
-        (setq lvl flvl vec (sat-frt-irq-vec 0))))
+        (setq lvl flvl vec (sat-frt-irq-vec 0)))
+      (when (> dlvl lvl)
+        (setq lvl dlvl vec (sat-dmac-irq-vec 0))))
     (setf (sh-irq *msh2*) lvl
           (sh-ivec *msh2*) vec))
   nil)
