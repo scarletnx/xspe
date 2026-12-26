@@ -228,10 +228,11 @@
 
 ;; The picture is made when the display is shown: the video memory and the registers as they are then. The rows read
 ;; them out of the variables below, which VGA-PICTURE sets (a kit cannot replace a struct global by the VGA given).
-(declaim (type u32 *shown-size* *shown-kind* *shown-doubled* *shown-height* *shown-font0* *shown-font1* *shown-flags*
+(declaim (type u32 *shown-size* *shown-width* *shown-lines* *shown-kind* *shown-doubled* *shown-height* *shown-font0* *shown-font1* *shown-flags*
                *shown-planes* *shown-vmask* *shown-vram* *shown-words* *line-addr* *line-row* *line-cursor*)
          (type (simple-array u32 (256)) *shown-dac*) (type (simple-array u32 (16)) *shown-att*))
 (defparameter *shown-size* 0 "the picture's size, width + 65536 x height")
+(defparameter *shown-width* 0) (defparameter *shown-lines* 0)
 (defparameter *shown-kind* 0) (defparameter *shown-doubled* 0) (defparameter *shown-height* 1)
 (defparameter *shown-font0* 0) (defparameter *shown-font1* 0) (defparameter *shown-flags* 0) (defparameter *shown-planes* 0)
 (defparameter *shown-vmask* 0) (defparameter *shown-vram* 0 "the flat address of the video memory")
@@ -239,14 +240,14 @@
 (defparameter *line-addr* 0) (defparameter *line-row* 0) (defparameter *line-cursor* 0)
 (defvar *shown-dac* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *shown-att* (make-array 16 :element-type 'u32 :initial-element 0))
-(define-run-variables *shown-size* *shown-kind* *shown-doubled* *shown-height*
+(define-run-variables *shown-size* *shown-width* *shown-lines* *shown-kind* *shown-doubled* *shown-height*
                       *shown-font0* *shown-font1* *shown-flags* *shown-planes*
                       *shown-vmask* *shown-vram* *shown-words*
                       *line-addr* *line-row* *line-cursor* *shown-dac* *shown-att*)
 
 (define-picture-rows vga-rows
   :isa isa.vga:screen :step isa.vga:screen-step :state (isa.vga:make-screen)
-  :size (2560 1600) :now ((logand *shown-size* #xFFFF) (ash *shown-size* -16))
+  :size (2560 1600) :now (*shown-width* *shown-lines*)
   :x isa.vga::x :y isa.vga::y :colour isa.vga::rgb
   :program (4 k (isa.vga:screen-insn k *shown-kind* *shown-doubled*))
   :values ((isa.vga::addr *line-addr*)
@@ -267,7 +268,8 @@
   (declare (type vga v))
   (let ((s (vga-size v)))
     (declare (type u32 s))
-    (setq *shown-size* (vga-lastsize v) *shown-kind* (line-kind v) *shown-doubled* (dots-doubled v)
+    (setq *shown-size* (vga-lastsize v) *shown-width* (logand (vga-lastsize v) #xFFFF) *shown-lines* (ash (vga-lastsize v) -16)
+          *shown-kind* (line-kind v) *shown-doubled* (dots-doubled v)
           *shown-height* (cell-height v) *shown-font0* (font-base v 0) *shown-font1* (font-base v 1)
           *shown-flags* (logior (if (logbitp 3 (ar v #x10)) 1 0) (if (logbitp 2 (ar v #x10)) 2 0))
           *shown-planes* (mask16 (logand (ar v #x12) #xF)) *shown-vmask* (- (vga-vsize v) 1)
