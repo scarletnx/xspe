@@ -197,9 +197,9 @@
 (defbusmap pcfx-io (:bits 16 :sizes (8 16 32) :order :le :aligned t
                     :default (:read (progn (setq *pcfx-unmapped* (+ *pcfx-unmapped* 1)) 0)
                               :write (setq *pcfx-unmapped* (+ *pcfx-unmapped* 1))))
-  (pad0-ctrl (:decode #xFFFC #x0000) :read *pad0-ctrl* :write (pcfx-pad-ctrl-write 0 v))
+  (pad0-ctrl (:decode #xFFFC #x0000) :value *pad0-ctrl* :write (pcfx-pad-ctrl-write 0 v))
   (pad0-data (:decode #xFFFC #x0040) :read (pcfx-pad-data-read 0) :access :ro)
-  (pad1-ctrl (:decode #xFFFC #x0080) :read *pad1-ctrl* :write (pcfx-pad-ctrl-write 1 v))
+  (pad1-ctrl (:decode #xFFFC #x0080) :value *pad1-ctrl* :write (pcfx-pad-ctrl-write 1 v))
   (pad1-data (:decode #xFFFC #x00C0) :read (pcfx-pad-data-read 1) :access :ro)
   (pads      #x0000 #x100 :read 0 :write :ignored)
   (vce       #x0300 #x100 :read (vce-read16 off) :write (vce-write16 off (logand v #xFFFF)))

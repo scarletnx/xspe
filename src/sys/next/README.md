@@ -57,3 +57,16 @@ MAME (`src/mame/next/next.cpp`, `[MAME]`) and the NeXT Hardware Reference
 - Canon Magneto-Optical drive exposes register state and status flags; active
   block storage boots through the NCR 53C90 SCSI (`--disk`) and 82077AA floppy
   (`--floppy`) devices.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--rom FILE` | none | 128 KiB boot ROM (`01000000h`) |
+| `--disk FILE` | none | SCSI hard disk image attached to NCR 53C90 ID 0 |
+| `--floppy FILE` | none | floppy disk image attached to Intel 82077AA drive 0 |
+| `--entry ADDR` | from ROM/ELF | override start address |
+| `--model-index N` | `0` | subscribed hardware revision index (`0..15`) |
+| `--frame-hash N` | `0` | print a display hash every N frames (`0`: never) |

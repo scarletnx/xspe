@@ -80,6 +80,9 @@
   (setq *dma-page* v *dma-pending* 1)
   nil)
 
+(defun nes-pad0-open-bus-mask ()
+  (if (machine-model-has nes :famicom-pad) #xF8 #xE0))
+
 ;; the first line that has the address and the direction answers: a register that is read only or write only lets the
 ;; other direction go on to the lines after it
 (defbusmap nes-bus (:bits 16 :sizes (8) :open 0 :peek ((8 nes-peek8))
@@ -93,7 +96,7 @@
               :after-read (setq *bus* v) :share 50000)
   (oam-dma    #x4014 1 :write (nes-oam-request v))
   (apu-status #x4015 1 :read (logior (apu-status) (logand *ibus* #x20)) :peek (values *bus*))
-  (pad-0      #x4016 1 :read (logior (pad-read 0) (logand *bus* (if (machine-model-has nes :famicom-pad) #xF8 #xE0)))
+  (pad-0      #x4016 1 :read (logior (pad-read 0) (logand *bus* (nes-pad0-open-bus-mask)))
               :write (pad-strobe v) :peek (values *bus*) :after-read (setq *bus* v))
   (pad-1      #x4017 1 :read (logior (pad-read 1) (logand *bus* #xE0)) :peek (values *bus*) :after-read (setq *bus* v))
   (apu        #x4000 #x18 :write (apu-write a v))

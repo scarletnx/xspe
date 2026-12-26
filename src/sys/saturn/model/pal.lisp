@@ -6,7 +6,7 @@
 
 (in-package :sys.saturn)
 
-(defmodel pal :family saturn :role :machine
+(defmodel pal :family saturnhw :role :machine
   :doc "Sega Saturn (PAL, Europe): dual SH-2, SMPC area code C"
   :area-code #x0C
   :lines 313

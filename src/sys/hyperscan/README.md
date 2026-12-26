@@ -87,3 +87,16 @@ Architecture Manual (`[SCOREARCH]`), and public SPCE3200 / SPG290 memory-map sum
 4. **HyperScan controller MCU serial timing:** The controller's internal SPC MCU serial
    bit-stream timing is approximated via a 32-bit latch/shift register plus direct-read
    shadow registers *(unverified against real controller logic captures)*.
+
+<!-- modes -->
+Modes: `hle`, `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | 8 MiB NOR Flash BIOS image (`lle` mode) |
+| `--card FILE` | none | ISO-15693 RFID trading card image |
+| `--model N` | `0` | subscribed hardware revision index (`0`: NTSC, `1`: PAL) |
+| `--entry ADDR` | from image | override start PC address |
+| `--frame-hash N` | `0` | print a hash of the display every N frames (`0`: never) |
+| `--regs` | off | print S+core7 GPRs, CR0..CR5 and PC at exit |

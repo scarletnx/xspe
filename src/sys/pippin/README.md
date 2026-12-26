@@ -52,3 +52,16 @@ Hardware description of the Apple / Bandai Pippin multimedia console
   MDB validation and ISO 9660 boot is left to the Mac/Pippin OS ROM.
 - Exact TAOS ASIC register offsets beyond documented Mac/Pippin I/O windows are
   marked `*(unverified)*` pending full hardware/MAME register cross-check.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--rom FILE` | none | 4 MiB boot ROM (`FFC00000h`) |
+| `--cdrom FILE` | none | CD-ROM image (ISO 9660 or HFS) |
+| `--entry ADDR` | from ROM/ELF | override start address |
+| `--no-flicker-filter` | off | disable TAOS 3-tap vertical TV flicker filter |
+| `--model-index N` | `0` | subscribed hardware revision index (`0..15`) |
+| `--frame-hash N` | `0` | print a display hash every N frames (`0`: never) |

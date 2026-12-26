@@ -28,3 +28,12 @@ Hardware description of the Atari **Lynx** (1989) and **Lynx II** (1991) handhel
 - Encrypted commercial `.lnx` cartridge decryption requires the official 512 B Boot ROM via `--bios` (the built-in HLE stub boots `.o` homebrew executables directly without RSA decryption).
 - ComLynx UART (`FD8Ch–FD8Dh`) provides TX-ready / loopback status; external multi-console serial transport is not wired yet.
 - Suzy sprite execution runs instantaneously on `SPRGO`/`CPUSLEEP` rather than stealing exact bus cycles from the 65SC02.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios FILE` | none | optional 512 B boot ROM (`FE00h-FFFFh`) |
+| `--frame-hash N` | `0` | print a hash of the screen every N frames (`0`: never) |

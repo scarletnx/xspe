@@ -32,7 +32,7 @@
 (defdevreg jerry joystick      #x4000 :var *joystick* :reset #xFFFF
   :write ((setq *joystick* (logior #xFF00 (logand v #x00FF)))))
 ;; active-low fire buttons (released) and bit 4 NTSC (1) / PAL (0) from model
-(defdevreg jerry joybuts       #x4002 :var *joybuts* :access :ro :reset #x001F
+(defdevreg jerry joybuts       #x4002 :var *joybuts* :slot t :access :ro :reset #x001F
   :read (logior (logand *joybuts* #xFFEF) (machine-model-value jaguar :ntsc-bit)))
 (defdevreg jerry dsp-flags-high #xA100 :place (ldb (byte 16 16) *dsp-flags*))
 (defdevreg jerry dsp-flags-low  #xA102 :place (ldb (byte 16 0) *dsp-flags*))

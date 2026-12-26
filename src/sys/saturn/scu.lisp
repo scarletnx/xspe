@@ -202,7 +202,7 @@
         (aref *smpc-oreg* 6) (aref *smpc-smem* 1)
         (aref *smpc-oreg* 7) (aref *smpc-smem* 2)
         (aref *smpc-oreg* 8) (aref *smpc-smem* 3)
-        (aref *smpc-oreg* 9) (machine-model-value saturn :area-code)
+        (aref *smpc-oreg* 9) (machine-model-value saturnhw :area-code)
         (aref *smpc-oreg* 10) (ldb (byte 8 8) *smpc-pad1*)
         (aref *smpc-oreg* 11) (ldb (byte 8 0) *smpc-pad1*))
   (setq *smpc-sr* #x80)

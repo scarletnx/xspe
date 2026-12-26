@@ -56,3 +56,14 @@ SCC68070 User Manual (`[SCC68070UM]`).
 - SCC68070 on-chip MMU segment descriptors are tracked in registers, but
   instruction-level virtual-to-physical translation is not hooked into
   `src/isa/m68k/mmu.lisp` yet.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--rom FILE` | none | 512 KiB CD-i system ROM image (`00400000h`) |
+| `--dvc` | off | enable optional Digital Video Cartridge slot presence |
+| `--model-index N` | `0` | subscribed CD-i revision index (`0..15`) |
+| `--frame-hash N` | `0` | print a display hash every N frames (`0`: never) |

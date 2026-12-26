@@ -129,7 +129,7 @@
          (taps (logior (logand fb-reg #x3F)
                        (ash (logand (ash ctrl -7) 1) 7)
                        (ash (logand (ash fb-reg -6) 3) 10)))
-         (par (logand (popcnt (logand sh taps)) 1))
+         (par (logand (popcnt 16 (logand sh taps)) 1))
          (in-bit (logxor 1 par))
          (nsh (logand (logior (ash sh 1) in-bit) #xFFF))
          (vol (sext 8 (aref *aud-vol* ch))))

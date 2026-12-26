@@ -3,17 +3,14 @@
 # the save memory, the GPIO port and its clock, the display (gpu.lisp), the memory map, the cartridge, the DMA channels, the sound, the timers, the LCD's timing, the registers, the CPU and its run
 # loop, the BIOS's boot state. The HLE BIOS (bios/) is its own area; the entry (main.lisp) is XSPE_MACHINE_MAIN.
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
-list(APPEND XSPE_LISP
-    ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/package.lisp
-    ${XSPE_CORE_UNIT}
-    ${XSPE_CORE_UNIT_WINDOWS}
 if(NOT DEFINED XSPE_GBA_MODEL_FILES)
     xspe_machine_revisions(gba ${CMAKE_CURRENT_LIST_DIR} agb001)
 endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS}
     ${XSPE_GBA_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
