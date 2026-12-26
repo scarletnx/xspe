@@ -3,6 +3,10 @@
 
 ;; given: *vmode* 1: a pixel is only converted with the video on (TOM-RENDER-LINE's ground, TOM-WALK-OP's return)
 ;; given: (< y +screen-h+): a line is only walked for the 240 that are shown
+;; given: (>= addr +dram-size+): ADDR is masked to DRAM, the old text's test never holds
+;; given: *cpu*: the CPU's interrupt lines are only written
+;; given: *int1-enable* FF: five sources have an enable bit
+;; given: *olp* C00007: OLP is a phrase's address in 24 bits; its bits 22 and 23 are never set here (past DRAM either way)
 ;; equal: #x1FFFF8 as 2097145 in (set-reg next (logand (ash link 3) #x1FFFF8)): eight times a number has no bit 0
 ;; equal: #x1FFFF8 as 2097145 in (set-reg next (logand (+ (reg at) 8) #x1FFFF8)): AT is eight times a number
 ;; equal: 8 as 9 in (set-reg next (logand (+ (reg at) 8) #x1FFFF8)): AT is eight times a number, and the mask drops the low 3 bits
@@ -88,7 +92,7 @@
     (cond
       ((= type 3)
        (setq hi (ash link -8)
-             lo (logior (wrap 32 (ash link 24)) (ash (random-of (random-below 8) 0 0 1 1 1 2 2 3) 14) (ash (random-of (picture-ypos y) (+ 24 (* 2 y)) (+ 24 (* 2 y)) #x7FF #x7FE) 3) 3))
+             lo (logior (wrap 32 (ash link 24)) (ash (random-of (random-below 8) 0 0 1 1 1 2 2 3) 14) (ash (random-of (picture-ypos y) (+ 24 (* 2 y)) (+ 24 (* 2 y)) (+ 23 (* 2 y)) (+ 25 (* 2 y)) #x7FF #x7FE) 3) 3))
        ;; where the branch is not taken: a bitmap of its own, so that taking it shows
        (picture-bitmap (+ a 8) (random-of 0 1) (picture-link) y))
       (t
@@ -121,15 +125,20 @@
   :size (320 240) :states 10
   :state ((k)
           (setq *int1-pend* 0 *int1-enable* 0 *op-objects* 0 *vi-irqs* 0)
-          (tom-write16 #x004E (random-of #xFFFF 0 (+ 24 (* 2 (random-below 240)))))
+          (tom-write16 #x004E (random-of #xFFFF 0 1 (+ 24 (* 2 (random-below 240)))))
           (dotimes (i 256) (tom-write16 (+ #x0400 (* 2 i)) (random-of (logand (random-bits) #xFFFF) (logand (random-bits) #xFFFF) 0)))
           (picture-bytes +pic-data+ 2048)
           (picture-bytes (- #x200000 256) 64)
           (picture-bytes 0 64)
           (picture-bytes +pic-list+ (* 8 (- +pic-objects+ 3)))
           (dotimes (i +pic-objects+) (picture-object i (random-below 240)))
-          (picture-registers))
+          (picture-registers)
+          (tom-write16 #x00E0 (logand (random-bits) #x1F1F))
+          ;; a place that no write of OLP gives: DRAM's last byte, one short of the test for past its end
+          (when (= k 3) (tom-write16 #x0026 #xFFFF)))
   :line ((y)
+         ;; OLP one short of the test for past DRAM's end, a place that no write of it gives, with the video on
+         (when (= (random-below 300) 0) (setq *olp* #x1FFFFF *vmode* #x0101))
          (case (random-below 6)
            (0 (picture-object (random-below +pic-objects+) y))
            (1 (dotimes (i 3) (picture-object (random-below +pic-objects+) y)))
