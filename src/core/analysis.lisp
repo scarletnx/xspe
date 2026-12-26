@@ -657,9 +657,14 @@
     "True when X contains :unknown, plan wrappers, or any float operator."
     (cond ((atom x) (eq x :unknown))
           ((member (car x) '(:unknown %plan-node let let*
-                             fadd fsub fmul fdiv fsqrt ffma fcmp fcvt
-                             fcvt-to-int fcvt-from-int fmin fmax fsat
-                             fround fround-int fnan fneg fabs frecip frsqrt)) t)
+                             fadd fsub fmul fdiv fsqrt ffma ffma-scale frem fcmp fcvt
+                             feq flt fle funord fcmp-signals
+                             fcvt-to-int fcvt-from-int int-to-f fflags
+                             fmin fmax fminnum fmaxnum fsat
+                             fround fround-int fround-parts fnan fneg fabs fcopysign
+                             fquiet fdefault-nan fcanon fdaz fftz finfinity
+                             fnan-p fsnan-p finf-p fzero-p fsubnormal-p fsign fsig funit-exp
+                             frecip frsqrt)) t)
           (t (or (expr-has-float-or-unknown-p (car x)) (expr-has-float-or-unknown-p (cdr x))))))
 
   (defun expr-trivial-same-p (a b simp-fn)

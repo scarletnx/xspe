@@ -98,6 +98,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/fnan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ffnan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fpflags.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/floatprove.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prove.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lanes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/permute.lisp

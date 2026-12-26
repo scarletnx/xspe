@@ -255,7 +255,8 @@
     ;; a single's comparisons by their bits (FEXACT-F32-COMPARE): related to each other, as a host's
     ;; predicate table reads them (VMX's vcmpgefp is fle, the table's GE reads flt and feq)
     (show "a single's <= = its < or its ="
-          (prove-same '(fle :f32 x y) '(logior (flt :f32 x y) (feq :f32 x y)) :fields singles))
+          (let ((*prove-host-ieee-nan* t))
+            (prove-same '(fle :f32 x y) '(logior (flt :f32 x y) (feq :f32 x y)) :fields singles)))
     (show "  its < alone (wrong)" (prove-same '(fle :f32 x y) '(flt :f32 x y) :fields singles))
     (show "a single's < = not >= and ordered"
           (prove-same '(flt :f32 x y) '(b2i (and (= (fle :f32 y x) 0) (= (funord :f32 x y) 0))) :fields singles))))

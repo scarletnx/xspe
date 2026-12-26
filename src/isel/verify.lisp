@@ -258,7 +258,7 @@
                 unless (eq (car r) :proved) return r)
           (append (list :proved)
                   (and assumed (list :assume assumed))
-                  (and exact (list :exact (reverse exact)))
+                  (and exact (list :sampled t :exact (reverse exact)))
                   (and lemma (list :lemma lemma))))))
 
   ;; ---- the sampling verifier -----------------------------------------------------
