@@ -63,6 +63,14 @@
 (defpv pv-setup row-bytes 9 fb-w-linestride "its rows" (set-registers (stride (* 8 units))))
 (defpv pv-setup row-full 10 fb-w-ctrl "where that register is 0, a row after the other" (set-registers (stride (* (reg wide) (if (of-16) 2 4)))))
 
+(defpv pv-setup parameters 11 param-base "the scene's" (set-registers (plane (* 4 word))))
+(defpv pv-setup background 12 backgnd-t "its colour is its first vertex's, which stands after three words that rule it, the vertex's place and, with a texture, its place there"
+  (let* ((from (+ (reg plane) (* 4 tag))) (at (+ from (if (logbitp 3 (reg vram (by-32 from))) 32 24))))
+    (declare (type u32 from at))
+    (set-registers (behind (logior (reg vram (by-32 at)) (ash (logand (reg vram (by-32 (+ at 2))) 255) 16))))))
+(defpv pv-setup whole 13 none "no triangle, but all pixels of the picture"
+  (set-registers (x0 0) (x1 (reg wide)) (y0 0) (y1 (reg high)) (first 0) (past (reg wide))))
+
 ;;; ---- once a row -------------------------------------------------------------------------------------------
 
 (defpv pv-row (share k 2) 0 none "the row's part of vertex K's weight; and all the columns, before BOUND"
@@ -104,6 +112,12 @@
      (macrolet ((stage (name word) `(setf (aref ,',program n) (pv-stage-word ,',isa ,name ,word) n (+ n 1)))) ,@body)
      n))
 
+(defmacro stage-frame (p)
+  "the stages that say where the frame buffer lies"
+  `(progn
+     (stage begin-at (pv-fb-w-sof1 ,p))
+     (if (= (ldb (byte 9 0) (pv-fb-w-linestride ,p)) 0) (stage row-full (pv-fb-w-ctrl ,p)) (stage row-bytes (pv-fb-w-linestride ,p)))))
+
 (defun pv-setup-program (p)
   "the set-up of the triangle that P holds"
   (declare (type pv p))
@@ -113,8 +127,7 @@
       (stage over-w 0) (stage size (pv-tsp p))
       (when (= (ldb (byte 2 25) (pv-tcw p)) 3) (stage strided (pv-text-control p)))
       (stage level (pv-tcw p)))
-    (stage begin-at (pv-fb-w-sof1 p))
-    (if (= (ldb (byte 9 0) (pv-fb-w-linestride p)) 0) (stage row-full (pv-fb-w-ctrl p)) (stage row-bytes (pv-fb-w-linestride p)))))
+    (stage-frame p)))
 
 (defun pv-row-program ()
   "a row's, the same for all"
@@ -196,15 +209,61 @@
     (let ((rows (pv-row-program))) (pv-pixels p rows (pv-pixel-program p))))
   nil)
 
-(defun pv-texel (p column row)
-  "the texel in COLUMN and ROW of the texture that P holds, A R G B from the top"
+(defun pv-background-program (param-base backgnd-t)
+  (declare (type u32 param-base backgnd-t))
+  (with-program (pv-setup *pv-setup*) (stage parameters param-base) (stage background backgnd-t)))
+(defun pv-background (p param-base backgnd-t)
+  "the colour of the plane behind the scene, R G B from the top, by those two registers"
+  (declare (type pv p) (type u32 param-base backgnd-t))
+  (let ((n (pv-background-program param-base backgnd-t))) (pv-run p pv-setup-step *pv-setup* n))
+  (pv-behind p))
+
+(defun pv-whole-program (p) (declare (type pv p)) (with-program (pv-setup *pv-setup*) (stage whole 0) (stage-frame p)))
+(defun pv-fill-program (p colour)
+  "a pixel's, of a scene in which nothing has been drawn yet"
+  (declare (type pv p) (type u32 colour))
+  (with-program (pv-pixel *pv-pixel*) (stage flat (logand colour #xFFFFFF)) (stage aim (pv-fb-w-ctrl p)) (stage zstore 0) (stage store (pv-fb-w-ctrl p))))
+
+(defun pv-fill (p colour)
+  "the whole picture is COLOUR, and nothing has been drawn over it"
+  (declare (type pv p) (type u32 colour))
+  (setf (pv-textured p) 0)
+  (let ((n (pv-whole-program p))) (pv-run p pv-setup-step *pv-setup* n))
+  (pv-pixels p 0 (pv-fill-program p colour))
+  nil)
+
+(defun pv-texel-there (p column row)
+  "the texel in COLUMN and ROW of the texture that was set up, A R G B from the top"
   (declare (type pv p) (type u32 column row))
+  (setf (pv-tu p) column (pv-tv p) row)
+  (let ((n (with-program (pv-pixel *pv-pixel*) (stage-texel p))))
+    (pv-run p pv-pixel-step *pv-pixel* n))
+  (logior (ash (aref (pv-te p) 3) 24) (ash (aref (pv-te p) 0) 16) (ash (aref (pv-te p) 1) 8) (aref (pv-te p) 2)))
+
+(defun pv-texture-base (p)
+  "the texture that P holds is set up -> the byte that its largest level begins at, not yet held within video memory"
+  (declare (type pv p))
   (let ((n (with-program (pv-setup *pv-setup*)
              (stage size (pv-tsp p))
              (when (= (ldb (byte 2 25) (pv-tcw p)) 3) (stage strided (pv-text-control p)))
              (stage level (pv-tcw p)))))
     (pv-run p pv-setup-step *pv-setup* n))
-  (setf (pv-tu p) column (pv-tv p) row)
-  (let ((n (with-program (pv-pixel *pv-pixel*) (stage-texel p))))
-    (pv-run p pv-pixel-step *pv-pixel* n))
-  (logior (ash (aref (pv-te p) 3) 24) (ash (aref (pv-te p) 0) 16) (ash (aref (pv-te p) 1) 8) (aref (pv-te p) 2)))
+  (pv-base p))
+
+(defun pv-texel (p column row)
+  "the texel in COLUMN and ROW of the texture that P holds, A R G B from the top"
+  (declare (type pv p) (type u32 column row))
+  (pv-texture-base p)
+  (pv-texel-there p column row))
+
+(defun pv-level-texel (p level column row)
+  "the same of its level of 2^LEVEL x 2^LEVEL texels, 0 to 10; P's texture control word is then that level's own. The level of one
+   texel is the last of the four that the texture begins with, and has 5, 6 and 5 bits where the others are YUV ([KOS-PVRTEX])"
+  (declare (type pv p) (type u32 level column row))
+  (let* ((tcw (pv-tcw p)) (format (ldb (byte 3 27) tcw)))
+    (declare (type u32 tcw format))
+    (unless (or (= format 5) (= format 6)) (setq tcw (logand tcw #xF9FFFFFF)))           ; a texture that has levels is twiddled
+    (setq tcw (if (= level 0) (logand tcw (if (= format 3) #x6FFFFFFF #x7FFFFFFF)) (logior tcw #x80000000)))
+    (setf (pv-tcw p) tcw (pv-lu p) (max 1 level) (pv-lv p) (max 1 level))
+    (let ((n (with-program (pv-setup *pv-setup*) (stage level tcw)))) (pv-run p pv-setup-step *pv-setup* n)))
+  (if (= level 0) (pv-texel-there p 1 1) (pv-texel-there p column row)))

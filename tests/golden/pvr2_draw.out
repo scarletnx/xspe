@@ -1,4 +1,4 @@
-200 triangles, 237165 pixels compared, 7160 of them changed; 200 texels; differ 0
+200 triangles and clears, 225512 pixels compared, 35068 of them changed; 400 texels; differ 0
 8 bytes of video memory beside the pictures that changed: 0
-40 instructions left out, 0 not missed
+44 instructions left out, 0 not missed
 [exit 0]

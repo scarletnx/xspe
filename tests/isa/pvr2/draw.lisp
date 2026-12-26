@@ -6,29 +6,31 @@
 ;;;; to large, now and then the depth that is there already; colours, texture coordinates, all bits of the parameter
 ;;;; words and of the registers that rule a stage; a frame buffer anywhere in video memory, its rows as long as they come;
 ;;;; now and then a texture that lies where the triangle draws. Video memory begins as random numbers, so that every
-;;;; address has a colour of its own.
+;;;; address has a colour of its own. One state in six is no triangle but the clear that a scene begins with, in the colour of
+;;;; the plane behind it.
 ;;;;
 ;;;; The old text draws it, then the programs from the same start, and every pixel's halfwords and depth are compared; the
-;;;; texel in a random place is compared for itself. After all states video memory and the depths are compared whole
+;;;; texel in a random place is compared for itself, and one of the texture's smaller levels. After all states video memory and the depths are compared whole
 ;;;; with what they were before the first: neither text may have stored beside the picture. Then each instruction is left
 ;;;; out of the triangles that have it, until one of them comes out otherwise.
 
 (defpackage :pvr2-draw-test
   (:use :cl :core :isa.pvr2 :pvr2-before)
   (:import-from :isa.pvr2 #:pv-setup #:pv-row #:pv-pixel #:*pv-setup* #:*pv-row* #:*pv-pixel* #:pv-program #:pv-setup-program #:pv-row-program #:pv-pixel-program
-                #:pv-setup-step #:pv-pixels #:pv-run #:pv-some #:pv-x0 #:pv-x1 #:pv-y0 #:pv-y1))
+                #:pv-background-program #:pv-whole-program #:pv-fill-program #:pv-behind #:pv-setup-step #:pv-pixels #:pv-run #:pv-some #:pv-x0 #:pv-x1 #:pv-y0 #:pv-y1))
 (in-package :pvr2-draw-test)
 
 (defconstant +vram+ +pv-vram-at+)
 (defconstant +most+ 4096)               ; pixels that a state compares
 (defconstant +states+ (if (boundp 'cl-user::*pvr2-states*) (symbol-value 'cl-user::*pvr2-states*) 1500))
-(declaim (type pv *p*) (type u64 *seed*) (type u32 *wide* *high* *sof* *stride* *bytes* *left* *top* *right* *low* *apart* *pixels* *drawn* *texels* *out-isa* *out-stage*)
+(declaim (type pv *p*) (type u64 *seed*) (type u32 *wide* *high* *sof* *stride* *bytes* *left* *top* *right* *low* *apart* *pixels* *drawn* *texels* *kind* *param* *tag* *out-isa* *out-stage*)
          (type (simple-array u64 (4096)) *start* *want*) (type (simple-array u32 (4096)) *start-z* *want-z*))
 (defvar *p* (make-pv))
 (defparameter *seed* 88172645463325252)
 (defparameter *wide* 0) (defparameter *high* 0) (defparameter *sof* 0) (defparameter *stride* 0) (defparameter *bytes* 2)
 (defparameter *left* 0) (defparameter *top* 0) (defparameter *right* 0) (defparameter *low* 0)     ; the pixels that are compared
 (defparameter *apart* 0) (defparameter *pixels* 0) (defparameter *drawn* 0) (defparameter *texels* 0)
+(defparameter *kind* 0) (defparameter *param* 0) (defparameter *tag* 0)     ; 1: the clear, by those two registers
 (defparameter *out-isa* 9) (defparameter *out-stage* 0)                                                 ; the instruction left out
 (defvar *start* (make-array 4096 :element-type 'u64 :initial-element 0))
 (defvar *want* (make-array 4096 :element-type 'u64 :initial-element 0))
@@ -89,6 +91,8 @@
   (both-reg pv-text-control #xE4 (word))
   (both-reg pv-pal-ram-ctrl #x108 (word))
   (both-reg pv-pt-alpha-ref #x11C (if (chance 4) (logand (word) #xFFFFFF00) (word)))
+  (setq *kind* (if (and (= small 1) (chance 6)) 1 0) *param* (word) *tag* (logior (word) 1))
+  (setf (aref *pvr-regs* #x08) *param* (aref *pvr-regs* #x23) *tag*)
   (let ((far (and (= small 1) (chance 4))) (cx (below *wide*)) (cy (below *high*)) (flat (chance 4)) (z (a-depth)) (level (below 8)) (upright (below 8)))
     (declare (type u32 cx cy level upright) (type single-float z))
     (dotimes (i 3)
@@ -148,13 +152,17 @@
   nil)
 
 (defun by-hand ()
+  (if (= *kind* 1) (pvr-clear (wrap 16 *wide*) (wrap 16 *high*)) (lists-by-hand))
+  (do-compared (i x y) (setf (aref *want* i) (mem-read 64 (place x y) :le) (aref *want-z* i) (f32-bits (aref *pvr-zbuf* (+ (* y *wide*) x)))))
+  nil)
+
+(defun lists-by-hand ()
   (let ((fmt (logand (aref *pvr-regs* #x12) 7)))
     (declare (type u32 fmt))
     (macrolet ((lists (&rest numbers)
                  `(progn ,@(loop for l in numbers
                                  collect `(pvr-draw-list ,l *sof* *stride* *bytes* fmt (wrap 16 *wide*) (wrap 16 *high*) (logand (aref *pvr-regs* #x47) #xFF))))))
       (lists 0 4 2)))
-  (do-compared (i x y) (setf (aref *want* i) (mem-read 64 (place x y) :le) (aref *want-z* i) (f32-bits (aref *pvr-zbuf* (+ (* y *wide*) x)))))
   nil)
 
 (defun kept (program n isa)
@@ -168,7 +176,20 @@
         (unless (and (= isa *out-isa*) (= (ash w -32) *out-stage*)) (setf (aref program m) w) (setq m (+ m 1)))))
     m))
 
-(defun by-rules ()
+(defun clear-by-rules ()
+  "the clear by its programs, as PV-FILL and PV-BACKGROUND run them, but for the instruction left out"
+  (if (= *out-isa* 9)
+      (pv-fill *p* (pv-background *p* *param* *tag*))
+      (progn
+        (let ((n (kept *pv-setup* (pv-background-program *param* *tag*) 0))) (declare (type u32 n)) (pv-run *p* pv-setup-step *pv-setup* n))
+        (setf (pv-textured *p*) 0)
+        (let ((n (kept *pv-setup* (pv-whole-program *p*) 0))) (declare (type u32 n)) (pv-run *p* pv-setup-step *pv-setup* n))
+        (let ((n (kept *pv-pixel* (pv-fill-program *p* (pv-behind *p*)) 2))) (declare (type u32 n)) (pv-pixels *p* 0 n))))
+  nil)
+
+(defun by-rules () (if (= *kind* 1) (clear-by-rules) (triangle-by-rules)) nil)
+
+(defun triangle-by-rules ()
   "the triangle by its programs, as PV-TRIANGLE draws it, but for the instruction left out"
   (if (= *out-isa* 9)
       (pv-triangle *p*)
@@ -216,6 +237,13 @@
     (unless (= (pvr-texel-xy tsp tcw tw th x y) (pv-texel *p* x y))
       (setq *apart* (+ *apart* 1))
       (when (<= *apart* 4) (say-state "a texel") (say "  at " x " " y) (host-newline))))
+  (let* ((level (below 11)) (dim (ash 1 level)) (x (below dim)) (y (below dim)) (tcw (pv-tcw *p*)))
+    (declare (type u32 level dim x y tcw))
+    (setq *texels* (+ *texels* 1))
+    (unless (= (pvr-texel-mip-xy tcw dim x y) (pv-level-texel *p* level x y))
+      (setq *apart* (+ *apart* 1))
+      (when (<= *apart* 4) (say-state "a texel") (say "  of level " level " at " x " " y) (host-newline)))
+    (setf (pv-tcw *p*) tcw))
   nil)
 
 (defun one-state (small)
@@ -229,7 +257,7 @@
   (by-rules)
   (let ((n (pixels-apart 1)))
     (declare (type u32 n))
-    (when (> n 0) (setq *apart* (+ *apart* n)) (when (<= *apart* 4) (say-state "a triangle"))))
+    (when (> n 0) (setq *apart* (+ *apart* n)) (when (<= *apart* 4) (say-state (if (= *kind* 1) "a clear" "a triangle")))))
   (back)
   nil)
 
@@ -256,22 +284,28 @@
          (host-newline)
          missed))))
 
+(defun has-stage (isa stage)
+  "is that instruction in the state's programs?"
+  (declare (type u32 isa stage))
+  (let ((has nil))
+    (macrolet ((look (program n) `(dotimes (k ,n) (when (= stage (ash (aref ,program k) -32)) (setq has t)))))
+      (cond ((= *kind* 0) (case isa (0 (look *pv-setup* (pv-setup-program *p*))) (1 (look *pv-row* (pv-row-program))) (t (look *pv-pixel* (pv-pixel-program *p*)))))
+            ((= isa 0) (look *pv-setup* (pv-background-program *param* *tag*)) (look *pv-setup* (pv-whole-program *p*)))
+            ((= isa 2) (look *pv-pixel* (pv-fill-program *p* 0)))))
+    has))
+
 (defun left-out-seen (isa stage)
   (declare (type u32 isa stage))
   (let ((seen nil))
     (loop repeat 600 until seen do
       (random-state 1)
       (setq *out-isa* 9)
-      ;; is it in this one's programs at all?
-      (let ((n (case isa (0 (pv-setup-program *p*)) (1 (pv-row-program)) (t (pv-pixel-program *p*)))) (has nil))
-        (declare (type u32 n))
-        (dotimes (k n) (when (= stage (ash (case isa (0 (aref *pv-setup* k)) (1 (aref *pv-row* k)) (t (aref *pv-pixel* k))) -32)) (setq has t)))
-        (when has
-          (compared-pixels 1) (depths-for-it) (by-hand) (back)
-          (setq *out-isa* isa *out-stage* stage)
-          (by-rules)
-          (setq *out-isa* 9 seen (> (pixels-apart 0) 0))
-          (back))))
+      (when (has-stage isa stage)
+        (compared-pixels 1) (depths-for-it) (by-hand) (back)
+        (setq *out-isa* isa *out-stage* stage)
+        (by-rules)
+        (setq *out-isa* 9 seen (> (pixels-apart 0) 0))
+        (back)))
     seen))
 (define-left-out leave-out pv-setup pv-row pv-pixel)
 
@@ -279,7 +313,7 @@
   (dotimes (i 1048576) (mem-write 64 (+ +vram+ (* 8 i)) (scramble i) :le))
   (dotimes (i 1024) (let ((v (word))) (declare (type u32 v)) (setf (aref (pv-pal *p*) i) v (aref *pvr-pal* i) v)))
   (dotimes (k +states+) (one-state (if (chance 2) 1 0)))
-  (say +states+ " triangles, " *pixels* " pixels compared, " *drawn* " of them changed; " *texels* " texels; differ " *apart*)
+  (say +states+ " triangles and clears, " *pixels* " pixels compared, " *drawn* " of them changed; " *texels* " texels; differ " *apart*)
   (host-newline)
   (let ((stray (beside)))
     (declare (type u32 stray))
