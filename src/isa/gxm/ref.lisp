@@ -138,11 +138,6 @@
 (defmacro ref-dev-read (bytes at)
   `(if (= ,bytes 2) (isa.usse:sgx-dev-read16 ,at) (isa.usse:sgx-dev-read32 ,at)))
 
-(defmacro ref-dev-write (bytes at val)
-  `(if (= ,bytes 2)
-       (isa.usse:sgx-dev-write16 ,at (ldb (byte 16 0) ,val))
-       (isa.usse:sgx-dev-write32 ,at (ldb (byte 32 0) ,val))))
-
 ;;; ---- the vertices ------------------------------------------------------------------------------
 
 (defconstant +ref-max-vertices+ 64)

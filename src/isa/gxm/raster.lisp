@@ -149,7 +149,7 @@
                                                            when fl
                                                            collect `(if (logbitp ,(aref #(1 2 3 0) k) (reg mask))
                                                                         0
-                                                                        (ash (texfmt-f32-unorm #x3F800000 ,(third fl)) ,(second fl)))))))))))))
+                                                                        ,(ash (1- (ash 1 (third fl))) (second fl)))))))))))))
 (define-ras-formats)
 
 ;; blended over the stored pixel (blend.lisp, the one description the planners match)
