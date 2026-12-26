@@ -18,6 +18,7 @@
 
 (defconstant +vd-texel-bytes+ (* +vd-tmus+ +vd-tex-bytes+))
 (defconstant +vd-has-clamp+ (with-model (voodoo) (feature-case (:clamp t) (t nil))))
+(defconstant +vd-has-setup+ (with-model (voodoo) (feature-case (:setup t) (t nil))))
 
 (defmacro define-vd-regs ()
   `(defregs vd
@@ -86,8 +87,8 @@
     (vd-kill out 1)))
 
 (defvdinsn vdpx stipple-pattern #x03 fbzMode "the stipple register as a pattern of 32 x 4"
-  (let ((bit (logior (ash (logand (reg sy) 3) 3) (logand (lognot (reg x)) 7))))
-    (vd-kill (= (logand (ash (vd-fbi "stipple") (- bit)) 1) 0) 1)))
+  (let ((bit (logior (ash (logand (reg sy) 3) 3) (- 7 (logand (reg x) 7)))))
+    (vd-kill (= (logand (ash (vd-fbi "stipple") (- (logand bit 31))) 1) 0) 1)))
 
 (defvdinsn vdpx stipple-rotate #x04 fbzMode "the stipple register turned by one for each pixel inside the picture"
   (vd-live
@@ -103,23 +104,24 @@
 
 ;;; ---- the texels: the last TMU first ----------------------------------------------------------------------
 
+(defmacro vd-x3 (c) `(let ((c ,c)) (logior (ash c 5) (ash c 2) (ash c -1))))
+(defmacro vd-x4 (c) `(* ,c 17))
+(defmacro vd-x5 (c) `(let ((c ,c)) (logior (ash c 3) (ash c -2))))
+
 (defmacro vd-decode (format v)
   "VD-TEXEL-DECODE (raster.lisp) in an instruction; what it refuses is 0"
-  `(macrolet ((x3 (c) `(let ((c ,c)) (logior (ash c 5) (ash c 2) (ash c -1))))
-              (x4 (c) `(* ,c 17))
-              (x5 (c) `(let ((c ,c)) (logior (ash c 3) (ash c -2)))))
-     (let ((w ,v))
+  `(let ((w ,v))
        (case ,format
          ((0 8) (vd-argb (if (= ,format 8) (ldb (byte 8 8) w) #xFF)
-                         (x3 (ldb (byte 3 5) w)) (x3 (ldb (byte 3 2) w)) (* 85 (ldb (byte 2 0) w))))
+                         (vd-x3 (ldb (byte 3 5) w)) (vd-x3 (ldb (byte 3 2) w)) (* 85 (ldb (byte 2 0) w))))
          (2 (let ((a (logand w 255))) (vd-argb a a a a)))
          (3 (let ((i (logand w 255))) (vd-argb #xFF i i i)))
-         (4 (let ((i (x4 (ldb (byte 4 0) w)))) (vd-argb (x4 (ldb (byte 4 4) w)) i i i)))
+         (4 (let ((i (vd-x4 (ldb (byte 4 0) w)))) (vd-argb (vd-x4 (ldb (byte 4 4) w)) i i i)))
          (10 (vd-565 w))
-         (11 (vd-argb (if (logbitp 15 w) #xFF 0) (x5 (ldb (byte 5 10) w)) (x5 (ldb (byte 5 5) w)) (x5 (ldb (byte 5 0) w))))
-         (12 (vd-argb (x4 (ldb (byte 4 12) w)) (x4 (ldb (byte 4 8) w)) (x4 (ldb (byte 4 4) w)) (x4 (ldb (byte 4 0) w))))
+         (11 (vd-argb (if (logbitp 15 w) #xFF 0) (vd-x5 (ldb (byte 5 10) w)) (vd-x5 (ldb (byte 5 5) w)) (vd-x5 (ldb (byte 5 0) w))))
+         (12 (vd-argb (vd-x4 (ldb (byte 4 12) w)) (vd-x4 (ldb (byte 4 8) w)) (vd-x4 (ldb (byte 4 4) w)) (vd-x4 (ldb (byte 4 0) w))))
          (13 (let ((i (ldb (byte 8 0) w))) (vd-argb (ldb (byte 8 8) w) i i i)))
-         (t 0)))))
+         (t 0))))
 
 (defmacro defvd-texel-rules (n stage-fetch stage-combine chain)
   "TMU N's two rules: its texel, at the place that VDITER gave, and its combine with CHAIN, the next TMU's output"
@@ -149,31 +151,37 @@
 
 ;;; ---- the colour path ([SST1] 5.16) ------------------------------------------------------------------------
 
+(defmacro vd-byte (name) "an iterated colour, which VDITER clamped to a byte" `(ldb (byte 8 0) (reg ,name)))
+
 (defvdinsn vdpx sources #x20 fbzColorPath "OTHER and LOCAL, colour and alpha, as fbzColorPath chooses them"
-  (let* ((iterated (vd-argb (reg ia) (reg ir) (reg ig) (reg ib)))
+  (let* ((iterated (vd-argb (vd-byte ia) (vd-byte ir) (vd-byte ig) (vd-byte ib)))
          (c0 (vd-fbi "color0")) (c1 (vd-fbi "color1"))
          (orgb (logand (case rgbselect (0 iterated) (1 (reg texel)) (t c1)) #xFFFFFF))
-         (oa (case aselect (0 (reg ia)) (1 (vd-ch (reg texel) 3)) (2 (vd-ch c1 3)) (t 0)))
+         (oa (case aselect (0 (vd-byte ia)) (1 (vd-ch (reg texel) 3)) (2 (vd-ch c1 3)) (t 0)))
          (lrgb (logand (if (= cc-localselect 0) iterated c0) #xFFFFFF))
-         (la (case cca-localselect (0 (reg ia)) (1 (vd-ch c0 3)) (2 (ash (reg zi) -8)) (t 0))))
+         (la (case cca-localselect (0 (vd-byte ia)) (1 (vd-ch c0 3)) (2 (ash (ldb (byte 16 0) (reg zi)) -8)) (t 0))))
     (set-reg other (logior orgb (ash oa 24)))
     (set-reg local (logior lrgb (ash la 24)))))
+
+(defmacro vd-chroma-range ()
+  "chromaRange where the board has it, else 0: a range that holds the key alone"
+  (if +vd-has-setup+ '(vd-fbi "chromaRange") 0))
 
 (defvdinsn vdpx chroma #x21 fbzMode "OTHER's colour against the chroma key, or the key's range ([V2SPEC] 5.33)"
   (let* ((orgb (logand (reg other) #xFFFFFF))
          (ck (vd-fbi "chromaKey"))
-         (cr (with-model (voodoo) (feature-case (:setup (vd-fbi "chromaRange")) (t 0))))
+         (cr (vd-chroma-range))
          (r (ldb (byte 8 16) orgb)) (g (ldb (byte 8 8) orgb)) (b (ldb (byte 8 0) orgb))
          (mr (and (>= r (ldb (byte 8 16) ck)) (<= r (ldb (byte 8 16) cr))))
          (mg (and (>= g (ldb (byte 8 8) ck)) (<= g (ldb (byte 8 8) cr))))
          (mb (and (>= b (ldb (byte 8 0) ck)) (<= b (ldb (byte 8 0) cr))))
-         (hr (if (logbitp 26 cr) (not mr) mr))
-         (hg (if (logbitp 25 cr) (not mg) mg))
-         (hb (if (logbitp 24 cr) (not mb) mb))
-         (hit (if (logbitp 28 cr)
-                  (if (logbitp 27 cr) (or hr hg hb) (and hr hg hb))
-                  (= orgb (logand ck #xFFFFFF)))))
-    (vd-kill hit 3)))
+         (hr (logxor (if mr 1 0) (ldb (byte 1 26) cr)))
+         (hg (logxor (if mg 1 0) (ldb (byte 1 25) cr)))
+         (hb (logxor (if mb 1 0) (ldb (byte 1 24) cr)))
+         (range (if (logbitp 27 cr) (logior hr hg hb) (logand hr hg hb)))
+         (key (if (= orgb (logand ck #xFFFFFF)) 1 0))
+         (hit (if (logbitp 28 cr) range key)))
+    (vd-kill (= hit 1) 3)))
 
 (defvdinsn vdpx amask #x22 fbzMode "the alpha mask: OTHER's alpha's bit 0"
   (vd-kill (= (logand (vd-ch (reg other) 3) 1) 0) 4))
@@ -200,10 +208,10 @@
 (defvdinsn vdpx fog #x29 fogMode "the fog unit"
   (let* ((c (reg color)) (fc (vd-fbi "fogColor"))
          (fd (if (= (vd-field fbzMode depth-bias (vd-fbi "fbzMode")) 1)
-                 (min (max (+ (reg wf) (sext 16 (ldb (byte 16 0) (vd-fbi "zaColor")))) 0) #xFFFF)
-                 (reg wf)))
+                 (min (max (+ (ldb (byte 16 0) (reg wf)) (sext 16 (ldb (byte 16 0) (vd-fbi "zaColor")))) 0) #xFFFF)
+                 (ldb (byte 16 0) (reg wf))))
          (e (reg fogtab (min 63 (ash fd -10))))
-         (blend (vd-fog-blend fd fogz fogalpha (reg zi) (reg ia) e)))
+         (blend (vd-fog-blend fd fogz fogalpha (ldb (byte 16 0) (reg zi)) (vd-byte ia) e)))
     (set-reg prefog c)
     (set-reg final (vd-argb (vd-ch c 3)
                             (vd-fog-channel (vd-ch c 2) (vd-ch fc 2) fogconstant fogmult fogadd blend)
@@ -215,7 +223,7 @@
 (defvdinsn vdpx blend #x30 alphaMode "the pixel there, blended with: S * a + D * b, clamped"
   (let* ((c (reg final)) (p (reg prefog))
          (dst (vd-565 (vd-read-word cbase)))
-         (da (if (= (vd-field fbzMode alpha-planes (vd-fbi "fbzMode")) 1) (reg dold) #xFF))
+         (da (if (= (vd-field fbzMode alpha-planes (vd-fbi "fbzMode")) 1) (ldb (byte 16 0) (reg dold)) #xFF))
          (sa (vd-ch c 3))
          (a (min (max (ash (+ (* sa (if (= src-alpha 4) 256 0)) (* da (if (= dst-alpha 4) 256 0))) -8) 0) 255)))
     (set-reg final (vd-argb a (vd-mix 2 c dst p sa da src-rgb dst-rgb) (vd-mix 1 c dst p sa da src-rgb dst-rgb)
@@ -227,14 +235,14 @@
   (vd-write-word cbase (vd-dithered (reg final) (reg x) (reg sy) dither dither-2x2)))
 
 (defvdinsn vdpx zstore #x39 fbzMode "the auxiliary buffer: the depth, or the alpha where it holds alpha planes"
-  (vd-write-word zbase (if (= alpha-planes 1) (vd-ch (reg final) 3) (reg depth))))
+  (vd-write-word zbase (if (= alpha-planes 1) (vd-ch (reg final) 3) (ldb (byte 16 0) (reg depth)))))
 
 (defvdinsn vdpx fill #x3A nil "a fill's pixel: alive, its colour color1"
   (set-reg fate 0)
   (set-reg final (vd-fbi "color1")))
 
 (defvdinsn vdpx zfill #x3B nil "a fill's depth: zaColor's"
-  (vd-write-word zbase (reg fillz)))
+  (vd-write-word zbase (ldb (byte 16 0) (reg fillz))))
 
 (defun vd-pixel-unassigned (vd stage value)
   "a stage of no instruction, which no program of VD-PIXEL-PROGRAM's has"

@@ -162,6 +162,7 @@
   (host-write-dec (vd-chroma-fail *by-hand*)) (host-write-string " chroma, ")
   (host-write-dec (vd-afunc-fail *by-hand*)) (host-write-string " alpha; states that differ: ")
   (host-write-dec *differ*) (host-newline)
+  (host-write-string "voodoo-draw: pixels drawn in lines: ") (host-write-dec *vd-line-pixels*) (host-newline)
   *differ*)
 
 ;;; ---- planted faults --------------------------------------------------------------------------------------

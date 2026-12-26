@@ -11,6 +11,12 @@ xspe_eval_test(voodoo_raster ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/raster.lisp
 set(voodoo_draws ${voodoo_t}/before.lisp ${voodoo_t}/pixel.lisp)
 xspe_eval_test(voodoo_draw ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_draws} ${voodoo_t}/run.lisp)
 xspe_lower_test(voodoo_draw ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_draws})
+# the same in lines of pixels (loops.lisp, line.lisp)
+set(voodoo_loops ${PROJECT_SOURCE_DIR}/src/isa/voodoo/loops.lisp ${PROJECT_SOURCE_DIR}/src/isa/voodoo/line.lisp)
+xspe_eval_test(voodoo_lines ${XSPE_CORE} ${XSPE_VOODOO} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
+    ${voodoo_loops} ${voodoo_draws} ${voodoo_t}/run.lisp)
+xspe_lower_test(voodoo_lines ${XSPE_CORE} ${XSPE_VOODOO} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
+    ${voodoo_loops} ${voodoo_draws})
 xspe_eval_test(voodoo_splan ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/splan.lisp)
 xspe_eval_test(voodoo_plan ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/plan.lisp)
 xspe_eval_test(voodoo_display ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/display.lisp)
