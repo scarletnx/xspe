@@ -192,4 +192,71 @@ int main() {
   return w.u.v + (int)a + (int)c1 + (int)b1;
 }
 ")
+    # 10. Refuse 9+-arg hcall returning small register-class aggregate (would clobber r8)
+    set(f_hagg9 "${OUT}/refuse_hcall_agg9.cpp")
+    set(o_hagg9 "${OUT}/refuse_hcall_agg9.o")
+    file(WRITE "${f_hagg9}" "
+struct Small { int a; int b; };
+Small ext9(int, int, int, int, int, int, int, int, int);
+int main() { Small s = ext9(1, 2, 3, 4, 5, 6, 7, 8, 9); return s.a; }
+")
+    execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c "${f_hagg9}" -o "${o_hagg9}"
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+    set(all "${out}${err}")
+    if(rc EQUAL 0 OR NOT all MATCHES "aggregate result and more than 8 arguments")
+        message(FATAL_ERROR "xcc_cxx_stream_regress(refuse_hcall_agg9): expected hcall aggregate refusal, got rc=${rc}:\n${all}")
+    endif()
+    # 11. Pre-preprocessed .ii C++ input
+    set(f_ii "${OUT}/ii_input.ii")
+    set(bin_ii "${OUT}/ii_input")
+    file(WRITE "${f_ii}" "int main() { return 42; }\n")
+    execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -o "${bin_ii}" "${f_ii}"
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc_cxx_stream_regress(ii_input): xcc failed (${rc}):\n${out}${err}")
+    endif()
+    execute_process(COMMAND "${bin_ii}" RESULT_VARIABLE st OUTPUT_VARIABLE ro ERROR_VARIABLE re TIMEOUT 60)
+    if(NOT st EQUAL 42)
+        message(FATAL_ERROR "xcc_cxx_stream_regress(ii_input): expected exit 42, got ${st}:\n${ro}${re}")
+    endif()
+    # 12. --tu-obj (-c) memcpy of 8 bytes from static global & string literal must preserve CBCREL01 relocations
+    if(CC)
+        set(f_tu "${OUT}/tu_memcpy.cpp")
+        set(o_tu "${OUT}/tu_memcpy.o")
+        set(f_drv "${OUT}/tu_memcpy_drv.c")
+        set(bin_tu "${OUT}/tu_memcpy")
+        file(WRITE "${f_tu}" "
+extern \"C\" void *memcpy(void *, const void *, unsigned long);
+static const char g_src[8] = {'X','S','P','E','5','5','3','8'};
+extern \"C\" void copy_global(char *dst) { memcpy(dst, g_src, 8); }
+extern \"C\" void copy_lit(char *dst) { memcpy(dst, \"ABCDEFGH\", 8); }
+")
+        file(WRITE "${f_drv}" "
+#include <string.h>
+extern void copy_global(char *dst);
+extern void copy_lit(char *dst);
+int main(void) {
+    char a[8] = {0}, b[8] = {0};
+    copy_global(a);
+    copy_lit(b);
+    if (memcmp(a, \"XSPE5538\", 8) != 0) return 1;
+    if (memcmp(b, \"ABCDEFGH\", 8) != 0) return 2;
+    return 0;
+}
+")
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c "${f_tu}" -o "${o_tu}"
+            OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_memcpy): xcc -c failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${CC}" "${f_drv}" "${o_tu}" -o "${bin_tu}"
+            OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_memcpy): link failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${bin_tu}" RESULT_VARIABLE st OUTPUT_VARIABLE ro ERROR_VARIABLE re TIMEOUT 60)
+        if(NOT st EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_memcpy): expected exit 0, got ${st}:\n${ro}${re}")
+        endif()
+    endif()
 endif()
