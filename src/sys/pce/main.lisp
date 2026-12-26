@@ -12,7 +12,9 @@
 (define-machine-options "IMAGE: a PC Engine / TurboGrafx-16 HuCard ROM (.pce)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
-(define-state :packages (:sys.pce))
+(define-state :packages (:sys.pce) :variables (*state-version*))
+;; Version 1 includes banked ROM at 0x01000000.
+(define-state-version 1)
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

@@ -29,7 +29,8 @@
 ;; the machine's state, for save states: the GBSM83, the devices, the cartridge's controller. Version 2 has the four
 ;; sound channels (src/dev/audio/psg), which the states before it lack, version 3 the cartridge's RAM at its new place
 (define-state :packages (:dev.audio.psg :sys.gb) :variables (*state-version*))
-(define-state-version 3 :before-load ((sys.gb::saves-before-load)))
+;; Version 4 includes MBC1M wiring.
+(define-state-version 4 :before-load ((sys.gb::saves-before-load)))
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

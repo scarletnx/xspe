@@ -1172,9 +1172,11 @@ mode goes on, its open files as they were, and the game's own save files are not
 have a version of its own too (`define-state-version`, `src/run/machine.lisp`):
 it raises it when its states gain or lose a part of the machine, and a state of
 another version, or from before it had one, is refused with both said, and the run ends,
-for the state is in by then. Its `define-state` names `*state-version*`, or the kit is not built. The Game
-Boy, the Game Boy Advance, the Mega Drive and the Atari 2600 are at version 2,
-the first that holds their sound devices (`tests/run/statesnd.cmake`). The DS is at
+for the state is in by then. Its `define-state` names `*state-version*`, or the kit is not built. ColecoVision and PC Engine
+use version 1 for their new memory maps. Virtual Boy uses 2, NES and Atari 2600 use 3,
+Game Boy and Neo Geo use 4, and Mega Drive uses 6. Version 2 first included the sound
+devices of Game Boy, Game Boy Advance, Mega Drive and Atari 2600 (`tests/run/statesnd.cmake`).
+The DS is at
 version 1: its 2D engines say which kind they are. The PS3 is at
 version 3, the first without the disc's key in it; from version 1 on a flip that waits for the vblank has the RSX's FIFO past it. The guest's
 clock (the timebase, which reads the host's monotonic clock) goes on from the

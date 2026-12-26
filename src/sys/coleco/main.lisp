@@ -17,7 +17,9 @@
   (:path "--bios" *opt-bios* "FILE" "optional 8 KiB ColecoVision BIOS ROM")
   (:flag "--sgm" *opt-sgm* "enable Opcode Super Game Module (32 KiB RAM + AY-3-8910 PSG)"))
 
-(define-state :packages (:dev.video.tms9918 :dev.audio.sn76489 :dev.audio.ay8910 :sys.coleco))
+(define-state :packages (:dev.video.tms9918 :dev.audio.sn76489 :dev.audio.ay8910 :sys.coleco) :variables (*state-version*))
+;; Version 1 includes SGM RAM and the cartridge at 0x20000.
+(define-state-version 1)
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

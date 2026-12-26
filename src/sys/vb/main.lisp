@@ -17,7 +17,8 @@
   (:number "--cpi" *opt-cpi* "N" "V810 cycles per instruction, 1 to 64 (default 3)" :range (1 64)))
 
 (define-state :packages (:sys.vb) :variables (*state-version*))
-(define-state-version 1)          ; 0: states without the clocks of the VSU's voices
+;; Version 2 includes communication registers.
+(define-state-version 2)          ; 0: states without the clocks of the VSU's voices
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

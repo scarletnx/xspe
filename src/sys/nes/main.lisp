@@ -28,7 +28,8 @@
 ;; its new place; the states before it have no version
 (define-state :packages (:sys.nes :isa.ppu2c02) :variables (*state-version*)
               :except (isa.ppu2c02::*chip* isa.ppu2c02::*dot-words*))
-(define-state-version 2 :before-load ((sys.nes::saves-before-load)))
+;; Version 3 includes mapper registers, ExRAM and audio filters.
+(define-state-version 3 :before-load ((sys.nes::saves-before-load)))
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
