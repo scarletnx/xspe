@@ -1702,7 +1702,17 @@
                                         (cond ((and trap-source
                                                     (some (lambda (it) (assoc *guest-trap-place* (second it) :test #'equal))
                                                           items))
-                                               (search-with trap-source trap-memos trap-port-memo))
+                                               (let ((items (if (some (lambda (it) (some (lambda (e) (division-by-state-p (cdr e)))
+                                                                                         (second it)))
+                                                                      items)
+                                                                (mapcar (lambda (it)
+                                                                          (list* (first it)
+                                                                                 (mapcar (lambda (e) (cons (car e) (guard-divisors (cdr e))))
+                                                                                         (second it))
+                                                                                 (cddr it)))
+                                                                        items)
+                                                                items)))
+                                                 (search-with trap-source trap-memos trap-port-memo items)))
                                               ;; a division total where the host's traps (A64's UDIV, SDIV): the
                                               ;; host's divisions, each divisor as its choices leave it
                                               ;; (GUARD-DIVISORS); the prover holds their traps to 0

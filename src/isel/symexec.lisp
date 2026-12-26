@@ -506,6 +506,15 @@
                                (restore env after-a)
                                (push (path-guard path tv) *static-guards*)
                                (return-from sx (values a wa))))))
+                    ;; a dynamic guard whose only action on one side is an opaque helper while the
+                    ;; other side is empty (nil, no writes): leave the opaque side to the interpreter
+                    ;; via *TRAP-PLACE* so the empty path stays native with identical semantics
+                    (when (and *trap-place* (not static) (sx-reads-state-p tv))
+                      (let ((oa (and (null (fourth form)) (eq wb w1) (lone-opaque-effect-p wa w1)))
+                            (ob (and (null (third form)) (eq wa w1) (lone-opaque-effect-p wb w1))))
+                        (cond (oa (return-from sx (values nil (sx-trap tv w1))))
+                              (ob (restore env after-a)
+                                  (return-from sx (values nil (sx-trap `(not ,tv) w1)))))))
                     ;; a trap condition (TRAP-COND) inside a data test: if one branch unconditionally traps
                     ;; (e.g. (trap-cond (= 1 1)) in CVTQL/V), that branch never completes normally, so the
                     ;; instruction is the other branch under that trap condition; if conditional, guard each
@@ -804,6 +813,18 @@
                      (and (consp (car p)) (eq (caar p) :effect)
                           (not (member p wy :test #'equal))))))
           wx))
+
+  (defun lone-opaque-effect-p (wx base)
+    "is the sole write of WX after BASE an opaque helper (:effect fn, not raise, memory store,
+     trap-cond, DEFCALL or guarded effect)?"
+    (and (consp wx) (eq (cdr wx) base)
+         (let ((p (car wx)))
+           (and (consp (car p)) (eq (caar p) :effect)
+                (symbolp (second (car p)))
+                (not (string= (symbol-name (second (car p))) "RAISE"))
+                (not (member (second (car p)) '(mem-write wmem-write smem-write trap-cond)))
+                (not (core:find-call (second (car p))))
+                (not (member (symbol-name (second (car p))) *guarded-effects* :test #'string=))))))
 
   (defun lone-raise-only-p (wx wy base)
     "is each effect the branch whose writes are WX does and the branch with WY does not a raise (core's

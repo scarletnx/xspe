@@ -424,6 +424,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/isel/match.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/mca.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/placesat.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/intdiv.lisp
     ${PROJECT_SOURCE_DIR}/src/core/laneplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/tile.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/ranged.lisp
