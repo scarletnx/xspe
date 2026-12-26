@@ -92,7 +92,6 @@
 (define-picture-states vga-picture-state
   :size (200 96) :states 24
   :state ((k)
-          (setq *v* (make-vga))
           (vga-set-vram *v* +vram+ (random-of #x40000 #x80000 #x1000000))
           (vga-reset *v*)
           (dotimes (i 256) (dac-w i))
