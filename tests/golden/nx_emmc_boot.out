@@ -6,6 +6,7 @@ ok eMMC BOOT0 block 0 contains synthetic BCT signature
 ok eMMC CMD0 #x00000000 exits boot-stream mode to idle
 ok eMMC CMD0 #xFFFFFFFA selects BOOT1 when EXT_CSD[179]=#x50
 ok eMMC CMD0 #xF0F0F0F0 exits boot-stream mode to idle
+ok SDMMC4 asleep and awake: the eMMC answers CMD6, BOOT0 selected, its bus width kept
 ok SDMMC4 VENDOR_BOOT_CNTRL retains config bits
 ok SDMMC4 VENDOR_BOOT_CNTRL BOOT_EN self-clears
 ok SDMMC4 VENDOR_BOOT_CNTRL streams BOOT0 block 0 via DMA

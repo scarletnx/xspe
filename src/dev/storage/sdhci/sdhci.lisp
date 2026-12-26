@@ -90,6 +90,7 @@
   (pio-len 0 :type (unsigned-byte 32))     ; valid bytes in STAGE for current PIO read block (0 = idle)
   (pio-out 0 :type (unsigned-byte 32))     ; the bytes of a PIO write's block that STAGE waits for (0 = none)
   (client 0 :type (unsigned-byte 32))      ; the machine's name of it as a DMA client (SDHCI-IOVA), 0 none
+  (own-supply 0 :type (unsigned-byte 32))  ; 1: the board supplies the card: bus power off and on is no power-up of it
   (flat 0 :type (unsigned-byte 32))        ; 1: the machine's memory is the flat space and not the wide one
   (vpage 0 :type (unsigned-byte 64))       ; the last 4 KiB page translated, all ones none
   (ppage 0 :type (unsigned-byte 64)))      ; its physical page
@@ -506,7 +507,8 @@
   :write ((sdhci-pio-write h written mask)))
 (defdevreg sdhci present-state   #x24 :access :ro :read (sdhci-present h))
 (defdevreg sdhci host-power      #x28 :place (sdhci-r h #x28)
-  :write ((when (and (not (logbitp 8 old)) (logbitp 8 (sdhci-r h #x28))) (sd-power-up (sdhci-card h)))))
+  :write ((when (and (= (sdhci-own-supply h) 0) (not (logbitp 8 old)) (logbitp 8 (sdhci-r h #x28)))
+            (sd-power-up (sdhci-card h)))))
 (defdevreg sdhci clock-reset     #x2C :place (sdhci-r h #x2C) :keep #x00FFFFFF       ; SW_RESET (31:24) reads 0
   :write ((sdhci-clock-written h (if (logbitp 31 mask) (ldb (byte 8 24) written) 0))))
 (defdevreg sdhci int-status      #x30 :place (sdhci-r h #x30)

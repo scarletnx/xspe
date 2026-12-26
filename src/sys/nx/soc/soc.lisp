@@ -378,6 +378,9 @@
   ;; their ASID registers in the MC ([AMS] tegra_mc.hpp MC_SMMU_SDMMC1A_ASID ..)
   (setf (sdhci-client *sdmmc1*) #xA94 (sdhci-client *sdmmc2*) #xA98
         (sdhci-client *sdmmc3*) #xA9C (sdhci-client *sdmmc4*) #xAA0)
+  ;; the eMMC is soldered to the board, whose rails supply it: the driver puts the controller to sleep, bus power off, and
+  ;; after it goes on with the eMMC selected as it was, with no CMD0 or CMD1 ([AMS] SdmmcController::PutToSleep and Awaken)
+  (setf (sdhci-own-supply *sdmmc4*) 1)
   (tse-reset *se*)
   (tspi-reset *spi1*) (tspi-reset *spi2*) (tspi-reset *spi3*) (tspi-reset *spi4*)
   (spi-attach (tspi-bus *spi4*) 0 +lsm6ds3h+)

@@ -101,6 +101,25 @@
            (list (sd-boot card) (sd-part card) (sd-state card))
            (list 0 0 +sd-idle+))))
 
+(defun test-emmc-sleep ()
+  "the controller asleep and awake again as [AMS] PutToSleep and Awaken do: the clock and the bus power off, all reset,
+   the power and the clock on. The eMMC keeps its supply, so it is still selected and answers CMD6"
+  (soc-reset)
+  (let ((card (attach-synthetic-emmc)))
+    (w32 (+ +sdmmc4+ #x28) #x00000F00)
+    (switch-ext-csd card 183 2)
+    (w32 (+ +sdmmc4+ #x2C) 1)
+    (w32 (+ +sdmmc4+ #x28) 0)
+    (w32 (+ +sdmmc4+ #x2C) #x01000000)
+    (w32 (+ +sdmmc4+ #x28) #x00000F00)
+    (w32 (+ +sdmmc4+ #x2C) 5)
+    (w32 (+ +sdmmc4+ #x34) +all+)
+    (w32 (+ +sdmmc4+ #x08) (logior (ash 3 24) (ash 179 16) (ash 1 8)))
+    (w32 (+ +sdmmc4+ #x0C) (logior (ash 6 24) (ash 3 16)))
+    (check "SDMMC4 asleep and awake: the eMMC answers CMD6, BOOT0 selected, its bus width kept"
+           (list (r32 (+ +sdmmc4+ #x30)) (sd-part card) (aref (sd-ext card) 183))
+           '(3 1 2))))
+
 (defun test-vendor-boot-cntrl ()
   (soc-reset)
   (let ((card (attach-synthetic-emmc))
@@ -212,6 +231,7 @@
   (check "nx_emmc_boot unmapped count is 0" *soc-unmapped* 0))
 
 (test-emmc-alt-boot)
+(test-emmc-sleep)
 (test-vendor-boot-cntrl)
 (test-vendor-boot-cntrl-pio)
 (test-usb1-rcm-diag)
