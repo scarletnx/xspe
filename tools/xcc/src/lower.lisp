@@ -40,6 +40,7 @@
 (defconstant +of-dead+ 8 "instruction marked dead for compaction")
 (defconstant +of-keep+ 16 "keep-one object-reg call-save/reload: distinct from temp +of-save+")
 (defconstant +of-result+ 32 "a call's: times 1 + the width code (0 to 2) that its result is extended from; 0 not said")
+(defconstant +of-rel+ 128 "li emitted by (address ...): relocatable image address for CBCREL01")
 
 (defconstant +full-lower+ 15 "the lowering's tables (lower.lisp)")
 
@@ -67,6 +68,7 @@
 (defconstant +sigs-cap+ (* 16 +hosts-cap+) "bytes of the host table's signatures")
 (defconstant +dbg-cap+ (cap "dbg" 1048576) "source line entries for -g DWARF emission (C4)")
 (defconstant +vol-cap+ (cap "vol" 262144) "volatile load/store code-word indices for native AOT (CBCVOL01)")
+(defconstant +rel-cap+ (cap "rel" 262144) "relocatable address code-word indices for native AOT (CBCREL01)")
 (defconstant +dbgf-ht-cap+ (pow2-above (* 2 +files-cap+)) "open-addressing hash table for -g DWARF file interning")
 (defconstant +ctab-cap+ 64 "maximum elements of a static const array lowered to a bit-hack")
 
@@ -141,7 +143,9 @@
   (dbgf-nstart +files-cap+) (dbgf-nlen +files-cap+) (dbgf-ht +dbgf-ht-cap+)
   (ndbg) (dbg-word +dbg-cap+) (dbg-file +dbg-cap+ (unsigned-byte 16)) (dbg-line +dbg-cap+)
   ;; volatile load/store code-word indices (pass 2, sorted ascending, for CBCVOL01)
-  (nvol) (vol-word +vol-cap+))
+  (nvol) (vol-word +vol-cap+)
+  ;; relocatable image address code-word indices (pass 2, sorted ascending, for CBCREL01)
+  (nrel) (rel-word +rel-cap+))
 (defaccess lw *lw*)
 
 (defmacro lw-ok () `(= (lw bad) 0))
@@ -269,7 +273,10 @@
   (declare (type (unsigned-byte 32) r) (type (unsigned-byte 64) v))
   (if (and (= (lw pass) 2) (> v #x7FFFFFFF))
       (lrefuse "an address above 2^31")
-      (progn (imm32 +o-li+ r (s64 v)) (opt-mark-last +of-addr+))))
+      (progn (imm32 +o-li+ r (s64 v))
+             (if (and (= (opt active) 1) (= (opt ovf) 0))
+                 (opt-mark-last (logior +of-addr+ +of-rel+))
+                 (when (> (lw nw) 0) (lw-rel-add (- (lw nw) 1)))))))
 
 (defun move (d a)
   (declare (type (unsigned-byte 32) d a))
@@ -430,5 +437,17 @@
       (when (or (= nv 0) (> idx (lw vol-word (- nv 1))))
         (if (< nv +vol-cap+)
             (setf (lw vol-word nv) idx (lw nvol) (+ nv 1))
+            (lw-full)))))
+  0)
+
+(defun lw-rel-add (idx)
+  "Record relocatable image address code-word index IDX during pass 2 (sorted ascending, deduplicated)."
+  (declare (type (unsigned-byte 32) idx))
+  (when (and (= (lw pass) 2) (lw-ok))
+    (let ((nr (lw nrel)))
+      (declare (type (unsigned-byte 32) nr))
+      (when (or (= nr 0) (> idx (lw rel-word (- nr 1))))
+        (if (< nr +rel-cap+)
+            (setf (lw rel-word nr) idx (lw nrel) (+ nr 1))
             (lw-full)))))
   0)
