@@ -15,85 +15,87 @@
 
 ;;; ---- NVN -> Maxwell 3D enum conversions --------------------------------------------------------------------
 
-(defun nvn-mx-compare (func)
+(defmacro def-nvn-mx-enum (name param doc reg field default &rest pairs)
+  "Define an NVN -> Maxwell 3D enum lookup function via (mxv :3d REG FIELD VAL)."
+  `(defun ,name (,param)
+     ,@(when doc (list doc))
+     (declare (type (unsigned-byte 32) ,param))
+     (case ,param
+       ,@(mapcar (lambda (p) `(,(first p) (mxv :3d ,reg ,field ,(second p)))) pairs)
+       (otherwise (mxv :3d ,reg ,field ,default)))))
+
+(defmacro def-nvn-bit-setters (bits &rest specs)
+  "Define single-field bit-packing setters for a BITS-bit (32 or 64) NVN state word.
+   Each spec is (FN PARAM WIDTH POS &optional :bool)."
+  (let ((rd (if (= bits 64) 'nr64 'nr32))
+        (wr (if (= bits 64) 'nw64 'nw32)))
+    `(progn
+       ,@(mapcar (lambda (spec)
+                   (let* ((fn (first spec))
+                          (param (second spec))
+                          (width (third spec))
+                          (pos (fourth spec))
+                          (val (if (eq (fifth spec) :bool)
+                                   `(if (/= ,param 0) 1 0)
+                                   `(logand ,param ,(- (ash 1 width) 1)))))
+                     `(defun ,fn (s ,param)
+                        (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) ,param))
+                        (,wr s (dpb ,val (byte ,width ,pos) (,rd s)))
+                        nil)))
+                 specs))))
+
+(defmacro def-nvn-stencil-face-cmds (&rest specs)
+  "Define front/back stencil command emitters: (FN VAL-PARAM FRONT-REG BACK-REG)."
+  `(progn
+     ,@(mapcar (lambda (spec)
+                 (let ((fn (first spec)) (vp (second spec)) (freg (third spec)) (breg (fourth spec)))
+                   `(defun ,fn (cb face ,vp)
+                      (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) face ,vp))
+                      (when (/= (logand face +nvn-face-front+) 0)
+                        (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d ,freg) (logand ,vp #xFF)))
+                      (when (/= (logand face +nvn-face-back+) 0)
+                        (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d ,breg) (logand ,vp #xFF)))
+                      nil)))
+               specs)))
+
+(def-nvn-mx-enum nvn-mx-compare func
   "NVN compare func (1=NEVER..8=ALWAYS) -> Maxwell OGL compare func"
-  (declare (type (unsigned-byte 32) func))
-  (case func
-    (1 (mxv :3d set-depth-func v ogl-never))
-    (2 (mxv :3d set-depth-func v ogl-less))
-    (3 (mxv :3d set-depth-func v ogl-equal))
-    (4 (mxv :3d set-depth-func v ogl-lequal))
-    (5 (mxv :3d set-depth-func v ogl-greater))
-    (6 (mxv :3d set-depth-func v ogl-notequal))
-    (7 (mxv :3d set-depth-func v ogl-gequal))
-    (8 (mxv :3d set-depth-func v ogl-always))
-    (otherwise (mxv :3d set-depth-func v ogl-always))))
+  set-depth-func v ogl-always
+  (1 ogl-never) (2 ogl-less) (3 ogl-equal) (4 ogl-lequal)
+  (5 ogl-greater) (6 ogl-notequal) (7 ogl-gequal) (8 ogl-always))
 
-(defun nvn-mx-stencil-op (op)
+(def-nvn-mx-enum nvn-mx-stencil-op op
   "NVNstencilOp (1=KEEP..8=DECR_WRAP) -> Maxwell OGL stencil op"
-  (declare (type (unsigned-byte 32) op))
-  (case op
-    (1 (mxv :3d set-stencil-op-fail v ogl-keep))
-    (2 (mxv :3d set-stencil-op-fail v ogl-zero))
-    (3 (mxv :3d set-stencil-op-fail v ogl-replace))
-    (4 (mxv :3d set-stencil-op-fail v ogl-incrsat))
-    (5 (mxv :3d set-stencil-op-fail v ogl-decrsat))
-    (6 (mxv :3d set-stencil-op-fail v ogl-invert))
-    (7 (mxv :3d set-stencil-op-fail v ogl-incr))
-    (8 (mxv :3d set-stencil-op-fail v ogl-decr))
-    (otherwise (mxv :3d set-stencil-op-fail v ogl-keep))))
+  set-stencil-op-fail v ogl-keep
+  (1 ogl-keep) (2 ogl-zero) (3 ogl-replace) (4 ogl-incrsat)
+  (5 ogl-decrsat) (6 ogl-invert) (7 ogl-incr) (8 ogl-decr))
 
-(defun nvn-mx-blend-func (f)
+(def-nvn-mx-enum nvn-mx-blend-func f
   "NVNblendFunc -> Maxwell OGL blend factor"
-  (declare (type (unsigned-byte 32) f))
-  (case f
-    (#x01 (mxv :3d set-blend-color-source-coeff v ogl-zero))
-    (#x02 (mxv :3d set-blend-color-source-coeff v ogl-one))
-    (#x03 (mxv :3d set-blend-color-source-coeff v ogl-src-color))
-    (#x04 (mxv :3d set-blend-color-source-coeff v ogl-one-minus-src-color))
-    (#x05 (mxv :3d set-blend-color-source-coeff v ogl-src-alpha))
-    (#x06 (mxv :3d set-blend-color-source-coeff v ogl-one-minus-src-alpha))
-    (#x07 (mxv :3d set-blend-color-source-coeff v ogl-dst-alpha))
-    (#x08 (mxv :3d set-blend-color-source-coeff v ogl-one-minus-dst-alpha))
-    (#x09 (mxv :3d set-blend-color-source-coeff v ogl-dst-color))
-    (#x0A (mxv :3d set-blend-color-source-coeff v ogl-one-minus-dst-color))
-    (#x0B (mxv :3d set-blend-color-source-coeff v ogl-src-alpha-saturate))
-    (#x10 (mxv :3d set-blend-color-source-coeff v ogl-src1color))
-    (#x11 (mxv :3d set-blend-color-source-coeff v ogl-invsrc1color))
-    (#x12 (mxv :3d set-blend-color-source-coeff v ogl-src1alpha))
-    (#x13 (mxv :3d set-blend-color-source-coeff v ogl-invsrc1alpha))
-    (#x61 (mxv :3d set-blend-color-source-coeff v ogl-constant-color))
-    (#x62 (mxv :3d set-blend-color-source-coeff v ogl-one-minus-constant-color))
-    (#x63 (mxv :3d set-blend-color-source-coeff v ogl-constant-alpha))
-    (#x64 (mxv :3d set-blend-color-source-coeff v ogl-one-minus-constant-alpha))
-    (otherwise (mxv :3d set-blend-color-source-coeff v ogl-one))))
+  set-blend-color-source-coeff v ogl-one
+  (#x01 ogl-zero) (#x02 ogl-one)
+  (#x03 ogl-src-color) (#x04 ogl-one-minus-src-color)
+  (#x05 ogl-src-alpha) (#x06 ogl-one-minus-src-alpha)
+  (#x07 ogl-dst-alpha) (#x08 ogl-one-minus-dst-alpha)
+  (#x09 ogl-dst-color) (#x0A ogl-one-minus-dst-color)
+  (#x0B ogl-src-alpha-saturate)
+  (#x10 ogl-src1color) (#x11 ogl-invsrc1color)
+  (#x12 ogl-src1alpha) (#x13 ogl-invsrc1alpha)
+  (#x61 ogl-constant-color) (#x62 ogl-one-minus-constant-color)
+  (#x63 ogl-constant-alpha) (#x64 ogl-one-minus-constant-alpha))
 
-(defun nvn-mx-blend-eq (eq)
+(def-nvn-mx-enum nvn-mx-blend-eq eq
   "NVNblendEquation (1=ADD..5=MAX) -> Maxwell OGL blend op"
-  (declare (type (unsigned-byte 32) eq))
-  (case eq
-    (1 (mxv :3d set-blend-color-op v ogl-func-add))
-    (2 (mxv :3d set-blend-color-op v ogl-func-subtract))
-    (3 (mxv :3d set-blend-color-op v ogl-func-reverse-subtract))
-    (4 (mxv :3d set-blend-color-op v ogl-min))
-    (5 (mxv :3d set-blend-color-op v ogl-max))
-    (otherwise (mxv :3d set-blend-color-op v ogl-func-add))))
+  set-blend-color-op v ogl-func-add
+  (1 ogl-func-add) (2 ogl-func-subtract) (3 ogl-func-reverse-subtract) (4 ogl-min) (5 ogl-max))
 
-(defun nvn-mx-poly-mode (mode)
-  (declare (type (unsigned-byte 32) mode))
-  (case mode
-    (0 (mxv :3d set-front-polygon-mode v point))
-    (1 (mxv :3d set-front-polygon-mode v line))
-    (otherwise (mxv :3d set-front-polygon-mode v fill))))
+(def-nvn-mx-enum nvn-mx-poly-mode mode nil
+  set-front-polygon-mode v fill
+  (0 point) (1 line))
 
-(defun nvn-mx-samples (n)
-  (declare (type (unsigned-byte 32) n))
-  (case n
-    (2 (mxv :3d set-anti-alias samples mode-2x1))
-    (4 (mxv :3d set-anti-alias samples mode-2x2))
-    (8 (mxv :3d set-anti-alias samples mode-4x2))
-    (16 (mxv :3d set-anti-alias samples mode-4x4))
-    (otherwise (mxv :3d set-anti-alias samples mode-1x1))))
+(def-nvn-mx-enum nvn-mx-samples n nil
+  set-anti-alias samples mode-1x1
+  (2 mode-2x1) (4 mode-2x2) (8 mode-4x2) (16 mode-4x4))
 
 (defun nvn-mx-vattr-size (bits comps)
   "component-bit-widths encoding for NVN R/RG/RGB/RGBA/RGBX vertex attributes"
@@ -188,10 +190,8 @@
     (nw64 s w))
   nil)
 
-(defun nvn-blend-state-set-blend-target (s target)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) target))
-  (nw64 s (dpb (logand target 7) (byte 3 0) (nr64 s)))
-  nil)
+(def-nvn-bit-setters 64
+  (nvn-blend-state-set-blend-target target 3 0))
 
 (defun nvn-blend-state-set-blend-func (s src-rgb dst-rgb src-a dst-a)
   (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) src-rgb dst-rgb src-a dst-a))
@@ -255,15 +255,9 @@
       (nw32 s (if (/= enable 0) (logior w (ash 1 index)) (logand w (lognot (ash 1 index)))))))
   nil)
 
-(defun nvn-color-state-set-logic-op (s op)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) op))
-  (nw32 s (dpb (logand op #xF) (byte 4 8) (nr32 s)))
-  nil)
-
-(defun nvn-color-state-set-alpha-test (s func)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) func))
-  (nw32 s (dpb (logand func #xF) (byte 4 12) (nr32 s)))
-  nil)
+(def-nvn-bit-setters 32
+  (nvn-color-state-set-logic-op   op   4 8)
+  (nvn-color-state-set-alpha-test func 4 12))
 
 (defun nvn-cmd-bind-color-state (cb color)
   (declare (type (unsigned-byte 64) cb color))
@@ -330,25 +324,11 @@
     (nw64 s w))
   nil)
 
-(defun nvn-depth-stencil-state-set-depth-test-enable (s en)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) en))
-  (nw64 s (dpb (if (/= en 0) 1 0) (byte 1 0) (nr64 s)))
-  nil)
-
-(defun nvn-depth-stencil-state-set-depth-write-enable (s en)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) en))
-  (nw64 s (dpb (if (/= en 0) 1 0) (byte 1 1) (nr64 s)))
-  nil)
-
-(defun nvn-depth-stencil-state-set-depth-func (s func)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) func))
-  (nw64 s (dpb (logand func #xF) (byte 4 2) (nr64 s)))
-  nil)
-
-(defun nvn-depth-stencil-state-set-stencil-test-enable (s en)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) en))
-  (nw64 s (dpb (if (/= en 0) 1 0) (byte 1 6) (nr64 s)))
-  nil)
+(def-nvn-bit-setters 64
+  (nvn-depth-stencil-state-set-depth-test-enable   en   1 0 :bool)
+  (nvn-depth-stencil-state-set-depth-write-enable  en   1 1 :bool)
+  (nvn-depth-stencil-state-set-depth-func          func 4 2)
+  (nvn-depth-stencil-state-set-stencil-test-enable en   1 6 :bool))
 
 (defun nvn-depth-stencil-state-set-stencil-func (s face func)
   (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) face func))
@@ -401,25 +381,11 @@
   (nw32 s (logior (ash +nvn-front-ccw+ 2) (ash +nvn-poly-fill+ 3)))
   nil)
 
-(defun nvn-polygon-state-set-cull-face (s face)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) face))
-  (nw32 s (dpb (logand face 3) (byte 2 0) (nr32 s)))
-  nil)
-
-(defun nvn-polygon-state-set-front-face (s face)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) face))
-  (nw32 s (dpb (logand face 1) (byte 1 2) (nr32 s)))
-  nil)
-
-(defun nvn-polygon-state-set-polygon-mode (s mode)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) mode))
-  (nw32 s (dpb (logand mode 3) (byte 2 3) (nr32 s)))
-  nil)
-
-(defun nvn-polygon-state-set-polygon-offset-enables (s enables)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) enables))
-  (nw32 s (dpb (logand enables 7) (byte 3 5) (nr32 s)))
-  nil)
+(def-nvn-bit-setters 32
+  (nvn-polygon-state-set-cull-face              face    2 0)
+  (nvn-polygon-state-set-front-face             face    1 2)
+  (nvn-polygon-state-set-polygon-mode           mode    2 3)
+  (nvn-polygon-state-set-polygon-offset-enables enables 3 5))
 
 (defun nvn-cmd-bind-polygon-state (cb poly)
   (declare (type (unsigned-byte 64) cb poly))
@@ -472,15 +438,10 @@
   (nw8 (+ s 2) (if (/= en 0) 1 0))
   nil)
 
-(defun nvn-mx-raster-samples (n)
+(def-nvn-mx-enum nvn-mx-raster-samples n
   "raster samples (2, 4, 8, 16) -> SET_ANTI_ALIAS_RASTER's layout"
-  (declare (type (unsigned-byte 32) n))
-  (case n
-    (2 (mxv :3d set-anti-alias-raster samples mode-2x1-d3d))
-    (4 (mxv :3d set-anti-alias-raster samples mode-2x2))
-    (8 (mxv :3d set-anti-alias-raster samples mode-4x2-d3d))
-    (16 (mxv :3d set-anti-alias-raster samples mode-4x4))
-    (otherwise (mxv :3d set-anti-alias-raster samples mode-1x1))))
+  set-anti-alias-raster samples mode-1x1
+  (2 mode-2x1-d3d) (4 mode-2x2) (8 mode-4x2-d3d) (16 mode-4x4))
 
 (defun nvn-bind-multisample-extras (cb ms samples)
   "the multisample state's other fields (stateext.lisp) as the registers that ScarletNX's Maxwell path reads
@@ -545,10 +506,8 @@
     (nw32 s w))
   nil)
 
-(defun nvn-vertex-attrib-state-set-stream-index (s stream)
-  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) stream))
-  (nw32 s (dpb (logand stream #x1F) (byte 5 27) (nr32 s)))
-  nil)
+(def-nvn-bit-setters 32
+  (nvn-vertex-attrib-state-set-stream-index stream 5 27))
 
 (defun nvn-cmd-bind-vertex-attrib-state (cb num-attribs attribs)
   (declare (type (unsigned-byte 64) cb attribs) (type (unsigned-byte 32) num-attribs))
@@ -773,29 +732,10 @@
   (dotimes (i 4) (nvn-emit-word cb (nr32 (+ color-addr (* 4 i)))))
   nil)
 
-(defun nvn-cmd-set-stencil-value-mask (cb face mask)
-  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) face mask))
-  (when (/= (logand face +nvn-face-front+) 0)
-    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stencil-func-mask) (logand mask #xFF)))
-  (when (/= (logand face +nvn-face-back+) 0)
-    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-back-stencil-func-mask) (logand mask #xFF)))
-  nil)
-
-(defun nvn-cmd-set-stencil-mask (cb face mask)
-  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) face mask))
-  (when (/= (logand face +nvn-face-front+) 0)
-    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stencil-mask) (logand mask #xFF)))
-  (when (/= (logand face +nvn-face-back+) 0)
-    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-back-stencil-mask) (logand mask #xFF)))
-  nil)
-
-(defun nvn-cmd-set-stencil-ref (cb face ref)
-  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) face ref))
-  (when (/= (logand face +nvn-face-front+) 0)
-    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stencil-func-ref) (logand ref #xFF)))
-  (when (/= (logand face +nvn-face-back+) 0)
-    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-back-stencil-func-ref) (logand ref #xFF)))
-  nil)
+(def-nvn-stencil-face-cmds
+  (nvn-cmd-set-stencil-value-mask mask set-stencil-func-mask set-back-stencil-func-mask)
+  (nvn-cmd-set-stencil-mask       mask set-stencil-mask      set-back-stencil-mask)
+  (nvn-cmd-set-stencil-ref        ref  set-stencil-func-ref  set-back-stencil-func-ref))
 
 (defun nvn-cmd-set-line-width (cb width-bits)
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) width-bits))

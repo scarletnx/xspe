@@ -100,132 +100,58 @@
 (defconstant +hw-gpio-eep-miso+ #x00002000) ; HW_GPIO bit 13: SEEPROM MISO (DO)
 (defconstant +hw-seeprom-words+ 128)        ; 93C56: 128 x 16-bit = 256 bytes
 
-(declaim (type u8 *starlet-ipc-lle*
-               *hw-seeprom-state* *hw-seeprom-bits* *hw-seeprom-clk*
-               *hw-seeprom-miso* *hw-seeprom-ewen*)
-         (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
-               *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
-               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-arm-fiq-mask* *hw-iop-int-sts*
-               *hw-srnprot* *hw-ahbprot* *hw-aipprot* *hw-usb-frc-rst* *hw-gpiob-ext-in*
-               *hw-seeprom-cmd* *hw-seeprom-addr* *hw-seeprom-data*
-               *hw-spare0* *hw-di-flags* *hw-spare1* *hw-clocks* *hw-resets* *hw-compat*
-               *hw-pll-ai-ext* *hw-pll-ai*
-               *hw-boot0* *hw-otp-cmd* *hw-otp-at*
-               *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
-               *hw-sha-ctrl* *hw-sha-src*
-               *hw-ehci-cmd* *hw-ehci-sts* *hw-ehci-intr* *hw-ehci-frindex*
-               *hw-ehci-pbase* *hw-ehci-abase* *hw-ehci-cfgflag*
-               *ipc-requests* *ios-said*
-               *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
-               *stm-led-mode* *stm-led-flash* *stm-vi-dim*
-               *stm-eh-pending* *stm-eh-req* *stm-eh-cmd*)
-         (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*
-               *hw-aes-cur-iv* *hw-aes-save-key* *hw-aes-save-iv*)
-         (type (simple-array u32 (2)) *hw-ohci-ctrl* *hw-ohci-cmdsts*
-               *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*
-               *hw-ohci-fminterval* *hw-ohci-rhstatus*)
-         (type (simple-array u32 (4)) *hw-ehci-portsc* *hw-ohci-rhport*)
-         (type (simple-array u32 (5)) *hw-sha-h*)
-         (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q* *ipc-reply-cmd-q* *ipc-reply-res-q*)
-         (type (simple-array u32 (32)) *hw-sdhc* *hw-otp*)
-         (type (simple-array u32 (256)) *hw-mem-ddr*)
-         (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
-         (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*)
-         (type (simple-array u8 (16384)) *hw-sdhc-data*)
-         (type (simple-array u16 (128)) *hw-seeprom*))
+(defmacro def-hw-scalars (type &rest specs)
+  "Declare and define scalar Hollywood/IOS state globals of TYPE; each spec is NAME (default 0) or (NAME INIT)."
+  `(progn
+     (declaim (type ,type ,@(mapcar (lambda (s) (if (consp s) (first s) s)) specs)))
+     ,@(mapcar (lambda (s)
+                 (if (consp s)
+                     `(defparameter ,(first s) ,(second s))
+                     `(defparameter ,s 0)))
+               specs)))
 
-(defparameter *starlet-ipc-lle* 0)
-(defparameter *ipc-ppcmsg* 0)
-(defparameter *ipc-ppcctrl* 0)
-(defparameter *ipc-armmsg* 0)
-(defparameter *ipc-armctrl* 0)
-(defparameter *hw-timer-off* 0)
-(defparameter *hw-alarm* 0)
-(defparameter *hw-alarm-armed* 0)
-(defparameter *hw-ppc-irq-flag* 0)
-(defparameter *hw-ppc-irq-mask* 0)
-(defparameter *hw-arm-irq-flag* 0)
-(defparameter *hw-arm-irq-mask* 0)
-(defparameter *hw-arm-fiq-mask* 0)
-(defparameter *hw-iop-int-sts* 0)
-(defparameter *hw-srnprot* #xFFFFFFFF)
-(defparameter *hw-ahbprot* #xFFFFFFFF)
-(defparameter *hw-aipprot* 0)
-(defparameter *hw-usb-frc-rst* 0)
-(defparameter *hw-gpiob-ext-in* 0)
-(defparameter *hw-seeprom-state* 0)
-(defparameter *hw-seeprom-bits* 0)
-(defparameter *hw-seeprom-clk* 0)
-(defparameter *hw-seeprom-miso* 0)
-(defparameter *hw-seeprom-ewen* 0)
-(defparameter *hw-seeprom-cmd* 0)
-(defparameter *hw-seeprom-addr* 0)
-(defparameter *hw-seeprom-data* 0)
-(defparameter *hw-seeprom* (make-array 128 :element-type 'u16 :initial-element 0))
-(defparameter *hw-spare0* 0)
-(defparameter *hw-di-flags* 0)
-(defparameter *hw-spare1* 0)
-(defparameter *hw-clocks* 0)
-(defparameter *hw-resets* #xFFFFFFFF)
-(defparameter *hw-compat* 0)
-(defparameter *hw-pll-ai-ext* 0)
-(defparameter *hw-pll-ai* 0)
-(defparameter *hw-boot0* 0)
-(declaim (type (simple-array u32 (16)) *hw-boot-code*))
-(defparameter *hw-boot-code* (make-array 16 :element-type 'u32 :initial-element 0)) ; 0D806840h: what Broadway starts with
-(defparameter *hw-otp-cmd* 0)
-(defparameter *hw-otp-at* 32)           ; the word HW_OTP_CMD latched last; 32: none yet
-(defparameter *hw-aes-ctrl* 0)
-(defparameter *hw-aes-src* 0)
-(defparameter *hw-aes-dst* 0)
-(defparameter *hw-sha-ctrl* 0)
-(defparameter *hw-sha-src* 0)
-(defparameter *hw-ehci-cmd* 0)
-(defparameter *hw-ehci-sts* 0)
-(defparameter *hw-ehci-intr* 0)
-(defparameter *hw-ehci-frindex* 0)
-(defparameter *hw-ehci-pbase* 0)
-(defparameter *hw-ehci-abase* 0)
-(defparameter *hw-ehci-cfgflag* 0)
-(defparameter *hw-ehci-portsc* (make-array 4 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-ctrl* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-cmdsts* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-intsts* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-intena* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-hcca* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-fminterval* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-rhstatus* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *hw-ohci-rhport* (make-array 4 :element-type 'u32 :initial-element 0))
-(defparameter *hw-aes-key* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *hw-aes-iv* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *hw-aes-cur-iv* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *hw-aes-save-key* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *hw-aes-save-iv* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *hw-sha-h* (make-array 5 :element-type 'u32 :initial-element 0))
-(defparameter *ipc-requests* 0)
-(defparameter *ios-said* 0)
-(defparameter *ipc-reply-head* 0)
-(defparameter *ipc-reply-tail* 0)
-(defparameter *ipc-reply-count* 0)
-(defparameter *stm-led-mode* 0)
-(defparameter *stm-led-flash* 0)
-(defparameter *stm-vi-dim* 0)
-(defparameter *stm-eh-pending* 0)
-(defparameter *stm-eh-req* 0)
-(defparameter *stm-eh-cmd* 0)
-(defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
-(defparameter *hw-sdhc-data* (make-array 16384 :element-type 'u8 :initial-element 0))
-(defparameter *hw-otp* (make-array 32 :element-type 'u32 :initial-element 0))
+(defmacro def-hw-arrays (type len &rest names)
+  "Declare and allocate zero-initialized Hollywood/IOS state arrays of (simple-array TYPE (LEN))."
+  `(progn
+     (declaim (type (simple-array ,type (,len)) ,@names))
+     ,@(mapcar (lambda (n) `(defparameter ,n (make-array ,len :element-type ',type :initial-element 0))) names)))
+
+(def-hw-scalars u8
+  *starlet-ipc-lle*
+  *hw-seeprom-state* *hw-seeprom-bits* *hw-seeprom-clk*
+  *hw-seeprom-miso* *hw-seeprom-ewen*)
+
+(def-hw-scalars u32
+  *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
+  *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
+  *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-arm-fiq-mask* *hw-iop-int-sts*
+  (*hw-srnprot* #xFFFFFFFF) (*hw-ahbprot* #xFFFFFFFF) *hw-aipprot* *hw-usb-frc-rst* *hw-gpiob-ext-in*
+  *hw-seeprom-cmd* *hw-seeprom-addr* *hw-seeprom-data*
+  *hw-spare0* *hw-di-flags* *hw-spare1* *hw-clocks* (*hw-resets* #xFFFFFFFF) *hw-compat*
+  *hw-pll-ai-ext* *hw-pll-ai*
+  *hw-boot0* *hw-otp-cmd* (*hw-otp-at* 32)
+  *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
+  *hw-sha-ctrl* *hw-sha-src*
+  *hw-ehci-cmd* *hw-ehci-sts* *hw-ehci-intr* *hw-ehci-frindex*
+  *hw-ehci-pbase* *hw-ehci-abase* *hw-ehci-cfgflag*
+  *ipc-requests* *ios-said*
+  *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
+  *stm-led-mode* *stm-led-flash* *stm-vi-dim*
+  *stm-eh-pending* *stm-eh-req* *stm-eh-cmd*)
+
+(def-hw-arrays u8  16 *hw-aes-key* *hw-aes-iv* *hw-aes-cur-iv* *hw-aes-save-key* *hw-aes-save-iv*)
+(def-hw-arrays u32  2 *hw-ohci-ctrl* *hw-ohci-cmdsts* *hw-ohci-intsts* *hw-ohci-intena*
+                      *hw-ohci-hcca* *hw-ohci-fminterval* *hw-ohci-rhstatus*)
+(def-hw-arrays u32  4 *hw-ehci-portsc* *hw-ohci-rhport*)
+(def-hw-arrays u32  5 *hw-sha-h*)
+(def-hw-arrays u32 16 *hw-gpio* *hw-boot-code* *ipc-reply-q* *ipc-reply-cmd-q* *ipc-reply-res-q*)
+(def-hw-arrays u32 32 *hw-sdhc* *hw-otp*)
 (define-run-variables *hw-otp*)         ; the user's console's keys, from --otp or --nand: no state keeps them
-(defparameter *hw-mem-ddr* (make-array 256 :element-type 'u32 :initial-element 0))
-(defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *ipc-reply-cmd-q* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *ipc-reply-res-q* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *ios-fd-kind* (make-array 32 :element-type 'u8 :initial-element 0))
-(defparameter *ios-fd-mode* (make-array 32 :element-type 'u8 :initial-element 0))
-(defparameter *ios-fd-slot* (make-array 32 :element-type 'u32 :initial-element 0))
-(defparameter *ios-fd-pos* (make-array 32 :element-type 'u32 :initial-element 0))
+(def-hw-arrays u32 256 *hw-mem-ddr*)
+(def-hw-arrays u8  32 *ios-fd-kind* *ios-fd-mode*)
+(def-hw-arrays u32 32 *ios-fd-slot* *ios-fd-pos*)
+(def-hw-arrays u8 16384 *hw-sdhc-data*)
+(def-hw-arrays u16 128 *hw-seeprom*)
 
 (defun hw-update-irqs ()
   "drive PI +INT-ACR+ from HW_PPCIRQFLAG & HW_PPCIRQMASK"
@@ -784,18 +710,21 @@
         0)
       +ipc-einval+))
 
+(defmacro di-with-out (min-len &body body)
+  "Check OUT-PA/OUT-LEN >= MIN-LEN in ios-handle-di-ioctl, returning +IPC-EINVAL+ or running BODY -> 1."
+  `(if (or (= out-pa 0) (< out-len ,min-len))
+       +ipc-einval+
+       (progn ,@body 1)))
+
 (defun ios-handle-di-ioctl (ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for /dev/di (returns 1 on success, 2 on drive error)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x12                               ; DVDLowInquiry
-     (if (or (= out-pa 0) (< out-len 32))
-         +ipc-einval+
-         (progn
-           (dotimes (i 8) (gc-write32 (+ out-pa (* 4 i)) 0))
-           (gc-write32 out-pa #x00000002)
-           (gc-write32 (+ out-pa 4) #x20080714)
-           1)))
+     (di-with-out 32
+       (dotimes (i 8) (gc-write32 (+ out-pa (* 4 i)) 0))
+       (gc-write32 out-pa #x00000002)
+       (gc-write32 (+ out-pa 4) #x20080714)))
     (#x70                               ; DVDLowReadDiskID
      (cond ((or (= out-pa 0) (< out-len 32))
             +ipc-einval+)
@@ -815,34 +744,17 @@
     (#x79                               ; DVDLowWaitForCoverClose
      (if (di-disc-present-p) 1 +ipc-pending+))
     (#x7A                               ; DVDLowGetCoverRegister
-     (if (or (= out-pa 0) (< out-len 4))
-         +ipc-einval+
-         (progn
-           (gc-write32 out-pa (aref *di-regs* 1))
-           1)))
-    (#x7B                               ; DVDLowPrepareCoverRegister (no-op; UNVERIFIED)
-     1)
-    (#x7E                               ; DVDLowReadBCA (UNVERIFIED)
-     (if (or (= out-pa 0) (< out-len 64))
-         +ipc-einval+
-         (progn
-           (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
-           (gc-write8 (+ out-pa 55) 1)
-           1)))
-    (#x85                               ; DVDLowSetSpinupFlag (no-op; UNVERIFIED)
-     1)
+     (di-with-out 4 (gc-write32 out-pa (aref *di-regs* 1))))
+    ((#x7E #xDA)                        ; DVDLowReadBCA / DVDLowReadDiskBca (UNVERIFIED)
+     (di-with-out 64
+       (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
+       (gc-write8 (+ out-pa 55) 1)))
     (#x86                               ; DVDLowClearCoverInterrupt
      (setf (aref *di-regs* 1) (logandc2 (aref *di-regs* 1) +di-cvr-int+))
      (di-update-irq)
      1)
     (#x88                               ; DVDLowGetCoverStatus (2 = disc inserted, 1 = open)
-     (if (or (= out-pa 0) (< out-len 4))
-         +ipc-einval+
-         (progn
-           (gc-write32 out-pa (if (di-disc-present-p) 2 1))
-           1)))
-    (#x89                               ; DVDLowResetNotify (no-op; UNVERIFIED)
-     1)
+     (di-with-out 4 (gc-write32 out-pa (if (di-disc-present-p) 2 1))))
     (#x8A                               ; DVDLowReset
      (setq *di-error* +di-err-none+)
      1)
@@ -858,50 +770,39 @@
                (progn (setq *di-error* +di-err-none+) 1)
                (progn (setq *di-error* +di-err-out-of-range+) 2)))
          +ipc-einval+))
-    (#x8E                               ; DVDLowEnableDVDVideo (no-op; UNVERIFIED)
-     1)
     (#x95                               ; DVDLowGetStatusRegister
-     (if (or (= out-pa 0) (< out-len 4))
-         +ipc-einval+
-         (progn
-           (gc-write32 out-pa (aref *di-regs* 0))
-           1)))
+     (di-with-out 4 (gc-write32 out-pa (aref *di-regs* 0))))
     (#x96                               ; DVDLowGetControlRegister
-     (if (or (= out-pa 0) (< out-len 4))
-         +ipc-einval+
-         (progn
-           (gc-write32 out-pa (aref *di-regs* 7))
-           1)))
-    (#xA4                               ; DVDLowSetMaximumRotation (no-op)
-     1)
+     (di-with-out 4 (gc-write32 out-pa (aref *di-regs* 7))))
     (#xAB                               ; DVDLowSeek
      (if (and (di-disc-present-p) (/= in-pa 0) (>= in-len 8)
               (<= (ash (the u64 (pa-read32 (+ in-pa 4))) 2) *di-size*))
          (progn (setq *di-error* +di-err-none+) 1)
          (progn (setq *di-error* +di-err-out-of-range+) 2)))
-    (#xDA                               ; DVDLowReadDiskBca
-     (if (or (= out-pa 0) (< out-len 64))
-         +ipc-einval+
-         (progn
-           (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
-           (gc-write8 (+ out-pa 55) 1)
-           1)))
     (#xE0                               ; DVDLowRequestError
-     (if (or (= out-pa 0) (< out-len 4))
-         +ipc-einval+
-         (progn
-           (gc-write32 out-pa *di-error*)
-           (setq *di-error* +di-err-none+)
-           1)))
-    (#xE3                               ; DVDLowStopMotor
-     1)
-    (#xE4                               ; DVDLowAudioBufferConfig (no-op; UNVERIFIED)
-     1)
+     (di-with-out 4 (gc-write32 out-pa *di-error*) (setq *di-error* +di-err-none+)))
+    ;; No-op ioctls (PrepareCoverRegister, SetSpinupFlag, ResetNotify, EnableDVDVideo, SetMaxRotation, StopMotor, AudioBufferConfig)
+    ((#x7B #x85 #x89 #x8E #xA4 #xE3 #xE4) 1)
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))
        (say 1 "wii: /dev/di IOS_IOCTL " (hex ioctl 4) " is not implemented"))
      +ipc-einval+)))
+
+(defmacro stm-set-u32 (var)
+  "Read a u32 from IN-PA into VAR in ios-stm-ioctl, zeroing optional OUT-PA -> 0 or +IPC-EINVAL+."
+  `(if (or (= in-pa 0) (< in-len 4))
+       +ipc-einval+
+       (progn
+         (setq ,var (pa-read32 in-pa))
+         (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+         0)))
+
+(defmacro stm-get-u32 (expr)
+  "Write EXPR to OUT-PA in ios-stm-ioctl -> 0 or +IPC-EINVAL+."
+  `(if (or (= out-pa 0) (< out-len 4))
+       +ipc-einval+
+       (progn (gc-write32 out-pa ,expr) 0)))
 
 (defun ios-stm-ioctl (ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for /dev/stm/immediate (power, LED, VI dimming, eventhook release; UNVERIFIED)"
@@ -912,44 +813,16 @@
         ((#x2001 #x2002 #x2003 #x2004)  ; HOTRESET, HOTRESET_FOR_SHUTDOWN, SHUTDOWN_TO_SBY/IDL
          (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
          0)
-        ((#x2005 #x6002)                ; IOCTL_STM_SET_LEDMODE / IOCTL_STM_LEDMODE
-         (if (or (= in-pa 0) (< in-len 4))
-             +ipc-einval+
-             (progn
-               (setq *stm-led-mode* (pa-read32 in-pa))
-               (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-               0)))
-        (#x3001                         ; IOCTL_STM_GET_IDLEMODE
-         (if (or (= out-pa 0) (< out-len 4))
-             +ipc-einval+
-             (progn (gc-write32 out-pa 0) 0)))
-        (#x3002                         ; IOCTL_STM_RELEASE_EH
-         (when (= *stm-eh-pending* 1)
-           (setq *stm-eh-pending* 2))
+        ((#x2005 #x6002) (stm-set-u32 *stm-led-mode*))  ; IOCTL_STM_SET_LEDMODE / IOCTL_STM_LEDMODE
+        (#x3001          (stm-get-u32 0))               ; IOCTL_STM_GET_IDLEMODE
+        (#x3002                                         ; IOCTL_STM_RELEASE_EH
+         (when (= *stm-eh-pending* 1) (setq *stm-eh-pending* 2))
          (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
          0)
-        (#x5001                         ; IOCTL_STM_VIDIMMING
-         (if (or (= in-pa 0) (< in-len 4))
-             +ipc-einval+
-             (progn
-               (setq *stm-vi-dim* (pa-read32 in-pa))
-               (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-               0)))
-        (#x5002                         ; IOCTL_STM_GET_VIDIMMING
-         (if (or (= out-pa 0) (< out-len 4))
-             +ipc-einval+
-             (progn (gc-write32 out-pa *stm-vi-dim*) 0)))
-        (#x6001                         ; IOCTL_STM_LEDFLASH
-         (if (or (= in-pa 0) (< in-len 4))
-             +ipc-einval+
-             (progn
-               (setq *stm-led-flash* (pa-read32 in-pa))
-               (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-               0)))
-        (#x7001                         ; IOCTL_STM_READVER
-         (if (or (= out-pa 0) (< out-len 4))
-             +ipc-einval+
-             (progn (gc-write32 out-pa 0) 0)))
+        (#x5001          (stm-set-u32 *stm-vi-dim*))    ; IOCTL_STM_VIDIMMING
+        (#x5002          (stm-get-u32 *stm-vi-dim*))    ; IOCTL_STM_GET_VIDIMMING
+        (#x6001          (stm-set-u32 *stm-led-flash*)) ; IOCTL_STM_LEDFLASH
+        (#x7001          (stm-get-u32 0))               ; IOCTL_STM_READVER
         (t
          (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
          0))))
@@ -1186,31 +1059,26 @@
         (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))))
   nil)
 
-(defun ios-bt-notify-acl ()
-  "deliver deferred BLKMSG IN replies if ACL packets were pushed outside IPC dispatch"
-  (let ((any 0))
-    (declare (type u8 any))
-    (loop while (= (ios-bt-has-ready-acl) 1)
-          do (let ((bt-req (ios-bt-complete-acl-req)))
-               (declare (type u32 bt-req))
-               (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4))))
-             (setq any 1))
-    (when (= any 1)
-      (hw-update-irqs)))
-  nil)
+(defmacro def-ios-bt-notifier (name ready-fn complete-fn doc)
+  "Define a deferred Bluetooth IPC reply delivery loop."
+  `(defun ,name ()
+     ,doc
+     (let ((any 0))
+       (declare (type u8 any))
+       (loop while (= (,ready-fn) 1)
+             do (let ((bt-req (,complete-fn)))
+                  (declare (type u32 bt-req))
+                  (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4))))
+                (setq any 1))
+       (when (= any 1)
+         (hw-update-irqs)))
+     nil))
 
-(defun ios-bt-notify-intr ()
-  "deliver deferred INTRMSG replies if HCI events were pushed outside IPC dispatch"
-  (let ((any 0))
-    (declare (type u8 any))
-    (loop while (= (ios-bt-has-ready-intr) 1)
-          do (let ((bt-req (ios-bt-complete-intr-req)))
-               (declare (type u32 bt-req))
-               (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4))))
-             (setq any 1))
-    (when (= any 1)
-      (hw-update-irqs)))
-  nil)
+(def-ios-bt-notifier ios-bt-notify-acl ios-bt-has-ready-acl ios-bt-complete-acl-req
+  "deliver deferred BLKMSG IN replies if ACL packets were pushed outside IPC dispatch")
+
+(def-ios-bt-notifier ios-bt-notify-intr ios-bt-has-ready-intr ios-bt-complete-intr-req
+  "deliver deferred INTRMSG replies if HCI events were pushed outside IPC dispatch")
 
 (defun ios-kbd-notify ()
   "a keyboard's message came: the request that waits for one is answered with it"

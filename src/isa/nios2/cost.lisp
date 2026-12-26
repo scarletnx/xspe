@@ -1,61 +1,24 @@
 ;;;; cost.lisp - Altera/Intel Nios II/f GCC-derived CPU cost model and instruction pricing.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Declarative cycle-cost model derived from GCC gcc/config/nios2/nios2.cc
-;;;; and nios2.md (historical GCC 14 / [GCC16] *(unverified)*): Altera/Intel
-;;;; Nios II/f 6-stage single-issue in-order 32-bit RISC soft-core with
-;;;; hardware barrel shifter, 3-cycle hardware multiplier, iterative hardware
-;;;; divider, dynamic branch prediction, and soft-float/FPH2 FP costs.
-;;;; Registered via DEFARCHCOST so the build's *COST-CPU* is never modified.
+;;;; Altera/Intel Nios II/f 6-stage RISC soft-core cost model from GCC
+;;;; gcc/config/nios2/nios2.cc and nios2.md (GCC 14 / [GCC16] *(unverified)*).
 
 (in-package :isa.nios2)
 
-(defarchcost nios2-f-gcc :isa :nios2 :unit :cycle
+(defarchcost nios2-f-gcc :isa :nios2 :src :gcc-md
   :doc "Altera/Intel Nios II/f 6-stage RISC soft-core cost model derived from GCC nios2.cc/nios2.md (GCC 14 / [GCC16] *(unverified)*)"
   :props (:source "gcc/config/nios2/nios2.cc, nios2.md"
-          :issue-width 1
-          :in-order t
-          :pipeline-stages 6
+          :issue-width 1 :in-order t :pipeline-stages 6
           :ports ("ALU" "MUL" "DIV" "LSU" "BR"))
+  :soft-float (16 18 36 64 40 72 14 10 "ALU")
   :rows
-  ((:alu (:x 1 1 1 "ALU" :gcc-md))
-   (:shift (:x 1 1 1 "ALU" :gcc-md))
-   (:mul (:x 3 1 1 "MUL" :gcc-md))
-   (:mulh (:x 4 1 1 "MUL" :gcc-md))
-   (:div32 (:x 35 35 1 "DIV" :gcc-md))
-   (:div64 (:x 76 72 36 "DIV" :gcc-rtx))
-   (:select (:x 2 1 1 "ALU" :gcc-est))
-   (:setcc (:x 1 1 1 "ALU" :gcc-md))
-   (:carry (:x 2 2 2 "ALU" :gcc-est))
-   (:bitcnt (:x 4 3 3 "ALU" :gcc-est))
-   (:bitmanip (:x 1 1 1 "ALU" :gcc-md))
-   (:bitdeposit (:x 2 1 1 "ALU" :gcc-md))
-   (:branch (:x 2 1 1 "BR" :gcc-md))
-   (:load (:x 2 1 1 "LSU" :gcc-md))
-   (:store (:x 1 1 1 "LSU" :gcc-md))
-   (:atomic (:x 6 4 2 "LSU" :gcc-est))
-   (:fence (:x 6 6 1 "LSU" :gcc-est))
-   (:pause (:x 1 1 1 "ALU" :gcc-est))
-   (:timestamp (:x 4 2 1 "ALU" :gcc-est))
-   (:crc (:x 8 6 4 "ALU" :gcc-est))
-   (:libm (:x 44 36 28 "" :gcc-est))
-   ;; Base Nios II has no standard FPU (optional FPH2 custom instructions or soft-float)
-   (:fadd (:x 16 14 10 "ALU" :gcc-rtx))
-   (:fmul (:x 18 16 12 "ALU" :gcc-rtx))
-   (:fma (:x 32 28 20 "ALU" :gcc-rtx))
-   (:fdiv32 (:x 36 32 22 "ALU" :gcc-rtx))
-   (:fdiv64 (:x 64 56 38 "ALU" :gcc-rtx))
-   (:fsqrt32 (:x 40 36 24 "ALU" :gcc-rtx))
-   (:fsqrt64 (:x 72 64 44 "ALU" :gcc-rtx))
-   (:frcp (:x 28 24 16 "ALU" :gcc-est))
-   (:fround (:x 14 12 8 "ALU" :gcc-est))
-   (:fminmax (:x 12 10 8 "ALU" :gcc-est))
-   (:fcmp (:x 10 8 6 "ALU" :gcc-rtx))
-   (:fcvt (:x 16 14 10 "ALU" :gcc-rtx))
-   (:cvt-i2f (:x 14 12 8 "ALU" :gcc-rtx))
-   (:cvt-f2i (:x 14 12 8 "ALU" :gcc-rtx))
-   (:mov-f2i (:x 1 1 1 "ALU" :gcc-md))
-   (:mov-i2f (:x 1 1 1 "ALU" :gcc-md))))
+  (((:alu :shift :setcc :bitmanip :mov-f2i :mov-i2f) 1 1 "ALU") (:bitdeposit 2 1 "ALU")
+   (:select 2 1 "ALU" :gcc-est) (:carry 2 2 2 "ALU" :gcc-est) (:bitcnt 4 3 3 "ALU" :gcc-est)
+   (:pause 1 1 "ALU" :gcc-est) (:timestamp 4 2 "ALU" :gcc-est) (:crc 8 6 4 "ALU" :gcc-est)
+   (:mul 3 1 "MUL") (:mulh 4 1 "MUL") (:div32 35 35 "DIV") (:div64 76 72 36 "DIV" :gcc-rtx)
+   (:branch 2 1 "BR") (:load 2 1 "LSU") (:store 1 1 "LSU")
+   (:atomic 6 4 2 "LSU" :gcc-est) (:fence 6 6 "LSU" :gcc-est)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun nios2-find-insn (insn &optional isa)

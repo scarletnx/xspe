@@ -12,11 +12,34 @@
 
 (in-package :sys.nx.nvn)
 
+(defmacro def-nvn-bit-getters (bits &rest specs)
+  "Define single-field bit-unpacking getters for a BITS-bit (32 or 64) NVN state word: (FN WIDTH POS)."
+  (let ((rd (if (= bits 64) 'nr64 'nr32)))
+    `(progn
+       ,@(mapcar (lambda (spec)
+                   `(defun ,(first spec) (s)
+                      (declare (type (unsigned-byte 64) s))
+                      (ldb (byte ,(second spec) ,(third spec)) (,rd s))))
+                 specs))))
+
+(defmacro def-nvn-offset-getters (&rest specs)
+  "Define direct offset getters on an NVN state pointer: (FN READER OFFSET &optional :bool)."
+  `(progn
+     ,@(mapcar (lambda (spec)
+                 (let* ((fn (first spec))
+                        (rd (second spec))
+                        (off (third spec))
+                        (addr (if (and (integerp off) (= off 0)) 's `(+ s ,off)))
+                        (expr `(,rd ,addr)))
+                   `(defun ,fn (s)
+                      (declare (type (unsigned-byte 64) s))
+                      ,(if (eq (fourth spec) :bool) `(if (= ,expr 0) 0 1) expr))))
+               specs)))
+
 ;;; ---- NVNblendState --------------------------------------------------------------------------------------------
 
-(defun nvn-blend-state-get-blend-target (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 3 0) (nr64 s)))
+(def-nvn-bit-getters 64
+  (nvn-blend-state-get-blend-target 3 0))
 
 (defun nvn-blend-state-get-blend-func (s src dst src-a dst-a)
   (declare (type (unsigned-byte 64) s src dst src-a dst-a))
@@ -43,13 +66,9 @@
   (declare (type (unsigned-byte 64) s) (type (signed-byte 32) i))
   (if (and (>= i 0) (< i 8)) (ldb (byte 1 i) (nr32 s)) 0))
 
-(defun nvn-color-state-get-logic-op (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 4 8) (nr32 s)))
-
-(defun nvn-color-state-get-alpha-test (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 4 12) (nr32 s)))
+(def-nvn-bit-getters 32
+  (nvn-color-state-get-logic-op   4 8)
+  (nvn-color-state-get-alpha-test 4 12))
 
 (defun nvn-channel-mask-state-get-channel-mask (s i r g b a)
   "target I's four channel enables, each an NVNboolean: all 0 for I outside 0..7"
@@ -64,21 +83,11 @@
 
 ;;; ---- NVNdepthStencilState -------------------------------------------------------------------------------------
 
-(defun nvn-depth-stencil-state-get-depth-test-enable (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 1 0) (nr64 s)))
-
-(defun nvn-depth-stencil-state-get-depth-write-enable (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 1 1) (nr64 s)))
-
-(defun nvn-depth-stencil-state-get-depth-func (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 4 2) (nr64 s)))
-
-(defun nvn-depth-stencil-state-get-stencil-test-enable (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 1 6) (nr64 s)))
+(def-nvn-bit-getters 64
+  (nvn-depth-stencil-state-get-depth-test-enable   1 0)
+  (nvn-depth-stencil-state-get-depth-write-enable  1 1)
+  (nvn-depth-stencil-state-get-depth-func          4 2)
+  (nvn-depth-stencil-state-get-stencil-test-enable 1 6))
 
 (defun nvn-depth-stencil-state-get-stencil-func (s face)
   (declare (type (unsigned-byte 64) s) (type (signed-byte 32) face))
@@ -95,33 +104,16 @@
 
 ;;; ---- NVNpolygonState and NVNmultisampleState ------------------------------------------------------------------
 
-(defun nvn-polygon-state-get-cull-face (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 2 0) (nr32 s)))
+(def-nvn-bit-getters 32
+  (nvn-polygon-state-get-cull-face              2 0)
+  (nvn-polygon-state-get-front-face             1 2)
+  (nvn-polygon-state-get-polygon-mode           2 3)
+  (nvn-polygon-state-get-polygon-offset-enables 3 5))
 
-(defun nvn-polygon-state-get-front-face (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 1 2) (nr32 s)))
-
-(defun nvn-polygon-state-get-polygon-mode (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 2 3) (nr32 s)))
-
-(defun nvn-polygon-state-get-polygon-offset-enables (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 3 5) (nr32 s)))
-
-(defun nvn-multisample-state-get-multisample-enable (s)
-  (declare (type (unsigned-byte 64) s))
-  (if (= (nr8 s) 0) 0 1))
-
-(defun nvn-multisample-state-get-samples (s)
-  (declare (type (unsigned-byte 64) s))
-  (nr8 (+ s 1)))
-
-(defun nvn-multisample-state-get-alpha-to-coverage-enable (s)
-  (declare (type (unsigned-byte 64) s))
-  (if (= (nr8 (+ s 2)) 0) 0 1))
+(def-nvn-offset-getters
+  (nvn-multisample-state-get-multisample-enable       nr8 0 :bool)
+  (nvn-multisample-state-get-samples                  nr8 1)
+  (nvn-multisample-state-get-alpha-to-coverage-enable nr8 2 :bool))
 
 ;;; ---- NVNvertexAttribState and NVNvertexStreamState ------------------------------------------------------------
 
@@ -134,17 +126,12 @@
     (nw64 offset (ldb (byte 19 8) w)))
   nil)
 
-(defun nvn-vertex-attrib-state-get-stream-index (s)
-  (declare (type (unsigned-byte 64) s))
-  (ldb (byte 5 27) (nr32 s)))
+(def-nvn-bit-getters 32
+  (nvn-vertex-attrib-state-get-stream-index 5 27))
 
-(defun nvn-vertex-stream-state-get-stride (s)
-  (declare (type (unsigned-byte 64) s))
-  (nr32 s))
-
-(defun nvn-vertex-stream-state-get-divisor (s)
-  (declare (type (unsigned-byte 64) s))
-  (nr32 (+ s 4)))
+(def-nvn-offset-getters
+  (nvn-vertex-stream-state-get-stride  nr32 0)
+  (nvn-vertex-stream-state-get-divisor nr32 4))
 
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
 

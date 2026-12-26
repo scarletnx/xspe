@@ -109,49 +109,40 @@
 
 ;;; ---- the camera: none -------------------------------------------------------------------------------
 
-(defvhle "sceCameraOpen" :ret :u32 :args () #x802E0010)
-(defvhle "sceCameraClose" :ret :u32 :args () #x802E0004)
-(defvhle "sceCameraStart" :ret :u32 :args () #x802E0004)
-(defvhle "sceCameraStop" :ret :u32 :args () #x802E0004)
-(defvhle "sceCameraRead" :ret :u32 :args () #x802E0004)
-(defvhle "sceCameraIsActive" :ret :u32 :args () 0)
-(defvhle "sceCameraSetEffect" :ret :u32 :args () #x802E0004)
+(defmacro defvhle-const (val &rest names)
+  "Define zero-arg :u32 Vita HLE stubs returning VAL."
+  `(progn
+     ,@(mapcar (lambda (n) `(defvhle ,n :ret :u32 :args () ,val)) names)))
+
+(defvhle-const #x802E0010 "sceCameraOpen")
+(defvhle-const #x802E0004 "sceCameraClose" "sceCameraStart" "sceCameraStop" "sceCameraRead" "sceCameraSetEffect")
+(defvhle-const 0          "sceCameraIsActive")
 
 ;;; ---- LiveArea, the screen shot, the shutter sound ---------------------------------------------------
 
 (defvhle "sceLiveAreaGetStatus" :ret :u32 :args ((out :u32)) (unless (= out 0) (mem-write 32 out 0 :le)) 0)
-(defvhle "sceLiveAreaUpdateFrameSync" :ret :u32 :args () 0)
-(defvhle "sceLiveAreaUpdateFrameAsync" :ret :u32 :args () 0)
-(defvhle "sceShutterSoundPlay" :ret :u32 :args () 0)
-(defvhle "sceScreenShotEnable" :ret :u32 :args () 0)
-(defvhle "sceScreenShotDisable" :ret :u32 :args () 0)
-(defvhle "sceScreenShotSetOverlayImage" :ret :u32 :args () 0)
+(defvhle-const 0
+  "sceLiveAreaUpdateFrameSync" "sceLiveAreaUpdateFrameAsync" "sceShutterSoundPlay"
+  "sceScreenShotEnable" "sceScreenShotDisable" "sceScreenShotSetOverlayImage")
 
 ;;; ---- SceFios2Kernel's overlays: none ------------------------------------------------------------------
 
-(defvhle "_sceFiosKernelOverlayAdd" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayAddForProcess" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayRemove" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayRemoveForProcess" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayModify" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayModifyForProcess" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayGetInfo" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayGetInfoForProcess" :ret :u32 :args () (io-error 22))
-(defvhle "_sceFiosKernelOverlayThreadIsDisabled" :ret :u32 :args () 0)
+(defvhle-const (io-error 22)
+  "_sceFiosKernelOverlayAdd" "_sceFiosKernelOverlayAddForProcess"
+  "_sceFiosKernelOverlayRemove" "_sceFiosKernelOverlayRemoveForProcess"
+  "_sceFiosKernelOverlayModify" "_sceFiosKernelOverlayModifyForProcess"
+  "_sceFiosKernelOverlayGetInfo" "_sceFiosKernelOverlayGetInfoForProcess")
+(defvhle-const 0 "_sceFiosKernelOverlayThreadIsDisabled")
 ;; resolving a path with no overlay: itself (sys.lisp's ...WithRangeSync)
 (defvhle "_sceFiosKernelOverlayResolveSync" :ret :u32 :args ((pid :u32) (flags :u32) (in :u32) (out :u32) (size :u32))
   (let ((n (+ (cstr-len in 1023) 1))) (if (> n size) (io-error 22) (progn (guest-move out in n) 0))))
-(defvhle "_sceFiosKernelOverlayDHOpenSync" :ret :u32 :args () (io-error 2))
-(defvhle "_sceFiosKernelOverlayDHReadSync" :ret :u32 :args () (io-error 9))
-(defvhle "_sceFiosKernelOverlayDHCloseSync" :ret :u32 :args () (io-error 9))
-(defvhle "_sceFiosKernelOverlayDHStatSync" :ret :u32 :args () (io-error 9))
-(defvhle "_sceFiosKernelOverlayDHSyncSync" :ret :u32 :args () (io-error 9))
-(defvhle "_sceFiosKernelOverlayDHChstatSync" :ret :u32 :args () (io-error 9))
+(defvhle-const (io-error 2) "_sceFiosKernelOverlayDHOpenSync")
+(defvhle-const (io-error 9)
+  "_sceFiosKernelOverlayDHReadSync" "_sceFiosKernelOverlayDHCloseSync"
+  "_sceFiosKernelOverlayDHStatSync" "_sceFiosKernelOverlayDHSyncSync" "_sceFiosKernelOverlayDHChstatSync")
 
 ;; ULT's debug objects and the profiler's fiber packets: nothing records them
-(defvhle "SceUlobjDbg_D7F0F610" :ret :u32 :args () 0)
-(defvhle "SceUlobjDbg_F9C0F5DA" :ret :u32 :args () 0)
-(defvhle "_sceRazorCpuWriteFiberUltPkt" :ret :u32 :args () 0)
+(defvhle-const 0 "SceUlobjDbg_D7F0F610" "SceUlobjDbg_F9C0F5DA" "_sceRazorCpuWriteFiberUltPkt")
 
 ;;; ---- timers: a UID's elapsed microseconds on the guest's clock ------------------------------------------
 ;;; [VITAHEADERS psp2/kernel/threadmgr.h] An object of kind +obj-timer+: a and b the time kept (64 bits),
@@ -197,10 +188,8 @@
 
 (defvhle "sceFontNewLib" :ret :u32 :args ((params :u32) (err :addr)) (unless (= err 0) (mem-write 32 err #x80460005 :le)) 0)
 (defvhle "sceFontOpen" :ret :u32 :args ((lib :u32) (index :addr) (mode :u32) (err :u32)) (unless (= err 0) (mem-write 32 err #x80460005 :le)) 0)
-(defvhle "sceFontDoneLib" :ret :u32 :args () 0)
-(defvhle "sceFontClose" :ret :u32 :args () 0)
-(defvhle "sceFontGetCharInfo" :ret :u32 :args () #x80460005)
-(defvhle "sceFontGetCharGlyphImage" :ret :u32 :args () #x80460005)
+(defvhle-const 0          "sceFontDoneLib" "sceFontClose")
+(defvhle-const #x80460005 "sceFontGetCharInfo" "sceFontGetCharGlyphImage")
 
 ;; the other name of _sceAppMgrGetAppState (sys.lisp): nothing pending
 (defvhle "__sceAppMgrGetAppState" :ret :u32 :args ((state :addr) (size :u32)) (if (= state 0) #x80802016 (progn (guest-zero state (min size 128)) 0)))

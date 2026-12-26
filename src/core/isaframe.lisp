@@ -238,7 +238,10 @@
          (prop-fn (when prop (isaframe-sym pkg pfx "-MODEL-PROP")))
          (has-fn (when has (isaframe-sym pkg pfx "-MODEL-HAS")))
          (val-fn (when model-value (isaframe-sym pkg pfx "-MODEL-VALUE")))
-         (fam-call (if role `(family-models ',family ,role) `(family-models ',family))))
+         (fam-call (if role
+                       `(family-models ',family ,role)
+                       `(remove-if (lambda (m) (eq (getf (find-model m nil) :role) :cost))
+                                   (family-models ',family)))))
     `(progn
        ,@(when define-family `((define-model-family ,family)))
        (eval-when (:compile-toplevel :load-toplevel :execute)

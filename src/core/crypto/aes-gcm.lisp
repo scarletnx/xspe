@@ -24,17 +24,16 @@
 
 ;;; ---- pre-generated native kernel descriptors (populated by <build>/gen/aesgcmpl.lisp) -------
 
+(defmacro define-gcm-bufs (definer n elem-type init &rest vars)
+  "Declaim and define fixed-size static array globals VARS of N elements of ELEM-TYPE."
+  `(progn
+     (declaim (type (simple-array ,elem-type (,n)) ,@vars))
+     ,@(mapcar (lambda (v) `(,definer ,v (make-array ,n :element-type ',elem-type :initial-element ,init))) vars)))
+
 (declaim (type u32 *gcm-hw-kind* *gcm-hw-req* *gcm-hw-width* *gcm-hw-pad* *gcm-hw-bpv*
                *gcm128-enc-hw-len* *gcm128-dec-hw-len* *gcm256-enc-hw-len* *gcm256-dec-hw-len*
                *gcm-hw-epoch* *gcm-hw-caps-probed* *gcm-hw-caps*
-               *gcm-key-ready* *gcm-cached-bits*)
-         (type (simple-array (unsigned-byte 8) (4096))
-               *gcm128-enc-hw-code* *gcm128-dec-hw-code*
-               *gcm256-enc-hw-code* *gcm256-dec-hw-code*)
-         (type (simple-array u32 (4)) *gcm-hw-entry*)
-         (type (simple-array (unsigned-byte 8) (32)) *gcm-cached-key*)
-         (type (simple-array (unsigned-byte 8) (16))
-               *gcm-j0* *gcm-ctr* *gcm-tag-mask* *gcm-y-in* *gcm-len-blk* *gcm-tail-blk*))
+               *gcm-key-ready* *gcm-cached-bits*))
 
 (defvar *gcm-hw-kind* 0)
 (defvar *gcm-hw-req* 0)
@@ -45,24 +44,18 @@
 (defvar *gcm128-dec-hw-len* 0)
 (defvar *gcm256-enc-hw-len* 0)
 (defvar *gcm256-dec-hw-len* 0)
-(defvar *gcm128-enc-hw-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *gcm128-dec-hw-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *gcm256-enc-hw-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *gcm256-dec-hw-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(define-gcm-bufs defvar 4096 (unsigned-byte 8) 0
+  *gcm128-enc-hw-code* *gcm128-dec-hw-code* *gcm256-enc-hw-code* *gcm256-dec-hw-code*)
 
 (defparameter *gcm-hw-epoch* #xFFFFFFFF)
 (defparameter *gcm-hw-caps-probed* 0)
 (defparameter *gcm-hw-caps* 0)
-(defparameter *gcm-hw-entry* (make-array 4 :element-type 'u32 :initial-element #xFFFFFFFF))
+(define-gcm-bufs defparameter 4 u32 #xFFFFFFFF *gcm-hw-entry*)
 (defparameter *gcm-key-ready* 0)
 (defparameter *gcm-cached-bits* 0)
-(defparameter *gcm-cached-key* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *gcm-j0*       (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *gcm-ctr*      (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *gcm-tag-mask* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *gcm-y-in*     (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *gcm-len-blk*  (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *gcm-tail-blk* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(define-gcm-bufs defparameter 32 (unsigned-byte 8) 0 *gcm-cached-key*)
+(define-gcm-bufs defparameter 16 (unsigned-byte 8) 0
+  *gcm-j0* *gcm-ctr* *gcm-tag-mask* *gcm-y-in* *gcm-len-blk* *gcm-tail-blk*)
 
 ;;; ---- one-shot startup capability probe (used ONLY on dynamic/portable builds) ---------------
 
@@ -133,24 +126,18 @@
   (let ((ep (host-code-epoch-kern)))
     (declare (type u32 ep))
     (when (/= ep *gcm-hw-epoch*)
-      (setf (aref *gcm-hw-entry* 0) #xFFFFFFFF
-            (aref *gcm-hw-entry* 1) #xFFFFFFFF
-            (aref *gcm-hw-entry* 2) #xFFFFFFFF
-            (aref *gcm-hw-entry* 3) #xFFFFFFFF
-            *gcm-hw-epoch* ep)))
+      (dotimes (i 4) (setf (aref *gcm-hw-entry* i) #xFFFFFFFF))
+      (setq *gcm-hw-epoch* ep)))
   (let ((entry (aref *gcm-hw-entry* slot)))
     (declare (type u32 entry))
     (when (= entry #xFFFFFFFF)
       (setq entry
-            (cond ((and (= slot 0) (> *gcm128-enc-hw-len* 0))
-                   (host-code-commit-kern *gcm128-enc-hw-code* *gcm128-enc-hw-len*))
-                  ((and (= slot 1) (> *gcm128-dec-hw-len* 0))
-                   (host-code-commit-kern *gcm128-dec-hw-code* *gcm128-dec-hw-len*))
-                  ((and (= slot 2) (> *gcm256-enc-hw-len* 0))
-                   (host-code-commit-kern *gcm256-enc-hw-code* *gcm256-enc-hw-len*))
-                  ((and (= slot 3) (> *gcm256-dec-hw-len* 0))
-                   (host-code-commit-kern *gcm256-dec-hw-code* *gcm256-dec-hw-len*))
-                  (t #xFFFFFFFF)))
+            (case slot
+              (0 (if (> *gcm128-enc-hw-len* 0) (host-code-commit-kern *gcm128-enc-hw-code* *gcm128-enc-hw-len*) #xFFFFFFFF))
+              (1 (if (> *gcm128-dec-hw-len* 0) (host-code-commit-kern *gcm128-dec-hw-code* *gcm128-dec-hw-len*) #xFFFFFFFF))
+              (2 (if (> *gcm256-enc-hw-len* 0) (host-code-commit-kern *gcm256-enc-hw-code* *gcm256-enc-hw-len*) #xFFFFFFFF))
+              (3 (if (> *gcm256-dec-hw-len* 0) (host-code-commit-kern *gcm256-dec-hw-code* *gcm256-dec-hw-len*) #xFFFFFFFF))
+              (otherwise #xFFFFFFFF)))
       (when (/= entry #xFFFFFFFF)
         (setf (aref *gcm-hw-entry* slot) entry)))
     entry))
@@ -220,15 +207,7 @@
 
 (defun gcm-put-u64-be (arr off v)
   (declare (type (simple-array (unsigned-byte 8) (16)) arr) (type u32 off) (type u64 v))
-  (setf (aref arr off)       (ldb (byte 8 56) v)
-        (aref arr (+ off 1)) (ldb (byte 8 48) v)
-        (aref arr (+ off 2)) (ldb (byte 8 40) v)
-        (aref arr (+ off 3)) (ldb (byte 8 32) v)
-        (aref arr (+ off 4)) (ldb (byte 8 24) v)
-        (aref arr (+ off 5)) (ldb (byte 8 16) v)
-        (aref arr (+ off 6)) (ldb (byte 8 8) v)
-        (aref arr (+ off 7)) (ldb (byte 8 0) v))
-  nil)
+  (ghash-unpack-be64 arr off v))
 
 (defun gcm-compute-j0 (iv-ea iv-len)
   "Compute NIST SP 800-38D initial counter block J0 into *gcm-j0*."
@@ -331,39 +310,45 @@
         (setq off (+ off chunk)))))
   nil)
 
-(defun aes-gcm-encrypt-sw (iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea)
-  "Software AES-128/256-GCM encrypt in place; writes 16-byte authentication tag to TAG-EA."
-  (declare (type u32 iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea))
-  (gcm-ensure-subkey)
-  (gcm-compute-j0 iv-ea iv-len)
-  (gcm-inc32-add *gcm-ctr* *gcm-j0* 1)
-  (ghash-reset)
-  (when (> aad-len 0) (ghash-update-sw aad-ea aad-len))
-  (when (> data-len 0) (gcm-payload-sw 1 data-ea data-len))
-  (gcm-finish-tag aad-len data-len)
-  (dotimes (i 16) (mem-write 8 (+ tag-ea i) (aref *gcm-tag-mask* i)))
-  1)
+(defmacro define-aes-gcm-op (name &key encrypt-p sw-p doc)
+  "Define a guest-memory AES-128/256-GCM encrypt/decrypt entry point (SW-P selects pure software)."
+  `(defun ,name (iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea)
+     ,doc
+     (declare (type u32 iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea))
+     (gcm-ensure-subkey)
+     (gcm-compute-j0 iv-ea iv-len)
+     (gcm-inc32-add *gcm-ctr* *gcm-j0* 1)
+     (ghash-reset)
+     ,@(if sw-p
+           `((when (> aad-len 0) (ghash-update-sw aad-ea aad-len))
+             (when (> data-len 0) (gcm-payload-sw ,(if encrypt-p 1 0) data-ea data-len)))
+           `((let ((has-aad 0))
+               (declare (type u32 has-aad))
+               (when (> aad-len 0)
+                 (ghash-update aad-ea aad-len)
+                 (setq has-aad 1))
+               (when (> data-len 0)
+                 (gcm-payload-run ,(if encrypt-p 1 0) data-ea data-len has-aad)))))
+     (gcm-finish-tag aad-len data-len)
+     ,@(if encrypt-p
+           `((dotimes (i 16) (mem-write 8 (+ tag-ea i) (aref *gcm-tag-mask* i)))
+             1)
+           `((let ((diff 0))
+               (declare (type u32 diff))
+               (dotimes (i 16)
+                 (setq diff (logior diff (logxor (aref *gcm-tag-mask* i) (mem-read 8 (+ tag-ea i))))))
+               (if (= diff 0)
+                   1
+                   (progn
+                     (dotimes (i data-len) (mem-write 8 (+ data-ea i) 0))
+                     0)))))))
 
-(defun aes-gcm-decrypt-sw (iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea)
-  "Software AES-128/256-GCM decrypt in place and constant-time tag verify against TAG-EA.
-   Returns 1 if authentic, 0 if authentication fails (zeroing DATA-EA on failure)."
-  (declare (type u32 iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea))
-  (gcm-ensure-subkey)
-  (gcm-compute-j0 iv-ea iv-len)
-  (gcm-inc32-add *gcm-ctr* *gcm-j0* 1)
-  (ghash-reset)
-  (when (> aad-len 0) (ghash-update-sw aad-ea aad-len))
-  (when (> data-len 0) (gcm-payload-sw 0 data-ea data-len))
-  (gcm-finish-tag aad-len data-len)
-  (let ((diff 0))
-    (declare (type u32 diff))
-    (dotimes (i 16)
-      (setq diff (logior diff (logxor (aref *gcm-tag-mask* i) (mem-read 8 (+ tag-ea i))))))
-    (if (= diff 0)
-        1
-        (progn
-          (dotimes (i data-len) (mem-write 8 (+ data-ea i) 0))
-          0))))
+(define-aes-gcm-op aes-gcm-encrypt-sw :encrypt-p t :sw-p t
+  :doc "Software AES-128/256-GCM encrypt in place; writes 16-byte authentication tag to TAG-EA.")
+
+(define-aes-gcm-op aes-gcm-decrypt-sw :encrypt-p nil :sw-p t
+  :doc "Software AES-128/256-GCM decrypt in place and constant-time tag verify against TAG-EA.
+   Returns 1 if authentic, 0 if authentication fails (zeroing DATA-EA on failure).")
 
 ;;; ---- Stitched hardware-dispatched AES-GCM (encrypt + decrypt) -------------------------------
 
@@ -387,48 +372,11 @@
       (gcm-payload-sw encrypt-p (+ data-ea done) (- data-len done))))
   nil)
 
-(defun aes-gcm-encrypt (iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea)
-  "Stitched single-pass AES-128/256-GCM encrypt in place; writes 16-byte tag to TAG-EA.
-   Requires active key loaded via AES-SET-KEY. Returns 1."
-  (declare (type u32 iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea))
-  (gcm-ensure-subkey)
-  (gcm-compute-j0 iv-ea iv-len)
-  (gcm-inc32-add *gcm-ctr* *gcm-j0* 1)
-  (ghash-reset)
-  (let ((has-aad 0))
-    (declare (type u32 has-aad))
-    (when (> aad-len 0)
-      (ghash-update aad-ea aad-len)
-      (setq has-aad 1))
-    (when (> data-len 0)
-      (gcm-payload-run 1 data-ea data-len has-aad)))
-  (gcm-finish-tag aad-len data-len)
-  (dotimes (i 16) (mem-write 8 (+ tag-ea i) (aref *gcm-tag-mask* i)))
-  1)
+(define-aes-gcm-op aes-gcm-encrypt :encrypt-p t :sw-p nil
+  :doc "Stitched single-pass AES-128/256-GCM encrypt in place; writes 16-byte tag to TAG-EA.
+   Requires active key loaded via AES-SET-KEY. Returns 1.")
 
-(defun aes-gcm-decrypt (iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea)
-  "Stitched single-pass AES-128/256-GCM decrypt in place and constant-time tag verify.
+(define-aes-gcm-op aes-gcm-decrypt :encrypt-p nil :sw-p nil
+  :doc "Stitched single-pass AES-128/256-GCM decrypt in place and constant-time tag verify.
    Requires active key loaded via AES-SET-KEY. Returns 1 if authentic, 0 on failure
-   (zeroing DATA-EA on authentication failure)."
-  (declare (type u32 iv-ea iv-len aad-ea aad-len data-ea data-len tag-ea))
-  (gcm-ensure-subkey)
-  (gcm-compute-j0 iv-ea iv-len)
-  (gcm-inc32-add *gcm-ctr* *gcm-j0* 1)
-  (ghash-reset)
-  (let ((has-aad 0))
-    (declare (type u32 has-aad))
-    (when (> aad-len 0)
-      (ghash-update aad-ea aad-len)
-      (setq has-aad 1))
-    (when (> data-len 0)
-      (gcm-payload-run 0 data-ea data-len has-aad)))
-  (gcm-finish-tag aad-len data-len)
-  (let ((diff 0))
-    (declare (type u32 diff))
-    (dotimes (i 16)
-      (setq diff (logior diff (logxor (aref *gcm-tag-mask* i) (mem-read 8 (+ tag-ea i))))))
-    (if (= diff 0)
-        1
-        (progn
-          (dotimes (i data-len) (mem-write 8 (+ data-ea i) 0))
-          0))))
+   (zeroing DATA-EA on authentication failure).")

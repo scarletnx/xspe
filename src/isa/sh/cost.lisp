@@ -3,66 +3,28 @@
 ;;;;
 ;;;; Keeps two complementary layers:
 ;;;; 1. SH-INSN-CYCLES / SH-INSN-COST-UNITS: per-model exact cycle counts from
-;;;;    the timing model of [MAME] (commit 9827254c): every instruction takes
-;;;;    one cycle and the table below records the extra cycles (and :taken
-;;;;    branch penalties) across SH-1..SH-4. Used directly by src/isel/sh.lisp
-;;;;    and tests/isa/sh/enc.lisp.
-;;;; 2. SH4-GCC (DEFARCHCOST): declarative dual-issue in-order SuperH-4
-;;;;    (SH7750) pipeline cost model derived from GCC gcc/config/sh/sh.cc and
-;;;;    sh4.md ([GCC16] *(unverified)*) covering issue groups (EX/MT/LS/BR/FE/CO),
-;;;;    single-precision FMAC (3 cyc), FDIV (12 SP / 25 DP), and FSQRT
-;;;;    (11 SP / 24 DP), registered without modifying *COST-CPU*.
+;;;;    [MAME] (commit 9827254c) used by src/isel/sh.lisp and tests/isa/sh/enc.lisp.
+;;;; 2. SH4-GCC: dual-issue in-order SuperH-4 (SH7750) pipeline cost model from
+;;;;    GCC gcc/config/sh/sh.cc and sh4.md [GCC16] *(unverified)*.
 
 (in-package :isa.sh)
 
-(defarchcost sh4-gcc :isa :sh :unit :cycle
+(defarchcost sh4-gcc :isa :sh :src :gcc-md
   :doc "Hitachi/Renesas SuperH-4 (SH7750) dual-issue in-order pipeline cost model derived from GCC sh.cc/sh4.md ([GCC16] *(unverified)*)"
   :props (:source "gcc/config/sh/sh.cc, sh4.md"
-          :issue-width 2
-          :in-order t
-          :pipeline-stages 5
-          :fpu-pipeline-stages 7
-          :branch-delay-slots 1
+          :issue-width 2 :in-order t :pipeline-stages 5 :fpu-pipeline-stages 7 :branch-delay-slots 1
           :ports ("EX" "MT" "LS" "BR" "FE" "F1" "F2" "F3" "CO"))
   :rows
-  ((:alu (:x 1 0.5 1 "EX MT" :gcc-md))
-   (:shift (:x 1 1 1 "EX" :gcc-md))
-   (:mul (:x 4 2 1 "CO F1" :gcc-md))
-   (:mulh (:x 4 2 1 "CO F1" :gcc-md))
-   (:div32 (:x 36 36 34 "EX" :gcc-rtx))
-   (:div64 (:x 72 72 68 "EX" :gcc-rtx))
-   (:select (:x 2 1 1 "EX MT" :gcc-est))
-   (:setcc (:x 1 1 1 "EX MT" :gcc-md))
-   (:carry (:x 1 1 1 "EX" :gcc-md))
-   (:bitcnt (:x 6 4 4 "EX" :gcc-est))
-   (:bitmanip (:x 1 1 1 "EX" :gcc-md))
-   (:bitdeposit (:x 2 2 2 "EX" :gcc-est))
-   (:branch (:x 2 1 1 "BR" :gcc-md))
-   (:load (:x 2 1 1 "LS" :gcc-md))
-   (:store (:x 1 1 1 "LS" :gcc-md))
-   (:atomic (:x 4 4 1 "CO LS" :gcc-md))
-   (:fence (:x 6 6 1 "CO" :gcc-est))
-   (:pause (:x 3 3 1 "CO" :gcc-md))
-   (:timestamp (:x 4 2 1 "CO" :gcc-est))
-   (:crc (:x 8 6 4 "EX" :gcc-est))
-   (:libm (:x 36 28 24 "" :gcc-est))
-   ;; SH-4 FPU (sh4.md: FADD/FMUL/FMAC 3 cyc SP; FDIV 12 SP / 25 DP; FSQRT 11 SP / 24 DP)
-   (:fadd (:x 3 1 1 "FE F1" :gcc-md))
-   (:fmul (:x 3 1 1 "FE F1" :gcc-md))
-   (:fma (:x 3 1 1 "FE F1" :gcc-md))
-   (:fdiv32 (:x 12 10 1 "FE F3" :gcc-md))
-   (:fdiv64 (:x 25 23 1 "FE F3" :gcc-md))
-   (:fsqrt32 (:x 11 9 1 "FE F3" :gcc-md))
-   (:fsqrt64 (:x 24 22 1 "FE F3" :gcc-md))
-   (:frcp (:x 4 1 1 "FE F1" :gcc-md))
-   (:fround (:x 3 1 1 "FE F1" :gcc-md))
-   (:fminmax (:x 3 1 1 "FE F1" :gcc-est))
-   (:fcmp (:x 2 1 1 "FE F1" :gcc-md))
-   (:fcvt (:x 4 1 1 "FE F1" :gcc-md))
-   (:cvt-i2f (:x 3 1 1 "FE F1" :gcc-md))
-   (:cvt-f2i (:x 3 1 1 "FE F1" :gcc-md))
-   (:mov-f2i (:x 2 1 1 "LS CO" :gcc-md))
-   (:mov-i2f (:x 2 1 1 "LS CO" :gcc-md))))
+  ((:alu 1 0.5 "EX MT") (:setcc 1 1 "EX MT") (:select 2 1 "EX MT" :gcc-est)
+   ((:shift :carry :bitmanip) 1 1 "EX") (:bitcnt 6 4 4 "EX" :gcc-est)
+   (:bitdeposit 2 2 2 "EX" :gcc-est) (:crc 8 6 4 "EX" :gcc-est)
+   ((:mul :mulh) 4 2 "CO F1") (:div32 36 36 34 "EX" :gcc-rtx) (:div64 72 72 68 "EX" :gcc-rtx)
+   (:branch 2 1 "BR") (:load 2 1 "LS") (:store 1 1 "LS") (:atomic 4 4 "CO LS")
+   (:fence 6 6 "CO" :gcc-est) (:pause 3 3 "CO") (:timestamp 4 2 "CO" :gcc-est) (:libm 36 28 24 :gcc-est)
+   ((:fadd :fmul :fma :fround :cvt-i2f :cvt-f2i) 3 1 "FE F1") (:fminmax 3 1 "FE F1" :gcc-est)
+   ((:frcp :fcvt) 4 1 "FE F1") (:fcmp 2 1 "FE F1")
+   (:fdiv32 12 10 "FE F3") (:fdiv64 25 23 "FE F3") (:fsqrt32 11 9 "FE F3") (:fsqrt64 24 22 "FE F3")
+   ((:mov-f2i :mov-i2f) 2 1 "LS CO")))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; (name cycles extras levels): levels nil = every model
