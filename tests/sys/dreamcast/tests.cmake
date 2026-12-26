@@ -1,16 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Sega Dreamcast machine (src/sys/dreamcast), in a build of it (XSPE_MACHINE=dreamcast):
 # - dreamcast_dev: RAM/VRAM mirrors, Holly IRQs/DMAs, PVR2 TA 3D rasterization & scanout, AICA PCM + ARM7DI, Maple DMA, GD-ROM SPI/DMA, Store Queues, TMU/SCIF;
+# - dreamcast_picture, dreamcast_graph / lower_dreamcast_graph: the scan-out on random registers and video memory, by the processor
+#   and by the graph that a graphics chip gets;
 # - dreamcast_loader / lower_dreamcast_loader: an SH-4 ELF32 it loads, and each image it refuses, by name; evaluated, also the
 #   kit's boot with an IMAGE that is not there;
 # - dreamcast_low / lower_dreamcast_low: real assembled SH-4 1ST_READ.BIN rendering RGB565 bars + Holly VBlank IRQs;
 # - dreamcast_kit_bin / dreamcast_kit_elf: runs generated 1ST_READ.BIN and SH-4 ELF32 images through the dreamcast binary.
 if(XSPE_MACHINE STREQUAL "dreamcast")
     set(dreamcast_t ${CMAKE_CURRENT_LIST_DIR})
-    set(dreamcast_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_DREAMCAST})
+    set(dreamcast_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_PVR2} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_DREAMCAST})
     xspe_eval_test(dreamcast_dev ${dreamcast_lisp} ${dreamcast_t}/dev.lisp)
+    xspe_picture_tests(dreamcast ${dreamcast_lisp})
+    # without the lines of pixels and the presenter's hook: only a kit's build writes their loops and the scan-out's graph
+    set(dreamcast_main ${XSPE_MACHINE_MAIN})
+    list(FILTER dreamcast_main EXCLUDE REGEX "/isa/pvr2/line\\.lisp$|/dreamcast/show\\.lisp$")
     xspe_eval_test(dreamcast_loader ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
-        ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_DREAMCAST} ${XSPE_RUN} ${XSPE_MACHINE_MAIN} ${dreamcast_t}/loader.lisp
+        ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_PVR2} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_DREAMCAST} ${XSPE_RUN} ${dreamcast_main} ${dreamcast_t}/loader.lisp
         ${dreamcast_t}/run.lisp ${dreamcast_t}/boot.lisp)
     xspe_lower_test(dreamcast_loader ${dreamcast_lisp} ${dreamcast_t}/loader.lisp)
     xspe_eval_test(dreamcast_low ${dreamcast_lisp} ${dreamcast_t}/low.lisp ${dreamcast_t}/run.lisp)
