@@ -768,10 +768,11 @@ that lock is held (such as `:file`, `:gpu-wait`, `:compile`, `:audio-wait`,
 * Before emitting C, ctil walks every lowered program entry unconditionally
   (`refuse_lock_nevers` in `tools/btil/src/lower.c`), tracking `:take` /
   `:release` and their may-acquire / must-release wrappers, `without-lock`,
-  `strongly`, and `weak-section`, and refuses any unlisted call chain
+  `weak-section`, and `strongly` (upgrading only inside an active
+  `weak-section` on a weakened lock), and refuses any unlisted call chain
   reaching a forbidden class while the lock is held, naming the lock,
   callee, class, and full call chain (`tests/reject/locknever*.lisp`,
-  `tests/lower/lock_never.lisp`).
+  `tests/lower/lock_never.lisp`, `tests/lower/lock_never_weak.lisp`).
 
 ### Weak waits
 

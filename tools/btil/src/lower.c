@@ -7872,12 +7872,16 @@ typedef struct nlfun {
 	struct nlfun *call_lfuns;
 	struct nlfun *group_end;
 	uint64_t seen0;
+	uint64_t seen_w0;
 	uint64_t seen1;
 	int out_held0;
+	int out_held_w0;
 	int out_held1;
 	int in_prog0;
+	int in_prog_w0;
 	int in_prog1;
 	int cycled0;
+	int cycled_w0;
 	int cycled1;
 } nlfun;
 
@@ -7888,9 +7892,9 @@ typedef struct dlfun {
 	L fenv;
 	struct dlfun *up;
 	struct dlfun *call_lfuns;
-	int active;
-	int hit;
-	int val;
+	int active[2];
+	int hit[2];
+	int val[2];
 } dlfun;
 
 typedef struct delta_blk {
@@ -7933,6 +7937,7 @@ typedef struct never_ctx {
 	L allows;
 	L weakened_fn;
 	L dstack_fn[512];
+	int dstack_weak[512];
 	int dstack_val[512];
 	int dstack_hit[512];
 	int dstack_min[512];
@@ -7940,7 +7945,9 @@ typedef struct never_ctx {
 } never_ctx;
 
 static L never_eff = ABSENT;
+static L never_eff_weak = ABSENT;
 static L never_seen0 = ABSENT;
+static L never_seen_w0 = ABSENT;
 static L never_seen1 = ABSENT;
 
 static L unwrap_funcall_target(L fnform)
@@ -8007,20 +8014,20 @@ static int lock_delta_step(int d, int op_d)
 	return d;
 }
 
-static int lock_delta_fn(never_ctx *ctx, L fsym, int call_depth);
+static int lock_delta_fn(never_ctx *ctx, L fsym, int in_weak, int call_depth);
 static int lock_delta_form(never_ctx *ctx, L form, L fenv, dlfun *dlfuns, int d, int *jumped, int *may_acq,
-			   delta_blk *blks, delta_tb *tbs, int ast_depth, int call_depth);
+			   delta_blk *blks, delta_tb *tbs, int in_weak, int ast_depth, int call_depth);
 
 static int lock_delta_list(never_ctx *ctx, L forms, L fenv, dlfun *dlfuns, int d, int *jumped, int *may_acq,
-			   delta_blk *blks, delta_tb *tbs, int ast_depth, int call_depth)
+			   delta_blk *blks, delta_tb *tbs, int in_weak, int ast_depth, int call_depth)
 {
 	for (; CONSP(forms); forms = CDR(forms))
-		d = lock_delta_form(ctx, CAR(forms), fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth, call_depth);
+		d = lock_delta_form(ctx, CAR(forms), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth, call_depth);
 	return d;
 }
 
 static int lock_delta_params(never_ctx *ctx, L params, L fenv, dlfun *dlfuns, int d, int *jumped, int *may_acq,
-			     delta_blk *blks, delta_tb *tbs, int ast_depth, int call_depth)
+			     delta_blk *blks, delta_tb *tbs, int in_weak, int ast_depth, int call_depth)
 {
 	int opt = 0;
 	L p;
@@ -8033,7 +8040,7 @@ static int lock_delta_params(never_ctx *ctx, L params, L fenv, dlfun *dlfuns, in
 		if (x == S_REST || x == S_BODY || x == S_ALLOW_OTHER_KEYS)
 			continue;
 		if (opt && CONSP(x) && CONSP(CDR(x))) {
-			int id = lock_delta_form(ctx, CAR(CDR(x)), fenv, dlfuns, 0, jumped, may_acq, blks, tbs,
+			int id = lock_delta_form(ctx, CAR(CDR(x)), fenv, dlfuns, 0, jumped, may_acq, blks, tbs, in_weak,
 						 ast_depth + 1, call_depth);
 			if (id > 0)
 				d = lock_delta_step(d, 1);
@@ -8043,7 +8050,7 @@ static int lock_delta_params(never_ctx *ctx, L params, L fenv, dlfun *dlfuns, in
 }
 
 static int lock_delta_form(never_ctx *ctx, L form, L fenv, dlfun *dlfuns, int d, int *jumped, int *may_acq,
-			   delta_blk *blks, delta_tb *tbs, int ast_depth, int call_depth)
+			   delta_blk *blks, delta_tb *tbs, int in_weak, int ast_depth, int call_depth)
 {
 	L op, a, m;
 	nview nv;
@@ -8056,23 +8063,28 @@ again:
 	op = CAR(form);
 	a = CDR(form);
 	if (!SYMBOLP(op))
-		return lock_delta_list(ctx, form, fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+		return lock_delta_list(ctx, form, fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 	nv = SYM_NV(op);
 	if (op == S_QUOTE || op == S_FUNCTION || op == S_DECLARE || NV_EQ(nv, NV(pct_SLOT_OFFSET)) ||
 	    NV_EQ(nv, NV(pct_ENTRY_ADDRESS)) || NV_EQ(nv, NV(LOAD_TIME_VALUE)))
 		return d;
 	if (core_sym(op, NV(WITHOUT_LOCK)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
 		if (NV_EQ(SYM_NV(CAR(CAR(a))), SYM_NV(ctx->lock))) {
-			int inner_d = lock_delta_list(ctx, CDR(a), fenv, dlfuns, 0, jumped, may_acq, blks, tbs,
+			int inner_d = lock_delta_list(ctx, CDR(a), fenv, dlfuns, 0, jumped, may_acq, blks, tbs, 0,
 						      ast_depth + 1, call_depth);
 			return inner_d > 0 ? lock_delta_step(d, 1) : d;
 		}
-		return lock_delta_list(ctx, CDR(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+		return lock_delta_list(ctx, CDR(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 	}
 	if (core_sym(op, NV(STRONGLY)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
-		if (NV_EQ(SYM_NV(CAR(CAR(a))), SYM_NV(ctx->lock)))
-			return lock_delta_step(d, 1);
-		return lock_delta_list(ctx, CDR(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+		if (NV_EQ(SYM_NV(CAR(CAR(a))), SYM_NV(ctx->lock))) {
+			if (in_weak)
+				return lock_delta_list(ctx, CDR(a), fenv, dlfuns, lock_delta_step(d, 1), jumped, may_acq,
+						       blks, tbs, 0, ast_depth + 1, call_depth);
+			return lock_delta_list(ctx, CDR(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, 0,
+					       ast_depth + 1, call_depth);
+		}
+		return lock_delta_list(ctx, CDR(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 	}
 	if (core_sym(op, NV(WEAK_SECTION)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
 		L wlock = CAR(CAR(a)), wbody = car(CDR(a)), ebody = car(cdr(CDR(a)));
@@ -8080,18 +8092,18 @@ again:
 		    eval(list3(ctx->weakened_fn, list2(S_QUOTE, wlock), list2(S_QUOTE, form)), NIL, NIL) != NIL) {
 			int same = NV_EQ(SYM_NV(wlock), SYM_NV(ctx->lock));
 			int wd = lock_delta_form(ctx, wbody, fenv, dlfuns, same ? 0 : d, jumped, may_acq, blks, tbs,
-						 ast_depth + 1, call_depth);
+						 same ? 1 : in_weak, ast_depth + 1, call_depth);
 			if (same)
 				return wd > 0 ? lock_delta_step(d, 1) : d;
 			return wd;
 		}
-		return lock_delta_form(ctx, ebody, fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+		return lock_delta_form(ctx, ebody, fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 	}
 	if (SYM_FLAGS(op) & SF_SPECOP) {
 		if (NV_EQ(nv, NV(RETURN_FROM))) {
 			L bname = car(a);
 			delta_blk *b;
-			d = lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+			d = lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 			for (b = blks; b; b = b->up)
 				if (b->name == bname) {
 					if (d > 0)
@@ -8130,11 +8142,11 @@ again:
 			int any_pos = 0, all_neg = 1, cur_d = d, ifsteps = 0;
 			for (;;) {
 				L test = car(a), th = car(cdr(a)), el = car(cdr(cdr(a))), tm;
-				int d0 = lock_delta_form(ctx, test, fenv, dlfuns, cur_d, jumped, may_acq, blks, tbs,
+				int d0 = lock_delta_form(ctx, test, fenv, dlfuns, cur_d, jumped, may_acq, blks, tbs, in_weak,
 							 ast_depth + 1, call_depth);
 				tm = mexpand(test, fenv);
 				if (tm == T) {
-					int dt = lock_delta_form(ctx, th, fenv, dlfuns, d0, jumped, may_acq, blks, tbs,
+					int dt = lock_delta_form(ctx, th, fenv, dlfuns, d0, jumped, may_acq, blks, tbs, in_weak,
 								 ast_depth + 1, call_depth);
 					if (dt > 0)
 						any_pos = 1;
@@ -8144,7 +8156,7 @@ again:
 				}
 				if (tm != NIL) {
 					int j1 = 0, ma1 = 0;
-					int d1 = lock_delta_form(ctx, th, fenv, dlfuns, d0, &j1, &ma1, blks, tbs,
+					int d1 = lock_delta_form(ctx, th, fenv, dlfuns, d0, &j1, &ma1, blks, tbs, in_weak,
 								 ast_depth + 1, call_depth);
 					if (j1)
 						*jumped = 1;
@@ -8173,7 +8185,7 @@ again:
 				}
 				{
 					int j2 = 0, ma2 = 0;
-					int d2 = lock_delta_form(ctx, el, fenv, dlfuns, cur_d, &j2, &ma2, blks, tbs,
+					int d2 = lock_delta_form(ctx, el, fenv, dlfuns, cur_d, &j2, &ma2, blks, tbs, in_weak,
 								 ast_depth + 1, call_depth);
 					if (j2)
 						*jumped = 1;
@@ -8191,19 +8203,19 @@ again:
 			L b;
 			for (b = car(a); CONSP(b); b = CDR(b))
 				if (CONSP(CAR(b)))
-					d = lock_delta_form(ctx, car(CDR(CAR(b))), fenv, dlfuns, d, jumped, may_acq, blks, tbs,
+					d = lock_delta_form(ctx, car(CDR(CAR(b))), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak,
 							    ast_depth + 1, call_depth);
-			return lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+			return lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 		}
 		if (NV_EQ(nv, NV(SETQ))) {
 			for (; CONSP(a); a = cdr(CDR(a)))
-				d = lock_delta_form(ctx, car(CDR(a)), fenv, dlfuns, d, jumped, may_acq, blks, tbs,
+				d = lock_delta_form(ctx, car(CDR(a)), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak,
 						    ast_depth + 1, call_depth);
 			return d;
 		}
 		if (NV_EQ(nv, NV(MACROLET)))
 			return lock_delta_list(ctx, cdr(a), fenv_add_macrolet(car(a), fenv), dlfuns, d, jumped, may_acq,
-					       blks, tbs, ast_depth + 1, call_depth);
+					       blks, tbs, in_weak, ast_depth + 1, call_depth);
 		if (NV_EQ(nv, NV(FLET)) || NV_EQ(nv, NV(LABELS))) {
 			int labels = NV_EQ(nv, NV(LABELS));
 			L p, inner = fenv;
@@ -8229,15 +8241,15 @@ again:
 					nodes[nn].fenv = labels ? inner : fenv;
 					nodes[nn].up = cur;
 					nodes[nn].call_lfuns = NULL;
-					nodes[nn].active = 0;
-					nodes[nn].hit = 0;
-					nodes[nn].val = 0;
+					nodes[nn].active[0] = nodes[nn].active[1] = 0;
+					nodes[nn].hit[0] = nodes[nn].hit[1] = 0;
+					nodes[nn].val[0] = nodes[nn].val[1] = 0;
 					cur = &nodes[nn];
 					nn++;
 				}
 			for (i = 0; i < nn; i++)
 				nodes[i].call_lfuns = labels ? cur : dlfuns;
-			res = lock_delta_list(ctx, cdr(a), inner, cur, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+			res = lock_delta_list(ctx, cdr(a), inner, cur, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 			if (nodes != stack_nodes)
 				free(nodes);
 			return res;
@@ -8248,7 +8260,7 @@ again:
 			blk.exit_pos = 0;
 			blk.exit_nonneg = 0;
 			blk.up = blks;
-			d = lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, &blk, tbs, ast_depth + 1, call_depth);
+			d = lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, &blk, tbs, in_weak, ast_depth + 1, call_depth);
 			if (blk.exit_pos && d <= 0)
 				return 1;
 			if (blk.exit_nonneg && d < 0)
@@ -8256,7 +8268,7 @@ again:
 			return d;
 		}
 		if (NV_EQ(nv, NV(THE)) || NV_EQ(nv, NV(EVAL_WHEN)) || NV_EQ(nv, NV(MULTIPLE_VALUE_BIND)))
-			return lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+			return lock_delta_list(ctx, cdr(a), fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 		if (NV_EQ(nv, NV(TAGBODY))) {
 			L s_tags[32];
 			L *tags = s_tags;
@@ -8281,7 +8293,7 @@ again:
 			tb.up = tbs;
 			for (p = a; CONSP(p); p = CDR(p))
 				if (CONSP(CAR(p)))
-					d = lock_delta_form(ctx, CAR(p), fenv, dlfuns, d, jumped, may_acq, blks, &tb,
+					d = lock_delta_form(ctx, CAR(p), fenv, dlfuns, d, jumped, may_acq, blks, &tb, in_weak,
 							    ast_depth + 1, call_depth);
 			if (tb.go_pos && d <= 0)
 				d = 1;
@@ -8291,7 +8303,7 @@ again:
 				free(tags);
 			return d;
 		}
-		return lock_delta_list(ctx, a, fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+		return lock_delta_list(ctx, a, fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 	}
 	if (!fenv_local_fn(fenv, op)) {
 		m = mexpand1(form, fenv);
@@ -8309,47 +8321,49 @@ again:
 			a = CDR(a);
 		}
 	}
-	d = lock_delta_list(ctx, a, fenv, dlfuns, d, jumped, may_acq, blks, tbs, ast_depth + 1, call_depth);
+	d = lock_delta_list(ctx, a, fenv, dlfuns, d, jumped, may_acq, blks, tbs, in_weak, ast_depth + 1, call_depth);
 	{
 		dlfun *lf;
+		int wk = in_weak ? 1 : 0;
 		for (lf = dlfuns; lf; lf = lf->up)
 			if (lf->name == op) {
 				int iter, res = 0;
-				if (lf->active) {
-					lf->hit = 1;
-					return lock_delta_step(d, lf->val);
+				if (lf->active[wk]) {
+					lf->hit[wk] = 1;
+					return lock_delta_step(d, lf->val[wk]);
 				}
-				lf->active = 1;
-				lf->val = 0;
+				lf->active[wk] = 1;
+				lf->val[wk] = 0;
 				for (iter = 0; iter < 4; iter++) {
 					int lj = 0, lma = 0, nd;
-					lf->hit = 0;
+					lf->hit[wk] = 0;
 					nd = lock_delta_params(ctx, lf->params, lf->fenv, lf->call_lfuns, 0, &lj, &lma,
-							       blks, tbs, ast_depth + 1, call_depth + 1);
+							       blks, tbs, wk, ast_depth + 1, call_depth + 1);
 					nd = lock_delta_list(ctx, lf->body, lf->fenv, lf->call_lfuns, nd, &lj, &lma,
-							     blks, tbs, ast_depth + 1, call_depth + 1);
+							     blks, tbs, wk, ast_depth + 1, call_depth + 1);
 					if (lma || nd > 0)
 						nd = 1;
 					else if (lj && nd < 0)
 						nd = 0;
 					res = nd;
-					if (!lf->hit || res == lf->val)
+					if (!lf->hit[wk] || res == lf->val[wk])
 						break;
-					lf->val = res;
+					lf->val[wk] = res;
 				}
-				lf->active = 0;
+				lf->active[wk] = 0;
 				return lock_delta_step(d, res);
 			}
 	}
 	if (fenv_local_fn(fenv, op))
 		return d;
-	return lock_delta_step(d, lock_delta_fn(ctx, op, call_depth + 1));
+	return lock_delta_step(d, lock_delta_fn(ctx, op, in_weak, call_depth + 1));
 }
 
-static int lock_delta_fn(never_ctx *ctx, L fsym, int call_depth)
+static int lock_delta_fn(never_ctx *ctx, L fsym, int in_weak, int call_depth)
 {
-	L v, fn, save_pkg;
+	L v, fn, save_pkg, eff_tab;
 	int found, i, idx, d, min_dep, iter;
+	int wk = in_weak ? 1 : 0;
 	if (!SYMBOLP(fsym))
 		return 0;
 	if (ctx->take != NIL && fsym == ctx->take)
@@ -8358,11 +8372,12 @@ static int lock_delta_fn(never_ctx *ctx, L fsym, int call_depth)
 		return -1;
 	if (!(SYM_FLAGS(fsym) & SF_FBOUND) || KIND(SYM_FN(fsym)) != K_FN)
 		return 0;
-	v = hash_get(never_eff, fsym, &found);
+	eff_tab = wk ? never_eff_weak : never_eff;
+	v = hash_get(eff_tab, fsym, &found);
 	if (found)
 		return (int)iv_to_i64(INT_IV(v));
 	for (i = ctx->dstack_n - 1; i >= 0; i--)
-		if (ctx->dstack_fn[i] == fsym) {
+		if (ctx->dstack_fn[i] == fsym && ctx->dstack_weak[i] == wk) {
 			ctx->dstack_hit[i] = 1;
 			if (ctx->dstack_n > 0 && i < ctx->dstack_min[ctx->dstack_n - 1])
 				ctx->dstack_min[ctx->dstack_n - 1] = i;
@@ -8372,6 +8387,7 @@ static int lock_delta_fn(never_ctx *ctx, L fsym, int call_depth)
 		ctil_error(fsym, "lock %s :never delta call chain is too deep at %s", SYM_NAME(ctx->lock), SYM_NAME(fsym));
 	idx = ctx->dstack_n++;
 	ctx->dstack_fn[idx] = fsym;
+	ctx->dstack_weak[idx] = wk;
 	ctx->dstack_val[idx] = 0;
 	ctx->dstack_hit[idx] = 0;
 	ctx->dstack_min[idx] = idx;
@@ -8383,9 +8399,9 @@ static int lock_delta_fn(never_ctx *ctx, L fsym, int call_depth)
 		int jumped = 0, may_acq = 0, nd;
 		ctx->dstack_hit[idx] = 0;
 		ctx->dstack_min[idx] = idx;
-		nd = lock_delta_params(ctx, FN_PARAMS(fn), FN_FENV(fn), NULL, 0, &jumped, &may_acq, NULL, NULL, 0, call_depth + 1);
+		nd = lock_delta_params(ctx, FN_PARAMS(fn), FN_FENV(fn), NULL, 0, &jumped, &may_acq, NULL, NULL, wk, 0, call_depth + 1);
 		nd = lock_delta_list(ctx, parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), NULL, nd, &jumped, &may_acq,
-				     NULL, NULL, 0, call_depth + 1);
+				     NULL, NULL, wk, 0, call_depth + 1);
 		if (may_acq || nd > 0)
 			nd = 1;
 		else if (jumped && nd < 0)
@@ -8401,23 +8417,23 @@ static int lock_delta_fn(never_ctx *ctx, L fsym, int call_depth)
 	if (ctx->dstack_n > 0 && min_dep < ctx->dstack_min[ctx->dstack_n - 1])
 		ctx->dstack_min[ctx->dstack_n - 1] = min_dep;
 	if (min_dep >= idx)
-		hash_put(never_eff, fsym, mk_int64(d));
+		hash_put(eff_tab, fsym, mk_int64(d));
 	return d;
 }
 
 static int never_walk(never_ctx *ctx, L form, L fenv, nlfun *lfuns, tb_ctx *tbs, walk_blk *wblks,
-		      wchain *ch, int held, uint64_t active, int depth);
+		      wchain *ch, int held, int in_weak, uint64_t active, int depth);
 
 static int never_walk_list(never_ctx *ctx, L forms, L fenv, nlfun *lfuns, tb_ctx *tbs, walk_blk *wblks,
-			   wchain *ch, int held, uint64_t active, int depth)
+			   wchain *ch, int held, int in_weak, uint64_t active, int depth)
 {
 	for (; CONSP(forms); forms = CDR(forms))
-		held = never_walk(ctx, CAR(forms), fenv, lfuns, tbs, wblks, ch, held, active, depth);
+		held = never_walk(ctx, CAR(forms), fenv, lfuns, tbs, wblks, ch, held, held ? 0 : in_weak, active, depth);
 	return held;
 }
 
 static int never_walk_params(never_ctx *ctx, L params, L fenv, nlfun *lfuns, tb_ctx *tbs, walk_blk *wblks,
-			     wchain *ch, int held, uint64_t active, int depth)
+			     wchain *ch, int held, int in_weak, uint64_t active, int depth)
 {
 	int opt = 0;
 	L p;
@@ -8430,23 +8446,23 @@ static int never_walk_params(never_ctx *ctx, L params, L fenv, nlfun *lfuns, tb_
 		if (x == S_REST || x == S_BODY || x == S_ALLOW_OTHER_KEYS)
 			continue;
 		if (opt && CONSP(x) && CONSP(CDR(x))) {
-			int h_out = never_walk(ctx, CAR(CDR(x)), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+			int h_out = never_walk(ctx, CAR(CDR(x)), fenv, lfuns, tbs, wblks, ch, held, held ? 0 : in_weak, active, depth + 1);
 			held |= h_out;
 		}
 	}
 	return held;
 }
 
-static void never_walk_fn(never_ctx *ctx, L fsym, wchain *ch, int held, uint64_t active, int depth)
+static void never_walk_fn(never_ctx *ctx, L fsym, wchain *ch, int held, int in_weak, uint64_t active, int depth)
 {
 	L fn = SYM_FN(fsym), save_pkg = code_pkg, tab, prev;
 	uint64_t child_active = active & ~never_fn_allow_mask(ctx, fsym);
 	uint64_t prev_mask = 0;
-	int found, h;
+	int found, h, wk = held ? 0 : (in_weak ? 1 : 0);
 	wchain here;
 	if (!child_active)
 		return;
-	tab = held ? never_seen1 : never_seen0;
+	tab = held ? never_seen1 : (wk ? never_seen_w0 : never_seen0);
 	prev = hash_get(tab, fsym, &found);
 	if (found)
 		prev_mask = iv_lo(INT_IV(prev));
@@ -8456,17 +8472,19 @@ static void never_walk_fn(never_ctx *ctx, L fsym, wchain *ch, int held, uint64_t
 	here.fn = fsym;
 	here.up = ch;
 	code_pkg = FN_PKG(fn);
-	h = never_walk_params(ctx, FN_PARAMS(fn), FN_FENV(fn), NULL, NULL, NULL, &here, held, child_active, depth + 1);
-	never_walk_list(ctx, parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), NULL, NULL, NULL, &here, h, child_active, depth + 1);
+	h = never_walk_params(ctx, FN_PARAMS(fn), FN_FENV(fn), NULL, NULL, NULL, &here, held, wk, child_active, depth + 1);
+	never_walk_list(ctx, parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), NULL, NULL, NULL, &here, h, h ? 0 : wk, child_active, depth + 1);
 	code_pkg = save_pkg;
 }
 
 static int never_walk(never_ctx *ctx, L form, L fenv, nlfun *lfuns, tb_ctx *tbs, walk_blk *wblks,
-		      wchain *ch, int held, uint64_t active, int depth)
+		      wchain *ch, int held, int in_weak, uint64_t active, int depth)
 {
 	L op, a, m;
 	nview nv;
 	int msteps = 0;
+	if (held)
+		in_weak = 0;
 again:
 	if (depth > 4000)
 		ctil_error(form, "lock %s :never check is too deep (through %s)", SYM_NAME(ctx->lock), weak_chain(ch));
@@ -8475,34 +8493,35 @@ again:
 	op = CAR(form);
 	a = CDR(form);
 	if (!SYMBOLP(op))
-		return never_walk_list(ctx, form, fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+		return never_walk_list(ctx, form, fenv, lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 	nv = SYM_NV(op);
 	if (op == S_QUOTE || op == S_FUNCTION || op == S_DECLARE || NV_EQ(nv, NV(pct_SLOT_OFFSET)) ||
 	    NV_EQ(nv, NV(pct_ENTRY_ADDRESS)) || NV_EQ(nv, NV(LOAD_TIME_VALUE)))
 		return held;
 	if (core_sym(op, NV(WITHOUT_LOCK)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
 		if (NV_EQ(SYM_NV(CAR(CAR(a))), SYM_NV(ctx->lock))) {
-			int h_out = never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, 0, active, depth + 1);
+			int h_out = never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, 0, 0, active, depth + 1);
 			return held | h_out;
 		}
-		return never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+		return never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 	}
 	if (core_sym(op, NV(STRONGLY)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
 		if (NV_EQ(SYM_NV(CAR(CAR(a))), SYM_NV(ctx->lock))) {
-			never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, 1, active, depth + 1);
-			return 1;
+			if (in_weak)
+				return never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, 1, 0, active, depth + 1);
+			return never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, held, 0, active, depth + 1);
 		}
-		return never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+		return never_walk_list(ctx, CDR(a), fenv, lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 	}
 	if (core_sym(op, NV(WEAK_SECTION)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
 		L wlock = CAR(CAR(a)), wbody = car(CDR(a)), ebody = car(cdr(CDR(a)));
 		if (ctx->weakened_fn != ABSENT &&
 		    eval(list3(ctx->weakened_fn, list2(S_QUOTE, wlock), list2(S_QUOTE, form)), NIL, NIL) != NIL) {
 			int same = NV_EQ(SYM_NV(wlock), SYM_NV(ctx->lock));
-			int h_out = never_walk(ctx, wbody, fenv, lfuns, tbs, wblks, ch, same ? 0 : held, active, depth + 1);
+			int h_out = never_walk(ctx, wbody, fenv, lfuns, tbs, wblks, ch, same ? 0 : held, same ? 1 : in_weak, active, depth + 1);
 			return same ? (held | h_out) : h_out;
 		}
-		return never_walk(ctx, ebody, fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+		return never_walk(ctx, ebody, fenv, lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 	}
 	if (SYM_FLAGS(op) & SF_SPECOP) {
 		if (NV_EQ(nv, NV(GO))) {
@@ -8524,12 +8543,12 @@ again:
 			int out_h = 0, cur_h = held, ifsteps = 0;
 			for (;;) {
 				L test = car(a), th = car(cdr(a)), el = car(cdr(cdr(a))), tm;
-				int h0 = never_walk(ctx, test, fenv, lfuns, tbs, wblks, ch, cur_h, active, depth + 1);
+				int h0 = never_walk(ctx, test, fenv, lfuns, tbs, wblks, ch, cur_h, cur_h ? 0 : in_weak, active, depth + 1);
 				tm = mexpand(test, fenv);
 				if (tm == T)
-					return out_h | never_walk(ctx, th, fenv, lfuns, tbs, wblks, ch, h0, active, depth + 1);
+					return out_h | never_walk(ctx, th, fenv, lfuns, tbs, wblks, ch, h0, h0 ? 0 : in_weak, active, depth + 1);
 				if (tm != NIL)
-					out_h |= never_walk(ctx, th, fenv, lfuns, tbs, wblks, ch, h0, active, depth + 1);
+					out_h |= never_walk(ctx, th, fenv, lfuns, tbs, wblks, ch, h0, h0 ? 0 : in_weak, active, depth + 1);
 				cur_h = h0;
 				while (CONSP(el) && SYMBOLP(CAR(el)) && !(SYM_FLAGS(CAR(el)) & SF_SPECOP) &&
 				       !fenv_local_fn(fenv, CAR(el)) && !core_sym(CAR(el), NV(WITHOUT_LOCK)) &&
@@ -8547,23 +8566,23 @@ again:
 					a = CDR(el);
 					continue;
 				}
-				return out_h | never_walk(ctx, el, fenv, lfuns, tbs, wblks, ch, cur_h, active, depth + 1);
+				return out_h | never_walk(ctx, el, fenv, lfuns, tbs, wblks, ch, cur_h, cur_h ? 0 : in_weak, active, depth + 1);
 			}
 		}
 		if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
 			L b;
 			for (b = car(a); CONSP(b); b = CDR(b))
 				if (CONSP(CAR(b)))
-					held = never_walk(ctx, car(CDR(CAR(b))), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
-			return never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+					held = never_walk(ctx, car(CDR(CAR(b))), fenv, lfuns, tbs, wblks, ch, held, held ? 0 : in_weak, active, depth + 1);
+			return never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, wblks, ch, held, held ? 0 : in_weak, active, depth + 1);
 		}
 		if (NV_EQ(nv, NV(SETQ))) {
 			for (; CONSP(a); a = cdr(CDR(a)))
-				held = never_walk(ctx, car(CDR(a)), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+				held = never_walk(ctx, car(CDR(a)), fenv, lfuns, tbs, wblks, ch, held, held ? 0 : in_weak, active, depth + 1);
 			return held;
 		}
 		if (NV_EQ(nv, NV(MACROLET)))
-			return never_walk_list(ctx, cdr(a), fenv_add_macrolet(car(a), fenv), lfuns, tbs, wblks, ch, held, active, depth + 1);
+			return never_walk_list(ctx, cdr(a), fenv_add_macrolet(car(a), fenv), lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 		if (NV_EQ(nv, NV(FLET)) || NV_EQ(nv, NV(LABELS))) {
 			int labels = NV_EQ(nv, NV(LABELS));
 			L p, inner = fenv;
@@ -8591,19 +8610,23 @@ again:
 					nodes[nn].call_lfuns = NULL;
 					nodes[nn].group_end = lfuns;
 					nodes[nn].seen0 = 0;
+					nodes[nn].seen_w0 = 0;
 					nodes[nn].seen1 = 0;
 					nodes[nn].out_held0 = -1;
+					nodes[nn].out_held_w0 = -1;
 					nodes[nn].out_held1 = -1;
 					nodes[nn].in_prog0 = 0;
+					nodes[nn].in_prog_w0 = 0;
 					nodes[nn].in_prog1 = 0;
 					nodes[nn].cycled0 = 0;
+					nodes[nn].cycled_w0 = 0;
 					nodes[nn].cycled1 = 0;
 					cur = &nodes[nn];
 					nn++;
 				}
 			for (i = 0; i < nn; i++)
 				nodes[i].call_lfuns = labels ? cur : lfuns;
-			res = never_walk_list(ctx, cdr(a), inner, cur, tbs, wblks, ch, held, active, depth + 1);
+			res = never_walk_list(ctx, cdr(a), inner, cur, tbs, wblks, ch, held, in_weak, active, depth + 1);
 			if (nodes != stack_nodes)
 				free(nodes);
 			return res;
@@ -8613,13 +8636,13 @@ again:
 			wb.name = car(a);
 			wb.exit_held = 0;
 			wb.up = wblks;
-			held = never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, &wb, ch, held, active, depth + 1);
+			held = never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, &wb, ch, held, in_weak, active, depth + 1);
 			return held | wb.exit_held;
 		}
 		if (NV_EQ(nv, NV(RETURN_FROM))) {
 			L bname = car(a);
 			walk_blk *wb;
-			held = never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+			held = never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 			for (wb = wblks; wb; wb = wb->up)
 				if (wb->name == bname) {
 					wb->exit_held |= held;
@@ -8628,7 +8651,7 @@ again:
 			return held;
 		}
 		if (NV_EQ(nv, NV(THE)) || NV_EQ(nv, NV(EVAL_WHEN)) || NV_EQ(nv, NV(MULTIPLE_VALUE_BIND)))
-			return never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+			return never_walk_list(ctx, cdr(a), fenv, lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 		if (NV_EQ(nv, NV(TAGBODY))) {
 			L s_tags[32], s_tails[32];
 			unsigned char s_go[32], s_walked[32];
@@ -8663,7 +8686,7 @@ again:
 			tb.up = tbs;
 			for (p = a; CONSP(p); p = CDR(p))
 				if (CONSP(CAR(p)))
-					h = never_walk(ctx, CAR(p), fenv, lfuns, &tb, wblks, ch, h, active, depth + 1);
+					h = never_walk(ctx, CAR(p), fenv, lfuns, &tb, wblks, ch, h, h ? 0 : in_weak, active, depth + 1);
 			do {
 				int i;
 				again = 0;
@@ -8674,7 +8697,7 @@ again:
 						again = 1;
 						for (p = tails[i]; CONSP(p); p = CDR(p))
 							if (CONSP(CAR(p)))
-								h2 = never_walk(ctx, CAR(p), fenv, lfuns, &tb, wblks, ch, h2, active, depth + 1);
+								h2 = never_walk(ctx, CAR(p), fenv, lfuns, &tb, wblks, ch, h2, 0, active, depth + 1);
 						h |= h2;
 					}
 			} while (again);
@@ -8686,7 +8709,7 @@ again:
 			}
 			return h;
 		}
-		return never_walk_list(ctx, a, fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+		return never_walk_list(ctx, a, fenv, lfuns, tbs, wblks, ch, held, in_weak, active, depth + 1);
 	}
 	if (!fenv_local_fn(fenv, op)) {
 		m = mexpand1(form, fenv);
@@ -8705,7 +8728,9 @@ again:
 			a = CDR(a);
 		}
 	}
-	held = never_walk_list(ctx, a, fenv, lfuns, tbs, wblks, ch, held, active, depth + 1);
+	held = never_walk_list(ctx, a, fenv, lfuns, tbs, wblks, ch, held, held ? 0 : in_weak, active, depth + 1);
+	if (held)
+		in_weak = 0;
 	if (held && active) {
 		uint64_t bad = never_op_mask(ctx, op) & active & ~never_fn_allow_mask(ctx, op);
 		if (bad) {
@@ -8719,12 +8744,13 @@ again:
 	}
 	{
 		nlfun *lf;
+		int wk = held ? 0 : (in_weak ? 1 : 0);
 		for (lf = lfuns; lf; lf = lf->up)
 			if (lf->name == op) {
-				uint64_t *seen = held ? &lf->seen1 : &lf->seen0;
-				int *out_h = held ? &lf->out_held1 : &lf->out_held0;
-				int *in_prog = held ? &lf->in_prog1 : &lf->in_prog0;
-				int *cycled = held ? &lf->cycled1 : &lf->cycled0;
+				uint64_t *seen = held ? &lf->seen1 : (wk ? &lf->seen_w0 : &lf->seen0);
+				int *out_h = held ? &lf->out_held1 : (wk ? &lf->out_held_w0 : &lf->out_held0);
+				int *in_prog = held ? &lf->in_prog1 : (wk ? &lf->in_prog_w0 : &lf->in_prog0);
+				int *cycled = held ? &lf->cycled1 : (wk ? &lf->cycled_w0 : &lf->cycled0);
 				if (*in_prog) {
 					*cycled = 1;
 					return (*out_h >= 0) ? *out_h : held;
@@ -8740,9 +8766,9 @@ again:
 						int h_out;
 						*cycled = 0;
 						h_out = never_walk_params(ctx, lf->params, lf->fenv, lf->call_lfuns,
-									  tbs, wblks, ch, held, active, depth + 1);
+									  tbs, wblks, ch, held, wk, active, depth + 1);
 						h_out = never_walk_list(ctx, lf->body, lf->fenv, lf->call_lfuns,
-									tbs, wblks, ch, h_out, active, depth + 1);
+									tbs, wblks, ch, h_out, h_out ? 0 : wk, active, depth + 1);
 						if (*cycled && h_out > cur_out) {
 							nlfun *s;
 							cur_out = h_out;
@@ -8750,6 +8776,7 @@ again:
 							for (s = lf->call_lfuns; s && s != lf->group_end; s = s->up)
 								if (s != lf) {
 									s->seen0 &= ~active;
+									s->seen_w0 &= ~active;
 									s->seen1 &= ~active;
 								}
 							continue;
@@ -8763,9 +8790,9 @@ again:
 			}
 	}
 	if ((SYM_FLAGS(op) & SF_FBOUND) && KIND(SYM_FN(op)) == K_FN)
-		never_walk_fn(ctx, op, ch, held, active, depth);
+		never_walk_fn(ctx, op, ch, held, held ? 0 : in_weak, active, depth);
 	{
-		int d = lock_delta_fn(ctx, op, 0);
+		int d = lock_delta_fn(ctx, op, held ? 0 : in_weak, 0);
 		if (d > 0)
 			held = 1;
 		else if (d < 0)
@@ -8779,7 +8806,9 @@ static void refuse_lock_nevers(L *esyms, int nent)
 	L locks = core_value("*CTIL-LOCKS*"), l;
 	if (never_eff == ABSENT) {
 		gc_root(&never_eff);
+		gc_root(&never_eff_weak);
 		gc_root(&never_seen0);
+		gc_root(&never_seen_w0);
 		gc_root(&never_seen1);
 	}
 	for (l = locks; CONSP(l); l = CDR(l)) {
@@ -8818,14 +8847,18 @@ static void refuse_lock_nevers(L *esyms, int nent)
 			ctx.nnevers++;
 		}
 		never_eff = mk_hash(0);
+		never_eff_weak = mk_hash(0);
 		never_seen0 = mk_hash(0);
+		never_seen_w0 = mk_hash(0);
 		never_seen1 = mk_hash(0);
 		for (k = 0; k < nent; k++)
 			if ((SYM_FLAGS(esyms[k]) & SF_FBOUND) && KIND(SYM_FN(esyms[k])) == K_FN)
-				never_walk_fn(&ctx, esyms[k], NULL, 0, ctx.all_mask, 0);
+				never_walk_fn(&ctx, esyms[k], NULL, 0, 0, ctx.all_mask, 0);
 	}
 	never_eff = NIL;
+	never_eff_weak = NIL;
 	never_seen0 = NIL;
+	never_seen_w0 = NIL;
 	never_seen1 = NIL;
 }
 

@@ -1825,6 +1825,7 @@ if(NOT WIN32)
 endif()
 # DEFLOCK :NEVER, HOST-DOES, WITHOUT-LOCK, and LOCK-ALLOW static lock-discipline checks (src/core/lock.lisp, #5210)
 xspe_lower_test(lock_never ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/lock_never.lisp)
+xspe_lower_test(lock_never_weak ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/lock_never_weak.lisp)
 # Track D (#3414) sched_lock hold-reduction & contention benchmark (waiter-tracked signal/broadcast + unlocked spawn)
 xspe_lower_test(sched_lock_perf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
