@@ -965,6 +965,38 @@
               (symbol-function 'host-dx12p-tex-cpu-begin) orig-cbeg
               (symbol-function 'host-dx12p-tex-cpu-end) orig-cend)))
 
+    ;; Shared dynamic-state dirty hint (present-dyn-hint-set/reset) parity checks (silent on pass)
+    (let ((ar (pr-arena p))
+          (cmd (pr-cmd p)))
+      (setf (gfx-ref g viewport count) 1
+            (gfx-ref g viewport 0 x) 0.0 (gfx-ref g viewport 0 y) 0.0
+            (gfx-ref g viewport 0 width) 64.0 (gfx-ref g viewport 0 height) 64.0
+            (gfx-ref g viewport 0 min-depth) 0.0 (gfx-ref g viewport 0 max-depth) 1.0
+            (gfx-ref g scissor count) 1
+            (gfx-ref g scissor 0 x) 0 (gfx-ref g scissor 0 y) 0
+            (gfx-ref g scissor 0 width) 64 (gfx-ref g scissor 0 height) 64
+            (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+            (gfx-ref g vertex-binding count) 0)
+      (present-invalidate-dyn-state p)
+      (present-dyn-hint-set 0)
+      ;; When pr-dyn-valid == 0 (after command-list invalidate), hint 0 MUST emit all active groups
+      (let ((d0 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (and (/= (logand d0 +present-dyn-vp+) 0)
+                     (/= (logand d0 +present-dyn-sc+) 0)
+                     (= (present-dyn-hint-get) +present-dyn-all+))
+          (error "dx12_opt_parity: dyn-hint=0 with pr-dyn-valid=0 must emit vp+sc (got ~X)" d0)))
+      ;; When pr-dyn-valid == 1 and hint == 0, skip all dynamic groups
+      (present-dyn-hint-set 0)
+      (let ((d1 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (and (= d1 0) (= (present-dyn-hint-get) +present-dyn-all+))
+          (error "dx12_opt_parity: dyn-hint=0 fast skip failed (got ~X)" d1)))
+      ;; When +present-dyn-sc+ is hinted and scissor changes, only scissor is emitted
+      (setf (gfx-ref g scissor 0 x) 4 (gfx-ref g scissor 0 width) 32)
+      (present-dyn-hint-set +present-dyn-sc+)
+      (let ((d2 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (= d2 +present-dyn-sc+)
+          (error "dx12_opt_parity: dyn-hint scissor-only emit failed (got ~X)" d2))))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
