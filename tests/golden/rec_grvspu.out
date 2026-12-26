@@ -6,6 +6,8 @@ graph1 (branching gamma + nested theta): ok (3 outs x 8 lanes, 660 words, top-re
 graph2 (pixel unorm8 blend + RGBA8 pack): ok (2 outs x 8 lanes, 17492 words, top-reg 56)
 graph3 (divergent theta + carried bools + nested gamma): ok (4 outs x 8 lanes, 92 words, top-reg 44)
 graph4 (compute local-id/group-id/param/load/masked-store): ok (128 words, top-reg 36)
+helper-lane kill (exec=1, cover=0): ok (1 outs x 8 lanes, 32 words, top-reg 19)
+unsupported ops (barrier, sample): refused on grvspu, dispatched when provided
 dma strip plan: 4 strips -> 1 tile(s), 256 strips -> 6 tiles (112608 B/tile <= 229376 B usable LS)
 mfc dma strip job (4 strips = 16 lanes, main->LS->kernel->main): ok
 [exit 0]

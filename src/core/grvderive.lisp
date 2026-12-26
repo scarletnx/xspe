@@ -39,7 +39,7 @@
             grv-ir-region grv-ir-region-id grv-ir-region-nodes
             grv-ir-region-args grv-ir-region-results
             grv-derive-snapshot grv-derive-prepare grv-derive-lower
-            grv-derive-get-template grv-derive-strip-plan)
+            grv-derive-get-template grv-derive-strip-plan *grv-derive-refuse-hook*)
           :core)
 
   ;;; ---- 1. Derived semantic extraction from DEFGRV-KIND ----------------------------------
@@ -851,8 +851,20 @@
 
   ;;; ---- 4. Host-neutral structured SIMT RVSDG lowering driver ----------------------------
 
+  (defvar *grv-derive-refuse-hook* nil
+    "Optional (lambda (op msg) ...) invoked before ERROR when GRV-DERIVE-LOWER refuses an op.")
+
+  (defun grv-derive-refuse (op target)
+    "Signal an unsupported-op error for OP under TARGET (calling *GRV-DERIVE-REFUSE-HOOK* first if bound)."
+    (let ((msg (format nil "grv-derive-lower: unsupported op ~A for target ~S"
+                       op (or (getf target :name) :unspecified))))
+      (when *grv-derive-refuse-hook*
+        (funcall *grv-derive-refuse-hook* op msg))
+      (error "~A" msg)))
+
   (defun grv-derive-lower (ir target)
     "Lower prepared GRV-IR through TARGET's thin emission contract plist:
+       :name             optional target identifier for error diagnostics
        :lanes            SIMT lane count per vector register (e.g. 4)
        :bool-mode        :mask (0/~0 per lane) or :bit (0/1)
        :vreg             (lambda (slot) -> host register name)
@@ -879,6 +891,8 @@
        :emit-kill        (lambda (pred-reg exec-reg) ...)
        :emit-load        (lambda (dst binding addr-reg exec-reg) ...)
        :emit-store       (lambda (binding addr-reg val-reg exec-reg) ...)
+       :emit-barrier     (lambda (imm exec-reg) ...) [optional; refuses if absent]
+       :emit-sample      (lambda (out-regs imm arg-regs exec-reg) ...) [optional; refuses if absent]
        :emit-ddx-sub     (lambda (dst hi-reg lo-reg) ...) [optional]"
     (let* ((nodes (grv-ir-nodes ir))
            (regions (grv-ir-regions ir))
@@ -1049,9 +1063,19 @@
                        (imm (grv-ir-node-imm nd))
                        (args (grv-ir-node-args nd)))
                    (cond
-                     ((or (string= k "state0") (string= k "join") (string= k "out") (string= k "arg")
-                          (string= k "barrier"))
+                     ((or (string= k "state0") (string= k "join") (string= k "out") (string= k "arg"))
                       nil)
+                     ((string= k "barrier")
+                      (let ((fn (getf target :emit-barrier)))
+                        (if fn
+                            (funcall fn imm exec-reg)
+                            (grv-derive-refuse k target))))
+                     ((string= k "sample")
+                      (let ((fn (getf target :emit-sample)))
+                        (if fn
+                            (funcall fn (mapcar #'nreg (tuple-outs (grv-ir-node-id nd)))
+                                     imm (mapcar #'nreg args) exec-reg)
+                            (grv-derive-refuse k target))))
                      ((string= k "const")
                       (let ((v (if (= (grv-ir-node-type nd) +grv-bool+)
                                    (if (eq bool-mode :mask)

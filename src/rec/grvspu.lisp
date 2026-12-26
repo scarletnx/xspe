@@ -226,6 +226,7 @@
                                   (cons 'strips (third arg-regs))))
            (target
              (list
+              :name :spu
               :lanes 4
               :lane-bits 32
               :bool-mode :mask
@@ -289,8 +290,7 @@
               :emit-kill (lambda (pred-reg exec-reg)
                            (spu-let '(gspu kill)
                                     `(logior (:reg (gspu kill))
-                                             (logand (logand (:reg ,exec-reg) (:reg (gspu cover)))
-                                                     (:reg ,pred-reg)))))
+                                             (logand (:reg ,exec-reg) (:reg ,pred-reg)))))
               :emit-load (lambda (dst binding addr-reg exec-reg)
                            (declare (ignore exec-reg))
                            (let ((b (logand binding 7)))

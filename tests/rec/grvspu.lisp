@@ -361,6 +361,86 @@
       (format t "graph4 (compute local-id/group-id/param/load/masked-store): ok (~D words, top-reg ~D)~%"
               (getf stats :words) (getf stats :top-reg)))))
 
+;; Helper-lane kill: exec = 1, cover = 0 must still record kill (matching grvrun / grvx64) while masking output
+(gs-compare-graph
+ "helper-lane kill (exec=1, cover=0)" 1
+ (lambda ()
+   (grv-reset)
+   (let* ((s (grv "state0" :imm 0))
+          (a (grv "input" :imm 0))
+          (k (grv "kill" s (grv "eq" (grv "and" a (grv "const" :imm 1)) (grv "const" :imm 1))))
+          (o (grv "output" k a :imm 0)))
+     (grv-root o)))
+ (lambda (fref fspu)
+   (dolist (fr (list fref fspu))
+     (dotimes (l 8)
+       (setf (aref fr (+ isel::+gf-in+ l)) l
+             (aref fr (+ isel::+gf-out+ l)) #xCAFEBABE))
+     (setf (aref fr isel::+gf-ctl+) #xFF
+           (aref fr (+ isel::+gf-ctl+ 1)) #x0F ; lanes 4..7 are helper lanes (exec=1, cover=0)
+           (aref fr (+ isel::+gf-ctl+ 2)) 0))))
+
+;; Unsupported ops ("barrier", "sample") must be explicitly refused on grvspu (not dropped or falling through)
+(flet ((check-refused (op-name build-fn)
+         (grv-reset)
+         (funcall build-fn)
+         (let ((got (catch 'grvspu-refused
+                      (let ((*grv-derive-refuse-hook*
+                              (lambda (op msg)
+                                (throw 'grvspu-refused (list op msg)))))
+                        (grvspu-compile)
+                        :compiled))))
+           (unless (and (consp got)
+                        (string= (first got) op-name)
+                        (search (format nil "unsupported op ~A" op-name) (second got)))
+             (error "expected grvspu-compile to refuse ~A, got ~S" op-name got)))))
+  (check-refused "barrier"
+                 (lambda ()
+                   (let* ((s0 (grv "state0" :imm 0))
+                          (b (progn (grv-stage 0 s0) (grv-barrier 1)))
+                          (s1 (grv-out b 0 +grv-state+))
+                          (o (grv "output" s1 (grv "const" :imm 0) :imm 0)))
+                     (grv-root o))))
+  (check-refused "sample"
+                 (lambda ()
+                   (let* ((s0 (grv "state0" :imm 0))
+                          (u (grv "input" :imm 0))
+                          (v (grv "input" :imm 1))
+                          (smp (progn (grv-stage 0 u) (grv-stage 1 v) (grv-sample 0 1 0 0 2)))
+                          (r0 (grv-out smp 0 +grv-u32+))
+                          (o (grv "output" s0 r0 :imm 0)))
+                     (grv-root o)))))
+
+(let ((seen-barrier nil) (seen-sample nil))
+  (grv-reset)
+  (let* ((s0 (grv "state0" :imm 0))
+         (u (grv "input" :imm 0))
+         (v (grv "input" :imm 1))
+         (b (progn (grv-stage 0 s0) (grv-barrier 1)))
+         (s1 (grv-out b 0 +grv-state+))
+         (smp (progn (grv-stage 0 u) (grv-stage 1 v) (grv-sample 3 1 0 0 2)))
+         (r0 (grv-out smp 0 +grv-u32+))
+         (o (grv "output" s1 r0 :imm 0)))
+    (grv-root o))
+  (let* ((ir (grv-derive-prepare #'grvspu-native-kind-p :cache-key :spu))
+         (noop (lambda (&rest args) (declare (ignore args)) nil))
+         (tgt (list :name :mock :lanes 4 :lane-bits 32 :bool-mode :mask
+                    :vreg (lambda (slot) (list 'v slot))
+                    :exec-reg 'exec
+                    :emit-op noop :emit-const noop :emit-move noop
+                    :emit-select noop :emit-any-active noop
+                    :emit-branch-zero noop :emit-branch-nz noop :emit-branch noop :emit-label noop
+                    :emit-input noop :emit-output noop
+                    :emit-barrier (lambda (imm exec) (setq seen-barrier (list imm exec)))
+                    :emit-sample (lambda (outs imm args exec)
+                                   (setq seen-sample (list (length outs) imm (length args) exec))))))
+    (grv-derive-lower ir tgt)
+    (unless (and (equal seen-barrier '(0 exec))
+                 (equal seen-sample (list 1 (logior 3 (ash 1 8)) 2 'exec)))
+      (error "expected :emit-barrier/:emit-sample dispatch, got barrier=~S sample=~S"
+             seen-barrier seen-sample))
+    (format t "unsupported ops (barrier, sample): refused on grvspu, dispatched when provided~%")))
+
 ;;; ---- 4. Derived DMA strip sizing (passplan) + MFC DMA strip job on PC SPU interpreter --
 
 (let ((p-small (grvspu-dma-strip-plan 4 :workers 1))
