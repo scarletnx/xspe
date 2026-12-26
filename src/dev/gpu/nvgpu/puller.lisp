@@ -547,7 +547,9 @@
               (aref *mx-park-geq* ch) geq)
         (if (mx-park-met ch)
             (setf (aref *mx-park* ch) 0)
-            (setf (aref *mx-park-end* ch) (+ now +wait-limit-us+)))))
+            (progn
+              (setf (aref *mx-park-end* ch) (+ now +wait-limit-us+))
+              (mx-tex-units-forget 0)))))
   nil)
 
 (defun mx-park-over (ch now)
