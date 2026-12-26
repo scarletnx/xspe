@@ -634,7 +634,7 @@
     (ttsec-write ts #x1114 #x100 +all+)
     (ttsec-write ts #x111C 0 +all+)
     (ttsec-write ts #x1118 (logior (ash 1 4) (ash 6 8)) +all+)
-    (check "tsec DMA: 256 bytes into IMEM at 100h" (loop for i from #x110 below #x114 collect (aref (ttsec-imem ts) i))
+    (check "tsec DMA: 256 bytes into IMEM at 100h" (loop for i from #x110 below #x114 collect (aref (tfalcon-imem ts) i))
            '(#xDE #xAD #xBE #xEF))
     (check "tsec DMA: idle" (logand (ttsec-read ts #x1118) 2) 2)
     (ttsec-write ts #x1010 #x10 +all+)

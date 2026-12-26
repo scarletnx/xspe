@@ -1,21 +1,35 @@
 ok VIC MAILBOX0/1 and ITFEN RW
 ok VIC IRQSTAT/IRQMASK set and clear
+tegra falcon: the Falcon of the engine with the SMMU client 284h is not described (no ISA): it halts at once
 ok VIC BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
 ok VIC unmodeled offset reads 0
 ok NVJPG MAILBOX0/1 and ITFEN RW
 ok NVJPG IRQSTAT/IRQMASK set and clear
+tegra falcon: the Falcon of the engine with the SMMU client AC0h is not described (no ISA): it halts at once
 ok NVJPG BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
 ok NVJPG unmodeled offset reads 0
 ok NVDEC MAILBOX0/1 and ITFEN RW
 ok NVDEC IRQSTAT/IRQMASK set and clear
+tegra falcon: the Falcon of the engine with the SMMU client AB4h is not described (no ISA): it halts at once
 ok NVDEC BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
 ok NVDEC unmodeled offset reads 0
 ok NVENC MAILBOX0/1 and ITFEN RW
 ok NVENC IRQSTAT/IRQMASK set and clear
+tegra falcon: the Falcon of the engine with the SMMU client 264h is not described (no ISA): it halts at once
 ok NVENC BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
 ok NVENC unmodeled offset reads 0
 ok media windows are distinct across engines
 ok media windows produce 0 unmapped accesses
 ok soc-reset clears media registers
+ok VIC DMATRFCMD: idle before a transfer
+ok VIC 256 bytes into IMEM at 200h, idle after
+ok VIC DMEM untouched by IMEM's transfer
+ok VIC 256 bytes into DMEM at 0
+ok the other engines' IMEM is their own
+ok VIC through its SMMU client: the bytes of the page it maps
+ok NVDEC, its ASID register clear: a physical address
+tegra mc: an SMMU fault: client 284 ASID 05 device address 080005000 (said once)
+ok VIC at an address with no page: zeros, the MC's fault
+ok soc-reset clears IMEM and DMEM
 nx_soc_media: all passed
 [exit 0]

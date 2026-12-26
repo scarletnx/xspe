@@ -1,7 +1,9 @@
 ;;;; soc_media.lisp - tests of the T210 Falcon media MMIO windows (VIC, NVJPG, NVDEC, NVENC).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Minimal Falcon host register behavior in src/sys/nx/soc/soc.lisp (UNVERIFIED live boot).
+;;;; The Falcons' host interface is src/dev/soc/tegra/falcon.lisp; the engines' windows, and their DMA addresses
+;;;; through the MC's SMMU, are the board's (UNVERIFIED live boot). The transfer's registers and order are
+;;;; [LINUXFALCON]'s; the expected bytes are those the test puts in memory.
 
 (in-package :sys.nx.soc)
 
@@ -68,5 +70,63 @@
                (soc-read32 #x544C1100))
          '(0 0 0 0)))
 
+;;; ---- the DMA into IMEM and DMEM -----------------------------------------------------------------------
+
+(defun put-block (pa tag)
+  "256 bytes at physical PA: byte I is (I xor TAG)"
+  (dotimes (i 256) (dev-dma-write8 (+ pa i) (logxor i tag))))
+
+(defun block-p (mem at tag)
+  "true when the 256 bytes of MEM from AT are PUT-BLOCK's"
+  (loop for i below 256 always (= (aref mem (+ at i)) (logxor i tag))))
+
+(defun transfer (base ext off to cmd)
+  "a driver's copy of 256 bytes: from EXT + OFF to TO, CMD's bit 4 for IMEM -> DMATRFCMD's IDLE"
+  (w32 (+ base #x1110) (ash ext -8))
+  (w32 (+ base #x1114) to)
+  (w32 (+ base #x111C) off)
+  (w32 (+ base #x1118) cmd)
+  (logand (soc-read32 (+ base #x1118)) 2))
+
+(defun test-media-dma ()
+  (soc-reset)
+  (put-block #x80040100 #x5A)
+  (put-block #x80234000 #xC3)
+  (put-block #x80003000 #x99)
+  (check "VIC DMATRFCMD: idle before a transfer" (logand (soc-read32 #x54341118) 2) 2)
+  (check "VIC 256 bytes into IMEM at 200h, idle after"
+         (list (transfer #x54340000 #x80040000 #x100 #x200 #x610) (block-p (tfalcon-imem *vic*) #x200 #x5A)
+               (aref (tfalcon-imem *vic*) #x1FF) (aref (tfalcon-imem *vic*) #x300))
+         '(2 t 0 0))
+  (check "VIC DMEM untouched by IMEM's transfer" (loop for i below #x4000 always (= (aref (tfalcon-dmem *vic*) i) 0)) t)
+  (check "VIC 256 bytes into DMEM at 0"
+         (list (transfer #x54340000 #x80040000 #x100 0 #x600) (block-p (tfalcon-dmem *vic*) 0 #x5A)
+               (aref (tfalcon-imem *vic*) 1))
+         '(2 t 0))
+  (check "the other engines' IMEM is their own" (aref (tfalcon-imem *nvdec*) #x201) 0)
+  ;; the SMMU: ASID 5's directory at 8010_0000h, its entry 200h a table at 8010_1000h whose entry 3 maps
+  ;; 8000_3000h to 8023_4000h; VIC_ASID (284h) names ASID 5, NVDEC_ASID (AB4h) is clear
+  (dev-dma-write32 (+ #x80100000 (* 4 #x200)) (logior #xF0000000 (ash #x80101000 -12)))
+  (dev-dma-write32 (+ #x80101000 (* 4 3)) (logior #xE0000000 (ash #x80234000 -12)))
+  (w32 #x7001901C 5)
+  (w32 #x70019020 (logior #xE0000000 (ash #x80100000 -12)))
+  (w32 #x70019284 (logior #x80000000 5))
+  (w32 #x70019010 1)
+  (check "VIC through its SMMU client: the bytes of the page it maps"
+         (list (transfer #x54340000 #x80003000 0 #x400 #x610) (block-p (tfalcon-imem *vic*) #x400 #xC3))
+         '(2 t))
+  (check "NVDEC, its ASID register clear: a physical address"
+         (list (transfer #x54480000 #x80003000 0 #x400 #x610) (block-p (tfalcon-imem *nvdec*) #x400 #x99))
+         '(2 t))
+  ;; MC_ERR_STATUS: an SMMU fault (6 << 28) of client 6Ch (vicsrd, [LINUXFALCON]), MC_ERR_ADR the address
+  (check "VIC at an address with no page: zeros, the MC's fault"
+         (list (transfer #x54340000 #x80005000 0 #x400 #x610)
+               (loop for i below 256 always (= (aref (tfalcon-imem *vic*) (+ #x400 i)) 0))
+               (soc-read32 #x70019008) (soc-read32 #x7001900C))
+         '(2 t #x6000006C #x80005000))
+  (soc-reset)
+  (check "soc-reset clears IMEM and DMEM" (list (aref (tfalcon-imem *vic*) #x201) (aref (tfalcon-dmem *vic*) 1)) '(0 0)))
+
 (test-media-windows)
+(test-media-dma)
 (format t "nx_soc_media: all passed~%")

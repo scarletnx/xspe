@@ -12,7 +12,7 @@
 ;;;;   5420_0000h  DC (display A)            5430_0000h  DSI
 ;;;;   5450_0000h  TSEC                      6000_4000h  LIC/ICTLR (6x 256 B)
 ;;;;   5434_0000h  VIC, 5438_0000h NVJPG, 5448_0000h NVDEC, 544C_0000h NVENC
-;;;;               (64 KiB each, minimal Falcon host regs, UNVERIFIED live boot)
+;;;;               (64 KiB each, their Falcons' host interface, UNVERIFIED live boot)
 ;;;;   6000_5000h  TMR                       6000_6000h  CAR (clocks and resets)
 ;;;;   6000_D000h  GPIO
 ;;;;   6002_0000h  APB DMA (its channels at +1000h, 40h each; [T210TRM]
@@ -314,19 +314,13 @@
 (declaim (type (simple-array (unsigned-byte 32) (4)) *pwm-csr*))
 (defparameter *pwm-csr* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
-;; T210 Falcon media engines: 0=VIC (5434_0000h), 1=NVJPG (5438_0000h),
-;; 2=NVDEC (5448_0000h), 3=NVENC (544C_0000h). Minimal host regs, UNVERIFIED live boot.
-(declaim (type (simple-array (unsigned-byte 32) (4))
-               *media-irqstat* *media-irqmask* *media-cpuctl* *media-bootvec*
-               *media-dmactl* *media-mailbox0* *media-mailbox1* *media-scratch*))
-(defparameter *media-irqstat* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *media-irqmask* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *media-cpuctl* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *media-bootvec* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *media-dmactl* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *media-mailbox0* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *media-mailbox1* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *media-scratch* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+;; T210 media engines, each with a Falcon behind the host interface of dev/soc/tegra/falcon.lisp: VIC (5434_0000h),
+;; NVJPG (5438_0000h), NVDEC (5448_0000h), NVENC (544C_0000h). UNVERIFIED live boot.
+(declaim (type tegra-falcon *vic* *nvjpg* *nvdec* *nvenc*))
+(defparameter *vic* (make-tegra-falcon))
+(defparameter *nvjpg* (make-tegra-falcon))
+(defparameter *nvdec* (make-tegra-falcon))
+(defparameter *nvenc* (make-tegra-falcon))
 
 (defconstant +port-h+ 7)
 (defconstant +port-k+ 10)
@@ -359,6 +353,10 @@
   (temc-reset *emc0*)
   (temc-reset *emc1*)
   (ttsec-reset *tsec*)
+  (tfalcon-reset *vic*) (tfalcon-reset *nvjpg*) (tfalcon-reset *nvdec*) (tfalcon-reset *nvenc*)
+  ;; their ASID registers in the MC (MC_SMMU_VIC_ASID .., [AMS] tegra_mc.hpp, [LINUXFALCON] tegra210.c)
+  (setf (tfalcon-client *vic*) #x284 (tfalcon-client *nvjpg*) #xAC0
+        (tfalcon-client *nvdec*) #xAB4 (tfalcon-client *nvenc*) #x264)
   (gic-reset *gic*)
   (th1x-reset *host1x*)
   (tdc-frame-syncpt-done *dc*)
@@ -461,11 +459,7 @@
   (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0
         *flow-cpu-halted* 0 *flow-cpu-pwrgated* 0)
   (dotimes (i 4)
-    (setf (aref *pwm-csr* i) 0
-          (aref *media-irqstat* i) 0 (aref *media-irqmask* i) 0
-          (aref *media-cpuctl* i) 0 (aref *media-bootvec* i) 0
-          (aref *media-dmactl* i) 0 (aref *media-mailbox0* i) 0
-          (aref *media-mailbox1* i) 0 (aref *media-scratch* i) 0))
+    (setf (aref *pwm-csr* i) 0))
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))
         *soc-wait-hint* 0)
@@ -1948,32 +1942,6 @@
 ;; The XUSB complex's windows ([T210TRM] 2.1, Table 1: XUSB_HOST 7009_0000h-7009_9FFFh, XUSB_PADCTL
 ;; 7009_F000h, XUSB_DEV 700D_0000h-700D_9FFFh; the host's and the device's IPFS at their 9000h and PCI config at
 ;; their 8000h, 22.16.8, 22.16.9, 22.16.13, 22.16.14): the blocks of dev/soc/tegra/xusb.lisp
-;; Minimal T210 Falcon media engine MMIO model (UNVERIFIED live boot):
-;; 0=VIC 5434_0000h, 1=NVJPG 5438_0000h, 2=NVDEC 5448_0000h, 3=NVENC 544C_0000h.
-(defdevice t210-falcon :size #x10000 :width 32 :lanes t :aligned t :with ((eng u32)))
-(defdevreg t210-falcon irqsset #x1000 :access :ro :read 0
-  :write ((setf (aref *media-irqstat* eng) (logior (aref *media-irqstat* eng) v))))
-(defdevreg t210-falcon irqsclr #x1004 :access :ro :read 0
-  :write ((setf (aref *media-irqstat* eng) (logand (aref *media-irqstat* eng) (wrap 32 (lognot v))))))
-(defdevreg t210-falcon irqstat #x1008 :access :ro :read (aref *media-irqstat* eng))
-(defdevreg t210-falcon irqmset #x1010 :access :ro :read 0
-  :write ((setf (aref *media-irqmask* eng) (logior (aref *media-irqmask* eng) v))))
-(defdevreg t210-falcon irqmclr #x1014 :access :ro :read 0
-  :write ((setf (aref *media-irqmask* eng) (logand (aref *media-irqmask* eng) (wrap 32 (lognot v))))))
-(defdevreg t210-falcon irqmask #x1018 :access :ro :read (aref *media-irqmask* eng))
-(defdevreg t210-falcon mailbox0 #x1040 :place (aref *media-mailbox0* eng))
-(defdevreg t210-falcon mailbox1 #x1044 :place (aref *media-mailbox1* eng))
-(defdevreg t210-falcon scratch #x1048 :place (aref *media-scratch* eng))
-;; FALCON_IDLESTATE: idle. FALCON_HWCFG: minimal IMEM and DMEM
-(defdevreg t210-falcon idlestate #x104C :access :ro :read 0)
-;; FALCON_CPUCTL: STARTCPU (1) sets HALTED (4) at once, so that boot-wait loops do not hang
-(defdevreg t210-falcon cpuctl #x1100 :place (aref *media-cpuctl* eng)
-  :write ((when (logbitp 1 (aref *media-cpuctl* eng))
-            (setf (aref *media-cpuctl* eng) (logior (logand (aref *media-cpuctl* eng) (lognot 2)) #x10)))))
-(defdevreg t210-falcon bootvec #x1104 :place (aref *media-bootvec* eng))
-(defdevreg t210-falcon hwcfg #x1108 :access :ro :read #x00000404)
-(defdevreg t210-falcon dmactl #x110C :place (aref *media-dmactl* eng))
-(define-device-access t210-falcon :read soc-media-read :write soc-media-write)
 
 (defun soc-read32 (pa)
   "the aligned word at physical PA"
@@ -2133,17 +2101,17 @@
      :read (tdsi-read *dsi* off)
      :write (tdsi-write *dsi* off v mask))
   (vic #x54340000 #x10000
-     :read (soc-media-read 0 off)
-     :write (soc-media-write 0 off v mask))
+     :read (tfalcon-read *vic* off)
+     :write (tfalcon-write *vic* off v mask))
   (nvjpg #x54380000 #x10000
-     :read (soc-media-read 1 off)
-     :write (soc-media-write 1 off v mask))
+     :read (tfalcon-read *nvjpg* off)
+     :write (tfalcon-write *nvjpg* off v mask))
   (nvdec #x54480000 #x10000
-     :read (soc-media-read 2 off)
-     :write (soc-media-write 2 off v mask))
+     :read (tfalcon-read *nvdec* off)
+     :write (tfalcon-write *nvdec* off v mask))
   (nvenc #x544C0000 #x10000
-     :read (soc-media-read 3 off)
-     :write (soc-media-write 3 off v mask))
+     :read (tfalcon-read *nvenc* off)
+     :write (tfalcon-write *nvenc* off v mask))
   (tsec #x54500000 #x40000
      :read (ttsec-read *tsec* off)
      :write (soc-tsec-write off v mask))
@@ -2441,6 +2409,12 @@
    buffers) as it is. A model's choice, *unverified*: the T210's SE reaching the secure memories past the SMMU"
   (declare (type tegra-se s) (type u64 a) (ignore s))
   (if (< a #x80000000) a (tmc-translate *mc* #xABC a)))
+
+(defun tfalcon-iova (f a)
+  "a media engine's bus address through the MC's SMMU, by its ASID register (TFALCON-CLIENT), +TMC-FAULT+ on a
+   fault; the TSEC's (no client) as it is"
+  (declare (type tegra-falcon f) (type u64 a))
+  (if (= (tfalcon-client f) 0) a (tmc-translate-checked *mc* (tfalcon-client f) a +tmc-dir-read+)))
 
 (defun soc-sdmmc-write (n h o v mask)
   "a write to SDMMC controller N; with --log 2: each command, and the interrupt status it leaves"

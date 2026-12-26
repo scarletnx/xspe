@@ -31,9 +31,10 @@
     ;; SE (se.lisp)
     #:tegra-se #:make-tegra-se #:tse-attach #:tse-reset #:tse-read #:tse-write
     #:tse-read-ns #:tse-write-ns #:tse-keys #:tse-iova
-    ;; TSEC (tsec.lisp)
-    #:tegra-tsec #:make-tegra-tsec #:ttsec-reset #:ttsec-read #:ttsec-write #:ttsec-imem #:ttsec-dmem
-    #:ttsec-irqstat #:ttsec-irqmask #:ttsec-answer #:ttsec-answered
+    ;; the Falcons' host interface (falcon.lisp) and the TSEC (tsec.lisp)
+    #:tegra-falcon #:make-tegra-falcon #:tfalcon-reset #:tfalcon-read #:tfalcon-write #:tfalcon-imem #:tfalcon-dmem
+    #:tfalcon-irqstat #:tfalcon-irqmask #:tfalcon-client #:tfalcon-iova
+    #:tegra-tsec #:make-tegra-tsec #:ttsec-reset #:ttsec-read #:ttsec-write #:ttsec-answer #:ttsec-answered
     ;; host1x (host1x.lisp)
     #:tegra-host1x #:make-tegra-host1x #:th1x-reset #:th1x-incr #:th1x-read #:th1x-write
     #:th1x-reached-p #:th1x-thresh-enable #:th1x-thresh-ack #:th1x-exec-pushbuf
