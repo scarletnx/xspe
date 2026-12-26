@@ -30,7 +30,8 @@
 ;; cartridge's battery RAM at its new place; version 4 no code lines; version 5 the YM2612 in its device's globals
 ;; (src/dev/audio/ym2612)
 (define-state :packages (:dev.audio.sn76489 :dev.audio.ym2612 :sys.md) :variables (*state-version*))
-(define-state-version 5 :before-load ((sys.md::saves-before-load)))
+;; Version 6 includes cartridge banks, FIFO and DMA timing.
+(define-state-version 6 :before-load ((sys.md::saves-before-load)))
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

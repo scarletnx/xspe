@@ -49,7 +49,8 @@
 ;; the machine's state, for save states: the processors, the devices, the cartridge
 ;; version 2 has the TIA's sound in its device's globals (src/dev/audio/tiasound), not in the machine's
 (define-state :packages (:dev.audio.tiasound :sys.a2600) :variables (*state-version*))
-(define-state-version 2)
+;; Version 3 includes DPC fetchers and clock.
+(define-state-version 3)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
