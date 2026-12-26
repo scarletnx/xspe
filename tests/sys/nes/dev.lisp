@@ -580,4 +580,11 @@
 (check "PAL: PPUMASK's bit 5 is the 2C07's green, kept as the screen's bit 1" (emphasis) 2)
 (tv-set 1)
 
+(cart-banks 0 32768 128)
+(setq *chr-ram* 1)
+(chr-write 0 #x53)
+(check "128-byte CHR read mirror" (chr-read #x80) #x53)
+(chr-write #x1F80 #xA7)
+(check "128-byte CHR write mirror" (chr-read 0) #xA7)
+
 (format t "~D wrong~%" *fails*)
