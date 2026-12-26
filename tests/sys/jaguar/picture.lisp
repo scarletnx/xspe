@@ -19,6 +19,7 @@
 ;; equal: 32 as 33 in (wrap 32 (ash (reg link) 24)): a byte of the word is all that is stored
 ;; equal: #x1FFFFF as 2097150 in (* 2 (logand (reg i) 3))) #x1FFFFF: the address of a halfword is even
 ;; equal: #x1FFFFF as 2097150 in (* 4 (logand (reg i) 1))) #x1FFFFF: the address of a word of the data is even
+;; equal: > as >= in (cb (if (> cr cg) cr cg)): the larger of two, either one where they are equal
 
 (in-package :sys.jaguar)
 
