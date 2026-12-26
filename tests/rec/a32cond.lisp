@@ -98,6 +98,61 @@
        (unless (= (block-bytes #xF57FF05E 1) (block-bytes #xF57FF05E 0))
          (host-write-string "a barrier for stores alone") (host-newline)))))
 
+(defun check-store (thumb word address)
+  "A multiple structure store followed by B . . Compare the written bytes
+   including both margins, writeback and exceptions. A valid store must run
+   natively, so a fallback to the interpreter cannot pass the comparison."
+  (declare (type u32 thumb word address))
+  (rec-reset)
+  (init *a* thumb 0)
+  (init *b* thumb 0)
+  (setf (arm-exc *a*) 0 (arm-exc *b*) 0
+        (aref (arm-r *a*) 1) address (aref (arm-r *b*) 1) address
+        (aref (arm-r *a*) 2) 37 (aref (arm-r *b*) 2) 37)
+  (dotimes (i 32)
+    (let ((d (+ #x0706050403020100 (* i #x0808080808080808))))
+      (declare (type u64 d))
+      (setf (aref (arm-d *a*) i) d (aref (arm-d *b*) i) d)))
+  (if (= thumb 0)
+      (progn (mem-write 32 +org+ word :le)
+             (mem-write 32 (+ +org+ 4) #xEAFFFFFE :le))
+      (progn (mem-write 16 +org+ (ash word -16) :le)
+             (mem-write 16 (+ +org+ 2) (wrap 16 word) :le)
+             (mem-write 16 (+ +org+ 4) #xE7FE :le)))
+  (dotimes (i 40) (mem-write 8 (+ #x5FFC i) #xA5 :le))
+  (arm-step *a*)
+  (dotimes (i 40)
+    (mem-write 8 (+ #x7000 i) (mem-read 8 (+ #x5FFC i) :le) :le)
+    (mem-write 8 (+ #x5FFC i) #xA5 :le))
+  (let* ((before (rec-ran-native)) (n (rec-run-one *b* 2))
+         (native (- (rec-ran-native) before))
+         (ok (and (same-p) (= (arm-exc *a*) (arm-exc *b*))
+                  (or (/= (arm-exc *a*) 0) (and (> n 0) (= native n))))))
+    (dotimes (i 40)
+      (unless (= (mem-read 8 (+ #x5FFC i) :le) (mem-read 8 (+ #x7000 i) :le)) (setq ok nil)))
+    (unless ok
+      (host-write-string "store differs ") (host-write-hex word 8)
+      (host-write-string " at ") (host-write-hex address 8)
+      (host-write-string " native ") (host-write-udec native) (host-newline)))
+  nil)
+
+(defun check-structures ()
+  ;; VST2 (including two registers per member), VST3 and VST4. Both
+  ;; spacings, all size/align fields, a misaligned base and each Rm mode.
+  (dotimes (thumb 2)
+    (dotimes (kind 7)
+      (dotimes (fields 16)
+        (dotimes (j 6)
+          (dotimes (wb 3)
+            (let* ((d (case j (0 0) (1 15) (t (+ j 26))))
+                   (word (logior (if (= thumb 0) #xF4010000 #xF9010000)
+                                 (ash (logand d 16) 18) (ash (logand d 15) 12)
+                                 (ash (case kind (0 8) (1 9) (2 3) (3 4) (4 5) (5 0) (t 1)) 8)
+                                 (ash fields 4) (case wb (0 15) (1 13) (t 2)))))
+              (check-store thumb word #x6000)
+              (check-store thumb word #x6001)))))))
+  nil)
+
 (define-entry main "main" ()
   ;; the instructions: loop: CMP r0, #0; B<c> loop; ADD r1, r1, #1; B .
   (host-write-string "A32 bne") (host-newline)
@@ -123,6 +178,7 @@
   (host-newline)
   (check-predicate-fields)
   (check-barriers)
+  (check-structures)
   0)
 
 #-ctil (main)

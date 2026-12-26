@@ -44,9 +44,10 @@
     (let ((own (find :own-cond body :key (lambda (x) (and (consp x) (car x))))))
       (values (remove own body) (and own (second own)))))
 
-  (defun %defarm (want name options-and-body)
+  (defun %defarm (want name options-and-body &optional refine-encoding)
     (destructuring-bind (encoding set sail) (a32-encoding name)
       (declare (ignore sail))
+      (when refine-encoding (setq encoding (funcall refine-encoding encoding)))
       (unless (eq set want) (error "~S is a ~S encoding, not ~S" name set want))
       (multiple-value-bind (body own-cond) (split-own-cond options-and-body)
         (let* ((options (loop while (and (consp (car body)) (keywordp (caar body))) collect (pop body)))
