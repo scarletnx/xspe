@@ -118,6 +118,9 @@
     (sched:sched-conc-set-cluster 0 0 4 4000 15 0)
     (sched:sched-conc-set-deterministic 0)
     (sched:sched-host-set 1)
+    ;; Each start below is a boot: CTR-GX-THREAD-START decides from the turn time the unit measured so far, and the
+    ;; small commands of the run before would keep it inline on their own. The reset forgets that time.
+    (ctr-gpu-reset)
     (ctr-gx-thread-start)
     (when (or (/= *ctr-gx-apart* 1) (/= *ctr-gx-thread* 1))
       (say 0 "FAIL: default-on check failed apart=" (udec *ctr-gx-apart*) " th=" (udec *ctr-gx-thread*))
@@ -134,6 +137,7 @@
         (return-from main 1))
       ;; 3. Explicit opt-out (*ctr-gx-apart* = 0) stays inline on 4-core host
       (setq *ctr-gx-apart* 0)
+      (ctr-gpu-reset)
       (ctr-gx-thread-start)
       (when (/= *ctr-gx-thread* 0)
         (say 0 "FAIL: opt-out check failed th=" (udec *ctr-gx-thread*))
@@ -143,6 +147,7 @@
       (setf (core:ccrt-nclusters sched:*sched-conc-table*) 1
             (core:ccrt-total-cores sched:*sched-conc-table*) 1)
       (sched:sched-conc-set-cluster 0 0 1 3200 1 0)
+      (ctr-gpu-reset)
       (ctr-gx-thread-start)
       (when (/= *ctr-gx-thread* 0)
         (say 0 "FAIL: 1-core inline check failed th=" (udec *ctr-gx-thread*))
