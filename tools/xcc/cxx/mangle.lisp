@@ -368,6 +368,14 @@
           (when (/= (ta ty) +no-bound+) (mg-dec (ta ty)))
           (mg-byte 95) ; '_'
           (it-type (elem ty)))
+         ((= k +tk-vector+)
+          (mg-str "Dv")
+          (mg-dec (ta ty))
+          (mg-byte 95) ; '_'
+          (it-type (elem ty)))
+         ((= k +tk-complex+)
+          (mg-byte 67) ; 'C'
+          (it-type (elem ty)))
          ((= k +tk-func+)
           (mg-byte 70) ; 'F'
           (it-type (fn-ret ty))

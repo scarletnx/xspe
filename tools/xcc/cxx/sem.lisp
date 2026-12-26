@@ -220,8 +220,9 @@
 (defarray *lp* +lp-cap+)
 (defarray *tmp* +tmp-cap+)
 (defvar *nlp* 1)
+(defvar *lp-pin* 1)
 (defvar *ntmp* 0)
-(declaim (type (unsigned-byte 32) *nlp* *ntmp*))
+(declaim (type (unsigned-byte 32) *nlp* *lp-pin* *ntmp*))
 
 (defun tmp-push (x)
   (declare (type (unsigned-byte 32) x))
@@ -239,6 +240,14 @@
         (progn (dotimes (i n) (setf (aref *lp* (+ at i)) (aref *tmp* (+ from i))))
                (setq *nlp* (+ at n) *ntmp* from)
                at))))
+
+(defun lp-take-perm (from)
+  "persistent list allocation in *LP* that advances *LP-PIN* so ephemeral reclamation keeps it"
+  (declare (type (unsigned-byte 32) from))
+  (let ((at (lp-take from)))
+    (declare (type (unsigned-byte 32) at))
+    (when (> *nlp* *lp-pin*) (setq *lp-pin* *nlp*))
+    at))
 
 (defun pl (at i)
   (declare (type (unsigned-byte 32) at i))

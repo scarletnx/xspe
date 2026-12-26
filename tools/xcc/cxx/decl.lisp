@@ -102,6 +102,7 @@
 (defarray *en-params* +ent2-cap+)    ; a function's parameter entities: count, then each
 (defarray *en-size* +ent2-cap+)      ; a class's size; a field's offset
 (defarray *en-align* +ent2-cap+)
+(defarray *en-spec* +ent2-cap+)      ; 1 + index in *SP-* for template specialization entities, else 0
 (defarray8 *en-state* +ent2-cap+)     ; a class: 0 declared, 1 being defined, 2 complete
 (defarray64 *en-val* +ent2-cap+)
 (defvar *nents* 0)
@@ -131,8 +132,8 @@
         (setf (aref *en-kind* e) kind (aref *en-sym* e) sym (aref *en-type* e) ty (aref *en-scope* e) 0
               (aref *en-node* e) node (aref *en-flags* e) 0 (aref *en-next* e) 0 (aref *en-members* e) 0
               (aref *en-link* e) 0 (aref *en-init* e) 0 (aref *en-access* e) 0 (aref *en-defargs* e) 0
-              (aref *en-params* e) 0 (aref *en-size* e) 0 (aref *en-align* e) 0 (aref *en-state* e) 0
-              (aref *en-val* e) 0 (aref *en-baseacc* e) 0 (aref *en-cflags* e) 0)
+              (aref *en-params* e) 0 (aref *en-size* e) 0 (aref *en-align* e) 0 (aref *en-spec* e) 0
+              (aref *en-state* e) 0 (aref *en-val* e) 0 (aref *en-baseacc* e) 0 (aref *en-cflags* e) 0)
         e)))
 
 ;;; ---- scopes -------------------------------------------------------------------------------------
@@ -144,7 +145,7 @@
 (defconstant +s-enum+ 5)
 (defconstant +s-template+ 6)
 
-(defconstant +sc2-cap+ 131072)
+(defconstant +sc2-cap+ 262144)
 (defarray8 *s2-kind* +sc2-cap+)
 (defarray *s2-parent* +sc2-cap+)
 (defarray *s2-entity* +sc2-cap+)
@@ -253,6 +254,7 @@
 (defun scope-add (scope e tag)
   "E at the end of its name's chain in SCOPE"
   (declare (type (unsigned-byte 32) scope e tag))
+  (when (or (/= *bad* 0) (= e 0)) (return-from scope-add nil))
   (let* ((key (+ (* (esym e) 2) tag)) (j (n2-slot scope key)))
     (declare (type (unsigned-byte 32) key j))
     (setf (aref *en-scope* e) scope)
@@ -274,7 +276,9 @@
                             (setq *ephem-tainted* 1))))))
           (t (let ((p (aref *n2-ent* j)))
                (declare (type (unsigned-byte 32) p))
-               (loop while (/= (aref *en-next* p) 0) do (setq p (aref *en-next* p)))
+               (loop while (and (/= (aref *en-next* p) 0) (/= p e))
+                     do (setq p (aref *en-next* p)))
+               (when (= p e) (return-from scope-add nil))
                (setf (aref *en-next* p) e)
                (when (/= *ephem-depth* 0)
                  (if (< *n2-undo-n* +n2-undo-cap+)
@@ -375,17 +379,17 @@
     (loop while (/= x y) do (setq x (sparent x) y (sparent y)))
     x))
 
-(defun collect-nominated (from level sym tag depth)
+(defun collect-nominated (orig-from from level sym tag depth)
   "the names that the using-directives of the scope FROM bring to the namespace LEVEL ([namespace.udir])"
-  (declare (type (unsigned-byte 32) from level sym tag depth))
+  (declare (type (unsigned-byte 32) orig-from from level sym tag depth))
   (when (< depth 8)
     (dotimes (i *nud*)
       (when (= (aref *ud-user* i) from)
         (let ((target (aref *ud-target* i)))
           (declare (type (unsigned-byte 32) target))
-          (when (= (common-scope from target) level)
+          (when (= (common-scope orig-from target) level)
             (collect-scope target sym tag))
-          (collect-nominated target level sym tag (+ depth 1)))))))
+          (collect-nominated orig-from target level sym tag (+ depth 1)))))))
 
 (defun class-collect (s sym tag depth)
   "member lookup in the class scope S and its primary/secondary bases ([class.member.lookup])"
@@ -419,7 +423,7 @@
                  (let ((from *scope*))
                    (declare (type (unsigned-byte 32) from))
                    (loop while (/= from 0)
-                         do (collect-nominated from s sym tag 0)
+                         do (collect-nominated from from s sym tag 0)
                             (setq from (sparent from))))))))))
 
 (defun lookup-check (sym n)
@@ -431,6 +435,35 @@
         (declare (type (unsigned-byte 32) k))
         (unless (or (= k +e-func+) (= k +e-ftmpl+))
           (fail-name +r-ambiguous-name+ n sym))))))
+
+(defun nns-entity-p (e)
+  "true if entity E may appear before :: in a nested-name-specifier ([basic.lookup.qual.general]/1)"
+  (declare (type (unsigned-byte 32) e))
+  (let ((k (ek e)))
+    (declare (type (unsigned-byte 32) k))
+    (or (= k +e-class+) (= k +e-namespace+) (= k +e-enum+) (= k +e-alias+)
+        (= k +e-ctmpl+) (= k +e-atmpl+))))
+
+(defun lookup-nns-name (sym n)
+  "unqualified lookup for a nested-name-specifier component: ignores functions, variables and fields"
+  (declare (type (unsigned-byte 32) sym n))
+  (setq *nfound* 0 *found-class* 0)
+  (let ((s *scope*))
+    (declare (type (unsigned-byte 32) s))
+    (loop while (and (/= s 0) (= *nfound* 0))
+          do (lookup-level s sym)
+             (when (> *nfound* 0)
+               (let ((keep 0))
+                 (declare (type (unsigned-byte 32) keep))
+                 (dotimes (i *nfound*)
+                   (let ((e (resolve-using (aref *found* i))))
+                     (declare (type (unsigned-byte 32) e))
+                     (when (nns-entity-p e)
+                       (setf (aref *found* keep) e)
+                       (setq keep (+ keep 1)))))
+                 (setq *nfound* keep)))
+             (setq s (sparent s))))
+  (lookup-check sym n))
 
 (defun lookup-name (sym n)
   "unqualified lookup of SYM from the current scope: *FOUND*, *NFOUND*"
@@ -547,7 +580,7 @@
                                     0)))
                         (declare (type (unsigned-byte 32) sym ta))
                         (when (/= ta 0) (setq i (+ i 1)))
-                        (if (= s 0) (lookup-name sym c) (lookup-qualified s sym c))
+                        (if (= s 0) (lookup-nns-name sym c) (lookup-qualified s sym c))
                         (let ((e (found-one)))
                           (declare (type (unsigned-byte 32) e))
                           ;; [temp.local]/1: injected-class-name followed by <targs> names its class template
