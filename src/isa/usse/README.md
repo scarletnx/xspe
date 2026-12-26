@@ -77,12 +77,12 @@ Choices *(unverified)*, which the maintainer can change:
   registers: refused (`:unsupported`, `usse-why`).
 - The return from a call.
 
-## Not covered by the matcher
+## Covered by the matcher and derived helpers
 
-`src/isel/ussegrv.lisp` covers 32 of 57 operations with `core:grv` tiles:
-VMAD, VMAD2, the NMAD multiply, add, FRC, MIN and MAX (F32 and F16),
-VCOMP's four, VMOV, VMOVC, VBW's AND, OR, XOR, shifts and rotates, I16MAD,
-I32MAD, I32MAD2 and its pass-through, VTST and VTSTMSK.
+`src/isel/ussegrv.lisp` covers 37 of 57 operations directly with `core:grv` tiles
+via `lane-tilings`: VMAD, VMAD2, the NMAD multiply, add, FRC, DSX, DSY, MIN and
+MAX (F32 and F16), VCOMP's four, VMOV, VMOVC, LIMM, VBW's AND, OR, XOR, shifts
+and rotates, I16MAD, I32MAD, I32MAD2 and its pass-through, VTST and VTSTMSK.
 
 The translator translates one word at a time. So the word's fields, and
 the operand types that the decode gives from the word alone, are known
@@ -111,21 +111,33 @@ body is one lane map. The shifts match the SPIR-V shifts through the
 matcher's rule for a guarded host operation: a shift by `(logand b 31)` is
 provably below the width (src/isel/tile.lisp, `guard-false-p`).
 
-The others are lowered directly to `core:grv` in `src/isel/ussegrv.lisp`, each for a reason:
+Declarative ISA facts in `src/isa/usse/` drive the rest of `src/isel/ussegrv.lisp`
+with zero hardcoded opcode cases or duplicated instruction bitfields:
 
-| Operation | Why the matcher cannot cover it yet |
+- `define-usse-helper` (`ops.lisp`, `semi.lisp`) records the core-vocabulary
+  lane bodies of `usse-modify`, `usse-to-float-lane`, `usse-to-int-lane`,
+  `usse-compl`, and `usse-sop`; `*usse-dual-lane-ops*` (`semf.lisp`) records
+  VDUAL's 12 non-dot ALU operations for both `dual-alu` and `ussegrv.lisp`.
+  `define-ussegrv-helpers` synthesizes and SAT-proves their `core:grv` lowering
+  at build time via `grv-op-plan` (including 16/32-bit rotates from `vbw-rol`
+  and `vbw-rol16`).
+- Every lifted `DEFUSSE` instruction splits operand decode into a pure `ops-*`
+  function (`ops-limm`, `ops-vdual`, `ops-sop2`, `ops-i16mad`, `ops-i32mad`,
+  `ops-vtst`, `ops-vtstmsk`, `ops-smp`, `ops-depthf`, etc.), discovered from
+  the `DEFUSSE` bodies by `define-ussegrv-tables` alongside each instruction's
+  semantic dispatch class and BR's `save-link` field bit.
+
+The remaining 20 operations are either multi-lane/control/texture drivers over
+those derived helpers or refused:
+
+| Operation | How `src/isel/ussegrv.lisp` handles it |
 |---|---|
-| NMAD's dot product, VDP | a lane reads the other lanes; the cover is lane by lane |
-| NMAD's DSX and DSY | the SPIR-V side has no semantics of derivatives |
-| SMP | the SPIR-V side has no semantics of images |
-| VTST's and VTSTMSK's dot product and derivatives | refused: a lane reads the other lanes (see NMAD's) |
-| VPCK, SOP2 | conversions between integer and float lanes: spv.lisp has no conversion tiles yet |
-| VDUAL | two results from one word; each of its ALU operations is one that NMAD or VCOMP has |
-| LIMM | an immediate written, no operation |
-| KILL, DEPTHF, BR, SMLSI, SMBO, PHAS, NOP, SPEC | control and state: no value |
-
-Refused with a reason by the translator (the interpreter has them): SOP2M,
-SOP3, I8MAD, I8MAD2, VLDST, the SMP gathers and queries.
+| NMAD's dot product, VDP | cross-lane `vec4-dot` reduction (VDP rotates write mask across repeats) |
+| VPCK, SOP2 | operand split/select driver over SAT-proved `ug-to-float`/`ug-to-int`/`ug-compl`/`ug-sop` |
+| VDUAL | two-destination driver over `ops-vdual` and SAT-proved `ug-dual-lane` + `ug-dot` |
+| SMP | texture sample driver over `ops-smp` and `grv-sample` |
+| KILL, DEPTHF, BR, SMLSI, SMBO, PHAS, NOP, SPEC | control, fragment kill/depth, repeat-increment state, no-ops |
+| SOP2M, SOP3, I8MAD, I8MAD2, VLDST | refused with a reason (the interpreter has them) |
 
 ## As a host (XSPE_GPU=sgx)
 
