@@ -552,7 +552,7 @@ src/isa/apple2video  the Apple II's video: a pixel of its picture as instruction
 src/isa/bbcvula     the BBC Micro's Video ULA: a pixel of its picture as instructions
 src/isa/cpcga       the CPC's Gate Array: a pixel of its picture as instructions
 src/isa/zxula     the ZX Spectrum's ULA: a pixel of its picture as instructions
-src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS
+src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS, Dreamcast
 src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, its drawing as instructions
 src/isa/rdp       the N64's RDP: its commands as an ISA, TMEM, the rasteriser and pixel pipeline drawing into RDRAM
 src/isa/ndsgx     the DS's 3D engine: geometry commands as an ISA, polygon RAM, polygons, a row's and a

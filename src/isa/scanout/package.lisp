@@ -4,4 +4,4 @@
 (defpackage :isa.scanout
   (:use :cl :core)
   (:export #:scan #:make-scan #:scan-insn #:scan-step #:scan-words #:+scan-steps+ #:+scan-room+
-           #:+blank+ #:+xrgb8888+ #:+rgb565+ #:+rgb444+))
+           #:+blank+ #:+xrgb8888+ #:+rgb565+ #:+rgb444+ #:+rgb555+ #:+rgb888+))
