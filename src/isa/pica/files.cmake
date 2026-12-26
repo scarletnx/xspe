@@ -14,6 +14,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_COMMANDS}
+    ${CMAKE_CURRENT_LIST_DIR}/y2rpx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cmd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rstate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp

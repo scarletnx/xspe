@@ -34,7 +34,11 @@
     #:+pica-ok+ #:+pica-unsupported+ #:+pica-fault+
     ;; formats (format.lisp)
     #:pica-texture-format #:pica-color-format #:pica-fb-color-format #:pica-depth-format #:pica-pixel-bytes
-    #:pica-depth-bytes #:pica-morton8 #:pica-tile8-offset #:pica-pixel-decode #:pica-pixel-encode #:pica-rgba
+    #:pica-depth-bytes
+    ;; the Y2R engine's pixel (y2rpx.lisp)
+    #:y2px #:make-y2px #:y2px-coef #:y2px-yy #:y2px-u #:y2px-v #:y2px-rgb #:y2px-alpha #:y2px-value #:y2px-j #:y2px-rows
+    #:y2px-from #:y2px-to #:y2rpx-step
+    #:pica-morton8 #:pica-tile8-offset #:pica-pixel-decode #:pica-pixel-encode #:pica-rgba
     #:pica-texel #:pica-etc1 #:pica-tile-bytes
     #:pica-read-bytes #:pica-write-bytes #:pica-depth-bits #:pica-depth-fill
     #:pica-texture-bytes #:pica-levels #:pica-level-offset #:pica-face #:pica-texture-hashes
