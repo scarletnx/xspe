@@ -150,6 +150,25 @@
   (sat-write8 #x2010001F #x06)          ; SMPC SNDON
   (scsp-scanline)
   (chk "m68k-snd-wrote" (sat-read16 #x25A00700) #xCAFE)
+  ;; M68EC000 STOP halts cleanly without spinning 32x per sample or inflating *m68k-insns*
+  (let ((before-insns *m68k-insns*))
+    (declare (type u64 before-insns))
+    (scsp-tick-sample)
+    (chk "m68k-stop-idle" (wrap 32 (- *m68k-insns* before-insns)) 0))
+  ;; #x400 (MEM4MB/DAC18B/MVOL, VER masked 0) & #x402 (RBL/RBP) 16-bit/8-bit R/W + 1 MiB SH-2 mirror
+  (sat-write16 #x25B00400 #xFFFF)
+  (chk "scsp-400-r16"   (sat-read16 #x25B00400) #x030F)
+  (sat-write8  #x25B00401 #x0A)
+  (chk "scsp-400-w8"    (sat-read16 #x25B01400) #x030A) ; mirrored at +1000h
+  (sat-write16 #x25B00402 #x0155)
+  (chk "scsp-402-r16"   (sat-read16 #x25B00402) #x0155)
+  (sat-write8  #x25B00403 #x7A)
+  (chk "scsp-402-w8"    (sat-read16 #x25B01402) #x017A)
+  ;; Timer A (#x418) loads directly into counter: FFh with ctl=0 fires SCIPD bit 6 on the very next sample
+  (sat-write16 #x25B00422 #x07FF)       ; SCIRE clear all
+  (sat-write16 #x25B00418 #x00FF)       ; TACTL=0, TIMA=FFh
+  (scsp-tick-sample)
+  (chk "scsp-tima-irq"  (logand (sat-read16 #x25B00420) #x0040) #x0040)
   ;; SCILV0..2 -> 68k IPL 3 on manual CPU IRQ bit 5 (0020h)
   (sat-write16 #x25B00422 #x07FF)       ; SCIRE clear all
   (sat-write16 #x25B00424 #x0020)       ; SCILV0 bit 5 = 1
@@ -160,20 +179,42 @@
   (chk "scsp-68k-ipl"   (m68k-irq *m68k*) 3)
   (sat-write16 #x25B00422 #x0020)       ; SCIRE clear bit 5
   (chk "scsp-68k-clr"   (m68k-irq *m68k*) 0)
-  ;; MCIEB/MCIPD bit 5 -> SCU IST bit 6 (0040h, vec 46h)
+  ;; MCIEB/MCIPD bit 5 -> SCU IST bit 6 (0040h, vec 46h) rising-edge only (no re-trigger while held high)
   (sat-write16 #x25B0042E #x07FF)       ; MCIRE clear all
   (sat-write32 #x25FE00A4 #xFFFFFFBF)   ; clear SCU IST bit 6
   (sat-write16 #x25B0042A #x0020)       ; MCIEB bit 5
-  (sat-write16 #x25B0042C #x0020)       ; MCIPD W1S bit 5
+  (sat-write16 #x25B0042C #x0020)       ; MCIPD W1S bit 5 -> 0->1 edge raises SCU bit 6
   (chk "scsp-scu-ist"   (logand (sat-read32 #x25FE00A4) #x0040) #x0040)
-  ;; SCSP DMA: Sound RAM 2000h -> SCSP reg 0002h (2 bytes)
-  (sat-write16 #x25A02000 #xBEEF)
+  (sat-write32 #x25FE00A4 #xFFFFFFBF)   ; clear SCU IST bit 6 while MCIPD remains high
+  (scsp-tick-sample)                    ; sample tick must NOT spuriously re-set SCU IST bit 6
+  (chk "scsp-scu-edge"  (logand (sat-read32 #x25FE00A4) #x0040) 0)
+  (sat-write16 #x25B0042E #x0020)       ; MCIRE drops line 1->0
+  (sat-write16 #x25B0042C #x0020)       ; MCIPD W1S raises 0->1 again
+  (chk "scsp-scu-rearm" (logand (sat-read32 #x25FE00A4) #x0040) #x0040)
+  (sat-write16 #x25B0042E #x07FF)
+  ;; SCSP DMA: Sound RAM 2000h -> SCSP reg 0000h (KYONEX+KYONB=1800h) routes through scsp-write16
+  (sat-write16 #x25A02000 #x1800)
   (sat-write16 #x25B00412 #x2000)       ; DMEA lo
-  (sat-write16 #x25B00414 #x0002)       ; DMEA hi=0, DRGA=0002h
+  (sat-write16 #x25B00414 #x0000)       ; DMEA hi=0, DRGA=0000h (slot 0 ctrl)
   (sat-write16 #x25B00416 #x1002)       ; DEXE=1, DTLG=2
-  (chk "scsp-dma-reg"   (sat-read16 #x25B00002) #xBEEF)
+  (chk "scsp-dma-reg"   (sat-read16 #x25B00000) #x0800) ; KYONEX auto-cleared, KYONB kept
+  (chk "scsp-dma-kyon"  (logand *scsp-key-on* 1) 1)
   (chk "scsp-dma-irq"   (logand (sat-read16 #x25B00420) #x0010) #x0010)
   (sat-write8 #x2010001F #x07)          ; SMPC SNDOFF
+
+  ;; 3e. CD Block BFUL backpressure holds *cdb-fad* during PLAY when 200-block pool is full
+  (sat-write16 #x25890018 #x6400) (sat-write16 #x2589001C 0)
+  (sat-write16 #x25890020 #x0000) (sat-write16 #x25890024 200)
+  (sat-write16 #x25890018 #x0600) (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
+  (let ((saved-open *cdisc-open*))
+    (declare (type u8 saved-open))
+    (setq *cdisc-open* 1 *cdb-status* +cdb-stat-play+ *cdb-cddev-con* 0
+          *cdb-fad* 300 *cdb-play-end* 310 *cdb-play-lines* 99)
+    (cdb-tick)
+    (chk "cdb-bful-hold" *cdb-fad* 300)
+    (chk "cdb-bful-hirq" (logand *cdb-hirq* +hirq-bful+) +hirq-bful+)
+    (setq *cdisc-open* saved-open *cdb-status* +cdb-stat-nodisc+ *cdb-cddev-con* #xFF))
+  (sat-write16 #x25890018 #x48FC) (sat-write16 #x2589001C 0) (sat-write16 #x25890020 #xFF00) (sat-write16 #x25890024 0)
 
   ;; 4. SCU DMA Channel 0 synchronous transfer + SCU VER
   (chk "scu-ver" (sat-read32 #x25FE00C8) 4)
