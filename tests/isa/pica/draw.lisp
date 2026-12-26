@@ -78,12 +78,15 @@
 
 (defun say (name value) (host-write-string name) (host-write-udec value) (host-write-string (string #\Newline)))
 
+(declaim (type (simple-array u8 (25)) *codec-stages*))
+(defparameter *codec-stages*
+  (make-array 25 :element-type 'u8 :initial-contents '(0 1 2 16 17 18 19 20 21 24 25 26 27 28 29 32 33 34 35 36 37 38 40 41 42)))
+
 (defun codec-plants ()
-  (let ((stages #(0 1 2 16 17 18 19 20 21 24 25 26 27 28 29 32 33 34 35 36 37 38 40 41 42))
-        (planted 0) (found 0))
+  (let ((planted 0) (found 0))
     (declare (type u32 planted found))
-    (dotimes (i (length stages))
-      (let ((s (aref stages i)))
+    (dotimes (i 25)
+      (let ((s (aref *codec-stages* i)))
         (declare (type u32 s))
         (dotimes (kind 2)
           (setq *out* (if (= kind 0) s 255) *fault* (if (= kind 1) s 255) planted (+ planted 1))

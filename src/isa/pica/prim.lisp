@@ -123,7 +123,8 @@
 
 (defun pica-tri-unassigned (p stage value)
   (declare (type pf p) (type u8 stage) (type u32 value) (ignore p value))
-  (error "no rule of the PICA's triangle is at stage ~D" stage))
+  (host-write-string "pica: no rule of the PICA's triangle is at stage ") (host-write-udec stage) (host-newline)
+  nil)
 (declaim (notinline pica-tri-step))
 (define-executor pica-tri-step pica-tri :illegal pica-tri-unassigned :parts ((stage 8) (value 32)))
 

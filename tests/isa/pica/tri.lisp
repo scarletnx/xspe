@@ -161,8 +161,10 @@
       (setf (aref (pg-regs *g*) (case u (0 isa.pica::+r-tex0-format+) (1 isa.pica::+r-tex1-format+) (otherwise isa.pica::+r-tex2-format+))) (below 16))))
   ;; some combiner stages whose sources and operands are the usual ones
   (when (= (below 2) 0)
-    (dolist (at '(#x0c0 #x0c8 #x0d0 #x0d8 #x0f0 #x0f8))
-      (setf (aref (pg-regs *g*) (+ at 1)) 0 (aref (pg-regs *g*) (+ at 2)) (logior (below 10) (ash (below 10) 16))))))
+    (dotimes (k 6)
+      (let ((at (case k (0 #x0c0) (1 #x0c8) (2 #x0d0) (3 #x0d8) (4 #x0f0) (otherwise #x0f8))))
+        (declare (type u32 at))
+        (setf (aref (pg-regs *g*) (+ at 1)) 0 (aref (pg-regs *g*) (+ at 2)) (logior (below 10) (ash (below 10) 16)))))))
 
 (defun refusals (a) (let ((s 0)) (declare (type u32 s)) (dotimes (i 8) (setq s (+ (* 31 s) (aref a i)))) (wrap 32 s)))
 
