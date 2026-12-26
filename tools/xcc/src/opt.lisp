@@ -119,6 +119,7 @@
   (live +opt-rwords+ (unsigned-byte 64))
   (coal-k +opt-regs+)                          ; k2 + 1 of pending (zext64 coal-dst[r], r)
   (coal-dst +opt-regs+ (unsigned-byte 16))
+  (coal-from +opt-regs+ (unsigned-byte 16))    ; r + 1 of the last coalesce recorded with coal-dst[r] = this register
   (sred-k +opt-regs+)                          ; k + 1 of pending single-use mul/divu/remu reading reg r
   (sred-op +opt-regs+ (unsigned-byte 8))       ; 1 = mul, 2 = divu, 3 = remu
   (sred-w +opt-regs+ (unsigned-byte 8))
@@ -1631,11 +1632,15 @@
   0)
 
 (defun opt-bwd-cancel-dst (r)
-  "Cancel any pending coalescing whose target register is R."
+  "Cancel any pending coalescing whose target register is R. There is at most one: opt-pass-backward cancels R's
+   before it records another. COAL-FROM may name one that is gone, or whose register has another target by now."
   (declare (type (unsigned-byte 32) r))
-  (dotimes (treg 256)
-    (when (and (/= (opt coal-k treg) 0) (= (opt coal-dst treg) r))
-      (setf (opt coal-k treg) 0)))
+  (let ((from (opt coal-from r)))
+    (declare (type (unsigned-byte 32) from))
+    (when (/= from 0)
+      (setf (opt coal-from r) 0)
+      (when (= (opt coal-dst (- from 1)) r)
+        (setf (opt coal-k (- from 1)) 0))))
   0)
 
 (defun opt-pass-backward (n)
@@ -1746,7 +1751,7 @@
                                 (opt-bwd-cancel-dst a)
                                 (setf (opt sred-k a) 0 (opt ztest-k a) 0)
                                 (if (and (= a-live 0) (/= eff-d +r-sp+) (/= a +r-sp+) (/= a +r-tp+))
-                                    (setf (opt coal-k a) (+ k 1) (opt coal-dst a) eff-d)
+                                    (setf (opt coal-k a) (+ k 1) (opt coal-dst a) eff-d (opt coal-from eff-d) (+ a 1))
                                     (setf (opt coal-k a) 0 (opt ztest-k eff-d) 0))))))
 
                        ;; ---- Step 2d: general instruction ----
