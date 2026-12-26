@@ -55,7 +55,8 @@
   (defparameter *assignops* '("+=" "-=" "*=" "/=" "%=" "<<="))
   (defparameter *bfloats*
     '("__float80" "__float128" "__ibm128" "__fp16" "__bf16" "_Float16" "_Float32" "_Float64" "_Float128"
-      "_Float32x" "_Float64x" "_Decimal32" "_Decimal64" "_Decimal128" "__builtin_va_list"))
+      "_Float32x" "_Float64x" "_Decimal32" "_Decimal64" "_Decimal128" "__builtin_va_list"
+      "__int128_t" "__uint128_t"))
   (defparameter *traits*
     '("__is_abstract" "__is_aggregate" "__is_array" "__is_assignable" "__is_base_of" "__is_bounded_array"
       "__is_class" "__is_compound" "__is_const" "__is_constructible" "__is_convertible" "__is_empty"

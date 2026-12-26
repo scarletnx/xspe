@@ -30,7 +30,7 @@
          ((class-p x)
           (let ((c (ta x)))
             (declare (type (unsigned-byte 32) c))
-            (cond ((/= (aref *en-state* c) 2) (fail +r-incomplete+ n) 0)
+            (cond ((not (ensure-complete-class c)) (fail +r-incomplete+ n) 0)
                   ((needs-ctor-p c)
                    (let ((v (construct (unqual x) 0 0 0 n)))
                      (declare (type (unsigned-byte 32) v))
@@ -50,7 +50,7 @@
     ((class-p ty)
      (let ((c (ta ty)))
        (declare (type (unsigned-byte 32) c))
-       (cond ((/= (aref *en-state* c) 2) (fail +r-incomplete+ n) (bad-x))
+       (cond ((not (ensure-complete-class c)) (fail +r-incomplete+ n) (bad-x))
              ((needs-ctor-p c) (construct (unqual ty) 0 0 0 n))
              (t (when (cflag c +cf-no-default+) (fail +r-need-init+ n))
                 (x0 +x-zero+ (unqual ty) +prvalue+ 0)))))
@@ -108,13 +108,14 @@
 
 ;;; ---- braces -------------------------------------------------------------------------------------
 
-(defun check-items (b)
-  "no designator and no pack in the braced list B"
-  (declare (type (unsigned-byte 32) b))
+(defun check-items (b &optional (allow-desig 0))
+  "no pack (and no designator unless ALLOW-DESIG=1) in the braced list B"
+  (declare (type (unsigned-byte 32) b allow-desig))
   (dotimes (i (nn b))
     (let ((k (nk (kid b i))))
       (declare (type (unsigned-byte 32) k))
-      (when (or (= k +n-designated+) (= k +n-expand+)) (fail +r-init-list+ (kid b i))))))
+      (when (or (and (= allow-desig 0) (= k +n-designated+)) (= k +n-expand+))
+        (fail +r-init-list+ (kid b i))))))
 
 (defun init-element (ty item)
   "an element of type TY of a braced list from its item"
@@ -206,7 +207,7 @@
          (return-from init-braced (bad-x)))
         (t (fail +r-excess-init+ b)
            (return-from init-braced (bad-x))))))
-  (check-items b)
+  (check-items b (if (= (tkind ty) +tk-class+) 1 0))
   (setq *cur-node* b)
   (let ((count (nn b)) (k (tkind ty)))
     (declare (type (unsigned-byte 32) count k))
@@ -333,12 +334,40 @@
   (let ((c (ta ty)) (count (nn b)))
     (declare (type (unsigned-byte 32) c count))
     (cond
-      ((/= (aref *en-state* c) 2) (fail +r-incomplete+ b) (bad-x))
+      ((not (ensure-complete-class c)) (fail +r-incomplete+ b) (bad-x))
       ((aggregate-class-p c)
        (cond
          ((= count 0) (value-init ty b))
          (t (let ((m *ntmp*) (field (first-field c)) (save-i *elide-i*))
               (declare (type (unsigned-byte 32) m field save-i))
+              ;; C++20 designated initializers ([dcl.init.aggr]/3): { .field = expr, ... }
+              (when (= (nk (kid b 0)) +n-designated+)
+                (dotimes (i count)
+                  (when (= *bad* 0)
+                    (let ((item (kid b i)))
+                      (declare (type (unsigned-byte 32) item))
+                      (cond
+                        ((or (/= (nk item) +n-designated+) (< (nn item) 2) (/= (leaf-tk (kid item 0)) +k-ident+))
+                         (fail +r-init-list+ item))
+                        (t
+                         (let ((dsym (leaf-sym (kid item 0))) (dval (kid item 1)))
+                           (declare (type (unsigned-byte 32) dsym dval))
+                           (loop while (and (/= field 0) (/= (esym field) dsym) (= *bad* 0))
+                                 do (check-left-out field b)
+                                    (tmp-push (if (/= (aref *en-init* field) 0)
+                                                  (aref *en-init* field)
+                                                  (value-init (etype field) b)))
+                                    (setq field (next-field c field)))
+                           (if (= field 0)
+                               (fail-name +r-no-member+ item dsym)
+                               (progn
+                                 (tmp-push (init-element (etype field) dval))
+                                 (setq field (next-field c field))))))))))
+                (loop while (and (/= field 0) (= *bad* 0))
+                      do (check-left-out field b)
+                         (setq field (next-field c field)))
+                (setq *cur-node* b)
+                (return-from init-braced-class (xnew +x-initlist+ (unqual ty) +prvalue+ 0 m)))
               ;; one expression of the class itself copies it
               (when (and (= count 1) (/= (nk (kid b 0)) +n-braced+))
                 (let ((x (check-expr (kid b 0))))
@@ -414,7 +443,7 @@
           (check-args init 0)
           (if (/= *bad* 0) 0 (dep-typed-x ty)))
          ((class-p ty)
-          (let ((args (check-args init 0)) (nargs (nn init)))
+          (let* ((args (check-args init 0)) (nargs *check-nargs*))
             (declare (type (unsigned-byte 32) args nargs))
             (setq *cur-node* init)
             (cond ((/= *bad* 0) 0)
