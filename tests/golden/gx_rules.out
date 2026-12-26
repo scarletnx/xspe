@@ -1,0 +1,5 @@
+gx_rules: 47 ok, 0 bad
+gx-tex: 6 instructions, 48 words: the same states
+gx-pixel: 9 instructions, 72 words: the same states
+gx-copy: 5 instructions, 40 words: the same states
+[exit 0]

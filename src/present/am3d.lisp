@@ -7566,3 +7566,15 @@
     (am3d-bo-free-all)
     (setq *am3d-state* 0 *am3d-gfx-on* 0))
   nil)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(present-am3d-gx-tev-ps)))
+
+(defun present-am3d-gx-tev-ps (g)
+  "Compile core:gx-tev-fp-graph for GFX state G through AM3D's RDNA GFX PS pipeline -> RDNA dwords or 0."
+  (declare (type core:gfx g))
+  (when (= (core:gx-tev-fp-graph g 1) 0)
+    (return-from present-am3d-gx-tev-ps 0))
+  (when (= (am3d-snapshot-fp) 0)
+    (return-from present-am3d-gx-tev-ps 0))
+  (am3d-gfx-build-ps 0 0 1 0 0 0 0 1 0))

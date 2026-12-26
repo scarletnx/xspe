@@ -276,6 +276,7 @@ workspace. Code is for SM89 (128-bit words, SM75 and later) or for SM61 (Pascal)
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (export '(present-nv-compile-grv present-nv-compile-grv-at present-nv-dispatch-grv
+                   present-nv-compile-gx-tev
                    present-nv-grv-bytes present-nv-grv-gprs present-nv-grv-why
                    present-nv-upload-grv-bytes present-nv-dispatch-grv-bytes)))
 

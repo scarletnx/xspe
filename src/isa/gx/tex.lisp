@@ -90,70 +90,179 @@
 (defun rgb565 (v) (declare (type u16 v)) (gx-decode gx-tex-rgb565 v))
 (defun rgb5a3 (v) (declare (type u16 v)) (if (logbitp 15 v) (gx-decode gx-rgb555 v) (gx-decode gx-a3rgb4 v)))
 
-(defun tlut-color (g tlut index)
-  "entry INDEX of the TLUT SETTLUT word TLUT names, as #xRRGGBBAA"
-  (declare (type flipper g) (type u32 tlut index))
-  (let* ((a (logand (+ (* 512 (gx-field TEX_TLUT at tlut)) (* 2 index)) (- +tmem-size+ 2)))
-         (v (logior (ash (aref (fl-tmem g) a) 8) (aref (fl-tmem g) (+ a 1)))))
-    (declare (type u32 a) (type u16 v))
-    (case (gx-field TEX_TLUT format tlut) (0 (gx-decode gx-tex-ia8 v)) (1 (rgb565 v)) (t (rgb5a3 v)))))
-
 (defmacro tile-offset (x y w tw th &optional (tbytes 32))
   (let ((sx (if (= tw 8) -3 -2)) (sy (if (= th 8) -3 -2)))
     `(* ,tbytes (+ (* (ash ,y ,sy) (ash (+ ,w ,(1- tw)) ,sx)) (ash ,x ,sx)))))
 
+;;; ---- declarative texture addressing, decode, wrap, and filter rules (DEFISA GX-TEX) -------------
+
+(defstruct (gx-tex-regs (:conc-name gxt-))
+  (w 0 :type u32) (x 0 :type u32) (y 0 :type u32)
+  (raw0 0 :type u32) (raw1 0 :type u32)
+  (t00 0 :type u32) (t10 0 :type u32) (t01 0 :type u32) (t11 0 :type u32)
+  (fu 0 :type u32) (fv 0 :type u32)
+  (coord 0 :type u32) (size 0 :type u32)
+  (out 0 :type u32))
+
+(defregs gx-tex-regs
+  (w :width 32 :slot gxt-w) (x :width 32 :slot gxt-x) (y :width 32 :slot gxt-y)
+  (raw0 :width 32 :slot gxt-raw0) (raw1 :width 32 :slot gxt-raw1)
+  (t00 :width 32 :slot gxt-t00) (t10 :width 32 :slot gxt-t10)
+  (t01 :width 32 :slot gxt-t01) (t11 :width 32 :slot gxt-t11)
+  (fu :width 32 :slot gxt-fu) (fv :width 32 :slot gxt-fv)
+  (coord :width 32 :slot gxt-coord) (size :width 32 :slot gxt-size)
+  (out :width 32 :slot gxt-out))
+
+(defisa gx-tex :width 8 :state gx-tex-regs
+  :doc "GX texture addressing, format decode, TLUT lookup, CMPR sub-block, wrap, and bilinear filter rules")
+
+(definsn gx-tex TEX_WRAP "000000 wm:2"
+  (:doc "wrap signed texel coordinate COORD into [0, SIZE) by mode WM (0/3 clamp, 1 repeat, 2 mirror)")
+  (let ((i (sext 32 (reg coord))) (n (reg size)))
+    (declare (type (signed-byte 32) i) (type u32 n))
+    (set-reg out
+      (case wm
+        (1 (wrap 32 (mod i n)))
+        (2 (let ((k (mod i (* 2 n)))) (wrap 32 (if (< k n) k (- (* 2 n) 1 k)))))
+        (t (cond ((< i 0) 0) ((>= i n) (wrap 32 (- n 1))) (t (wrap 32 i))))))))
+
+(definsn gx-tex TEX_LERP "00000100"
+  (:doc "bilinear 4-tap filter over T00/T10/T01/T11 with 7-bit fractional weights FU, FV -> OUT")
+  (let ((t00 (reg t00)) (t10 (reg t10)) (t01 (reg t01)) (t11 (reg t11))
+        (fu (logand (reg fu) 127)) (fv (logand (reg fv) 127)) (res 0))
+    (declare (type u32 t00 t10 t01 t11 fu fv res))
+    (dotimes (i 4)
+      (setq res (wrap 32 (logior (ash res 8)
+                                 (ash (+ (* (ch t00 i) (- 128 fu) (- 128 fv)) (* (ch t10 i) fu (- 128 fv))
+                                         (* (ch t01 i) (- 128 fu) fv) (* (ch t11 i) fu fv))
+                                      -14)))))
+    (set-reg out res)))
+
+(definsn gx-tex TLUT_DECODE "000010 tf:2"
+  (:doc "decode 16-bit TLUT entry RAW0 in format TF (0 IA8, 1 RGB565, 2/3 RGB5A3) -> #xRRGGBBAA")
+  (let ((v (logand (reg raw0) #xFFFF)))
+    (declare (type u16 v))
+    (set-reg out (case tf (0 (gx-decode gx-tex-ia8 v)) (1 (rgb565 v)) (t (rgb5a3 v))))))
+
+(definsn gx-tex CMPR_BLOCK "000011 idx:2"
+  (:doc "decode CMPR/DXT1 sub-block endpoints RAW0/RAW1 at 2-bit palette code IDX -> #xRRGGBBAA")
+  (let* ((c0 (logand (reg raw0) #xFFFF)) (c1 (logand (reg raw1) #xFFFF))
+         (k0 (rgb565 c0)) (k1 (rgb565 c1)))
+    (declare (type u16 c0 c1) (type u32 k0 k1))
+    (set-reg out
+      (case idx
+        (0 k0) (1 k1)
+        (t (let ((rgb 0))
+             (declare (type u32 rgb))
+             (dotimes (i 3)
+               (let ((p (ch k0 i)) (q (ch k1 i)))
+                 (declare (type u8 p q))
+                 (setq rgb (logior (ash rgb 8)
+                                   (cond ((<= c0 c1) (ash (+ p q) -1))
+                                         ((= idx 2) (ash (+ (* 5 p) (* 3 q)) -3))
+                                         (t (ash (+ (* 3 p) (* 5 q)) -3)))))))
+             ;; in a block of three colours the fourth is transparent
+             (logior (ash rgb 8) (if (and (<= c0 c1) (= idx 3)) 0 255))))))))
+
+(definsn gx-tex TILE_ADDR "0001 fmt:4"
+  (:doc "tiled texel byte offset within a texture of width W at (X, Y) for format FMT -> OUT")
+  (let ((w (reg w)) (x (reg x)) (y (reg y)))
+    (declare (type u32 w x y))
+    (set-reg out
+      (case fmt
+        ((0 8) (wrap 32 (+ (tile-offset x y w 8 8) (* 4 (logand y 7)) (ash (logand x 7) -1))))
+        ((1 2 9) (wrap 32 (+ (tile-offset x y w 8 4) (* 8 (logand y 3)) (logand x 7))))
+        ((3 4 5 10) (wrap 32 (+ (tile-offset x y w 4 4) (* 2 (+ (* 4 (logand y 3)) (logand x 3))))))
+        (6 (wrap 32 (+ (tile-offset x y w 4 4 64) (* 2 (+ (* 4 (logand y 3)) (logand x 3))))))
+        (14 (wrap 32 (+ (tile-offset x y w 8 8) (* 8 (+ (* 2 (ldb (byte 1 2) y)) (ldb (byte 1 2) x))))))
+        (t 0)))))
+
+(definsn gx-tex DECODE_RAW "0010 fmt:4"
+  (:doc "decode raw texel bytes RAW0/RAW1 of non-paletted format FMT (0..6) -> #xRRGGBBAA")
+  (let ((r0 (reg raw0)) (r1 (reg raw1)))
+    (declare (type u32 r0 r1))
+    (set-reg out
+      (case fmt
+        (0 (let ((i (texfmt-widen (logand r0 15) 4 8))) (rgba i i i i)))
+        (1 (gx-decode gx-tex-i8 (logand r0 #xFF)))
+        (2 (gx-decode gx-tex-ia4 (logand r0 #xFF)))
+        (3 (gx-decode gx-tex-ia8 (logand r0 #xFFFF)))
+        (4 (rgb565 (logand r0 #xFFFF)))
+        (5 (rgb5a3 (logand r0 #xFFFF)))
+        (6 (rgba (ldb (byte 8 0) r0) (ldb (byte 8 8) r1) (ldb (byte 8 0) r1) (ldb (byte 8 8) r0)))
+        (t 0)))))
+
+(define-executor gx-tex-step gx-tex)
+
+(declaim (type gx-tex-regs *gx-tex-regs*))
+(defvar *gx-tex-regs* (make-gx-tex-regs))
+
+(defun tlut-color (g tlut index)
+  "entry INDEX of the TLUT SETTLUT word TLUT names, as #xRRGGBBAA"
+  (declare (type flipper g) (type u32 tlut index))
+  (let* ((a (logand (+ (* 512 (gx-field TEX_TLUT at tlut)) (* 2 index)) (- +tmem-size+ 2)))
+         (v (logior (ash (aref (fl-tmem g) a) 8) (aref (fl-tmem g) (+ a 1))))
+         (st *gx-tex-regs*))
+    (declare (type u32 a) (type u16 v))
+    (setf (gxt-raw0 st) v)
+    (gx-tex-step st (logior #x08 (logand (gx-field TEX_TLUT format tlut) 3)))
+    (gxt-out st)))
+
 (defun cmpr-texel (g base x y w)
   (declare (type flipper g) (type u32 base x y w))
-  (let* ((b (+ base (tile-offset x y w 8 8) (* 8 (+ (* 2 (ldb (byte 1 2) y)) (ldb (byte 1 2) x)))))
-         (c0 (gx-mem-read16 g b +gx-who-tex+ 0)) (c1 (gx-mem-read16 g (wrap 32 (+ b 2)) +gx-who-tex+ 0))
-         (index (ldb (byte 2 (- 6 (* 2 (logand x 3)))) (gx-mem-read8 g (wrap 32 (+ b 4 (logand y 3))) +gx-who-tex+ 0)))
-         (k0 (rgb565 c0)) (k1 (rgb565 c1)))
-    (declare (type u32 b k0 k1) (type u16 c0 c1) (type (unsigned-byte 2) index))
-    (case index
-      (0 k0) (1 k1)
-      (t (let ((rgb 0))
-           (declare (type u32 rgb))
-           (dotimes (i 3)
-             (let ((p (ch k0 i)) (q (ch k1 i)))
-               (declare (type u8 p q))
-               (setq rgb (logior (ash rgb 8)
-                                 (cond ((<= c0 c1) (ash (+ p q) -1))
-                                       ((= index 2) (ash (+ (* 5 p) (* 3 q)) -3))
-                                       (t (ash (+ (* 3 p) (* 5 q)) -3)))))))
-           ;; in a block of three colours the fourth is transparent
-           (logior (ash rgb 8) (if (and (<= c0 c1) (= index 3)) 0 255)))))))
+  (let ((st *gx-tex-regs*))
+    (setf (gxt-w st) w (gxt-x st) x (gxt-y st) y)
+    (gx-tex-step st #x1E)
+    (let* ((b (+ base (gxt-out st)))
+           (c0 (gx-mem-read16 g b +gx-who-tex+ 0))
+           (c1 (gx-mem-read16 g (wrap 32 (+ b 2)) +gx-who-tex+ 0))
+           (index (ldb (byte 2 (- 6 (* 2 (logand x 3)))) (gx-mem-read8 g (wrap 32 (+ b 4 (logand y 3))) +gx-who-tex+ 0))))
+      (declare (type u32 b) (type u16 c0 c1) (type (unsigned-byte 2) index))
+      (setf (gxt-raw0 st) c0 (gxt-raw1 st) c1)
+      (gx-tex-step st (logior #x0C index))
+      (gxt-out st))))
 
 (defun tex-texel (g fmt base w x y tlut)
   "texel (X, Y) of a texture of format FMT, W texels wide, at BASE, as #xRRGGBBAA"
   (declare (type flipper g) (type (unsigned-byte 4) fmt) (type u32 base w x y tlut))
-  (case fmt
-    ((0 8) (let* ((b (gx-mem-read8 g (wrap 32 (+ base (tile-offset x y w 8 8) (* 4 (logand y 7)) (ash (logand x 7) -1))) +gx-who-tex+ 0))
-                  (v (if (= (logand x 1) 0) (ash b -4) (logand b 15))))
-             (declare (type u8 b v))
-             (if (= fmt 8) (tlut-color g tlut v) (let ((i (texfmt-widen v 4 8))) (rgba i i i i)))))
-    ((1 2 9) (let ((b (gx-mem-read8 g (wrap 32 (+ base (tile-offset x y w 8 4) (* 8 (logand y 3)) (logand x 7))) +gx-who-tex+ 0)))
-               (declare (type u8 b))
-               (case fmt (1 (gx-decode gx-tex-i8 b)) (9 (tlut-color g tlut b)) (t (gx-decode gx-tex-ia4 b)))))
-    ((3 4 5 10) (let ((v (gx-mem-read16 g (wrap 32 (+ base (tile-offset x y w 4 4) (* 2 (+ (* 4 (logand y 3)) (logand x 3))))) +gx-who-tex+ 0)))
-                  (declare (type u16 v))
-                  (case fmt (3 (gx-decode gx-tex-ia8 v)) (4 (rgb565 v)) (5 (rgb5a3 v))
-                    (t (tlut-color g tlut (logand v #x3FFF))))))
-    (6 (let ((b (+ base (tile-offset x y w 4 4 64) (* 2 (+ (* 4 (logand y 3)) (logand x 3))))))
-         (declare (type u32 b))
-         (rgba (gx-mem-read8 g (wrap 32 (+ b 1)) +gx-who-tex+ 0)
-               (gx-mem-read8 g (wrap 32 (+ b 32)) +gx-who-tex+ 0)
-               (gx-mem-read8 g (wrap 32 (+ b 33)) +gx-who-tex+ 0)
-               (gx-mem-read8 g b +gx-who-tex+ 0))))
-    (14 (cmpr-texel g base x y w))
-    (t (gx-gap g +gap-format+) 0)))
+  (let ((st *gx-tex-regs*))
+    (setf (gxt-w st) w (gxt-x st) x (gxt-y st) y)
+    (case fmt
+      ((0 8) (gx-tex-step st (logior #x10 fmt))
+             (let* ((b (gx-mem-read8 g (wrap 32 (+ base (gxt-out st))) +gx-who-tex+ 0))
+                    (v (if (= (logand x 1) 0) (ash b -4) (logand b 15))))
+               (declare (type u8 b v))
+               (if (= fmt 8) (tlut-color g tlut v)
+                   (progn (setf (gxt-raw0 st) v) (gx-tex-step st #x20) (gxt-out st)))))
+      ((1 2 9) (gx-tex-step st (logior #x10 fmt))
+               (let ((b (gx-mem-read8 g (wrap 32 (+ base (gxt-out st))) +gx-who-tex+ 0)))
+                 (declare (type u8 b))
+                 (if (= fmt 9) (tlut-color g tlut b)
+                     (progn (setf (gxt-raw0 st) b) (gx-tex-step st (logior #x20 fmt)) (gxt-out st)))))
+      ((3 4 5 10) (gx-tex-step st (logior #x10 fmt))
+                  (let ((v (gx-mem-read16 g (wrap 32 (+ base (gxt-out st))) +gx-who-tex+ 0)))
+                    (declare (type u16 v))
+                    (if (= fmt 10) (tlut-color g tlut (logand v #x3FFF))
+                        (progn (setf (gxt-raw0 st) v) (gx-tex-step st (logior #x20 fmt)) (gxt-out st)))))
+      (6 (gx-tex-step st #x16)
+         (let ((b (+ base (gxt-out st))))
+           (declare (type u32 b))
+           (setf (gxt-raw0 st) (logior (ash (gx-mem-read8 g b +gx-who-tex+ 0) 8)
+                                       (gx-mem-read8 g (wrap 32 (+ b 1)) +gx-who-tex+ 0))
+                 (gxt-raw1 st) (logior (ash (gx-mem-read8 g (wrap 32 (+ b 32)) +gx-who-tex+ 0) 8)
+                                       (gx-mem-read8 g (wrap 32 (+ b 33)) +gx-who-tex+ 0)))
+           (gx-tex-step st #x26)
+           (gxt-out st)))
+      (14 (cmpr-texel g base x y w))
+      (t (gx-gap g +gap-format+) 0))))
 
 (defun wrap-coord (i n mode)
   "texel coordinate I of a size N, clamped (MODE 0), repeated (1) or mirrored (2)"
   (declare (type (signed-byte 32) i) (type u32 n) (type (unsigned-byte 2) mode))
-  (case mode
-    (1 (mod i n))
-    (2 (let ((k (mod i (* 2 n)))) (if (< k n) k (- (* 2 n) 1 k))))
-    (t (cond ((< i 0) 0) ((>= i n) (- n 1)) (t i)))))
+  (let ((st *gx-tex-regs*))
+    (setf (gxt-coord st) (wrap 32 i) (gxt-size st) n)
+    (gx-tex-step st (logand mode 3))
+    (gxt-out st)))
 
 (defun tex-sample (g map coord s tc)
   "texture map MAP at the normalized coordinates S TC of texture coordinate COORD, as #xRRGGBBAA"
@@ -181,12 +290,10 @@
                (y0 (wrap-coord (ash vi -7) h wt)) (y1 (wrap-coord (+ (ash vi -7) 1) h wt))
                (t00 (tex-texel g fmt base w x0 y0 tlut)) (t10 (tex-texel g fmt base w x1 y0 tlut))
                (t01 (tex-texel g fmt base w x0 y1 tlut)) (t11 (tex-texel g fmt base w x1 y1 tlut))
-               (out 0))
+               (st *gx-tex-regs*))
           (declare (type (signed-byte 32) ui vi) (type (unsigned-byte 7) fu fv)
-                   (type u32 x0 x1 y0 y1 t00 t10 t01 t11 out))
-          (dotimes (i 4)
-            (setq out (wrap 32 (logior (ash out 8)
-                                       (ash (+ (* (ch t00 i) (- 128 fu) (- 128 fv)) (* (ch t10 i) fu (- 128 fv))
-                                               (* (ch t01 i) (- 128 fu) fv) (* (ch t11 i) fu fv))
-                                            -14)))))
-          out))))
+                   (type u32 x0 x1 y0 y1 t00 t10 t01 t11))
+          (setf (gxt-t00 st) t00 (gxt-t10 st) t10 (gxt-t01 st) t01 (gxt-t11 st) t11
+                (gxt-fu st) fu (gxt-fv st) fv)
+          (gx-tex-step st #x04)
+          (gxt-out st)))))
