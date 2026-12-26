@@ -24,7 +24,11 @@
   (:use :cl :core)
   (:export #:amd-src-const-p #:amd-src-const #:amd-src-known-p #:amd-src-name #:amd-src64-p #:amd-src-kind #:amd-src-kinds
            #:amd-src-fwidth #:amd-dst-fwidth #:amd-dst16-p #:amd-dst-mods
-           #:+amd-src-32+ #:+amd-src-16+))
+           #:+amd-src-32+ #:+amd-src-16+
+           #:+aop-smem-load+ #:+aop-endpgm+ #:+aop-barrier+ #:+aop-branch+ #:+aop-cbranch-scc+ #:+aop-cbranch-lane+
+           #:+aop-getpc+ #:+aop-setpc+ #:+aop-swappc+ #:+aop-wqm64+ #:+aop-interp+ #:+aop-buf+
+           #:+aop-img-resinfo+ #:+aop-img-sto+ #:+aop-img-sample+ #:+aop-ds+ #:+aop-compare+ #:+aop-valu-sdst+
+           #:amd-classify-op))
 
 (in-package :lib.amdsrc)
 
@@ -128,7 +132,106 @@
 
   (defun amd-src-kinds (name width gfx7)
     "(kind float) of each source of opcode NAME: what it reads its operand as, and AMD-SRC-FWIDTH"
-    (loop for i below 3 collect (list (amd-src-kind name width i gfx7) (amd-src-fwidth name i)))))
+    (loop for i below 3 collect (list (amd-src-kind name width i gfx7) (amd-src-fwidth name i))))
+
+  ;; Packed u32 non-ALU & VALU metadata derived at build time from GCN/RDNA declarative semantics bodies.
+  (defconstant +aop-smem-load+ 1)       ; [15:8] dwords (1..16)
+  (defconstant +aop-endpgm+ 2)
+  (defconstant +aop-barrier+ 3)
+  (defconstant +aop-branch+ 4)
+  (defconstant +aop-cbranch-scc+ 5)     ; [8] want (0: scc=0, 1: scc/=0)
+  (defconstant +aop-cbranch-lane+ 6)    ; [8] inv (1: =0), [9] exec (0: vcc, 1: exec)
+  (defconstant +aop-getpc+ 7)
+  (defconstant +aop-setpc+ 8)
+  (defconstant +aop-swappc+ 9)
+  (defconstant +aop-wqm64+ 10)
+  (defconstant +aop-interp+ 11)         ; [9:8] 0 p1, 1 p2, 2 mov
+  (defconstant +aop-buf+ 12)            ; [8] store, [9] raw, [10] supported, [15:12] ncomp
+  (defconstant +aop-img-resinfo+ 13)
+  (defconstant +aop-img-sto+ 14)        ; [8] store, [9] supported
+  (defconstant +aop-img-sample+ 15)     ; [8] shadow, [9] supported, [11:10] lod (0 impl, 1 bias, 2 expl, 3 lz)
+  (defconstant +aop-ds+ 16)             ; [8] write, [9] two-addr, [12:10] dw, [22:13] unit
+  (defconstant +aop-compare+ 17)        ; VOPC / VOP3 compare
+  (defconstant +aop-valu-sdst+ 18)      ; [8] 1: VOP2 writes VCC, 0: VOP1/VOP3A writes vdst SGPR
+
+  (defun amd-classify-op (fmt name width body vopc-names)
+    "derive packed u32 descriptor for opcode NAME in format FMT from its declarative semantics BODY, or 0"
+    (labels ((op-name (form)
+               (and (consp form) (symbolp (car form))
+                    (let ((n (symbol-name (car form))))
+                      (if (eql (search "RDNA-" n) 0) (concatenate 'string "GCN-" (subseq n 5)) n))))
+             (head (form want)
+               (cond ((atom form) nil)
+                     ((equal (op-name form) want) form)
+                     (t (or (head (car form) want) (head (cdr form) want)))))
+             (has-lit (form lit)
+               (cond ((eql form lit) t)
+                     ((atom form) nil)
+                     (t (or (has-lit (car form) lit) (has-lit (cdr form) lit))))))
+      (let* ((mem-ld (head body "GCN-MEM-LOAD")) (mem-st (head body "GCN-MEM-STORE"))
+             (img (head body "GCN-IMG-OP")) (ds-ld (head body "GCN-DS-LOAD")) (ds-st (head body "GCN-DS-STORE"))
+             (interp (head body "GCN-INTERP")) (wlane (head body "GCN-WAVE-LANE"))
+             (endp (head body "GCN-ENDPGM")) (wait (head body "GCN-WAIT"))
+             (setpc (head body "GCN-SET-PC")) (getpc (head body "GCN-PC")) (sys (head body "GCN-SYS")))
+        (cond
+          ((and mem-ld (member (second mem-ld) '(:smem :smem-buf)))
+           (logior +aop-smem-load+ (ash (fifth mem-ld) 8)))
+          ((and (string= fmt "sopp") endp) +aop-endpgm+)
+          ((and (string= fmt "sopp") wait (eq (second wait) :barrier)) +aop-barrier+)
+          ((and (string= fmt "sopp") setpc)
+           (let ((s (first body)))
+             (cond ((equal (op-name s) "GCN-SET-PC") +aop-branch+)
+                   ((and (equal (op-name s) "WHEN") (consp (second s)))
+                    (let* ((c (second s)) (eqp (eq (first c) '=)) (arg (op-name (second c))))
+                      (cond ((equal arg "GCN-SCC") (logior +aop-cbranch-scc+ (if eqp 0 (ash 1 8))))
+                            ((equal arg "GCN-VCC") (logior +aop-cbranch-lane+ (if eqp (ash 1 8) 0)))
+                            ((equal arg "GCN-EXEC") (logior +aop-cbranch-lane+ (ash 1 9) (if eqp (ash 1 8) 0)))
+                            (t 0))))
+                   (t 0))))
+          ((and (string= fmt "sop1") (not sys) getpc setpc) +aop-swappc+)
+          ((and (string= fmt "sop1") (not sys) getpc) +aop-getpc+)
+          ((and (string= fmt "sop1") (not sys) setpc) +aop-setpc+)
+          ((and (string= fmt "sop1") (= width 64) (has-lit body #x1111111111111111)) +aop-wqm64+)
+          ((and (string= fmt "vintrp") interp)
+           (let ((m (position (second interp) '(:p1-f32 :p2-f32 :mov-f32))))
+             (if m (logior +aop-interp+ (ash m 8)) 0)))
+          ((and (member fmt '("mubuf" "mtbuf") :test #'string=) (or mem-ld mem-st))
+           (let* ((st (if mem-st 1 0)) (f (or mem-st mem-ld)) (raw (if (eq (third f) :raw) 1 0))
+                  (bits (fourth f)) (ncomp (fifth f)) (ext (if (= st 0) (sixth f) :none))
+                  (d16 (if (= st 0) (seventh f) (sixth f)))
+                  (ok (if (and (null d16) (or (null ext) (eq ext :none)) (= bits (* 32 ncomp))) 1 0)))
+             (logior +aop-buf+ (ash st 8) (ash raw 9) (ash ok 10) (ash ncomp 12))))
+          ((and (string= fmt "mimg") img)
+           (let ((k (second img)) (m (third img)))
+             (when (and (consp m) (eq (car m) 'quote)) (setq m (second m)))
+             (case k
+               (:get-resinfo +aop-img-resinfo+)
+               ((:load :store)
+                (logior +aop-img-sto+ (if (eq k :store) (ash 1 8) 0)
+                        (if (member m '((:none) (:mip)) :test #'equal) (ash 1 9) 0)))
+               (:sample
+                (let ((sh (if (member :c m) 1 0))
+                      (ok (if (every (lambda (x) (member x '(:none :c :cl :b :l :lz))) m) 1 0))
+                      (lm (cond ((member :b m) 1) ((member :l m) 2) ((member :lz m) 3) (t 0))))
+                  (logior +aop-img-sample+ (ash sh 8) (ash ok 9) (ash lm 10))))
+               (otherwise 0))))
+          ((and (string= fmt "ds") (or ds-ld ds-st))
+           (let* ((wr (if ds-st 1 0)) (f (or ds-st ds-ld)) (k (second f)) (bits (third f)) (ncomp (fourth f))
+                  (ext (if (= wr 0) (fifth f) :none)) (d16 (if (= wr 0) (sixth f) (fifth f)))
+                  (stride (if (= wr 0) (seventh f) (sixth f))))
+             (if (and (null d16) (or (null ext) (eq ext :none)) (member k '(:b32 :b64 :b96 :b128 :2addr)))
+                 (let* ((two (if (eq k :2addr) 1 0)) (dw (if (= two 1) (floor bits 32) ncomp))
+                        (unit (if (= two 1) (* (floor bits 8) stride) 4)))
+                   (logior +aop-ds+ (ash wr 8) (ash two 9) (ash dw 10) (ash unit 13)))
+                 0)))
+          ((and (member fmt '("vopc" "vop3a" "vop3b") :test #'string=)
+                (or (string= fmt "vopc") (member name vopc-names :test #'string=)))
+           +aop-compare+)
+          ((and (member fmt '("vop1" "vop3a") :test #'string=) wlane
+                (member (second wlane) '(:readfirstlane :readlane)))
+           +aop-valu-sdst+)
+          ((and (string= fmt "vop2") (head body "GCN-SET-VCC")) (logior +aop-valu-sdst+ (ash 1 8)))
+          (t 0))))))
 
 (defun amd-src-const-p (code)
   "1 when a source operand's CODE names a constant or the literal, else 0"
