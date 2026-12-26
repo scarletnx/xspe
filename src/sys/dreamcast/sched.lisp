@@ -15,7 +15,7 @@
 (defconstant +flash-max+ #x00020000)
 (defconstant +aica-ram+  #x00800000)
 (defconstant +aica-size+ #x00200000)
-(defconstant +vram+      #x04000000)
+(defconstant +vram+      +pv-vram-at+)
 (defconstant +vram-size+ #x00800000)
 (defconstant +ram+       #x0C000000)
 (defconstant +ram-size+  #x01000000)

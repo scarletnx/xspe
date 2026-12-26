@@ -7,10 +7,13 @@
 # - dreamcast_kit_bin / dreamcast_kit_elf: runs generated 1ST_READ.BIN and SH-4 ELF32 images through the dreamcast binary.
 if(XSPE_MACHINE STREQUAL "dreamcast")
     set(dreamcast_t ${CMAKE_CURRENT_LIST_DIR})
-    set(dreamcast_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_DREAMCAST})
+    set(dreamcast_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_PVR2} ${XSPE_DREAMCAST})
     xspe_eval_test(dreamcast_dev ${dreamcast_lisp} ${dreamcast_t}/dev.lisp)
+    # without the lines of pixels, whose loops only a kit's build writes: evaluated, a pixel at a time
+    set(dreamcast_main ${XSPE_MACHINE_MAIN})
+    list(FILTER dreamcast_main EXCLUDE REGEX "/isa/pvr2/line\\.lisp$")
     xspe_eval_test(dreamcast_loader ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
-        ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_DREAMCAST} ${XSPE_RUN} ${XSPE_MACHINE_MAIN} ${dreamcast_t}/loader.lisp
+        ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_PVR2} ${XSPE_DREAMCAST} ${XSPE_RUN} ${dreamcast_main} ${dreamcast_t}/loader.lisp
         ${dreamcast_t}/run.lisp ${dreamcast_t}/boot.lisp)
     xspe_lower_test(dreamcast_loader ${dreamcast_lisp} ${dreamcast_t}/loader.lisp)
     xspe_eval_test(dreamcast_low ${dreamcast_lisp} ${dreamcast_t}/low.lisp ${dreamcast_t}/run.lisp)
