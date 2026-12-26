@@ -64,15 +64,17 @@ counted(int n)
 	return s + k;
 }
 
-NOINLINE int64_t
+NOINLINE uint64_t
 narrowed(int32_t x)
 {
 	int32_t k = -7;
 	int8_t b = -3;
 	uint16_t h = 65000;
+	uint64_t u = fetch((uint32_t)x);
 
-	x += (int32_t)fetch((uint32_t)x);
-	return (int64_t)k * x + b * (int64_t)h;
+	return (uint64_t)(uint32_t)k * (u + 1) + ((uint64_t)(uint32_t)k ^ (uint64_t)(uint32_t)x)
+	    + (uint64_t)(uint8_t)b * (u + 2) + ((uint64_t)(uint8_t)b ^ u)
+	    + (uint64_t)(uint16_t)h * (u + 3) + ((uint64_t)(uint16_t)h ^ (u + 1));
 }
 
 uint64_t
@@ -94,7 +96,7 @@ main(void)
 
 	printf("%llu %u %llu\n", (unsigned long long)s, cpu.pc, (unsigned long long)cpu.count);
 	for (int i = 0; i < 9; i++)
-		printf("%llu %llu %lld %llu\n", (unsigned long long)two_values((uint64_t)i), (unsigned long long)counted(i),
-		    (long long)narrowed(i - 4), (unsigned long long)inlined_save((uint64_t)i));
+		printf("%llu %llu %llu %llu\n", (unsigned long long)two_values((uint64_t)i), (unsigned long long)counted(i),
+		    (unsigned long long)narrowed(i - 4), (unsigned long long)inlined_save((uint64_t)i));
 	return 0;
 }

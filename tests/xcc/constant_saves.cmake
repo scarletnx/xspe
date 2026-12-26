@@ -26,7 +26,7 @@ file(WRITE "${OUT}/stub.c" "int printf(const char *f, ...) { (void)f; return 0; 
 run("xcc --bitcode" "${XCC}" -O2 --bitcode "${SRC}" "${OUT}/stub.c")
 set(bad "")
 # name:calls:reloads behind them
-foreach(e stepped:2:2 two_values:1:2 counted:1:2)
+foreach(e stepped:2:2 two_values:1:2 counted:1:2 narrowed:1:2)
     string(REPLACE ":" ";" e "${e}")
     list(GET e 0 f)
     list(GET e 1 calls)
