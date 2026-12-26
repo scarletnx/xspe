@@ -51,7 +51,8 @@
 ;;;;                             :linkage N (bytes reserved at SP), :param-save N (parameter save area above
 ;;;;                             linkage), :lr-caller-off OFF (where a callee saves LR in its caller's frame),
 ;;;;                             :toc-save OFF (TOC save slot from SP), :fp-pair T (FP and link paired at frame
-;;;;                             base)
+;;;;                             base), :save-order :ascending|:descending (register save slot order),
+;;;;                             :back-chain T (ABI writes caller's SP at [SP + 0])
 ;;;;
 ;;;;     :c-model PLIST          C data model facts read by tools/xcc (:char-signed T|NIL, :ldouble N,
 ;;;;                             :max-align N, optional :long N when LLP64 differs from :word-bits / 8, and
@@ -210,7 +211,7 @@
     (second (assoc role (abi name :reserved))))
 
   (defun abi-frame (name key)
-    "the frame fact KEY of ABI NAME (:linkage :param-save :lr-caller-off :toc-save :fp-pair), nil for none"
+    "the frame fact KEY of ABI NAME (:linkage :param-save :lr-caller-off :toc-save :fp-pair :save-order :back-chain), nil for none"
     (getf (abi name :frame) key))
 
   (defun abi-arg-numbers (name &optional (class :int))
@@ -231,43 +232,98 @@
         (* (ceiling n align) align)
         n))
 
-  (defun abi-frame-layout (name &key (extra-slots 0) (save-regs :all) (with-link t))
+  (defun abi-frame-layout (name &key (extra-slots 0) (save-regs :all) (with-link t)
+                                     (leaf-p nil) (local-bytes 0) (omit-fp :auto))
     "derive an aligned block frame layout from DEFABI NAME alone:
-     (:size :linkage :param-save :call-area :slot-bytes :align :lr-caller-off :lr-off :fp-off
-      :toc-save :save-base :save-regs :extra-base)"
+     (:size :sp-adj :linkage :param-save :call-area :slot-bytes :align :red-zone :fp-optional
+      :save-order :back-chain :entry-sp-misalign :lr-caller-off :lr-off :fp-off :toc-save
+      :save-base :save-regs :save-slots :extra-base :local-base :local-bytes
+      :leaf-p :use-red-zone :need-frame)"
     (let* ((slot-bytes (ash (or (abi name :word-bits) 64) -3))
            (align (or (abi name :align) slot-bytes))
+           (red-zone (or (abi name :red-zone) 0))
+           (fp-name (abi name :fp))
+           (fp-opt (abi name :fp-optional))
+           (need-fp (and (stringp fp-name) (or (null omit-fp) (not fp-opt))))
            (linkage (or (abi-frame name :linkage) 0))
            (param-save (or (abi-frame name :param-save) 0))
-           (call-area (+ linkage param-save))
+           (call-area (if leaf-p 0 (+ linkage param-save)))
            (lr-caller (abi-frame name :lr-caller-off))
            (fp-pair (abi-frame name :fp-pair))
+           (save-order (or (abi-frame name :save-order) :ascending))
+           (back-chain (and (not leaf-p) (abi-frame name :back-chain)))
+           (entry-misalign (if (eq (abi name :link) :stack) slot-bytes 0))
            (toc-save (or (abi-frame name :toc-save) (getf (abi name :host-call) :toc-save)))
-           (regs (if (eq save-regs :all) (abi-callee-saved-numbers name) save-regs))
+           (eff-link (and with-link (not leaf-p)))
+           (base-regs (if (eq save-regs :all) (abi-callee-saved-numbers name) (copy-list save-regs)))
+           (regs (if (and need-fp (not (and fp-pair eff-link)))
+                     (let ((fp-num (abi-reg-number name fp-name)))
+                       (if (member fp-num base-regs) base-regs (cons fp-num base-regs)))
+                     base-regs))
            (nregs (length regs))
-           (fp-off nil) (lr-off nil) (extra-base 0) (save-base 0) (size 0))
+           (fp-off nil) (lr-off nil) (extra-base 0) (save-base 0) (local-base 0)
+           (raw-bytes 0) (size 0) (use-red-zone nil) (need-frame nil) (sp-adj 0))
       (cond
+        (leaf-p
+         (setq raw-bytes (+ (* nregs slot-bytes) (* extra-slots slot-bytes) local-bytes))
+         (cond
+           ((= raw-bytes 0)
+            (setq save-base 0 extra-base 0 local-base 0 size 0 use-red-zone nil need-frame nil))
+           ((and (> red-zone 0) (<= raw-bytes red-zone))
+            (setq save-base (- raw-bytes)
+                  extra-base (+ save-base (* nregs slot-bytes))
+                  local-base (+ extra-base (* extra-slots slot-bytes))
+                  size 0 use-red-zone t need-frame nil))
+           (t
+            (setq save-base 0
+                  extra-base (* nregs slot-bytes)
+                  local-base (+ extra-base (* extra-slots slot-bytes))
+                  size (abi-align-up raw-bytes align)
+                  use-red-zone nil need-frame t))))
         (lr-caller
          (setq extra-base call-area
                save-base (+ extra-base (* extra-slots slot-bytes))
-               size (abi-align-up (+ save-base (* nregs slot-bytes)) align)
-               lr-off (and with-link (+ size lr-caller))))
+               local-base (+ save-base (* nregs slot-bytes))
+               raw-bytes (+ local-base local-bytes)
+               size (abi-align-up raw-bytes align)
+               lr-off (and eff-link (+ size lr-caller))
+               need-frame (or (> size 0) (not (null back-chain)))))
         (fp-pair
-         (setq fp-off (and with-link call-area)
-               lr-off (and with-link (+ call-area slot-bytes))
-               save-base (+ call-area (if with-link (* 2 slot-bytes) 0))
+         (setq fp-off (and eff-link call-area)
+               lr-off (and eff-link (+ call-area slot-bytes))
+               save-base (+ call-area (if eff-link (* 2 slot-bytes) 0))
                extra-base (+ save-base (* nregs slot-bytes))
-               size (abi-align-up (+ extra-base (* extra-slots slot-bytes)) align)))
+               local-base (+ extra-base (* extra-slots slot-bytes))
+               raw-bytes (+ local-base local-bytes)
+               size (abi-align-up raw-bytes align)
+               need-frame (> size 0)))
         (t
-         (let ((link-slot (and with-link (abi name :link) (not (eq (abi name :link) :stack)))))
+         (let ((link-slot (and eff-link (abi name :link) (not (eq (abi name :link) :stack)))))
            (setq lr-off (and link-slot call-area)
                  save-base (+ call-area (if link-slot slot-bytes 0))
                  extra-base (+ save-base (* nregs slot-bytes))
-                 size (abi-align-up (+ extra-base (* extra-slots slot-bytes)) align)))))
-      (list :size size :linkage linkage :param-save param-save :call-area call-area
-            :slot-bytes slot-bytes :align align :lr-caller-off lr-caller :lr-off lr-off
-            :fp-off fp-off :toc-save toc-save :save-base save-base :save-regs regs
-            :extra-base extra-base)))
+                 local-base (+ extra-base (* extra-slots slot-bytes))
+                 raw-bytes (+ local-base local-bytes)
+                 size (abi-align-up raw-bytes align)
+                 need-frame (> size 0)))))
+      (setq sp-adj
+            (cond
+              ((not need-frame) 0)
+              ((= entry-misalign 0) size)
+              (t (let ((rem (mod (+ raw-bytes entry-misalign) align)))
+                   (if (= rem 0) raw-bytes (+ raw-bytes (- align rem)))))))
+      (let ((save-slots
+              (loop for r in regs for idx from 0
+                    for slot-i = (if (eq save-order :descending) (- nregs 1 idx) idx)
+                    collect (cons r (+ save-base (* slot-i slot-bytes))))))
+        (list :size size :sp-adj sp-adj :linkage (if leaf-p 0 linkage)
+              :param-save (if leaf-p 0 param-save) :call-area call-area
+              :slot-bytes slot-bytes :align align :red-zone red-zone :fp-optional fp-opt
+              :save-order save-order :back-chain back-chain :entry-sp-misalign entry-misalign
+              :lr-caller-off lr-caller :lr-off lr-off :fp-off fp-off :toc-save toc-save
+              :save-base save-base :save-regs regs :save-slots save-slots
+              :extra-base extra-base :local-base local-base :local-bytes local-bytes
+              :leaf-p leaf-p :use-red-zone use-red-zone :need-frame need-frame))))
 
   (defun abi-call-frame-layout (name n-save-slots)
     "derive an aligned temporary call-argument save frame for N-SAVE-SLOTS words from DEFABI NAME:
@@ -451,7 +507,7 @@
   ;; [ITANIUMCXX]'s zero-cost model: tables, and no instruction on the path that returns. The tables are xcc's own,
   ;; for the bitcode's frames, not .eh_frame and LSDAs (tools/xcc/ir.md)
   :unwind :tables
-  :frame (:linkage 0 :param-save 0)
+  :frame (:linkage 0 :param-save 0 :save-order :descending)
   :word-bits 64
   :sp "RSP" :grows :down :align 16 :red-zone 128
   :fp "RBP" :fp-optional t :link :stack
@@ -488,7 +544,7 @@
 ;; red zone. XMM6-XMM15 are callee-saved as well (:callee-saved-bits)
 (defabi win64 :isa x86-64 :ref "[MSX64ABI] \"x64 calling convention\" *(unverified: from memory)*"
   :unwind :flag
-  :frame (:linkage 32 :param-save 0)
+  :frame (:linkage 32 :param-save 0 :save-order :ascending)
   :word-bits 64
   :sp "RSP" :grows :down :align 16 :red-zone 0
   :fp "RBP" :fp-optional t :link :stack
@@ -523,7 +579,7 @@
 (defabi sysv-i386 :isa i386 :ref "[I386PSABI] \"Function Calling Sequence\""
   :unwind :flag
   :host t
-  :frame (:linkage 0 :param-save 0)
+  :frame (:linkage 0 :param-save 0 :save-order :descending)
   :word-bits 32
   :sp "ESP" :grows :down :align 16 :red-zone 0
   :fp "EBP" :fp-optional t :link :stack
@@ -566,7 +622,7 @@
 (defabi ppc32-eabi :isa ppc :host-key ppc32 :ref "[PPC32PEM] *(unverified: from memory)*"
   :unwind :flag
   :host t
-  :frame (:linkage 8 :param-save 0 :lr-caller-off 4)
+  :frame (:linkage 8 :param-save 0 :lr-caller-off 4 :save-order :ascending :back-chain t)
   :u64-arg-align t
   :word-bits 32
   :sp "R1" :grows :down :align 8 :red-zone 0
@@ -589,7 +645,7 @@
 (defabi sh-elf :isa sh :ref "[SH4SM] *(unverified: from memory)*"
   :unwind :flag
   :host t
-  :frame (:linkage 0 :param-save 0)
+  :frame (:linkage 0 :param-save 0 :save-order :ascending)
   :u64-arg-align nil
   :word-bits 32
   :float-bits 32
@@ -607,7 +663,7 @@
 (defabi aapcs64 :isa a64 :ref "[AAPCS64] 6.1, 6.4"
   :unwind :flag
   :host t
-  :frame (:linkage 0 :param-save 0 :fp-pair t)
+  :frame (:linkage 0 :param-save 0 :fp-pair t :save-order :ascending)
   :word-bits 64
   :sp "SP" :grows :down :align 16 :red-zone 0
   :fp "X29" :fp-optional t :link "X30"
@@ -648,7 +704,7 @@
   ;; [SYSVMIPS] declares no unwinding tables and no unwinder *(unverified: from memory)*
   :unwind :flag
   :host t
-  :frame (:linkage 0 :param-save 16)
+  :frame (:linkage 0 :param-save 16 :save-order :ascending)
   :u64-arg-align t
   :word-bits 32
   :sp "R29" :grows :down :align 8 :red-zone 0
@@ -706,7 +762,7 @@
 (defabi ppc64-elfv2 :isa ppc :ref "[PPC64ELFV2] 2.2 (the registers, the stack frame), 2.3.2 (the entries)"
   :unwind :flag
   :host :ppc-elfv2 :host-call (:toc-save 24 :entry-reg "R12")
-  :frame (:linkage 32 :param-save 0 :lr-caller-off 16 :toc-save 24)
+  :frame (:linkage 32 :param-save 0 :lr-caller-off 16 :toc-save 24 :save-order :ascending :back-chain t)
   :word-bits 64
   :sp "R1" :grows :down :align 16 :red-zone 288
   :fp "R31" :fp-optional t :link :lr
@@ -728,7 +784,7 @@
 (defabi ppc64-elf :isa ppc :ref "[PPC64ELF], the calling convention"
   :unwind :flag
   :host t :host-call (:toc-save 40 :descriptor (:entry 0 :toc 8))
-  :frame (:linkage 48 :param-save 64 :lr-caller-off 16 :toc-save 40)
+  :frame (:linkage 48 :param-save 64 :lr-caller-off 16 :toc-save 40 :save-order :ascending :back-chain t)
   :word-bits 64
   :sp "R1" :grows :down :align 16 :red-zone 288
   :fp "R31" :fp-optional t :link :lr
@@ -774,7 +830,7 @@
 (defabi aapcs32 :isa a32 :ref "[AAPCS32] 6.1, 6.5"
   :unwind :flag
   :host t
-  :frame (:linkage 0 :param-save 0)
+  :frame (:linkage 0 :param-save 0 :save-order :ascending)
   :u64-arg-align t
   :word-bits 32
   :sp "R13" :grows :down :align 8 :red-zone 0
@@ -814,7 +870,7 @@
 (defabi lp64d :isa rv64 :ref "[RVPSABI] \"Integer Calling Convention\", \"Hardware Floating-point Calling Convention\""
   :unwind :flag
   :host t
-  :frame (:linkage 0 :param-save 0)
+  :frame (:linkage 0 :param-save 0 :save-order :ascending)
   :word-bits 64
   :sp "X2" :grows :down :align 16 :red-zone 0
   :fp "X8" :fp-optional t :link "X1"

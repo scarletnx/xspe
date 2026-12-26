@@ -363,28 +363,52 @@
                 (t nil))))))))
 
   (defun solv-find-mov (wb has-add has-or)
-    "search 1-GPR identity tile for :mov, else synthesize via :add with zero reg or :or(src, src)"
-    (let ((best nil) (best-sc 999999))
+    "search 1-GPR identity tile for :mov, else signed add-imm(0), else :add with zero reg or :or(src, src)"
+    (let ((best nil) (best-sc 999999) (add0 nil) (add0-sc 999999))
       (dolist (tl (solv-host-tiles))
         (let ((params (getf tl :params)) (okinds (getf tl :okinds)) (body (getf tl :body)))
           (when (and (not (getf tl :traps)) (not (getf tl :low-regs))
-                     (eq (getf tl :rkind) :i64) (= (length params) 1) (equal okinds '(:i64))
+                     (eq (getf tl :rkind) :i64)
                      (not (solv-tree-has (lambda (x) (and (consp x) (member (car x) '(mem-read mem-write)))) body)))
-            (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed tl)
-              (declare (ignore iname fixed))
-              (let ((sc (solv-tile-score tl)) (p1 (first params)))
-                (when (and dest (not (core::reloc-same-name-p dest p1)) (< sc best-sc)
-                           (every (lambda (pair)
-                                    (let ((av (solv-wrap wb (first pair))))
-                                      (multiple-value-bind (got ok) (solv-try-eval body (list (cons p1 av)))
-                                        (and ok (integerp got) (= (solv-wrap wb got) av)))))
-                                  *solv-pairs-32*))
-                  (setq best tl best-sc sc)))))))
+            (cond
+              ((and (= (length params) 1) (equal okinds '(:i64)))
+               (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed tl)
+                 (declare (ignore iname fixed))
+                 (let ((sc (solv-tile-score tl)) (p1 (first params)))
+                   (when (and dest (not (core::reloc-same-name-p dest p1)) (< sc best-sc)
+                              (every (lambda (pair)
+                                       (let ((av (solv-wrap wb (first pair))))
+                                         (multiple-value-bind (got ok) (solv-try-eval body (list (cons p1 av)))
+                                           (and ok (integerp got) (= (solv-wrap wb got) av)))))
+                                     *solv-pairs-32*))
+                     (setq best tl best-sc sc)))))
+              ((and (= (length params) 2) (= (count :i64 okinds) 1))
+               (let* ((ri (position :i64 okinds)) (ii (- 1 ri))
+                      (pr (nth ri params)) (pimm (nth ii params))
+                      (sc (solv-tile-score tl)))
+                 (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed tl)
+                   (declare (ignore iname fixed))
+                   (when (and dest (not (core::reloc-same-name-p dest pr)) (< sc add0-sc)
+                              (every (lambda (pair)
+                                       (let ((av (solv-wrap wb (first pair))))
+                                         (multiple-value-bind (got ok)
+                                             (solv-try-eval body (list (cons pr av) (cons pimm 0)))
+                                           (and ok (integerp got) (= (solv-wrap wb got) av)))))
+                                     *solv-pairs-32*)
+                              (or (< wb 64)
+                                  (multiple-value-bind (g64 ok64)
+                                      (solv-try-eval body (list (cons pr #x123456789ABCDEF0) (cons pimm 0)))
+                                    (and ok64 (integerp g64) (= (solv-wrap wb g64) #x123456789ABCDEF0)))))
+                     (setq add0 (list tl pr pimm) add0-sc sc)))))))))
       (cond
         (best
          (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed best)
            (let ((p1 (first (getf best :params))))
              (list (solv-pack-step iname fixed (list (cons dest 'dst) (cons p1 'src)))))))
+        (add0
+         (destructuring-bind (tl pr pimm) add0
+           (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed tl)
+             (list (solv-pack-step iname fixed (list (cons dest 'dst) (cons pr 'src) (cons pimm 0)))))))
         ((and (solv-zero-reg) has-add)
          `((:add dst src ,(solv-zero-reg))))
         (has-or
@@ -397,6 +421,11 @@
                 (:shli (lambda (v n) (solv-wrap wb (ash v n))))
                 (:shri (lambda (v n) (ash (solv-wrap wb v) (- n))))
                 (:srai (lambda (v n) (solv-wrap wb (ash (solv-sext wb v) (- n)))))))
+          (samples (if (= wb 64)
+                       (append *solv-shift-samples*
+                               '((#x8000000100000001 1) (#x8000000100000001 33) (#x0123456789ABCDEF 40)))
+                       *solv-shift-samples*))
+          (min-sw (if (= wb 64) 6 5))
           (best-imm nil) (best-imm-sc 999999)
           (best-var nil) (best-var-sc 999999))
       (dolist (tl (solv-host-tiles))
@@ -412,14 +441,14 @@
                        (pr (nth ri params))
                        (pimm (nth ii params))
                        (finfo (solv-tile-field-val tl pimm)))
-                  (when (and finfo (>= (third finfo) 5))
+                  (when (and finfo (>= (third finfo) min-sw))
                     (when (every (lambda (s)
                                    (let* ((v (solv-wrap wb (first s))) (n (second s))
                                           (want (funcall fn v n)))
                                      (multiple-value-bind (got ok)
                                          (solv-try-eval body (list (cons pr v) (cons pimm n)))
                                        (and ok (integerp got) (= (solv-wrap wb got) want)))))
-                                 *solv-shift-samples*)
+                                 samples)
                       (setq best-imm (list tl pr pimm) best-imm-sc sc)))))
               ;; 2. Variable shift: two :i64 params (normal count n, or negated -n for bidirectional shifts)
               (when (and (< sc best-var-sc) (equal okinds '(:i64 :i64)))
@@ -434,7 +463,7 @@
                                        (multiple-value-bind (got ok)
                                            (solv-try-eval body (list (cons pr v) (cons pc cn)))
                                          (and ok (integerp got) (= (solv-wrap wb got) want)))))
-                                   *solv-shift-samples*)
+                                   samples)
                         (setq best-var (list tl pr pc neg) best-var-sc sc)
                         (return))))))))))
       (cond
@@ -525,9 +554,10 @@
   ;;; ---- 2. Immediate & Memory discovery from DEFINSN / isel tiles ----------------------------------
 
   (defun solv-find-imm (wb)
-    "discover 32-bit constant materialization (:imm) from host tiles and DEFINSN PC-relative literal loads"
+    "discover 32/64-bit constant materialization (:imm) from host tiles and DEFINSN PC-relative forms"
     (let ((small-imm nil) (small-bits 0) (small-signed nil)
-          (hi16-tile nil) (lo16-or nil) (lo16-movt nil) (lo16-movw nil) (lit-pool nil))
+          (hi16-tile nil) (lo16-or nil) (lo16-movt nil) (lo16-movw nil) (lit-pool nil)
+          (hi20-tile nil) (add-lo12 nil) (add32-lo12 nil) (pc-hi20 nil))
       (dolist (tl (solv-host-tiles))
         (let ((params (getf tl :params)) (okinds (getf tl :okinds)) (body (getf tl :body)))
           (when (and (not (getf tl :traps)) (not (getf tl :low-regs)) (eq (getf tl :rkind) :i64)
@@ -553,7 +583,17 @@
                       (multiple-value-bind (g1 ok1) (solv-try-eval body (list (cons pimm 1)))
                         (multiple-value-bind (g2 ok2) (solv-try-eval body (list (cons pimm #x1234)))
                           (when (and ok1 ok2 (= (solv-wrap wb g1) #x10000) (= (solv-wrap wb g2) #x12340000))
-                            (setq hi16-tile (list tl pimm))))))))))
+                            (setq hi16-tile (list tl pimm))))))
+                    ;; Upper-20 load: (ash (sext 20 imm) 12) (e.g. RV64 lui)
+                    (when (= fw 20)
+                      (multiple-value-bind (g1 ok1) (solv-try-eval body (list (cons pimm 1)))
+                        (multiple-value-bind (g2 ok2) (solv-try-eval body (list (cons pimm #x12345)))
+                          (multiple-value-bind (gn okn) (solv-try-eval body (list (cons pimm #x80000)))
+                            (when (and ok1 ok2 okn
+                                       (= (solv-wrap wb g1) #x1000)
+                                       (= (solv-wrap wb g2) #x12345000)
+                                       (= (solv-wrap wb gn) (solv-wrap wb (sext 32 #x80000000))))
+                              (setq hi20-tile (list tl pimm)))))))))))
             ;; Two-immediate split 16-bit load (A32 MOV-I-A2 / MOVW: imm4:imm12 -> (ash hi w1) | lo)
             (when (and (= (length params) 2) (not (member :i64 okinds)))
               (let* ((p0 (first params)) (p1 (second params))
@@ -567,7 +607,7 @@
                       (multiple-value-bind (g ok) (solv-try-eval body (list (cons p0 #xBC) (cons p1 #xA)))
                         (when (and ok (= (solv-wrap wb g) (+ (ash #xA w0) #xBC)))
                           (setq lo16-movw (list tl p1 p0 w1 w0)))))))))
-            ;; OR-imm16 (ori r, r, imm16; test two inputs so xori is rejected) and reg0-based hi16/small-imm (PPC addis/addi)
+            ;; OR-imm16, signed add-imm12 (full-width & 32-bit sign-extending), and reg0-based hi16/small-imm
             (when (and (= (length params) 2) (= (count :i64 okinds) 1))
               (let* ((ri (position :i64 okinds)) (ii (- 1 ri))
                      (pr (nth ri params)) (pimm (nth ii params))
@@ -577,6 +617,16 @@
                     (multiple-value-bind (g2 ok2) (solv-try-eval body (list (cons pr #x12345678) (cons pimm #x5678)))
                       (when (and ok1 ok2 (= (solv-wrap wb g1) #x12345678) (= (solv-wrap wb g2) #x12345678))
                         (setq lo16-or (list tl pr pimm))))))
+                (when (and finfo (= (third finfo) 12))
+                  (multiple-value-bind (gp okp) (solv-try-eval body (list (cons pr #x1000) (cons pimm 16)))
+                    (multiple-value-bind (gn okn) (solv-try-eval body (list (cons pr #x1000) (cons pimm #xFFF)))
+                      (multiple-value-bind (g32 ok32) (solv-try-eval body (list (cons pr #x80000000) (cons pimm 0)))
+                        (when (and okp okn ok32 (= (solv-wrap wb gp) #x1010) (= (solv-wrap wb gn) #xFFF))
+                          (cond
+                            ((= (solv-wrap wb g32) (solv-wrap wb #x80000000))
+                             (unless add-lo12 (setq add-lo12 (list tl pr pimm 12))))
+                            ((and (= wb 64) (= (solv-wrap wb g32) (solv-wrap wb (sext 32 #x80000000))))
+                             (unless add32-lo12 (setq add32-lo12 (list tl pr pimm 12))))))))))
                 ;; Also check if binding PR to register 0 yields a pure small-imm or hi16 load (e.g. PPC addi/addis with reg0)
                 (when (and finfo (or (null hi16-tile) (null small-imm)))
                   (multiple-value-bind (iname fx dest) (solv-tile-insn-fixed tl)
@@ -623,8 +673,38 @@
                           (solv-try-eval body (list (cons pr #x00005678) (cons p0 #x234) (cons p1 #x1)))
                         (when (and ok (= (solv-wrap wb g) (logior (ash (+ (ash #x1 w0) #x234) 16) #x5678)))
                           (setq lo16-movt (list tl pr p1 p0 w1 w0))))))))))))
+      ;; Check for PC-relative upper-20 add (e.g. auipc: pc + (sext 20 imm20 << 12))
+      (when (and hi20-tile add-lo12)
+        (let* ((isa (rec-host-isa-sym))
+               (ctrl (find-control isa nil))
+               (pc-form (and ctrl (getf ctrl :pc)))
+               (pc-place (and pc-form (list :place pc-form))))
+          (when pc-place
+            (dolist (insn (isa-insn-list isa))
+              (when (and (null pc-hi20) (= (length (insn-fields insn)) 2))
+                (multiple-value-bind (w0 traps)
+                    (isel::guest-writes insn (isel:guest-assumptions insn) :traps t :static-pc t)
+                  (unless (isel::always-traps-p traps)
+                    (let* ((ws (isel::latest-writes w0))
+                           (gpr-w (and (= (length ws) 1) (consp (caar ws)) (eq (caaar ws) :reg) (first ws))))
+                      (when (and gpr-w (symbolp (second (car gpr-w)))
+                                 (or (solv-tree-has (lambda (x) (eq x 'isel::pc)) (cdr gpr-w))
+                                     (solv-tree-has (lambda (x) (equal x pc-form)) (cdr gpr-w))
+                                     (solv-tree-has (lambda (x) (equal x pc-place)) (cdr gpr-w)))
+                                 (not (solv-tree-has (lambda (x) (and (consp x) (member (car x) '(mem-read mem-write rd mem)))) (cdr gpr-w))))
+                        (let* ((rf (second (car gpr-w)))
+                               (ifield (find-if (lambda (f) (and (not (eq (first f) rf)) (= (third f) 20))) (insn-fields insn))))
+                          (when ifield
+                            (let ((df (first ifield))
+                                  (pc0 #x10000))
+                              (multiple-value-bind (g0 ok0)
+                                  (solv-try-eval (cdr gpr-w) (list (cons 'isel::pc pc0) (cons pc-form pc0) (cons pc-place pc0) (cons df 0)))
+                                (multiple-value-bind (g1 ok1)
+                                    (solv-try-eval (cdr gpr-w) (list (cons 'isel::pc pc0) (cons pc-form pc0) (cons pc-place pc0) (cons df 1)))
+                                  (when (and ok0 ok1 (= (solv-wrap wb g0) pc0) (= (solv-wrap wb g1) (+ pc0 #x1000)))
+                                    (setq pc-hi20 (list (insn-name insn) rf df)))))))))))))))))
       ;; Check for PC-relative 32-bit literal pool load (e.g. SH-4 mov.l @(disp,pc), Rn)
-      (unless (or (and hi16-tile lo16-or) (and lo16-movw lo16-movt))
+      (unless (or (and hi16-tile lo16-or) (and lo16-movw lo16-movt) (and hi20-tile add-lo12))
         (let* ((isa (rec-host-isa-sym))
                (ctrl (find-control isa nil))
                (pc-form (and ctrl (getf ctrl :pc)))
@@ -749,6 +829,84 @@
                                    ,(solv-pack-step il fl (list (cons dl 'r) (cons pr 'r) (cons pl 0)))
                                    (:note sym 4 p))))
                            :add-imm add-lo))))))))
+        ((and hi20-tile small-imm add-lo12)
+         (destructuring-bind (th ph) hi20-tile
+           (destructuring-bind (ts ps fw sp &optional s-extra) small-imm
+             (declare (ignore fw sp))
+             (destructuring-bind (ta apr api &optional afw) add-lo12
+               (declare (ignore afw))
+               (let ((lo32 (or add32-lo12 add-lo12)))
+                 (destructuring-bind (tl lpr lpi &optional lfw) lo32
+                   (declare (ignore lfw))
+                   (multiple-value-bind (ih fh dh) (solv-tile-insn-fixed th)
+                     (multiple-value-bind (is fs ds) (solv-tile-insn-fixed ts)
+                       (multiple-value-bind (ia fa da) (solv-tile-insn-fixed ta)
+                         (multiple-value-bind (il fl dl) (solv-tile-insn-fixed tl)
+                           (let* ((fs (if s-extra (cons s-extra fs) fs))
+                                  (imm32-steps
+                                    `((let ((lo (wrap ,wb (sext 12 (ldb (byte 12 0) v)))))
+                                        (declare (type u64 lo))
+                                        (if (= (wrap ,wb (sext 32 v)) lo)
+                                            ,(solv-pack-step is fs (list (cons ds 'r) (cons ps '(ldb (byte 12 0) lo))))
+                                            (let ((hi (wrap 32 (- (wrap 32 v) (wrap 32 lo)))))
+                                              (declare (type u32 hi))
+                                              ,(solv-pack-step ih fh (list (cons dh 'r) (cons ph '(ldb (byte 20 12) hi))))
+                                              (when (/= (ldb (byte 12 0) lo) 0)
+                                                ,(solv-pack-step il fl (list (cons dl 'r) (cons lpr 'r)
+                                                                             (cons lpi '(ldb (byte 12 0) lo))))))))))
+                                  (imm-steps
+                                    (if (= wb 64)
+                                        `((if (= v (wrap 64 (sext 32 v)))
+                                              (:imm32 r v)
+                                              (let* ((c0 (wrap 64 (sext 12 (ldb (byte 12 0) v))))
+                                                     (r1 (wrap 64 (ash (sext 64 (wrap 64 (- v c0))) -12)))
+                                                     (c1 (wrap 64 (sext 12 (ldb (byte 12 0) r1))))
+                                                     (r2 (wrap 64 (ash (sext 64 (wrap 64 (- r1 c1))) -12)))
+                                                     (c2 (wrap 64 (sext 12 (ldb (byte 12 0) r2))))
+                                                     (r3 (wrap 64 (ash (sext 64 (wrap 64 (- r2 c2))) -12))))
+                                                (declare (type u64 c0 r1 c1 r2 c2 r3))
+                                                (:imm32 r r3)
+                                                (:shli r r 12)
+                                                (when (/= (ldb (byte 12 0) c2) 0)
+                                                  ,(solv-pack-step ia fa (list (cons da 'r) (cons apr 'r) (cons api '(ldb (byte 12 0) c2)))))
+                                                (:shli r r 12)
+                                                (when (/= (ldb (byte 12 0) c1) 0)
+                                                  ,(solv-pack-step ia fa (list (cons da 'r) (cons apr 'r) (cons api '(ldb (byte 12 0) c1)))))
+                                                (:shli r r 12)
+                                                (when (/= (ldb (byte 12 0) c0) 0)
+                                                  ,(solv-pack-step ia fa (list (cons da 'r) (cons apr 'r) (cons api '(ldb (byte 12 0) c0))))))))
+                                        imm32-steps))
+                                  (imm64-fixed-steps
+                                    (when (= wb 64)
+                                      `((let* ((c0 (wrap 64 (sext 12 (ldb (byte 12 0) v))))
+                                               (r1 (wrap 64 (ash (sext 64 (wrap 64 (- v c0))) -12)))
+                                               (c1 (wrap 64 (sext 12 (ldb (byte 12 0) r1))))
+                                               (r2 (wrap 64 (ash (sext 64 (wrap 64 (- r1 c1))) -12)))
+                                               (c2 (wrap 64 (sext 12 (ldb (byte 12 0) r2))))
+                                               (r3 (wrap 64 (ash (sext 64 (wrap 64 (- r2 c2))) -12)))
+                                               (lo3 (wrap 64 (sext 12 (ldb (byte 12 0) r3))))
+                                               (hi3 (wrap 32 (- (wrap 32 r3) (wrap 32 lo3)))))
+                                          (declare (type u64 c0 r1 c1 r2 c2 r3 lo3) (type u32 hi3))
+                                          ,(solv-pack-step ih fh (list (cons dh 'r) (cons ph '(ldb (byte 20 12) hi3))))
+                                          ,(solv-pack-step il fl (list (cons dl 'r) (cons lpr 'r) (cons lpi '(ldb (byte 12 0) lo3))))
+                                          (:shli r r 12)
+                                          ,(solv-pack-step ia fa (list (cons da 'r) (cons apr 'r) (cons api '(ldb (byte 12 0) c2))))
+                                          (:shli r r 12)
+                                          ,(solv-pack-step ia fa (list (cons da 'r) (cons apr 'r) (cons api '(ldb (byte 12 0) c1))))
+                                          (:shli r r 12)
+                                          ,(solv-pack-step ia fa (list (cons da 'r) (cons apr 'r) (cons api '(ldb (byte 12 0) c0))))))))
+                                  (addr-aot-steps
+                                    (when pc-hi20
+                                      (destructuring-bind (pinsn prf pdf) pc-hi20
+                                        `(,(solv-pack-step pinsn nil (list (cons prf 'r) (cons pdf 0)))
+                                          (:note sym 4)
+                                          ,(solv-pack-step ia fa (list (cons da 'r) (cons apr 'r) (cons api 0))))))))
+                             (list :imm imm-steps
+                                   :imm32 imm32-steps
+                                   :imm64-fixed imm64-fixed-steps
+                                   :addr-aot addr-aot-steps
+                                   :add-imm add-lo12
+                                   :pc-hi20 pc-hi20))))))))))))
         ((and lit-pool small-imm)
          (destructuring-bind (ts ps fw sp &optional s-extra) small-imm
            (multiple-value-bind (is fs ds) (solv-tile-insn-fixed ts)
@@ -886,7 +1044,7 @@
                                     (list :kind :disp :df df :dw dw :scale scale
                                           :shift (1- (integer-length scale)) :max-off (* max-d scale))))))))))
                      ((= (length imm-fs) 2)
-                      ;; Split 2-field offset (e.g. A32 ldrh/strh imm4h:imm4l)
+                      ;; Split 2-field offset (e.g. A32 ldrh/strh imm4h:imm4l or RV64 S-type imm12hi:imm12lo)
                       (let* ((f0 (first imm-fs)) (f1 (second imm-fs))
                              (d0 (first f0)) (w0 (third f0))
                              (d1 (first f1)) (w1 (third f1)))
@@ -894,10 +1052,17 @@
                             (solv-try-eval addr-expr (list (cons (list :reg base-f) #x10000) (cons d0 0) (cons d1 0)))
                           (multiple-value-bind (g1 ok1)
                               (solv-try-eval addr-expr (list (cons (list :reg base-f) #x10000) (cons d0 1) (cons d1 2)))
-                            (when (and ok0 ok1 (= (solv-wrap wb g0) #x10000)
-                                       (= (solv-wrap wb g1) (+ #x10000 (ash 1 w1) 2)))
-                              (list :kind :split :d0 d0 :w0 w0 :d1 d1 :w1 w1
-                                    :scale 1 :max-off (1- (ash 1 (+ w0 w1)))))))))
+                            (multiple-value-bind (gm okm)
+                                (solv-try-eval addr-expr (list (cons (list :reg base-f) #x10000)
+                                                               (cons d0 (1- (ash 1 w0))) (cons d1 (1- (ash 1 w1)))))
+                              (when (and ok0 ok1 okm (= (solv-wrap wb g0) #x10000)
+                                         (= (solv-wrap wb g1) (+ #x10000 (ash 1 w1) 2)))
+                                (let* ((signed-p (< (solv-wrap wb gm) #x10000))
+                                       (max-o (if signed-p
+                                                  (1- (ash 1 (1- (+ w0 w1))))
+                                                  (1- (ash 1 (+ w0 w1))))))
+                                  (list :kind :split :d0 d0 :w0 w0 :d1 d1 :w1 w1
+                                        :scale 1 :max-off max-o))))))))
                      (t nil)))))
         ;; Scan non-privileged DEFINSN loads/stores (via tile-writes, with raw-body fallback for MMU ISAs)
         (let ((car-a (and ctrl (mapcar (lambda (p) (cons p 0)) (getf ctrl :carried)))))
@@ -950,7 +1115,7 @@
                             (cond
                               (sr
                                (let ((dst-f (third sr)) (base-f (first (remove (third sr) rfs))))
-                                 (dolist (sz '(1 2 4))
+                                 (dolist (sz (if (= wb 64) '(1 2 4 8) '(1 2 4)))
                                    (multiple-value-bind (ae sp) (solv-mem-extract (fourth sr) (* 8 sz) nil)
                                      (when ae
                                        (let ((ai (analyze-addr insn fixed base-f ae)))
@@ -959,7 +1124,7 @@
                                                                           :reg-f dst-f :base-f base-f :signed sp :delay nil)
                                                                     ai)))))))))
                               (wrf
-                               (dolist (sz '(1 2 4))
+                               (dolist (sz (if (= wb 64) '(1 2 4 8) '(1 2 4)))
                                  (multiple-value-bind (ae sp ve) (solv-mem-extract wrf (* 8 sz) t)
                                    (declare (ignore sp))
                                    (when (and ae ve)
@@ -1007,7 +1172,7 @@
                                      (dst-f (if (eq (caar reg-w) :reg) (second (car reg-w)) (cdr reg-w)))
                                      (base-f (first (remove dst-f rfs))))
                                 (when (and (symbolp dst-f) (symbolp base-f) val-e)
-                                  (dolist (sz '(1 2 4))
+                                  (dolist (sz (if (= wb 64) '(1 2 4 8) '(1 2 4)))
                                     (multiple-value-bind (ae sp) (solv-mem-extract val-e (* 8 sz) nil)
                                       (when ae
                                         (let ((ai (analyze-addr insn fixed base-f ae)))
@@ -1017,7 +1182,7 @@
                                                                            :delay (and ld-reg (eq (caar reg-w) :place) t))
                                                                      ai))))))))))
                             (when (and mem-eff (= (length lw) 1) (= (length rfs) 2))
-                              (dolist (sz '(1 2 4))
+                              (dolist (sz (if (= wb 64) '(1 2 4 8) '(1 2 4)))
                                 (multiple-value-bind (ae sp ve) (solv-mem-extract (cdr mem-eff) (* 8 sz) t)
                                   (declare (ignore sp))
                                   (when (and ae ve)
@@ -1029,43 +1194,44 @@
                                             (record stores sz (append (list :insn (insn-name insn) :fixed fixed
                                                                             :reg-f val-f :base-f base-f)
                                                                       ai)))))))))))))))))))))
-      (when (and (gethash 1 loads) (gethash 2 loads) (gethash 4 loads)
-                 (gethash 1 stores) (gethash 2 stores) (gethash 4 stores))
-        (labels ((emit-one (e load-p sz)
-                   (let* ((kind (getf e :kind))
-                          (base-bds (list (cons (getf e :reg-f) 'r) (cons (getf e :base-f) 'base)))
-                          (extra-bds (case kind
-                                       (:disp (list (cons (getf e :df)
-                                                          (if (> (getf e :shift) 0) `(ash off ,(- (getf e :shift))) 'off))))
-                                       (:split (list (cons (getf e :d0) `(ldb (byte ,(getf e :w0) ,(getf e :w1)) off))
-                                                     (cons (getf e :d1) `(ldb (byte ,(getf e :w1) 0) off))))
-                                       (t nil)))
-                          (step (solv-pack-step (getf e :insn) (getf e :fixed) (append base-bds extra-bds))))
-                     `(progn
-                        ,step
-                        ,@(when (getf e :delay) '((:delay)))
-                        ,@(when (and load-p (getf e :signed))
-                            `((isa-narrow r r ,(* 8 sz)))))))
-                 (guard-one (e)
-                   (let ((max-o (getf e :max-off)) (sc (getf e :scale)))
-                     (cond ((= max-o 0) '(= off 0))
-                           ((> sc 1) `(and (= (logand off ,(1- sc)) 0) (<= off ,max-o)))
-                           (t `(<= off ,max-o)))))
-                 (make-body (tbl load-p)
-                   `((cond
-                       ,@(loop for sz in '(1 2 4)
-                               for e = (gethash sz tbl)
-                               collect `((and ,(if (= sz 4) `(>= size 4) `(= size ,sz)) ,(guard-one e))
-                                         ,(emit-one e load-p sz)))
-                       (t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip0+)) +isa-ip0+)
-                                            ((and (/= base +isa-ip1+) (/= r +isa-ip1+)) +isa-ip1+)
-                                            (t +isa-ip2+))))
-                            (declare (type u8 addr))
-                            (:imm addr off)
-                            (:add addr base addr)
-                            ,(if load-p '(:load-mem size r addr 0) '(:store-mem size r addr 0))))))))
-          (list :load-mem (make-body loads t)
-                :store-mem (make-body stores nil))))))
+      (let ((sizes (if (= wb 64) '(1 2 4 8) '(1 2 4)))
+            (max-sz (if (= wb 64) 8 4)))
+        (when (every (lambda (sz) (and (gethash sz loads) (gethash sz stores))) sizes)
+          (labels ((emit-one (e load-p sz)
+                     (let* ((kind (getf e :kind))
+                            (base-bds (list (cons (getf e :reg-f) 'r) (cons (getf e :base-f) 'base)))
+                            (extra-bds (case kind
+                                         (:disp (list (cons (getf e :df)
+                                                            (if (> (getf e :shift) 0) `(ash off ,(- (getf e :shift))) 'off))))
+                                         (:split (list (cons (getf e :d0) `(ldb (byte ,(getf e :w0) ,(getf e :w1)) off))
+                                                       (cons (getf e :d1) `(ldb (byte ,(getf e :w1) 0) off))))
+                                         (t nil)))
+                            (step (solv-pack-step (getf e :insn) (getf e :fixed) (append base-bds extra-bds))))
+                       `(progn
+                          ,step
+                          ,@(when (getf e :delay) '((:delay)))
+                          ,@(when (and load-p (getf e :signed) (< (* 8 sz) wb))
+                              `((isa-narrow r r ,(* 8 sz)))))))
+                   (guard-one (e)
+                     (let ((max-o (getf e :max-off)) (sc (getf e :scale)))
+                       (cond ((= max-o 0) '(= off 0))
+                             ((> sc 1) `(and (= (logand off ,(1- sc)) 0) (<= off ,max-o)))
+                             (t `(<= off ,max-o)))))
+                   (make-body (tbl load-p)
+                     `((cond
+                         ,@(loop for sz in sizes
+                                 for e = (gethash sz tbl)
+                                 collect `((and ,(if (= sz max-sz) `(>= size ,max-sz) `(= size ,sz)) ,(guard-one e))
+                                           ,(emit-one e load-p sz)))
+                         (t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip0+)) +isa-ip0+)
+                                              ((and (/= base +isa-ip1+) (/= r +isa-ip1+)) +isa-ip1+)
+                                              (t +isa-ip2+))))
+                              (declare (type u8 addr))
+                              (:imm addr off)
+                              (:add addr base addr)
+                              ,(if load-p '(:load-mem size r addr 0) '(:store-mem size r addr 0))))))))
+            (list :load-mem (make-body loads t)
+                  :store-mem (make-body stores nil)))))))
 
   ;;; ---- 3. Control-Flow, Branches, Jumps, Calls, Returns, Links, and Patcher Entries ---------------
 
@@ -1138,22 +1304,34 @@
                                (or (assoc (first f) fixed :test #'core::reloc-same-name-p)
                                    (not (solv-tree-has (lambda (x) (eq x (first f))) target-expr))))
                              (insn-fields insn))))
-          (when (= (length fs) 1)
-            (let* ((df (first (first fs))) (dw (third (first fs)))
-                   (pc0 #x10000)
-                   (base-env (append (list (cons pc-r pc0) (cons pc-p pc0))
-                                     (when npc-r (list (cons npc-r (+ pc0 ib)) (cons npc-p (+ pc0 ib)))))))
-              (multiple-value-bind (t0 ok0) (solv-try-eval target-expr (cons (cons df 0) base-env))
-                (multiple-value-bind (t1 ok1) (solv-try-eval target-expr (cons (cons df 1) base-env))
-                  (multiple-value-bind (tm okm) (solv-try-eval target-expr (cons (cons df (1- (ash 1 dw))) base-env))
-                    (when (and ok0 ok1 okm (integerp t0) (integerp t1) (integerp tm))
-                      (let* ((delta (- t0 pc0))
-                             (stride (- t1 t0))
-                             (neg-stride (- t0 tm)))
-                        (when (and (> stride 0) (= (logcount stride) 1) (= stride neg-stride))
-                          (let ((sh (1- (integer-length stride))))
-                            (list :field df :width dw :shift sh :pc-delta delta
-                                  :reach (ash 1 (+ dw sh -1))))))))))))))))
+          (or
+           (when (= (length fs) 1)
+             (let* ((df (first (first fs))) (dw (third (first fs)))
+                    (pc0 #x10000)
+                    (base-env (append (list (cons pc-r pc0) (cons pc-p pc0))
+                                      (when npc-r (list (cons npc-r (+ pc0 ib)) (cons npc-p (+ pc0 ib)))))))
+               (multiple-value-bind (t0 ok0) (solv-try-eval target-expr (cons (cons df 0) base-env))
+                 (multiple-value-bind (t1 ok1) (solv-try-eval target-expr (cons (cons df 1) base-env))
+                   (multiple-value-bind (tm okm) (solv-try-eval target-expr (cons (cons df (1- (ash 1 dw))) base-env))
+                     (when (and ok0 ok1 okm (integerp t0) (integerp t1) (integerp tm))
+                       (let* ((delta (- t0 pc0))
+                              (stride (- t1 t0))
+                              (neg-stride (- t0 tm)))
+                         (when (and (> stride 0) (= (logcount stride) 1) (= stride neg-stride))
+                           (let ((sh (1- (integer-length stride))))
+                             (list :field df :width dw :shift sh :pc-delta delta
+                                   :reach (ash 1 (+ dw sh -1))))))))))))
+           ;; Fallback for split/scrambled PC-relative immediates declared in DEFABI-RELOCS
+           (let* ((row (core::abi-relocs-row (host-abi) nil))
+                  (ent (and row
+                            (find-if (lambda (e)
+                                       (and (member (getf e :role) '(:jump :cond-branch))
+                                            (member (insn-name insn) (getf e :insns) :test #'core::reloc-same-name-p)))
+                                     (getf row :entries)))))
+             (when ent
+               (let ((r (core:reloc-resolve ent isa)))
+                 (list :reloc (getf ent :name) :pc-delta (getf r :pc-delta)
+                       :reach (max (abs (getf r :min)) (abs (getf r :max))))))))))))
 
   (defun solv-flag-writes (isa ws)
     "alist of flag/SR/CR/CPSR writes from symexec writes WS (nil if it writes any GPR, memory, or PC)"
@@ -1376,6 +1554,25 @@
                           (lk-f
                            (list (append (list (cons lk-f 0)) (when aa-f (list (cons aa-f 0))))
                                  (append (list (cons lk-f 1)) (when aa-f (list (cons aa-f 0))))))
+                          ((and (stringp lk) zreg rfs)
+                           ;; Check whether the flow instruction writes a GPR link destination field (e.g. jal/jalr rd)
+                           (let* ((ws-probe (isel::latest-writes (isel::tile-writes insn base-a)))
+                                  (rd-w (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :reg)
+                                                                  (symbolp (second (car w)))
+                                                                  (member (second (car w)) rfs)))
+                                                 ws-probe)))
+                             (if rd-w
+                                 (let* ((rdf (second (car rd-w)))
+                                        (lk-num (abi-reg-number a lk))
+                                        (other-rfs (remove rdf rfs))
+                                        ;; Zero any non-pcrel offset field on indirect jumps (e.g. jalr imm12=0)
+                                        (imm-zero (when other-rfs
+                                                    (loop for f in (insn-fields insn)
+                                                          unless (member (first f) rfs)
+                                                            collect (cons (first f) 0)))))
+                                   (list (cons (cons rdf zreg) imm-zero)
+                                         (cons (cons rdf lk-num) imm-zero)))
+                                 (list nil))))
                           (t (list nil)))))
                   (dolist (fx variants)
                     (let ((as (append fx (remove-if (lambda (x) (assoc (car x) fx)) base-a))))
@@ -1409,14 +1606,16 @@
                                                                                  :width (third (first fs))
                                                                                  :shift 2 :pc-delta 0 :reach reach)))))))
                                     ;; Unconditional absolute indirect jump/call through GPR (must NOT be PC-relative like BRAF)
-                                    ((and (eq c t) (= (length rfs) 1)
-                                          (solv-tree-has (lambda (x) (equal x (list :reg (first rfs)))) tgt)
-                                          (not (and pc-form (solv-tree-has (lambda (x) (equal x pc-form)) tgt)))
-                                          (not (and npc-form (solv-tree-has (lambda (x) (equal x npc-form)) tgt)))
-                                          (multiple-value-bind (ev ok)
-                                              (solv-try-eval tgt (list (cons (list :reg (first rfs)) #x12345670)))
-                                            (and ok (= (solv-wrap wb ev) #x12345670))))
-                                     (let ((rf (first rfs)))
+                                    ((and (eq c t)
+                                          (= (length (remove-if (lambda (rf) (assoc rf fx :test #'core::reloc-same-name-p)) rfs)) 1)
+                                          (let ((src-rf (first (remove-if (lambda (rf) (assoc rf fx :test #'core::reloc-same-name-p)) rfs))))
+                                            (and (solv-tree-has (lambda (x) (equal x (list :reg src-rf))) tgt)
+                                                 (not (and pc-form (solv-tree-has (lambda (x) (equal x pc-form)) tgt)))
+                                                 (not (and npc-form (solv-tree-has (lambda (x) (equal x npc-form)) tgt)))
+                                                 (multiple-value-bind (ev ok)
+                                                     (solv-try-eval tgt (list (cons (list :reg src-rf) #x12345670)))
+                                                   (and ok (= (solv-wrap wb ev) #x12345670))))))
+                                     (let ((rf (first (remove-if (lambda (rf) (assoc rf fx :test #'core::reloc-same-name-p)) rfs))))
                                        (if links-p
                                            (unless ind-call (setq ind-call (list insn fx rf delay-p)))
                                            (unless jump-reg (setq jump-reg (list insn fx rf delay-p))))))
@@ -1491,12 +1690,15 @@
               (when (and ok v)
                 (setq uncond-jump (list insn (append (list (cons r1 zreg) (cons r2 zreg)) fx) delay-p pcrel))
                 (return))))))
-      ;; Match conditional branches (:eq :ne :geu) and :z
-      (let ((br-eq nil) (br-ne nil) (br-geu nil) (br-z-eq nil)
+      ;; Match conditional branches (:eq :ne :geu :ltu) and :z
+      (let ((br-eq nil) (br-ne nil) (br-geu nil) (br-ltu nil) (br-z-eq nil)
             (used-brs nil))
         (flet ((note-br (insn pcrel role)
-                 (pushnew (list insn pcrel role) used-brs
-                          :test (lambda (x y) (eq (first x) (first y)))))
+                 (when (getf pcrel :field)
+                   (pushnew (list insn pcrel role) used-brs
+                            :test (lambda (x y) (eq (first x) (first y))))))
+               (pcrel-zero-bds (pcrel)
+                 (when (getf pcrel :field) (list (cons (getf pcrel :field) 0))))
                (match-pred (pred expr r1 r2)
                  (every (lambda (pair)
                           (let* ((av (solv-wrap wb (first pair)))
@@ -1504,23 +1706,36 @@
                                  (want (ecase pred
                                          (:eq (= av bv))
                                          (:ne (/= av bv))
-                                         (:geu (>= av bv)))))
+                                         (:geu (>= av bv))
+                                         (:ltu (< av bv)))))
                             (multiple-value-bind (got ok)
                                 (solv-try-eval expr (list (cons (list :reg r1) av) (cons (list :reg r2) bv)))
                               (and ok (eq (not (null got)) want)))))
-                        *solv-pairs-32*)))
+                        (if (= wb 64)
+                            (append *solv-pairs-32*
+                                    '((#x8000000000000001 #x7FFFFFFFFFFFFFFF)
+                                      (#x7FFFFFFFFFFFFFFF #x8000000000000001)
+                                      (#xFFFFFFFFFFFFFFFF 0)))
+                            *solv-pairs-32*))))
           ;; 1. Direct register compare-and-branch (MIPS, RV64)
           (dolist (db direct-brs)
             (destructuring-bind (insn fx r1 r2 c pcrel delay-p) db
-              (dolist (pred '(:eq :ne :geu))
-                (when (and (null (ecase pred (:eq br-eq) (:ne br-ne) (:geu br-geu)))
-                           (match-pred pred c r1 r2))
-                  (let ((steps `(,(solv-pack-step (insn-name insn) fx
-                                                  (list (cons r1 'a) (cons r2 'b) (cons (getf pcrel :field) 0)))
-                                 (:mark mark)
-                                 ,@(when delay-p '((:delay))))))
-                    (ecase pred (:eq (setq br-eq steps)) (:ne (setq br-ne steps)) (:geu (setq br-geu steps)))
-                    (note-br insn pcrel :cond-branch))))))
+              (dolist (pred '(:eq :ne :geu :ltu))
+                (when (null (ecase pred (:eq br-eq) (:ne br-ne) (:geu br-geu) (:ltu br-ltu)))
+                  (dolist (swap '(nil t))
+                    (let ((pa (if swap r2 r1)) (pb (if swap r1 r2)))
+                      (when (match-pred pred c pa pb)
+                        (let ((steps `(,(solv-pack-step (insn-name insn) fx
+                                                        (append (list (cons pa 'a) (cons pb 'b)) (pcrel-zero-bds pcrel)))
+                                       (:mark mark)
+                                       ,@(when delay-p '((:delay))))))
+                          (ecase pred
+                            (:eq (setq br-eq steps))
+                            (:ne (setq br-ne steps))
+                            (:geu (setq br-geu steps))
+                            (:ltu (setq br-ltu steps)))
+                          (note-br insn pcrel :cond-branch)
+                          (return)))))))))
           ;; 2. Flag-based compare + conditional branch (PPC32, A32, SH-4)
           (unless (and br-eq br-ne br-geu)
             (dolist (cm cmp-insns)
@@ -1577,10 +1792,12 @@
                    (destructuring-bind (ni nfx nr1 nr2 nc np nd) ne-db
                      (declare (ignore nc))
                      (setq br-z-eq `((if (= nz 1)
-                                         ,(solv-pack-step (insn-name ni) nfx (list (cons nr1 'r) (cons nr2 zreg)
-                                                                                   (cons (getf np :field) 0)))
-                                         ,(solv-pack-step (insn-name ei) efx (list (cons er1 'r) (cons er2 zreg)
-                                                                                   (cons (getf ep :field) 0))))
+                                         ,(solv-pack-step (insn-name ni) nfx
+                                                          (append (list (cons nr1 'r) (cons nr2 zreg))
+                                                                  (pcrel-zero-bds np)))
+                                         ,(solv-pack-step (insn-name ei) efx
+                                                          (append (list (cons er1 'r) (cons er2 zreg))
+                                                                  (pcrel-zero-bds ep))))
                                      (:mark mark)
                                      ,@(when (or ed nd) '((:delay))))))))))
             (t
@@ -1650,7 +1867,7 @@
                                        ,@(when (fourth z-eq) '((:delay)))))
                        (return-from found-z))))))))
         ;; Build auto-derived relocation patcher :entries (grouping branches with same field/shift/pc-delta)
-        (when uncond-jump
+        (when (and uncond-jump (getf (fourth uncond-jump) :field))
           (pushnew (list (first uncond-jump) (fourth uncond-jump) :jump) used-brs
                    :test (lambda (x y) (eq (first x) (first y)))))
         (let ((reloc-entries nil))
@@ -1697,16 +1914,36 @@
                      (destructuring-bind (ji jfx jdelay jp) uncond-jump
                        (let* ((delta (getf jp :pc-delta))
                               (d-expr (if (= delta 0) 'd `(wrap 64 (- d ,delta)))))
-                         `(,(solv-pack-step (insn-name ji) jfx
-                                            (list (cons (getf jp :field)
-                                                        `(ldb (byte ,(getf jp :width) ,(getf jp :shift)) ,d-expr))))
+                         `(,(if (getf jp :reloc)
+                                `(:reloc-word ,(getf jp :reloc) ,(solv-pack-step (insn-name ji) jfx nil) ,d-expr)
+                                (solv-pack-step (insn-name ji) jfx
+                                                (list (cons (getf jp :field)
+                                                            `(ldb (byte ,(getf jp :width) ,(getf jp :shift)) ,d-expr)))))
                            (:mark mark)
                            ,@(when jdelay '((:delay))))))))
+                 (call-reg-steps
+                   (when ind-call
+                     (destructuring-bind (ci cfx crf cdelay) ind-call
+                       `(,(solv-pack-step (insn-name ci) cfx (list (cons crf 'r)))
+                         ,@(when cdelay '((:delay)))))))
+                 (pc-hi20 (getf imm-info :pc-hi20))
+                 (has-far-pair (and pc-hi20
+                                    (let ((row (core::abi-relocs-row a nil)))
+                                      (and row (find :far-hi (getf row :entries) :key (lambda (e) (getf e :role)))
+                                           (find :far-lo (getf row :entries) :key (lambda (e) (getf e :role)))))))
                  (call-reloc (core:abi-reloc-elf a :call-reloc))
                  (addr-reloc (core:abi-reloc-elf a :addr-reloc))
                  (rel-p (eq (core:abi-reloc-elf a :rel-kind) :rel))
                  (call-steps
                    (cond
+                     ((and has-far-pair ind-call (stringp lk))
+                      (let ((lk-num (abi-reg-number a lk)))
+                        (destructuring-bind (pinsn prf pdf) pc-hi20
+                          (destructuring-bind (ci cfx crf cdelay) ind-call
+                            `(,(solv-pack-step pinsn nil (list (cons prf lk-num) (cons pdf 0)))
+                              (:note addr kind)
+                              ,(solv-pack-step (insn-name ci) cfx (list (cons crf lk-num)))
+                              ,@(when cdelay '((:delay))))))))
                      ((and direct-call (not (eql call-reloc addr-reloc))
                            (>= (getf (fourth direct-call) :reach) (ash 1 20)))
                       (destructuring-bind (ci cfx cdelay cp) direct-call
@@ -1726,27 +1963,33 @@
                           ,@(when cdelay '((:delay))))))
                      (t nil)))
                  (jump-aot-steps
-                   (when need-long-jump
-                     (cond
-                       ((and (getf imm-info :lit-pool) jreg-steps)
-                        ;; Direct literal-pool indirect jump (no skip needed: never falls through!)
-                        (let ((lp (getf imm-info :lit-pool)))
-                          `((let ((aligned (= (logand *rec-pos* 2) 0)))
-                              ,(solv-pack-step (getf lp :load-insn) nil
-                                               (list (cons (getf lp :reg-field) '+isa-ip0+)
-                                                     (cons (getf lp :disp-field) 1)))
-                              ,@(subst '+isa-ip0+ 'r jreg-steps)
-                              (when aligned (:delay))
-                              (let ((lpos *rec-pos*))
-                                (declare (type u32 lpos))
-                                (:ext32 0)
-                                (:note pc kind lpos))))))
-                       ((and (getf imm-info :addr-aot) jreg-steps)
-                        (append (subst '+isa-ip0+ 'r
-                                       (subst '(:note pc kind p) '(:note sym 4 p)
-                                              (getf imm-info :addr-aot) :test #'equal))
-                                (subst '+isa-ip0+ 'r jreg-steps)))
-                       (t nil))))
+                   (cond
+                     ((and has-far-pair jreg-steps)
+                      (destructuring-bind (pinsn prf pdf) pc-hi20
+                        `(,(solv-pack-step pinsn nil (list (cons prf '+isa-ip0+) (cons pdf 0)))
+                          (:note pc kind)
+                          ,@(subst '+isa-ip0+ 'r jreg-steps)
+                          (:note pc kind))))
+                     ((not need-long-jump) nil)
+                     ((and (getf imm-info :lit-pool) jreg-steps)
+                      ;; Direct literal-pool indirect jump (no skip needed: never falls through!)
+                      (let ((lp (getf imm-info :lit-pool)))
+                        `((let ((aligned (= (logand *rec-pos* 2) 0)))
+                            ,(solv-pack-step (getf lp :load-insn) nil
+                                             (list (cons (getf lp :reg-field) '+isa-ip0+)
+                                                   (cons (getf lp :disp-field) 1)))
+                            ,@(subst '+isa-ip0+ 'r jreg-steps)
+                            (when aligned (:delay))
+                            (let ((lpos *rec-pos*))
+                              (declare (type u32 lpos))
+                              (:ext32 0)
+                              (:note pc kind lpos))))))
+                     ((and (getf imm-info :addr-aot) jreg-steps)
+                      (append (subst '+isa-ip0+ 'r
+                                     (subst '(:note pc kind p) '(:note sym 4 p)
+                                            (getf imm-info :addr-aot) :test #'equal))
+                              (subst '+isa-ip0+ 'r jreg-steps)))
+                     (t nil)))
                  (lit-pool-full
                    (when (and (getf imm-info :lit-pool) uncond-jump)
                      (append (getf imm-info :lit-pool)
@@ -1776,8 +2019,9 @@
               (let ((ib (floor (isa-word-bits (find-isa isa)) 8)))
                 (list :entries entries
                       :jump-reloc need-long-jump
-                      :jump-len (cond (need-long-jump (if (getf imm-info :lit-pool) 0
-                                                          (count-steps-bytes jump-aot-steps ib)))
+                      :jump-len (cond ((or need-long-jump has-far-pair)
+                                       (if (getf imm-info :lit-pool) 0
+                                           (count-steps-bytes jump-aot-steps ib)))
                                       (uncond-jump (if (third uncond-jump) (* 2 ib) ib))
                                       (t 4))
                       :jump jump-steps
@@ -1785,9 +2029,11 @@
                       :jump-reg jreg-steps
                       :ret ret-steps
                       :call-aot call-steps
+                      :call-reg call-reg-steps
                       :branch-eq br-eq
                       :branch-ne br-ne
                       :branch-geu br-geu
+                      :branch-ltu br-ltu
                       :branch-z br-z-eq
                       :lit-pool lit-pool-full
                       :save-link (when read-link
@@ -1812,6 +2058,8 @@
                (sub-s (solv-find-binop #'- nil wb))
                (and-s (solv-find-binop #'logand t wb))
                (or-s  (solv-find-binop #'logior t wb))
+               (xor-s (solv-find-binop #'logxor t wb))
+               (mul-s (solv-find-binop #'* t wb))
                (mov-s (solv-find-mov wb add-s or-s))
                (shli-s (solv-find-shift :shli wb))
                (shri-s (solv-find-shift :shri wb))
@@ -1827,14 +2075,87 @@
                       (append (list :ip0 (abi-reg-number a (first ips))
                                     :ip1 (abi-reg-number a (second ips))
                                     :ip2 (abi-reg-number a (third ips))
-                                    :add add-s :sub sub-s :and and-s :or or-s :mov mov-s
+                                    :add add-s :sub sub-s :and and-s :or or-s :xor xor-s :mul mul-s :mov mov-s
                                     :shli shli-s :shri shri-s :srai srai-s
                                     :add-sp add-sp-s
                                     :imm (getf imm-info :imm)
+                                    :imm32 (getf imm-info :imm32)
+                                    :imm64-fixed (getf imm-info :imm64-fixed)
                                     :addr-aot (getf imm-info :addr-aot))
                               mem-info
                               ctrl-info)))))
       (cdr *isa-solved*)))
 
   (defun isa-solved (key) (getf (isa-solved-all) key))
+
+  ;;; ---- shared compile-time template compiler for derived host emitters ----------------------------
+
+  (defun solv-subst-ips (form ip0 ip1 ip2)
+    (cond ((eq form '+isa-ip0+) ip0)
+          ((eq form '+isa-ip1+) ip1)
+          ((eq form '+isa-ip2+) ip2)
+          ((consp form) (cons (solv-subst-ips (car form) ip0 ip1 ip2)
+                              (solv-subst-ips (cdr form) ip0 ip1 ip2)))
+          (t form)))
+
+  (defun solv-compile-step (step &key emit-fn word-macro mov-fn imm-fn imm32-fn
+                                      add-fn sub-fn and-fn or-fn shli-fn mem-fn)
+    "compile one declarative emitsolv step into static-subset Lisp code for any fixed-width host emitter"
+    (labels ((rec-c (st)
+               (cond
+                 ((null st) nil)
+                 ((not (consp st)) st)
+                 ((member (car st) '(progn if when unless let let* cond case setq dotimes))
+                  (case (car st)
+                    ((progn when unless)
+                     `(,(car st) ,@(when (member (car st) '(when unless)) (list (second st)))
+                       ,@(mapcar #'rec-c (if (eq (car st) 'progn) (cdr st) (cddr st)))))
+                    (if `(if ,(second st) ,(rec-c (third st)) ,(rec-c (fourth st))))
+                    ((let let*) `(,(car st) ,(second st)
+                                  ,@(loop for f in (cddr st)
+                                          collect (if (and (consp f) (eq (car f) 'declare)) f (rec-c f)))))
+                    (cond `(cond ,@(loop for cl in (cdr st) collect (cons (car cl) (mapcar #'rec-c (cdr cl))))))
+                    (case `(case ,(second st)
+                             ,@(loop for cl in (cddr st) collect (cons (car cl) (mapcar #'rec-c (cdr cl))))))
+                    (dotimes `(dotimes ,(second st) ,@(mapcar #'rec-c (cddr st))))
+                    (t st)))
+                 ((eq (car st) :word) `(,emit-fn ,(second st)))
+                 ((eq (car st) :reloc-word)
+                  (let* ((rname (second st))
+                         (base-step (third st))
+                         (d-expr (fourth st))
+                         (base-word `(,word-macro ,(car base-step) ,@(cdr base-step))))
+                    `(,emit-fn ,(core:reloc-pack-word-form (host-abi) rname (rec-host-isa-sym) base-word d-expr))))
+                 ((eq (car st) :mark) `(setq ,(second st) *rec-pos*))
+                 ((eq (car st) :note)
+                  (if (fourth st)
+                      `(rec-aot-note-at ,(fourth st) ,(second st) ,(third st))
+                      `(rec-aot-note ,(second st) ,(third st))))
+                 ((eq (car st) :mov) `(,mov-fn ,(second st) ,(third st)))
+                 ((eq (car st) :imm) `(,imm-fn ,(second st) ,(third st)))
+                 ((eq (car st) :imm32) `(,imm32-fn ,(second st) ,(third st)))
+                 ((eq (car st) :add) `(,add-fn ,(second st) ,(third st) ,(fourth st)))
+                 ((eq (car st) :sub) `(,sub-fn ,(second st) ,(third st) ,(fourth st)))
+                 ((eq (car st) :and) `(,and-fn ,(second st) ,(third st) ,(fourth st)))
+                 ((eq (car st) :or)  `(,or-fn  ,(second st) ,(third st) ,(fourth st)))
+                 ((eq (car st) :shli) `(,shli-fn ,(second st) ,(third st) ,(fourth st)))
+                 ((eq (car st) :load-mem) `(,mem-fn ,(second st) 1 ,(third st) ,(fourth st) ,(fifth st)))
+                 ((eq (car st) :store-mem) `(,mem-fn ,(second st) 0 ,(third st) ,(fourth st) ,(fifth st)))
+                 ((and (symbolp (car st)) (not (keywordp (car st))))
+                  `(,emit-fn (,word-macro ,(car st) ,@(cdr st))))
+                 (t (error "emitsolv: unknown template step ~S" st)))))
+      (rec-c step)))
+
+  (defun solv-expand-template (key &rest opts &key ip0 ip1 ip2 &allow-other-keys)
+    "expand solved DEFINSN template KEY into a PROGN using OPTS (:emit-fn :word-macro :ip0 :ip1 :ip2 ...)"
+    (let ((tpl (isa-solved key)))
+      (unless tpl
+        (error "emitsolv: failed to derive ~S for host ~S (ABI ~S)" key (rec-host-key) (host-abi)))
+      (let* ((clean-opts (loop for (k v) on opts by #'cddr
+                               unless (member k '(:ip0 :ip1 :ip2))
+                                 append (list k v)))
+             (sub (if (or ip0 ip1 ip2)
+                      (solv-subst-ips tpl (or ip0 '+isa-ip0+) (or ip1 '+isa-ip1+) (or ip2 '+isa-ip2+))
+                      tpl)))
+        `(progn ,@(mapcar (lambda (st) (apply #'solv-compile-step st clean-opts)) sub)))))
 )
