@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # pvr2: how the PowerVR2 (CLX2) draws a triangle
 
 The Dreamcast's graphics chip, from the moment when it has a whole triangle to the frame buffer in video memory. The tile
@@ -24,7 +25,6 @@ that text, and the tests compare the two). What it leaves out of the chip:
 - fog, in all its modes;
 - filters: a texel is always the nearest one;
 - the second accumulation buffer (the TSP word's source and destination select);
-- the frame buffer's packing: 0, 1 and 2 are all written as RGB 565, and 3 to 7 all as 32 bits;
 - an ISP word of 0 stands for "greater or equal" with depth writes on.
 
 Sources: [KOS-PVR] for the parameter words and the registers, [MAME-PVR2] for the twiddled order, the palette's banks and

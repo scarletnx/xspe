@@ -50,9 +50,13 @@
   (let ((n (place))) (set-reg data (logand (ash (word (ash n -1)) (- (* 16 (logand n 1)))) #xFFFF))))
 
 (definsn scan thirds "0000 0010" (:doc "three bytes a pixel, the lowest first: four pixels lie in three words")
-  (let* ((k (logand (reg x) 3)) (n (+ (* (reg y) (reg stride)) (ash (* 3 (reg x)) -2))) (low (word n)) (high (word (+ n 1))))
-    (declare (type u32 low high))
-    (set-reg data (case k (0 low) (1 (logior (ash low -24) (ash (logand high #xFFFF) 8))) (2 (logior (ash low -16) (ash (logand high 255) 16))) (t (ash low -8))))))
+  (let* ((k (logand (reg x) 3)) (n (+ (* (reg y) (reg stride)) (ash (* 3 (reg x)) -2))) (low (word n)))
+    (declare (type u32 k n low))
+    (set-reg data (case k
+                    (0 low)
+                    (1 (logior (ash low -24) (ash (logand (word (+ n 1)) #xFFFF) 8)))
+                    (2 (logior (ash low -16) (ash (logand (word (+ n 1)) 255) 16)))
+                    (t (ash low -8))))))
 
 (definsn scan blank "0001 0000" (:doc "the border's colour, whatever the memory holds") (set-reg rgb (reg border)))
 (definsn scan xrgb8888 "0001 0001" (:doc "8 bits a colour, blue the lowest; the upper 8 say nothing") (set-reg rgb (logand (reg data) #xFFFFFF)))

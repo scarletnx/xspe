@@ -67,7 +67,7 @@
   (u :width 32 :doc "its texture coordinates, floats") (v :width 32) (tu :width 10 :storage 32 :doc "its texel's column and row") (tv :width 10 :storage 32)
   (index :width 21 :storage 32 :doc "the texel's number in its level, or with VQ its cell's") (spot :width 22 :storage 32 :doc "its halfword of video memory")
   (raw :width 32 :doc "the texel as it is stored, or its entry of the palette") (te :count 4 :width 8 :storage 32 :doc "the texel, R G B A")
-  (place :width 22 :storage 32 :doc "the pixel's halfword in the frame buffer") (d :count 3 :width 8 :storage 32 :doc "the colour there, R G B"))
+  (place :width 23 :storage 32 :doc "the pixel's byte offset in 32-bit video memory") (d :count 3 :width 8 :storage 32 :doc "the colour there, R G B"))
 
 ;;; at three rates: a stage's number (8 bits) above the 32 bits of the register or the parameter word that rules it
 (defisa pv-setup :width 40 :state pv :doc "a triangle's set-up, once for it")

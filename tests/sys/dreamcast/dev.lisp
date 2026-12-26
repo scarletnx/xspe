@@ -510,14 +510,60 @@
 (check "ta opb_mode=0 grew up" *ta-next-opb* #x00100020)
 (check "ta opb_mode=0 no limit err" (logand *sb-isterr* +ist-err-opb-limit+) 0)
 
-;; 26. PVR2 RGB888 3-byte writes (no 4th-byte clobber) & 16-bit FB unpack
+;; 26. PVR2 FB_W_CTRL pack modes (0=0555, 2=4444, 3=1555, 4=RGB888 3-byte preserving 4th byte) end-to-end via pvr-render-scene
 (let ((off #x00300000))
+  (setq *screen-w* 4 *screen-h* 4)
+  (setf (pvr-reg #x60) off (pvr-reg #x64) 0 (pvr-reg #x4C) 0 (pvr-reg #x8C) 0 (pvr-reg #x40) #x123456)
+  (setq *ta-tri-count* 1)
+  (setf (aref *ta-tri-list* 0) 0 (aref *ta-tri-tex* 0) 0 (aref *ta-tri-off* 0) 0
+        (aref *ta-tri-isp* 0) #xE0000000 (aref *ta-tri-tsp* 0) #x20000000 (aref *ta-tri-tcw* 0) 0
+        (aref *ta-tri-x* 0) 0.0 (aref *ta-tri-y* 0) 0.0 (aref *ta-tri-z* 0) 1.0 (aref *ta-tri-c* 0) #xFF123456
+        (aref *ta-tri-x* 1) 1.0 (aref *ta-tri-y* 1) 0.0 (aref *ta-tri-z* 1) 1.0 (aref *ta-tri-c* 1) #xFF123456
+        (aref *ta-tri-x* 2) 0.0 (aref *ta-tri-y* 2) 1.0 (aref *ta-tri-z* 2) 1.0 (aref *ta-tri-c* 2) #xFF123456)
+  ;; Mode 4 (RGB888, 3 bpp): 1x1 clear at (0,0) preserves byte 3 (#x5A)
+  (setq *screen-w* 1 *screen-h* 1)
   (mem-write 8 (+ +vram+ (vram-off-32 (+ off 3))) #x5A)
-  (pvr-write-fb24 off #x123456)
-  (check "pvr fb24 readback" (pvr-read-fb24 off) #x123456)
+  (setf (pvr-reg #x48) 4)
+  (pvr-render-scene)
+  (check "pvr fb24 b0" (mem-read 8 (+ +vram+ (vram-off-32 off))) #x56)
+  (check "pvr fb24 b1" (mem-read 8 (+ +vram+ (vram-off-32 (+ off 1)))) #x34)
+  (check "pvr fb24 b2" (mem-read 8 (+ +vram+ (vram-off-32 (+ off 2)))) #x12)
   (check "pvr fb24 preserves byte 3" (mem-read 8 (+ +vram+ (vram-off-32 (+ off 3)))) #x5A)
-  (check "pvr unpack 0555" (pvr-unpack-fb16 (wrap 16 (pvr-pack-fb16 #xF80000 0)) 0) #xFF0000)
-  (check "pvr unpack 4444" (pvr-unpack-fb16 (wrap 16 (pvr-pack-fb16 #x00FF00 2)) 2) #x00FF00))
+  ;; Mode 0 (0555): #xF80000 -> #x7C00
+  (setf (pvr-reg #x40) #xF80000 (pvr-reg #x48) 0
+        (aref *ta-tri-c* 0) #xFFF80000 (aref *ta-tri-c* 1) #xFFF80000 (aref *ta-tri-c* 2) #xFFF80000)
+  (setq *ta-tri-count* 1)
+  (pvr-render-scene)
+  (check "pvr fb 0555" (mem-read 16 (+ +vram+ (vram-off-32 off)) :le) #x7C00)
+  ;; Mode 2 (4444): #x00FF00 -> #xF0F0
+  (setf (pvr-reg #x40) #x00FF00 (pvr-reg #x48) 2
+        (aref *ta-tri-c* 0) #xFF00FF00 (aref *ta-tri-c* 1) #xFF00FF00 (aref *ta-tri-c* 2) #xFF00FF00)
+  (setq *ta-tri-count* 1)
+  (pvr-render-scene)
+  (check "pvr fb 4444" (mem-read 16 (+ +vram+ (vram-off-32 off)) :le) #xF0F0)
+  ;; Mode 3 (1555): #x0000F8 -> #x801F
+  (setf (pvr-reg #x40) #x0000F8 (pvr-reg #x48) 3
+        (aref *ta-tri-c* 0) #xFF0000F8 (aref *ta-tri-c* 1) #xFF0000F8 (aref *ta-tri-c* 2) #xFF0000F8)
+  (setq *ta-tri-count* 1)
+  (pvr-render-scene)
+  (check "pvr fb 1555" (mem-read 16 (+ +vram+ (vram-off-32 off)) :le) #x801F))
+
+;; 26b. Interlaced FB_R_SOF2 scanout on odd field
+(let ((sof1 #x00310000) (sof2 #x00320000))
+  (mem-write 32 (+ +vram+ (vram-off-32 sof1)) #x00FF0000 :le)
+  (mem-write 32 (+ +vram+ (vram-off-32 sof2)) #x0000FF00 :le)
+  (setf (pvr-reg #x44) #x0000000D        ; FB_R_CTRL: enable + 32-bit XRGB8888
+        (pvr-reg #x50) sof1
+        (pvr-reg #x54) sof2
+        (pvr-reg #x5C) #x00100000        ; 1x1 picture, modulus 1
+        (pvr-reg #xD0) #x00000010)       ; SPG_CONTROL: interlaced bit 4
+  (setq *pvr-field* 0)
+  (pvr-scanout)
+  (check "scanout field 0 uses SOF1" (screen-pixel 0 0) #xFF0000)
+  (setq *pvr-field* 1)
+  (pvr-scanout)
+  (check "scanout field 1 uses SOF2" (screen-pixel 0 0) #x00FF00)
+  (setq *pvr-field* 0))
 
 ;; 27. GD-ROM IDENTIFY PACKET (0xA1) word 0 little-endian = 0x8580
 (dc-write32 #xA05F709C #xA1)

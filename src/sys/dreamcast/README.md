@@ -11,7 +11,7 @@ controller polling via `lib:hid`, GD-ROM ATA/SPI & G1 DMA, and `1ST_READ.BIN` / 
 
 | File | Role |
 |---|---|
-| `machine.cmake` | Selects `sh` (`sh4`) + `a32` (`arm7di`) + `pvr2` + `scanout`, `XSPE_SH_BUS`, `XSPE_A32_BUS`, `vk`/`sw`, and entry |
+| `machine.cmake` | Selects `sh` (`sh4`) + `a32` (`arm7di`) + `pvr2` + `scanout`, `XSPE_SH_BUS`, `XSPE_A32_BUS`, `vk`/`dx12`/`mtl`/`sw`, and entry |
 | `files.cmake` | Load order for the machine's hardware description |
 | `package.lisp` | `:sys.dreamcast` package and exports |
 | `model/` | Hardware revision models (`va0`, `va1` default, `va2`, `naomi`) via `defmodel :role :machine` |
@@ -25,7 +25,7 @@ controller polling via `lib:hid`, GD-ROM ATA/SPI & G1 DMA, and `1ST_READ.BIN` / 
 | `flash.lisp` | Macronix MX29LV001T 128 KiB Flash ROM (`00200000h`) JEDEC read/program/erase/autoselect state machine |
 | `bus.lisp` | SH-4 29-bit physical + P4 memory map (64-bit/32-bit VRAM mirrors) and AICA ARM7DI memory bus |
 | `loader.lisp` | Little-endian SH-4 ELF32, `1ST_READ.BIN`, Boot ROM, Flash, and GD-ROM disc image loaders |
-| `present.lisp`, `show.lisp` | Frame hashing, and presenter show hook |
+| `present.lisp`, `pvrpres.lisp`, `show.lisp` | Frame hashing, Vulkan GPU presentation/texture decode (`pvrpres.lisp`), and presenter show hook |
 | `loop.lisp`, `main.lisp` | Reset, LLE cold reset (`A0000000h`) / HLE syscall stub boot, run loop, and CLI options |
 
 <!-- modes -->
