@@ -54,7 +54,7 @@ set(XSPE_MACHINE_AREAS sys/ctr/kernel)
 set(XSPE_MACHINE_HLE_AREAS sys/ctr/kernel)
 # the binary only: the entry
 # the display transfer's pixels in lines, by the loops that the kit's build writes
-set(XSPE_MACHINE_LOOPS ctrxfer:xfer-at-loops:src/isa/ctrxfer/loops.lisp ctrxfer:xfer-loops:src/isa/ctrxfer/loops.lisp)
+set(XSPE_MACHINE_LOOPS ctrxfer:xfer-at-loops:src/isa/ctrxfer/loops.lisp:pica ctrxfer:xfer-loops:src/isa/ctrxfer/loops.lisp:pica)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/gpuline.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI aapcs32)

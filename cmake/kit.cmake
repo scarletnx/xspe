@@ -350,10 +350,19 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         list(GET p 1 name)
         list(GET p 2 file)
         string(TOUPPER ${isa} ISA)
+        set(kit_loop_deps)
+        list(LENGTH p _plen)
+        if(_plen GREATER 3)
+            list(SUBLIST p 3 -1 _extra_isas)
+            foreach(_ei ${_extra_isas})
+                string(TOUPPER ${_ei} _EI)
+                list(APPEND kit_loop_deps ${XSPE_${_EI}})
+            endforeach()
+        endif()
         set(kit_loops ${XSPE_GEN_DIR}/${name}.lisp)
         xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_loops}"
             FORM "(dump-pixel-loops 'isa.${isa}::${name})"
-            LOAD ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
+            LOAD ${kit_loop_deps} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
                  ${PROJECT_SOURCE_DIR}/cmake/pixelloops.lisp ${PROJECT_SOURCE_DIR}/${file})
         list(APPEND kit_lisp ${kit_loops})
     endforeach()

@@ -112,6 +112,8 @@
       (say 0 "FAIL: inline run failed th=" (udec th-inline) " h=" (hex h-inline 16))
       (return-from main 1))
     ;; 2. Default-ON check on 4-core non-deterministic host: *ctr-gx-apart* defaults to 1 -> starts real OS worker thread
+    ;;    (reset inline work-ns sample from step 1 first)
+    (ctr-gx-stream-reset)
     (sched:sched-conc-reset)
     (setf (core:ccrt-nclusters sched:*sched-conc-table*) 1
           (core:ccrt-total-cores sched:*sched-conc-table*) 4)
