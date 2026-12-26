@@ -10,7 +10,7 @@
                    *a1-base* *a1-flags* *a1-pixel* *a1-step*
                    *a2-base* *a2-flags* *a2-pixel* *a2-step*
                    *b-cmd* *b-count* *b-patd-hi* *b-patd-lo*)
-         (type (simple-array (unsigned-byte 16) (256)) *clut*)
+         (type op *op*)
          (type (simple-array (unsigned-byte 8) (4096)) *gpu-sram*))
 
 (defparameter *pit-cnt* 0)
@@ -34,7 +34,8 @@
 (defparameter *b-count* 0)
 (defparameter *b-patd-hi* 0)
 (defparameter *b-patd-lo* 0)
-(defparameter *clut* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+;; the object processor (src/isa/jagtom): this machine walks the list and counts a bitmap's pixels, the instructions do the rest
+(defvar *op* (make-op))
 (defparameter *gpu-sram* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 
 ;;; The registers and the CLUT, 16 bits each. $3000-$3FFF is the GPU's SRAM and no register (the bus map below).
@@ -61,7 +62,7 @@
   :write ((setq *int1-pend* (logand *int1-pend* (logxor #xFFFF (ldb (byte 5 8) v))))
           (tom-update-irq)))
 (defdevreg tom int2    #x00E2 :access :wo :keep 0 :write ((tom-update-irq))) ; interrupt resume acknowledge
-(defdevreg tom clut    (#x0400 :count 256 :stride 2) :place (aref *clut* i))
+(defdevreg tom clut    (#x0400 :count 256 :stride 2) :place (aref (op-clut *op*) i))
 ;; GPU control registers ($F02100-$F0211F); G_CTRL's bit 0 is GO, which nothing runs yet
 (defdevreg tom gpu-flags-high #x2100 :place (ldb (byte 16 16) *gpu-flags*))
 (defdevreg tom gpu-flags-low  #x2102 :place (ldb (byte 16 0) *gpu-flags*))
@@ -111,7 +112,8 @@
         *a1-base* 0 *a1-flags* 0 *a1-pixel* 0 *a1-step* 0
         *a2-base* 0 *a2-flags* 0 *a2-pixel* 0 *a2-step* 0
         *b-cmd* 0 *b-count* 0 *b-patd-hi* 0 *b-patd-lo* 0)
-  (dotimes (i 256) (setf (aref *clut* i) 0))
+  (let ((clut (op-clut *op*)))
+    (dotimes (i 256) (setf (aref clut i) 0)))
   (dotimes (i 4096) (setf (aref *gpu-sram* i) 0))
   nil)
 
@@ -169,10 +171,6 @@
   (declare (type u32 addr) (type u8 v))
   (mem-write 8 (+ +dram-base+ (logand addr #x1FFFFF)) v)
   nil)
-
-;; the object processor (src/isa/jagtom): this machine walks the list and counts a bitmap's pixels, the instructions do the rest
-(declaim (type op *op*))
-(defvar *op* (make-op :clut *clut*))
 
 (defun tom-draw-bitmap (s at)
   "the line of the bitmap whose first phrase at AT was just read; then that phrase is written back"
