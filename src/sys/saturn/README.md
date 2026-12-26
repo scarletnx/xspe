@@ -27,11 +27,14 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 - **SCSP & M68EC000 (`scsp.lisp`):** Declarative YMF292-F SCSP register map (`05B00000h..05B00FFFh`
   on SH-2, mirrored at `100000h..1FFFFFh` on M68EC000), 32-slot PCM/FM/ADSR synthesis (`defvoice` /
   `defsoundchip`: 8/16-bit PCM, `SBCTL`, 17-bit noise LFSR, `OCT`/`FNS`, `LPCTL` 0–3, 10-bit ADSR EG,
-  `TL`/`DISDL`/`DIPAN`/`MVOL`, sound stack FM, and `408h` `CA`/`SGC`/`EG` monitor), CD-DA `EXTS[0..1]`
-  mixing through slots 16–17 `EFSDL`/`EFPAN` with `core:audio` 44.1 kHz stereo output, Timers A/B/C,
-  `SCILV0..2` 3-bit 68k IPL routing, `SCIEB`/`SCIPD`/`SCIRE`, `MCIEB`/`MCIPD`/`MCIRE` -> SCU bit 6
-  (`46h`), SCSP DMA (`DMEA`/`DRGA`/`DTLG`/`DEXE`), and the M68EC000 sound CPU (`isa.m68k` model
-  `m68000`) executing from 512 KiB SCSP Sound RAM (`000000h..07FFFFh`) on SMPC `SNDON`/`SNDOFF`.
+  `TL`/`DISDL`/`DIPAN`/`MVOL`, sound stack FM, and `408h` `CA`/`SGC`/`EG` monitor), 128-step VLIW DSP
+  effects processor (`COEF`, `MADRS`, `MPRO`, `TEMP`, `MEMS`, `MIXS`, `EFREG`, 16-bit float/linear
+  `RBL`/`RBP`/`MDEC_CT` Sound RAM ring buffer, slot `ISEL`/`IMXL` sends, and slots 0–15 `EFSDL`/`EFPAN`
+  returns), CD-DA `EXTS[0..1]` mixing through slots 16–17 `EFSDL`/`EFPAN` with `core:audio` 44.1 kHz
+  stereo output, Timers A/B/C, `SCILV0..2` 3-bit 68k IPL routing, `SCIEB`/`SCIPD`/`SCIRE`,
+  `MCIEB`/`MCIPD`/`MCIRE` -> SCU bit 6 (`46h`), SCSP DMA (`DMEA`/`DRGA`/`DTLG`/`DEXE`), and the
+  M68EC000 sound CPU (`isa.m68k` model `m68000`) executing from 512 KiB SCSP Sound RAM
+  (`000000h..07FFFFh`) on SMPC `SNDON`/`SNDOFF`.
 - **CD Block (`cdblock.lisp`):** Declarative YGR/SH-1 host interface (`05800000h..058FFFFFh`: `DTR`,
   `HIRQ`, `HIRQMASK`, `CR1..CR4`, `MPEGRGB`), 200-sector buffer pool with buffer-full backpressure,
   24 filters/partitions with per-sector Mode 2 XA subheader matching, TOC/session/subcode/ISO 9660
@@ -50,7 +53,6 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is not described yet
 
-- SCSP DSP microcode effects processor (`MPRO`/`COEF`/`MADRS`)
 - SCU DSP coprocessor
 - VDP1 distorted/Gouraud quads and VDP2 RBG0/scroll tilemaps (`src/isa/satvdp/README.md` has the whole list)
 
