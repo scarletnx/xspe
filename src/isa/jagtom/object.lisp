@@ -1,11 +1,11 @@
-;;;; object.lisp - the Jaguar's object processor: its list's phrases and a pixel of its bitmaps, as instructions.
+;;;; object.lisp - the Jaguar's object processor: its list's phrases and a pixel of its bitmaps, as instructions ([JAG-SRM], [VJJAG]).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The list is in DRAM, 64 bits a phrase. The low three bits are the object's type: 0 a bitmap, 1 a scaled one, 2 a GPU
 ;;;; object, 3 a branch, 4 a stop. A bitmap has a second phrase, and the object processor writes its first one back: the
 ;;;; data's address a line further, the height one less. Its pixels go into the line buffer, a word each: the low 24 bits
-;;;; what was fetched (a 16-bit pixel, or the colour table's, or the 24 bits themselves), above them +KIND-DIRECT+ where
-;;;; that is the RGB itself. What is seen of the line buffer is the screen's matter (screen.lisp).
+;;;; what was fetched (a 16-bit pixel, or the colour table's, or the 24 bits themselves), with bit 24 set where that is
+;;;; the RGB itself. What is seen of the line buffer is the screen's matter (screen.lisp).
 ;;;;
 ;;;; A scaled bitmap is drawn at its size (no third phrase is read).
 
@@ -108,13 +108,13 @@
 (defmacro put-word (a v)
   "the word V at the address A, its high byte first"
   `(let* ((word ,v))
-     (set-reg dram ,a (ash word -24)) (set-reg dram (+ ,a 1) (logand (ash word -16) 255))
+     (set-reg dram ,a (logand (ash word -24) 255)) (set-reg dram (+ ,a 1) (logand (ash word -16) 255))
      (set-reg dram (+ ,a 2) (logand (ash word -8) 255)) (set-reg dram (+ ,a 3) (logand word 255))))
 
 (definsn op-retire retire "0000000000000000" (:doc "DATA a line further, HEIGHT one less, in the first phrase in memory")
   (let* ((data (logand (+ (reg data) (reg dwidth)) #x1FFFFF))
-         (height (- (reg height) 1))
-         (at (reg at)))
+         (height (logand (- (reg height) 1) #x3FF))
+         (at (logand (reg at) #x1FFFF8)))
     (put-word at (logior (wrap 32 (ash data 11)) (ash (reg link) -8)))
     (put-word (+ at 4) (logior (wrap 32 (ash (reg link) 24)) (ash height 14) (ash (reg ypos) 3) (reg kind)))))
 
@@ -128,21 +128,22 @@
 (defmacro dram-half (a) "the halfword at the even address A, its high byte first" `(logior (ash (reg dram ,a) 8) (reg dram (+ ,a 1))))
 
 (definsn opx fetch-16 "00000000 ---- 100 -" (:doc "4 pixels of 16 bits a phrase")
-  (let* ((a (logand (+ (ash (reg data) 3) (* (ash (reg i) -2) (reg stride)) (* 2 (logand (reg i) 3))) #x1FFFFF)))
+  (let* ((a (logand (+ (ash (reg data) 3) (* (ash (reg i) -2) (reg stride)) (* 2 (logand (reg i) 3))) #x1FFFFE)))
     (set-reg value (dram-half a)) (set-reg direct 0)))
 (definsn opx fetch-8 "00000000 ---- 011 -" (:doc "8 indices into the colour table a phrase")
   (let* ((a (logand (+ (ash (reg data) 3) (* (ash (reg i) -3) (reg stride)) (logand (reg i) 7)) #x1FFFFF)))
     (set-reg value (reg dram a)) (set-reg direct 0)))
 (definsn opx fetch-24 "00000000 ---- 101 -" (:doc "2 pixels of 32 bits a phrase, the low 24 the colour")
-  (let* ((a (logand (+ (ash (reg data) 3) (* (ash (reg i) -1) (reg stride)) (* 4 (logand (reg i) 1))) #x1FFFFF)))
+  (let* ((a (logand (+ (ash (reg data) 3) (* (ash (reg i) -1) (reg stride)) (* 4 (logand (reg i) 1))) #x1FFFFC)))
     (set-reg value (logior (ash (dram-half a) 16) (dram-half (+ a 2)))) (set-reg direct 1)))
 (definsn opx keep "00000001 ---- --- trans:1" (:doc "with TRANS a pixel that is all zeroes is not written")
   (set-reg keep (if (or (= trans 0) (/= (reg value) 0)) 1 0)))
 (definsn opx colour-table "00000010 ---- 011 -" (:doc "an index's colour")
   (set-reg value (reg clut (logand (reg value) 255))))
 (definsn opx put "00000011 ---- --- -" (:doc "into the line buffer")
-  (when (= (reg keep) 1)
-    (set-reg line (logand (+ (reg xpos) (reg i)) #x1FF) (logior (logand (reg value) #xFFFFFF) (ash (reg direct) 24)))))
+  (let ((p (logand (+ (reg xpos) (reg i)) #x1FF)))
+    (when (and (= (reg keep) 1) (< p 320))
+      (set-reg line p (logior (logand (reg value) #xFFFFFF) (ash (reg direct) 24))))))
 (definsn opx idle "11111111 ---- --- -" (:doc "nothing: the depth has no such stage")
   (set-reg keep (reg keep)))
 

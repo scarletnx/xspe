@@ -1,4 +1,4 @@
-;;;; package.lisp - the ISA.JAGTOM package: the object processor's phrases and its bitmaps' pixels, as instructions.
+;;;; package.lisp - the ISA.JAGTOM package: the object processor's phrases, bitmap pixels, screen scanout and blitter, as instructions.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :isa.jagtom

@@ -28,7 +28,7 @@
   * [Color Computer and MC-10 (src/isa/mc6847, src/sys/coco, src/sys/mc10)](#color-computer-and-mc-10-srcisamc6847-srcsyscoco-srcsysmc10)
   * [TMS9918A (src/isa/tms9918a, src/dev/video/tms9918)](#tms9918a-srcisatms9918a-srcdevvideotms9918)
   * [Atari 2600 (src/sys/a2600)](#atari-2600-srcsysa2600)
-  * [Atari Jaguar (src/sys/jaguar)](#atari-jaguar-srcsysjaguar)
+  * [Atari Jaguar (src/sys/jaguar, src/isa/jagtom)](#atari-jaguar-srcsysjaguar-srcisajagtom)
   * [AArch32 (src/isa/a32: the Switch's Cortex-A57, the PS Vita's Cortex-A9, the DS's ARM7TDMI and ARM946E-S, the 3DS's ARM11 MPCore)](#aarch32-srcisaa32-the-switchs-cortex-a57-the-ps-vitas-cortex-a9-the-dss-arm7tdmi-and-arm946e-s-the-3dss-arm11-mpcore)
   * [Nintendo DS (src/sys/nds)](#nintendo-ds-srcsysnds)
   * [Nintendo Game Boy Advance (src/sys/gba)](#nintendo-game-boy-advance-srcsysgba)
@@ -2981,7 +2981,7 @@ they belong to.
   sizes: 2 KiB and 4 KiB boards by their image's size, the window at $1000
   and a 2 KiB board's A11 left unconnected.
 
-### Atari Jaguar (src/sys/jaguar)
+### Atari Jaguar (src/sys/jaguar, src/isa/jagtom)
 
 - **[JAG-SRM]** Atari Corporation. *Jaguar Software Reference Manual*, Version 2.4
   (`jag_v8.pdf`, 26 February 1995): 24-bit MC68000 memory map (2 MiB DRAM
@@ -2994,11 +2994,12 @@ they belong to.
   Type 0/1, GPU Type 2, Branch Type 3, Stop Type 4, hardware `DATA`/`HEIGHT`
   updates), Blitter (`A1`/`A2`/`B_CMD`/`B_COUNT`/`B_PATD` `$F02200`), GPU SRAM
   (`$F03000`) and `G_CTRL` (`$F02114`), and Jerry (`JPIT1/2`, `J_INT`,
-  `JOYSTICK`/`JOYBUTS`, DSP SRAM `$F1B000`, `D_CTRL` `$F1A114`) (`src/sys/jaguar`).
+  `JOYSTICK`/`JOYBUTS`, DSP SRAM `$F1B000`, `D_CTRL` `$F1A114`) (`src/sys/jaguar`,
+  `src/isa/jagtom`).
 - **[VJJAG]** Virtual Jaguar (`src/{tom,jerry,blitter,objectp,dac}.cpp`, GPL-3.0):
   cross-check for Tom `OLP` 68000 word swap, CRY16 chromaticity/luminance
   conversion, `INT1` write-to-clear latch bits 12..8, and `JOYBUTS` NTSC bit 4
-  (`src/sys/jaguar/tom.lisp`, `src/sys/jaguar/jerry.lisp`).
+  (`src/sys/jaguar/tom.lisp`, `src/sys/jaguar/jerry.lisp`, `src/isa/jagtom`).
 
 ### AArch32 (src/isa/a32: the Switch's Cortex-A57, the PS Vita's Cortex-A9, the DS's ARM7TDMI and ARM946E-S, the 3DS's ARM11 MPCore)
 

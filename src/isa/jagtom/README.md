@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # jagtom
 
 The video half of the Jaguar's Tom as instructions.

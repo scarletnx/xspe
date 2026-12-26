@@ -1,4 +1,4 @@
-;;;; screen.lisp - the Jaguar's line buffer to the screen: one pixel, by VMODE.
+;;;; screen.lisp - the Jaguar's line buffer to the screen: one pixel, by VMODE ([JAG-SRM], [VJJAG]).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; An instruction's word is VMODE's bits that say what a 16-bit pixel is: MODE (bits 2 and 1) and VARMOD (bit 8). CRY16
@@ -26,7 +26,8 @@
 
 (defmacro screen-pixel-of (colour)
   "RGB of the line buffer's word at X: what it holds where it is 24 bits, else COLOUR of the halfword C"
-  `(let* ((w (reg line (logand (reg x) #x1FF)))
+  `(let* ((p (logand (reg x) #x1FF))
+          (w (if (< p 320) (reg line p) 0))
           (c (logand w #xFFFF)))
      (set-reg rgb (if (logbitp 24 w) (logand w #xFFFFFF) ,colour))))
 

@@ -154,19 +154,6 @@
   (mem-write 32 (+ +dram-base+ (logand addr #x1FFFFC)) v)
   nil)
 
-(defun dram-r16 (addr)
-  (declare (type u32 addr))
-  (mem-read 16 (+ +dram-base+ (logand addr #x1FFFFE))))
-
-(defun dram-w16 (addr v)
-  (declare (type u32 addr) (type u16 v))
-  (mem-write 16 (+ +dram-base+ (logand addr #x1FFFFE)) v)
-  nil)
-
-(defun dram-r8 (addr)
-  (declare (type u32 addr))
-  (mem-read 8 (+ +dram-base+ (logand addr #x1FFFFF))))
-
 (defun dram-w8 (addr v)
   (declare (type u32 addr) (type u8 v))
   (mem-write 8 (+ +dram-base+ (logand addr #x1FFFFF)) v)

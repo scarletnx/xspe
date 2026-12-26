@@ -1,4 +1,4 @@
-;;;; blit.lisp - the Jaguar's blitter: its registers' set-up, a pixel and a row's end, as instructions.
+;;;; blit.lisp - the Jaguar's blitter: its registers' set-up, a pixel and a row's end, as instructions ([JAG-SRM], [VJJAG]).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The command (B_CMD) says where a pixel comes from (bit 0: the source at A2, else the pattern) and what a row's end does
