@@ -1119,8 +1119,8 @@
                                     (naid (logior #x30000000 sym))
                                     (addr (opt-inl-resolve-addr naid)))
                                (declare (type (unsigned-byte 32) sym naid) (type (unsigned-byte 64) addr))
-                               (setq v (opt-pack-imm32 +o-li+ d (s64 addr)) fl +of-addr+ aid naid)
-                               (setf (lw w (+ fs k)) v (opt wflag k) +of-addr+ (opt addr-id k) naid))))))
+                               (setq v (opt-pack-imm32 +o-li+ d (s64 addr)) fl (logior +of-addr+ +of-rel+) aid naid)
+                               (setf (lw w (+ fs k)) v (opt wflag k) (logior +of-addr+ +of-rel+) (opt addr-id k) naid))))))
                        ;; Copy from known constant/FP register -> li
                        ((and (= op +o-zext+) (= w 3) (/= (inl ck a) 0))
                         (let ((ka (inl ck a)) (va (inl cv a)))
@@ -1134,8 +1134,8 @@
                                     (naid (logior #x30000000 sym))
                                     (addr (opt-inl-resolve-addr naid)))
                                (declare (type (unsigned-byte 32) sym naid) (type (unsigned-byte 64) addr))
-                               (setq v (opt-pack-imm32 +o-li+ d (s64 addr)) fl +of-addr+ aid naid)
-                               (setf (lw w (+ fs k)) v (opt wflag k) +of-addr+ (opt addr-id k) naid))))))
+                               (setq v (opt-pack-imm32 +o-li+ d (s64 addr)) fl (logior +of-addr+ +of-rel+) aid naid)
+                               (setf (lw w (+ fs k)) v (opt wflag k) (logior +of-addr+ +of-rel+) (opt addr-id k) naid))))))
                        ;; Devirtualise callr rA -> direct call fnlab(sym)!
                        ((and (= op +o-callr+) (= (inl ck a) 2))
                         (let* ((sym (ldb (byte 32 0) (inl cv a)))
@@ -1241,7 +1241,7 @@
                           (addr (opt-inl-resolve-addr naid)))
                      (declare (type (unsigned-byte 32) sym naid) (type (unsigned-byte 64) addr))
                      (imm32 +o-li+ r (s64 addr))
-                     (opt-mark-last +of-addr+)
+                     (opt-mark-last (logior +of-addr+ +of-rel+))
                      (opt-mark-addr naid))))
                 (setq out-k (+ out-k 1))))))
         ;; Place internal label targeting original word index i
