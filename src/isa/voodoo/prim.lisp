@@ -289,6 +289,23 @@
       (vd-tally vd (vd-qfate vd))))
   nil)
 
+(defvar *vd-line-pixels* 0 "the pixels that were drawn in lines (line.lisp)")
+(declaim (type u32 *vd-line-pixels*))
+
+;; line.lisp has it again, for a machine whose build wrote the pixel's loops
+(declaim (notinline vd-draw-rows))
+(defun vd-draw-rows (vd iter pixel rows)
+  "the rows of the triangle that VD-SET-PROGRAM set up: ITER and PIXEL words of their programs; ROWS 0 plants a row's
+   word left out"
+  (declare (type vd vd) (type u32 iter pixel rows))
+  (let ((span (logior (insn-match (find-insn 'vdrow 'span)) (vd-r vd "fbzMode"))))
+    (declare (type (unsigned-byte 64) span))
+    (loop for y from (sext 32 (vd-qy0 vd)) below (sext 32 (vd-qy1 vd)) do
+      (setf (vd-qy vd) (wrap 32 y))
+      (when (= rows 1) (vd-run vd-row-step vd span))
+      (vd-draw-row vd iter pixel)))
+  nil)
+
 (defun vd-triangle (vd)
   "triangleCMD: the triangle of vertices A, B, C with the parameters' starts and gradients"
   (declare (type vd vd))
@@ -300,13 +317,9 @@
     (dotimes (k set) (vd-run vd-set-step vd (aref *vd-set-program* k))))
   (when (= (vd-qcovered vd) 1)
     (let ((iter (vd-made vd 1 (vd-iter-words vd))) (pixel (vd-made vd 2 (vd-pixel-words vd)))
-          (rows (vd-made vd 3 1))
-          (span (logior (insn-match (find-insn 'vdrow 'span)) (vd-r vd "fbzMode"))))
-      (declare (type u32 iter pixel rows) (type (unsigned-byte 64) span))
-      (loop for y from (sext 32 (vd-qy0 vd)) below (sext 32 (vd-qy1 vd)) do
-        (setf (vd-qy vd) (wrap 32 y))
-        (when (= rows 1) (vd-run vd-row-step vd span))
-        (vd-draw-row vd iter pixel))))
+          (rows (vd-made vd 3 1)))
+      (declare (type u32 iter pixel rows))
+      (vd-draw-rows vd iter pixel rows)))
   nil)
 
 ;;; ---- fastfill ([SST1] 5.23) -------------------------------------------------------------------------------

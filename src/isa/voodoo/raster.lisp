@@ -45,20 +45,25 @@
 
 ;;; ---- dither ([SST1] 5.19 bits 8, 11; the matrices and formulas: [MAME]) -------------------
 
-;; the matrices, element x + 4y in bits 4i+3:4i: 0 8 2 10 / 12 4 14 6 / 3 11 1 9 / 15 7 13 5, and
-;; the 2x2 one 8 10 / 11 9 repeated
-(defconstant +vd-dither4+ #x5D7F91B36E4CA280)
-(defconstant +vd-dither2+ #x9B9BA8A89B9BA8A8)
+;; the matrices, element x + 4y: 0 8 2 10 / 12 4 14 6 / 3 11 1 9 / 15 7 13 5, and the 2x2 one 8 10 / 11 9 repeated.
+;; A row is 16 bits, element x in bits 4x+3:4x
+(defmacro vd-dither-row (y two)
+  `(case (logand ,y 3)
+     (0 (if (= ,two 1) #xA8A8 #xA280))
+     (1 (if (= ,two 1) #x9B9B #x6E4C))
+     (2 (if (= ,two 1) #xA8A8 #x91B3))
+     (t (if (= ,two 1) #x9B9B #x5D7F))))
+
+(defmacro vd-dither-rb (v d) "a channel of 8 bits into 5" `(logand (ash (+ (ash ,v 1) (- (ash ,v -4)) (ash ,v -7) ,d) -4) 31))
+(defmacro vd-dither-g (v d) "a channel of 8 bits into 6" `(logand (ash (+ (ash ,v 2) (- (ash ,v -4)) (ash ,v -6) ,d) -4) 63))
 
 (defmacro vd-dithered (c x y dither two)
   "colour C as a 565 word, dithered as DITHER and TWO (the 2x2 matrix) say"
   `(let ((r (vd-ch ,c 2)) (g (vd-ch ,c 1)) (b (vd-ch ,c 0)))
      (if (= ,dither 0)
          (logior (ash (ash r -3) 11) (ash (ash g -2) 5) (ash b -3))
-         (let ((d (ldb (byte 4 (* 4 (+ (logand ,x 3) (* 4 (logand ,y 3))))) (if (= ,two 1) +vd-dither2+ +vd-dither4+))))
-           (macrolet ((rb (v) `(ash (+ (ash ,v 1) (- (ash ,v -4)) (ash ,v -7) d) -4))
-                      (gg (v) `(ash (+ (ash ,v 2) (- (ash ,v -4)) (ash ,v -6) d) -4)))
-             (logior (ash (rb r) 11) (ash (gg g) 5) (rb b)))))))
+         (let ((d (ldb (byte 4 (* 4 (logand ,x 3))) (vd-dither-row ,y ,two))))
+           (logior (ash (vd-dither-rb r d) 11) (ash (vd-dither-g g d) 5) (vd-dither-rb b d))))))
 
 (defun vd-dither (vd x y argb)
   "ARGB as a 565 word, dithered as fbzMode says"

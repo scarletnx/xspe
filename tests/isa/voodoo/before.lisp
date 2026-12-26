@@ -15,6 +15,10 @@
   (let ((r (ldb (byte 5 11) v)) (g (ldb (byte 6 5) v)) (b (ldb (byte 5 0) v)))
     (vd-argb #xFF (logior (ash r 3) (ash r -2)) (logior (ash g 2) (ash g -4)) (logior (ash b 3) (ash b -2)))))
 
+;; the matrices as raster.lisp had them: element x + 4y in bits 4i+3:4i
+(defconstant +old-dither4+ #x5D7F91B36E4CA280)
+(defconstant +old-dither2+ #x9B9BA8A89B9BA8A8)
+
 (defun old-dither (vd x y argb)
   "ARGB as a 565 word, dithered as fbzMode says"
   (declare (type vd vd) (type s32 x y) (type u32 argb))
@@ -22,7 +26,7 @@
     (if (= (vd-field fbzMode dither fbz) 0)
         (logior (ash (ash r -3) 11) (ash (ash g -2) 5) (ash b -3))
         (let ((d (ldb (byte 4 (* 4 (+ (logand x 3) (* 4 (logand y 3)))))
-                      (if (= (vd-field fbzMode dither-2x2 fbz) 1) +vd-dither2+ +vd-dither4+))))
+                      (if (= (vd-field fbzMode dither-2x2 fbz) 1) +old-dither2+ +old-dither4+))))
           (macrolet ((rb (v) `(ash (+ (ash ,v 1) (- (ash ,v -4)) (ash ,v -7) d) -4))
                      (gg (v) `(ash (+ (ash ,v 2) (- (ash ,v -4)) (ash ,v -6) d) -4)))
             (logior (ash (rb r) 11) (ash (gg g) 5) (rb b)))))))

@@ -18,6 +18,7 @@ that rasterizes into memory.
 | `raster.lisp` | the reference Voodoo's shared parts: dither, W-float, texture levels and formats, fog, blend, LFB and texture writes |
 | `pixel.lisp` | a pixel's rules as instructions (`VDPX`): clip, stipple, depth, TMUs, chroma, mask, combine, alpha test, fog, blend, stores |
 | `prim.lisp` | a primitive's set-up, rows and iterated values as instructions; `vd-triangle` and `vd-fastfill` run the programs |
+| `loops.lisp`, `line.lisp` | a triangle's rows in runs of 64 pixels, for a build that writes the pixel's loops; the iterated values stay a pixel at a time, as do the stipple register's turning and buffers less than a run apart |
 | `sem.lisp` | `defvd`: each register write's meaning; `vd-write`, the decoder |
 | `cost.lisp` | the cost model (`:role :gpu`, graphics clocks) |
 | `plan.lisp` | `vd-op-plan`: the presenter's operations onto instructions, or refused with a reason |
