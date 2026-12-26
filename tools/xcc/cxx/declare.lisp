@@ -2032,13 +2032,13 @@
         (cond
           ((/= f 0)
            (cond
-             ((and (= member 1) (not qualified) (/= *fn-constrained* 0))
+             ((and (= member 1) (not qualified) (/= *fn-constrained* 0) (not (eflag f +ef-constrained+)))
               ;; C++20 [over.match.best]: a satisfied constrained overload supersedes an unconstrained one
               (setf (aref *en-type* f) ty
                     (aref *en-flags* f) (logior (logandc2 (aref *en-flags* f)
                                                           (logior +ef-deleted+ +ef-defined+ +ef-defaulted+))
                                                 +ef-constrained+)))
-             ((and (= member 1) (not qualified) (eflag f +ef-constrained+))
+             ((and (= member 1) (not qualified) (= *fn-constrained* 0) (eflag f +ef-constrained+))
               ;; an unconstrained overload after a satisfied constrained one is shadowed
               (return-from declare-function 0))
              (t (when (and (= member 1) (not qualified)) (fail-name +r-redefinition+ n sym))
