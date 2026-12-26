@@ -393,8 +393,10 @@
   "a run of K instructions has left the unit at PC for the reason WHY"
   (declare (type u32 pc k why))
   ;; the next instruction is the caller's: by what it is, or as its block has more than may run. Where there is no code the unit
-  ;; has jumped there
-  (when (> k 0) (if (= why (spu-n "SPU-STOP-NO-CODE")) (setq *spu-jumped* 1) (setq *spu-stop* pc)))
+  ;; has jumped there. A guarded block-ender that trips its guard on its very first instruction (k = 0, why = CALLER) also hands off to the caller.
+  (cond ((= why (spu-n "SPU-STOP-CALLER")) (setq *spu-stop* pc))
+        ((and (> k 0) (= why (spu-n "SPU-STOP-NO-CODE"))) (setq *spu-jumped* 1))
+        ((> k 0) (setq *spu-stop* pc)))
   (cond ((= why (spu-n "SPU-STOP-LEFT")) (setq *spu-short* (+ *spu-short* 1)))
         ((= why (spu-n "SPU-STOP-NO-CODE")) (setq *spu-no-code* (+ *spu-no-code* 1))))
   nil)
@@ -638,20 +640,39 @@
      #xFFFFFFFF))
 (define-state-differs)
 
-;;; the words of the devices' registers behind it (UNIT-WORDS), by the functions that the unit's instructions have for them
+;;; the words of the devices' registers behind it (UNIT-WORDS and UNIT-REGISTER-OPS), by the functions that the unit's instructions have for them
 (defmacro register-at (n) `(mem-read 32 (+ +state+ (glue-n "REGISTERS") ,(* 4 n))))
 (defmacro registers-put ()
   (destructuring-bind (&optional ((read . words)) &rest writes) (written "*SPU-UNIT-REGISTERS*")
     (declare (ignore writes))
-    `(progn ,@(loop for (n) in words collect `(mem-write 32 (+ +state+ (glue-n "REGISTERS") ,(* 4 n)) (,read ,n))))))
+    (let ((latches (getf (written "*SPU-UNIT-REG-OPS*") :latch)))
+      `(progn ,@(loop for (n) in words collect `(mem-write 32 (+ +state+ (glue-n "REGISTERS") ,(* 4 n)) (,read ,n)))
+              ,@(loop for (n place) in latches collect `(mem-write 32 (+ +state+ (glue-n "REGISTERS") ,(* 4 n)) ,place))))))
 (defmacro registers-take ()
   (destructuring-bind (&optional reads ((write . words))) (written "*SPU-UNIT-REGISTERS*")
     (declare (ignore reads))
-    `(progn ,@(loop for (n) in words collect `(,write ,n (register-at ,n))))))
+    (let* ((ops (written "*SPU-UNIT-REG-OPS*"))
+           (direct nil))
+      (dolist (l (getf ops :latch)) (pushnew (list (first l) (second l)) direct :key #'first))
+      (dolist (c (getf ops :cond-store))
+        (pushnew (list (first c) (second c)) direct :key #'first)
+        (pushnew (list (fourth c) (fifth c)) direct :key #'first))
+      (dolist (g (getf ops :guarded-cs)) (pushnew (list (first g) (second g)) direct :key #'first))
+      `(progn ,@(loop for (n) in words collect `(,write ,n (register-at ,n)))
+              ,@(loop for (n place) in (nreverse direct) collect `(setf ,place (register-at ,n)))))))
 (defmacro registers-differ-p ()
   (destructuring-bind (&optional ((read . reads)) ((write . words))) (written "*SPU-UNIT-REGISTERS*")
     (declare (ignore reads write))
-    `(or ,@(loop for (n mask) in words collect `(/= (logand (register-at ,n) ,mask) (,read ,n))) nil)))
+    (let* ((ops (written "*SPU-UNIT-REG-OPS*"))
+           (direct nil))
+      (dolist (l (getf ops :latch)) (pushnew (list (first l) (second l)) direct :key #'first))
+      (dolist (c (getf ops :cond-store))
+        (pushnew (list (first c) (second c)) direct :key #'first)
+        (pushnew (list (fourth c) (fifth c)) direct :key #'first))
+      (dolist (g (getf ops :guarded-cs)) (pushnew (list (first g) (second g)) direct :key #'first))
+      `(or ,@(loop for (n mask) in words collect `(/= (logand (register-at ,n) ,mask) (,read ,n)))
+           ,@(loop for (n place) in (nreverse direct) collect `(/= (register-at ,n) ,place))
+           nil))))
 
 ;;; ---- the comparison ------------------------------------------------------------------------------------------
 

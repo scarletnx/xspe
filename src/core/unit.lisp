@@ -70,7 +70,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defunit unit-get unit-kind unit-symbol unit-words unit-steps unit-again unit-home
+  (export '(defunit unit-get unit-kind unit-symbol unit-words unit-register-ops unit-steps unit-again unit-home
             unit-memory-read-bytes unit-memory-write-bytes unit-code-bytes
             units-windowed units-stream units-scheduled units-rest units-pass-op
             unit-role-code unit-conc-tasks unit-conc-syncs *units*
@@ -354,7 +354,65 @@
         (loop for (n form) in forms
               do (when (loop for (m place) in stores thereis (and (/= m n) (unit-reads-place-p form place)))
                    (setq reads (remove n reads :key #'first) writes (remove n writes :key #'first))))
-        (and functions (list (cons (first functions) (nreverse reads)) (cons (second functions) (nreverse writes))))))))
+        (and functions (list (cons (first functions) (nreverse reads)) (cons (second functions) (nreverse writes)))))))
+
+  (defun unit-reads-bits-p (form place mask)
+    "does FORM read any bit of MASK from PLACE? A (devfield ...) of PLACE checks its own bitmask; any other read of PLACE counts as all bits"
+    (cond ((equal form place) (/= mask 0))
+          ((atom form) nil)
+          ((eq (car form) 'devreg) (unit-reads-bits-p (apply #'devreg-place (cdr form)) place mask))
+          ((and (eq (car form) 'devfield) (<= 4 (length form) 5))
+           (let ((p (devreg-place (second form) (third form) (fifth form))))
+             (if (equal p place)
+                 (/= 0 (logand (field-mask (stored-field (second form) (third form) (fourth form))) mask))
+                 (unit-reads-bits-p (fifth form) place mask))))
+          ((and (eq (car form) 'aref) (consp place) (equal (second form) (second place)) (not (integerp (third form)))) (/= mask 0))
+          (t (loop for l = form then (cdr l) while (consp l) thereis (unit-reads-bits-p (car l) place mask)))))
+
+  (defun unit-register-ops (name)
+    "declarative register operations beyond UNIT-WORDS for unit NAME:
+     (:noop (n ...) :latch ((n place rval wval) ...) :cond-store ((n1 place1 mask n2 place2 bit) ...)
+      :guarded-cs ((n place exit-mask ((low width bit) ...)) ...))"
+    (destructuring-bind (&optional functions &rest places) (unit-get name :registers)
+      (when functions
+        (let ((noops nil) (latches nil) (conds nil) (guarded nil) (all-forms nil) (readable nil))
+          (loop for ((from device) (next)) on places
+                do (loop for at from 0 below (getf (cdr (device-entry device)) :size) by 4
+                         for n from from
+                         until (and next (>= n next))
+                         do (unless (or (devreg-read-changes-p device at) (devreg-moves-p device at))
+                              (push n readable)
+                              (push (list n (unit-read-form device at)) all-forms))))
+          (setq readable (intersection readable (mapcar #'first (rest (first (unit-words name))))))
+          (loop for ((from device) (next)) on places
+                do (loop for at from 0 below (getf (cdr (device-entry device)) :size) by 4
+                         for n from from
+                         until (and next (>= n next))
+                         do (cond
+                              ((devreg-write-noop-p device at)
+                               (push n noops))
+                              ((let ((l (devreg-latch device at)))
+                                 (when (and l (notany (lambda (nf) (and (/= (first nf) n) (unit-reads-place-p (second nf) (first l)))) all-forms))
+                                   (push (cons n l) latches) t)))
+                              ((let ((c (devreg-cond-store device at)))
+                                 (when c
+                                   (destructuring-bind (p1 mask p2 off2 bit) c
+                                     (let ((n2 (+ from (floor off2 4))))
+                                       (when (and (member n readable) (member n2 readable)
+                                                  (or (null next) (< n2 next))
+                                                  (notany (lambda (nf) (and (/= (first nf) n) (/= (first nf) n2)
+                                                                            (or (unit-reads-place-p (second nf) p1)
+                                                                                (unit-reads-place-p (second nf) p2))))
+                                                          all-forms))
+                                         (push (list n p1 mask n2 p2 bit) conds) t))))))
+                              ((let ((g (devreg-guarded-clear-set device at)))
+                                 (when g
+                                   (destructuring-bind (place exit-mask pairs) g
+                                     (let ((mod-mask (loop for (low width) in pairs sum (ash (- (ash 1 width) 1) low))))
+                                       (when (and (member n readable)
+                                                  (notany (lambda (nf) (and (/= (first nf) n) (unit-reads-bits-p (second nf) place mod-mask))) all-forms))
+                                         (push (list n place exit-mask pairs) guarded) t)))))))))
+          (list :noop (nreverse noops) :latch (nreverse latches) :cond-store (nreverse conds) :guarded-cs (nreverse guarded)))))))
 
 (defmacro defunit (name &rest options)
   (if (and (getf options :body) (not (getf options :isa)))

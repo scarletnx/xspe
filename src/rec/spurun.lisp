@@ -220,7 +220,7 @@
   (let ((r (rec-vtemp)))
     (declare (type u8 r))
     (when (/= *rec-spu-tables-at* 0)
-      (rec-spu (spuw ila :rt r :i18 (+ *rec-spu-tables-at* (* 256 table))))
+      (rec-spu (spuw ila :rt r :i18 (+ *rec-spu-tables-at* (aref *rec-spu-table-off* table))))
       (return-from rec-spu-table-in r))
     (setf (aref *rec-spu-table-fix* (* 2 *rec-spu-ntable*)) *rec-pos*
           (aref *rec-spu-table-fix* (+ (* 2 *rec-spu-ntable*) 1)) table)
