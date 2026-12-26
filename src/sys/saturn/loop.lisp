@@ -72,6 +72,8 @@
     (setq *active-sh2* 1)
     (isa.sh::sh2-step *ssh2*)
     (setq *active-sh2* 0))
+  (when (and (= *dsp-ex* 1) (= *dsp-ep* 0))
+    (scudsp-step))
   (setq *insns* (wrap 64 (+ *insns* 1))
         *now* (+ *now* cpi))
   (when (>= *now* *next-event*)

@@ -14,9 +14,11 @@
     #:+vdp2-vram+ #:+vdp2-cram+ #:+scsp-ram+ #:+bup-ram+ #:+cdb-buf+
     #:sat-read8 #:sat-read16 #:sat-read32 #:sat-write8 #:sat-write16 #:sat-write32
     #:sat-peek32 #:*sat-unmapped* #:*sh-dmac-count*
-    ;; SCU & SMPC (scu.lisp)
+    ;; SCU, SCU DSP & SMPC (scu.lisp, scudsp.lisp)
     #:*scu-ist* #:*scu-ims* #:*scu-dma-count* #:*smpc-pad1* #:*smpc-pad1-analog*
     #:scu-raise-irq #:scu-read32 #:scu-write32 #:smpc-read8 #:smpc-write8
+    #:*dsp-insns* #:*dsp-ex* #:*dsp-ep* #:*dsp-ac* #:*dsp-p* #:*dsp-alu*
+    #:scudsp-reset #:scudsp-step #:scudsp-run
     ;; SCSP & M68EC000 (scsp.lisp)
     #:*m68k* #:*m68k-insns* #:*scsp-scieb* #:*scsp-scipd* #:*scsp-mcieb* #:*scsp-mcipd*
     #:*scsp-dma-cnt* #:*scsp-sample-cnt* #:*scsp-last-l* #:*scsp-last-r* #:*audio-on*

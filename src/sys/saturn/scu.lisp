@@ -10,6 +10,7 @@
 (defconstant +scu-irq-hbl-in+  #x00000004)  ; bit 2  -> vec 42h, level 13
 (defconstant +scu-irq-timer0+  #x00000008)  ; bit 3  -> vec 43h, level 12
 (defconstant +scu-irq-timer1+  #x00000010)  ; bit 4  -> vec 44h, level 11
+(defconstant +scu-irq-dsp+     #x00000020)  ; bit 5  -> vec 45h, level 10 (SCU DSP End)
 (defconstant +scu-irq-sound+   #x00000040)  ; bit 6  -> vec 46h, level 9 (SCSP Sound Request)
 (defconstant +scu-irq-smpc+    #x00000080)  ; bit 7  -> vec 47h, level 8
 (defconstant +scu-irq-pad+     #x00000100)  ; bit 8  -> vec 48h, level 8
@@ -53,6 +54,8 @@
 (declaim (notinline sat-read8 sat-write8 sat-read32 sat-write32
                     cdb-update-irq smpc-ireg0-write saturn-slave-on
                     scsp-snd-on scsp-snd-off
+                    scudsp-reset scudsp-ppaf-read scudsp-ppaf-write scudsp-ppd-write
+                    scudsp-pda-write scudsp-pdd-read scudsp-pdd-write scudsp-step
                     sat-frt-irq-level sat-frt-irq-vec
                     sat-dmac-irq-level sat-dmac-irq-vec))
 
@@ -68,6 +71,10 @@
   :write ((when (and (/= (logand v #x100) 0) (/= (logand v 1) 0)) (scu-run-dma (wrap 8 i)))))
 (defdevreg scu dma-mode (#x14 :count 3 :stride #x20) :var *dma-md*)
 ;; DSTA (7Ch) reads 0: all DMA channels are idle
+(defdevreg scu dsp-ppaf #x80 :keep 0 :read (scudsp-ppaf-read) :read-acts t :write ((scudsp-ppaf-write v)))
+(defdevreg scu dsp-ppd  #x84 :keep 0 :access :wo :write ((scudsp-ppd-write v)))
+(defdevreg scu dsp-pda  #x88 :keep 0 :access :wo :write ((scudsp-pda-write v)))
+(defdevreg scu dsp-pdd  #x8C :keep 0 :read (scudsp-pdd-read) :read-acts t :write ((scudsp-pdd-write v)))
 (defdevreg scu timer0-compare #x90 :var *scu-t0c* :keep #x3FF)
 (defdevreg scu timer1-set #x94 :var *scu-t1s* :keep #x1FF)
 (defdevreg scu timer1-mode #x98 :var *scu-t1md*)
@@ -97,6 +104,7 @@
 (defun scu-reset ()
   (scu-registers-reset)
   (smpc-registers-reset)
+  (scudsp-reset)
   (setq *scu-dma-count* 0 *smpc-pad1* #xFFFF *smpc-pad1-analog* 0
         *smpc-pad1-x* #x80 *smpc-pad1-y* #x80 *smpc-pad1-r* 0 *smpc-pad1-l* 0
         *smpc-snd-on* 0 *smpc-cd-on* 1 *smpc-res-en* 0 *smpc-dotsel* 0
@@ -117,6 +125,7 @@
           ((/= (logand pend +scu-irq-hbl-in+) 0)  (setq lvl 13 vec #x42))
           ((/= (logand pend +scu-irq-timer0+) 0)  (setq lvl 12 vec #x43))
           ((/= (logand pend +scu-irq-timer1+) 0)  (setq lvl 11 vec #x44))
+          ((/= (logand pend +scu-irq-dsp+) 0)     (setq lvl 10 vec #x45))
           ((/= (logand pend +scu-irq-sound+) 0)   (setq lvl 9  vec #x46))
           ((/= (logand pend +scu-irq-smpc+) 0)    (setq lvl 8  vec #x47))
           ((/= (logand pend +scu-irq-pad+) 0)     (setq lvl 8  vec #x48))

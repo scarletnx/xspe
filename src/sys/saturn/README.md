@@ -16,14 +16,16 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
   (`05A00000h`), 512 KiB VDP1 VRAM + 256 KiB VDP1 Framebuffer (`05C00000h` / `05C80000h`),
   512 KiB VDP2 VRAM + 4 KiB CRAM (`05E00000h` / `05F00000h`), and cache-through mirrors via
   SH-2 address masking.
-- **SCU & SMPC (`scu.lisp`, `model/`):** 3-channel synchronous direct- and indirect-mode SCU DMA
-  (`05FE0000h`), SCU Timer 0/1 scanline compare IRQs, SCU interrupt controller (`IMS`/`IST`/`AIACK`
-  routing VBlank-in `40h`, VBlank-out `41h`, HBlank-in `42h`, Timer0 `43h`, Timer1 `44h`, SMPC `47h`,
-  Pad `48h`, A-Bus Ext0 / CD Block `50h`, DMA2/1/0 `49h`/`4Ah`/`4Bh`, and VDP1 `4Dh` to Master SH-2),
-  hardware revision register (`VER=4`), SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `SNDON`, `SNDOFF`,
-  `CDON`, `CDOFF`, `SYSRES`, `CKCHG352`, `CKCHG320`, `INTBACK` Phase A status + Phase B standard/3D pad
-  peripheral stream with CONTINUE/BREAK (`defhid-pad saturn-pad`), `SETSMEM`, `RESENAB`, `RESDISA`), and region `defmodel`s
-  (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURNHW_MODELS`).
+- **SCU, SCU DSP & SMPC (`scu.lisp`, `scudsp.lisp`, `model/`):** 3-channel synchronous direct- and indirect-mode SCU DMA
+  (`05FE0000h`), SCU DSP coprocessor (`05FE0080h..05FE008Fh`: `PPAF`/`PPD`/`PDA`/`PDD`, 256×32 Program RAM,
+  4×64×32 Data RAM `MD0..MD3`, 48-bit MAC/ALU, 1-stage prefetch with delayed branches/loops, D0-bus DMA and
+  SCU DSP End IRQ bit 5 `45h`), SCU Timer 0/1 scanline compare IRQs, SCU interrupt controller (`IMS`/`IST`/`AIACK`
+  routing VBlank-in `40h`, VBlank-out `41h`, HBlank-in `42h`, Timer0 `43h`, Timer1 `44h`, DSP End `45h`,
+  Sound `46h`, SMPC `47h`, Pad `48h`, A-Bus Ext0 / CD Block `50h`, DMA2/1/0 `49h`/`4Ah`/`4Bh`, and VDP1 `4Dh`
+  to Master SH-2), hardware revision register (`VER=4`), SMPC commands (`MSHON`, `SSHON`, `SSHOFF`, `SNDON`,
+  `SNDOFF`, `CDON`, `CDOFF`, `SYSRES`, `CKCHG352`, `CKCHG320`, `INTBACK` Phase A status + Phase B standard/3D pad
+  peripheral stream with CONTINUE/BREAK (`defhid-pad saturn-pad`), `SETSMEM`, `RESENAB`, `RESDISA`), and region
+  `defmodel`s (`ntsc_u`, `ntsc_j`, `pal`; `-DXSPE_SATURNHW_MODELS`).
 - **SCSP & M68EC000 (`scsp.lisp`):** Declarative YMF292-F SCSP register map (`05B00000h..05B00FFFh`
   on SH-2, mirrored at `100000h..1FFFFFh` on M68EC000), 32-slot PCM/FM/ADSR synthesis (`defvoice` /
   `defsoundchip`: 8/16-bit PCM, `SBCTL`, 17-bit noise LFSR, `OCT`/`FNS`, `LPCTL` 0–3, 10-bit ADSR EG,
@@ -56,7 +58,6 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is not described yet
 
-- SCU DSP coprocessor
 - VDP1 Gouraud shading/mesh/half-transparency and VDP2 `RBG0`/colour calculation (`src/isa/satvdp/README.md` has the whole list)
 
 ## Building and testing

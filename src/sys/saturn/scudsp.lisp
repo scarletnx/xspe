@@ -1,0 +1,482 @@
+;;;; scudsp.lisp - Saturn SCU DSP coprocessor (256x32 Program RAM, 4x64x32 Data RAM, 48-bit MAC/ALU, D0 DMA).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Declarative description of the Saturn SCU DSP at 05FE0080h..05FE008Fh (PPAF, PPD,
+;;;; PDA, PDD), SCU DSP End IRQ (IST/IMS bit 5, level 10, vector 45h), 1-stage instruction
+;;;; prefetch pipeline with 1-slot delayed branches (JMP, MVI ...,PC, BTM), single-word
+;;;; loops (LPS), parallel Operation instructions (48-bit ALU, signed 32x32->48 multiplier,
+;;;; X/Y/D1 buses, deferred CT0..3 auto-increment and same-bank conflict suppression),
+;;;; conditional/unconditional MVI, and D0-bus DMA to/from A-Bus, B-Bus and WRAM-H
+;;;; ([YMIR], [MEDNAFEN-SS], [MAME], [LIBYAUL]).
+
+(in-package :sys.saturn)
+
+(defconstant +dsp-mask48+ #x0000FFFFFFFFFFFF)
+
+(declaim (type (simple-array (unsigned-byte 32) (256)) *dsp-prg* *dsp-ram*)
+         (type (simple-array (unsigned-byte 8) (4)) *dsp-ct*)
+         (type u64 *dsp-p* *dsp-ac* *dsp-alu*)
+         (type u32 *dsp-next-ir* *dsp-rx* *dsp-ry* *dsp-ra0* *dsp-wa0* *dsp-insns*)
+         (type u16 *dsp-lop*)
+         (type u8 *dsp-pc* *dsp-ra* *dsp-top* *dsp-lps-on*
+               *dsp-ex* *dsp-ep* *dsp-t0* *dsp-s* *dsp-z* *dsp-c* *dsp-v* *dsp-e*
+               *dsp-irq-latch*))
+
+(defparameter *dsp-prg* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *dsp-ram* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *dsp-ct* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *dsp-p* 0)
+(defparameter *dsp-ac* 0)
+(defparameter *dsp-alu* 0)
+(defparameter *dsp-next-ir* 0)
+(defparameter *dsp-rx* 0)
+(defparameter *dsp-ry* 0)
+(defparameter *dsp-ra0* 0)
+(defparameter *dsp-wa0* 0)
+(defparameter *dsp-insns* 0)
+(defparameter *dsp-lop* 0)
+(defparameter *dsp-pc* 0)
+(defparameter *dsp-ra* 0)
+(defparameter *dsp-top* 0)
+(defparameter *dsp-lps-on* 0)
+(defparameter *dsp-ex* 0)
+(defparameter *dsp-ep* 0)
+(defparameter *dsp-t0* 0)
+(defparameter *dsp-s* 0)
+(defparameter *dsp-z* 0)
+(defparameter *dsp-c* 0)
+(defparameter *dsp-v* 0)
+(defparameter *dsp-e* 0)
+(defparameter *dsp-irq-latch* 0)
+
+(declaim (notinline sat-read16 sat-write16 sat-read32 sat-write32 scu-raise-irq scudsp-step))
+
+(defun scudsp-reset ()
+  "Reset SCU DSP internal state, flags, pipeline latch and memories."
+  (dotimes (i 256)
+    (setf (aref *dsp-prg* i) 0
+          (aref *dsp-ram* i) 0))
+  (dotimes (b 4) (setf (aref *dsp-ct* b) 0))
+  (setq *dsp-p* 0 *dsp-ac* 0 *dsp-alu* 0
+        *dsp-next-ir* 0 *dsp-rx* 0 *dsp-ry* 0 *dsp-ra0* 0 *dsp-wa0* 0 *dsp-insns* 0
+        *dsp-lop* 0 *dsp-pc* 0 *dsp-ra* 0 *dsp-top* 0 *dsp-lps-on* 0
+        *dsp-ex* 0 *dsp-ep* 0 *dsp-t0* 0 *dsp-s* 0 *dsp-z* 0 *dsp-c* 0
+        *dsp-v* 0 *dsp-e* 0 *dsp-irq-latch* 0)
+  nil)
+
+(defun scudsp-sext32-to-48 (u)
+  (declare (type u32 u))
+  (if (logbitp 31 u)
+      (logior #x0000FFFF00000000 (the u64 u))
+      (the u64 u)))
+
+(defun scudsp-mul48 (rx ry)
+  (declare (type u32 rx ry))
+  (let* ((sx (sext 32 rx))
+         (sy (sext 32 ry))
+         (prod (* (the s64 sx) (the s64 sy))))
+    (declare (type s32 sx sy) (type s64 prod))
+    (logand (wrap 64 prod) +dsp-mask48+)))
+
+(defun scudsp-cond-p (cond6)
+  "Evaluate 6-bit SCU DSP condition code (bit 5 polarity, bits 3:0 T0/C/S/Z mask) [YMIR], [MEDNAFEN-SS]."
+  (declare (type u8 cond6))
+  (let ((hit (or (and (logbitp 0 cond6) (= *dsp-z* 1))
+                 (and (logbitp 1 cond6) (= *dsp-s* 1))
+                 (and (logbitp 2 cond6) (= *dsp-c* 1))
+                 (and (logbitp 3 cond6) (= *dsp-t0* 1))))
+        (pos (logbitp 5 cond6)))
+    (if pos hit (not hit))))
+
+(defun scudsp-bus-kind (addr)
+  "Classify 27-bit external DMA address: 1=A-Bus, 2=B-Bus, 3=WRAM-H, 0=invalid [YMIR], [MEDNAFEN-SS]."
+  (declare (type u32 addr))
+  (cond
+    ((and (>= addr #x02000000) (< addr #x05900000)) 1)
+    ((and (>= addr #x05A00000) (< addr #x05FC0000)) 2)
+    ((and (>= addr #x06000000) (< addr #x08000000)) 3)
+    (t 0)))
+
+(defun scudsp-exec-op (ir)
+  "Execute Operation instruction (31:30 = 00): ALU, X-bus, Y-bus, D1-bus and CT post-increment [YMIR], [MEDNAFEN-SS]."
+  (declare (type u32 ir))
+  (let ((mul (scudsp-mul48 *dsp-rx* *dsp-ry*))
+        (alu-op (ldb (byte 4 26) ir))
+        (x-op (ldb (byte 3 23) ir))
+        (x-src (ldb (byte 3 20) ir))
+        (y-op (ldb (byte 3 17) ir))
+        (y-src (ldb (byte 3 14) ir))
+        (d1-op (ldb (byte 2 12) ir))
+        (d1-dst (ldb (byte 4 8) ir))
+        (d1-imm (ldb (byte 8 0) ir))
+        (inc-ct 0)
+        (read-banks 0))
+    (declare (type u64 mul)
+             (type u8 alu-op x-op x-src y-op y-src d1-op d1-dst d1-imm inc-ct read-banks))
+    ;; 1. ALU stage: ALU starts equal to 48-bit AC; 32-bit ops preserve AC[47:32]
+    (setq *dsp-alu* *dsp-ac*)
+    (let* ((acl (wrap 32 *dsp-ac*))
+           (ach (logand *dsp-ac* #x0000FFFF00000000))
+           (pl (wrap 32 *dsp-p*)))
+      (declare (type u32 acl pl) (type u64 ach))
+      (case alu-op
+        (1
+         (let ((r (logand acl pl)))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* 0)))
+        (2
+         (let ((r (logior acl pl)))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* 0)))
+        (3
+         (let ((r (logxor acl pl)))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* 0)))
+        (4
+         (let* ((r64 (+ (the u64 acl) (the u64 pl)))
+                (r (wrap 32 r64))
+                (ov (logand (lognot (logxor acl pl)) (logxor acl r))))
+           (declare (type u64 r64) (type u32 r ov))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0)
+                 *dsp-s* (ldb (byte 1 31) r)
+                 *dsp-c* (ldb (byte 1 32) r64)
+                 *dsp-v* (logior *dsp-v* (ldb (byte 1 31) ov)))))
+        (5
+         (let* ((borrow (if (< acl pl) 1 0))
+                (r (wrap 32 (- acl pl)))
+                (ov (logand (logxor acl pl) (logxor acl r))))
+           (declare (type u8 borrow) (type u32 r ov))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0)
+                 *dsp-s* (ldb (byte 1 31) r)
+                 *dsp-c* borrow
+                 *dsp-v* (logior *dsp-v* (ldb (byte 1 31) ov)))))
+        (6
+         (let* ((r64 (+ *dsp-ac* *dsp-p*))
+                (r48 (logand r64 +dsp-mask48+))
+                (ov (logand (lognot (logxor *dsp-ac* *dsp-p*)) (logxor *dsp-ac* r48))))
+           (declare (type u64 r64 r48 ov))
+           (setq *dsp-alu* r48
+                 *dsp-z* (if (= r48 0) 1 0)
+                 *dsp-s* (ldb (byte 1 47) r48)
+                 *dsp-c* (ldb (byte 1 48) r64)
+                 *dsp-v* (logior *dsp-v* (ldb (byte 1 47) ov)))))
+        (8
+         (let ((r (logior (ash acl -1) (logand acl #x80000000))))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* (logand acl 1))))
+        (9
+         (let ((r (logior (ash acl -1) (ash (logand acl 1) 31))))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* (logand acl 1))))
+        (10
+         (let ((r (wrap 32 (ash acl 1))))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* (ldb (byte 1 31) acl))))
+        (11
+         (let ((r (logior (wrap 32 (ash acl 1)) (ldb (byte 1 31) acl))))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* (ldb (byte 1 31) acl))))
+        (15
+         (let ((r (logior (wrap 32 (ash acl 8)) (ash acl -24))))
+           (declare (type u32 r))
+           (setq *dsp-alu* (logior ach (the u64 r))
+                 *dsp-z* (if (= r 0) 1 0) *dsp-s* (ldb (byte 1 31) r) *dsp-c* (ldb (byte 1 24) acl))))))
+    ;; 2. X-Bus: MOV MUL,P uses old RX*RY; MOV [s],P and/or MOV [s],X read Data RAM
+    (let ((x-p (logand x-op 3)))
+      (declare (type u8 x-p))
+      (when (= x-p 2) (setq *dsp-p* mul))
+      (when (or (logbitp 2 x-op) (= x-p 3))
+        (let* ((bank (logand x-src 3))
+               (xv (aref *dsp-ram* (logior (ash bank 6) (aref *dsp-ct* bank)))))
+          (declare (type u8 bank) (type u32 xv))
+          (setq read-banks (logior read-banks (wrap 8 (ash 1 bank))))
+          (when (>= x-src 4)
+            (setq inc-ct (logior inc-ct (wrap 8 (ash 1 bank)))))
+          (when (= x-p 3) (setq *dsp-p* (scudsp-sext32-to-48 xv)))
+          (when (logbitp 2 x-op) (setq *dsp-rx* xv)))))
+    ;; 3. Y-Bus: CLR A / MOV ALU,A (new ALU) / MOV [s],A and/or MOV [s],Y
+    (let ((y-a (logand y-op 3)))
+      (declare (type u8 y-a))
+      (cond ((= y-a 1) (setq *dsp-ac* 0))
+            ((= y-a 2) (setq *dsp-ac* *dsp-alu*)))
+      (when (or (logbitp 2 y-op) (= y-a 3))
+        (let* ((bank (logand y-src 3))
+               (yv (aref *dsp-ram* (logior (ash bank 6) (aref *dsp-ct* bank)))))
+          (declare (type u8 bank) (type u32 yv))
+          (setq read-banks (logior read-banks (wrap 8 (ash 1 bank))))
+          (when (>= y-src 4)
+            (setq inc-ct (logior inc-ct (wrap 8 (ash 1 bank)))))
+          (when (= y-a 3) (setq *dsp-ac* (scudsp-sext32-to-48 yv)))
+          (when (logbitp 2 y-op) (setq *dsp-ry* yv)))))
+    ;; 4. D1-Bus: MOV SImm8,[d] (01) or MOV [s],[d] (11)
+    (when (or (= d1-op 1) (= d1-op 3))
+      (let ((dv #xFFFFFFFF))
+        (declare (type u32 dv))
+        (if (= d1-op 1)
+            (setq dv (wrap 32 (sext 8 d1-imm)))
+            (let ((d1-src (logand d1-imm #xF)))
+              (declare (type u8 d1-src))
+              (cond
+                ((< d1-src 8)
+                 (let ((bank (logand d1-src 3)))
+                   (declare (type u8 bank))
+                   (setq dv (aref *dsp-ram* (logior (ash bank 6) (aref *dsp-ct* bank)))
+                         read-banks (logior read-banks (wrap 8 (ash 1 bank))))
+                   ;; MOV MCk,MCk (same bank source and dest) suppresses D1 read's CT increment
+                   (when (and (>= d1-src 4) (/= d1-dst bank))
+                     (setq inc-ct (logior inc-ct (wrap 8 (ash 1 bank)))))))
+                ((= d1-src 9) (setq dv (wrap 32 *dsp-alu*)))
+                ((= d1-src 10) (setq dv (wrap 32 (ash *dsp-alu* -16)))))))
+        (cond
+          ((< d1-dst 4)
+           ;; Same-bank Data RAM read+write conflict suppresses write & write's CT increment
+           (unless (logbitp d1-dst read-banks)
+             (setf (aref *dsp-ram* (logior (ash d1-dst 6) (aref *dsp-ct* d1-dst))) dv)
+             (setq inc-ct (logior inc-ct (wrap 8 (ash 1 d1-dst))))))
+          ((= d1-dst 4) (setq *dsp-rx* dv))
+          ((= d1-dst 5) (setq *dsp-p* (scudsp-sext32-to-48 dv)))
+          ((= d1-dst 6) (setq *dsp-ra0* (logand dv #x1FFFFFF)))
+          ((= d1-dst 7) (setq *dsp-wa0* (logand dv #x1FFFFFF)))
+          ((= d1-dst 10) (when (= *dsp-lps-on* 0) (setq *dsp-lop* (logand dv #xFFF))))
+          ((= d1-dst 11) (setq *dsp-top* (logand dv #xFF)))
+          ((>= d1-dst 12)
+           (let ((b (- d1-dst 12)))
+             (declare (type u8 b))
+             (setf (aref *dsp-ct* b) (logand dv #x3F))
+             (setq inc-ct (logandc2 inc-ct (wrap 8 (ash 1 b)))))))))
+    ;; 5. Deferred CT0..3 auto-increment (at most +1 per bank per instruction)
+    (dotimes (b 4)
+      (when (logbitp b inc-ct)
+        (setf (aref *dsp-ct* b) (logand (+ (aref *dsp-ct* b) 1) #x3F)))))
+  nil)
+
+(defun scudsp-exec-mvi (ir)
+  "Execute Load Immediate instruction (31:30 = 10) [YMIR], [MEDNAFEN-SS]."
+  (declare (type u32 ir))
+  (let ((dst (ldb (byte 4 26) ir))
+        (cond-en (ldb (byte 1 25) ir)))
+    (declare (type u8 dst cond-en))
+    (when (or (= cond-en 0) (scudsp-cond-p (ldb (byte 6 19) ir)))
+      (let ((imm (if (= cond-en 1)
+                     (wrap 32 (sext 19 (ldb (byte 19 0) ir)))
+                     (wrap 32 (sext 25 (ldb (byte 25 0) ir))))))
+        (declare (type u32 imm))
+        (cond
+          ((< dst 4)
+           (let ((ct (aref *dsp-ct* dst)))
+             (declare (type u8 ct))
+             (setf (aref *dsp-ram* (logior (ash dst 6) ct)) imm
+                   (aref *dsp-ct* dst) (logand (+ ct 1) #x3F))))
+          ((= dst 4) (setq *dsp-rx* imm))
+          ((= dst 5) (setq *dsp-p* (scudsp-sext32-to-48 imm)))
+          ((= dst 6) (setq *dsp-ra0* (logand imm #x1FFFFFF)))
+          ((= dst 7) (setq *dsp-wa0* (logand imm #x1FFFFFF)))
+          ((= dst 10) (when (= *dsp-lps-on* 0) (setq *dsp-lop* (logand imm #xFFF))))
+          ((= dst 12)
+           ;; Delayed branch: TOP saves address of delay slot (current PC - 1)
+           (setq *dsp-top* (logand (+ *dsp-pc* #xFF) #xFF)
+                 *dsp-pc* (logand imm #xFF)))))))
+  nil)
+
+(defun scudsp-exec-dma (ir)
+  "Execute SCU DSP D0-bus DMA instruction (31:28 = 1100) [YMIR], [MEDNAFEN-SS]."
+  (declare (type u32 ir))
+  (let* ((add-mode (ldb (byte 3 15) ir))
+         (hold (ldb (byte 1 14) ir))
+         (fmt (ldb (byte 1 13) ir))
+         (dir (ldb (byte 1 12) ir))
+         (drw (ldb (byte 3 8) ir))
+         (raw-cnt (if (= fmt 0)
+                      (logand ir #xFF)
+                      (let* ((sb (logand ir 3))
+                             (ct (aref *dsp-ct* sb))
+                             (v (logand (aref *dsp-ram* (logior (ash sb 6) ct)) #xFF)))
+                        (declare (type u8 sb ct) (type u32 v))
+                        (when (logbitp 2 ir)
+                          (setf (aref *dsp-ct* sb) (logand (+ ct 1) #x3F)))
+                        v)))
+         (cnt (if (= raw-cnt 0) 256 raw-cnt))
+         (addr (logand (ash (if (= dir 1) *dsp-wa0* *dsp-ra0*) 2) #x07FFFFFC))
+         (bus (scudsp-bus-kind addr)))
+    (declare (type u8 add-mode hold fmt dir drw bus) (type u32 raw-cnt cnt addr))
+    (when (/= bus 0)
+      (if (= dir 0)
+          ;; D0-Bus -> DSP (RA0)
+          (let ((stride (if (= bus 2) 4 (logand (ash 1 (logand add-mode 2)) #xFFFFFFFE))))
+            (declare (type u32 stride))
+            (dotimes (i cnt)
+              (let ((w (if (= bus 2)
+                           (logior (ash (the u32 (sat-read16 addr)) 16)
+                                   (the u32 (sat-read16 (wrap 32 (+ addr 2)))))
+                           (sat-read32 addr))))
+                (declare (type u32 w))
+                (setq addr (logand (+ addr stride) #x07FFFFFF))
+                (cond
+                  ((< drw 4)
+                   (let ((ct (aref *dsp-ct* drw)))
+                     (declare (type u8 ct))
+                     (setf (aref *dsp-ram* (logior (ash drw 6) ct)) w
+                           (aref *dsp-ct* drw) (logand (+ ct 1) #x3F))))
+                  ((= drw 4)
+                   (setf (aref *dsp-prg* *dsp-pc*) w)
+                   (setq *dsp-pc* (logand (+ *dsp-pc* 1) #xFF))))))
+            (when (= drw 4)
+              (setq *dsp-pc* *dsp-top* *dsp-next-ir* 0 *dsp-lps-on* 0))
+            (when (= hold 0)
+              (setq *dsp-ra0* (logand (ash addr -2) #x1FFFFFF))))
+          ;; DSP -> D0-Bus (WA0)
+          (let ((stride (logand (ash 1 add-mode) #xFFFFFFFE)))
+            (declare (type u32 stride))
+            (dotimes (i cnt)
+              (let ((w #xFFFFFFFF))
+                (declare (type u32 w))
+                (when (< drw 4)
+                  (let ((ct (aref *dsp-ct* drw)))
+                    (declare (type u8 ct))
+                    (setq w (aref *dsp-ram* (logior (ash drw 6) ct)))
+                    (setf (aref *dsp-ct* drw) (logand (+ ct 1) #x3F))))
+                (if (= bus 2)
+                    (progn
+                      (sat-write16 addr (ldb (byte 16 16) w))
+                      (setq addr (logand (+ addr stride) #x07FFFFFF))
+                      (sat-write16 addr (ldb (byte 16 0) w))
+                      (setq addr (logand (+ addr stride) #x07FFFFFF)))
+                    (progn
+                      (sat-write32 addr w)
+                      (setq addr (logand (+ addr stride) #x07FFFFFF))))))
+            (when (= hold 0)
+              (setq *dsp-wa0* (logand (ash (+ addr 2) -2) #x1FFFFFF)))))))
+  nil)
+
+(defun scudsp-step ()
+  "Execute one SCU DSP instruction through the 1-stage prefetch pipeline [YMIR], [MEDNAFEN-SS]."
+  (let ((ir *dsp-next-ir*))
+    (declare (type u32 ir))
+    ;; Advance prefetch pipeline (or hold repeated instruction during LPS)
+    (if (= *dsp-lps-on* 1)
+        (let ((lop *dsp-lop*))
+          (declare (type u16 lop))
+          (setq *dsp-lop* (logand (+ lop #xFFF) #xFFF))
+          (when (= lop 0)
+            (setq *dsp-lps-on* 0
+                  *dsp-next-ir* (aref *dsp-prg* *dsp-pc*)
+                  *dsp-pc* (logand (+ *dsp-pc* 1) #xFF))))
+        (setq *dsp-next-ir* (aref *dsp-prg* *dsp-pc*)
+              *dsp-pc* (logand (+ *dsp-pc* 1) #xFF)))
+    (setq *dsp-insns* (wrap 32 (+ *dsp-insns* 1)))
+    ;; Decode top bits 31:30
+    (case (ldb (byte 2 30) ir)
+      (0 (scudsp-exec-op ir))
+      (1 nil)                                           ; reserved class 01: NOP
+      (2 (scudsp-exec-mvi ir))
+      (t
+       (case (ldb (byte 2 28) ir)
+         (0 (scudsp-exec-dma ir))
+         (1
+          ;; JMP (delayed branch, 1 delay slot already in *DSP-NEXT-IR*)
+          (when (or (= (ldb (byte 1 25) ir) 0)
+                    (scudsp-cond-p (ldb (byte 6 19) ir)))
+            (setq *dsp-pc* (logand ir #xFF))))
+         (2
+          ;; Loop Bottom: bit 27 = 0 -> BTM, 1 -> LPS
+          (if (logbitp 27 ir)
+              (setq *dsp-lps-on* 1)
+              (let ((lop *dsp-lop*))
+                (declare (type u16 lop))
+                (when (/= lop 0)
+                  (setq *dsp-pc* *dsp-top*))
+                (setq *dsp-lop* (logand (+ lop #xFFF) #xFFF)))))
+         (t
+          ;; END (bit 27 = 0) / ENDI (bit 27 = 1): halt immediately, no delay slot
+          (setq *dsp-ex* 0 *dsp-lps-on* 0)
+          (when (logbitp 27 ir)
+            (setq *dsp-e* 1)
+            (when (= *dsp-irq-latch* 0)
+              (setq *dsp-irq-latch* 1)
+              (scu-raise-irq +scu-irq-dsp+))))))))
+  nil)
+
+(defun scudsp-run (max-steps)
+  "Step SCU DSP up to MAX-STEPS while EX=1 and EP=0."
+  (declare (type u32 max-steps))
+  (dotimes (i max-steps)
+    (when (or (= *dsp-ex* 0) (= *dsp-ep* 1)) (return))
+    (scudsp-step))
+  nil)
+
+;;; ---- Host register ports (05FE0080h PPAF, 84h PPD, 88h PDA, 8Ch PDD) ---------------------
+
+(defun scudsp-ppaf-read ()
+  "05FE0080h PPAF read: returns T0/S/Z/C/V/E/EX/PC and clears V, E and IRQ latch [YMIR], [MEDNAFEN-SS]."
+  (let* ((ex-vis (if (and (= *dsp-ex* 1) (= *dsp-ep* 0)) 1 0))
+         (val (logior (ash (the u32 *dsp-t0*) 23)
+                      (ash (the u32 *dsp-s*) 22)
+                      (ash (the u32 *dsp-z*) 21)
+                      (ash (the u32 *dsp-c*) 20)
+                      (ash (the u32 *dsp-v*) 19)
+                      (ash (the u32 *dsp-e*) 18)
+                      (ash (the u32 ex-vis) 16)
+                      (the u32 *dsp-pc*))))
+    (declare (type u8 ex-vis) (type u32 val))
+    (setq *dsp-v* 0 *dsp-e* 0 *dsp-irq-latch* 0)
+    val))
+
+(defun scudsp-ppaf-write (v)
+  "05FE0080h PPAF write: EP/PR pause control, EX/ES execute, LE PC load [YMIR], [MEDNAFEN-SS], [LIBYAUL]."
+  (declare (type u32 v))
+  (let ((ep (logbitp 25 v))
+        (pr (logbitp 26 v))
+        (es (logbitp 17 v))
+        (ex (logbitp 16 v))
+        (le (logbitp 15 v)))
+    (cond
+      (ep (setq *dsp-ep* 1))
+      (pr (setq *dsp-ep* 0))
+      (t (setq *dsp-ex* (if ex 1 0))))
+    (when le
+      (setq *dsp-pc* (logand v #xFF)
+            *dsp-next-ir* 0
+            *dsp-lps-on* 0))
+    (when (and (not ep) (not pr) es (= *dsp-ex* 0) (= *dsp-ep* 0))
+      (scudsp-step)))
+  nil)
+
+(defun scudsp-ppd-write (v)
+  "05FE0084h PPD write: store instruction into Program RAM[PC] and increment PC [YMIR], [MEDNAFEN-SS]."
+  (declare (type u32 v))
+  (unless (and (= *dsp-ex* 1) (= *dsp-ep* 0))
+    (setf (aref *dsp-prg* *dsp-pc*) v)
+    (setq *dsp-pc* (logand (+ *dsp-pc* 1) #xFF)))
+  nil)
+
+(defun scudsp-pda-write (v)
+  "05FE0088h PDA write: set 8-bit host Data RAM address RA (7:6 bank, 5:0 word) [YMIR], [MEDNAFEN-SS]."
+  (declare (type u32 v))
+  (setq *dsp-ra* (logand v #xFF))
+  nil)
+
+(defun scudsp-pdd-read ()
+  "05FE008Ch PDD read: read Data RAM[RA] and increment RA (FFFFFFFFh while running) [YMIR], [MEDNAFEN-SS]."
+  (if (and (= *dsp-ex* 1) (= *dsp-ep* 0))
+      #xFFFFFFFF
+      (let ((w (aref *dsp-ram* *dsp-ra*)))
+        (declare (type u32 w))
+        (setq *dsp-ra* (logand (+ *dsp-ra* 1) #xFF))
+        w)))
+
+(defun scudsp-pdd-write (v)
+  "05FE008Ch PDD write: write Data RAM[RA] and increment RA (ignored while running) [YMIR], [MEDNAFEN-SS]."
+  (declare (type u32 v))
+  (unless (and (= *dsp-ex* 1) (= *dsp-ep* 0))
+    (setf (aref *dsp-ram* *dsp-ra*) v)
+    (setq *dsp-ra* (logand (+ *dsp-ra* 1) #xFF)))
+  nil)
