@@ -143,6 +143,7 @@
     (setf (tcx-pitch-next c) 0
           (tcx-count c) 0 (tcx-next c) 0 (tcx-now c) 1 (tcx-hits c) 0 (tcx-uploads c) 0 (tcx-written c) 0
           (tcx-evicted c) 0 (tcx-bumped c) 0 (tcx-skipped c) 0))
+  (present-tmemo-invalidate)
   nil)
 
 (defun texcache-pages (address bytes)
@@ -511,7 +512,8 @@
          (declare (type (unsigned-byte 32) i))
          (when evicting
            (texcache-ht-remove c i (aref (tcx-address c) i) (aref (tcx-format c) i) (aref (tcx-size c) i)
-                               (aref (tcx-layout c) i) (aref (tcx-pitch c) i) (aref (tcx-bytes c) i)))
+                               (aref (tcx-layout c) i) (aref (tcx-pitch c) i) (aref (tcx-bytes c) i))
+           (present-tmemo-invalidate))
          (setf *texcache-evicted* (aref (tcx-image c) i)
                (aref (tcx-image c) i) 0
                (aref (tcx-address c) i) address (aref (tcx-format c) i) format (aref (tcx-size c) i) size
@@ -539,6 +541,7 @@
           (aref (tcx-rt-gen c) i) 0
           (aref (tcx-nonrt-hash c) i) 0
           (tcx-uploads c) (+ (tcx-uploads c) 1)))
+  (present-tmemo-invalidate)
   nil)
 
 (defun texcache-image (i)
@@ -622,6 +625,11 @@
   "the same in 32 bits, for who only asks whether it is another time"
   (declare (type (unsigned-byte 32) frames) (type (unsigned-byte 64) jobs))
   (wrap 32 (+ frames jobs *texcache-signals*)))
+
+(defun texcache-submit-epoch (frames jobs)
+  "32-bit epoch advancing on frame or command-buffer submission boundaries (independent of intra-submit GPU signals)"
+  (declare (type (unsigned-byte 32) frames) (type (unsigned-byte 64) jobs))
+  (wrap 32 (+ frames jobs)))
 
 (defconstant +texcache-recheck-most+ 8
   "the most frames between two looks at a texture whose memory did not change: as long can its old picture stay")

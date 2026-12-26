@@ -549,7 +549,7 @@
                       (sd32 12 (logior (ash 1 28) (ash (logand id #xFFF) 16) slot))
                       nv-timeout))))
       (declare (type u32 r))
-      (when (= r nv-ok) (mx-flush-targets))
+      (when (= r nv-ok) (mx-flush-targets) (mx-tex-units-forget 0))
       r)))
 
 (defun ctrl-takes-syncpt-p (c)
@@ -571,7 +571,7 @@
                           ((= (d32 8) 0) nv-timeout)
                           (t (nv-blocking-wait id (d32 4) (d32 8))))))
              (declare (type u32 r))
-             (when (= r nv-ok) (mx-flush-targets))
+             (when (= r nv-ok) (mx-flush-targets) (mx-tex-units-forget 0))
              (when (>= n 16) (sd32 12 (maxwell-syncpt-read id)))
              r))
           ((#x17 #x18) nv-ok)                                               ; MODULE_MUTEX, MODULE_REGRDWR
