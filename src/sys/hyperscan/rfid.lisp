@@ -61,28 +61,31 @@
         (aref (rfid-uid r) 7) #xE0)          ; ISO/IEC 15693 prefix
   nil)
 
-(defun rfid-crc16-raw (buf len)
-  "Compute raw ISO/IEC 15693 CRC-16-CCITT (init 0xFFFF, poly 0x8408, uninverted)."
-  (declare (type (simple-array u8 (*)) buf) (type u32 len))
-  (let ((crc #xFFFF))
-    (declare (type u16 crc))
-    (dotimes (i len)
-      (setq crc (logxor crc (aref buf i)))
-      (dotimes (b 8)
-        (if (logbitp 0 crc)
-            (setq crc (logxor (ash crc -1) #x8408))
-            (setq crc (ash crc -1)))))
-    crc))
+(defun rfid-crc16-byte (crc octet)
+  "Update the uninverted ISO/IEC 15693 CRC with one byte."
+  (declare (type u16 crc) (type u8 octet))
+  (setq crc (logxor crc octet))
+  (dotimes (b 8)
+    (if (logbitp 0 crc)
+        (setq crc (logxor (ash crc -1) #x8408))
+        (setq crc (ash crc -1))))
+  crc)
 
 (defun rfid-crc16 (buf len)
   "Compute final inverted ISO/IEC 15693 CRC-16 over LEN bytes of BUF."
-  (declare (type (simple-array u8 (*)) buf) (type u32 len))
-  (logand (lognot (rfid-crc16-raw buf len)) #xFFFF))
+  (declare (type (simple-array u8 (272)) buf) (type u32 len))
+  (let ((crc #xFFFF))
+    (declare (type u16 crc))
+    (dotimes (i len) (setq crc (rfid-crc16-byte crc (aref buf i))))
+    (logand (lognot crc) #xFFFF)))
 
 (defun rfid-crc-ok-p (buf len)
   "Return 1 when BUF[0..LEN-1] (including 2-byte trailing CRC) has valid ISO-15693 CRC."
-  (declare (type (simple-array u8 (*)) buf) (type u32 len))
-  (if (and (>= len 3) (= (rfid-crc16-raw buf len) +rfid-crc-ok+)) 1 0))
+  (declare (type (simple-array u8 (64)) buf) (type u32 len))
+  (let ((crc #xFFFF))
+    (declare (type u16 crc))
+    (dotimes (i len) (setq crc (rfid-crc16-byte crc (aref buf i))))
+    (if (and (>= len 3) (= crc +rfid-crc-ok+)) 1 0)))
 
 (defun rfid-resp-clear (r)
   (declare (type hs-rfid r))
