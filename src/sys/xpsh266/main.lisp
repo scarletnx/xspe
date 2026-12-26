@@ -52,7 +52,7 @@
 
 ;; the frame clock is the run loop's (this package): in the state, or a loaded state waits until the frame it was
 ;; saved at, its clock still the run's
-(define-state :packages (:sys.xpsh266) :variables (*frames* *next-frame* dev.storage.blk:*blk-disks*))
+(define-state :packages (:sys.xpsh266 :dev.video.vga) :variables (*frames* *next-frame* dev.storage.blk:*blk-disks*))
 
 ;; the disks' files are the run's and not the state's: a state made with others is refused (src/dev/storage/blk)
 (defun machine-before-save () (dev.storage.blk:blk-state-note) nil)
