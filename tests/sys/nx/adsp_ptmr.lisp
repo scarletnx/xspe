@@ -34,10 +34,11 @@
        '(1 1 t))
 (adsp-write-any #x00C0060C 4 1)                                     ; W1C status
 (sys.nx.adsp::adsp-lines)
-(check "ptmr W1C: clears status and deasserts PPI 29"
+(check "ptmr W1C: clears status; the edge of PPI 29 stays pending"
        (list (adsp-read-any #x00C0060C 4)
              (logbitp 29 (gic-dist-read *adsp-gic* 0 0 #x200)))
-       '(0 nil))
+       '(0 t))
+(adsp-write-any #x00C01280 4 #x20000000)                            ; ICPENDR0: PPI 29
 (adsp-write-any #x00C00600 4 0)                                     ; LOAD = COUNTER = 0
 (adsp-write-any #x00C00608 4 #x0001)                                ; one-shot, IRQ disabled, enable
 (sys.nx.adsp::adsp-ptmr-tick)
@@ -47,6 +48,29 @@
              (adsp-read-any #x00C0060C 4)
              (logbitp 29 (gic-dist-read *adsp-gic* 0 0 #x200)))
        '(nil 1 nil))
+
+;; An event flag that a handler leaves set interrupts once: PPI 29 is rising-edge sensitive ([A9MPTRM] 3.3.7)
+(check "ICFGR1: the timers' and the watchdog's PPIs edge-triggered, the legacy nFIQ and nIRQ not"
+       (adsp-read-any #x00C01C04 4) #x28800000)
+(adsp-write-any #x00C01000 4 1)                                     ; the distributor and the CPU interface on
+(adsp-write-any #x00C00104 4 #xFF)
+(adsp-write-any #x00C00100 4 1)
+(adsp-write-any #x00C01100 4 #x20000000)                            ; ISENABLER0: PPI 29
+(adsp-write-any #x00C0060C 4 1)
+(sys.nx.adsp::adsp-lines)
+(adsp-write-any #x00C00604 4 0)
+(adsp-write-any #x00C00608 4 #x0005)                                ; one-shot, IRQ enabled, enable
+(sys.nx.adsp::adsp-ptmr-tick)
+(sys.nx.adsp::adsp-lines)
+(let ((id (adsp-read-any #x00C0010C 4)))                            ; IAR, then EOIR, the flag not cleared
+  (adsp-write-any #x00C00110 4 id)
+  (sys.nx.adsp::adsp-lines)
+  (check "ptmr: an event flag left set interrupts once"
+         (list id (adsp-read-any #x00C0060C 4) (arm-irq-line *adsp*) (adsp-read-any #x00C0010C 4))
+         '(29 1 0 1023)))
+(adsp-write-any #x00C0060C 4 1)
+(adsp-write-any #x00C00100 4 0)
+(sys.nx.adsp::adsp-lines)
 
 ;; 2. Watchdog (0x00C0_0620..0x00C0_0634): timer mode PPI 30, W1C, watchdog mode reset status, disable sequence
 (adsp-write-any #x00C00620 4 0)                                     ; LOAD = COUNTER = 0
@@ -60,10 +84,10 @@
        '(1 0 t))
 (adsp-write-any #x00C0062C 4 1)                                     ; W1C status
 (sys.nx.adsp::adsp-lines)
-(check "wdog W1C: clears status and deasserts PPI 30"
+(check "wdog W1C: clears status; the edge of PPI 30 stays pending"
        (list (adsp-read-any #x00C0062C 4)
              (logbitp 30 (gic-dist-read *adsp-gic* 0 0 #x200)))
-       '(0 nil))
+       '(0 t))
 (adsp-write-any #x00C00620 4 0)                                     ; LOAD = COUNTER = 0
 (adsp-write-any #x00C00628 4 #x000B)                                ; watchdog mode, auto-reload, enable
 (sys.nx.adsp::adsp-ptmr-tick)

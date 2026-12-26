@@ -43,8 +43,8 @@
 ;;;; one) is set, deactivates the interrupt; then GICC_DIR does.
 ;;;;
 ;;;; Choices where the part leaves them (*unverified*): the SGIs' enable bits
-;;;; are writable; the PPIs are level-sensitive (ICFGR1 reads 0, ignores
-;;;; writes); the SGIs edge-triggered (ICFGR0 AAAAAAAAh); NSACR reads 0;
+;;;; are writable; the PPIs are level-sensitive but those the machine makes
+;;;; edge-triggered (GIC-PPI-EDGE; ICFGR1 says which, ignores writes); the SGIs edge-triggered (ICFGR0 AAAAAAAAh); NSACR reads 0;
 ;;;; the running priority (RPR) is the group priority of the interrupt
 ;;;; acknowledged last, as preemption compares it.
 ;;;;
@@ -204,6 +204,12 @@
   "CPU C's private line of interrupt ID (16-31) at LEVEL (1 high)"
   (declare (type gic g) (type u32 c id level))
   (gic-input g (gic-slot c id) level))
+
+(defun gic-ppi-edge (g c id)
+  "CPU C's private line of interrupt ID (16-31) is edge-triggered in this machine; after a GIC-RESET"
+  (declare (type gic g) (type u32 c id))
+  (setf (aref (gic-edge g) (gic-slot c id)) 1)
+  nil)
 
 (defun gic-spi (g id level)
   "the shared line of interrupt ID (32-223) at LEVEL (1 high)"
@@ -388,7 +394,7 @@
 (defdevreg gicd itargetsr  (#x820 :count 48) :keep 0 :read (gic-targets-read g c ns (+ 32 (* 4 i)))
   :write ((gic-targets-write g c ns (+ 32 (* 4 i)) written mask)))
 (defdevreg gicd icfgr-sgi  #xC00 :access :ro :read #xAAAAAAAA)
-(defdevreg gicd icfgr-ppi  #xC04 :access :ro :read 0)
+(defdevreg gicd icfgr-ppi  #xC04 :access :ro :read (gic-config-read g c ns 16))
 (defdevreg gicd icfgr      (#xC08 :count 12) :keep 0 :read (gic-config-read g c ns (+ 32 (* 16 i)))
   :write ((gic-config-write g c ns (+ 32 (* 16 i)) written mask)))
 (defdevreg gicd sgir       #xF00 :keep 0 :read 0 :write ((gic-sgi-send g c ns written)))

@@ -28,7 +28,8 @@
 ;;;; 4 KiB small pages, with DACR domain checks, AP[2:0]/AFE permission checks, and CP15 AT (PAR) lookups.
 ;;;; Cacheability/shareability/XN attributes and SCTLR.AFE are *unverified* against live audio firmware.
 ;;;; The timers count the ADSP's instructions (its PERIPHCLK here), divided by their prescalers: the global
-;;;; timer is interrupt 27, the private timer 29, of the A9's controller; the AGIC's CPU interface 1 reaches
+;;;; timer is interrupt 27, the private timer 29, the watchdog 30, of the A9's controller, edge-triggered
+;;;; ([A9MPTRM] 3.3.7): an event flag left set interrupts once. The AGIC's CPU interface 1 reaches
 ;;;; the A9 as its legacy nFIQ (28) and nIRQ (31), and straight to the core while the A9's CPU interface is
 ;;;; disabled (the bypass, [A9MPTRM] 3.3.8 *unverified: read from memory*).
 ;;;;
@@ -74,6 +75,9 @@
   (setq *adsp-stop* 0 *adsp-in* 0 *adsp-out* 0 *adsp-ptmr-div* 0 *adsp-gtmr-div* 0
         *adsp-wdog-div* 0 *adsp-wdog-dis* 0 *adsp-quiet-valid* 0)
   (gic-reset *adsp-gic*)
+  (gic-ppi-edge *adsp-gic* 0 27)
+  (gic-ppi-edge *adsp-gic* 0 29)
+  (gic-ppi-edge *adsp-gic* 0 30)
   (dev-reset *adsp-scu*)
   (ape-adsp-wfi 0)
   nil)

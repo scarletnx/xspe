@@ -1,9 +1,11 @@
 ok ptmr prescaler: counts down after prescaler+1 ticks
 ok ptmr auto-reload: sets status, reloads counter, raises PPI 29
-ok ptmr W1C: clears status and deasserts PPI 29
+ok ptmr W1C: clears status; the edge of PPI 29 stays pending
 ok ptmr one-shot: disables timer and masks PPI 29 when IRQ disabled
+ok ICFGR1: the timers' and the watchdog's PPIs edge-triggered, the legacy nFIQ and nIRQ not
+ok ptmr: an event flag left set interrupts once
 ok wdog timer mode: sets status, raises PPI 30, leaves reset status clear
-ok wdog W1C: clears status and deasserts PPI 30
+ok wdog W1C: clears status; the edge of PPI 30 stays pending
 ok wdog mode: sets reset status and auto-reloads
 ok wdog disable: broken sequence keeps watchdog mode bit 3
 ok wdog disable: 0x12345678 then 0x87654321 clears mode bit 3

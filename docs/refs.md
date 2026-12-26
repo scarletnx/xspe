@@ -3034,6 +3034,13 @@ they belong to.
   https://developer.arm.com/documentation/ddi0388/i/. The Cortex-A9's
   implementation choices: no generic timer, no hardware divide, the CP15
   registers PL0 reaches.
+- **[A9MPTRM]** Arm Limited. *Cortex-A9 MPCore Technical Reference Manual*,
+  revision r4p1, ARM DDI 0407I, 2012.
+  https://developer.arm.com/documentation/ddi0407/i/. The copy read has
+  SHA-256 397444b3030fedd22bf0e78b9239a85c5764752de1c02c03c1342b7887a57634.
+  The private region, the interrupt controller (3.3.7: the timers' and the
+  watchdog's PPIs are rising-edge sensitive, nFIQ and nIRQ level sensitive),
+  the private timer, watchdog and global timer (src/sys/nx/adsp).
 - **[A9FPU]** Arm Limited. *Cortex-A9 Floating-Point Unit Technical
   Reference Manual*, revision r4p1, ARM DDI 0408I, 2012.
   https://developer.arm.com/documentation/ddi0408/i/. VFPv3-D32 with the
