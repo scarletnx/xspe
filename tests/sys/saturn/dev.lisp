@@ -77,6 +77,24 @@
   (chk "vdp2-bg-blue" (screen-pixel 0 0) #x0000FF)
   (chk "vdp1-poly-red" (screen-pixel 20 20) #xFF0000)
   (chk "vdp1-edsr" (logand (sat-read16 #x25D00010) 2) 2)
+
+  ;; 6. The same sprite is an end marker with bit 15 set. Only the second list draws it.
+  (sat-write16 #x05C00000 #x8000)
+  (sat-write16 #x05C00004 #x0028)       ; 16-bit dots
+  (sat-write16 #x05C00008 #x0020)       ; texture at byte 0x100
+  (sat-write16 #x05C0000A #x0101)       ; eight dots, one row
+  (sat-write16 #x05C0000C 0)
+  (sat-write16 #x05C0000E 0)
+  (sat-write16 #x05C00020 #x8000)
+  (sat-write16 #x05C00100 #x83E0)
+  (sat-write16 #x25D00006 #x801F)
+  (sat-write16 #x25D00004 1)
+  (chk "end-skips-sprite" (sat-read16 #x05C80000) #x801F)
+  (chk "end-count" *vdp1-cmds-run* 2)
+  (sat-write16 #x05C00000 0)
+  (sat-write16 #x25D00004 1)
+  (chk "normal-sprite" (sat-read16 #x05C80000) #x83E0)
+  (chk "sprite-count" *vdp1-cmds-run* 3)
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 
   (format t "saturn_dev: ~D failures~%" *fail*))
