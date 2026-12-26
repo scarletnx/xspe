@@ -26,4 +26,18 @@ nx ccplex: core 3 starts at EL3 at 007C010100
 ok SGI wakes core 3 from powergate to updated reset vector
 ok no unmapped SoC accesses in powergate test
 ok reset clears FLOW_CTLR per-core halt and powergate masks
+ok each interrupt ends the halt that names it, and no other
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok LIC_IRQN: cores halted and skipped
+ok the LIC's line wakes the skipped core 1 in the next step
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok GIC_IRQN: cores halted and skipped
+ok the LIC's line does not end a halt that names the GIC's
+ok the GIC's line wakes the skipped core 1 in the next step
 [exit 0]

@@ -143,5 +143,64 @@
            (list *flow-cpu-halted* *flow-cpu-pwrgated* *soc-unmapped*)
            '(0 0 0))))
 
+;;; ---- the interrupts HALT_CPU<n>_EVENTS names: GIC_FIQN (8), GIC_IRQN (9), LIC_FIQN (10), LIC_IRQN (11) --------
+
+(defun wakes-p (bit irq fiq)
+  "1 when core 1, halted in the mode WAITEVENT (2) with BIT of its events set, wakes with IRQ and FIQ on its lines"
+  (w32 (+ +flow+ #x014) (logior #x40000000 (ash 1 bit)))
+  (flow-cpu-sync 1 irq fiq 0 0)
+  (- 1 (flow-cpu-halted-p 1)))
+
+(defun test-halt-names-its-interrupts ()
+  (soc-reset)
+  (ccplex-reset)
+  ;; the lines: the GIC's FIQ, its IRQ, the LIC's FIQ, its IRQ, each alone against each bit
+  (check "each interrupt ends the halt that names it, and no other"
+         (loop for bit from 8 to 11
+               collect (loop for (irq fiq) in '((0 1) (1 0) (0 2) (2 0)) collect (wakes-p bit irq fiq)))
+         '((1 0 0 0) (0 1 0 0) (0 0 1 0) (0 0 0 1))))
+
+(defun halt-both-and-skip (events)
+  "core 0 halted with no event but SEV's, core 1 by EVENTS, stepped until the CCPLEX skips all four cores"
+  (soc-reset)
+  (ccplex-reset)
+  (setq *soc-ns* 0 *soc-cpu* 1)
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicc+ #x00) 1)
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicd+ #x104) 4)                    ; enable SPI 34, to CPU 1
+  (soc-write32 (+ +gicd+ #x820) (ash 2 16) #x00FF0000)
+  (setq *soc-cpu* 0)
+  (w32 #x60004024 4)                          ; the LIC's CPU_IER_SET: interrupt 2 (SPI 34)
+  (w32 +tzram+ #x14000000)                    ; b .
+  (power-on-cores '(0 15 14 9))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 3 (ash 3 16) (ash 1 29)))
+  (ccplex-step)
+  (w32 (+ +flow+ #x000) #x40000000)
+  (w32 (+ +flow+ #x014) (logior #x40000000 events))
+  (dotimes (i 4) (ccplex-step))
+  (list *ccplex-cache-valid* (flow-cpu-halted-p 1) (aref *ccplex-insns* 1)))
+
+(defun core1-after-step ()
+  "after one more step: core 1 halted, its count, INTR_FLAG, and core 0 still halted"
+  (ccplex-step)
+  (list (flow-cpu-halted-p 1) (aref *ccplex-insns* 1) (logand (r32 (+ +flow+ #x018)) #x8000) (flow-cpu-halted-p 0)))
+
+(defun test-halt-wake-from-skipped-steps ()
+  (check "LIC_IRQN: cores halted and skipped" (halt-both-and-skip (ash 1 11)) '(1 1 1))
+  (sys.nx.soc::lic-set-irq 2 1)               ; the line alone: no register is written
+  (check "the LIC's line wakes the skipped core 1 in the next step" (core1-after-step) '(0 2 #x8000 1))
+  (check "GIC_IRQN: cores halted and skipped" (halt-both-and-skip (ash 1 9)) '(1 1 1))
+  (sys.nx.soc::lic-set-irq 2 1)
+  (check "the LIC's line does not end a halt that names the GIC's" (core1-after-step) '(1 1 0 1))
+  (dotimes (i 4) (ccplex-step))
+  (gic-spi *gic* 34 1)
+  (check "the GIC's line wakes the skipped core 1 in the next step" (core1-after-step) '(0 2 #x8000 1)))
+
 (test-halt-irq-and-event-wake)
 (test-wfi-powergate-and-sgi-wake)
+(test-halt-names-its-interrupts)
+(test-halt-wake-from-skipped-steps)

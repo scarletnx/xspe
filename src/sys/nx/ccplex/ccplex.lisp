@@ -569,7 +569,9 @@
               (on0 (logand *ccplex-on* bit)) (stopped0 (logand *ccplex-stopped* bit)))
           (declare (type u64 cgen0 tgen0 touch0 pc0)
                    (type u32 event0 irq0 fiq0 raised wait0 pstate0 exc0 on0 stopped0))
-          (when (= (flow-cpu-sync n irq fiq (a64-event c) (a64-wait c)) 1)
+          (when (= (flow-cpu-sync n (logior irq (ash *lic-cpu-irq-line* 1)) (logior fiq (ash *lic-cpu-fiq-line* 1))
+                                  (a64-event c) (a64-wait c))
+                   1)
             (setq *ccplex-on* (logand *ccplex-on* (lognot bit))))
           (if (= (soc-cpu-running n) 0)
               (when (= (flow-cpu-halted-p n) 0)
@@ -652,7 +654,8 @@
 ;;; ---- a stretch of steps ----------------------------------------------------------------------------
 ;;; Mostly one core works and the others sleep. While nothing a turn asks for changes, a full turn of a core
 ;;; at work comes down to CCPLEX-INSN, and that of a quiet core to its count. What a turn asks for:
-;;; the counter, the SoC's registers (CAR, PMC, the flow controller: SOC-CPU-RUNNING, FLOW-CPU-SYNC) and
+;;; the counter, the SoC's registers (CAR, PMC, the flow controller: SOC-CPU-RUNNING, FLOW-CPU-SYNC), the
+;;; LIC's lines to the CPUs and
 ;;; the event registers of the other cores: their writers change *SOC-TOUCH-GEN*; the timers' registers:
 ;;; A64-TIMER-GEN; the GIC's outputs, which a read (IAR) changes too: compared themselves.
 

@@ -17,7 +17,7 @@
     #:*flow-cop-halt-reg* #:*flow-cop-halted* #:flow-cop-halted-p #:flow-cop-wake
     #:*flow-cpu-halted* #:*flow-cpu-pwrgated* #:flow-read #:flow-cpu-halted-p #:flow-cpu-sync
     #:*soc-pmc-reset-req* #:*soc-pmc-reset-src* #:soc-pmc-reboot #:*tsec-keys*
-    #:lic-cop-irq-pending-p #:lic-cop-fiq-pending-p
+    #:lic-cop-irq-pending-p #:lic-cop-fiq-pending-p #:*lic-cpu-irq-line* #:*lic-cpu-fiq-line*
     #:soc-cpu-reset-vector #:soc-cpu-running #:soc-counter #:soc-counter-gen #:*soc-touch-gen*
     #:+bpmp-insns-per-us+ #:*soc-halt-gen* #:soc-halt-bump #:soc-next-event-us #:*soc-next-frame*
     #:*soc-wait-hint* #:soc-wait-quiet #:soc-ram-fetch-word #:soc-ram-fetch-half
