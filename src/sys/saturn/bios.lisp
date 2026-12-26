@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; When no real 512 KiB Saturn Boot ROM is loaded (*bios-loaded* = 0), bios-install-hle
-;;;; installs standard Sega Saturn BIOS vectors and SH-2 trampolines ([LIBYAUL] bios.h /
+;;;; installs standard Saturn BIOS vectors and SH-2 trampolines ([LIBYAUL] bios.h /
 ;;;; scu/ic.h / bup/bup.h, [YABAUSE] bios.c, [JOENGINE] backup.c):
 ;;;;   - 06000100h..0600017Fh: SCU IRQ vectors 40h..5Fh -> Boot ROM SH-2 wrappers (00000400h..000005FFh)
 ;;;;     that save R0..R7/PR/MACH/MACL, call the SYS_SETUINT handler in 06000900h + vec*4,
@@ -324,7 +324,7 @@
                              +bios-frt-ici-rte+)
                             ((= is-slave 1)
                              +bios-empty-rte+)
-                            (t +bios-empty-rts+))
+                            (t +bios-empty-rte+))
                       r5)))
          (declare (type u8 is-slave) (type u32 vec base fn))
          (sat-write32 (wrap 32 (+ base (* vec 4))) fn)))

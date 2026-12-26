@@ -334,5 +334,6 @@
   (smpc-command cmd)
   (unless (and (= cmd #x10) (logbitp 7 *smpc-sr*))
     (setf (aref *smpc-oreg* 31) cmd))
-  (setq *smpc-sf* 0)
+  (when (= *smpc-ib-phase* 0)
+    (setq *smpc-sf* 0))
   nil)

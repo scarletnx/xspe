@@ -135,6 +135,55 @@ FILE \"cdisc-t2.bin\" BINARY
       (cd-chk "iso-raw-data" (mem-read 32 (+ out 16)) #x49534F31)
       (cd-chk "iso-usr-152" (cdisc-read-user 152 out) 1)
       (cd-chk "iso-usr-data" (mem-read 32 out) #x49534F31)
+      (cdisc-close)
+
+      ;; 4. SD-only .gdi sheet (no HD track >= 45000) sets *cdisc-end* and reads raw + audio
+      (let ((glen (cd-put-str cue
+                    "2
+1 0 4 2352 cdisc-t1.bin 0
+2 2 0 2352 cdisc-t2.bin 0
+")))
+        (declare (type u32 glen))
+        (cd-write-file "cdisc-sd.gdi" cue glen))
+      (let ((nlen (cd-put-str *cd-path* "cdisc-sd.gdi")))
+        (declare (type u32 nlen))
+        (cd-chk "gdi-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+      (cd-chk "gdi-tracks" *cdisc-tracks* 2)
+      (cd-chk "gdi-end" *cdisc-end* 154)
+      (cd-chk "gdi-tr-150" (cdisc-track-of 150) 1)
+      (cd-chk "gdi-u150" (cdisc-read-user 150 out) 1)
+      (cd-chk "gdi-u150-magic" (mem-read 32 out) #x53415431)
+      (cd-chk "gdi-a153" (cdisc-read-audio 153 out) 2)
+      (cd-chk "gdi-a153-pcm" (mem-read 16 out :le) #xBEEF)
+      (cdisc-close)
+
+      ;; 5. Raw single-track 2352-byte .bin direct open
+      (let ((nlen (cd-put-str *cd-path* "cdisc-t1.bin")))
+        (declare (type u32 nlen))
+        (cd-chk "bin-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+      (cd-chk "bin-tracks" *cdisc-tracks* 1)
+      (cd-chk "bin-end" *cdisc-end* 152)
+      (cd-chk "bin-u151" (cdisc-read-user 151 out) 1)
+      (cd-chk "bin-u151-magic" (mem-read 32 out) #x53454332)
+      (cdisc-close)
+
+      ;; 6. Cooked 2048-byte .iso direct open (17 sectors with ISO 9660 PVD at LBA 16)
+      (let ((iso17 (stage-alloc (* 17 2048))))
+        (declare (type u32 iso17))
+        (guest-zero iso17 (* 17 2048))
+        (mem-write 32 iso17 #x49534F30)
+        (mem-write 8 (+ iso17 (* 16 2048)) 1)
+        (cd-put-str (+ iso17 (* 16 2048) 1) "CD001")
+        (cd-write-file "cdisc-d.iso" iso17 (* 17 2048)))
+      (let ((nlen (cd-put-str *cd-path* "cdisc-d.iso")))
+        (declare (type u32 nlen))
+        (cd-chk "iso-open" (wrap 32 (cdisc-open-path *cd-path* nlen)) 0))
+      (cd-chk "iso-tracks" *cdisc-tracks* 1)
+      (cd-chk "iso-end" *cdisc-end* 167)
+      (cd-chk "iso-direct-u150" (cdisc-read-user 150 out) 1)
+      (cd-chk "iso-direct-magic" (mem-read 32 out) #x49534F30)
+      (cd-chk "iso-direct-pvd" (cdisc-read-user 166 out) 1)
+      (cd-chk "iso-pvd-type" (mem-read 8 out) 1)
       (cdisc-close)))
 
   (cd-rm-file "cdisc-t1.bin")
@@ -142,5 +191,7 @@ FILE \"cdisc-t2.bin\" BINARY
   (cd-rm-file "cdisc-t.cue")
   (cd-rm-file "cdisc-iso.bin")
   (cd-rm-file "cdisc-iso.cue")
+  (cd-rm-file "cdisc-sd.gdi")
+  (cd-rm-file "cdisc-d.iso")
   (host-write-string "lib_cdisc: ") (host-write-udec *cd-fails*) (host-write-string " failures") (host-newline)
   *cd-fails*)

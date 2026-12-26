@@ -59,8 +59,10 @@
   (when (= *bios-loaded* 0)
     (let ((pc (sh-pc *msh2*)))
       (declare (type u32 pc))
-      (when (and (= (logand pc 3) 0) (>= pc +bios-stub-base+) (< pc +bios-stub-end+) (/= pc +bios-empty-rts+))
-        (saturn-bios-call pc))))
+      ;; Run HLE BIOS service in the RTS delay slot (stub + 2) where sh-taken=1 prevents IRQ preemption
+      (when (and (= (logand pc 3) 2) (> pc +bios-stub-base+) (< pc +bios-stub-end+)
+                 (/= (- pc 2) +bios-empty-rts+))
+        (saturn-bios-call (- pc 2)))))
   (isa.sh::sh2-step *msh2*)
   (when (>= (sh-stop *msh2*) 2)
     (return-from saturn-step nil))

@@ -38,14 +38,17 @@
   (chk "ssh2-off" *ssh2-on* 0)
   (setq *smpc-pad1* #xBEEF)
   ;; Hardware SMPC INTBACK: Phase A status report -> CONTINUE -> Phase B peripheral stream
+  (sat-write8 #x20100063 #x01)          ; SF = 1 before issuing INTBACK
   (sat-write8 #x20100001 #x01)          ; IREG0: status request
   (sat-write8 #x20100003 #x08)          ; IREG1: PEN=1, 15-byte mode
   (sat-write8 #x20100005 #xF0)          ; IREG2: F0h
   (sat-write8 #x2010001F #x10)          ; INTBACK
   (chk "smpc-stat-sr"   (sat-read8 #x20100061) #x6F) ; PDL=1, NPE=1, P1/P2=3
+  (chk "smpc-stat-sf"   (sat-read8 #x20100063) #x01) ; SF stays 1 across Phase A -> Phase B
   (chk "smpc-area"      (sat-read8 #x20100033) #x04) ; OREG9: NA area code
   (sat-write8 #x20100001 #x80)          ; IREG0: CONTINUE (bit 7 toggle)
   (chk "smpc-per-sr"    (sat-read8 #x20100061) #xC0) ; bit7=1 (periph), PDL=1, NPE=0
+  (chk "smpc-per-sf"    (sat-read8 #x20100063) #x00) ; SF clears at end of Phase B
   (chk "smpc-port1-hdr" (sat-read8 #x20100021) #xF1) ; OREG0: direct, 1 conn
   (chk "smpc-pad-id"    (sat-read8 #x20100023) #x02) ; OREG1: Standard Pad (02h)
   (chk "smpc-pad-hi"    (sat-read8 #x20100025) #xBE) ; OREG2
@@ -85,6 +88,26 @@
   (sat-write16 #x25890018 #x5100)       ; Get Sector Number -> 0
   (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
   (chk "cdb-part0-del"  (sat-read16 #x25890024) 0)
+  ;; Play Disc (10h) end-raw=#xFFFFFF keeps previous end and #x800000 (len 0) does not underflow
+  (sat-write16 #x25890018 #x1080) (sat-write16 #x2589001C #x0096)
+  (sat-write16 #x25890020 #x0080) (sat-write16 #x25890024 #x000A) ; 150..159
+  (sat-write16 #x25890018 #x1080) (sat-write16 #x2589001C #x0096)
+  (sat-write16 #x25890020 #x00FF) (sat-write16 #x25890024 #xFFFF) ; keep end = 159
+  (chk "cdb-play-keep"  *cdb-play-end* 159)
+  (sat-write16 #x25890018 #x1080) (sat-write16 #x2589001C #x0000)
+  (sat-write16 #x25890020 #x0080) (sat-write16 #x25890024 #x0000) ; start=0, len=0 -> end=0
+  (chk "cdb-play-len0"  *cdb-play-end* 0)
+  ;; Move Sector Data (66h) succeeds even when buffer pool is 100% full (200/200 blocks)
+  (sat-write16 #x25890018 #x6400) (sat-write16 #x2589001C 0)
+  (sat-write16 #x25890020 #x0000) (sat-write16 #x25890024 200)    ; fill all 200 blocks in part 0
+  (sat-write16 #x25890018 #x0600) (sat-write16 #x2589001C 0) (sat-write16 #x25890020 0) (sat-write16 #x25890024 0)
+  (chk "cdb-pool-full"  *cdb-free-blocks* 0)
+  (sat-write16 #x25890018 #x6601) (sat-write16 #x2589001C 0)
+  (sat-write16 #x25890020 #x0000) (sat-write16 #x25890024 2)      ; move 2 sectors part 0 -> filter 1 (part 1)
+  (sat-write16 #x25890018 #x5100) (sat-write16 #x2589001C 0) (sat-write16 #x25890020 #x0100) (sat-write16 #x25890024 0)
+  (chk "cdb-move-full"  (sat-read16 #x25890024) 2)
+  (sat-write16 #x25890018 #x48FC) (sat-write16 #x2589001C 0) (sat-write16 #x25890020 #xFF00) (sat-write16 #x25890024 0)
+  (chk "cdb-reset-free" *cdb-free-blocks* 200)
 
   ;; 3c. Saturn BIOS HLE Work RAM table (06000300h..06000358h), Slave SSHON via vec 94h, BCR1 and FRT ICI
   (chk "bios-setuint-ptr" (sat-read32 #x06000300) #x00000814)

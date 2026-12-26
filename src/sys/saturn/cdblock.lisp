@@ -1,7 +1,7 @@
 ;;;; cdblock.lisp - Saturn CD Block (YGR/SH-1 at 05800000h..058FFFFFh): registers, commands, 200-sector buffer and ISO FS.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Declarative model of the Sega Saturn CD Block host interface ([MAME] saturn_cd_hle.cpp,
+;;;; Declarative model of the Saturn CD Block host interface ([MAME] saturn_cd_hle.cpp,
 ;;;; [YMIR] cdblock.cpp / ygr.cpp, [LIBYAUL] cd-block-internal.h / cmd.h, [MEDNAFEN-SS] cdb.c):
 ;;;;   - Registers decoded on (addr & 3Eh) across A-Bus CS2 (05800000h..058FFFFFh):
 ;;;;     +00h/+02h DTR (16/32-bit host FIFO), +08h HIRQ (w0c, 14 bits), +0Ch HIRQMASK,
@@ -68,6 +68,7 @@
                *cdb-fs-end* *cdb-play-lines*)
          (type u32 *cdb-fad* *cdb-play-start* *cdb-play-end* *cdb-actual-words*
                *cdb-xfer-sec-off* *cdb-xfer-sec-cnt* *cdb-xfer-byte-pos*
+               *cdb-xfer-cur-sec* *cdb-xfer-cur-off*
                *cdb-xfer-total-bytes* *cdb-xfer-words-done* *cdb-fs-base-fid*
                *cdb-search-fad* *cdb-cmds-run*)
          (type (simple-array u8 (200)) *cdb-blk-used* *cdb-blk-fn* *cdb-blk-cn* *cdb-blk-sm* *cdb-blk-ci*)
@@ -109,6 +110,8 @@
 (defparameter *cdb-xfer-sec-off* 0)
 (defparameter *cdb-xfer-sec-cnt* 0)
 (defparameter *cdb-xfer-byte-pos* 0)
+(defparameter *cdb-xfer-cur-sec* 0)
+(defparameter *cdb-xfer-cur-off* 0)
 (defparameter *cdb-xfer-total-bytes* 0)
 (defparameter *cdb-xfer-words-done* 0)
 (defparameter *cdb-fs-count* 0)
@@ -290,6 +293,7 @@
         *cdb-fad* 150 *cdb-play-start* 150 *cdb-play-end* 150 *cdb-play-lines* 0
         *cdb-actual-words* 0
         *cdb-xfer-sec-off* 0 *cdb-xfer-sec-cnt* 0 *cdb-xfer-byte-pos* 0
+        *cdb-xfer-cur-sec* 0 *cdb-xfer-cur-off* 0
         *cdb-xfer-total-bytes* 0 *cdb-xfer-words-done* 0
         *cdb-fs-count* 0 *cdb-fs-base-fid* 0 *cdb-fs-end* 0
         *cdb-cmds-run* 0)
@@ -449,20 +453,23 @@
     ((or (= *cdb-xfer-mode* +cdb-xfer-get+) (= *cdb-xfer-mode* +cdb-xfer-get-del+))
      (if (< *cdb-xfer-byte-pos* *cdb-xfer-total-bytes*)
          (let* ((part *cdb-xfer-part*)
-                (rem *cdb-xfer-byte-pos*)
-                (sec-idx *cdb-xfer-sec-off*)
                 (cnt (aref *cdb-part-cnt* part))
                 (w 0))
-           (declare (type u8 part) (type u32 rem sec-idx) (type u16 cnt w))
-           (loop while (< sec-idx cnt) do
-             (let* ((blk (aref *cdb-part-blks* (cdb-part-idx part sec-idx)))
+           (declare (type u8 part) (type u16 cnt w))
+           (loop while (< *cdb-xfer-cur-sec* cnt) do
+             (let* ((blk (aref *cdb-part-blks* (cdb-part-idx part *cdb-xfer-cur-sec*)))
                     (bsz (aref *cdb-blk-size* blk)))
                (declare (type u8 blk) (type u16 bsz))
-               (if (< rem bsz)
+               (if (< *cdb-xfer-cur-off* bsz)
                    (progn
-                     (setq w (mem-read 16 (+ (cdb-blk-addr blk) rem)))
+                     (setq w (mem-read 16 (+ (cdb-blk-addr blk) *cdb-xfer-cur-off*))
+                           *cdb-xfer-cur-off* (+ *cdb-xfer-cur-off* 2))
+                     (when (>= *cdb-xfer-cur-off* bsz)
+                       (setq *cdb-xfer-cur-off* 0
+                             *cdb-xfer-cur-sec* (+ *cdb-xfer-cur-sec* 1)))
                      (return))
-                   (setq rem (- rem bsz) sec-idx (+ sec-idx 1)))))
+                   (setq *cdb-xfer-cur-off* 0
+                         *cdb-xfer-cur-sec* (+ *cdb-xfer-cur-sec* 1)))))
            (setq *cdb-xfer-byte-pos* (+ *cdb-xfer-byte-pos* 2)
                  *cdb-xfer-words-done* (+ *cdb-xfer-words-done* 1))
            (when (>= *cdb-xfer-byte-pos* *cdb-xfer-total-bytes*)
@@ -535,7 +542,7 @@
           (loop while (< off 2048) do
             (let ((rlen (mem-read 8 (+ +cdb-raw-tmp+ off))))
               (declare (type u8 rlen))
-              (if (or (= rlen 0) (> (+ off rlen) 2048))
+              (if (or (< rlen 33) (> (+ off rlen) 2048))
                   (setq off 2048)
                   (let ((lba (mem-read 32 (+ +cdb-raw-tmp+ off 2) :le))
                         (fsz (mem-read 32 (+ +cdb-raw-tmp+ off 10) :le))
@@ -612,9 +619,9 @@
 (defun cdb-tick ()
   "Advance CD Block periodic subcode Q (~75 Hz in PAUSE/PLAY) and 2x playback (~150 sectors/s)."
   (when (= *cdisc-open* 1)
-    (setq *cdb-play-lines* (+ *cdb-play-lines* 1))
     (cond
       ((= *cdb-status* +cdb-stat-play+)
+       (setq *cdb-play-lines* (+ *cdb-play-lines* 1))
        (when (>= *cdb-play-lines* 100)
          (setq *cdb-play-lines* 0)
          (if (<= *cdb-fad* *cdb-play-end*)
@@ -630,9 +637,12 @@
                (setq *cdb-status* +cdb-stat-pause+)
                (cdb-set-hirq +hirq-pend+)))))
       ((or (= *cdb-status* +cdb-stat-pause+) (= *cdb-status* +cdb-stat-standby+))
+       (setq *cdb-play-lines* (+ *cdb-play-lines* 1))
        (when (>= *cdb-play-lines* 210)
          (setq *cdb-play-lines* 0)
-         (cdb-set-hirq +hirq-scdq+)))))
+         (cdb-set-hirq +hirq-scdq+)))
+      (t
+       (setq *cdb-play-lines* 0))))
   nil)
 
 ;;; ---- Helper to decode Play/Seek position word --------------------------------------------
@@ -737,9 +747,12 @@
          (e-lo *cdb-cmd-cr4*)
          (start (cdb-decode-pos s-hi s-lo 0))
          (end-raw (logior (ash e-hi 16) e-lo))
-         (end (if (logbitp 23 end-raw)
-                  (+ start (logand end-raw #x7FFFFF) -1)
-                  (cdb-decode-pos e-hi e-lo 1))))
+         (end (cond ((= end-raw #xFFFFFF) *cdb-play-end*)
+                    ((logbitp 23 end-raw)
+                     (let ((len (logand end-raw #x7FFFFF)))
+                       (declare (type u32 len))
+                       (if (> len 0) (+ start len -1) start)))
+                    (t (cdb-decode-pos e-hi e-lo 1)))))
     (declare (type u8 s-hi e-hi) (type u16 s-lo e-lo) (type u32 start end-raw end))
     (setq *cdb-play-start* start
           *cdb-fad* start
@@ -1031,6 +1044,8 @@
               *cdb-xfer-sec-off* s0
               *cdb-xfer-sec-cnt* take
               *cdb-xfer-byte-pos* 0
+              *cdb-xfer-cur-sec* s0
+              *cdb-xfer-cur-off* 0
               *cdb-xfer-total-bytes* bytes
               *cdb-xfer-words-done* 0))))
   (cdb-reply-status)
@@ -1087,29 +1102,58 @@
              (n (if (= num #xFFFF) (if (< s0 cnt) (- cnt s0) 0) num))
              (take (if (< s0 cnt) (min n (- cnt s0)) 0)))
         (declare (type u16 cnt) (type u32 s0 n take))
-        (dotimes (i take)
-          (let* ((sblk (aref *cdb-part-blks* (cdb-part-idx src-part (+ s0 i))))
-                 (dst (cdb-route-filter dst-flt (aref *cdb-blk-fad* sblk)
-                                        (aref *cdb-blk-fn* sblk) (aref *cdb-blk-cn* sblk)
-                                        (aref *cdb-blk-sm* sblk) (aref *cdb-blk-ci* sblk))))
-            (declare (type u8 sblk dst))
-            (when (< dst +cdb-max-parts+)
-              (let ((dblk (cdb-alloc-block)))
-                (declare (type u8 dblk))
-                (when (/= dblk #xFF)
-                  (let ((dcnt (aref *cdb-part-cnt* dst)))
-                    (declare (type u16 dcnt))
-                    (guest-move (cdb-blk-addr dblk) (cdb-blk-addr sblk) (aref *cdb-blk-size* sblk))
-                    (setf (aref *cdb-blk-fad* dblk) (aref *cdb-blk-fad* sblk)
-                          (aref *cdb-blk-size* dblk) (aref *cdb-blk-size* sblk)
-                          (aref *cdb-blk-fn* dblk) (aref *cdb-blk-fn* sblk)
-                          (aref *cdb-blk-cn* dblk) (aref *cdb-blk-cn* sblk)
-                          (aref *cdb-blk-sm* dblk) (aref *cdb-blk-sm* sblk)
-                          (aref *cdb-blk-ci* dblk) (aref *cdb-blk-ci* sblk)
-                          (aref *cdb-part-blks* (cdb-part-idx dst dcnt)) dblk
-                          (aref *cdb-part-cnt* dst) (+ dcnt 1))))))))
-        (when (= is-move 1)
-          (cdb-delete-sectors src-part (wrap 16 s0) (wrap 16 take))))))
+        (if (= is-move 1)
+            ;; Move: re-link block handles directly (zero allocation, safe when pool is full)
+            (let ((keep s0)
+                  (tail (- cnt (+ s0 take))))
+              (declare (type u32 keep tail))
+              (dotimes (i take)
+                (let* ((sblk (aref *cdb-part-blks* (cdb-part-idx src-part (+ s0 i))))
+                       (dst (cdb-route-filter dst-flt (aref *cdb-blk-fad* sblk)
+                                              (aref *cdb-blk-fn* sblk) (aref *cdb-blk-cn* sblk)
+                                              (aref *cdb-blk-sm* sblk) (aref *cdb-blk-ci* sblk))))
+                  (declare (type u8 sblk dst))
+                  (cond
+                    ((= dst src-part)
+                     (setf (aref *cdb-part-blks* (cdb-part-idx src-part keep)) sblk)
+                     (setq keep (+ keep 1)))
+                    ((< dst +cdb-max-parts+)
+                     (let ((dcnt (aref *cdb-part-cnt* dst)))
+                       (declare (type u16 dcnt))
+                       (setf (aref *cdb-part-blks* (cdb-part-idx dst dcnt)) sblk
+                             (aref *cdb-part-cnt* dst) (+ dcnt 1))))
+                    (t
+                     (cdb-free-block sblk)))))
+              (dotimes (i tail)
+                (setf (aref *cdb-part-blks* (cdb-part-idx src-part (+ keep i)))
+                      (aref *cdb-part-blks* (cdb-part-idx src-part (+ s0 take i)))))
+              (setf (aref *cdb-part-cnt* src-part) (wrap 16 (+ keep tail))))
+            ;; Copy: allocate new blocks and signal *cdb-copy-err* / BFUL if pool exhausts
+            (dotimes (i take)
+              (let* ((sblk (aref *cdb-part-blks* (cdb-part-idx src-part (+ s0 i))))
+                     (dst (cdb-route-filter dst-flt (aref *cdb-blk-fad* sblk)
+                                            (aref *cdb-blk-fn* sblk) (aref *cdb-blk-cn* sblk)
+                                            (aref *cdb-blk-sm* sblk) (aref *cdb-blk-ci* sblk))))
+                (declare (type u8 sblk dst))
+                (when (< dst +cdb-max-parts+)
+                  (let ((dblk (cdb-alloc-block)))
+                    (declare (type u8 dblk))
+                    (if (= dblk #xFF)
+                        (progn
+                          (setq *cdb-copy-err* #xFF)
+                          (cdb-set-hirq +hirq-bful+)
+                          (return))
+                        (let ((dcnt (aref *cdb-part-cnt* dst)))
+                          (declare (type u16 dcnt))
+                          (guest-move (cdb-blk-addr dblk) (cdb-blk-addr sblk) (aref *cdb-blk-size* sblk))
+                          (setf (aref *cdb-blk-fad* dblk) (aref *cdb-blk-fad* sblk)
+                                (aref *cdb-blk-size* dblk) (aref *cdb-blk-size* sblk)
+                                (aref *cdb-blk-fn* dblk) (aref *cdb-blk-fn* sblk)
+                                (aref *cdb-blk-cn* dblk) (aref *cdb-blk-cn* sblk)
+                                (aref *cdb-blk-sm* dblk) (aref *cdb-blk-sm* sblk)
+                                (aref *cdb-blk-ci* dblk) (aref *cdb-blk-ci* sblk)
+                                (aref *cdb-part-blks* (cdb-part-idx dst dcnt)) dblk
+                                (aref *cdb-part-cnt* dst) (+ dcnt 1))))))))))))
   (cdb-reply-status)
   (cdb-set-hirq (logior +hirq-cmok+ +hirq-ecpy+))
   nil)
