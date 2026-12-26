@@ -274,7 +274,7 @@ set(XSPE_CORE_ADDRSPACE ${CMAKE_CURRENT_LIST_DIR}/core/addrspace.lisp ${CMAKE_CU
 # a unit of a machine that another processor may run, declared once (core/unit.lisp), over the devices whose registers it reaches
 set(XSPE_CORE_UNIT ${CMAKE_CURRENT_LIST_DIR}/core/unit.lisp)
 # LV2-as-host :cell runtime pass-planner (os/lv2/cellplan.lisp), loaded by every XSPE_PLATFORM=lv2 kit
-set(XSPE_LV2_CELLPLAN ${XSPE_CORE_UNIT} ${CMAKE_CURRENT_LIST_DIR}/os/lv2/cellplan.lisp)
+set(XSPE_LV2_CELLPLAN ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${CMAKE_CURRENT_LIST_DIR}/os/lv2/cellplan.lisp)
 # a machine's memory map, declared once (core/busmap.lisp): a machine that has one names it, and no plan search reads it
 set(XSPE_CORE_BUSMAP ${CMAKE_CURRENT_LIST_DIR}/core/busmap.lisp)
 # such a unit in windows of time, on a host thread or in turns, over the thread machinery (core/sched/files.cmake)
