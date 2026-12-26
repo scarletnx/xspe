@@ -654,7 +654,7 @@
   (ast-init)
   (let ((k (unit-new (- (tk ttop) (pp tbase)))) (mk 0))
     (declare (type (unsigned-byte 32) k mk))
-    (setf (ps tb0) (pp tbase) (ps n) (- (tk ttop) (pp tbase)) (ps i) 2
+    (setf (ps nrun) 0 (ps tb0) (pp tbase) (ps n) (- (tk ttop) (pp tbase)) (ps i) 2
           (ps bad) 0 (ps nerr) 0 (ps nmsg) 0 (ps depth) 0 (ps fn-sym) 0
           (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps nlbuf) 0 (ps nstk) 0 (ps np) 0
           (un sym0 k) (sy n) (un node0 k) (ca n))
@@ -686,8 +686,8 @@
   (ast-init)
   (let ((k (unit-new ntok)) (mk 0))
     (declare (type (unsigned-byte 32) k mk))
-    (setf (ps tb0) (pp tbase) (ps n) ntok (ps i) 1 (ps bad) 0 (ps nerr) 0 (ps nmsg) 0 (ps depth) 0 (ps fn-sym) 0
-          (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps nlbuf) 0 (ps nstk) 0 (ps np) 0
+    (setf (ps tb0) (pp tbase) (ps n) ntok (ps i) 1 (ps bad) 0 (ps nrun) 0 (ps nerr) 0 (ps nmsg) 0
+          (ps depth) 0 (ps fn-sym) 0 (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps nlbuf) 0 (ps nstk) 0 (ps np) 0
           (un sym0 k) (sy n) (un node0 k) (ca n))
     ;; builtins the lowering knows: __builtin_popcount ... are not declared (they are GNU); the prelude covers
     ;; the headers

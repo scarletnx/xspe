@@ -72,15 +72,6 @@
          (or (= (tk len (+ (ps tb0) i 1)) 2)
              (name-is (tks (+ i 1)) "\"yield\"") (name-is (tks (+ i 1)) "\"pause\"")))))
 
-(defun skip-group (open-ends)
-  "past the parenthesis that closes the group the token before opened"
-  (declare (type (unsigned-byte 32) open-ends))
-  (let ((depth open-ends))
-    (declare (type (signed-byte 32) depth))
-    (loop while (and (/= depth 0) (/= (tkk (ps i)) +ck-eof+))
-          do (cond ((is "(") (setq depth (+ depth 1))) ((is ")") (setq depth (- depth 1))))
-             (setf (ps i) (+ (ps i) 1)))))
-
 (defun starts-declaration ()
   "is the statement here a declaration: past leading __extension__, a type, but for a typedef name and \"=\""
   (let ((k (ps i)))
@@ -706,17 +697,46 @@
 (defact a-ptr-volatile (setq q (logior q +cq-volatile+)))
 (defact a-ptr-restrict (setq q (logior q +cq-restrict+)))
 (defact a-ptr-end (when (/= q 0) (setq base (ct-qualified base q))))
+(defun nest-scan (open)
+  "find where the parentheses of the run of \"(\" that starts at the token OPEN end, all in one pass"
+  (declare (type (unsigned-byte 32) open))
+  (let ((run 1) (depth 1) (low 0) (i (+ open 1)))
+    (declare (type (unsigned-byte 32) run depth low i))
+    (loop while (and (is-at i "(") (< run +nest-run-cap+)) do (setq run (+ run 1) i (+ i 1)))
+    ;; LOW: the parentheses of the run still open; one closes when the depth falls below it for the first time
+    (setq depth run low run)
+    (loop while (and (/= low 0) (/= (tkk i) +ck-eof+))
+          do (cond ((is-at i "(") (setq depth (+ depth 1)))
+                   ((is-at i ")")
+                    (when (= depth low)
+                      (setq low (- low 1))
+                      (setf (ps nrun-end low) (+ i 1)))
+                    (setq depth (- depth 1))))
+             (setq i (+ i 1)))
+    ;; those that do not close end with the tokens
+    (loop while (/= low 0) do (setq low (- low 1)) (setf (ps nrun-end low) i))
+    (setf (ps nrun-at) open (ps nrun) run)))
+
+(defun nest-end (open)
+  "the token after the \")\" of the nested declarator that the \"(\" at OPEN starts. A declarator in N parentheses
+   asks for each of them, so one pass keeps the ends of the whole run (A-NEST-END drops them with its first)"
+  (declare (type (unsigned-byte 32) open))
+  (unless (and (>= open (ps nrun-at)) (< (- open (ps nrun-at)) (ps nrun))) (nest-scan open))
+  (ps nrun-end (- open (ps nrun-at))))
+
 (defact a-nest
   ;; a nested declarator: parse the suffixes after it first
   (let ((save (ps i)))
     (declare (type (unsigned-byte 32) save))
-    (skip-group 1)
+    (setf (ps i) (nest-end (- save 1)))
     (setq *sfx-base* base *sfx-want* 0)
     (cg-suffixes)
     (setq base *v* end (ps i))
     (setf (ps i) save))
   (setq *d-base* base *d-want* want *d-named* named))
 (defact a-nest-end
+  ;; the kept run ends with its first parenthesis: another unit has other tokens at these places
+  (when (= (ps i) (ps nrun-end 0)) (setf (ps nrun) 0))
   (when (ps-ok) (setf (ps i) end)))
 (defact a-decl-name (setq name (tks (- (ps i) 1)) ntok (- (ps i) 1)))
 ;; a name that is a word of the grammar in another place

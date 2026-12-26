@@ -14,6 +14,7 @@
 (defconstant +perr-max+ 400 "parse.c's PS.err: the message with its place")
 (defconstant +pmsg-max+ 300 "parse.c's perr's m: the message")
 (defconstant +params-max+ 64 "parse.c's parameters of one declarator")
+(defconstant +nest-run-cap+ 65536 "parentheses of a run of nested declarators whose ends are kept (a longer run looks again)")
 (defconstant +stk-cap+ (cap "pstack" 262144) "entries of the parser's stack")
 
 (defstore ps *ps*
@@ -34,7 +35,9 @@
   ;; what parse.c keeps on its stack across a recursion: a struct's fields, a parameter list's types
   (nstk) (stk +stk-cap+)
   ;; the top parameter list's count and each parameter's name token (parse.c's params, nparams)
-  (np) (prm +params-max+))
+  (np) (prm +params-max+)
+  ;; a run of NRUN "(" that open nested declarators, from the token NRUN-AT: the token after each one's ")"
+  (nrun-at) (nrun) (nrun-end +nest-run-cap+))
 (defaccess ps *ps*)
 
 (defmacro ps-ok () `(= (ps bad) 0))
