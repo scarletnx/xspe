@@ -53,6 +53,7 @@
   +bi-atomic-load-n+ +bi-atomic-load+ +bi-atomic-store-n+ +bi-atomic-store+
   +bi-atomic-xchg-n+ +bi-atomic-xchg+ +bi-atomic-cmpxchg-n+ +bi-atomic-cmpxchg+
   +bi-atomic-tas+ +bi-atomic-clear+ +bi-atomic-fence+ +bi-atomic-rmw+
+  +bi-rdtsc+ +bi-cpuid+ +bi-xgetbv+ +bi-va-area+ +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
   +bi-math-base+)
 
 ;; Single source of truth for standard C99 libm __builtin_* math functions:
@@ -129,7 +130,9 @@
   (+x-case+ "the value in *X-VAL*; the statement")
   +x-default+ +x-break+ +x-continue+ +x-return+ +x-empty+
   (+x-try+ "child 0: try body; children 1..N-1: +X-CATCH+ handlers")
-  (+x-catch+ "A: catch variable entity (0 for catch(...)); B: catch type (0 for catch(...)); child 0: handler body"))
+  (+x-catch+ "A: catch variable entity (0 for catch(...)); B: catch type (0 for catch(...)); child 0: handler body")
+  (+x-goto+ "A: label symbol")
+  (+x-label+ "A: label symbol; child 0: labeled statement"))
 
 (def-enum-consts 1
   (+cv-int+ "an integral conversion or promotion")

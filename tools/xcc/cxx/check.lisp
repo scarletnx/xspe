@@ -189,7 +189,16 @@
                                    (eflag e +ef-used+) (= (aref *en-init* e) 0)
                                    (not (eflag e +ef-defined+)) (not (eflag e +ef-deleted+)))
                           (ensure-oomf-checked e)
-                          (when (/= (aref *en-init* e) 0) (setq did 1)))))
+                          (when (/= (aref *en-init* e) 0) (setq did 1))))
+               ;; retry used member function-template specializations whose out-of-line .tcc body appeared after the call
+               (loop for i from 0 below *nsp*
+                     do (when (and (= *bad* 0) (= (aref *sp-queued* i) 0))
+                          (let ((tmpl (aref *sp-tmpl* i)) (f (aref *sp-ent* i)))
+                            (declare (type (unsigned-byte 32) tmpl f))
+                            (when (and (/= tmpl 0) (= (ek tmpl) +e-ftmpl+)
+                                       (/= f 0) (= (aref *en-init* f) 0) (eflag f +ef-used+))
+                              (instantiate-function tmpl (+ i 1) 0)
+                              (when (/= (aref *sp-queued* i) 0) (setq did 1)))))))
              (when (or (= did 0) (/= *bad* 0)) (return))))
   ;; a default argument that no call used is checked all the same
   (dotimes (i *ndd*)

@@ -3025,11 +3025,14 @@
                  (progn (rec-load-gpr 0 9)
                         (rec-x86-at (rec-glue :load 64) 0 0 (* 8 (- g 8)) 0))
                  (rec-load-gpr 0 g))
-             (cond ((= deref-bytes 16)
-                    (rec-x86-at (rec-glue :load 64) 1 0 8 0)
-                    (rec-x86 (rec-form push.r64) 0 1 0 0)
-                    (rec-x86-at (rec-glue :load 64) 0 0 0 0)
-                    (rec-x86 (rec-form push.r64) 0 0 0 0))
+             (cond ((>= deref-bytes 16)
+                    ;; Push qwords high-to-low via scratch R10 (never a SysV arg reg and never R11 indirect target)
+                    (let ((wi (- (ash deref-bytes -3) 1)))
+                      (declare (type (signed-byte 32) wi))
+                      (loop while (>= wi 0)
+                            do (rec-x86-at (rec-glue :load 64) 10 0 (* 8 wi) 0)
+                               (rec-x86 (rec-form push.r64) 0 10 0 0)
+                               (setq wi (- wi 1)))))
                    (t
                     (when (> deref-bytes 0)
                       (rec-aot-hcall-deref 0 deref-bytes))
@@ -3064,7 +3067,12 @@
 (defun rec-aot-drop-args (count)
   (declare (type u32 count) (ignorable count))
   (rec-host-case
-    :x86-64 ((when (> count 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 (* 16 (ash (+ count 1) -1)))))
+    :x86-64 ((when (> count 0)
+               (let ((bytes (* 16 (ash (+ count 1) -1))))
+                 (declare (type u32 bytes))
+                 (if (< bytes 128)
+                     (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 bytes)
+                     (rec-x86 (rec-form add.r/m64.imm32) 0 4 0 bytes)))))
     :i386 ((let ((drop (+ (* 4 count) (rec-i386-call-pad (* 4 count)))))
              (declare (type u32 drop))
              (when (> drop 0) (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 drop)))))
@@ -3118,7 +3126,12 @@
                (declare (type u32 adj))
                (rec-x86 (rec-form sub.r/m64.imm32) 0 4 0 adj)
                (rec-mov (rec-reg :context) 4)
-               (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) 4 sp-off 0)))
+               (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) 4 sp-off 0)
+               ;; Zero r254 (#x7F0), exc (#x810), and sp_limit (#x830) so non-KEPT returns & stack checks are clean
+               (rec-mov-imm 0 0)
+               (rec-x86-ctx (rec-glue :store 64) 0 #x7F0)
+               (rec-x86-ctx (rec-glue :store 64) 0 #x810)
+               (rec-x86-ctx (rec-glue :store 64) 0 #x830)))
     :i386 (nil))
   nil)
 
@@ -3151,6 +3164,60 @@
   (declare (type u32 off) (type u8 reg) (ignorable off reg))
   (rec-host-case
     :x86-64 ((rec-x86-ctx (rec-glue :store 64) reg off))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-load-stack-to-ctx (ctx-off slot-idx total-bytes)
+  "Load 64-bit incoming stack arg SLOT-IDX (0 = first stack arg after reg args) into [ctx + CTX-OFF] via scratch RAX."
+  (declare (type u32 ctx-off slot-idx total-bytes) (ignorable ctx-off slot-idx total-bytes))
+  (rec-host-case
+    :x86-64 ((let* ((ns (length *rec-saved*))
+                    (adj (if (= (logand ns 1) 0)
+                             (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
+                             (logand (+ total-bytes 15) #xFFFFFFF0)))
+                    (off (+ adj (* 8 ns) 8 (* 8 slot-idx))))
+               (declare (type u32 ns adj off))
+               (rec-x86-ctx (rec-glue :load 64) 0 off)
+               (rec-x86-ctx (rec-glue :store 64) 0 ctx-off)))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-lea-stack (g slot-idx total-bytes)
+  "Store address of incoming stack arg SLOT-IDX into guest GPR G (for >16B MEMORY-class trivial structs)."
+  (declare (type u16 g) (type u32 slot-idx total-bytes) (ignorable g slot-idx total-bytes))
+  (rec-host-case
+    :x86-64 ((let* ((ns (length *rec-saved*))
+                    (adj (if (= (logand ns 1) 0)
+                             (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
+                             (logand (+ total-bytes 15) #xFFFFFFF0)))
+                    (off (+ adj (* 8 ns) 8 (* 8 slot-idx))))
+               (declare (type u32 ns adj off))
+               (rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
+               (rec-store-gpr g 0)))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-lea-ctx-to-off (dst-off off)
+  "Store (ctx + OFF) into [ctx + DST-OFF] via scratch RAX."
+  (declare (type u32 dst-off off) (ignorable dst-off off))
+  (rec-host-case
+    :x86-64 ((rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
+             (rec-x86-ctx (rec-glue :store 64) 0 dst-off))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-direct-lea-stack-to-off (dst-off slot-idx total-bytes)
+  "Store address of incoming stack arg SLOT-IDX into [ctx + DST-OFF] via scratch RAX."
+  (declare (type u32 dst-off slot-idx total-bytes) (ignorable dst-off slot-idx total-bytes))
+  (rec-host-case
+    :x86-64 ((let* ((ns (length *rec-saved*))
+                    (adj (if (= (logand ns 1) 0)
+                             (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
+                             (logand (+ total-bytes 15) #xFFFFFFF0)))
+                    (off (+ adj (* 8 ns) 8 (* 8 slot-idx))))
+               (declare (type u32 ns adj off))
+               (rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
+               (rec-x86-ctx (rec-glue :store 64) 0 dst-off)))
     :i386 (nil))
   nil)
 

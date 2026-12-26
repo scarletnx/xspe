@@ -115,7 +115,9 @@
       (78 :direct        4   53       199)           ; socketpair
       (81 :pause         0  nil       nil)           ; wait-line -> pause / yield
       (82 :rdtsc         0  nil       nil)           ; rdtsc -> rdtsc / mrs cntvct_el0
-      (83 :itimer        3 (38 . 36) (103 . 102))))  ; setitimer / getitimer
+      (83 :itimer        3 (38 . 36) (103 . 102))    ; setitimer / getitimer
+      (84 :cpuid         3  nil       nil)           ; cpuid(leaf, subleaf, u32 out[4]) -> 1 on x86, 0 elsewhere
+      (85 :xgetbv        1  nil       nil)))         ; xgetbv(xcr_index) -> 64-bit XCR on x86, 0 elsewhere
 
   ;; Linux x86-64 syscall argument register numbers: rdi(7) rsi(6) rdx(2) r10(10) r8(8) r9(9)
   ;; Note: :context is r10 and :membase is r9, so we load r3->r10 LAST after saving r9/r10!
@@ -246,6 +248,25 @@
            (rec-store-gpr 0 0)))
         (:rdtsc
          `((syslin-x86-raw2 #x0F #x31)
+           (rec-x86 (rec-form shl.r/m64.imm8) 0 2 0 32)
+           (rec-x86 (rec-form or.r/m64.r64) 2 0 0 0)
+           (rec-store-gpr 0 0)))
+        (:cpuid
+         `((rec-x86 (rec-glue :push) 0 3 0 0)
+           (rec-load-gpr 0 0)
+           (rec-load-gpr 1 1)
+           (rec-load-gpr 7 2)
+           (syslin-x86-raw2 #x0F #xA2)
+           (rec-x86-at (rec-form mov.r/m32.r32) 0 7 0 0)
+           (rec-x86-at (rec-form mov.r/m32.r32) 3 7 4 0)
+           (rec-x86-at (rec-form mov.r/m32.r32) 1 7 8 0)
+           (rec-x86-at (rec-form mov.r/m32.r32) 2 7 12 0)
+           (rec-x86 (rec-glue :pop) 0 3 0 0)
+           (rec-mov-imm 0 1)
+           (rec-store-gpr 0 0)))
+        (:xgetbv
+         `((rec-load-gpr 1 0)
+           (syslin-x86-raw3 #x0F #x01 #xD0)
            (rec-x86 (rec-form shl.r/m64.imm8) 0 2 0 32)
            (rec-x86 (rec-form or.r/m64.r64) 2 0 0 0)
            (rec-store-gpr 0 0)))
@@ -394,6 +415,14 @@
         (:rdtsc
          `((rec-a64 #xD53BE040)
            (rec-store-gpr 0 0)))
+        (:cpuid
+         `((rec-load-gpr 0 2)
+           (rec-a64 #xA9007C1F)
+           (rec-mov-imm 0 0)
+           (rec-store-gpr 0 0)))
+        (:xgetbv
+         `((rec-mov-imm 0 0)
+           (rec-store-gpr 0 0)))
         (:helper
          `((rec-mov 0 (rec-reg :context))
            (rec-emit-entry-call (syslin-helper-sym ,a64) 2)
@@ -430,6 +459,15 @@
         *rec-pos* (+ *rec-pos* 2))
   nil)
 
+(defun syslin-x86-raw3 (b0 b1 b2)
+  "append 3 raw x86-64 opcode bytes to *rec-code*"
+  (declare (type u8 b0 b1 b2))
+  (setf (aref *rec-code* *rec-pos*) b0
+        (aref *rec-code* (+ *rec-pos* 1)) b1
+        (aref *rec-code* (+ *rec-pos* 2)) b2
+        *rec-pos* (+ *rec-pos* 3))
+  nil)
+
 (defmacro define-syslin-lower ()
   "generate REC-AOT-SYS-NATIVE for the build host from *SYSLIN-SPEC*"
   (let ((hk (aot-host-key)))
@@ -464,10 +502,17 @@
           nil))
       (t
        `(defun rec-aot-sys-native (k)
-          (declare (type u32 k) (ignore k))
-          (aot-refuse-start)
-          (host-write-string "--standalone native Linux syscall lowering is supported on x86-64 and AArch64 only")
-          (host-newline)
-          nil)))))
+          (declare (type u32 k))
+          (cond ((or (= k 81) (= k 82) (= k 84) (= k 85))
+                 (rec-flush-dirty)
+                 (rec-mov-imm 0 0)
+                 (rec-store-gpr 0 0)
+                 (rec-load-hot)
+                 nil)
+                (t
+                 (aot-refuse-start)
+                 (host-write-string "--standalone native Linux syscall lowering is supported on x86-64 and AArch64 only")
+                 (host-newline)
+                 nil)))))))
 
 (define-syslin-lower)

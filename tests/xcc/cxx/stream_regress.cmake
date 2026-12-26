@@ -138,6 +138,58 @@ int main() { _Float16 x = 0; return (int)x; }
 int main() { _Complex double z = 0; return 0; }
 ")
     check_xcc_refuse(refuse_asm "inline asm" "
-int main() { asm(\"nop\"); return 0; }
+int main() { asm(\"wrmsr\"); return 0; }
+")
+    check_xcc_run(run_make_int_seq 6 "
+template<class T, T... Is> struct iseq { static constexpr T sum = (0 + ... + Is); };
+using S = __make_integer_seq<iseq, int, 4>;
+int main() { asm(\"nop\"); asm(\".p2align 4\"); return S::sum; }
+")
+    check_xcc_run(run_braced_idx 42 "
+struct Pair { int a; int b; };
+struct Map { int v; int &operator[](Pair p) { v = p.a + p.b; return v; } };
+int main() { Map m{0}; ++m[{20, 21}]; return m.v; }
+")
+    check_xcc_run(run_rotl_tt 42 "
+template<class T> struct Box { static constexpr int val = 40; };
+template<template<class> class H, class C> int pick(C) { return H<C>::val; }
+int main() {
+  unsigned long long x = __builtin_rotateleft64(1ULL, 1);
+  return pick<Box>(0) + (int)x;
+}
+")
+    check_xcc_run(run_pmf_call 42 "
+struct S {
+  int base;
+  int a(int x) { return base + x; }
+  int b(int x) { return base - x; }
+};
+int main() {
+  S s{40};
+  int (S::*fn)(int) = (s.base > 0) ? &S::a : &S::b;
+  if (!fn) return 1;
+  return (s.*fn)(2);
+}
+")
+    check_xcc_run(run_defarg_subobj 42 "
+struct Sub { int v; Sub(int x = 42) : v(x) {} };
+struct Outer { Sub s; };
+int main() { Outer o; return o.s.v; }
+")
+    check_xcc_run(run_ldouble 42 "
+struct U { template<class D = int> U() : v(20) {} int v; };
+struct W { U u; };
+int main() {
+  W w;
+  long double a = -20.0L;
+  if (!__builtin_signbit(a)) return 1;
+  a = -a;
+  if (__builtin_isnan(a) || !__builtin_isfinite(a)) return 2;
+  unsigned long long c1 = 0, b1 = 0;
+  unsigned long long s = __builtin_addcll(~0ULL, 1ULL, 0ULL, &c1);
+  unsigned long long d = __builtin_subcll(0ULL, 1ULL, 0ULL, &b1);
+  if (s != 0ULL || c1 != 1ULL || d != ~0ULL || b1 != 1ULL) return 3;
+  return w.u.v + (int)a + (int)c1 + (int)b1;
+}
 ")
 endif()
