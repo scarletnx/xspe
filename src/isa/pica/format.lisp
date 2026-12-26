@@ -161,7 +161,7 @@
     (declare (type u32 v))
     (dotimes (i n)
       (let ((a (wrap 32 (+ pa i))))
-        (setq v (logior v (ash (ldb (byte 8 (* 8 (logand a 3))) (pica-read32 (logand a (lognot 3)))) (* 8 i))))))
+        (setq v (wrap 32 (logior v (ash (ldb (byte 8 (* 8 (logand a 3))) (pica-read32 (logand a (lognot 3)))) (* 8 i)))))))
     v))
 
 (defun pica-write-bytes (pa n v)
