@@ -734,7 +734,7 @@
 
 (defun check-body-inner (f params body from)
   (declare (type (unsigned-byte 32) f params body from))
-  (setq *scope* (new-scope +s-block+ *scope* 0))
+  (setq *scope* (new-scope +s-block+ *scope* f))
   (declare-params f params)
   (let ((compound 0) (cinit 0) (has-try 0))
     (declare (type (unsigned-byte 32) compound cinit has-try))

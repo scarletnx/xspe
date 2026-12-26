@@ -314,4 +314,27 @@ int main() {
   return Meta<int>::get() + apply(fp, 10);
 }
 ")
+    check_xcc_run(run_multi_inherit_ebo 42 "
+struct Empty1 {};
+struct Empty2 {};
+struct Header { long a; long b; Header(long x, long y) : a(x), b(y) {} };
+struct Impl : Empty1, Empty2, Header {
+  Impl(long x, long y) : Empty1(), Empty2(), Header(x, y) {}
+};
+struct A { long x; A(long v) : x(v) {} };
+struct B { long y; B(long v) : y(v) {} };
+struct C : A, B { long z; C(long a, long b, long c) : A(a), B(b), z(c) {} };
+long read_b(const B *p) { return p ? p->y : -1; }
+int main() {
+  if (sizeof(Impl) != 16 || alignof(Impl) != 8) return 1;
+  Impl im(10, 12);
+  if (im.a != 10 || im.b != 12) return 2;
+  C c(5, 15, 22);
+  const B *bp = &c;
+  const C *cp = static_cast<const C*>(bp);
+  const B *null_b = static_cast<const B*>(static_cast<const C*>(nullptr));
+  if (read_b(null_b) != -1) return 3;
+  return (int)(im.a + im.b + read_b(bp) + cp->x);
+}
+")
 endif()

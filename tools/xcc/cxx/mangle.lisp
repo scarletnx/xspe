@@ -1196,12 +1196,12 @@
 
 (defarray *mng-chain* 1024)
 
-(defun mng-collect-scopes (scope base)
-  "collect enclosing namespace/class scopes of SCOPE (outermost first) into *MNG-CHAIN* from BASE -> count"
-  (declare (type (unsigned-byte 32) scope base))
+(defun mng-collect-scopes (scope base &optional (stop 0))
+  "collect enclosing namespace/class scopes of SCOPE up to STOP (outermost first) into *MNG-CHAIN* from BASE -> count"
+  (declare (type (unsigned-byte 32) scope base stop))
   (let ((n 0) (s scope))
     (declare (type (unsigned-byte 32) n s))
-    (loop while (and (/= s 0) (/= s +global2+) (< n 16) (< (+ base n) 1024))
+    (loop while (and (/= s 0) (/= s +global2+) (/= s stop) (< n 16) (< (+ base n) 1024))
           do (when (or (= (sk s) +s-namespace+) (= (sk s) +s-class+))
                (setf (aref *mng-chain* (+ base n)) s)
                (setq n (+ n 1)))
@@ -1215,6 +1215,26 @@
                  (setf (aref *mng-chain* (+ base lo)) b (aref *mng-chain* (+ base hi)) a)
                  (setq lo (+ lo 1) hi (- hi 1)))))
     n))
+
+(defun mng-enclosing-fn-scope (scope)
+  "return nearest enclosing function +S-BLOCK+ scope of SCOPE (with non-zero *S2-ENTITY*), or 0"
+  (declare (type (unsigned-byte 32) scope))
+  (let ((s scope))
+    (declare (type (unsigned-byte 32) s))
+    (loop while (and (/= s 0) (/= s +global2+))
+          do (when (and (= (sk s) +s-block+) (/= (aref *s2-entity* s) 0))
+               (return-from mng-enclosing-fn-scope s))
+             (setq s (sparent s))))
+  0)
+
+(defun mng-unnamed-tag (e)
+  "emit Itanium 5.1.6 <unnamed-type-name> Ut_ / Ut0_ / Ut1_ ... for unnamed entity E"
+  (declare (type (unsigned-byte 32) e))
+  (let ((tag (ldb (byte 32 32) (aref *en-val* e))))
+    (declare (type (unsigned-byte 32) tag))
+    (mng-lit "Ut")
+    (when (> tag 1) (mng-udec (- tag 2)))
+    (mng-byte 95))) ; '_'
 
 (defun mng-find-spec (e)
   "return 1 + specialization index in *SP-* if entity E is a non-alias template instance, else 0 (O(1))"
@@ -1436,7 +1456,7 @@
                     (declare (type (unsigned-byte 32) unary))
                     (mng-op-code op unary))))))
       ((and (= (ek e) +e-namespace+) (= sym 0)) (mng-lit "12_GLOBAL__N_1"))
-      ((= sym 0) (mng-lit "Ut_"))
+      ((= sym 0) (mng-unnamed-tag e))
       (t (mng-source-name sym)))
     (when (/= (ek e) +e-namespace+)
       (let ((tag (if (/= extra-abitag 0) extra-abitag (entity-abitag e))))
@@ -1475,8 +1495,45 @@
                  (mng-targ-list (- sp1 1) depth)
                  (return-from mng-entity-name)))))))
   (let* ((base (* (min depth 63) 16))
-         (sc (aref *en-scope* e)) (n (mng-collect-scopes sc base)))
-    (declare (type (unsigned-byte 32) base sc n))
+         (sc (aref *en-scope* e))
+         (fsc (if (< depth 8) (mng-enclosing-fn-scope sc) 0)))
+    (declare (type (unsigned-byte 32) base sc fsc))
+    (when (/= fsc 0)
+      (let* ((fn (aref *s2-entity* fsc))
+             (fty (etype fn))
+             (fck (cond ((eflag fn +ef-ctor+) 1) ((eflag fn +ef-dtor+) 4) (t 0)))
+             (fcv (if (and (/= fty 0) (fn-flag fty +fn-const+)) 1 0))
+             (frq (cond ((and (/= fty 0) (fn-flag fty +fn-rref+)) 2)
+                        ((and (/= fty 0) (fn-flag fty +fn-lref+)) 1)
+                        (t 0)))
+             (n (mng-collect-scopes sc base fsc)))
+        (declare (type (unsigned-byte 32) fn fty fck fcv frq n))
+        (mng-byte 90) ; 'Z'
+        (mng-entity-name fn fck fcv frq (+ depth 1) 0)
+        (when (/= fty 0)
+          (when (and (/= (mng-find-spec fn) 0) (= fck 0))
+            (mng-type (fn-ret fty) (+ depth 1)))
+          (mng-bare-params fty (+ depth 1)))
+        (mng-byte 69) ; 'E'
+        (if (and (= n 0) (= cv-qual 0) (= ref-qual 0))
+            (mng-unqual-entity e ctor-kind (+ depth 1) extra-abitag)
+            (progn
+              (mng-byte 78) ; 'N'
+              (when (/= (logand cv-qual 2) 0) (mng-byte 86))
+              (when (/= (logand cv-qual 1) 0) (mng-byte 75))
+              (cond ((= ref-qual 1) (mng-byte 82))
+                    ((= ref-qual 2) (mng-byte 79)))
+              (loop for i from 0 below n
+                    do (let ((se (aref *s2-entity* (aref *mng-chain* (+ base i)))))
+                         (declare (type (unsigned-byte 32) se))
+                         (when (/= se 0)
+                           (if (= (esym se) 0) (mng-unnamed-tag se) (mng-source-name (esym se)))
+                           (mng-sub-add 2 se))))
+              (mng-unqual-entity e ctor-kind (+ depth 1) extra-abitag)
+              (mng-byte 69)))
+        (return-from mng-entity-name)))
+    (let ((n (mng-collect-scopes sc base)))
+      (declare (type (unsigned-byte 32) n))
     (cond
       ((and (= n 0) (= cv-qual 0) (= ref-qual 0))
        (mng-unqual-entity e ctor-kind depth extra-abitag))
@@ -1544,14 +1601,14 @@
                                      (when (/= tmpl 0) (mng-sub-add 3 tmpl))))
                                (mng-targ-list (- sp1 1) (+ depth 1)))
                              (progn
-                               (if (= (esym se) 0) (mng-lit "Ut_") (mng-source-name (esym se)))
+                               (if (= (esym se) 0) (mng-unnamed-tag se) (mng-source-name (esym se)))
                                (when (/= (ek se) +e-namespace+)
                                  (let ((tg (entity-abitag se)))
                                    (declare (type (unsigned-byte 32) tg))
                                    (when (/= tg 0) (mng-abitag-emit tg)))))))
                        (mng-sub-add 2 se))))))
        (mng-unqual-entity e ctor-kind depth extra-abitag)
-       (mng-byte 69))))) ; 'E'
+       (mng-byte 69)))))) ; 'E'
 
 ;;; ---- type mangling ------------------------------------------------------------------------------
 

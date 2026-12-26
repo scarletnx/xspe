@@ -2858,7 +2858,8 @@
                      (x0 +x-this+ cur-this-ty +prvalue+ 0)))
              (tf (lambda-add-cap-field ms 0 cur-this-ty tx n)))
         (declare (type (unsigned-byte 32) tx tf))
-        (setf (aref *en-val* cls) tf)))
+        (setf (aref *en-val* cls)
+              (logior (logand (aref *en-val* cls) #xFFFFFFFF00000000) tf))))
     (cond
       ((/= *bad* 0) (setq *ntmp* cap-from) (bad-x))
       ((> *ntmp* cap-from)
@@ -2876,7 +2877,7 @@
          (save-sc *scope*) (save-vis *vis*) (save-fn *cur-fn*) (save-ret *ret*) (save-pat *ret-pattern*)
          (save-lp *loops*) (save-sw *switches*) (save-in *inits*) (save-dp *depth*)
          (save-this *this*) (save-ltf *lambda-this-field*) (save-cls *cur-class*) (save-node *cur-node*)
-         (bs (new-scope +s-block+ ms 0))
+         (bs (new-scope +s-block+ ms op))
          (bnode body) (reclaim 0)
          (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*))
     (declare (type (unsigned-byte 32) ms cls this-field save-sc save-vis save-fn save-ret save-pat
@@ -2988,6 +2989,7 @@
             (aref *en-size* cls) 1
             (aref *en-align* cls) 1
             (aref *en-val* cls) 0)
+      (assign-unnamed-seq cls)
       (when (/= *bad* 0) (return-from check-lambda (bad-x)))
       (setq cap-x (lambda-collect-captures n cls cls-ty ms caps body))
       (when (/= *bad* 0) (return-from check-lambda (bad-x)))
