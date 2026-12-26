@@ -3,13 +3,13 @@
 
 (in-package :sys.ctr)
 
-(defun y2r-clamp (x)
+(defun old-y2r-clamp (x)
   (declare (type s32 x))
   (if (< x 0) 0 (if (> x 255) 255 x)))
 
-(defun y2r-coef (i) (declare (type u32 i)) (sext 16 (aref *y2r-coef* i)))
+(defun old-y2r-coef (i) (declare (type u32 i)) (sext 16 (aref *y2r-coef* i)))
 
-(defun y2r-pixel (yy u v)
+(defun old-y2r-pixel (yy u v)
   "ConvertYUVToRGB of one sample -> R G B in bits 24-31, 16-23, 8-15"
   (declare (type s32 yy u v))
   (let* ((cy (* (old-y2r-coef 0) yy))
@@ -22,7 +22,7 @@
           b (ash (+ (ash b -3) (old-y2r-coef 7) #x18) -5))
     (logior (ash (old-y2r-clamp r) 24) (ash (old-y2r-clamp g) 16) (ash (old-y2r-clamp b) 8))))
 
-(defun y2r-convert-strip (rows)
+(defun old-y2r-convert-strip (rows)
   "the strip's samples into *Y2R-TILE*, tile x / 8, pixel y * 8 + x mod 8"
   (declare (type u32 rows))
   (let ((w *y2r-width*))
@@ -46,7 +46,7 @@
           (setf (aref *y2r-tile* (+ (* 64 (floor x 8)) (* y 8) (mod x 8))) (old-y2r-pixel yy u v))))))
   nil)
 
-(defun y2r-lay-out (rows)
+(defun old-y2r-lay-out (rows)
   "each tile rotated into place and laid out in *Y2R-STRIP* (as ScarletNX does, a rotated strip's linear layout
    included)"
   (declare (type u32 rows))
@@ -75,7 +75,7 @@
               (setq out (+ out stride)))))))
   nil)
 
-(defun y2r-send (rows sent)
+(defun old-y2r-send (rows sent)
   "SendData: the strip's ROWS x width pixels, after SENT pixels, in the output format with the alpha"
   (declare (type u32 rows sent))
   (let* ((fmt (y2r-pixel-format)) (bpp (isa.pica:pica-pixel-bytes fmt)) (at (aref *y2r-addr* 3)))
@@ -89,7 +89,7 @@
           (wr8 (wrap 32 (+ at (y2r-offset 3 (+ (* (+ sent p) bpp) i)))) (ldb (byte 8 (* 8 i)) v))))))
   nil)
 
-(defun y2r-convert ()
+(defun old-y2r-convert ()
   "the checked conversion (Y2R-CHECK) of the engine's state, its streams read and written"
   (let ((sent 0))
     (declare (type u32 sent))
