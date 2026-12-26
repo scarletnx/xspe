@@ -3,6 +3,9 @@
 
 (in-package :sys.dreamcast)
 
+;; given: (max 1 (floor (* xwords 4) bpp)): XWORDS is a field and 1, so that 4 bytes over at most 4 are 1 or more
+;; given: (max 1 lines): LINES is a field and 1
+
 (defvar *picture-filled* 0)
 (declaim (type u32 *picture-filled*))
 (defun picture-memory ()
@@ -24,7 +27,7 @@
             ;; FB_R_CTRL: shown but in every fifth, in the four packings; FB_R_SIZE: words a line, lines, and the words up to the next line
             (dc-write32 #xA05F8044 (logior (logand (random-bits) #xFFFFFFF2) (if (= form 4) 0 (logior 1 (ash form 2)))))
             (dc-write32 #xA05F805C (logior (logand (random-bits) #xC0000000) (- words 1) (ash (random-of 479 239 (random-below 1024)) 10)
-                                           (ash (random-of 0 1 1 (+ words 1) (random-below 1024)) 20))))
+                                           (ash (if (= (mod k 4) 2) 0 (random-of 1 1 (+ words 1) (random-below 1024))) 20))))
           ;; FB_R_SOF1 anywhere, and near the memory's middle and end; VO_BORDER_COL
           (dc-write32 #xA05F8050 (random-of (random-bits) (random-bits) (logior (logand (random-bits) #xFF80FFFF) #x3F0000) (logior (random-bits) #x7F0000)))
           (dc-write32 #xA05F8040 (random-bits)))
