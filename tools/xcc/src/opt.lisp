@@ -1470,6 +1470,32 @@
                   (opt rsource d) source (opt rlanes d) lanes))))))
   0)
 
+;; One word of the registers that a call, sys or hcall leaves unknown: all but the stack and thread pointers and the
+;; callee's saves, and without the temporaries and objects where the caller keeps them itself (KEPT).
+(macrolet ((words (name kept)
+             `(progn ,@(loop for wi below +opt-rwords+
+                             collect `(defconstant ,(intern (format nil "+OPT-~A-~D+" name wi))
+                                        (loop for bit below 64
+                                              for r = (+ ,(* 64 wi) bit)
+                                              unless (or (= r +r-sp+) (= r +r-tp+)
+                                                         (and (>= r +r-cs+) (< r +r-cs-end+))
+                                                         (and ,kept (>= r +r-t+) (< r +r-obj-end+)))
+                                                sum (ash 1 bit)))))))
+  (words "CLOB" nil)
+  (words "CLOB-KEPT" t))
+
+(defun opt-clobber (arr base preserve-obj)
+  "Add what a call leaves unknown to the register set at BASE of ARR."
+  (declare (type (unsigned-byte 32) base preserve-obj))
+  (macrolet ((add (wi all kept)
+               `(setf (aref arr (+ base ,wi))
+                      (logior (aref arr (+ base ,wi)) (if (= preserve-obj 0) ,all ,kept)))))
+    (add 0 +opt-clob-0+ +opt-clob-kept-0+)
+    (add 1 +opt-clob-1+ +opt-clob-kept-1+)
+    (add 2 +opt-clob-2+ +opt-clob-kept-2+)
+    (add 3 +opt-clob-3+ +opt-clob-kept-3+))
+  0)
+
 ;;; ---- Pass 2: exact CFG liveness + backward DCE, dest-coalescing, power-of-two strength reduction --------
 
 (defun opt-insn-use-def (op w d a b use-arr ubase def-arr dbase &optional (preserve-obj 0))
@@ -1511,24 +1537,15 @@
        (dotimes (r 10) (rd r))
        (rd +r-sp+) (rd +r-tp+)
        ;; Callee clobbers all regs except r255 (sp), r252 (tp), and callee-saved r244..r251
-       (dotimes (r 256)
-         (when (and (/= r +r-sp+) (/= r +r-tp+) (or (< r +r-cs+) (>= r +r-cs-end+))
-                    (or (= preserve-obj 0) (< r +r-t+) (>= r +r-obj-end+)))
-           (wr r))))
+       (opt-clobber def-arr dbase preserve-obj))
       ((= op +o-sys+)
        (dotimes (r 6) (rd r))
        (rd +r-sp+) (rd +r-tp+)
-       (dotimes (r 256)
-         (when (and (/= r +r-sp+) (/= r +r-tp+) (or (< r +r-cs+) (>= r +r-cs-end+))
-                    (or (= preserve-obj 0) (< r +r-t+) (>= r +r-obj-end+)))
-           (wr r))))
+       (opt-clobber def-arr dbase preserve-obj))
       ((= op +o-hcall+)
        (dotimes (r +host-maxarg+) (rd r))
        (rd +r-sp+) (rd +r-tp+)
-       (dotimes (r 256)
-         (when (and (/= r +r-sp+) (/= r +r-tp+) (or (< r +r-cs+) (>= r +r-cs-end+))
-                    (or (= preserve-obj 0) (< r +r-t+) (>= r +r-obj-end+)))
-           (wr r))))))
+       (opt-clobber def-arr dbase preserve-obj))))
   0)
 
 (defun opt-solve-liveness ()
