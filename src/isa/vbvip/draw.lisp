@@ -3,7 +3,10 @@
 
 (in-package :isa.vbvip)
 
-(defun vip-word (stage register) "an instruction's word" (logior (ash stage 32) register))
+(defun vip-word (stage register)
+  "an instruction's word"
+  (declare (type u64 stage) (type u32 register))
+  (logior (ash stage 32) register))
 
 (declaim (notinline vip-draw-line))  ; a machine whose build wrote the loops draws it in lines of pixels (line.lisp)
 (defun vip-draw-line (vip register x0 x1)
@@ -32,8 +35,8 @@
 (defun vip-draw-objects (vip pair lon ron start end)
   "the objects from START down to the one before END, round the table's 1024, into the frame buffers of PAIR"
   (declare (type vip vip) (type u32 pair lon ron start end))
-  (let ((oam start))
-    (declare (type u32 oam))
+  (let ((pair (logand pair 1)) (oam (logand start 1023)) (end (logand end 1023)))
+    (declare (type u32 pair oam end))
     (loop
       (dotimes (k 4)
         (setf (aref (vip-att vip) k) (mem-read 16 (+ +dram-at+ #x1E000 (* oam 8) (* k 2)) :le)))
