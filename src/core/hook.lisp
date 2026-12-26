@@ -714,3 +714,64 @@
                  collect `((,v) (,(getf p :handler) ,@call-args)))
          (otherwise ,@otherwise))
        ,@(unless return-value '(nil)))))
+
+;;; ---- standard ISO C inline-plan hooks (architecture-independent, read by cbcaot/recompilers) ----
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *std-inline-hooks* nil
+    "Declared ISO C standard-library :inline plans: ((name kind dst-idx src-or-byte-idx n-idx) ...).
+     KIND is :move or :fill; argument indices are 0-based into :args.")
+
+  (defun hook-std-inline-arg-idx (sym args)
+    (if (integerp sym)
+        (list :const sym)
+        (or (position sym args :key #'first)
+            (error "std-inline-hook: ~S is not in :args ~S" sym args))))
+
+  (defmacro def-std-inline-hooks (&body specs)
+    "Formally declare standard ISO C memory operations using core:hook prototype and :inline validation."
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       ,@(loop for (name . plist) in specs
+               collect
+               `(progn
+                  (hook-check-proto ,(format nil "std-inline-hook ~A" name) ',plist)
+                  (let* ((args (getf ',plist :args))
+                         (plan (getf ',plist :inline))
+                         (kind (first plan))
+                         (spec (ecase kind
+                                 (:move (list ,name :move
+                                              (hook-std-inline-arg-idx (second plan) args)
+                                              (hook-std-inline-arg-idx (third plan) args)
+                                              (hook-std-inline-arg-idx (fourth plan) args)))
+                                 (:fill (list ,name :fill
+                                              (hook-std-inline-arg-idx (second plan) args)
+                                              (hook-std-inline-arg-idx (fourth plan) args)
+                                              (hook-std-inline-arg-idx (third plan) args))))))
+                    (setq *std-inline-hooks*
+                          (cons spec (remove ,name *std-inline-hooks* :key #'first :test #'string=))))))))
+
+  (defun hook-std-inline-specs ()
+    "All formally declared :inline hook plans (std C specs plus any platform DEFHOOK :inline plans)."
+    (let ((out (copy-list *std-inline-hooks*)))
+      (dolist (entry *hook-decls* (nreverse out))
+        (let* ((name (first entry)) (plist (second entry)) (plan (getf plist :inline)))
+          (when (and plan (not (find name out :key #'first :test #'string=)))
+            (let* ((args (getf plist :args)) (kind (first plan)))
+              (push (ecase kind
+                      (:move (list name :move
+                                   (hook-std-inline-arg-idx (second plan) args)
+                                   (hook-std-inline-arg-idx (third plan) args)
+                                   (hook-std-inline-arg-idx (fourth plan) args)))
+                      (:fill (list name :fill
+                                   (hook-std-inline-arg-idx (second plan) args)
+                                   (hook-std-inline-arg-idx (fourth plan) args)
+                                   (hook-std-inline-arg-idx (third plan) args))))
+                    out))))))))
+
+(def-std-inline-hooks
+  ("memcpy"            :args ((dst :addr) (src :addr) (n :usize)) :ret :addr :effects ((:writes dst n) (:reads src n)) :inline (:move dst src n))
+  ("__builtin_memcpy"  :args ((dst :addr) (src :addr) (n :usize)) :ret :addr :effects ((:writes dst n) (:reads src n)) :inline (:move dst src n))
+  ("memmove"           :args ((dst :addr) (src :addr) (n :usize)) :ret :addr :effects ((:writes dst n) (:reads src n)) :inline (:move dst src n))
+  ("__builtin_memmove" :args ((dst :addr) (src :addr) (n :usize)) :ret :addr :effects ((:writes dst n) (:reads src n)) :inline (:move dst src n))
+  ("memset"            :args ((dst :addr) (c :i32)    (n :usize)) :ret :addr :effects ((:writes dst n))                :inline (:fill dst n c))
+  ("__builtin_memset"  :args ((dst :addr) (c :i32)    (n :usize)) :ret :addr :effects ((:writes dst n))                :inline (:fill dst n c)))
