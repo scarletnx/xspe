@@ -16,9 +16,6 @@ function(xspe_nios2_files var models)
         list(APPEND l ${d}/bus.lisp)
     endif()
     list(APPEND l ${d}/mmu.lisp ${d}/exc.lisp ${d}/defnios2.lisp ${d}/gen/opcodes.lisp
-        ${d}/alu.lisp ${d}/mem.lisp ${d}/branch.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp)
-    list(APPEND l ${d}/state.lisp ${d}/defnios2.lisp ${d}/gen/opcodes.lisp
-        ${d}/alu.lisp ${d}/mem.lisp ${d}/branch.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
         ${d}/alu.lisp ${d}/mem.lisp ${d}/branch.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
