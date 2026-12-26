@@ -1,257 +1,257 @@
-m68020 -> m68020: 82 m68020 tiles (prices: core's generic CPU model)
-addb.ea.d [501] (%1 addb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addw.ea.d [501] (%1 addw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addl.ea.d [501] (%1 addl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subb.ea.d [501] (%1 subb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subw.ea.d [501] (%1 subw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subl.ea.d [501] (%1 subl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addqb.i.ea [501] (%1 addqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-addqw.i.ea [501] (%1 addqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-addql.i.ea [501] (%1 addql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subqb.i.ea [501] (%1 subqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subqw.i.ea [501] (%1 subqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subql.i.ea [501] (%1 subql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-negb.ea [501] (%1 negb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-negw.ea [501] (%1 negw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-negl.ea [501] (%1 negl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrb.ea [377] (%1 clrb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrw.ea [377] (%1 clrw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrl.ea [377] (%1 clrl.ea) when (= em 0) ccr not covered verified 50/50
-notb.ea [501] (%1 notb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-notw.ea [501] (%1 notw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-notl.ea [501] (%1 notl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-extw.d [501] (%1 extw.d (reg dy)) ccr not covered verified 50/50
-extl.d [501] (%1 extl.d (reg dy)) ccr not covered verified 50/50
-extbl.d [501] (%1 extbl.d (reg dy)) ccr not covered verified 50/50
-swap.d [501] (%1 swap.d (reg dy)) ccr not covered verified 50/50
-andb.ea.d [501] (%1 andb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-andw.ea.d [501] (%1 andw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-andl.ea.d [501] (%1 andl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orb.ea.d [501] (%1 orb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orw.ea.d [501] (%1 orw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orl.ea.d [501] (%1 orl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorb.d.ea [501] (%1 eorb.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorw.d.ea [501] (%1 eorw.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorl.d.ea [501] (%1 eorl.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-muluw.ea.d [1003] (%1 muluw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-mulsw.ea.d [1003] (%1 mulsw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-moveb.ea.ea [501] (%1 moveb.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
-movew.ea.ea [501] (%1 movew.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
+m68020 -> m68020: 82 m68020 tiles (prices: m68020-gcc)
+addb.ea.d [6006] (%1 addb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addw.ea.d [6006] (%1 addw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addl.ea.d [6006] (%1 addl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subb.ea.d [6006] (%1 subb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subw.ea.d [6006] (%1 subw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subl.ea.d [6006] (%1 subl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addqb.i.ea [6006] (%1 addqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+addqw.i.ea [6006] (%1 addqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+addql.i.ea [6006] (%1 addql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subqb.i.ea [6006] (%1 subqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subqw.i.ea [6006] (%1 subqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subql.i.ea [6006] (%1 subql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+negb.ea [6006] (%1 negb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+negw.ea [6006] (%1 negw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+negl.ea [6006] (%1 negl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrb.ea [2002] (%1 clrb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrw.ea [2002] (%1 clrw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrl.ea [2002] (%1 clrl.ea) when (= em 0) ccr not covered verified 50/50
+notb.ea [6006] (%1 notb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+notw.ea [6006] (%1 notw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+notl.ea [6006] (%1 notl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+extw.d [6006] (%1 extw.d (reg dy)) ccr not covered verified 50/50
+extl.d [6006] (%1 extl.d (reg dy)) ccr not covered verified 50/50
+extbl.d [6006] (%1 extbl.d (reg dy)) ccr not covered verified 50/50
+swap.d [6006] (%1 swap.d (reg dy)) ccr not covered verified 50/50
+andb.ea.d [6006] (%1 andb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+andw.ea.d [6006] (%1 andw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+andl.ea.d [6006] (%1 andl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orb.ea.d [6006] (%1 orb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orw.ea.d [6006] (%1 orw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orl.ea.d [6006] (%1 orl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorb.d.ea [6006] (%1 eorb.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorw.d.ea [6006] (%1 eorw.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorl.d.ea [6006] (%1 eorl.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+muluw.ea.d [28028] (%1 muluw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+mulsw.ea.d [28028] (%1 mulsw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+moveb.ea.ea [6006] (%1 moveb.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
+movew.ea.ea [6006] (%1 movew.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
 movel.ea.ea [0] when (= dm 0) (= em 0) ccr not covered verified 50/50
-moveq.i.d [377] (%1 moveq.i.d my) ccr not covered verified 50/50
-aslb.i.d [501] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
-aslw.i.d [501] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
-asll.i.d [501] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
-aslb.d.d [501] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-aslw.d.d [501] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asll.d.d [501] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrb.i.d [501] (%1 asrb.i.d (reg dy) q) ccr not covered verified 50/50
-asrw.i.d [501] (%1 asrw.i.d (reg dy) q) ccr not covered verified 50/50
-asrl.i.d [501] (%1 asrl.i.d (reg dy) q) ccr not covered verified 50/50
-asrb.d.d [501] (%1 asrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrw.d.d [501] (%1 asrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrl.d.d [501] (%1 asrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lslb.i.d [501] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
-lslw.i.d [501] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
-lsll.i.d [501] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
-lslb.d.d [501] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lslw.d.d [501] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsll.d.d [501] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrb.i.d [501] (%1 lsrb.i.d (reg dy) q) ccr not covered verified 50/50
-lsrw.i.d [501] (%1 lsrw.i.d (reg dy) q) ccr not covered verified 50/50
-lsrl.i.d [501] (%1 lsrl.i.d (reg dy) q) ccr not covered verified 50/50
-lsrb.d.d [501] (%1 lsrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrw.d.d [501] (%1 lsrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrl.d.d [501] (%1 lsrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rolb.i.d [501] (%1 rolb.i.d (reg dy) q) ccr not covered verified 50/50
-rolw.i.d [501] (%1 rolw.i.d (reg dy) q) ccr not covered verified 50/50
-roll.i.d [501] (%1 roll.i.d (reg dy) q) ccr not covered verified 50/50
-rolb.d.d [501] (%1 rolb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rolw.d.d [501] (%1 rolw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-roll.d.d [501] (%1 roll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorb.i.d [501] (%1 rorb.i.d (reg dy) q) ccr not covered verified 50/50
-rorw.i.d [501] (%1 rorw.i.d (reg dy) q) ccr not covered verified 50/50
-rorl.i.d [501] (%1 rorl.i.d (reg dy) q) ccr not covered verified 50/50
-rorb.d.d [501] (%1 rorb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorw.d.d [501] (%1 rorw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorl.d.d [501] (%1 rorl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-bchg.d.ea [501] (%1 bchg.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-bclr.d.ea [501] (%1 bclr.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-bset.d.ea [501] (%1 bset.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-st.ea [377] (%1 st.ea (reg er)) when (= em 0) verified 50/50
-sf.ea [377] (%1 clrb.ea (reg er)) when (= em 0) verified 50/50
-tas.ea [501] (%1 tas.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+moveq.i.d [2002] (%1 moveq.i.d my) ccr not covered verified 50/50
+aslb.i.d [6006] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
+aslw.i.d [6006] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
+asll.i.d [6006] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
+aslb.d.d [6006] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+aslw.d.d [6006] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asll.d.d [6006] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrb.i.d [6006] (%1 asrb.i.d (reg dy) q) ccr not covered verified 50/50
+asrw.i.d [6006] (%1 asrw.i.d (reg dy) q) ccr not covered verified 50/50
+asrl.i.d [6006] (%1 asrl.i.d (reg dy) q) ccr not covered verified 50/50
+asrb.d.d [6006] (%1 asrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrw.d.d [6006] (%1 asrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrl.d.d [6006] (%1 asrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lslb.i.d [6006] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
+lslw.i.d [6006] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
+lsll.i.d [6006] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
+lslb.d.d [6006] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lslw.d.d [6006] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsll.d.d [6006] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrb.i.d [6006] (%1 lsrb.i.d (reg dy) q) ccr not covered verified 50/50
+lsrw.i.d [6006] (%1 lsrw.i.d (reg dy) q) ccr not covered verified 50/50
+lsrl.i.d [6006] (%1 lsrl.i.d (reg dy) q) ccr not covered verified 50/50
+lsrb.d.d [6006] (%1 lsrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrw.d.d [6006] (%1 lsrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrl.d.d [6006] (%1 lsrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rolb.i.d [6006] (%1 rolb.i.d (reg dy) q) ccr not covered verified 50/50
+rolw.i.d [6006] (%1 rolw.i.d (reg dy) q) ccr not covered verified 50/50
+roll.i.d [6006] (%1 roll.i.d (reg dy) q) ccr not covered verified 50/50
+rolb.d.d [6006] (%1 rolb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rolw.d.d [6006] (%1 rolw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+roll.d.d [6006] (%1 roll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorb.i.d [6006] (%1 rorb.i.d (reg dy) q) ccr not covered verified 50/50
+rorw.i.d [6006] (%1 rorw.i.d (reg dy) q) ccr not covered verified 50/50
+rorl.i.d [6006] (%1 rorl.i.d (reg dy) q) ccr not covered verified 50/50
+rorb.d.d [6006] (%1 rorb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorw.d.d [6006] (%1 rorw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorl.d.d [6006] (%1 rorl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+bchg.d.ea [4004] (%1 bchg.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+bclr.d.ea [4004] (%1 bclr.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+bset.d.ea [4004] (%1 bset.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+st.ea [2002] (%1 st.ea (reg er)) when (= em 0) verified 50/50
+sf.ea [2002] (%1 clrb.ea (reg er)) when (= em 0) verified 50/50
+tas.ea [6006] (%1 tas.ea (reg er)) when (= em 0) ccr not covered verified 50/50
 m68020: 82 instructions with one data register result or a store, 82 covered
 not covered:
 1048 others: no result to cover (an effective address, control flow, other state)
-m68000 -> m68020: 82 m68020 tiles (prices: core's generic CPU model)
-addb.ea.d [501] (%1 addb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addw.ea.d [501] (%1 addw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addl.ea.d [501] (%1 addl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subb.ea.d [501] (%1 subb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subw.ea.d [501] (%1 subw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subl.ea.d [501] (%1 subl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addqb.i.ea [501] (%1 addqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-addqw.i.ea [501] (%1 addqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-addql.i.ea [501] (%1 addql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subqb.i.ea [501] (%1 subqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subqw.i.ea [501] (%1 subqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subql.i.ea [501] (%1 subql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-negb.ea [501] (%1 negb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-negw.ea [501] (%1 negw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-negl.ea [501] (%1 negl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrb.ea [377] (%1 clrb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrw.ea [377] (%1 clrw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrl.ea [377] (%1 clrl.ea) when (= em 0) ccr not covered verified 50/50
-notb.ea [501] (%1 notb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-notw.ea [501] (%1 notw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-notl.ea [501] (%1 notl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-extw.d [501] (%1 extw.d (reg dy)) ccr not covered verified 50/50
-extl.d [501] (%1 extl.d (reg dy)) ccr not covered verified 50/50
-swap.d [501] (%1 swap.d (reg dy)) ccr not covered verified 50/50
-andb.ea.d [501] (%1 andb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-andw.ea.d [501] (%1 andw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-andl.ea.d [501] (%1 andl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orb.ea.d [501] (%1 orb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orw.ea.d [501] (%1 orw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orl.ea.d [501] (%1 orl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorb.d.ea [501] (%1 eorb.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorw.d.ea [501] (%1 eorw.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorl.d.ea [501] (%1 eorl.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-muluw.ea.d [1003] (%1 muluw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-mulsw.ea.d [1003] (%1 mulsw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-moveb.ea.ea [501] (%1 moveb.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
-movew.ea.ea [501] (%1 movew.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
+m68000 -> m68020: 82 m68020 tiles (prices: m68020-gcc)
+addb.ea.d [6006] (%1 addb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addw.ea.d [6006] (%1 addw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addl.ea.d [6006] (%1 addl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subb.ea.d [6006] (%1 subb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subw.ea.d [6006] (%1 subw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subl.ea.d [6006] (%1 subl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addqb.i.ea [6006] (%1 addqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+addqw.i.ea [6006] (%1 addqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+addql.i.ea [6006] (%1 addql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subqb.i.ea [6006] (%1 subqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subqw.i.ea [6006] (%1 subqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subql.i.ea [6006] (%1 subql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+negb.ea [6006] (%1 negb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+negw.ea [6006] (%1 negw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+negl.ea [6006] (%1 negl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrb.ea [2002] (%1 clrb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrw.ea [2002] (%1 clrw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrl.ea [2002] (%1 clrl.ea) when (= em 0) ccr not covered verified 50/50
+notb.ea [6006] (%1 notb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+notw.ea [6006] (%1 notw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+notl.ea [6006] (%1 notl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+extw.d [6006] (%1 extw.d (reg dy)) ccr not covered verified 50/50
+extl.d [6006] (%1 extl.d (reg dy)) ccr not covered verified 50/50
+swap.d [6006] (%1 swap.d (reg dy)) ccr not covered verified 50/50
+andb.ea.d [6006] (%1 andb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+andw.ea.d [6006] (%1 andw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+andl.ea.d [6006] (%1 andl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orb.ea.d [6006] (%1 orb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orw.ea.d [6006] (%1 orw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orl.ea.d [6006] (%1 orl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorb.d.ea [6006] (%1 eorb.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorw.d.ea [6006] (%1 eorw.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorl.d.ea [6006] (%1 eorl.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+muluw.ea.d [28028] (%1 muluw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+mulsw.ea.d [28028] (%1 mulsw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+moveb.ea.ea [6006] (%1 moveb.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
+movew.ea.ea [6006] (%1 movew.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
 movel.ea.ea [0] when (= dm 0) (= em 0) ccr not covered verified 50/50
-moveq.i.d [377] (%1 moveq.i.d my) ccr not covered verified 50/50
-aslb.i.d [501] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
-aslw.i.d [501] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
-asll.i.d [501] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
-aslb.d.d [501] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-aslw.d.d [501] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asll.d.d [501] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrb.i.d [501] (%1 asrb.i.d (reg dy) q) ccr not covered verified 50/50
-asrw.i.d [501] (%1 asrw.i.d (reg dy) q) ccr not covered verified 50/50
-asrl.i.d [501] (%1 asrl.i.d (reg dy) q) ccr not covered verified 50/50
-asrb.d.d [501] (%1 asrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrw.d.d [501] (%1 asrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrl.d.d [501] (%1 asrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lslb.i.d [501] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
-lslw.i.d [501] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
-lsll.i.d [501] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
-lslb.d.d [501] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lslw.d.d [501] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsll.d.d [501] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrb.i.d [501] (%1 lsrb.i.d (reg dy) q) ccr not covered verified 50/50
-lsrw.i.d [501] (%1 lsrw.i.d (reg dy) q) ccr not covered verified 50/50
-lsrl.i.d [501] (%1 lsrl.i.d (reg dy) q) ccr not covered verified 50/50
-lsrb.d.d [501] (%1 lsrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrw.d.d [501] (%1 lsrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrl.d.d [501] (%1 lsrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rolb.i.d [501] (%1 rolb.i.d (reg dy) q) ccr not covered verified 50/50
-rolw.i.d [501] (%1 rolw.i.d (reg dy) q) ccr not covered verified 50/50
-roll.i.d [501] (%1 roll.i.d (reg dy) q) ccr not covered verified 50/50
-rolb.d.d [501] (%1 rolb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rolw.d.d [501] (%1 rolw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-roll.d.d [501] (%1 roll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorb.i.d [501] (%1 rorb.i.d (reg dy) q) ccr not covered verified 50/50
-rorw.i.d [501] (%1 rorw.i.d (reg dy) q) ccr not covered verified 50/50
-rorl.i.d [501] (%1 rorl.i.d (reg dy) q) ccr not covered verified 50/50
-rorb.d.d [501] (%1 rorb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorw.d.d [501] (%1 rorw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorl.d.d [501] (%1 rorl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-bchg.d.ea [501] (%1 bchg.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-bclr.d.ea [501] (%1 bclr.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-bset.d.ea [501] (%1 bset.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-st.ea [377] (%1 st.ea (reg er)) when (= em 0) verified 50/50
-sf.ea [377] (%1 clrb.ea (reg er)) when (= em 0) verified 50/50
-tas.ea [501] (%1 tas.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+moveq.i.d [2002] (%1 moveq.i.d my) ccr not covered verified 50/50
+aslb.i.d [6006] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
+aslw.i.d [6006] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
+asll.i.d [6006] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
+aslb.d.d [6006] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+aslw.d.d [6006] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asll.d.d [6006] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrb.i.d [6006] (%1 asrb.i.d (reg dy) q) ccr not covered verified 50/50
+asrw.i.d [6006] (%1 asrw.i.d (reg dy) q) ccr not covered verified 50/50
+asrl.i.d [6006] (%1 asrl.i.d (reg dy) q) ccr not covered verified 50/50
+asrb.d.d [6006] (%1 asrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrw.d.d [6006] (%1 asrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrl.d.d [6006] (%1 asrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lslb.i.d [6006] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
+lslw.i.d [6006] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
+lsll.i.d [6006] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
+lslb.d.d [6006] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lslw.d.d [6006] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsll.d.d [6006] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrb.i.d [6006] (%1 lsrb.i.d (reg dy) q) ccr not covered verified 50/50
+lsrw.i.d [6006] (%1 lsrw.i.d (reg dy) q) ccr not covered verified 50/50
+lsrl.i.d [6006] (%1 lsrl.i.d (reg dy) q) ccr not covered verified 50/50
+lsrb.d.d [6006] (%1 lsrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrw.d.d [6006] (%1 lsrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrl.d.d [6006] (%1 lsrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rolb.i.d [6006] (%1 rolb.i.d (reg dy) q) ccr not covered verified 50/50
+rolw.i.d [6006] (%1 rolw.i.d (reg dy) q) ccr not covered verified 50/50
+roll.i.d [6006] (%1 roll.i.d (reg dy) q) ccr not covered verified 50/50
+rolb.d.d [6006] (%1 rolb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rolw.d.d [6006] (%1 rolw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+roll.d.d [6006] (%1 roll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorb.i.d [6006] (%1 rorb.i.d (reg dy) q) ccr not covered verified 50/50
+rorw.i.d [6006] (%1 rorw.i.d (reg dy) q) ccr not covered verified 50/50
+rorl.i.d [6006] (%1 rorl.i.d (reg dy) q) ccr not covered verified 50/50
+rorb.d.d [6006] (%1 rorb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorw.d.d [6006] (%1 rorw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorl.d.d [6006] (%1 rorl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+bchg.d.ea [4004] (%1 bchg.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+bclr.d.ea [4004] (%1 bclr.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+bset.d.ea [4004] (%1 bset.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+st.ea [2002] (%1 st.ea (reg er)) when (= em 0) verified 50/50
+sf.ea [2002] (%1 clrb.ea (reg er)) when (= em 0) verified 50/50
+tas.ea [6006] (%1 tas.ea (reg er)) when (= em 0) ccr not covered verified 50/50
 m68000: 81 instructions with one data register result or a store, 81 covered
 not covered:
 196 others: no result to cover (an effective address, control flow, other state)
-m68060 -> m68060: 82 m68060 tiles (prices: core's generic CPU model)
-addb.ea.d [501] (%1 addb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addw.ea.d [501] (%1 addw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addl.ea.d [501] (%1 addl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subb.ea.d [501] (%1 subb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subw.ea.d [501] (%1 subw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-subl.ea.d [501] (%1 subl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-addqb.i.ea [501] (%1 addqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-addqw.i.ea [501] (%1 addqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-addql.i.ea [501] (%1 addql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subqb.i.ea [501] (%1 subqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subqw.i.ea [501] (%1 subqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-subql.i.ea [501] (%1 subql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
-negb.ea [501] (%1 negb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-negw.ea [501] (%1 negw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-negl.ea [501] (%1 negl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrb.ea [377] (%1 clrb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrw.ea [377] (%1 clrw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-clrl.ea [377] (%1 clrl.ea) when (= em 0) ccr not covered verified 50/50
-notb.ea [501] (%1 notb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-notw.ea [501] (%1 notw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-notl.ea [501] (%1 notl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
-extw.d [501] (%1 extw.d (reg dy)) ccr not covered verified 50/50
-extl.d [501] (%1 extl.d (reg dy)) ccr not covered verified 50/50
-extbl.d [501] (%1 extbl.d (reg dy)) ccr not covered verified 50/50
-swap.d [501] (%1 swap.d (reg dy)) ccr not covered verified 50/50
-andb.ea.d [501] (%1 andb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-andw.ea.d [501] (%1 andw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-andl.ea.d [501] (%1 andl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orb.ea.d [501] (%1 orb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orw.ea.d [501] (%1 orw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-orl.ea.d [501] (%1 orl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorb.d.ea [501] (%1 eorb.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorw.d.ea [501] (%1 eorw.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-eorl.d.ea [501] (%1 eorl.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-muluw.ea.d [1003] (%1 muluw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-mulsw.ea.d [1003] (%1 mulsw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-moveb.ea.ea [501] (%1 moveb.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
-movew.ea.ea [501] (%1 movew.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
+m68060 -> m68060: 82 m68060 tiles (prices: m68060-gcc)
+addb.ea.d [1001] (%1 addb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addw.ea.d [1001] (%1 addw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addl.ea.d [1001] (%1 addl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subb.ea.d [1001] (%1 subb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subw.ea.d [1001] (%1 subw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+subl.ea.d [1001] (%1 subl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+addqb.i.ea [1001] (%1 addqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+addqw.i.ea [1001] (%1 addqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+addql.i.ea [1001] (%1 addql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subqb.i.ea [1001] (%1 subqb.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subqw.i.ea [1001] (%1 subqw.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+subql.i.ea [1001] (%1 subql.i.ea (reg er) q) when (= em 0) ccr not covered verified 50/50
+negb.ea [1001] (%1 negb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+negw.ea [1001] (%1 negw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+negl.ea [1001] (%1 negl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrb.ea [501] (%1 clrb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrw.ea [501] (%1 clrw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+clrl.ea [501] (%1 clrl.ea) when (= em 0) ccr not covered verified 50/50
+notb.ea [1001] (%1 notb.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+notw.ea [1001] (%1 notw.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+notl.ea [1001] (%1 notl.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+extw.d [1001] (%1 extw.d (reg dy)) ccr not covered verified 50/50
+extl.d [1001] (%1 extl.d (reg dy)) ccr not covered verified 50/50
+extbl.d [1001] (%1 extbl.d (reg dy)) ccr not covered verified 50/50
+swap.d [1001] (%1 swap.d (reg dy)) ccr not covered verified 50/50
+andb.ea.d [1001] (%1 andb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+andw.ea.d [1001] (%1 andw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+andl.ea.d [1001] (%1 andl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orb.ea.d [1001] (%1 orb.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orw.ea.d [1001] (%1 orw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+orl.ea.d [1001] (%1 orl.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorb.d.ea [1001] (%1 eorb.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorw.d.ea [1001] (%1 eorw.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+eorl.d.ea [1001] (%1 eorl.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+muluw.ea.d [2002] (%1 muluw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+mulsw.ea.d [2002] (%1 mulsw.ea.d (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
+moveb.ea.ea [1001] (%1 moveb.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
+movew.ea.ea [1001] (%1 movew.ea.ea (reg dr) (reg er)) when (= dm 0) (= em 0) ccr not covered verified 50/50
 movel.ea.ea [0] when (= dm 0) (= em 0) ccr not covered verified 50/50
-moveq.i.d [377] (%1 moveq.i.d my) ccr not covered verified 50/50
-aslb.i.d [501] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
-aslw.i.d [501] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
-asll.i.d [501] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
-aslb.d.d [501] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-aslw.d.d [501] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asll.d.d [501] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrb.i.d [501] (%1 asrb.i.d (reg dy) q) ccr not covered verified 50/50
-asrw.i.d [501] (%1 asrw.i.d (reg dy) q) ccr not covered verified 50/50
-asrl.i.d [501] (%1 asrl.i.d (reg dy) q) ccr not covered verified 50/50
-asrb.d.d [501] (%1 asrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrw.d.d [501] (%1 asrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-asrl.d.d [501] (%1 asrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lslb.i.d [501] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
-lslw.i.d [501] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
-lsll.i.d [501] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
-lslb.d.d [501] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lslw.d.d [501] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsll.d.d [501] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrb.i.d [501] (%1 lsrb.i.d (reg dy) q) ccr not covered verified 50/50
-lsrw.i.d [501] (%1 lsrw.i.d (reg dy) q) ccr not covered verified 50/50
-lsrl.i.d [501] (%1 lsrl.i.d (reg dy) q) ccr not covered verified 50/50
-lsrb.d.d [501] (%1 lsrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrw.d.d [501] (%1 lsrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-lsrl.d.d [501] (%1 lsrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rolb.i.d [501] (%1 rolb.i.d (reg dy) q) ccr not covered verified 50/50
-rolw.i.d [501] (%1 rolw.i.d (reg dy) q) ccr not covered verified 50/50
-roll.i.d [501] (%1 roll.i.d (reg dy) q) ccr not covered verified 50/50
-rolb.d.d [501] (%1 rolb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rolw.d.d [501] (%1 rolw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-roll.d.d [501] (%1 roll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorb.i.d [501] (%1 rorb.i.d (reg dy) q) ccr not covered verified 50/50
-rorw.i.d [501] (%1 rorw.i.d (reg dy) q) ccr not covered verified 50/50
-rorl.i.d [501] (%1 rorl.i.d (reg dy) q) ccr not covered verified 50/50
-rorb.d.d [501] (%1 rorb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorw.d.d [501] (%1 rorw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
-rorl.d.d [501] (%1 rorl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+moveq.i.d [501] (%1 moveq.i.d my) ccr not covered verified 50/50
+aslb.i.d [1001] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
+aslw.i.d [1001] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
+asll.i.d [1001] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
+aslb.d.d [1001] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+aslw.d.d [1001] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asll.d.d [1001] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrb.i.d [1001] (%1 asrb.i.d (reg dy) q) ccr not covered verified 50/50
+asrw.i.d [1001] (%1 asrw.i.d (reg dy) q) ccr not covered verified 50/50
+asrl.i.d [1001] (%1 asrl.i.d (reg dy) q) ccr not covered verified 50/50
+asrb.d.d [1001] (%1 asrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrw.d.d [1001] (%1 asrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+asrl.d.d [1001] (%1 asrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lslb.i.d [1001] (%1 aslb.i.d (reg dy) q) ccr not covered verified 50/50
+lslw.i.d [1001] (%1 aslw.i.d (reg dy) q) ccr not covered verified 50/50
+lsll.i.d [1001] (%1 asll.i.d (reg dy) q) ccr not covered verified 50/50
+lslb.d.d [1001] (%1 aslb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lslw.d.d [1001] (%1 aslw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsll.d.d [1001] (%1 asll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrb.i.d [1001] (%1 lsrb.i.d (reg dy) q) ccr not covered verified 50/50
+lsrw.i.d [1001] (%1 lsrw.i.d (reg dy) q) ccr not covered verified 50/50
+lsrl.i.d [1001] (%1 lsrl.i.d (reg dy) q) ccr not covered verified 50/50
+lsrb.d.d [1001] (%1 lsrb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrw.d.d [1001] (%1 lsrw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+lsrl.d.d [1001] (%1 lsrl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rolb.i.d [1001] (%1 rolb.i.d (reg dy) q) ccr not covered verified 50/50
+rolw.i.d [1001] (%1 rolw.i.d (reg dy) q) ccr not covered verified 50/50
+roll.i.d [1001] (%1 roll.i.d (reg dy) q) ccr not covered verified 50/50
+rolb.d.d [1001] (%1 rolb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rolw.d.d [1001] (%1 rolw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+roll.d.d [1001] (%1 roll.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorb.i.d [1001] (%1 rorb.i.d (reg dy) q) ccr not covered verified 50/50
+rorw.i.d [1001] (%1 rorw.i.d (reg dy) q) ccr not covered verified 50/50
+rorl.i.d [1001] (%1 rorl.i.d (reg dy) q) ccr not covered verified 50/50
+rorb.d.d [1001] (%1 rorb.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorw.d.d [1001] (%1 rorw.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
+rorl.d.d [1001] (%1 rorl.d.d (reg dx) (reg dy)) ccr not covered verified 50/50
 bchg.d.ea [501] (%1 bchg.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
 bclr.d.ea [501] (%1 bclr.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
 bset.d.ea [501] (%1 bset.d.ea (reg dx) (reg er)) when (= em 0) ccr not covered verified 50/50
-st.ea [377] (%1 st.ea (reg er)) when (= em 0) verified 50/50
-sf.ea [377] (%1 clrb.ea (reg er)) when (= em 0) verified 50/50
-tas.ea [501] (%1 tas.ea (reg er)) when (= em 0) ccr not covered verified 50/50
+st.ea [501] (%1 st.ea (reg er)) when (= em 0) verified 50/50
+sf.ea [501] (%1 clrb.ea (reg er)) when (= em 0) verified 50/50
+tas.ea [1001] (%1 tas.ea (reg er)) when (= em 0) ccr not covered verified 50/50
 m68060: 82 instructions with one data register result or a store, 82 covered
 not covered:
 1035 others: no result to cover (an effective address, control flow, other state)
