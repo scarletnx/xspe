@@ -112,11 +112,11 @@
 (def-flag-ops *en-flags* eflag set-eflag)
 
 (defun entity-class (e)
-  "the class entity that owns member E (walking past a member template's +S-PARAM+ scope), or 0"
+  "the class entity that owns member E (walking past nested +S-PARAM+ scopes), or 0"
   (declare (type (unsigned-byte 32) e))
   (let ((s (aref *en-scope* e)))
     (declare (type (unsigned-byte 32) s))
-    (when (= (sk s) +s-param+) (setq s (sparent s)))
+    (loop while (and (/= s 0) (= (sk s) +s-param+)) do (setq s (sparent s)))
     (if (= (sk s) +s-class+) (aref *s2-entity* s) 0)))
 
 (defun new-entity (kind sym ty node)
