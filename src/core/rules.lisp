@@ -128,22 +128,45 @@
     (and *lperm-fuse-fn*
          (funcall *lperm-fuse-fn* expr)))
 
-  (defstruct (alg-context (:conc-name alg-ctx-))
-    (width nil)
-    (num-repr :twos-complement)
-    (bias nil)
-    (neg-zero-canon nil)
-    (carry-mode :wrap)
-    (borrow-mode :standard)
-    (endian :little)
-    (stack-align nil)
-    (addr-bits nil)
-    (var-bounds nil)
-    (var-align nil)
-    (gf-deg nil)
-    (gf-poly nil)
-    (has-clmul nil)
-    (os-invariants nil))
+  (defparameter *alg-context-fields*
+    '((width nil) (num-repr :twos-complement) (bias nil) (neg-zero-canon nil)
+      (carry-mode :wrap) (borrow-mode :standard) (endian :little)
+      (stack-align nil) (addr-bits nil) (var-bounds nil) (var-align nil)
+      (gf-deg nil) (gf-poly nil) (has-clmul nil) (os-invariants nil))
+    "Canonical (slot default) specification for ALG-CONTEXT.")
+
+  (defmacro define-alg-context ()
+    "Define ALG-CONTEXT struct and ALG-CTX-COERCE from *ALG-CONTEXT-FIELDS*."
+    `(progn
+       (defstruct (alg-context (:conc-name alg-ctx-)) ,@*alg-context-fields*)
+       (defun alg-ctx-coerce (context)
+         "coerce CONTEXT (NIL, ALG-CONTEXT struct, or plist) to an ALG-CONTEXT struct or NIL"
+         (cond ((null context) nil)
+               ((alg-context-p context) context)
+               ((consp context)
+                (make-alg-context
+                 ,@(loop for (slot default) in *alg-context-fields*
+                         for key = (intern (symbol-name slot) :keyword)
+                         append (list key (if default `(getf context ,key ,default) `(getf context ,key))))))
+               (t (error "alg-ctx-coerce: unsupported context ~S" context))))))
+
+  (defmacro alg-ctx-merge-plist (plist &key by-member sets appends)
+    "Merge fields from PLIST into local context variables; BY-MEMBER tests (member KEY PLIST) so NIL overrides."
+    (flet ((parse-spec (spec)
+             (if (consp spec) spec (list spec (intern (symbol-name spec) :keyword)))))
+      `(progn
+         ,@(mapcar (lambda (spec)
+                     (destructuring-bind (var key) (parse-spec spec)
+                       `(when ,(if by-member `(member ,key ,plist) `(getf ,plist ,key))
+                          (setq ,var (getf ,plist ,key)))))
+                   sets)
+         ,@(mapcar (lambda (spec)
+                     (destructuring-bind (var key) (parse-spec spec)
+                       `(when ,(if by-member `(member ,key ,plist) `(getf ,plist ,key))
+                          (setq ,var (append (getf ,plist ,key) ,var)))))
+                   appends))))
+
+  (define-alg-context)
 
   (defun alg-ctx-pow2-log (n)
     "exact log2(N) when N is a positive power of 2, else NIL"
@@ -151,29 +174,6 @@
       (loop for k from 0
             for v = n then (ash v -1)
             when (= v 1) return k)))
-
-  (defun alg-ctx-coerce (context)
-    "coerce CONTEXT (NIL, ALG-CONTEXT struct, or plist) to an ALG-CONTEXT struct or NIL"
-    (cond ((null context) nil)
-          ((alg-context-p context) context)
-          ((consp context)
-           (make-alg-context
-            :width (getf context :width)
-            :num-repr (getf context :num-repr :twos-complement)
-            :bias (getf context :bias)
-            :neg-zero-canon (getf context :neg-zero-canon)
-            :carry-mode (getf context :carry-mode :wrap)
-            :borrow-mode (getf context :borrow-mode :standard)
-            :endian (getf context :endian :little)
-            :stack-align (getf context :stack-align)
-            :addr-bits (getf context :addr-bits)
-            :var-bounds (getf context :var-bounds)
-            :var-align (getf context :var-align)
-            :gf-deg (getf context :gf-deg)
-            :gf-poly (getf context :gf-poly)
-            :has-clmul (getf context :has-clmul)
-            :os-invariants (getf context :os-invariants)))
-          (t (error "alg-ctx-coerce: unsupported context ~S" context))))
 
   (defun derive-alg-context (&key isa abi mem model os-desc overrides)
     "derive an arch-neutral ALG-CONTEXT from live Lisp ISA, register-file, ABI, memory,
@@ -190,10 +190,8 @@
                                :isa isa :abi abi
                                :os (and (consp os-desc) (getf os-desc :os))))))
           (when (consp sctx)
-            (when (getf sctx :word-bits) (setq width (getf sctx :word-bits)))
-            (when (getf sctx :number-rep) (setq num-repr (getf sctx :number-rep)))
-            (when (getf sctx :endian) (setq endian (getf sctx :endian)))
-            (when (getf sctx :stack-align) (setq stack-align (getf sctx :stack-align)))
+            (alg-ctx-merge-plist sctx
+              :sets ((width :word-bits) (num-repr :number-rep) endian stack-align))
             (when (getf sctx :pointer-bytes) (setq addr-bits (* 8 (getf sctx :pointer-bytes))))
             (when (getf sctx :has-red-zone-p)
               (setq os-invariants (append (list :red-zone (getf sctx :red-zone)) os-invariants))))))
@@ -243,27 +241,18 @@
       (when (and mem (fboundp 'find-mem))
         (let ((minfo (ignore-errors (funcall 'find-mem mem))))
           (when (consp minfo)
-            (when (getf minfo :order) (setq endian (getf minfo :order)))
-            (when (getf minfo :addr-bits) (setq addr-bits (getf minfo :addr-bits))))))
+            (alg-ctx-merge-plist minfo :sets ((endian :order) addr-bits)))))
       ;; 4. Derive from CPU/host model properties if present
       (when (and model (fboundp 'find-model))
         (let ((mprops (ignore-errors (funcall 'find-model model))))
           (when (consp mprops)
-            (when (getf mprops :word-bits) (setq width (getf mprops :word-bits)))
-            (when (getf mprops :num-repr) (setq num-repr (getf mprops :num-repr)))
-            (when (getf mprops :bias) (setq bias (getf mprops :bias)))
-            (when (getf mprops :neg-zero-canon) (setq neg-zero-canon (getf mprops :neg-zero-canon)))
-            (when (getf mprops :carry-mode) (setq carry-mode (getf mprops :carry-mode)))
-            (when (getf mprops :borrow-mode) (setq borrow-mode (getf mprops :borrow-mode)))
-            (when (getf mprops :has-clmul) (setq has-clmul (getf mprops :has-clmul))))))
+            (alg-ctx-merge-plist mprops
+              :sets ((width :word-bits) num-repr bias neg-zero-canon carry-mode borrow-mode has-clmul)))))
       ;; 5. Derive from OS descriptor plist if supplied
       (when (consp os-desc)
-        (when (getf os-desc :word-bits) (setq width (getf os-desc :word-bits)))
-        (when (getf os-desc :ptr-bits) (setq addr-bits (getf os-desc :ptr-bits)))
-        (when (getf os-desc :endian) (setq endian (getf os-desc :endian)))
-        (when (getf os-desc :stack-align) (setq stack-align (getf os-desc :stack-align)))
-        (when (getf os-desc :var-bounds) (setq var-bounds (append (getf os-desc :var-bounds) var-bounds)))
-        (when (getf os-desc :var-align) (setq var-align (append (getf os-desc :var-align) var-align)))
+        (alg-ctx-merge-plist os-desc
+          :sets ((width :word-bits) (addr-bits :ptr-bits) endian stack-align)
+          :appends (var-bounds var-align))
         (let ((ps (getf os-desc :page-size)))
           (when (and (integerp ps) (alg-ctx-pow2-log ps))
             (dolist (pv (getf os-desc :page-base-vars))
@@ -271,21 +260,10 @@
         (setq os-invariants (append os-desc os-invariants)))
       ;; 6. Apply explicit caller overrides
       (when (consp overrides)
-        (when (member :width overrides) (setq width (getf overrides :width)))
-        (when (member :num-repr overrides) (setq num-repr (getf overrides :num-repr)))
-        (when (member :bias overrides) (setq bias (getf overrides :bias)))
-        (when (member :neg-zero-canon overrides) (setq neg-zero-canon (getf overrides :neg-zero-canon)))
-        (when (member :carry-mode overrides) (setq carry-mode (getf overrides :carry-mode)))
-        (when (member :borrow-mode overrides) (setq borrow-mode (getf overrides :borrow-mode)))
-        (when (member :endian overrides) (setq endian (getf overrides :endian)))
-        (when (member :stack-align overrides) (setq stack-align (getf overrides :stack-align)))
-        (when (member :addr-bits overrides) (setq addr-bits (getf overrides :addr-bits)))
-        (when (member :var-bounds overrides) (setq var-bounds (append (getf overrides :var-bounds) var-bounds)))
-        (when (member :var-align overrides) (setq var-align (append (getf overrides :var-align) var-align)))
-        (when (member :gf-deg overrides) (setq gf-deg (getf overrides :gf-deg)))
-        (when (member :gf-poly overrides) (setq gf-poly (getf overrides :gf-poly)))
-        (when (member :has-clmul overrides) (setq has-clmul (getf overrides :has-clmul)))
-        (when (member :os-invariants overrides) (setq os-invariants (append (getf overrides :os-invariants) os-invariants))))
+        (alg-ctx-merge-plist overrides :by-member t
+          :sets (width num-repr bias neg-zero-canon carry-mode borrow-mode endian
+                 stack-align addr-bits gf-deg gf-poly has-clmul)
+          :appends (var-bounds var-align os-invariants)))
       (make-alg-context
        :width width :num-repr num-repr :bias bias :neg-zero-canon neg-zero-canon
        :carry-mode carry-mode :borrow-mode borrow-mode :endian endian
@@ -384,6 +362,10 @@
               (push hit *own-rewrites-memo*))
             (cdddr hit)))))
 
+  (defmacro defidentity-group (opts &rest entries)
+    "Register a group of identities sharing keyword options OPTS (in exact entry order)."
+    `(progn ,@(mapcar (lambda (e) `(defidentity ,@e ,@opts)) entries)))
+
   (defun identity-mask-within-p (w m)
     "is M a non-negative integer whose bits all lie below bit W (0 <= M < 2^W)?"
     (and (integerp w) (> w 0) (integerp m) (>= m 0) (< m (ash 1 w))))
@@ -471,43 +453,29 @@
 
 ;; Two 1-bit flag tests combined in a choice collapse to a single test against 1
 ;; (matching explicit-conditions's (= cond 1) form directly for both CPU and GPU hosts).
-(defidentity if-and-both-zero (a b x y) (if (if (= a 0) (= b 0) nil) x y) (if (= (logior a b) 1) y x)
-  :widths ((a 1) (b 1)) :cover t)
-(defidentity if-or-both-one (a b x y) (if (if (= a 1) (= a 1) (= b 1)) x y) (if (= (logior a b) 1) x y)
-  :widths ((a 1) (b 1)) :cover t)
-(defidentity if-and-both-one (a b x y) (if (if (= a 1) (= b 1) nil) x y) (if (= (logand a b) 1) x y)
-  :widths ((a 1) (b 1)) :cover t)
-(defidentity if-or-both-zero (a b x y) (if (if (= a 0) (= a 0) (= b 0)) x y) (if (= (logand a b) 1) y x)
-  :widths ((a 1) (b 1)) :cover t)
-(defidentity if-and-one-zero (a b x y) (if (if (= a 1) (= b 0) nil) x y) (if (= (- a b) 1) x y)
-  :widths ((a 1) (b 1)) :cover t)
-(defidentity if-and-zero-one (a b x y) (if (if (= a 0) (= b 1) nil) x y) (if (= (- b a) 1) x y)
-  :widths ((a 1) (b 1)) :cover t)
-(defidentity if-or-zero-one (a b x y) (if (if (= a 0) (= a 0) (= b 1)) x y) (if (= (- a b) 1) y x)
-  :widths ((a 1) (b 1)) :cover t)
-(defidentity if-or-one-zero (a b x y) (if (if (= a 1) (= a 1) (= b 0)) x y) (if (= (- b a) 1) y x)
-  :widths ((a 1) (b 1)) :cover t)
+(defidentity-group (:widths ((a 1) (b 1)) :cover t)
+  (if-and-both-zero (a b x y) (if (if (= a 0) (= b 0) nil) x y) (if (= (logior a b) 1) y x))
+  (if-or-both-one   (a b x y) (if (if (= a 1) (= a 1) (= b 1)) x y) (if (= (logior a b) 1) x y))
+  (if-and-both-one  (a b x y) (if (if (= a 1) (= b 1) nil) x y) (if (= (logand a b) 1) x y))
+  (if-or-both-zero  (a b x y) (if (if (= a 0) (= a 0) (= b 0)) x y) (if (= (logand a b) 1) y x))
+  (if-and-one-zero  (a b x y) (if (if (= a 1) (= b 0) nil) x y) (if (= (- a b) 1) x y))
+  (if-and-zero-one  (a b x y) (if (if (= a 0) (= b 1) nil) x y) (if (= (- b a) 1) x y))
+  (if-or-zero-one   (a b x y) (if (if (= a 0) (= a 0) (= b 1)) x y) (if (= (- a b) 1) y x))
+  (if-or-one-zero   (a b x y) (if (if (= a 1) (= a 1) (= b 0)) x y) (if (= (- b a) 1) y x)))
 
 ;;; ---- IEEE 754 subnormal, sign and denormal-flush identities ----
 
-(defidentity fsubnormal-p-32-bits (x a b)
-  (if (fsubnormal-p :f32 x) a b)
-  (if (if (/= (logand x #x7FFFFFFF) 0) (< (logand x #x7FFFFFFF) #x00800000) nil) a b)
-  :cover t)
-(defidentity fsubnormal-p-64-bits (x a b)
-  (if (fsubnormal-p :f64 x) a b)
-  (if (if (/= (logand x #x7FFFFFFFFFFFFFFF) 0) (< (logand x #x7FFFFFFFFFFFFFFF) #x0010000000000000) nil) a b)
-  :cover t)
-(defidentity b2i-fsubnormal-p-32-bits (x)
-  (b2i (fsubnormal-p :f32 x))
-  (b2i (if (/= (logand x #x7FFFFFFF) 0) (< (logand x #x7FFFFFFF) #x00800000) nil))
-  :cover t)
-(defidentity b2i-fsubnormal-p-64-bits (x)
-  (b2i (fsubnormal-p :f64 x))
-  (b2i (if (/= (logand x #x7FFFFFFFFFFFFFFF) 0) (< (logand x #x7FFFFFFFFFFFFFFF) #x0010000000000000) nil))
-  :cover t)
-(defidentity fsign-32-is-bit-31 (x) (fsign :f32 x) (bit-at x 31) :cover t)
-(defidentity fsign-64-is-bit-63 (x) (fsign :f64 x) (bit-at x 63) :cover t)
+(defidentity-group (:cover t)
+  (fsubnormal-p-32-bits (x a b) (if (fsubnormal-p :f32 x) a b)
+    (if (if (/= (logand x #x7FFFFFFF) 0) (< (logand x #x7FFFFFFF) #x00800000) nil) a b))
+  (fsubnormal-p-64-bits (x a b) (if (fsubnormal-p :f64 x) a b)
+    (if (if (/= (logand x #x7FFFFFFFFFFFFFFF) 0) (< (logand x #x7FFFFFFFFFFFFFFF) #x0010000000000000) nil) a b))
+  (b2i-fsubnormal-p-32-bits (x) (b2i (fsubnormal-p :f32 x))
+    (b2i (if (/= (logand x #x7FFFFFFF) 0) (< (logand x #x7FFFFFFF) #x00800000) nil)))
+  (b2i-fsubnormal-p-64-bits (x) (b2i (fsubnormal-p :f64 x))
+    (b2i (if (/= (logand x #x7FFFFFFFFFFFFFFF) 0) (< (logand x #x7FFFFFFFFFFFFFFF) #x0010000000000000) nil)))
+  (fsign-32-is-bit-31 (x) (fsign :f32 x) (bit-at x 31))
+  (fsign-64-is-bit-63 (x) (fsign :f64 x) (bit-at x 63)))
 
 ;;; ---- 1-bit flag tests and signed overflow without carry/borrow in ----
 
@@ -549,39 +517,37 @@
 
 ;;; ---- universal boolean, ring, and modular bitvector algebraic identities ----
 
-;; Boolean / bitwise lattice normal forms (:simp t)
-(defidentity lognot-lognot (a) (lognot (lognot a)) a :simp t)
-(defidentity logand-self (a) (logand a a) a :simp t)
-(defidentity logior-self (a) (logior a a) a :simp t)
-(defidentity logand-complement (a) (logand a (lognot a)) 0 :simp t)
-(defidentity logior-complement (a) (logior a (lognot a)) -1 :simp t)
-(defidentity logxor-complement (a) (logxor a (lognot a)) -1 :simp t)
-(defidentity logior-absorb-and (a b) (logior a (logand a b)) a :simp t)
-(defidentity logand-absorb-ior (a b) (logand a (logior a b)) a :simp t)
-
-;; Ring & shift normal forms (:simp t)
-(defidentity neg-neg (a) (- (- a)) a :simp t)
-(defidentity mul-zero-r (a) (* a 0) 0 :simp t)
-(defidentity mul-zero-l (a) (* 0 a) 0 :simp t)
-(defidentity mul-one-r (a) (* a 1) a :simp t)
-(defidentity mul-one-l (a) (* 1 a) a :simp t)
-(defidentity ash-zero-count (a) (ash a 0) a :simp t)
-
-;; Modular wrap idempotence and inner-wrap elimination (:simp t)
-(defidentity wrap-wrap-same (w a) (wrap w (wrap w a)) (wrap w a) :simp t)
-(defidentity wrap-neg-wrap (w a) (wrap w (- (wrap w a))) (wrap w (- a)) :simp t)
-(defidentity wrap-lognot-wrap (w a) (wrap w (lognot (wrap w a))) (wrap w (lognot a)) :simp t)
-(defidentity wrap-logand-wrap-r (w a b) (wrap w (logand a (wrap w b))) (wrap w (logand a b)) :simp t)
-(defidentity wrap-logior-wrap-r (w a b) (wrap w (logior a (wrap w b))) (wrap w (logior a b)) :simp t)
-(defidentity wrap-logxor-wrap-r (w a b) (wrap w (logxor a (wrap w b))) (wrap w (logxor a b)) :simp t)
+;; Boolean / bitwise lattice, ring, shift, and modular wrap normal forms (:simp t)
+(defidentity-group (:simp t)
+  (lognot-lognot (a) (lognot (lognot a)) a)
+  (logand-self (a) (logand a a) a)
+  (logior-self (a) (logior a a) a)
+  (logand-complement (a) (logand a (lognot a)) 0)
+  (logior-complement (a) (logior a (lognot a)) -1)
+  (logxor-complement (a) (logxor a (lognot a)) -1)
+  (logior-absorb-and (a b) (logior a (logand a b)) a)
+  (logand-absorb-ior (a b) (logand a (logior a b)) a)
+  (neg-neg (a) (- (- a)) a)
+  (mul-zero-r (a) (* a 0) 0)
+  (mul-zero-l (a) (* 0 a) 0)
+  (mul-one-r (a) (* a 1) a)
+  (mul-one-l (a) (* 1 a) a)
+  (ash-zero-count (a) (ash a 0) a)
+  (wrap-wrap-same (w a) (wrap w (wrap w a)) (wrap w a))
+  (wrap-neg-wrap (w a) (wrap w (- (wrap w a))) (wrap w (- a)))
+  (wrap-lognot-wrap (w a) (wrap w (lognot (wrap w a))) (wrap w (lognot a)))
+  (wrap-logand-wrap-r (w a b) (wrap w (logand a (wrap w b))) (wrap w (logand a b)))
+  (wrap-logior-wrap-r (w a b) (wrap w (logior a (wrap w b))) (wrap w (logior a b)))
+  (wrap-logxor-wrap-r (w a b) (wrap w (logxor a (wrap w b))) (wrap w (logxor a b))))
 
 ;; Compound, non-cyclic bitwise & modular equivalences (:cover t)
-(defidentity de-morgan-lognot-and (a b) (lognot (logand a b)) (logior (lognot a) (lognot b)) :cover t)
-(defidentity de-morgan-lognot-ior (a b) (lognot (logior a b)) (logand (lognot a) (lognot b)) :cover t)
-(defidentity wrap-add-wrap-r-drop (w a b) (wrap w (+ a (wrap w b))) (wrap w (+ a b)) :cover t)
-(defidentity wrap-sub-wrap-r-drop (w a b) (wrap w (- a (wrap w b))) (wrap w (- a b)) :cover t)
-(defidentity wrap-sub-wrap-l-drop (w a b) (wrap w (- (wrap w a) b)) (wrap w (- a b)) :cover t)
-(defidentity add-sub-swap (a b c) (- (+ a b) c) (+ a (- b c)) :cover t)
+(defidentity-group (:cover t)
+  (de-morgan-lognot-and (a b) (lognot (logand a b)) (logior (lognot a) (lognot b)))
+  (de-morgan-lognot-ior (a b) (lognot (logior a b)) (logand (lognot a) (lognot b)))
+  (wrap-add-wrap-r-drop (w a b) (wrap w (+ a (wrap w b))) (wrap w (+ a b)))
+  (wrap-sub-wrap-r-drop (w a b) (wrap w (- a (wrap w b))) (wrap w (- a b)))
+  (wrap-sub-wrap-l-drop (w a b) (wrap w (- (wrap w a) b)) (wrap w (- a b)))
+  (add-sub-swap (a b c) (- (+ a b) c) (+ a (- b c))))
 
 ;; Opt-in expansive ring/boolean/complement bridge rewrites (in *OWN-REWRITES* under :alg-bridge
 ;; so generic covers never suffer exponential expansion on bare +, -, logxor, logior)

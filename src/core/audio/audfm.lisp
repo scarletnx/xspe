@@ -66,15 +66,19 @@
           collect (let ((x (sin (/ (* (+ (* 2 i) 1) 3.141592653589793d0) 1024d0))))
                     (round (* -256d0 (/ (log x) (log 2d0)))))))
   (defun aud-fm-exp-table ()
-    (loop for i below 256 collect (round (* 1024d0 (expt 2d0 (/ (- 255 i) 256d0)))))))
+    (loop for i below 256 collect (round (* 1024d0 (expt 2d0 (/ (- 255 i) 256d0))))))
+  (defun aud-fm-slot-chan-table ()
+    (loop for s below 36
+          collect (+ (* 9 (floor s 18)) (* 3 (floor (mod s 18) 6)) (mod s 3)))))
 
-(defmacro aud-fm-logsin-literal ()
-  `(make-array 256 :element-type '(unsigned-byte 16) :initial-contents ',(aud-fm-logsin-table)))
-(defmacro aud-fm-exp-literal ()
-  `(make-array 256 :element-type '(unsigned-byte 16) :initial-contents ',(aud-fm-exp-table)))
-(declaim (type (simple-array (unsigned-byte 16) (256)) *aud-fm-logsin* *aud-fm-exp*))
-(defparameter *aud-fm-logsin* (aud-fm-logsin-literal))
-(defparameter *aud-fm-exp* (aud-fm-exp-literal))
+(defmacro define-fm-rom (var n elem-type table-fn)
+  "Define compile-time baked ROM array VAR of N elements of ELEM-TYPE populated by TABLE-FN."
+  `(progn
+     (declaim (type (simple-array ,elem-type (,n)) ,var))
+     (defparameter ,var (make-array ,n :element-type ',elem-type :initial-contents ',(funcall table-fn)))))
+
+(define-fm-rom *aud-fm-logsin* 256 (unsigned-byte 16) aud-fm-logsin-table)
+(define-fm-rom *aud-fm-exp* 256 (unsigned-byte 16) aud-fm-exp-table)
 
 ;; the frequency multiple x 2: 1/2, 1, 2 ... 10, 10, 12, 12, 15, 15
 (defun aud-fm-mult2 (m)
@@ -114,61 +118,50 @@
 
 (defmacro fm-arr (type n init) `(make-array ,n :element-type ',type :initial-element ,init))
 
-(defstruct (aud-fm (:conc-name aud-fm-))
-  ;; operators
-  (mult (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (ksr (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (egt (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (vib (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (am (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (ksl (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (tl (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (ar (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (dr (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (sl (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (rr (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (wf (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (key (fm-arr u8 36 0) :type (simple-array u8 (36)))       ; bit 0 the channel's key, bit 1 the rhythm's
-  (eg-rout (fm-arr u32 36 #x1FF) :type (simple-array u32 (36)))
-  (eg-out (fm-arr u32 36 #x1FF) :type (simple-array u32 (36)))
-  (eg-gen (fm-arr u8 36 3) :type (simple-array u8 (36)))
-  (eg-ksl (fm-arr u32 36 0) :type (simple-array u32 (36)))
-  (pg-reset (fm-arr u8 36 0) :type (simple-array u8 (36)))
-  (pg-phase (fm-arr u32 36 0) :type (simple-array u32 (36)))
-  (pg-out (fm-arr u32 36 0) :type (simple-array u32 (36)))
-  (out (fm-arr s32 36 0) :type (simple-array s32 (36)))
-  (prout (fm-arr s32 36 0) :type (simple-array s32 (36)))
-  (fbmod (fm-arr s32 36 0) :type (simple-array s32 (36)))
-  (mod (fm-arr u8 36 255) :type (simple-array u8 (36)))     ; its modulation source
-  ;; channels
-  (fnum (fm-arr u32 18 0) :type (simple-array u32 (18)))
-  (block (fm-arr u32 18 0) :type (simple-array u32 (18)))
-  (fnum-reg (fm-arr u32 18 0) :type (simple-array u32 (18)))
-  (block-reg (fm-arr u32 18 0) :type (simple-array u32 (18)))
-  (ksv (fm-arr u32 18 0) :type (simple-array u32 (18)))
-  (fb (fm-arr u8 18 0) :type (simple-array u8 (18)))
-  (con (fm-arr u8 18 0) :type (simple-array u8 (18)))
-  (alg (fm-arr u8 18 0) :type (simple-array u8 (18)))
-  (chtype (fm-arr u8 18 0) :type (simple-array u8 (18)))
-  (cho (fm-arr u8 72 255) :type (simple-array u8 (72)))     ; a channel's 4 summed outputs: operators, or none
-  (chan-out (fm-arr u8 18 3) :type (simple-array u8 (18)))  ; outputs A-D on, a bit each (OPL2 mode: A and B)
-  ;; the chip
-  (newm 0 :type u8) (nts 0 :type u8) (rhy 0 :type u8)
-  (vibpos 0 :type u32) (vibshift 1 :type u32)
-  (tremolo 0 :type u32) (tremolopos 0 :type u32) (tremoloshift 4 :type u32)
-  (noise 1 :type u32) (timer 0 :type u32)
-  (eg-timer 0 :type u64) (eg-timerrem 0 :type u8) (eg-state 0 :type u8) (eg-add 0 :type u32) (eg-timer-lo 0 :type u32)
-  (hh-bits 0 :type u32) (tc-bits 0 :type u32)               ; the rhythm's phase bits: hh 2 3 7 8, tc 3 5
-  (mix (fm-arr s32 4 0) :type (simple-array s32 (4)))       ; the sums A C (left side) and B D (right)
-  (outs (fm-arr s32 4 0) :type (simple-array s32 (4))))     ; the last sample: A B C D, clipped
+;; Single source of truth for AUD-FM slots and AUD-FM-RESET defaults:
+;; operator arrays (36), channel arrays (18, cho 72), chip scalars, and output arrays (4).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *aud-fm-op-slots*
+    '((mult u8 0) (ksr u8 0) (egt u8 0) (vib u8 0) (am u8 0) (ksl u8 0) (tl u8 0)
+      (ar u8 0) (dr u8 0) (sl u8 0) (rr u8 0) (wf u8 0)
+      (key u8 0)                                     ; bit 0 the channel's key, bit 1 the rhythm's
+      (eg-rout u32 #x1FF) (eg-out u32 #x1FF) (eg-gen u8 +fm-release+) (eg-ksl u32 0)
+      (pg-reset u8 0) (pg-phase u32 0) (pg-out u32 0)
+      (out s32 0) (prout s32 0) (fbmod s32 0)
+      (mod u8 +fm-none+)))                           ; its modulation source
+  (defparameter *aud-fm-chan-slots*
+    '((fnum u32 0) (block u32 0) (fnum-reg u32 0) (block-reg u32 0) (ksv u32 0)
+      (fb u8 0) (con u8 0) (alg u8 0) (chtype u8 +fm-2op+)
+      (cho u8 +fm-none+ 72)                          ; a channel's 4 summed outputs: operators, or none
+      (chan-out u8 3)))                              ; outputs A-D on, a bit each (OPL2 mode: A and B)
+  (defparameter *aud-fm-chip-slots*
+    '((newm u8 0) (nts u8 0) (rhy u8 0)
+      (vibpos u32 0) (vibshift u32 1)
+      (tremolo u32 0) (tremolopos u32 0) (tremoloshift u32 4)
+      (noise u32 1) (timer u32 0)
+      (eg-timer u64 0) (eg-timerrem u8 0) (eg-state u8 0) (eg-add u32 0) (eg-timer-lo u32 0)
+      (hh-bits u32 0) (tc-bits u32 0)))              ; the rhythm's phase bits: hh 2 3 7 8, tc 3 5
+  (defparameter *aud-fm-out-slots*
+    '((mix s32 0)                                    ; the sums A C (left side) and B D (right)
+      (outs s32 0)))                                 ; the last sample: A B C D, clipped
+  (defun aud-fm-acc (slot)
+    (intern (concatenate 'string "AUD-FM-" (symbol-name slot)) :core)))
+
+(defmacro define-aud-fm-struct ()
+  "Define AUD-FM from the declarative *AUD-FM-*-SLOTS* tables."
+  (flet ((arr-slot (spec default-n)
+           (destructuring-bind (name ty init &optional (n default-n)) spec
+             `(,name (fm-arr ,ty ,n ,init) :type (simple-array ,ty (,n))))))
+    `(defstruct (aud-fm (:conc-name aud-fm-))
+       ,@(mapcar (lambda (s) (arr-slot s 36)) *aud-fm-op-slots*)
+       ,@(mapcar (lambda (s) (arr-slot s 18)) *aud-fm-chan-slots*)
+       ,@(mapcar (lambda (s) `(,(first s) ,(third s) :type ,(second s))) *aud-fm-chip-slots*)
+       ,@(mapcar (lambda (s) (arr-slot s 4)) *aud-fm-out-slots*))))
+
+(define-aud-fm-struct)
 
 ;; operator S's channel: a bank is 18 slots and 9 channels, 6 slots are 3 channels, a channel's second operator 3 on
-(defmacro aud-fm-slot-chan-literal ()
-  `(make-array 36 :element-type '(unsigned-byte 8)
-                  :initial-contents ',(loop for s below 36
-                                            collect (+ (* 9 (floor s 18)) (* 3 (floor (mod s 18) 6)) (mod s 3)))))
-(declaim (type (simple-array (unsigned-byte 8) (36)) *aud-fm-slot-chan*))
-(defparameter *aud-fm-slot-chan* (aud-fm-slot-chan-literal))
+(define-fm-rom *aud-fm-slot-chan* 36 (unsigned-byte 8) aud-fm-slot-chan-table)
 (defun aud-fm-slot-chan (s)
   (declare (type u32 s))
   (aref *aud-fm-slot-chan* s))
@@ -285,30 +278,28 @@
           (t (aud-fm-setup-alg fm c))))
   nil)
 
-(defun aud-fm-reset (fm)
-  "the chip at power-on: every operator released at full attenuation, every channel 2-op on outputs A and B"
-  (declare (type aud-fm fm))
-  (dotimes (s 36)
-    (setf (aref (aud-fm-mult fm) s) 0 (aref (aud-fm-ksr fm) s) 0 (aref (aud-fm-egt fm) s) 0 (aref (aud-fm-vib fm) s) 0
-          (aref (aud-fm-am fm) s) 0 (aref (aud-fm-ksl fm) s) 0 (aref (aud-fm-tl fm) s) 0 (aref (aud-fm-ar fm) s) 0
-          (aref (aud-fm-dr fm) s) 0 (aref (aud-fm-sl fm) s) 0 (aref (aud-fm-rr fm) s) 0 (aref (aud-fm-wf fm) s) 0
-          (aref (aud-fm-key fm) s) 0 (aref (aud-fm-eg-rout fm) s) #x1FF (aref (aud-fm-eg-out fm) s) #x1FF
-          (aref (aud-fm-eg-gen fm) s) +fm-release+ (aref (aud-fm-eg-ksl fm) s) 0 (aref (aud-fm-pg-reset fm) s) 0
-          (aref (aud-fm-pg-phase fm) s) 0 (aref (aud-fm-pg-out fm) s) 0 (aref (aud-fm-out fm) s) 0
-          (aref (aud-fm-prout fm) s) 0 (aref (aud-fm-fbmod fm) s) 0 (aref (aud-fm-mod fm) s) +fm-none+))
-  (dotimes (c 18)
-    (setf (aref (aud-fm-fnum fm) c) 0 (aref (aud-fm-block fm) c) 0 (aref (aud-fm-fnum-reg fm) c) 0
-          (aref (aud-fm-block-reg fm) c) 0 (aref (aud-fm-ksv fm) c) 0 (aref (aud-fm-fb fm) c) 0
-          (aref (aud-fm-con fm) c) 0 (aref (aud-fm-alg fm) c) 0 (aref (aud-fm-chtype fm) c) +fm-2op+
-          (aref (aud-fm-chan-out fm) c) 3)
-    (dotimes (k 4) (setf (fm-cho fm c k) +fm-none+)))
-  (setf (aud-fm-newm fm) 0 (aud-fm-nts fm) 0 (aud-fm-rhy fm) 0 (aud-fm-vibpos fm) 0 (aud-fm-vibshift fm) 1
-        (aud-fm-tremolo fm) 0 (aud-fm-tremolopos fm) 0 (aud-fm-tremoloshift fm) 4 (aud-fm-noise fm) 1
-        (aud-fm-timer fm) 0 (aud-fm-eg-timer fm) 0 (aud-fm-eg-timerrem fm) 0 (aud-fm-eg-state fm) 0
-        (aud-fm-eg-add fm) 0 (aud-fm-eg-timer-lo fm) 0 (aud-fm-hh-bits fm) 0 (aud-fm-tc-bits fm) 0)
-  (dotimes (k 4) (setf (aref (aud-fm-mix fm) k) 0 (aref (aud-fm-outs fm) k) 0))
-  (dotimes (c 18) (aud-fm-setup-alg fm c))
-  nil)
+(defmacro define-aud-fm-reset ()
+  "Define AUD-FM-RESET directly from the *AUD-FM-*-SLOTS* defaults so struct and reset never drift."
+  `(defun aud-fm-reset (fm)
+     "the chip at power-on: every operator released at full attenuation, every channel 2-op on outputs A and B"
+     (declare (type aud-fm fm))
+     (dotimes (s 36)
+       (setf ,@(loop for spec in *aud-fm-op-slots*
+                     append `((aref (,(aud-fm-acc (first spec)) fm) s) ,(third spec)))))
+     (dotimes (c 18)
+       (setf ,@(loop for spec in *aud-fm-chan-slots*
+                     unless (fourth spec)
+                       append `((aref (,(aud-fm-acc (first spec)) fm) c) ,(third spec))))
+       (dotimes (k 4) (setf (fm-cho fm c k) +fm-none+)))
+     (setf ,@(loop for spec in *aud-fm-chip-slots*
+                   append `((,(aud-fm-acc (first spec)) fm) ,(third spec))))
+     (dotimes (k 4)
+       (setf ,@(loop for spec in *aud-fm-out-slots*
+                     append `((aref (,(aud-fm-acc (first spec)) fm) k) ,(third spec)))))
+     (dotimes (c 18) (aud-fm-setup-alg fm c))
+     nil))
+
+(define-aud-fm-reset)
 
 ;;; ---- keys, rhythm, 4-op ------------------------------------------------------------------------------------
 

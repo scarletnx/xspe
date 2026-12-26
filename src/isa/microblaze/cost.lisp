@@ -1,72 +1,26 @@
 ;;;; cost.lisp - Xilinx MicroBlaze GCC-derived CPU cost model and instruction pricing.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Declarative cycle cost model for Xilinx/AMD MicroBlaze (5-stage pipelined
-;;;; FPGA soft-core RISC with optional barrel shifter, hardware mul/div and
-;;;; single-precision FPU) derived from GCC's gcc/config/microblaze/microblaze.cc
-;;;; (microblaze_rtx_costs) and gcc/config/microblaze/microblaze.md [GCC16]
-;;;; *(unverified)*: 1-cycle ALU, 2-cycle barrel shift/load, 3-cycle mul,
-;;;; 34-cycle idiv, 6-cycle fadd/fmul, 30-cycle fdiv, 29-cycle fsqrt.
-;;;;
-;;;; Row format: (kind (:x latency reciprocal-throughput uops "ports" source)).
-;;;; Sources: :gcc (GCC MD / rtx_costs), :gcc-soft (soft-FP / libcall).
+;;;; Xilinx/AMD MicroBlaze 5-stage soft-core RISC cost model from GCC
+;;;; gcc/config/microblaze/microblaze.cc and microblaze.md [GCC16] *(unverified)*.
 
 (in-package :isa.microblaze)
 
-(defarchcost microblaze-gcc :isa :microblaze :unit :cycle
+(defarchcost microblaze-gcc :isa :microblaze
   :doc "Xilinx/AMD MicroBlaze 5-stage soft-core RISC cost model from GCC microblaze.cc and microblaze.md [GCC16] *(unverified)*"
   :props (:source "GCC gcc/config/microblaze/microblaze.cc, microblaze.md [GCC16]"
-          :dispatch 1
-          :gpr-regs 32
-          :load-use-latency 2
-          :mispredict 3
-          :taken-branch-penalty 2
+          :dispatch 1 :gpr-regs 32 :load-use-latency 2 :mispredict 3 :taken-branch-penalty 2
           :ports ("ALU" "BS" "MEM" "MUL" "DIV" "FPU" "BR"))
   :rows
-  ((:alu (:x 1 1 1 "ALU" :gcc))
-   (:shift (:x 2 1 1 "BS" :gcc))
-   (:mul (:x 3 1 1 "MUL" :gcc))
-   (:mulh (:x 3 1 1 "MUL" :gcc))
-   (:div32 (:x 34 34 1 "DIV" :gcc))
-   (:div64 (:x 78 78 60 "" :gcc-soft))
-   (:select (:x 1 1 1 "ALU" :gcc))
-   (:setcc (:x 1 1 1 "ALU" :gcc))
-   (:carry (:x 1 1 1 "ALU" :gcc))
-   (:bitcnt (:x 1 1 1 "ALU" :gcc))
-   (:bitmanip (:x 2 1 1 "BS" :gcc))
-   (:bitdeposit (:x 2 1 1 "BS" :gcc))
-   (:branch (:x 1 1 1 "BR" :gcc))
-   (:load (:x 2 1 1 "MEM" :gcc))
-   (:store (:x 1 1 1 "MEM" :gcc))
-   (:atomic (:x 4 4 2 "MEM" :gcc))
-   (:fence (:x 3 3 1 "MEM" :gcc))
-   (:pause (:x 4 4 1 "" :gcc))
-   (:timestamp (:x 4 4 1 "ALU" :gcc))
-   (:crc (:x 10 10 8 "ALU" :gcc-soft))
-   (:libm (:x 56 52 32 "" :gcc-soft))
-   (:fadd (:x 6 1 1 "FPU" :gcc))
-   (:fmul (:x 6 1 1 "FPU" :gcc))
-   (:fma (:x 12 2 2 "FPU" :gcc))
-   (:fdiv32 (:x 30 30 1 "FPU" :gcc))
-   (:fdiv64 (:x 110 110 70 "" :gcc-soft))
-   (:fsqrt32 (:x 29 29 1 "FPU" :gcc))
-   (:fsqrt64 (:x 120 120 75 "" :gcc-soft))
-   (:frcp (:x 30 30 1 "FPU" :gcc))
-   (:fround (:x 6 1 1 "FPU" :gcc))
-   (:fminmax (:x 4 2 2 "FPU" :gcc))
-   (:fcmp (:x 3 1 1 "FPU" :gcc))
-   (:fcvt (:x 20 20 14 "" :gcc-soft))
-   (:cvt-i2f (:x 6 1 1 "FPU" :gcc))
-   (:cvt-f2i (:x 6 1 1 "FPU" :gcc))
-   (:mov-f2i (:x 1 1 1 "ALU" :gcc))
-   (:mov-i2f (:x 1 1 1 "ALU" :gcc))))
+  (((:alu :select :setcc :carry :bitcnt :mov-f2i :mov-i2f) 1 1 "ALU")
+   ((:shift :bitmanip :bitdeposit) 2 1 "BS") ((:mul :mulh) 3 1 "MUL")
+   (:div32 34 34 "DIV") (:div64 78 78 60 :gcc-soft) (:branch 1 1 "BR")
+   (:load 2 1 "MEM") (:store 1 1 "MEM") (:atomic 4 4 2 "MEM") (:fence 3 3 "MEM")
+   (:pause 4 4) (:timestamp 4 4 "ALU")
+   (:crc 10 10 8 "ALU" :gcc-soft) (:libm 56 52 32 :gcc-soft)
+   ((:fadd :fmul :fround :cvt-i2f :cvt-f2i) 6 1 "FPU") (:fma 12 2 2 "FPU")
+   ((:fdiv32 :frcp) 30 30 "FPU") (:fsqrt32 29 29 "FPU")
+   (:fminmax 4 2 2 "FPU") (:fcmp 3 1 "FPU")
+   (:fdiv64 110 110 70 :gcc-soft) (:fsqrt64 120 120 75 :gcc-soft) (:fcvt 20 20 14 :gcc-soft)))
 
-(defun mb-insn-cost (insn &optional (model 'microblaze-gcc))
-  "-> the cost-entry of MicroBlaze instruction INSN under MODEL, and the kind it is priced as."
-  (let ((i (if (symbolp insn) (find-insn 'microblaze insn) insn)))
-    (when (insn-body i)
-      (cost-sem-entry (insn-body i) model nil i))))
-
-(defun mb-insn-cost-units (insn &optional (model 'microblaze-gcc))
-  "INSN's price as the matcher sums it (COST-UNITS); nil without semantics."
-  (cost-units (mb-insn-cost insn model)))
+(def-isa-cost-accessors microblaze :isas microblaze :fn-prefix mb :default-model microblaze-gcc)

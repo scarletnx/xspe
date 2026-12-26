@@ -745,7 +745,66 @@
 
   (defun arch-cost-model (isa &optional (fallback 'generic-cpu))
     "The default registered architecture cost model symbol for ISA keyword, or FALLBACK."
-    (or (gethash isa *arch-cost-models*) fallback)))
+    (or (gethash isa *arch-cost-models*) fallback))
+
+  (defun expand-arch-cost-row (row default-src)
+    "Normalize one DEFARCHCOST row into ((kind (width lat rtp uops ports src) ...) ...).
+     Supports grouped keys ((:k1 :k2 ...) ...) and shorthand (:k lat rtp [uops] [ports] [src])."
+    (let* ((head (car row))
+           (tail (cdr row))
+           (keys (if (consp head) head (list head)))
+           (widths
+             (if (and (consp tail) (consp (car tail)))
+                 tail
+                 (destructuring-bind (lat rtp &optional a b c) tail
+                   (let ((uops 1) (ports "") (src default-src))
+                     (cond ((integerp a)
+                            (setq uops a)
+                            (when (stringp b) (setq ports b))
+                            (when (keywordp b) (setq src b))
+                            (when (keywordp c) (setq src c)))
+                           ((stringp a)
+                            (setq ports a)
+                            (when (keywordp b) (setq src b)))
+                           ((keywordp a)
+                            (setq src a)))
+                     (list (list :x lat rtp uops ports src)))))))
+      (mapcar (lambda (k) (cons k widths)) keys)))
+
+  (defun expand-arch-cost-rows (rows &key (src :gcc) soft-div soft-float)
+    "Expand shorthand/grouped DEFARCHCOST rows plus optional :SOFT-DIV (d32 d64 [ports])
+     and :SOFT-FLOAT (add mul div32 div64 sqrt32 sqrt64 [cvt] [cmp] [ports]) presets.
+     Explicit rows in ROWS always override preset rows."
+    (let ((preset nil)
+          (explicit (loop for r in rows append (expand-arch-cost-row r src))))
+      (when soft-div
+        (destructuring-bind (d32 d64 &optional (ports "LIBGCC")) soft-div
+          (setq preset (append preset
+                               (list (list :div32 (list :x d32 (float d32 1.0) 1 ports :libgcc))
+                                     (list :div64 (list :x d64 (float d64 1.0) 1 ports :libgcc)))))))
+      (when soft-float
+        (destructuring-bind (fadd fmul fdiv32 fdiv64 fsqrt32 fsqrt64 &optional (cvt fadd) (fcmp (max 10 (floor fadd 2))) (ports "LIBGCC")) soft-float
+          (let ((fma (+ fadd fmul)))
+            (setq preset (append preset
+                                 (loop for (k v) in `((:fadd ,fadd) (:fmul ,fmul) (:fma ,fma)
+                                                      (:fdiv32 ,fdiv32) (:fdiv64 ,fdiv64)
+                                                      (:fsqrt32 ,fsqrt32) (:fsqrt64 ,fsqrt64)
+                                                      (:frcp ,fdiv32) (:fround ,fadd)
+                                                      (:fminmax ,fcmp) (:fcmp ,fcmp)
+                                                      (:fcvt ,cvt) (:cvt-i2f ,cvt) (:cvt-f2i ,cvt)
+                                                      (:mov-f2i 2) (:mov-i2f 2)
+                                                      (:libm ,(* 2 fdiv32)))
+                                       collect (list k (list :x v (float v 1.0) 1 ports :libgcc))))))))
+      (let ((seen (make-hash-table :test 'eq))
+            (out nil))
+        (dolist (r explicit)
+          (setf (gethash (car r) seen) t)
+          (push r out))
+        (dolist (r preset)
+          (unless (gethash (car r) seen)
+            (setf (gethash (car r) seen) t)
+            (push r out)))
+        (nreverse out)))))
 
 (defmacro defcostmodel (name &key isa role unit doc props rows)
   "Define cost model NAME of host ISA (a keyword); ROLE :cpu makes it the
@@ -754,11 +813,62 @@
      (register-cost-model ',name ,isa ,role ,unit ,doc ',props ',rows)
      ',name))
 
-(defmacro defarchcost (name &key isa (unit :cycle) doc props rows (default t))
-  "Define architecture cost model NAME for ISA without overwriting the build's *COST-CPU*."
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (register-arch-cost-model ',name ,isa ,unit ,doc ',props ',rows ,default)
-     ',name))
+(defmacro defarchcost (name &key isa (unit :cycle) doc props rows (default t) (src :gcc) soft-div soft-float)
+  "Define architecture cost model NAME for ISA without overwriting the build's *COST-CPU*.
+   ROWS accepts both explicit (:kind (:x lat rtp uops ports src) ...) and concise grouped/shorthand
+   forms ((:k1 :k2 ...) lat rtp [uops] [ports] [src]); optional :SOFT-DIV and :SOFT-FLOAT expand
+   standard libgcc rows cleanly."
+  (let ((expanded (expand-arch-cost-rows rows :src src :soft-div soft-div :soft-float soft-float)))
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (register-arch-cost-model ',name ,isa ,unit ,doc ',props ',expanded ,default)
+       ',name)))
+
+(defmacro def-isa-cost-accessors (prefix &key isas models-fn model-isa-fn (default-model 'generic-cpu)
+                                           fn-prefix unit-offset export)
+  "Define standard <PFX>-INSN-COST and <PFX>-INSN-COST-UNITS accessors for an ISA family,
+   eliminating repetitive lookup/context/unit boilerplate across src/isa/*/cost.lisp."
+  (let* ((pkg *package*)
+         (pfx (or fn-prefix prefix))
+         (cost-fn (intern (concatenate 'string (symbol-name pfx) "-INSN-COST") pkg))
+         (units-fn (intern (concatenate 'string (symbol-name pfx) "-INSN-COST-UNITS") pkg))
+         (isa-list (if (and isas (not (listp isas))) (list isas) isas))
+         (lookup-form
+           (cond
+             (models-fn
+              `(if (symbolp insn)
+                   (loop for m in (,models-fn)
+                         for isa = (,model-isa-fn m)
+                         for hit = (find insn (isa-insn-list isa) :key #'insn-name)
+                         when hit return hit)
+                   insn))
+             ((= (length isa-list) 1)
+              `(if (symbolp insn)
+                   (find insn (isa-insn-list ',(first isa-list)) :key #'insn-name)
+                   insn))
+             (t
+              `(if (symbolp insn)
+                   (or ,@(mapcar (lambda (isa) `(find insn (isa-insn-list ',isa) :key #'insn-name))
+                                 isa-list))
+                   insn))))
+         (sem-call
+           (if models-fn
+               `(let ((core::*isa-context* (insn-isa i)))
+                  (cost-sem-entry (insn-body i) model (insn-isa i) i))
+               `(cost-sem-entry (insn-body i) model (insn-isa i) i)))
+         (unit-body
+           (if unit-offset
+               `(let ((u (cost-units (,cost-fn insn model))))
+                  (and u (+ u ,unit-offset)))
+               `(cost-units (,cost-fn insn model)))))
+    `(progn
+       ,@(when export `((eval-when (:compile-toplevel :load-toplevel :execute)
+                          (export '(,cost-fn ,units-fn)))))
+       (defun ,cost-fn (insn &optional (model ',default-model))
+         (let ((i ,lookup-form))
+           (when (and i (insn-body i))
+             ,sem-call)))
+       (defun ,units-fn (insn &optional (model ',default-model))
+         ,unit-body))))
 
 ;;;; Vulkan commands. A GPU model can also price the Vulkan commands that
 ;;;; record its work, measured on the card (tools/vkcost): for each command

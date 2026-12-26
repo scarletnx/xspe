@@ -1034,17 +1034,45 @@
   (guest-set cell-gcm-config memory-frequency config 650000000)
   (guest-set cell-gcm-config core-frequency config 500000000))
 
-(defhle "cellGcmSys" "cellGcmGetControlRegister" ()
-  (:returns u32)
-  *gcm-control*)
+(defmacro def-gcm-getters (&rest specs)
+  "Define zero-arg cellGcmSys getter HLE calls: (NAME RET-TYPE EXPR)."
+  `(progn
+     ,@(mapcar (lambda (spec)
+                 `(defhle "cellGcmSys" ,(first spec) ()
+                    (:returns ,(second spec))
+                    ,(third spec)))
+               specs)))
 
-(defhle "cellGcmSys" "cellGcmGetDefaultCommandWordSize" ()
-  (:returns u32)
-  *gcm-command-size*)
+(defmacro def-gcm-handler-setters (&rest specs)
+  "Define cellGcmSys handler-setter HLE calls: (NAME VAR &optional TRACE-P)."
+  `(progn
+     ,@(mapcar (lambda (spec)
+                 `(defhle "cellGcmSys" ,(first spec) ((handler u32))
+                    (:returns void)
+                    ,@(when (third spec) `((gcm-trace ,(first spec) handler)))
+                    (setq ,(second spec) handler)))
+               specs)))
 
-(defhle "cellGcmSys" "cellGcmGetDefaultSegmentWordSize" ()
-  (:returns u32)
-  *gcm-segment-size*)
+(defmacro with-gcm-fifo-call (name &body body)
+  "Bind THUNK for cellGcmSys NAME and resume an in-flight guest context->callback if returning."
+  `(let ((thunk (hle-thunk-address (hle-index "cellGcmSys" ,name))))
+     (when (gcm-cb-resume-p cpu thunk) (return-from hle nil))
+     ,@body))
+
+(defmacro def-gcm-simple-fifo-op (name params words op a0 a1 a2 &optional guard)
+  "Define a void cellGcmSys FIFO-reserving HLE call that reserves WORDS and finishes OP when ready."
+  `(defhle "cellGcmSys" ,name ,params
+     (:returns void)
+     (with-gcm-fifo-call ,name
+       (when ,(if guard
+                  `(and ,guard (= (gcm-room-reserve cpu thunk context ,words ,op ,a0 ,a1 ,a2) gcm-room-ready))
+                  `(= (gcm-room-reserve cpu thunk context ,words ,op ,a0 ,a1 ,a2) gcm-room-ready))
+         (gcm-finish-op cpu ,op context ,a0 ,a1 ,a2)))))
+
+(def-gcm-getters
+  ("cellGcmGetControlRegister"        u32 *gcm-control*)
+  ("cellGcmGetDefaultCommandWordSize" u32 *gcm-command-size*)
+  ("cellGcmGetDefaultSegmentWordSize" u32 *gcm-segment-size*))
 
 (defhle "cellGcmSys" "cellGcmInitDefaultFifoMode" ((mode s32)) cell_ok)
 (defhle "cellGcmSys" "cellGcmSetDefaultFifoSize" ((buffer-size u32) (segment-size u32)) cell_ok)
@@ -1257,9 +1285,8 @@
           (guest-set cell-gcm-display-info height info height))
         cell_ok)))
 
-(defhle "cellGcmSys" "cellGcmGetDisplayInfo" ()
-  (:returns u32)
-  *gcm-display-info*)
+(def-gcm-getters
+  ("cellGcmGetDisplayInfo" u32 *gcm-display-info*))
 
 (defhle "cellGcmSys" "cellGcmGetCurrentDisplayBufferId" ((id u32))
   ;; the buffer on the screen: a flip that waits for the vblank has not changed it yet
@@ -1302,34 +1329,13 @@
   (setq *gcm-flip-mode* mode)
   (setf (rsx-flip-sync *gcm-rsx*) (if (= mode cell_gcm_display_vsync) 1 0)))
 
-(defhle "cellGcmSys" "cellGcmSetFlipHandler" ((handler u32))
-  (:returns void)
-  (gcm-trace "cellGcmSetFlipHandler" handler)
-  (setq *gcm-flip-handler* handler))
-
-(defhle "cellGcmSys" "cellGcmSetVBlankHandler" ((handler u32))
-  (:returns void)
-  (gcm-trace "cellGcmSetVBlankHandler" handler)
-  (setq *gcm-vblank-handler* handler))
-
-(defhle "cellGcmSys" "cellGcmSetSecondVHandler" ((handler u32))
-  (:returns void)
-  (gcm-trace "cellGcmSetSecondVHandler" handler)
-  (setq *gcm-second-v-handler* handler))
-
-(defhle "cellGcmSys" "cellGcmSetUserHandler" ((handler u32))
-  (:returns void)
-  (gcm-trace "cellGcmSetUserHandler" handler)
-  (setq *gcm-user-handler* handler))
-
-(defhle "cellGcmSys" "cellGcmSetQueueHandler" ((handler u32))
-  (:returns void)
-  (gcm-trace "cellGcmSetQueueHandler" handler)
-  (setq *gcm-queue-handler* handler))
-
-(defhle "cellGcmSys" "cellGcmSetGraphicsHandler" ((handler u32))
-  (:returns void)
-  (setq *gcm-graphics-handler* handler))
+(def-gcm-handler-setters
+  ("cellGcmSetFlipHandler"     *gcm-flip-handler*     t)
+  ("cellGcmSetVBlankHandler"   *gcm-vblank-handler*   t)
+  ("cellGcmSetSecondVHandler"  *gcm-second-v-handler* t)
+  ("cellGcmSetUserHandler"     *gcm-user-handler*     t)
+  ("cellGcmSetQueueHandler"    *gcm-queue-handler*    t)
+  ("cellGcmSetGraphicsHandler" *gcm-graphics-handler*))
 
 (defun gcm-flip-command (context id)
   "write the flip of display buffer ID at CONTEXT's current position, where
@@ -1455,8 +1461,7 @@
   ;; the console's: display buffer ID is queued under the flip index after the last given, the FIFO gets the
   ;; queue method and no flip (cellGcmSetFlipImmediate flips it), and the result is that index [PS3GCMSYS]. The
   ;; commands the library adds after the queue method by its mode are not modelled
-  (let ((thunk (hle-thunk-address (hle-index "cellGcmSys" "cellGcmSetPrepareFlip"))))
-    (when (gcm-cb-resume-p cpu thunk) (return-from hle nil))
+  (with-gcm-fifo-call "cellGcmSetPrepareFlip"
     (let ((index (logand (+ *gcm-flip-queue-write* 1) 7)))
       (gcm-trace "prepare flip" context id index)
       (cond ((> id 7)
@@ -1477,28 +1482,19 @@
   (:returns void)
   ;; the flip and the commands before it go to the RSX now; the flip's time is
   ;; when it shows (gcm-service, gcm-vblank)
-  (let ((thunk (hle-thunk-address (hle-index "cellGcmSys" "cellGcmSetFlip"))))
-    (when (gcm-cb-resume-p cpu thunk) (return-from hle nil))
+  (with-gcm-fifo-call "cellGcmSetFlip"
     (if (> id 7)
         (hle-set-result cpu s32 cell_gcm_error_failure)
         (let ((r (gcm-room-reserve cpu thunk context 2 gcm-op-flip id 0 0)))
           (cond ((= r gcm-room-ready) (gcm-finish-op cpu gcm-op-flip context id 0 0))
                 ((= r gcm-room-failed) (hle-set-result cpu s32 cell_gcm_error_failure)))))))
 
-(defhle "cellGcmSys" "_cellGcmSetFlipCommand" ((context u32) (id u32))
-  (:returns void)
-  (let ((thunk (hle-thunk-address (hle-index "cellGcmSys" "_cellGcmSetFlipCommand"))))
-    (when (gcm-cb-resume-p cpu thunk) (return-from hle nil))
-    (when (and (<= id 7) (= (gcm-room-reserve cpu thunk context 2 gcm-op-flip-cmd id 0 0) gcm-room-ready))
-      (gcm-finish-op cpu gcm-op-flip-cmd context id 0 0))))
+(def-gcm-simple-fifo-op "_cellGcmSetFlipCommand"
+  ((context u32) (id u32)) 2 gcm-op-flip-cmd id 0 0 (<= id 7))
 
-(defhle "cellGcmSys" "_cellGcmSetFlipCommandWithWaitLabel" ((context u32) (id u32) (label u32) (value u32))
-  (:returns void)
-  ;; wait for the label to hold VALUE, then flip: both in one segment
-  (let ((thunk (hle-thunk-address (hle-index "cellGcmSys" "_cellGcmSetFlipCommandWithWaitLabel"))))
-    (when (gcm-cb-resume-p cpu thunk) (return-from hle nil))
-    (when (= (gcm-room-reserve cpu thunk context 5 gcm-op-flip-wait-label id label value) gcm-room-ready)
-      (gcm-finish-op cpu gcm-op-flip-wait-label context id label value))))
+;; wait for the label to hold VALUE, then flip: both in one segment
+(def-gcm-simple-fifo-op "_cellGcmSetFlipCommandWithWaitLabel"
+  ((context u32) (id u32) (label u32) (value u32)) 5 gcm-op-flip-wait-label id label value)
 
 (defhle "cellGcmSys" "cellGcmSetFlipImmediate" ((index u8))
   ;; the flip of the display buffer cellGcmSetPrepareFlip queued under flip INDEX, the queue taken up to it, without
@@ -1532,43 +1528,22 @@
   (let ((id (gcm-flip-queue-find index 0)))
     (if (= id #xFF) #xFFFFFFFF id)))
 
-(defhle "cellGcmSys" "cellGcmSetWaitFlip" ((context u32))
-  (:returns void)
-  ;; the FIFO waits until the last flip is done: label 1 is 0 (rsx-flip clears it)
-  (let ((thunk (hle-thunk-address (hle-index "cellGcmSys" "cellGcmSetWaitFlip"))))
-    (when (gcm-cb-resume-p cpu thunk) (return-from hle nil))
-    (when (= (gcm-room-reserve cpu thunk context 3 gcm-op-wait-flip 0 0 0) gcm-room-ready)
-      (gcm-finish-op cpu gcm-op-wait-flip context 0 0 0))))
+;; the FIFO waits until the last flip is done: label 1 is 0 (rsx-flip clears it)
+(def-gcm-simple-fifo-op "cellGcmSetWaitFlip" ((context u32)) 3 gcm-op-wait-flip 0 0 0)
 
 (defhle "cellGcmSys" "cellGcmSetWaitFlipUnsafe" ((context u32))
   (:returns void)
   ;; caller guarantees 3 words of space at context->current
   (gcm-command context (gcm-method NV406E_SEMAPHORE_OFFSET) 2 #x10 0))
 
-(defhle "cellGcmSys" "cellGcmSetUserCommand" ((context u32) (cause u32))
-  (:returns void)
-  (let ((thunk (hle-thunk-address (hle-index "cellGcmSys" "cellGcmSetUserCommand"))))
-    (when (gcm-cb-resume-p cpu thunk) (return-from hle nil))
-    (when (= (gcm-room-reserve cpu thunk context 2 gcm-op-user-cmd cause 0 0) gcm-room-ready)
-      (gcm-finish-op cpu gcm-op-user-cmd context cause 0 0))))
+(def-gcm-simple-fifo-op "cellGcmSetUserCommand" ((context u32) (cause u32)) 2 gcm-op-user-cmd cause 0 0)
 
-(defhle "cellGcmSys" "cellGcmGetLastFlipTime" ()
-  (:returns u64)
-  *gcm-last-flip-time*)
-
-;; the time (system time, microseconds) of the last vblank of the second
-;; field; the output is progressive, so of the last vblank
-(defhle "cellGcmSys" "cellGcmGetLastSecondVTime" ()
-  (:returns u64)
-  *gcm-last-vblank-time*)
-
-(defhle "cellGcmSys" "cellGcmGetVBlankCount" ()
-  (:returns u64)
-  *gcm-vblank-count*)
-
-(defhle "cellGcmSys" "cellGcmGetCurrentField" ()
-  (:returns u32)
-  0)
+;; last flip time, last vblank time (progressive output), vblank count, and current field (0)
+(def-gcm-getters
+  ("cellGcmGetLastFlipTime"    u64 *gcm-last-flip-time*)
+  ("cellGcmGetLastSecondVTime" u64 *gcm-last-vblank-time*)
+  ("cellGcmGetVBlankCount"     u64 *gcm-vblank-count*)
+  ("cellGcmGetCurrentField"    u32 0))
 
 (defun gcm-frequency-name (second)
   "say which call: cellGcmSetSecondVFrequency when SECOND is 1, else cellGcmSetVBlankFrequency"
@@ -1649,9 +1624,8 @@
 
 (defhle "cellGcmSys" "cellGcmSetInvalidateTile" ((index u8)) (:returns void) nil)
 
-(defhle "cellGcmSys" "cellGcmGetTileInfo" ()
-  (:returns u32)
-  *gcm-tile-info*)
+(def-gcm-getters
+  ("cellGcmGetTileInfo" u32 *gcm-tile-info*))
 
 (defun gcm-zcull (index offset width height start z-format aa-format direction format s-func s-ref s-mask)
   (declare (type (unsigned-byte 32) index offset width height start z-format aa-format direction format
@@ -1687,9 +1661,8 @@
 (defhle "cellGcmSys" "cellGcmUnbindZcull" ((index u8))
   (if (>= index 8) cell_gcm_error_invalid_value cell_ok))
 
-(defhle "cellGcmSys" "cellGcmGetZcullInfo" ()
-  (:returns u32)
-  *gcm-zcull-info*)
+(def-gcm-getters
+  ("cellGcmGetZcullInfo" u32 *gcm-zcull-info*))
 
 ;; the pitches a tile takes
 (declaim (type (simple-array (unsigned-byte 32) (33)) *gcm-tiled-pitches*))

@@ -9,16 +9,34 @@
 
 (in-package :sys.nx.nvn)
 
+(defmacro def-nvn-field-setters (&rest specs)
+  "Define single-field guest-memory setters: (FN BITS OFFSET)."
+  `(progn
+     ,@(mapcar (lambda (spec)
+                 (let* ((fn (first spec))
+                        (bits (second spec))
+                        (off (third spec))
+                        (wr (if (= bits 64) 'nw64 'nw32)))
+                   `(defun ,fn (b val)
+                      (declare (type (unsigned-byte 64) b) (type (unsigned-byte ,bits) val))
+                      (,wr (+ b ,off) val)
+                      nil)))
+               specs)))
+
+(defmacro def-nvn-field-getters (&rest specs)
+  "Define single-field guest-memory getters: (FN READER OFFSET)."
+  `(progn
+     ,@(mapcar (lambda (spec)
+                 `(defun ,(first spec) (obj)
+                    (declare (type (unsigned-byte 64) obj))
+                    (,(second spec) (+ obj ,(third spec)))))
+               specs)))
+
 ;;; ---- NVNmemoryPool -----------------------------------------------------------------------------------------
 
 (defun nvn-memory-pool-builder-set-defaults (b)
   (declare (type (unsigned-byte 64) b))
   (nvn-zero b #x20)
-  nil)
-
-(defun nvn-memory-pool-builder-set-device (b dev)
-  (declare (type (unsigned-byte 64) b dev))
-  (nw64 (+ b +mpb-device+) dev)
   nil)
 
 (defun nvn-memory-pool-builder-set-storage (b memory size)
@@ -28,10 +46,9 @@
   (nw32 (+ b +mpb-native+) 0)          ; storage, not a native image (pool.lisp)
   nil)
 
-(defun nvn-memory-pool-builder-set-flags (b flags)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) flags))
-  (nw32 (+ b +mpb-flags+) flags)
-  nil)
+(def-nvn-field-setters
+  (nvn-memory-pool-builder-set-device 64 +mpb-device+)
+  (nvn-memory-pool-builder-set-flags  32 +mpb-flags+))
 
 (defun nvn-pool-flags-gpu-resident-p (flags)
   "Non-nil when NVN memory pool FLAGS describe GPU-resident storage (not CPU_UNCACHED)."
@@ -104,21 +121,11 @@
       (nw32 (+ pool +mp-magic+) 0)))
   nil)
 
-(defun nvn-memory-pool-get-buffer-address (pool)
-  (declare (type (unsigned-byte 64) pool))
-  (nr64 (+ pool +mp-gpu+)))
-
-(defun nvn-memory-pool-get-size (pool)
-  (declare (type (unsigned-byte 64) pool))
-  (nr64 (+ pool +mp-size+)))
-
-(defun nvn-memory-pool-get-flags (pool)
-  (declare (type (unsigned-byte 64) pool))
-  (nr32 (+ pool +mp-flags+)))
-
-(defun nvn-memory-pool-map (pool)
-  (declare (type (unsigned-byte 64) pool))
-  (nr64 (+ pool +mp-memory+)))
+(def-nvn-field-getters
+  (nvn-memory-pool-get-buffer-address nr64 +mp-gpu+)
+  (nvn-memory-pool-get-size           nr64 +mp-size+)
+  (nvn-memory-pool-get-flags          nr32 +mp-flags+)
+  (nvn-memory-pool-map                nr64 +mp-memory+))
 
 ;;; ---- NVNbuffer ---------------------------------------------------------------------------------------------
 
@@ -130,10 +137,8 @@
     (nw64 (+ b +bufb-device+) dev))
   nil)
 
-(defun nvn-buffer-builder-set-device (b dev)
-  (declare (type (unsigned-byte 64) b dev))
-  (nw64 (+ b +bufb-device+) dev)
-  nil)
+(def-nvn-field-setters
+  (nvn-buffer-builder-set-device 64 +bufb-device+))
 
 (defun nvn-buffer-builder-set-storage (b pool offset size)
   (declare (type (unsigned-byte 64) b pool offset size))
@@ -161,13 +166,9 @@
   (nw32 (+ buf +buf-magic+) 0)
   nil)
 
-(defun nvn-buffer-get-address (buf)
-  (declare (type (unsigned-byte 64) buf))
-  (nr64 (+ buf +buf-addr+)))
-
-(defun nvn-buffer-get-size (buf)
-  (declare (type (unsigned-byte 64) buf))
-  (nr64 (+ buf +buf-size+)))
+(def-nvn-field-getters
+  (nvn-buffer-get-address nr64 +buf-addr+)
+  (nvn-buffer-get-size    nr64 +buf-size+))
 
 (defun nvn-buffer-map (buf)
   (declare (type (unsigned-byte 64) buf))
@@ -193,35 +194,17 @@
   (nw32 (+ b +texb-levels+) 1)
   nil)
 
-(defun nvn-texture-builder-set-device (b dev)
-  (declare (type (unsigned-byte 64) b dev))
-  (nw64 (+ b +texb-device+) dev)
-  nil)
-
-(defun nvn-texture-builder-set-flags (b flags)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) flags))
-  (nw32 (+ b +texb-flags+) flags)
-  nil)
-
-(defun nvn-texture-builder-set-target (b target)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) target))
-  (nw32 (+ b +texb-target+) target)
-  nil)
-
-(defun nvn-texture-builder-set-width (b w)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) w))
-  (nw32 (+ b +texb-width+) w)
-  nil)
-
-(defun nvn-texture-builder-set-height (b h)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) h))
-  (nw32 (+ b +texb-height+) h)
-  nil)
-
-(defun nvn-texture-builder-set-depth (b d)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) d))
-  (nw32 (+ b +texb-depth+) d)
-  nil)
+(def-nvn-field-setters
+  (nvn-texture-builder-set-device  64 +texb-device+)
+  (nvn-texture-builder-set-flags   32 +texb-flags+)
+  (nvn-texture-builder-set-target  32 +texb-target+)
+  (nvn-texture-builder-set-width   32 +texb-width+)
+  (nvn-texture-builder-set-height  32 +texb-height+)
+  (nvn-texture-builder-set-depth   32 +texb-depth+)
+  (nvn-texture-builder-set-levels  32 +texb-levels+)
+  (nvn-texture-builder-set-format  32 +texb-format+)
+  (nvn-texture-builder-set-samples 32 +texb-samples+)
+  (nvn-texture-builder-set-stride  32 +texb-stride+))
 
 (defun nvn-texture-builder-set-size-2d (b w h)
   (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) w h))
@@ -234,26 +217,6 @@
   (nw32 (+ b +texb-width+) w)
   (nw32 (+ b +texb-height+) h)
   (nw32 (+ b +texb-depth+) d)
-  nil)
-
-(defun nvn-texture-builder-set-levels (b levels)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) levels))
-  (nw32 (+ b +texb-levels+) levels)
-  nil)
-
-(defun nvn-texture-builder-set-format (b fmt)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) fmt))
-  (nw32 (+ b +texb-format+) fmt)
-  nil)
-
-(defun nvn-texture-builder-set-samples (b samples)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) samples))
-  (nw32 (+ b +texb-samples+) samples)
-  nil)
-
-(defun nvn-texture-builder-set-stride (b stride)
-  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) stride))
-  (nw32 (+ b +texb-stride+) stride)
   nil)
 
 (defun nvn-texture-builder-set-storage (b pool offset)
@@ -506,13 +469,14 @@
   (nw32 (+ tex +tex-magic+) 0)
   nil)
 
-(defun nvn-texture-get-width (tex) (declare (type (unsigned-byte 64) tex)) (nr32 (+ tex +tex-width+)))
-(defun nvn-texture-get-height (tex) (declare (type (unsigned-byte 64) tex)) (nr32 (+ tex +tex-height+)))
-(defun nvn-texture-get-depth (tex) (declare (type (unsigned-byte 64) tex)) (nr32 (+ tex +tex-depth+)))
-(defun nvn-texture-get-format (tex) (declare (type (unsigned-byte 64) tex)) (nr32 (+ tex +tex-format+)))
-(defun nvn-texture-get-target (tex) (declare (type (unsigned-byte 64) tex)) (nr32 (+ tex +tex-target+)))
-(defun nvn-texture-get-storage-size (tex) (declare (type (unsigned-byte 64) tex)) (nr64 (+ tex +tex-size+)))
-(defun nvn-texture-get-texture-address (tex) (declare (type (unsigned-byte 64) tex)) (nr64 (+ tex +tex-gpu+)))
+(def-nvn-field-getters
+  (nvn-texture-get-width           nr32 +tex-width+)
+  (nvn-texture-get-height          nr32 +tex-height+)
+  (nvn-texture-get-depth           nr32 +tex-depth+)
+  (nvn-texture-get-format          nr32 +tex-format+)
+  (nvn-texture-get-target          nr32 +tex-target+)
+  (nvn-texture-get-storage-size    nr64 +tex-size+)
+  (nvn-texture-get-texture-address nr64 +tex-gpu+))
 
 ;;; ---- NVNtexturePool & NVNsamplerPool -----------------------------------------------------------------------
 

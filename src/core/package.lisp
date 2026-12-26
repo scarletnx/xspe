@@ -62,7 +62,7 @@
     #:gfx-sync-draw-inputs #:gfx-detile-region-full-fits-p #:gfx-detile-region-band-fits-p
     #:gfx-detile-region-slice-fits-p
     ;; cost models (cost.lisp): one per host ISA, chosen at build time
-    #:defcostmodel #:defarchcost #:register-arch-cost-model #:arch-cost-model
+    #:defcostmodel #:defarchcost #:def-isa-cost-accessors #:register-arch-cost-model #:arch-cost-model
     #:cost-entry #:make-cost-entry #:cost-entry-p #:cost-lat #:cost-rtp #:cost-uops
     #:cost-ports #:cost-src #:cost-model #:cost-model-p #:costm-name #:costm-isa #:costm-role #:costm-unit
     #:costm-doc #:costm-props #:*cost-models* #:*cost-cpu* #:*cost-gpu* #:*cost-gpu-device* #:find-cost-model
