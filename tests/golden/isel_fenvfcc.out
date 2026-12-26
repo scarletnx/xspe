@@ -1,0 +1,6 @@
+ppc64 (isel-host) ieee fcc: 10 of 10 proved
+ppc64 (ppc-host) ieee fcc: 10 of 10 proved
+a64 (isel-host) ieee fcc: 10 of 10 proved
+trap-writes ieee fcc: 2 of 2 proved
+without :fenv: refuted
+[exit 0]

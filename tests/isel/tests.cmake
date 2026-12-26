@@ -2115,6 +2115,10 @@ xspe_eval_test(isel_flagfuse ${XSPE_CORE} ${XSPE_X86} ${isel_m65_l} ${isel_c60_6
 xspe_eval_test(isel_ownrw ${XSPE_CORE} ${isel_c60_6600} ${isel_ppc_cell} ${XSPE_A64_EL0}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPC} ${XSPE_ISEL_C60}
     ${CMAKE_CURRENT_LIST_DIR}/ownrw.lisp)
+# IEEE 754 NaN compare :fenv proofs on PPC64 and A64 (prove-write and prove-trap-writes)
+xspe_eval_test(isel_fenvfcc ${XSPE_CORE} ${isel_ppc_cell} ${XSPE_A64_EL0}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPC}
+    ${CMAKE_CURRENT_LIST_DIR}/fenvfcc.lisp)
 # 1-bit field bit-test splitting in core::prove-small-field-split (src/core/analysis.lisp)
 xspe_eval_test(isel_provesplit ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/provesplit.lisp)
 # core::alpha-norm-gensyms on expressions that share their lists: the same numbers, and no copy of a shared list

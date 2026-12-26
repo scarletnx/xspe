@@ -565,7 +565,7 @@
                  :leaf-p #'ppc-leaf-p
                  :leaf-cost #'ppc-leaf-cost
                  :join-xfer-cost #'ppc-join-xfer-cost
-                 :memory mem)))
+                 :fenv '(:denorm :preserve :nan :preserve) :memory mem)))
 
   ;; ---- host facts: SAT self-check and sample encoding of derived tiles ----------------------------------
 
@@ -746,5 +746,5 @@
     :leaf-cost ppc-leaf-cost
     :join-xfer-cost ppc-join-xfer-cost
     :bind-target ppc-default-bind-target :unify-hook insn-unify-hook-64
-    :operand ppc-operand-value
+    :operand ppc-operand-value :fenv (:denorm :preserve :nan :preserve)
     :memory (:order :be :read mem-read :write mem-write :address-width 64)))

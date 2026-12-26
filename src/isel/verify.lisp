@@ -189,7 +189,8 @@
     (let* ((memo-key (and *prove-write-memo* (list target guest plan assume image)))
            (hit (and memo-key (gethash memo-key *prove-write-memo*))))
       (when hit (return-from prove-write hit))
-      (let* ((operand (host-entry host :operand))
+      (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (and (consp host) (eq (getf (getf host :fenv) :nan) :preserve))))
+             (operand (host-entry host :operand))
              (host (image-leaves (catch 'unprovable (host-plan-expr plan host)) image))
              (res (cond ((and (consp host) (eq (car host) :unsupported)) host)
                         ((member (car target) '(:store :sstore))
@@ -239,8 +240,7 @@
      first of PLANS ((target . plan) ...) not proved equal to its write in WRITES
      ((target . expr) ..., the same targets in the same order); KEYS as PROVE-WRITE's"
     (declare (ignore fields slots assume isa image))
-    (let ((exact nil) (lemma nil) (assumed nil)
-          (*prove-host-ieee-nan* (and (consp host) (eq (getf (getf host :fenv) :nan) :preserve))))
+    (let ((exact nil) (lemma nil) (assumed nil))
       (or (loop for (target . plan) in plans
                 for w in writes
                 for r = (apply #'prove-write target (cdr w) plan keys)

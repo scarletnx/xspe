@@ -1942,8 +1942,8 @@
            (others (remove *guest-trap-place* writes :key #'car :test #'equal)))
       (when (and (consp host-trap) (eq (car host-trap) :unsupported))
         (return-from prove-trap-writes host-trap))
-      (let ((r (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap 32 ,(funcall operand :i64 host-trap)) 0))
-                      :assume assume keys)))
+      (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (and (consp host) (eq (getf (getf host :fenv) :nan) :preserve))))
+             (r (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap 32 ,(funcall operand :i64 host-trap)) 0)) :assume assume keys)))
         (when (eq (car r) :proved) (setq r (static-sides-proved r (prove-no-host-traps others host quiet keys))))
         (if (eq (car r) :proved)
             (static-sides-proved r (prove-writes (remove *guest-trap-place* effects :key #'car :test #'equal) others
