@@ -41,8 +41,8 @@
   (+ef-cname+ "a function of C language linkage")
   (+ef-depconst+ "a const or constexpr variable with a value-dependent initializer")
   (+ef-friend+ "a friend function defined in a class")
-  (+ef-constrained+ "a member declared with a satisfied trailing requires-clause")
-  (+ef-mutable+ "a mutable non-static data member"))
+  (+ef-mutable+ "a mutable non-static data member")
+  (+ef-constrained+ "a member function declared with a satisfied trailing requires-clause"))
 
 (def-bit-flags
   (+cf-user-ctor+ "a constructor is declared")
@@ -84,7 +84,7 @@
 (defconstant +acc-protected+ 1)
 (defconstant +acc-private+ 2)
 
-(defconstant +ent2-cap+ 262144)
+(defconstant +ent2-cap+ 393216)
 (defarray8 *en-kind* +ent2-cap+)
 (defarray *en-sym* +ent2-cap+)
 (defarray *en-type* +ent2-cap+)
@@ -153,7 +153,7 @@
 (defvar *scopes-dirty* 0)
 (defconstant +global2+ 1)
 
-(defconstant +n2-cap+ 524288)
+(defconstant +n2-cap+ 1048576)
 (defarray *n2-scope* +n2-cap+)
 (defarray *n2-key* +n2-cap+)
 (defarray *n2-ent* +n2-cap+)
@@ -354,12 +354,14 @@
         (progn (setf (aref *found* *nfound*) e) (setq *nfound* (+ *nfound* 1))))))
 
 (defun collect-scope (s sym tag)
-  "add the declarations of SYM that S itself holds"
+  "add the declarations of SYM that S itself holds (excluding hidden friends, [class.friend]/7)"
   (declare (type (unsigned-byte 32) s sym tag))
   (let ((e (scope-first s sym tag)) (limited (= (sk s) +s-namespace+)))
     (declare (type (unsigned-byte 32) e))
     (loop while (/= e 0)
-          do (unless (and limited (> e *vis*)) (found-add e))
+          do (unless (or (and limited (> e *vis*))
+                         (and limited (eflag e +ef-friend+)))
+               (found-add e))
              (setq e (aref *en-next* e)))))
 
 (defun scope-depth (s)
@@ -395,6 +397,12 @@
   "member lookup in the class scope S and its primary/secondary bases ([class.member.lookup])"
   (declare (type (unsigned-byte 32) s sym tag depth))
   (collect-scope s sym tag)
+  (when (and (= *nfound* 0) (= tag 1))
+    ;; [class.pre]/2: injected-class-name is a public member of its class and inherited by derived classes
+    (let ((cls (aref *s2-entity* s)))
+      (declare (type (unsigned-byte 32) cls))
+      (when (and (/= cls 0) (= (esym cls) sym))
+        (found-add cls))))
   (when (and (= *nfound* 0) (< depth 32))
     (let* ((cls (aref *s2-entity* s))
            (base (aref *en-link* cls)))
@@ -612,6 +620,37 @@
                (setq i (+ i 1))))
     s))
 
+(defun ensure-implicit-assign (s)
+  "lazily declare implicit copy/move operator= on class scope S when explicitly named ([class.copy.assign]/2)"
+  (declare (type (unsigned-byte 32) s))
+  (let* ((c (aref *s2-entity* s))
+         (cty (etype c)))
+    (declare (type (unsigned-byte 32) c cty))
+    (when (and (/= c 0) (not (cflag c +cf-no-assign+)))
+      (let ((m *ntmp*))
+        (declare (type (unsigned-byte 32) m))
+        (tmp-push (lref-to cty))
+        (tmp-push (lref-to (add-cv cty +const+)))
+        (let* ((fty (mk-type +tk-func+ 0 m))
+               (f (new-entity +e-func+ (+ +sym-op+ +k-eq+) fty 0)))
+          (declare (type (unsigned-byte 32) fty f))
+          (set-eflag f (logior +ef-member+ +ef-implicit+ +ef-defaulted+ +ef-defined+))
+          (setf (aref *en-access* f) +acc-public+)
+          (scope-add s f 0)
+          (found-add f)))
+      (let ((m *ntmp*))
+        (declare (type (unsigned-byte 32) m))
+        (tmp-push (lref-to cty))
+        (tmp-push (rref-to cty))
+        (let* ((fty (mk-type +tk-func+ 0 m))
+               (f (new-entity +e-func+ (+ +sym-op+ +k-eq+) fty 0)))
+          (declare (type (unsigned-byte 32) fty f))
+          (set-eflag f (logior +ef-member+ +ef-implicit+ +ef-defaulted+ +ef-defined+))
+          (setf (aref *en-access* f) +acc-public+)
+          (scope-add s f 0)
+          (found-add f)))
+      (setq *found-class* s))))
+
 (defun lookup-id (n)
   "lookup of the name that the node N is: a qualified name, or a leaf -> the scope that qualified it, or 0"
   (declare (type (unsigned-byte 32) n))
@@ -626,7 +665,9 @@
                  (declare (type (unsigned-byte 32) osym))
                  (cond ((= *dep-qual* 1))
                        ((= q 0) (lookup-name osym c))
-                       (t (lookup-qualified q osym c)))))
+                       (t (lookup-qualified q osym c)
+                          (when (and (= *nfound* 0) (= (sk q) +s-class+) (= osym (+ +sym-op+ +k-eq+)))
+                            (ensure-implicit-assign q))))))
               ((/= (leaf-tk c) +k-ident+) (fail +r-operator+ c))
               ((= *dep-qual* 1))
               ((= q 0) (lookup-name (leaf-sym c) c))

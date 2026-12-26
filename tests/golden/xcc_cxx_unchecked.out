@@ -56,8 +56,8 @@ ok
 ok
 [exit 0]
 == braced_return
-braced_return.cpp:1:84: error: no matching function for this call: add
-[exit 1]
+ok
+[exit 0]
 == float_constant
 float_constant.cpp:1:101: not checked: a floating constant expression
 [exit 1]
@@ -68,8 +68,8 @@ block_extern.cpp:1:34: not checked: linkage specifications
 ok
 [exit 0]
 == template_autoret
-template_autoret.cpp:1:54: error: no conversion to the needed type
-[exit 1]
+ok
+[exit 0]
 == template_classtmpl
 ok
 [exit 0]

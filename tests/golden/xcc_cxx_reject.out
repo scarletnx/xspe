@@ -269,7 +269,7 @@ null_arith.cpp:1:18: error: invalid operands for this operator
 octal.cpp:1:9: not checked: this literal (a suffix or a form that is not checked yet)
 [exit 1]
 == order
-order.cpp:1:25: not checked: this initializer (braces for this type, designators, initializer_list)
+order.cpp:1:30: error: no such member: x
 [exit 1]
 == overload_ret
 overload_ret.cpp:1:27: error: a redefinition: f

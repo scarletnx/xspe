@@ -1245,11 +1245,54 @@
   (when (and (= (tg-size-long tg) 8) (= (tg-size-ptr tg) 8))
     (predefine "__LP64__" "1")
     (predefine "_LP64" "1"))
-  (macrolet ((own ()
-               `(case tg
-                  ,@(loop for e in *targets* for i from 0
-                          collect `((,i) ,@(loop for (n v) on (nth 11 e) by #'cddr collect `(predefine ,n ,v)))))))
-    (own)))
+  (predefine-target-own tg))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *tg-predef-blob*
+    (let ((bytes nil) (offs nil) (pos 0))
+      (dolist (e *targets*)
+        (push pos offs)
+        (loop for (n v) on (nth 11 e) by #'cddr
+              do (push (length n) bytes)
+                 (push (length v) bytes)
+                 (loop for c across n do (push (char-code c) bytes))
+                 (loop for c across v do (push (char-code c) bytes))
+                 (incf pos (+ 2 (length n) (length v))))
+        (push 0 bytes)
+        (incf pos 1))
+      (list (nreverse bytes) (nreverse offs)))))
+
+(defconstant +tg-predef-bytes-len+ #.(length (first *tg-predef-blob*)))
+(defparameter *tg-predef-bytes*
+  (make-array +tg-predef-bytes-len+ :element-type '(unsigned-byte 8)
+              :initial-contents '#.(first *tg-predef-blob*)))
+(defparameter *tg-predef-off*
+  (make-array +ntargets+ :element-type '(unsigned-byte 32)
+              :initial-contents '#.(second *tg-predef-blob*)))
+(declaim (type (simple-array (unsigned-byte 8) (#.+tg-predef-bytes-len+)) *tg-predef-bytes*)
+         (type (simple-array (unsigned-byte 32) (#.+ntargets+)) *tg-predef-off*))
+
+(defun predefine-target-own (tg)
+  "emit target-specific predefined macros for TG from compact byte table *TG-PREDEF-BYTES*"
+  (declare (type (unsigned-byte 32) tg))
+  (when (< tg +ntargets+)
+    (let ((p (aref *tg-predef-off* tg)))
+      (declare (type (unsigned-byte 32) p))
+      (loop
+        (let ((nl (aref *tg-predef-bytes* p)))
+          (declare (type (unsigned-byte 32) nl))
+          (when (= nl 0) (return))
+          (let ((vl (aref *tg-predef-bytes* (+ p 1))) (s (tx nscr)))
+            (declare (type (unsigned-byte 32) vl s))
+            (setq p (+ p 2))
+            (dotimes (i nl) (scr-byte (aref *tg-predef-bytes* (+ p i))))
+            (setq p (+ p nl))
+            (let ((v (tx nscr)))
+              (declare (type (unsigned-byte 32) v))
+              (dotimes (i vl) (scr-byte (aref *tg-predef-bytes* (+ p i))))
+              (setq p (+ p vl))
+              (predefine-scr s nl v vl))
+            (setf (tx nscr) s)))))))
 
 ;;; ---- a unit ---------------------------------------------------------------------------------------------
 
