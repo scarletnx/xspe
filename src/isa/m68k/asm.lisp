@@ -33,10 +33,16 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *m68k-cregs*
-    '((:sfc . #x000) (:dfc . #x001) (:cacr . #x002) (:tc . #x003) (:itt0 . #x004) (:itt1 . #x005)
-      (:dtt0 . #x006) (:dtt1 . #x007) (:buscr . #x008) (:usp . #x800) (:vbr . #x801) (:caar . #x802)
-      (:msp . #x803) (:isp . #x804) (:mmusr . #x805) (:urp . #x806) (:srp . #x807) (:pcr . #x808))
-    "MOVEC's control register numbers [M68000PM] \"MOVEC\"")
+    '((:sfc . #x000) (:dfc . #x001) (:cacr . #x002) (:tc . #x003) (:asid . #x003)
+      (:itt0 . #x004) (:acr0 . #x004) (:itt1 . #x005) (:acr1 . #x005)
+      (:dtt0 . #x006) (:acr2 . #x006) (:dtt1 . #x007) (:acr3 . #x007)
+      (:buscr . #x008) (:mmubar . #x008) (:usp . #x800) (:other-a7 . #x800)
+      (:vbr . #x801) (:caar . #x802) (:msp . #x803) (:isp . #x804)
+      (:mmusr . #x805) (:urp . #x806) (:srp . #x807) (:pcr . #x808)
+      (:rombar0 . #xC00) (:rombar . #xC00) (:rombar1 . #xC01)
+      (:rambar0 . #xC04) (:rambar . #xC04) (:rambar1 . #xC05)
+      (:mpcr . #xC0C) (:edrambar . #xC0D) (:secmbar . #xC0E) (:mbar . #xC0F))
+    "MOVEC's control register numbers [M68000PM] \"MOVEC\", [CFPRM] Table 1-4")
 
   (defun m68k-mnemonic (name)
     (let ((s (string-downcase (symbol-name name)))) (subseq s 0 (or (position #\. s) (length s)))))

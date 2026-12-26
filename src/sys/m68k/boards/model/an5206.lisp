@@ -9,10 +9,11 @@
 
 (defmodel an5206 :family m68kb :role :machine
   :doc "Arnewsh 5206 (an5206): ColdFire V2 MCF5206, 16 MiB SDRAM, MBAR SIM/Timer/UART"
-  :features (:coldfire :an5206 :mbar)
+  :features (:coldfire :cfv2 :an5206 :m5206 :mbar)
   :clock-hz 54000000
   :ram-addr #x00000000
   :ram-size #x01000000
   :sram-addr #x20000000
   :sram-size #x00000200
+  :mbar-init #x10000001
   :default-entry #x00000000)

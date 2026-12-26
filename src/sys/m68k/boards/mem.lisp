@@ -24,19 +24,43 @@
                                       :when (with-machine-model (m68kb) (model-has :mcf5208)))
   (cf5208-pit1  #xFC084000 #x00001000 :read (pit-read 1 off bytes) :write (pit-write 1 off bytes v)
                                       :when (with-machine-model (m68kb) (model-has :mcf5208)))
-  ;; ---- Arnewsh 5206 (ColdFire V2 MCF5206) ----
-  (an5206-ram   #x00000000 #x01000000 :ram +ram-backing+  :when (with-machine-model (m68kb) (model-has :an5206)))
+  (cf5208-ccm   #xFC0A0000 #x00001000 :read cf-ccm-read :write cf-ccm-write
+                                      :when (with-machine-model (m68kb) (model-has :mcf5208)))
+  ;; ---- Arnewsh 5206 / M5206e (ColdFire V2 MCF5206 / MCF5206e) ----
+  (an5206-ram   #x00000000 #x01000000 :ram +ram-backing+  :when (with-machine-model (m68kb) (model-has :m5206)))
   (an5206-sim   #x10000000 #x00000100 :read sim5206-read :write sim5206-write
-                                      :when (with-machine-model (m68kb) (model-has :an5206)))
-  (an5206-tmr1  #x10000100 #x00000020 :read (pit-read 0 off bytes) :write (pit-write 0 off bytes v)
-                                      :when (with-machine-model (m68kb) (model-has :an5206)))
-  (an5206-tmr2  #x10000120 #x00000020 :read (pit-read 1 off bytes) :write (pit-write 1 off bytes v)
-                                      :when (with-machine-model (m68kb) (model-has :an5206)))
+                                      :when (with-machine-model (m68kb) (model-has :m5206)))
+  (an5206-tmr1  #x10000100 #x00000020 :read (tmr5206-read 0 off bytes) :write (tmr5206-write 0 off bytes v)
+                                      :when (with-machine-model (m68kb) (model-has :m5206)))
+  (an5206-tmr2  #x10000120 #x00000020 :read (tmr5206-read 1 off bytes) :write (tmr5206-write 1 off bytes v)
+                                      :when (with-machine-model (m68kb) (model-has :m5206)))
   (an5206-uart1 #x10000140 #x00000040 :read (cfu-read 0 off bytes) :write (cfu-write 0 off bytes v)
-                                      :when (with-machine-model (m68kb) (model-has :an5206)))
+                                      :when (with-machine-model (m68kb) (model-has :m5206)))
   (an5206-uart2 #x10000180 #x00000040 :read (cfu-read 1 off bytes) :write (cfu-write 1 off bytes v)
-                                      :when (with-machine-model (m68kb) (model-has :an5206)))
-  (an5206-sram  #x20000000 #x00000200 :ram +sram-backing+ :when (with-machine-model (m68kb) (model-has :an5206)))
+                                      :when (with-machine-model (m68kb) (model-has :m5206)))
+  (an5206-sram  #x20000000 #x00002000 :ram +sram-backing+ :when (with-machine-model (m68kb) (model-has :m5206)))
+  (m5206e-rom   #xFFE00000 #x00040000 :rom +rom-backing+  :when (with-machine-model (m68kb) (model-has :m5206e)))
+  ;; ---- Freescale M5475EVB & Atari FireBee (ColdFire V4e MCF5475 / MCF5474) ----
+  (cf5475-ram   #x00000000 #x04000000 :ram +ram-backing+  :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-sram  #x80000000 #x00008000 :ram +sram-backing+ :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (firebee-rom  #xE0000000 #x00040000 :rom +rom-backing+  :when (with-machine-model (m68kb) (model-has :firebee)))
+  (cf5475-rom   #xFE000000 #x00040000 :rom +rom-backing+  :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-intc  #xFF000700 #x00000100 :read cf-intc0-read :write cf-intc0-write
+                                      :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-slt0  #xFF000900 #x00000010 :read (slt-read 0 off bytes) :write (slt-write 0 off bytes v)
+                                      :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-slt1  #xFF000910 #x00000010 :read (slt-read 1 off bytes) :write (slt-write 1 off bytes v)
+                                      :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-psc0  #xFF008600 #x00000100 :read (cfu-read 0 off bytes) :write (cfu-write 0 off bytes v)
+                                      :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-psc1  #xFF008700 #x00000100 :read (cfu-read 1 off bytes) :write (cfu-write 1 off bytes v)
+                                      :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-psc2  #xFF008800 #x00000100 :read (cfu-read 2 off bytes) :write (cfu-write 2 off bytes v)
+                                      :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (cf5475-fec0  #xFF009000 #x00000800 :read fec-read :write fec-write
+                                      :when (with-machine-model (m68kb) (model-has :mcf5475)))
+  (firebee-io   #xFFFF8000 #x00008000 :read firebee-io-read :write firebee-io-write
+                                      :when (with-machine-model (m68kb) (model-has :firebee)))
   ;; ---- NeXTcube (MC68040) ----
   (next-boot    #x00000000 #x00020000 :rom +rom-backing+
                                       :when (and (with-machine-model (m68kb) (model-has :nextcube))

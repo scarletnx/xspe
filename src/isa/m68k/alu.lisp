@@ -363,9 +363,20 @@
            (if ,(if signed '(or (> q #x7FFFFFFF) (< q (- #x80000000))) '(> q #xFFFFFFFF))
                (set-reg-fields sr n (undefined 1) z (undefined 1) v 1 c 0)
                (progn
-                 (set-dn 32 d3 (wrap 32 r))     ; Dr first: Dq wins when they are the same
-                 (set-dn 32 d1 (wrap 32 q))
-                 (set-reg-fields sr n (bit-at (wrap 32 q) 31) z (b2i (= q 0)) v 0 c 0)))))))
+                 (feature-case
+                   (:coldfire
+                    ;; ColdFire HWDIV: Dr=Dq is DIVS.L/DIVU.L (quotient), Dr/=Dq is REMS.L/REMU.L (remainder only) [CFPRM]
+                    (if (= d3 d1)
+                        (progn
+                          (set-dn 32 d1 (wrap 32 q))
+                          (set-reg-fields sr n (bit-at (wrap 32 q) 31) z (b2i (= q 0)) v 0 c 0))
+                        (progn
+                          (set-dn 32 d3 (wrap 32 r))
+                          (set-reg-fields sr n (bit-at (wrap 32 r) 31) z (b2i (= r 0)) v 0 c 0))))
+                   (t
+                    (set-dn 32 d3 (wrap 32 r))     ; Dr first: Dq wins when they are the same
+                    (set-dn 32 d1 (wrap 32 q))
+                    (set-reg-fields sr n (bit-at (wrap 32 q) 31) z (b2i (= q 0)) v 0 c 0)))))))))
 
 (defmacro def-divl (name signed wide)
   `(defm68k ,name

@@ -1,20 +1,36 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Macintosh Quadra 800 (src/sys/mac/quadra800/README.md): MC68040 at 33 MHz
-# (src/isa/m68k, model m68040 with XSPE_M68K_BUS), 8 MiB DRAM, 1 MiB ROM
-# ($40800000 with VIA1 PA4 overlay at $00000000), DAFB 1 MiB VRAM ($F9000000) &
-# RAMDAC CLUT ($F9800000: 1/8/16/32bpp 640x480), dual 6522 VIAs (VIA1 IPL 1,
-# VIA2 IPL 2), SCC/SCSI stubs, and ROM / flat 68040 binary loader.
+# 68k Macintosh family (default Macintosh Quadra 800; src/sys/mac/quadra800/README.md):
+# 29 m68k Macintosh revisions (XSPE_MAC_MODELS, default quadra800) covering Compact
+# 68000 (128K..Classic), 68020/68030 (SE/30, Classic II, Mac II..IIsi, LC..LC III),
+# 68040 Quadra/Centris (610..950), and 68k PowerBooks (100..540).
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Macintosh Quadra 800")
 set(XSPE_MACHINE_MAKER "Apple")
 set(XSPE_MACHINE_KIND computer)
+xspe_machine_revisions(mac ${CMAKE_CURRENT_LIST_DIR} quadra800)
 set(XSPE_GUESTS m68k dafbvid)
-xspe_machine_models(m68k m68040 REQUIRE m68040)
+set(_mac_cpus)
+foreach(_m IN LISTS XSPE_MAC_MODELS)
+    if(_m MATCHES "^(mac128k|mac512k|mac512ke|macplus|macse|macclassic|pb100)$")
+        list(APPEND _mac_cpus m68000)
+    elseif(_m MATCHES "^(macii|maclc)$")
+        list(APPEND _mac_cpus m68020)
+    elseif(_m MATCHES "^(macse30|macclas2|maciix|maciicx|maciici|maciifx|maciisi|maclc2|maclc3|pb140|pb170|pb180)$")
+        list(APPEND _mac_cpus m68030)
+    elseif(_m MATCHES "^(quadra610|pb540)$")
+        list(APPEND _mac_cpus m68lc040)
+    else()
+        list(APPEND _mac_cpus m68040)
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES _mac_cpus)
+list(GET _mac_cpus 0 _mac_cpu_primary)
+xspe_machine_models(m68k ${_mac_cpus} REQUIRE ${_mac_cpus})
 set(XSPE_M68K_BUS ON)
-set(XSPE_MACHINE_MODES hle)
-set(XSPE_MACHINE_CPU m68040)
+set(XSPE_MACHINE_MODES hle lle)
+set(XSPE_MACHINE_CPU ${_mac_cpu_primary})
 set(XSPE_MACHINE_PIXELS dafbvid:screen)
 set(XSPE_MACHINE_GPUS vk sw)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
-# its programs follow no host calling convention (68040 assembly / ROM): src/core/abi.lisp's none
+# its programs follow no host calling convention (68k assembly / ROM): src/core/abi.lisp's none
 set(XSPE_MACHINE_ABI none)

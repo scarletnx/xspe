@@ -106,6 +106,23 @@
 ;; the format word
 (defmacro fmtvec (fmt vec) `(logior (ash ,fmt 12) (* 4 ,vec)))
 
+;; ColdFire self-aligning 4-word Format 4..7 exception stack frame ([CFPRM] 11.1.1):
+;; SP aligned down to longword boundary; format = 4 + (orig_sp & 3);
+;; +0: [15:12]=fmt, [11:10]=fs[3:2], [9:2]=vec, [1:0]=fs[1:0]; +2: SR; +4: PC.
+(defmacro cf-push-frame (oldsr pc vec fs)
+  `(let* ((orig (reg a 7))
+          (pad (logand orig 3))
+          (sp (wrap 32 (- (logand orig #xFFFFFFFC) 8)))
+          (fmt (+ 4 pad))
+          (fv (logior (ash fmt 12)
+                      (ash (bit-field ,fs 2 2) 10)
+                      (ash (wrap 8 ,vec) 2)
+                      (bit-field ,fs 0 2))))
+     (set-reg a 7 sp)
+     (fw16 sp 0 fv)
+     (fw16 sp 2 ,oldsr)
+     (fw32 sp 4 ,pc)))
+
 ;; the SR/PC/format head of a 68010-and-later frame
 (defmacro frame-head (sp sr pc fmt vec)
   `(progn (fw16 ,sp 0 ,sr) (fw32 ,sp 2 ,pc) (fw16 ,sp 6 (fmtvec ,fmt ,vec))))
@@ -176,6 +193,10 @@
              (frame-head sp oldsr pc 4 vec)
              (fw32 sp 8 fa)
              (fw32 sp 12 (logior mmu (ash (if (= rw 1) 2 1) 23) (ash fc 16))))))
+      (:coldfire
+       ;; ColdFire access/address error: 4-word Format 4..7 frame with FS in bits 11:10 & 1:0 ([CFPRM] 11.1)
+       (let ((fs (cond ((fault-fetch-p code) 4) ((fault-write-p code) 8) (t 12))))
+         (cf-push-frame oldsr pc vec fs)))
       (t
        ;; CPU32: format C, 8 the address, 16 the instruction's PC, 22 SSW (RW 6, FC 2-0)
        (with-frame (sp 24)
@@ -196,6 +217,8 @@
            (with-frame (sp 6) (fw16 sp 0 oldsr) (fw32 sp 2 pc)))
           (:m68010
            (with-frame (sp 8) (frame-head sp oldsr pc 0 vec)))
+          (:coldfire
+           (cf-push-frame oldsr pc vec 0))
           (t
            (cond ((= code +exc-fp-disabled+)
                   ;; format 4: the EA (not computed: 0) and the instruction's PC
@@ -231,6 +254,7 @@
     (setf (m68k-stop cpu) 0)
     (prop-case :frames
       ((:m68000 :scc68070) (with-frame (sp 6) (fw16 sp 0 oldsr) (fw32 sp 2 pc)))
+      (:coldfire (cf-push-frame oldsr pc vec 0))
       (t
        (with-frame (sp 8) (frame-head sp oldsr pc 0 vec))
        (when (and (model-has :msp) (= (reg-field sr m) 1))
@@ -249,7 +273,8 @@
                  (:m68020 '((0 8) (1 8) (2 12) (9 20) (#xA 32) (#xB 92)))
                  (:m68040 '((0 8) (1 8) (2 12) (3 12) (4 16) (7 60)))
                  (:m68060 '((0 8) (2 12) (3 12) (4 16)))
-                 (:cpu32 '((0 8) (2 12) (#xC 24))))))
+                 (:cpu32 '((0 8) (2 12) (#xC 24)))
+                 (:coldfire '((4 8) (5 9) (6 10) (7 11))))))
     `(case ,fmt ,@(mapcar (lambda (s) `(,(first s) ,(second s))) sizes) (t 0))))
 
 ;; RTE (privileged): the frame's SR and PC, the frame removed by its
@@ -262,6 +287,19 @@
          (set-reg a 7 (wrap 32 (+ sp 6)))
          (mcall set-sr sr)
          (branch-to to)))
+      (:coldfire
+       (let* ((sp (reg a 7))
+              (fv (rd 16 sp))
+              (sr (rd 16 (wrap 32 (+ sp 2))))
+              (to (rd 32 (wrap 32 (+ sp 4))))
+              (fmt (bit-field fv 12 4))
+              (size (frame-size fmt)))
+         (if (= size 0)
+             (raise :format-error)
+             (progn
+               (set-reg a 7 (wrap 32 (+ sp size)))
+               (mcall set-sr sr)
+               (branch-to to)))))
       (t
        (let ((done 0))
          ;; a throwaway frame (format 1) is popped and the RTE goes on with the new stack

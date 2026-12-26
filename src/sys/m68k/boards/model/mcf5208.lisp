@@ -10,10 +10,11 @@
 
 (defmodel mcf5208 :family m68kb :role :machine
   :doc "Freescale M5208EVB (mcf5208evb): ColdFire V2 MCF5208, 32 MiB SDRAM, IPSBAR UART/INTC/PIT/FEC"
-  :features (:coldfire :mcf5208 :ipsbar :fec)
+  :features (:coldfire :cfv2 :mcf5208 :ipsbar :fec)
   :clock-hz 166000000
   :ram-addr #x40000000
   :ram-size #x02000000
   :sram-addr #x80000000
   :sram-size #x00004000
+  :mbar-init #xFC000001
   :default-entry #x40000000)

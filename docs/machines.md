@@ -48,7 +48,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Atari Jaguar (MC68000 at 13.295 MHz, 2 MiB DRAM, Tom Object Processor RGB16/CRY16 320x240, Blitter, VI/PIT IRQs, Jerry timers/joypad, JRISC GPU/DSP clean refusal, Cartridge/ABS/binary loader) | `jaguar` | `src/sys/jaguar` |
 | Commodore 64 (MOS 6510 with PLA banking, VIC-II text/bitmap/sprites and raster IRQ, CIA1/CIA2, SID sound, PRG loader) | `c64` | `src/sys/c64` |
 | Commodore Amiga (500, OCS: 68000, Agnus Copper/Blitter, Denise bitplanes/RGB444, Paula IRQs, CIA-A/B, Hunk loader) | `amiga` | `src/sys/amiga` |
-| Apple Macintosh Quadra 800 (MC68040, 8 MiB DRAM, ROM overlay, DAFB 1/8/16/32bpp video & RAMDAC CLUT, dual 6522 VIA1/VIA2) | `mac/quadra800` (`quadra800`) | `src/sys/mac/quadra800` |
+| Apple 68k Macintosh Family (29 models via `XSPE_MAC_MODELS`, default `quadra800`: Compact `mac128k`..`macclassic`, 68020/030 `macse30`/`macclas2`/`macii`..`maclc3`, Quadra `quadra610`..`quadra950`, PowerBook `pb100`..`pb540`; DJMEMC, VIA1/2 + CUDA/ADB/RTC, DAFB 1–24bpp, EASC, NCR 53C96 ESP + PDMA / 5380 SCSI, SONIC, Z85C30 ESCC, SWIM2, NuBus) | `mac/quadra800` (`quadra800`) | `src/sys/mac/quadra800` |
 | Sega Mega Drive / Genesis | `md` | `src/sys/md` |
 | Sega Saturn (dual SH-2, SH7604 DIVU/FRT, SCU DMA/IRQs, SMPC, VDP1/VDP2 compositor, binary/ELF32 loader) | `saturn` | `src/sys/saturn` |
 | Sega Dreamcast (SH-4 + AICA ARM7DI/PCM/ADPCM + Holly IRQs/DMAs + PowerVR2 TA/3D rasterizer + Maple controller + GD-ROM SPI/DMA) | `dreamcast` | `src/sys/dreamcast` |
@@ -144,7 +144,7 @@ checks that it does). Replace both when the machine's first area is written.
 | HP PA-RISC (B160L 32-bit PA-1.1 with Lasi/Dino/Artist/VGA and C3700 64-bit PA-2.0 with Astro/Elroy/SuperIO, NS16550A, PS/2, SeaBIOS-hppa via `XSPE_PARISC_MODELS`) | `hppa/parisc` | `src/sys/hppa/parisc` |
 | Renesas SuperH R2D-PLUS / SHIX (SH-4 `sh4` with `XSPE_SH_BUS`: R2D-PLUS SH7751R FPGA IRL/SM501/PCI/CF-ATA/pflash and minimal SH7750 `shix` via `XSPE_R2D_MODELS`) | `sh/r2d` | `src/sys/sh/r2d` |
 | Arduino (AVR: `uno`, `duemil`, `mega`, `mega2560`; ATmega328P/1280/2560 Flash/SRAM/EEPROM, USART0–3, Timer0–5, GPIO ports, ELF32/Intel HEX/raw loader) | `avr/arduino` | `src/sys/avr/arduino` |
-| m68k ColdFire & NeXT (`mcf5208` M5208EVB, `an5206` Arnewsh 5206, `nextcube` NeXTcube MC68040; ColdFire INTC/UART/PIT/FEC and NeXT SCR/INT/Z8530 SCC/NCR 53C90 SCSI/1120x832 VRAM) | `m68k/boards` | `src/sys/m68k/boards` |
+| m68k ColdFire & NeXT (`mcf5208` M5208EVB, `an5206` Arnewsh 5206, `m5206e` M5206eC3, `m5475evb` ColdFire V4e, `firebee` Atari FireBee, `mvme101`, `nextcube` NeXTcube MC68040; ColdFire INTC/UART/PIT/Timer/SLT/FEC/CCM and NeXT SCR/INT/Z8530 SCC/NCR 53C90 SCSI/1120x832 VRAM) | `m68k/boards` | `src/sys/m68k/boards` |
 | AMD/Xilinx MicroBlaze Boards (`s3adsp` Spartan-3A DSP 1800A, `ml605` Virtex-6 ML605, `zynqpmu` ZynqMP PMU; XPS/AXI INTC, Timer, UARTLite/16550A, CFI Flash, PMU IOM) | `mblaze/boards` | `src/sys/mblaze/boards` |
 | Intel/Altera Nios II Boards (`m50ghrd` MAX 10 10M50 GHRD with MMU, `nommu` generic No-MMU; Altera Interval Timer, JTAG UART, Avalon/16550A UART, System ID, IIC) | `nios2/boards` | `src/sys/nios2/boards` |
 | Renesas RX GDBSim (`rx62n7` R5F562N7, `rx62n8` R5F562N8; RX62N ICU, SCI0–2 UART, CMT0/1, TPU0–5, Flash/Data Flash/SRAM/SDRAM) | `rx/gdbsim` | `src/sys/rx/gdbsim` |

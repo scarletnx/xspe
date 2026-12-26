@@ -60,23 +60,43 @@
         *mb-entry* (with-machine-model (m68kb) (model-value :default-entry)))
   nil)
 
+;; Compile-time CPU model dispatch: uses native ColdFire CPU models (cfv2/cfv4e)
+;; whenever loaded in XSPE_M68K_MODELS, falling back cleanly to m68040 otherwise.
+(defmacro mb-cpu-reset (cpu)
+  `(with-machine-model (m68kb)
+     (feature-case
+       (:cfv4e ,(if (member :cfv4e (m68k-models)) `(isa.m68k::cfv4e-reset ,cpu) `(isa.m68k::m68040-reset ,cpu)))
+       (:cfv2  ,(if (member :cfv2 (m68k-models))  `(isa.m68k::cfv2-reset ,cpu)  `(isa.m68k::m68040-reset ,cpu)))
+       (t (isa.m68k::m68040-reset ,cpu)))))
+
+(defmacro mb-cpu-step (cpu)
+  `(with-machine-model (m68kb)
+     (feature-case
+       (:cfv4e ,(if (member :cfv4e (m68k-models)) `(isa.m68k::cfv4e-step ,cpu) `(isa.m68k::m68040-step ,cpu)))
+       (:cfv2  ,(if (member :cfv2 (m68k-models))  `(isa.m68k::cfv2-step ,cpu)  `(isa.m68k::m68040-step ,cpu)))
+       (t (isa.m68k::m68040-step ,cpu)))))
+
 (defun mb-start-cpu ()
   (setf (m68k-irq *cpu*) 0 (m68k-irqlast *cpu*) 0
         (m68k-ivec *cpu*) +ivec-autovector+
         (m68k-exc *cpu*) 0 (m68k-stop *cpu*) 0)
   (if (and (with-machine-model (m68kb) (model-has :nextcube)) (= *next-rom-ovl* 1))
-      (isa.m68k::m68040-reset *cpu*)
+      (mb-cpu-reset *cpu*)
       (let* ((ram-addr (with-machine-model (m68kb) (model-value :ram-addr)))
              (ram-sz (with-machine-model (m68kb) (model-value :ram-size)))
+             (sram-addr (with-machine-model (m68kb) (model-value :sram-addr)))
+             (mbar-init (with-machine-model (m68kb) (model-value :mbar-init)))
              (sp (wrap 32 (+ ram-addr (- ram-sz #x1000)))))
-        (declare (type u32 ram-addr ram-sz sp))
-        (isa.m68k::m68040-reset *cpu*)
+        (declare (type u32 ram-addr ram-sz sram-addr mbar-init sp))
+        (mb-cpu-reset *cpu*)
         (setf (m68k-pc *cpu*) *mb-entry*
               (m68k-npc *cpu*) *mb-entry*
               (m68k-isp *cpu*) sp
               (aref (m68k-a *cpu*) 7) sp
               (m68k-vbr *cpu*) ram-addr
-              (m68k-sr *cpu*) #x2700)))
+              (m68k-sr *cpu*) #x2700
+              (m68k-mbar *cpu*) mbar-init
+              (m68k-rambar0 *cpu*) (if (/= sram-addr 0) (logior sram-addr 1) 0))))
   nil)
 
 (defun machine-boot ()
@@ -99,12 +119,14 @@
 (defun mb-step ()
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
-    (isa.m68k::m68040-step cpu)
+    (mb-cpu-step cpu)
     (setq *mb-insns* (wrap 64 (+ *mb-insns* 1))
           *mb-cycles* (wrap 64 (+ *mb-cycles* 4)))
     (with-machine-model (m68kb)
       (feature-case
-        (:coldfire (pit-tick 4))
+        (:mcf5208 (pit-tick 4))
+        (:m5206 (tmr5206-tick 4))
+        (:mcf5475 (slt-tick 4))
         (:mc6850 (mc6850-tick *acia* 4) (acia-sync-irq))
         (t nil)))
     (when (>= (m68k-stop cpu) 2)

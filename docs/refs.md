@@ -11024,3 +11024,19 @@ code is never translated or copied. Cite the file and the commit.
 - **[MEDNAFEN-SS]** Mednafen Team (*beetle-saturn-libretro*), https://github.com/libretro/beetle-saturn-libretro, GPL-2.0-or-later, commit `863e8760cc0a5017419b693821b18b1279f52272`: Saturn SCU IMS bit-15 A-Bus masking & SCU DSP (`scu.h`, `scu.inc`, `scu_dsp_common.inc`, `scu_dsp_{gen,mvi,jmp,misc}.c`), CD Block HIRQ-to-SCU Ext0 wiring (`cdb.c`), SMPC INTBACK bit-7 continue toggle (`smpc.c`), SCSP 32-slot synth and 128-step DSP (`scsp.inc`). Read for facts only.
 - **[JOENGINE]** Johannes Fetz, *Jo Sega Saturn Engine*, https://github.com/johannes-fetz/joengine, BSD-3-Clause, commit `cf746de4bfd3a8b56452978a0fa4bfca7ccc9056`: Saturn BUP jump-table offsets (`jo_engine/backup.c`). Read for facts only.
 - **[ERINGS]** user-none, *erings*, https://github.com/user-none/erings, GPL-3.0, commit `ec0c7d8679bdfe87b370cbb38a2dd8381261184e`: Saturn `IP.BIN` handoff & Work RAM `060002A0h` header copy (`docs/bios/ip_bin.md`), Slave SH-2 Boot ROM startup & `06000250h` entry (`docs/bios/slave_sh2_init.md`), `SYS_CHGSCUIM` & BIOS services (`docs/bios/system_services.md`). Read for facts only.
+
+### Motorola ColdFire & 68k Macintosh Family (src/isa/m68k, src/sys/m68k/boards, src/sys/mac)
+
+- **[CFPRM]** Freescale Semiconductor. *ColdFire Family Programmer's Reference Manual*,
+  CFPRM Rev. 3, 2005 *(unverified: from memory; ISA_A/ISA_A+/ISA_B, MAC/EMAC, V4e FPU,
+  MOVEC control registers Table 1-4, and Format 4–7 exception stack frames Ch. 11)*.
+  Used for `src/isa/m68k/{model/cfv*.lisp,cfenc.lisp,coldfire.lisp,exc.lisp,sys.lisp}`.
+- **[MCF5206EUM]** Motorola / Freescale Semiconductor. *MCF5206e ColdFire Integrated
+  Microprocessor User's Manual*, MCF5206EUM *(unverified: from memory)*. Used for
+  `src/sys/m68k/boards/model/m5206e.lisp`.
+- **[MCF5475RM]** Freescale Semiconductor. *MCF547x Reference Manual*, MCF5475RM
+  *(unverified: from memory; MBAR INTC, Slice Timers SLT0–1, PSC0–3, FEC0–1, V4e MMU)*.
+  Used for `src/sys/m68k/boards/model/{m5475evb,firebee}.lisp` and `src/isa/m68k/model/cfv4e.lisp`.
+- **[FIREBEE]** Atari ColdFire Project. *FireBee Hardware Reference* (MCF5474/5475 V4e,
+  FireTOS ROM `#xE0000000`, Atari FPGA I/O `#xFFFF8000`) *(unverified: from memory)*.
+  Used for `src/sys/m68k/boards/model/firebee.lisp`.
