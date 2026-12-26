@@ -11,64 +11,52 @@
 
 ;;; ---- entities -----------------------------------------------------------------------------------
 
-(defconstant +e-var+ 1 "an object or reference: a variable or a parameter")
-(defconstant +e-func+ 2)
-(defconstant +e-alias+ 3 "a typedef-name")
-(defconstant +e-class+ 4)
-(defconstant +e-enum+ 5)
-(defconstant +e-enumerator+ 6)
-(defconstant +e-field+ 7)
-(defconstant +e-namespace+ 8)
-(defconstant +e-using+ 9 "a using-declarator: the link is what it names")
-(defconstant +e-ftmpl+ 10 "a function template")
-(defconstant +e-ctmpl+ 11 "a class template")
-(defconstant +e-tconst+ 12 "a non-type template parameter of an instance")
-(defconstant +e-atmpl+ 13 "an alias template")
-(defconstant +e-vtmpl+ 14 "a variable template")
-(defconstant +e-concept+ 15 "a concept")
-(defconstant +e-pack+ 16 "a parameter pack binding in an instance")
+(def-enum-consts 1
+  (+e-var+ "an object or reference: a variable or a parameter")
+  +e-func+
+  (+e-alias+ "a typedef-name")
+  +e-class+ +e-enum+ +e-enumerator+ +e-field+ +e-namespace+
+  (+e-using+ "a using-declarator: the link is what it names")
+  (+e-ftmpl+ "a function template")
+  (+e-ctmpl+ "a class template")
+  (+e-tconst+ "a non-type template parameter of an instance")
+  (+e-atmpl+ "an alias template")
+  (+e-vtmpl+ "a variable template")
+  (+e-concept+ "a concept")
+  (+e-pack+ "a parameter pack binding in an instance"))
 
-(defconstant +ef-defined+ 1)
-(defconstant +ef-const+ 2 "the entity's constant value is known")
-(defconstant +ef-static-member+ 4)
-(defconstant +ef-static+ 8 "static storage duration")
-(defconstant +ef-extern+ 16)
-(defconstant +ef-constexpr+ 32)
-(defconstant +ef-deleted+ 64)
-(defconstant +ef-defaulted+ 128)
-(defconstant +ef-inline+ 256)
-(defconstant +ef-member+ 512 "a member of a class")
-(defconstant +ef-explicit+ 1024)
-(defconstant +ef-ctor+ 2048)
-(defconstant +ef-dtor+ 4096)
-(defconstant +ef-internal+ 8192 "internal linkage")
-(defconstant +ef-implicit+ 16384)
-(defconstant +ef-local+ 32768 "of automatic storage duration")
-(defconstant +ef-used+ 65536)
-(defconstant +ef-instance+ 131072 "an instance of a template")
-(defconstant +ef-cname+ 262144 "a function of C language linkage")
-(defconstant +ef-depconst+ 524288 "a const or constexpr variable with a value-dependent initializer")
-(defconstant +ef-friend+ 1048576 "a friend function defined in a class")
-(defconstant +ef-constrained+ 2097152 "a member declared with a satisfied trailing requires-clause")
+(def-bit-flags
+  +ef-defined+
+  (+ef-const+ "the entity's constant value is known")
+  +ef-static-member+
+  (+ef-static+ "static storage duration")
+  +ef-extern+ +ef-constexpr+ +ef-deleted+ +ef-defaulted+ +ef-inline+
+  (+ef-member+ "a member of a class")
+  +ef-explicit+ +ef-ctor+ +ef-dtor+
+  (+ef-internal+ "internal linkage")
+  +ef-implicit+
+  (+ef-local+ "of automatic storage duration")
+  +ef-used+
+  (+ef-instance+ "an instance of a template")
+  (+ef-cname+ "a function of C language linkage")
+  (+ef-depconst+ "a const or constexpr variable with a value-dependent initializer")
+  (+ef-friend+ "a friend function defined in a class")
+  (+ef-constrained+ "a member declared with a satisfied trailing requires-clause"))
 
-(defconstant +cf-user-ctor+ 1 "a constructor is declared")
-(defconstant +cf-not-aggregate+ 2)
-(defconstant +cf-no-default+ 4 "it cannot be value- or default-initialized without a constructor")
-(defconstant +cf-no-assign+ 8 "a const or reference member: no copy assignment")
-(defconstant +cf-const-default+ 16 "a const object of it needs an initializer")
-(defconstant +cf-union+ 32 "class-key is union")
-(defconstant +cf-final+ 64 "class is marked final")
-(defconstant +cf-empty+ 128 "class has no non-static data members")
-(defconstant +cf-polymorphic+ 256 "class has a virtual function")
-(defconstant +cf-abstract+ 512 "class has a pure virtual function")
-(defconstant +cf-user-dtor+ 1024 "a user-declared destructor exists")
+(def-bit-flags
+  (+cf-user-ctor+ "a constructor is declared")
+  +cf-not-aggregate+
+  (+cf-no-default+ "it cannot be value- or default-initialized without a constructor")
+  (+cf-no-assign+ "a const or reference member: no copy assignment")
+  (+cf-const-default+ "a const object of it needs an initializer")
+  (+cf-union+ "class-key is union")
+  (+cf-final+ "class is marked final")
+  (+cf-empty+ "class has no non-static data members")
+  (+cf-polymorphic+ "class has a virtual function")
+  (+cf-abstract+ "class has a pure virtual function")
+  (+cf-user-dtor+ "a user-declared destructor exists"))
 
-(defun cflag (c f)
-  (declare (type (unsigned-byte 32) c f))
-  (/= (logand (aref *en-cflags* c) f) 0))
-(defun set-cflag (c f)
-  (declare (type (unsigned-byte 32) c f))
-  (setf (aref *en-cflags* c) (logior (aref *en-cflags* c) f)))
+(def-flag-ops *en-cflags* cflag set-cflag)
 
 ;; names that no identifier has: constructors, and operator functions by their token
 (defconstant +sym-ctor+ #x7FF00000)
@@ -113,20 +101,12 @@
 (defarray *en-size* +ent2-cap+)      ; a class's size; a field's offset
 (defarray *en-align* +ent2-cap+)
 (defarray8 *en-state* +ent2-cap+)     ; a class: 0 declared, 1 being defined, 2 complete
-(defvar *en-val* (make-array +ent2-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(declaim (type (simple-array (unsigned-byte 64) (131072)) *en-val*))
+(defarray64 *en-val* +ent2-cap+)
 (defvar *nents* 0)
 (declaim (type (unsigned-byte 32) *nents*))
 
-(defun ek (e) (declare (type (unsigned-byte 32) e)) (aref *en-kind* e))
-(defun etype (e) (declare (type (unsigned-byte 32) e)) (aref *en-type* e))
-(defun esym (e) (declare (type (unsigned-byte 32) e)) (aref *en-sym* e))
-(defun eflag (e f)
-  (declare (type (unsigned-byte 32) e f))
-  (/= (logand (aref *en-flags* e) f) 0))
-(defun set-eflag (e f)
-  (declare (type (unsigned-byte 32) e f))
-  (setf (aref *en-flags* e) (logior (aref *en-flags* e) f)))
+(def-aref-readers (ek *en-kind*) (etype *en-type*) (esym *en-sym*))
+(def-flag-ops *en-flags* eflag set-eflag)
 
 (defun entity-class (e)
   "the class entity that owns member E (walking past a member template's +S-PARAM+ scope), or 0"

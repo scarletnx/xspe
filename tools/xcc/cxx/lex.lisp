@@ -140,6 +140,52 @@
   `(progn (declaim (type (simple-array (unsigned-byte 8) (,(eval size))) ,name))
           (defvar ,name (make-array ,size :element-type '(unsigned-byte 8) :initial-element 0))))
 
+(defmacro defarray64 (name size)
+  `(progn (declaim (type (simple-array (unsigned-byte 64) (,(eval size))) ,name))
+          (defvar ,name (make-array ,size :element-type '(unsigned-byte 64) :initial-element 0))))
+
+(defmacro def-enum-consts (start &rest entries)
+  "Define sequential constants starting at START; each entry is NAME or (NAME DOC)."
+  `(progn
+     ,@(loop for e in entries for i from start
+             collect (if (consp e)
+                         `(defconstant ,(first e) ,i ,(second e))
+                         `(defconstant ,e ,i)))))
+
+(defmacro def-bit-flags (&rest entries)
+  "Define power-of-two bit-flag constants (1, 2, 4, ...); each entry is NAME or (NAME DOC)."
+  `(progn
+     ,@(loop for e in entries for k from 0
+             collect (if (consp e)
+                         `(defconstant ,(first e) ,(ash 1 k) ,(second e))
+                         `(defconstant ,e ,(ash 1 k))))))
+
+(defmacro def-aref-readers (&rest pairs)
+  "Define 1-arg u32 array reader functions: ((fn-name array-var) ...)."
+  `(progn
+     ,@(loop for (fn arr) in pairs
+             collect `(defun ,fn (i)
+                        (declare (type (unsigned-byte 32) i))
+                        (aref ,arr i)))))
+
+(defmacro def-flag-ops (arr getter setter)
+  "Define bit-flag predicate GETTER and mutator SETTER on u32 array ARR."
+  `(progn
+     (defun ,getter (e f)
+       (declare (type (unsigned-byte 32) e f))
+       (/= (logand (aref ,arr e) f) 0))
+     (defun ,setter (e f)
+       (declare (type (unsigned-byte 32) e f))
+       (setf (aref ,arr e) (logior (aref ,arr e) f)))))
+
+(defmacro with-saved-vars (vars &body body)
+  "Save u32 globals VARS before BODY and restore them afterwards, returning BODY's value."
+  (let ((saves (mapcar (lambda (v) (cons v (gensym (symbol-name v)))) vars)))
+    `(let ,(mapcar (lambda (p) `(,(cdr p) ,(car p))) saves)
+       (declare (type (unsigned-byte 32) ,@(mapcar #'cdr saves)))
+       (prog1 (progn ,@body)
+         (setq ,@(loop for (v . s) in saves append (list v s)))))))
+
 (defconstant +tk-pp-packed+ #x80000000 "bit 31 set: packed (col:11 << 20) | sym:20 instead of xcc::*tk* index")
 (defconstant +ln-cap+ 262144 "sparse (tok, file, line) entries for packed *TK-PP* tokens")
 (defarray8 *tk-kind* +tok-cap+)
