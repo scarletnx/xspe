@@ -1274,7 +1274,10 @@
    returns 1 if core N just woke from powergate, else 0. IRQ and FIQ hold two lines: bit 0 the GIC's to core N,
    bit 1 the LIC's (VIRQ_CPU, VFIQ_CPU). HALT_CPU<n>_EVENTS names those that end the halt: GIC_FIQN (8),
    GIC_IRQN (9), LIC_FIQN (10), LIC_IRQN (11) ([AMS] tegra_flow_ctlr.hpp, [LINUXFLOW]). That the modes 4 to 6
-   and a power gate end on the GIC's lines with no such bit set is *unverified*"
+   and a power gate end on the GIC's lines with no such bit set is *unverified*. The lines are levels, seen at
+   the core's turn: one that rises and falls between two turns does not end the halt. No source here says
+   whether the chip keeps such a pulse ([LINUXFLOW] has only the flags INTR_FLAG and EVENT_FLAG of CPU<n>_CSR,
+   which software clears), *unverified*"
   (declare (type u32 n irq fiq event wait-state))
   (let* ((bit (ash 1 n))
          (halted (logbitp n *flow-cpu-halted*))

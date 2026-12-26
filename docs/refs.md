@@ -8812,7 +8812,8 @@ code is never translated or copied. Cite the file and the commit.
   end a halt, GIC_FIQ (8), GIC_IRQ (9), LIC_FIQ (10), LIC_IRQ (11), the
   same as [AMS] libraries/libvapours/include/vapours/tegra/
   tegra_flow_ctlr.hpp has at its commit; flow/flow_api.cpp there sets all
-  four with the mode WAITEVENT. Used by src/sys/nx/soc.
+  four with the mode WAITEVENT; INTR_FLAG (15) and EVENT_FLAG (14) of
+  FLOW_CTLR_CPU<n>_CSR. Used by src/sys/nx/soc.
 
 - **[LINUXHOST1X]** The Linux kernel, tag v6.12 (GPL-2.0), read
   2026-12-06 for facts only: drivers/gpu/host1x/hw/hw_host1x05_uclass.h

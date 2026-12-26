@@ -193,6 +193,13 @@
   (check "LIC_IRQN: cores halted and skipped" (halt-both-and-skip (ash 1 11)) '(1 1 1))
   (sys.nx.soc::lic-set-irq 2 1)               ; the line alone: no register is written
   (check "the LIC's line wakes the skipped core 1 in the next step" (core1-after-step) '(0 2 #x8000 1))
+  (check "LIC_IRQN, to be masked: cores halted and skipped" (halt-both-and-skip (ash 1 11)) '(1 1 1))
+  (w32 #x60004028 4)                          ; CPU_IER_CLR: interrupt 2 no longer reaches VIRQ_CPU
+  (sys.nx.soc::lic-set-irq 2 1)
+  (check "an interrupt masked in CPU_IER does not end the halt" (core1-after-step) '(1 1 0 1))
+  (dotimes (i 4) (ccplex-step))
+  (w32 #x60004024 4)                          ; CPU_IER_SET: it is still pending
+  (check "it wakes core 1 in the next step once CPU_IER lets it through" (core1-after-step) '(0 2 #x8000 1))
   (check "GIC_IRQN: cores halted and skipped" (halt-both-and-skip (ash 1 9)) '(1 1 1))
   (sys.nx.soc::lic-set-irq 2 1)
   (check "the LIC's line does not end a halt that names the GIC's" (core1-after-step) '(1 1 0 1))
