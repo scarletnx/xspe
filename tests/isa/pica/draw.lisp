@@ -76,7 +76,7 @@
   (dotimes (i +states+) (unless (= (one-state) 0) (return-from seen 1)))
   0)
 
-(defun say (name value) (host-write-string name) (host-write-udec value) (host-write-string (string #\Newline)))
+(defmacro say (name value) `(progn (host-write-string ,name) (host-write-udec ,value) (host-newline)))
 
 (declaim (type (simple-array u8 (25)) *codec-stages*))
 (defparameter *codec-stages*
@@ -90,7 +90,8 @@
         (declare (type u32 s))
         (dotimes (kind 2)
           (setq *out* (if (= kind 0) s 255) *fault* (if (= kind 1) s 255) planted (+ planted 1))
-          (if (= (seen) 1) (setq found (+ found 1)) (say (if (= kind 0) "not seen without stage " "not seen with a bit turned in stage ") s)))))
+          (if (= (seen) 1) (setq found (+ found 1))
+              (if (= kind 0) (say "not seen without stage " s) (say "not seen with a bit turned in stage " s))))))
     (setq *out* 255 *fault* 255)
     (dotimes (i 3)
       (setq *plant* (+ i 1) planted (+ planted 1))
