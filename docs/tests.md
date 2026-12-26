@@ -192,8 +192,8 @@ the last one gave, a compilation of the same bytes takes its object.
 * A test whose script runs ctil gives it `${xspe_test_caches}` (`-DRUN_CACHE`, `-DRUN_CACHE_MAX`,
   `-DCC_LAUNCHER`). The script includes `tests/caches.cmake`, puts `${ctil_cache_args}` after ctil's mode, builds
   its C with `xspe_cc_build` (each source compiled alone, which ccache can keep, then linked), and takes ctil's
-  lines about the cache out of a stderr it compares (`xspe_runcache_quiet`). `tests/lowcmp.cmake` compiles in one
-  command yet: a part's key holds the headers that command opened (`-H`).
+  lines about the cache out of a stderr it compares (`xspe_runcache_quiet`). `tests/lowcmp.cmake` does so too, but
+  for a test in parts: a part's key holds the headers its one command opened (`-H`).
 * ctil keeps no run whose Lisp opens a file for writing. A test whose evaluation makes files (the SPIR-V
   modules of `tests/isel/usseval.cmake` and `rsxgpu.cmake`, the containers of the `*val.cmake` scripts) prints
   them instead (`tests/isel/fileout.lisp`: a line `#xspe-file NAME HEX` each), and its script writes them
