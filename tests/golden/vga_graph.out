@@ -1,0 +1,3 @@
+vga-judge: 2 pictures, passed over: 0
+vga-judge: 16 states, 9600 pixels; differ: the graph 0, the optimized graph 0; no instructions were run
+[exit 0]
