@@ -2120,36 +2120,7 @@
                           (t `(logand (ash ,v ,(- n p)) ,(ash mask n)))))))))))
 
   (defun choice-common-alternatives (expr)
-    "(if c A B) where A and B are sums, ors or exclusive ors with an operand in common (or one of them that
-     operand): the operation of that operand and the choice of the rest, 0 for an arm it is all of"
-    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
-      (destructuring-bind (c a0 b0) (cdr expr)
-        ;; an arm cut to n bits (a lane's body), the other one too or of n bits at most: the choice of the
-        ;; arms as they are, cut
-        (let* ((n (some (lambda (x) (and (consp x) (eq (car x) 'wrap) (integerp (second x)) (second x))) (list a0 b0)))
-               (ok (or (null n)
-                       (every (lambda (x) (if (and (consp x) (eq (car x) 'wrap) (integerp (second x)))
-                                              (eql (second x) n)
-                                              (let ((u (uwidth x))) (and u (<= u n)))))
-                              (list a0 b0))))
-               (a (if (and n (consp a0) (eq (car a0) 'wrap)) (third a0) a0))
-               (b (if (and n (consp b0) (eq (car b0) 'wrap)) (third b0) b0)))
-        (when ok
-        (labels ((ops-of (x op) (if (and (consp x) (eq (car x) op) (cdr x))
-                                    (mapcan (lambda (y) (ops-of y op)) (cdr x))
-                                    (list x)))
-                 (rest-of (ops x op)
-                   (let ((r (remove x ops :test #'equal :count 1)))
-                     (cond ((null r) 0) ((null (cdr r)) (car r)) (t (reduce (lambda (p q) (list op p q)) r))))))
-          (let ((out nil))
-            (dolist (op '(+ logior logxor) out)
-              (let ((as (ops-of a op)) (bs (ops-of b op)))
-                (when (or (cdr as) (cdr bs))
-                  (let ((x (find-if (lambda (y) (member y bs :test #'equal)) as)))
-                    (when x
-                      (push (let ((y (list op x (list 'if c (rest-of as x op) (rest-of bs x op)))))
-                              (if n (list 'wrap n y) y))
-                            out)))))))))))))
+    (core:choice-common-alternatives-with expr #'uwidth))
 
   ;; ---- the lane identities of the core vocabulary ----------------------------------------
   ;; A lane map's body (a guest's vector instruction, one lane of it) is covered lane by lane with a host's lane
@@ -3479,32 +3450,11 @@
          (when (and (eq (car expr) 'clz) (= (length expr) 3) (integerp (second expr)) (not (static-p (third expr)))
                     (not (let ((w (uwidth (third expr)))) (and w (<= w (second expr))))))
            (push `(clz ,(second expr) (wrap ,(second expr) ,(third expr))) out))
-         ;; the high part of a wider value: (wrap k (ash x (- p))) reads x's bits p to p+k-1, which are
-         ;; x's low k+p bits shifted down (the high word of a product of two words)
-         (when (and (eq (car expr) 'wrap) (integerp (second expr)) (consp (third expr)) (eq (car (third expr)) 'ash)
-                    (= (length (third expr)) 3) (integerp (third (third expr))) (< (third (third expr)) 0))
-           (let* ((k (second expr)) (x (second (third expr))) (n (third (third expr))) (w (- k n)))
-             (when (and (<= w 64) (not (static-p x)) (not (let ((u (uwidth x))) (and u (<= u w)))))
-               (push `(ash (wrap ,w ,x) ,n) out))))
-         ;; and the signed one: (sext k (ash x (- p))) is x's low k+p bits, read as signed, shifted down
-         ;; (the high word of a product of two signed words: IMUL, then SAR)
-         (when (and (eq (car expr) 'wrap) (eql (second expr) 64) (consp (third expr)) (eq (car (third expr)) 'sext)
-                    (integerp (second (third expr))) (consp (third (third expr)))
-                    (eq (car (third (third expr))) 'ash) (= (length (third (third expr))) 3)
-                    (integerp (third (third (third expr)))) (< (third (third (third expr))) 0))
-           (let* ((k (second (third expr))) (sh (third (third expr))) (x (second sh)) (n (third sh)) (w (- k n)))
-             (when (and (<= w 64) (not (static-p x)))
-               (push `(wrap 64 (ash (sext ,w (wrap ,w ,x)) ,n)) out))))
+         (dolist (r (shift-wrap-alternatives expr #'uwidth #'static-p)) (push r out))
          ;; arbitrary-width sign extension (wrap 64 (sext k x)), 0 < k < 64 not byte/half/word:
          ;; shift left by (64 - k), then arithmetic right shift by (64 - k)
          (let ((sx (sext-shift-alternative expr #'static-p))) (when sx (push sx out)))
-         ;; a signed value narrower than the register, shifted: the register that holds it sign-extended
-         ;; (a word shifted right algebraically: MOVSXD, then SAR)
-         (when (and (eq (car expr) 'wrap) (eql (second expr) 64) (consp (third expr)) (eq (car (third expr)) 'ash)
-                    (= (length (third expr)) 3) (consp (second (third expr))) (eq (car (second (third expr))) 'sext)
-                    (integerp (second (second (third expr)))) (< (second (second (third expr))) 64)
-                    (not (static-p (third (second (third expr))))))
-           (push `(wrap 64 (ash (sext 64 (wrap 64 ,(second (third expr)))) ,(third (third expr)))) out))
+         (dolist (r (unaligned-mem-alternatives expr #'uwidth #'const-range #'simp #'static-p)) (push r out))
          ;; a rotate takes its count modulo its width n (core's ROTL and ROTR): a static count wider than a
          ;; width 2^k needs (A64's 32-bit SBFM and UBFM rotate by immr, a 6-bit field) as its low k bits, the
          ;; count a host's rotate by an immediate takes
@@ -3745,6 +3695,9 @@
          (dolist (r (field-move-alternatives expr)) (push r out))
          (dolist (r (choice-common-alternatives expr)) (push r out))
          (nreverse out)))
+      ((and (eq kind :effect) (consp expr) (= (length expr) 4) (member (car expr) '(le-store be-store mem-write)))
+       (let ((nv (norm-neg-diff-bitwise (fourth expr) #'const-range)))
+         (when nv (list `(,(car expr) ,(second expr) ,(third expr) ,nv)))))
       (t nil)))
 
   (defun funnel-shift-alternatives (expr)

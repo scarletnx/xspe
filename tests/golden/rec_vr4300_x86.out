@@ -90,5 +90,6 @@ vr4300: an HLE build's pc is 32 bits: a jump, a branch, an ERET or a fall-throug
 vr4300: an HLE build's pc is 32 bits: a jump, a branch, an ERET or a fall-through to an address that is not a sign-extended 32-bit one is refused
 reg jumps: 8/8 cases same, 2 native, probe yes
 muldiv edges: 128/128 cases same, fallbacks 0
+unaligned mem: 4/4 suites same
 byte slots: ldv FFFFFFFF0107F008, r1-r4 A5A5A5A5 0000002F 12345678 9ABCDEF0 same
 linked block left at an interpreted instruction: ran 1, natives 3 same

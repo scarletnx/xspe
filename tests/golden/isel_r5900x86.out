@@ -1,16 +1,16 @@
 r5900 -> x86-64, cost model x86v4
-add [2016] when (/= rd 0)
-  (trap): (%1 (ofout1 add.r/m32.r32) (reg rs) (reg rt)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+add [1260] when (/= rd 0)
+  (trap): (%1 (ofout1 add.r/m32.r32) (reg rs) (reg rt))
   (gpr rd): (%1 add.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
-addi [2016] when (/= rt 0)
-  (trap): (%1 (ofout1 add.r/m32.imm32) (reg rs) (wrap 32 (sext 16 imm))) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+addi [1260] when (/= rt 0)
+  (trap): (%1 (ofout1 add.r/m32.imm32) (reg rs) (wrap 32 (sext 16 imm)))
   (gpr rt): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm))) (%2 movsxd.r64.r/m32 %1)
 addu [504] when (/= rd 0)
   (gpr rd): (%1 add.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
 addiu [504] when (/= rt 0)
   (gpr rt): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm))) (%2 movsxd.r64.r/m32 %1)
-sub [2016] when (/= rd 0)
-  (trap): (%1 (ofout1 cmp.r/m32.r32) (reg rs) (reg rt)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+sub [1260] when (/= rd 0)
+  (trap): (%1 (ofout1 cmp.r/m32.r32) (reg rs) (reg rt))
   (gpr rd): (%1 sub.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
 subu [504] when (/= rd 0)
   (gpr rd): (%1 sub.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
@@ -54,18 +54,18 @@ mfhi [252] when (/= rd 0)
   (gpr rd):
 mflo [252] when (/= rd 0)
   (gpr rd):
-dadd [1764] when (/= rd 0)
-  (trap): (%1 (ofout1 add.r/m64.r64) (reg rs) (reg rt)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+dadd [1008] when (/= rd 0)
+  (trap): (%1 (ofout1 add.r/m64.r64) (reg rs) (reg rt))
   (gpr rd): (%1 add.r/m64.r64 (reg rs) (reg rt))
 daddu [252] when (/= rd 0)
   (gpr rd): (%1 add.r/m64.r64 (reg rs) (reg rt))
-daddi [1764] when (/= rt 0)
-  (trap): (%1 (ofout1 add.r/m64.imm32) (reg rs) (sext 16 imm)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+daddi [1008] when (/= rt 0)
+  (trap): (%1 (ofout1 add.r/m64.imm32) (reg rs) (sext 16 imm))
   (gpr rt): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
 daddiu [252] when (/= rt 0)
   (gpr rt): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
-dsub [2268] when (/= rd 0)
-  (trap): (%1 xor.r/m64.r64 (reg rt) (reg rs)) (%2 sub.r/m64.r64 (reg rs) (reg rt)) (%3 xor.r/m64.r64 (reg rs) %2) (%4 and.r/m64.r64 %1 %3) (%5 shr.r/m64.imm8 %4 63) (%6 and.r/m32.imm8 %5 1) (%7 (cc cmp.r/m8.imm8 sete.r/m8) %6 1)
+dsub [1008] when (/= rd 0)
+  (trap): (%1 (ofout1 cmp.r/m64.r64) (reg rs) (reg rt))
   (gpr rd): (%1 sub.r/m64.r64 (reg rs) (reg rt))
 dsubu [252] when (/= rd 0)
   (gpr rd): (%1 sub.r/m64.r64 (reg rs) (reg rt))
@@ -551,8 +551,8 @@ bgezall [756]
   (slot nnpc 32): (%1 (cc cmp.r/m64.imm8 setge.r/m8) (reg rs) 0)
 bc1fl [1008]
   (slot nnpc 32): (%1 (cc bt.r/m32.imm8 setae.r/m8) (slot fcr31) 23)
-bc1tl [1008]
-  (slot nnpc 32): (%1 (cc bt.r/m32.imm8 setb.r/m8) (slot fcr31) 23)
+bc1tl [756]
+  (slot nnpc 32): (%1 shr.r/m32.imm8 (slot fcr31) 23) (%2 and.r/m32.imm8 %1 1)
 not covered:
 beq: proved
 bne: proved
@@ -588,12 +588,24 @@ lhu (16 bits)
 lw (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (gpr rt): (%1 movsxd.r64.r/m32 (reg 1024))
+lwl (32 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 3) (%4 sub.r/m32.r32 %1 %3)
+  (gpr rt): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 3) (%3 sal.r/m32.imm8 %2 3) (%4 sub.r/m32.r32 24 %3) (%5 shlx.r64a.r/m64.r64b (reg 1024) %4) (%6 sarx.r64a.r/m64.r64b 16777215 %3) (%7 and.r/m64.r64 (reg rt) %6) (%8 or.r/m32.r32 %5 %7) (%9 movsxd.r64.r/m32 %8)
+lwr (32 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 3) (%4 sub.r/m32.r32 %1 %3)
+  (gpr rt): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 3) (%3 mov.r/m32.r32 (reg 1024)) (%4 sal.r/m32.imm8 %2 3) (%5 shrx.r64a.r/m64.r64b %3 %4) (%6 sub.r/m32.r32 24 %4) (%7 shlx.r32a.r/m32.r32b 4294967040 %6) (%8 and.r/m64.r64 (reg rt) %7) (%9 or.r/m32.r32 %5 %8) (%10 movsxd.r64.r/m32 %9) (%11 and.r/m64.r64 (reg rt) 18446744069414584320) (%12 or.r/m64.r64 %11 %9) (%13 (cc cmp.r/m8.imm8 cmove.r64.r/m64) %2 0 %10 %12)
 ld (64 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (gpr rt):
 lwu (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (gpr rt): (%1 mov.r/m32.r32 (reg 1024))
+ldl (64 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 7) (%4 sub.r/m32.r32 %1 %3)
+  (gpr rt): (%1 sub.r/m64.r64 (wrap 64 (- 7 imm)) (reg rs)) (%2 and.r/m32.imm8 %1 7) (%3 imul.r64.r/m64 8 %2) (%4 shlx.r64a.r/m64.r64b (reg 1024) %3) (%5 shlx.r64a.r/m64.r64b 1 %3) (%6 dec.r/m64 %5) (%7 and.r/m64.r64 (reg rt) %6) (%8 or.r/m64.r64 %4 %7)
+ldr (64 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 7) (%4 sub.r/m32.r32 %1 %3)
+  (gpr rt): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 7) (%3 imul.r64.r/m64 8 %2) (%4 shrx.r64a.r/m64.r64b (reg 1024) %3) (%5 shrx.r64a.r/m64.r64b 18446744073709551615 %3) (%6 not.r/m64 %5) (%7 and.r/m64.r64 (reg rt) %6) (%8 or.r/m64.r64 %4 %7)
 lwc1 (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (rf fpr ft): (%1 mov.r/m32.r32 (reg 1024))
@@ -610,15 +622,23 @@ lhu address: proved
 lhu value: proved
 lw address: proved
 lw value: proved
+lwl address: proved
+lwl value: proved
+lwr address: proved
+lwr value: proved
 ld address: proved
 ld value: proved
 lwu address: proved
 lwu value: proved
+ldl address: proved
+ldl value: proved
+ldr address: proved
+ldr value: proved
 lwc1 address: proved
 lwc1 value: proved
 lq address: proved
 lq value: proved
-r5900 -> x86-64, loads: 18 coverings, 18 proved, 0 refuted, 0 unknown, 0 unsupported
+r5900 -> x86-64, loads: 26 coverings, 26 proved, 0 refuted, 0 unknown, 0 unsupported
 sb (8 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (keep 1): (%1 mov.r/m32.r32 (reg rt))
@@ -628,9 +648,21 @@ sh (16 bits)
 sw (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (keep 1): (%1 mov.r/m32.r32 (reg rt))
+swl (32 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 3) (%4 sub.r/m32.r32 %1 %3)
+  (keep 1): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 3) (%3 sal.r/m32.imm8 %2 3) (%4 shlx.r64a.r/m64.r64b 4294967040 %3) (%5 and.r/m32.r32 (reg 1024) %4) (%6 mov.r/m32.r32 %5) (%7 sub.r/m32.r32 24 %3) (%8 shrx.r32a.r/m32.r32b (reg rt) %7) (%9 or.r/m32.r32 %6 %8) (%10 mov.r/m32.r32 %9)
+swr (32 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 3) (%4 sub.r/m32.r32 %1 %3)
+  (keep 1): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 3) (%3 sal.r/m32.imm8 %2 3) (%4 sub.r/m32.r32 24 %3) (%5 sarx.r64a.r/m64.r64b 16777215 %4) (%6 and.r/m32.r32 (reg 1024) %5) (%7 shlx.r64a.r/m64.r64b (reg rt) %3) (%8 or.r/m32.r32 %6 %7)
 sd (64 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (keep 1):
+sdl (64 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 7) (%4 sub.r/m32.r32 %1 %3)
+  (keep 1): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 7) (%3 sal.r/m32.imm8 %2 3) (%4 sub.r/m32.r32 56 %3) (%5 shrx.r64a.r/m64.r64b (reg rt) %4) (%6 imul.r64.r/m64 8 %2) (%7 shlx.r64a.r/m64.r64b 18446744073709551360 %6) (%8 and.r/m64.r64 (reg 1024) %7) (%9 or.r/m64.r64 %5 %8)
+sdr (64 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 7) (%4 sub.r/m32.r32 %1 %3)
+  (keep 1): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 7) (%3 imul.r64.r/m64 8 %2) (%4 shlx.r64a.r/m64.r64b (reg rt) %3) (%5 shlx.r64a.r/m64.r64b 1 %3) (%6 dec.r/m64 %5) (%7 and.r/m64.r64 (reg 1024) %6) (%8 or.r/m64.r64 %4 %7)
 swc1 (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (keep 1):
@@ -643,20 +675,26 @@ sh address: proved
 sh register: proved
 sw address: proved
 sw register: proved
+swl address: proved
+swl register: proved
+swr address: proved
+swr register: proved
 sd address: proved
 sd register: proved
+sdl address: proved
+sdl register: proved
+sdr address: proved
+sdr register: proved
 swc1 address: proved
 swc1 register: proved
 sq address: proved
 sq register: proved
-r5900 -> x86-64, stores: 12 coverings, 12 proved, 0 refuted, 0 unknown, 0 unsupported
-r5900 -> x86-64: 279 of 418 instructions with a proved plan (415 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 133 refused; 14 proved given a case that is sampled, not proved: sign-bit spelling (10), finite results by the operands' facts (6), a product by a power of two (4)
+r5900 -> x86-64, stores: 20 coverings, 20 proved, 0 refuted, 0 unknown, 0 unsupported
+r5900 -> x86-64: 280 of 418 instructions with a proved plan (416 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 132 refused; 6 proved given a case that is sampled, not proved: finite results by the operands' facts (6)
   72 no case: a write it cannot take: (:EFFECT ISA.MIPS::VU0-SET-MAC): vadd vaddi vaddq vaddx vaddy vaddz vaddw vadda vaddai vaddaq vaddax vadday vaddaz vaddaw vsub vsubi vsubq vsubx vsuby vsubz vsubw vsuba vsubai vsubaq vsubax vsubay vsubaz vsubaw vmul vmuli vmulq vmulx vmuly vmulz vmulw vmula vmulai vmulaq vmulax vmulay vmulaz vmulaw vmadd vmaddi vmaddq vmaddx vmaddy vmaddz vmaddw vmadda vmaddai vmaddaq vmaddax vmadday vmaddaz vmaddaw vmsub vmsubi vmsubq vmsubx vmsuby vmsubz vmsubw vmsuba vmsubai vmsubaq vmsubax vmsubay vmsubaz vmsubaw vopmula.xyz vopmsub.xyz
+  6 warning: proved given finite results by the operands' facts: add.s sub.s sqrt.s rsqrt.s adda.s suba.s
   4 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): viswr.x viswr.y viswr.z viswr.w
-  4 warning: proved given a product by a power of two: vftoi0 vftoi4 vftoi12 vftoi15
-  4 warning: proved given sign-bit spelling: c.eq.s c.lt.s c.le.s vclipw.xyz
   4 past the effort budget of 40000000 search steps: madd.s msub.s madda.s msuba.s
-  4 warning: proved given finite results by the operands' facts; sign-bit spelling: add.s sqrt.s rsqrt.s adda.s
   4 trivial: no covering of one of its cases: a write to (:RF ISA.MIPS::GPRQ ISA.MIPS::RD): qfsrv pmfhl.lw pmfhl.slw pmfhl.lh
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-CPCOND0): bc0f bc0t bc0fl bc0tl
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc1
@@ -669,14 +707,12 @@ r5900 -> x86-64: 279 of 418 instructions with a proved plan (415 variants), 3 of
   2 trivial: no covering of one of its cases: a write to (:RF ISA.MIPS::GPRQ ISA.MIPS::RT): qmfc2 qmfc2.i
   2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:VU0-WINDOW-WRITE): vsqi vsqd
   2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): vlqi vlqd
-  2 warning: proved given sign-bit spelling; finite results by the operands' facts: sub.s suba.s
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS::R5900-COUNTERS-SYNC): mfps mfpc
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE128): sq sqc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ128): lq lqc2
   2 no case: a next pc other than the step's: bc1f bc1t
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ64): ldl ldr
   2 no case: a write it cannot take: (:EFFECT RAISE): syscall break
-  1 not proved: unknown (the counterexample is the model's: both sides give #xFFFE0001 when run at (((:RF): trunc.w.s
   1 no case: a value symexec cannot follow: :UNSUPPORTED: tlbp
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-TLB): tlbr
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-TLB CPU) (* 4 (WRAP 6 (:RF ISA.MIPS::COP0 1)))): tlbwr
