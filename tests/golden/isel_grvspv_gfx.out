@@ -46,3 +46,6 @@ cs_suatom_2d_pred: 201 words, hash D8D83A71
 refuse_suatom_float_fmt: refused why 3 (ok)
 refuse_suatom_bad_aop: refused why 3 (ok)
 fs_suld_2d_rgba32ui: 138 words, hash 49F069B3
+cs_vote_ballot: 324 words, hash EE017AE3
+refuse_vote_ballot_disallowed: refused why 2 (ok)
+fs_vote_ballot: 282 words, hash 25AB551F
