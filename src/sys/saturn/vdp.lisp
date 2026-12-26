@@ -94,8 +94,8 @@
   :doc "VDP1's drawing commands, one by CMDCTRL's low four bits")
 
 (definsn vdp1-table normal-sprite "------------0000"
-  (:doc "0h: a normal sprite, drawn by VDP1's rules")
-  (vdp1-sprite (vdp1-now) a))
+  (:doc "0h: a normal sprite, drawn by VDP1's rules (DIR/SPD/User Clip aware)")
+  (vdp1-normal-sprite (vdp1-now) a))
 (definsn vdp1-table scaled-sprite "------------0001"
   (:doc "1h: a scaled sprite with ZP[3:0] zoom point")
   (vdp1-scaled-sprite (vdp1-now) a))
@@ -103,8 +103,8 @@
   (:doc "2h, 3h: a distorted textured quad")
   (vdp1-distorted-sprite (vdp1-now) a))
 (definsn vdp1-table polygon "------------0100"
-  (:doc "4h: a filled polygon, drawn by VDP1's rules")
-  (vdp1-polygon (vdp1-now) a))
+  (:doc "4h: a filled polygon, drawn by VDP1's rules (quad & User Clip aware)")
+  (vdp1-quad-polygon (vdp1-now) a))
 (definsn vdp1-table polyline "------------0101"
   (:doc "5h: a 4-edge polyline")
   (vdp1-polyline (vdp1-now) a))
@@ -196,7 +196,7 @@
         t
         (let ((row (logand (- p (ash (logand (aref *vdp2-regs* #x1E) 7) 7)) 511)))
           (declare (type u32 row))
-          (or (= p (ash (logior (ash (logand (aref *vdp2-regs* #x56) 7) 16) (aref *vdp2-regs* #x57)) -9))
+          (or (= p (ash (logior (ash (logand (aref *vdp2-regs* #x56) 3) 16) (aref *vdp2-regs* #x57)) -9))
               (<= row (if (logbitp 5 chctla) *screen-h* (ash (+ *screen-h* 1) -1))))))))
 
 (defun vdp2-render-frame ()

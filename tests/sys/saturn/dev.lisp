@@ -356,7 +356,43 @@
   (chk "vdp1-line"      (sat-read16 (+ #x05C80000 (* 10 1024) (* 11 2))) #xFC00)
   (chk "vdp1-call-ret"  (sat-read16 (+ #x05C80000 (* 12 1024) (* 10 2))) #x83FF)
 
-  ;; 8. VDP2 16.77M XBGR8888 bitmap + LSTA0/VCSTA0 + Window 0/LWTA0 + 4bpp NBG1 cell + CRMD 24-bit CRAM
+  ;; 7b. Normal sprite (0h) DIR+CLIP, 1-row degenerate quad (no double-plot), and Scaled Sprite (1h) ZP=Left width
+  (vdp-reset)
+  (sat-write16 #x25D00006 #x0000)
+  ;; 8x2 CM=1 texture at byte 100h: row 0 = nib 1 (red), row 1 = nib 2 (green)
+  (sat-write16 #x05C00100 #x1000) (sat-write16 #x05C00102 #x0000)
+  (sat-write16 #x05C00104 #x2222) (sat-write16 #x05C00106 #x2222)
+  ;; Cmd 0: System Clip (0,0)-(319,223); Cmd 1: User Clip (4,4)-(20,20)
+  (sat-write16 #x05C00000 #x0009) (sat-write16 #x05C00014 319) (sat-write16 #x05C00016 223)
+  (sat-write16 #x05C00020 #x0008) (sat-write16 #x05C0002C 4) (sat-write16 #x05C0002E 4)
+  (sat-write16 #x05C00034 20) (sat-write16 #x05C00036 20)
+  ;; Cmd 2: Normal sprite (0h) with DIR=H-flip (#x10) and CLIP=1 (#x408) at (2,8) -> x=2 clipped, x=9 gets u=0 red
+  (sat-write16 #x05C00040 #x0010) (sat-write16 #x05C00044 #x0408)
+  (sat-write16 #x05C00046 #x0040) (sat-write16 #x05C00048 #x0020) (sat-write16 #x05C0004A #x0101)
+  (sat-write16 #x05C0004C 2) (sat-write16 #x05C0004E 8)
+  ;; Cmd 3: 1-row degenerate distorted sprite (2h) of 8x2 tex at y=14 -> must plot row 0 (red), not row 1 (green)
+  (sat-write16 #x05C00060 #x0002) (sat-write16 #x05C00064 #x0008)
+  (sat-write16 #x05C00066 #x0040) (sat-write16 #x05C00068 #x0020) (sat-write16 #x05C0006A #x0102)
+  (sat-write16 #x05C0006C 10) (sat-write16 #x05C0006E 14)
+  (sat-write16 #x05C00070 17) (sat-write16 #x05C00072 14)
+  (sat-write16 #x05C00074 17) (sat-write16 #x05C00076 14)
+  (sat-write16 #x05C00078 10) (sat-write16 #x05C0007A 14)
+  ;; Cmd 4: Scaled sprite (1h) ZP=Left/Top (#x0501), CMDXB=4, CMDYB=1 at (10,16), solid red 16bpp tex at 120h
+  (dotimes (i 8) (sat-write16 (+ #x05C00120 (* i 2)) #x801F))
+  (sat-write16 #x05C00080 #x0501) (sat-write16 #x05C00084 #x0028)
+  (sat-write16 #x05C00088 #x0024) (sat-write16 #x05C0008A #x0101)
+  (sat-write16 #x05C0008C 10) (sat-write16 #x05C0008E 16)
+  (sat-write16 #x05C00090 4)  (sat-write16 #x05C00092 1)
+  ;; Cmd 5: End
+  (sat-write16 #x05C000A0 #x8000)
+  (sat-write16 #x25D00004 1)
+  (chk "vdp1-norm-uclip"  (sat-read16 (+ #x05C80000 (* 8 1024) (* 2 2))) 0)
+  (chk "vdp1-norm-hflip"  (sat-read16 (+ #x05C80000 (* 8 1024) (* 9 2))) #x801F)
+  (chk "vdp1-1row-nodeg"  (sat-read16 (+ #x05C80000 (* 14 1024) (* 10 2))) #x801F)
+  (chk "vdp1-scale-last"  (sat-read16 (+ #x05C80000 (* 16 1024) (* 13 2))) #x801F)
+  (chk "vdp1-scale-after" (sat-read16 (+ #x05C80000 (* 16 1024) (* 14 2))) 0)
+
+  ;; 8. VDP2 16.77M XBGR8888 bitmap + 4bpp NBG1 cell + CRMD 24-bit CRAM + Window 0
   (vdp-reset)
   (guest-zero +vdp1-fb+ #x40000)
   (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224
@@ -387,6 +423,52 @@
   (sat-write16 #x25F80020 #x0001)
   (vdp2-render-frame)
   (chk "vdp2-nbg0-16m"  (screen-pixel 0 0) #xFF0000)
+
+  ;; 8b. VDP2 BMPNA/CRAOFA on nbg0-256 + nbg0-cell LSTA0/VCSTA0 + LWTA0 line window
+  (vdp-reset)
+  (guest-zero +vdp2-vram+ #x8000)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224
+  (sat-write16 #x25F8000E #x1000)       ; RAMCTL: CRMD=1 (2048x15-bit CRAM)
+  (sat-write16 #x25F80020 #x0001)       ; BGON: NBG0
+  (sat-write16 #x25F80028 #x0012)       ; CHCTLA: NBG0 256-col bitmap (N0CHCN=1, N0BMEN=1)
+  (sat-write16 #x25F8002C #x0001)       ; BMPNA: N0BMP = 1 (+256)
+  (sat-write16 #x25F800E4 #x0002)       ; CRAOFA: N0CAOS = 2 (+512 -> logior = 768)
+  (sat-write16 #x25F800F8 #x0004)       ; PRINA: NBG0 prio 4
+  (sat-write16 #x05E00000 #x0100)       ; pixel (0,0) = index 1
+  (sat-write16 (+ #x05F00000 (* (+ 768 1) 2)) #xFC00) ; CRAM[769] = pure blue
+  (vdp2-render-frame)
+  (chk "vdp2-bmpna-craofa" (screen-pixel 0 0) #x0000FF)
+  ;; Clear VRAM word 0 (back screen colour) before switching NBG0 to 4bpp 8x8 cell + LSTA0/VCSTA0 + LWTA0
+  (sat-write16 #x05E00000 0)
+  (sat-write16 #x25F80028 #x0000)       ; CHCTLA: NBG0 4bpp 8x8 cell
+  (sat-write16 #x25F80030 #x8000)       ; PNCN0: 1-word pattern name
+  (sat-write16 #x25F80040 #x0101)       ; MPABN0: page 1 (word 1000h = byte 2000h)
+  (sat-write16 #x25F800E4 #x0000)       ; CRAOFA = 0
+  ;; Tile 16 at word 100h (byte 200h): row 0 = nib 1 (red), row 1 = nib 2 (green)
+  (sat-write16 #x05E00200 #x1111) (sat-write16 #x05E00202 #x1111)
+  (sat-write16 #x05E00204 #x2222) (sat-write16 #x05E00206 #x2222)
+  ;; Page 1 tile (1,0) and (2,0) = tile 16
+  (sat-write16 #x05E02002 #x0010) (sat-write16 #x05E02004 #x0010)
+  (sat-write16 (+ #x05F00000 2) #x801F) ; CRAM[1] = red
+  (sat-write16 (+ #x05F00000 4) #x83E0) ; CRAM[2] = green
+  ;; SCRCTL: N0VCSC(1) + N0LSCX(2) + N0LSCY(4) = 7; LSTA0 = word 1800h (byte 3000h), VCSTA0 = word 1900h (byte 3200h)
+  (sat-write16 #x25F8009A #x0007)
+  (sat-write16 #x25F8009C #x0000) (sat-write16 #x25F8009E #x1900)
+  (sat-write16 #x25F800A0 #x0000) (sat-write16 #x25F800A2 #x1800)
+  ;; LSTA0 line 0: scx = 8 (shifts x=0..7 -> tile 1, x=8..15 -> tile 2), scy = 0.8000h (0.5)
+  (sat-write32 #x05E03000 #x00080000)
+  (sat-write32 #x05E03004 #x00008000)
+  ;; VCSTA0 col 0 (x=0..7): +0.0000h -> y=0 (red); col 1 (x=8..15): +0.8000h -> frac carry -> y=1 (green)
+  (sat-write32 #x05E03200 #x00000000)
+  (sat-write32 #x05E03204 #x00008000)
+  ;; LWTA0 enabled at word 1A00h (byte 3400h): line 0 allows wx in [0..18] (x in [0..9]), clips x=10+
+  (sat-write16 #x25F800D8 #x8000) (sat-write16 #x25F800DA #x1A00)
+  (sat-write16 #x05E03400 0) (sat-write16 #x05E03402 18)
+  (sat-write16 #x25F800D0 #x0003)       ; WCTLA: N0W0E=1, N0W0A=1 (inside)
+  (vdp2-render-frame)
+  (chk "vdp2-cell-lsta0"  (screen-pixel 0 0) #xFF0000) ; x=0 -> tile 1 row 0 = red
+  (chk "vdp2-cell-vcsta0" (screen-pixel 8 0) #x00FF00) ; x=8 -> tile 2 row 1 (carry!) = green
+  (chk "vdp2-lwta0-clip"  (screen-pixel 10 0) #x000000) ; x=10 (wx=20 > 18) clipped out by LWTA0
 
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 
