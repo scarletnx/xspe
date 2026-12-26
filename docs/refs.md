@@ -7079,7 +7079,8 @@ documents, read for facts.
 - **[BEETLE-VB]** Mednafen's core of the machine as libretro carries it, *beetle-vb-libretro*,
   https://github.com/libretro/beetle-vb-libretro, commit `3d8052cfee21bf3987545edc684c37f150155d4f`, GPL-2.0-or-later. Read for
   behaviour only: the VSU's noise (`mednafen/vb/vsu.c`: when the shift register is loaded, its clock, its eight taps)
-  (src/sys/vb/vsu.lisp).
+  (`src/sys/vb/vsu.lisp`), and VIP world/object drawing (`mednafen/vb/vip_draw.inc`: normal, line-shift, affine and
+  object windows, parallax, over-plane, palettes, and frame buffer packing) (`src/isa/vbvip`, `src/sys/vb/vip.lisp`).
 - **[MAME-V810]** MAME (`mame0274`, `cpmfile.json`, BSD-3-Clause):
   `src/devices/cpu/v810/v810dasm.cpp` and `src/devices/cpu/v810/v810.cpp`.
   `tools/isagen/v810.lisp` generates `src/isa/v810/gen/opcodes.lisp` (91
