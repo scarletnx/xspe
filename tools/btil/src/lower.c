@@ -7926,22 +7926,38 @@ typedef struct tb_ctx {
 	struct tb_ctx *up;
 } tb_ctx;
 
+typedef struct delta_scc_node {
+	L fsym;
+	int wk;
+	int dfn;
+	int low;
+	int val;
+	int on_stack;
+	int in_scc;
+	int self_loop;
+} delta_scc_node;
+
 typedef struct never_ctx {
 	L lock;
 	L take;
 	L release;
+	L upgrade;
 	L nevers[64];
 	int nnevers;
 	uint64_t all_mask;
 	L host_does;
 	L allows;
 	L weakened_fn;
-	L dstack_fn[512];
-	int dstack_weak[512];
-	int dstack_val[512];
-	int dstack_hit[512];
-	int dstack_min[512];
-	int dstack_n;
+	unsigned char *reach_can;
+	delta_scc_node *scc_nodes;
+	int scc_n;
+	int scc_cap;
+	int *scc_stack;
+	int scc_sp;
+	int scc_stack_cap;
+	int scc_dfn;
+	int scc_cur;
+	int scc_eval;
 } never_ctx;
 
 static L never_eff = ABSENT;
@@ -7949,6 +7965,9 @@ static L never_eff_weak = ABSENT;
 static L never_seen0 = ABSENT;
 static L never_seen_w0 = ABSENT;
 static L never_seen1 = ABSENT;
+static L never_reach_id = ABSENT;
+static L never_scc0 = ABSENT;
+static L never_scc1 = ABSENT;
 
 static L unwrap_funcall_target(L fnform)
 {
@@ -8359,10 +8378,294 @@ again:
 	return lock_delta_step(d, lock_delta_fn(ctx, op, in_weak, call_depth + 1));
 }
 
+typedef struct lock_reach {
+	L *syms;
+	int *rev_head;
+	int *rev_to;
+	int *rev_next;
+	unsigned char *can_reach;
+	int nfn, cap_fn;
+	int nedge, cap_edge;
+} lock_reach;
+
+static int lock_reach_intern(never_ctx *ctx, lock_reach *rc, L fsym)
+{
+	int found, id;
+	L v;
+	if (!SYMBOLP(fsym) || !(SYM_FLAGS(fsym) & SF_FBOUND) || KIND(SYM_FN(fsym)) != K_FN)
+		return -1;
+	v = hash_get(never_reach_id, fsym, &found);
+	if (found)
+		return (int)iv_to_i64(INT_IV(v));
+	if (rc->nfn >= rc->cap_fn) {
+		int nc = rc->cap_fn ? rc->cap_fn * 2 : 256;
+		rc->syms = (L *)realloc(rc->syms, (size_t)nc * sizeof(L));
+		rc->rev_head = (int *)realloc(rc->rev_head, (size_t)nc * sizeof(int));
+		rc->can_reach = (unsigned char *)realloc(rc->can_reach, (size_t)nc);
+		if (!rc->syms || !rc->rev_head || !rc->can_reach)
+			ctil_error(fsym, "out of memory in lock %s :never reachability scan", SYM_NAME(ctx->lock));
+		rc->cap_fn = nc;
+	}
+	id = rc->nfn++;
+	rc->syms[id] = fsym;
+	rc->rev_head[id] = -1;
+	rc->can_reach[id] = 0;
+	hash_put(never_reach_id, fsym, mk_int64(id));
+	return id;
+}
+
+static void lock_reach_add_rev(never_ctx *ctx, lock_reach *rc, int callee, int caller)
+{
+	int e;
+	if (callee < 0 || caller < 0 || callee == caller)
+		return;
+	if (rc->nedge >= rc->cap_edge) {
+		int nc = rc->cap_edge ? rc->cap_edge * 2 : 512;
+		rc->rev_to = (int *)realloc(rc->rev_to, (size_t)nc * sizeof(int));
+		rc->rev_next = (int *)realloc(rc->rev_next, (size_t)nc * sizeof(int));
+		if (!rc->rev_to || !rc->rev_next)
+			ctil_error(ABSENT, "out of memory in lock %s :never reachability scan", SYM_NAME(ctx->lock));
+		rc->cap_edge = nc;
+	}
+	e = rc->nedge++;
+	rc->rev_to[e] = caller;
+	rc->rev_next[e] = rc->rev_head[callee];
+	rc->rev_head[callee] = e;
+}
+
+static void lock_reach_scan_form(never_ctx *ctx, lock_reach *rc, int caller, L form, L fenv, int depth);
+
+static void lock_reach_scan_list(never_ctx *ctx, lock_reach *rc, int caller, L forms, L fenv, int depth)
+{
+	for (; CONSP(forms); forms = CDR(forms))
+		lock_reach_scan_form(ctx, rc, caller, CAR(forms), fenv, depth);
+}
+
+static void lock_reach_scan_params(never_ctx *ctx, lock_reach *rc, int caller, L params, L fenv, int depth)
+{
+	int opt = 0;
+	L p;
+	for (p = params; CONSP(p); p = CDR(p)) {
+		L x = CAR(p);
+		if (x == S_OPTIONAL || x == S_KEY || x == S_AUX) {
+			opt = 1;
+			continue;
+		}
+		if (x == S_REST || x == S_BODY || x == S_ALLOW_OTHER_KEYS)
+			continue;
+		if (opt && CONSP(x) && CONSP(CDR(x)))
+			lock_reach_scan_form(ctx, rc, caller, CAR(CDR(x)), fenv, depth + 1);
+	}
+}
+
+static void lock_reach_scan_form(never_ctx *ctx, lock_reach *rc, int caller, L form, L fenv, int depth)
+{
+	L op, a, m;
+	nview nv;
+	int msteps = 0;
+again:
+	if (depth > 4000)
+		ctil_error(form, "lock %s :never reachability scan is too deep", SYM_NAME(ctx->lock));
+	if (!CONSP(form))
+		return;
+	op = CAR(form);
+	a = CDR(form);
+	if (!SYMBOLP(op)) {
+		lock_reach_scan_list(ctx, rc, caller, form, fenv, depth + 1);
+		return;
+	}
+	nv = SYM_NV(op);
+	if (op == S_QUOTE || op == S_FUNCTION || op == S_DECLARE || NV_EQ(nv, NV(pct_SLOT_OFFSET)) ||
+	    NV_EQ(nv, NV(pct_ENTRY_ADDRESS)) || NV_EQ(nv, NV(LOAD_TIME_VALUE)))
+		return;
+	if (core_sym(op, NV(WITHOUT_LOCK)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
+		lock_reach_scan_list(ctx, rc, caller, CDR(a), fenv, depth + 1);
+		return;
+	}
+	if (core_sym(op, NV(STRONGLY)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
+		if (NV_EQ(SYM_NV(CAR(CAR(a))), SYM_NV(ctx->lock)))
+			rc->can_reach[caller] = 1;
+		lock_reach_scan_list(ctx, rc, caller, CDR(a), fenv, depth + 1);
+		return;
+	}
+	if (core_sym(op, NV(WEAK_SECTION)) && CONSP(a) && CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a)))) {
+		lock_reach_scan_form(ctx, rc, caller, car(CDR(a)), fenv, depth + 1);
+		lock_reach_scan_form(ctx, rc, caller, car(cdr(CDR(a))), fenv, depth + 1);
+		return;
+	}
+	if (SYM_FLAGS(op) & SF_SPECOP) {
+		if (NV_EQ(nv, NV(GO)))
+			return;
+		if (NV_EQ(nv, NV(IF))) {
+			int ifsteps = 0;
+			for (;;) {
+				L test = car(a), th = car(cdr(a)), el = car(cdr(cdr(a))), tm;
+				lock_reach_scan_form(ctx, rc, caller, test, fenv, depth + 1);
+				tm = mexpand(test, fenv);
+				if (tm == T) {
+					lock_reach_scan_form(ctx, rc, caller, th, fenv, depth + 1);
+					return;
+				}
+				if (tm != NIL)
+					lock_reach_scan_form(ctx, rc, caller, th, fenv, depth + 1);
+				while (CONSP(el) && SYMBOLP(CAR(el)) && !(SYM_FLAGS(CAR(el)) & SF_SPECOP) &&
+				       !fenv_local_fn(fenv, CAR(el)) && !core_sym(CAR(el), NV(WITHOUT_LOCK)) &&
+				       !core_sym(CAR(el), NV(STRONGLY)) && !core_sym(CAR(el), NV(WEAK_SECTION))) {
+					L em = mexpand1(el, fenv);
+					if (em == el)
+						break;
+					el = em;
+					if (++ifsteps > 20000)
+						ctil_error(el, "lock %s :never reachability IF chain too long", SYM_NAME(ctx->lock));
+				}
+				if (CONSP(el) && SYMBOLP(CAR(el)) && (SYM_FLAGS(CAR(el)) & SF_SPECOP) &&
+				    NV_EQ(SYM_NV(CAR(el)), NV(IF))) {
+					a = CDR(el);
+					continue;
+				}
+				lock_reach_scan_form(ctx, rc, caller, el, fenv, depth + 1);
+				return;
+			}
+		}
+		if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
+			L b;
+			for (b = car(a); CONSP(b); b = CDR(b))
+				if (CONSP(CAR(b)))
+					lock_reach_scan_form(ctx, rc, caller, car(CDR(CAR(b))), fenv, depth + 1);
+			lock_reach_scan_list(ctx, rc, caller, cdr(a), fenv, depth + 1);
+			return;
+		}
+		if (NV_EQ(nv, NV(SETQ))) {
+			for (; CONSP(a); a = cdr(CDR(a)))
+				lock_reach_scan_form(ctx, rc, caller, car(CDR(a)), fenv, depth + 1);
+			return;
+		}
+		if (NV_EQ(nv, NV(MACROLET))) {
+			lock_reach_scan_list(ctx, rc, caller, cdr(a), fenv_add_macrolet(car(a), fenv), depth + 1);
+			return;
+		}
+		if (NV_EQ(nv, NV(FLET)) || NV_EQ(nv, NV(LABELS))) {
+			int labels = NV_EQ(nv, NV(LABELS));
+			L p, inner = fenv;
+			for (p = car(a); CONSP(p); p = CDR(p))
+				if (CONSP(CAR(p)))
+					inner = cons(cons(fn_name_sym(CAR(CAR(p))), T), inner);
+			for (p = car(a); CONSP(p); p = CDR(p))
+				if (CONSP(CAR(p)) && CONSP(CDR(CAR(p)))) {
+					L lfenv = labels ? inner : fenv;
+					lock_reach_scan_params(ctx, rc, caller, CAR(CDR(CAR(p))), lfenv, depth + 1);
+					lock_reach_scan_list(ctx, rc, caller, parse_body(CDR(CDR(CAR(p))), NULL, NULL), lfenv, depth + 1);
+				}
+			lock_reach_scan_list(ctx, rc, caller, cdr(a), inner, depth + 1);
+			return;
+		}
+		if (NV_EQ(nv, NV(BLOCK)) || NV_EQ(nv, NV(RETURN_FROM)) || NV_EQ(nv, NV(THE)) ||
+		    NV_EQ(nv, NV(EVAL_WHEN)) || NV_EQ(nv, NV(MULTIPLE_VALUE_BIND))) {
+			lock_reach_scan_list(ctx, rc, caller, cdr(a), fenv, depth + 1);
+			return;
+		}
+		if (NV_EQ(nv, NV(TAGBODY))) {
+			L p;
+			for (p = a; CONSP(p); p = CDR(p))
+				if (CONSP(CAR(p)))
+					lock_reach_scan_form(ctx, rc, caller, CAR(p), fenv, depth + 1);
+			return;
+		}
+		lock_reach_scan_list(ctx, rc, caller, a, fenv, depth + 1);
+		return;
+	}
+	if (!fenv_local_fn(fenv, op)) {
+		m = mexpand1(form, fenv);
+		if (m != form) {
+			if (++msteps > 4000)
+				ctil_error(form, "lock %s :never reachability macro expansion too deep", SYM_NAME(ctx->lock));
+			form = m;
+			goto again;
+		}
+	}
+	if (NV_EQ(nv, NV(FUNCALL)) && CONSP(a)) {
+		L tgt = unwrap_funcall_target(CAR(a));
+		if (tgt != ABSENT) {
+			op = tgt;
+			a = CDR(a);
+		}
+	}
+	lock_reach_scan_list(ctx, rc, caller, a, fenv, depth + 1);
+	if (fenv_local_fn(fenv, op))
+		return;
+	if ((ctx->take != NIL && op == ctx->take) || (ctx->release != NIL && op == ctx->release) ||
+	    (ctx->upgrade != NIL && op == ctx->upgrade)) {
+		rc->can_reach[caller] = 1;
+		return;
+	}
+	{
+		int cid = lock_reach_intern(ctx, rc, op);
+		if (cid >= 0)
+			lock_reach_add_rev(ctx, rc, cid, caller);
+	}
+}
+
+static unsigned char *lock_reach_build(never_ctx *ctx, L *esyms, int nent)
+{
+	lock_reach rc;
+	int k, qi, head = 0, tail = 0;
+	int *bfs = NULL;
+	memset(&rc, 0, sizeof rc);
+	for (k = 0; k < nent; k++)
+		lock_reach_intern(ctx, &rc, esyms[k]);
+	for (qi = 0; qi < rc.nfn; qi++) {
+		L fsym = rc.syms[qi], fn = SYM_FN(fsym), save_pkg = code_pkg;
+		code_pkg = FN_PKG(fn);
+		lock_reach_scan_params(ctx, &rc, qi, FN_PARAMS(fn), FN_FENV(fn), 0);
+		lock_reach_scan_list(ctx, &rc, qi, parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), 0);
+		code_pkg = save_pkg;
+	}
+	if (rc.nfn > 0) {
+		bfs = (int *)malloc((size_t)rc.nfn * sizeof(int));
+		if (!bfs)
+			ctil_error(ABSENT, "out of memory in lock %s :never reachability BFS", SYM_NAME(ctx->lock));
+		for (k = 0; k < rc.nfn; k++)
+			if (rc.can_reach[k])
+				bfs[tail++] = k;
+		while (head < tail) {
+			int u = bfs[head++], e;
+			for (e = rc.rev_head[u]; e >= 0; e = rc.rev_next[e]) {
+				int p = rc.rev_to[e];
+				if (!rc.can_reach[p]) {
+					rc.can_reach[p] = 1;
+					bfs[tail++] = p;
+				}
+			}
+		}
+		free(bfs);
+	}
+	free(rc.syms);
+	free(rc.rev_head);
+	free(rc.rev_to);
+	free(rc.rev_next);
+	return rc.can_reach;
+}
+
+static int lock_delta_eval_one(never_ctx *ctx, L fsym, int wk, int call_depth)
+{
+	L fn = SYM_FN(fsym), save_pkg = code_pkg;
+	int jumped = 0, may_acq = 0, nd;
+	code_pkg = FN_PKG(fn);
+	nd = lock_delta_params(ctx, FN_PARAMS(fn), FN_FENV(fn), NULL, 0, &jumped, &may_acq, NULL, NULL, wk, 0, call_depth);
+	nd = lock_delta_list(ctx, parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), NULL, nd, &jumped, &may_acq,
+			     NULL, NULL, wk, 0, call_depth);
+	code_pkg = save_pkg;
+	if (may_acq || nd > 0)
+		nd = 1;
+	else if (jumped && nd < 0)
+		nd = 0;
+	return nd;
+}
+
 static int lock_delta_fn(never_ctx *ctx, L fsym, int in_weak, int call_depth)
 {
-	L v, fn, save_pkg, eff_tab;
-	int found, i, idx, d, min_dep, iter;
+	L v, sv, eff_tab, scc_tab;
+	int found, sfound, sid, parent, d;
 	int wk = in_weak ? 1 : 0;
 	if (!SYMBOLP(fsym))
 		return 0;
@@ -8376,48 +8679,121 @@ static int lock_delta_fn(never_ctx *ctx, L fsym, int in_weak, int call_depth)
 	v = hash_get(eff_tab, fsym, &found);
 	if (found)
 		return (int)iv_to_i64(INT_IV(v));
-	for (i = ctx->dstack_n - 1; i >= 0; i--)
-		if (ctx->dstack_fn[i] == fsym && ctx->dstack_weak[i] == wk) {
-			ctx->dstack_hit[i] = 1;
-			if (ctx->dstack_n > 0 && i < ctx->dstack_min[ctx->dstack_n - 1])
-				ctx->dstack_min[ctx->dstack_n - 1] = i;
-			return ctx->dstack_val[i];
+	if (ctx->reach_can) {
+		int rfound;
+		L rid = hash_get(never_reach_id, fsym, &rfound);
+		if (rfound && !ctx->reach_can[(int)iv_to_i64(INT_IV(rid))]) {
+			hash_put(eff_tab, fsym, mk_int64(0));
+			return 0;
 		}
-	if (call_depth > 512 || ctx->dstack_n >= 512)
-		ctil_error(fsym, "lock %s :never delta call chain is too deep at %s", SYM_NAME(ctx->lock), SYM_NAME(fsym));
-	idx = ctx->dstack_n++;
-	ctx->dstack_fn[idx] = fsym;
-	ctx->dstack_weak[idx] = wk;
-	ctx->dstack_val[idx] = 0;
-	ctx->dstack_hit[idx] = 0;
-	ctx->dstack_min[idx] = idx;
-	fn = SYM_FN(fsym);
-	save_pkg = code_pkg;
-	code_pkg = FN_PKG(fn);
-	d = 0;
-	for (iter = 0; iter < 4; iter++) {
-		int jumped = 0, may_acq = 0, nd;
-		ctx->dstack_hit[idx] = 0;
-		ctx->dstack_min[idx] = idx;
-		nd = lock_delta_params(ctx, FN_PARAMS(fn), FN_FENV(fn), NULL, 0, &jumped, &may_acq, NULL, NULL, wk, 0, call_depth + 1);
-		nd = lock_delta_list(ctx, parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), NULL, nd, &jumped, &may_acq,
-				     NULL, NULL, wk, 0, call_depth + 1);
-		if (may_acq || nd > 0)
-			nd = 1;
-		else if (jumped && nd < 0)
-			nd = 0;
-		d = nd;
-		if (!ctx->dstack_hit[idx] || d == ctx->dstack_val[idx])
-			break;
-		ctx->dstack_val[idx] = d;
 	}
-	code_pkg = save_pkg;
-	min_dep = ctx->dstack_min[idx];
-	ctx->dstack_n--;
-	if (ctx->dstack_n > 0 && min_dep < ctx->dstack_min[ctx->dstack_n - 1])
-		ctx->dstack_min[ctx->dstack_n - 1] = min_dep;
-	if (min_dep >= idx)
-		hash_put(eff_tab, fsym, mk_int64(d));
+	scc_tab = wk ? never_scc1 : never_scc0;
+	sv = hash_get(scc_tab, fsym, &sfound);
+	if (sfound) {
+		delta_scc_node *sn;
+		sid = (int)iv_to_i64(INT_IV(sv));
+		sn = &ctx->scc_nodes[sid];
+		if (ctx->scc_eval && sn->in_scc)
+			return sn->val;
+		if (sn->on_stack) {
+			if (ctx->scc_cur >= 0) {
+				if (sid == ctx->scc_cur)
+					sn->self_loop = 1;
+				if (sn->dfn < ctx->scc_nodes[ctx->scc_cur].low)
+					ctx->scc_nodes[ctx->scc_cur].low = sn->dfn;
+			}
+			return sn->val;
+		}
+		return sn->val;
+	}
+	if (call_depth > 4096)
+		ctil_error(fsym, "lock %s :never delta call chain is too deep at %s", SYM_NAME(ctx->lock), SYM_NAME(fsym));
+	if (ctx->scc_n >= ctx->scc_cap) {
+		int nc = ctx->scc_cap ? ctx->scc_cap * 2 : 64;
+		ctx->scc_nodes = (delta_scc_node *)realloc(ctx->scc_nodes, (size_t)nc * sizeof(delta_scc_node));
+		if (!ctx->scc_nodes)
+			ctil_error(fsym, "out of memory in lock %s :never delta check", SYM_NAME(ctx->lock));
+		ctx->scc_cap = nc;
+	}
+	if (ctx->scc_sp >= ctx->scc_stack_cap) {
+		int nc = ctx->scc_stack_cap ? ctx->scc_stack_cap * 2 : 64;
+		ctx->scc_stack = (int *)realloc(ctx->scc_stack, (size_t)nc * sizeof(int));
+		if (!ctx->scc_stack)
+			ctil_error(fsym, "out of memory in lock %s :never delta check", SYM_NAME(ctx->lock));
+		ctx->scc_stack_cap = nc;
+	}
+	sid = ctx->scc_n++;
+	ctx->scc_nodes[sid].fsym = fsym;
+	ctx->scc_nodes[sid].wk = wk;
+	ctx->scc_nodes[sid].dfn = ++ctx->scc_dfn;
+	ctx->scc_nodes[sid].low = ctx->scc_nodes[sid].dfn;
+	ctx->scc_nodes[sid].val = 0;
+	ctx->scc_nodes[sid].on_stack = 1;
+	ctx->scc_nodes[sid].in_scc = 0;
+	ctx->scc_nodes[sid].self_loop = 0;
+	hash_put(scc_tab, fsym, mk_int64(sid));
+	ctx->scc_stack[ctx->scc_sp++] = sid;
+	parent = ctx->scc_cur;
+	ctx->scc_cur = sid;
+	d = lock_delta_eval_one(ctx, fsym, wk, call_depth + 1);
+	ctx->scc_cur = parent;
+	ctx->scc_nodes[sid].val = d;
+	if (parent >= 0 && ctx->scc_nodes[sid].low < ctx->scc_nodes[parent].low)
+		ctx->scc_nodes[parent].low = ctx->scc_nodes[sid].low;
+	if (ctx->scc_nodes[sid].low == ctx->scc_nodes[sid].dfn) {
+		int smem[64];
+		int *members = smem;
+		int m = 0, mi, cap = 64;
+		for (;;) {
+			int w = ctx->scc_stack[--ctx->scc_sp];
+			if (m >= cap) {
+				int nc = cap * 2;
+				int *nb = (int *)malloc((size_t)nc * sizeof(int));
+				if (!nb)
+					ctil_error(fsym, "out of memory in lock %s :never delta SCC", SYM_NAME(ctx->lock));
+				memcpy(nb, members, (size_t)m * sizeof(int));
+				if (members != smem)
+					free(members);
+				members = nb;
+				cap = nc;
+			}
+			members[m++] = w;
+			ctx->scc_nodes[w].on_stack = 0;
+			ctx->scc_nodes[w].in_scc = 1;
+			if (w == sid)
+				break;
+		}
+		if (m > 1 || ctx->scc_nodes[sid].self_loop) {
+			int prev_eval = ctx->scc_eval, iter, max_iter = m * 2 + 4;
+			if (max_iter > 64)
+				max_iter = 64;
+			ctx->scc_eval = 1;
+			for (iter = 0; iter < max_iter; iter++) {
+				int changed = 0;
+				for (mi = 0; mi < m; mi++) {
+					int mid = members[mi];
+					int nv = lock_delta_eval_one(ctx, ctx->scc_nodes[mid].fsym,
+								     ctx->scc_nodes[mid].wk, call_depth + 1);
+					if (nv != ctx->scc_nodes[mid].val) {
+						ctx->scc_nodes[mid].val = nv;
+						changed = 1;
+					}
+				}
+				if (!changed)
+					break;
+			}
+			ctx->scc_eval = prev_eval;
+		}
+		for (mi = 0; mi < m; mi++) {
+			int mid = members[mi];
+			L mtab = ctx->scc_nodes[mid].wk ? never_eff_weak : never_eff;
+			ctx->scc_nodes[mid].in_scc = 0;
+			hash_put(mtab, ctx->scc_nodes[mid].fsym, mk_int64(ctx->scc_nodes[mid].val));
+		}
+		d = ctx->scc_nodes[sid].val;
+		if (members != smem)
+			free(members);
+	}
 	return d;
 }
 
@@ -8810,9 +9186,12 @@ static void refuse_lock_nevers(L *esyms, int nent)
 		gc_root(&never_seen0);
 		gc_root(&never_seen_w0);
 		gc_root(&never_seen1);
+		gc_root(&never_reach_id);
+		gc_root(&never_scc0);
+		gc_root(&never_scc1);
 	}
 	for (l = locks; CONSP(l); l = CDR(l)) {
-		L entry = CAR(l), p, nevers = NIL, take = NIL, release = NIL;
+		L entry = CAR(l), p, nevers = NIL, take = NIL, release = NIL, upgrade = NIL;
 		never_ctx ctx;
 		int k;
 		if (!CONSP(entry) || !SYMBOLP(CAR(entry)))
@@ -8823,6 +9202,8 @@ static void refuse_lock_nevers(L *esyms, int nent)
 				take = val;
 			else if (kw_is(kw, NV(k_RELEASE)))
 				release = val;
+			else if (kw_is(kw, NV(k_UPGRADE)))
+				upgrade = val;
 			else if (kw_is(kw, NV(k_NEVER)))
 				nevers = val;
 		}
@@ -8832,9 +9213,11 @@ static void refuse_lock_nevers(L *esyms, int nent)
 		ctx.lock = CAR(entry);
 		ctx.take = take;
 		ctx.release = release;
+		ctx.upgrade = upgrade;
 		ctx.host_does = core_value("*CTIL-HOST-DOES*");
 		ctx.allows = core_value("*CTIL-LOCK-ALLOWS*");
 		ctx.weakened_fn = sym_in("CORE", "LOCK-WEAKENED-P");
+		ctx.scc_cur = -1;
 		for (p = nevers; CONSP(p); p = CDR(p)) {
 			if (!SYMBOLP(CAR(p)))
 				ctil_error(entry, "DEFLOCK %s: :never class is not a symbol", SYM_NAME(ctx.lock));
@@ -8851,15 +9234,25 @@ static void refuse_lock_nevers(L *esyms, int nent)
 		never_seen0 = mk_hash(0);
 		never_seen_w0 = mk_hash(0);
 		never_seen1 = mk_hash(0);
+		never_reach_id = mk_hash(0);
+		never_scc0 = mk_hash(0);
+		never_scc1 = mk_hash(0);
+		ctx.reach_can = lock_reach_build(&ctx, esyms, nent);
 		for (k = 0; k < nent; k++)
 			if ((SYM_FLAGS(esyms[k]) & SF_FBOUND) && KIND(SYM_FN(esyms[k])) == K_FN)
 				never_walk_fn(&ctx, esyms[k], NULL, 0, 0, ctx.all_mask, 0);
+		free(ctx.reach_can);
+		free(ctx.scc_nodes);
+		free(ctx.scc_stack);
 	}
 	never_eff = NIL;
 	never_eff_weak = NIL;
 	never_seen0 = NIL;
 	never_seen_w0 = NIL;
 	never_seen1 = NIL;
+	never_reach_id = NIL;
+	never_scc0 = NIL;
+	never_scc1 = NIL;
 }
 
 /* ---- independent loops: workers and lanes (docs/ctil.md, "Independent loops") ---------------------------
