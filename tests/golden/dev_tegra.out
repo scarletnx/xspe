@@ -90,6 +90,18 @@ ok emmc CMD6 PARTITION_CONFIG 2: BOOT1's block 0
 ok emmc CMD6 PARTITION_CONFIG 3 (RPMB): SWITCH_ERROR, still BOOT1
 ok emmc: BOOT1 is 8192 blocks: block 8192 out of range
 ok emmc CMD6 clear bits: the user area again
+ok emmc CMD6 (R1b): command complete, and transfer complete at the end of busy
+ok emmc CMD8: BUS_WIDTH and HS_TIMING as written
+ok emmc CMD6 set bits, then clear bits: BKOPS_EN
+ok emmc CMD6 HS400, 3 as a bus width, SEC_COUNT, boot from partition 3, command set 1: SWITCH_ERROR, once
+ok emmc: the EXT_CSD as before them
+ok emmc CMD6 command set 0: taken, its index and value not looked at
+ok emmc CMD21, the SD clock stopped: nothing yet
+ok emmc CMD21: nothing after the lines' reset
+ok emmc CMD21, the clock on: buffer read ready, execute tuning clear, the sampling clock selected
+ok emmc CMD13, the SD clock stopped: a command timeout
+ok emmc CMD13: not sent later
+ok emmc power cycle: the boot bits of PARTITION_CONFIG stay; the partition, the timing and the width do not
 ok smmu: PTB_DATA reads back ASID 5's
 ok smmu: ASID 6's is its own
 ok smmu: off, an address is physical

@@ -43,11 +43,16 @@
 ;;;; the host gives; CMD9 an MMC CSD (CSD_STRUCTURE 3, SPEC_VERS 4: the
 ;;;; EXT_CSD holds the capacity); CMD8 (SEND_EXT_CSD) the 512-byte EXT_CSD;
 ;;;; CMD6 (SWITCH, R1b) writes, sets or clears (access 1-3, 25:24) EXT_CSD
-;;;; byte 23:16 with 15:8: PARTITION_CONFIG (179) bits 2:0 choose the user
-;;;; area (0), BOOT0 (1) or BOOT1 (2) for the blocks, another (RPMB, GP)
-;;;; SWITCH_ERROR (bit 7) in the next status; CMD21 the HS200 tuning
-;;;; block (128 bytes); CMD35, 36 and 38 (erase) are taken, the blocks
-;;;; kept; the others as the SD card's. EXT_CSD: EXT_CSD_REV 8 (5.1),
+;;;; byte 23:16 with 15:8, or chooses the command set 2:0 (access 0):
+;;;; PARTITION_CONFIG (179) bits 2:0 choose the user area (0), BOOT0 (1) or
+;;;; BOOT1 (2) for the blocks. What the device does not have (RPMB, a GP
+;;;; partition, a bus width, a timing or a command set, a byte that is read
+;;;; only) leaves the EXT_CSD as it was, with SWITCH_ERROR (bit 7) in the
+;;;; next status. The switch takes no time: the standard gives its longest
+;;;; time and no shortest. A power-up or CMD0 sets the EXT_CSD back, but for
+;;;; the bits that the standard keeps (SD-MMC-EXT-CSD). CMD21 is the HS200
+;;;; tuning block (128 bytes, 64 on 4 lines); CMD35, 36 and 38 (erase) are
+;;;; taken, the blocks kept; the others as the SD card's. EXT_CSD: EXT_CSD_REV 8 (5.1),
 ;;;; CSD_STRUCTURE 2, DEVICE_TYPE 17h (HS 26 and 52 MHz, DDR52, HS200 at
 ;;;; 1.8 V; not HS400), SEC_COUNT the user area's blocks, BOOT_SIZE_MULT
 ;;;; 32 (4 MiB), no RPMB.
@@ -92,7 +97,16 @@
 (defconstant +r1-wp-violation+ #x04000000)
 (defconstant +r1-illegal+ #x00400000)
 (defconstant +r1-ready+ #x100)
+(defconstant +r1-switch-error+ #x80)       ; an eMMC's
 (defconstant +r1-app-cmd+ #x20)
+
+;; the EXT_CSD's bytes that do something
+(defconstant +ext-partition-config+ 179)
+(defconstant +ext-bus-width+ 183)
+(defconstant +ext-hs-timing+ 185)
+(defconstant +ext-cmd-set+ 191)
+(defconstant +ext-device-type+ 196)
+(defconstant +ext-s-cmd-set+ 504)
 
 (defconstant +sd-ocr-window+ #x00FF8000)   ; 2.7-3.6 V
 (defconstant +sd-ocr-busy+ #x80000000)
@@ -192,12 +206,13 @@
   (or (/= (sd-io c) 0) (blk-present-p (sd-med c))))
 
 (defun sd-power-up (c)
-  "power applied: idle, no RCA, 3.3 V signalling, one data line"
+  "power applied: idle, no RCA, 3.3 V signalling, one data line; an eMMC's EXT_CSD as at power on"
   (declare (type sdcard c))
   (setf (sd-state c) +sd-idle+ (sd-rca c) 0 (sd-ocr c) 0 (sd-app c) 0 (sd-errors c) 0
         (sd-width c) 1 (sd-v18 c) 0 (sd-access c) 0 (sd-count c) 0 (sd-left c) 0
         (sd-src c) +sd-src-none+ (sd-boot c) 0)
   (when (/= (sd-io c) 0) (sdio-reset c))
+  (when (= (sd-mmc c) 1) (setf (sd-part c) 0) (sd-mmc-ext-csd c))
   nil)
 
 (defun sd-status (c)
@@ -433,9 +448,9 @@
         +sd-rsp-48+)
       (sd-illegal c)))
 ;; R1b answers before the switch: its SWITCH_ERROR is in the next status (CMD13)
-(definsn sd-card mmc-switch "00000000000000000000000000000110 ------ access:2 index:8 value:8 --------"
+(definsn sd-card mmc-switch "00000000000000000000000000000110 ------ access:2 index:8 value:8 ----- set:3"
   (:doc "CMD6 of an eMMC: a byte of the EXT_CSD") (:when (sd-mmc-p c))
-  (if (= (sd-state c) +sd-tran+) (let ((r (sd-r1 c))) (sd-mmc-switch c access index value) r) (sd-illegal c)))
+  (if (= (sd-state c) +sd-tran+) (let ((r (sd-r1 c))) (sd-mmc-switch c access index value set) r) (sd-illegal c)))
 (definsn sd-card switch-function
   "00000000000000000000000000000110 mode:1 ------- g6:4 g5:4 g4:4 g3:4 g2:4 g1:4" (:doc "CMD6")
   (if (= (sd-state c) +sd-tran+) (let ((r (sd-r1 c))) (sd-switch c mode g1 g2 g3 g4 g5 g6) r) (sd-illegal c)))
@@ -496,7 +511,11 @@
   (if (= (sd-state c) +sd-tran+) (let ((r (sd-r1 c))) (sd-buf-clear c 64) r) (sd-illegal c)))
 (definsn sd-card send-tuning-block-hs200 "00000000000000000000000000010101" (:doc "CMD21 of an eMMC")
   (:when (sd-mmc-p c))
-  (if (= (sd-state c) +sd-tran+) (let ((r (sd-r1 c))) (sd-buf-clear c 128) r) (sd-illegal c)))
+  (if (= (sd-state c) +sd-tran+)
+      (let ((r (sd-r1 c)))
+        (sd-buf-clear c (if (= (logand (aref (sd-ext c) +ext-bus-width+) 15) 1) 64 128))   ; 4 lines, or 8
+        r)
+      (sd-illegal c)))
 (definsn sd-card mmc-set-block-count "00000000000000000000000000010111 ---------------- count:16"
   (:doc "CMD23 of an eMMC") (:when (sd-mmc-p c))
   (if (= (sd-state c) +sd-tran+) (progn (setf (sd-count c) count) (sd-r1 c)) (sd-illegal c)))
@@ -583,11 +602,17 @@
       0))
 ;;; ---- the eMMC ------------------------------------------------------------------------------------
 
+(defun sd-mmc-kept (i)
+  "the bits of the EXT_CSD's byte I that stay without power (R/W/E in the standard's table, not R/W/E_P):
+   RST_n_FUNCTION, BKOPS_EN, BOOT_BUS_CONDITIONS, and PARTITION_CONFIG's BOOT_ACK and BOOT_PARTITION_ENABLE"
+  (declare (type u32 i))
+  (case i ((162 163 177) #xFF) (179 #x78) (t 0)))
+
 (defun sd-mmc-ext-csd (c)
   "the EXT_CSD at power on (the header): SEC_COUNT the user area's blocks"
   (declare (type sdcard c))
   (let ((e (sd-ext c)))
-    (dotimes (i 512) (setf (aref e i) 0))
+    (dotimes (i 512) (setf (aref e i) (logand (aref e i) (sd-mmc-kept i))))
     (dotimes (i 4) (setf (aref e (+ 212 i)) (ldb (byte 8 (* 8 i)) (sd-blocks c))))
     (setf (aref e 192) 8            ; EXT_CSD_REV: 5.1
           (aref e 194) 2            ; CSD_STRUCTURE
@@ -602,10 +627,9 @@
   nil)
 
 (defun sd-mmc-power-up (c)
+  "CMD0 of an eMMC: as the power applied"
   (declare (type sdcard c))
   (sd-power-up c)
-  (setf (sd-part c) 0)
-  (sd-mmc-ext-csd c)
   nil)
 
 (defun sd-mmc-share (m c sector)
@@ -644,16 +668,35 @@
              (logior (ash 3 30) (ash 7 15) (ash #x1F 10))   ; C_SIZE 1:0, C_SIZE_MULT 7, ERASE_GRP_SIZE
              (logior (ash 2 26) (ash 9 22) 1)))
 
-(defun sd-mmc-switch (c access i v)
-  "CMD6's write to the EXT_CSD's byte I with V: ACCESS 1 set bits, 2 clear, 3 write"
-  (declare (type sdcard c) (type u32 access i v))
-  (let* ((old (aref (sd-ext c) i))
-         (new (case access (1 (logior old v)) (2 (logand old (logxor v #xFF))) (3 v) (t old))))
-    (if (and (= i 179) (> (logand new 7) 2))
-        (setf (sd-errors c) (logior (sd-errors c) #x80))   ; SWITCH_ERROR: RPMB and GP are not there
+(defun sd-mmc-takes-p (c i v)
+  "may the EXT_CSD's byte I hold V: a byte that the host may write, and a value that this device has"
+  (declare (type sdcard c) (type u32 i v))
+  (let ((ty (aref (sd-ext c) +ext-device-type+)) (low (logand v 15)))
+    (cond ((>= i 192) nil)                                  ; the properties segment: read only
+          ((or (and (>= i 157) (<= i 160)) (= i 166) (= i 168)) nil)   ; MAX_ENH_SIZE_MULT, PARTITIONING_SUPPORT,
+                                                            ; WR_REL_PARAM, RPMB_SIZE_MULT: read only too
+          ((= i +ext-partition-config+)                     ; no RPMB, no GP; boot from none, BOOT0, BOOT1, the user area
+           (and (<= (logand v 7) 2) (logbitp (ldb (byte 3 3) v) #b10000111)))
+          ((= i +ext-bus-width+)                            ; 1, 4, 8 lines; 4 and 8 at both edges; no enhanced strobe
+           (or (<= v 2) (and (<= 5 v 6) (/= (logand ty #x0C) 0))))
+          ((= i +ext-hs-timing+)                            ; the driver strength (7:4) 0 alone
+           (and (= low v)
+                (case low ((0 1) t) (2 (/= (logand ty #x30) 0)) (3 (/= (logand ty #xC0) 0)) (t nil))))
+          (t t))))
+
+(defun sd-mmc-switch (c access i v set)
+  "CMD6: ACCESS 0 the command set SET, 1 set bits of the EXT_CSD's byte I by V, 2 clear them, 3 write V;
+   what the device does not take changes nothing, with SWITCH_ERROR in the next status"
+  (declare (type sdcard c) (type u32 access i v set))
+  (let* ((at (if (= access 0) +ext-cmd-set+ i))
+         (old (aref (sd-ext c) at))
+         (new (case access (0 set) (1 (logior old v)) (2 (logand old (logxor v #xFF))) (t v))))
+    (declare (type u32 at old new))
+    (if (if (= access 0) (logbitp set (aref (sd-ext c) +ext-s-cmd-set+)) (sd-mmc-takes-p c at new))
         (progn
-          (setf (aref (sd-ext c) i) new)
-          (when (= i 179) (setf (sd-part c) (logand new 7))))))
+          (setf (aref (sd-ext c) at) new)
+          (when (= at +ext-partition-config+) (setf (sd-part c) (logand new 7))))
+        (setf (sd-errors c) (logior (sd-errors c) +r1-switch-error+))))
   nil)
 
 (defun sd-mmc-boot-start (c)

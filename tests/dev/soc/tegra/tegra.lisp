@@ -181,7 +181,7 @@
 (defun sd-cmd (s idx arg rtype &optional (data 0) (mode 0))
   "a command as the driver sends it: the argument, then the transfer mode and the command in one word"
   (tsdmmc-write s #x08 arg +all+)
-  (tsdmmc-write s #x0C (logior mode (ash idx 24) (ash data 21) rtype) +all+)
+  (tsdmmc-write s #x0C (logior mode (ash idx 24) (ash data 21) (ash rtype 16)) +all+)
   (let ((st (tsdmmc-read s #x30)))
     (tsdmmc-write s #x30 st +all+)
     st))
@@ -220,7 +220,7 @@
            (list (tsdmmc-read s #x1E4) (tsdmmc-read s #x1EC)) '(0 #x1010))
     ;; the init: CMD0, unsupported CMD5 probe (timeout, no R1 ILLEGAL_COMMAND leak), CMD8, ACMD41 (HCS+S18R), CMD11, CMD2, CMD3, CMD7
     (sd-cmd s 0 0 0)
-    (check "sd CMD5: unsupported probe times out" (logbitp 16 (sd-cmd s 5 0 2 0 (ash 2 16))) t)
+    (check "sd CMD5: unsupported probe times out" (logbitp 16 (sd-cmd s 5 0 2)) t)
     (check "sd CMD8: the echo" (progn (sd-cmd s 8 #x1AA 2) (logand (tsdmmc-read s #x10) #xFFF)) #x1AA)
     (sd-cmd s 55 0 2)
     (check "sd CMD55: clean R1 after idle CMD5" (logbitp 22 (tsdmmc-read s #x10)) nil)
@@ -281,7 +281,7 @@
       (check "sd CMD17 by v4 64-bit ADMA2: block 1" (get-phys #x80004200 8) (subseq img 512 520)))
     (tsdmmc-write s #x3C (ash 1 19) +all+)
     ;; SW_RESET_CMD and SW_RESET_DAT clear CMD/DAT error bits
-    (sd-cmd s 5 0 2 0 (ash 2 16))
+    (sd-cmd s 5 0 2)
     (tsdmmc-write s #x2C (ash 2 24) (ash #xFF 24))
     (check "sdmmc SW_RESET_CMD clears cmd timeout" (logbitp 16 (tsdmmc-read s #x30)) nil)
     (check "sd CMD24: refused (write protected), data timeout"
@@ -336,6 +336,56 @@
         (check "sparse: the RAW after the CRC32 chunk" (blk 33 4) (subseq raw4 512 516))))))
 
 ;;; ---- the eMMC ------------------------------------------------------------------------------------
+
+(defun test-emmc-switch (s)
+  "CMD6 as the standard has it, on the eMMC in tran of controller S: what it writes is read back, what the device
+   does not have is SWITCH_ERROR (bit 7) once and changes nothing; the tuning after it; what a power cycle keeps"
+  (flet ((switch (access i v &optional (set 0))
+           (sd-cmd s 6 (logior (ash access 24) (ash i 16) (ash v 8) set) 3))
+         (error-p () (sd-cmd s 13 (ash 2 16) 2) (logbitp 7 (tsdmmc-read s #x10)))
+         (ext (i)
+           (tsdmmc-write s #x04 512 +all+)
+           (tsdmmc-write s #x00 #x80001000 +all+)
+           (sd-cmd s 8 0 2 1 #x11)
+           (nth i (get-phys #x80001000 512))))
+    (check "emmc CMD6 (R1b): command complete, and transfer complete at the end of busy"
+           (list (switch 3 183 2) (error-p)) '(3 nil))
+    (switch 3 185 1)
+    (check "emmc CMD8: BUS_WIDTH and HS_TIMING as written" (list (ext 183) (ext 185)) '(2 1))
+    (switch 1 163 6)
+    (switch 2 163 4)
+    (check "emmc CMD6 set bits, then clear bits: BKOPS_EN" (list (ext 163) (error-p)) '(2 nil))
+    (check "emmc CMD6 HS400, 3 as a bus width, SEC_COUNT, boot from partition 3, command set 1: SWITCH_ERROR, once"
+           (loop for (access i v set) in '((3 185 3 0) (3 183 3 0) (3 212 1 0) (3 179 24 0) (0 0 0 1))
+                 collect (progn (switch access i v set) (list (error-p) (error-p))))
+           '((t nil) (t nil) (t nil) (t nil) (t nil)))
+    (check "emmc: the EXT_CSD as before them" (list (ext 185) (ext 183) (ext 212) (ext 179) (ext 191)) '(1 2 24 0 0))
+    (switch 0 185 7)
+    (check "emmc CMD6 command set 0: taken, its index and value not looked at" (list (error-p) (ext 185)) '(nil 1))
+    ;; the tuning of Tegra's drivers: the command while the SD clock is stopped, the lines reset, the clock on
+    (switch 3 185 2)
+    (tsdmmc-write s #x3C (ash 1 22) +all+)
+    (tsdmmc-write s #x04 128 +all+)
+    (tsdmmc-write s #x2C 1 +all+)
+    (check "emmc CMD21, the SD clock stopped: nothing yet" (sd-cmd s 21 0 2 1 #x10) 0)
+    (tsdmmc-write s #x2C (logior (ash 6 24) 1) +all+)
+    (check "emmc CMD21: nothing after the lines' reset" (tsdmmc-read s #x30) 0)
+    (tsdmmc-write s #x2C 5 +all+)
+    (check "emmc CMD21, the clock on: buffer read ready, execute tuning clear, the sampling clock selected"
+           (list (logbitp 5 (tsdmmc-read s #x30)) (ldb (byte 2 22) (tsdmmc-read s #x3C))) '(t 2))
+    (tsdmmc-write s #x30 +all+ +all+)
+    (tsdmmc-write s #x2C 1 +all+)
+    (check "emmc CMD13, the SD clock stopped: a command timeout" (sd-cmd s 13 (ash 2 16) 2) #x18000)
+    (tsdmmc-write s #x2C 5 +all+)
+    (check "emmc CMD13: not sent later" (tsdmmc-read s #x30) 0)
+    ;; the power off and on
+    (switch 3 179 #x49)
+    (tsdmmc-write s #x28 0 +all+)
+    (tsdmmc-write s #x28 #x0F00 +all+)
+    (check "emmc power cycle: the boot bits of PARTITION_CONFIG stay; the partition, the timing and the width do not"
+           (list (sd-part (sdhci-card s)) (aref (sd-ext (sdhci-card s)) 179) (aref (sd-ext (sdhci-card s)) 185)
+                 (aref (sd-ext (sdhci-card s)) 183))
+           '(0 #x48 0 0))))
 
 (defun test-emmc ()
   "an eMMC sharing a card's image from sector 8 (src/dev/storage/sdcard): a sparse image of 4100 blocks of 4096 bytes
@@ -395,7 +445,8 @@
       (check "emmc: BOOT1 is 8192 blocks: block 8192 out of range"
              (logbitp 31 (progn (sd-cmd s 17 8192 2 1 #x11) (tsdmmc-read s #x10))) t)
       (sd-cmd s 6 (logior (ash 2 24) (ash 179 16) (ash 7 8)) 3)
-      (check "emmc CMD6 clear bits: the user area again" (blk0 #x80002600) '(#x37 #x37)))))
+      (check "emmc CMD6 clear bits: the user area again" (blk0 #x80002600) '(#x37 #x37)))
+    (test-emmc-switch s)))
 
 ;;; ---- the SMMU -------------------------------------------------------------------------------------
 
