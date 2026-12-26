@@ -28,6 +28,15 @@ and for the RSP as it is: NIL
 pages from 4010000 to 4060000 have room for 0 programs, and as they are for 45
 open: 1
 by itself: an SPU, more than 80 % of 5234 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+zero-insn jobs on overlays: 0
+the thread ended with 102
+caller-only target: an SPU, more than 80 % of 265 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+the thread ended with 102
+caller-only target compared: an SPU, more than 80 % of 265 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+the thread ended with 102
+deferred unit-home: stayed away 5 turns, exact after close
+the thread ended with 102
+deferred unit-home compared: 0 diffs
 the thread ended with 102
 open with a comparison: 1
 compared: an SPU, more than 80 % of 5234 instructions the SPU's; 15 windows, halted; as the RSP's own steps

@@ -51,16 +51,19 @@
                (rspthr-word 'break)                             ; 22
                0)))
 
-(declaim (type (simple-array u32 (24)) *rspthr-prog*) (type (simple-array u64 (21)) *rspthr-seen*))
+(declaim (type (simple-array u32 (24)) *rspthr-prog*) (type (simple-array u64 (28)) *rspthr-seen*))
 (defparameter *rspthr-prog* (rspthr-program))
-(defparameter *rspthr-seen* (make-array 21 :element-type '(unsigned-byte 64) :initial-element 0)
-  "each run's state: 7 values, the in-step run's, the thread's, then the turns'")
+(defparameter *rspthr-seen* (make-array 28 :element-type '(unsigned-byte 64) :initial-element 0)
+  "each run's state: 7 values, in-step, its thread, in turns, and :apart=nil fallback to turns")
 
 (defun rspthr-run (mode)
-  "the program on a reset machine, the RSP in step (MODE 0), on its thread (1) or in turns (2) -> the values, kept"
+  "the program on a reset machine, the RSP in step (MODE 0), on its thread (1), in turns (2), or host+rdp-pair fallback (3) -> the values, kept"
   (declare (type u8 mode))
-  (setq sched:*sched-host* (if (= mode 1) 1 0) *rsp-turns* (if (= mode 2) 1 0) *rsp-windows* 0)
+  (setq sched:*sched-host* (if (or (= mode 1) (= mode 3)) 1 0)
+        *rsp-turns* (if (or (= mode 2) (= mode 3)) 1 0)
+        *rsp-windows* 0)
   (n64-reset)
+  (setf (isa.rdp::rdp-pair *rdp*) (if (= mode 3) 1 0))
   (rsp-thread-start)
   (dotimes (i 24) (mem-write 32 (+ +imem+ (* 4 i)) (aref *rspthr-prog* i)))
   (dotimes (i 512) (mem-write 64 (+ +dmem+ (* 8 i)) 0))
@@ -70,6 +73,7 @@
   (mips-bus-write32 #x04040010 #x101)           ; SP_STATUS: run, interrupt on BREAK
   (setq *cpi* 997 *frame-limit* 0 *insn-limit* 400)
   (n64-run)
+  (setf (isa.rdp::rdp-pair *rdp*) 0)
   (let ((at (* 7 mode)))
     (setf (aref *rspthr-seen* at) *rsp-insns*
           (aref *rspthr-seen* (+ at 1)) (mem-read 32 +dmem+)
@@ -78,7 +82,7 @@
           (aref *rspthr-seen* (+ at 4)) *mi-intr*
           (aref *rspthr-seen* (+ at 5)) *dpc-status*
           (aref *rspthr-seen* (+ at 6)) (mips-pc *cpu*))
-    (host-write-string (if (= mode 0) "in step:" (if (= mode 1) "its thread:" "in turns:")))
+    (host-write-string (case mode (0 "in step:") (1 "its thread:") (2 "in turns:") (t "rdp-pair turns:")))
     (host-write-string " rsp ") (host-write-udec (aref *rspthr-seen* at))
     (host-write-string " dmem ") (host-write-hex (aref *rspthr-seen* (+ at 1)) 8)
     (host-write-string " rdram ") (host-write-hex (aref *rspthr-seen* (+ at 2)) 8)
@@ -100,8 +104,12 @@
   (rspthr-run 2)
   (host-write-string "the RSP took ") (host-write-udec *rsp-windows*) (host-write-string " turns")
   (host-newline)
+  (rspthr-run 3)
+  (host-write-string "rdp-pair fallback mode ") (host-write-udec *rsp-thread*)
+  (host-write-string " turns ") (host-write-udec *rsp-windows*)
+  (host-newline)
   (let ((same t))
-    (dotimes (k 14) (unless (= (aref *rspthr-seen* (mod k 7)) (aref *rspthr-seen* (+ k 7))) (setq same nil)))
+    (dotimes (k 21) (unless (= (aref *rspthr-seen* (mod k 7)) (aref *rspthr-seen* (+ k 7))) (setq same nil)))
     (host-write-string (if same "the same state" "DIFFER"))
     (host-newline))
   0)

@@ -483,7 +483,10 @@
         (when (= to 0) (setf (aref *spu-own* (code-index pc)) (two-words pc)) (return-from spu-has-p nil))
         (setq *spu-pieces* (+ *spu-pieces* 1))
         (when (= *spu-loaded* *spu-now*)
-          (spu-timed *spu-us-load* (when (or (= (load-program from to) 0) (= (load-program (spu-n "SPU-PROGRAM") (glue-n "ENTRY")) 0)) (setq ok 0))))))
+          (spu-timed *spu-us-load* (when (or (= (load-program from to) 0) (= (load-program (spu-n "SPU-PROGRAM") (glue-n "ENTRY")) 0)) (setq ok 0))))
+        (when (= (glue "CODE" pc) 0)
+          (setf (aref *spu-own* (code-index pc)) (two-words pc))
+          (return-from spu-has-p nil))))
     (when (too-long-p pc max) (return-from spu-has-p nil))
     (when (and (= ok 1) (/= *spu-loaded* *spu-now*))
       (spu-timed *spu-us-load* (setq ok (wrap 8 (load-program (spu-n "SPU-PROGRAM") (head (program-at *spu-now*) "USED")))))
@@ -596,6 +599,7 @@
 (define-its "~A-UNIT-CLOSE" ()
   "the end of the run"
   (when (/= *spu-seq* 0)                                    ; else there was no thread
+    (home)
     (spu-while-over)
     (say-all)
     (setf (runner) 0))

@@ -85,8 +85,9 @@
         *present-every* *opt-every* *audio-on* (if (= *opt-quiet-audio* 1) 0 1)
         *trace-left* *opt-trace* *trace-at* *opt-trace-at* *idle-skip* (if (= *opt-no-idle-skip* 1) 0 1))
   ;; the RSP on a host thread of its own unless --deterministic, in turns with the CPU where there is none (rspunit.lisp)
+  (setq *rsp-turns* (if (= *opt-deterministic* 1) 0 1))
   (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1)))
-              (t (setq *rsp-turns* (if (= *opt-deterministic* 1) 0 1))))
+              (t nil))
   ;; a state saved in step says nothing of windows: the RSP has had its time up to now
   (rsp-from-now))
 
@@ -142,10 +143,11 @@
 
 (defun machine-before-save ()
   "a state is about to be saved: what the RDP drew on the presenter's device goes back to RDRAM"
+  (unit-home rsp)
   (when (= *opt-rdp-software* 0) (n64-rdpgrv "RG-FLUSH-ALL" *rdp*))
   (setq *state-version* n64-state-version)
   nil)
-(defun machine-before-load () (sys.n64::saves-before-load) (setq *state-version* 0) nil)
+(defun machine-before-load () (unit-home rsp) (sys.n64::saves-before-load) (setq *state-version* 0) nil)
 (defun machine-state-check (r)
   (declare (type (signed-byte 32) r))
   (state-version-check r n64-state-version))

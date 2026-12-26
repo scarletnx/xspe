@@ -22,7 +22,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (import (mapcar (lambda (n) (intern n :spulink))
-                  '("+LINE+" "SPU-WHILE-OVER" "*SPU-SEQ*" "*SPU-RUNS*" "*SPU-RAN*" "*SPU-NO-RUN*" "*SPU-WHILES*" "*SPU-WHILE-RAN*" "*SPU-CHECKED*" "*SPU-BAD*"))))
+                  '("+LINE+" "SPU-WHILE-OVER" "*SPU-AWAY*" "*SPU-SEQ*" "*SPU-RUNS*" "*SPU-RAN*" "*SPU-NO-RUN*" "*SPU-WHILES*" "*SPU-WHILE-RAN*" "*SPU-CHECKED*" "*SPU-BAD*"))))
 (run:define-unit-options rsp)
 (defun run:machine-frames () *frames*)
 
@@ -170,9 +170,23 @@
   (append (loop for i below *link-wait-turns* do (rsp-run-cycles 4) when (= (mod i 500) 499) collect (link-look))
           (progn (mem-write 32 (+ +dmem+ #x100) 1) (loop repeat 20 do (rsp-run-cycles 4)) (list (link-look)))))
 
+(defparameter *link-caller-target*
+  ;; consecutive caller-only insns (vrcpl + vrcph) and a branch directly targeting a caller-only insn
+  (isa.mips::mips-assemble :rsp
+    '((addi 10 0 20) (ori 3 0 #x400)
+      top
+      (lqv 1 0 0 3) (vmudh 4 1 8 8) (vaddc 8 8 4 0) (bne 10 0 rec) (addi 10 10 -1)
+      rec
+      (vrcpl 7 2 4 3) (vrcph 7 5 4 1) (vadd 8 8 7 0) (sqv 8 0 0 3) (addi 3 3 16) (andi 3 3 #x7F0)
+      (bne 10 0 top) (vadd 9 8 1 0) (j done) (addi 13 13 1)
+      done
+      (break 0 0))
+    0))
+
 (defun link-digest (v) (let ((h 7)) (dotimes (i (length v) h) (setq h (ldb (byte 60 0) (+ (* h 1000003) (aref v i)))))))
 (defun link-look ()
   "what anybody may see of the RSP between two of its runs"
+  (unit-home rsp)
   (list (link-digest (isa.mips::rsp-state-page *rsp*)) (link-digest (isa.mips::rsp-dmem-page))
         (loop for r below 7 collect (sp-read (* 4 r))) *rsp-insns* *rsp-budget*
         (let ((h 0)) (dotimes (i 256 h) (setq h (logxor (* 3 h) (mem-read 32 (+ #x3000 (* 4 i)))) h (ldb (byte 60 0) h))))))
@@ -192,14 +206,58 @@
   (when *link-spu*
     (isa.spu::spu-run *link-spu* 2000)
     (format t "the thread ended with ~X~%" (isa.spu::spu-stop-code *link-spu*)))
-  (setq *spu-no-run* 0 *spu-whiles* 0 *spu-while-ran* 0 *link-spu* nil *link-asleep* nil *link-last* nil *n64-stop* 0 *rsp-runner* 0 *spu-seq* 0 *spu-ran* 0 *spu-runs* 0))
+  (setq *spu-no-run* 0 *spu-whiles* 0 *spu-while-ran* 0 *spu-checked* 0 *spu-bad* 0 *link-spu* nil *link-asleep* nil *link-last* nil *n64-stop* 0 *rsp-runner* 0 *spu-seq* 0 *spu-ran* 0 *spu-runs* 0))
 
 (setq *fmt-verbose* 0)                                ; what a user sees without asking for more
 (let ((waits (link-wait-run)) (works (progn (link-program *link-work*) (link-run))) (steps (progn (link-start) (link-run))) (*print-pretty* nil))
   (link-start)
   (format t "open: ~D~%" (rsp-unit-open 0))
   (link-say "by itself" steps (link-run))
+  (format t "zero-insn jobs on overlays: ~D~%" *spu-no-run*)
   (link-close)
+  ;; Fix 2: consecutive caller-only insns and branches targeting caller-only insns produce 0 zero-insn jobs
+  (let ((ref (progn (link-program *link-caller-target*) (link-run))))
+    (link-program *link-caller-target*)
+    (rsp-unit-open 0)
+    (link-say "caller-only target" ref (link-run))
+    (unless (= *spu-no-run* 0) (error "expected 0 zero-insn SPU jobs, got ~D" *spu-no-run*))
+    (link-close)
+    (link-program *link-caller-target*)
+    (rsp-unit-open 5)
+    (link-say "caller-only target compared" ref (link-run))
+    (unless (and (= *spu-no-run* 0) (= *spu-bad* 0))
+      (error "caller-only target check failed: no-run=~D bad=~D" *spu-no-run* *spu-bad*))
+    (link-close))
+  ;; Fix 3: deferred unit-home keeps :kept VU state on SPU page across rsp-run-cycles turns
+  (let ((defer-wins '(603 900 1200 1500 20000))
+        (ref nil))
+    (link-program *link-work*)
+    (dolist (w defer-wins) (rsp-run-cycles w))
+    (setq ref (link-look))
+    (link-program *link-work*)
+    (rsp-unit-open 0)
+    (let ((stayed-away 0))
+      (dolist (w defer-wins)
+        (rsp-run-cycles w)
+        (when (= *spu-away* 1) (incf stayed-away)))
+      (unless (= stayed-away (length defer-wins))
+        (error "expected :kept state to stay away across all ~D rsp-run-cycles turns, stayed-away=~D" (length defer-wins) stayed-away))
+      (rsp-unit-close)
+      (unless (= *spu-away* 0)
+        (error "expected rsp-unit-close to bring :kept state home"))
+      (unless (equal ref (link-look))
+        (error "deferred unit-home state mismatch after close"))
+      (format t "deferred unit-home: stayed away ~D turns, exact after close~%" stayed-away))
+    (link-close)
+    ;; and with --rsp-spu-check across deferred turns (0 diffs)
+    (link-program *link-work*)
+    (rsp-unit-open 5)
+    (dolist (w defer-wins) (rsp-run-cycles w))
+    (rsp-unit-close)
+    (unless (and (= *spu-bad* 0) (equal ref (link-look)))
+      (error "deferred unit-home compared failed: bad=~D" *spu-bad*))
+    (format t "deferred unit-home compared: ~D diffs~%" *spu-bad*)
+    (link-close))
   (link-start)
   (format t "open with a comparison: ~D~%" (rsp-unit-open 5))
   (link-say "compared" steps (link-run))

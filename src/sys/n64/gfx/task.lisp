@@ -93,11 +93,13 @@
 ;;; ---- the RSP's state in and out -------------------------------------------------------------
 
 (defun gfx-regs-from-rsp ()
+  (unit-home rsp)
   (dotimes (n 32) (setf (aref *r* n) (wrap 32 (aref (mips-gpr *rsp*) n))))
   (vu-from-rsp *rsp*)
   nil)
 
 (defun gfx-regs-to-rsp ()
+  (unit-home rsp)
   (setf (aref *r* 0) 0)
   (dotimes (n 32) (setf (aref (mips-gpr *rsp*) n) (wrap 64 (sext 32 (aref *r* n)))))
   (vu-to-rsp *rsp*)

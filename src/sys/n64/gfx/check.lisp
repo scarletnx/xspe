@@ -98,6 +98,7 @@
 (defun gfx-check-task (uc)
   (declare (type u32 uc))
   ;; the state at the start: the HLE's vector unit takes it here
+  (unit-home rsp)
   (dotimes (i 1024) (setf (aref *check-mem* i) (mem-read 64 (+ +dmem+ (* 8 i)))))
   (dotimes (n 32) (setf (aref *check-gpr* n) (aref (mips-gpr *rsp*) n)))
   (vu-from-rsp *rsp*)

@@ -660,6 +660,9 @@
       (when (or (spu-unit-begins-p at) (>= n (- +spu-unit-most+ 2))) (return)))
     (setq plain n)
     (when (> unit 1) (setq n (+ n 2)))
+    ;; caller-only leader: do not install a 0-insn exit stub in the dispatch table so spu-has-p
+    ;; skips it on the PPU without submitting a wasted SPU job (branches reaching it exit in spu-unit-tie)
+    (when (= n 0) (return-from spu-unit-block 1))
     (spu-unit-open)
     (when (> n 0)
       (rec-spu (spuw ai :rt +spu-unit-left+ :ra +spu-unit-left+ :i10 (- 1024 n)))
@@ -712,11 +715,18 @@
     (let* ((from (aref *spu-unit-fix* (* 2 i))) (pc (aref *spu-unit-fix* (+ (* 2 i) 1))) (to (spu-unit-code pc)))
       (declare (type u32 from pc to))
       (when (= to 0)
-        (spu-unit-open)
-        (setq to *rec-spu-at*)
-        (rec-spu (spuw ila :rt +spu-unit-pc+ :i18 pc))
-        (rec-spu (spuw br :i16 (spu-unit-to *spu-unit-dispatch*)))
-        (spu-unit-close))
+        (let ((caller (= (spu-unit-at pc) 0)))
+          (spu-unit-open)
+          (setq to *rec-spu-at*)
+          (if caller
+              (progn
+                (spu-unit-leave-at pc +spu-stop-caller+)
+                (spu-unit-made-of pc)
+                (when (/= (spu-unit-branch-kind (spu-unit-word pc)) 0) (spu-unit-made-of (+ pc 4))))
+              (progn
+                (rec-spu (spuw ila :rt +spu-unit-pc+ :i18 pc))
+                (rec-spu (spuw br :i16 (spu-unit-to *spu-unit-dispatch*)))))
+          (spu-unit-close)))
       (mem-write 32 (spu-unit-image from) (logior (mem-read 32 (spu-unit-image from)) (ash (logand (ash (- (the (signed-byte 32) to) (the (signed-byte 32) from)) -2) #xFFFF) 7)))))
   (setq *spu-unit-nfix* 0)
   nil)

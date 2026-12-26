@@ -161,6 +161,7 @@
   nil)
 
 (defun sp-reset ()
+  (unit-home rsp)
   (sp-registers-reset)
   (build-case (:hle nil) (t (sp-pc-registers-reset)))
   (setq *rsp-budget* 0 *sp-rdram-writes* 0 *rsp-insns* 0 *rsp-hle* 0
@@ -278,10 +279,11 @@
         (loop while (>= *rsp-budget* 3) do
           (let* ((pc (mips-pc *rsp*))
                  ;; recompiled blocks, unless the HLE watches each step (rspboot) or LLE single-step is armed
-                 (n (if (or (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
-                            ;; LLE: SP_STATUS.SSTEP (bit 5) executes one instruction then halts ([N64BREW] "Reality Signal Processor")
-                            (build-case (:hle nil) (t (/= (logand *sp-status* sp-single-step) 0))))
-                        0
+                 (own-only (or (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
+                               ;; LLE: SP_STATUS.SSTEP (bit 5) executes one instruction then halts ([N64BREW] "Reality Signal Processor")
+                               (build-case (:hle nil) (t (/= (logand *sp-status* sp-single-step) 0)))))
+                 (n (if own-only
+                        (progn (unit-home rsp) 0)
                         (rsp-runner-steps (floor *rsp-budget* 3)))))
             (declare (type u32 pc n) (ignorable pc))
             (if (= n 0)
@@ -305,7 +307,9 @@
             (build-case (:n64-gfx (when (and (= *rsp-hle* 2) (= (rsp-hle-booted pc) 1))
                                     (setq *rsp-budget* 0)))
                         (t nil))))
-        (unit-home rsp)))
+        ;; Keep :kept VU state on the SPU page across consecutive turns; callers that inspect or mutate
+        ;; *rsp* VU state (HLE, reset, save states, unit-close, :kept PPU steps) call (unit-home rsp).
+        (unit-again rsp)))
   nil)
 
 (defmacro rsp-advance (cycles)
@@ -334,10 +338,11 @@
           (declare (type u64 step-off))
           (setq *now* (+ t0 (* step-off cpi))))
         (let* ((pc (mips-pc *rsp*))
-               (n (if (or (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
-                          ;; LLE: SP_STATUS.SSTEP (bit 5) executes one instruction then halts
-                          (build-case (:hle nil) (t (/= (logand *sp-status* sp-single-step) 0))))
-                      0
+               (own-only (or (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
+                             ;; LLE: SP_STATUS.SSTEP (bit 5) executes one instruction then halts
+                             (build-case (:hle nil) (t (/= (logand *sp-status* sp-single-step) 0)))))
+               (n (if own-only
+                      (progn (unit-home rsp) 0)
                       (rsp-runner-steps (- max-rcp ran)))))
           (declare (type u32 pc n) (ignorable pc))
           (if (= n 0)
@@ -366,7 +371,6 @@
                     (/= *rsp-hle* hle0))
             (setq *rsp-idle-stopped* 1)
             (return))))
-      (unit-home rsp)
       (setq *now* t0 *rsp-yield-on-obs* 0)
       ran)))
 
