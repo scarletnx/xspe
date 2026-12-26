@@ -5,5 +5,5 @@
 (grv-dump-host-plans
  :nv (list :tiles #'sm89-grv-tiles :leaf-p #'sm89-float-leaf-p
            :cost #'sm89-scalar-tile-cost :operand #'sm89-operand-value
-           :floats t :wide64 t :partial t)
+           :fenv '(:denorm :preserve :nan :preserve) :floats t :wide64 t :partial t)
  'define-grvnv-plans)

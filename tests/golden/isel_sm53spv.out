@@ -1010,7 +1010,7 @@ rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 19 plans, verified 152/152
-:spv-float proofs: proved 186, unsupported 0, not proved 60
+:spv-float proofs: proved 246, unsupported 0, not proved 0
 :spv-float no plan: ffma-r mufu
 == :spv-float-flush
 fadd-r: 19 plans, verified 152/152
@@ -1028,7 +1028,7 @@ rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 19 plans, verified 152/152
-:spv-float-flush proofs: proved 213, unsupported 0, not proved 14
+:spv-float-flush proofs: proved 227, unsupported 0, not proved 0
 :spv-float-flush no plan: ffma-r mufu
 == :spv-float-any
 fadd-r: 33 plans, verified 264/264
@@ -1046,7 +1046,7 @@ rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 19 plans, verified 151/152
-:spv-float-any proofs: proved 104, unsupported 8, not proved 150
+:spv-float-any proofs: proved 120, unsupported 8, not proved 134
 :spv-float-any no plan:
 fadd-r's plan: proved
 fadd-r's plan with rm for rp: not proved
@@ -1062,20 +1062,20 @@ ldc/3: proved
 the tile's word at an unknown index: proved
 at the index wrapped to 14 bits (false): refuted
 at the next word (false): refuted
-ffma-rc neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 2; verified 8/8, unknown; verified 8/8, unknown
-ffma-rc neg-c=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 2; verified 8/8, unknown; verified 8/8, unknown
-ffma-r neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 2; verified 8/8, unknown; verified 8/8, unknown
-fadd-r neg-b=1 ftz=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unknown
+ffma-rc neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 2; verified 8/8, proved; verified 8/8, proved
+ffma-rc neg-c=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 2; verified 8/8, proved; verified 8/8, proved
+ffma-r neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 2; verified 8/8, proved; verified 8/8, proved
+fadd-r neg-b=1 ftz=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, proved
 fadd-r neg-b=1 ftz=1 on :spv-float-flush: combine 1 0 variants, the sets 6; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-f2f-r ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown
+f2f-r ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2f-r ftz=1 int-rnd=1 on :spv-float-flush: combine 1 0 variants, the sets 16; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-f2f-c ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown
+f2f-c ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2f-c ftz=1 int-rnd=1 on :spv-float-flush: combine 1 0 variants, the sets 16; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 fsetp-r ftz=1 neg-b=1 on :spv-float-flush: combine 1 0 variants, the sets 8; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-f2i-r abs-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 36; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown
-f2i-r ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 27; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-f2i-r ftz=1 neg-b=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 9; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-f2i-c ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 27; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+f2i-r abs-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 36; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+f2i-r ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 27; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+f2i-r ftz=1 neg-b=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 9; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+f2i-c ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 27; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 i2f-r signed=1 on :spv-float: combine 1 6 variants, the sets 24; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 i2f-r neg-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 12; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 i2f-r neg-b=1 signed=0 on :spv-float: combine 1 6 variants, the sets 6; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
