@@ -69,14 +69,44 @@
   (funcall f *card*)
   (setq *gx-card-drawing* 0))
 
+(defun stencil-count (g)
+  "how many pixels have the shadow stencil bit set"
+  (let ((n 0))
+    (dotimes (i 49152) (when (/= (logand (aref (gx-att g) i) +att-stencil+) 0) (incf n)))
+    n))
+
+(defun shadow-quad (g mode id z)
+  "a quad at (10,10)-(40,40) of MODE, ID and depth Z, so shadow-mask and shadow-draw always meet"
+  (let ((xs '(10 40 40 10)) (ys '(10 10 40 40)))
+    (setf (aref (gx-p-n g) 0) 4
+          (aref (gx-p-attr g) 0) (logior (ash mode 4) (ash 31 16) (ash id 24))
+          (aref (gx-p-texp g) 0) 0
+          (aref (gx-p-flags g) 0) 0)
+    (dotimes (j 4)
+      (setf (aref (gx-p-v g) j) j
+            (aref (gx-p-z g) j) z
+            (aref (gx-p-w g) j) 1024
+            (vx g fx j) (nth j xs) (vx g fy j) (nth j ys)
+            (vx g fr j) 256 (vx g fg j) 256 (vx g fb j) 256))))
+
 (defun draw (pictures polygons)
   "PICTURES of POLYGONS each both ways -> the pixels that differed, all checks added"
   (let ((all 0))
     (setq *any-seed* 20261224)
     (dotimes (i pictures)
       (let ((seed *any-seed*))
-        ;; the clear image too (DISP3DCNT bit 14), which ANY-REGISTERS leaves out
-        (both seed (lambda (g) (any-registers g) (setf (gx-render-disp-cnt g) (logior (gx-render-disp-cnt g) (ash (any-below 2) 14))))))
+        ;; the clear image too (DISP3DCNT bit 14), which ANY-REGISTERS leaves out; picture 0 exercises fog-all and a shadow
+        ;; volume, picture 1 fog-alone, so rare rules are always reached
+        (both seed (lambda (g)
+                     (any-registers g)
+                     (let ((dc (logior (gx-render-disp-cnt g) (ash (any-below 2) 14))))
+                       (when (= *plant* 0)
+                         (cond ((= i 0)
+                                (setq dc (logior (logand dc (lognot (logior #x40 #x4000))) #x80))
+                                (setf (aref (gx-rraw g) #x10) 0 (aref (gx-rraw g) #x24) 255 (aref (gx-rraw g) #x25) 127))
+                               ((= i 1)
+                                (setq dc (logior dc #xC0)))))
+                       (setf (gx-render-disp-cnt g) dc)))))
       (gx-card-memories *card*)
       (planted)
       (let ((seed *any-seed*))
@@ -84,12 +114,18 @@
       (reach *cpu* #'core::ndsgx-pass-nodes-kind 'pass)
       (incf all (differ "rear plane" i))
       (dotimes (k polygons)
-        (let ((seed *any-seed*) (before (gx-pixels *cpu*)))
+        (let ((seed *any-seed*) (before (gx-pixels *cpu*)) (stencil (stencil-count *cpu*)))
           (both seed (lambda (g)
                        (any-polygon g)
+                       (when (and (= *plant* 0) (= i 0) (< k 3))
+                         (case k
+                           (0 (shadow-quad g 0 5 #x4000))
+                           (1 (shadow-quad g 3 0 #x8000))
+                           (2 (shadow-quad g 3 7 #x2000))))
                        (when (and (= *plant* 4) (eq g *card*)) (dotimes (j 32) (setf (aref (pixel-toon g) j) (logxor (aref (pixel-toon g) j) #x421))))
                        (polygon-gfx g 0)))
-          (when (> (gx-pixels *cpu*) before) (reach *cpu* #'core::ndsgx-px-nodes-kind 'px))
+          (when (or (> (gx-pixels *cpu*) before) (/= (stencil-count *cpu*) stencil))
+            (reach *cpu* #'core::ndsgx-px-nodes-kind 'px))
           (incf all (differ "polygon" k))
           (when (= *plant* 4) (px-bind-toon *card*))))
       (let ((seed *any-seed*))
