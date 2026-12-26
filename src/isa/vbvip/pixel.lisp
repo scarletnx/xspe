@@ -1,4 +1,4 @@
-;;;; pixel.lisp - a pixel of a rectangle that the VB's video processor draws into its frame buffer, as instructions.
+;;;; pixel.lisp - a pixel of a rectangle that the VB's video processor draws into its frame buffer, as instructions ([BEETLE-VB]).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A primitive is a rectangle for ONE eye: a world's window, or an object's cell of 8 x 8. What its pixels do is a chain
@@ -32,8 +32,7 @@
   (fx 0 :type u32) (fy 0 :type u32) (adx 0 :type u32) (ady 0 :type u32)
   ;; the pixel's
   (px 0 :type u32) (sx 0 :type u32) (sy 0 :type u32) (cell 0 :type u32) (dot 0 :type u32) (colour 0 :type u32) (keep 0 :type u32)
-  (program (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (5)))
-  (steps 0 :type u32))
+  (program (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (5))))
 
 (defregs vip
   (chr :count 16384 :width 16 :memory +chr-at+ :order :le)

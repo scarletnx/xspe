@@ -1,4 +1,4 @@
-;;;; prim.lisp - a world as instructions: what is worked out once for one eye's window, and once for each of its lines.
+;;;; prim.lisp - a world as instructions: what is worked out once for one eye's window, and once for each of its lines ([BEETLE-VB]).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; VBSET runs once a primitive on the world's entry (ATT): the window's columns and lines on the picture, its first column

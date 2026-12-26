@@ -39,16 +39,11 @@
 
 (defvar *vip-draw* (make-vip) "the registers of the drawing rules (src/isa/vbvip)")
 (declaim (type vip *vip-draw*))
+(define-run-variables *vip-draw*)
 
 (defun vip-dram16 (off)
   (declare (type u32 off))
   (mem-read 16 (+ +vip-dram+ (logand off #x1FFFE)) :le))
-
-(defun vip-dram-s16 (off)
-  (declare (type u32 off))
-  (let ((v (vip-dram16 off)))
-    (declare (type u16 v))
-    (if (>= v #x8000) (- (the s32 v) #x10000) (the s32 v))))
 
 (defun vip-fb-pixel (fb lr x y)
   (declare (type u32 fb lr x y))
