@@ -29,6 +29,7 @@ if(CTIL_OPTS)
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/prefix.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/goldcmp.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/testopt.cmake)
 file(MAKE_DIRECTORY ${OUT})
 set(ecl_args)
 set(lisp)
@@ -95,7 +96,7 @@ function(lowcmp_compile_run stem c_file out_var err_var)
             list(APPEND sources ${src})
         endif()
     endforeach()
-    set(base_cflags -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
+    set(base_cflags -std=c99 -ffp-contract=off ${xspe_test_opt} -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix} ${hflag}
         ${host_inc} ${extra_h_dirs})
     if(HOST_H)
@@ -458,6 +459,7 @@ if(PARTS)
             string(APPEND env_sig ";argfile:${a_sha}")
         endif()
     endforeach()
+    string(APPEND env_sig ";opt:${xspe_test_opt}")
     string(SHA256 env_sha "${env_sig}")
     # The headers a part's compile opened, as the compiler said them (-H), are the rest of its key: the list of the
     # last compile under the key above, <key>.hdrs (a line "PATH=SHA256" each), each header read again. A path in

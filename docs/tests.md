@@ -175,6 +175,9 @@ cmake -B build -DXSPE_ACCEPT=OFF
 git diff tests/          # review every change before committing it
 ```
 
+The C that ctil writes for a test program compiles at `-O1` (`tests/testopt.cmake`): such a program is large
+and runs for a moment. `XSPE_TEST_OPT=-O2 ctest --test-dir build ...` runs the tests with the full optimiser.
+
 With `XSPE_ACCEPT=ON` the golden tests write their files instead of
 comparing (`-R <name>` limits it to some). A lowered program that fails to
 compile or exits non-zero still fails. The files in `tests/golden/` hold

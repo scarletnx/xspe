@@ -814,19 +814,33 @@ if(XSPE_TEST_SM53_CORPUS)
 endif()
 # the C compiler's launcher, as xspe_test_caches gives it (tests/CMakeLists.txt): empty for none
 set(present_cc_launcher_arg "-DCC_LAUNCHER=${xspe_cc_launcher_esc}")
-# RES_TARGET: the target that builds RES_DIR's objects (xspe_vk_resolute_objs), which the test declares with the label
-# build:<target> so that tools/ci/run-tests.py builds it first
+# _present_vk_gpu_test(name cc_arg res_dir res_target input expected out [-D...]): two tests, <name>_build, which lowers,
+# compiles and links the presenter (minutes, no device), and <name>, which runs it. Only the second has RUN_SERIAL, so
+# neither ctest nor who takes the card for a run (ctest -R '^<name>$' -FS after the first) holds it for the build.
+# RES_TARGET: the target that builds RES_DIR's objects (xspe_vk_resolute_objs), which the test that links them declares
+# with the label build:<target> so that tools/ci/run-tests.py builds it first
 function(_present_vk_gpu_test name cc_arg res_dir res_target input expected out)
-    add_test(NAME ${name}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}.rsp
+    set(bin ${out}/present)
+    if(WIN32)
+        set(bin ${out}/present.exe)
+    endif()
+    add_test(NAME ${name}_build
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}_build.rsp
             -DPREFIX=${XSPE_PREFIX} ${cc_arg} ${present_cc_launcher_arg}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
-            "-DINPUT=${input}" -DEXPECTED=${expected} -DOUT=${out} -DVALIDATE=ON
-            -DRES_DIR=${res_dir} ${xspe_lowcmp_cache} ${ARGN} -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+            "-DINPUT=${input}" -DOUT=${out}
+            -DRES_DIR=${res_dir} ${xspe_lowcmp_cache} -DPARTS=${XSPE_CTIL_WORKERS} -DBUILD_ONLY=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(${name}_build PROPERTIES
+        FIXTURES_SETUP ${name}_build
+        PROCESSORS ${XSPE_CTIL_WORKERS})
+    set_property(TEST ${name}_build APPEND PROPERTY LABELS build:${res_target})
+    set_property(GLOBAL PROPERTY xspe_input_${name}_build "${input}")
+    xspe_ctil_opts(TESTS ${name}_build OPTS --workers ${XSPE_CTIL_WORKERS})
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -DRUN_ONLY=ON -DBIN=${bin} -DEXPECTED=${expected} -DOUT=${out} -DVALIDATE=ON
+            ${ARGN} -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(${name} PROPERTIES
-        SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-    set_property(TEST ${name} APPEND PROPERTY LABELS build:${res_target})
-    set_property(GLOBAL PROPERTY xspe_input_${name} "${input}")
+        SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE FIXTURES_REQUIRED ${name}_build)
 endfunction()
 # _present_mx_kit_test(name case expected out [-D...] [SETTINGS option value...]): the kit run with CASE, then the
 # settings' options (src/core/setting.lisp)
@@ -881,7 +895,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG} ${present_cc_launcher_arg}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_mx_kit_input}" -DOUT=${present_mx_kit_dir}
-            -DRES_DIR=${present_vk_res_pinned_dir} ${xspe_lowcmp_cache} -DBUILD_ONLY=ON -P ${present_t}/gpu.cmake)
+            -DRES_DIR=${present_vk_res_pinned_dir} ${xspe_lowcmp_cache} -DPARTS=${XSPE_CTIL_WORKERS} -DBUILD_ONLY=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mx_kit PROPERTIES
         FIXTURES_SETUP present_mx_kit
         PROCESSORS ${XSPE_CTIL_WORKERS})
@@ -989,9 +1003,6 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     _present_vk_gpu_test(present_mxcubemipint "${XSPE_CC_ARG}" ${present_vk_res_dir} xspe_vk_resolute
         "${present_mx_dev_lisp};${present_t}/mxcubemipint.lisp" ${XSPE_GOLDEN_DIR}/present_mxcubemipint.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcubemipint)
-    set(present_mx_gpu_tests present_mxdetile_ga10f present_mxcubemipint)
-    set_property(TEST ${present_mx_gpu_tests} PROPERTY PROCESSORS ${XSPE_CTIL_WORKERS})
-    xspe_ctil_opts(TESTS ${present_mx_gpu_tests} OPTS --workers ${XSPE_CTIL_WORKERS})
 endif()
 # Shared SM53 -> SPIR-V plan search (src/sys/nx/gpuvk-sm53.lisp, MX-DEFINE-SPV) warmed once for all present_mx_lisp tests
 xspe_search_fixture(present_nx_search TESTS ${present_nx_search_tests} INPUT ${present_mx_lisp})
