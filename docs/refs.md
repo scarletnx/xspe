@@ -8790,6 +8790,15 @@ code is never translated or copied. Cite the file and the commit.
   90, read 2026-12-08; the APB DMA at 6002_0000h, 1400h bytes, its
   channels' interrupts SPI 104 to 135). Used by src/sys/nx/soc.
 
+- **[LINUXFLOW]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-26
+  for facts only: include/soc/tegra/flowctrl.h (SHA-256
+  65c1b287761c94c6e2c8a4fc445ed41ef657ec29ae42ac6f3e56cccf40971917):
+  the bits of FLOW_CTLR_HALT_CPU<n>_EVENTS that name the interrupts which
+  end a halt, GIC_FIQ (8), GIC_IRQ (9), LIC_FIQ (10), LIC_IRQ (11), the
+  same as [AMS] libraries/libvapours/include/vapours/tegra/
+  tegra_flow_ctlr.hpp has at its commit; flow/flow_api.cpp there sets all
+  four with the mode WAITEVENT. Used by src/sys/nx/soc.
+
 - **[LINUXHOST1X]** The Linux kernel, tag v6.12 (GPL-2.0), read
   2026-12-06 for facts only: drivers/gpu/host1x/hw/hw_host1x05_uclass.h
   (INCR_SYNCPT: INDX 7:0, COND 15:8) and drivers/gpu/host1x/hw/channel_hw.c
