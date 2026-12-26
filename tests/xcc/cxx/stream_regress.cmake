@@ -259,4 +259,59 @@ int main(void) {
             message(FATAL_ERROR "xcc_cxx_stream_regress(tu_memcpy): expected exit 0, got ${st}:\n${ro}${re}")
         endif()
     endif()
+    check_xcc_run(run_default_copy_div 42 "
+struct Inner {
+  int x;
+  Inner(int v = 0) : x(v) {}
+  Inner(const Inner &o) : x(o.x + 1) {}
+  Inner &operator=(const Inner &o) { x = o.x + 2; return *this; }
+};
+struct Box {
+  Inner in;
+  Box(int v) : in(v) {}
+  Box(const Box &) = default;
+  Box &operator=(const Box &) = default;
+  ~Box() = default;
+};
+int main() {
+  Box a(39);
+  Box b(a);
+  Box c(0);
+  c = b;
+  return c.in.x;
+}
+")
+    check_xcc_run(run_virtual_vtable 42 "
+extern \"C\" void __cxa_pure_virtual() {}
+struct Base {
+  int k;
+  Base(int v) : k(v) {}
+  virtual ~Base() = default;
+  virtual int pure(int x) const = 0;
+  virtual int add(int x) const { return k + x; }
+};
+struct Derived : Base {
+  int m;
+  Derived(int v, int w) : Base(v), m(w) {}
+  int pure(int x) const override { return k + m + x; }
+  int add(int x) const override { return k + m * x; }
+};
+int invoke(const Base &b) {
+  return b.pure(2) + b.Base::add(0);
+}
+int main() {
+  if (sizeof(Base) < sizeof(void*) + sizeof(int)) return 1;
+  Derived d(10, 20);
+  return invoke(d);
+}
+")
+    check_xcc_run(run_lambda_fnptr_explspec 42 "
+template<class T> struct Meta { static int get(); };
+template<> inline int Meta<int>::get() { return 30; }
+int apply(int (*fn)(int), int v) { return fn(v); }
+int main() {
+  int (*fp)(int) = [](int x) { return x + 2; };
+  return Meta<int>::get() + apply(fp, 10);
+}
+")
 endif()

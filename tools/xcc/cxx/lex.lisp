@@ -236,23 +236,25 @@
 
 (defmacro def-name-switch (sym-expr default-expr &rest clauses)
   "dispatch on interned xcc symbol SYM-EXPR by exact name string: (((name ...) body...) ...)"
-  (let ((sv (gensym "S")) (by-len nil))
+  (let ((sv (gensym "S")) (id (gensym "ID")) (by-len nil) (cid 0))
     (dolist (cl clauses)
-      (let ((names (car cl)) (body (cdr cl)))
+      (let ((names (car cl)) (k cid))
+        (incf cid)
         (dolist (nm (if (listp names) names (list names)))
           (let ((g (assoc (length nm) by-len)))
-            (if g (push (cons nm body) (cdr g))
-                (push (list (length nm) (cons nm body)) by-len))))))
-    `(let ((,sv ,sym-expr))
-       (declare (type (unsigned-byte 32) ,sv))
-       (if (>= ,sv xcc::+names-cap+)
-           ,default-expr
-           (case (xcc::tx xcc::nm-len ,sv)
-             ,@(loop for (len . entries) in by-len
-                     collect `((,len) (cond ,@(loop for (nm . body) in entries
-                                                    collect `((name-is ,sv ,nm) ,@body))
-                                            (t ,default-expr))))
-             (t ,default-expr))))))
+            (if g (push (cons nm k) (cdr g))
+                (push (list (length nm) (cons nm k)) by-len))))))
+    `(let ((,sv ,sym-expr) (,id #xFFFFFFFF))
+       (declare (type (unsigned-byte 32) ,sv ,id))
+       (when (< ,sv xcc::+names-cap+)
+         (case (xcc::tx xcc::nm-len ,sv)
+           ,@(loop for (len . entries) in by-len
+                   collect `((,len) (cond ,@(loop for (nm . k) in entries
+                                                  collect `((name-is ,sv ,nm) (setq ,id ,k))))))))
+       (case ,id
+         ,@(loop for cl in clauses for k from 0
+                 collect `((,k) ,@(cdr cl)))
+         (t ,default-expr)))))
 
 (defmacro defwords (name table)
   "a function of a name's kind: one test of its length, then of its bytes"

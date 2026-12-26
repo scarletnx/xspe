@@ -605,16 +605,12 @@
   0)
 
 (defun declarator-param-count (d)
-  "count +N-PARAM+ nodes in declarator D's parameter list, or #xFFFFFFFF if none"
+  "count +N-PARAM+ nodes in declarator D's parameter list ((void) is 0), or #xFFFFFFFF if none"
   (declare (type (unsigned-byte 32) d))
   (let ((c (declarator-params-node d)))
     (declare (type (unsigned-byte 32) c))
     (when (/= c 0)
-      (let ((cnt 0))
-        (declare (type (unsigned-byte 32) cnt))
-        (dotimes (k (nn c))
-          (when (= (nk (kid c k)) +n-param+) (setq cnt (+ cnt 1))))
-        (return-from declarator-param-count cnt))))
+      (return-from declarator-param-count (param-count c))))
   #xFFFFFFFF)
 
 (defun ftmpl-node-param-count (tn)
@@ -1306,39 +1302,79 @@
                                                            ta-lp (aref *sp-args* (- sp 1))
                                                            ta-n (aref *sp-nargs* (- sp 1))))))))))
                                        (setq cur (aref *en-next* cur)))))))
-                       (when (/= f 0)
-                         (let* ((is-del (and (= (nk body) +n-body+) (> (nn body) 0)
-                                             (= (leaf-tk (kid body 0)) +k-delete+)))
-                                (is-def (and (= (nk body) +n-body+) (> (nn body) 0)
-                                             (= (leaf-tk (kid body 0)) +k-default+)))
-                                (gflags (logior +ef-instance+ +ef-defined+
-                                                (if is-del +ef-deleted+ 0)
-                                                (if (/= (logand dflags +ds-constexpr+) 0) +ef-constexpr+ 0)
-                                                (if (/= (logand dflags +ds-inline+) 0) +ef-inline+ 0)
-                                                (if (/= (logand dflags +ds-static+) 0) +ef-static+ 0)))
-                                (hit (if (/= ded-sp 0) ded-sp (sp-find f ta-lp ta-n))))
-                           (declare (type (unsigned-byte 32) gflags hit))
-                           (if (/= hit 0)
-                               (let ((g (aref *sp-ent* (- hit 1))))
-                                 (declare (type (unsigned-byte 32) g))
-                                 (setf (aref *en-type* g) ty
-                                       (aref *en-flags* g) (logior (logandc2 (aref *en-flags* g) +ef-deleted+) gflags)
-                                       (aref *sp-params* (- hit 1)) params
-                                       (aref *sp-queued* (- hit 1)) 1)
-                                 (unless (or is-del is-def)
-                                   (queue-body g params body)))
-                               (when (< *nsp* +sp-cap+)
-                                 (let ((idx *nsp*) (g (new-entity +e-func+ sym ty decl)))
-                                   (declare (type (unsigned-byte 32) idx g))
-                                   (setf (aref *en-scope* g) target
-                                         (aref *en-flags* g) gflags
-                                         (aref *sp-tmpl* idx) f (aref *sp-args* idx) ta-lp (aref *sp-nargs* idx) ta-n
-                                         (aref *sp-ent* idx) g (aref *sp-params* idx) params (aref *sp-scope* idx) target
-                                         (aref *sp-queued* idx) 1 (aref *en-spec* g) (+ idx 1))
-                                   (sp-insert idx)
-                                   (setq *nsp* (+ idx 1))
-                                   (unless (or is-del is-def)
-                                     (queue-body g params body)))))))))))))))
+                       (cond
+                         ((/= f 0)
+                          (let* ((is-del (and (= (nk body) +n-body+) (> (nn body) 0)
+                                              (= (leaf-tk (kid body 0)) +k-delete+)))
+                                 (is-def (and (= (nk body) +n-body+) (> (nn body) 0)
+                                              (= (leaf-tk (kid body 0)) +k-default+)))
+                                 (gflags (logior +ef-instance+ +ef-defined+
+                                                 (if is-del +ef-deleted+ 0)
+                                                 (if (/= (logand dflags +ds-constexpr+) 0) +ef-constexpr+ 0)
+                                                 (if (/= (logand dflags +ds-inline+) 0) +ef-inline+ 0)
+                                                 (if (/= (logand dflags +ds-static+) 0) +ef-static+ 0)))
+                                 (hit (if (/= ded-sp 0) ded-sp (sp-find f ta-lp ta-n))))
+                            (declare (type (unsigned-byte 32) gflags hit))
+                            (if (/= hit 0)
+                                (let ((g (aref *sp-ent* (- hit 1))))
+                                  (declare (type (unsigned-byte 32) g))
+                                  (setf (aref *en-type* g) ty
+                                        (aref *en-flags* g) (logior (logandc2 (aref *en-flags* g) +ef-deleted+) gflags)
+                                        (aref *sp-params* (- hit 1)) params
+                                        (aref *sp-queued* (- hit 1)) 1)
+                                  (unless (or is-del is-def)
+                                    (queue-body g params body)))
+                                (when (< *nsp* +sp-cap+)
+                                  (let ((idx *nsp*) (g (new-entity +e-func+ sym ty decl)))
+                                    (declare (type (unsigned-byte 32) idx g))
+                                    (setf (aref *en-scope* g) target
+                                          (aref *en-flags* g) gflags
+                                          (aref *sp-tmpl* idx) f (aref *sp-args* idx) ta-lp (aref *sp-nargs* idx) ta-n
+                                          (aref *sp-ent* idx) g (aref *sp-params* idx) params (aref *sp-scope* idx) target
+                                          (aref *sp-queued* idx) 1 (aref *en-spec* g) (+ idx 1))
+                                    (sp-insert idx)
+                                    (setq *nsp* (+ idx 1))
+                                    (unless (or is-del is-def)
+                                      (queue-body g params body)))))))
+                         ((and (= targs 0) (= (sk target) +s-class+))
+                          ;; [temp.expl.spec]/1: explicit specialization of a non-template member function of a class template
+                          ;; e.g. template<> inline u32 EnumMetadata<AudioEngine>::Index() { ... }
+                          (let ((m 0) (mc (scope-first target sym 0)))
+                            (declare (type (unsigned-byte 32) m mc))
+                            (loop while (and (/= mc 0) (= m 0))
+                                  do (let ((r (resolve-using mc)))
+                                       (declare (type (unsigned-byte 32) r))
+                                       (when (and (= (ek r) +e-func+) (same-signature (etype r) ty))
+                                         (setq m r)))
+                                     (setq mc (aref *en-next* mc)))
+                            (when (/= m 0)
+                              (let* ((is-del (and (= (nk body) +n-body+) (> (nn body) 0)
+                                                  (= (leaf-tk (kid body 0)) +k-delete+)))
+                                     (is-def (and (= (nk body) +n-body+) (> (nn body) 0)
+                                                  (= (leaf-tk (kid body 0)) +k-default+)))
+                                     (is-inl (/= (logand dflags (logior +ds-inline+ +ds-constexpr+ +ds-consteval+)) 0))
+                                     (mflags (logior +ef-defined+
+                                                     (if is-del +ef-deleted+ 0)
+                                                     (if is-def +ef-defaulted+ 0)
+                                                     (if (/= (logand dflags (logior +ds-constexpr+ +ds-consteval+)) 0) +ef-constexpr+ 0)
+                                                     (if is-inl +ef-inline+ 0)
+                                                     (if (not is-inl) +ef-used+ 0))))
+                                (declare (type (unsigned-byte 32) mflags))
+                                (setf (aref *en-flags* m) (logior (logandc2 (aref *en-flags* m) +ef-deleted+) mflags))
+                                (unless (or is-del is-def)
+                                  (let ((replaced 0))
+                                    (declare (type (unsigned-byte 32) replaced))
+                                    (dotimes (qi *nq*)
+                                      (when (= (aref *q-fn* qi) m)
+                                        (setf (aref *q-params* qi) params (aref *q-body* qi) body (aref *q-busy* qi) 0)
+                                        (setq replaced 1)
+                                        (return)))
+                                    (when (= replaced 0)
+                                      (let ((save-inst *instance*))
+                                        (declare (type (unsigned-byte 32) save-inst))
+                                        (setq *instance* (find-spec-of-entity (aref *s2-entity* target)))
+                                        (queue-body m params body)
+                                        (setq *instance* save-inst))))))))))))))))))
       ;; other explicit specializations: accept cleanly
       (t nil))))
 
@@ -3521,7 +3557,7 @@
         (setq *scope* s2 *vis* #xFFFFFFFF *this* 0 *cur-class* pcls *cur-fn* 0
               *tscope* 0 *in-template* 0 *instance* psp *cfail* 0 *no-user* 0
               *bad* 0 *bad-tok* 0 *bad-sym* 0)
-        (let ((ft (function-type dp (mk0 +tk-void+ 0) dp)))
+        (let ((ft (function-type dp (t-auto) dp)))
           (declare (type (unsigned-byte 32) ft))
           (when (and (= *bad* 0) (func-p ft) (= (fn-nparams ft) (fn-nparams gty)))
             (setq ok t)

@@ -42,7 +42,11 @@
   (+ef-depconst+ "a const or constexpr variable with a value-dependent initializer")
   (+ef-friend+ "a friend function defined in a class")
   (+ef-mutable+ "a mutable non-static data member")
-  (+ef-constrained+ "a member function declared with a satisfied trailing requires-clause"))
+  (+ef-constrained+ "a member function declared with a satisfied trailing requires-clause")
+  (+ef-virtual+ "a virtual member function")
+  (+ef-pure+ "a pure virtual (= 0) member function")
+  (+ef-tls+ "a thread_local variable")
+  (+ef-abi-tagged+ "entity carries an explicit __attribute__((abi_tag(...)))"))
 
 (def-bit-flags
   (+cf-user-ctor+ "a constructor is declared")
@@ -316,11 +320,58 @@
     (setf (aref *conv-cls* *nconv*) cls (aref *conv-fn* *nconv*) fn)
     (setq *nconv* (+ *nconv* 1))))
 
+(defconstant +abitag-cap+ 4096)
+(defarray *abitag-ent* +abitag-cap+)
+(defarray *abitag-sym* +abitag-cap+)
+(defvar *nabitag* 0 "registered entity abi_tag attributes")
+(declaim (type (unsigned-byte 32) *nabitag*))
+
+(defun entity-set-abitag (e sym)
+  "attach ABI tag symbol SYM (e.g. cxx11) to entity E"
+  (declare (type (unsigned-byte 32) e sym))
+  (when (and (/= e 0) (/= sym 0))
+    (when (eflag e +ef-abi-tagged+)
+      (dotimes (i *nabitag*)
+        (when (and (= (aref *abitag-ent* i) e) (= (aref *abitag-sym* i) sym))
+          (return-from entity-set-abitag))))
+    (when (< *nabitag* +abitag-cap+)
+      (setf (aref *abitag-ent* *nabitag*) e (aref *abitag-sym* *nabitag*) sym)
+      (setq *nabitag* (+ *nabitag* 1))
+      (set-eflag e +ef-abi-tagged+))))
+
+(defun entity-abitag (e)
+  "return the ABI tag symbol of entity E, or 0"
+  (declare (type (unsigned-byte 32) e))
+  (when (and (/= e 0) (eflag e +ef-abi-tagged+))
+    (dotimes (i *nabitag*)
+      (when (= (aref *abitag-ent* i) e)
+        (return-from entity-abitag (aref *abitag-sym* i)))))
+  0)
+
+(defconstant +vt-cls-cap+ 4096)
+(defconstant +vt-fn-cap+ 32768)
+(defarray *vt-cls* +vt-cls-cap+)
+(defarray *vt-off* +vt-cls-cap+)
+(defarray *vt-len* +vt-cls-cap+)
+(defarray *vt-fn* +vt-fn-cap+) ; entity id, bit 31 set for D0 deleting destructor slot
+(defvar *nvt-cls* 0 "registered polymorphic class vtables")
+(defvar *nvt-fn* 0 "allocated vtable function slots")
+(declaim (type (unsigned-byte 32) *nvt-cls* *nvt-fn*))
+
+(defun class-vtable-index (c)
+  "1 + index in *VT-CLS* for polymorphic class C, or 0"
+  (declare (type (unsigned-byte 32) c))
+  (dotimes (i *nvt-cls*)
+    (when (= (aref *vt-cls* i) c)
+      (return-from class-vtable-index (+ i 1))))
+  0)
+
 (defun scopes-reset ()
   (when (/= *scopes-dirty* 0)
     (dotimes (i +n2-cap+) (setf (aref *n2-scope* i) 0)))
   (setq *scopes-dirty* 1 *nsc2* 0 *n2-used* 0 *nud* 0 *nents* 0 *vis* #xFFFFFFFF
-        *n2-undo-n* 0 *ephem-depth* 0 *ephem-tainted* 0 *ephem-sc0* 0 *nxb* 0 *nconv* 0)
+        *n2-undo-n* 0 *ephem-depth* 0 *ephem-tainted* 0 *ephem-sc0* 0 *nxb* 0 *nconv* 0 *nabitag* 0
+        *nvt-cls* 0 *nvt-fn* 0)
   (setq *scope* (new-scope +s-namespace+ 0 0)))
 
 ;;; ---- lookup -------------------------------------------------------------------------------------

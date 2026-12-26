@@ -50,10 +50,10 @@
 (defpackage :elfout
   (:use :cl :core)
   (:export #:elf-eh-byte #:elf-lsda-byte #:elf-eh-put4 #:+elf-eh+ #:+elf-lsda+ #:*elf-neh* #:*elf-nlsda*
-           #:elf-reset #:elf-set-format #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
+           #:elf-reset #:elf-set-format #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
            #:coff-write #:pe-exec-write #:pe-import-lib-add #:macho-write #:elf-arch-fact
-           #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+
-           #:+r-x86-64-64+ #:+r-x86-64-pc32+ #:+r-x86-64-plt32+ #:+r-aarch64-abs64+ #:+r-aarch64-call26+
+           #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+ #:+elf-tls+
+           #:+r-x86-64-64+ #:+r-x86-64-pc32+ #:+r-x86-64-plt32+ #:+r-x86-64-gottpoff+ #:+r-aarch64-abs64+ #:+r-aarch64-call26+
            #:+r-aarch64-jump26+ #:+r-aarch64-adr-prel-pg-hi21+ #:+r-aarch64-add-abs-lo12-nc+
            #:+r-riscv-64+ #:+r-riscv-call-plt+ #:+r-riscv-pcrel-hi20+ #:+r-riscv-pcrel-lo12-i+
            #:+r-ppc64-addr64+ #:+r-ppc64-rel24+ #:+r-ppc64-rel16-lo+ #:+r-ppc64-rel16-ha+
@@ -74,9 +74,11 @@
 (defconstant +elf-eh-room+ (ash 1 23) "the bytes .eh_frame may take, and .gcc_except_table")
 (defconstant +elf-func+ 2)
 (defconstant +elf-object+ 1)
+(defconstant +elf-tls+ 6)
 (defconstant +r-x86-64-64+ 1)
 (defconstant +r-x86-64-pc32+ 2)
 (defconstant +r-x86-64-plt32+ 4)
+(defconstant +r-x86-64-gottpoff+ 22)
 (defconstant +r-aarch64-abs64+ 257)
 (defconstant +r-aarch64-adr-prel-pg-hi21+ 275)
 (defconstant +r-aarch64-add-abs-lo12-nc+ 277)
@@ -279,6 +281,35 @@
   (declare (type u32 k))
   (aref *elf-sym-value* k))
 
+(defun elf-find-defined-sym (name len)
+  "find an already-defined symbol in *ELF-SYM-* matching LEN bytes at guest address NAME -> sym index, or 0"
+  (declare (type u64 name) (type u32 len))
+  (loop for k from 1 below *elf-nsyms*
+        do (when (/= (aref *elf-sym-sec* k) +elf-undef+)
+             (let ((off (aref *elf-sym-name* k)))
+               (declare (type u32 off))
+               (when (and (< (+ off len) *elf-nstrtab*)
+                          (= (mem-read 8 (+ *elf-strtab* off len)) 0))
+                 (let ((eq t))
+                   (dotimes (j len)
+                     (when (/= (mem-read 8 (+ *elf-strtab* off j)) (mem-read 8 (+ name j)))
+                       (setq eq nil)
+                       (return)))
+                   (when eq (return-from elf-find-defined-sym k)))))))
+  0)
+
+(defun elf-sym-define (k section value size kind global)
+  "redefine previously allocated symbol K with SECTION, VALUE, SIZE, KIND and binding GLOBAL (0=local, 1=global, 2=weak)"
+  (declare (type u32 k) (type u64 value size) (type u8 section kind global))
+  (when (and (> k 0) (< k +elf-max-syms+))
+    (setf (aref *elf-sym-info* k)
+          (logior (ash (logand global 15) 4)
+                  (if (and (= section +elf-undef+) (/= kind +elf-tls+)) 0 kind))
+          (aref *elf-sym-sec* k) section
+          (aref *elf-sym-value* k) value
+          (aref *elf-sym-size* k) size))
+  nil)
+
 (defun elf-symbol (name len section value size kind global)
   (declare (type u64 name value size) (type u32 len) (type u8 section kind global))
   (let ((k *elf-nsyms*))
@@ -286,7 +317,9 @@
       (setq *elf-failed* 1 *elf-nsyms* (+ k 1))
       (return-from elf-symbol 0))
     (setf (aref *elf-sym-name* k) (elf-string name len)
-          (aref *elf-sym-info* k) (logior (ash (logand global 15) 4) (if (= section +elf-undef+) 0 kind))
+          (aref *elf-sym-info* k)
+          (logior (ash (logand global 15) 4)
+                  (if (and (= section +elf-undef+) (/= kind +elf-tls+)) 0 kind))
           (aref *elf-sym-sec* k) section
           (aref *elf-sym-value* k) value
           (aref *elf-sym-size* k) size)
