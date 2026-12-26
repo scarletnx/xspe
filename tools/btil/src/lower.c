@@ -1280,15 +1280,13 @@ static void emit(fctx *c, const char *f, ...)
 
 static void emit(fctx *c, const char *f, ...)
 {
-	static const char tabs[] = "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t";
+	/* Deeply nested generated decisions need no more leading space. */
+	static const char tabs[] = "\t\t\t\t\t\t\t\t";
 	char buf[4096];
 	va_list ap, ap2;
-	int ind = c->ind, n;
-	while (ind > 0) {
-		int chunk = ind > 32 ? 32 : ind;
-		sb_addn(c->out, tabs, (size_t)chunk);
-		ind -= chunk;
-	}
+	int n;
+	if (c->ind > 0)
+		sb_addn(c->out, tabs, (size_t)c->ind < sizeof tabs ? (size_t)c->ind : sizeof tabs - 1);
 	va_start(ap, f);
 	va_copy(ap2, ap);
 	n = ctil_vfmt(buf, sizeof buf - 1, f, ap2);
@@ -13661,6 +13659,8 @@ static void assign_spec_sections(spec **esps, L *ecnames, int nent)
 		size_t clen = s->code ? strlen(s->code) : 0;
 		uint32_t est_bytes = (uint32_t)(clen / 12u) + 32u;
 		uint32_t est_uops;
+		if (clen > 5u * 1024u * 1024u)
+			fprintf(stderr, "ctil: warning: %s has %zu bytes of C in one function\n", s->cname, clen);
 		for (k = 0; k < nent; k++) {
 			if (esps[k] == s && !strcmp(STR_P(ecnames[k]), "main")) {
 				is_main = 1;
