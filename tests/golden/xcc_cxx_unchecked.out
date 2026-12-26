@@ -59,8 +59,8 @@ ok
 ok
 [exit 0]
 == float_constant
-float_constant.cpp:1:101: not checked: a floating constant expression
-[exit 1]
+ok
+[exit 0]
 == block_extern
 block_extern.cpp:1:34: not checked: linkage specifications
 [exit 1]
@@ -107,7 +107,7 @@ template_partial_ambig.cpp:1:118: not checked: partial ordering of templates: f
 ok
 [exit 0]
 == requires_float_refusal
-requires_float_refusal.cpp:1:31: not checked: this expression in a constant expression
+requires_float_refusal.cpp:1:68: error: no matching function for this call: ff
 [exit 1]
 == template_requires
 ok
@@ -125,13 +125,13 @@ partial_order_val_vs_cref.cpp:1:114: not checked: partial ordering of templates:
 ftmpl_retmod_distinct.cpp:1:74: not checked: partial ordering of templates: rmod
 [exit 1]
 == partial_spec_float_refusal
-partial_spec_float_refusal.cpp:1:82: not checked: this expression in a constant expression
-[exit 1]
+ok
+[exit 0]
 == concept_float_refusal
-concept_float_refusal.cpp:1:62: not checked: this expression in a constant expression
-[exit 1]
+ok
+[exit 0]
 == type_constraint_float_refusal
-type_constraint_float_refusal.cpp:1:92: not checked: a floating constant expression
+type_constraint_float_refusal.cpp:1:108: error: a static assertion failed
 [exit 1]
 == partial_order_sizeof_synth_r4
 partial_order_sizeof_synth_r4.cpp:1:167: not checked: partial ordering of templates: szf

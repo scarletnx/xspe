@@ -1339,7 +1339,10 @@
                           (aot-emit-reloc place 4 *aot-img-sym* (- addr *aot-base*)))
                          (t (aot-fix place addr 14)))))
                 ((= kind 4) (aot-reloc place 4 (wrap 32 (aref *rec-aot-rel-addr* k))))
-                (t (aot-reloc place 0 (if (= kind 0) *aot-step-sym* (wrap 32 (aref *rec-aot-rel-addr* k))))))))
+                (t (aot-reloc place 0 (if (= kind 0)
+                                          (progn (when (= *aot-step-sym* 0) (setq *aot-step-sym* (aot-step-symbol)))
+                                                 *aot-step-sym*)
+                                          (wrap 32 (aref *rec-aot-rel-addr* k))))))))
       ;; Track if this block ended directly with an unconditional intra-function kind-5 jump
       (let ((jlen (rec-aot-jump-len))
             (jnotes (rec-aot-jump-notes)))
@@ -5281,7 +5284,7 @@
   (syslin-reset)
   (idiom-reset)
   (rec-aot-fp-reset-fn)
-  (setq *aot-step-sym* (aot-step-symbol))
+  (setq *aot-step-sym* 0)
   ;; .data: the table, the image's words, the descriptor
   (setq *aot-table-off* 0)
   (dotimes (i (* 4 *aot-ncode*)) (elfout:elf-data-byte 0))
