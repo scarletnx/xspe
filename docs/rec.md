@@ -1263,7 +1263,7 @@ imm32), cdecl calls and 7 registers.
 | the block table: at most the host's `:slot-bits` (2^16 on IA-32 or with `rec-small`, 2^20 on x86-64), capped by the machine's `XSPE_MACHINE_REC_SLOT_BITS` (`:rec-slot-bits`, 2^13..2^18 for smaller guests) and twice a small guest's instruction starts; link cells scale with slots (`min(host, 4 * slots)`) | `XSPE_MACHINE_REC_SLOT_BITS`, `:slot-bits`, `src/rec/regmap.lisp`, `src/rec/hosts.lisp`, `src/rec/block.lisp` |
 | blocks at aligned KSEG0/KSEG1 RDRAM addresses; COP0 moves, TLB, CACHE and register jumps are outside a block; an instruction that leaves the straight path (an exception, a jump, an interrupt, code written) leaves the block | `src/rec/mips.lisp` (`mips-outside-p`), `src/rec/n64.lisp` (`rec-step`) |
 | branches and their delay slots in a block: the condition from the branch's symexec (16 of 16 proved), the next pc selected without a jump (NEG, AND, ADD); a likely branch not taken leaves before its slot | `mips-branch-info` (isel), `rec-emit-branch` |
-| loads from RDRAM in a block: the address and a guard (the base sign-extended) as plans; then the test that the address is KSEG0/KSEG1 RDRAM and aligned, a load from guest memory and BSWAP; any other access through the interpreter (7 of 7 loads proved) | `mips-load-info` (isel), `rec-emit-load`, n64.lisp's `rec-mem-read`, `host-mem-base` |
+| loads from RDRAM in a block: the address and a guard (the base sign-extended) as plans; then the test that the address is KSEG0/KSEG1 RDRAM and aligned, a load from guest memory and BSWAP; any other access through the interpreter (7 of 7 aligned loads proved on IA-32; 11 of 11 loads including `lwl`/`lwr`/`ldl`/`ldr` and native RMW stores `swl`/`swr`/`sdl`/`sdr` proved on 64-bit hosts) | `mips-load-info` / `mips-store-info` (isel), `rec-emit-load`, `rec-emit-store`, n64.lisp's `rec-mem-read` / `rec-mem-write`, `host-mem-base` |
 | a device access (not RDRAM) leaves the block before the instruction; the loop steps it | `rec-io-p`, `*rec-unrun*` |
 | the run loop: blocks one after another while they fit in the budget (next event, Count = Compare, the limits), else one step | n64.lisp's `cpu-steps`, `rec-run-blocks`; `src/sys/n64/loop.lisp` |
 | code written in RDRAM (CPU, PI, SP DMA) drops the blocks that can hold it, per 256-byte line | `src/sys/n64/rdram.lisp`, `rec-code-check` |
@@ -1395,16 +1395,15 @@ for the R5900, VR4300, R3000A, RSP and Allegrex). An instruction's emitter takes
 |---|---|
 | the pair: a guest register is a host register, 64 bits; the cover finds a 32-bit operation's form and its `MOVSXD`, a condition's `SETcc` | `src/isel/guest-mips.lisp` (`mips-rec-host-derive`) |
 | r9 guest memory (RDRAM at its physical address), r10 the state, r11-r15 the hot registers, the scratch and the XMM registers as the PowerPC's | `define-auto-regmap` (`src/rec/regmap.lisp`) |
-| loads from RDRAM: the address is a plan (64 bits); the block tests that it is a sign-extended 32-bit KSEG0 or KSEG1 address in RDRAM, aligned, reads `[membase + offset]` and `BSWAP`s; any other access through the interpreter | `rec-emit-load` |
+| loads and stores to RDRAM: the address is a plan (64 bits); the block tests that it is a sign-extended 32-bit KSEG0 or KSEG1 address in RDRAM, aligned (and not a marked code line on stores), reads/writes `[membase + offset]` and `BSWAP`s (RMW stores `swl`/`swr`/`sdl`/`sdr` validate once, read, merge, and write back); any other access through the interpreter | `rec-emit-load`, `rec-emit-store` |
 | libultra's functions found by their code (`:via :match`, src/sys/n64/libultra.lisp: one tree over every pattern, run over the megabyte at the entry point when the CPU first reaches it): a `:thunk` site is the run loop's (`ultra-step` calls the HLE and returns to ra; blocks stop there), an `:inline` one (or `:any`) is a block of one word, `+ultra-word+`, which ends the block and whose interpreter call is the HLE (blocks link into it as into any other); a site is checked against its pattern before each use | `rec-fetch`, `rec-step`, `rec-ends-block-p`, `cpu-steps` |
 
 **Coverage** (`isel_vr4300x86`, every plan proved by SAT): 42 of 42
 instructions with one GPR result: ADD ADDI ADDU ADDIU SUB SUBU AND OR XOR
 NOR ANDI ORI XORI LUI SLL SRL SRA SLLV SRLV SRAV SLT SLTU SLTI SLTIU MFHI
 MFLO DADD DADDU DADDI DADDIU DSUB DSUBU DSLL DSRL DSRA DSLL32 DSRL32 DSRA32
-DSLLV DSRLV DSRAV CFC1, an overflow tested before the commit. Also proved: the 16 branch conditions and the
-7 loads (LB LBU LH LHU LW LD LWU: the address and the value, 14 plans).
-Stores, COP0, COP1 and the multiplier call the interpreter. On both hosts an
+DSLLV DSRLV DSRAV CFC1, an overflow tested before the commit. Also proved: the 16 branch conditions, all 11 loads (LB LBU LH LHU LW LD LWU LWL LWR LDL LDR: the address and the value, 22 plans), and all 8 stores (SB SH SW SD SWL SWR SDL SDR, with RMW merge plans for SWL/SWR/SDL/SDR).
+COP0, COP1 and the multiplier call the interpreter. On both hosts an
 instruction whose one result goes to r0 and that cannot trap takes no code
 when symexec with that field 0 finds it writes nothing (the description's r0
 keeps 0): NOP (SLL r0, r0, 0) is native, as are the covered instructions'

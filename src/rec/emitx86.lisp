@@ -574,9 +574,10 @@
               :i386 (nil))))
     (t (rec-host-case
          :x86-64 ((rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
-                  (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
-                  (rec-x86-mem (rec-form mov.r64.r/m64) k1 k1 0 0)
-                  (rec-state-out high 64 k1))
+                  (when (/= high 0)
+                    (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
+                    (rec-x86-mem (rec-form mov.r64.r/m64) k1 k1 0 0)
+                    (rec-state-out high 64 k1)))
          :i386 (nil))))
   nil)
 

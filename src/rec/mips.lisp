@@ -443,20 +443,29 @@
     (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (decode (mips-decoder isa)))
       (dolist (row (isel:mips-rec-load-variants (rec-mips-isel-host) isa))
         (destructuring-bind (name n avs vvs) row
-          (when (and (some (fits-on isa) avs) (some (fits-on isa) vvs))
-            (let* ((i (find-insn isa name)) (k (insn-index i))
-                   (high (getf (isel:mips-load-info i) :high))
-                   (fa (mips-rec-name prefix "LOAD-ADDR/" (symbol-name name)))
-                   (fv (mips-rec-name prefix "LOAD-VALUE/" (symbol-name name))))
-              (push (gen-emitter fa i avs) defs)
-              (push (gen-emitter fv i vvs) defs)
-              (push `(,k ,n) bits)
-              (push `(,k (,fa insn emit)) addrs)
-              (push `(,k (,fv insn emit)) values)
-              ;; (:rf FILE field): its register's 64 bits in the state
-              (when high
-                (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
-                      highs))))))
+          (let ((held (if (and (= (mips-limb-bits) 32) (= n 64)) 2 1)))
+            (when (and (some (fits-on isa) avs) (some (fits-on isa held) vvs))
+              (let* ((i (find-insn isa name)) (k (insn-index i))
+                     (info (isel:mips-load-info i))
+                     (high (getf info :high))
+                     (dest (getf info :dest))
+                     (fa (mips-rec-name prefix "LOAD-ADDR/" (symbol-name name)))
+                     (fv (mips-rec-name prefix "LOAD-VALUE/" (symbol-name name))))
+                (push (gen-emitter fa i avs) defs)
+                (let ((*rec-gen-held-temps* held))
+                  (push (gen-emitter fv i vvs) defs))
+                (push `(,k ,n) bits)
+                (push `(,k (,fa insn emit)) addrs)
+                (push `(,k (,fv insn emit)) values)
+                ;; (:rf FILE field): its register's 64 bits in the state (0 when destination is r0)
+                (when high
+                  (let ((reg (mips-field-code (third high) i)))
+                    (push (if (and (symbolp dest) (eq (third high) dest))
+                              `(,k (let ((r ,reg))
+                                     (declare (type u32 r))
+                                     (if (= r 0) 0 (+ (slot-offset isa.mips::mips ,(second high)) (* 8 r)))))
+                              `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,reg))))
+                          highs))))))))
       `(,@(nreverse defs)
         (defun ,(mips-rec-name prefix "LOAD-HIGH") (insn)
           "a 128-bit load's high 64 bits: the state offset of the register they go to (MIPS-LOAD-INFO's :high),
@@ -476,25 +485,31 @@
   (defun store-defs (isa prefix)
     "the stores a block runs natively (the pair's store plans, isel's MIPS-REC-STORE-VARIANTS), PREFIX's: P-STORE-BITS
      (the access's bits, 0 none), P-STORE-ADDR (the address plans, into (:keep 0), which the machine's
-     REC-MEM-WRITE tests), P-STORE-VALUE (the value plans, into (:keep 1)) and P-STORE-HIGH (a 128-bit
-     store's high 64 bits, a register of a file the plans do not hold: its offset in the state, 0 none)"
-    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (decode (mips-decoder isa)))
+     REC-MEM-WRITE tests), P-STORE-VALUE (the value plans, into (:keep 1)), P-STORE-HIGH (a 128-bit
+     store's high 64 bits, a register of a file the plans do not hold: its offset in the state, 0 none),
+     and P-STORE-RMW (1 for read-modify-write stores such as SWL/SWR/SDL/SDR, 0 otherwise)"
+    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (rmws nil) (decode (mips-decoder isa)))
       (dolist (row (isel:mips-rec-store-variants (rec-mips-isel-host) isa))
         (destructuring-bind (name n avs vvs) row
-          (when (and (some (fits-on isa) avs) (some (fits-on isa) vvs))
-            (let* ((i (find-insn isa name)) (k (insn-index i))
-                   (high (getf (isel:mips-store-info i) :high))
-                   (fa (mips-rec-name prefix "STORE-ADDR/" (symbol-name name)))
-                   (fv (mips-rec-name prefix "STORE-VALUE/" (symbol-name name))))
-              (push (gen-emitter fa i avs) defs)
-              (push (gen-emitter fv i vvs) defs)
-              (push `(,k ,n) bits)
-              (push `(,k (,fa insn emit)) addrs)
-              (push `(,k (,fv insn emit)) values)
-              ;; (:rf FILE field): its register's 64 bits in the state
-              (when high
-                (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
-                      highs))))))
+          (let* ((i (find-insn isa name))
+                 (info (isel:mips-store-info i))
+                 (held (if (getf info :rmw) 2 1)))
+            (when (and (some (fits-on isa) avs) (some (fits-on isa held) vvs))
+              (let* ((k (insn-index i))
+                     (high (getf info :high))
+                     (fa (mips-rec-name prefix "STORE-ADDR/" (symbol-name name)))
+                     (fv (mips-rec-name prefix "STORE-VALUE/" (symbol-name name))))
+                (push (gen-emitter fa i avs) defs)
+                (let ((*rec-gen-held-temps* held))
+                  (push (gen-emitter fv i vvs) defs))
+                (push `(,k ,n) bits)
+                (push `(,k (,fa insn emit)) addrs)
+                (push `(,k (,fv insn emit)) values)
+                (when (getf info :rmw) (push `(,k 1) rmws))
+                ;; (:rf FILE field): its register's 64 bits in the state
+                (when high
+                  (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
+                        highs)))))))
       `(,@(nreverse defs)
         (defun ,(mips-rec-name prefix "STORE-BITS") (insn)
           (declare (type u32 insn))
@@ -507,7 +522,10 @@
           (case (,decode insn) ,@(nreverse values) (t nil)))
         (defun ,(mips-rec-name prefix "STORE-HIGH") (insn)
           (declare (type u32 insn) (ignorable insn))
-          (case (,decode insn) ,@(nreverse highs) (t 0))))))
+          (case (,decode insn) ,@(nreverse highs) (t 0)))
+        (defun ,(mips-rec-name prefix "STORE-RMW") (insn)
+          (declare (type u32 insn) (ignorable insn))
+          (case (,decode insn) ,@(nreverse rmws) (t 0))))))
 
   (defun vaddr-defs (isa prefix)
     "P-VADDR: the address a load or store accesses (64 bits on the
@@ -1662,7 +1680,13 @@
 (defun rec-store-count (insn)
   "the value's plans of a store the first pass counts (its address's REC-NATIVE-STORE-P counted)"
   (declare (type u32 insn))
-  (rec-store-value insn nil)
+  (let ((before *rec-temps-max*) (held (if (= (rec-store-rmw insn) 1) 2 1)))
+    (declare (type u8 before held))
+    (setq *rec-temps-max* 0)
+    (rec-store-value insn nil)
+    (let ((need (min (+ *rec-temps-max* held) +rec-nscratch+)))
+      (declare (type u8 need))
+      (setq *rec-temps-max* (if (> before need) before need))))
   (rec-need-temps (rec-ram-write-temps))
   nil)
 
@@ -1674,13 +1698,26 @@
   "store INSN at AT, the block's I-th, PREV the GPR a value is in flight to (0 none): to the machine's memory
    natively, else through the interpreter"
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
-  (let ((done 0) (pre-dirty *rec-dirty*))
-    (declare (type u32 done) (type u64 pre-dirty))
+  (let ((done 0) (pre-dirty *rec-dirty*) (n (rec-store-bits insn)))
+    (declare (type u32 done n) (type u64 pre-dirty))
     (setq *rec-reserved* 0 *rec-nouts* 0)
     (rec-begin-insn)
     (rec-store-addr insn t)
-    (rec-store-value insn t)
-    (rec-mem-write (rec-store-bits insn) (rec-store-high insn))
+    (if (= (rec-store-rmw insn) 1)
+        (progn
+          (setq *rec-acc-insn-i* i)
+          (rec-mem-rmw-read n)
+          (let ((off (aref *rec-kept* 0)) (ld (aref *rec-loaded* 0)))
+            (declare (type u8 off ld))
+            (setq *rec-reserved* 0)
+            (rec-reserve off)
+            (rec-reserve ld)
+            (rec-store-value insn t)
+            (setf (aref *rec-kept* 0) off)
+            (rec-mem-rmw-write n)))
+        (progn
+          (rec-store-value insn t)
+          (rec-mem-write n (rec-store-high insn))))
     (setq *rec-reserved* 0)
     (unless (= prev 0) (rec-land prev insn))
     (when (/= *rec-nouts* 0)
@@ -1726,7 +1763,13 @@
 (defun rec-load-count (insn)
   "the value's plans of a load the first pass counts (its address's REC-NATIVE-LOAD-P counted)"
   (declare (type u32 insn))
-  (rec-load-value insn nil)
+  (let ((before *rec-temps-max*) (held (if (and (= (rec-word-bits) 32) (= (rec-load-bits insn) 64)) 2 1)))
+    (declare (type u8 before held))
+    (setq *rec-temps-max* 0)
+    (rec-load-value insn nil)
+    (let ((need (min (+ *rec-temps-max* held) +rec-nscratch+)))
+      (declare (type u8 need))
+      (setq *rec-temps-max* (if (> before need) before need))))
   (rec-need-temps 3)
   nil)
 
@@ -1816,9 +1859,11 @@
         (error "~(~A~): the offset ~S is not in ~S's code memory [~X, ~X)" who range (second st) base end))
       `((let ((k (rec-temp)) (l (rec-temp)))
           (declare (type u8 k l))
-          (rec-record-out (rec-emit-code-line-check k1 ,base ,shift (,(rec-lines-at-of pkg) ,lines) k l))))))
+          (rec-record-out (rec-emit-code-line-check k1 ,base ,shift (,(rec-lines-at-of pkg) ,lines) k l))
+          (rec-temp-free k 255)
+          (rec-temp-free l 255)))))
 
-  (defun ram-step-forms (who steps)
+  (defun ram-step-forms (who steps &key rmw)
     "the code of the memory map's STEPS (above) for WHO (a macro's name, for its errors): K1 the offset in guest
      memory of the address in K0, else a jump out (REC-RECORD-OUT); a store's steps (WHO DEFINE-REC-RAM-WRITE) send
      every address no window holds out. When (:window ...) appears after (:clear ...), RAM is checked first on the
@@ -1839,8 +1884,6 @@
       (when (and ram-first-win
                  (> (count-if (lambda (st) (and (consp st) (eq (car st) :clear))) steps) 1))
         (error "~(~A~): one (:clear M) step at most with RAM-first (:window ...): ~S" who steps))
-      (when (and store-p win-zero)
-        (error "~(~A~): :zero-wait is a load window's option: ~S" who window-p))
       ;; a store's steps past its windows reach a memory that may hold code: they end with the code lines' test
       (when (and store-p (find-if-not (lambda (st) (or (eq st :align) (and (consp st) (eq (car st) :window)))) steps)
                  (not (and (consp (car (last non-win-steps))) (eq (car (car (last non-win-steps))) :code))))
@@ -1902,7 +1945,7 @@
                      (rec-patch-rel32 windows)
                      ,(rec-miss `(rec-emit-range-guard k1 k0 ,(or win-mask #xFFFFFFFF) ,(second window-p) ,(third window-p) 0))
                      ,win-addr
-                     ,@(when win-zero
+                     ,@(when (and win-zero (or (not store-p) rmw))
                          '((when (= *rec-chain* 1)
                              (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))
                      (rec-patch-rel32 past)))
@@ -1911,12 +1954,15 @@
                    `((rec-record-out (rec-emit-skip))
                      ,@(when window-p
                          `((rec-patch-rel32 windows)
-                           ,win-addr))))
+                           ,win-addr
+                           ,@(when (and win-zero rmw)
+                               '((when (= *rec-chain* 1)
+                                   (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))))))
                   (window-p
                    `((setq past (rec-emit-skip))
                      (rec-patch-rel32 windows)
                      ,win-addr
-                     ,@(when win-zero
+                     ,@(when (and win-zero (or (not store-p) rmw))
                          '((when (= *rec-chain* 1)
                              (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))
                      (rec-patch-rel32 past))))))))))
@@ -2036,6 +2082,24 @@
                      (dotimes (j *rec-io-nouts*) (rec-patch-rel32 (aref *rec-io-outs* j)))
                      (rec-emit-io-write-call k0 v k1 io-entry *rec-insn-pc* *rec-insn-index*)
                      (rec-patch-rel32 io-done))))))
+         nil)
+       (defun ,(mips-rec-name prefix "MEM-RMW-READ") (n)
+         "validate the address in (:keep 0) against the store map's steps (no I/O path: falls back on miss),
+          read N bits from guest RAM into *REC-LOADED*[0], and keep the validated RAM offset in (:keep 0)"
+         (declare (type u32 n) (ignorable n))
+         ,@(let ((rmw-steps (remove io-step steps)))
+             (when rmw-steps
+               `((let ((k0 (aref *rec-kept* 0)) (k1 (rec-temp)) (windows 0) (past 0))
+                   (declare (type u8 k0 k1) (type u32 windows past) (ignorable k0 windows past))
+                   ,@(ram-step-forms 'define-rec-ram-write rmw-steps :rmw t)
+                   (rec-emit-ram-read n k0 k1 0 ,(if (member :bswap rmw-steps) 1 0))
+                   (setf (aref *rec-kept* 0) k1 (aref *rec-loaded* 0) k0)))))
+         nil)
+       (defun ,(mips-rec-name prefix "MEM-RMW-WRITE") (n)
+         "write the N-bit merged value in (:keep 1) to the validated RAM offset kept in (:keep 0)"
+         (declare (type u32 n) (ignorable n))
+         ,@(when steps
+             `((rec-emit-ram-write n (aref *rec-kept* 1) (aref *rec-kept* 0) 0 ,(if (member :bswap steps) 1 0))))
          nil))))
 
 (defun rec-emit-load (at i insn prev)

@@ -30,7 +30,7 @@
 ;; zero-wait count and last dynamic position so REC-ACCOUNT stays cycle-exact); stores to RAM check the code-line watch
 ;; table first and fall back to the interpreter when a line holds translated code.
 (define-rec-ram-read :align (:below #xC0000000) (:clear #x1F800000) (:mask #x1FFFFF) (:window #x1F800000 #x400 #x7FFFFFFF :zero-wait t))
-(define-rec-ram-write :align (:below #xC0000000) (:clear #x1F800000) (:mask #x1FFFFF) (:code :sys.ps1) (:window #x1F800000 #x400 #x7FFFFFFF))
+(define-rec-ram-write :align (:below #xC0000000) (:clear #x1F800000) (:mask #x1FFFFF) (:code :sys.ps1) (:window #x1F800000 #x400 #x7FFFFFFF :zero-wait t))
 
 (defun ps1-rec-step (cpu)
   "step one interpreted instruction from the recompiler; bill to :step (no-op when already in :step)"

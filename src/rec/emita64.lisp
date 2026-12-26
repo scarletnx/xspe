@@ -519,9 +519,10 @@
     (64 (rec-a64-mem 1 64 k0 k1)
         (when (= bswap 1) (rec-a64-rev64 k0 k0)))
     (t (rec-a64-mem 1 64 k0 k1)
-       (rec-a64 (a64-add-word 32 k1 k1 8))
-       (rec-a64-mem 1 64 k1 k1)
-       (rec-state-out high 64 k1)))
+       (when (/= high 0)
+         (rec-a64 (a64-add-word 32 k1 k1 8))
+         (rec-a64-mem 1 64 k1 k1)
+         (rec-state-out high 64 k1))))
   nil)
 
 (defun rec-emit-ram-write (width v k1 high bswap)

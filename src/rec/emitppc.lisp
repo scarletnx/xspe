@@ -1082,9 +1082,10 @@
            (if (= bswap 1) (rec-ppc-mem 1 w r k1) (rec-ppc-mem-le 1 w r k1))))
     (if (= width 128)
         (progn (mem 64 k0)
-               (rec-ppc (ppcw addi :rt k1 :ra k1 :si 8))
-               (mem 64 k1)
-               (rec-state-out high 64 k1))
+               (when (/= high 0)
+                 (rec-ppc (ppcw addi :rt k1 :ra k1 :si 8))
+                 (mem 64 k1)
+                 (rec-state-out high 64 k1)))
         (mem width k0)))
   nil)
 
