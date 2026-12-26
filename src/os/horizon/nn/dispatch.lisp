@@ -963,7 +963,8 @@
                     (setq done 1)))
                 (when (= done 0)
                   (sched-host-unlock-step)
-                  (setq ran (os-run cpu slice))
+                  (without-lock (machine)
+                    (setq ran (os-run cpu slice)))
                   (sched-host-relock-step slot)
                   (setq *sched-steps* (wrap 64 (+ *sched-steps* ran))
                         *sched-ran* (wrap 64 (+ *sched-ran* ran)))
@@ -988,7 +989,15 @@
                            (let ((r (if (>= n +hook-trap+) (hook-trap cpu n) (svc-dispatch cpu n))))
                              (declare (type (unsigned-byte 32) r))
                              (when (and (= r 0) (< n +hook-trap+)) (svc-registers-gone slot cpu n))
-                             (when host-thr (sched-host-spawn))
+                             (when host-thr
+                               (let ((sd *hook-depth*) (sk *hook-on-kcpu*) (ss *hook-site*)
+                                     (sr *hook-resumed*) (sw *hook-woke*) (sp *hook-pc-set*))
+                                 (declare (type (unsigned-byte 32) sd sk ss sr sw sp))
+                                 (setq *hook-depth* 0 *hook-on-kcpu* 0 *hook-site* 0
+                                       *hook-resumed* 0 *hook-woke* 0 *hook-pc-set* 0)
+                                 (sched-host-spawn-unlocked +sched-lc-step+)
+                                 (setq *hook-depth* sd *hook-on-kcpu* sk *hook-site* ss
+                                       *hook-resumed* sr *hook-woke* sw *hook-pc-set* sp)))
                              (cond ((or (/= r 0) (/= *k-exit* 0))
                                     (setq done 1))
                                    ((and host-thr (= (aref *thr-state* slot) thread-waiting))

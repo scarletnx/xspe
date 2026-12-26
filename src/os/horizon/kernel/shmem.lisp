@@ -340,3 +340,4 @@
             (say 0 "pl: the build has no stand-in for " (udec missing) " of the six shared fonts "
                  "(cmake/plfont.cmake, XSPE_PL_FONT_DIR): they have a size of 0")))))
   (if (= *pl-shm* shm-max) 0 1))
+(lock-allow machine :file pl-make :issue 5210)

@@ -74,6 +74,7 @@
         (when (and (os-unit-ready-p u) (>= (host-sched-start (unit-who u)) 0))
           (setf (aref *unit-host* u) 1))))
   nil)
+(lock-allow machine :thread sched-unit-wake :issue 5210)
 
 (defun sched-lock-note-acquire (caller wait-us now)
   "Under sched_lock: record WAIT-US acquire stall for CALLER and start its hold interval at NOW."
@@ -253,7 +254,7 @@
    host-sched-start (CreateThread/pthread_create) so other threads are never stalled behind OS thread creation."
   (declare (type (unsigned-byte 8) caller))
   (unless (sched-host-mode-p)
-    (return-from sched-host-spawn-unlocked (sched-host-spawn)))
+    (return-from sched-host-spawn-unlocked nil))
   (let ((saved-cur *thr-current*))
     (declare (type (unsigned-byte 32) saved-cur))
     (when (/= *sched-spawn-pending* 0)
@@ -443,7 +444,7 @@
                    (setq n (+ n w))
                    (when (or (sched-weak-held-p slot) (= w 0)) (return)))))
             (t (return)))
-          (setq n (+ n (os-step slot (- q n))))))
+          (setq n (+ n (without-lock (machine) (os-step slot (- q n)))))))
     n))
 
 (defun sched-host-stop (code)
@@ -689,19 +690,17 @@
        (or (/= *sched-stop* sched-stop-running) (= *sched-world-stop* 1))))
 
 (defun sched-host-unlock-step ()
-  "Release the machine lock for an unlocked guest execution slice inside a host-thread call."
-  (when (sched-host-mode-p)
-    (setq *sched-unlocked* (+ *sched-unlocked* 1))
-    (sched-lock-leave))
+  "Release the machine lock for an unlocked guest execution slice inside a host-thread call (host mode only)."
+  (setq *sched-unlocked* (+ *sched-unlocked* 1))
+  (sched-lock-leave)
   nil)
 
 (defun sched-host-relock-step (slot)
-  "Re-acquire the machine lock after an unlocked guest execution slice inside a host-thread call."
+  "Re-acquire the machine lock after an unlocked guest execution slice inside a host-thread call (host mode only)."
   (declare (type (unsigned-byte 32) slot))
-  (when (sched-host-mode-p)
-    (sched-lock-enter +sched-lc-step+)
-    (sched-host-relocked)
-    (setq *thr-current* slot))
+  (sched-lock-enter +sched-lc-step+)
+  (sched-host-relocked)
+  (setq *thr-current* slot)
   nil)
 
 (defun sched-host-yield-wait (slot)

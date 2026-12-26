@@ -22,6 +22,7 @@
 
 (defhost host-fs-rmdir ((path u32) (len u32)) s32 -1)
 (defhost host-fs-rename ((from u32) (flen u32) (to u32) (tlen u32)) s32 -1)
+(host-does :file host-fs-rmdir host-fs-rename)
 
 (defun unix-seconds () (floor (- (rtc-tick) +ticks-1970+) 1000000))
 

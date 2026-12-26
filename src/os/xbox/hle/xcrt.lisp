@@ -41,6 +41,7 @@
     (declare (type u64 at) (type s64 size got))
     (when (> got 0) (setf (aref *xf-slot-pos* s) (+ at got)))
     got))
+(lock-allow machine :file xf-read-at :issue 5210)
 
 ;;; ---- opening -------------------------------------------------------------------------------
 

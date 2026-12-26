@@ -554,3 +554,9 @@
   "the presenter's shader debug view, the machine's (default 0: none)")
 (define-host-setting "ASYNC_PSO" "0"
   "0 disables the off-thread cold PSO compiler and compiles pipelines synchronously (default 1: enabled, off with --deterministic)")
+
+(host-does :gpu-wait host-dx12p-wait host-dx12p-flush host-dx12p-frame-begin
+           host-dx12p-frame-prepare host-dx12p-frame-submit host-dx12p-frame-present
+           host-dx12p-frame-end host-dx12p-read-image-rect host-dx12p-read-ssbo
+           host-dx12p-read-ssbo-at)
+(host-does :compile host-dx12p-shader-make)

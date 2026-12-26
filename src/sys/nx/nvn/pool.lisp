@@ -149,3 +149,5 @@
 (defhook nvn-buffer-invalidate-mapped-range "nvnBufferInvalidateMappedRange"
   :family buffer :ret :void :args ((buf :addr) (offset :isize) (size :usize)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnbuffer* nvn-ptrdiff_t nvn-size_t)
   (nvn-buffer-sync-range buf offset size nil))
+
+(lock-allow machine :gpu-wait nvn-pool-sync-range :issue 5169)

@@ -608,3 +608,9 @@
   (:returns void)
   (declare (ignore version err-dialog container))
   (gd-check-create cpu (hle-thunk-address (hle-index "cellSysutil" "cellGameDataCheckCreate2")) dir-name func-stat))
+
+(lock-allow machine :file game-read-file-sfo :issue 5210)
+(lock-allow machine :file hle/cellgame/cellgamecreategamedata/body :issue 5210)
+(lock-allow machine :file game-commit-temp :issue 5210)
+(lock-allow machine :file gd-after-stat :issue 5210)
+(lock-allow machine :file gd-check-create :issue 5210)

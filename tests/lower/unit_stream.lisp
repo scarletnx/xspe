@@ -526,9 +526,10 @@
           (aref *thr-held-core* s) -1
           (aref *thr-deadline* s) no-deadline
           (aref *thr-fresh* s) 0
-          (aref *thr-host* s) 1)
-    (host-sched-start s))
+          (aref *thr-host* s) 1))
   (sched-lock-leave)
+  (dotimes (s 4)
+    (host-sched-start s))
   (let ((fin 0) (stop 0))
     (declare (type (unsigned-byte 32) fin stop))
     (loop while (< fin 4) do
@@ -628,7 +629,7 @@
         (aref *thr-fresh* 10) 0
         (aref *thr-host* 10) 0)
   (sched-spawn-arm)
-  (sched-host-spawn)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
   (us-wait-hosts-clear 10 1)
   (sched-lock-leave)
   (us-check (= *us-os-done* 1) 502)
@@ -652,7 +653,7 @@
             (aref *thr-fresh* s) 0
             (aref *thr-host* s) 0)))
   (sched-spawn-arm)
-  (sched-host-spawn)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
   (us-wait-hosts-clear 11 2)
   (sched-lock-leave)
   (us-check (= *us-os-done* 2) 506)
@@ -686,7 +687,7 @@
               (aref *thr-fresh* s) 0
               (aref *thr-host* s) 0)))
     (sched-spawn-arm)
-    (sched-host-spawn)
+    (sched-host-spawn-unlocked +sched-lc-loop+)
     (let ((t0 (host-sched-usec)))
       (declare (type (unsigned-byte 64) t0))
       (loop
@@ -719,7 +720,7 @@
             (aref *thr-fresh* s) 0
             (aref *thr-host* s) 0)))
   (sched-spawn-arm)
-  (sched-host-spawn)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
   (us-wait-hosts-clear 14 2)
   (sched-lock-leave)
   (us-check (= *us-os-done* 2) 520)
@@ -753,7 +754,7 @@
             (aref *thr-fresh* s) 0
             (aref *thr-host* s) 0)))
   (sched-spawn-arm)
-  (sched-host-spawn)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
   (us-wait-hosts-clear 16 2)
   (sched-lock-leave)
   (us-check (= *us-os-done* 2) 512)

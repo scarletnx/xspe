@@ -108,6 +108,8 @@
   (declare (ignore seconds))
   nil)
 
+(host-does :file host-fs-unlink host-fs-rmdir host-fs-rename host-fs-dirent host-fs-ftruncate)
+
 ;; the resolute's fs_clock: on the deterministic scheduler a file the guest
 ;; changes takes the guest's date (*clock-epoch* and the virtual clock), so
 ;; its time (host-fs-mtime: the save data's times) reads the same in every
@@ -500,3 +502,15 @@
              (mem-write 32 data-count got)
              (fs-dir-release us)
              cell_ok))))))
+
+(lock-allow machine :file lv2/sys_fs_unlink/body :issue 5229)
+(lock-allow machine :file lv2/sys_fs_rmdir/body :issue 5229)
+(lock-allow machine :file fs-there-p :issue 5229)
+(lock-allow machine :file lv2/sys_fs_rename/body :issue 5229)
+(lock-allow machine :file lv2/sys_fs_ftruncate/body :issue 5229)
+(lock-allow machine :file lv2/sys_fs_truncate/body :issue 5229)
+(lock-allow machine :file lv2/sys_fs_chmod/body :issue 5229)
+(lock-allow machine :file lv2/sys_fs_opendir/body :issue 5229)
+(lock-allow machine :file lv2/sys_fs_readdir/body :issue 5229)
+(lock-allow machine :file fs-dir-fill-entry-stat :issue 5229)
+(lock-allow machine :file hle/sys_fs/cellfsgetdirectoryentries/body :issue 5229)

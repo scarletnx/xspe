@@ -765,12 +765,13 @@
                 (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                       *ar-dsp-busy* 1)
                 (sched-host-unlock-step)
-                (ard-host-begin)
-                (dotimes (i n)
-                  (let ((slot (aref *ar-tick-slot* i)))
-                    (declare (type (unsigned-byte 32) slot))
-                    (ard-frame slot)
-                    (ard-host-add slot)))
+                (without-lock (machine)
+                  (ard-host-begin)
+                  (dotimes (i n)
+                    (let ((slot (aref *ar-tick-slot* i)))
+                      (declare (type (unsigned-byte 32) slot))
+                      (ard-frame slot)
+                      (ard-host-add slot))))
                 (sched-host-relock-step saved-cur)
                 (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
                       do (sched-lock-wait me 0 +sched-lc-step+))
@@ -2012,3 +2013,5 @@
 (defipc-command "nn::audio::detail::IAudioDevice" 21 "IsActiveOutputDeviceEstimatedLowLatency"
   :outs ((out-raw (bytes #x1 1)))
   (sysh-zero-out out-raw 1) rc-ok)
+
+(lock-allow machine :audio-wait audout-mix-pcm :issue 5210)

@@ -102,3 +102,8 @@
            ": the open font that stands in for it is not in this build (cmake/ps3.cmake could not fetch it):"
            " CELL_ENOENT")
   cell_enoent)
+
+(lock-allow machine :file flash-mounted :issue 5229)
+(lock-allow machine :file flash-dump-has :issue 5229)
+(lock-allow machine :file flash-font-size :issue 5229)
+(lock-allow machine :file flash-font-read :issue 5229)

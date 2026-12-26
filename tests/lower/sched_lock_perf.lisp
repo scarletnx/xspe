@@ -107,7 +107,11 @@
               (aref *thr-wait* s) 12
               (aref *thr-deadline* s) no-deadline
               (aref *thr-host* s) 1)
-        (slp-check (= (host-sched-start s) 0) (+ 200 k))))
+        (sched-lock-leave)
+        (let ((rc (host-sched-start s)))
+          (declare (type (signed-byte 32) rc))
+          (sched-lock-enter +sched-lc-loop+)
+          (slp-check (= rc 0) (+ 200 k)))))
     (loop while (< (- *sched-conc-futex-sleeps* before-futex) 4) do
       (sched-lock-wait thread-max 500 +sched-lc-loop+))
     (dotimes (k 4)
@@ -122,8 +126,12 @@
     (sched-lock-enter +sched-lc-loop+)
     (setf (aref *thr-state* 5) thread-waiting (aref *thr-wait* 5) 12 (aref *thr-deadline* 5) no-deadline (aref *thr-host* 5) 1)
     (setf (aref *thr-state* 6) thread-waiting (aref *thr-wait* 6) 12 (aref *thr-deadline* 6) no-deadline (aref *thr-host* 6) 1)
-    (slp-check (= (host-sched-start 5) 0) 301)
-    (slp-check (= (host-sched-start 6) 0) 302)
+    (sched-lock-leave)
+    (let ((r5 (host-sched-start 5)) (r6 (host-sched-start 6)))
+      (declare (type (signed-byte 32) r5 r6))
+      (sched-lock-enter +sched-lc-loop+)
+      (slp-check (= r5 0) 301)
+      (slp-check (= r6 0) 302))
     (loop while (< (- *sched-conc-futex-sleeps* before-futex) 2) do
       (sched-lock-wait thread-max 500 +sched-lc-loop+))
     (setf (aref *thr-state* 5) thread-zombie)
@@ -224,8 +232,12 @@
           (aref *thr-wait* 8) 12
           (aref *thr-deadline* 8) no-deadline
           (aref *thr-host* 8) 1)
-    (slp-check (= (host-sched-start 7) 0) 601)
-    (slp-check (= (host-sched-start 8) 0) 602)
+    (sched-lock-leave)
+    (let ((r7 (host-sched-start 7)) (r8 (host-sched-start 8)))
+      (declare (type (signed-byte 32) r7 r8))
+      (sched-lock-enter +sched-lc-loop+)
+      (slp-check (= r7 0) 601)
+      (slp-check (= r8 0) 602))
     (loop while (< (- *sched-conc-futex-sleeps* before-futex) 2) do
       (sched-lock-wait thread-max 500 +sched-lc-loop+))
     ;; 6a. Duplicate signal coalescing + signal-then-unlock wakes slot 7 cleanly
@@ -246,5 +258,8 @@
   (host-write-string "lower_sched_lock_perf: PASS")
   (host-newline)
   nil)
+
+;; Test 4b intentionally compares lock-held sched-host-spawn against sched-host-spawn-unlocked.
+(lock-allow machine :thread sched-host-spawn :issue 5210)
 
 #-ctil (main)

@@ -155,6 +155,7 @@
         (dotimes (i (min size 256)) (ww8 (+ a i) (aref *fw-version-bytes* i)))
         (dotimes (i (min size 256)) (ww8 (+ a i) (set-firmware-byte i)))))
   nil)
+(lock-allow machine :file set-firmware-version :issue 5210)
 
 (defconstant +nickname+ #x65707378)   ; "xspe"
 (defconstant nickname-length 4)

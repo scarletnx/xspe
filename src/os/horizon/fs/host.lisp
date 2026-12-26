@@ -266,3 +266,7 @@
 (defhost host-fs-mtime ((path u32) (len u32)) s64
   (let ((k (ref-nx-lookup (ref-nx-path path len))))
     (if (member k '(:file :dir)) 1700000000 k)))
+
+(host-does :file host-fs-open host-fs-close host-fs-read host-fs-write host-fs-seek
+           host-fs-size host-fs-stat host-fs-mkdir host-fs-unlink host-fs-rmdir
+           host-fs-rename host-fs-dirent host-fs-ftruncate host-fs-mtime)

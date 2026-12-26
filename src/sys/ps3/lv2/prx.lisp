@@ -1089,3 +1089,5 @@
                  (hle-tail-call cpu (aref *prx-stop* slot)
                                 (hle-thunk-address (hle-index "sysPrxForUser" "sys_prx_stop_module"))
                                 args argp)))))))
+
+(lock-allow machine :file prx-load-image :issue 5210)

@@ -86,6 +86,7 @@
           (declare (type (unsigned-byte 64) base) (type single-float l r))
           (audio-put (max -1.0 (min 1.0 l)) (max -1.0 (min 1.0 r)))))))
   nil)
+(lock-allow machine :audio-wait nao-mix-pcm :issue 5210)
 
 (defun nao-advance (s now)
   "advance nn AudioOut slot S up to virtual time NOW (us), releasing finished buffers -> count"

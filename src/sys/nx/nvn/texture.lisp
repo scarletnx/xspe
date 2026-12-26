@@ -961,3 +961,6 @@
 (defhook nvn-texture-pool-register-image "nvnTexturePoolRegisterImage"
   :family texture :ret :void :args ((tp :addr) (id :i32) (tex :addr) (v :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvntexturepool* nvn-int nvn-const-nvntexture* nvn-const-nvntextureview*)
   (nvn-texture-pool-register tp id tex v 1))
+
+(lock-allow machine :gpu-wait nvn-texture-texels :issue 5169)
+(lock-allow machine :gpu-wait os.horizon.nn::hk/nvn-texture-invalidate-texels :issue 5169)

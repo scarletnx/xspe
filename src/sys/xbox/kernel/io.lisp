@@ -52,6 +52,9 @@
 (defhost host-fs-rmdir ((path u32) (len u32)) s32 -1)
 (defhost host-fs-dirent ((path u32) (len u32) (index u32) (name u32) (max u32)) s32 -1)
 (defhost host-fs-ftruncate ((h u32) (size u64)) s32 0)
+(host-does :file host-fs-open host-fs-close host-fs-read host-fs-write host-fs-seek
+           host-fs-size host-fs-stat host-fs-mkdir host-fs-unlink host-fs-rmdir
+           host-fs-dirent host-fs-ftruncate)
 
 (defconstant +fs-enoent+ -1)
 (defconstant +fs-eexist+ -2)

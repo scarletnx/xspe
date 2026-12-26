@@ -1742,3 +1742,7 @@
 (defipc-command "nn::visrv::sf::ISystemDisplayService" 8258 "CancelSharedFrameBuffer"
   :args ((in-raw (bytes #x10 8)))
   rc-ok)
+
+(lock-allow machine :gpu-wait vi-show-gpu :issue 5169)
+(lock-allow machine :gpu-wait vi-show-gpu-cpu :issue 5169)
+(lock-allow machine :gpu-wait vi-show-slot :issue 5169)

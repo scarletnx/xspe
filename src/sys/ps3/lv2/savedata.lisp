@@ -1013,3 +1013,10 @@
   "cellSaveDataFixedExport" "cellSaveDataFixedImport" "cellSaveDataListExport"
   "cellSaveDataListImport" "cellSaveDataUserFixedExport" "cellSaveDataUserFixedImport"
   "cellSaveDataUserListExport" "cellSaveDataUserListImport")
+
+(lock-allow machine :file sd-make-dirs :issue 5210)
+(lock-allow machine :file sd-write-param :issue 5210)
+(lock-allow machine :file sd-build-list :issue 5210)
+(lock-allow machine :file sd-stat :issue 5210)
+(lock-allow machine :file sd-file-op :issue 5210)
+(lock-allow machine :file sd-delete-chosen :issue 5210)

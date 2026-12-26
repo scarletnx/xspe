@@ -201,6 +201,7 @@
                         (aref *as-played* s) (+ (aref *as-played* s) n)))
                 (when (/= ev event-max) (event-signal ev))))))))
   nil)
+(lock-allow machine :audio-wait nnaudio-stream-tick :issue 5210)
 
 (defun nnaudio-stream-next-deadline ()
   "earliest periodic 5 ms deadline when a thread waits on a started stream event, else NO-DEADLINE (UNVERIFIED)"

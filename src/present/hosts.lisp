@@ -629,3 +629,9 @@
   "the presenter's shader debug view, the machine's (default 0: none)")
 (define-host-setting "ASYNC_PSO" "0"
   "0 disables the off-thread cold PSO compiler and compiles pipelines synchronously (default 1: enabled, off with --deterministic)")
+
+(host-does :gpu-wait host-vkp-wait host-vkp-wait-last host-vkp-flush host-vkp-frame-begin
+           host-vkp-frame-end host-vkp-read-image host-vkp-read-image-aspect
+           host-vkp-read-image-rect host-vkp-read-upload host-vkp-read-upload-at
+           host-vkp-query-read host-vkp-raster-read host-vkp-raster-read-runs)
+(host-does :compile host-vkp-compute-pipeline host-vkp-raster-pipeline)

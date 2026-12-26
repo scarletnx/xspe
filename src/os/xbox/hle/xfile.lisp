@@ -708,3 +708,13 @@
     (if (< s 0)
         (progn (xf-set-error +we-invalid-handle+) 0)
         (progn (setf (aref *xf-kind-slot* s) 0) 1))))
+
+(lock-allow machine :file xf-find-entry :issue 5210)
+(lock-allow machine :file xfile-close-handle :issue 5210)
+(lock-allow machine :file xfile-size :issue 5210)
+(lock-allow machine :file xfile-read-at :issue 5210)
+(lock-allow machine :file xf-open :issue 5210)
+(lock-allow machine :file hle/readfile :issue 5210)
+(lock-allow machine :file hle/getfilesizeex :issue 5210)
+(lock-allow machine :file hle/setfilepointerex :issue 5210)
+(lock-allow machine :file xf-find-next :issue 5210)

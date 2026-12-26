@@ -34,3 +34,6 @@
                (if (/= img 0)
                    (progn (present:present-frame-end p img) 1)
                    (progn (present:present-show-black) 0)))))))
+
+(lock-allow machine :gpu-wait xd3g-hook-clear :issue 5210)
+(lock-allow machine :gpu-wait xd3g-hook-show :issue 5210)

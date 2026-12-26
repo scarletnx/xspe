@@ -481,12 +481,16 @@
     (declare (type (unsigned-byte 64) fx-med fx-p99 nt-nosleep nt-med nt-p99)
              (type (signed-byte 32) ev-w ev-m)
              (type (unsigned-byte 8) in-nt))
-    ;; Spawn one temporary worker thread for both real-wake legs
+    ;; Spawn one temporary worker thread for both real-wake legs (host-sched-start runs unlocked)
     (host-sched-lock)
     (setq *sched-probe-active* 1 *sched-probe-cmd* 1 *sched-probe-turn* 0
           *sched-probe-ready* 0 *sched-probe-done* 0
           *sched-probe-ev-w* -1 *sched-probe-ev-m* -1)
-    (if (< (host-sched-start 0) 0)
+    (host-sched-unlock)
+    (let ((rc (host-sched-start 0)))
+      (declare (type (signed-byte 32) rc))
+      (host-sched-lock)
+      (if (< rc 0)
         (progn
           (setq *sched-probe-active* 0 *sched-probe-cmd* 0)
           (host-sched-unlock)
@@ -520,7 +524,8 @@
             (setq ev-w (host-ntsync-event-create 0 0)
                   ev-m (host-ntsync-event-create 0 0))
             (when (and (>= ev-w 0) (>= ev-m 0))
-              ;; Uncontended event-set + wait(0) entry cost
+              ;; Uncontended event-set + wait(0) entry cost (worker is parked on cmd=1; release lock)
+              (host-sched-unlock)
               (dotimes (_ 8)
                 (host-ntsync-event-set ev-m)
                 (host-ntsync-wait 0 ev-m -1 -1 -1 1 0))
@@ -533,6 +538,7 @@
                        (dt (if (> t1 t0) (- t1 t0) 1)))
                   (declare (type (unsigned-byte 64) t1 dt))
                   (setq nt-nosleep (max 100 (floor (* dt 1000) 256)))))
+              (host-sched-lock)
               ;; Switch worker cleanly to cmd=2 (ntsync leg)
               (setq *sched-probe-ev-w* ev-w *sched-probe-ev-m* ev-m
                     *sched-probe-cmd* 2 *sched-probe-turn* 0 in-nt 1)
@@ -572,7 +578,7 @@
             (host-sched-wait thread-max 0))
           (setq *sched-probe-active* 0 *sched-probe-cmd* 0
                 *sched-probe-ev-w* -1 *sched-probe-ev-m* -1)
-          (host-sched-unlock)))
+          (host-sched-unlock))))
     (when (build-has :sync-ntsync)
       (when (>= ev-w 0) (host-ntsync-close ev-w))
       (when (>= ev-m 0) (host-ntsync-close ev-m)))
