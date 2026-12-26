@@ -42,7 +42,8 @@
 ;;;;
 ;;;; A command goes to the card when the card has bus power and the SD
 ;;;; clock, else it times out; a command the card does not answer times out
-;;;; unless it expects no response. A data command moves its blocks at
+;;;; unless it expects no response. The end of a response with busy, without
+;;;; data, is transfer complete too (the card's busy time is none). A data command moves its blocks at
 ;;;; once, the card's into memory for a read, memory's to the card for a
 ;;;; write (the card's write overlay, src/dev/storage/sdcard), by SDMA (stopping at each boundary until
 ;;;; the address register is written again, with the DMA interrupt) or by
@@ -51,7 +52,12 @@
 ;;;; it, after CMD12 when the transfer mode asks for it (its response in
 ;;;; RESP word 3). The tuning command (CMD19, CMD21) with execute tuning
 ;;;; set reads one tuning block: buffer read ready, execute tuning cleared,
-;;;; the sampling clock selected. A write the card refuses (no overlay) has
+;;;; the sampling clock selected. Sent while the SD clock is stopped, it goes
+;;;; to the card when the clock runs again, a reset of the CMD and DAT lines
+;;;; between them or not: the drivers of Tegra's controller tune so, and wait
+;;;; for buffer read ready after it ([HEKATE] sdmmc_driver.c, [AMS]
+;;;; sdmmc_sdmmc_controller.board.nintendo_nx.cpp; the standard does not say
+;;;; it, and other controllers are *unverified*). A write the card refuses (no overlay) has
 ;;;; a data timeout; without DMA the data goes through the buffer data port
 ;;;; (20h) by way of STAGE, a block at a time: a read with BUFFER_READ_ENABLE /
 ;;;; BUFFER_READ_READY, a write with BUFFER_WRITE_ENABLE / BUFFER_WRITE_READY. A
@@ -77,6 +83,7 @@
   (stage 0 :type (unsigned-byte 32))       ; a flat 512-byte block buffer, from SDHCI-ATTACH
   (paused 0 :type (unsigned-byte 32))      ; 1: an SDMA transfer stopped at a boundary
   (left 0 :type (unsigned-byte 32))        ; its blocks still to move
+  (held 0 :type (unsigned-byte 32))        ; 1: a tuning command waits for the SD clock
   (addr 0 :type (unsigned-byte 64))        ; its next address
   (pio-left 0 :type (unsigned-byte 32))    ; PIO read blocks still to move (including current)
   (pio-off 0 :type (unsigned-byte 32))     ; byte offset into STAGE for current PIO read block
@@ -411,22 +418,31 @@
 
 ;;; ---- commands --------------------------------------------------------------------------------
 
+(defun sdhci-tuning-p (h)
+  "the command in 0Eh is a tuning block's, with execute tuning set"
+  (declare (type sdhci h))
+  (let ((idx (ldb (byte 6 24) (sdhci-r h #x0C))))
+    (and (or (= idx 19) (= idx 21)) (logbitp 22 (sdhci-r h #x3C)))))
+
 (defun sdhci-command (h)
   "the command in 0Eh to the card: its response, then its data"
   (declare (type sdhci h))
   (let* ((w (sdhci-r h #x0C)) (idx (ldb (byte 6 24) w)) (rtype (ldb (byte 2 16) w))
          (data (logbitp 21 w)) (card (sdhci-card h)))
+    (setf (sdhci-held h) 0)
     (if (not (and (sdhci-powered-p h) (logbitp 2 (sdhci-r h #x2C))))
-        (sdhci-error h +err-cmd-timeout+)
+        (if (and (sdhci-powered-p h) (sdhci-tuning-p h))
+            (setf (sdhci-held h) 1)
+            (sdhci-error h +err-cmd-timeout+))
         (let ((r (sd-command card idx (sdhci-r h #x08))))
           (cond ((and (= r +sd-rsp-none+) (/= rtype 0)) (sdhci-error h +err-cmd-timeout+))
                 (t
                  (if (= r +sd-rsp-136+)
                      (dotimes (i 4) (setf (sdhci-r h (+ #x10 (* 4 i))) (aref (sd-resp card) i)))
                      (setf (sdhci-r h #x10) (aref (sd-resp card) 0)))
-                 (sdhci-raise h +int-cmd+)
+                 (sdhci-raise h (if (and (= rtype 3) (not data)) (logior +int-cmd+ +int-xfer+) +int-cmd+))
                  (when data
-                   (if (and (or (= idx 19) (= idx 21)) (logbitp 22 (sdhci-r h #x3C)))
+                   (if (sdhci-tuning-p h)
                        ;; tuning: one block read, the sampling point taken
                        (progn
                          (sd-data-read card (sdhci-stage h))
@@ -441,6 +457,7 @@
   "software reset: MASK 1 all, 2 the CMD line, 4 the DAT line (the capabilities and 40h-4Fh, FCh-FFh stay)"
   (declare (type sdhci h) (type u32 mask))
   (when (logbitp 0 mask)
+    (setf (sdhci-held h) 0)
     ;; 00h-3Fh and 50h-7Fh: the registers that are not capabilities
     (dotimes (i 16) (setf (sdhci-r h (* 4 i)) 0))
     (dotimes (i 12) (setf (sdhci-r h (+ #x50 (* 4 i))) 0)))
@@ -470,7 +487,9 @@
   ;; the internal clock is stable as soon as it is enabled
   (setf (sdhci-r h #x2C) (logior (logand (sdhci-r h #x2C) (lognot 2)) (ash (ldb (byte 1 0) (sdhci-r h #x2C)) 1)))
   (when (/= rst 0) (sdhci-reset h rst))
-  (sdhci-check-v18 h))
+  (sdhci-check-v18 h)
+  (when (and (= (sdhci-held h) 1) (logbitp 2 (sdhci-r h #x2C))) (sdhci-command h))
+  nil)
 
 ;; the offsets with no register here are kept and no more (DEV-REG)
 (defdevice sdhci :size #x100 :width 32 :lanes t :state (sdhci h :declared t)
