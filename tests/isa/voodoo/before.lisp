@@ -39,7 +39,7 @@
   (cond ((/= (ash w -32) 0) 0)
         ((= (ldb (byte 16 16) w) 0) #xFFFF)
         (t (let ((e (- 16 (integer-length (ldb (byte 16 16) w)))))
-             (+ (logior (ash e 12) (logxor (ldb (byte 13 0) (ash w (- e 19))) #x1FFF)) 1)))))
+             (min #xFFFF (+ (logior (ash e 12) (logxor (ldb (byte 13 0) (ash w (- e 19))) #x1FFF)) 1))))))
 
 (defun old-clamped-z (vd z)
   "the iterated Z (20.12) as 16 bits: clamped with the Voodoo2's clamp bit, else the

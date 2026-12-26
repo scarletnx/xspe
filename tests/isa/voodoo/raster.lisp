@@ -126,6 +126,7 @@
 (check "wfloat 0.5" (vd-wfloat (ash 1 31)) #x1000)              ; e 0, mantissa #x000 inverted, + 1
 (check "wfloat 0.25" (vd-wfloat (ash 1 30)) #x2000)
 (check "wfloat 0" (vd-wfloat 0) #xFFFF)
+(check "wfloat #x10000" (vd-wfloat #x10000) #xFFFF)
 
 ;;; 5. alpha blend: the buffer blue (248), a red (248) triangle of alpha 128, source factor
 ;;;    ASRC_ALPHA (129), destination AOMSRC_ALPHA (128): R (248 * 129) >> 8 = 124,

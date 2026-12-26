@@ -86,7 +86,7 @@
                                  (>= py (ldb (byte +vd-clip-bits+ 16) ly)) (< py (ldb (byte +vd-clip-bits+ 0) ly))))))))
     (vd-kill out 1)))
 
-(defvdinsn vdpx stipple-pattern #x03 fbzMode "the stipple register as a pattern of 32 x 4"
+(defvdinsn vdpx stipple-pattern #x03 fbzMode "the stipple register as a pattern of 8 x 4"
   (let ((bit (logior (ash (logand (reg sy) 3) 3) (- 7 (logand (reg x) 7)))))
     (vd-kill (= (logand (ash (vd-fbi "stipple") (- (logand bit 31))) 1) 0) 1)))
 
@@ -103,25 +103,6 @@
   (vd-kill (not (vd-test depth-func (if (= depth-source 1) (ldb (byte 16 0) (vd-fbi "zaColor")) (reg depth)) (reg dold))) 2))
 
 ;;; ---- the texels: the last TMU first ----------------------------------------------------------------------
-
-(defmacro vd-x3 (c) `(let ((c ,c)) (logior (ash c 5) (ash c 2) (ash c -1))))
-(defmacro vd-x4 (c) `(* ,c 17))
-(defmacro vd-x5 (c) `(let ((c ,c)) (logior (ash c 3) (ash c -2))))
-
-(defmacro vd-decode (format v)
-  "VD-TEXEL-DECODE (raster.lisp) in an instruction; what it refuses is 0"
-  `(let ((w ,v))
-       (case ,format
-         ((0 8) (vd-argb (if (= ,format 8) (ldb (byte 8 8) w) #xFF)
-                         (vd-x3 (ldb (byte 3 5) w)) (vd-x3 (ldb (byte 3 2) w)) (* 85 (ldb (byte 2 0) w))))
-         (2 (let ((a (logand w 255))) (vd-argb a a a a)))
-         (3 (let ((i (logand w 255))) (vd-argb #xFF i i i)))
-         (4 (let ((i (vd-x4 (ldb (byte 4 0) w)))) (vd-argb (vd-x4 (ldb (byte 4 4) w)) i i i)))
-         (10 (vd-565 w))
-         (11 (vd-argb (if (logbitp 15 w) #xFF 0) (vd-x5 (ldb (byte 5 10) w)) (vd-x5 (ldb (byte 5 5) w)) (vd-x5 (ldb (byte 5 0) w))))
-         (12 (vd-argb (vd-x4 (ldb (byte 4 12) w)) (vd-x4 (ldb (byte 4 8) w)) (vd-x4 (ldb (byte 4 4) w)) (vd-x4 (ldb (byte 4 0) w))))
-         (13 (let ((i (ldb (byte 8 0) w))) (vd-argb (ldb (byte 8 8) w) i i i)))
-         (t 0))))
 
 (defmacro defvd-texel-rules (n stage-fetch stage-combine chain)
   "TMU N's two rules: its texel, at the place that VDITER gave, and its combine with CHAIN, the next TMU's output"
@@ -146,7 +127,9 @@
                              (vd-combined (vd-ch o 1) (vd-ch tx 1) ao al 0 0 tc-zero-other tc-sub-clocal tc-mselect tc-reverse-blend cc-add tc-invert-output)
                              (vd-combined (vd-ch o 0) (vd-ch tx 0) ao al 0 0 tc-zero-other tc-sub-clocal tc-mselect tc-reverse-blend cc-add tc-invert-output))))))))
 
-(defvd-texel-rules 1 #x10 #x11 0)
+(defmacro defvd-tmu1-rules ()
+  (when (> +vd-tmus+ 1) '(defvd-texel-rules 1 #x10 #x11 0)))
+(defvd-tmu1-rules)
 (defvd-texel-rules 0 #x12 #x13 (reg texel))
 
 ;;; ---- the colour path ([SST1] 5.16) ------------------------------------------------------------------------

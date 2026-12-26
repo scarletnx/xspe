@@ -25,6 +25,7 @@ ok   wfloat 1.0: 0
 ok   wfloat 0.5: 4096
 ok   wfloat 0.25: 8192
 ok   wfloat 0: 65535
+ok   wfloat #x10000: 65535
 ok   blend: (2,5): 30735
 ok   blend: (9,9) untouched: 31
 ok   alpha test: afuncFail: 28

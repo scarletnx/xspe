@@ -5,4 +5,8 @@
 
 (in-package :isa.voodoo)
 
-(define-pixel-loops vdpx-loops vdpx :pixel (x sy ir ig ib ia zi depth wf taddr0 taddr1) :words ((unsigned-byte 64) 32))
+(defmacro define-vdpx-loops ()
+  (if (> +vd-tmus+ 1)
+      '(define-pixel-loops vdpx-loops vdpx :pixel (x sy ir ig ib ia zi depth wf taddr0 taddr1) :words ((unsigned-byte 64) 32))
+      '(define-pixel-loops vdpx-loops vdpx :pixel (x sy ir ig ib ia zi depth wf taddr0) :words ((unsigned-byte 64) 32))))
+(define-vdpx-loops)

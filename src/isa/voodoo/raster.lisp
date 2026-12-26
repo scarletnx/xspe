@@ -33,15 +33,55 @@
 (defmacro vd-argb (a r g b) `(logior (ash ,a 24) (ash ,r 16) (ash ,g 8) ,b))
 (defmacro vd-ch (c i) `(ldb (byte 8 (* 8 ,i)) ,c))      ; channel i: 0 B, 1 G, 2 R, 3 A
 
-(defmacro vd-565 (v)
-  "VD-EXPAND565 (raster.lisp) in an instruction"
-  `(let* ((w ,v) (r (ldb (byte 5 11) w)) (g (ldb (byte 6 5) w)) (b (ldb (byte 5 0) w)))
-     (vd-argb #xFF (logior (ash r 3) (ash r -2)) (logior (ash g 2) (ash g -4)) (logior (ash b 3) (ash b -2)))))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vd-texfmt-decode-form (f v)
+    (let ((binds (mapcar (lambda (s)
+                           (let ((val (core::texfmt-field-value-form f s `((0 . ,v))))
+                                 (bits (second (texfmt-field f s))))
+                             `(,s ,(if (= bits 8) val `(texfmt-widen ,val ,bits 8)))))
+                         (core::texfmt-used-fields f))))
+      (flet ((ch (c) (cond ((eql c 0) 0) ((eql c 1) #xFF) (t c))))
+        (destructuring-bind (r g b a) (core::tf-channels f)
+          `(let ,binds (vd-argb ,(ch a) ,(ch r) ,(ch g) ,(ch b)))))))
+  (defun vd-texfmt-cases (v)
+    (let (dec seen)
+      (dolist (f (reverse core::*texfmts*) (nreverse dec))
+        (let ((code (core::tf-code f)))
+          (when (and (<= +vd-format-base+ code) (< code (+ +vd-format-base+ 16)) (not (member code seen)))
+            (push code seen)
+            (push `(,(- code +vd-format-base+) ,(vd-texfmt-decode-form f v)) dec)))))))
 
-(defun vd-expand565 (v)
-  "a 565 word as #xFFRRGGBB, each channel's high bits repeated below ([SST1] 5.50, ARGB1555's row)"
-  (declare (type u16 v))
-  (vd-565 v))
+(defmacro vd-565 (v)
+  "VD-EXPAND565 in an instruction, derived from DEFTEXFMT"
+  `(let ((w ,v)) ,(vd-texfmt-decode-form (texfmt-find 'vd-rgb565) 'w)))
+
+(defmacro vd-decode (format v)
+  "VD-TEXEL-DECODE in an instruction, derived from DEFTEXFMT; unsupported formats yield 0"
+  `(let ((w ,v)) (case ,format ,@(vd-texfmt-cases 'w) (t 0))))
+
+(defmacro define-vd-texfmt-decoders ()
+  "Derive VD-EXPAND565, VD-TEX-BPP, and VD-TEXEL-DECODE from Voodoo DEFTEXFMTs."
+  (let (dec bpp seen)
+    (dolist (f (reverse core::*texfmts*))
+      (let ((code (core::tf-code f)))
+        (when (and (<= +vd-format-base+ code) (< code (+ +vd-format-base+ 16)) (not (member code seen)))
+          (push code seen)
+          (let ((i (- code +vd-format-base+)))
+            (push `(,i ,(vd-texfmt-decode-form f 'v)) dec)
+            (push `(,i ,(texfmt-block-bytes f)) bpp)))))
+    `(progn
+       (defun vd-expand565 (v)
+         "a 565 word as #xFFRRGGBB, each channel's high bits repeated below ([SST1] 5.50, ARGB1555's row)"
+         (declare (type u16 v))
+         ,(vd-texfmt-decode-form (texfmt-find 'vd-rgb565) 'v))
+       (defun vd-tex-bpp (format)
+         (declare (type u8 format))
+         (case format ,@(nreverse bpp) (t (if (< format 8) 1 2))))
+       (defun vd-texel-decode (vd format v)
+         "texel V of FORMAT as #xAARRGGBB, derived from DEFTEXFMT ([SST1] 5.50)"
+         (declare (type vd vd) (type u8 format) (type u16 v))
+         (case format ,@(nreverse dec) (t (vd-refuse vd texture-format) 0))))))
+(define-vd-texfmt-decoders)
 
 ;;; ---- dither ([SST1] 5.19 bits 8, 11; the matrices and formulas: [MAME]) -------------------
 
@@ -68,29 +108,28 @@
 (defun vd-dither (vd x y argb)
   "ARGB as a 565 word, dithered as fbzMode says"
   (declare (type vd vd) (type s32 x y) (type u32 argb))
-  (let ((fbz (vd-r vd "fbzMode")))
-    (vd-dithered argb x y (vd-field fbzMode dither fbz) (vd-field fbzMode dither-2x2 fbz))))
+  (let ((fbz (vd-r vd "fbzMode")) (r (vd-ch argb 2)) (g (vd-ch argb 1)) (b (vd-ch argb 0)))
+    (if (= (vd-field fbzMode dither fbz) 0)
+        (texfmt-pack-rgb565 (ash r -3) (ash g -2) (ash b -3))
+        (let ((d (ldb (byte 4 (* 4 (logand x 3))) (vd-dither-row y (vd-field fbzMode dither-2x2 fbz)))))
+          (texfmt-pack-rgb565 (vd-dither-rb r d) (vd-dither-g g d) (vd-dither-rb b d))))))
 
 ;;; ---- depth ([SST1] 5.19; the W-float as [MAME]'s compute_wfloat) ----------------------------
 
 (defmacro vd-wfloat-of (value)
   "the 16-bit float of 1/w the W-buffer holds: W with 32 fraction bits. Its integer bits set: 0; bits 31:16 clear:
-   #xFFFF; else 4 bits of leading zeros and the 12 bits after the leading one, inverted, plus 1"
+   #xFFFF; else 4 bits of leading zeros and the 12 bits after the leading one, inverted, plus 1, clamped to #xFFFF"
   `(let ((w ,value))
      (cond ((/= (ash w -32) 0) 0)
            ((= (ldb (byte 16 16) w) 0) #xFFFF)
            (t (let ((e (- 16 (integer-length (ldb (byte 16 16) w)))))
-                (+ (logior (ash e 12) (logxor (ldb (byte 13 0) (ash w (- e 19))) #x1FFF)) 1))))))
+                (min #xFFFF (+ (logior (ash e 12) (logxor (ldb (byte 13 0) (ash w (- e 19))) #x1FFF)) 1)))))))
 
 (defun vd-wfloat (w)
   (declare (type s64 w))
   (vd-wfloat-of w))
 
 ;;; ---- textures ([SST1] 5.50 - 5.53, 8) -----------------------------------------------------
-
-(defun vd-tex-bpp (format)
-  (declare (type u8 format))
-  (if (< format 8) 1 2))
 
 (defun vd-lod-offset (vd tmu lod)
   "the byte offset in TMU's memory of level LOD: texBaseAddr (8-byte units) plus the sizes of
@@ -119,24 +158,6 @@
                    (when (and (>= l 3) (< size 4)) (setq size 4))
                    (incf off (* size bpp)))))
              (+ (* 8 (ldb (byte 19 0) (vd-t vd tmu "texBaseAddr"))) off))))))
-
-(defun vd-texel-decode (vd format v)
-  "texel V of FORMAT as #xAARRGGBB ([SST1] 5.50's table)"
-  (declare (type vd vd) (type u8 format) (type u16 v))
-  (macrolet ((x3 (c) `(let ((c ,c)) (logior (ash c 5) (ash c 2) (ash c -1))))
-             (x4 (c) `(* ,c 17))
-             (x5 (c) `(let ((c ,c)) (logior (ash c 3) (ash c -2)))))
-    (case format
-      ((0 8) (vd-argb (if (= format 8) (ldb (byte 8 8) v) #xFF)
-                      (x3 (ldb (byte 3 5) v)) (x3 (ldb (byte 3 2) v)) (* 85 (ldb (byte 2 0) v))))
-      (2 (let ((a (logand v 255))) (vd-argb a a a a)))
-      (3 (let ((i (logand v 255))) (vd-argb #xFF i i i)))
-      (4 (let ((i (x4 (ldb (byte 4 0) v)))) (vd-argb (x4 (ldb (byte 4 4) v)) i i i)))
-      (10 (vd-expand565 v))
-      (11 (vd-argb (if (logbitp 15 v) #xFF 0) (x5 (ldb (byte 5 10) v)) (x5 (ldb (byte 5 5) v)) (x5 (ldb (byte 5 0) v))))
-      (12 (vd-argb (x4 (ldb (byte 4 12) v)) (x4 (ldb (byte 4 8) v)) (x4 (ldb (byte 4 4) v)) (x4 (ldb (byte 4 0) v))))
-      (13 (let ((i (ldb (byte 8 0) v))) (vd-argb (ldb (byte 8 8) v) i i i)))
-      (t (vd-refuse vd texture-format) 0))))
 
 (declaim (type (simple-array u8 (7)) *vd-tex-formats*))
 (defvar *vd-tex-formats*
@@ -260,11 +281,13 @@
     (case fmt
       (0 (vd-pixel-set vd buf x sy v))
       ;; lanes ([SST1] 5.20): 0 ARGB, 1 ABGR (red in the low bits), 2 RGBA, 3 BGRA
-      ((1 2) (macrolet ((x5 (c) `(let ((c ,c)) (logior (ash c 3) (ash c -2)))))
-               (let* ((lanes (vd-field lfbMode lanes lm)) (hi (x5 (ldb (byte 5 10) v))) (lo (x5 (ldb (byte 5 0) v))))
-                 (vd-pixel-set vd buf x sy
-                               (vd-dither vd x sy (vd-argb #xFF (if (= (logand lanes 1) 1) lo hi) (x5 (ldb (byte 5 5) v))
-                                                           (if (= (logand lanes 1) 1) hi lo)))))))
+      ((1 2) (let* ((lanes (vd-field lfbMode lanes lm))
+                    (hi (texfmt-widen (ldb (byte 5 10) v) 5 8))
+                    (lo (texfmt-widen (ldb (byte 5 0) v) 5 8)))
+               (vd-pixel-set vd buf x sy
+                             (vd-dither vd x sy (vd-argb #xFF (if (= (logand lanes 1) 1) lo hi)
+                                                         (texfmt-widen (ldb (byte 5 5) v) 5 8)
+                                                         (if (= (logand lanes 1) 1) hi lo))))))
       (15 (vd-pixel-set vd 2 x sy v))
       (t (vd-refuse vd lfb-format)))
     nil))

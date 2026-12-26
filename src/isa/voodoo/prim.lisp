@@ -174,6 +174,9 @@
         (word address0 (vd-t vd 0 "textureMode"))
         (when (> +vd-tmus+ 1) (word address1 (vd-t vd 1 "textureMode")))))))
 
+(defmacro vd-when-tmu1 (&body body)
+  (when (> +vd-tmus+ 1) `(progn ,@body)))
+
 (defun vd-pixel-words (vd)
   "the program of a triangle's pixel: a rule that its register switches off is left out"
   (declare (type vd vd))
@@ -186,7 +189,7 @@
       (word zload fbz)
       (when (= (vd-field fbzMode depth fbz) 1) (word ztest fbz))
       (when (= (vd-field fbzColorPath texture-enable fcp) 1)
-        (when (> +vd-tmus+ 1)
+        (vd-when-tmu1
           (word fetch1 (vd-t vd 1 "textureMode"))
           (word tcombine1 (vd-t vd 1 "textureMode")))
         (word fetch0 (vd-t vd 0 "textureMode"))

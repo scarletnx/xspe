@@ -216,6 +216,9 @@ destination alpha, not 8 bits of it.
 `voodoo_regs` (the tables against the bit rows and optn64's offsets),
 `voodoo_display` (the display's set-up and a picture on the reference),
 `voodoo_regen` (REGEN builds), `voodoo_raster` (hand-computed pixels),
+`voodoo_draw`, `lower_voodoo_draw`, `voodoo_lines`, `lower_voodoo_lines`
+(400 random triangles and fastfills against `before.lisp` with fault
+planting, a pixel at a time and through 64-pixel row loops),
 `voodoo_plan`, `voodoo_combine` (about 9 minutes), `lower_voodoo_lower`,
 `voodoo_present` (the presenter in FULL against the PS1 GPU's reference:
 flat rectangles equal pixel for pixel, triangles within 1 edge pixel in
