@@ -44,11 +44,12 @@
 (defconstant +pixel-block-bytes+ 1024 "from one draw's block to the next one's")
 
 (declaim (type u32 *pixel-raster*)
-         (type (simple-array u32 (16)) *pixel-memory-at* *pixel-band* *pixel-page*))
+         (type (simple-array u32 (16)) *pixel-memory-at* *pixel-band* *pixel-page* *pixel-base*))
 (defparameter *pixel-raster* 0 "0 not asked yet, 1 the host has the calls, 2 it has not")
 ;; of each memory of the program being made
 (defvar *pixel-memory-at* (make-array 16 :element-type 'u32 :initial-element 0) "where it begins in the data, in words; of one that has pages the block's word that tells it")
 (defvar *pixel-page* (make-array 16 :element-type 'u32 :initial-element 0) "a page's words, or 0: it has no pages")
+(defvar *pixel-base* (make-array 16 :element-type 'u32 :initial-element 0) "of a memory that stays on the card: its first word in it")
 (defvar *pixel-band* (make-array 16 :element-type 'u32 :initial-element 0) "the node of the first word of the line's table, when it has; of one on the card the node of its first row, or 0")
 
 (defun pixel-data (at)
@@ -63,10 +64,13 @@
 (defun core:pixel-word (memory width place)
   (declare (type u32 memory width place))
   (when (= (aref *pixel-page* memory) +pixel-card+)
-    (let* ((k (aref *pixel-memory-at* memory)) (first (aref *pixel-band* memory)) (row (sxg-node "shr" place (sxg-const k))))
-      (declare (type u32 k first row))
+    (let* ((k (aref *pixel-memory-at* memory)) (first (aref *pixel-band* memory))
+           (base (aref *pixel-base* memory))
+           (at (if (= base 0) place (sxg-node "add" place (sxg-const base))))
+           (row (sxg-node "shr" at (sxg-const k))))
+      (declare (type u32 k first base at row))
       (return-from core:pixel-word
-        (sx-mem-read (sxg-node "and" place (sxg-const (- (ash 1 k) 1))) (if (= first 0) row (sxg-node "add" row first))))))
+        (sx-mem-read (sxg-node "and" at (sxg-const (- (ash 1 k) 1))) (if (= first 0) row (sxg-node "add" row first))))))
   (when (= (aref *pixel-page* memory) +pixel-no-memory+) (setq *pixel-why* 6) (return-from core:pixel-word (sxg-const 0)))
   (let* ((k (if (<= width 8) 2 (if (<= width 16) 1 0))) (page (aref *pixel-page* memory)) (at (aref *pixel-memory-at* memory))
          (w (cond ((= page 0)

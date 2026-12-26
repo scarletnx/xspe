@@ -356,9 +356,13 @@
 
 ;;; ---- a polygon's program --------------------------------------------------------------------------
 
+(declaim (type u32 *px-bound*))
+(defparameter *px-bound* 0 "how often PX-BIND-TEXTURES ran: who has a copy of the two memories makes it again")
+
 (defun px-bind-textures (px)
   "texture image and palette memory as the board maps them"
   (declare (type pixel px))
+  (setq *px-bound* (wrap 32 (+ *px-bound* 1)))
   (dotimes (i 262144) (setf (aref (pixel-texture px) i) (gx-tex-read px 16 (* 2 i))))
   (dotimes (i 49152) (setf (aref (pixel-palette px) i) (gx-texpal-read px 16 (* 2 i))))
   nil)

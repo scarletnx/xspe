@@ -5,19 +5,14 @@
 ;;;; is). The frame is the display's own (gpu.lisp: the 2D engines' lines,
 ;;;; the 3D picture as the processor draws it), 6 bits a channel, widened
 ;;;; to 8 as the console's LCD has no such step: c << 2 | c >> 4, as
-;;;; [SCARLETNX-NDSGPU]'s compose.comp does. The 3D engine's polygons are
-;;;; not drawn by the presenter on the GPU: the abstract state's draws with
-;;;; rules nds-spans, the toon texture functions, fog source depth-table
-;;;; and the polygon IDs have no presenter path yet (a gap, said here once).
+;;;; [SCARLETNX-NDSGPU]'s compose.comp does. The 3D engine's picture is the processor's,
+;;;; or with --raster 1 the graphics chip's (gxcard.lisp).
 
 (in-package :sys.nds)
 
 ;; the two 2D engines' own DEFINSN pixel rules (src/isa/nds2d/pixel.lisp), run on the GPU over NDS-EA/EB-ROWS
 (present:define-pixel-picture nds-ea-card :nodes core::nds2d-p2-nodes :rows nds-ea-rows)
 (present:define-pixel-picture nds-eb-card :nodes core::nds2d-p2-nodes :rows nds-eb-rows)
-
-(declaim (type u8 *gx-raster-said*))
-(defvar *gx-raster-said* 0)
 
 (defun nds-pic-active-p ()
   "1 when the presenter's compute rasterizer is open and --check-bands is off"
@@ -31,10 +26,6 @@
   (logior #xFF000000 (bit-field rgb 16 8) (ash (bit-field rgb 8 8) 8) (ash (bit-field rgb 0 8) 16)))
 
 (defun nds-gpu-show ()
-  (when (= *gx-raster-said* 0)
-    (setq *gx-raster-said* 1)
-    (host-write-string "nds: the 3D engine's draws are not described for the presenter (rules nds-spans); the processor draws the 3D picture")
-    (host-newline))
   (when (= *nds-pic-recorded* 1)
     (when (= *nds-pic-top-same* 1)
       (let ((need-a (nds-ea-card-prepare))

@@ -60,10 +60,11 @@ set(XSPE_MACHINE_SCREEN_RECTS "0,0,256,192;0,192,256,192")
 # parameters of it; its run interface's functions after the machine's entry
 set(XSPE_MACHINE_BASE sys/gbads)
 set(XSPE_GBADS_PARAMS ${CMAKE_CURRENT_LIST_DIR}/base.lisp)
-# the 2D engines' rules as GPU core:grv graphs (src/isa/nds2d/pixel.lisp, DEFINE-PIXEL-PICTURE)
-set(XSPE_MACHINE_PIXELS nds2d:p2)
+# the 2D engines' rules (src/isa/nds2d/pixel.lisp, DEFINE-PIXEL-PICTURE) and the 3D engine's pixels and passes
+# (--raster 1, gxcard.lisp) as GPU core:grv graphs
+set(XSPE_MACHINE_PIXELS nds2d:p2 ndsgx:px ndsgx:pass)
 # the 3D engine's pixels and passes in lines, by the loops that the kit's build writes
 set(XSPE_MACHINE_LOOPS ndsgx:px-loops:src/isa/ndsgx/loops.lisp ndsgx:pass-loops:src/isa/ndsgx/loops.lisp nds2d:p2-loops:src/isa/nds2d/loops.lisp nds2d:p2o-loops:src/isa/nds2d/objloops.lisp)
-set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/ndsgx/line.lisp
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/ndsgx/line.lisp ${CMAKE_CURRENT_LIST_DIR}/gxcard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../../isa/nds2d/lines.lisp ${CMAKE_CURRENT_LIST_DIR}/../../isa/nds2d/objlines.lisp ${CMAKE_CURRENT_LIST_DIR}/compose.lisp ${CMAKE_CURRENT_LIST_DIR}/pic.lisp ${CMAKE_CURRENT_LIST_DIR}/gpushow.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../gbads/runmain.lisp)
