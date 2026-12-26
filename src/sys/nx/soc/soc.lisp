@@ -297,6 +297,10 @@
 (declaim (type u32 *lic-cop-irq-line* *lic-cop-fiq-line*))
 (defparameter *lic-cop-irq-line* 0)
 (defparameter *lic-cop-fiq-line* 0)
+;; the same of VIRQ_CPU/VFIQ_CPU, which the flow controller sees (LIC_IRQN, LIC_FIQN of HALT_CPU<n>_EVENTS)
+(declaim (type u32 *lic-cpu-irq-line* *lic-cpu-fiq-line*))
+(defparameter *lic-cpu-irq-line* 0)
+(defparameter *lic-cpu-fiq-line* 0)
 
 ;; T210 EVP (Exception Vectors, 6000_F000h-6000_F3FFh, 256 u32 registers) + FLOW_CTLR_HALT_COP_EVENTS
 ;; (6000_7004h). Standard COP vector offsets (#x200..#x21C): RESET, UNDEF, SWI, PREFETCH_ABORT,
@@ -455,7 +459,8 @@
           (aref *lic-isr* i) 0 (aref *lic-fir* i) 0 (aref *lic-ier* i) 0
           (aref *lic-iep-class* i) 0 (aref *lic-cop-iep-class* i) 0
           (aref *lic-cpu-ier* i) 0 (aref *lic-cop-ier* i) 0))
-  (setq *lic-cop-irq-line* 0 *lic-cop-fiq-line* 0)
+  (setq *lic-cop-irq-line* 0 *lic-cop-fiq-line* 0
+        *lic-cpu-irq-line* 0 *lic-cpu-fiq-line* 0)
   (dotimes (i 256) (setf (aref *evp-regs* i) 0))
   (when (= *soc-irom-loaded* 1) (soc-init-evp-defaults))
   (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0
@@ -579,6 +584,19 @@
       (soc-halt-bump)))
   nil)
 
+(defun lic-cpu-sync ()
+  "refresh the cached VIRQ_CPU and VFIQ_CPU outputs; a change is an input of the CCPLEX's cores that no register
+   write tells (LIC-SET-IRQ), so it changes *SOC-TOUCH-GEN*: a skipped core that waits for it has its turn"
+  (let ((irq 0) (fiq 0))
+    (declare (type u32 irq fiq))
+    (dotimes (i 6)
+      (when (/= (aref *lic-virq-cpu* i) 0) (setq irq 1))
+      (when (/= (aref *lic-vfiq-cpu* i) 0) (setq fiq 1)))
+    (when (or (/= irq *lic-cpu-irq-line*) (/= fiq *lic-cpu-fiq-line*))
+      (setq *lic-cpu-irq-line* irq *lic-cpu-fiq-line* fiq
+            *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))))
+  nil)
+
 (defun lic-sync-idx (idx)
   (declare (type u32 idx))
   (let ((pending (logior (aref *lic-isr* idx) (aref *lic-fir* idx)))
@@ -587,6 +605,7 @@
     (declare (type u32 pending cpu-ier cpu-cls))
     (setf (aref *lic-virq-cpu* idx) (logand pending cpu-ier (wrap 32 (lognot cpu-cls)))
           (aref *lic-vfiq-cpu* idx) (logand pending cpu-ier cpu-cls))
+    (lic-cpu-sync)
     (lic-cop-sync))
   nil)
 
@@ -1218,7 +1237,8 @@
   (ldb (byte 1 n) *flow-cpu-halted*))
 
 (defun flow-halt-events (n off)
-  "HALT_CPU<n>_EVENTS at OFF holds core N halted while its mode (31:29) is not 0"
+  "HALT_CPU<n>_EVENTS at OFF holds core N halted while its mode (31:29) is not 0; FLOW-CPU-SYNC ends the halt when
+   an event comes that the bits below name"
   (declare (type u32 n off))
   (let ((mode (ash (dev-reg *flow* off) -29))
         (bit (ash 1 n)))
@@ -1251,7 +1271,10 @@
 
 (defun flow-cpu-sync (n irq fiq event wait-state)
   "sync FLOW_CTLR halt/powergate state for core N (0-3) with pending IRQ/FIQ/EVENT/WAIT-STATE;
-   returns 1 if core N just woke from powergate, else 0"
+   returns 1 if core N just woke from powergate, else 0. IRQ and FIQ hold two lines: bit 0 the GIC's to core N,
+   bit 1 the LIC's (VIRQ_CPU, VFIQ_CPU). HALT_CPU<n>_EVENTS names those that end the halt: GIC_FIQN (8),
+   GIC_IRQN (9), LIC_FIQN (10), LIC_IRQN (11) ([AMS] tegra_flow_ctlr.hpp, [LINUXFLOW]). That the modes 4 to 6
+   and a power gate end on the GIC's lines with no such bit set is *unverified*"
   (declare (type u32 n irq fiq event wait-state))
   (let* ((bit (ash 1 n))
          (halted (logbitp n *flow-cpu-halted*))
@@ -1283,10 +1306,11 @@
             (let* ((halt-reg (dev-reg *flow* halt-off))
                    (mode (ash halt-reg -29))
                    (pwrgated (logbitp n *flow-cpu-pwrgated*))
-                   (irq-wake (and (/= irq 0)
-                                  (or (logbitp 10 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
-                   (fiq-wake (and (/= fiq 0)
-                                  (or (logbitp 11 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
+                   (gic-any (or (= mode 4) (= mode 5) (= mode 6) pwrgated))
+                   (irq-wake (or (and (logbitp 0 irq) (or (logbitp 9 halt-reg) gic-any))
+                                 (and (logbitp 1 irq) (logbitp 11 halt-reg))))
+                   (fiq-wake (or (and (logbitp 0 fiq) (or (logbitp 8 halt-reg) gic-any))
+                                 (and (logbitp 1 fiq) (logbitp 10 halt-reg))))
                    (evt-wake (and (/= event 0)
                                   (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6)))))
               (when (or irq-wake fiq-wake evt-wake)
