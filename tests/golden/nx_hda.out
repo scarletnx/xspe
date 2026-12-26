@@ -1,0 +1,12 @@
+ok the codec's bit in STATESTS
+ok the response: the codec's vendor and device
+ok the response's codec address
+ok RIRBWP
+ok RINTFL
+ok INTSTS
+ok no interrupt while the bridge masks it
+ok the interrupt at the GIC
+ok RINTFL cleared
+ok CORBRP follows
+ok no response, no interrupt
+[exit 0]

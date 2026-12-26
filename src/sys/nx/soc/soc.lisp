@@ -28,6 +28,7 @@
 ;;;;   7000_F800h  FUSE                      7001_2000h  SE
 ;;;;   7001_9000h  MC (7001_C000h, 7001_D000h its channels)
 ;;;;   7001_B000h  EMC (7001_E000h, 7001_F000h its channels)
+;;;;   7003_0000h  HDA: its bridge (FPCI, IPFS), 7003_8000h the controller (src/dev/audio/hda)
 ;;;;   700B_0000h  SDMMC1-4 (+200h each)
 ;;;;   7011_0000h  DFLL (CL-DVFS)
 ;;;;
@@ -44,7 +45,7 @@
 ;;;; while a card is in it; the game card slot is empty, its detect PS3
 ;;;; high; I2C1 has the BQ24193 charger (6Bh), the MAX17050
 ;;;; fuel gauge (36h), the TMP451 sensor (4Ch) and the BM92T36 USB-PD
-;;;; controller (18h); I2C5 has the MAX77620 PMIC
+;;;; controller (18h) and the ALC5639 audio codec (1Ch); I2C5 has the MAX77620 PMIC
 ;;;; (3Ch) with its RTC (68h) and the MAX77621 CPU and GPU regulators (1Bh,
 ;;;; 1Ch) ([HEKATE]'s bdk/power and bdk/thermal drivers address them so);
 ;;;; SPI4 has the LSM6DS3H six-axis sensor on its chip select 0 (the
@@ -161,6 +162,7 @@
 (def-soc-devs tegra-host1x make-tegra-host1x *host1x*)
 (def-soc-devs tegra-dfll   make-tegra-dfll   *dfll*)
 (def-soc-devs tegra-xusb   make-tegra-xusb   *xusb*)
+(def-soc-devs hda          make-hda          *hda*)
 (def-soc-devs tegra-gpio   make-tegra-gpio   *gpio*)
 (def-soc-devs tegra-i2c    make-tegra-i2c    *i2c1* *i2c2* *i2c3* *i2c4* *i2c5* *i2c6*)
 (def-soc-devs tegra-spi    make-tegra-spi    *spi1* *spi2* *spi3* *spi4*)
@@ -168,7 +170,8 @@
 (def-soc-devs dev          make-dev
   *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect*
   *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *ipatch*
-  *usb1* *actmon* *qspi* *flow* *sb* *sysctr*)
+  *usb1* *actmon* *qspi* *flow* *sb* *sysctr*
+  *hda-ipfs*)                           ; the HDA controller's bridge to the AHB: the FPCI and IPFS registers
 (def-soc-devs gic            make-gic            *gic*)
 (def-soc-devs tegra-uart     make-tegra-uart     *uarta* *uartb* *uartc* *uartd* *uarte*)
 (def-soc-devs serial-console make-serial-console *cona* *conb* *conc* *cone*) ; debug consoles on UART-A, B, C, E
@@ -321,6 +324,10 @@
   (tdsi-reset *dsi*)
   (tdfll-reset *dfll*)
   (txusb-reset *xusb*)
+  ;; the one codec is SOR1's (HDMI and DisplayPort): address 3, NVIDIA 0029h ([LINUXHDA] patch_hdmi.c; the address
+  ;; as Linux's log of a Tegra names it, "last cmd=0x300f0001", *unverified*)
+  (setf (hda-cad *hda*) 3 (hda-codec-id *hda*) #x10DE0029)
+  (hda-reset *hda*) (dev-reset *hda-ipfs*)
   (tgm20b-reset)
   (ape-reset)
   (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-tzdram-denied* 0
@@ -350,6 +357,7 @@
     (i2c-attach b1 #x36 +max17050+)
     (i2c-attach b1 #x4C +tmp451+)
     (i2c-attach b1 #x18 +bm92t36+)
+    (i2c-attach b1 #x1C +alc5639+)      ; [AMS] i2c_bus_device_map.inc
     (i2c-attach b5 #x3C +max77620+)
     (i2c-attach b5 #x68 +max77620-rtc+)
     (i2c-attach b5 #x1B +max77621+)
@@ -676,6 +684,10 @@
       (setq *soc-dma-lines* v))
     nil))
 
+(defun soc-hda-level ()
+  "the HDA controller's interrupt, let through by the bridge's HDA_IPFS_INTR_MASK (188h) bit 16"
+  (if (logbitp 16 (dev-reg *hda-ipfs* #x188)) (dev-irq *hda*) 0))
+
 (define-soc-lines ((g (dev-irq *gpio*)))
   (14 (dev-irq *sdmmc1*)) (15 (dev-irq *sdmmc2*)) (19 (dev-irq *sdmmc3*)) (31 (dev-irq *sdmmc4*))
   (58 (dev-irq *se*)) (73 (dev-irq *dc*))
@@ -684,7 +696,8 @@
   (38 (dev-irq *i2c1*)) (84 (dev-irq *i2c2*)) (92 (dev-irq *i2c3*))
   (120 (dev-irq *i2c4*)) (53 (dev-irq *i2c5*)) (63 (dev-irq *i2c6*))
   (59 (dev-irq *spi1*)) (82 (dev-irq *spi2*)) (83 (dev-irq *spi3*)) (93 (dev-irq *spi4*))
-  (36 (dev-irq *uarta*)) (37 (dev-irq *uartb*)) (46 (dev-irq *uartc*)) (90 (dev-irq *uartd*)))
+  (36 (dev-irq *uarta*)) (37 (dev-irq *uartb*)) (46 (dev-irq *uartc*)) (90 (dev-irq *uartd*))
+  (81 (soc-hda-level)))
 
 (declaim (inline soc-host1x-level soc-emc-level))
 (defun soc-host1x-level () (if (/= (dev-irq *host1x*) 0) 1 0))
@@ -2216,6 +2229,12 @@
   (sdmmc4 #x700B0600 #x200
      :read (tsdmmc-read *sdmmc4* off)
      :write (soc-sdmmc-write 4 *sdmmc4* off v mask))
+  (hda-bridge #x70030000 #x8000
+     :read (dev-read *hda-ipfs* off)
+     :write (dev-store *hda-ipfs* off v mask))
+  (hda #x70038000 #x2000
+     :read (hda-read *hda* off)
+     :write (hda-write *hda* off v mask))
   (xusb-host #x70090000 #x8000
      :read (txusb-read *xusb* 3 off)
      :write (txusb-write *xusb* 3 off v mask)
@@ -2337,6 +2356,11 @@
   "an SDMMC controller's bus address through the MC's SMMU, by its ASID register (SDHCI-CLIENT)"
   (declare (type sdhci h) (type u64 a))
   (if (= (sdhci-client h) 0) a (tmc-translate *mc* (sdhci-client h) a)))
+
+(defun hda-iova (h a)
+  "the HDA controller's bus address through the MC's SMMU (MC_SMMU_HDA_ASID, 254h, [LINUXFALCON] tegra210.c)"
+  (declare (type hda h) (type u64 a) (ignore h))
+  (tmc-translate *mc* #x254 a))
 
 (defun tse-iova (s a)
   "the SE's bus address through the MC's SMMU (MC_SMMU_SE_ASID, ABCh: spl's device address space, its linked

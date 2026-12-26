@@ -15,7 +15,8 @@ Definition Audio Specification, Revision 1.0a* (`[INTEL-HDA]`).
   `RIRBSIZE`, `ICOI`/`ICII`/`ICIS` immediate command interface, `DPLBASE`/
   `DPUBASE`, and 8 Stream Descriptors (`80h..17Ch`: `SDnCTL`/`SDnSTS`/`SDnLPIB`/
   `SDnCBL`/`SDnLVI`/`SDnFIFOW`/`SDnFIFOS`/`SDnFMT`/`SDnBDPL`/`SDnBDPU`).
-- **Codec verb responder (CAD 0)**: Root (NID 0), Audio Function Group (NID 1),
+- **Codec verb responder** (at the address `hda-cad`, 0 unless the machine sets it,
+  with the ID `hda-codec-id`; no other address answers): Root (NID 0), Audio Function Group (NID 1),
   Output DAC (NID 2), Line Out Pin (NID 3), Input ADC (NID 4), and Line In Pin
   (NID 5), answering parameters, stream format, channel/stream ID, amp gain/mute,
   pin widget control, pin sense, config default, power state, and function reset.

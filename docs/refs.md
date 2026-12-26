@@ -8840,6 +8840,22 @@ code is never translated or copied. Cite the file and the commit.
   of INCR_SYNCPT has a name in this tree, nor in drivers/gpu/drm/tegra
   dc.h or dc.c. Used by src/sys/nx/soc.
 
+- **[LINUXHDA]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-27 for
+  facts only: sound/pci/hda/hda_tegra.c (SHA-256
+  66c53b262666f918736f298f39cf69194e526fb1b016702a0ffbec25178542b4): the
+  HDA controller's registers at 8000h in its window, the bridge's before
+  them, HDA_IPFS_INTR_MASK (188h) bit 16; sound/pci/hda/patch_hdmi.c
+  (791e5e03d225e6eb44e1de209269737123c9c6876f40f0e05ad16d363f386a76): the
+  codec 10DE0029h, "Tegra210 HDMI/DP". Its interrupt, SPI 81, is
+  arch/arm64/boot/dts/nvidia/tegra210.dtsi's. Used by src/sys/nx/soc.
+
+- **[LINUXRT5640]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-27
+  for facts only: sound/soc/codecs/rt5640.c (SHA-256
+  6fdc359d4cc4f5214aba772e18f8243f3838f15d4088790f8c0147ee905f1586) and
+  rt5640.h (9fcd1d3bb622e855b0dabaeb7bbd16223e13b4fd9c89f543a01e4217940dfedb):
+  the ALC5640 family's registers after reset, the part's bits in 00h, the
+  vendor and device IDs. Used by src/dev/bus/i2c.
+
 - **[LINUXFALCON]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-26
   for facts only: drivers/gpu/drm/tegra/falcon.h (SHA-256
   b35b054f43a2ba7c4bf11baa4577665b0b9006a44c4a1228bf20225b7873a6d5) and

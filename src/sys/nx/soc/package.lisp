@@ -3,6 +3,7 @@
 
 (defpackage :sys.nx.soc
   (:use :cl :core :lib :dev :dev.bus.i2c :dev.bus.spi :dev.io.serial :dev.net.bt :dev.storage.sdcard :dev.storage.sdhci :dev.video.fb :dev.soc.tegra :dev.irq.gic :sys.nx)
+  (:import-from :dev.audio.hda #:hda #:make-hda #:hda-reset #:hda-read #:hda-write #:hda-iova #:hda-cad #:hda-codec-id)
   (:import-from :dev.storage.blk #:blk-state-note #:blk-state-forget #:blk-state-check)
   (:export
     #:soc-state-note #:soc-state-forget #:soc-state-check #:soc-state-resume
@@ -24,5 +25,5 @@
     #:+bpmp-insns-per-us+ #:*soc-halt-gen* #:soc-halt-bump #:soc-next-event-us #:*soc-next-frame*
     #:*soc-wait-hint* #:soc-wait-quiet #:soc-ram-fetch-word #:soc-ram-fetch-half
     #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
-    #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb*
+    #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb* #:*hda* #:*hda-ipfs*
     #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read #:soc-write))

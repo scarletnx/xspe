@@ -11,7 +11,7 @@
 ;;;;     (streams 4..7 at 100h..160h), 64-bit DMA capable (GCAP = 4401h).
 ;;;;   - 256-entry CORB and RIRB rings (CORBSIZE/RIRBSIZE = 42h) plus ICOI/ICII/
 ;;;;     ICIS immediate command interface.
-;;;;   - Built-in HDA Codec at address CAD 0:
+;;;;   - Built-in HDA Codec at address CAD 0 (HDA-CAD, HDA-CODEC-ID: a machine's own):
 ;;;;       NID 0: Root (Vendor ID 8086:2800h, Rev 1.0, 1 subordinate AFG at NID 1)
 ;;;;       NID 1: Audio Function Group (4 widgets at NID 2..5)
 ;;;;       NID 2: Audio Output Converter (DAC)
@@ -41,6 +41,8 @@
 (defconstant +sd-sts-fifordy+ #x20000000) ; bit 5 of SDnSTS
 
 (defstruct (hda (:include dev))
+  (cad 0 :type u32)                       ; the built-in codec's address on the link (0..14)
+  (codec-id #x80862800 :type u32)         ; its vendor and device ID (parameter 00h)
   ;; Global registers
   (gctl 0 :type u32)
   (wakeen-statests 0 :type u32)           ; low16=WAKEEN, high16=STATESTS
@@ -93,15 +95,20 @@
 
 ;;; ---- Machine / test hooks -------------------------------------------------------------------
 
-(declaim (notinline hda-dma-read8 hda-dma-write8 hda-sample-out))
+(declaim (notinline hda-iova hda-dma-read8 hda-dma-write8 hda-sample-out))
+
+(defun hda-iova (h a)
+  "the controller's bus address as a physical one; a machine with an IOMMU before it has its own"
+  (declare (type hda h) (type u64 a) (ignore h))
+  a)
 
 (defun hda-dma-read8 (h pa)
-  (declare (type hda h) (type u64 pa) (ignore h))
-  (dev-dma-read8 pa))
+  (declare (type hda h) (type u64 pa))
+  (dev-dma-read8 (hda-iova h pa)))
 
 (defun hda-dma-write8 (h pa v)
-  (declare (type hda h) (type u64 pa) (type u32 v) (ignore h))
-  (dev-dma-write8 pa (logand v #xFF))
+  (declare (type hda h) (type u64 pa) (type u32 v))
+  (dev-dma-write8 (hda-iova h pa) (logand v #xFF))
   nil)
 
 (defun hda-sample-out (h l r)
@@ -169,7 +176,7 @@
   (declare (type hda h))
   (dev-irq h))
 
-;;; ---- Built-in HDA Codec Responder (CAD 0, [INTEL-HDA] Section 7.3) --------------------------
+;;; ---- Built-in HDA Codec Responder ([INTEL-HDA] Section 7.3) ---------------------------------
 
 (defun hda-codec-reset (h)
   (declare (type hda h))
@@ -188,11 +195,11 @@
         (aref (hda-codec-cfg h) 5) #x01813020) ; Rear Blue 1/8" Line In
   nil)
 
-(defun hda-codec-param (nid param)
+(defun hda-codec-param (h nid param)
   "Answer GET_PARAMETER (verb F00h) for NID 0..5 ([INTEL-HDA] 7.3.4)."
-  (declare (type u32 nid param))
+  (declare (type hda h) (type u32 nid param))
   (case param
-    (#x00 (if (= nid 0) #x80862800 0))    ; Vendor/Device ID
+    (#x00 (if (= nid 0) (hda-codec-id h) 0))    ; Vendor/Device ID
     (#x02 (if (= nid 0) #x00100101 0))    ; Revision ID 1.0
     (#x04 (case nid (0 #x00010001) (1 #x00020004) (t 0))) ; Subordinate Node Count
     (#x05 (if (= nid 1) #x00000001 0))    ; Function Group Type: Audio
@@ -219,7 +226,7 @@
         (nid (ldb (byte 7 20) cmd))
         (v20 (logand cmd #xFFFFF)))
     (declare (type u32 cad nid v20))
-    (when (or (/= cad 0) (>= nid 6)) (return-from hda-exec-verb 0))
+    (when (or (/= cad (hda-cad h)) (>= nid 6)) (return-from hda-exec-verb 0))
     (setf (hda-verbs-handled h) (+ (hda-verbs-handled h) 1))
     (let ((v4 (ldb (byte 4 16) v20))      ; 4-bit verb ID (for 16-bit payload verbs)
           (v12 (ldb (byte 12 8) v20))     ; 12-bit verb ID (for 8-bit payload verbs)
@@ -237,7 +244,7 @@
            (when (logbitp 13 p16) (setf (aref (hda-codec-amp-l h) nid) gain))
            (when (logbitp 12 p16) (setf (aref (hda-codec-amp-r h) nid) gain)))
          0)
-        ((= v12 #xF00) (hda-codec-param nid p8)) ; Get Parameter
+        ((= v12 #xF00) (hda-codec-param h nid p8)) ; Get Parameter
         ((= v12 #xF02) (if (and (= nid 3) (= p8 0)) 2 0)) ; Get Connection List Entry (Pin 3 -> NID 2)
         ((= v12 #xF05) (let ((ps (aref (hda-codec-pwr h) nid))) (declare (type u32 ps)) (logior ps (ash ps 4))))
         ((= v12 #x705) (setf (aref (hda-codec-pwr h) nid) (logand p8 #xF)) 0)
@@ -291,8 +298,14 @@
                (cad (ldb (byte 4 28) cmd))
                (resp (hda-exec-verb h cmd)))
           (declare (type u32 cmd cad resp))
-          (hda-rirb-push h resp cad)))
-      (setf (hda-corbwp-rp h) (dpb rp (byte 8 16) (hda-corbwp-rp h)))))
+          ;; no codec at that address: nobody answers
+          (when (= cad (hda-cad h)) (hda-rirb-push h resp cad))))
+      (setf (hda-corbwp-rp h) (dpb rp (byte 8 16) (hda-corbwp-rp h)))
+      ;; RINTFL comes after RINTCNT responses or when the link brings no further one, whichever is first (3.3.26)
+      (when (/= (hda-rirb-cnt h) 0)
+        (setf (hda-rirb-cnt h) 0
+              (hda-rirbctl-sts-sz h) (logior (hda-rirbctl-sts-sz h) #x00000100))
+        (hda-irq-update h))))
   nil)
 
 ;;; ---- Stream DMA Engine ([INTEL-HDA] 4.5) ----------------------------------------------------
@@ -405,8 +418,8 @@
   :write ((cond
             ((not (logbitp 0 (hda-gctl h))) (hda-ctrl-reset h))
             ((and (not (logbitp 0 old)) (logbitp 0 (hda-gctl h)))
-             ;; Exiting CRST: report Codec 0 present in STATESTS bit 0 (word bit 16)
-             (setf (hda-wakeen-statests h) (logior (hda-wakeen-statests h) #x00010000))
+             ;; Exiting CRST: the codec reports itself in STATESTS, the bit of its address (word bits 16..30)
+             (setf (hda-wakeen-statests h) (logior (hda-wakeen-statests h) (ash #x00010000 (hda-cad h))))
              (hda-irq-update h)))))
 (defdevreg hda wakeen-statests #x0C :place (hda-wakeen-statests h)
   :fields ((wakeen 0 16) (statests 16 16 :w1c))

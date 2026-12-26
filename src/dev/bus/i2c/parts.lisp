@@ -195,3 +195,29 @@
   (declare (type i2c-bus bus) (type u32 i reg))
   (when (= reg #x02) (i2c-set-reg16 bus i #x02 0))
   nil)
+
+;;; ---- ALC5639: the audio codec -------------------------------------------------------------------
+;;; ALC5639, the speakers' and the headphone jack's codec, of the ALC5640's family ([LINUXRT5640] rt5640.c, rt5640.h):
+;;; 16-bit registers, high byte first on the bus; a write to S/W Reset (00h) puts all of them to their reset values.
+;;; 00h reads the part in bits 2:1, 0 the ALC5639, with bit 3 as the family's others; FEh is the vendor, 10ECh, FFh the
+;;; device, 6231h. The other values are the ALC5640's; no sound is made here.
+
+(defmacro alc5639-set (bus i &rest pairs)
+  `(progn ,@(loop for (reg v) in pairs collect `(i2c-set-reg16 ,bus ,i ,reg ,v))))
+
+(defun alc5639-reset (bus i)
+  (declare (type i2c-bus bus) (type u32 i))
+  (dotimes (reg 256) (i2c-set-reg16 bus i reg 0))
+  (alc5639-set bus i
+    (#x00 #x0008) (#xFF #x6231)
+    (#x01 #xC8C8) (#x02 #xC8C8) (#x03 #xC8C8) (#x04 #x8000) (#x0F #x0808) (#x19 #xAFAF)
+    (#x1A #xAFAF) (#x1C #x2F2F) (#x1D #x2F2F) (#x27 #x7060) (#x28 #x7070) (#x29 #x8080)
+    (#x2A #x5454) (#x2B #x5454) (#x2C #xAA00) (#x2E #xA000) (#x3C #x007F) (#x3E #x007F)
+    (#x45 #xE000) (#x46 #x003E) (#x47 #x003E) (#x48 #xF800) (#x49 #x3800) (#x4A #x0004)
+    (#x4C #xFC00) (#x4F #x01FF) (#x52 #x01FF) (#x53 #xF000) (#x63 #x00C0) (#x70 #x8000)
+    (#x71 #x8000) (#x72 #x8000) (#x73 #x1114) (#x74 #x0C00) (#x75 #x1D00) (#x85 #x0008)
+    (#x8B #x0600) (#x8C #x0228) (#x8D #xA000) (#x8E #x0004) (#x8F #x1100) (#x90 #x0646)
+    (#x91 #x0C00) (#x93 #x3000) (#xB0 #x2080) (#xB4 #x2206) (#xB5 #x1F00) (#xB8 #x034B)
+    (#xB9 #x0066) (#xBA #x000B) (#xC0 #x0400) (#xC6 #x2000) (#xCF #x0013) (#xD0 #x0680)
+    (#xD1 #x1C17) (#xD2 #x8C00) (#xD3 #xAA20) (#xD6 #x0400) (#xD9 #x0809) (#xFE #x10EC))
+  nil)

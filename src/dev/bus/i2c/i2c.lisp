@@ -34,6 +34,7 @@
 (defconstant +max17050+ 5)               ; MAX17050: the fuel gauge: 16-bit registers
 (defconstant +tmp451+ 6)                 ; TMP451: the temperature sensor
 (defconstant +bm92t36+ 7)                ; BM92T36: the USB-PD controller: 16-bit registers
+(defconstant +alc5639+ 8)                ; ALC5639: the audio codec: 16-bit registers, high byte first
 
 (defstruct (i2c-bus (:conc-name i2c-))
   (addr (make-array +i2c-slaves+ :element-type '(unsigned-byte 8) :initial-element 0)
@@ -45,7 +46,7 @@
   (ptr (make-array +i2c-slaves+ :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (8)))           ; its register pointer
   (half (make-array +i2c-slaves+ :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (8)))           ; a 16-bit register's next byte: 0 low, 1 high
+   :type (simple-array (unsigned-byte 8) (8)))           ; a 16-bit register's next byte: 0 the first, 1 the second
   (cur #xFF :type (unsigned-byte 8))                     ; the slave of the transfer, #xFF none
   (dir 0 :type (unsigned-byte 8))                        ; 0 write, 1 read
   (first 0 :type (unsigned-byte 8))                      ; 1 while the next byte written is the pointer
@@ -78,9 +79,16 @@
   nil)
 
 (defun i2c-wide-p (kind)
-  "a part whose registers are 16 bits, low byte first on the bus"
+  "a part whose registers are 16 bits, low byte first on the bus but for the ALC5639's (I2C-HALF-BYTE)"
   (declare (type u32 kind))
-  (or (= kind +max17050+) (= kind +bm92t36+)))
+  (or (= kind +max17050+) (= kind +bm92t36+) (= kind +alc5639+)))
+
+(defun i2c-half-byte (bus i)
+  "which byte of slave I's 16-bit register moves next: 0 the low one, 1 the high one"
+  (declare (type i2c-bus bus) (type u32 i))
+  (if (= (aref (i2c-kind bus) i) +alc5639+)
+      (- 1 (aref (i2c-half bus) i))
+      (aref (i2c-half bus) i)))
 
 (defmacro i2c-reg8 (bus i reg)
   "8-bit register REG of slave I (a place)"
@@ -120,7 +128,8 @@
             ((= kind +bq24193+) (bq24193-reset bus r))
             ((= kind +max17050+) (max17050-reset bus r))
             ((= kind +tmp451+) (tmp451-reset bus r))
-            ((= kind +bm92t36+) (bm92t36-reset bus r))))
+            ((= kind +bm92t36+) (bm92t36-reset bus r))
+            ((= kind +alc5639+) (alc5639-reset bus r))))
     r))
 
 (defun i2c-start (bus addr read)
@@ -146,10 +155,10 @@
           (t (let ((kind (aref (i2c-kind bus) i)) (reg (aref (i2c-ptr bus) i)))
                (if (i2c-wide-p kind)
                    (if (= (aref (i2c-half bus) i) 0)
-                       (setf (aref (i2c-mem bus) (+ (* i 512) (* 2 reg))) (ldb (byte 8 0) b)
+                       (setf (aref (i2c-mem bus) (+ (* i 512) (* 2 reg) (i2c-half-byte bus i))) (ldb (byte 8 0) b)
                              (aref (i2c-half bus) i) 1)
                        (progn
-                         (setf (aref (i2c-mem bus) (+ (* i 512) (* 2 reg) 1)) (ldb (byte 8 0) b)
+                         (setf (aref (i2c-mem bus) (+ (* i 512) (* 2 reg) (i2c-half-byte bus i))) (ldb (byte 8 0) b)
                                (aref (i2c-half bus) i) 0)
                          (i2c-slave-written bus i kind reg)
                          (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (+ reg 1)))))
@@ -173,7 +182,7 @@
         #xFF
         (let ((kind (aref (i2c-kind bus) i)) (reg (aref (i2c-ptr bus) i)))
           (if (i2c-wide-p kind)
-              (let ((b (aref (i2c-mem bus) (+ (* i 512) (* 2 reg) (aref (i2c-half bus) i)))))
+              (let ((b (aref (i2c-mem bus) (+ (* i 512) (* 2 reg) (i2c-half-byte bus i)))))
                 (if (= (aref (i2c-half bus) i) 0)
                     (setf (aref (i2c-half bus) i) 1)
                     (progn
@@ -197,6 +206,7 @@
   (when (= kind +max77620+) (max77620-written bus i reg))
   (when (= kind +max77620-rtc+) (max77620-rtc-written bus i reg))
   (when (= kind +bm92t36+) (bm92t36-written bus i reg))
+  (when (and (= kind +alc5639+) (= reg 0)) (alc5639-reset bus i)) ; S/W Reset: whatever is written
   nil)
 
 (defun i2c-slave-read (bus i kind reg)

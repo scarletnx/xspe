@@ -1,0 +1,9 @@
+ok it answers its address
+ok vendor and device, high byte first, the pointer going on
+ok 00h names the ALC5639
+ok PWR_ANLG1 after reset
+ok PWR_ANLG1 written
+ok the register as a word
+ok a write to 00h resets it
+ok the fuel gauge beside it: low byte first still
+[exit 0]
