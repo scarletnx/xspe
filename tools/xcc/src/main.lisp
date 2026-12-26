@@ -209,6 +209,7 @@
          (7 (cap-msg "xcc-gotos" +gotos-cap+))
          (8 (cap-msg "xcc-calls" +calls-cap+))
          (9 (cap-msg "xcc-inits" +ls-cap+))
+         (10 (cap-msg "xcc-rel" +rel-cap+))
          (t (msg-lit ", #pragma pack(push) stack (64)"))))
       (#.+full-packh+ (cap-msg "xcc-packh" +packh-cap+))
       (#.+full-msav+ (cap-msg "xcc-msav" +msav-cap+))

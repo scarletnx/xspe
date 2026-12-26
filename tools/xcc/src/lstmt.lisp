@@ -1360,6 +1360,7 @@
           (lw debug) (if (/= (logand flags +lower-debug+) 0) 1 0)
           (lw gc-whole) 0
           (lw no-opt) (if (/= (logand flags +lower-no-opt+) 0) 1 0)
+          (lw emit-rel) (if (/= (logand flags +lower-rel+) 0) 1 0)
           (opt active) 0
           (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0 (lw nvol) 0 (lw nrel) 0
           (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
