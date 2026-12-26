@@ -2095,13 +2095,23 @@
   (let* ((isa (isa.mips:mips-model-isa m))
          (insns (isa-insn-list isa))
          (decode (intern (format nil "~A-DECODE" (symbol-name m)) :isa.mips))
-         (c (substitute #\_ #\- (string-downcase prefix))))
+         (c (substitute #\_ #\- (string-downcase prefix)))
+         (plen (length prefix))
+         (count-prefix (intern (if (and (> plen 5) (string= (subseq prefix (- plen 5)) "-STEP"))
+                                   (subseq prefix 0 (- plen 5))
+                                   prefix)
+                               :rec))
+         (counts (intern (format nil "*~A-INTERP-COUNTS*" (symbol-name count-prefix)) :rec)))
     (flet ((name (i) (intern (format nil "~A/~A" prefix (symbol-name (insn-name i))) :rec)))
       `(progn
+         (define-rec-interp-counts ,count-prefix
+           ,(loop for i in insns collect (cons (insn-index i) (string-downcase (symbol-name (insn-name i))))))
          ,@(loop for i in insns
-                 collect `(define-entry ,(name i) ,(format nil "~A_~D" c (insn-index i))
+                 for idx = (insn-index i)
+                 collect `(define-entry ,(name i) ,(format nil "~A_~D" c idx)
                               ,(if pos '(cpu insn pos) '(cpu insn))
                             (declare (type isa.mips::mips cpu) (type u32 insn ,@(when pos '(pos))))
+                            (setf (aref ,counts ,idx) (wrap 64 (+ (aref ,counts ,idx) 1)))
                             (,body (isa.mips::mips-insn-step ,m ,(insn-name i) ,fetch))))
          (defun ,(or address (intern (format nil "~A-ADDRESS" prefix) :rec)) (insn)
            "the interpreter entry for INSN: its instruction's own, else the step that decodes (above)"

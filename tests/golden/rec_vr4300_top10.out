@@ -1,0 +1,4 @@
+before-reset
+run: most interpreted: tlbp 5, tlbr 3, ll 2
+after-reset
+rec_vr4300_top10: ok
