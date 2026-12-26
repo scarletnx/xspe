@@ -89,6 +89,7 @@
 (defhost host-vkp-astc-ldr () u32 0)
 ;; zero-copy host memory import (VK_EXT_external_memory_host): alignment in bytes (0 when unsupported)
 (defhost host-vkp-host-mem-import-align () u32 0)
+(defhost host-vkp-uma-capacity () u32 0)
 (defhost host-vkp-import-host-buffer ((ptr u64) (size u64)) u64
   (declare (ignore ptr size))
   0)

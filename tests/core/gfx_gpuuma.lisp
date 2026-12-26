@@ -3,6 +3,10 @@
 
 (in-package :core)
 
+;; Synthetic costs for this workload only.
+(defconstant +gpuuma-dear-submit-ns-mib+ 6400)
+(defconstant +gpuuma-default-copy-ns-mib+ 125000)
+
 (defun gpuuma-chk (name ok)
   (declare (type string name))
   (unless ok
