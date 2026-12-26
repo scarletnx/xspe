@@ -1248,6 +1248,9 @@ void CTIL_N(host_sched_broadcast)(void)
 	}
 }
 
+/* Cell PPE exposes 2 hardware threads */
+uint32_t CTIL_N(host_sched_threads)(void) { return 2u; }
+
 #else /* CTIL_ONE_THREAD */
 
 static void lv2_sched_shutdown(void) {}
@@ -1266,6 +1269,7 @@ uint32_t CTIL_N(host_sched_self)(void) { return SCHED_SLOTS; }
 #ifndef CTIL_HOST_BODY_HOST_SCHED_HELD
 uint8_t CTIL_N(host_sched_held)(void) { return 1; }
 #endif
+uint32_t CTIL_N(host_sched_threads)(void) { return 1u; }
 
 #endif /* CTIL_ONE_THREAD */
 

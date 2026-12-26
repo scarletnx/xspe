@@ -30,8 +30,8 @@
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *board-deterministic* (if (= *opt-deterministic* 1) 1 0))
-  (gbads-sched-host-set (if (= *board-deterministic* 1) 0 1))
-  (gbads-conc-set-deterministic *board-deterministic*))
+  (gbads-conc-set-deterministic *board-deterministic*)
+  (gbads-sched-host-set (if (machine-deterministic-p) 0 1)))
 
 ;; a state loaded: the recompiler's blocks of the code before it dropped
 (defun machine-open ()

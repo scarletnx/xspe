@@ -999,6 +999,7 @@ uint32_t CTIL_N(host_sched_self)(void);
 uint8_t CTIL_N(host_sched_held)(void);
 uint64_t CTIL_N(host_sched_usec)(void);
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi);
+uint32_t CTIL_N(host_sched_threads)(void);
 
 /* in-kernel multi-object syncpoint wait (/dev/ntsync on Linux and FreeBSD,
  * src/core/sched/hosts.lisp): 0/1 availability, event/semaphore handles (0..255),

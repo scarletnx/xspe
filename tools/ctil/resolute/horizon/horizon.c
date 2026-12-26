@@ -575,6 +575,7 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	CTIL_N(host_sleep_usec)(usec);
 }
 void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
+uint32_t CTIL_N(host_sched_threads)(void) { return 1u; }
 #endif
 
 /* ---- the loader's config ---- */

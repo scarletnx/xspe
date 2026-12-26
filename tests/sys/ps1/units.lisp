@@ -6,11 +6,12 @@
 ;;;; GPU->RAM readback) and SPU (idle *audio-on*=1 32-sample check, ADPCM voices + reverb, mid-stream
 ;;;; register/DMA4 write/DMA4 read/CD-DA barriers, IRQ9 inline fallback, warm reset barrier) workload
 ;;;; across:
-;;;;   - Default: 4-core non-deterministic host with default *PS1-GPU-APART*/*PS1-SPU-APART* (0, 0) -> both units inline, 0 workers spawned (#5288)
-;;;;   - Mode 0: --deterministic with both units opted in (both units inline)
-;;;;   - Mode 1: 4-core host threads opted in (both PS1-GPU and PS1-SPU on OS worker threads in lower_ps1_units)
-;;;;   - Mode 2: *PS1-GPU-APART* = 0, *PS1-SPU-APART* = 1 (PS1-GPU inline, PS1-SPU threaded)
-;;;;   - Mode 3: 1-core host with both units opted in (CORE:CONCPLAN keeps both units inline)
+;;;;   - Default (4-core): non-deterministic host with default *PS1-GPU-APART*/*PS1-SPU-APART* (1, 1) -> both units on 2 dedicated workers in lower_ps1_units
+;;;;   - Mode 1b (2-thread): non-deterministic 2-thread host with default (1, 1) -> both PS1-GPU and PS1-SPU packed onto 1 shared worker
+;;;;   - Mode 0: --deterministic with default (1, 1) -> both units inline
+;;;;   - Mode 0b: explicit opt-out (*PS1-GPU-APART* = 0, *PS1-SPU-APART* = 0) -> both units inline
+;;;;   - Mode 2: *PS1-GPU-APART* = 0, *PS1-SPU-APART* = 1 (hardware presenter active) -> PS1-GPU inline, PS1-SPU threaded
+;;;;   - Mode 3: 1-core host with default (1, 1) -> CORE:CONCPLAN keeps both units inline
 ;;;; Asserts 100% bit-exact 14-word GPU/SPU/audio/IRQ9 parity across all modes and prints Mode 1/2
 ;;;; thread flags in the golden line so lower_ps1_units cannot silently fall back to inline execution.
 
@@ -492,21 +493,45 @@
   (let ((m1-gpu 0) (m1-spu 0) (m2-gpu 0) (m2-spu 0))
     (declare (type u8 m1-gpu m1-spu m2-gpu m2-spu))
 
-    ;; 1b. Default configuration on a 4-core non-deterministic host: both units stay inline (0 worker threads; #5288)
-    (u-check (= *ps1-gpu-apart* 0) 12)
-    (u-check (= *ps1-spu-apart* 0) 13)
+    ;; 1b. Default configuration on a 4-core non-deterministic host: both units default ON (2 dedicated workers in lower_ps1_units)
+    (u-check (= *ps1-gpu-apart* 1) 12)
+    (u-check (= *ps1-spu-apart* 1) 13)
     (sched:sched-conc-set-deterministic 0)
     (sched:sched-host-set 1)
     (ps1-units-reset)
     (ps1-units-start)
-    (u-check (= *ps1-gpu-thread* 0) 14)
-    (u-check (= *ps1-spu-thread* 0) 15)
+    (setq m1-gpu *ps1-gpu-thread* m1-spu *ps1-spu-thread*)
     (build-case
       (:threads-host
-       (u-check (= (aref sched:*unit-host* 0) 0) 16)
-       (u-check (= (aref sched:*unit-host* 1) 0) 17)))
+       (u-check (= (sched:sched-conc-units-default-p) 1) 14)
+       (when (= *ps1-gpu-thread* 1)
+         (u-check (= (aref sched:*unit-worker* 0) 0) 17)
+         (u-check (= (aref sched:*unit-host* 0) 1) 19))
+       (when (= *ps1-spu-thread* 1)
+         (u-check (= (aref sched:*unit-worker* 1) 1) 18)
+         (u-check (= (aref sched:*unit-host* 1) 1) 28)))
+      (t
+       (u-check (= *ps1-gpu-thread* 0) 15)
+       (u-check (= *ps1-spu-thread* 0) 16)))
     (u-run-workload *u-ref*)
-    (u-run-async-stat-test *u-stat-ref* 0)
+    (u-check (> (aref *u-ref* 3) 0) 22)
+    (u-check (> (aref *u-ref* 4) 0) 23)
+    (u-check (> (aref *u-ref* 9) 0) 24)
+    (u-check (= (aref *u-ref* 10) 32) 25)        ; first idle spu-event must emit exactly 32 frames
+    (u-check (> (aref *u-ref* 11) 32) 26)
+    (u-check (= (aref *u-ref* 12) #x101) 27)     ; IRQ9 must fire (*spu-stat-irq*=1 & *i-stat* bit 9=1)
+    (when (= *ps1-gpu-thread* 1)
+      (u-check (>= *ps1-gpu-submitted* 5200) 32)
+      (u-check (= *ps1-gpu-submitted* *ps1-gpu-completed*) 33)
+      (u-check (> *ps1-gpu-syncs* 0) 34)
+      (u-check (> *ps1-gpu-enqueues* 0) 38)
+      (u-check (< (* *ps1-gpu-enqueues* 100) *ps1-gpu-submitted*) 39))
+    (when (= *ps1-spu-thread* 1)
+      (u-check (> *ps1-spu-submitted* 0) 35)
+      (u-check (= *ps1-spu-submitted* *ps1-spu-completed*) 36)
+      (u-check (> *ps1-spu-syncs* 0) 37)
+      (u-check (<= *ps1-spu-enqueues* *ps1-spu-submitted*) 41))
+    (u-run-async-stat-test *u-stat-ref* *ps1-gpu-thread*)
     ;; Sanity check key GPUSTAT bits in reference run
     (u-check (= (logand (wrap 32 (aref *u-stat-ref* 0)) #x7FF) #x755) 72) ; GP0(E1h) bits 0..10
     (u-check (= (logand (wrap 32 (aref *u-stat-ref* 1)) #x1800) #x1800) 73) ; GP0(E6h) bits 11..12
@@ -519,46 +544,53 @@
     (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 12)) 26) 0) 80) ; standalone Rect busy at +263 cycles
     (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 13)) 26) 1) 81) ; standalone Rect ready at +264 cycles
 
-    ;; 2. Mode 0: --deterministic with both units opted in -> both PS1-GPU and PS1-SPU stay inline
-    (sched:sched-conc-set-deterministic 1)
-    (sched:sched-host-set 0)
-    (setq *ps1-gpu-apart* 1 *ps1-spu-apart* 1)
+    ;; 1c. Mode 1b: 2-thread host -> both PS1-GPU and PS1-SPU pack onto 1 shared worker (worker 0) with bit-exact parity
+    (setf (ccrt-nclusters sched:*sched-conc-table*) 1
+          (ccrt-total-cores sched:*sched-conc-table*) 2)
+    (sched:sched-conc-set-cluster 0 0 2 3200 3 0)
     (ps1-units-reset)
     (ps1-units-start)
+    (build-case
+      (:threads-host
+       (u-check (= (sched:sched-conc-unit-worker-budget) 1) 70)
+       (when (and (= m1-gpu 1) (= m1-spu 1))
+         (u-check (= *ps1-gpu-thread* 1) 71)
+         (u-check (= *ps1-spu-thread* 1) 72)
+         (u-check (= (aref sched:*unit-worker* 0) 0) 73)
+         (u-check (= (aref sched:*unit-worker* 1) 0) 74)
+         (u-check (= (logand sched:*unit-shared-mask* 1) 1) 75))))
+    (u-run-workload *u-got*)
+    (u-compare 80)
+
+    ;; Restore 4-core table for remaining checks
+    (setf (ccrt-nclusters sched:*sched-conc-table*) 1
+          (ccrt-total-cores sched:*sched-conc-table*) 4)
+    (sched:sched-conc-set-cluster 0 0 4 4000 15 0)
+
+    ;; 2. Mode 0: --deterministic with defaults (1, 1) -> both PS1-GPU and PS1-SPU stay inline
+    (sched:sched-conc-set-deterministic 1)
+    (sched:sched-host-set 0)
+    (ps1-units-reset)
+    (ps1-units-start)
+    (u-check (= (sched:sched-conc-units-default-p) 0) 29)
     (u-check (= *ps1-gpu-thread* 0) 20)
     (u-check (= *ps1-spu-thread* 0) 21)
     (u-run-workload *u-got*)
     (u-compare 60)
     (u-run-async-stat-test *u-stat-got* 0)
     (u-compare-stat 400)
-    (u-check (> (aref *u-ref* 3) 0) 22)
-    (u-check (> (aref *u-ref* 4) 0) 23)
-    (u-check (> (aref *u-ref* 9) 0) 24)
-    (u-check (= (aref *u-ref* 10) 32) 25)        ; first idle spu-event must emit exactly 32 frames
-    (u-check (> (aref *u-ref* 11) 32) 26)
-    (u-check (= (aref *u-ref* 12) #x101) 27)     ; IRQ9 must fire (*spu-stat-irq*=1 & *i-stat* bit 9=1)
 
-    ;; 3. Mode 1: 4-core threaded opt-in -> real OS worker threads in lower_ps1_units
+    ;; 3. Mode 0b: explicit opt-out (*PS1-GPU-APART* = 0, *PS1-SPU-APART* = 0) on 4-core host -> both inline
     (sched:sched-conc-set-deterministic 0)
     (sched:sched-host-set 1)
-    (setq *ps1-gpu-apart* 1 *ps1-spu-apart* 1)
+    (setq *ps1-gpu-apart* 0 *ps1-spu-apart* 0)
     (ps1-units-reset)
     (ps1-units-start)
-    (setq m1-gpu *ps1-gpu-thread* m1-spu *ps1-spu-thread*)
+    (u-check (= *ps1-gpu-thread* 0) 30)
+    (u-check (= *ps1-spu-thread* 0) 31)
     (u-run-workload *u-got*)
     (u-compare 100)
-    (when (= *ps1-gpu-thread* 1)
-      (u-check (>= *ps1-gpu-submitted* 5200) 32)
-      (u-check (= *ps1-gpu-submitted* *ps1-gpu-completed*) 33)
-      (u-check (> *ps1-gpu-syncs* 0) 34)
-      (u-check (> *ps1-gpu-enqueues* 0) 38)
-      (u-check (< (* *ps1-gpu-enqueues* 100) *ps1-gpu-submitted*) 39))
-    (when (= *ps1-spu-thread* 1)
-      (u-check (> *ps1-spu-submitted* 0) 35)
-      (u-check (= *ps1-spu-submitted* *ps1-spu-completed*) 36)
-      (u-check (> *ps1-spu-syncs* 0) 37)
-      (u-check (<= *ps1-spu-enqueues* *ps1-spu-submitted*) 41))
-    (u-run-async-stat-test *u-stat-got* *ps1-gpu-thread*)
+    (u-run-async-stat-test *u-stat-got* 0)
     (u-compare-stat 500)
 
     ;; 4. Mode 2: *PS1-GPU-APART* = 0, *PS1-SPU-APART* = 1 -> PS1-GPU inline, PS1-SPU threaded
@@ -576,13 +608,14 @@
       (u-check (= *ps1-spu-submitted* *ps1-spu-completed*) 43)
       (u-check (> *ps1-spu-syncs* 0) 44))
 
-    ;; 5. Mode 3: 1-core host -> CORE:CONCPLAN keeps both units inline
+    ;; 5. Mode 3: 1-core host with defaults (1, 1) -> CORE:CONCPLAN keeps both units inline
     (setq *ps1-gpu-apart* 1 *ps1-spu-apart* 1)
     (setf (ccrt-nclusters sched:*sched-conc-table*) 1
           (ccrt-total-cores sched:*sched-conc-table*) 1)
     (sched:sched-conc-set-cluster 0 0 1 3200 1 0)
     (ps1-units-reset)
     (ps1-units-start)
+    (u-check (= (sched:sched-conc-units-default-p) 0) 49)
     (u-check (= *ps1-gpu-thread* 0) 50)
     (u-check (= *ps1-spu-thread* 0) 51)
     (u-run-workload *u-got*)
@@ -590,8 +623,8 @@
     (u-run-async-stat-test *u-stat-got* 0)
     (u-compare-stat 700)
 
-    ;; Restore defaults before returning so ctil --emit snapshots the default inline state (0, 0)
-    (setq *ps1-gpu-apart* 0 *ps1-spu-apart* 0)
+    ;; Restore defaults before returning so ctil --emit snapshots the default ON state (1, 1)
+    (setq *ps1-gpu-apart* 1 *ps1-spu-apart* 1)
 
     ;; Cleanly park worker threads before process exit (lower_ps1_units)
     (build-case

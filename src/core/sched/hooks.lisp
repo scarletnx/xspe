@@ -83,7 +83,7 @@
 (declaim (notinline os-setup os-call-p os-call os-call-weak os-weak-allow-p os-step os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
-                    os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn))
+                    os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn sched-units-say-plan))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
@@ -130,4 +130,7 @@
   default)
 (defun os-host-post-turn (slot)
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  nil)
+(defun sched-units-say-plan ()
+  "log startup unit-to-worker layout (redefined by DEFINE-UNIT-RUNS when units are declared)"
   nil)

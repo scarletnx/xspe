@@ -44,9 +44,10 @@
 (define-state-version 1 :before-save ((core:units-rest)) :before-load ((core:units-rest)))
 
 (defun machine-deterministic-p ()
-  "T when Vita runs completely on the main thread (--deterministic, no host threads, or VITA-GXM inline)"
+  "T when Vita runs completely on the main thread (--deterministic, no host threads, 1-thread host, or VITA-GXM inline)"
   (or (= *opt-deterministic* 1)
       (not (build-has :threads-host))
+      (= (sched:sched-conc-units-default-p) 0)
       (and (= *vita-gxm-apart* 0) (= *vita-gxm-thread* 0))))
 
 (defun apply-options ()

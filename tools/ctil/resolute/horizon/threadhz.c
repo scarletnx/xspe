@@ -138,6 +138,12 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 	return hz_svc_SetThreadCoreMask(HZ_PSEUDO_THREAD, __builtin_ctzll(mask), mask) ? -1 : 0;
 }
 
+uint32_t CTIL_N(host_sched_threads)(void)
+{
+	unsigned n = (unsigned)__builtin_popcountll(cores);
+	return n > 0 ? (uint32_t)n : 1u;
+}
+
 /* ---- the threads ---- */
 
 /* a kit with no guest threads of its own has no entry (src/core/sched, define-entry "sched_thread") */

@@ -392,10 +392,16 @@
   (sched-threads-reset)
   (sched-reset)
 
+  ;; Verify automatic host thread count detection returns >= 1 on the real host
+  (us-check (>= (host-sched-threads) 1) 98)
+  (us-check (>= (sched-conc-host-threads-detected) 1) 99)
+
   ;; Ensure multi-core table (4 cores) so concplan selects threaded execution even on 1-core CI runners
   (setf (ccrt-nclusters *sched-conc-table*) 1
         (ccrt-total-cores *sched-conc-table*) 4)
   (sched-conc-set-cluster 0 0 4 4000 15 0)
+  (us-check (= (sched-conc-units-default-p) 1) 100)
+  (us-check (= (sched-conc-unit-worker-budget) 3) 97)
 
   ;; 1. Multi-core real OS worker thread: 256 items across 32-slot ring (8x wrap-around)
   (setq *work-hash* 0 *work-count* 0 *work-leaves* 0 *work-self-syncs* 0)
@@ -562,6 +568,8 @@
   (sched-conc-set-deterministic 1)
   (sched-conc-reset)
   (us-check (= *sched-conc-deterministic* 1) 308)
+  (us-check (= (sched-conc-units-default-p) 0) 309)
+  (us-check (= (sched-conc-unit-worker-budget) 0) 310)
   (setq *work-hash* 0 *work-count* 0 *work-leaves* 0)
   (work-stream-reset)
   (work-thread-start)
@@ -584,6 +592,8 @@
   (setf (ccrt-nclusters *sched-conc-table*) 1
         (ccrt-total-cores *sched-conc-table*) 1)
   (sched-conc-set-cluster 0 0 1 3200 1 0)
+  (us-check (= (sched-conc-units-default-p) 0) 404)
+  (us-check (= (sched-conc-unit-worker-budget) 0) 405)
   (setq *work-hash* 0 *work-count* 0)
   (work-stream-reset)
   (work-thread-start)

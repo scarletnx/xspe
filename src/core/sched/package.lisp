@@ -19,7 +19,7 @@
     #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*thr-ready-bits* #:*thr-ready-dirty* #:*thr-marked-bits*
     #:*thr-wait-buckets*
     #:*sched-seq* #:*sched-switch* #:sched-threads-reset
-    #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked*
+    #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked* #:*unit-worker* #:*unit-active* #:*unit-shared-mask*
     ;; the clock (table.lisp)
     #:*sched-steps* #:*clock-skip-steps* #:*clock-ipus* #:clock-steps #:clock-now #:clock-now-up #:clock-ticks
     #:clock-advance-to #:clock-skip #:clock-deadline #:define-machine-state
@@ -50,6 +50,7 @@
     #:sched-host-wait-multi
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-wait #:host-sched-self #:host-sched-held
+    #:host-sched-threads
     #:host-ntsync-avail #:host-ntsync-event-create #:host-ntsync-sem-create #:host-ntsync-close
     #:host-ntsync-event-set #:host-ntsync-event-reset #:host-ntsync-sem-release #:host-ntsync-wait
     ;; calls without the machine lock (host.lisp)
@@ -57,12 +58,16 @@
     ;; solver-driven concurrency, syncpoint & lock diversification (conc.lisp)
     #:+sched-conc-kinds-max+ #:+sched-conc-unit-wait-base+ #:+sched-conc-lock-slot+
     #:*sched-conc-table* #:*sched-conc-state* #:*sched-conc-calibrated* #:*sched-conc-deterministic*
+    #:*sched-host-threads*
     #:*sched-conc-exec-packed* #:*sched-conc-lock-mode*
     #:*sched-conc-slot-lock-mode* #:*sched-conc-slot-weak-probe*
     #:*sched-conc-spin-hits* #:*sched-conc-futex-sleeps* #:*sched-conc-ntsync-sleeps*
     #:*sched-conc-ntsync-nosleep-ns* #:*sched-conc-ntsync-wait-ns* #:*sched-conc-ntsync-p99-ns*
     #:*sched-conc-weak-hits* #:*sched-conc-weak-upgrades* #:*sched-conc-weak-bypasses* #:*sched-conc-pinned*
     #:sched-conc-reset #:sched-conc-ensure-init #:sched-conc-set-deterministic
+    #:sched-conc-detect-threads #:sched-conc-host-threads-detected #:sched-conc-host-threads-avail
+    #:sched-conc-units-default-p #:sched-conc-unit-worker-budget
+    #:sched-unit-assign-worker #:sched-unit-clear-worker #:sched-units-say-plan
     #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
     #:sched-conc-tier-add #:sched-conc-topology
     #:sched-conc-select-exec #:sched-conc-unit-want-thread-p #:sched-conc-unit-wait-kind

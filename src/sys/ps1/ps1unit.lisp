@@ -9,18 +9,18 @@
 ;;;;      16-item staging/worker batch) active only when *PS1-SPU-APART* = 1 (non-IRQ9 SPU batches; IRQ9-armed
 ;;;;      periods drain synchronously for cycle-exact IRQ9).
 ;;;;
-;;;; Both *PS1-GPU-APART* and *PS1-SPU-APART* default to 0 (inline on the main thread) until batched DMA
-;;;; pushes, a frame-sized ring, and measured turn costs make worker threads faster than inline (#5288).
-;;;; When opted in on multi-core hosts, CORE:CONCPLAN selects inline execution on single-core, threadless,
-;;;; LV2 (CTIL_ONE_THREAD), and --deterministic runs, and spawns pinned worker threads when parallelism pays.
+;;;; Both *PS1-GPU-APART* and *PS1-SPU-APART* default to 1 (off-thread worker enabled by default on
+;;;; hosts with >= 2 runnable threads; automatically packed onto 1 shared worker on 2-thread hosts,
+;;;; or 2 dedicated workers on 3+ thread hosts). CORE:CONCPLAN and SCHED-CONC-UNITS-DEFAULT-P keep
+;;;; both inline on single-thread, CTIL_ONE_THREAD, non-:threads-host, and --deterministic runs.
 
 (in-package :sys.ps1)
 
 (declaim (type u8 *ps1-gpu-apart* *ps1-spu-apart*))
-(defparameter *ps1-gpu-apart* 0
-  "1: PS1-GPU may run on its own worker thread (software raster); 0: inline on main thread (default; #5288)")
-(defparameter *ps1-spu-apart* 0
-  "1: PS1-SPU may run on its own worker thread; 0: inline on main thread (default; #5288)")
+(defparameter *ps1-gpu-apart* 1
+  "1: PS1-GPU may run on a worker thread (default when software rasterizing); 0: inline on main thread")
+(defparameter *ps1-spu-apart* 1
+  "1: PS1-SPU may run on a worker thread (default); 0: inline on main thread")
 (define-run-variables *ps1-gpu-apart* *ps1-spu-apart*)
 
 (declaim (notinline ps1-gpu-step ps1-gpu-step-batch ps1-spu-step))

@@ -66,13 +66,22 @@
          (type (unsigned-byte 64) *sched-seq*)
          (type (unsigned-byte 8) *sched-switch*))
 
-(declaim (type (simple-array (unsigned-byte 8) (16)) *unit-host* *unit-running* *unit-parked*))
+(declaim (type (simple-array (unsigned-byte 8) (16)) *unit-host* *unit-running* *unit-parked* *unit-worker*)
+         (type (unsigned-byte 32) *unit-active* *unit-shared-mask*))
 (defparameter *unit-host* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
-  "1: the unit's host thread was started (the host mode)")
+  "1: the unit worker host thread W was started (the host mode)")
 (defparameter *unit-running* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
-  "1: the unit's host thread runs its code now, the machine lock let go")
+  "1: unit U runs its code now on its worker thread, the machine lock let go")
 (defparameter *unit-parked* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
-  "1: the unit's host thread waits for a stopped run to go on")
+  "1: worker host thread W waits for a stopped run to go on")
+(defparameter *unit-worker*
+  (make-array 16 :element-type '(unsigned-byte 8)
+              :initial-contents '(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15))
+  "host worker slot (0..UNIT-MAX-1) owning unit U; 1:1 when host threads >= 1 + units, packed when fewer")
+(defparameter *unit-active* 0
+  "bitmask of units (0..UNIT-MAX-1) currently running off-thread")
+(defparameter *unit-shared-mask* 0
+  "bitmask of worker slots W (0..UNIT-MAX-1) serving any unit U /= W")
 
 ;; one host thread alone (sched-stop-world, the host mode)
 (declaim (type (unsigned-byte 8) *sched-world-stop* *thr-ready-dirty*)
@@ -215,7 +224,8 @@
 (defmacro define-machine-state (&key packages variables except)
   `(define-state :packages (,@packages :sched) :variables ,variables
                  :except (,@except *sched-host* *thr-host* *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*
-                          *thr-wait-start* *unit-host* *unit-running* *unit-parked*
+                          *thr-wait-start* *unit-host* *unit-running* *unit-parked* *unit-worker* *unit-active* *unit-shared-mask*
+                          *sched-host-threads*
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *clock-host0*
                           *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
@@ -252,5 +262,8 @@
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1
           (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
-  (setq *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0
+  (dotimes (u unit-max)
+    (setf (aref *unit-worker* u) (ldb (byte 8 0) u)))
+  (setq *unit-active* 0 *unit-shared-mask* 0
+        *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0
         *sched-spawn-pending* 1 *thr-ready-dirty* 0))

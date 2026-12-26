@@ -86,8 +86,8 @@
 (defparameter *ctr-gx-cmd-seq* 0)
 ;; Per-GSP-thread pending GX completion IRQ mask (persisted in save states so live pending IRQs survive save/load)
 (defparameter *ctr-gx-done-irq* (make-array 4 :element-type 'u32 :initial-element 0))
-(defparameter *ctr-gx-apart* 0
-  "1: CTR-GX may run on its own worker thread; 0: inline on main thread (default until measured to win; #5288)")
+(defparameter *ctr-gx-apart* 1
+  "1: CTR-GX may run on a worker thread (default on >= 2-thread hosts); 0: inline on main thread")
 (defparameter *ctr-pica-refuse-mask* 0)
 (defparameter *ctr-vkgfx-cap-mask* 0)
 (define-run-variables *ctr-gx-cmd-buf* *ctr-gx-cmd-seq* *ctr-gx-apart* *ctr-pica-refuse-mask* *ctr-vkgfx-cap-mask*)

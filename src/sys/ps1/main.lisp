@@ -89,9 +89,10 @@
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
 (defun machine-deterministic-p ()
-  "T when PS1 runs completely on the main thread (--deterministic, no host threads, or both PS1-GPU and PS1-SPU inline)"
+  "T when PS1 runs completely on the main thread (--deterministic, no host threads, 1-thread host, or both PS1-GPU and PS1-SPU inline)"
   (or (= *opt-deterministic* 1)
       (not (build-has :threads-host))
+      (= (sched:sched-conc-units-default-p) 0)
       (and (= sys.ps1::*ps1-gpu-apart* 0) (= sys.ps1::*ps1-spu-apart* 0)
            (= sys.ps1::*ps1-gpu-thread* 0) (= sys.ps1::*ps1-spu-thread* 0))))
 
@@ -220,8 +221,9 @@
       (when (and (= *ps1-raster-logged* 0) (>= *opt-log* 1))
         (ps1-say-raster-plan)
         (setq *ps1-raster-logged* 1))
-      ;; Both PS1 :stream units stay inline by default until batched DMA/ring work pays (#5288).
-      (setq sys.ps1::*ps1-gpu-apart* 0 sys.ps1::*ps1-spu-apart* 0)
+      ;; Offload both PS1 :stream units by default on >= 2-thread hosts (hardware rasterizer keeps GPU inline in machine-open).
+      (setq sys.ps1::*ps1-gpu-apart* (if (= sys.ps1::*vk-raster* 1) 0 1)
+            sys.ps1::*ps1-spu-apart* 1)
       (sys.ps1::ps1-units-start))
     r))
 
@@ -275,8 +277,9 @@
     (sys.ps1::ps1-vram-own-reset)
     (sys.ps1::raster-upload 0 0 1024 512))
   (setq sys.ps1::*ps1-pass-prev-pixels* (gpu-pixels *gpu*)
-        sys.ps1::*ps1-pass-prev-rb-bytes* sys.ps1::*ps1-vram-rb-bytes*)
-  (setq sys.ps1::*ps1-gpu-apart* 0 sys.ps1::*ps1-spu-apart* 0)
+        sys.ps1::*ps1-pass-prev-rb-bytes* sys.ps1::*ps1-vram-rb-bytes*
+        sys.ps1::*ps1-gpu-apart* (if (= sys.ps1::*vk-raster* 1) 0 1)
+        sys.ps1::*ps1-spu-apart* 1)
   (sys.ps1::ps1-units-start)
   nil)
 

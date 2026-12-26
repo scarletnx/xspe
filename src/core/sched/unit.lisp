@@ -62,12 +62,12 @@
     "T in a run that has the unit on its own thread; nil in a build without them"
     (and (member :threads-host (core::build-features)) `(= ,(unit-symbol name "*~A-THREAD*") 1)))
   (defun unit-defer-form (name)
-    "T on the unit's own worker thread or while running its body/span inline on the calling thread
+    "T on the unit's assigned worker thread or while running its body/span inline on the calling thread
      (each host thread only ever reads/writes its own slot in *NAME-INLINE*, so this is race-free)"
     (let ((threaded (unit-threaded-form name)))
       (and threaded
            `(and ,threaded
-                 (or (= (host-sched-self) (unit-who ,(unit-number name)))
+                 (or (= (host-sched-self) (unit-who (aref *unit-worker* ,(unit-number name))))
                      (= (aref ,(unit-symbol name "*~A-INLINE*") (host-sched-self)) 1))))))
   (defun unit-worker-active-form ()
     "T under sched_lock when unit workers can make progress (neither stopped nor world-stopped)"
@@ -644,33 +644,43 @@
                        `(,(unit-get name :span) (wrap 32 (- now from)))))))
             nil)
           (defun ,(s "~A-THREAD-START") ()
-            "select execution mode via CORE:CONCPLAN and start the unit's host thread when threaded execution wins"
+            "select execution mode via CORE:CONCPLAN and assign/start a worker thread when threaded wins"
             (setq ,thread (if (= ,turns 1) 2 0) ,given ,clock ,edge (+ ,clock ,window))
             ,@(when (unit-threaded-form name)
-                `((when (and (= (sched-conc-unit-want-thread-p ,ntasks
-                                  (if (> ,work-ns-var 0) ,work-ns-var ,work-ns-hint)
-                                  ,switches 0) 1)
-                             ,(unit-get name :apart))
+                `((let ((want (if (and (= (sched-conc-unit-want-thread-p ,ntasks
+                                            (if (> ,work-ns-var 0) ,work-ns-var ,work-ns-hint)
+                                            ,switches 0) 1)
+                                       (>= (sched-conc-unit-worker-budget) 1)
+                                       ,(unit-get name :apart))
+                                  1 0)))
+                    (declare (type (unsigned-byte 8) want))
                     (sched-lock-enter +sched-lc-unit-sync+)
-                    (setq *sched-stop* sched-stop-running)
-                    (if (= (aref *unit-host* ,uid) 1)
-                        (progn
-                          (sched-lock-signal (unit-who ,uid))
-                          (setq ,thread 1)
-                          (sched-lock-leave))
-                        (progn
-                          (setf (aref *unit-host* ,uid) 1)
-                          (sched-lock-leave)
-                          (let ((rc (host-sched-start (unit-who ,uid))))
-                            (declare (type (signed-byte 32) rc))
-                            (sched-lock-enter +sched-lc-unit-sync+)
-                            (if (>= rc 0)
+                    (if (= want 1)
+                        (let ((w (sched-unit-assign-worker ,uid)))
+                          (declare (type (unsigned-byte 32) w))
+                          (setq *sched-stop* sched-stop-running)
+                          (if (= (aref *unit-host* w) 1)
+                              (progn
+                                (sched-lock-signal (unit-who w))
                                 (setq ,thread 1)
-                                (progn
-                                  (setf (aref *unit-host* ,uid) 0)
-                                  (setq ,thread 2)))
-                            (sched-lock-leave))))
-                    (when (= ,thread 2)
+                                (sched-lock-leave))
+                              (progn
+                                (setf (aref *unit-host* w) 1)
+                                (sched-lock-leave)
+                                (let ((rc (host-sched-start (unit-who w))))
+                                  (declare (type (signed-byte 32) rc))
+                                  (sched-lock-enter +sched-lc-unit-sync+)
+                                  (if (>= rc 0)
+                                      (setq ,thread 1)
+                                      (progn
+                                        (setf (aref *unit-host* w) 0)
+                                        (sched-unit-clear-worker ,uid)
+                                        (setq ,thread 2)))
+                                  (sched-lock-leave)))))
+                        (progn
+                          (sched-unit-clear-worker ,uid)
+                          (sched-lock-leave)))
+                    (when (and (= want 1) (= ,thread 2))
                       (lib:say 0 ,(format nil "~(~A~): the host started no thread for it: it takes turns with the main processor" name))))))
             nil)))))
 
@@ -1089,35 +1099,41 @@
                     (setq *thr-current* saved-cur)))
                 nil)
               (defun ,(s "~A-THREAD-START") ()
-                "drain any in-flight work, select execution mode via CORE:CONCPLAN, and start worker if threaded wins"
+                "drain any in-flight work, select execution mode via CORE:CONCPLAN, and assign/start a worker when threaded wins"
                 (,(s "~A-WAIT"))
                 (let ((want (if (and (= (sched-conc-unit-want-thread-p ,ntasks
                                           (if (> ,work-ns-var 0) ,work-ns-var ,work-ns-hint)
                                           ,switches 0) 1)
+                                     (>= (sched-conc-unit-worker-budget) 1)
                                      ,(unit-get name :apart))
                                 1 0)))
                   (declare (type (unsigned-byte 8) want))
                   (sched-lock-enter +sched-lc-unit-sync+)
                   (setq ,thread 0)
                   (if (= want 1)
-                      (progn
+                      (let ((w (sched-unit-assign-worker ,uid)))
+                        (declare (type (unsigned-byte 32) w))
                         (setq *sched-stop* sched-stop-running)
-                        (if (= (aref *unit-host* ,uid) 1)
+                        (if (= (aref *unit-host* w) 1)
                             (progn
-                              (sched-lock-signal (unit-who ,uid))
+                              (sched-lock-signal (unit-who w))
                               (setq ,thread 1)
                               (sched-lock-leave))
                             (progn
-                              (setf (aref *unit-host* ,uid) 1)
+                              (setf (aref *unit-host* w) 1)
                               (sched-lock-leave)
-                              (let ((rc (host-sched-start (unit-who ,uid))))
+                              (let ((rc (host-sched-start (unit-who w))))
                                 (declare (type (signed-byte 32) rc))
                                 (sched-lock-enter +sched-lc-unit-sync+)
                                 (if (>= rc 0)
                                     (setq ,thread 1)
-                                    (setf (aref *unit-host* ,uid) 0))
+                                    (progn
+                                      (setf (aref *unit-host* w) 0)
+                                      (sched-unit-clear-worker ,uid)))
                                 (sched-lock-leave)))))
-                      (sched-lock-leave)))
+                      (progn
+                        (sched-unit-clear-worker ,uid)
+                        (sched-lock-leave))))
                 nil))))))
 
   (defun unit-window-hooks (names)
@@ -1246,7 +1262,52 @@
           (declare (type (unsigned-byte 32) u))
           (case u
             ,@(loop for name in names for k from 0 collect `(,k ,(unit-role-code name)))
-            (t +cc-role-compute+)))))))
+            (t +cc-role-compute+))))))
+
+  (defun unit-say-plan-form (names)
+    "Emit SCHED-UNITS-SAY-PLAN reporting detected host threads and how declared units map to workers or inline."
+    (let ((threads (loop for name in names collect (unit-symbol name "*~A-THREAD*")))
+          (labels (loop for name in names collect (string-downcase (symbol-name name)))))
+      `(defun sched-units-say-plan ()
+         (let ((ht (sched-conc-host-threads-detected))
+               (nworkers 0)
+               (inline-n 0)
+               (first-grp 1))
+           (declare (type (unsigned-byte 32) ht nworkers inline-n first-grp))
+           (host-write-string "units: ")
+           (host-write-udec ht)
+           (host-write-string (if (= ht 1) " host thread, " " host threads, "))
+           (dotimes (w unit-max)
+             (let ((in-w 0))
+               (declare (type (unsigned-byte 32) in-w))
+               ,@(loop for th in threads for lbl in labels for u from 0
+                       collect `(when (and (= ,th 1) (= (aref *unit-worker* ,u) w))
+                                  (if (= in-w 0)
+                                      (progn
+                                        (when (= first-grp 0) (host-write-string ", "))
+                                        (setq first-grp 0 nworkers (+ nworkers 1)))
+                                      (host-write-string "+"))
+                                  (host-write-string ,lbl)
+                                  (setq in-w (+ in-w 1))))))
+           (if (= nworkers 0)
+               (progn
+                 ,@(loop for lbl in labels for u from 0
+                         append (append (when (> u 0) `((host-write-string "+")))
+                                        `((host-write-string ,lbl))))
+                 (host-write-string " inline")
+                 (when (/= *sched-conc-deterministic* 0)
+                   (host-write-string " (--deterministic)")))
+               (progn
+                 (host-write-string " on ")
+                 (host-write-udec nworkers)
+                 (host-write-string (if (= nworkers 1) " worker" " workers"))
+                 ,@(loop for th in threads for lbl in labels
+                         collect `(when (/= ,th 1)
+                                    (host-write-string (if (= inline-n 0) "; inline: " "+"))
+                                    (host-write-string ,lbl)
+                                    (setq inline-n (+ inline-n 1))))))
+           (host-newline))
+         nil))))
 
 (defmacro define-unit-window-runs ()
   "generate scheduler hooks and per-unit runtime functions for all declared windowed and stream units"
@@ -1257,7 +1318,8 @@
       (error "define-unit-runs: ~D scheduled units exceed UNIT-MAX (~D)" (length all) unit-max))
     `(progn ,@(when (member :threads-host (core::build-features)) (unit-window-hooks all))
             ,@(loop for name in win append (unit-window-functions name))
-            ,@(loop for name in stm append (unit-stream-functions name)))))
+            ,@(loop for name in stm append (unit-stream-functions name))
+            ,@(when all (list (unit-say-plan-form all))))))
 
 (defmacro define-unit-runs ()
   "unified alias for DEFINE-UNIT-WINDOW-RUNS covering both windowed ISA and :STREAM units"

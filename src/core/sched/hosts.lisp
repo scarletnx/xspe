@@ -68,6 +68,11 @@
 (defhost host-sched-affinity ((lo (unsigned-byte 64)) (hi (unsigned-byte 64))) (signed-byte 32)
   -1)
 
+;; runnable host threads for this process (respecting OS affinity mask; 1 under CTIL_ONE_THREAD).
+;; Reference implementations return 0 (no OS thread probe) so eval tests keep their table cores.
+(defhost host-sched-threads () (unsigned-byte 32)
+  0)
+
 ;; one thread has nobody to keep out: in deterministic mode the reference holds the lock always,
 ;; while in host-mode reference tests it tracks host-sched-lock/unlock so lock checks never false-trap
 (defhost host-sched-held () (unsigned-byte 8)
@@ -128,7 +133,7 @@
   :waits (host-sched-wait host-sched-signal host-sched-broadcast)
   :upgrade sched-strengthen :weakening machine-lock
   :never (:file :gpu-wait :compile :audio-wait :thread :thread-join))
-(lock-free-hosts host-sched-self host-sched-usec host-sched-held
+(lock-free-hosts host-sched-self host-sched-usec host-sched-held host-sched-threads
                  host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
                  host-ntsync-close host-ntsync-event-set host-ntsync-event-reset
                  host-ntsync-sem-release host-ntsync-wait)

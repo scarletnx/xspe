@@ -39,8 +39,8 @@
 
 (declaim (type (simple-array u32 (3)) *vita-wb-refused-addr*)
          (type u8 *vita-gxm-apart* *vita-wb-refused-mask*))
-(defparameter *vita-gxm-apart* 0
-  "1: VITA-GXM may run on its own worker thread; 0: inline on main thread (default until measured to win; #5288)")
+(defparameter *vita-gxm-apart* 1
+  "1: VITA-GXM may run on a worker thread (default on >= 2-thread hosts); 0: inline on main thread")
 (defparameter *vita-wb-refused-addr* (make-array 3 :element-type 'u32 :initial-element 0))
 (defparameter *vita-wb-refused-mask* 0)
 (define-run-variables *vita-gxm-apart* *vita-wb-refused-addr* *vita-wb-refused-mask*)

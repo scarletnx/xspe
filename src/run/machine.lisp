@@ -1117,6 +1117,12 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
         `(,fn ,mode)
         mode)))
 
+(defmacro maybe-say-units-plan ()
+  (let ((fn (and (find-package :sched) (find-symbol "SCHED-UNITS-SAY-PLAN" :sched))))
+    (if (and fn (fboundp fn))
+        `(,fn)
+        nil)))
+
 (defun run-main ()
   "the binary: the command line, boot, the presenter, a state, the run, the summary -> the exit status"
   (unless (= (parse-args) 0)
@@ -1207,6 +1213,8 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
                   "(XSPE_WITH_SDL3=OFF, or SDL3 not found); give --headless or --no-gpu, or build it with SDL3")
              (return-from run-main 2))
             (t (say 0 "run: no presenter (" (dec r) "): frames are not shown")))))
+  (when (>= *opt-log* 1)
+    (maybe-say-units-plan))
   (let ((r (load-state)))
     (cond ((= r 0) (say 1 "run: state loaded at frame " (udec (machine-frames))))
           ((< r 0)

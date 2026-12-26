@@ -32,9 +32,10 @@
 (define-state :packages (:sys.xbox))
 
 (defun machine-deterministic-p ()
-  "T when Xbox runs completely on the main thread (--deterministic, no host threads, or XBOX-NV2A inline)"
+  "T when Xbox runs completely on the main thread (--deterministic, no host threads, 1-thread host, or XBOX-NV2A inline)"
   (or (= *opt-deterministic* 1)
       (not (build-has :threads-host))
+      (= (sched:sched-conc-units-default-p) 0)
       (and (= *xbox-nv2a-apart* 0) (= *xbox-nv2a-thread* 0))))
 
 (defun apply-options ()

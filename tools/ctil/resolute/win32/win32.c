@@ -6059,6 +6059,50 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 	return SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)lo) != 0 ? 0 : -1;
 }
 
+/* runnable host threads for this process: respects GetProcessAffinityMask when restricted,
+ * queries GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) on multi-group hosts, and falls back
+ * to GetSystemInfo; 1 under CTIL_ONE_THREAD */
+uint32_t CTIL_N(host_sched_threads)(void)
+{
+#ifdef CTIL_ONE_THREAD
+	return 1u;
+#else
+	DWORD_PTR pm = 0, sm = 0;
+	uint32_t aff = 0;
+	if (GetProcessAffinityMask(GetCurrentProcess(), &pm, &sm) && pm != 0) {
+		DWORD_PTR v = pm;
+		for (; v; v &= v - 1)
+			aff++;
+		if (pm != sm)
+			return aff;
+	}
+#ifndef CTIL_WIN32_9X
+	{
+		typedef DWORD (WINAPI *gapc_fn)(WORD);
+		static gapc_fn p_gapc;
+		static int gapc_done;
+		if (!gapc_done) {
+			HMODULE k32 = GetModuleHandleA("kernel32.dll");
+			p_gapc = k32 ? (gapc_fn)(void *)GetProcAddress(k32, "GetActiveProcessorCount") : NULL;
+			gapc_done = 1;
+		}
+		if (p_gapc) {
+			DWORD n = p_gapc(0xFFFFu); /* ALL_PROCESSOR_GROUPS */
+			if (n > aff)
+				return (uint32_t)n;
+		}
+	}
+#endif
+	if (aff > 0)
+		return aff;
+	{
+		SYSTEM_INFO si;
+		GetSystemInfo(&si);
+		return si.dwNumberOfProcessors > 0 ? (uint32_t)si.dwNumberOfProcessors : 1u;
+	}
+#endif
+}
+
 uint32_t CTIL_N(host_sched_self)(void)
 {
 	return sched_self_1 ? sched_self_1 - 1u : SCHED_SLOTS;

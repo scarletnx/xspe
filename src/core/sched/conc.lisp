@@ -45,7 +45,7 @@
          (type conc-rt-state *sched-conc-state*)
          (type (unsigned-byte 8) *sched-conc-calibrated* *sched-conc-deterministic*
                *sched-lock-prof* *sched-lock-check* *sched-lock-held-active* *sched-lock-held-caller*)
-         (type (unsigned-byte 32) *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*)
+         (type (unsigned-byte 32) *sched-host-threads* *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*)
          (type (unsigned-byte 64) *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*
                *sched-conc-ntsync-nosleep-ns* *sched-conc-ntsync-wait-ns* *sched-conc-ntsync-p99-ns*
                *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses* *sched-conc-pinned*
@@ -66,6 +66,8 @@
 (defparameter *sched-conc-state* (make-conc-rt-state))
 (defparameter *sched-conc-calibrated* 0)
 (defparameter *sched-conc-deterministic* 0)
+(defparameter *sched-host-threads* 0
+  "Detected runnable host threads (0 = not yet probed via HOST-SCHED-THREADS).")
 (defparameter *sched-conc-exec-packed* 0)
 (defparameter *sched-conc-lock-mode* +cc-lock-none+)
 (defparameter *sched-conc-weak-probe* 0)
@@ -352,6 +354,20 @@
 
 ;;; ---- Runtime configuration, calibration & hints ---------------------------------------------------------
 
+(defun sched-conc-detect-threads ()
+  "Probe the running host's runnable thread count via HOST-SCHED-THREADS and reflect it in
+   *SCHED-HOST-THREADS* and *SCHED-CONC-TABLE* (leaving build/test overrides intact when the
+   reference stub returns 0)."
+  (let ((n (if (build-has :threads-host) (host-sched-threads) 1)))
+    (declare (type (unsigned-byte 32) n))
+    (when (> n 0)
+      (setq *sched-host-threads* n)
+      (setf (ccrt-total-cores *sched-conc-table*) n)
+      (when (<= (ccrt-nclusters *sched-conc-table*) 1)
+        (setf (ccrt-nclusters *sched-conc-table*) 1
+              (aref (ccrt-cl-cores *sched-conc-table*) 0) n))))
+  nil)
+
 (defun sched-conc-reset ()
   "Reset concurrency table, adaptive EWMA state, syncpoint hints, and telemetry counters."
   (dotimes (i +cc-max-clusters+)
@@ -360,7 +376,9 @@
           (aref (ccrt-cl-speed *sched-conc-table*) i) 0
           (aref *sched-conc-cl-mask-lo* i) 0
           (aref *sched-conc-cl-mask-hi* i) 0))
+  (setq *sched-host-threads* 0)
   (sched-conc-populate-build *sched-conc-table* *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
+  (sched-conc-detect-threads)
   (cc-rt-state-reset *sched-conc-state*)
   (dotimes (i +sched-conc-kinds-max+)
     (setf (aref *sched-conc-kind-lw* i) (if (>= i +sched-conc-unit-wait-base+) 2 1)
@@ -405,7 +423,8 @@
       (declare (type (unsigned-byte 32) tot))
       (dotimes (i (ccrt-nclusters *sched-conc-table*))
         (setq tot (+ tot (aref (ccrt-cl-cores *sched-conc-table*) i))))
-      (setf (ccrt-total-cores *sched-conc-table*) (max 1 tot))))
+      (setf (ccrt-total-cores *sched-conc-table*) (max 1 tot))
+      (setq *sched-host-threads* (ccrt-total-cores *sched-conc-table*))))
   nil)
 
 (defun sched-conc-tier-add (capacity clock-mhz cores mask-lo mask-hi)
@@ -442,8 +461,8 @@
 (defun sched-conc-topology ()
   "The core tiers of the CPU this run is on (LIB:HOST-CPUTOPO-PROBE), in place of the build's clusters, where its
    cores differ in capacity (big.LITTLE). Cores of one capacity, or a host that does not tell, keep the build's."
-  (let ((n (lib:host-cputopo-probe)) (tiers 0))
-    (declare (type (unsigned-byte 32) n tiers))
+  (let ((n (lib:host-cputopo-probe)) (tiers 0) (aff-cap *sched-host-threads*))
+    (declare (type (unsigned-byte 32) n tiers aff-cap))
     (dotimes (i n)
       (when (/= (lib:host-cputopo-field i 6) (lib:host-cputopo-field 0 6)) (setq tiers 1)))
     (when (= tiers 1)
@@ -452,7 +471,10 @@
       (dotimes (i n)
         (sched-conc-tier-add (wrap 32 (lib:host-cputopo-field i 6)) (wrap 32 (lib:host-cputopo-field i 4))
                              (wrap 32 (lib:host-cputopo-field i 2))
-                             (lib:host-cputopo-field i 0) (lib:host-cputopo-field i 1)))))
+                             (lib:host-cputopo-field i 0) (lib:host-cputopo-field i 1)))
+      (when (and (> aff-cap 0) (< aff-cap (ccrt-total-cores *sched-conc-table*)))
+        (setq *sched-host-threads* aff-cap)
+        (setf (ccrt-total-cores *sched-conc-table*) aff-cap))))
   nil)
 
 (defun sched-conc-probe-sort (n)
@@ -676,9 +698,10 @@
 ;;; ---- Execution-mode selection & heterogeneous cluster affinity ------------------------------------------
 
 (defun sched-conc-ensure-init ()
-  "Populate *SCHED-CONC-TABLE* and unit wait-kind hints if not yet initialized (zero threads spawned)."
+  "Populate *SCHED-CONC-TABLE*, probe runnable host threads, and init unit wait-kind hints (zero threads spawned)."
   (when (= (ccrt-nclusters *sched-conc-table*) 0)
     (sched-conc-populate-build *sched-conc-table* *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
+    (sched-conc-detect-threads)
     (let ((i +sched-conc-unit-wait-base+))
       (declare (type (unsigned-byte 32) i))
       (loop
@@ -687,6 +710,89 @@
               (aref *sched-conc-kind-mux* i) 0)
         (setq i (+ i 1)))))
   nil)
+
+(defun sched-conc-host-threads-detected ()
+  "Detected runnable host threads (1 when built without :threads-host; else HOST-SCHED-THREADS
+   or *SCHED-CONC-TABLE* cores when the reference stub returns 0)."
+  (if (not (build-has :threads-host))
+      1
+      (progn
+        (sched-conc-ensure-init)
+        (max 1 (if (> *sched-host-threads* 0)
+                   *sched-host-threads*
+                   (ccrt-total-cores *sched-conc-table*))))))
+
+(defun sched-conc-host-threads-avail ()
+  "Runnable host threads available for worker scheduling: 1 under --deterministic, non-host mode,
+   or builds without :threads-host; else the detected host thread count."
+  (if (or (not (sched-host-mode-p)) (/= *sched-conc-deterministic* 0))
+      1
+      (sched-conc-host-threads-detected)))
+
+(defun sched-conc-units-default-p ()
+  "1 when multi-threaded unit offloading is enabled by default on this host (built with :threads-host,
+   not --deterministic, and >= 2 runnable host threads); 0 otherwise (inline on the main thread)."
+  (if (and (build-has :threads-host)
+           (= *sched-conc-deterministic* 0)
+           (>= (sched-conc-host-threads-detected) 2))
+      1
+      0))
+
+(defun sched-conc-unit-worker-budget ()
+  "Maximum host worker threads available for scheduled units (available host threads minus 1 for the
+   main thread, capped at UNIT-MAX; 0 when single-threaded or deterministic)."
+  (let ((avail (sched-conc-host-threads-avail)))
+    (declare (type (unsigned-byte 32) avail))
+    (if (<= avail 1)
+        0
+        (min (- avail 1) unit-max))))
+
+(defun sched-unit-refresh-shared ()
+  "Under sched_lock: recompute *UNIT-SHARED-MASK* bit W = 1 whenever any active unit U /= W maps to worker W."
+  (let ((mask 0))
+    (declare (type (unsigned-byte 32) mask))
+    (dotimes (u unit-max)
+      (when (/= (logand *unit-active* (ash 1 u)) 0)
+        (let ((w (aref *unit-worker* u)))
+          (declare (type (unsigned-byte 32) w))
+          (when (/= w u)
+            (setq mask (logior mask (ash 1 w)))))))
+    (setq *unit-shared-mask* mask))
+  nil)
+
+(defun sched-unit-clear-worker (uid)
+  "Under sched_lock: mark unit UID inline (clear its active bit and restore 1:1 worker slot)."
+  (declare (type (unsigned-byte 32) uid))
+  (when (< uid unit-max)
+    (setq *unit-active* (logand *unit-active* (logxor #xFFFFFFFF (ash 1 uid))))
+    (setf (aref *unit-worker* uid) (ldb (byte 8 0) uid))
+    (sched-unit-refresh-shared))
+  nil)
+
+(defun sched-unit-assign-worker (uid)
+  "Under sched_lock: assign unit UID to the least-loaded worker slot within [0 .. budget-1]
+   where budget = min(host_threads - 1, UNIT-MAX), preferring UID itself when UID < budget.
+   Returns the assigned worker slot W (0..UNIT-MAX-1)."
+  (declare (type (unsigned-byte 32) uid))
+  (let* ((budget (max 1 (sched-conc-unit-worker-budget)))
+         (best (if (< uid budget) uid 0))
+         (best-load 255))
+    (declare (type (unsigned-byte 32) budget best best-load))
+    (setq *unit-active* (logior *unit-active* (ash 1 uid)))
+    (dotimes (w budget)
+      (let ((load 0))
+        (declare (type (unsigned-byte 32) load))
+        (dotimes (u unit-max)
+          (when (and (/= u uid)
+                     (/= (logand *unit-active* (ash 1 u)) 0)
+                     (= (aref *unit-worker* u) w))
+            (setq load (+ load 1))))
+        (when (or (< load best-load)
+                  (and (= load best-load) (= w uid)))
+          (setq best-load load best w))))
+    (setf (aref *unit-worker* uid) (ldb (byte 8 0) best))
+    (sched-unit-refresh-shared)
+    best))
 
 (defun sched-conc-unit-wait-kind (uid)
   "Disjoint EWMA wait-kind slot (16..31) for unit index UID, separate from guest OS wait kinds 1..15."

@@ -111,7 +111,7 @@
     (when (or (= h-inline 0) (/= th-inline 0))
       (say 0 "FAIL: inline run failed th=" (udec th-inline) " h=" (hex h-inline 16))
       (return-from main 1))
-    ;; 2. Default-off inline check on 4-core non-deterministic host (#5288): *ctr-gx-apart* defaults to 0 -> 0 workers
+    ;; 2. Default-ON check on 4-core non-deterministic host: *ctr-gx-apart* defaults to 1 -> starts real OS worker thread
     (sched:sched-conc-reset)
     (setf (core:ccrt-nclusters sched:*sched-conc-table*) 1
           (core:ccrt-total-cores sched:*sched-conc-table*) 4)
@@ -119,14 +119,8 @@
     (sched:sched-conc-set-deterministic 0)
     (sched:sched-host-set 1)
     (ctr-gx-thread-start)
-    (when (or (/= *ctr-gx-apart* 0) (/= *ctr-gx-thread* 0))
-      (say 0 "FAIL: default-off check failed apart=" (udec *ctr-gx-apart*) " th=" (udec *ctr-gx-thread*))
-      (return-from main 1))
-    ;; 3. Real OS worker thread run (opted in via *ctr-gx-apart* = 1)
-    (setq *ctr-gx-apart* 1)
-    (ctr-gx-thread-start)
-    (when (/= *ctr-gx-thread* 1)
-      (say 0 "FAIL: threaded run did not start worker thread th=" (udec *ctr-gx-thread*))
+    (when (or (/= *ctr-gx-apart* 1) (/= *ctr-gx-thread* 1))
+      (say 0 "FAIL: default-on check failed apart=" (udec *ctr-gx-apart*) " th=" (udec *ctr-gx-thread*))
       (return-from main 1))
     (let ((h-thread (gx-run-burst)))
       (declare (type u64 h-thread))
@@ -137,6 +131,21 @@
         (return-from main 1))
       (when (/= h-thread h-inline)
         (say 0 "FAIL: threaded hash " (hex h-thread 16) " /= inline " (hex h-inline 16))
+        (return-from main 1))
+      ;; 3. Explicit opt-out (*ctr-gx-apart* = 0) stays inline on 4-core host
+      (setq *ctr-gx-apart* 0)
+      (ctr-gx-thread-start)
+      (when (/= *ctr-gx-thread* 0)
+        (say 0 "FAIL: opt-out check failed th=" (udec *ctr-gx-thread*))
+        (return-from main 1))
+      ;; 4. 1-core host with default *ctr-gx-apart* = 1 stays inline
+      (setq *ctr-gx-apart* 1)
+      (setf (core:ccrt-nclusters sched:*sched-conc-table*) 1
+            (core:ccrt-total-cores sched:*sched-conc-table*) 1)
+      (sched:sched-conc-set-cluster 0 0 1 3200 1 0)
+      (ctr-gx-thread-start)
+      (when (/= *ctr-gx-thread* 0)
+        (say 0 "FAIL: 1-core inline check failed th=" (udec *ctr-gx-thread*))
         (return-from main 1))
       (say 0 "lower_ctr_gx_stream: PASS")
       0)))

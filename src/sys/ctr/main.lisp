@@ -52,9 +52,10 @@
 (define-state :packages (:sys.ctr) :except (*v-key* *v-tkey* *ck-gen* *ck-t* *sc-y* *sc-out* *dc-key* *dlc-tkey*))
 
 (defun machine-deterministic-p ()
-  "T when CTR runs completely on the main thread (--deterministic, no host threads, or CTR-GX inline)"
+  "T when CTR runs completely on the main thread (--deterministic, no host threads, 1-thread host, or CTR-GX inline)"
   (or (= *opt-deterministic* 1)
       (not (build-has :threads-host))
+      (= (sched:sched-conc-units-default-p) 0)
       (and (= *ctr-gx-apart* 0) (= *ctr-gx-thread* 0))))
 
 (defun apply-options ()

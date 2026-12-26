@@ -8416,6 +8416,51 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 #endif
 }
 
+/* runnable host threads for this process: respects the OS affinity mask (sched_getaffinity /
+ * cpuset_getaffinity), falling back to sysconf(_SC_NPROCESSORS_ONLN); 1 under CTIL_ONE_THREAD */
+uint32_t CTIL_N(host_sched_threads)(void)
+{
+#ifdef CTIL_ONE_THREAD
+	return 1u;
+#else
+#if defined(__linux__) && defined(SYS_sched_getaffinity)
+	unsigned long m[1024 / (8 * sizeof(unsigned long))];
+	long r;
+	memset(m, 0, sizeof m);
+	r = syscall(SYS_sched_getaffinity, 0, sizeof m, m);
+	if (r > 0) {
+		size_t words = (size_t)r / sizeof(unsigned long), k;
+		uint32_t n = 0;
+		if (words > sizeof m / sizeof *m)
+			words = sizeof m / sizeof *m;
+		for (k = 0; k < words; k++) {
+			unsigned long v = m[k];
+			for (; v; v &= v - 1u)
+				n++;
+		}
+		if (n > 0)
+			return n;
+	}
+#elif defined(__FreeBSD__)
+	cpuset_t set;
+	CPU_ZERO(&set);
+	if (cpuset_getaffinity(CPU_LEVEL_WHICH, CPU_WHICH_PID, -1, sizeof set, &set) == 0) {
+		int n = CPU_COUNT(&set);
+		if (n > 0)
+			return (uint32_t)n;
+	}
+#endif
+#ifdef _SC_NPROCESSORS_ONLN
+	{
+		long n = sysconf(_SC_NPROCESSORS_ONLN);
+		if (n > 0)
+			return (uint32_t)n;
+	}
+#endif
+	return 1u;
+#endif
+}
+
 /* 1 while this host thread holds the machine lock; a wait gives the lock up and
    has it again when it returns, so it leaves this alone */
 #ifdef CTIL_HAVE_HOST_VAR_SCHED_HELD

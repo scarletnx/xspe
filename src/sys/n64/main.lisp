@@ -86,15 +86,16 @@
         *trace-left* *opt-trace* *trace-at* *opt-trace-at* *idle-skip* (if (= *opt-no-idle-skip* 1) 0 1))
   ;; the RSP on a host thread of its own unless --deterministic, in turns with the CPU where there is none (rspunit.lisp)
   (setq *rsp-turns* (if (= *opt-deterministic* 1) 0 1))
-  (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1)))
+  (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+  (build-case (:threads-host (sched:sched-host-set (if (machine-deterministic-p) 0 1)))
               (t nil))
   ;; a state saved in step says nothing of windows: the RSP has had its time up to now
   (rsp-from-now))
 
 (defun machine-deterministic-p ()
-  "the RSP on the CPU's thread, in step or in turns (rspunit.lisp): --deterministic, a build without host threads, or
-   a host that started no thread for it"
-  (or (= *opt-deterministic* 1) (not (build-has :threads-host)) (= *rsp-thread* 2)))
+  "the RSP on the CPU's thread, in step or in turns (rspunit.lisp): --deterministic, a build without host threads,
+   a 1-thread host, or a host that started no thread for it"
+  (or (= *opt-deterministic* 1) (not (build-has :threads-host)) (= (sched:sched-conc-units-default-p) 0) (= *rsp-thread* 2)))
 
 (defun virtual-usec ()
   "the machine's time in microseconds (93.75 PClocks each)"

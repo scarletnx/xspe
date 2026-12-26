@@ -85,8 +85,8 @@
          (type (simple-array u64 (16)) *xbox-nv2a-hex-val*)
          (type (simple-array u32 (32)) *xbox-nv2a-kel-meth*)
          (type u32 *xbox-nv2a-hex-n* *xbox-nv2a-kel-n*))
-(defparameter *xbox-nv2a-apart* 0
-  "1: XBOX-NV2A may run on its own worker thread; 0: inline on main thread (default until measured to win; #5288)")
+(defparameter *xbox-nv2a-apart* 1
+  "1: XBOX-NV2A may run on a worker thread (default on >= 2-thread hosts); 0: inline on main thread")
 (defparameter *xbox-nv2a-clock-ticks* 0)
 (defparameter *xbox-nv2a-suppress-irq* 0)
 (defparameter *xbox-nv2a-hex-dig* (make-array 16 :element-type 'u8 :initial-element 0))
