@@ -29,9 +29,18 @@ benchmarks live in `.claude/rules/`.
 - **Declare the meaning, never hand-write translations.** Special cases for one pair or game are wrong (PRs #44, #46,
   #54). Put shared identities in `src/core/` or the generic matcher. Keep each host isel file small, build host tiles
   from `DEFINSN` through `guest-writes` with a SAT proof, and put shared passes in new files, not in `tile.lisp`.
-- **Read each touched area's README before you edit.** Read `AGENTS.md`, `docs/direction.md` and each touched area's
-  `README.md` before you change code. Obey that area's boundary, name and exclusion rules. Do not copy a pattern from
-  another area when a local README forbids it.
+- **Read each touched area's README before you edit.** Read `AGENTS.md`, `docs/design.md`, `docs/direction.md` and
+  `docs/landing.md` before you change code. Then read each `README.md` and `AGENTS.md` from each touched directory up
+  to the root. Do this again before you open or update a pull request if any file is no longer in context.
+  - Obey the boundary, name and exclusion rules of each area. A local `README.md` overrides a pattern from another
+    area. Example: `src/hostisa/README.md` forbids an ISA that is also a guest, such as `mtl`.
+  - Obey `docs/design.md` and `docs/landing.md` ("Written by hand"). Do not write the same logic two times. Do not
+    build for one user a part that all can share. Do not write by hand what a declarative form, the tiles, the solver
+    or a generator can derive. Examples: `DEFISA`, `DEFBUSMAP`, `DEFDEVICE`, `DEFDEVREG`, `DEFLAYERS`, `DEFTEXFMT`,
+    `DEFUNIT`, `DEFSEMANTICS` and `DEFVOICE`.
+  - Run `python3 tools/ci/check-by-hand.py` and `python3 tools/ci/check-pr-contract.py --body-file <pr.md>` before you
+    open or update a pull request. Record the checked files, the rules and the declarative check under
+    `## Sector compliance`, and check `[sectors]` and `[declarative]`.
 - **Check placement before you write code.** If a helper or identity names no ISA or host, put it in `src/core/`
   (`bits.lisp`, `float.lisp`, `rules.lisp`, `analysis.lisp`, `cost.lisp`). Keep `src/isel/` thin (`src/isel/` net
   `<= 0`). Run `python3 tools/ci/check-placement.py --base origin/main` before you start slow `ctest` runs.
@@ -151,6 +160,11 @@ cover `XSPE_ECL_ORACLE`, `XSPE_REGEN` and external-tool tests.
   short (`<= 3` deep) and link stacked PRs with `gh stack` (`gh stack link`).
 - Subject format: `area: phrase` that tells the state after the change, with British forms (colour, licence). Wrap
   body lines at 72 columns and stage files by name. Read the `xspe-pr` skill for the full PR checklist.
+- **Check sector and design rules before you open an issue.** Read `AGENTS.md`, `docs/design.md`, `docs/direction.md`,
+  `docs/landing.md` and each `README.md` from each affected directory up to the root. Check open and closed issues and
+  `docs/plan.md` for duplicates. Ask for a declarative or derived design, not a hand-written special case or per-pair
+  path. Name the target declarative form or `BY HAND` replacement. Obey each area's boundaries and exclusions, and
+  include no game or firmware content.
 
 ## License
 

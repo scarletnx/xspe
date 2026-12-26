@@ -3,7 +3,9 @@
 """check-pr-contract.py - enforce the pull request sign-off contract from .github/PULL_REQUEST_TEMPLATE.md.
 
 Checks a PR description against the repository's PR template so pull requests cannot pass CI without:
-  - Non-empty Summary, Verification (with concrete commands/results), and Unverified / Skipped sections
+  - Non-empty Summary, Sector compliance, Verification (with concrete commands/results), and Unverified / Skipped sections
+  - Sector compliance naming AGENTS.md (or CLAUDE.md), docs/design.md, docs/direction.md, each touched sector README.md
+    (or noting that touched directories have no README.md), rule compliance, and declarative/no-handwritten compliance
   - Every required checklist item from .github/PULL_REQUEST_TEMPLATE.md present and signed off (- [x])
   - Zero unchecked checkboxes (- [ ]) anywhere outside fenced code blocks
   - A concrete justification for any N/A sign-off (and rejecting N/A on unconditional items)
@@ -22,13 +24,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TEMPLATE = ROOT / '.github' / 'PULL_REQUEST_TEMPLATE.md'
 
-UNCONDITIONAL_ITEMS = frozenset()
+UNCONDITIONAL_ITEMS = frozenset({'sectors', 'declarative'})
 
 REQUIRED_SECTIONS = (
     'summary',
+    'sector compliance',
     'verification',
     'unverified / skipped',
     'sign-off checklist',
+)
+
+SECTOR_POLICY_RE = re.compile(r'\b(?:AGENTS|CLAUDE)\.md\b')
+SECTOR_DESIGN_RE = re.compile(r'\bdocs/design\.md\b')
+SECTOR_DIRECTION_RE = re.compile(r'\bdocs/direction\.md\b')
+SECTOR_README_RE = re.compile(
+    r'(?:[A-Za-z0-9_.-]+/)+README\.md\b|\bno\s+README\.md\b|\bwithout\s+(?:a\s+)?README\.md\b',
+    re.IGNORECASE,
+)
+SECTOR_COMPLIANCE_RE = re.compile(
+    r'\b(?:obey(?:s|ed)?|comply|complies|compliant|follow(?:s|ed)?|satisf(?:y|ies|ied)|boundary|boundaries|exclusion(?:s)?|rule(?:s)?|unchanged|no\s+new)\b',
+    re.IGNORECASE,
+)
+SECTOR_DECLARATIVE_RE = re.compile(
+    r'(?i:\b(?:declarative|declaratively|derive(?:s|d)?|derivation|by[\s-]hand|hand[\s-]?written|'
+    r'check-by-hand|solver|generator|generated|automated|tile(?:s)?|'
+    r'define-[a-z0-9-]+|docs[\s-]only|no\s+(?:new\s+)?(?:hand|code|lisp))\b)'
+    r'|`def[a-z0-9-]+`|\bDEF[A-Z0-9-]{2,}\b',
 )
 
 FENCE_OPEN_RE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
@@ -228,13 +249,13 @@ def _clean_token(text):
     return re.sub(r'^[\s\-*`"\'().,:;]+|[\s\-*`"\'().,:;]+$', '', text).strip().lower()
 
 
-def _validate_na_reason(item_id, rest):
+def _validate_na_reason(item_id, rest, unconditional_items=UNCONDITIONAL_ITEMS):
     """Validate an N/A justification on a signed-off checklist item. Returns error string or None."""
     m = NA_RE.search(rest)
     if not m:
         return None
-    if item_id in UNCONDITIONAL_ITEMS:
-        return f'[{item_id}]: cannot be marked N/A (this step applies to every PR)'
+    if item_id in unconditional_items:
+        return f'[{item_id}]: cannot be marked N/A (this step applies unconditionally)'
     after = rest[m.end():]
     if PLACEHOLDER_ANGLE_RE.search(after):
         return f'[{item_id}]: N/A justification still contains a template placeholder'
@@ -267,6 +288,80 @@ def _has_concrete_evidence(verification_text):
     return False
 
 
+def _check_sector_compliance(section_text, failures, *, require_declarative):
+    """Validate a ## Sector compliance section."""
+    sector_visible = filter_markdown(section_text, keep_fences=True).strip()
+    sector_prose = _strip_inline_code(filter_markdown(section_text, keep_fences=False))
+    compact = re.sub(r'\s+', '', sector_visible)
+    if not compact:
+        failures.append(
+            'section "## Sector compliance" is empty; name `AGENTS.md`, `docs/design.md`, `docs/direction.md`, '
+            'each touched sector `README.md`, and how the change obeys their rules'
+        )
+        return
+    if _clean_token(sector_visible) in VACUOUS_VALUES or len(compact) < 40:
+        failures.append(
+            'section "## Sector compliance" is too brief; name policy, design, direction, sector READMEs, and '
+            'how the change obeys their boundary, naming and exclusion rules'
+        )
+        return
+    if PLACEHOLDER_ANGLE_RE.search(sector_prose) or PLACEHOLDER_WORD_RE.search(sector_prose):
+        failures.append('section "## Sector compliance" still contains unfilled placeholder text')
+        return
+    if not SECTOR_POLICY_RE.search(sector_visible):
+        failures.append('section "## Sector compliance" must name `AGENTS.md` or `CLAUDE.md`')
+    if not SECTOR_DESIGN_RE.search(sector_visible):
+        failures.append('section "## Sector compliance" must name `docs/design.md`')
+    if not SECTOR_DIRECTION_RE.search(sector_visible):
+        failures.append('section "## Sector compliance" must name `docs/direction.md`')
+    if not SECTOR_README_RE.search(sector_visible):
+        failures.append(
+            'section "## Sector compliance" must name a touched sector `README.md` (not bare root `README.md`) '
+            'or note that touched directories have no `README.md`'
+        )
+    if not SECTOR_COMPLIANCE_RE.search(sector_visible):
+        failures.append('section "## Sector compliance" must state how the change obeys the sector rules')
+    if require_declarative and not SECTOR_DECLARATIVE_RE.search(sector_visible):
+        failures.append(
+            'section "## Sector compliance" must state declarative/no-handwritten compliance '
+            '(for example `check-by-hand.py`, declarative form, solver, generator, or docs-only)'
+        )
+
+
+def _check_checklist(section_text, required_items, unconditional_items, failures):
+    """Validate required checklist items inside ## Sign-off checklist."""
+    checklist_plain = filter_markdown(section_text, keep_fences=False)
+    found = {}
+    duplicates = set()
+    for line in checklist_plain.split('\n'):
+        m = BODY_ITEM_RE.match(line)
+        if not m:
+            continue
+        mark, item_id, rest = m.group(1), m.group(2), m.group(3)
+        if item_id in found:
+            duplicates.add(item_id)
+            continue
+        found[item_id] = (mark, rest)
+
+    for dup in sorted(duplicates):
+        failures.append(f'checklist item [{dup}] appears more than once in "## Sign-off checklist"')
+
+    for item_id, _desc in required_items:
+        if item_id not in found:
+            failures.append(f'missing required checklist item [{item_id}] in "## Sign-off checklist"')
+            continue
+        mark, rest = found[item_id]
+        if mark.lower() != 'x':
+            failures.append(f'required checklist item [{item_id}] is not signed off (- [x])')
+            continue
+        na_err = _validate_na_reason(item_id, rest, unconditional_items)
+        if na_err:
+            failures.append(na_err)
+            continue
+        if len(rest.strip()) < 12:
+            failures.append(f'required checklist item [{item_id}] is missing its description text')
+
+
 def check_pr_body(body_text, template_text):
     """Validate body_text against template_text. Returns a list of human-readable failure messages."""
     required_items = parse_template_items(template_text)
@@ -296,7 +391,11 @@ def check_pr_body(body_text, template_text):
         elif PLACEHOLDER_ANGLE_RE.search(summary_prose) or PLACEHOLDER_WORD_RE.search(summary_prose):
             failures.append('section "## Summary" still contains template placeholder text')
 
-    # 2. Verification section
+    # 2. Sector compliance section
+    if 'sector compliance' in sections:
+        _check_sector_compliance(sections['sector compliance'], failures, require_declarative=True)
+
+    # 3. Verification section
     if 'verification' in sections:
         ver_visible = filter_markdown(sections['verification'], keep_fences=True).strip()
         ver_prose = _strip_inline_code(filter_markdown(sections['verification'], keep_fences=False))
@@ -314,7 +413,7 @@ def check_pr_body(body_text, template_text):
                 'section "## Verification" lacks concrete command/test evidence (include commands in backticks/code blocks, tool names, or pass/fail counts)'
             )
 
-    # 3. Unverified / Skipped section
+    # 4. Unverified / Skipped section
     if 'unverified / skipped' in sections:
         unv_visible = filter_markdown(sections['unverified / skipped'], keep_fences=True).strip()
         unv_prose = _strip_inline_code(filter_markdown(sections['unverified / skipped'], keep_fences=False))
@@ -330,7 +429,7 @@ def check_pr_body(body_text, template_text):
         ):
             failures.append('section "## Unverified / Skipped" still contains unfilled placeholder text')
 
-    # 4. Global unchecked checkboxes outside fenced code blocks and HTML comments
+    # 5. Global unchecked checkboxes outside fenced code blocks and HTML comments
     global_plain = filter_markdown(normalized, keep_fences=False)
     for lineno, line in enumerate(global_plain.split('\n'), 1):
         m = UNCHECKED_RE.match(line)
@@ -340,38 +439,9 @@ def check_pr_body(body_text, template_text):
                 snippet = snippet[:77] + '...'
             failures.append(f'unchecked checkbox on line {lineno}: - [ ] {snippet}')
 
-    # 5. Required checklist items inside ## Sign-off checklist
+    # 6. Required checklist items inside ## Sign-off checklist
     if 'sign-off checklist' in sections:
-        checklist_plain = filter_markdown(sections['sign-off checklist'], keep_fences=False)
-        found = {}
-        duplicates = set()
-        for line in checklist_plain.split('\n'):
-            m = BODY_ITEM_RE.match(line)
-            if not m:
-                continue
-            mark, item_id, rest = m.group(1), m.group(2), m.group(3)
-            if item_id in found:
-                duplicates.add(item_id)
-                continue
-            found[item_id] = (mark, rest)
-
-        for dup in sorted(duplicates):
-            failures.append(f'checklist item [{dup}] appears more than once in "## Sign-off checklist"')
-
-        for item_id, _desc in required_items:
-            if item_id not in found:
-                failures.append(f'missing required checklist item [{item_id}] in "## Sign-off checklist"')
-                continue
-            mark, rest = found[item_id]
-            if mark.lower() != 'x':
-                failures.append(f'required checklist item [{item_id}] is not signed off (- [x])')
-                continue
-            na_err = _validate_na_reason(item_id, rest)
-            if na_err:
-                failures.append(na_err)
-                continue
-            if len(rest.strip()) < 12:
-                failures.append(f'required checklist item [{item_id}] is missing its description text')
+        _check_checklist(sections['sign-off checklist'], required_items, UNCONDITIONAL_ITEMS, failures)
 
     return failures
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # pr-contract: enforces the pull request sign-off contract in .github/PULL_REQUEST_TEMPLATE.md.
 # Runs on every PR lifecycle/body update so pull requests cannot merge without signing off every
-# required build, test, golden, CI, and honesty step with concrete verification evidence.
+# required build, test, golden, CI, honesty, sector-compliance and declarative-design step with concrete evidence.
 name: pr-contract
 
 on:

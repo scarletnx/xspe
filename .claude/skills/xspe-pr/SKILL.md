@@ -65,7 +65,9 @@ The title of a pull request with one commit is the subject of the commit. The bo
      author of the commit that changed its output.
    - Name each test that timed out. A timeout is a failure, not a skip.
    - Give each golden file that the change moved, and the reason for each changed line.
-4. `For the maintainer`: each design question, with lettered options and the option that you suggest.
+4. `Sector compliance`: fill out `## Sector compliance` and sign off `[sectors]` and `[declarative]` per `AGENTS.md`
+   and `.github/PULL_REQUEST_TEMPLATE.md`.
+5. `For the maintainer`: each design question, with lettered options and the option that you suggest.
 
    ```
    For the maintainer:
@@ -73,7 +75,7 @@ The title of a pull request with one commit is the subject of the commit. The bo
       with FFmpeg. I suggest (a): it is 400 lines and exact.
    ```
 
-5. The footer that the session gives.
+6. The footer that the session gives.
 
 ```sh
 git push -u origin topic
@@ -91,6 +93,11 @@ gh pr ready -R scarletnx/xspe
   (PR #43).
 - Do not merge a pull request. The maintainers merge.
 
+## Issues
+
+Before you open an issue, obey the issue rule in `AGENTS.md` (sector `README.md` check, duplicate check, declarative
+design and no game content).
+
 ## Checks
 
 - [ ] The branch has no merge commit: `git log --merges origin/main..HEAD` prints nothing.
@@ -100,5 +107,6 @@ gh pr ready -R scarletnx/xspe
       of date.
 - [ ] New golden output: each changed line has a reason in the body.
 - [ ] `docs/refs.md` has each new source, with its exact version and license.
+- [ ] `python3 tools/ci/check-by-hand.py` and `python3 tools/ci/check-pr-contract.py --body-file <pr.md>` pass.
 - [ ] The README of the area and the docs agree with the change.
 - [ ] No local path, no file of a game and no secret is in the diff.
