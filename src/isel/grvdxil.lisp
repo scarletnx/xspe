@@ -49,7 +49,7 @@
   (define-isel-host :dxil-grv
     :tiles grvdxil-tiles :leaf-p grvdxil-leaf-p :cost dxil-scalar-tile-cost :operand gpu-operand-value
     :bind-target gpu-scalar-bind-target :alternatives dxil-gpu-alternatives
-    :partial t :expand t :floats t :trees t))
+    :fenv (:denorm :preserve :nan :preserve) :partial t :expand t :floats t :trees t))
 
 ;;; ---- build time: plan macro codegen --------------------------------------------------------------
 

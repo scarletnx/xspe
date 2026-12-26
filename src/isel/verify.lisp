@@ -239,8 +239,7 @@
      first of PLANS ((target . plan) ...) not proved equal to its write in WRITES
      ((target . expr) ..., the same targets in the same order); KEYS as PROVE-WRITE's"
     (declare (ignore fields slots assume isa image))
-    (let ((exact nil) (lemma nil) (assumed nil)
-          (*prove-host-ieee-nan* (and (consp host) (eq (getf (getf host :fenv) :nan) :preserve))))
+    (let ((exact nil) (lemma nil) (assumed nil) (*prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
       (or (loop for (target . plan) in plans
                 for w in writes
                 for r = (apply #'prove-write target (cdr w) plan keys)

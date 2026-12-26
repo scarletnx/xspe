@@ -128,7 +128,7 @@
     (define-isel-host :spv-grv
       :tiles grvspv-tiles :leaf-p grvspv-leaf-p :cost spv-scalar-tile-cost :operand gpu-operand-value
       :bind-target spv-daz-bind-target :alternatives spv-scalar-exact-alternatives
-      :partial t :expand t :floats t :trees t)))
+      :fenv (:denorm :preserve :nan :preserve) :partial t :expand t :floats t :trees t)))
 
 ;;; ---- build time: the plans file's form
 
