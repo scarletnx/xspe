@@ -51,7 +51,11 @@ its first SVC, where it stops; the recompiler runs the kernel's threads, so
 that build needs `-DXSPE_MACHINE_INTERP=ON` too (without it the build is
 refused, with that reason). A build with the kernel refuses to save or
 load a state: it would not hold the kernel's part of the machine yet. An lle
-build refuses too, for the board's part.
+build saves and loads one (docs/run.md, "Save states"): the SoC's registers, the
+processors, IRAM, DRAM and what was written to the card. The card's image is not
+in it, and a state made with another one is refused. The keys of `--keys` and `--fuse` are not
+in it either (soc/state.lisp), so give the same ones with `--load-state`; what the guest derived from
+them is the machine's, so a state of a console's firmware is as private as the firmware.
 
 ## The lle mode: the T210 and the board
 

@@ -310,10 +310,6 @@ _KBC = 'to repair: *kbc-keys-seen*, the keys held; the other two are tables'
 STATE_LEFT_OUT = {
     ('ctr', 'bus.i2c'): 'no state: the power chip of another machine (parts.lisp)',
     ('ctr', 'storage.blk'): _BLK,
-    ('nx', 'bus.i2c'): _NX,
-    ('nx', 'gpu.nvgpu'): _NX,
-    ('nx', 'soc.tegra'): _NX,
-    ('nx', 'storage.blk'): _BLK,
     ('ounce', 'gpu.nvgpu'): _NX,
     ('q35', 'audio.opl'): 'no state: the one global is the chip of a board (ym3812.lisp), which this machine does not use',
     ('q35', 'audio.sb16'): 'no state: tables; the card is a struct in the machine',

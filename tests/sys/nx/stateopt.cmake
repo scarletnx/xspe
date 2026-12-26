@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# A state of a Switch or a Switch 2 in a build with the kernel, or of a Switch in one with the board (lle), would not be
+# A state of a Switch or a Switch 2 in a build with the kernel would not be
 # whole (machine-state-lacks-p): --load-state is refused by name with the options, exit 2, before the image is read (none
 # is needed), also with --deterministic. WANT is what the state lacks, as the line says it.
 # cmake -DKIT=<kit> -DOUT=<folder> "-DWANT=..." -P stateopt.cmake

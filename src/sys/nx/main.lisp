@@ -30,8 +30,8 @@
 ;;;;     picture shown; no Horizon program is loaded.
 ;;;;
 ;;;; A save state does not hold the kernel's, the services', IPC's and fs's
-;;;; part of the machine yet, nor the board's in lle: a build with either
-;;;; refuses to save or load one.
+;;;; part of the machine yet: a build with them refuses to save or load one.
+;;;; An lle build's holds the whole board (soc/state.lisp).
 
 (defpackage :sys.nx.main
   (:use :cl :core :lib :isa.a64 :os.horizon :sys.nx :run))
@@ -101,9 +101,35 @@
   ;; a dump's keys (src/os/horizon/loader/nca.lisp, keys.lisp) are left out: a state is a file
   (if (build-has :services)
       `(,(find-symbol "DEFINE-MACHINE-STATE" "SCHED") :packages (:os.horizon :sys.nx))
-      `(define-state :packages (:os.horizon :sys.nx))))
+      `(define-state
+           :packages (:os.horizon :sys.nx ,@(when (build-has :devices) '(:sys.nx.soc :sys.nx.ccplex :sys.nx.bpmp :sys.nx.adsp
+                                                                         :dev.soc.tegra :dev.bus.i2c)))
+           ;; the board's: what the cores' model and the media keep outside their machine. The wait loops' proofs
+           ;; (src/core/waitturn.lisp) only save the host time and start again
+           :variables (*state-version*
+                       ,@(when (build-has :devices)
+                           `(isa.a64::*a64-timer-gen* ,(or (find-symbol "*BLK-DISKS*" "DEV.STORAGE.BLK")
+                                                           (error "no *BLK-DISKS* in DEV.STORAGE.BLK"))))))))
 
 (nx-define-state)
+
+;; an lle build's hooks: the board's (src/sys/nx/soc/state.lisp). Raise the version when a state gains or loses a part
+;; of the machine
+(defconstant +nx-state-version+ 1)
+(defmacro nx-define-state-hooks ()
+  (when (build-has :devices)
+    (flet ((of (n) (or (find-symbol n "SYS.NX.SOC") (error "no ~A in SYS.NX.SOC" n))))
+      `(progn
+         (defun machine-before-save () (,(of "SOC-STATE-NOTE")) (setq *state-version* +nx-state-version+) nil)
+         (defun machine-before-load () (,(of "SOC-STATE-FORGET")) (setq *state-version* 0) nil)
+         (defun machine-state-check (r)
+           (declare (type (signed-byte 32) r))
+           (,(of "SOC-STATE-CHECK") (state-version-check r +nx-state-version+)))
+         (defun machine-loaded () (,(of "SOC-STATE-RESUME")) nil)))))
+(nx-define-state-hooks)
+(defmacro nx-state-resume ()
+  "the run goes on after a save, which took the user's keys out of the machine"
+  (when (build-has :devices) `(,(find-symbol "SOC-STATE-RESUME" "SYS.NX.SOC"))))
 
 ;; the main thread's stack: below the code region
 (defconstant +stack-top+ +code-base+)
@@ -319,6 +345,7 @@
                  (setq *nx-insns* (+ *nx-insns* *horizon-ran*))
                  (case r (0 +run-go+) (1 +run-exit+) (t +run-fault+))))
     (:boot-direct
+     (nx-state-resume)
      (let ((r (nx-run-direct *opt-insns*)))
        (setq *nx-insns* (nx-direct-insns) *nx-frames* (+ *nx-frames* 1))
        (case r (0 +run-go+) (1 +run-exit+) (t +run-fault+))))
@@ -341,17 +368,12 @@
              +run-fault+))))
 
 (defun machine-state-lacks-p (what save)
-  "a build with the kernel, or with the board (lle), saves and loads no state: it would hold OS.HORIZON's and SYS.NX's
-   part of the machine alone"
+  "a build with the kernel saves and loads no state: it would hold OS.HORIZON's and SYS.NX's part of the machine alone"
   (declare (type string what) (type u8 save) (ignorable what save))
   (build-case
     (:services (host-write-string what)
                (say 0 ": a state does not hold the kernel's, the services', IPC's and the file system's part of the machine yet")
                t)
-    (:devices (host-write-string what)
-              (say 0 ": a state does not hold the board's part of the machine yet: the SoC's devices, the CCPLEX, the BPMP"
-                   " and the ADSP")
-              t)
     (t nil)))
 
 (defun machine-peek (address)

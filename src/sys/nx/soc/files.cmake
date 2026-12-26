@@ -10,4 +10,5 @@ list(APPEND XSPE_LISP
     ${XSPE_CORE_GUESTPROF}
     ${CMAKE_CURRENT_LIST_DIR}/soc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ape.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp)

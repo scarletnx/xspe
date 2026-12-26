@@ -3,7 +3,9 @@
 
 (defpackage :sys.nx.soc
   (:use :cl :core :lib :dev :dev.bus.i2c :dev.bus.spi :dev.io.serial :dev.net.bt :dev.storage.sdcard :dev.storage.sdhci :dev.video.fb :dev.soc.tegra :dev.irq.gic :sys.nx)
+  (:import-from :dev.storage.blk #:blk-state-note #:blk-state-forget #:blk-state-check)
   (:export
+    #:soc-state-note #:soc-state-forget #:soc-state-check #:soc-state-resume
     #:+iram+ #:+iram-size+ #:+dram+ #:+irom+ #:+irom-size+ #:+irom-vec-size+
     #:*soc-irom* #:*soc-irom-loaded* #:*soc-strap-opt-a* #:*usb1-rcm-entered*
     #:soc-irom-disabled-p #:soc-load-irom #:soc-load-fuse-word #:soc-load-fuses #:soc-sbk

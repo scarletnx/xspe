@@ -122,13 +122,9 @@ endif()
 # on the kernel to its ExitProcess; without, the A64 interpreter runs it to
 # that SVC, where the run ends. An lle binary (boot-direct) takes a payload
 # for the BPMP instead: no program to load.
-# a state is refused by name in a build with the kernel, or with the board (tests/sys/nx/stateopt.cmake)
-if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE MATCHES "^(nx|ounce)$" AND (XSPE_SERVICES OR XSPE_DEVICES))
-    if(XSPE_SERVICES)
-        set(nx_state_lacks "the kernel's, the services', IPC's and the file system's")
-    else()
-        set(nx_state_lacks "the board's")
-    endif()
+# a state is refused by name in a build with the kernel (tests/sys/nx/stateopt.cmake)
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE MATCHES "^(nx|ounce)$" AND XSPE_SERVICES)
+    set(nx_state_lacks "the kernel's, the services', IPC's and the file system's")
     add_test(NAME nx_state_refused COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DWANT=${nx_state_lacks}"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nx_state_refused -P ${PROJECT_SOURCE_DIR}/tests/sys/nx/stateopt.cmake)
     set_tests_properties(nx_state_refused PROPERTIES TIMEOUT 120)
