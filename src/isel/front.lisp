@@ -425,7 +425,8 @@
     "true when ISA keeps individual :flag writes as (:field slot pos width) instead of
      folding them into full-slot RMWs (predicated ISAs with mixed control+flag slots such
      as A32 CPSR, and not *FLAG-REGISTERS* guests such as MIPS)"
-    (and (find-predicate isa) (null (guest-flags-file isa)) t))
+    (let ((pred (find-predicate isa)))
+      (and pred (getf pred :field) (null (guest-flags-file isa)) t)))
 
   (defun guest-merge-field-writes (isa w)
     "merge field writes of W: for per-field ISAs (GUEST-PER-FIELD-WRITES-P), only merge
@@ -969,48 +970,23 @@
 
   (defun guest-predicate-carried-p (isa insn)
     "true when INSN's canonical body reads a field of ISA's :carried predicate state"
-    (let* ((pred (find-predicate isa))
-           (cfields (and pred (getf (getf pred :carried) :fields))))
-      (when cfields
-        (labels ((walk (x)
-                   (cond ((atom x) nil)
-                         ((eq (car x) 'quote) nil)
-                         ((guest-predicate-carried-field-p x cfields) t)
-                         (t (or (walk (car x)) (walk (cdr x)))))))
-          (walk (insn-canon insn))))))
+    (carried-body-reads-p isa (insn-canon insn)))
 
-  (defun guest-predicate-canon (isa insn &optional (carried-val 0))
-    "INSN's canonical body with ISA's predicate holding (field at :uncond or
-     (test field) -> t for :own-cond) and :carried state reads folded to CARRIED-VAL"
+  (defun guest-predicate-canon (isa insn &optional (carried-val 0) body)
+    "INSN's canonical body (or BODY) with ISA's predicate holding and :carried reads folded to CARRIED-VAL"
     (let ((pred (find-predicate isa)))
       (if (null pred)
-          (insn-canon insn)
+          (or body (insn-canon insn))
           (let* ((pf (guest-predicate-field isa insn))
                  (own (and pf (getf (insn-props insn) :own-cond)))
                  (test (getf pred :test))
-                 (uncond (getf pred :uncond))
-                 (carried (getf pred :carried))
-                 (cfields (and carried (getf carried :fields)))
-                 (val (or carried-val 0))
-                 (body (if (and own test)
-                           (let ((*isa-context* isa))
-                             (canon-insn-word insn (mapcar #'canon (subst t (list test pf) (insn-body insn) :test #'equal))))
-                           (insn-canon insn))))
-            (if (and (or (null pf) own (null uncond)) (null cfields))
-                body
-                (labels ((walk (x)
-                           (cond ((and pf (not own) uncond (eq x pf)) uncond)
-                                 ((atom x) x)
-                                 ((eq (car x) 'quote) x)
-                                 ((and cfields (guest-predicate-carried-field-p x cfields))
-                                  (let ((hit (guest-predicate-carried-field-p x cfields))
-                                        (w (field-position isa x)))
-                                    (if (integerp w) (ldb (byte w (third hit)) val) x)))
-                                 ((eq (car x) 'setf)
-                                  (cons 'setf (loop for (p v) on (cdr x) by #'cddr append (list p (walk v)))))
-                                 ((symbolp (car x)) (cons (car x) (mapcar #'walk (cdr x))))
-                                 (t (mapcar #'walk x)))))
-                  (walk body)))))))
+                 (src (or body
+                          (if (and own test)
+                              (let ((*isa-context* isa))
+                                (canon-insn-word insn (mapcar #'canon (subst t (list test pf) (insn-body insn) :test #'equal))))
+                              (insn-canon insn)))))
+            (carried-fold-canon isa src pf own (getf pred :uncond)
+                                (getf (getf pred :carried) :fields) (or carried-val 0))))))
 
   (defun guest-predicate-carried-cases (isa insn)
     "representative static values and guards ((val guards) ...) for ISA's
@@ -1019,27 +995,19 @@
            (carried (and pred (getf pred :carried))))
       (if (not (and carried (guest-predicate-carried-p isa insn)))
           (list (list nil nil))
-          (let* ((cname (guest-predicate-carried-sym pred))
-                 (cvar (getf carried :name))
-                 (cases (getf carried :cases))
+          (let* ((cases (getf carried :cases))
                  (assumes (guest-variant-assumptions insn))
                  (writes (mapcar (lambda (c)
                                    (let ((*pure-fns* (guest-readers isa))
                                          (canon (guest-predicate-canon isa insn (first c))))
-                                     (mapcar (lambda (a)
-                                               (guest-writes insn a :canon canon :static-pc t))
+                                     (mapcar (lambda (a) (guest-writes insn a :canon canon :static-pc t))
                                              assumes)))
                                  cases)))
-            (flet ((fix (gs) (subst cname cvar gs))
-                   (same (a b) (every #'alpha-equal a b)))
-              (cond ((every (lambda (w) (same w (first writes))) (cdr writes))
-                     (list (list nil nil)))
-                    ((and (> (length cases) 2)
-                          (getf carried :active-guard)
-                          (every (lambda (w) (same w (second writes))) (cddr writes)))
-                     (list (list (first (first cases)) (fix (second (first cases))))
-                           (list (first (second cases)) (list (fix (getf carried :active-guard))))))
-                    (t (mapcar (lambda (c) (list (first c) (fix (second c)))) cases))))))))
+            (let ((ag (getf carried :active-guard)))
+              (carried-coalesce-cases cases writes (getf carried :name) (guest-predicate-carried-sym pred) ag
+                                      (lambda (a b)
+                                        (and (or ag (and (not (mentions-p a '(:unknown))) (not (mentions-p b '(:unknown)))))
+                                             (every #'alpha-equal a b)))))))))
 
   (defun guest-predicate-carried-written (isa insn)
     "static expression of the :carried value INSN writes (e.g. Thumb IT), or nil"
@@ -1330,7 +1298,7 @@
                                    (push (car assume) changes)))))))
                     ;; for predicated ISAs (e.g. A32/Thumb P/U/W and R15 + S/P/U/W combos),
                     ;; try tested flag combinations and pair them with register-special assumptions
-                    (when pred
+                    (when (and pred (getf pred :field))
                       (let* ((tflags (guest-tested-flag-fields insn))
                              (nflags (length tflags))
                              (flag-combos
@@ -1783,14 +1751,10 @@
                (*pure-fns* (guest-readers isa :extra extra-readers))
                (pred (find-predicate isa))
                (carried (and pred (getf pred :carried)))
-               (cname (and carried (guest-predicate-carried-sym pred)))
-               (cval (if carried (or (cdr (assoc cname assume)) 0) 0))
+               (cfields (and carried (getf carried :fields)))
                (pf (and pred (guest-predicate-field isa insn)))
                (own (and pf (guest-predicate-own-p isa insn)))
                (pass-val (and pf pred (if own (getf pred :pass-field) (getf pred :uncond))))
-               (field-assume (append (let ((a (if cname (remove cname assume :key #'car) assume)))
-                                       (if pf (remove pf a :key #'car) a))
-                                     (and pf pass-val (list (cons pf pass-val)))))
                (carried-active (and carried (guest-predicate-carried-p isa insn)))
                (pass-slots (and own pred (getf pred :pass-slots)))
                (seeds (mapcar #'cdr (remove-if-not #'seed-guard-p guards)))
@@ -1798,42 +1762,35 @@
                                  for s = (find-if (lambda (x) (core::same-name-p (car x) (first sd))) (guest-slots isa))
                                  unless s do (error "the seed ~S: ~A is no slot of ~A" sd (first sd) (core::isa-key isa))
                                  unless (assoc (car s) sl) collect s)))
-          (multiple-value-bind (canon base) (guest-address-map-sampling isa insn)
-            (let* ((*verify-base* (or base *verify-base*))
-                   (eff-canon (or canon (and pred (guest-predicate-canon isa insn cval)))))
-              (verify-plans insn (remove *guest-trap-place* writes :key #'car :test #'equal) samples
-                            :canon eff-canon
-                            :values (guest-branch-values isa insn field-assume (mapcar #'car writes)
-                                                         :slots sl :files fl :extra-readers extra-readers
-                                                         :carried cval)
-                            :clobbered (guest-branch-clobbered (mapcar #'car writes))
-                            :guards (strip-contract-guards (remove-if #'seed-guard-p guards))
-                            :dead (contract-dead-masks guards)
-                            :assume field-assume :host host :slots (append sl seed-slots) :files fl
-                            :statics (and carried (list (cons cname cval)))
-                            ;; a trap guest's (:trap) plan, as the recompiled code tests it (REC-TRAP-CHECK)
-                            :traps (let ((trap (cdr (assoc *guest-trap-place* writes :test #'equal))))
-                                     (and trap (list `(b2i (/= (wrap 32 ,(host-plan-expr trap host
-                                                                                          :uncovered '(throw 'uncovered :none)))
-                                                               0)))))
-                            :slot-value (when (or seeds carried-active pass-slots)
-                                          (lambda (slot v)
-                                            (when carried-active
-                                              (dolist (cf (getf carried :fields))
-                                                (when (core::same-name-p slot (first cf))
-                                                  (multiple-value-bind (w pos)
-                                                      (field-position isa (list :flag (first cf) (second cf)))
-                                                    (when (and (integerp w) (integerp pos))
-                                                      (setq v (dpb (ldb (byte w (third cf)) cval) (byte w pos) v)))))))
-                                            (dolist (ps pass-slots)
-                                              (when (core::same-name-p slot (first ps))
-                                                (multiple-value-bind (w pos)
-                                                    (field-position isa (list :flag (first ps) (second ps)))
-                                                  (when (and (integerp w) (integerp pos))
-                                                    (setq v (dpb (third ps) (byte w pos) v))))))
-                                            (dolist (sd seeds v)
-                                              (when (core::same-name-p slot (first sd))
-                                                (setq v (dpb (fourth sd) (byte (third sd) (second sd)) v)))))))))))))
+          (multiple-value-bind (cname centry cval base-assume)
+              (guest-carried-assume pred #'guest-predicate-carried-sym assume)
+            (declare (ignore centry))
+            (let ((field-assume (append (if pf (remove pf base-assume :key #'car) base-assume)
+                                        (and pf pass-val (list (cons pf pass-val))))))
+              (multiple-value-bind (canon base) (guest-address-map-sampling isa insn)
+                (let* ((*verify-base* (or base *verify-base*))
+                       (eff-canon (if pred (guest-predicate-canon isa insn cval canon) canon)))
+                  (verify-plans insn (remove *guest-trap-place* writes :key #'car :test #'equal) samples
+                                :canon eff-canon
+                                :values (guest-branch-values isa insn field-assume (mapcar #'car writes)
+                                                             :slots sl :files fl :extra-readers extra-readers
+                                                             :carried cval)
+                                :clobbered (guest-branch-clobbered (mapcar #'car writes))
+                                :guards (strip-contract-guards (remove-if #'seed-guard-p guards))
+                                :dead (contract-dead-masks guards)
+                                :assume field-assume :host host :slots (append sl seed-slots) :files fl
+                                :statics (and carried (list (cons cname cval)))
+                                ;; a trap guest's (:trap) plan, as the recompiled code tests it (REC-TRAP-CHECK)
+                                :traps (let ((trap (cdr (assoc *guest-trap-place* writes :test #'equal))))
+                                         (and trap (list `(b2i (/= (wrap 32 ,(host-plan-expr trap host
+                                                                                              :uncovered '(throw 'uncovered :none)))
+                                                                   0)))))
+                                :slot-value (when (or seeds carried-active pass-slots)
+                                              (lambda (slot v)
+                                                (carried-apply-slot isa (and carried-active cfields) cval pass-slots seeds slot v)))
+                                :file-value (when carried-active
+                                              (lambda (file idx v)
+                                                (carried-apply-file cfields cval file idx v))))))))))))
 
   (defun guest-proof-effects (isa insn guards writes assume &key host slots files extra-readers fpr-compat
                                                                  (carried 0) (write-contract (guest-write-contract isa)))
@@ -1890,43 +1847,39 @@
         (let* ((insn (find-insn isa name))
                (*field-widths* (guest-field-widths isa insn))
                (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl))
-               (pred (find-predicate isa))
-               (carried (and pred (getf pred :carried)))
-               (cname (and carried (guest-predicate-carried-sym pred)))
-               (centry (and cname (assoc cname assume)))
-               (cval (if centry (cdr centry) 0))
-               (field-assume (if cname (remove cname assume :key #'car) assume))
                (plain-guards (strip-contract-guards (remove-if #'seed-guard-p guards))))
-          (multiple-value-bind (effects pin)
-              (guest-proof-effects isa insn guards writes field-assume :host host :slots sl :files fl
-                                   :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
-                                   :write-contract write-contract)
-            (cond ((or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
-                   (values (list :unsupported "symexec gives other writes") nil))
-                  ;; trap conditions: their plan first, then the rest where they are 0 (PROVE-TRAP-WRITES)
-                  ((assoc *guest-trap-place* effects :test #'equal)
-                   (values (prove-trap-writes effects writes host (guest-field-widths isa insn) sl
-                                              `(and ,@(and centry `((= ,cname ,cval)))
-                                                    ,@plain-guards ,@(and pin (list pin)))
-                                              isa)
-                           pin))
-                  ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans.
-                  ;; On a host with tiles that trap (:trap-tiles: x86's DIV under a guest's choice,
-                  ;; GUARD-DIVISORS), none of them traps where the variant runs (PROVE-NO-HOST-TRAPS)
-                  (t
-                   (let* ((assume `(and ,@(and centry `((= ,cname ,cval)))
-                                        ,@plain-guards ,@(and pin (list pin))))
-                          (r (prove-writes effects writes :host host
-                                                          :fields (guest-field-widths isa insn)
-                                                          :slots sl :assume assume :isa isa)))
-                     (values (if (and (eq (car r) :proved) (host-entry host :trap-tiles nil))
-                                 (static-sides-proved
-                                  (prove-no-host-traps writes host assume
-                                                       (list :fields (guest-field-widths isa insn) :slots sl
-                                                             :isa isa :reg-width (target-width isa '(:gpr nil))))
-                                  r)
-                                 r)
-                             pin)))))))))
+          (multiple-value-bind (cname centry cval field-assume)
+              (guest-carried-assume (find-predicate isa) #'guest-predicate-carried-sym assume)
+            (multiple-value-bind (effects pin)
+                (guest-proof-effects isa insn guards writes field-assume :host host :slots sl :files fl
+                                     :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
+                                     :write-contract write-contract)
+              (cond ((or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
+                     (values (list :unsupported "symexec gives other writes") nil))
+                    ;; trap conditions: their plan first, then the rest where they are 0 (PROVE-TRAP-WRITES)
+                    ((assoc *guest-trap-place* effects :test #'equal)
+                     (values (prove-trap-writes effects writes host (guest-field-widths isa insn) sl
+                                                `(and ,@(and centry `((= ,cname ,cval)))
+                                                      ,@plain-guards ,@(and pin (list pin)))
+                                                isa)
+                             pin))
+                    ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans.
+                    ;; On a host with tiles that trap (:trap-tiles: x86's DIV under a guest's choice,
+                    ;; GUARD-DIVISORS), none of them traps where the variant runs (PROVE-NO-HOST-TRAPS)
+                    (t
+                     (let* ((assume `(and ,@(and centry `((= ,cname ,cval)))
+                                          ,@plain-guards ,@(and pin (list pin))))
+                            (r (prove-writes effects writes :host host
+                                                            :fields (guest-field-widths isa insn)
+                                                            :slots sl :assume assume :isa isa)))
+                       (values (if (and (eq (car r) :proved) (host-entry host :trap-tiles nil))
+                                   (static-sides-proved
+                                    (prove-no-host-traps writes host assume
+                                                         (list :fields (guest-field-widths isa insn) :slots sl
+                                                               :isa isa :reg-width (target-width isa '(:gpr nil))))
+                                    r)
+                                   r)
+                               pin))))))))))
 
   (defun prove-trap-writes (effects writes host fields slots assume isa)
     "PROVE-WRITES of a variant with trap conditions, (:trap) among EFFECTS and WRITES: its plan's low 32 bits

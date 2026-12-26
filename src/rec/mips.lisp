@@ -382,10 +382,17 @@
      model with :translate), or the one its access of the machine's bus
      names (the R3000A's; an unaligned access's word); nil for an
      instruction with no access"
-    (let* ((translate (getf (find-model (isa-model (insn-isa insn))) :address-translation))
+    (let* ((isa (insn-isa insn))
+           (canon (when (isel::guest-predicate-carried-p isa insn)
+                    (loop for (cval) in (isel::guest-predicate-carried-cases isa insn)
+                          for c = (and cval (isel::guest-predicate-canon isa insn cval))
+                          when (and c (or (isel:mips-load-info insn c) (isel:mips-store-info insn c)))
+                            return c)))
+           (writes (mips-writes insn (isel::guest-assumptions insn) canon))
+           (translate (getf (find-model (isa-model isa)) :address-translation))
            (tr (cdr (find-if (lambda (w) (and (consp (car w)) (eq (car (car w)) :effect)
                                               (eq (second (car w)) translate)))
-                            (mips-writes insn))))
+                            writes)))
           (bus nil))
       (labels ((find-bus (e)
                  (cond ((or (atom e) bus))
@@ -395,7 +402,7 @@
                                     (or (search "-READ" n) (search "-WRITE" n)))))
                         (setq bus (second e)))
                        (t (mapc #'find-bus e)))))
-        (mapc (lambda (w) (find-bus (cdr w))) (mips-writes insn)))
+        (mapc (lambda (w) (find-bus (cdr w))) writes))
       ;; a model that translates its addresses (:translate) names them in its translation only
       (let ((x (cond ((and (consp tr) (not (eq tr :unknown))) (third tr))
                      ((not translate) bus))))
@@ -777,9 +784,17 @@
 ;; (BRANCH-DEFS, the targets cut to MASK) and its accesses: ACCESS :memory
 ;; (when absent) the machine's CPU's loads, its load delay and block.lisp's
 ;; hooks; :window the RSP's DMEM (WINDOW-DEFS); P-COVERED-NAMES
+(declaim (type u64 *rec-carried*))
+(defparameter *rec-carried* 0 "block-carried predicate state from key >> 32 (DEFPREDICATE :carried)")
+
 (defmacro define-mips-emitters (&key (isa '(rec-mips-isa)) (prefix 'rec) (key '(rec-mips-isel-host)) mask
                                      (access :memory))
   (let* ((defs nil) (cases nil) (names nil) (outside nil) (twoways nil) (isa (eval isa)) (key (eval key))
+         (pred (find-predicate isa))
+         (csym (and pred (getf pred :carried) (isel:guest-predicate-carried-sym pred)))
+         (*rec-statics* (if (and csym (not (assoc csym *rec-statics*)))
+                            (cons (list csym '*rec-carried*) *rec-statics*)
+                            *rec-statics*))
          ;; the spill area of the state (MIPS-REC-CONTEXT's *REC-SPILL-BASE*), as REC-GUEST-EMITTERS binds it
          (*rec-gen-spill-slots* (rec-spill-slots 'isa.mips::mips))
          (*rec-gen-vec-files* (if (and (> +rec-nvscratch+ 0) (eq isa 'isa.mips::rsp))
@@ -1250,7 +1265,9 @@
            (defparameter ,slots 0 "of their delay slots, native")
 
            (defun ,(n "BLOCK-BEGIN") (key)
-             (declare (type u64 key) (ignore key))
+             (declare (type u64 key) (ignorable key))
+             ,@(when (and (find-predicate isa) (getf (find-predicate isa) :carried))
+                 '((setq *rec-carried* (ash key -32))))
              ,@(when cpu `((setq *rec-cpu* ,(position isa (rec-mips-isas)))))
              ,@(mips-rec-context map mask)
              (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0
