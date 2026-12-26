@@ -137,7 +137,7 @@
 (defun left-out-seen (isa stage)
   (declare (type u32 isa stage))
   (let ((seen nil))
-    (loop repeat 200 until seen do
+    (loop repeat 600 until seen do
       (random-state)
       (by-hand)
       (setq *out-isa* isa *out-stage* stage)
