@@ -144,7 +144,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `vb` | V810 + VUE (Nintendo Virtual Boy) | CPU | yes: `v810`, model `v810vue` | |
 | `jaguar` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `jaguar` | Tom's GPU and Jerry's DSP (JRISC) | RISC coprocessors | **no** | Atari's *Tom & Jerry Software Reference Manual*, Revision 8 (2001) *(unverified)*; MAME's `jaguar` (BSD-3-Clause, facts); hand (64 opcodes, one description for both) |
-| `jaguar` | Tom's object processor | display list | no | the same manual; hand |
+| `jaguar` | Tom's object processor | display list | yes: `jagtom` | the same manual; hand |
 | `amiga` | 68000 | CPU | yes: `m68k` | |
 | `amiga` | the Copper | coprocessor (3 instructions) | **no** | the Amiga Hardware Reference Manual; hand |
 | `st`, `mac` | 68000, 68040 | CPU | yes: `m68k`, models `m68000`, `m68040` | |

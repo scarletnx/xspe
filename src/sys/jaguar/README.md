@@ -16,7 +16,7 @@ GO=1) is cleanly refused by name until the JRISC ISA is added.
   - 2 MiB DRAM (`$000000`–`$1FFFFF`), 6 MiB Cartridge ROM (`$800000`–`$DFFFFF`), 128 KiB Boot ROM
     (`$E00000`–`$E1FFFF`, optionally mirrored at `$000000` when `MEMCON1.ROMHI=0`).
   - Tom/Jerry interrupt vector `$40` (user vector 64 at `$000100`, IPL level 2).
-- **Tom (`tom.lisp`, `$F00000`–`$F0FFFF`):**
+- **Tom (`tom.lisp`, `$F00000`–`$F0FFFF`; instructions in `src/isa/jagtom`):**
   - `MEMCON1`/`MEMCON2`, `VMODE` (CRY16, RGB16 R5-B5-G6, VARMOD), `BG`, `BORD1`/`BORD2`, `HC`/`VC`,
     `VI` vertical interrupt, `INT1`/`INT2` interrupt enable/clear/resume, `PIT0`/`PIT1` timer,
     256-entry CLUT (`$F00400`–`$F005FF`).

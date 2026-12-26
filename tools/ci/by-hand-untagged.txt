@@ -8,4 +8,3 @@ picture src/isa/ndsgx/poly.lisp
 picture src/isa/rdp/geom.lisp
 picture src/isa/rdp/raster.lisp
 picture src/sys/dreamcast/pvr.lisp
-picture src/sys/jaguar/tom.lisp
