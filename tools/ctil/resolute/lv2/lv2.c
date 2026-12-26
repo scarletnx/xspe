@@ -1277,6 +1277,37 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 	return 0;
 }
 
+/* ---- 128-byte line stripe locks (src/core/mem.lisp, host_line_lock / host_line_unlock) ---- */
+
+#ifndef CTIL_ONE_THREAD
+#define LINE_STRIPES 4096u
+static uint32_t line_stripe[LINE_STRIPES];
+
+void CTIL_N(host_line_lock)(uint64_t ea)
+{
+	uint32_t *l = &line_stripe[(ea >> 7) & (LINE_STRIPES - 1u)];
+	uint32_t spins = 0;
+	while (__atomic_exchange_n(l, 1u, __ATOMIC_ACQUIRE) != 0u) {
+		while (__atomic_load_n(l, __ATOMIC_RELAXED) != 0u) {
+			__asm__ __volatile__("or 27,27,27" : : : "memory");
+			if ((++spins & 63u) == 0u) {
+				__asm__ __volatile__("or 2,2,2" : : : "memory");
+				LV2_SC(sys_timer_usleep, 50u);
+			}
+		}
+		__asm__ __volatile__("or 2,2,2" : : : "memory");
+	}
+}
+
+void CTIL_N(host_line_unlock)(uint64_t ea)
+{
+	__atomic_store_n(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1u)], 0u, __ATOMIC_RELEASE);
+}
+#else
+void CTIL_N(host_line_lock)(uint64_t ea) { (void)ea; }
+void CTIL_N(host_line_unlock)(uint64_t ea) { (void)ea; }
+#endif
+
 /* ---- wait lateness & spin/sleep waits (src/core/wait.lisp) ---- */
 
 static uint64_t lv2_wait_late_ns;
