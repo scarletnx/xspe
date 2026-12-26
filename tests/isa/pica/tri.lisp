@@ -166,7 +166,7 @@
         (declare (type u32 at))
         (setf (aref (pg-regs *g*) (+ at 1)) 0 (aref (pg-regs *g*) (+ at 2)) (logior (below 10) (ash (below 10) 16)))))))
 
-(defun refusals (a) (let ((s 0)) (declare (type u32 s)) (dotimes (i 8) (setq s (+ (* 31 s) (aref a i)))) (wrap 32 s)))
+(defun refusals (a) (let ((s 0)) (declare (type u32 s)) (dotimes (i 8) (setq s (wrap 32 (+ (* 31 s) (aref a i))))) s))
 
 (defun one-triangle ()
   "0 when the two texts draw the same"
