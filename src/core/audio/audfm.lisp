@@ -150,7 +150,8 @@
 (defmacro define-aud-fm-struct ()
   "Define AUD-FM from the declarative *AUD-FM-*-SLOTS* tables."
   (flet ((arr-slot (spec default-n)
-           (destructuring-bind (name ty init &optional (n default-n)) spec
+           (let ((name (first spec)) (ty (second spec)) (init (third spec))
+                 (n (or (fourth spec) default-n)))
              `(,name (fm-arr ,ty ,n ,init) :type (simple-array ,ty (,n))))))
     `(defstruct (aud-fm (:conc-name aud-fm-))
        ,@(mapcar (lambda (s) (arr-slot s 36)) *aud-fm-op-slots*)
