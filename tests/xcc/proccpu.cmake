@@ -10,7 +10,7 @@ file(MAKE_DIRECTORY ${OUT})
 set(srcs
     ${SRC}/src/core/package.lisp ${SRC}/src/core/types.lisp ${SRC}/src/core/bits.lisp
     ${SRC}/src/core/host.lisp ${SRC}/src/core/console.lisp ${SRC}/src/core/setting.lisp
-    ${SRC}/src/core/mem.lisp ${SRC}/src/core/float.lisp
+    ${SRC}/src/core/mem.lisp ${SRC}/src/core/float.lisp ${SRC}/tools/xcc/src/nolock.lisp
     ${SRC}/src/lib/package.lisp ${SRC}/src/lib/hosts.lisp
     ${SRC}/src/run/package.lisp ${SRC}/src/run/hosts.lisp
     ${SRC}/tools/xcc/ebnf/package.lisp
