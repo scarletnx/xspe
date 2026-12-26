@@ -1,0 +1,4 @@
+PPC64 all10 FR=1: same (native 27, fallback 0)
+PPC64 all10 FR=0: same (native 27, fallback 0)
+PPC64 CU1=0 FR=0: all fallback (native 0, fallback 27)
+PPC64 CU1=0 FR=1: all fallback (native 0, fallback 27)

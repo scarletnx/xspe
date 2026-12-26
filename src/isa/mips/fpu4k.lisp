@@ -70,34 +70,45 @@
 
 ;;; ---- the register file ([AETHER64] r4300_fpr_read32 ... src_fs ft fd) ------------------
 
-(defmacro fr-on () '(/= (logand (vr-status) +vr-fr+) 0))
+(defmacro fr-on () '(= (bit-at (reg cop0 12) 26) 1))
+
+;; Core-vocabulary FPR accessors for DEFINSN bodies (FR=1: 32 64-bit FPRs; FR=0: 16 even
+;; pairs, odd 32-bit moves reach the high word of n-1 with the other word kept).
+(defmacro fpr-read32 (n)
+  `(if (fr-on)
+       (wrap 32 (reg fpd ,n))
+       (bit-field (reg fpd (logand ,n 30)) (* 32 (logand ,n 1)) 32)))
+
+(defmacro fpr-write32 (n v)
+  `(if (fr-on)
+       (set-reg fpd ,n (dpb ,v (byte 32 0) (reg fpd ,n)))
+       (set-reg fpd (logand ,n 30) (dpb ,v (byte 32 (* 32 (logand ,n 1))) (reg fpd (logand ,n 30))))))
+
+(defmacro fpr-read64 (n)
+  `(if (fr-on) (reg fpd ,n) (reg fpd (logand ,n 30))))
+
+(defmacro fpr-write64 (n v)
+  `(if (fr-on) (set-reg fpd ,n ,v) (set-reg fpd (logand ,n 30) ,v)))
 
 (defun vr4300-fpr-read32 (cpu n)
   "FPR N as a 32-bit move reads it"
   (declare (type mips cpu) (type (unsigned-byte 8) n))
-  (if (fr-on)
-      (wrap 32 (aref (mips-fpd cpu) n))
-      (let ((pair (aref (mips-fpd cpu) (logand n 30))))
-        (if (= (bit-at n 0) 1) (ash pair -32) (wrap 32 pair)))))
+  (with-isa (vr4300) (fpr-read32 n)))
 
 (defun vr4300-fpr-write32 (cpu n v)
   "a 32-bit move of V to FPR N: its low word, or with FR=0 and N odd the
    high word of N-1; the other word kept"
   (declare (type mips cpu) (type (unsigned-byte 8) n) (type (unsigned-byte 32) v))
-  (let* ((i (if (fr-on) n (logand n 30)))
-         (shift (if (and (not (fr-on)) (= (bit-at n 0) 1)) 32 0))
-         (r (aref (mips-fpd cpu) i)))
-    (setf (aref (mips-fpd cpu) i)
-          (logior (logand r (wrap 64 (lognot (ash #xFFFFFFFF shift)))) (ash v shift)))
-    nil))
+  (with-isa (vr4300) (fpr-write32 n v))
+  nil)
 
 (defun vr4300-fpr-read64 (cpu n)
   (declare (type mips cpu) (type (unsigned-byte 8) n))
-  (aref (mips-fpd cpu) (if (fr-on) n (logand n 30))))
+  (with-isa (vr4300) (fpr-read64 n)))
 
 (defun vr4300-fpr-write64 (cpu n v)
   (declare (type mips cpu) (type (unsigned-byte 8) n) (type (unsigned-byte 64) v))
-  (setf (aref (mips-fpd cpu) (if (fr-on) n (logand n 30))) v)
+  (with-isa (vr4300) (fpr-write64 n v))
   nil)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -105,12 +116,12 @@
 
 ;; an operation's fs (the even register with FR=0), ft and fd (as numbered)
 (defmacro fs-val (fmt n)
-  `(let ((r (aref (mips-fpd cpu) (if (fr-on) ,n (logand ,n 30)))))
+  `(let ((r (if (fr-on) (reg fpd ,n) (reg fpd (logand ,n 30)))))
      ,(if (fp-wide-p fmt) 'r '(wrap 32 r))))
 (defmacro ft-val (fmt n)
-  (if (fp-wide-p fmt) `(aref (mips-fpd cpu) ,n) `(wrap 32 (aref (mips-fpd cpu) ,n))))
+  (if (fp-wide-p fmt) `(reg fpd ,n) `(wrap 32 (reg fpd ,n))))
 (defmacro fd-set (fmt n v)
-  `(setf (aref (mips-fpd cpu) ,n) ,(if (fp-wide-p fmt) v `(wrap 32 ,v))))
+  `(set-reg fpd ,n ,(if (fp-wide-p fmt) v `(wrap 32 ,v))))
 
 ;;; ---- operands and results ([AETHER64] classify, check_operands, finish) --------------
 
@@ -350,13 +361,13 @@
 ;;; ---- moves ([AETHER64] cop1_execute, write_fcr31, cop1_load_store) ---------------------
 
 (defmips mfc1 (:only :vr4300) (:asm "mfc1" rt fs) (:doc "Move Word from Floating Point")
-  (with-cop 1 (set-reg gpr rt (reg32 (vr4300-fpr-read32 cpu fs)))))
+  (with-cop 1 (set-reg gpr rt (reg32 (fpr-read32 fs)))))
 (defmips dmfc1 (:only :vr4300) (:asm "dmfc1" rt fs) (:doc "Doubleword Move from Floating Point")
-  (with-cop 1 (set-reg gpr rt (vr4300-fpr-read64 cpu fs))))
+  (with-cop 1 (set-reg gpr rt (fpr-read64 fs))))
 (defmips mtc1 (:only :vr4300) (:asm "mtc1" rt fs) (:doc "Move Word to Floating Point")
-  (with-cop 1 (vr4300-fpr-write32 cpu fs (wrap 32 (reg gpr rt)))))
+  (with-cop 1 (fpr-write32 fs (wrap 32 (reg gpr rt)))))
 (defmips dmtc1 (:only :vr4300) (:asm "dmtc1" rt fs) (:doc "Doubleword Move to Floating Point")
-  (with-cop 1 (vr4300-fpr-write64 cpu fs (reg gpr rt))))
+  (with-cop 1 (fpr-write64 fs (reg gpr rt))))
 
 ;; CFC1: FCR0 (0A00h, the implementation and revision), FCR31, else 0
 (defmips cfc1 (:only :vr4300) (:asm "cfc1" rt rd) (:doc "Move Control Word from Floating Point")
@@ -397,10 +408,10 @@
 
 ;; the loads and stores, through FR's register file
 (defmips lwc1 (:only :vr4300) (:asm "lwc1" ft (simm imm) rs) (:doc "Load Word to Floating Point")
-  (with-cop 1 (with-vaddr (a (vaddr rs imm) :load 4) (vr4300-fpr-write32 cpu ft (mem 32 a)))))
+  (with-cop 1 (with-vaddr (a (vaddr rs imm) :load 4) (fpr-write32 ft (mem 32 a)))))
 (defmips ldc1 (:only :vr4300) (:asm "ldc1" ft (simm imm) rs) (:doc "Load Doubleword to Floating Point")
-  (with-cop 1 (with-vaddr (a (vaddr rs imm) :load 8) (vr4300-fpr-write64 cpu ft (mem 64 a)))))
+  (with-cop 1 (with-vaddr (a (vaddr rs imm) :load 8) (fpr-write64 ft (mem 64 a)))))
 (defmips swc1 (:only :vr4300) (:asm "swc1" ft (simm imm) rs) (:doc "Store Word from Floating Point")
-  (with-cop 1 (with-vaddr (a (vaddr rs imm) :store 4) (set-mem 32 a (vr4300-fpr-read32 cpu ft)))))
+  (with-cop 1 (with-vaddr (a (vaddr rs imm) :store 4) (set-mem 32 a (fpr-read32 ft)))))
 (defmips sdc1 (:only :vr4300) (:asm "sdc1" ft (simm imm) rs) (:doc "Store Doubleword from Floating Point")
-  (with-cop 1 (with-vaddr (a (vaddr rs imm) :store 8) (set-mem 64 a (vr4300-fpr-read64 cpu ft)))))
+  (with-cop 1 (with-vaddr (a (vaddr rs imm) :store 8) (set-mem 64 a (fpr-read64 ft)))))

@@ -59,10 +59,10 @@
     (if (= n 0)
         `(build-case (:hle ,body1)
                      ;; LLE: COP0 refused in user or supervisor mode (games run in kernel mode)
-                     (t (if (or (/= (logand (vr-status) +vr-cu0+) 0) (= (vr4300-mode (vr-status)) 0))
+                     (t (if (or (= (bit-at (reg cop0 12) 28) 1) (= (vr4300-mode (vr-status)) 0))
                             ,body1
                             (raise :cop-unusable :unit 0))))
-        `(if (/= (logand (vr-status) ,(ash +vr-cu0+ n)) 0)
+        `(if (= (bit-at (reg cop0 12) ,(+ 28 n)) 1)
              ,body1
              (raise :cop-unusable :unit ,n)))))
 
