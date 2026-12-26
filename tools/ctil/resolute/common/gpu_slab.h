@@ -65,13 +65,15 @@ static inline int gpu_slab_ensure_spans(struct gpu_slab *s, uint32_t need)
 {
 	uint32_t cap;
 	struct gpu_slab_span *next;
+	/* a variable: on a 64-bit host no uint32_t is above it, which GCC's -Wtype-limits says of the constant */
+	size_t half = SIZE_MAX / sizeof *next / 2u;
 	if (need <= s->capspans)
 		return 1;
 	if (need > (uint32_t)(SIZE_MAX / sizeof *next))
 		return 0;
 	cap = s->capspans ? s->capspans : 16u;
 	while (cap < need) {
-		if (cap > (UINT32_MAX >> 1) || (size_t)cap > (SIZE_MAX / sizeof *next) / 2u) {
+		if (cap > (UINT32_MAX >> 1) || cap > half) {
 			cap = need;
 			break;
 		}
