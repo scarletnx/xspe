@@ -19,7 +19,7 @@
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (0: never)")
   (:number "--model-index" *opt-model* "N" "subscribed sun4u revision index (0 = default)" :range (0 15)))
 
-(define-state :packages (:sys.sun4u :sys.sun4u.main :dev.bus.pci :dev.storage.blk))
+(define-state :packages (:sys.sun4u :sys.sun4u.main :dev.bus.pci :dev.video.vga :dev.storage.blk))
 
 (defun machine-image-optional-p () t)
 

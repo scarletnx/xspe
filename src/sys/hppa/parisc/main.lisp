@@ -28,7 +28,7 @@
         -1)
       0))
 
-(define-state :packages (:sys.parisc :dev.bus.pci :dev.input.ps2)
+(define-state :packages (:sys.parisc :dev.bus.pci :dev.video.vga :dev.input.ps2)
   :variables (*frames* *next-frame*))
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))

@@ -19,7 +19,7 @@
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (0: never)")
   (:number "--model-index" *opt-model* "N" "subscribed ppcmac revision index (0 = default)" :range (0 15)))
 
-(define-state :packages (:sys.ppcmac :sys.ppcmac.main :dev.bus.pci :dev.input.adb :dev.storage.blk))
+(define-state :packages (:sys.ppcmac :sys.ppcmac.main :dev.bus.pci :dev.video.vga :dev.input.adb :dev.storage.blk))
 
 (defun machine-image-optional-p () t)
 
