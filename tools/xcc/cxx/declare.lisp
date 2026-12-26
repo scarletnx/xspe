@@ -1581,7 +1581,7 @@
                      (declare (type (unsigned-byte 32) f))
                      (setq *scope* save)
                      (when (and (= *bad* 0) (/= f 0))
-                       (set-eflag f +ef-friend+)
+                       (set-eflag f (logior +ef-friend+ +ef-inline+))
                        (setf (aref *en-link* f) cls)
                        (define-function f params body name)))))))))
         ((or (/= (nk d) +n-declarator+) (and (/= (nk body) +n-body+) (/= (nk body) +n-deferred+)))
@@ -1636,5 +1636,8 @@
            (check-body f params body)
            (setq *scope* save))
          (check-body f params body)))
-    ((at-class) (queue-body f params body))
+    ((at-class)
+     ;; [dcl.inline]/4: a function defined within a class definition is implicitly inline
+     (set-eflag f +ef-inline+)
+     (queue-body f params body))
     (t (fail +r-nested-class+ body))))
