@@ -31,9 +31,12 @@
 
 ;;; ---- the machine ---------------------------------------------------------------------------
 
-(declaim (type mips *cpu*) (type prim *gpu*))
+(declaim (type mips *cpu*) (type prim *gpu*)
+         (type u8 *gpu-sh-dirty*) (type u32 *gpu-sh-dmode*))
 (defvar *cpu* (make-mips))
 (defvar *gpu* (make-prim))              ; the GPU, with the registers of the primitive that it draws
+(defparameter *gpu-sh-dirty* 0)         ; 1 while async PS1-GPU items are queued/in-flight (dma.lisp)
+(defparameter *gpu-sh-dmode* 0)         ; producer-shadowed GP1(08h) display mode while *GPU-SH-DIRTY* = 1
 
 (declaim (type u64 *insns* *vblanks* *frames* *frame-limit* *insn-limit*)
          (type u32 *cpi*) (type u8 *ps1-stop*))
@@ -158,7 +161,10 @@
 (defparameter *odd-line* 0)             ; GPUSTAT.31
 (defparameter *field* 0)                ; GPUSTAT.13 in interlaced modes
 
-(defun ps1-pal-p () (gpu-pal-p *gpu*))
+(defun ps1-pal-p ()
+  (if (= *gpu-sh-dirty* 1)
+      (logbitp 3 *gpu-sh-dmode*)
+      (gpu-pal-p *gpu*)))
 
 (defun gpu-hz () (if (ps1-pal-p) 53203425 53693175))
 

@@ -37,7 +37,7 @@
       (t (if (logbitp 9 m) 1 0)))))
 
 (defun rc-dot-divider ()
-  (let ((m (gpu-dmode *gpu*)))
+  (let ((m (if (= *gpu-sh-dirty* 1) *gpu-sh-dmode* (gpu-dmode *gpu*))))
     (if (logbitp 6 m) 7 (case (logand m 3) (0 10) (1 8) (2 5) (t 4)))))
 
 (defun rc-raise-fired ()

@@ -218,22 +218,46 @@
 ;;; ---- the devices that are kept here ------------------------------------------------------------
 
 (defun gpu-stat-read ()
-  "GPUSTAT with the beam's bits: 31 the odd line, 13 the interlace field; 26 low while the GPU draws (dma.lisp)"
+  "GPUSTAT with the beam's bits: 31 the odd line, 13 the interlace field; 26 low while the GPU draws (dma.lisp).
+   When PS1-GPU items are queued/in-flight (*GPU-SH-DIRTY* = 1), reads the main-thread shadow without stalling the worker."
   (video-sync)
-  (ps1-gpu-sync)
-  (logior (logand (gpu-status *gpu*) (if (< *now* *gpu-busy-until*) #x7BFFDFFF #x7FFFDFFF))
-          (ash *odd-line* 31) (ash *field* 13)))
+  (let ((status (if (= *gpu-sh-dirty* 1) (ps1-gpu-shadow-status) (gpu-status *gpu*)))
+        (busy (if (= *gpu-sh-dirty* 1) *gpu-sh-busy-until* *gpu-busy-until*)))
+    (declare (type u32 status) (type u64 busy))
+    (logior (logand status (if (< *now* busy) #x7BFFDFFF #x7FFFDFFF))
+            (ash *odd-line* 31) (ash *field* 13))))
 
 (defun gp1-command (v)
-  "GP1's command V: a reset ends the drawing, and a new display mode moves the beam's clock"
+  "GP1's command V: a reset ends the drawing, and a new display mode moves the beam's clock.
+   Non-syncing GP1(02h..09h) commands queue onto the PS1-GPU stream when async work is in-flight."
   (declare (type u32 v))
-  (ps1-gpu-sync)
-  (let ((command (logand (ash v -24) #x3F)))
+  (let ((op8 (ash v -24)))
+    (declare (type u32 op8))
     (host-ps1-gpu-record 1 v)
-    (when (< command 2) (setq *gpu-busy-until* (min *gpu-busy-until* *now*)))
-    (when (= command 8) (video-rebase))
-    (gp1-write *gpu* v)
-    (when (= command 8) (video-schedule)))
+    (cond
+      ((and (ps1-gpu-threaded-p) (= *gpu-sh-dirty* 1))
+       (cond
+         ;; GP1(02h..09h): update main-thread shadow and queue tagged GP1 in FIFO order (no worker stall)
+         ((and (>= op8 2) (<= op8 9))
+          (when (= op8 8) (video-rebase))
+          (if (= *gpu-sh-dirty* 1)
+              (progn
+                (ps1-gpu-shadow-gp1 v op8)
+                (ps1-gpu-push (logior #x100000000 (the u64 v)) *now*))
+              (gp1-write *gpu* v))
+          (when (= op8 8) (video-schedule)))
+         ;; GP1(00h) reset, GP1(01h) reset FIFO, GP1(10h..1Fh) get GPU info: drain worker first
+         ((or (< op8 2) (and (>= op8 #x10) (<= op8 #x1F)))
+          (ps1-gpu-sync-all)
+          (when (< op8 2) (setq *gpu-busy-until* (min *gpu-busy-until* *now*)))
+          (gp1-write *gpu* v))
+         ;; GP1(0Ah..0Fh, 20h..FFh): NOP on PS1 GPU
+         (t nil)))
+      (t
+       (when (< op8 2) (setq *gpu-busy-until* (min *gpu-busy-until* *now*)))
+       (when (= op8 8) (video-rebase))
+       (gp1-write *gpu* v)
+       (when (= op8 8) (video-schedule)))))
   nil)
 
 (defdevice gpu-port :size 8 :width 32)
@@ -397,7 +421,7 @@
   (r3000a-reset *cpu*)
   (r3k-icache-flush *itag*)
   (gpu-reset *gpu*)
-  (setq *gpu-busy-until* 0 *gpu-work-seen* (gpu-work *gpu*))
+  (setq *gpu-busy-until* 0 *gpu-work-seen* (gpu-work *gpu*) *gpu-sh-dirty* 0)
   (setq *now* 0 *insns* 0 *vblanks* 0 *frames* 0 *ps1-stop* 0 *muldiv-free* 0 *gte-free* 0 *dma-busy-until* 0
         *i-stat* 0 *i-mask* 0 *irq-due* 0 *line* 0 *in-hblank* 0 *odd-line* 0 *field* 0
         *video-gclk* 2560 *video-base-gclk* 0 *video-base-cycle* 0 *dpcr* #x07654321 *dicr* 0)

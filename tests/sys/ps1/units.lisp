@@ -17,9 +17,12 @@
 (in-package :sys.ps1)
 
 (declaim (type (simple-array u64 (14)) *u-ref* *u-got*)
+         (type (simple-array u64 (15)) *u-stat-ref* *u-stat-got*)
          (type u32 *u-cdda-ea*))
 (defparameter *u-ref* (make-array 14 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *u-got* (make-array 14 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *u-stat-ref* (make-array 15 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *u-stat-got* (make-array 15 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *u-cdda-ea* 0)
 
 (defun u-fail (code)
@@ -304,6 +307,143 @@
     (ps1-reset))
   nil)
 
+(defun u-run-async-stat-test (out expect-no-sync)
+  "Verify GPUSTAT reads and non-syncing GP1(02h..09h) commands do NOT force PS1-GPU synchronous drains
+   while GP0 packets are queued/in-flight, and return 100% bit-exact GPUSTAT, VRAM, and StoreImage results."
+  (declare (type (simple-array u64 (15)) out) (type u8 expect-no-sync))
+  (ps1-reset)
+  (setq *now* 2000)
+  (io-write32 #x1F801814 #x03000000)            ; display on
+  (io-write32 #x1F801814 #x05000000)            ; display start (0,0)
+  (io-write32 #x1F801814 #x08000001)            ; 320x240 NTSC
+  (ps1-gpu-sync-all)
+  (let ((syncs0 *ps1-gpu-syncs*))
+    (declare (type u64 syncs0))
+    ;; Queue GP0(E3h/E4h/E5h) drawing area + offset, GP0(E1h) draw mode, GP0(E6h) mask bits
+    (io-write32 #x1F801810 #xE3000000)          ; top-left (0,0)
+    (io-write32 #x1F801810 #xE403BE7F)          ; bottom-right (639,239)
+    (io-write32 #x1F801810 #xE5000000)          ; offset (0,0)
+    (io-write32 #x1F801810 #xE1000755)          ; texpage + dither + dfe
+    (let ((gs1 (io-read32 #x1F801814)))
+      (declare (type u32 gs1))
+      (io-write32 #x1F801810 #xE6000003)        ; mask set + mask test
+      (let ((gs2 (io-read32 #x1F801814)))
+        (declare (type u32 gs2))
+        ;; Non-syncing GP1(09h) y2-allow + textured triangle with texpage bit 11 set
+        (io-write32 #x1F801814 #x09000001)
+        (io-write32 #x1F801810 #xE6000000)      ; clear mask bits before drawing
+        (io-write32 #x1F801810 #x24808080)      ; flat textured triangle (7 words)
+        (io-write32 #x1F801810 #x00040004)      ; v0 (4,4)
+        (io-write32 #x1F801810 #x00000000)      ; uv0 + clut
+        (io-write32 #x1F801810 #x00040024)      ; v1 (36,4)
+        (io-write32 #x1F801810 #x08430020)      ; uv1 + tpage #x0843 (bit 11 set -> GPUSTAT.15 = 1)
+        (io-write32 #x1F801810 #x00240004)      ; v2 (4,36)
+        (io-write32 #x1F801810 #x00002000)      ; uv2
+        (let ((gs3 (io-read32 #x1F801814)))
+          (declare (type u32 gs3))
+          ;; Non-syncing GP1(04h/05h/03h/08h) while draws are queued
+          (io-write32 #x1F801814 #x04000002)    ; DMA dir = 2 (CPU->GP0)
+          (io-write32 #x1F801814 #x05000010)    ; display start (16,0)
+          (io-write32 #x1F801814 #x03000001)    ; display off
+          (io-write32 #x1F801814 #x08000025)    ; display mode bits 14,16..22 (NTSC bit 3 unchanged)
+          (let ((gs4 (io-read32 #x1F801814)))
+            (declare (type u32 gs4))
+            (io-write32 #x1F801814 #x03000000)  ; display on
+            (io-write32 #x1F801814 #x05000000)  ; display start (0,0)
+            (io-write32 #x1F801814 #x08000001)  ; 320x240 NTSC
+            ;; FillRect + Rect: GPUSTAT.26 must be 0 immediately, then 1 after exact busy cycles pass
+            (setq *now* (+ *now* 20000))
+            (io-write32 #x1F801810 #x02204060)
+            (io-write32 #x1F801810 #x00000000)
+            (io-write32 #x1F801810 #x00200040)  ; 64x32 fill
+            (io-write32 #x1F801810 #x60C08040)
+            (io-write32 #x1F801810 #x00080008)
+            (io-write32 #x1F801810 #x00100010)  ; 16x16 rect at (8,8)
+            (let ((gs5 (io-read32 #x1F801814)))
+              (declare (type u32 gs5))
+              (setq *now* (+ *now* 5000))
+              (let ((gs6 (io-read32 #x1F801814)))
+                (declare (type u32 gs6))
+                ;; Regression check for GP0(E3h/E4h/E5h) Y bit offsets (bits 10/10/11):
+                ;; Standalone 32x16 Rect at (32, 0) + offset (0, 260) inside area (16, 256)..(319, 319)
+                ;; without an overlapping FillRect: 16 + 32*16 = 528 units = 264 CPU cycles.
+                ;; Placed at Y=260 (outside 320x240 display area) so u-run-workload's frame hash is unaffected.
+                (io-write32 #x1F801810 #xE3040010) ; top-left (16, 256)
+                (io-write32 #x1F801810 #xE404FD3F) ; bottom-right (319, 319)
+                (io-write32 #x1F801810 #xE5082000) ; offset (0, 260)
+                (io-write32 #x1F801810 #x604080C0)
+                (io-write32 #x1F801810 #x00000020)
+                (io-write32 #x1F801810 #x00100020) ; 32x16 rect -> (32, 260)
+                (setq *now* (+ *now* 263))
+                (let ((gs-rect-busy (io-read32 #x1F801814)))
+                  (declare (type u32 gs-rect-busy))
+                  (setq *now* (+ *now* 1))
+                  (let ((gs-rect-ready (io-read32 #x1F801814)))
+                    (declare (type u32 gs-rect-ready))
+                    ;; Restore area/offset before GP0(1Fh) / StoreImage / GP1(10h)
+                    (io-write32 #x1F801810 #xE3000000)
+                    (io-write32 #x1F801810 #xE403BE7F)
+                    (io-write32 #x1F801810 #xE5000000)
+                    ;; GP0(1Fh) IRQ1 + GP1(02h) ack IRQ without stalling worker
+                    (io-write32 #x1F801810 #x1F000000)
+                    (let ((gs7 (io-read32 #x1F801814)))
+                      (declare (type u32 gs7))
+                      (io-write32 #x1F801814 #x02000000)
+                      (let ((gs8 (io-read32 #x1F801814)))
+                        (declare (type u32 gs8))
+                        ;; GP0(C0h) StoreImage + GP1(04h)=3: GPUSTAT.27 & 25 must be 1 without stalling yet
+                        (io-write32 #x1F801810 #xC0000000)
+                        (io-write32 #x1F801810 #x00080008)
+                        (io-write32 #x1F801810 #x00020004)
+                        (io-write32 #x1F801814 #x04000003)
+                        (let ((gs9 (io-read32 #x1F801814))
+                              (syncs-async *ps1-gpu-syncs*))
+                          (declare (type u32 gs9) (type u64 syncs-async))
+                          (when (= expect-no-sync 1)
+                            ;; Zero synchronous drains allowed during the entire async GPUSTAT/GP1 sequence
+                            (u-check (= syncs-async syncs0) 70))
+                          ;; Now GPUREAD MUST drain the worker and return bit-exact VRAM pixels
+                          (let ((rd0 (io-read32 #x1F801810))
+                                (rd1 (io-read32 #x1F801810))
+                                (syncs-after *ps1-gpu-syncs*))
+                            (declare (type u32 rd0 rd1) (type u64 syncs-after))
+                            (when (= expect-no-sync 1)
+                              (u-check (> syncs-after syncs0) 71))
+                            ;; GP1(10h) Get GPU Info must drain and return exact latched drawing area
+                            (io-write32 #x1F801810 #xE2001234)
+                            (io-write32 #x1F801814 #x10000002)
+                            (let ((info2 (io-read32 #x1F801810)))
+                              (declare (type u32 info2))
+                              (units-rest)
+                              (setf (aref out 0) gs1
+                                    (aref out 1) gs2
+                                    (aref out 2) gs3
+                                    (aref out 3) gs4
+                                    (aref out 4) gs5
+                                    (aref out 5) gs6
+                                    (aref out 6) gs7
+                                    (aref out 7) gs8
+                                    (aref out 8) gs9
+                                    (aref out 9) (logior (the u64 rd0) (ash (the u64 rd1) 32))
+                                    (aref out 10) info2
+                                    (aref out 11) (gpu-vram-hash *gpu* 0 0 64 48)
+                                    (aref out 12) gs-rect-busy
+                                    (aref out 13) gs-rect-ready
+                                    (aref out 14) (gpu-vram-hash *gpu* 32 260 32 16))))))))))))))))
+  nil)
+
+(defun u-compare-stat (code)
+  (declare (type u32 code))
+  (dotimes (i 15)
+    (unless (= (aref *u-stat-ref* i) (aref *u-stat-got* i))
+      (host-write-string "STAT-MISMATCH mode=") (host-write-udec code)
+      (host-write-string " idx=") (host-write-udec i)
+      (host-write-string " ref=") (host-write-hex (aref *u-stat-ref* i) 16)
+      (host-write-string " got=") (host-write-hex (aref *u-stat-got* i) 16)
+      (host-newline)
+      (u-fail (+ code i))))
+  nil)
+
 (defun u-compare (code)
   (declare (type u32 code))
   (dotimes (i 14)
@@ -355,6 +495,18 @@
        (u-check (= (aref sched:*unit-host* 0) 0) 16)
        (u-check (= (aref sched:*unit-host* 1) 0) 17)))
     (u-run-workload *u-ref*)
+    (u-run-async-stat-test *u-stat-ref* 0)
+    ;; Sanity check key GPUSTAT bits in reference run
+    (u-check (= (logand (wrap 32 (aref *u-stat-ref* 0)) #x7FF) #x755) 72) ; GP0(E1h) bits 0..10
+    (u-check (= (logand (wrap 32 (aref *u-stat-ref* 1)) #x1800) #x1800) 73) ; GP0(E6h) bits 11..12
+    (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 2)) 15) 1) 74) ; textured poly + GP1(09h) bit 15
+    (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 4)) 26) 0) 75) ; busy immediately after FillRect+Rect
+    (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 5)) 26) 1) 76) ; ready after busy cycles pass
+    (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 6)) 24) 1) 77) ; GP0(1Fh) IRQ1 set
+    (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 7)) 24) 0) 78) ; GP1(02h) IRQ1 acked
+    (u-check (= (logand (wrap 32 (aref *u-stat-ref* 8)) #x6A000000) #x6A000000) 79) ; StoreImage dir=3 + bit 27 + bit 25
+    (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 12)) 26) 0) 80) ; standalone Rect busy at +263 cycles
+    (u-check (= (bit-at (wrap 32 (aref *u-stat-ref* 13)) 26) 1) 81) ; standalone Rect ready at +264 cycles
 
     ;; 2. Mode 0: --deterministic with both units opted in -> both PS1-GPU and PS1-SPU stay inline
     (sched:sched-conc-set-deterministic 1)
@@ -366,6 +518,8 @@
     (u-check (= *ps1-spu-thread* 0) 21)
     (u-run-workload *u-got*)
     (u-compare 60)
+    (u-run-async-stat-test *u-stat-got* 0)
+    (u-compare-stat 400)
     (u-check (> (aref *u-ref* 3) 0) 22)
     (u-check (> (aref *u-ref* 4) 0) 23)
     (u-check (> (aref *u-ref* 9) 0) 24)
@@ -390,6 +544,8 @@
       (u-check (> *ps1-spu-submitted* 0) 35)
       (u-check (= *ps1-spu-submitted* *ps1-spu-completed*) 36)
       (u-check (> *ps1-spu-syncs* 0) 37))
+    (u-run-async-stat-test *u-stat-got* *ps1-gpu-thread*)
+    (u-compare-stat 500)
 
     ;; 4. Mode 2: *PS1-GPU-APART* = 0, *PS1-SPU-APART* = 1 -> PS1-GPU inline, PS1-SPU threaded
     (setq *ps1-gpu-apart* 0 *ps1-spu-apart* 1)
@@ -399,6 +555,8 @@
     (u-check (= *ps1-gpu-thread* 0) 40)
     (u-run-workload *u-got*)
     (u-compare 200)
+    (u-run-async-stat-test *u-stat-got* 0)
+    (u-compare-stat 600)
     (when (= *ps1-spu-thread* 1)
       (u-check (> *ps1-spu-submitted* 0) 42)
       (u-check (= *ps1-spu-submitted* *ps1-spu-completed*) 43)
@@ -415,6 +573,8 @@
     (u-check (= *ps1-spu-thread* 0) 51)
     (u-run-workload *u-got*)
     (u-compare 300)
+    (u-run-async-stat-test *u-stat-got* 0)
+    (u-compare-stat 700)
 
     ;; Restore defaults before returning so ctil --emit snapshots the default inline state (0, 0)
     (setq *ps1-gpu-apart* 0 *ps1-spu-apart* 0)

@@ -14,6 +14,7 @@
 (defun ps1-units-reset ()
   "drain and reset PS1 :STREAM unit rings"
   (units-rest)
+  (setq *gpu-sh-dirty* 0)
   (ps1-gpu-stream-reset)
   (ps1-spu-stream-reset)
   nil)
