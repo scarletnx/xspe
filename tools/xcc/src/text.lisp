@@ -347,8 +347,10 @@
   (let* ((size (tx ssize))
          (rem (if (< off size) (- size off) 0))
          (target (min +sbuf-cap+ rem))
+         ;; the bytes from OFF that the last fill had, up to its first 0 byte: none of them is 0
+         (had (if (and (>= off (tx spos)) (< off (+ (tx spos) (tx slen)))) (- (+ (tx spos) (tx slen)) off) 0))
          (pos 0) (ok 1))
-    (declare (type (unsigned-byte 32) size rem target pos) (type (unsigned-byte 8) ok))
+    (declare (type (unsigned-byte 32) size rem target had pos) (type (unsigned-byte 8) ok))
     (loop while (and (= ok 1) (< pos target))
           do (let* ((want (min +io-max+ (- target pos)))
                     (got (lib::host-file-read (tx sfd) (+ off pos) +io+ want)))
@@ -358,7 +360,7 @@
                           (setf (tx sbuf (+ pos i)) (mem-read 8 (+ +io+ i))))
                         (setq pos (+ pos got))))))
     ;; truncate at first NUL byte, matching text-read's C-string semantics
-    (let ((n 0))
+    (let ((n (min had pos)))
       (declare (type (unsigned-byte 32) n))
       (loop while (and (< n pos) (/= (tx sbuf n) 0)) do (setq n (+ n 1)))
       (setf (tx spos) off (tx slen) n)
