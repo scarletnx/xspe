@@ -27,9 +27,14 @@ if(NOT XSPE_REGEN)
     return()
 endif()
 
-# WebAssembly Core 3.0 and the threads proposal.
-xspe_isagen(wasm SOURCE wasm.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/wasm/gen/opcodes.lisp
-    SETTINGS spec=${XSPE_WASM_SPEC} threads=${XSPE_WASM_THREADS})
+# WebAssembly Core 1.0, 2.0 and 3.0 and the threads proposal: the instructions and the modules' format.
+foreach(_table opcodes module)
+    xspe_isagen(wasm_${_table} SOURCE wasm.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/wasm/gen/${_table}.lisp
+        TARGET wasm_gen
+        SETTINGS table=${_table} spec1=${XSPE_WASM_SPEC}/wasm-1.0 spec2=${XSPE_WASM_SPEC}/wasm-2.0
+            spec=${XSPE_WASM_SPEC}/wasm-3.0 threads=${XSPE_WASM_THREADS}/proposals/threads/Overview.md
+            threads-valid=${XSPE_WASM_THREADS}/document/core/valid/instructions.rst)
+endforeach()
 # Standard Android DEX instructions and data payloads.
 xspe_isagen(dex SOURCE dex.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/dex/gen/opcodes.lisp
     SETTINGS table=${XSPE_DEX_TABLE})

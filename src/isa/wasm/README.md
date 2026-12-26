@@ -1,40 +1,89 @@
 # WebAssembly
 
-`ISA.WASM` describes a guest stack ISA. With `XSPE_REGEN=ON`, the
-`wasm-regen` target joins the binary and text grammars of [WASM3] by
-SpecTec constructor and reads the atomic instruction table of [WASMTH].
-The 499 core productions include SIMD, relaxed SIMD, GC, reference
-types, bulk memory, tail calls and exception handling. Threads add 67.
-Each production supplies the encoding, operands and effect constructor.
-No guest and host pair is required.
+`ISA.WASM` describes WebAssembly's binary bytecode as a stack ISA, a guest (decode, validate, execute) and a host
+(emit, price). It has three editions, and no guest and host pair is required to use it.
 
-`wasm-assemble` takes a mnemonic and immediate arguments. A memory
-argument is a list of alignment exponent, offset and optional memory
-index. Integer constants are signed. Floating constants and vectors are
-raw bits. `wasm-read` returns the name, operands, next byte position and
-instruction word. The low byte of the word holds the opcode. The high
-32 bits hold the unsigned LEB128 suffix. The word width does not limit
-the size of an encoded instruction.
+## What is generated
 
-`wasm-execute` applies one normalised instruction. `wasm-fetch` reads
-one instruction from guest memory and binds its immediates as
-`wasm-read` and the reference runner do, in the static subset, for a
-runner in a kit (`src/sys/wasm/run.lisp`). `wasm-run` is a Lisp
-reference runner for validated expressions. It resolves labels and
-binds immediate fields. An instance has one 32-bit linear memory, at
-`mem-base` in guest memory (0 by default), one
-table, one data segment and one element segment. The caller supplies
-their limits and initial contents. The stack has 1024 slots. Locals,
-globals and type indices each have 256 entries. The 8192-slot heap
-uses exact type tags and one storage width per aggregate type. It
-does not reclaim objects or resolve declared subtype hierarchies.
+`tools/isagen/wasm.lisp` reads the SpecTec of the specification [WASM3] at the commit `cpmfile.json` pins, and the
+table of the threads proposal [WASMTH]. With `-DXSPE_REGEN=ON` the target `wasm_gen` writes the two files, and the
+tests `wasm_opcodes_regen` and `wasm_module_regen` compare them byte for byte.
 
-The module reader is `src/lib/wasmmod.lisp` and the store of instances, with the runner that gives calls their
-frames, `src/sys/wasm`. There is no validator or thread scheduler.
-Calls, returns, throws and blocking waits give named exits. Indexed
-block signatures, non-empty catch tables and additional instances
-give an instance exit. Atomic effects assume serial execution with
-no other waiting agents. The model does not run concurrent modules.
+| File | From | What a row holds |
+|---|---|---|
+| `gen/opcodes.lisp` | the binary and text grammars, the typing rules, the atomics' table | each instruction's bytes, immediates, constructor, what it pops and pushes with its premises, whether it may stand in a constant expression, and its edition (1.0, 2.0 and 3.0 are read each from its own text) |
+| `gen/module.lisp` | the binary grammar | the sections and their order, the type bytes, the forms of limits, externs and segments |
 
-Run `ctest -R wasm` for the encoding, fetch, expression and C lowering tests.
-With regeneration on, this also compares the generated file byte for byte.
+The 499 core instructions and the 67 atomic ones have one row each. Nothing in the other files names an opcode, a
+section number or an instruction's stack effect.
+
+## The files
+
+| File | |
+|---|---|
+| `model/` | the editions `mvp` (1.0), `wasm20` and `wasm30` (with threads): `-DXSPE_WASM_MODEL=`, default `wasm30`. An instruction that the edition lacks is illegal, invalid and not emitted |
+| `state.lisp` | the state: an operand stack of 1024 slots of 128 bits, the locals, the instance's memories, tables, globals and heap |
+| `binary.lisp` | LEB128 and the immediates, read from a list of bytes or from guest memory (`WASM-FETCH`), and an assembler for tests |
+| `number.lisp`, `simd.lisp`, `memory.lisp`, `object.lisp`, `flow.lisp` | the semantics, one per constructor of the grammar, not per instruction; the floats are core's (`src/core/float.lisp`) |
+| `exec.lisp` | a `DEFINSN` for each row, the decoder, the executor, `WASM-STEP` (one instruction from guest memory) and `WASM-RUN` (a reference runner of one expression, at compile time) |
+| `valid.lisp` | the validator (below) |
+| `emit.lisp` | a module written into guest memory by a kit, in the static subset |
+| `cost.lisp`, `cost/` | prices (below) |
+
+The module reader is `src/lib/wasmmod.lisp`. The store of instances and the runner that gives calls their frames are
+`src/sys/wasm`.
+
+## Values
+
+- A number is kept in its slot with zeros above its width, and each instruction reads its operands at their types'
+  widths. An `i64` slot read by an `i32` instruction is what `i32.wrap_i64` gives; only validation refuses it.
+- An arithmetic NaN is the canonical one, and each relaxed instruction takes the first of the choices [WASM3] 4.3
+  gives: the specification's deterministic profile.
+- An atomic runs alone. There is no second agent, so a blocking wait gives a named exit.
+
+## Validation
+
+`WASM-VALIDATE` checks a module in guest memory against the generated typing with the algorithm of [WASM3] A.3 and
+says why it refuses one: malformed, invalid, not supported, or no room for its tables. The store runs it
+before it instantiates a module (`src/sys/wasm/README.md`). A type of the GC, exception
+handling or typed function reference proposals is not supported yet: `+WV-UNSUPPORTED+`, never accepted unchecked.
+
+Labels: the validator keeps the operand types and the open blocks in tables of its own, and the runner a stack of
+blocks. The ISA's state has neither. In a valid module the depth at an instruction is known before it runs, so a
+translator needs no label stack at run time.
+
+## Costs
+
+`WASM-INSN-COST` gives a price for each instruction. A module runs on an engine, so the measured models are engines:
+`v8`, `spidermonkey`, `jsc` and `wasmtime` in `cost/`, measured by `tools/isameas` on an Apple M5. An instruction that
+an engine's model lacks (memory, control, references) takes the price of core's `GENERIC-CPU` for its kind of
+operation, and the test `wasm_cost` marks it with a star.
+
+## Pairs
+
+The tests `wasm_bidir_*` (`tests/isel/wasmpair.lisp`) cover the instructions on x86-64, AArch64 and PowerPC and theirs
+on WebAssembly, and keep a plan only if it holds on samples and by SAT proof. The goldens name what has no plan. Known
+gaps:
+
+- Loads, stores and atomics, and all that touches the instance: the place of a memory's bytes is state that a
+  recompiler has to give a home first.
+- The plans compute on slots. An emitter that keeps 64-bit registers in `i64` locals has to put `i32.wrap_i64` before
+  an `i32` operand and `i64.extend_i32_u` after a result, which a plan does not show.
+
+## Limits
+
+1024 slots, 256 locals and 256 globals, 8 memories, 8 tables of 1024 elements, a heap of 8192 slots that is never
+collected. Declared subtypes are not resolved. Tags and exception tables are not run: a throw gives a named exit.
+
+## Tests
+
+`ctest -R wasm` in any build. The oracles run where their programs are found:
+
+| Test | Against |
+|---|---|
+| `wasm_num`, `lower_wasm_num` | each numeric instruction on edge operands: evaluated and lowered alike, and in ECL with `-DXSPE_ECL_ORACLE=ON` |
+| `wasm_engine_v8`, `_spidermonkey`, `_wasmtime` | the same instructions in the engines (`node`, `js`, `wasmtime`), in a module that `emit.lisp` writes |
+| `wasm_spec`, `wasm_threads` | the W3C test suite through validator, store and runner (`wasm-tools`; `-DXSPE_WASM_SUITE=`, `-DXSPE_WASM_THREADS_SUITE=`) |
+| `wasm_val_<edition>` | `wasm-tools` accepts a module of every instruction with the edition's features, refuses it with fewer, and names each as we do |
+| `wasm_emit_<edition>` | every instruction emitted, a golden file |
+| `wasm_cost`, `wasm_bidir_*` | golden files |

@@ -118,17 +118,17 @@
 (defun wasi-in (cpu a n)
   "1 when the N bytes at linear address A lie in the caller's memory"
   (declare (type wasm cpu) (type u64 a n))
-  (if (<= (+ a n) (* (wasm-pages cpu) +wl-page+)) 1 0))
+  (if (<= (+ a n) (aref (wasm-bytes cpu) 0)) 1 0))
 
 (defun wasi-get32 (cpu a)
   "the little-endian u32 at linear address A"
   (declare (type wasm cpu) (type u64 a))
-  (wrap 32 (wmod-le (wrap 32 (+ (wasm-mem-base cpu) a)) 4)))
+  (wrap 32 (wmod-le (wrap 32 (+ (aref (wasm-mem-base cpu) 0) a)) 4)))
 
 (defun wasi-put (cpu a v bytes)
   "V's BYTES low bytes at linear address A, little-endian"
   (declare (type wasm cpu) (type u64 a v) (type u32 bytes))
-  (dotimes (k bytes) (mem-write 8 (+ (wasm-mem-base cpu) a k) (ldb (byte 8 (* 8 k)) v)))
+  (dotimes (k bytes) (mem-write 8 (+ (aref (wasm-mem-base cpu) 0) a k) (ldb (byte 8 (* 8 k)) v)))
   nil)
 
 (defun wasi-fd-write (cpu fd iovs n out)
@@ -144,7 +144,7 @@
                  (cond ((/= errno +wasi-success+))
                        ((= (wasi-in cpu buf len) 0) (setq errno +wasi-fault+))
                        (t (when (= fd 2) (host-console-error 1))
-                          (host-write-bytes (wrap 32 (+ (wasm-mem-base cpu) buf)) len)
+                          (host-write-bytes (wrap 32 (+ (aref (wasm-mem-base cpu) 0) buf)) len)
                           (when (= fd 2) (host-console-error 0))
                           (setq total (+ total len))))))))
     (when (= errno +wasi-success+)
@@ -165,7 +165,7 @@
                  (cond ((/= errno +wasi-success+))
                        ((= (wasi-in cpu buf len) 0) (setq errno +wasi-fault+))
                        ((> take 0)
-                        (if (= (host-file-read (wrap 32 *wasi-in*) *wasi-in-at* (wrap 32 (+ (wasm-mem-base cpu) buf))
+                        (if (= (host-file-read (wrap 32 *wasi-in*) *wasi-in-at* (wrap 32 (+ (aref (wasm-mem-base cpu) 0) buf))
                                                (wrap 32 take))
                                take)
                             (setq *wasi-in-at* (+ *wasi-in-at* take) total (+ total take))

@@ -7,7 +7,9 @@
 ;;;; own, so every immediate of its code resolves as base + index. The imports come first in each space, then the
 ;;;; module's own definitions ([WASM3] 2.5.1).
 ;;;;
-;;;; A module is read with the module reader (src/lib/wasmmod.lisp), in guest memory, its index beside it.
+;;;; A module is validated first ([WASM3] 4.5.4 instantiates valid modules only): WASM-VALIDATE keeps its tables in
+;;;; the index's room, which is free until the module reader (src/lib/wasmmod.lisp) writes the index there. A module
+;;;; it refuses fails the instantiation (*WL-WHY* +WL-INVALID+, its reason in *WL-ARG*, the offset in *WV-PLACE*).
 ;;;; WASM-INSTANTIATE resolves each import by its module name, registered beforehand (WASM-REGISTER: a name, and
 ;;;; the instance it stands for), and its field name, among that instance's exports, then matches its kind and
 ;;;; its type ([WASM3] 4.5.4: a function's type the same; a table's reference type the same and its limits
@@ -36,8 +38,6 @@
 ;;;; Each segment is kept in the store too, an instance's in its order (*WL-I-EX*, *WL-I-DX*): a passive one with
 ;;;; its references (evaluated at instantiation) or its bytes (in the module), for table.init and memory.init
 ;;;; (run.lisp); an active or declarative one dropped (count 0), as instantiation leaves it.
-;;;;
-;;;; Not done here yet (#2032): a validator before instantiation.
 
 (in-package :sys.wasm)
 
@@ -64,6 +64,7 @@
 (defconstant +wl-mem-room+ 8)     ; a memory's minimum past its room (*WL-MEM-CAP*): the module's memory
 (defconstant +wl-elem-bounds+ 9)  ; an active element segment past its table's size: the segment (nothing taken back)
 (defconstant +wl-data-bounds+ 10) ; an active data segment past its memory's size: the segment (nothing taken back)
+(defconstant +wl-invalid+ 11)     ; the validator refuses the module: its reason (+WV-MALFORMED+ to +WV-SPACE+)
 (defconstant +wl-elems+ 65536)    ; the tables' elements, every table's
 (defconstant +wl-segs+ 4096)      ; the element segments and the data segments, each, every instance's
 (defconstant +wl-seg-refs+ 65536) ; the passive element segments' references
@@ -122,7 +123,7 @@
   (*wl-es-base* 4097 u32) (*wl-es-len* 4097 u32) (*wl-ds-addr* 4097 u32) (*wl-ds-len* 4097 u32)
   (*wl-es-refs* 65536 u32)
   ;; a global: its value type, its mutability, its value's bits
-  (*wl-g-type* 1025 u32) (*wl-g-mut* 1025 u32) (*wl-g-val* 1025 u64)
+  (*wl-g-type* 1025 u32) (*wl-g-mut* 1025 u32) (*wl-g-val* 1025 v128)
   ;; the index spaces: store addresses
   (*wl-space* 8192 u32)
   ;; the registry: a name's bytes in guest memory, the instance it stands for
@@ -257,33 +258,40 @@
            (declare (type u32 owner))
            (wl-type= m ix d0 (aref *wl-i-mod* owner) (aref *wl-i-ix* owner) (aref *wl-f-type* addr))))
       (1 (if (= (aref *wl-t-type* addr) d0) (wl-limits-in (aref *wl-t-size* addr) (aref *wl-t-max* addr) d1 d2) 0))
-      (2 (if (= (logand (aref *wl-m-flags* addr) 2) (logand d2 2))
+      ;; sharing (bit 1) and the address type (bit 2) are the same
+      (2 (if (= (logand (aref *wl-m-flags* addr) 6) (logand d2 6))
              (wl-limits-in (aref *wl-m-pages* addr) (aref *wl-m-max* addr) d0 d1)
              0))
       (t (if (and (= (aref *wl-g-type* addr) d0) (= (aref *wl-g-mut* addr) d1)) 1 0)))))
 
+(declaim (type wasm *wl-cpu*))
+(defvar *wl-cpu* (make-wasm) "the ISA state that constant expressions run on")
+
 (defun wl-expr (inst m end)
   "the value of the constant expression at the reader's position in the module at M (before END), in instance
-   INST, the position after its end: a constant's bits, a global's value (global.get), a function's store address
-   (ref.func), 0 (ref.null); another instruction or no end: *WMOD-BAD* 1"
+   INST, the position after its end: its instructions run on the ISA's executor, but a global's value (global.get)
+   and a function's address (ref.func) are the store's; an instruction that does not run or no end: *WMOD-BAD* 1"
   (declare (type u32 inst m) (type u64 end))
-  (let ((op (wmod-u8 m end)) (v 0))
-    (declare (type u32 op) (type u64 v))
-    (case op
-      (#x41 (setq v (wrap 32 (wmod-leb m end 32 1))))
-      (#x42 (setq v (wmod-leb m end 64 1)))
-      (#x43 (setq v (wmod-le (+ m *wmod-p*) 4) *wmod-p* (+ *wmod-p* 4)))
-      (#x44 (setq v (wmod-le (+ m *wmod-p*) 8) *wmod-p* (+ *wmod-p* 8)))
-      (#x23 (let ((g (wrap 32 (wmod-leb m end 32 0))))
-              (if (< g (aref *wl-i-ng* inst))
-                  (setq v (aref *wl-g-val* (wasm-global-addr inst g)))
-                  (setq *wmod-bad* 1))))
-      (#xD2 (let ((f (wrap 32 (wmod-leb m end 32 0))))
-              (if (< f (aref *wl-i-nf* inst)) (setq v (wasm-func-addr inst f)) (setq *wmod-bad* 1))))
-      (#xD0 (wmod-u8 m end))
-      (t (setq *wmod-bad* 1)))
-    (unless (= (wmod-u8 m end) #x0B) (setq *wmod-bad* 1))
-    v))
+  (let ((cpu *wl-cpu*) (more 1))
+    (declare (type wasm cpu) (type u32 more))
+    (setf (wasm-sp cpu) 0 (wasm-exc cpu) 0)
+    (macrolet ((give (test v) `(if (and ,test (< (wasm-sp cpu) 1024))
+                                   (progn (setf (aref (wasm-stack cpu) (wasm-sp cpu)) ,v)
+                                          (setf (wasm-sp cpu) (+ (wasm-sp cpu) 1)))
+                                   (setq *wmod-bad* 1))))
+      (loop while (and (= more 1) (= *wmod-bad* 0)) do
+        (let* ((word (wasm-fetch cpu (wrap 32 (+ m *wmod-p*)))) (x (wrap 32 (wasm-imm cpu))))
+          (declare (type u64 word) (type u32 x))
+          (setq *wmod-p* (wrap 32 (- (wasm-npc cpu) m)))
+          (if (or (= *wasm-bad* 1) (> *wmod-p* end))
+              (setq *wmod-bad* 1)
+              (case word
+                (#x0B (setq more 0))
+                (#x23 (give (< x (aref *wl-i-ng* inst)) (aref *wl-g-val* (wasm-global-addr inst x))))
+                (#xD2 (give (< x (aref *wl-i-nf* inst)) (wasm-func-addr inst x)))
+                (t (wasm-execute cpu (wrap 40 word))
+                   (unless (= (wasm-exc cpu) 0) (setq *wmod-bad* 1))))))))
+    (if (= (wasm-sp cpu) 1) (aref (wasm-stack cpu) 0) (progn (setq *wmod-bad* 1) 0))))
 
 (defun wl-const (inst m off)
   "the value of the constant expression at offset OFF of the module at M (read: WL-EXPR), in instance INST"
@@ -312,21 +320,20 @@
       (dotimes (k n)
         (let ((flags (wrap 32 (wmod-leb m size 32 0))) (table 0) (offset 0) (active 0)
               (s (+ (aref *wl-i-ex* inst) 1 k)))
-          (declare (type u32 flags table offset active s))
+          (declare (type u32 flags table active s) (type u64 offset))
           (setf (aref *wl-es-base* s) *wl-es-next*)
           (when (> flags 7) (wl-seg-fail +wl-format+ (wrap 32 fmt-e-format)))
           (when (or (= flags 0) (= flags 2) (= flags 4) (= flags 6)) (setq active 1))
           (when (or (= flags 2) (= flags 6)) (setq table (wrap 32 (wmod-leb m size 32 0))))
-          (when (= active 1) (setq offset (wrap 32 (wl-expr inst m size))))
+          (when (= active 1) (setq offset (wrap 64 (wl-expr inst m size))))
           ;; the element kind (flags 1 to 3) or the reference type (5 to 7)
           (unless (or (= flags 0) (= flags 4)) (wmod-u8 m size))
           (when (or (= *wmod-bad* 1) (and (= active 1) (>= table (aref *wl-i-nt* inst))))
             (wl-seg-fail +wl-format+ (wrap 32 fmt-e-format)))
           (let* ((count (wrap 32 (wmod-leb m size 32 0)))
-                 (t-addr (if (= active 1) (wasm-table-addr inst table) 0))
-                 (end (+ (logand offset #xFFFFFFFF) count)))
-            (declare (type u32 count t-addr) (type u64 end))
-            (when (and (= active 1) (> end (aref *wl-t-size* t-addr))) (wl-seg-fail +wl-elem-bounds+ k))
+                 (t-addr (if (= active 1) (wasm-table-addr inst table) 0)) (most (aref *wl-t-size* t-addr)))
+            (declare (type u32 count t-addr most))
+            (when (and (= active 1) (or (> offset most) (> count (- most offset)))) (wl-seg-fail +wl-elem-bounds+ k))
             ;; a passive segment (flags 1, 5) keeps its references for table.init; an active one is dropped once
             ;; written, a declarative one (3, 7) at once ([WASM3] 4.5.4)
             (when (or (= flags 1) (= flags 5))
@@ -367,10 +374,10 @@
       (wmod-leb m size 32 0)
       (dotimes (k n)
         (let ((flags (wrap 32 (wmod-leb m size 32 0))) (mem 0) (offset 0) (s (+ (aref *wl-i-dx* inst) 1 k)))
-          (declare (type u32 flags mem offset s))
+          (declare (type u32 flags mem s) (type u64 offset))
           (when (> flags 2) (wl-seg-fail +wl-format+ (wrap 32 fmt-e-format)))
           (when (= flags 2) (setq mem (wrap 32 (wmod-leb m size 32 0))))
-          (when (/= flags 1) (setq offset (wrap 32 (wl-expr inst m size))))
+          (when (/= flags 1) (setq offset (wrap 64 (wl-expr inst m size))))
           (let* ((len (wrap 32 (wmod-leb m size 32 0))) (at *wmod-p*))
             (declare (type u32 len) (type u64 at))
             (when (or (= *wmod-bad* 1) (> (+ at len) size) (and (/= flags 1) (>= mem (aref *wl-i-nm* inst))))
@@ -379,10 +386,9 @@
             ;; a passive segment keeps its bytes, in the module, for memory.init
             (when (= flags 1) (setf (aref *wl-ds-addr* s) (wrap 32 (+ m at)) (aref *wl-ds-len* s) len))
             (when (/= flags 1)
-              (let* ((maddr (wasm-mem-addr inst mem))
-                     (end (+ (logand offset #xFFFFFFFF) len)))
-                (declare (type u32 maddr) (type u64 end))
-                (when (> end (* (aref *wl-m-pages* maddr) +wl-page+)) (wl-seg-fail +wl-data-bounds+ k))
+              (let* ((maddr (wasm-mem-addr inst mem)) (bytes (* (aref *wl-m-pages* maddr) +wl-page+)))
+                (declare (type u32 maddr) (type u64 bytes))
+                (when (or (> offset bytes) (> len (- bytes offset))) (wl-seg-fail +wl-data-bounds+ k))
                 (guest-move (+ (aref *wl-m-base* maddr) offset) (+ m at) len))))))))
   nil)
 
@@ -399,6 +405,8 @@
     (setq *wl-why* +wl-ok+ *wl-arg* 0)
     (setq inst
           (block instantiate
+            (let ((v (wasm-validate m size ix room)))
+              (unless (= v +wv-valid+) (wl-fail +wl-invalid+ v)))
             (let ((r (wasm-mod-parse m size ix room)))
               (unless (= r fmt-ok) (wl-fail +wl-format+ (wrap 32 r))))
             (when (>= *wl-ninst* +wl-instances+) (wl-fail +wl-full+ 1))

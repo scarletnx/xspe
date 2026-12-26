@@ -7,8 +7,9 @@
 ;;;; table's 0 and "ok" at the memory's 0, then traps on a data segment past the memory: the instantiation fails,
 ;;;; and what it wrote stays, its function in the store. With *WL-MEM-CAP* 3, a memory of at least 5 pages fails
 ;;;; before anything is allocated (the store and the region as before), and one of 1 page with no maximum grows to
-;;;; 3, not past. A module whose global reads a global it does not have fails after its memory was allocated: the
-;;;; store and the region as before. After WASM-STORE-RESET seg is instantiated again on the same bytes: what part
+;;;; 3, not past. A module whose global reads a global it does not have is refused by the validator (why 11). One
+;;;; whose second memory is past the room fails after its first was allocated: the store and the region as before.
+;;;; After WASM-STORE-RESET seg is instantiated again on the same bytes: what part
 ;;;; wrote there and a byte left in the page it grew into read zero again.
 
 (in-package :sys.wasm)
@@ -61,6 +62,11 @@
   (let* ((nmem *wl-nmem*) (next *wl-mem-next*) (b (sg-load *wm-badg* +wm-badg-size+ #x140000 #x150000)))
     (declare (type u64 next))
     (sg-say "badg: instance " b) (sg-say " why " *wl-why*)
+    (sg-say " store and region as before " (if (and (= *wl-nmem* nmem) (= *wl-mem-next* next)) 1 0))
+    (host-newline))
+  (let* ((nmem *wl-nmem*) (next *wl-mem-next*) (b (sg-load *wm-mem2* +wm-mem2-size+ #x140000 #x150000)))
+    (declare (type u64 next))
+    (sg-say "mem2: instance " b) (sg-say " why " *wl-why*) (sg-say " memory " *wl-arg*)
     (sg-say " store and region as before " (if (and (= *wl-nmem* nmem) (= *wl-mem-next* next)) 1 0))
     (host-newline))
   (let* ((n (sg-load *wm-nocap* +wm-nocap-size+ #x140000 #x150000)) (mem (wasm-mem-addr n 0)))

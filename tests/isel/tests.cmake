@@ -1224,6 +1224,16 @@ xspe_eval_test(isel_jvm ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 xspe_eval_test(isel_wasm_stack ${XSPE_CORE} ${XSPE_WASM} ${XSPE_A64_EL0} ${isel_ppc_cell} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPC} ${XSPE_ISEL_X86} ${isel_x86_tiles}
     ${CMAKE_CURRENT_LIST_DIR}/wasm.lisp)
+# WebAssembly as a guest (its instructions at a known depth) and as a host, each plan sampled and proved (wasmpair.lisp)
+set(wasm_bidir ${XSPE_CORE} ${XSPE_WASM} ${XSPE_A64_EL0} ${isel_ppc_cell} ${XSPE_X86}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPC} ${XSPE_ISEL_X86} ${isel_x86_tiles}
+    ${CMAKE_CURRENT_LIST_DIR}/wasmpair.lisp)
+xspe_eval_test(wasm_bidir_to_x86 ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/wasmx86.lisp)
+xspe_eval_test(wasm_bidir_to_a64 ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/wasma64.lisp)
+xspe_eval_test(wasm_bidir_to_ppc ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/wasmppc.lisp)
+xspe_eval_test(wasm_bidir_from_x86 ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/x86wasm.lisp)
+xspe_eval_test(wasm_bidir_from_a64 ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/a64wasm.lisp)
+xspe_eval_test(wasm_bidir_from_ppc ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/ppcwasm.lisp)
 # Erlang BEAM -> BEAM: otp27 as its own host and as otp24's (src/isel/beam.lisp, pair.lisp)
 xspe_beam_files(isel_beam_l "otp24;otp27")
 xspe_eval_test(isel_beamtiles ${XSPE_CORE} ${isel_beam_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_BEAM}

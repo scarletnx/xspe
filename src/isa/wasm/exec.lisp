@@ -5,7 +5,7 @@
 
 (defmacro define-wasm ()
   `(progn
-     ,@(loop for (name byte sub fields key) in (reverse *productions*)
+     ,@(loop for (name byte sub nil key) in (reverse *productions*)
              for mnemonic = (intern (string-upcase name))
              collect `(definsn wasm ,mnemonic ,(format nil "~40,'0B" (wasm-key byte sub))
                         ,(wasm-body key)))))
@@ -17,6 +17,20 @@
 
 (define-decoder wasm-decode wasm)
 (define-executor wasm-execute wasm :illegal wasm-illegal)
+
+(defun wasm-step (cpu)
+  "fetch, bind and run the instruction at PC: the next one's address is then in PC, or a taken branch's TARGET, which
+   the caller gives (a label is a place in the text that only a scan or a block stack knows: src/sys/wasm/run.lisp).
+   Bytes that are no instruction raise :illegal; an exception leaves PC at its instruction"
+  (declare (type wasm cpu))
+  (setf (wasm-taken cpu) 0)
+  (let ((word (wasm-fetch cpu (wasm-pc cpu))))
+    (declare (type u64 word))
+    (cond ((/= *wasm-bad* 0) (wasm-illegal cpu 0))
+          ((= (wasm-exc cpu) 0) (wasm-execute cpu (wrap 40 word))))
+    (when (= (wasm-exc cpu) 0)
+      (setf (wasm-pc cpu) (if (/= (wasm-taken cpu) 0) (wasm-target cpu) (wasm-npc cpu)))))
+  nil)
 
 ;; Reference execution of a validated expression. Resolve byte boundaries
 ;; and block exits once. Only the normalised executor goes into a kit.
@@ -40,7 +54,7 @@
   (defun wasm-bind (cpu row args)
     (let* ((fields (fourth row)) (key (fifth row)) (a (first args)) (b (second args)))
       (loop for k in fields for v in args do
-        (when (and (member k '(:memidx :tableidx :dataidx :elemidx)) (/= v 0))
+        (when (and (member k '(:dataidx :elemidx)) (/= v 0))
           (setf (wasm-exc cpu) 16))
         (when (eq k :laneidx)
           (let ((n (if (eq (second key) :v128) (floor 128 (parse-integer (symbol-name (third key))))
@@ -129,10 +143,28 @@
         (declare (type u32 b))
         (setq v (logior v (wrap 64 (ash (logand b 127) shift))) n (+ n 1) shift (+ shift 7))
         (when (< b 128)
+          ;; the last byte's bits past BITS are zero, or copies of the sign ([WASM3] 5.2.2)
+          (when (= n most)
+            (let* ((over (- bits (* 7 (- most 1)) signed)) (top (ash b (- over))))
+              (declare (type u32 over top))
+              (unless (or (= top 0) (and (= signed 1) (= top (ash 127 (- over))))) (setq *wasm-bad* 1))))
           (when (and (= signed 1) (< shift 64) (logbitp 6 b))
             (setq v (logior v (wrap 64 (lognot (- (ash 1 shift) 1))))))
           (return v))
         (when (>= n most) (setq *wasm-bad* 1) (return 0))))))
+
+;; An instruction's word: its leading byte and, after a prefix, the u32 that follows (WASM-KEY).
+(defmacro define-fetch-word ()
+  `(defun wasm-fetch-word ()
+     (let ((byte (wasm-fetch-u8)))
+       (declare (type u64 byte))
+       (if (or ,@(loop for p in (sort (copy-list *prefixes*) #'<) collect `(= byte ,p)))
+           (logior byte (ash (wasm-fetch-leb 32 0) 8))
+           byte))))
+
+(define-fetch-word)
+
+(defconstant +wasm-magic+ #x000000016D736100 "a module's first eight bytes: \\0asm, the version 1")
 
 (defun wasm-fetch-fixed (bytes)
   "BYTES bytes at the fetch's position, little-endian"
@@ -188,9 +220,9 @@
       (if (eq (first fields) :memarg)
           ;; flags (the alignment, bit 6: a memory index follows), the memory, the offset
           `((let* ((flags (wrap 32 (wasm-fetch-leb 32 0)))
-                   (memory (if (logbitp 6 flags) (wrap 32 (wasm-fetch-leb 32 0)) 0))
-                   (offset (wasm-fetch-leb 64 0)))
-              (when (> flags 127) (setq *wasm-bad* 1))
+                   (memory ,(if (wasm-has :wasm30) '(if (logbitp 6 flags) (wrap 32 (wasm-fetch-leb 32 0)) 0) 0))
+                   (offset (wasm-fetch-leb ,(if (wasm-has :wasm30) 64 32) 0)))
+              (when (> flags ,(if (wasm-has :wasm30) 127 63)) (setq *wasm-bad* 1))
               (setf (wasm-imm cpu) offset (wasm-index cpu) memory)
               ,@(when (second fields)
                   `((let ((lane (wasm-fetch-u8)))
@@ -198,7 +230,7 @@
                       (setf (wasm-lane cpu) (wrap 8 lane)))))))
           `((let* ,(loop for k in fields for v in vars collect `(,v ,(wasm-fetch-read k)))
               ,@(loop for k in fields for v in vars
-                      when (member k '(:memidx :tableidx :dataidx :elemidx))
+                      when (member k '(:dataidx :elemidx))
                         collect `(unless (= ,v 0) (setf (wasm-exc cpu) 16))
                       when (eq k :laneidx)
                         collect `(progn (when (>= ,v ,lanes) (setq *wasm-bad* 1)) (setf (wasm-lane cpu) (wrap 8 ,v)))
@@ -216,8 +248,8 @@
   (let ((groups nil))
     ;; the words of each distinct reading, in the productions' order
     (dolist (row (reverse *productions*))
-      (destructuring-bind (name byte sub fields key) row
-        (declare (ignore name))
+      (destructuring-bind (name byte sub fields key &rest rest) row
+        (declare (ignore name rest))
         (let* ((forms (wasm-fetch-bind fields key)) (g (assoc forms groups :test #'equal)))
           (if g (push (wasm-key byte sub) (cdr g)) (push (list forms (wasm-key byte sub)) groups)))))
     `(defun wasm-fetch (cpu pc)
@@ -226,10 +258,7 @@
        (declare (type wasm cpu) (type u32 pc))
        (setq *wasm-at* pc *wasm-bad* 0)
        (setf (wasm-imm cpu) 0 (wasm-index cpu) 0 (wasm-lane cpu) 0)
-       (let* ((byte (wasm-fetch-u8))
-              (word (if (or ,@(loop for p in (sort (copy-list *prefixes*) #'<) collect `(= byte ,p)))
-                        (logior byte (ash (wasm-fetch-leb 32 0) 8))
-                        byte)))
+       (let ((word (wasm-fetch-word)))
          (declare (type u64 word))
          (case word
            ,@(loop for (forms . words) in (reverse groups) collect `(,(reverse words) ,@forms nil))

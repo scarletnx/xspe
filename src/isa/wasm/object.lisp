@@ -87,17 +87,31 @@
                            (1 (aref heap (+ from 2 src j)))
                            (t (wasm-segment cpu (b2i (= mode 3)) src j bytes)))))))))))
 
-(defun wasm-table-bulk (cpu dst val n mode)
-  (declare (type wasm cpu) (type u32 dst val n) (type u8 mode))
+;; Before 2.0 an instance has one table, before 3.0 its indexes are of 32 bits (as the memories': memory.lisp).
+(defmacro table-address (k value)
+  "the operand VALUE as an index of table K"
+  `(feature-case (:wasm30 (if (= (aref (wasm-table64 cpu) ,k) 1) (wrap 64 ,value) (wrap 32 ,value))) (t (wrap 32 ,value))))
+
+(defmacro with-table ((k index &optional (other '(raise :instance))) &body body)
+  "BODY with K the table of INDEX, or OTHER when the state does not hold it"
+  (if (wasm-has :wasm20)
+      `(let ((,k ,index)) (if (>= ,k +wasm-tables+) ,other (progn ,@body)))
+      `(let ((,k 0)) ,@body)))
+
+(defmacro table-size (k) `(aref (wasm-size cpu) ,k))
+(defmacro table-element (k i) `(aref (wasm-table cpu) (+ (* +wasm-table-room+ ,k) ,i)))
+
+(defun wasm-table-bulk (cpu dt dst st val n mode)
+  "N elements to DST of table DT: VAL (MODE 0), those at VAL of table ST (1) or of the element segment (2)"
+  (declare (type wasm cpu) (type u32 dt st) (type u64 dst val n) (type u8 mode))
   (with-isa (wasm)
-    (let ((size (wasm-size cpu)) (table (wasm-table cpu)))
-      (if (or (> (+ dst n) size) (and (= mode 1) (> (+ val n) size))
-              (and (= mode 2) (> (+ val n) (wasm-elem-size cpu))))
-          (raise :bound)
-          (dotimes (i n)
-            (let ((j (if (and (= mode 1) (> dst val)) (- n i 1) i)))
-              (setf (aref table (+ dst j))
-                    (case mode (0 val) (1 (aref table (+ val j))) (t (aref (wasm-elems cpu) (+ val j)))))))))))
+    (if (or (> (+ dst n) (table-size dt)) (and (= mode 1) (> (+ val n) (table-size st)))
+            (and (= mode 2) (> (+ val n) (wasm-elem-size cpu))))
+        (raise :bound)
+        (dotimes (i n)
+          (let ((j (if (and (= mode 1) (> dst val)) (- n i 1) i)))
+            (setf (table-element dt (+ dst j))
+                  (case mode (0 (wrap 32 val)) (1 (table-element st (+ val j))) (t (aref (wasm-elems cpu) (+ val j))))))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun wasm-aggregate (key)
@@ -147,16 +161,31 @@
          `(effect (a b c n) :void
             (wasm-array-bulk cpu (wrap 32 a) (wrap 32 b) c (wrap 32 c) (wrap 32 n)
                              ,(ecase op (:array.fill 0) (:array.init_data 2) (:array.init_elem 3)))))
-        (:table.get '(effect (a) (if (< a (wasm-size cpu)) (aref (wasm-table cpu) a) (trap-value :bound))))
-        (:table.set '(effect (a b) :void (if (< a (wasm-size cpu)) (setf (aref (wasm-table cpu) a) (wrap 32 b))
-                                            (raise :bound))))
-        (:table.size '(effect () (wasm-size cpu)))
-        (:table.grow '(effect (a n)
-                       (let ((old (wasm-size cpu)))
-                         (if (> (+ old n) 1024) #xffffffff
-                             (progn (setf (wasm-size cpu) (wrap 32 (+ old n)))
-                                    (wasm-table-bulk cpu old (wrap 32 a) (wrap 32 n) 0) old)))))
-        ((:table.copy :table.fill :table.init)
-         `(effect (a b n) :void (wasm-table-bulk cpu (wrap 32 a) (wrap 32 b) (wrap 32 n)
-                                                 ,(ecase op (:table.fill 0) (:table.copy 1) (:table.init 2)))))
+        (:table.get '(effect (a)
+                       (with-table (k (wrap 32 (reg imm)) (trap-value :instance))
+                         (let ((i (table-address k a)))
+                           (if (< i (table-size k)) (table-element k i) (trap-value :bound))))))
+        (:table.set '(effect (a b) :void
+                       (with-table (k (wrap 32 (reg imm)))
+                         (let ((i (table-address k a)))
+                           (if (< i (table-size k)) (setf (table-element k i) (wrap 32 b)) (raise :bound))))))
+        (:table.size '(effect () (with-table (k (wrap 32 (reg imm)) (trap-value :instance)) (table-size k))))
+        (:table.grow '(effect (a b)
+                       (with-table (k (wrap 32 (reg imm)) (trap-value :instance))
+                         (let ((old (table-size k)) (n (table-address k b)))
+                           (if (> (+ old n) +wasm-table-room+) (table-address k #xffffffffffffffff)
+                               (progn (setf (table-size k) (wrap 32 (+ old n)))
+                                      (wasm-table-bulk cpu k old k (wrap 32 a) n 0) old))))))
+        (:table.fill '(effect (a b n) :void
+                        (with-table (k (wrap 32 (reg imm)))
+                          (wasm-table-bulk cpu k (table-address k a) k (wrap 32 b) (table-address k n) 0))))
+        ;; the count has the smaller of the two index types
+        (:table.copy '(effect (a b n) :void
+                        (with-table (k (wrap 32 (reg imm)))
+                          (with-table (s (reg idx))
+                            (wasm-table-bulk cpu k (table-address k a) s (table-address s b)
+                                             (table-address k (table-address s n)) 1)))))
+        (:table.init '(effect (a b n) :void
+                        (with-table (k (reg idx))
+                          (wasm-table-bulk cpu k (table-address k a) k (wrap 32 b) (wrap 32 n) 2))))
         (:elem.drop '(setf (wasm-elem-size cpu) 0))))))

@@ -13,7 +13,7 @@
 ;;;;            minimum and maximum; a memory's minimum, maximum and limits flags; a global's value type and
 ;;;;            mutability (a maximum WMOD-NO-MAX when there is none)
 ;;;;   func     4 bytes: the defined function's type index
-;;;;   table    12 bytes: the reference type, the minimum, the maximum
+;;;;   table    12 bytes: the reference type (bit 8: 64-bit indexes), the minimum, the maximum
 ;;;;   memory   12 bytes: the minimum and maximum in pages, the limits flags
 ;;;;   global   16 bytes: the value type, the mutability, the offset and length of its initializer
 ;;;;   export   16 bytes: the name's offset and length, the kind, the index
@@ -23,9 +23,9 @@
 ;;;; section inside the module. A wrong magic, a short module, a section out of order, a LEB longer than its type
 ;;;; allows, a function count other than the code's, or bytes left in a section are FMT-E-FORMAT; a version other
 ;;;; than 1, a value type of more than one byte (the GC proposal's), a type other than a function's, the tag
-;;;; section, a 64-bit memory and an initializer beyond the constants, global.get, ref.null and ref.func
-;;;; FMT-E-UNSUPPORTED; tables that do not fit ROOM FMT-E-SPACE. Nothing is validated beyond the format ([WASM3]
-;;;; 3: the validator is #525's): a type index, an import's names and an initializer's types are taken as they
+;;;; section, and an initializer beyond the constants, their sums and products, global.get, ref.null and ref.func
+;;;; are FMT-E-UNSUPPORTED; tables that do not fit ROOM FMT-E-SPACE. Nothing is validated beyond the format ([WASM3]
+;;;; 3 is src/isa/wasm/valid.lisp's): a type index, an import's names and an initializer's types are taken as they
 ;;;; are.
 
 (in-package :lib)
@@ -156,11 +156,22 @@
                                 (case t0
                                   ((#x7F #x7E #x7D #x7C #x7B #x70 #x6F) t0)
                                   (t (return-from parse fmt-e-unsupported)))))
-                 (limits (a) `(let ((flags (rd8)))
-                                (when (> flags 3) (return-from parse fmt-e-unsupported))
-                                (put ,a (rd32))
-                                (put (+ ,a 4) (if (logbitp 0 flags) (rd32) wmod-no-max))
-                                flags))
+                 ;; MOST the highest flags: bit 0 a maximum, 1 shared, 2 64-bit addresses, whose minimum must
+                 ;; be of 32 bits here; a maximum of more is as good as none
+                 (limits (a most) `(let ((flags (rd8)) (wide 0))
+                                     (declare (type u64 wide))
+                                     (when (> flags ,most) (return-from parse fmt-e-unsupported))
+                                     (macrolet ((word () `(progn (setq wide (wmod-leb m end (if (logbitp 2 flags) 64 32) 0))
+                                                                 (when (= *wmod-bad* 1) (bad))
+                                                                 wide)))
+                                       (when (> (word) #xFFFFFFFF) (return-from parse fmt-e-unsupported))
+                                       (put ,a (wrap 32 wide))
+                                       (put (+ ,a 4) (if (logbitp 0 flags) (wrap 32 (min (word) wmod-no-max)) wmod-no-max)))
+                                     flags))
+                 ;; a table's type word: bit 8 one of 64-bit indexes
+                 (wide-table (a flags) `(let ((f ,flags))
+                                          (when (logbitp 1 f) (bad))
+                                          (when (logbitp 2 f) (put ,a (logior #x100 (mem-read 32 ,a))))))
                  ;; a constant expression ([WASM3] 3.4.13): its instructions up to its end, offset and length
                  (const-expr (a) `(let ((at *wmod-p*))
                                     (loop
@@ -173,6 +184,11 @@
                                           (#x44 (dotimes (k 8) (rd8)))
                                           ((#x23 #xD2) (rd32))
                                           (#xD0 (rd8))
+                                          ;; the extended constants: add, sub and mul of i32 and i64
+                                          ((#x6A #x6B #x6C #x7C #x7D #x7E))
+                                          ;; v128.const
+                                          (#xFD (unless (= (rd32) 12) (return-from parse fmt-e-unsupported))
+                                           (dotimes (k 16) (rd8)))
                                           (t (return-from parse fmt-e-unsupported)))
                                         (when (= *wmod-bad* 1) (bad))))
                                     (put ,a at) (put (+ ,a 4) (- *wmod-p* at)))))
@@ -223,8 +239,8 @@
                          (put (+ e wmod-i-d0) 0) (put (+ e wmod-i-d1) 0) (put (+ e wmod-i-d2) 0)
                          (case kind
                            (0 (put (+ e wmod-i-d0) (rd32)) (setq nf (+ nf 1)))
-                           (1 (put (+ e wmod-i-d0) (valtype)) (limits (+ e wmod-i-d1)) (setq nt (+ nt 1)))
-                           (2 (put (+ e wmod-i-d2) (limits (+ e wmod-i-d0))) (setq nm (+ nm 1)))
+                           (1 (put (+ e wmod-i-d0) (valtype)) (wide-table (+ e wmod-i-d0) (limits (+ e wmod-i-d1) 7)) (setq nt (+ nt 1)))
+                           (2 (put (+ e wmod-i-d2) (limits (+ e wmod-i-d0) 7)) (setq nm (+ nm 1)))
                            (3 (put (+ e wmod-i-d0) (valtype))
                             (let ((mut (rd8))) (when (> mut 1) (bad)) (put (+ e wmod-i-d1) mut))
                             (setq ng (+ ng 1)))
@@ -240,12 +256,12 @@
                    (dotimes (k n)
                      (let ((e (+ tt (* wmod-table-size k))))
                        (put e (valtype))
-                       (limits (+ e 4))))))
+                       (wide-table e (limits (+ e 4) 7))))))
               (5 (let* ((n (rd32)) (mt (table (* wmod-mem-size n))))
                    (put (+ ix wmod-ix-nmems) n) (put (+ ix wmod-ix-mems) mt)
                    (dotimes (k n)
                      (let ((e (+ mt (* wmod-mem-size k))))
-                       (put (+ e 8) (limits e))))))
+                       (put (+ e 8) (limits e 7))))))
               (6 (let* ((n (rd32)) (gt (table (* wmod-global-size n))))
                    (put (+ ix wmod-ix-nglobals) n) (put (+ ix wmod-ix-globals) gt)
                    (dotimes (k n)

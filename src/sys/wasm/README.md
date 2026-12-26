@@ -39,10 +39,11 @@ the runner that calls their functions:
 - `link.lisp`: the store ([WASM3] 4.2.3) as arrays, index 0 none: functions, tables, memories and globals, each
   owned by the instance that defined it. An instance keeps one index space a kind as a run of `*WL-SPACE*`, so
   every index of its code resolves as its base plus the index. `WASM-REGISTER` names an instance for the imports;
-  `WASM-INSTANTIATE` reads a module (`src/lib/wasmmod.lisp`), resolves each import by its module and field names
-  among the registered instances' exports, matches its kind and its type, allocates the module's own items and
-  its globals' values, and on any failure takes back everything it allocated, saying why in `*WL-WHY*` and
-  `*WL-ARG*`. Then its active element segments write their tables and its active data segments their memories;
+  `WASM-INSTANTIATE` validates a module (`WASM-VALIDATE`, `src/isa/wasm/valid.lisp`, its tables in the index's
+  room) and refuses one that is not valid, reads it (`src/lib/wasmmod.lisp`), resolves each import by its module
+  and field names among the registered instances' exports, matches its kind and its type, allocates the module's
+  own items and its globals' values, and on any failure takes back everything it allocated, saying why in
+  `*WL-WHY*` and `*WL-ARG*`. Then its active element segments write their tables and its active data segments their memories;
   one past its table's or memory's size fails the instantiation but takes nothing back, as [WASM3] 4.5.4 has it.
 - A memory's bytes are a run of guest memory in the memories' region (`*WL-MEM-REGION*`, `*WL-MEM-REGION-END*`,
   1 GiB from `#x20000000` to `STAGE-BASE` by default), its room reserved whole: its maximum, or `*WL-MEM-CAP*`
@@ -63,14 +64,13 @@ the runner that calls their functions:
   as `wasi_snapshot_preview1` (`WASI-INSTANTIATE`): `fd_write` (fd 1 and 2), `proc_exit`, `args_sizes_get`,
   `args_get` (the arguments `WASI-SET-ARGS` gives) and `clock_time_get` (the monotonic clock).
 
-Not done yet: a validator before instantiation, block types with several values, exceptions, the rest of WASI
-(`random_get`: the platform has no entropy source yet; files beyond fds 0 to 2; an environment), float
-arguments for `--invoke`, and states.
+Not done yet: exceptions, the rest of WASI (`random_get`: the platform has no entropy source yet; files beyond
+fds 0 to 2; an environment), float arguments for `--invoke`, and states.
 
 | Test | |
 |---|---|
 | `wasm_modread` | the module reader on our own modules (`tests/isa/wasm/wmods.lisp`) and on broken copies |
-| `wasm_link` | one module linked to another by name, and each failing import rolled back |
+| `wasm_link` | one module linked to another by name, each failing import rolled back, and modules that the validator refuses |
 | `wasm_segs` | segments writing own and imported tables and memories, a trap after allocation, `WASM-MEM-GROW` |
 | `wasm_memgrow` | W3C `memory_grow.wast` spec assertions: 800+-page grow, zeroed pages, bounds, control/operand positions, grown imports |
 | `wasm_wasi` | calls, blocks, calls between instances, the WASI functions, traps, the fuel |

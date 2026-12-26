@@ -125,6 +125,7 @@
                                  (wt-export "callt" 0 5) (wt-export "edrop" 0 6) (wt-export "rd" 0 9)
                                  (wt-export "env" 0 10) (wt-export "minit1" 0 11))))
      (wm-section 9 (wm-vec (list (list 1 0 2 7 8) (list 3 0 1 7))))
+     (wm-section 12 (wm-leb 2))              ; the data count, which memory.init and data.drop need
      (wm-section 10
       (wm-vec
        (list (wt-func '() '("local.get" 0) '("local.get" 1) '("local.get" 2) '("memory.init" 0 0))

@@ -31,14 +31,22 @@
                                ,(ecase op
                                   (:extmul `(* ,(part 'a j) ,(part 'b j)))
                                   ((:dot :relaxed_dot) (pair 2 t))))))
-            (:vextternop `(effect (a b c) (vlanes-le ,w ,n (i) (+ (lane-le ,w c i) ,(pair 4 t))))))))))
+            ;; the products are paired in lanes of twice the source's width, which wrap, then widened and paired
+            (:vextternop
+             `(effect (a b c)
+                (vlanes-le ,w ,n (i)
+                  (+ (lane-le ,w c i)
+                     ,@(loop for h below 2
+                             collect `(sext ,(* 2 sw)
+                                            (+ ,@(loop for k below 2 for index = `(+ (* i 4) ,(+ (* 2 h) k))
+                                                       collect `(* ,(part 'a index) ,(part 'b index)))))))))))))))
 
   (defun wasm-simd (key)
     (let* ((kind (first key)) (ty (second key)) (w (wasm-width ty)) (n (floor 128 w))
            (op (if (= w 128) (third key) (fifth key))) (mode (sixth key)))
       (case kind
         ((:vnarrow :vcvtop :vextunop :vextbinop :vextternop) (wasm-wide-lane key))
-        (:vsplat `(effect (a) (vlanes-le ,w ,n (i) a)))
+        (:vsplat `(effect (a) (vsplat ,w (wrap ,w a))))
         (:vextract_lane
          `(effect (a) (let ((x (lane-le ,w a (reg lane-id))))
                         ,(if (eq op :s) `(wrap 32 (sext ,w x)) 'x))))
@@ -58,9 +66,12 @@
                                   ((:vbinop :vvbinop :vrelop :vshiftop) '(a b))
                                   ((:vternop :vvternop) '(a b c))))
                 (expr (wasm-scalar ty op mode)))
-           `(effect ,vars
-              (vlanes-le ,w ,n (i)
-                (let ,(loop for var in vars for lane in '(x y z)
-                            collect (list lane (if (and (eq var 'b) (eq kind :vshiftop))
-                                                   '(wrap 32 b) `(lane-le ,w ,var i))))
-                  ,(if (eq kind :vrelop) `(- ,expr) expr))))))))))
+           (if (member kind '(:vvunop :vvbinop :vvternop))
+               ;; the 128 bits as one
+               `(effect ,vars (let ,(mapcar #'list '(x y z) vars) ,expr))
+               `(effect ,vars
+                  (vlanes-le ,w ,n (i)
+                    (let ,(loop for var in vars for lane in '(x y z)
+                                collect (list lane (if (and (eq var 'b) (eq kind :vshiftop))
+                                                       '(wrap 32 b) `(lane-le ,w ,var i))))
+                      ,(if (eq kind :vrelop) `(- ,expr) expr)))))))))))

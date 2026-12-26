@@ -9,6 +9,18 @@
   (defvar *by-code* (make-hash-table :test 'eql))
   (defvar *prefixes* nil)
 
+  (defvar *formats* nil "the generated tables of the types' and modules' format: (name row...)")
+
+  (defun wasm-has (feature)
+    "does the build's edition have FEATURE (:wasm10, :wasm20, :wasm30, :threads)?"
+    (model-has-all (isa-model 'wasm) (list feature)))
+
+  (defun wasm-format (name key)
+    "the byte of KEY in the generated table NAME"
+    (let ((row (or (find name *formats* :key #'car) (error "no WebAssembly table ~S" name))))
+      (loop for (byte word) in (cdr row) when (eq word key) do (return byte)
+            finally (error "no ~S in the WebAssembly table ~S" key name))))
+
   (defun wasm-key (byte sub) (logior byte (ash (or sub 0) 8)))
 
   (defun wasm-leb (n bits signed)
@@ -33,8 +45,9 @@
       (:memarg
        (destructuring-bind (align offset &optional (memory 0)) x
          (unless (<= 0 align 63) (error "bad alignment"))
+         (unless (or (zerop memory) (wasm-has :wasm30)) (error "a memory index before WebAssembly 3.0"))
          (append (wasm-leb (+ align (if (zerop memory) 0 64)) 32 nil)
-                 (unless (zerop memory) (wasm-leb memory 32 nil)) (wasm-leb offset 64 nil))))
+                 (unless (zerop memory) (wasm-leb memory 32 nil)) (wasm-leb offset (if (wasm-has :wasm30) 64 32) nil))))
       ((:blocktype :heaptype :valtype)
        (if (consp x) (append (wasm-fixed (car x) 1) (wasm-leb (second x) 33 t))
            (wasm-leb x 33 t)))
@@ -49,8 +62,8 @@
       (t (wasm-leb x 32 nil))))
 
   (defun wasm-assemble (name &rest args)
-    (destructuring-bind (mnemonic byte sub fields key) (or (gethash name *by-name*) (error "unknown wasm ~S" name))
-      (declare (ignore mnemonic key))
+    (destructuring-bind (mnemonic byte sub fields &rest rest) (or (gethash name *by-name*) (error "unknown wasm ~S" name))
+      (declare (ignore mnemonic rest))
       (unless (= (length args) (length fields)) (error "wasm ~A needs ~S" name fields))
       (coerce (append (list byte) (and sub (wasm-leb sub 32 nil))
                       (loop for k in fields for x in args append (wasm-encode-field k x))) 'vector)))
@@ -79,9 +92,9 @@
                  (:castop (let ((flags (octet))) (when (> flags 3) (error "bad cast flags")) flags))
                  (:laneidx (octet))
                  (:lanes (loop repeat 16 for i = (octet) do (when (> i 31) (error "bad shuffle index")) collect i))
-                 (:memarg (let* ((flags (leb 32)) (mem (if (logbitp 6 flags) (leb 32) 0)))
-                            (when (> flags 127) (error "bad memarg flags"))
-                            (list (wrap 6 flags) (leb 64) mem)))
+                 (:memarg (let* ((flags (leb 32)) (mem (if (and (logbitp 6 flags) (wasm-has :wasm30)) (leb 32) 0)))
+                            (when (> flags (if (wasm-has :wasm30) 127 63)) (error "bad memarg flags"))
+                            (list (wrap 6 flags) (leb (if (wasm-has :wasm30) 64 32)) mem)))
                  (:heaptype (leb 33 t))
                  ((:valtype :blocktype)
                   (let ((b (octet)))
@@ -97,9 +110,20 @@
              (args (mapcar #'field (fourth row))))
         (values (car row) args pos word)))))
 
-(defmacro defwasm (name byte sub fields key)
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (let ((row '(,name ,byte ,sub ,fields ,key)))
-       (when ,sub (pushnew ,byte *prefixes*))
-       (push row *productions*)
-       (setf (gethash ,name *by-name*) row (gethash ,(wasm-key byte sub) *by-code*) row))))
+;; A production (gen/opcodes.lisp, tools/isagen/wasm.lisp): its row is (name byte sub fields key typing const).
+;; The build's edition has those of its features; OLDER are the immediates an earlier edition reads there, CONST
+;; the premises under which the instruction is constant, or :NO.
+(defmacro defwasm (name byte sub fields key edition typing &key (const '(:never)) older)
+  (when (wasm-has edition)
+    (let ((row (list name byte sub
+                     (let ((old (assoc (getf (find-model (isa-model 'wasm)) :edition) older)))
+                       (if old (second old) fields))
+                     key typing (if (and (not (eq (car const) :never)) (wasm-has (car const))) (cdr const) :no))))
+      `(eval-when (:compile-toplevel :load-toplevel :execute)
+         (let ((row ',row))
+           (when ,sub (pushnew ,byte *prefixes*))
+           (push row *productions*)
+           (setf (gethash ,name *by-name*) row (gethash ,(wasm-key byte sub) *by-code*) row))))))
+
+(defmacro defwasm-format (name rows)
+  `(eval-when (:compile-toplevel :load-toplevel :execute) (push '(,name ,@rows) *formats*)))

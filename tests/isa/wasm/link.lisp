@@ -5,7 +5,8 @@
 ;;;; registered under "a"; b, instance 2, takes a's function, memory and global for its imports (their store
 ;;;; addresses a's), and its own function and global after them (its global's value a's 42, by global.get).
 ;;;; Then each failing import: why (2 no module, 3 no export, 4 another kind, 5 another type) and which import,
-;;;; and the store as it was before it (the instances, functions, memories, globals and index spaces).
+;;;; and the store as it was before it (the instances, functions, memories, globals and index spaces). Then each
+;;;; module that only the validator refuses: why 11, its reason (1 malformed, 2 invalid), the store as before.
 
 (in-package :sys.wasm)
 
@@ -22,10 +23,10 @@
 (defmacro ln-load (table size m ix)
   `(progn (put-table ,m ,table 0 ,size) (wasm-instantiate ,m ,size ,ix #x4000)))
 
-(defmacro ln-fail (what table size m ix)
+(defmacro ln-fail (what table size m ix &optional (arg " import "))
   `(let ((before (ln-sizes)) (inst (ln-load ,table ,size ,m ,ix)))
      (host-write-string ,what)
-     (ln-say " instance " inst) (ln-say " why " *wl-why*) (ln-say " import " *wl-arg*)
+     (ln-say " instance " inst) (ln-say " why " *wl-why*) (ln-say ,arg *wl-arg*)
      (ln-say " store as before " (if (= (ln-sizes) before) 1 0))
      (host-newline)))
 
@@ -56,4 +57,10 @@
   (ln-fail "kind:" *wm-kind* +wm-kind-size+ #x140000 #x150000)
   (ln-fail "i64:" *wm-i64* +wm-i64-size+ #x140000 #x150000)
   (ln-fail "big:" *wm-big* +wm-big-size+ #x140000 #x150000)
+  (ln-fail "utf8:" *wm-utf8* +wm-utf8-size+ #x140000 #x150000 " reason ")
+  (ln-fail "leb:" *wm-leb* +wm-leb-size+ #x140000 #x150000 " reason ")
+  (ln-fail "dcnt:" *wm-dcnt* +wm-dcnt-size+ #x140000 #x150000 " reason ")
+  (ln-fail "dup:" *wm-dup* +wm-dup-size+ #x140000 #x150000 " reason ")
+  (ln-fail "gtype:" *wm-gtype* +wm-gtype-size+ #x140000 #x150000 " reason ")
+  (ln-fail "body:" *wm-body* +wm-body-size+ #x140000 #x150000 " reason ")
   0)

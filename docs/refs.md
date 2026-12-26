@@ -743,7 +743,9 @@ they belong to.
   core module, with fixed-width SIMD and bulk memory (src/isa/wasm).
   https://www.w3.org/TR/2026/CRD-wasm-core-2-20261211/
 - **[WASM3]** W3C, *WebAssembly Core Specification 3.0*, SpecTec
-  sections 4.2–4.3, 5.1–5.3 and 6.3, W3C Software and Document Licence.
+  sections 2–6, W3C Software and Document Licence: the grammars and typing
+  rules that tools/isagen/wasm.lisp reads (`specification/wasm-1.0`, `-2.0`
+  and `-3.0` for the editions), and the test suite (`test/core`).
   https://github.com/WebAssembly/spec/tree/c92c47aa986f7e88a1bf355a17aaeeaa401f23ca/specification/wasm-3.0
 - **[WASMTH]** WebAssembly Community Group, *Threads proposal*, binary
   instruction table and atomic operations. The repository licence

@@ -8,6 +8,7 @@
 #  - wasm_kit_trap: --invoke div0, a division by zero: a fault said with the trap's kind;
 #  - wasm_kit_noexport: --invoke of a name the module does not export: a fault that names it;
 #  - wasm_kit_badimp: an import WASI preview 1 here does not give: the instantiation's refusal names it;
+#  - wasm_kit_invalid: a module the validator refuses does not run, said with the offset;
 #  - wasm_kit_add, wasm_kit_add_neg: --invoke add with its two arguments after --, its i32 result signed;
 #  - wasm_kit_add_count: one argument for two parameters, refused with both counts;
 #  - wasm_kit_cat: cat.wasm copies --input's bytes (fd_read) to the console (fd_write).
@@ -36,6 +37,7 @@ if(XSPE_MACHINE STREQUAL "wasm" AND TARGET ${XSPE_PREFIX})
         ${wk_out}/hello.wasm)
     wasm_kit(wasm_kit_badimp fault
         "import 0 \\(wasi_snapshot_preview1 random_get\\) is no export of WASI preview 1 here" ${wk_out}/badimp.wasm)
+    wasm_kit(wasm_kit_invalid fault "does not instantiate: it is invalid, at byte [0-9]+" ${wk_out}/invalid.wasm)
     wasm_kit(wasm_kit_add 0 "result 0 42\n" --invoke add ${wk_out}/hello.wasm -- 2 40)
     wasm_kit(wasm_kit_add_neg 0 "result 0 -2\n" --invoke add ${wk_out}/hello.wasm -- -1 -1)
     wasm_kit(wasm_kit_add_count fault "the export takes 2 arguments, 1 given" --invoke add ${wk_out}/hello.wasm -- 5)

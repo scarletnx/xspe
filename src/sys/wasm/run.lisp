@@ -6,9 +6,9 @@
 ;;;; (WASM-RUN) does it, here with the state of arrays a kit keeps:
 ;;;;
 ;;;;   blocks   a block, loop or if pushes an entry (its kind, where a branch to it goes, the stack height under
-;;;;            it, its results: 0 or 1). Its end and its else are found by reading ahead once it is entered.
-;;;;            A branch taken keeps the label's results and drops the rest; one to the function's own label
-;;;;            returns. A block type that is a type index (several values) is an instance trap (16).
+;;;;            it, its parameters and results). Its end and its else are found by reading ahead once it is
+;;;;            entered. A branch taken keeps the label's results (a loop's: its parameters) and drops the rest;
+;;;;            one to the function's own label returns.
 ;;;;   frames   a call pushes a frame (the function, where to return, its blocks' and its stack's bases, its
 ;;;;            locals' count): its parameters leave the stack for its locals, the caller's locals are saved
 ;;;;            and come back on its return, its results go to its stack base. A tail call (return_call...)
@@ -17,7 +17,7 @@
 ;;;;            is #x40000000 + the store function (the ISA's ref.func tag over the store's address, so a table
 ;;;;            or a global holds functions of any instance). call_indirect compares the types: a mismatch is
 ;;;;            trap +WR-TYPE-MISMATCH+.
-;;;;   instances  the ISA state holds one instance's globals, table 0 and memory 0 (at its base, WASM-MEM-BASE).
+;;;;   instances  the ISA state holds one instance's globals, tables and memories (at their bases, WASM-MEM-BASE).
 ;;;;            A call into another instance writes the state back to the store and loads the other's, and so
 ;;;;            does its return. memory.grow and table.grow go to the store (WASM-MEM-GROW: their room).
 ;;;;   host     a call of a function of *WR-HOST-INST* (wasi.lisp) runs WASI-CALL on the caller's stack and memory.
@@ -33,7 +33,7 @@
 (defconstant +wr-frames+ 256)
 (defconstant +wr-blocks+ 4096)
 (defconstant +wr-saved+ 16384)
-(defconstant +wr-values+ 16 "the arguments and results a call from the host takes")
+(defconstant +wr-values+ 32 "the arguments and results a call from the host takes")
 
 ;;; a call's outcome
 (defconstant +wr-done+ 0)        ; returned: *WR-NRESULTS* results in *WR-RESULTS*
@@ -46,7 +46,7 @@
 (defconstant +wr-type-mismatch+ 32)   ; a trap beyond the ISA's kinds: call_indirect's type
 
 (declaim (type u32 *wr-trap* *wr-exit-code* *wr-arg* *wr-nresults* *wr-depth* *wr-nc* *wr-nsaved* *wr-inst*
-               *wr-mem* *wr-table* *wr-host-inst* *wr-m-end* *wr-m-else* *wr-call-nres*)
+               *wr-host-inst* *wr-m-end* *wr-m-else* *wr-call-nres*)
          (type u64 *wr-fuel* *wr-fuel-left* *wr-ran*))
 (defparameter *wr-fuel* 100000000 "the instructions one WASM-CALL may run")
 (defparameter *wr-fuel-left* 0)
@@ -60,8 +60,6 @@
 (defparameter *wr-nc* 0 "the blocks open, every frame's")
 (defparameter *wr-nsaved* 0 "the saved locals' entries in use")
 (defparameter *wr-inst* 0 "the instance the ISA state holds, 0 none")
-(defparameter *wr-mem* 0 "its memory 0 in the store, 0 none")
-(defparameter *wr-table* 0 "its table 0 in the store, 0 none")
 (defparameter *wr-host-inst* 0 "the instance whose functions are the host's (wasi.lisp), 0 none")
 (defparameter *wr-m-end* 0 "WR-MATCH's answer: the address after the block's end, 0 none found")
 (defparameter *wr-m-else* 0 "and after its else, 0 none")
@@ -77,9 +75,10 @@
   (*wr-f-lsave* 257 u32) (*wr-f-nlocals* 257 u32) (*wr-f-nres* 257 u32)
   ;; a block: 0 block, 1 loop, 2 if; a loop's start, the address after its end, the stack under it, its results
   (*wr-c-kind* 4096 u32) (*wr-c-start* 4096 u32) (*wr-c-end* 4096 u32) (*wr-c-height* 4096 u32)
-  (*wr-c-arity* 4096 u32)
+  ;; and its parameters
+  (*wr-c-arity* 4096 u32) (*wr-c-params* 4096 u32)
   ;; a call's arguments and results (their bits)
-  (*wr-args* 16 u64) (*wr-results* 16 u64))
+  (*wr-args* 32 v128) (*wr-results* 32 v128))
 (declaim (type (simple-array v128 (16384)) *wr-saved*))
 (defvar *wr-saved* (make-array 16384 :element-type 'v128 :initial-element 0) "the callers' locals")
 
@@ -94,11 +93,11 @@
 
 (defun wr-ref-out (type v)
   "a store value of value type TYPE as the ISA state holds it: a function reference tagged"
-  (declare (type u32 type) (type u64 v))
+  (declare (type u32 type) (type v128 v))
   (if (and (= type #x70) (/= v 0)) (logior #x40000000 v) v))
 
 (defun wr-ref-in (type v)
-  (declare (type u32 type) (type u64 v))
+  (declare (type u32 type) (type v128 v))
   (if (= type #x70) (wrap 30 v) v))
 
 (defun wr-leave (cpu)
@@ -111,41 +110,56 @@
         (let ((g (wasm-global-addr inst k)))
           (declare (type u32 g))
           (when (= (aref *wl-g-mut* g) 1)
-            (setf (aref *wl-g-val* g) (wr-ref-in (aref *wl-g-type* g) (wrap 64 (aref (wasm-globals cpu) k)))))))
-      (unless (= *wr-table* 0)
-        (let ((tt *wr-table*))
+            (setf (aref *wl-g-val* g) (wr-ref-in (aref *wl-g-type* g) (aref (wasm-globals cpu) k))))))
+      (dotimes (x (aref *wl-i-nt* inst))
+        (let ((tt (wasm-table-addr inst x)))
           (declare (type u32 tt))
-          (setf (aref *wl-t-size* tt) (wasm-size cpu))
-          (dotimes (k (wasm-size cpu))
+          (setf (aref *wl-t-size* tt) (aref (wasm-size cpu) x))
+          (dotimes (k (aref (wasm-size cpu) x))
             (setf (aref *wl-elems* (+ (aref *wl-t-base* tt) k))
-                  (wrap 32 (wr-ref-in (aref *wl-t-type* tt) (aref (wasm-table cpu) k))))))))
-    (setq *wr-inst* 0 *wr-mem* 0 *wr-table* 0)
+                  (wrap 32 (wr-ref-in (wrap 8 (aref *wl-t-type* tt)) (aref (wasm-table cpu) (+ (* +wasm-table-room+ x) k)))))))))
+    (setq *wr-inst* 0)
     nil))
 
 (defun wr-enter (cpu inst)
-  "instance INST's globals, table 0 and memory 0 into the ISA state -> +WR-MORE+, or an instance trap when they
-   do not fit it (more than 256 globals, a table of more than 1024 elements)"
+  "instance INST's globals, tables and memories into the ISA state -> +WR-MORE+, or an instance trap when they do
+   not fit it (more than 256 globals, +WASM-MEMORIES+ memories or +WASM-TABLES+ tables, a table of more than
+   +WASM-TABLE-ROOM+ elements)"
   (declare (type wasm cpu) (type u32 inst))
-  (let ((tt (if (> (aref *wl-i-nt* inst) 0) (wasm-table-addr inst 0) 0))
-        (mm (if (> (aref *wl-i-nm* inst) 0) (wasm-mem-addr inst 0) 0)))
-    (declare (type u32 tt mm))
-    (if (or (> (aref *wl-i-ng* inst) 256) (and (/= tt 0) (> (aref *wl-t-room* tt) 1024)))
+  (let ((fits (if (or (> (aref *wl-i-ng* inst) 256) (> (aref *wl-i-nm* inst) +wasm-memories+)
+                      (> (aref *wl-i-nt* inst) +wasm-tables+))
+                  0 1)))
+    (declare (type u32 fits))
+    (dotimes (x (aref *wl-i-nt* inst))
+      (when (> (aref *wl-t-size* (wasm-table-addr inst x)) +wasm-table-room+) (setq fits 0)))
+    (if (= fits 0)
         (wr-trap 16)
         (progn
           (dotimes (k (aref *wl-i-ng* inst))
             (let ((g (wasm-global-addr inst k)))
               (declare (type u32 g))
               (setf (aref (wasm-globals cpu) k) (wr-ref-out (aref *wl-g-type* g) (aref *wl-g-val* g)))))
-          (setf (wasm-size cpu) (if (= tt 0) 0 (aref *wl-t-size* tt)))
-          (unless (= tt 0)
-            (dotimes (k (aref *wl-t-size* tt))
-              (setf (aref (wasm-table cpu) k)
-                    (wrap 32 (wr-ref-out (aref *wl-t-type* tt) (aref *wl-elems* (+ (aref *wl-t-base* tt) k)))))))
-          (if (= mm 0)
-              (setf (wasm-mem-base cpu) 0 (wasm-pages cpu) 0 (wasm-limit cpu) 0)
-              (setf (wasm-mem-base cpu) (wrap 32 (aref *wl-m-base* mm)) (wasm-pages cpu) (aref *wl-m-pages* mm)
-                    (wasm-limit cpu) (aref *wl-m-room* mm)))
-          (setq *wr-inst* inst *wr-mem* mm *wr-table* tt)
+          (dotimes (x +wasm-tables+)
+            (if (>= x (aref *wl-i-nt* inst))
+                (setf (aref (wasm-size cpu) x) 0)
+                (let ((tt (wasm-table-addr inst x)))
+                  (declare (type u32 tt))
+                  (setf (aref (wasm-size cpu) x) (aref *wl-t-size* tt)
+                        (aref (wasm-table64 cpu) x) (ldb (byte 1 8) (aref *wl-t-type* tt)))
+                  (dotimes (k (aref *wl-t-size* tt))
+                    (setf (aref (wasm-table cpu) (+ (* +wasm-table-room+ x) k))
+                          (wrap 32 (wr-ref-out (wrap 8 (aref *wl-t-type* tt))
+                                               (aref *wl-elems* (+ (aref *wl-t-base* tt) k)))))))))
+          (dotimes (k +wasm-memories+)
+            (if (>= k (aref *wl-i-nm* inst))
+                (wasm-set-memory cpu k 0 0 0 0)
+                (let ((mm (wasm-mem-addr inst k)))
+                  (declare (type u32 mm))
+                  ;; the limits' flags ([WASM3] 5.3.12, [WASMTH]): bit 1 shared, bit 2 64-bit addresses
+                  (wasm-set-memory cpu k (wrap 32 (aref *wl-m-base* mm)) (aref *wl-m-pages* mm) (aref *wl-m-room* mm)
+                                   (wrap 8 (logior (logand (aref *wl-m-flags* mm) 2)
+                                                   (ldb (byte 1 2) (aref *wl-m-flags* mm))))))))
+          (setq *wr-inst* inst)
           +wr-more+))))
 
 (defun wr-switch (cpu inst)
@@ -183,28 +197,34 @@
 (defun wr-block (cpu word pc fend)
   "block, loop or if at PC: its entry pushed, then the ISA's instruction (if takes its condition)"
   (declare (type wasm cpu) (type u64 word) (type u32 pc fend))
-  (let ((b (mem-read 8 (+ pc 1))))
-    (declare (type u32 b))
+  (let ((b (mem-read 8 (+ pc 1))) (ix (aref *wl-i-ix* *wr-inst*)) (taken (if (= word 4) 1 0)) (np 0) (nr 0))
+    (declare (type u32 b ix taken np nr))
     ;; a value type or none is one byte with bit 6 set; else a type index
-    (if (not (and (< b #x80) (logbitp 6 b)))
-        (wr-trap 16)
-        (progn
-          (wr-match (wasm-npc cpu) fend)
-          (cond ((= *wr-m-end* 0) (wr-trap 1))
-                ((>= *wr-nc* +wr-blocks+) (wr-trap 8))
-                ((and (= word 4) (= (wasm-sp cpu) 0)) (wr-trap 8))
-                (t (let ((c *wr-nc*))
-                     (declare (type u32 c))
-                     (setf (aref *wr-c-kind* c) (case word (3 1) (4 2) (t 0))
-                           (aref *wr-c-start* c) (wasm-npc cpu) (aref *wr-c-end* c) *wr-m-end*
-                           (aref *wr-c-height* c) (- (wasm-sp cpu) (if (= word 4) 1 0))
-                           (aref *wr-c-arity* c) (if (= b #x40) 0 1))
-                     (setq *wr-nc* (+ c 1))
-                     ;; a false condition goes past the else, or to the end (which closes the entry)
-                     (when (= word 4)
-                       (setf (wasm-target cpu) (if (/= *wr-m-else* 0) *wr-m-else* (- *wr-m-end* 1))))
-                     (wasm-execute cpu (wrap 40 word))
-                     (if (= (wasm-exc cpu) 0) (wr-next cpu) (wr-trap (wasm-exc cpu))))))))))
+    (if (and (< b #x80) (logbitp 6 b))
+        (setq nr (if (= b #x40) 0 1))
+        (let ((x (wrap 32 (wasm-imm cpu))))
+          (declare (type u32 x))
+          (if (>= x (mem-read 32 (+ ix wmod-ix-ntypes)))
+              (setq np #xFFFF)
+              (let ((ty (+ (mem-read 32 (+ ix wmod-ix-types)) (* wmod-type-size x))))
+                (declare (type u32 ty))
+                (setq np (mem-read 32 ty) nr (mem-read 32 (+ ty 8)))))))
+    (wr-match (wasm-npc cpu) fend)
+    (cond ((= *wr-m-end* 0) (wr-trap 1))
+          ((>= *wr-nc* +wr-blocks+) (wr-trap 8))
+          ((< (wasm-sp cpu) (+ np taken)) (wr-trap 8))
+          (t (let ((c *wr-nc*))
+               (declare (type u32 c))
+               (setf (aref *wr-c-kind* c) (case word (3 1) (4 2) (t 0))
+                     (aref *wr-c-start* c) (wasm-npc cpu) (aref *wr-c-end* c) *wr-m-end*
+                     (aref *wr-c-height* c) (- (wasm-sp cpu) (+ np taken))
+                     (aref *wr-c-arity* c) nr (aref *wr-c-params* c) np)
+               (setq *wr-nc* (+ c 1))
+               ;; a false condition goes past the else, or to the end (which closes the entry)
+               (when (= word 4)
+                 (setf (wasm-target cpu) (if (/= *wr-m-else* 0) *wr-m-else* (- *wr-m-end* 1))))
+               (wasm-execute cpu (wrap 40 word))
+               (if (= (wasm-exc cpu) 0) (wr-next cpu) (wr-trap (wasm-exc cpu))))))))
 
 (defun wr-table-label (cpu pc)
   "br_table at PC: the label its index (the stack's top) chooses"
@@ -238,7 +258,7 @@
           (cond ((/= (wasm-exc cpu) 0) (wr-trap (wasm-exc cpu)))
                 ((= (wasm-taken cpu) 0) (wr-next cpu))
                 ((= depth open) (wr-return cpu))
-                (t (let* ((arity (if loopp 0 (aref *wr-c-arity* e))) (h (aref *wr-c-height* e))
+                (t (let* ((arity (if loopp (aref *wr-c-params* e) (aref *wr-c-arity* e))) (h (aref *wr-c-height* e))
                           (sp (wasm-sp cpu)) (s (wasm-stack cpu)))
                      (declare (type u32 arity h sp))
                      (if (< sp (+ h arity))
@@ -344,32 +364,38 @@
 (defun wr-memory-grow (cpu)
   "memory.grow through the store (WASM-MEM-GROW: within its room, the new pages zero)"
   (declare (type wasm cpu))
-  (let ((sp (wasm-sp cpu)) (mm *wr-mem*))
-    (declare (type u32 sp mm))
-    (if (= sp 0)
-        (wr-trap 8)
-        (let ((old (if (= mm 0) #xFFFFFFFF (wasm-mem-grow mm (wrap 32 (aref (wasm-stack cpu) (- sp 1)))))))
-          (declare (type u32 old))
-          (unless (= mm 0) (setf (wasm-pages cpu) (aref *wl-m-pages* mm)))
-          (setf (aref (wasm-stack cpu) (- sp 1)) old)
-          (wr-next cpu)))))
+  (let ((sp (wasm-sp cpu)) (k (wrap 32 (wasm-imm cpu))))
+    (declare (type u32 sp k))
+    (cond ((= sp 0) (wr-trap 8))
+          ((>= k (aref *wl-i-nm* *wr-inst*)) (wr-trap 1))
+          (t (let* ((mm (wasm-mem-addr *wr-inst* k)) (wide (logbitp 0 (aref (wasm-mem-type cpu) k)))
+                    (delta (wrap 64 (aref (wasm-stack cpu) (- sp 1))))
+                    (old (if (and wide (> delta #xFFFFFFFF)) #xFFFFFFFF (wasm-mem-grow mm (wrap 32 delta)))))
+               (declare (type u32 mm old) (type u64 delta))
+               (setf (aref (wasm-bytes cpu) k) (* (aref *wl-m-pages* mm) +wl-page+))
+               (setf (aref (wasm-stack cpu) (- sp 1)) (if (and wide (= old #xFFFFFFFF)) #xFFFFFFFFFFFFFFFF old))
+               (wr-next cpu))))))
 
 (defun wr-table-grow (cpu)
-  "table.grow within the table's room (and the ISA state's 1024)"
+  "table.grow within the table's room (and the ISA state's)"
   (declare (type wasm cpu))
-  (let ((sp (wasm-sp cpu)) (tt *wr-table*))
-    (declare (type u32 sp tt))
-    (if (< sp 2)
-        (wr-trap 8)
-        (let* ((n (wrap 32 (aref (wasm-stack cpu) (- sp 1)))) (v (wrap 32 (aref (wasm-stack cpu) (- sp 2))))
-               (old (wasm-size cpu)) (room (if (= tt 0) 0 (min 1024 (aref *wl-t-room* tt)))) (r #xFFFFFFFF))
-          (declare (type u32 n v old room r))
+  (let ((sp (wasm-sp cpu)) (x (wrap 32 (wasm-imm cpu))))
+    (declare (type u32 sp x))
+    (cond
+      ((< sp 2) (wr-trap 8))
+      ((>= x (aref *wl-i-nt* *wr-inst*)) (wr-trap 1))
+      (t
+        (let* ((n (wrap 64 (aref (wasm-stack cpu) (- sp 1)))) (v (wrap 32 (aref (wasm-stack cpu) (- sp 2))))
+               (old (aref (wasm-size cpu) x))
+               (r (if (= (aref (wasm-table64 cpu) x) 1) #xFFFFFFFFFFFFFFFF #xFFFFFFFF))
+               (room (min +wasm-table-room+ (aref *wl-t-room* (wasm-table-addr *wr-inst* x)))))
+          (declare (type u32 v old room) (type u64 n r))
           (when (and (<= old room) (<= n (- room old)))
-            (dotimes (k n) (setf (aref (wasm-table cpu) (+ old k)) v))
-            (setf (wasm-size cpu) (+ old n))
+            (dotimes (k n) (setf (aref (wasm-table cpu) (+ (* +wasm-table-room+ x) old k)) v))
+            (setf (aref (wasm-size cpu) x) (+ old n))
             (setq r old))
           (setf (aref (wasm-stack cpu) (- sp 2)) r (wasm-sp cpu) (- sp 1))
-          (wr-next cpu)))))
+          (wr-next cpu))))))
 
 (defun wr-ref-func (cpu)
   "ref.func: the store function tagged, as a table holds it"
@@ -394,27 +420,29 @@
          (s (+ (if datap (aref *wl-i-dx* inst) (aref *wl-i-ex* inst)) 1 x)))
     (declare (type u32 inst x count s))
     (cond ((>= x count) (wr-trap 1))
-          ;; memory.init's memory, table.init's table: the ISA state holds memory 0 and table 0
-          ((/= (wasm-index cpu) 0) (wr-trap 16))
+          ((and initp (>= (wasm-index cpu) (if datap (aref *wl-i-nm* inst) (aref *wl-i-nt* inst)))) (wr-trap 1))
           ((not initp)
            (if datap (setf (aref *wl-ds-len* s) 0) (setf (aref *wl-es-len* s) 0))
            (wr-next cpu))
           ((< (wasm-sp cpu) 3) (wr-trap 8))
           (t
-           (let* ((sp (wasm-sp cpu)) (st (wasm-stack cpu))
-                  (d (wrap 32 (aref st (- sp 3)))) (from (wrap 32 (aref st (- sp 2)))) (n (wrap 32 (aref st (- sp 1))))
+           (let* ((sp (wasm-sp cpu)) (st (wasm-stack cpu)) (mm (wasm-index cpu))
+                  (d (if (if datap (logbitp 0 (aref (wasm-mem-type cpu) mm)) (= (aref (wasm-table64 cpu) mm) 1))
+                         (wrap 64 (aref st (- sp 3)))
+                         (wrap 32 (aref st (- sp 3)))))
+                  (from (wrap 32 (aref st (- sp 2)))) (n (wrap 32 (aref st (- sp 1))))
                   (len (if datap (aref *wl-ds-len* s) (aref *wl-es-len* s)))
-                  (room (if datap (* (wasm-pages cpu) +wl-page+) (wasm-size cpu))))
-             (declare (type u32 sp d from n len) (type u64 room))
-             (if (or (> (+ from n) len) (> (+ d n) room))
+                  (room (if datap (aref (wasm-bytes cpu) mm) (aref (wasm-size cpu) mm))))
+             (declare (type u32 sp mm from n len) (type u64 d room))
+             (if (or (> (+ from n) len) (> d room) (> n (- room d)))
                  (wr-trap 6)
                  (progn
                    (if datap
-                       (guest-move (+ (wasm-mem-base cpu) d) (+ (aref *wl-ds-addr* s) from) n)
-                       (let ((type (if (= *wr-table* 0) #x70 (aref *wl-t-type* *wr-table*))))
+                       (guest-move (+ (aref (wasm-mem-base cpu) mm) d) (+ (aref *wl-ds-addr* s) from) n)
+                       (let ((type (wrap 8 (aref *wl-t-type* (wasm-table-addr inst mm)))))
                          (declare (type u32 type))
                          (dotimes (k n)
-                           (setf (aref (wasm-table cpu) (+ d k))
+                           (setf (aref (wasm-table cpu) (+ (* +wasm-table-room+ mm) d k))
                                  (wrap 32 (wr-ref-out type (aref *wl-es-refs* (+ (aref *wl-es-base* s) from k))))))))
                    (setf (wasm-sp cpu) (- sp 3))
                    (wr-next cpu))))))))
@@ -471,7 +499,7 @@
     (declare (type wasm cpu))
     (when (= status +wr-done+)
       (setq *wr-nresults* *wr-call-nres*)
-      (dotimes (i *wr-call-nres*) (setf (aref *wr-results* i) (wrap 64 (aref (wasm-stack cpu) i)))))
+      (dotimes (i *wr-call-nres*) (setf (aref *wr-results* i) (aref (wasm-stack cpu) i))))
     (wr-leave cpu)
     status))
 

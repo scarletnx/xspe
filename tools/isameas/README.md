@@ -94,3 +94,29 @@ the executable memory, the timer, the pinning to a core and the isolation of a f
   classes: no A64 model has vector float rows.
 - A64 has not run on a core yet: the test `isameas_a64` checks the kernels' words against llvm-mc, and
   `isameas_a64_run` runs them on an A64 Linux host.
+
+## Engines
+
+A WebAssembly module runs on an engine, so its cost models are of engines: `src/isa/wasm/cost/<engine>.lisp` for V8,
+SpiderMonkey, JavaScriptCore and Wasmtime. `isameas.lisp`'s kernels are native code and do not serve here. The parts:
+
+| File | What it does |
+|---|---|
+| `wasm.lisp` | writes two modules (relaxed SIMD alone in the second) with the description's emitter: a latency chain and twelve chains side by side for each instruction, and the loop that times them; writes the model |
+| `wasm.js` | the two WASI functions the module imports, for the shells of the JavaScript engines |
+| `wasm.py` | runs an engine, divides by the reference, leaves out what is no price |
+| `wasm.cmake` | the steps, one engine after another |
+
+```sh
+ninja -C build isameas_wasm   # writes src/isa/wasm/cost/*.lisp for the engines found: about 45 seconds
+```
+
+A row is an instruction, not a class: engines differ by instruction (V8's `i32.ctz` on Apple's cores goes through
+another register file). The generated typing chooses the instructions: those with number operands and one number
+result that a chain can feed back. A figure is in cycles, over a chain of `i32.add` and `i32.xor` timed beside each
+kernel, since the core's clock moves during a run.
+
+Limits: an instruction whose result has another type than its operands (a conversion, `i64.eq`), a store, a branch
+and an atomic are not measured, and take the price of their kind in `generic-cpu`. An engine may make a chain shorter
+by algebra: a latency below 0.7 cycles leaves the instruction out, but one that is only halved (`v128.xor` in V8 and
+JavaScriptCore) stays, too cheap. JavaScriptCore refuses relaxed SIMD.

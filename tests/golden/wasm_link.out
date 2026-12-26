@@ -7,4 +7,10 @@ zz: instance 0 why 2 import 0 store as before 1
 kind: instance 0 why 4 import 0 store as before 1
 i64: instance 0 why 5 import 0 store as before 1
 big: instance 0 why 5 import 0 store as before 1
+utf8: instance 0 why 11 reason 1 store as before 1
+leb: instance 0 why 11 reason 1 store as before 1
+dcnt: instance 0 why 11 reason 1 store as before 1
+dup: instance 0 why 11 reason 2 store as before 1
+gtype: instance 0 why 11 reason 2 store as before 1
+body: instance 0 why 11 reason 2 store as before 1
 [exit 0]

@@ -3,9 +3,16 @@
 
 (in-package :isa.wasm)
 
+(defvar *shared* 0 "the type of the expressions' memory: 2 a shared one")
+
+(defun one-memory (base pages limit)
+  (let ((cpu (make-wasm)))
+    (wasm-set-memory cpu 0 base pages limit *shared*)
+    cpu))
+
 (defun check-expression (expected trap &rest forms)
   (let* ((bytes (coerce (loop for form in forms append (coerce (apply #'wasm-assemble form) 'list)) 'vector))
-         (cpu (wasm-run (make-wasm) bytes)))
+         (cpu (wasm-run (one-memory 0 1 1) bytes)))
     (unless (and (= trap (wasm-exc cpu))
                  (or (null expected)
                      (and (= 1 (wasm-sp cpu)) (= expected (aref (wasm-stack cpu) 0)))))
@@ -41,14 +48,20 @@
                   '("i8x16.add_sat_u") '("i8x16.extract_lane_u" 12))
 (check-expression 42 0 '("v128.const" 42) '("v128.const" 0) '("i8x16.relaxed_swizzle")
                   '("i8x16.extract_lane_u" 15))
+;; a wait traps on a memory that is not shared [WASMTH]
+(check-expression nil 18 '("i32.const" 4) '("i32.const" 8) '("i64.const" 0) '("memory.atomic.wait32" (2 0)))
+(setq *shared* 2)
 (check-expression 2 0 '("i32.const" 4) '("i32.const" 8) '("i64.const" 0) '("memory.atomic.wait32" (2 0)))
 (check-expression 1 0 '("i32.const" 4) '("i32.const" 9) '("i64.const" -1) '("memory.atomic.wait32" (2 0)))
 (check-expression nil 15 '("i32.const" 4) '("i32.const" 8) '("i64.const" -1) '("memory.atomic.wait32" (2 0)))
-(check-expression nil 16 '("memory.size" 1))
+(setq *shared* 0)
+(check-expression nil 16 '("memory.size" 8))
+(check-expression 0 0 '("memory.size" 7))
+(check-expression nil 6 '("i32.const" 0) '("i32.load" (2 0 1)))
 (check-expression nil 13 '("return_call" 3))
 
 ;; Bulk-zeroed memory.grow at spec sizes (800+ pages, #2223) and u32 wraparound guard.
-(let* ((cpu (make-wasm :mem-base #x20000000 :pages 1 :limit 1024))
+(let* ((cpu (one-memory #x20000000 1 1024))
        (dirty (+ #x20000000 (* 800 65536) 13))
        (bytes (coerce (loop for form in '(("i32.const" 800) ("memory.grow" 0) ("drop")
                                           ("i32.const" -1) ("memory.grow" 0) ("drop")
@@ -57,7 +70,7 @@
                       'vector)))
   (mem-write 8 dirty #xA5)
   (wasm-run cpu bytes)
-  (unless (and (= (wasm-exc cpu) 0) (= (wasm-pages cpu) 801)
+  (unless (and (= (wasm-exc cpu) 0) (= (aref (wasm-bytes cpu) 0) (* 801 65536))
                (= (wasm-sp cpu) 1) (= (aref (wasm-stack cpu) 0) 0))
     (error "bad large memory.grow: exc ~D pages ~D sp ~D val ~D"
-           (wasm-exc cpu) (wasm-pages cpu) (wasm-sp cpu) (aref (wasm-stack cpu) 0))))
+           (wasm-exc cpu) (aref (wasm-bytes cpu) 0) (wasm-sp cpu) (aref (wasm-stack cpu) 0))))

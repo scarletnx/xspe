@@ -15,14 +15,20 @@
   (globals (make-array 256 :element-type 'v128 :initial-element 0) :type (simple-array v128 (256)))
   ;; Immediate fields: constant, index or offset, second index or memory, lane.
   (imm 0 :type v128) (index 0 :type u32) (lane 0 :type u8)
-  ;; the linear memory: its first byte in guest memory (64 KiB aligned), its pages and the most it may grow to
-  (mem-base 0 :type u32) (pages 1 :type u32) (limit 1 :type u32)
+  ;; the linear memories: each one's first byte in guest memory (64 KiB aligned), its bytes and the most pages
+  ;; it may grow to; its type, bit 0: 64-bit addresses, bit 1: shared (WASM-SET-MEMORY)
+  (mem-base (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (bytes (make-array 8 :element-type 'u64 :initial-element 0) :type (simple-array u64 (8)))
+  (limit (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (mem-type (make-array 8 :element-type 'u8 :initial-element 0) :type (simple-array u8 (8)))
   (epoch 0 :type u32)
   (data-base 0 :type u32) (data-size 0 :type u32)
   (elems (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
   (elem-size 0 :type u32)
-  (table (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
-  (size 0 :type u32)
+  ;; the tables: 1024 elements for each, how many each has, and 1 for one of 64-bit indexes
+  (table (make-array 8192 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8192)))
+  (size (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (table64 (make-array 8 :element-type 'u8 :initial-element 0) :type (simple-array u8 (8)))
   ;; A non-null heap reference is the index of its two-word header.
   (heap (make-array 8192 :element-type 'v128 :initial-element 0) :type (simple-array v128 (8192)))
   (free 1 :type u32)
@@ -43,7 +49,18 @@
 (defexceptions wasm :place (wasm-exc cpu)
   :kinds ((:illegal 1) (:unreachable 2) (:divide-error 3) (:overflow 4) (:invalid-conversion 5)
           (:bound 6) (:alignment 7) (:stack 8) (:null 9) (:cast 10) (:heap 11)
-          (:call 12) (:tail-call 13) (:throw 14) (:wait 15) (:instance 16) (:return 17)))
+          (:call 12) (:tail-call 13) (:throw 14) (:wait 15) (:instance 16) (:return 17) (:unshared 18)))
+
+(defconstant +wasm-memories+ 8 "the memories an instance's state holds")
+(defconstant +wasm-tables+ 8 "its tables")
+(defconstant +wasm-table-room+ 1024 "the elements each may have")
+
+(defun wasm-set-memory (cpu m base pages limit type)
+  "memory M of the instance: PAGES pages at guest BASE, growing to at most LIMIT, of TYPE (the state's MEM-TYPE)"
+  (declare (type wasm cpu) (type u32 m base pages limit) (type u8 type))
+  (setf (aref (wasm-mem-base cpu) m) base (aref (wasm-bytes cpu) m) (ash (wrap 64 pages) 16) (aref (wasm-limit cpu) m) limit
+        (aref (wasm-mem-type cpu) m) type)
+  nil)
 
 ;; A fixed stack effect reads the deepest argument first. All guards run
 ;; before the stack is changed. A raising helper leaves the operands intact.
@@ -58,7 +75,7 @@
                 `(let ((result (progn ,@value)))
                    (when (= (wasm-exc cpu) 0)
                      (set-reg slot base (wrap 128 result))
-                     (set-reg sp (wrap 32 (1+ base)))))
+                     (set-reg sp (wrap 32 (+ base 1)))))
                 `(progn ,@value (when (= (wasm-exc cpu) 0) (set-reg sp base))))))))
 
 (defmacro trap-value (kind)

@@ -1,0 +1,178 @@
+add.r/m32.imm32: (%1 i64.add (reg 0) (wrap 64 imm-1)) (%2 i32.wrap_i64 %1)
+add.r/m64.imm32: (%1 i64.add (reg 0) (wrap 64 (sext 32 imm-1)))
+add.r/m32.imm8: (%1 i32.add (reg 0) (wrap 64 (sext 8 imm-1)))
+add.r/m64.imm8: (%1 i64.add (reg 0) (wrap 64 (sext 8 imm-1)))
+add.r/m32.r32: (%1 i32.add (reg 0) (reg 1))
+add.r/m64.r64: (%1 i64.add (reg 0) (reg 1))
+add.r32.r/m32: (%1 i32.add (reg 0) (reg 1))
+add.r64.r/m64: (%1 i64.add (reg 0) (reg 1))
+and.r/m32.imm32: (%1 i32.and (reg 0) (wrap 64 imm-1))
+and.r/m64.imm32: (%1 i64.and (reg 0) (wrap 64 (sext 32 imm-1)))
+and.r/m32.imm8: (%1 i32.and (reg 0) (wrap 64 (sext 8 imm-1)))
+and.r/m64.imm8: (%1 i64.and (reg 0) (wrap 64 (sext 8 imm-1)))
+and.r/m32.r32: (%1 i32.and (reg 0) (reg 1))
+and.r/m64.r64: (%1 i64.and (reg 0) (reg 1))
+and.r32.r/m32: (%1 i32.and (reg 0) (reg 1))
+and.r64.r/m64: (%1 i64.and (reg 0) (reg 1))
+dec.r/m32: (%1 i32.sub (reg 0) 1)
+dec.r/m64: (%1 i64.sub (reg 0) 1)
+imul.r32.r/m32: (%1 i32.mul (reg 0) (reg 1))
+imul.r64.r/m64: (%1 i64.mul (reg 0) (reg 1))
+imul.r32.r/m32.imm8: (%1 i32.mul (reg 0) (wrap 64 (sext 8 imm-1)))
+imul.r64.r/m64.imm8: (%1 i64.mul (reg 0) (wrap 64 (sext 8 imm-1)))
+imul.r64.r/m64.imm32: (%1 i64.mul (reg 0) (wrap 64 (sext 32 imm-1)))
+inc.r/m32: (%1 i32.add (reg 0) 1)
+inc.r/m64: (%1 i64.add (reg 0) 1)
+lzcnt.r32.r/m32: (%1 i32.clz (reg 0))
+lzcnt.r64.r/m64: (%1 i64.clz (reg 0))
+mov.r/m32.r32: (%1 i32.wrap_i64 (reg 0))
+mov.r/m64.r64:
+mov.r32.r/m32: (%1 i32.wrap_i64 (reg 0))
+mov.r64.r/m64:
+mov.r32.imm32:
+mov.r/m32.imm32:
+mov.r/m64.imm32:
+movsx.r32.r/m8: (%1 i32.extend8_s (reg 0))
+movsx.r64.r/m8: (%1 i64.extend8_s (reg 0))
+movsx.r32.r/m16: (%1 i32.extend16_s (reg 0))
+movsx.r64.r/m16: (%1 i64.extend16_s (reg 0))
+movsxd.r32.r/m32: (%1 i32.wrap_i64 (reg 0))
+movsxd.r64.r/m32: (%1 i64.extend_i32_s (reg 0))
+movzx.r32.r/m8: (%1 i32.and (reg 0) 255)
+movzx.r64.r/m8: (%1 i32.and (reg 0) 255)
+movzx.r32.r/m16: (%1 i32.and (reg 0) 65535)
+movzx.r64.r/m16: (%1 i32.and (reg 0) 65535)
+not.r/m32: (%1 i32.xor (reg 0) 4294967295)
+not.r/m64: (%1 i64.xor (reg 0) 18446744073709551615)
+or.r/m64.imm32: (%1 i64.or (reg 0) (wrap 64 (sext 32 imm-1)))
+or.r/m64.imm8: (%1 i64.or (reg 0) (wrap 64 (sext 8 imm-1)))
+or.r/m32.r32: (%1 i32.or (reg 0) (reg 1))
+or.r/m64.r64: (%1 i64.or (reg 0) (reg 1))
+or.r32.r/m32: (%1 i32.or (reg 0) (reg 1))
+or.r64.r/m64: (%1 i64.or (reg 0) (reg 1))
+popcnt.r32.r/m32: (%1 i32.popcnt (reg 0))
+popcnt.r64.r/m64: (%1 i64.popcnt (reg 0))
+rol.r/m32.cl: (%1 i32.rotl (reg 0) (reg 1))
+rol.r/m64.cl: (%1 i64.rotl (reg 0) (reg 1))
+rol.r/m64.imm8: (%1 i64.rotl (reg 0) (wrap 64 (sext 8 imm-1)))
+ror.r/m32.cl: (%1 i32.rotr (reg 0) (reg 1))
+ror.r/m64.cl: (%1 i64.rotr (reg 0) (reg 1))
+ror.r/m64.imm8: (%1 i64.rotr (reg 0) (wrap 64 (sext 8 imm-1)))
+sal.r/m32.cl: (%1 i32.and (reg 1) 31) (%2 i64.shl (reg 0) %1) (%3 i32.wrap_i64 %2)
+sal.r/m64.cl: (%1 i64.shl (reg 0) (reg 1))
+sal.r/m32.imm8: (%1 i64.shl (reg 0) (logand (sext 8 imm-1) 31)) (%2 i32.wrap_i64 %1)
+sal.r/m64.imm8: (%1 i64.shl (reg 0) (wrap 64 (sext 8 imm-1)))
+sar.r/m32.cl: (%1 i32.shr_s (reg 0) (reg 1))
+sar.r/m64.cl: (%1 i64.shr_s (reg 0) (reg 1))
+sar.r/m32.imm8: (%1 i32.shr_s (reg 0) (wrap 64 (sext 8 imm-1)))
+sar.r/m64.imm8: (%1 i64.shr_s (reg 0) (wrap 64 (sext 8 imm-1)))
+shl.r/m32.cl: (%1 i32.and (reg 1) 31) (%2 i64.shl (reg 0) %1) (%3 i32.wrap_i64 %2)
+shl.r/m64.cl: (%1 i64.shl (reg 0) (reg 1))
+shl.r/m32.imm8: (%1 i64.shl (reg 0) (logand (sext 8 imm-1) 31)) (%2 i32.wrap_i64 %1)
+shl.r/m64.imm8: (%1 i64.shl (reg 0) (wrap 64 (sext 8 imm-1)))
+shr.r/m32.cl: (%1 i32.shr_u (reg 0) (reg 1))
+shr.r/m64.cl: (%1 i64.shr_u (reg 0) (reg 1))
+shr.r/m32.imm8: (%1 i32.shr_u (reg 0) (wrap 64 (sext 8 imm-1)))
+shr.r/m64.imm8: (%1 i64.shr_u (reg 0) (wrap 64 (sext 8 imm-1)))
+sub.r/m32.imm32: (%1 i64.sub (reg 0) (wrap 64 imm-1)) (%2 i32.wrap_i64 %1)
+sub.r/m64.imm32: (%1 i64.sub (reg 0) (wrap 64 (sext 32 imm-1)))
+sub.r/m32.imm8: (%1 i32.sub (reg 0) (wrap 64 (sext 8 imm-1)))
+sub.r/m64.imm8: (%1 i64.sub (reg 0) (wrap 64 (sext 8 imm-1)))
+sub.r/m32.r32: (%1 i32.sub (reg 0) (reg 1))
+sub.r/m64.r64: (%1 i64.sub (reg 0) (reg 1))
+sub.r32.r/m32: (%1 i32.sub (reg 0) (reg 1))
+sub.r64.r/m64: (%1 i64.sub (reg 0) (reg 1))
+tzcnt.r32.r/m32: (%1 i32.ctz (reg 0))
+tzcnt.r64.r/m64: (%1 i64.ctz (reg 0))
+xor.r/m64.imm32: (%1 i64.xor (reg 0) (wrap 64 (sext 32 imm-1)))
+xor.r/m64.imm8: (%1 i64.xor (reg 0) (wrap 64 (sext 8 imm-1)))
+xor.r/m32.r32: (%1 i32.xor (reg 0) (reg 1))
+xor.r/m64.r64: (%1 i64.xor (reg 0) (reg 1))
+xor.r32.r/m32: (%1 i32.xor (reg 0) (reg 1))
+xor.r64.r/m64: (%1 i64.xor (reg 0) (reg 1))
+andn.r32a.r32b.r/m32: (%1 i64.xor (reg 0) 18446744073709551615) (%2 i32.and %1 (reg 1))
+andn.r64a.r64b.r/m64: (%1 i64.xor (reg 0) 18446744073709551615) (%2 i64.and %1 (reg 1))
+blsr.r32.r/m32: (%1 i32.wrap_i64 (reg 0)) (%2 i64.sub %1 1) (%3 i32.and %2 (reg 0)) (%4 i32.wrap_i64 %3)
+blsr.r64.r/m64: (%1 i64.sub (reg 0) 1) (%2 i64.and %1 (reg 0))
+sarx.r32a.r/m32.r32b: (%1 i32.shr_s (reg 0) (reg 1))
+shlx.r32a.r/m32.r32b: (%1 i32.and (reg 1) 31) (%2 i64.shl (reg 0) %1) (%3 i32.wrap_i64 %2)
+shrx.r32a.r/m32.r32b: (%1 i32.shr_u (reg 0) (reg 1))
+sarx.r64a.r/m64.r64b: (%1 i64.shr_s (reg 0) (reg 1))
+shlx.r64a.r/m64.r64b: (%1 i64.shl (reg 0) (reg 1))
+shrx.r64a.r/m64.r64b: (%1 i64.shr_u (reg 0) (reg 1))
+movapd.xmm.xmm/m128:
+movapd.xmm/m128.xmm:
+movaps.xmm.xmm/m128:
+movaps.xmm/m128.xmm:
+movdqa.xmm.xmm/m128:
+movdqa.xmm/m128.xmm:
+movdqu.xmm.xmm/m128:
+movdqu.xmm/m128.xmm:
+movupd.xmm.xmm/m128:
+movupd.xmm/m128.xmm:
+movups.xmm.xmm/m128:
+movups.xmm/m128.xmm:
+pand.xmm.xmm/m128: (%1 v128.and (reg 0) (reg 1))
+pandn.xmm.xmm/m128: (%1 v128.andnot (reg 1) (reg 0))
+por.xmm.xmm/m128: (%1 v128.or (reg 0) (reg 1))
+pxor.xmm.xmm/m128: (%1 v128.xor (reg 0) (reg 1))
+vmovapd.xmm.xmm/m128:
+vmovapd.xmm/m128.xmm:
+vmovaps.xmm.xmm/m128:
+vmovaps.xmm/m128.xmm:
+vmovdqa.xmm.xmm/m128:
+vmovdqa.xmm/m128.xmm:
+vmovdqu.xmm.xmm/m128:
+vmovdqu.xmm/m128.xmm:
+vmovupd.xmm.xmm/m128:
+vmovupd.xmm/m128.xmm:
+vmovups.xmm.xmm/m128:
+vmovups.xmm/m128.xmm:
+vpand.xmm.xmm.xmm/m128: (%1 v128.and (reg 0) (reg 1))
+vpandn.xmm.xmm.xmm/m128: (%1 v128.andnot (reg 1) (reg 0))
+vpor.xmm.xmm.xmm/m128: (%1 v128.or (reg 0) (reg 1))
+vpxor.xmm.xmm.xmm/m128: (%1 v128.xor (reg 0) (reg 1))
+vmovapd.xmm.xmm/m128~2:
+vmovapd.xmm/m128.xmm~2:
+vmovaps.xmm.xmm/m128~2:
+vmovaps.xmm/m128.xmm~2:
+vmovdqa32.xmm.xmm/m128:
+vmovdqa32.xmm/m128.xmm:
+vmovdqa64.xmm.xmm/m128:
+vmovdqa64.xmm/m128.xmm:
+vmovdqu8.xmm.xmm/m128:
+vmovdqu8.xmm/m128.xmm:
+vmovdqu16.xmm.xmm/m128:
+vmovdqu16.xmm/m128.xmm:
+vmovdqu32.xmm.xmm/m128:
+vmovdqu32.xmm/m128.xmm:
+vmovdqu64.xmm.xmm/m128:
+vmovdqu64.xmm/m128.xmm:
+vmovupd.xmm.xmm/m128~2:
+vmovupd.xmm/m128.xmm~2:
+vmovups.xmm.xmm/m128~2:
+vmovups.xmm/m128.xmm~2:
+vblendmpd.xmm.xmm.xmm/m128:
+vblendmps.xmm.xmm.xmm/m128:
+vcompresspd.xmm/m128.xmm:
+vcompressps.xmm/m128.xmm:
+vexpandpd.xmm.xmm/m128:
+vexpandps.xmm.xmm/m128:
+vpblendmb.xmm.xmm.xmm/m128:
+vpblendmw.xmm.xmm.xmm/m128:
+vpblendmd.xmm.xmm.xmm/m128:
+vpblendmq.xmm.xmm.xmm/m128:
+vpcompressb.xmm.xmm:
+vpcompressw.xmm.xmm:
+vpcompressd.xmm/m128.xmm:
+vpcompressq.xmm/m128.xmm:
+vpexpandb.xmm.xmm:
+vpexpandw.xmm.xmm:
+vpexpandd.xmm.xmm/m128:
+vpexpandq.xmm.xmm/m128:
+
+172 forms of 965 sampled and proved
+refused, imul.r32.r/m32.imm32: holds on the samples, not proved
+no covering: 783 bsf.r32.r/m32 bsf.r64.r/m64 bsr.r32.r/m32 bsr.r64.r/m64 bswap.r32 bswap.r64 btc.r/m32.r32 btc.r/m64.r64 btc.r/m32.imm8 btc.r/m64.imm8 btr.r/m32.r32 btr.r/m64.r64 btr.r/m32.imm8 btr.r/m64.imm8 bts.r/m32.r32 bts.r/m64.r64 bts.r/m32.imm8 bts.r/m64.imm8 crc32.r32.r/m8 crc32.r32.r/m16 crc32.r32.r/m32 crc32.r64.r/m8 crc32.r64.r/m64 neg.r/m32 neg.r/m64 or.r/m32.imm32 or.r/m32.imm8 pop.r/m64 pop.r64 rol.r/m32.imm8 ror.r/m32.imm8 rdfsbase.r32 rdfsbase.r64 rdgsbase.r32 rdgsbase.r64 rdpid.r64 rdrand.r32 rdrand.r64 rdseed.r32 rdseed.r64 xor.r/m32.imm32 xor.r/m32.imm8 bextr.r32a.r/m32.r32b bextr.r64a.r/m64.r64b blsi.r32.r/m32 blsi.r64.r/m64 blsmsk.r32.r/m32 blsmsk.r64.r/m64 bzhi.r32a.r/m32.r32b bzhi.r64a.r/m64.r64b rorx.r32.r/m32.imm8 rorx.r64.r/m64.imm8 aesdec.xmm.xmm/m128 aesdeclast.xmm.xmm/m128 aesenc.xmm.xmm/m128 aesenclast.xmm.xmm/m128 aesimc.xmm.xmm/m128 aeskeygenassist.xmm.xmm/m128.imm8 andnpd.xmm.xmm/m128 andnps.xmm.xmm/m128 andpd.xmm.xmm/m128 andps.xmm.xmm/m128 blendpd.xmm.xmm/m128.imm8 blendps.xmm.xmm/m128.imm8 extractps.reg/m32.xmm.imm8 gf2p8affineinvqb.xmm.xmm/m128.imm8 gf2p8affineqb.xmm.xmm/m128.imm8 gf2p8mulb.xmm.xmm/m128 insertps.xmm.xmm/m32.imm8 movddup.xmm.xmm/m64 movd.xmm.r/m32 movq.xmm.r/m64 movd.r/m32.xmm movq.r/m64.xmm movhlps.xmm.xmm movlhps.xmm.xmm movmskpd.reg.xmm movmskps.reg.xmm movq.xmm.xmm/m64 movq.xmm/m64.xmm movsd.xmm.xmm movsd.xmm/m64.xmm movshdup.xmm.xmm/m128 movsldup.xmm.xmm/m128 movss.xmm.xmm movss.xmm/m32.xmm mpsadbw.xmm.xmm/m128.imm8 orpd.xmm.xmm/m128 orps.xmm.xmm/m128 pabsb.xmm.xmm/m128 pabsw.xmm.xmm/m128 pabsd.xmm.xmm/m128 packsswb.xmm.xmm/m128 packssdw.xmm.xmm/m128 packusdw.xmm.xmm/m128 packuswb.xmm.xmm/m128 paddb.xmm.xmm/m128 paddw.xmm.xmm/m128 paddd.xmm.xmm/m128 paddq.xmm.xmm/m128 paddsb.xmm.xmm/m128 paddsw.xmm.xmm/m128 paddusb.xmm.xmm/m128 paddusw.xmm.xmm/m128 palignr.xmm.xmm/m128.imm8 pavgb.xmm.xmm/m128 pavgw.xmm.xmm/m128 pblendw.xmm.xmm/m128.imm8 pclmulqdq.xmm.xmm/m128.imm8 pcmpeqb.xmm.xmm/m128 pcmpeqw.xmm.xmm/m128 pcmpeqd.xmm.xmm/m128 pcmpeqq.xmm.xmm/m128 pcmpgtb.xmm.xmm/m128 pcmpgtw.xmm.xmm/m128 pcmpgtd.xmm.xmm/m128 pcmpgtq.xmm.xmm/m128 pextrb.reg/m8.xmm.imm8 pextrd.r/m32.xmm.imm8 pextrq.r/m64.xmm.imm8 pextrw.reg.xmm.imm8 pextrw.reg/m16.xmm.imm8 phaddsw.xmm.xmm/m128 phaddw.xmm.xmm/m128 phaddd.xmm.xmm/m128 phminposuw.xmm.xmm/m128 phsubsw.xmm.xmm/m128 phsubw.xmm.xmm/m128 phsubd.xmm.xmm/m128 pinsrb.xmm.r32/m8.imm8 pinsrd.xmm.r/m32.imm8 pinsrq.xmm.r/m64.imm8 pinsrw.xmm.r32/m16.imm8 pmaddubsw.xmm.xmm/m128 pmaddwd.xmm.xmm/m128 pmaxsb.xmm.xmm/m128 pmaxsw.xmm.xmm/m128 pmaxsd.xmm.xmm/m128 pmaxub.xmm.xmm/m128 pmaxuw.xmm.xmm/m128 pmaxud.xmm.xmm/m128 pminsb.xmm.xmm/m128 pminsw.xmm.xmm/m128 pminsd.xmm.xmm/m128 pminub.xmm.xmm/m128 pminuw.xmm.xmm/m128 pminud.xmm.xmm/m128 pmovmskb.reg.xmm pmovsxbw.xmm.xmm/m64 pmovsxbd.xmm.xmm/m32 pmovsxbq.xmm.xmm/m16 pmovsxwd.xmm.xmm/m64 pmovsxwq.xmm.xmm/m32 pmovsxdq.xmm.xmm/m64 pmovzxbw.xmm.xmm/m64 pmovzxbd.xmm.xmm/m32 pmovzxbq.xmm.xmm/m16 pmovzxwd.xmm.xmm/m64 pmovzxwq.xmm.xmm/m32 pmovzxdq.xmm.xmm/m64 pmuldq.xmm.xmm/m128 pmulhrsw.xmm.xmm/m128 pmulhuw.xmm.xmm/m128 pmulhw.xmm.xmm/m128 pmulld.xmm.xmm/m128 pmullw.xmm.xmm/m128 pmuludq.xmm.xmm/m128 psadbw.xmm.xmm/m128 pshufb.xmm.xmm/m128 pshufd.xmm.xmm/m128.imm8 pshufhw.xmm.xmm/m128.imm8 pshuflw.xmm.xmm/m128.imm8 psignb.xmm.xmm/m128 psignw.xmm.xmm/m128 psignd.xmm.xmm/m128 pslldq.xmm.imm8 psllw.xmm.xmm/m128 psllw.xmm.imm8 pslld.xmm.xmm/m128 pslld.xmm.imm8 psllq.xmm.xmm/m128 psllq.xmm.imm8 psraw.xmm.xmm/m128 psraw.xmm.imm8 psrad.xmm.xmm/m128 psrad.xmm.imm8 psrldq.xmm.imm8 psrlw.xmm.xmm/m128 psrlw.xmm.imm8 psrld.xmm.xmm/m128 psrld.xmm.imm8 psrlq.xmm.xmm/m128 psrlq.xmm.imm8 psubb.xmm.xmm/m128 psubw.xmm.xmm/m128 psubd.xmm.xmm/m128 psubq.xmm.xmm/m128 psubsb.xmm.xmm/m128 psubsw.xmm.xmm/m128 psubusb.xmm.xmm/m128 psubusw.xmm.xmm/m128 punpckhbw.xmm.xmm/m128 punpckhwd.xmm.xmm/m128 punpckhdq.xmm.xmm/m128 punpckhqdq.xmm.xmm/m128 punpcklbw.xmm.xmm/m128 punpcklwd.xmm.xmm/m128 punpckldq.xmm.xmm/m128 punpcklqdq.xmm.xmm/m128 rcpps.xmm.xmm/m128 rcpss.xmm.xmm/m32 rsqrtps.xmm.xmm/m128 rsqrtss.xmm.xmm/m32 sha1msg1.xmm.xmm/m128 sha1msg2.xmm.xmm/m128 sha1nexte.xmm.xmm/m128 sha1rnds4.xmm.xmm/m128.imm8 sha256msg1.xmm.xmm/m128 sha256msg2.xmm.xmm/m128 shufpd.xmm.xmm/m128.imm8 shufps.xmm.xmm/m128.imm8 unpckhpd.xmm.xmm/m128 unpckhps.xmm.xmm/m128 unpcklpd.xmm.xmm/m128 unpcklps.xmm.xmm/m128 xorpd.xmm.xmm/m128 xorps.xmm.xmm/m128 vaesdec.xmm.xmm.xmm/m128 vaesdeclast.xmm.xmm.xmm/m128 vaesenc.xmm.xmm.xmm/m128 vaesenclast.xmm.xmm.xmm/m128 vaesimc.xmm.xmm/m128 vaeskeygenassist.xmm.xmm/m128.imm8 vandnpd.xmm.xmm.xmm/m128 vandnps.xmm.xmm.xmm/m128 vandpd.xmm.xmm.xmm/m128 vandps.xmm.xmm.xmm/m128 vblendpd.xmm.xmm.xmm/m128.imm8 vblendps.xmm.xmm.xmm/m128.imm8 vextractps.reg/m32.xmm.imm8 vgf2p8affineinvqb.xmm.xmm.xmm/m128.imm8 vgf2p8affineqb.xmm.xmm.xmm/m128.imm8 vgf2p8mulb.xmm.xmm.xmm/m128 vinsertps.xmm.xmm.xmm/m32.imm8 vmovddup.xmm.xmm/m64 vmovd.xmm.r32/m32 vmovq.xmm.r64/m64 vmovd.r32/m32.xmm vmovq.r64/m64.xmm vmovhlps.xmm.xmm.xmm vmovlhps.xmm.xmm.xmm vmovmskpd.reg.xmm vmovmskps.reg.xmm vmovq.xmm.xmm/m64 vmovq.xmm/m64.xmm vmovsd.xmm.xmm.xmm vmovsd.xmm.xmm.xmm~2 vmovshdup.xmm.xmm/m128 vmovsldup.xmm.xmm/m128 vmovss.xmm.xmm.xmm vmovss.xmm.xmm.xmm~2 vmpsadbw.xmm.xmm.xmm/m128.imm8 vorpd.xmm.xmm.xmm/m128 vorps.xmm.xmm.xmm/m128 vpabsb.xmm.xmm/m128 vpabsw.xmm.xmm/m128 vpabsd.xmm.xmm/m128 vpacksswb.xmm.xmm.xmm/m128 vpackssdw.xmm.xmm.xmm/m128 vpackusdw.xmm.xmm.xmm/m128 vpackuswb.xmm.xmm.xmm/m128 vpaddb.xmm.xmm.xmm/m128 vpaddw.xmm.xmm.xmm/m128 vpaddd.xmm.xmm.xmm/m128 vpaddq.xmm.xmm.xmm/m128 vpaddsb.xmm.xmm.xmm/m128 vpaddsw.xmm.xmm.xmm/m128 vpaddusw.xmm.xmm.xmm/m128 vpalignr.xmm.xmm.xmm/m128.imm8 vpavgb.xmm.xmm.xmm/m128 vpavgw.xmm.xmm.xmm/m128 vpblendw.xmm.xmm.xmm/m128.imm8 vpclmulqdq.xmm.xmm.xmm/m128.imm8 vpcmpeqb.xmm.xmm.xmm/m128 vpcmpeqw.xmm.xmm.xmm/m128 vpcmpeqd.xmm.xmm.xmm/m128 vpcmpeqq.xmm.xmm.xmm/m128 vpcmpgtb.xmm.xmm.xmm/m128 vpcmpgtw.xmm.xmm.xmm/m128 vpcmpgtd.xmm.xmm.xmm/m128 vpcmpgtq.xmm.xmm.xmm/m128 vpextrb.reg/m8.xmm.imm8 vpextrd.r32/m32.xmm.imm8 vpextrq.r64/m64.xmm.imm8 vpextrw.reg.xmm.imm8 vpextrw.reg/m16.xmm.imm8 vphaddsw.xmm.xmm.xmm/m128 vphaddw.xmm.xmm.xmm/m128 vphaddd.xmm.xmm.xmm/m128 vphminposuw.xmm.xmm/m128 vphsubsw.xmm.xmm.xmm/m128 vphsubw.xmm.xmm.xmm/m128 vphsubd.xmm.xmm.xmm/m128 vpinsrb.xmm.xmm.r32/m8.imm8 vpinsrd.xmm.xmm.r/m32.imm8 vpinsrq.xmm.xmm.r/m64.imm8 vpinsrw.xmm.xmm.r32/m16.imm8 vpmaddubsw.xmm.xmm.xmm/m128 vpmaddwd.xmm.xmm.xmm/m128 vpmaxsb.xmm.xmm.xmm/m128 vpmaxsw.xmm.xmm.xmm/m128 vpmaxsd.xmm.xmm.xmm/m128 vpmaxub.xmm.xmm.xmm/m128 vpmaxuw.xmm.xmm.xmm/m128 vpmaxud.xmm.xmm.xmm/m128 vpminsb.xmm.xmm.xmm/m128 vpminsw.xmm.xmm.xmm/m128 vpminsd.xmm.xmm.xmm/m128 vpminub.xmm.xmm.xmm/m128 vpminuw.xmm.xmm.xmm/m128 vpminud.xmm.xmm.xmm/m128 vpmovmskb.reg.xmm vpmovsxbw.xmm.xmm/m64 vpmovsxbd.xmm.xmm/m32 vpmovsxbq.xmm.xmm/m16 vpmovsxwd.xmm.xmm/m64 vpmovsxwq.xmm.xmm/m32 vpmovsxdq.xmm.xmm/m64 vpmovzxbw.xmm.xmm/m64 vpmovzxbd.xmm.xmm/m32 vpmovzxbq.xmm.xmm/m16 vpmovzxwd.xmm.xmm/m64 vpmovzxwq.xmm.xmm/m32 vpmovzxdq.xmm.xmm/m64 vpmuldq.xmm.xmm.xmm/m128 vpmulhrsw.xmm.xmm.xmm/m128 vpmulhuw.xmm.xmm.xmm/m128 vpmulhw.xmm.xmm.xmm/m128 vpmulld.xmm.xmm.xmm/m128 vpmullw.xmm.xmm.xmm/m128 vpmuludq.xmm.xmm.xmm/m128 vpsadbw.xmm.xmm.xmm/m128 vpshufb.xmm.xmm.xmm/m128 vpshufd.xmm.xmm/m128.imm8 vpshufhw.xmm.xmm/m128.imm8 vpshuflw.xmm.xmm/m128.imm8 vpsignb.xmm.xmm.xmm/m128 vpsignw.xmm.xmm.xmm/m128 vpsignd.xmm.xmm.xmm/m128 vpslldq.xmm.xmm.imm8 vpsllw.xmm.xmm.xmm/m128 vpsllw.xmm.xmm.imm8 vpslld.xmm.xmm.xmm/m128 vpslld.xmm.xmm.imm8 vpsllq.xmm.xmm.xmm/m128 vpsllq.xmm.xmm.imm8 vpsraw.xmm.xmm.xmm/m128 vpsraw.xmm.xmm.imm8 vpsrad.xmm.xmm.xmm/m128 vpsrad.xmm.xmm.imm8 vpsrldq.xmm.xmm.imm8 vpsrlw.xmm.xmm.xmm/m128 vpsrlw.xmm.xmm.imm8 vpsrld.xmm.xmm.xmm/m128 vpsrld.xmm.xmm.imm8 vpsrlq.xmm.xmm.xmm/m128 vpsrlq.xmm.xmm.imm8 vpsubb.xmm.xmm.xmm/m128 vpsubw.xmm.xmm.xmm/m128 vpsubd.xmm.xmm.xmm/m128 vpsubq.xmm.xmm.xmm/m128 vpsubsb.xmm.xmm.xmm/m128 vpsubsw.xmm.xmm.xmm/m128 vpsubusb.xmm.xmm.xmm/m128 vpsubusw.xmm.xmm.xmm/m128 vpunpckhbw.xmm.xmm.xmm/m128 vpunpckhwd.xmm.xmm.xmm/m128 vpunpckhdq.xmm.xmm.xmm/m128 vpunpckhqdq.xmm.xmm.xmm/m128 vpunpcklbw.xmm.xmm.xmm/m128 vpunpcklwd.xmm.xmm.xmm/m128 vpunpckldq.xmm.xmm.xmm/m128 vpunpcklqdq.xmm.xmm.xmm/m128 vrcpps.xmm.xmm/m128 vrcpss.xmm.xmm.xmm/m32 vrsqrtps.xmm.xmm/m128 vrsqrtss.xmm.xmm.xmm/m32 vshufpd.xmm.xmm.xmm/m128.imm8 vshufps.xmm.xmm.xmm/m128.imm8 vunpckhpd.xmm.xmm.xmm/m128 vunpckhps.xmm.xmm.xmm/m128 vunpcklpd.xmm.xmm.xmm/m128 vunpcklps.xmm.xmm.xmm/m128 vbroadcastss.xmm.xmm vcvtneps2bf16.xmm.xmm/m128 vpblendd.xmm.xmm.xmm/m128.imm8 vpbroadcastb.xmm.xmm/m8 vpbroadcastw.xmm.xmm/m16 vpbroadcastd.xmm.xmm/m32 vpbroadcastq.xmm.xmm/m64 vpdpbssd.xmm.xmm.xmm/m128 vpdpbssds.xmm.xmm.xmm/m128 vpdpbsud.xmm.xmm.xmm/m128 vpdpbsuds.xmm.xmm.xmm/m128 vpdpbusd.xmm.xmm.xmm/m128 vpdpbusds.xmm.xmm.xmm/m128 vpdpwssd.xmm.xmm.xmm/m128 vpdpwssds.xmm.xmm.xmm/m128 vpdpwsud.xmm.xmm.xmm/m128 vpdpwsuds.xmm.xmm.xmm/m128 vpdpwusd.xmm.xmm.xmm/m128 vpdpwusds.xmm.xmm.xmm/m128 vpermilpd.xmm.xmm.xmm/m128 vpermilpd.xmm.xmm/m128.imm8 vpermilps.xmm.xmm.xmm/m128 vpermilps.xmm.xmm/m128.imm8 vpmadd52huq.xmm.xmm.xmm/m128 vpmadd52luq.xmm.xmm.xmm/m128 vpsllvd.xmm.xmm.xmm/m128 vpsllvq.xmm.xmm.xmm/m128 vpsravd.xmm.xmm.xmm/m128 vpsrlvd.xmm.xmm.xmm/m128 vpsrlvq.xmm.xmm.xmm/m128 vsm3msg2.xmm.xmm.xmm/m128 vsm3rnds2.xmm.xmm.xmm/m128.imm8 vsm4key4.xmm.xmm.xmm/m128 vxorpd.xmm.xmm.xmm/m128 vxorps.xmm.xmm.xmm/m128 vaesdec.xmm.xmm.xmm/m128~2 vaesdeclast.xmm.xmm.xmm/m128~2 vaesenc.xmm.xmm.xmm/m128~2 vaesenclast.xmm.xmm.xmm/m128~2 vandnpd.xmm.xmm.xmm/m128~2 vandnps.xmm.xmm.xmm/m128~2 vandpd.xmm.xmm.xmm/m128~2 vandps.xmm.xmm.xmm/m128~2 vgf2p8affineinvqb.xmm.xmm.xmm/m128.imm8~2 vgf2p8mulb.xmm.xmm.xmm/m128~2 vinsertps.xmm.xmm.xmm/m32.imm8~2 vmovddup.xmm.xmm/m64~2 vmovhlps.xmm.xmm.xmm~2 vmovlhps.xmm.xmm.xmm~2 vmovq.xmm.xmm/m64~2 vmovq.xmm/m64.xmm~2 vmovshdup.xmm.xmm/m128~2 vmovsldup.xmm.xmm/m128~2 vorpd.xmm.xmm.xmm/m128~2 vorps.xmm.xmm.xmm/m128~2 vpabsb.xmm.xmm/m128~2 vpabsw.xmm.xmm/m128~2 vpabsd.xmm.xmm/m128~2 vpabsq.xmm.xmm/m128 vpacksswb.xmm.xmm.xmm/m128~2 vpackssdw.xmm.xmm.xmm/m128~2 vpackusdw.xmm.xmm.xmm/m128~2 vpackuswb.xmm.xmm.xmm/m128~2 vpaddb.xmm.xmm.xmm/m128~2 vpaddw.xmm.xmm.xmm/m128~2 vpaddd.xmm.xmm.xmm/m128~2 vpaddq.xmm.xmm.xmm/m128~2 vpaddsb.xmm.xmm.xmm/m128~2 vpaddsw.xmm.xmm.xmm/m128~2 vpaddusb.xmm.xmm.xmm/m128 vpaddusw.xmm.xmm.xmm/m128~2 vpalignr.xmm.xmm.xmm/m128.imm8~2 vpandd.xmm.xmm.xmm/m128 vpandq.xmm.xmm.xmm/m128 vpandnd.xmm.xmm.xmm/m128 vpandnq.xmm.xmm.xmm/m128 vpavgb.xmm.xmm.xmm/m128~2 vpavgw.xmm.xmm.xmm/m128~2 vpclmulqdq.xmm.xmm.xmm/m128.imm8~2 vpmaddubsw.xmm.xmm.xmm/m128~2 vpmaddwd.xmm.xmm.xmm/m128~2 vpmaxsb.xmm.xmm.xmm/m128~2 vpmaxsw.xmm.xmm.xmm/m128~2 vpmaxsd.xmm.xmm.xmm/m128~2 vpmaxsq.xmm.xmm.xmm/m128 vpmaxub.xmm.xmm.xmm/m128~2 vpmaxuw.xmm.xmm.xmm/m128~2 vpmaxud.xmm.xmm.xmm/m128~2 vpmaxuq.xmm.xmm.xmm/m128 vpminsb.xmm.xmm.xmm/m128~2 vpminsw.xmm.xmm.xmm/m128~2 vpminsd.xmm.xmm.xmm/m128~2 vpminsq.xmm.xmm.xmm/m128 vpminub.xmm.xmm.xmm/m128~2 vpminuw.xmm.xmm.xmm/m128~2 vpminud.xmm.xmm.xmm/m128~2 vpminuq.xmm.xmm.xmm/m128 vpmovsxbw.xmm.xmm/m64~2 vpmovsxbd.xmm.xmm/m32~2 vpmovsxbq.xmm.xmm/m16~2 vpmovsxwd.xmm.xmm/m64~2 vpmovsxwq.xmm.xmm/m32~2 vpmovsxdq.xmm.xmm/m64~2 vpmovzxbw.xmm.xmm/m64~2 vpmovzxbd.xmm.xmm/m32~2 vpmovzxbq.xmm.xmm/m16~2 vpmovzxwd.xmm.xmm/m64~2 vpmovzxwq.xmm.xmm/m32~2 vpmovzxdq.xmm.xmm/m64~2 vpmuldq.xmm.xmm.xmm/m128~2 vpmulhrsw.xmm.xmm.xmm/m128~2 vpmulhuw.xmm.xmm.xmm/m128~2 vpmulhw.xmm.xmm.xmm/m128~2 vpmulld.xmm.xmm.xmm/m128~2 vpmullq.xmm.xmm.xmm/m128 vpmullw.xmm.xmm.xmm/m128~2 vpmuludq.xmm.xmm.xmm/m128~2 vpord.xmm.xmm.xmm/m128 vporq.xmm.xmm.xmm/m128 vpsadbw.xmm.xmm.xmm/m128~2 vpshufb.xmm.xmm.xmm/m128~2 vpshufd.xmm.xmm/m128.imm8~2 vpshufhw.xmm.xmm/m128.imm8~2 vpshuflw.xmm.xmm/m128.imm8~2 vpslldq.xmm.xmm/m128.imm8 vpsllw.xmm.xmm.xmm/m128~2 vpsllw.xmm.xmm/m128.imm8 vpslld.xmm.xmm.xmm/m128~2 vpslld.xmm.xmm/m128.imm8 vpsllq.xmm.xmm.xmm/m128~2 vpsllq.xmm.xmm/m128.imm8 vpsraw.xmm.xmm.xmm/m128~2 vpsraw.xmm.xmm/m128.imm8 vpsrad.xmm.xmm.xmm/m128~2 vpsrad.xmm.xmm/m128.imm8 vpsraq.xmm.xmm.xmm/m128 vpsraq.xmm.xmm/m128.imm8 vpsrldq.xmm.xmm/m128.imm8 vpsrlw.xmm.xmm.xmm/m128~2 vpsrlw.xmm.xmm/m128.imm8 vpsrld.xmm.xmm.xmm/m128~2 vpsrld.xmm.xmm/m128.imm8 vpsrlq.xmm.xmm.xmm/m128~2 vpsrlq.xmm.xmm/m128.imm8 vpsubb.xmm.xmm.xmm/m128~2 vpsubw.xmm.xmm.xmm/m128~2 vpsubd.xmm.xmm.xmm/m128~2 vpsubq.xmm.xmm.xmm/m128~2 vpsubsb.xmm.xmm.xmm/m128~2 vpsubsw.xmm.xmm.xmm/m128~2 vpsubusb.xmm.xmm.xmm/m128~2 vpsubusw.xmm.xmm.xmm/m128~2 vpunpckhbw.xmm.xmm.xmm/m128~2 vpunpckhwd.xmm.xmm.xmm/m128~2 vpunpckhdq.xmm.xmm.xmm/m128~2 vpunpckhqdq.xmm.xmm.xmm/m128~2 vpunpcklbw.xmm.xmm.xmm/m128~2 vpunpcklwd.xmm.xmm.xmm/m128~2 vpunpckldq.xmm.xmm.xmm/m128~2 vpunpcklqdq.xmm.xmm.xmm/m128~2 vpxord.xmm.xmm.xmm/m128 vpxorq.xmm.xmm.xmm/m128 vshufpd.xmm.xmm.xmm/m128.imm8~2 vshufps.xmm.xmm.xmm/m128.imm8~2 vunpckhpd.xmm.xmm.xmm/m128~2 vunpckhps.xmm.xmm.xmm/m128~2 vunpcklpd.xmm.xmm.xmm/m128~2 vunpcklps.xmm.xmm.xmm/m128~2 valignd.xmm.xmm.xmm/m128.imm8 valignq.xmm.xmm.xmm/m128.imm8 vbroadcastss.xmm.xmm/m32 vcvtne2ps2bf16.xmm.xmm.xmm/m128 vcvtneps2bf16.xmm.xmm/m128~2 vdpbf16ps.xmm.xmm.xmm/m128 vpbroadcastb.xmm.xmm/m8~2 vpbroadcastw.xmm.xmm/m16~2 vpbroadcastd.xmm.xmm/m32~2 vpbroadcastq.xmm.xmm/m64~2 vbroadcasti32x2.xmm.xmm/m64 vpbroadcastb.xmm.reg vpbroadcastw.xmm.reg vpbroadcastd.xmm.r32 vpbroadcastq.xmm.r64 vpconflictd.xmm.xmm/m128 vpconflictq.xmm.xmm/m128 vpdpbusd.xmm.xmm.xmm/m128~2 vpdpbusds.xmm.xmm.xmm/m128~2 vpdpwssd.xmm.xmm.xmm/m128~2 vpdpwssds.xmm.xmm.xmm/m128~2 vpermb.xmm.xmm.xmm/m128 vpermw.xmm.xmm.xmm/m128 vpermi2b.xmm.xmm.xmm/m128 vpermi2w.xmm.xmm.xmm/m128 vpermi2d.xmm.xmm.xmm/m128 vpermi2q.xmm.xmm.xmm/m128 vpermi2ps.xmm.xmm.xmm/m128 vpermi2pd.xmm.xmm.xmm/m128 vpermilpd.xmm.xmm.xmm/m128~2 vpermilpd.xmm.xmm/m128.imm8~2 vpermilps.xmm.xmm.xmm/m128~2 vpermilps.xmm.xmm/m128.imm8~2 vpermt2b.xmm.xmm.xmm/m128 vpermt2w.xmm.xmm.xmm/m128 vpermt2d.xmm.xmm.xmm/m128 vpermt2q.xmm.xmm.xmm/m128 vpermt2ps.xmm.xmm.xmm/m128 vpermt2pd.xmm.xmm.xmm/m128 vplzcntd.xmm.xmm/m128 vplzcntq.xmm.xmm/m128 vpmadd52huq.xmm.xmm.xmm/m128~2 vpmadd52luq.xmm.xmm.xmm/m128~2 vpmovdb.xmm/m32.xmm vpmovsdb.xmm/m32.xmm vpmovusdb.xmm/m32.xmm vpmovdw.xmm/m64.xmm vpmovsdw.xmm/m64.xmm vpmovusdw.xmm/m64.xmm vpmovqb.xmm/m16.xmm vpmovsqb.xmm/m16.xmm vpmovusqb.xmm/m16.xmm vpmovqd.xmm/m128.xmm vpmovsqd.xmm/m64.xmm vpmovusqd.xmm/m64.xmm vpmovqw.xmm/m32.xmm vpmovsqw.xmm/m32.xmm vpmovusqw.xmm/m32.xmm vpmovwb.xmm/m64.xmm vpmovswb.xmm/m64.xmm vpmovuswb.xmm/m64.xmm vpmultishiftqb.xmm.xmm.xmm/m128 vpopcntb.xmm.xmm/m128 vpopcntw.xmm.xmm/m128 vpopcntd.xmm.xmm/m128 vpopcntq.xmm.xmm/m128 vprolvd.xmm.xmm.xmm/m128 vprold.xmm.xmm/m128.imm8 vprolvq.xmm.xmm.xmm/m128 vprolq.xmm.xmm/m128.imm8 vprorvd.xmm.xmm.xmm/m128 vprord.xmm.xmm/m128.imm8 vprorvq.xmm.xmm.xmm/m128 vprorq.xmm.xmm/m128.imm8 vpshldw.xmm.xmm.xmm/m128.imm8 vpshldd.xmm.xmm.xmm/m128.imm8 vpshldq.xmm.xmm.xmm/m128.imm8 vpshldvw.xmm.xmm.xmm/m128 vpshldvd.xmm.xmm.xmm/m128 vpshldvq.xmm.xmm.xmm/m128 vpshrdw.xmm.xmm.xmm/m128.imm8 vpshrdd.xmm.xmm.xmm/m128.imm8 vpshrdq.xmm.xmm.xmm/m128.imm8 vpshrdvw.xmm.xmm.xmm/m128 vpshrdvd.xmm.xmm.xmm/m128 vpshrdvq.xmm.xmm.xmm/m128 vpsllvw.xmm.xmm.xmm/m128 vpsllvd.xmm.xmm.xmm/m128~2 vpsllvq.xmm.xmm.xmm/m128~2 vpsravw.xmm.xmm.xmm/m128 vpsravd.xmm.xmm.xmm/m128~2 vpsravq.xmm.xmm.xmm/m128 vpsrlvw.xmm.xmm.xmm/m128 vpsrlvd.xmm.xmm.xmm/m128~2 vpsrlvq.xmm.xmm.xmm/m128~2 vpternlogd.xmm.xmm.xmm/m128.imm8 vpternlogq.xmm.xmm.xmm/m128.imm8 vrcp14pd.xmm.xmm/m128 vrcp14ps.xmm.xmm/m128 vrsqrt14pd.xmm.xmm/m128 vrsqrt14ps.xmm.xmm/m128 vxorpd.xmm.xmm.xmm/m128~2 vxorps.xmm.xmm.xmm/m128~2 extrq.xmm.imm8.imm8 extrq.xmm.xmm insertq.xmm.xmm.imm8.imm8 insertq.xmm.xmm addpd.xmm.xmm/m128 addps.xmm.xmm/m128 cmppd.xmm.xmm/m128.imm8 cmpps.xmm.xmm/m128.imm8 cvtdq2ps.xmm.xmm/m128 cvtps2dq.xmm.xmm/m128 cvttps2dq.xmm.xmm/m128 divpd.xmm.xmm/m128 divps.xmm.xmm/m128 maxpd.xmm.xmm/m128 maxps.xmm.xmm/m128 minpd.xmm.xmm/m128 minps.xmm.xmm/m128 mulpd.xmm.xmm/m128 mulps.xmm.xmm/m128 roundpd.xmm.xmm/m128.imm8 roundps.xmm.xmm/m128.imm8 sqrtpd.xmm.xmm/m128 sqrtps.xmm.xmm/m128 subpd.xmm.xmm/m128 subps.xmm.xmm/m128 vaddpd.xmm.xmm.xmm/m128 vaddps.xmm.xmm.xmm/m128 vcmppd.xmm.xmm.xmm/m128.imm8 vcmpps.xmm.xmm.xmm/m128.imm8 vcvtdq2ps.xmm.xmm/m128 vcvtps2dq.xmm.xmm/m128 vcvttps2dq.xmm.xmm/m128 vdivpd.xmm.xmm.xmm/m128 vdivps.xmm.xmm.xmm/m128 vmaxpd.xmm.xmm.xmm/m128 vmaxps.xmm.xmm.xmm/m128 vminpd.xmm.xmm.xmm/m128 vminps.xmm.xmm.xmm/m128 vmulpd.xmm.xmm.xmm/m128 vmulps.xmm.xmm.xmm/m128 vroundpd.xmm.xmm/m128.imm8 vroundps.xmm.xmm/m128.imm8 vsqrtpd.xmm.xmm/m128 vsqrtps.xmm.xmm/m128 vsubpd.xmm.xmm.xmm/m128 vsubps.xmm.xmm.xmm/m128 vfmadd132pd.xmm.xmm.xmm/m128 vfmadd213pd.xmm.xmm.xmm/m128 vfmadd231pd.xmm.xmm.xmm/m128 vfmadd132ps.xmm.xmm.xmm/m128 vfmadd213ps.xmm.xmm.xmm/m128 vfmadd231ps.xmm.xmm.xmm/m128 vfmsub132pd.xmm.xmm.xmm/m128 vfmsub213pd.xmm.xmm.xmm/m128 vfmsub231pd.xmm.xmm.xmm/m128 vfmsub132ps.xmm.xmm.xmm/m128 vfmsub213ps.xmm.xmm.xmm/m128 vfmsub231ps.xmm.xmm.xmm/m128 vfnmadd132pd.xmm.xmm.xmm/m128 vfnmadd213pd.xmm.xmm.xmm/m128 vfnmadd231pd.xmm.xmm.xmm/m128 vfnmadd132ps.xmm.xmm.xmm/m128 vfnmadd213ps.xmm.xmm.xmm/m128 vfnmadd231ps.xmm.xmm.xmm/m128 vfnmsub132pd.xmm.xmm.xmm/m128 vfnmsub213pd.xmm.xmm.xmm/m128 vfnmsub231pd.xmm.xmm.xmm/m128 vfnmsub132ps.xmm.xmm.xmm/m128 vfnmsub213ps.xmm.xmm.xmm/m128 vfnmsub231ps.xmm.xmm.xmm/m128 vaddpd.xmm.xmm.xmm/m128~2 vaddps.xmm.xmm.xmm/m128~2 vcvtps2dq.xmm.xmm/m128~2 vcvttps2dq.xmm.xmm/m128~2 vdivpd.xmm.xmm.xmm/m128~2 vdivps.xmm.xmm.xmm/m128~2 vmaxpd.xmm.xmm.xmm/m128~2 vmaxps.xmm.xmm.xmm/m128~2 vminpd.xmm.xmm.xmm/m128~2 vminps.xmm.xmm.xmm/m128~2 vmulpd.xmm.xmm.xmm/m128~2 vmulps.xmm.xmm.xmm/m128~2 vsqrtpd.xmm.xmm/m128~2 vsqrtps.xmm.xmm/m128~2 vsubpd.xmm.xmm.xmm/m128~2 vsubps.xmm.xmm.xmm/m128~2 vcvtpd2qq.xmm.xmm/m128 vcvtpd2uqq.xmm.xmm/m128 vcvtps2udq.xmm.xmm/m128 vcvtqq2pd.xmm.xmm/m128 vcvttpd2qq.xmm.xmm/m128 vcvttpd2uqq.xmm.xmm/m128 vcvttps2udq.xmm.xmm/m128 vcvtudq2ps.xmm.xmm/m128 vcvtuqq2pd.xmm.xmm/m128 vfmadd132pd.xmm.xmm.xmm/m128~2 vfmadd213pd.xmm.xmm.xmm/m128~2 vfmadd231pd.xmm.xmm.xmm/m128~2 vfmadd132ps.xmm.xmm.xmm/m128~2 vfmadd213ps.xmm.xmm.xmm/m128~2 vfmadd231ps.xmm.xmm.xmm/m128~2 vfmsub132pd.xmm.xmm.xmm/m128~2 vfmsub213pd.xmm.xmm.xmm/m128~2 vfmsub231pd.xmm.xmm.xmm/m128~2 vfmsub132ps.xmm.xmm.xmm/m128~2 vfmsub213ps.xmm.xmm.xmm/m128~2 vfmsub231ps.xmm.xmm.xmm/m128~2 vfnmadd132pd.xmm.xmm.xmm/m128~2 vfnmadd213pd.xmm.xmm.xmm/m128~2 vfnmadd231pd.xmm.xmm.xmm/m128~2 vfnmadd132ps.xmm.xmm.xmm/m128~2 vfnmadd213ps.xmm.xmm.xmm/m128~2 vfnmadd231ps.xmm.xmm.xmm/m128~2 vfnmsub132pd.xmm.xmm.xmm/m128~2 vfnmsub213pd.xmm.xmm.xmm/m128~2 vfnmsub231pd.xmm.xmm.xmm/m128~2 vfnmsub132ps.xmm.xmm.xmm/m128~2 vfnmsub213ps.xmm.xmm.xmm/m128~2 vfnmsub231ps.xmm.xmm.xmm/m128~2
+a trap, flags or an operand of another file: 9 kmovw.k.r32 kmovw.r32.k kandw.k.k.k korw.k.k.k kxorw.k.k.k kandnw.k.k.k knotw.k.k vpmovb2m.k.xmm vpmovm2b.xmm.k
+[exit 0]

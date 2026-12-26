@@ -30,3 +30,34 @@ if(XSPE_ISAMEAS_NAME AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS ${CMAKE_C
         COMMENT "Measuring ${XSPE_ISAMEAS_NAME} on this CPU (tools/isameas)"
         VERBATIM)
 endif()
+# The WebAssembly engines' models, src/isa/wasm/cost/<engine>.lisp (README.md, "Engines"): those whose shells are here.
+find_program(XSPE_NODE node)
+find_program(XSPE_SPIDERMONKEY NAMES js js140 js128 js115)
+find_program(XSPE_JSC jsc PATHS /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers)
+find_program(XSPE_WASMTIME wasmtime)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+set(isameas_engines)
+if(XSPE_NODE)
+    list(APPEND isameas_engines "v8=js|${XSPE_NODE}|--no-liftoff")
+endif()
+if(XSPE_SPIDERMONKEY)
+    list(APPEND isameas_engines "spidermonkey=js|${XSPE_SPIDERMONKEY}|--wasm-compiler=ion")
+endif()
+if(XSPE_JSC)
+    # no option leaves the baseline compiler out: the optimizing one takes over in the first loops
+    list(APPEND isameas_engines "jsc=js|${XSPE_JSC}|--thresholdForBBQOptimizeAfterWarmUp=0|--thresholdForOMGOptimizeAfterWarmUp=100")
+endif()
+if(XSPE_WASMTIME)
+    list(APPEND isameas_engines "wasmtime=wasi|${XSPE_WASMTIME}|run")
+endif()
+if(isameas_engines AND Python3_Interpreter_FOUND AND XSPE_WASM)
+    string(REPLACE ";" "," isameas_engines "${isameas_engines}")
+    string(REPLACE ";" "|" isameas_input "${XSPE_CORE};${XSPE_WASM}")
+    cmake_host_system_information(RESULT isameas_cpu QUERY PROCESSOR_DESCRIPTION)
+    add_custom_target(isameas_wasm
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPYTHON=${Python3_EXECUTABLE} -DINPUT=${isameas_input}
+            -DENGINES=${isameas_engines} "-DHOST_CPU=${isameas_cpu}" -DWORK=${CMAKE_CURRENT_BINARY_DIR}/wasm
+            -DOUT=${PROJECT_SOURCE_DIR}/src/isa/wasm/cost -P ${CMAKE_CURRENT_LIST_DIR}/wasm.cmake
+        COMMENT "Measuring the WebAssembly engines (tools/isameas)"
+        VERBATIM)
+endif()

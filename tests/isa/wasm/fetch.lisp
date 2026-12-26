@@ -38,8 +38,8 @@
 
 (let ((n 0))
   (dolist (row (reverse *productions*))
-    (destructuring-bind (name byte sub fields key) row
-      (declare (ignore byte sub key))
+    (destructuring-bind (name byte sub fields &rest rest) row
+      (declare (ignore byte sub rest))
       (fetch-check name (mapcar #'fetch-sample fields) #x1000)
       ;; a memory argument with a memory index, a block type that is a type index, a zero index
       (when (eq (first fields) :memarg)

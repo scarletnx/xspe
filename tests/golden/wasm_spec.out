@@ -1,0 +1,16 @@
+57068 assertions hold
+0 assertions FAIL
+2050 modules valid and instantiated
+2579 invalid modules refused
+710 malformed modules refused
+160 unlinkable modules refused
+0 refused for the other reason, malformed and invalid
+262 modules unsupported: types of the GC, exceptions or function references
+14 modules unsupported: the module reader or the store
+188 refusals not checked: the module is unsupported
+983 assertions without their module
+5 assertions unsupported: an instance trap, past the state's room
+1284 text modules
+19 exceptions
+121 values of other reference types
+12 module definitions and instances

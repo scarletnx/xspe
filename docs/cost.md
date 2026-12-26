@@ -46,6 +46,7 @@ The choice is a build-time constant: nothing tests the model at run time
 | `skl`, `skx`, `glc`, `rpl` | Intel Skylake client, Skylake-X, Golden Cove, Raptor Lake | ucas: uops.info, Agner Fog, Intel's optimization manual, measured on an i5-9400 |
 | `x86v2`..`x86v4` | the x86-64-v2/v3/v4 levels | ucas: per class the worst of the cores that implement the level |
 | `core2`, `nocona` | Intel Core 2 of 65 nm (Merom), Pentium 4 with EM64T (Prescott) | Agner Fog's tables [AGNER], by hand (not costgen's): a class the table gives no throughput for has no row; no simulated block. Chosen only by `-DXSPE_COST_CPU`, not by `auto` |
+| `v8`, `spidermonkey`, `jsc`, `wasmtime` | a WebAssembly engine on an Apple M5: V8 14.6, SpiderMonkey 153.9, JavaScriptCore of macOS 27.2.1, Wasmtime 48.0.11 | `tools/isameas` (`isameas_wasm`): latency and reciprocal throughput of each numeric instruction as the engine compiles it, in cycles of an integer add (`src/isa/wasm/cost/`, `wasm_cost`). Memory and control have no row and take the generic price |
 | `generic` (CPU) | a core none of the above is | the median of ucas's eight cores, per kind of operation (below) |
 | `gp108` | NVIDIA GT 1030 (GP108, sm_61) | ucas's prelude `gt1030`, measured on the card (`tests/gt1030`) |
 | `ga104` | NVIDIA RTX 3060 Ti (GA104, sm_86) | ucas's prelude `ga104 : sm86`, measured on the card (`tests/ga104`); sm86's estimates where the fit gives nothing |

@@ -1,7 +1,7 @@
 ;;;; mkmods.lisp - the WebAssembly machine's test modules (tests/sys/wasm/tests.cmake), written as .wasm files.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Lowered and run (the unix resolute writes the files): DIR/hello.wasm and DIR/badimp.wasm, DIR its first
+;;;; Lowered and run (the unix resolute writes the files): DIR/hello.wasm and the others below, DIR its first
 ;;;; argument with its slash. Made from section forms (tests/isa/wasm/wmods.lisp) and the ISA's assembler at
 ;;;; compile time: no module is in git.
 ;;;;
@@ -10,6 +10,7 @@
 ;;;;           division by zero. add: its two i32 parameters' sum
 ;;;;   cat     _start: at most 64 bytes of fd 0 (fd_read), written to fd 1
 ;;;;   badimp  imports random_get, which WASI preview 1 here does not give
+;;;;   invalid  _start adds with nothing on the stack
 
 (in-package :sys.wasm)
 
@@ -74,7 +75,13 @@
      (cons "badimp.wasm"
            (wm-module
             (wm-section 1 (wm-vec (list (mk-type '(#x7F #x7F) '(#x7F)))))
-            (wm-section 2 (wm-vec (list (wm-import-func "wasi_snapshot_preview1" "random_get" 0)))))))))
+            (wm-section 2 (wm-vec (list (wm-import-func "wasi_snapshot_preview1" "random_get" 0))))))
+     (cons "invalid.wasm"
+           (wm-module
+            (wm-section 1 (wm-vec (list (mk-type '() '()))))
+            (wm-section 3 (wm-vec (list (wm-leb 0))))
+            (wm-section 7 (wm-vec (list (mk-export "_start" 0 0))))
+            (wm-section 10 (wm-vec (list (mk-func '("i32.add") '("drop"))))))))))
 
 (defmacro define-mk-tables ()
   `(progn
@@ -106,4 +113,5 @@
   (mk-write 0 "hello.wasm")
   (mk-write 1 "cat.wasm")
   (mk-write 2 "badimp.wasm")
+  (mk-write 3 "invalid.wasm")
   0)

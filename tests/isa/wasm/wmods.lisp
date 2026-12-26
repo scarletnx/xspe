@@ -15,7 +15,12 @@
 ;;;;   part   imports seg's memory and table: writes its function at the table's 0, "ok" at the memory's 0, then
 ;;;;          "zz" past the memory's end
 ;;;;   capm   a memory of at least 5 pages; nocap one of 1; neither with a maximum
-;;;;   badg   a memory of 1 page, then a global initialized from a global it does not have
+;;;;   badg   a memory of 1 page, then a global initialized from a global it does not have: invalid
+;;;;   mem2   a memory of 1 page, then one of at least 5: valid, but the second is past a room of fewer
+;;;;   and what the validator alone refuses, each one fault in a module that the reader takes:
+;;;;   utf8   a custom section's name that is no UTF-8; leb a function's type index with a bit past its 32;
+;;;;   dcnt   a data count of 1 and no data; dup two exports of one name; gtype an i32 global of an i64.const;
+;;;;   body   a function of an i32 result that leaves nothing
 ;;;; (written by hand from [WASM3] 5.5; no assembler)
 
 (in-package :sys.wasm)
@@ -103,7 +108,20 @@
      (cons "nocap" (wm-module (wm-section 5 (wm-vec (list (list 0 1))))))
      ;; a memory of 1 page, then a global read from global 9, which it does not have
      (cons "badg" (wm-module (wm-section 5 (wm-vec (list (list 0 1))))
-                             (wm-section 6 (wm-vec (list (list #x7F 0 #x23 9 #x0B))))))))
+                             (wm-section 6 (wm-vec (list (list #x7F 0 #x23 9 #x0B))))))
+     (cons "mem2" (wm-module (wm-section 5 (wm-vec (list (list 0 1) (list 0 5))))))
+     (cons "utf8" (wm-module (wm-section 0 (list 1 #xFF))))
+     (cons "leb" (wm-module (wm-section 1 (wm-vec (list *wm-i32-i32*)))
+                            (wm-section 3 (wm-vec (list (list #x80 #x80 #x80 #x80 #x10))))
+                            (wm-section 10 (wm-vec (list (wm-body (list 0 #x20 0 #x0B)))))))
+     (cons "dcnt" (wm-module (wm-section 12 (list 1))))
+     (cons "dup" (wm-module (wm-section 5 (wm-vec (list (list 0 1))))
+                            (wm-section 7 (wm-vec (list (append (wm-name "m") (list 2 0))
+                                                        (append (wm-name "m") (list 2 0)))))))
+     (cons "gtype" (wm-module (wm-section 6 (wm-vec (list (list #x7F 0 #x42 1 #x0B))))))
+     (cons "body" (wm-module (wm-section 1 (wm-vec (list *wm-i32-i32*)))
+                             (wm-section 3 (wm-vec (list (wm-leb 0))))
+                             (wm-section 10 (wm-vec (list (wm-body (list 0 #x0B)))))))))
   (defun wm-bytes (name) (cdr (assoc name *wm-modules* :test #'string=))))
 
 (defmacro define-wm (var size name)
@@ -124,3 +142,10 @@
 (define-wm *wm-capm* +wm-capm-size+ "capm")
 (define-wm *wm-nocap* +wm-nocap-size+ "nocap")
 (define-wm *wm-badg* +wm-badg-size+ "badg")
+(define-wm *wm-mem2* +wm-mem2-size+ "mem2")
+(define-wm *wm-utf8* +wm-utf8-size+ "utf8")
+(define-wm *wm-leb* +wm-leb-size+ "leb")
+(define-wm *wm-dcnt* +wm-dcnt-size+ "dcnt")
+(define-wm *wm-dup* +wm-dup-size+ "dup")
+(define-wm *wm-gtype* +wm-gtype-size+ "gtype")
+(define-wm *wm-body* +wm-body-size+ "body")
