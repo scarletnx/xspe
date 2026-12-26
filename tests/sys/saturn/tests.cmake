@@ -8,6 +8,8 @@ if(XSPE_MACHINE STREQUAL "saturn")
     set(sat_t ${CMAKE_CURRENT_LIST_DIR})
     set(sat_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_SATVDP} ${XSPE_SYS_SATURN})
     xspe_picture_tests(saturn ${sat_lisp})
+    xspe_eval_test(saturn_vdp2 ${sat_lisp} ${xspe_tests}/grv/picstates.lisp ${sat_t}/picture.lisp ${sat_t}/vdp2_before.lisp ${sat_t}/vdp2.lisp ${sat_t}/vdp2_run.lisp)
+    xspe_lower_test(saturn_vdp2 ${sat_lisp} ${xspe_tests}/grv/picstates.lisp ${sat_t}/picture.lisp ${sat_t}/vdp2_before.lisp ${sat_t}/vdp2.lisp)
     xspe_eval_test(saturn_dev ${sat_lisp} ${sat_t}/dev.lisp)
     xspe_eval_test(saturn_low ${sat_lisp} ${sat_t}/low.lisp ${sat_t}/run.lisp)
     xspe_lower_test(saturn_low ${sat_lisp} ${sat_t}/low.lisp)
@@ -24,11 +26,11 @@ if(XSPE_MACHINE STREQUAL "saturn" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x06020000 ${sat_out}/test.bin)
         set_tests_properties(saturn_kit_bin PROPERTIES FIXTURES_REQUIRED saturn_mkimg
-            PASS_REGULAR_EXPRESSION "size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
+            PASS_REGULAR_EXPRESSION "frame 1 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
         add_test(NAME saturn_kit_elf
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x06020000 ${sat_out}/test.elf)
         set_tests_properties(saturn_kit_elf PROPERTIES FIXTURES_REQUIRED saturn_mkimg
-            PASS_REGULAR_EXPRESSION "size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
+            PASS_REGULAR_EXPRESSION "frame 1 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
     endif()
 endif()
