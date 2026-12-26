@@ -54,11 +54,6 @@
     (setq *n* (+ taps 2)))
   nil)
 
-(defun set-register (number node)
-  (declare (type u32 number node))
-  (setf (aref *at-nodes* number) node)
-  nil)
-
 (defun xfer-graph ()
   "the program's graph -> the source place's node; the output's place and pixel are given as words 1 and 2"
   (pixel-begin)

@@ -31,6 +31,7 @@ marked *(unverified)*.
 | `prim.lisp` | `PICA-TRI`: the quaternions, the clipping, the screen, culling, the box, the fill rule, a row |
 | `frag-rules.lisp` | `PICA-PIX`: coverage, weights, depth, colour, textures, the six TEV stages, alpha, fog, stencil and depth, blending, logic op, masks |
 | `raster.lisp` | the reference PICA200: the order the instructions run in, and what is fetched from and stored to memory between them (`pica-raster-batch`) |
+| `y2rpx.lisp` | `defisa y2rpx`: the Y2R colour conversion matrix, output packing, rotation and 8x8 tile layout as pixel instructions |
 | `splan.lisp` | the state planner: wanted abstract gfx state to register values, by inverting `pica-derive` with core's probes (`pica-state-plan`); what no register value gives is refused by name |
 | `cost.lisp` | the `:role :gpu` cost model `pica200` (pixel, shader instruction, setup, register write); every figure an open gap (refs.md [PICAGAPS]) |
 | `list.lisp` | the command list writer, the inverse of `cmd.lisp`'s reader (`pica-list-put`, `pica-list-head`, `pica-list-finish`); a GPU-host file only |

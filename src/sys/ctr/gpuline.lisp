@@ -42,6 +42,7 @@
       (dotimes (y rows) (xfer-one-by-one in out y n))
       (let ((bpp-in (isa.ctrxfer:at-bpp-in *xfer-at*)) (bpp-out (isa.ctrxfer:at-bpp-out *xfer-at*)))
         (declare (type u32 bpp-in bpp-out))
+        (setq *xfer-line-hits* (wrap 32 (+ *xfer-line-hits* 1)))
         (dotimes (y rows)
           (let ((x 0))
             (declare (type u32 x))

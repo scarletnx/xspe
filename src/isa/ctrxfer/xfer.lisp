@@ -151,7 +151,7 @@
   (src 0 :type u32) (dst 0 :type u32))
 
 (defregs xcopy
-  (at :width 28 :slot xc-at) (in-width :width 32 :slot xc-in-width) (in-gap :width 20 :slot xc-in-gap)
+  (at :width 30 :slot xc-at) (in-width :width 32 :slot xc-in-width) (in-gap :width 20 :slot xc-in-gap)
   (out-width :width 32 :slot xc-out-width) (out-gap :width 20 :slot xc-out-gap)
   (src :width 32 :slot xc-src) (dst :width 32 :slot xc-dst))
 

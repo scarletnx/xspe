@@ -361,8 +361,9 @@ set(XSPE_MACHINE_MEM_PARTS)
 # set> of each (the ISA is one of XSPE_GUESTS), whose nodes' function core::<isa>-<set>-nodes the kit's build writes
 # (cmake/kit.cmake)
 set(XSPE_MACHINE_PIXELS)
-# the pixels that the machine's processor draws in lines: <isa>:<name>:<file>, the file, from the source's root, with the
-# (DEFINE-PIXEL-LOOPS isa.<isa>::<name> ...) form (src/core/pixelloops.lisp), whose code the kit's build writes (cmake/kit.cmake)
+# the pixels that the machine's processor draws in lines: <isa>:<name>:<file>[:<dep-isa>...], the file, from the source's
+# root, with the (DEFINE-PIXEL-LOOPS isa.<isa>::<name> ...) form (src/core/pixelloops.lisp) and any prerequisite ISA areas
+# loaded before it, whose code the kit's build writes (cmake/kit.cmake)
 set(XSPE_MACHINE_LOOPS)
 # why a build for a host has the machine's recompiler only when it asks for it, one reason for a host (cmake/switch.cmake)
 foreach(h ${xspe_cpu_hosts})
