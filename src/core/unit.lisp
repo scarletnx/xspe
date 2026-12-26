@@ -71,6 +71,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(defunit unit-get unit-kind unit-symbol unit-words unit-steps unit-again unit-home
+            unit-memory-read-bytes unit-memory-write-bytes unit-code-bytes
             units-windowed units-stream units-scheduled units-rest units-pass-op
             unit-role-code unit-conc-tasks unit-conc-syncs *units*
             unit-set-passplan-host unit-passplan-host unit-passplan-pick-fn unit-passplan-unit-suffix
@@ -213,6 +214,20 @@
   (defun unit-kind (name)
     "the unit's kind: :ISA (guest-ISA processor) or :STREAM (host-function item queue)"
     (or (unit-get name :kind) :isa))
+
+  (defun unit-memory-read-bytes (name)
+    "total bytes of :MEMORY regions read per job by :ISA unit NAME"
+    (loop for (nil bytes . kinds) in (unit-get name :memory)
+          when (member :read kinds) sum bytes))
+
+  (defun unit-memory-write-bytes (name)
+    "total bytes of :MEMORY regions written per job by :ISA unit NAME"
+    (loop for (nil bytes . kinds) in (unit-get name :memory)
+          when (member :write kinds) sum bytes))
+
+  (defun unit-code-bytes (name)
+    "code memory size in bytes declared by :CODE on :ISA unit NAME (0 when none)"
+    (or (second (unit-get name :code)) 0))
 
   (defun units-windowed () "the names of the units that a machine runs in windows of time, in order"
     (loop for (name . has) in *units* when (getf has :span) collect name))

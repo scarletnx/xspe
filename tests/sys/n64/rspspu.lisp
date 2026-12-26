@@ -118,7 +118,7 @@
 (defparameter *link-overlays*
   (list (isa.mips::mips-assemble :rsp '((lqv 1 0 1 0) (vmudh 4 1 8 8) (vmadh 4 1 1 9) (vaddc 8 8 4 0) (vrcpl 7 2 4 3) (vrcph 7 5 4 1) (vadd 8 8 7 0) (sqv 4 0 0 3) (jr 31) (vadd 9 8 1 0)) #x200)
         (isa.mips::mips-assemble :rsp '((lqv 2 0 2 0) (vsubc 5 2 8 0) (vge 6 5 9 0) (vmrg 7 5 6 0) (sqv 7 0 0 3) (vxor 8 8 7 0) (jr 31) (addi 13 13 3)) #x200)))
-(defparameter *link-windows* '(50 7 700 33 1 2 3 250 1000 90 4000 11 600 5000 20000))
+(defparameter *link-windows* '(75 7 700 33 1 2 3 250 1000 90 4000 11 600 5000 20000))
 
 (defun link-start ()
   (n64-reset)

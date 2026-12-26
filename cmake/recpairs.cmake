@@ -144,11 +144,27 @@ function(xspe_rec_pairs out recdir host cpu)
     set(${out} ${pairs} PARENT_SCOPE)
 endfunction()
 
-# xspe_rec_spu_default(OUT PLATFORM INTERP UNIT)  whether a kit's recompiler also writes a guest's code for one of the
-# Cell's SPUs, when nobody says (the switch rec-spu, cmake/switch.cmake): ON where the kit runs beside SPUs of its own (LV2),
-# recompiles, and its machine declares a unit that they may run (UNIT, its name: cmake/unit.cmake)
-function(xspe_rec_spu_default out platform interp unit)
-    if(platform STREQUAL "lv2" AND NOT interp AND NOT unit STREQUAL "")
+# xspe_platform_has_spu(OUT ROOT PLATFORM)  whether PLATFORM declares Cell SPUs as a host execution domain
+# (src/os/<platform>/cellplan.lisp declaring a :spu engine alongside src/os/<platform>/sputhread.lisp)
+function(xspe_platform_has_spu out root platform)
+    set(_has OFF)
+    if(NOT "${platform}" STREQUAL ""
+            AND EXISTS "${root}/src/os/${platform}/cellplan.lisp"
+            AND EXISTS "${root}/src/os/${platform}/sputhread.lisp")
+        file(STRINGS "${root}/src/os/${platform}/cellplan.lisp" _spu_decl REGEX "\\(list[ \t]+:spu([ \t)]|$)" LIMIT_COUNT 1)
+        if(_spu_decl)
+            set(_has ON)
+        endif()
+    endif()
+    set(${out} ${_has} PARENT_SCOPE)
+endfunction()
+
+# xspe_rec_spu_default(OUT HAS_SPU INTERP UNIT)  whether a kit's recompiler also writes a guest's code for one of the
+# Cell's SPUs, when nobody says (the switch rec-spu, cmake/switch.cmake): ON where the target host declares SPUs
+# (HAS_SPU, from xspe_platform_has_spu), recompiles, and its machine declares an :isa unit that they may run
+# (UNIT, its name: cmake/unit.cmake)
+function(xspe_rec_spu_default out has_spu interp unit)
+    if(has_spu AND NOT interp AND NOT unit STREQUAL "")
         set(${out} ON PARENT_SCOPE)
     else()
         set(${out} OFF PARENT_SCOPE)

@@ -88,7 +88,7 @@ if(XSPE_MACHINE STREQUAL "n64")
     # the RSP on one of the PS3's SPUs (DEFUNIT in sp.lisp) with an LV2 of the test's own: a kit's second recompiler, its loop of
     # jobs and its programs, the link and the machine, against the RSP's own steps; and what is said where there is no SPU
     set(n64_rec ${PROJECT_SOURCE_DIR}/src/rec)
-    set(n64_rspspu ${n64_lisp} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
+    set(n64_rspspu ${n64_lisp} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_LV2_CELLPLAN} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
     list(REMOVE_DUPLICATES n64_rspspu)
     list(APPEND n64_rspspu --package-alias rec=rec-spu)
     foreach(f package ../isa/spu/abi emitspu spujobs spuguest genspu regmap spumap hosts emit spurun vec space gen spurungen)
@@ -97,10 +97,15 @@ if(XSPE_MACHINE STREQUAL "n64")
     include(${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake)
     xspe_lv2_lisp_host(n64_lv2_host ${PROJECT_SOURCE_DIR})
     xspe_lv2_spu_link(n64_lv2_host ${PROJECT_SOURCE_DIR})
+    # declarative static k*(n+c) planner for :isa units: wait-heavy -> PPU, compute-heavy -> SPU, --rsp-spu-check parity
     if(XSPE_MODE STREQUAL "lle")
+        xspe_eval_test(n64_rspplan_lle ${n64_rspspu} ${PROJECT_SOURCE_DIR}/tests/rec/spukitplans.lisp ${n64_rec}/spuunit.lisp --package-alias-clear
+            ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${n64_lv2_host} ${PROJECT_SOURCE_DIR}/src/run/unit.lisp ${PROJECT_SOURCE_DIR}/tests/rec/rspstate.lisp ${n64_t}/rspplan.lisp)
         xspe_eval_test(n64_rspspu_lle ${n64_rspspu} ${PROJECT_SOURCE_DIR}/tests/rec/spukitplans.lisp ${n64_rec}/spuunit.lisp --package-alias-clear
             ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${n64_lv2_host} ${PROJECT_SOURCE_DIR}/src/run/unit.lisp ${PROJECT_SOURCE_DIR}/tests/rec/rspstate.lisp ${n64_t}/rspspu.lisp)
     else()
+        xspe_eval_test(n64_rspplan ${n64_rspspu} ${PROJECT_SOURCE_DIR}/tests/rec/spukitplans.lisp ${n64_rec}/spuunit.lisp --package-alias-clear
+            ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${n64_lv2_host} ${PROJECT_SOURCE_DIR}/src/run/unit.lisp ${PROJECT_SOURCE_DIR}/tests/rec/rspstate.lisp ${n64_t}/rspplan.lisp)
         xspe_eval_test(n64_rspspu ${n64_rspspu} ${PROJECT_SOURCE_DIR}/tests/rec/spukitplans.lisp ${n64_rec}/spuunit.lisp --package-alias-clear
             ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${n64_lv2_host} ${PROJECT_SOURCE_DIR}/src/run/unit.lisp ${PROJECT_SOURCE_DIR}/tests/rec/rspstate.lisp ${n64_t}/rspspu.lisp)
     endif()

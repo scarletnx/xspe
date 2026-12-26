@@ -1,0 +1,14 @@
+32 emitters of 377 forms: 189 steps, 253 constants, 287 tables
+static plan: k_ppu=122 ns k_spu=11 ns job=4460 ns cross=42 insns
+rsp: spu (ppu 0.12 us, spu 0.01 us an instruction, a job 4.5 us)
+rsp: ppu (ppu 0.12 us, spu 0.01 us an instruction, a job 4.5 us)
+wait-short: runs=0 ran=0 regime=ppu hash=ok
+rsp: spu (ppu 0.12 us, spu 0.01 us an instruction, a job 4.5 us)
+compute (no check): spu=4972/5003 regime=spu hash=ok
+rsp: static plan check: measured job 73.0 us differs from static 18.3 us (avg 1243 insns/job)
+rsp: a new program 2: number 1 differs least, in 13 of its 13 words, from 000 to 030
+rsp: ppu (ppu 0.12 us, spu 0.01 us an instruction, a job 4.5 us)
+wait-cop0: spu-ran=340 ppu-ran=1953 regime=ppu hash=ok
+compute (--rsp-spu-check): compared=4972 diffs=0 hash=identical
+n64_rspplan: ok
+[exit 0]
