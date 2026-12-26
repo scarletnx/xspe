@@ -10,3 +10,7 @@ xspe_eval_test(gxm_plan ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GXM} ${XSPE_GXM_PLAN} ${
 # the top-left rule, a colour against the 5-bit truncation, a scissor, a refusal
 xspe_eval_test(gxm_ref ${XSPE_CORE} ${gxm_t}/sgxbuild.lisp ${XSPE_LIB} ${XSPE_USSE} ${XSPE_USSE_COST} ${XSPE_USSE_DEV}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_USSE} ${XSPE_GXM} ${XSPE_GXM_PLAN} ${XSPE_GXM_HOST} ${gxm_t}/ref.lisp)
+# the rasterizer's instructions (raster.lisp) against the same written by hand (before.lisp) on random states
+xspe_eval_test(gxm_raster ${XSPE_CORE} ${gxm_t}/sgxbuild.lisp ${XSPE_LIB} ${XSPE_USSE} ${XSPE_USSE_COST} ${XSPE_USSE_DEV}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_USSE} ${XSPE_GXM} ${XSPE_GXM_PLAN} ${XSPE_GXM_HOST} ${gxm_t}/before.lisp
+    ${gxm_t}/j-states.lisp ${gxm_t}/raster.lisp)
