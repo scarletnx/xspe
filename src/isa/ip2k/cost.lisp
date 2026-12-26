@@ -46,4 +46,22 @@
    "Ubicom IP2022EXT (-mip2022ext) extended-flash 8-bit Harvard RISC GCC cost model [GCC16] *(unverified)*"
    (:taken-branch-penalty 2) ((:branch 3 2 "BR") (:crc 10 10 8 "ALU"))))
 
-(def-isa-cost-accessors ip2k :isas ip2k :default-model ip2k-gcc)
+(defun ip2k-insn-cost (insn &optional (model 'ip2k-gcc))
+  "-> the cost-entry of IP2K instruction INSN under MODEL, and the kind it is priced as."
+  (let ((i (if (symbolp insn) (find-insn 'ip2k insn) insn)))
+    (when (and i (insn-body i))
+      (cost-sem-entry (insn-body i) model 'ip2k i))))
+
+(defun ip2k-insn-cost-units (name &optional cost-model)
+  "Return COST-UNITS under COST-MODEL when supplied, or execution cycle count (1 ALU/bit/mov/mul, 2 branch/call/ret/skip) for NAME."
+  (if cost-model
+      (cost-units (ip2k-insn-cost name cost-model))
+      (let ((n (string-upcase (symbol-name name))))
+        (cond ((member n '("JMP" "CALL" "RET" "RETNP" "RETW_L" "RETI" "PAGE"
+                           "SB" "SNB" "CSEW_L" "CSNEW_L" "CSEW_FR" "CSNEW_FR"
+                           "INCSZ_FR" "INCSZW_FR" "DECSZ_FR" "DECSZW_FR"
+                           "INCSNZ_FR" "INCSNZW_FR" "DECSNZ_FR" "DECSNZW_FR"
+                           "PUSH_FR" "PUSH_L" "POP_FR" "FREAD" "FWRITE" "FERASE")
+                       :test #'string=)
+               2)
+              (t 1)))))

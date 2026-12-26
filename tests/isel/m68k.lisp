@@ -6,8 +6,9 @@
          (let* ((h (m68k-host host))
                 (ts (insn-pair-tilings guest h :result (insn-pair-result-from #'m68k-insn-result) :uwidth t)))
            (print-pair-tilings guest ts
-                               :header (format nil "~(~A -> ~A~): ~D ~(~A~) tiles (prices: core's generic CPU model)"
-                                               guest host (length (m68k-tiles host)) host)
+                               :header (format nil "~(~A -> ~A~): ~D ~(~A~) tiles (prices: ~(~A~))"
+                                               guest host (length (m68k-tiles host)) host
+                                               (isa.m68k::m68k-cost-model-for host))
                                :note-fn (lambda (i) (and (nth-value 3 (m68k-insn-result i)) "ccr not covered"))
                                :verify-fn (lambda (name plan dest traps samples)
                                             (verify-insn-pair guest h name plan dest traps samples))
