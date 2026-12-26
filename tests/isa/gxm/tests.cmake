@@ -10,7 +10,11 @@ xspe_eval_test(gxm_plan ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GXM} ${XSPE_GXM_PLAN} ${
 # the top-left rule, a colour against the 5-bit truncation, a scissor, a refusal
 xspe_eval_test(gxm_ref ${XSPE_CORE} ${gxm_t}/sgxbuild.lisp ${XSPE_LIB} ${XSPE_USSE} ${XSPE_USSE_COST} ${XSPE_USSE_DEV}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_USSE} ${XSPE_GXM} ${XSPE_GXM_PLAN} ${XSPE_GXM_HOST} ${gxm_t}/ref.lisp)
-# the rasterizer's instructions (raster.lisp) against the same written by hand (before.lisp) on random states
+# the rasterizer's instructions (raster.lisp) against the same written by hand (before.lisp) on random states, and
+# with a fault at one of them (plant.lisp): hook.lisp stands before ref.lisp, so that its calls can be taken over
+set(gxm_planted ${XSPE_GXM})
+list(FIND gxm_planted ${PROJECT_SOURCE_DIR}/src/isa/gxm/ref.lisp gxm_at)
+list(INSERT gxm_planted ${gxm_at} ${gxm_t}/hook.lisp)
 xspe_eval_test(gxm_raster ${XSPE_CORE} ${gxm_t}/sgxbuild.lisp ${XSPE_LIB} ${XSPE_USSE} ${XSPE_USSE_COST} ${XSPE_USSE_DEV}
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_USSE} ${XSPE_GXM} ${XSPE_GXM_PLAN} ${XSPE_GXM_HOST} ${gxm_t}/before.lisp
-    ${gxm_t}/j-states.lisp ${gxm_t}/raster.lisp)
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_USSE} ${gxm_planted} ${XSPE_GXM_PLAN} ${XSPE_GXM_HOST} ${gxm_t}/before.lisp
+    ${gxm_t}/plant.lisp ${gxm_t}/j-states.lisp ${gxm_t}/raster.lisp)

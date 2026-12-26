@@ -1,2 +1,2 @@
 (in-package :isa.gxm)
-(defconstant j-states 300)
+(defconstant j-states 600)
