@@ -7,6 +7,7 @@
   :hosts (:spv-float-flush-any :spv-float-any)
   :device-modes (:nan-preserve)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
   :names (isa.nvsass::exit isa.nvsass::ald isa.nvsass::ast isa.nvsass::fadd-r isa.nvsass::fmul-i))
@@ -22,6 +23,7 @@
   :hosts (:spv-float-flush-any :spv-float-any)
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
   :names (isa.nvsass::exit isa.nvsass::ald isa.nvsass::ast isa.nvsass::fadd-r isa.nvsass::i2f-r isa.nvsass::bfi-i isa.nvsass::fmul-i))

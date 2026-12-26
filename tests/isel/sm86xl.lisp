@@ -68,6 +68,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov-ir isa.nvsass::i2f-rr isa.nvsass::ffma-rr isa.nvsass::ffma-ri isa.nvsass::ffma-cr isa.nvsass::ffma-ir))
 
 (define-spv-translator sm86io :isa isa.nvsass::sm86 :hosts (:spv-float-flush :spv-float)
+  :combine isa.nvsass:*sm86-modifier-sets*
   :decode isa.nvsass::sm86-decode :guard isa.nvsass::sm86-guard
   :io (:in isa.nvsass::ain :out isa.nvsass::aout)
   :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
