@@ -281,6 +281,73 @@ CTIL_INLINE void ctil_atomic_store32(uintptr_t a, uint32_t v)
 	*(volatile uint32_t *)a = v;
 #endif
 }
+/* Relaxed typed-array atomic loads and stores (core:atomic-aref, core:atomic-set-aref). */
+CTIL_INLINE uint8_t ctil_atomic_load8_relaxed(const uint8_t *p)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+	return *(const volatile uint8_t *)p;
+#endif
+}
+CTIL_INLINE void ctil_atomic_store8_relaxed(uint8_t *p, uint8_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#else
+	*(volatile uint8_t *)p = v;
+#endif
+}
+CTIL_INLINE uint16_t ctil_atomic_load16_relaxed(const uint16_t *p)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+	return *(const volatile uint16_t *)p;
+#endif
+}
+CTIL_INLINE void ctil_atomic_store16_relaxed(uint16_t *p, uint16_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#else
+	*(volatile uint16_t *)p = v;
+#endif
+}
+CTIL_INLINE uint32_t ctil_atomic_load32_relaxed(const uint32_t *p)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+	return *(const volatile uint32_t *)p;
+#endif
+}
+CTIL_INLINE void ctil_atomic_store32_relaxed(uint32_t *p, uint32_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#else
+	*(volatile uint32_t *)p = v;
+#endif
+}
+CTIL_INLINE uint64_t ctil_atomic_load64_relaxed(const uint64_t *p)
+{
+#if (defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)) && \
+    (!defined(__GCC_ATOMIC_LLONG_LOCK_FREE) || __GCC_ATOMIC_LLONG_LOCK_FREE == 2)
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+	return *(const volatile uint64_t *)p;
+#endif
+}
+CTIL_INLINE void ctil_atomic_store64_relaxed(uint64_t *p, uint64_t v)
+{
+#if (defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)) && \
+    (!defined(__GCC_ATOMIC_LLONG_LOCK_FREE) || __GCC_ATOMIC_LLONG_LOCK_FREE == 2)
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#else
+	*(volatile uint64_t *)p = v;
+#endif
+}
 
 /* the part of an accessor a fast path rarely takes (a word across the memory's top or an aliased page): out of
    line and cold, so that only the fast path is inlined where the accessor is used */
