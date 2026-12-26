@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/lockneverweakafter.lisp:<line>: while the lock WT is held, WT-GPU-STALL is reached, which WT forbids (:GPU-WAIT, through MAIN -> WT-WEAK-BODY): (CORE::WT-GPU-STALL CORE::X)
+[exit 1]
