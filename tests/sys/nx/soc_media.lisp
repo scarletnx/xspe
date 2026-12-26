@@ -124,6 +124,18 @@
                (loop for i below 256 always (= (aref (tfalcon-imem *vic*) (+ #x400 i)) 0))
                (soc-read32 #x70019008) (soc-read32 #x7001900C))
          '(2 t #x6000006C #x80005000))
+  ;; the same page from DMATRFFBOFFS 100h: the address asked for, not its page's
+  (check "VIC at an offset in a page that is not there: the fault names base + offset"
+         (list (transfer #x54340000 #x80005000 #x100 #x400 #x610) (soc-read32 #x70019008) (soc-read32 #x7001900C))
+         '(2 #x6000006C #x80005100))
+  ;; 256 bytes from 8000_3F80h: the second half is in the page 8000_4000h, which is not there
+  (put-block #x80234F80 #x3C)
+  (check "VIC across a page's end: the bytes before it, then zeros and a fault that names the next page"
+         (list (transfer #x54340000 #x80003000 #xF80 #x500 #x600)
+               (loop for i below 128 always (= (aref (tfalcon-dmem *vic*) (+ #x500 i)) (logxor i #x3C)))
+               (loop for i from 128 below 256 always (= (aref (tfalcon-dmem *vic*) (+ #x500 i)) 0))
+               (soc-read32 #x7001900C))
+         '(2 t t #x80004000))
   (soc-reset)
   (check "soc-reset clears IMEM and DMEM" (list (aref (tfalcon-imem *vic*) #x201) (aref (tfalcon-dmem *vic*) 1)) '(0 0)))
 

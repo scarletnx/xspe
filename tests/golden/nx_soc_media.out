@@ -30,6 +30,8 @@ ok VIC through its SMMU client: the bytes of the page it maps
 ok NVDEC, its ASID register clear: a physical address
 tegra mc: an SMMU fault: client 284 ASID 05 device address 080005000 (said once)
 ok VIC at an address with no page: zeros, the MC's fault
+ok VIC at an offset in a page that is not there: the fault names base + offset
+ok VIC across a page's end: the bytes before it, then zeros and a fault that names the next page
 ok soc-reset clears IMEM and DMEM
 nx_soc_media: all passed
 [exit 0]

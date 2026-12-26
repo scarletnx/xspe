@@ -67,9 +67,11 @@
     (dotimes (i n)
       (let ((a (wrap 64 (+ src i))) (b 0))
         (declare (type u64 a) (type (unsigned-byte 8) b))
-        ;; a translation holds for the page
+        ;; a translation holds for the page; the address asked for is the byte's own, so that a fault in the
+        ;; transfer's first page names it (which bits the chip's MC_ERR_ADR keeps of it is *unverified*)
         (when (or (= i 0) (= (ldb (byte 12 0) a) 0))
-          (setq page (tfalcon-iova f (logand a #xFFFFFFFFFFFFF000))))
+          (setq page (tfalcon-iova f a))
+          (unless (= page +tmc-fault+) (setq page (logand page #xFFFFFFFFFFFFF000))))
         (unless (= page +tmc-fault+)
           (setq b (dev-dma-read8 (+ page (ldb (byte 12 0) a)))))
         (if (logbitp 4 cmd)
