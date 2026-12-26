@@ -241,11 +241,21 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (when (or (= bytes 0) (> bytes (- #xFFFFFFFFFFFFFFFF gva)))
     (return-from mx-gpu-resident-span-p 0))
-  (let ((end (+ gva bytes)))
-    (declare (type (unsigned-byte 64) end))
-    (dotimes (i *mx-res-n* 0)
-      (when (and (>= gva (aref *mx-res-base* i)) (<= end (aref *mx-res-end* i)))
-        (return 1)))))
+  (let* ((end (+ gva bytes))
+         (n (grs-n *mx-resident*))
+         (bases (grs-base *mx-resident*))
+         (ends (grs-end *mx-resident*))
+         (lo 0)
+         (hi n))
+    (declare (type (unsigned-byte 64) end)
+             (type (unsigned-byte 32) n lo hi))
+    (loop while (< lo hi) do
+      (let ((mid (ash (+ lo hi) -1)))
+        (declare (type (unsigned-byte 32) mid))
+        (if (> (aref ends mid) gva)
+            (setq hi mid)
+            (setq lo (+ mid 1)))))
+    (if (and (< lo n) (<= (aref bases lo) gva) (<= end (aref ends lo))) 1 0)))
 
 ;;; ---- page-bloom filters for mx-wrote fast-path rejection ---------------------------------------------------------
 
