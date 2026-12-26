@@ -320,6 +320,8 @@ set(XSPE_CORE_GRV
     ${CMAKE_CURRENT_LIST_DIR}/core/grvpack.lisp)
 # the work of a grv program in the cost models' kinds: build time only, loaded after XSPE_CORE_GRV by what prices one
 set(XSPE_CORE_GRVWORK ${CMAKE_CURRENT_LIST_DIR}/core/grvwork.lisp)
+# host-neutral derived core:grv lowering engine (no plan search reads it)
+set(XSPE_CORE_GRVDERIVE ${CMAKE_CURRENT_LIST_DIR}/core/grvderive.lisp)
 # a machine's pixel as instructions -> its graph (core/grvpixel.lisp, all of it a kit has), and what makes the graph's
 # function once for a build: the pass over a rule's body, the search's cover, and the script that writes the function
 set(XSPE_CORE_GRVPIXEL ${CMAKE_CURRENT_LIST_DIR}/core/grvpixel.lisp)

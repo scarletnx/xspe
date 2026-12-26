@@ -988,6 +988,14 @@ xspe_lower_run(rec_spuprogc rec_spuprogc NO_ECL ${rec_spukit} ${CMAKE_CURRENT_LI
 xspe_eval_test(rec_spujobs ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp ${CMAKE_CURRENT_LIST_DIR}/spujobs.lisp)
 xspe_eval_test(rec_spujobsrsp ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spujobsrsp.lisp)
+# derived Cell SPU back end of core:grv (src/core/grvderive.lisp + src/rec/grvspu.lisp): SAT round-trip proof of
+# emitted DEFINSN words, all 61 32-bit grv kinds (int + exact IEEE-754 f32), structured gamma/theta/pixel/compute
+# graphs, and MFC DMA strip jobs run in the PC SPU interpreter bit-for-bit against grv-fold / grvrun
+xspe_eval_test(rec_grvspu ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_CORE_GRVDERIVE} ${XSPE_SPU} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp
+    ${XSPE_REC_GRVSPU} ${CMAKE_CURRENT_LIST_DIR}/grvspu.lisp)
 
 if(NOT "ppc" IN_LIST XSPE_GUESTS)
     return()
