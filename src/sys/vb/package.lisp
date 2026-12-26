@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.vb
-  (:use :cl :core :lib :isa.v810)
+  (:use :cl :core :lib :isa.v810 :isa.vbvip)
   (:export
    #:*cpu* #:*now* #:*insns* #:*frames* #:*vb-stop* #:*frame-limit* #:*insn-limit*
    #:*cpi* #:*unmapped* #:*entry-pc* #:*stereo-mode* #:*rom-size* #:*rom-mask*
