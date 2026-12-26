@@ -2107,6 +2107,29 @@ static void pipe_cache_close(void)
 	CTIL_N(vk_pipeline_cache_used) = 0;
 }
 
+#ifdef VK_EXT_external_memory_host
+static const VkBufferUsageFlags host_import_usage =
+    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+
+static int host_import_supported(VkPhysicalDevice pd)
+{
+	VkPhysicalDeviceExternalBufferInfo info = {0};
+	VkExternalBufferProperties props = {0};
+	VkExternalMemoryFeatureFlags features;
+	info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO;
+	info.usage = host_import_usage;
+	info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+	props.sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES;
+	vkGetPhysicalDeviceExternalBufferProperties(pd, &info, &props);
+	features = props.externalMemoryProperties.externalMemoryFeatures;
+	/* The import allocation has no VkMemoryDedicatedAllocateInfo. */
+	return (features & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) &&
+	       !(features & VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT) &&
+	       (props.externalMemoryProperties.compatibleHandleTypes & info.handleType);
+}
+#endif
+
 static int make_device(void)
 {
 	VkQueueFamilyProperties qf[16];
@@ -2524,7 +2547,7 @@ static int make_device(void)
 		hp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT;
 		p2.pNext = &hp;
 		vkGetPhysicalDeviceProperties2(P.pd, &p2);
-		if (hp.minImportedHostPointerAlignment > 0 &&
+		if (host_import_supported(P.pd) && hp.minImportedHostPointerAlignment > 0 &&
 		    (hp.minImportedHostPointerAlignment & (hp.minImportedHostPointerAlignment - 1)) == 0) {
 			P.ext_mem_host = 1;
 			P.ext_mem_host_align = (uint64_t)hp.minImportedHostPointerAlignment;
@@ -3874,6 +3897,20 @@ uint32_t CTIL_N(host_vkp_astc_ldr)(void)
 	return P.open ? (uint32_t)P.tex_astc_ldr : 0u;
 }
 
+uint32_t CTIL_N(host_vkp_uma_capacity)(void)
+{
+#ifdef VK_EXT_external_memory_host
+	VkPhysicalDeviceProperties props;
+	if (P.open && P.ext_mem_host) {
+		vkGetPhysicalDeviceProperties(P.pd, &props);
+		if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ||
+		    props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+			return (uint32_t)(sizeof P.host_bufs / sizeof P.host_bufs[0]);
+	}
+#endif
+	return 0;
+}
+
 /* minImportedHostPointerAlignment in bytes when VK_EXT_external_memory_host is active, else 0 */
 uint32_t CTIL_N(host_vkp_host_mem_import_align)(void)
 {
@@ -3923,16 +3960,23 @@ uint64_t CTIL_N(host_vkp_import_host_buffer)(uint64_t ptr, uint64_t size)
 	bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	bi.pNext = &eb;
 	bi.size = size;
-	bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-	           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-	           VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+	bi.usage = host_import_usage;
 	bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	if (vkCreateBuffer(P.dev, &bi, NULL, &buf) != VK_SUCCESS)
 		return 0;
 
-	vkGetBufferMemoryRequirements(P.dev, buf, &mr);
+	VkBufferMemoryRequirementsInfo2 info = {0};
+	VkMemoryDedicatedRequirements dedicated = {0};
+	VkMemoryRequirements2 req = {0};
+	info.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2;
+	info.buffer = buf;
+	dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS;
+	req.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
+	req.pNext = &dedicated;
+	vkGetBufferMemoryRequirements2(P.dev, &info, &req);
+	mr = req.memoryRequirements;
 	mask = mr.memoryTypeBits & hp.memoryTypeBits;
-	if (!mask) {
+	if (dedicated.requiresDedicatedAllocation || !mask || mr.size > size) {
 		vkDestroyBuffer(P.dev, buf, NULL);
 		return 0;
 	}
@@ -3942,14 +3986,6 @@ uint64_t CTIL_N(host_vkp_import_host_buffer)(uint64_t ptr, uint64_t size)
 		if ((mask & (1u << i)) && (mp.memoryTypes[i].propertyFlags & want) == want) {
 			best = i;
 			break;
-		}
-	}
-	if (best == UINT32_MAX) {
-		for (i = 0; i < mp.memoryTypeCount; i++) {
-			if (mask & (1u << i)) {
-				best = i;
-				break;
-			}
 		}
 	}
 	if (best == UINT32_MAX) {

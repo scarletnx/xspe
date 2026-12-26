@@ -40,7 +40,6 @@
   (export '(+gpuuma-max+ +gpuuma-window-shift+ +gpuuma-window-bytes+
             +gpuuma-idle-presents+ +gpuuma-refused-max+
             +gpuuma-front-cap+ +gpuuma-page-shift+ +gpuuma-page-bytes+
-            +gpuuma-dear-submit-ns-mib+ +gpuuma-default-copy-ns-mib+
             +gpuuma-model-copy+ +gpuuma-model-uma+ +gpuuma-model-uma-dear+
             +gpuuma-mode-auto+ +gpuuma-mode-copy+ +gpuuma-mode-in-place+
             +gpuuma-use-input+ +gpuuma-use-cbuf+ +gpuuma-use-storage+
@@ -74,8 +73,6 @@
 (defconstant +gpuuma-front-prune-at+ 3072)
 (defconstant +gpuuma-page-shift+ 12)
 (defconstant +gpuuma-page-bytes+ 4096)
-(defconstant +gpuuma-dear-submit-ns-mib+ 6400)
-(defconstant +gpuuma-default-copy-ns-mib+ 125000)
 
 (defconstant +gpuuma-model-copy+ 0)
 (defconstant +gpuuma-model-uma+ 1)
@@ -165,7 +162,7 @@
   (mode 0 :type (unsigned-byte 8))
   (import-align 4096 :type (unsigned-byte 64))
   (submit-ns-mib 0 :type (unsigned-byte 64))
-  (copy-ns-mib 125000 :type (unsigned-byte 64))
+  (copy-ns-mib 0 :type (unsigned-byte 64))
   ;; Present clock (1-based so 0 means never)
   (present-seq 1 :type (unsigned-byte 32))
   ;; Telemetry counters
@@ -234,7 +231,7 @@
         (gu-mode u) mode
         (gu-import-align u) import-align
         (gu-submit-ns-mib u) submit-ns-mib
-        (gu-copy-ns-mib u) (if (> copy-ns-mib 0) copy-ns-mib +gpuuma-default-copy-ns-mib+))
+        (gu-copy-ns-mib u) copy-ns-mib)
   nil)
 
 (defun gpuuma-reset (u)
