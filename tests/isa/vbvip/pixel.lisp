@@ -146,7 +146,7 @@
   (host-newline)
   nil)
 
-(defun main ()
+(define-entry main "main" ()
   (window-judge 96)
   (let ((windows *differ*))
     (declare (type u32 windows))
