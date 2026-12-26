@@ -1,4 +1,3 @@
-nds: the 3D engine's draws are not described for the presenter (rules nds-spans); the processor draws the 3D picture
 present: nds-ea-card asks for more than 16 draws of one picture: the processor makes the picture
 nds-pic-reset: ready=1->1 late=0 f1=1/0 f2=1/0
 nds-pic-map: band=1 gpu=1 diff=0

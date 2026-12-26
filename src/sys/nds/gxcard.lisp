@@ -12,7 +12,7 @@
 
 (in-package :isa.ndsgx)
 
-(export '(gx-card-open *gx-card* *gx-card-check*))
+(export '(gx-card-open gx-card-invalidate *gx-card* *gx-card-check*))
 
 (declaim (type u8 *gx-card* *gx-card-drawing* *gx-card-missed* *gx-card-said*) (type u32 *gx-card-bound*)
          (type u64 *gx-card-check* *gx-card-frames*))
@@ -83,9 +83,14 @@
 
 ;;; ---- the card's memory ------------------------------------------------------------------------------
 
+(defun gx-card-invalidate ()
+  "Force re-upload of texture and palette memories to the card before the next render (e.g. after save-state load)."
+  (setq *gx-card-bound* (wrap 32 (- *px-bound* 1)))
+  nil)
+
 (defun gx-card-open ()
   "the card's memory -> 0, or negative (the processor draws then)"
-  (let ((r (build-case ((:gpu-voodoo :gpu-pica) -2) (t (present:present-raster-memory 1024 1024 32)))))
+  (let ((r (present:pixel-raster-open-memory 1024 1024 32)))
     (declare (type s32 r))
     (if (/= r 0)
         (setq *gx-card* 0)
@@ -93,33 +98,34 @@
     r))
 
 (defun gx-card-memories (p)
-  "the texture image and the palette of P to the card, when P has bound them since"
+  "the texture image and the palette of P to the card, when P has bound them since -> 1, or 0 on upload failure"
   (declare (type prim p))
   (when (/= *gx-card-bound* *px-bound*)
-    (build-case
-      ((:gpu-voodoo :gpu-pica) nil)
-      (t
     (let ((at (present:present-raster-upload-begin 1024 256)))
       (declare (type u32 at))
+      (when (= at #xFFFFFFFF)
+        (setq *gx-card-missed* 1)
+        (return-from gx-card-memories 0))
       (dotimes (i 262144) (present:present-raster-put32 (+ at (* 4 i)) (aref (pixel-texture p) i)))
       (present:present-raster-upload 0 512 1024 256 at))
     (let ((at (present:present-raster-upload-begin 1024 128)))
       (declare (type u32 at))
+      (when (= at #xFFFFFFFF)
+        (setq *gx-card-missed* 1)
+        (return-from gx-card-memories 0))
       (dotimes (i 131072) (present:present-raster-put32 (+ at (* 4 i)) (aref (pixel-palette p) i)))
-      (present:present-raster-upload 0 256 1024 128 at))))
+      (present:present-raster-upload 0 256 1024 128 at))
     (setq *gx-card-bound* *px-bound*))
-  nil)
+  1)
 
 (defun gx-card-fetch (row words)
   "the 49152 words of the card's memory from row ROW on into WORDS -> 1, or 0 when they were not read"
   (declare (type u32 row) (type (simple-array u32 (49152)) words))
-  (build-case
-    ((:gpu-voodoo :gpu-pica) 0)
-    (t (if (/= (present:present-raster-read 0 row 1024 48) 0)
-           0
-           (progn
-             (dotimes (i 49152) (setf (aref words i) (present:present-raster-get (* 4 i) 4)))
-             1)))))
+  (if (/= (present:present-raster-read 0 row 1024 48) 0)
+      0
+      (progn
+        (dotimes (i 49152) (setf (aref words i) (present:present-raster-get (* 4 i) 4)))
+        1)))
 
 (defun gx-card-compare (p)
   "the card's picture, fetched, against the processor's in P: how many pixels differ, and the first"
@@ -136,8 +142,12 @@
         (host-write-string ": equal")
         (progn (host-write-string ": ") (host-write-udec n) (host-write-string " pixels differ, the first at ")
                (host-write-udec (logand first 255)) (host-write-string ",") (host-write-udec (ash first -8))
-               (host-write-string ": card ") (host-write-hex (aref *gx-card-col* first) 8)
-               (host-write-string " processor ") (host-write-hex (aref (gx-col p) first) 8)))
+               (host-write-string ": card col ") (host-write-hex (aref *gx-card-col* first) 8)
+               (host-write-string " dep ") (host-write-hex (aref *gx-card-dep* first) 8)
+               (host-write-string " att ") (host-write-hex (aref *gx-card-att* first) 8)
+               (host-write-string ", processor col ") (host-write-hex (aref (gx-col p) first) 8)
+               (host-write-string " dep ") (host-write-hex (aref (gx-dep p) first) 8)
+               (host-write-string " att ") (host-write-hex (aref (gx-att p) first) 8)))
     (host-newline))
   nil)
 
@@ -145,20 +155,31 @@
   "the picture by the card -> 1, or 0 when the processor is to draw it"
   (declare (type prim p))
   (when (= *gx-card* 0) (return-from gx-card-render 0))
-  (gx-card-memories p)
-  (setq *gx-card-frames* (wrap 64 (+ *gx-card-frames* 1)) *gx-card-missed* 0 *gx-card-drawing* 1)
-  (gx-render-picture p)
-  (setq *gx-card-drawing* 0)
-  (let ((check (if (and (/= *gx-card-check* 0) (= (mod *gx-card-frames* *gx-card-check*) 0)) 1 0)))
-    (declare (type u8 check))
-    (when (or (= *gx-card-missed* 1)
-              (= (gx-card-fetch 0 *gx-card-col*) 0)
-              (and (= check 1) (or (= (gx-card-fetch 64 *gx-card-dep*) 0) (= (gx-card-fetch 128 *gx-card-att*) 0))))
-      (when (= *gx-card-said* 0)
-        (setq *gx-card-said* 1)
-        (host-write-string "nds: the card does not draw a picture of the 3D engine; the processor draws it") (host-newline))
-      (return-from gx-card-render 0))
-    (if (= check 1)
-        (progn (gx-render-picture p) (gx-card-compare p))
-        (dotimes (i 49152) (setf (aref (gx-col p) i) (aref *gx-card-col* i)))))
+  (setq *gx-card-missed* 0)
+  (when (= (gx-card-memories p) 0)
+    (when (= *gx-card-said* 0)
+      (setq *gx-card-said* 1)
+      (host-write-string "nds: the card does not draw a picture of the 3D engine; the processor draws it") (host-newline))
+    (return-from gx-card-render 0))
+  (let ((draws-before (gx-draws p)))
+    (declare (type u64 draws-before))
+    (setq *gx-card-frames* (wrap 64 (+ *gx-card-frames* 1)) *gx-card-drawing* 1)
+    (gx-render-picture p)
+    (setq *gx-card-drawing* 0)
+    (let ((check (if (and (/= *gx-card-check* 0) (= (mod *gx-card-frames* *gx-card-check*) 0)) 1 0)))
+      (declare (type u8 check))
+      (when (or (= *gx-card-missed* 1)
+                (= (gx-card-fetch 0 *gx-card-col*) 0)
+                (and (= check 1) (or (= (gx-card-fetch 64 *gx-card-dep*) 0) (= (gx-card-fetch 128 *gx-card-att*) 0))))
+        (setf (gx-draws p) draws-before)
+        (when (= *gx-card-said* 0)
+          (setq *gx-card-said* 1)
+          (host-write-string "nds: the card does not draw a picture of the 3D engine; the processor draws it") (host-newline))
+        (return-from gx-card-render 0))
+      (if (= check 1)
+          (progn
+            (setf (gx-draws p) draws-before)
+            (gx-render-picture p)
+            (gx-card-compare p))
+          (dotimes (i 49152) (setf (aref (gx-col p) i) (aref *gx-card-col* i))))))
   1)

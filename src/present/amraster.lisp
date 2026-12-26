@@ -48,7 +48,7 @@
 (defconstant +put-span-words+ 262144 "maximum u32 span words copied in one call (matching hosts.lisp)")
 (defconstant +amr-param-bytes+ 512 "parameter block alignment & size (matching raster.lisp)")
 (defconstant +amr-kernarg-stride+ 128 "per-dispatch kernarg block stride (64-byte bindings + 32-byte params + pad)")
-(defconstant +amr-max-pipes+ 64 "maximum compiled grvrdna compute pipelines")
+(defconstant +amr-max-pipes+ 512 "maximum compiled grvrdna compute pipelines")
 (defconstant +amr-float-mode+ #xF0 "COMPUTE_PGM_RSRC1 FLOAT_MODE: RNE, f32 & f64 denormals preserved")
 (defconstant +amr-ib-reserve+ 256 "IB dwords reserved for final flush, acquire, and padding")
 
@@ -370,7 +370,7 @@
          (type (simple-array u32 (3)) *amr-slot-show-w* *amr-slot-show-h* *amr-dmabuf-w* *amr-dmabuf-h*
                *amr-scanout-off* *amr-scanout-w* *amr-scanout-h*)
          (type (simple-array u32 (7)) *amr-param-shadow*)
-         (type (simple-array u8 (64)) *amr-pipe-pass*)
+         (type (simple-array u8 (512)) *amr-pipe-pass*)
          (type u32 *amr-mem-w* *amr-mem-h* *amr-mem-bits* *amr-mem-bytes* *amr-rb-bytes*
                *amr-ib-slot-bytes* *amr-ka-slot-bytes* *amr-up-slot-bytes* *amr-pic-slot-bytes*
                *amr-ib-total* *amr-ka-total* *amr-up-total* *amr-recs-total* *amr-out-total*
@@ -385,8 +385,8 @@
                *amr-gpu-write-fence* *amr-slot-work* *amr-fused* *amr-rb-fence* *amr-cur-out-va*
                *amr-userptr-host* *amr-userptr-va* *amr-up-in-place-va* *amr-up-in-place-bytes*
                *amr-last-up-begin-head*)
-         (type (simple-array u64 (64)) *amr-pipe-va*)
-         (type (simple-array u32 (64)) *amr-pipe-ndw* *amr-pipe-vgprs* *amr-pipe-sgprs*)
+         (type (simple-array u64 (512)) *amr-pipe-va*)
+         (type (simple-array u32 (512)) *amr-pipe-ndw* *amr-pipe-vgprs* *amr-pipe-sgprs*)
          (type rdna-ib *amr-ib*)
          (type gputrack:gputrack-budget *amr-budget*))
 
@@ -401,7 +401,7 @@
 (defparameter *amr-barriers-wait* 0 "PR 10 CS_PARTIAL_FLUSH-only (:wait) barriers emitted (no ACQUIRE_MEM)")
 (defparameter *amr-barriers-elided* 0 "PR 10 redundant barriers elided by bufplan-barrier")
 (defparameter *amr-barriers-host* 0 "PR 10 GL2 writeback (:host) barriers emitted")
-(defvar *amr-pipe-pass* (make-array 64 :element-type 'u8 :initial-element 2)
+(defvar *amr-pipe-pass* (make-array 512 :element-type 'u8 :initial-element 2)
   "PR 10 pass kind per pipeline: 2 draws (writes mem), 3 picture (writes out only)")
 (defparameter *amr-bo-ib*  0)
 (defparameter *amr-bo-sh*  0)
@@ -497,10 +497,10 @@
 (declaim (type u64 *amr-slot-up-bytes*) (type u8 *amr-slot-up-only*))
 (defparameter *amr-slot-up-bytes* 0 "gs-rows-up bytes recorded in the active slot not yet counted or sampled")
 (defparameter *amr-slot-up-only* 1 "1 while the active slot holds only gs-rows-up rect copies (eligible for sync sample)")
-(defvar *amr-pipe-va*    (make-array 64 :element-type 'u64 :initial-element 0))
-(defvar *amr-pipe-ndw*   (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *amr-pipe-vgprs* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *amr-pipe-sgprs* (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *amr-pipe-va*    (make-array 512 :element-type 'u64 :initial-element 0))
+(defvar *amr-pipe-ndw*   (make-array 512 :element-type 'u32 :initial-element 0))
+(defvar *amr-pipe-vgprs* (make-array 512 :element-type 'u32 :initial-element 0))
+(defvar *amr-pipe-sgprs* (make-array 512 :element-type 'u32 :initial-element 0))
 (defvar *amr-ib* (make-rdna-ib))
 (defvar *amr-budget* (gputrack:make-gputrack-budget))
 
@@ -1174,7 +1174,7 @@
 
 (defun present-raster-module-pipeline ()
   "compile the current grv graph with grvrdna-compile (wave32) and upload its RDNA 2/4 code into the
-   shaders BO -> 1-based pipeline handle (1..64), or 0 on refusal"
+   shaders BO -> 1-based pipeline handle (1..512), or 0 on refusal"
   (when (or (= *amr-open* 0) (= *am-gpu* 0) (>= *amr-npipes* +amr-max-pipes+))
     (return-from present-raster-module-pipeline 0))
   (setq isel::*grv-group-log2* 5)

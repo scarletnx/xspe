@@ -37,7 +37,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-pixel-picture pixel-card-reset pixel-card-memory pixel-card-stores
-            pixel-raster-open pixel-picture-room pixel-picture-output pixel-picture-show)))
+            pixel-raster-open pixel-raster-open-memory pixel-picture-room pixel-picture-output pixel-picture-show)))
 
 (defconstant +pixel-programs+ 32 "the programs of one picture that are kept compiled")
 (defconstant +pixel-draws+ 16 "the draws of a picture; past that the processor makes it")
@@ -96,7 +96,8 @@
   (dotimes (i 16)
     (setf (aref *pixel-page* i) +pixel-no-memory+
           (aref *pixel-memory-at* i) 0
-          (aref *pixel-band* i) 0))
+          (aref *pixel-band* i) 0
+          (aref *pixel-base* i) 0))
   nil)
 
 (defun pixel-card-memory (memory shift first)
@@ -104,7 +105,8 @@
   (declare (type u32 memory shift first))
   (setf (aref *pixel-page* memory) +pixel-card+
         (aref *pixel-memory-at* memory) shift
-        (aref *pixel-band* memory) first)
+        (aref *pixel-band* memory) first
+        (aref *pixel-base* memory) 0)
   nil)
 
 (defun pixel-card-stores (merge-atomic)
@@ -140,6 +142,14 @@
       (sx-when-end when)))
   (setq core:*pixel-store-n* 0)
   nil)
+
+(defun pixel-raster-open-memory (width height bits)
+  "open the compute rasterizer's local memory (WIDTH x HEIGHT x BITS) and record *PIXEL-RASTER* so 2D PIXEL-RASTER-OPEN reuses it -> 0 or negative"
+  (declare (type u32 width height bits))
+  (let ((r (present-raster-memory width height bits)))
+    (declare (type s32 r))
+    (setq *pixel-raster* (if (= r 0) 1 2))
+    r))
 
 (defun pixel-raster-open ()
   "has this host the compute rasterizer's calls? They want a memory of their own, a small one: no picture here reads it"
@@ -372,7 +382,8 @@
                      (present-raster-put32 block data)
                      (present-raster-put32 (+ block 20) first)
                      (present-raster-put32 (+ block 24) y-off)
-                     (present-raster-dispatch (aref ,*of* d) block ,now-w (- (aref ,(getf r :first) (+ d 1)) first))))
+                     (when (= (present-raster-dispatch (aref ,*of* d) block ,now-w (- (aref ,(getf r :first) (+ d 1)) first)) 0)
+                       (return-from ,draw 0))))
                  image))
              (defun ,name ()
                ,(format nil "the picture of ~(~A~) by the graphics chip, as the frame -> 1, or 0 when it was not made" isa)

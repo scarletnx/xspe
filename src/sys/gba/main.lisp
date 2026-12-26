@@ -56,4 +56,5 @@
 
 (defun machine-size () (+ 240 (* 65536 160)))
 (defun machine-title-id () (title-word-code sys.gba::*gamecode*))
+(defun board-open () 0)
 (defun board-load () (gba-load-cart *opt-image*))

@@ -4,12 +4,13 @@
 (in-package :present)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(define-pixel-picture define-pixel-draws pixel-raster-open pixel-picture-room pixel-picture-output pixel-picture-show)))
+  (export '(define-pixel-picture define-pixel-draws pixel-raster-open pixel-raster-open-memory pixel-picture-room pixel-picture-output pixel-picture-show)))
 
 (declaim (type u32 *pixel-raster*))
 (defparameter *pixel-raster* 0 "1 when it was said")
 
 (defun pixel-raster-open () nil)
+(defun pixel-raster-open-memory (width height bits) (declare (type u32 width height bits) (ignore width height bits)) -2)
 (defun pixel-picture-room (bytes) (declare (type u32 bytes) (ignore bytes)) 0)
 (defun pixel-picture-output (w h) (declare (type u32 w h) (ignore w h)) 0)
 (defun pixel-picture-show (image w h) (declare (type u32 image w h) (ignore image w h)) nil)

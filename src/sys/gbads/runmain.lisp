@@ -30,7 +30,7 @@
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *board-deterministic* (if (= *opt-deterministic* 1) 1 0))
-  (gbads-conc-set-deterministic *board-deterministic*)
+  (gbads-conc-set-deterministic (if (machine-deterministic-p) 1 0))
   (gbads-sched-host-set (if (machine-deterministic-p) 0 1)))
 
 ;; a state loaded: the recompiler's blocks of the code before it dropped
@@ -39,7 +39,7 @@
   (let* ((s (machine-size)) (w (ldb (byte 16 0) s)) (h (ldb (byte 16 16) s)))
     (declare (type u32 s w h))
     (present:present-video-mode w h w h))
-  0)
+  (board-open))
 (defun machine-loaded () (apply-options) (rec-reset-if-any) (board-loaded) nil)
 (defun machine-frames () *frames*)
 (defun machine-insns () *insns*)

@@ -59,6 +59,8 @@ card_of(rec rec9 rec7 --defsym=REC=1)
 card_of(capture rec7 cap7 "")
 # the window tests' card (tests/window/screens.cmake): a picture on each screen, show9.s; rec7.s's ARM7 waits
 card_of(show show9 rec7 --defsym=SHOW=1)
+# nds_raster_check's card: submits a 3D triangle each VBlank over Engine B backdrop, gx3d9.s; rec7.s's ARM7 waits
+card_of(gx3d gx3d9 rec7 "")
 # nds_gba_slot's: the empty GBA slot, read by both CPUs, slot9.s and slot7.s
 card_of(slot slot9 slot7 "")
 # nds_gba_card's and nds_gba_flash's: a GBA cartridge in the slot, gba9.s, gba7.s and gbafl9.s
