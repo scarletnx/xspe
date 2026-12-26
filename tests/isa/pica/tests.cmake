@@ -15,3 +15,7 @@ xspe_eval_test(pica_splan ${XSPE_CORE} ${XSPE_PICA} ${pica_t}/util.lisp ${pica_t
 set_tests_properties(pica_splan PROPERTIES TIMEOUT 600)
 # the command list writer (src/isa/pica/list.lisp): a list of our own written, then run by the command processor
 xspe_eval_test(pica_list ${XSPE_CORE} ${XSPE_PICA} ${XSPE_PICA_GPU_HOST} ${pica_t}/util.lisp ${pica_t}/list.lisp)
+# the reference PICA200's instructions (pixel.lisp) against how the same was written by hand (before.lisp), on random
+# states, each instruction left out and spoiled in turn, and reads beside the place
+xspe_eval_test(pica_draw ${XSPE_CORE} ${XSPE_PICA} ${pica_t}/before.lisp ${pica_t}/draw.lisp ${pica_t}/run-draw.lisp)
+xspe_lower_test(pica_draw ${XSPE_CORE} ${XSPE_PICA} ${pica_t}/before.lisp ${pica_t}/draw.lisp)
