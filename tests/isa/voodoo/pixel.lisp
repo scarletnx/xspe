@@ -5,11 +5,10 @@
 
 (in-package :isa.voodoo)
 
-(declaim (type u32 *seed* *differ* *fault* *drawn*) (type vd *vd* *by-hand*))
+(declaim (type u32 *seed* *differ* *fault*) (type vd *vd* *by-hand*))
 (defparameter *seed* #x2545F491)
 (defparameter *differ* 0)
 (defparameter *fault* 0 "a planted fault, 0: none")
-(defparameter *drawn* 0 "pixels the drawing by hand wrote")
 (defvar *vd* (make-vd))
 (defvar *by-hand* (make-vd))
 (defconstant +vt-words+ 32768 "the words of the frame buffer that the states use: the rest stays 0")
@@ -45,11 +44,6 @@
         (aref (vd-treg *by-hand*) (+ (* 256 tmu) index)) value)
   nil)
 
-(defun random-mode (register)
-  "a word of random bits, its test bits passing more often than not"
-  (declare (type u32 register))
-  register)
-
 (declaim (type (simple-array u8 (9)) *vd-tex-fmts*))
 (defparameter *vd-tex-fmts* (make-array 9 :element-type 'u8 :initial-contents '(0 2 3 4 8 10 11 12 13)))
 
@@ -65,10 +59,11 @@
   (both "fogColor" (random-bits)) (both "chromaKey" (random-bits)) (both "stipple" (random-bits))
   (when (vd-has-register "chromaRange")
     (with-model (voodoo) (feature-case (:setup (both "chromaRange" (random-bits))) (t nil))))
-  ;; a clip rectangle about the picture's corner
-  (both "clipLeftRight" (logior (ash (below 24) 16) (+ 20 (below 60))))
-  (both "clipLowYHighY" (logior (ash (below 16) 16) (+ 8 (below 40))))
-  (both "fbiInit1" (ash (+ 1 (below 2)) 4))
+  ;; a clip rectangle about the picture's corner, wider on some states for > 64 and > 128 px spans
+  (let ((wide (chance 4)))
+    (both "clipLeftRight" (logior (ash (below 24) 16) (if wide (+ 160 (below 64)) (+ 20 (below 60)))))
+    (both "clipLowYHighY" (logior (ash (below 16) 16) (+ 8 (below 40))))
+    (both "fbiInit1" (ash (if wide 4 (+ 1 (below 2))) 4)))
   (both "fbiInit2" (ash (below 4) 11))
   (both "fbiInit3" (ash (+ 20 (below 30)) 22))
   (dotimes (tmu +vd-tmus+)
@@ -102,14 +97,20 @@
   (- (logand (random-bits) (- (ash 1 bits) 1)) (ash 1 (- bits 1))))
 
 (defun random-triangle ()
-  "a triangle of some pixels about the picture's corner, its vertices from top to bottom mostly, and random parameters"
-  (let ((ay (- (below 320) 64)) (by 0) (cy 0))
+  "a triangle of some pixels about the picture's corner (including wide spans > 64 and > 128 px), its vertices from top to bottom mostly, and random parameters"
+  (let ((ay (- (below 320) 64)) (by 0) (cy 0) (wide (chance 4)))
     (declare (type s32 ay by cy))
-    (setq by (+ ay (below 160)) cy (+ by (below 160)))
+    (setq by (+ ay (below (if wide 48 160))) cy (+ by (below (if wide 48 160))))
     (when (chance 16) (setq by (- ay 1)))
-    (vertex 0 (- (below 700) 64) ay)
-    (vertex 1 (- (below 700) 64) by)
-    (vertex 2 (- (below 700) 64) cy))
+    (if wide
+        (progn
+          (vertex 0 (below 256) ay)
+          (vertex 1 (+ 1200 (below 1200)) by)
+          (vertex 2 (+ 2400 (below 1000)) cy))
+        (progn
+          (vertex 0 (- (below 700) 64) ay)
+          (vertex 1 (- (below 700) 64) by)
+          (vertex 2 (- (below 700) 64) cy))))
   (dotimes (p +vd-params+)
     ;; colours 12.12, Z 20.12, S, T and W with 32 fraction bits
     (let ((bits (if (< p +vd-w+) (if (chance 8) 28 22) (if (chance 8) 31 28)))
@@ -195,12 +196,16 @@
                  (setq out (+ out 1))))
              out))))
 
+(defmacro vd-swap-textures-body ()
+  (when (> +vd-tmus+ 1)
+    '(dotimes (i +vt-texels+)
+       (let ((a (aref (vd-tex *vd*) i)))
+         (setf (aref (vd-tex *vd*) i) (aref (vd-tex *vd*) (+ +vd-tex-bytes+ i))
+               (aref (vd-tex *vd*) (+ +vd-tex-bytes+ i)) a)))))
+
 (defun swap-textures ()
   "the TMUs' memories of the card drawn by the instructions change places: the right place of the wrong memory"
-  (dotimes (i +vt-texels+)
-    (let ((a (aref (vd-tex *vd*) i)))
-      (setf (aref (vd-tex *vd*) i) (aref (vd-tex *vd*) (+ +vd-tex-bytes+ i))
-            (aref (vd-tex *vd*) (+ +vd-tex-bytes+ i)) a)))
+  (vd-swap-textures-body)
   nil)
 
 (declaim (type (simple-array u32 (48)) *faults*))

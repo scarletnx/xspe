@@ -12,6 +12,9 @@
 (defmacro vd-stipple-line (i)
   (list 'vdpx-loops-at i 'fbi (vd-reg-index "stipple")))
 
+(defmacro vd-set-taddr1 (i vd)
+  (when (> +vd-tmus+ 1) `(setf (vdpx-loops-at ,i taddr1) (vd-qtaddr1 ,vd))))
+
 (defun vd-lines-can (vd)
   "1 when a run of pixels may be drawn at once"
   (declare (type vd vd))
@@ -49,8 +52,9 @@
                         (vdpx-loops-at i ib) (vd-qib vd) (vdpx-loops-at i ia) (vd-qia vd)
                         (vdpx-loops-at i zi) (vd-qzi vd) (vdpx-loops-at i depth) (vd-qdepth vd)
                         (vdpx-loops-at i wf) (vd-qwf vd)
-                        (vdpx-loops-at i taddr0) (vd-qtaddr0 vd) (vdpx-loops-at i taddr1) (vd-qtaddr1 vd)
-                        (vd-stipple-line i) (vd-r vd "stipple")))
+                        (vdpx-loops-at i taddr0) (vd-qtaddr0 vd)
+                        (vd-stipple-line i) (vd-r vd "stipple"))
+                  (vd-set-taddr1 i vd))
                 (vdpx-loops-run vd n)
                 (dotimes (i n) (vd-tally vd (vdpx-loops-at i fate)))
                 (setq *vd-line-pixels* (wrap 32 (+ *vd-line-pixels* n)) x (+ x n))))))))

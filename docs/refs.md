@@ -3367,9 +3367,11 @@ they belong to.
   (src/present/vdraster.lisp) adds three: the CPU cost models give cycles
   with no clock, so a 1000 MHz CPU is assumed to convert the CPU's
   triangle setup to graphics clocks (`:clock-mhz` in a CPU model would
-  replace it); rows of 1024 pixels (fbiInit1 tiles, `vd-display-layout`)
-  and a triangleCMD of value 0 whatever the triangle's winding are only
-  checked on the reference Voodoo. To close: a run on a card.
+  replace it); rows of 1024 pixels (fbiInit1 tiles, `vd-display-layout`), a
+  triangleCMD of value 0 whatever the triangle's winding, and alpha-planes
+  blending taking the auxiliary buffer's whole 16-bit word as destination alpha
+  rather than 8 bits (`src/isa/voodoo/pixel.lisp`) are only checked on the
+  reference Voodoo. To close: a run on a card.
 
 ### Nintendo 64 (src/sys/n64, src/isa/mips models vr4300 and rsp, src/isa/rdp)
 
