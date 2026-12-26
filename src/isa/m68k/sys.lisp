@@ -27,15 +27,24 @@
 ;; the model's control register numbers (header)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun m68k-cregs (env)
-    (let ((mmu (env-model-prop env :mmu)) (frames (env-model-prop env :frames)))
-      (append '(#x000 #x001 #x800 #x801)
-              (when (= (env-model-prop env :level) 2) '(#x002))
-              (when (env-model-has env :caar) '(#x802))
-              (when (env-model-has env :msp) '(#x803 #x804))
-              (when (member mmu '(:68040 :68060)) '(#x003 #x806 #x807))
-              (when (member frames '(:m68040 :m68060)) '(#x004 #x005 #x006 #x007))
-              (when (eq mmu :68040) '(#x805))
-              (when (eq frames :m68060) '(#x008 #x808))))))
+    (if (env-model-has env :coldfire)
+        ;; ColdFire control registers ([CFPRM] Table 1-4):
+        ;; CACR(#x002), ACR0(#x004), ACR1(#x005), VBR(#x801), OTHER_A7(#x800),
+        ;; ROMBAR0(#xC00), ROMBAR1(#xC01), RAMBAR0(#xC04), RAMBAR1(#xC05), MBAR(#xC0F);
+        ;; ISA_B adds ACR2(#x006), ACR3(#x007); V4e adds ASID(#x003), MMUBAR(#x008),
+        ;; MPCR(#xC0C), EDRAMBAR(#xC0D), SECMBAR(#xC0E) *(unverified for MPCR..SECMBAR)*.
+        (append '(#x002 #x004 #x005 #x800 #x801 #xC00 #xC01 #xC04 #xC05 #xC0F)
+                (when (env-model-has env :cf-isa-b) '(#x006 #x007))
+                (when (env-model-has env :cf-mmu) '(#x003 #x008 #xC0C #xC0D #xC0E)))
+        (let ((mmu (env-model-prop env :mmu)) (frames (env-model-prop env :frames)))
+          (append '(#x000 #x001 #x800 #x801)
+                  (when (= (env-model-prop env :level) 2) '(#x002))
+                  (when (env-model-has env :caar) '(#x802))
+                  (when (env-model-has env :msp) '(#x803 #x804))
+                  (when (member mmu '(:68040 :68060)) '(#x003 #x806 #x807))
+                  (when (member frames '(:m68040 :m68060)) '(#x004 #x005 #x006 #x007))
+                  (when (eq mmu :68040) '(#x805))
+                  (when (eq frames :m68060) '(#x008 #x808)))))))
 
 ;; does the model have control register NUM?
 (defmacro creg-p (num &environment env)
@@ -63,15 +72,23 @@
           (case creg
             (#x000 (set-reg sfc (wrap 3 v))) (#x001 (set-reg dfc (wrap 3 v)))
             (#x002 (set-reg cacr (logand v (model-value :cacr-mask))))
-            (#x003 (setf (m68k-tc cpu) (wrap 16 v)))
+            (#x003 (feature-case
+                     (:coldfire (setf (m68k-asid cpu) (wrap 8 v)))
+                     (t (setf (m68k-tc cpu) (wrap 16 v)))))
             (#x004 (setf (m68k-itt0 cpu) v)) (#x005 (setf (m68k-itt1 cpu) v))
             (#x006 (setf (m68k-dtt0 cpu) v)) (#x007 (setf (m68k-dtt1 cpu) v))
-            (#x008 (setf (m68k-buscr cpu) v))
+            (#x008 (feature-case
+                     (:coldfire (setf (m68k-mmubar cpu) v))
+                     (t (setf (m68k-buscr cpu) v))))
             (#x800 (set-reg usp v)) (#x801 (set-reg vbr v)) (#x802 (set-reg caar v))
             (#x803 (set-mode-sp :msp v)) (#x804 (set-mode-sp :isp v))
             (#x805 (setf (m68k-mmusr cpu) v))
             (#x806 (setf (m68k-urp cpu) (logand v #xFFFFFE00)))
             (#x807 (setf (m68k-srp cpu) (logand v #xFFFFFE00)))
+            (#xC00 (setf (m68k-rombar0 cpu) v)) (#xC01 (setf (m68k-rombar1 cpu) v))
+            (#xC04 (setf (m68k-rambar0 cpu) v)) (#xC05 (setf (m68k-rambar1 cpu) v))
+            (#xC0C (setf (m68k-mpcr cpu) v)) (#xC0D (setf (m68k-edrambar cpu) v))
+            (#xC0E (setf (m68k-secmbar cpu) v)) (#xC0F (setf (m68k-mbar cpu) v))
             (t (setf (m68k-pcr cpu) (logior (logand (m68k-pcr cpu) #xFFFFFF00) (wrap 8 v)))))))))
 
 ;; MOVES (68010 and later, privileged): an access in the address space of

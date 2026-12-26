@@ -178,7 +178,12 @@
         (m68k-vbr cpu) 0 (m68k-isp cpu) sp (m68k-msp cpu) sp
         (m68k-tc cpu) 0 (m68k-tt0 cpu) 0 (m68k-tt1 cpu) 0 (m68k-mmusr cpu) 0
         (m68k-pcsr cpu) 0 (m68k-cal cpu) 0 (m68k-val cpu) 0 (m68k-scc cpu) 0
-        (m68k-ac cpu) 0 (m68k-pstate cpu) 0)
+        (m68k-ac cpu) 0 (m68k-pstate cpu) 0
+        (m68k-accext01 cpu) 0 (m68k-accext23 cpu) 0 (m68k-macsr cpu) 0
+        (m68k-macmask cpu) #xFFFFFFFF (m68k-rambar0 cpu) 0 (m68k-rambar1 cpu) 0
+        (m68k-rombar0 cpu) 0 (m68k-rombar1 cpu) 0 (m68k-mbar cpu) 0
+        (m68k-mmubar cpu) 0 (m68k-asid cpu) 0)
+  (dotimes (i 4) (setf (aref (m68k-acc cpu) i) 0))
   (setf (aref (m68k-a cpu) 7) sp)
   cpu)
 
@@ -190,7 +195,12 @@
   (setf (m68k-exc cpu) 0 (m68k-stop cpu) 0 (m68k-refused cpu) 0
         (m68k-tc cpu) 0 (m68k-tt0 cpu) 0 (m68k-tt1 cpu) 0 (m68k-mmusr cpu) 0
         (m68k-pcsr cpu) 0 (m68k-cal cpu) 0 (m68k-val cpu) 0 (m68k-scc cpu) 0
-        (m68k-ac cpu) 0 (m68k-pstate cpu) 0)
+        (m68k-ac cpu) 0 (m68k-pstate cpu) 0
+        (m68k-accext01 cpu) 0 (m68k-accext23 cpu) 0 (m68k-macsr cpu) 0
+        (m68k-macmask cpu) #xFFFFFFFF (m68k-rambar0 cpu) 0 (m68k-rambar1 cpu) 0
+        (m68k-rombar0 cpu) 0 (m68k-rombar1 cpu) 0 (m68k-mbar cpu) 0
+        (m68k-mmubar cpu) 0 (m68k-asid cpu) 0)
+  (dotimes (i 4) (setf (aref (m68k-acc cpu) i) 0))
   (fp-reset)
   (set-reg sr #x2700)
   (set-reg vbr 0)

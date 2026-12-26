@@ -327,7 +327,7 @@
 (defmacro fp-op-kind (op &environment env)
   (case (env-model-prop env :fpu)
     (:m68040 `(case ,op (,*fp-040-ops* 0) (t 1)))
-    (:m68060 `(case ,op (,(list* 1 3 *fp-040-ops*) 0) (t 1)))
+    ((:m68060 :cfv4e) `(case ,op (,(list* 1 3 *fp-040-ops*) 0) (t 1)))
     (t `(case ,op (,*fp-transcendental* 2) (t 0)))))
 
 ;; the precision an opmode forces: 0 the FPCR's, 1 single (FSxxx), 2
@@ -814,10 +814,12 @@
          (:68881 #x1F180000)
          (:68882 #x1F380000)
          (:m68040 (if (= (m68k-fpstate cpu) 2) #x41280000 #x41000000))
+         (:cfv4e #x00000001) ; ColdFire V4e 16-byte idle frame ([CFPRM] 10.6 *(unverified format word)*)
          (t #x00006000))))
 (defmacro fp-frame-bytes (head)
   `(prop-case :fpu
      (:m68060 12)
+     (:cfv4e 16)
      (t (+ 4 (bit-field ,head 16 8)))))
 
 (defm68kfn fp-save ()
@@ -867,6 +869,11 @@
          (#x60 (setf (m68k-fpstate cpu) 1))
          (#xE0 (refuse +refused-fp-busy+))
          (t (raise :format-error))))
+      (:cfv4e
+       (setq size 16)
+       (if (= head 0)
+           (fp-reset)
+           (setf (m68k-fpstate cpu) 1)))
       (t
        (let ((ver (bit-field head 24 8)) (sz (bit-field head 16 8)))
          (setq size (+ 4 sz))

@@ -1,4 +1,4 @@
-;;;; main.lisp - the Apple Macintosh (68k Quadra 800 profile) as an executable kit.
+;;;; main.lisp - the Apple 68k Macintosh family (Quadra 800 default) as an executable kit.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.mac.main
@@ -6,22 +6,25 @@
 
 (in-package :sys.mac.main)
 
-(declaim (type u64 *opt-hash* *opt-entry*)
+(declaim (type u64 *opt-model* *opt-hash* *opt-entry*)
          (type u32 *opt-rom*))
+(defparameter *opt-model* 0)
 (defparameter *opt-hash* 0)
 (defparameter *opt-entry* 0)
 (defparameter *opt-rom* arg-none)
 
-(define-machine-options "IMAGE: a Quadra 800 512 KiB/1 MiB ROM or flat 68040 binary"
+(define-machine-options "IMAGE: a 68k Macintosh ROM (64 KiB..1 MiB) or flat 68k binary"
+  (:number "--model" *opt-model* "N" "select subscribed Macintosh model index (default 0)")
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)")
   (:number "--entry" *opt-entry* "ADDR" "override start address in decimal (default 0: $010000 or ROM reset)")
-  (:path "--rom" *opt-rom* "FILE" "optional 512 KiB or 1 MiB Macintosh ROM image"))
+  (:path "--rom" *opt-rom* "FILE" "optional 64 KiB..1 MiB Macintosh ROM image"))
 
 (define-state :packages (:sys.mac))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
         *hash-every* *opt-hash*)
+  (set-active-model-index mac (wrap 8 *opt-model*))
   nil)
 
 (defun virtual-usec () (q8-clock-usec))
@@ -29,12 +32,13 @@
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
 
 (defun machine-peek (address)
-  "big-endian 32-bit peek at ADDRESS in 32-bit Quadra 800 space"
+  "big-endian 32-bit peek at ADDRESS in guest Macintosh space"
   (declare (type u32 address))
   (q8-peek32 address))
 
 (defun machine-boot ()
   (apply-options)
+  (setq *ram-size* (with-machine-model (mac) (model-value :ram-size)))
   (dotimes (i (ash *ram-size* -3)) (mem-write 64 (+ +ram+ (* i 8)) 0 :le))
   (dotimes (i (ash +vram-size+ -3)) (mem-write 64 (+ +vram+ (* i 8)) 0 :le))
   (setq *rom-size* 0)
@@ -51,7 +55,10 @@
     r))
 
 (defun machine-open ()
-  (present:present-video-mode 640 480 4 3)
+  (let ((w (with-machine-model (mac) (model-value :screen-w)))
+        (h (with-machine-model (mac) (model-value :screen-h))))
+    (declare (type u32 w h))
+    (present:present-video-mode w h 4 3))
   0)
 
 (define-machine-frame q8-run *q8-stop* *frame-limit* *insn-limit*)

@@ -1,18 +1,21 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # m68k ColdFire & NeXT (`src/sys/m68k/boards`)
 
-Package `SYS.M68KB`: Freescale ColdFire V2 evaluation boards (`mcf5208`,
-`an5206`) and the NeXTcube workstation (`nextcube`), over `src/isa/m68k`
-(`m68040` with `XSPE_M68K_BUS`). ColdFire boards run on the 32-bit VBR-capable
-`m68040` core model until a dedicated ColdFire ISA_A+ CPU model is added;
-ColdFire-only MAC/EMAC opcodes are not present.
+Package `SYS.M68KB`: Freescale ColdFire V2/V4e evaluation boards (`mcf5208`,
+`an5206`, `m5206e`, `m5475evb`, `firebee`), the MVME101 retro board (`mvme101`),
+and the NeXTcube workstation (`nextcube`), over `src/isa/m68k` (`cfv2`/`cfv4e`
+when loaded in `XSPE_M68K_MODELS`, or `m68040` fallback, with `XSPE_M68K_BUS`).
 
 ## Board revisions (`XSPE_M68KB_MODELS`)
 
 | Model | Alias | Hardware | Peripherals |
 | --- | --- | --- | --- |
-| `mcf5208` (default) | `mcf5208evb` | Freescale M5208EVB [MCF5208RM] | IPSBAR INTC0, UART0–2, PIT0–1, FEC, 32 MiB SDRAM |
-| `an5206` | `an5206` | Arnewsh 5206 (MCF5206) [MCF5206UM] | MBAR SIM/INTC, Timer1–2, UART1–2, 16 MiB SDRAM |
+| `mcf5208` (default) | `mcf5208evb` | Freescale M5208EVB (ColdFire V2 MCF5208) [MCF5208RM] | IPSBAR INTC0 (SIMR/CIMR), UART0–2, PIT0–1, FEC, CCM, 32 MiB SDRAM |
+| `an5206` | `an5206` | Arnewsh 5206 (ColdFire V2 MCF5206) [MCF5206UM] | MBAR SIM/INTC, Timer1–2 (TMR/TRR/TCN/TER), UART1–2, 16 MiB SDRAM |
+| `m5206e` | `m5206ec3` | Motorola M5206eC3 / M5206eLITE (MCF5206e) [MCF5206EUM] | MBAR SIM/INTC, Timer1–2, UART1–2, 8 KiB SRAM, 16 MiB DRAM, 2 MiB Flash |
+| `m5475evb` | `m5475evb` | Freescale M5475EVB (ColdFire V4e MCF5475) [MCF5475RM] | MBAR INTC, Slice Timers SLT0–1, PSC0–2, FEC0, 32 KiB SRAM, 64 MiB DDR, Flash |
+| `firebee` | `firebee` | Atari ColdFire Project FireBee (MCF5474/5475 V4e) [FIREBEE] | MBAR INTC/SLT/PSC/FEC, FireTOS ROM, Atari FPGA/ACIA I/O, 64 MiB RAM |
+| `mvme101` | `mvme101` | Motorola MVME101-style 68k SBC | 16 MiB RAM, MC6850 ACIA (`dev/io/mc6850`) |
 | `nextcube` | `next-cube` | NeXTcube (MC68040) [NEXTHW] | SCR1/SCR2, INT, Z8530 SCC (`dev/io/z8530`), NCR 53C90 SCSI (`dev/storage/scsi`), 1120x832 2bpp VRAM (`dev/video/fb`) |
 
 QEMU board aliases and exact address/IRQ mappings are marked *(unverified)*

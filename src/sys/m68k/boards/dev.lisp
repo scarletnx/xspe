@@ -64,7 +64,7 @@
     (declare (type u8 best-lvl best-vec))
     (with-machine-model (m68kb)
       (feature-case
-        (:mcf5208
+        ((:mcf5208 :mcf5475)
          (when (= (logand *cf-imrl* 1) 0) ; IMRL.MASKALL = 0
            (let ((pend-l (logandc2 (logior *cf-iprl* *cf-intfrcl*) *cf-imrl*))
                  (pend-h (logandc2 (logior *cf-iprh* *cf-intfrch*) *cf-imrh*)))
@@ -76,7 +76,7 @@
                      (declare (type u8 lvl))
                      (when (> lvl best-lvl)
                        (setq best-lvl lvl best-vec (+ 64 i))))))))))
-        (:an5206
+        (:m5206
          (let ((pend (logandc2 *sim-ipr* *sim-imr*)))
            (declare (type u16 pend))
            (dotimes (i 14)
@@ -95,14 +95,14 @@
   (declare (type u8 irq level))
   (with-machine-model (m68kb)
     (feature-case
-      (:mcf5208
+      ((:mcf5208 :mcf5475)
        (if (< irq 32)
            (let ((m (ash 1 irq)))
              (setq *cf-iprl* (if (/= level 0) (logior *cf-iprl* m) (logandc2 *cf-iprl* m))))
            (let ((m (ash 1 (- irq 32))))
              (setq *cf-iprh* (if (/= level 0) (logior *cf-iprh* m) (logandc2 *cf-iprh* m)))))
        (cf-intc-update))
-      (:an5206
+      (:m5206
        (let ((m (ash 1 (logand irq 15))))
          (setq *sim-ipr* (if (/= level 0) (logior *sim-ipr* m) (logandc2 *sim-ipr* m))))
        (cf-intc-update))
@@ -129,10 +129,36 @@
     ((and (= bytes 4) (= off #x0C)) (setq *cf-imrl* v))
     ((and (= bytes 4) (= off #x10)) (setq *cf-intfrch* v))
     ((and (= bytes 4) (= off #x14)) (setq *cf-intfrcl* v))
+    ((= off #x1C) ; SIMR: set single interrupt mask bit ([MCF5208RM] 15.2.6)
+     (let ((bit (logand v #x3F)))
+       (if (logbitp 6 v)
+           (setq *cf-imrl* #xFFFFFFFF *cf-imrh* #xFFFFFFFF)
+           (if (< bit 32)
+               (setq *cf-imrl* (logior *cf-imrl* (ash 1 bit)))
+               (setq *cf-imrh* (logior *cf-imrh* (ash 1 (- bit 32))))))))
+    ((= off #x1D) ; CIMR: clear single interrupt mask bit ([MCF5208RM] 15.2.7)
+     (let ((bit (logand v #x3F)))
+       (if (logbitp 6 v)
+           (setq *cf-imrl* 0 *cf-imrh* 0)
+           (if (< bit 32)
+               (setq *cf-imrl* (logandc2 *cf-imrl* (ash 1 bit)))
+               (setq *cf-imrh* (logandc2 *cf-imrh* (ash 1 (- bit 32))))))))
     ((and (>= off #x40) (< off #x80)) (setf (aref *cf-icr* (- off #x40)) (logand v #x3F)))
     (t nil))
   (cf-intc-update)
   nil)
+
+;;; ---- MCF5206 / MCF5206e SIM (#x10000000) & Timer1/2 (#x100/#x120) ---------
+
+(declaim (type (simple-array u8 (256)) *sim-regs*)
+         (type (simple-array u16 (2)) *tmr-mr* *tmr-rr* *tmr-cr* *tmr-cn*)
+         (type (simple-array u8 (2)) *tmr-er*))
+(defparameter *sim-regs* (make-array 256 :element-type 'u8 :initial-element 0))
+(defparameter *tmr-mr* (make-array 2 :element-type 'u16 :initial-element 0))
+(defparameter *tmr-rr* (make-array 2 :element-type 'u16 :initial-element #xFFFF))
+(defparameter *tmr-cr* (make-array 2 :element-type 'u16 :initial-element 0))
+(defparameter *tmr-cn* (make-array 2 :element-type 'u16 :initial-element 0))
+(defparameter *tmr-er* (make-array 2 :element-type 'u8 :initial-element 0))
 
 (defun sim5206-read (off bytes)
   (declare (type u32 off bytes) (ignorable bytes))
@@ -140,6 +166,7 @@
     ((and (>= off #x14) (<= off #x20)) (aref *sim-icr* (- off #x14)))
     ((= off #x36) *sim-imr*)
     ((= off #x3A) *sim-ipr*)
+    ((< off 256) (aref *sim-regs* off))
     (t 0)))
 
 (defun sim5206-write (off bytes v)
@@ -147,8 +174,151 @@
   (cond
     ((and (>= off #x14) (<= off #x20)) (setf (aref *sim-icr* (- off #x14)) (logand v #xFF)))
     ((= off #x36) (setq *sim-imr* (logand v #xFFFF)))
+    ((< off 256) (setf (aref *sim-regs* off) (logand v #xFF)))
     (t nil))
   (cf-intc-update)
+  nil)
+
+;; MCF5206/5206e Timer ([MCF5206UM] Ch. 10, [QEMU] hw/m68k/an5206.c facts):
+;; +00 TMR, +04 TRR, +08 TCR, +0C TCN, +11 TER (bit 1 REF W1C, bit 0 CAP W1C)
+(defun tmr5206-sync-irq (i)
+  (declare (type u8 i))
+  (let ((on (and (logbitp 4 (aref *tmr-mr* i)) (logbitp 1 (aref *tmr-er* i)))))
+    (cf-irq-set (+ 9 i) (if on 1 0)))
+  nil)
+
+(defun tmr5206-read (i off bytes)
+  (declare (type u8 i) (type u32 off bytes) (ignorable bytes))
+  (case (logand off #x1F)
+    (#x00 (aref *tmr-mr* i))
+    (#x04 (aref *tmr-rr* i))
+    (#x08 (aref *tmr-cr* i))
+    (#x0C (aref *tmr-cn* i))
+    (#x11 (aref *tmr-er* i))
+    (t 0)))
+
+(defun tmr5206-write (i off bytes v)
+  (declare (type u8 i) (type u32 off bytes v) (ignorable bytes))
+  (case (logand off #x1F)
+    (#x00 (setf (aref *tmr-mr* i) (logand v #xFFFF))
+          (unless (logbitp 0 v) (setf (aref *tmr-cn* i) 0))
+          (tmr5206-sync-irq i))
+    (#x04 (setf (aref *tmr-rr* i) (logand v #xFFFF)))
+    (#x0C (setf (aref *tmr-cn* i) 0)) ; any write clears TCN
+    (#x11 (setf (aref *tmr-er* i) (logandc2 (aref *tmr-er* i) (logand v #x03)))
+          (tmr5206-sync-irq i))
+    (t nil))
+  nil)
+
+(defun tmr5206-tick (cycles)
+  (declare (type u32 cycles))
+  (dotimes (i 2)
+    (let ((mr (aref *tmr-mr* i)))
+      (declare (type u16 mr))
+      (when (logbitp 0 mr) ; RST = 1 enabled
+        (let* ((ps (+ 1 (ldb (byte 8 8) mr)))
+               (acc (+ (aref *pit-presc* i) cycles))
+               (steps (floor acc ps)))
+          (declare (type u32 ps acc steps))
+          (setf (aref *pit-presc* i) (wrap 16 (mod acc ps)))
+          (when (> steps 0)
+            (let ((next (+ (aref *tmr-cn* i) steps))
+                  (ref (aref *tmr-rr* i)))
+              (declare (type u32 next) (type u16 ref))
+              (if (>= next ref)
+                  (progn
+                    (setf (aref *tmr-cn* i) (if (logbitp 3 mr) 0 (wrap 16 next)) ; FRR
+                          (aref *tmr-er* i) (logior (aref *tmr-er* i) 2)) ; REF
+                    (tmr5206-sync-irq i))
+                  (setf (aref *tmr-cn* i) (wrap 16 next)))))))))
+  nil)
+
+;;; ---- MCF5475 / FireBee Slice Timers SLT0/SLT1 (#xFF000900/#xFF000910) -----
+;;; [MCF5475RM] Ch. 23: +00 STCNT, +04 SCR (EN 24, IEN 25, RUN 26), +08 SCNT, +0C SSR (ST 24 W1C)
+
+(declaim (type (simple-array u32 (2)) *slt-tcnt* *slt-cr* *slt-cnt* *slt-sr*))
+(defparameter *slt-tcnt* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *slt-cr*   (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *slt-cnt*  (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *slt-sr*   (make-array 2 :element-type 'u32 :initial-element 0))
+
+(defun slt-sync-irq (i)
+  (declare (type u8 i))
+  (let ((on (and (logbitp 25 (aref *slt-cr* i)) (logbitp 24 (aref *slt-sr* i)))))
+    ;; MCF5475 INTC: SLT0 = IRQ 54, SLT1 = IRQ 53 ([MCF5475RM] Table 13-16 *(unverified)*)
+    (cf-irq-set (if (= i 0) 54 53) (if on 1 0)))
+  nil)
+
+(defun slt-read (i off bytes)
+  (declare (type u8 i) (type u32 off bytes) (ignorable bytes))
+  (case (logand off #x0C)
+    (#x00 (aref *slt-tcnt* i))
+    (#x04 (aref *slt-cr* i))
+    (#x08 (aref *slt-cnt* i))
+    (#x0C (aref *slt-sr* i))
+    (t 0)))
+
+(defun slt-write (i off bytes v)
+  (declare (type u8 i) (type u32 off bytes v) (ignorable bytes))
+  (case (logand off #x0C)
+    (#x00 (setf (aref *slt-tcnt* i) v (aref *slt-cnt* i) v))
+    (#x04 (setf (aref *slt-cr* i) v)
+          (slt-sync-irq i))
+    (#x0C (setf (aref *slt-sr* i) (logandc2 (aref *slt-sr* i) (logand v #x03000000)))
+          (slt-sync-irq i))
+    (t nil))
+  nil)
+
+(defun slt-tick (cycles)
+  (declare (type u32 cycles))
+  (dotimes (i 2)
+    (let ((cr (aref *slt-cr* i)))
+      (declare (type u32 cr))
+      (when (logbitp 24 cr) ; EN
+        (let ((cnt (aref *slt-cnt* i)))
+          (declare (type u32 cnt))
+          (if (<= cnt cycles)
+              (progn
+                (setf (aref *slt-cnt* i) (if (logbitp 26 cr) (aref *slt-tcnt* i) 0) ; RUN
+                      (aref *slt-sr* i) (logior (aref *slt-sr* i) #x01000000)) ; ST
+                (unless (logbitp 26 cr)
+                  (setf (aref *slt-cr* i) (logandc2 cr #x01000000)))
+                (slt-sync-irq i))
+              (setf (aref *slt-cnt* i) (- cnt cycles)))))))
+  nil)
+
+;;; ---- MCF5208 CCM/Reset (#xFC0A0000) & FireBee Atari FPGA I/O (#xFFFF8000) -
+
+(declaim (type u8 *cf-rcr*))
+(defparameter *cf-rcr* 0)
+
+(defun cf-ccm-read (off bytes)
+  (declare (type u32 off bytes) (ignorable bytes))
+  (cond ((= off #x00) *cf-rcr*)
+        ((= off #x04) #x0000) ; CCR
+        ((= off #x0A) #x0041) ; CIR: MCF5208 rev 1 *(unverified)*
+        (t 0)))
+
+(defun cf-ccm-write (off bytes v)
+  (declare (type u32 off bytes v) (ignorable bytes))
+  (when (= off #x00)
+    (setq *cf-rcr* (logand v #xFF))
+    (when (logbitp 7 v) ; SOFTRST
+      (setq *mb-stop* 1)))
+  nil)
+
+(defun firebee-io-read (off bytes)
+  (declare (type u32 off bytes) (ignorable bytes))
+  (cond
+    ;; FireBee FPGA version/dip/ACIA stubs ([FIREBEE] *(unverified)*)
+    ((= off #x7C00) #x4642) ; "FB" FireBee FPGA ID
+    ((and (>= off #x7C04) (< off #x7C08)) (acia-io-read (- off #x7C04) bytes))
+    (t 0)))
+
+(defun firebee-io-write (off bytes v)
+  (declare (type u32 off bytes v) (ignorable bytes))
+  (when (and (>= off #x7C04) (< off #x7C08))
+    (acia-io-write (- off #x7C04) bytes v))
   nil)
 
 ;;; ---- ColdFire UART0..2 ([MCF5208RM] Ch. 24 / [MCF5206UM] Ch. 11) ----------
@@ -173,6 +343,7 @@
   (with-machine-model (m68kb)
     (feature-case
       (:mcf5208 (+ 26 u)) ; INTC0 UART0=26, UART1=27, UART2=28 *(unverified)* [QEMU]
+      (:mcf5475 (- 35 u)) ; MCF5475 PSC0=35, PSC1=34, PSC2=33, PSC3=32 [MCF5475RM] *(unverified)*
       (t (+ 12 u)))))     ; MCF5206 UART1=12, UART2=13 *(unverified)* [QEMU]
 
 (defun cfu-sync-irq (u)
@@ -466,7 +637,12 @@
           (aref *cfu-rxh* u) 0 (aref *cfu-rxn* u) 0))
   (dotimes (i 2)
     (setf (aref *pit-pcsr* i) 0 (aref *pit-pmr* i) #xFFFF
-          (aref *pit-pcntr* i) #xFFFF (aref *pit-presc* i) 0))
+          (aref *pit-pcntr* i) #xFFFF (aref *pit-presc* i) 0
+          (aref *tmr-mr* i) 0 (aref *tmr-rr* i) #xFFFF
+          (aref *tmr-cr* i) 0 (aref *tmr-cn* i) 0 (aref *tmr-er* i) 0
+          (aref *slt-tcnt* i) 0 (aref *slt-cr* i) 0 (aref *slt-cnt* i) 0 (aref *slt-sr* i) 0))
+  (dotimes (i 256) (setf (aref *sim-regs* i) 0))
+  (setq *cf-rcr* 0)
   (dotimes (i 128) (setf (aref *fec-regs* i) 0))
   (z8530-reset *next-scc*)
   (mc6850-reset *acia*)

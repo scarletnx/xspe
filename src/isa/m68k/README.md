@@ -16,6 +16,10 @@ fork of the description for a model.
 | m68ec030, m68030 | 2 | 32 | 68882 (68030) | own (68030) | 0, 1, 2, 9, A, B |
 | m68ec040, m68lc040, m68040 | 2 | 32 | 68040 subset | 68040 (not EC) | 0, 1, 2, 3, 4, 7 |
 | m68ec060, m68lc060, m68060 | 2 | 32 | 68060 subset | 68060 (not EC) | 0, 2, 3, 4 |
+| cfv2 | 2 (ISA_A/A+) | 32 | - | - | ColdFire 4..7 |
+| cfv3 | 2 (ISA_A+/EMAC) | 32 | - | - | ColdFire 4..7 |
+| cfv4 | 2 (ISA_B/EMAC) | 32 | - | - | ColdFire 4..7 |
+| cfv4e | 2 (ISA_B/EMAC) | 32 | V4e double | V4e | ColdFire 4..7 |
 
 ## Files
 
@@ -27,7 +31,8 @@ fork of the description for a model.
 | `ea.lisp` | the 12 effective address modes, the brief and full extension words |
 | `alu.lisp`, `move.lisp`, `shift.lisp`, `bits.lisp`, `bcd.lisp` | the integer instructions |
 | `flow.lisp`, `sys.lisp` | program control, the system instructions |
-| `fpu.lisp` | the FPU: the 68881/68882, the 68040's and 68060's subsets and their traps |
+| `fpu.lisp` | the FPU: the 68881/68882, the 68040's, 68060's and ColdFire V4e subsets and their traps |
+| `cfenc.lisp`, `coldfire.lisp` | ColdFire ISA_A+/ISA_B, MAC/EMAC, debug and control-register semantics (zero cost for classic 68k) |
 | `mmu.lisp` | the accesses of the models with an MMU |
 | `exc.lisp` | exception processing, the frames of each model, RTE, interrupts, trace |
 | `exec.lisp` | per model: executor, decoder, step, run; illegal and refused encodings |

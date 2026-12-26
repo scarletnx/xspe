@@ -17,4 +17,5 @@
   :ram-size #x04000000
   :sram-addr 0
   :sram-size 0
+  :mbar-init 0
   :default-entry #x04000000)
