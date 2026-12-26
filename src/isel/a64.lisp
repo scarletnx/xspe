@@ -1051,4 +1051,4 @@
     :tiles a64-tiles :search-tiles a64-all-tiles :narrow-tiles a64-scalar-tiles :leaf-p a64-leaf-p :cost a64-cost
     :leaf-cost a64-leaf-cost :unify-hook dshift-unify-hook
     :bind-target a64-bind-target :operand a64-operand-value :alternatives a64-alternatives :lane-cover a64-vec-lane-cover
-    :memory (:order :le :read le-mem :write le-store :address-width 32 :space-read a64-smem :space-write a64-sstore)))
+    :fenv (:denorm :preserve :nan :preserve) :memory (:order :le :read le-mem :write le-store :address-width 32 :space-read a64-smem :space-write a64-sstore)))
