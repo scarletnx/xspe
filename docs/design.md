@@ -562,6 +562,7 @@ src/isa/nds2d     the DS's 2D engines A and B: backgrounds, objects, windows, ef
 src/isa/gcn       AMD GCN (gfx7, the PS4's GPU): formats and opcodes (gen/ from AMD's guide, tools/gcngen)
 src/isa/usse      the PS Vita's GPU shaders (the SGX543's USSE): the operand model, the encodings and
                   semantics, the interpreter, GXP programs (gxp.lisp)
+src/isa/ctrxfer   the 3DS's memory fill, display transfer and texture copy engines: where a unit lies, its format, the box filter
 src/isa/pica      the 3DS's GPU (the DMP PICA200): its shader units' ISA (vertex and geometry shaders), the
                   command processor's register lists as GPU state
 src/isa/nv2a      the Xbox's GPU (the NVIDIA NV2A): MMIO, the PFIFO pusher, the Kelvin methods as the abstract

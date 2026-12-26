@@ -10,7 +10,7 @@
 set(XSPE_MACHINE_NAME "Nintendo 3DS")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND handheld)
-set(XSPE_GUESTS arm pica)
+set(XSPE_GUESTS arm pica ctrxfer)
 set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp
 set(XSPE_MACHINE_REC a32)
@@ -53,6 +53,8 @@ set(XSPE_THREADS_HOST ON)
 set(XSPE_MACHINE_AREAS sys/ctr/kernel)
 set(XSPE_MACHINE_HLE_AREAS sys/ctr/kernel)
 # the binary only: the entry
-set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# the display transfer's pixels in lines, by the loops that the kit's build writes
+set(XSPE_MACHINE_LOOPS ctrxfer:xfer-at-loops:src/isa/ctrxfer/loops.lisp ctrxfer:xfer-loops:src/isa/ctrxfer/loops.lisp)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/gpuline.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI aapcs32)
