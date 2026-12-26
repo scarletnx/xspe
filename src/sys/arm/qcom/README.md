@@ -19,3 +19,14 @@ hardware parameters at compile time (`zero cost`); subscribing multiple revision
 - Upstream Linux `arch/arm64/boot/dts/qcom/hawi.dtsi` and Arm GICv3.1 / UFSHCI / SMMU-500
   specifications. Any offset, IRQ number, or capability not directly confirmed from the
   release is marked `*(unverified)*` in `model/sm8975.lisp` and `src/dev/soc/qcom/`.
+
+<!-- modes -->
+Modes: `lle` (`-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--model IDX` | 0 | hardware revision index when multiplexed (`0..15`) |
+| `--entry ADDR` | 0 | override start address (0: ELF/Image entry or load offset) |
+| `--ram MIB` | 256 | guest DDR size in MiB (`32..1024`) |
+| `--ufs FILE` | none | optional raw UFS LUN block image |
