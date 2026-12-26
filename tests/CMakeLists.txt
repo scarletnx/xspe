@@ -1698,6 +1698,23 @@ add_test(NAME cmake_ctr_repro
         -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/cmake_ctr_repro.rsp -DCC=${CMAKE_C_COMPILER} -DGEN=${CMAKE_GENERATOR}
         "-DLISP=${XSPE_CORE};${XSPE_LIB}" -P ${CMAKE_CURRENT_SOURCE_DIR}/ctrrepro.cmake)
 
+# relaxed atomic typed-array loads/stores (core:atomic-aref, core:atomic-set-aref)
+xspe_lower_test(atomic_aref ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/atomic_aref.lisp)
+if(UNIX)
+    xspe_lower_test(atomic_aref_trap NO_ECL
+        ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/atomic_aref_trap.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/ontrap.c)
+endif()
+if(XSPE_CBC)
+    add_test(NAME lower_atomic_aref_cbc
+        COMMAND ${CMAKE_COMMAND}
+            -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+            -DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/atomic_aref_cbc
+            "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
+            -DPROG=${CMAKE_CURRENT_SOURCE_DIR}/lower/atomic_aref_cbc.lisp
+            "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
+            -DRUNNER=${CMAKE_CURRENT_SOURCE_DIR}/lower/atomic_aref_cbc_run.lisp
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/lower/atomic_aref_cbc.cmake)
+endif()
 xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
 xspe_lower_run(lower_mem_guard mem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mem_guard.lisp)
 xspe_lower_run(lower_core_gfx_gpuown core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)

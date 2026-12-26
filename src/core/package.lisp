@@ -185,7 +185,7 @@
     #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:defhost-32 #:defhost-64 #:defhost-abi #:define-host-word-bits #:host-lisp-type #:defos-call #:host-buf-addr
     #:host-peek8 #:host-peek16 #:host-peek32 #:host-peek64
     #:host-poke8 #:host-poke16 #:host-poke32 #:host-poke64
-    #:host-atomic-load32 #:host-atomic-store32 #:host-os-errno
+    #:host-atomic-load32 #:host-atomic-store32 #:atomic-aref #:atomic-set-aref #:host-os-errno
     #:host-guest-to-host-byte #:host-host-to-guest-byte
     #:define-decoder #:define-engine-entry #:defstore #:define-entry #:define-executor #:define-index-executor #:define-state #:define-state-mirror #:definsn #:defsemantics #:defun-in-place #:fields-encoding #:insn-field-byte
     #:defisa #:f32-round-half-up #:f32-bits #:f64-bits #:find-insn #:find-isa #:guest-page #:host-mem-read128

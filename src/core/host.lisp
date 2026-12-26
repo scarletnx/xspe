@@ -341,6 +341,8 @@
   (host-poke32 addr v) (host-poke32 (+ addr 4) (ash v -32)) nil)
 (defun host-atomic-load32 (addr) (host-peek32 addr))
 (defun host-atomic-store32 (addr v) (host-poke32 addr v))
+(defun atomic-aref (arr idx) (aref arr idx))
+(defun atomic-set-aref (arr idx val) (setf (aref arr idx) val) nil)
 (defun host-os-errno () *host-raw-errno*)
 (defun host-guest-to-host-byte (b) (logand b #xFF))
 (defun host-host-to-guest-byte (b) (logand b #xFF))

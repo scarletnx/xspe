@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/atomic_nonarr.lisp:<line>: ATOMIC-AREF of (unsigned-byte 6): (CORE:ATOMIC-AREF 42 0)
+[exit 1]
