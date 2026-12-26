@@ -9,60 +9,31 @@
 (in-package :xcc.cxx)
 ;; *cxx-tg* is defined in parse.lisp and set by cxx-preprocess.
 
-(defconstant +tk-error+ 1 "after a reason")
-(defconstant +tk-void+ 2)
-(defconstant +tk-nullptr+ 3)
-(defconstant +tk-arith+ 4 "A: the arithmetic type, +A-...+")
-(defconstant +tk-ptr+ 5 "the list: the pointee")
-(defconstant +tk-lref+ 6)
-(defconstant +tk-rref+ 7)
-(defconstant +tk-array+ 8 "A: the bound, or +NO-BOUND+; the list: the element")
-(defconstant +tk-func+ 9 "A: +FN-...+; the list: the result and the parameters")
-(defconstant +tk-class+ 10 "A: the class's entity")
-(defconstant +tk-enum+ 11 "A: the enumeration's entity")
-(defconstant +tk-tparam+ 13 "A: the place of a template's type parameter")
-(defconstant +tk-dep+ 14 "a type-dependent type or expression in a template body")
-(defconstant +tk-memptr+ 15 "A: class entity; the list: member type")
+(def-enum-consts 1
+  (+tk-error+ "after a reason")
+  +tk-void+ +tk-nullptr+
+  (+tk-arith+ "A: the arithmetic type, +A-...+")
+  (+tk-ptr+ "the list: the pointee")
+  +tk-lref+ +tk-rref+
+  (+tk-array+ "A: the bound, or +NO-BOUND+; the list: the element")
+  (+tk-func+ "A: +FN-...+; the list: the result and the parameters")
+  (+tk-class+ "A: the class's entity")
+  (+tk-enum+ "A: the enumeration's entity"))
+(def-enum-consts 13
+  (+tk-tparam+ "A: the place of a template's type parameter")
+  (+tk-dep+ "a type-dependent type or expression in a template body")
+  (+tk-memptr+ "A: class entity; the list: member type"))
 
 ;; the arithmetic types; the integral ones in the order of their ranks
-(defconstant +a-bool+ 0)
-(defconstant +a-char+ 1)
-(defconstant +a-schar+ 2)
-(defconstant +a-uchar+ 3)
-(defconstant +a-char8+ 4)
-(defconstant +a-char16+ 5)
-(defconstant +a-char32+ 6)
-(defconstant +a-wchar+ 7)
-(defconstant +a-short+ 8)
-(defconstant +a-ushort+ 9)
-(defconstant +a-int+ 10)
-(defconstant +a-uint+ 11)
-(defconstant +a-long+ 12)
-(defconstant +a-ulong+ 13)
-(defconstant +a-llong+ 14)
-(defconstant +a-ullong+ 15)
-(defconstant +a-int128+ 16)
-(defconstant +a-uint128+ 17)
-(defconstant +a-float+ 18)
-(defconstant +a-double+ 19)
-(defconstant +a-ldouble+ 20)
-(defconstant +a-float128+ 21)
-(defconstant +a-float16+ 22)
-(defconstant +a-bfloat16+ 23)
-(defconstant +a-float32+ 24)
-(defconstant +a-float64+ 25)
-(defconstant +a-float32x+ 26)
-(defconstant +a-float64x+ 27)
-(defconstant +a-cfloat+ 28)
-(defconstant +a-cdouble+ 29)
-(defconstant +a-cldouble+ 30)
+(def-enum-consts 0
+  +a-bool+ +a-char+ +a-schar+ +a-uchar+ +a-char8+ +a-char16+ +a-char32+ +a-wchar+
+  +a-short+ +a-ushort+ +a-int+ +a-uint+ +a-long+ +a-ulong+ +a-llong+ +a-ullong+
+  +a-int128+ +a-uint128+ +a-float+ +a-double+ +a-ldouble+ +a-float128+
+  +a-float16+ +a-bfloat16+ +a-float32+ +a-float64+ +a-float32x+ +a-float64x+
+  +a-cfloat+ +a-cdouble+ +a-cldouble+)
 
-(defconstant +fn-variadic+ 1)
-(defconstant +fn-noexcept+ 2)
-(defconstant +fn-const+ 4 "a const member function's type")
-(defconstant +fn-lref+ 8)
-(defconstant +fn-rref+ 16)
-(defconstant +fn-volatile+ 32)
+(def-bit-flags +fn-variadic+ +fn-noexcept+ (+fn-const+ "a const member function's type")
+               +fn-lref+ +fn-rref+ +fn-volatile+)
 
 (defconstant +no-bound+ #xFFFFFFFF)
 (defconstant +dep-bound+ #xFFFFFFFE "a value-dependent array bound in a template body")

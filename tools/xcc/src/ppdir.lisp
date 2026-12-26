@@ -20,57 +20,42 @@
 (defun pp-has-builtin-p (sym)
   "1 when SYM names a compiler built-in xcc provides on the active target, else 0"
   (declare (type (unsigned-byte 32) sym))
-  (if (or ;; exact __atomic_* built-ins lowered by lexpr.lisp:atomic-call
-          (name-is sym "__atomic_thread_fence") (name-is sym "__atomic_signal_fence")
-          (name-is sym "__atomic_always_lock_free") (name-is sym "__atomic_is_lock_free")
-          (name-is sym "__atomic_test_and_set") (name-is sym "__atomic_clear")
-          (name-is sym "__atomic_load_n") (name-is sym "__atomic_load")
-          (name-is sym "__atomic_store_n") (name-is sym "__atomic_store")
-          (name-is sym "__atomic_exchange_n") (name-is sym "__atomic_exchange")
-          (name-is sym "__atomic_compare_exchange_n") (name-is sym "__atomic_compare_exchange")
-          (name-is sym "__atomic_fetch_add") (name-is sym "__atomic_fetch_sub")
-          (name-is sym "__atomic_fetch_and") (name-is sym "__atomic_fetch_or")
-          (name-is sym "__atomic_fetch_xor") (name-is sym "__atomic_fetch_nand")
-          (name-is sym "__atomic_add_fetch") (name-is sym "__atomic_sub_fetch")
-          (name-is sym "__atomic_and_fetch") (name-is sym "__atomic_or_fetch")
-          (name-is sym "__atomic_xor_fetch") (name-is sym "__atomic_nand_fetch")
-          ;; exact __sync_* built-ins lowered by lexpr.lisp:sync-call
-          (name-is sym "__sync_synchronize")
-          (name-is sym "__sync_lock_test_and_set") (name-is sym "__sync_lock_release")
-          (name-is sym "__sync_val_compare_and_swap") (name-is sym "__sync_bool_compare_and_swap")
-          (name-is sym "__sync_fetch_and_add") (name-is sym "__sync_fetch_and_sub")
-          (name-is sym "__sync_fetch_and_and") (name-is sym "__sync_fetch_and_or")
-          (name-is sym "__sync_fetch_and_xor") (name-is sym "__sync_fetch_and_nand")
-          (name-is sym "__sync_add_and_fetch") (name-is sym "__sync_sub_and_fetch")
-          (name-is sym "__sync_and_and_fetch") (name-is sym "__sync_or_and_fetch")
-          (name-is sym "__sync_xor_and_fetch") (name-is sym "__sync_nand_and_fetch")
-          ;; scalar and utility built-ins declared in ppdata.lisp:*builtins-text*
-          (name-is sym "__builtin_popcount") (name-is sym "__builtin_popcountl") (name-is sym "__builtin_popcountll")
-          (name-is sym "__builtin_clz") (name-is sym "__builtin_clzl") (name-is sym "__builtin_clzll")
-          (name-is sym "__builtin_ctz") (name-is sym "__builtin_ctzl") (name-is sym "__builtin_ctzll")
-          (name-is sym "__builtin_parity") (name-is sym "__builtin_parityl") (name-is sym "__builtin_parityll")
-          (name-is sym "__builtin_ffs") (name-is sym "__builtin_ffsl") (name-is sym "__builtin_ffsll")
-          (name-is sym "__builtin_bswap16") (name-is sym "__builtin_bswap32") (name-is sym "__builtin_bswap64")
-          (name-is sym "__builtin_add_overflow") (name-is sym "__builtin_sub_overflow") (name-is sym "__builtin_mul_overflow")
-          (name-is sym "__builtin_prefetch") (name-is sym "__builtin___clear_cache")
-          (name-is sym "__builtin_unreachable") (name-is sym "__builtin_trap")
-          (name-is sym "__builtin_expect") (name-is sym "__builtin_offsetof")
-          (name-is sym "__builtin_va_start") (name-is sym "__builtin_va_arg")
-          (name-is sym "__builtin_va_end") (name-is sym "__builtin_va_copy")
-          (name-is sym "__builtin_isgreater") (name-is sym "__builtin_isgreaterequal")
-          (name-is sym "__builtin_isless") (name-is sym "__builtin_islessequal")
-          (name-is sym "__builtin_islessgreater") (name-is sym "__builtin_isunordered")
-          (name-is sym "__builtin_abs") (name-is sym "__builtin_labs") (name-is sym "__builtin_llabs")
-          (name-is sym "__builtin_fabsf") (name-is sym "__builtin_fabs") (name-is sym "__builtin_fabsl")
-          (name-is sym "__builtin_copysignf") (name-is sym "__builtin_copysign")
-          (name-is sym "__builtin_inff") (name-is sym "__builtin_huge_valf")
-          (name-is sym "__builtin_huge_val") (name-is sym "__builtin_huge_vall")
-          (name-is sym "__builtin_nanf")
-          (and (/= (pp x86-p) 0)
-               (or (name-is sym "__builtin_ia32_pause") (name-is sym "__builtin_ia32_sfence")
-                   (name-is sym "__builtin_ia32_lfence") (name-is sym "__builtin_ia32_mfence")))
-          (name-is sym "__builtin_cbc_cas128") (name-is sym "__builtin_cbc_wait"))
-      1 0))
+  (macrolet ((has-any ()
+               (let* ((rmw '("add" "sub" "and" "or" "xor" "nand"))
+                      (names
+                        (append
+                          ;; exact __atomic_* built-ins lowered by lexpr.lisp:atomic-call
+                          (loop for s in '("thread_fence" "signal_fence" "always_lock_free" "is_lock_free"
+                                           "test_and_set" "clear" "load_n" "load" "store_n" "store"
+                                           "exchange_n" "exchange" "compare_exchange_n" "compare_exchange")
+                                collect (concatenate 'string "__atomic_" s))
+                          (loop for o in rmw collect (concatenate 'string "__atomic_fetch_" o))
+                          (loop for o in rmw collect (concatenate 'string "__atomic_" o "_fetch"))
+                          ;; exact __sync_* built-ins lowered by lexpr.lisp:sync-call
+                          (loop for s in '("synchronize" "lock_test_and_set" "lock_release"
+                                           "val_compare_and_swap" "bool_compare_and_swap")
+                                collect (concatenate 'string "__sync_" s))
+                          (loop for o in rmw collect (concatenate 'string "__sync_fetch_and_" o))
+                          (loop for o in rmw collect (concatenate 'string "__sync_" o "_and_fetch"))
+                          ;; scalar and utility built-ins declared in ppdata.lisp:*builtins-text*
+                          (loop for op in '("popcount" "clz" "ctz" "parity" "ffs")
+                                append (loop for suf in '("" "l" "ll")
+                                             collect (concatenate 'string "__builtin_" op suf)))
+                          (loop for s in '("bswap16" "bswap32" "bswap64"
+                                           "add_overflow" "sub_overflow" "mul_overflow"
+                                           "prefetch" "__clear_cache" "unreachable" "trap" "expect" "offsetof"
+                                           "va_start" "va_arg" "va_end" "va_copy"
+                                           "isgreater" "isgreaterequal" "isless" "islessequal"
+                                           "islessgreater" "isunordered"
+                                           "abs" "labs" "llabs" "fabsf" "fabs" "fabsl"
+                                           "copysignf" "copysign" "inff" "huge_valf" "huge_val" "huge_vall"
+                                           "nanf" "cbc_cas128" "cbc_wait")
+                                collect (concatenate 'string "__builtin_" s)))))
+                 `(or ,@(loop for n in names collect `(name-is sym ,n))
+                      (and (/= (pp x86-p) 0)
+                           (or ,@(loop for s in '("pause" "sfence" "lfence" "mfence")
+                                       collect `(name-is sym ,(concatenate 'string "__builtin_ia32_" s)))))))))
+    (if (has-any) 1 0)))
 
 (defun pp-probe-dirs (p ns nl quote-p start-dir)
   "1 when NAME (NL bytes at NS of scratch) exists in incdirs from START-DIR on, else 0"
@@ -1134,6 +1119,10 @@
      (3 ,(if unsigned `(tt-lit "__ULONG_MAX__") `(tt-lit "__LONG_MAX__")))
      (t ,(if unsigned `(tt-lit "__ULLONG_MAX__") `(tt-lit "__LONG_LONG_MAX__")))))
 
+(defmacro tt-defines (&rest lines)
+  "Emit several #define lines to the target's text (each a literal string or a list of TT-DEFINE parts)."
+  `(progn ,@(loop for line in lines collect (if (consp line) `(tt-define ,@line) `(tt-define ,line)))))
+
 (defmacro tt-suffix (k) `(case ,k (3 (tt-lit "L")) (4 (tt-lit "LL")) (t nil)))
 
 (defun long-double-predefines (tg)
@@ -1141,20 +1130,20 @@
    x87's 80 bits on an x86, else IEEE binary128"
   (declare (type (unsigned-byte 32) tg))
   (cond ((= (tg-size-ldouble tg) 8)
-         (tt-define "__LDBL_MANT_DIG__ 53")
-         (tt-define "__LDBL_MAX__ 1.7976931348623157e+308L")
-         (tt-define "__LDBL_MIN__ 2.2250738585072014e-308L")
-         (tt-define "__LDBL_EPSILON__ 2.2204460492503131e-16L"))
+         (tt-defines "__LDBL_MANT_DIG__ 53"
+                     "__LDBL_MAX__ 1.7976931348623157e+308L"
+                     "__LDBL_MIN__ 2.2250738585072014e-308L"
+                     "__LDBL_EPSILON__ 2.2204460492503131e-16L"))
         ((/= (tg-x86 tg) 0)
-         (tt-define "__LDBL_MANT_DIG__ 64")
-         (tt-define "__LDBL_MAX__ 1.18973149535723176502e+4932L")
-         (tt-define "__LDBL_MIN__ 3.36210314311209350626e-4932L")
-         (tt-define "__LDBL_EPSILON__ 1.08420217248550443401e-19L"))
+         (tt-defines "__LDBL_MANT_DIG__ 64"
+                     "__LDBL_MAX__ 1.18973149535723176502e+4932L"
+                     "__LDBL_MIN__ 3.36210314311209350626e-4932L"
+                     "__LDBL_EPSILON__ 1.08420217248550443401e-19L"))
         (t
-         (tt-define "__LDBL_MANT_DIG__ 113")
-         (tt-define "__LDBL_MAX__ 1.18973149535723176508575932662800702e+4932L")
-         (tt-define "__LDBL_MIN__ 3.36210314311209350626267781732175260e-4932L")
-         (tt-define "__LDBL_EPSILON__ 1.92592994438723585305597794258492732e-34L"))))
+         (tt-defines "__LDBL_MANT_DIG__ 113"
+                     "__LDBL_MAX__ 1.18973149535723176508575932662800702e+4932L"
+                     "__LDBL_MIN__ 3.36210314311209350626267781732175260e-4932L"
+                     "__LDBL_EPSILON__ 1.92592994438723585305597794258492732e-34L"))))
 
 (defun target-predefines (tg)
   "the macros a compiler defines by itself: the standard's, the sizes of the target's types, then the
@@ -1227,45 +1216,28 @@
     (tt-define "__SIZE_TYPE__ " (tt-type-name ptr nil))
     (tt-define "__SIZE_MAX__ " (tt-lim ptr t)))
   ;; <float.h>'s values of float and double, which are IEEE 754's binary32 and binary64 on every target [GCC16]
-  (tt-define "__FLT_RADIX__ 2")
-  (tt-define "__FLT_MANT_DIG__ 24")
-  (tt-define "__FLT_DIG__ 6")
-  (tt-define "__FLT_MIN_EXP__ (-125)")
-  (tt-define "__FLT_MAX_EXP__ 128")
-  (tt-define "__FLT_MIN_10_EXP__ (-37)")
-  (tt-define "__FLT_MAX_10_EXP__ 38")
-  (tt-define "__FLT_MAX__ 3.40282346638528859812e+38F")
-  (tt-define "__FLT_MIN__ 1.17549435082228750797e-38F")
-  (tt-define "__FLT_EPSILON__ 1.19209289550781250000e-7F")
-  (tt-define "__FLT_DENORM_MIN__ 1.40129846432481707092e-45F")
-  (tt-define "__DBL_MANT_DIG__ 53")
-  (tt-define "__DBL_DIG__ 15")
-  (tt-define "__DBL_MIN_EXP__ (-1021)")
-  (tt-define "__DBL_MAX_EXP__ 1024")
-  (tt-define "__DBL_MIN_10_EXP__ (-307)")
-  (tt-define "__DBL_MAX_10_EXP__ 308")
-  (tt-define "__DBL_MAX__ 1.79769313486231570815e+308")
-  (tt-define "__DBL_MIN__ 2.22507385850720138309e-308")
-  (tt-define "__DBL_EPSILON__ 2.22044604925031308085e-16")
-  (tt-define "__DBL_DENORM_MIN__ 4.94065645841246544177e-324")
-  (tt-define "__SIZEOF_POINTER__ " (:udec (tg-size-ptr tg)))
-  (tt-define "__SIZEOF_SIZE_T__ " (:udec (tg-size-ptr tg)))
-  (tt-define "__SIZEOF_WCHAR_T__ " (:udec (tg-size-wchar tg)))
+  (tt-defines
+    "__FLT_RADIX__ 2"
+    "__FLT_MANT_DIG__ 24" "__FLT_DIG__ 6" "__FLT_MIN_EXP__ (-125)" "__FLT_MAX_EXP__ 128"
+    "__FLT_MIN_10_EXP__ (-37)" "__FLT_MAX_10_EXP__ 38"
+    "__FLT_MAX__ 3.40282346638528859812e+38F" "__FLT_MIN__ 1.17549435082228750797e-38F"
+    "__FLT_EPSILON__ 1.19209289550781250000e-7F" "__FLT_DENORM_MIN__ 1.40129846432481707092e-45F"
+    "__DBL_MANT_DIG__ 53" "__DBL_DIG__ 15" "__DBL_MIN_EXP__ (-1021)" "__DBL_MAX_EXP__ 1024"
+    "__DBL_MIN_10_EXP__ (-307)" "__DBL_MAX_10_EXP__ 308"
+    "__DBL_MAX__ 1.79769313486231570815e+308" "__DBL_MIN__ 2.22507385850720138309e-308"
+    "__DBL_EPSILON__ 2.22044604925031308085e-16" "__DBL_DENORM_MIN__ 4.94065645841246544177e-324"
+    ("__SIZEOF_POINTER__ " (:udec (tg-size-ptr tg)))
+    ("__SIZEOF_SIZE_T__ " (:udec (tg-size-ptr tg)))
+    ("__SIZEOF_WCHAR_T__ " (:udec (tg-size-wchar tg))))
   (cond
     ((= (tg-size-wchar tg) 2)
-     (tt-define "__WCHAR_TYPE__ unsigned short")
-     (tt-define "__WCHAR_MAX__ 65535")
-     (tt-define "__WCHAR_MIN__ 0")
+     (tt-defines "__WCHAR_TYPE__ unsigned short" "__WCHAR_MAX__ 65535" "__WCHAR_MIN__ 0")
      (predefine "__WCHAR_UNSIGNED__" "1"))
     ((tg-wchar-unsigned-p tg)
-     (tt-define "__WCHAR_TYPE__ unsigned int")
-     (tt-define "__WCHAR_MAX__ 4294967295U")
-     (tt-define "__WCHAR_MIN__ 0U")
+     (tt-defines "__WCHAR_TYPE__ unsigned int" "__WCHAR_MAX__ 4294967295U" "__WCHAR_MIN__ 0U")
      (predefine "__WCHAR_UNSIGNED__" "1"))
     (t
-     (tt-define "__WCHAR_TYPE__ int")
-     (tt-define "__WCHAR_MAX__ __INT_MAX__")
-     (tt-define "__WCHAR_MIN__ (-__WCHAR_MAX__-1)")))
+     (tt-defines "__WCHAR_TYPE__ int" "__WCHAR_MAX__ __INT_MAX__" "__WCHAR_MIN__ (-__WCHAR_MAX__-1)")))
   (when (tg-win-p tg)
     (predefine "_INT128_DEFINED" "1"))
   (long-double-predefines tg)
