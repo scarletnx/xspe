@@ -136,7 +136,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `saturn` | 68EC000 | sound CPU | yes: `m68k`, model `m68000` | |
 | `saturn` | the SCU's DSP | DSP | **no** | Sega's *SCU User's Manual* (ST-097-R5), chapter 4 *(unverified)*; MAME's `scudsp` (BSD-3-Clause, facts); hand |
 | `saturn` | the SCSP's DSP | effects DSP (microprogram) | **no** | Sega's *SCSP User's Manual* (ST-077-R2) *(unverified)*; MAME's `scspdsp.cpp` (BSD-3-Clause, facts); hand |
-| `saturn` | VDP1 | GPU commands (command tables) | no | Sega's *VDP1 User's Manual* (ST-013-R3) *(unverified)*; hand |
+| `saturn` | VDP1 | GPU commands (command tables) | its drawing: `satvdp`; the command table is read in `src/sys/saturn/vdp.lisp` | Sega's *VDP1 User's Manual* (ST-013-R3) *(unverified)*; hand |
 | `neogeo` | 68000 | CPU | yes: `m68k`, model `m68000` | |
 | `neogeo` | Z80 | sound CPU | yes: `z80` | |
 | `pce` | HuC6280 (a 65C02 with block moves, an MMU, ST0-ST2) | CPU | model: `m6502` has no HuC6280 model | MAME's `h6280` (BSD-3-Clause, facts); hand (a model) |

@@ -69,79 +69,28 @@
     (declare (type u8 r5 g5 b5 r g b))
     (logior (ash r 16) (ash g 8) b)))
 
-(defun vdp1-plot (x y col)
-  (declare (type (signed-byte 32) x y) (type u16 col))
-  (when (and (>= x 0) (>= y 0) (<= x *vdp1-clip-x2*) (<= y *vdp1-clip-y2*)
-             (< x 512) (< y 256))
-    (mem-write 16 (+ +vdp1-fb+ (* 2 (+ x (* y 512)))) col))
-  nil)
+;;; what a command draws is VDP1-SETUP, VDP1-ROW and VDP1-PIXEL's (src/isa/satvdp/vdp1.lisp)
+(declaim (type vdp1 *vdp1*))
+(defparameter *vdp1* (make-vdp1))
 
-(defun vdp1-clear-fb ()
-  (let ((w (min *screen-w* 512))
-        (h (min *screen-h* 256))
-        (fill *vdp1-ewdr*))
-    (declare (type u32 w h) (type u16 fill))
-    (dotimes (y h)
-      (let ((row (+ +vdp1-fb+ (* y 1024))))
-        (declare (type u32 row))
-        (dotimes (x w)
-          (mem-write 16 (+ row (* x 2)) fill)))))
-  nil)
-
-(defun vdp1-draw-poly (col ax ay bx by cx cy dx dy)
-  "fill the box of the corners A to D, each word a signed offset from the local origin"
-  (declare (type u16 col ax ay bx by cx cy dx dy))
-  (let* ((xa (+ *vdp1-local-x* (sext 16 ax)))
-         (ya (+ *vdp1-local-y* (sext 16 ay)))
-         (xb (+ *vdp1-local-x* (sext 16 bx)))
-         (yb (+ *vdp1-local-y* (sext 16 by)))
-         (xc (+ *vdp1-local-x* (sext 16 cx)))
-         (yc (+ *vdp1-local-y* (sext 16 cy)))
-         (xd (+ *vdp1-local-x* (sext 16 dx)))
-         (yd (+ *vdp1-local-y* (sext 16 dy)))
-         (x0 (max 0 (min xa xb xc xd)))
-         (x1 (min *vdp1-clip-x2* (max xa xb xc xd)))
-         (y0 (max 0 (min ya yb yc yd)))
-         (y1 (min *vdp1-clip-y2* (max ya yb yc yd))))
-    (declare (type (signed-byte 32) xa ya xb yb xc yc xd yd x0 x1 y0 y1))
-    (when (and (<= x0 x1) (<= y0 y1))
-      (loop for y from y0 to y1 do
-        (loop for x from x0 to x1 do
-          (vdp1-plot x y col)))))
-  nil)
-
-(defun vdp1-draw-sprite (pmod col srca w h x y)
-  "the W by H sprite (in pixels) of the VRAM at SRCA, at the local origin plus X, Y"
-  (declare (type u16 pmod col x y) (type u32 srca w h))
-  (let* ((xa (+ *vdp1-local-x* (sext 16 x)))
-         (ya (+ *vdp1-local-y* (sext 16 y)))
-         (cmode (logand (ash pmod -3) 7)))
-    (declare (type u16 cmode) (type (signed-byte 32) xa ya))
-    (dotimes (dy h)
-      (dotimes (dx w)
-        (let ((px (if (= cmode 5)
-                      (mem-read 16 (+ +vdp1-vram+ (logand (+ srca (* 2 (+ dx (* dy w)))) #x7FFFE)))
-                      (let ((idx (mem-read 8 (+ +vdp1-vram+ (logand (+ srca dx (* dy w)) #x7FFFF)))))
-                        (declare (type u8 idx))
-                        (if (= idx 0) 0 (logior #x8000 (logand (+ col idx) #x7FFF)))))))
-          (declare (type u16 px))
-          (when (/= px 0)
-            (vdp1-plot (+ xa dx) (+ ya dy) px))))))
-  nil)
+(defun vdp1-now ()
+  "the drawing with the local coordinates and the clip rectangle that the command table has set so far"
+  (declare (values vdp1))
+  (setf (vdp1-local-x *vdp1*) (wrap 32 *vdp1-local-x*) (vdp1-local-y *vdp1*) (wrap 32 *vdp1-local-y*)
+        (vdp1-clip-x *vdp1*) (wrap 32 *vdp1-clip-x2*) (vdp1-clip-y *vdp1*) (wrap 32 *vdp1-clip-y2*))
+  *vdp1*)
 
 ;;; VDP1's command table: 16 words a command, CMDCTRL first (bit 15 ends the table, bits 12-13 say where the next is),
 ;;; then CMDLINK, CMDPMOD, CMDCOLR, CMDSRCA, CMDSIZE and the corners
 (defcommands vdp1-table :width 16 :with ((a u32)) :items ((k) (mem-read 16 (+ a (* 2 k))))
   :doc "VDP1's drawing commands, one by CMDCTRL's low four bits")
 
-(definsn vdp1-table normal-sprite
-    "------------0000 ---------------- pmod:16 colr:16 srca:16 -- width:6 height:8 xa:16 ya:16"
-  (:doc "0h: a sprite of WIDTH times 8 by HEIGHT pixels, its texture at SRCA times 8")
-  (vdp1-draw-sprite pmod colr (* srca 8) (* width 8) height xa ya))
-(definsn vdp1-table polygon
-    "------------0100 ---------------- ---------------- colr:16 -------------------------------- xa:16 ya:16 xb:16 yb:16 xc:16 yc:16 xd:16 yd:16"
-  (:doc "4h: a filled polygon of the colour COLR")
-  (vdp1-draw-poly colr xa ya xb yb xc yc xd yd))
+(definsn vdp1-table normal-sprite "------------0000"
+  (:doc "0h: a sprite, drawn by VDP1's rules")
+  (vdp1-sprite (vdp1-now) a))
+(definsn vdp1-table polygon "------------0100"
+  (:doc "4h: a filled polygon, drawn by VDP1's rules")
+  (vdp1-polygon (vdp1-now) a))
 (definsn vdp1-table user-clip "------------100-" (:doc "8h, 9h: the clip's far corner, words 10 and 11")
   (setq *vdp1-clip-x2* (min 511 (sext 16 (item 10)))
         *vdp1-clip-y2* (min 255 (sext 16 (item 11)))))
@@ -152,7 +101,7 @@
 
 (defun vdp1-exec ()
   "Execute VDP1 command table starting at VRAM offset 0."
-  (vdp1-clear-fb)
+  (vdp1-erase (vdp1-now) (wrap 16 *screen-w*) (wrap 16 *screen-h*) *vdp1-ewdr*)
   (setq *vdp1-edsr* (logand *vdp1-edsr* #xFFFD))
   (let ((off 0) (steps 0))
     (declare (type u32 off steps))
@@ -175,51 +124,25 @@
 
 ;;; ---- VDP2 (05F80000h..05F801FFh) -----------------------------------------------------------
 
-(defun vdp2-cram-rgb (idx)
-  (declare (type u32 idx))
-  (bgr555-to-rgb888 (mem-read 16 (+ +vdp2-cram+ (logand (* idx 2) #xFFE)))))
+;; the picture is ISA.SATVDP:VDP2 (src/isa/satvdp/vdp2.lisp), and all lines are what the registers and the memories have as the
+;; vertical blank begins. The program goes on then: what the lines read is kept
+(define-layer-rows vdp2-picture vdp2
+  (:now *screen-w* *screen-h*)
+  (vram i (mem-read 16 (+ +vdp2-vram+ (* 2 i))) :page 512 :seen (p (vdp2-page-seen-p p)))
+  (cram i (mem-read 16 (+ +vdp2-cram+ (* 2 i))) :page 256)
+  (frame i (mem-read 16 (+ +vdp1-fb+ (* 2 i))) :page 512 :seen (p (<= p *screen-h*)))      ; a row a page, and dots 512 on are the next row's
+  (r i (aref *vdp2-regs* i))
+  (colours i (bgr555-to-rgb888 i) :still 0))
+
+(defun vdp2-page-seen-p (p)
+  "may the picture read the 512 words P of video memory? The back colour's, and the bitmap's rows, a byte or a word a dot"
+  (declare (type u32 p))
+  (let ((row (logand (- p (ash (logand (aref *vdp2-regs* #x1E) 7) 7)) 511)))
+    (declare (type u32 row))
+    (or (= p (ash (logior (ash (logand (aref *vdp2-regs* #x56) 3) 16) (aref *vdp2-regs* #x57)) -9))
+        (<= row (if (logbitp 5 (aref *vdp2-regs* #x14)) *screen-h* (ash (+ *screen-h* 1) -1))))))
 
 (defun vdp2-render-frame ()
-  "Composite VDP2 Back Screen + NBG0 bitmap + VDP1 framebuffer into +screen+."
-  (let* ((disp (/= (logand *vdp2-tvmd* #x8000) 0))
-         (bgon (aref *vdp2-regs* #x10))        ; 0x020 BGON
-         (chctla (aref *vdp2-regs* #x14))      ; 0x028 CHCTLA
-         (mpofn (aref *vdp2-regs* #x1E))       ; 0x03C MPOFN
-         (bktau (aref *vdp2-regs* #x56))       ; 0x0AC BKTAU
-         (bktal (aref *vdp2-regs* #x57))       ; 0x0AE BKTAL
-         (bk-off (logand (* (logior (ash (logand bktau 7) 16) bktal) 2) #x7FFFE))
-         (bk-rgb (if disp (bgr555-to-rgb888 (mem-read 16 (+ +vdp2-vram+ bk-off))) 0))
-         (nbg0-bm (and disp (/= (logand bgon 1) 0) (/= (logand chctla 2) 0)))
-         (nbg0-fmt (logand (ash chctla -4) 7))
-         (nbg0-base (* (logand mpofn 7) #x20000))
-         (w *screen-w*)
-         (h *screen-h*))
-    (declare (type u16 bgon chctla mpofn bktau bktal nbg0-fmt)
-             (type u32 bk-off bk-rgb nbg0-base w h))
-    (dotimes (y h)
-      (let ((srow (+ +screen+ (* y w 4)))
-            (v1row (+ +vdp1-fb+ (* y 1024))))
-        (declare (type u32 srow v1row))
-        (dotimes (x w)
-          (let ((rgb bk-rgb))
-            (declare (type u32 rgb))
-            ;; NBG0 bitmap layer (512px stride)
-            (when nbg0-bm
-              (cond ((= nbg0-fmt 1) ; 256-colour paletted bitmap
-                     (let ((idx (mem-read 8 (+ +vdp2-vram+ (logand (+ nbg0-base x (* y 512)) #x7FFFF)))))
-                       (declare (type u8 idx))
-                       (when (/= idx 0) (setq rgb (vdp2-cram-rgb idx)))))
-                    ((= nbg0-fmt 3) ; 15-bit RGB555 direct bitmap
-                     (let ((c (mem-read 16 (+ +vdp2-vram+ (logand (+ nbg0-base (* 2 (+ x (* y 512)))) #x7FFFE)))))
-                       (declare (type u16 c))
-                       (when (/= c 0) (setq rgb (bgr555-to-rgb888 c)))))))
-            ;; VDP1 sprite/polygon overlay
-            (when disp
-              (let ((sp (mem-read 16 (+ v1row (* x 2)))))
-                (declare (type u16 sp))
-                (when (/= sp 0)
-                  (setq rgb (if (/= (logand sp #x8000) 0)
-                                (bgr555-to-rgb888 sp)
-                                (vdp2-cram-rgb (logand sp #x7FF)))))))
-            (mem-write 32 (+ srow (* x 4)) rgb :le))))))
+  "the picture of the back colour, NBG0's bitmap and the VDP1's frame buffer"
+  (dotimes (y *screen-h*) (vdp2-picture-line y))
   nil)
