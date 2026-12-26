@@ -35,7 +35,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 
 ## Gaps
 
-- Host keyboard-to-SC-3000 matrix key feeding and automatic CRC/heuristic detection of Dahjee/Castle 8 KiB RAM cartridges (bus windows and SC-3000 PPI row selection are wired).
+- Host keyboard-to-SC-3000 matrix key feeding and automatic CRC/heuristic detection of Dahjee and 8000h 8 KiB RAM cartridges (bus windows and SC-3000 PPI row selection are wired).
 
 ## Tests
 

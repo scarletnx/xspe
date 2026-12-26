@@ -7,7 +7,7 @@
 ;;;;       1=8K, 2=16K, 13=XEGS-32K, 14=XEGS-64K, 15=XEGS-128K,
 ;;;;       33=SWXEGS-32K, 34=SWXEGS-64K, 35=SWXEGS-128K)
 ;;;;   - Raw 8K / 16K / 32K / 64K / 128K cartridge ROMs
-;;;;   - 32 KiB XEGS system ROM (8K Missile Command + 8K BASIC + 16K XL/XE OS & Self-Test)
+;;;;   - 32 KiB XEGS system ROM (8K built-in ROM + 8K BASIC + 16K XL/XE OS & Self-Test)
 
 (in-package :sys.xegs)
 
@@ -112,7 +112,7 @@
       (xegs-load-bytes buf size))))
 
 (defun sysrom-load-bytes (buf len)
-  "load 32 KiB XEGS system ROM (8K Missile Command + 8K BASIC + 16K OS/Self-Test) or 16 KiB OS ROM"
+  "load 32 KiB XEGS system ROM (8K built-in ROM + 8K BASIC + 16K OS/Self-Test) or 16 KiB OS ROM"
   (declare (type u32 buf len))
   (when (= len 0) (return-from sysrom-load-bytes 1))
   (dotimes (i #x8000) (mem-write 8 (+ +sys-rom+ i) #xFF))

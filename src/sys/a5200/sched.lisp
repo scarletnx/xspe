@@ -12,7 +12,7 @@
 ;; Flat guest memory regions:
 ;;   00000h..03FFFh  16 KiB Main RAM (0000h..3FFFh)
 ;;   08000h..087FFh  2 KiB BIOS ROM (F800h..FFFFh)
-;;   10000h..19FFFh  Up to 40 KiB Cartridge ROM (4000h..BFFFh / BBSB banks)
+;;   10000h..19FFFh  Up to 40 KiB Cartridge ROM (4000h..BFFFh / 40K banks)
 (defconstant +ram+      #x00000)
 (defconstant +bios-rom+ #x08000)
 (defconstant +cart-rom+ #x10000)

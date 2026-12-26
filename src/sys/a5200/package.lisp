@@ -10,7 +10,7 @@
     #:*audio-on* #:*audio-samples* #:*audio-nonzero*
     #:*bios-size* #:*cart-size* #:*cart-kind* #:*cart-mapper*
     #:+ram+ #:+bios-rom+ #:+cart-rom+ #:+screen-w+ #:+screen-h+
-    #:+cart-none+ #:+cart-32k+ #:+cart-16k-1c+ #:+cart-16k-2c+ #:+cart-bbsb+
+    #:+cart-none+ #:+cart-32k+ #:+cart-16k-1c+ #:+cart-16k-2c+ #:+cart-40k+
     #:a52-clock-usec #:a52-size #:a52-ports #:screen-pixel #:a52-frame-hash #:a52-show
     #:a52-power-on #:a52-step #:a52-run #:a52-peek8 #:a52-read8 #:a52-write8
     #:a52-set-pot #:a52-set-keypad #:a52-set-fire #:a52-poll-pads

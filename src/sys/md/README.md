@@ -66,7 +66,7 @@ read as facts references only, never translated.
 - **I/O details:** external TH interrupt (level 2) and serial port transfers.
 - **VDP features:** mode 4 (Master System), interlace mode 2 (double resolution), NTSC
   V30 rolling, mid-line register/CRAM changes, and the SAT internal cache.
-- **Cartridge features:** interleaved `.smd` images (SSF2 512 KiB bankswitching up to
+- **Cartridge features:** interleaved `.smd` images (512 KiB bankswitching up to
   8 MiB is modelled).
 - **68000 cycle model and broader recompiler coverage:** `src/isa/m68k` uses bus-cycle
   timing only; instructions with effective-address calls (`mcall ea`) or wide shift flag

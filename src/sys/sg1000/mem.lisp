@@ -16,7 +16,7 @@
          (type (simple-array u8 (7)) *sg-kbd-a* *sg-kbd-b*))
 (defparameter *sg-port-a* #xFF)
 (defparameter *sg-port-b* #xFF)
-(defparameter *sg-ram-mode* 0)          ; 0 none, 1 Castle (8000h-9FFFh), 2 Dahjee A (2000h-3FFFh), 3 Dahjee B (C000h-DFFFh)
+(defparameter *sg-ram-mode* 0)          ; 0 none, 1 RAM (8000h-9FFFh), 2 Dahjee A (2000h-3FFFh), 3 Dahjee B (C000h-DFFFh)
 (defparameter *sg-kbd-row* 7)           ; SC-3000 PPI Port C bits 0-2: 0..6 keyboard rows, 7 joysticks [MAME sg1000.cpp]
 (defparameter *sg-kbd-a* (make-array 7 :element-type 'u8 :initial-element #xFF))
 (defparameter *sg-kbd-b* (make-array 7 :element-type 'u8 :initial-element #xFF))

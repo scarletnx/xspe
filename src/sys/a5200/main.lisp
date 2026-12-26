@@ -12,9 +12,9 @@
 (defparameter *opt-mapper* 0)
 (defparameter *opt-bios* arg-none)
 
-(define-machine-options "IMAGE: an Atari 5200 cartridge ROM (4K, 8K, 16K 1/2-chip, 32K, or 40K Bounty Bob)"
+(define-machine-options "IMAGE: an Atari 5200 cartridge ROM (4K, 8K, 16K 1/2-chip, 32K, or banked 40K)"
   (:path "--bios" *opt-bios* "FILE" "optional 2 KiB Atari 5200 BIOS ROM (F800h-FFFFh)")
-  (:number "--mapper" *opt-mapper* "N" "cartridge mapper: 0 auto (default), 1 32K, 2 16K-1chip, 3 16K-2chip, 4 BBSB-40K")
+  (:number "--mapper" *opt-mapper* "N" "cartridge mapper: 0 auto (default), 1 32K, 2 16K-1chip, 3 16K-2chip, 4 banked 40K")
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
 (define-state :packages (:dev.audio.pokey :sys.a5200))

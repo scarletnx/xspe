@@ -12,7 +12,7 @@ The PC Engine / TurboGrafx-16 machine built on `src/isa/m6502` (model `huc6280`,
   `CLA`/`CLX`/`CLY`, `CSL`/`CSH`, `BSR`, `SET`, `TST`, and 7-byte block transfers
   `TII`/`TDD`/`TIN`/`TIA`/`TAI` with interrupts held off).
 - **Memory map & hardware page (`bus.lisp`):** Up to 2.5 MiB HuCard ROM (banks `00h..7Fh`,
-  supporting power-of-2, 384 KiB split, and Street Fighter II' 2.5 MiB bankswitching via `1FF0h–1FF3h`),
+  supporting power-of-2, 384 KiB split, and 2.5 MiB HuCard bankswitching via `1FF0h–1FF3h`),
   8 KiB Work RAM (32 KiB on `supergrafx`), 8 KiB Backup RAM (`F7h`), and hardware I/O page (`FFh`:
   VDC, SuperGrafx HuC6202 VPC, VCE dot-clock/262-263-line control, 6-channel wavetable/DDA/noise/LFO PSG
   registers, 7-bit prescaled Timer with Timer IRQ `FFFAh`, Joypad mux, and IRQ disable/status controller).

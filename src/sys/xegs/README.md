@@ -7,7 +7,7 @@ at 1.79 MHz (NTSC) / 1.77 MHz (PAL), 64 KiB RAM (`0000h`–`FFFFh`), GTIA
 keyboard detection, `TRIG3` cartridge sense), POKEY (`src/dev/audio/pokey`,
 `D200h`–`D2FFh`: 4-ch poly audio, RNG, Timer 1/2/4 IRQs, keyboard), Motorola MC6821
 PIA (`src/dev/io/m6821`, `D300h`–`D3FFh`: Port A joysticks, Port B MMU banking for
-OS ROM `C000h–FFFFh`, BASIC `A000h–BFFFh`, built-in Missile Command `A000h–BFFFh`,
+OS ROM `C000h–FFFFh`, BASIC `A000h–BFFFh`, built-in ROM `A000h–BFFFh`,
 and Self-Test `5000h–57FFh`), ANTIC (`D400h`–`D4FFh`: Display List Modes 2–F, fine
 H/V scrolling, DLI/VBI NMI, `WSYNC`, PMG DMA), 32 KiB system ROM, XEGS bankswitched
 cartridges (`D500h`–`D5FFh`: 32/64/128 KiB switchable and non-switchable), and
@@ -43,8 +43,8 @@ Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
 <!-- options -->
 | Option | Default | |
 |---|---|---|
-| `--rom FILE` | none | optional 32 KiB XEGS system ROM (8K Missile Command + 8K BASIC + 16K OS; required in `lle`) |
-| `--keyboard` | off | attach detachable XEGS keyboard (`GTIA TRIG2 = 0`; detached = `1` boots Missile Command) |
+| `--rom FILE` | none | optional 32 KiB XEGS system ROM (8K built-in ROM + 8K BASIC + 16K OS; required in `lle`) |
+| `--keyboard` | off | attach detachable XEGS keyboard (`GTIA TRIG2 = 0`; detached = `1` boots the built-in ROM) |
 | `--mapper N` | 0: auto | cartridge mapper: 0 auto, 1 XEGS non-switchable, 2 XEGS switchable |
 | `--frame-hash N` | 0: never | print a hash of the screen every N frames |
 

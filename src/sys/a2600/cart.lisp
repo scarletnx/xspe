@@ -76,7 +76,7 @@
 (declaim (type u8 *cart-mapper* *cart-kind* *cart-sc* *cart-bank* *cart-ram-bank* *cart-fe-arm* *cart-3f-arm* *cart-3f-val*))
 (declaim (type u32 *cart-size*))
 (declaim (type (simple-array (unsigned-byte 8) (4)) *cart-slot*)
-         ;; DPC (Pitfall II Display Processor Chip: 8 data fetchers, 3-voice music, 8-bit LFSR RNG) [HORTON] [MAME]
+         ;; DPC (Display Processor Chip: 8 data fetchers, 3-voice music, 8-bit LFSR RNG) [HORTON] [MAME]
          (type (simple-array (unsigned-byte 8) (8)) *dpc-top* *dpc-bot* *dpc-flag* *dpc-music*)
          (type (simple-array (unsigned-byte 16) (8)) *dpc-cnt*)
          (type u8 *dpc-rng*)
@@ -312,7 +312,7 @@
   *residue*)
 
 (defbusmap cart (:bits 13 :sizes (8) :open 0 :peek ((8 cart-peek)))
-  ;; DPC (Pitfall II): read registers $1000-$103F, write registers $1040-$107F
+  ;; DPC: read registers $1000-$103F, write registers $1040-$107F
   (dpc-rd     #x1000 #x0040 :read (dpc-read off) :peek (dpc-peek off) :when (= *cart-kind* +cart-dpc+))
   (dpc-wr     #x1040 #x0040 :write (dpc-write off v) :when (= *cart-kind* +cart-dpc+))
   ;; the RAM: a port that reads its cells and one that stores into them, told apart by the address alone
@@ -435,6 +435,6 @@
         ((= *cart-kind* +cart-fe+)
          (say 1 "cart: FE board (Activision), entry " (hex (cart-entry) 4)))
         ((= *cart-kind* +cart-dpc+)
-         (say 1 "cart: DPC board (Pitfall II, 8 KiB ROM + 2 KiB data), entry " (hex (cart-entry) 4)))
+         (say 1 "cart: DPC board (8 KiB ROM + 2 KiB data), entry " (hex (cart-entry) 4)))
         (t (say 1 "cart: no cartridge")))
   nil)
