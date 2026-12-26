@@ -66,7 +66,7 @@
 
 (declaim (type (unsigned-byte 32) *audio-out-channels* *audio-out-encoder* *audio-out-downmixer*
                *audio-out-mode* *video-out-gamma*)
-         (type (unsigned-byte 8) *avconf-said*))
+         (type (unsigned-byte 16) *avconf-said*))
 (defparameter *audio-out-channels* 2)   ; the configuration
 (defparameter *audio-out-encoder* 0)
 (defparameter *audio-out-downmixer* 0)
@@ -183,7 +183,10 @@
 (defhle "cellSysutil" "cellAudioOutSetCopyControl" ((audio-out u32) (control u32))
   (cond ((> audio-out cell_audio_out_secondary) cell_audio_out_error_illegal_parameter)
         ((> control 2) cell_audio_out_error_illegal_parameter)
-        (t cell_ok)))
+        (t (unless (logbitp 1 *avconf-said*)
+             (setq *avconf-said* (logior *avconf-said* 2))
+             (lib:say 0 "lv2: cellAudioOutSetCopyControl: audio copy-protection flags are not enforced (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellSysutil" "cellAudioOutRegisterCallback" ((slot u32) (func u32) (userdata u32))
   (declare (ignorable func userdata))
@@ -194,7 +197,11 @@
            cell_ok)))
 
 (defhle "cellSysutil" "cellAudioOutUnregisterCallback" ((slot u32))
-  (if (>= slot 4) cell_audio_out_error_illegal_parameter cell_ok))
+  (cond ((>= slot 4) cell_audio_out_error_illegal_parameter)
+        (t (unless (logbitp 2 *avconf-said*)
+             (setq *avconf-said* (logior *avconf-said* 4))
+             (lib:say 0 "lv2: cellAudioOutUnregisterCallback: audio-out hotplug callbacks are not active (answered CELL_OK)"))
+           cell_ok)))
 
 ;;; ---- cellSysutilAvconfExt -------------------------------------------------------------
 
@@ -226,14 +233,26 @@
 ;; [CHONKYPS3], facts only).
 (defhle "cellSysutilAvconfExt" "cellVideoOutSetXVColor" ((video-out u32) (xv u32))
   (declare (ignorable xv))
-  (if (/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out cell_ok))
+  (cond ((/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out)
+        (t (unless (logbitp 3 *avconf-said*)
+             (setq *avconf-said* (logior *avconf-said* 8))
+             (lib:say 0 "lv2: cellVideoOutSetXVColor: xvYCC color space is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellSysutilAvconfExt" "cellVideoOutSetCopyControl" ((video-out u32) (control u32))
   (declare (ignorable control))
-  (if (/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out cell_ok))
+  (cond ((/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out)
+        (t (unless (logbitp 4 *avconf-said*)
+             (setq *avconf-said* (logior *avconf-said* 16))
+             (lib:say 0 "lv2: cellVideoOutSetCopyControl: video copy-protection flags are not enforced (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellSysutilAvconfExt" "cellVideoOutSetupDisplay" ((video-out u32))
-  (if (/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out cell_ok))
+  (cond ((/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out)
+        (t (unless (logbitp 5 *avconf-said*)
+             (setq *avconf-said* (logior *avconf-said* 32))
+             (lib:say 0 "lv2: cellVideoOutSetupDisplay: display setup wizard is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellSysutilAvconfExt" "cellVideoOutConvertCursorColor"
     ((video-out u32) (disp-fmt s32) (gamma f32) (src-fmt s32) (src u32) (dst u32) (num s32))
@@ -274,10 +293,16 @@
 
 (defhle "cellSysutilAvconfExt" "cellAudioOutSetDeviceMode" ((mode u32))
   (declare (ignorable mode))
+  (unless (logbitp 6 *avconf-said*)
+    (setq *avconf-said* (logior *avconf-said* 64))
+    (lib:say 0 "lv2: cellAudioOutSetDeviceMode: secondary audio-out device mode is not modelled (answered CELL_OK)"))
   cell_ok)
 
 (defhle "cellSysutilAvconfExt" "cellAudioInSetDeviceMode" ((mode u32))
   (declare (ignorable mode))
+  (unless (logbitp 7 *avconf-said*)
+    (setq *avconf-said* (logior *avconf-said* 128))
+    (lib:say 0 "lv2: cellAudioInSetDeviceMode: audio-in device mode is not modelled (answered CELL_OK)"))
   cell_ok)
 
 (defhle "cellSysutilAvconfExt" "cellAudioInGetDeviceInfo" ((audio-in u32) (dev-idx u32) (info u32))

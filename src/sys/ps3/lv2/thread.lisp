@@ -447,14 +447,22 @@
 (deflv2 50 "sys_ppu_thread_stop" ((thread-id u64))
   (cond ((not (process-root-p)) cell_enosys)
         ((= (ppu-thread-slot thread-id) ppu-thread-max) cell_esrch)
-        (t cell_ok)))
+        (t (unless (logbitp 1 *intr-said*)
+             (setq *intr-said* (logior *intr-said* 2))
+             (lib:say 0 "lv2: sys_ppu_thread_stop: debug thread suspension is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 51 "sys_ppu_thread_restart" ()
-  (if (not (process-root-p)) cell_enosys cell_ok))
+  (cond ((not (process-root-p)) cell_enosys)
+        (t (unless (logbitp 2 *intr-said*)
+             (setq *intr-said* (logior *intr-said* 4))
+             (lib:say 0 "lv2: sys_ppu_thread_restart: debug thread restart is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 ;;; ---- interrupt tags and interrupt threads (80, 81, 84, 88, 89) --------------------
 ;;;; Interrupt tags (tag 0x0A) and interrupt service handles (tag 0x0B)
-;;;; ([RPCS3] lv2/sys_interrupt.cpp, [CHONKYPS3], facts only). Hardware
+;;;; ([RPCS3] lv2/sys_interrupt.cpp, [CHONKYPS3], facts only; syscall 80
+;;;; signature/semantics *(unverified)* beyond RPCS3 name table). Hardware
 ;;;; interrupts are not delivered asynchronously here; tags and handles track
 ;;;; their associations cleanly and answer exact LV2 error codes.
 
@@ -462,9 +470,11 @@
 (defconstant intr-tag-base #x0A000000)
 (defconstant intr-hdl-base #x0B000000)
 
-(declaim (type (simple-array (unsigned-byte 8) (32)) *intr-tag-used* *intr-hdl-used*)
+(declaim (type (unsigned-byte 8) *intr-said*)
+         (type (simple-array (unsigned-byte 8) (32)) *intr-tag-used* *intr-hdl-used*)
          (type (simple-array (unsigned-byte 32) (32)) *intr-tag-irq* *intr-tag-hw* *intr-hdl-tag*)
          (type (simple-array (unsigned-byte 64) (32)) *intr-hdl-thread* *intr-hdl-arg1* *intr-hdl-arg2*))
+(defparameter *intr-said* 0)
 (defparameter *intr-tag-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *intr-tag-irq* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *intr-tag-hw* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -475,6 +485,7 @@
 (defparameter *intr-hdl-arg2* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun intr-reset ()
+  (setq *intr-said* 0)
   (dotimes (i intr-max)
     (setf (aref *intr-tag-used* i) 0 (aref *intr-tag-irq* i) 0 (aref *intr-tag-hw* i) 0
           (aref *intr-hdl-used* i) 0 (aref *intr-hdl-tag* i) 0
@@ -516,6 +527,7 @@
     (dotimes (i intr-max n)
       (when (/= (aref *intr-hdl-used* i) 0) (setq n (+ n 1))))))
 
+;; *(unverified)* syscall 80 signature beyond RPCS3 syscall name table
 (deflv2 80 "sys_interrupt_tag_create" ((intrtag u32) (irq u32) (hwthread u32))
   (cond ((= intrtag 0) cell_efault)
         (t (let ((slot intr-max))
@@ -546,6 +558,14 @@
     (cond ((or (= ts intr-max) (= ths ppu-thread-max)) cell_esrch)
           ((/= (aref *thr-join* ths) join-interrupt) cell_estat)
           ((= ih 0) cell_efault)
+          ((dotimes (i intr-max nil)
+             (when (and (/= (aref *intr-hdl-used* i) 0) (= (aref *intr-hdl-tag* i) intrtag))
+               (return t)))
+           cell_estat)
+          ((dotimes (i intr-max nil)
+             (when (and (/= (aref *intr-hdl-used* i) 0) (= (aref *intr-hdl-thread* i) intrthread))
+               (return t)))
+           cell_eagain)
           (t (let ((slot intr-max))
                (declare (type (unsigned-byte 32) slot))
                (dotimes (i intr-max)
@@ -553,6 +573,9 @@
                (if (= slot intr-max)
                    cell_eagain
                    (progn
+                     (unless (logbitp 0 *intr-said*)
+                       (setq *intr-said* (logior *intr-said* 1))
+                       (lib:say 0 "lv2: _sys_interrupt_thread_establish: hardware interrupt delivery is not modelled"))
                      (setf (aref *intr-hdl-used* slot) 1
                            (aref *intr-hdl-tag* slot) intrtag
                            (aref *intr-hdl-thread* slot) intrthread

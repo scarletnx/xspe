@@ -27,17 +27,22 @@
 (define-guest-struct cell-userinfo-user-list
   (user-id u32 16))
 
-(declaim (type (unsigned-byte 8) *userinfo-overlay* *screenshot-enabled* *ap-active* *userinfo-said*)
-         (type (unsigned-byte 32) *userinfo-cb-buf*))
+(declaim (type (unsigned-byte 8) *userinfo-overlay* *screenshot-enabled* *ap-active* *userinfo-said*
+               *userinfo-cb-due*)
+         (type (unsigned-byte 32) *userinfo-cb-buf* *userinfo-cb-func* *userinfo-cb-data*))
 (defparameter *userinfo-overlay* 0)
 (defparameter *screenshot-enabled* 0)
 (defparameter *ap-active* 0)
 (defparameter *userinfo-said* 0)
+(defparameter *userinfo-cb-due* 0)
 (defparameter *userinfo-cb-buf* 0)
+(defparameter *userinfo-cb-func* 0)
+(defparameter *userinfo-cb-data* 0)
 
 (defun userinfo-reset ()
   (setq *userinfo-overlay* 0 *screenshot-enabled* 0 *ap-active* 0
-        *userinfo-said* 0 *userinfo-cb-buf* 0)
+        *userinfo-said* 0 *userinfo-cb-due* 0 *userinfo-cb-buf* 0
+        *userinfo-cb-func* 0 *userinfo-cb-data* 0)
   nil)
 
 (defun userinfo-write-stat (stat)
@@ -47,21 +52,32 @@
   (guest-write-literal (+ stat (guest-offset cell-userinfo-user-stat name)) "User")
   nil)
 
-(defun userinfo-invoke-select (cpu thunk func userdata)
-  (declare (type ppu cpu) (type (unsigned-byte 32) thunk func userdata))
+(defun userinfo-queue-select (func userdata)
+  "queue the user-selection callback FUNC(CELL_USERINFO_RET_OK, stat*, userdata) for delivery
+   from cellSysutilCheckCallback -> CELL_OK or an error ([RPCS3] Modules/cellUserInfo.cpp, facts only)"
+  (declare (type (unsigned-byte 32) func userdata))
+  (when (/= *userinfo-cb-due* 0) (return-from userinfo-queue-select cell_userinfo_error_busy))
   (when (= *userinfo-cb-buf* 0) (setq *userinfo-cb-buf* (hle-alloc 80 16)))
-  (let ((w *userinfo-cb-buf*))
-    (declare (type (unsigned-byte 32) w))
-    (if (= w 0)
-        (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_userinfo_error_internal)))
-        (progn
-          (guest-fill w 80 0)
-          ;; w+0: CellUserInfoCBResult (s32 = 0 / CELL_USERINFO_RET_OK)
-          ;; w+8: CellUserInfoUserStat (68 bytes, 8-aligned)
-          (mem-write 32 w 0)
-          (userinfo-write-stat (+ w 8))
-          (hle-frame-push cpu)
-          (hle-tail-call cpu func thunk w (+ w 8) userdata)))))
+  (if (= *userinfo-cb-buf* 0)
+      cell_userinfo_error_internal
+      (progn
+        (userinfo-write-stat *userinfo-cb-buf*)
+        (setq *userinfo-cb-func* func *userinfo-cb-data* userdata *userinfo-cb-due* 1)
+        cell_ok)))
+
+(defun userinfo-deliver (cpu)
+  "from cellSysutilCheckCallback: deliver a queued cellUserInfoSelectUser_* callback,
+   passing CELL_USERINFO_RET_OK (0) in r3, the 68-byte CellUserInfoUserStat* in r4, and
+   userdata in r5 -> T when called"
+  (declare (type ppu cpu))
+  (if (= *userinfo-cb-due* 0)
+      nil
+      (progn
+        (setq *userinfo-cb-due* 0)
+        (hle-tail-call cpu *userinfo-cb-func*
+                       (hle-thunk-address (hle-index "cellSysutil" "cellSysutilCheckCallback"))
+                       0 *userinfo-cb-buf* *userinfo-cb-data*)
+        t)))
 
 ;;; ---- cellUserInfo -----------------------------------------------------------------
 
@@ -86,27 +102,17 @@
 
 (defhle "cellUserInfo" "cellUserInfoSelectUser_SetList"
     ((set-list u32) (func u32) (container u32) (userdata u32))
-  (:returns void)
   (declare (ignorable container))
-  (let ((thunk (hle-thunk-address (hle-index "cellUserInfo" "cellUserInfoSelectUser_SetList"))))
-    (cond ((= (ppu-npc cpu) thunk)
-           (hle-frame-return cpu)
-           (setf (hle-gpr cpu 3) cell_ok))
-          ((or (= set-list 0) (= func 0))
-           (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_userinfo_error_param))))
-          (t (userinfo-invoke-select cpu thunk func userdata)))))
+  (if (or (= set-list 0) (= func 0))
+      cell_userinfo_error_param
+      (userinfo-queue-select func userdata)))
 
 (defhle "cellUserInfo" "cellUserInfoSelectUser_ListType"
     ((list-type u32) (func u32) (container u32) (userdata u32))
-  (:returns void)
   (declare (ignorable list-type container))
-  (let ((thunk (hle-thunk-address (hle-index "cellUserInfo" "cellUserInfoSelectUser_ListType"))))
-    (cond ((= (ppu-npc cpu) thunk)
-           (hle-frame-return cpu)
-           (setf (hle-gpr cpu 3) cell_ok))
-          ((= func 0)
-           (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_userinfo_error_param))))
-          (t (userinfo-invoke-select cpu thunk func userdata)))))
+  (if (= func 0)
+      cell_userinfo_error_param
+      (userinfo-queue-select func userdata)))
 
 ;;; ---- cellScreenShotUtility --------------------------------------------------------
 
@@ -119,7 +125,11 @@
   cell_ok)
 
 (defhle "cellScreenShotUtility" "cellScreenShotSetParameter" ((param u32))
-  (if (= param 0) cell_screenshot_error_param cell_ok))
+  (cond ((= param 0) cell_screenshot_error_param)
+        (t (unless (logbitp 3 *userinfo-said*)
+             (setq *userinfo-said* (logior *userinfo-said* 8))
+             (lib:say 0 "lv2: cellScreenShotSetParameter: screenshot metadata is not persisted (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "cellScreenShotUtility" "cellScreenShotSetOverlayImage"
     ((src-dir u32) (src-file u32) (offset-x s32) (offset-y s32))
@@ -131,22 +141,15 @@
            cell_ok)))
 
 ;;; ---- cellSysutilNpEula ------------------------------------------------------------
-
-(defhle "cellSysutilNpEula" "sceNpEulaCheckEulaStatus" ((param u32) (cb u32) (userdata u32))
-  (declare (ignorable param cb userdata))
-  (unless (logbitp 1 *userinfo-said*)
-    (setq *userinfo-said* (logior *userinfo-said* 2))
-    (lib:say 0 "lv2: sceNpEulaCheckEulaStatus: PSN EULA dialog is not modelled; callback not invoked (answered CELL_OK)"))
-  cell_ok)
-
-(defhle "cellSysutilNpEula" "sceNpEulaShowCurrentEula" ((param u32) (cb u32) (userdata u32))
-  (declare (ignorable param cb userdata))
-  (unless (logbitp 2 *userinfo-said*)
-    (setq *userinfo-said* (logior *userinfo-said* 4))
-    (lib:say 0 "lv2: sceNpEulaShowCurrentEula: PSN EULA dialog is not modelled; callback not invoked (answered CELL_OK)"))
-  cell_ok)
+;; Async EULA dialogs take a completion callback that is not modelled here; keep
+;; them as DEFHLE-TODO so callers are not hung waiting for an uninvoked callback.
+(defhle-todo "cellSysutilNpEula"
+  "sceNpEulaCheckEulaStatus" "sceNpEulaShowCurrentEula")
 
 (defhle "cellSysutilNpEula" "sceNpEulaAbort" ()
+  (unless (logbitp 4 *userinfo-said*)
+    (setq *userinfo-said* (logior *userinfo-said* 16))
+    (lib:say 0 "lv2: sceNpEulaAbort: PSN EULA dialog is not active (answered CELL_OK)"))
   cell_ok)
 
 ;;; ---- cellSysutilAp ----------------------------------------------------------------

@@ -10,20 +10,21 @@
 
 (in-package :sys.ps3.lv2)
 
-;; Error codes *(unverified)* where noted; base ranges follow [RPCS3] cellSysutil bases.
-(defconstant cell_music_error_not_initialized #x8002C102)
-(defconstant cell_music_error_param #x8002C105)
-(defconstant cell_music_pb_status_stop 1)
+;; Error and status codes ([RPCS3] Modules/cellMusic.h, cellMusicDecode.h, cellSearch.h, facts only).
+(defconstant cell_music_error_canceled #x8002C101)
+(defconstant cell_music_error_param #x8002C102)
+(defconstant cell_music_error_not_initialized #x8002C105)
+(defconstant cell_music_pb_status_stop 0)
 
-(defconstant cell_music_decode_error_not_initialized #x8002C102)
-(defconstant cell_music_decode_error_param #x8002C105)
+(defconstant cell_music_decode_error_canceled #x8002C101)
+(defconstant cell_music_decode_error_param #x8002C102)
+(defconstant cell_music_decode_error_not_initialized #x8002C105)
+(defconstant cell_music_decode_error_no_lpcm_data #x8002C10B)
 (defconstant cell_music_decode_status_stop 0)
 
 (defconstant cell_search_error_param #x8002C801)
-(defconstant cell_search_error_not_initialized #x8002C802)
-(defconstant cell_search_error_not_found #x8002C80B)
-
-(defconstant cell_photo_error_param #x8002C701)
+(defconstant cell_search_error_not_initialized #x8002C806)
+(defconstant cell_search_error_not_found #x8002C80A)
 
 (declaim (type (unsigned-byte 8) *music-init* *music-init2* *music-dec-init* *search-init* *mediaext-said*)
          (type (unsigned-byte 32) *music-vol* *music-vol2*))
@@ -133,11 +134,15 @@
 
 (defhle "cellMusicUtility" "cellMusicSetPlaybackCommand" ((cmd s32) (param u32))
   (declare (ignorable cmd param))
-  (if (= *music-init* 0) cell_music_error_not_initialized cell_ok))
+  (if (= *music-init* 0)
+      cell_music_error_not_initialized
+      (progn (mediaext-say-music) cell_ok)))
 
 (defhle "cellMusicUtility" "cellMusicSetPlaybackCommand2" ((cmd s32) (param u32))
   (declare (ignorable cmd param))
-  (if (= *music-init2* 0) cell_music_error_not_initialized cell_ok))
+  (if (= *music-init2* 0)
+      cell_music_error_not_initialized
+      (progn (mediaext-say-music) cell_ok)))
 
 (defhle "cellMusicUtility" "cellMusicGetSelectionContext" ((ctx u32))
   (cond ((= *music-init* 0) cell_music_error_not_initialized)
@@ -152,19 +157,23 @@
 (defhle "cellMusicUtility" "cellMusicSetSelectionContext" ((ctx u32))
   (cond ((= *music-init* 0) cell_music_error_not_initialized)
         ((= ctx 0) cell_music_error_param)
-        (t cell_ok)))
+        (t (mediaext-say-music) cell_ok)))
 
 (defhle "cellMusicUtility" "cellMusicSetSelectionContext2" ((ctx u32))
   (cond ((= *music-init2* 0) cell_music_error_not_initialized)
         ((= ctx 0) cell_music_error_param)
-        (t cell_ok)))
+        (t (mediaext-say-music) cell_ok)))
 
 (defhle "cellMusicUtility" "cellMusicSelectContents" ((container u32))
   (declare (ignorable container))
-  (if (= *music-init* 0) cell_music_error_not_initialized cell_ok))
+  (if (= *music-init* 0)
+      cell_music_error_not_initialized
+      (progn (mediaext-say-music) cell_music_error_canceled)))
 
 (defhle "cellMusicUtility" "cellMusicSelectContents2" ()
-  (if (= *music-init2* 0) cell_music_error_not_initialized cell_ok))
+  (if (= *music-init2* 0)
+      cell_music_error_not_initialized
+      (progn (mediaext-say-music) cell_music_error_canceled)))
 
 (defhle "cellMusicUtility" "cellMusicGetContentsId" ((cid u32))
   (cond ((= *music-init* 0) cell_music_error_not_initialized)
@@ -217,7 +226,7 @@
         ((or (= buf 0) (= read-size 0)) cell_music_decode_error_param)
         (t (mem-write 64 read-size 0)
            (when (/= position 0) (mem-write 32 position 0))
-           cell_ok)))
+           cell_music_decode_error_no_lpcm_data)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeRead2"
     ((buf u32) (start-time u32) (req-size u64) (read-size u32) (position u32))
   (declare (ignorable start-time req-size))
@@ -225,17 +234,25 @@
         ((or (= buf 0) (= read-size 0)) cell_music_decode_error_param)
         (t (mem-write 64 read-size 0)
            (when (/= position 0) (mem-write 32 position 0))
-           cell_ok)))
+           cell_music_decode_error_no_lpcm_data)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeSelectContents" ()
-  (if (= *music-dec-init* 0) cell_music_decode_error_not_initialized cell_ok))
+  (if (= *music-dec-init* 0)
+      cell_music_decode_error_not_initialized
+      (progn (mediaext-say-music-decode) cell_music_decode_error_canceled)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeSelectContents2" ()
-  (if (= *music-dec-init* 0) cell_music_decode_error_not_initialized cell_ok))
+  (if (= *music-dec-init* 0)
+      cell_music_decode_error_not_initialized
+      (progn (mediaext-say-music-decode) cell_music_decode_error_canceled)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeSetDecodeCommand" ((cmd s32))
   (declare (ignorable cmd))
-  (if (= *music-dec-init* 0) cell_music_decode_error_not_initialized cell_ok))
+  (if (= *music-dec-init* 0)
+      cell_music_decode_error_not_initialized
+      (progn (mediaext-say-music-decode) cell_ok)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeSetDecodeCommand2" ((cmd s32))
   (declare (ignorable cmd))
-  (if (= *music-dec-init* 0) cell_music_decode_error_not_initialized cell_ok))
+  (if (= *music-dec-init* 0)
+      cell_music_decode_error_not_initialized
+      (progn (mediaext-say-music-decode) cell_ok)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeGetSelectionContext" ((ctx u32))
   (cond ((= *music-dec-init* 0) cell_music_decode_error_not_initialized)
         ((= ctx 0) cell_music_decode_error_param)
@@ -247,11 +264,11 @@
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeSetSelectionContext" ((ctx u32))
   (cond ((= *music-dec-init* 0) cell_music_decode_error_not_initialized)
         ((= ctx 0) cell_music_decode_error_param)
-        (t cell_ok)))
+        (t (mediaext-say-music-decode) cell_ok)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeSetSelectionContext2" ((ctx u32))
   (cond ((= *music-dec-init* 0) cell_music_decode_error_not_initialized)
         ((= ctx 0) cell_music_decode_error_param)
-        (t cell_ok)))
+        (t (mediaext-say-music-decode) cell_ok)))
 (defhle "cellMusicDecodeUtility" "cellMusicDecodeGetContentsId" ((cid u32))
   (cond ((= *music-dec-init* 0) cell_music_decode_error_not_initialized)
         ((= cid 0) cell_music_decode_error_param)
@@ -261,26 +278,11 @@
         ((= cid 0) cell_music_decode_error_param)
         (t (guest-fill cid 16 0) cell_ok)))
 
-(defhle "cellMusicExportUtility" "cellMusicExportInitialize" ((ver u32) (container u32) (func u32) (arg u32))
-  (declare (ignorable ver container func arg))
-  (mediaext-say-music-export)
-  cell_ok)
-(defhle "cellMusicExportUtility" "cellMusicExportInitialize2" ((ver u32) (func u32) (arg u32))
-  (declare (ignorable ver func arg))
-  (mediaext-say-music-export)
-  cell_ok)
-(defhle "cellMusicExportUtility" "cellMusicExportFinalize" ((func u32) (arg u32))
-  (declare (ignorable func arg))
-  (mediaext-say-music-export)
-  cell_ok)
-(defhle "cellMusicExportUtility" "cellMusicExportFromFile" ((src u32) (param u32) (func u32) (arg u32))
-  (declare (ignorable param func arg))
-  (mediaext-say-music-export)
-  (if (= src 0) cell_music_error_param cell_ok))
-(defhle "cellMusicExportUtility" "cellMusicExportProgress" ((func u32) (arg u32))
-  (declare (ignorable func arg))
-  (mediaext-say-music-export)
-  cell_ok)
+;; Async callback-driven export utility: keep as DEFHLE-TODO so callers are not hung
+;; waiting for completion callbacks that are not delivered here.
+(defhle-todo "cellMusicExportUtility"
+  "cellMusicExportInitialize" "cellMusicExportInitialize2" "cellMusicExportFinalize"
+  "cellMusicExportFromFile" "cellMusicExportProgress")
 
 ;;; ---- cellSearchUtility (21 exports) -----------------------------------------------
 
@@ -298,39 +300,47 @@
   (declare (ignorable type order))
   (cond ((= *search-init* 0) cell_search_error_not_initialized)
         ((= out-id 0) cell_search_error_param)
-        (t (mem-write 32 out-id 1) cell_ok)))
+        (t (mediaext-say-search) cell_search_error_not_found)))
 
-(defhle "cellSearchUtility" "cellSearchStartContentSearchInList" ((list-id u32) (order s32) (out-id u32))
-  (declare (ignorable list-id order))
+(defhle "cellSearchUtility" "cellSearchStartContentSearchInList"
+    ((list-id u32) (sort-key s32) (order s32) (out-id u32))
+  (declare (ignorable list-id sort-key order))
   (cond ((= *search-init* 0) cell_search_error_not_initialized)
         ((= out-id 0) cell_search_error_param)
-        (t (mem-write 32 out-id 1) cell_ok)))
+        (t (mediaext-say-search) cell_search_error_not_found)))
 
-(defhle "cellSearchUtility" "cellSearchStartContentSearch" ((type s32) (order s32) (out-id u32))
-  (declare (ignorable type order))
+(defhle "cellSearchUtility" "cellSearchStartContentSearch"
+    ((type s32) (sort-key s32) (order s32) (out-id u32))
+  (declare (ignorable type sort-key order))
   (cond ((= *search-init* 0) cell_search_error_not_initialized)
         ((= out-id 0) cell_search_error_param)
-        (t (mem-write 32 out-id 1) cell_ok)))
+        (t (mediaext-say-search) cell_search_error_not_found)))
 
-(defhle "cellSearchUtility" "cellSearchStartSceneSearchInVideo" ((cid u32) (filter u32) (order s32) (out-id u32))
+(defhle "cellSearchUtility" "cellSearchStartSceneSearchInVideo"
+    ((cid u32) (filter u32) (order s32) (out-id u32))
   (declare (ignorable cid filter order))
   (cond ((= *search-init* 0) cell_search_error_not_initialized)
         ((= out-id 0) cell_search_error_param)
-        (t (mem-write 32 out-id 1) cell_ok)))
+        (t (mediaext-say-search) cell_search_error_not_found)))
 
-(defhle "cellSearchUtility" "cellSearchStartSceneSearch" ((filter u32) (order s32) (out-id u32))
-  (declare (ignorable filter order))
+(defhle "cellSearchUtility" "cellSearchStartSceneSearch"
+    ((type s32) (search-word u32) (tags u32) (tag-num u32) (sort-key s32) (order s32) (out-id u32))
+  (declare (ignorable type search-word tags tag-num sort-key order))
   (cond ((= *search-init* 0) cell_search_error_not_initialized)
         ((= out-id 0) cell_search_error_param)
-        (t (mem-write 32 out-id 1) cell_ok)))
+        (t (mediaext-say-search) cell_search_error_not_found)))
 
 (defhle "cellSearchUtility" "cellSearchCancel" ((search-id u32))
   (declare (ignorable search-id))
-  (if (= *search-init* 0) cell_search_error_not_initialized cell_ok))
+  (if (= *search-init* 0)
+      cell_search_error_not_initialized
+      (progn (mediaext-say-search) cell_ok)))
 
 (defhle "cellSearchUtility" "cellSearchEnd" ((search-id u32))
   (declare (ignorable search-id))
-  (if (= *search-init* 0) cell_search_error_not_initialized cell_ok))
+  (if (= *search-init* 0)
+      cell_search_error_not_initialized
+      (progn (mediaext-say-search) cell_ok)))
 
 (defhle "cellSearchUtility" "cellSearchGetContentInfoByOffset"
     ((search-id u32) (offset s32) (info-buf u32) (out-type u32) (out-cid u32))
@@ -383,44 +393,16 @@
   (if (= *search-init* 0) cell_search_error_not_initialized cell_search_error_not_found))
 
 ;;; ---- cellPhotoUtility (9), cellPhotoImportUtil (2), cellPhotoDecodeUtil (4) -------
+;; Async callback-driven photo utilities: keep as DEFHLE-TODO so callers are not hung
+;; waiting for completion callbacks that are not delivered here.
+(defhle-todo "cellPhotoUtility"
+  "cellPhotoInitialize" "cellPhotoFinalize" "cellPhotoRegistFromFile"
+  "cellPhotoExportInitialize" "cellPhotoExportInitialize2" "cellPhotoExportFinalize"
+  "cellPhotoExportFromFile" "cellPhotoExportFromFileWithCopy" "cellPhotoExportProgress")
 
-(defhle "cellPhotoUtility" "cellPhotoInitialize" ((ver u32) (container u32) (func u32) (arg u32))
-  (declare (ignorable ver container func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoUtility" "cellPhotoFinalize" ((func u32) (arg u32))
-  (declare (ignorable func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoUtility" "cellPhotoRegistFromFile" ((dir u32) (file u32) (param u32) (func u32) (arg u32))
-  (declare (ignorable param func arg))
-  (mediaext-say-photo)
-  (if (or (= dir 0) (= file 0)) cell_photo_error_param cell_ok))
-(defhle "cellPhotoUtility" "cellPhotoExportInitialize" ((ver u32) (container u32) (func u32) (arg u32))
-  (declare (ignorable ver container func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoUtility" "cellPhotoExportInitialize2" ((ver u32) (func u32) (arg u32))
-  (declare (ignorable ver func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoUtility" "cellPhotoExportFinalize" ((func u32) (arg u32))
-  (declare (ignorable func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoUtility" "cellPhotoExportFromFile" ((src u32) (param u32) (func u32) (arg u32))
-  (declare (ignorable param func arg))
-  (mediaext-say-photo)
-  (if (= src 0) cell_photo_error_param cell_ok))
-(defhle "cellPhotoUtility" "cellPhotoExportFromFileWithCopy" ((src u32) (param u32) (func u32) (arg u32))
-  (declare (ignorable param func arg))
-  (mediaext-say-photo)
-  (if (= src 0) cell_photo_error_param cell_ok))
-(defhle "cellPhotoUtility" "cellPhotoExportProgress" ((func u32) (arg u32))
-  (declare (ignorable func arg)) (mediaext-say-photo) cell_ok)
+(defhle-todo "cellPhotoImportUtil"
+  "cellPhotoImport" "cellPhotoImport2")
 
-(defhle "cellPhotoImportUtil" "cellPhotoImport" ((ver u32) (dst u32) (set-param u32) (container u32) (func u32) (arg u32))
-  (declare (ignorable ver dst set-param container func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoImportUtil" "cellPhotoImport2" ((ver u32) (dst u32) (set-param u32) (func u32) (arg u32))
-  (declare (ignorable ver dst set-param func arg)) (mediaext-say-photo) cell_ok)
-
-(defhle "cellPhotoDecodeUtil" "cellPhotoDecodeInitialize" ((ver u32) (container u32) (func u32) (arg u32))
-  (declare (ignorable ver container func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoDecodeUtil" "cellPhotoDecodeInitialize2" ((ver u32) (func u32) (arg u32))
-  (declare (ignorable ver func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoDecodeUtil" "cellPhotoDecodeFinalize" ((func u32) (arg u32))
-  (declare (ignorable func arg)) (mediaext-say-photo) cell_ok)
-(defhle "cellPhotoDecodeUtil" "cellPhotoDecodeFromFile" ((src u32) (dst u32) (param u32) (func u32) (arg u32))
-  (declare (ignorable param func arg))
-  (mediaext-say-photo)
-  (if (or (= src 0) (= dst 0)) cell_photo_error_param cell_ok))
+(defhle-todo "cellPhotoDecodeUtil"
+  "cellPhotoDecodeInitialize" "cellPhotoDecodeInitialize2" "cellPhotoDecodeFinalize"
+  "cellPhotoDecodeFromFile")

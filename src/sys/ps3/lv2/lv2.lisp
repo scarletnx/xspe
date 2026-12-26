@@ -14,10 +14,11 @@
 (defconstant hle-stop-thread 1)    ; the current PPU thread exited
 (defconstant hle-stop-process 2)   ; the process exited
 
-(declaim (type (unsigned-byte 32) *hle-stop*)
-         (type (unsigned-byte 8) *lv2-said*))
+(declaim (type (unsigned-byte 32) *hle-stop* *lv2-said*)
+         (type (simple-array (unsigned-byte 8) (16)) *board-storage*))
 (defparameter *hle-stop* 0)
 (defparameter *lv2-said* 0)
+(defparameter *board-storage* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun hle-process-exit (status)
   (declare (type (signed-byte 32) status))
@@ -117,9 +118,13 @@
   cell_ok)
 
 ;; Debug-console-only syscalls: retail consoles answer CELL_ENOSYS
-;; ([RPCS3] lv2/lv2.cpp, facts only).
+;; *(unverified)* syscalls 215, 216, 985 beyond RPCS3 syscall name table.
 (deflv2 215 "sys_dbg_mat_set_condition_215" ((addr u32) (cond u64))
-  (if (process-debug-p) cell_ok cell_enosys))
+  (cond ((not (process-debug-p)) cell_enosys)
+        (t (unless (logbitp 6 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 64))
+             (lib:say 0 "lv2: sys_dbg_mat_set_condition_215: MAT condition is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 216 "sys_dbg_mat_get_condition" ((addr u32) (cond u32))
   (cond ((not (process-debug-p)) cell_enosys)
@@ -132,7 +137,7 @@
 (deflv2 985 "sys_dbg_get_console_type" ((type u32))
   (cond ((not (process-debug-or-root-p)) cell_enosys)
         ((= type 0) cell_efault)
-        ;; 1 = CEX retail console ([RPCS3] lv2/sys_dbg.cpp, facts only)
+        ;; 1 = CEX retail console *(unverified)*
         (t (mem-write 64 type 1) cell_ok)))
 
 ;;; ---- tty -----------------------------------------------------------------------
@@ -154,13 +159,20 @@
 ;;; byte (what PKGi PS3 reads: temp >> 24, and 70 or more is high). There is no
 ;;; console here: the answer is a made-up 50, said once.
 
+(defun lv2-say-watchdog ()
+  (unless (logbitp 7 *lv2-said*)
+    (setq *lv2-said* (logior *lv2-said* 128))
+    (lib:say 0 "lv2: _sys_game_watchdog: hardware watchdog is not modelled (answered CELL_OK)")))
+
 (deflv2 372 "_sys_game_watchdog_start" ((timeout s32))
-  (if (< timeout 0) cell_einval cell_ok))
+  (if (< timeout 0) cell_einval (progn (lv2-say-watchdog) cell_ok)))
 
 (deflv2 373 "_sys_game_watchdog_stop" ()
+  (lv2-say-watchdog)
   cell_ok)
 
 (deflv2 374 "_sys_game_watchdog_clear" ()
+  (lv2-say-watchdog)
   cell_ok)
 
 (deflv2 377 "sys_sm_set_shop_mode" ((mode s32))
@@ -225,8 +237,8 @@
            (when (/= hw-config 0) (mem-write 64 hw-config 0))
            cell_ok)))
 
-;; Additional sys_sm and game board/RTC syscalls ([RPCS3] lv2/sys_sm.cpp,
-;; lv2/sys_game.cpp, facts only).
+;; Additional sys_sm and game board/RTC syscalls *(unverified)* syscalls 385,
+;; 387, 389, 394, 396, 397, 409 beyond RPCS3 syscall name table.
 (deflv2 385 "sys_sm_request_led" ((led-id u8) (led-action u32))
   (cond ((= led-action 0) cell_efault)
         ((> led-id 2) cell_einval)
@@ -250,7 +262,11 @@
         (t (mem-write 64 ver 0) cell_ok)))
 
 (deflv2 396 "sys_sm_set_rtc_alarm" ((a1 u64))
-  (if (not (process-root-p)) cell_enosys cell_ok))
+  (cond ((not (process-root-p)) cell_enosys)
+        (t (unless (logbitp 8 *lv2-said*)
+             (setq *lv2-said* (logior *lv2-said* 256))
+             (lib:say 0 "lv2: sys_sm_set_rtc_alarm: RTC wake alarm hardware is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 397 "sys_sm_get_rtc_alarm" ((out u32))
   (cond ((not (process-root-p)) cell_enosys)
@@ -272,15 +288,19 @@
   (cond ((or (= buf 0) (= status 0)) cell_efault)
         (t (unless (logbitp 2 *lv2-said*)
              (setq *lv2-said* (logior *lv2-said* 4))
-             (lib:say 0 "lv2: _sys_game_board_storage_read: board storage is not modelled; returns 16 zero bytes"))
-           (guest-fill buf 16 0) (mem-write 8 status 0) cell_ok)))
+             (lib:say 0 "lv2: _sys_game_board_storage_read: backed by volatile in-memory 16-byte buffer"))
+           (dotimes (i 16) (mem-write 8 (+ buf i) (aref *board-storage* i)))
+           (mem-write 8 status 0)
+           cell_ok)))
 
 (deflv2 411 "_sys_game_board_storage_write" ((buf u32) (status u32))
   (cond ((or (= buf 0) (= status 0)) cell_efault)
         (t (unless (logbitp 3 *lv2-said*)
              (setq *lv2-said* (logior *lv2-said* 8))
-             (lib:say 0 "lv2: _sys_game_board_storage_write: board storage is not modelled (answered CELL_OK)"))
-           (mem-write 8 status 0) cell_ok)))
+             (lib:say 0 "lv2: _sys_game_board_storage_write: stored in volatile in-memory buffer (not persisted on disk)"))
+           (dotimes (i 16) (setf (aref *board-storage* i) (mem-read 8 (+ buf i))))
+           (mem-write 8 status 0)
+           cell_ok)))
 
 (deflv2 412 "_sys_game_get_rtc_status" ((status u32))
   (cond ((= status 0) cell_efault)
@@ -306,6 +326,9 @@
   (if (= (obj-find eq-id obj-equeue) obj-max) cell_esrch cell_ok))
 
 (deflv2 634 "sys_fsw_disconnect_event" ()
+  (unless (logbitp 9 *lv2-said*)
+    (setq *lv2-said* (logior *lv2-said* 512))
+    (lib:say 0 "lv2: sys_fsw_disconnect_event: FSW event hardware is not modelled (answered CELL_OK)"))
   cell_ok)
 
 ;;; ---- time ----------------------------------------------------------------------

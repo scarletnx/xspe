@@ -216,8 +216,12 @@
   "the IO space for main memory, in MiB"
   (if (logtest *gcm-system-mode* cell_gcm_system_mode_iomap_512mb) 512 256))
 
+(declaim (type (unsigned-byte 16) *gcm-ext-said*))
+(defparameter *gcm-ext-said* 0)
+
 (defun gcm-reset ()
   (rsx-reset *gcm-rsx*)
+  (setq *gcm-ext-said* 0)
   (setq *gcm-io-address* 0 *gcm-io-size* 0 *gcm-context* 0 *gcm-context-pointer* 0 *gcm-control* 0
         *gcm-segments* 0 *gcm-labels* 0 *gcm-offset-table* 0 *gcm-display-info* 0 *gcm-tile-info* 0
         *gcm-zcull-info* 0 *gcm-flip-handler* 0 *gcm-vblank-handler* 0 *gcm-second-v-handler* 0
@@ -1330,15 +1334,29 @@
 
 ;; Cursor, secondary-head, IO reserve and diagnostic cellGcmSys functions
 ;; ([RPCS3] Modules/cellGcmSys.cpp, [CHONKYPS3], facts only).
+(defun gcm-say-cursor ()
+  (unless (logbitp 0 *gcm-ext-said*)
+    (setq *gcm-ext-said* (logior *gcm-ext-said* 1))
+    (lib:say 0 "gcm: cellGcm*Cursor*: hardware cursor overlay is not rendered (answered CELL_OK)")))
+
+(defun gcm-say-gpad ()
+  (unless (logbitp 1 *gcm-ext-said*)
+    (setq *gcm-ext-said* (logior *gcm-ext-said* 2))
+    (lib:say 0 "gcm: cellGcmGpad*: GPAD capture profiling is not modelled (answered CELL_OK)")))
+
 (defhle "cellGcmSys" "cellGcmDumpGraphicsError" () (:returns void) nil)
-(defhle "cellGcmSys" "cellGcmSortRemapEaIoAddress" () cell_ok)
-(defhle "cellGcmSys" "cellGcmInitCursor" () cell_ok)
-(defhle "cellGcmSys" "cellGcmSetCursorPosition" ((x s32) (y s32)) (declare (ignorable x y)) cell_ok)
-(defhle "cellGcmSys" "cellGcmSetCursorDisable" () cell_ok)
-(defhle "cellGcmSys" "cellGcmSetCursorEnable" () cell_ok)
-(defhle "cellGcmSys" "cellGcmUpdateCursor" () cell_ok)
+(defhle "cellGcmSys" "cellGcmSortRemapEaIoAddress" ()
+  (unless (logbitp 2 *gcm-ext-said*)
+    (setq *gcm-ext-said* (logior *gcm-ext-said* 4))
+    (lib:say 0 "gcm: cellGcmSortRemapEaIoAddress: EA/IO map table is maintained unsorted (answered CELL_OK)"))
+  cell_ok)
+(defhle "cellGcmSys" "cellGcmInitCursor" () (gcm-say-cursor) cell_ok)
+(defhle "cellGcmSys" "cellGcmSetCursorPosition" ((x s32) (y s32)) (declare (ignorable x y)) (gcm-say-cursor) cell_ok)
+(defhle "cellGcmSys" "cellGcmSetCursorDisable" () (gcm-say-cursor) cell_ok)
+(defhle "cellGcmSys" "cellGcmSetCursorEnable" () (gcm-say-cursor) cell_ok)
+(defhle "cellGcmSys" "cellGcmUpdateCursor" () (gcm-say-cursor) cell_ok)
 (defhle "cellGcmSys" "cellGcmSetCursorImageOffset" ((offset u32))
-  (if (/= (logand offset #x3FFF) 0) cell_gcm_error_invalid_value cell_ok))
+  (if (/= (logand offset #x3FFF) 0) cell_gcm_error_invalid_value (progn (gcm-say-cursor) cell_ok)))
 
 (defhle "cellGcmSys" "cellGcmSetFlipMode2" ((mode u32))
   (:returns void)
@@ -1353,8 +1371,8 @@
 (defhle "cellGcmSys" "cellGcmGpadGetStatus" ((status u32))
   (when (/= status 0) (mem-write 32 status 0))
   cell_ok)
-(defhle "cellGcmSys" "cellGcmGpadNotifyCaptureSurface" ((surface u32)) (declare (ignorable surface)) cell_ok)
-(defhle "cellGcmSys" "cellGcmGpadCaptureSnapshot" ((num u32)) (declare (ignorable num)) cell_ok)
+(defhle "cellGcmSys" "cellGcmGpadNotifyCaptureSurface" ((surface u32)) (declare (ignorable surface)) (gcm-say-gpad) cell_ok)
+(defhle "cellGcmSys" "cellGcmGpadCaptureSnapshot" ((num u32)) (declare (ignorable num)) (gcm-say-gpad) cell_ok)
 
 (defun gcm-report ()
   "a line on the RSX's FIFO: GET, PUT, why it stopped, and the words around GET"

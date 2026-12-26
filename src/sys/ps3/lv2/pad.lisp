@@ -280,10 +280,13 @@
         ((or (>= port-no cell_max_pads) (= data 0)) cell_pad_error_invalid_parameter)
         (t cell_pad_error_no_device)))
 
+(define-guest-struct cell-pad-filter-iir-sos
+  (u s32 3) (a s32 2) (b s32 3))
+
 (defhle "sys_io" "cellPadFilterIIRInit" ((p-sos u32) (cutoff s32))
   (cond ((= p-sos 0) cell_pad_error_invalid_parameter)
         ((or (< cutoff 0) (> cutoff 2)) cell_pad_error_invalid_parameter)
-        (t (guest-fill p-sos 44 0) cell_ok)))
+        (t (guest-fill p-sos (guest-sizeof cell-pad-filter-iir-sos) 0) cell_ok)))
 
 (defhle "sys_io" "cellPadFilterIIRFilter" ((p-sos u32) (filter-in u32))
   (if (= p-sos 0) cell_pad_error_invalid_parameter filter-in))

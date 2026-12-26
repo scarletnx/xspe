@@ -1,58 +1,83 @@
-ok cursor color 7-arg copy
+ok cursor color 7-arg copy (float skips r5)
 ok cursor color null src
 ok cursor color negative num
 ok audio out device info2
 ok userinfo get stat
-ok userinfo select invokes callback with full 68B stat
-ok userinfo select returns CELL_OK to caller
+ok userinfo select queues callback and returns CELL_OK
+ok userinfo CheckCallback delivers r3=0 direct + 68B stat
+ok userinfo CheckCallback returns CELL_OK to caller
 ok barrier init
-ok barrier notify full is BUSY
-ok barrier wait ok
-ok rwm unaligned buffer -> ALIGN
-ok rwm 16B-aligned init + 64-bit BE EA
+ok barrier wait before notify is BUSY
+ok barrier 2-notify release state
+ok barrier 2-wait release + next cycle
+ok rwm non-128B buffer -> ALIGN
+ok rwm non-128B size -> INVAL
+ok rwm 128B-aligned init + 64-bit BE EA
 ok rwm write/read round-trip
 ok queue init + 64-bit BE EA
 ok queue push
-ok queue size null ptr
-ok queue size 2-arg
+ok queue size 1-arg
 ok queue peek
 ok queue pop + size 0
 ok queue clear
-ok audio add 6ch 3-arg
+ok audio add 6ch remap (0 2 1 4 5 3)
+lv2: cellMusicUtility: XMB music playback is not modelled; callbacks are not invoked
+ok music playback status STOP=0
 ok music decode read uninit leaves outputs untouched
 lv2: cellMusicDecodeUtility: XMB music decode is not modelled; callbacks are not invoked
-ok music decode read 5-arg writes 64-bit 0
+ok music decode read -> NO_LPCM_DATA + 64-bit 0
+ok search uninit error code
+lv2: cellSearchUtility: XMB media search is not modelled; callbacks are not invoked
+ok search content 4-arg does not deref sortOrder
+ok search scene 7-arg does not clobber tags
 ok l10n overlong utf8 rejected
 ok l10n unpaired high surrogate rejected
-ok l10n UTF16stoUTF32s unpaired high -> illegal
+ok l10n UTF16stoUTF32s unpaired high -> illegal (1) + remaining
+ok l10n UTF32stoUCS2s > 0xFFFF -> illegal (1) + 2 remaining
 ok l10n surrogate pair UTF16->UTF8
-ok l10n converter utf8->ucs4 valid
+ok l10n handle (src<<16)|dst
 ok l10n_convert 4-byte UTF-8 -> surrogate UTF-16
+ok l10n 6-arg L10nConvertStr UTF-8 -> UTF-16
 ok rtc rfc2822 UTC
 ok rtc rfc2822 -0500
 ok rtc tick add large seconds wraps
+ok rtc SetConf args 3 & 4
+ok rtc SystemTime 2000-01-01 epoch
 ok fs set io buffer rejects 1
 ok fs set io buffer accepts 64KB (2)
 ok fs set io buffer accepts 1MB (4)
 ok fs mapped allocate >4GiB -> ENOMEM
 ok fs mapped allocate updates user-memory-free
-ok fs mapped free
+ok fs mapped free delegates to sys_memory_free
 ok spu image open by fd preserves SEEK_CUR
 ok pad periph info zeroes 180B
 ok pad filter iir cutoff < 0
-ok pad filter iir cutoff 2
+ok pad filter iir zeroes 32B only
 ok mempool u64 wrap rejected
-ok mempool product overflow rejected
+ok mempool bad alignment rejected
+ok mempool 64B blocks inside 0x10000 chunk
+ok mempool empty blocks and free wakes
 ok snprintf sign padding
 ok snprintf %.3s precision
+ok snprintf * width + %.2f + %s
 ok sysmodule internal does not collide with public
 ok sysmodule unload internal
 ok boot game info disc
 ok boot game info hdd
+ok game get home path 1-arg
+lv2: cellGameDeleteGameData: host directory deletion is not supported (refused CELL_GAME_ERROR_NOTSUPPORTED)
+ok game delete data refused NOTSUPPORTED
+ok np basic no event is 0x8002A66A
+ok np bandwidth get status 0-arg offline
 ok np cmp case-insensitive match
 ok np cmp mismatch -> NOT_MATCH
 ok np cmp in order
 ok lwmutex unlock2 empty -> EBUSY
 ok lwmutex trylock after unlock2 -> EBUSY
+lv2: _sys_interrupt_thread_establish: hardware interrupt delivery is not modelled
+ok interrupt thread establish unique tag/thread
+lv2: _sys_game_board_storage_write: stored in volatile in-memory buffer (not persisted on disk)
+lv2: _sys_game_board_storage_read: backed by volatile in-memory 16-byte buffer
+ok board storage write/read round-trip
 ok mmapper attr unmapped -> EINVAL
 [exit 0]

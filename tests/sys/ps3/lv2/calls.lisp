@@ -6,17 +6,21 @@
 (hle-reset)
 (defparameter *m* #x00100000)   ; scratch guest memory
 
-;;; ABI: integer args r3.., then the stack; floats f1.. counted apart; results
+;;; ABI: integer args r3..r10, then the stack; floats f1.. each also advance the GPR slot (PPC64 ELF 3.2.3)
 (defhle "test" "many"
     ((a u8) (b s16) (x f64) (c u32) (d u64) (e s32) (y f32) (f u32) (g u32) (h u32) (i u32) (j s64))
   (:returns s64)
   (+ a b (floor x) c d e (floor y) f g h i j))
 (let ((cpu (make-cpu :lr #x4000 :sp #xD0010000)))
-  (loop for v in '(#x1FF -2 3 4 5 6 7 8) for r from 3 do (setf (aref (ppu-gpr cpu) r) (ldb (byte 64 0) v)))
+  ;; slots 0..7 -> r3..r10: a=#x1FF, b=-2, [skip r5 for x], c=3, d=4, e=5, [skip r9 for y], f=6
+  (loop for v in '(#x1FF -2 #xBAD5 3 4 5 #xBAD9 6) for r from 3 do (setf (aref (ppu-gpr cpu) r) (ldb (byte 64 0) v)))
   (setf (aref (ppu-fpr cpu) 1) (f64-bits 100.5d0)
         (aref (ppu-fpr cpu) 2) (f64-bits 1000.25d0))
-  (mem-write 64 (+ #xD0010000 #x70) 9)                       ; 9th integer argument
-  (mem-write 64 (+ #xD0010000 #x78) (ldb (byte 64 0) -10))   ; 10th
+  ;; slots 8..11 -> stack r1 + 48 + 8*i: g=7, h=8, i=9, j=-10
+  (mem-write 64 (+ #xD0010000 #x70) 7)
+  (mem-write 64 (+ #xD0010000 #x78) 8)
+  (mem-write 64 (+ #xD0010000 #x80) 9)
+  (mem-write 64 (+ #xD0010000 #x88) (ldb (byte 64 0) -10))
   (hle/test/many cpu)
   (check "abi result" (aref (ppu-gpr cpu) 3) (+ #xFF -2 100 3 4 5 1000 6 7 8 9 -10))
   (check "abi return to lr" (ppu-npc cpu) #x4000))

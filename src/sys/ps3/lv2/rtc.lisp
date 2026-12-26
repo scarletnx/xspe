@@ -114,6 +114,7 @@
 (defconstant cell_rtc_error_invalid_second #x80010626)
 (defconstant cell_rtc_error_invalid_microsecond #x80010627)
 (defconstant rtc-win32-epoch 50491123200000000) ; 1601-01-01 00:00:00 in ticks
+(defconstant rtc-ps3-epoch 63082281600000000)   ; 2000-01-01 00:00:00 in ticks (730119 * 86400s)
 
 (declaim (type (unsigned-byte 8) *rtc-said*))
 (defparameter *rtc-said* 0)
@@ -230,10 +231,17 @@
   (if (= tick 0) cell_rtc_error_invalid_pointer (progn (mem-write 64 tick (rtc-now)) cell_ok)))
 
 (defhle "cellRtc" "cellRtcGetSystemTime" ((dt u32) (t-time u32))
-  (call-hle "cellRtc" "cellRtcGetTime_t" cpu dt t-time))
+  (cond ((or (= dt 0) (= t-time 0)) cell_rtc_error_invalid_pointer)
+        ((let ((y (guest-ref cell-rtc-date-time year dt))) (or (= y 0) (>= y 10000)))
+         (mem-write 64 t-time 0)
+         cell_rtc_error_invalid_value)
+        (t (let ((k (rtc-date-tick dt)))
+             (cond ((< k rtc-ps3-epoch) (mem-write 64 t-time 0) cell_rtc_error_invalid_value)
+                   (t (mem-write 64 t-time (floor (- k rtc-ps3-epoch) 1000000)) cell_ok))))))
 
 (defhle "cellRtc" "cellRtcSetSystemTime" ((dt u32) (t-time u64))
-  (call-hle "cellRtc" "cellRtcSetTime_t" cpu dt t-time))
+  (cond ((= dt 0) cell_rtc_error_invalid_pointer)
+        (t (rtc-set-tick dt (wrap 64 (+ (wrap 64 (* t-time 1000000)) rtc-ps3-epoch))) cell_ok)))
 
 (defhle "cellRtc" "cellRtcSetCurrentTick" ((tick u32))
   (cond ((= tick 0) cell_rtc_error_invalid_pointer)
@@ -249,8 +257,8 @@
              (lib:say 0 "lv2: cellRtcSetCurrentSecureTick: virtual clock is not modified (answered CELL_OK)"))
            cell_ok)))
 
-(defhle "cellRtc" "cellRtcSetConf" ((tz s32) (st s32) (tick u64))
-  (declare (ignorable tick))
+(defhle "cellRtc" "cellRtcSetConf" ((a1 u32) (a2 u32) (tz s32) (st s32))
+  (declare (ignorable a1 a2))
   (setq *lv2-timezone* tz *lv2-summertime* st)
   cell_ok)
 
@@ -428,8 +436,17 @@
              (lib:say 0 "lv2: cellRtcAlarmRegister: wake alarms are not scheduled (answered CELL_OK)"))
            (mem-write 32 id 1)
            cell_ok)))
-(defhle "cellRtcAlarm" "cellRtcAlarmUnregister" ((id u32)) cell_ok)
+(defun rtc-say-alarm ()
+  (unless (logbitp 3 *rtc-said*)
+    (setq *rtc-said* (logior *rtc-said* 8))
+    (lib:say 0 "lv2: cellRtcAlarm: wake alarms are not scheduled (answered CELL_OK)")))
+
+(defhle "cellRtcAlarm" "cellRtcAlarmUnregister" ((id u32))
+  (declare (ignorable id)) (rtc-say-alarm) cell_ok)
 (defhle "cellRtcAlarm" "cellRtcAlarmGetStatus" ((id u32) (status u32))
+  (declare (ignorable id))
   (if (= status 0) cell_rtc_error_invalid_pointer (progn (mem-write 32 status 0) cell_ok)))
-(defhle "cellRtcAlarm" "cellRtcAlarmStopRunning" ((id u32)) cell_ok)
-(defhle "cellRtcAlarm" "cellRtcAlarmNotification" ((id u32)) cell_ok)
+(defhle "cellRtcAlarm" "cellRtcAlarmStopRunning" ((id u32))
+  (declare (ignorable id)) (rtc-say-alarm) cell_ok)
+(defhle "cellRtcAlarm" "cellRtcAlarmNotification" ((id u32))
+  (declare (ignorable id)) (rtc-say-alarm) cell_ok)

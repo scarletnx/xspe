@@ -70,8 +70,11 @@
 (defmacro mc-size (s) `(aref *obj-a* ,s))
 (defmacro mc-used (s) `(aref *obj-b* ,s))
 
+(declaim (type (unsigned-byte 8) *mm-said*))
+(defparameter *mm-said* 0)
+
 (defun mm-reset ()
-  (setq *mm-used* 0 *vm-total-vsize* 0)
+  (setq *mm-used* 0 *vm-total-vsize* 0 *mm-said* 0)
   (dotimes (i mm-area-max)
     (when (/= (aref *mm-area-watch* i) 0)
       (host-mem-guard (aref *mm-area-base* i) (aref *mm-area-size* i) 0)
@@ -385,8 +388,14 @@
              (mem-write 32 mem-id (obj-id found))
              cell_ok))))
 
+;; *(unverified)* syscalls 333, 338 beyond RPCS3 syscall name table.
 (deflv2 333 "sys_mmapper_set_shared_memory_flag" ((addr u32) (flags u64))
-  (if (= (mm-area-of addr) mm-area-max) cell_einval cell_ok))
+  (declare (ignorable flags))
+  (cond ((= (mm-area-of addr) mm-area-max) cell_einval)
+        (t (unless (logbitp 0 *mm-said*)
+             (setq *mm-said* (logior *mm-said* 1))
+             (lib:say 0 "mmapper: sys_mmapper_set_shared_memory_flag: memory flags are not enforced (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 338 "sys_mmapper_get_shared_memory_attribute" ((addr u32) (attr u32))
   (cond ((= attr 0) cell_efault)
@@ -471,14 +480,21 @@
              (guest-set sys-memory-info available-user-memory mem-info (- (mc-size s) (mc-used s)))
              cell_ok))))
 
+;; *(unverified)* syscalls 344, 356, 361 beyond RPCS3 syscall name table.
 (deflv2 344 "sys_memory_budget_set" ((a1 u64) (a2 u64))
-  (if (not (process-root-p)) cell_enosys cell_ok))
+  (declare (ignorable a1 a2))
+  (cond ((not (process-root-p)) cell_enosys)
+        (t (unless (logbitp 1 *mm-said*)
+             (setq *mm-said* (logior *mm-said* 2))
+             (lib:say 0 "mmapper: sys_memory_budget_set: memory budget limits are not enforced (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 345 "sys_memory_container_destroy_parent_with_childs" ((cid u32) (must-0 u32) (mc-child u32))
   (cond ((not (process-root-p)) cell_enosys)
         ((/= must-0 0) cell_einval)
         (t (call-lv2 "sys_memory_container_destroy" cpu cid))))
 
+;; *(unverified)* syscalls 356, 361 beyond RPCS3 syscall name table.
 (deflv2 356 "sys_memory_allocate_colored" ((size u64) (flags u64) (alloc-addr u32))
   (call-lv2 "sys_memory_allocate" cpu size flags alloc-addr))
 

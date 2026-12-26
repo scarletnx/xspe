@@ -5,7 +5,8 @@
 ;;;; src/isa/ppc/state.lisp:
 ;;;;   integer and pointer arguments  r3..r10, then the parameter save area
 ;;;;                                  at r1 + 48 + 8*i (i = 8, 9, ...)
-;;;;   float arguments                f1..f13, counted apart from integers
+;;;;   float arguments                f1..f13, each also consuming an integer
+;;;;                                  parameter slot (PPC64 ELF ABI 3.2.3)
 ;;;;   integer result                 r3 (an s32 error code sign-extended)
 ;;;;   float result                   f1
 ;;;;   return address                 LR; TOC pointer r2; TLS r13
@@ -96,7 +97,7 @@
                     (:float
                      (when (>= f (length *hle-arg-fprs*))
                        (error "more than ~D float arguments" (length *hle-arg-fprs*)))
-                     (prog1 (hle-convert type `(hle-fpr cpu ,(nth f *hle-arg-fprs*))) (incf f))))))
+                     (prog1 (hle-convert type `(hle-fpr cpu ,(nth f *hle-arg-fprs*))) (incf f) (incf g))))))
               params)))
 
   (defun hle-split-options (body)

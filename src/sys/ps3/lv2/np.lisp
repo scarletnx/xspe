@@ -28,7 +28,8 @@
 (defconstant sce_np_commerce2_error_already_initialized #x80023002)
 
 (declaim (type (unsigned-byte 32) *np-init* *np-commerce2-init* *np-manager-cb* *np-manager-cb-arg*
-               *np-score-init* *np-basic-handler* *np-basic-context* *np-basic-arg* *np-upgrade-said*))
+               *np-score-init* *np-basic-handler* *np-basic-context* *np-basic-arg* *np-upgrade-said*
+               *np-said*))
 (defparameter *np-init* 0)
 (defparameter *np-commerce2-init* 0)
 (defparameter *np-manager-cb* 0)        ; sceNpManagerRegisterCallback's function (an OPD), 0 for none
@@ -39,13 +40,14 @@
 (defparameter *np-basic-context* 0)     ; its communication id's address
 (defparameter *np-basic-arg* 0)
 (defparameter *np-upgrade-said* 0)
+(defparameter *np-said* 0)
 
 (declaim (type (unsigned-byte 32) *np2-init*))
 (defparameter *np2-init* 0)              ; 1 while sceNp2 is started (sceNp2Init below)
 
 (defun np-reset ()
   (setq *np-init* 0 *np2-init* 0 *np-commerce2-init* 0 *np-manager-cb* 0 *np-manager-cb-arg* 0 *np-score-init* 0
-        *np-basic-handler* 0 *np-basic-context* 0 *np-basic-arg* 0 *np-upgrade-said* 0))
+        *np-basic-handler* 0 *np-basic-context* 0 *np-basic-arg* 0 *np-upgrade-said* 0 *np-said* 0))
 
 (defun np-init (poolsize pool)
   (declare (type (unsigned-byte 32) poolsize pool))
@@ -163,7 +165,7 @@
 ;; Signed out of PSN: title context creation, ticket queries, basic lists and
 ;; bandwidth tests answer offline / empty lists cleanly ([RPCS3] Modules/sceNp.cpp,
 ;; Modules/sceNpUtil.cpp, [CHONKYPS3], facts only).
-(defconstant sce_np_basic_error_no_event #x8002A669)
+(defconstant sce_np_basic_error_no_event #x8002A66A)
 
 (defhle "sceNp" "sceNpScoreCreateTitleCtx" ((comm-id u32) (passphrase u32) (options u32))
   (declare (ignorable passphrase options))
@@ -213,12 +215,20 @@
 
 (defhle "sceNp" "sceNpBasicAddPlayersHistory" ((np-ids u32) (count u32) (description u32))
   (declare (ignorable np-ids count description))
-  (if (= *np-init* 0) sce_np_basic_error_not_initialized cell_ok))
+  (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
+        (t (unless (logbitp 0 *np-said*)
+             (setq *np-said* (logior *np-said* 1))
+             (lib:say 0 "np: sceNpBasicAddPlayersHistory: player history is not persisted (answered CELL_OK)"))
+           cell_ok)))
 
 (defhle "sceNp" "sceNpBasicAddPlayersHistoryAsync" ((np-ids u32) (count u32) (description u32) (req-id u32))
   (declare (ignorable np-ids count description))
   (cond ((= *np-init* 0) sce_np_basic_error_not_initialized)
-        (t (when (/= req-id 0) (mem-write 32 req-id 1)) cell_ok)))
+        (t (unless (logbitp 1 *np-said*)
+             (setq *np-said* (logior *np-said* 2))
+             (lib:say 0 "np: sceNpBasicAddPlayersHistoryAsync: player history is not persisted (answered CELL_OK)"))
+           (when (/= req-id 0) (mem-write 32 req-id 1))
+           cell_ok)))
 
 (defhle "sceNp" "sceNpManagerRequestTicket" ((version u32) (service-id u32) (cookie u32) (cookie-size u32)
                                              (entitlement-id u32) (consumed-count u32))
@@ -244,7 +254,11 @@
 
 (defhle "sceNp" "sceNpManagerSubSigninAbortGui" ((ctx u32))
   (declare (ignorable ctx))
-  (if (= *np-init* 0) sce_np_error_not_initialized cell_ok))
+  (cond ((= *np-init* 0) sce_np_error_not_initialized)
+        (t (unless (logbitp 2 *np-said*)
+             (setq *np-said* (logior *np-said* 4))
+             (lib:say 0 "np: sceNpManagerSubSigninAbortGui: PSN signin GUI is not active (answered CELL_OK)"))
+           cell_ok)))
 
 (defconstant sce_np_util_error_invalid_argument #x8002AB01)
 (defconstant sce_np_util_error_not_match #x8002AB0F)
@@ -284,15 +298,13 @@
 (defhle "sceNpUtil" "sceNpUtilBandwidthTestInitStart" ((prio u32) (stack-size u32))
   (declare (ignorable prio stack-size))
   sce_np_error_offline)
-(defhle "sceNpUtil" "sceNpUtilBandwidthTestGetStatus" ((ctx u32) (status u32))
-  (declare (ignorable ctx))
-  (if (= status 0) sce_np_error_invalid_argument (progn (mem-write 32 status 0) sce_np_error_offline)))
-(defhle "sceNpUtil" "sceNpUtilBandwidthTestShutdown" ((ctx u32) (result u32))
-  (declare (ignorable ctx result))
-  cell_ok)
-(defhle "sceNpUtil" "sceNpUtilBandwidthTestAbort" ((ctx u32))
-  (declare (ignorable ctx))
-  cell_ok)
+(defhle "sceNpUtil" "sceNpUtilBandwidthTestGetStatus" ()
+  sce_np_error_offline)
+(defhle "sceNpUtil" "sceNpUtilBandwidthTestShutdown" ((result u32))
+  (declare (ignorable result))
+  sce_np_error_offline)
+(defhle "sceNpUtil" "sceNpUtilBandwidthTestAbort" ()
+  sce_np_error_offline)
 
 ;; A game sold as a trial asks whether the user has the licence that makes
 ;; it the full game (an .edat of the content id in the user's exdata). The

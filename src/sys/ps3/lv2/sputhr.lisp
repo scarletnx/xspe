@@ -177,8 +177,9 @@
 (defparameter *spt-unbegun* 0
   "how many started threads have not begun: while it is 0, an SPU's command asks nothing more (MFC-LATER-P)")
 
-(declaim (type (unsigned-byte 8) *raw-spu-said*))
+(declaim (type (unsigned-byte 8) *raw-spu-said* *spu-ext-said*))
 (defparameter *raw-spu-said* 0)
+(defparameter *spu-ext-said* 0)
 
 (defun sputhr-reset ()
   (dotimes (g spug-max)
@@ -196,7 +197,7 @@
   (dotimes (i 768) (setf (aref *spt-spuq-num* i) 0 (aref *spt-spuq-eq* i) 0))
   (dotimes (i spt-max) (setf (aref *spt-begun* i) 1))
   (dotimes (g spug-max) (setf (aref *spug-awaited* g) 0))
-  (setq *spt-late-said* 0 *spt-unbegun* 0 *raw-spu-said* 0))
+  (setq *spt-late-said* 0 *spt-unbegun* 0 *raw-spu-said* 0 *spu-ext-said* 0))
 
 (defun spug-id (g)
   (declare (type (unsigned-byte 32) g))
@@ -1196,13 +1197,25 @@
              cell_ok))))
 
 (deflv2 174 "sys_spu_thread_group_suspend" ((id u32))
-  (if (= (spug-find id) spug-max) cell_esrch cell_ok))
+  (cond ((= (spug-find id) spug-max) cell_esrch)
+        (t (unless (logbitp 0 *spu-ext-said*)
+             (setq *spu-ext-said* (logior *spu-ext-said* 1))
+             (lib:say 0 "spu: sys_spu_thread_group_suspend: SPU group suspend/resume is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 175 "sys_spu_thread_group_resume" ((id u32))
-  (if (= (spug-find id) spug-max) cell_esrch cell_ok))
+  (cond ((= (spug-find id) spug-max) cell_esrch)
+        (t (unless (logbitp 0 *spu-ext-said*)
+             (setq *spu-ext-said* (logior *spu-ext-said* 1))
+             (lib:say 0 "spu: sys_spu_thread_group_resume: SPU group suspend/resume is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 176 "sys_spu_thread_group_yield" ((id u32))
-  (if (= (spug-find id) spug-max) cell_esrch cell_ok))
+  (cond ((= (spug-find id) spug-max) cell_esrch)
+        (t (unless (logbitp 1 *spu-ext-said*)
+             (setq *spu-ext-said* (logior *spu-ext-said* 2))
+             (lib:say 0 "spu: sys_spu_thread_group_yield: SPU group yield is a no-op (answered CELL_OK)"))
+           cell_ok)))
 
 (deflv2 179 "sys_spu_thread_group_set_priority" ((id u32) (prio s32))
   (let ((g (spug-find id))
@@ -1318,10 +1331,17 @@
   (let ((g (spug-find id)))
     (cond ((= g spug-max) cell_esrch)
           ((not (spug-cooperative-p (aref *spug-type* g))) cell_einval)
-          (t cell_ok))))
+          (t (unless (logbitp 2 *spu-ext-said*)
+               (setq *spu-ext-said* (logior *spu-ext-said* 4))
+               (lib:say 0 "spu: sys_spu_thread_group_start_on_exit: cooperative exit-chain start is not modelled (answered CELL_OK)"))
+             cell_ok))))
 
 (deflv2 198 "sys_spu_thread_recover_page_fault" ((id u32))
-  (if (= (spt-find id) spt-max) cell_esrch cell_ok))
+  (cond ((= (spt-find id) spt-max) cell_esrch)
+        (t (unless (logbitp 3 *spu-ext-said*)
+             (setq *spu-ext-said* (logior *spu-ext-said* 8))
+             (lib:say 0 "spu: sys_spu_thread_recover_page_fault: SPU page-fault recovery is not modelled (answered CELL_OK)"))
+           cell_ok)))
 
 ;; Raw SPU syscalls (150..154, 160, 161, 163, 196, 197, 199): raw SPUs are not
 ;; modelled here; creation refuses with CELL_EAGAIN (said once), and operations
