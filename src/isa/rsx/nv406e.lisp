@@ -30,8 +30,6 @@
 
 (defmethod-rsx NV406E_SET_REFERENCE #x0050 (value)
   "the value at REF of the control registers (once everything before is done)"
-  (setq *rsx-report-addr* 0)
-  (rsx-event rsx +rsx-event-report-sync+)
   (rsx-tell (+ (rsx-control rsx) 8) value))
 
 (defun rsx-semaphore-406e (rsx)
@@ -61,8 +59,6 @@
                (word (if display 1 value)))
           (when (and display (< (rsx-display-waits rsx) 2))
             (setf (rsx-display-waits rsx) (+ (rsx-display-waits rsx) 1)))
-          (setq *rsx-report-addr* 0)
-          (rsx-event rsx +rsx-event-report-sync+)
           (rsx-tell addr word)
           (rsx-stream-note-signal rsx +rsx-q-sync+ addr word))))))
 
@@ -79,8 +75,6 @@
   (if (= (rsx-user-count rsx) rsx-user-max)
       (setf (rsx-status rsx) +rsx-blocked+)
       (progn
-        (setq *rsx-report-addr* 0)
-        (rsx-event rsx +rsx-event-report-sync+)
         (setf (aref (rsx-user-causes rsx) (mod (+ (rsx-user-head rsx) (rsx-user-count rsx)) rsx-user-max)) cause)
         (setf (rsx-user-count rsx) (+ (rsx-user-count rsx) 1)))))
 
