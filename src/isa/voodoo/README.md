@@ -207,6 +207,10 @@ registers are implemented in `sem.lisp`.
 Where [SST1] and [MAME] differ, the specification wins: fog's difference
 is signed and the sum clamped once (MAME clamps the product to 0..255).
 
+Drawn otherwise than by the chip, inferred, with no source yet: with alpha
+planes the blend takes the auxiliary buffer's whole 16-bit word as the
+destination alpha, not 8 bits of it.
+
 ## Tests (tests/isa/voodoo)
 
 `voodoo_regs` (the tables against the bit rows and optn64's offsets),
