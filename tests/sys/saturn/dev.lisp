@@ -338,6 +338,7 @@
   ;; Cmd 4 (0080h): JP=2 Draw + Call subroutine at link=0018h (18h * 8 = byte C0h)
   (sat-write16 #x05C00080 #x2006)       ; JP=2 (Call), COMM=6 (Line) from (10,10)-(12,10)
   (sat-write16 #x05C00082 #x0018)       ; CMDLINK -> 18h * 8 = C0h
+  (sat-write16 #x05C00084 #x0000)       ; CMDPMOD = 0 (plain replace)
   (sat-write16 #x05C00086 #xFC00)       ; blue
   (sat-write16 #x05C0008C 10) (sat-write16 #x05C0008E 10)
   (sat-write16 #x05C00090 12) (sat-write16 #x05C00092 10)
@@ -469,6 +470,135 @@
   (chk "vdp2-cell-lsta0"  (screen-pixel 0 0) #xFF0000) ; x=0 -> tile 1 row 0 = red
   (chk "vdp2-cell-vcsta0" (screen-pixel 8 0) #x00FF00) ; x=8 -> tile 2 row 1 (carry!) = green
   (chk "vdp2-lwta0-clip"  (screen-pixel 10 0) #x000000) ; x=10 (wx=20 > 18) clipped out by LWTA0
+
+  ;; 11. VDP2 Colour Offset (CLOFEN/CLOFSL/COAR..COBB), RBG0 rotation, and VDP1 Gouraud/Mesh/CC/ECD
+  (vdp-reset)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE 0)
+  (sat-write16 #x05E00000 #x4210)       ; Back colour: R=16, G=16, B=16 (mid grey)
+  ;; Offset A = (-256, -256, -256) fades Back Screen to pure black
+  (sat-write16 #x25F80110 #x0020)       ; CLOFEN: bit 5 = Back Screen
+  (sat-write16 #x25F80112 #x0000)       ; CLOFSL: 0 = Offset A
+  (sat-write16 #x25F80114 #x0100)       ; COAR = -256
+  (sat-write16 #x25F80116 #x0100)       ; COAG = -256
+  (sat-write16 #x25F80118 #x0100)       ; COAB = -256
+  (vdp2-render-frame)
+  (chk "vdp2-co-fade-black" (screen-pixel 0 0) #x000000)
+  ;; Offset B = (+120, 0, -128) on Back Screen: R=16+15=31 (FF), G=16 (84), B=16-16=0 (00)
+  (sat-write16 #x25F80112 #x0020)       ; CLOFSL: bit 5 = Offset B
+  (sat-write16 #x25F8011A #x0078)       ; COBR = +120 (+15 in 5-bit)
+  (sat-write16 #x25F8011C #x0000)       ; COBG = 0
+  (sat-write16 #x25F8011E #x0180)       ; COBB = -128 (-16 in 5-bit)
+  (vdp2-render-frame)
+  (chk "vdp2-co-offset-b" (screen-pixel 0 0) #xFF8400)
+  (sat-write16 #x25F80110 #x0000)       ; disable colour offset
+
+  ;; 11b. VDP2 RBG0 Rotation Background (bitmap 512x256, 32768-col RGB555, 90-deg rotation + OVR=2)
+  ;; RPA at word 0x10000 (byte 0x20000): RPTAU=1, RPTAL=0
+  ;; Xst=0, Yst=0, Zst=0, dXst=0, dYst=1.0, dX=1.0, dY=0, A=0, B=1.0, D=1.0, E=0 (transpose X<->Y!), kx=ky=1.0
+  (dotimes (i 48) (sat-write16 (+ #x05E20000 (* i 2)) 0))
+  (sat-write32 (+ #x05E20000 #x10) #x00010000) ; dYst = +1.0
+  (sat-write32 (+ #x05E20000 #x14) #x00010000) ; dX   = +1.0
+  (sat-write32 (+ #x05E20000 #x20) #x00010000) ; B    = +1.0 -> X_map = y
+  (sat-write32 (+ #x05E20000 #x28) #x00010000) ; D    = +1.0 -> Y_map = x
+  (sat-write32 (+ #x05E20000 #x4C) #x00010000) ; kx   = +1.0
+  (sat-write32 (+ #x05E20000 #x50) #x00010000) ; ky   = +1.0
+  ;; Put bright green (#x83E0) at bitmap (X_map=5, Y_map=2) -> word 2*512 + 5 = 1029 (byte 0x80A)
+  (sat-write16 (+ #x05E00000 (* (+ (* 2 512) 5) 2)) #x83E0)
+  (sat-write16 #x25F80020 #x0010)       ; BGON: R0ON (bit 4)
+  (sat-write16 #x25F8002A #x3200)       ; CHCTLB: R0CHCN=3 (RGB555), R0BMEN=1 (bitmap 512x256)
+  (sat-write16 #x25F8003A #x0800)       ; PLSZ: RAOVR=2 (transparent outside 512x256)
+  (sat-write16 #x25F8003E #x0000)       ; MPOFR: RAMP=0 (bank 0)
+  (sat-write16 #x25F800B0 #x0000)       ; RPMD: 0 (RPA)
+  (sat-write16 #x25F800BC #x0001)       ; RPTAU = 1
+  (sat-write16 #x25F800BE #x0000)       ; RPTAL = 0 -> word 0x10000
+  (sat-write16 #x25F800FC #x0005)       ; PRIR: RBG0 priority = 5
+  (vdp2-render-frame)
+  ;; Screen (x=2, y=5) samples bitmap (X_map=5, Y_map=2) = green (#x00FF00)
+  (chk "vdp2-rbg0-rot" (screen-pixel 2 5) #x00FF00)
+  ;; Screen (x=260, y=5) samples bitmap (X_map=5, Y_map=260 >= 256) -> OVR=2 transparent -> back colour
+  (chk "vdp2-rbg0-ovr2" (screen-pixel 260 5) #x848484)
+
+  ;; 11b2. VDP2 RBG0 Cell Mode (4bpp 8x8, 1-word PND) + OVR=1 (OVPNRA repeat outside map)
+  ;; Shift Xst = -8.0 so x=8 -> Y_map=0 (in-bounds, plane A tile 16 = red), x=0 -> Y_map=-8 (OOB -> OVPNRA tile 18 = green)
+  (sat-write32 (+ #x05E20000 #x00) #xFFF80000) ; Xst = -8.0
+  (sat-write16 (+ #x05F00000 2) #x801F)        ; CRAM[1] = red
+  (sat-write16 (+ #x05F00000 4) #x83E0)        ; CRAM[2] = green
+  (dotimes (i 16)
+    (sat-write16 (+ #x05E00200 (* i 2)) #x1111) ; tile 16 = red
+    (sat-write16 (+ #x05E00240 (* i 2)) #x2222)) ; tile 18 = green
+  (sat-write16 #x05E02000 #x0010)              ; page 1 cell (0,0) = tile 16
+  (sat-write16 #x25F8002A #x0000)              ; CHCTLB: R0CHCN=0 (4bpp), R0BMEN=0 (cell), R0CHSZ=0 (8x8)
+  (sat-write16 #x25F80038 #x8000)              ; PNCR: 1-word pattern name
+  (sat-write16 #x25F8003A #x0400)              ; PLSZ: RAPLSZ=0, RAOVR=1 (OVPNRA)
+  (sat-write16 #x25F80050 #x0001)              ; MPABRA (050h): plane A = page 1
+  (sat-write16 #x25F800B8 #x0012)              ; OVPNRA (0B8h): tile 18
+  (vdp2-render-frame)
+  (chk "vdp2-rbg0-cell" (screen-pixel 8 0) #xFF0000)
+  (chk "vdp2-rbg0-ovr1" (screen-pixel 0 0) #x00FF00)
+
+  ;; 11c. VDP1 Gouraud shading (CC=4), Mesh (bit 8), Half-Lum (CC=2), Half-Trans (CC=3), Shadow (CC=1), ECD
+  (vdp-reset)
+  (sat-write16 #x25D00006 #x0000)       ; EWDR = 0
+  ;; Cmd 0: Sys Clip (0,0)-(319,223)
+  (sat-write16 #x05C00000 #x0009) (sat-write16 #x05C00014 319) (sat-write16 #x05C00016 223)
+  ;; Gouraud table at byte 0x400 (CMDGRDA = 0x80): A=(16+8,16,16)=#x4218, B=(16-8,16,16)=#x4208, C=B, D=A
+  (sat-write16 #x05C00400 #x4218) (sat-write16 #x05C00402 #x4208)
+  (sat-write16 #x05C00404 #x4208) (sat-write16 #x05C00406 #x4218)
+  ;; Cmd 1 (0020h): Gouraud Polygon (4h, CC=4) mid-red #x8010 at (0,0)-(4,0) -> x=0 gets R=24 (#x8018), x=4 gets R=8 (#x8008)
+  (sat-write16 #x05C00020 #x0004)
+  (sat-write16 #x05C00024 #x0004)       ; CC=4 (Gouraud)
+  (sat-write16 #x05C00026 #x8010)       ; R=16, G=0, B=0
+  (sat-write16 #x05C0002C 0) (sat-write16 #x05C0002E 0)
+  (sat-write16 #x05C00030 4) (sat-write16 #x05C00032 0)
+  (sat-write16 #x05C00034 4) (sat-write16 #x05C00036 0)
+  (sat-write16 #x05C00038 0) (sat-write16 #x05C0003A 0)
+  (sat-write16 #x05C0003C #x0080)       ; CMDGRDA = 0x80 -> byte 0x400
+  ;; Cmd 2 (0040h): Half-Lum (CC=2) + Mesh (bit 8) polygon #x801E at (10,0)-(11,0) -> (10,0) gets #x800F, (11,0) skipped by mesh
+  (sat-write16 #x05C00040 #x0004)
+  (sat-write16 #x05C00044 #x0102)       ; MESH=1 (bit 8), CC=2 (Half-Luminance)
+  (sat-write16 #x05C00046 #x801E)
+  (sat-write16 #x05C0004C 10) (sat-write16 #x05C0004E 0)
+  (sat-write16 #x05C00050 11) (sat-write16 #x05C00052 0)
+  (sat-write16 #x05C00054 11) (sat-write16 #x05C00056 0)
+  (sat-write16 #x05C00058 10) (sat-write16 #x05C0005A 0)
+  ;; Cmd 3 (0060h): Half-Transparency (CC=3) polygon #x83E0 (G=31) over (0,0) (#x8018) -> R=12, G=15 (#x81EC)
+  (sat-write16 #x05C00060 #x0004)
+  (sat-write16 #x05C00064 #x0003)       ; CC=3 (Half-Transparency)
+  (sat-write16 #x05C00066 #x83E0)
+  (sat-write16 #x05C0006C 0) (sat-write16 #x05C0006E 0)
+  (sat-write16 #x05C00070 0) (sat-write16 #x05C00072 0)
+  (sat-write16 #x05C00074 0) (sat-write16 #x05C00076 0)
+  (sat-write16 #x05C00078 0) (sat-write16 #x05C0007A 0)
+  ;; Cmd 4 (0080h): Shadow (CC=1) over (4,0) (#x8008 -> #x8004)
+  (sat-write16 #x05C00080 #x0004)
+  (sat-write16 #x05C00084 #x0001)       ; CC=1 (Shadow)
+  (sat-write16 #x05C00086 #x8000)
+  (sat-write16 #x05C0008C 4) (sat-write16 #x05C0008E 0)
+  (sat-write16 #x05C00090 4) (sat-write16 #x05C00092 0)
+  (sat-write16 #x05C00094 4) (sat-write16 #x05C00096 0)
+  (sat-write16 #x05C00098 4) (sat-write16 #x05C0009A 0)
+  ;; Cmd 5 (00A0h): Normal sprite (0h) CM=0 with ECD=0 (bit 7=0): nibbles [F, 1, F, 2, 3, 4, 5, 6]
+  ;;   1st F skipped (x=20 stays 0), nib 1 drawn at x=21, 2nd F terminates row (x=23..27 stay 0)
+  (sat-write16 #x05C00500 #xF1F2)
+  (sat-write16 #x05C00502 #x3456)
+  (sat-write16 #x05C000A0 #x0000)       ; Normal sprite
+  (sat-write16 #x05C000A4 #x0000)       ; CM=0, ECD=0 (End Codes enabled)
+  (sat-write16 #x05C000A6 #x0100)       ; bank 0x0100
+  (sat-write16 #x05C000A8 #x00A0)       ; byte 0x500
+  (sat-write16 #x05C000AA #x0101)       ; 8x1
+  (sat-write16 #x05C000AC 20) (sat-write16 #x05C000AE 0)
+  ;; Cmd 6 (00C0h): End
+  (sat-write16 #x05C000C0 #x8000)
+  (sat-write16 #x25D00004 1)
+  (chk "vdp1-gouraud-mid"  (sat-read16 (+ #x05C80000 (* 2 2))) #x8010) ; x=2: midpoint R=16
+  (chk "vdp1-halftrans"    (sat-read16 (+ #x05C80000 (* 0 2))) #x81EC) ; x=0: avg(#x8018, #x83E0) = R12 G15
+  (chk "vdp1-shadow"       (sat-read16 (+ #x05C80000 (* 4 2))) #x8004) ; x=4: #x8008 >> 1 = #x8004
+  (chk "vdp1-halflum-mesh" (sat-read16 (+ #x05C80000 (* 10 2))) #x800F)
+  (chk "vdp1-mesh-skip"    (sat-read16 (+ #x05C80000 (* 11 2))) 0)
+  (chk "vdp1-ecd-skip1"    (sat-read16 (+ #x05C80000 (* 20 2))) 0)
+  (chk "vdp1-ecd-draw"     (sat-read16 (+ #x05C80000 (* 21 2))) #x0101)
+  (chk "vdp1-ecd-stop2"    (sat-read16 (+ #x05C80000 (* 23 2))) 0)
 
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 

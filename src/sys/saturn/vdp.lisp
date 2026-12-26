@@ -183,7 +183,7 @@
   (let* ((bgon (aref *vdp2-regs* #x10))
          (chctla (aref *vdp2-regs* #x14))
          (nbg0-bm (and (logbitp 0 bgon) (logbitp 1 chctla)))
-         (any-other (or (logbitp 1 bgon) (logbitp 2 bgon) (logbitp 3 bgon)
+         (any-other (or (logbitp 1 bgon) (logbitp 2 bgon) (logbitp 3 bgon) (logbitp 4 bgon)
                         (and (logbitp 0 bgon) (not (logbitp 1 chctla)))
                         (and nbg0-bm (or (>= (ldb (byte 3 4) chctla) 4)
                                          (/= (logand chctla #x0C) 0)
