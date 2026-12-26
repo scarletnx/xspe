@@ -146,7 +146,23 @@
     seen))
 (define-left-out leave-out vdp1-setup vdp1-row vdp1-pixel)
 
+(defmacro check-two-lines ()
+  ;; Only lower_satvdp_lines loads the pixel loops. The scalar path leaves the sentinel in place.
+  (when (macro-function 'isa.satvdp::vdp1-loops-at)
+    '(progn
+       (setf (isa.satvdp::vdp1-loops-at 0 x) 0)
+       (mem-write 16 +vdp1-fb-at+ 0)
+       (mem-write 16 (+ +vdp1-fb-at+ 254) 0)
+       (vdp1-erase *p* 128 1 #x801F)
+       (unless (and (= (isa.satvdp::vdp1-loops-at 0 x) 64)
+                    (= (mem-read 16 +vdp1-fb-at+) #x801F)
+                    (= (mem-read 16 (+ +vdp1-fb-at+ 254)) #x801F))
+         (setq *apart* (+ *apart* 1)))
+       (say "VDP1 second line starts at x=" (isa.satvdp::vdp1-loops-at 0 x))
+       (host-newline))))
+
 (define-entry main "main" ()
+  (check-two-lines)
   (dotimes (i 65536) (mem-write 64 (+ +vdp1-vram-at+ (* 8 i)) (scramble (+ i +words+))))
   (dotimes (i +words+) (let ((v (scramble i))) (declare (type u64 v)) (setf (aref *start* i) v) (mem-write 64 (+ +vdp1-fb-at+ (* 8 i)) v)))
   (dotimes (k +states+)
