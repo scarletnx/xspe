@@ -651,6 +651,7 @@
             (set-eflag f (logior +ef-defaulted+ +ef-defined+))
             (when (= (fn-nparams ty) 0) (queue-body f params 0)))
            (t (set-eflag f +ef-defined+)
+              (unless qualified (set-eflag f +ef-inline+))
               (if qualified
                   (let ((save *scope*))
                     (declare (type (unsigned-byte 32) save))

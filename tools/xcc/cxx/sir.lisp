@@ -29,8 +29,9 @@
   (+x-temp+ "a temporary that holds the prvalue: an xvalue")
   (+x-construct+ "a prvalue of a class made by a constructor: A the constructor, 0 none; the arguments")
   (+x-initlist+ "an aggregate or an array: an initializer for each element in order, missing ones zero")
-  (+x-zero+ "value-initialization with zero")
+  +x-zero+
   +x-this+
+  (+x-bswap+ "A: byte width (2, 4, 8); child 0: integer value to byte-swap")
   (+x-depval+ "a value-dependent expression in a template body")
   (+x-unlowered+ "checked construct not lowered by toir.lisp; A: +UL-...+ reason"))
 (def-enum-consts 1 +ul-builtin+ +ul-goto+ +ul-try+ +ul-spaceship+ +ul-delete+ +ul-throw+
@@ -367,6 +368,12 @@
            ((or (= op +x-depval+) (dependent-p ty)) (cno +cf-dep+))
            ((= op +x-const+) (aref *x-val* x))
            ((= op +x-zero+) 0)
+           ((= op +x-bswap+)
+            (let ((v (ceval (xk x 0) d)) (nb (xa x)) (r 0))
+              (declare (type (unsigned-byte 64) v r) (type (unsigned-byte 32) nb))
+              (dotimes (i nb)
+                (setq r (logior r (ash (logand (ash v (- (* 8 i))) #xFF) (* 8 (- nb 1 i))))))
+              r))
            ((float-p ty) (cno +r-float-const+))
            ((= op +x-var+)
             (let* ((e (xa x)) (slot (ce-find e)))
