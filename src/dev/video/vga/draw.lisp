@@ -214,15 +214,21 @@
 (defun words-read (v)
   "how many words of the video memory the picture can read, from its first one on"
   (declare (type vga v))
-  (let ((all (ash (vga-vsize v) -2)) (kind (line-kind v)) (s (drawn-size v)) (end 0))
-    (declare (type u32 all kind s end))
-    (cond ((= kind isa.vga:+blank+) 0)
-          ;; characters, their attributes and the glyphs lie in the first 512 KiB; the planes in the first 256
-          ((<= kind isa.vga:+text16+) (min all #x20000))
+  (let* ((all (ash (vga-vsize v) -2)) (kind (line-kind v)) (s (drawn-size v))
+         (w (min (logand s #xFFFF) 2560)) (h (min (ash s -16) 1600)) (end 0))
+    (declare (type u32 all kind s w h end))
+    (cond ((or (= kind isa.vga:+blank+) (= h 0)) 0)
+          ;; fonts lie in the first 256 KiB; text cells can reach further via CRTC start/offset
+          ((<= kind isa.vga:+text16+)
+           (let ((cw (cell-width v)))
+             (declare (type u32 cw))
+             (dotimes (y h) (setq end (max end (cell-line-addr v y))))
+             (setq end (wrap 32 (+ end (* 4 (+ (floor w cw) 1)))))
+             (if (> end (vga-vsize v)) all (min all (max #x10000 (ash (+ end 3) -2))))))
           ((<= kind isa.vga:+planar4+) (min all #x10000))
-          (t (dotimes (y (ash s -16))
+          (t (dotimes (y h)
                (setq end (max end (line-addr v y))))
-             (setq end (wrap 32 (+ end (* 4 (+ (logand s #xFFFF) 1)))))
+             (setq end (wrap 32 (+ end (* 4 (+ w 1)))))
              ;; a line that reaches past the memory's end goes on at its start
              (if (> end (vga-vsize v)) all (min all (ash (+ end 3) -2)))))))
 
@@ -263,12 +269,17 @@
              (isa.vga::dac 256 i (aref *shown-dac* i))
              (isa.vga::att 16 i (aref *shown-att* i))))
 
+(defun vga-shown-size (v)
+  "the last picture's size (VGA-PICTURE), clamped to the row buffer's 2560 x 1600"
+  (declare (type vga v) (ignore v))
+  *shown-size*)
+
 (defun vga-picture (v)
-  "a new picture, by the registers and the memory as they are now -> its size, width + 65536 x height"
+  "a new picture, by the registers and the memory as they are now -> its clamped size, width + 65536 x height"
   (declare (type vga v))
-  (let ((s (vga-size v)))
-    (declare (type u32 s))
-    (setq *shown-size* (vga-lastsize v) *shown-width* (logand (vga-lastsize v) #xFFFF) *shown-lines* (ash (vga-lastsize v) -16)
+  (let* ((s (vga-size v)) (w (logand s #xFFFF)) (h (ash s -16)))
+    (declare (type u32 s w h))
+    (setq *shown-width* w *shown-lines* h
           *shown-kind* (line-kind v) *shown-doubled* (dots-doubled v)
           *shown-height* (cell-height v) *shown-font0* (font-base v 0) *shown-font1* (font-base v 1)
           *shown-flags* (logior (if (logbitp 3 (ar v #x10)) 1 0) (if (logbitp 2 (ar v #x10)) 2 0))
@@ -276,10 +287,15 @@
           *shown-vram* (vga-vram v) *shown-words* (words-read v))
     (dotimes (i 256) (setf (aref *shown-dac* i) (ash (dac-colour v i (vga-dac8 v)) -8)))
     (dotimes (i 16) (setf (aref *shown-att* i) (ash (colour16 v i) -8)))
-    (dotimes (y (ash s -16))
-      (setq *line-addr* (row-addr v y) *line-row* (mod y *shown-height*) *line-cursor* (cursor-addr v y))
-      (vga-rows-line y))
-    s))
+    (if (= h 0)
+        (vga-rows-line 0)
+        (let ((lines (min h 1600)))
+          (declare (type u32 lines))
+          (dotimes (y lines)
+            (setq *line-addr* (row-addr v y) *line-row* (mod y *shown-height*) *line-cursor* (cursor-addr v y))
+            (vga-rows-line y))))
+    (setq *shown-size* (logior *vga-rows-wide* (ash *vga-rows-high* 16)))
+    *shown-size*))
 
 (defun vga-pixel (v x y)
   "the last picture's (VGA-PICTURE) pixel at X, Y as #xRRGGBBAA"
