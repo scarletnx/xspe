@@ -360,7 +360,21 @@
   (mem-write 16 (+ +vram+ base #x10) #x001F :le)
   (check "pvr mip 1x1 red"   (pvr-texel-mip-xy tcw 1 0 0) #xFFFF0000)
   (check "pvr mip 2x2 green" (pvr-texel-mip-xy tcw 2 0 0) #xFF00FF00)
-  (check "pvr mip 4x4 blue"  (pvr-texel-mip-xy tcw 4 0 0) #xFF0000FF))
+  (check "pvr mip 4x4 blue"  (pvr-texel-mip-xy tcw 4 0 0) #xFF0000FF)
+  ;; the same bytes by the other formats: the three levels begin at texel 3, 4 and 8 whatever a texel takes ([KOS-PVRTEX])
+  (dotimes (i 32) (mem-write 8 (+ +vram+ base i) (wrap 8 (+ #x10 (* i #x21)))))    ; byte 1 is 31h, 2 is 52h, 3 is 73h, 4 is 94h
+  (dotimes (i 1024) (setf (aref *pvr-pal* i) (+ #xFF000000 i)))
+  (setf (pvr-reg #x108) 3)                                ; an entry has 32 bits
+  (let ((pal4 (logior (ash 1 31) (ash 5 27) (ash 2 21) (ash base -3))) (pal8 (logior (ash 1 31) (ash 6 27) (ash 1 25) (ash base -3)))
+        (yuv (logior (ash 1 31) (ash 3 27) (ash base -3))) (vq (logior (ash 1 31) (ash 1 30) (ash 1 27) (ash base -3))))
+    (check "pvr mip 1x1, 4 bits" (pvr-texel-mip-xy pal4 1 0 0) (+ #xFF000000 32 3))        ; the upper half of byte 1
+    (check "pvr mip 2x2, 4 bits" (pvr-texel-mip-xy pal4 2 0 0) (+ #xFF000000 32 2))        ; the lower half of byte 2
+    (check "pvr mip 4x4, 4 bits" (pvr-texel-mip-xy pal4 4 0 0) (+ #xFF000000 32 4))        ; of byte 4
+    (check "pvr mip 1x1, 8 bits" (pvr-texel-mip-xy pal8 1 0 0) (+ #xFF000000 256 #x73))
+    (check "pvr mip 2x2, 8 bits" (pvr-texel-mip-xy pal8 2 0 0) (+ #xFF000000 256 #x94))
+    (check "pvr mip 1x1, YUV" (pvr-texel-mip-xy yuv 1 0 0) (logior #xFF000000 (rgb565-to-rgb888 (mem-read 16 (+ +vram+ base 6) :le))))
+    (mem-write 8 (+ +vram+ base 2048) 1)                  ; VQ: the code book's entry 1, bytes 8 to 15; its last texel
+    (check "pvr mip 1x1, VQ" (pvr-texel-mip-xy vq 1 0 0) (logior #xFF000000 (rgb565-to-rgb888 (mem-read 16 (+ +vram+ base 14) :le))))))
 
 ;; 19. Maple Keyboard (Port C) and Mouse (Port D)
 (maple-set-port-kind 2 1)               ; Port C = Keyboard
