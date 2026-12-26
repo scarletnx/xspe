@@ -29,7 +29,7 @@
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
     #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
     #:dxil-emit-sample-grad #:dxil-emit-sample-cmp #:dxil-emit-sample-cmplz
-    #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-texture-store #:dxil-emit-get-dimensions
+    #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-texture-store #:dxil-emit-texture-store-i32 #:dxil-emit-get-dimensions
     #:dxil-emit-texture-gather #:dxil-emit-texture-gather-i32 #:dxil-emit-texture-gather-cmp
     #:dxil-emit-discard #:dxil-emit-derivx #:dxil-emit-derivy
     #:dxil-emit-sample-index #:dxil-emit-wave-get-lane-index #:dxil-emit-quad-read-lane-at #:dxil-emit-quad-op
@@ -46,7 +46,7 @@
     #:dxil-emit-uav-load #:dxil-emit-uav-load-vref #:dxil-emit-uav-load-handle
     #:dxil-emit-uav-store #:dxil-emit-uav-store-vref #:dxil-emit-uav-store-handle
     #:dxil-emit-barrier
-    #:dxil-emit-atomic-binop #:dxil-emit-atomic-cas
+    #:dxil-emit-atomic-binop #:dxil-emit-tex-atomic-binop #:dxil-emit-atomic-cas
     #:dxil-emit-thread-id #:dxil-emit-group-id #:dxil-emit-thread-id-in-group
     #:dxil-emit-inst
     #:dxil-emit-binop #:dxil-emit-cmp2 #:dxil-emit-select #:dxil-emit-cast
