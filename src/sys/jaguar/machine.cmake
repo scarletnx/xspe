@@ -8,7 +8,7 @@
 set(XSPE_MACHINE_NAME "Atari Jaguar")
 set(XSPE_MACHINE_MAKER "Atari")
 set(XSPE_MACHINE_KIND home)
-set(XSPE_GUESTS m68k)
+set(XSPE_GUESTS m68k jagtom)
 xspe_machine_models(m68k m68000 REQUIRE m68000)
 set(XSPE_M68K_BUS ON)
 set(XSPE_MACHINE_MODES hle)

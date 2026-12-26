@@ -502,6 +502,7 @@ src/isa/vax       the DEC VAX: the VAX-11/780, MicroVAX II, VAX 8600 and NVAX as
                   (gen/ from binutils, tools/isagen/vax.lisp); a guest ISA, the CPU only, no machine yet
 src/isa/jvm       the Java Virtual Machine: the editions of the specification (JDK 1.0.2 to SE 21) as models of
                   one description, its stack effects in the opcode table; a guest, its runtime in src/sys/jvm
+src/isa/jagtom    the Jaguar's Tom: the object list's phrases, bitmap pixels, screen scanout and blitter as instructions
 src/isa/subleq    SUBLEQ, the one-instruction computer: 8- to 64-bit cells, the Mazonka-Kolodin and
                   esolangs.org I/O, SUBNEG, as models of one description; a guest, and a host (src/isel/sq.lisp)
 src/isa/uxn       Uxn, the 8-bit stack machine of Varvara: the 256 opcodes from 31 stack effects and their
