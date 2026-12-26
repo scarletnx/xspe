@@ -6,8 +6,10 @@
 ;;;; header says whose reading that is). And *OWN*, for the fused and legacy multiply-adds, worked out by hand.
 ;;;;
 ;;;; What the two ISAs mean otherwise is left out: RDNA's V_CMPX writes EXEC alone, S_CMPK here reads its SGPR as S0,
-;;;; Vega's V_ADD_I32 and V_SUB_I32 write no carry, V_CVT_PK_U8_F32 rounds here (a card's word) and truncates there. An opcode that differs is printed, and stays in the
-;;;; golden file until its body is repaired: those now are hand-written ones of src/isa/rdna/sem.lisp.
+;;;; Vega's V_ADD_I32 and V_SUB_I32 write no carry, V_CVT_PK_U8_F32 rounds here (a card's word) and truncates there, and
+;;;; V_DIV_FMAS scales by 2^+-64 / 2^+-128 here (a card's word, erratum R-10; GCN not yet measured). An opcode that
+;;;; differs is printed, and stays in the golden file until its body is repaired: those now are hand-written ones of
+;;;; src/isa/rdna/sem.lisp.
 
 (in-package :isa.rdna)
 
@@ -33,7 +35,8 @@
 ;; not here: the guide gives it by a table of 2/pi and no body computes it yet
 (defparameter *rb-later* '("V_TRIG_PREOP_F64"))
 (defun rb-otherwise-p (name)
-  (or (search "V_CMPX_" name) (search "S_CMPK_" name) (member name '("V_ADD_I32" "V_SUB_I32" "V_CVT_PK_U8_F32") :test #'string=)))
+  (or (search "V_CMPX_" name) (search "S_CMPK_" name)
+      (member name '("V_ADD_I32" "V_SUB_I32" "V_CVT_PK_U8_F32" "V_DIV_FMAS_F32" "V_DIV_FMAS_F64") :test #'string=)))
 
 (let ((n 0) (bad 0))
   (dolist (e isa.gcn::*gcn-examples*)

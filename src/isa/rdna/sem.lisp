@@ -1089,14 +1089,16 @@
                    (if (= (flt :f32 (rdna-s 1) 0) 1) (fneg :f32 (rdna-s 2)) (rdna-s 2)))
                   (t (fneg :f32 (rdna-s 1)))))))
 
-(defrdnasem-hand v_div_fmas_f32 32 "[RDNA2ISA] 12.12 V_DIV_FMAS_F32: fma scaled by 2^32 when VCC=1"
+(defrdnasem-hand v_div_fmas_f32 32 "[RDNA2ISA] 12.12 V_DIV_FMAS_F32: fma scaled by 2^64 (S2 exp >= 128) or 2^-64 (<= 127) when VCC=1 (erratum R-10)"
   (rdna-d (if (/= (rdna-vcc) 0)
-              (ffma-scale :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2) 32)
+              (ffma-scale :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2)
+                          (if (>= (ldb (byte 8 23) (rdna-s 2)) 128) 64 -64))
               (ffma :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2)))))
 
-(defrdnasem-hand v_div_fmas_f64 64 "[RDNA2ISA] 12.12 V_DIV_FMAS_F64: fma scaled by 2^64 when VCC=1"
+(defrdnasem-hand v_div_fmas_f64 64 "[RDNA2ISA] 12.12 V_DIV_FMAS_F64: fma scaled by 2^128 (S2 exp >= 1024) or 2^-128 (<= 1023) when VCC=1 (erratum R-10)"
   (rdna-d (if (/= (rdna-vcc) 0)
-              (ffma-scale :f64 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2) 64)
+              (ffma-scale :f64 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2)
+                          (if (>= (ldb (byte 11 52) (rdna-s 2)) 1024) 128 -128))
               (ffma :f64 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2)))))
 
 (defrdnasem-hand v_div_fixup_f32 32 "[RDNA2ISA] 12.12 V_DIV_FIXUP_F32: IEEE binary32 division fixup"
