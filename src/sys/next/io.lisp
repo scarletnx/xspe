@@ -104,6 +104,13 @@
             (aref *rtc-ram* 31) (ldb (byte 8 0) chk))))
   nil)
 
+(defun next-connect-floppy ()
+  ;; 80 tracks per side, 512-byte sectors on DD, HD and ED media.
+  (let ((size (blk-bytes *next-fdc-blk*)))
+    (declare (type u64 size))
+    (fdc-attach *next-fdc* 0 *next-fdc-blk* 80 2
+                (cond ((= size 737280) 9) ((= size 2949120) 36) (t 18)))))
+
 (defun next-io-reset ()
   (setq *next-scr1* (with-machine-model (next) (model-value :scr1-id))
         *next-scr2* 0 *next-int-stat* 0 *next-int-mask* 0
@@ -119,9 +126,9 @@
   (esp53c9x-reset *next-scsi*)
   (fdc-reset *next-fdc*)
   (when (= *scsi-attached* 1)
-    (esp53c9x-attach *next-scsi* 0 *next-scsi-blk*))
+    (esp53c9x-attach *next-scsi* 0 *next-scsi-blk* 512 0))
   (when (= *fdc-attached* 1)
-    (fdc-attach *next-fdc* 0 *next-fdc-blk*))
+    (next-connect-floppy))
   (setf (m68k-irq *cpu*) 0 (m68k-ivec *cpu*) +ivec-autovector+)
   nil)
 
@@ -221,11 +228,11 @@
          (n (host-arg arg p 4096)))
     (declare (type u32 p) (type s64 n))
     (when (<= n 0) (return-from next-attach-disk fmt-e-io))
-    (let ((r (blk-open *next-scsi-blk* p (wrap 32 n) 0)))
+    (let ((r (blk-open *next-scsi-blk* p (wrap 32 n) 512)))
       (declare (type s32 r))
-      (when (/= r 0) (say 0 "next: cannot open SCSI disk") (return-from next-attach-disk fmt-e-io))
+      (when (= r 0) (say 0 "next: cannot open SCSI disk") (return-from next-attach-disk fmt-e-io))
       (setq *scsi-attached* 1)
-      (esp53c9x-attach *next-scsi* 0 *next-scsi-blk*)
+      (esp53c9x-attach *next-scsi* 0 *next-scsi-blk* 512 0)
       fmt-ok)))
 
 (defun next-attach-floppy (arg)
@@ -235,11 +242,11 @@
          (n (host-arg arg p 4096)))
     (declare (type u32 p) (type s64 n))
     (when (<= n 0) (return-from next-attach-floppy fmt-e-io))
-    (let ((r (blk-open *next-fdc-blk* p (wrap 32 n) 0)))
+    (let ((r (blk-open *next-fdc-blk* p (wrap 32 n) 512)))
       (declare (type s32 r))
-      (when (/= r 0) (say 0 "next: cannot open floppy image") (return-from next-attach-floppy fmt-e-io))
+      (when (= r 0) (say 0 "next: cannot open floppy image") (return-from next-attach-floppy fmt-e-io))
       (setq *fdc-attached* 1)
-      (fdc-attach *next-fdc* 0 *next-fdc-blk*)
+      (next-connect-floppy)
       fmt-ok)))
 
 ;;; ---- Periodic Ticking (Hardclock, Sound DMA, KMS Keyboard/Mouse) -----------

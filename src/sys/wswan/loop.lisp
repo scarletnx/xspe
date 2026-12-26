@@ -90,6 +90,5 @@
     (declare (type i386 cpu))
     (wswan-pad-set (logand (host-pad-state 0) #xFFFF))
     (run-until-frame-end (*ws-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-      (wswan-step cpu)
-      (when (/= *ws-stop* 0) (return))))
+      (wswan-step cpu)))
   nil)

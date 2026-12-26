@@ -43,8 +43,8 @@
       (when (logbitp 2 *md-ym-ctl*) (setq *md-ym-status* (logior *md-ym-status* 1)))
       ;; CSM mode (reg 27h bits 7-6 = 10b): auto key-on / key-off channel 3 on Timer A overflow [NEMESIS-YM2612; MAME]
       (when (= (logand *md-ym-ctl* #xC0) #x80)
-        (ym2612-reg-write 0 #x28 #xF2)
-        (ym2612-reg-write 0 #x28 #x02))))
+        (ym2612-reg-write #x28 #xF2)
+        (ym2612-reg-write #x28 #x02))))
   (when (and (logbitp 1 *md-ym-ctl*) (>= *now* *ym-b-next*))
     (let ((p (ym-b-period)))
       (declare (type u64 p))
