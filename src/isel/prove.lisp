@@ -2049,7 +2049,7 @@
             (when (and (if (member op '(flt fle feq))
                            (some #'nan vals)
                            (nan (ldb (byte w 0) (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals)))))
-                       (not (and (eq op 'feq) (= (first vals) (second vals)))))
+                       (not (and (eq op 'feq) (equal (third x) (fourth x)))))
               (push (cons (list op fmt rm) vals) *prove-run-fed*)
               (when *prove-run-other*
                 (return-from run-float
@@ -2369,7 +2369,7 @@
            (bytes (flet ((values-of (bs) (mapcar (lambda (b) (cons (bv-value (car b)) (bv-value (cdr b)))) bs)))
                     (cons (cons :flat (values-of *prove-bytes*))
                           (mapcar (lambda (c) (cons (car c) (values-of (cdr c)))) *prove-space-bytes*))))
-           (run (and sides *prove-floats* (run-verdict inputs bytes sides assume))))
+           (run (and sides (or *prove-floats* *prove-fround-nans*) (run-verdict inputs bytes sides assume))))
       (flet ((refuted (at r &optional sampled)
                (append (list :refuted at :values (list (second r) (third r)))
                        (and (fourth r) (list :fed (fourth r)))
