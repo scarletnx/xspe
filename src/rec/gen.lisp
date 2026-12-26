@@ -1170,13 +1170,20 @@
         (max base (+ (writes-temps (remove :trap writes :key #'caar)) 2))
         base))
 
+  (defvar *rec-gen-held-temps* 0
+    "scratch registers reserved by glue across the plan being checked/emitted (e.g. load/store value plans)")
+
+  (defun rec-gen-nscratch ()
+    "effective general scratch register cap for plan fitting and emission"
+    (max 0 (- +rec-nscratch+ *rec-gen-held-temps*)))
+
   (defun variant-share (writes)
     "VARIANT-SHARE-NEED of WRITES when the plans so shared fit the scratch
      registers and an instruction's share of the pool, else nil: the
      variant is then emitted as trees, if those fit"
     (let ((share (variant-share-need writes)))
       (and share
-           (<= (store-watch-temps writes (getf (cdr share) :temps)) +rec-nscratch+) (<= (getf (cdr share) :vtemps) +rec-nvscratch+)
+           (<= (store-watch-temps writes (getf (cdr share) :temps)) (rec-gen-nscratch)) (<= (getf (cdr share) :vtemps) +rec-nvscratch+)
            (<= (getf (cdr share) :values) +rec-pool-insn+) (<= (getf (cdr share) :loads) +rec-pool-insn-loads+)
            share)))
 
@@ -1433,7 +1440,7 @@
                             uses)))))
       (list (shared-temps writes kinds u :i64) (shared-temps writes kinds u :v128))))
 
-  (defun spill-select (writes kinds uses roots &optional (ncap +rec-nscratch+) (vcap +rec-nvscratch+) order all)
+  (defun spill-select (writes kinds uses roots &optional (ncap (rec-gen-nscratch)) (vcap +rec-nvscratch+) order all)
     "-> the fewest of WRITES' repeated subplans (SPILL-ORDER), the ones computed first first, that kept in
      the spill area let the rest of their shared plans fit the scratch registers (NCAP general, VCAP
      XMM), and what the plans then hold, general and XMM (SPILL-NEEDS), and t; nil, what they hold with
@@ -1934,7 +1941,7 @@
     (max 1 (- (spill-key-price (car key) (or count (cdr (assoc key uses :test #'equal))))
               (* copies (copy-units (car key))))))
 
-  (defun spill-choose (writes kinds uses roots &optional (ncap +rec-nscratch+) (vcap +rec-nvscratch+) problem prices none all)
+  (defun spill-choose (writes kinds uses roots &optional (ncap (rec-gen-nscratch)) (vcap +rec-nvscratch+) problem prices none all)
     "the repeated subplans of WRITES (SPILL-ORDER) kept in the spill area so that the rest fit NCAP general and
      VCAP XMM scratch registers, at the least price (SPILL-KEY-COST: a store and a load for each read again,
      less the tied copies a register would cost), any set of them: the exact placement (SPILL-SOLVE) -> the
@@ -2042,7 +2049,7 @@
     "do the needs of spill SP fit the scratch registers, an instruction's share of the pool and the
      spill area?"
     (and sp
-         (<= (getf (cdr sp) :temps) +rec-nscratch+) (<= (getf (cdr sp) :vtemps) +rec-nvscratch+)
+         (<= (getf (cdr sp) :temps) (rec-gen-nscratch)) (<= (getf (cdr sp) :vtemps) +rec-nvscratch+)
          (<= (getf (cdr sp) :ktemps) 7)
          (<= (getf (cdr sp) :values) +rec-pool-insn+) (<= (getf (cdr sp) :loads) +rec-pool-insn-loads+)
          (<= (getf (cdr sp) :slots) (rec-gen-spill-slots))))
@@ -2090,7 +2097,7 @@
 
   (defun needs-bounds ()
     "what the map, the pool and the state give a variant, in the order of a need list (VARIANT-NEEDS)"
-    (list +rec-nscratch+ +rec-nvscratch+ +rec-pool-insn+ +rec-pool-insn-loads+ (rec-gen-spill-slots)))
+    (list (rec-gen-nscratch) +rec-nvscratch+ +rec-pool-insn+ +rec-pool-insn-loads+ (rec-gen-spill-slots)))
 
   (defun needs-over (needs)
     "how far need list NEEDS is past what the map, the pool and the state give, in thousandths: the sum,
@@ -3184,9 +3191,12 @@
       (declare (ignore order writes))
       fits))
 
-  (defun fits-on (isa)
-    "VARIANT-FITS-P for a variant of guest ISA's: the widths of its places are the guest's (PLAN-KIND)"
-    (lambda (variant) (let ((isel::*prove-isa* isa)) (variant-fits-p variant))))
+  (defun fits-on (isa &optional (held 0))
+    "VARIANT-FITS-P for a variant of guest ISA's with HELD glue-reserved scratch registers:
+     the widths of its places are the guest's (PLAN-KIND)"
+    (lambda (variant)
+      (let ((isel::*prove-isa* isa) (*rec-gen-held-temps* held))
+        (variant-fits-p variant))))
 
   (defun writes-trees-fit-p (writes)
     "do WRITES' plans, in the operand order bound, fit as trees in the
@@ -3194,7 +3204,7 @@
      general one), and the static 128-bit values they load in an
      instruction's share of the pool, reading no guest memory twice?"
     (let ((writes (writes-pool-operands writes)))
-      (and (<= (+ (store-watch-temps writes (writes-temps writes)) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
+      (and (<= (+ (store-watch-temps writes (writes-temps writes)) (if (find :field writes :key #'caar) 1 0)) (rec-gen-nscratch))
            (<= (writes-temps writes :v128) +rec-nvscratch+)
            (<= (writes-temps writes :k64) 7)
            ;; as trees every read may be of a value of its own

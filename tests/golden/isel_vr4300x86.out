@@ -272,12 +272,24 @@ lhu (16 bits)
 lw (32 bits)
   (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
   (gpr rt): (%1 movsxd.r64.r/m32 (reg 1024))
+lwl (32 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 3) (%4 sub.r/m64.r64 %1 %3)
+  (gpr rt): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 3) (%3 xor.r/m64.imm8 %2 3) (%4 sal.r/m32.imm8 %3 3) (%5 sub.r/m32.r32 24 %4) (%6 shlx.r64a.r/m64.r64b (reg 1024) %5) (%7 sarx.r64a.r/m64.r64b 16777215 %4) (%8 and.r/m64.r64 (reg rt) %7) (%9 or.r/m32.r32 %6 %8) (%10 movsxd.r64.r/m32 %9)
+lwr (32 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 3) (%4 sub.r/m64.r64 %1 %3)
+  (gpr rt): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 3) (%3 xor.r/m64.imm8 %2 3) (%4 mov.r/m32.r32 (reg 1024)) (%5 sal.r/m32.imm8 %3 3) (%6 shrx.r64a.r/m64.r64b %4 %5) (%7 sub.r/m32.r32 24 %5) (%8 shlx.r32a.r/m32.r32b 4294967040 %7) (%9 and.r/m64.r64 (reg rt) %8) (%10 or.r/m32.r32 %6 %9) (%11 movsxd.r64.r/m32 %10) (%12 and.r/m64.r64 (reg rt) 18446744069414584320) (%13 or.r/m64.r64 %12 %10) (%14 (cc cmp.r/m8.imm8 cmove.r64.r/m64) %3 0 %11 %13)
 ld (64 bits)
   (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
   (gpr rt):
 lwu (32 bits)
   (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
   (gpr rt): (%1 mov.r/m32.r32 (reg 1024))
+ldl (64 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 7) (%4 sub.r/m64.r64 %1 %3)
+  (gpr rt): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 7) (%3 imul.r64.r/m64 8 %2) (%4 shlx.r64a.r/m64.r64b (reg 1024) %3) (%5 shlx.r64a.r/m64.r64b 1 %3) (%6 dec.r/m64 %5) (%7 and.r/m64.r64 (reg rt) %6) (%8 or.r/m64.r64 %4 %7)
+ldr (64 bits)
+  (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 add.r/m64.imm32 (reg rs) imm) (%3 and.r/m32.imm8 %2 7) (%4 sub.r/m64.r64 %1 %3)
+  (gpr rt): (%1 add.r/m64.imm32 (reg rs) imm) (%2 and.r/m32.imm8 %1 7) (%3 xor.r/m64.imm8 %2 7) (%4 imul.r64.r/m64 8 %3) (%5 shrx.r64a.r/m64.r64b (reg 1024) %4) (%6 shrx.r64a.r/m64.r64b 18446744073709551615 %4) (%7 not.r/m64 %6) (%8 and.r/m64.r64 (reg rt) %7) (%9 or.r/m64.r64 %5 %8)
 lwc1 (32 bits)
   when (= vrmode 2)
   (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
@@ -302,10 +314,18 @@ lhu address: proved
 lhu value: proved
 lw address: proved
 lw value: proved
+lwl address: proved
+lwl value: proved
+lwr address: proved
+lwr value: proved
 ld address: proved
 ld value: proved
 lwu address: proved
 lwu value: proved
+ldl address: proved
+ldl value: proved
+ldr address: proved
+ldr value: proved
 lwc1/1 address: proved
 lwc1/1 value: proved
 lwc1/2 address: proved
@@ -314,13 +334,12 @@ ldc1/1 address: proved
 ldc1/1 value: proved
 ldc1/2 address: proved
 ldc1/2 value: proved
-vr4300 -> x86-64, loads: 22 coverings, 22 proved, 0 refuted, 0 unknown, 0 unsupported
-vr4300 -> x86-64: 126 of 237 instructions with a proved plan (195 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 111 refused
+vr4300 -> x86-64, loads: 30 coverings, 30 proved, 0 refuted, 0 unknown, 0 unsupported
+vr4300 -> x86-64: 134 of 237 instructions with a proved plan (207 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 103 refused
   52 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::MIPS-FP-RAISE): round.w.s round.w.d round.l.s round.l.d trunc.w.s trunc.w.d trunc.l.s trunc.l.d ceil.w.s ceil.w.d ceil.l.s ceil.l.d floor.w.s floor.w.d floor.l.s floor.l.d cvt.w.s cvt.w.d cvt.l.s cvt.l.d c.f.s c.f.d c.un.s c.un.d c.eq.s c.eq.d c.ueq.s c.ueq.d c.olt.s c.olt.d c.ult.s c.ult.d c.ole.s c.ole.d c.ule.s c.ule.d c.sf.s c.sf.d c.ngle.s c.ngle.d c.seq.s c.seq.d c.ngl.s c.ngl.d c.lt.s c.lt.d c.nge.s c.nge.d c.le.s c.le.d c.ngt.s c.ngt.d
   13 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc2f bc2t bc2fl bc2tl c2 c2rsv lwc2 swc2 ldc2 sdc2 rfe
   9 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::FP-FINISH-D): add.d sub.d mul.d div.d sqrt.d abs.d neg.d cvt.d.s cvt.d.l
   9 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::FP-FINISH-S): add.s sub.s mul.s div.s sqrt.s abs.s neg.s cvt.s.d cvt.s.l
-  8 no covering: the host's tiles cover none of its cases: lwl lwr swl swr ldl ldr sdl sdr
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS::VR4300-FP-UNIMPLEMENTED): dcfc1 dctc1 c1 c1x
   3 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-COP2L CPU)): mtc2 ctc2 dmtc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-TLB-WRITE): tlbwi tlbwr
