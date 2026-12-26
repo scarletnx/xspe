@@ -85,6 +85,36 @@ CASES = [
     ('the e-graph\'s plan dearer', BASE.replace('subf 4778 < 5030', 'subf 4900 < 5030'), 1,
      ['dearer', 'cheaper: subf [4778] -> [4900]']),
     ('the e-graph\'s plan no longer cheaper', BASE.replace('cheaper: subf 4778 < 5030, proved\n', ''), 1, ['lost']),
+    ('proved regressed to proved [sampled]',
+     BASE.replace('slw: proved\n', 'slw: proved [sampled], by the exact cases: exact product\n')
+     .replace('2 proved,', '2 proved (1 SAT, 1 sampled),'),
+     1, ['FAIL', 'lost', 'slw: proved -> proved [sampled]', 'SAT 2 -> 1', 'sampled 0 -> 1']),
+]
+
+SAMPLED_BASE = """fadd: proved
+fmul: proved [sampled], by the exact cases: exact product
+spu -> x86-64: 194 coverings, 194 proved (177 SAT, 17 sampled), 0 refuted, 0 unknown, 0 unsupported
+[exit 0]
+"""
+
+SAMPLED_CASES = [
+    ('sampled upgraded to SAT',
+     SAMPLED_BASE.replace('fmul: proved [sampled], by the exact cases: exact product\n', 'fmul: proved\n')
+     .replace('194 proved (177 SAT, 17 sampled)', '194 proved (178 SAT, 16 sampled)'),
+     0, ['gained', 'fmul: proved [sampled] -> proved', 'SAT 177 -> 178', 'sampled 17 -> 16']),
+    ('all sampled upgraded to SAT',
+     SAMPLED_BASE.replace('fmul: proved [sampled], by the exact cases: exact product\n', 'fmul: proved\n')
+     .replace('194 proved (177 SAT, 17 sampled)', '194 proved'),
+     0, ['gained', 'SAT 177 -> 194', 'sampled 17 -> 0']),
+    ('SAT drop and sampled rise',
+     SAMPLED_BASE.replace('fadd: proved\n', 'fadd: proved [sampled], by the exact cases: TwoSum step\n')
+     .replace('194 proved (177 SAT, 17 sampled)', '194 proved (100 SAT, 94 sampled)'),
+     1, ['FAIL', 'lost', 'fadd: proved -> proved [sampled]', 'SAT 177 -> 100', 'sampled 17 -> 94']),
+    ('proved [sampled] lost to unknown',
+     SAMPLED_BASE.replace('fmul: proved [sampled], by the exact cases: exact product\n', 'fmul: unknown\n')
+     .replace('194 proved (177 SAT, 17 sampled), 0 refuted, 0 unknown',
+              '193 proved (177 SAT, 16 sampled), 0 refuted, 1 unknown'),
+     1, ['FAIL', 'lost', 'fmul: proved [sampled] -> unknown', 'proved 194 -> 193']),
 ]
 
 
@@ -152,6 +182,17 @@ for name, got, want_rc, words in CASES:
     golden = write(d, 'isel_fake.out', BASE)
     rc, out, kept = golden_check(d, golden, got)
     if (rc == 0) != (want_rc == 0) or (rc == 0 and got != BASE and not kept):
+        bad.append('goldcmp, %s: exit %d (want %s), .got kept %s, output:\n%s'
+                   % (name, rc, 'success' if want_rc == 0 else 'failure', kept, out))
+
+for name, got, want_rc, words in SAMPLED_CASES:
+    d = tempfile.mkdtemp(prefix='goldplan-')
+    rc, out = plan(d, got, base=SAMPLED_BASE)
+    if rc != want_rc or any(w not in out for w in words):
+        bad.append('goldplan.py, %s: exit %d (want %d), output:\n%s' % (name, rc, want_rc, out))
+    golden = write(d, 'isel_fake_sampled.out', SAMPLED_BASE)
+    rc, out, kept = golden_check(d, golden, got)
+    if (rc == 0) != (want_rc == 0) or (rc == 0 and got != SAMPLED_BASE and not kept):
         bad.append('goldcmp, %s: exit %d (want %s), .got kept %s, output:\n%s'
                    % (name, rc, 'success' if want_rc == 0 else 'failure', kept, out))
 

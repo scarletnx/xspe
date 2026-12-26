@@ -1,6 +1,4 @@
-cbc -> x86-64: 168 of 169 instructions with a proved plan (168 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 1 refused; 12 proved given a case that is sampled, not proved: sign-bit spelling (8), a single's comparison by its bits (4)
-  8 warning: proved given sign-bit spelling: fadd64 fsub64 fsqrt64 feq64 fne64 flt64 fle64 fcvt32
-  4 warning: proved given a single's comparison by its bits: feq32 fne32 flt32 fle32
+cbc -> x86-64: 168 of 169 instructions with a proved plan (168 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 1 refused
   1 no case: a write it cannot take: (:EFFECT RAISE): halt
 x86 tiles: 2092 (cost model x86v4)
 add8 [504] (:GPR ISA.CBC::RD): (%1 ISA.X86::ADD.R/M64.R64 (:REG ISA.CBC::RA) (:REG ISA.CBC::RB)) (%2 ISA.X86::MOVZX.R32.R/M8 %1) verified 64/64
@@ -532,25 +530,25 @@ callr: proved
 tail: proved
 jr: proved
 fadd32: proved, a host float result may be a NaN
-fadd64: proved, a host float result may be a NaN, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
+fadd64: proved, a host float result may be a NaN
 fsub32: proved, a host float result may be a NaN
-fsub64: proved, a host float result may be a NaN, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
+fsub64: proved, a host float result may be a NaN
 fmul32: proved, a host float result may be a NaN
 fmul64: proved, a host float result may be a NaN
 fdiv32: proved, a host float result may be a NaN
 fdiv64: proved, a host float result may be a NaN
 fsqrt32: proved, a host float result may be a NaN
-fsqrt64: proved, a host float result may be a NaN, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
-feq32: proved, by the exact cases: a single's comparison by its bits (0 of 2400 sampled differ)
-feq64: proved, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
-fne32: proved, by the exact cases: a single's comparison by its bits (0 of 2400 sampled differ)
-fne64: proved, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
-flt32: proved, by the exact cases: a single's comparison by its bits (0 of 2400 sampled differ)
-flt64: proved, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
-fle32: proved, by the exact cases: a single's comparison by its bits (0 of 2400 sampled differ)
-fle64: proved, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
-fcvt32: proved, a host float result may be a NaN, by the exact cases: sign-bit spelling (0 of 4600 sampled differ)
-fcvt64: proved, a host float result may be a NaN
+fsqrt64: proved, a host float result may be a NaN
+feq32: proved
+feq64: proved
+fne32: proved
+fne64: proved
+flt32: proved
+flt64: proved
+fle32: proved
+fle64: proved
+fcvt32: proved
+fcvt64: proved
 itof32: proved
 itof64: proved
 utof32: proved

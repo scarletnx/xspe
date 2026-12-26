@@ -50,23 +50,23 @@ one product of plain doubles against itself (an operand may not be finite): :ref
 one sum against itself, d any value but a NaN, e finite (d may be an infinity): (:proved :lemma "host float results no nan")
   e any value but a NaN too (an infinity less itself is a NaN): :refuted
 one product against itself, no NaN, no zero operand (an infinity times a value): (:proved :lemma "host float results no nan")
-a fused multiply-add of widened singles = the sum of the product: (:proved :exact ("exact product of a fused multiply-add" "twosum step" "finite results by the operands' facts" "sign-bit spelling") :lemma "host float results no nan")
-a difference = the sum of the negated subtrahend: (:proved :exact ("sign-bit spelling") :lemma "host float results no nan")
+a fused multiply-add of widened singles = the sum of the product: (:proved :exact ("exact product of a fused multiply-add" "twosum step" "finite results by the operands' facts") :lemma "host float results no nan")
+a difference = the sum of the negated subtrahend: (:proved :lemma "host float results no nan")
   of the subtrahend itself (wrong): :refuted
-a sum toward zero made odd where inexact is no NaN (no NaN operand, no invalid sum): (:proved :exact ("inexact as two directed results" "sign-bit spelling"))
+a sum toward zero made odd where inexact is no NaN (no NaN operand, no invalid sum): (:proved :exact ("inexact as two directed results"))
   the sum to nearest even made odd (wrong: an overflow is an infinity, inexact): (:unknown "the counterexample is the model's: both sides")
-a double as a single and back against itself, no NaN: (:proved :lemma "host float results no nan")
+a double as a single and back against itself, no NaN: (:proved)
   toward zero for to nearest even (wrong): :refuted
-unordered = either operand unequal to itself: (:proved :exact ("sign-bit spelling"))
-  of singles: (:proved :exact ("a single's comparison by its bits"))
-  with a zero = the other unequal to itself: (:proved :exact ("a single's comparison by its bits"))
+unordered = either operand unequal to itself: (:proved)
+  of singles: (:proved)
+  with a zero = the other unequal to itself: (:proved)
   the first operand's test alone (wrong): :refuted
-a value equal to itself = it is no NaN: (:proved :exact ("sign-bit spelling"))
+a value equal to itself = it is no NaN: (:proved)
   always (wrong): :refuted
   equal to another value of the same bits but one (wrong): :refuted
-a single's <= = its < or its =: (:proved :exact ("a single's comparison by its bits"))
+a single's <= = its < or its =: (:proved)
   its < alone (wrong): :refuted
-a single's < = not >= and ordered: (:proved :exact ("a single's comparison by its bits"))
+a single's < = not >= and ordered: (:proved)
 an infinite result toward zero is every mode's: 108 of 324 infinite, 0 differ in another mode
   an infinite result to nearest even (wrong: an overflow): 130 of 324 infinite, 22 differ in another mode
 a quotient no NaN: in place T, by its name T; its magnitude ordered by keys: in place 1 alternative, by its name 1
@@ -76,23 +76,23 @@ no NaN, the sign cleared or flipped: T T T T T T T T T T T T T T
   ordered by keys under each: 1 1 1 1 alternative
 a quotient of a constant by its name's name: no NaN T, 1 alternative toward zero
 named parts of a pattern: low zero bits 29, width 61, an exponent's range (896 1151), the word's (NIL), facts (0 896 1151)
-1/x toward zero narrowed, its double named = written in place: (:proved :exact ("quotient to nearest even under a reader of single precision" "sign-bit spelling" "results no nan by the operands' facts") :lemma "host float results no nan")
-  the quotient to nearest even, no step toward zero: (:proved :exact ("quotient to nearest even under a reader of single precision" "sign-bit spelling" "results no nan by the operands' facts") :lemma "host float results no nan")
+1/x toward zero narrowed, its double named = written in place: (:proved :exact ("quotient to nearest even under a reader of single precision" "results no nan by the operands' facts") :lemma "host float results no nan")
+  the quotient to nearest even, no step toward zero: (:proved :exact ("quotient to nearest even under a reader of single precision" "results no nan by the operands' facts") :lemma "host float results no nan")
   its field from bit 28, of the quotient to nearest even (no such reader): (:unknown "the counterexample is the model's: both sides")
   the square root's quotient for it (wrong): :refuted
-an unsigned word converted and narrowed, the word named = written in place: (:proved :exact ("exact integer conversion" "sign-bit spelling" "finite results by the operands' facts" "a product by a power of two") :lemma "host float results no nan")
+an unsigned word converted and narrowed, the word named = written in place: (:proved)
   the signed conversion for it (wrong): :refuted
-1/x toward zero narrowed as written (fabs), its double named = written in place: (:proved :exact ("quotient to nearest even under a reader of single precision" "sign-bit spelling" "results no nan by the operands' facts") :lemma "host float results no nan")
+1/x toward zero narrowed as written (fabs), its double named = written in place: (:proved :exact ("quotient to nearest even under a reader of single precision" "results no nan by the operands' facts") :lemma "host float results no nan")
   the root's quotient for it (wrong): :refuted
 this build answers as lle
 as an hle build:
   a double times 2 against its sum with itself: unknown "the counterexample is the model's: both sides"
   a double against 1, its product by 2 assumed 2: proved
   a double against 1, its product by 3 assumed 3: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
-  a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+  a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
   a product toward zero against to nearest even, plain doubles (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
   a product against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
-  an unsigned word converted against the signed one (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+  an unsigned word converted against the signed one (wrong): refuted
   a product against itself with a bit flipped (wrong): refuted, values differ T, the guest's is the primitive's T
   one product against itself, any operands (a NaN, zero times an infinity): refuted, values differ T, 1 host form fed operands whose result is a NaN (the sides agree with the primitive's value there)
 as an lle build:
@@ -102,13 +102,13 @@ as an lle build:
   a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
   a product toward zero against to nearest even, plain doubles (wrong): unknown "the counterexample is the model's: both sides"
   a product against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
-  an unsigned word converted against the signed one (wrong): unknown "the counterexample is the model's: both sides"
+  an unsigned word converted against the signed one (wrong): refuted
   a product against itself with a bit flipped (wrong): refuted, values differ T, the guest's is the primitive's T
   one product against itself, any operands (a NaN, zero times an infinity): refuted, values differ T, 1 host form fed operands whose result is a NaN (the sides agree with the primitive's value there)
 the reason's end, hle: an hle build: 32 sampled inputs that hold the assumption run the same on both sides
 the reason's end, lle: an lle build: no sampled input is run
 a doubling against the sum beside an undefined value: refuted, not run: an undefined value
-  unpaired (1 1 1 1 1 1)
+  unpaired (0 0 0 1 1 1)
 a product against its operands swapped: proved
 the model's: unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0; an lle build: no sampled input is run"
 wrong: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6
@@ -141,7 +141,7 @@ the modes FPSCR[RN] gives, as codes: (0 2 3 4)
   a value read from no field: NIL
 a sum in that mode: (if (= (if (= (bit-field fpscr 0 2) 0) 0 (+ (bit-field fpscr 0 2) 1)) 0) (fadd :f64 :rne d e) (if (= (if (= (bit-field fpscr 0 2) 0) 0 (+ (bit-field fpscr 0 2) 1)) 2) (fadd :f64 :rtz d e) (if (= (if (= (bit-field fpscr 0 2) 0) 0 (+ (bit-field fpscr 0 2) 1)) 3) (fadd :f64 :rup d e) (fadd :f64 :rdn d e))))
   a conversion to single: (if (= (if (= (bit-field fpscr 0 2) 0) 0 (+ (bit-field fpscr 0 2) 1)) 0) (fcvt :f32 :f64 :rne d) (if (= (if (= (bit-field fpscr 0 2) 0) 0 (+ (bit-field fpscr 0 2) 1)) 2) (fcvt :f32 :f64 :rtz d) (if (= (if (= (bit-field fpscr 0 2) 0) 0 (+ (bit-field fpscr 0 2) 1)) 3) (fcvt :f32 :f64 :rup d) (fcvt :f32 :f64 :rdn d))))
-the sum in the mode FPSCR[RN] gives = the choice of the four: (:proved :exact ("a mode that is a value, as a choice of modes") :lemma "host float results no nan")
+the sum in the mode FPSCR[RN] gives = the choice of the four: (:proved :lemma "host float results no nan")
   upward and downward swapped (wrong): :refuted
 an inexact flag toward zero: (and (not (= (fadd :f64 :rup d e) (fadd :f64 :rdn d e))) (not (and (fzero-p :f64 (fadd :f64 :rup d e)) (fzero-p :f64 (fadd :f64 :rdn d e)))))
   the flag = the two directed sums differ, not both zeros: (:proved :exact ("inexact as two directed results") :lemma "host float results no nan")

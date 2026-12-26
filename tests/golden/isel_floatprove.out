@@ -1,0 +1,5 @@
+sat-op: proved
+sampled-op: proved [sampled], by the exact cases: exact product
+floatprove summary: 2 coverings, 2 proved (1 SAT, 1 sampled), 0 refuted, 0 unknown, 0 unsupported
+isel_floatprove: 253 passed, 0 failed
+[exit 0]

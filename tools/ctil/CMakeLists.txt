@@ -440,6 +440,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/isel/fnan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/ffnan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/fpflags.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/floatprove.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/lanes.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/permute.lisp

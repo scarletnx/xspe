@@ -1,39 +1,39 @@
-fadd: proved given sign-bit spelling
-fsub: proved given sign-bit spelling
+fadd: proved
+fsub: proved
 fmul: proved
 fdiv: proved
-fsqrt: proved given sign-bit spelling
-fmadd: proved given sign-bit spelling
-fmsub: proved given sign-bit spelling
-fnmadd: proved given sign-bit spelling
-fnmsub: proved given sign-bit spelling
+fsqrt: proved
+fmadd: proved
+fmsub: proved
+fnmadd: proved
+fnmsub: proved
 frsp: proved
-fadds: proved given sign-bit spelling; inexact as two directed results; a directed result from the result to nearest and its residual's sign
-fsubs: proved given sign-bit spelling; inexact as two directed results; a directed result from the result to nearest and its residual's sign
-fmuls: proved given inexact as two directed results; sign-bit spelling; a directed result from the result to nearest and its residual's sign
-fdivs: proved given inexact as two directed results; sign-bit spelling; a directed result from the result to nearest and its residual's sign
+fadds: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
+fsubs: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
+fmuls: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
+fdivs: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign
 fsqrts: none, no covering: the host's tiles cover none of its cases
-fmadds: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
-fmsubs: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
-fnmadds: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
-fnmsubs: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fmadds: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fmsubs: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fnmadds: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fnmsubs: proved given inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
 the PPU's scalar floats: 18 of 19 with a proved A64 plan
 vaddfp: proved
 vsubfp: proved
 vmaddfp: proved
 vnmsubfp: proved
-vmaxfp: proved given a single's comparison by its bits
-vminfp: proved given a single's comparison by its bits
+vmaxfp: proved
+vminfp: proved
 vrefp: proved
 vcfsx: proved
 vcfux: proved
 the PPU's VMX floats: 9 of 9 with a proved A64 plan
-dfa: proved given sign-bit spelling
-dfs: proved given sign-bit spelling
+dfa: proved
+dfs: proved
 dfm: proved
-dfma: proved given sign-bit spelling
-dfms: proved given sign-bit spelling
-dfnms: proved given sign-bit spelling
-dfnma: proved given sign-bit spelling
+dfma: proved
+dfms: proved
+dfnms: proved
+dfnma: proved
 the SPU's doubles: 7 of 7 with a proved A64 plan
 [exit 0]

@@ -326,32 +326,32 @@ clgtb: proved
 clgti: proved
 clgthi: proved
 clgtbi: proved
-fa: proved, host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), sign-bit spelling (0 of 4600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
-fs: proved, host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), sign-bit spelling (0 of 4600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
-fm: proved, host float results no NaN, by the exact cases: exact product (0 of 600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
-fma: proved, host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), sign-bit spelling (0 of 4600 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fms: proved, host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), sign-bit spelling (0 of 4600 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-fnms: proved, host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), sign-bit spelling (0 of 4600 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
-frest: proved, host float results no NaN, by the exact cases: quotient to nearest even under a reader of single precision (0 of 3600 sampled differ), sign-bit spelling (0 of 4600 sampled differ), results no NaN by the operands' facts (0 of 400 sampled differ)
-frsqest: proved, host float results no NaN, by the exact cases: RTZ quotient by the FMA residual (0 of 1200 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), results no NaN by the operands' facts (0 of 400 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
+fa: proved [sampled], host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+fs: proved [sampled], host float results no NaN, by the exact cases: TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+fm: proved [sampled], host float results no NaN, by the exact cases: exact product (0 of 600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+fma: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fms: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fnms: proved [sampled], host float results no NaN, by the exact cases: exact product of a fused multiply-add (0 of 600 sampled differ), TwoSum step (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+frest: proved [sampled], host float results no NaN, by the exact cases: quotient to nearest even under a reader of single precision (0 of 3600 sampled differ), results no NaN by the operands' facts (0 of 400 sampled differ)
+frsqest: proved [sampled], host float results no NaN, by the exact cases: RTZ quotient by the FMA residual (0 of 1200 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), results no NaN by the operands' facts (0 of 400 sampled differ)
 fi: proved
 fceq: proved
 fcgt: proved
 fcmeq: proved
 fcmgt: proved
-cflts: proved, a host float result may be a NaN, by the exact cases: a product by a power of two (0 of 800 sampled differ)
-cfltu: proved, a host float result may be a NaN, by the exact cases: a product by a power of two (0 of 800 sampled differ)
-csflt: proved, host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), sign-bit spelling (0 of 4600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), a product by a power of two (0 of 800 sampled differ)
-cuflt: proved, host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), sign-bit spelling (0 of 4600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), a product by a power of two (0 of 800 sampled differ)
-dfa: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
-dfs: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), sign-bit spelling (0 of 4600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ)
-dfm: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ)
-dfma: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
-dfms: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
-dfnms: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
-dfnma: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
-fesd: proved, a host float result may be a NaN
-frds: proved, a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ), invalid by the operands' classes (0 of 10800 sampled differ), sign-bit spelling (0 of 4600 sampled differ)
+cflts: proved
+cfltu: proved
+csflt: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+cuflt: proved [sampled], host float results no NaN, by the exact cases: exact integer conversion (0 of 400 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+dfa: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+dfs: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+dfm: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+dfma: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+dfms: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+dfnms: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+dfnma: proved [sampled], a host float result may be a NaN, by the exact cases: overflow to nearest as an infinite result of finite operands (0 of 3600 sampled differ), underflow before rounding as an inexact directed result under the least normal (0 of 14800 sampled differ), inexact as two directed results (0 of 3600 sampled differ)
+fesd: proved
+frds: proved
 fscrrd: proved
 fscrwr: proved
 lqd: proved
@@ -398,7 +398,7 @@ mtspr: proved
 rdch: proved
 wrch: proved
 rchcnt: proved
-spu -> x86-64: 194 coverings, 194 proved, 0 refuted, 0 unknown, 0 unsupported
+spu -> x86-64: 194 coverings, 194 proved (177 SAT, 17 sampled), 0 refuted, 0 unknown, 0 unsupported
 spu -> x86-64: 0 proved only under the variant's register numbers
 spu -> x86-64 with no build model (the FPSCR's flags kept, as in an lle build): 194 of 194 instructions covered
 a's plan as sf: refuted

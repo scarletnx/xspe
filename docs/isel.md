@@ -1238,9 +1238,10 @@ their exact bodies (`x86-exact-cvt-body`: a NaN quieted, its payload cut to
 the 23 bits a single holds, which is the PowerPC's single NaN) and the NaN
 rule above with a NaN test of each operand's bits (a signaling NaN whose
 payload lies under a single's bits is cut to x86's indefinite NaN). frsp is
-the two conversions alone (`x86-round-single-alternatives`). The prover reads
-a conversion between the formats as a function of its operand's bits
-(`blast-fcvt`) and takes one fact of the directed roundings
+the two conversions alone (`x86-round-single-alternatives`). The prover
+bit-blasts IEEE 754 conversions between `:f16`, `:bf16`, `:f32`, and `:f64`
+directly (`blast-fcvt` -> `fp-bv-fcvt` in `src/core/floatprove.lisp`) and takes
+one fact of the directed roundings for uninterpreted `:f32`/`:f64` arithmetic
 (`float-directed-facts`): a result toward zero is an infinity only where the
 exact result is one, and then every mode gives it. Without it a model makes
 the sum toward zero an infinity and inexact, its odd bit a NaN, and the

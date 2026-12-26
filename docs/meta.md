@@ -359,43 +359,37 @@ So the normalisers and the memory model (big-endian guest bytes against
 is `symexec`, the Tseitin encoding and the solver. A DRUP certificate
 checker, as in ucas's `sat.c`, would remove the last two (open problem 2).
 
-**Floats: derivation.** IEEE operations are not bit-blasted at build time
-(ucas's `fpsat.c` shows how, and it is a later step). A float rule is
-proved by one of:
-* **identity of operations:** guest and host compute the same IEEE
-  operation in the same format and rounding mode, with the same operand
-  order where it matters, and the same handling of NaN, denormals and
-  exceptions. The proof is that both sides reduce to the same core float
-  primitive (`f32+` ...) applied to equal operands, which the integer
-  prover shows for the operands;
-* **exact cases:**
-  * results that are exact in the target format (a conversion to a wider
-    format, a multiplication by a power of two without overflow or
-    underflow, negation and absolute value as sign-bit operations);
-  * Sterbenz's lemma (x − y exact when y/2 ≤ x ≤ 2y);
-  * identities with no condition (`src/isel/fexact.lisp`): an operation
-    whose rounding mode is a value (PowerPC's FPSCR[RN]) is the choice
-    among it in each mode the value can give; an operation's inexact flag
-    is set exactly when its results toward +infinity and toward -infinity
-    differ and are not both zeros, which a host form with a static
-    rounding and no flags can compute; NaN tests and a quieted NaN are
-    bit operations.
-
-  These are proved with an IEEE error model argument written down with
-  the rule;
+**Floats: derivation.** `src/core/floatprove.lisp` bit-blasts IEEE 754
+bit/sign/class/flush/canonicalization operations, comparisons, `fmin`/`fmax`/
+`fminnum`/`fmaxnum`, conversions (`fcvt`, `fcvt-to-int`, `int-to-f`,
+`fround-int`, and their `fflags`), exact power-of-two scaling, and full
+`:f16`/`:bf16` arithmetic directly to the SAT solver. General `:f32`/`:f64`
+arithmetic (`fadd`, `fsub`, `fmul`, `fdiv`, `fsqrt`, `ffma`) stays
+uninterpreted at build time (a binary64 multiplier is past the SAT budget) and
+is proved by one of:
+* **identity of operations and IEEE 754 axioms:** guest and host compute the
+  same IEEE operation in the same format and rounding mode (with Ackermann
+  congruence, `fp-bv-arith-facts`, `fp-bv-pair-axioms`, and
+  `float-directed-facts`), with the same operand order where it matters, and
+  the same handling of NaN, denormals and exceptions;
+* **exact cases (`src/isel/fexact.lisp`):** algebraic identities checked on
+  samples (`TwoSum`, exact products, RTZ quotient residuals, magic-number
+  conversions) when an uninterpreted `:f32`/`:f64` operation cannot be closed
+  by SAT alone; `prove-report` marks these separately as `proved [sampled]`
+  and counts SAT vs sampled proofs apart;
 * otherwise the rule is **not proved**. It may still be used with random
   and edge-value sampling as a labelled secondary check
   (`verify-*`, which stays for that), and the report counts it apart.
 
 A host float primitive's result is unconstrained where its operands give
-a NaN (`src/isel/prove.lisp` takes it as any value there). A pair proved
-under finite-operand assumptions (`sm89-finite-f32-assumes` for SM89's
-FADD, FMUL and FFMA) is therefore proved for finite inputs: its NaN
-results are not compared. Bit-exact NaNs wait for the float derivation
-by bit-blasting (the `fpsat` step above). A covering whose proof is
-refuted is no plan (`prove-gate-tilings`, `src/isel/pair.lisp`); a
-refutation that holds only once such an unconstrained result takes
-another value than the primitive's is counted as unknown, not refuted.
+a NaN (`src/isel/prove.lisp` takes it as any value there, or any IEEE NaN when
+`*prove-host-ieee-nan*` is set). A pair proved under finite-operand
+assumptions (`sm89-finite-f32-assumes` for SM89's FADD, FMUL and FFMA) is
+therefore proved for finite inputs: its NaN results are not compared. A
+covering whose proof is refuted is no plan (`prove-gate-tilings`,
+`src/isel/pair.lisp`); a refutation that holds only once such an unconstrained
+result takes another value than the primitive's is counted as unknown, not
+refuted.
 
 Today no CPU pair covers float instructions; the RSX → SPIR-V programs
 ([shade.md](shade.md)) are float code checked on samples and on the GPU,

@@ -1,0 +1,523 @@
+;;;; floatprove.lisp - regression tests for formal IEEE 754 SAT bit-blasting (src/core/floatprove.lisp).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(let ((*print-pretty* nil)
+      (*prove-build-mode* :lle)
+      (passed 0)
+      (failed 0))
+  (labels
+      ((check-proved (label a b &key fields assume)
+         (let ((r (prove-same a b :fields fields :assume assume)))
+           (if (and (eq (car r) :proved)
+                    (eq (prove-proof-kind r) :proved)
+                    (null (getf (cdr r) :exact)))
+               (incf passed)
+               (progn (incf failed)
+                      (format t "FAIL (expected formal :proved): ~A -> ~S~%" label r)))))
+       (check-refuted (label a b &key fields assume)
+         (let ((r (prove-same a b :fields fields :assume assume)))
+           (if (and (eq (car r) :refuted) (consp (second r)))
+               (let* ((cex (second r))
+                      (names (mapcar #'car fields))
+                      (vals (mapcar (lambda (nm) (or (cdr (assoc nm cex)) 0)) names))
+                      (fa (eval `(function (lambda ,names (declare (ignorable ,@names)) ,a))))
+                      (fb (eval `(function (lambda ,names (declare (ignorable ,@names)) ,b))))
+                      (va (apply fa vals))
+                      (vb (apply fb vals))
+                      (ok-assume (if assume
+                                     (apply (eval `(function (lambda ,names (declare (ignorable ,@names)) ,assume))) vals)
+                                     t)))
+                 (if (and ok-assume (not (eql va vb)))
+                     (incf passed)
+                     (progn (incf failed)
+                            (format t "FAIL (spurious counterexample): ~A cex=~S assume=~S va=~S vb=~S~%"
+                                    label cex ok-assume va vb))))
+               (progn (incf failed)
+                      (format t "FAIL (expected :refuted with cex): ~A -> ~S~%" label r)))))
+       (check-host-refuted (label a b &key fields assume)
+         (let ((r (prove-same a b :fields fields :assume assume)))
+           (if (and (eq (car r) :refuted) (consp (second r)))
+               (incf passed)
+               (progn (incf failed)
+                      (format t "FAIL (expected host :refuted): ~A -> ~S~%" label r)))))
+       (check-not-proved (label a b &key fields assume)
+         (let ((r (prove-same a b :fields fields :assume assume)))
+           (if (not (eq (car r) :proved))
+               (incf passed)
+               (progn (incf failed)
+                      (format t "FAIL (must NOT be :proved): ~A -> ~S~%" label r))))))
+
+    ;; 1. Bit/sign/canonicalization/flush & classification across all 4 formats
+    (let ((*prove-host-ieee-nan* t))
+      (dolist (spec '((:f16 16 #x8000 #x7C00 #x7E00 #x7C01)
+                      (:bf16 16 #x8000 #x7F80 #x7FC0 #x7F81)
+                      (:f32 32 #x80000000 #x7F800000 #x7FC00000 #x7F800001)
+                      (:f64 64 #x8000000000000000 #x7FF0000000000000 #x7FF8000000000000 #x7FF0000000000001)))
+        (destructuring-bind (fmt w sign-mask inf-bits dnan snan-ex) spec
+          (declare (ignore inf-bits))
+          (let ((fs1 (list (cons 'a w)))
+                (fs2 (list (cons 'a w) (cons 'b w)))
+                (no-nan `(and (not (fnan-p ,fmt a)) (not (fnan-p ,fmt b))))
+                (no-num-nan `(and (not (fsnan-p ,fmt a)) (not (fsnan-p ,fmt b))
+                                  (not (and (fnan-p ,fmt a) (fnan-p ,fmt b)))))
+                (tag (symbol-name fmt)))
+            (check-proved (format nil "~A fneg involution" tag)
+                          `(fneg ,fmt (fneg ,fmt a)) 'a :fields fs1)
+            (check-proved (format nil "~A fabs invariant under fneg" tag)
+                          `(fabs ,fmt (fneg ,fmt a)) `(fabs ,fmt a) :fields fs1)
+            (check-proved (format nil "~A fcopysign bit def" tag)
+                          `(fcopysign ,fmt a b) `(logior (fabs ,fmt a) (ash (fsign ,fmt b) ,(1- w))) :fields fs2)
+            (check-proved (format nil "~A fcopysign self" tag)
+                          `(fcopysign ,fmt a a) 'a :fields fs1)
+            (check-proved (format nil "~A fquiet idempotent" tag)
+                          `(fquiet ,fmt (fquiet ,fmt a)) `(fquiet ,fmt a) :fields fs1)
+            (check-proved (format nil "~A fdefault-nan is qNaN" tag)
+                          `(b2i (and (fnan-p ,fmt (fdefault-nan ,fmt)) (not (fsnan-p ,fmt (fdefault-nan ,fmt)))))
+                          1 :fields fs1)
+            (check-proved (format nil "~A fcanon identity" tag)
+                          `(fcanon ,fmt a) `(wrap ,w a) :fields fs1)
+            (check-proved (format nil "~A fdaz == fftz and idempotent" tag)
+                          `(fftz ,fmt (fdaz ,fmt a)) `(fdaz ,fmt a) :fields fs1)
+            (check-proved (format nil "~A finfinity class" tag)
+                          `(b2i (and (finf-p ,fmt (finfinity ,fmt (fsign ,fmt a)))
+                                     (= (fsign ,fmt (finfinity ,fmt (fsign ,fmt a))) (fsign ,fmt a))))
+                          1 :fields fs1)
+            ;; Classification partition & implications
+            (check-proved (format nil "~A fsnan implies fnan" tag)
+                          `(b2i (or (not (fsnan-p ,fmt a)) (fnan-p ,fmt a))) 1 :fields fs1)
+            (check-proved (format nil "~A classes mutually exclusive" tag)
+                          `(+ (b2i (fzero-p ,fmt a)) (b2i (fsubnormal-p ,fmt a))
+                              (b2i (finf-p ,fmt a)) (b2i (fnan-p ,fmt a)))
+                          `(if (or (fzero-p ,fmt a) (fsubnormal-p ,fmt a) (finf-p ,fmt a) (fnan-p ,fmt a)) 1 0)
+                          :fields fs1)
+            ;; Comparisons & signaling flags
+            (check-proved (format nil "~A feq symmetric" tag)
+                          `(feq ,fmt a b) `(feq ,fmt b a) :fields fs2)
+            (check-proved (format nil "~A fle == flt | feq" tag)
+                          `(fle ,fmt a b) `(logior (flt ,fmt a b) (feq ,fmt a b)) :fields fs2)
+            (check-proved (format nil "~A flt == !fle(b,a) & !unord" tag)
+                          `(flt ,fmt a b) `(b2i (and (= (fle ,fmt b a) 0) (= (funord ,fmt a b) 0))) :fields fs2)
+            (check-proved (format nil "~A fcmp-signals == funord" tag)
+                          `(fcmp-signals ,fmt :lt a b) `(funord ,fmt a b) :fields fs2)
+            (check-proved (format nil "~A -0 == +0 and not <" tag)
+                          `(logior (feq ,fmt ,sign-mask 0) (ash (flt ,fmt ,sign-mask 0) 1) (ash (fle ,fmt ,sign-mask 0) 2))
+                          5 :fields fs1)
+            (check-proved (format nil "~A fflags feq == snan" tag)
+                          `(fflags feq ,fmt a b) `(b2i (or (fsnan-p ,fmt a) (fsnan-p ,fmt b))) :fields fs2)
+            ;; Min/Max & MinNum/MaxNum (non-NaN symmetry + guest canonical dnan)
+            (check-proved (format nil "~A fmin symmetric" tag)
+                          `(fmin ,fmt a b) `(fmin ,fmt b a) :fields fs2 :assume no-nan)
+            (check-proved (format nil "~A fmax symmetric" tag)
+                          `(fmax ,fmt a b) `(fmax ,fmt b a) :fields fs2 :assume no-nan)
+            (check-proved (format nil "~A fminnum symmetric" tag)
+                          `(fminnum ,fmt a b) `(fminnum ,fmt b a) :fields fs2 :assume no-num-nan)
+            (check-proved (format nil "~A fmaxnum symmetric" tag)
+                          `(fmaxnum ,fmt a b) `(fmaxnum ,fmt b a) :fields fs2 :assume no-num-nan)
+            (check-proved (format nil "~A fmin/fmax -0 < +0" tag)
+                          `(b2i (and (= (fmin ,fmt ,sign-mask 0) ,sign-mask) (= (fmax ,fmt ,sign-mask 0) 0)
+                                     (= (fminnum ,fmt 0 ,sign-mask) ,sign-mask) (= (fmaxnum ,fmt 0 ,sign-mask) 0)))
+                          1 :fields fs1)
+            (check-proved (format nil "~A fminnum qNaN returns non-NaN" tag)
+                          `(fminnum ,fmt ,dnan a) 'a :fields fs1 :assume `(not (fnan-p ,fmt a)))
+            (check-proved (format nil "~A fminnum sNaN returns dnan" tag)
+                          `(fminnum ,fmt ,snan-ex a) dnan :fields fs1)
+            (check-proved (format nil "~A fneg/fmin/fmax duality" tag)
+                          `(fneg ,fmt (fmin ,fmt a b)) `(fmax ,fmt (fneg ,fmt a) (fneg ,fmt b))
+                          :fields fs2 :assume no-nan)
+            ;; Subtle counterexamples caught by SAT (exact bit patterns verified against core/float)
+            (check-refuted (format nil "~A fzero-p /= (= a 0) [-0.0]" tag)
+                           `(b2i (fzero-p ,fmt a)) '(b2i (= a 0)) :fields fs1)
+            (check-refuted (format nil "~A fdaz /= identity [subnormal]" tag)
+                           `(fdaz ,fmt a) 'a :fields fs1)
+            (check-refuted (format nil "~A feq /= bit-eq [-0/+0 or NaN]" tag)
+                           `(feq ,fmt a b) '(b2i (= a b)) :fields fs2)
+            (check-refuted (format nil "~A fnan /= fsnan [qNaN]" tag)
+                           `(b2i (fnan-p ,fmt a)) `(b2i (fsnan-p ,fmt a)) :fields fs1)
+            (check-refuted (format nil "~A fmin /= fminnum [qNaN]" tag)
+                           `(fmin ,fmt a b) `(fminnum ,fmt a b) :fields fs2 :assume no-num-nan)
+            (check-refuted (format nil "~A fmin /= flt-select [-0/+0 or NaN]" tag)
+                           `(fmin ,fmt a b) `(if (= (flt ,fmt a b) 1) a b) :fields fs2)
+            (check-refuted (format nil "~A fquiet /= fdefault-nan [payload]" tag)
+                           `(fquiet ,fmt a) `(fdefault-nan ,fmt) :fields fs1 :assume `(fnan-p ,fmt a))))))
+
+    ;; 2. Exact integer-in-float range proofs & overflow boundaries
+    (check-proved "f32 exact signed <= 2^24 roundtrip"
+                  '(fcvt-to-int :f32 :rtz (int-to-f :f32 :rne (sext 25 n)) -16777216 16777216)
+                  '(sext 25 n) :fields '((n . 25)) :assume '(and (>= (sext 25 n) -16777216) (<= (sext 25 n) 16777216)))
+    (check-proved "f32 exact <= 2^24 rounding-mode invariant"
+                  '(int-to-f :f32 :rne (wrap 24 n)) '(int-to-f :f32 :rtz (wrap 24 n)) :fields '((n . 24)))
+    (check-refuted "f32 25-bit unsigned loses precision at 2^24+1"
+                   '(fcvt-to-int :f32 :rtz (int-to-f :f32 :rne n) 0 33554431) 'n :fields '((n . 25)))
+    (check-proved "f16 exact <= 2^11 roundtrip"
+                  '(fcvt-to-int :f16 :rtz (int-to-f :f16 :rne n) 0 2048) 'n
+                  :fields '((n . 12)) :assume '(<= n 2048))
+    (check-refuted "f16 loses precision at 2049"
+                   '(fcvt-to-int :f16 :rtz (int-to-f :f16 :rne n) 0 4095) 'n :fields '((n . 12)))
+    (check-proved "f16 int-to-f overflow boundary (65504 vs 65520)"
+                  '(logior (int-to-f :f16 :rne 65504) (ash (int-to-f :f16 :rne 65520) 16)
+                           (ash (int-to-f :f16 :rtz 65520) 32))
+                  (logior #x7BFF (ash #x7C00 16) (ash #x7BFF 32)) :fields '((n . 8)))
+    (check-proved "bf16 exact <= 2^8 roundtrip"
+                  '(fcvt-to-int :bf16 :rtz (int-to-f :bf16 :rne n) 0 256) 'n
+                  :fields '((n . 9)) :assume '(<= n 256))
+    (check-refuted "bf16 loses precision at 257"
+                   '(fcvt-to-int :bf16 :rtz (int-to-f :bf16 :rne n) 0 511) 'n :fields '((n . 9)))
+    ;; Symbolic rounding mode in fround-int (zero case-split sampling)
+    (check-proved "f32 fround-int symbolic rounding mode"
+                  '(fround-int :f32 rm x)
+                  '(if (= rm 0) (fround-int :f32 :rne x)
+                       (if (= rm 1) (fround-int :f32 :rna x)
+                           (if (= rm 2) (fround-int :f32 :rtz x)
+                               (if (= rm 3) (fround-int :f32 :rup x)
+                                   (fround-int :f32 :rdn x)))))
+                  :fields '((x . 32) (rm . 3)) :assume '(and (<= rm 4) (not (fnan-p :f32 x))))
+
+    ;; 3. Exact bit-blasted fcvt (and fflags fcvt) across formats
+    (check-proved "f32 -> f64 -> f32 roundtrip"
+                  '(fcvt :f32 :f64 :rne (fcvt :f64 :f32 :rne x)) 'x
+                  :fields '((x . 32)) :assume '(not (fnan-p :f32 x)))
+    (check-proved "f16 -> f32 -> f16 roundtrip"
+                  '(fcvt :f16 :f32 :rne (fcvt :f32 :f16 :rne x)) 'x
+                  :fields '((x . 16)) :assume '(not (fnan-p :f16 x)))
+    (check-proved "bf16 -> f32 -> bf16 roundtrip"
+                  '(fcvt :bf16 :f32 :rne (fcvt :f32 :bf16 :rne x)) 'x
+                  :fields '((x . 16)) :assume '(not (fnan-p :bf16 x)))
+    (check-proved "bf16 -> f32 exact bit shift"
+                  '(fcvt :f32 :bf16 :rne x) '(ash x 16)
+                  :fields '((x . 16)) :assume '(not (fnan-p :bf16 x)))
+    (check-proved "f16 -> f32 widening rounding-mode invariant"
+                  '(fcvt :f32 :f16 :rne x) '(fcvt :f32 :f16 :rdn x)
+                  :fields '((x . 16)) :assume '(not (fnan-p :f16 x)))
+    (check-refuted "f32 -> f16 narrowing :rne /= :rtz"
+                   '(fcvt :f16 :f32 :rne x) '(fcvt :f16 :f32 :rtz x)
+                   :fields '((x . 32)) :assume '(not (fnan-p :f32 x)))
+    (check-proved "fcvt :f32 :f64 :rne inexact flag == (:rup /= :rdn and not both zero)"
+                  '(b2i (/= (logand (fflags fcvt :f32 :f64 :rne d) 16) 0))
+                  '(b2i (and (/= (fcvt :f32 :f64 :rup d) (fcvt :f32 :f64 :rdn d))
+                             (not (and (fzero-p :f32 (fcvt :f32 :f64 :rup d))
+                                       (fzero-p :f32 (fcvt :f32 :f64 :rdn d))))))
+                  :fields '((d . 64)) :assume '(not (fnan-p :f64 d)))
+
+    ;; 4. Full bit-blasted IEEE 754 arithmetic for :bf16 and :f16
+    (dolist (spec '((:bf16 #x3F80 #x4000 #x8000) (:f16 #x3C00 #x4000 #x8000)))
+      (destructuring-bind (fmt one two mzero) spec
+        (let ((fs1 '((a . 16))) (fs2 '((a . 16) (b . 16)))
+              (tag (symbol-name fmt))
+              (no-inf-cancel `(and (not (fnan-p ,fmt a)) (not (fnan-p ,fmt b))
+                                   (not (and (finf-p ,fmt a) (finf-p ,fmt b)))))
+              (no-zero-inf `(and (not (fnan-p ,fmt a)) (not (fnan-p ,fmt b))
+                                 (not (and (finf-p ,fmt a) (fzero-p ,fmt b)))
+                                 (not (and (fzero-p ,fmt a) (finf-p ,fmt b))))))
+          (check-proved (format nil "~A fadd commutative" tag)
+                        `(fadd ,fmt :rne a b) `(fadd ,fmt :rne b a)
+                        :fields fs2 :assume no-inf-cancel)
+          (check-proved (format nil "~A fmul commutative" tag)
+                        `(fmul ,fmt :rne a b) `(fmul ,fmt :rne b a)
+                        :fields fs2 :assume no-zero-inf)
+          (check-proved (format nil "~A fsub == fadd(a, fneg(b))" tag)
+                        `(fsub ,fmt :rne a b) `(fadd ,fmt :rne a (fneg ,fmt b))
+                        :fields fs2 :assume no-inf-cancel)
+          (check-proved (format nil "~A x * 1.0 == x" tag)
+                        `(fmul ,fmt :rne a ,one) 'a :fields fs1 :assume `(not (fnan-p ,fmt a)))
+          (check-proved (format nil "~A x / 1.0 == x" tag)
+                        `(fdiv ,fmt :rne a ,one) 'a :fields fs1 :assume `(not (fnan-p ,fmt a)))
+          (check-proved (format nil "~A x * 2.0 == x + x (all non-NaN incl subnormals/overflow)" tag)
+                        `(fmul ,fmt :rne a ,two) `(fadd ,fmt :rne a a)
+                        :fields fs1 :assume `(not (fnan-p ,fmt a)))
+          (check-proved (format nil "~A x + (-0.0) == x in :rne" tag)
+                        `(fadd ,fmt :rne a ,mzero) 'a :fields fs1 :assume `(not (fnan-p ,fmt a)))
+          (check-refuted (format nil "~A x + (+0.0) /= x [-0.0]" tag)
+                         `(fadd ,fmt :rne a 0) 'a :fields fs1 :assume `(not (fnan-p ,fmt a)))
+          (check-proved (format nil "~A ffma(a, 1.0, b) == fadd(a, b)" tag)
+                        `(ffma ,fmt :rne a ,one b) `(fadd ,fmt :rne a b)
+                        :fields fs2 :assume no-inf-cancel)
+          (check-proved (format nil "~A ffma(a, b, -0.0) == fmul(a, b) in :rne" tag)
+                        `(ffma ,fmt :rne a b ,mzero) `(fmul ,fmt :rne a b)
+                        :fields fs2 :assume no-zero-inf)
+          ;; Host NaN payload mismatch on invalid op (+inf + -inf) is caught as :refuted
+          (let ((r (prove-same `(fadd ,fmt :rne a b) `(fadd ,fmt :rne b a)
+                               :fields fs2 :assume `(and (not (fnan-p ,fmt a)) (not (fnan-p ,fmt b))))))
+            (if (eq (car r) :refuted) (incf passed)
+                (progn (incf failed) (format t "FAIL (expected host NaN :refuted): ~A fadd +inf/-inf -> ~S~%" tag r))))
+          (check-proved (format nil "~A fsqrt(a) == fsqrt(a) non-neg" tag)
+                        `(fsqrt ,fmt :rne a) `(fsqrt ,fmt :rne a)
+                        :fields fs1 :assume `(and (not (fnan-p ,fmt a)) (= (fsign ,fmt a) 0)))
+          (check-refuted (format nil "~A fadd :rne /= :rna [tie-to-even]" tag)
+                         `(fadd ,fmt :rne a b) `(fadd ,fmt :rna a b)
+                         :fields fs2 :assume no-inf-cancel))))
+    ;; Regression: ffma invalid flag is 0 when any operand is qNaN (even -inf * qNaN + -inf)
+    (check-proved "f64 ffma(-inf, qNaN, -inf) invalid flag is 0"
+                  '(b2i (/= (logand (fflags ffma :f64 :rne #xFFF0000000000000 b #xFFF0000000000000) 1) 0))
+                  '(b2i (fsnan-p :f64 b))
+                  :fields '((b . 64)) :assume '(fnan-p :f64 b))
+    ;; bf16 sqrt(x * x) == |x| in non-overflow/non-underflow normal range, refuted globally
+    (check-proved "bf16 sqrt(x*x) == |x| in [2^-32, 2^32]"
+                  '(fsqrt :bf16 :rne (fmul :bf16 :rne a a)) '(fabs :bf16 a)
+                  :fields '((a . 16)) :assume '(and (>= (bit-field a 7 8) 95) (<= (bit-field a 7 8) 159)))
+    (check-refuted "bf16 sqrt(x*x) /= |x| globally [overflow/underflow]"
+                   '(fsqrt :bf16 :rne (fmul :bf16 :rne a a)) '(fabs :bf16 a)
+                   :fields '((a . 16)) :assume '(not (fnan-p :bf16 a)))
+
+    ;; 5. Exact :f32/:f64 scaling, sign-symmetry, and zero-identity SAT proofs (zero sampling)
+    (check-proved "f32 x * 2.0 == x / 0.5 (exact scaleB)"
+                  '(fmul :f32 :rne a #x40000000) '(fdiv :f32 :rne a #x3F000000)
+                  :fields '((a . 32)) :assume '(not (fnan-p :f32 a)))
+    (check-proved "f64 x * 1.0 == x (exact scaleB)"
+                  '(fmul :f64 :rne d #x3FF0000000000000) 'd
+                  :fields '((d . 64)) :assume '(not (fnan-p :f64 d)))
+    (check-proved "f32 (-a) * b == -(a * b) in :rne"
+                  '(fmul :f32 :rne (fneg :f32 a) b) '(fneg :f32 (fmul :f32 :rne a b))
+                  :fields '((a . 32) (b . 32))
+                  :assume '(and (/= (bit-field a 23 8) 255) (/= (bit-field b 23 8) 255)))
+    (check-proved "f64 ffma(-a, -b, c) == ffma(a, b, c)"
+                  '(ffma :f64 :rne (fneg :f64 a) (fneg :f64 b) c) '(ffma :f64 :rne a b c)
+                  :fields '((a . 64) (b . 64) (c . 64))
+                  :assume '(and (/= (bit-field a 52 11) 2047) (/= (bit-field b 52 11) 2047) (/= (bit-field c 52 11) 2047)))
+    (check-proved "f64 sign(fdiv(1.0, fsqrt(|x|))) == 0"
+                  '(fsign :f64 (fdiv :f64 :rne #x3FF0000000000000 (fsqrt :f64 :rne (fabs :f64 d)))) 0
+                  :fields '((d . 64)) :assume '(not (fnan-p :f64 d)))
+    (check-proved "f64 sign(a * b) == sign(a) xor sign(b)"
+                  '(fsign :f64 (fmul :f64 :rne a b)) '(logxor (fsign :f64 a) (fsign :f64 b))
+                  :fields '((a . 64) (b . 64))
+                  :assume '(and (/= (bit-field a 52 11) 2047) (/= (bit-field b 52 11) 2047)))
+    (check-proved "f64 ffma(0.0, finite, 1.0) == 1.0"
+                  '(ffma :f64 :rne 0 d #x3FF0000000000000) #x3FF0000000000000
+                  :fields '((d . 64)) :assume '(/= (bit-field d 52 11) 2047))
+
+    ;; 5b. Soundness regressions: out-of-range symbolic RM, dynamic/integer RM across all
+    ;;     arith ops, fflags fcvt :before/:after, fp-bv-scale subnormal rounding, host
+    ;;     fmin/fmax/fminnum/fmaxnum self-identity, :f16/:bf16 directed zero/overflow,
+    ;;     expr-trivial-same-p on frem/fdaz/fquiet, host NaN caching, and run-fcvt host NaN.
+    (let ((no-zero-inf32 '(and (not (fnan-p :f32 a)) (not (fnan-p :f32 b))
+                               (not (and (finf-p :f32 a) (fzero-p :f32 b)))
+                               (not (and (fzero-p :f32 a) (finf-p :f32 b)))))
+          (no-div-inv32 '(and (not (fnan-p :f32 a)) (not (fnan-p :f32 b))
+                              (not (and (fzero-p :f32 a) (fzero-p :f32 b)))
+                              (not (and (finf-p :f32 a) (finf-p :f32 b)))))
+          (no-add-inv32 '(and (not (fnan-p :f32 a)) (not (fnan-p :f32 b))
+                              (not (and (finf-p :f32 a) (finf-p :f32 b)))))
+          (no-fma-inv32 '(and (not (fnan-p :f32 a)) (not (fnan-p :f32 b)) (not (fnan-p :f32 c))
+                              (not (finf-p :f32 a)) (not (finf-p :f32 b)) (not (finf-p :f32 c)))))
+      ;; Out-of-range symbolic RM must NOT truncate to 3 bits (m vs (logand m 7) / (+ m 8) / signed)
+      (check-not-proved "f32 fround-int out-of-range symbolic rm m vs (logand m 7)"
+                        '(fround-int :f32 m x) '(fround-int :f32 (logand m 7) x)
+                        :fields '((x . 32) (m . 4)) :assume '(not (fnan-p :f32 x)))
+      (check-not-proved "f32 fround-int out-of-range symbolic rm m vs (+ m 8)"
+                        '(fround-int :f32 m x) '(fround-int :f32 (+ m 8) x)
+                        :fields '((x . 32) (m . 3)) :assume '(and (<= m 4) (not (fnan-p :f32 x))))
+      (check-not-proved "f32 fround-int negative symbolic rm (sext 4 m) vs (logand m 7)"
+                        '(fround-int :f32 (sext 4 m) x) '(fround-int :f32 (logand m 7) x)
+                        :fields '((x . 32) (m . 4)) :assume '(not (fnan-p :f32 x)))
+      (check-not-proved "fcvt out-of-range symbolic rm m vs (logand m 7)"
+                        '(fcvt :f32 :f64 m d) '(fcvt :f32 :f64 (logand m 7) d)
+                        :fields '((d . 64) (m . 4)) :assume '(not (fnan-p :f64 d)))
+      (check-not-proved "fcvt-to-int out-of-range symbolic rm m vs (logand m 7)"
+                        '(fcvt-to-int :f32 m x -100 100) '(fcvt-to-int :f32 (logand m 7) x -100 100)
+                        :fields '((x . 32) (m . 4)))
+      (check-not-proved "int-to-f out-of-range symbolic rm m vs (logand m 7)"
+                        '(int-to-f :f32 m n) '(int-to-f :f32 (logand m 7) n)
+                        :fields '((n . 32) (m . 4)))
+      (check-not-proved "fflags fcvt out-of-range symbolic rm m vs (logand m 7)"
+                        '(fflags fcvt :f32 :f64 m d) '(fflags fcvt :f32 :f64 (logand m 7) d)
+                        :fields '((d . 64) (m . 4)))
+      (check-not-proved "f16 fadd out-of-range symbolic rm m vs (logand m 7)"
+                        '(fadd :f16 m a b) '(fadd :f16 (logand m 7) a b)
+                        :fields '((a . 16) (b . 16) (m . 4))
+                        :assume '(and (not (fnan-p :f16 a)) (not (fnan-p :f16 b))
+                                      (not (and (finf-p :f16 a) (finf-p :f16 b)))))
+      (check-not-proved "fp-bv-scale out-of-range symbolic rm m vs (logand m 7)"
+                        '(fmul :f32 m x #x3F000000) '(fmul :f32 (logand m 7) x #x3F000000)
+                        :fields '((x . 32) (m . 4)) :assume '(not (fnan-p :f32 x)))
+      (check-not-proved "fp-bv-scale out-of-range symbolic rm m vs (+ m 8)"
+                        '(fmul :f32 m x #x3F000000) '(fmul :f32 (+ m 8) x #x3F000000)
+                        :fields '((x . 32) (m . 3)) :assume '(and (<= m 4) (not (fnan-p :f32 x))))
+      ;; Symbolic RM in prove-host-nan-val must hit cache across identical host calls
+      (check-proved "f32 host fround-int symbolic rm NaN cache hit"
+                    0 '(logxor (fround-int :f32 rm x) (fround-int :f32 rm x))
+                    :fields '((x . 32) (rm . 3)) :assume '(<= rm 4))
+      ;; Invalid RM keywords and fcmp-signals predicates must be refused
+      (check-not-proved "invalid rm keyword on fadd refused"
+                        '(fadd :f32 :bogus a b) '(fadd :f32 :bogus a b)
+                        :fields '((a . 32) (b . 32)) :assume no-add-inv32)
+      (check-not-proved "invalid rm keyword on int-to-f refused"
+                        '(int-to-f :f32 :bogus n) '(int-to-f :f32 :bogus n)
+                        :fields '((n . 32)))
+      (check-not-proved "invalid pred on fcmp-signals refused"
+                        '(fcmp-signals :f32 :bogus a b) '(funord :f32 a b)
+                        :fields '((a . 32) (b . 32)))
+      ;; Integer and dynamic rounding modes on uninterpreted fmul/fdiv/fadd/fsub/fsqrt/ffma
+      (check-not-proved "f32 fmul int rm 0 /= 2"
+                        '(fmul :f32 0 a b) '(fmul :f32 2 a b)
+                        :fields '((a . 32) (b . 32)) :assume no-zero-inf32)
+      (check-not-proved "f32 fdiv int rm 0 /= 2"
+                        '(fdiv :f32 0 a b) '(fdiv :f32 2 a b)
+                        :fields '((a . 32) (b . 32)) :assume no-div-inv32)
+      (check-not-proved "f32 fadd int rm 0 /= 2"
+                        '(fadd :f32 0 a b) '(fadd :f32 2 a b)
+                        :fields '((a . 32) (b . 32)) :assume no-add-inv32)
+      (check-not-proved "f32 fsub int rm 0 /= 2"
+                        '(fsub :f32 0 a b) '(fsub :f32 2 a b)
+                        :fields '((a . 32) (b . 32)) :assume no-add-inv32)
+      (check-not-proved "f32 fsqrt int rm 0 /= 2"
+                        '(fsqrt :f32 0 a) '(fsqrt :f32 2 a)
+                        :fields '((a . 32)) :assume '(and (not (fnan-p :f32 a)) (= (fsign :f32 a) 0)))
+      (check-not-proved "f32 ffma int rm 0 /= 2"
+                        '(ffma :f32 0 a b c) '(ffma :f32 2 a b c)
+                        :fields '((a . 32) (b . 32) (c . 32)) :assume no-fma-inv32)
+      (check-not-proved "f32 fmul dynamic rm m1 /= m2 (5-bit)"
+                        '(fmul :f32 m1 a b) '(fmul :f32 m2 a b)
+                        :fields '((a . 32) (b . 32) (m1 . 5) (m2 . 5))
+                        :assume `(and (<= m1 4) (<= m2 4) ,no-zero-inf32))
+      (check-not-proved "f32 fdiv dynamic rm m1 /= m2 (5-bit)"
+                        '(fdiv :f32 m1 a b) '(fdiv :f32 m2 a b)
+                        :fields '((a . 32) (b . 32) (m1 . 5) (m2 . 5))
+                        :assume `(and (<= m1 4) (<= m2 4) ,no-div-inv32))
+      (check-not-proved "f32 fadd dynamic rm m1 /= m2 (5-bit)"
+                        '(fadd :f32 m1 a b) '(fadd :f32 m2 a b)
+                        :fields '((a . 32) (b . 32) (m1 . 5) (m2 . 5))
+                        :assume `(and (<= m1 4) (<= m2 4) ,no-add-inv32))
+      (check-not-proved "f32 fsub dynamic rm m1 /= m2 (5-bit)"
+                        '(fsub :f32 m1 a b) '(fsub :f32 m2 a b)
+                        :fields '((a . 32) (b . 32) (m1 . 5) (m2 . 5))
+                        :assume `(and (<= m1 4) (<= m2 4) ,no-add-inv32))
+      (check-not-proved "f32 fsqrt dynamic rm m1 /= m2 (5-bit)"
+                        '(fsqrt :f32 m1 a) '(fsqrt :f32 m2 a)
+                        :fields '((a . 32) (m1 . 5) (m2 . 5))
+                        :assume '(and (<= m1 4) (<= m2 4) (not (fnan-p :f32 a)) (= (fsign :f32 a) 0)))
+      (check-not-proved "f32 ffma dynamic rm m1 /= m2 (5-bit)"
+                        '(ffma :f32 m1 a b c) '(ffma :f32 m2 a b c)
+                        :fields '((a . 32) (b . 32) (c . 32) (m1 . 5) (m2 . 5))
+                        :assume `(and (<= m1 4) (<= m2 4) ,no-fma-inv32))
+      (check-not-proved "f32 fmul dynamic rm m1 /= m2 (3-bit)"
+                        '(fmul :f32 m1 a b) '(fmul :f32 m2 a b)
+                        :fields '((a . 32) (b . 32) (m1 . 3) (m2 . 3))
+                        :assume `(and (<= m1 4) (<= m2 4) ,no-zero-inf32))
+      (check-not-proved "f32 fdiv dynamic rm m1 /= m2 (3-bit)"
+                        '(fdiv :f32 m1 a b) '(fdiv :f32 m2 a b)
+                        :fields '((a . 32) (b . 32) (m1 . 3) (m2 . 3))
+                        :assume `(and (<= m1 4) (<= m2 4) ,no-div-inv32))
+      ;; Dynamic rounding mode commutativity still holds (and does not swap m1 with a)
+      (check-proved "f32 fmul dynamic rm commutative"
+                    '(fmul :f32 m1 a b) '(fmul :f32 m1 b a)
+                    :fields '((a . 32) (b . 32) (m1 . 5))
+                    :assume `(and (<= m1 4) ,no-zero-inf32))
+      (check-proved "f32 fadd dynamic rm commutative"
+                    '(fadd :f32 m1 a b) '(fadd :f32 m1 b a)
+                    :fields '((a . 32) (b . 32) (m1 . 5))
+                    :assume `(and (<= m1 4) ,no-add-inv32))
+      (check-proved "f32 ffma dynamic rm factor commutative"
+                    '(ffma :f32 m1 a b c) '(ffma :f32 m1 b a c)
+                    :fields '((a . 32) (b . 32) (c . 32) (m1 . 5))
+                    :assume `(and (<= m1 4) ,no-fma-inv32))
+      ;; fflags fcvt :before vs :after tininess boundary
+      (check-refuted "fflags fcvt :f32 :f64 :rne :tiny :before /= :after"
+                     '(fflags fcvt :f32 :f64 :rne d :tiny :before)
+                     '(fflags fcvt :f32 :f64 :rne d :tiny :after)
+                     :fields '((d . 64)) :assume '(not (fnan-p :f64 d)))
+      (check-proved "fflags fcvt :f32 :f64 :rne boundary value :before=24, :after=16"
+                    '(logior (fflags fcvt :f32 :f64 :rne #x380FFFFFF0000000 :tiny :before)
+                             (ash (fflags fcvt :f32 :f64 :rne #x380FFFFFF0000000 :tiny :after) 8))
+                    (logior 24 (ash 16 8)) :fields '((d . 8)))
+      (check-refuted "fflags fcvt :f16 :f32 :rne :tiny :before /= :after"
+                     '(fflags fcvt :f16 :f32 :rne x :tiny :before)
+                     '(fflags fcvt :f16 :f32 :rne x :tiny :after)
+                     :fields '((x . 32)) :assume '(not (fnan-p :f32 x)))
+      ;; fp-bv-scale subnormal rounding
+      (check-refuted "f32 fp-bv-scale * 0.5 :rne /= :rtz [subnormal]"
+                     '(fmul :f32 :rne a #x3F000000) '(fmul :f32 :rtz a #x3F000000)
+                     :fields '((a . 32)) :assume '(not (fnan-p :f32 a)))
+      (check-refuted "f32 fp-bv-scale * 0.5 :rup /= :rdn [subnormal]"
+                     '(fmul :f32 :rup a #x3F000000) '(fmul :f32 :rdn a #x3F000000)
+                     :fields '((a . 32)) :assume '(not (fnan-p :f32 a)))
+      (check-proved "f32 fp-bv-scale subnormal tie/directed rounding exact"
+                    '(logior (fmul :f32 :rne #x00000003 #x3F000000)
+                             (ash (fmul :f32 :rtz #x00000003 #x3F000000) 32)
+                             (ash (fmul :f32 :rdn #x80000001 #x3F000000) 64)
+                             (ash (fmul :f32 :rne #x80000001 #x3F000000) 96))
+                    (logior #x00000002 (ash #x00000001 32) (ash #x80000001 64) (ash #x80000000 96))
+                    :fields '((a . 8)))
+      (check-proved "f32 fp-bv-scale x / 2.0 == x * 0.5 across all modes 0..4"
+                    '(fdiv :f32 rm a #x40000000) '(fmul :f32 rm a #x3F000000)
+                    :fields '((a . 32) (rm . 3)) :assume '(and (<= rm 4) (not (fnan-p :f32 a))))
+      ;; :f16 / :bf16 directed-mode zero-sign & overflow edge cases
+      (dolist (spec '((:f16 #x7BFF #x7C00 #xFBFF #xFC00 #x8000)
+                      (:bf16 #x7F7F #x7F80 #xFF7F #xFF80 #x8000)))
+        (destructuring-bind (fmt pmax pinf nmax ninf mzero) spec
+          (let ((tag (symbol-name fmt)))
+            (check-proved (format nil "~A directed cancellation zero sign (:rdn -> -0, :rne -> +0)" tag)
+                          `(logior (fadd ,fmt :rdn a (fneg ,fmt a)) (ash (fadd ,fmt :rne a (fneg ,fmt a)) 16))
+                          mzero :fields '((a . 16))
+                          :assume `(and (not (fnan-p ,fmt a)) (not (finf-p ,fmt a))))
+            (check-proved (format nil "~A -0 + +0 sign (:rdn -> -0, :rne -> +0)" tag)
+                          `(logior (fadd ,fmt :rdn ,mzero 0) (ash (fadd ,fmt :rne ,mzero 0) 16))
+                          mzero :fields '((a . 8)))
+            (check-proved (format nil "~A positive overflow directed modes" tag)
+                          `(logior (fadd ,fmt :rne ,pmax ,pmax)
+                                   (ash (fadd ,fmt :rup ,pmax ,pmax) 16)
+                                   (ash (fadd ,fmt :rtz ,pmax ,pmax) 32)
+                                   (ash (fadd ,fmt :rdn ,pmax ,pmax) 48))
+                          (logior pinf (ash pinf 16) (ash pmax 32) (ash pmax 48))
+                          :fields '((a . 8)))
+            (check-proved (format nil "~A negative overflow directed modes" tag)
+                          `(logior (fadd ,fmt :rne ,nmax ,nmax)
+                                   (ash (fadd ,fmt :rdn ,nmax ,nmax) 16)
+                                   (ash (fadd ,fmt :rtz ,nmax ,nmax) 32)
+                                   (ash (fadd ,fmt :rup ,nmax ,nmax) 48))
+                          (logior ninf (ash ninf 16) (ash nmax 32) (ash nmax 48))
+                          :fields '((a . 8))))))
+      ;; Host fmin/fmax/fminnum/fmaxnum must not assume canonical fdefault-nan bits (self & swapped)
+      (dolist (ieee-nan '(nil t))
+        (let ((*prove-host-ieee-nan* ieee-nan))
+          (dolist (op '(fmin fmax fminnum fmaxnum))
+            (check-host-refuted (format nil "f32 host ~A self NaN not canonical (ieee-nan=~S)" op ieee-nan)
+                                `(,op :f32 a b) `(,op :f32 a b)
+                                :fields '((a . 32) (b . 32)))
+            (check-host-refuted (format nil "f32 host ~A swapped NaN not canonical (ieee-nan=~S)" op ieee-nan)
+                                `(,op :f32 a b) `(,op :f32 b a)
+                                :fields '((a . 32) (b . 32))))
+          ;; run-fcvt host NaN handling: must return :refuted, not :unknown
+          (check-host-refuted (format nil "fcvt host NaN refuted not unknown (ieee-nan=~S)" ieee-nan)
+                              '(fcvt :f32 :f64 :rne d) '(fcvt :f32 :f64 :rne d)
+                              :fields '((d . 64)))))
+      ;; Host feq/flt/fle on NaN must be unconstrained when *prove-host-ieee-nan* is nil
+      (let ((*prove-host-ieee-nan* nil))
+        (dolist (op '(feq flt fle))
+          (check-host-refuted (format nil "f32 host ~A NaN unconstrained when *prove-host-ieee-nan*=nil" op)
+                              `(,op :f32 a b) `(,op :f32 a b)
+                              :fields '((a . 32) (b . 32))))
+        ;; Self-equality (feq a a) is a NaN test of a's own bits, still proved even when *prove-host-ieee-nan*=nil
+        (check-proved "f32 host feq(a, a) proved when *prove-host-ieee-nan*=nil"
+                      '(feq :f32 a a) '(feq :f32 a a)
+                      :fields '((a . 32))))
+      ;; expr-trivial-same-p must not short-circuit frem / fdaz / fquiet (or any core/float op)
+      (unless (and (not (core::expr-trivial-same-p '(frem :f32 a b) '(frem :f32 a b) #'identity))
+                   (not (core::expr-trivial-same-p '(fdaz :ext80 a) '(fdaz :ext80 a) #'identity))
+                   (not (core::expr-trivial-same-p '(fquiet :ext80 a) '(fquiet :ext80 a) #'identity)))
+        (incf failed)
+        (format t "FAIL: expr-trivial-same-p short-circuited float primitive~%"))
+      (incf passed)
+      (check-not-proved "frem must not short-circuit to :proved"
+                        '(frem :f32 a b) '(frem :f32 a b) :fields '((a . 32) (b . 32)))
+      (check-not-proved "fdaz :ext80 must not short-circuit to :proved"
+                        '(fdaz :ext80 a) '(fdaz :ext80 a) :fields '((a . 80)))
+      (check-not-proved "fquiet :ext80 must not short-circuit to :proved"
+                        '(fquiet :ext80 a) '(fquiet :ext80 a) :fields '((a . 80))))
+
+    ;; 6. PROVE-PROOF-KIND and PROVE-REPORT formal SAT vs sampled distinction
+    (unless (and (eq (prove-proof-kind '(:proved)) :proved)
+                 (eq (prove-proof-kind '(:proved :lemma "host float results no NaN")) :proved)
+                 (eq (prove-proof-kind '(:proved :sampled t)) :sampled)
+                 (eq (prove-proof-kind '(:proved :exact ("TwoSum step"))) :sampled)
+                 (eq (prove-proof-kind '(:proved :sampled t :exact ("exact product"))) :sampled)
+                 (eq (prove-proof-kind '(:refuted ((a . 1)))) :refuted))
+      (incf failed)
+      (format t "FAIL: prove-proof-kind mismatch~%"))
+    (incf passed)
+    (prove-report "floatprove summary"
+                  (list (list "sat-op" '(:proved) 0)
+                        (list "sampled-op" '(:proved :exact ("exact product")) 0)))
+
+    (format t "isel_floatprove: ~D passed, ~D failed~%" passed failed)
+    (unless (= failed 0) (error "isel_floatprove failed (~D failures)" failed))))

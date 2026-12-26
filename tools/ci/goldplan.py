@@ -29,8 +29,9 @@ import sys
 RECORD = re.compile(r'^(\S.*?) \[(\d+|NIL)\]')
 COST = re.compile(r'^(\S.*?): cost (\d+)\b')
 BYTES = re.compile(r'^bytes (\S+) (\d+) (\S+)$')
-STATUS = re.compile(r'^(\S.*?): (proved|refuted|unknown|unsupported)\b')
-COUNTS = re.compile(r'(\d+) coverings, (\d+) proved, (\d+) refuted, (\d+) unknown, (\d+) unsupported')
+STATUS = re.compile(r'^(\S.*?): (proved \[sampled\]|(?:proved|refuted|unknown|unsupported)\b)')
+COUNTS = re.compile(
+    r'(\d+) coverings, (\d+) proved(?: \((\d+) SAT, (\d+) sampled\))?, (\d+) refuted, (\d+) unknown, (\d+) unsupported')
 AUTO = re.compile(r'^(.*?): (\d+) of (\d+) instructions .*with a proved plan')
 NATIVE = re.compile(r'^(\S+): (\d+) instructions, (\d+) with native code')
 COVERED = re.compile(r'^(.*?), (\d+) covered$')
@@ -163,6 +164,21 @@ def counted(lines, rx, groups):
     return out
 
 
+def proof_counts(lines):
+    """{normalized section key of a COUNTS line: ((proved, sat, sampled, refuted), line)}"""
+    out = {}
+    for l in lines:
+        m = COUNTS.search(l)
+        if m:
+            proved = int(m.group(2))
+            sat = int(m.group(3)) if m.group(3) is not None else proved
+            sampled = int(m.group(4)) if m.group(4) is not None else 0
+            refuted = int(m.group(5))
+            key = section(re.sub(r' \(\d+ SAT, \d+ sampled\)', '', l))
+            out[key] = ((proved, sat, sampled, refuted), l)
+    return out
+
+
 def rec_lines(lines):
     """{a line with REC_LINE's numbers taken out: (those numbers by what they count, the line)}"""
     out = {}
@@ -234,8 +250,29 @@ def classify(want, got):
             read.add(l)
 
     # the counts of plans and proofs
+    pa, pb = proof_counts(wl), proof_counts(gl)
+    for k in sorted(set(pa) & set(pb)):
+        (wa, _), (wb, lb) = pa[k], pb[k]
+        if wa == wb:
+            continue
+        for what, a_n, b_n, higher_better, is_refuted in (
+            ('proved', wa[0], wb[0], True, False),
+            ('SAT', wa[1], wb[1], True, False),
+            ('sampled', wa[2], wb[2], False, False),
+            ('refuted', wa[3], wb[3], False, True),
+        ):
+            if a_n == b_n:
+                continue
+            line = '%s %d -> %d: %s' % (what, a_n, b_n, lb)
+            worse = (b_n < a_n) if higher_better else (b_n > a_n)
+            if worse:
+                r['refuted' if is_refuted else 'lost'].append(line)
+            else:
+                r['equal' if is_refuted else 'gained'].append(line)
+    read |= {l for l in gone + new if COUNTS.search(l)}
+
     timed_lost = (wp - gp) & timed_out
-    for rx, groups, what in ((COUNTS, (2,), 'proved'), (COUNTS, (3,), 'refuted'), (AUTO, (2,), 'planned'),
+    for rx, groups, what in ((AUTO, (2,), 'planned'),
                              (NATIVE, (3,), 'with native code'), (COVERED, (2,), 'covered'),
                              (INSNS_COVERED, (2,), 'instructions covered'),
                              (REC_NATIVE, (1,), 'instructions native'),
@@ -353,6 +390,7 @@ def classify(want, got):
 
     # proofs by their claims
     ws_, gs_ = statuses(wl), statuses(gl)
+    proved_states = ('proved', 'proved [sampled]')
     for k in sorted(set(ws_) | set(gs_)):
         (a, la), (b, lb) = ws_.get(k, (None, None)), gs_.get(k, (None, None))
         if a == b:
@@ -365,10 +403,10 @@ def classify(want, got):
             r['refuted'].append(line)
         elif a == 'proved' and b != 'proved':
             r['lost'].append(line)
-        elif b == 'proved' or (b == 'refuted' and false_claim):
+        elif a == 'proved [sampled]' and b not in proved_states:
+            r['lost'].append(line)
+        elif b in proved_states or (b == 'refuted' and false_claim):
             r['gained'].append(line)
-        elif b is None:
-            r['lost' if a in ('proved',) else 'equal'].append(line)
         else:
             r['equal'].append(line)
     for l in gone + new:

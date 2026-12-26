@@ -47,14 +47,18 @@
 ;;;; semantics body against the composition of the host tiles' bodies (each
 ;;;; also found by symexec); symexec itself is trusted. An operation outside
 ;;;; the vocabulary below makes the question :UNSUPPORTED, never a proof.
-;;;; Float arithmetic is uninterpreted except for exact bit operations
-;;;; (signs, NaN tests, FCVT-TO-INT and FROUND-INT): see docs/meta.md, "Floats".
+;;;; IEEE 754 bit/class ops, comparisons, min/max, conversions (FCVT, FCVT-TO-INT,
+;;;; INT-TO-F, FROUND-INT, and their FFLAGS), power-of-two scaling, and :f16/:bf16
+;;;; arithmetic are bit-blasted via core/floatprove.lisp; general :f32/:f64
+;;;; arithmetic stays uninterpreted with IEEE 754 axioms: see docs/meta.md, "Floats".
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(prove-same prove-store-same plan-expr prove-report *prove-budget*
+  (export '(prove-same prove-store-same plan-expr prove-report prove-proof-kind *prove-budget*
             *prove-poly-enabled* *prove-poly-hits* bv-udivrem bv-divrem))
+
+  (fp-sat-init #'aig-and #'aig-or #'aig-xor #'aig-mux)
 
   ;; ---- the graph ---------------------------------------------------------------
   ;; A literal is 2 * node + negated; 0 is false, 1 is true.
@@ -1174,30 +1178,23 @@
         ;; the build solved it: src/lib/hidpath.lisp's composed tables): a mux tree over the index's bits
         ((and (eq op 'aref) (= (length args) 2) (table-constant (first args)))
          (blast-table (table-constant (first args)) (blast (second args) env nil) need x))
-        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq funord fround-int int-to-f fcvt-to-int))
+        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fcopysign fsign fquiet fdefault-nan fcanon
+                           flt fle feq funord fcmp-signals fmin fmax fminnum fmaxnum fround-int int-to-f fcvt-to-int
+                           fdaz fftz finfinity))
               (keywordp (first args)))
          (blast-float x env))
-        ((and (eq op 'fcvt) (keywordp (first args)) (keywordp (second args)) (keywordp (third args)))
+        ((and (eq op 'fcvt) (keywordp (first args)) (keywordp (second args)))
          (blast-fcvt x env))
-        ;; a conversion's flags word, to an integer or from one: exact (BLAST-CONVERSION-FLAGS)
-        ((and (eq op 'fflags) (member (first args) '(fcvt-to-int int-to-f)) (blast-conversion-flags x env)))
+        ;; exact IEEE flags for conversions, comparisons, and min/max (BLAST-CONVERSION-FLAGS)
+        ((and (eq op 'fflags)
+              (member (first args) '(fcvt-to-int int-to-f fcvt feq flt fle funord fmin fmax fminnum fmaxnum))
+              (blast-conversion-flags x env)))
         ;; an operation's flags word: a function of its operands, tininess deciding underflow alone (fpflags.lisp)
         ((and (eq op 'fflags) (fboundp 'fflags-parts) (fflags-parts x))
          (blast-fflags x env))
-        ;; FSAT, FMIN and FMAX of singles: the comparisons that define them (tile.lisp's FLOAT-BODY)
-        ((and (member op '(fsat fmin fmax)) (fboundp 'float-body) (float-body x))
+        ;; FSAT of singles: the comparisons that define it (tile.lisp's FLOAT-BODY)
+        ((and (eq op 'fsat) (fboundp 'float-body) (float-body x))
          (blast (float-body x) env need))
-        ;; a denormal flushed to the zero of its sign (fdaz, fftz: DAZ, FTZ, VMX's NJ): a test of the exponent's
-        ;; bits, exact
-        ((and (member op '(fdaz fftz)) (member (first args) '(:f32 :f64)))
-         (let ((v (second args)) (f64 (eq (first args) :f64)))
-           (blast `(if (= (logand ,v ,(if f64 #x7FF0000000000000 #x7F800000)) 0)
-                       (logand ,v ,(if f64 #x8000000000000000 #x80000000))
-                       ,v)
-                  env need)))
-        ((and (eq op 'finfinity) (member (first args) '(:f32 :f64)))
-         (let ((f64 (eq (first args) :f64)))
-           (blast `(logior (ash ,(second args) ,(if f64 63 31)) ,(if f64 #x7FF0000000000000 #x7F800000)) env need)))
         ;; a plan node: closed, the same vector wherever the plan uses it at width NEED
         ((and (eq op '%plan-node) (null env))
          (if (mentions-p (second args) '(undefined undefined-behavior))
@@ -1433,19 +1430,35 @@
            ((eq op 'or) (let ((r 0)) (dolist (a args r) (setq r (aig-or r (blast-bool a env))))))
            ((eq op 'if)
             (aig-mux (blast-bool (first args) env) (blast-bool (second args) env) (blast-bool (third args) env)))
-           ;; an inexact flag: its operation's two directed results (fexact.lisp)
-           ((and (member op '(= /=)) (fexact-inexact-test x))
+           ;; invalid flag: exact bit-blasting by operand IEEE classes (zero sampling)
+           ((and (member op '(= /=)) (fexact-flag-parts x) (eql (first (fexact-flag-parts x)) 1)
+                 (let* ((parts (fexact-flag-parts x)) (fop (second parts))
+                        (fmt (second fop)) (w (float-width fmt))
+                        (at (fexact-mode-position fop)))
+                   (and w (not (eq (car fop) 'fcvt))
+                        (member (car fop) '(fadd fsub fmul fdiv fsqrt ffma fmin fmax fminnum fmaxnum feq flt fle funord))
+                        (let* ((fargs (if at (nthcdr (1+ at) fop) (cddr fop)))
+                               (ops (mapcar (lambda (a) (bv-low (blast a env w) w)) fargs))
+                               (inv (fp-bv-invalid-flag (car fop) fmt ops)))
+                          (when inv
+                            (let ((lit (if (fourth parts) (logxor 1 inv) inv)))
+                              (when (fboundp 'fflags-note-spelling) (fflags-note-spelling x lit env))
+                              lit)))))))
+           ;; an inexact flag: its operation's two directed results (fexact.lisp; fcvt blasted directly)
+           ((and (member op '(= /=)) (not (and (fexact-flag-parts x) (eq (car (second (fexact-flag-parts x))) 'fcvt)))
+                 (fexact-inexact-test x))
             (pushnew *fexact-inexact-case* *prove-exact* :test #'string=)
             (let ((lit (blast-bool (fexact-inexact-test x) env)))
               ;; tied to a flags word's inexact flag of the same operation (fpflags.lisp)
               (when (fboundp 'fflags-note-spelling) (fflags-note-spelling x lit env))
               lit))
-           ;; an overflow, underflow or invalid flag: its operands' classes and its results (fexact.lisp)
-           ((and (member op '(= /=)) (fexact-flag-test x))
+           ;; an overflow or underflow flag: its operands' classes and its results (fexact.lisp; fcvt blasted directly)
+           ((and (member op '(= /=)) (not (and (fexact-flag-parts x) (eq (car (second (fexact-flag-parts x))) 'fcvt)))
+                 (fexact-flag-test x))
             (let* ((spelled (fexact-flag-test x))
                    (lit (progn (pushnew (second spelled) *prove-exact* :test #'string=)
                                (blast-bool (first spelled) env))))
-              ;; an underflow's other spelling, tied to it once the plan is blasted; an invalid or overflow
+              ;; an underflow's other spelling, tied to it once the plan is blasted; an overflow
               ;; flag tied to a flags word's (fpflags.lisp)
               (when (fboundp 'fflags-note-underflow) (fflags-note-underflow x lit env))
               (when (fboundp 'fflags-note-spelling) (fflags-note-spelling x lit env))
@@ -1483,25 +1496,14 @@
             (multiple-value-bind (new names) (blast-bindings op (first args) env)
               (let ((*fexact-bindings* names) (r 1)) (dolist (f (cdr args) r) (setq r (blast-bool f new))))))
            ((and (eq op 'fzero-p) (single-read-spelling x)) (blast-bool (single-read-spelling x) env))
-           ((and (eq op 'fzero-p) (member (first args) '(:f32 :f64)))
-            (let* ((w (float-width (first args))) (v (blast (second args) env w)) (r 1))
-              (dotimes (i (1- w) r) (setq r (aig-and r (logxor 1 (bv-bit v i)))))))
-           ((and (eq op 'fnan-p) (member (first args) '(:f32 :f64)))
-            (bv-fnan (blast (second args) env (float-width (first args))) (float-width (first args))))
-           ;; an infinity: the exponent all ones, no fraction; a signaling NaN: a NaN whose quiet
-           ;; bit (the fraction's top) is clear
-           ((and (member op '(finf-p fsnan-p)) (member (first args) '(:f32 :f64)))
-            (let* ((w (float-width (first args))) (v (blast (second args) env w)) (q (if (= w 64) 51 22)))
-              (if (eq op 'finf-p)
-                  (aig-and (bv-fnonfinite v w) (logxor 1 (bv-fnan v w)))
-                  (aig-and (bv-fnan v w) (logxor 1 (bv-bit v q))))))
-           ;; a denormal: the exponent all zeros, a fraction
-           ((and (eq op 'fsubnormal-p) (member (first args) '(:f32 :f64)))
-            (let* ((w (float-width (first args))) (v (blast (second args) env w)) (f (if (= w 64) 52 23))
-                   (zero-exponent 1) (fraction 0))
-              (loop for i from f below (1- w) do (setq zero-exponent (aig-and zero-exponent (logxor 1 (bv-bit v i)))))
-              (dotimes (i f) (setq fraction (aig-or fraction (bv-bit v i))))
-              (aig-and zero-exponent fraction)))
+           ((and (member op '(fzero-p fnan-p finf-p fsnan-p fsubnormal-p)) (float-width (first args)))
+            (let* ((fmt (first args)) (v (blast (second args) env (float-width fmt))))
+              (ecase op
+                (fzero-p (fp-bv-fzero v fmt))
+                (fnan-p (fp-bv-fnan v fmt))
+                (finf-p (fp-bv-finf v fmt))
+                (fsnan-p (fp-bv-fsnan v fmt))
+                (fsubnormal-p (fp-bv-fsubnormal v fmt)))))
            ((eq op 'progn) (let ((r 1)) (dolist (f args r) (setq r (blast-bool f env)))))
            ((and (symbolp op) (macro-function op)) (blast-bool (macroexpand-1 x) env))
            (t (unprovable "a test the prover does not know" op))))))))
@@ -1620,88 +1622,27 @@
               sp))))
         (t (unprovable "not a store" x)))))
 
-  ;; ---- floats: functions of their operands' bits ---------------------------------
-  ;; The prover has no IEEE circuits (a binary64 product is tens of thousands
-  ;; of nodes, past what the SAT budget proves). An IEEE operation is a
-  ;; function of its operands' bits in a rounding mode: each application is a
-  ;; fresh input and FLOAT-ACKERMANN says equal operands give equal results
-  ;; (swapped ones too for a sum or a product). A host float form is the
-  ;; core's primitive where its IEEE result is no NaN: where it is one (an
-  ;; operand is a NaN, or the operation is invalid: BV-FNAN-RESULT) the form's
-  ;; result is any value, since there a host form and the primitive may differ
-  ;; (a NaN's sign and payload, x86's indefinite NaN for an infinity minus
-  ;; itself), so a plan that may feed one such operands where the guest's
-  ;; does not is refuted. An infinity is no NaN: a sum of an infinity and a
-  ;; finite value is that infinity on every host. Finite operands of a sum, a
-  ;; difference, a product or a fused multiply-add never make a NaN. A result DOUBLE-FACTS
-  ;; shows finite is constrained so (*PROVE-FLOAT-FACTS*), or a host form fed
-  ;; by another's result could never be shown fed a finite value. The sign
-  ;; operations are exact bit operations, and so is what IEEE 754-2019, 5.11
-  ;; says of a NaN in a comparison: two values are unordered when one is a
-  ;; NaN (FUNORD), and a value equals itself unless it is one (FEQ of one
-  ;; operand twice), on either side: a test of the operand's bits is no
-  ;; operation a host form could do otherwise. FCVT-TO-INT and FROUND-INT on
-  ;; binary32 and binary64 are bit-blasted directly (exact IEEE 754 shift,
-  ;; rounding, and saturation, matching core/float.lisp). Any other operation
-  ;; is first spelled by the exact cases (fexact.lisp), whose conditions are
-  ;; read off the expression; a proof holds modulo those cases, and
-  ;; *PROVE-EXACT* names the ones it used.
+  ;; ---- floats: bit-blasted IEEE 754 & uninterpreted :f32/:f64 arithmetic ---------
+  ;; core/floatprove.lisp bit-blasts IEEE 754 bit/sign/class/flush/canonicalization
+  ;; primitives, ordered/unordered comparisons & min/max, conversions (FCVT,
+  ;; FCVT-TO-INT, INT-TO-F, FROUND-INT, and their FFLAGS), power-of-two scaling,
+  ;; and :f16/:bf16 arithmetic directly across :f16/:bf16/:f32/:f64. General
+  ;; :f32/:f64 arithmetic stays uninterpreted (a binary64 multiplier is tens of
+  ;; thousands of nodes, past what the SAT budget proves): each application is a
+  ;; fresh input with FLOAT-ACKERMANN, IEEE 754-2019 axioms (FP-BV-ARITH-FACTS,
+  ;; FP-BV-PAIR-AXIOMS, FLOAT-DIRECTED-FACTS), and optional FEXACT spellings
+  ;; (*PROVE-EXACT*, reported as :sampled). A host float form matches the core
+  ;; primitive where its IEEE result is no NaN; where it is one (BV-FNAN-RESULT),
+  ;; its result is any value (or any NaN when *PROVE-HOST-IEEE-NAN*), so a plan
+  ;; that feeds a host form NaN/invalid inputs where the guest does not is refuted.
 
-  (defun float-width (fmt) (case fmt (:f64 64) (:f32 32) (t nil)))
+  (defun float-width (fmt) (fp-format-width fmt))
 
-  (defun bv-fnonfinite (v w)
-    "the literal: the W-bit pattern V is an infinity or a NaN (exponent all ones)"
-    (let ((e 1))
-      (loop for i from (if (= w 64) 52 23) below (1- w) do (setq e (aig-and e (bv-bit v i))))
-      e))
-
-  (defun bv-fzero (v w)
-    "the literal: the W-bit pattern V is a zero of either sign"
-    (let ((r 1)) (dotimes (i (1- w) r) (setq r (aig-and r (logxor 1 (bv-bit v i)))))))
-
-  (defun bv-fnan (v w)
-    "the literal: the W-bit pattern V is a NaN (exponent all ones, fraction not zero)"
-    (let ((f 0))
-      (dotimes (i (if (= w 64) 52 23)) (setq f (aig-or f (bv-bit v i))))
-      (aig-and (bv-fnonfinite v w) f)))
-
-  (defun bv-finf (v w)
-    "the literal: the W-bit pattern V is an infinity of either sign"
-    (aig-and (bv-fnonfinite v w) (logxor 1 (bv-fnan v w))))
-
-  (defun bv-fnan-result (op operands w)
-    "the literal: OP's IEEE result on OPERANDS (W-bit patterns, the last the
-     operation reads; a mode given as a value before them) is a NaN: an
-     operand is one, or the operation is invalid (an infinity less one of its
-     sign, zero times an infinity, 0/0 and an infinity over one, the root of
-     a negative, a fused product of those or an infinite one less an infinity
-     of its sign); an operation not named here: an operand not finite"
-    (flet ((nan (vs) (let ((r 0)) (dolist (v vs r) (setq r (aig-or r (bv-fnan v w))))))
-           (sign (v) (bv-bit v (1- w)))
-           (inf (v) (bv-finf v w))
-           (zero (v) (bv-fzero v w))
-           (last-n (n) (nthcdr (- (length operands) n) operands)))
-      (case op
-        ((fadd fsub)
-         (destructuring-bind (a b) (last-n 2)
-           (let ((opposite (aig-xor (sign a) (sign b))))
-             (aig-or (nan (list a b))
-                     (aig-and (aig-and (inf a) (inf b)) (if (eq op 'fadd) opposite (logxor 1 opposite)))))))
-        (fmul (destructuring-bind (a b) (last-n 2)
-                (aig-or (nan (list a b)) (aig-or (aig-and (zero a) (inf b)) (aig-and (inf a) (zero b))))))
-        (fdiv (destructuring-bind (a b) (last-n 2)
-                (aig-or (nan (list a b)) (aig-or (aig-and (zero a) (zero b)) (aig-and (inf a) (inf b))))))
-        (fsqrt (destructuring-bind (a) (last-n 1)
-                 (aig-or (nan (list a)) (aig-and (sign a) (logxor 1 (zero a))))))
-        (ffma (destructuring-bind (a b c) (last-n 3)
-                (let* ((invalid-product (aig-or (aig-and (zero a) (inf b)) (aig-and (inf a) (zero b))))
-                       (inf-product (aig-and (aig-or (inf a) (inf b)) (logxor 1 invalid-product))))
-                  (aig-or (nan (list a b c))
-                          (aig-or invalid-product
-                                  (aig-and (aig-and inf-product (inf c))
-                                           (aig-xor (aig-xor (sign a) (sign b)) (sign c))))))))
-        ((flt fle feq fcvt fround-int) (nan operands))
-        (t (let ((r 0)) (dolist (v operands r) (setq r (aig-or r (bv-fnonfinite v w)))))))))
+  (defun bv-fnonfinite (v w) (fp-bv-fnonfinite v w))
+  (defun bv-fzero (v w) (fp-bv-fzero v w))
+  (defun bv-fnan (v w) (fp-bv-fnan v w))
+  (defun bv-finf (v w) (fp-bv-finf v w))
+  (defun bv-fnan-result (op operands w) (fp-bv-fnan-result op w operands))
 
   (defvar *prove-fdir32* nil
     "t: a sum of singles in a directed rounding is spelled as FDIR-SUM32
@@ -1711,255 +1652,157 @@
 
   (defvar *prove-no-twosum* nil
     "t: host computes directed :f64 fadd directly, so do not expand guest :f64 fadd via TwoSum")
+  (defvar *prove-magic-int-to-f* nil
+    "t: either side uses the #x4330000000000000 magic-number int-to-f spelling")
+  (defvar *prove-magic-truncate* nil
+    "t: either side uses the #x4338000000000000 magic-number fcvt-to-int spelling")
 
   (defun float-exact-spelling (x)
     "-> X spelled by an exact case (FEXACT-ALTERNATIVES' first) and the case's
-     name, or nil; a difference is always the sum of the negated subtrahend,
-     and an operation whose mode is a value the choice among its modes"
-    (cond ((fexact-mode-choice x) (values (fexact-mode-choice x) *fexact-mode-case*))
-          ((and *prove-fdir32* (eq (car x) 'fadd) (eq (second x) :f32) (= (length x) 5)
-                (member (third x) '(:rtz :rup :rdn)))
-           (values (fdir-sum32 (fourth x) (fifth x) (third x)) *fexact-fdir32-case*))
-          ((and (eq (car x) 'fsub) (= (length x) 5))
-           (values `(fadd ,(second x) ,(third x) ,(fourth x) (fneg ,(second x) ,(fifth x))) nil))
-          ((fexact-f32-compare x) (values (fexact-f32-compare x) *fexact-f32-compare-case*))
-          ((eq (car x) 'fcvt-to-int)
-           (when (and (= (length x) 6) (not (integerp (fourth x)))
-                      (integerp (fifth x)) (integerp (sixth x)) (<= (fifth x) (sixth x)))
-             (let ((alt (first (fexact-truncate x))))
-               (and alt (values alt "truncation by the magic number")))))
-          ((and *prove-no-twosum* (eq (car x) 'fadd) (eq (second x) :f64) (member (third x) '(:rup :rtz)))
-           nil)
-          (t (let ((alt (first (fexact-alternatives x))))
-               (and alt (values alt (case (car x)
-                                      (fmul "exact product") (fadd "TwoSum step")
-                                      (ffma "exact product of a fused multiply-add")
-                                      (int-to-f "exact integer conversion")
-                                      (fdiv "RTZ quotient by the FMA residual")
-                                      (t "sign-bit spelling"))))))))
+     name (or nil when the spelling is an exact tautology), or nil. Bit-level
+     float primitives, comparisons, min/max, conversions, and small-format
+     arithmetic are bit-blasted directly with zero sampling."
+    (let ((op (car x)) (fmt (second x)))
+      (cond ((and (not (fp-small-arith-p fmt))
+                  (member op '(fadd fsub fmul fdiv ffma fsqrt))
+                  (fexact-mode-choice x))
+             ;; Exhaustive 0..4 mode split over <=4 bits is a formal tautology (no sampling).
+             (values (fexact-mode-choice x) nil))
+            ((and *prove-fdir32* (eq op 'fadd) (eq fmt :f32) (= (length x) 5)
+                  (member (third x) '(:rtz :rup :rdn)))
+             (values (fdir-sum32 (fourth x) (fifth x) (third x)) *fexact-fdir32-case*))
+            ((and (eq op 'fsub) (not (fp-small-arith-p fmt)) (= (length x) 5))
+             (values `(fadd ,fmt ,(third x) ,(fourth x) (fneg ,fmt ,(fifth x))) nil))
+            ((eq op 'fcvt-to-int)
+             (when (and *prove-magic-truncate* (= (length x) 6) (not (integerp (fourth x)))
+                        (integerp (fifth x)) (integerp (sixth x)) (<= (fifth x) (sixth x)))
+               (let ((alt (first (fexact-truncate x))))
+                 (and alt (values alt "truncation by the magic number")))))
+            ((eq op 'int-to-f)
+             (when *prove-magic-int-to-f*
+               (let ((alt (first (fexact-int-to-f x))))
+                 (and alt (values alt "exact integer conversion")))))
+            ((and *prove-no-twosum* (eq op 'fadd) (eq fmt :f64) (member (third x) '(:rup :rtz)))
+             nil)
+            ((member op '(fmul fadd ffma fdiv))
+             (when (not (fp-small-arith-p fmt))
+               (let ((alt (first (fexact-alternatives x))))
+                 (and alt (values alt (case op
+                                        (fmul "exact product") (fadd "TwoSum step")
+                                        (ffma "exact product of a fused multiply-add")
+                                        (fdiv "RTZ quotient by the FMA residual")))))))
+            (t nil))))
 
   (defun prove-rounding-mode (rm env)
-    "RM as a rounding mode code 0..4 (:rne :rna :rtz :rup :rdn), or nil"
+    "RM as a rounding mode code 0..4 (:rne :rna :rtz :rup :rdn), or a 3-bit BV proved in 0..4, or nil."
     (cond ((integerp rm) (and (<= 0 rm 4) rm))
           ((keywordp rm) (position rm '(:rne :rna :rtz :rup :rdn)))
-          (t (let ((k (field-const rm env))) (and k (<= 0 k 4) k)))))
+          (t (let ((k (const-int rm nil)))
+               (if k
+                   (and (<= 0 k 4) k)
+                   (let* ((v (blast rm env nil))
+                          (c (bv-constant v)))
+                     (cond (c (and (<= 0 c 4) c))
+                           (*prove-run* nil)
+                           ((eq (aig-sat (aig-and *blast-path*
+                                                  (aig-or (bv-lt v (bv-const 0))
+                                                          (bv-lt (bv-const 4) v)))
+                                         10000)
+                                :unsat)
+                            (bv-low v 3))
+                           (t nil))))))))
 
-  (defun bv-ieee-inc (rm sign lsb rbit sticky)
-    "the literal: 1 if a magnitude cut after LSB, with round bit RBIT and sticky
-     bit STICKY below, rounds up in magnitude in rounding mode RM (0..4:
-     :rne :rna :rtz :rup :rdn), matching core's IEEE-INC"
-    (case rm
-      (0 (aig-and rbit (aig-or sticky lsb)))
-      (1 rbit)
-      (2 0)
-      (3 (aig-and (aig-or rbit sticky) (logxor 1 sign)))
-      (t (aig-and (aig-or rbit sticky) sign))))
+  (defun bv-ieee-inc (rm sign lsb rbit sticky) (fp-bv-ieee-inc rm sign lsb rbit sticky))
+  (defun bv-rshift-sticky (m s sbits) (fp-bv-rshift-sticky m s sbits))
 
-  (defun bv-rshift-sticky (m s sbits)
-    "Right-shift the unsigned N-bit literal array M by the low SBITS bits of
-     exact vector S, returning (values q rbit sticky): Q is the N-bit quotient
-     array, RBIT the highest shifted-out bit (weight 1/2), and STICKY the OR of
-     all bits below RBIT."
-    (let* ((n (length m)) (x m) (r 0) (st 0))
-      (dotimes (j sbits (values x r st))
-        (let* ((step (ash 1 j))
-               (sel (bv-bit s j))
-               (old-x x)
-               (new-r (if (<= step n) (svref old-x (1- step)) 0))
-               (dropped (aig-or st r)))
-          (dotimes (i (min (1- step) n))
-            (setq dropped (aig-or dropped (svref old-x i))))
-          (setq x (bv-make n (lambda (i)
-                               (aig-mux sel (if (< (+ i step) n) (svref old-x (+ i step)) 0)
-                                        (svref old-x i))))
-                r (aig-mux sel new-r r)
-                st (aig-mux sel dropped st))))))
+  (defun prove-host-nan-val (key is-nan operands fmt)
+    "Deterministic host NaN output for bit-blasted float ops (fround-int, fcvt, scale, small-fmt arith)."
+    (let* ((w (float-width fmt))
+           (hit (find-if (lambda (e)
+                           (and (= (length (first e)) (length key))
+                                (every (lambda (x y)
+                                         (if (and (vectorp x) (vectorp y)) (lits-equal x y) (equal x y)))
+                                       (first e) key)
+                                (= (length (second e)) (length operands))
+                                (every #'lits-equal (second e) operands)))
+                         *prove-fround-nans*)))
+      (if hit
+          (third hit)
+          (let ((any (bv-input w)))
+            (when (or *prove-host-ieee-nan* (eq (car key) 'fround-int))
+              (push (aig-or (logxor 1 is-nan) (fp-bv-fnan any fmt)) *prove-float-facts*))
+            (push (list key operands any) *prove-fround-nans*)
+            any))))
 
   (defun blast-fcvt-to-int (x env w &optional flags)
-    "Exact IEEE-754 bit-blasting of (fcvt-to-int FMT RM A LO HI) for binary32
-     and binary64, matching core's IEEE-TO-INT: 0 for NaN; LO or HI by sign for
-     infinities and magnitudes >= 2^K (K = max(|LO|,|HI|)'s bit length, < 126);
-     exact rounded magnitude via BV-RSHIFT-STICKY and BV-IEEE-INC otherwise,
-     signed and saturated to [LO, HI]. FLAGS true: its flags word instead
-     (FFLAGS of it, IEEE-TO-INT's): invalid for a NaN, an infinity or a value
-     out of [LO, HI] (a magnitude >= 2^K is), else inexact where A had a
-     fraction (the bits the rounding cut, or a nonzero magnitude below 1/2)"
-    (unless (= (length x) 6)
-      (unprovable "a malformed fcvt-to-int" x))
-    (let* ((rm (prove-rounding-mode (third x) env))
+    (declare (ignore w))
+    (unless (= (length x) 6) (unprovable "a malformed fcvt-to-int" x))
+    (let* ((fmt (second x))
+           (rm (prove-rounding-mode (third x) env))
            (lo (field-const (fifth x) env))
            (hi (field-const (sixth x) env)))
-      (unless (and rm lo hi (< (abs lo) (ash 1 126)) (< (abs hi) (ash 1 126)))
+      (unless (and (float-width fmt) rm lo hi (< (abs lo) (ash 1 126)) (< (abs hi) (ash 1 126)))
         (unprovable "a conversion with unsupported mode or bounds" x))
-      (multiple-value-bind (wm we bias) (if (= w 64) (values 52 11 1023) (values 23 8 127))
-        (let* ((k (max (integer-length (abs lo)) (integer-length (abs hi))))
-               (a (bv-low (blast (fourth x) env w) w))
-               (sign (bv-bit a (1- w)))
-               (frac (bv-make wm (lambda (i) (bv-bit a i))))
-               (frac-nz 0)
-               (be (bv-make (1+ we) (lambda (i) (if (< i we) (bv-bit a (+ wm i)) 0))))
-               (be-zero (bv-zerop be))
-               (be-max 1))
-          (dotimes (i wm) (setq frac-nz (aig-or frac-nz (svref frac i))))
-          (dotimes (i we) (setq be-max (aig-and be-max (svref be i))))
-          (let* ((is-nan (aig-and be-max frac-nz))
-                 (is-zero (aig-and be-zero (logxor 1 frac-nz)))
-                 (ge-k (logxor 1 (bv-lt be (bv-const (+ bias k)))))
-                 (lt-half (bv-lt be (bv-const (1- bias))))
-                 (ge-wm (logxor 1 (bv-lt be (bv-const (+ bias wm)))))
-                 (tiny-mag (bv-unsigned (vector (aig-and (logxor 1 is-zero) (bv-ieee-inc rm sign 0 0 1)))))
-                 (m (bv-make (1+ wm) (lambda (i) (if (< i wm) (svref frac i) 1))))
-                 (s (bv-sub (bv-const (+ bias wm)) be nil))
-                 (cut 0)
-                 (mag-frac
-                   (multiple-value-bind (q rbit sticky) (bv-rshift-sticky m s (integer-length (1+ wm)))
-                     (setq cut (aig-or rbit sticky))
-                     (let* ((inc (bv-ieee-inc rm sign (svref q 0) rbit sticky))
-                            (fw (min k wm))
-                            (qu (bv-make (+ fw 2) (lambda (i) (if (< i fw) (svref q i) 0)))))
-                       (bv-add qu (bv-const 0) inc (+ fw 2)))))
-                 (mag (if (> k wm)
-                          (let* ((sh (bv-sub be (bv-const (+ bias wm)) nil))
-                                 (shbits (integer-length (1- (- k wm))))
-                                 (u (bv-make k (lambda (i) (if (<= i wm) (svref m i) 0)))))
-                            (dotimes (j shbits)
-                              (let* ((step (ash 1 j)) (sel (bv-bit sh j)) (old u))
-                                (setq u (bv-make k (lambda (i)
-                                                     (aig-mux sel (if (< i step) 0 (svref old (- i step)))
-                                                              (svref old i)))))))
-                            (let ((mag-int (bv-unsigned u)))
-                              (bv-mux lt-half tiny-mag (bv-mux ge-wm mag-int mag-frac nil) nil)))
-                          (bv-mux lt-half tiny-mag mag-frac nil)))
-                 (v (bv-mux sign (bv-neg mag nil) mag nil))
-                 (v-lo (bv-const lo))
-                 (v-hi (bv-const hi)))
-            (if flags
-                (let* ((invalid (aig-or is-nan (aig-or ge-k (aig-or (bv-lt v v-lo) (bv-lt v-hi v)))))
-                       (inexact (aig-mux lt-half (logxor 1 is-zero) (aig-and (logxor 1 ge-wm) cut))))
-                  (bv-make 6 (lambda (i) (case i (0 invalid) (4 (aig-and (logxor 1 invalid) inexact)) (t 0)))))
-                (let* ((clamped (bv-mux (bv-lt v v-lo) v-lo (bv-mux (bv-lt v-hi v) v-hi v nil) nil))
-                       (sat (bv-mux sign v-lo v-hi nil))
-                       (non-nan (bv-mux ge-k sat clamped nil)))
-                  (bv-trim (bv-mux is-nan (bv-const 0) non-nan nil)))))))))
+      (fp-bv-fcvt-to-int fmt rm (blast (fourth x) env (float-width fmt)) lo hi flags)))
 
   (defun blast-int-to-f-flags (x env)
-    "Exact bit-blasting of (fflags int-to-f FMT RM I), FMT binary32 or binary64: inexact where I, a 65-bit
-     two's complement integer (BLAST-INT-TO-F), has a bit set more than the format's precision below its
-     leading one; no other flag (no integer of 65 bits overflows either format, nor is tiny). The same in
-     every mode"
     (let* ((fmt (third x))
-           (p (case fmt (:f32 24) (:f64 53) (t (unprovable "an integer conversion's flags of that format" x))))
-           (v (bv-low (blast (fifth x) env 65) 65))
-           (sign (bv-bit v 64))
-           (mag (bv-mux sign (bv-neg (bv-make 66 (lambda (i) (bv-bit v (min i 64)))) 66) v 66))
-           (n 65)
-           (por (make-array n))
-           (higher 0)
-           (inexact 0))
-      (dotimes (i n)
-        (setf (svref por i) (aig-or (if (> i 0) (svref por (1- i)) 0) (bv-bit mag i))))
-      (loop for l from (1- n) downto p
-            do (let ((lead (aig-and (bv-bit mag l) (logxor 1 higher))))
-                 (setq inexact (aig-or inexact (aig-and lead (svref por (- l p))))
-                       higher (aig-or higher (bv-bit mag l)))))
-      (bv-make 6 (lambda (i) (if (= i 4) inexact 0)))))
+           (rm (prove-rounding-mode (fourth x) env)))
+      (unless (and (float-width fmt) rm)
+        (unprovable "an integer conversion's flags of that format" x))
+      (fp-bv-int-to-f-flags fmt rm (blast (fifth x) env 65))))
 
   (defun blast-conversion-flags (x env)
-    "(fflags fcvt-to-int FMT RM A LO HI) or (fflags int-to-f FMT RM I), binary32 or binary64, exact
-     (BLAST-FCVT-TO-INT, BLAST-INT-TO-F-FLAGS); a counterexample run evaluates it; nil for another"
+    "Exact bit-blasting of (fflags OP ...) for fcvt-to-int, int-to-f, fcvt, comparisons, and min/max."
     (let* ((tail (member :tiny (cdr x)))
+           (tiny (if tail (second tail) :after))
            (args (subseq (cdr x) 0 (- (length (cdr x)) (length tail))))
            (op (first args)) (fmt (second args)) (w (float-width fmt)))
-      (when (and (member fmt '(:f32 :f64))
-                 (or (and (eq op 'fcvt-to-int) (= (length args) 6)) (and (eq op 'int-to-f) (= (length args) 4))))
-        (if *prove-run*
-            (let* ((rm (prove-rounding-mode (third args) env))
-                   (vals (mapcar (lambda (a)
-                                   (let ((k (bv-constant (blast a env nil))))
-                                     (unless k (throw 'prove-run "a conversion operand that is no constant"))
-                                     k))
-                                 (cddr (cdr args))))
-                   (kw (nth rm '(:rne :rna :rtz :rup :rdn))))
-              (bv-const (if (eq op 'fcvt-to-int)
-                            (eval `(fflags fcvt-to-int ,fmt ,kw ,(ldb (byte w 0) (first vals)) ,(second vals) ,(third vals)))
-                            (eval `(fflags int-to-f ,fmt ,kw ,(first vals))))))
-            (if (eq op 'fcvt-to-int)
-                (blast-fcvt-to-int args env w t)
-                (blast-int-to-f-flags x env))))))
+      (cond
+        ((and (member op '(feq flt fle funord fmin fmax fminnum fmaxnum)) w (= (length args) 4))
+         (if *prove-run*
+             (let ((va (bv-constant (blast (third args) env nil)))
+                   (vb (bv-constant (blast (fourth args) env nil))))
+               (unless (and va vb) (throw 'prove-run "a float operand that is no constant"))
+               (bv-const (eval `(fflags ,op ,fmt ,(ldb (byte w 0) va) ,(ldb (byte w 0) vb)))))
+             (fp-bv-cmp-minmax-flags (blast (third args) env w) (blast (fourth args) env w) fmt)))
+        ((and (eq op 'fcvt) (= (length args) 5) w (float-width (third args)) (member tiny '(:before :after)))
+         (let ((from (third args)) (rm (prove-rounding-mode (fourth args) env)))
+           (unless rm (unprovable "a conversion's flags with unsupported rounding mode" x))
+           (if *prove-run*
+               (let* ((k (bv-constant (blast (fifth args) env nil)))
+                      (rc (if (integerp rm) rm (bv-constant rm))))
+                 (unless (and k rc (<= 0 rc 4)) (throw 'prove-run "a conversion operand that is no constant"))
+                 (bv-const (eval `(fflags fcvt ,fmt ,from ,(nth rc '(:rne :rna :rtz :rup :rdn))
+                                          ,(ldb (byte (float-width from) 0) k) :tiny ,tiny))))
+               (fp-bv-fcvt fmt from rm (blast (fifth args) env (float-width from)) :flags t :tiny tiny))))
+        ((and w (or (and (eq op 'fcvt-to-int) (= (length args) 6)) (and (eq op 'int-to-f) (= (length args) 4))))
+         (if *prove-run*
+             (let* ((rm (prove-rounding-mode (third args) env))
+                    (rc (if (integerp rm) rm (and rm (bv-constant rm))))
+                    (vals (mapcar (lambda (a)
+                                    (let ((k (bv-constant (blast a env nil))))
+                                      (unless k (throw 'prove-run "a conversion operand that is no constant"))
+                                      k))
+                                  (cddr (cdr args))))
+                    (kw (and rc (<= 0 rc 4) (nth rc '(:rne :rna :rtz :rup :rdn)))))
+               (unless kw (throw 'prove-run "a conversion rounding mode that is no constant"))
+               (bv-const (if (eq op 'fcvt-to-int)
+                             (eval `(fflags fcvt-to-int ,fmt ,kw ,(ldb (byte w 0) (first vals)) ,(second vals) ,(third vals)))
+                             (eval `(fflags int-to-f ,fmt ,kw ,(first vals))))))
+             (if (eq op 'fcvt-to-int)
+                 (blast-fcvt-to-int args env w t)
+                 (blast-int-to-f-flags x env))))
+        (t nil))))
 
   (defun blast-fround-int (x env w)
-    "Exact IEEE-754 bit-blasting of (fround-int FMT RM A) for binary32 and
-     binary64, matching core's IEEE-ROUND-INT (roundToIntegral). On NaN:
-     guest gives core's default NaN; host gives an arbitrary NaN (IEEE 754 6.2)."
-    (unless (= (length x) 4)
-      (unprovable "a malformed fround-int" x))
-    (let ((rm (prove-rounding-mode (third x) env)))
-      (unless rm (unprovable "a fround-int with unsupported rounding mode" x))
-      (multiple-value-bind (wm we bias dnan)
-          (if (= w 64) (values 52 11 1023 #x7FF8000000000000) (values 23 8 127 #x7FC00000))
-        (let* ((a (bv-low (blast (fourth x) env w) w))
-               (sign (bv-bit a (1- w)))
-               (frac (bv-make wm (lambda (i) (bv-bit a i))))
-               (frac-nz 0)
-               (be (bv-make (1+ we) (lambda (i) (if (< i we) (bv-bit a (+ wm i)) 0))))
-               (be-zero (bv-zerop be))
-               (be-max 1))
-          (dotimes (i wm) (setq frac-nz (aig-or frac-nz (svref frac i))))
-          (dotimes (i we) (setq be-max (aig-and be-max (svref be i))))
-          (let* ((is-nan (aig-and be-max frac-nz))
-                 (is-zero (aig-and be-zero (logxor 1 frac-nz)))
-                 (ge-wm (logxor 1 (bv-lt be (bv-const (+ bias wm)))))
-                 (keep (aig-or is-zero ge-wm))
-                 (lt-one (bv-lt be (bv-const bias)))
-                 (eq-half (bv-eq be (bv-const (1- bias))))
-                 (inc-small (bv-ieee-inc rm sign 0 eq-half (aig-mux eq-half frac-nz 1)))
-                 (res-small (bv-make (1+ w)
-                              (lambda (i)
-                                (cond ((< i wm) 0)
-                                      ((< i (1- w)) (if (logbitp (- i wm) bias) inc-small 0))
-                                      ((= i (1- w)) sign)
-                                      (t 0)))))
-                 (m (bv-make (1+ wm) (lambda (i) (if (< i wm) (svref frac i) 1))))
-                 (s (bv-sub (bv-const (+ bias wm)) be nil))
-                 (sbits (integer-length (1+ wm)))
-                 (inc-mid
-                   (multiple-value-bind (q rbit sticky) (bv-rshift-sticky m s sbits)
-                     (bv-ieee-inc rm sign (svref q 0) rbit sticky)))
-                 (step (let ((v (bv-make (1+ wm) (lambda (i) (if (= i 0) 1 0)))))
-                         (dotimes (j sbits v)
-                           (let* ((k (ash 1 j)) (sel (bv-bit s j)) (old v))
-                             (setq v (bv-make (1+ wm) (lambda (i)
-                                                        (aig-mux sel (if (< i k) 0 (svref old (- i k)))
-                                                                 (svref old i)))))))))
-                 (below (let ((b (make-array (1+ wm) :initial-element 0)))
-                          (loop for i from (1- wm) downto 0
-                                do (setf (svref b i) (aig-or (svref b (1+ i)) (svref step (1+ i)))))
-                          b))
-                 (body-base (bv-make w (lambda (i)
-                                         (cond ((< i wm) (aig-and (svref frac i) (logxor 1 (svref below i))))
-                                               ((< i (1- w)) (svref be (- i wm)))
-                                               (t 0)))))
-                 (body-inc (bv-make w (lambda (i) (if (<= i wm) (aig-and inc-mid (svref step i)) 0))))
-                 (body (bv-add body-base body-inc 0 (1- w)))
-                 (res-mid (bv-make (1+ w)
-                            (lambda (i)
-                              (cond ((< i (1- w)) (svref body i))
-                                    ((= i (1- w)) sign)
-                                    (t 0)))))
-                 (non-nan (bv-mux keep a (bv-mux lt-one res-small res-mid nil) nil))
-                 (nan-val (if (not *prove-host*)
-                              (bv-const dnan)
-                              (let ((hit (find-if (lambda (e)
-                                                    (and (eq (first e) (second x)) (eql (second e) rm)
-                                                         (lits-equal (third e) a)))
-                                                  *prove-fround-nans*)))
-                                (if hit
-                                    (fourth hit)
-                                    (let ((any (bv-input w)))
-                                      (push (aig-or (logxor 1 is-nan) (bv-fnan any w)) *prove-float-facts*)
-                                      (push (list (second x) rm a any) *prove-fround-nans*)
-                                      any))))))
-            (bv-low (bv-mux is-nan nan-val non-nan nil) w))))))
+    (unless (= (length x) 4) (unprovable "a malformed fround-int" x))
+    (let ((fmt (second x)) (rm (prove-rounding-mode (third x) env)))
+      (unless (and (float-width fmt) rm) (unprovable "a fround-int with unsupported rounding mode" x))
+      (fp-bv-fround-int fmt rm (blast (fourth x) env w)
+                        :host-p *prove-host*
+                        :host-nan-fn (lambda (is-nan av)
+                                       (prove-host-nan-val (list 'fround-int fmt rm) is-nan (list av) fmt)))))
 
   (defun blast-float (x env)
     (let* ((op (car x)) (fmt (second x)) (w (float-width fmt)))
@@ -1970,183 +1813,183 @@
           (when case (pushnew case *prove-exact* :test #'string=))
           (return-from blast-float (blast alt env nil))))
       (case op
-        ;; an integer converted: a function of the integer (BLAST-INT-TO-F); conversions to integer
-        ;; and roundToIntegral: exact IEEE-754 bit-blasting (BLAST-FCVT-TO-INT, BLAST-FROUND-INT)
         (int-to-f (or (blast-int-to-f-exact x env w) (blast-int-to-f x env w)))
         (fcvt-to-int (blast-fcvt-to-int x env w))
         (fround-int (blast-fround-int x env w))
-        (fneg (let ((v (blast (third x) env w)))
-                (bv-make (1+ w) (lambda (i) (cond ((= i (1- w)) (logxor 1 (bv-bit v i))) ((< i w) (bv-bit v i)) (t 0))))))
-        (fabs (let ((v (blast (third x) env w)))
-                (bv-make (1+ w) (lambda (i) (if (< i (1- w)) (bv-bit v i) 0)))))
-        (fsign (let ((v (blast (third x) env w))) (bv-unsigned (vector (bv-bit v (1- w))))))
-        (funord (let ((a (bv-low (blast (third x) env w) w)) (b (bv-low (blast (fourth x) env w) w)))
-                  (bv-unsigned (vector (aig-or (bv-fnan a w) (bv-fnan b w))))))
+        (fneg (fp-bv-fneg (blast (third x) env w) fmt))
+        (fabs (fp-bv-fabs (blast (third x) env w) fmt))
+        (fcopysign (fp-bv-fcopysign (blast (third x) env w) (blast (fourth x) env w) fmt))
+        (fsign (fp-bv-fsign (blast (third x) env w) fmt))
+        (fquiet (fp-bv-fquiet (blast (third x) env w) fmt))
+        (fdefault-nan (fp-bv-fdefault-nan fmt))
+        (fcanon (fp-bv-fcanon (blast (third x) env w) fmt))
+        ((fdaz fftz) (fp-bv-flush-subnormal (blast (third x) env w) fmt))
+        (finfinity (fp-bv-finfinity (blast (third x) env 1) fmt))
+        ((feq flt fle funord)
+         (let* ((av (bv-low (blast (third x) env w) w))
+                (bv (bv-low (blast (fourth x) env w) w))
+                (res (fp-bv-fcmp op av bv fmt)))
+           (if (and *prove-host* (not *prove-host-ieee-nan*) (member op '(feq flt fle))
+                    (not (and (eq op 'feq) (lits-equal av bv))))
+               (let* ((key (list op fmt))
+                      (ops (list av bv))
+                      (hit (find-if (lambda (e)
+                                      (and (equal (first e) key)
+                                           (= (length (second e)) 2)
+                                           (every #'lits-equal (second e) ops)))
+                                    *prove-fround-nans*))
+                      (any (if hit (third hit)
+                               (let ((v (bv-input 1)))
+                                 (push (list key ops v) *prove-fround-nans*)
+                                 v))))
+                 (bv-mux (aig-or (fp-bv-fnan av fmt) (fp-bv-fnan bv fmt)) any res nil))
+               res)))
+        (fcmp-signals
+         (unless (and (= (length x) 5) (member (third x) '(:eq :lt :le :unord)))
+           (unprovable "a signaling comparison predicate the prover does not know" x))
+         (fp-bv-fcmp op (blast (fourth x) env w) (blast (fifth x) env w) fmt))
+        ((fmin fmax fminnum fmaxnum)
+         (let ((av (bv-low (blast (third x) env w) w))
+               (bv (bv-low (blast (fourth x) env w) w)))
+           (fp-bv-fminmax op av bv fmt
+                          :host-p *prove-host*
+                          :host-nan-fn (lambda (is-nan args)
+                                         (prove-host-nan-val (list op fmt) is-nan args fmt)))))
         (t
-         (let* ((rm (and (keywordp (third x)) (third x)))
-                (operands (mapcar (lambda (a) (bv-low (blast a env w) w)) (if rm (cdddr x) (cddr x))))
-                (other (bv-fnan-result op operands w))
-                (rw (if (member op '(flt fle feq)) 1 w))
-                (key (list op fmt rm))
-                (same (find-if (lambda (a) (and (equal (first a) key) (eq (fourth a) *prove-host*)
-                                                (every #'lits-equal (second a) operands)))
-                               *prove-floats*)))
-           ;; a value against itself: equal unless it is a NaN
-           (when (and (eq op 'feq) (lits-equal (first operands) (second operands)))
-             (return-from blast-float (bv-unsigned (vector (logxor 1 (bv-fnan (first operands) w))))))
-           ;; the same operation of the same operands on the same side: its value
-           ;; (a host form is deterministic for any operands, as the kit's primitive is)
-           (when same (return-from blast-float (fifth same)))
-         (let ((result (bv-input rw)))
-           (cond ((and (= rw 64) (multiple-value-bind (z lo hi) (double-facts x)
-                                   (declare (ignore lo))
-                                   (and z (or (null hi) (< hi 2047)))))
-                  (pushnew "finite results by the operands' facts" *prove-exact* :test #'string=)
-                  (push (logxor 1 (bv-fnonfinite result 64)) *prove-float-facts*))
-                 ;; no NaN (a quotient by a value that may be zero is an infinity at worst)
-                 ((and (= rw 64) (fnonnan-p x))
-                  (pushnew "results no NaN by the operands' facts" *prove-exact* :test #'string=)
-                  (push (logxor 1 (bv-fnan result 64)) *prove-float-facts*)))
-           ;; IEEE 754 (7.2): an operation gives a NaN only from a NaN operand or an invalid one
-           ;; (BV-FNAN-RESULT), so a value no NaN goes into and no invalid case makes is no NaN; and a
-           ;; primitive whose result is a NaN, of a NaN operand or an invalid case, gives the core's default
-           ;; NaN (the quiet positive one: src/core/float.lisp, "the primitives"), which a guest whose
-           ;; description lets its operations make their NaNs (the SPU's doubles) reads
-           ;; an ordered comparison (flt, fle, feq) of a NaN is false (IEEE 754, 5.11)
-           (when (and (member op '(flt fle feq)) (= rw 1))
-             (let ((nan-in 0))
-               (dolist (v operands) (setq nan-in (aig-or nan-in (bv-fnan v w))))
-               (push (aig-or (logxor 1 nan-in) (logxor 1 (bv-bit result 0))) *prove-float-facts*)))
-           (when (= rw w)
-             (push (aig-or other (logxor 1 (bv-fnan result w))) *prove-float-facts*)
-             ;; a sum with an infinite operand and no NaN result is that infinity (IEEE 754 6.1)
-             (when (and (eq op 'fadd) (= (length operands) 2))
-               (dolist (v operands)
-                 (push (aig-or (aig-or other (logxor 1 (bv-finf v w))) (bv-eq (bv-low result w) v)) *prove-float-facts*)))
-             (loop for (x p) in (and (eq op 'fmul) (eq rm :rne) (list operands (reverse operands)))
-                   when (loop for i below (if (= w 64) 52 23) always (eql (bv-bit p i) 0)) ; perhaps a power of two
-                     do (pushnew core::*fscale-case* *prove-exact* :test #'string=)
-                        (push (blast-bool (core::fscale-fact fmt 'x 'p 'r) `((x . ,x) (p . ,p) (r . ,result))) *prove-float-facts*))
-             (when (member op '(fadd fsub fmul fdiv fsqrt ffma fround-int))
-               ;; and such an operation's NaN cases (BV-FNAN-RESULT: a NaN operand, an invalid one) give a
-               ;; NaN (IEEE 754 6.2, 7.2)
-               (push (aig-or (logxor 1 other) (bv-fnan result w)) *prove-float-facts*)
-               (push (aig-or (logxor 1 other) (bv-eq result (bv-const (if (= w 64) #x7FF8000000000000 #x7FC00000))))
-                     *prove-float-facts*)))
-           ;; a host form whose result is a NaN: any value; under *PROVE-HOST-IEEE-NAN* any NaN for an
-           ;; arithmetic operation, whose NaN cases BV-FNAN-RESULT gives exactly (IEEE 754 6.2: its
-           ;; payload the host's), and a comparison's IEEE value
-           (let ((out (cond ((not *prove-host*) result)
-                            ((not *prove-host-ieee-nan*) (bv-mux other (bv-input rw) result nil))
-                            ((and (= rw w) (member op '(fadd fsub fmul fdiv fsqrt ffma fround-int)))
-                             (let ((any (bv-input rw)))
-                               (push (aig-or (logxor 1 other) (bv-fnan any w)) *prove-float-facts*)
-                               (bv-mux other any result nil)))
-                            ;; a comparison: the IEEE one (above)
-                            ((member op '(flt fle feq)) result)
-                            (t (bv-mux other (bv-input rw) result nil)))))
-             (push (list key operands result *prove-host* out other) *prove-floats*)
-             ;; a guest's directed result, tied to its spelling from the result to nearest once the plan
-             ;; is blasted (fpflags.lisp's FFLAGS-RESIDUAL-FACTS)
-             (when (and (not *prove-host*) (fboundp 'fflags-residual-facts) (fexact-directed-op-p x))
-               (push (list key x env result w) *prove-directed*))
-             out)))))))
+         (when (and (keywordp (third x)) (not (member (third x) '(:rne :rna :rtz :rup :rdn))))
+           (unprovable "a float rounding mode the prover does not know" x))
+         ;; Full exact bit-blasting for :f16 / :bf16 arithmetic
+         (when (and (fp-small-arith-p fmt) (member op '(fadd fsub fmul fdiv fsqrt ffma)))
+           (let ((rm (prove-rounding-mode (third x) env)))
+             (unless rm (unprovable "a float rounding mode the prover does not know" x))
+             (let* ((ops (mapcar (lambda (a) (bv-low (blast a env w) w)) (cdddr x)))
+                    (nan-fn (lambda (is-nan args) (prove-host-nan-val (list op fmt rm) is-nan args fmt))))
+               (return-from blast-float
+                 (ecase op
+                   (fadd (fp-bv-add fmt rm (first ops) (second ops) :host-p *prove-host* :host-nan-fn nan-fn))
+                   (fsub (fp-bv-sub fmt rm (first ops) (second ops) :host-p *prove-host* :host-nan-fn nan-fn))
+                   (fmul (fp-bv-mul fmt rm (first ops) (second ops) :host-p *prove-host* :host-nan-fn nan-fn))
+                   (fdiv (fp-bv-div fmt rm (first ops) (second ops) :host-p *prove-host* :host-nan-fn nan-fn))
+                   (fsqrt (fp-bv-sqrt fmt rm (first ops) :host-p *prove-host* :host-nan-fn nan-fn))
+                   (ffma (fp-bv-fma fmt rm (first ops) (second ops) (third ops) :host-p *prove-host* :host-nan-fn nan-fn)))))))
+         (let* ((rm-code (and (member op '(fmul fdiv)) (prove-rounding-mode (third x) env)))
+                (rm (cond ((keywordp (third x)) (third x))
+                          ((and (integerp rm-code) (<= 0 rm-code 4))
+                           (nth rm-code '(:rne :rna :rtz :rup :rdn)))
+                          ((member op '(fadd fsub ffma fsqrt))
+                           (let ((k (field-const (third x) env)))
+                             (and k (<= 0 k 4) (nth k '(:rne :rna :rtz :rup :rdn)))))
+                          (t nil)))
+                (scale-ops (when (and rm-code (= (length (cdddr x)) 2))
+                             (mapcar (lambda (a) (bv-low (blast a env w) w)) (cdddr x)))))
+           ;; Exact bit-blasted power-of-two scaling (fmul/fdiv by 0, inf, or ±2^k, zero sampling)
+           (when scale-ops
+             (let ((nan-fn (lambda (is-nan args) (prove-host-nan-val (list op fmt rm-code) is-nan args fmt))))
+               (cond ((and (eq op 'fmul) (fp-bv-pow2-candidate-p (second scale-ops) fmt))
+                      (return-from blast-float
+                        (fp-bv-scale fmt rm-code (first scale-ops) (second scale-ops) :host-p *prove-host* :host-nan-fn nan-fn)))
+                     ((and (eq op 'fmul) (fp-bv-pow2-candidate-p (first scale-ops) fmt))
+                      (return-from blast-float
+                        (fp-bv-scale fmt rm-code (second scale-ops) (first scale-ops) :host-p *prove-host* :host-nan-fn nan-fn)))
+                     ((and (eq op 'fdiv) (fp-bv-pow2-candidate-p (second scale-ops) fmt))
+                      (return-from blast-float
+                        (fp-bv-scale fmt rm-code (first scale-ops) (second scale-ops)
+                                     :divide-p t :host-p *prove-host* :host-nan-fn nan-fn))))))
+           (let* ((fops (or scale-ops (mapcar (lambda (a) (bv-low (blast a env w) w)) (cdddr x))))
+                  (operands (if rm fops (cons (blast (third x) env nil) fops)))
+                  (other (fp-bv-fnan-result op fmt operands))
+                  (key (list op fmt rm))
+                  (same (find-if (lambda (a) (and (equal (first a) key) (eq (fourth a) *prove-host*)
+                                                  (= (length (second a)) (length operands))
+                                                  (every #'lits-equal (second a) operands)))
+                                 *prove-floats*)))
+             (when same (return-from blast-float (fifth same)))
+             (let ((result (bv-input w)))
+               (cond ((and (= w 64) (multiple-value-bind (z lo hi) (double-facts x)
+                                      (declare (ignore lo))
+                                      (and z (or (null hi) (< hi 2047)))))
+                      (pushnew "finite results by the operands' facts" *prove-exact* :test #'string=)
+                      (push (logxor 1 (bv-fnonfinite result 64)) *prove-float-facts*))
+                     ((and (= w 64) (fnonnan-p x))
+                      (pushnew "results no NaN by the operands' facts" *prove-exact* :test #'string=)
+                      (push (logxor 1 (bv-fnan result 64)) *prove-float-facts*)))
+               (when rm
+                 (dolist (f (fp-bv-arith-facts op fmt rm operands result))
+                   (push f *prove-float-facts*)))
+               (let ((out (cond ((not *prove-host*) result)
+                                ((not *prove-host-ieee-nan*) (bv-mux other (bv-input w) result nil))
+                                ((member op '(fadd fsub fmul fdiv fsqrt ffma fround-int))
+                                 (let ((any (bv-input w)))
+                                   (push (aig-or (logxor 1 other) (fp-bv-fnan any fmt)) *prove-float-facts*)
+                                   (bv-mux other any result nil)))
+                                (t (bv-mux other (bv-input w) result nil)))))
+                 (push (list key operands result *prove-host* out other) *prove-floats*)
+                 (when (and (not *prove-host*) (fboundp 'fflags-residual-facts) (fexact-directed-op-p x))
+                   (push (list key x env result w) *prove-directed*))
+                 out))))))))
 
   (defun blast-int-to-f-exact (x env w)
-    "Exact IEEE-754 bit-blasting of (int-to-f FMT RM I) for binary32 and binary64, matching core's
-     IEEE-FROM-INT: I read as a 65-bit two's complement integer (as BLAST-INT-TO-F reads it), +0 for 0,
-     else its magnitude normalized (its leading one counted by halving shifts), cut to the format's
-     precision and rounded in RM (BV-IEEE-INC), a carry out of the significand one more in the exponent
-     (no 65-bit integer overflows either format); nil for another format or a mode not known"
-    (let ((rm (prove-rounding-mode (third x) env)))
-      (when (and rm (member (second x) '(:f32 :f64)))
-        (multiple-value-bind (p bias) (if (= w 64) (values 53 1023) (values 24 127))
-          (let* ((v (bv-low (blast (fourth x) env 65) 65))
-                 (sign (bv-bit v 64))
-                 (mag (bv-mux sign (bv-neg (bv-make 66 (lambda (i) (bv-bit v (min i 64)))) 66) v 66))
-                 (n (bv-make 65 (lambda (i) (bv-bit mag i))))
-                 (lz-bits nil)
-                 (zero (bv-zerop n)))
-            ;; normalize: the leading one moved to bit 64, the shift's bits (64 32 ... 1) kept
-            (dolist (j '(64 32 16 8 4 2 1))
-              (let* ((top 1))
-                (loop for i from (- 65 j) below 65 do (setq top (aig-and top (logxor 1 (svref n i)))))
-                (let ((old n) (sel top))
-                  (setq n (bv-make 65 (lambda (i) (aig-mux sel (if (>= i j) (svref old (- i j)) 0) (svref old i))))))
-                (push (cons j top) lz-bits)))
-            (let* ((lz (bv-unsigned (bv-make 7 (lambda (k) (cdr (assoc (ash 1 k) lz-bits))))))
-                   (lsb (svref n (- 65 p)))
-                   (rbit (svref n (- 64 p)))
-                   (sticky (let ((r 0)) (dotimes (i (- 64 p) r) (setq r (aig-or r (svref n i))))))
-                   (inc (bv-ieee-inc rm sign lsb rbit sticky))
-                   (sig (bv-add (bv-unsigned (bv-make p (lambda (i) (svref n (+ (- 65 p) i))))) (bv-const 0) inc (+ p 2)))
-                   (carry (bv-bit sig p))
-                   ;; the biased exponent: bias + 64 - lz, one more on a carry
-                   (e (bv-add (bv-sub (bv-const (+ bias 64)) lz nil) (bv-const 0) carry nil))
-                   (ew (- w p))
-                   (bits (bv-make w (lambda (i)
-                                      (cond ((< i (1- p)) (aig-and (logxor 1 carry) (bv-bit sig i)))
-                                            ((< i (1- w)) (bv-bit e (- i (1- p))))
-                                            (t sign))))))
-              (declare (ignore ew))
-              (bv-mux zero (bv-const 0) (bv-unsigned bits) nil)))))))
+    (declare (ignore w))
+    (let ((fmt (second x)) (rm (prove-rounding-mode (third x) env)))
+      (when (and rm (float-width fmt))
+        (fp-bv-int-to-f fmt rm (blast (fourth x) env 65)))))
 
   (defun blast-int-to-f (x env w)
-    "(int-to-f FMT MODE V), an integer converted to a float, as a float operation (BLAST-FLOAT): a function of
-     V's value, read as a 65-bit two's complement integer so that a signed source and an unsigned one of
-     the same bits are other operands, one input per application (FLOAT-ACKERMANN); its result W bits and
-     no NaN, on either side (IEEE 754, 5.4.1: every integer converts to a number)"
-    (let* ((operand (bv-low (blast (fourth x) env 65) 65))
-           (key (list 'int-to-f (second x) (third x)))
+    (when (keywordp (third x))
+      (unprovable "an integer conversion rounding mode the prover does not know" x))
+    (let* ((rm-v (blast (third x) env nil))
+           (operand (bv-low (blast (fourth x) env 65) 65))
+           (operands (list rm-v operand))
+           (key (list 'int-to-f (second x) nil))
            (same (find-if (lambda (e) (and (equal (first e) key) (eq (fourth e) *prove-host*)
-                                           (lits-equal (first (second e)) operand)))
+                                           (= (length (second e)) 2)
+                                           (every #'lits-equal (second e) operands)))
                           *prove-floats*)))
       (when same (return-from blast-int-to-f (fifth same)))
       (let ((result (bv-input w)))
-        (push (logxor 1 (bv-fnan result w)) *prove-float-facts*)
-        (push (list key (list operand) result *prove-host* result 0) *prove-floats*)
+        (push (logxor 1 (fp-bv-fnan result (second x))) *prove-float-facts*)
+        (push (list key operands result *prove-host* result 0) *prove-floats*)
         result)))
 
   (defun blast-fcvt (x env)
-    "(fcvt TO FROM MODE A), a conversion between formats, as a float operation (BLAST-FLOAT): a function
-     of A's FROM bits in MODE, one input per application (FLOAT-ACKERMANN), a host form's any value where
-     A is a NaN (x86 keeps the payload's high bits, which the primitive need not), and no NaN where A is
-     none (IEEE 754, 7.2)"
+    "Exact IEEE 754 bit-blasting of (fcvt TO FROM RM A) across :f16/:bf16/:f32/:f64."
     (destructuring-bind (to from rm a) (cdr x)
       (let ((wt (float-width to)) (wf (float-width from)))
         (unless (and wt wf) (unprovable "a float format the prover does not know" x))
         (when *prove-run* (return-from blast-fcvt (run-fcvt x env)))
-        (let* ((operand (bv-low (blast a env wf) wf))
-               (other (bv-fnan operand wf))
-               (key (list 'fcvt to from rm))
-               (same (find-if (lambda (e) (and (equal (first e) key) (eq (fourth e) *prove-host*)
-                                               (lits-equal (first (second e)) operand)))
-                              *prove-floats*)))
-          (when same (return-from blast-fcvt (fifth same)))
-          (let* ((result (bv-input wt))
-                 (out (bv-mux other (if *prove-host* (bv-input wt) (bv-const (if (= wt 32) #x7FC00000 #x7FF8000000000000))) result nil)))
-            (push (aig-or other (logxor 1 (bv-fnan result wt))) *prove-float-facts*)
-            ;; a conversion to a wider format is exact (IEEE 754-2019 5.4.2), so its result has the
-            ;; operand's sign and is an infinity, a zero or neither as the operand is: the fused
-            ;; multiply-add of widened singles sees the classes the singles have (fpflags.lisp's residual)
-            (when (> wt wf)
-              (flet ((same (x y) (logxor 1 (aig-xor x y))))
-                (push (aig-or other (aig-and (same (bv-bit result (1- wt)) (bv-bit operand (1- wf)))
-                                             (aig-and (same (bv-finf result wt) (bv-finf operand wf))
-                                                      (same (bv-fzero result wt) (bv-fzero operand wf)))))
-                      *prove-float-facts*)))
-            (push (list key (list operand) result *prove-host* out other) *prove-floats*)
+        (let ((rm-val (prove-rounding-mode rm env)))
+          (unless rm-val (unprovable "a conversion with unsupported rounding mode" x))
+          (let* ((av (bv-low (blast a env wf) wf))
+                 (out (fp-bv-fcvt to from rm-val av
+                                  :host-p *prove-host*
+                                  :host-nan-fn (lambda (is-nan v)
+                                                 (prove-host-nan-val (list 'fcvt to from rm-val) is-nan (list v) to)))))
             ;; a guest's fused result rounded to odd (FFLAGS-RESIDUAL-FACTS)
-            (when (and (not *prove-host*) (equal key '(fcvt :f32 :f64 :rne)) (tree-has 'ffma a))
+            (when (and (not *prove-host*) (eq to :f32) (eq from :f64) (eq rm :rne) (tree-has 'ffma a))
               (push (list '(ffma :f64 :rtz) x env out wt) *prove-directed*))
             out)))))
 
   (defun run-fcvt (x env)
     "(fcvt TO FROM MODE A) of a constant A (a counterexample run): the core's primitive"
     (destructuring-bind (to from rm a) (cdr x)
-      (let ((k (bv-constant (blast a env nil))))
-        (unless k (throw 'prove-run "a float operand that is no constant"))
-        (bv-const (eval `(fcvt ,to ,from ,rm ,(ldb (byte (float-width from) 0) k)))))))
+      (let* ((k (bv-constant (blast a env nil)))
+             (rm-val (cond ((keywordp rm) (and (member rm '(:rne :rna :rtz :rup :rdn)) rm))
+                           ((integerp rm) (and (<= 0 rm 4) (nth rm '(:rne :rna :rtz :rup :rdn))))
+                           (t (let ((c (bv-constant (blast rm env nil))))
+                                (and c (<= 0 c 4) (nth c '(:rne :rna :rtz :rup :rdn))))))))
+        (unless (and k rm-val) (throw 'prove-run "a float operand that is no constant"))
+        (let* ((wt (float-width to))
+               (val (ldb (byte (float-width from) 0) k))
+               (res (eval `(fcvt ,to ,from ,rm-val ,val))))
+          (when *prove-host*
+            (multiple-value-bind (ww we wm bias maxe) (fp-format-spec to)
+              (declare (ignore ww bias))
+              (when (and (= (ldb (byte we wm) res) maxe) (/= (ldb (byte wm 0) res) 0))
+                (push (list (list 'fcvt to from rm-val) val) *prove-run-fed*)
+                (when *prove-run-other*
+                  (return-from run-fcvt
+                    (bv-const (logxor res (if *prove-host-ieee-nan* (ash 1 (1- wt)) (1- (ash 1 wt))))))))))
+          (bv-const res)))))
 
   ;; ---- a counterexample run ----------------------------------------------------------
   ;; A float operation is a free function in the question the solver gets, so
@@ -2171,38 +2014,50 @@
   (defun run-float (x env w)
     "float form X of constants (a counterexample run): the core's primitive"
     (let* ((op (car x)) (fmt (second x))
-           (rm (and (or (keywordp (third x))
-                        (and (integerp (third x)) (member op '(fadd fsub fmul fdiv ffma fsqrt fround-int int-to-f fcvt-to-int))))
-                    (third x)))
-           (vals (loop for a in (if rm (cdddr x) (cddr x)) for i from 0
+           (has-rm (member op '(fadd fsub fmul fdiv ffma fsqrt fround-int int-to-f fcvt-to-int)))
+           (rm (when has-rm
+                 (cond ((keywordp (third x))
+                        (unless (member (third x) '(:rne :rna :rtz :rup :rdn))
+                          (throw 'prove-run "a rounding mode that is not known"))
+                        (third x))
+                       ((integerp (third x))
+                        (unless (<= 0 (third x) 4) (throw 'prove-run "a rounding mode that is out of range"))
+                        (nth (third x) '(:rne :rna :rtz :rup :rdn)))
+                       (t (let ((c (bv-constant (blast (third x) env nil))))
+                            (unless (and c (<= 0 c 4)) (throw 'prove-run "a rounding mode that is no constant"))
+                            (nth c '(:rne :rna :rtz :rup :rdn)))))))
+           (pred (and (eq op 'fcmp-signals)
+                      (progn (unless (member (third x) '(:eq :lt :le :unord))
+                               (throw 'prove-run "a comparison predicate that is not known"))
+                             (third x))))
+           (raw-args (cond ((eq op 'fdefault-nan) nil)
+                           ((or has-rm pred) (cdddr x))
+                           (t (cddr x))))
+           (vals (loop for a in raw-args for i from 0
                        collect (let ((k (bv-constant (blast a env nil))))
                                  (unless k (throw 'prove-run "a float operand that is no constant"))
-                                 ;; an integer operand as it is, a pattern as its format's bits
-                                 (if (or (and (eq op 'int-to-f) (= i 0)) (and (eq op 'fcvt-to-int) (> i 0)))
-                                     k
-                                     (ldb (byte w 0) k))))))
-      ;; a host form fed what its tile does not hold for (BLAST-FLOAT's free value): operands
-      ;; whose IEEE result is a NaN, or a comparison's NaN operand
-      (when (and *prove-host* (member op (if *prove-host-ieee-nan*
-                                             '(fadd fsub fmul fdiv ffma fsqrt fround-int)
-                                             '(fadd fsub fmul fdiv ffma fsqrt fround-int flt fle feq))))
-        (flet ((nan (k) (let ((fw (if (= w 64) 52 23)))
-                          (and (= (ldb (byte (if (= w 64) 11 8) fw) k) (if (= w 64) 2047 255))
-                               (/= (ldb (byte fw 0) k) 0)))))
-          (when (and (if (member op '(flt fle feq))
-                         (some #'nan vals)
-                         (nan (ldb (byte w 0) (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals)))))
-                     ;; a value against itself is a test of its bits (BLAST-FLOAT)
-                     (not (and (eq op 'feq) (= (first vals) (second vals)))))
-            (push (cons (list op fmt rm) vals) *prove-run-fed*)
-            (when *prove-run-other*
-              (return-from run-float
-                ;; under *PROVE-HOST-IEEE-NAN* (or fround-int) another NaN: the sign flipped
-                (bv-const (logxor (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals))
-                                  (cond ((member op '(flt fle feq)) 1)
-                                        ((or *prove-host-ieee-nan* (eq op 'fround-int)) (ash 1 (1- w)))
-                                        (t (1- (ash 1 w)))))))))))
-      (bv-const (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals)))))
+                                 (cond ((or (and (eq op 'int-to-f) (= i 0)) (and (eq op 'fcvt-to-int) (> i 0))) k)
+                                       ((eq op 'finfinity) (ldb (byte 1 0) k))
+                                       (t (ldb (byte w 0) k)))))))
+      (when (and *prove-host*
+                 (member op (if *prove-host-ieee-nan*
+                                '(fadd fsub fmul fdiv ffma fsqrt fround-int fmin fmax fminnum fmaxnum)
+                                '(fadd fsub fmul fdiv ffma fsqrt fround-int fmin fmax fminnum fmaxnum flt fle feq))))
+        (multiple-value-bind (ww we wm bias maxe) (fp-format-spec fmt)
+          (declare (ignore ww bias))
+          (flet ((nan (k) (and (= (ldb (byte we wm) k) maxe) (/= (ldb (byte wm 0) k) 0))))
+            (when (and (if (member op '(flt fle feq))
+                           (some #'nan vals)
+                           (nan (ldb (byte w 0) (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals)))))
+                       (not (and (eq op 'feq) (= (first vals) (second vals)))))
+              (push (cons (list op fmt rm) vals) *prove-run-fed*)
+              (when *prove-run-other*
+                (return-from run-float
+                  (bv-const (logxor (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals))
+                                    (cond ((member op '(flt fle feq)) 1)
+                                          ((or *prove-host-ieee-nan* (eq op 'fround-int)) (ash 1 (1- w)))
+                                          (t (1- (ash 1 w))))))))))))
+      (bv-const (eval `(,op ,fmt ,@(and rm (list rm)) ,@(and pred (list pred)) ,@vals)))))
 
   (defun run-once (inputs bytes sides assume other)
     "both sides blasted with INPUTS (alist leaf -> value) and BYTES ((space .
@@ -2276,16 +2131,21 @@
   (defun float-ackermann (&optional (swapped t))
     "the literal: float applications of one operation on equal operands
      (SWAPPED: or swapped ones, for a sum, a product, an equality or a fused
-     multiply-add's factors) are equal"
+     multiply-add's factors) are equal, plus pairwise IEEE 754 sign symmetries"
     (let ((r 1))
       (loop for (a . rest) on *prove-floats*
             do (dolist (b rest)
                  (when (equal (first a) (first b))
                    (let* ((xs (second a)) (ys (second b)) (same (float-operands-equal xs ys)))
                      (when (and swapped (member (car (first a)) '(fadd fmul ffma feq)))
-                       (setq same (aig-or same (float-operands-equal (list* (second xs) (first xs) (cddr xs)) ys))))
+                       (let ((sw (cond ((or (third (first a)) (eq (car (first a)) 'feq))
+                                        (list* (second xs) (first xs) (cddr xs)))
+                                       ((>= (length xs) 3)
+                                        (list* (first xs) (third xs) (second xs) (cdddr xs)))
+                                       (t nil))))
+                         (when sw (setq same (aig-or same (float-operands-equal sw ys))))))
                      (setq r (aig-and r (aig-or (logxor 1 same) (bv-eq (third a) (third b)))))))))
-      r))
+      (if swapped (aig-and r (fp-bv-pair-axioms *prove-floats*)) r)))
 
   ;; ---- the questions -------------------------------------------------------------
 
@@ -2358,15 +2218,21 @@
            (counts (list 0 0 0 0 0 0)))
       (dolist (r rows)
         (destructuring-bind (key host ops out) r
-          (let ((at (if host 3 0))
-                (swapped (and (member (car key) '(fadd fmul ffma feq)) (list* (second ops) (first ops) (cddr ops)))))
+          (let* ((at (if host 3 0))
+                 (dyn-rm (and (null (third key))
+                              (member (car key) '(fadd fsub fmul fdiv ffma fsqrt fround-int int-to-f fcvt-to-int))))
+                 (swapped (and (member (car key) '(fadd fmul ffma feq))
+                               (if dyn-rm
+                                   (list* (first ops) (third ops) (second ops) (cdddr ops))
+                                   (list* (second ops) (first ops) (cddr ops))))))
             (incf (nth (+ at 1) counts))
             (unless (find-if (lambda (q) (and (not (eq (second q) host)) (equal (first q) key)
                                               (or (equal (third q) ops) (and swapped (equal (third q) swapped)))))
                              rows)
               (incf (nth at counts))
               ;; a key is (op format mode), a conversion's (fcvt to from mode): the call it names, then the operands
-              (unless (eql out (eval `(,@(remove nil key) ,@ops)))
+              (unless (and (or (not dyn-rm) (and (integerp (first ops)) (<= 0 (first ops) 4)))
+                           (eql out (eval `(,@(remove nil key) ,@ops))))
                 (incf (nth (+ at 2) counts)))))))
       (and (> (+ (first counts) (fourth counts)) 0) counts)))
 
@@ -2690,6 +2556,10 @@
                      (*prove-mul-entries* nil)
                      (*prove-mul-hits* 0)
                      (*prove-no-twosum* (and (fp-directed-fadd64-p b) (not (and (consp a) (eq (car a) 'ffma)))))
+                     (*prove-magic-int-to-f* (or (fp-tree-has-const-p a #x4330000000000000)
+                                                 (fp-tree-has-const-p b #x4330000000000000)))
+                     (*prove-magic-truncate* (or (fp-tree-has-const-p a #x4338000000000000)
+                                                 (fp-tree-has-const-p b #x4338000000000000)))
                      (*prove-div-abstract* (case abstract (:divs (list nil)) (:rems (list nil :rems)))))
                  (let ((pre 1) (pre-exact nil))
                    (when assume
@@ -2979,31 +2849,39 @@
                 title (length rows) (count :proved rows :key (lambda (r) (car (fourth r))))))))
 
   (defun prove-report (title rows)
-    "ROWS: ((name status microseconds) ...); prints the counts (times only
-     with ctil's --set prove-times=1: golden files stay stable)"
+    "ROWS: ((name status microseconds) ...); prints formal SAT (:proved) vs
+     sample-checked (:sampled) rows and counts (times only with --set prove-times=1)"
     (let ((times (%setting-safe "prove-times")) (*print-pretty* nil))
       (dolist (r rows)
-        (format t "~(~A~): ~(~A~)~@[ ~A~]~@[, :assume ~(~S~)~]~@[, ~A~]~@[, by the exact cases: ~{~A~^, ~}~]~@[ ~Dus~]~%" (first r) (car (second r))
-                (and (member (car (second r)) '(:refuted :unsupported :unknown)) (second (second r))
-                     (format nil "~S" (second (second r))))
-                (and (eq (car (second r)) :proved) (getf (cdr (second r)) :assume))
-                (cond ((eq (car (second r)) :proved) (getf (cdr (second r)) :lemma))
-                      ((and (eq (car (second r)) :refuted) (getf (cddr (second r)) :values))
-                       (refuted-values-text (cddr (second r))))
-                      ((and (eq (car (second r)) :refuted) (getf (cddr (second r)) :unpaired))
-                       (format nil "~A~@[; not run there: ~A~]" (float-unpaired-text (getf (cddr (second r)) :unpaired))
-                               (getf (cddr (second r)) :not-run))))
-                ;; each with its samples of this run (FEXACT-CHECK)
-                (and (eq (car (second r)) :proved)
-                     (mapcar (lambda (c) (let ((e (cdr (assoc c *fexact-checked* :test #'string=))))
-                                           (if e (format nil "~A (0 of ~D sampled differ)" c (cdr e)) c)))
-                             (getf (cdr (second r)) :exact)))
-                (and times (third r))))
-      (format t "~A: ~D coverings, ~D proved, ~D refuted, ~D unknown, ~D unsupported~@[, ~D ms~]~%"
-              title (length rows)
-              (count :proved rows :key #'caadr) (count :refuted rows :key #'caadr)
-              (count :unknown rows :key #'caadr) (count :unsupported rows :key #'caadr)
-              (and times (round (reduce #'+ (mapcar #'third rows)) 1000)))
+        (let* ((st (second r))
+               (kind (prove-proof-kind st))
+               (sampled-p (eq kind :sampled)))
+          (format t "~(~A~): ~(~A~)~@[~A~]~@[ ~A~]~@[, :assume ~(~S~)~]~@[, ~A~]~@[, by the exact cases: ~{~A~^, ~}~]~@[ ~Dus~]~%"
+                  (first r) (car st) (and sampled-p " [sampled]")
+                  (and (member (car st) '(:refuted :unsupported :unknown)) (second st)
+                       (format nil "~S" (second st)))
+                  (and (eq (car st) :proved) (getf (cdr st) :assume))
+                  (cond ((eq (car st) :proved) (getf (cdr st) :lemma))
+                        ((and (eq (car st) :refuted) (getf (cddr st) :values))
+                         (refuted-values-text (cddr st)))
+                        ((and (eq (car st) :refuted) (getf (cddr st) :unpaired))
+                         (format nil "~A~@[; not run there: ~A~]" (float-unpaired-text (getf (cddr st) :unpaired))
+                                 (getf (cddr st) :not-run))))
+                  ;; each with its samples of this run (FEXACT-CHECK)
+                  (and (eq (car st) :proved)
+                       (mapcar (lambda (c) (let ((e (cdr (assoc c *fexact-checked* :test #'string=))))
+                                             (if e (format nil "~A (0 of ~D sampled differ)" c (cdr e)) c)))
+                               (getf (cdr st) :exact)))
+                  (and times (third r)))))
+      (let* ((n-proved (count :proved rows :key #'caadr))
+             (n-sampled (count :sampled rows :key (lambda (r) (prove-proof-kind (second r)))))
+             (n-sat (- n-proved n-sampled)))
+        (format t "~A: ~D coverings, ~D proved~@[~A~], ~D refuted, ~D unknown, ~D unsupported~@[, ~D ms~]~%"
+                title (length rows) n-proved
+                (and (> n-sampled 0) (format nil " (~D SAT, ~D sampled)" n-sat n-sampled))
+                (count :refuted rows :key #'caadr)
+                (count :unknown rows :key #'caadr) (count :unsupported rows :key #'caadr)
+                (and times (round (reduce #'+ (mapcar #'third rows)) 1000))))
       (print-no-trap-report title rows)))
 
   (defun %setting-safe (name)
