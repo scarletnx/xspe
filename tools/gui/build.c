@@ -278,7 +278,6 @@ static char *target_file(Graph *g, Target *t)
 	return f;
 }
 
-#ifdef __APPLE__
 static int prop_is_true(const char *s)
 {
 	char b[8];
@@ -288,7 +287,6 @@ static int prop_is_true(const char *s)
 	b[i] = 0;
 	return !strcmp(b, "ON") || !strcmp(b, "TRUE") || !strcmp(b, "YES") || !strcmp(b, "1");
 }
-#endif
 
 /* the link's words that make a shared library: Mach-O's install name is INSTALL_NAME_DIR's when the build has it
    (BUILD_WITH_INSTALL_NAME_DIR), else @rpath's; ELF's is the soname */
@@ -1183,6 +1181,7 @@ static struct {
 	int first;	 /* its folder comes first on the PATH before it runs */
 	char layer[PATH_MAX];
 	int broken;
+	int allow_llvm22, refused_llvm22;
 } cc_search;
 
 static int cc_takes(const char *path)
@@ -1199,6 +1198,17 @@ static int cc_takes(const char *path)
 			snprintf(cc_search.layer, sizeof cc_search.layer, "%s", path);
 		printf("-- passed over: %s makes programs of MSYS2 or Cygwin, not of Windows\n", path);
 		return 0;
+	}
+	/* Mirror xspe_compiler_check in cmake/compilercheck.cmake only for automatic discovery.
+	   An explicit compiler goes through the project's own diagnostic. */
+	if (cc_search.out && !cc_search.allow_llvm22) {
+		char id[64], ver[64];
+		compiler_id(path, id, sizeof id, ver, sizeof ver);
+		if (!strcmp(id, "Clang") && strtoul(ver, NULL, 10) == 22) {
+			cc_search.refused_llvm22 = 1;
+			printf("-- passed over: %s (Clang %s miscompiles AVX-512 vector shifts)\n", path, ver);
+			return 0;
+		}
 	}
 	if (cc_search.out && cc_works(path, cc_search.out, 1)) {
 		cc_search.broken++;
@@ -1275,11 +1285,18 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	uname(&u);
 	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc, gcc or clang, else xcc */
 	const char *ccdef = NULL;
-	for (const char **d = o->defs; d && *d; d++)
-		if (!strncmp(*d, "CMAKE_C_COMPILER=", 17))
-			ccdef = *d + 17;
 	char *cc = NULL;
 	memset(&cc_search, 0, sizeof cc_search);
+	for (const char **d = o->defs; d && *d; d++) {
+		const char *eq = strchr(*d, '=');
+		if (!eq)
+			continue;
+		size_t n = strcspn(*d, ":=");
+		if (n == strlen("CMAKE_C_COMPILER") && !strncmp(*d, "CMAKE_C_COMPILER", n))
+			ccdef = eq + 1;
+		else if (n == strlen("XSPE_ALLOW_LLVM22") && !strncmp(*d, "XSPE_ALLOW_LLVM22", n))
+			cc_search.allow_llvm22 = prop_is_true(eq + 1);
+	}
 	if (ccdef && !strcmp(ccdef, "xcc")) {
 		cc = find_xcc(o->self);
 	} else if (ccdef && *ccdef) {
@@ -1295,15 +1312,18 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 			cc_search.first = 1;
 			cc = find_cc(names, n, bins);
 		}
-		if (!cc && !cc_search.layer[0]) {
+		if (!cc && (!cc_search.layer[0] || cc_search.refused_llvm22)) {
 			cc = find_xcc(o->self);
 			if (cc)
 				printf("-- no cc, gcc or clang %s: the C compiler is xcc, %s\n",
-				       cc_search.broken ? "that works is on the PATH" : "is on the PATH", cc);
+				       cc_search.broken || cc_search.refused_llvm22 ? "that works is on the PATH" : "is on the PATH", cc);
 		}
 	}
 	if (!cc) {
-		if (cc_search.layer[0])
+		if (cc_search.refused_llvm22)
+			printf("error: no usable C compiler: Clang 22 was refused and no xcc was found beside this program or on the PATH. "
+			       "Use Clang 23 or later or GCC, or pass -D XSPE_ALLOW_LLVM22=ON to accept the AVX-512 risk.\n");
+		else if (cc_search.layer[0])
 			printf("error: %s makes programs of MSYS2 or Cygwin, not of Windows, and so no kit. Install a C compiler for "
 			       "Windows, MSYS2's of UCRT64 (pacman -S mingw-w64-ucrt-x86_64-gcc) or llvm-mingw, and put the folder of "
 			       "its gcc.exe or clang.exe on the PATH\n",
