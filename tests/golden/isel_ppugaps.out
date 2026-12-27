@@ -3,7 +3,7 @@ ppu gaps: 28/28 planned, 0 refusals
   fcmpo: 1
   vmaxfp: 1
   vminfp: 1
-  vnmsubfp: 1
+  vnmsubfp: 2
   vrlb: 1
   vrlh: 1
   vrlw: 1
