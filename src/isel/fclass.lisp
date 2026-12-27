@@ -36,7 +36,7 @@
 
 (defrewrite fquiet-32-is-quiet-bit (x)
   (fquiet :f32 x)
-  (logior x #x00400000))
+  (logior (wrap 32 x) #x00400000))
 
 ;; binary64
 (defrewrite fnan-p-64-is-magnitude-above-inf (x a b)
@@ -57,7 +57,7 @@
 
 (defrewrite fquiet-64-is-quiet-bit (x)
   (fquiet :f64 x)
-  (logior x #x0008000000000000))
+  (logior (wrap 64 x) #x0008000000000000))
 
 ;; binary32, as B2I reads a predicate
 (defrewrite b2i-fnan-p-32-is-magnitude-above-inf (x)
