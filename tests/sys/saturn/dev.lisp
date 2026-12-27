@@ -1113,6 +1113,49 @@
   (vdp2-render-frame)
   (chk "vdp2-bok-crmd1"  (screen-pixel 2 0) #x0000FF)
 
+  ;; 17. SH-2 SLEEP fast-forward (single & dual SH-2) and immediate IRQ wake-up
+  (saturn-reset)
+  (sat-write16 #x06004000 #x001B)       ; SLEEP
+  (sat-write16 #x06004002 #x0009)       ; NOP
+  (sat-write16 #x06005000 #xE02A)       ; mov #42, r0 (VBlank-in ISR)
+  (sat-write16 #x06005002 #x001B)       ; SLEEP
+  (sat-write32 #x06000100 #x06005000)   ; VBR+100h (vector 40h = VBlank-in)
+  ;; 17a. Master SH-2 enters SLEEP and fast-forwards 1,000,000 cycles in O(1)
+  (saturn-sh2-step-one *msh2*)
+  (chk "sleep-msh2-halted" (sh-stop *msh2*) 1)
+  (chk "sleep-fast-ret"    (saturn-sh2-run *msh2* 1000000) 1000000)
+  (chk "sleep-still-halt"  (sh-stop *msh2*) 1)
+  ;; 17b. Master SH-2 wakes immediately when unmasked VBlank-in IRQ arrives
+  (sat-write32 #x25FE00A0 #x0000BFFE)   ; IMS: unmask VBlank-in (bit 0)
+  (scu-raise-irq +scu-irq-vbl-in+)
+  (chk "sleep-irq-wake"    (saturn-sh2-run *msh2* 20) 20)
+  (chk "sleep-isr-r0"      (aref (sh-r *msh2*) 0) 42)
+  (chk "sleep-isr-rehalt"  (sh-stop *msh2*) 1)
+  ;; 17c. Dual SH-2: both halted in SLEEP fast-forward the full scanline budget
+  (sat-write32 #x25FE00A0 #x0000BFFF)   ; mask SCU IRQs again
+  (sat-write32 #x25FE00A4 #xFFFFFFFE)   ; ack VBlank-in
+  (setq *ssh2-on* 1)
+  (setf (sh-stop *msh2*) 1 (sh-stop *ssh2*) 1)
+  (let ((n0 *now*) (i0 *insns*) (si0 *sh2-insns*) (ev *next-event*))
+    (declare (type u64 n0 i0 si0 ev))
+    (saturn-step-block 1)
+    (let ((d (- ev n0)))
+      (declare (type u64 d))
+      (chk "sleep-dual-insns"  (wrap 32 (- *insns* i0)) (wrap 32 d))
+      (chk "sleep-dual-sh2"    (wrap 32 (- *sh2-insns* si0)) (wrap 32 (* 2 d)))
+      (chk "sleep-dual-mstop"  (sh-stop *msh2*) 1)
+      (chk "sleep-dual-sstop"  (sh-stop *ssh2*) 1)))
+  ;; 17d. Dual SH-2: Slave halted in SLEEP wakes immediately on FRT IRQ
+  (sat-write16 #x06006000 #xE177)       ; mov #119, r1 (Slave ISR)
+  (sat-write16 #x06006002 #x001B)       ; SLEEP
+  (sat-write32 (+ #x06000400 (* 4 #x64)) #x06006000) ; Slave VBR + vec 64h
+  (setf (sh-irq *ssh2*) 15 (sh-ivec *ssh2*) #x64)
+  (setq *active-sh2* 1)
+  (chk "sleep-ssh2-wake"   (saturn-sh2-run *ssh2* 20) 20)
+  (setq *active-sh2* 0)
+  (chk "sleep-ssh2-r1"     (aref (sh-r *ssh2*) 1) 119)
+  (chk "sleep-ssh2-rehalt" (sh-stop *ssh2*) 1)
+
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 
   (format t "saturn_dev: ~D failures~%" *fail*))
