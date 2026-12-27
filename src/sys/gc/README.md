@@ -68,7 +68,7 @@ Modes: `hle` (the only one; `-DXSPE_MODE`).
 | `--cpi N` | 1 | the core cycles (486 MHz) an instruction takes, 1 to 64 |
 | `--raster-check N` | 0: never | every N-th EFB copy or CPU read of the EFB after a draw, the GPU's EFB read back and compared with the reference rasterizer's, which draws beside it (`raster check copy C: EFB equal`, or `N of M pixels differ, the first (x,y) gpu RRGGBB, reference RRGGBB`); the GPU's EFB then carries on from the reference's; refused with `--no-gpu` |
 | `--cards` | off: no cards inserted | EXI memory cards in slots A and B: `FS-ROOT/gc/cardA.raw` and `cardB.raw`, made blank (2 MiB, unformatted) when absent, auto-sized for existing 512 KiB–8 MiB `.raw` cards, and written back whole at field end after a change |
-| `--keys FILE` | none: an encrypted disc is refused | the Wii only: the common key, from your own console ([wii](../wii/README.md), "The common key") |
+| `--keys FILE` | none: a raw encrypted partition is refused | the Wii only: the common key, from your own console ([wii](../wii/README.md), "The common key") |
 | `--nand FILE` | none: one erased block | the Wii's `lle` kit only: the console's flash with its spare bytes, 21000000h bytes, or 400h more with the console's keys ([wii](../wii/README.md), "The flash") |
 | `--nand-rw` | off: what is written goes to `FILE.xov` | the flash's file is written in place |
 | `--otp FILE` | a made-up console's | the Wii's `lle` kit only: the console's one-time memory, 128 bytes, or the 1024 of keys of a flash dump |

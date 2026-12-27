@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # A state made with an encrypted disc's partition open: no key is in the file, another run that loads it reads the partition, and
-# one without the user's key says so (keystate.lisp, built by lower_wii_keystate as EXE). All keys are made up.
+# only a raw disc needs the user's common key (keystate.lisp, built by lower_wii_keystate as EXE). All keys are made up.
 # cmake -DEXE=<program> -DOUT=dir -P keystate.cmake
 cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
@@ -20,8 +20,13 @@ foreach(kind 0 1)
     foreach(room 0 100)
         run("loaded: 0\nthe partition after it: 0 bytes wrong\n" load l${kind}.img ${kind} ${room} --load-state state${kind})
     endforeach()
-    run("loaded: 0\n.*cannot be opened again.*\nthe partition after it: 63488 bytes wrong\n"
-        none n${kind}.img ${kind} 0 --load-state state${kind})
+    if(kind EQUAL 0)
+        run("loaded: 0\n.*cannot be opened again.*\nthe partition after it: 63488 bytes wrong\n"
+            none n0.img 0 0 --load-state state0)
+    else()
+        # The mounted WIA supplies its title key again after loading the state.
+        run("loaded: 0\nthe partition after it: 0 bytes wrong\n" none n1.img 1 0 --load-state state1)
+    endif()
 endforeach()
 if(failed)
     message(FATAL_ERROR "not right:${failed}")
