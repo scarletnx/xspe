@@ -215,4 +215,77 @@
 
   (defun dag-sublis (alist tree &key (test #'eql))
     "SUBLIS's answer, sharing (DAG-WALK)"
-    (dag-walk (lambda (x) (let ((p (assoc x alist :test test))) (if p (values (cdr p) t) (values nil nil)))) tree)))
+    (dag-walk (lambda (x) (let ((p (assoc x alist :test test))) (if p (values (cdr p) t) (values nil nil)))) tree))
+
+  (defun make-vec (n &optional (init 0))
+    "fresh general vector of length N filled with INIT"
+    #+ctil (%make-vector n init)
+    #-ctil (make-array n :initial-element init))
+
+  (defmacro vec-build ((i n) &body body)
+    "fresh vector of (max N 1) elements, element I set to BODY for I in 0..N-1"
+    (let ((nv (gensym "N")) (vv (gensym "V")))
+      `(let* ((,nv ,n) (,vv (make-vec (if (> ,nv 1) ,nv 1) 0)))
+         (dotimes (,i ,nv ,vv) (setf (svref ,vv ,i) (progn ,@body))))))
+
+  (defun dag-some (fn tree)
+    "true when FN holds for some non-quoted cons in DAG TREE, visiting each shared cons once"
+    (let ((seen nil) (n 0))
+      (labels ((walk (y)
+                 (cond ((or (atom y) (eq (car y) 'quote)) nil)
+                       ((and seen (gethash y seen)) nil)
+                       ((funcall fn y) t)
+                       (t (when (and (null seen) (> (setq n (1+ n)) 64))
+                            (setq seen (make-hash-table :test 'eq)))
+                          (when seen (setf (gethash y seen) t))
+                          (or (walk (car y)) (walk (cdr y)))))))
+        (walk tree))))
+
+  (defun dag-field-value-in (x f k simp-fn)
+    "X with symbol F replaced by K, simplifying modified (:rf file idx ...) indices with SIMP-FN,
+     preserving DAG sharing"
+    (let ((memo nil) (n 0))
+      (labels ((walk (y)
+                 (cond ((eq y f) k)
+                       ((atom y) y)
+                       ((eq (car y) 'quote) y)
+                       ((and memo (nth-value 1 (gethash y memo))) (gethash y memo))
+                       (t (let ((r (if (and (eq (car y) :rf) (consp (cdr y)) (consp (cddr y)))
+                                       (let ((i (walk (third y))))
+                                         (if (eq i (third y))
+                                             y
+                                             (list* :rf (second y) (if (consp i) (funcall simp-fn i) i) (cdddr y))))
+                                       (let ((a (walk (car y))) (d (walk (cdr y))))
+                                         (if (and (eq a (car y)) (eq d (cdr y))) y (cons a d))))))
+                            (when (and (null memo) (> (setq n (1+ n)) 64))
+                              (setq memo (make-hash-table :test 'eq)))
+                            (when memo (setf (gethash y memo) r))
+                            r)))))
+        (walk x))))
+
+  (defun memo-3-get (table obj k1 k2 k3)
+    "look up (K1 K2 K3) under EQ key OBJ in TABLE -> (values val found)"
+    (dolist (e (gethash obj table) (values nil nil))
+      (when (and (eq (first e) k1) (eql (second e) k2) (eql (third e) k3))
+        (return (values (cdddr e) t)))))
+
+  (defun memo-3-put (table obj k1 k2 k3 val)
+    "store VAL under EQ key OBJ and (K1 K2 K3) in TABLE -> VAL"
+    (push (list* k1 k2 k3 val) (gethash obj table))
+    val)
+
+  (defmacro with-memo-3 ((cond-form table obj k1 k2 k3 guard-var) &body body)
+    "Memoise BODY by EQ key OBJ and (K1 K2 K3) in TABLE when COND-FORM holds and GUARD-VAR is unchanged."
+    (let ((c (gensym "C")) (h (gensym "H")) (f (gensym "F")) (g0 (gensym "G")) (r (gensym "R")))
+      `(let ((,c ,cond-form))
+         (multiple-value-bind (,h ,f) (and ,c (memo-3-get ,table ,obj ,k1 ,k2 ,k3))
+           (if ,f ,h
+               (let ((,g0 ,guard-var) (,r (progn ,@body)))
+                 (if (and ,c (= ,g0 ,guard-var)) (memo-3-put ,table ,obj ,k1 ,k2 ,k3 ,r) ,r)))))))
+
+  (defun make-bitvec-const-table (&optional (lo -1) (hi 255))
+    "Precomputed 0/1 literal bit-vectors for integers from LO through HI."
+    (let* ((len (1+ (- hi lo))) (tbl (make-vec len nil)))
+      (dotimes (j len tbl)
+        (let* ((k (+ lo j)) (n (1+ (integer-length k))))
+          (setf (svref tbl j) (vec-build (i n) (if (logbitp i k) 1 0))))))))

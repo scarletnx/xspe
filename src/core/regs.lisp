@@ -696,15 +696,17 @@
   (defun join-view-unfold (e isa)
     "E with each (:rf VIEW n) of one of ISA's :join views as its parts, (logior (ash HIGH w) LOW)"
     (let ((views (join-views isa)))
-      (labels ((walk (e)
-                 (cond ((atom e) e)
-                       ((and (eq (car e) :rf) (= (length e) 3) (symbolp (second e))
-                             (find (second e) views :key #'first :test #'same-name-p))
-                        (destructuring-bind (v lo hi lw) (find (second e) views :key #'first :test #'same-name-p)
-                          (declare (ignore v))
-                          `(logior (ash ,(join-part isa hi (third e)) ,lw) ,(join-part isa lo (third e)))))
-                       (t (cons (walk (car e)) (walk (cdr e)))))))
-        (if views (walk e) e))))
+      (if views
+          (dag-walk (lambda (x)
+                      (let ((hit (and (consp x) (eq (car x) :rf) (= (length x) 3) (symbolp (second x))
+                                      (find (second x) views :key #'first :test #'same-name-p))))
+                        (if hit
+                            (destructuring-bind (v lo hi lw) hit
+                              (declare (ignore v))
+                              (values `(logior (ash ,(join-part isa hi (third x)) ,lw) ,(join-part isa lo (third x))) t))
+                            (values nil nil))))
+                    e)
+          e)))
 
   (defun join-view-write (isa low-file high-file n low high)
     "-> the target (:rf VIEW n) and the whole value X when register N of LOW-FILE gets LOW and of HIGH-FILE

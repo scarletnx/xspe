@@ -4265,16 +4265,7 @@
   (defun field-value-in (x f k)
     "X with the field F's value K written in, the index of each register (:rf F i) that reads F then in its
      simplest form (SIMP), as symexec reads one (SX-INDEX): A64's M:Rm with M 0 is the register Rm"
-    (labels ((walk (y)
-               (cond ((eq y f) k)
-                     ((atom y) y)
-                     ((eq (car y) 'quote) y)
-                     ((and (eq (car y) :rf) (consp (cdr y)) (consp (cddr y)))
-                      (let ((i (walk (third y))))
-                        (if (eq i (third y)) y (list* :rf (second y) (if (consp i) (simp i) i) (cdddr y)))))
-                     (t (let ((a (walk (car y))) (d (walk (cdr y))))
-                          (if (and (eq a (car y)) (eq d (cdr y))) y (cons a d)))))))
-      (walk x)))
+    (core::dag-field-value-in x f k #'simp))
 
   (defun static-split-lanes (x &optional guards fixed-only)
     "X as a tree of (if (= f k) ...) over the values of the fields its lanes' indexes read (LANE-INDEX-FIELDS),
