@@ -47,7 +47,7 @@
     (vdp2-write16 #x0E0 #x0020)
     (vdp2-write16 #x0F0 #x0707)
     (mem-write 16 +vdp2-vram+ #xFC00)
-    (mem-write 16 +vdp1-fb+ #x801F)
+    (mem-write 16 +vdp1-fb-disp+ #x801F)
     (setq differ (+ differ (vdp2-compare-frame 8)))
     (when (/= (screen-pixel 0 0) #xFF0000)
       (host-write-string "FAIL priority pixel0 got ") (host-write-hex (screen-pixel 0 0) 6) (host-newline)

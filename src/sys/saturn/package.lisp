@@ -10,7 +10,7 @@
     #:+cpu-hz+ #:+line-cycles+ #:+lines-per-frame+
     #:saturn-clock-usec #:saturn-reset #:saturn-step #:saturn-run-frame #:saturn-run
     ;; memory backing addresses (sched.lisp, bus.lisp)
-    #:+bios-base+ #:+wraml-base+ #:+wramh-base+ #:+vdp1-vram+ #:+vdp1-fb+
+    #:+bios-base+ #:+wraml-base+ #:+wramh-base+ #:+vdp1-vram+ #:+vdp1-fb+ #:+vdp1-fb-disp+
     #:+vdp2-vram+ #:+vdp2-cram+ #:+scsp-ram+ #:+bup-ram+ #:+cdb-buf+
     #:sat-read8 #:sat-read16 #:sat-read32 #:sat-write8 #:sat-write16 #:sat-write32
     #:sat-peek32 #:*sat-unmapped* #:*sh-dmac-count*
@@ -32,7 +32,8 @@
     ;; HLE BIOS (bios.lisp)
     #:*bios-loaded* #:*bios-calls* #:bios-install-hle #:saturn-bios-call
     ;; VDP1 / VDP2 & picture (vdp.lisp, present.lisp)
-    #:*screen-w* #:*screen-h* #:*vdp1-cmds-run* #:*vdp2-tvmd*
+    #:*screen-w* #:*screen-h* #:*vdp1-cmds-run* #:*vdp1-swaps* #:*vdp2-tvmd*
+    #:vdp1-vblank-in #:vdp1-vblank-out
     #:saturn-size #:screen-pixel #:saturn-frame-hash #:saturn-show #:saturn-frame #:*hash-every*
     ;; loader (loader.lisp)
     #:*sat-entry* #:*sat-load-addr* #:*sat-image-kind*

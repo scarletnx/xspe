@@ -107,9 +107,12 @@ def build_saturn_prog():
     emit(mov_l_store_disp(1, 2, 6))
     load_l(2, "c1_end")
     emit(mov_l_store_disp(1, 2, 8))
-    # Trigger VDP1 PTMR = 1
+    # Trigger VDP1 PTMR = 1 and manual swap FBCR = 3 (FCM=1, FCT=1) at VBlank-out
     load_l(1, "ptmr")
     emit(mov_imm(2, 1))
+    emit(mov_w_store(1, 2))
+    load_l(1, "fbcr")
+    emit(mov_imm(2, 3))
     emit(mov_w_store(1, 2))
     # [12] sentinel 600D600Dh
     load_l(2, "good")
@@ -132,6 +135,7 @@ def build_saturn_prog():
         "v2vram": 0x25E00000,
         "tvmd": 0x25F80000,
         "v1vram": 0x25C00000,
+        "fbcr": 0x25D00002,
         "ptmr": 0x25D00004,
         "c0_w0": 0x00040000,
         "c0_col": 0x0000801F,

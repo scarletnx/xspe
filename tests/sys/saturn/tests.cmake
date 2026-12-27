@@ -30,16 +30,16 @@ if(XSPE_MACHINE STREQUAL "saturn" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x06020000 ${sat_out}/test.bin)
         set_tests_properties(saturn_kit_bin PROPERTIES FIXTURES_REQUIRED saturn_mkimg
-            PASS_REGULAR_EXPRESSION "frame 1 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
+            PASS_REGULAR_EXPRESSION "frame 2 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
         add_test(NAME saturn_kit_elf
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x06020000 ${sat_out}/test.elf)
         set_tests_properties(saturn_kit_elf PROPERTIES FIXTURES_REQUIRED saturn_mkimg
-            PASS_REGULAR_EXPRESSION "frame 1 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
+            PASS_REGULAR_EXPRESSION "frame 2 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
         add_test(NAME saturn_kit_disc
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x06020000 ${sat_out}/test.cue)
         set_tests_properties(saturn_kit_disc PROPERTIES FIXTURES_REQUIRED saturn_mkimg
-            PASS_REGULAR_EXPRESSION "frame 1 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
+            PASS_REGULAR_EXPRESSION "frame 2 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
     endif()
 endif()

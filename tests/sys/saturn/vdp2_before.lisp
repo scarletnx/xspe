@@ -5,7 +5,7 @@
 (defpackage :saturn.before
   (:use :cl :core :lib)
   (:import-from :sys.saturn #:*screen-w* #:*screen-h* #:*vdp2-tvmd* #:*vdp2-regs*
-                #:+vdp1-fb+ #:+vdp2-vram+ #:+vdp2-cram+)
+                #:+vdp1-fb-disp+ #:+vdp2-vram+ #:+vdp2-cram+)
   (:export #:vdp2-render-frame #:screen-pixel))
 
 (in-package :saturn.before)
@@ -504,7 +504,7 @@
                        spcaos r1-craof lw0-base lw1-base w h))
     (dotimes (y h)
       (let* ((srow (+ +screen+ (* y w 4)))
-             (v1row (+ +vdp1-fb+ (* y 1024)))
+             (v1row (+ +vdp1-fb-disp+ (* y 1024)))
              (bk-raw (if disp (logand (vram16 (if bk-per-line (+ bk-base y) bk-base)) #x7FFF) 0))
              (lncl-col (cram-bgr555 (logand (vram16 (if lc-per-line (+ lcta-base y) lcta-base)) #x7FF) crmd))
              (ls0-at (+ ls0-base (* (ash y (- ls0-s)) ls0-stride)))

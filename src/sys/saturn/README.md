@@ -47,7 +47,8 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
   `BUP_Init` backup RAM jump-table services.
 - **VDP1 & VDP2 (`vdp.lisp`, `present.lisp`, `show.lisp`):** VDP1 command table processor
   (full 3-bit `JP` Skip/Next/Assign/Call/Return, System and User clipping, local coordinates,
-  `EWLR`/`EWRR` erase rectangle, 8bpp/16bpp `TVMR` frame buffer, `MODR` mirroring,
+  double-buffered `FBCR` swap (`FCM`/`FCT`, `TVMR.VBE`, active-display and VBlank erase,
+  `EDSR.BEF`/`CEF`, `PTMR` auto-plot), `EWLR`/`EWRR` erase rectangle, 8bpp/16bpp `TVMR` frame buffer, `MODR` mirroring,
   all 6 colour modes `CM=0..5`, normal/scaled/distorted sprites, quad polygons, polylines, lines,
   Gouraud shading, mesh, half-luminance, half-transparency, shadow, `MON`, `ECD`,
   `EDSR` status and VDP1 draw-end IRQ) composited over VDP2 back-screen colour (`BKTAU.BKCLMD`
@@ -64,7 +65,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is not described yet
 
-- VDP1 double-buffered `FBCR` swap and VDP2 extended `EXCCEN`/gradation/mosaic (`src/isa/satvdp/README.md` has the whole list)
+- VDP2 extended `EXCCEN`/gradation/mosaic (`src/isa/satvdp/README.md` has the whole list)
 
 ## Building and testing
 

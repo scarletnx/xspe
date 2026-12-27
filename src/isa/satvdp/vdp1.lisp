@@ -200,9 +200,9 @@
     "the picture's WIDE x HIGH pixels of the frame buffer are VALUE (EWDR)"
   (once all (logior (ash wide 16) high)) (once paint value) (pixel plain) (pixel store))
 
-(defun vdp1-erase-rect (p ewlr ewrr ewdr tvmr)
-  "Erase VDP1 framebuffer rectangle EWLR..EWRR with 16-bit word EWDR under TVMR [YMIR], [MEDNAFEN-SS]."
-  (declare (type vdp1 p) (type u16 ewlr ewrr ewdr tvmr))
+(defun vdp1-erase-rect-at (p fb-base ewlr ewrr ewdr tvmr)
+  "Erase VDP1 framebuffer at FB-BASE across rectangle EWLR..EWRR with 16-bit word EWDR under TVMR [YMIR], [MEDNAFEN-SS]."
+  (declare (type vdp1 p) (type u32 fb-base) (type u16 ewlr ewrr ewdr tvmr))
   (let* ((rot8 (= (logand tvmr 7) 3))
          (stride (if rot8 256 512))
          (max-h (if rot8 512 256))
@@ -212,13 +212,19 @@
          (y1 (min (- max-h 1) (logand ewrr #x1FF))))
     (declare (type u32 stride max-h x0 x1 y0 y1))
     (when (and (< x0 x1) (<= y0 y1))
-      (if (and (not rot8) (= x0 0) (= y0 0))
+      (if (and (= fb-base +vdp1-fb-at+) (not rot8) (= x0 0) (= y0 0))
           (vdp1-erase p (wrap 16 x1) (wrap 16 (+ y1 1)) ewdr)
           (loop for y of-type u32 from y0 to y1 do
-            (let ((row (+ +vdp1-fb-at+ (ash (* y stride) 1))))
+            (let ((row (+ fb-base (ash (* y stride) 1))))
               (declare (type u32 row))
               (loop for x of-type u32 from x0 below x1 do
                 (mem-write 16 (+ row (ash x 1)) ewdr)))))))
+  nil)
+
+(defun vdp1-erase-rect (p ewlr ewrr ewdr tvmr)
+  "Erase VDP1 draw framebuffer rectangle EWLR..EWRR with 16-bit word EWDR under TVMR [YMIR], [MEDNAFEN-SS]."
+  (declare (type vdp1 p) (type u16 ewlr ewrr ewdr tvmr))
+  (vdp1-erase-rect-at p +vdp1-fb-at+ ewlr ewrr ewdr tvmr)
   nil)
 
 (defmacro command-word (at) "the 16 bits at byte AT of the command" `(mem-read 16 (+ command ,at)))

@@ -284,11 +284,12 @@
   (sat-write16 #x05C00038 10) (sat-write16 #x05C0003A 30)
   ;; VDP1 command 2: End of Command List
   (sat-write16 #x05C00040 #x8000)
-  (sat-write16 #x25D00004 1)            ; PTMR=1 trigger
+  (sat-write16 #x25D00004 1)            ; PTMR=1 trigger (draws into Draw FB)
+  (chk "vdp1-edsr" (logand (sat-read16 #x25D00010) 2) 2)
+  (vdp1-vblank-out)                    ; 1-cycle auto swap -> Display FB now holds red polygon
   (vdp2-render-frame)
   (chk "vdp2-bg-blue" (screen-pixel 0 0) #x0000FF)
   (chk "vdp1-poly-red" (screen-pixel 20 20) #xFF0000)
-  (chk "vdp1-edsr" (logand (sat-read16 #x25D00010) 2) 2)
 
   ;; 6. The same sprite is an end marker with bit 15 set. Only the second list draws it.
   (sat-write16 #x05C00000 #x8000)
@@ -300,6 +301,7 @@
   (sat-write16 #x05C00020 #x8000)
   (sat-write16 #x05C00100 #x83E0)
   (sat-write16 #x25D00006 #x801F)
+  (vdp1-vblank-in) (vdp1-vblank-out)   ; erase Display FB to #x801F & swap into Draw FB
   (sat-write16 #x25D00004 1)
   (chk "end-skips-sprite" (sat-read16 #x05C80000) #x801F)
   (chk "end-count" *vdp1-cmds-run* 2)
@@ -631,18 +633,18 @@
   (sat-write16 #x25F800E6 #x0010)       ; CRAOFB: SPCAOS=1 (+0x100)
   (sat-write16 #x25F800F0 #x0600)       ; PRISA: PRIS0=0 (hidden), PRIS1=6 (above NBG0)
   (sat-write16 #x25F800F2 #x0002)       ; PRISB: PRIS2=2 (below NBG0), PRIS3=0 (hidden)
-  ;; VDP1 FB row 0: x=0 PR=1 DC=1 (red, prio 6 > 4); x=1 PR=2 DC=2 (green, prio 2 < 4 -> NBG0 yellow wins);
-  ;;                x=2 PR=3 DC=3 (blue, prio 0 -> hidden -> NBG0 yellow wins)
-  (sat-write16 (+ #x05C80000 0) #x2001) ; PR=1 (1<<13), DC=1
-  (sat-write16 (+ #x05C80000 2) #x4002) ; PR=2 (2<<13), DC=2
-  (sat-write16 (+ #x05C80000 4) #x6003) ; PR=3 (3<<13), DC=3
+  ;; VDP1 Display FB row 0: x=0 PR=1 DC=1 (red, prio 6 > 4); x=1 PR=2 DC=2 (green, prio 2 < 4 -> NBG0 yellow wins);
+  ;;                        x=2 PR=3 DC=3 (blue, prio 0 -> hidden -> NBG0 yellow wins)
+  (mem-write 16 (+ +vdp1-fb-disp+ 0) #x2001) ; PR=1 (1<<13), DC=1
+  (mem-write 16 (+ +vdp1-fb-disp+ 2) #x4002) ; PR=2 (2<<13), DC=2
+  (mem-write 16 (+ +vdp1-fb-disp+ 4) #x6003) ; PR=3 (3<<13), DC=3
   (vdp2-render-frame)
   (chk "vdp2-sp-t1-above"  (screen-pixel 0 0) #xFF0000) ; PRIS1=6 beats NBG0=4
   (chk "vdp2-sp-t1-below"  (screen-pixel 1 0) #xFFFF00) ; PRIS2=2 loses to NBG0=4
   (chk "vdp2-sp-t1-hide0"  (screen-pixel 2 0) #xFFFF00) ; PRIS3=0 hidden -> NBG0 shows
   ;; Type 3 + SPCLMD=1: #x8000 is opaque RGB555 black when SPWINEN=0, transparent when SPWINEN=1
   (sat-write16 #x25F800F0 #x0707)       ; PRIS0=7
-  (sat-write16 (+ #x05C80000 6) #x8000)
+  (mem-write 16 (+ +vdp1-fb-disp+ 6) #x8000)
   (sat-write16 #x25F800E0 #x0023)       ; Type 3, SPCLMD=1, SPWINEN=0
   (vdp2-render-frame)
   (chk "vdp2-sp-t3-rgb0"   (screen-pixel 3 0) #x000000) ; opaque black beats yellow NBG0
@@ -660,7 +662,7 @@
   (sat-write16 #x25F800B0 #x0000)       ; RPMD = 0 (RPA)
   (sat-write16 #x25F800BC #x0001) (sat-write16 #x25F800BE #x0000) ; RPTAU/L = word 0x10000 (byte 0x20000)
   (sat-write16 #x25F800FC #x0005)       ; PRIR: RBG0 prio = 5
-  (guest-zero +vdp1-fb+ #x1000)
+  (guest-zero +vdp1-fb-disp+ #x1000)
   ;; RPA identity: dYst=1.0, dX=1.0, A=1.0, E=1.0, kx=1.0, ky=1.0, KAst=0, dKAst=1.0, dKAx=0
   (dotimes (i 48) (sat-write16 (+ #x05E20000 (* i 2)) 0))
   (sat-write32 (+ #x05E20000 #x10) #x00010000) ; dYst = 1.0
@@ -695,26 +697,26 @@
 
   ;; 12d. VDP1 EWLR/EWRR partial erase, MODR mirroring, and TVMR 8bpp framebuffer + VDP2 SPCTL Type 8/12
   (vdp-reset)
-  (guest-zero +vdp1-fb+ #x40000)
-  ;; Pre-fill FB words at (0,0) and (8,4) and (16,4) with sentinel #xBEEF
-  (sat-write16 (+ #x05C80000 0) #xBEEF)
-  (sat-write16 (+ #x05C80000 (* 4 1024) (* 8 2)) #xBEEF)
-  (sat-write16 (+ #x05C80000 (* 4 1024) (* 16 2)) #xBEEF)
+  ;; Pre-fill Display FB words at (0,0), (8,4), and (16,4) with sentinel #xBEEF
+  (mem-write 16 (+ +vdp1-fb-disp+ 0) #xBEEF)
+  (mem-write 16 (+ +vdp1-fb-disp+ (* 4 1024) (* 8 2)) #xBEEF)
+  (mem-write 16 (+ +vdp1-fb-disp+ (* 4 1024) (* 16 2)) #xBEEF)
   ;; Set EWLR=(x=8 words, y=4), EWRR=(x=16 words excl, y=5 incl), EWDR=#x1234, empty cmd list
   (sat-write16 #x05C00000 #x8000)       ; End immediately
   (sat-write16 #x25D00006 #x1234)       ; EWDR
   (sat-write16 #x25D00008 (logior (ash 1 9) 4))  ; EWLR: X1=1 (8 words), Y1=4
   (sat-write16 #x25D0000A (logior (ash 2 9) 5))  ; EWRR: X3=2 (16 words excl), Y3=5 incl
-  (sat-write16 #x25D00002 #x000A)       ; FBCR: DIE(8) + FCM(2) -> MODR bits 7:4 = 5 (0050h)
+  (sat-write16 #x25D00002 #x000B)       ; FBCR: DIE(8) + FCM(2) + FCT(1) -> MODR bits 7:4 = 5 (0050h), manual swap
   (sat-write16 #x25D00000 #x0001)       ; TVMR: TVM=1 (1024x256x8bpp) -> MODR bits 3:0 = 1
-  (sat-write16 #x25D00004 #x0002)       ; PTMR=2 (PTM1=1 -> MODR bit 8 = 0100h) + trigger erase/exec
+  (sat-write16 #x25D00004 #x0002)       ; PTMR=2 (PTM1=1 -> MODR bit 8 = 0100h, plots on swap)
   (chk "vdp1-modr"        (sat-read16 #x25D00016) #x1151)
+  (vdp1-vblank-in) (vdp1-vblank-out)    ; erase Display FB rect & swap into Draw FB
   (chk "vdp1-ew-before"   (sat-read16 (+ #x05C80000 0)) #xBEEF) ; (0,0) untouched
   (chk "vdp1-ew-inside"   (sat-read16 (+ #x05C80000 (* 4 1024) (* 8 2))) #x1234) ; (8,4) erased
   (chk "vdp1-ew-afterx"   (sat-read16 (+ #x05C80000 (* 4 1024) (* 16 2))) #xBEEF) ; x=16 exclusive -> untouched
   ;; Draw 8bpp polygon (TVMR=1, 1024x256x8bpp) at x=600..601, y=2 with byte #x82 (PR=1, DC=2 for Type 8)
-  (sat-write16 #x25D00006 #x0000)
-  (sat-write16 #x25D00008 #x0000) (sat-write16 #x25D0000A #x80DF) ; erase 512 words x 224 rows
+  (guest-zero +vdp1-fb+ #x40000)
+  (sat-write16 #x25D00002 #x0003)       ; FBCR: manual swap
   (sat-write16 #x05C00000 #x0009) (sat-write16 #x05C00014 703) (sat-write16 #x05C00016 223) ; Sys Clip 703x223
   (sat-write16 #x05C00020 #x0004) (sat-write16 #x05C00026 #x0082) ; Polygon col #x82
   (sat-write16 #x05C0002C 600) (sat-write16 #x05C0002E 2)
@@ -724,6 +726,7 @@
   (sat-write16 #x05C00040 #x8000)
   (sat-write16 #x25D00004 1)
   (chk "vdp1-8bpp-hi-px"  (sat-read16 (+ #x05C80000 (* 2 1024) 600)) #x8282)
+  (vdp1-vblank-out)                     ; swap Draw -> Display for VDP2 scanout
   ;; Composite 640x224 hi-res with VDP2 SPCTL Type 8 (8bpp: PR=bit 7=1 -> PRIS1=7, DC=bit 6:0=2) + SPCAOS=1 -> CRAM[0x102]=green!
   (sat-write16 #x25F80000 #x8002)       ; TVMD: DISP=1, 640x224 hi-res
   (sat-write16 #x25F800E0 #x0008)       ; SPCTL: Type 8 (8bpp)
@@ -808,7 +811,7 @@
   (sat-write16 #x25F800F8 #x0004)       ; PRINA: NBG0 prio 4
   (sat-write16 (+ #x05E00000 0) #x801F) ; NBG0 (0,0) = red
   (sat-write16 (+ #x05E00000 2) #x801F) ; NBG0 (1,0) = red
-  (sat-write16 (+ #x05C80000 0) #x8000) ; FB (0,0) = #x8000 (Sprite Window inside, transparent sprite!)
+  (mem-write 16 (+ +vdp1-fb-disp+ 0) #x8000) ; Display FB (0,0) = #x8000 (Sprite Window inside, transparent sprite!)
   (sat-write16 #x25F800E0 #x0033)       ; SPCTL: Type 3, SPCLMD=1, SPWINEN=1
   (sat-write16 #x25F800F0 #x0007)       ; PRISA: PRIS0=7
   (sat-write16 #x25F800D0 #x0030)       ; WCTLA: N0SWE=1 (bit 5), N0SWA=1 (bit 4, visible inside SW only)
@@ -818,7 +821,7 @@
 
   ;; 13c. Colour Calculation (CCCTL/CCRNA/CCRLB): 50:50 ratio (R=15), CCRTMD second ratio, CCMD additive, LNCLEN/LCTA, WCTLD CC window
   (sat-write16 #x25F800D0 #x0000)       ; disable WCTLA
-  (sat-write16 (+ #x05C80000 0) 0)      ; clear FB
+  (mem-write 16 (+ +vdp1-fb-disp+ 0) 0) ; clear Display FB
   ;; Back colour = pure blue (#x7C00) at VRAM word 180h
   (sat-write16 #x05E00300 #x7C00)
   (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE #x0180)
@@ -861,13 +864,74 @@
   ;; x=0: normal shadow sprite (PR=0, DC=#x7FE) shadows NBG0 red -> #x7B0000
   ;; x=1: transparent MSB shadow (#x8000, TPSDSL=1) shadows NBG0 red -> #x7B0000
   ;; x=2: non-transparent MSB self-shadow (#x8003, DC=3 blue) halves sprite itself -> #x00007B
-  (sat-write16 (+ #x05C80000 0) #x07FE)
-  (sat-write16 (+ #x05C80000 2) #x8000)
-  (sat-write16 (+ #x05C80000 4) #x8003)
+  (mem-write 16 (+ +vdp1-fb-disp+ 0) #x07FE)
+  (mem-write 16 (+ +vdp1-fb-disp+ 2) #x8000)
+  (mem-write 16 (+ +vdp1-fb-disp+ 4) #x8003)
   (vdp2-render-frame)
   (chk "vdp2-sd-normal"  (screen-pixel 0 0) #x7B0000)
   (chk "vdp2-sd-trans"   (screen-pixel 1 0) #x7B0000)
   (chk "vdp2-sd-self"    (screen-pixel 2 0) #x00007B)
+
+  ;; 14. VDP1 double-buffered FBCR swap (FCM/FCT, TVMR.VBE, EDSR.BEF/CEF, PTMR=2 auto-plot)
+  (vdp-reset)
+  (sat-write16 #x05E00000 #x0000)       ; back-screen colour at VRAM word 0 = black
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224
+  (sat-write16 #x25F800E0 #x0020)       ; SPCTL: mixed RGB555, Type 0
+  (sat-write16 #x25F800F0 #x0707)       ; PRISA: PRIS0=7
+  ;; 14a. 1-cycle auto (FCM=0): draw red pixel into Draw FB; Display FB still blank until VBlank-out swap!
+  (sat-write16 #x05C00000 #x0004) (sat-write16 #x05C00006 #x801F) ; Red 1x1 poly at (0,0)
+  (sat-write16 #x05C0000C 0) (sat-write16 #x05C0000E 0) (sat-write16 #x05C00010 0) (sat-write16 #x05C00012 0)
+  (sat-write16 #x05C00014 0) (sat-write16 #x05C00016 0) (sat-write16 #x05C00018 0) (sat-write16 #x05C0001A 0)
+  (sat-write16 #x05C00020 #x8000)
+  (sat-write16 #x25D00006 #x83E0)       ; EWDR = green
+  (sat-write16 #x25D00004 1)            ; PTMR=1 draws red into Draw FB (EDSR.CEF=1, BEF=0 -> 2)
+  (chk "vdp1-db-edsr-pre" (sat-read16 #x25D00010) 2)
+  (vdp2-render-frame)
+  (chk "vdp1-db-preswap"  (screen-pixel 0 0) #x000000) ; Display FB still blank before swap!
+  (vdp1-vblank-in)                      ; active erase clears Display FB to green (#x83E0)
+  (vdp1-vblank-out)                     ; 1-cycle swap: Display=red, Draw=green, EDSR: CEF->BEF (1)
+  (chk "vdp1-db-edsr-swp" (sat-read16 #x25D00010) 1)
+  (chk "vdp1-db-draw-ers" (sat-read16 #x05C80000) #x83E0)
+  (vdp2-render-frame)
+  (chk "vdp1-db-postswap" (screen-pixel 0 0) #xFF0000) ; Display FB now shows red!
+  ;; 14b. Manual swap-only (FCM=1, FCT=1, VBE=0): one-shot swap preserves Draw/Display without erasing
+  (sat-write16 #x25D00006 #xFC00)       ; EWDR = blue (unused since VBE=0 and no manual erase)
+  (sat-write16 #x25D00002 #x0003)       ; FBCR: FCM=1, FCT=1 (one-shot swap)
+  (let ((sw0 *vdp1-swaps*))
+    (declare (type u32 sw0))
+    (vdp1-vblank-out)                   ; swaps green->Display, red->Draw (no erase!)
+    (chk "vdp1-man-swp1"  (- *vdp1-swaps* sw0) 1)
+    (chk "vdp1-man-keep"  (sat-read16 #x05C80000) #x801F) ; old Display (red) preserved in Draw!
+    (vdp2-render-frame)
+    (chk "vdp1-man-disp"  (screen-pixel 0 0) #x00FF00)   ; green now displayed
+    (vdp1-vblank-out)                   ; FBCR not rewritten -> NO second swap!
+    (chk "vdp1-man-idle"  (- *vdp1-swaps* sw0) 1))
+  ;; 14c. Manual VBlank erase + swap (FCM=1, FCT=1, TVMR.VBE=1): VBlank-in erases Display to blue, swap puts blue in Draw
+  (sat-write16 #x25D00000 #x0008)       ; TVMR: VBE=1
+  (sat-write16 #x25D00002 #x0003)       ; FBCR: FCM=1, FCT=1
+  (vdp1-vblank-in) (vdp1-vblank-out)
+  (chk "vdp1-vbe-draw"    (sat-read16 #x05C80000) #xFC00) ; freshly erased blue in Draw!
+  (sat-write16 #x25D00000 #x0000)       ; VBE=0
+  ;; 14d. Manual erase-only (FCM=1, FCT=0): does NOT swap, schedules active-display erase of Display FB to #x0000
+  (sat-write16 #x25D00006 #x0000)
+  (sat-write16 #x25D00002 #x0002)       ; FBCR: FCM=1, FCT=0
+  (let ((sw1 *vdp1-swaps*))
+    (declare (type u32 sw1))
+    (vdp1-vblank-out)                   ; arms erase, does NOT swap
+    (chk "vdp1-ers-noswp" (- *vdp1-swaps* sw1) 0)
+    (vdp1-vblank-in)                    ; erases Display FB to 0
+    (vdp2-render-frame)
+    (chk "vdp1-ers-done"  (screen-pixel 0 0) #x000000))
+  ;; 14e. PTMR=2 (auto-plot on swap): does NOT execute on write, executes automatically into Draw FB on VBlank-out swap
+  (let ((c0 *vdp1-cmds-run*))
+    (declare (type u32 c0))
+    (sat-write16 #x05C00006 #x83FF)     ; yellow 1x1 poly at (0,0)
+    (sat-write16 #x25D00004 #x0002)     ; PTMR=2: must NOT execute immediately
+    (chk "vdp1-ptmr2-wait" (- *vdp1-cmds-run* c0) 0)
+    (sat-write16 #x25D00002 #x0003)     ; FBCR: manual swap
+    (vdp1-vblank-out)                   ; swaps AND auto-plots yellow into new Draw FB!
+    (chk "vdp1-ptmr2-ran"  (- *vdp1-cmds-run* c0) 1)
+    (chk "vdp1-ptmr2-px"   (sat-read16 #x05C80000) #x83FF))
 
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 

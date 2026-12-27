@@ -29,7 +29,7 @@
   (declare (type u32 k))
   (when (= k 0) (vdp-reset))
   (picture-fill +vdp2-cram+ 512)
-  (picture-fill +vdp1-fb+ 32768)
+  (picture-fill +vdp1-fb-disp+ 32768)
   (dotimes (i 256) (vdp2-write16 (* 2 i) (picture-any k i)))
   ;; TVMD: shown but in the seventh, 224 or 240 lines of 320, 352, 640 or 704 dots
   (vdp2-write16 #x000 (logior (if (= (logand k 7) 6) 0 #x8000) (logand (picture-any k 0) #x7FF8) (case (logand k 7) (0 0) (1 3) (2 1) (3 2) (4 5) (5 3) (6 2) (t 0))))
@@ -53,5 +53,5 @@
            (vdp2-render-frame)
            ;; what is written after that is the next picture's
            (vdp2-write16 #x028 (wrap 16 (random-bits)))
-           (picture-fill +vdp2-vram+ 4096) (picture-fill +vdp2-cram+ 64) (picture-fill +vdp1-fb+ 4096)))
+           (picture-fill +vdp2-vram+ 4096) (picture-fill +vdp2-cram+ 64) (picture-fill +vdp1-fb-disp+ 4096)))
   :pixel ((x y) (if (and (< x *screen-w*) (< y *screen-h*)) (screen-pixel x y) 0)))

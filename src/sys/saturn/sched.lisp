@@ -15,8 +15,9 @@
 (defconstant +wraml-base+ #x00200000)   ; 1 MiB Low Work RAM
 (defconstant +wraml-size+ #x00100000)
 (defconstant +scsp-ram+   #x05A00000)   ; 512 KiB SCSP Sound RAM
-(defconstant +vdp1-vram+  #x05C00000)   ; 512 KiB VDP1 VRAM
-(defconstant +vdp1-fb+    #x05C80000)   ; 256 KiB VDP1 Framebuffer
+(defconstant +vdp1-vram+    #x05C00000) ; 512 KiB VDP1 VRAM
+(defconstant +vdp1-fb+      #x05C80000) ; 256 KiB VDP1 Draw Framebuffer (SH-2 05C80000h)
+(defconstant +vdp1-fb-disp+ #x05CC0000) ; 256 KiB VDP1 Display Framebuffer (VDP2 scanout)
 (defconstant +vdp2-vram+  #x05E00000)   ; 512 KiB VDP2 VRAM
 (defconstant +vdp2-cram+  #x05F00000)   ; 4 KiB VDP2 CRAM
 (defconstant +wramh-base+ #x06000000)   ; 1 MiB High Work RAM

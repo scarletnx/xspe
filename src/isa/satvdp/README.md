@@ -16,7 +16,7 @@ The processor's code, the loops and the graph that a graphics chip runs come fro
 
 What `isa.satvdp` still leaves out:
 
-- VDP1: double-buffered `FBCR` frame buffer swap. A normal `4h` polygon command still fills its bounding box in the loop path.
+- VDP1: a normal `4h` polygon command still fills its bounding box in the loop path.
 - VDP2: extended 3-/4-layer colour calculation (`EXCCEN`), gradation (`BOKEN`), mosaic (`MZCTL`), and Rotation Parameter Window (`WCTLD[7:0]`).
 
 ## Tests

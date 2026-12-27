@@ -57,9 +57,12 @@
    (mov.l.disppc.n 1 l-tvmd)
    (mov.w.disppc.n 2 w-disp)
    (mov.w.m.atn 1 2)
-   ;; VDP1 trigger PTMR = 1
+   ;; VDP1 trigger PTMR = 1 and manual swap FBCR = 3 (FCM=1, FCT=1) at end of frame 0
    (mov.l.disppc.n 1 l-ptmr)
    (mov.i.n 2 1)
+   (mov.w.m.atn 1 2)
+   (mov.l.disppc.n 1 l-fbcr)
+   (mov.i.n 2 3)
    (mov.w.m.atn 1 2)
    ;; Unmask SCU VBlank-in (IMS = 0000BFFEh) and write sentinel 600D600Dh at out+16
    (mov.l.disppc.n 1 l-ims)
@@ -83,6 +86,7 @@
    l-den    (.long #x00000101)
    l-v2vram (.long #x25E00000)
    l-tvmd   (.long #x25F80000)
+   l-fbcr   (.long #x25D00002)
    l-ptmr   (.long #x25D00004)
    l-ims    (.long #x25FE00A0)
    l-imsv   (.long #x0000BFFE)

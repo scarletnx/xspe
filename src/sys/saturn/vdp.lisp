@@ -3,7 +3,8 @@
 
 (in-package :sys.saturn)
 
-(declaim (type u32 *screen-w* *screen-h* *vdp1-cmds-run*)
+(declaim (type u32 *screen-w* *screen-h* *vdp1-cmds-run* *vdp1-swaps*)
+         (type u8 *vdp1-fbcr-written* *vdp1-erase-pending*)
          (type (signed-byte 32) *vdp1-local-x* *vdp1-local-y* *vdp1-clip-x2* *vdp1-clip-y2*
                *vdp1-uclip-x0* *vdp1-uclip-y0* *vdp1-uclip-x1* *vdp1-uclip-y1*)
          (type (simple-array (unsigned-byte 16) (256)) *vdp2-regs*))
@@ -11,6 +12,9 @@
 (defparameter *screen-w* 320)
 (defparameter *screen-h* 224)
 (defparameter *vdp1-cmds-run* 0)
+(defparameter *vdp1-swaps* 0)
+(defparameter *vdp1-fbcr-written* 0)
+(defparameter *vdp1-erase-pending* 1)
 
 (defparameter *vdp1-local-x* 0)
 (defparameter *vdp1-local-y* 0)
@@ -23,11 +27,12 @@
 
 (defparameter *vdp2-regs* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
 
-;; VDP1's registers (05D00000h): PTMR's low bits start the drawing, a write of ENDR sets EDSR's end bit
+;; VDP1's registers (05D00000h): FBCR arms manual swap/erase, PTMR=01 plots immediately (10 plots on swap), ENDR sets EDSR.CEF
 (defdevice vdp1 :size #x20 :width 16)
 (defdevreg vdp1 tvmr #x00 :var *vdp1-tvmr*)
-(defdevreg vdp1 fbcr #x02 :var *vdp1-fbcr*)
-(defdevreg vdp1 ptmr #x04 :var *vdp1-ptmr* :write ((when (/= (logand v 3) 0) (vdp1-exec))))
+(defdevreg vdp1 fbcr #x02 :var *vdp1-fbcr*
+  :write ((when (logbitp 1 v) (setq *vdp1-fbcr-written* 1))))
+(defdevreg vdp1 ptmr #x04 :var *vdp1-ptmr* :write ((when (= (logand v 3) 1) (vdp1-exec))))
 (defdevreg vdp1 ewdr #x06 :var *vdp1-ewdr*)
 (defdevreg vdp1 ewlr #x08 :var *vdp1-ewlr*)
 (defdevreg vdp1 ewrr #x0A :var *vdp1-ewrr* :reset #x50DF)
@@ -57,9 +62,12 @@
 (define-device-access vdp2 :read vdp2-read16 :write vdp2-write16)
 
 (defun vdp-reset ()
-  (setq *screen-w* 320 *screen-h* 224 *vdp1-cmds-run* 0
+  (setq *screen-w* 320 *screen-h* 224 *vdp1-cmds-run* 0 *vdp1-swaps* 0
+        *vdp1-fbcr-written* 0 *vdp1-erase-pending* 1
         *vdp1-local-x* 0 *vdp1-local-y* 0 *vdp1-clip-x2* 319 *vdp1-clip-y2* 223
         *vdp1-uclip-x0* 0 *vdp1-uclip-y0* 0 *vdp1-uclip-x1* 319 *vdp1-uclip-y1* 223)
+  (guest-zero +vdp1-fb+ #x40000)
+  (guest-zero +vdp1-fb-disp+ #x40000)
   (vdp1-registers-reset)
   (vdp2-registers-reset)
   (dotimes (i 256) (setf (aref *vdp2-regs* i) 0))
@@ -130,9 +138,50 @@
         *vdp1-local-y* (sext 13 (logand (item 7) #x1FFF))))
 (define-commands vdp1-table :run vdp1-command)
 
+(defun vdp1-fb-swap-banks ()
+  "Swap the 256 KiB VDP1 Draw (+vdp1-fb+) and Display (+vdp1-fb-disp+) framebuffers."
+  (dotimes (i 32768)
+    (let* ((off (ash i 3))
+           (a (mem-read 64 (+ +vdp1-fb+ off)))
+           (b (mem-read 64 (+ +vdp1-fb-disp+ off))))
+      (declare (type u32 off) (type u64 a b))
+      (mem-write 64 (+ +vdp1-fb+ off) b)
+      (mem-write 64 (+ +vdp1-fb-disp+ off) a)))
+  nil)
+
+(defun vdp1-vblank-in ()
+  "Run VDP1 active-display or VBlank (TVMR.VBE) erase on the Display buffer after VDP2 scanout [YMIR], [MEDNAFEN-SS]."
+  (when (or (logbitp 3 *vdp1-tvmr*) (= *vdp1-erase-pending* 1))
+    (vdp1-erase-rect-at (vdp1-now) +vdp1-fb-disp+ *vdp1-ewlr* *vdp1-ewrr* *vdp1-ewdr* *vdp1-tvmr*)
+    (setq *vdp1-erase-pending* 0))
+  nil)
+
+(defun vdp1-vblank-out ()
+  "Evaluate FBCR FCM/FCT at VBlank-out: swap Draw/Display buffers, shift EDSR.CEF->BEF, latch LOPR, and auto-plot on PTMR=2 [YMIR], [MEDNAFEN-SS], [LIBYAUL]."
+  (let ((fcm (logbitp 1 *vdp1-fbcr*))
+        (fct (logbitp 0 *vdp1-fbcr*))
+        (do-swap 0))
+    (declare (type u8 do-swap))
+    (cond ((not fcm)
+           ;; 1-cycle auto mode: unconditional swap + schedule active-display erase
+           (setq do-swap 1 *vdp1-erase-pending* 1))
+          ((= *vdp1-fbcr-written* 1)
+           ;; Manual mode: one-shot on FBCR write (FCT=1 swaps, FCT=0 schedules active-display erase only)
+           (setq *vdp1-fbcr-written* 0)
+           (if fct
+               (setq do-swap 1)
+               (setq *vdp1-erase-pending* 1))))
+    (when (= do-swap 1)
+      (vdp1-fb-swap-banks)
+      (setq *vdp1-swaps* (+ *vdp1-swaps* 1)
+            *vdp1-edsr* (wrap 16 (ash (logand *vdp1-edsr* 2) -1))
+            *vdp1-lopr* *vdp1-copr*)
+      (when (= (logand *vdp1-ptmr* 3) 2)
+        (vdp1-exec))))
+  nil)
+
 (defun vdp1-exec ()
-  "Execute VDP1 command table starting at VRAM offset 0 with full JP[2:0] (Skip/Next/Assign/Call/Return)."
-  (vdp1-erase-rect (vdp1-now) *vdp1-ewlr* *vdp1-ewrr* *vdp1-ewdr* *vdp1-tvmr*)
+  "Execute VDP1 command table starting at VRAM offset 0 into the Draw buffer with full JP[2:0] (Skip/Next/Assign/Call/Return)."
   (setq *vdp1-edsr* (logand *vdp1-edsr* #xFFFD))
   (let ((off 0) (steps 0) (ret-off 0) (ret-valid 0))
     (declare (type u32 off steps ret-off) (type u8 ret-valid))
@@ -176,7 +225,7 @@
   (:now *screen-w* *screen-h*)
   (vram i (mem-read 16 (+ +vdp2-vram+ (* 2 i))) :page 512 :seen (p (vdp2-page-seen-p p)))
   (cram i (mem-read 16 (+ +vdp2-cram+ (* 2 i))) :page 256)
-  (frame i (mem-read 16 (+ +vdp1-fb+ (* 2 i))) :page 512 :seen (p (<= p *screen-h*)))      ; a row a page, and dots 512 on are the next row's
+  (frame i (mem-read 16 (+ +vdp1-fb-disp+ (* 2 i))) :page 512 :seen (p (<= p *screen-h*))) ; a row a page, and dots 512 on are the next row's
   (r i (aref *vdp2-regs* i))
   (colours i (bgr555-to-rgb888 i) :still 0))
 
