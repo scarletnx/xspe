@@ -512,12 +512,12 @@
        (defun ,words ()
          "Eval wrapper returning (values word-vec count gpr-count) or NIL."
          (,compile))
-       (defun ,bytes (dst &optional (off 0))
-         "Write the compiled code's bytes into DST at OFF -> byte count (or 0)."
-         (declare (type u32 off))
+       (defun ,bytes (dst &optional (off 0) (capacity #xffffffff))
+         "Write at most CAPACITY bytes into DST at OFF -> byte count (or 0)."
+         (declare (type u32 off capacity))
          (let ((dwords (,static)))
            (declare (type u32 dwords))
-           (when (= dwords 0) (return-from ,bytes 0))
+           (when (or (= dwords 0) (> dwords (ash capacity -2))) (return-from ,bytes 0))
            (dotimes (i dwords)
              (let ((w (sass-word i)) (base (+ off (* 4 i))))
                (dotimes (b 4) (setf (aref dst (+ base b)) (logand (ash w (* -8 b)) #xFF)))))

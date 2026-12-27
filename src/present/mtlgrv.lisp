@@ -81,8 +81,9 @@
             ((= k (core:grv-kind "output"))
              (let ((slot (ash (core:grv-imm-of x) -2)))
                (declare (type u32 slot))
-               (when (< slot 32)
-                 (setq out-used (logior out-used (ash 1 slot))))))
+               (if (or (>= slot 32) (= (aref (sif-out-kind f) slot) (gfx-code shade-slot depth)))
+                   (mg-refuse 3 slot)
+                   (setq out-used (logior out-used (ash 1 slot))))))
             ((= k (core:grv-kind "cbank"))
              (let ((b (core:grv-imm-of x)))
                (declare (type u32 b))
@@ -94,7 +95,10 @@
                     (unit (logand imm 255))
                     (dim (logand (ash imm -8) 15)))
                (declare (type u32 imm unit dim))
-               (if (< unit 16)
+               (if (and (< unit 16) (>= (aref core:*grv-nargs* x) 2)
+                        (= dim (gfx-code shade-dim dim-2d))
+                        ;; Upper bits include flags, which must all be zero.
+                        (= (ash imm -12) (gfx-code shade-lod implicit)))
                    (progn
                      (setq smp-used (logior smp-used (ash 1 unit)))
                      (setf (aref (sif-sampler-dim f) unit) dim
@@ -282,7 +286,7 @@
       ((= k (core:grv-kind "feq"))
        (setf (aref *mtl-grv-val* x) (ais-fcmp sh isa.air::+aty-i1+ isa.air::+fcmp-oeq+ (mg-arg-f32 sh x 0) (mg-arg-f32 sh x 1))))
       ((= k (core:grv-kind "fne"))
-       (setf (aref *mtl-grv-val* x) (ais-fcmp sh isa.air::+aty-i1+ isa.air::+fcmp-une+ (mg-arg-f32 sh x 0) (mg-arg-f32 sh x 1))))
+       (setf (aref *mtl-grv-val* x) (ais-fcmp sh isa.air::+aty-i1+ isa.air::+fcmp-one+ (mg-arg-f32 sh x 0) (mg-arg-f32 sh x 1))))
       ((= k (core:grv-kind "flt"))
        (setf (aref *mtl-grv-val* x) (ais-fcmp sh isa.air::+aty-i1+ isa.air::+fcmp-olt+ (mg-arg-f32 sh x 0) (mg-arg-f32 sh x 1))))
       ((= k (core:grv-kind "fle"))
@@ -425,3 +429,7 @@
 (defun present-mtl-grv-bytes ()
   "Return the last Metal AIR grv emitted MTLB byte length."
   *mtl-grv-bytes*)
+
+(defun present-gpu-close (p)
+  (declare (type present p) (ignore p))
+  (present-mtl-gx-tev-reset))

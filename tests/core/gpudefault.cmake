@@ -83,6 +83,15 @@ check_case(win-ci-dynamic-dx12    dx12   unix    Windows dynamic        ${sys_em
 check_case(mac-ci-dynamic-mtl     mtl    unix    Darwin  dynamic        ${sys_empty} ${no_kgsl}   ON  ON  OFF "${ps3_gpus}" "${ps3_guests}" "")
 check_case(mac-ci-apple-m1        mtl    unix    Darwin  apple-m1       ${sys_empty} ${no_kgsl}   ON  ON  OFF "${ps3_gpus}" "${ps3_guests}" "")
 
+foreach(machine gc wii)
+    xspe_machine_list(auto_gpus XSPE_MACHINE_AUTO_GPUS "${SRC}/src/sys/${machine}/machine.cmake" "")
+    if(NOT auto_gpus STREQUAL "vk")
+        message(FATAL_ERROR "${machine} auto GPU must be vk")
+    endif()
+    check_case(win-native-${machine}-vk      vk     unix    Windows native ${sys_empty} ${no_kgsl}   ON  OFF ON  "${auto_gpus}" "${gc_guests}" "")
+    check_case(mac-native-${machine}-vk      vk     unix    Darwin  native ${sys_empty} ${no_kgsl}   ON  ON  OFF "${auto_gpus}" "${gc_guests}" "")
+endforeach()
+
 # PS3 XSPE_MACHINE_AUTO_GPUS restricts XSPE_GPU=auto to hosts with complete RSX 3D lowering. Read by the function
 # that cmake/gpuslots.cmake reads it with: the default mode's list, not the lle's sw (issue #3007)
 xspe_machine_list(ps3_auto_gpus XSPE_MACHINE_AUTO_GPUS "${SRC}/src/sys/ps3/machine.cmake" "")

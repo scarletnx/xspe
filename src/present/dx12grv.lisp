@@ -23,7 +23,19 @@
 (defvar *dx12-gx-ps-key* (make-array +dx12-gx-cache+ :element-type 'u64 :initial-element 0))
 (defvar *dx12-gx-ps-ptr* (make-array +dx12-gx-cache+ :element-type 'u64 :initial-element 0))
 
-(defun dx12-grv-finish-shader (len)
+;; The registration ring can forget borrowed handles before the GX cache evicts them.
+(declaim (type u32 *dx12-gx-vs-len*) (type (simple-array u32 (64)) *dx12-gx-ps-len*))
+(defparameter *dx12-gx-vs-len* 0)
+(defvar *dx12-gx-ps-len* (make-array +dx12-gx-cache+ :element-type 'u32 :initial-element 0))
+
+(defun present-gpu-shader-size (ptr)
+  (declare (type u64 ptr))
+  (when (= ptr *dx12-gx-vs*) (return-from present-gpu-shader-size *dx12-gx-vs-len*))
+  (dotimes (i *dx12-gx-ps-count* 0)
+    (when (= ptr (aref *dx12-gx-ps-ptr* i))
+      (return (aref *dx12-gx-ps-len* i)))))
+
+(defun dx12-grv-finish-shader (len &optional (owned t))
   "Persist LEN bytes of DXBC/DXIL from ISEL:*GD-M* via host_dx12p_shader_make -> ptr or 0."
   (declare (type u32 len))
   (if (= len 0)
@@ -31,7 +43,7 @@
       (let ((ptr (host-dx12p-shader-make (dxm-out isel:*gd-m*) len)))
         (declare (type u64 ptr))
         (when (/= ptr 0)
-          (present-register-shader ptr len))
+          (present-register-shader ptr len owned))
         ptr)))
 
 (defun present-dx12-compile-grv-stage (stage)
@@ -41,13 +53,13 @@
 
 (defun present-dx12-compile-grv-iface (stage f &optional (in-attr-types 0) (out-rt-types 0)
                                               (tex-types 0) (relaxed 0) (cbank-range 65536)
-                                              (flip-y 0) (origin-bottom 0) (depth-neg-one 0))
+                                              (flip-y 0) (origin-bottom 0) (depth-neg-one 0) (owned t))
   "Lower the active grv graph for DXIL STAGE using SHADE-IFACE F into a host D3D12 shader handle -> ptr or 0."
   (declare (type u32 stage in-attr-types out-rt-types relaxed cbank-range flip-y origin-bottom depth-neg-one)
            (type u64 tex-types) (type shade-iface f))
   (dx12-grv-finish-shader
    (isel:grvdxil-compile-iface stage f in-attr-types out-rt-types tex-types relaxed
-                               cbank-range flip-y origin-bottom depth-neg-one)))
+                               cbank-range flip-y origin-bottom depth-neg-one) owned))
 
 (defun present-dx12-compile-grv-vs ()
   "Lower the active grv vertex graph into a D3D12 vs_6_0 shader handle -> ptr or 0."
@@ -86,10 +98,10 @@
   (when (= (core:gx-tev-vs-graph) 0)
     (return-from present-dx12-gx-tev-vs 0))
   (core:gx-tev-vs-iface *dx12-gx-iface*)
-  (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256)))
+  (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)))
     (declare (type u64 ptr))
     (when (/= ptr 0)
-      (setq *dx12-gx-vs* ptr))
+      (setq *dx12-gx-vs* ptr *dx12-gx-vs-len* isel:*gd-bytes*))
     ptr))
 
 (defun present-dx12-gx-tev-ps (g)
@@ -103,7 +115,7 @@
     (when (= (core:gx-tev-fp-graph g 1) 0)
       (return-from present-dx12-gx-tev-ps 0))
     (core:gx-tev-fp-iface *dx12-gx-iface*)
-    (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256)))
+    (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)))
       (declare (type u64 ptr))
       (when (/= ptr 0)
         (let ((slot (if (< *dx12-gx-ps-count* +dx12-gx-cache+)
@@ -117,6 +129,7 @@
                           ev))))
           (declare (type u32 slot))
           (setf (aref *dx12-gx-ps-key* slot) key
+                (aref *dx12-gx-ps-len* slot) isel:*gd-bytes*
                 (aref *dx12-gx-ps-ptr* slot) ptr)))
       ptr)))
 

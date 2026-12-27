@@ -157,6 +157,11 @@
             (aref (pr-shader-owned p) slot) own)))
   nil)
 
+(declaim (notinline present-gpu-shader-size))
+(defun present-gpu-shader-size (ptr)
+  (declare (type u64 ptr) (ignore ptr))
+  0)
+
 (defun present-shader-size (p ptr)
   (declare (type present p) (type u64 ptr))
   (when (= ptr 0)
@@ -172,7 +177,7 @@
          (dotimes (i 9)
            (when (= (aref (pr-tex-ps-ptr p) i) ptr)
              (return-from present-shader-size (aref (pr-tex-ps-len p) i))))
-         (dotimes (i (pr-shader-count p) 0)
+         (dotimes (i (pr-shader-count p) (present-gpu-shader-size ptr))
            (when (= (aref (pr-shader-ptr p) i) ptr)
              (return (aref (pr-shader-len p) i)))))))
 

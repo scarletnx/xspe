@@ -54,6 +54,17 @@
     (check (= (present-gx-grv-to-compute gfx 1) 1) "combine+alpha to-compute ok")
     (let ((n2 (isel::grvsm89-compile-bytes *sass-buf* 0)))
       (check (and (> n2 0) (= (logand n2 15) 0)) "nv SM89 compiles gx-tev combine+alpha to 16B-aligned SASS"))
+    ;; Force a live chain spanning more than 192 SM89 instructions.
+    (bp-set #x00 (ash 1 10))
+    (set-stage-color 1 15 15 15 0)
+    (set-stage-alpha 1 7 7 7 0)
+    (isa.gx:gx-derive *g* gfx)
+    (check (and (= (gfx-ref gfx tev-stage count) 2) (= (present-gx-grv-to-compute gfx 1) 1)
+                (> (isel::grvsm89-compile-static) (* 192 4))) "oversized TEV fixture")
+    (fill *nv-grv-code* #xa5)
+    (check (and (= (present-nv-compile-gx-tev gfx) 0) (= (present-nv-grv-why) 1))
+           "oversized TEV refused before upload")
+    (check (every (lambda (byte) (= byte #xa5)) *nv-grv-code*) "staging buffer untouched")
     ;; 3. Verify present-nv-compile-gx-tev bridge is bound on NVRM presenter
     (check (fboundp 'present-nv-compile-gx-tev) "present-nv-compile-gx-tev exported and bound"))
   (format t "present_gxtev_nv: all checks passed (~D checks)~%" *ok*))

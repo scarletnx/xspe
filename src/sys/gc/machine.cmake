@@ -27,6 +27,7 @@ set(XSPE_MACHINE_START ${CMAKE_CURRENT_LIST_DIR}/start.lisp)
 set(XSPE_PPC_BUS ON)
 # the GPU hosts it is described for: Vulkan, Direct3D 12, Metal, and raw/SW hosts via host-neutral core:grv
 set(XSPE_MACHINE_GPUS vk dx12 mtl)
+set(XSPE_MACHINE_AUTO_GPUS vk)
 # the binary only: GX drawn through the presenter (gpupresent.lisp over src/present/vkgfx.lisp on Vulkan hosts,
 # else gpugen.lisp with the reference rasterizer), the picture shown through it, the entry
 if(XSPE_GPU_HAS_VK)
