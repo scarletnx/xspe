@@ -548,6 +548,7 @@
 (defun rec-emit-link (n cost) (declare (type u32 n cost) (ignore n cost)) nil)
 (defun rec-emit-chain-add-native (delta) (declare (type u32 delta) (ignore delta)) nil)
 (defun rec-cell-repatch (cell) (declare (type u32 cell) (ignore cell)) nil)
+(defun rec-cell-repatch-at (imm-pos cell) (declare (type u32 imm-pos cell) (ignore imm-pos cell)) nil)
 (defun rec-probe-stub-ensure () nil)
 (defun rec-probe-stub-ensure-locked () nil)
 

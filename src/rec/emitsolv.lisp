@@ -234,17 +234,8 @@
                (base-tbl
                  (cond
                    ((and hfn a32-isas-sym (fboundp a32-isas-sym) (string-equal (symbol-name ih) "A32"))
-                    ;; Multi-set host (e.g. A32/Thumb): find the loaded model whose :arm ISA is loaded
-                    (let ((model nil)
-                          (a32-isa-fn (find-symbol "A32-ISA" :isa.a32))
-                          (a32-sym (find-symbol "A32" :isa.a32)))
-                      (when (and a32-isa-fn (fboundp a32-isa-fn) a32-sym)
-                        (dolist (entry core::*models*)
-                          (let ((mk (car entry)))
-                            (when (and (null model) (symbolp mk)
-                                       (eq (symbol-package mk) (find-package :isa.a32))
-                                       (gethash (funcall a32-isa-fn a32-sym mk) core::*isas*))
-                              (setq model mk)))))
+                    ;; Use the model that owns the selected ISA. Cost profiles share its package.
+                    (let ((model (core:isa-model isa nil)))
                       (if model (funcall hfn model :arm) (isel:insn-host isa))))
                    (hfn (funcall hfn isa))
                    (t (isel:insn-host isa))))
