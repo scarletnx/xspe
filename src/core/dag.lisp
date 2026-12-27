@@ -263,25 +263,54 @@
                             r)))))
         (walk x))))
 
-  (defun memo-3-get (table obj k1 k2 k3)
-    "look up (K1 K2 K3) under EQ key OBJ in TABLE -> (values val found)"
+  (defun memo-blast-get (table obj env fex host path need)
+    "Look up (ENV FEX HOST PATH-or-:any NEED) under EQ key OBJ in TABLE -> (values val found)."
     (dolist (e (gethash obj table) (values nil nil))
-      (when (and (eq (first e) k1) (eql (second e) k2) (eql (third e) k3))
-        (return (values (cdddr e) t)))))
+      (when (and (eq (first e) env) (eq (second e) fex) (eq (third e) host)
+                 (eql (fifth e) need)
+                 (let ((p (fourth e))) (or (eq p :any) (eql p path))))
+        (return (values (nthcdr 5 e) t)))))
 
-  (defun memo-3-put (table obj k1 k2 k3 val)
-    "store VAL under EQ key OBJ and (K1 K2 K3) in TABLE -> VAL"
-    (push (list* k1 k2 k3 val) (gethash obj table))
+  (defun memo-blast-put (table obj env fex host path need val)
+    "Store VAL under EQ key OBJ and (ENV FEX HOST PATH NEED) in TABLE -> VAL."
+    (push (list* env fex host path need val) (gethash obj table))
     val)
 
-  (defmacro with-memo-3 ((cond-form table obj k1 k2 k3 guard-var) &body body)
-    "Memoise BODY by EQ key OBJ and (K1 K2 K3) in TABLE when COND-FORM holds and GUARD-VAR is unchanged."
-    (let ((c (gensym "C")) (h (gensym "H")) (f (gensym "F")) (g0 (gensym "G")) (r (gensym "R")))
+  (defmacro with-memo-blast ((cond-form table obj env fex host path need undef-var path-reads-var) &body body)
+    "Memoise BODY by EQ key OBJ and (ENV FEX HOST PATH-or-:any NEED) when COND-FORM holds and UNDEF-VAR is unchanged.
+     Stores PATH as :any when PATH-READS-VAR did not change during BODY (path-independent)."
+    (let ((c (gensym "C")) (h (gensym "H")) (f (gensym "F")) (u0 (gensym "U")) (p0 (gensym "P")) (r (gensym "R")))
       `(let ((,c ,cond-form))
-         (multiple-value-bind (,h ,f) (and ,c (memo-3-get ,table ,obj ,k1 ,k2 ,k3))
+         (multiple-value-bind (,h ,f) (and ,c (memo-blast-get ,table ,obj ,env ,fex ,host ,path ,need))
            (if ,f ,h
-               (let ((,g0 ,guard-var) (,r (progn ,@body)))
-                 (if (and ,c (= ,g0 ,guard-var)) (memo-3-put ,table ,obj ,k1 ,k2 ,k3 ,r) ,r)))))))
+               (let ((,u0 ,undef-var) (,p0 ,path-reads-var) (,r (progn ,@body)))
+                 (if (and ,c (= ,u0 ,undef-var))
+                     (memo-blast-put ,table ,obj ,env ,fex ,host (if (= ,p0 ,path-reads-var) :any ,path) ,need ,r)
+                     ,r)))))))
+
+  (defun dag-subst-raw (x raw-env &optional (limit 4096))
+    "Substitute LET/LET*-bound symbols in DAG X using RAW-ENV, aborting via (throw 'dag-subst-abort nil) past LIMIT steps."
+    (let ((steps 0))
+      (labels ((walk (y env memo)
+                 (when (> (incf steps) limit) (throw 'dag-subst-abort :abort))
+                 (cond
+                   ((symbolp y) (let ((hit (assoc y env))) (if hit (cdr hit) y)))
+                   ((atom y) y)
+                   ((member (car y) '(quote byte)) y)
+                   ((and memo (nth-value 1 (gethash y memo))) (gethash y memo))
+                   ((member (car y) '(let let*))
+                    (let ((cur env))
+                      (dolist (b (second y))
+                        (let* ((var (if (consp b) (car b) b))
+                               (init (if (consp b) (second b) nil))
+                               (use (if (eq (car y) 'let*) cur env)))
+                          (push (cons var (walk init use (make-hash-table :test 'eq))) cur)))
+                      (walk (car (last (cddr y))) cur (make-hash-table :test 'eq))))
+                   (t (let* ((subs (mapcar (lambda (z) (walk z env memo)) (cdr y)))
+                             (r (if (every #'eq subs (cdr y)) y (cons (car y) subs))))
+                        (when memo (setf (gethash y memo) r))
+                        r)))))
+        (walk x raw-env (make-hash-table :test 'eq)))))
 
   (defun make-bitvec-const-table (&optional (lo -1) (hi 255))
     "Precomputed 0/1 literal bit-vectors for integers from LO through HI."

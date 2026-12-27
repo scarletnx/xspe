@@ -759,6 +759,7 @@
   (defvar *prove-blast-memo* nil "eq table: closed DAG form -> ((host path need . bv) ...) in WITH-PROVER")
   (defvar *prove-blast-bool-memo* nil "eq table: closed DAG test -> ((host path nil . lit) ...) in WITH-PROVER")
   (defvar *prove-undef-calls* 0 "count of UNDEFINED forms blasted in WITH-PROVER")
+  (defvar *blast-path-reads* 0 "count of *BLAST-PATH*-dependent checks in WITH-PROVER")
   (defvar *prove-host* nil "t while the host's side is blasted: its float forms are the core primitive where their result is no NaN")
   (defvar *prove-undef-target* nil "host bit-vector target for guest (undefined w) refinement")
   (defvar *prove-undef-shift* 0 "bit offset of current guest subexpression in *PROVE-UNDEF-TARGET*")
@@ -942,8 +943,9 @@
              (push (cons x v) *prove-inputs*)
              v)))
       ((not (symbolp (car x))) (unprovable "not a form" x))
-      (t (core::with-memo-3 ((and *prove-blast-memo* (null env) (null *prove-run*) (null *prove-undef-target*) (null *fexact-bindings*))
-                             *prove-blast-memo* x *prove-host* *blast-path* need *prove-undef-calls*)
+      (t (core::with-memo-blast ((and *prove-blast-memo* (null *prove-run*) (null *prove-undef-target*))
+                                 *prove-blast-memo* x env *fexact-bindings* *prove-host* *blast-path* need
+                                 *prove-undef-calls* *blast-path-reads*)
            (let ((read (single-read-spelling x)))
              (if read (blast read env need) (blast-form x env need)))))))
 
@@ -1122,6 +1124,9 @@
                    w)))
         ((eq op 'if)
          (let ((c (blast-bool (first args) env)))
+           (when (or (undef-form-p (second args)) (undef-form-p (third args))
+                     (and (null env) (fboundp 'static-p) (static-p (first args))))
+             (incf *blast-path-reads*))
            (cond ((eql c 1) (blast (second args) env need))
                  ((eql c 0) (blast (or (third args) 0) env need))
                  ((and (or (undef-form-p (second args))
@@ -1382,8 +1387,9 @@
 
   (defun blast-bool (x env)
     "the literal of test X"
-    (core::with-memo-3 ((and *prove-blast-bool-memo* (consp x) (null env) (null *prove-run*) (null *fexact-bindings*))
-                        *prove-blast-bool-memo* x *prove-host* *blast-path* nil *prove-undef-calls*)
+    (core::with-memo-blast ((and *prove-blast-bool-memo* (consp x) (null *prove-run*))
+                            *prove-blast-bool-memo* x env *fexact-bindings* *prove-host* *blast-path* nil
+                            *prove-undef-calls* *blast-path-reads*)
       (blast-bool-1 x env)))
 
   (defun blast-bool-1 (x env)
@@ -1677,11 +1683,12 @@
                           (c (bv-constant v)))
                      (cond (c (and (<= 0 c 4) c))
                            (*prove-run* nil)
-                           ((eq (aig-sat (aig-and *blast-path*
-                                                  (aig-or (bv-lt v (bv-const 0))
-                                                          (bv-lt (bv-const 4) v)))
-                                         10000)
-                                :unsat)
+                           ((progn (incf *blast-path-reads*)
+                                   (eq (aig-sat (aig-and *blast-path*
+                                                         (aig-or (bv-lt v (bv-const 0))
+                                                                 (bv-lt (bv-const 4) v)))
+                                                10000)
+                                       :unsat))
                             (bv-low v 3))
                            (t nil))))))))
 
@@ -2383,7 +2390,7 @@
            (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil)
            (*prove-floats* nil) (*prove-fflags* nil) (*prove-uf-before* nil) (*prove-flag-spellings* nil) (*prove-directed* nil) (*fexact-bindings* nil) (*prove-exact* nil) (*prove-float-facts* nil)
            (*prove-fround-nans* nil) (*prove-host* nil) (*prove-node-memo* (make-hash-table :test 'equal))
-           (*prove-blast-memo* (make-hash-table :test 'eq)) (*prove-blast-bool-memo* (make-hash-table :test 'eq)) (*prove-undef-calls* 0)
+           (*prove-blast-memo* (make-hash-table :test 'eq)) (*prove-blast-bool-memo* (make-hash-table :test 'eq)) (*prove-undef-calls* 0) (*blast-path-reads* 0)
            (*prove-bv-sums* (and *prove-modular* (make-hash-table :test 'eq)))
            (*prove-bv-slices* (and *prove-modular* (make-hash-table :test 'eq)))
            (*prove-xor-forms* (make-hash-table :test 'eql))
