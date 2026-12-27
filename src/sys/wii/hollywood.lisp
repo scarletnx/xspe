@@ -774,6 +774,9 @@
      (di-with-out 4 (gc-write32 out-pa (aref *di-regs* 0))))
     (#x96                               ; DVDLowGetControlRegister
      (di-with-out 4 (gc-write32 out-pa (aref *di-regs* 7))))
+    (#xA4                               ; REPORT KEY is unsupported by the optical drive
+     (setq *di-error* +di-err-invalid-cmd+)
+     2)
     (#xAB                               ; DVDLowSeek
      (if (and (di-disc-present-p) (/= in-pa 0) (>= in-len 8)
               (<= (ash (the u64 (pa-read32 (+ in-pa 4))) 2) *di-size*))
@@ -781,8 +784,8 @@
          (progn (setq *di-error* +di-err-out-of-range+) 2)))
     (#xE0                               ; DVDLowRequestError
      (di-with-out 4 (gc-write32 out-pa *di-error*) (setq *di-error* +di-err-none+)))
-    ;; No-op ioctls (PrepareCoverRegister, SetSpinupFlag, ResetNotify, EnableDVDVideo, SetMaxRotation, StopMotor, AudioBufferConfig)
-    ((#x7B #x85 #x89 #x8E #xA4 #xE3 #xE4) 1)
+    ;; No-op ioctls (PrepareCoverRegister, SetSpinupFlag, ResetNotify, EnableDVDVideo, StopMotor, AudioBufferConfig)
+    ((#x7B #x85 #x89 #x8E #xE3 #xE4) 1)
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))

@@ -74,7 +74,7 @@
     (let ((rc-bca (ipc-ioctl req difd #x7E 0 0 out 64)))
       (format t "di-bca: rc ~D ~8,'0X ~8,'0X ~D ~8,'0X~%"
               rc-bca (r32 out) (r32 (+ out 52)) (r8 (+ out 55)) (r32 (+ out 60))))
-    ;; 4. DVDLowEnableDVDVideo (#x8E), GetStatusRegister (#x95), GetControlRegister (#x96), SetMaximumRotation (#xA4), AudioBufferConfig (#xE4)
+    ;; 4. DVDLowEnableDVDVideo (#x8E), GetStatusRegister (#x95), GetControlRegister (#x96), AudioBufferConfig (#xE4)
     (w32 out #xDEADBEEF)
     (w32 (+ out 4) #xDEADBEEF)
     (let ((rc-vid (ipc-ioctl req difd #x8E 0 0 0 0))
@@ -82,10 +82,19 @@
           (sr (r32 out))
           (rc-cr (ipc-ioctl req difd #x96 0 0 (+ out 4) 4))
           (cr (r32 (+ out 4)))
-          (rc-rot (ipc-ioctl req difd #xA4 0 0 0 0))
           (rc-aud (ipc-ioctl req difd #xE4 0 0 0 0)))
-      (format t "di-misc: vid ~D sr ~D/~8,'0X cr ~D/~8,'0X rot ~D aud ~D~%"
-              rc-vid rc-sr sr rc-cr cr rc-rot rc-aud))
+      (format t "di-misc: vid ~D sr ~D/~8,'0X cr ~D/~8,'0X aud ~D~%"
+              rc-vid rc-sr sr rc-cr cr rc-aud))
+    ;; REPORT KEY fails without a data transfer. RequestError consumes the sense code.
+    (w32 in #xA4000000)
+    (w32 out #xDEADBEEF)
+    (let* ((rc (ipc-ioctl req difd #xA4 in 32 out 32))
+           (before (r32 out))
+           (first (ipc-ioctl req difd #xE0 0 0 out 4))
+           (sense (r32 out))
+           (second (ipc-ioctl req difd #xE0 0 0 out 4)))
+      (format t "di-report-key: ~D ~8,'0X ~D/~8,'0X ~D/~8,'0X~%"
+              rc before first sense second (r32 out)))
     ;; 5. Close /dev/di
     (let ((rc-cl (ipc-close req difd)))
       (format t "di-ext-done: cl ~D unknown ~D unmapped ~D~%"
