@@ -1,5 +1,6 @@
 ;;;; ussegrv.lisp - PS Vita USSE programs -> core:grv RVSDG graphs (lowered by grvspv or any grv back end).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4365): USSE structured control flow, GXP stage keys and interfaces, multi-lane and texture drivers.
 ;;;; Host-neutral front end for the PS Vita's USSE shaders (src/isa/usse):
 ;;;;   - Build time: covers 37 of 57 USSE operations (guest-usse.lisp's USSE-LANE-MAP-STATIC, including
 ;;;;     LIMM, V32NMAD/V16NMAD DSX/DSY, and static choices for VMOVC, VTST, VTSTMSK) onto core:grv's
@@ -252,15 +253,6 @@
         (multiple-value-bind (res bs) (grv-op-form plan :u32 leafmap)
           (if bs `(let* ,bs (declare (type u32 ,@(mapcar #'first bs))) ,res) res)))))
 
-  (defun ussegrv-helper-derive (name leaves &optional idx-subst)
-    "Derive a GRV-OP-FORM for ISA.USSE lane helper NAME: LEAVES are runtime forms for dynamic params, IDX-SUBST ((pos . val) ...)."
-    (let ((e (assoc name isa.usse::*usse-lane-helpers*)))
-      (unless e (error "ussegrv: missing isa.usse lane helper ~S" name))
-      (let* ((all (second e))
-             (subst (mapcar (lambda (p) (cons (nth (car p) all) (cdr p))) idx-subst))
-             (dyn (loop for sym in all for i from 0 unless (assoc i idx-subst) collect sym)))
-        (ussegrv-derive-form (third e) dyn (mapcar #'cons dyn leaves) subst))))
-
   (defun ussegrv-dispatch-kind (insn plan-entry)
     "Classify USSE DEFINSN from its covered plan or semantic body -> dispatch kind 0..15."
     (let ((body (insn-body insn)))
@@ -326,62 +318,70 @@
 
 (defmacro define-ussegrv-helpers ()
   "Synthesize SAT-proved GRV helpers from src/isa/usse/ lane semantics (modify, conversions, rotates, VDUAL, SOP2)."
-  (multiple-value-bind (r32p r32b) (usse-lane-map-static (find-insn 'isa.usse::usse 'isa.usse::vbw-rol))
-    (multiple-value-bind (r16p r16b) (usse-lane-map-static (find-insn 'isa.usse::usse 'isa.usse::vbw-rol16))
-      `(progn
-         (defun ug-modify (v flags float)
-           (declare (type u32 v flags float))
-           (case (+ (* 4 float) (logand flags 3))
-             ,@(loop for fl below 2 append
-                     (loop for fg below 4
-                           collect `(,(+ (* 4 fl) fg) ,(ussegrv-helper-derive 'isa.usse::usse-modify '(v) `((1 . ,fg) (2 . ,fl))))))
-             (otherwise v)))
-         (defun ug-to-float (v type signed normal)
-           (declare (type u32 v type signed normal))
-           (let ((rng (if (= normal 1) (grv "const" :imm (isa.usse:usse-normalize-range type)) 0))
-                 (lo (if (and (= signed 1) (= normal 1))
-                         (grv "const" :imm (if (= type isa.usse:+t-c10+) (fconst :f32 -2.0) (fconst :f32 -1.0))) 0)))
-             (declare (type u32 rng lo))
-             (case (+ (* 2 signed) normal)
-               ,@(loop for sg below 2 append
-                       (loop for nm below 2
-                             collect `(,(+ (* 2 sg) nm)
-                                       ,(ussegrv-helper-derive 'isa.usse::usse-to-float-lane '(v rng lo) `((3 . ,sg) (4 . ,nm))))))
-               (otherwise v))))
-         (defun ug-to-int (f type normal)
-           (declare (type u32 f type normal))
-           (let* ((uns (if (or (= type isa.usse:+t-u8+) (= type isa.usse:+t-u16+) (= type isa.usse:+t-u32+)) 1 0))
-                  (rng (if (= normal 1) (grv "const" :imm (isa.usse:usse-normalize-range type)) 0))
-                  (lo (if (= normal 1)
-                          (grv "const" :imm (if (= uns 1) 0 (if (= type isa.usse:+t-c10+) (fconst :f32 -2.0) (fconst :f32 -1.0)))) 0))
-                  (hi (if (= normal 1) (grv "const" :imm (if (= type isa.usse:+t-c10+) (fconst :f32 2.0) (fconst :f32 1.0))) 0)))
-             (declare (type u32 uns rng lo hi))
-             (case (+ (* 2 uns) normal)
-               ,@(loop for u below 2 append
-                       (loop for nm below 2
-                             collect `(,(+ (* 2 u) nm)
-                                       ,(ussegrv-helper-derive 'isa.usse::usse-to-int-lane '(f rng lo hi) `((4 . ,u) (5 . ,nm))))))
-               (otherwise f))))
-         (defun ug-rotl (a by bits)
-           (declare (type u32 a by bits))
-           (if (= bits 16)
-               ,(ussegrv-derive-form r16b r16p (list (cons (first r16p) 'a) (cons (second r16p) 'by)))
-               ,(ussegrv-derive-form r32b r32p (list (cons (first r32p) 'a) (cons (second r32p) 'by)))))
-         (defun ug-compl (v e)
-           (declare (type u32 v e))
-           (if (= e 1) ,(ussegrv-helper-derive 'isa.usse::usse-compl '(v) '((1 . 1)))
-               ,(ussegrv-helper-derive 'isa.usse::usse-compl '(v) '((1 . 0)))))
-         (defun ug-sop (op a b)
-           (declare (type u32 op a b))
-           (case op
-             ,@(loop for k below 4 collect `(,k ,(ussegrv-helper-derive 'isa.usse::usse-sop '(a b) `((0 . ,k)))))
-             (otherwise a)))
-         (defun ug-dual-lane (code x y z)
-           (declare (type u32 code x y z) (ignorable x y z))
-           (case code
-             ,@(loop for (op ps body) in isa.usse::*usse-dual-lane-ops*
-                     collect `(,op ,(ussegrv-derive-form body ps (mapcar #'cons ps '(x y z)))))
-             (otherwise x)))))))
+  (flet ((ussegrv-helper-derive (name leaves &optional idx-subst)
+           "Derive a GRV-OP-FORM for ISA.USSE lane helper NAME: LEAVES are runtime forms for dynamic params, IDX-SUBST ((pos . val) ...)."
+           (let ((e (assoc name core:*shade-lanes*)))
+             (unless e (error "ussegrv: missing isa.usse lane helper ~S" name))
+             (let* ((all (second e))
+                    (subst (mapcar (lambda (p) (cons (nth (car p) all) (cdr p))) idx-subst))
+                    (dyn (loop for sym in all for i from 0 unless (assoc i idx-subst) collect sym)))
+               (ussegrv-derive-form (third e) dyn (mapcar #'cons dyn leaves) subst)))))
+    (multiple-value-bind (r32p r32b) (usse-lane-map-static (find-insn 'isa.usse::usse 'isa.usse::vbw-rol))
+      (multiple-value-bind (r16p r16b) (usse-lane-map-static (find-insn 'isa.usse::usse 'isa.usse::vbw-rol16))
+        `(progn
+           (defun ug-modify (v flags float)
+             (declare (type u32 v flags float))
+             (case (+ (* 4 float) (logand flags 3))
+               ,@(loop for fl below 2 append
+                       (loop for fg below 4
+                             collect `(,(+ (* 4 fl) fg) ,(ussegrv-helper-derive 'isa.usse::usse-modify '(v) `((1 . ,fg) (2 . ,fl))))))
+               (otherwise v)))
+           (defun ug-to-float (v type signed normal)
+             (declare (type u32 v type signed normal))
+             (let ((rng (if (= normal 1) (grv "const" :imm (isa.usse:usse-normalize-range type)) 0))
+                   (lo (if (and (= signed 1) (= normal 1))
+                           (grv "const" :imm (if (= type isa.usse:+t-c10+) (fconst :f32 -2.0) (fconst :f32 -1.0))) 0)))
+               (declare (type u32 rng lo))
+               (case (+ (* 2 signed) normal)
+                 ,@(loop for sg below 2 append
+                         (loop for nm below 2
+                               collect `(,(+ (* 2 sg) nm)
+                                         ,(ussegrv-helper-derive 'isa.usse::usse-to-float-lane '(v rng lo) `((3 . ,sg) (4 . ,nm))))))
+                 (otherwise v))))
+           (defun ug-to-int (f type normal)
+             (declare (type u32 f type normal))
+             (let* ((uns (if (or (= type isa.usse:+t-u8+) (= type isa.usse:+t-u16+) (= type isa.usse:+t-u32+)) 1 0))
+                    (rng (if (= normal 1) (grv "const" :imm (isa.usse:usse-normalize-range type)) 0))
+                    (lo (if (= normal 1)
+                            (grv "const" :imm (if (= uns 1) 0 (if (= type isa.usse:+t-c10+) (fconst :f32 -2.0) (fconst :f32 -1.0)))) 0))
+                    (hi (if (= normal 1) (grv "const" :imm (if (= type isa.usse:+t-c10+) (fconst :f32 2.0) (fconst :f32 1.0))) 0)))
+               (declare (type u32 uns rng lo hi))
+               (case (+ (* 2 uns) normal)
+                 ,@(loop for u below 2 append
+                         (loop for nm below 2
+                               collect `(,(+ (* 2 u) nm)
+                                         ,(ussegrv-helper-derive 'isa.usse::usse-to-int-lane '(f rng lo hi) `((4 . ,u) (5 . ,nm))))))
+                 (otherwise f))))
+           (defun ug-rotl (a by bits)
+             (declare (type u32 a by bits))
+             (if (= bits 16)
+                 ,(ussegrv-derive-form r16b r16p (list (cons (first r16p) 'a) (cons (second r16p) 'by)))
+                 ,(ussegrv-derive-form r32b r32p (list (cons (first r32p) 'a) (cons (second r32p) 'by)))))
+           (defun ug-compl (v e)
+             (declare (type u32 v e))
+             (if (= e 1) ,(ussegrv-helper-derive 'isa.usse::usse-compl '(v) '((1 . 1)))
+                 ,(ussegrv-helper-derive 'isa.usse::usse-compl '(v) '((1 . 0)))))
+           (defun ug-sop (op a b)
+             (declare (type u32 op a b))
+             (case op
+               ,@(loop for k below 4 collect `(,k ,(ussegrv-helper-derive 'isa.usse::usse-sop '(a b) `((0 . ,k)))))
+               (otherwise a)))
+           (defun ug-dual-lane (code x y z)
+             (declare (type u32 code x y z) (ignorable x y z))
+             (case code
+               ,@(loop for (op ps body) in isa.usse::*usse-dual-lane-ops*
+                       collect `(,op ,(ussegrv-derive-form body ps (mapcar #'cons ps '(x y z)))))
+               (otherwise x))))))))
 
 (define-ussegrv-helpers)
 

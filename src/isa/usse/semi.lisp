@@ -100,13 +100,11 @@
 
 (defun usse-u8f (x) (declare (type (unsigned-byte 32) x)) (usse-to-float1 x +t-u8+ 0 1))
 (defun usse-fu8 (x) (declare (type (unsigned-byte 32) x)) (usse-to-int1 x +t-u8+ 1))
-(define-usse-helper usse-compl (x enable)
+(core:deflane usse-compl (x enable)
   "1 - X where ENABLE is set"
-  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 1) enable))
   (if (= enable 1) (fsub :f32 :rne (fconst :f32 1.0) x) x))
-(define-usse-helper usse-sop (op a b)
+(core:deflane usse-sop (op a b)
   "SOP2's and SOP2M's operations: 0 add, 1 subtract, 2 min, 3 max"
-  (declare (type (unsigned-byte 2) op) (type (unsigned-byte 32) a b))
   (case op (0 (fadd :f32 :rne a b)) (1 (fsub :f32 :rne a b)) (2 (if (= (flt :f32 b a) 1) b a))
     (otherwise (if (= (flt :f32 a b) 1) b a))))
 

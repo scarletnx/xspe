@@ -38,26 +38,6 @@
 
 (in-package :isa.usse)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *usse-lane-helpers* nil
-    "((name params body) ...): pure core-vocabulary lane helper bodies for build-time GRV derivation."))
-
-(defmacro define-usse-helper (name params &body doc-and-body)
-  "Define a pure 32-bit USSE lane helper function and record its body for build-time derivation."
-  (let* ((doc (and (stringp (car doc-and-body)) (car doc-and-body)))
-         (rest (if doc (cdr doc-and-body) doc-and-body))
-         (decls (loop while (and (consp (car rest)) (eq (caar rest) 'declare)) collect (pop rest)))
-         (body (if (= (length rest) 1) (car rest) `(progn ,@rest))))
-    `(progn
-       (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setq *usse-lane-helpers*
-               (cons (list ',name ',params ',body)
-                     (remove ',name *usse-lane-helpers* :key #'first))))
-       (defun ,name ,params
-         ,@(when doc (list doc))
-         ,@decls
-         ,body))))
-
 ;;; ---- the codes ------------------------------------------------------------------------------------
 
 (defconstant +b-temp+ 0) (defconstant +b-pa+ 1) (defconstant +b-out+ 2) (defconstant +b-sa+ 3)
@@ -356,9 +336,8 @@
           (t (usse-unsupported cpu +why-bank+))))
   nil)
 
-(define-usse-helper usse-to-float-lane (x range lo signed normal)
+(core:deflane usse-to-float-lane (x range lo signed normal)
   "Pure 32-bit lane conversion of integer X to f32, scaled by RANGE and clamped below at LO when SIGNED+NORMAL."
-  (declare (type (unsigned-byte 32) x range lo) (type (unsigned-byte 1) signed normal))
   (let ((f (int-to-f :f32 :rne (if (= signed 1) (sext 32 x) x))))
     (if (= normal 0)
         f
@@ -372,9 +351,8 @@
                       (if (= type +t-c10+) (fconst :f32 -2.0) (fconst :f32 -1.0))
                       signed normal))
 
-(define-usse-helper usse-to-int-lane (f range lo hi uns normal)
+(core:deflane usse-to-int-lane (f range lo hi uns normal)
   "Pure 32-bit lane conversion of f32 F to integer, clamped to [LO, HI], scaled by RANGE, and rounded when NORMAL."
-  (declare (type (unsigned-byte 32) f range lo hi) (type (unsigned-byte 1) uns normal))
   (let ((g (if (= normal 0)
                f
                (let* ((c1 (if (= (flt :f32 lo f) 1) f lo))
@@ -413,9 +391,8 @@
       (case ch (4 0) (5 (fconst :f32 1.0)) (6 (fconst :f32 2.0)) (otherwise (fconst :f32 0.5)))
       (case ch (4 0) (5 1) (6 2) (otherwise 0))))
 
-(define-usse-helper usse-modify (x flags float)
+(core:deflane usse-modify (x flags float)
   "X with the modifiers FLAGS: an absolute value, then a negation (apply_modifiers)"
-  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 8) flags) (type (unsigned-byte 1) float))
   (let* ((a (if (logtest flags +f-abs+)
                 (if (= float 1) (fabs :f32 x) (if (< (sext 32 x) 0) (wrap 32 (- 0 x)) x))
                 x)))

@@ -114,9 +114,10 @@ provably below the width (src/isel/tile.lisp, `guard-false-p`).
 Declarative ISA facts in `src/isa/usse/` drive the rest of `src/isel/ussegrv.lisp`
 with zero hardcoded opcode cases or duplicated instruction bitfields:
 
-- `define-usse-helper` (`ops.lisp`, `semi.lisp`) records the core-vocabulary
+- `core:deflane` (`ops.lisp`, `semi.lisp`) records the core-vocabulary
   lane bodies of `usse-modify`, `usse-to-float-lane`, `usse-to-int-lane`,
-  `usse-compl`, and `usse-sop`; `*usse-dual-lane-ops*` (`semf.lisp`) records
+  `usse-compl`, and `usse-sop` in `core:*shade-lanes*`.
+  `*usse-dual-lane-ops*` (`semf.lisp`) records
   VDUAL's 12 non-dot ALU operations for both `dual-alu` and `ussegrv.lisp`.
   `define-ussegrv-helpers` synthesizes and SAT-proves their `core:grv` lowering
   at build time via `grv-op-plan` (including 16/32-bit rotates from `vbw-rol`
