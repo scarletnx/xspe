@@ -111,7 +111,8 @@
     (format t "a 1920x1080 write-back's tile: ~Dx~D~%" (core:gfx-readback-tile-w 1920 1080 4)
             (core:gfx-readback-tile-h 1920 1080 4))
 
-    ;; 6. mx-dx12-flush-targets defers all-resident compute writeback windows, flushes when any is non-resident
+    ;; 6. mx-dx12-flush-targets flushes the non-resident compute writeback windows and keeps the resident ones,
+    ;; which only a flush that includes them writes back
     (test-clear-targets)
     (gmmu-reset)
     (gmmu-map res-addr #x100010000 #x10000 0)
@@ -128,9 +129,9 @@
         (mxdx12::mx-dx12-flush-targets p 1)
         (let ((after-inc (present:gfx-win-wb-count)))
           (assert (= keep-res 1))
-          (assert (= after-nonres 0))
+          (assert (= after-nonres 1))
           (assert (= after-inc 0))
-          (format t "compute wb flush-targets: res-kept=~D nonres-flushed=~D inc-flushed=~D~%"
+          (format t "compute wb flush-targets: left all-resident=~D after-nonres=~D after-inc=~D~%"
                   keep-res after-nonres after-inc))))
 
     (test-clear-targets)
