@@ -20,7 +20,7 @@
 
 (defun local-off (s)
   (declare (type (unsigned-byte 32) s))
-  (+ 8 (* 8 (if (= (lw pass) 2) (lw saves (lw fi)) 0)) (lw symoff s)))
+  (ir-frame-off (lw symoff s)))
 
 (defun byref (s)
   "a struct or union parameter is the address of the caller's copy, in its slot"

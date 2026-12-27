@@ -58,7 +58,7 @@
 (defun fval-at (off)
   "ir-frame-alloc's AT of the offset OFF from r255 (ir-frame-off)"
   (declare (type (signed-byte 64) off))
-  (- off 8 (if (= (lw pass) 2) (* 8 (lw saves (lw fi))) 0)))
+  (- off (ir-frame-base (if (= (lw pass) 2) (lw saves (lw fi)) 0))))
 
 (defun fval-access (k)
   "word K's AT + 1 where it loads or stores a place by its offset from r255, else 0. The words that keep registers

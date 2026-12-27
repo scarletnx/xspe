@@ -491,6 +491,116 @@ int main() {
   return 42;
 }
 ")
+    check_xcc_run(run_bitfield_vbase_align_inline 42 "
+struct Bf {
+  unsigned long long marked : 1;
+  unsigned long long type   : 2;
+  unsigned long long block  : 9;
+  unsigned long long page   : 45;
+  unsigned long long block2 : 7;
+  Bf(bool m, unsigned int t, unsigned short b, unsigned long long p)
+    : marked((unsigned long long)m & 1ULL),
+      type((unsigned long long)t & 3ULL),
+      block((unsigned long long)b & 0x1FFULL),
+      page((p >> 12) & ((1ULL << 45) - 1)),
+      block2(((unsigned long long)b >> 9) & 0x7FULL) {}
+};
+struct Dur {
+  long long r;
+  constexpr Dur(long long v = 0) : r(v) {}
+  Dur(const Dur &) = default;
+  ~Dur() = default;
+};
+static_assert(__is_trivially_destructible(Dur));
+static_assert(__is_trivially_copyable(Dur));
+struct VBase {
+  long long magic;
+  VBase() : magic(1234) {}
+  explicit operator bool() const { return magic == 1234; }
+};
+struct Mid : virtual public VBase {
+  long long pad;
+  Mid() : pad(7) {}
+};
+static unsigned long long dyn_seed() { return 4096ULL; }
+constexpr unsigned long long ctz_val(unsigned long long x) {
+  unsigned long long n = 0;
+  while (x && ((x & 1ULL) == 0ULL)) { x >>= 1; ++n; }
+  return n;
+}
+inline const unsigned long long g_page = dyn_seed();
+inline const unsigned long long g_bits = ctz_val(g_page);
+const unsigned long long g_entries = g_page / 8;
+int main() {
+  Bf bf(false, 1, 0x305, 0x12345000ULL);
+  if (bf.marked != 0 || bf.type != 1 || bf.block != 0x105 || bf.block2 != 1 || bf.page != 0x12345ULL) return 1;
+  bf.type = 2;
+  if (bf.type != 2 || bf.block != 0x105) return 2;
+  alignas(16) unsigned long long aligned_buf[2] = {1, 2};
+  if (((unsigned long long)&aligned_buf & 15ULL) != 0ULL) return 3;
+  Mid m;
+  if (!m) return 4;
+  VBase *vb = &m;
+  if (vb->magic != 1234) return 5;
+  if (g_page != 4096ULL || g_bits != 12ULL || g_entries != 512ULL) return 6;
+  return 42;
+}
+")
+    check_xcc_run(run_hidden_friend_decl 42 "
+namespace adl_only { void pick() = delete; }
+namespace ns {
+  enum class Code { ok = 42 };
+  int pick(Code c) { return (int)c; }
+  struct Tag {
+    int v;
+    friend bool operator==(const Tag &a, const Tag &b);
+    friend bool operator!=(const Tag &a, const Tag &b) { return !(a == b); }
+  };
+  bool operator==(const Tag &a, const Tag &b) { return a.v == b.v; }
+}
+int main() {
+  ns::Tag x{7}, y{8}, z{7};
+  if (x != z) return 1;
+  if (!(x != y)) return 2;
+  using adl_only::pick;
+  return pick(ns::Code::ok);
+}
+")
+    check_xcc_run(run_inherited_vbase_layout 42 "
+static int g_vb_ctor = 0, g_vb_dtor = 0;
+struct VBase {
+  long magic;
+  long pad[3];
+  VBase() : magic(1234) { ++g_vb_ctor; }
+  ~VBase() { ++g_vb_dtor; }
+};
+struct Stream : virtual public VBase {
+  long gcount;
+  Stream() : gcount(77) { this->magic += 10; }
+  ~Stream() { gcount = 0; }
+};
+struct FileStream : public Stream {
+  long buf[4];
+  FileStream() : Stream() { buf[0] = 99; this->magic += 100; }
+  ~FileStream() { buf[0] = 0; }
+};
+int main() {
+  {
+    FileStream f;
+    Stream *sp = &f;
+    VBase *vp = sp;
+    if (sp->gcount != 77) return 1;
+    if (f.buf[0] != 99) return 2;
+    if (vp->magic != 1344) return 3;
+    if ((char *)&f.gcount - (char *)&f != (long)sizeof(void *)) return 4;
+    if ((char *)&f.buf[0] - (char *)&f != (long)(2 * sizeof(void *))) return 5;
+    if ((char *)vp - (char *)&f != (long)(6 * sizeof(void *))) return 6;
+    if (g_vb_ctor != 1) return 7;
+  }
+  if (g_vb_dtor != 1) return 8;
+  return 42;
+}
+")
     # 11. -c TU: static function pointer passed to host C caller + constexpr char[] + dynamic new T[n]()
     if(CMAKE_C_COMPILER AND UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
         set(f_cb "${OUT}/tu_static_cb.cpp")

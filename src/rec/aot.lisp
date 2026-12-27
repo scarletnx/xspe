@@ -2086,15 +2086,16 @@
         (t 0)))
 
 (defun aot-sig-mem-words (c)
-  "Number of 8-byte words (2 for 'G' 16B MEMORY e.g. long double, 3..16 for 'I'..'V' 24..128B MEMORY), or 0."
+  "Number of 8-byte words (2 for 'G' 16B MEMORY, 3..16 for 'I'..'V' 24..128B, 17..144 for 128..255 136..1152B), or 0."
   (declare (type u8 c))
   (cond ((= c 71) 2)
         ((and (>= c 73) (<= c 86)) (+ 3 (- c 73)))
+        ((>= c 128) (+ 17 (- c 128)))
         (t 0)))
 
 (defun aot-emit-host-stack-args (sig mask count indirect)
   "Push spilled host arguments right to left, aligning the host stack first (including COUNT = 0 on IA-32),
-   dereferencing small/MEMORY structs ('1'/'2'/'4'/'8'/'p'/'I'..'V'), and pushing both 32-bit halves for 64-bit
+   dereferencing small/MEMORY structs ('1'/'2'/'4'/'8'/'p'/'I'..'V'/128..255), and pushing both 32-bit halves for 64-bit
    integer args ('q') on 32-bit hosts."
   (declare (type u64 sig) (type u32 mask count) (type u8 indirect))
   (rec-aot-stack-arg-pad count)
@@ -2104,8 +2105,8 @@
         (let* ((c (mem-read 8 (+ sig (+ g 2))))
                (db (aot-sig-deref-bytes c))
                (mw (aot-sig-mem-words c)))
-          (declare (type u8 c db mw))
-          (rec-aot-stack-arg-push g indirect (wrap 8 (if (> mw 0) (* 8 mw) db)) (if (= c (aot-ch #\q)) 1 0))))))
+          (declare (type u8 c db) (type u16 mw))
+          (rec-aot-stack-arg-push g indirect (wrap 16 (if (> mw 0) (* 8 mw) db)) (if (= c (aot-ch #\q)) 1 0))))))
   nil)
 
 (defun aot-emit-host-marshal (sig nsig indirect target-sym)
@@ -2604,16 +2605,19 @@
 (declaim (type (simple-array u64 (16)) *aot-dt-stack*))
 (defparameter *aot-dt-stack* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 
-(defun aot-direct-stack-walk (pc depth)
-  "Compute bounded CBC stack requirement (bytes) across the direct call DAG of KEPT function PC -> bytes (>= 1), or 0 if unbounded/non-KEPT."
-  (declare (type u64 pc) (type u32 depth))
+(defun aot-direct-stack-walk (pc depth &optional (strict 1))
+  "Compute CBC stack requirement (bytes) across the direct call DAG of function PC.
+   When STRICT=1, returns 0 if non-KEPT, recursive, or containing indirect/sys calls.
+   When STRICT=0 (--tu-obj estimator), accumulates own + known intra-TU callee frames even across non-KEPT/indirect calls."
+  (declare (type u64 pc) (type u32 depth) (type u8 strict))
   (when (or (>= depth 16) (not (aot-fn-start-p pc))) (return-from aot-direct-stack-walk 0))
-  (when (= (logand (aot-fn-word pc) 1) 0) (return-from aot-direct-stack-walk 0))
+  (when (and (= strict 1) (= (logand (aot-fn-word pc) 1) 0)) (return-from aot-direct-stack-walk 0))
   (dotimes (k depth)
     (when (= (aref *aot-dt-stack* k) pc) (return-from aot-direct-stack-walk 0)))
   (setf (aref *aot-dt-stack* depth) pc)
-  (let* ((lo (floor (- pc *aot-base*) 8)) (hi (aot-fn-end lo)) (own-f 0) (sub-f 0))
-    (declare (type u64 lo hi) (type u32 own-f sub-f))
+  (let* ((lo (floor (- pc *aot-base*) 8)) (hi (aot-fn-end lo)) (own-f 0) (sub-f 0)
+         (scr-r #xFFFF) (scr-v 0))
+    (declare (type u64 lo hi scr-v) (type u32 own-f sub-f scr-r))
     (loop for i from lo below hi
           do (when (= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0)
                (let* ((w (aot-word (+ +aot-load+ (* 8 i))))
@@ -2621,8 +2625,19 @@
                       (f2 (ldb (byte 16 16) w)) (f3 (ldb (byte 16 0) w)))
                  (declare (type u64 w) (type u32 op f1 f2 f3))
                  (cond
-                   ((or (= op #x34) (= op #x36) (and (= op #x35) (/= f2 254)))
+                   ((and (= strict 1) (or (= op #x34) (= op #x36) (and (= op #x35) (/= f2 254))))
                     (return-from aot-direct-stack-walk 0))
+                   ;; Track large-frame li + lih + add r255, r255, r_scr (frames > 32768 bytes)
+                   ((= op #x1A)
+                    (setq scr-r f1 scr-v (wrap 64 (sext 32 (ldb (byte 32 0) w)))))
+                   ((and (= op #x1B) (= f1 scr-r))
+                    (setq scr-v (logior (logand scr-v #xFFFFFFFF) (ash (ldb (byte 32 0) w) 32))))
+                   ((and (= op #x01) (= f1 255)
+                         (or (and (= f2 255) (= f3 scr-r)) (and (= f3 255) (= f2 scr-r))))
+                    (let ((sval (sext 64 scr-v)))
+                      (declare (type s64 sval))
+                      (when (and (< sval 0) (> (- sval) own-f))
+                        (setq own-f (wrap 32 (- sval))))))
                    ((and (= op #x1C) (= f1 255) (= f2 255))
                     (let ((imm (sext 16 f3)))
                       (declare (type s64 imm))
@@ -2630,9 +2645,9 @@
                         (setq own-f (wrap 32 (- imm))))))
                    ((or (= op #x33) (= op #x38))
                     (let* ((tgt (wrap 64 (+ (+ *aot-base* (* 8 i)) (sext 32 (ldb (byte 32 0) w)))))
-                           (cf (aot-direct-stack-walk tgt (+ depth 1))))
+                           (cf (aot-direct-stack-walk tgt (+ depth 1) strict)))
                       (declare (type u64 tgt) (type u32 cf))
-                      (when (= cf 0) (return-from aot-direct-stack-walk 0))
+                      (when (and (= strict 1) (= cf 0)) (return-from aot-direct-stack-walk 0))
                       (when (> cf sub-f) (setq sub-f cf))))))))
     (max 16 (+ own-f sub-f))))
 
@@ -2678,15 +2693,15 @@
                        (t (return-from aot-direct-thunk-try 0)))))
       (when (> nagg 12)
         (return-from aot-direct-thunk-try 0))
-      (let* ((cbc-stack (aot-direct-stack-walk pc 0))
+      (let* ((cbc-stack (aot-direct-stack-walk pc 0 1))
              (need-tramp (if (= cbc-stack 0) 1 0)))
         (declare (type u32 cbc-stack) (type u8 need-tramp))
         (when (= cbc-stack 0)
           (if (= *aot-tu-obj* 1)
-              (setq cbc-stack 65536)
+              (setq cbc-stack (+ (aot-direct-stack-walk pc 0 0) 65536))
               (return-from aot-direct-thunk-try 0)))
         ;; Layout past struct cbc (0..2111): 2112..2127 agg ret, 2128..2319 agg args (12x16B), 2320..2447 CBC r9 extra args (16x8B), 2464..sp-off CBC stack
-        (let* ((sbytes (max 64 (logand (+ cbc-stack 31) #xFFFF0)))
+        (let* ((sbytes (max 64 (logand (+ cbc-stack 31) #xFFFFFFF0)))
                (sp-off (+ 2464 sbytes)))
           (declare (type u32 sbytes sp-off))
           (aot-text-align 16)
@@ -2784,7 +2799,7 @@
                              ((= r (aot-ch #\W)) (rec-aot-extend-ret 5))))))
             (rec-aot-direct-leave sp-off)
             (dotimes (i *rec-pos*) (elfout:elf-text-byte (aref *rec-code* i)))
-            (when (= *rec-eh* 1) (aot-eh-thunk stub *rec-pos*))
+            (when (= *rec-eh* 1) (aot-eh-direct-thunk stub *rec-pos* sp-off))
             (elfout:elf-symbol name nlen elfout:+elf-text+ stub *rec-pos* elfout:+elf-func+ bind)))))))
 
 (defun aot-thunk (desc pc name nlen sig nsig data call &optional (bind 1))

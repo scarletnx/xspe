@@ -1349,8 +1349,13 @@
           (t 0))))
 
 (defun local-declaration-p ()
-  "did lookup find a function declaration of a block"
-  (and (> *nfound* 0) (= (sk (aref *en-scope* (aref *found* 0))) +s-block+)))
+  "did lookup find a non-using block-scope function declaration ([basic.lookup.argdep]/3)"
+  (dotimes (i *nfound*)
+    (let ((e (aref *found* i)))
+      (declare (type (unsigned-byte 32) e))
+      (when (and (/= (ek e) +e-using+) (= (sk (aref *en-scope* e)) +s-block+))
+        (return-from local-declaration-p t))))
+  nil)
 
 (defmacro sym-prefix-p (sym prefix)
   "true if interned symbol SYM starts with literal ASCII PREFIX"

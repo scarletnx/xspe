@@ -546,7 +546,7 @@
 
 (defun frame-bytes (saves locs)
   (declare (type (unsigned-byte 32) saves locs))
-  (* (floor (+ 8 (* 8 saves) locs 15) 16) 16))
+  (* (floor (+ (ir-frame-base saves) locs 15) 16) 16))
 
 (defun return-past-cleanups ()
   "the result is in the result register, r0: the cleanups run with it kept in the frame"

@@ -286,7 +286,7 @@
   (let* ((true-saves (lw fsave))
          (true-locs (lw fhigh))
          (true-frame (frame-bytes true-saves true-locs))
-         (loc-shift (* 8 true-saves))
+         (loc-shift (- (ir-frame-base true-saves) (ir-frame-base 0)))
          (bstart 0) (bend new-n) (framed 0) (init-frame 0) (csmask 0) (leaf-tail 0)
          (can-inline 1) (can-spec 1) (has-call 0) (has-callr 0) (has-loop 0) (has-dcall 0)
          (pmask 0) (wmask 0) (vlast (lw w (+ fs (- new-n 1)))))
@@ -769,7 +769,7 @@
     ;; Check caller frame headroom if callee uses stack slots (cframe > 8)
     (when (> cframe 8)
       (when (or (/= (lw big (lw fi)) 0) (= (inl in-clone) 1)
-                (> (+ 8 (* 8 +maxd+) (lw fhigh) (- cframe 8)) 32000))
+                (> (+ 16 (* 8 +maxd+) (lw fhigh) cframe) 32000))
         (return-from opt-inl-expand-body n)))
     ;; Collect registers used by callee body and allocate fresh disjoint registers in caller
     (dotimes (r 256) (setf (inl cused r) 0 (inl rmap r) r))
@@ -805,12 +805,12 @@
         (declare (type (unsigned-byte 32) n2))
         (when (= n2 n) (return-from opt-inl-expand-body n))
         (setq n n2)))
-    ;; Allocate caller frame slice if callee uses stack slots
+    ;; Allocate caller frame slice if callee uses stack slots (preserve 16-byte alignment)
     (when (> cframe 8)
       (setf (lw floc) (lw fhigh))
-      (let ((sat (ir-frame-alloc (- cframe 8) 8)))
+      (let ((sat (ir-frame-alloc cframe 16)))
         (declare (type (unsigned-byte 32) sat))
-        (setq slot-delta (- (ir-frame-off sat) 8))))
+        (setq slot-delta (ir-frame-off sat))))
     ;; Materialise fresh internal labels and register with opt-note-lab
     (dotimes (i (+ blen 1))
       (when (= (inl llab i) 1)

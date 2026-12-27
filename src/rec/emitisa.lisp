@@ -739,7 +739,7 @@
 
              (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
                "push guest arg G onto the stack (WIDE=1 pushes both 32-bit halves in host endian order)"
-               (declare (type u16 g) (type u8 indirect deref-bytes wide) (ignore indirect deref-bytes))
+               (declare (type u16 g deref-bytes) (type u8 indirect wide) (ignore indirect deref-bytes))
                ,(if (and (= wb 4) be)
                     ;; 32-bit big-endian: high word sits at [sp + 0], low word at [sp + 4];
                     ;; push low first then high so decrementing SP places high at lower address

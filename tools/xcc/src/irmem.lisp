@@ -88,7 +88,12 @@
     (fval-object at size)
     at))
 
+(defun ir-frame-base (saves)
+  "16-byte aligned base offset from r255 for ir-frame-alloc locals after the return address and SAVES words"
+  (declare (type (unsigned-byte 32) saves))
+  (* (floor (+ 8 (* 8 saves) 15) 16) 16))
+
 (defun ir-frame-off (at)
   "the frame offset, from r255, of an object placed at ir-frame-alloc's AT"
   (declare (type (unsigned-byte 32) at))
-  (+ 8 (* 8 (if (= (lw pass) 2) (lw saves (lw fi)) 0)) at))
+  (+ (ir-frame-base (if (= (lw pass) 2) (lw saves (lw fi)) 0)) at))

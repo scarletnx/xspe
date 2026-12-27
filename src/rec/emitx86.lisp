@@ -2430,7 +2430,7 @@
     (rec-aot-eh-enter)
     (let ((start *rec-pos*))
       (declare (type u32 start))
-      (when (and (= test 1) (= *rec-eh* 1)) (rec-aot-eh-check))
+      (when (and (= test 1) (= *rec-eh* 1) (/= *rec-eh-overflow* 0)) (rec-aot-eh-check))
       (rec-x86 (rec-form call.rel32) 0 0 0 0)
       (rec-aot-note target kind)
       (rec-aot-eh-note start 0 (if (= *rec-eh-pad-pc* 0) 8 40) 0))
@@ -3022,7 +3022,7 @@
 (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
   "Load guest arg G (from state.r[G], or [state.r[9] + 8*(G-8)] when INDIRECT=1 and G>=8), optionally deref small struct,
    and push. On IA-32, WIDE=1 pushes both 32-bit halves (high r[G+256] then low r[G]) for 64-bit integer args ('q')."
-  (declare (type u16 g) (type u8 indirect deref-bytes wide) (ignorable g indirect deref-bytes wide))
+  (declare (type u16 g deref-bytes) (type u8 indirect wide) (ignorable g indirect deref-bytes wide))
   (rec-host-case
     :x86-64 ((if (and (= indirect 1) (>= g 8))
                  (progn (rec-load-gpr 0 9)
@@ -3128,6 +3128,7 @@
                             (logand (+ total-bytes 15) #xFFFFFFF0))))
                (declare (type u32 adj))
                (rec-x86 (rec-form sub.r/m64.imm32) 0 4 0 adj)
+               (setq *rec-aot-thunk-sub* *rec-pos*)
                (rec-mov (rec-reg :context) 4)
                (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) 4 sp-off 0)
                ;; Zero r254 (#x7F0), exc (#x810), sp_host (#x828), sp_limit (#x830); set icache_pc (#x818) to -1
@@ -3152,6 +3153,7 @@
                (rec-x86 (rec-form add.r/m64.imm32) 0 4 0 adj)
                (dotimes (i (length *rec-saved*))
                  (rec-x86 (rec-glue :pop) 0 (aref *rec-saved* (- (length *rec-saved*) 1 i)) 0 0))
+               (setq *rec-aot-thunk-add* *rec-pos*)
                (rec-x86 (rec-glue :return) 0 0 0 0)))
     :i386 (nil))
   nil)

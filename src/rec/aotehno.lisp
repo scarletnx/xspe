@@ -19,3 +19,7 @@
 (defun aot-eh-thunk (at len)
   (declare (type u32 at len) (ignore at len))
   (aot-eh-no-tables))
+
+(defun aot-eh-direct-thunk (at len total-bytes)
+  (declare (type u32 at len total-bytes) (ignore at len total-bytes))
+  (aot-eh-no-tables))

@@ -4136,7 +4136,9 @@
                                          (when (= (match-spec-arg ilt +ta-type+ et ts bad0 bt0 bs0 0) 0)
                                            (setq match-ok 0)))))))))
                            ((and (= *bad* 0) (or (/= (tparams-in pty 0) 0) (dependent-p pty)) (not (has-dep-type-p pty)))
-                            (let ((pbase (if (ref-p pty) (elem pty) (unqual pty)))
+                            (let ((pbase (cond ((ref-p pty) (elem pty))
+                                               ((array-p (unqual pty)) (ptr-to (elem (unqual pty))))
+                                               (t (unqual pty))))
                                   (a (deduction-argument pty arg)))
                               (declare (type (unsigned-byte 32) pbase a))
                               (cond

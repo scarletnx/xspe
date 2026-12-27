@@ -2460,7 +2460,7 @@
          '((defun rec-aot-stack-arg-pad (count)
              (declare (type u32 count) (ignore count)) nil)
            (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
-             (declare (type u16 g) (type u8 indirect deref-bytes wide) (ignore g indirect deref-bytes wide)) nil)))
+             (declare (type u16 g deref-bytes) (type u8 indirect wide) (ignore g indirect deref-bytes wide)) nil)))
      (defun rec-aot-hcall-va-gpr (dst g)
        (declare (type u8 dst) (type u16 g) (ignore dst g)) nil)
      (defun rec-aot-hcall-va-fp (double v g)

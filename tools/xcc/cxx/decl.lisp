@@ -296,19 +296,22 @@
 (defconstant +xb-cap+ 8192 "extra (secondary) base classes for multiple inheritance")
 (defarray *xb-base* +xb-cap+)
 (defarray8 *xb-acc* +xb-cap+)
+(defarray8 *xb-virt* +xb-cap+)
 (defarray *xb-next* +xb-cap+)
 (defarray *xb-off* +xb-cap+)
 (defvar *nxb* 0)
-(declaim (type (unsigned-byte 32) *nxb*))
+(defvar *vbase-sub-off* 0 "static sub-offset inside a virtual base returned by vbase-slot-and-sub")
+(declaim (type (unsigned-byte 32) *nxb* *vbase-sub-off*))
 
-(defun class-add-extra-base (cls base acc)
-  "attach secondary base class entity BASE with access ACC to class entity CLS in declaration order"
-  (declare (type (unsigned-byte 32) cls base acc))
+(defun class-add-extra-base (cls base acc &optional (virt 0))
+  "attach secondary or virtual base class entity BASE with access ACC to class entity CLS in declaration order"
+  (declare (type (unsigned-byte 32) cls base acc virt))
   (when (< *nxb* +xb-cap+)
     (let ((k *nxb*))
       (declare (type (unsigned-byte 32) k))
       (setq *nxb* (+ k 1))
-      (setf (aref *xb-base* k) base (aref *xb-acc* k) acc (aref *xb-next* k) 0 (aref *xb-off* k) 0)
+      (setf (aref *xb-base* k) base (aref *xb-acc* k) acc (aref *xb-virt* k) virt
+            (aref *xb-next* k) 0 (aref *xb-off* k) 0)
       (let ((head (aref *en-defargs* cls)))
         (declare (type (unsigned-byte 32) head))
         (if (= head 0)
