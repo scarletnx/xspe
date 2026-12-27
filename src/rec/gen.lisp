@@ -297,6 +297,10 @@
     "closure (p kind) bound by GEN-PLAN-CORE returning true when P is shared in the current variant")
   (defvar *rec-gen-flag-vals* nil
     "list of (flag-plan val-plan var consumed) entries bound by GEN-VARIANT-1 for flag/value reuse")
+  (defvar *rec-gen-shared-cc-fn* nil
+    "optional host hook (p shared-p-fn) -> (values inner-idx other-idx) for shared-producer :cc CSE")
+  (defvar *rec-gen-flag-vals-fn* nil
+    "optional host hook (order share max-pairs) -> flag/value reuse pair list")
 
   (defun gen-steps (steps params args okinds want new-var emit call constraints widen
                     &key skip-first keep-mid)
@@ -456,152 +460,18 @@
         (if keep-mid (values res mid) res))))
 
   (defun shared-cc-info (p &optional shared-p-fn)
-    "when P is a 2-step (:cc P C2) flag-preserving select whose one selection arm is an unshared inner
-     (:cc P C1) select on equal producer operands and whose other selection arm is an :i64 :leaf,
-     return (values inner-idx other-idx); else nil"
-    (when (and (fboundp 'op-steps) (consp p) (eq (car p) :op) (consp (second p)) (eq (car (second p)) :cc))
-      (let* ((op (second p)) (okinds (fourth p)) (children (cddddr p))
-             (steps (op-steps op)))
-        (when (and (= (length steps) 2) (= (length children) 4))
-          (let* ((s0 (first steps)) (s1 (second steps))
-                 (c0 (isel::x86-constraints (getf s0 :form)))
-                 (c1 (isel::x86-constraints (getf s1 :form))))
-            (when (and (null (getf s0 :to)) (getf c0 :flags-out)
-                       (eq (getf s1 :to) :out) (getf c1 :select) (not (getf c1 :byte))
-                       (null (getf s1 :ins)) (null (getf s1 :setup)) (null (getf s1 :from)))
-              (flet ((inner-ok-p (q)
-                       (and (consp q) (eq (car q) :op) (consp (second q)) (eq (car (second q)) :cc)
-                            (eq (second (second q)) (second op))
-                            (= (length (cddddr q)) 4)
-                            (equal (first (cddddr q)) (first children))
-                            (equal (second (cddddr q)) (second children))
-                            (not (and shared-p-fn (funcall shared-p-fn q :i64)))
-                            (let ((isteps (op-steps (second q))))
-                              (and (= (length isteps) 2)
-                                   (let ((ic1 (isel::x86-constraints (getf (second isteps) :form))))
-                                     (and (getf ic1 :select) (not (getf ic1 :flags-out)) (not (getf ic1 :byte)))))))))
-                (let ((a2 (third children)) (a3 (fourth children)))
-                  (cond ((and (eq (car a2) :leaf) (eq (third okinds) :i64) (inner-ok-p a3)) (values 3 2))
-                        ((and (eq (car a3) :leaf) (eq (fourth okinds) :i64) (inner-ok-p a2)) (values 2 3))
-                        (t nil))))))))))
-
-  (defun flag-val-unwrap (expr w)
-    "strip outer (WRAP n ...) of width >= W from EXPR"
-    (if (and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "WRAP")
-             (= (length expr) 3) (integerp (second expr)) (>= (second expr) w))
-        (flag-val-unwrap (third expr) w)
-        expr))
-
-  (defun flag-val-sext-fits-p (expr iw)
-    "true when EXPR is statically guaranteed to equal (sext IW (wrap IW EXPR))"
-    (cond ((integerp expr) (and (>= expr (- (ash 1 (1- iw)))) (< expr (ash 1 (1- iw)))))
-          ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "SEXT")
-                (= (length expr) 3) (integerp (second expr)) (<= (second expr) iw))
-           t)
-          (t nil)))
-
-  (defun flag-val-binop-match-p (expr p0 p1 w comm-p)
-    "true when binary EXPR applies an op to P0 and P1 (in either order when COMM-P)"
-    (and (consp expr) (= (length expr) 3)
-         (or (and (tile-param-match-p (second expr) p0 w)
-                  (tile-param-match-p (third expr) p1 w))
-             (and comm-p
-                  (tile-param-match-p (third expr) p0 w)
-                  (tile-param-match-p (second expr) p1 w)))))
-
-  (defun flag-val-imm-match-p (fop vop fargs vargs)
-    "declarative check: 2-reg tile FOP and reg-imm tile VOP compute the same wrapped binary op on identical operands"
-    (when (and (symbolp fop) (symbolp vop) (= (length fargs) 2) (= (length vargs) 2)
-               (equal (first fargs) (first vargs)))
-      (let* ((tf (tile-lookup fop)) (tv (tile-lookup vop))
-             (fp (and tf (getf tf :params))) (vp (and tv (getf tv :params)))
-             (fk (and tf (getf tf :okinds))) (vk (and tv (getf tv :okinds))))
-        (when (and tf tv (not (getf tf :mem)) (not (getf tv :mem))
-                   (equal fk '(:i64 :i64))
-                   (= (length vk) 2) (eq (first vk) :i64)
-                   (consp (second vk)) (eq (car (second vk)) :imm) (integerp (second (second vk))))
-          (let ((iw (second (second vk)))
-                (sext-p (eq (third (second vk)) :sext)))
-            (multiple-value-bind (fe wf) (tile-unwrap-expr (isel::simp (getf tf :body)) 64)
-              (multiple-value-bind (ve wv) (tile-unwrap-expr (isel::simp (getf tv :body)) 64)
-                (when (and (= wf wv) (consp fe) (consp ve) (eq (car fe) (car ve))
-                           (let ((comm-p (and (member (car fe) '(+ * logand logior logxor)) t)))
-                             (and (flag-val-binop-match-p fe (first fp) (second fp) wf comm-p)
-                                  (flag-val-binop-match-p ve (first vp) (second vp) wv comm-p))))
-                  (let ((f1 (flag-val-unwrap (second (second fargs)) wf))
-                        (v1 (flag-val-unwrap (second (second vargs)) wv)))
-                    (cond (sext-p
-                           (or (and (equal f1 v1) (flag-val-sext-fits-p f1 iw))
-                               (and (integerp f1) (integerp v1)
-                                    (= (core:wrap wf f1) (core:wrap wf (core:sext iw (core:wrap iw v1)))))))
-                          (t
-                           (and (integerp f1) (integerp v1)
-                                (= (core:wrap wf f1) (core:wrap wf (core:wrap iw v1)))))))))))))))
-
-  (defun flag-val-match-p (flag-plan val-plan)
-    "true when FLAG-PLAN (:cfout1/:ofout1/:cfout/:ofout) computes the same :i64 intermediate value as VAL-PLAN"
-    (and (eq (third flag-plan) :i64) (eq (third val-plan) :i64)
-         (every (lambda (c) (and (consp c) (eq (car c) :leaf))) (cddddr val-plan))
-         (let ((fop (second flag-plan)) (vop (second val-plan))
-               (fargs (cddddr flag-plan)) (vargs (cddddr val-plan)))
-           (cond ((and (consp fop) (member (car fop) '(:cfout1 :ofout1)))
-                  (or (and (eq vop (second fop))
-                           (or (equal fargs vargs)
-                               (and (= (length fargs) 2) (= (length vargs) 2)
-                                    (fboundp 'commutative-2-i64-op-p) (commutative-2-i64-op-p vop)
-                                    (equal (first fargs) (second vargs))
-                                    (equal (second fargs) (first vargs)))))
-                      (flag-val-imm-match-p (second fop) vop fargs vargs)))
-                 ((and (consp fop) (member (car fop) '(:cfout :ofout))
-                       (consp vop) (eq (car vop) :cf)
-                       (eq (second vop) (second fop)) (eq (third vop) (third fop)))
-                  (equal fargs vargs))
-                 (t nil)))))
+    "dispatch to the host's *REC-GEN-SHARED-CC-FN* hook when registered"
+    (when *rec-gen-shared-cc-fn*
+      (funcall *rec-gen-shared-cc-fn* p shared-p-fn)))
 
   (defun variant-flag-val-pairs (order share max-pairs)
-    "collect up to MAX-PAIRS unconditional (flag-plan val-plan nil nil) reuse pairs across ORDER"
-    (when (and (fboundp 'op-steps) (> max-pairs 0) (not (and share (getf (cdr share) :spill))))
-      (let ((flags nil) (used-f nil) (used-v nil) (pairs nil))
-        (labels ((uncond-ops (p fn)
-                   (when (and (consp p) (eq (car p) :op) (not (eq (second p) :when)))
-                     (dolist (c (cddddr p)) (uncond-ops c fn))
-                     (funcall fn p)))
-                 (uncond-write-p (w)
-                   (and (not (then-write-p w))
-                        (not (eq (caar w) :field))
-                        (not (eq (caar w) :call))
-                        (not (eq (caar w) :call-arg))
-                        (not (plan-same (cdr w) (car w))))))
-          (loop for w in order for wi from 0
-                when (uncond-write-p w)
-                  do (uncond-ops (cdr w)
-                       (lambda (p)
-                         (let ((op (second p)))
-                           (when (and (consp op) (member (car op) '(:cfout1 :ofout1 :cfout :ofout))
-                                      (eq (third p) :i64)
-                                      (find :mid (op-steps op) :key (lambda (s) (getf s :to))))
-                             (push (cons wi p) flags))))))
-          (setq flags (nreverse flags))
-          (when flags
-            (loop for w in order for wj from 0
-                  when (uncond-write-p w)
-                    do (uncond-ops (cdr w)
-                         (lambda (p)
-                           (when (and (< (length pairs) max-pairs) (not (member p used-v :test #'eq)))
-                             (let ((hit (find-if (lambda (fe)
-                                                   (and (< (car fe) wj)
-                                                        (not (member (cdr fe) used-f :test #'eq))
-                                                        (flag-val-match-p (cdr fe) p)))
-                                                 flags)))
-                               (when hit
-                                 (push (cdr hit) used-f)
-                                 (push p used-v)
-                                 (push (list (cdr hit) p nil nil) pairs))))))))
-          (nreverse pairs)))))
+    "dispatch to the host's *REC-GEN-FLAG-VALS-FN* hook when registered"
+    (when (and *rec-gen-flag-vals-fn* (> max-pairs 0) (not (and share (getf (cdr share) :spill))))
+      (funcall *rec-gen-flag-vals-fn* order share max-pairs)))
 
   (defun flag-val-headroom (writes order share)
     "number of extra :i64 scratch registers available for cross-write flag/value reuse in ORDER"
-    (if (or (not (fboundp 'op-steps)) (and share (getf (cdr share) :spill)))
+    (if (or (null *rec-gen-flag-vals-fn*) (and share (getf (cdr share) :spill)))
         0
         (let* ((main (remove-if #'then-write-p (remove-if (lambda (w) (member (caar w) '(:call :call-arg))) writes)))
                (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
