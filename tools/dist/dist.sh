@@ -10,6 +10,7 @@
 #             cbcaot_exe_winarm64.exe, libc on windows-arm64) xcc's link: tools/cbcaot, its runtime and xcc's
 #             C library, so that xspe makes a kit with xcc where no system C compiler is. That has been seen on
 #             linux-x86_64 and linux-arm64: Windows is issue #4410, macOS not tried
+#   sdk/      MinGW-w64 C headers, target libraries and licenses on windows-x86_64 and windows-arm64
 #   xspe      the GUI: the Lisp menu (xspe + xspe-x11 + xspe-wayland + xmbtools, zero SDL) on Linux, the Lisp menu
 #             (xspe.exe + xmbtools.exe, zero SDL) on Windows, xmb on macOS, xspe.apk on Android, xspe.app on iOS,
 #             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
@@ -672,6 +673,7 @@ elif [ "$target" = windows-x86_64 ] || [ "$target" = windows-arm64 ]; then
 	cp "$cbw/xcc-$wslug/$wbin" "$cbw/xcc-$wslug/$wexe" "$stage/"
 	mkdir -p "$stage/libc"
 	cp "$cbw/xcc-$wslug"/libc/*.c "$cbw/xcc-$wslug/libc/README.md" "$stage/libc/"
+	sh "$tree/tools/dist/win-sdk.sh" "$LLVM_MINGW" "$triple" "$stage/sdk"
 fi
 
 # ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS; Linux and Windows build libgit2 only) ----
@@ -1080,12 +1082,16 @@ if [ -n "$(find "$stage" -maxdepth 1 -name 'cbcaot*')" ]; then
 	xcc_files="
   cbcaot*, libc/  what xcc links a program with (tools/cbcaot, tools/xcc/libc)"
 fi
+if [ -d "$stage/sdk" ]; then
+	xcc_files="$xcc_files
+  sdk/            MinGW-w64 headers in include/, target libraries in lib/, notices in licenses/"
+fi
 case $target in
 windows-*)
 	kitcc="xspe makes a kit with a C compiler that has the
 headers of Windows: put the folder of llvm-mingw's clang.exe or of MinGW-w64's
 gcc.exe on the PATH. The xcc of this archive cannot make a kit on Windows yet."
-	xcc_note="xcc cannot make a kit on Windows yet: it has no windows.h." ;;
+	xcc_note="Building Windows kits with xcc is still pending (issue #4410)." ;;
 linux-x86_64 | linux-arm64)
 	kitcc="xspe makes a kit with a C compiler: cc, gcc or
 clang on the PATH, or without one the xcc of this archive. A kit by xcc has no
