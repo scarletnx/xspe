@@ -1189,6 +1189,29 @@ xspe_eval_test(rec_grvspu ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_CORE_GRVDERIVE} $
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp
     ${XSPE_REC_GRVSPU} ${CMAKE_CURRENT_LIST_DIR}/grvspu.lisp)
+# zero-allocation runtime core:grv -> Cell SPU 4-lane compiler + derived resident DMA stub (grvspugen + grvspurt):
+# verifies all 26 32-bit integer ops, structured divergent gamma/theta, >128 KiB LS DMA cache, odd-width RMW,
+# and 1/2/6-SPU parallel scanline execution in the PC SPU interpreter bit-for-bit against grv-fold / grvrun-wave
+set(rec_grvspupl_gen ${XSPE_GEN_DIR}/grvspupl_test.lisp)
+set(rec_grvspu_gen_in ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_CORE_GRVDERIVE} ${XSPE_SPU} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp
+    ${XSPE_REC_GRVSPU} ${XSPE_REC_GRVSPUGEN} ${PROJECT_SOURCE_DIR}/cmake/grvspurt.lisp)
+list(JOIN rec_grvspu_gen_in "|" rec_grvspu_gen_arg)
+add_custom_command(OUTPUT ${rec_grvspupl_gen}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp}
+        "-DINPUT=${rec_grvspu_gen_arg}" -DOUT=${rec_grvspupl_gen}
+        -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+    DEPENDS ctil ${rec_grvspu_gen_in} ${xspe_ctil_rsp} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+    COMMENT "tests/rec: derived Cell SPU runtime grv templates and resident DMA stub"
+    VERBATIM)
+add_custom_target(rec_grvspupl_target ALL DEPENDS ${rec_grvspupl_gen})
+xspe_eval_test(rec_grvspurt ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_CORE_GRVDERIVE} ${XSPE_SPU} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp
+    ${XSPE_REC_GRVSPU} ${rec_grvspupl_gen} ${XSPE_REC_GRVSPURT} ${CMAKE_CURRENT_LIST_DIR}/grvspurt.lisp)
 # host-neutral DEFDEVREG -> DEVREG-STATE-WRITES -> PLAN-DEVREG-WRITES -> SAT-proved GEN-VARIANT
 # verified on a second unit (AUX) and a second host (:x86) with zero arch-specific lines
 set(rec_unitreg_lisp ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CBC} ${XSPE_X86}

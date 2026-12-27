@@ -490,6 +490,33 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_rsp_lisp ${kit_lisp} --package-alias rec=${XSPE_REC_SECOND} ${XSPE_REC_SECOND_LISP} --package-alias-clear ${xspe_host_layers})
         list(APPEND kit_lisp ${XSPE_REC_SECOND_LISP})
     endif()
+    # LV2 Cell SPU grv compute rasterizer offload (src/rec/grvspurt.lisp + src/os/lv2/swspu.lisp):
+    # derives SAT-proved :spu-vec op templates and the resident MFC DMA runtime at build time.
+    if(XSPE_PLATFORM STREQUAL "lv2" AND XSPE_GPU STREQUAL "sw")
+        list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp _swg_at)
+        if(_swg_at GREATER_EQUAL 0)
+            set(kit_grvspupl ${XSPE_GEN_DIR}/grvspupl.lisp)
+            set(_grvspu_in ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_CORE_GRVDERIVE} ${XSPE_SPU}
+                ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+                ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp
+                ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp
+                ${XSPE_REC_GRVSPU} ${XSPE_REC_GRVSPUGEN} ${PROJECT_SOURCE_DIR}/cmake/grvspurt.lisp)
+            list(JOIN _grvspu_in "|" _grvspu_arg)
+            add_custom_command(OUTPUT ${kit_grvspupl}
+                COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp}
+                    "-DINPUT=${_grvspu_arg}" -DOUT=${kit_grvspupl}
+                    -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+                DEPENDS ctil ${_grvspu_in} ${xspe_ctil_rsp} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+                COMMENT "rec: derived Cell SPU runtime grv templates and resident DMA stub"
+                VERBATIM)
+            list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp _rec_pkg_at)
+            if(_rec_pkg_at LESS 0)
+                list(APPEND kit_lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp)
+            endif()
+            list(APPEND kit_lisp ${kit_grvspupl} ${XSPE_REC_GRVSPURT}
+                ${PROJECT_SOURCE_DIR}/src/os/lv2/swspu.lisp)
+        endif()
+    endif()
     list(APPEND kit_lisp ${xspe_host_layers})   # last of the description (docs/ctil.md)
     list(REMOVE_DUPLICATES kit_lisp)
     if(NOT XSPE_REC_SECOND_LISP)

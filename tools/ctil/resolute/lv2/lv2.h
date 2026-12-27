@@ -49,6 +49,13 @@ int32_t CTIL_N(host_lv2_start)(uint32_t path, uint64_t argv);
 void CTIL_N(host_lv2_spu_group)(uint32_t id);
 #endif
 
+#ifdef CTIL_LV2_SPU_GRV
+int32_t CTIL_N(host_spu_grv_open)(uint32_t *rt_code, uint32_t rt_words, uint32_t rt_at, uint32_t max_spus);
+void CTIL_N(host_spu_grv_close)(void);
+uint32_t CTIL_N(host_spu_grv_store_pipe)(uint32_t handle, uint32_t *code, uint32_t words);
+uint32_t CTIL_N(host_spu_grv_dispatch)(uint32_t *b0, uint32_t *b2, uint32_t *b3, uint32_t *meta);
+#endif
+
 /* the kit's machine, which main (lv2.c) runs */
 void CTIL_N(main)(void);
 

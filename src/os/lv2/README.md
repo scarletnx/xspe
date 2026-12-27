@@ -21,6 +21,10 @@ LV2 is the PS3's kernel (GameOS). xspe is on both sides of it: the PS3 machine a
   `cell-rt-mfc-chunks`) from `CELL-PPU`, `CELL-SPU`, and `RSX-NV47`, and wires `defunit` `:pass-op` / `:pass-item`
   units to pick their execution domain from declared static `k`/launch at startup and real frame work + readback bytes
   at frame boundaries.
+- `swspu.lisp`: the LV2 Cell SPU compute offload bridge for [`src/present/swgrvraster.lisp`](../../present/swgrvraster.lisp)
+  on `XSPE_PLATFORM=lv2` + `XSPE_GPU=sw`. Overrides `swg-spu-*` hooks to run compiled `core:grv` pixel/compute
+  pipelines (`src/rec/grvspurt.lisp`, derived by `src/rec/grvspugen.lisp`) on up to 6 persistent SPU threads
+  (`tools/ctil/resolute/lv2/spugrv.c`) when `cellplan.lisp` picks `:spu`.
 - The bodies stay with the guest's kernel: `(deflv2 "sys_fs_read" body...)`.
 - The kit's C has a header made from the same declarations. A call that is not
   declared does not compile, nor one with another number of arguments.
