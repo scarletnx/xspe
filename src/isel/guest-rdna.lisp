@@ -10,8 +10,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)  ; amdgrv.lisp names them as a build without RDNA reads them too
   (import '(isa.rdna:*rdna-amd-families* isa.rdna:rdna-gfmt isa.rdna:rdna-sdwa-p isa.rdna:rdna-dpp-p isa.rdna:rdna-opsel-p
             isa.rdna:rdna-sdwa-src isa.rdna:rdna-sdwa-mods isa.rdna:rdna-sdwa-sdst isa.rdna:rdna-sdwa-ok
-            isa.rdna:rdna-smem-op isa.rdna:rdna-smem-base isa.rdna:rdna-smem-dst isa.rdna:rdna-smem-offset isa.rdna:rdna-vop3-op
-            isa.rdna:rdna-vop3-clamp isa.rdna:rdna-mtbuf-op isa.rdna:rdna-mtbuf-fmt isa.rdna:rdna-vsharp-fmt isa.rdna:rdna-tsharp-size)))
+            isa.rdna:rdna-smem-base isa.rdna:rdna-smem-dst isa.rdna:rdna-smem-offset
+            isa.rdna:rdna-vop3-clamp isa.rdna:rdna-mtbuf-fmt isa.rdna:rdna-vsharp-fmt isa.rdna:rdna-tsharp-size)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *guest-rdna-loaded* t)
@@ -29,8 +29,10 @@
 
 (defmacro define-rdna-afmt ()
   (let ((b (loop for e in (isa.rdna::rdna-encodings) for i from 0
+                 for sem = (isa.rdna:find-rdna-sem (first e))
                  when (or (string-equal (string (second e)) "vop3b")
-                          (and (string-equal (string (second e)) "vop2") (search "_CO_CI_" (string-upcase (string (first e))))))
+                          (and (string-equal (string (second e)) "vop2") sem
+                               (rdna-grv-mentions (isa.rdna::rdnas-body sem) "RDNA-SET-VCC")))
                    collect i)))
     `(progn
        (defun rdna-vop3b-p (op)
@@ -58,16 +60,6 @@
     (if (> n b) (mem-read 32 (+ at (* 4 (- n 1))) :le) 0)))
 
 ;;; ---- walk helpers and NGG start --------------------------------------------------------------------
-
-(defun rdna-valu-sdst (f lo tail)
-  "the SGPR (pair) the vector instruction F LO writes, 255 for none"
-  (declare (type u32 f lo tail))
-  (cond ((= f (rdna-gfmt vopc)) (if (= (rdna-sdwa-p f lo) 1) (rdna-sdwa-sdst f lo tail) 106))
-        ((= f (rdna-gfmt vop2)) (let ((o (ldb (byte 6 25) lo))) (if (and (>= o 40) (<= o 42)) 106 255)))
-        ((= f (rdna-gfmt vop1)) (if (= (ldb (byte 8 9) lo) 2) (ldb (byte 8 17) lo) 255))
-        ((= f (rdna-gfmt vop3b)) (ldb (byte 7 8) lo))
-        ((= f (rdna-gfmt vop3a)) (let ((o (rdna-vop3-op lo))) (if (or (< o 256) (= o 864) (= o #x182)) (ldb (byte 8 0) lo) 255)))
-        (t 255)))
 
 (defmacro define-rdna-salu-info ()
   (let ((cases nil))
