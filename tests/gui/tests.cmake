@@ -65,10 +65,16 @@ add_test(NAME gui_options_same
 set(gui_choice_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/choice.lisp)
 xspe_eval_test(gui_choice ${gui_choice_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_choice ${gui_choice_in})
+# macOS has no /dev/full and no name longer than 1023 bytes: these programs get both from macfiles.c
+set(gui_files_run)
+if(APPLE AND NOT CMAKE_CROSSCOMPILING)
+    add_library(gui_macfiles SHARED ${CMAKE_CURRENT_LIST_DIR}/macfiles.c)
+    set(gui_files_run RUN /usr/bin/env DYLD_INSERT_LIBRARIES=$<TARGET_FILE:gui_macfiles>)
+endif()
 # the lists by the C menu's own text cases (panels.cmake), and on every system
 set(gui_panels_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/cases.lisp ${CMAKE_CURRENT_LIST_DIR}/panels.lisp)
 xspe_eval_test(gui_panels ${gui_panels_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
-xspe_lower_test(gui_panels ${gui_panels_in})
+xspe_lower_test(gui_panels ${gui_panels_in} ${gui_files_run})
 add_test(NAME gui_panels_same
     COMMAND ${CMAKE_COMMAND} -DGOT=${PROJECT_SOURCE_DIR}/tests/golden/gui_panels.out
         -DWANT=${PROJECT_SOURCE_DIR}/tools/gui/tests/xmb.txt
@@ -85,7 +91,7 @@ if(NOT WIN32)
     # the C menu's cases in which an emulator runs, beside the menu
     xspe_lower_run(lower_gui_runs gui_runs ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/cases.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/runs.lisp NO_ECL)
+        ${CMAKE_CURRENT_LIST_DIR}/runs.lisp NO_ECL ${gui_files_run})
 endif()
 # they use the folder WORK, whose name is in the C menu's texts
 foreach(t lower_gui_panels lower_gui_panels_be lower_gui_panels_ecl gui_panels_ecl lower_gui_runs lower_gui_runs_be lower_gui_sources
