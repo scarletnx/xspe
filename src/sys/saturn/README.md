@@ -51,10 +51,12 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
   all 6 colour modes `CM=0..5`, normal/scaled/distorted sprites, quad polygons, polylines, lines,
   Gouraud shading, mesh, half-luminance, half-transparency, shadow, `MON`, `ECD`,
   `EDSR` status and VDP1 draw-end IRQ) composited over VDP2 back-screen colour (`BKTAU.BKCLMD`
-  per-line table), NBG0/1 bitmaps (256/32768/16.77M `XBGR8888`, `LSTA0`/`VCSTA0`), NBG0..3 cell
-  tilemaps, `RBG0` affine rotation + `KTCTL`/`KTAOF` coefficient tables, per-layer Colour Offset,
-  Window 0/1 + `LWTA0`/`LWTA1`, 15/24-bit CRAM, `SPCTL` Sprite Types `0..15` (`SPCLMD`, `SPWINEN`,
-  `CRAOFB.SPCAOS`) and `PRINA`/`PRINB`/`PRIR`/`PRISA..PRISD` priorities with FNV-1a frame hashing.
+  per-line table), line colour screen (`LNCLEN`/`LCTAU`/`LCTAL`), NBG0/1 bitmaps (256/32768/16.77M
+  `XBGR8888`, `LSTA0`/`VCSTA0`), NBG0..3 cell tilemaps, `RBG0` and `RBG1` affine rotation +
+  `KTCTL`/`KTAOF` coefficient tables, Colour Calculation (`CCCTL`/`CCRSA..CCRLB`), per-layer Colour
+  Offset, Shadow (`SDCTL`), Windows 0/1 + `LWTA0`/`LWTA1` + Sprite Window (`WCTLA..WCTLD`),
+  15/24-bit CRAM, `SPCTL` Sprite Types `0..15` (`SPCLMD`, `SPWINEN`, `CRAOFB.SPCAOS`) and
+  `PRINA`/`PRINB`/`PRIR`/`PRISA..PRISD` priorities with FNV-1a frame hashing.
   What both draw is `src/isa/satvdp`, as instructions.
 - **Loader (`loader.lisp`):** Saturn CD disc images (`.cue`/`.bin`, `.chd`, `.iso` via `src/lib/cdisc.lisp`,
   loading `IP.BIN` to `06002000h` and the ISO 9660 1st Read File), raw big-endian SH-2 binaries
@@ -62,7 +64,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is not described yet
 
-- VDP1 double-buffered `FBCR` swap and VDP2 `RBG1`/colour calculation/shadow (`src/isa/satvdp/README.md` has the whole list)
+- VDP1 double-buffered `FBCR` swap and VDP2 extended `EXCCEN`/gradation/mosaic (`src/isa/satvdp/README.md` has the whole list)
 
 ## Building and testing
 

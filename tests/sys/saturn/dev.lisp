@@ -750,6 +750,125 @@
   (sat-write16 #x25D00004 1)
   (chk "vdp1-rot8-y300"   (sat-read8 (+ #x05C80000 (* 300 512) 10)) #x5A)
 
+  ;; 13. VDP2 RBG1, Sprite Window (WCTLA..WCTLD), CCCTL/CCRSA..CCRLB, LNCLEN/LCTA, and SDCTL Shadow
+  (vdp-reset)
+  (guest-zero +vdp1-fb+ #x40000)
+  (guest-zero +vdp2-vram+ #x40000)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224
+  ;; 13a. RBG1 (BGON bit 5): RPB at word 0x10040 (byte 0x20080) with 90-deg transpose, paired with NBG0 regs
+  ;;      Also enable NBG0 (bit 0) and NBG1 (bit 1): R1ON disables NBG0, while NBG1 stays on until R0ON=1!
+  (dotimes (i 96) (sat-write16 (+ #x05E20000 (* i 2)) 0))
+  ;; RPA (word 0x10000, byte 0x20000): identity
+  (sat-write32 (+ #x05E20000 #x10) #x00010000) (sat-write32 (+ #x05E20000 #x14) #x00010000)
+  (sat-write32 (+ #x05E20000 #x1C) #x00010000) (sat-write32 (+ #x05E20000 #x2C) #x00010000)
+  (sat-write32 (+ #x05E20000 #x4C) #x00010000) (sat-write32 (+ #x05E20000 #x50) #x00010000)
+  ;; RPB (word 0x10040, byte 0x20080): transpose X_map=y, Y_map=x
+  (sat-write32 (+ #x05E20080 #x10) #x00010000) ; dYst = 1.0
+  (sat-write32 (+ #x05E20080 #x14) #x00010000) ; dX   = 1.0
+  (sat-write32 (+ #x05E20080 #x20) #x00010000) ; B    = 1.0 -> X_map = y
+  (sat-write32 (+ #x05E20080 #x28) #x00010000) ; D    = 1.0 -> Y_map = x
+  (sat-write32 (+ #x05E20080 #x4C) #x00010000) ; kx   = 1.0
+  (sat-write32 (+ #x05E20080 #x50) #x00010000) ; ky   = 1.0
+  ;; Tile 16 (byte 200h) = nib 1 (red), Tile 18 (byte 240h) = nib 2 (green)
+  (dotimes (i 16)
+    (sat-write16 (+ #x05E00200 (* i 2)) #x1111)
+    (sat-write16 (+ #x05E00240 (* i 2)) #x2222))
+  (sat-write16 (+ #x05F00000 2) #x001F) ; CRAM[1] = red
+  (sat-write16 (+ #x05F00000 4) #x03E0) ; CRAM[2] = green
+  (sat-write16 (+ #x05F00000 6) #x7C00) ; CRAM[3] = blue
+  ;; Page 1 (word 1000h = byte 2000h): cell (col=1, row=0) = tile 16 (red) -> X_map in [8..15], Y_map in [0..7] -> screen (x=0..7, y=8..15)
+  (sat-write16 #x05E02002 #x0010)
+  ;; NBG1 page 2 (word 2000h = byte 4000h): cell (0,0) = tile 18 (green) at screen (0..7, 0..7)
+  (sat-write16 #x05E04000 #x0012)
+  (sat-write16 #x25F80020 #x0023)       ; BGON: R1ON (bit 5) + NBG0 (bit 0, suppressed!) + NBG1 (bit 1, active!)
+  (sat-write16 #x25F80028 #x0000)       ; CHCTLA: 4bpp 8x8 cell for NBG0/RBG1 & NBG1
+  (sat-write16 #x25F80030 #x8000)       ; PNCN0: 1-word (shared by RBG1)
+  (sat-write16 #x25F80032 #x8000)       ; PNCN1: 1-word
+  (sat-write16 #x25F80044 #x0202)       ; MPABN1: page 2
+  (sat-write16 #x25F80060 #x0001)       ; MPABRB (060h): RPB plane A = page 1
+  (sat-write16 #x25F800BC #x0001) (sat-write16 #x25F800BE #x0000) ; RPTAU/L = word 0x10000
+  (sat-write16 #x25F800F8 #x0504)       ; PRINA: NBG0/RBG1 prio 4, NBG1 prio 5
+  (vdp2-render-frame)
+  (chk "vdp2-rbg1-rot"   (screen-pixel 2 10) #xFF0000) ; RBG1 rotated tile 16 at (x=2, y=10 -> X_map=10, Y_map=2)
+  (chk "vdp2-rbg1-nbg1"  (screen-pixel 0 0)  #x00FF00) ; NBG1 active when R0ON=0
+  ;; Now enable R0ON too (BGON = #x0033): NBG1..3 are suppressed!
+  (sat-write16 #x25F80020 #x0033)
+  (sat-write16 #x25F8002A #x0000) (sat-write16 #x25F80038 #x8000) (sat-write16 #x25F800FC #x0001)
+  (vdp2-render-frame)
+  (chk "vdp2-rbg01-excl" (screen-pixel 0 0)  #x000000) ; NBG1 disabled when both R0ON & R1ON set
+
+  ;; 13b. Sprite Window (SPCTL.SPWINEN=1, Type 3, drawn=#x8000 sets SW=1 without drawing sprite) clipping NBG0
+  (vdp-reset)
+  (guest-zero +vdp1-fb+ #x40000)
+  (guest-zero +vdp2-vram+ #x40000)
+  (sat-write16 #x25F80000 #x8000)
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE #x0180) ; black back screen at word 180h
+  (sat-write16 #x25F80020 #x0001)       ; NBG0 on
+  (sat-write16 #x25F80028 #x0032)       ; NBG0 RGB555 bitmap
+  (sat-write16 #x25F800F8 #x0004)       ; PRINA: NBG0 prio 4
+  (sat-write16 (+ #x05E00000 0) #x801F) ; NBG0 (0,0) = red
+  (sat-write16 (+ #x05E00000 2) #x801F) ; NBG0 (1,0) = red
+  (sat-write16 (+ #x05C80000 0) #x8000) ; FB (0,0) = #x8000 (Sprite Window inside, transparent sprite!)
+  (sat-write16 #x25F800E0 #x0033)       ; SPCTL: Type 3, SPCLMD=1, SPWINEN=1
+  (sat-write16 #x25F800F0 #x0007)       ; PRISA: PRIS0=7
+  (sat-write16 #x25F800D0 #x0030)       ; WCTLA: N0SWE=1 (bit 5), N0SWA=1 (bit 4, visible inside SW only)
+  (vdp2-render-frame)
+  (chk "vdp2-sw-in"      (screen-pixel 0 0) #xFF0000) ; inside SW -> NBG0 visible
+  (chk "vdp2-sw-out"     (screen-pixel 1 0) #x000000) ; outside SW -> NBG0 clipped out
+
+  ;; 13c. Colour Calculation (CCCTL/CCRNA/CCRLB): 50:50 ratio (R=15), CCRTMD second ratio, CCMD additive, LNCLEN/LCTA, WCTLD CC window
+  (sat-write16 #x25F800D0 #x0000)       ; disable WCTLA
+  (sat-write16 (+ #x05C80000 0) 0)      ; clear FB
+  ;; Back colour = pure blue (#x7C00) at VRAM word 180h
+  (sat-write16 #x05E00300 #x7C00)
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE #x0180)
+  ;; NBG0 (0,0) = pure red (R=31), CCRNA N0CCRT = 15 (16:16 -> R=(31*16)/32=15 -> 7B, B=(31*16)/32=15 -> 7B)
+  (sat-write16 #x25F800EC #x0001)       ; CCCTL: N0CCEN=1, CCMD=0 (ratio), CCRTMD=0 (top)
+  (sat-write16 #x25F80108 #x000F)       ; CCRNA: N0CCRT=15 (50/50)
+  (vdp2-render-frame)
+  (chk "vdp2-cc-ratio50" (screen-pixel 0 0) #x7B007B)
+  ;; CCRTMD=1 (second layer ratio): BKCCRT=7 (24:8 -> R=(31*24)/32=23 -> BD, B=(31*8)/32=7 -> 39)
+  (sat-write16 #x25F800EC #x0201)       ; CCCTL: N0CCEN=1, CCRTMD=1
+  (sat-write16 #x25F8010E #x0700)       ; CCRLB: BKCCRT=7
+  (vdp2-render-frame)
+  (chk "vdp2-cc-secrt"   (screen-pixel 0 0) #xBD0039)
+  ;; CCMD=1 (additive saturate): red + blue = magenta (#xFF00FF)
+  (sat-write16 #x25F800EC #x0101)       ; CCCTL: N0CCEN=1, CCMD=1
+  (vdp2-render-frame)
+  (chk "vdp2-cc-add"     (screen-pixel 0 0) #xFF00FF)
+  ;; LNCLEN (N0LCEN=1) + LCTAU/LCTAL per-line CRAM index: line 0 -> CRAM[2]=green (#x03E0) -> red + green = yellow (#xFFFF00)!
+  (sat-write16 (+ #x05F00000 4) #x03E0) ; CRAM[2] = green
+  (sat-write16 #x05E00400 #x0002)       ; LCTA word 200h (line 0) = CRAM index 2
+  (sat-write16 #x25F800A8 #x8000) (sat-write16 #x25F800AA #x0200) ; LCTAU LCCLMD=1, LCTAL=200h
+  (sat-write16 #x25F800E8 #x0001)       ; LNCLEN: N0LCEN=1
+  (vdp2-render-frame)
+  (chk "vdp2-lncl-add"   (screen-pixel 0 0) #xFFFF00)
+  ;; WCTLD CC Window clips CC off outside x=[1..1] -> (0,0) gets unblended red (#xFF0000)
+  (sat-write16 #x25F800C0 2) (sat-write16 #x25F800C4 2) (sat-write16 #x25F800C2 0) (sat-write16 #x25F800C6 0)
+  (sat-write16 #x25F800D6 #x0300)       ; WCTLD: CCW0E=1, CCW0A=1 (inside W0 only)
+  (vdp2-render-frame)
+  (chk "vdp2-cc-win-off" (screen-pixel 0 0) #xFF0000)
+
+  ;; 13d. SDCTL Shadow: Normal shadow sprite (DC=7FEh), Transparent MSB shadow (TPSDSL=1), and MSB self-shadow
+  (sat-write16 #x25F800D6 #x0000)
+  (sat-write16 #x25F800EC #x0000) (sat-write16 #x25F800E8 #x0000)
+  ;; NBG0 (0..2, 0) = pure red (R=31); shadow halves R=31 -> 15 (#x7B0000)
+  (dotimes (i 3) (sat-write16 (+ #x05E00000 (* i 2)) #x801F))
+  (sat-write16 #x25F800E0 #x0003)       ; SPCTL: Type 3 (16bpp, bit 15=SD, PR=14:13, DC=10:0), SPCLMD=0, SPWINEN=0
+  (sat-write16 #x25F800F0 #x0006)       ; PRISA: PRIS0=6 (> NBG0 prio 4)
+  (sat-write16 #x25F800E2 #x0101)       ; SDCTL: TPSDSL=1 (bit 8), N0SDEN=1 (bit 0)
+  (sat-write16 (+ #x05F00000 6) #x7C00) ; CRAM[3] = pure blue (B=31 -> half=15 -> #x00007B)
+  ;; x=0: normal shadow sprite (PR=0, DC=#x7FE) shadows NBG0 red -> #x7B0000
+  ;; x=1: transparent MSB shadow (#x8000, TPSDSL=1) shadows NBG0 red -> #x7B0000
+  ;; x=2: non-transparent MSB self-shadow (#x8003, DC=3 blue) halves sprite itself -> #x00007B
+  (sat-write16 (+ #x05C80000 0) #x07FE)
+  (sat-write16 (+ #x05C80000 2) #x8000)
+  (sat-write16 (+ #x05C80000 4) #x8003)
+  (vdp2-render-frame)
+  (chk "vdp2-sd-normal"  (screen-pixel 0 0) #x7B0000)
+  (chk "vdp2-sd-trans"   (screen-pixel 1 0) #x7B0000)
+  (chk "vdp2-sd-self"    (screen-pixel 2 0) #x00007B)
+
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 
   (format t "saturn_dev: ~D failures~%" *fail*))
