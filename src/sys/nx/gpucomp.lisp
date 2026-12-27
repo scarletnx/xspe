@@ -139,9 +139,9 @@
 
 (defun mx-comp-load-code64 (gva code max-words)
   "Load up to MAX-WORDS 64-bit SM53 compute instructions starting at GPU address GVA (no SPH header) -> count loaded."
-  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 64) (8192)) code)
+  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 64) (16384)) code)
            (type (unsigned-byte 32) max-words))
-  (let ((n (min max-words 8192)) (i 0))
+  (let ((n (min max-words 16384)) (i 0))
     (declare (type (unsigned-byte 32) n i))
     (loop while (< i n) do
       (let* ((ea (wrap 64 (+ gva (* (the (unsigned-byte 64) i) 8))))
@@ -158,9 +158,9 @@
 
 (defun mx-comp-load-code128 (gva code max-words)
   "Load up to MAX-WORDS 128-bit SM86 compute instructions starting at GPU address GVA (no SPH header) -> count loaded."
-  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 128) (4096)) code)
+  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 128) (8192)) code)
            (type (unsigned-byte 32) max-words))
-  (let ((n (min max-words 4096)) (i 0))
+  (let ((n (min max-words 8192)) (i 0))
     (declare (type (unsigned-byte 32) n i))
     (loop while (< i n) do
       (let* ((ea (wrap 64 (+ gva (* (the (unsigned-byte 64) i) 16))))
