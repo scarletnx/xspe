@@ -138,12 +138,7 @@
 ;;; ---- storage ---------------------------------------------------------------------
 
 (defmacro mwords () `(model-value :mwords))
-(defmacro word (a)
-  (let ((x (gensym "A")))
-    `(let ((,x ,a))
-       (if (/= (cdc16-sys-mode cpu) 0)
-           (cdc16-sys-read cpu ,x)
-           (mem-read 16 (* 2 (mod (wrap 16 ,x) (mwords))) :be)))))
+(defmacro word (a) `(mem-read 16 (* 2 (mod (wrap 16 ,a) (mwords))) :be))
 (defmacro set-word-raw (a v) `(mem-write 16 (* 2 (mod (wrap 16 ,a) (mwords))) (wrap 16 ,v) :be))
 
 (defmacro prot-bit (a)
@@ -162,13 +157,11 @@
 ;; a store: "A nonprotected instruction attempting to write into an address
 ;; which is protected" sets the fault, and the write is aborted (3-19, 4-6)
 (defmacro set-word (a v)
-  (let ((x (gensym "A")) (val (gensym "V")))
-    `(let ((,x ,a) (,val ,v))
-       (if (/= (cdc16-sys-mode cpu) 0)
-           (cdc16-sys-write cpu ,x ,val)
-           (if (and (unprotected-p) (= (prot-bit ,x) 1))
-               (setf (cdc16-pfault cpu) 1)
-               (set-word-raw ,x ,val))))))
+  (let ((x (gensym "A")))
+    `(let ((,x ,a))
+       (if (and (unprotected-p) (= (prot-bit ,x) 1))
+           (setf (cdc16-pfault cpu) 1)
+           (set-word-raw ,x ,v)))))
 
 ;;; ---- the Cyber 18's register numbers ([CY18HR] 4-11) ------------------------------
 ;;;

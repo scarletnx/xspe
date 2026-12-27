@@ -154,49 +154,32 @@
 
 (defmacro mwords () `(model-value :mwords))
 (defmacro pword (a)
-  (let ((x (gensym "A")))
-    `(let ((,x ,a))
-       (if (/= (cdc48-sys-mode cpu) 0)
-           (cdc48-sys-read48 cpu ,x 1)
-           (feature-case
-             (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,x))) :be)))
-             (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,x) (mwords))) :be))))))))
+  `(feature-case
+     (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,a))) :be)))
+     (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,a) (mwords))) :be)))))
 (defmacro set-pword (a v)
-  (let ((x (gensym "A")) (val (gensym "V")))
-    `(let ((,x ,a) (,val ,v))
-       (if (/= (cdc48-sys-mode cpu) 0)
-           (let ((pa (cdc48-translate48 cpu ,x 1 1)))
-             (declare (type (unsigned-byte 32) pa))
-             (when (/= pa #xFFFFFFFF)
-               (mem-write 64 (* 8 pa) (wrap 48 ,val) :be)))
-           (feature-case
-             (:banked (mem-write 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,x))) (wrap 48 ,val) :be))
-             (t       (mem-write 64 (* 8 (mod (wrap 15 ,x) (mwords))) (wrap 48 ,val) :be)))))))
+  `(feature-case
+     (:banked (mem-write 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,a))) (wrap 48 ,v) :be))
+     (t       (mem-write 64 (* 8 (mod (wrap 15 ,a) (mwords))) (wrap 48 ,v) :be))))
 (defmacro word (a)
-  (let ((x (gensym "A")))
-    `(let ((,x ,a))
-       (if (/= (cdc48-sys-mode cpu) 0)
-           (cdc48-sys-read48 cpu ,x 0)
-           (feature-case
-             (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,x))) :be)))
-             (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,x) (mwords))) :be))))))))
+  `(feature-case
+     (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,a))) :be)))
+     (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,a) (mwords))) :be)))))
 (defmacro set-word (a v)
-  (let ((x (gensym "A")) (pa (gensym "PA")) (val (gensym "V")))
-    `(let ((,x ,a) (,val (wrap 48 ,v)))
-       (if (/= (cdc48-sys-mode cpu) 0)
-           (cdc48-sys-write48 cpu ,x ,val)
-           (feature-case
-             (:banked
-              (let ((,pa (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,x))))
-                (declare (type (unsigned-byte 32) ,pa) (type (unsigned-byte 64) ,val))
-                (if (and (/= (cdc48-protect cpu) 0)
-                         (or (< ,pa (cdc48-bounds-lo cpu)) (>= ,pa (cdc48-bounds-hi cpu))))
-                    (progn
-                      (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+)
-                            (cdc48-stop cpu) +stop-fault+)
-                      nil)
-                    (mem-write 64 (* 8 ,pa) ,val :be))))
-             (t (mem-write 64 (* 8 (mod (wrap 15 ,x) (mwords))) ,val :be)))))))
+  (let ((pa (gensym "PA")) (val (gensym "V")))
+    `(feature-case
+       (:banked
+        (let ((,pa (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,a)))
+              (,val (wrap 48 ,v)))
+          (declare (type (unsigned-byte 32) ,pa) (type (unsigned-byte 64) ,val))
+          (if (and (/= (cdc48-protect cpu) 0)
+                   (or (< ,pa (cdc48-bounds-lo cpu)) (>= ,pa (cdc48-bounds-hi cpu))))
+              (progn
+                (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+)
+                      (cdc48-stop cpu) +stop-fault+)
+                nil)
+              (mem-write 64 (* 8 ,pa) ,val :be))))
+       (t (mem-write 64 (* 8 (mod (wrap 15 ,a) (mwords))) (wrap 48 ,v) :be)))))
 
 ;;; ---- P and the exits -------------------------------------------------------------
 
