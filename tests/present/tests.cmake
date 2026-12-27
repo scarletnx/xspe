@@ -1147,7 +1147,7 @@ if(XSPE_DEV_GPU_NVGPU_GM20B AND XSPE_ISEL_MXGFX)
 set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
     ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_ISEL_GRVXL} ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV}
-    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpupresent.lisp)
+    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpupresent.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12-sm53.lisp)
 xspe_eval_test(present_mxdx12_trace ${present_mx_dx12_lisp} ${present_t}/mxdx12.lisp ${present_t}/mxdx12trace.lisp)
 xspe_ctil_opts(TESTS present_mxdx12_trace OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_mxdx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
@@ -1197,7 +1197,7 @@ set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DI
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
     ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_ISEL_GRVXL} ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV}
-    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpupresent.lisp)
+    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpupresent.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12-sm53.lisp)
 xspe_eval_test(present_mxdx12_hosts_mle ${present_mx_dx12_mle_lisp} ${present_t}/mxdx12_hosts.lisp)
 xspe_ctil_opts(TESTS present_mxdx12_hosts_mle OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_mxdx12_hosts_mle PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})

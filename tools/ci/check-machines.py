@@ -87,9 +87,11 @@ DEFAULT_CASES = (
     ('ps4', 'vk', ()),
     ('ps5', 'vk', ()),
     ('nx', 'vk', ('gpuvk-sm53.lisp', 'gpuvk-prog.lisp')),
+    ('nx', 'dx12', ('gpudx12-sm53.lisp',)),
     ('nx', 'sw', ()),
     ('nx', 'i915', ()),
     ('ounce', 'vk', ('gpuvk-sm86.lisp', 'gpuvk-prog.lisp')),
+    ('ounce', 'dx12', ('gpudx12-sm53.lisp',)),
     ('dreamcast', 'dx12', ()),
     ('ps2', 'vk', ()),
     ('ps2', 'sw', ()),
@@ -156,6 +158,22 @@ MXVK_PROG_STUB = """(in-package :dev.gpu.nvgpu)
   (declare (type present:present p) (type (unsigned-byte 32) ch)
            (ignore p))
   (logand ch 1))
+"""
+
+# When a case leaves out gpudx12-sm53.lisp (which runs the SM53/SM86 DXIL SAT shader
+# translator at load time), keep gpupresent.lisp loaded and stub only the two
+# program-translation entry points gpupresent.lisp calls, returning non-constant values
+# so ctil --check still lowers the full draw/clear/writeback/present paths.
+MXDX12_PROG_STUB = """(in-package :mxdx12)
+(defun mx-dx12-program (stage base-key tex-types flip-y origin-bottom depth-neg-one &optional (surf-formats 0))
+  (declare (type (unsigned-byte 8) stage flip-y origin-bottom depth-neg-one)
+           (type (unsigned-byte 32) base-key surf-formats)
+           (type (unsigned-byte 64) tex-types))
+  (logxor (the (unsigned-byte 64) stage) base-key tex-types flip-y origin-bottom depth-neg-one surf-formats))
+(defun mx-dx12-comp-translate (code tx ty tz lds-dwords &optional (surf-formats 0))
+  (declare (type (unsigned-byte 64) code)
+           (type (unsigned-byte 32) tx ty tz lds-dwords surf-formats))
+  (the (unsigned-byte 32) (logand (logxor code tx ty tz lds-dwords surf-formats) #xFFFFFFFF)))
 """
 
 RESOLVE_CMAKE = r"""cmake_minimum_required(VERSION 3.28)
@@ -603,6 +621,13 @@ def run_case(
         stub = mdir / 'gen' / 'mxvkprog.lisp'
         write_if_changed(stub, MXVK_PROG_STUB)
         idx = next(i for i, f in enumerate(files) if os.path.basename(f) == 'gpudraw.lisp')
+        files.insert(idx + 1, stub.as_posix())
+    if any(os.path.basename(f) == 'gpudx12-sm53.lisp' for f in left_out) and any(
+        os.path.basename(f) == 'gpupresent.lisp' for f in files
+    ):
+        stub = mdir / 'gen' / 'mxdx12prog.lisp'
+        write_if_changed(stub, MXDX12_PROG_STUB)
+        idx = next(i for i, f in enumerate(files) if os.path.basename(f) == 'gpupresent.lisp')
         files.insert(idx + 1, stub.as_posix())
 
     if names is not None:
