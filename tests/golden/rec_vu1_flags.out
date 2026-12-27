@@ -144,7 +144,7 @@ rec: vu-upper mul at 0000000000000118 holds more registers at once than the map'
 refused, the block as it was
 refused, the block as it was
 taken back 2
-vu-lower emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 1024 bytes of code 1
+vu-lower emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 1024 bytes of code 0
 rec: vu-lower div at 0000000000000118 holds more registers at once than the map's 16 scratch XMM: interpreted
 refused, the block as it was
 refused, the block as it was
@@ -153,7 +153,7 @@ vu-upper emitters: each instruction's words tried, over their count 0, taken bac
 refused, the block as it was
 refused, the block as it was
 taken back 2
-vu-lower emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 1024 bytes of code 1
+vu-lower emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 1024 bytes of code 0
 refused, the block as it was
 refused, the block as it was
 taken back 2
