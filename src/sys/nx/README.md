@@ -76,6 +76,11 @@ select 0, src/dev/bus/spi). The binary takes a payload and `--sd FILE`
 `img2simg`, so a large card needs no large file): soc/boot.lisp places the payload in IRAM at
 4001_0000h, as RCM does, with the SoC at reset.
 
+The GPU's channels (sys/nx/gpuchan) are the guest driver's: its runlist, instance
+blocks, page tables and doorbells are read from memory, and the puller and the
+engines of src/dev/gpu/nvgpu run the work, as they do for hle. host1x's sync points
+are the machine's only ones.
+
 The BPMP (sys/nx/bpmp) runs the payload: an ARM7TDMI (src/isa/a32, the
 model arm7tdmi, with the a32-bus switch) whose every access goes through the
 soc's bus, the machine's time following its instructions; a frame of the

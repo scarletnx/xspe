@@ -1,0 +1,320 @@
+;;;; gpuchan.lisp - the GPU's channels as a driver in the guest runs them (lle): its runlist, doorbells and page tables.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; In lle the guest's own driver has the GM20B: it writes instance blocks, page tables, a runlist and GPFIFOs into
+;;;; memory and rings a doorbell (src/dev/soc/tegra/gm20b.lisp has the registers). This file reads those and gives
+;;;; the work to the puller and the engines of src/dev/gpu/nvgpu, which run it as they do in hle, where nvdrv calls
+;;;; them. The layouts are [NVGPU]'s hw_ram_gm20b.h, hw_pbdma_gm20b.h and hw_ccsr_gm20b.h.
+;;;;
+;;;; A channel runs while the runlist submitted last has it (an entry of 8 bytes: its number 11:0, 13 set for a
+;;;; group's header, which is passed over), CCSR has it bound and enabled, and SCHED_DISABLE does not hold the
+;;;; runlist. One that stops keeps its work and its waits, and goes on when it may run again. Its instance block has
+;;;; the RAMFC first: USERD's address in words 2 (31:9) and 3 (7:0), the GPFIFO's GPU address in words 18 (31:3) and
+;;;; 19 (7:0) and the log2 of its entries in 19 (20:16); the page directory in words 128 and 129. The entries from
+;;;; USERD's GP_GET (word 34) to its GP_PUT (word 35) become one job of the puller, and GP_GET follows at once: the
+;;;; puller has its copy *(a model's choice: the PBDMA moves GP_GET as it fetches)*.
+;;;;
+;;;; The board's clock calls SOC-GPU-RESET, SOC-GPU-ADVANCE and SOC-GPU-NEXT-US (sys/nx/soc/soc.lisp has them empty).
+;;;; Time: the work is done in the microsecond after the doorbell, whatever it is *(a model's choice)*. It runs from
+;;;; SOC-ADVANCE, so the same run gives the same machine. A channel that waits for a semaphore or a sync point is
+;;;; looked at again each +GPUCHAN-POLL-US+, and the puller ends a wait that nothing ends after 2 s (it says so).
+;;;;
+;;;; The sync points are host1x's (*HOST1X*), the machine's only ones: the CPU, the display and the media engines move
+;;;; them there. The puller has a table of its own (hle has no host1x), which is a copy here: it takes host1x's
+;;;; values before each run, and its increments go to host1x as they are made (MX-SYNCPT-MOVED), which raises its
+;;;; interrupts. Nothing else moves them during a run.
+;;;;
+;;;; Channels: the GPU has 512, the puller +CHANNELS+; a bound channel gets a free one of the puller's, and keeps it
+;;;; until its instance block changes.
+;;;;
+;;;; Address spaces: the puller has one GMMU. The page tables of the channel that runs are read into it whole, with
+;;;; each page's SMMU translation (the GPU's client, as BAR1's), and read again at the first work after an
+;;;; invalidate. So the driver has to invalidate after a change of a table, as it has to for the GPU's TLB; a change
+;;;; of the SMMU's tables alone is not seen *(assumed: a driver unmaps a buffer from the GPU first)*. Work of another
+;;;; address space loads that one, and waits (said once) while a channel of the loaded one still waits.
+;;;; The permissions of a page (read only, privileged) are not kept.
+;;;;
+;;;; Not here: the channels' interrupts and errors, the group's and the channel's time slices, ENGINE_STATUS and
+;;;; PBDMA_STATUS (they read idle), and the picture that a presenter draws, which stays with it.
+
+(in-package :sys.nx.gpuchan)
+
+(defconstant +gpuchan-poll-us+ 16)
+(defconstant +gpuchan-no-as+ #xFFFFFFFFFFFFFFFF)
+
+(declaim (type (simple-array (unsigned-byte 32) (128)) *gpuchan-inst*)
+         (type (simple-array (unsigned-byte 16) (128)) *gpuchan-id*)
+         (type (simple-array (unsigned-byte 8) (128)) *gpuchan-on*)
+         (type u64 *gpuchan-as* *gpuchan-next* *gpuchan-pages*)
+         (type u8 *gpuchan-stale* *gpuchan-retry* *gpuchan-said*))
+;; by the puller's channel: the CCSR_CHANNEL_INST it was given for (0: free), the GPU's channel, 1 while it may run
+(defparameter *gpuchan-inst* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gpuchan-id* (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *gpuchan-on* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *gpuchan-as* +gpuchan-no-as+)   ; the loaded page directory's words 128 (its address 31:12, 11) and 129
+(defparameter *gpuchan-stale* 0)        ; 1: an invalidate since it was loaded
+(defparameter *gpuchan-retry* 0)        ; 1: work found no room or another address space loaded
+(defparameter *gpuchan-next* 0)         ; the time of the next look at what waits
+(defparameter *gpuchan-pages* 0)        ; the pages of 4 KiB in the loaded tables
+(defparameter *gpuchan-said* 0)
+
+;; the puller's and the engines' part of a save state (sys/nx/main.lisp): the channels' registers and the work that
+;; waits. Not the GMMU, which is read again from the guest's tables after a load, nor what a presenter keeps
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *gpuchan-nvgpu-state*
+    (mapcar (lambda (n) (or (find-symbol (symbol-name n) :dev.gpu.nvgpu) (error "no ~A in DEV.GPU.NVGPU" n)))
+            '(*mx-pb-mode* *mx-pb-sub* *mx-pb-method* *mx-pb-count* *mx-sub* *mx-puller* *mx-park* *mx-park-geq*
+              *mx-park-val* *mx-park-addr* *mx-park-end* *mx-held* *job-chan* *job-first* *job-n* *job-incs* *job-wait-id*
+              *job-wait-val* *job-entry* *job-word* *job-pb-first* *job-pb-n* *job-started* *job-sync-seen* *mx-ent*
+              *mx-ent-off* *mx-pb-pool* *mx-njobs* *mx-nent* *mx-pb-used* *maxwell-ticks* *mx-methods* *mx-jobs* *mx-words*
+              *mx-now* *sp-val* *sp-max* *sp-gva* *sp-used* *sp-gva-lo* *sp-gva-hi* *mx-mme-code* *mx-mme-start* *mx-r3d*
+              *mx-r3d-shadow* *mx-rcomp* *mx-r2d* *mx-rdma* *mx-ri2m* *mx-mme-params* *mx-mme-upload* *mx-mme-start-ptr*
+              *mx-mme-np* *mx-mme-index* *mx-mme-group* *mx-mme-collecting* *mx-mme-comp* *mx-shadow-mode* *mx-i2m-addr*
+              *mx-i2m-len* *mx-i2m-pitch* *mx-i2m-size* *mx-i2m-off* *mx-i2m-linear* *mx-i2m-x* *mx-i2m-y* *mx-i2m-layer*
+              *mx-i2m-width* *mx-i2m-height* *mx-i2m-blk* *mx-i2m-wlo* *mx-i2m-whi* *mx-i2m-wact* *mx-i2m-sem-addr*
+              *mx-i2m-sem-val* *mx-i2m-sem-act* *mx-i2m-sem-one* *mx-i2m-pending* *mx-cb-addr* *mx-cb-size* *mx-root-3d*
+              *mx-root-comp* *mx-root-tbl-3d* *mx-root-off-3d* *mx-root-tbl-comp* *mx-root-off-comp* *mx-qmd-wait-n*
+              *mx-qmd-wait-ch* *mx-qmd-wait-at* *mx-xfb-reload* *mx-instance* *mx-draw-instances*))))
+
+(defun soc-gpu-loaded ()
+  "a state was loaded: the puller's GMMU is not in it"
+  (when (/= *gpuchan-as* +gpuchan-no-as+) (setq *gpuchan-stale* 1))
+  nil)
+
+(defun soc-gpu-reset ()
+  ;; a machine that has not run a channel yet has nothing in the puller: its registers get their defaults with each
+  ;; channel's binding
+  (when (/= *gpuchan-as* +gpuchan-no-as+) (maxwell-reset))
+  (dotimes (i 128)
+    (setf (aref *gpuchan-inst* i) 0 (aref *gpuchan-id* i) 0 (aref *gpuchan-on* i) 0))
+  (setq *gpuchan-as* +gpuchan-no-as+ *gpuchan-stale* 0 *gpuchan-retry* 0 *gpuchan-next* 0 *gpuchan-pages* 0
+        *gpuchan-said* 0)
+  nil)
+
+(defun gpuchan-say-once-p (bit)
+  (declare (type u32 bit))
+  (if (logbitp bit *gpuchan-said*) nil (progn (setq *gpuchan-said* (logior *gpuchan-said* (ash 1 bit))) t)))
+
+;;; ---- the puller's hooks --------------------------------------------------------------------------
+
+(defun mx-syncpt-moved (id)
+  "the puller incremented sync point ID: so does host1x"
+  (declare (type (unsigned-byte 32) id))
+  (if (< id +host1x-syncpts+)
+      (th1x-incr *host1x* id)
+      (when (gpuchan-say-once-p 0)
+        (say 0 "nx gpu: a channel increments sync point " (udec id) ", past host1x's " (udec +host1x-syncpts+))))
+  nil)
+
+(defun mx-channel-held-p (ch)
+  (declare (type (unsigned-byte 32) ch))
+  (if (= (aref *gpuchan-on* ch) 0) 1 0))
+
+(defun gpuchan-syncpts ()
+  "the puller's copy of host1x's sync points"
+  (let ((v (th1x-syncpt *host1x*)))
+    (dotimes (i +host1x-syncpts+) (setf (aref *sp-val* i) (aref v i))))
+  nil)
+
+;;; ---- memory by the GPU's device address ----------------------------------------------------------
+
+(defun gpuchan-pa (iova)
+  "the physical address of the GPU's device address IOVA, +TMC-FAULT+ where the SMMU has none"
+  (declare (type u64 iova))
+  (tmc-translate-checked *mc* #xAAC iova +tmc-dir-compat+))
+
+(defun gpuchan-read32 (iova)
+  (declare (type u64 iova))
+  (let ((pa (gpuchan-pa iova)))
+    (declare (type u64 pa))
+    (if (= pa +tmc-fault+) 0 (dev-dma-read32 pa))))
+
+;;; ---- the page tables -----------------------------------------------------------------------------
+;; the GM20B GMMU's two levels (gm20b.lisp, BAR1). The pages that follow each other in both spaces with one kind are
+;; mapped as one range
+
+(declaim (type u64 *gpuchan-run-va* *gpuchan-run-pa* *gpuchan-run-n*) (type u32 *gpuchan-run-kind*))
+(defparameter *gpuchan-run-va* 0)
+(defparameter *gpuchan-run-pa* 0)
+(defparameter *gpuchan-run-n* 0)
+(defparameter *gpuchan-run-kind* 0)
+
+(defun gpuchan-run-end ()
+  (when (/= *gpuchan-run-n* 0)
+    (gmmu-map *gpuchan-run-va* *gpuchan-run-pa* *gpuchan-run-n* *gpuchan-run-kind*)
+    (setq *gpuchan-pages* (+ *gpuchan-pages* (ash *gpuchan-run-n* -12)) *gpuchan-run-n* 0))
+  nil)
+
+(defun gpuchan-map-page (va iova kind)
+  "the 4 KiB page at GPU address VA shows device address IOVA with KIND; none where the SMMU has no page"
+  (declare (type u64 va iova) (type u32 kind))
+  (let ((pa (gpuchan-pa iova)))
+    (declare (type u64 pa))
+    (if (= pa +tmc-fault+)
+        (gpuchan-run-end)
+        (progn
+          (unless (and (/= *gpuchan-run-n* 0) (= kind *gpuchan-run-kind*)
+                       (= va (+ *gpuchan-run-va* *gpuchan-run-n*)) (= pa (+ *gpuchan-run-pa* *gpuchan-run-n*)))
+            (gpuchan-run-end)
+            (setq *gpuchan-run-va* va *gpuchan-run-pa* pa *gpuchan-run-kind* kind))
+          (setq *gpuchan-run-n* (+ *gpuchan-run-n* #x1000)))))
+  nil)
+
+(defun gpuchan-load-table (table va n shift)
+  "the N entries of the page table at device address TABLE, of pages of 2^SHIFT bytes from GPU address VA on"
+  (declare (type u64 table va) (type u32 n shift))
+  (let ((pa 0))
+    (declare (type u64 pa))
+    (dotimes (i n)
+      (when (= (logand i 511) 0) (setq pa (gpuchan-pa (+ table (* 8 (the u64 i))))))
+      (unless (= pa +tmc-fault+)
+        (let ((e0 (dev-dma-read32 (+ pa (* 8 (logand i 511))))))
+          (declare (type u32 e0))
+          (when (logbitp 0 e0)
+            (let ((kind (ldb (byte 8 4) (dev-dma-read32 (+ pa (* 8 (logand i 511)) 4))))
+                  (to (ash (ldb (byte 28 4) e0) 12)))
+              (declare (type u32 kind) (type u64 to))
+              (dotimes (k (ash 1 (- shift 12)))
+                (gpuchan-map-page (+ va (ash (the u64 i) shift) (* #x1000 (the u64 k))) (+ to (* #x1000 (the u64 k)))
+                                  kind))))))))
+  (gpuchan-run-end)
+  nil)
+
+(defun gpuchan-load-as (as)
+  "the page tables of the directory AS (words 129 and 128 of an instance block) into the puller's GMMU"
+  (declare (type u64 as))
+  (mx-flush-all-targets)
+  (gmmu-reset)
+  (setq *gpuchan-as* as *gpuchan-stale* 0 *gpuchan-pages* 0 *gpuchan-run-n* 0)
+  (let* ((bigshift (if (logbitp 11 as) 16 17))
+         (pdshift (+ bigshift 10))
+         (pdb (logand as #xFFFFFFF000))
+         (pa 0))
+    (declare (type u32 bigshift pdshift) (type u64 pdb pa))
+    (gmmu-set-big-page bigshift)
+    (dotimes (i (ash 1 (- 40 pdshift)))
+      (when (= (logand i 511) 0) (setq pa (gpuchan-pa (+ pdb (* 8 (the u64 i))))))
+      (unless (= pa +tmc-fault+)
+        (let ((e0 (dev-dma-read32 (+ pa (* 8 (logand i 511)))))
+              (e1 (dev-dma-read32 (+ pa (* 8 (logand i 511)) 4)))
+              (va (ash (the u64 i) pdshift)))
+          (declare (type u32 e0 e1) (type u64 va))
+          ;; the small pages first: a big one over them is the one the GMMU takes
+          (when (/= (ldb (byte 2 0) e1) 0)
+            (gpuchan-load-table (ash (ldb (byte 28 4) e1) 12) va (ash 1 (- pdshift 12)) 12))
+          (when (/= (ldb (byte 2 0) e0) 0)
+            (gpuchan-load-table (ash (ldb (byte 28 4) e0) 12) va 1024 bigshift))))))
+  (say 3 "nx gpu: the page tables at " (hex (logand as #xFFFFFFF000) 10) ": " (udec *gpuchan-pages*) " pages")
+  nil)
+
+;;; ---- the channels --------------------------------------------------------------------------------
+
+(defun gpuchan-slot (n inst)
+  "the puller's channel for the GPU's channel N, bound to INST -> its number, +CHANNELS+ when none is free"
+  (declare (type u32 n inst))
+  (let ((free +channels+))
+    (declare (type u32 free))
+    (dotimes (i +channels+)
+      (if (= (aref *gpuchan-inst* i) 0)
+          (when (= free +channels+) (setq free i))
+          (when (= (aref *gpuchan-id* i) n) (return-from gpuchan-slot i))))
+    (if (= free +channels+)
+        (when (gpuchan-say-once-p 1)
+          (say 0 "nx gpu: more than " (udec +channels+) " channels are bound: one does not run"))
+        (progn (mx-channel-reset free)
+               (setf (aref *gpuchan-inst* free) inst (aref *gpuchan-id* free) n)))
+    free))
+
+(defun gpuchan-schedule ()
+  "which of the puller's channels may run, as the registers have it now; those whose binding ended are closed"
+  (dotimes (i +channels+)
+    (setf (aref *gpuchan-on* i) 0)
+    (when (and (/= (aref *gpuchan-inst* i) 0)
+               (/= (aref *gpuchan-inst* i) (tgm20b-ccsr (aref *gpuchan-id* i) 0)))
+      (maxwell-channel-close i)
+      (setf (aref *gpuchan-inst* i) 0)))
+  (unless (logbitp 0 (tgm20b-read #x2630))
+    (dotimes (i *gm20b-runlist-n*)
+      (let* ((e (gpuchan-read32 (+ *gm20b-runlist* (* 8 (the u64 i)))))
+             (n (ldb (byte 12 0) e)))
+        (declare (type u32 e n))
+        (when (and (not (logbitp 13 e)) (< n +gm20b-channels+)
+                   (logbitp 31 (tgm20b-ccsr n 0)) (logbitp 0 (tgm20b-ccsr n 1)))
+          (let ((ch (gpuchan-slot n (tgm20b-ccsr n 0))))
+            (declare (type u32 ch))
+            (when (< ch +channels+) (setf (aref *gpuchan-on* ch) 1)))))))
+  nil)
+
+(defun gpuchan-fetch (ch)
+  "channel CH's new GPFIFO entries to the puller, its address space loaded; what cannot go now is tried again"
+  (declare (type u32 ch))
+  (let* ((inst (ash (the u64 (ldb (byte 28 0) (aref *gpuchan-inst* ch))) 12))
+         (userd (gpuchan-pa (logior (logand (gpuchan-read32 (+ inst 8)) #xFFFFFE00)
+                                    (ash (the u64 (ldb (byte 8 0) (gpuchan-read32 (+ inst 12)))) 32)))))
+    (declare (type u64 inst userd))
+    (when (= userd +tmc-fault+) (return-from gpuchan-fetch nil))
+    (let* ((hi (gpuchan-read32 (+ inst (* 4 19))))
+           (gpfifo (logior (logand (gpuchan-read32 (+ inst (* 4 18))) #xFFFFFFF8) (ash (the u64 (ldb (byte 8 0) hi)) 32)))
+           (mask (- (ash 1 (min 16 (ldb (byte 5 16) hi))) 1))
+           (get (logand (dev-dma-read32 (+ userd (* 4 34))) mask))
+           (put (logand (dev-dma-read32 (+ userd (* 4 35))) mask))
+           (n (logand (wrap 32 (- put get)) mask))
+           (as (logior (ash (the u64 (ldb (byte 8 0) (gpuchan-read32 (+ inst (* 4 129))))) 32)
+                       (logand (gpuchan-read32 (+ inst (* 4 128))) #xFFFFF800))))
+      (declare (type u32 hi mask get put n) (type u64 gpfifo as))
+      (when (= n 0) (return-from gpuchan-fetch nil))
+      (when (/= as *gpuchan-as*)
+        (when (/= *mx-njobs* 0)
+          (when (gpuchan-say-once-p 2)
+            (say 0 "nx gpu: channel " (udec (aref *gpuchan-id* ch))
+                 " waits until the work of another address space ends: one is loaded at a time"))
+          (setq *gpuchan-retry* 1)
+          (return-from gpuchan-fetch nil))
+        (gpuchan-load-as as))
+      (when (/= *gpuchan-stale* 0) (gpuchan-load-as as))
+      ;; more than the puller holds: the rest at the next look, as no doorbell comes for it
+      (when (> n +job-entries+) (setq n +job-entries+ *gpuchan-retry* 1))
+      (unless (maxwell-submit-room-p n) (setq *gpuchan-retry* 1) (return-from gpuchan-fetch nil))
+      (say 3 "nx gpu: channel " (udec (aref *gpuchan-id* ch)) " runs GPFIFO entries " (udec get) " to " (udec put))
+      (maxwell-submit-begin ch n 0 +no-syncpt+ 0)
+      (dotimes (i n)
+        (let ((at (+ gpfifo (* 8 (the u64 (logand (+ get i) mask))))))
+          (declare (type u64 at))
+          (maxwell-submit-entry (logior (mx-read32 at) (ash (the u64 (mx-read32 (+ at 4))) 32)))))
+      (dev-dma-write32 (+ userd (* 4 34)) (logand (+ get n) mask))))
+  nil)
+
+(defun gpuchan-run ()
+  "every channel that may run runs until its work ends or waits"
+  (when (logbitp 1 *gm20b-chan-event*) (setq *gpuchan-stale* 1))
+  (setq *gm20b-chan-event* 0 *gpuchan-retry* 0)
+  (gpuchan-schedule)
+  (gpuchan-syncpts)
+  (setq *maxwell-ticks* (floor (* *soc-us* 3072) 5))    ; 614.4 MHz, as nvdrv's in hle
+  (dotimes (ch +channels+)
+    (when (/= (aref *gpuchan-on* ch) 0)
+      (gpuchan-fetch ch)
+      (when (/= *mx-njobs* 0)
+        ;; what waits of this address space sees its tables as they are now
+        (when (/= *gpuchan-stale* 0) (gpuchan-load-as *gpuchan-as*))
+        (maxwell-run *soc-us*))))
+  (setq *gpuchan-next* (+ *soc-us* +gpuchan-poll-us+)
+        ;; it may have written memory and raised host1x's line
+        *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
+  nil)
+
+(declaim (inline gpuchan-waits-p))
+(defun gpuchan-waits-p () (or (/= *mx-njobs* 0) (/= *gpuchan-retry* 0)))
+
+(defun soc-gpu-advance ()
+  "the GPU's part of SOC-ADVANCE"
+  (when (or (logbitp 0 *gm20b-chan-event*) (and (gpuchan-waits-p) (>= *soc-us* *gpuchan-next*)))
+    (gpuchan-run))
+  nil)
+
+(defun soc-gpu-next-us (us)
+  "of the next US microseconds, how many can pass at once before the GPU has work: 0 after a doorbell"
+  (declare (type u64 us))
+  (cond ((logbitp 0 *gm20b-chan-event*) 0)
+        ((gpuchan-waits-p) (if (>= *soc-us* *gpuchan-next*) 0 (min us (- *gpuchan-next* *soc-us*))))
+        (t us)))

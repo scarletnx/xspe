@@ -67,13 +67,13 @@ set(XSPE_NN_HOOK_AREAS sys/nx/nvn)
 # the kernel's threads on host threads, unless a run is --deterministic (src/core/sched)
 set(XSPE_THREADS_HOST ON)
 # lle: the hardware (the devices switch): the devices of src/dev the T210 has,
-# its bus and board (sys/nx/soc); the BPMP, an ARM7TDMI (src/isa/a32 as a
+# its bus and board (sys/nx/soc), the GPU's channels (sys/nx/gpuchan); the BPMP, an ARM7TDMI (src/isa/a32 as a
 # guest, the model arm7tdmi), every access of it through the T210's bus (the
 # a32-bus switch, sys/nx/bpmp); the APE's audio DSP, a Cortex-A9 (the model
 # a9sys, sys/nx/adsp), on the APE's bus. The T210's boot ROM is not run: a payload
 # starts in IRAM as its RCM leaves one (the boot-direct switch,
 # sys/nx/soc/boot.lisp)
-set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/irq/gic dev/bus/i2c dev/bus/spi dev/io/serial dev/net/bt dev/io/gpio dev/video/fb dev/storage/blk dev/storage/sdcard dev/storage/sdhci dev/audio/hda dev/soc/tegra sys/nx/soc)
+set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/irq/gic dev/bus/i2c dev/bus/spi dev/io/serial dev/net/bt dev/io/gpio dev/video/fb dev/storage/blk dev/storage/sdcard dev/storage/sdhci dev/audio/hda dev/soc/tegra sys/nx/soc sys/nx/gpuchan)
 if(XSPE_MODE STREQUAL "lle")
     set(XSPE_MACHINE_REC)
     set(XSPE_A32_BUS ON)

@@ -1,0 +1,191 @@
+;;;; gm20b_channel.lisp - the GPU's channels as a driver sets them up (src/sys/nx/gpuchan): instance block,
+;;;; page tables behind the SMMU, runlist, GPFIFO, doorbell; no CPU runs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.nx.soc)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A~%" label)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+
+(defconstant +all+ #xFFFFFFFF)
+(defconstant +bar0+ #x57000000)
+(defconstant +bar1+ #x58000000)
+(defconstant +host1x+ #x50000000)
+(defconstant +mc+ #x70019000)
+
+(defun w32 (pa v) (soc-write32 pa v +all+))
+(defun r32 (pa) (soc-read32 pa))
+
+;;; What the GPU sees at device address 4_4000_0000h + X (bit 34 set, as a driver on a Tegra gives it) is DRAM at
+;;; 8100_0000h + X, by one 4 MiB section of the SMMU's ASID 1. X of what is there:
+(defconstant +iova+ #x440000000)
+(defconstant +pa+ #x81000000)
+(defun m (x) (r32 (+ +pa+ x)))
+(defun mset (x v) (w32 (+ +pa+ x) v))
+(defconstant +runlist+ #x0F000)
+(defconstant +bar1-inst+ #x01000)
+(defconstant +bar1-dir+ #x10000)
+(defconstant +bar1-tab+ #x40000)
+(defconstant +userd+ #x02000)           ; channels 0 to 7; +USERD-HI+ channels 296 to 303
+(defconstant +userd-hi+ #x03000)
+(defconstant +sem-a+ #x08000)
+(defconstant +sem-b+ #x09000)
+
+;; GPU addresses of a channel: the second directory entry's small pages
+(defconstant +va+ #x8000000)
+(defconstant +va-gpfifo+ (+ +va+ #x0000))
+(defconstant +va-push+ (+ +va+ #x1000))
+(defconstant +va-sem+ (+ +va+ #x2000))
+
+(defun ptr (x) (ash (+ +iova+ x) -12))
+(defun pte (tab i x) (mset (+ tab (* 8 i)) (logior 1 (ash (ptr x) 4))) (mset (+ tab (* 8 i) 4) 0))
+(defun pde-small (dir i tab)
+  (mset (+ dir (* 8 i)) 0)
+  (mset (+ dir (* 8 i) 4) (logior 3 (ash (ptr tab) 4))))
+(defun inst-dir (inst dir)
+  (mset (+ inst #x200) (logior 3 (logand (+ +iova+ dir) #xFFFFF000)))
+  (mset (+ inst #x204) (ash (+ +iova+ dir) -32)))
+
+(defun smmu-on ()
+  (dev-dma-write32 (+ #x82000000 (* 4 #x100)) (logior #xE0000000 (ash +pa+ -12)))
+  (w32 (+ +mc+ #x1C) 1)
+  (w32 (+ +mc+ #x20) (logior #xE0000000 (ash #x82000000 -12)))
+  (w32 (+ +mc+ #xAAC) 1)
+  (w32 (+ +mc+ #x10) 1))
+
+;; a channel: its instance block, directory, table, GPFIFO page and pushbuffer page. GP_GET and GP_PUT 0
+(defstruct chan n inst tab gpfifo push userd sem (put 0) (words 0))
+(defun chan-setup (n inst dir tab gpfifo push userd sem)
+  (pde-small dir 1 tab)
+  (pte tab 0 gpfifo) (pte tab 1 push) (pte tab 2 sem)
+  (inst-dir inst dir)
+  (mset (+ inst (* 4 2)) (logior 3 (logand (+ +iova+ userd) #xFFFFFE00)))
+  (mset (+ inst (* 4 3)) (ash (+ +iova+ userd) -32))
+  (mset (+ inst (* 4 18)) +va-gpfifo+)
+  (mset (+ inst (* 4 19)) (ash 9 16))   ; 512 entries
+  (mset (+ userd (* 4 34)) 0) (mset (+ userd (* 4 35)) 0)
+  (w32 (+ +bar0+ #x800000 (* 8 n)) (logior #xB0000000 (ptr inst)))
+  (make-chan :n n :inst inst :tab tab :gpfifo gpfifo :push push :userd userd :sem sem))
+(defun enable (c) (w32 (+ +bar0+ #x800004 (* 8 (chan-n c))) #x400))
+(defun disable (c) (w32 (+ +bar0+ #x800004 (* 8 (chan-n c))) #x800))
+(defun runlist (&rest ns)
+  (loop for n in ns for i from 0 do
+    (mset (+ +runlist+ (* 8 i)) n) (mset (+ +runlist+ (* 8 i) 4) 0))
+  (w32 (+ +bar0+ #x2270) (logior #x30000000 (ptr +runlist+)))
+  (w32 (+ +bar0+ #x2274) (length ns)))
+
+(defun entry (c &rest ws)
+  "a GPFIFO entry with the words WS, its doorbell not rung"
+  (let ((at (* 4 (chan-words c))) (e (* 8 (chan-put c))))
+    (loop for w in ws for i from 0 do (mset (+ (chan-push c) at (* 4 i)) w))
+    (mset (+ (chan-gpfifo c) e) (+ +va-push+ at))
+    (mset (+ (chan-gpfifo c) e 4) (ash (length ws) 10))
+    (setf (chan-put c) (+ (chan-put c) 1) (chan-words c) (+ (chan-words c) (length ws)))))
+(defun doorbell (c) (w32 (+ +bar1+ #x10000 (* #x200 (chan-n c)) (* 4 35)) (chan-put c)))
+(defun gp-get (c) (m (+ (chan-userd c) (* 4 34))))
+
+;; host methods: a semaphore release or acquire of one word, a sync point's increment and wait
+(defun inc (method n) (logior #x20000000 (ash n 16) method))
+(defun release (off v) (list (inc 4 4) 0 (+ +va-sem+ off) v (logior 2 (ash 1 24))))
+(defun acquire (off v) (list (inc 4 4) 0 (+ +va-sem+ off) v 1))
+(defun sp-incr (id) (list (inc #x1D 1) (logior (ash id 8) 1)))
+(defun sp-wait (id v) (list (inc #x1C 2) v (ash id 8)))
+(defun sp (id) (r32 (+ +host1x+ #x3080 (* 4 id))))
+(defun later () (soc-advance 20))
+
+(soc-reset)
+(smmu-on)
+;; BAR1: USERD at 1_0000h, channels 0 to 7 and 296 to 303
+(pde-small +bar1-dir+ 0 +bar1-tab+)
+(pte +bar1-tab+ #x10 +userd+)
+(pte +bar1-tab+ (+ #x10 (ash (* 296 #x200) -12)) +userd-hi+)
+(inst-dir +bar1-inst+ +bar1-dir+)
+(w32 (+ +bar0+ #x1704) (logior #x80000000 (ptr +bar1-inst+)))
+(w32 (+ +bar0+ #x2254) #x10000010)
+
+(defvar *c* (chan-setup 1 #x04000 #x20000 #x80000 #x05000 #x06000 (+ +userd+ #x200) +sem-a+))
+(runlist 1)
+
+;; a channel that is not enabled does not run
+(apply #'entry *c* (append (release 0 #x11) (sp-incr 40)))
+(doorbell *c*)
+(later)
+(check "a disabled channel does not run" (list (gp-get *c*) (m +sem-a+) (sp 40)) '(0 0 0))
+(enable *c*)
+(check "CCSR_CHANNEL reads ENABLE" (r32 (+ +bar0+ #x80000C)) 1)
+(let ((touch *soc-touch-gen*))
+  (soc-advance 1)
+  (check "enabled, it runs: the release, the sync point, GP_GET" (list (gp-get *c*) (m +sem-a+) (sp 40)) '(1 #x11 1))
+  (check "and what waits on the devices is told" (/= touch *soc-touch-gen*) t))
+(check "nothing is left to do" (soc-gpu-next-us 1000) 1000)
+
+;; the increment is host1x's: its threshold interrupt
+(w32 (+ +host1x+ #x3480 (* 4 40)) 2)
+(th1x-thresh-enable *host1x* 40 1)
+(apply #'entry *c* (sp-incr 40))
+(doorbell *c*)
+(check "a doorbell lets no time pass at once" (soc-next-event-us 1000) 0)
+(later)
+(check "the threshold's interrupt is up" (list (sp 40) (soc-host1x-level)) '(2 1))
+(th1x-thresh-ack *host1x* 40)
+
+;; waits: for the CPU's semaphore, for the CPU's increment of a sync point
+(apply #'entry *c* (append (acquire 16 7) (release 0 #x22)))
+(doorbell *c*)
+(later)
+(check "an acquire waits" (list (gp-get *c*) (m +sem-a+) (<= 1 (soc-next-event-us 1000) 16)) '(3 #x11 t))
+(mset (+ +sem-a+ 16) 7)
+(later)
+(check "the CPU's store ends it" (m +sem-a+) #x22)
+(apply #'entry *c* (append (sp-wait 41 1) (release 0 #x33)))
+(doorbell *c*)
+(later)
+(check "a sync point's wait" (m +sem-a+) #x22)
+(w32 (+ +host1x+ #x3064) (ash 1 (- 41 32)))
+(later)
+(check "the CPU's increment ends it" (list (sp 41) (m +sem-a+)) '(1 #x33))
+
+;; a channel that is disabled, or is not in the runlist, or whose runlist is held, stops in its wait
+(apply #'entry *c* (append (acquire 32 9) (release 0 #x44)))
+(doorbell *c*)
+(later)
+(disable *c*)
+(mset (+ +sem-a+ 32) 9)
+(later)
+(check "disabled in its wait, it does not go on" (list (r32 (+ +bar0+ #x80000C)) (m +sem-a+)) '(0 #x33))
+(enable *c*)
+(runlist)
+(later)
+(check "nor out of the runlist" (m +sem-a+) #x33)
+(w32 (+ +bar0+ #x2630) 1)
+(runlist 1)
+(later)
+(check "nor with the scheduler held" (m +sem-a+) #x33)
+(w32 (+ +bar0+ #x2630) 0)
+(later)
+(check "it goes on" (m +sem-a+) #x44)
+
+;; the page table changes, the GMMU is told: the next release is in the other page
+(pte (chan-tab *c*) 2 +sem-b+)
+(w32 (+ +bar0+ #x100CB8) (logior 2 (ash (ptr #x20000) 4)))
+(w32 (+ +bar0+ #x100CBC) #x80000001)
+(apply #'entry *c* (release 0 #x55))
+(doorbell *c*)
+(later)
+(check "an invalidate after a table's change is seen" (list (m +sem-a+) (m +sem-b+)) '(#x44 #x55))
+
+;; a second channel, numbered past the puller's, in an address space of its own where the same address is another page
+(defvar *d* (chan-setup 300 #x07000 #x30000 #xC0000 #x0A000 #x0B000 (+ +userd-hi+ (* 4 #x200)) #x0C000))
+(enable *d*)
+(runlist 1 300)
+(apply #'entry *d* (append (release 0 #x66) (sp-incr 42)))
+(doorbell *d*)
+(later)
+(check "channel 300 writes its own page" (list (gp-get *d*) (m #x0C000) (m +sem-b+) (sp 42)) '(1 #x66 #x55 1))
+(apply #'entry *c* (release 0 #x77))
+(doorbell *c*)
+(later)
+(check "and channel 1 its own" (list (m #x0C000) (m +sem-b+)) '(#x66 #x77))
+(check "zero unmapped accesses" *soc-unmapped* 0)

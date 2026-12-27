@@ -102,20 +102,22 @@
   (if (build-has :services)
       `(,(find-symbol "DEFINE-MACHINE-STATE" "SCHED") :packages (:os.horizon :sys.nx))
       `(define-state
-           :packages (:os.horizon :sys.nx ,@(when (build-has :devices) '(:sys.nx.soc :sys.nx.ccplex :sys.nx.bpmp :sys.nx.adsp
-                                                                         :dev.soc.tegra :dev.bus.i2c)))
+           :packages (:os.horizon :sys.nx ,@(when (build-has :devices) '(:sys.nx.soc :sys.nx.gpuchan :sys.nx.ccplex :sys.nx.bpmp
+                                                                         :sys.nx.adsp :dev.soc.tegra :dev.bus.i2c)))
            ;; the board's: what the cores' model and the media keep outside their machine. The wait loops' proofs
            ;; (src/core/waitturn.lisp) only save the host time and start again
            :variables (*state-version*
                        ,@(when (build-has :devices)
-                           `(isa.a64::*a64-timer-gen* ,(or (find-symbol "*BLK-DISKS*" "DEV.STORAGE.BLK")
+                           `(,@(symbol-value (or (find-symbol "*GPUCHAN-NVGPU-STATE*" "SYS.NX.GPUCHAN")
+                                                 (error "no *GPUCHAN-NVGPU-STATE* in SYS.NX.GPUCHAN")))
+                             isa.a64::*a64-timer-gen* ,(or (find-symbol "*BLK-DISKS*" "DEV.STORAGE.BLK")
                                                            (error "no *BLK-DISKS* in DEV.STORAGE.BLK"))))))))
 
 (nx-define-state)
 
 ;; an lle build's hooks: the board's (src/sys/nx/soc/state.lisp). Raise the version when a state gains or loses a part
 ;; of the machine
-(defconstant +nx-state-version+ 1)
+(defconstant +nx-state-version+ 2)
 (defmacro nx-define-state-hooks ()
   (when (build-has :devices)
     (let* ((of (lambda (n) (or (find-symbol n "SYS.NX.SOC") (error "no ~A in SYS.NX.SOC" n))))
@@ -133,8 +135,12 @@
            (,(funcall of "SOC-STATE-CHECK") (state-version-check r +nx-state-version+)))))))
 (nx-define-state-hooks)
 (defmacro nx-state-resume ()
-  "the run goes on after a save, which took the user's keys out of the machine, or after a load, whose state has none"
+  "the run goes on after a save, which took the user's keys out of the machine"
   (when (build-has :devices) `(,(find-symbol "SOC-STATE-RESUME" "SYS.NX.SOC"))))
+(defmacro nx-state-loaded ()
+  "a state was loaded: its machine has none of the user's keys, and the GPU's page tables are read again"
+  (when (build-has :devices)
+    `(progn (nx-state-resume) (,(find-symbol "SOC-GPU-LOADED" "SYS.NX.SOC")))))
 
 ;; the main thread's stack: below the code region
 (defconstant +stack-top+ +code-base+)
@@ -207,7 +213,7 @@
 (defmacro nx-frames ()
   (if (build-has :services) (find-symbol "*VI-SHOWN*" "OS.HORIZON.SERVICE") '*nx-frames*))
 (define-machine-counters :frames (nx-frames) :insns *nx-insns* :clock (build-case (:services (horizon-clock)) (t 0))
-                         :loaded ((nx-state-resume) (apply-options) (rec-reset-if-any)))
+                         :loaded ((nx-state-loaded) (apply-options) (rec-reset-if-any)))
 
 (defconstant +nx-pretrans-budget+ 32768
   "default deterministic whole-CFG pre-translation block budget across loaded modules")

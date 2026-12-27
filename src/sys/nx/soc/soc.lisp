@@ -370,6 +370,7 @@
   (setf (hda-cad *hda*) 3 (hda-codec-id *hda*) #x10DE0029)
   (hda-reset *hda*) (dev-reset *hda-ipfs*)
   (tgm20b-reset)
+  (soc-gpu-reset)
   (ape-reset)
   (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-tzdram-denied* 0
         *soc-pmc-reset-req* 0 *soc-pmc-reset-src* 0
@@ -479,6 +480,16 @@
   (soc-watch-drop)
   (soc-ram-changed)
   nil)
+
+;; the GPU's channels: sys/nx/gpuchan, which has the puller, defines these again
+(declaim (notinline soc-gpu-reset soc-gpu-advance soc-gpu-next-us soc-gpu-loaded))
+(defun soc-gpu-loaded () "a save state was loaded. Here nothing" nil)
+(defun soc-gpu-reset () "the channels as at power on. Here nothing" nil)
+(defun soc-gpu-advance () "the channels run up to *SOC-US*. Here nothing" nil)
+(defun soc-gpu-next-us (us)
+  "of the next US microseconds, how many can pass at once before a channel has work. Here all"
+  (declare (type u64 us))
+  us)
 
 (defun soc-reset ()
   "the SoC and the board as the boot ROM leaves them for a payload: devices at reset, the board's chips on
@@ -804,7 +815,7 @@
 
 (defun soc-next-event-us (max-us)
   "how many microseconds up to MAX-US can pass in one SOC-ADVANCE without firing any TMR/WDT expiry,
-   RTC alarm, BT inquiry completion, UART/APBDMA serial work, or crossing more than one display frame;
+   RTC alarm, BT inquiry completion, UART/APBDMA serial work, a look at a waiting GPU channel, or crossing more than one display frame;
    0 while a device's interrupt line waits to be told"
   (declare (type u64 max-us))
   (let ((k max-us))
@@ -857,6 +868,7 @@
             (declare (type u64 rem))
             (when (= rem 0) (return-from soc-next-event-us 0))
             (when (< rem k) (setq k rem))))))
+    (setq k (soc-gpu-next-us k))
     (if (soc-irqs-pending-p) 0 k)))
 
 (defun soc-advance (us)
@@ -874,6 +886,7 @@
     ;; a sync point may let a waiting channel go on, which writes memory
     (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
     (setq *soc-next-frame* (+ *soc-next-frame* +frame-us+)))
+  (soc-gpu-advance)
   nil)
 
 ;;; ---- the small blocks ------------------------------------------------------------------------

@@ -1,0 +1,20 @@
+ok a disabled channel does not run
+ok CCSR_CHANNEL reads ENABLE
+ok enabled, it runs: the release, the sync point, GP_GET
+ok and what waits on the devices is told
+ok nothing is left to do
+ok a doorbell lets no time pass at once
+ok the threshold's interrupt is up
+ok an acquire waits
+ok the CPU's store ends it
+ok a sync point's wait
+ok the CPU's increment ends it
+ok disabled in its wait, it does not go on
+ok nor out of the runlist
+ok nor with the scheduler held
+ok it goes on
+ok an invalidate after a table's change is seen
+ok channel 300 writes its own page
+ok and channel 1 its own
+ok zero unmapped accesses
+[exit 0]
