@@ -106,7 +106,8 @@ static void drain(void)
 /* the kit's look at what its GPU has done: what the wait calls at each wake */
 static volatile uint64_t look_at;
 static int once_fd = -1;
-void t_present_look(void)
+void test_look(void);
+void test_look(void) /* what t_present_look calls (framelook.c) */
 {
 	/* the file is asked, as the presenter does it, and not read: it stays readable */
 	struct pollfd p = { once_fd, POLLIN, 0 };

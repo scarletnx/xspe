@@ -20,6 +20,7 @@
 #else
 #define _XOPEN_SOURCE 700
 #define _DEFAULT_SOURCE
+#define _DARWIN_C_SOURCE /* MAP_ANON beside _XOPEN_SOURCE */
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>

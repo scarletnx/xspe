@@ -137,7 +137,8 @@ if(NOT WIN32 AND XSPE_PLATFORM STREQUAL "unix")
     foreach(wh ${hostisa_waits})
         if(NOT DEFINED XSPE_HOST_AVAIL_XSPE_WAIT_HOST_${wh} OR XSPE_HOST_AVAIL_XSPE_WAIT_HOST_${wh})
             string(TOUPPER ${wh} wh_u)
-            add_executable(hostisa_framewait_${wh} ${CMAKE_CURRENT_LIST_DIR}/framewait.c)
+            add_executable(hostisa_framewait_${wh} ${CMAKE_CURRENT_LIST_DIR}/framewait.c
+                ${CMAKE_CURRENT_LIST_DIR}/framelook.c)
             target_compile_definitions(hostisa_framewait_${wh} PRIVATE CTIL_WAIT_${wh_u}
                 CTIL_LINUX_VERSION_CODE=${XSPE_LINUX_VERSION_CODE}
                 "CTIL_HOSTISA_TABLE=\"framekit.h\"")

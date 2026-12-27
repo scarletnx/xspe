@@ -44,6 +44,11 @@ const char *CTIL_N(setting)(const char *name)
 	return NULL;
 }
 
+/* the gameport: no check reaches it, as no joystick is set up */
+#define CTIL_DOS_JOY_EXTERN
+static uint8_t joy_in(void) { abort(); }
+static void joy_fire(void) { abort(); }
+
 #define CTIL_INPUT_EXTERN
 #include "../dos/hiddos.c"
 #include "../hid/hid.c"

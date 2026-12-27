@@ -17,7 +17,10 @@ static void *up_memcpy(void *restrict d, const void *restrict s, size_t n)
 	return d;
 }
 
-/* plainc.h's functions under names of their own, beside the system's */
+/* plainc.h's functions under names of their own, beside the system's (macOS's string.h has some as macros) */
+#undef memcpy
+#undef memmove
+#undef strcpy
 #define memcpy up_memcpy
 #define memmove pc_memmove
 #define memcmp pc_memcmp

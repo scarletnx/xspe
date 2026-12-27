@@ -25,7 +25,7 @@
 static int failed;
 static uint32_t active[MAX_WORKERS];
 static uint64_t slot_val[MAX_WORKERS];
-static pthread_barrier_t start_gate;
+static uint32_t at_gate; /* the callers that wait for each other (macOS has no pthread_barrier_t) */
 
 static void record_fail(const char *what, uint32_t w, uint32_t iter)
 {
@@ -107,7 +107,9 @@ static void *runner(void *p)
 {
 	struct runner_arg *a = (struct runner_arg *)p;
 	uint32_t r;
-	pthread_barrier_wait(&start_gate);
+	__atomic_fetch_add(&at_gate, 1u, __ATOMIC_ACQ_REL);
+	while (__atomic_load_n(&at_gate, __ATOMIC_ACQUIRE) < 2u)
+		sched_yield();
 	for (r = 0; r < a->rounds && !__atomic_load_n(&failed, __ATOMIC_ACQUIRE); r++) {
 		struct job_ctx jc;
 		jc.tid = a->tid;
@@ -126,7 +128,7 @@ static int run_pair(const char *name, struct runner_arg a0, struct runner_arg a1
 {
 	pthread_t t0, t1;
 	failed = 0;
-	pthread_barrier_init(&start_gate, NULL, 2);
+	at_gate = 0;
 	if (pthread_create(&t0, NULL, runner, &a0) != 0 ||
 	    pthread_create(&t1, NULL, runner, &a1) != 0) {
 		fprintf(stderr, "pool_outside: pthread_create failed (%s)\n", name);
@@ -134,7 +136,6 @@ static int run_pair(const char *name, struct runner_arg a0, struct runner_arg a1
 	}
 	pthread_join(t0, NULL);
 	pthread_join(t1, NULL);
-	pthread_barrier_destroy(&start_gate);
 	if (failed) {
 		fprintf(stderr, "pool_outside: case %s failed\n", name);
 		return 1;

@@ -143,6 +143,7 @@ static int reference(FILE *in, struct cmp *m)
 		}
 	}
 }
+#endif
 
 static int s16(const char *ref, const char *ours, int channels, long extra)
 {
@@ -174,8 +175,6 @@ static int s16(const char *ref, const char *ours, int channels, long extra)
 	printf("%ld values, %ld more in the reference, worst difference %ld\n", n, more, worst);
 	return worst > 1 || more != extra || n == 0;
 }
-
-#endif
 
 int main(int argc, char **argv)
 {

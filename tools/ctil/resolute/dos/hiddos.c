@@ -59,6 +59,7 @@ static uint64_t joy_last_ns, joy_every_ns = 8000000u;
 static uint64_t joy_stamp[2];
 static int hid_dos_opened;
 
+#ifndef CTIL_DOS_JOY_EXTERN /* the includer has the port (tests/lib/hiddos.c, on a host of any ISA) */
 static inline uint8_t joy_in(void)
 {
 	uint8_t v;
@@ -67,6 +68,7 @@ static inline uint8_t joy_in(void)
 }
 
 static inline void joy_fire(void) { __asm__ __volatile__("outb %0, %1" : : "a"((uint8_t)0), "Nd"((uint16_t)0x201)); }
+#endif
 
 static uint64_t ns_of(uint64_t units) { return units / clock_hz * 1000000000u + units % clock_hz * 1000000000u / clock_hz; }
 
