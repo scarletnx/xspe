@@ -1,4 +1,8 @@
 alternatives of (WRAP 64 (LOGAND (:REG A) (:REG B))):
   (WRAP 64 (LOGAND (WRAP 64 (:REG A)) (WRAP 64 (:REG B))))
 spellings 2, closed after 2 rounds: T; an operand wrapped twice: NIL
+(WRAP 32 (LOGAND (WRAP 32 (:REG B)) 4294967280)): its operand alone T, each spelling the same value T
+(WRAP 48 (LOGAND (WRAP 32 (:REG B)) 4294967280)): its operand alone T, each spelling the same value T
+(WRAP 16 (LOGAND (WRAP 32 (:REG B)) 4294967280)): its operand alone NIL, each spelling the same value T
+(WRAP 32 (LOGAND (WRAP 32 (:REG B)) (:REG C))): its operand alone NIL, each spelling the same value T
 [exit 0]
