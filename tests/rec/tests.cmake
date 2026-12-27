@@ -323,14 +323,16 @@ block(PROPAGATE rec_r59_ppc_rec)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
     set(rec_r59_ppc_rec ${XSPE_LISP})
 endblock()
-set(rec_r59_ppc_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+set(rec_r59_ppc_search_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_CORE_GUESTPROF} ${rec_r59_ppc_mips}
     ${CMAKE_CURRENT_LIST_DIR}/r5900ps2stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
-    ${XSPE_ISEL_MIPSPPC} ${rec_r59_ppc_rec})
+    ${XSPE_ISEL_MIPSPPC} ${CMAKE_CURRENT_LIST_DIR}/r59ppcpl.lisp)
+set(rec_r59_ppc_lisp ${rec_r59_ppc_search_lisp} ${rec_r59_ppc_rec})
 xspe_lower_run(rec_r5900_ppc rec_r5900_ppc NO_ECL
     ${rec_r59_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/needs.lisp ${CMAKE_CURRENT_LIST_DIR}/r5900ppc.lisp)
-set_tests_properties(rec_r5900_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
-xspe_ctil_opts(TESTS rec_r5900_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(rec_r5900_ppc PROPERTIES TIMEOUT 1800 ${xspe_rec_props})
+xspe_ctil_opts(TESTS rec_r5900_ppc OPTS --workers ${xspe_rec_workers})
+xspe_rec_sharded_search(rec_r5900_ppc_search 4 PAIR mipsppc TESTS rec_r5900_ppc INPUT ${rec_r59_ppc_search_lisp})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # A block that waits in the middle of an access while others run on its host thread (waitcode.lisp): the record of its
 # chain after it, and the run's end when the code region was emptied meanwhile
@@ -1539,7 +1541,8 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # tests/CMakeLists.txt), so not with the kit's plans (searched in the build's) nor its mode: their own search,
     # each with its fixture
     if(XSPE_REC_BYTES)
-        set(rec_bytes_isel ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BYTES} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${XSPE_ISEL_RECPLANS})
+        set(rec_bytes_search_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BYTES} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${rec_t}/bytespl.lisp)
+        set(rec_bytes_isel ${rec_bytes_search_lisp} ${XSPE_ISEL_RECPLANS})
         xspe_lower_run(rec_bytes_ppu rec_bytes_ppu NO_ECL ONLY "^bytes " ${rec_bytes_isel} ${rec_kit} ${rec_t}/bytes.lisp
             ${rec_t}/needs.lisp ${rec_t}/diff.lisp)
         xspe_lower_run(rec_bytes_spu rec_bytes_spu NO_ECL ONLY "^bytes " ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu}
@@ -1555,12 +1558,8 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         list(APPEND rec_spillsat_ppu_lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
             ${rec_core}/space.lisp ${rec_core}/gen.lisp ${rec_core}/genx86.lisp ${rec_core}/spillsat.lisp ${rec_t}/spillsatppu.lisp)
         xspe_eval_test(rec_spillsat_ppu ${rec_spillsat_ppu_lisp})
-        if(XSPE_ISEL_RECPLANS)
-            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu rec_spillsat_ppu INPUT ${rec_bytes_isel})
-        else()
-            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel} ${rec_kit})
-            xspe_search_fixture(rec_spillsat_ppu_search TESTS rec_spillsat_ppu INPUT ${rec_bytes_isel})
-        endif()
+        xspe_rec_sharded_search(rec_bytes_ppu_search 4 PAIR ppcx86 TESTS rec_bytes_ppu rec_spillsat_ppu INPUT ${rec_bytes_search_lisp})
+        xspe_rec_sharded_search(rec_bytes_ppu_spu_search 4 PAIR spux86 TESTS rec_bytes_ppu rec_spillsat_ppu INPUT ${rec_bytes_search_lisp})
     endif()
     # PPU code-cache invalidation (os-code-gone: PRX unload/reload at a reclaimed address, chained blocks,
     # and lwarx/stwcx./mfocrf/bctrl lock-free queue parity against the interpreter)
