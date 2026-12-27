@@ -1554,6 +1554,7 @@
      that its work does not depend on what its worker searched before"
     (when (and (eq strategy :best) (not (isel-superopt-enabled-p)))
       (setq strategy :cover))
+    (with-insn-canon-memo
     (multiple-value-bind (limb-width limbs stride) (guest-wide-spec isa host)
     (let* ((sl (or slots (guest-slots isa)))
            (fl (if files files (guest-files isa)))
@@ -1598,8 +1599,8 @@
                                                                              (host-entry host :search-tiles)
                                                                              source)
                                                                      :slots sl :files fl :narrow narrow :wide nil)))))))
-          (when (> (worker-count) 1)
-            (funcall pair-source) (funcall narrow-source)
+          (when (or (> (worker-count) 1) failed)
+            (funcall pair-source) (when narrow-scalar (funcall narrow-source))
             (unless #+ctil (let ((d (%setting "search-cache"))) (and d (plusp (length d)))) #-ctil nil
               (let ((tiles (host-entry host :tiles nil))) (when tiles (perm-warm (funcall tiles))))))
           (setq narrow-source (and narrow-scalar (not (eq (funcall pair-source) (funcall narrow-source))) narrow-source))
@@ -1714,7 +1715,7 @@
                                :name (lambda (x) (insn-name (cddr x)))
                                :limit limit
                                :failed (and failed (lambda (x message) (cons (cadr x) (funcall failed (insn-name (cddr x)) message)))))))
-            (mapcar #'cdr (sort raw-out #'< :key #'car)))))))))
+            (mapcar #'cdr (sort raw-out #'< :key #'car))))))))))
 
   (defun verify-guest-variant (isa host name variant samples &key slots files extra-readers addr-slots)
     "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST; a (:trap) plan's value its trap conditions"

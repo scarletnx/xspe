@@ -673,13 +673,12 @@
   (defun a64-tiles ()
     "every A64 tile: scalar integer, derived scalar FP and 128-bit NEON (a64vec.lisp), comparisons, memory and shift7"
     (or *a64-tiles*
-        (let ((ts (append (a64-scalar-tiles)
-                          (when (fboundp 'a64-fp-tiles) (a64-fp-tiles))
-                          (when (fboundp 'a64-neon-tiles) (a64-neon-tiles))
-                          (when (fboundp 'a64-smem-tiles) (a64-smem-tiles t))))
-              (h (make-hash-table :test #'equal)))
-          (dolist (tl ts) (setf (gethash (getf tl :op) h) tl))
-          (setq *a64-tile-index* h *a64-tiles* ts))))
+        (with-insn-canon-memo
+          (let ((ts (append (a64-scalar-tiles) (when (fboundp 'a64-fp-tiles) (a64-fp-tiles))
+                            (when (fboundp 'a64-neon-tiles) (a64-neon-tiles)) (when (fboundp 'a64-smem-tiles) (a64-smem-tiles t))))
+                (h (make-hash-table :test #'equal)))
+            (dolist (tl ts) (setf (gethash (getf tl :op) h) tl))
+            (setq *a64-tile-index* h *a64-tiles* ts)))))
 
   (defvar *a64-all-tiles* nil)
 

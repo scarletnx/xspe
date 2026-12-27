@@ -650,9 +650,11 @@
      rne a b) c), the product flushed ((FDAZ fmt (FFTZ fmt p))) when the
      three operands are (FDAZ); (if (fnan-p fmt x) nan x), a NaN result made
      canonical, as X when NAN is a NaN; (if c x x) as X"
-    (if (or (atom expr) (eq (car expr) 'quote))
+    (if (or (atom expr) (eq (car expr) 'quote)
+            (not (mentions-p expr '(fapprox fadd fsub fmul fdiv ffma fftz fnan-p if))))
         expr
-        (let ((e (mapcar #'float-relax expr)))
+        (let* ((subs (mapcar #'float-relax (cdr expr)))
+               (e (if (every #'eq subs (cdr expr)) expr (cons (car expr) subs))))
           ;; Directed rounding (RM/RP/RZ -> RNE) is gated strictly behind :unsafe
           ;; so :exact builds never silently drop RM/RP/RZ rounding semantics.
           (when (and (eq *grv-float-model* :unsafe)
@@ -910,7 +912,7 @@
   (defun float-relaxations (expr)
     "the forms the :any-nan policy also takes for EXPR: FLOAT-RELAX's, where it changes EXPR"
     (let ((r (float-relax expr)))
-      (if (equal r expr) nil (list r)))))
+      (if (or (eq r expr) (equal r expr)) nil (list r)))))
 
 ;;; ---- shared runtime GPU / core:gfx / format / block-linear helpers (C99-lowerable) ----------------------------
 

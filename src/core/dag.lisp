@@ -288,4 +288,24 @@
     (let* ((len (1+ (- hi lo))) (tbl (make-vec len nil)))
       (dotimes (j len tbl)
         (let* ((k (+ lo j)) (n (1+ (integer-length k))))
-          (setf (svref tbl j) (vec-build (i n) (if (logbitp i k) 1 0))))))))
+          (setf (svref tbl j) (vec-build (i n) (if (logbitp i k) 1 0)))))))
+
+  (defun list-index-map (xs &key (test 'equal) key)
+    "Hash table mapping each element of XS (or (KEY elem)) to its 0-based index."
+    (let ((h (make-hash-table :test test)) (i 0))
+      (dolist (x xs h)
+        (setf (gethash (if key (funcall key x) x) h) i)
+        (incf i))))
+
+  (defun dag-reuse-merge (base sub)
+    "Merge subset alist SUB into BASE, keeping BASE's order."
+    (if (null sub) base
+        (let ((h (make-hash-table :test 'eq)))
+          (dolist (e sub) (setf (gethash (car e) h) e))
+          (mapcar (lambda (x) (or (gethash (car x) h) x)) base))))
+
+  (defparameter *float-sem-syms*
+    '(fadd fsub fmul ffma fdiv fsqrt fapprox fcvt int-to-f fcvt-to-int fround-int flt fle feq funord
+      fmin fmax fminnum fmaxnum fnan-p finf-p fzero-p fsnan-p fsubnormal-p fabs fneg fcopysign fsign
+      fquiet fcanon fdefault-nan fdaz fftz fconst finfinity :f16 :f32 :f64)
+    "Core floating-point primitive symbols and format keywords."))
