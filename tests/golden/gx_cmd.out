@@ -18,4 +18,6 @@ accesses heard, address and bytes (40010 1 40FFE 4 3FFFE 4 40020 1): 40010 1 40F
 DEFTEXFMT rgb565/rgb5a3 (FF0000FF FF00FF FFFF FF0000FF FF880092): FF0000FF FF00FF FFFF FF0000FF FF880092
 DEFTEXFMT tile units/bytes/tlut (2 8 80 400 20 200 800 0): 2 8 80 400 20 200 800 0
 logic-op minterms on AA/CC (0 88 66 EE 77 FF): 0 88 66 EE 77 FF
+depth Z8 8x4 tile + sentinel (10 17 40 47 AA AA 0): 10 17 40 47 AA AA 0
+depth Z8 half-scale + sentinel (10 12 30 32 BB 0): 10 12 30 32 BB 0
 [exit 0]

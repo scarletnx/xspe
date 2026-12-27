@@ -205,3 +205,30 @@
 (show "logic-op minterms on AA/CC (0 88 66 EE 77 FF)"
       (list (isa.gx::logic-op 0 #xAA #xCC) (isa.gx::logic-op 1 #xAA #xCC) (isa.gx::logic-op 6 #xAA #xCC)
             (isa.gx::logic-op 7 #xAA #xCC) (isa.gx::logic-op 14 #xAA #xCC) (isa.gx::logic-op 15 #xAA #xCC)))
+
+;; Depth EFB texture copy (Z8, 8x4 = one 32-byte tile): writes 8-bit Z[23:16] without overwriting past byte 32,
+;; and half-scale depth copy samples at (2*tx, 2*ty).
+(let ((g *g*))
+  (bp-load #x43 3) ; PE_CONTROL format = Z24
+  (dotimes (y 8)
+    (dotimes (x 16)
+      (gx-poke-depth g x y (logior (ash (+ #x10 x (* y 16)) 16) #x3456))))
+  (dotimes (i 64) (mem-write 8 (+ #x50000 i) #xAA))
+  (bp-load #x49 0) (bp-load #x4A (logior 7 (ash 3 10))) ; 8x4 at (0,0)
+  (bp-load #x4B (ash #x50000 -5)) (bp-load #x4D 1)
+  (bp-load #x52 (logior (ash 1 15) (ash 1 4))) ; Z8 (intensity=1, fmt=1)
+  (show "depth Z8 8x4 tile + sentinel (10 17 40 47 AA AA 0)"
+        (list (mem-read 8 #x50000) (mem-read 8 #x50007)
+              (mem-read 8 #x50018) (mem-read 8 #x5001F)
+              (mem-read 8 #x50020) (mem-read 8 #x5003F)
+              (gx-gap-count g +gap-format+)))
+  ;; Half-scale Z8 (16x8 -> 8x4): (tx=1,ty=1) samples EFB (2,2) -> #x10 + 2 + 32 = #x32
+  (dotimes (i 64) (mem-write 8 (+ #x50100 i) #xBB))
+  (bp-load #x49 0) (bp-load #x4A (logior 15 (ash 7 10))) ; 16x8 -> 8x4 halved
+  (bp-load #x4B (ash #x50100 -5)) (bp-load #x4D 1)
+  (bp-load #x52 (logior (ash 1 15) (ash 1 9) (ash 1 4))) ; Z8 + half
+  (show "depth Z8 half-scale + sentinel (10 12 30 32 BB 0)"
+        (list (mem-read 8 #x50100) (mem-read 8 #x50101)
+              (mem-read 8 #x50108) (mem-read 8 #x50109)
+              (mem-read 8 #x50120) (gx-gap-count g +gap-format+)))
+  (bp-load #x43 0))
