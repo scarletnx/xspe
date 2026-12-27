@@ -1,8 +1,8 @@
-;;;; ternlog.lisp - bitwise functions of three lanes as a form's truth table (x86vec.lisp, X86-TERN-ALTERNATIVES).
+;;;; ternlog.lisp - bitwise functions of three lanes as a form's truth table (core/truthtable.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; 1. Every form that has a truth table for its immediate is found by its lane body, and each of the 256
-;;;;    immediates of its SDM body computes X86-TERN's lane.
+;;;;    immediates of its SDM body computes TERN-LANE's lane.
 ;;;; 2. Blends, trees of and, or, exclusive or and complement, and choices, over lanes of 8 to 64 bits: the plan
 ;;;;    has the form, costs less than that of a host table without it, which has none, and both are proved.
 ;;;; 3. A lane whose value has bits above it is no truth table of its operands.
@@ -41,7 +41,7 @@
     (dotimes (table 256)
       (let ((v (* table (floor (ones 128) 255))))
         (tn-check (eql (funcall fn a b c table) v) op table)
-        (tn-check (eql (x86-tern 128 table a b c) v) 'x86-tern table)))))
+        (tn-check (eql (tern-lane 128 table a b c) v) 'tern-lane table)))))
 
 ;; 2. lane maps of two operations or more over three values
 (loop for (w . body) in '((32 . (logior (logand a b) (logand (wrap 32 (lognot a)) c)))
@@ -69,7 +69,7 @@
                    (tn-check (and (tn-proved-p guest plan) (tn-proved-p guest small-plan)) "not proved:" w body plan)))))))
 
 ;; 3. a complement not cut to its lane has bits above it; cut, it is a table
-(flet ((table (x) (x86-tern-imm x '(a b c) 8)))
+(flet ((table (x) (tern-imm x '(a b c) 8)))
   (tn-check (null (table '(logior a (lognot b)))) "a value wider than its lane")
   (tn-check (eql (table '(wrap 8 (logand c (lognot b)))) #x22) "c and not b"))
 
