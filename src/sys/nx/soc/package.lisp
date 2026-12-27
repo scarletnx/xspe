@@ -7,7 +7,7 @@
   (:import-from :dev.storage.blk #:blk-state-note #:blk-state-forget #:blk-state-check)
   (:export
     #:soc-state-note #:soc-state-forget #:soc-state-check #:soc-state-resume
-    #:+iram+ #:+iram-size+ #:+dram+ #:+irom+ #:+irom-size+ #:+irom-vec-size+
+    #:+iram+ #:+iram-size+ #:+dram+ #:*dram-size* #:+irom+ #:+irom-size+ #:+irom-vec-size+
     #:*soc-irom* #:*soc-irom-loaded* #:*soc-strap-opt-a* #:*usb1-rcm-entered*
     #:soc-irom-disabled-p #:soc-load-irom #:soc-load-fuse-word #:soc-load-fuses #:soc-sbk
     #:*soc-us* #:*soc-unmapped* #:*soc-last-unmapped* #:*soc-last-read* #:soc-say-accesses
@@ -22,8 +22,10 @@
     #:*soc-pmc-reset-req* #:*soc-pmc-reset-src* #:soc-pmc-reboot #:*tsec-keys*
     #:lic-cop-irq-pending-p #:lic-cop-fiq-pending-p #:*lic-cpu-irq-line* #:*lic-cpu-fiq-line*
     #:soc-cpu-reset-vector #:soc-cpu-running #:soc-counter #:soc-counter-gen #:*soc-touch-gen*
+    #:*soc-watch-gen* #:soc-watch #:soc-watched-p #:soc-watch-added #:soc-watch-store #:soc-watch-drop
     #:+bpmp-insns-per-us+ #:*soc-halt-gen* #:soc-halt-bump #:soc-next-event-us #:*soc-next-frame*
     #:*soc-wait-hint* #:soc-wait-quiet #:soc-ram-fetch-word #:soc-ram-fetch-half
+    #:soc-ram-fetch-direct-p #:soc-ram-changed
     #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
     #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb* #:*hda* #:*hda-ipfs*
     #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read #:soc-write))

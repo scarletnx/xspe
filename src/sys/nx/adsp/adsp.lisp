@@ -69,6 +69,13 @@
 (defparameter *adsp-wdog-dis* 0)   ; 1 once WATCHDOG_DISABLE saw 0x12345678
 (defparameter *adsp-armed* 0)      ; 1 once its reset has been seen asserted
 
+;; a look for a wait (below): 0 none, 1 going on, 2 the wait proven; 1 once a step did what no wait does; the
+;; instruction that the step fetched
+(declaim (type u32 *adsp-look* *adsp-look-broken* *adsp-look-insn*))
+(defparameter *adsp-look* 0)
+(defparameter *adsp-look-broken* 0)
+(defparameter *adsp-look-insn* 0)
+
 (defun adsp-tlb-drop-all ()
   (dotimes (i 4096) (setf (aref *adsp-tlb* i) 0))
   nil)
@@ -94,7 +101,7 @@
     (arm-reset c)
     (setf (arm-pc c) 0 (arm-exc c) 0))
   (setq *adsp-stop* 0 *adsp-in* 0 *adsp-out* 0 *adsp-ptmr-div* 0 *adsp-gtmr-div* 0
-        *adsp-wdog-div* 0 *adsp-wdog-dis* 0 *adsp-quiet-valid* 0)
+        *adsp-wdog-div* 0 *adsp-wdog-dis* 0 *adsp-quiet-valid* 0 *adsp-look* 0)
   (gic-reset *adsp-gic*)
   (gic-ppi-edge *adsp-gic* 0 27)
   (gic-ppi-edge *adsp-gic* 0 29)
@@ -238,12 +245,27 @@
   (declare (type u32 a))
   (or (< a #x01000000) (and (>= a #x702C0000) (< a #x70300000))))
 
+(defun adsp-look-read (pa a)
+  "during a look: a read at PA, which the SMMU puts at A: DRAM's page and those of the SMMU's entries are marked"
+  (declare (type u32 pa) (type u64 a))
+  (let ((e1 (tmc-entry-address *mc* #xAB8 pa 1)) (e2 (tmc-entry-address *mc* #xAB8 pa 2)))
+    (declare (type u64 e1 e2))
+    (unless (= e1 0) (soc-watch e1))
+    (unless (= e2 0) (soc-watch e2))
+    (if (or (< a +dram+) (>= (- a +dram+) *dram-size*)) (setq *adsp-look-broken* 1) (soc-watch a)))
+  nil)
+
 (defun adsp-phys-read (pa size)
   "SIZE bytes (1, 2, 4) at physical address PA (aligned to SIZE)"
   (declare (type u32 pa size))
   (if (adsp-direct-p pa)
-      (dev-lane-value (adsp-word-read (logand pa #xFFFFFFFC)) pa size)
-      (soc-read (tmc-translate *mc* #xAB8 pa) size)))
+      (progn (when (= *adsp-look* 1) (setq *adsp-look-broken* 1))
+             (dev-lane-value (adsp-word-read (logand pa #xFFFFFFFC)) pa size))
+      (let ((a (tmc-translate-checked *mc* #xAB8 pa +tmc-dir-compat+)))
+        (declare (type u64 a))
+        (when (= a +tmc-fault+) (setq a pa *adsp-look-broken* 1))
+        (when (and (= *adsp-look* 1) (= *adsp-wait-watch* *soc-watch-gen*)) (adsp-look-read pa a))
+        (soc-read a size))))
 
 (defun adsp-phys-write (pa size v)
   "SIZE bytes (1, 2, 4) of V to physical address PA (aligned to SIZE)"
@@ -338,6 +360,7 @@
 (defun adsp-mmu-fault (va write-p fs)
   "record a short-descriptor translation/domain/permission fault in DFSR and DFAR (UNVERIFIED)"
   (declare (type u32 va fs))
+  (setq *adsp-look-broken* 1)
   (let ((cp (arm-cp15 *adsp*)))
     (setf (aref cp +cp15-dfsr+) (logior (if write-p #x800 0) (logand fs #xF))
           (aref cp +cp15-far+) va))
@@ -376,13 +399,22 @@
    at a time when not"
   (declare (type u32 a size))
   (if (= (logand a (- size 1)) 0)
-      (adsp-read a size)
+      (let ((v (adsp-read a size)))
+        (declare (type u32 v))
+        ;; the instruction: its word, or its one or two halfwords, the first in the high half
+        (when (= *adsp-look* 1)
+          (cond ((and (= a (arm-pc *adsp*)) (= *adsp-look-insn* #xFFFFFFFF)) (setq *adsp-look-insn* v))
+                ((and (= size 2) (= a (wrap 32 (+ (arm-pc *adsp*) 2))) (>= *adsp-look-insn* #xE800)
+                      (< *adsp-look-insn* #x10000))
+                 (setq *adsp-look-insn* (logior (ash *adsp-look-insn* 16) v)))))
+        v)
       (let ((v 0))
         (dotimes (k size) (setq v (logior v (ash (adsp-read (wrap 32 (+ a k)) 1) (* 8 k)))))
         v)))
 
 (defun adsp-write-any (a size v)
   (declare (type u32 a size v))
+  (setq *adsp-look-broken* 1)
   (if (= (logand a (- size 1)) 0)
       (adsp-write a size v)
       (dotimes (k size) (adsp-write (wrap 32 (+ a k)) 1 (ldb (byte 8 (* 8 k)) v))))
@@ -416,12 +448,16 @@
     (host-write-string " cpsr=") (host-write-hex (arm-cpsr c) 8)
     (host-newline)))
 
+(defun adsp-timer-lines ()
+  "the timers' interrupts: the global timer's (1), the private timer's (2), the watchdog's (4)"
+  (logior (if (logbitp 2 (dev-reg *adsp-scu* #x208)) (dev-reg *adsp-scu* #x20C) 0)
+          (ash (if (logbitp 2 (dev-reg *adsp-scu* #x608)) (dev-reg *adsp-scu* #x60C) 0) 1)
+          (ash (if (logbitp 2 (dev-reg *adsp-scu* #x628)) (dev-reg *adsp-scu* #x62C) 0) 2)))
+
 (defun adsp-lines ()
   "the core's IRQ and FIQ: the A9's controller, its PPIs the AGIC's interface 1 and the timers"
   (let ((i (logior (gic-irq *agic* 1) (ash (gic-fiq *agic* 1) 1)))
-        (o (logior (if (logbitp 2 (dev-reg *adsp-scu* #x208)) (dev-reg *adsp-scu* #x20C) 0)
-                   (ash (if (logbitp 2 (dev-reg *adsp-scu* #x608)) (dev-reg *adsp-scu* #x60C) 0) 1)
-                   (ash (if (logbitp 2 (dev-reg *adsp-scu* #x628)) (dev-reg *adsp-scu* #x62C) 0) 2))))
+        (o (adsp-timer-lines)))
     (unless (= i *adsp-in*)
       (gic-ppi *adsp-gic* 0 31 (logand i 1))
       (gic-ppi *adsp-gic* 0 28 (ash i -1))
@@ -441,6 +477,10 @@
 (defun adsp-quiet-p ()
   "1 when ADSP-STEP is a proven no-op until *SOC-HALT-GEN* changes (CAR write or reset)"
   (if (and (= *adsp-quiet-valid* 1) (= *adsp-quiet-gen* *soc-halt-gen*)) 1 0))
+
+(defun adsp-live-p ()
+  "1 while the ADSP runs, a step of it in each step of the machine"
+  (if (and (= *adsp-run* 1) (= *adsp-stop* 0)) 1 0))
 
 (defun adsp-step ()
   "one step of the ADSP when it runs; its reset followed"
@@ -465,6 +505,7 @@
         (adsp-ptmr-tick)
         (ape-adsp-wfi (arm-halted c))
         (unless (= (arm-exc c) 0)
+          (setq *adsp-look-broken* 1)
           (let ((e (arm-exc c)) (pc (arm-pc c)))
             (when (< *adsp-said* 64)
               (setq *adsp-said* (+ *adsp-said* 1))
@@ -478,6 +519,220 @@
     (if (or (= *adsp-run* 0) (/= *adsp-stop* 0))
         (setq *adsp-quiet-valid* 1 *adsp-quiet-gen* *soc-halt-gen*)
         (setq *adsp-quiet-valid* 0)))
+  nil)
+
+;;; ---- waiting (core/waitturn.lisp's proof, a step at a time) --------------------------------------------
+
+;; Audio's firmware mostly waits: it halts (WFI), or goes round a loop that asks nothing. Unlike the BPMP's waits
+;; (BPMP-WAIT-TURN) the main cores work meanwhile, a step of theirs for each of its, so the proof is made while the ADSP
+;; steps beside them, and holds while nothing of theirs reaches it. The proof is a turn of at most +ADSP-WAIT-MOST+
+;; steps in which
+;;   - each instruction only computes in the registers compared (DEFINE-WAIT-INSNS), in the same mode: none is an
+;;     interrupt's entry (one that is masked may be up);
+;;   - each read (the instructions, the MMU's and the SMMU's tables too) is of DRAM, its page marked (SOC-WATCH); a
+;;     device's ends the look, and so does a store;
+;;   - the registers come back to what they were at its begin.
+;; Its next turns are the same until a marked page is stored to (*SOC-WATCH-GEN*), a device's register is written or a
+;; device may write memory (*SOC-TOUCH-GEN*), the AGIC's outputs change, or a timer of its own fires, which is counted
+;; ahead (ADSP-TIMERS-LEFT). The registers of each step of the turn are kept, so the wait may end in any step of it.
+;; A halted ADSP waits with a turn of one step that reads nothing.
+;; A machine that never calls ADSP-STEP-LOOKING steps as ever: the reference of the tests.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun arm-wait-expanded (isa form)
+    "FORM with ISA.A32's own macros, FEATURE-CASE, INSN-PC, MODEL-VALUE and MODEL-HAS expanded for ISA,
+     keeping BRANCH-TO (core/waitturn.lisp)"
+    (let ((*isa-context* isa) (pkg (find-package :isa.a32)))
+      (labels ((walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote) (cdr (last x))) x)
+                       ((member (car x) '(let let*))
+                        (list* (car x)
+                               (mapcar (lambda (b) (if (consp b) (list (first b) (walk (second b))) b))
+                                       (second x))
+                               (mapcar #'walk (cddr x))))
+                       ((or (member (car x) '(feature-case insn-pc model-value model-has))
+                            (and (symbolp (car x)) (eq (symbol-package (car x)) pkg)
+                                 (not (eq (car x) 'branch-to)) (macro-function (car x))))
+                        (walk (macroexpand-1 x)))
+                       (t (mapcar #'walk x)))))
+        (walk form))))
+  (defun adsp-a32-expanded (form) (arm-wait-expanded 'isa.a32::a32 form))
+  (defun adsp-t32-expanded (form) (arm-wait-expanded 'isa.a32::t32 form))
+  (defun adsp-t16-expanded (form) (arm-wait-expanded 'isa.a32::t16 form)))
+
+;; ARM-EXCEPTION-RETURN stands in every instruction that writes a register given by its number: one that takes it
+;; changes the mode, which ADSP-STEP-LOOKING sees
+(define-wait-insns adsp-a32-waits-p isa.a32::a32 :files (gpr cpsr)
+  :decode isa.a32::a32-word-decode :expand adsp-a32-expanded :calls (isa.a32::arm-exception-return))
+(define-wait-insns adsp-t32-waits-p isa.a32::t32 :files (gpr cpsr)
+  :decode isa.a32::t32-decode :expand adsp-t32-expanded :calls (isa.a32::arm-exception-return))
+(define-wait-insns adsp-t16-waits-p isa.a32::t16 :files (gpr cpsr)
+  :decode isa.a32::t16-decode :expand adsp-t16-expanded :calls (isa.a32::arm-exception-return))
+
+(defconstant +adsp-wait-most+ 16)
+(defconstant +adsp-wait-row+ 18)          ; R0-R14, the pc, the next pc, CPSR
+(declaim (type (simple-array (unsigned-byte 32) (288)) *adsp-wait-rows*)
+         (type u32 *adsp-wait-n* *adsp-wait-at*)
+         (type u64 *adsp-wait-watch* *adsp-wait-touch* *adsp-waited*))
+(defparameter *adsp-wait-rows* (make-array 288 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *adsp-wait-n* 0)            ; the steps kept; proven: the turn's
+(defparameter *adsp-wait-at* 0)           ; proven: the step of the turn that comes next
+(defparameter *adsp-wait-watch* 0)        ; *SOC-WATCH-GEN* and *SOC-TOUCH-GEN* as the look began
+(defparameter *adsp-wait-touch* 0)
+(defparameter *adsp-waited* 0)            ; the steps counted and not run
+(define-run-variables *adsp-look* *adsp-look-broken* *adsp-look-insn* *adsp-wait-rows* *adsp-wait-n* *adsp-wait-at*
+  *adsp-wait-watch* *adsp-wait-touch* *adsp-waited*)
+
+(defun adsp-wait-keep (k)
+  "the registers as they are, in row K"
+  (declare (type u32 k))
+  (let ((c *adsp*) (b (* k +adsp-wait-row+)))
+    (declare (type u32 b))
+    (dotimes (i 15) (setf (aref *adsp-wait-rows* (+ b i)) (aref (arm-r c) i)))
+    (setf (aref *adsp-wait-rows* (+ b 15)) (arm-pc c)
+          (aref *adsp-wait-rows* (+ b 16)) (arm-npc c)
+          (aref *adsp-wait-rows* (+ b 17)) (arm-cpsr c)))
+  nil)
+
+(defun adsp-wait-back-p ()
+  "are the registers those of row 0?"
+  (let ((c *adsp*))
+    (and (= (aref *adsp-wait-rows* 15) (arm-pc c))
+         (= (aref *adsp-wait-rows* 16) (arm-npc c))
+         (= (aref *adsp-wait-rows* 17) (arm-cpsr c))
+         (dotimes (i 15 t)
+           (unless (= (aref *adsp-wait-rows* i) (aref (arm-r c) i)) (return nil))))))
+
+(defun adsp-wait-drop ()
+  "forget any ADSP wait proof or in-progress look (e.g. before loading a save state)"
+  (setq *adsp-look* 0)
+  nil)
+
+(defun adsp-look-begin ()
+  "the next step is the first of a look"
+  (setq *adsp-look* 1 *adsp-look-broken* 0 *adsp-wait-n* 0 *adsp-wait-at* 0
+        *adsp-wait-watch* *soc-watch-gen* *adsp-wait-touch* *soc-touch-gen*)
+  nil)
+
+(defun adsp-step-looking ()
+  "ADSP-STEP, looked at: whether it is a step of a wait"
+  (let ((c *adsp*))
+    (when (= *adsp-look* 2) (adsp-look-begin))          ; a wait that something ended
+    (if (= *adsp-look* 0)
+        (progn
+          (adsp-step)
+          (when (or (/= (arm-halted c) 0) (= (logand *adsp-insns* 63) 0)) (adsp-look-begin)))
+        (let ((cpsr (arm-cpsr c)) (halted (arm-halted c)))
+          (declare (type u32 cpsr halted))
+          (adsp-wait-keep *adsp-wait-n*)
+          (setq *adsp-look-insn* #xFFFFFFFF)
+          (adsp-step)
+          (cond ((or (/= *adsp-look-broken* 0) (= *adsp-run* 0) (/= *adsp-stop* 0))
+                 (setq *adsp-look* 0))
+                ;; something else happened during the look: it begins again
+                ((or (/= *adsp-wait-watch* *soc-watch-gen*) (/= *adsp-wait-touch* *soc-touch-gen*)) (adsp-look-begin))
+                ((/= halted 0)
+                 (if (and (/= (arm-halted c) 0) (= *adsp-wait-n* 0))
+                     (setq *adsp-look* 2 *adsp-wait-n* 1)
+                     (setq *adsp-look* 0)))
+                ((or (/= (logand (logxor cpsr (arm-cpsr c)) 31) 0) (/= (arm-halted c) 0)
+                     (= *adsp-look-insn* #xFFFFFFFF)
+                     (= (if (logbitp 5 cpsr)
+                            (if (>= (ash *adsp-look-insn* -16) 1)
+                                (adsp-t32-waits-p *adsp-look-insn*)
+                                (adsp-t16-waits-p *adsp-look-insn*))
+                            (adsp-a32-waits-p *adsp-look-insn*))
+                        0))
+                 (setq *adsp-look* 0))
+                (t (setq *adsp-wait-n* (+ *adsp-wait-n* 1))
+                   (cond ((adsp-wait-back-p) (setq *adsp-look* 2))
+                         ((= *adsp-wait-n* +adsp-wait-most+) (setq *adsp-look* 0))))))))
+  nil)
+
+(defun adsp-down-left (base div)
+  "the steps before the one in which the down-counter at BASE (ADSP-DOWN-TICK) reaches its event"
+  (declare (type u32 base div))
+  (let* ((ctl (dev-reg *adsp-scu* (+ base 8))) (p (ldb (byte 8 8) ctl)))
+    (declare (type u32 ctl p))
+    (cond ((not (logbitp 0 ctl)) #xFFFFFFFF)
+          ((> div p) 0)
+          (t (- (* (+ (the u64 (dev-reg *adsp-scu* (+ base 4))) 1) (+ p 1)) 1 div)))))
+
+(defun adsp-global-left ()
+  "the steps before the one in which the global timer's comparator sets the event flag, or sets it anew"
+  (let* ((ctl (dev-reg *adsp-scu* #x208)) (p (ldb (byte 8 8) ctl))
+         (n (logior (the u64 (dev-reg *adsp-scu* #x200)) (ash (the u64 (dev-reg *adsp-scu* #x204)) 32)))
+         (at (logior (the u64 (dev-reg *adsp-scu* #x210)) (ash (the u64 (dev-reg *adsp-scu* #x214)) 32))))
+    (declare (type u32 ctl p) (type u64 n at))
+    (cond ((not (logbitp 0 ctl)) #xFFFFFFFF)
+          ((> *adsp-gtmr-div* p) 0)
+          ((not (logbitp 1 ctl)) #xFFFFFFFF)
+          ((< n at) (- (* (min (- at n) #xFFFFFFFF) (+ p 1)) 1 *adsp-gtmr-div*))
+          ;; past it: the flag that is set stays so, unless the comparator moves on
+          ((and (/= (dev-reg *adsp-scu* #x20C) 0) (not (logbitp 3 ctl))) #xFFFFFFFF)
+          (t (- p *adsp-gtmr-div*)))))
+
+(defun adsp-timers-left ()
+  "the steps of the ADSP before the one in which a timer of its own has its event"
+  (let ((a (adsp-down-left #x600 *adsp-ptmr-div*)) (b (adsp-down-left #x620 *adsp-wdog-div*)) (g (adsp-global-left)))
+    (declare (type u64 a b g))
+    (min a (min b g))))
+
+(defun adsp-down-count (base div n)
+  "N steps of the down-counter at BASE that has no event in them -> its new DIV"
+  (declare (type u32 base div n))
+  (let* ((ctl (dev-reg *adsp-scu* (+ base 8))) (p (+ (ldb (byte 8 8) ctl) 1)))
+    (declare (type u32 ctl p))
+    (when (logbitp 0 ctl)
+      (let ((all (+ div n)))
+        (declare (type u32 all))
+        (setf (dev-reg *adsp-scu* (+ base 4)) (- (dev-reg *adsp-scu* (+ base 4)) (floor all p)))
+        (setq div (mod all p))))
+    div))
+
+(defun adsp-timers-count (n)
+  "N times ADSP-PTMR-TICK, with no event in them (ADSP-TIMERS-LEFT)"
+  (declare (type u32 n))
+  (setq *adsp-ptmr-div* (adsp-down-count #x600 *adsp-ptmr-div* n)
+        *adsp-wdog-div* (adsp-down-count #x620 *adsp-wdog-div* n))
+  (let* ((ctl (dev-reg *adsp-scu* #x208)) (p (+ (ldb (byte 8 8) ctl) 1)))
+    (declare (type u32 ctl p))
+    (when (logbitp 0 ctl)
+      (let* ((all (+ *adsp-gtmr-div* n))
+             (v (wrap 64 (+ (logior (the u64 (dev-reg *adsp-scu* #x200)) (ash (the u64 (dev-reg *adsp-scu* #x204)) 32))
+                            (floor all p)))))
+        (declare (type u32 all) (type u64 v))
+        (setq *adsp-gtmr-div* (mod all p))
+        (setf (dev-reg *adsp-scu* #x200) (ldb (byte 32 0) v) (dev-reg *adsp-scu* #x204) (ldb (byte 32 32) v)))))
+  nil)
+
+(defun adsp-wait-left (most)
+  "the next steps of the ADSP, up to MOST, that are its proven wait's while nothing from outside reaches it (0: none)"
+  (declare (type u32 most))
+  (if (and (= *adsp-look* 2)
+           (= *adsp-wait-watch* *soc-watch-gen*) (= *adsp-wait-touch* *soc-touch-gen*)
+           (= (logior (gic-irq *agic* 1) (ash (gic-fiq *agic* 1) 1)) *adsp-in*)
+           (= (adsp-timer-lines) *adsp-out*))
+      (let ((left (adsp-timers-left)))
+        (declare (type u64 left))
+        (if (< left most) (wrap 32 left) most))
+      0))
+
+(defun adsp-wait-count (n)
+  "N steps of the ADSP's proven wait pass, N up to ADSP-WAIT-LEFT"
+  (declare (type u32 n))
+  (when (> n 0)
+    (let ((c *adsp*))
+      (setq *adsp-wait-at* (mod (+ *adsp-wait-at* n) *adsp-wait-n*)
+            *adsp-insns* (+ *adsp-insns* n)
+            *adsp-waited* (+ *adsp-waited* n))
+      (adsp-timers-count n)
+      (when (= (arm-halted c) 0)
+        (let ((b (* *adsp-wait-at* +adsp-wait-row+)))
+          (declare (type u32 b))
+          (dotimes (i 15) (setf (aref (arm-r c) i) (aref *adsp-wait-rows* (+ b i))))
+          (setf (arm-pc c) (aref *adsp-wait-rows* (+ b 15))
+                (arm-npc c) (aref *adsp-wait-rows* (+ b 16))
+                (arm-cpsr c) (aref *adsp-wait-rows* (+ b 17)))))))
   nil)
 
 (defun adsp-say-summary ()

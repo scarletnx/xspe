@@ -121,7 +121,8 @@
     (dotimes (n +ccplex-cores+)
       (let ((c (aref *ccplex* n)))
         (when (and (/= n *soc-cpu*) (= (a64-excl-on c) 1) (= (logand (a64-excl-addr c) #xFFFFFFFFFFC0) g))
-          (setf (a64-excl-on c) 0 (a64-event c) 1)
+          (a64-excl-clear c)
+          (setf (a64-event c) 1)
           (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))))))
   nil)
 
@@ -199,12 +200,45 @@
     (unless (= n *soc-cpu*) (a64-tlb-flush (aref *ccplex* n))))
   nil)
 
+(defun a64-bus-fetch-direct-p (pa-page ns)
+  "1 for plain wide-space IRAM or non-carveout DRAM pages (outside guest profiling)"
+  (declare (type u64 pa-page) (type u1 ns))
+  (soc-ram-fetch-direct-p pa-page ns))
+
+(defun a64-bus-data-direct-p (pa-page ns write-p)
+  "1 for plain wide-space IRAM or non-carveout DRAM pages (both RW on T210, outside guest profiling); a store to
+   a page with a mark (SOC-WATCH) goes through the bus, which drops what was kept"
+  (declare (type u64 pa-page) (type u1 ns write-p))
+  (if (and (= write-p 1) (= (soc-watched-p pa-page) 1)) 0 (soc-ram-fetch-direct-p pa-page ns)))
+
+(defun soc-watch-added ()
+  "a page got its mark: no core goes on storing to it without the bus"
+  (a64-data-write-flush-all))
+
+(defun ccplex-sync-excl-mask ()
+  "rebuild *A64-EXCL-MASK* from the four cores' A64-EXCL-ON flags (after reset or state load)"
+  (setq *a64-excl-mask* 0)
+  (dotimes (n +ccplex-cores+)
+    (let ((c (aref *ccplex* n)))
+      (when (= (a64-excl-on c) 1)
+        (a64-excl-set c))))
+  nil)
+
+(defun soc-ram-changed ()
+  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* on carveout, reset, or state change"
+  (a64-fetch-flush-all)
+  (a64-data-flush-all)
+  (ccplex-sync-excl-mask))
+
 ;;; ---- reset and the step ----------------------------------------------------------------------------
 
 (defun ccplex-reset ()
   "every core held, its GIC lines low"
   (setq *ccplex-on* 0 *ccplex-stopped* 0 *ccplex-cache-valid* 0
         *ccplex-core-valid* 0 *ccplex-core-raised* 0)
+  (a64-fetch-flush-all)
+  (a64-data-flush-all)
+  (setq *a64-excl-mask* 0)
   (dotimes (n +ccplex-cores+)
     (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0
           (aref *ccplex-timer-soc-gen* n) #xFFFFFFFFFFFFFFFF (aref *ccplex-timer-a64-gen* n) #xFFFFFFFFFFFFFFFF))
@@ -536,6 +570,19 @@
        (= (aref *ccplex-core-fiq* n) fiq)
        (= (aref *ccplex-core-event* n) (a64-event (aref *ccplex* n)))))
 
+(declaim (notinline ccplex-on-wait))
+(defun ccplex-on-wait (n c)
+  "core N (C) entered WFI or WFE: handle a pending warm reset request or sync with the flow controller"
+  (declare (type u32 n) (type a64 c))
+  (when (= (a64-warm-req c) 1)
+    (setf (a64-rvbar c) (soc-cpu-reset-vector))
+    (a64-warm-reset c)
+    (say 1 "nx ccplex: core " (udec n) " warm reset at "
+         (hex (a64-pc c) 10)))
+  (when (/= (a64-wait c) 0)
+    (flow-cpu-sync n 0 0 0 (a64-wait c)))
+  nil)
+
 (defun ccplex-insn (n irq fiq)
   "core N, which runs, steps with IRQ and FIQ on its inputs; what its new state asks for is done"
   (declare (type u32 n irq fiq))
@@ -552,14 +599,7 @@
           (ccplex-note-return n c))))
     (setq *soc-cpu* 0)
     (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))
-    (when (/= (a64-wait c) 0)
-      (when (= (a64-warm-req c) 1)
-        (setf (a64-rvbar c) (soc-cpu-reset-vector))
-        (a64-warm-reset c)
-        (say 1 "nx ccplex: core " (udec n) " warm reset at "
-             (hex (a64-pc c) 10)))
-      (when (/= (a64-wait c) 0)
-        (flow-cpu-sync n 0 0 0 (a64-wait c))))
+    (when (/= (a64-wait c) 0) (ccplex-on-wait n c))
     (unless (= (a64-exc c) 0) (ccplex-refused n)))
   nil)
 
@@ -732,6 +772,18 @@
       (ccplex-step)
       (setq ran (+ ran 1))
       (when (and (< ran most) (= *soc-halt-gen* hgen))
+        (setq ran (+ ran (ccplex-stretch (- most ran))))))
+    ran))
+
+(defun ccplex-run-to-touch (most)
+  "CCPLEX-RUN that ends also with the step in which *SOC-TOUCH-GEN* changes, which *SOC-HALT-GEN*'s change is too"
+  (declare (type u32 most))
+  (let ((touch *soc-touch-gen*) (ran 0))
+    (declare (type u64 touch) (type u32 ran))
+    (loop while (and (< ran most) (= *soc-touch-gen* touch)) do
+      (ccplex-step)
+      (setq ran (+ ran 1))
+      (when (and (< ran most) (= *soc-touch-gen* touch))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
 

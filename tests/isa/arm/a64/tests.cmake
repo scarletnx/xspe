@@ -154,6 +154,8 @@ endif()
 # the a57 model, the privileged Cortex-A57 (src/isa/arm/a64/README.md): the machine's inputs, WFI and
 # WFE, timers, the TLB, the refusals; a program from reset to EL0, evaluated and lowered to C
 xspe_eval_test(a64_a57 ${XSPE_CORE} ${XSPE_A64_A57} ${a64_t}/a57.lisp)
+xspe_eval_test(a64_a57_fetch ${XSPE_CORE} ${XSPE_A64_A57} ${a64_t}/a57_fetch.lisp)
+xspe_eval_test(a64_a57_data ${XSPE_CORE} ${XSPE_A64_A57} ${a64_t}/a57_data.lisp)
 xspe_eval_test(a64_a57prog ${XSPE_CORE} ${XSPE_A64_A57} ${a64_t}/a57prog.lisp ${a64_t}/run.lisp)
 xspe_lower_test(a57 ${XSPE_CORE} ${XSPE_A64_A57} ${a64_t}/a57prog.lisp)
 # the a57 model against qemu-system-aarch64 -M virt,secure=on,virtualization=on (qsys/qsys.cmake):

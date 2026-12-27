@@ -258,13 +258,13 @@
 (declaim (inline a64-virtual-pending a64-interrupt-pending))
 (defun a64-virtual-pending (cpu)
   (declare (type a64 cpu))
-  (if (and (< (a64-el cpu) 2) (= (a64-el2-enabled cpu) 1) (= (bit-at (aref (a64-sr cpu) +sr-hcr-el2+) 27) 0))
-      (let* ((h (aref (a64-sr cpu) +sr-hcr-el2+))
-             (f (logand (logior (bit-at h 6) (a64-vfiq cpu)) (bit-at h 3)))
-             (i (logand (logior (bit-at h 7) (a64-virq cpu)) (bit-at h 4)))
-             (s (logand (bit-at h 8) (bit-at h 5))))
-        (logior (ash s 2) (ash i 1) f))
-      0))
+  (let ((h (aref (a64-sr cpu) +sr-hcr-el2+)))
+    (if (and (/= (logand h #x38) 0) (< (a64-el cpu) 2) (= (a64-el2-enabled cpu) 1) (= (bit-at h 27) 0))
+        (let ((f (logand (logior (bit-at h 6) (a64-vfiq cpu)) (bit-at h 3)))
+              (i (logand (logior (bit-at h 7) (a64-virq cpu)) (bit-at h 4)))
+              (s (logand (bit-at h 8) (bit-at h 5))))
+          (logior (ash s 2) (ash i 1) f))
+        0)))
 
 (defun a64-interrupt-pending (cpu)
   "InterruptPending(): a physical or a virtual interrupt pending, masked or not -> 1 or 0"
@@ -309,9 +309,8 @@
         (a64-take cpu target vect +ec-serror+ 0 0 0 (a64-pc cpu))
         (a64-take cpu target vect #xFF 0 0 0 (a64-pc cpu)))))
 
-(defun a64-take-interrupt (cpu)
-  "TakePendingInterrupts: the first of vFIQ, vIRQ, vSError, FIQ, IRQ, SError pending and
-   unmasked, taken before the instruction at the pc -> 1; else 0"
+(declaim (notinline a64-take-interrupt-slow))
+(defun a64-take-interrupt-slow (cpu)
   (declare (type a64 cpu))
   (let* ((vp (a64-virtual-pending cpu))
          (v (if (/= vp 0)
@@ -330,6 +329,16 @@
                    ((/= (logand p 1) 0) (a64-take-physical cpu #x100 2 3) 1)
                    ((/= (logand p 2) 0) (a64-take-physical cpu #x80 1 4) 1)
                    (t (a64-take-physical cpu #x180 3 5) 1)))))))
+
+(declaim (inline a64-take-interrupt))
+(defun a64-take-interrupt (cpu)
+  "TakePendingInterrupts: the first of vFIQ, vIRQ, vSError, FIQ, IRQ, SError pending and
+   unmasked, taken before the instruction at the pc -> 1; else 0"
+  (declare (type a64 cpu))
+  (if (and (= (logior (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0)
+           (= (logand (aref (a64-sr cpu) +sr-hcr-el2+) #x38) 0))
+      0
+      (a64-take-interrupt-slow cpu)))
 
 ;;; ---- exception return ------------------------------------------------------------------
 
@@ -376,7 +385,8 @@
               ;; IL set, D A I F, SS restored; EL and SP kept
               (a64-set-pstate cpu (logior (logand (a64-pstate cpu) #xD) (logand spsr #x2003C0) #x100000))
               (a64-set-pstate cpu (logand spsr #x3003CD)))
-          (setf (a64-excl-on cpu) 0 (a64-event cpu) 1)
+          (a64-excl-clear cpu)
+          (setf (a64-event cpu) 1)
           (a64-branch-addr cpu elr (a64-el cpu))))))
 
 ;;; ---- WFI, WFE, SEV ---------------------------------------------------------------------
@@ -452,8 +462,9 @@
     (setf (aref (a64-sr cpu) +sr-vmpidr-el2+) (a64-mpidr cpu))
     (setf (a64-pstate cpu) #x3CD (a64-nzcv cpu) 0)
     (setf (a64-pc cpu) (a64-rvbar cpu) (a64-npc cpu) (a64-rvbar cpu))
-    (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-excl-on cpu) 0 (a64-unpriv cpu) 0
+    (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-unpriv cpu) 0
           (a64-warm-req cpu) 0 (a64-refused cpu) 0 (a64-claim cpu) 0 (a64-pmcnten cpu) 0 (a64-pmovs cpu) 0 (a64-pmint cpu) 0)
+    (a64-excl-clear cpu)
     (a64-tlb-flush cpu)
     (a64-timer-changed)
     nil))

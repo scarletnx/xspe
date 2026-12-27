@@ -48,6 +48,7 @@
 
 (defun soc-state-resume ()
   "the user's keys back where a save or a load left them out"
+  (soc-ram-changed)
   (when (/= *soc-user-out* 0)
     (dotimes (k 3)
       (when (/= (logand *soc-user-out* (ash 1 k)) 0)
@@ -73,6 +74,8 @@
 (defun soc-state-forget ()
   "a state is about to be loaded, over a run that has booted: its own fuses are kept"
   (soc-state-resume)
+  (soc-ram-changed)
+  (soc-watch-drop)
   (blk-state-forget)
   (soc-user-keep)
   nil)

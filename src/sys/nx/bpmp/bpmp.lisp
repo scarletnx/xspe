@@ -267,25 +267,8 @@
 ;;; ---- waiting loops (core/waitturn.lisp): one turn run and proved, the others counted ---------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun bpmp-arm-expanded (isa form)
-    "FORM with ISA.A32's own macros, FEATURE-CASE, INSN-PC, MODEL-VALUE and MODEL-HAS expanded for ISA,
-     keeping BRANCH-TO (core/waitturn.lisp)"
-    (let ((*isa-context* isa) (pkg (find-package :isa.a32)))
-      (labels ((walk (x)
-                 (cond ((or (atom x) (eq (car x) 'quote) (cdr (last x))) x)
-                       ((member (car x) '(let let*))
-                        (list* (car x)
-                               (mapcar (lambda (b) (if (consp b) (list (first b) (walk (second b))) b))
-                                       (second x))
-                               (mapcar #'walk (cddr x))))
-                       ((or (member (car x) '(feature-case insn-pc model-value model-has))
-                            (and (symbolp (car x)) (eq (symbol-package (car x)) pkg)
-                                 (not (eq (car x) 'branch-to)) (macro-function (car x))))
-                        (walk (macroexpand-1 x)))
-                       (t (mapcar #'walk x)))))
-        (walk form))))
-  (defun bpmp-a32-expanded (form) (bpmp-arm-expanded 'isa.a32::a32-arm7tdmi form))
-  (defun bpmp-t16-expanded (form) (bpmp-arm-expanded 'isa.a32::t16-arm7tdmi form)))
+  (defun bpmp-a32-expanded (form) (arm-wait-expanded 'isa.a32::a32-arm7tdmi form))
+  (defun bpmp-t16-expanded (form) (arm-wait-expanded 'isa.a32::t16-arm7tdmi form)))
 
 ;; ARM-EXCEPTION-RETURN appears in DP-WRITE for Rd=15 with S=1; BPMP-WAIT-INSN-OK-P rejects Rd=15 S=1
 ;; statically in A32 and BPMP-WAIT-STEP breaks on any CPSR.M change, so mode banks/SPSR never move.
@@ -385,22 +368,61 @@
   :quiet-others (if (and (= (bpmp-ccplex-all-quiet-p) 1) (= (adsp-quiet-p) 1)) 1 0)
   :pc-bits 32)
 
+(defun bpmp-run-beside (most)
+  "the main cores and an ADSP that works, step by step, up to MOST steps, to a change of *SOC-HALT-GEN* or until the
+   ADSP is seen to wait (ADSP-STEP-LOOKING) -> the steps done"
+  (declare (type u32 most))
+  (let ((hgen *soc-halt-gen*) (ran 0))
+    (declare (type u64 hgen) (type u32 ran))
+    (loop
+      (ccplex-step)
+      (adsp-step-looking)
+      (setq ran (+ ran 1))
+      (when (or (>= ran most) (/= *soc-halt-gen* hgen) (= *adsp-look* 2)) (return)))
+    ran))
+
+(defun bpmp-count-steps (n limit)
+  "N steps passed, at most to the microsecond's end; a restart that one of them asked for is made first, and they are 1"
+  (declare (type u32 n) (type u64 limit))
+  (when (/= *soc-pmc-reset-req* 0)
+    (bpmp-say-reset)
+    (soc-pmc-reboot)
+    (nx-cpu-direct-reset)
+    (setq n 1))
+  (setq *bpmp-insns* (+ *bpmp-insns* n)
+        *bpmp-tick* (+ *bpmp-tick* n))
+  (when (>= *bpmp-tick* +insns-per-us+)
+    (setq *bpmp-tick* 0)
+    (soc-advance 1))
+  (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1))
+  nil)
+
 (defun bpmp-run-halted (limit)
-  "fast path while BPMP is FLOW-halted with no pending COP IRQ/FIQ, no pending exception/reset, and quiet ADSP:
+  "fast path while BPMP is FLOW-halted with no pending COP IRQ/FIQ, no pending exception/reset. An ADSP that runs
+   (ADSP-LIVE-P) steps beside the main cores (BPMP-RUN-BESIDE) until it waits; then its steps are counted, up to a
+   timer of its own, and it takes the step in which something reached it. Else, and with a quiet ADSP:
    - all four CCPLEX cores off and synced: jump straight to the next SoC event, frame or limit;
    - all four CCPLEX cores quiet (WFI/WFE/off): prove one step quiet and skip the rest of the microsecond;
    - CCPLEX active: CCPLEX-RUN up to the microsecond boundary, leaving on *SOC-HALT-GEN*."
   (declare (type u64 limit))
   (let ((c *bpmp*)
+        (live (if (= (adsp-quiet-p) 1) 0 1))
         (rem (- +insns-per-us+ *bpmp-tick*)))
-    (declare (type u32 rem))
+    (declare (type u32 live rem))
     (setf (arm-irq-line c) 0 (arm-fiq-line c) 0)
     (when (/= limit 0)
       (let ((left (- limit *bpmp-insns*)))
         (declare (type u64 left))
         (when (< left rem) (setq rem (wrap 32 left)))))
+    (when (= live 1)
+      (let ((left (adsp-wait-left rem)))
+        (declare (type u32 left))
+        (when (= left 0)
+          (bpmp-count-steps (bpmp-run-beside rem) limit)
+          (return-from bpmp-run-halted nil))
+        (setq rem left)))
     ;; Case 1: all four CCPLEX cores off and synced -> skip whole microseconds up to next SoC event, or finish tick
-    (when (and (= *bpmp-off-valid* 1) (= *bpmp-off-gen* *soc-halt-gen*) (= (bpmp-ccplex-off-p) 1))
+    (when (and (= live 0) (= *bpmp-off-valid* 1) (= *bpmp-off-gen* *soc-halt-gen*) (= (bpmp-ccplex-off-p) 1))
       (when (= *bpmp-tick* 0)
         (let ((max-us (- *bpmp-next-frame* *soc-us*)))
           (declare (type u64 max-us))
@@ -453,6 +475,7 @@
               (unless (= (aref *ccplex-insns* 1) i1) (setf (aref *ccplex-insns* 1) (+ (aref *ccplex-insns* 1) skip)))
               (unless (= (aref *ccplex-insns* 2) i2) (setf (aref *ccplex-insns* 2) (+ (aref *ccplex-insns* 2) skip)))
               (unless (= (aref *ccplex-insns* 3) i3) (setf (aref *ccplex-insns* 3) (+ (aref *ccplex-insns* 3) skip)))
+              (when (= live 1) (adsp-wait-count rem))
               (setq *bpmp-insns* (+ *bpmp-insns* rem)
                     *bpmp-tick* (+ *bpmp-tick* rem))
               (when (>= *bpmp-tick* +insns-per-us+)
@@ -461,8 +484,9 @@
               (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1))
               (return-from bpmp-run-halted nil))
             (progn
+              (when (= live 1) (adsp-step-looking))
               (unless (= *soc-halt-gen* hgen)
-                (adsp-step)
+                (when (= live 0) (adsp-step))
                 (when (/= *soc-pmc-reset-req* 0)
                   (bpmp-say-reset)
                   (soc-pmc-reboot)
@@ -474,6 +498,15 @@
                 (soc-advance 1))
               (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1))
               (return-from bpmp-run-halted nil)))))
+    ;; the same with a waiting ADSP: its steps but the last are its wait's, and the last too when nothing changed
+    (when (= live 1)
+      (let ((touch *soc-touch-gen*) (ran (ccplex-run-to-touch rem)))
+        (declare (type u64 touch) (type u32 ran))
+        (if (= *soc-touch-gen* touch)
+            (adsp-wait-count ran)
+            (progn (adsp-wait-count (- ran 1)) (adsp-step-looking)))
+        (bpmp-count-steps ran limit))
+      (return-from bpmp-run-halted nil))
     ;; Case 3: CCPLEX active -> its steps alone for up to REM ticks, ended by any *SOC-HALT-GEN* change
     (let ((hgen *soc-halt-gen*)
           (ran (ccplex-run rem)))
@@ -585,7 +618,7 @@
               (= (lic-cop-fiq-pending-p) 0)
               (= (arm-exc c) 0)
               (= *soc-pmc-reset-req* 0)
-              (= (adsp-quiet-p) 1)
+              (or (= (adsp-quiet-p) 1) (= (adsp-live-p) 1))
               (< *bpmp-tick* +insns-per-us+)
               (or (= limit 0) (< *bpmp-insns* limit)))
          (if-guest-profile

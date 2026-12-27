@@ -240,6 +240,25 @@
                          +tmc-fault+))))
                 (t (+ (tmc-entry-base pde) (ldb (byte 22 0) va))))))))
 
+(defun tmc-entry-address (m client va level)
+  "the physical address of the entry that TMC-TRANSLATE-CHECKED reads for VA at LEVEL (1 the directory's, 2 the
+   table's), 0 where it reads none: whose store changes the translation"
+  (declare (type tegra-mc m) (type u32 client level) (type u64 va))
+  (let ((reg (dev-reg m client)))
+    (if (or (not (logbitp 0 (dev-reg m #x10))) (= client #xAA8) (and (not (logbitp 31 reg)) (/= client #xAAC)))
+        0
+        (let ((ptb (aref (tmc-ptb m) (ldb (byte 7 (* 8 (ldb (byte 2 32) va))) reg))))
+          (if (not (tmc-entry-valid ptb))
+              0
+              (let ((e1 (+ (tmc-entry-base ptb) (* 4 (ldb (byte 10 22) va)))))
+                (declare (type u64 e1))
+                (if (= level 1)
+                    e1
+                    (let ((pde (dev-dma-read32 e1)))
+                      (if (and (tmc-entry-valid pde) (logbitp 28 pde))
+                          (+ (tmc-entry-base pde) (* 4 (ldb (byte 10 12) va)))
+                          0)))))))))
+
 (defun tmc-translate (m client va)
   "the physical address of client CLIENT's (its ASID register's offset) device address VA; VA itself when the
    SMMU is off or does not translate the client; on a fault (said once) VA"

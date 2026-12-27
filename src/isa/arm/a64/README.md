@@ -174,6 +174,8 @@ steps them in turn and sets their inputs:
 | `a64-counter` | notinline: the system counter (CNTPCT_EL0), the machine's (Horizon's kernel: the virtual clock's) |
 | `a64-timer-lines` | the timers' outputs: bit 0 CNTPS (PPI 29), 1 CNTP (30), 2 CNTV (27), 3 CNTHP (26) |
 | `a64-bus-read8`..`64` (pa ns), `a64-bus-write8`..`64` (pa ns v) | notinline: every physical access, fetches and table walks too, with its NS attribute (0 Secure) |
+| `a64-bus-fetch-direct-p` (pa-page ns) | notinline: 1 for a page whose instruction words may be read from wide memory without the bus (0 by default). A core keeps the answer with its last page's translation: `a64-fetch-flush-all` when what it rests on changes |
+| `a64-bus-data-direct-p` (pa-page ns write-p) | notinline: the same for data, aligned accesses of 1 to 8 bytes (0 by default), kept until `a64-data-flush-all`. While another core holds an exclusive monitor (`*a64-excl-mask*`) a store takes the bus, so a machine that sets or clears a core's monitor uses `a64-excl-set` and `a64-excl-clear` |
 | `a64-excl-global` (cpu pa ns size store) | notinline: the global exclusive monitor; 1 (pass) by default |
 | `a64-exc`, `a64-refused` | after a step: 0, or `+exc-refused+` and what was refused |
 

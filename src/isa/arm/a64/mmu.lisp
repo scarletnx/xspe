@@ -158,10 +158,79 @@
 (defconstant +fsc-perm+ #x0C)
 (defconstant +fsc-align+ #x21)
 
+;; Per-core L0 fetch and data page caches (excluded from save states via define-run-variables).
+;; Indexed by a 4-bit hash of MPIDR_EL1 (Aff0 ^ Aff1): two CPU objects with the same MPIDR in one
+;; program share a slot, so a multi-core machine must give each core a distinct MPIDR.
+;; Fetch cache: 1 page per core. Data caches: 64 direct-mapped 4 KiB pages per core, separate tags
+;; for reads and writes (matching the 64-entry TLB; measured over 200 Switch LLE frames: 1/4/16/32/64
+;; slots give 57.5/76.1/88.9/92.3/94.8% read hits and 86.9/92.9/96.3/97.2/97.4% write hits).
+;; Only non-faulting Normal-memory MMU-on stage-1 translations are cached; Device pages are never cached.
+(defconstant +a64-core-slots+ 16)
+(defconstant +a64-data-slots+ 64)
+(defconstant +a64-data-total+ 1024) ; 16 cores * 64 slots
+(declaim (type (simple-array (unsigned-byte 64) (16)) *a64-fetch-tag* *a64-fetch-pa*)
+         (type (simple-array (unsigned-byte 64) (1024)) *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa*)
+         (type u32 *a64-excl-mask*))
+(defparameter *a64-fetch-tag* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-fetch-pa* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-dr-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-dr-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-dw-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-dw-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+;; Bitmask of core slots (0..15) that currently have an armed local exclusive monitor (a64-excl-on = 1).
+;; Allows A64-WRITE's direct RAM fast path to skip bus snooping when no other core holds a monitor.
+(defparameter *a64-excl-mask* 0)
+(define-run-variables *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa* *a64-excl-mask*)
+
+(declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
+(defun a64-core-slot (cpu)
+  (declare (type a64 cpu))
+  (let ((m (a64-mpidr cpu)))
+    (declare (type u64 m))
+    (logand (logxor m (ash m -8)) 15)))
+
+(defun a64-excl-set (cpu)
+  "arm CPU's local exclusive monitor and record its core slot in *A64-EXCL-MASK*"
+  (declare (type a64 cpu))
+  (setf (a64-excl-on cpu) 1)
+  (setq *a64-excl-mask* (logior *a64-excl-mask* (ash 1 (a64-core-slot cpu))))
+  nil)
+
+(defun a64-excl-clear (cpu)
+  "clear CPU's local exclusive monitor and its bit in *A64-EXCL-MASK*"
+  (declare (type a64 cpu))
+  (setf (a64-excl-on cpu) 0)
+  (setq *a64-excl-mask* (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 (a64-core-slot cpu))))))
+  nil)
+
+(defun a64-fetch-flush-all ()
+  "invalidate every core's L0 instruction fetch page cache"
+  (dotimes (i +a64-core-slots+) (setf (aref *a64-fetch-tag* i) 0))
+  nil)
+
+(defun a64-data-flush-all ()
+  "invalidate every core's L0 data read and write page caches"
+  (dotimes (i +a64-data-total+)
+    (setf (aref *a64-dr-tag* i) 0
+          (aref *a64-dw-tag* i) 0))
+  nil)
+
+(defun a64-data-write-flush-all ()
+  "invalidate every core's L0 data write page cache"
+  (dotimes (i +a64-data-total+) (setf (aref *a64-dw-tag* i) 0))
+  nil)
+
 (defun a64-tlb-flush (cpu)
   "the TLB empty (every TLBI; a write of the translation's registers)"
   (declare (type a64 cpu))
-  (dotimes (i 64) (setf (aref (a64-tlb-va cpu) i) 0))
+  (let* ((slot (a64-core-slot cpu))
+         (base (ash slot 6)))
+    (declare (type u32 slot base))
+    (setf (aref *a64-fetch-tag* slot) 0)
+    (dotimes (i 64)
+      (setf (aref (a64-tlb-va cpu) i) 0
+            (aref *a64-dr-tag* (+ base i)) 0
+            (aref *a64-dw-tag* (+ base i)) 0)))
   nil)
 
 (declaim (notinline a64-tlb-flush-others))
@@ -358,36 +427,90 @@
 (defmacro strict-align ()
   `(bit-at (let ((el (a64-el cpu))) (if (< el 2) (sreg sctlr-el1) (if (= el 2) (sreg sctlr-el2) (sreg sctlr-el3)))) 1))
 
+(declaim (notinline a64-read-miss a64-read-unaligned a64-write-miss a64-write-slow))
+
+(defun a64-read-unaligned (cpu va bytes)
+  "slow path of A64-READ for unaligned accesses (strict alignment fault or byte-by-byte)"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes))
+  (block rd
+    (if (= (strict-align) 1)
+        (progn (a64-abort cpu va +fsc-align+ 0) 0)
+        (let ((v 0))
+          (declare (type (unsigned-byte 64) v))
+          (dotimes (i bytes)
+            (let* ((a (wrap 64 (+ va i))) (p (a64-translate cpu a +acc-unaligned+ (acc-el))))
+              (when (/= (logand p +xl-fault+) 0)
+                (a64-abort cpu a (logand p 63) 0)
+                (return-from rd 0))
+              (setq v (logior v (ash (a64-bus-read8 (logand p #xFFFFFFFFFFFF) (bit-at p 48)) (* 8 i))))))
+          v))))
+
+(defun a64-read-miss (cpu va bytes idx key)
+  "slow path of aligned A64-READ on L0 data read page cache miss"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va key) (type (unsigned-byte 8) bytes) (type u32 idx))
+  (let* ((el (acc-el))
+         (p (a64-translate cpu va 0 el)))
+    (if (/= (logand p +xl-fault+) 0)
+        (progn (a64-abort cpu va (logand p 63) 0) 0)
+        (let* ((pa (logand p #xFFFFFFFFFFFF))
+               (ns (bit-at p 48))
+               (dev (bit-at p 49))
+               (r (if (< el 2) 1 el))
+               (sctlr (regime-sctlr r))
+               (mmu-on (and (/= (logand sctlr 1) 0)
+                            (not (and (= r 1) (= (a64-el2-enabled cpu) 1)
+                                      (= (bit-at (sreg hcr-el2) 27) 1))))))
+          (if (and mmu-on (= dev 0))
+              (let* ((pa-page (logand pa #xFFFFFFFFF000))
+                     (direct (a64-bus-data-direct-p pa-page ns 0)))
+                (setf (aref *a64-dr-tag* idx) key
+                      (aref *a64-dr-pa* idx) (logior pa-page (ash ns 48) (ash direct 49)))
+                (if (/= direct 0)
+                    (case bytes
+                      (1 (wmem-read 8 pa :le))
+                      (2 (wmem-read 16 pa :le))
+                      (4 (wmem-read 32 pa :le))
+                      (t (wmem-read 64 pa :le)))
+                    (case bytes
+                      (1 (a64-bus-read8 pa ns))
+                      (2 (a64-bus-read16 pa ns))
+                      (4 (a64-bus-read32 pa ns))
+                      (t (a64-bus-read64 pa ns)))))
+              (case bytes
+                (1 (a64-bus-read8 pa ns))
+                (2 (a64-bus-read16 pa ns))
+                (4 (a64-bus-read32 pa ns))
+                (t (a64-bus-read64 pa ns))))))))
+
 (defun a64-read (cpu va bytes)
   "a data read of BYTES (1, 2, 4, 8) at VA, translated -> the value; on a fault the abort is
    pending (A64-EXC) and the value 0"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes))
-  (block rd
-    (if (= (logand va (- bytes 1)) 0)
-        (let ((p (a64-translate cpu va 0 (acc-el))))
-          (if (/= (logand p +xl-fault+) 0)
-              (progn (a64-abort cpu va (logand p 63) 0) 0)
-              (let ((pa (logand p #xFFFFFFFFFFFF)) (ns (bit-at p 48)))
-                (case bytes
-                  (1 (a64-bus-read8 pa ns))
-                  (2 (a64-bus-read16 pa ns))
-                  (4 (a64-bus-read32 pa ns))
-                  (t (a64-bus-read64 pa ns))))))
-        (if (= (strict-align) 1)
-            (progn (a64-abort cpu va +fsc-align+ 0) 0)
-            (let ((v 0))
-              (declare (type (unsigned-byte 64) v))
-              (dotimes (i bytes)
-                (let* ((a (wrap 64 (+ va i))) (p (a64-translate cpu a +acc-unaligned+ (acc-el))))
-                  (when (/= (logand p +xl-fault+) 0)
-                    (a64-abort cpu a (logand p 63) 0)
-                    (return-from rd 0))
-                  (setq v (logior v (ash (a64-bus-read8 (logand p #xFFFFFFFFFFFF) (bit-at p 48)) (* 8 i))))))
-              v)))))
+  (if (= (logand va (- bytes 1)) 0)
+      (let* ((idx (logior (ash (a64-core-slot cpu) 6) (logand (ash va -12) 63)))
+             (key (logior (logand va #xFFFFFFFFFFFFF000) (ash (acc-el) 2) 1)))
+        (declare (type u32 idx) (type u64 key))
+        (if (= (aref *a64-dr-tag* idx) key)
+            (let* ((e (aref *a64-dr-pa* idx))
+                   (pa (logior (logand e #xFFFFFFFFF000) (logand va #xFFF))))
+              (declare (type u64 e pa))
+              (if (/= (bit-at e 49) 0)
+                  (case bytes
+                    (1 (wmem-read 8 pa :le))
+                    (2 (wmem-read 16 pa :le))
+                    (4 (wmem-read 32 pa :le))
+                    (t (wmem-read 64 pa :le)))
+                  (let ((ns (bit-at e 48)))
+                    (case bytes
+                      (1 (a64-bus-read8 pa ns))
+                      (2 (a64-bus-read16 pa ns))
+                      (4 (a64-bus-read32 pa ns))
+                      (t (a64-bus-read64 pa ns))))))
+            (a64-read-miss cpu va bytes idx key)))
+      (a64-read-unaligned cpu va bytes)))
 
-(defun a64-write (cpu va bytes v)
-  "a data write of the BYTES (1, 2, 4, 8) low bytes of V at VA, translated; on a fault the
-   abort is pending (A64-EXC) and nothing more written"
+(defun a64-write-slow (cpu va bytes v)
+  "slow path of A64-WRITE for unaligned accesses or active watchpoints"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes) (type (unsigned-byte 64) v))
   (block wr
     (if (= (logand va (- bytes 1)) 0)
@@ -412,6 +535,76 @@
                 (a64-bus-write8 (logand p #xFFFFFFFFFFFF) (bit-at p 48) (wrap 8 (ash v (- (* 8 i))))))))))
   nil)
 
+(defun a64-write-miss (cpu va bytes v core idx key)
+  "slow path of aligned unwatched A64-WRITE on L0 data write page cache miss"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va v key) (type (unsigned-byte 8) bytes) (type u32 core idx))
+  (let* ((el (acc-el))
+         (p (a64-translate cpu va +acc-write+ el)))
+    (if (/= (logand p +xl-fault+) 0)
+        (a64-abort cpu va (logand p 63) +acc-write+)
+        (let* ((pa (logand p #xFFFFFFFFFFFF))
+               (ns (bit-at p 48))
+               (dev (bit-at p 49))
+               (r (if (< el 2) 1 el))
+               (sctlr (regime-sctlr r))
+               (mmu-on (and (/= (logand sctlr 1) 0)
+                            (not (and (= r 1) (= (a64-el2-enabled cpu) 1)
+                                      (= (bit-at (sreg hcr-el2) 27) 1))))))
+          (if (and mmu-on (= dev 0))
+              (let* ((pa-page (logand pa #xFFFFFFFFF000))
+                     (direct (a64-bus-data-direct-p pa-page ns 1)))
+                (setf (aref *a64-dw-tag* idx) key
+                      (aref *a64-dw-pa* idx) (logior pa-page (ash ns 48) (ash direct 49)))
+                (if (and (/= direct 0)
+                         (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 core)))) 0))
+                    (case bytes
+                      (1 (wmem-write 8 pa (wrap 8 v) :le))
+                      (2 (wmem-write 16 pa (wrap 16 v) :le))
+                      (4 (wmem-write 32 pa (wrap 32 v) :le))
+                      (t (wmem-write 64 pa v :le)))
+                    (case bytes
+                      (1 (a64-bus-write8 pa ns (wrap 8 v)))
+                      (2 (a64-bus-write16 pa ns (wrap 16 v)))
+                      (4 (a64-bus-write32 pa ns (wrap 32 v)))
+                      (t (a64-bus-write64 pa ns v)))))
+              (case bytes
+                (1 (a64-bus-write8 pa ns (wrap 8 v)))
+                (2 (a64-bus-write16 pa ns (wrap 16 v)))
+                (4 (a64-bus-write32 pa ns (wrap 32 v)))
+                (t (a64-bus-write64 pa ns v)))))))
+  nil)
+
+(defun a64-write (cpu va bytes v)
+  "a data write of the BYTES (1, 2, 4, 8) low bytes of V at VA, translated; on a fault the
+   abort is pending (A64-EXC) and nothing more written"
+  (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes) (type (unsigned-byte 64) v))
+  (if (and (= (logand va (- bytes 1)) 0)
+           (= (logior *a64-watch-va* *a64-watch-pa*) 0))
+      (let* ((core (a64-core-slot cpu))
+             (idx (logior (ash core 6) (logand (ash va -12) 63)))
+             (key (logior (logand va #xFFFFFFFFFFFFF000) (ash (acc-el) 2) 1)))
+        (declare (type u32 core idx) (type u64 key))
+        (if (= (aref *a64-dw-tag* idx) key)
+            (let* ((e (aref *a64-dw-pa* idx))
+                   (pa (logior (logand e #xFFFFFFFFF000) (logand va #xFFF))))
+              (declare (type u64 e pa))
+              (if (and (/= (bit-at e 49) 0)
+                       (= (logand *a64-excl-mask* (wrap 32 (lognot (ash 1 core)))) 0))
+                  (case bytes
+                    (1 (wmem-write 8 pa (wrap 8 v) :le))
+                    (2 (wmem-write 16 pa (wrap 16 v) :le))
+                    (4 (wmem-write 32 pa (wrap 32 v) :le))
+                    (t (wmem-write 64 pa v :le)))
+                  (let ((ns (bit-at e 48)))
+                    (case bytes
+                      (1 (a64-bus-write8 pa ns (wrap 8 v)))
+                      (2 (a64-bus-write16 pa ns (wrap 16 v)))
+                      (4 (a64-bus-write32 pa ns (wrap 32 v)))
+                      (t (a64-bus-write64 pa ns v))))))
+            (a64-write-miss cpu va bytes v core idx key)))
+      (a64-write-slow cpu va bytes v))
+  nil)
+
 (defun a64-check-aligned (cpu va bytes acc)
   "an access that must be aligned (an exclusive, an acquire or a release): unaligned, the
    Alignment fault is pending -> 1; else 0"
@@ -426,16 +619,51 @@
         (progn (a64-abort cpu va (logand p 63) acc) 0)
         (logand p #x1FFFFFFFFFFFF))))
 
+(declaim (notinline a64-fetch-miss))
+(defun a64-fetch-miss (cpu pc slot key)
+  "slow path of A64-FETCH on L0 fetch page cache miss or unaligned PC"
+  (declare (type a64 cpu) (type (unsigned-byte 64) pc key) (type u32 slot))
+  (if (/= (logand pc 3) 0)
+      (progn (a64-pend-sync cpu +ec-pc-align+ 0 0 pc) 0)
+      (let* ((el (a64-el cpu))
+             (p (a64-translate cpu pc +acc-fetch+ el)))
+        (if (/= (logand p +xl-fault+) 0)
+            (progn (a64-abort cpu pc (logand p 63) +acc-fetch+) 0)
+            (let* ((pa (logand p #xFFFFFFFFFFFF))
+                   (ns (bit-at p 48))
+                   (r (if (< el 2) 1 el))
+                   (sctlr (regime-sctlr r))
+                   (mmu-on (and (/= (logand sctlr 1) 0)
+                                (not (and (= r 1) (= (a64-el2-enabled cpu) 1)
+                                          (= (bit-at (sreg hcr-el2) 27) 1))))))
+              (if mmu-on
+                  (let* ((pa-page (logand pa #xFFFFFFFFF000))
+                         (direct (a64-bus-fetch-direct-p pa-page ns)))
+                    (setf (aref *a64-fetch-tag* slot) key
+                          (aref *a64-fetch-pa* slot) (logior pa-page (ash ns 48) (ash direct 49)))
+                    (if (/= direct 0)
+                        (wmem-read 32 pa :le)
+                        (a64-bus-read32 pa ns)))
+                  (a64-bus-read32 pa ns)))))))
+
 (defun a64-fetch (cpu pc)
   "the instruction at PC: a PC alignment fault, or the translated fetch -> the word; on a
    fault the exception is pending (A64-EXC) and the word 0"
   (declare (type a64 cpu) (type (unsigned-byte 64) pc))
-  (if (/= (logand pc 3) 0)
-      (progn (a64-pend-sync cpu +ec-pc-align+ 0 0 pc) 0)
-      (let ((p (a64-translate cpu pc +acc-fetch+ (a64-el cpu))))
-        (if (/= (logand p +xl-fault+) 0)
-            (progn (a64-abort cpu pc (logand p 63) +acc-fetch+) 0)
-            (a64-bus-read32 (logand p #xFFFFFFFFFFFF) (bit-at p 48))))))
+  (let* ((slot (a64-core-slot cpu))
+         (key (logior (logand pc #xFFFFFFFFFFFFF000)
+                      (ash (logand pc 3) 4)
+                      (ash (a64-el cpu) 2)
+                      1)))
+    (declare (type u32 slot) (type u64 key))
+    (if (= (aref *a64-fetch-tag* slot) key)
+        (let* ((e (aref *a64-fetch-pa* slot))
+               (pa (logior (logand e #xFFFFFFFFF000) (logand pc #xFFC))))
+          (declare (type u64 e pa))
+          (if (/= (bit-at e 49) 0)
+              (wmem-read 32 pa :le)
+              (a64-bus-read32 pa (bit-at e 48))))
+        (a64-fetch-miss cpu pc slot key))))
 
 (defun a64-dc-zva (cpu va)
   "DC ZVA: the 64-byte block holding VA zeroed (DCZID_EL0's 2^4 words), as one write
