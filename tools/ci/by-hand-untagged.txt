@@ -3,4 +3,3 @@
 picture src/isa/gxm/ref.lisp
 picture src/isa/ndsgx/poly.lisp
 picture src/isa/rdp/geom.lisp
-picture src/isa/rdp/raster.lisp

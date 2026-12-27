@@ -1,21 +1,23 @@
 ;;;; rdpcard.lisp - N64 RDP compute-shader renderer and VI direct scanout derived from DEFINSN rules.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Builds four cycle-mode core:grv compute shaders (1-cycle, 2-cycle, copy, fill) and a direct VI
-;;;; scanout compute shader directly from the DEFINSN nodes CORE::RDP-RDP-ROW-NODES (src/isa/rdp/prim.lisp)
-;;;; and CORE::RDP-RDP-PIXEL-NODES (src/isa/rdp/rules.lisp) over 1024x4096x32-bit local memory
+;;;; Wires the N64 RDP's WITH-PAIR hooks (src/isa/rdp/state.lisp) onto four cycle-mode core:grv
+;;;; compute shaders (1-cycle, 2-cycle, copy, fill) and a direct VI scanout compute shader built
+;;;; directly from the DEFINSN nodes CORE::RDP-RDP-ROW-NODES (src/isa/rdp/prim.lisp) and
+;;;; CORE::RDP-RDP-PIXEL-NODES (src/isa/rdp/rules.lisp) over 1024x4096x32-bit local memory
 ;;;; (each RDRAM halfword packed with its 2 hidden bits in bits 17..16).
 ;;;;
 ;;;; Non-clashing primitives batch into one PRESENT-RASTER-DISPATCH call with a per-batch TMEM snapshot
 ;;;; ring, on-demand reciprocal/blender-divider table packing, and per-primitive upload-split fallback.
-;;;; Surface ownership uses main's linear core:*gpuown* (4 KiB granules, 1-based resource IDs) without
-;;;; disturbing rdpgrv.lisp's WITH-PAIR hooks until Part 3 switches over and retires rdpgrv.lisp.
+;;;; Surface ownership, CPU/DMA writeback and invalidation use linear core:*gpuown* (4 KiB granules,
+;;;; 1-based resource IDs, software RDRAM write watch and recompiler code-line marking).
 
 (defpackage :sys.n64.rdpcard
   (:use :cl :core :lib :isa.rdp :present)
-  (:export #:rc-init #:rc-enable-direct-present #:rc-card-draw #:rc-present-vi
+  (:export #:rc-init #:rc-install #:rc-loaded #:rc-enable-direct-present
+           #:rc-card-draw #:rc-present-vi #:rc-summary
            #:rc-flush-batch #:rc-flush-all #:rc-flush-rdram-overlap #:rc-tmem-dirty
-           #:rc-invalidate-addr #:rc-counts-reset
+           #:rc-invalidate-addr #:rc-rdram-before-write #:rc-count #:rc-counts-reset
            #:*rc-draws* #:*rc-batches* #:*rc-card* #:*rc-tris* #:*rc-clears*
            #:*rc-fallbacks* #:*rc-tex-hits* #:*rc-tex-misses* #:*rc-writebacks*
            #:*rc-direct-flips*))
@@ -140,6 +142,14 @@
 
 ;;; ---- diagnostics ---------------------------------------------------------------------------------
 
+(defun rc-reason-name (i)
+  (declare (type u8 i))
+  (case i
+    (0 "colour/Z overlap, past-width span, or 8-bit image")
+    (1 "undescribed pixel rule")
+    (2 "card raster memory or shader unavailable")
+    (t "upload chunk too small")))
+
 (defun rc-count (why)
   (declare (type u8 why))
   (when (< why +rc-reasons+)
@@ -159,6 +169,27 @@
   (dotimes (i +rc-reasons+) (setf (aref *rc-reason-n* i) 0))
   (setq *rc-draws* 0 *rc-batches* 0 *rc-card* 0 *rc-tris* 0 *rc-clears* 0 *rc-fallbacks* 0
         *rc-tex-hits* 0 *rc-tex-misses* 0 *rc-writebacks* 0 *rc-direct-flips* 0)
+  nil)
+
+(defun rc-summary ()
+  (host-write-string "rdpgrv: draws ") (host-write-udec *rc-draws*)
+  (host-write-string ", batches ") (host-write-udec *rc-batches*)
+  (host-write-string " (by the card ") (host-write-udec *rc-card*)
+  (host-write-string ", by the processor 0)")
+  (host-write-string ", tris ") (host-write-udec *rc-tris*)
+  (host-write-string ", clears ") (host-write-udec *rc-clears*)
+  (host-write-string ", fallbacks ") (host-write-udec *rc-fallbacks*)
+  (host-write-string ", tex ") (host-write-udec *rc-tex-hits*)
+  (host-write-string "/") (host-write-udec *rc-tex-misses*)
+  (host-write-string ", writebacks ") (host-write-udec *rc-writebacks*)
+  (host-write-string ", direct ") (host-write-udec *rc-direct-flips*)
+  (host-newline)
+  (dotimes (i +rc-reasons+)
+    (let ((n (aref *rc-reason-n* i)))
+      (declare (type u32 n))
+      (when (> n 0)
+        (host-write-string "rdpgrv: fallback ") (host-write-string (rc-reason-name i))
+        (host-write-string ": ") (host-write-udec n) (host-newline))))
   nil)
 
 ;;; ---- DEFINSN -> core:grv cycle-mode compute shaders ---------------------------------------------
@@ -727,6 +758,8 @@
   "open 1024x4096x32-bit local memory and compile the 5 DEFINSN->grv compute shaders -> 1 ok, 0 unavailable"
   (when (= *rc-card-open* 1) (return-from rc-card-ensure-open 1))
   (when (= *rc-card-open* 2) (return-from rc-card-ensure-open 0))
+  (when (= (present::pr-open present:*present*) 0)
+    (return-from rc-card-ensure-open 0))
   (when (/= (pixel-raster-open-memory 1024 4096 32) 0)
     (setq *rc-card-open* 2)
     (return-from rc-card-ensure-open 0))
@@ -745,6 +778,41 @@
   1)
 
 ;;; ---- card surface residency, upload & banded readback (linear core:*gpuown*) ---------------------
+
+(defmacro rc-define-watch-helpers ()
+  (let* ((pkg (find-package :sys.n64))
+         (watch (and pkg (find-symbol "*RDRAM-WRITE-WATCH*" pkg)))
+         (cmark (and pkg (find-symbol "CODE-MARK" pkg))))
+    `(progn
+       (defun rc-update-watch (on)
+         (declare (type u8 on) ,@(unless watch '((ignore on))))
+         ,@(when watch `((setq ,watch on)))
+         nil)
+       (defun rc-watch-surface (addr bytes)
+         (declare (type u32 addr) (type u64 bytes) ,@(unless cmark '((ignore addr bytes))))
+         (rc-update-watch 1)
+         ,@(when cmark
+             `((build-case
+                 (:interp nil)
+                 (t (let ((end (min (+ (wrap 64 addr) bytes) #x800000)))
+                      (declare (type u64 end))
+                      (when (< (wrap 64 addr) end)
+                        (loop for a of-type u64 from (logandc2 (wrap 64 addr) 255) below end by 256
+                              do (,cmark a))))))))
+         nil))))
+(rc-define-watch-helpers)
+
+(defun rc-own-reset ()
+  "configure and reset core:*gpuown* for N64 RDRAM surfaces (4 KiB granules, software write watch)"
+  (core:gpuown-configure core:*gpuown* 12 1200 120 0)
+  (core:gpuown-reset core:*gpuown*)
+  (rc-update-watch 0)
+  nil)
+
+(defun rc-refresh-watch ()
+  "set the RDRAM write watch iff any tracked surface is currently held by the card"
+  (rc-update-watch (if (> (core:go-owners-active core:*gpuown*) 0) 1 0))
+  nil)
 
 (defun rc-surface-bpp (sz)
   (declare (type u8 sz))
@@ -781,7 +849,8 @@
       (return-from rc-find-surface i))))
 
 (defun rc-own-begin-slot (i)
-  "register surface slot I as card-owned in core:*gpuown* (linear 4 KiB granules, 1-based resource id)"
+  "register surface slot I as card-owned in core:*gpuown* (linear 4 KiB granules, 1-based resource id)
+   and arm the software RDRAM write watch + recompiler code-lines"
   (declare (type u8 i))
   (when (and (< i +rc-surf-max+) (= (aref *rc-sf-used* i) 1))
     (let* ((o core:*gpuown*)
@@ -794,13 +863,15 @@
       (when (> bytes 0)
         (when (/= (core:go-page-size o) 0)
           (core:gpuown-configure o 12 1200 120 0))
-        (core:gpuown-begin o (wrap 64 addr) bytes res 1 0))))
+        (core:gpuown-begin o (wrap 64 addr) bytes res 1 0)
+        (rc-watch-surface addr bytes))))
   nil)
 
 (defun rc-own-drop-slot (i)
   (declare (type u8 i))
   (when (< i +rc-surf-max+)
-    (core:gpuown-release core:*gpuown* (+ (the u32 i) 1)))
+    (core:gpuown-release core:*gpuown* (+ (the u32 i) 1))
+    (rc-refresh-watch))
   nil)
 
 (defun rc-mark-dirty (slot x0 y0 x1 y1)
@@ -824,7 +895,7 @@
   (let* ((rsize (isa.rdp::rdp-rdram-size r))
          (limit (min (wrap 64 rsize) #x800000))
          (a0 (min (logand (wrap 64 addr) (lognot 1)) limit))
-         (a1 (min (+ a0 (wrap 64 bytes)) limit))
+         (a1 (min (+ (wrap 64 addr) (wrap 64 bytes)) limit))
          (h0 (wrap 32 (ash a0 -1)))
          (h1 (wrap 32 (min 4194304 (ash (+ a1 1) -1))))
          (y0 (ash h0 -10))
@@ -842,7 +913,8 @@
           (declare (type u64 sa se))
           (when (and (< sa row-a1) (> se row-a0))
             (rc-flush-batch)
-            (rc-writeback-slot r k)))))
+            (when (= (rc-writeback-slot r k) 0)
+              (return-from rc-upload-rdram-rows 0))))))
     (do ((cy y0 (+ cy 64))) ((>= cy y1))
       (declare (type u32 cy))
       (let* ((rows (min 64 (- y1 cy)))
@@ -865,19 +937,19 @@
   1)
 
 (defun rc-writeback-slot (r i)
-  "read back dirty box of surface slot I from 32-bit card memory into RDRAM in <= 64-row bands"
+  "read back dirty box of surface slot I from 32-bit card memory into RDRAM in <= 64-row bands -> 1 ok, 0 failed"
   (declare (type rdp r) (type u8 i))
   (when (or (>= i +rc-surf-max+) (= (aref *rc-sf-used* i) 0) (= (aref *rc-sf-dirty* i) 0))
-    (return-from rc-writeback-slot nil))
+    (return-from rc-writeback-slot 1))
   (let* ((addr (aref *rc-sf-addr* i))
          (w (aref *rc-sf-w* i)) (h (aref *rc-sf-h* i)) (sz (aref *rc-sf-size* i))
          (x0 (max 0 (aref *rc-sf-dx0* i))) (y0 (max 0 (aref *rc-sf-dy0* i)))
          (x1 (min (wrap 32 w) (aref *rc-sf-dx1* i))) (y1 (min (wrap 32 h) (aref *rc-sf-dy1* i)))
          (bpp (rc-surface-bpp sz))
          (rsize (isa.rdp::rdp-rdram-size r))
-         (ok 1))
+         (ok (if (= *rc-card-open* 1) 1 0)))
     (declare (type u32 addr w h bpp rsize) (type u8 sz ok) (type s32 x0 y0 x1 y1))
-    (when (and (< x0 x1) (< y0 y1) (= *rc-card-open* 1))
+    (when (and (< x0 x1) (< y0 y1) (= ok 1))
       (let* ((limit (min (wrap 64 rsize) #x800000))
              (first-b (+ (wrap 64 addr) (* (wrap 64 y0) (wrap 64 w) (wrap 64 bpp))))
              (last-b (+ (wrap 64 addr) (* (wrap 64 y1) (wrap 64 w) (wrap 64 bpp))))
@@ -934,8 +1006,36 @@
       (setf (aref *rc-sf-dirty* i) 0
             (aref *rc-sf-dx0* i) 0 (aref *rc-sf-dy0* i) 0 (aref *rc-sf-dx1* i) 0 (aref *rc-sf-dy1* i) 0
             (aref *rc-sf-loaded* i) 0)
-      (rc-own-drop-slot i)))
-  nil)
+      (rc-own-drop-slot i))
+    ok))
+
+(defun rc-evict-overlapping (r skip-slot addr w h sz pin)
+  "write back and drop any tracked surface other than SKIP-SLOT whose RDRAM span overlaps [ADDR, ADDR + BPP*W*H)"
+  (declare (type rdp r) (type u8 skip-slot sz pin) (type u32 addr w h))
+  (let ((a0 (wrap 64 addr))
+        (a1 (+ (wrap 64 addr) (* (wrap 64 (rc-surface-bpp sz)) (wrap 64 w) (wrap 64 h)))))
+    (declare (type u64 a0 a1))
+    (when (< a0 a1)
+      (dotimes (k +rc-surf-max+)
+        (when (and (/= k skip-slot) (= (aref *rc-sf-used* k) 1))
+          (let* ((sa (wrap 64 (aref *rc-sf-addr* k)))
+                 (se (+ sa (* (wrap 64 (rc-surface-bpp (aref *rc-sf-size* k)))
+                              (wrap 64 (aref *rc-sf-w* k)) (wrap 64 (aref *rc-sf-h* k))))))
+            (declare (type u64 sa se))
+            (when (and (< a0 se) (< sa a1))
+              ;; A depth upload must never displace its paired colour target.
+              (when (= k pin)
+                (rc-refresh-watch)
+                (return-from rc-evict-overlapping 0))
+              (when (= (aref *rc-sf-dirty* k) 1)
+                (rc-flush-batch)
+                (when (= (rc-writeback-slot r k) 0)
+                  (rc-refresh-watch)
+                  (return-from rc-evict-overlapping 0)))
+              (setf (aref *rc-sf-loaded* k) 0 (aref *rc-sf-used* k) 0)
+              (core:gpuown-release core:*gpuown* (+ (the u32 k) 1))))))))
+  (rc-refresh-watch)
+  1)
 
 (defun rc-ensure-surface (r addr w sz need-h depth pin)
   "ensure surface (ADDR, DEPTH) is resident in card memory, protecting slot PIN from eviction -> slot, or +RC-SURF-MAX+ on failure"
@@ -950,26 +1050,30 @@
       (when (< i +rc-surf-max+)
         (when (and (= (aref *rc-sf-w* i) w) (>= (aref *rc-sf-h* i) eff-h) (= (aref *rc-sf-size* i) sz))
           (when (= (aref *rc-sf-loaded* i) 0)
+            (when (= (rc-evict-overlapping r i addr w (aref *rc-sf-h* i) sz pin) 0)
+              (return-from rc-ensure-surface +rc-surf-max+))
             (when (= (rc-upload-rdram-rows r addr (* (rc-surface-bpp sz) w (aref *rc-sf-h* i)) i) 0)
               (return-from rc-ensure-surface +rc-surf-max+))
             (setf (aref *rc-sf-loaded* i) 1)
             (rc-own-begin-slot i))
           (return-from rc-ensure-surface i))
         (rc-flush-batch)
-        (rc-writeback-slot r i)
+        (when (= (rc-writeback-slot r i) 0)
+          (return-from rc-ensure-surface +rc-surf-max+))
         (rc-own-drop-slot i)
         (setf (aref *rc-sf-used* i) 0))
       (let ((slot +rc-surf-max+)
             (h (rc-surface-height r addr w sz need-h)))
         (declare (type u8 slot) (type u32 h))
-        (when (= h 0)
+        (when (or (= h 0) (= (rc-evict-overlapping r +rc-surf-max+ addr w h sz pin) 0))
           (return-from rc-ensure-surface +rc-surf-max+))
         (dotimes (k +rc-surf-max+)
           (when (and (= slot +rc-surf-max+) (= (aref *rc-sf-used* k) 0)) (setq slot k)))
         (when (= slot +rc-surf-max+)
           (setq slot (if (= pin 0) 1 0))
           (rc-flush-batch)
-          (rc-writeback-slot r slot)
+          (when (= (rc-writeback-slot r slot) 0)
+            (return-from rc-ensure-surface +rc-surf-max+))
           (rc-own-drop-slot slot))
         (setf (aref *rc-sf-used* slot) 1 (aref *rc-sf-depth* slot) depth (aref *rc-sf-size* slot) sz
               (aref *rc-sf-addr* slot) addr (aref *rc-sf-w* slot) w (aref *rc-sf-h* slot) h
@@ -1175,12 +1279,17 @@
   nil)
 
 (defun rc-flush-all (r)
-  "flush queued batch and write all dirty colour & depth surfaces back to RDRAM with hidden bits"
+  "flush queued batch, write all dirty colour & depth surfaces back to RDRAM with hidden bits, and release clean owners"
   (declare (type rdp r))
   (rc-flush-batch)
   (dotimes (i +rc-surf-max+)
-    (when (and (= (aref *rc-sf-used* i) 1) (= (aref *rc-sf-dirty* i) 1))
-      (rc-writeback-slot r i)))
+    (when (= (aref *rc-sf-used* i) 1)
+      (when (= (aref *rc-sf-dirty* i) 1)
+        (rc-writeback-slot r i))
+      (when (and (= (aref *rc-sf-dirty* i) 0) (= (aref *rc-sf-loaded* i) 1))
+        (setf (aref *rc-sf-loaded* i) 0)
+        (core:gpuown-release core:*gpuown* (+ (the u32 i) 1)))))
+  (rc-refresh-watch)
   nil)
 
 (defun rc-flush-rdram-overlap (r a0 a1)
@@ -1200,9 +1309,9 @@
             (when (and (> res 0) (<= res +rc-surf-max+))
               (let ((slot (wrap 8 (- res 1))))
                 (declare (type u8 slot))
-                (rc-writeback-slot r slot)
-                (setf (aref *rc-sf-loaded* slot) 0)
-                (rc-own-drop-slot slot))))))))
+                (when (= (rc-writeback-slot r slot) 1)
+                  (setf (aref *rc-sf-loaded* slot) 0)
+                  (rc-own-drop-slot slot)))))))))
   nil)
 
 (defun rc-invalidate-addr (r a)
@@ -1226,6 +1335,46 @@
               (setf (aref *rc-sf-loaded* i) 0)
               (rc-own-drop-slot i)))))))
   nil)
+
+(defun rc-rdram-before-write (r a bytes)
+  "RDRAM [A, A+BYTES) is about to be written by the CPU or a DMA: write back any overlapping
+   dirty surface first and drop the card's copy (including clean loaded surfaces) so the store
+   stays in RDRAM and a later draw reloads fresh bytes"
+  (declare (type rdp r) (type u32 a bytes))
+  (let ((o core:*gpuown*))
+    (when (or (= *rc-own* 1) (= bytes 0) (= (core:go-owners-active o) 0)
+              (>= (core:gpuown-lookup o (wrap 64 a) (wrap 64 bytes)) core:+gpuown-max+))
+      (return-from rc-rdram-before-write nil))
+    (let ((lc (core:gpuown-touch o (wrap 64 a) (wrap 64 bytes) 1)))
+      (declare (type u32 lc))
+      (dotimes (k lc)
+        (when (= (aref (core:go-land-kind o) k) core:+gpuown-kind-owner+)
+          (let ((res (aref (core:go-land-resource o) k)))
+            (declare (type u32 res))
+            (when (and (> res 0) (<= res +rc-surf-max+))
+              (let ((i (wrap 8 (- res 1))))
+                (declare (type u8 i))
+                (when (= (aref *rc-sf-used* i) 1)
+                  (when (= (aref *rc-sf-dirty* i) 1)
+                    (rc-flush-batch)
+                    (rc-writeback-slot r i))
+                  (when (= (aref *rc-sf-dirty* i) 0)
+                    (setf (aref *rc-sf-loaded* i) 0 (aref *rc-sf-used* i) 0)
+                    (core:gpuown-release o res))))))))
+      (rc-refresh-watch)))
+  nil)
+
+(defmacro rc-bind-rdram-hook ()
+  (let* ((pkg (find-package :sys.n64))
+         (hook (and pkg (find-symbol "N64-RDRAM-BEFORE-WRITE" pkg)))
+         (rdp-var (and pkg (find-symbol "*RDP*" pkg))))
+    (when (and hook rdp-var)
+      `(defun ,hook (a bytes)
+         (declare (type u32 a bytes))
+         (when (= (isa.rdp::rdp-pair ,rdp-var) 1)
+           (rc-rdram-before-write ,rdp-var a bytes))
+         nil))))
+(rc-bind-rdram-hook)
 
 (defun rc-software (r kind why arg)
   "fall back cleanly to the reference RDP rasteriser after flushing dirty card state to RDRAM"
@@ -1403,6 +1552,41 @@
   (setq *rc-tmem-gen* (wrap 32 (+ *rc-tmem-gen* 1)))
   nil)
 
+;;; ---- RDP WITH-PAIR hooks (src/isa/rdp/cmd.lisp, exec.lisp, state.lisp) ---------------------------
+
+(defun isa.rdp::pair-triangle (r op)
+  (declare (type rdp r) (type u64 op))
+  (rc-card-draw r +rc-kind-tri+ op))
+
+(defun isa.rdp::pair-tex-rect (r flip)
+  (declare (type rdp r) (type u64 flip))
+  (rc-card-draw r +rc-kind-tex-rect+ flip))
+
+(defun isa.rdp::pair-fill-rect (r w)
+  (declare (type rdp r) (type u64 w))
+  (rc-card-draw r +rc-kind-fill+ w))
+
+(defun isa.rdp::pair-tmem-load (r w kind)
+  (declare (type rdp r) (type u64 w) (type u8 kind))
+  (rc-tmem-dirty r w kind))
+
+(defun isa.rdp::pair-written (a)
+  (declare (type u32 a))
+  (when (= *rc-own* 0) (rc-invalidate-addr a))
+  nil)
+
+(defun isa.rdp::pair-list-begin (r)
+  (declare (type rdp r) (ignorable r))
+  nil)
+
+(defun isa.rdp::pair-sync-full (r)
+  (declare (type rdp r))
+  (if (= *rc-lazy-writeback* 1)
+      (rc-flush-batch)
+      (rc-flush-all r)))
+
+;;; ---- lifecycle -----------------------------------------------------------------------------------
+
 (defun rc-enable-direct-present ()
   "enable lazy RDRAM writeback so VI scanout can present card surfaces directly"
   (setq *rc-lazy-writeback* 1)
@@ -1411,12 +1595,31 @@
 (defun rc-init ()
   "reset the DEFINSN-derived RDP card renderer, linear *GPUOWN* ownership, and counters"
   (rc-counts-reset)
-  (core:gpuown-configure core:*gpuown* 12 1200 120 0)
-  (core:gpuown-reset core:*gpuown*)
+  (rc-own-reset)
   (setq *rc-tmem-gen* 1 *rc-own* 0 *rc-lazy-writeback* 0 *rc-warned* 0
         *rc-q-open* 0 *rc-q-prims* 0 *rc-q-states* 0 *rc-q-tmems* 0 *rc-q-rwords* 0
         *rc-q-need-rcp* 0 *rc-q-need-div* 0 *rc-q-need-tmem* 0
         *rc-q-bx0* 1024 *rc-q-by0* 1024 *rc-q-bx1* 0 *rc-q-by1* 0)
   (dotimes (i +rc-surf-max+)
     (setf (aref *rc-sf-used* i) 0 (aref *rc-sf-dirty* i) 0 (aref *rc-sf-loaded* i) 0))
+  nil)
+
+(defun rc-loaded (r)
+  "a save state was loaded: drop cached card surfaces so draws reload fresh RDRAM and TMEM"
+  (declare (type rdp r))
+  (setq *rc-tmem-gen* (wrap 32 (+ *rc-tmem-gen* 1)) *rc-own* 0
+        *rc-q-open* 0 *rc-q-prims* 0 *rc-q-states* 0 *rc-q-tmems* 0 *rc-q-rwords* 0
+        *rc-q-need-rcp* 0 *rc-q-need-div* 0 *rc-q-need-tmem* 0
+        *rc-q-bx0* 1024 *rc-q-by0* 1024 *rc-q-bx1* 0 *rc-q-by1* 0)
+  (setf (isa.rdp::rdp-pair r) 1)
+  (dotimes (i +rc-surf-max+)
+    (setf (aref *rc-sf-used* i) 0 (aref *rc-sf-dirty* i) 0 (aref *rc-sf-loaded* i) 0))
+  (rc-own-reset)
+  nil)
+
+(defun rc-install (r)
+  "attach R's WITH-PAIR hooks to the DEFINSN-derived RDP card renderer"
+  (declare (type rdp r))
+  (rc-init)
+  (setf (isa.rdp::rdp-pair r) 1)
   nil)

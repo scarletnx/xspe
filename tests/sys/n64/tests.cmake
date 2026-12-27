@@ -60,16 +60,22 @@ if(XSPE_MACHINE STREQUAL "n64")
         xspe_eval_test(n64_refuse ${n64_lisp} ${n64_t}/refuse.lisp)
         # os/ultra default pattern-matching parity against VR4300 guest execution
         xspe_eval_test(n64_ultra_parity ${n64_lisp} ${n64_t}/ultra_parity.lisp)
-        # host-neutral RDP -> core:grv 3D presenter: grv graphs, TMEM tile decode, swraster parity. The pairing is
-        # hle's (the switch rdp-grv, cmake/switch.cmake): in an lle build its parity scene draws no batch
-        xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
-            ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
-            ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
-        # CPU and DMA stores into a colour surface held by rdpgrv write back first and drop the card copy (#4642)
-        xspe_eval_test(n64_rdpgrv_own ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
-            ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_RDP} ${XSPE_N64} ${XSPE_PRESENT_SW}
-            ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
-            ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrvown.lisp)
+        if(DEFINED xspe_rdp_nodes)
+            # DEFINSN-derived RDP -> core:grv compute-shader card presenter: compute shaders, TMEM decode,
+            # exact swgrvraster parity, and CPU/DMA/overlap/Z-buffer ownership coherence (#4642, #5302).
+            set(n64_rdpcard_sw ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+                ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
+                ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+                ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp ${XSPE_CORE_GRVPIXEL}
+                ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${xspe_rdp_nodes}
+                ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpcard.lisp)
+            xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
+                ${XSPE_LIB} ${XSPE_RDP} ${n64_rdpcard_sw}
+                ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
+            xspe_eval_test(n64_rdpgrv_own ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
+                ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_RDP} ${XSPE_N64} ${n64_rdpcard_sw}
+                ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrvown.lisp)
+        endif()
     endif()
     # an idle loop's turns counted at once against each one run (src/sys/n64/waits.lisp, *IDLE-SKIP*): the same end
     # Its case of a boot that the graphics HLE takes runs only with that in the build: without it, its own golden

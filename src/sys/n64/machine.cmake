@@ -49,8 +49,8 @@ if(XSPE_PLATFORM STREQUAL "dos" AND NOT XSPE_MODE STREQUAL "lle")
 endif()
 # for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
 # (cmake/lv2plat.cmake): the window; and the parts, 0xOFFSET+MIB each: RDRAM, the RSP's memories, the machine's own
-# (README.md, "Memory"), a cartridge of up to 64 MiB, the PIF's, staging's start (src/lib/util.lisp), and rdpgrv's
-# decoded TMEM texture arena (src/sys/n64/rdpgrv.lisp: +RG-TEX-ARENA-BASE+ / +RG-TEX-ARENA-BYTES+)
+# (README.md, "Memory"), a cartridge of up to 64 MiB, the PIF's, staging's start (src/lib/util.lisp), and a reserved
+# 8 MiB arena at 0x38000000
 set(XSPE_MACHINE_MEM_WINDOW 1073741824)
 set(XSPE_MACHINE_MEM_PARTS 0x00000000+8 0x04000000+1 0x05000000+5 0x10000000+64 0x1FC00000+1 0x20000000+2 0x38000000+8)
 set(XSPE_MACHINE_PICTURE_PIXELS 307200)
@@ -64,7 +64,7 @@ set(XSPE_MACHINE_GPUS vk mtl voodoo sw)
 # the RDP's pixel, its rules as loops over a line (src/isa/rdp/line.lisp)
 set(XSPE_MACHINE_LOOPS rdp:rdp-loops:src/isa/rdp/loops.lisp)
 # the RDP's row and pixel rules as GPU compute nodes on compute-rasterizer hosts (src/sys/n64/rdpcard.lisp)
-if(XSPE_GPU_HAS_RASTER)
+if(XSPE_GPU_HAS_RASTER AND NOT XSPE_VOODOO_GPU)
     set(XSPE_MACHINE_PIXELS rdp:rdp-row rdp:rdp-pixel)
 endif()
 # the binary only: the picture shown through the presenter, the entry

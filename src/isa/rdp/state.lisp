@@ -544,14 +544,14 @@
 (defmacro bool (x) `(if ,x 1 0))
 (defmacro on (x) `(/= ,x 0))
 
-;; canonical guest formats for the host-neutral RDP -> core:grv presenter (src/sys/n64/rdpgrv.lisp):
-;; decoded TMEM texels and RGBA8 colour target (R in bits 7..0, matching RDP-TILE-TEXEL), and 16-bit depth
+;; canonical guest formats for RDP texture decoding (src/isa/rdp/geom.lisp) and depth targets:
+;; decoded TMEM texels (R in bits 7..0, matching RDP-TILE-TEXEL) and 16-bit depth
 (deftexfmt rdp-abgr8 (:code #x19000 :usage (:color :texture) :channels (r g b a))
   (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
 (deftexfmt rdp-d16 (:code #x19001 :usage (:depth) :channels (d 0 0 1))
   (16 (d 16 unorm)))
 
-;; paired presenter hooks: defined again by src/sys/n64/rdppair.lisp (:voodoo) or src/sys/n64/rdpgrv.lisp (:rdp-grv)
+;; paired presenter hooks: defined again by src/sys/n64/rdppair.lisp (:voodoo) or src/sys/n64/rdpcard.lisp (:rdp-grv)
 (declaim (notinline pair-triangle pair-tex-rect pair-fill-rect pair-tmem-load pair-written pair-list-begin pair-sync-full))
 (defun pair-triangle (r op) (declare (type rdp r) (type u64 op) (ignorable r op)) nil)
 (defun pair-tex-rect (r flip) (declare (type rdp r) (type u64 flip) (ignorable r flip)) nil)
@@ -566,7 +566,7 @@
 
 (defmacro with-pair (rdp pair-form &optional (form nil))
   "PAIR-FORM when RDP's drawing goes to a paired presenter (:voodoo or :rdp-grv, with the
-   PAIR slot on: src/sys/n64/rdppair.lisp or src/sys/n64/rdpgrv.lisp defines PAIR-...), else FORM"
+   PAIR slot on: src/sys/n64/rdppair.lisp or src/sys/n64/rdpcard.lisp defines PAIR-...), else FORM"
   `(build-case (:voodoo (if (on (rdp-pair ,rdp)) ,pair-form ,form))
                (:rdp-grv (if (on (rdp-pair ,rdp)) ,pair-form ,form))
                (t ,form)))

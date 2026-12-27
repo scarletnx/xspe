@@ -110,20 +110,20 @@
                          :loaded ((apply-options) (sys.n64::saves-loaded) (picture-loaded)))
 (defun machine-peek (address) (declare (type u32 address)) (mips-bus-read32 (logand address #x1FFFFFFC)))
 
-;; the Voodoo2 adapter (src/sys/n64/rdppair.lisp) or host-neutral core:grv adapter (src/sys/n64/rdpgrv.lisp):
-;; their packages are in the build only with their switches, so their functions and counts are found by name
+;; the Voodoo2 adapter (src/sys/n64/rdppair.lisp) or DEFINSN-derived core:grv card adapter (src/sys/n64/rdpcard.lisp):
+;; their packages are in the build only with their switches/hosts, so their functions and counts are found by name
 (defmacro n64-pair (name &rest args)
   (let ((f (and (find-package :isa.voodoo) (find-symbol name :isa.voodoo))))
     (and f `(,f ,@args))))
 
-(defmacro n64-rdpgrv (name &rest args)
-  (let ((f (and (find-package :sys.n64.rdpgrv) (find-symbol name :sys.n64.rdpgrv))))
-    (and f (fboundp f) `(,f ,@args))))
+(defmacro n64-rdpcard (name &rest args)
+  (let ((f (and (find-package :sys.n64.rdpcard) (find-symbol name :sys.n64.rdpcard))))
+    (and f (fboundp f) `(build-case (:rdp-grv (,f ,@args)) (t nil)))))
 
 (defmacro n64-pair-summary ()
   "the paired RDP presenter's totals and its counts by reason"
   (let ((reasons (and (find-package :isa.voodoo) (find-symbol "*RV-REASONS*" :isa.voodoo)))
-        (rg-sum (and (find-package :sys.n64.rdpgrv) (find-symbol "RG-SUMMARY" :sys.n64.rdpgrv))))
+        (rc-sum (and (find-package :sys.n64.rdpcard) (find-symbol "RC-SUMMARY" :sys.n64.rdpcard))))
     (cond
       (reasons
        (flet ((v (name) (find-symbol name :isa.voodoo)))
@@ -138,14 +138,15 @@
                                             `(,(subseq text 0 at) (udec (aref ,(v "*RV-COUNT-MAX*") ,i)) ,(subseq text (+ at 2)))
                                             (list text))
                                       ": " (udec (aref ,(v "*RV-COUNT*") ,i)))))))))
-      ((and rg-sum (fboundp rg-sum))
-       `(when (= *opt-rdp-software* 0)
-          (,rg-sum))))))
+      ((and rc-sum (fboundp rc-sum))
+       `(build-case
+          (:rdp-grv (when (= *opt-rdp-software* 0) (,rc-sum)))
+          (t nil))))))
 
 (defun machine-before-save ()
   "a state is about to be saved: what the RDP drew on the presenter's device goes back to RDRAM"
   (unit-home rsp)
-  (when (= *opt-rdp-software* 0) (n64-rdpgrv "RG-FLUSH-ALL" *rdp*))
+  (when (= *opt-rdp-software* 0) (n64-rdpcard "RC-FLUSH-ALL" *rdp*))
   (setq *state-version* n64-state-version)
   nil)
 (defun machine-before-load () (unit-home rsp) (sys.n64::saves-before-load) (setq *state-version* 0) nil)
@@ -156,7 +157,7 @@
 (defun picture-loaded ()
   "a state was loaded: the RDP draws where this run's options say, not where the run that saved it did"
   (if (= *opt-rdp-software* 0)
-      (n64-rdpgrv "RG-LOADED" *rdp*)
+      (n64-rdpcard "RC-LOADED" *rdp*)
       (setf (isa.rdp::rdp-pair *rdp*) 0))
   nil)
 
@@ -169,12 +170,12 @@
       (cart-say)
       (cart-resolve *opt-cic* *opt-tv*)
       (n64-reset)
-      ;; the RDP's drawing to the paired presenter (Voodoo2 or host-neutral core:grv)
+      ;; the RDP's drawing to the paired presenter (Voodoo2 or DEFINSN-derived core:grv card renderer)
       (when (= *opt-rdp-software* 0)
         (n64-pair "VD-DISPLAY-USE")
         (n64-pair "RV-INSTALL" *rdp*)
-        (n64-rdpgrv "RG-INSTALL" *rdp*)
-        (n64-rdpgrv "RG-ENABLE-DIRECT-PRESENT"))
+        (n64-rdpcard "RC-INSTALL" *rdp*)
+        (n64-rdpcard "RC-ENABLE-DIRECT-PRESENT"))
       (build-case
         (:hle (n64-hle-boot *opt-cic*))
         (t (if (= *opt-pif* arg-none)

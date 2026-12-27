@@ -218,17 +218,17 @@
     `(progn (build-case (:interp nil) (t (code-line-check ,p)))
             ,@(and pair `((,pair ,p))))))
 
-;; A paired GPU presenter (src/sys/n64/rdpgrv.lisp) may hold a colour image's pixels on the card.
+;; A paired GPU presenter (src/sys/n64/rdpcard.lisp) may hold a colour or depth image's pixels on the card.
 ;; Before the CPU or a DMA writes [A, A+BYTES) in RDRAM, the presenter writes back any overlapping
 ;; dirty surface and drops its copy so the store stays in RDRAM and a later draw reloads it.
 (declaim (type u8 *rdram-write-watch*))
 (defparameter *rdram-write-watch* 0
-  "1: a paired GPU presenter holds a colour surface in RDRAM (rdpgrv.lisp)")
+  "1: a paired GPU presenter holds a surface in RDRAM (rdpcard.lisp)")
 (define-run-variables *rdram-write-watch*)
 
 (declaim (notinline n64-rdram-before-write))
 (defun n64-rdram-before-write (a bytes)
-  "RDRAM [A, A+BYTES) is about to be written by the CPU or a DMA (redefined by rdpgrv.lisp)"
+  "RDRAM [A, A+BYTES) is about to be written by the CPU or a DMA (redefined by rdpcard.lisp)"
   (declare (type u32 a bytes) (ignore a bytes))
   nil)
 
