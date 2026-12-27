@@ -70,9 +70,11 @@ foreach(f ${FILES})
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "ctil_lower: reference ctil --emit failed for ${f}:\n${bo}\n${be}")
         endif()
+        set(btil_wrap "${OUT}/${stem}.btil-w.c")
+        file(WRITE "${btil_wrap}" "#include \"lw_host_stub.h\"\n#include \"${stem}.btil.c\"\n")
         xspe_cc_build("${btil_exe}"
-            FLAGS -std=c99 -O2 ${cc_prefix} ${host_inc} -include "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.h"
-            SOURCES "${btil_c}" "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c" ${host_src}
+            FLAGS -std=c99 -O2 ${cc_prefix} ${host_inc} "-I${CMAKE_CURRENT_LIST_DIR}/lw"
+            SOURCES "${btil_wrap}" "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c" ${host_src}
             LINK ${host_libs})
         file(REMOVE_RECURSE "${btil_exe}.o.d")
         execute_process(COMMAND "${btil_exe}" OUTPUT_VARIABLE btil_out ERROR_VARIABLE bre RESULT_VARIABLE rc)
