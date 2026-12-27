@@ -71,6 +71,12 @@
 ;; 3. a complement not cut to its lane has bits above it; cut, it is a table
 (flet ((table (x) (tern-imm x '(a b c) 8)))
   (tn-check (null (table '(logior a (lognot b)))) "a value wider than its lane")
+  ;; each arm of a choice, and a cut below a complement, which is wider again
+  (dolist (x '((if (= c 0) -1 b) (if (= c 0) (lognot a) b) (if (= c 0) b (lognot a)) (lognot (if (= c 0) (lognot a) b))
+               (logior a (lognot (wrap 8 (logior b (lognot c)))))))
+    (tn-check (null (tern-imm x (if (mentions-p x '(=)) '((if (= c 0) #xFF 0) a b) '(a b c)) 8)) "a value wider than its lane:" x))
+  (tn-check (eql (tern-imm '(wrap 8 (if (= c 0) (lognot a) b)) '((if (= c 0) #xFF 0) a b) 8) #x3A) "a choice cut to its lane")
+  (tn-check (null (tern-node '(if (= c 0) a) 8)) "a choice of one arm")
   (tn-check (eql (table '(wrap 8 (logand c (lognot b)))) #x22) "c and not b"))
 
 ;; 4. on ymm registers, the lanes of both halves at once
