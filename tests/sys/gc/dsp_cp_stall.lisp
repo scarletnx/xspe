@@ -72,9 +72,9 @@
     (format t "gba: kind=~D boot=~4,'0X~4,'0X reply=~4,'0X~4,'0X dsp=~D kind2=~D~%"
             k1 bh bl rh rl gdsp k2)))
 
-;; 2b. INIT loader boots Zelda/JAudio ucode (by HashEctor CRC) -> #xDCD10000; ready mail (#x88881111 or #xF3551111)
+;; 2b. INIT loader boots JAudio ucode (by HashEctor CRC) -> #xDCD10000; ready mail (#x88881111 or #xF3551111)
 ;;     stays hidden until #xDCD10000 is popped and ev-dsp-mail fires 4000 cycles later
-(craft-iram #x00040000 #x1CE0 #x24B22038 #x8888)
+(craft-iram #x00040000 #x1CE0 #x24B22038)
 (w16 #x0C00500A #x0180)
 (send-mail #x80F3A001) (send-mail #x00040000)
 (send-mail #x80F3A002) (send-mail #x00001CE0)
@@ -89,7 +89,7 @@
     (let ((d1 (pi-bit 6)) (r1h (r16 #x0C005004)) (r1l (r16 #x0C005006)))
       (w16 #x0C00500A #x0180)
       (let ((d1e (pi-bit 6)))
-        (craft-iram #x00042000 #x1CE0 #x4BE6A5CB #xF355)
+        (craft-iram #x00042000 #x1CE0 #x86840740)
         (send-mail #x80F3A001) (send-mail #x00042000)
         (send-mail #x80F3A002) (send-mail #x00001CE0)
         (send-mail #x80F3B002) (send-mail #x00000000)
@@ -102,28 +102,33 @@
             (let ((d2 (pi-bit 6)) (r2h (r16 #x0C005004)) (r2l (r16 #x0C005006)))
               (w16 #x0C00500A #x0180)
               (let ((d2e (pi-bit 6)))
-                (format t "zelda-boot: k1=~D b1=~4,'0X~4,'0X pre1=~D/~D dsp1=~D r1=~4,'0X~4,'0X/~D k2=~D b2=~4,'0X~4,'0X pre2=~D/~D dsp2=~D r2=~4,'0X~4,'0X/~D~%"
+                (format t "jaudio-boot: k1=~D b1=~4,'0X~4,'0X pre1=~D/~D dsp1=~D r1=~4,'0X~4,'0X/~D k2=~D b2=~4,'0X~4,'0X pre2=~D/~D dsp2=~D r2=~4,'0X~4,'0X/~D~%"
                         k1 b1h b1l m1 d1p d1 r1h r1l d1e k2 b2h b2l m2 d2p d2 r2h r2l d2e)))))))))
 
-;; 3. Zelda/JAudio HLE mail sequences: #xF355xxxx, #x8888xxxx, 2-word #x8000xxxx, 4-word ARAM-DMA
+;; 3. JAudio default-protocol command sequence on CRC #x86840740:
+;;    SETUP (0x01, 32 voices) -> DSP_SYNC + #xF3558100; RENDER (0x02, 1 frame) + 2x16-voice sync ->
+;;    DSP_SYNC + #xF355FF00 + zeroed L/R MRAM buffers + DSP_FRAME_END -> MAIL_CONTINUE
 (w16 #x0C00500A #x0180)
-(send-mail #xF3550001)
-(let ((fh (r16 #x0C005004)) (fl (r16 #x0C005006)))
+(mem-write 32 #x00010000 #xCAFEBABE)
+(mem-write 32 #x00010200 #xDEADBEEF)
+(send-mail #x00000005) (send-mail #x81000020)
+(send-mail #x80020000) (send-mail #x80021000) (send-mail #x80022000) (send-mail #x80023000)
+(let ((s1h (r16 #x0C005004)) (s1l (r16 #x0C005006))
+      (a1h (r16 #x0C005004)) (a1l (r16 #x0C005006)))
   (w16 #x0C00500A #x0180)
-  (send-mail #x88880002)
-  (let ((eh (r16 #x0C005004)) (el (r16 #x0C005006)))
+  (send-mail #x00000003) (send-mail #x82011000) (send-mail #x80010000) (send-mail #x80010200)
+  (send-mail #x00000000) (send-mail #x0000FFFF)
+  (send-mail #x00000000) (send-mail #x0001FFFF)
+  (let ((f1h (r16 #x0C005004)) (f1l (r16 #x0C005006))
+        (f2h (r16 #x0C005004)) (f2l (r16 #x0C005006)))
     (w16 #x0C00500A #x0180)
-    (send-mail #x80000001) (send-mail #x00030000)
-    (let ((ch (r16 #x0C005004)) (cl (r16 #x0C005006)))
+    (pass 4000)
+    (let ((eh (r16 #x0C005004)) (el (r16 #x0C005006)))
       (w16 #x0C00500A #x0180)
-      (mem-write 32 #x00010000 #xCAFEBABE)
-      (send-mail #x8BF60000) (send-mail #x00010000) (send-mail #x00000400) (send-mail #x00000020)
-      (let ((d1h (r16 #x0C005004)) (d1l (r16 #x0C005006)))
-        (w16 #x0C00500A #x0180)
-        (send-mail #x8BF60000) (send-mail #x00010040) (send-mail #x00000400) (send-mail #x80000020)
-        (let ((d2h (r16 #x0C005004)) (d2l (r16 #x0C005006)))
-          (format t "zelda: f3=~4,'0X~4,'0X m88=~4,'0X~4,'0X cmd=~4,'0X~4,'0X dma1=~4,'0X~4,'0X dma2=~4,'0X~4,'0X data=~8,'0X~%"
-                  fh fl eh el ch cl d1h d1l d2h d2l (mem-read 32 #x00010040)))))))
+      (send-mail #xCDD10003)
+      (format t "jaudio: setup=~4,'0X~4,'0X/~4,'0X~4,'0X frame=~4,'0X~4,'0X/~4,'0X~4,'0X end=~4,'0X~4,'0X l=~8,'0X r=~8,'0X~%"
+              s1h s1l a1h a1l f1h f1l f2h f2l eh el
+              (mem-read 32 #x00010000) (mem-read 32 #x00010200)))))
 
 ;; 4. CP_FIFO_WPTR LO/HI drain (both halves) + CP_FIFO_BP IRQ
 ;;    Ring [00100000..00120000), burst 1 at 0010FFE0 (token 1111), burst 2 at 00110000 (token 2222),
@@ -166,15 +171,12 @@
       (format t "cp-lo: pre=~8,'0X/~4,'0X post=~8,'0X/~4,'0X~%"
               rp-hi tok-hi (rd-cp32 #x0C000038) (r16 #x0C00100E)))))
 
-;; 4b. HashEctor CRC + #x8888 protocol does not false-positive when #xF355 also appears in IRAM
+;; 4b. HashEctor CRC + JAudio init-mail selection by CRC flags (independent of IRAM words)
 (gc-write8 #x00044000 #x01) (gc-write8 #x00044001 #x02)
 (gc-write8 #x00044002 #x03) (gc-write8 #x00044003 #x04)
-(gc-write8 #x00044010 #x88) (gc-write8 #x00044011 #x88)
-(gc-write8 #x00044020 #xF3) (gc-write8 #x00044021 #x55)
 (let ((h (dsp-iram-crc32 #x00044000 4)))
-  (setq *dsp-iram-mm* #x00044000 *dsp-iram-len* #x1CE0)
-  (format t "dsp-hash: ector=~8,'0X init=~8,'0X~%" h (dsp-zelda-init-mail))
-  (setq *dsp-iram-mm* 0 *dsp-iram-len* 0))
+  (format t "dsp-hash: ector=~8,'0X light=~8,'0X def=~8,'0X~%"
+          h (dsp-jaudio-init-mail #x24B22038) (dsp-jaudio-init-mail #x86840740)))
 
 ;; 5. PI_INTSR write preserves active level-triggered device IRQ line (+int-dsp+ from DSPINT)
 (setq *dspcr* (logior *dspcr* #x0080))

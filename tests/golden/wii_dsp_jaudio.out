@@ -1,0 +1,6 @@
+jaudio-default: ok
+jaudio-sync-per-frame: ok
+jaudio-combined-0d: ok
+jaudio-light: ok
+jaudio-swap-reset: ok
+[exit 0]

@@ -43,7 +43,7 @@
 (defconstant +aram-size+ #x01000000)
 (own-memory (+aram-base+ +aram-size+))
 
-(declaim (type (simple-array u32 (16)) *dsp-mail-fifo*)
+(declaim (type (simple-array u32 (64)) *dsp-mail-fifo*)
          (type (simple-array u16 (16)) *dsp-ac-coef*)
          (type gcdsp *dsp*)
          (type (simple-array u32 (8)) *dsp-unknown-crcs*)
@@ -52,9 +52,9 @@
          (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start* *aid-cur-addr* *aid-rs-rate*
                *dsp-iram-mm* *dsp-iram-len* *dsp-iram-dst*
                *dsp-dram-mm* *dsp-dram-len* *dsp-dram-dst*
-               *dsp-zelda-mm* *dsp-zelda-ar*)
-         (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*
-               *dsp-init-slot* *dsp-zelda-left* *dsp-lle-active* *dsp-unknown-said* *audio-on*)
+               *dsp-hle-word* *dsp-hle-left* *dsp-hle-at*)
+         (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-ucode-kind*
+               *dsp-lle-active* *dsp-unknown-said* *audio-on*)
          (type u64 *dsp-initcode-until*))
 (defparameter *dsp* (make-gcdsp))
 (defparameter *dsp-lle-active* 0)       ; 1: run isa.gcdsp guest instructions via dsp-lle-step
@@ -62,26 +62,24 @@
 (defparameter *dsp-acsa* 0)             ; IFX #xFFD4/D5: ARAM accelerator start nibble address
 (defparameter *dsp-acea* 0)             ; IFX #xFFD6/D7: ARAM accelerator end nibble address
 (defparameter *dsp-acca* 0)             ; IFX #xFFD8/D9: ARAM accelerator current nibble address
-(defparameter *dsp-mail-fifo* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *dsp-mail-fifo* (make-array 64 :element-type 'u32 :initial-element 0))
 (defparameter *dsp-mail-head* 0)
 (defparameter *dsp-mail-count* 0)
 (defparameter *dsp-cpu-mail* 0)        ; the CPU's mailbox
 (defparameter *dsp-mail-latched* 0)     ; last DSP->CPU mail word (low 16 bits read at #x06)
 (defparameter *dsp-pending-mail* 0)     ; deferred DSP->CPU mail word delivered on ev-dsp-mail
 (defparameter *dsp-init-mail* 0)       ; 1: the init microcode's mail waits for HALT clear
-(defparameter *dsp-mail-state* 0)      ; 1: INIT PC; 2: AX cmdlist; 3: INIT param; 4: Zelda ARAM-DMA; 5: Zelda 1-param
-(defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: Zelda/JAudio, 3: CARD, 4: GBA
+(defparameter *dsp-hle-word* 0)        ; active DEFCOMMANDS word for DSP-HLE-MAIL
+(defparameter *dsp-hle-left* 0)        ; remaining follow-up words for DSP-HLE-MAIL
+(defparameter *dsp-hle-at* 0)          ; follow-up word index for DSP-HLE-MAIL
+(defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: JAudio, 3: CARD, 4: GBA
 (defparameter *dsp-ucode-crc* 0)       ; HashEctor CRC of the currently loaded ucode (0: none)
-(defparameter *dsp-init-slot* 0)       ; 1..6: IRAM mm/len/dst, DRAM mm/len/dst
-(defparameter *dsp-zelda-left* 0)      ; remaining parameter words in Zelda ARAM-DMA sequence
 (defparameter *dsp-iram-mm* 0)
 (defparameter *dsp-iram-len* 0)
 (defparameter *dsp-iram-dst* 0)
 (defparameter *dsp-dram-mm* 0)
 (defparameter *dsp-dram-len* 0)
 (defparameter *dsp-dram-dst* 0)
-(defparameter *dsp-zelda-mm* 0)
-(defparameter *dsp-zelda-ar* 0)
 (defparameter *dsp-mails-sent* 0)
 (defparameter *dsp-said* 0)
 (defparameter *dsp-unknown-crcs* (make-array 8 :element-type 'u32 :initial-element 0))
@@ -163,21 +161,22 @@
 
 (defun dsp-reset ()
   "the interface after power on: the DSP halted, DSPInit set ([DOLPHIN] DSPHLE::Initialize)"
-  (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
+  (dotimes (i 64) (setf (aref *dsp-mail-fifo* i) 0))
   (dsp-registers-reset)
   (dsp-ifx-registers-reset)
   (dotimes (i 8) (setf (aref *dsp-unknown-crcs* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
         *dsp-pending-mail* 0
-        *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-ucode-crc* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
+        *dsp-init-mail* 0 *dsp-hle-word* 0 *dsp-hle-left* 0 *dsp-hle-at* 0
+        *dsp-ucode-kind* 0 *dsp-ucode-crc* 0
         *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
-        *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
         *dsp-mails-sent* 0 *dsp-said* 0 *dsp-unknown-said* 0
         *dsp-lle-active* 0 *dsp-initcode-until* 0
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-cur-addr* 0 *aid-rs-rate* 0)
   (gcdsp-reset *dsp*)
   (ax-reset)
+  (jaudio-reset)
   (sched-cancel ev-aid)
   (sched-cancel ev-dsp-mail)
   nil)
@@ -206,10 +205,10 @@
   nil)
 
 (defun dsp-mail-push (v)
-  "push 32-bit mail V into the 16-entry DSP->CPU mailbox FIFO"
+  "push 32-bit mail V into the 64-entry DSP->CPU mailbox FIFO"
   (declare (type u32 v))
-  (when (< *dsp-mail-count* 16)
-    (let ((tail (logand (+ *dsp-mail-head* *dsp-mail-count*) 15)))
+  (when (< *dsp-mail-count* 64)
+    (let ((tail (logand (+ *dsp-mail-head* *dsp-mail-count*) 63)))
       (setf (aref *dsp-mail-fifo* tail) v)
       (setq *dsp-mail-count* (+ *dsp-mail-count* 1))))
   nil)
@@ -250,14 +249,15 @@
 (defun dsp-res ()
   "the control's RES: done at once"
   (dsp-ifx-registers-reset)
-  (setq *aid-control* 0 *aid-left* 0 *aid-cur-addr* 0 *aid-rs-rate* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
-        *dsp-ucode-crc* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
+  (setq *aid-control* 0 *aid-left* 0 *aid-cur-addr* 0 *aid-rs-rate* 0
+        *dsp-hle-word* 0 *dsp-hle-left* 0 *dsp-hle-at* 0
+        *dsp-ucode-kind* 0 *dsp-ucode-crc* 0
         *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
-        *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
         *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0 *dsp-pending-mail* 0)
   (gcdsp-reset *dsp*)
   (ax-reset)
+  (jaudio-reset)
   (sched-cancel ev-aid)
   (sched-cancel ev-dsp-mail)
   nil)
@@ -572,31 +572,44 @@
           (return-from dsp-iram-has-word16 1))))
     0))
 
-(defun dsp-zelda-init-mail ()
-  "choose JAudio boot-ready mail by scanning IRAM for #xF355 vs #x8888 protocol"
-  (if (and (/= (dsp-iram-has-word16 #xF355) 0)
-           (= (dsp-iram-has-word16 #x8888) 0))
-      #xF3551111
-      #x88881111))
+(defun dsp-jaudio-init-mail (crc)
+  "choose JAudio boot-ready mail from [DOLPHIN] UCODE_FLAGS (#x88881111 for light protocol, #xF3551111 for default)"
+  (declare (type u32 crc))
+  (if (/= (jaudio-light-p crc) 0)
+      #x88881111
+      #xF3551111))
 
 (defun dsp-identify-ucode (crc)
-  "classify a DSP ucode by its HashEctor CRC (0 = unknown);
-   table from [DOLPHIN] Source/Core/Core/HW/DSPHLE/UCodes/UCodes.cpp (UCodeFactory)"
   (declare (type u32 crc))
-  (if (= *dsp-iram-len* 0)
-      0
-      (cond
-        ((= crc #x65D6CC6F) 3) ; CARD
-        ((= crc #xDD7E72D5) 4) ; GBA
-        ((or (= crc #x86840740) (= crc #x6CA33A6D) (= crc #xD643001F) (= crc #x6BA3B3EA)
-             (= crc #x24B22038) (= crc #x2FCDF1EC) (= crc #xDF059F68) (= crc #x4BE6A5CB)
-             (= crc #x267FD05A) (= crc #x42F64AC4) (= crc #x56D36052) (= crc #x6C3F6F94)
-             (= crc #xB7EB9A9C) (= crc #xEAEB38CC)) 2) ; Zelda / JAudio
-        ((or (= crc #x3AD3B7AC) (= crc #x3DAF59B9) (= crc #x4E8A8B21) (= crc #x07F88145)
-             (= crc #xE2136399) (= crc #x3389A79E)
-             (= crc #x2EA36CE6) (= crc #x5EF56DA3) (= crc #x347112BA) (= crc #xFA450138)
-             (= crc #xADBC06BD) (= crc #x4CC52064) (= crc #xD9C4BF34) (= crc #x7699AF32)) 1) ; AX / AXWii
-        (t 0))))
+  (dsp-identify-ucode-len crc *dsp-iram-len*))
+
+(defun dsp-reset-to-rom ()
+  "return the DSP HLE state to ROM ucode (used by MAIL_RESET and transient ucodes)"
+  (setq *dsp-ucode-kind* 0 *dsp-ucode-crc* 0 *dsp-pending-mail* 0
+        *dsp-hle-word* 0 *dsp-hle-left* 0 *dsp-hle-at* 0)
+  (sched-cancel ev-dsp-mail)
+  nil)
+
+(defun dsp-swap-ucode (mm len)
+  "switch the active DSP HLE ucode from IRAM at physical MM (LEN bytes), preserving JAudio state on resume"
+  (declare (type u32 mm len))
+  (let* ((crc (if (= len 0) 0 (dsp-iram-crc32 mm len)))
+         (kind (dsp-identify-ucode-len crc len)))
+    (declare (type u32 crc) (type u8 kind))
+    (setq *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-pending-mail* 0
+          *dsp-hle-word* 0 *dsp-hle-left* 0 *dsp-hle-at* 0
+          *dsp-ucode-crc* crc *dsp-ucode-kind* kind)
+    (sched-cancel ev-dsp-mail)
+    (when (= kind 1) (ax-reset))
+    (when (and (= kind 0) (/= len 0))
+      (dsp-note-unknown-ucode crc len 0))
+    (say 2 "dsp: swap ucode kind=" (udec kind) " crc=" (hex crc 8) " iram=" (hex len 4))
+    (if (= kind 2)
+        (when (= (jaudio-init crc) 0)
+          (dsp-send-mail #xDCD10000)
+          (setq *dsp-pending-mail* (dsp-jaudio-init-mail crc)))
+        (dsp-send-mail #xDCD10000)))
+  nil)
 
 (defun dsp-note-unknown-ucode (crc iram-len dram-len)
   "report an unknown DSP ucode CRC and length once per program (up to 8 distinct CRCs) at level 1"
@@ -624,7 +637,7 @@
       (let ((w (aref *dsp-mail-fifo* *dsp-mail-head*)))
         (declare (type u32 w))
         (setq *dsp-mail-latched* w
-              *dsp-mail-head* (logand (+ *dsp-mail-head* 1) 15)
+              *dsp-mail-head* (logand (+ *dsp-mail-head* 1) 63)
               *dsp-mail-count* (- *dsp-mail-count* 1))
         (when (and (= *dsp-lle-active* 0) (= *dsp-mail-count* 0))
           (setq *dspcr* (logandc2 *dspcr* #x80))
@@ -651,6 +664,93 @@
         (sched-cancel ev-aid)))
   nil)
 
+(defun dsp-rom-boot (start-pc)
+  "finish the ROM microcode boot sequence after #x80F3D001 and START-PC"
+  (declare (type u32 start-pc) (ignore start-pc))
+  (let ((crc (if (= *dsp-iram-len* 0) 0 (dsp-iram-crc32 *dsp-iram-mm* *dsp-iram-len*))))
+    (declare (type u32 crc))
+    (setq *dsp-pending-mail* 0
+          *dsp-ucode-crc* crc
+          *dsp-ucode-kind* (dsp-identify-ucode crc))
+    (sched-cancel ev-dsp-mail)
+    (when (= *dsp-ucode-kind* 1) (ax-reset))
+    (when (and (= *dsp-ucode-kind* 0) (/= *dsp-iram-len* 0))
+      (dsp-note-unknown-ucode crc *dsp-iram-len* *dsp-dram-len*))
+    (say 2 "dsp: boot ucode kind=" (udec *dsp-ucode-kind*)
+         " crc=" (hex crc 8)
+         " iram=" (hex *dsp-iram-len* 4)
+         " dram=" (hex *dsp-dram-len* 4))
+    (if (= *dsp-ucode-kind* 2)
+        (when (= (jaudio-init crc) 0)
+          (dsp-send-mail #xDCD10000)
+          (setq *dsp-pending-mail* (dsp-jaudio-init-mail crc)))
+        (dsp-send-mail #xDCD10000))
+    (setq *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
+          *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0))
+  nil)
+
+(defun dsp-ax-submit (addr size)
+  "submit an AX / AXWii command list at ADDR of SIZE words; deliver DSP_YIELD ~2,500 cycles later ([DOLPHIN] AX.cpp)"
+  (declare (type u32 addr) (type u16 size))
+  (ax-process-cmdlist addr size)
+  (setq *ax-cmdlist-size* 0)
+  (when (/= *dsp-pending-mail* 0)
+    (let ((prev *dsp-pending-mail*))
+      (declare (type u32 prev))
+      (setq *dsp-pending-mail* 0)
+      (dsp-send-mail prev)))
+  (setq *dsp-pending-mail* #xDCD10002)
+  (sched-in ev-dsp-mail 2500)
+  nil)
+
+;;; ---- Declarative ROM / AX / CARD / GBA CPU->DSP mailbox commands (core/commands.lisp) --------
+
+(defcommands dsp-hle-mail
+  :width 32 :item m
+  :word *dsp-hle-word* :left *dsp-hle-left* :at *dsp-hle-at*
+  :unknown ((when (= (logand *dsp-said* 1) 0)
+              (setq *dsp-said* (logior *dsp-said* 1))
+              (say 1 "dsp: the mail " (hex *dsp-cpu-mail* 8)
+                   " goes to no microcode (the DSP's are not run): taken at once, each counted")))
+  :doc "ROM loader, AX, CARD, and GBA CPU->DSP mailbox commands ([DOLPHIN] DSPHLE)")
+
+(definsn dsp-hle-mail rom-iram-mm   "10000000 11110011 10100000 00000001" (:then ((setq *dsp-iram-mm* m))))
+(definsn dsp-hle-mail rom-iram-len  "10000000 11110011 10100000 00000010" (:then ((setq *dsp-iram-len* m))))
+(definsn dsp-hle-mail rom-iram-dst  "10000000 11110011 11000000 00000010" (:then ((setq *dsp-iram-dst* m))))
+(definsn dsp-hle-mail rom-dram-mm   "10000000 11110011 11000000 00000001" (:then ((setq *dsp-dram-mm* m))))
+(definsn dsp-hle-mail rom-dram-len  "10000000 11110011 10110000 00000010" (:then ((setq *dsp-dram-len* m))))
+(definsn dsp-hle-mail rom-dram-dst  "10000000 11110011 10110000 00000001" (:then ((setq *dsp-dram-dst* m))))
+(definsn dsp-hle-mail rom-boot-pc   "10000000 11110011 11010000 00000001" (:then ((dsp-rom-boot m))))
+(definsn dsp-hle-mail ax-cmdlist    "10111010 10111110 size:16"
+  (:then ((dsp-ax-submit m (wrap 16 size))))
+  (setq *dsp-ucode-kind* 1 *ax-cmdlist-size* (wrap 16 size)))
+(definsn dsp-hle-mail task-resume   "11001101 11010001 00000000 00000001"
+  ;; MAIL_RESUME: acknowledge silently; replying #xDCD10002 causes an infinite DSPINT storm
+  nil)
+(definsn dsp-hle-mail task-reset    "11001101 11010001 00000000 00000010"
+  (dsp-reset-to-rom) (ax-reset) (dsp-send-mail #xDCD10003))
+(definsn dsp-hle-mail task-continue "11001101 11010001 00000000 00000011"
+  (dsp-send-mail #xDCD10004))
+(definsn dsp-hle-mail sync-f355     "11110011 01010101 tag:16"
+  (dsp-send-mail (if (= tag 0) #xF3551111 insn)))
+(definsn dsp-hle-mail sync-8888     "10001000 10001000 tag:16"
+  (dsp-send-mail (if (= tag 0) #x88881111 insn)))
+(definsn dsp-hle-mail card-unlock   "11111111 00000000 00000000 00000000"
+  (:when (= *dsp-ucode-kind* 3))
+  (dsp-send-mail #x00000001))
+(definsn dsp-hle-mail gba-done      "00000000 00000000 00000000 00000000"
+  (:when (= *dsp-ucode-kind* 4))
+  (setq *dsp-ucode-kind* 0)
+  (dsp-send-mail #xDCD10003))
+(define-commands dsp-hle-mail :take dsp-hle-mail-take)
+
+(defun dsp-rom-loader-mail-p (m)
+  "return 1 if M is a ROM microcode loader command word from DSP-HLE-MAIL"
+  (declare (type u32 m))
+  (command-case dsp-hle-mail m
+    ((rom-iram-mm rom-iram-len rom-iram-dst rom-dram-mm rom-dram-len rom-dram-dst rom-boot-pc) 1)
+    (t 0)))
+
 (defun dsp-mail-sent (m)
   "the CPU's mail M is whole; an interpreted DSP reads it itself, and bit 31 is set until then"
   (declare (type u32 m))
@@ -661,116 +761,9 @@
         (setq *dsp-cpu-mail* (logand m #x7FFFFFFF))
         (when (< *dsp-mails-sent* 32)
           (say 2 "dsp: cpu->dsp mail " (hex m 8)))
-        (cond
-          ((= *dsp-mail-state* 1)
-           (let ((crc (if (= *dsp-iram-len* 0) 0 (dsp-iram-crc32 *dsp-iram-mm* *dsp-iram-len*))))
-             (declare (type u32 crc))
-             (setq *dsp-mail-state* 0
-                   *dsp-zelda-left* 0
-                   *dsp-pending-mail* 0
-                   *dsp-ucode-crc* crc
-                   *dsp-ucode-kind* (dsp-identify-ucode crc))
-             (sched-cancel ev-dsp-mail)
-             (when (= *dsp-ucode-kind* 1) (ax-reset))
-             (when (and (= *dsp-ucode-kind* 0) (/= *dsp-iram-len* 0))
-               (dsp-note-unknown-ucode crc *dsp-iram-len* *dsp-dram-len*))
-             (say 2 "dsp: boot ucode kind=" (udec *dsp-ucode-kind*)
-                  " crc=" (hex crc 8)
-                  " iram=" (hex *dsp-iram-len* 4)
-                  " dram=" (hex *dsp-dram-len* 4))
-             (dsp-send-mail #xDCD10000)
-             (when (= *dsp-ucode-kind* 2)
-               (setq *dsp-pending-mail* (dsp-zelda-init-mail)))
-             (setq *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
-                   *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0)))
-          ((= *dsp-mail-state* 2)
-           (setq *dsp-mail-state* 0)
-           (ax-process-cmdlist m *ax-cmdlist-size*)
-           (setq *ax-cmdlist-size* 0)
-           ;; [DOLPHIN] AX.cpp / AXWii.cpp (SignalWorkEnd): deliver DSP_YIELD ~2,500 cycles later
-           (when (/= *dsp-pending-mail* 0)
-             (let ((prev *dsp-pending-mail*))
-               (declare (type u32 prev))
-               (setq *dsp-pending-mail* 0)
-               (dsp-send-mail prev)))
-           (setq *dsp-pending-mail* #xDCD10002)
-           (sched-in ev-dsp-mail 2500))
-          ((= *dsp-mail-state* 3)
-           (case *dsp-init-slot*
-             (1 (setq *dsp-iram-mm* m))
-             (2 (setq *dsp-iram-len* m))
-             (3 (setq *dsp-iram-dst* m))
-             (4 (setq *dsp-dram-mm* m))
-             (5 (setq *dsp-dram-len* m))
-             (6 (setq *dsp-dram-dst* m)))
-           (setq *dsp-mail-state* 0 *dsp-init-slot* 0))
-          ((= *dsp-mail-state* 4)
-           (cond
-             ((= *dsp-zelda-left* 3)
-              (setq *dsp-zelda-mm* m *dsp-zelda-left* 2))
-             ((= *dsp-zelda-left* 2)
-              (setq *dsp-zelda-ar* m *dsp-zelda-left* 1))
-             (t
-              (let* ((n (logand m #x03FFFFE0))
-                     (to-mm (if (logbitp 31 m) 1 0))
-                     (mm (logand *dsp-zelda-mm* (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
-                     (ar (logand *dsp-zelda-ar* #x03FFFFE0)))
-                (declare (type u32 n mm ar) (type u8 to-mm))
-                (dsp-aram-copy mm ar n to-mm))
-              (setq *dsp-mail-state* 0 *dsp-zelda-left* 0)
-              (dsp-send-mail #xDCD10001))))
-          ((= *dsp-mail-state* 5)
-           (setq *dsp-mail-state* 0)
-           (dsp-send-mail #xDCD10001))
-          ((= m #x80F3A001)
-           (setq *dsp-mail-state* 3 *dsp-init-slot* 1))
-          ((= m #x80F3A002)
-           (setq *dsp-mail-state* 3 *dsp-init-slot* 2))
-          ((= m #x80F3C002)
-           (setq *dsp-mail-state* 3 *dsp-init-slot* 3))
-          ((= m #x80F3C001)
-           (setq *dsp-mail-state* 3 *dsp-init-slot* 4))
-          ((= m #x80F3B002)
-           (setq *dsp-mail-state* 3 *dsp-init-slot* 5))
-          ((= m #x80F3B001)
-           (setq *dsp-mail-state* 3 *dsp-init-slot* 6))
-          ((= m #x80F3D001)
-           (setq *dsp-mail-state* 1))
-          ((= m #xCDD10001)
-           ;; MAIL_RESUME: acknowledge silently; replying #xDCD10002 causes an infinite DSPINT storm
-           nil)
-          ((= m #xCDD10002)
-           (setq *dsp-ucode-kind* 0 *dsp-ucode-crc* 0 *dsp-zelda-left* 0 *dsp-pending-mail* 0)
-           (sched-cancel ev-dsp-mail)
-           (ax-reset)
-           (dsp-send-mail #xDCD10003))
-          ((= m #xCDD10003)
-           (dsp-send-mail #xDCD10004))
-          ((= (logand m #xFFFF0000) #xBABE0000)
-           (setq *dsp-mail-state* 2 *dsp-ucode-kind* 1 *ax-cmdlist-size* (logand m #xFFFF)))
-          ((= (logand m #xFFFF0000) #xF3550000)
-           (setq *dsp-ucode-kind* 2)
-           (dsp-send-mail (if (= (logand m #xFFFF) 0) #xF3551111 m)))
-          ((= (logand m #xFFFF0000) #x88880000)
-           (setq *dsp-ucode-kind* 2)
-           (dsp-send-mail (if (= (logand m #xFFFF) 0) #x88881111 m)))
-          ((and (= *dsp-ucode-kind* 3) (= m #xFF000000))
-           (dsp-send-mail #x00000001))
-          ((and (= *dsp-ucode-kind* 4) (= m #x00000000))
-           (setq *dsp-ucode-kind* 0)
-           (dsp-send-mail #xDCD10003))
-          ((= *dsp-ucode-kind* 2)
-           (cond
-             ((or (= (logand m #xFFFF0000) #x8BF60000)
-                  (= (logand m #xFFFF0000) #x00010000))
-              (setq *dsp-mail-state* 4 *dsp-zelda-left* 3))
-             ((= (logand m #xFFFF0000) #x80000000)
-              (setq *dsp-mail-state* 5))
-             (t
-              (dsp-send-mail #xDCD10001))))
-          (t
-           (when (= (logand *dsp-said* 1) 0)
-             (setq *dsp-said* (logior *dsp-said* 1))
-             (say 1 "dsp: the mail " (hex *dsp-cpu-mail* 8)
-                  " goes to no microcode (the DSP's are not run): taken at once, each counted"))))))
+        (if (and (= *dsp-hle-left* 0)
+                 (= *dsp-ucode-kind* 2)
+                 (or (= (jaudio-accepts-rom-boot-p) 0) (= (dsp-rom-loader-mail-p m) 0)))
+            (jaudio-handle-mail m)
+            (dsp-hle-mail-take m))))
   nil)

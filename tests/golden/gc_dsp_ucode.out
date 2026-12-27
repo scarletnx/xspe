@@ -3,7 +3,8 @@ card (65D6CC6F): kind=3 boot=5CD10000 ready=00000000 probe=00000001
 gba (DD7E72D5): kind=4 boot=5CD10000 ready=00000000 probe=5CD10003
 ax-1 (3AD3B7AC): kind=1 boot=5CD10000 ready=00000000 probe=00000000
 axwii-1 (347112BA): kind=1 boot=5CD10000 ready=00000000 probe=00000000
-zelda-f355 (4BE6A5CB): kind=2 boot=5CD10000 ready=73551111
+jaudio-light (4BE6A5CB): kind=2 boot=5CD10000 ready=08881111
+jaudio-default (86840740): kind=2 boot=5CD10000 ready=73551111
 dsp: unknown ucode crc=11111111 iram=00C0 dram=0000
 unk-small-card-sz (11111111): kind=0 boot=5CD10000 ready=00000000
 unk-small-card-dup (11111111): kind=0 boot=5CD10000 ready=00000000
