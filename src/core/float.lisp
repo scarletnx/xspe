@@ -146,6 +146,8 @@
      unsigned small floats of the texel formats (B10G11R11_UFLOAT's fields,
      src/core/texfmt.lisp TEXFMT-F32-UF): binary16's exponent over 6 and 5
      bits of fraction, the sign bit above them always 0 there")
+  (defvar *float-sem-syms* (mapcar #'car *float-formats*)
+    "Core floating-point primitive symbols and format keywords, derived from float.lisp and shade.lisp.")
   (defparameter *float-format-rules*
     '((:ext68k :explicit t) (:ext68k/24 :explicit t :round :f32) (:ext68k/53 :explicit t :round :f64)
       (:ext68k/sgl :explicit t :precision 24) (:ext68k/p53 :explicit t :precision 53)
@@ -752,10 +754,12 @@
 (defmacro define-ieee-primitive (name args doc ref &rest ref-args)
   "NAME, a primitive whose FMT and RM arguments resolve when it expands, as a
    call of the reference function REF on (FLOAT-DESC FMT) [RM] REF-ARGS (OUT 0)"
-  `(defmacro ,name ,args
-     ,doc
-     (list* (ieee-ref (float-wide-p fmt) ',ref) (float-desc fmt) ,@(if (member 'rm args) '((rounding-form rm)))
-            (list ,@ref-args 0))))
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute) (pushnew ',name *float-sem-syms*))
+     (defmacro ,name ,args
+       ,doc
+       (list* (ieee-ref (float-wide-p fmt) ',ref) (float-desc fmt) ,@(if (member 'rm args) '((rounding-form rm)))
+              (list ,@ref-args 0)))))
 
 (define-ieee-primitive fadd (fmt rm a b) "A + B, correctly rounded" ieee-add a b)
 (define-ieee-primitive fsub (fmt rm a b) "A - B, correctly rounded" ieee-sub a b)
@@ -854,6 +858,11 @@
     `(let ((,v ,a))
        (if (fsubnormal-p ,fmt ,v) (logand ,v ,(float-sign-mask fmt)) ,v))))
 (defmacro fftz (fmt r) `(fdaz ,fmt ,r))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (dolist (s '(ffma ffma-scale fcvt feq flt fle funord fcmp-signals fneg fabs fcopysign
+               fnan-p fsnan-p finf-p fzero-p fsubnormal-p fsign fsig funit-exp
+               fcanon fquiet fdefault-nan finfinity fdaz fftz fflags))
+    (pushnew s *float-sem-syms*)))
 
 (defmacro fflags (op &rest args)
   "the IEEE exception flags the primitive OP raises on its own ARGS (OP's

@@ -304,11 +304,22 @@
           (dolist (e sub) (setf (gethash (car e) h) e))
           (mapcar (lambda (x) (or (gethash (car x) h) x)) base))))
 
-  (defparameter *float-sem-syms*
-    '(fadd fsub fmul ffma fdiv fsqrt fapprox fcvt int-to-f fcvt-to-int fround-int flt fle feq funord
-      fmin fmax fminnum fmaxnum fnan-p finf-p fzero-p fsnan-p fsubnormal-p fabs fneg fcopysign fsign
-      fquiet fcanon fdefault-nan fdaz fftz fconst finfinity :f16 :f32 :f64)
-    "Core floating-point primitive symbols and format keywords.")
+  (defun host-tile-diff-syms (tiles-a tiles-b base-syms)
+    "Union BASE-SYMS with non-generic head/format symbols appearing in tiles that differ between TILES-A and TILES-B."
+    (let ((sa (make-hash-table :test 'equal)) (sb (make-hash-table :test 'equal))
+          (skip '(quote let let* progn if and or not = /= < <= > >= + - * wrap ldb dpb ash
+                  logand logior logxor lognot sext zext :reg :rf :slot))
+          (out base-syms))
+      (dolist (tl tiles-a) (setf (gethash tl sa) t))
+      (dolist (tl tiles-b) (setf (gethash tl sb) t))
+      (labels ((collect (x)
+                 (when (consp x)
+                   (let ((hd (car x)))
+                     (when (and (symbolp hd) (not (member hd skip))) (pushnew hd out))
+                     (unless (eq hd 'quote) (dolist (c (cdr x)) (collect c)))))))
+        (dolist (tl tiles-a) (unless (gethash tl sb) (collect (getf tl :body))))
+        (dolist (tl tiles-b) (unless (gethash tl sa) (collect (getf tl :body)))))
+      out))
 
   (defun vec-fill-indexed (cnt zero draw-fn map-fn)
     "Fresh vector of CNT elements: 0 at ZERO else (DRAW-FN), optionally transformed by (MAP-FN r val)."

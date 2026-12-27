@@ -653,8 +653,9 @@
     (if (or (atom expr) (eq (car expr) 'quote)
             (not (mentions-p expr '(fapprox fadd fsub fmul fdiv ffma fftz fnan-p if))))
         expr
-        (let* ((subs (mapcar #'float-relax (cdr expr)))
-               (e (if (every #'eq subs (cdr expr)) expr (cons (car expr) subs))))
+        (let* ((a (if (consp (car expr)) (float-relax (car expr)) (car expr)))
+               (subs (mapcar #'float-relax (cdr expr)))
+               (e (if (and (eq a (car expr)) (every #'eq subs (cdr expr))) expr (cons a subs))))
           ;; Directed rounding (RM/RP/RZ -> RNE) is gated strictly behind :unsafe
           ;; so :exact builds never silently drop RM/RP/RZ rounding semantics.
           (when (and (eq *grv-float-model* :unsafe)
