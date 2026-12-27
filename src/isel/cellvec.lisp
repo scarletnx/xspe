@@ -914,7 +914,7 @@
              :operand cell-vec-operand-value :word-place 96 :lane-cover ,(name "LANE-COVER") ,@entries)))))
 
   (define-cell-vectors :spu "SPU" :isa.spu spu-derive-vec-tile :spu-vec :unify-hook insn-unify-hook-64)
-  (define-cell-vectors :vmx "PPU" :isa.ppc vmx-derive-vec-tile :vmx)
+  (define-cell-vectors :vmx "PPU" :isa.ppc vmx-derive-vec-tile :vmx :fenv (:denorm :preserve :nan :preserve))
 
   ;; a scalar host's tiles and a vector host's in one table, an operand's or a result's kind saying whose it is
   (defun cell-vector-kind-p (kind) (or (eq kind :v128) (and (lane-kind-width kind) t) (and (consp kind) (eq (car kind) :imm))))

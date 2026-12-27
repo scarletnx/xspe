@@ -452,14 +452,14 @@
                               "~A: ~D ~S, expected ~D ~S" title (getf r :optimized-insns) got count strategies)
                    r)))
           ;; a shift by zero keeps the flags: no kind has its formulas, so none is deferred
-          (plan "x86 SHL64 (exit-live=:all)" ppu 27 '(:eager) :all 'isa.x86::shl.r/m64.imm8)
+          (plan "x86 SHL64 (exit-live=:all)" ppu 26 '(:eager) :all 'isa.x86::shl.r/m64.imm8)
           ;; a logical operation's AF is undefined, so it is deferred with the others
           (plan "x86 AND64 (exit-live=:all)" ppu 5 '(:lazy-op) :all 'isa.x86::and.r/m64.r64)
           ;; no predicate is a parity: PF is computed, not left out
           (plan "x86 CMP64; JP" rv64 26 '(:eager :passthrough) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jp.rel8)
-          ;; a compare of the PPU leaves no overflow, and RV64 has no cover of one
-          (plan "x86 CMP64; JO" ppu 8 '(:eager :passthrough) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
-          (plan "x86 CMP64; JO" rv64 7 '(:eager :passthrough) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
+          ;; no compare of the PPU or RV64 leaves an overflow: it is the sign of (a ^ b) & (a ^ (a - b))
+          (plan "x86 CMP64; JO" ppu 7 '(:fuse :fused-consumer) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
+          (plan "x86 CMP64; JO" rv64 6 '(:fuse :fused-consumer) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
           (plan "x86 CMP64; JO" a64 2 '(:fuse :fused-consumer) nil 'isa.x86::cmp.r/m64.r64 'isa.x86::jo.rel8)
           ;; the result's test is not the operands' order: two compares on the PPU
           (plan "x86 SUB64; JS; JB" ppu 5 '(:lazy-op :fused-consumer :fused-consumer) nil
@@ -476,7 +476,7 @@
           (plan "x86 CMP8; JL" ppu 4 '(:fuse :fused-consumer) nil 'isa.x86::cmp.r/m8.r8 'isa.x86::jl.rel8)
           ;; a budget too small to tell the operation: said, and eager
           (let ((r (let ((*prove-budget* 1))
-                     (plan "x86 CMP64 (exit-live=:all, one conflict)" ppu 26 '(:eager) :all
+                     (plan "x86 CMP64 (exit-live=:all, one conflict)" ppu 25 '(:eager) :all
                            'isa.x86::cmp.r/m64.r64))))
             (assert-ff (equal (getf r :undecided) '((isa.x86::cmp.r/m64.r64 :cmp)))
                        "a kind left unknown: ~S" (getf r :undecided))))

@@ -30,14 +30,14 @@ add.r/m64.imm32: dest -, sf -, zf -, pf -, of -, af -, cf -
 add.r/m16.imm8: dest -, sf -, zf -, pf -, of -, af -, cf -
 add.r/m32.imm8: dest -, sf -, zf -, pf -, of -, af -, cf -
 add.r/m64.imm8: dest -, sf -, zf -, pf -, of -, af -, cf -
-add.r/m8.r8: dest 5, sf 4, zf 5, pf -, of -, af 6, cf 6
-add.r/m16.r16: dest 6, sf 4, zf 5, pf -, of -, af 6, cf 6
-add.r/m32.r32: dest 2, sf 3, zf 4, pf -, of -, af 6, cf 6
-add.r/m64.r64: dest 1, sf 3, zf 4, pf -, of -, af 6, cf 4
-add.r8.r/m8: dest 5, sf 4, zf 5, pf -, of -, af 6, cf 6
-add.r16.r/m16: dest 6, sf 4, zf 5, pf -, of -, af 6, cf 6
-add.r32.r/m32: dest 2, sf 3, zf 4, pf -, of -, af 6, cf 6
-add.r64.r/m64: dest 1, sf 3, zf 4, pf -, of -, af 6, cf 4
+add.r/m8.r8: dest 5, sf 4, zf 5, pf -, of 10, af 6, cf 6
+add.r/m16.r16: dest 6, sf 4, zf 5, pf -, of 10, af 6, cf 6
+add.r/m32.r32: dest 2, sf 3, zf 4, pf -, of 10, af 6, cf 6
+add.r/m64.r64: dest 1, sf 3, zf 4, pf -, of 6, af 6, cf 4
+add.r8.r/m8: dest 5, sf 4, zf 5, pf -, of 10, af 6, cf 6
+add.r16.r/m16: dest 6, sf 4, zf 5, pf -, of 10, af 6, cf 6
+add.r32.r/m32: dest 2, sf 3, zf 4, pf -, of 10, af 6, cf 6
+add.r64.r/m64: dest 1, sf 3, zf 4, pf -, of 6, af 6, cf 4
 adox.r32.r/m32: dest 3, of -
 adox.r64.r/m64: dest 2, of -
 and.al.imm8: dest 5, af u, of 1, cf 1, sf 4, zf 5, pf -
@@ -193,27 +193,27 @@ cmp.r/m64.imm32: sf -, zf -, pf -, of -, af -, cf -
 cmp.r/m16.imm8: sf -, zf -, pf -, of -, af -, cf -
 cmp.r/m32.imm8: sf -, zf -, pf -, of -, af -, cf -
 cmp.r/m64.imm8: sf -, zf -, pf -, of -, af -, cf -
-cmp.r/m8.r8: sf 4, zf 5, pf -, of -, af -, cf -
-cmp.r/m16.r16: sf 4, zf 5, pf -, of -, af -, cf -
-cmp.r/m32.r32: sf 3, zf 4, pf -, of -, af -, cf -
-cmp.r/m64.r64: sf 3, zf 4, pf -, of -, af -, cf -
-cmp.r8.r/m8: sf 4, zf 5, pf -, of -, af -, cf -
-cmp.r16.r/m16: sf 4, zf 5, pf -, of -, af -, cf -
-cmp.r32.r/m32: sf 3, zf 4, pf -, of -, af -, cf -
-cmp.r64.r/m64: sf 3, zf 4, pf -, of -, af -, cf -
-cmpxchg.r/m8.r8: dest 14, sf 4, zf 5, pf -, implicit -, of -, af -, cf -
-cmpxchg.r/m16.r16: dest 15, sf 4, zf 5, pf -, implicit -, of -, af -, cf -
-cmpxchg.r/m32.r32: dest 9, sf 3, zf 4, pf -, implicit -, of -, af -, cf -
-cmpxchg.r/m64.r64: dest 7, sf 3, zf 4, pf -, implicit -, of -, af -, cf -
+cmp.r/m8.r8: sf 4, zf 5, pf -, of 8, af -, cf -
+cmp.r/m16.r16: sf 4, zf 5, pf -, of 8, af -, cf -
+cmp.r/m32.r32: sf 3, zf 4, pf -, of 8, af -, cf -
+cmp.r/m64.r64: sf 3, zf 4, pf -, of 5, af -, cf -
+cmp.r8.r/m8: sf 4, zf 5, pf -, of 8, af -, cf -
+cmp.r16.r/m16: sf 4, zf 5, pf -, of 8, af -, cf -
+cmp.r32.r/m32: sf 3, zf 4, pf -, of 8, af -, cf -
+cmp.r64.r/m64: sf 3, zf 4, pf -, of 5, af -, cf -
+cmpxchg.r/m8.r8: dest 14, sf 4, zf 5, pf -, implicit -, of 9, af -, cf -
+cmpxchg.r/m16.r16: dest 15, sf 4, zf 5, pf -, implicit -, of 9, af -, cf -
+cmpxchg.r/m32.r32: dest 9, sf 3, zf 4, pf -, implicit -, of 9, af -, cf -
+cmpxchg.r/m64.r64: dest 7, sf 3, zf 4, pf -, implicit -, of 5, af -, cf -
 crc32.r32.r/m8: dest -
 crc32.r32.r/m16: dest -
 crc32.r32.r/m32: dest -
 crc32.r64.r/m8: dest -
 crc32.r64.r/m64: dest -
-dec.r/m8: dest 5, sf 4, zf 5, pf -, of -, af -
-dec.r/m16: dest 7, sf 5, zf 6, pf -, of -, af -
-dec.r/m32: dest 3, sf 4, zf 5, pf -, of -, af -
-dec.r/m64: dest 2, sf 4, zf 5, pf -, of -, af -
+dec.r/m8: dest 5, sf 4, zf 5, pf -, of 8, af -
+dec.r/m16: dest 7, sf 5, zf 6, pf -, of 9, af -
+dec.r/m32: dest 3, sf 4, zf 5, pf -, of 9, af -
+dec.r/m64: dest 2, sf 4, zf 5, pf -, of 6, af -
 div.r/m8: form x
 div.r/m16: form x
 div.r/m32: form x
@@ -236,10 +236,10 @@ imul.r64.r/m64.imm8: dest -, sf u, zf u, af u, pf u, cf -, of -
 imul.r16.r/m16.imm16: dest -, sf u, zf u, af u, pf u, cf -, of -
 imul.r32.r/m32.imm32: dest -, sf u, zf u, af u, pf u, cf -, of -
 imul.r64.r/m64.imm32: dest -, sf u, zf u, af u, pf u, cf -, of -
-inc.r/m8: dest 5, sf 4, zf 5, pf -, of -, af 6
-inc.r/m16: dest 6, sf 4, zf 5, pf -, of -, af 6
-inc.r/m32: dest 2, sf 3, zf 4, pf -, of -, af 6
-inc.r/m64: dest 1, sf 3, zf 4, pf -, of -, af 6
+inc.r/m8: dest 5, sf 4, zf 5, pf -, of 12, af 6
+inc.r/m16: dest 6, sf 4, zf 5, pf -, of 12, af 6
+inc.r/m32: dest 2, sf 3, zf 4, pf -, of 12, af 6
+inc.r/m64: dest 1, sf 3, zf 4, pf -, of 7, af 6
 jmp.r/m64: 
 lzcnt.r16.r/m16: dest -, of u, sf u, af u, pf u, zf -, cf -
 lzcnt.r32.r/m32: dest 2, of u, sf u, af u, pf u, zf 11, cf 11
@@ -277,10 +277,10 @@ mul.r/m8: sf u, zf u, af u, pf u, implicit -
 mul.r/m16: sf u, zf u, af u, pf u, implicit -, implicit -
 mul.r/m32: sf u, zf u, af u, pf u, implicit 1, implicit 2
 mul.r/m64: sf u, zf u, af u, pf u, implicit 1, implicit 1
-neg.r/m8: dest 5, sf 4, zf 5, pf -, of -, af -, cf 10
-neg.r/m16: dest 6, sf 4, zf 5, pf -, of -, af -, cf 10
-neg.r/m32: dest 2, sf 3, zf 4, pf -, of -, af -, cf 9
-neg.r/m64: dest 1, sf 3, zf 4, pf -, of -, af -, cf 9
+neg.r/m8: dest 5, sf 4, zf 5, pf -, of 5, af -, cf 10
+neg.r/m16: dest 6, sf 4, zf 5, pf -, of 5, af -, cf 10
+neg.r/m32: dest 2, sf 3, zf 4, pf -, of 5, af -, cf 9
+neg.r/m64: dest 1, sf 3, zf 4, pf -, of 3, af -, cf 9
 not.r/m8: dest 5
 not.r/m16: dest 6
 not.r/m32: dest 4
@@ -451,14 +451,14 @@ sub.r/m64.imm32: dest -, sf -, zf -, pf -, of -, af -, cf -
 sub.r/m16.imm8: dest -, sf -, zf -, pf -, of -, af -, cf -
 sub.r/m32.imm8: dest -, sf -, zf -, pf -, of -, af -, cf -
 sub.r/m64.imm8: dest -, sf -, zf -, pf -, of -, af -, cf -
-sub.r/m8.r8: dest 5, sf 4, zf 5, pf -, of -, af -, cf -
-sub.r/m16.r16: dest 6, sf 4, zf 5, pf -, of -, af -, cf -
-sub.r/m32.r32: dest 2, sf 3, zf 4, pf -, of -, af -, cf -
-sub.r/m64.r64: dest 1, sf 3, zf 4, pf -, of -, af -, cf -
-sub.r8.r/m8: dest 5, sf 4, zf 5, pf -, of -, af -, cf -
-sub.r16.r/m16: dest 6, sf 4, zf 5, pf -, of -, af -, cf -
-sub.r32.r/m32: dest 2, sf 3, zf 4, pf -, of -, af -, cf -
-sub.r64.r/m64: dest 1, sf 3, zf 4, pf -, of -, af -, cf -
+sub.r/m8.r8: dest 5, sf 4, zf 5, pf -, of 9, af -, cf -
+sub.r/m16.r16: dest 6, sf 4, zf 5, pf -, of 9, af -, cf -
+sub.r/m32.r32: dest 2, sf 3, zf 4, pf -, of 9, af -, cf -
+sub.r/m64.r64: dest 1, sf 3, zf 4, pf -, of 5, af -, cf -
+sub.r8.r/m8: dest 5, sf 4, zf 5, pf -, of 9, af -, cf -
+sub.r16.r/m16: dest 6, sf 4, zf 5, pf -, of 9, af -, cf -
+sub.r32.r/m32: dest 2, sf 3, zf 4, pf -, of 9, af -, cf -
+sub.r64.r/m64: dest 1, sf 3, zf 4, pf -, of 5, af -, cf -
 test.al.imm8: af u, of 1, cf 1, pf -, zf 11, sf 4
 test.ax.imm16: af u, of 1, cf 1, pf -, zf 11, sf 4
 test.eax.imm32: af u, of 1, cf 1, pf -, zf -, sf -
@@ -476,10 +476,10 @@ tzcnt.r32.r/m32: dest -, of u, sf u, af u, pf u, zf -, cf -
 tzcnt.r64.r/m64: dest -, of u, sf u, af u, pf u, zf -, cf -
 ud01.r32.r/m32: form x
 ud1.r32.r/m32: form x
-xadd.r/m8.r8: dest 5, src 4, sf 4, zf 5, pf -, of -, af 6, cf 6
-xadd.r/m16.r16: dest 6, src 5, sf 4, zf 5, pf -, of -, af 6, cf 6
-xadd.r/m32.r32: dest 2, src 1, sf 3, zf 4, pf -, of -, af 6, cf 6
-xadd.r/m64.r64: dest 1, src 0, sf 3, zf 4, pf -, of -, af 6, cf 4
+xadd.r/m8.r8: dest 5, src 4, sf 4, zf 5, pf -, of 10, af 6, cf 6
+xadd.r/m16.r16: dest 6, src 5, sf 4, zf 5, pf -, of 10, af 6, cf 6
+xadd.r/m32.r32: dest 2, src 1, sf 3, zf 4, pf -, of 10, af 6, cf 6
+xadd.r/m64.r64: dest 1, src 0, sf 3, zf 4, pf -, of 6, af 6, cf 4
 xchg.ax.r16: dest 5, src 5
 xchg.r16.ax: dest 5, src 5
 xchg.eax.r32: dest 1, src 1
@@ -547,7 +547,7 @@ pf: covered 3, not covered 222, undefined 59
 af: covered 25, not covered 99, undefined 160
 zf: covered 118, not covered 125, undefined 17
 sf: covered 114, not covered 121, undefined 49
-of: covered 98, not covered 122, undefined 78
+of: covered 142, not covered 78, undefined 78
 form: unread 47
 andnpd.xmm.xmm/m128: w64 -
 andnps.xmm.xmm/m128: w32 -

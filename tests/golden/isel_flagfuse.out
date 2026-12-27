@@ -18,34 +18,34 @@
   6502 ADC-IMM (D=0): 4/4 lazy formulas SAT-proved
   A64 ADDS-64: 4/4 lazy formulas SAT-proved
 === 3. x86-64 -> PowerPC/Cell PPU ===
-x86 CMP64; JL [ppc]: insns 30 -> 2 (live-only 11, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; JGE [ppc]: insns 30 -> 2 (live-only 11, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; JB [ppc]: insns 29 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; JAE [ppc]: insns 29 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; JE [ppc]: insns 29 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; JNE [ppc]: insns 29 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP32; JL [ppc]: insns 30 -> 2 (live-only 11, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 TEST64 r,r; JZ [ppc]: insns 29 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 TEST64 a,b; JNZ [ppc]: insns 29 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 SUB64; JB [ppc]: insns 30 -> 3 (live-only 7, -90%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 SUB64; JZ [ppc]: insns 30 -> 2 (live-only 7, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; SETL [ppc]: insns 29 -> 3 (live-only 10, -89%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; CMOVL [ppc]: insns 31 -> 7 (live-only 12, -77%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 ADD64; ADC64 (HW carry) [ppc]: insns 56 -> 2 (live-only 7, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 SUB64; SBB64 (HW borrow) [ppc]: insns 56 -> 2 (live-only 7, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 ADD32; ADC32 (SW carry) [ppc]: insns 56 -> 4 (live-only 7, -92%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 ADD64; INC64; ADC64; JNZ [ppc]: insns 83 -> 4 (live-only 14, -95%) | flag-mats 17 -> 0 (-100%) | fused=2 lazy=0 | SAT 2/2
-x86 CMP64; JE; JL (lazy CR0 reuse) [ppc]: insns 33 -> 3 (live-only 17, -90%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
-x86 CMP64; JL; JB (signed+unsigned) [ppc]: insns 33 -> 4 (live-only 17, -87%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
-x86 ADD64; SUB64 (exit-live=:all) [ppc]: insns 54 -> 6 (live-only 28, -88%) | flag-mats 12 -> 0 (-100%) | fused=0 lazy=1 | SAT 6/6
+x86 CMP64; JL [ppc]: insns 29 -> 2 (live-only 11, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JGE [ppc]: insns 29 -> 2 (live-only 11, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JB [ppc]: insns 28 -> 2 (live-only 6, -92%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JAE [ppc]: insns 28 -> 2 (live-only 6, -92%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JE [ppc]: insns 28 -> 2 (live-only 6, -92%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JNE [ppc]: insns 28 -> 2 (live-only 6, -92%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP32; JL [ppc]: insns 29 -> 2 (live-only 11, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 TEST64 r,r; JZ [ppc]: insns 28 -> 2 (live-only 6, -92%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 TEST64 a,b; JNZ [ppc]: insns 28 -> 2 (live-only 6, -92%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 SUB64; JB [ppc]: insns 29 -> 3 (live-only 7, -89%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 SUB64; JZ [ppc]: insns 29 -> 2 (live-only 7, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; SETL [ppc]: insns 28 -> 3 (live-only 10, -89%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; CMOVL [ppc]: insns 30 -> 7 (live-only 12, -76%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 ADD64; ADC64 (HW carry) [ppc]: insns 54 -> 2 (live-only 7, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 SUB64; SBB64 (HW borrow) [ppc]: insns 54 -> 2 (live-only 7, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 ADD32; ADC32 (SW carry) [ppc]: insns 54 -> 4 (live-only 7, -92%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 ADD64; INC64; ADC64; JNZ [ppc]: insns 80 -> 4 (live-only 14, -95%) | flag-mats 17 -> 0 (-100%) | fused=2 lazy=0 | SAT 2/2
+x86 CMP64; JE; JL (lazy CR0 reuse) [ppc]: insns 32 -> 3 (live-only 17, -90%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
+x86 CMP64; JL; JB (signed+unsigned) [ppc]: insns 32 -> 4 (live-only 17, -87%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
+x86 ADD64; SUB64 (exit-live=:all) [ppc]: insns 52 -> 6 (live-only 27, -88%) | flag-mats 12 -> 0 (-100%) | fused=0 lazy=1 | SAT 6/6
 === 4. x86-64 -> A64 ===
-x86 TEST64 r,r; JZ [a64]: insns 31 -> 1 (live-only 5, -96%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 SUB64; JB [a64]: insns 32 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; SETL [a64]: insns 31 -> 2 (live-only 12, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; CMOVL [a64]: insns 33 -> 2 (live-only 14, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 ADD64; ADC64 [a64]: insns 60 -> 2 (live-only 6, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 ADD32; ADC32 [a64]: insns 60 -> 2 (live-only 6, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64; JL; JB (unified NZCV) [a64]: insns 35 -> 3 (live-only 18, -91%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
+x86 TEST64 r,r; JZ [a64]: insns 30 -> 1 (live-only 5, -96%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 SUB64; JB [a64]: insns 31 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; SETL [a64]: insns 30 -> 2 (live-only 12, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; CMOVL [a64]: insns 32 -> 2 (live-only 14, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 ADD64; ADC64 [a64]: insns 58 -> 2 (live-only 6, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 ADD32; ADC32 [a64]: insns 58 -> 2 (live-only 6, -96%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JL; JB (unified NZCV) [a64]: insns 34 -> 3 (live-only 18, -91%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
 === 5. x86-64 -> RV64 (zero flags register) ===
 x86 CMP64; JL [rv64]: insns 41 -> 1 (live-only 10, -97%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 x86 CMP64; JB [rv64]: insns 40 -> 1 (live-only 3, -97%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
@@ -69,20 +69,20 @@ x86 ADD64; SUB64 (native eager) [x86]: insns 2 -> 2 (live-only 2, -0%) | flag-ma
   32-bit ADC with 64-bit XER[CA] : refuted
   x86 SBB with add-carry : refuted
 === 9. No Formula, No Fusion: Eager ===
-x86 SHL64 (exit-live=:all) [ppc]: insns 27 -> 27 (live-only 27, -0%) | flag-mats 6 -> 6 (-0%) | fused=0 lazy=0 | SAT 0/0
-x86 AND64 (exit-live=:all) [ppc]: insns 27 -> 5 (live-only 27, -81%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 6/6
+x86 SHL64 (exit-live=:all) [ppc]: insns 26 -> 26 (live-only 26, -0%) | flag-mats 6 -> 6 (-0%) | fused=0 lazy=0 | SAT 0/0
+x86 AND64 (exit-live=:all) [ppc]: insns 26 -> 5 (live-only 26, -80%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 6/6
 x86 CMP64; JP [rv64]: insns 40 -> 26 (live-only 26, -35%) | flag-mats 6 -> 1 (-83%) | fused=0 lazy=0 | SAT 0/0
-x86 CMP64; JO [ppc]: insns 29 -> 8 (live-only 8, -72%) | flag-mats 6 -> 1 (-83%) | fused=0 lazy=0 | SAT 1/1
-x86 CMP64; JO [rv64]: insns 40 -> 7 (live-only 7, -82%) | flag-mats 6 -> 1 (-83%) | fused=0 lazy=0 | SAT 1/1
-x86 CMP64; JO [a64]: insns 31 -> 2 (live-only 9, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 SUB64; JS; JB [ppc]: insns 33 -> 5 (live-only 12, -84%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
+x86 CMP64; JO [ppc]: insns 28 -> 7 (live-only 8, -75%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JO [rv64]: insns 40 -> 6 (live-only 7, -85%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; JO [a64]: insns 30 -> 2 (live-only 9, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 SUB64; JS; JB [ppc]: insns 32 -> 5 (live-only 12, -84%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
 x86 CMP64; JB; SBB64; JZ [rv64]: insns 83 -> 6 (live-only 10, -92%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=1 | SAT 2/2
 x86 AND64; JB [rv64]: insns 41 -> 1 (live-only 4, -97%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 x86 ADD64; JB [rv64]: insns 41 -> 2 (live-only 4, -95%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 x86 CMP64; CMOVL [rv64]: insns 43 -> 5 (live-only 12, -88%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 x86 SUB8; JB [a64]: insns 30 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 x86 CMP8; JL [ppc]: insns 28 -> 4 (live-only 11, -85%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-x86 CMP64 (exit-live=:all, one conflict) [ppc]: insns 26 -> 26 (live-only 26, -0%) | flag-mats 6 -> 6 (-0%) | fused=0 lazy=0 | SAT 0/0 | undecided kinds ((isa.x86::cmp.r/m64.r64 :cmp))
+x86 CMP64 (exit-live=:all, one conflict) [ppc]: insns 25 -> 25 (live-only 25, -0%) | flag-mats 6 -> 6 (-0%) | fused=0 lazy=0 | SAT 0/0 | undecided kinds ((isa.x86::cmp.r/m64.r64 :cmp))
 === Summary ===
-Total SAT proofs: 149/149 proved | Fused pairs: 38 | Insns: 1551 -> 102 (-93%) | Flag-mats: 296 -> 6 (-97%)
+Total SAT proofs: 149/149 proved | Fused pairs: 38 | Insns: 1516 -> 102 (-93%) | Flag-mats: 296 -> 6 (-97%)
 [exit 0]
