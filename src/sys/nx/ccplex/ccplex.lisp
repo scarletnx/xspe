@@ -767,6 +767,46 @@
     (loop for n from (+ last 1) below +ccplex-cores+ do (ccplex-turn n))
     ran))
 
+(defun ccplex-timer-us-left (ctl cval cnt max-us)
+  "how many microseconds up to MAX-US may pass before the timer (CTL, CVAL, current count CNT)
+   changes its output (ENABLE and not IMASK and CNT >= CVAL); returns at least 1 when current us is safe"
+  (declare (type u64 ctl cval cnt max-us))
+  (if (/= (logand ctl 3) 1)
+      max-us
+      (let ((need (if (< cnt cval)
+                      (- cval cnt)
+                      (let ((to-wrap (- #xFFFFFFFFFFFFFFFF cnt)))
+                        (if (< to-wrap #x100000000) (+ to-wrap 1) #x100000000)))))
+        (declare (type u64 need))
+        (when (> need #x100000000) (setq need #x100000000))
+        ;; In d us, ctr-ticks(u + d) - ctr-ticks(u) <= floor((96*d + 4) / 5).
+        ;; Choose safe so floor((96*safe + 4) / 5) <= need - 1: us 0 .. safe keep the output unchanged.
+        (let ((d (if (< need 21)
+                     1
+                     (+ 1 (floor (- (* 5 (- need 1)) 4) 96)))))
+          (declare (type u64 d))
+          (if (< d max-us) d max-us)))))
+
+(defun ccplex-next-timer-us (max-us)
+  "how many microseconds up to MAX-US may pass before any running core's generic timer output changes;
+   returns at least 1 when MAX-US >= 1 (assuming the current microsecond was already checked)"
+  (declare (type u64 max-us))
+  (when (or (= max-us 0) (not (logbitp 0 (dev-reg *sysctr* 0))))
+    (return-from ccplex-next-timer-us max-us))
+  (let ((now (soc-counter))
+        (best max-us))
+    (declare (type u64 now best))
+    (dotimes (n +ccplex-cores+)
+      (when (and (/= (soc-cpu-running n) 0) (not (logbitp n *ccplex-stopped*)))
+        (let* ((sr (a64-sr (aref *ccplex* n)))
+               (v (wrap 64 (- now (aref sr isa.a64::+sr-cntvoff-el2+)))))
+          (declare (type u64 v))
+          (setq best (ccplex-timer-us-left (aref sr isa.a64::+sr-cntps-ctl-el1+) (aref sr isa.a64::+sr-cntps-cval-el1+) now best))
+          (setq best (ccplex-timer-us-left (aref sr isa.a64::+sr-cntp-ctl-el0+)  (aref sr isa.a64::+sr-cntp-cval-el0+)  now best))
+          (setq best (ccplex-timer-us-left (aref sr isa.a64::+sr-cntv-ctl-el0+)  (aref sr isa.a64::+sr-cntv-cval-el0+)  v   best))
+          (setq best (ccplex-timer-us-left (aref sr isa.a64::+sr-cnthp-ctl-el2+) (aref sr isa.a64::+sr-cnthp-cval-el2+) now best)))))
+    best))
+
 (defun ccplex-skip-quiet (n)
   "when the all-quiet cache holds, advance all quiet cores' counts by N and return 1; else 0"
   (declare (type u32 n))
