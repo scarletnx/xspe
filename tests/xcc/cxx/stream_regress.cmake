@@ -337,7 +337,37 @@ int main() {
   return (int)(im.a + im.b + read_b(bp) + cp->x);
 }
 ")
-    # 11. -c TU: static function pointer passed to host C caller + constexpr char[] referenced only by it
+    check_xcc_run(run_ebo_union_move 42 "
+struct EmptyTag {};
+struct OptBase {
+  union Storage {
+    EmptyTag empty;
+    unsigned long long val;
+    Storage() : empty{} {}
+    Storage(unsigned long long v) : val(v) {}
+  } storage;
+  bool engaged;
+  OptBase(unsigned long long v) : storage(v), engaged(true) {}
+};
+struct Opt : OptBase, EmptyTag {
+  Opt(unsigned long long v) : OptBase(v), EmptyTag() {}
+};
+struct Noisy {
+  int st;
+  Noisy() : st(1) {}
+  Noisy(Noisy &&o) : st(2) { o.st = 10; }
+  Noisy(const Noisy &) : st(3) {}
+};
+int main() {
+  Opt o(0x3fffULL);
+  if (o.storage.val != 0x3fffULL || !o.engaged) return 1;
+  Noisy n;
+  auto fn = [m = static_cast<Noisy&&>(n)]() { return m.st; };
+  if (n.st != 10 || fn() != 2) return 2;
+  return 42;
+}
+")
+    # 11. -c TU: static function pointer passed to host C caller + constexpr char[] + dynamic new T[n]()
     if(CMAKE_C_COMPILER AND UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
         set(f_cb "${OUT}/tu_static_cb.cpp")
         set(o_cb "${OUT}/tu_static_cb.o")
@@ -347,6 +377,14 @@ int main() {
 extern \"C\" void register_cb(int (*fn)(void));
 constexpr char kMsg[] = \"hello \" \"world\";
 static int run_cb() {
+  int cnt = 20;
+  unsigned char *p = new unsigned char[cnt]();
+  int z = 0;
+  for (int i = 0; i < cnt; ++i) { z += p[i]; p[i] = (unsigned char)i; }
+  int s2 = 0;
+  for (int i = 0; i < cnt; ++i) s2 += p[i];
+  delete[] p;
+  if (z != 0 || s2 != 190) return -1;
   int sum = 0;
   for (int i = 0; i < (int)(sizeof(kMsg) - 1); ++i) sum += kMsg[i];
   return sum;
@@ -355,6 +393,9 @@ struct Reg { Reg() { register_cb(&run_cb); } };
 static Reg g_reg;
 ")
         file(WRITE "${c_cb}" "
+#include <stdlib.h>
+void *_Znam(unsigned long n) { return malloc(n); }
+void _ZdaPv(void *p) { free(p); }
 static int (*saved_fn)(void);
 void register_cb(int (*fn)(void)) { saved_fn = fn; }
 int main(void) {
