@@ -6,7 +6,11 @@
 (defun gd-isg1-assert (cond msg)
   (unless cond (error "grvdxil_isg1: ~A" msg)))
 
-;; (a) gd-setup-gfx-sigs-iface omits unused VS inputs (*gd-in-mask* == 0) and preserves live read masks.
+(defun gd-isg1-setup (stage)
+  (isa.dxil:dxil-setup-gfx-sigs-iface *gd-m* *gd-iface* stage *gd-in-attr-types* *gd-out-rt-types*
+                                      *gd-in-mask* *gd-in-sig* *gd-in-sig-i32* *gd-out-sig* *gd-out-sig-i32*))
+
+;; (a) dxil-setup-gfx-sigs-iface omits unused VS inputs (*gd-in-mask* == 0) and preserves live read masks.
 (let ((m *gd-m*)
       (f *gd-iface*))
   (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-vs+)
@@ -22,7 +26,7 @@
         (aref *gd-in-mask* 1) 0
         (aref *gd-in-mask* 2) #x01
         (aref *gd-out-mask* 0) #x0F)
-  (gd-setup-gfx-sigs-iface isa.dxil:+dxil-stage-vs+)
+  (gd-isg1-setup isa.dxil:+dxil-stage-vs+)
   (gd-isg1-assert (= (isa.dxil::dxm-sig-in-n m) 2)
                   (format nil "expected 2 ISG1 elements, got ~D" (isa.dxil::dxm-sig-in-n m)))
   (gd-isg1-assert (and (= (aref *gd-in-sig* 0) 0)
@@ -78,7 +82,7 @@
   (setf (aref *gd-in-mask* 0) #x0F
         (aref *gd-in-mask* 1) #x01
         (aref *gd-out-mask* 0) #x0F)
-  (gd-setup-gfx-sigs-iface isa.dxil:+dxil-stage-ps+)
+  (gd-isg1-setup isa.dxil:+dxil-stage-ps+)
   (gd-isg1-assert (= (isa.dxil::dxm-sig-in-n m) 3)
                   (format nil "expected 3 PS ISG1 elements with SV_IsFrontFace, got ~D"
                           (isa.dxil::dxm-sig-in-n m)))
@@ -109,7 +113,7 @@
         (aref *gd-in-mask* 1) #x0F
         (aref *gd-in-mask* 2) #x01
         (aref *gd-out-mask* 0) #x0F)
-  (gd-setup-gfx-sigs-iface isa.dxil:+dxil-stage-ps+)
+  (gd-isg1-setup isa.dxil:+dxil-stage-ps+)
   (gd-isg1-assert (= (isa.dxil::dxm-sig-in-n m) 3)
                   (format nil "expected 3 PS ISG1 elements with point-coord + front-facing, got ~D"
                           (isa.dxil::dxm-sig-in-n m)))
