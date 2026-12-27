@@ -357,11 +357,43 @@
     (o1-check "tex close mru" (pc-tex-last c) (pair-textures))
     (o1-check "tex close lookup miss" (pair-texture-find c #x500000 #x8000) #xFFFFFFFF)))
 
+(defun o1-test-pair-modules ()
+  (let ((p (make-present))
+        (c (make-pair-cache)))
+    (present-reset-common p)
+    (pair-cache-open c)
+    ;; Store a copy/fragment shader in slot 0 BEFORE the vertex shader (key 1) in slot 1.
+    (let ((fs0 (pair-module-store c p #x1002 #xF000))
+          (vs1 (pair-module-store c p 1 #xA001)))
+      (o1-check "mod fs0 slot" fs0 1)
+      (o1-check "mod vs1 slot" vs1 2)
+      ;; Cache a pipeline referencing vs=#xA001 and fs=#xF000.
+      (present-pipeline-store p #x7001 #x8801 #xA001 #xF000)
+      (o1-check "mod pipe before evict" (present-pipeline-find p #x7001) #x8801)
+      ;; Fill remaining 62 slots, then wrap around well past slot 1.
+      (dotimes (i 130)
+        (pair-module-store c p (+ #x2002 (* i 2)) (+ #xB000 i)))
+      ;; Vertex shader (key 1) in slot 1 must NEVER be evicted or overwritten.
+      (o1-check "mod vs1 kept at slot 2" (pair-module-find c 1) 2)
+      (o1-check "mod vs1 handle intact" (pair-module-at c 1) #xA001)
+      ;; Evicted fs0 (#xF000) must have been retired and its cached pipeline invalidated.
+      (o1-check "mod evicted fs0 pipe invalidated" (present-pipeline-find p #x7001) 0)
+      (o1-check "mod retired count positive" (> (pr-mod-retired-count p) 0) t))
+    ;; keep-first = 0 is still allowed to replace slot 0..63 without skipping key 1.
+    (present-reset-common p)
+    (pair-cache-open c)
+    (pair-module-store c p 1 #xC001 0)
+    (dotimes (i 64)
+      (pair-module-store c p (+ #x3002 (* i 2)) (+ #xD000 i) 0))
+    (o1-check "mod keep-first=0 evicts key 1" (pair-module-find c 1) 0)
+    (pair-cache-close c p)))
+
 (o1-test-pipelines)
 (o1-test-targets)
 (o1-test-target-newest)
 (o1-test-pair-views)
 (o1-test-pair-textures)
+(o1-test-pair-modules)
 (if (= *o1-fail* 0)
     (format t "o1_caches tests passed~%")
     (error "o1_caches: ~D failure(s)" *o1-fail*))

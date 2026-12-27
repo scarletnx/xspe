@@ -23,18 +23,23 @@
     (when (= (aref (pc-mod-key c) i) key) (return (+ i 1)))))
 
 (defun pair-module-store (c p key handle &optional (keep-first 1))
-  "the module HANDLE of KEY kept -> its slot + 1; when KEEP-FIRST = 1 a full cache replaces from slot 1
-   (the vertex shader, made first, keeps slot 0), else from slot 0, destroying what it replaces"
+  "the module HANDLE of KEY kept -> its slot + 1; when KEEP-FIRST = 1 a full cache skips the pinned
+   vertex shader (key 1) regardless of its slot, retiring what it replaces"
   (declare (type pair-cache c) (type present p) (type u64 key handle) (type u1 keep-first))
-  (let* ((base keep-first)
-         (span (- (pair-modules) base))
-         (slot (if (< (pc-mod-count c) (pair-modules))
-                   (prog1 (pc-mod-count c) (setf (pc-mod-count c) (+ (pc-mod-count c) 1)))
-                   (prog1 (+ base (pc-mod-next c)) (setf (pc-mod-next c) (mod (+ (pc-mod-next c) 1) span))))))
-    (declare (type u32 base span slot))
+  (let ((slot 0))
+    (declare (type u32 slot))
+    (if (< (pc-mod-count c) (pair-modules))
+        (progn
+          (setq slot (pc-mod-count c))
+          (setf (pc-mod-count c) (+ slot 1)))
+        (progn
+          (setq slot (pc-mod-next c))
+          (when (and (= keep-first 1) (= (aref (pc-mod-key c) slot) 1))
+            (setq slot (mod (+ slot 1) (pair-modules))))
+          (setf (pc-mod-next c) (mod (+ slot 1) (pair-modules)))))
     (let ((old (aref (pc-mod-handle c) slot)))
       (declare (type u64 old))
-      (unless (= old 0) (host-vk-destroy-shader-module (pr-device p) old 0)))
+      (unless (= old 0) (present-retire-shader p old)))
     (setf (aref (pc-mod-key c) slot) key (aref (pc-mod-handle c) slot) handle)
     (+ slot 1)))
 

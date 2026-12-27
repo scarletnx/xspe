@@ -76,5 +76,13 @@ ok tex surviving 1007 found
 ok tex close count
 ok tex close mru
 ok tex close lookup miss
+ok mod fs0 slot
+ok mod vs1 slot
+ok mod pipe before evict
+ok mod vs1 kept at slot 2
+ok mod vs1 handle intact
+ok mod evicted fs0 pipe invalidated
+ok mod retired count positive
+ok mod keep-first=0 evicts key 1
 o1_caches tests passed
 [exit 0]

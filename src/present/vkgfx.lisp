@@ -1642,7 +1642,7 @@
 (defun present-vkgfx-envgx-module (ctx p g kind)
   "cached envgx vertex (KIND 0) or fragment (KIND 1) module in CTX's pair-cache -> slot+1 or 0"
   (declare (type vkgfx ctx) (type present p) (type gfx g) (type u8 kind))
-  (let* ((c (vgx-pc ctx)) (key (if (= kind 0) 1 (present-gx-key g))) (found (pair-module-find c key)))
+  (let* ((c (vgx-pc ctx)) (key (if (= kind 0) 1 (logior (present-gx-key g) 2))) (found (pair-module-find c key)))
     (declare (type pair-cache c) (type u64 key) (type u32 found))
     (unless (= found 0) (return-from present-vkgfx-envgx-module found))
     (let ((h (present-gx-module *present-arena* (pr-device p) g kind)))
@@ -1653,7 +1653,7 @@
 (defun present-vkgfx-envgx-copy-module (ctx p mode)
   "cached envgx copy shader module for MODE in CTX's pair-cache -> slot+1 or 0"
   (declare (type vkgfx ctx) (type present p) (type u32 mode))
-  (let* ((c (vgx-pc ctx)) (key (present-gx-copy-key mode)) (found (pair-module-find c key)))
+  (let* ((c (vgx-pc ctx)) (key (logior (present-gx-copy-key mode) 2)) (found (pair-module-find c key)))
     (declare (type pair-cache c) (type u64 key) (type u32 found))
     (unless (= found 0) (return-from present-vkgfx-envgx-copy-module found))
     (let ((h (present-gx-copy-module *present-arena* (pr-device p) mode)))
