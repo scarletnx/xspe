@@ -841,7 +841,7 @@
   `(,(ieee-ref (float-wide-p fmt) 'ieee-canon) ,(float-desc fmt) ,a))
 
 (defmacro fquiet (fmt a) "the NaN A with its quiet bit set (payload kept)"
-  `(logior ,a ,(ash 1 (1- (second (float-format fmt))))))
+  `(logior (wrap ,(1+ (float-sign-bit fmt)) ,a) ,(ash 1 (1- (second (float-format fmt))))))
 (defmacro fdefault-nan (fmt) "the kit's quiet NaN: sign 0, the quiet bit only"
   (ieee-dnan (float-desc fmt)))
 (defmacro finfinity (fmt sign) "the infinity of the sign SIGN (0 or 1)"

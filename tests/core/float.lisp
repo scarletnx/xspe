@@ -210,7 +210,9 @@
              (= (fadd :f32 :rne #xFFC00123 +s1+) (fdefault-nan :f32))
              (= (fflags fadd :f32 :rne #xFFC00123 +s1+) 0)
              (= (fflags fadd :f32 :rne #xFF800123 +s1+) +fflag-invalid+)
-             (= (fquiet :f32 #xFF800123) #xFFC00123))
+             (= (fquiet :f32 #xFF800123) #xFFC00123)
+             (= (fquiet :f32 #x1FF800123) #xFFC00123)
+             (= (fquiet :f64 #x1FFF0000000000123) #xFFF8000000000123))
   (error "rounding boundary or special value"))
 
 ;; Check descriptor masks independently of the arithmetic using them.
