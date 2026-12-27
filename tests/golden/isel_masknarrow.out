@@ -5,4 +5,7 @@ spellings 2, closed after 2 rounds: T; an operand wrapped twice: NIL
 (WRAP 48 (LOGAND (WRAP 32 (:REG B)) 4294967280)): its operand alone T, each spelling the same value T
 (WRAP 16 (LOGAND (WRAP 32 (:REG B)) 4294967280)): its operand alone NIL, each spelling the same value T
 (WRAP 32 (LOGAND (WRAP 32 (:REG B)) (:REG C))): its operand alone NIL, each spelling the same value T
+(logand (logior (ash (rotl 32 (:reg a) sh) 32) (rotl 32 (:reg a) sh)) m): a cover T, its guards nil
+  mask FFFF: each of 3 spellings the same value T
+  mask FFFFFFFFF000000F: each of 3 spellings the same value T
 [exit 0]
