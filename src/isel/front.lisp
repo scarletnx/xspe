@@ -1838,7 +1838,7 @@
                 (guest-proof-effects isa insn guards writes field-assume :host host :slots sl :files fl
                                      :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
                                      :write-contract write-contract)
-              (let ((eff-targets (mapcar #'car effects))
+              (let ((eff-targets (and (listp effects) (mapcar #'car effects)))
                     (wr-targets (mapcar #'car writes))
                     (has-wr-trap (assoc *guest-trap-place* writes :test #'equal)))
                 (cond ((or (eq effects :fail)
