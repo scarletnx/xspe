@@ -127,10 +127,11 @@
   (some #'isel::seed-guard-p (second (second (find name *tilings* :key #'first)))))
 
 ;; a variant with trap conditions (isel's (:trap) write: the PowerPC's tw, twi, td, tdi, an auto pair's guest
-;; being a trap guest): their TEST and JNE to the interpreter's way once computed (gen.lisp, REC-TRAP-CHECK),
-;; and that way (a static choice of the TO field may fold the conditions to a constant); a host division's
-;; setup around its form (gen.lisp: CQO or the high half cleared, a fixed register kept on the stack)
-(defvar *trap-forms* '(isa.x86::test.r/m32.r32 isa.x86::jne.rel32))
+;; being a trap guest; a vector plan's NaN guard, of kind :v128): their TEST or VPTEST and JNE to the
+;; interpreter's way once computed (gen.lisp, REC-TRAP-CHECK and REC-VTRAP-CHECK), and that way (a static choice
+;; of the TO field may fold the conditions to a constant); a host division's setup around its form (gen.lisp: CQO
+;; or the high half cleared, a fixed register kept on the stack)
+(defvar *trap-forms* '(isa.x86::test.r/m32.r32 isa.x86::vptest.xmm.xmm/m128 isa.x86::jne.rel32))
 (defvar *div-forms* '(isa.x86::cqo isa.x86::xor.r32.r/m32 isa.x86::xor.r/m32.r32 isa.x86::push.r64 isa.x86::pop.r64))
 
 (defun trap-p (name)
