@@ -102,7 +102,7 @@
   (declare (type ppu cpu))
   (cond ((not (interrupt-due-p cpu)) 0)
         ((pi-pending-p) (guest-prof-ext-change gekko) (ppc-interrupt cpu #x500))
-        (t (guest-prof-ext-change gekko) (setq *dec-pending* 0) (ppc-interrupt cpu #x900))))
+        (t (guest-prof-ext-change gekko) (setq *dec-pending* 0) (irq-pending-sync) (ppc-interrupt cpu #x900))))
 
 (declaim (type u32 *exc-said*))
 (defparameter *exc-said* 0)
@@ -253,6 +253,7 @@
 
 (defun gc-run-alone ()
   "run the machine until a field ends, a limit is reached, or a fault stops it"
+  (irq-pending-sync)
   (with-time-bucket-id-void ((gc-run-bucket))
     (let ((cpu *cpu*) (cpi *cpi*))
       (declare (type u32 cpi))

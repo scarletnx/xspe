@@ -545,6 +545,15 @@
        "finish a link guard: branch out when the accumulator is nonzero -> patch pos"
        ,guard-finish)
 
+     (defun rec-emit-reg-diff-mask-nz (a b mask)
+       "branch out when (((u32)(A ^ B)) & MASK) != 0; clobbers guard scratch, preserves A and B"
+       (declare (type u8 a b) (type u32 mask))
+       (rec-mov ,acc a)
+       (rec-mov ,tmp b)
+       ,xor64
+       (rec-emit-mask-u32 ,acc ,acc mask)
+       ,guard-finish)
+
      (defun rec-emit-link-guard-call (fn-addr)
        "call C link-guard predicate FN-ADDR(context, cell-index), preserving cell and chain record,
         and branch out when the returned C bool is nonzero -> patch pos"

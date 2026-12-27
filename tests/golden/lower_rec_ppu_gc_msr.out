@@ -1,0 +1,7 @@
+PASS fast-ee-loop
+PASS pending-pi-irq
+PASS pending-dec-irq
+PASS user-pr-mfmsr
+PASS user-pr-mtmsr
+PASS mode-bit-fp
+0 failures

@@ -90,6 +90,13 @@
                                    (find-symbol "HLE-TRAP" :isa.ppc)))))
       (and hooks (ppu-calls-p insn hooks))))
 
+  (defun rec-gc-msr-native-p ()
+    "true when GameCube/Wii native mfmsr/mtmsr emission is active"
+    (and (rec-gc "GC-STEPS") (fboundp 'rec-emit-window-access) (not (rec-i386-p))
+         (find 'isa.ppc::mfmsr (isa-insn-list 'isa.ppc::ppu) :key #'insn-name)
+         (find 'isa.ppc::mtmsr (isa-insn-list 'isa.ppc::ppu) :key #'insn-name)
+         t))
+
   (defun ppu-writes-msr-p (insn)
     "does INSN write the MSR (mtmsr, mtmsrd, the returns from an interrupt)?"
     (ppu-writes-place-p insn 'ppu-msr))
@@ -102,9 +109,14 @@
      run loop has to see the interrupt it enabled and the fetch translation it
      turned on or off before the next instruction, and MSR is a declared
      register, so a plan may come to run it as native code, which leaves no
-     block; its exit has no link either (REC-PPU-GUEST's :no-chain-p)"
+     block; its exit has no link either (REC-PPU-GUEST's :no-chain-p).
+     On GameCube/Wii with native MSR emission, mtmsr stays inside the block on
+     its fast path (PR=0, only EE/RI changed, no IRQ pending when EE=1) and
+     exits via its fallback entry on any mode/translation change or pending IRQ."
     (and (or (ppu-hook-p insn)
-             (and (or (rec-ppc-declared-p) (rec-hw "HW-CPU-BLOCK")) (ppu-writes-msr-p insn))
+             (and (or (rec-ppc-declared-p) (rec-hw "HW-CPU-BLOCK"))
+                  (ppu-writes-msr-p insn)
+                  (not (and (rec-gc-msr-native-p) (eq (insn-name insn) 'isa.ppc::mtmsr))))
              (ppu-writes-place-p insn 'ppu-npc))
          t)))
 
@@ -155,12 +167,19 @@
           (wii (= (symbol-value (rec-gc "+GC-WII+")) 1))
           (mem2 (rec-gc "+MEM2-BASE+")) (size2 (rec-gc "+MEM2-SIZE+"))
           (npages (symbol-value (find-symbol "+HOST-PAGES+" :isa.gx)))
-          (gx-pages (find-symbol "FL-HOST-PAGES" :isa.gx)))
+          (gx-pages (find-symbol "FL-HOST-PAGES" :isa.gx))
+          (irq-pending (rec-gc "*IRQ-PENDING*"))
+          (mfmsr-i (find 'isa.ppc::mfmsr (isa-insn-list 'isa.ppc::ppu) :key #'insn-name))
+          (mtmsr-i (find 'isa.ppc::mtmsr (isa-insn-list 'isa.ppc::ppu) :key #'insn-name)))
       `(progn
          (define-rec-lines-at :sys.gc)
          (defhost host-lcode-bytes-at ((b (simple-array u8 (,npages)))) u64
            (declare (ignore b))
            0)
+         ,@(when (and mfmsr-i mtmsr-i irq-pending)
+             '((defhost host-rec-also-lines-at ((lines (simple-array u8 (1)))) u64
+                 (declare (ignore lines))
+                 0)))
          ,@(when wii '((declaim (type u8 *rec-gc-mem2*)) (defparameter *rec-gc-mem2* 0)))
          (defun rec-gc-input (dst g)
            "Copy a guest register without allocating another temporary or clobbering its alias."
@@ -168,7 +187,7 @@
            (let ((r (aref *rec-alias* g)))
              (declare (type u8 r))
              (if (= r +no-reg+) (rec-load-gpr dst g) (rec-mov-u32 dst r))))
-         (define-rec-access-emitter (rec-gc-mem at i insn step-addr) ppu (:decode ppu-decode :temps 4)
+         (define-rec-access-emitter (rec-gc-mem-access at i insn step-addr) ppu (:decode ppu-decode :temps 4)
            (setq *rec-blk-inline-flush* 1)
            (let* ((dirty0 *rec-dirty*)
                   (ea (rec-temp)) (pa (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp))
@@ -232,7 +251,90 @@
                (setq *rec-dirty* dirty0)
                (rec-emit-fallback at i insn step-addr)
                (setq *rec-dirty* dirty-fast)
-               (rec-patch-rel32 done))))))))
+               (rec-patch-rel32 done))))
+         ,@(if (and mfmsr-i mtmsr-i irq-pending)
+               (let ((rt-f (first (insn-fields mfmsr-i)))
+                     (rs-f (first (insn-fields mtmsr-i)))
+                     (pr-mask (ash 1 isa.ppc::+msr-pr+))
+                     (ee-mask (ash 1 isa.ppc::+msr-ee+))
+                     (unsafe-mask (logandc2 #xFFFFFFFF (logior (ash 1 isa.ppc::+msr-ee+) 2))))
+                 `((defun rec-gc-msr (at i insn step-addr emit)
+                     "Native OEA-32 mfmsr/mtmsr inside blocks when PR=0, only EE/RI change, and no IRQ is pending."
+                     (declare (type u64 at step-addr) (type u32 i insn))
+                     (let ((idx (ppu-decode insn)))
+                       (declare (type (signed-byte 32) idx))
+                       (cond
+                         ((= idx ,(insn-index mfmsr-i))
+                          (let ((rt (ldb (byte ,(third rt-f) ,(second rt-f)) insn)))
+                            (declare (type u8 rt))
+                            (if (not emit)
+                                (progn (rec-count rt) (rec-need-temps 1) t)
+                                (progn
+                                  (setq *rec-blk-inline-flush* 1)
+                                  (let* ((dirty0 *rec-dirty*)
+                                         (t1 (rec-temp))
+                                         (o-priv 0))
+                                    (declare (type u64 dirty0) (type u8 t1) (type u32 o-priv))
+                                    (rec-ctx-access 4 1 t1 (slot-offset isa.ppc::ppu isa.ppc::msr))
+                                    (setq o-priv (rec-emit-test-u32-nz t1 ,pr-mask))
+                                    (rec-gpr-out rt t1)
+                                    (let ((dirty-fast *rec-dirty*)
+                                          (done (rec-emit-skip)))
+                                      (declare (type u64 dirty-fast) (type u32 done))
+                                      (rec-patch-rel32 o-priv)
+                                      (rec-begin-insn)
+                                      (setq *rec-dirty* dirty0)
+                                      (rec-emit-fallback at i insn step-addr)
+                                      (setq *rec-dirty* dirty-fast)
+                                      (rec-patch-rel32 done)))
+                                  t))))
+                         ((= idx ,(insn-index mtmsr-i))
+                          (let ((rs (ldb (byte ,(third rs-f) ,(second rs-f)) insn)))
+                            (declare (type u8 rs))
+                            (if (not emit)
+                                (progn (rec-count rs) (rec-need-temps 4) t)
+                                (progn
+                                  (setq *rec-blk-inline-flush* 1)
+                                  (let* ((dirty0 *rec-dirty*)
+                                         (old (rec-temp)) (new (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp))
+                                         (msr-off (slot-offset isa.ppc::ppu isa.ppc::msr))
+                                         (irq-addr (host-rec-also-lines-at ,irq-pending))
+                                         (o-priv 0) (o-bits 0) (o-ee 0) (o-irq 0) (o-done0 0) (o-done1 0))
+                                    (declare (type u64 dirty0 irq-addr) (type u8 old new t1 t2)
+                                             (type u32 msr-off o-priv o-bits o-ee o-irq o-done0 o-done1))
+                                    (rec-ctx-access 4 1 old msr-off)
+                                    (rec-gc-input new rs)
+                                    (setq o-priv (rec-emit-test-u32-nz old ,pr-mask))
+                                    (setq o-bits (rec-emit-reg-diff-mask-nz old new ,unsafe-mask))
+                                    (setq o-ee (rec-emit-test-u32-nz new ,ee-mask))
+                                    ;; EE = 0: no external/decrementer interrupt can become due
+                                    (rec-ctx-access 4 0 new msr-off)
+                                    (setq o-done0 (rec-emit-skip))
+                                    ;; EE = 1: check *irq-pending*[0] before staying native
+                                    (rec-patch-rel32 o-ee)
+                                    (rec-mov-imm t1 0)
+                                    (setq o-irq (rec-emit-code-line-check t1 0 0 irq-addr t1 t2))
+                                    (rec-ctx-access 4 0 new msr-off)
+                                    (setq o-done1 (rec-emit-skip))
+                                    ;; Slow path: PR=1 trap, non-EE/RI bit change, or IRQ pending -> fallback exits block
+                                    (rec-patch-rel32 o-priv)
+                                    (rec-patch-rel32 o-bits)
+                                    (rec-patch-rel32 o-irq)
+                                    (rec-begin-insn)
+                                    (setq *rec-dirty* dirty0)
+                                    (rec-emit-fallback at i insn step-addr)
+                                    (setq *rec-dirty* dirty0)
+                                    (rec-patch-rel32 o-done0)
+                                    (rec-patch-rel32 o-done1))
+                                  t))))
+                         (t nil))))
+                   (defun rec-gc-mem (at i insn step-addr emit)
+                     (declare (type u64 at step-addr) (type u32 i insn))
+                     (or (rec-gc-mem-access at i insn step-addr emit)
+                         (rec-gc-msr at i insn step-addr emit)))))
+               `((defun rec-gc-mem (at i insn step-addr emit)
+                   (declare (type u64 at step-addr) (type u32 i insn))
+                   (rec-gc-mem-access at i insn step-addr emit))))))))
 
 (define-gc-mem-emitter)
 

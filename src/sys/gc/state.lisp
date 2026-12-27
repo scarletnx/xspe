@@ -20,7 +20,7 @@
 
 (define-run-variables *di-fh* *di-size* *wii-common-key* *wii-key-read*
                       *wbfs-active* *wbfs-sec-shift* *wbfs-n-blocks* *wbfs-file-size* *wbfs-wlba*
-                      *rvz-stride*)
+                      *rvz-stride* *irq-pending*)
 
 (declaim (type u32 *stage-end*))
 (defparameter *stage-end* 0)            ; where the stage ended when the state was saved
@@ -46,4 +46,5 @@
   (dotimes (p 2)
     (when (= (mc-loaded p) 1)
       (mc-slot-changed (wrap 8 p))))
+  (irq-pending-sync)
   nil)

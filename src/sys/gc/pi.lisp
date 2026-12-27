@@ -55,8 +55,9 @@
           (when (/= (logand written +int-vi+) 0) (vi-update-interrupts))
           (when (/= (logand written (logior +int-pe-token+ +int-pe-finish+)) 0) (pe-lines))
           (when (/= (logand written +int-cp+) 0) (cp-lines))
-          (when (/= (logand written #x4000) 0) (hw-update-irqs))))
-(defdevreg pi intmr       #x04 :var *pi-mask*)
+          (when (/= (logand written #x4000) 0) (hw-update-irqs))
+          (irq-pending-sync)))
+(defdevreg pi intmr       #x04 :var *pi-mask* :write ((irq-pending-sync)))
 (defdevreg pi fifo-base   #x0C :var *pi-fifo-base* :access :ro :write ((setq *pi-fifo-base* (logand v (pi-fifo-mask)))))
 (defdevreg pi fifo-end    #x10 :var *pi-fifo-end* :access :ro :write ((setq *pi-fifo-end* (logand v (pi-fifo-mask)))))
 (defdevreg pi fifo-wptr   #x14 :var *pi-fifo-wptr* :access :ro
@@ -71,16 +72,23 @@
 (define-device-access pi :read pi-read32 :write pi-write-masked :parts (pi-part-read pi-part-write))
 (defun pi-write32 (off v) (declare (type u32 off v)) (pi-write-masked off v #xFFFFFFFF))
 
+(defmacro pi-pending-p () `(/= (logand *pi-cause* *pi-mask* #xFFFF) 0))
+
+(defun irq-pending-sync ()
+  "mirror (or (pi-pending-p) (= *dec-pending* 1)) into *IRQ-PENDING*[0] for native mtmsr checks"
+  (setf (aref *irq-pending* 0) (if (or (pi-pending-p) (= *dec-pending* 1)) 1 0))
+  nil)
+
 (defun pi-reset ()
   (pi-registers-reset)
   (setq *pi-cause* (logior +rsw-up+ +int-vi+)) ; as the IPL leaves them
   (gx-wgp-reset)
+  (irq-pending-sync)
   nil)
 
 (defun pi-set (bits on)
   "a device's interrupt line(s) BITS raised (ON 1) or lowered"
   (declare (type u32 bits) (type u8 on))
   (setq *pi-cause* (if (= on 1) (logior *pi-cause* bits) (logandc2 *pi-cause* bits)))
+  (irq-pending-sync)
   nil)
-
-(defmacro pi-pending-p () `(/= (logand *pi-cause* *pi-mask* #xFFFF) 0))

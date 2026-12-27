@@ -28,7 +28,8 @@
 (defvar *cpu* (make-ppu))
 
 (declaim (type u64 *insns* *frames* *frame-limit* *insn-limit*)
-         (type u32 *cpi*) (type u8 *gc-stop* *frame-done* *dec-pending*))
+         (type u32 *cpi*) (type u8 *gc-stop* *frame-done* *dec-pending*)
+         (type (simple-array u8 (1)) *irq-pending*))
 (defparameter *cpi* 1)                 ; core cycles an instruction
 (defparameter *insns* 0)
 (defparameter *frames* 0)              ; fields the VI completed
@@ -37,6 +38,7 @@
 (defparameter *gc-stop* 0)             ; 1: a limit; 2: the program's end; 3: a fault (said)
 (defparameter *frame-done* 0)          ; 1: a field ended (vi-field-done -> run-until-frame-end)
 (defparameter *dec-pending* 0)         ; 1: the decrementer's exception waits for MSR[EE]
+(defparameter *irq-pending* (make-array 1 :element-type 'u8 :initial-element 0)) ; 1: PI or DEC pending (for native mtmsr)
 
 ;;; ---- events --------------------------------------------------------------------------------
 
@@ -70,6 +72,7 @@
   (guest-prof-note-dev-write)
   (cond ((and (= (ldb (byte 1 31) old) 0) (= (ldb (byte 1 31) new) 1))
          (setq *dec-pending* 1)
+         (setf (aref *irq-pending* 0) 1)
          (sched-cancel ev-dec))
         ((= (ldb (byte 1 31) new) 1) (sched-cancel ev-dec))
         ;; the tick at which DEC reads -1: NEW + 1 ticks after the write's, whose time base is *NOW* / 12
@@ -81,6 +84,7 @@
 
 (defun dec-event ()
   (setq *dec-pending* 1)
+  (setf (aref *irq-pending* 0) 1)
   nil)
 
 ;;; ---- what no device here describes -----------------------------------------------------------
