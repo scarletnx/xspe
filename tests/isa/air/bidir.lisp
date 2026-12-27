@@ -22,15 +22,11 @@
       (ecase kind (:u32 'isa.air::i32) (:f32 'isa.air::f32) (:bool 'isa.air::i1))
       (ecase kind (:u32 'isa.air::v4i32) (:f32 'isa.air::v4f32) (:bool 'isa.air::v4bool))))
 
-(defparameter *air-float-rules*
-  `((precision (w n x) (isa.air::air-ulp w n x) x)
-    (inherited (w x) (isa.air::air-inexact w x) x)
-    (same-fcvt (f m x) (fcvt f f m x) x)
-    (same-result (c x) (if c x x) x)))
+(defparameter *air-bidir-rules* (cons '(same-result (c x) (if c x x) x) isa.air::*air-float-rules*))
 
 (defun apply-air-float-rules (x)
   (let ((x (if (and (consp x) (not (eq (car x) 'quote))) (mapcar #'apply-air-float-rules x) x)))
-    (dolist (r *air-float-rules* x)
+    (dolist (r *air-bidir-rules* x)
       (destructuring-bind (name vars pattern replacement) r
         (declare (ignore name))
         (let ((b (unify pattern x vars nil)))

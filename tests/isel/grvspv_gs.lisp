@@ -41,6 +41,20 @@
   (setq s (grv "output" s b :imm (+ (ash slot 2) 2)))
   (grv "output" s a :imm (+ (ash slot 2) 3)))
 
+;; The implicit geometry interface must also work without a caller-supplied layout.
+(let ((f *gs-iface*))
+  (shade-iface-default f (gfx-code shade-stage geometry))
+  (unless (and (= (sif-gs-in-prim f) (gfx-code topology triangle-list))
+               (= (sif-gs-out-prim f) (gfx-code topology triangle-strip))
+               (= (sif-gs-max-verts f) 3) (= (sif-gs-invocations f) 1) (= (sif-gs-stream-mask f) 1))
+    (error "geometry defaults: topology or limits"))
+  (dotimes (s (shade-slots))
+    (let ((kind (if (= s 0) (gfx-code shade-slot position) (gfx-code shade-slot varying))))
+      (unless (and (= (aref (sif-in-kind f) s) kind) (= (aref (sif-out-kind f) s) kind)
+                   (= (aref (sif-in-index f) s) s) (= (aref (sif-out-index f) s) s)
+                   (= (aref (sif-in-interp f) s) 0))
+        (error "geometry defaults: slot ~D" s)))))
+
 ;; 1. Triangle pass-through GS reading input-v (v=0,1,2) + emitting 3 vertices + end-primitive
 (let ((f *gs-iface*))
   (shade-iface-reset f (gfx-code shade-stage geometry))

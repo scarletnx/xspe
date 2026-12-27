@@ -71,7 +71,7 @@
 
 (defun air-sha256-bytes (data offset count out out-off)
   "Compute SHA-256 of DATA[OFFSET..OFFSET+COUNT) into OUT[OUT-OFF..OUT-OFF+32)."
-  (declare (type (simple-array (unsigned-byte 8) (65536)) data)
+  (declare (type (simple-array (unsigned-byte 8) (262144)) data)
            (type (simple-array (unsigned-byte 8) (256)) out)
            (type u32 offset count out-off))
   (let ((h *mtlb-sha256-h*) (blk *mtlb-sha256-blk*) (fill 0))
@@ -110,8 +110,8 @@
 ;;; ---- MTLB v1.2.9 container builder -----------------------------------------------------------
 
 (defmacro air-mtlb-max-funcs () 8)
-(defmacro air-mtlb-mod-cap () 65536)
-(defmacro air-mtlb-out-cap () 131072)
+(defmacro air-mtlb-mod-cap () 262144)
+(defmacro air-mtlb-out-cap () 524288)
 
 (defstruct (air-mtlb (:conc-name am-))
   (fn-count 0 :type u32)
@@ -128,11 +128,11 @@
    :type (simple-array (unsigned-byte 64) (8)))
   (fn-msize (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (8)))
-  (mods (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (65536)))
+  (mods (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (262144)))
   (mods-len 0 :type u32)
-  (buf (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (131072)))
+  (buf (make-array 524288 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (524288)))
   (len 0 :type u32)
   (overflow 0 :type u1))
 

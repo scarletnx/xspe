@@ -294,15 +294,15 @@ cmake -B build "-DXSPE_BE_CC=clang;--target=powerpc64-linux-musl;--sysroot=<root
   the interpolated texels its way (`present_texbc_native`: 1 on lavapipe, 2 on
   RADV, 3/4/5 for BC1/BC2/BC3 on NVIDIA RTX 4090). The run prints how many it took; its golden holds the exact texels,
   so `ACCEPT` is refused there.
-* **AIR and Metal** (`air_val`, `isel_airval`, `isel_airgpu`): the shared AIR validation
+* **AIR and Metal** (`air_val`, `air_abi`, `air_math_strict`, `air_minmax`, `isel_airval`, `isel_airgpu`): the shared AIR validation
   harness and differential compute runner. Generators print emitted `.metallib`, case and input
   files as `#xspe-file` lines on every platform. Offline `val.cmake` checks the MTLB header,
   wrapper and metadata with `metal-readobj` or `metal-objdump` when one is found, and with
   `llvm-dis` when it and Python for inner bitcode extraction are found. On Apple with
-  `XSPE_WITH_METAL=ON`, `air_val` loads libraries and builds pipeline states, `isel_airval`
-  loads libraries and checks their entry-point types, and `isel_airgpu` runs the compute
-  cases, all on the Metal device under `MTL_DEBUG_LAYER=1`. Elsewhere the offline checks
-  still run.
+  `XSPE_WITH_METAL=ON`, `air_val`, `air_abi` and `isel_airval` load the libraries, check their entry-point
+  types and compile each function into a pipeline (loading alone does not reach the GPU's compiler),
+  and `air_math_strict`, `air_minmax` and `isel_airgpu` run compute cases, all on the Metal device under `MTL_DEBUG_LAYER=1`.
+  Elsewhere the offline checks still run.
 * **Input** (`hid_win32_rawinput`, `hid_win32_rawinput_hid`, `hid_win32_rawinput_hid_xinput`, `hid_win32_xinput`,
   `hid_win32_xinput_dll` on Windows): tests Win32 rawinput alone, native `rawinput_hid` HID report parsing and
   button/axis/hat/trigger mapping (DualSense, Switch Pro, DirectInput HID pads), composed
