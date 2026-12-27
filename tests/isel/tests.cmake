@@ -23,6 +23,12 @@ add_test(NAME isel_ternlog_avx2
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_ternlog_avx2.rsp --eval ${xspe_ctil_cache_args}
         ${XSPE_CORE} ${isel_ternlog_zen3} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/ternlog.lisp)
 set_tests_properties(isel_ternlog_avx2 PROPERTIES PASS_REGULAR_EXPRESSION "ternlog: PASS, 0 forms")
+# a byte gather of two registers as one VPERMI2B, on the tiles of a cost model whose CPU has AVX512_VBMI, each plan proved
+add_test(NAME isel_permi2
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_permi2.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_X86} ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/permi2.lisp)
+set_tests_properties(isel_permi2 PROPERTIES PASS_REGULAR_EXPRESSION "permi2: PASS")
 # a value assembled field by field: fields of one value merged, a constant added once, a common term out of a
 # choice (tile.lisp's FIELD-SUM-ALTERNATIVES ...), each spelling proved, the x86-64 lane cover of a float's fields
 xspe_eval_test(isel_lanefields ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/lanefields.lisp)
