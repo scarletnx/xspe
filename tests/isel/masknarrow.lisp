@@ -26,3 +26,22 @@
                (setq front next)))
     (format t "spellings ~D, closed after ~D rounds: ~A; an operand wrapped twice: ~A~%"
             (length seen) rounds (null front) (and (some #'wrapped-twice-p seen) t))))
+;; the wrap of a mask by a value known at translation, known to fit the wrap's bits, is that mask (it needs no zero
+;; extension after it: the PowerPC's aligned addresses were AND r/m32, imm8 and then MOV r32, r32); the wrap of a
+;; wider one is not, and a mask by a register has no such spelling. Each spelling has the value of the first one on
+;; edge operands
+(let* ((*print-pretty* nil)
+       (vals (list 0 1 #xFFFF #x10000 #x80000000 #xFFFFFFFF #x100000000 #xFFFFFFFFFFFFFFF0 (1- (ash 1 64)))))
+  (loop for (w word) in '((32 (logand (wrap 32 (:reg b)) #xFFFFFFF0)) (48 (logand (wrap 32 (:reg b)) #xFFFFFFF0))
+                          (16 (logand (wrap 32 (:reg b)) #xFFFFFFF0)) (32 (logand (wrap 32 (:reg b)) (:reg c))))
+        do (let* ((e (list 'wrap w word)) (alts (vocabulary-alternatives e :i64)))
+      (format t "~S: its operand alone ~A, each spelling the same value ~A~%" e
+              (and (member word alts :test #'equal) t)
+              (every (lambda (a)
+                       (every (lambda (b)
+                                (every (lambda (c)
+                                         (let ((regs (list (cons '(:reg b) b) (cons '(:reg c) c))))
+                                           (eql (eval (sublis regs a :test #'equal)) (eval (sublis regs e :test #'equal)))))
+                                       vals))
+                              vals))
+                     alts)))))

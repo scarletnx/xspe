@@ -6,7 +6,7 @@
 ;;;;   - SHIFT-WRAP-ALTERNATIVES: high-part and narrow sign-extended right-shift rewrites.
 ;;;;   - UNALIGNED-MEM-ALTERNATIVES: aligned-down address masking, dynamic (ones ...) mask
 ;;;;     identities, power-of-two scale shifts, bounded shift-count bit-fields, and
-;;;;     negative-difference right-shift rewrites.
+;;;;     negative-difference right-shift rewrites, and a masked word without its wrap.
 
 (in-package :core)
 
@@ -293,6 +293,13 @@
           (wrap
            (when (= (length expr) 3)
              (let ((w (second expr)) (body (third expr)))
+               ;; (wrap w (logand x m)), m known at translation, that UWIDTH bounds to w bits -> (logand x m): a form that
+               ;; clears the bits above itself gives it with no zero extension after it. Only of such a mask: elsewhere
+               ;; the two spellings tie, and the tie can lose a subplan another write has too (M68K ANDB's flags)
+               (when (and (integerp w) (< 0 w 64) (consp body) (eq (car body) 'logand)
+                          (some static-p-fn (cdr body)) (not (funcall static-p-fn body))
+                          (let ((u (funcall uwidth-fn body))) (and u (<= u w))))
+                 (push body out))
                ;; (wrap 32 (logior/logand ...)) and (wrap 64 (sext 32 (logior/logand ...)))
                (cond ((eql w 32)
                       (let ((nw (norm-wrap32-bitwise body range-fn)))
