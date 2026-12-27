@@ -601,6 +601,31 @@ int main() {
   return 42;
 }
 ")
+    check_xcc_run(run_vbase_secondary_vtable 42 "
+struct Basic {
+  int val;
+  Basic(int v) : val(v) {}
+  virtual ~Basic() = default;
+  virtual bool switchable() const { return false; }
+  virtual int read_val(int bonus) const { return val + bonus; }
+};
+struct Switch : virtual public Basic {
+  bool use_global;
+  int custom;
+  Switch(int g, int c) : Basic(g), use_global(false), custom(c) {}
+  bool switchable() const override final { return true; }
+  int read_val(int bonus) const override final { return (use_global ? val : custom) + bonus; }
+};
+int main() {
+  Switch s(10, 35);
+  Basic *bp = &s;
+  if (!bp->switchable()) return 1;
+  if (bp->read_val(7) != 42) return 2;
+  s.use_global = true;
+  if (bp->read_val(5) != 15) return 3;
+  return bp->read_val(32);
+}
+")
     # 11. -c TU: static function pointer passed to host C caller + constexpr char[] + dynamic new T[n]()
     if(CMAKE_C_COMPILER AND UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
         set(f_cb "${OUT}/tu_static_cb.cpp")
@@ -654,6 +679,45 @@ int main(void) {
         execute_process(COMMAND "${bin_cb}" RESULT_VARIABLE st OUTPUT_VARIABLE ro ERROR_VARIABLE re TIMEOUT 60)
         if(NOT st EQUAL 0)
             message(FATAL_ERROR "xcc_cxx_stream_regress(tu_static_cb): expected exit 0, got ${st}:\n${ro}${re}")
+        endif()
+        # 12. Two -c TUs with identically named static functions instantiating virtual templates on local lambdas must not collide
+        set(f_l1 "${OUT}/tu_lam1.cpp")
+        set(f_l2 "${OUT}/tu_lam2.cpp")
+        set(o_l1 "${OUT}/tu_lam1.o")
+        set(o_l2 "${OUT}/tu_lam2.o")
+        set(bin_ll "${OUT}/tu_lam_bin")
+        file(WRITE "${f_l1}" "
+struct Base { virtual int run() = 0; virtual ~Base() = default; };
+template<class F> struct Box : Base { F fn; Box(F f) : fn(f) {} int run() override { return fn(); } };
+static int helper_0() { auto lam = []() { return 19; }; Box<decltype(lam)> b(lam); Base *p = &b; return p->run(); }
+extern \"C\" int get_tu1() { return helper_0(); }
+")
+        file(WRITE "${f_l2}" "
+struct Base { virtual int run() = 0; virtual ~Base() = default; };
+template<class F> struct Box : Base { F fn; Box(F f) : fn(f) {} int run() override { return fn(); } };
+static int helper_0() { auto lam = []() { return 23; }; Box<decltype(lam)> b(lam); Base *p = &b; return p->run(); }
+extern \"C\" int get_tu1();
+extern \"C\" void __cxa_pure_virtual() {}
+int main() { return get_tu1() + helper_0(); }
+")
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${o_l1}" "${f_l1}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_lam1): compile failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${o_l2}" "${f_l2}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_lam2): compile failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${CMAKE_C_COMPILER}" -no-pie "${o_l1}" "${o_l2}" -o "${bin_ll}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_lam): link failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${bin_ll}" RESULT_VARIABLE st OUTPUT_VARIABLE ro ERROR_VARIABLE re TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_lam): expected exit 42, got ${st}:\n${ro}${re}")
         endif()
     endif()
 endif()

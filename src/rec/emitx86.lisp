@@ -2460,6 +2460,15 @@
   (let ((done 0))
     (declare (type u32 done))
     (x86-64-only
+      ;; In --tu-obj (-c) mode (has-host-sig = 2), every function pointer / vtable entry is a real host address
+      ;; (never a CBC guest PC), so skip the [base..base+8*ncode) check that would collide with -no-pie code addresses.
+      (when (= has-host-sig 2)
+        (when (/= ra-hreg 0)
+          (rec-x86 (rec-form mov.r64.r/m64) 0 ra-hreg 0 0))
+        (when (= in-frame 1) (rec-aot-callr-flush-csave))
+        (rec-x86 (rec-form push.r64) 0 11 0 0)
+        (rec-x86 (rec-form mov.r64.r/m64) 11 0 0 0)
+        (return-from rec-aot-emit-callr-direct 0))
       (let ((miss 0) (hit 0) (oob 0) (none 0) (other 0) (miss-at 0) (nz 0))
         (declare (type u32 miss hit oob none other miss-at nz))
         (when (= in-frame 1)
