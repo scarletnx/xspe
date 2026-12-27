@@ -949,6 +949,16 @@
         (setf (aref *i9r-param-shadow* (ash (- at blk) -2)) v))))
   nil)
 
+(defmacro present-raster-put-array (at arr count)
+  "bulk-copy COUNT u32 words from ARR[0..COUNT-1] into *I9R-BO-DATA* at byte offset AT"
+  (let ((offv (gensym "OFF")) (cntv (gensym "CNT")) (iv (gensym "I")))
+    `(let ((,offv ,at) (,cntv ,count))
+       (declare (type u32 ,offv ,cntv))
+       (dotimes (,iv ,cntv)
+         (present-raster-put32 ,offv (aref ,arr ,iv))
+         (setq ,offv (wrap 32 (+ ,offv 4))))
+       nil)))
+
 (defun present-raster-put16 (at v)
   (declare (type u32 at v))
   (when (and (= *i9r-open* 1) (<= (+ at 2) *i9r-up-total*))

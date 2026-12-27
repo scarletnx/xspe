@@ -256,5 +256,5 @@
 
 (defun vdp2-render-frame ()
   "the picture of the back colour, NBG0's bitmap and the VDP1's frame buffer"
-  (dotimes (y *screen-h*) (vdp2-picture-line y))
+  (vdp2-picture-all-lines *screen-h*)
   nil)

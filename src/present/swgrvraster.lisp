@@ -554,6 +554,19 @@
     (setf (aref *swg-up* (ash at -2)) v))
   nil)
 
+(defmacro present-raster-put-array (at arr count)
+  "bulk-copy COUNT u32 words from ARR[0..COUNT-1] into *SWG-UP* at byte offset AT"
+  (let ((atv (gensym "AT")) (cntv (gensym "CNT")) (w0v (gensym "W0")) (iv (gensym "I")))
+    `(let ((,atv ,at) (,cntv ,count))
+       (declare (type u32 ,atv ,cntv))
+       (when (and (= *swg-open* 1) (> ,cntv 0)
+                  (<= (+ (wrap 64 ,atv) (wrap 64 (* (wrap 64 ,cntv) 4))) (wrap 64 *swg-up-total*)))
+         (let ((,w0v (ash ,atv -2)))
+           (declare (type u32 ,w0v))
+           (dotimes (,iv ,cntv)
+             (setf (aref *swg-up* (+ ,w0v ,iv)) (aref ,arr ,iv)))))
+       nil)))
+
 (defun present-raster-put16 (at v)
   (declare (type u32 at v))
   (when (and (= *swg-open* 1) (<= (+ at 2) *swg-up-total*))

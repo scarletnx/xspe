@@ -22,4 +22,5 @@ none: no picture
 a change that nobody marked: missed by the processor's, missed by the graphics chip's
 a memory that is still: the first picture (0 16), the second (0 0), with other paints and their number (0 16)
 its number was forgotten: missed
+pixelpicture still cache and frozen capture: 3 pictures, reads 16 -> 0 -> 16, hashes match
 [exit 0]

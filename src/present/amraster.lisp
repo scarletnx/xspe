@@ -1508,6 +1508,16 @@
         (setf (aref *amr-param-shadow* (ash (- at blk) -2)) v))))
   nil)
 
+(defmacro present-raster-put-array (at arr count)
+  "bulk-copy COUNT u32 words from ARR[0..COUNT-1] into *AMR-BO-UP* at byte offset AT"
+  (let ((offv (gensym "OFF")) (cntv (gensym "CNT")) (iv (gensym "I")))
+    `(let ((,offv ,at) (,cntv ,count))
+       (declare (type u32 ,offv ,cntv))
+       (dotimes (,iv ,cntv)
+         (present-raster-put32 ,offv (aref ,arr ,iv))
+         (setq ,offv (wrap 32 (+ ,offv 4))))
+       nil)))
+
 (defun present-raster-put64 (at v)
   "write 64-bit little-endian word V into *AMR-BO-UP* at byte offset AT (PR 6 written-in-place transfer words)"
   (declare (type u32 at) (type u64 v))
