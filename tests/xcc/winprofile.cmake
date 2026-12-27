@@ -35,11 +35,18 @@ if(DEFINED PIN)
 #include <windows.h>
 int main(void) { WSADATA data; return WSAStartup(0x202, &data) || !GetCurrentProcessId(); }
 ]=])
+    set(hot "${OUT}/ctilrt_hot.c")
+    file(WRITE "${hot}" [=[
+#include "ctilrt.h"
+CTIL_HOT_SECTION int xcc_hot_ok(void) { return 0; }
+]=])
     set(rt "${SRC}/tools/ctil/resolute")
     set(flags -t ${ARCH}-win64 --os windows)
-    foreach(input IN ITEMS "${source}" "${rt}/win32/win32.c")
-        if(input STREQUAL "${rt}/win32/win32.c")
-            list(APPEND flags -I "${rt}/common" -I "${rt}/win32" -I "${rt}/unix" -I "${rt}")
+    foreach(input IN ITEMS "${source}" "${hot}" "${rt}/win32/win32.c")
+        if(input STREQUAL "${hot}")
+            list(APPEND flags -I "${rt}/common")
+        elseif(input STREQUAL "${rt}/win32/win32.c")
+            list(APPEND flags -I "${rt}/win32" -I "${rt}/unix" -I "${rt}")
         endif()
         file(REMOVE "${obj}")
         execute_process(COMMAND "${cc}" ${flags} -c "${input}" -o "${obj}" WORKING_DIRECTORY "${OUT}"
@@ -63,7 +70,7 @@ file(WRITE "${bundle}/sdk/include/profile.h" "#define PROFILE 1\n")
 file(WRITE "${OUT}/user path/profile.h" "#define PROFILE 2\n")
 file(WRITE "${source}" [=[
 #include <profile.h>
-#if PROFILE != 1 || !defined(_WIN32) || !defined(_WIN64) || __GNUC__ != 13 || !defined(__GNUC_MINOR__)
+#if PROFILE != 1 || !defined(_WIN32) || !defined(_WIN64) || !defined(__xspe_cc__) || __GNUC__ != 13 || !defined(__GNUC_MINOR__)
 #error missing Windows profile
 #endif
 #if !defined(__USE_MINGW_ANSI_STDIO) || __USE_MINGW_ANSI_STDIO
