@@ -89,9 +89,9 @@
 
   (defun division-form-p (x)
     "does X divide (TRUNCATE, REM, FLOOR, MOD) by a divisor that is no constant? (A LET's bindings too)"
-    (and (consp x) (not (eq (car x) 'quote))
-         (or (and (member (car x) '(truncate rem floor mod)) (= (length x) 3) (not (integerp (third x))))
-             (some #'division-form-p (if (symbolp (car x)) (cdr x) x)))))
+    (dag-some (lambda (y)
+                (and (member (car y) '(truncate rem floor mod)) (= (length y) 3) (not (integerp (third y)))))
+              x))
 
   (defun undef-form-p (x)
     "is X an architectural (undefined ...) or (undefined-behavior) form?"

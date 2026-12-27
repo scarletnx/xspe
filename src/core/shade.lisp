@@ -373,6 +373,11 @@
   (declare (type (unsigned-byte 32) x))
   (fround-int :f32 :rdn x))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (dolist (s '(fconst fexp2 fexp flog2 fsin fcos fapprox fpow fsat fmax2 fmin2 fclamp
+               f32-floor f32-fract f32-sign))
+    (pushnew s *float-sem-syms*)))
+
 (defun f32-fract (x)
   "x - floor(x), as float bits"
   (declare (type (unsigned-byte 32) x))

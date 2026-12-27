@@ -696,15 +696,17 @@
   (defun join-view-unfold (e isa)
     "E with each (:rf VIEW n) of one of ISA's :join views as its parts, (logior (ash HIGH w) LOW)"
     (let ((views (join-views isa)))
-      (labels ((walk (e)
-                 (cond ((atom e) e)
-                       ((and (eq (car e) :rf) (= (length e) 3) (symbolp (second e))
-                             (find (second e) views :key #'first :test #'same-name-p))
-                        (destructuring-bind (v lo hi lw) (find (second e) views :key #'first :test #'same-name-p)
-                          (declare (ignore v))
-                          `(logior (ash ,(join-part isa hi (third e)) ,lw) ,(join-part isa lo (third e)))))
-                       (t (cons (walk (car e)) (walk (cdr e)))))))
-        (if views (walk e) e))))
+      (if views
+          (dag-walk (lambda (x)
+                      (let ((hit (and (consp x) (eq (car x) :rf) (= (length x) 3) (symbolp (second x))
+                                      (find (second x) views :key #'first :test #'same-name-p))))
+                        (if hit
+                            (destructuring-bind (v lo hi lw) hit
+                              (declare (ignore v))
+                              (values `(logior (ash ,(join-part isa hi (third x)) ,lw) ,(join-part isa lo (third x))) t))
+                            (values nil nil))))
+                    e)
+          e)))
 
   (defun join-view-write (isa low-file high-file n low high)
     "-> the target (:rf VIEW n) and the whole value X when register N of LOW-FILE gets LOW and of HIGH-FILE
@@ -753,20 +755,22 @@
 
   (defun state-leaves (x)
     "the reads of state in X ((:reg r), (:rf F n), (:slot s), (:fpr n), (:flag ...)), each once"
-    (let ((out nil))
+    (let ((out nil) (seen nil) (n 0))
       (labels ((walk (y)
-                 (cond ((atom y) nil)
-                       ((eq (car y) 'quote) nil)
+                 (cond ((or (atom y) (eq (car y) 'quote)) nil)
+                       ((and seen (gethash y seen)) nil)
                        ((member (car y) '(:reg :rf :slot :fpr :flag)) (pushnew y out :test #'equal))
-                       (t (mapc #'walk (if (symbolp (car y)) (cdr y) y))))))
+                       (t (when (and (null seen) (> (setq n (1+ n)) 64)) (setq seen (make-hash-table :test 'eq)))
+                          (when seen (setf (gethash y seen) t))
+                          (mapc #'walk (if (symbolp (car y)) (cdr y) y))))))
         (walk x))
       out))
 
   (defun division-by-state-p (x)
     "does X divide (TRUNCATE, REM, FLOOR, MOD) by a value that reads the state?"
-    (and (consp x) (not (eq (car x) 'quote))
-         (or (and (member (car x) '(truncate rem floor mod)) (= (length x) 3) (state-leaves (third x)) t)
-             (some #'division-by-state-p (if (symbolp (car x)) (cdr x) x)))))
+    (dag-some (lambda (y)
+                (and (member (car y) '(truncate rem floor mod)) (= (length y) 3) (state-leaves (third y)) t))
+              x))
 
   (defun register-count-shift (expr)
     "the first shift (ASH, ROTL, ROTR) in EXPR whose count reads a register or a slot, else nil"

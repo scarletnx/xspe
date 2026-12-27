@@ -224,4 +224,214 @@
 
   (defun dag-sublis (alist tree &key (test #'eql))
     "SUBLIS's answer, sharing (DAG-WALK)"
-    (dag-walk (lambda (x) (let ((p (assoc x alist :test test))) (if p (values (cdr p) t) (values nil nil)))) tree)))
+    (dag-walk (lambda (x) (let ((p (assoc x alist :test test))) (if p (values (cdr p) t) (values nil nil)))) tree))
+
+  (defun make-vec (n &optional (init 0))
+    "fresh general vector of length N filled with INIT"
+    #+ctil (%make-vector n init)
+    #-ctil (make-array n :initial-element init))
+
+  (defmacro vec-build ((i n) &body body)
+    "fresh vector of (max N 1) elements, element I set to BODY for I in 0..N-1"
+    (let ((nv (gensym "N")) (vv (gensym "V")))
+      `(let* ((,nv ,n) (,vv (make-vec (if (> ,nv 1) ,nv 1) 0)))
+         (dotimes (,i ,nv ,vv) (setf (svref ,vv ,i) (progn ,@body))))))
+
+  (defun dag-some (fn tree)
+    "true when FN holds for some non-quoted cons in DAG TREE, visiting each shared cons once"
+    (let ((seen nil) (n 0))
+      (labels ((walk (y)
+                 (cond ((or (atom y) (eq (car y) 'quote)) nil)
+                       ((and seen (gethash y seen)) nil)
+                       ((funcall fn y) t)
+                       (t (when (and (null seen) (> (setq n (1+ n)) 64))
+                            (setq seen (make-hash-table :test 'eq)))
+                          (when seen (setf (gethash y seen) t))
+                          (or (walk (car y)) (walk (cdr y)))))))
+        (walk tree))))
+
+  (defun dag-field-value-in (x f k simp-fn)
+    "X with symbol F replaced by K, simplifying modified (:rf file idx ...) indices with SIMP-FN,
+     preserving DAG sharing"
+    (let ((memo nil) (n 0))
+      (labels ((walk (y)
+                 (cond ((eq y f) k)
+                       ((atom y) y)
+                       ((eq (car y) 'quote) y)
+                       ((and memo (nth-value 1 (gethash y memo))) (gethash y memo))
+                       (t (let ((r (if (and (eq (car y) :rf) (consp (cdr y)) (consp (cddr y)))
+                                       (let ((i (walk (third y))))
+                                         (if (eq i (third y))
+                                             y
+                                             (list* :rf (second y) (if (consp i) (funcall simp-fn i) i) (cdddr y))))
+                                       (let ((a (walk (car y))) (d (walk (cdr y))))
+                                         (if (and (eq a (car y)) (eq d (cdr y))) y (cons a d))))))
+                            (when (and (null memo) (> (setq n (1+ n)) 64))
+                              (setq memo (make-hash-table :test 'eq)))
+                            (when memo (setf (gethash y memo) r))
+                            r)))))
+        (walk x))))
+
+  (defun memo-blast-get (table obj env fex host path need)
+    "Look up (ENV FEX HOST PATH-or-:any NEED) under EQ key OBJ in TABLE -> (values val found path-dep)."
+    (dolist (e (gethash obj table) (values nil nil nil))
+      (when (and (eq (first e) env) (eq (second e) fex) (eq (third e) host)
+                 (eql (fifth e) need)
+                 (let ((p (fourth e))) (or (eq p :any) (eql p path))))
+        (return (values (nthcdr 5 e) t (not (eq (fourth e) :any)))))))
+
+  (defun memo-blast-put (table obj env fex host path need val)
+    "Store VAL under EQ key OBJ and (ENV FEX HOST PATH NEED) in TABLE -> VAL."
+    (push (list* env fex host path need val) (gethash obj table))
+    val)
+
+  (defmacro with-memo-blast ((cond-form table obj env fex host path need undef-var path-reads-var) &body body)
+    "Memoise BODY by EQ key OBJ and (ENV FEX HOST PATH-or-:any NEED) when COND-FORM holds and UNDEF-VAR is unchanged.
+     Stores PATH as :any when PATH-READS-VAR did not change during BODY (path-independent).
+     A hit on a path-dependent entry raises PATH-READS-VAR so enclosing forms stay path-dependent too."
+    (let ((c (gensym "C")) (h (gensym "H")) (f (gensym "F")) (pd (gensym "PD"))
+          (u0 (gensym "U")) (p0 (gensym "P")) (r (gensym "R")))
+      `(let ((,c ,cond-form))
+         (multiple-value-bind (,h ,f ,pd) (and ,c (memo-blast-get ,table ,obj ,env ,fex ,host ,path ,need))
+           (if ,f
+               (progn (when ,pd (incf ,path-reads-var)) ,h)
+               (let ((,u0 ,undef-var) (,p0 ,path-reads-var) (,r (progn ,@body)))
+                 (if (and ,c (= ,u0 ,undef-var))
+                     (memo-blast-put ,table ,obj ,env ,fex ,host (if (= ,p0 ,path-reads-var) :any ,path) ,need ,r)
+                     ,r)))))))
+
+  (defun dag-subst-raw (x raw-env &optional (limit 4096))
+    "Substitute LET/LET*-bound symbols in DAG X using RAW-ENV, aborting via (throw 'dag-subst-abort :abort) past LIMIT
+     steps, and at a LAMBDA one of whose parameters ENV binds or a value of ENV holds: there the text would change its meaning."
+    (let ((steps 0))
+      (labels ((clash-p (params env)
+                 (some (lambda (v) (or (assoc v env) (some (lambda (b) (mentions-form-p (cdr b) v)) env))) params))
+               (walk (y env memo)
+                 (when (> (incf steps) limit) (throw 'dag-subst-abort :abort))
+                 (cond
+                   ((symbolp y) (let ((hit (assoc y env))) (if hit (cdr hit) y)))
+                   ((atom y) y)
+                   ((member (car y) '(quote byte)) y)
+                   ((and memo (nth-value 1 (gethash y memo))) (gethash y memo))
+                   ((and env (eq (car y) 'lambda) (consp (cdr y)) (listp (second y)) (clash-p (second y) env))
+                    (throw 'dag-subst-abort :abort))
+                   ((member (car y) '(let let*))
+                    (let ((cur env))
+                      (dolist (b (second y))
+                        (let* ((var (if (consp b) (car b) b))
+                               (init (if (consp b) (second b) nil))
+                               (use (if (eq (car y) 'let*) cur env)))
+                          (push (cons var (walk init use (make-hash-table :test 'eq))) cur)))
+                      (walk (car (last (cddr y))) cur (make-hash-table :test 'eq))))
+                   (t (let* ((subs (mapcar (lambda (z) (walk z env memo)) (cdr y)))
+                             (r (if (every #'eq subs (cdr y)) y (cons (car y) subs))))
+                        (when memo (setf (gethash y memo) r))
+                        r)))))
+        (walk x raw-env (make-hash-table :test 'eq)))))
+
+  (defun make-bitvec-const-table (&optional (lo -1) (hi 255))
+    "Precomputed 0/1 literal bit-vectors for integers from LO through HI."
+    (let* ((len (1+ (- hi lo))) (tbl (make-vec len nil)))
+      (dotimes (j len tbl)
+        (let* ((k (+ lo j)) (n (1+ (integer-length k))))
+          (setf (svref tbl j) (vec-build (i n) (if (logbitp i k) 1 0)))))))
+
+  (defun list-index-map (xs &key (test 'equal) key)
+    "Hash table mapping each element of XS (or (KEY elem)) to its 0-based index."
+    (let ((h (make-hash-table :test test)) (i 0))
+      (dolist (x xs h)
+        (setf (gethash (if key (funcall key x) x) h) i)
+        (incf i))))
+
+  (defun dag-reuse-merge (base sub)
+    "Merge subset alist SUB into BASE, keeping BASE's order."
+    (if (null sub) base
+        (let ((h (make-hash-table :test 'eq)))
+          (dolist (e sub) (setf (gethash (car e) h) e))
+          (mapcar (lambda (x) (or (gethash (car x) h) x)) base))))
+
+  (defun host-tile-diff-syms (tiles-a tiles-b base-syms)
+    "-> (values syms ops): what a plan found for a host of TILES-A must not touch to hold for one of TILES-B as well.
+     SYMS, BASE-SYMS and the operators that are not generic in the tiles that differ: a form with one is searched again;
+     :ALL when a tile that only B has holds generic ones alone, which every form may meet. OPS (an EQUAL table), the ops
+     of the tiles that only A has: a plan with one is searched again, whatever the form says"
+    (let ((sa (make-hash-table :test 'equal)) (sb (make-hash-table :test 'equal)) (ops (make-hash-table :test 'equal))
+          (skip '(quote let let* progn if and or not = /= < <= > >= + - * wrap ldb dpb ash
+                  logand logior logxor lognot sext zext :reg :rf :slot))
+          (out base-syms))
+      (dolist (tl tiles-a) (setf (gethash tl sa) t))
+      (dolist (tl tiles-b) (setf (gethash tl sb) t))
+      (labels ((collect (x)
+                 (let ((own nil))
+                   (when (consp x)
+                     (let ((hd (car x)))
+                       (when (and (symbolp hd) (not (member hd skip))) (setq own t) (pushnew hd out))
+                       (unless (eq hd 'quote) (dolist (c (cdr x)) (when (collect c) (setq own t))))))
+                   own)))
+        (dolist (tl tiles-a)
+          (unless (gethash tl sb) (setf (gethash (getf tl :op) ops) t) (collect (getf tl :body))))
+        (dolist (tl tiles-b)
+          (unless (or (gethash tl sa) (collect (getf tl :body)))
+            (return-from host-tile-diff-syms (values :all ops)))))
+      (values out ops)))
+
+  (defun vec-fill-indexed (cnt zero draw-fn map-fn)
+    "Fresh vector of CNT elements: 0 at ZERO else (DRAW-FN), optionally transformed by (MAP-FN r val)."
+    (let ((vec (make-vec cnt 0)))
+      (dotimes (r cnt vec)
+        (let ((rv (if (eql r zero) 0 (funcall draw-fn))))
+          (setf (svref vec r) (if map-fn (funcall map-fn r rv) rv))))))
+
+  (defun vec-compare-state (cnt vec rd cpu fexp mask clob)
+    "True when every index 0..CNT-1 of CPU read via (RD cpu r) matches FEXP (alist r -> val) or VEC,
+     masked by MASK when non-nil; when CLOB is true, check only indices in FEXP."
+    (cond ((and clob (null fexp)) t)
+          ((and (null fexp) (null mask))
+           (dotimes (r cnt t) (unless (= (funcall rd cpu r) (svref vec r)) (return nil))))
+          (clob
+           (dolist (fe fexp t)
+             (let ((got (funcall rd cpu (car fe))) (ev (cdr fe)))
+               (when mask (setq got (logand got mask) ev (logand ev mask)))
+               (unless (= got ev) (return nil)))))
+          (t (dotimes (r cnt t)
+               (let* ((fe (and fexp (assoc r fexp)))
+                      (got (funcall rd cpu r)) (want (if fe (cdr fe) (svref vec r))))
+                 (when mask (setq got (logand got mask) want (logand want mask)))
+                 (unless (= got want) (return nil)))))))
+
+  (defun cached-batch-threshold (cache-box cpu costs)
+    "Return minimum batch size where batch matching beats Lisp for CPU in COSTS, caching in CACHE-BOX."
+    (let ((c (car cache-box)))
+      (if (and c (eq (first c) cpu) (eq (second c) costs))
+          (cddr c)
+          (let* ((e (and cpu (cdr (assoc (string-upcase (string cpu)) costs :test #'string=))))
+                 (diff (and e (- (getf e :lisp-item) (getf e :batch-item))))
+                 (mn (and diff (> diff 0) (1+ (floor (getf e :batch-start) diff)))))
+            (setf (car cache-box) (list* cpu costs mn))
+            mn))))
+
+  (defun build-head-len-index (items make-entry)
+    "Index ITEMS into (values head-to-len-alist-table any-list) using MAKE-ENTRY -> (entry shape).
+     Each (head, len) bucket has ANY pre-merged in ascending index order."
+    (let ((table (make-hash-table :test 'eq)) (any nil) (i 0))
+      (dolist (r items)
+        (multiple-value-bind (e shape) (funcall make-entry i r)
+          (if (and (eq (car shape) :form) (eq (car (third shape)) :eq) (symbolp (second (third shape))))
+              (let* ((hd (second (third shape))) (len (second shape)) (al (gethash hd table)) (cell (assoc len al)))
+                (if cell (push e (cdr cell)) (setf (gethash hd table) (acons len (list e) al))))
+              (push e any)))
+        (incf i))
+      (setq any (nreverse any))
+      (maphash (lambda (k al)
+                 (declare (ignore k))
+                 (dolist (cell al)
+                   (let ((a (nreverse (cdr cell))) (b any) (out nil))
+                     (loop while (and a b)
+                           do (if (< (car (first (car a))) (car (first (car b))))
+                                  (progn (push (car a) out) (setq a (cdr a)))
+                                  (progn (push (car b) out) (setq b (cdr b)))))
+                     (let ((tail (or a b)))
+                       (dolist (x out) (push x tail))
+                       (setf (cdr cell) tail)))))
+               table)
+      (values table any))))
