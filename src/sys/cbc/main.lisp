@@ -168,7 +168,7 @@
 ;; interpreted in a build without the recompiler (XSPE_MACHINE_INTERP)
 (defmacro cpu-slice (cpu n)
   (let ((run (and (find-package :rec) (find-symbol "REC-RUN" :rec))))
-    (if run `(,run ,cpu #xFFFFFFFFFFFFFFFF ,n) `(cbc-run ,cpu ,n))))
+    (if (and run (fboundp run)) `(,run ,cpu #xFFFFFFFFFFFFFFFF ,n) `(cbc-run ,cpu ,n))))
 
 (defun machine-run (until)
   (declare (type u64 until) (ignorable until))

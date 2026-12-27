@@ -810,7 +810,7 @@ this order, in place of STOP's code (a stop at the very instruction of --insns i
 
 (defmacro rec-summary-if-any ()
   (let ((summary (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))))
-    (when summary `(when (= *opt-interp* 0) (,summary)))))
+    (when (and summary (fboundp summary)) `(when (= *opt-interp* 0) (,summary)))))
 
 (defmacro define-machine-shell (&key counters frame boot video peek-be16 pc secondary
                                      (instruction-label "instructions"))
@@ -1330,8 +1330,9 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 ;; in a build without it. A block's run is counted in the host thread's counters, which REC-ENTERED, REC-RAN
 ;; and REC-RAN-NATIVE read (a guest of define-rec-guest, A64's, counts there only).
 (defmacro rec-say-summary ()
-  (let ((p (find-package :rec)))
-    (when (and p (find-symbol "REC-RAN" p))
+  (let* ((p (find-package :rec))
+         (ran (and p (find-symbol "REC-RAN" p))))
+    (when (and ran (fboundp ran))
       (flet ((s (n) (find-symbol n p)))
         (let ((top (find-symbol "REC-SAY-INTERP-TOP10" p)))
           `(progn
@@ -1342,8 +1343,9 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
                  `((when (>= *fmt-verbose* 1) (,top))))))))))
 
 (defmacro rec-reset-if-any ()
-  (let ((p (find-package :rec)))
-    (when (and p (find-symbol "REC-RESET" p)) `(,(find-symbol "REC-RESET" p)))))
+  (let* ((p (find-package :rec))
+         (rst (and p (find-symbol "REC-RESET" p))))
+    (when (and rst (fboundp rst)) `(,rst))))
 
 (defun ratio100 (n d)
   "N / D with two decimals, as hundredths"

@@ -56,8 +56,9 @@
   nil)
 
 (defmacro saturn-rec-summary ()
-  (let ((p (find-package :rec)))
-    (when (and p (find-symbol "REC-SUMMARY" p))
+  (let* ((p (find-package :rec))
+         (f (and p (find-symbol "REC-SUMMARY" p))))
+    (when (and f (fboundp f))
       (let ((top (find-symbol "REC-SAY-INTERP-TOP10" p)))
         `(when (= *opt-interp* 0)
            (,(find-symbol "REC-SUMMARY" p))

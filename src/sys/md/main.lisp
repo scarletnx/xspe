@@ -88,8 +88,9 @@
   nil)
 
 (defmacro md-rec-summary ()
-  (when (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))
-    `(when (= *opt-interp* 0) (,(find-symbol "REC-SUMMARY" :rec)))))
+  (let ((f (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))))
+    (when (and f (fboundp f))
+      `(when (= *opt-interp* 0) (,f)))))
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
