@@ -23,17 +23,18 @@
             define-sat-fraig)))
 
 ;; These tables are in ctil's image whether a run sweeps or not, and Windows starts no image of 0x77000000 bytes or more
-;; (tests/ctil/imagesize.py): so they are as large as what is swept, not as the solver's graph.
-(defconstant +fraig-nodes+ 98304 "nodes of the graph that a sweep can take, those that it adds too: a larger one is solved unswept")
-(defconstant +fraig-room+ 32768 "of them, those left for what a sweep adds: at most a gate for each of the cone's")
-(defconstant +fraig-cone+ 32768 "nodes of a swept cone, its inputs too: +FRAIG-MAX-NORIG+ clauses are 13,653 gates, of as many inputs and one")
+;; (tests/ctil/imagesize.py): at +fraig-nodes+ = 196,608 and +fraig-cone+ = 98,304 they add ~6.8 MB (ctil's image stays
+;; ~130 MB under Windows' limit) while allowing ~40K-node cones (such as VU-UPPER FMAC proofs) to be fraiged.
+(defconstant +fraig-nodes+ 196608 "nodes of the graph that a sweep can take, those that it adds too: a larger one is solved unswept")
+(defconstant +fraig-room+ 65536 "of them, those left for what a sweep adds: at most a gate for each of the cone's")
+(defconstant +fraig-cone+ 98304 "nodes of a swept cone, its inputs too: +FRAIG-MAX-NORIG+ clauses are 43,690 gates, of as many inputs and one")
 (defconstant +fraig-table+ 65536 "heads of the simulation classes' chains (power of two)")
 (defconstant +fraig-probe+ 2048 "CDCL conflicts before triggering AIG fraiging on a hard proof")
 (defconstant +fraig-pair-budget+ 16 "per-candidate SAT conflict budget inside AIG fraiging")
 (defconstant +fraig-solve-cap+ 16384 "maximum CDCL conflicts spent on the fraiged cone before falling back to the original")
 (defconstant +fraig-max-calls+ 2048 "maximum incremental SAT calls in one AIG-FRAIG pass")
 (defconstant +fraig-max-confl+ 4096 "maximum total SAT conflicts in one AIG-FRAIG pass")
-(defconstant +fraig-max-norig+ 40960 "maximum original Tseitin clauses (~13.6K AIG gates) eligible for fraiging")
+(defconstant +fraig-max-norig+ 131072 "maximum original Tseitin clauses (~43.7K AIG gates) eligible for fraiging")
 
 (defstore satfg *satfg*
   ;; 4x64-bit random simulation words + 64-bit rolling counterexample word per node
