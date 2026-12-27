@@ -1848,7 +1848,9 @@
 
   (defun spill-problem (writes kinds uses roots &key ncap vcap (want-delta (null ncap)))
     "-> (:order keys :names names :base ((class . counts) ...) :delta ((class . (counts-of-each-key ...)) ...)
-      :reduced ((class . ((max-b terms pos neg) ...)) ...)), or nil when unsatisfiable under NCAP/VCAP.
+      :reduced ((class . ((max-b terms pos neg) ...)) ...) :joint flag), or nil when unsatisfiable under
+      NCAP/VCAP. The counts add each held key's own difference. :JOINT, t: a :static choice between two keys
+      frees a register only with both held, which no such sum has, so some counts may be one too many.
      Computes the baseline trace and every key's delta in a single O(T) walk-shared pass per class."
     (let* ((ids (or *shared-temps-ids* (isel::plan-id-table (mapcar #'cdr writes))))
            (*shared-temps-ids* ids)
@@ -1861,10 +1863,10 @@
                         (dolist (k order h) (setf (gethash (plan-kkey (car k) (gethash (cdr k) ids)) h) t))))
            (use-by-kk (let ((h (make-hash-table :test 'eql)))
                         (dolist (e uses h) (setf (gethash (plan-kkey (caar e) (gethash (cdar e) ids)) h) (cdr e)))))
-           (base nil) (delta nil) (reduced nil))
+           (base nil) (delta nil) (reduced nil) (joint nil))
       (dolist (class '(:i64 :v128)
                      (list :order order :names names :base (nreverse base)
-                           :delta (nreverse delta) :reduced (nreverse reduced)))
+                           :delta (nreverse delta) :reduced (nreverse reduced) :joint joint))
         (let* ((cap (if (eq class :i64) ncap vcap))
                (key-idx (make-hash-table :test 'eql))
                (left (make-hash-table :test 'eql))
@@ -1943,6 +1945,7 @@
                               (let ((seen-idx nil))
                                 (dolist (e d1) (pushnew (car e) seen-idx :test #'eql))
                                 (dolist (e d2) (pushnew (car e) seen-idx :test #'eql))
+                                (when (rest seen-idx) (setq joint t))
                                 (dolist (idx seen-idx)
                                   (let* ((k1 (+ u1 (or (cdr (assoc idx d1 :test #'eql)) 0)))
                                          (k2 (+ u2 (or (cdr (assoc idx d2 :test #'eql)) 0)))
@@ -2193,7 +2196,8 @@
      less the tied copies a register would cost), any set of them: the exact placement (SPILL-SOLVE) -> the
      keys, the needs (general XMM), and t; else
      SPILL-SELECT's answer (no problem, as when the nodes walked differ with the keys held; no set fits; or
-     the counts do not confirm the solver's set). With none kept there fitting, no problem is built"
+     the counts do not confirm the solver's set; or SPILL-SELECT's costs less, where the problem's counts
+     are too high, :JOINT). With none kept there fitting, no problem is built"
     (let* ((ids (or *shared-temps-ids* (isel::plan-id-table (mapcar #'cdr writes))))
            (*shared-temps-ids* ids)
            (isel::*walk-shared-ids* ids)
@@ -2217,7 +2221,13 @@
                                                (values nil nil))
               (let ((n (and ok (spill-needs writes kinds uses keys))))
                 (if (and n (funcall fits n))
-                    (values keys (first n) (second n) t)
+                    (if (getf problem :joint)
+                        (multiple-value-bind (skeys temps vtemps fit) (spill-select writes kinds uses roots ncap vcap order all)
+                          (flet ((price (ks) (loop for k in order for p in prices when (member k ks :test #'eq) sum p)))
+                            (if (and fit (< (price skeys) (price keys)))
+                                (values skeys temps vtemps t)
+                                (values keys (first n) (second n) t))))
+                        (values keys (first n) (second n) t))
                     (spill-select writes kinds uses roots ncap vcap order all))))))))
 
   (defun variant-spill-prep (writes)

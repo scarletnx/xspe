@@ -14,6 +14,10 @@
 ;;;; all of the keys kept there fit. A value held to a later read can need fewer registers than one loaded
 ;;;; again at each read, so a prefix can fit where all of them do not: the check asks the solver there too
 ;;;; and counts those.
+;;;;
+;;;; A :static choice between two keys frees a register only when both are held (:JOINT in the problem). No sum
+;;;; of each key's own difference has that, so the solver may keep more keys there than SPILL-SELECT, never
+;;;; fewer than fit; SPILL-CHOOSE takes the cheaper of the two.
 
 (in-package :rec)
 
@@ -107,10 +111,14 @@
                                   (declare (ignore gk))
                                   (when gfit (bump :gate-refuses))
                                   (values nil nil)))
-                          (unless (if fit
-                                      (and sfit (equal keys skeys)
-                                           (equal (list temps vtemps) (spill-needs writes kinds uses skeys)))
-                                      (not sfit))
+                          (unless (cond ((not fit) (not sfit))
+                                        ((getf problem :joint)
+                                         ;; counts too high at worst: more keys kept there, and they fit
+                                         (or (not sfit)
+                                             (and (>= (length skeys) (length keys))
+                                                  (every #'<= (spill-needs writes kinds uses skeys) c))))
+                                        (t (and sfit (equal keys skeys)
+                                                (equal (list temps vtemps) (spill-needs writes kinds uses skeys)))))
                             (bump :differ)
                             (format t "differ: caps ~S, spill-select ~D keys (fit ~A), solver ~D keys (fit ~A)~%"
                                     c (length keys) fit (length skeys) sfit))
