@@ -926,6 +926,13 @@ android)
 		cp "$gui/libxspe_cli.so" "$a/lib/$abi/"
 		"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libxcc.so" "$a/lib/$abi/libcbcaot_a64.so" \
 			"$a/lib/$abi/libcbcaot_lib_a64.so" "$a/lib/$abi/libxspe_cli.so"
+		# bionic aborts a static executable whose TLS segment is aligned to less than 64 bytes on arm64, and NDK r27
+		# links it to 8 at this API level (the pinned r30: 64)
+		for f in libxcc.so libcbcaot_a64.so; do
+			tls=$("$ndkbin/llvm-readelf" -lW "$a/lib/$abi/$f" | awk '$1 == "TLS" { print $NF }')
+			[ -z "$tls" ] || [ $((tls)) -ge 64 ] || die "$f: its TLS segment is aligned to $tls, and Android on arm64" \
+				"needs 0x40; the NDK was $ANDROID_NDK"
+		done
 		mkdir -p "$a/assets/xcc/libc"
 		cp "$xaw"/xcc-a64/libc/*.c "$a/assets/xcc/libc/"
 		(cd "$a/assets/xcc/libc" && ls -- *.c) >"$a/assets/xcc/libc.txt"

@@ -158,7 +158,10 @@ jobs:
           path: .cache/dist/xcc-${{ matrix.target }}
           key: dist-xcc-${{ matrix.target }}-${{ hashFiles('tools/xcc/**') }}
 
+      # the runner's image sets ANDROID_NDK to its own NDK, which dist.sh would take over cpmfile.json's: empty is the pin
       - name: The archive
+        env:
+          ANDROID_NDK: ""
         run: sh tools/dist/dist.sh -t ${{ matrix.target }} -o dist -j 4 -x .cache/dist/xcc-${{ matrix.target }}
 
       # actions/upload-artifact v7.0.2
