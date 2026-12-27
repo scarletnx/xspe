@@ -35,7 +35,9 @@
 (defdevreg vdp1 edsr #x10 :var *vdp1-edsr* :access :ro)
 (defdevreg vdp1 lopr #x12 :var *vdp1-lopr* :access :ro)
 (defdevreg vdp1 copr #x14 :var *vdp1-copr* :access :ro)
-(defdevreg vdp1 modr #x16 :access :ro :read #x1000)     ; VDP1 rev 1
+(defdevreg vdp1 modr #x16 :access :ro
+  :read (logior #x1000 (ash (logand *vdp1-ptmr* 2) 7)
+                (ash (logand *vdp1-fbcr* #x1E) 3) (logand *vdp1-tvmr* #x0F))) ; VDP1 rev 1 + PTM1/FBCR/TVMR mirror
 (define-device-access vdp1 :read vdp1-read16 :write vdp1-write16)
 
 ;; VDP2's registers (05F80000h): all 256 words are kept in *VDP2-REGS*; the ones below do more than that
@@ -80,12 +82,13 @@
 (defparameter *vdp1* (make-vdp1))
 
 (defun vdp1-now ()
-  "the drawing with the local coordinates and the clip rectangles that the command table has set so far"
+  "the drawing with the local coordinates, clip rectangles and TVMR that the command table and registers have set so far"
   (declare (values vdp1))
   (setf (vdp1-local-x *vdp1*) (wrap 32 *vdp1-local-x*) (vdp1-local-y *vdp1*) (wrap 32 *vdp1-local-y*)
         (vdp1-clip-x *vdp1*) (wrap 32 *vdp1-clip-x2*) (vdp1-clip-y *vdp1*) (wrap 32 *vdp1-clip-y2*)
         (vdp1-uclip-x0 *vdp1*) (wrap 32 *vdp1-uclip-x0*) (vdp1-uclip-y0 *vdp1*) (wrap 32 *vdp1-uclip-y0*)
-        (vdp1-uclip-x1 *vdp1*) (wrap 32 *vdp1-uclip-x1*) (vdp1-uclip-y1 *vdp1*) (wrap 32 *vdp1-uclip-y1*))
+        (vdp1-uclip-x1 *vdp1*) (wrap 32 *vdp1-uclip-x1*) (vdp1-uclip-y1 *vdp1*) (wrap 32 *vdp1-uclip-y1*)
+        (vdp1-tvmr *vdp1*) *vdp1-tvmr*)
   *vdp1*)
 
 ;;; VDP1's command table: 16 words a command, CMDCTRL first (bit 15 ends the table, bits 14-12 JP[2:0]),
@@ -115,13 +118,13 @@
   (:doc "7h: polyline alias")
   (vdp1-polyline (vdp1-now) a))
 (definsn vdp1-table user-clip "------------1000" (:doc "8h: user clipping box (XA,YA)-(XC,YC)")
-  (setq *vdp1-uclip-x0* (max 0 (min 511 (sext 13 (logand (item 6) #x1FFF))))
-        *vdp1-uclip-y0* (max 0 (min 255 (sext 13 (logand (item 7) #x1FFF))))
-        *vdp1-uclip-x1* (max 0 (min 511 (sext 13 (logand (item 10) #x1FFF))))
-        *vdp1-uclip-y1* (max 0 (min 255 (sext 13 (logand (item 11) #x1FFF))))))
+  (setq *vdp1-uclip-x0* (max 0 (min 1023 (sext 13 (logand (item 6) #x1FFF))))
+        *vdp1-uclip-y0* (max 0 (min 511 (sext 13 (logand (item 7) #x1FFF))))
+        *vdp1-uclip-x1* (max 0 (min 1023 (sext 13 (logand (item 10) #x1FFF))))
+        *vdp1-uclip-y1* (max 0 (min 511 (sext 13 (logand (item 11) #x1FFF))))))
 (definsn vdp1-table sys-clip "------------1001" (:doc "9h: system clipping far corner (0,0)-(XC,YC)")
-  (setq *vdp1-clip-x2* (min 511 (sext 13 (logand (item 10) #x1FFF)))
-        *vdp1-clip-y2* (min 255 (sext 13 (logand (item 11) #x1FFF)))))
+  (setq *vdp1-clip-x2* (min 1023 (sext 13 (logand (item 10) #x1FFF)))
+        *vdp1-clip-y2* (min 511 (sext 13 (logand (item 11) #x1FFF)))))
 (definsn vdp1-table local-coordinate "------------1010" (:doc "Ah: the origin of what follows, words 6 and 7")
   (setq *vdp1-local-x* (sext 13 (logand (item 6) #x1FFF))
         *vdp1-local-y* (sext 13 (logand (item 7) #x1FFF))))
@@ -129,7 +132,7 @@
 
 (defun vdp1-exec ()
   "Execute VDP1 command table starting at VRAM offset 0 with full JP[2:0] (Skip/Next/Assign/Call/Return)."
-  (vdp1-erase (vdp1-now) (wrap 16 (min 512 *screen-w*)) (wrap 16 *screen-h*) *vdp1-ewdr*)
+  (vdp1-erase-rect (vdp1-now) *vdp1-ewlr* *vdp1-ewrr* *vdp1-ewdr* *vdp1-tvmr*)
   (setq *vdp1-edsr* (logand *vdp1-edsr* #xFFFD))
   (let ((off 0) (steps 0) (ret-off 0) (ret-valid 0))
     (declare (type u32 off steps ret-off) (type u8 ret-valid))
@@ -189,6 +192,7 @@
                                          (/= (logand chctla #x0C) 0)
                                          (/= (logand (aref *vdp2-regs* #x3A) #x7FF) 0)
                                          (/= (logand (aref *vdp2-regs* #x4D) #x0F) 0)))
+                        (logbitp 15 (aref *vdp2-regs* #x56))
                         (logbitp 15 (aref *vdp2-regs* #x6C))
                         (logbitp 15 (aref *vdp2-regs* #x6E)))))
     (declare (type u16 bgon chctla))

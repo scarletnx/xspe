@@ -44,6 +44,8 @@
     (vdp2-write16 #x020 #x0001)
     (vdp2-write16 #x028 #x0032)
     (vdp2-write16 #x03C 0)
+    (vdp2-write16 #x0E0 #x0020)
+    (vdp2-write16 #x0F0 #x0707)
     (mem-write 16 +vdp2-vram+ #xFC00)
     (mem-write 16 +vdp1-fb+ #x801F)
     (setq differ (+ differ (vdp2-compare-frame 8)))

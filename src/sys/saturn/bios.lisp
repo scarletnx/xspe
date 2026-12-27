@@ -249,6 +249,9 @@
   (bios-wram32 #x06000348 #x0000BFFF)   ; SYS_GETSCUIM: all SCU IRQs masked
   (bios-wram32 #x06000354 0)            ; BUP_VECTOR: populated by BUP_Init
   (bios-wram32 #x06000358 +bios-fn-bup-init+)
+  ;; Real Saturn BIOS initializes VDP2 SPCTL (mixed RGB+palette, Type 0) and PRISA (sprite priority 7) [YMIR]
+  (vdp2-write16 #x0E0 #x0020)
+  (vdp2-write16 #x0F0 #x0707)
   nil)
 
 (defun saturn-slave-on ()

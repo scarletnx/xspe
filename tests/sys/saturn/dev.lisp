@@ -600,6 +600,156 @@
   (chk "vdp1-ecd-draw"     (sat-read16 (+ #x05C80000 (* 21 2))) #x0101)
   (chk "vdp1-ecd-stop2"    (sat-read16 (+ #x05C80000 (* 23 2))) 0)
 
+  ;; 12. VDP2 BKTAU.BKCLMD per-line back colour, SPCTL Types 0..15 + PRISA..PRISD + SPCAOS, RBG0 KTCTL/KTAOF
+  (vdp-reset)
+  (guest-zero +vdp1-fb+ #x40000)
+  (guest-zero +vdp2-vram+ #x40000)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224
+  ;; 12a. BKTAU.BKCLMD=1 (bit 15): line 0 = red, line 1 = green, line 2 = blue at VRAM word 100h..102h
+  (sat-write16 #x05E00200 #x001F)       ; line 0: red
+  (sat-write16 #x05E00202 #x03E0)       ; line 1: green
+  (sat-write16 #x05E00204 #x7C00)       ; line 2: blue
+  (sat-write16 #x25F800AC #x8000)       ; BKTAU: BKCLMD=1, hi=0
+  (sat-write16 #x25F800AE #x0100)       ; BKTAL: word 100h
+  (vdp2-render-frame)
+  (chk "vdp2-bkclmd-y0" (screen-pixel 0 0) #xFF0000)
+  (chk "vdp2-bkclmd-y1" (screen-pixel 0 1) #x00FF00)
+  (chk "vdp2-bkclmd-y2" (screen-pixel 0 2) #x0000FF)
+
+  ;; 12b. SPCTL Type 1 (16bpp, PR=15:13, DC=10:0) + SPCLMD=0 + PRISA..PRISD interleaving around NBG0 (prio 4)
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE 0) ; black back screen
+  (sat-write16 #x25F80020 #x0001)       ; BGON: NBG0
+  (sat-write16 #x25F80028 #x0032)       ; CHCTLA: NBG0 RGB555 bitmap
+  (sat-write16 #x25F800F8 #x0004)       ; PRINA: NBG0 prio = 4
+  ;; Fill NBG0 row 0 pixels 0..3 with yellow (#x83FF)
+  (dotimes (i 4) (sat-write16 (+ #x05E00000 (* i 2)) #x83FF))
+  ;; CRAM[0x101] = red, CRAM[0x102] = green, CRAM[0x103] = blue (with SPCAOS=1 -> +0x100)
+  (sat-write16 (+ #x05F00000 (* #x101 2)) #x001F)
+  (sat-write16 (+ #x05F00000 (* #x102 2)) #x03E0)
+  (sat-write16 (+ #x05F00000 (* #x103 2)) #x7C00)
+  (sat-write16 #x25F800E0 #x0001)       ; SPCTL: Type 1, SPCLMD=0 (palette only)
+  (sat-write16 #x25F800E6 #x0010)       ; CRAOFB: SPCAOS=1 (+0x100)
+  (sat-write16 #x25F800F0 #x0600)       ; PRISA: PRIS0=0 (hidden), PRIS1=6 (above NBG0)
+  (sat-write16 #x25F800F2 #x0002)       ; PRISB: PRIS2=2 (below NBG0), PRIS3=0 (hidden)
+  ;; VDP1 FB row 0: x=0 PR=1 DC=1 (red, prio 6 > 4); x=1 PR=2 DC=2 (green, prio 2 < 4 -> NBG0 yellow wins);
+  ;;                x=2 PR=3 DC=3 (blue, prio 0 -> hidden -> NBG0 yellow wins)
+  (sat-write16 (+ #x05C80000 0) #x2001) ; PR=1 (1<<13), DC=1
+  (sat-write16 (+ #x05C80000 2) #x4002) ; PR=2 (2<<13), DC=2
+  (sat-write16 (+ #x05C80000 4) #x6003) ; PR=3 (3<<13), DC=3
+  (vdp2-render-frame)
+  (chk "vdp2-sp-t1-above"  (screen-pixel 0 0) #xFF0000) ; PRIS1=6 beats NBG0=4
+  (chk "vdp2-sp-t1-below"  (screen-pixel 1 0) #xFFFF00) ; PRIS2=2 loses to NBG0=4
+  (chk "vdp2-sp-t1-hide0"  (screen-pixel 2 0) #xFFFF00) ; PRIS3=0 hidden -> NBG0 shows
+  ;; Type 3 + SPCLMD=1: #x8000 is opaque RGB555 black when SPWINEN=0, transparent when SPWINEN=1
+  (sat-write16 #x25F800F0 #x0707)       ; PRIS0=7
+  (sat-write16 (+ #x05C80000 6) #x8000)
+  (sat-write16 #x25F800E0 #x0023)       ; Type 3, SPCLMD=1, SPWINEN=0
+  (vdp2-render-frame)
+  (chk "vdp2-sp-t3-rgb0"   (screen-pixel 3 0) #x000000) ; opaque black beats yellow NBG0
+  (sat-write16 #x25F800E0 #x0033)       ; Type 3, SPCLMD=1, SPWINEN=1
+  (vdp2-render-frame)
+  (chk "vdp2-sp-t3-winen"  (screen-pixel 3 0) #xFFFF00) ; #x8000 transparent -> yellow NBG0 shows
+
+  ;; 12c. RBG0 Coefficient Table (KTCTL/KTAOF): 1-word KMD=0 (2x scale + TP transparent) & 2-word KMD=3 (Xp)
+  (sat-write16 #x05E00300 #x7C00)       ; Back colour at word 180h = pure blue
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE #x0180)
+  (sat-write16 #x25F80020 #x0010)       ; BGON: RBG0 only
+  (sat-write16 #x25F8002A #x3200)       ; CHCTLB: R0CHCN=3 (RGB555), R0BMEN=1 (bitmap 512x256)
+  (sat-write16 #x25F8003A #x0800)       ; PLSZ: RAOVR=2 (transparent outside)
+  (sat-write16 #x25F8003E #x0000)       ; MPOFR = 0
+  (sat-write16 #x25F800B0 #x0000)       ; RPMD = 0 (RPA)
+  (sat-write16 #x25F800BC #x0001) (sat-write16 #x25F800BE #x0000) ; RPTAU/L = word 0x10000 (byte 0x20000)
+  (sat-write16 #x25F800FC #x0005)       ; PRIR: RBG0 prio = 5
+  (guest-zero +vdp1-fb+ #x1000)
+  ;; RPA identity: dYst=1.0, dX=1.0, A=1.0, E=1.0, kx=1.0, ky=1.0, KAst=0, dKAst=1.0, dKAx=0
+  (dotimes (i 48) (sat-write16 (+ #x05E20000 (* i 2)) 0))
+  (sat-write32 (+ #x05E20000 #x10) #x00010000) ; dYst = 1.0
+  (sat-write32 (+ #x05E20000 #x14) #x00010000) ; dX   = 1.0
+  (sat-write32 (+ #x05E20000 #x1C) #x00010000) ; A    = 1.0
+  (sat-write32 (+ #x05E20000 #x2C) #x00010000) ; E    = 1.0
+  (sat-write32 (+ #x05E20000 #x4C) #x00010000) ; kx   = 1.0
+  (sat-write32 (+ #x05E20000 #x50) #x00010000) ; ky   = 1.0
+  (sat-write32 (+ #x05E20000 #x54) #x00000000) ; KAst = 0
+  (sat-write32 (+ #x05E20000 #x58) #x00010000) ; dKAst = 1.0 (1 entry per scanline)
+  ;; Bitmap pixels: (10, 0) = green (#x83E0), (12, 2) = blue (#xFC00), (20, 0) = red (#x801F)
+  (sat-write16 (+ #x05E00000 (* 10 2)) #x83E0)
+  (sat-write16 (+ #x05E00000 (* (+ (* 2 512) 12) 2)) #xFC00)
+  (sat-write16 (+ #x05E00000 (* 20 2)) #x801F)
+  ;; 1-word coeff table at KTAOS=2 -> word 0x20000 (byte 0x40000):
+  ;;   line 0: kx=ky=2.0 (signed 5.10 = 2<<10 = #x0800) -> screen (5,0) samples (10,0) = green
+  ;;   line 1: TP=1 (#x8400) -> transparent -> black back screen!
+  (sat-write16 #x05E40000 #x0800)       ; entry 0: +2.0 (5.10)
+  (sat-write16 #x05E40002 #x8400)       ; entry 1: TP=1
+  (sat-write16 #x25F800B4 #x0003)       ; KTCTL: KTE=1, KDBS=1 (1-word), KMD=0 (kx & ky)
+  (sat-write16 #x25F800B6 #x0002)       ; KTAOF: KTAOS=2
+  (vdp2-render-frame)
+  (chk "vdp2-kt-1w-scale" (screen-pixel 5 0) #x00FF00)
+  (chk "vdp2-kt-1w-tp"    (screen-pixel 10 1) #x0000FF)
+  ;; 2-word coeff table at KTAOS=1 -> word 0x20000 (byte 0x40000), KMD=3 (Xp in 16.8):
+  ;;   line 0: Xp = +15.0 (15<<8 = #x00000F00) -> screen (5,0) samples (5+15=20, 0) = red
+  (sat-write32 #x05E40000 #x00000F00)   ; entry 0: Xp = +15.0 (16.8)
+  (sat-write16 #x25F800B4 #x000D)       ; KTCTL: KTE=1, KDBS=0 (2-word), KMD=3 (Xp)
+  (sat-write16 #x25F800B6 #x0001)       ; KTAOF: KTAOS=1 (word 0x20000 in 2-word mode)
+  (vdp2-render-frame)
+  (chk "vdp2-kt-2w-xp"    (screen-pixel 5 0) #xFF0000)
+
+  ;; 12d. VDP1 EWLR/EWRR partial erase, MODR mirroring, and TVMR 8bpp framebuffer + VDP2 SPCTL Type 8/12
+  (vdp-reset)
+  (guest-zero +vdp1-fb+ #x40000)
+  ;; Pre-fill FB words at (0,0) and (8,4) and (16,4) with sentinel #xBEEF
+  (sat-write16 (+ #x05C80000 0) #xBEEF)
+  (sat-write16 (+ #x05C80000 (* 4 1024) (* 8 2)) #xBEEF)
+  (sat-write16 (+ #x05C80000 (* 4 1024) (* 16 2)) #xBEEF)
+  ;; Set EWLR=(x=8 words, y=4), EWRR=(x=16 words excl, y=5 incl), EWDR=#x1234, empty cmd list
+  (sat-write16 #x05C00000 #x8000)       ; End immediately
+  (sat-write16 #x25D00006 #x1234)       ; EWDR
+  (sat-write16 #x25D00008 (logior (ash 1 9) 4))  ; EWLR: X1=1 (8 words), Y1=4
+  (sat-write16 #x25D0000A (logior (ash 2 9) 5))  ; EWRR: X3=2 (16 words excl), Y3=5 incl
+  (sat-write16 #x25D00002 #x000A)       ; FBCR: DIE(8) + FCM(2) -> MODR bits 7:4 = 5 (0050h)
+  (sat-write16 #x25D00000 #x0001)       ; TVMR: TVM=1 (1024x256x8bpp) -> MODR bits 3:0 = 1
+  (sat-write16 #x25D00004 #x0002)       ; PTMR=2 (PTM1=1 -> MODR bit 8 = 0100h) + trigger erase/exec
+  (chk "vdp1-modr"        (sat-read16 #x25D00016) #x1151)
+  (chk "vdp1-ew-before"   (sat-read16 (+ #x05C80000 0)) #xBEEF) ; (0,0) untouched
+  (chk "vdp1-ew-inside"   (sat-read16 (+ #x05C80000 (* 4 1024) (* 8 2))) #x1234) ; (8,4) erased
+  (chk "vdp1-ew-afterx"   (sat-read16 (+ #x05C80000 (* 4 1024) (* 16 2))) #xBEEF) ; x=16 exclusive -> untouched
+  ;; Draw 8bpp polygon (TVMR=1, 1024x256x8bpp) at x=600..601, y=2 with byte #x82 (PR=1, DC=2 for Type 8)
+  (sat-write16 #x25D00006 #x0000)
+  (sat-write16 #x25D00008 #x0000) (sat-write16 #x25D0000A #x80DF) ; erase 512 words x 224 rows
+  (sat-write16 #x05C00000 #x0009) (sat-write16 #x05C00014 703) (sat-write16 #x05C00016 223) ; Sys Clip 703x223
+  (sat-write16 #x05C00020 #x0004) (sat-write16 #x05C00026 #x0082) ; Polygon col #x82
+  (sat-write16 #x05C0002C 600) (sat-write16 #x05C0002E 2)
+  (sat-write16 #x05C00030 601) (sat-write16 #x05C00032 2)
+  (sat-write16 #x05C00034 601) (sat-write16 #x05C00036 2)
+  (sat-write16 #x05C00038 600) (sat-write16 #x05C0003A 2)
+  (sat-write16 #x05C00040 #x8000)
+  (sat-write16 #x25D00004 1)
+  (chk "vdp1-8bpp-hi-px"  (sat-read16 (+ #x05C80000 (* 2 1024) 600)) #x8282)
+  ;; Composite 640x224 hi-res with VDP2 SPCTL Type 8 (8bpp: PR=bit 7=1 -> PRIS1=7, DC=bit 6:0=2) + SPCAOS=1 -> CRAM[0x102]=green!
+  (sat-write16 #x25F80000 #x8002)       ; TVMD: DISP=1, 640x224 hi-res
+  (sat-write16 #x25F800E0 #x0008)       ; SPCTL: Type 8 (8bpp)
+  (sat-write16 #x25F800E6 #x0010)       ; CRAOFB: SPCAOS=1 (+0x100)
+  (sat-write16 #x25F800F0 #x0700)       ; PRISA: PRIS0=0, PRIS1=7
+  (sat-write16 (+ #x05F00000 (* #x102 2)) #x03E0) ; CRAM[0x102] = green
+  (vdp2-render-frame)
+  (chk "vdp2-sp-t8-hires" (screen-pixel 600 2) #x00FF00)
+  ;; Also verify Type 12 (8bpp shared PR=bit 7, DC=7:0=#x82 -> CRAM[0x182] = red!)
+  (sat-write16 (+ #x05F00000 (* #x182 2)) #x001F) ; CRAM[0x182] = red
+  (sat-write16 #x25F800E0 #x000C)       ; SPCTL: Type 12 (8bpp shared DC=7:0)
+  (vdp2-render-frame)
+  (chk "vdp2-sp-t12-8bpp" (screen-pixel 601 2) #xFF0000)
+  ;; Verify TVMR=3 (Rot8 512x512x8bpp) writes at y=300 (stride 512 bytes)
+  (sat-write16 #x25D00000 #x0003)       ; TVMR: TVM=3 (512x512x8bpp)
+  (sat-write16 #x25D0000A #x41FF)       ; EWRR: X3=32 (256 words), Y3=511
+  (sat-write16 #x05C00000 #x0009) (sat-write16 #x05C00014 511) (sat-write16 #x05C00016 511)
+  (sat-write16 #x05C00020 #x0004) (sat-write16 #x05C00026 #x005A)
+  (sat-write16 #x05C0002C 10) (sat-write16 #x05C0002E 300)
+  (sat-write16 #x05C00030 10) (sat-write16 #x05C00032 300)
+  (sat-write16 #x05C00034 10) (sat-write16 #x05C00036 300)
+  (sat-write16 #x05C00038 10) (sat-write16 #x05C0003A 300)
+  (sat-write16 #x05C00040 #x8000)
+  (sat-write16 #x25D00004 1)
+  (chk "vdp1-rot8-y300"   (sat-read8 (+ #x05C80000 (* 300 512) 10)) #x5A)
+
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 
   (format t "saturn_dev: ~D failures~%" *fail*))

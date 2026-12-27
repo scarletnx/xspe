@@ -2,19 +2,21 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Declarative VDP2 pixel layers ([YMIR], [MEDNAFEN-SS], [MAME], [LIBYAUL]):
-;;;;   - Back screen colour (BKTAU/BKTAL)
+;;;;   - Back screen colour (BKTAU/BKTAL, including BKCLMD per-line colour table)
 ;;;;   - NBG0 bitmap: 256-colour (N0CHCN=1), 32,768-colour BGR555 (N0CHCN=3), 16.77M-colour XBGR8888 (N0CHCN=4),
 ;;;;     with N0BMSZ (512/1024 x 256/512), N0TPON transparency override, and SCXIN0/SCYIN0 scroll
 ;;;;   - NBG1 bitmap: 256-colour (N1CHCN=1) and 32,768-colour BGR555 (N1CHCN=3), with N1BMSZ, N1TPON, SCXIN1/SCYIN1
 ;;;;   - NBG0..NBG3 cell tilemaps: 1x1 (8x8) and 2x2 (16x16) cells, 16-col 4bpp / 256-col 8bpp / 2048-col 16bpp /
 ;;;;     32768-col RGB555, 1-word (PNCN supplemental + CNSM) and 2-word pattern names, PLSZ 1x1/2x1/2x2 pages,
 ;;;;     MPOFN + MPABN/MPCDN planes, scroll registers, CRAOFA CRAM offsets, RAMCTL CRMD (15-bit / 24-bit CRAM),
-;;;;     and PRINA/PRINB/PRISA layer priority ordering
+;;;;     and PRINA/PRINB/PRISA..PRISD layer priority ordering
 ;;;;   - RBG0 rotation background (BGON bit 4): 96-byte RPA/RPB affine parameter table (RPTAU/L, RPMD),
+;;;;     coefficient tables (KTCTL, KTAOF, KAst/dKAst/dKAx, 1-word 5.10/13.2 and 2-word 8.16/16.8, TP, KMD 0..3),
 ;;;;     16-plane cell maps (MPABRA..MPOPRB, PNCR, PLSZ, MPOFR, CRAOFB, PRIR, WCTLC) and 512x256/512x512
 ;;;;     bitmaps with OVR 0..3 over-screen handling (including OVPNRA/B)
 ;;;;   - Per-layer VDP2 Colour Offset (CLOFEN 110h, CLOFSL 112h, COAR..COBB 114h..11Eh, 9-bit signed clamp)
-;;;;   - VDP1 frame buffer overlay (direct RGB555 and CRAM-indexed sprites)
+;;;;   - VDP1 frame buffer overlay: full SPCTL Sprite Types 0..15 (16bpp 0..7 + 8bpp 8..15), SPCLMD, SPWINEN,
+;;;;     CRAOFB.SPCAOS, and PRISA..PRISD 8-entry priority lookup
 
 (in-package :isa.satvdp)
 
@@ -266,8 +268,10 @@
            (bk-co-dr (if (logbitp 5 clofen) (if (logbitp 5 clofsl) cob-r coa-r) 32))
            (bk-co-dg (if (logbitp 5 clofen) (if (logbitp 5 clofsl) cob-g coa-g) 32))
            (bk-co-db (if (logbitp 5 clofen) (if (logbitp 5 clofsl) cob-b coa-b) 32))
-           (bk-raw (if on (logand (vram (logior (ash (logand (r #x56) 3) 16) (r #x57))) #x7FFF) 0))
-           ;; RBG0 affine rotation parameters (RPA/RPB at RPTAU/RPTAL, 96-byte BE32 table)
+           (bk-base (logior (ash (logand (r #x56) 7) 16) (r #x57)))
+           (bk-at (if (logbitp 15 (r #x56)) (+ bk-base y) bk-base))
+           (bk-raw (if on (logand (vram bk-at) #x7FFF) 0))
+           ;; RBG0 affine rotation parameters (RPA/RPB at RPTAU/RPTAL, 96-byte BE32 table) + KTCTL/KTAOF
            (chctlb (r #x15))
            (r0-on (and on (logbitp 4 (r #x10))))
            (r0-bmen (logbitp 9 chctlb))
@@ -302,6 +306,15 @@
            (rp-my   (sext 24 (logior (ash (vram (+ rpta 36)) 10) (ash (vram (+ rpta 37)) -6))))
            (rp-kx   (sext 24 (logior (ash (logand (vram (+ rpta 38)) #xFF) 16) (vram (+ rpta 39)))))
            (rp-ky   (sext 24 (logior (ash (logand (vram (+ rpta 40)) #xFF) 16) (vram (+ rpta 41)))))
+           (rp-kast  (logior (ash (vram (+ rpta 42)) 10) (ash (vram (+ rpta 43)) -6)))
+           (rp-dkast (sext 20 (logior (ash (logand (vram (+ rpta 44)) #x3FF) 10) (ash (vram (+ rpta 45)) -6))))
+           (rp-dkax  (sext 20 (logior (ash (logand (vram (+ rpta 46)) #x3FF) 10) (ash (vram (+ rpta 47)) -6))))
+           (r0-ktctl (if rp-use-b (ash (r #x5A) -8) (r #x5A)))
+           (r0-kte   (logbitp 0 r0-ktctl))
+           (r0-kdbs  (logbitp 1 r0-ktctl))
+           (r0-kmd   (bit-field r0-ktctl 2 2))
+           (r0-ktaos (if rp-use-b (bit-field (r #x5B) 8 3) (bit-field (r #x5B) 0 3)))
+           (r0-ka-y  (+ rp-kast (* y rp-dkast)))
            (rp-xsp-dx (- (+ rp-xst (* y rp-dxst)) (* rp-px 1024)))
            (rp-xsp-dy (- (+ rp-yst (* y rp-dyst)) (* rp-py 1024)))
            (rp-xsp-dz (- rp-zst (* rp-pz 1024)))
@@ -317,17 +330,30 @@
            (rp-yp (+ (* rp-d (- rp-px rp-cx)) (* rp-e (- rp-py rp-cy)) (* rp-f (- rp-pz rp-cz)) (* rp-cy 1024) rp-my))
            (rp-dxs (ash (+ (* rp-a rp-dx) (* rp-b rp-dy)) -10))
            (rp-dys (ash (+ (* rp-d rp-dx) (* rp-e rp-dy)) -10))
-           ,@(satvdp-mul16-let "RKX" 'rp-xsp 'rp-kx)
-           ,@(satvdp-mul16-let "RKY" 'rp-ysp 'rp-ky)
-           ,@(satvdp-mul16-let "RDX" 'rp-dxs 'rp-kx)
-           ,@(satvdp-mul16-let "RDY" 'rp-dys 'rp-ky)
-           (r0-x0 (+ rkx-out rp-xp))
-           (r0-y0 (+ rky-out rp-yp))
-           (r0-dx (max -1048576 (min 1048575 rdx-out)))
-           (r0-dy (max -1048576 (min 1048575 rdy-out)))
            (r0-hdot (if (logbitp 1 (r #x00)) (ash x -1) x))
-           (r0-ix (ash (+ r0-x0 (* r0-hdot r0-dx)) -10))
-           (r0-iy (ash (+ r0-y0 (* r0-hdot r0-dy)) -10))
+           (r0-ka-idx (ash (+ r0-ka-y (* r0-hdot rp-dkax)) -10))
+           (r0-kt-at (logand (if r0-kdbs
+                                 (+ (ash r0-ktaos 16) r0-ka-idx)
+                                 (+ (ash r0-ktaos 17) (ash r0-ka-idx 1)))
+                             #x3FFFF))
+           (r0-kt-w0 (if r0-kte (vram r0-kt-at) 0))
+           (r0-kt-w1 (if (and r0-kte (not r0-kdbs)) (vram (logand (+ r0-kt-at 1) #x3FFFF)) 0))
+           (r0-kt-tp (if (and r0-kte (logbitp 15 r0-kt-w0)) 1 0))
+           (r0-kt-k (if r0-kdbs
+                        (ash (sext 15 (logand r0-kt-w0 #x7FFF)) 6)
+                        (sext 24 (logior (ash (logand r0-kt-w0 #xFF) 16) r0-kt-w1))))
+           (r0-kt-xp (if r0-kdbs
+                         (ash (sext 15 (logand r0-kt-w0 #x7FFF)) 8)
+                         (ash (sext 24 (logior (ash (logand r0-kt-w0 #xFF) 16) r0-kt-w1)) 2)))
+           (r0-eff-kx (if (and r0-kte (or (= r0-kmd 0) (= r0-kmd 1))) r0-kt-k rp-kx))
+           (r0-eff-ky (if (and r0-kte (or (= r0-kmd 0) (= r0-kmd 2))) r0-kt-k rp-ky))
+           (r0-eff-xp (if (and r0-kte (= r0-kmd 3)) r0-kt-xp rp-xp))
+           (r0-xsp-dot (max -4194304 (min 4194303 (+ rp-xsp (* r0-hdot rp-dxs)))))
+           (r0-ysp-dot (max -4194304 (min 4194303 (+ rp-ysp (* r0-hdot rp-dys)))))
+           ,@(satvdp-mul16-let "RKX" 'r0-xsp-dot 'r0-eff-kx)
+           ,@(satvdp-mul16-let "RKY" 'r0-ysp-dot 'r0-eff-ky)
+           (r0-ix (ash (+ rkx-out r0-eff-xp) -10))
+           (r0-iy (ash (+ rky-out rp-yp) -10))
            (r0-plsz (if rp-use-b (bit-field (r #x1D) 12 2) (bit-field (r #x1D) 8 2)))
            (r0-ovr  (if rp-use-b (bit-field (r #x1D) 14 2) (bit-field (r #x1D) 10 2)))
            (r0-mp-hi (ash (if rp-use-b (bit-field (r #x1F) 4 3) (bit-field (r #x1F) 0 3)) 6))
@@ -347,21 +373,60 @@
            (bm1-y (logand (+ y (logand (r #x42) #x7FF)) bm1-h-mask))
            (bm1-dot (+ bm1-x (ash bm1-y bm1-w-shift)))
            (prio1 (bit-field (r #x7C) 8 3))
-           (sp-prio (bit-field (r #x78) 0 3))                         ; PRISA: sprite priority 0
-           (fb-x (if (logbitp 1 (r #x00)) (ash x -1) x))              ; VDP1 16bpp FB stretches 2x in 640/704 HRESO
+           ;; VDP1 sprite decoding (SPCTL 0E0h, CRAOFB.SPCAOS 0E6h, PRISA..PRISD 0F0h..0F6h)
+           (spctl (r #x70))
+           (sptype (logand spctl 15))
+           (spwinen (logbitp 4 spctl))
+           (spclmd (logbitp 5 spctl))
+           (sp-8bpp (logbitp 3 sptype))
+           (sp-type2-7 (and (>= sptype 2) (<= sptype 7)))
+           (spcaos (ash (bit-field (r #x73) 4 3) 8))
+           (pris0 (bit-field (r #x78) 0 3))
+           (pris1 (bit-field (r #x78) 8 3))
+           (pris2 (bit-field (r #x79) 0 3))
+           (pris3 (bit-field (r #x79) 8 3))
+           (pris4 (bit-field (r #x7A) 0 3))
+           (pris5 (bit-field (r #x7A) 8 3))
+           (pris6 (bit-field (r #x7B) 0 3))
+           (pris7 (bit-field (r #x7B) 8 3))
+           (fb-x (if (or sp-8bpp (logbitp 1 (r #x00))) (ash x -1) x))
            (fb-dot (+ fb-x (* 512 y))))
      (:backdrop (if on ,(satvdp-apply-co 'bk-raw 'bk-co-dr 'bk-co-dg 'bk-co-db) 0))
-     ;; VDP1 frame buffer overlay
+     ;; VDP1 frame buffer overlay (all 16 SPCTL types, SPCLMD, SPWINEN, SPCAOS, PRISA..PRISD)
      (:layer frame-buffer
        (:when on)
        (:let ,@(satvdp-co-let 6)
-             (drawn (frame fb-dot))
-             (sp-cidx (logand drawn #x7FF))
+             (fb-word (frame fb-dot))
+             (drawn (if sp-8bpp (if (logbitp 0 x) (logand fb-word 255) (ash fb-word -8)) fb-word))
+             (is-rgb (and (not sp-8bpp) spclmd (logbitp 15 drawn)))
+             (pr-idx (if is-rgb
+                         0
+                         (case sptype
+                           (0 (bit-field drawn 14 2))
+                           (1 (bit-field drawn 13 3))
+                           (2 (bit-field drawn 14 1))
+                           ((3 4) (bit-field drawn 13 2))
+                           ((5 6 7) (bit-field drawn 12 3))
+                           ((8 9 12 13) (bit-field drawn 7 1))
+                           ((10 14) (bit-field drawn 6 2))
+                           (t 0))))
+             (sp-prio (case pr-idx
+                        (0 pris0) (1 pris1) (2 pris2) (3 pris3)
+                        (4 pris4) (5 pris5) (6 pris6) (t pris7)))
+             (sp-dc (case sptype
+                      ((0 1 2 3 5) (logand drawn #x7FF))
+                      ((4 6) (logand drawn #x3FF))
+                      (7 (logand drawn #x1FF))
+                      (8 (logand drawn #x7F))
+                      ((9 10 11) (logand drawn #x3F))
+                      (t (logand drawn #xFF))))
+             (sp-cidx (logand (+ spcaos sp-dc) #x7FF))
              (sp-cram ,(satvdp-cram-form 'sp-cidx 'crmd))
-             (sp-raw (if (logbitp 15 drawn) (logand drawn #x7FFF) sp-cram)))
-       (:shows (/= drawn 0))
+             (sp-raw (if is-rgb (logand drawn #x7FFF) sp-cram))
+             (sp-mask (if (and sp-type2-7 (or spwinen (not is-rgb))) #x7FFF #xFFFF)))
+       (:shows (and (/= (logand drawn sp-mask) 0) (/= sp-prio 0)))
        (:colour ,(satvdp-apply-co 'sp-raw 'co-dr 'co-dg 'co-db))
-       (:rank (if (= sp-prio 0) 0 (- 8 sp-prio))))
+       (:rank (if (= sp-prio 0) 8 (- 8 sp-prio))))
      ;; NBG0 bitmaps (256-col, 32768-col RGB555, 16.77M-col XBGR8888)
      (:layer nbg0-256
        (:when (and bm0 (= depth0 1)))
@@ -443,7 +508,7 @@
                                (ash (logand (ash w32-1 -11) 31) 5)
                                (logand (ash w32-1 -3) 31)))
                     (t cram-col))))
-       (:shows (and (= r0-w-ok 1) (= bm-vis 1)
+       (:shows (and (= r0-w-ok 1) (= r0-kt-tp 0) (= bm-vis 1)
                     (or r0-tpon
                         (case r0-chcn
                           (0 (/= d4 0))
@@ -534,7 +599,7 @@
                      (t (logior r0-craof (logand d16 #x7FF)))))
              (cram-col ,(satvdp-cram-form 'cidx 'crmd))
              (raw (if (= r0-chcn 3) (logand d16 #x7FFF) cram-col)))
-       (:shows (and (= r0-w-ok 1) (= vis 1)
+       (:shows (and (= r0-w-ok 1) (= r0-kt-tp 0) (= vis 1)
                     (or r0-tpon
                         (case r0-chcn
                           (0 (/= d4 0))
