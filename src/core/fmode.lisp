@@ -800,6 +800,10 @@
                                (setq xvar v cur (third cur)))
                               (t (return)))))
                      (t (return))))
+             ;; the lane's wrap taken into the IF's other arm, as SIMP writes it
+             (when (and (consp cur) (eq (car cur) 'if) (= (length cur) 4) (consp (fourth cur))
+                        (eq (car (fourth cur)) 'wrap) (= (length (fourth cur)) 3) (eql (second (fourth cur)) 32))
+               (setq cur (list 'if (second cur) (third cur) (third (fourth cur)))))
              (when (and (consp cur) (eq (car cur) 'if) (= (length cur) 4)
                         (eql (third cur) #xFFFFFFFF)
                         (consp (fourth cur)) (eq (car (fourth cur)) 'ash) (= (length (fourth cur)) 3)
