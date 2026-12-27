@@ -295,5 +295,8 @@
 (defun ape-read32-lines (w)
   (declare (type u64 w))
   (let ((v (ape-read32 w)))
-    (when (and (>= w #x702FA000) (< w #x702FC000)) (ape-lines))
+    (when (and (>= w #x702FA000) (< w #x702FC000))
+      (ape-lines)
+      ;; the other master's interrupts may have changed with it
+      (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
     v))

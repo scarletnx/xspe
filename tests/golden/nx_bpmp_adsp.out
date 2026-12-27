@@ -1,0 +1,1005 @@
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: out of reset, its reset vector 00000000
+ok a loop, the cores off, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: out of reset, its reset vector 00000000
+ok a loop, the cores off, one call
+ok a loop, the cores off: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop, core 0 at work, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop, core 0 at work, one call
+ok a loop, core 0 at work: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop, core 0 asleep, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop, core 0 asleep, one call
+ok a loop, core 0 asleep: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFI, one call
+ok WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok most of a wait is counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 150, control 7, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 150, control 7, a loop, one call
+ok the private timer, 150, control 7, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 151, control 107, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 151, control 107, a loop, one call
+ok the private timer, 151, control 107, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 99, control 5, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 99, control 5, a loop, one call
+ok the private timer, 99, control 5, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 153, control 3, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 153, control 3, a loop, one call
+ok the private timer, 153, control 3, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its interrupts came
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 170, 90, control F, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 170, 90, control F, a loop, one call
+ok the global timer, 170, 90, control F, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 172, 0, control 7, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 172, 0, control 7, a loop, one call
+ok the global timer, 172, 0, control 7, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 173, 77, control B, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 173, 77, control B, a loop, one call
+ok the global timer, 173, 77, control B, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 47, control 307, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 47, control 307, a loop, one call
+ok the private timer, 47, control 307, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its interrupts came
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 171, 91, control 10F, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 171, 91, control 10F, a loop, one call
+ok the global timer, 171, 91, control 10F, a loop: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 150, control 7, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 150, control 7, WFI, one call
+ok the private timer, 150, control 7, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 151, control 107, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 151, control 107, WFI, one call
+ok the private timer, 151, control 107, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 99, control 5, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 99, control 5, WFI, one call
+ok the private timer, 99, control 5, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 153, control 3, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 153, control 3, WFI, one call
+ok the private timer, 153, control 3, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its interrupts came
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 170, 90, control F, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 170, 90, control F, WFI, one call
+ok the global timer, 170, 90, control F, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 172, 0, control 7, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 172, 0, control 7, WFI, one call
+ok the global timer, 172, 0, control 7, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 173, 77, control B, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 173, 77, control B, WFI, one call
+ok the global timer, 173, 77, control B, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 47, control 307, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer, 47, control 307, WFI, one call
+ok the private timer, 47, control 307, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its interrupts came
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 171, 91, control 10F, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the global timer, 171, 91, control 10F, WFI, one call
+ok the global timer, 171, 91, control 10F, WFI: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the watchdog as a timer, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the watchdog as a timer, one call
+ok the watchdog as a timer: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 200, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 200, one call
+ok the loop's code changed after 200: some counted
+ok it runs the new code
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 200, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 200, one call
+ok memory polled, changed after 200: some counted
+ok the change is seen
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 201, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 201, one call
+ok the loop's code changed after 201: some counted
+ok it runs the new code
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 201, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 201, one call
+ok memory polled, changed after 201: some counted
+ok the change is seen
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 202, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 202, one call
+ok the loop's code changed after 202: some counted
+ok it runs the new code
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 202, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 202, one call
+ok memory polled, changed after 202: some counted
+ok the change is seen
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 203, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 203, one call
+ok the loop's code changed after 203: some counted
+ok it runs the new code
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 203, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok memory polled, changed after 203, one call
+ok memory polled, changed after 203: some counted
+ok the change is seen
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 300, core 0's MMU on, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 300, core 0's MMU on, one call
+ok the loop's code changed after 300, core 0's MMU on: some counted
+ok it runs the new code
+ok core 0 kept its pages
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 301, core 0's MMU on, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 301, core 0's MMU on, one call
+ok the loop's code changed after 301, core 0's MMU on: some counted
+ok it runs the new code
+ok core 0 kept its pages
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 302, core 0's MMU on, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 302, core 0's MMU on, one call
+ok the loop's code changed after 302, core 0's MMU on: some counted
+ok it runs the new code
+ok core 0 kept its pages
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 303, core 0's MMU on, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed after 303, core 0's MMU on, one call
+ok the loop's code changed after 303, core 0's MMU on: some counted
+ok it runs the new code
+ok core 0 kept its pages
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the loop's code changed between two calls
+ok it runs the new code
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer's interrupt masked, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the private timer's interrupt masked, one call
+ok the private timer's interrupt masked: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 200, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 200, a loop, one call
+ok an AGIC interrupt after 200, a loop: some counted
+ok it is taken
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+ok its reset asserted after 200, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+ok its reset asserted after 200, a loop, one call
+ok its reset asserted after 200, a loop: some counted
+ok it is held
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 201, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 201, a loop, one call
+ok an AGIC interrupt after 201, a loop: some counted
+ok it is taken
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+ok its reset asserted after 201, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+ok its reset asserted after 201, a loop, one call
+ok its reset asserted after 201, a loop: some counted
+ok it is held
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 202, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 202, a loop, one call
+ok an AGIC interrupt after 202, a loop: some counted
+ok it is taken
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 207 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 207 instructions
+ok its reset asserted after 202, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 207 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 207 instructions
+ok its reset asserted after 202, a loop, one call
+ok its reset asserted after 202, a loop: some counted
+ok it is held
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 203, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 203, a loop, one call
+ok an AGIC interrupt after 203, a loop: some counted
+ok it is taken
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 208 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 208 instructions
+ok its reset asserted after 203, a loop, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 208 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 208 instructions
+ok its reset asserted after 203, a loop, one call
+ok its reset asserted after 203, a loop: some counted
+ok it is held
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 200, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 200, WFI, one call
+ok an AGIC interrupt after 200, WFI: some counted
+ok it is taken
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+ok its reset asserted after 200, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 205 instructions
+ok its reset asserted after 200, WFI, one call
+ok its reset asserted after 200, WFI: some counted
+ok it is held
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 201, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok an AGIC interrupt after 201, WFI, one call
+ok an AGIC interrupt after 201, WFI: some counted
+ok it is taken
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+ok its reset asserted after 201, WFI, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: held in reset after 206 instructions
+ok its reset asserted after 201, WFI, one call
+ok its reset asserted after 201, WFI: some counted
+ok it is held
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 200, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 200, one call
+ok its MMU's table changed after 200: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 200, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 200, one call
+ok the SMMU's table changed after 200: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 201, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 201, one call
+ok its MMU's table changed after 201: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 201, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 201, one call
+ok the SMMU's table changed after 201: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 202, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 202, one call
+ok its MMU's table changed after 202: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 202, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 202, one call
+ok the SMMU's table changed after 202: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 203, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok its MMU's table changed after 203, one call
+ok its MMU's table changed after 203: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 203, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the SMMU's table changed after 203, one call
+ok the SMMU's table changed after 203: some counted
+ok it runs what is there now
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok state load while waiting
+ok it runs the loaded code
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that loads a byte from its own PC, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that loads a byte from its own PC, one call
+ok a loop that loads a byte from its own PC: some counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that counts, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that counts, one call
+ok a loop that counts: none counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that stores, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that stores, one call
+ok a loop that stores: none counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that reads a timer, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that reads a timer, one call
+ok a loop that reads a timer: none counted
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that asks a timer's flag, each 37 steps
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a loop that asks a timer's flag, one call
+ok a loop that asks a timer's flag: none counted
+nx_bpmp_adsp: all passed
+[exit 0]
