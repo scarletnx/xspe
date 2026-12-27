@@ -628,7 +628,18 @@ they belong to.
   (3fb228927b7f1a83b46e94ce552725bfcb3a4b515dac9ed766a2d9e51383bd9b,
   "Copyright (c) 2011-2023": gk20a_fifo_init_engine_info, how the table
   is walked, the PBDMA found for a runlist, fault id 1Bh for a copy
-  engine on GR's runlist without a DATA word).
+  engine on GR's runlist without a DATA word). For the GPU's channels
+  (src/sys/nx/gpuchan, src/dev/soc/tegra/gm20b.lisp): `hw_fifo_gm20b.h`'s
+  RUNLIST_BASE, RUNLIST, BAR1_BASE and SCHED_DISABLE,
+  `hw/gm20b/hw_ccsr_gm20b.h`
+  (627c20d54b999ecc7072706d4a0cbf7ace8f4e4432f0f800fe2935d3da19b8da: a
+  channel's instance block, bind, enable), `hw/gm20b/hw_ram_gm20b.h`
+  (7ff867a62cbebce0676387db81fc1c2e9d5c366e32a7d7e8dd5a33128dac0df8: the
+  words of the instance block, RAMFC, USERD and a runlist's entry),
+  `hw/gm20b/hw_pbdma_gm20b.h`
+  (e21ec0d6da2052ee0028d89618549da92bbe214780410bf164dd854aa688a1b8: the
+  fields of GP_BASE, USERD and a GPFIFO entry) and `hw_fb_gm20b.h`'s
+  MMU_INVALIDATE.
 - **[GLSL450]** The Khronos Group. *GLSL.std.450*, the extended instruction
   set specification, version 1.00, revision 2 (its grammar is [SPIRV]'s
   `extinst.glsl.std.450.grammar.json`). The semantics of the GLSL.std.450

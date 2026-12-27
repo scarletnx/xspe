@@ -138,6 +138,16 @@
 ;;;; turns the scheduler off, writes 2638h, waits for the nonstalling
 ;;;; interrupt, clears 2A00h and turns the scheduler on)*.
 ;;;;
+;;;; The channels ([NVGPU] hw_ccsr_gm20b.h, hw_fifo_gm20b.h, hw_ram_gm20b.h): CCSR has two words for each of the
+;;;; 512, CCSR_CHANNEL_INST (80_0000h + 8n: the instance block's address >> 12 27:0, BIND 31) and CCSR_CHANNEL
+;;;; (80_0004h + 8n), where ENABLE_SET (10) and ENABLE_CLR (11) set and clear ENABLE (0), all it reads as: a
+;;;; channel is never seen busy *(a model's choice: the GPU's work takes no time here)*. RUNLIST_BASE (2270h: the
+;;;; list's address >> 12 27:0) and RUNLIST (2274h: its entries 15:0) name the channels that may run, taken when
+;;;; RUNLIST is written; SCHED_DISABLE (2630h) bit 0 holds runlist 0. A channel's USERD is in BAR1 at BAR1_BASE's
+;;;; (2254h: VALID 28) address >> 12 27:0 + 200h n, and the write of its word 35, GP_PUT, is the doorbell.
+;;;; MMU_INVALIDATE (10_0CBCh) TRIGGER (31) drops what the GMMU keeps of the page tables. The machine runs the
+;;;; channels (sys/nx/gpuchan): *GM20B-CHAN-EVENT* tells it that one of these was written.
+;;;;
 ;;;; Not described: every engine, the memory interface.
 
 (in-package :dev.soc.tegra)
@@ -148,6 +158,11 @@
 (defmacro tgm20b-word (off) `(dev-dma-read32 (+ +gm20b-bar0+ ,off)))
 (defmacro tgm20b-set (off v) `(dev-dma-write32 (+ +gm20b-bar0+ ,off) ,v))
 (defsetf tgm20b-word tgm20b-set)        ; a register is its word of guest memory
+
+(defun tgm20b-ccsr (n w)
+  "channel N's CCSR_CHANNEL_INST (W 0) or CCSR_CHANNEL (W 1)"
+  (declare (type u32 n w))
+  (tgm20b-word (+ #x800000 (* 8 n) (* 4 w))))
 
 (defun tgm20b-store (off v mask)
   "the lanes MASK selects of V written to the word at byte offset OFF"
@@ -170,6 +185,14 @@
 
 (declaim (type u8 *gm20b-irq*))
 (defparameter *gm20b-irq* 0)
+
+;; what was written since the machine last looked: bit 0 a doorbell, a channel's or the runlist's registers; bit 1
+;; an invalidate of the GMMU
+(declaim (type u8 *gm20b-chan-event*) (type u64 *gm20b-runlist*) (type u32 *gm20b-runlist-n*))
+(defparameter *gm20b-chan-event* 0)
+(defparameter *gm20b-runlist* 0)        ; the runlist submitted last: its device address and its entries
+(defparameter *gm20b-runlist-n* 0)
+(defconstant +gm20b-channels+ 512)
 
 (declaim (type u64 *gm20b-timer*))
 (defparameter *gm20b-timer* 0)
@@ -218,9 +241,27 @@
   :write ((tgm20b-set #x2A00 (logand (tgm20b-word #x2A00) (lognot (logand v mask)))) (tgm20b-irq-sync)))
 ;; RUNLIST (2274h): the runlist (23:20) submitted; RUNLIST_PREEMPT (2638h): a bit for each runlist, 1 while pending
 (defdevreg tgm20b fifo-runlist #x2274 :place (tgm20b-word #x2274)
-  :write ((tgm20b-runlist-event (ldb (byte 4 20) written))))
+  :write ((when (= (ldb (byte 4 20) written) 0)
+            (setq *gm20b-runlist* (ash (ldb (byte 28 0) (tgm20b-word #x2270)) 12)
+                  *gm20b-runlist-n* (ldb (byte 16 0) written)
+                  *gm20b-chan-event* (logior *gm20b-chan-event* 1)))
+          (tgm20b-runlist-event (ldb (byte 4 20) written))))
 (defdevreg tgm20b fifo-runlist-preempt #x2638 :access :ro :read 0
   :write ((when (logbitp 0 (logand v mask)) (tgm20b-runlist-event 0))))
+;; the scheduler's hold on a runlist (bit 0 runlist 0's), the channels' registers, the GMMU's invalidate
+(defdevreg tgm20b fifo-sched-disable #x2630 :place (tgm20b-word #x2630)
+  :write ((setq *gm20b-chan-event* (logior *gm20b-chan-event* 1))))
+(defdevreg tgm20b ccsr-channel-inst (#x800000 :count 512 :stride 8) :place (tgm20b-word (+ #x800000 (* 8 i)))
+  :write ((setq *gm20b-chan-event* (logior *gm20b-chan-event* 1))))
+(defdevreg tgm20b ccsr-channel (#x800004 :count 512 :stride 8) :access :ro
+  :read (logand (tgm20b-word (+ #x800004 (* 8 i))) 1)
+  :write ((let ((w (logand v mask)))
+            (declare (type u32 w))
+            (when (logbitp 10 w) (tgm20b-set (+ #x800004 (* 8 i)) 1))
+            (when (logbitp 11 w) (tgm20b-set (+ #x800004 (* 8 i)) 0))
+            (setq *gm20b-chan-event* (logior *gm20b-chan-event* 1)))))
+(defdevreg tgm20b mmu-invalidate #x100CBC :place (tgm20b-word #x100CBC)
+  :write ((when (logbitp 31 written) (setq *gm20b-chan-event* (logior *gm20b-chan-event* 2)))))
 ;; the timer: a read of TIME_0 advances it, TIME_1 is its high word
 (defdevreg tgm20b ptimer-time-0 #x9400 :access :ro :read-acts t
   :read (progn (setq *gm20b-timer* (wrap 64 (+ *gm20b-timer* 1000))) (ldb (byte 32 0) *gm20b-timer*))
@@ -328,8 +369,9 @@
 (defparameter *gm20b-bar1-said* 0)
 
 (defun tgm20b-reset ()
-  "reset the GM20B model's timer, its interrupt lines and one-shot BAR1 diagnostics"
-  (setq *gm20b-timer* 0 *gm20b-bar1-said* 0 *gm20b-irq* 0)
+  "reset the GM20B model's timer, its interrupt lines, its runlist and one-shot BAR1 diagnostics"
+  (setq *gm20b-timer* 0 *gm20b-bar1-said* 0 *gm20b-irq* 0
+        *gm20b-chan-event* 0 *gm20b-runlist* 0 *gm20b-runlist-n* 0)
   nil)
 
 (defmacro tgm20b-dev-read32 (m iova) `(dev-dma-read32 (tmc-translate ,m #xAAC ,iova)))
@@ -384,6 +426,13 @@
   (declare (type tegra-mc m) (type u64 off) (type u32 v mask))
   (let ((pa (tgm20b-bar1-pa m off)))
     (unless (= pa +gm20b-bar1-none+) (dev-dma-write32 pa (dev-merge (dev-dma-read32 pa) v mask))))
+  ;; the doorbell: GP_PUT, word 35 of a channel's USERD
+  (let ((base (tgm20b-word #x2254)))
+    (declare (type u32 base))
+    (when (and (logbitp 28 base) (= (logand off #x1FF) (* 4 35))
+               (>= off (ash (ldb (byte 28 0) base) 12))
+               (< off (+ (ash (ldb (byte 28 0) base) 12) (* #x200 +gm20b-channels+))))
+      (setq *gm20b-chan-event* (logior *gm20b-chan-event* 1))))
   nil)
 
 (defun tgm20b-fecs-method (adr)

@@ -37,11 +37,13 @@
     #:tegra-tsec #:make-tegra-tsec #:ttsec-reset #:ttsec-read #:ttsec-write #:ttsec-answer #:ttsec-answered
     ;; host1x (host1x.lisp)
     #:tegra-host1x #:make-tegra-host1x #:th1x-reset #:th1x-incr #:th1x-read #:th1x-write
+    #:th1x-syncpt #:+host1x-syncpts+
     #:th1x-reached-p #:th1x-thresh-enable #:th1x-thresh-ack #:th1x-exec-pushbuf
     ;; DFLL (dfll.lisp)
     #:tegra-dfll #:make-tegra-dfll #:tdfll-reset #:tdfll-read #:tdfll-write
     ;; GM20B (gm20b.lisp)
     #:+gm20b-bar0+ #:+gm20b-boot0+ #:tgm20b-reset #:tgm20b-read #:tgm20b-write #:*gm20b-irq*
+    #:*gm20b-chan-event* #:*gm20b-runlist* #:*gm20b-runlist-n* #:+gm20b-channels+ #:tgm20b-ccsr
     #:tgm20b-bar1-read #:tgm20b-bar1-write
     ;; XUSB (xusb.lisp)
     #:tegra-xusb #:make-tegra-xusb #:txusb-reset #:txusb-read #:txusb-write))
