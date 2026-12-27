@@ -8838,7 +8838,10 @@ code is never translated or copied. Cite the file and the commit.
   (INCR_SYNCPT: INDX 7:0, COND 15:8) and drivers/gpu/host1x/hw/channel_hw.c
   (the condition 4 used "to ensure engine is idle"). No other condition
   of INCR_SYNCPT has a name in this tree, nor in drivers/gpu/drm/tegra
-  dc.h or dc.c. Used by src/sys/nx/soc.
+  dc.h or dc.c. Used by src/sys/nx/soc. Read 2026-12-27:
+  drivers/gpu/host1x/hw/hw_host1x05_sync.h, the sync block's registers
+  (SYNCPT_INT_THRESH at 1380h), and dev.c (the T210's block at 2100h).
+  Used by src/dev/soc/tegra/host1x.lisp.
 
 - **[LINUXFALCON]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-26
   for facts only: drivers/gpu/drm/tegra/falcon.h (SHA-256

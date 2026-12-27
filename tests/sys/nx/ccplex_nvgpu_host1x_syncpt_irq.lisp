@@ -154,7 +154,7 @@
   (emit-w32-reg 4 #x100 #x00001000 1)  ; NV_PMC_INTR_0 pending
   ;; Configure Host1x syncpoint 0 threshold = 3 and enable CPU0 threshold IRQ
   (emit-imm32 7 +host1x+)
-  (emit-w32-reg 7 #x3380 3 1)          ; SYNCPT_THRESH_0 = 3
+  (emit-w32-reg 7 #x3480 3 1)          ; SYNCPT_THRESH_0 = 3
   (emit-w32-reg 7 #x3020 1 1)          ; SYNCPT_THRESH_INT_ENABLE_CPU0_0 bit 0
   ;; Unmask IRQ at EL1h (DAIF.I = 0)
   (emit #xD50342FF)                    ; msr daifclr, #2

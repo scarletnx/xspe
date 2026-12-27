@@ -14,7 +14,7 @@
 (defun test-host1x-cdma ()
   (soc-reset)
   ;; Set syncpt 0 threshold to 2 and enable its CPU0 threshold interrupt
-  (w32 #x50003380 2)          ; SYNCPT_THRESH_0 = 2
+  (w32 #x50003480 2)          ; SYNCPT_THRESH_0 = 2
   (w32 #x50003020 1)          ; SYNCPT_THRESH_INT_ENABLE_CPU0_0 bit 0
   (check "initial syncpt 0 and host1x irq are 0"
          (list (soc-read32 #x50003080) (dev-irq *host1x*)) '(0 0))
@@ -32,7 +32,7 @@
   (check "soc-irqs asserts GIC SPI 65 (IRQ 97) in ISPENDR3"
          (logbitp 1 (soc-read32 #x5004120C)) t)
   ;; Raise threshold to 5 -> clears dev-irq back to 0
-  (w32 #x50003380 5)
+  (w32 #x50003480 5)
   (check "raising threshold to 5 clears host1x dev-irq"
          (dev-irq *host1x*) 0)
   (soc-irqs)

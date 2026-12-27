@@ -100,7 +100,7 @@
   (emit-r32 4 #x2440)            ; x4 = MLOCK_OWNER_0 (2 = CPU)
   (emit-w32 #x23C0 0)            ; release MLOCK_0
   (emit-r32 5 #x2440)            ; x5 = MLOCK_OWNER_0 after release (0)
-  (emit-w32 #x3380 2)            ; SYNCPT_THRESH_0 = 2
+  (emit-w32 #x3480 2)            ; SYNCPT_THRESH_0 = 2
   (emit-w32 #x3020 1)            ; SYNCPT_THRESH_INT_ENABLE_CPU0_0 bit 0
   (emit-w32 #x3060 1)            ; SYNCPT_CPU_INCR_0 bit 0 (1)
   (emit-w32 #x3060 1)            ; SYNCPT_CPU_INCR_0 bit 0 (2)

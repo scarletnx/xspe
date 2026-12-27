@@ -98,7 +98,7 @@
 ;;; ---- 5. Wave 13: Host1x T210 syncpts/mlocks/IRQ mask ----
 (let ((h (make-tegra-host1x)))
   (th1x-reset h)
-  (th1x-write h #x338C 2 +all+)                   ; SYNCPT_THRESH[3] = 2
+  (th1x-write h #x348C 2 +all+)                   ; SYNCPT_THRESH[3] = 2
   (th1x-write h #x3020 (ash 1 3) +all+)           ; INT_ENABLE_CPU0[0] bit 3
   (th1x-write h #x3060 (ash 1 3) +all+)           ; CPU_INCR[0] bit 3 -> cnt = 1
   (w10-check "host1x CPU_INCR 1 below thresh 2 keeps IRQ clear"

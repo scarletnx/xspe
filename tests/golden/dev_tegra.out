@@ -202,4 +202,7 @@ ok host1x: wraparound past 0 does not fire until 1
 ok host1x: reaching thresh 1 asserts dev-irq
 ok host1x: ack clears dev-irq
 ok host1x MMIO mask+status fires and W1C acks
+ok host1x: sync point 5 at 0 waits for 2
+ok host1x: at 1 it still waits
+ok host1x: at 2 its interrupt comes
 [exit 0]

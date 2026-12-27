@@ -8,6 +8,9 @@
 ;;;;
 ;;;;   3080h + 4n SYNCPT_n (n < 192): the sync point's value, 32 bits;
 ;;;;   a write sets it
+;;;;   3480h + 4n SYNCPT_INT_THRESH_n: the value whose reaching raises the
+;;;;   interrupt that INT_ENABLE_CPU0 (3020h) lets through, its status at
+;;;;   2F80h ([LINUXHOST1X] hw_host1x05_sync.h, dev.c's sync block at 2100h)
 ;;;;
 ;;;; A client increments a sync point (TH1X-INCR): the DC at each frame's
 ;;;; end while DC_CMD_CONT_SYNCPT_VSYNC enables it, and on a write of
@@ -34,7 +37,7 @@
 (defconstant +host1x-int-mask0+ #x3058)     ; legacy SYNCPT_THRESH_INT_MASK_0..5 alias (kept for tests)
 (defconstant +host1x-cpu-incr0+ #x3060)     ; T210 SYNCPT_CPU_INCR_0..5 (0x2100 + 0xF60, UNVERIFIED)
 (defconstant +host1x-syncpt0+ #x3080)
-(defconstant +host1x-thresh0+ #x3380)       ; SYNCPT_THRESH_0..191 (legacy alias kept; T210 offset 0x3480 overlaps)
+(defconstant +host1x-thresh0+ #x3480)       ; SYNCPT_INT_THRESH_0..191 (0x2100 + 0x1380, [LINUXHOST1X])
 (defconstant +host1x-syncpt-intmask+ #x38DC) ; T210 SYNCPT_INTMASK (0x2100 + 0x17DC, bit 0 = CPU0 enable, UNVERIFIED)
 (defconstant +host1x-uclass-incr-syncpt+ #x00) ; HOST1X_UCLASS_INCR_SYNCPT (UNVERIFIED live)
 (defconstant +host1x-int-words+ 6)
@@ -186,7 +189,7 @@
   :write ((th1x-do-bits (n written (* i 32)) (th1x-incr h n))))
 (defdevreg th1x syncpt         (#x3080 :count 192) :place (aref (th1x-syncpt h) i)
   :write ((th1x-check-thresh h i)))
-(defdevreg th1x syncpt-thresh  (#x3380 :count 192) :place (aref (th1x-thresh h) i)
+(defdevreg th1x syncpt-thresh  (#x3480 :count 192) :place (aref (th1x-thresh h) i)
   :write ((unless (th1x-reached-p (aref (th1x-syncpt h) i) (aref (th1x-thresh h) i))
             (setf (aref (th1x-thresh-hit h) i) 0))
           (th1x-check-thresh h i)))

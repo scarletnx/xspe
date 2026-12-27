@@ -27,7 +27,7 @@
 (defconstant +h1x-int-stat0+ (+ +host1x+ #x3040))
 (defconstant +h1x-int-mask0+ (+ +host1x+ #x3058))
 (defconstant +h1x-syncpt0+ (+ +host1x+ #x3080))
-(defconstant +h1x-thresh0+ (+ +host1x+ #x3380))
+(defconstant +h1x-thresh0+ (+ +host1x+ #x3480))
 (defconstant +h1x-syncpt-intmask+ (+ +host1x+ #x38DC))
 
 (defun w32 (pa v) (soc-write32 pa v +all+))
