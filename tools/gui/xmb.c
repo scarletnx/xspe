@@ -2473,6 +2473,8 @@ static int step_caps(const App *a, int is_row, int act, int arg, int en, int *ca
 			if (arg < 0 || arg >= a->f.mo.n)
 				return 0;
 			int sz[MAXMEM], ns = mem_sizes(&a->f.mo.v[arg], sz), at = 0;
+			if (ns <= 1)
+				return 0; /* one size: nothing to step to */
 			if (editing(a, ED_ROW, P_MEM, arg)) {
 				at = a->ed_val;
 			} else {
