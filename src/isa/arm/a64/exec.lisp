@@ -62,6 +62,34 @@
          (a64-execute cpu insn)
          (when (= (a64-exc cpu) 0) (step-end)))))))
 
+;; a57: what a recompiler asks before a block (src/rec/a57.lisp)
+(defmacro define-a57-plain-p ()
+  (when (a64-has :el3)
+    '(progn
+       (declaim (inline a64-plain-p))
+       (defun a64-plain-p (cpu)
+         "1 when A64-STEP would go straight to the fetch and find the word in the core's L0 fetch page, in RAM: it does
+          not wait, no interrupt is pending (one that is masked counts too), PSTATE.IL is clear. Else 0, and a step says
+          which. Asks only: it changes nothing"
+         (declare (type a64 cpu))
+         (let ((slot (a64-core-slot cpu)) (pc (a64-pc cpu)))
+           (declare (type u32 slot) (type u64 pc))
+           (if (and (= (logior (a64-wait cpu) (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0)
+                    (= (logand (aref (a64-sr cpu) +sr-hcr-el2+) #x38) 0)
+                    (= (bit-at (a64-pstate cpu) 20) 0)
+                    (= (logand pc 3) 0)
+                    (= (aref *a64-fetch-tag* slot)
+                       (logior (logand pc #xFFFFFFFFFFFFF000) (ash (a64-el cpu) 2) 1))
+                    (/= (bit-at (aref *a64-fetch-pa* slot) 49) 0))
+               1
+               0)))
+       (declaim (inline a64-fetch-page))
+       (defun a64-fetch-page (cpu)
+         "the physical page of the core's L0 fetch page, with NS in bit 48"
+         (declare (type a64 cpu))
+         (logand (aref *a64-fetch-pa* (a64-core-slot cpu)) #x1FFFFFFFFF000)))))
+(define-a57-plain-p)
+
 ;; step until pc = STOP, an exception (in a57: a refusal), or MAX steps; -> the steps run
 (defun a64-run (cpu stop max)
   (declare (type a64 cpu) (type (unsigned-byte 64) stop) (type (unsigned-byte 32) max))

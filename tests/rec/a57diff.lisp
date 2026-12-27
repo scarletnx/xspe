@@ -1,0 +1,249 @@
+;;;; a57diff.lisp - the a57 model's blocks (src/rec/a57.lisp) against its interpreter.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Random programs of what a block may have (data processing on general registers, whole random fields, the undefined ones
+;;;; too, and short branches), with instructions between them that only a step runs. Two cores start alike. One is
+;;;; stepped; the other runs REC-A57-BLOCK, and a step where that is 0. After each block the first is stepped as often
+;;;; as the block says, and all of both states must be the same. At EL3, EL1 and EL0, with several budgets. Then: one
+;;;; virtual address in two physical pages, code that is written over, a pending interrupt, and no block with
+;;;; *REC-ENABLED* 0. Lowered to C (tests/rec/tests.cmake) the blocks are the host's code.
+(in-package :rec)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +rlen+ 60)
+  (defconstant +nprogs+ 24)
+  (defvar *seed* 20261228)
+  (defun lcg (n)
+    "a deterministic pseudo-random integer below N"
+    (setq *seed* (ldb (byte 64 0) (+ (* *seed* 6364136223846793005) 1442695040888963407)))
+    (mod (ash *seed* -24) n))
+  (defun lcg64 () (logior (ash (lcg (ash 1 32)) 32) (lcg (ash 1 32))))
+
+  (defun random-word (insn)
+    "INSN with random fields; a branch by its offset goes 1 to 4 words on"
+    (apply #'isa-encode 'a64 (insn-name insn)
+           (loop for (f nil w) in (insn-fields insn)
+                 for n = (symbol-name f)
+                 append (list (intern n :keyword)
+                              (cond ((and (rec-names-npc-p insn 'a64) (member n '("IMM26" "IMM19" "IMM14") :test #'string=))
+                                     (1+ (lcg 4)))
+                                    (t (lcg (ash 1 w))))))))
+
+  (defun random-program ()
+    (let ((straight (remove-if #'a57-ends-block-p *a57-insns*))
+          ;; not to a register's value: that would leave the program
+          (branches (remove-if-not (lambda (i) (and (rec-names-npc-p i 'a64)
+                                                    (some (lambda (f) (member (symbol-name (first f)) '("IMM26" "IMM19" "IMM14") :test #'string=))
+                                                          (insn-fields i))))
+                                   *a57-insns*)))
+      (append (loop repeat +rlen+
+                    collect (case (lcg 10)
+                              (0 (random-word (nth (lcg (length branches)) branches)))
+                              ;; MRS X9, NZCV; MSR NZCV, X9; NOP: a step's
+                              (1 (nth (lcg 3) '(#xD53B4209 #xD51B4209 #xD503201F)))
+                              (t (random-word (nth (lcg (length straight)) straight)))))
+              ;; and from the start again: B back over the +RLEN+ + 3 words before it
+              `(#xD503201F #xD503201F #xD503201F ,(logior #x14000000 (ldb (byte 26 0) (- (+ +rlen+ 3)))))))))
+
+(defmacro define-programs ()
+  `(progn
+     (declaim (type (simple-array u32 (,(* +nprogs+ (+ +rlen+ 4)))) *words*)
+              (type (simple-array u64 (,(* 33 +nprogs+))) *init*))
+     (defparameter *words* (make-array ,(* +nprogs+ (+ +rlen+ 4)) :element-type 'u32
+                                       :initial-contents ',(loop repeat +nprogs+ append (random-program))))
+     (defparameter *init* (make-array ,(* 33 +nprogs+) :element-type 'u64
+                                      :initial-contents ',(loop repeat (* 33 +nprogs+)
+                                                                collect (case (lcg 4) (0 (lcg 256)) (1 (lcg (ash 1 32))) (t (lcg64))))))))
+(define-programs)
+(defconstant +plen+ (+ +rlen+ 4))
+
+(declaim (type a64 *a* *b*))
+(defvar *a* (isa.a64::make-a64))
+(defvar *b* (isa.a64::make-a64))
+
+;; RAM is the wide space, all of it
+(defun isa.a64::a64-bus-read32 (pa ns) (declare (type u64 pa) (type (unsigned-byte 1) ns) (ignore ns)) (wmem-read 32 (logand pa #x7FFFFFFFFF) :le))
+(defun isa.a64::a64-bus-fetch-direct-p (pa-page ns) (declare (type u64 pa-page) (type (unsigned-byte 1) ns) (ignore pa-page ns)) 1)
+
+;; the tables, a level each: virtual pages 10h (code, privileged), 12h (code, for EL0 too), 11h and 18h (the vectors of EL1
+;; and of EL3), each its own physical page
+(defconstant +l3+ #x82000)
+(defconstant +priv+ #x40000000000707)
+(defconstant +user+ #x7C7)
+(defun w64 (pa v) (declare (type u64 pa v)) (host-wmem-write32 pa (wrap 32 v)) (host-wmem-write32 (+ pa 4) (ash v -32)) nil)
+(defun map-page (page pa attr) (declare (type u64 page pa attr)) (w64 (+ +l3+ (* 8 page)) (logior pa attr)))
+(defun vector-entry (pa mrs msr)
+  (declare (type u64 pa) (type u32 mrs msr))
+  (host-wmem-write32 pa mrs) (host-wmem-write32 (+ pa 4) #x91001129)
+  (host-wmem-write32 (+ pa 8) msr) (host-wmem-write32 (+ pa 12) #xD69F03E0) nil)
+(defun tables ()
+  (w64 #x80000 #x81003) (w64 #x81000 #x82003)
+  (map-page #x10 #x10000 +priv+) (map-page #x11 #x11000 +priv+) (map-page #x12 #x12000 +user+)
+  (map-page #x18 #x18000 +priv+)
+  ;; an exception goes on behind the instruction that raised it: MRS X9, ELR; ADD X9, X9, #4; MSR ELR, X9; ERET
+  (dotimes (i 16)
+    (vector-entry (+ #x11000 (* #x80 i)) #xD5384029 #xD5184029)
+    (vector-entry (+ #x18000 (* #x80 i)) #xD53E4029 #xD51E4029)))
+
+(defmacro sr (cpu name) `(aref (isa.a64::a64-sr ,cpu) ,(find-symbol (format nil "+SR-~A+" name) :isa.a64)))
+
+(defun setup (cpu core el pc k)
+  "CPU as core CORE, at reset, then at EL with the MMU on there, its pc PC and its registers program K's"
+  (declare (type a64 cpu) (type u32 core el k) (type u64 pc))
+  (setf (isa.a64::a64-mpidr cpu) (logior #x80000000 core) (isa.a64::a64-rvbar cpu) #x10000)
+  (isa.a64::a64-reset cpu)
+  (setf (sr cpu scr-el3) #x401 (sr cpu hcr-el2) (ash 1 31)
+        (sr cpu vbar-el1) #x11000 (sr cpu vbar-el3) #x18000
+        (sr cpu mair-el1) #xFF04 (sr cpu mair-el3) #xFF04
+        (sr cpu tcr-el1) (logior 25 (ash 1 23)) (sr cpu tcr-el3) 25
+        (sr cpu ttbr0-el1) #x80000 (sr cpu ttbr0-el3) #x80000
+        (sr cpu sctlr-el1) #x00C50839 (sr cpu sctlr-el3) #x00C50839)
+  (isa.a64::a64-tlb-flush cpu)
+  (isa.a64::a64-set-pstate cpu (case el (3 #x3CD) (1 #x3C5) (t #x3C0)))
+  (dotimes (i 32) (setf (aref (a64-x cpu) i) (aref *init* (+ (* 33 k) i))))
+  (setf (a64-nzcv cpu) (logand (aref *init* (+ (* 33 k) 32)) 15) (a64-pc cpu) pc (a64-npc cpu) pc)
+  nil)
+
+(defun place-program (k pa)
+  (declare (type u32 k) (type u64 pa))
+  (dotimes (i +plen+) (host-wmem-write32 (+ pa (* 4 i)) (aref *words* (+ (* k +plen+) i))))
+  nil)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; the state but the machine's own numbers of the core (MPIDR, RVBAR) and the recompiler's scratch; (NAME COUNT) an array
+  (defparameter *state* `((x 32) (v 32) nzcv pc npc exc excl-on excl-addr excl-size excl-lo excl-hi tpidr tpidrro fpcr fpsr
+                          code-gone pstate (sp 4) (sr ,isa.a64::+a57-nsr+) irq fiq serror virq vfiq wait event warm-req
+                          xec xiss xfar xfarv xel xnext refused unpriv (tlb-va 64) (tlb-pa 64) (tlb-ctx 64) claim pmcnten pmovs pmint)))
+
+(defmacro define-state-difference ()
+  `(progn
+     (defun state-difference ()
+       "the first part of the state that *A* and *B* do not have alike, by its place in *STATE* from 1; 0: all is"
+       ,@(loop for s in *state* for at from 1
+               for f = (find-symbol (format nil "A64-~A" (if (consp s) (first s) s)) :isa.a64)
+               collect (if (consp s)
+                           `(dotimes (i ,(second s)) (when (/= (aref (,f *a*) i) (aref (,f *b*) i)) (return-from state-difference ,at)))
+                           `(when (/= (,f *a*) (,f *b*)) (return-from state-difference ,at))))
+       0)
+     (defun write-part (at)
+       (declare (type u32 at))
+       (case at
+         ,@(loop for s in *state* for at from 1
+                 collect `(,at (host-write-string ,(string-downcase (symbol-name (if (consp s) (first s) s))))))
+         (t (host-write-string "nothing")))
+       nil)))
+(define-state-difference)
+
+(declaim (type u32 *blocks* *in-blocks* *steps* *bad*))
+(defparameter *blocks* 0)
+(defparameter *in-blocks* 0)
+(defparameter *steps* 0)
+(defparameter *bad* 0)
+
+(defun lockstep (budget most)
+  "both cores from the same state for MOST instructions, compared after each block and each step -> 1 when always alike"
+  (declare (type u32 budget most))
+  (let ((n 0))
+    (declare (type u32 n))
+    (loop
+      (when (>= n most) (return 1))
+      (let* ((pc (a64-pc *b*)) (k (rec-a57-block *b* budget)))
+        (declare (type u32 k) (type u64 pc))
+        (if (= k 0)
+            (progn (a64-step *b*) (when (= budget 1000) (setq *steps* (+ *steps* 1))))
+            (when (= budget 1000) (setq *blocks* (+ *blocks* 1) *in-blocks* (+ *in-blocks* k))))
+        (dotimes (i (max k 1)) (a64-step *a*))
+        (setq n (+ n (max k 1)))
+        (let ((d (state-difference)))
+          (declare (type u32 d))
+          (when (or (> k budget) (/= d 0))
+            (setq *bad* (+ *bad* 1))
+            (host-write-string "DIFFER in ") (write-part d) (host-write-string " after ") (host-write-dec k)
+            (host-write-string " instructions from ") (host-write-hex pc 16) (host-newline)
+            (dotimes (i isa.a64::+a57-nsr+)
+              (when (/= (aref (isa.a64::a64-sr *a*) i) (aref (isa.a64::a64-sr *b*) i))
+                (host-write-string "  sr ") (host-write-dec i) (host-write-string ": ") (host-write-hex (aref (isa.a64::a64-sr *a*) i) 16)
+                (host-write-string " ") (host-write-hex (aref (isa.a64::a64-sr *b*) i) 16) (host-newline)))
+            (return 0)))))))
+
+(defun say (what ok)
+  (declare (type u32 ok))
+  (host-write-string what) (host-write-string (if (= ok 1) " same" " WRONG")) (host-newline)
+  (when (= ok 0) (setq *bad* (+ *bad* 1))))
+
+(defun both (el pc k)
+  "*A* and *B* alike but for the core's number, which picks its fetch cache"
+  (declare (type u32 el k) (type u64 pc))
+  (setup *a* 0 el pc k) (setup *b* 1 el pc k)
+  (setf (sr *b* vmpidr-el2) (sr *a* vmpidr-el2))  ; at reset, MPIDR's
+  nil)
+
+(defun one-program (k)
+  (declare (type u32 k))
+  (dotimes (e 3)
+    (let ((el (case e (0 3) (1 1) (t 0))) (same 1) (page (if (= e 2) #x12000 #x10000)))
+      (declare (type u32 el same) (type u64 page))
+      (rec-a57-page-gone page)
+      (place-program k page)
+      (dotimes (r 5)
+        (both el page k)
+        (setq same (min same (lockstep (case r (0 1000) (1 1000) (2 1) (3 2) (t 3)) (if (< r 2) 1500 200)))))
+      (host-write-string "program ") (host-write-dec k) (host-write-string " EL") (host-write-dec el)
+      (say "" same))))
+
+(define-entry main "main" ()
+  (host-wmem-reserve 39)
+  (tables)
+  (rec-reset)
+  (dotimes (k +nprogs+) (one-program k))
+  ;; the programs are fixed, so these are too, on every host
+  (host-write-string "with budget for all: ") (host-write-dec *in-blocks*) (host-write-string " instructions in ") (host-write-dec *blocks*)
+  (host-write-string " blocks, ") (host-write-dec *steps*) (host-write-string " by steps") (host-newline)
+
+  ;; the same virtual page, other physical pages: ADD X0, X0, #1 in one, #25 in the other
+  (rec-reset)
+  (dotimes (j 2)
+    (dotimes (i 4) (host-wmem-write32 (+ #x13000 (* j #x1000) (* 4 i)) (if (= j 0) #x91000400 #x91006400)))
+    (host-wmem-write32 (+ #x13010 (* j #x1000)) #xD503201F))
+  (let ((made *rec-blocks*) (sum 0) (ran 0))
+    (declare (type u32 sum ran))
+    (dotimes (j 4)
+      (map-page #x10 (+ #x13000 (* (logand j 1) #x1000)) +priv+)
+      (setup *b* 1 1 #x10000 0)
+      (setf (aref (a64-x *b*) 0) 0)
+      (a64-step *b*)
+      (setq ran (+ ran (rec-a57-block *b* 100)))
+      (setq sum (+ sum (wrap 32 (aref (a64-x *b*) 0)))))
+    (say "one address in two pages: each its own block," (if (and (= sum 208) (= ran 12) (= (- *rec-blocks* made) 2)) 1 0)))
+
+  ;; code written over: the old block goes on until the page is told gone
+  (host-wmem-write32 #x13004 #x91000800)
+  (rec-a57-page-gone #x13000)
+  (map-page #x10 #x13000 +priv+)
+  (setup *b* 1 1 #x10000 0)
+  (setf (aref (a64-x *b*) 0) 0)
+  (a64-step *b*)
+  (rec-a57-block *b* 100)
+  (say "code written over:" (if (= (aref (a64-x *b*) 0) 5) 1 0))
+
+  ;; no block where a step takes something else
+  (setf (a64-pc *b*) #x10000 (a64-npc *b*) #x10000)
+  (setf (isa.a64::a64-irq *b*) 1)
+  (say "an interrupt pending: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
+  (setf (isa.a64::a64-irq *b*) 0 (isa.a64::a64-wait *b*) 1)
+  (say "the core waits: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
+  (setf (isa.a64::a64-wait *b*) 0 (a64-pc *b*) #x10002)
+  (say "a pc that is not aligned: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
+  (setf (a64-pc *b*) #x12000)
+  (say "another page than the fetch cache's: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
+  (setf (a64-pc *b*) #x10000)
+  (say "a block longer than the budget: no block," (if (= (rec-a57-block *b* 3) 0) 1 0))
+  (setq *rec-enabled* 0)
+  (say "the recompiler off: no block," (if (= (rec-a57-block *b* 100) 0) 1 0))
+  (setq *rec-enabled* 1)
+  (say "and on again: the block," (if (= (rec-a57-block *b* 100) 4) 1 0))
+  ;; (how many is the CPU's and the search's: not in the golden)
+  (say "most of what the blocks ran was the host's own code:" (if (> (rec-ran-native) (floor (* 3 (rec-ran)) 4)) 1 0))
+  (if (= *bad* 0) 0 1))
+
+#-ctil (main)

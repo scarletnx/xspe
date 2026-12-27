@@ -816,6 +816,21 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" AND XSPE_HOST STREQU
     set_property(GLOBAL PROPERTY xspe_input_rec_a64_a64 "${rec_a64_a64_lisp};${CMAKE_CURRENT_LIST_DIR}/a64diff.lisp")
     xspe_ctil_opts(TESTS rec_a64_a64 OPTS --workers ${xspe_rec_workers})
 endif()
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_HOST STREQUAL "x86")
+    # the a57 model (EL0 to EL3, the MMU: src/rec/a57.lisp) in blocks against its interpreter, as x86-64 code
+    # of the building CPU's selection: its golden has no number that follows it
+    set(rec_a57_x86_lisp ${XSPE_CORE} ${XSPE_A64_A57} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86})
+    foreach(f package regmap)
+        list(APPEND rec_a57_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_a57_x86_lisp "${rec_auto_gen}" a64 x86)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest a57)
+        list(APPEND rec_a57_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_lower_run(rec_a57_x86 rec_a57_x86 NO_ECL ${rec_a57_x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/a57diff.lisp)
+    set_tests_properties(rec_a57_x86 PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_a57_x86 OPTS --workers ${xspe_rec_workers})
+endif()
 # A64 recompiled onto x86-64 (src/rec/a64.lisp, derived regmap) against its interpreter (a64diff.lisp), in any
 # build on an x86-64 machine: the blocks are x86-64 code reading the wide space; Horizon's part is
 # tests/rec/a64hz.lisp's
