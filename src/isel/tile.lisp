@@ -3390,14 +3390,14 @@
          (when (and (member (car expr) '(+ logand logior logxor)) (> (length expr) 3)
                     (not (and (eq (car expr) 'logior) (fboundp 'bitgather-match) (bitgather-match expr))))
            (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
-         ;; ROTL32 doubled into 64 bits (Book I's rotl32x), masked: the
-         ;; 32-bit rotate itself when the mask is within the low word
+         ;; ROTL32 doubled into 64 bits (Book I's rotl32x), masked: the 32-bit rotate itself when the mask is in the low
+         ;; word, else (a mask that wraps) the doubled word, its halves swapped: not the form the cover is covering
          (when (and (eq (car expr) 'logand) (= (length expr) 3) (static-p (third expr))
                     (consp (second expr)) (eq (car (second expr)) 'logior) (= (length (second expr)) 3))
            (let ((hi (second (second expr))) (lo (third (second expr))))
              (when (and (consp hi) (eq (car hi) 'ash) (eql (third hi) 32) (equal (second hi) lo)
                         (eql (uwidth lo) 32))
-               (push `(if (= (ash ,(third expr) -32) 0) (logand ,lo ,(third expr)) ,expr) out))))
+               (push `(if (= (ash ,(third expr) -32) 0) (logand ,lo ,(third expr)) (logand (logior ,lo ,hi) ,(third expr))) out))))
          ;; a narrow value as a mask (AND r/m64, r64 with the mask loaded, or PEXTRD on a shifted v128)
          (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< 0 (second expr) 64)
                     (not (static-p (third expr)))
