@@ -1039,10 +1039,11 @@
           (if (not (oomf-bind-class-targs on pcls pidx s))
               (setq ok nil)
               (when (> fnp 0)
-                (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *in-template* *instance*
+                (with-saved-vars (*scope* *vis* *this* *lambda-this-field* *cur-class* *cur-fn* *tscope* *in-template* *instance*
                                   *cur-node* *cfail* *bad* *bad-tok* *bad-sym*
-                                  *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
-                  (setq *scope* s *vis* #xFFFFFFFF *this* 0 *cur-class* pcls *cur-fn* 0
+                                  *ds-tag* *ds-flags* *ds-type* *ds-align* *ds-bfw* *ds-nua*
+                                  *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
+                  (setq *scope* s *vis* #xFFFFFFFF *this* 0 *lambda-this-field* 0 *cur-class* pcls *cur-fn* 0
                         *tscope* 0 *in-template* 0 *instance* psp *cfail* 0 *no-user* 0
                         *bad* 0 *bad-tok* 0 *bad-sym* 0)
                   (let ((j 0))
@@ -1100,9 +1101,10 @@
              (let ((s (new-scope +s-param+ (aref *en-members* pcls) 0)))
                (declare (type (unsigned-byte 32) s))
                (when (oomf-bind-class-targs on pcls pidx s)
-                 (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance* *cur-node* *cfail*
-                                   *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
-                   (setq *scope* s *vis* #xFFFFFFFF *this* 0 *cur-class* pcls *cur-fn* 0
+                 (with-saved-vars (*scope* *vis* *this* *lambda-this-field* *cur-class* *cur-fn* *tscope* *in-template* *instance* *cur-node* *cfail*
+                                   *ds-tag* *ds-flags* *ds-type* *ds-align* *ds-bfw* *ds-nua*
+                                   *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
+                   (setq *scope* s *vis* #xFFFFFFFF *this* 0 *lambda-this-field* 0 *cur-class* pcls *cur-fn* 0
                          *tscope* 0 *in-template* 0 *instance* psp *cfail* 0 *no-user* 0)
                    (check-body f dp b)
                    0))))))))))
@@ -1663,6 +1665,39 @@
        (tmp-push ty)
        1))
     (t
+     ;; A bare +N-QID+ may name a type declared later in a complete-class context (e.g. declval<LateNested>())
+     (when (= (nk a) +n-qid+)
+       (let ((bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (nf0 *nfound*) (fc0 *found-class*))
+         (declare (type (unsigned-byte 32) bad0 bt0 bs0 nf0 fc0))
+         (lookup-id a)
+         (cond
+           ((and (= *bad* bad0) (= *dep-qual* 0) (> *nfound* 0))
+            (let ((e (found-one)))
+              (declare (type (unsigned-byte 32) e))
+              (setq *nfound* nf0 *found-class* fc0)
+              (cond
+                ((or (= (ek e) +e-class+) (= (ek e) +e-enum+) (= (ek e) +e-alias+))
+                 (let ((ty (etype e)))
+                   (declare (type (unsigned-byte 32) ty))
+                   (setq *eval-ta-dep* (if (dependent-p ty) 1 0))
+                   (tmp-push +ta-type+)
+                   (tmp-push ty)
+                   (return-from eval-targ-one 1)))
+                ((or (= (ek e) +e-ctmpl+) (= (ek e) +e-atmpl+))
+                 (let ((ta (id-targs a)))
+                   (declare (type (unsigned-byte 32) ta))
+                   (if (= ta 0)
+                       (progn (setq *eval-ta-dep* 0) (tmp-push +ta-tmpl+) (tmp-push e)
+                              (return-from eval-targ-one 1))
+                       (let ((ty (if (= (ek e) +e-ctmpl+)
+                                     (class-specialization e ta a)
+                                     (alias-specialization e ta a))))
+                         (declare (type (unsigned-byte 32) ty))
+                         (setq *eval-ta-dep* (if (dependent-p ty) 1 0))
+                         (tmp-push +ta-type+)
+                         (tmp-push ty)
+                         (return-from eval-targ-one 1))))))))
+           (t (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0 *nfound* nf0 *found-class* fc0)))))
      (let ((x (check-expr a)))
        (declare (type (unsigned-byte 32) x))
        ;; reset *eval-ta-dep* so nested template instantiations inside check-expr cannot poison this arg
@@ -1670,7 +1705,7 @@
        (if (/= *bad* 0)
            0
            (cond
-             ((and (= *in-template* 1) (dependent-p (xty x)))
+             ((dependent-p (xty x))
               (setq *eval-ta-dep* 1)
               (tmp-push +ta-val+)
               (tmp-push 0)
@@ -1773,12 +1808,69 @@
       (setq *pk-sp* p0)
       pushed)))
 
+(defvar *synth-targ-val* 0 "when non-zero, 1 + synthetic size_t non-type template arg for targs = #xFFFFFFFE ([dcl.struct.bind]/3)")
+(declaim (type (unsigned-byte 32) *synth-targ-val*))
+
+(defun eval-targ-func-ptr (a pty)
+  "resolve [over.over]/1 address of function / member-function overload set A against NTTP type PTY.
+   Returns 1 if pushed, 0 on SFINAE/error, or #xFFFFFFFF if A is not a function overload set."
+  (declare (type (unsigned-byte 32) a pty))
+  (let* ((qid (if (= (nk a) +n-unary+) (kid a 0) a))
+         (nf0 *nfound*) (fc0 *found-class*) (fn0 *found-naming*)
+         (is-mp (memptr-p pty))
+         (tfn (elem pty))
+         (tcls (if is-mp (ta pty) 0)))
+    (declare (type (unsigned-byte 32) qid nf0 fc0 fn0 tfn tcls))
+    (lookup-id qid)
+    (cond
+      ((/= *bad* 0)
+       (setq *nfound* nf0 *found-class* fc0 *found-naming* fn0)
+       0)
+      ((= *dep-qual* 1)
+       (setq *nfound* nf0 *found-class* fc0 *found-naming* fn0 *eval-ta-dep* 1)
+       (tmp-push +ta-val+)
+       (tmp-push 0)
+       1)
+      ((= *nfound* 0)
+       (setq *nfound* nf0 *found-class* fc0 *found-naming* fn0)
+       (fail +r-substitution+ a)
+       0)
+      ((not (functions-found-p))
+       (setq *nfound* nf0 *found-class* fc0 *found-naming* fn0)
+       #xFFFFFFFF)
+      (t
+       (let ((hit 0))
+         (declare (type (unsigned-byte 32) hit))
+         (dotimes (k *nfound*)
+           (let ((e (resolve-using (aref *found* k))))
+             (declare (type (unsigned-byte 32) e))
+             (when (= (ek e) +e-func+)
+               (let ((ft (etype e)))
+                 (declare (type (unsigned-byte 32) ft))
+                 (when (and (= (fn-ret ft) (fn-ret tfn)) (same-signature ft tfn))
+                   (if is-mp
+                       (when (and (eflag e +ef-member+) (not (eflag e +ef-static+)))
+                         (let ((fc (entity-class e)))
+                           (declare (type (unsigned-byte 32) fc))
+                           (when (or (= fc tcls) (< (base-depth tcls fc) 100))
+                             (setq hit e))))
+                       (when (or (not (eflag e +ef-member+)) (eflag e +ef-static+))
+                         (setq hit e))))))))
+         (setq *nfound* nf0 *found-class* fc0 *found-naming* fn0)
+         (if (/= hit 0)
+             (let ((idx (tv-intern (logior #x4000000000000000 hit) (unqual pty) a)))
+               (declare (type (unsigned-byte 32) idx))
+               (tmp-push +ta-val+)
+               (tmp-push idx)
+               1)
+             (progn (fail +r-substitution+ a) 0)))))))
+
 (defun eval-targ-list-from (tmpl first-ty targs n)
   "evaluate TARGS for template TMPL, prepending type FIRST-TY when /= 0 -> args-lp (count in *EVAL-TA-NARGS*)"
   (declare (type (unsigned-byte 32) tmpl first-ty targs n))
   (let* ((tn (aref *en-node* tmpl))
          (np (aref *en-size* tmpl))
-         (ngiven (if (= targs 0) 0 (nn targs)))
+         (ngiven (cond ((= targs 0) 0) ((= targs #xFFFFFFFE) 1) (t (nn targs))))
          (from *ntmp*)
          (nargs 0)
          (dep 0)
@@ -1795,15 +1887,40 @@
     ;; evaluate explicit arguments (expanding +N-EXPAND+ and +N-PACK+ packs)
     (dotimes (i ngiven)
       (when (= *bad* 0)
-        (let ((a (kid targs i)))
-          (declare (type (unsigned-byte 32) a))
-          (setq *eval-ta-dep* 0)
-          (cond ((= (nk a) +n-expand+)
-                 (setq nargs (+ nargs (expand-pack-targs (kid a 0)))))
-                ((node-has-pack-p a 0)
-                 (setq nargs (+ nargs (expand-pack-targs a))))
-                (t (setq nargs (+ nargs (eval-targ-one a)))))
-          (when (/= *eval-ta-dep* 0) (setq dep 1)))))
+        (if (= targs #xFFFFFFFE)
+            (let ((idx (tv-intern (- *synth-targ-val* 1) (t-ulong) n)))
+              (declare (type (unsigned-byte 32) idx))
+              (tmp-push +ta-val+)
+              (tmp-push idx)
+              (setq nargs (+ nargs 1)))
+            (let ((a (kid targs i)))
+              (declare (type (unsigned-byte 32) a))
+              (setq *eval-ta-dep* 0)
+              (cond ((= (nk a) +n-expand+)
+                     (setq nargs (+ nargs (expand-pack-targs (kid a 0)))))
+                    ((node-has-pack-p a 0)
+                     (setq nargs (+ nargs (expand-pack-targs a))))
+                    (t
+                     (let ((handled #xFFFFFFFF))
+                       (declare (type (unsigned-byte 32) handled))
+                       (when (and (< nargs pk-i)
+                                  (= (nk (kid tn nargs)) +n-param+)
+                                  (or (= (nk a) +n-qid+)
+                                      (and (= (nk a) +n-unary+) (= (op-tk a) +k-amp+) (= (nk (kid a 0)) +n-qid+))))
+                         (let ((bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (save *scope*) (pty 0))
+                           (declare (type (unsigned-byte 32) bad0 bt0 bs0 save pty))
+                           (setq *scope* (aref *en-scope* tmpl))
+                           (setq pty (param-type-of (kid tn nargs)))
+                           (setq *scope* save)
+                           (if (/= *bad* bad0)
+                               (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
+                               (when (and (not (dependent-p pty))
+                                          (or (memptr-p pty) (and (ptr-p pty) (func-p (elem pty)))))
+                                 (setq handled (eval-targ-func-ptr a pty))))))
+                       (if (/= handled #xFFFFFFFF)
+                           (setq nargs (+ nargs handled))
+                           (setq nargs (+ nargs (eval-targ-one a)))))))
+              (when (/= *eval-ta-dep* 0) (setq dep 1))))))
     ;; coerce non-type template arguments to the declared template parameter type ([temp.arg.nontype])
     (when (and (= *bad* 0) (= dep 0) (> nargs 0))
       (with-ephemeral-scope
@@ -2795,11 +2912,12 @@
           (bind-tparams-into s best-node (tmpl-param-count best-node) args nargs))
       (setf (aref *sp-scope* idx) s)
       (when (and (/= cls-node 0) (= (nk cls-node) +n-class+))
-        (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *in-template* *instance* *cur-node*
-                          *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
+        (with-saved-vars (*scope* *vis* *this* *lambda-this-field* *cur-class* *cur-fn* *tscope* *in-template* *instance* *cur-node*
+                          *ds-tag* *ds-flags* *ds-type* *ds-align* *ds-bfw* *ds-nua*
+                          *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
           (let ((cs (enclosing-class-scope (aref *en-scope* tmpl))))
             (declare (type (unsigned-byte 32) cs))
-            (setq *scope* s *vis* best-vis *this* 0
+            (setq *scope* s *vis* best-vis *this* 0 *lambda-this-field* 0
                   *cur-class* (if (/= cs 0) (aref *s2-entity* cs) 0) *cur-fn* 0
                   *tscope* 0 *in-template* 0 *instance* (+ idx 1) *no-user* 0))
           (check-class cls-node 1 tmpl cls-ent))))))
@@ -2827,9 +2945,10 @@
              (declare (type (unsigned-byte 32) nn ns ni))
              (setf (aref *nmc-ent* k) 0)
              (setq *ephem-tainted* 1)
-             (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *in-template* *instance* *cur-node*
-                               *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
-               (setq *scope* ns *vis* #xFFFFFFFF *this* 0
+             (with-saved-vars (*scope* *vis* *this* *lambda-this-field* *cur-class* *cur-fn* *tscope* *in-template* *instance* *cur-node*
+                               *ds-tag* *ds-flags* *ds-type* *ds-align* *ds-bfw* *ds-nua*
+                               *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
+               (setq *scope* ns *vis* #xFFFFFFFF *this* 0 *lambda-this-field* 0
                      *cur-class* (aref *s2-entity* ns) *cur-fn* 0
                      *tscope* 0 *in-template* 0 *instance* ni *no-user* 0)
                (check-class nn 1 0 c))
@@ -2849,9 +2968,10 @@
                    (declare (type (unsigned-byte 32) on cls-node s))
                    (bind-tparams-into s on (tmpl-param-count on)
                                       (aref *sp-args* pidx) (aref *sp-nargs* pidx))
-                   (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *in-template* *instance* *cur-node*
-                                     *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
-                     (setq *scope* s *vis* #xFFFFFFFF *this* 0 *cur-class* pcls *cur-fn* 0
+                   (with-saved-vars (*scope* *vis* *this* *lambda-this-field* *cur-class* *cur-fn* *tscope* *in-template* *instance* *cur-node*
+                                     *ds-tag* *ds-flags* *ds-type* *ds-align* *ds-bfw* *ds-nua*
+                                     *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
+                     (setq *scope* s *vis* #xFFFFFFFF *this* 0 *lambda-this-field* 0 *cur-class* pcls *cur-fn* 0
                            *tscope* 0 *in-template* 0 *instance* psp *no-user* 0)
                      (check-class cls-node 1 0 c)))
                  (return)))))))))
@@ -3533,14 +3653,15 @@
         (unless has-pk
           (when (= sfinae 0) (fail +r-template-args+ n))
           (return-from declare-instance-args 0))))
-    (let ((scope *scope*) (vis *vis*) (this *this*) (class *cur-class*) (fn *cur-fn*) (node *cur-node*)
-          (naming *found-naming*) (tag *ds-tag*) (flags *ds-flags*) (type *ds-type*) (name *dn-name*)
-          (params *dn-params*) (pscope *dn-pscope*) (tscope *tscope*) (in *in-template*) (no-user *no-user*))
-      (declare (type (unsigned-byte 32) scope vis this class fn node naming tag flags type name
-                     params pscope tscope in no-user))
+    (let ((scope *scope*) (vis *vis*) (this *this*) (ltf *lambda-this-field*) (class *cur-class*) (fn *cur-fn*) (node *cur-node*)
+          (naming *found-naming*) (tag *ds-tag*) (flags *ds-flags*) (type *ds-type*)
+          (dalign *ds-align*) (dbfw *ds-bfw*) (dnua *ds-nua*)
+          (name *dn-name*) (params *dn-params*) (pscope *dn-pscope*) (tscope *tscope*) (in *in-template*) (no-user *no-user*))
+      (declare (type (unsigned-byte 32) scope vis this ltf class fn node naming tag flags type dalign dbfw dnua
+                     name params pscope tscope in no-user))
       (let ((fcls (if (= (sk fsc) +s-class+) (aref *s2-entity* fsc) 0)))
         (declare (type (unsigned-byte 32) fcls))
-        (setq *scope* fsc *vis* #xFFFFFFFF *cur-fn* 0
+        (setq *scope* fsc *vis* #xFFFFFFFF *cur-fn* 0 *lambda-this-field* 0
               *cur-class* fcls
               *this* (if (and (/= fcls 0) (not (eflag f +ef-static+)))
                          (ptr-to (add-cv (etype fcls)
@@ -3682,9 +3803,10 @@
             (progn (unwind-queue nq0)
                    (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0))
             (when (= *bad* 0) (setq *bad* +r-substitution+))))
-      (setq *scope* scope *vis* vis *this* this *cur-class* class *cur-fn* fn *cur-node* node
-            *found-naming* naming *ds-tag* tag *ds-flags* flags *ds-type* type *dn-name* name
-            *dn-params* params *dn-pscope* pscope *tscope* tscope *in-template* in *no-user* no-user)
+      (setq *scope* scope *vis* vis *this* this *lambda-this-field* ltf *cur-class* class *cur-fn* fn *cur-node* node
+            *found-naming* naming *ds-tag* tag *ds-flags* flags *ds-type* type
+            *ds-align* dalign *ds-bfw* dbfw *ds-nua* dnua
+            *dn-name* name *dn-params* params *dn-pscope* pscope *tscope* tscope *in-template* in *no-user* no-user)
       res)))
 
 (defun declare-instance (f count args n)
@@ -3702,10 +3824,11 @@
   (when (= dp 0) (return-from oomf-ftmpl-params-match-p nil))
   (let ((ok nil))
     (with-ephemeral-scope
-      (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *in-template* *instance*
+      (with-saved-vars (*scope* *vis* *this* *lambda-this-field* *cur-class* *cur-fn* *tscope* *in-template* *instance*
                         *cur-node* *cfail* *bad* *bad-tok* *bad-sym* *dn-pscope*
-                        *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
-        (setq *scope* s2 *vis* #xFFFFFFFF *this* 0 *cur-class* pcls *cur-fn* 0
+                        *ds-tag* *ds-flags* *ds-type* *ds-align* *ds-bfw* *ds-nua*
+                        *dn-name* *dn-params* *found-naming* *found-class* *no-user*)
+        (setq *scope* s2 *vis* #xFFFFFFFF *this* 0 *lambda-this-field* 0 *cur-class* pcls *cur-fn* 0
               *tscope* 0 *in-template* 0 *instance* psp *cfail* 0 *no-user* 0
               *bad* 0 *bad-tok* 0 *bad-sym* 0)
         (let ((ft (function-type dp (t-auto) dp)))
@@ -3894,12 +4017,15 @@
   (with-saved-vars (*cur-node* *cur-class* *vis*)
     (block deduce-body
   (let* ((tn (aref *en-node* f)) (count (aref *en-size* f))
-         (given (if (= targs 0) 0 (nn targs)))
+         (given (cond ((= targs 0) 0) ((= targs #xFFFFFFFE) 1) (t (nn targs))))
          (decl (last-kid tn)) (sc (spec-count decl)) (d (kid decl sc)) (pnode 0)
          (has-pack nil) (pnode-has-pack nil) (targs-has-pack nil)
          (epack-idx +tp-cap+) (pack-idx +tp-cap+)
          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (from *ntmp*))
     (declare (type (unsigned-byte 32) tn count given decl sc d pnode epack-idx pack-idx bad0 bt0 bs0 from))
+    ;; Synthetic non-type size_t arg (#xFFFFFFFE) must not match a type template parameter (e.g. std::get<T>)
+    (when (and (= targs #xFFFFFFFE) (> count 0) (tparam-is-type-p (kid tn 0)))
+      (return-from deduce-body 0))
     (when (= (nk d) +n-declarator+)
       (setq pnode (declarator-params-node d)))
     (dotimes (i count)
@@ -3912,9 +4038,10 @@
           (declare (type (unsigned-byte 32) c))
           (when (and (= (nk c) +n-param+) (node-has-any-pack-p c 0))
             (setq pnode-has-pack t)))))
-    (dotimes (i given)
-      (when (or (= (nk (kid targs i)) +n-expand+) (node-has-pack-p (kid targs i) 0))
-        (setq targs-has-pack t)))
+    (when (/= targs #xFFFFFFFE)
+      (dotimes (i given)
+        (when (or (= (nk (kid targs i)) +n-expand+) (node-has-pack-p (kid targs i) 0))
+          (setq targs-has-pack t))))
     (when (and (> given count) (not has-pack) (not targs-has-pack)) (return-from deduce-body 0))
     ;; Case 1: explicit template args (plus non-deducible defaults or non-deduced pack) cover all template params
     (when (and (not pnode-has-pack)
@@ -3999,6 +4126,17 @@
                     (set-eflag e +ef-depconst+)
                     (scope-add ts e 0))))))
             ((and (< i given) (< i epack-idx))
+             (if (= targs #xFFFFFFFE)
+                 (let* ((av (- *synth-targ-val* 1)) (idx (tv-intern av (t-ulong) n)))
+                   (declare (type (unsigned-byte 64) av) (type (unsigned-byte 32) idx))
+                   (setf (aref *deduced* i) (+ idx 1)
+                         (aref *ded-isval* i) 1)
+                   (when (/= sym 0)
+                     (let ((e (new-entity +e-tconst+ sym (t-ulong) p)))
+                       (declare (type (unsigned-byte 32) e))
+                       (setf (aref *en-val* e) av)
+                       (set-eflag e +ef-const+)
+                       (scope-add ts e 0))))
              (let ((a (kid targs i)))
                (declare (type (unsigned-byte 32) a))
                (cond
@@ -4042,7 +4180,7 @@
                               (declare (type (unsigned-byte 32) e))
                               (setf (aref *en-val* e) av)
                               (set-eflag e +ef-const+)
-                              (scope-add ts e 0))))))))))
+                              (scope-add ts e 0)))))))))))
             ((tparam-is-type-p p)
              (when (/= sym 0) (scope-add ts (new-entity +e-alias+ sym (mk0 +tk-tparam+ i) p) 0)))
             ((and (= (nk p) +n-param+) (/= sym 0))

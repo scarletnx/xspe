@@ -106,6 +106,14 @@
           ((or (integral-p (xty x)) (and (enum-p (xty x)) (not (eflag (ta (xty x)) +ef-explicit+))))
            (promoted x))
           ((enum-p (xty x)) (rvalue x))
+          ((class-p (unqual (xty x)))
+           ;; [stmt.switch]/2: class type contextually implicitly convertible to integral or enumeration type
+           (let ((cx (converting-scalar x)))
+             (declare (type (unsigned-byte 32) cx))
+             (cond ((and (/= cx 0) (or (integral-p (xty cx)) (and (enum-p (xty cx)) (not (eflag (ta (xty cx)) +ef-explicit+)))))
+                    (promoted cx))
+                   ((and (/= cx 0) (enum-p (xty cx))) (rvalue cx))
+                   (t (fail +r-condition+ n) (bad-x)))))
           (t (fail +r-condition+ n) (bad-x)))))
 
 (defun head-rparen (n)
@@ -770,13 +778,13 @@
   "the body of the function F (parsing a lazy +N-DEFERRED+ body on demand and reclaiming its AST when safe)"
   (declare (type (unsigned-byte 32) f params body))
   (setq *nchecked* (+ *nchecked* 1))
-  (let ((scope *scope*) (this *this*) (class *cur-class*) (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*)
+  (let ((scope *scope*) (this *this*) (ltf *lambda-this-field*) (class *cur-class*) (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*)
         (loops *loops*) (switches *switches*) (inits *inits*) (depth *depth*)
         (s (aref *en-scope* f)) (ty (etype f)) (from *ntmp*)
         (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*)
         (nq0 *nq*) (ndd0 *ndd*) (nents0 *nents*) (reclaim 0)
         (nx0 *nx*) (nlp0 *nlp*))
-    (declare (type (unsigned-byte 32) scope this class fn ret pat loops switches inits depth s ty from
+    (declare (type (unsigned-byte 32) scope this ltf class fn ret pat loops switches inits depth s ty from
                    orig-body nn0 nl0 ncv0 nq0 ndd0 nents0 reclaim nx0 nlp0))
     (when (= (nk body) +n-deferred+)
       (if (> (nn body) 0)
@@ -785,7 +793,7 @@
             (declare (type (unsigned-byte 32) parsed))
             (when (= parsed 0) (fail +r-construct+ body) (return-from check-body nil))
             (setq body parsed reclaim 1))))
-    (setq *cur-fn* f *loops* 0 *switches* 0 *inits* 0 *depth* 0 *this* 0 *ret* (fn-ret ty)
+    (setq *cur-fn* f *loops* 0 *switches* 0 *inits* 0 *depth* 0 *this* 0 *lambda-this-field* 0 *ret* (fn-ret ty)
           *ret-pattern* (fn-ret ty))
     (let ((cs (enclosing-class-scope s)))
       (declare (type (unsigned-byte 32) cs))
@@ -817,7 +825,7 @@
          (setq *nx* rx *nlp* rl)))
       ((= *bad* 0)
        (sir-pin)))
-    (setq *scope* scope *this* this *cur-class* class *cur-fn* fn *ret* ret *ret-pattern* pat
+    (setq *scope* scope *this* this *lambda-this-field* ltf *cur-class* class *cur-fn* fn *ret* ret *ret-pattern* pat
           *loops* loops *switches* switches *inits* inits *depth* depth)))
 
 (defun with-result (ty r)

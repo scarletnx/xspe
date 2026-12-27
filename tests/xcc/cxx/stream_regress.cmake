@@ -626,6 +626,121 @@ int main() {
   return bp->read_val(32);
 }
 ")
+    check_xcc_run(run_batch13_cxx_features 42 "
+namespace std {
+  template<class T> struct tuple_size;
+  template<class T, T v> struct integral_constant { static constexpr T value = v; };
+}
+template<class T> struct Box { T v; };
+template<class T>
+struct Proxy {
+private:
+  int packed;
+public:
+  Proxy(int a, int b) : packed(a * 100 + b) {}
+  template<unsigned long N> int get() const { return N == 0 ? packed / 100 : packed % 100; }
+};
+namespace std {
+  template<class T> struct tuple_size<Proxy<T>> : integral_constant<unsigned long, 2> {};
+}
+namespace myns {
+  template<class T> struct Pair {
+  private:
+    int packed;
+  public:
+    Pair(int x, int y) : packed(x * 100 + y) {}
+    int get_raw() const { return packed; }
+  };
+  template<unsigned long N, class T> int get(const Pair<T> &p) {
+    return N == 0 ? p.get_raw() / 100 : p.get_raw() % 100;
+  }
+}
+namespace std {
+  template<class T> struct tuple_size<myns::Pair<T>> : integral_constant<unsigned long, 2> {};
+}
+struct Holder {
+  enum class Axis : unsigned char;
+  int dummy;
+  alignas(64) void (*cb)(void *);
+  int mid;
+  alignas(64) Box<long> aligned_box;
+  unsigned long get_sz() const { return sizeof(Proxy<int>); }
+};
+enum class Holder::Axis : unsigned char { X = 1, Y = 2 };
+struct Packed { unsigned char a, b, c, d; };
+static_assert(__has_unique_object_representations(Packed));
+static_assert(__builtin_offsetof(Holder, cb) % 64 == 0);
+static_assert(__builtin_offsetof(Holder, aligned_box) % 64 == 0);
+struct Vec2 {
+  int x, y;
+  Vec2 &operator+=(Vec2 o) { x += o.x; y += o.y; return *this; }
+};
+struct BitWrap {
+  unsigned char v;
+  operator unsigned char() const { return v; }
+};
+struct DetectOverload {
+  static int fn(int);
+  static int fn(double);
+};
+template<int (*)(int)> struct MatchFn {};
+template<class U> constexpr int pick(MatchFn<&U::fn> *, int) { return 1; }
+template<class U> constexpr int pick(...) { return 0; }
+static_assert(pick<DetectOverload>(0, 0) == 1);
+template<class T> T&& my_declval();
+template<class T> int take_late(T&&) { return 7; }
+template<class E> struct LateHolder {
+  template<class X> auto call(X x) -> decltype(take_late(my_declval<Late>())) {
+    (void)x; return take_late(Late{});
+  }
+private:
+  struct Late {};
+};
+template<class T> struct StrLike {
+  int len;
+  int size() const { return len; }
+  int find_it() const;
+};
+template<class T> int StrLike<T>::find_it() const { return this->size(); }
+struct Caller {
+  int k;
+  int run() {
+    auto lam = [this]() { StrLike<int> s{k}; return s.find_it(); };
+    return lam();
+  }
+};
+typedef int v4si __attribute__((vector_size(16)));
+typedef char v16qi __attribute__((vector_size(16)));
+int main() {
+  Proxy<int> p{10, 12};
+  const auto [pa, pb] = p;
+  myns::Pair<int> q{5, 6};
+  const auto [qx, qy] = q;
+  Vec2 v{1, 2};
+  v += {3, 4};
+  v4si va = {1, 2, 3, 4}, vb = {1, 9, 3, 8};
+  v4si vc = (va == vb);
+  v4si vd = __builtin_shufflevector(va, vb, 0, 5, 2, 7);
+  v16qi vm = {-1, 0, -1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, -1};
+  int mask = __builtin_ia32_pmovmskb128(vm);
+  Holder h{};
+  BitWrap bw{2};
+  int sw = 0;
+  switch (bw) { case 2: sw = 1; break; default: sw = 0; }
+  LateHolder<int> lh;
+  Caller cal{3};
+  if (h.get_sz() != sizeof(int)) return 1;
+  if ((int)Holder::Axis::Y != 2) return 2;
+  if (vc[0] != -1 || vc[1] != 0 || vc[2] != -1 || vc[3] != 0) return 3;
+  if (vd[0] != 1 || vd[1] != 9 || vd[2] != 3 || vd[3] != 8) return 4;
+  if (mask != (1 | 4 | 256 | 32768)) return 5;
+  if (sw != 1) return 6;
+  if (lh.call(0) != 7) return 7;
+  if (cal.run() != 3) return 8;
+  // pa+pb=22, qx+qy=11, v.x+v.y=10 -> 22+11+10-1 = 42
+  return pa + pb + qx + qy + v.x + v.y - 1;
+}
+")
     # 11. -c TU: static function pointer passed to host C caller + constexpr char[] + dynamic new T[n]()
     if(CMAKE_C_COMPILER AND UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
         set(f_cb "${OUT}/tu_static_cb.cpp")

@@ -55,7 +55,7 @@
   +bi-atomic-tas+ +bi-atomic-clear+ +bi-atomic-fence+ +bi-atomic-rmw+
   +bi-rdtsc+ +bi-cpuid+ +bi-xgetbv+ +bi-va-area+ +bi-va-start+ +bi-va-end+ +bi-va-copy+
   +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
-  +bi-pause+ +bi-fence+
+  +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+
   +bi-math-base+)
 
 ;; Single source of truth for standard C99 libm __builtin_* math functions:
