@@ -337,12 +337,14 @@
        ,(if pair
             `(let* ((lo (mem ,datasize addr)) (hi (mem ,datasize (wrap 64 (+ addr ,(floor datasize 8)))))
                     (pa (a64-pa-of cpu addr 0)))
-               (setf (a64-excl-on cpu) 1 (a64-excl-addr cpu) pa (a64-excl-size cpu) ,(+ 16 (- (integer-length datasize) 4)))
+               (a64-excl-set cpu)
+               (setf (a64-excl-addr cpu) pa (a64-excl-size cpu) ,(+ 16 (- (integer-length datasize) 4)))
                (a64-excl-global cpu (logand pa #xFFFFFFFFFFFF) (bit-at pa 48) ,bytes 0)
                (set-x rt ,regsize lo)
                (set-x rt2 ,regsize hi))
             `(let* ((data (mem ,datasize addr)) (pa (a64-pa-of cpu addr 0)))
-               (setf (a64-excl-on cpu) 1 (a64-excl-addr cpu) pa (a64-excl-size cpu) ,(- (integer-length datasize) 4))
+               (a64-excl-set cpu)
+               (setf (a64-excl-addr cpu) pa (a64-excl-size cpu) ,(- (integer-length datasize) 4))
                (a64-excl-global cpu (logand pa #xFFFFFFFFFFFF) (bit-at pa 48) ,bytes 0)
                (set-x rt ,regsize data))))))
 
@@ -357,7 +359,7 @@
                              `(= (a64-excl-size cpu) ,(+ 16 (- (integer-length datasize) 4)))
                              `(<= ,(- (integer-length datasize) 4) (logand (a64-excl-size cpu) 3)))
                         (= (a64-excl-global cpu (logand pa #xFFFFFFFFFFFF) (bit-at pa 48) ,bytes 1) 1))))
-           (setf (a64-excl-on cpu) 0)
+           (a64-excl-clear cpu)
            (when ok
              ,@(if pair
                    `((let ((d1 (xreg rt ,datasize)) (d2 (xreg rt2 ,datasize)))
@@ -507,7 +509,10 @@
   (:atomic :op :sc :width 128 :align 16 :order :release :ref "[ARMARM] B2.9.1") (stxp 64))
 
 ;; CLREX ([a64.sail] execute_..._system_monitors): the monitor is clear
-(defa64 clrex (:doc "clrex") (setf (a64-excl-on cpu) 0))
+(defa64 clrex (:doc "clrex")
+  (feature-case
+    (:mmu (a64-excl-clear cpu))
+    (t (setf (a64-excl-on cpu) 0))))
 
 ;;; ---- SVC, BRK, HLT ([a64.sail] decode clauses __DecodeA64_BranchExcSys) -------------
 ;; SVC #imm16: a supervisor call; the machine reads imm16 from the word at the

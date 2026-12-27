@@ -121,7 +121,8 @@
     (dotimes (n +ccplex-cores+)
       (let ((c (aref *ccplex* n)))
         (when (and (/= n *soc-cpu*) (= (a64-excl-on c) 1) (= (logand (a64-excl-addr c) #xFFFFFFFFFFC0) g))
-          (setf (a64-excl-on c) 0 (a64-event c) 1)
+          (a64-excl-clear c)
+          (setf (a64-event c) 1)
           (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))))))
   nil)
 
@@ -204,9 +205,25 @@
   (declare (type u64 pa-page) (type u1 ns))
   (soc-ram-fetch-direct-p pa-page ns))
 
+(defun a64-bus-data-direct-p (pa-page ns write-p)
+  "1 for plain wide-space IRAM or non-carveout DRAM pages (both RW on T210, outside guest profiling)"
+  (declare (type u64 pa-page) (type u1 ns write-p) (ignore write-p))
+  (soc-ram-fetch-direct-p pa-page ns))
+
+(defun ccplex-sync-excl-mask ()
+  "rebuild *A64-EXCL-MASK* from the four cores' A64-EXCL-ON flags (after reset or state load)"
+  (setq *a64-excl-mask* 0)
+  (dotimes (n +ccplex-cores+)
+    (let ((c (aref *ccplex* n)))
+      (when (= (a64-excl-on c) 1)
+        (a64-excl-set c))))
+  nil)
+
 (defun soc-ram-changed ()
-  "invalidate all cores' L0 instruction fetch caches when RAM carveouts or state change"
-  (a64-fetch-flush-all))
+  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* on carveout, reset, or state change"
+  (a64-fetch-flush-all)
+  (a64-data-flush-all)
+  (ccplex-sync-excl-mask))
 
 ;;; ---- reset and the step ----------------------------------------------------------------------------
 
@@ -215,6 +232,8 @@
   (setq *ccplex-on* 0 *ccplex-stopped* 0 *ccplex-cache-valid* 0
         *ccplex-core-valid* 0 *ccplex-core-raised* 0)
   (a64-fetch-flush-all)
+  (a64-data-flush-all)
+  (setq *a64-excl-mask* 0)
   (dotimes (n +ccplex-cores+)
     (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0
           (aref *ccplex-timer-soc-gen* n) #xFFFFFFFFFFFFFFFF (aref *ccplex-timer-a64-gen* n) #xFFFFFFFFFFFFFFFF))
