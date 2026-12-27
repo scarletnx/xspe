@@ -218,6 +218,7 @@ def verify(path, arch, objdump=None, readobj=None):
     ):
         assert key in secs, f"missing section {key}"
     bss = secs[("__DATA", "__bss")]
+    assert bss[0] % page_align == 0 and 1 << bss[3] >= page_align, bss
     assert bss[2] == 0 and (bss[4] & 0xFF) == 1, f"__bss must be S_ZEROFILL with offset=0: {bss}"
 
     # 2. Dylinker, Dylib, Build Version, Main

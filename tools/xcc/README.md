@@ -101,9 +101,10 @@ each to a multiple of 8 (what an ahead-of-time object exports, and the
 signature by which a host calls a function whose address it was given). With
 `--native` the data starts on the 4096-byte page after the code's last word,
 zeros between (flags bit 1), so that no data shares a page with code. An object with static storage that nothing
-initialises has its place in those zeroed bytes, from a 64-byte boundary after
-the words: the image holds their size, not their zeros (an object aligned to
-more than 64 bytes there is refused). The entry is `__xcc_start` (`libc/start.c`, which calls
+initialises has its place in those zeroed bytes, after the image words and thread initialisers.
+Their start is rounded up to the largest alignment they need (at least 64
+bytes, up to 4096). The zeroed byte count includes this padding, so neither
+the padding nor the objects take file space. The entry is `__xcc_start` (`libc/start.c`, which calls
 `main` and `exit`), so the files must hold it; without it the program is
 refused, but with `--native`, where the entry is then 0: an image the host
 enters through its functions ("Ahead of time"). `--exe` takes no `--tree`,

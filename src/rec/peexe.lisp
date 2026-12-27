@@ -934,8 +934,9 @@
                                      (pe-imports-run ea 0 0 old-imp-ea old-ndesc imp-rva)
                                      0))
                          (data-init-sz (if (> *pe-imp-n* 0) (+ imp-base imp-sz) *elf-ndata*))
-                         (bss-off (elf-align data-init-sz *elf-bss-align*))
-                         (bss-va (+ data-va bss-off))
+                         ;; SectionAlignment can be smaller than the alignment of the image home.
+                         (bss-va (elf-align (+ data-va data-init-sz) *elf-bss-align*))
+                         (bss-off (- bss-va data-va))
                          (data-vsize (max (+ bss-off *elf-nbss*) 1))
                          (data-rsize (elf-align data-init-sz file-align))
                          (old-rel-f (if (and (= has-dynbase 1) (> old-rel-sz 0))

@@ -5512,13 +5512,16 @@
       (when (= *rec-eh* 1) (aot-eh-begin)))
     ;; the image's home: pages of .bss the runtime maps the image's own over (runtime.c), so that its objects
     ;; have names the host links to (an image without an entry: aot-data-symbols)
-    (let ((home (elfout:elf-bss (if (= *aot-tu-obj* 1) (max 16 (wrap 32 *aot-bss*)) (aot-home-size))
-                                (if (= *aot-tu-obj* 1) 16 4096))))
-      (declare (type u32 home))
+    ;; A TU omits the image words from .bss. Keep their page offset so that adding an
+    ;; object's displacement from the end of the words preserves its image alignment.
+    (let* ((tu (= *aot-tu-obj* 1))
+           (size (if tu (max 16 (wrap 32 *aot-bss*)) (aot-home-size)))
+           (bias (if (and tu (/= *aot-bss* 0)) (wrap 32 (logand (* 8 *aot-words*) 4095)) 0))
+           (home (+ bias (elfout:elf-bss (+ bias size) (if (and tu (= *aot-bss* 0)) 16 4096)))))
+      (declare (type u32 size bias home))
       (setq *aot-home-sym*
-            (aot-symbol "cbc_aot_home" elfout:+elf-bss+ home
-                        (if (= *aot-tu-obj* 1) (max 16 (wrap 32 *aot-bss*)) (aot-home-size))
-                        elfout:+elf-object+ (if (= *aot-tu-obj* 1) 0 1)))
+            (aot-symbol "cbc_aot_home" elfout:+elf-bss+ home size
+                        elfout:+elf-object+ (if tu 0 1)))
       (when (= *aot-entry* 0)
         (aot-data-symbols home image)))
     (aot-mark-all)

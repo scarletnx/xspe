@@ -299,8 +299,11 @@ def verify_pe(pe_path, want_machine, expect_dynbase, expect_veneers=False):
         assert ".aotrel" not in sec_by_name, "unexpected .aotrel in /FIXED PE"
         assert not (dll_chars & DLL_DYNAMIC_BASE)
 
+    bss = struct.unpack_from("<Q", data, desc_f + 32)[0]
+    assert p_home % 4096 == 0 and p_home + 8 * d_words + bss <= d_hi
     print(f"OK {pe_path}: mach=0x{mach:x} nsec={nsec} ImageSize=0x{size_of_image:x} "
           f".aottxt=0x{t_rva:x}(0x{t_vsz:x}) .aotdat=0x{d_rva:x}(0x{d_vsz:x}) dyn={expect_dynbase}")
+    return d_base + 8 * d_words, d_base + 8 * d_words + bss
 
 
 def ar_member(name, body):

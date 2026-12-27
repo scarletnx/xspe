@@ -50,7 +50,7 @@
       0
       (let ((at (round-up (lw ndata) al)))
         (declare (type (unsigned-byte 64) at))
-        (when (> al 4096)
+        (when (> al +image-align+)
           (lrefuse "aligned to " (:udec al) " bytes, above the 4096 of a page")
           (return-from ir-data-room 0))
         (when (> al (lw dataalign)) (setf (lw dataalign) al))
@@ -65,14 +65,14 @@
   (if zeroed
       (let ((at (round-up (lw nbss) al)))
         (declare (type (unsigned-byte 64) at))
-        (when (> al +bss-align+)
+        (when (> al +image-align+)
           (lrefuse "the object " (:name name) ", aligned to " (:udec al)
-                  " bytes: the zeroed data after the image is aligned to " (:udec +bss-align+))
+                  " bytes: zeroed data supports alignment up to " (:udec +image-align+))
           (return-from ir-data-place 0))
         (when (> (+ at size) #xFFFFFFFF)
           (lrefuse "the zeroed data past 4 GiB with " (:name name))
           (return-from ir-data-place 0))
-        (setf (lw nbss) (+ at size))
+        (setf (lw nbss) (+ at size) (lw bssalign) (max (lw bssalign) al))
         at)
       (ir-data-room size al)))
 
@@ -88,9 +88,10 @@
 
 (defun ir-zeroed-base ()
   "where the zeroed data starts: after the image's words (the code, the data the first pass left, the thread
-   copies), at BSS_ALIGN; the first pass's value is not used (an address is one li in both)"
+   copies), aligned for the strictest zeroed object. The first pass collects the alignments before the second
+   writes addresses, including address constants in initialised data"
   (round-up (+ (lw base) (* 8 (+ (lw codewords) (ceiling (lw ndata-fixed) 8) (ceiling (lw ntinit) 8))))
-            +bss-align+))
+            (lw bssalign)))
 
 (defun ir-code-address (l)
   "the address of the code at label L (the second pass's)"
@@ -339,7 +340,8 @@
   "no data, thread block, constructor or host entry"
   (ir-unwind-reset)
   (setf (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw codewords) 0 (lw ndata) 0 (lw ndata-fixed) 0
-        (lw dataalign) 1 (lw nbss) 0 (lw ntinit) 0 (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw nctor) 0
+        (lw dataalign) 1 (lw nbss) 0 (lw bssalign) 64
+        (lw ntinit) 0 (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw nctor) 0
         (lw ctoroff) 0))
 
 (defun ir-pass-begin ()

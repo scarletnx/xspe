@@ -864,6 +864,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     if(TARGET cbcaot)
         find_package(Python3 COMPONENTS Interpreter QUIET)
         if(Python3_Interpreter_FOUND)
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+                add_test(NAME xcc_bss_align COMMAND ${Python3_EXECUTABLE} -B ${cc_t}/bssalign.py ${cc_t}/bssalign.c
+                    $<TARGET_FILE:xcc> $<TARGET_FILE:xcc_nodirs> $<TARGET_FILE:cbcaot>
+                    ${CMAKE_CURRENT_BINARY_DIR}/xcc_bss_align)
+            endif()
             set(cc_dosexe_args)
             if(TARGET cbcaot_a64)
                 list(APPEND cc_dosexe_args "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")

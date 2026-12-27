@@ -19,7 +19,7 @@
 (defun host-arg-limit ()
   (if (or (= (lw tg) +tg-x86-64+) (= (lw tg) +tg-x86-64-win64+)) +host-maxarg+ +maxarg+))
 (defconstant +nooff+ #xFFFFFFFF)
-(defconstant +bss-align+ 64 "the alignment of the zeroed data after the image, the largest an object there takes")
+(defconstant +image-align+ 4096 "the common page alignment of the native image base and its AOT home")
 (defconstant +inl-small+ 80 "the nodes of a static inline body lowered in place")
 (defconstant +inl-static+ 60 "of a static function's not declared inline")
 (defconstant +inl-once+ 250 "of a single-caller static function")
@@ -99,7 +99,7 @@
   ;; the host table: each name, its signature's place in SIGS (a 0 after it); its place in the data
   (nhost) (hostoff) (hostname +hosts-cap+) (hostsig +hosts-cap+) (nsigs) (sigs +sigs-cap+ (unsigned-byte 8))
   ;; the data, the zeroed data after the image, the thread blocks
-  (ndata) (ndata-fixed) (dataalign) (nbss) (data +data-cap+ (unsigned-byte 8))
+  (ndata) (ndata-fixed) (dataalign) (nbss) (bssalign) (data +data-cap+ (unsigned-byte 8))
   (ntinit) (ntls) (tlsalign) (in-tls) (tls +tls-cap+ (unsigned-byte 8))
   (host-const) (tls-const)
   (nctor) (ctoroff) (ctor-prio +ctors-cap+) (ctor-fn +ctors-cap+)
