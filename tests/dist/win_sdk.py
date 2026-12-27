@@ -8,8 +8,8 @@ import tempfile
 helper = Path(__file__).resolve().parents[2] / "tools/dist/win-sdk.sh"
 targets = ("x86_64-w64-mingw32", "aarch64-w64-mingw32")
 headers = "_mingw.h stdio.h windows.h winsock2.h d3d12.h dxgi.h".split()
-libraries = """advapi32 avrt bcrypt d3d12 dxgi dxguid gdi32 hid iphlpapi kernel32 mmdevapi
-               ole32 shell32 shlwapi ucrt user32 uuid winmm ws2_32 xinput xinput1_4""".split()
+libraries = """advapi32 avrt bcrypt d3d12 dxgi dxguid gdi32 hid iphlpapi kernel32 ksuser mmdevapi
+               ole32 setupapi shell32 shlwapi ucrt user32 uuid winmm ws2_32 xinput xinput1_4""".split()
 notice = "COPYING.MinGW-w64-runtime.txt"
 
 

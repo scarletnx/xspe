@@ -81,7 +81,10 @@ function(ctil_program name dir engines)
     if(WIN32)
         # Match POSIX 8 MiB default stack; Windows defaults to 1 MiB, which
         # overflows during deep recursive tree-cover searches (e.g. SPU FREST).
-        if(MSVC)
+        if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
+            include("${PROJECT_SOURCE_DIR}/cmake/xcc-win.cmake")
+            target_link_libraries(${name} PRIVATE ${xspe_win_tools})
+        elseif(MSVC)
             target_link_options(${name} PRIVATE /STACK:8388608)
         else()
             # --strip-debug: ctil's static arrays take nearly 2 GiB of address space, the most a PE image may

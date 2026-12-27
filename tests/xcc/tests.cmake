@@ -872,7 +872,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                     ${cc_dosexe_args} -DPYTHON=${Python3_EXECUTABLE} -DSRC=${PROJECT_SOURCE_DIR}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dosexe -P ${cc_t}/dosexe.cmake)
-            set(cc_pe_exec_args)
+            set(cc_pe_exec_args "-DPIN=${win_pin}")
             if(TARGET cbcaot_a64)
                 list(APPEND cc_pe_exec_args "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
             endif()
@@ -891,28 +891,38 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_pe_exec
                     -P ${cc_t}/peexec.cmake)
             if(WIN32)
+                set_tests_properties(xcc_pe_exec PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: native PE ABI")
                 add_test(NAME xcc_pe_runtime_above_image
                     COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
                         -DSRC=${cc_t}/pe_runtime_above_image.c -DPYTHON=${Python3_EXECUTABLE}
                         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_pe_runtime_above_image
                         -P ${cc_t}/pe_runtime_above_image.cmake)
             endif()
-            if(WIN32 AND TARGET ctil AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-                add_test(NAME xcc_kit_a2600
-                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
-                        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
-                        -DCC=${CMAKE_C_COMPILER} -DPYTHON=${Python3_EXECUTABLE}
-                        -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_a2600
-                        -P ${cc_t}/kit_a2600_win64.cmake)
-                set_tests_properties(xcc_kit_a2600 PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP:")
+            if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux") AND TARGET ctil AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+                set(win_driver xcc)
+                if(NOT WIN32)
+                    set(win_driver xcc_nodirs)
+                endif()
+                function(xcc_winlink_test test script)
+                    add_test(NAME ${test} COMMAND ${CMAKE_COMMAND}
+                        -DXCC=$<TARGET_FILE:${win_driver}> ${cc_pe_exec_args} -DCBCAOT=$<TARGET_FILE:cbcaot>
+                        -DPYTHON=${Python3_EXECUTABLE} ${ARGN}
+                        -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${test}
+                        -P ${cc_t}/${script})
+                    add_test(NAME ${test}_live COMMAND ${CMAKE_COMMAND} -DLIVE=ON
+                        -DPYTHON=${Python3_EXECUTABLE} ${ARGN}
+                        -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${test}
+                        -P ${cc_t}/${script})
+                    set_tests_properties(${test} PROPERTIES FIXTURES_SETUP ${test})
+                    set_tests_properties(${test}_live PROPERTIES FIXTURES_REQUIRED ${test})
+                    set_tests_properties(${test} ${test}_live PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP:")
+                endfunction()
+                xcc_winlink_test(xcc_kit_a2600 kit_a2600_win64.cmake
+                    -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCC=${CMAKE_C_COMPILER})
                 if(TARGET ctil1)
-                    add_test(NAME xcc_ctil_win64
-                        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
-                            -DCTIL1=$<TARGET_FILE:ctil1> -DCTIL_BIN=${PROJECT_BINARY_DIR}/tools/ctil
-                            -DCC=${CMAKE_C_COMPILER} -DPYTHON=${Python3_EXECUTABLE}
-                            -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil_win64
-                            -P ${cc_t}/ctil_win64.cmake)
-                    set_tests_properties(xcc_ctil_win64 PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP:")
+                    xcc_winlink_test(xcc_ctil_win64 ctil_win64.cmake
+                        "-DCTIL_SRCS=$<TARGET_PROPERTY:ctil_objs,SOURCES>"
+                        -DCTIL1=$<TARGET_FILE:ctil1> -DCTIL_BIN=${PROJECT_BINARY_DIR}/tools/ctil)
                 endif()
             endif()
         endif()

@@ -294,16 +294,14 @@ else()
     endif()
 endif()
 
-# 9. On native Windows hosts with MinGW-w64 import libraries beside CC, link and EXECUTE real
+# 9. On native Windows hosts with the staged SDK, link and EXECUTE real
 #    KERNEL32.dll + Clang-built Win64 helper DLL programs via one-shot xcc:
 #    - direct hcall & indirect GetProcAddress/COM-vtable callr (0, 6, 7, and 12 Win64 args, float/double args)
 #    - small struct-by-value Win64 args (1/2/4/8B in regs + stack, 16B by ptr) & 8B struct return
 #    - __attribute__((sysv_abi)) function pointer called from Win64 xcc code
 if(WIN32 AND CC)
-    get_filename_component(_cc_bin "${CC}" DIRECTORY)
-    get_filename_component(_cc_root "${_cc_bin}" DIRECTORY)
-    set(_k32_imp "${_cc_root}/lib/libkernel32.a")
-    if(EXISTS "${_k32_imp}")
+    include("${CMAKE_CURRENT_LIST_DIR}/winlink.cmake")
+    if(winlink_ready)
         file(WRITE "${OUT}/win64_abi_helper.c"
             "#include <stdint.h>\n"
             "typedef struct { uint8_t a; } S1;\n"
@@ -508,8 +506,9 @@ if(WIN32 AND CC)
                 "    if (xmm_rc != 0) return 30 + xmm_rc;\n"
                 "    return 0;\n"
                 "}\n")
+            set(ENV{PATH} "${link_path}")
             execute_process(COMMAND "${XCC}" -t x86_64-win64 --cbcaot "${CBCAOT}"
-                -L "${_cc_root}/lib" -L "${OUT}" "${OUT}/live_k32.c" -lkernel32 -lwin64_abi_helper
+                -L "${OUT}" "${OUT}/live_k32.c" -lkernel32 -lwin64_abi_helper
                 -o "${OUT}/live_k32.exe"
                 OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
             if(NOT rc EQUAL 0)
@@ -522,11 +521,8 @@ if(WIN32 AND CC)
                 endif()
             endif()
         endif()
-    endif()
-    # 10. Compile tools/ctil/resolute/win32/win32.c with xcc -t x86_64-win64 against MinGW-w64 headers
-    if(EXISTS "${_cc_root}/include/windows.h")
-        execute_process(COMMAND "${XCC}" -t x86_64-win64 -D__GNUC__=13
-            -I "${_cc_root}/include"
+        # 10. Compile tools/ctil/resolute/win32/win32.c with xcc -t x86_64-win64 against MinGW-w64 headers
+        execute_process(COMMAND "${XCC}" -t x86_64-win64
             -I "${SRC}/tools/ctil/resolute/common"
             -I "${SRC}/tools/ctil/resolute/win32"
             -I "${SRC}/tools/ctil/resolute/unix"
@@ -542,4 +538,6 @@ endif()
 
 if(bad)
     message(FATAL_ERROR "${bad}")
+elseif(WIN32 AND NOT winlink_ready)
+    message(STATUS "SKIP: native PE ABI checks need the Windows SDK and a reference compiler")
 endif()

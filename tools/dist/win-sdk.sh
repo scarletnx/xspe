@@ -22,8 +22,8 @@ require "$root/share/mingw32/COPYING.MinGW-w64-runtime.txt"
 # cmake/kit.cmake, cmake/win32plat.cmake and tests/xcc/kit_a2600_win64.cmake.
 # Older XInput variants vary by architecture. Keep all those the target provides.
 set --
-for name in advapi32 avrt bcrypt d3d12 dxgi dxguid gdi32 hid iphlpapi kernel32 mmdevapi \
-	ole32 shell32 shlwapi ucrt user32 uuid winmm ws2_32 xinput; do
+for name in advapi32 avrt bcrypt d3d12 dxgi dxguid gdi32 hid iphlpapi kernel32 ksuser mmdevapi \
+	ole32 setupapi shell32 shlwapi ucrt user32 uuid winmm ws2_32 xinput; do
 	require "$root/lib/lib$name.a"
 	set -- "$@" "$root/lib/lib$name.a"
 done

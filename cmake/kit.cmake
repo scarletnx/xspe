@@ -869,14 +869,19 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     elseif(XSPE_WITH_VULKAN AND NOT XSPE_GPU STREQUAL "voodoo" AND NOT XSPE_GPU STREQUAL "sgx" AND NOT XSPE_GPU STREQUAL "pica" AND NOT XSPE_GPU STREQUAL "i915" AND NOT XSPE_GPU STREQUAL "amdgpu" AND NOT XSPE_GPU STREQUAL "d3dkmt_nv" AND NOT XSPE_GPU STREQUAL "nvrm" AND NOT XSPE_GPU STREQUAL "sw" AND NOT XSPE_GPU STREQUAL "dx8" AND NOT XSPE_GPU STREQUAL "adreno" AND NOT XSPE_GPU STREQUAL "rsx")
         target_link_libraries(${XSPE_PREFIX} PRIVATE ${XSPE_VULKAN_LIB})
     endif()
-    if(WIN32 OR (XSPE_PLATFORM STREQUAL "win32" AND NOT XSPE_NET_HOST_IS STREQUAL "none"))
-        target_link_libraries(${XSPE_PREFIX} PRIVATE ws2_32 iphlpapi)
-    endif()
-    target_link_libraries(${XSPE_PREFIX} PRIVATE m Threads::Threads)
-    if(WIN32 AND NOT MSVC)
-        # MinGW-w64's threads and libgcc in the kit itself: their DLLs are in the compiler's folder, which is not on the
-        # PATH where the kit is started, and Windows then ends it before main
-        target_link_options(${XSPE_PREFIX} PRIVATE -static)
+    if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "XCC")
+        include("${PROJECT_SOURCE_DIR}/cmake/xcc-win.cmake")
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ${xspe_win_kit})
+    else()
+        if(WIN32 OR (XSPE_PLATFORM STREQUAL "win32" AND NOT XSPE_NET_HOST_IS STREQUAL "none"))
+            target_link_libraries(${XSPE_PREFIX} PRIVATE ws2_32 iphlpapi)
+        endif()
+        target_link_libraries(${XSPE_PREFIX} PRIVATE m Threads::Threads)
+        if(WIN32 AND NOT MSVC)
+            # MinGW-w64's threads and libgcc in the kit itself: their DLLs are in the compiler's folder, which is not on the
+            # PATH where the kit is started, and Windows then ends it before main
+            target_link_options(${XSPE_PREFIX} PRIVATE -static)
+        endif()
     endif()
     # the file host's reads (XSPE_FILE_HOST, unix/filerd.h and win32/filerd.h)
     string(TOUPPER "${XSPE_FILE_HOST_IS}" xspe_file_u)
