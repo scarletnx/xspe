@@ -54,9 +54,10 @@
 (defparameter *opt-mods-dir* arg-none)
 (defparameter *opt-save* arg-none)
 (defparameter *opt-firmware* arg-none)
-(declaim (type u64 *opt-watch* *opt-watch-pa*))
+(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate*))
 (defparameter *opt-watch* 0)
 (defparameter *opt-watch-pa* 0)
+(defparameter *opt-a57-rate* 1)
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
 (declaim (type u64 *opt-hook-verify* *opt-gpuwb*))
@@ -72,7 +73,8 @@
      (:path "--bootrom" *opt-bootrom* "FILE" "T210 internal boot ROM (iROM, up to 96 KiB) mapped at 0010_0000h with vector alias at 0; starts BPMP at 0010_0000h")
      (:path "--fuse" *opt-fuse* "FILE" "T210 fuse dump (raw 1024-byte image or name = hex text) loaded at coldboot")
      (:number "--watch" *opt-watch* "VA" "say each CPU write to the 64 bytes from virtual VA (#x hex), any process's, with its pc (--log 1; default 0: none)")
-     (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")))
+     (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")
+     (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
@@ -90,6 +92,10 @@
 (defmacro nx-apply-ldn ()
   (when (build-has :services)
     `(setq ,(find-symbol "*LDN-ADDR-LOOP*" "OS.HORIZON.SERVICE") (if (= *opt-ldn-addr* 1) 1 0))))
+
+(defmacro nx-apply-a57-rate ()
+  (when (build-has :boot-direct)
+    `(setq ,(find-symbol "*CCPLEX-RATE*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-rate*))))
 
 (defmacro nx-apply-save (s sn)
   (when (build-has :services)
@@ -166,6 +172,7 @@
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *horizon-trace* (if (>= *opt-log* 4) 1 0))
   (nx-apply-ldn)
+  (nx-apply-a57-rate)
   (setq *a64-watch-va* *opt-watch* *a64-watch-pa* *opt-watch-pa*)
   ;; the kernel's threads on host threads, unless the run is to be the same every time (--deterministic),
   ;; a hook is judged by the program's own code (--hook-verify), or live GPU writeback traps are active (--gpuwb)

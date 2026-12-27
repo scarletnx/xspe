@@ -46,8 +46,9 @@
 ;;;; power starts with its TLB empty (A64-RESET).
 ;;;;
 ;;;; Time: CCPLEX-STEP runs one instruction of each running core; the BPMP's
-;;;; loop calls it once for each instruction of its own, so the cores run at
-;;;; the BPMP's rate (their 1 GHz against its 408 MHz not modelled).
+;;;; loop runs *CCPLEX-RATE* CCPLEX steps per BPMP tick (32 * rate per us;
+;;;; default 1, a model of speed rather than a cycle count: the real A57s
+;;;; run at ~1 GHz against the BPMP's 408 MHz).
 ;;;;
 ;;;; What a core cannot do yet (an A64-REFUSED reason: AArch32, a 16 or 64
 ;;;; KiB granule, stage 2, big-endian data) stops that core, said once with
@@ -75,6 +76,9 @@
 (defparameter *ccplex-timer-a64-gen* (make-array 4 :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF))
 (defparameter *ccplex-on* 0)            ; the cores running, a bit each
 (defparameter *ccplex-stopped* 0)       ; the cores stopped on a refusal, a bit each
+(declaim (type u32 *ccplex-rate*))
+(defparameter *ccplex-rate* 1)          ; A57 instructions per BPMP tick (speed model, not a cycle count)
+(define-run-variables *ccplex-rate*)
 ;; the last all-quiet step's inputs and the cores whose count it raised
 (defparameter *ccplex-cache-valid* 0)
 (defparameter *ccplex-cache-irq* 0)
@@ -763,12 +767,31 @@
     (loop for n from (+ last 1) below +ccplex-cores+ do (ccplex-turn n))
     ran))
 
+(defun ccplex-skip-quiet (n)
+  "when the all-quiet cache holds, advance all quiet cores' counts by N and return 1; else 0"
+  (declare (type u32 n))
+  (if (and (= *ccplex-cache-valid* 1)
+           (= *ccplex-cache-ctr-gen* (soc-counter-gen))
+           (= *ccplex-cache-timer-gen* (a64-timer-gen))
+           (= *ccplex-cache-touch-gen* *soc-touch-gen*)
+           (= *ccplex-cache-irq* (gic-irq-out *gic*))
+           (= *ccplex-cache-fiq* (gic-fiq-out *gic*))
+           (= *ccplex-cache-events* (ccplex-event-mask)))
+      (progn
+        (dotimes (c +ccplex-cores+)
+          (when (logbitp c *ccplex-cache-mask*)
+            (setf (aref *ccplex-insns* c) (+ (aref *ccplex-insns* c) n))))
+        1)
+      0))
+
 (defun ccplex-run (most)
   "CCPLEX-STEP up to MOST times, to the step in which *SOC-HALT-GEN* changes -> the steps done"
   (declare (type u32 most))
   (let ((hgen *soc-halt-gen*) (ran 0))
     (declare (type u64 hgen) (type u32 ran))
     (loop while (and (< ran most) (= *soc-halt-gen* hgen)) do
+      (when (= (ccplex-skip-quiet (- most ran)) 1)
+        (return-from ccplex-run most))
       (ccplex-step)
       (setq ran (+ ran 1))
       (when (and (< ran most) (= *soc-halt-gen* hgen))
@@ -781,10 +804,31 @@
   (let ((touch *soc-touch-gen*) (ran 0))
     (declare (type u64 touch) (type u32 ran))
     (loop while (and (< ran most) (= *soc-touch-gen* touch)) do
+      (when (= (ccplex-skip-quiet (- most ran)) 1)
+        (return-from ccplex-run-to-touch most))
       (ccplex-step)
       (setq ran (+ ran 1))
       (when (and (< ran most) (= *soc-touch-gen* touch))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
+    ran))
+
+(defun ccplex-run-tick (most)
+  "CCPLEX-STEP up to MOST times, stopping at once if one asks for a PMC reset -> the steps done"
+  (declare (type u32 most))
+  (when (/= *soc-pmc-reset-req* 0)
+    (ccplex-step)
+    (return-from ccplex-run-tick 1))
+  (let ((ran 0))
+    (declare (type u32 ran))
+    (loop while (< ran most) do
+      (when (= (ccplex-skip-quiet (- most ran)) 1)
+        (return-from ccplex-run-tick most))
+      (ccplex-step)
+      (setq ran (+ ran 1))
+      (when (/= *soc-pmc-reset-req* 0) (return))
+      (when (< ran most)
+        (setq ran (+ ran (ccplex-stretch (- most ran))))
+        (when (/= *soc-pmc-reset-req* 0) (return))))
     ran))
 
 (defun ccplex-say-summary ()
