@@ -96,9 +96,9 @@ and the C stick the right one (`si.lisp`).
   shown is still the XFB from memory.
 - [WIA and RVZ 1.0](https://github.com/dolphin-emu/dolphin/blob/master/docs/WiaAndRvz.md)
   containers are recognized by magic. The reader verifies both header hashes, loads the two
-  indexes and caches one decoded group for boot and DI reads. It accepts stored WIA and RVZ
+  indexes and caches two decoded groups up to 256 KiB each, or one larger group for boot and DI reads. It accepts stored WIA and RVZ
   groups, RVZ Zstandard and packed junk, with chunks up to 16 MiB, 4096 raw regions and
-  131072 groups. Partitioned Wii images and other compression methods are unsupported.
+  131072 groups. The Wii kit also reads partitioned images. Other compression methods are unsupported.
 - Logical disc images are detected by the DVD magic (`C2339F3Dh` at `1Ch`), mounted in DI with the
   cover closed, and HLE-booted via the `0420h` main DOL offset, FST and `bi2.bin` (no guest apploader
   code runs); DI `INQUIRY`, `READ`, `READ_DISC_ID`, `SEEK` and `REQUEST_ERROR` answer synchronously and

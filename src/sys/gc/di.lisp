@@ -554,7 +554,8 @@
 
 (defun wii-key-missing ()
   "1 when the mounted disc is encrypted and there is no common key, with what is asked for said; else 0"
-  (if (or (/= *wii-no-crypt* 0) (= *wii-key-read* 1))
+  (if (or (/= *wii-no-crypt* 0) (= *wii-key-read* 1)
+          (and (/= *rvz-stride* 0) (> (mem-read 32 (+ (rvz-disc) #x90)) 0)))
       0
       (progn
         (say 0 "wii: the disc is encrypted, and there is no key for it: --keys FILE names a file with a line"
@@ -598,11 +599,20 @@
       ;; no use for it
       (dotimes (i 16)
         (mem-write 8 (+ key-ea i) (mem-read 8 (+ *di-sec-buf* #x1BF i))))
-      (when (= *wii-no-crypt* 0)
-        (aes-set-key-table *wii-common-key* 0 128)
-        (aes-set-iv iv-ea)
-        (aes-cbc-decrypt key-ea 16))
-      (dotimes (i 16) (setf (aref *wii-title-key* i) (mem-read 8 (+ key-ea i))))
+      (let ((part (rvz-part-index data-off)))
+        (declare (type u32 part))
+        (cond ((< part 32)
+               (dotimes (i 16) (setf (aref *wii-title-key* i) (aref *rvz-keys* (+ (* part 16) i)))))
+              (t
+               (when (= *wii-no-crypt* 0)
+                 (when (= *wii-key-read* 0)
+                   (guest-zero key-ea 16)
+                   (say 0 "wii: raw encrypted partition needs --keys FILE")
+                   (return-from wii-open-partition -1))
+                 (aes-set-key-table *wii-common-key* 0 128)
+                 (aes-set-iv iv-ea)
+                 (aes-cbc-decrypt key-ea 16))
+               (dotimes (i 16) (setf (aref *wii-title-key* i) (mem-read 8 (+ key-ea i)))))))
       (guest-zero key-ea 16)            ; a state holds the stage
       (setq *wii-title-id-hi* (mem-read 32 (+ *di-sec-buf* #x1DC))
             *wii-title-id-lo* (mem-read 32 (+ *di-sec-buf* #x1E0))
@@ -662,6 +672,13 @@
               (> +wii-cluster-raw+ *di-size*)
               (> raw-off (- *di-size* +wii-cluster-raw+)))
       (return-from wii-fetch-cluster -1))
+    (when (/= *rvz-stride* 0)
+      (let ((r (rvz-plain-sector (wrap 32 *di-fh*) raw-off (+ *di-sec-buf* +wii-cluster-hdr+))))
+        (declare (type s32 r))
+        (when (< r 0) (return-from wii-fetch-cluster -1))
+        (when (= r 1)
+          (setq *di-sec-cache* cluster)
+          (return-from wii-fetch-cluster 0))))
     (let ((got (di-image-read (wrap 32 *di-fh*) raw-off *di-sec-buf* +wii-cluster-raw+)))
       (declare (type s64 got))
       (when (/= got +wii-cluster-raw+)

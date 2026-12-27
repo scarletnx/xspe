@@ -71,7 +71,11 @@ console's common key. That key is the user's, from their own console, and is rea
   a name's case and other lines do not matter);
 - or a file of the key's 16 bytes and nothing more, as a console's own tools write it.
 
-Without it an encrypted disc is refused before anything past its header is read; only the check of a `.wbfs` container
+Partitioned `.rvz` and `.wia` images supply the title key for each indexed partition. The reader
+uses that key for the matching data offset and reads it again on state load. Raw encrypted
+partitions still require the common key.
+
+Without it an encrypted ISO or WBFS disc is refused before anything past its header is read; only the check of a `.wbfs` container
 looks at the partition table before that, which is not encrypted. A disc whose header says that it is not encrypted, and a DOL, need no key. The key is never printed, is in no save state,
 and the file's text is zeroed once it is read.
 
