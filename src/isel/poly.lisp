@@ -22,23 +22,8 @@
       not null and or mem-read le-mem word-mem bit-at byte the progn))
 
   (defun poly-subst-raw (x raw-env)
-    "Substitute LET-bound variables in X using RAW-ENV so opaque atoms match
-     structurally even across LET bindings."
-    (cond
-      ((symbolp x)
-       (let ((hit (assoc x raw-env)))
-         (if hit (cdr hit) x)))
-      ((atom x) x)
-      ((member (car x) '(quote byte)) x)
-      ((member (car x) '(let let*))
-       (let ((cur raw-env))
-         (dolist (b (second x))
-           (let* ((var (if (consp b) (car b) b))
-                  (init (if (consp b) (second b) nil))
-                  (sv (poly-subst-raw init (if (eq (car x) 'let*) cur raw-env))))
-             (push (cons var sv) cur)))
-         (poly-subst-raw (car (last (cddr x))) cur)))
-      (t (cons (car x) (mapcar (lambda (y) (poly-subst-raw y raw-env)) (cdr x))))))
+    "Substitute LET-bound variables in X using RAW-ENV so opaque atoms match structurally across LET bindings."
+    (core::dag-subst-raw x raw-env))
 
   (defun poly-total-p (x &optional (depth 0))
     "Return T iff core expression X is guaranteed total (defined on all inputs,
@@ -161,9 +146,10 @@
                         (intern-atom (poly-subst-raw x raw-env))))
                    (t
                     (intern-atom (poly-subst-raw x raw-env))))))
-        (let ((pa (enc a nil nil 0))
-              (pb (enc b nil nil 0)))
-          (values pa pb)))))
+        (let ((r (catch 'core::dag-subst-abort
+                   (let ((pa (enc a nil nil 0)) (pb (enc b nil nil 0)))
+                     (cons pa pb)))))
+          (if (consp r) (values (car r) (cdr r)) (values nil nil))))))
 
   ;; ---- Common Lisp exact reference (for #-ctil ECL and C-vs-Lisp diff) ----
 

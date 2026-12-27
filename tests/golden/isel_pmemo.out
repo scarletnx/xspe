@@ -1,0 +1,14 @@
+blast path x alone: :UNSAT
+blast path y then x: :UNSAT
+blast-bool path x alone: :UNSAT
+blast-bool path y then x: :UNSAT
+undef not memoised: :SAT
+plan-node pre isolated: :UNSAT
+a name taken by a parameter: :PROVED
+a parameter's own name: :REFUTED
+subst: (VMAP 32 (LAMBDA (Y) (+ (:REG RA) Y)) 7) :ABORT :ABORT
+tiles: (FMA), ops NIL
+tiles: (FADD), ops ("Q")
+tiles: NIL, ops ("P")
+tiles: :ALL, ops NIL
+[exit 0]

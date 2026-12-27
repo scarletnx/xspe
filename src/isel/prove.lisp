@@ -198,20 +198,21 @@
 
   (defun bv-make (n fn)
     "a vector of N bits, bit i being (FN i)"
-    (let ((v (make-array (max n 1) :initial-element 0)))
+    (let ((v (core::make-vec (max n 1) 0)))
       (dotimes (i n v) (setf (svref v i) (funcall fn i)))))
 
+  (defparameter *bv-const-small* (core::make-bitvec-const-table -1 255))
   (defun bv-const (k)
     "the integer K"
-    (let ((n (1+ (integer-length k))))
-      (bv-make n (lambda (i) (if (logbitp i k) 1 0)))))
+    (if (<= -1 k 255) (svref *bv-const-small* (1+ k))
+        (core::vec-build (i (1+ (integer-length k))) (if (logbitp i k) 1 0))))
 
   (defun bv-trim (v)
     "V without the top bits that repeat the one below them: the same value,
      its shortest vector"
     (let ((n (length v)))
       (loop while (and (> n 1) (eql (svref v (1- n)) (svref v (- n 2)))) do (decf n))
-      (if (= n (length v)) v (bv-make n (lambda (i) (svref v i))))))
+      (if (= n (length v)) v (core::vec-build (i n) (svref v i)))))
 
   (defun bv-before (a b)
     "a total order on vectors (shorter first, then by literals from bit 0)"
@@ -249,11 +250,11 @@
 
   (defun bv-unsigned (bits)
     "BITS (a vector of literals) as an unsigned value: a 0 sign bit appended"
-    (bv-make (1+ (length bits)) (lambda (i) (if (< i (length bits)) (svref bits i) 0))))
+    (core::vec-build (i (1+ (length bits))) (if (< i (length bits)) (svref bits i) 0)))
 
   (defun bv-input (n)
     "a fresh unsigned N-bit input"
-    (bv-make (1+ n) (lambda (i) (if (< i n) (aig-input) 0))))
+    (core::vec-build (i (1+ n)) (if (< i n) (aig-input) 0)))
 
   (defun bv-width (len need) (if need (max 1 (min need len)) len))
 
@@ -281,7 +282,7 @@
 
   (defun bv-low (v n)
     "the low N bits of V, as an unsigned value"
-    (let ((res (bv-make (1+ n) (lambda (i) (if (< i n) (bv-bit v i) 0)))))
+    (let ((res (core::vec-build (i (1+ n)) (if (< i n) (bv-bit v i) 0))))
       (when *prove-bv-sums*
         (let ((s (gethash v *prove-bv-sums*)))
           (when s
@@ -294,9 +295,9 @@
 
   (defun bv-sext (v n)
     "the low N bits of V read as an N-bit two's complement value"
-    (bv-make n (lambda (i) (bv-bit v i))))
+    (core::vec-build (i n) (bv-bit v i)))
 
-  (defun bv-not (v) (bv-make (length v) (lambda (i) (logxor 1 (svref v i)))))
+  (defun bv-not (v) (core::vec-build (i (length v)) (logxor 1 (svref v i))))
 
   (defun lit-xor-form (l)
     "Return (const . sorted-even-lits) for AIG literal L."
@@ -351,13 +352,12 @@
                                 (logxor r c))))))))))
 
   (defun bv-logic (fn a b need)
-    (bv-make (bv-width (max (length a) (length b)) need)
-             (lambda (i) (funcall fn (bv-bit a i) (bv-bit b i)))))
+    (core::vec-build (i (bv-width (max (length a) (length b)) need)) (funcall fn (bv-bit a i) (bv-bit b i))))
 
   (defun bv-add (a b cin need)
     "A + B + CIN (a literal)"
     (let* ((n (bv-width (1+ (max (length a) (length b))) need))
-           (v (make-array n :initial-element 0)) (c cin))
+           (v (core::make-vec n 0)) (c cin))
       (dotimes (i n v)
         (let* ((x (bv-bit a i)) (y (bv-bit b i)) (xy (aig-xor x y)))
           (setf (svref v i) (aig-xor xy c))
@@ -433,13 +433,11 @@
             (setf (gethash (list tag la lb) *prove-mul-memo*) v)
             (push (cons (list tag fa fb) v) *prove-mul-entries*)
             (return-from bv-mul (if exact (bv-sext v n) v))))))
-    (let* ((n (bv-width (+ (length a) (length b)) need))
-           (acc (bv-make n (lambda (i) (declare (ignore i)) 0))))
+    (let* ((n (bv-width (+ (length a) (length b)) need)) (acc (core::make-vec (max n 1) 0)))
       (dotimes (j n acc)
         (let ((bj (bv-bit b j)))
           (unless (eql bj 0)
-            (let ((pp (bv-make n (lambda (i) (if (< i j) 0 (aig-and bj (bv-bit a (- i j))))))))
-              (setq acc (bv-add acc pp 0 n))))))))
+            (setq acc (bv-add acc (core::vec-build (i n) (if (< i j) 0 (aig-and bj (bv-bit a (- i j))))) 0 n)))))))
 
   (defun bv-product (args need)
     "Order factors by the bits that affect the product, so equal low products share gates.
@@ -461,12 +459,11 @@
      (0 . 0), as in ucas."
     (let* ((wa (length a)) (wb (length b))
            (w (max 1 wa wb))
-           (av (bv-make w (lambda (i) (if (< i wa) (svref a i) 0))))
-           (bv (bv-make w (lambda (i) (if (< i wb) (svref b i) 0))))
-           (r (make-array (1+ w) :initial-element 0))
-           (bb (bv-make (1+ w) (lambda (i) (if (< i w) (svref bv i) 0))))
-           (d (make-array (1+ w) :initial-element 0))
-           (qq (make-array w :initial-element 0)))
+           (av (core::vec-build (i w) (if (< i wa) (svref a i) 0)))
+           (bv (core::vec-build (i w) (if (< i wb) (svref b i) 0)))
+           (r (core::make-vec (1+ w) 0))
+           (bb (core::vec-build (i (1+ w)) (if (< i w) (svref bv i) 0)))
+           (d (core::make-vec (1+ w) 0)) (qq (core::make-vec w 0)))
       (loop for i from (1- w) downto 0 do
         (loop for j from w downto 1 do (setf (svref r j) (svref r (1- j))))
         (setf (svref r 0) (svref av i))
@@ -487,8 +484,8 @@
             (setf (svref qq i) ge))))
       (let ((bz 1))
         (dotimes (i w) (setq bz (aig-and bz (logxor 1 (svref bv i)))))
-        (cons (bv-make w (lambda (i) (aig-mux bz 0 (svref qq i))))
-              (bv-make w (lambda (i) (aig-mux bz 0 (svref r i))))))))
+        (cons (core::vec-build (i w) (aig-mux bz 0 (svref qq i)))
+              (core::vec-build (i w) (aig-mux bz 0 (svref r i)))))))
 
   (defun bv-mag-u (v)
     "Magnitude |V| as an unsigned literal vector and V's sign literal -> (values mag sign)."
@@ -496,10 +493,9 @@
            (n (length tv))
            (sign (svref tv (1- n))))
       (if (eql sign 0)
-          (values (bv-make (max 1 (1- n)) (lambda (i) (if (< i (1- n)) (svref tv i) 0))) 0)
+          (values (core::vec-build (i (max 1 (1- n))) (if (< i (1- n)) (svref tv i) 0)) 0)
           (let ((neg (bv-neg tv nil)))
-            (values (bv-make n (lambda (i) (aig-mux sign (bv-bit neg i) (bv-bit tv i))))
-                    sign)))))
+            (values (core::vec-build (i n) (aig-mux sign (bv-bit neg i) (bv-bit tv i))) sign)))))
 
   (defvar *prove-div-abstract* nil
     "nil, or in the division congruence attempt (PROVE-SAME) a cell whose car is the divisions blasted,
@@ -549,8 +545,7 @@
                 (bv-mux adj (bv-add r-rem b 0 nil) r-rem nil)))))))))
 
   (defun bv-mux (s a b need)
-    (bv-make (bv-width (max (length a) (length b)) need)
-             (lambda (i) (aig-mux s (bv-bit a i) (bv-bit b i)))))
+    (core::vec-build (i (bv-width (max (length a) (length b)) need)) (aig-mux s (bv-bit a i) (bv-bit b i))))
 
   (defun guest-word-array-width (sym)
     "N when SYM names a known mutable guest word array (8 or 32), else nil"
@@ -660,8 +655,7 @@
   (defun bv-shl-const (v k need)
     (if (and need (>= k need))
         (bv-const 0)
-        (let ((res (bv-make (bv-width (+ (length v) k) need)
-                            (lambda (i) (if (< i k) 0 (bv-bit v (- i k)))))))
+        (let ((res (core::vec-build (i (bv-width (+ (length v) k) need)) (if (< i k) 0 (bv-bit v (- i k))))))
           (when (and *prove-bv-slices* (gethash v *prove-bv-sums*))
             (let ((s (car (gethash v *prove-bv-sums*))))
               (when (and (integerp s) (or (null need) (<= (+ k s) need)))
@@ -676,7 +670,7 @@
   (defun bv-shr-const (v k)
     (if (= k 0)
         v
-        (let ((res (bv-make (max 1 (- (length v) k)) (lambda (i) (bv-bit v (+ i k))))))
+        (let ((res (core::vec-build (i (max 1 (- (length v) k))) (bv-bit v (+ i k)))))
           ;; V's slices of sums at or above bit K, K bits down: a sum that a shift of its register down
           ;; (a byte shift, x86's PSRLDQ or PALIGNR) brings to a lower lane stays a sum there, so that a
           ;; tree of lane maps flattens to the summands of its lanes as a chain of them does
@@ -762,6 +756,10 @@
   (defvar *prove-floats* nil "((op fmt rm) operand-vectors . result): the float applications, for FLOAT-ACKERMANN")
   (defvar *prove-exact* nil "the exact cases (fexact.lisp) the question's guest spelling used")
   (defvar *prove-node-memo* (make-hash-table :test 'equal) "plan node (id . need) -> its vector (PLAN-EXPR's %PLAN-NODE)")
+  (defvar *prove-blast-memo* nil "eq table: closed DAG form -> ((host path need . bv) ...) in WITH-PROVER")
+  (defvar *prove-blast-bool-memo* nil "eq table: closed DAG test -> ((host path nil . lit) ...) in WITH-PROVER")
+  (defvar *prove-undef-calls* 0 "count of UNDEFINED forms blasted in WITH-PROVER")
+  (defvar *blast-path-reads* 0 "count of *BLAST-PATH*-dependent checks in WITH-PROVER")
   (defvar *prove-host* nil "t while the host's side is blasted: its float forms are the core primitive where their result is no NaN")
   (defvar *prove-undef-target* nil "host bit-vector target for guest (undefined w) refinement")
   (defvar *prove-undef-shift* 0 "bit offset of current guest subexpression in *PROVE-UNDEF-TARGET*")
@@ -945,8 +943,11 @@
              (push (cons x v) *prove-inputs*)
              v)))
       ((not (symbolp (car x))) (unprovable "not a form" x))
-      (t (let ((read (single-read-spelling x)))
-           (if read (blast read env need) (blast-form x env need))))))
+      (t (core::with-memo-blast ((and *prove-blast-memo* (null *prove-run*) (null *prove-undef-target*))
+                                 *prove-blast-memo* x env *fexact-bindings* *prove-host* *blast-path* need
+                                 *prove-undef-calls* *blast-path-reads*)
+           (let ((read (single-read-spelling x)))
+             (if read (blast read env need) (blast-form x env need)))))))
 
   (defun single-read-spelling (x)
     "X, a reader of single precision of a quotient toward zero, as the reader
@@ -1063,11 +1064,7 @@
                                     (max 0 (1- (length shifted)))))))
                    (unless w (unprovable "a variable field size" spec))
                    (let ((sv (blast (second spec) env nil)))
-                     (bv-make (1+ w)
-                              (lambda (i)
-                                (if (< i w)
-                                    (aig-and (bv-lt (bv-const i) sv) (bv-bit shifted i))
-                                    0)))))))))
+                     (core::vec-build (i (1+ w)) (if (< i w) (aig-and (bv-lt (bv-const i) sv) (bv-bit shifted i)) 0))))))))
         ((eq op 'dpb)
          (let ((spec (second args)))
            (unless (and (consp spec) (eq (car spec) 'byte))
@@ -1079,8 +1076,7 @@
                ((and s p)
                 (let* ((v (let ((*prove-undef-shift* (+ *prove-undef-shift* p))) (blast (first args) env s)))
                        (old (blast (third args) env need))
-                       (res (bv-make (bv-width (max (length old) (+ s p 1)) need)
-                                     (lambda (i) (if (and (>= i p) (< i (+ s p))) (bv-bit v (- i p)) (bv-bit old i))))))
+                       (res (core::vec-build (i (bv-width (max (length old) (+ s p 1)) need)) (if (and (>= i p) (< i (+ s p))) (bv-bit v (- i p)) (bv-bit old i)))))
                   (when *prove-bv-slices*
                     (dolist (e (gethash old *prove-bv-slices*))
                       (when (or (<= (+ (first e) (second e)) p) (>= (first e) (+ p s)))
@@ -1128,6 +1124,9 @@
                    w)))
         ((eq op 'if)
          (let ((c (blast-bool (first args) env)))
+           (when (or (undef-form-p (second args)) (undef-form-p (third args))
+                     (and (null env) (fboundp 'static-p) (static-p (first args))))
+             (incf *blast-path-reads*))
            (cond ((eql c 1) (blast (second args) env need))
                  ((eql c 0) (blast (or (third args) 0) env need))
                  ((and (or (undef-form-p (second args))
@@ -1172,7 +1171,7 @@
         ((and (eq op '%plan-node) (null env))
          (if (mentions-p (second args) '(undefined undefined-behavior))
              (blast (second args) nil need)
-             (let ((key (cons (first args) need)))
+             (let ((key (list (first args) need *prove-host* *prove-pre*)))
                (or (gethash key *prove-node-memo*)
                    (setf (gethash key *prove-node-memo*)
                          (let ((*blast-path* *prove-pre*))
@@ -1305,6 +1304,7 @@
         ;; an undefined result is any W-bit value; on the guest side, match the host's bits (docs/norm.md, topic 6)
         ((and name (string= name "UNDEFINED"))
          (when *prove-run* (throw 'prove-run "an undefined value"))
+         (incf *prove-undef-calls*)
          (let ((w (or (const-int (first args) nil) 64)))
            (if (and (not *prove-host*) *prove-undef-target*)
                (bv-low (if (> *prove-undef-shift* 0) (bv-shr-const *prove-undef-target* *prove-undef-shift*) *prove-undef-target*) w)
@@ -1387,6 +1387,12 @@
 
   (defun blast-bool (x env)
     "the literal of test X"
+    (core::with-memo-blast ((and *prove-blast-bool-memo* (consp x) (null *prove-run*))
+                            *prove-blast-bool-memo* x env *fexact-bindings* *prove-host* *blast-path* nil
+                            *prove-undef-calls* *blast-path-reads*)
+      (blast-bool-1 x env)))
+
+  (defun blast-bool-1 (x env)
     (let ((*prove-undef-target* nil))
       (cond
       ((eq x t) 1)
@@ -1677,11 +1683,12 @@
                           (c (bv-constant v)))
                      (cond (c (and (<= 0 c 4) c))
                            (*prove-run* nil)
-                           ((eq (aig-sat (aig-and *blast-path*
-                                                  (aig-or (bv-lt v (bv-const 0))
-                                                          (bv-lt (bv-const 4) v)))
-                                         10000)
-                                :unsat)
+                           ((progn (incf *blast-path-reads*)
+                                   (eq (aig-sat (aig-and *blast-path*
+                                                         (aig-or (bv-lt v (bv-const 0))
+                                                                 (bv-lt (bv-const 4) v)))
+                                                10000)
+                                       :unsat))
                             (bv-low v 3))
                            (t nil))))))))
 
@@ -2383,6 +2390,7 @@
            (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil)
            (*prove-floats* nil) (*prove-fflags* nil) (*prove-uf-before* nil) (*prove-flag-spellings* nil) (*prove-directed* nil) (*fexact-bindings* nil) (*prove-exact* nil) (*prove-float-facts* nil)
            (*prove-fround-nans* nil) (*prove-host* nil) (*prove-node-memo* (make-hash-table :test 'equal))
+           (*prove-blast-memo* (make-hash-table :test 'eq)) (*prove-blast-bool-memo* (make-hash-table :test 'eq)) (*prove-undef-calls* 0) (*blast-path-reads* 0)
            (*prove-bv-sums* (and *prove-modular* (make-hash-table :test 'eq)))
            (*prove-bv-slices* (and *prove-modular* (make-hash-table :test 'eq)))
            (*prove-xor-forms* (make-hash-table :test 'eql))
@@ -2503,7 +2511,7 @@
            (prove-slices (va vb context slice-w sides assume-test &optional (refute-p t))
              (labels ((solve-range (lo width sw)
                         (let* ((diff (bv-slice-differ va vb lo width))
-                               (r (aig-sat-memo (aig-and diff context) *prove-budget*)))
+                               (r (if (eql diff 0) :unsat (aig-sat-memo (aig-and diff context) *prove-budget*))))
                           (case r
                             (:unsat :unsat)
                             (:sat (if refute-p (refute sides assume-test) :sat))

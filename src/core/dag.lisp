@@ -280,9 +280,18 @@
                  (let ((p (fourth e))) (or (eq p :any) (eql p path))))
         (return (values (nthcdr 5 e) t (not (eq (fourth e) :any)))))))
 
+  (defconstant +memo-blast-entries+ 8 "the most entries that one key object keeps in a WITH-MEMO-BLAST table: the last ones")
+  (defconstant +memo-blast-objects+ 32768 "the most key objects of a WITH-MEMO-BLAST table: one more empties it")
+
   (defun memo-blast-put (table obj env fex host path need val)
-    "Store VAL under EQ key OBJ and (ENV FEX HOST PATH NEED) in TABLE -> VAL."
-    (push (list* env fex host path need val) (gethash obj table))
+    "Store VAL under EQ key OBJ and (ENV FEX HOST PATH NEED) in TABLE -> VAL. A proof that splits into many paths blasts
+     its forms once for each: only the last +MEMO-BLAST-ENTRIES+ of a form are kept, so that neither the vectors held nor
+     the entries that a look-up reads grow with the paths."
+    (let ((old (gethash obj table)))
+      (when (and (null old) (>= (hash-table-count table) +memo-blast-objects+)) (clrhash table))
+      (setf (gethash obj table)
+            (cons (list* env fex host path need val)
+                  (if (nthcdr (- +memo-blast-entries+ 1) old) (subseq old 0 (- +memo-blast-entries+ 1)) old))))
     val)
 
   (defmacro with-memo-blast ((cond-form table obj env fex host path need undef-var path-reads-var) &body body)
