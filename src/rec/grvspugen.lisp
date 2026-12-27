@@ -101,7 +101,8 @@
             :exec (nth 1 free) :gidx (nth 2 free) :gidy (nth 3 free) :lid0 (nth 4 free)
             :t0 (nth 5 free) :t1 (nth 6 free) :t2 (nth 7 free) :t3 (nth 8 free)
             :sbase (nth 9 free)
-            :vlo (1+ (nth 9 free)) :vhi ngpr)))
+            :hlo (1+ (nth 9 free))
+            :vlo (+ (nth 9 free) 15) :vhi ngpr)))
 
   ;;; ---- 2. Derived structural instruction templates (zero hardcoded opcodes) --------------
 
@@ -327,8 +328,9 @@
     "Emit a direct-mapped 4 KiB-line LS DMA read cache helper at LBL:
      Input:  r3 (a0) = 4-lane byte offsets into binding
      Output: r3 (a0) = 4-lane loaded u32 values (0 for out-of-bounds lanes).
-     Preserves all compiled kernel registers (r1, r2, r7..r10, r15, r16..r127)."
-    (let ((save-regs '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13))
+     Uses dedicated helper window h0..h13 (r16..r29), preserving kernel registers (r30..r127) with zero saves."
+    (let ((lbl-contig (spu-label))
+          (lbl-contig-hit (spu-label))
           (lbl-slow (spu-label))
           (lbl-lane-loop (spu-label))
           (lbl-oob (spu-label))
@@ -339,18 +341,15 @@
           (lbl-done (spu-label))
           (store4 (spu-store-plan 4)))
       (push (list lbl) *spu-code*)
-      ;; Save h0..h11 (r16..r27) to +gspu-ls-save+
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       ;; Load binding EA and byte limit
       (gspu-rt-load-word 'h0 (+ +gspu-ls-job+ ea-job-off))    ; h0 = bind_ea
       (gspu-rt-load-word 'h1 (+ +gspu-ls-job+ bytes-job-off)) ; h1 = bind_bytes
-      ;; Uniform fast path: check if all 4 lanes of a0 have the identical address
+      ;; Fast path 1 (uniform): check if all 4 lanes of a0 have the identical address
       (grvspu-splat-lane 'h2 'a0 0)
       (spu-let 'h3 '(vmap 32 (lambda (a b) (if (= a b) #xFFFFFFFF 0)) (:reg a0) (:reg h2)))
       (spu-let 'h3 '(vmap 32 (lambda (x) (wrap 32 (lognot x))) (:reg h3)))
       (grvspu-emit-any-active 'h3 'h3)
-      (spu-do :branch-if-nonzero 'h3 lbl-slow)
+      (spu-do :branch-if-nonzero 'h3 lbl-contig)
       ;; Uniform lookup on lane 0 (a0 preferred word)
       (spu-let 'h4 '(vmap 32 (lambda (a b) (if (< a b) #xFFFFFFFF 0)) (:reg a0) (:reg h1)))
       (spu-do :branch-if-zero 'h4 lbl-uni-oob)
@@ -383,6 +382,41 @@
       (spu-do :branch lbl-done)
       (push (list lbl-uni-oob) *spu-code*)
       (spu-let-word 'a0 0)
+      (spu-do :branch lbl-done)
+      ;; Fast path 2 (contiguous 16B-aligned 4-lane vector load): h2 already holds splat(a0[0])
+      (push (list lbl-contig) *spu-code*)
+      (spu-let 'h3 '(vmap 32 (lambda (a) (logand a 15)) (:reg a0)))
+      (spu-do :branch-if-nonzero 'h3 lbl-slow)
+      (spu-let 'h3 `(vmap 32 (lambda (a b) (wrap 32 (+ a b)))
+                          (:reg h2) (:reg ,(spu-constant #x0000000000000004000000080000000C))))
+      (spu-let 'h3 '(vmap 32 (lambda (a b) (if (= a b) #xFFFFFFFF 0)) (:reg a0) (:reg h3)))
+      (spu-let 'h3 '(vmap 32 (lambda (x) (wrap 32 (lognot x))) (:reg h3)))
+      (grvspu-emit-any-active 'h3 'h3)
+      (spu-do :branch-if-nonzero 'h3 lbl-slow)
+      (spu-let 'h3 '(vmap 32 (lambda (a) (wrap 32 (+ a 16))) (:reg a0)))
+      (spu-let 'h4 '(vmap 32 (lambda (a b) (if (< b a) #xFFFFFFFF 0)) (:reg h3) (:reg h1)))
+      (spu-do :branch-if-nonzero 'h4 lbl-slow)
+      (spu-let 'h5 '(vmap 32 (lambda (a) (logand a #xFFFFF000)) (:reg a0)))
+      (spu-let 'h6 `(vmap 32 (lambda (a) (logand (ash a -12) ,mask-slots)) (:reg a0)))
+      (spu-let 'h7 `(vmap 32 (lambda (s) (wrap 32 (+ ,tag-base (ash s 2)))) (:reg h6)))
+      (spu-do :load-at 'h8 'h7 0)
+      (spu-let 'h8 (spu-rotl-by-addr 'h8 'h7))
+      (spu-let 'h9 '(vmap 32 (lambda (a b) (wrap 32 (- a b))) (:reg h8) (:reg h5)))
+      (spu-do :branch-if-zero 'h9 lbl-contig-hit)
+      (spu-let 'h9 `(vmap 32 (lambda (s) (wrap 32 (+ ,cache-base (ash s 12)))) (:reg h6)))
+      (spu-let 'h10 '(vmap 32 (lambda (b tg) (wrap 32 (+ b tg))) (:reg h0) (:reg h5)))
+      (gspu-rt-mfc-cmd 'isa.spu::mfc-get nil 'h9 'h10 4096)
+      (gspu-rt-mfc-wait)
+      (spu-do :load-at 'h8 'h7 0)
+      (spu-emit-plan (sublis '(((:reg v) . (:reg h5)) ((:reg q) . (:reg h8)) ((:reg a) . (:reg h7)))
+                             store4 :test #'equal)
+                     'h11)
+      (spu-do :store-at 'h11 'h7 0)
+      (push (list lbl-contig-hit) *spu-code*)
+      (spu-let 'h9 `(vmap 32 (lambda (s) (wrap 32 (+ ,cache-base (ash s 12)))) (:reg h6)))
+      (spu-let 'h10 '(vmap 32 (lambda (a) (logand a #xFF0)) (:reg a0)))
+      (spu-let 'h9 '(vmap 32 (lambda (b o) (wrap 32 (+ b o))) (:reg h9) (:reg h10)))
+      (spu-do :load-at 'a0 'h9 0)
       (spu-do :branch lbl-done)
       ;; Non-uniform 4-lane loop
       (push (list lbl-slow) *spu-code*)
@@ -426,8 +460,6 @@
       (spu-do :branch-if-nonzero 'h4 lbl-lane-loop)
       (spu-move 'a0 'h3)
       (push (list lbl-done) *spu-code*)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)))
 
   (defun gspu-rt-emit-flush-out-inline ()
@@ -456,16 +488,13 @@
   (defun gspu-rt-emit-store-out ()
     "Emit Binding 2 write-combining store helper at :FN-STORE-OUT:
      Input: a0 = 4-lane byte addresses, a1 = 4-lane u32 values, a2 = 4-lane exec mask."
-    (let ((save-regs '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13))
-          (lbl-slow (spu-label))
+    (let ((lbl-slow (spu-label))
           (lbl-new-line (spu-label))
           (lbl-rmw-loop (spu-label))
           (lbl-rmw-skip (spu-label))
           (lbl-done (spu-label))
           (store4 (spu-store-plan 4)))
       (push '(:fn-store-out) *spu-code*)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       ;; Fast path checks:
       ;;   1. all 4 lanes active: orx(~exec) == 0
       (spu-let 'h0 '(vmap 32 (lambda (x) (wrap 32 (lognot x))) (:reg a2)))
@@ -547,20 +576,15 @@
       (spu-let 'h5 '(vmap 32 (lambda (n) (wrap 32 (+ n #xFFFFFFFF))) (:reg h5)))
       (spu-do :branch-if-nonzero 'h5 lbl-rmw-loop)
       (push (list lbl-done) *spu-code*)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)))
 
   (defun gspu-rt-emit-store-mem ()
     "Emit Binding 0 store helper at :FN-STORE-MEM (16B RMW + mem cache tag invalidate):
      Input: a0 = 4-lane byte addresses, a1 = 4-lane u32 values, a2 = 4-lane exec mask."
-    (let ((save-regs '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13))
-          (lbl-loop (spu-label))
+    (let ((lbl-loop (spu-label))
           (lbl-skip (spu-label))
           (store4 (spu-store-plan 4)))
       (push '(:fn-store-mem) *spu-code*)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       ;; Invalidate all 4 mem cache tags (1 quadword store!)
       (spu-let-word 'h0 #xFFFFFFFF)
       (spu-do :store-abs 'h0 (ash +gspu-ls-mem-tags+ -2))
@@ -594,20 +618,15 @@
       (spu-turn 'h4 'h4 32)
       (spu-let 'h5 '(vmap 32 (lambda (n) (wrap 32 (+ n #xFFFFFFFF))) (:reg h5)))
       (spu-do :branch-if-nonzero 'h5 lbl-loop)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)))
 
   (defun gspu-rt-emit-load-out ()
     "Emit Binding 2 coherent load helper at :FN-LOAD-OUT (flushes write buffer first):
      Input: a0 = 4-lane byte addresses -> Output: a0 = 4-lane u32 values."
-    (let ((save-regs '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13))
-          (lbl-loop (spu-label))
+    (let ((lbl-loop (spu-label))
           (lbl-oob (spu-label))
           (lbl-acc (spu-label)))
       (push '(:fn-load-out) *spu-code*)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (gspu-rt-emit-flush-out-inline)
       (gspu-rt-load-word 'h0 (+ +gspu-ls-job+ +gspu-job-b2-ea+))
       (gspu-rt-load-word 'h1 (+ +gspu-ls-job+ +gspu-job-b2-bytes+))
@@ -633,16 +652,34 @@
       (spu-let 'h4 '(vmap 32 (lambda (n) (wrap 32 (+ n #xFFFFFFFF))) (:reg h4)))
       (spu-do :branch-if-nonzero 'h4 lbl-loop)
       (spu-move 'a0 'h3)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)))
 
   (defun gspu-rt-emit-div-core ()
-    "Emit 4-lane SIMD restoring udiv/urem core (:FN-UDIVREM -> a0=q, a1=r) plus :FN-UDIV, :FN-UREM,
-     :FN-SDIV, :FN-SREM wrappers. Preserves all compiled kernel registers."
-    (let ((save-regs '(h0 h1 h2 h3 h4 h5 h6 h7 h12 h13))
-          (lbl-loop (spu-label)))
-      ;; Core: a0 = dividend, a1 = divisor -> a0 = quotient, a1 = remainder (clobbers h0..h7, caller saved)
+    "Emit 4-lane SIMD :FN-UMULHI (exact 32x32->hi32 via 16-bit partial products, preserves a2/a3),
+     restoring udiv/urem core (:FN-UDIVREM -> a0=q, a1=r), and :FN-UDIV/:FN-UREM/:FN-SDIV/:FN-SREM.
+     Uses dedicated helper window h0..h13 (r16..r29), preserving compiled kernel registers with zero saves."
+    (let ((lbl-loop (spu-label)))
+      ;; :FN-UMULHI (a0, a1) -> a0 = floor((a0 * a1) / 2^32) for all 4 lanes (preserves a2, a3, r30..r127)
+      (push '(:fn-umulhi) *spu-code*)
+      (spu-let 'h1 '(vmap 32 (lambda (x) (ash x -16)) (:reg a0)))
+      (spu-let 'h3 '(vmap 32 (lambda (x) (ash x -16)) (:reg a1)))
+      (spu-let 'h4 '(vmap 32 (lambda (x y) (* (wrap 16 x) (wrap 16 y))) (:reg a0) (:reg a1))) ; p0 = alo*blo
+      (spu-let 'h5 '(vmap 32 (lambda (x y) (* (wrap 16 x) (wrap 16 y))) (:reg h1) (:reg a1))) ; p1 = ahi*blo
+      (spu-let 'h6 '(vmap 32 (lambda (x y) (* (wrap 16 x) (wrap 16 y))) (:reg a0) (:reg h3))) ; p2 = alo*bhi
+      (spu-let 'h7 '(vmap 32 (lambda (x y) (* (wrap 16 x) (wrap 16 y))) (:reg h1) (:reg h3))) ; p3 = ahi*bhi
+      (spu-let 'h0 '(vmap 32 (lambda (x) (ash x -16)) (:reg h4)))
+      (spu-let 'h2 '(vmap 32 (lambda (x) (logand x #xFFFF)) (:reg h5)))
+      (spu-let 'h3 '(vmap 32 (lambda (x) (logand x #xFFFF)) (:reg h6)))
+      (spu-let 'h0 '(vmap 32 (lambda (x y) (wrap 32 (+ x y))) (:reg h0) (:reg h2)))
+      (spu-let 'h0 '(vmap 32 (lambda (x y) (wrap 32 (+ x y))) (:reg h0) (:reg h3)))
+      (spu-let 'h0 '(vmap 32 (lambda (x) (ash x -16)) (:reg h0))) ; carry from mid
+      (spu-let 'h5 '(vmap 32 (lambda (x) (ash x -16)) (:reg h5)))
+      (spu-let 'h6 '(vmap 32 (lambda (x) (ash x -16)) (:reg h6)))
+      (spu-let 'h7 '(vmap 32 (lambda (x y) (wrap 32 (+ x y))) (:reg h7) (:reg h5)))
+      (spu-let 'h7 '(vmap 32 (lambda (x y) (wrap 32 (+ x y))) (:reg h7) (:reg h6)))
+      (spu-let 'a0 '(vmap 32 (lambda (x y) (wrap 32 (+ x y))) (:reg h7) (:reg h0)))
+      (spu-do :jump 'link)
+      ;; Core: a0 = dividend, a1 = divisor -> a0 = quotient, a1 = remainder (clobbers h0..h7)
       (push '(:fn-udivrem-core) *spu-code*)
       (spu-move 'h0 'a0)      ; a (shifts left)
       (spu-move 'h1 'a1)      ; b (divisor)
@@ -677,33 +714,19 @@
       (spu-do :jump 'a3)
       ;; :FN-UDIV (a0, a1) -> a0
       (push '(:fn-udiv) *spu-code*)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-move 'a2 'link)
-      (spu-let-word 'a3 0)
-      ;; call core using a3 as inner link
-      (let ((lbl-back (spu-label)))
-        (spu-do :call (spu-constant-label :fn-udivrem-core) 'a3)
-        (push (list lbl-back) *spu-code*))
+      (spu-do :call (spu-constant-label :fn-udivrem-core) 'a3)
       (spu-move 'link 'a2)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)
       ;; :FN-UREM (a0, a1) -> a0
       (push '(:fn-urem) *spu-code*)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-move 'a2 'link)
       (spu-do :call (spu-constant-label :fn-udivrem-core) 'a3)
       (spu-move 'a0 'a1)
       (spu-move 'link 'a2)
-      (loop for hr in save-regs for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)
       ;; :FN-SDIV (a0, a1) -> a0
       (push '(:fn-sdiv) *spu-code*)
-      (loop for hr in '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h12 h13) for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-move 'h8 'link)
       ;; sign_q = (a0 ^ a1) >> 31 (mask)
       (spu-let 'h9 '(vmap 32 (lambda (a b) (wrap 32 (ash (sext 32 (logxor a b)) -31))) (:reg a0) (:reg a1)))
@@ -715,13 +738,9 @@
       (spu-do :call (spu-constant-label :fn-udivrem-core) 'a3)
       (spu-let 'a0 '(vmap 32 (lambda (q m) (wrap 32 (- (logxor q m) m))) (:reg a0) (:reg h9)))
       (spu-move 'link 'h8)
-      (loop for hr in '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h12 h13) for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)
       ;; :FN-SREM (a0, a1) -> a0
       (push '(:fn-srem) *spu-code*)
-      (loop for hr in '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h12 h13) for idx from 0
-            do (spu-do :store-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-move 'h8 'link)
       (spu-let 'h9 '(vmap 32 (lambda (a) (wrap 32 (ash (sext 32 a) -31))) (:reg a0)))
       (spu-let 'a0 '(vmap 32 (lambda (a m) (wrap 32 (- (logxor a m) m))) (:reg a0) (:reg h9)))
@@ -730,8 +749,6 @@
       (spu-do :call (spu-constant-label :fn-udivrem-core) 'a3)
       (spu-let 'a0 '(vmap 32 (lambda (r m) (wrap 32 (- (logxor r m) m))) (:reg a1) (:reg h9)))
       (spu-move 'link 'h8)
-      (loop for hr in '(h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h12 h13) for idx from 0
-            do (spu-do :load-abs hr (ash (+ +gspu-ls-save+ (* 16 idx)) -2)))
       (spu-do :jump 'link)))
 
   (defun spu-constant-label (lbl)
@@ -770,23 +787,23 @@
                    (cons 'told     (getf regs :t3))
                    (cons 'ended    (getf regs :t3))
                    (cons 'rt-ended (getf regs :t3))
-                   ;; Helper locals pinned to r16..r29 (saved/restored on every helper call)
-                   (cons 'h0  (+ (getf regs :vlo) 0))
-                   (cons 'h1  (+ (getf regs :vlo) 1))
-                   (cons 'h2  (+ (getf regs :vlo) 2))
-                   (cons 'h3  (+ (getf regs :vlo) 3))
-                   (cons 'h4  (+ (getf regs :vlo) 4))
-                   (cons 'h5  (+ (getf regs :vlo) 5))
-                   (cons 'h6  (+ (getf regs :vlo) 6))
-                   (cons 'h7  (+ (getf regs :vlo) 7))
-                   (cons 'h8  (+ (getf regs :vlo) 8))
-                   (cons 'h9  (+ (getf regs :vlo) 9))
-                   (cons 'h10 (+ (getf regs :vlo) 10))
-                   (cons 'h11 (+ (getf regs :vlo) 11))
-                   (cons 'h12 (+ (getf regs :vlo) 12))
-                   (cons 'h13 (+ (getf regs :vlo) 13))
-                   (cons '(:temp 0)  (+ (getf regs :vlo) 12))
-                   (cons '(:spare 1) (+ (getf regs :vlo) 13)))))
+                   ;; Helper locals pinned to dedicated window hlo..hlo+13 (r16..r29, disjoint from kernel vregs r30..r127)
+                   (cons 'h0  (+ (getf regs :hlo) 0))
+                   (cons 'h1  (+ (getf regs :hlo) 1))
+                   (cons 'h2  (+ (getf regs :hlo) 2))
+                   (cons 'h3  (+ (getf regs :hlo) 3))
+                   (cons 'h4  (+ (getf regs :hlo) 4))
+                   (cons 'h5  (+ (getf regs :hlo) 5))
+                   (cons 'h6  (+ (getf regs :hlo) 6))
+                   (cons 'h7  (+ (getf regs :hlo) 7))
+                   (cons 'h8  (+ (getf regs :hlo) 8))
+                   (cons 'h9  (+ (getf regs :hlo) 9))
+                   (cons 'h10 (+ (getf regs :hlo) 10))
+                   (cons 'h11 (+ (getf regs :hlo) 11))
+                   (cons 'h12 (+ (getf regs :hlo) 12))
+                   (cons 'h13 (+ (getf regs :hlo) 13))
+                   (cons '(:temp 0)  (+ (getf regs :hlo) 12))
+                   (cons '(:spare 1) (+ (getf regs :hlo) 13)))))
       ;; ---- Entry point (:RT-ENTRY at +GSPU-RT-AT+) ----
       ;; LV2 passes 64-bit arg0 (32-bit job_ea in word 1) in a0 (r3).
       (push '(:rt-entry) *spu-code*)
@@ -855,11 +872,19 @@
       ;; 4. Scanline / workgroup / 4-lane strip loop: gy = y0 .. y1-1, gx = 0 .. gxn-1, s = 0 .. strips-1
       (gspu-rt-load-word 'h0 (+ +gspu-ls-job+ +gspu-job-y0+))
       (gspu-rt-store-word 'h0 +gspu-st-gy+)
+      (spu-let-word 'sbase +gspu-ls-spill+)
       (push '(:rt-gy-loop) *spu-code*)
       (gspu-rt-load-word 'h0 +gspu-st-gy+)
       (gspu-rt-load-word 'h1 (+ +gspu-ls-job+ +gspu-job-y1+))
       (spu-let 'h2 '(vmap 32 (lambda (a b) (if (< a b) #xFFFFFFFF 0)) (:reg h0) (:reg h1)))
       (spu-do :branch-if-zero 'h2 :rt-dispatch-done)
+      ;; Run scanline-invariant kernel prologue ONCE for scanline gy at +gspu-ls-code+ + 4
+      (spu-let-word 'exec #xFFFFFFFF)
+      (spu-let-word 'gidx 0)
+      (grvspu-splat-lane 'gidy 'h0 0)
+      (spu-let-word 'lid0 0)
+      (spu-let-word 't0 (+ +gspu-ls-code+ 4))
+      (spu-do :call 't0 'link)
       (spu-let-word 'h0 0)
       (gspu-rt-store-word 'h0 +gspu-st-gx+)
 
@@ -868,6 +893,7 @@
       (gspu-rt-load-word 'h1 (+ +gspu-ls-job+ +gspu-job-gxn+))
       (spu-let 'h2 '(vmap 32 (lambda (a b) (if (< a b) #xFFFFFFFF 0)) (:reg h0) (:reg h1)))
       (spu-do :branch-if-zero 'h2 :rt-gy-next)
+      (grvspu-splat-lane 'gidx 'h0 0)
       (spu-let-word 'h0 0)
       (gspu-rt-store-word 'h0 +gspu-st-strip+)
 
@@ -876,17 +902,12 @@
       (gspu-rt-load-word 'h1 (+ +gspu-ls-job+ +gspu-job-strips+))
       (spu-let 'h2 '(vmap 32 (lambda (a b) (if (< a b) #xFFFFFFFF 0)) (:reg h0) (:reg h1)))
       (spu-do :branch-if-zero 'h2 :rt-gx-next)
-      ;; Prepare fixed kernel input registers: exec, gidx, gidy, lid0, sbase
+      ;; Prepare per-strip kernel inputs (gidx, gidy, sbase already live across strips)
       (spu-let-word 'exec #xFFFFFFFF)
-      (gspu-rt-load-word 'gidx +gspu-st-gx+)
-      (grvspu-splat-lane 'gidx 'gidx 0)
-      (gspu-rt-load-word 'gidy +gspu-st-gy+)
-      (grvspu-splat-lane 'gidy 'gidy 0)
       (spu-let 'h3 '(vmap 32 (lambda (s) (wrap 32 (ash s 2))) (:reg h0)))
       (grvspu-splat-lane 'h3 'h3 0)
       (spu-let 'lid0 `(vmap 32 (lambda (a b) (wrap 32 (+ a b)))
                             (:reg h3) (:reg ,(spu-constant #x00000000000000010000000200000003))))
-      (spu-let-word 'sbase +gspu-ls-spill+)
       (spu-let-word 't0 +gspu-ls-code+)
       (spu-do :call 't0 'link)
       ;; Next strip
@@ -945,14 +966,14 @@
       (setq *spu-code* (spu-with-pool *spu-code*))
       (spu-append-pool (spu-pool-names *spu-code*))
       (spu-number-registers)
-      ;; Verify no helper register leaked past r31 (h0..h11 + up to 4 pool/temp spares <= r31)
+      ;; Verify no helper register leaked into the compiled kernel vreg window (>= vlo)
       (let* ((top (spu-program-top))
              (words (spu-program-words +gspu-rt-at+))
              (labels (spu-program-labels +gspu-rt-at+))
              (end (+ +gspu-rt-at+ (* 4 (length words)))))
-        (when (> top 31)
-          (error "grvspugen: resident runtime used r~D (> r31 save window): ~S"
-                 top (remove-if (lambda (p) (<= (cdr p) 27)) *spu-registers*)))
+        (when (>= top (getf regs :vlo))
+          (error "grvspugen: resident runtime used r~D (>= kernel vlo r~D): ~S"
+                 top (getf regs :vlo) (remove-if (lambda (p) (< (cdr p) (getf regs :vlo))) *spu-registers*)))
         (when (> end +gspu-ls-job+)
           (error "grvspugen: resident runtime (#x~X..#x~X) overlaps job block at #x~X"
                  +gspu-rt-at+ end +gspu-ls-job+))
@@ -1037,6 +1058,7 @@
                        (+gspu-fn-store-out+ ,(cdr (assoc :fn-store-out rt-labels)))
                        (+gspu-fn-store-mem+ ,(cdr (assoc :fn-store-mem rt-labels)))
                        (+gspu-fn-load-out+  ,(cdr (assoc :fn-load-out rt-labels)))
+                       (+gspu-fn-umulhi+    ,(cdr (assoc :fn-umulhi rt-labels)))
                        (+gspu-fn-udiv+      ,(cdr (assoc :fn-udiv rt-labels)))
                        (+gspu-fn-urem+      ,(cdr (assoc :fn-urem rt-labels)))
                        (+gspu-fn-sdiv+      ,(cdr (assoc :fn-sdiv rt-labels)))

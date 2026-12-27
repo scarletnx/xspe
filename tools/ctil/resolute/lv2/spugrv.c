@@ -53,6 +53,8 @@ static uint32_t spu_grv_group;
 static uint32_t spu_grv_threads[SPU_GRV_MAX_SPUS];
 static uint32_t spu_grv_seq;
 static uint32_t spu_grv_gen;
+static uint64_t spu_grv_dispatches;
+static uint64_t spu_grv_ticks;
 
 static uint8_t *spu_grv_rt_buf;
 static struct spu_grv_slot *spu_grv_slots;
@@ -108,6 +110,8 @@ int32_t CTIL_N(host_spu_grv_open)(uint32_t *rt_code, uint32_t rt_words, uint32_t
 	spu_grv_arena_pos = 0;
 	spu_grv_seq = 0;
 	spu_grv_gen = 0;
+	spu_grv_dispatches = 0;
+	spu_grv_ticks = 0;
 	memcpy(spu_grv_rt_buf, rt_code, rt_words * 4u);
 
 	spu_grv_seg.type = 1u; /* SYS_SPU_SEGMENT_TYPE_COPY */
@@ -214,6 +218,14 @@ void CTIL_N(host_spu_grv_close)(void)
 	__asm__ __volatile__("sync" : : : "memory");
 	LV2_SC(sys_spu_thread_group_destroy, grp);
 	lv2_spu_group_set(0);
+	if (spu_grv_dispatches > 0 && lv2_tick_hz > 0) {
+		uint64_t ms = (spu_grv_ticks * 1000ull) / lv2_tick_hz;
+		lv2_puts(CTIL_NAME ": Cell SPU grv compute: ");
+		spu_grv_put_u32((uint32_t)spu_grv_dispatches);
+		lv2_puts(" dispatches, ");
+		spu_grv_put_u32((uint32_t)ms);
+		lv2_puts(" ms total\n");
+	}
 }
 
 uint32_t CTIL_N(host_spu_grv_store_pipe)(uint32_t handle, uint32_t *code, uint32_t words)
@@ -246,6 +258,7 @@ uint32_t CTIL_N(host_spu_grv_dispatch)(uint32_t *b0, uint32_t *b2, uint32_t *b3,
 	uint32_t b0_bytes, b2_off, b2_bytes, b3_bytes;
 	uint32_t b0_ea, b2_ea, b3_ea;
 	uint32_t use_n, i, seq, spins;
+	uint64_t t0;
 	const struct spu_grv_pipe *p;
 
 	if (spu_grv_n == 0 || !b0 || !b2 || !b3 || !meta)
@@ -275,6 +288,7 @@ uint32_t CTIL_N(host_spu_grv_dispatch)(uint32_t *b0, uint32_t *b2, uint32_t *b3,
 		return 0;
 
 	use_n = (multi && (w & 3u) == 0) ? (h < spu_grv_n ? h : spu_grv_n) : 1u;
+	t0 = lv2_ticks();
 
 	spu_grv_seq++;
 	if (spu_grv_seq == 0)
@@ -331,6 +345,8 @@ uint32_t CTIL_N(host_spu_grv_dispatch)(uint32_t *b0, uint32_t *b2, uint32_t *b3,
 		}
 	}
 	__asm__ __volatile__("sync" : : : "memory");
+	spu_grv_dispatches++;
+	spu_grv_ticks += lv2_ticks() - t0;
 	lv2_heartbeat();
 	return 1u;
 }
