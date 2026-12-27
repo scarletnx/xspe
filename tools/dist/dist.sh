@@ -937,7 +937,7 @@ android)
 		cp "$xaw"/xcc-a64/libc/*.c "$a/assets/xcc/libc/"
 		(cd "$a/assets/xcc/libc" && ls -- *.c) >"$a/assets/xcc/libc.txt"
 	fi
-	sdlsrc=$(ls -d "$work/sdl3"/*/ | head -n 1)
+	sdlsrc=$(ls -d "$work/sdl3"/SDL3-*/ | head -n 1)
 	javac -nowarn -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d "$a/classes" \
 		"$sdlsrc"android-project/app/src/main/java/org/libsdl/app/*.java
 	# shellcheck disable=SC2046
