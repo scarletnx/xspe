@@ -502,7 +502,9 @@
       (when i
         (let* ((eff-isa (or isa (insn-isa i)))
                (m (find-cost-model model))
-               (imodel (and eff-isa (isa-model eff-isa nil)))
+               (mname (and eff-isa (isa-model eff-isa nil)))
+               ;; the property list, not the name: DEFMODEL again replaces it
+               (imodel (and mname (find-model mname nil)))
                (plain (and (eq eff-isa (insn-isa i))
                            (not (or exceptions ignore-kinds vector-files fp-files
                                     perm-class empty-class syscall-ops syscall-exc-keys)))))
