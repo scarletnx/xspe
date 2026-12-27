@@ -474,7 +474,8 @@
 ;; 19, 31, the DC 73, GPIO banks A-H 32-35, 55, 87, 89, 125, I2C1-6 38, 84, 92, 120, 53, 63
 ;; ([FREEBSDDT] tegra210.dtsi); SPI1-4 59, 82, 83, 93 ([T210TRM] 3.2, Tables 8 and 9); the SE 58
 ;; ([AMS] secmon_setup.cpp, SecurityEngineInterruptId 90); UART-A to D 36, 37, 46, 90 ([T210TRM] 3.2 Tables 7-9,
-;; [FREEBSDDT]; UART-E has no line in either: none is wired). Told to the GIC when they change, each
+;; [FREEBSDDT]; UART-E has no line in either: none is wired); the GPU's stalling and nonstalling lines 157 and
+;; 158 ([FREEBSDDT]). Told to the GIC when they change, each
 ;; microsecond of the machine's time.
 (declaim (type u32 *soc-lines*))
 (defparameter *soc-lines* 0)
@@ -697,7 +698,8 @@
   (120 (dev-irq *i2c4*)) (53 (dev-irq *i2c5*)) (63 (dev-irq *i2c6*))
   (59 (dev-irq *spi1*)) (82 (dev-irq *spi2*)) (83 (dev-irq *spi3*)) (93 (dev-irq *spi4*))
   (36 (dev-irq *uarta*)) (37 (dev-irq *uartb*)) (46 (dev-irq *uartc*)) (90 (dev-irq *uartd*))
-  (81 (soc-hda-level)))
+  (81 (soc-hda-level))
+  (157 (logand *gm20b-irq* 1)) (158 (logand *gm20b-irq* 2)))
 
 (declaim (inline soc-host1x-level soc-emc-level))
 (defun soc-host1x-level () (if (/= (dev-irq *host1x*) 0) 1 0))

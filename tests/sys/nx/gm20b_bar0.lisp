@@ -31,23 +31,45 @@
   (soc-write32 (+ +bar0+ #x200) #x000000A5 #x000000FF)
   (check "PMC_ENABLE write and byte mask"
          (r32 (+ +bar0+ #x200)) #x002010A5)
-  ;; PMC_INTR_0 (100h), INTR_EN_0 (140h), SET (144h), CLR (148h), ST (110h RO)
-  (w32 (+ +bar0+ #x100) #x00001050)
-  (w32 (+ +bar0+ #x140) #x00000010)
-  (w32 (+ +bar0+ #x144) #x00001002)
-  (check "PMC_INTR_EN_SET_0 merges into 140h and 144h/148h read 140h"
-         (list (r32 (+ +bar0+ #x140))
-               (r32 (+ +bar0+ #x144))
-               (r32 (+ +bar0+ #x148))
-               (r32 (+ +bar0+ #x110)))
-         '(#x00001012 #x00001012 #x00001012 #x00001010))
-  (w32 (+ +bar0+ #x110) 0)
-  (check "PMC_INTR_ST_0 (110h) is RO"
-         (r32 (+ +bar0+ #x110)) #x00001010)
-  (w32 (+ +bar0+ #x148) #x00001000)
-  (check "PMC_INTR_EN_CLEAR_0 clears bits in 140h and updates 110h"
-         (list (r32 (+ +bar0+ #x140)) (r32 (+ +bar0+ #x110)))
-         '(#x00000012 #x00000010)))
+  ;; MC_INTR_EN_0 and _1 (140h, 144h) are two registers
+  (w32 (+ +bar0+ #x140) 1)
+  (w32 (+ +bar0+ #x144) 0)
+  (check "MC_INTR_EN_0 and MC_INTR_EN_1 hold their own"
+         (list (r32 (+ +bar0+ #x140)) (r32 (+ +bar0+ #x144))) '(1 0))
+  (w32 (+ +bar0+ #x140) 0))
+
+(defun lines ()
+  "the levels told of SPI 157 (stalling) and 158 (nonstalling)"
+  (soc-advance 1)
+  (list (ldb (byte 1 29) (lic-read #x410)) (ldb (byte 1 30) (lic-read #x410))))
+
+(defun test-gm20b-runlist-event ()
+  ;; as a driver enables them: the runlist event on the nonstalling line alone
+  (w32 (+ +bar0+ #x2A00) +all+)
+  (w32 (+ +bar0+ #x2140) #xBFFFFFFF)
+  (w32 (+ +bar0+ #x2528) #x40000000)
+  (w32 (+ +bar0+ #x640) #x100)
+  (w32 (+ +bar0+ #x644) #x100)
+  (w32 (+ +bar0+ #x140) 1)
+  (w32 (+ +bar0+ #x144) 1)
+  (check "no runlist event at first" (list (r32 (+ +bar0+ #x2100)) (lines)) '(0 (0 0)))
+  (w32 (+ +bar0+ #x2638) 1)
+  (check "RUNLIST_PREEMPT done: its event on the nonstalling line"
+         (list (r32 (+ +bar0+ #x2638)) (r32 (+ +bar0+ #x2A00)) (r32 (+ +bar0+ #x2100))
+               (r32 (+ +bar0+ #x100)) (r32 (+ +bar0+ #x104)) (lines))
+         '(0 1 #x40000000 0 #x100 (0 1)))
+  (w32 (+ +bar0+ #x644) 0)
+  (check "MC_INTR_MASK_1 holds the line back" (lines) '(0 0))
+  (w32 (+ +bar0+ #x644) #x100)
+  (w32 (+ +bar0+ #x2A00) 1)
+  (check "INTR_RUNLIST W1C ends it" (list (r32 (+ +bar0+ #x2100)) (r32 (+ +bar0+ #x104)) (lines)) '(0 0 (0 0)))
+  (w32 (+ +bar0+ #x2140) +all+)
+  (w32 (+ +bar0+ #x2528) 0)
+  (w32 (+ +bar0+ #x2274) 0)
+  (check "RUNLIST submitted: its event on the stalling line, as enabled"
+         (list (r32 (+ +bar0+ #x100)) (r32 (+ +bar0+ #x104)) (lines)) '(#x100 0 (1 0)))
+  (w32 (+ +bar0+ #x2A00) +all+)
+  (check "and W1C ends that too" (lines) '(0 0)))
 
 (defun test-gm20b-timer-ptop ()
   ;; PTIMER advances by 1000 on each low read; high read returns upper 32 bits
@@ -195,6 +217,7 @@
 
 (soc-reset)
 (test-gm20b-pmc)
+(test-gm20b-runlist-event)
 (test-gm20b-timer-ptop)
 (test-gm20b-pll-flush-mmu-ring)
 (test-gm20b-pmu-fecs)

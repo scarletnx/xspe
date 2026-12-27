@@ -9,8 +9,7 @@ ok dsi DCS power mode after sleep + off
 ok dc NC_DISPLAY enables scanout before frame
 ok dc NC_DISPLAY stops after one frame
 ok dc reset clears frames and INT_STATUS
-ok gm20b INTR_EN_SET_0 sets bits in INTR_EN_0
-ok gm20b INTR_EN_CLEAR_0 clears bit 0 only
+ok gm20b MC_INTR_EN_0 and MC_INTR_EN_1 are two registers
 ok gm20b PTIMER TIME_0 advances monotonically
 ok host1x CPU_INCR 1 below thresh 2 keeps IRQ clear
 ok host1x CPU_INCR reaching thresh raises CPU0_INT_STATUS + INTSTATUS bit 30 + IRQ
@@ -28,7 +27,7 @@ ok gpio DB_CTRL masked write + >=0x800 bounds guard
 ok sdmmc >=0x200 bounds guard + reset clears IRQ
 ok xusb EP_RELOAD reads 0 + out-of-range block returns 0
 ok spi tspi-end latches FRAME_END/CS_INACTIVE in FIFO_STATUS and W1C clears
-ok gm20b BOOT_42 + INTR_READ_0 + FECS CPUCTL
+ok gm20b BOOT_42 + MC_INTR_0 + FECS CPUCTL
 tegra se: AES HASH_ENABLE without encrypt is not described (UNVERIFIED)
 ok se AES HASH_ENABLE decrypt refused with ERR_STATUS
 ok se AES-128 HASH_ENABLE writes final block to HASH_REG and raises INT_STATUS

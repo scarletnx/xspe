@@ -616,9 +616,13 @@ they belong to.
   topology registers 2_2430h-2_245Ch, DEVICE_INFO's 64 words and fields),
   `hw/gm20b/hw_mc_gm20b.h`
   (f479cfae84c6b450a8e9fcca95c87dd4ccadad1a6afae6dbbdced405ae609b99:
-  MC_ENABLE's PGRAPH 12 and CE2 21), `hw/gm20b/hw_fifo_gm20b.h`
+  MC_ENABLE's PGRAPH 12 and CE2 21, MC_INTR and its masks and enables),
+  `hw/gm20b/hw_fifo_gm20b.h`
   (de89017598ced7536dbccde80f284c8ad808f2df1df436e905f7822f11ec5e9b: one
-  ENG_RUNLIST, one PBDMA_MAP at 2390h), `hw/gk20a/hw_mc_gk20a.h`
+  ENG_RUNLIST, one PBDMA_MAP at 2390h, the runlist event's interrupt),
+  `hw/gv11b/hw_fifo_gv11b.h`
+  (e465c526e427ac4108aee908f6e7aa3f562c4de1a64fe76bae6742bada8f4975:
+  RUNLIST_PREEMPT, 2638h), `hw/gk20a/hw_mc_gk20a.h`
   (188c5cdab2a8298b0f7baf612c69494882ffebee89d3a44bb51eaa228863b7b5: the
   GK20A's MC_INTR_0 PGRAPH pending, bit 12), `gk20a/fifo_gk20a.c`
   (3fb228927b7f1a83b46e94ce552725bfcb3a4b515dac9ed766a2d9e51383bd9b,
@@ -8821,7 +8825,9 @@ code is never translated or copied. Cite the file and the commit.
   19, 31; the DC 73; the GPIO banks 32-35, 55, 87, 89, 125; I2C1-6 38,
   84, 92, 120, 53, 63; the DFLL at 7011_0000h; UART-A to D 36, 37, 46,
   90, read 2026-12-08; the APB DMA at 6002_0000h, 1400h bytes, its
-  channels' interrupts SPI 104 to 135). Used by src/sys/nx/soc.
+  channels' interrupts SPI 104 to 135; the GPU's, 157 "stall" and 158
+  "nonstall", read 2026-12-27 in Linux v6.12's copy of the file). Used by
+  src/sys/nx/soc.
 
 - **[LINUXFLOW]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-26
   for facts only: include/soc/tegra/flowctrl.h (SHA-256

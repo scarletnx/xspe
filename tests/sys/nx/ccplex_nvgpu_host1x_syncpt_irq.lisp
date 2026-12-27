@@ -1,7 +1,7 @@
 ;;;; ccplex_nvgpu_host1x_syncpt_irq.lisp - T210 CCPLEX A57 EL1 Host1x (0x50000000) +
 ;;;; NVGPU GM20B (0x57000000) syncpoint threshold SPI IRQ delivery test:
 ;;;; configures Host1x syncpoint 0 threshold and GIC-400 Distributor/CPU0 interface for
-;;;; SPI 65 (GIC IRQ 97 = 32 + 65), enables NVGPU PGRAPH interrupt mask, triggers
+;;;; SPI 65 (GIC IRQ 97 = 32 + 65), enables NVGPU's runlist event, preempts its runlist, triggers
 ;;;; syncpoint CPU_INCR from CCPLEX EL1 with DAIF.I unmasked, takes the real GIC-400
 ;;;; SPI IRQ into VBAR_EL1+0x280, acknowledges via GICC_IAR, clears Host1x/NVGPU
 ;;;; interrupt status, and returns cleanly via GICC_EOIR + ERET.
@@ -107,11 +107,11 @@
   (emit (a64-ldrw 2 4 #x2F80))     ; w2 = SYNCPT_THRESH_CPU0_INT_STATUS_0 (1)
   (emit (a64-strw 2 3 #x0C))       ; shared[0x0C] = thresh status
   (emit-w32-reg 4 #x2F80 1 2)      ; W1C SYNCPT_THRESH_CPU0_INT_STATUS_0
-  ;; Capture & clear NVGPU GM20B NV_PMC_INTR_0 / ST_0
+  ;; Capture & clear NVGPU GM20B's runlist event in MC_INTR_0
   (emit-imm32 4 +bar0+)
-  (emit (a64-ldrw 2 4 #x110))      ; w2 = NV_PMC_INTR_ST_0 (#x1000)
-  (emit (a64-strw 2 3 #x14))       ; shared[0x14] = NV_PMC_INTR_ST_0
-  (emit-w32-reg 4 #x100 0 2)       ; clear NV_PMC_INTR_0
+  (emit (a64-ldrw 2 4 #x100))      ; w2 = MC_INTR_0 (PFIFO, #x100)
+  (emit (a64-strw 2 3 #x14))       ; shared[0x14] = MC_INTR_0
+  (emit-w32-reg 4 #x2A00 1 2)      ; W1C FIFO_INTR_RUNLIST
   ;; Complete IRQ via GICC_EOIR
   (emit (a64-strw 1 0 #x010))
   ;; Increment irq-handled counter at shared[0x10]
@@ -145,13 +145,13 @@
   (emit-w32-reg 5 #x460 #x00004000 1)  ; GICD_IPRIORITYR[97] = 0x40
   ;; Shared DRAM base in x3
   (emit-imm32 3 +shared+)
-  ;; Configure NVGPU GM20B BAR0: read BOOT_0, enable PMC, enable/pend PGRAPH intr bit 12
+  ;; Configure NVGPU GM20B BAR0: read BOOT_0, enable PMC, enable the runlist event and pend it
   (emit-imm32 4 +bar0+)
   (emit (a64-ldrw 2 4 #x000))          ; w2 = NV_PMC_BOOT_0
   (emit (a64-strw 2 3 #x00))           ; shared[0x00] = BOOT_0
   (emit-w32-reg 4 #x200 #x002010A5 1)  ; NV_PMC_ENABLE
-  (emit-w32-reg 4 #x144 #x00001000 1)  ; NV_PMC_INTR_EN_SET_0 (PGRAPH)
-  (emit-w32-reg 4 #x100 #x00001000 1)  ; NV_PMC_INTR_0 pending
+  (emit-w32-reg 4 #x2140 #x40000000 1) ; FIFO_INTR_EN_0, the runlist event
+  (emit-w32-reg 4 #x2638 1 1)          ; RUNLIST_PREEMPT, runlist 0
   ;; Configure Host1x syncpoint 0 threshold = 3 and enable CPU0 threshold IRQ
   (emit-imm32 7 +host1x+)
   (emit-w32-reg 7 #x3480 3 1)          ; SYNCPT_THRESH_0 = 3
@@ -171,8 +171,8 @@
   (emit (a64-strw 2 3 #x20))           ; shared[0x20] = SYNCPT_0
   (emit (a64-ldrw 2 7 #x2100))         ; w2 = HOST1X_SYNC_INTSTATUS (0)
   (emit (a64-strw 2 3 #x24))           ; shared[0x24] = INTSTATUS
-  (emit (a64-ldrw 2 4 #x110))          ; w2 = NV_PMC_INTR_ST_0 (0)
-  (emit (a64-strw 2 3 #x28))           ; shared[0x28] = NV_PMC_INTR_ST_0
+  (emit (a64-ldrw 2 4 #x100))          ; w2 = MC_INTR_0 (0)
+  (emit (a64-strw 2 3 #x28))           ; shared[0x28] = MC_INTR_0
   (emit-w32-reg 3 #x2C #xCAFE0039 1)   ; completion marker
   (emit #x14000000))                   ; b .
 
@@ -198,11 +198,11 @@
     (check "Core 0 returned to EL1h with zero exceptions and completion marker"
            (list (a64-el c0) (a64-exc c0) (r32 (+ +shared+ #x2C)))
            '(1 0 #xCAFE0039))
-    (check "NVGPU GM20B BAR0 BOOT_0 read and PGRAPH intr captured then cleared"
+    (check "NVGPU GM20B BAR0 BOOT_0 read and runlist event captured then cleared"
            (list (r32 (+ +shared+ #x00))
                  (r32 (+ +shared+ #x14))
                  (r32 (+ +shared+ #x28)))
-           '(#x12B000A1 #x00001000 0))
+           '(#x12B000A1 #x00000100 0))
     (check "VBAR_EL1+0x280 handled Host1x SPI 65 via GICC_IAR and EOIR"
            (list (r32 (+ +shared+ #x04))
                  (r32 (+ +shared+ #x08))

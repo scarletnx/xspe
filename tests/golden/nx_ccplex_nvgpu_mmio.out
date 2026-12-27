@@ -1,7 +1,7 @@
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok CCPLEX A57 GM20B BOOT_0 and 0A8h report RO 12B000A1h
-ok CCPLEX A57 GM20B PMC_ENABLE and INTR_EN/ST_0
+ok CCPLEX A57 GM20B PMC_ENABLE and INTR_EN_0/1
 ok CCPLEX A57 GM20B PTIMER advances by 1000 per read
 ok CCPLEX A57 GM20B PTOP topology and PBDMA_MAP(0)
 ok CCPLEX A57 GM20B GPCPLL lock, DVFS cal, and MMU_CTRL FIFO status

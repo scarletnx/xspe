@@ -85,12 +85,10 @@
              (list (fb-frames d) (tdc-read d (* 4 #x37)))
              '(0 0)))
 
-;;; ---- 4. GM20B: NV_PMC_INTR_EN_SET/CLEAR_0 & NV_PTIMER ----
-(tgm20b-write #x148 #xFFFFFFFF +all+)
-(tgm20b-write #x144 #x00001001 +all+)
-(w10-check "gm20b INTR_EN_SET_0 sets bits in INTR_EN_0" (tgm20b-read #x140) #x00001001)
-(tgm20b-write #x148 #x00000001 +all+)
-(w10-check "gm20b INTR_EN_CLEAR_0 clears bit 0 only" (tgm20b-read #x144) #x00001000)
+;;; ---- 4. GM20B: MC_INTR_EN_0/1 & NV_PTIMER ----
+(tgm20b-write #x140 1 +all+)
+(tgm20b-write #x144 0 +all+)
+(w10-check "gm20b MC_INTR_EN_0 and MC_INTR_EN_1 are two registers" (list (tgm20b-read #x140) (tgm20b-read #x144)) '(1 0))
 (let ((t0 (tgm20b-read #x9400))
       (t1 (tgm20b-read #x9400)))
   (w10-check "gm20b PTIMER TIME_0 advances monotonically" (< t0 t1) t))
@@ -183,8 +181,8 @@
                (list (logand fs-after #xC0000000) (logand (tspi-read sp #x14) #xC0000000))
                '(#xC0000000 0))))
 (tgm20b-write #x409100 2 +all+)
-(w10-check "gm20b BOOT_42 + INTR_READ_0 + FECS CPUCTL"
-           (list (tgm20b-read #xA8) (tgm20b-read #x110) (tgm20b-read #x409100) (tgm20b-read #x409130))
+(w10-check "gm20b BOOT_42 + MC_INTR_0 + FECS CPUCTL"
+           (list (tgm20b-read #xA8) (tgm20b-read #x100) (tgm20b-read #x409100) (tgm20b-read #x409130))
            '(#x12B000A1 0 #x10 #x10))
 
 ;;; ---- 9. Wave 13: SE AES-CMAC HASH_ENABLE + decrypt refusal + SHA MSG_LEFT ----

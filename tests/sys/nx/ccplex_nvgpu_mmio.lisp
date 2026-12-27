@@ -100,12 +100,11 @@
   ;; NV_PMC_ENABLE (200h) RW
   (emit-w32 #x200 #x002010A5)
   (emit-r32 4 #x200)
-  ;; NV_PMC_INTR_0 / INTR_EN_0 / SET / ST_0
-  (emit-w32 #x100 #x00001050)
-  (emit-w32 #x140 #x00000010)
-  (emit-w32 #x144 #x00001002)
+  ;; MC_INTR_EN_0 and _1
+  (emit-w32 #x140 1)
+  (emit-w32 #x144 0)
   (emit-r32 5 #x140)
-  (emit-r32 6 #x110)
+  (emit-r32 6 #x144)
   ;; PTIMER (9400h/9410h)
   (emit-imm32 0 (+ +bar0+ #x9400))
   (emit-r32 7 #x00)
@@ -132,9 +131,9 @@
     (check "CCPLEX A57 GM20B BOOT_0 and 0A8h report RO 12B000A1h"
            (list (aref x 2) (aref x 3))
            '(#x12B000A1 #x12B000A1))
-    (check "CCPLEX A57 GM20B PMC_ENABLE and INTR_EN/ST_0"
+    (check "CCPLEX A57 GM20B PMC_ENABLE and INTR_EN_0/1"
            (list (aref x 4) (aref x 5) (aref x 6))
-           '(#x002010A5 #x00001012 #x00001010))
+           '(#x002010A5 1 0))
     (check "CCPLEX A57 GM20B PTIMER advances by 1000 per read"
            (list (aref x 7) (aref x 8) (aref x 9))
            '(1000 2000 0))

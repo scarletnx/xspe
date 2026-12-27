@@ -122,6 +122,22 @@
 ;;;; GPCCS (41_A000h) is started and left: nothing of it is observed.
 ;;;; Nothing of the context images is written.
 ;;;;
+;;;; The interrupts ([NVGPU] hw_mc_gm20b.h, hw_fifo_gm20b.h). MC_INTR(i) (100h
+;;;; + 4i, read only) are the pending units, i 0 for the stalling line and 1
+;;;; for the nonstalling one (SPI 157 and 158, [FREEBSDDT] tegra210.dtsi);
+;;;; MC_INTR_MASK_0/1 (640h, 644h) let a unit through and MC_INTR_EN_0/1
+;;;; (140h, 144h) bit 0 the line. PFIFO (bit 8) is the one unit that
+;;;; interrupts here, and the runlist event (bit 30 of FIFO_INTR_0, 2100h) its
+;;;; one cause: FIFO_INTR_EN_0 (2140h) lets it through to the stalling line,
+;;;; FIFO_INTR_EN_1 (2528h) to the other. It is pending while
+;;;; FIFO_INTR_RUNLIST (2A00h, a bit for each runlist, written 1 to clear)
+;;;; has a bit, which is set when a runlist's submission (RUNLIST, 2274h) or
+;;;; its preemption (RUNLIST_PREEMPT, 2638h: [NVGPU] hw_fifo_gv11b.h has it,
+;;;; the GM20B's header does not) is done: at once, as no channel runs
+;;;; *(unverified in a source: that a preemption raises it. Horizon's driver
+;;;; turns the scheduler off, writes 2638h, waits for the nonstalling
+;;;; interrupt, clears 2A00h and turns the scheduler on)*.
+;;;;
 ;;;; Not described: every engine, the memory interface.
 
 (in-package :dev.soc.tegra)
@@ -148,6 +164,13 @@
 (defconstant +gm20b-ring-fbps+ 1)
 (defconstant +gm20b-ring-gpcs+ 1)
 
+;; PFIFO's bit in MC_INTR and MC_INTR_MASK, and FIFO_INTR_0's runlist event
+(defconstant +gm20b-mc-pfifo+ #x100)
+(defconstant +gm20b-runlist-event+ #x40000000)
+
+(declaim (type u8 *gm20b-irq*))
+(defparameter *gm20b-irq* 0)
+
 (declaim (type u64 *gm20b-timer*))
 (defparameter *gm20b-timer* 0)
 
@@ -160,12 +183,44 @@
 ;; NV_PMC_BOOT_0 (0h; A8h reads the same): read only
 (defdevreg tgm20b pmc-boot-0 #x0 :access :ro :read +gm20b-boot0+)
 (defdevreg tgm20b pmc-boot-0-a8 #xA8 :access :ro :read +gm20b-boot0+)
-;; NV_PMC_INTR_0 (110h), EN_SET_0 (144h), EN_CLEAR_0 (148h), UNVERIFIED on GM20B; 140h is the enable word
-(defdevreg tgm20b pmc-intr-0 #x110 :access :ro :read (logand (tgm20b-word #x100) (tgm20b-word #x140)))
-(defdevreg tgm20b pmc-intr-en-set-0 #x144 :access :ro :read (tgm20b-word #x140)
-  :write ((tgm20b-set #x140 (logior (tgm20b-word #x140) v))))
-(defdevreg tgm20b pmc-intr-en-clear-0 #x148 :access :ro :read (tgm20b-word #x140)
-  :write ((tgm20b-set #x140 (logand (tgm20b-word #x140) (lognot v)))))
+;; the interrupts (the header): MC_INTR(i), i 0 the stalling line and 1 the nonstalling one, has PFIFO's bit
+(defmacro tgm20b-fifo-intr () `(if (/= (tgm20b-word #x2A00) 0) +gm20b-runlist-event+ 0))
+(defmacro tgm20b-mc-intr (i)
+  "MC_INTR(I): PFIFO's bit while an interrupt of it that FIFO_INTR_EN_0 or _1 lets through is pending"
+  `(if (/= (logand (tgm20b-fifo-intr) (tgm20b-word (if (= ,i 0) #x2140 #x2528))) 0) +gm20b-mc-pfifo+ 0))
+
+(defun tgm20b-irq-sync ()
+  "*GM20B-IRQ* as the registers have it: bit 0 the stalling line's level, bit 1 the nonstalling one's"
+  (let ((l 0))
+    (declare (type u32 l))
+    (dotimes (i 2)
+      (when (and (logbitp 0 (tgm20b-word (+ #x140 (* 4 i))))
+                 (/= (logand (tgm20b-mc-intr i) (tgm20b-word (+ #x640 (* 4 i)))) 0))
+        (setq l (logior l (ash 1 i)))))
+    (setq *gm20b-irq* l))
+  nil)
+
+(defun tgm20b-runlist-event (runlist)
+  "RUNLIST's submission or preemption is done: its bit of INTR_RUNLIST"
+  (declare (type u32 runlist))
+  (when (< runlist 32)
+    (tgm20b-set #x2A00 (logior (tgm20b-word #x2A00) (ash 1 runlist)))
+    (tgm20b-irq-sync))
+  nil)
+
+(defdevreg tgm20b mc-intr (#x100 :count 2) :access :ro :read (tgm20b-mc-intr i))
+(defdevreg tgm20b mc-intr-en (#x140 :count 2) :place (tgm20b-word (+ #x140 (* 4 i))) :write ((tgm20b-irq-sync)))
+(defdevreg tgm20b mc-intr-mask (#x640 :count 2) :place (tgm20b-word (+ #x640 (* 4 i))) :write ((tgm20b-irq-sync)))
+(defdevreg tgm20b fifo-intr-0 #x2100 :access :ro :read (tgm20b-fifo-intr))
+(defdevreg tgm20b fifo-intr-en-0 #x2140 :place (tgm20b-word #x2140) :write ((tgm20b-irq-sync)))
+(defdevreg tgm20b fifo-intr-en-1 #x2528 :place (tgm20b-word #x2528) :write ((tgm20b-irq-sync)))
+(defdevreg tgm20b fifo-intr-runlist #x2A00 :access :ro :read (tgm20b-word #x2A00)
+  :write ((tgm20b-set #x2A00 (logand (tgm20b-word #x2A00) (lognot (logand v mask)))) (tgm20b-irq-sync)))
+;; RUNLIST (2274h): the runlist (23:20) submitted; RUNLIST_PREEMPT (2638h): a bit for each runlist, 1 while pending
+(defdevreg tgm20b fifo-runlist #x2274 :place (tgm20b-word #x2274)
+  :write ((tgm20b-runlist-event (ldb (byte 4 20) written))))
+(defdevreg tgm20b fifo-runlist-preempt #x2638 :access :ro :read 0
+  :write ((when (logbitp 0 (logand v mask)) (tgm20b-runlist-event 0))))
 ;; the timer: a read of TIME_0 advances it, TIME_1 is its high word
 (defdevreg tgm20b ptimer-time-0 #x9400 :access :ro :read-acts t
   :read (progn (setq *gm20b-timer* (wrap 64 (+ *gm20b-timer* 1000))) (ldb (byte 32 0) *gm20b-timer*))
@@ -273,8 +328,8 @@
 (defparameter *gm20b-bar1-said* 0)
 
 (defun tgm20b-reset ()
-  "reset the GM20B model's timer and one-shot BAR1 diagnostics"
-  (setq *gm20b-timer* 0 *gm20b-bar1-said* 0)
+  "reset the GM20B model's timer, its interrupt lines and one-shot BAR1 diagnostics"
+  (setq *gm20b-timer* 0 *gm20b-bar1-said* 0 *gm20b-irq* 0)
   nil)
 
 (defmacro tgm20b-dev-read32 (m iova) `(dev-dma-read32 (tmc-translate ,m #xAAC ,iova)))
