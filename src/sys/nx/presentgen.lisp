@@ -20,12 +20,23 @@
           (sw `(,sw ,gfx))
           (t 'nil))))
 
+;; Only the software rasterizer can take a draw from the graphics state alone.
+;; The host draw commands need translated programs or vertex and index ranges.
 (defmacro nx-present-draw (p gfx)
-  (let ((sym (find-symbol "PRESENT-DRAW" :present))
-        (sw (find-symbol "PRESENT-SW-DRAW" :present)))
-    (cond (sym `(,sym ,p ,gfx))
-          (sw `(,sw ,gfx))
-          (t `(nx-present-skip ,p 0)))))
+  (let ((draw (find-symbol "PRESENT-SW-DRAW" :present)))
+    (if (and draw (fboundp draw))
+        `(,draw ,gfx)
+        `(nx-present-skip ,p 0))))
+
+;; Keep the device's default MX-SHOW on presenters without a target cache.
+(defmacro define-mx-target-show ()
+  (let ((show (find-symbol "PRESENT-SHOW-TARGET" :present)))
+    (when (and show (fboundp show))
+      `(defun mx-show (gva width height &optional (flip-v 0))
+         (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v))
+         (,show present:*present* gva width height flip-v)))))
+
+(define-mx-target-show)
 
 (defun mx-event (ch kind)
   "Forward 3D and compute engine events over the backend-neutral presenter interface."

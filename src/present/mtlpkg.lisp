@@ -6,7 +6,7 @@
   (:export
     ;; the presenter (mtlframe.lisp, common.lisp): open it, render the state's targets, clears, pipelines, show
     #:present #:*present* #:*present-arena* #:*present-gfx* #:present-open #:present-close #:present-poll
-    #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-clear-masked
+    #:present-frame #:present-frame-end #:present-show-target #:present-end-pass #:present-pass #:present-clear #:present-clear-masked
     #:present-pipeline #:present-pipeline-key #:present-depth-stencil #:present-draw #:present-dispatch #:present-compute-dispatch
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:present-draw-indirect
