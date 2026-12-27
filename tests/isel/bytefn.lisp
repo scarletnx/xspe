@@ -70,20 +70,23 @@
     (error "pure vmap lambda was not simplified by symexec: ~S" e))
   (bf-cover "pure vmap let/cond/when/progn" e :v128))
 ;; A pure lane body whose LETs double at each use (VU's MADD) is not evaluated past +SX-LANE-FORMS+, also not after
-;; an earlier write, which the body does not read; one that is small is:
-(flet ((grown (n &rest before)
+;; an earlier write, which the body does not read; one that is small is, but not where it reads its parameters alone
+;; (the SPU's FCGT: its LETs say what is shared):
+(flet ((grown (n first &rest before)
          (let ((vars (loop for k from 1 to n collect (intern (format nil "X~D" k) :isel))))
            (cdr (assoc 'out (symexec `(,@before
                                        (setq out (vmap 32 (lambda (a)
-                                                            (let* ,(loop for v in vars for p in (cons 'a vars)
+                                                            (let* ,(loop for v in vars for p in (cons first vars)
                                                                          collect (list v `(logxor ,p (rotr 32 ,p 1))))
                                                               ,(car (last vars))))
                                                        (:reg 1))))
-                                     nil))))))
-  (dolist (e (list (grown 20) (grown 20 '(setq other 1))))
+                                     '((m . 0))))))))
+  (dolist (e (list (grown 20 '(logxor a m)) (grown 20 '(logxor a m) '(setq other 1))))
     (unless (and (< (dag-tree-size e 100000) 1000) (mentions-p e '(let*)))
       (error "a pure lane body grew to ~D forms" (dag-tree-size e 100000))))
-  (when (mentions-p (grown 3) '(let*)) (error "a small lane body was not evaluated")))
+  (when (mentions-p (grown 3 '(logxor a m)) '(let*)) (error "a small lane body was not evaluated"))
+  (unless (mentions-p (grown 3 'a) '(let*)) (error "an integer lane body of its parameters alone was evaluated"))
+  (when (mentions-p (grown 3 '(fneg :f32 a)) '(let*)) (error "a float lane body was not evaluated")))
 ;; Lane-referencing (trap-cond ...) inside VMAP must expand across lanes (zero free lane vars)
 ;; and refuse (:unsupported) when lane count is unknown:
 (let* ((w (symexec '((setq out (vmap 32 (lambda (a)
