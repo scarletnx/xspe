@@ -1171,6 +1171,7 @@
                          (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
                          *rec-pos*)
   :xor64 (rec-ppc (ppcw xor :rs +ppc-t5+ :ra +ppc-t5+ :rb +ppc-t6+))
+  :xor3 (rec-ppc (ppcw xor :rs a :ra dst :rb b))
   :or64 (rec-ppc (ppcw or :rs +ppc-t5+ :ra +ppc-t5+ :rb +ppc-t6+))
   :guard-finish (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-t5+ :si 0))
                        (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)

@@ -503,6 +503,7 @@
                          (rec-a64 (a64w cbnz-32 :rt +a64-ip0+ :imm19 0))
                          *rec-pos*)
   :xor64 (rec-a64 (a64w eor-log-shift-64 :rd 10 :rn 10 :rm 11 :shift 0 :imm6 0))
+  :xor3 (rec-a64 (a64w eor-log-shift-64 :rd dst :rn a :rm b :shift 0 :imm6 0))
   :or64 (rec-a64 (a64w orr-log-shift-64 :rd 10 :rn 10 :rm 11 :shift 0 :imm6 0))
   :guard-finish (progn (rec-a64 (a64w cbnz-64 :rt 10 :imm19 0)) *rec-pos*)
   :save-cell-chain (rec-a64 (a64w stp-64-pre :rt 9 :rt2 15 :rn +a64-zr+ :imm7 #x7E))

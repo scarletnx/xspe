@@ -305,7 +305,7 @@
                                     (rec-ctx-access 4 1 old msr-off)
                                     (rec-gc-input new rs)
                                     (setq o-priv (rec-emit-test-u32-nz old ,pr-mask))
-                                    (setq o-bits (rec-emit-reg-diff-mask-nz old new ,unsafe-mask))
+                                    (setq o-bits (rec-emit-reg-diff-mask-nz t1 old new ,unsafe-mask))
                                     (setq o-ee (rec-emit-test-u32-nz new ,ee-mask))
                                     ;; EE = 0: no external/decrementer interrupt can become due
                                     (rec-ctx-access 4 0 new msr-off)

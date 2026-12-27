@@ -498,16 +498,12 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
-(defun rec-emit-reg-diff-mask-nz (a b mask)
-  "branch out when (((u32)(A ^ B)) & MASK) != 0; clobbers :scratch, preserves A and B"
-  (declare (type u8 a b) (type u32 mask))
-  (let ((s (rec-reg :scratch)))
-    (declare (type u8 s))
-    (rec-x86 (rec-form mov.r32.r/m32) s a 0 0)
-    (rec-x86 (rec-form xor.r32.r/m32) s b 0 0)
-    (rec-x86 (rec-form test.r/m32.imm32) 0 s 0 mask)
-    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-    *rec-pos*))
+(defun rec-emit-reg-diff-mask-nz (dst a b mask)
+  "DST = (u32)(A ^ B); branch out when (DST & MASK) != 0; preserves A and B"
+  (declare (type u8 dst a b) (type u32 mask))
+  (rec-x86 (rec-form mov.r32.r/m32) dst a 0 0)
+  (rec-x86 (rec-form xor.r32.r/m32) dst b 0 0)
+  (rec-emit-test-u32-nz dst mask))
 
 (defun rec-emit-code-line-check (addr base shift lines-addr k l)
   "branch out when code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"

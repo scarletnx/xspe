@@ -461,6 +461,13 @@
         (t (rec-rv64 (rv64-branch bltu +rv64-ip0+ r 0))))
   *rec-pos*)
 
+(defun rec-emit-test-u32-nz (r mask)
+  "branch out when ((u32)(R & MASK)) != 0 -> patch pos"
+  (declare (type u8 r) (type u32 mask))
+  (rec-emit-mask-u32 +rv64-ip0+ r mask)
+  (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
+  *rec-pos*)
+
 (defun rec-emit-stack-add (r imm32)
   "R += (u32)IMM32 (signed 32-bit delta)"
   (declare (type u8 r) (type u32 imm32))
@@ -498,6 +505,7 @@
                          (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
                          *rec-pos*)
   :xor64 (rec-rv64-xor 30 30 31)
+  :xor3 (rec-rv64-xor dst a b)
   :or64 (rec-rv64-or 30 30 31)
   :guard-finish (progn (rec-rv64 (rv64-branch bne 30 +rv64-zr+ 0))
                        *rec-pos*)

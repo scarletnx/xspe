@@ -432,7 +432,7 @@
                                         add-base-u32
                                         code-line-sub code-line-shr code-line-load-bnz
                                         stack-sub64 stack-shr64 stack-load-bnz
-                                        xor64 or64 guard-finish
+                                        xor64 xor3 or64 guard-finish
                                         save-cell-chain cell-index-shift restore-cell-chain
                                         fp-wrap-p guard-call-bnz)
   "define shared guest range/window/stack/code-line guards and link-guard accumulator primitives"
@@ -545,14 +545,11 @@
        "finish a link guard: branch out when the accumulator is nonzero -> patch pos"
        ,guard-finish)
 
-     (defun rec-emit-reg-diff-mask-nz (a b mask)
-       "branch out when (((u32)(A ^ B)) & MASK) != 0; clobbers guard scratch, preserves A and B"
-       (declare (type u8 a b) (type u32 mask))
-       (rec-mov ,acc a)
-       (rec-mov ,tmp b)
-       ,xor64
-       (rec-emit-mask-u32 ,acc ,acc mask)
-       ,guard-finish)
+     (defun rec-emit-reg-diff-mask-nz (dst a b mask)
+       "DST = (u32)(A ^ B); branch out when (DST & MASK) != 0; preserves A and B"
+       (declare (type u8 dst a b) (type u32 mask))
+       ,xor3
+       (rec-emit-test-u32-nz dst mask))
 
      (defun rec-emit-link-guard-call (fn-addr)
        "call C link-guard predicate FN-ADDR(context, cell-index), preserving cell and chain record,
