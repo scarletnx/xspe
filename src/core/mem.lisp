@@ -28,6 +28,21 @@
         (setf (gethash pn *guest-memory*)
               (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)))))
 
+;; The reference sparse store uses 4 KiB pages. Native runtimes query the OS.
+(defhost host-page-size () (unsigned-byte 64) 4096)
+
+(defun gpu-page-shift (bytes)
+  "Log2 of a host protection page. Reject non-power-of-two masks before using them."
+  (declare (type (unsigned-byte 64) bytes))
+  (unless (and (>= bytes 4096) (<= bytes #x80000000) (= (logand bytes (- bytes 1)) 0))
+    (host-write-string "gpu: invalid host page size, using 4096 bytes")
+    (host-newline)
+    (return-from gpu-page-shift 12))
+  (let ((shift 0))
+    (declare (type (unsigned-byte 8) shift))
+    (loop while (> bytes 1) do (setq bytes (ash bytes -1) shift (+ shift 1)))
+    shift))
+
 (defhost host-mem-read8 ((ea (unsigned-byte 32))) (unsigned-byte 8)
   (aref (guest-page ea) (logand ea 4095)))
 

@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include <assert.h>
+#include "capacity.h"
+
+#define MIB (1ull << 20)
+static int plan(struct vkp_capacity *c, uint64_t bytes, uint32_t sets)
+{
+	return vkp_capacity_for(c, bytes, bytes, bytes / 2, 32 * MIB, 256, 128, 512,
+		12, 8, 4, sets, 4096);
+}
+
+int main(void)
+{
+	struct vkp_capacity small, large;
+	assert(plan(&small, 2048 * MIB, 4) == 0);
+	assert(small.upload == 128 * MIB && small.chunk == 32 * MIB);
+	assert(small.writeback == 16 * MIB && small.alignment == 512);
+	assert(small.textures == 8 && small.storage == 4 && small.sets > 4);
+	assert(small.pool_bytes == 256 * MIB && small.pool <= small.images / 2);
+	assert(plan(&large, 24576 * MIB, 8) == 0);
+	assert(large.pool_bytes > small.pool_bytes && large.cache > small.cache);
+	assert(large.upload / large.chunk <= VKP_CHUNK_SLOTS);
+	assert(large.writeback > small.writeback && large.sets > small.sets);
+	assert(plan(&small, 2048 * MIB, 2) < 0);
+	assert(plan(&small, 512 * MIB, 4) == 0 && small.writeback == 8 * MIB);
+	assert(plan(&small, 64 * MIB, 4) < 0);
+	assert(plan(&small, 0, 4) < 0);
+	return 0;
+}

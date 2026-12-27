@@ -458,6 +458,13 @@
   nil)
 
 (define-entry core::main "main" ()
+  (dotimes (k 3)
+    (let ((page (ash 1 (+ 12 (* 2 k)))))
+      (declare (type u64 page))
+      (gputrack-init *tr* +sim-base+ (+ page 7) 1 page)
+      (check-eq "second page" (gputrack-chunk-of *tr* (+ +sim-base+ page)) 1)
+      (check-eq "partial page" (gt-chunk-len *tr* 1) 7)
+      (check-eq "page crossing" (gt-span-count *tr* (+ +sim-base+ (- page 1)) 2) 2)))
   (test-chunk-states-and-split)
   (test-hash-skip-and-coalescing)
   (test-budget-prediction)

@@ -11,7 +11,7 @@
 ;;;; fixed output arrays.
 ;;;;
 ;;;; Machines with CPU-addressable unified memory arm host page traps and leave
-;;;; go-page-size at the host page size (default 4096) so faults in an owner's
+;;;; go-page-size at the host page size (gpuown-init-host-page-size) so faults in an owner's
 ;;;; tail page still land the owner.  When gpuown-touch returns lc > 0, the
 ;;;; caller lands every owner in go-land-*[0 .. lc - 1] and lowers page traps
 ;;;; on each page of every landed entry where gpuown-trapped-p returns 0
@@ -31,7 +31,6 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(+gpuown-max+ +gpuown-granule-shift+ +gpuown-cool-cap+ +gpuown-cool-span-cap+
             +gpuown-cpu-asked-cooldown+ +gpuown-cpu-wrote-cooldown+
-            +gpuown-default-page-size+
             +gpuown-kind-free+ +gpuown-kind-owner+ +gpuown-kind-watch+
             gpuown make-gpuown *gpuown*
             go-base go-size go-pitch go-row-bytes go-rows
@@ -60,7 +59,6 @@
 (defconstant +gpuown-cool-span-cap+ 4096)
 (defconstant +gpuown-cpu-asked-cooldown+ 1200)
 (defconstant +gpuown-cpu-wrote-cooldown+ 120)
-(defconstant +gpuown-default-page-size+ 4096)
 (defconstant +gpuown-kind-free+ 0)
 (defconstant +gpuown-kind-owner+ 1)
 (defconstant +gpuown-kind-watch+ 2)
@@ -137,11 +135,11 @@
    :type (simple-array (unsigned-byte 32) (512)))
   (split-gen (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (512)))
-  ;; Per-machine configuration (defaults: 64 KiB granules, 1200/120 presents, 4 KiB host page)
+  ;; Per-machine configuration (defaults: 64 KiB granules, 1200/120 presents, exact spans)
   (granule-shift 16 :type (unsigned-byte 8))
   (asked-cooldown 1200 :type (unsigned-byte 32))
   (wrote-cooldown 120 :type (unsigned-byte 32))
-  (page-size 4096 :type (unsigned-byte 64))
+  (page-size 0 :type (unsigned-byte 64))
   ;; Open-addressed granule cooldown table (key = (addr >> granule-shift) + 1 for 1D,
   ;; or bit-63-tagged (pitch, tile-x, tile-y) for 2D pitched rects; 0 = empty)
   (cool-key (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -169,9 +167,6 @@
 (declaim (type gpuown *gpuown*))
 (defparameter *gpuown* (make-gpuown))
 
-(defhost host-page-size () (unsigned-byte 64)
-  +gpuown-default-page-size+)
-
 (defun gpuown-configure (o granule-shift asked-cooldown wrote-cooldown page-size)
   "Configure per-machine granule shift, read/write cooldown windows (in presents),
    and host trap page size (0 for non-page-trapped transfer-command machines)."
@@ -186,15 +181,9 @@
   nil)
 
 (defun gpuown-init-host-page-size (o)
-  "Initialize O's go-page-size from the host OS page size (power of two, >= +GPUOWN-DEFAULT-PAGE-SIZE+)."
+  "Initialize the protection granularity. An explicit zero in GPUOWN-CONFIGURE retains exact spans."
   (declare (type gpuown o))
-  (let ((ps (host-page-size)))
-    (declare (type u64 ps))
-    (unless (and (>= ps +gpuown-default-page-size+)
-                 (= (logand ps (- ps 1)) 0))
-      (setq ps +gpuown-default-page-size+))
-    (setf (go-page-size o) ps)
-    ps))
+  (setf (go-page-size o) (ash 1 (gpu-page-shift (host-page-size)))))
 
 (defun gpuown-overlap-p (a-base a-size b-base b-size)
   "Non-nil when half-open spans [A-BASE, A-BASE+A-SIZE) and [B-BASE, B-BASE+B-SIZE) overlap."

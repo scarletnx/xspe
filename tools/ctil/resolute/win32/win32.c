@@ -5991,8 +5991,10 @@ uint64_t CTIL_N(host_page_size)(void)
 {
 	SYSTEM_INFO si;
 	GetSystemInfo(&si);
-	return (si.dwPageSize >= 4096u && (si.dwPageSize & (si.dwPageSize - 1u)) == 0u)
-		? (uint64_t)si.dwPageSize : 4096u;
+	if (si.dwPageSize >= 4096u && (si.dwPageSize & (si.dwPageSize - 1u)) == 0u)
+		return (uint64_t)si.dwPageSize;
+	fprintf(stderr, "host: invalid GetSystemInfo page size, using 4096 bytes\n");
+	return 4096u;
 }
 #endif
 

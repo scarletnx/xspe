@@ -1,4 +1,4 @@
-;;;; gputrack.lisp - shared raw-GPU 4 KiB page/range tracker, static/dynamic splitter, budget predictor, and N-in-flight submission ring.
+;;;; gputrack.lisp - shared raw-GPU page/range tracker, static/dynamic splitter, budget predictor, and N-in-flight submission ring.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Backend-neutral memory tracking and submission ring for raw GPU presenters
@@ -9,7 +9,7 @@
 ;;;; indices, explicit upper bounds, 0 = invalid/empty, zero heap allocation in
 ;;;; hot paths):
 ;;;;
-;;;;   1. 4 KiB chunk tracker (up to 256 MiB / 65536 chunks):
+;;;;   1. chunk tracker (up to 65536 chunks):
 ;;;;      Per-chunk flags (valid, dirty-cpu, dirty-gpu, dynamic, hashed, pinned),
 ;;;;      distinct-epoch write counter, last mutation epoch, 64-bit FNV-1a content
 ;;;;      digest, and latest touching submission fence.
@@ -110,8 +110,8 @@
 
 ;;; ---- constants & flag bits ------------------------------------------------------------------------
 
-(defconstant +gputrack-chunk-shift+ 12 "4 KiB chunk log2 size")
-(defconstant +gputrack-chunk-bytes+ 4096 "4 KiB chunk size in bytes")
+(defconstant +gputrack-chunk-shift+ (+ 10 2) "Log2 bytes in a 1024-pixel guest RGBA row")
+(defconstant +gputrack-chunk-bytes+ (ash 1 +gputrack-chunk-shift+) "Guest RGBA row bytes")
 (defconstant +gputrack-max-chunks+ 65536 "maximum tracked chunks (256 MiB / 4 KiB)")
 (defconstant +gputrack-max-slots+ 3 "maximum N-in-flight submission ring slots")
 (defconstant +gputrack-max-submits+ 64 "maximum entries in the per-submission byte-ring fence table")
@@ -169,6 +169,7 @@
 ;;; ---- data structures ------------------------------------------------------------------------------
 
 (defstruct (gputrack-budget (:conc-name gtb-))
+  (granule 0 :type u32)
   (guest-bytes 0 :type u64)
   (chunk-count 0 :type u32)
   (slots 2 :type u32)
@@ -182,6 +183,8 @@
   (total-ring-bytes 0 :type u64))
 
 (defstruct (gputrack (:conc-name gt-))
+  ;; A guest row is the granule until an aperture is initialized.
+  (chunk-shift +gputrack-chunk-shift+ :type u8)
   ;; guest aperture geometry
   (base 0 :type u64)
   (guest-bytes 0 :type u64)
@@ -305,14 +308,14 @@
     (logand (+ v m) (lognot m))))
 
 (defun gt-chunk-len (tr chunk)
-  "byte length of CHUNK inside TR's aperture (4096 except possibly a partial final chunk)"
+  "byte length of CHUNK inside TR's aperture (one page except possibly a partial final chunk)"
   (declare (type gputrack tr) (type u32 chunk))
-  (let ((off (ash (wrap 64 chunk) +gputrack-chunk-shift+))
+  (let ((off (ash (wrap 64 chunk) (gt-chunk-shift tr)))
         (total (gt-guest-bytes tr)))
     (declare (type u64 off total))
     (if (>= off total)
         0
-        (min +gputrack-chunk-bytes+ (- total off)))))
+        (min (ash 1 (gt-chunk-shift tr)) (- total off)))))
 
 (defun gt-note-touched (tr end-chunk)
   "record highest chunk index + 1 mutated so GPUTRACK-RESET clears only touched slots"
@@ -322,7 +325,7 @@
   nil)
 
 (defun gt-span-first (tr addr bytes)
-  "first 4 KiB chunk index covered by [ADDR, ADDR+BYTES) in TR, or #xFFFFFFFF when empty/outside"
+  "first chunk index covered by [ADDR, ADDR+BYTES) in TR, or #xFFFFFFFF when empty/outside"
   (declare (type gputrack tr) (type u64 addr bytes))
   (when (or (= bytes 0) (= (gt-chunk-count tr) 0))
     (return-from gt-span-first #xFFFFFFFF))
@@ -331,12 +334,12 @@
     (declare (type u64 base lim))
     (when (or (< addr base) (>= addr lim))
       (return-from gt-span-first #xFFFFFFFF))
-    (let ((first (wrap 32 (ash (- addr base) (- +gputrack-chunk-shift+)))))
+    (let ((first (wrap 32 (ash (- addr base) (- (gt-chunk-shift tr))))))
       (declare (type u32 first))
       (if (< first (gt-chunk-count tr)) first #xFFFFFFFF))))
 
 (defun gt-span-count (tr addr bytes)
-  "number of 4 KiB chunks covered by [ADDR, ADDR+BYTES) inside TR's aperture (0 when outside)"
+  "number of chunks covered by [ADDR, ADDR+BYTES) inside TR's aperture (0 when outside)"
   (declare (type gputrack tr) (type u64 addr bytes))
   (let ((first (gt-span-first tr addr bytes)))
     (declare (type u32 first))
@@ -346,7 +349,7 @@
            (lim (+ base (gt-guest-bytes tr)))
            (end (if (<= bytes (- lim addr)) (+ addr bytes) lim))
            (last (min (- (gt-chunk-count tr) 1)
-                      (wrap 32 (ash (- (- end 1) base) (- +gputrack-chunk-shift+))))))
+                      (wrap 32 (ash (- (- end 1) base) (- (gt-chunk-shift tr)))))))
       (declare (type u64 base lim end) (type u32 last))
       (+ 1 (- last first)))))
 
@@ -385,18 +388,19 @@
 
 ;;; ---- machine-model allocator predictor ------------------------------------------------------------
 
-(defun gputrack-predict-budget (b guest-bytes slots pic-w pic-h dynamic-pct)
+(defun gputrack-predict-budget (b guest-bytes slots pic-w pic-h dynamic-pct &optional (granule (host-page-size)))
   "predict static/dynamic pool sizes and disjoint per-slot ring slices from machine hints into B -> B.
    GUEST-BYTES: guest memory aperture (e.g. 512 KiB, 4 MiB, 256 MiB).
    SLOTS: desired in-flight ring depth (1..3; 0 auto-selects 2 for <=4 MiB, 3 for >4 MiB).
    PIC-W, PIC-H: output picture dimensions (0 defaults to 640x480).
    DYNAMIC-PCT: dynamic pool share 1..99 (0 picks heuristic: 50% for <=8 MiB, 25% for >8 MiB)."
   (declare (type gputrack-budget b)
-           (type u64 guest-bytes)
+           (type u64 guest-bytes granule)
            (type u32 slots pic-w pic-h dynamic-pct))
-  (let* ((max-bytes (* +gputrack-max-chunks+ +gputrack-chunk-bytes+))
-         (clamped (min max-bytes (max +gputrack-chunk-bytes+ (gt-align-up64 guest-bytes +gputrack-chunk-bytes+))))
-         (chunks (wrap 32 (ash clamped (- +gputrack-chunk-shift+))))
+  (let* ((shift (gpu-page-shift granule)) (page (ash 1 shift))
+         (max-bytes (* +gputrack-max-chunks+ page))
+         (clamped (min max-bytes (max page (gt-align-up64 guest-bytes page))))
+         (chunks (wrap 32 (ash clamped (- shift))))
          (n-slots (if (= slots 0)
                       (if (<= clamped #x400000) 2 3)
                       (min +gputrack-max-slots+ (max 1 slots))))
@@ -408,8 +412,8 @@
                          chunks
                          (min (- chunks 1) (max 1 (wrap 32 (floor (* chunks pct) 100))))))
          (stat-chunks (- chunks dyn-chunks))
-         (dyn-bytes (ash (wrap 64 dyn-chunks) +gputrack-chunk-shift+))
-         (stat-bytes (ash (wrap 64 stat-chunks) +gputrack-chunk-shift+))
+         (dyn-bytes (ash (wrap 64 dyn-chunks) shift))
+         (stat-bytes (ash (wrap 64 stat-chunks) shift))
          (ib-slot (cond ((<= clamped #x100000) #x10000)   ; 64 KiB for <= 1 MiB apertures
                         ((<= clamped #x800000) #x40000)   ; 256 KiB for <= 8 MiB apertures
                         (t #x100000)))                    ; 1 MiB for large apertures
@@ -418,16 +422,17 @@
                         (t #x40000)))                     ; 256 KiB
          (up-slot (wrap 32 (min #x1000000                 ; cap 16 MiB per slot
                                 (max #x40000              ; floor 256 KiB per slot
-                                     (gt-align-up64 dyn-bytes +gputrack-chunk-bytes+)))))
+                                     (gt-align-up64 dyn-bytes page)))))
          (pw (if (= pic-w 0) 640 pic-w))
          (ph (if (= pic-h 0) 480 pic-h))
-         (pic-slot (gt-align-up32 (wrap 32 (* pw ph 4)) +gputrack-chunk-bytes+))
+         (pic-slot (gt-align-up32 (wrap 32 (* pw ph 4)) page))
          (up-ring (* (wrap 64 n-slots) (wrap 64 up-slot)))
          (per-slot (+ (wrap 64 ib-slot) (wrap 64 ka-slot) (wrap 64 up-slot) (wrap 64 pic-slot)))
          (total-ring (* (wrap 64 n-slots) per-slot)))
-    (declare (type u64 max-bytes clamped dyn-bytes stat-bytes up-ring per-slot total-ring)
+    (declare (type u8 shift) (type u32 page) (type u64 max-bytes clamped dyn-bytes stat-bytes up-ring per-slot total-ring)
              (type u32 chunks n-slots pct dyn-chunks stat-chunks ib-slot ka-slot up-slot pw ph pic-slot))
-    (setf (gtb-guest-bytes b) clamped
+    (setf (gtb-granule b) page
+          (gtb-guest-bytes b) clamped
           (gtb-chunk-count b) chunks
           (gtb-slots b) n-slots
           (gtb-static-pool-bytes b) stat-bytes
@@ -510,17 +515,18 @@
         (gt-wrap-waits tr) 0)
   nil)
 
-(defun gputrack-init (tr base guest-bytes slots)
+(defun gputrack-init (tr base guest-bytes slots &optional (page-bytes (host-page-size)))
   "configure TR for guest aperture [BASE, BASE+GUEST-BYTES) and SLOTS (1..3) in-flight ring slots"
-  (declare (type gputrack tr) (type u64 base guest-bytes) (type u32 slots))
+  (declare (type gputrack tr) (type u64 base guest-bytes page-bytes) (type u32 slots))
   (gputrack-reset tr)
-  (let* ((max-bytes (* +gputrack-max-chunks+ +gputrack-chunk-bytes+))
+  (setf (gt-chunk-shift tr) (gpu-page-shift page-bytes))
+  (let* ((max-bytes (* +gputrack-max-chunks+ (ash 1 (gt-chunk-shift tr))))
          (clamped (min max-bytes guest-bytes))
          (chunks (if (= clamped 0)
                      0
                      (min +gputrack-max-chunks+
-                          (wrap 32 (ash (+ clamped (- +gputrack-chunk-bytes+ 1))
-                                        (- +gputrack-chunk-shift+))))))
+                          (wrap 32 (ash (+ clamped (- (ash 1 (gt-chunk-shift tr)) 1))
+                                        (- (gt-chunk-shift tr)))))))
          (n-slots (min +gputrack-max-slots+ (max 1 slots))))
     (declare (type u64 max-bytes clamped) (type u32 chunks n-slots))
     (setf (gt-base tr) base
@@ -541,7 +547,7 @@
 (defun gputrack-apply-budget (tr base b)
   "initialize TR from predicted budget B at guest aperture BASE, assigning disjoint per-slot offsets"
   (declare (type gputrack tr) (type u64 base) (type gputrack-budget b))
-  (gputrack-init tr base (gtb-guest-bytes b) (gtb-slots b))
+  (gputrack-init tr base (gtb-guest-bytes b) (gtb-slots b) (gtb-granule b))
   (let ((ib (gtb-ib-slot-bytes b))
         (ka (gtb-kernarg-slot-bytes b))
         (up (gtb-upload-slot-bytes b))
@@ -570,7 +576,7 @@
 ;;; ---- chunk queries --------------------------------------------------------------------------------
 
 (defun gputrack-chunk-of (tr addr)
-  "4 KiB chunk index of guest address ADDR in TR, or #xFFFFFFFF when outside the aperture"
+  "chunk index of guest address ADDR in TR, or #xFFFFFFFF when outside the aperture"
   (declare (type gputrack tr) (type u64 addr))
   (gt-span-first tr addr 1))
 
@@ -620,7 +626,7 @@
       1 0))
 
 (defun gputrack-range-busy-p (tr addr bytes)
-  "1 when any 4 KiB chunk in [ADDR, ADDR+BYTES) has an uncompleted fence, else 0"
+  "1 when any chunk in [ADDR, ADDR+BYTES) has an uncompleted fence, else 0"
   (declare (type gputrack tr) (type u64 addr bytes))
   (let ((first (gt-span-first tr addr bytes))
         (count (gt-span-count tr addr bytes))
@@ -656,7 +662,7 @@
   nil)
 
 (defun gputrack-mark-cpu-write (tr addr bytes)
-  "record a CPU write over [ADDR, ADDR+BYTES): mark covered 4 KiB chunks dirty-cpu, clear valid/dirty-gpu
+  "record a CPU write over [ADDR, ADDR+BYTES): mark covered chunks dirty-cpu, clear valid/dirty-gpu
    (preserving last-uploaded hash for redundant-write skip), and update write-frequency classification.
    Adjacent chunks outside the range are untouched."
   (declare (type gputrack tr) (type u64 addr bytes))
@@ -692,7 +698,7 @@
   nil)
 
 (defun gputrack-mark-uploaded (tr addr bytes fence hash-p)
-  "mark covered 4 KiB chunks of [ADDR, ADDR+BYTES) uploaded for submission FENCE; when HASH-P /= 0,
+  "mark covered chunks of [ADDR, ADDR+BYTES) uploaded for submission FENCE; when HASH-P /= 0,
    compute and record each chunk's 64-bit content digest via GPUTRACK-HASH-CHUNK -> chunk count"
   (declare (type gputrack tr) (type u64 addr bytes fence) (type u32 hash-p))
   (let ((first (gt-span-first tr addr bytes))
@@ -707,7 +713,7 @@
                          +gt-flag-valid+)))
         (declare (type u32 c) (type u8 f nf))
         (when (/= hash-p 0)
-          (let* ((caddr (+ (gt-base tr) (ash (wrap 64 c) +gputrack-chunk-shift+)))
+          (let* ((caddr (+ (gt-base tr) (ash (wrap 64 c) (gt-chunk-shift tr))))
                  (clen (gt-chunk-len tr c))
                  (h (gputrack-hash-chunk caddr clen)))
             (declare (type u64 caddr clen h))
@@ -771,7 +777,7 @@
                          +gt-flag-valid+)))
         (declare (type u32 c) (type u8 f nf))
         (when (/= hash-p 0)
-          (let* ((caddr (+ (gt-base tr) (ash (wrap 64 c) +gputrack-chunk-shift+)))
+          (let* ((caddr (+ (gt-base tr) (ash (wrap 64 c) (gt-chunk-shift tr))))
                  (clen (gt-chunk-len tr c))
                  (h (gputrack-hash-chunk caddr clen)))
             (declare (type u64 caddr clen h))
@@ -865,7 +871,7 @@
       (return-from gt-chunk-needs-upload-p 0))
     (when (and (/= check-hash 0)
                (/= (logand f +gt-flag-hashed+) 0))
-      (let* ((caddr (+ (gt-base tr) (ash (wrap 64 c) +gputrack-chunk-shift+)))
+      (let* ((caddr (+ (gt-base tr) (ash (wrap 64 c) (gt-chunk-shift tr))))
              (clen (gt-chunk-len tr c))
              (h (gputrack-hash-chunk caddr clen)))
         (declare (type u64 caddr clen h))
@@ -874,7 +880,7 @@
     1))
 
 (defun gputrack-next-upload-range (tr cursor check-hash pool-mode)
-  "find the next contiguous run of dirty-cpu 4 KiB chunks starting at CURSOR -> chunk count (0 when done).
+  "find the next contiguous run of dirty-cpu chunks starting at CURSOR -> chunk count (0 when done).
    Populates GT-RANGE-FIRST, GT-RANGE-COUNT, GT-RANGE-ADDR, GT-RANGE-BYTES, GT-RANGE-POOL, GT-RANGE-NEXT.
    When CHECK-HASH /= 0, skips chunks whose 64-bit content digest still matches the device copy."
   (declare (type gputrack tr) (type u32 cursor check-hash pool-mode))
@@ -897,10 +903,10 @@
                        (= (gt-chunk-needs-upload-p tr c check-hash pool-mode) 1))
             do (setq c (+ c 1)))
       (let* ((cnt (- c first))
-             (off (ash (wrap 64 first) +gputrack-chunk-shift+))
+             (off (ash (wrap 64 first) (gt-chunk-shift tr)))
              (addr (+ (gt-base tr) off))
              (avail (- (gt-guest-bytes tr) off))
-             (bytes (min (ash (wrap 64 cnt) +gputrack-chunk-shift+) avail)))
+             (bytes (min (ash (wrap 64 cnt) (gt-chunk-shift tr)) avail)))
         (declare (type u32 cnt) (type u64 off addr avail bytes))
         (setf (gt-range-first tr) first
               (gt-range-count tr) cnt
@@ -911,7 +917,7 @@
         cnt))))
 
 (defun gputrack-next-download-range (tr cursor)
-  "find the next contiguous run of dirty-gpu 4 KiB chunks starting at CURSOR -> chunk count (0 when done).
+  "find the next contiguous run of dirty-gpu chunks starting at CURSOR -> chunk count (0 when done).
    Populates GT-RANGE-FIRST, GT-RANGE-COUNT, GT-RANGE-ADDR, GT-RANGE-BYTES, GT-RANGE-POOL, GT-RANGE-NEXT."
   (declare (type gputrack tr) (type u32 cursor))
   (let ((hi (min (gt-chunk-count tr) (gt-touched-hi tr)))
@@ -930,10 +936,10 @@
       (loop while (and (< c hi) (/= (logand (aref (gt-flags tr) c) +gt-flag-dirty-gpu+) 0))
             do (setq c (+ c 1)))
       (let* ((cnt (- c first))
-             (off (ash (wrap 64 first) +gputrack-chunk-shift+))
+             (off (ash (wrap 64 first) (gt-chunk-shift tr)))
              (addr (+ (gt-base tr) off))
              (avail (- (gt-guest-bytes tr) off))
-             (bytes (min (ash (wrap 64 cnt) +gputrack-chunk-shift+) avail)))
+             (bytes (min (ash (wrap 64 cnt) (gt-chunk-shift tr)) avail)))
         (declare (type u32 cnt) (type u64 off addr avail bytes))
         (setf (gt-range-first tr) first
               (gt-range-count tr) cnt

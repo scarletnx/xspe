@@ -569,7 +569,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
          (sz64 (* (the (unsigned-byte 64) w) (the (unsigned-byte 64) h) 4)))
     (declare (type (unsigned-byte 32) w h) (type (unsigned-byte 64) gva sz64))
     (if (and (= (mx-valid-gva-p gva) 1) (= bpp 4) (= host-bpp 4) (= xfm 0)
-             (> w 0) (> h 0) (<= sz64 core:+gfx-writeback-limit+))
+             (> w 0) (> h 0) (<= sz64 core:*gfx-writeback-limit*))
         (logand sz64 #xFFFFFFFF)
         0)))
 
@@ -584,7 +584,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
          (sz64 (* (the (unsigned-byte 64) w) (the (unsigned-byte 64) h) (the (unsigned-byte 64) host-bpp))))
     (declare (type (unsigned-byte 32) w h) (type (unsigned-byte 64) gva sz64))
     (if (and (= (mx-valid-gva-p gva) 1) (> bpp 0) (> host-bpp 0) (/= xfm 1)
-             (> w 0) (> h 0) (<= sz64 core:+gfx-writeback-limit+))
+             (> w 0) (> h 0) (<= sz64 core:*gfx-writeback-limit*))
         (logand sz64 #xFFFFFFFF)
         0)))
 

@@ -194,7 +194,7 @@
     #:host-guest-to-host-byte #:host-host-to-guest-byte
     #:define-decoder #:define-engine-entry #:defstore #:define-entry #:define-executor #:define-index-executor #:define-state #:define-state-mirror #:definsn #:defsemantics #:defun-in-place #:fields-encoding #:insn-field-byte
     #:defisa #:f32-round-half-up #:f32-bits #:f64-bits #:find-insn #:find-isa #:guest-page #:host-mem-read128
-    #:host-mem-read16 #:host-mem-read32 #:host-mem-read64 #:host-mem-read8 #:host-mem-write128
+    #:host-page-size #:gpu-page-shift #:host-mem-read16 #:host-mem-read32 #:host-mem-read64 #:host-mem-read8 #:host-mem-write128
     #:host-mem-hash #:host-mem-zero #:host-mem-move #:host-mem-write16 #:host-mem-write32 #:host-mem-write64 #:host-mem-write8 #:host-newline
     #:*guest-wide-memory* #:*wmem-layout* #:guest-wide-page #:wmem-read #:wmem-write #:smem-read #:smem-write #:le-mem #:le-store #:host-wmem-reserve
     #:+mem-wide-bits+ #:mem-wide-p
@@ -616,6 +616,7 @@
     #:rtcache-set-load-box #:rtcache-mark-dirty-box #:rtcache-box-inside-load-p #:rtcache-union-load-box
     #:rtcache-dirty-rows-overlap-p #:do-rtcache-uncovered-rows
     #:rtcache-slot-matches-p #:rtcache-count-stale-rows #:do-rtcache-stale-rows #:rtcache-bind-box
+    #:*gfx-writeback-limit* #:*gfx-writeback-chunk* #:*gfx-writeback-align*
     #:+gfx-writeback-limit+ #:+gfx-writeback-chunk+ #:+gfx-writeback-align+
     #:gfx-readback-tile-w #:gfx-readback-tile-h #:gfx-writeback-batch-fit #:gfx-writeback-batch-pack
     #:gfx-direct-upload-eligible-p #:+gfx-cap-astc-ldr+ #:gfx-astc-passthrough-eligible-p
