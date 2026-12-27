@@ -12,4 +12,5 @@ branch not taken: right
 branch taken: right
 VPANDQ in bytes: xmm1 to 3 4, r/m xmm9 5, xmm16 as each operand 6 6 6, without AVX2 6
 imm8 pairs 19, gp short/lea/zext checks ok
+cat2 vconst/store-fwd/patch checks ok
 failures 0

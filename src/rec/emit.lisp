@@ -862,8 +862,8 @@
   (= *rec-pred-uncond* 1))
 
 (defun rec-clear-const-gpr ()
-  "invalidate the 1-entry Pass-2 constant-GPR fact"
-  (setq *rec-last-const-gpr* #xFFFF)
+  "invalidate the 1-entry Pass-2 constant-GPR fact and immediate context-store forwarding"
+  (setq *rec-last-const-gpr* #xFFFF *rec-store-end* 0 *rec-store-dead* 0)
   nil)
 
 (defun rec-note-const-gpr (g val zero-gpr)
@@ -1398,26 +1398,66 @@
 ;;; Expand it only in the host layer that requests it. ACCESS takes byte count, load flag, register and
 ;;; byte offset. It must preserve a store's source even if the offset needs a register.
 
+;; A context store preserves its source (define-rec-state's contract). When the
+;; very next emitted access reloads the same slot before any other instruction
+;; or branch target intervenes, forward the stored register directly (and rewind
+;; a dead AOT store when fpreg.lisp marks *rec-store-dead*).
+(declaim (type u32 *rec-insn-index* *rec-store-start* *rec-store-end* *rec-store-off* *rec-store-index*)
+         (type u8 *rec-store-src* *rec-store-dead* *rec-store-size*))
+(define-tls *rec-insn-index* *rec-store-start* *rec-store-dead* *rec-store-end*
+            *rec-store-off* *rec-store-index* *rec-store-src* *rec-store-size*)
+(defparameter *rec-insn-index* 0 "index of the instruction being translated in its block")
+(defparameter *rec-store-start* 0)
+(defparameter *rec-store-dead* 0)
+(defparameter *rec-store-end* 0)
+(defparameter *rec-store-off* 0)
+(defparameter *rec-store-index* 0)
+(defparameter *rec-store-src* 0)
+(defparameter *rec-store-size* 0)
+
 (defun rec-slot-bytes (width)
   (declare (type u8 width))
   (cond ((> width 32) 8) ((> width 16) 4) ((> width 8) 2) (t 1)))
 
 (defmacro define-rec-state (access narrow insert scratch other &key narrow-mem custom-field custom-imm custom-u64)
   `(progn
+    (defun rec-ctx-access (size load r off)
+      "load (LOAD 1, zero-extended) or store SIZE bytes between R and [context + OFF], forwarding an immediately preceding store to the same slot"
+      (declare (type u8 size load r) (type u32 off))
+      (when (and (= load 1) (/= *rec-store-end* 0) (= *rec-pos* *rec-store-end*)
+                 (= off *rec-store-off*) (= size *rec-store-size*))
+        (cond ((= size (rec-word-bytes))
+               (when (and (= *rec-aot-frame* 1) (= *rec-store-dead* 1)
+                          (= *rec-insn-index* (+ *rec-store-index* 1)))
+                 (setq *rec-pos* *rec-store-start* *rec-store-end* 0)
+                 (when (< *rec-insn-index* 64)
+                   (setf (aref *rec-aot-ipos* *rec-insn-index*) *rec-pos*)))
+               (rec-mov r *rec-store-src*)
+               (return-from rec-ctx-access nil))
+              ((and (= size 4) (= *rec-aot-frame* 0) (rec-emit-mov-zext r *rec-store-src* 32))
+               (return-from rec-ctx-access nil))))
+      (when (and (= load 0) (= *rec-aot-frame* 1) (= size (rec-word-bytes)))
+        (setq *rec-store-start* *rec-pos*))
+      (,access size load r off)
+      (when (and (= load 0) (or (= size (rec-word-bytes)) (= size 4)))
+        (setq *rec-store-end* *rec-pos* *rec-store-off* off *rec-store-size* size
+              *rec-store-src* r *rec-store-index* *rec-insn-index*))
+      nil)
+
     (defun rec-load-gpr (r g)
       (declare (type u8 r) (type u16 g))
-      (,access *rec-gpr-bytes* 1 r (rec-gpr-off g)))
+      (rec-ctx-access *rec-gpr-bytes* 1 r (rec-gpr-off g)))
 
     (defun rec-store-gpr (g r)
       (declare (type u8 r) (type u16 g))
-      (,access *rec-gpr-bytes* 0 r (rec-gpr-off g)))
+      (rec-ctx-access *rec-gpr-bytes* 0 r (rec-gpr-off g)))
 
     (defun rec-state-in (off width)
       "a temporary loaded with the WIDTH-bit state slot at OFF, zero-extended (rec-state-in's sizes: a byte, a
        halfword, a word or a doubleword by WIDTH)"
       (declare (type u32 off) (type u8 width))
       (let ((r (rec-temp)))
-        (,access (rec-slot-bytes width) 1 r off)
+        (rec-ctx-access (rec-slot-bytes width) 1 r off)
         r))
 
     (defun rec-state-out (off width r)
@@ -1426,7 +1466,7 @@
       ,(if narrow-mem
            `(let ((store (rec-slot-bytes width)))
               (declare (type u8 store))
-              (,access store 0 r off)
+              (rec-ctx-access store 0 r off)
               (when (< width (* 8 store))
                 (,narrow-mem store off (- (ash 1 width) 1)))
               (when (and (= off *rec-br-capture*) (= width (* 8 store))) (rec-emit-br-keep r)))
@@ -1435,7 +1475,7 @@
               (when (< width (* 8 store))
                 (,narrow ,scratch r width)
                 (setq v ,scratch))
-              (,access store 0 v off)
+              (rec-ctx-access store 0 v off)
               (when (= off *rec-br-capture*) (rec-emit-br-keep v))))
       (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))
       nil)
@@ -1450,9 +1490,9 @@
                   (setq *rec-field-dead* (+ *rec-field-dead* 1))
                   (progn
                     (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
-                    (,access 4 1 ,other off)
+                    (rec-ctx-access 4 1 ,other off)
                     (,insert ,other r pos width)
-                    (,access 4 0 ,other off))))
+                    (rec-ctx-access 4 0 ,other off))))
             nil)))
 
     ,@(unless custom-imm
@@ -1460,14 +1500,14 @@
             "store IMM in a byte, halfword or word of guest state without taking a temporary"
             (declare (type u32 off imm) (type u8 width))
             (rec-mov-imm ,other imm)
-            (,access (rec-slot-bytes width) 0 ,other off))))
+            (rec-ctx-access (rec-slot-bytes width) 0 ,other off))))
 
     ,@(unless custom-u64
         `((defun rec-store-u64 (off v)
             "[context + OFF] = V, through the scratch register"
             (declare (type u32 off) (type u64 v))
             (rec-mov-imm ,scratch v)
-            (,access 8 0 ,scratch off))))
+            (rec-ctx-access 8 0 ,scratch off))))
 
     (defun rec-store-pc (off v)
       "the guest's pc or npc at [context + OFF] = V, at its width"
@@ -1479,14 +1519,14 @@
     (defun rec-store-next-pc (r)
       "store the delayed PC without marking the block's main path as writing NPC on a side exit"
       (declare (type u8 r))
-      (,access 4 0 r (rec-npc-off)))
+      (rec-ctx-access 4 0 r (rec-npc-off)))
 
     (defun rec-load-npc (r)
       "load [context + npc] into host GPR R at *rec-pc-bytes* (capped to host word width, endian-aware)"
       (declare (type u8 r))
       (if (and (= (rec-word-bytes) 4) (= *rec-pc-bytes* 8))
-          (,access 4 1 r (if (rec-host-be-p) (+ (rec-npc-off) 4) (rec-npc-off)))
-          (,access *rec-pc-bytes* 1 r (rec-npc-off))))
+          (rec-ctx-access 4 1 r (if (rec-host-be-p) (+ (rec-npc-off) 4) (rec-npc-off)))
+          (rec-ctx-access *rec-pc-bytes* 1 r (rec-npc-off))))
 
     (defun rec-copy-npc-to-pc ()
       "pc = npc in the state (after a native branch, or a call that left the block)"
@@ -1497,22 +1537,22 @@
                 (lo-n (if (rec-host-be-p) (+ (rec-npc-off) 4) (rec-npc-off)))
                 (lo-p (if (rec-host-be-p) (+ (rec-pc-off) 4) (rec-pc-off))))
             (declare (type u32 hi-n hi-p lo-n lo-p))
-            (,access 4 1 ,other hi-n)
-            (,access 4 0 ,other hi-p)
-            (,access 4 1 ,other lo-n)
-            (,access 4 0 ,other lo-p))
-          (progn (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
-                 (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
+            (rec-ctx-access 4 1 ,other hi-n)
+            (rec-ctx-access 4 0 ,other hi-p)
+            (rec-ctx-access 4 1 ,other lo-n)
+            (rec-ctx-access 4 0 ,other lo-p))
+          (progn (rec-ctx-access *rec-pc-bytes* 1 ,other (rec-npc-off))
+                 (rec-ctx-access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
 
     (defun rec-spill-gpr-store (r off)
       "store 64-bit GPR R to spill slot at [context + OFF]"
       (declare (type u8 r) (type u32 off))
-      (,access 8 0 r off))
+      (rec-ctx-access 8 0 r off))
 
     (defun rec-spill-gpr-load (r off)
       "load 64-bit GPR R from spill slot at [context + OFF]"
       (declare (type u8 r) (type u32 off))
-      (,access 8 1 r off))))
+      (rec-ctx-access 8 1 r off))))
 
 (defmacro rec-abi-extra-arg-case (k)
   "dispatch on K (0..4) to the (K+1)-th integer argument register of DEFABI (after arg0 = cpu)"
@@ -1574,6 +1614,7 @@
         *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
         *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
         *rec-last-const-gpr* #xFFFF *rec-last-const-val* 0 *rec-pred-uncond* 1
+        *rec-store-end* 0 *rec-store-dead* 0
         *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
@@ -1585,7 +1626,7 @@
   (declare (type u32 entry))
   (if (= *rec-aot-frame* 1) (rec-aot-load-hot-entry) (rec-load-hot-entry))
   (rec-emit-entry-facts)
-  (setq *rec-loop-body* *rec-pos*)
+  (setq *rec-loop-body* *rec-pos* *rec-store-end* 0 *rec-store-dead* 0)
   ;; a block of an ahead-of-time function's frame is entered here from the function's other blocks, which
   ;; may have written any alias: each is stored at an exit (aot.lisp)
   (when (= *rec-aot-frame* 1)
@@ -2207,12 +2248,11 @@
       (defconstant +rec-pool-max+ 512 "the pool's room: a block never fills an empty pool")
       (defconstant +rec-pool-loads+ 0 "their reads in a block (none)"))
 
-    (declaim (type u32 *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty* *rec-valias-slots*)
+    (declaim (type u32 *rec-npool* *rec-nfix* *rec-vdirty* *rec-valias-slots*)
              (type u8 *rec-valias-n* *rec-vtemps-max*))
-    (define-tls *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty* *rec-valias-n* *rec-vtemps-max* *rec-valias-slots*)
+    (define-tls *rec-npool* *rec-nfix* *rec-vdirty* *rec-valias-n* *rec-vtemps-max* *rec-valias-slots*)
     (defparameter *rec-npool* 0 "the block's 128-bit constants (none)")
     (defparameter *rec-nfix* 0 "their reads (none)")
-    (defparameter *rec-insn-index* 0 "which instruction of its block is being translated (the translator sets it)")
     (defparameter *rec-vdirty* 0 "the vector aliases written and not stored (none)")
     (defparameter *rec-valias-n* 0 "the block's active vector aliases (none)")
     (defparameter *rec-vtemps-max* 0 "peak vector scratch count for the current block (none)")
@@ -2407,6 +2447,7 @@
        (defun rec-patch-rel32 (at)
          "patch the branch ending at AT in *rec-code* to *rec-pos* via DEFABI-RELOCS + DEFINSN"
          (declare (type u32 at))
+         (setq *rec-store-end* 0 *rec-store-dead* 0)
          (let* ((p (- at ,pbytes))
                 (target *rec-pos*)
                 (w ,load-word)

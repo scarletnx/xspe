@@ -62,7 +62,7 @@
 (defconstant +rec-vban-max+ 32 "max distinct state slot offsets banned from vector aliasing per block")
 (defconstant +rec-vconst-max+ 32 "max distinct 128-bit constants tracked per block for constant aliasing")
 
-(declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix* *rec-insn-index*
+(declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix*
                *rec-valias-slots* *rec-vdirty*)
          (type u64 *rec-valias-mask*)
          (type u8 *rec-vtemps-max* *rec-valias-n* *rec-kfree* *rec-kpinned* *rec-vrp-n*
@@ -89,7 +89,7 @@
             *rec-vban-n* *rec-vban-off*
             *rec-vconst-n* *rec-vconst-hi* *rec-vconst-lo* *rec-vconst-uses* *rec-vconst-reg*
             *rec-valias-n* *rec-valias-slots* *rec-valias-mask* *rec-vdirty*
-            *rec-pool* *rec-npool* *rec-nfix* *rec-insn-index*)
+            *rec-pool* *rec-npool* *rec-nfix*)
 (defparameter *rec-vfree* 0 "bitmask of free *rec-vscratch* indices for the current instruction")
 (defparameter *rec-kfree* #xFE "bitmask of predicate/mask registers k1..k7 that are free (unused on hosts without them)")
 (defparameter *rec-kpinned* 0 "bitmask of predicate/mask registers k1..k7 pinned by shared values")
@@ -156,7 +156,6 @@
   "the block's 128-bit constants: low u64, high u64")
 (defparameter *rec-npool* 0)
 (defparameter *rec-nfix* 0)
-(defparameter *rec-insn-index* 0 "index of the instruction being translated in its block")
 
 (defun rec-vbegin-block ()
   "reset per-block GPR first-touch, 128-bit register, state-slot, and constant use counts and vector scratch peak"
@@ -244,7 +243,7 @@
     (let ((s (rec-vslot-intern off)))
       (declare (type u8 s))
       (when (and (< s +rec-vslot-max+) (= (aref *rec-vslot-first* s) 0))
-        (setf (aref *rec-vslot-first* s) 2))))
+        (setf (aref *rec-vslot-first* s) (if (rec-gpr-write-sure-p) 2 1)))))
   nil)
 
 (defun rec-vslot-word0-count (off width)
@@ -274,7 +273,7 @@
     (let ((s (rec-vslot-intern-w off width)))
       (declare (type u8 s))
       (when (and (< s +rec-vslot-max+) (= (aref *rec-vslot-first* s) 0))
-        (setf (aref *rec-vslot-first* s) 2))))
+        (setf (aref *rec-vslot-first* s) (if (rec-gpr-write-sure-p) 2 1)))))
   nil)
 
 (defun rec-vslot-ban (off)
@@ -312,7 +311,7 @@
   (when (and (= *rec-counting* 1) (< g 128))
     (setf (aref *rec-vwrites* g) (rp-wt-add-sat (aref *rec-vwrites* g) *rec-vloop-scale*))
     (when (= (aref *rec-vfirst* g) 0)
-      (setf (aref *rec-vfirst* g) 2)))
+      (setf (aref *rec-vfirst* g) (if (rec-gpr-write-sure-p) 2 1))))
   nil)
 
 (defun rec-vweights-to-rp (read-role write-role call-role uclob-role)
@@ -803,9 +802,9 @@
   (setq *rec-vdirty* 0)
   nil)
 
-(defun rec-vconst-in (hi lo)
-  "a vector register holding the 128-bit constant HI:LO: its block alias (0 instructions), or a temp from the pool"
-  (declare (type u64 hi lo))
+(defun rec-vconst-in (hi lo &optional (want +no-reg+))
+  "a vector register holding the 128-bit constant HI:LO: its block alias (0 instructions), WANT when free, or a temp from the pool"
+  (declare (type u64 hi lo) (type u8 want))
   (let ((n *rec-vconst-n*))
     (declare (type u8 n))
     (dotimes (i n)
@@ -814,7 +813,8 @@
           (declare (type u8 a))
           (when (/= a +no-reg+)
             (return-from rec-vconst-in a))))))
-  (let ((r (rec-vtemp)))
+  (let ((r (if (and (/= want +no-reg+) (not (rec-vpinned-p want))) want (rec-vtemp))))
+    (declare (type u8 r))
     (rec-vconst-emit r hi lo)
     r))
 

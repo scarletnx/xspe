@@ -291,10 +291,20 @@
 
 
 
-  (defun gen-steps (steps params args okinds want new-var emit call constraints widen)
+  (defvar *rec-gen-drop-use* nil
+    "closure (p kind) bound by GEN-PLAN-CORE to release a shared subplan's use without emitting code")
+  (defvar *rec-gen-shared-p* nil
+    "closure (p kind) bound by GEN-PLAN-CORE returning true when P is shared in the current variant")
+  (defvar *rec-gen-flag-vals* nil
+    "list of (flag-plan val-plan var consumed) entries bound by GEN-VARIANT-1 for flag/value reuse")
+
+  (defun gen-steps (steps params args okinds want new-var emit call constraints widen
+                    &key skip-first keep-mid)
     "the forms (through EMIT) of a tile that runs STEPS (isel's X86-TILE-STEPS: a flag pair, a form with
      fixed registers, an 8-bit result) on ARGS (its PARAMS' values, of OKINDS) -> the variable holding
-     its result; WANT the preferred result register. The one allocator of such tiles, by each form's
+     its result (or (values res mid) when KEEP-MID is true); WANT the preferred result register.
+     SKIP-FIRST skips step 0 when an immediately preceding tile already set the same flags.
+     The one allocator of such tiles, by each form's
      constraints (CONSTRAINTS of a form: isel's X86-CONSTRAINTS), whatever the form is:
        - a tied destination is a copy of its input made just before the form (REC-DEST-AVOIDING), or,
          when the form selects by the flags a form of only flags sets just before it (:select, CMOVcc
@@ -311,10 +321,11 @@
          has no byte form (IA-32's ESI and EDI).
      NEW-VAR makes a variable of a type, CALL the form emitting a form on its operands' values (in its
      operand order)"
-    (let* ((res (funcall new-var 'u8)) (mid nil) (prev nil) (early nil)
+    (let* ((run-steps (if skip-first (cdr steps) steps))
+           (res (funcall new-var 'u8)) (mid nil) (prev nil) (early nil)
            (regs (loop for a in args for k in okinds when (and a (eq k :i64)) collect a))
            (mask (reduce #'logior
-                         (loop for s in steps
+                         (loop for s in run-steps
                                for c = (funcall constraints (getf s :form))
                                append (mapcar (lambda (x) (ash 1 x))
                                               (append (mapcar #'car (getf s :ins)) (getf c :outs) (mapcar #'car (getf s :setup)))))
@@ -348,7 +359,7 @@
                  (when (> (length l) n) (error "a step reads more than ~D registers: ~S" n l))
                  (append l (make-list (- n (length l)) :initial-element 255))))
         (when (> (length regs) 4) (error "a tile of more than four register operands: ~S" params))
-        (loop for (s next) on steps
+        (loop for (s next) on run-steps
           do
           (let* ((f (getf s :form)) (c (funcall constraints f)) (ops (x86f-operands f))
                  (bind (getf s :bind)) (to (getf s :to)) (from (getf s :from))
@@ -438,10 +449,174 @@
             (loop for (d . v) in copies do (funcall emit `(unless (= ,d ,v) (rec-temp-free ,d ,target))))
             (loop for (x . sv) in saved do (funcall emit `(rec-restore-if ,x ,sv)))
             (setq prev (and (null target) (remove-if-not #'symbolp reads)))))
-        (when mid (funcall emit `(rec-temp-free ,mid ,res)))
+        (when (and keep-mid mid) (funcall emit `(rec-pin ,mid)))
+        (when (and mid (not keep-mid)) (funcall emit `(rec-temp-free ,mid ,res)))
         (loop for a in args for k in okinds
-              when (eq k :i64) do (funcall emit `(rec-temp-free ,a ,res)))
-        res)))
+              when (and a (eq k :i64)) do (funcall emit `(rec-temp-free ,a ,res)))
+        (if keep-mid (values res mid) res))))
+
+  (defun shared-cc-info (p &optional shared-p-fn)
+    "when P is a 2-step (:cc P C2) flag-preserving select whose one selection arm is an unshared inner
+     (:cc P C1) select on equal producer operands and whose other selection arm is an :i64 :leaf,
+     return (values inner-idx other-idx); else nil"
+    (when (and (fboundp 'op-steps) (consp p) (eq (car p) :op) (consp (second p)) (eq (car (second p)) :cc))
+      (let* ((op (second p)) (okinds (fourth p)) (children (cddddr p))
+             (steps (op-steps op)))
+        (when (and (= (length steps) 2) (= (length children) 4))
+          (let* ((s0 (first steps)) (s1 (second steps))
+                 (c0 (isel::x86-constraints (getf s0 :form)))
+                 (c1 (isel::x86-constraints (getf s1 :form))))
+            (when (and (null (getf s0 :to)) (getf c0 :flags-out)
+                       (eq (getf s1 :to) :out) (getf c1 :select) (not (getf c1 :byte))
+                       (null (getf s1 :ins)) (null (getf s1 :setup)) (null (getf s1 :from)))
+              (flet ((inner-ok-p (q)
+                       (and (consp q) (eq (car q) :op) (consp (second q)) (eq (car (second q)) :cc)
+                            (eq (second (second q)) (second op))
+                            (= (length (cddddr q)) 4)
+                            (equal (first (cddddr q)) (first children))
+                            (equal (second (cddddr q)) (second children))
+                            (not (and shared-p-fn (funcall shared-p-fn q :i64)))
+                            (let ((isteps (op-steps (second q))))
+                              (and (= (length isteps) 2)
+                                   (let ((ic1 (isel::x86-constraints (getf (second isteps) :form))))
+                                     (and (getf ic1 :select) (not (getf ic1 :flags-out)) (not (getf ic1 :byte)))))))))
+                (let ((a2 (third children)) (a3 (fourth children)))
+                  (cond ((and (eq (car a2) :leaf) (eq (third okinds) :i64) (inner-ok-p a3)) (values 3 2))
+                        ((and (eq (car a3) :leaf) (eq (fourth okinds) :i64) (inner-ok-p a2)) (values 2 3))
+                        (t nil))))))))))
+
+  (defun flag-val-unwrap (expr w)
+    "strip outer (WRAP n ...) of width >= W from EXPR"
+    (if (and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "WRAP")
+             (= (length expr) 3) (integerp (second expr)) (>= (second expr) w))
+        (flag-val-unwrap (third expr) w)
+        expr))
+
+  (defun flag-val-sext-fits-p (expr iw)
+    "true when EXPR is statically guaranteed to equal (sext IW (wrap IW EXPR))"
+    (cond ((integerp expr) (and (>= expr (- (ash 1 (1- iw)))) (< expr (ash 1 (1- iw)))))
+          ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "SEXT")
+                (= (length expr) 3) (integerp (second expr)) (<= (second expr) iw))
+           t)
+          (t nil)))
+
+  (defun flag-val-binop-match-p (expr p0 p1 w comm-p)
+    "true when binary EXPR applies an op to P0 and P1 (in either order when COMM-P)"
+    (and (consp expr) (= (length expr) 3)
+         (or (and (tile-param-match-p (second expr) p0 w)
+                  (tile-param-match-p (third expr) p1 w))
+             (and comm-p
+                  (tile-param-match-p (third expr) p0 w)
+                  (tile-param-match-p (second expr) p1 w)))))
+
+  (defun flag-val-imm-match-p (fop vop fargs vargs)
+    "declarative check: 2-reg tile FOP and reg-imm tile VOP compute the same wrapped binary op on identical operands"
+    (when (and (symbolp fop) (symbolp vop) (= (length fargs) 2) (= (length vargs) 2)
+               (equal (first fargs) (first vargs)))
+      (let* ((tf (tile-lookup fop)) (tv (tile-lookup vop))
+             (fp (and tf (getf tf :params))) (vp (and tv (getf tv :params)))
+             (fk (and tf (getf tf :okinds))) (vk (and tv (getf tv :okinds))))
+        (when (and tf tv (not (getf tf :mem)) (not (getf tv :mem))
+                   (equal fk '(:i64 :i64))
+                   (= (length vk) 2) (eq (first vk) :i64)
+                   (consp (second vk)) (eq (car (second vk)) :imm) (integerp (second (second vk))))
+          (let ((iw (second (second vk)))
+                (sext-p (eq (third (second vk)) :sext)))
+            (multiple-value-bind (fe wf) (tile-unwrap-expr (isel::simp (getf tf :body)) 64)
+              (multiple-value-bind (ve wv) (tile-unwrap-expr (isel::simp (getf tv :body)) 64)
+                (when (and (= wf wv) (consp fe) (consp ve) (eq (car fe) (car ve))
+                           (let ((comm-p (and (member (car fe) '(+ * logand logior logxor)) t)))
+                             (and (flag-val-binop-match-p fe (first fp) (second fp) wf comm-p)
+                                  (flag-val-binop-match-p ve (first vp) (second vp) wv comm-p))))
+                  (let ((f1 (flag-val-unwrap (second (second fargs)) wf))
+                        (v1 (flag-val-unwrap (second (second vargs)) wv)))
+                    (cond (sext-p
+                           (or (and (equal f1 v1) (flag-val-sext-fits-p f1 iw))
+                               (and (integerp f1) (integerp v1)
+                                    (= (core:wrap wf f1) (core:wrap wf (core:sext iw (core:wrap iw v1)))))))
+                          (t
+                           (and (integerp f1) (integerp v1)
+                                (= (core:wrap wf f1) (core:wrap wf (core:wrap iw v1)))))))))))))))
+
+  (defun flag-val-match-p (flag-plan val-plan)
+    "true when FLAG-PLAN (:cfout1/:ofout1/:cfout/:ofout) computes the same :i64 intermediate value as VAL-PLAN"
+    (and (eq (third flag-plan) :i64) (eq (third val-plan) :i64)
+         (every (lambda (c) (and (consp c) (eq (car c) :leaf))) (cddddr val-plan))
+         (let ((fop (second flag-plan)) (vop (second val-plan))
+               (fargs (cddddr flag-plan)) (vargs (cddddr val-plan)))
+           (cond ((and (consp fop) (member (car fop) '(:cfout1 :ofout1)))
+                  (or (and (eq vop (second fop))
+                           (or (equal fargs vargs)
+                               (and (= (length fargs) 2) (= (length vargs) 2)
+                                    (fboundp 'commutative-2-i64-op-p) (commutative-2-i64-op-p vop)
+                                    (equal (first fargs) (second vargs))
+                                    (equal (second fargs) (first vargs)))))
+                      (flag-val-imm-match-p (second fop) vop fargs vargs)))
+                 ((and (consp fop) (member (car fop) '(:cfout :ofout))
+                       (consp vop) (eq (car vop) :cf)
+                       (eq (second vop) (second fop)) (eq (third vop) (third fop)))
+                  (equal fargs vargs))
+                 (t nil)))))
+
+  (defun variant-flag-val-pairs (order share max-pairs)
+    "collect up to MAX-PAIRS unconditional (flag-plan val-plan nil nil) reuse pairs across ORDER"
+    (when (and (fboundp 'op-steps) (> max-pairs 0) (not (and share (getf (cdr share) :spill))))
+      (let ((flags nil) (used-f nil) (used-v nil) (pairs nil))
+        (labels ((uncond-ops (p fn)
+                   (when (and (consp p) (eq (car p) :op) (not (eq (second p) :when)))
+                     (dolist (c (cddddr p)) (uncond-ops c fn))
+                     (funcall fn p)))
+                 (uncond-write-p (w)
+                   (and (not (then-write-p w))
+                        (not (eq (caar w) :field))
+                        (not (eq (caar w) :call))
+                        (not (eq (caar w) :call-arg))
+                        (not (plan-same (cdr w) (car w))))))
+          (loop for w in order for wi from 0
+                when (uncond-write-p w)
+                  do (uncond-ops (cdr w)
+                       (lambda (p)
+                         (let ((op (second p)))
+                           (when (and (consp op) (member (car op) '(:cfout1 :ofout1 :cfout :ofout))
+                                      (eq (third p) :i64)
+                                      (find :mid (op-steps op) :key (lambda (s) (getf s :to))))
+                             (push (cons wi p) flags))))))
+          (setq flags (nreverse flags))
+          (when flags
+            (loop for w in order for wj from 0
+                  when (uncond-write-p w)
+                    do (uncond-ops (cdr w)
+                         (lambda (p)
+                           (when (and (< (length pairs) max-pairs) (not (member p used-v :test #'eq)))
+                             (let ((hit (find-if (lambda (fe)
+                                                   (and (< (car fe) wj)
+                                                        (not (member (cdr fe) used-f :test #'eq))
+                                                        (flag-val-match-p (cdr fe) p)))
+                                                 flags)))
+                               (when hit
+                                 (push (cdr hit) used-f)
+                                 (push p used-v)
+                                 (push (list (cdr hit) p nil nil) pairs))))))))
+          (nreverse pairs)))))
+
+  (defun flag-val-headroom (writes order share)
+    "number of extra :i64 scratch registers available for cross-write flag/value reuse in ORDER"
+    (if (or (not (fboundp 'op-steps)) (and share (getf (cdr share) :spill)))
+        0
+        (let* ((main (remove-if #'then-write-p (remove-if (lambda (w) (member (caar w) '(:call :call-arg))) writes)))
+               (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
+               (est-staged (if has-gpr-write
+                               (count-if (lambda (w)
+                                           (let ((plan (cdr w)))
+                                             (and (not (then-write-p w)) (eq (plan-kind (car w) plan) :i64)
+                                                  (consp plan) (eq (car plan) :leaf)
+                                                  (consp (second plan)) (eq (car (second plan)) :reg))))
+                                         order)
+                               0))
+               (base (+ (store-watch-temps writes (if share (getf (cdr share) :temps) (writes-temps writes)))
+                        (if (find :field writes :key #'caar) 1 0)
+                        est-staged)))
+          (max 0 (- (rec-gen-nscratch) base)))))
 
   (defun mem-leaf-p (p)
     "a value of the pool a form reads from memory (POOL-OPERANDS)"
@@ -2387,8 +2562,12 @@
   (defun variant-ops-1 (writes &optional (plan :compute))
     "VARIANT-OPS in the operand order bound, with :WHEN emitted between its
      condition and its conditional effect (matching GEN-PLAN's REC-COND-SKIP)"
-    (let ((plan (if (eq plan :compute) (writes-plan writes) plan))
-          (pw (writes-pool-operands writes)))
+    (let* ((plan (if (eq plan :compute) (writes-plan writes) plan))
+           (pw (writes-pool-operands writes))
+           (share (if (member plan '(nil :none)) nil (share-ensure-index plan pw)))
+           (ordered-pw (isel::write-order pw))
+           (fv-pairs (variant-flag-val-pairs ordered-pw share (flag-val-headroom pw ordered-pw share)))
+           (skip-vals (mapcar #'second fv-pairs)))
       (if (member plan '(nil :none))
           (labels ((ops (p)
                      (cond ((null p) nil)
@@ -2396,11 +2575,23 @@
                            ((eq (car p) :static) (append (ops (third p)) (ops (fourth p))))
                            ((and (eq (car p) :op) (eq (second p) :when))
                             (append (ops (fifth p)) (list :when) (ops (sixth p))))
+                           ((member p skip-vals :test #'eq) nil)
+                           ((shared-cc-info p)
+                            (multiple-value-bind (inner-idx other-idx) (shared-cc-info p)
+                              (declare (ignore other-idx))
+                              (append (ops (nth inner-idx (cddddr p))) (list (third (second p))))))
                            (t (append (mapcan (lambda (o) (ops (second o))) (isel::ordered-operands p))
                                       (list (second p)))))))
-            (mapcan (lambda (w) (ops (cdr w))) (isel::write-order pw)))
-          (let ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) pw))
-                (out nil))
+            (mapcan (lambda (w) (ops (cdr w))) ordered-pw))
+          (let* ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) pw))
+                 (s-ids (getf (cdr share) :ids))
+                 (s-uses (getf (cdr share) :uses-ht))
+                 (shared-p-fn (lambda (q k)
+                                (let* ((pid (and s-ids (gethash q s-ids)))
+                                       (kk (and pid (plan-kkey k pid)))
+                                       (uses (and kk (gethash kk s-uses))))
+                                  (and uses (> uses 1) t))))
+                 (out nil))
             (isel::walk-shared
               pw (lambda (target) (cdr (assoc target kinds :test #'equal)))
               (lambda (p kind first args)
@@ -2415,8 +2606,9 @@
                                (if tail
                                    (setf (cdr tail) (cons :when after-cond))
                                    (push :when out))))))
-                      ((and first (not (eq first :static)) (not (member (car p) '(:leaf :call))))
-                       (push (second p) out)))
+                      ((and first (not (eq first :static)) (not (member (car p) '(:leaf :call)))
+                            (not (member p skip-vals :test #'eq)))
+                       (push (if (shared-cc-info p shared-p-fn) (third (second p)) (second p)) out)))
                 out))
             (nreverse out)))))
 
@@ -2604,7 +2796,7 @@
                             ((const-slot x) (push `(setq ,v (rec-vstate-in (rec-spill-off ,(const-slot x)))) forms))
                             (t (let ((c (new-var '(unsigned-byte 128))))
                                  (push `(setq ,c (wrap 128 ,x)) forms)
-                                 (push `(setq ,v (rec-vconst-in (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c)))
+                                 (push `(setq ,v (rec-vconst-in (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c) ,want))
                                        forms))))
                       v))
                    ((member kind '(:f32 :f64))
@@ -2719,6 +2911,48 @@
                                 (push entry (getf (cdr share) :defs))))
                             (setq last-repeat nil)
                             r)))))
+               (drop-use (p kind)
+                 (let* ((pid (and s-ids (gethash p s-ids)))
+                        (kk (and pid (plan-kkey kind pid)))
+                        (uses (and kk (member (kind-class kind) share-kinds) (not (eq (car p) :static))
+                                   (not (pool-leaf-p p kind))
+                                   (gethash kk s-uses)))
+                        (shared (and uses (> uses 1) (not (and (eql spill 2) (eq (car p) :leaf)))))
+                        (spilled (and shared
+                                      (case spill
+                                        (1 (gethash kk s-spill))
+                                        (2 (and (member (kind-class kind) '(:i64 :v128))
+                                                (not (eq (car p) :leaf))
+                                                (not (gethash kk s-roots)))))))
+                        (kdefs (and shared (not spilled) (gethash kk s-defs)))
+                        (def (and kdefs
+                                  (find-if (lambda (d)
+                                             (or (null (second d)) (loop for x on path thereis (eq x (second d)))))
+                                           kdefs))))
+                   (when def
+                     (when path (setf (fourth def) nil))
+                     (when (fourth def)
+                       (decf (fourth def))
+                       (when (= (fourth def) 0)
+                         (let ((outer (find-if (lambda (f) (member kk (first f) :test #'eql)) frames :from-end t)))
+                           (if outer
+                               (progn
+                                 (setf (fourth def) nil)
+                                 (push (cons kind (third def)) (second outer)))
+                               (progn
+                                 (push `(,(ecase (kind-class kind) (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
+                                         ,(third def))
+                                       forms)
+                                 (push `(,(ecase (kind-class kind) (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
+                                         ,(third def) 255)
+                                       forms)))))))))
+               (shared-p (p kind)
+                 (let* ((pid (and s-ids (gethash p s-ids)))
+                        (kk (and pid (plan-kkey kind pid)))
+                        (uses (and kk (member (kind-class kind) share-kinds) (not (eq (car p) :static))
+                                   (not (pool-leaf-p p kind))
+                                   (gethash kk s-uses))))
+                   (and uses (> uses 1) t)))
                (node-1 (p kind want)
                  (cond
                    ((eq (car p) :leaf) (leaf (second p) kind want))
@@ -2743,7 +2977,9 @@
                       (setq path outer)
                       (push `(rec-patch-rel32 ,skip) forms)
                       nil))
-                   (t (funcall emit-op p kind want #'new-var #'emit #'operands #'node #'const-slot)))))
+                   (t (let ((*rec-gen-drop-use* #'drop-use)
+                            (*rec-gen-shared-p* #'shared-p))
+                        (funcall emit-op p kind want #'new-var #'emit #'operands #'node #'const-slot))))))
         (let ((root (node plan kind want)))
           ;; a shared value that is this write's result: pinned to the commits
           (when (and share root)
@@ -2806,6 +3042,7 @@
                                       0))
                                  writes))))
            (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
+           (flag-vals (variant-flag-val-pairs order share (flag-val-headroom writes order share)))
            (staged 0)
            (emit nil) (commit nil) (vars nil))
       ;; the hook of a space held in the state (DEFMEM :slot) hears of one store an instruction; the wide
@@ -2846,7 +3083,10 @@
                          ;; the shared registers this plan made, under their new names for the plans after it
                          (when share
                            (dolist (d (getf (cdr share) :defs))
-                             (let ((new (cdr (assoc (third d) alist)))) (when new (setf (third d) new))))))
+                             (let ((new (cdr (assoc (third d) alist)))) (when new (setf (third d) new)))))
+                         (dolist (fv flag-vals)
+                           (let ((new (and (third fv) (cdr (assoc (third fv) alist)))))
+                             (when new (setf (third fv) new)))))
                          ;; A multi-target instruction with a :gpr commit may overwrite a hot GPR alias
                          ;; before a later commit reads it: stage (:leaf (:reg ...)) roots into fresh temps
                          (when (and has-gpr-write (not no-commit) (not (then-write-p w)) (eq kind :i64)
@@ -2942,7 +3182,8 @@
                                    (rec-spill-const ,slot (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c))
                                    :held ,slot)
                            emit))))
-        (let ((*rec-gen-store-slow* slow2))
+        (let ((*rec-gen-store-slow* slow2)
+              (*rec-gen-flag-vals* flag-vals))
           (dolist (w (if early (cons (find :trap order :key #'caar) (remove :trap order :key #'caar)) order))
             ;; the trap conditions are tested once every value is computed, before the first store; first,
             ;; where a host form would trap itself (EARLY), and their register is free again then
@@ -3120,22 +3361,23 @@
                   (rec-need-temps ,(+ (store-watch-temps writes (if share (getf (cdr share) :temps) (writes-temps writes)))
                                       ;; a field's commit copies an alias to a temporary
                                       (if (find :field writes :key #'caar) 1 0)
+                                      (length flag-vals)
                                       staged))
                   (rec-need-vtemps ,(+ (if share (getf (cdr share) :vtemps) (writes-temps writes :v128))
                                        (if (some (lambda (w) (> (plan-count (cdr w) #'table-op-p) 0)) writes) 2 0)))
                   ,@(mapcar (lambda (g) `(rec-gpr-count ,g)) gprs)
-                  ,@(if (or trap calls conservative-p)
+                  ,@(if (or (and trap cold-exact-p) calls conservative-p)
                         (mapcar (lambda (g) `(rec-gpr-read ,g)) gprs)
                         (append (mapcar (lambda (g) `(rec-gpr-read ,g)) gpr-reads)
                                 (mapcar (lambda (g) `(rec-gpr-write ,g))
                                         (set-difference gpr-writes gpr-reads :test #'equal))))
                   ,@(mapcar (lambda (g) `(rec-vcount ,g)) vgprs)
-                  ,@(if (or trap calls conservative-p)
+                  ,@(if (or (and trap cold-exact-p) calls conservative-p)
                         (mapcar (lambda (g) `(rec-vread ,g)) vgprs)
                         (append (mapcar (lambda (g) `(rec-vread ,g)) vreads)
                                 (mapcar (lambda (g) `(rec-vwrite ,g)) vwrites)))
                   ,@(mapcar (lambda (o) `(rec-vslot-count ,o)) vslots)
-                  ,@(if (or trap calls)
+                  ,@(if (or (and trap cold-exact-p) calls)
                         (mapcar (lambda (o) `(rec-vslot-read ,o)) vslots)
                         (append (mapcar (lambda (o) `(rec-vslot-read ,o))
                                         (remove-duplicates (append vslot-reads vslot-cond-writes) :test #'equal))
@@ -3150,7 +3392,7 @@
                                        (declare (type (unsigned-byte 128) c))
                                        (rec-vconst-count (ldb (byte 64 64) c) (ldb (byte 64 0) c) ,n)))))
                             vconsts)
-                  ,@(if (or trap calls)
+                  ,@(if (or (and trap cold-exact-p) calls)
                         (mapcar (lambda (s) `(rec-vslot-word0-read (rec-state-off ,s) (rec-state-width ,s))) w0-all)
                         (append (mapcar (lambda (s) `(rec-vslot-word0-read (rec-state-off ,s) (rec-state-width ,s))) w0-reads)
                                 (mapcar (lambda (s) `(rec-vslot-word0-write (rec-state-off ,s) (rec-state-width ,s)))

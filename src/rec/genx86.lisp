@@ -548,17 +548,44 @@
   (defun gen-x86-op (p kind want new-var emit operands node const-slot)
     "x86-64/IA-32 :op emitter callback for GEN-PLAN-CORE"
     (declare (ignore kind))
+    (let ((fv-hit (find-if (lambda (e) (and (eq (second e) p) (third e) (not (fourth e)))) *rec-gen-flag-vals*)))
+      (when fv-hit
+        (loop for c in (cddddr p) for k in (fourth p)
+              when *rec-gen-drop-use* do (funcall *rec-gen-drop-use* c k))
+        (setf (fourth fv-hit) t)
+        (funcall emit `(rec-unpin ,(third fv-hit)))
+        (return-from gen-x86-op (third fv-hit))))
     (cond
       ((op-steps (second p))
        (destructuring-bind (op rkind okinds &rest children) (cdr p)
-         (declare (ignore rkind children))
-         (let ((steps (op-steps op)))
-           (gen-steps steps (getf (tile-of op) :params) (funcall operands p) okinds want
-                      new-var emit
-                      (lambda (form vals) (gen-x86-form-call (x86f-name form) vals))
-                      #'isel::x86-constraints
-                      (and (some (lambda (s) (getf (isel::x86-constraints (getf s :form)) :byte)) steps)
-                           (widen-form (getf (first steps) :form)))))))
+         (declare (ignore rkind))
+         (let ((steps (op-steps op))
+               (fv-prod (find-if (lambda (e) (and (eq (first e) p) (null (third e)))) *rec-gen-flag-vals*)))
+           (multiple-value-bind (inner-idx other-idx) (shared-cc-info p *rec-gen-shared-p*)
+             (if inner-idx
+                 (let* ((v-inner (funcall node (nth inner-idx children) (nth inner-idx okinds) 255))
+                        (_ (when *rec-gen-drop-use*
+                             (funcall *rec-gen-drop-use* (first children) (first okinds))
+                             (funcall *rec-gen-drop-use* (second children) (second okinds))))
+                        (v-other (funcall node (nth other-idx children) (nth other-idx okinds) 255))
+                        (sargs (list nil nil
+                                     (if (= inner-idx 2) v-inner v-other)
+                                     (if (= inner-idx 3) v-inner v-other))))
+                   (declare (ignore _))
+                   (gen-steps steps (getf (tile-of op) :params) sargs okinds want
+                              new-var emit
+                              (lambda (form vals) (gen-x86-form-call (x86f-name form) vals))
+                              #'isel::x86-constraints nil :skip-first t))
+                 (multiple-value-bind (res mid)
+                     (gen-steps steps (getf (tile-of op) :params) (funcall operands p) okinds want
+                                new-var emit
+                                (lambda (form vals) (gen-x86-form-call (x86f-name form) vals))
+                                #'isel::x86-constraints
+                                (and (some (lambda (s) (getf (isel::x86-constraints (getf s :form)) :byte)) steps)
+                                     (widen-form (getf (first steps) :form)))
+                                :keep-mid (and fv-prod t))
+                   (when (and fv-prod mid) (setf (third fv-prod) mid))
+                   res))))))
       ((and (consp (second p)) (member (car (second p)) '(:xmm :fpflags)))
        ;; scalar float form on values in general registers (:xmm form) or MXCSR flag tile (:fpflags form)
        (destructuring-bind ((x name) rkind okinds &rest children) (cdr p)
