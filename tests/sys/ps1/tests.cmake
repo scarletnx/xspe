@@ -32,6 +32,14 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_eval_test(ps1_schedopt ${ps1_lisp} ${ps1_t}/schedopt.lisp)
     # R3000A busy-wait proving (waits.lisp): exact cycle/insn parity against --no-idle-skip
     xspe_eval_test(ps1_waits ${ps1_lisp} ${ps1_t}/waits.lisp)
+    # R3000A busy-wait proving through the recompiler's run loop (waitsrec.cmake)
+    if(TARGET ${XSPE_PREFIX})
+        add_test(NAME ps1_waits_rec
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+                -DCTIL_OPTS=@${xspe_ctil_optdir}/ps1_waits_rec.rsp
+                "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_MIPS}" -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_waits_rec -P ${ps1_t}/waitsrec.cmake)
+    endif()
     # batched voice-outer SPU-BATCH-RUN bit-exact parity against scalar SPU-SAMPLE
     xspe_eval_test(ps1_spuopt ${ps1_lisp} ${ps1_t}/spuopt.lisp)
     xspe_lower_run(lower_ps1_spuopt ps1_spuopt ${ps1_lisp} ${ps1_t}/spuopt.lisp)

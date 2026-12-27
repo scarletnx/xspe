@@ -51,7 +51,10 @@
 ;;   - DMA regs (1F801080h..1F8010FFh): change only on DMA event or CPU write.
 ;;   - CDROM status (1F801800h, 1 byte only; 1F801801h..1F801803h pop FIFOs): changes only on CDROM event or write.
 ;;   - GPUSTAT (1F801814h): changes at *GPU-BUSY-UNTIL*, video beam transitions, or *NEXT-EVENT*.
-;;   - SPU STAT (1F801DAEh): changes only on SPU event or CPU write.
+;;   - SPU STAT (1F801DAEh): its capture-half bit (bit 11) flips only at 256-sample boundaries;
+;;     SPU-SCHEDULE (spu.lisp, SPU-SCHED-BATCHES = 8 * 32 = 256 samples) places an SPU event on
+;;     every 256-sample boundary, so SPU STAT changes only on an SPU event or CPU write.
+;;     (If SPU-SCHED-BATCHES ever exceeds 8, SPU STAT must compute its next 256-sample flip instead.)
 ;; Timers (1F801100h..1F80112Fh), GPUREAD, CDROM FIFOs, SIO0 data and MDEC stay unlisted and break any proof.
 (define-wait-quiet ps1-io-wait-quiet (a)
   (#x1F801044 4 :until *next-event*)
