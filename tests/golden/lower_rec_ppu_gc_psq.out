@@ -1,0 +1,7 @@
+PASS fast-psq-float
+PASS quantized-gqr
+PASS special-psq-l
+PASS lsqe-trap
+PASS fp-unavail-trap
+PASS cross-page-line
+0 failures
