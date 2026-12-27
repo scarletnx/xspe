@@ -6,4 +6,6 @@ ok INT_STATUS W1C deasserts GIC SPI 73 and LIC bank 2 bit 9
 ok CONT_SYNCPT_VSYNC increments syncpt 5 on frame end
 ok SYNCPT_SOFT_RESET self-clears
 ok SYNCPT_SOFT_RESET drops queued FRAME_DONE syncpt 6
+ok WIN_A, WIN_B and WIN_C_INCR_SYNCPT REG_WR_SAFE increment theirs
+ok WIN_B_INCR_SYNCPT FRAME_DONE waits for the frame
 [exit 0]

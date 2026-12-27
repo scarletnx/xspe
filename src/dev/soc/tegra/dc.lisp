@@ -45,6 +45,10 @@
 ;;;; the host interface, or with NO_STALL drops the method and sets
 ;;;; INCR_SYNCPT_ERROR's bit); its depth is not in the TRM: past 16
 ;;;; waiting increments a write is refused.
+;;;; DC_CMD_WIN_A_INCR_SYNCPT (008h), WIN_B's (010h) and WIN_C's (018h;
+;;;; [LINUXDC]) are the windows' own: the same conditions here, REG_WR_SAFE
+;;;; at once since an activation is *(unverified: that the numbers mean the
+;;;; same for a window)*. Their increments wait in the one FIFO.
 ;;;;
 ;;;; The DC is a client of the MC's SMMU (its ASID register MC_SMMU_DC_ASID,
 ;;;; 240h: [AMS] tegra_mc.hpp; Horizon's kernel attaches DeviceName_Dc to

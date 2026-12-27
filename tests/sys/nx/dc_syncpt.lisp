@@ -1,5 +1,5 @@
 ;;;; dc_syncpt.lisp - tests for T210 DC window activation, FRAME_END/V_BLANK IRQ -> GIC SPI 73 + LIC bank 2 bit 9,
-;;;; DC_CMD_GENERAL_INCR_SYNCPT, DC_CMD_CONT_SYNCPT_VSYNC, and SYNCPT_SOFT_RESET (UNVERIFIED live boot).
+;;;; DC_CMD_GENERAL_INCR_SYNCPT and the windows' own, DC_CMD_CONT_SYNCPT_VSYNC, and SYNCPT_SOFT_RESET (UNVERIFIED live boot).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.nx.soc)
@@ -71,6 +71,15 @@
          (soc-read32 (+ +dc+ #x04)) 0)
   (soc-advance +frame-us+)
   (check "SYNCPT_SOFT_RESET drops queued FRAME_DONE syncpt 6"
-         (syncpt 6) 0))
+         (syncpt 6) 0)
+  ;; DC_CMD_WIN_A/B/C_INCR_SYNCPT (008h, 010h, 018h): REG_WR_SAFE (cond=3) after an activation, FRAME_DONE at a frame
+  (w32 (+ +dc+ (* 4 #x08)) #x30A)
+  (w32 (+ +dc+ (* 4 #x10)) #x30B)
+  (w32 (+ +dc+ (* 4 #x18)) #x30C)
+  (check "WIN_A, WIN_B and WIN_C_INCR_SYNCPT REG_WR_SAFE increment theirs"
+         (list (syncpt 10) (syncpt 11) (syncpt 12)) '(1 1 1))
+  (w32 (+ +dc+ (* 4 #x10)) #x50B)
+  (check "WIN_B_INCR_SYNCPT FRAME_DONE waits for the frame"
+         (list (syncpt 11) (progn (soc-advance +frame-us+) (syncpt 11))) '(1 2)))
 
 (test-dc-syncpt)

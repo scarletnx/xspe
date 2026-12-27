@@ -1947,9 +1947,10 @@
   nil)
 
 (defun soc-dc-incr (d off v mask)
-  "DC_CMD_GENERAL_INCR_SYNCPT: its sync point now, or at a frame (dc.lisp, [T210TRM] 24.5.6)"
+  "DC_CMD_GENERAL_INCR_SYNCPT (0h) and windows A to C's DC_CMD_WIN_x_INCR_SYNCPT (20h, 40h, 60h): the sync point
+   now, or at a frame (dc.lisp, [T210TRM] 24.5.6)"
   (declare (type tegra-dc d) (type u32 off v mask))
-  (when (and (= off 0) (logbitp 0 mask))
+  (when (and (or (= off 0) (= off #x20) (= off #x40) (= off #x60)) (logbitp 0 mask))
     (let ((i (tdc-general-syncpt d v)))
       (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i))))
   nil)

@@ -8859,6 +8859,12 @@ code is never translated or copied. Cite the file and the commit.
   the ALC5640 family's registers after reset, the part's bits in 00h, the
   vendor and device IDs. Used by src/dev/bus/i2c.
 
+- **[LINUXDC]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-27 for
+  facts only: drivers/gpu/drm/tegra/dc.h, the numbers of the display
+  controller's registers for the windows' sync points
+  (DC_CMD_WIN_A_INCR_SYNCPT 008h, WIN_B's 010h, WIN_C's 018h). Used by
+  src/dev/soc/tegra/dc.lisp.
+
 - **[LINUXFALCON]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-26
   for facts only: drivers/gpu/drm/tegra/falcon.h (SHA-256
   b35b054f43a2ba7c4bf11baa4577665b0b9006a44c4a1228bf20225b7873a6d5) and
