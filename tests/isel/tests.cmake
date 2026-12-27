@@ -11,6 +11,18 @@ xspe_eval_test(isel_lanedag ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_IS
 xspe_eval_test(isel_x86vec_dedup ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/x86vec_dedup.lisp)
 # a plan of lanes on registers twice as wide: each form's on a ymm proved, a table that is wrong refused
 xspe_eval_test(isel_ymmlanes ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/ymmlanes.lisp)
+# bitwise functions of three lanes as the truth table of VPTERNLOGD, each plan proved: on a build CPU of every feature,
+# and on Zen 3's features, which have no such form
+set(isel_ternlog_zen3 ${XSPE_X86})
+list(TRANSFORM isel_ternlog_zen3 REPLACE "src/isa/x86/hostall\\.lisp$" "tests/isel/hostzen3.lisp")
+add_test(NAME isel_ternlog
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_ternlog.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/ternlog.lisp)
+set_tests_properties(isel_ternlog PROPERTIES PASS_REGULAR_EXPRESSION "ternlog: PASS, [1-9]")
+add_test(NAME isel_ternlog_avx2
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_ternlog_avx2.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${isel_ternlog_zen3} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/ternlog.lisp)
+set_tests_properties(isel_ternlog_avx2 PROPERTIES PASS_REGULAR_EXPRESSION "ternlog: PASS, 0 forms")
 # a value assembled field by field: fields of one value merged, a constant added once, a common term out of a
 # choice (tile.lisp's FIELD-SUM-ALTERNATIVES ...), each spelling proved, the x86-64 lane cover of a float's fields
 xspe_eval_test(isel_lanefields ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/lanefields.lisp)

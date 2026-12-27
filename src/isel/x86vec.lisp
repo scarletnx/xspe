@@ -26,7 +26,9 @@
 ;;;; tries: the core vocabulary's lane identities, true on any host (tile.lisp,
 ;;;; LANE-ALTERNATIVES, proved in tests/isel/spux86l.lisp and checked with ucas
 ;;;; over their domains; the float lanes' NaN rules on the exact lane tiles,
-;;;; fexact.lisp), and x86's own comparison masks.
+;;;; fexact.lisp), x86's own comparison masks, and a bitwise function of up to
+;;;; three values as the truth table of the form that computes any such function
+;;;; (VPTERNLOGD, X86-TERN-ALTERNATIVES).
 
 (in-package :isel)
 
@@ -580,8 +582,190 @@
       (cdr *x86-vec-tiles*)))
 
   (defun x86-vec-width-tiles (w)
-    "the lane tiles of width W"
-    (remove-if-not (lambda (tl) (eq (getf tl :rkind) (lane-kind w))) (x86-vec-tiles)))
+    "the lane tiles of width W, first those of a truth table (X86-TERN-TILES) where the search has their form"
+    (flet ((wide (tiles) (remove-if-not (lambda (tl) (eq (getf tl :rkind) (lane-kind w))) tiles)))
+      (append (wide (x86-tern-held)) (wide (x86-vec-tiles)))))
+
+  ;; ---- a bitwise function of three values as its truth table ----------------------------
+  ;; A form with an 8-bit immediate that is the truth table of its three operands' bits (VPTERNLOGD) computes
+  ;; every bitwise function of them. As a pattern its SDM body, the OR of eight minterms, matches no guest
+  ;; expression; so beside that body it has a lane tile whose body is (X86-TERN w table a b c), and a guest's
+  ;; tree of bitwise operations and choices over at most three values is spelled so, the table worked out from
+  ;; the tree. That a form is one is read off its lane body (X86-TERN-PARAMS), no form is named; a search whose
+  ;; host has none has no such tile and no such spelling. A plan is proved by the form's SDM body, as any.
+
+  (defun x86-tern (w table a b c)
+    "the W-bit lane whose bit h is bit (a_h << 2) + (b_h << 1) + c_h of TABLE"
+    (loop for k below 8
+          sum (if (logbitp k table)
+                  (ldb (byte w 0) (logand (if (logbitp 2 k) a (lognot a)) (if (logbitp 1 k) b (lognot b)) (if (logbitp 0 k) c (lognot c))))
+                  0)))
+
+  (defun x86-tern-params (lanes)
+    "the parameters (three operands, then the immediate) of a form of the lane bodies LANES (X86-FORM-LANES) that
+     is X86-TERN of them, or nil: a body of bitwise operations and choices by the immediate alone is one function
+     at each bit, so its value for each immediate on operands that hold the eight cases is the whole function"
+    (loop for (w params body okinds) in lanes
+          for vecs = (butlast params)
+          for k = (lane-kind w)
+          when (and (equal okinds (list k k k '(:imm 8 :zext)))
+                    (labels ((bitwise-p (x)
+                               (cond ((integerp x) (member x (list 0 -1 (1- (ash 1 w)))))
+                                     ((atom x) (member x vecs))
+                                     ((member (car x) '(logand logior logxor lognot)) (every #'bitwise-p (cdr x)))
+                                     ((eq (car x) 'wrap) (and (eql (second x) w) (bitwise-p (third x))))
+                                     ((eq (car x) 'if)
+                                      (and (= (length x) 4) (not (mentions-p (second x) vecs)) (every #'bitwise-p (cddr x)))))))
+                      (bitwise-p body))
+                    (let ((fn (eval `(function (lambda ,params ,body)))))
+                      (dotimes (table 256 t)
+                        (unless (= (ldb (byte 8 0) (funcall fn #xF0 #xCC #xAA table)) table) (return nil)))))
+            return params))
+
+  (defvar *x86-tern-tiles* nil "(x86 tiles . X86-TERN-TILES)")
+
+  (defun x86-tern-lanes (params)
+    "the lane bodies (X86-FORM-LANES) of a truth table form over PARAMS (X86-TERN-PARAMS), at every lane width"
+    (loop for w in *lane-widths* for k = (lane-kind w)
+          collect (list w params `(x86-tern ,w ,(fourth params) ,@(butlast params)) (list k k k '(:imm 8 :zext)))))
+
+  (defun x86-tern-tiles ()
+    "the lane tiles, of every width, of the truth table forms among the :v128 tiles (X86-TILES)"
+    (let ((tiles (x86-tiles)))
+      (unless (eq (car *x86-tern-tiles*) tiles)
+        (setq *x86-tern-tiles*
+              (cons tiles (loop for tl in tiles
+                                for params = (x86-tern-params (getf tl :lanes))
+                                when params
+                                  append (loop for (w ps body okinds) in (x86-tern-lanes params)
+                                               collect (list :op (getf tl :op) :rkind (lane-kind w) :params ps
+                                                             :okinds okinds :body body))))))
+      (cdr *x86-tern-tiles*)))
+
+  (defvar *x86-tern-held* nil "(tern tiles search tiles . X86-TERN-HELD)")
+
+  (defun x86-tern-held ()
+    "those of X86-TERN-TILES whose form the search has (*TILE-SOURCE*): a host table of fewer tiles has none"
+    (let ((tern (x86-tern-tiles)))
+      (when tern
+        (let ((tiles (funcall *tile-source*)) (memo *x86-tern-held*))
+          (unless (and (eq (first memo) tern) (eq (second memo) tiles))
+            (setq memo (list* tern tiles
+                              (let ((ops (remove-if-not (lambda (op) (find op tiles :key (lambda (x) (getf x :op)) :test #'eq))
+                                                        (remove-duplicates (mapcar (lambda (tl) (getf tl :op)) tern)))))
+                                (remove-if-not (lambda (tl) (member (getf tl :op) ops)) tern)))
+                  *x86-tern-held* memo))
+          (cddr memo)))))
+
+  (defvar *x86-vec-wide-tiles* nil "(X86-YMM-TILES . X86-VEC-WIDE-TILES)")
+
+  (defun x86-vec-wide-tiles ()
+    "X86-YMM-TILES, a truth table form's with its table's lane bodies first, so that VEC-WIDE-PLAN finds it"
+    (let ((tiles (x86-ymm-tiles)))
+      (unless (eq (car *x86-vec-wide-tiles*) tiles)
+        (setq *x86-vec-wide-tiles*
+              (cons tiles (loop for tl in tiles
+                                for params = (x86-tern-params (getf tl :lanes))
+                                collect (if params (list* :lanes (append (x86-tern-lanes params) (getf tl :lanes)) tl) tl)))))
+      (cdr *x86-vec-wide-tiles*)))
+
+  (defun x86-tern-node (x w)
+    "X, a W-bit lane's value, as (op operand...) with op one of logand, logior, logxor (two operands), lognot and
+     if (its test as the mask of all ones or 0), or nil when it is none of them. A cut to the lane is left out:
+     X86-TERN-IMM refuses a value that needs it"
+    (let ((ones (1- (ash 1 w))))
+      (labels ((pair (op args)
+                 (and (cdr args) (list op (if (cddr args) (cons op (butlast args)) (first args)) (car (last args)))))
+               (mask (p) (list 'if p ones 0)))
+        (case (and (consp x) (car x))
+          ((logand logior logxor) (pair (car x) (cdr x)))
+          (lognot x)
+          (wrap (let ((y (third x)))
+                  (and (eql (second x) w) (consp y)
+                       (if (eq (car y) 'lognot) (list 'logxor (second y) ones) (x86-tern-node y w)))))
+          (if (destructuring-bind (p a &optional (b 0)) (cdr x)
+                (cond ((and (eql a ones) (eql b 0))
+                       (case (and (consp p) (cdr p) (car p))
+                         (not (list 'logxor (mask (second p)) ones))
+                         ((and or) (let ((n (pair (car p) (cdr p))))
+                                     (and n (list (if (eq (car p) 'and) 'logand 'logior) (mask (second n)) (mask (third n))))))))
+                      ((and (eql a 0) (eql b ones)) (list 'logxor (mask p) ones))
+                      (t (list 'if (mask p) a b)))))))))
+
+  (defun x86-tern-static-p (x)
+    (or (static-p x) (lane-constant-p x)))
+
+  (defun x86-tern-cuts (x w depth)
+    "the sets (lists) of at most three W-bit values that X, a W-bit lane's value, is a bitwise function of, itself
+     the first, at most DEPTH operations below X and twelve of them"
+    (if (member x (list 0 -1 (1- (ash 1 w))))
+        (list nil)
+        (let ((node (and (> depth 0) (not (x86-tern-static-p x)) (x86-tern-node x w)))
+              (self (and (or (x86-lane-fits-p x w) (let ((u (lane-uwidth x))) (and u (<= u w)))) (list (list x))))
+              (sets (list nil)))
+          (dolist (y (cdr node))
+            (let ((below (x86-tern-cuts y w (1- depth))) (next nil))
+              (dolist (a sets)
+                (dolist (b below)
+                  (let ((u (append a (remove-if (lambda (v) (member v a :test #'equal)) b))))
+                    (when (<= (length u) 3) (pushnew u next :test #'equal)))))
+              (setq sets (nreverse next))))
+          (append self (and node (subseq sets 0 (min (length sets) 12)))))))
+
+  (defun x86-tern-gates (x inputs w)
+    "how many two-operand operations X is above INPUTS, x86's and-not one of them"
+    (if (or (integerp x) (member x inputs :test #'equal))
+        0
+        (let* ((node (x86-tern-node x w)) (args (cdr node)) (ones (1- (ash 1 w))))
+          (flet ((not-p (y) (and (consp y) (not (member y inputs :test #'equal))
+                                 (let ((n (x86-tern-node y w)))
+                                   (or (eq (car n) 'lognot) (and (eq (car n) 'logxor) (member ones (cdr n))))))))
+            (+ (loop for y in args sum (x86-tern-gates y inputs w))
+               (case (car node)
+                 (logand (if (some #'not-p args) 0 1))
+                 (if (cond ((or (member 0 (cdr args)) (eql (second args) ones)) 1) ((eql (third args) ones) 2) (t 3)))
+                 (t 1)))))))
+
+  (defun x86-tern-imm (x slots w)
+    "the truth table of X over SLOTS, the three operands (one may stand in two), 0 in the cases where one operand
+     would be two different bits; nil when X has bits above its W"
+    (labels ((value (y)
+               (let ((k (position y slots :test #'equal)))
+                 (cond (k (nth k '(#xF0 #xCC #xAA)))
+                       ((eql y (1- (ash 1 w))) #xFF)
+                       ((integerp y) y)
+                       (t (destructuring-bind (op . args) (x86-tern-node y w)
+                            (let ((vs (mapcar #'value args)))
+                              (if (eq op 'if)
+                                  (logior (logand (first vs) (second vs)) (logand (lognot (first vs)) (third vs)))
+                                  (apply op vs)))))))))
+      (let ((v (value x)))
+        (and (<= 0 v #xFF)
+             (loop for k below 8
+                   when (and (logbitp k v)
+                             (loop for a in slots for i in '(2 1 0)
+                                   always (loop for b in slots for j in '(2 1 0)
+                                                always (or (not (equal a b)) (eq (logbitp i k) (logbitp j k))))))
+                     sum (ash 1 k))))))
+
+  (defun x86-tern-alternatives (x w)
+    "X, a W-bit lane's value, as X86-TERN of three values, where the search has a tile of it and that saves an
+     operation: at most four, those that take in most operations first. The operand the form overwrites is a
+     value computed for it where there is one, no mask (others may read that too) before a mask; one known at
+     translation comes last, where the form reads memory"
+    (when (and (consp x) (member (car x) '(logand logior logxor wrap if))
+               (let ((body (getf (first (funcall *tile-source*)) :body))) ; X86-VEC-WIDTH-TILES' first, if any
+                 (and (consp body) (eq (car body) 'x86-tern))))
+      (flet ((rank (y) (cond ((x86-tern-static-p y) 3) ((atom y) 2) ((and (eq (car y) 'if) (eql (fourth y) 0)) 1) (t 0))))
+        (let ((cuts (loop for s in (x86-tern-cuts x w 4)
+                          for gates = (if s (x86-tern-gates x s w) 0)
+                          when (and (> gates 1) (notevery #'x86-tern-static-p s))
+                            collect (cons gates (stable-sort (copy-list s) #'< :key #'rank)))))
+          (setq cuts (stable-sort cuts #'> :key #'car))
+          (loop for s in (mapcar #'cdr (subseq cuts 0 (min (length cuts) 4)))
+                for slots = (list (first s) (or (second s) (first s)) (car (last s)))
+                for imm = (x86-tern-imm x slots w)
+                when imm collect `(x86-tern ,w ,imm ,@slots))))))
 
   ;; ---- the cover's hooks --------------------------------------------------------------
 
@@ -593,7 +777,8 @@
   (defun x86-lane-alternatives (expr kind)
     "the other spellings of EXPR as a lane of KIND: the core vocabulary's lane identities (tile.lisp,
      LANE-ALTERNATIVES; the float lanes' NaN rules read from the exact lane tiles, fexact.lisp), with x86's
-     comparison masks (X86-LANE-CMP-ALTERNATIVES) where the float rules are, deduplicated under lane width W"
+     comparison masks (X86-LANE-CMP-ALTERNATIVES) where the float rules are and its truth tables
+     (X86-TERN-ALTERNATIVES), deduplicated under lane width W"
     (let ((w (lane-kind-width kind)))
       (when (and w (consp expr))
         (let* ((outer *uwidth-leaf*)
@@ -614,7 +799,7 @@
                                    r))
                              ;; with a sign-bit count as a leading-zero count (bytefn.lisp: VPLZCNTD, no CLS)
                              (append (lane-alternatives expr w nil) (cls-alternatives expr w))))
-               (host (append (x86-lane-host-alternatives expr w) (fexact-nan-blind expr w))))
+               (host (append (x86-lane-host-alternatives expr w) (x86-tern-alternatives expr w) (fexact-nan-blind expr w))))
           (remove-duplicates (remove expr (append host core) :test #'equal) :test #'equal)))))
 
   ;; ---- a byte gather (the :lane-cover too) ---------------------------------------------
@@ -709,7 +894,7 @@
                             (and hi (list :op (getf por :op) :v128 '(:v128 :v128) lo hi)))))
         (when lane
           (let ((eo (vec-even-odd-plan w params body lane arg-plans)) (best nil) (bc nil))
-            (dolist (plan (list (and (not (and eo (< w 32))) (halves)) eo (vec-wide-plan w lane arg-plans tiles (x86-ymm-tiles) *tile-cost*))
+            (dolist (plan (list (and (not (and eo (< w 32))) (halves)) eo (vec-wide-plan w lane arg-plans tiles (x86-vec-wide-tiles) *tile-cost*))
                           (values bc best))
               (when plan
                 ;; its subplans priced once each, as a variant's are (tile.lisp's WALK-SHARED)
