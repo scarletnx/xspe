@@ -67,8 +67,15 @@ benchmarks live in `.claude/rules/`.
   - Run only the `-L golden` tests and the tests of the changed files in one targeted `ctest -j6 -R <regex>` job.
   - Never run full `ctest` on a small change. Restore `-DXSPE_ACCEPT=OFF` on the final check.
   - Skip tree-wide `ci_*`, `cmake_*` and `claude_*` lint unless their inputs changed. Mark the PR ready when green.
-  - Update golden files that your change moved in the same PR, with reasons. Never update goldens that fail on `main`
-    at the base ("fails on main", tell the author). A timeout is a failure.
+  - Keep each test at or below 5 minutes cold. If a change adds or slows a test above 5 minutes, divide it, share its
+    search, or fix the cause.
+  - If a PR adds a search, proof or walk, give its cold run time before and after the change with an empty search cache.
+  - If a test cannot run a check because the host lacks a required tool, report it as skipped, never as passed.
+  - Do not let one broken build target stop unrelated tests.
+  - Run affected tests that need no GPU on CI, for the change and its merge base. Use local hardware only for checks
+    that CI cannot run (GPU, consoles, AVX-512, and timings).
+  - Update golden files that your change moved in the same PR, with reasons, so `main` stays green. Never update
+    goldens that fail on `main` at the base ("fails on main", tell the author). A timeout is a failure.
 - **Run each test one time. Do not verify everything before a merge.**
   - The author runs the tests of the changed area. Write the command, the commit and the counts under `Verification`.
     Write what nobody ran under `Unverified / Skipped`, with the name of the card, console or system that it needs.

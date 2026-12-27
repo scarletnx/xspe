@@ -8,6 +8,7 @@
 
 <!--
 Paste the exact commands run and their observed results/counts (build, ctest, affected-tests.py, or tools/ci checks).
+If this PR adds or changes a search, proof, or AST/IR walk, state its cold run time before and after with an empty search cache.
 Example:
 - `cmake --build build --target ctil kit` — exit 0
 - `ctest --test-dir build -j12 -R '^(...)$' --output-on-failure` — 12/12 passed, 0 failed, 0 timeouts
@@ -15,14 +16,14 @@ Example:
 
 ## Unverified / Skipped
 
-<!-- List any skipped tests or unverified paths (e.g. hardware GPUs/consoles), or write `None.`. -->
+<!-- List any skipped tests or unverified paths (e.g. missing optional tools, hardware GPUs/consoles), or write `None.`. -->
 
 ## Sign-off checklist
 
 Check every box (`- [x]`) before merge. Enforced by `.github/workflows/pr-contract.yml`.
 If an item does not apply, check it and append `— N/A: <concrete reason>` (never bare `N/A`).
 
-- [ ] **[build]** Affected targets build cleanly with no new warnings.
-- [ ] **[tests]** Ran affected tests (`ctest` / `tools/ci` suites) with zero new failures and zero timeouts.
-- [ ] **[goldens]** Updated and verified every affected golden file (and restored `XSPE_ACCEPT=OFF`).
+- [ ] **[build]** Affected targets build cleanly with no new warnings, and no broken target stops unrelated tests.
+- [ ] **[tests]** Ran affected tests (`ctest` / `tools/ci` suites, using CI `tests.yml` at the commit and merge base for non-GPU tests and local hardware only for what CI cannot run) with zero new failures, zero timeouts, no test over 5 min cold, explicit skipped status for missing tools (never silent pass), and cold before/after times reported for any added or changed search, proof, or walk.
+- [ ] **[goldens]** Updated and verified every golden file moved by this PR with reasons (and restored `XSPE_ACCEPT=OFF`), leaving `main` green.
 - [ ] **[track]** PR uses a `[Phase 3]` / `[Track A..E]` / `[Phase 2]` title prefix and touches only its track's owned paths in `docs/plan.md` (or cites cross-track owner ack in `Summary`).
