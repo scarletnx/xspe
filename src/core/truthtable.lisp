@@ -79,7 +79,7 @@
   (defun tern-node (x w)
     "X, a W-bit lane's value, as (op operand...) with op one of logand, logior, logxor (two operands), lognot and
      if (its test as the mask of all ones or 0), or nil when it is none of them. A cut to the lane is left out:
-     TERN-IMM refuses a value that needs it"
+     TERN-IMM makes it"
     (let ((ones (1- (ash 1 w))))
       (labels ((pair (op args)
                  (and (cdr args) (list op (if (cddr args) (cons op (butlast args)) (first args)) (car (last args)))))
@@ -90,14 +90,15 @@
           (wrap (let ((y (third x)))
                   (and (eql (second x) w) (consp y)
                        (if (eq (car y) 'lognot) (list 'logxor (second y) ones) (tern-node y w)))))
-          (if (destructuring-bind (p a &optional (b 0)) (cdr x)
-                (cond ((and (eql a ones) (eql b 0))
-                       (case (and (consp p) (cdr p) (car p))
-                         (not (list 'logxor (mask (second p)) ones))
-                         ((and or) (let ((n (pair (car p) (cdr p))))
-                                     (and n (list (if (eq (car p) 'and) 'logand 'logior) (mask (second n)) (mask (third n))))))))
-                      ((and (eql a 0) (eql b ones)) (list 'logxor (mask p) ones))
-                      (t (list 'if (mask p) a b)))))))))
+          (if (when (= (length x) 4)
+                (destructuring-bind (p a b) (cdr x)
+                  (cond ((and (eql a ones) (eql b 0))
+                         (case (and (consp p) (cdr p) (car p))
+                           (not (list 'logxor (mask (second p)) ones))
+                           ((and or) (let ((n (pair (car p) (cdr p))))
+                                       (and n (list (if (eq (car p) 'and) 'logand 'logior) (mask (second n)) (mask (third n))))))))
+                        ((and (eql a 0) (eql b ones)) (list 'logxor (mask p) ones))
+                        (t (list 'if (mask p) a b))))))))))
 
   (defun tern-cuts (x w depth static-p fits-p)
     "the sets (lists) of at most three W-bit values that X, a W-bit lane's value, is a bitwise function of, itself
@@ -132,17 +133,21 @@
 
   (defun tern-imm (x slots w)
     "the truth table of X over SLOTS, the three operands (one may stand in two), 0 in the cases where one operand
-     would be two different bits; nil when X has bits above its W"
+     would be two different bits; nil when X has bits above its W in one of the eight cases. A value is worked out
+     as those cases' bits in the lane, and above them (from bit 8) their bits above it"
     (labels ((value (y)
                (let ((k (position y slots :test #'equal)))
                  (cond (k (nth k '(#xF0 #xCC #xAA)))
                        ((eql y (1- (ash 1 w))) #xFF)
-                       ((integerp y) y)
+                       ((integerp y) (logand y #xFFFF))
+                       ((and (eq (car y) 'wrap) (eql (second y) w)) (logand (value (third y)) #xFF))
                        (t (destructuring-bind (op . args) (tern-node y w)
                             (let ((vs (mapcar #'value args)))
-                              (if (eq op 'if)
-                                  (logior (logand (first vs) (second vs)) (logand (lognot (first vs)) (third vs)))
-                                  (apply op vs)))))))))
+                              (case op
+                                (lognot (logxor (first vs) #xFFFF))
+                                (if (let ((m (* #x101 (logand (first vs) #xFF))))
+                                      (logior (logand m (second vs)) (logand (logxor m #xFFFF) (third vs)))))
+                                (t (apply op vs))))))))))
       (let ((v (value x)))
         (and (<= 0 v #xFF)
              (loop for k below 8
@@ -164,7 +169,7 @@
                             collect (cons gates (stable-sort (copy-list s) #'< :key #'rank)))))
           (setq cuts (stable-sort cuts #'> :key #'car))
           (loop for s in (mapcar #'cdr (subseq cuts 0 (min (length cuts) 4)))
-                for slots = (list (first s) (or (second s) (first s)) (car (last s)))
+                for slots = (list (first s) (if (third s) (second s) (first s)) (car (last s)))
                 for imm = (tern-imm x slots w)
                 when imm collect `(tern-lane ,w ,imm ,@slots))))))
 
