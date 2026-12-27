@@ -385,7 +385,8 @@
               ;; IL set, D A I F, SS restored; EL and SP kept
               (a64-set-pstate cpu (logior (logand (a64-pstate cpu) #xD) (logand spsr #x2003C0) #x100000))
               (a64-set-pstate cpu (logand spsr #x3003CD)))
-          (setf (a64-excl-on cpu) 0 (a64-event cpu) 1)
+          (a64-excl-clear cpu)
+          (setf (a64-event cpu) 1)
           (a64-branch-addr cpu elr (a64-el cpu))))))
 
 ;;; ---- WFI, WFE, SEV ---------------------------------------------------------------------
@@ -461,8 +462,9 @@
     (setf (aref (a64-sr cpu) +sr-vmpidr-el2+) (a64-mpidr cpu))
     (setf (a64-pstate cpu) #x3CD (a64-nzcv cpu) 0)
     (setf (a64-pc cpu) (a64-rvbar cpu) (a64-npc cpu) (a64-rvbar cpu))
-    (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-excl-on cpu) 0 (a64-unpriv cpu) 0
+    (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-unpriv cpu) 0
           (a64-warm-req cpu) 0 (a64-refused cpu) 0 (a64-claim cpu) 0 (a64-pmcnten cpu) 0 (a64-pmovs cpu) 0 (a64-pmint cpu) 0)
+    (a64-excl-clear cpu)
     (a64-tlb-flush cpu)
     (a64-timer-changed)
     nil))

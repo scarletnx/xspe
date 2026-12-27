@@ -33,13 +33,21 @@
 (defbus a64-bus a64 :order :le :addr-width 64 :sizes (8 16 32 64) :space 39 :args ((ns u1)) :addr-arg pa
   :defmem nil)
 
-(declaim (notinline a64-excl-global a64-bus-fetch-direct-p))
+(declaim (notinline a64-excl-global a64-bus-fetch-direct-p a64-bus-data-direct-p))
 
 (defun a64-bus-fetch-direct-p (pa-page ns)
   "1 when every aligned 32-bit word in the 4 KiB physical page PA-PAGE (security NS) is plain
    wide-space RAM readable via (wmem-read 32 (+ pa-page off) :le) with no bus side effects; 0
    otherwise. A machine overriding A64-BUS-READ32 may override this for its direct RAM pages"
   (declare (type u64 pa-page) (type u1 ns) (ignore pa-page ns))
+  0)
+
+(defun a64-bus-data-direct-p (pa-page ns write-p)
+  "1 when aligned 1/2/4/8-byte data accesses (WRITE-P 0 read, 1 write) to the 4 KiB physical
+   page PA-PAGE (security NS) are plain wide-space RAM accesses via WMEM-READ/WMEM-WRITE with no
+   bus side effects (outside cross-core exclusive snoops, which A64-WRITE gates separately); 0
+   otherwise. A machine overriding A64-BUS-READ*/WRITE* may override this for plain RAM pages"
+  (declare (type u64 pa-page) (type u1 ns write-p) (ignore pa-page ns write-p))
   0)
 
 (defun a64-excl-global (cpu pa ns size store)
