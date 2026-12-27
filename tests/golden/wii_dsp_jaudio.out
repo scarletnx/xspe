@@ -3,4 +3,5 @@ jaudio-sync-per-frame: ok
 jaudio-combined-0d: ok
 jaudio-light: ok
 jaudio-swap-reset: ok
+jaudio-vpb: ok
 [exit 0]

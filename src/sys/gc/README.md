@@ -31,7 +31,7 @@ PowerPC manual's ([PPC32PEM]); each file says which it takes and what it leaves 
 | `si.lisp` | the serial interface: four channels, the poll, the communication buffer, a standard controller on each connected host pad |
 | `dsp.lisp` | the DSP's interface: the mailboxes (`defcommands dsp-hle-mail`), the control register, the init microcode's mail, ARAM and its DMA, the audio DMA's registers and 32/48 kHz sample output |
 | `ax.lisp` | GameCube AX and Wii AXWii DSP HLE command-list processor, DSP-ADPCM/PCM voice decoder, SRC, filters, and stereo/AUX mixer |
-| `jaudio.lisp` | declarative DSP microcode CRC catalog (`def-dsp-ucodes`) and JAudio DSP HLE command/mail protocols (`defcommands`: default, sync-per-frame, combined-0D, light, and 10-word ucode swap/resume) |
+| `jaudio.lisp` | declarative DSP microcode CRC catalog (`def-dsp-ucodes`), JAudio VPB layout (`def-jaudio-vpb-layout`) and voice lifecycle updates, and JAudio DSP HLE command/mail protocols (`defcommands`: default, sync-per-frame, combined-0D, light, and 10-word ucode swap/resume) |
 | `ai.lisp` | the audio interface: its control, the stream's sample counter and interrupt |
 | `rvz.lisp` | WIA and RVZ headers, group lookup, Zstandard decoding and packed junk reconstruction |
 | `di.lisp` | the disc interface: cover status, disc image mounting, DI commands (`INQUIRY`, `READ`, `READ_DISC_ID`, `SEEK`, `REQUEST_ERROR`) and DMA reads into RAM |
