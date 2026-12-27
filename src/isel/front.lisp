@@ -1686,7 +1686,7 @@
                                               ((or (null narrow-source) (guest-wide-state-p isa items sl fl))
                                                (let* ((exact (search-with pair-source memos port-memo))
                                                       (fast-items
-                                                        (when (and exact (not (eq strategy :best)))
+                                                        (when exact
                                                           (let* ((ltiles (loop for tl in (funcall pair-source)
                                                                                for b = (getf tl :body)
                                                                                when (and (eq (getf tl :rkind) :v128)
@@ -1777,7 +1777,7 @@
   (defun guest-proof-effects (isa insn guards writes assume &key host slots files extra-readers fpr-compat
                                                                  (carried 0) (write-contract (guest-write-contract isa)))
     "-> guest writes for SAT proof (memory-model = #'identity) and optional pin assumption; HOST's own trap
-     conditions in a (:trap) write (GUEST-EFFECTS)"
+     conditions in a (:trap) write (GUEST-EFFECTS); a cold guard's are in WRITES alone"
     (let* ((specials (guest-register-specials insn))
            (loose (remove-if-not (lambda (a)
                                    (or (guest-flag-field-p insn (car a))
@@ -1806,7 +1806,7 @@
                             (every (lambda (g) (guest-proof-guard-implied-p g plain-guards)) static))
                        e :fail)))))
         (let ((e (try loose)))
-          (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets))
+          (if (and (not (eq e :fail)) (or (equal (mapcar #'car e) targets) (equal (mapcar #'car e) (remove *guest-trap-place* targets :test #'equal))))
               (values e nil)
               (values (try assume) `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume))))))))
 
