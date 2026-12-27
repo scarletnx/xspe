@@ -75,6 +75,7 @@
   "a state is about to be loaded, over a run that has booted: its own fuses are kept"
   (soc-state-resume)
   (soc-ram-changed)
+  (soc-watch-drop)
   (blk-state-forget)
   (soc-user-keep)
   nil)

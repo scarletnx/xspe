@@ -227,6 +227,47 @@
   (setq *soc-halt-gen* (wrap 64 (+ *soc-halt-gen* 1))
         *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
   nil)
+
+;; The pages of memory that a proof or a kept translation read (the ADSP's: sys/nx/adsp): who keeps such a thing marks
+;; the pages (SOC-WATCH) and keeps *SOC-WATCH-GEN*; a CPU's store to a marked page changes it, and all marks go. A
+;; device writes memory only when a register of it is written, or where SOC-ADVANCE moves a channel: *SOC-TOUCH-GEN*,
+;; which who keeps such a thing keeps too. A mark stands for each page with the same 12 low bits of its number: a
+;; store to another such page only makes the proof be made again.
+(declaim (type (simple-array (unsigned-byte 8) (4096)) *soc-watch*) (type u64 *soc-watch-gen*))
+(defparameter *soc-watch* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *soc-watch-gen* 0)
+(define-run-variables *soc-watch* *soc-watch-gen*)
+
+(defun soc-watch-drop ()
+  "a page watched may have changed: every mark goes, and what was kept with it"
+  (dotimes (i 4096) (setf (aref *soc-watch* i) 0))
+  (setq *soc-watch-gen* (wrap 64 (+ *soc-watch-gen* 1)))
+  (soc-halt-bump)
+  nil)
+
+;; a CPU that keeps pages it may store to without asking the bus (the main cores') does not keep a marked one
+(declaim (notinline soc-watch-added))
+(defun soc-watch-added ()
+  "hook called when a page gets its mark; overridden by CCPLEX"
+  nil)
+
+(declaim (inline soc-watch soc-watched-p soc-watch-store))
+(defun soc-watched-p (pa)
+  "1 when the page of physical PA has a mark"
+  (declare (type u64 pa))
+  (if (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) 1 0))
+(defun soc-watch (pa)
+  "the page of physical PA is read by something that is kept"
+  (declare (type u64 pa))
+  (when (= (soc-watched-p pa) 0)
+    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) 1)
+    (soc-watch-added))
+  nil)
+(defun soc-watch-store (pa)
+  "a store to memory at physical PA"
+  (declare (type u64 pa))
+  (when (/= (aref *soc-watch* (ldb (byte 12 12) pa)) 0) (soc-watch-drop))
+  nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words
 ;; 8-11 the secure boot key (the fuses' SBK, which the boot ROM leaves in slot 14: SOC-SBK)
@@ -435,7 +476,7 @@
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))
         *soc-wait-hint* 0)
-  (soc-halt-bump)
+  (soc-watch-drop)
   (soc-ram-changed)
   nil)
 
@@ -830,6 +871,8 @@
   (loop while (>= *soc-us* *soc-next-frame*) do
     (soc-dc-frame *dc*)
     (soc-dc-frame *dcb*)
+    ;; a sync point may let a waiting channel go on, which writes memory
+    (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
     (setq *soc-next-frame* (+ *soc-next-frame* +frame-us+)))
   nil)
 
@@ -1360,6 +1403,8 @@
                              (soc-write32 apb v #xFFFFFFFF))
                            (let ((v (soc-read32 apb)))
                              (unless (= pa +tmc-fault+)
+                               (soc-watch-store pa)
+                               (when (> n 1) (soc-watch-store (+ pa (- n 1))))
                                (dotimes (i n) (dev-dma-write8 (+ pa i) (ldb (byte 8 (* 8 i)) v))))))
                        (tapb-moved *apbdma* ch n)
                        (setq guard (+ guard 1)))))))
@@ -2369,9 +2414,10 @@
   (when (= *wait-proving* 1) (setq *wait-broken* 1))
   ;; a store to memory changes no register: a core that waits looks at none of it, and the one whose
   ;; exclusive it clears is woken by its event, which the CCPLEX's snoop sets and counts here itself
-  (when (soc-device-p pa)
-    (soc-note pa v 1)
-    (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
+  (if (soc-device-p pa)
+      (progn (soc-note pa v 1)
+             (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
+      (soc-watch-store pa))
   (soc-bus-write32 pa v mask)
   nil)
 

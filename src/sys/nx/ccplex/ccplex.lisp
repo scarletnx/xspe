@@ -206,9 +206,14 @@
   (soc-ram-fetch-direct-p pa-page ns))
 
 (defun a64-bus-data-direct-p (pa-page ns write-p)
-  "1 for plain wide-space IRAM or non-carveout DRAM pages (both RW on T210, outside guest profiling)"
-  (declare (type u64 pa-page) (type u1 ns write-p) (ignore write-p))
-  (soc-ram-fetch-direct-p pa-page ns))
+  "1 for plain wide-space IRAM or non-carveout DRAM pages (both RW on T210, outside guest profiling); a store to
+   a page with a mark (SOC-WATCH) goes through the bus, which drops what was kept"
+  (declare (type u64 pa-page) (type u1 ns write-p))
+  (if (and (= write-p 1) (= (soc-watched-p pa-page) 1)) 0 (soc-ram-fetch-direct-p pa-page ns)))
+
+(defun soc-watch-added ()
+  "a page got its mark: no core goes on storing to it without the bus"
+  (a64-data-write-flush-all))
 
 (defun ccplex-sync-excl-mask ()
   "rebuild *A64-EXCL-MASK* from the four cores' A64-EXCL-ON flags (after reset or state load)"
@@ -767,6 +772,18 @@
       (ccplex-step)
       (setq ran (+ ran 1))
       (when (and (< ran most) (= *soc-halt-gen* hgen))
+        (setq ran (+ ran (ccplex-stretch (- most ran))))))
+    ran))
+
+(defun ccplex-run-to-touch (most)
+  "CCPLEX-RUN that ends also with the step in which *SOC-TOUCH-GEN* changes, which *SOC-HALT-GEN*'s change is too"
+  (declare (type u32 most))
+  (let ((touch *soc-touch-gen*) (ran 0))
+    (declare (type u64 touch) (type u32 ran))
+    (loop while (and (< ran most) (= *soc-touch-gen* touch)) do
+      (ccplex-step)
+      (setq ran (+ ran 1))
+      (when (and (< ran most) (= *soc-touch-gen* touch))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
 

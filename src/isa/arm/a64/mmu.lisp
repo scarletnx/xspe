@@ -215,6 +215,11 @@
           (aref *a64-dw-tag* i) 0))
   nil)
 
+(defun a64-data-write-flush-all ()
+  "invalidate every core's L0 data write page cache"
+  (dotimes (i +a64-data-total+) (setf (aref *a64-dw-tag* i) 0))
+  nil)
+
 (defun a64-tlb-flush (cpu)
   "the TLB empty (every TLBI; a write of the translation's registers)"
   (declare (type a64 cpu))

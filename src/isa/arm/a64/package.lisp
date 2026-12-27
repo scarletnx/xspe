@@ -21,7 +21,7 @@
     #:a64-bus-read8 #:a64-bus-read16 #:a64-bus-read32 #:a64-bus-read64
     #:a64-bus-write8 #:a64-bus-write16 #:a64-bus-write32 #:a64-bus-write64 #:a64-excl-global
     #:a64-bus-fetch-direct-p #:a64-fetch-flush-all
-    #:a64-bus-data-direct-p #:a64-data-flush-all #:a64-excl-set #:a64-excl-clear #:*a64-excl-mask*
+    #:a64-bus-data-direct-p #:a64-data-flush-all #:a64-data-write-flush-all #:a64-excl-set #:a64-excl-clear #:*a64-excl-mask*
     #:a64-tlb-flush #:a64-tlb-flush-others
     #:*a64-watch-va* #:*a64-watch-pa* #:*a64-watch-n* #:*a64-watch*
     ;; the host role + GCC AArch64 -mcpu= fallback models (cost.lisp)
