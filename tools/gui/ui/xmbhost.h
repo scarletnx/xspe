@@ -12,6 +12,7 @@ void gui_trap(const char *what, const char *where);
 
 /* the entries of the Lisp (define-entry) */
 int32_t gui_ed_next(int32_t kind, int32_t val, int32_t d, int32_t lo, int32_t hi);
+int32_t gui_ed_can_step(int32_t kind, int32_t val, int32_t d, int32_t lo, int32_t hi);
 enum { GUI_ED_CLAMP = 0, GUI_ED_ROUND = 1, GUI_ED_TOGGLE = 2 }; /* ui/edit.lisp: +ED-CLAMP+ ... */
 
 enum { GUI_PACE_FRONT = 0, GUI_PACE_BACK = 1, GUI_PACE_MINIMISED = 2 }; /* ui/pace.lisp: +PACE-FRONT+ ... */

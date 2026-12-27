@@ -42,3 +42,11 @@
        (cond ((= kind +ed-clamp+) (ed-clamp val d lo hi))
              ((= kind +ed-round+) (ed-round val d hi))
              (t (ed-toggle val d)))))
+
+(define-entry ed-can-step "ed_can_step" (kind val d lo hi)
+  "1 when stepping VAL by D (-1 or +1) can move (including wrapping round), 0 when a clamped value is at that end"
+  (declare (type (signed-byte 32) kind val d lo hi))
+  (the (signed-byte 32)
+       (if (= kind +ed-clamp+)
+           (if (< d 0) (if (> val lo) 1 0) (if (< val hi) 1 0))
+           (if (> hi lo) 1 0))))

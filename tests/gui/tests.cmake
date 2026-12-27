@@ -133,6 +133,9 @@ xspe_lower_test(gui_heartbeat ${gui_heartbeat_in})
 set(gui_messages_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/messages.lisp)
 xspe_eval_test(gui_messages ${gui_messages_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_messages ${gui_messages_in})
+set(gui_stepper_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/stepper.lisp)
+xspe_eval_test(gui_stepper ${gui_stepper_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_test(gui_stepper ${gui_stepper_in})
 if(NOT CMAKE_CROSSCOMPILING)
     add_executable(gui_c_messages_bin ${CMAKE_CURRENT_LIST_DIR}/c_messages.c
         ${PROJECT_SOURCE_DIR}/tools/gui/ftlay.c
