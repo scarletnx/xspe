@@ -1469,34 +1469,51 @@
         (let ((tree (walk (funcall split-fn (funcall simp-fn (spell e))) nil)))
           (values (if (or guards (eq tree :always) (eql tree 0)) tree e) (nreverse guards))))))
 
+  (defun fp-nan-fast-core (expr lw fmt)
+    "the vector FP op that lane EXPR gives where nothing is a NaN -> (values op-form outer guarded): OUTER the
+     flushes (fftz) and sign flips around it, outermost first; GUARDED when a NaN test was stepped over"
+    (let ((outer nil) (guarded nil) (cur expr) (sign (ash 1 (1- lw))))
+      (loop
+        (cond ((atom cur) (return))
+              ((and (eq (car cur) 'wrap) (eql (second cur) lw)) (setq cur (third cur)))
+              ((and (eq (car cur) 'if) (= (length cur) 4)) (setq guarded t cur (fourth cur)))
+              ((and (eq (car cur) 'fftz) (eq (second cur) fmt))
+               (push (lambda (x) `(fftz ,fmt ,x)) outer) (setq cur (third cur)))
+              ((and (eq (car cur) 'fneg) (eq (second cur) fmt))
+               (push (lambda (x) `(logxor ,x ,sign)) outer) (setq cur (third cur)))
+              ((and (eq (car cur) 'logxor) (= (length cur) 3) (member sign (cdr cur)))
+               (push (lambda (x) `(logxor ,x ,sign)) outer)
+               (setq cur (if (eql (second cur) sign) (third cur) (second cur))))
+              (t (return))))
+      (values cur (nreverse outer) guarded)))
+
   (defun fp-nan-fast-guard-writes (writes isa exact-lane-fn simp-fn)
-    "when WRITES is a single :v128 VMAP FP write under a :snan-first/:default guest NaN rule around one
-     exact vector FP op (fadd/fsub/fmul/fdiv/fsqrt/ffma on :f32/:f64), return a fast-path guarded write
-     pair ((target . X) ((:trap) . unord(X, X))) so non-NaN lanes run in 1 FP op + 1 unordered check and
-     rare NaN lanes jump to COLD-EXACT; nil otherwise"
+    "when WRITES is a single :v128 VMAP FP write under a guest NaN rule (:snan-first, :default, :first-operand)
+     around one exact vector FP op (fadd/fsub/fmul/fdiv/fsqrt/ffma on :f32/:f64), its result flushed or negated or
+     not, return a fast-path guarded write pair ((target . Y) ((:trap) . unord(X, X))), X the host's value and Y
+     what the guest makes of it, so non-NaN lanes skip the rule and rare NaN lanes jump to COLD-EXACT; nil
+     otherwise. X is a NaN whenever an operand is one, so the pair holds under any NaN rule"
     (when (and (= (length writes) 1)
-               (member (float-mode-key isa :nan-rule) '(:snan-first :default)))
+               (member (float-mode-key isa :nan-rule) '(:snan-first :default :first-operand)))
       (let* ((w0 (first writes)) (target (car w0)) (expr (cdr w0)))
         (when (and (consp expr) (eq (car expr) 'vmap) (member (second expr) '(32 64))
                    (consp (third expr)) (eq (car (third expr)) 'lambda))
           (let* ((lw (second expr)) (fmt (if (= lw 32) :f32 :f64))
-                 (params (second (third expr))) (vecs (cdddr expr))
-                 (unwrap (lambda (x)
-                           (if (and (consp x) (eq (car x) 'wrap) (eql (second x) lw)) (third x) x)))
-                 (cur (funcall unwrap (third (third expr))))
-                 (peeled nil))
-            (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
-                  do (setq peeled t cur (funcall unwrap (fourth cur))))
-            (when (and peeled (consp cur) (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))
-                       (eq (second cur) fmt))
-              (let* ((rm0 (third cur))
-                     (rm (if (keywordp rm0) rm0 (fp-rm-keyword rm0)))
-                     (x (and rm (funcall exact-lane-fn (car cur) fmt rm (cdddr cur)))))
-                (when x
-                  (let* ((val (list* 'vmap lw (list 'lambda params (funcall simp-fn x)) vecs))
-                         (mask (1- (ash 1 lw)))
-                         (trap (list 'vmap lw (list 'lambda '(a b) `(if (= (funord ,fmt a b) 1) ,mask 0)) val val)))
-                    (list (cons target val) (cons '(:trap) trap)))))))))))
+                 (params (second (third expr))) (vecs (cdddr expr)))
+            (multiple-value-bind (cur outer guarded) (fp-nan-fast-core (third (third expr)) lw fmt)
+              (when (and guarded (consp cur) (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))
+                         (eq (second cur) fmt))
+                (let* ((rm0 (third cur))
+                       (rm (if (keywordp rm0) rm0 (fp-rm-keyword rm0)))
+                       (x (and rm (funcall exact-lane-fn (car cur) fmt rm (cdddr cur)))))
+                  (when x
+                    (flet ((lanes (e) (list* 'vmap lw (list 'lambda params (funcall simp-fn e)) vecs)))
+                      (let* ((raw (lanes x))
+                             (y x)
+                             (mask (1- (ash 1 lw)))
+                             (trap (list 'vmap lw (list 'lambda '(a b) `(if (= (funord ,fmt a b) 1) ,mask 0)) raw raw)))
+                        (dolist (f (reverse outer)) (setq y (funcall f y)))
+                        (list (cons target (lanes y)) (cons '(:trap) trap)))))))))))))
 
   ;; Pre-export core RVSDG (grv) and float-lowering symbols before src/isel/package.lisp loads.
   (export '(*grv-float-model* defgrv-kind grv-kind-list grv-kind-number grv-kind-prop
@@ -1511,5 +1528,5 @@
             fp-cmp-clean fp-strip-nan-guard fp-clean-wraps fp-invalid-guard fp-inject-invalid
             fp-rm-keyword fp-canon-rm fp-unfold-first-nan fp-project-single-odd
             fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences
-            guest-split-trap-core fp-nan-fast-guard-writes)
+            guest-split-trap-core fp-nan-fast-core fp-nan-fast-guard-writes)
           :core))
