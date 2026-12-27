@@ -30,9 +30,17 @@ container) as a bidirectional GPU shader ISA (`ISA.AIR`), mirroring
   by Apple's `metal-readobj` and `MTLDevice.newLibraryWithData:error:`).
 - `shade.lisp`: static-Lisp realisation of `src/core/shade.lisp`
   (`shade-stage`, `shade-iface`, vertex `air.invariant` position,
-  fragment `[[color(n)]]` programmable blending via `air.render_target`
-  and `air.compile.framebuffer_fetch_enable`, compute kernels, argument
-  table bindings, and structured control flow).
+  `air.point_size` and `air.clip_distance`, fragment `air.front_facing`,
+  `air.point_coord` and `[[color(n)]]` programmable blending via
+  `air.render_target` and `air.compile.framebuffer_fetch_enable`,
+  compute kernels, argument table bindings, structured control flow,
+  scalar `air.dfdx`/`air.dfdy`, relaxed global i32 atomics via
+  `ais-atomic`, a texture's size, 2D, 3D and cube sampling by the
+  `shade-lod` in one call (`ais-sample-by`), linear block emission via
+  `ais-order-blocks`, and fixed limits of 8192 instructions, 1024 blocks,
+  896 constants and 64 parameters with `ais-finish` returning `0` on
+  failure or overflow). The intrinsics are one table, numbers 1 to 76;
+  their signatures are measured (`[AIRSPEC]`).
 - `cost/generic.lisp`, `cost/apple-m5.lisp`, `cost.lisp`: `:role :gpu`
   cost models (`air-generic-gpu`, `air-apple-m5`) and `air-op-cost`.
 
@@ -56,6 +64,22 @@ Strict mode (`*air-strict-fenv*`, default) matches Metal 4 compiled with
   subnormals matching `src/core/float.lisp`) and `*air-fast-fenv*`
   (`:nan :fast`) for bidirectional matching.
 
+## Departures (`departures.lisp`)
+
+`flt.lisp` describes `air.fmin` and `air.fmax` as IEEE 754-2008 minNum and
+maxNum. The M5 (macOS 27.2.1) selects an operand instead:
+
+- with one NaN, quiet or signaling, the other operand;
+- else `a` where it is less (`fmin`) or greater (`fmax`), subnormals
+  compared as zeros and returned as they are;
+- else `b`: on equal zeros of either sign, and on two NaNs, whose sign and
+  signaling bit it keeps.
+
+`departures.lisp` declares this for `f32` (`defdeparture`, `:chip
+apple-m5`) and `air_minmax` compares it with the device, scalar and
+`v4f32`. The `f16` intrinsics gave the same results for zeros and NaNs from
+Metal's own compiler; the builder has no `f16` `fmin`, so no test runs them.
+
 ## Direction
 
 The AIR bitcode emitter (`emit.lisp`, `shade.lisp`) and its type and metadata
@@ -69,10 +93,20 @@ a fold candidate.
   vector types against `src/core/float.lisp`.
 - `air_cost`: verifies `air-op-class` and `air-op-cost` on
   `air-generic-gpu` and `air-apple-m5`.
+- `air_abi`: makes a module for each part of the interface that
+  `shade.lisp` writes (a private variable and blocks out of order, point
+  size and clip distances, each texture shape by each level of detail,
+  gather, texture sizes, derivatives, facing and point coordinate, atomics)
+  and compiles each into a Metal pipeline. The kernel made after the atomics
+  must be the module that a new shader object gives.
+- `air_minmax`: `air.fmin` and `air.fmax` on the device against
+  `departures.lisp`, bit for bit on 576 pairs of special values.
 - `air_emit`: emits reference vertex, fragment (with `[[color(0)]]`),
   and compute `.metallib` buffers and checks `MTLB` structure.
-- `air_private`: emits a module with a private alloca, load and store and
-  checks its type block and instructions.
+- `air_private`: emits a module with a private alloca, load and store, and
+  functions of 100, 3000 and 9000 instructions: past the limit there is no
+  module. A target set on what is not a branch gives none either. Checks
+  `air-op-code` against LLVM's numbers.
 - `air_sample`: emits a module with a 2D texture sample and checks the
   texture read ABI and its type block.
 - `air_bidir`: proves bidirectional generic matching (`SPIR-V -> AIR`
@@ -91,7 +125,7 @@ a fold candidate.
   in `/usr/lib/llvm/bin`, and runs the bitcode checks only when both
   `llvm-dis` and `python3` or `python` for inner bitcode extraction are
   found.
-- `air_math_strict` (macOS): executes emitted strict-IEEE AIR shaders
-  on real Apple Silicon GPU hardware and asserts exact bit-for-bit
+- `air_math_strict`: checks the emitted strict-IEEE AIR shaders offline
+  and, on macOS with `XSPE_WITH_METAL=ON`, executes them on a Metal GPU and asserts exact bit-for-bit
   results for NaN, Inf, signed zero, uncontracted `a * b + c`, `f32`
   subnormal FTZ, and `f16` subnormal preservation.

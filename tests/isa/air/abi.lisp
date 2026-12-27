@@ -1,0 +1,117 @@
+;;;; abi.lisp - a module for each part of AIR's interface that shade.lisp writes: each must make a pipeline (air_abi).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Run by val.cmake, which looks for each intrinsic in the text of the bitcode and makes a Metal pipeline of each
+;;;; module. One shader object builds them all in turn, so what one leaves behind would be in the next: "after" is
+;;;; the kernel made after the atomics, and it must be the module that a new object gives.
+
+(in-package :isa.air)
+
+(defun abi-write (name sh)
+  (let ((n (ais-finish sh)))
+    (when (or (= n 0) (/= (ais-failed sh) 0)) (error "air abi: ~A made no module" name))
+    (isel::file-out-bytes (format nil "~A.metallib" name) (air-shader-mtlb-bytes sh) n)))
+
+(defun abi-vertex (sh)
+  "a position, a point size and two clip distances"
+  (let ((iface (make-shade-iface)))
+    (shade-iface-reset iface (gfx-code shade-stage vertex))
+    (shade-iface-input iface 0 (gfx-code shade-slot attribute) 0 (gfx-code shade-interp smooth))
+    (setf (sif-in-used iface) 1)
+    (shade-iface-output iface 0 (gfx-code shade-slot position) 0)
+    (shade-iface-output iface 1 (gfx-code shade-slot point-size) 0)
+    (shade-iface-output iface 2 (gfx-code shade-slot clip-distance) 0)
+    (shade-iface-output iface 3 (gfx-code shade-slot clip-distance) 1)
+    (setf (sif-out-used iface) #b1111)
+    (ais-begin-vertex sh iface)
+    (let ((p (ais-in sh 0)))
+      (ais-out-slot sh iface 0 p)
+      (dotimes (k 3)
+        (ais-out-slot sh iface (+ k 1) (ais-extractelt sh +aty-f32+ p (ais-const-i32 sh k)))))))
+
+(defun abi-fragment (sh dim shadow)
+  "every way to sample a texture of DIM: implicit, bias, level and gradient; with the plain 2D one, a gather too"
+  (let ((iface (make-shade-iface)) (three (if (= dim (gfx-code shade-dim dim-2d)) 0 1)))
+    (shade-iface-reset iface (gfx-code shade-stage fragment))
+    (shade-iface-input iface 0 (gfx-code shade-slot varying) 0 (gfx-code shade-interp smooth))
+    (setf (sif-in-used iface) 1 (sif-sampler-used iface) 1
+          (aref (sif-sampler-dim iface) 0) dim
+          (aref (sif-sampler-flags iface) 0) (if (= shadow 1) +shade-sample-shadow+ 0))
+    (shade-iface-output iface 0 (gfx-code shade-slot color) 0)
+    (setf (sif-out-used iface) 1)
+    (ais-begin-fragment sh iface)
+    (let* ((tex (aref (ash-tex-handle sh) 0)) (smp (aref (ash-samp-handle sh) 0)) (v (ais-in sh 0))
+           (x (ais-extractelt sh +aty-f32+ v (ais-const-i32 sh 0)))
+           (y (ais-extractelt sh +aty-f32+ v (ais-const-i32 sh 1)))
+           (z (ais-extractelt sh +aty-f32+ v (ais-const-i32 sh 2)))
+           (co (ais-coords sh three x y z))
+           (dx (ais-coords sh three (ais-deriv sh 0 x) (ais-deriv sh 0 y) (ais-deriv sh 0 z)))
+           (dy (ais-coords sh three (ais-deriv sh 1 x) (ais-deriv sh 1 y) (ais-deriv sh 1 z)))
+           (sum v))
+      (dolist (lod (list (gfx-code shade-lod implicit) (gfx-code shade-lod bias) (gfx-code shade-lod explicit)
+                         (gfx-code shade-lod gradient)))
+        (setq sum (ais-fop sh +aty-v4f32+ +binop-add+ sum (ais-sample-by sh tex smp dim shadow lod co z x dx dy))))
+      (when (= three 0)
+        (when (= shadow 0) (setq sum (ais-fop sh +aty-v4f32+ +binop-add+ sum (ais-gather sh tex smp co 1)))))
+      (unless (= dim (gfx-code shade-dim dim-cube))
+        (dotimes (axis (if (= three 1) 3 2))
+          (setq sum (ais-fop sh +aty-v4f32+ +binop-add+ sum (ais-splat sh (ais-over-size sh x tex axis dim shadow))))))
+      (ais-out sh 0 sum))))
+
+(defun abi-point (sh)
+  "the side a fragment is on and where in its point it is"
+  (let ((iface (make-shade-iface)))
+    (shade-iface-reset iface (gfx-code shade-stage fragment))
+    (shade-iface-input iface 0 (gfx-code shade-slot front-facing) 0 (gfx-code shade-interp flat))
+    (shade-iface-input iface 1 (gfx-code shade-slot point-coord) 0 (gfx-code shade-interp smooth))
+    (setf (sif-in-used iface) 3)
+    (shade-iface-output iface 0 (gfx-code shade-slot color) 0)
+    (setf (sif-out-used iface) 1)
+    (ais-begin-fragment sh iface)
+    (let ((pc (ais-in sh 1)))
+      (ais-out sh 0 (ais-splat sh (ais-select sh +aty-f32+ (ais-in sh 0)
+                                              (ais-extractelt sh +aty-f32+ pc (ais-const-i32 sh 0))
+                                              (ais-extractelt sh +aty-f32+ pc (ais-const-i32 sh 1))))))))
+
+(defun abi-kernel (sh atomics)
+  "each invocation's number in the buffer, by the three atomics or by a store"
+  (ais-begin-compute sh)
+  (let* ((buf (ais-add-param sh +ap-buf-dev-rw+ +aty-ptr-i32-dev+ 0 0)) (tid (ais-add-param sh +ap-tid+ +aty-i32+ 0 0)))
+    (if atomics
+        (dotimes (op 3) (ais-atomic sh op buf tid))
+        (ais-buffer-store sh buf +aty-i32+ +aty-ptr-i32-dev+ tid tid 4))
+    (ais-ret sh 0)))
+
+(defun abi-blocks (sh)
+  "a private variable, and a branch whose blocks are written last one first: their targets are set afterwards"
+  (ais-begin-compute sh)
+  (let* ((buf (ais-add-param sh +ap-buf-dev-rw+ +aty-ptr-i32-dev+ 0 0)) (tid (ais-add-param sh +ap-tid+ +aty-i32+ 0 0))
+         (p (ais-alloca sh +aty-i32+ +aty-ptr-i32-priv+ 4)))
+    (ais-store sh p tid 4)
+    (let* ((jump (ais-condbr sh (ais-icmp sh +aty-i1+ +icmp-eq+ tid (ais-const-i32 sh 3)) 0 0))
+           (yes (ais-begin-block sh)) (end (ais-begin-block sh)))
+      (ais-buffer-store sh buf +aty-i32+ +aty-ptr-i32-dev+ tid (ais-load sh +aty-i32+ p 4) 4)
+      (ais-ret sh 0)
+      (ais-set-block sh yes)
+      (ais-store sh p (ais-const-i32 sh 7) 4)
+      (ais-br sh end)
+      (ais-set-target sh (- jump 1000) 0 yes)
+      (ais-set-target sh (- jump 1000) 1 end))))
+
+(let ((sh (make-air-shader)) (new (make-air-shader)))
+  (abi-blocks sh) (abi-write "blocks" sh)
+  (abi-vertex sh) (abi-write "vertex" sh)
+  (abi-fragment sh (gfx-code shade-dim dim-2d) 0) (abi-write "tex2d" sh)
+  (abi-fragment sh (gfx-code shade-dim dim-2d) 1) (abi-write "shadow2d" sh)
+  (abi-fragment sh (gfx-code shade-dim dim-3d) 0) (abi-write "tex3d" sh)
+  (abi-fragment sh (gfx-code shade-dim dim-cube) 0) (abi-write "cube" sh)
+  (abi-fragment sh (gfx-code shade-dim dim-cube) 1) (abi-write "shadowcube" sh)
+  (abi-point sh) (abi-write "point" sh)
+  (abi-kernel sh t) (abi-write "atomic" sh)
+  (abi-kernel sh nil) (abi-write "after" sh)
+  (abi-kernel new nil)
+  (let ((n (ais-finish new)))
+    (unless (and (= n (ais-finish sh))
+                 (dotimes (i n t)
+                   (unless (= (aref (air-shader-mtlb-bytes new) i) (aref (air-shader-mtlb-bytes sh) i)) (return nil))))
+      (error "air abi: the kernel after the atomics is not the one a new shader object gives"))))

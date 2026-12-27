@@ -9,20 +9,27 @@
 (defun write-metallib-file (name sh len)
   (isel::file-out-bytes name (air-shader-mtlb-bytes sh) len))
 
+(defun mtlb-tag-at (bytes tag)
+  "the first byte of the data of TAG in the first function's entry of the container BYTES (tag, u16 size, data)"
+  ;; 88 bytes of header, the count of functions and the entry's size come first ([AIRSPEC])
+  (let ((at 96))
+    (loop
+      (when (string= tag (map 'string (lambda (k) (code-char (aref bytes (+ at k)))) '(0 1 2 3)))
+        (return (+ at 6)))
+      (setq at (+ at 6 (aref bytes (+ at 4)) (ash (aref bytes (+ at 5)) 8))))))
+
 (defun show-mtlb (label sh len)
-  (let* ((lib (ash-mtlb sh))
-         (buf (air-mtlb-bytes lib)))
-    (format t "~A: failed=~D overflow=~D bc=~D mtlb=~D type=~D magic=#x~2,'0X~2,'0X~2,'0X~2,'0X ver=~D.~D.~D hash="
+  (let* ((buf (air-shader-mtlb-bytes sh)) (size (mtlb-tag-at buf "MDSZ")) (hash (mtlb-tag-at buf "HASH")))
+    (format t "~A: failed=~D module=~D mtlb=~D type=~D magic=#x~2,'0X~2,'0X~2,'0X~2,'0X ver=~D.~D.~D hash="
             label
             (ais-failed sh)
-            (am-overflow lib)
-            (air-bc-length (ash-bc sh))
+            (+ (aref buf size) (ash (aref buf (+ size 1)) 8) (ash (aref buf (+ size 2)) 16))
             len
-            (aref (am-fn-type lib) 0)
+            (aref buf (mtlb-tag-at buf "TYPE"))
             (aref buf 3) (aref buf 2) (aref buf 1) (aref buf 0)
             (logand (aref buf 4) #xFF) (aref buf 6) (aref buf 8))
     (dotimes (k 32)
-      (format t "~2,'0X" (aref (am-fn-hash lib) k)))
+      (format t "~2,'0X" (aref buf (+ hash k))))
     (terpri)))
 
 (defun build-ref-vertex (sh)

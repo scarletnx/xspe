@@ -3,9 +3,6 @@
 
 (in-package :isa.air)
 
-(defvar *air-out-dir* nil
-  "When bound to a directory path, write sample.metallib there.")
-
 (let ((sh (make-air-shader)))
   (let ((iface (make-shade-iface)))
     (shade-iface-reset iface (gfx-code shade-stage fragment))
@@ -22,11 +19,5 @@
       (ais-out sh 0 col))
     (let ((n (ais-finish sh)))
       (format t "air sample: module ~D bytes, failed ~D~%" n (ais-failed sh))
-      (when *air-out-dir*
-        (let ((buf (air-bc-bytes (ash-bc sh))) (len (air-bc-length (ash-bc sh))))
-          (with-open-file (f (format nil "~A/sample.air" *air-out-dir*)
-                             :direction :output :if-exists :supersede
-                             :element-type '(unsigned-byte 8))
-            (dotimes (i len) (write-byte (aref buf i) f)))))
       (when (or (= n 0) (/= (ais-failed sh) 0))
         (error "air sample: the module did not finish")))))
