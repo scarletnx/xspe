@@ -2861,7 +2861,7 @@
            ,@(when touch (list touch))
            (with-isa (,isa) (mem-read ,(* 8 ib) p ,(getf (find-mem state) :order))))))))
 
-;;; (define-rec-translated MACHINE STATE :by F :reads R :grain G [:native N]): the code memory of a CPU that translates
+;;; (define-rec-translated MACHINE STATE :by F :reads R :grain G [:native N] [:data-change FN]): the code memory of a CPU that translates
 ;;; its addresses. (F cpu address 1) is where the CPU fetches ADDRESS, (F cpu address 0) where it loads and stores it; all
 ;;; of G bytes at a multiple of G go together, and what the two answer rests on the u32 forms that the function R gives
 ;;; while the kit is built, (R 1 VAR) and (R 0 VAR), of the variable VAR that holds the CPU. A block is known by its
@@ -2884,8 +2884,9 @@
                         (when (/= (aref ,seen ,k) x) (setf (aref ,seen ,k) x) (setq changed t))))
      changed))
 
-(defmacro define-rec-translated (machine state &key by reads grain native)
-  "REC-STOP-P and REC-TRANSLATED-P for a CPU that translates its addresses (above)"
+(defmacro define-rec-translated (machine state &key by reads grain native data-change)
+  "REC-STOP-P and REC-TRANSLATED-P for a CPU that translates its addresses (above). (DATA-CHANGE CPU GRAIN) runs
+   on changes to the data translation, before reusing native accesses to additional RAM windows."
   (let* ((w (rec-code-watch-of machine "define-rec-translated"))
          (pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
          (native (eval native)) (fetch (funcall reads 1 'cpu)) (data (funcall reads 0 'cpu)))
@@ -2921,6 +2922,7 @@
                 ,(if native
                      `(progn
                         (when (rec-changed-p *rec-data-seen* ,@data)
+                          ,@(when data-change `((,data-change cpu ,grain)))
                           (setq *rec-data-mapped* (if (rec-data-mapped-p cpu) 1 0)))
                         (when (= *rec-data-mapped* 0)
                           (setq *rec-unmapped-steps* (+ *rec-unmapped-steps* 1)))

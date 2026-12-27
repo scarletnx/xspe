@@ -401,6 +401,12 @@
   (unless (= mask 0) (rec-a64-and-mask r r mask))
   nil)
 
+(defun rec-emit-add-reg3 (dst a b width)
+  (declare (type u8 dst a b width))
+  (when (= width 32)
+    (rec-a64 (a64w add-addsub-shift-32 :rd dst :rn a :rm b :shift 0 :imm6 0))
+    t))
+
 (defun rec-emit-stack-add (h off)
   "OFF is the guest's signed increment in a 32-bit word"
   (declare (type u8 h) (type u32 off))

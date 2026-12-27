@@ -12,6 +12,24 @@
         (sys.gc::gc-step-one cpu cpi)))
   nil)
 
+;; MEM2 is data only for the recompiler. Code there is interpreted (REC-PHYS
+;; admits only MEM1). Do not extend the code-line bitmap across the MMIO hole.
+(defmacro gc-data-change (cpu grain)
+  (when (= sys.gc::+gc-wii+ 1)
+    `(let ((mapped 1))
+       (declare (type u8 mapped))
+       (loop for p of-type u32 from sys.gc::+mem2-base+
+             below (+ sys.gc::+mem2-base+ sys.gc::+mem2-size+) by ,grain
+             do (unless (and ,@(loop for v in (getf (rec-code-watch-of :sys.gc "gc-data-change") :views)
+                                     collect `(= (isa.ppc:ppc-translate ,cpu (logior ,v p) 0) p)))
+                  (setq mapped 0)
+                  (return)))
+       ;; A remap must retire direct accesses, but leaves MEM1 eligible.
+       (unless (= mapped *rec-gc-mem2*)
+         (rec-reset)
+         (rec-link-forget)
+         (setq *rec-gc-mem2* mapped)))))
+
 (if-guest-profile
   (progn
     (define-rec-machine :sys.gc isa.ppc::ppu
@@ -20,8 +38,8 @@
               :limit sys.gc::*insn-limit* :wait-turns sys.gc::gc-wait-try :links (not (rec-i386-p)))
       :takes sys.gc::cpu-exception
       :pending ((/= sys.gc::*gc-stop* 0) (sys.gc::interrupt-due-p cpu))
-      ;; the BATs: 128 KiB is their smallest block. Native loads and stores reach MEM1 through both views (ppc.lisp)
-      :translate (:by isa.ppc:ppc-translate :reads isa.ppc::bat-reads :grain #x20000
+      ;; the BATs: 128 KiB is their smallest block. Native accesses use both RAM views (ppc.lisp)
+      :translate (:by isa.ppc:ppc-translate :reads isa.ppc::bat-reads :grain #x20000 :data-change gc-data-change
                   :native (and (fboundp 'rec-emit-window-access) (not (rec-i386-p))))
       ;; what GX keeps on the GPU of a copy is written back before code is read there
       :touch (isa.gx:gx-touch sys.gc::*gx* p 4))
@@ -41,8 +59,8 @@
             :limit sys.gc::*insn-limit* :wait-turns sys.gc::gc-wait-try :links (not (rec-i386-p)))
     :takes sys.gc::cpu-exception
     :pending ((/= sys.gc::*gc-stop* 0) (sys.gc::interrupt-due-p cpu))
-    ;; the BATs: 128 KiB is their smallest block. Native loads and stores reach MEM1 through both views (ppc.lisp)
-    :translate (:by isa.ppc:ppc-translate :reads isa.ppc::bat-reads :grain #x20000
+    ;; the BATs: 128 KiB is their smallest block. Native accesses use both RAM views (ppc.lisp)
+    :translate (:by isa.ppc:ppc-translate :reads isa.ppc::bat-reads :grain #x20000 :data-change gc-data-change
                 :native (and (fboundp 'rec-emit-window-access) (not (rec-i386-p))))
     ;; what GX keeps on the GPU of a copy is written back before code is read there
     :touch (isa.gx:gx-touch sys.gc::*gx* p 4)))
