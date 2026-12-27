@@ -13,8 +13,10 @@
 
 (defmacro define-mx-dx12-xl ()
   (let* ((exact (not (eq (build-value :mode :hle) :hle)))
+         ;; DXIL SM 6.0 does not guarantee f32 denorm flush or preserve, so exact mode uses software-flushed FTZ
+         ;; plans (:dxil-float-swflush, exact under both flushing and preserving GPUs) and integer exact FFMA.
          (dxil-hosts (if exact
-                         '(:dxil-float-flush :dxil-float)
+                         '(:dxil-float-swflush)
                          '(:dxil-float-flush-any :dxil-float-any))))
     (if (gethash 'isa.nvsass::sm53 core::*isas*)
         `(progn
