@@ -40,5 +40,7 @@ ok reading LSR clears BRK and drops IRQ while RBR holds break byte 0
 ok non-loopback LCR SET_B does not latch LSR.BRK or refuse
 ok IRDA_CSR INVERT_TXD only inverts byte in loopback
 ok IRDA_CSR INVERT_TXD|INVERT_RXD cancels back to original byte
+ok INVERT_TXD on the line: the byte sent is inverted, the one received is not
+ok INVERT_RXD on the line: the byte received is inverted, the one sent is not
 ok ASR autobaud BUSY resolves to VALID with divisor preserved
 [exit 0]

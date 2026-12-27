@@ -87,8 +87,10 @@
 ;;;; links them): TX while the TX FIFO has room, RX while the RX FIFO holds
 ;;;; its trigger *(the exact levels unverified: the TRM's 36.1 says only that
 ;;;; the FIFOs raise DMA requests)*; the FIFOs still work by PIO as well.
-;;;; Not modelled, each refused once by name: SIR (IrDA) coding, INVERT_TXD
-;;;; and INVERT_RXD, autobaud (ASR never says VALID), a break (SET_B).
+;;;; INVERT_TXD and INVERT_RXD flip each bit of the bytes that go out and come
+;;;; in; the device takes an inverted line as its own (a Joy-Con's), or gets
+;;;; wrong bytes. The start and stop bits are not looked at.
+;;;; Not modelled, refused once by name: SIR (IrDA) coding.
 
 (in-package :dev.soc.tegra)
 
@@ -179,7 +181,7 @@
 
 (defun tuart-rx-push (u b)
   (declare (type tegra-uart u) (type u32 b))
-  (let ((in (if (logbitp 1 (tuart-r u #x20)) (logxor b #xFF) b)))
+  (let ((in (if (logbitp 0 (tuart-r u #x20)) (logxor b #xFF) b)))
     (setf (aref (tuart-rx u) (mod (+ (tuart-rxr u) (tuart-rxn u)) +tuart-fifo+)) in
           (tuart-rxn u) (+ (tuart-rxn u) 1) (tuart-stream u) 1 (tuart-quiet u) 0
           (tuart-taken u) (+ (tuart-taken u) 1)))
@@ -194,7 +196,7 @@
     (loop while (and (> (tuart-txn u) 0) (or (not cts-en) (= (tuart-cts-in u) 1))
                      (or (not lp) (< (tuart-rxn u) (tuart-depth u)))) do
       (let* ((b (aref (tuart-tx u) (tuart-txr u)))
-             (out (if (logbitp 0 (tuart-r u #x20)) (logxor b #xFF) b)))
+             (out (if (logbitp 1 (tuart-r u #x20)) (logxor b #xFF) b)))
         (setf (tuart-txr u) (mod (+ (tuart-txr u) 1) +tuart-fifo+) (tuart-txn u) (- (tuart-txn u) 1)
               (tuart-moved u) (+ (tuart-moved u) 1))
         (if lp (tuart-rx-push u out) (serial-host-put l out))))

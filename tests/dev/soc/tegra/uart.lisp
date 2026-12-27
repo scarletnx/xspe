@@ -149,7 +149,7 @@
     ;; IRDA_CSR INVERT_TXD / INVERT_RXD in loopback (UNVERIFIED framing bit inversion)
     (let ((ui (uart-new)))
       (uw ui #x10 #x10)
-      (uw ui #x20 1)
+      (uw ui #x20 2)
       (uw ui 0 #x5A)
       (check "IRDA_CSR INVERT_TXD only inverts byte in loopback"
              (list (ur ui 0) (dev-refused ui))
@@ -159,6 +159,20 @@
       (check "IRDA_CSR INVERT_TXD|INVERT_RXD cancels back to original byte"
              (list (ur ui 0) (dev-refused ui))
              '(#x5A 0))
+      ;; on the line each has its own direction (hekate's bdk/soc/uart.h: INVERT_RXD bit 0, INVERT_TXD bit 1)
+      (uw ui #x10 2)
+      (uw ui #x20 2)
+      (uw ui 0 #x5A)
+      (serial-dev-put (tuart-link ui) #x5A)
+      (tuart-pump ui)
+      (check "INVERT_TXD on the line: the byte sent is inverted, the one received is not"
+             (list (serial-dev-take (tuart-link ui)) (ur ui 0)) '(#xA5 #x5A))
+      (uw ui #x20 1)
+      (uw ui 0 #x5A)
+      (serial-dev-put (tuart-link ui) #x5A)
+      (tuart-pump ui)
+      (check "INVERT_RXD on the line: the byte received is inverted, the one sent is not"
+             (list (serial-dev-take (tuart-link ui)) (ur ui 0)) '(#x5A #xA5))
       (uw ui #x3C #x80000001)
       (check "ASR autobaud BUSY resolves to VALID with divisor preserved"
              (list (ur ui #x3C) (dev-refused ui))
