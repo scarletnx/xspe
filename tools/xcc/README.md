@@ -897,9 +897,9 @@ The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
   the xcc beside the program, else one on the `PATH` (`tools/gui/prog.h`).
   A compiler of the `PATH` that makes no program is named and passed over.
   With xcc it links with `-static`, xcc's own C library. A kit by xcc is made
-  and run on x86-64 Linux; on Windows it is refused, as xcc has no
-  `windows.h` (#4410), on arm64 Linux it stops at ctil1 (#4436), and macOS
-  has not been tried. The build knows
+  and run on x86-64 Linux and x86-64 Windows (using the bundled `sdk/`
+  headers and import libraries); on arm64 Linux it stops at ctil1 (#4436), and
+  macOS has not been tried. The build knows
   xcc by its `--version` as `XCC` (`cmake/xccid.cmake`'s id).
 - `dist.sh` puts `cbcaot`, its runtime `cbcaot_exe` and the library (`libc/`)
   beside xcc for x86-64 and arm64 on Linux, Windows and macOS (its head names

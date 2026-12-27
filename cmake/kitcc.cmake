@@ -73,35 +73,48 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
 endfunction()
 
 # xspe_kit_cc_hosts_check(KIT_CC COMPILER_ID GPU AUDIO WINDOW INPUT MEDIA WIN32):
-# K1 (tools/xcc/README.md): refuse host back ends that require the system's dynamic C library (Vulkan loader,
-# ROCm/HSA, SDL 3, FFmpeg, PipeWire, PulseAudio, alsa-lib, Xlib/XCB) when building/linking freestanding with
-# CMAKE_C_COMPILER_ID=XCC (no system libc / dynamic linker), naming each refused host and its raw/self-contained
-# alternatives. Hybrid XSPE_KIT_CC=xcc builds compile kit.c with xcc+cbcaot into kit.aot.o and link against the
-# host toolchain's system libraries (as kit_xcc does), so they may use any host back end.
+# K1 (tools/xcc/README.md): refuse host back ends that require external system libraries not in xcc's
+# self-contained libc or bundled Windows SDK (Vulkan/ROCm/CUDA loader, SDL 3, FFmpeg, PipeWire, PulseAudio,
+# alsa-lib, Xlib/XCB) when building/linking with CMAKE_C_COMPILER_ID=XCC, naming each refused host and its
+# supported alternatives. Hybrid XSPE_KIT_CC=xcc builds compile kit.c with xcc+cbcaot into kit.aot.o and
+# link against the host toolchain's system libraries (as kit_xcc does), so they may use any host back end.
 function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media win32)
     if(NOT compiler_id STREQUAL "XCC")
         return()
     endif()
-    if(win32)
-        message(FATAL_ERROR "xcc makes programs on Windows, but no kit yet (issue #4410): a kit's C for Windows includes "
-            "windows.h and winsock2.h, which xcc does not have. Put the folder of a C compiler that has them on the PATH "
-            "(clang.exe of llvm-mingw, or gcc.exe of MinGW-w64), or give -D CMAKE_C_COMPILER=<its path>")
-    endif()
     set(why)
-    if(gpu MATCHES "^(vk|vk-rocm|rocm)$")
-        list(APPEND why "XSPE_GPU=${gpu} needs the system Vulkan/ROCm loader (use -DXSPE_GPU=sw, amdgpu, or i915)")
-    endif()
-    if(audio MATCHES "^(sdl3|alsa|pulse|pipewire)$")
-        list(APPEND why "XSPE_AUDIO_HOST=${audio} needs a system audio library (use -DXSPE_AUDIO_HOST=tinyalsa, oss, or none)")
-    endif()
-    if(window MATCHES "^(cocoa|sdl3|x11_xcb|x11_xlib)$")
-        list(APPEND why "XSPE_WINDOW_HOST=${window} needs a system window library (use -DXSPE_WINDOW_HOST=x11_raw, x11_raw_iouring or none)")
-    endif()
-    if(input MATCHES "^(sdl3|x11_xinput|x11_core)$")
-        list(APPEND why "XSPE_INPUT_HOST=${input} needs a system input library (use -DXSPE_INPUT_HOST=evdev, x11_raw, or none)")
-    endif()
-    if(media STREQUAL "ffmpeg")
-        list(APPEND why "XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries (use -DXSPE_MEDIA_HOST=lisp, i915, or none)")
+    if(win32)
+        if(gpu MATCHES "^(vk|vk-rocm|rocm|vk-cuda|cuda|vk-cuda-rop)$")
+            list(APPEND why "XSPE_GPU=${gpu} needs an external GPU SDK/loader not in the bundled Windows SDK (use -DXSPE_GPU=dx12 or sw)")
+        endif()
+        if(audio MATCHES "^(sdl3|alsa|pulse|pipewire)$")
+            list(APPEND why "XSPE_AUDIO_HOST=${audio} needs an external audio library (use -DXSPE_AUDIO_HOST=wasapi, ks_raw, waveout, or none)")
+        endif()
+        if(window MATCHES "^(cocoa|sdl3|x11_xcb|x11_xlib)$")
+            list(APPEND why "XSPE_WINDOW_HOST=${window} needs an external window library (use -DXSPE_WINDOW_HOST=win_raw, win_gdi, or none)")
+        endif()
+        if(input MATCHES "^(sdl3|x11_xinput|x11_core)$")
+            list(APPEND why "XSPE_INPUT_HOST=${input} needs an external input library (use -DXSPE_INPUT_HOST=rawinput_hid_xinput or none)")
+        endif()
+        if(media STREQUAL "ffmpeg")
+            list(APPEND why "XSPE_MEDIA_HOST=ffmpeg needs FFmpeg libraries not in the bundled Windows SDK (use -DXSPE_MEDIA_HOST=lisp or none)")
+        endif()
+    else()
+        if(gpu MATCHES "^(vk|vk-rocm|rocm)$")
+            list(APPEND why "XSPE_GPU=${gpu} needs the system Vulkan/ROCm loader (use -DXSPE_GPU=sw, amdgpu, or i915)")
+        endif()
+        if(audio MATCHES "^(sdl3|alsa|pulse|pipewire)$")
+            list(APPEND why "XSPE_AUDIO_HOST=${audio} needs a system audio library (use -DXSPE_AUDIO_HOST=tinyalsa, oss, or none)")
+        endif()
+        if(window MATCHES "^(cocoa|sdl3|x11_xcb|x11_xlib)$")
+            list(APPEND why "XSPE_WINDOW_HOST=${window} needs a system window library (use -DXSPE_WINDOW_HOST=x11_raw, x11_raw_iouring or none)")
+        endif()
+        if(input MATCHES "^(sdl3|x11_xinput|x11_core)$")
+            list(APPEND why "XSPE_INPUT_HOST=${input} needs a system input library (use -DXSPE_INPUT_HOST=evdev, x11_raw, or none)")
+        endif()
+        if(media STREQUAL "ffmpeg")
+            list(APPEND why "XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries (use -DXSPE_MEDIA_HOST=lisp, i915, or none)")
+        endif()
     endif()
     if(why)
         if(compiler_id STREQUAL "XCC")

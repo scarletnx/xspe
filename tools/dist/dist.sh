@@ -1088,10 +1088,13 @@ if [ -d "$stage/sdk" ]; then
 fi
 case $target in
 windows-*)
-	kitcc="xspe makes a kit with a C compiler that has the
-headers of Windows: put the folder of llvm-mingw's clang.exe or of MinGW-w64's
-gcc.exe on the PATH. The xcc of this archive cannot make a kit on Windows yet."
-	xcc_note="Building Windows kits with xcc is still pending (issue #4410)." ;;
+	kitcc="xspe makes a kit with a C compiler: gcc or clang on the
+PATH, or without one the xcc.exe and bundled sdk/ of this archive (no MSYS2 or
+external C compiler required). A kit by xcc uses the native Windows back ends
+(dx12/sw, win_raw, wasapi, rawinput_hid_xinput, lisp) and has no Vulkan SDK,
+SDL 3 or FFmpeg."
+	xcc_note="xspe makes a kit with xcc.exe where no other C compiler is on the PATH.
+For that keep xcc.exe, cbcaot*.exe, libc/ and sdk/ in one folder." ;;
 linux-x86_64 | linux-arm64)
 	kitcc="xspe makes a kit with a C compiler: cc, gcc or
 clang on the PATH, or without one the xcc of this archive. A kit by xcc has no

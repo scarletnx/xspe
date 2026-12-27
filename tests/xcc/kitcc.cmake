@@ -68,9 +68,13 @@ add_test(NAME kit_cc_hosts_refuse_sdl3_input
 add_test(NAME kit_cc_hosts_refuse_ffmpeg
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=ffmpeg"
         "-DEXPECT=XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries|none" ${kitcc_check})
-add_test(NAME kit_cc_hosts_refuse_xcc_windows
-    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DWIN32=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
-        "-DEXPECT=no kit yet (issue #4410)|llvm-mingw|MinGW-w64|CMAKE_C_COMPILER=" ${kitcc_check})
+add_test(NAME kit_cc_hosts_xcc_win_ok
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DWIN32=1|-DXSPE_GPU=dx12|-DXSPE_AUDIO_HOST=wasapi|-DXSPE_WINDOW_HOST=win_raw|-DXSPE_INPUT_HOST=rawinput_hid_xinput|-DXSPE_MEDIA_HOST=lisp" ${kitcc_check})
+add_test(NAME kit_cc_hosts_xcc_win_sw_ok
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DWIN32=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=ks_raw|-DXSPE_WINDOW_HOST=win_gdi|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none" ${kitcc_check})
+add_test(NAME kit_cc_hosts_xcc_win_refuse_external
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DWIN32=1|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=sdl3|-DXSPE_WINDOW_HOST=sdl3|-DXSPE_INPUT_HOST=sdl3|-DXSPE_MEDIA_HOST=ffmpeg"
+        "-DEXPECT=CMAKE_C_COMPILER_ID=XCC cannot link|XSPE_GPU=vk|dx12|XSPE_AUDIO_HOST=sdl3|wasapi|XSPE_WINDOW_HOST=sdl3|win_raw|XSPE_INPUT_HOST=sdl3|rawinput_hid_xinput|XSPE_MEDIA_HOST=ffmpeg|lisp" ${kitcc_check})
 add_test(NAME kit_cc_hosts_refuse_xcc_compiler_id
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=vk-rocm|-DXSPE_AUDIO_HOST=pulse|-DXSPE_WINDOW_HOST=x11_xlib|-DXSPE_INPUT_HOST=x11_core|-DXSPE_MEDIA_HOST=ffmpeg"
         "-DEXPECT=CMAKE_C_COMPILER_ID=XCC cannot link|XSPE_GPU=vk-rocm|XSPE_AUDIO_HOST=pulse|XSPE_WINDOW_HOST=x11_xlib|XSPE_INPUT_HOST=x11_core|XSPE_MEDIA_HOST=ffmpeg" ${kitcc_check})
