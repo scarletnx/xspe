@@ -3106,19 +3106,27 @@ static int draw_stepper(App *a, const Lay *l, int x_min, int right, int cy, int 
 		val = inner_val;
 	}
 	int gap = (int)xmax(8, 16 * l->sf);
-	int pad = (int)xmax(4, 7 * l->sf);
+	int pad = (int)xmax(6, 12 * l->sf);
 	int min_lbl = (int)xmin(avail / 3.0, xmax(48, 96 * l->sf));
 	int max_ctrl = avail - min_lbl - gap;
 	if (max_ctrl < 48)
 		max_ctrl = avail - gap;
 	if (max_ctrl < 36)
 		return 0;
-	int btn_w = (int)xmax(28, 42 * l->sf);
+	/* near the chosen row's icon in size; where the display's scale is known, at least 40 x 34 of its units, for a thumb */
+	int btn_w = (int)xmax(xmax(32, 80 * l->sf), S(a, 40));
+	int raw_tw = ft_width(val, -1, vface, vpx);
+	/* where the value would be cut, the buttons give way to it, down to a mouse's size */
+	if (btn_w * 2 + pad * 2 + raw_tw > max_ctrl) {
+		int least = (int)xmax(28, 42 * l->sf);
+		pad = (int)xmax(4, 7 * l->sf);
+		int room = (max_ctrl - pad * 2 - raw_tw) / 2;
+		btn_w = room < least ? least : room < btn_w ? room : btn_w;
+	}
 	if (btn_w * 2 + pad * 2 + 16 > max_ctrl)
 		btn_w = (max_ctrl - pad * 2 - 16) / 2;
 	if (btn_w < 14)
 		btn_w = 14;
-	int raw_tw = ft_width(val, -1, vface, vpx);
 	int max_vw = max_ctrl - 2 * btn_w - 2 * pad;
 	if (max_vw < 12)
 		return 0;
@@ -3126,7 +3134,7 @@ static int draw_stepper(App *a, const Lay *l, int x_min, int right, int cy, int 
 	int rx_r = right - btn_w;
 	int vx = rx_r - pad - vw;
 	int rx_l = vx - pad - btn_w;
-	int bh = (int)xmax(26, 36 * l->sf);
+	int bh = (int)xmax(xmax(28, 60 * l->sf), S(a, 34));
 	if (bh > row_h - 4 && row_h > 16)
 		bh = row_h - 4;
 	int by = cy - bh / 2;
