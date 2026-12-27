@@ -38,5 +38,11 @@ ok round24 2^23 + 1 800001
 gx: a triangle with a vertex behind the eye is not drawn: clipping is not described yet
 ok w-nan clip gaps 3
 ok w-nan triangles drawn 0
+ok IA8 indirect I8 20202020
+ok indirect stage 1 scale 3F000000
+ok shifted IA8 indirect I8 20202020
+ok indirect map cleared 0
+ok direct I8 restored 8080808
+ok fifo indirect I8 FF202020
 all as wanted
 [exit 0]

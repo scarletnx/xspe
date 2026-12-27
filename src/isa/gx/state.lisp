@@ -55,7 +55,7 @@
 ;;;   +gap-lighting+   a channel with lighting on: its material colour stands for the lit one
 ;;;   +gap-primitive+  reserved (lines, line strips and points are drawn)
 ;;;   +gap-clip+       a triangle with a vertex behind the eye (w <= 0): not drawn (no clipping)
-;;;   +gap-indirect+   indirect texturing (BP 10h-1Fh, a TEV stage's indirect index): not applied
+;;;   +gap-indirect+   unsupported indirect texture modes and bump alpha
 ;;;   +gap-fog+        fog (BP EEh-F2h, a pixel drawn with the kind of F1h set): not applied
 ;;;   +gap-format+     a pixel format other than RGB8_Z24 and RGBA6_Z24, a texture copy format
 ;;;                    not described, a gamma other than 1.0: the copy or pixel as RGB8

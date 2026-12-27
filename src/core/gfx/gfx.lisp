@@ -466,7 +466,11 @@
     (alpha-a u8) (alpha-b u8) (alpha-c u8) (alpha-d u8) (alpha-bias u8) (alpha-sub u1) (alpha-scale u8)
     (alpha-clamp u1) (alpha-dest u8)
     (konst-color u8) (konst-alpha u8) (ras u8) (ras-swap u8) (tex-swap u8) (texture u8) (coordinate u8)
-    (texture-enable u1))
+    (texture-enable u1)
+    ;; INDIRECT is the displacement map plus one, zero for a direct sample.
+    ;; S/T scales and the two rows acting on A,B,G are normalized f32 words.
+    (indirect u8) (ind-coord u8) (ind-bias u8) (ind-s u32) (ind-t u32)
+    (ind-sa u32) (ind-sb u32) (ind-sg u32) (ind-ta u32) (ind-tb u32) (ind-tg u32))
   ;; GX's swap tables: the channel (0 r, 1 g, 2 b, 3 a) each output channel takes
   (tev-swap (:index 4 :part :fragment-shader)
     (r u8) (g u8 1) (b u8 2) (a u8 3))

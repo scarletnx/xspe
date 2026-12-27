@@ -46,6 +46,7 @@
       (let* ((order (gx-reg g TEV_ORDER (ash s -1))) (odd (logand s 1))
              (c (gx-reg g TEV_COLOR (* 2 s))) (a (gx-reg g TEV_ALPHA (* 2 s))) (k (gx-reg g TEV_K_RG (ash s -1))))
         (declare (type u32 order c a k) (type (unsigned-byte 1) odd))
+        (derive-indirect g gfx s (gx-field2 TEV_ORDER coord0 coord1 odd order))
         (setf (gs tev-stage s color-d) (gx-field TEV_COLOR d c) (gs tev-stage s color-c) (gx-field TEV_COLOR c c)
               (gs tev-stage s color-b) (gx-field TEV_COLOR b c) (gs tev-stage s color-a) (gx-field TEV_COLOR a c)
               (gs tev-stage s color-bias) (gx-field TEV_COLOR bias c)

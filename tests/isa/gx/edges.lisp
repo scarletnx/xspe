@@ -224,6 +224,38 @@
     (want "w-nan clip gaps" (- (gx-gap-count *g* +gap-clip+) c0) 3)
     (want "w-nan triangles drawn" (- (fl-triangles *g*) t0) 0))
 
+  ;; A linear 32-wide I8 row starts in the next 8x4 tile. The IA8 lookup
+  ;; (129,127), biased by 128, moves (0,1) by (+8,-1) to fetch byte 32.
+  (setup-base)
+  (bp-load #x88 #x100C1F)
+  (bp-load #x30 31) (bp-load #x31 3)
+  (bp-load #x89 #x300C03) (bp-load #x95 (ash #x11000 -5))
+  (bp-load #x32 3) (bp-load #x33 3)
+  (mem-write 8 #x10008 #x08) (mem-write 8 #x10020 #x20)
+  (mem-write 8 #x11000 129) (mem-write 8 #x11001 127)
+  (bp-load #x00 #x10002) (bp-load #x27 9)
+  (bp-load #x06 #x400200) (bp-load #x07 #x420000) (bp-load #x08 #x400000)
+  (setf (aref (fl-vt *g*) 0) 0.0 (aref (fl-vt *g*) 1) 0.25 (aref (fl-vt *g*) 2) 1.0
+        (aref (fl-vt *g*) 3) 0.0 (aref (fl-vt *g*) 4) 0.0 (aref (fl-vt *g*) 5) 1.0)
+  (bp-load #x10 #x270)
+  (gx-derive *g* (fl-gfx *g*))
+  (want "IA8 indirect I8" (pixel-texel *g* 0 1.0 0.0 0.0 1.0 1.0 1.0 0 0 0) #x20202020)
+  ;; Stage 1 uses the high pair of shifts. Halve S to reach the same IA8 texel.
+  (bp-load #x00 #x20002) (bp-load #x27 (ash 9 6)) (bp-load #x25 #x100)
+  (setf (aref (fl-vt *g*) 3) 0.375)
+  (bp-load #x10 #x271)
+  (gx-derive *g* (fl-gfx *g*))
+  (want "indirect stage 1 scale" (gfx-ref (fl-gfx *g*) tev-stage 0 ind-s) #x3F000000)
+  (want "shifted IA8 indirect I8" (pixel-texel *g* 0 1.0 0.0 0.0 1.0 1.0 1.0 0 0 0) #x20202020)
+  (bp-load #x10 0)
+  (gx-derive *g* (fl-gfx *g*))
+  (want "indirect map cleared" (gfx-ref (fl-gfx *g*) tev-stage 0 indirect) 0)
+  (want "direct I8 restored" (pixel-texel *g* 0 1.0 0.0 0.0 1.0 1.0 1.0 0 0 0) #x08080808)
+  ;; The FIFO rasterizer must prepare the matrix without a presenter.
+  (cp-load #x60 1) (xf-load1 #x1040 (ash 5 7))
+  (bp-load #x00 #x10001) (bp-load #x27 1) (bp-load #x25 #x10) (bp-load #x10 #x270)
+  (check-coord-case "fifo indirect I8" 0 0 (f32w 0.25) #xFF202020)
+
   (if (= *bad* 0)
       (host-write-string "all as wanted")
       (progn (host-write-udec *bad*) (host-write-string " wrong")))
