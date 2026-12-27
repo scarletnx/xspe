@@ -34,11 +34,10 @@
 ;;;;        4 the centroid's offset, 5 the sample's index) at Ra + OFFSET,
 ;;;;        PRED-D a predicate it writes
 ;;;;
-;;;; Not described (refused, :not-described): a vertex or patch word (RC
-;;;; other than RZ, PATCH; the stages between are later), an address past
-;;;; 0x3FC, IPA's sc mode and its reserved sample mode 3, a predicate written
-;;;; (PRED-D other than PT, which Mesa always writes), OUT (geometry is
-;;;; later), PIXLD's value 0 and an address other than RZ + 0. The low two
+;;;; Not described (refused, :not-described): a patch word with non-RZ vertex
+;;;; index RC, an address past 0x3FC, IPA's sc mode and its reserved sample
+;;;; mode 3, a predicate written (PRED-D other than PT, which Mesa always
+;;;; writes), PIXLD's value 0 and an address other than RZ + 0. The low two
 ;;;; bits of an address are dropped, as ScarletNX's translator drops them.
 ;;;;
 ;;;; HYPOTHESIS: IPA's IDX form reads Ra + ATTR, as Mesa's emitter writes
@@ -94,7 +93,7 @@
 ;;; ---- ALD, AST ([SCARLETNX] execute_ALD, execute_AST) ---------------------------
 (defsm53 ald (:doc "ALD: attribute words to registers")
   (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
-    (if (or (= patch 1) (and (= output 1) (/= rc 255)))
+    (if (and (/= rc 255) (or (= patch 1) (= output 1)))
         (raise :not-described)
         (with-attr (a n)
           (let ((v (if (/= rc 255) (reg gpr rc) 0)))
@@ -121,13 +120,20 @@
 
 (defsm53 ast (:doc "AST: registers to output attribute words")
   (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
-    (if (or (= patch 1) (/= rc 255))
+    (if (and (= patch 1) (/= rc 255))
         (raise :not-described)
         (with-attr (a n)
-          (setf (aout-word a) (reg gpr rd))
-          (when (>= size 1) (setf (aout-word (+ a 4)) (reg gpr (wrap 8 (+ rd 1)))))
-          (when (>= size 2) (setf (aout-word (+ a 8)) (reg gpr (wrap 8 (+ rd 2)))))
-          (when (>= size 3) (setf (aout-word (+ a 12)) (reg gpr (wrap 8 (+ rd 3)))))))))
+          (if (/= rc 255)
+              (let ((v (reg gpr rc)))
+                (shade-mesh-out-store (ash a -2) v (reg gpr rd))
+                (when (>= size 1) (shade-mesh-out-store (ash (+ a 4) -2) v (reg gpr (wrap 8 (+ rd 1)))))
+                (when (>= size 2) (shade-mesh-out-store (ash (+ a 8) -2) v (reg gpr (wrap 8 (+ rd 2)))))
+                (when (>= size 3) (shade-mesh-out-store (ash (+ a 12) -2) v (reg gpr (wrap 8 (+ rd 3))))))
+              (progn
+                (setf (aout-word a) (reg gpr rd))
+                (when (>= size 1) (setf (aout-word (+ a 4)) (reg gpr (wrap 8 (+ rd 1)))))
+                (when (>= size 2) (setf (aout-word (+ a 8)) (reg gpr (wrap 8 (+ rd 2)))))
+                (when (>= size 3) (setf (aout-word (+ a 12)) (reg gpr (wrap 8 (+ rd 3)))))))))))
 
 ;;; ---- IPA ([SCARLETNX] execute_IPA) ---------------------------------------------
 (defsm53 ipa (:doc "IPA: an interpolated input attribute word")

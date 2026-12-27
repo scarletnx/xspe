@@ -504,15 +504,17 @@
                *present-draw-idx-used* 0)
          0)))))
 
-(defun present-draw-state (p pg gfx vs fs)
-  "the pipeline's state PG from GFX with the modules VS and FS -> 0, or the reason the draw is refused"
-  (declare (type present p) (type gfx pg gfx) (type u64 vs fs))
+(defun present-draw-state (p pg gfx vs fs &optional (tcs 0) (tes 0))
+  "the pipeline's state PG from GFX with the modules VS, FS, and optional TCS/TES -> 0, or the reason the draw is refused"
+  (declare (type present p) (type gfx pg gfx) (type u64 vs fs tcs tes))
   (present-copy-gfx pg gfx)
   (setf (gfx-ref pg primitive topology) (present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx))
         (gfx-ref pg primitive restart)
         (present-draw-restart (gfx-ref gfx primitive topology) (gfx-ref gfx primitive restart)))
   (dotimes (s 6) (setf (gfx-ref pg program s identity) 0 (gfx-ref pg program s prefix) 0))
   (setf (gfx-ref pg program (gfx-code shade-stage vertex) identity) vs
+        (gfx-ref pg program (gfx-code shade-stage tess-control) identity) tcs
+        (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) tes
         (gfx-ref pg program (gfx-code shade-stage fragment) identity) fs)
   (dotimes (i 16)
     (when (= (gfx-ref gfx vertex-attribute i enable) 1)
@@ -561,6 +563,8 @@
              (cond ((and (string= g "PROGRAM") (string= n "IDENTITY"))
                     `(cond ((= i ,(gfx-code shade-stage vertex)) vs)
                            ((= i ,(gfx-code shade-stage fragment)) fs)
+                           ((= i ,(gfx-code shade-stage tess-control)) tcs)
+                           ((= i ,(gfx-code shade-stage tess-eval)) tes)
                            (t 0)))
                    ((and (string= g "PROGRAM") (string= n "PREFIX")) 0)
                    ((and (string= g "PRIMITIVE") (string= n "TOPOLOGY"))
@@ -595,9 +599,9 @@
                          (gfx-ref gfx stencil test)))
                    (t form))))
          (val (f expr) (if (eq (gfx-lisp-type (gff-type f)) 'single-float) `(f32-bits ,expr) expr)))
-    `(defun present-draw-key (p gfx vs fs)
-       "exact pipeline key for GFX, VS and FS in the current pass without copying GFX"
-       (declare (type present p) (type gfx gfx) (type u64 vs fs))
+    `(defun present-draw-key (p gfx vs fs &optional (tcs 0) (tes 0))
+       "exact pipeline key for GFX, VS, FS, and optional TCS/TES in the current pass without copying GFX"
+       (declare (type present p) (type gfx gfx) (type u64 vs fs tcs tes))
        (let ((h #xCBF29CE484222325))
          (declare (type u64 h))
          ,@(mapcar (lambda (f)
@@ -619,13 +623,20 @@
       (return-from present-pipeline-by-key cached))
     (unless (present-pipeline-room-p p)
       (return-from present-pipeline-by-key 0))
+    (when (and (or (/= (gfx-ref gfx program (gfx-code shade-stage tess-control) identity) 0)
+                   (/= (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity) 0)
+                   (= (gfx-ref gfx primitive topology) (gfx-code topology patch-list)))
+               (= (host-vkp-tess-ok) 0))
+      (return-from present-pipeline-by-key 0))
     (present-note-depth-clip-control gfx)
     (let ((handle (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))))
       (vka-reset *present-arena*)
       (unless (= handle 0)
         (present-pipeline-store p key handle
                                 (gfx-ref gfx program (gfx-code shade-stage vertex) identity)
-                                (gfx-ref gfx program (gfx-code shade-stage fragment) identity)))
+                                (gfx-ref gfx program (gfx-code shade-stage fragment) identity)
+                                (gfx-ref gfx program (gfx-code shade-stage tess-control) identity)
+                                (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity)))
       handle)))
 
 (defun present-draw-expand-divisors (p gfx)
@@ -1000,10 +1011,10 @@
                            (>= (- (aref *gfx-so-size* so) (- addr (aref *gfx-so-va* so))) sz))
                 (return-from present-draw-indirect-verts-ok-p nil)))))))))
 
-(defun present-draw (p gfx vs fs)
-  "the draw of GFX with the vertex module VS and the fragment module FS (the machine bound the data block) -> 1, or
+(defun present-draw (p gfx vs fs &optional (tcs 0) (tes 0))
+  "the draw of GFX with the vertex module VS, fragment module FS, and optional TCS/TES (the machine bound the data block) -> 1, or
    0 when it was skipped"
-  (declare (type present p) (type gfx gfx) (type u64 vs fs))
+  (declare (type present p) (type gfx gfx) (type u64 vs fs tcs tes))
   (when (= (gfx-ref gfx condition mode) (gfx-code condition-mode never))
     (return-from present-draw 1))
   (if (= (pr-cb p) 0)
@@ -1033,6 +1044,9 @@
                    (> (gfx-ref gfx scissor 0 width) 0) (> (gfx-ref gfx scissor 0 height) 0))
         (return-from present-draw (present-draw-skip p 1))))
     (when (= (present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx)) #xFF)
+      (return-from present-draw (present-draw-skip p 4)))
+    (when (and (or (/= tcs 0) (/= tes 0) (= (gfx-ref gfx primitive topology) (gfx-code topology patch-list)))
+               (= (host-vkp-tess-ok) 0))
       (return-from present-draw (present-draw-skip p 4)))
     (when (/= (present-draw-validate-verts gfx) 0)
       (return-from present-draw (present-draw-skip p 3)))
@@ -1105,9 +1119,10 @@
     (present-so-sync-barriers p gfx)
     (when (= (present-pass p gfx) 0) (return-from present-draw (present-draw-skip p 1)))
     ;; kept draw resolve (ScarletNX#3173: hold the kept resolve by its entry's real key)
-    (let ((key (present-draw-key p gfx vs fs)) (pipeline 0))
+    (let ((key (present-draw-key p gfx vs fs tcs tes)) (pipeline 0))
       (declare (type u64 key pipeline))
-      (if (and (= (pr-kept-valid p) 1) (= (pr-kept-key p) key) (= (pr-kept-pass-serial p) (pr-pass-serial p))
+      (if (and (= tcs 0) (= tes 0)
+               (= (pr-kept-valid p) 1) (= (pr-kept-key p) key) (= (pr-kept-pass-serial p) (pr-pass-serial p))
                (= (pr-kept-vs p) vs) (= (pr-kept-fs p) fs) (/= (pr-kept-pipeline p) 0))
           (progn
             (setq pipeline (pr-kept-pipeline p))
@@ -1119,13 +1134,14 @@
             (setf (aref (pr-cont-why p) why) (+ (aref (pr-cont-why p) why) 1))
             (setq pipeline (present-pipeline-find p key))
             (when (= pipeline 0)
-              (let ((swhy (present-draw-state p pg gfx vs fs)))
+              (let ((swhy (present-draw-state p pg gfx vs fs tcs tes)))
                 (declare (type u32 swhy))
                 (unless (= swhy 0) (return-from present-draw (present-draw-skip p swhy))))
               (setq pipeline (present-pipeline-by-key p pg key))
               (when (= pipeline 0) (return-from present-draw (present-draw-skip p 4))))
-            (setf (pr-kept-valid p) 1 (pr-kept-key p) key (pr-kept-pipeline p) pipeline
-                  (pr-kept-vs p) vs (pr-kept-fs p) fs (pr-kept-pass-serial p) (pr-pass-serial p))))
+            (when (and (= tcs 0) (= tes 0))
+              (setf (pr-kept-valid p) 1 (pr-kept-key p) key (pr-kept-pipeline p) pipeline
+                    (pr-kept-vs p) vs (pr-kept-fs p) fs (pr-kept-pass-serial p) (pr-pass-serial p)))))
       (unless (= pipeline (pr-pipeline p))
         (vk-emit-bind-pipeline a (pr-cb p) pipeline)
         (setf (pr-pipeline p) pipeline)))

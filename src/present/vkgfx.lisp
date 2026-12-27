@@ -1103,7 +1103,8 @@
   (declare (type vkgfx ctx) (type present p) (type gfx g pg) (type u8 topology) (type u1 listed)
            (type u32 indices index-count count first-sub vertex-offset tex-mask))
   (let ((a *present-arena*) (cb (pr-cb p)))
-    (setf (gfx-ref pg primitive topology) topology)
+    (setf (gfx-ref pg primitive topology) topology
+          (gfx-ref pg primitive patch-points) (gfx-ref g primitive patch-points))
     (when (and (/= topology (gfx-code topology triangle-list))
                (/= topology (gfx-code topology line-list))
                (/= topology (gfx-code topology point-list)))
@@ -1560,7 +1561,7 @@
             (gfx-ref g constant-buffer b size) (if (and (< b 8) (logbitp b cb-mask)) (aref cb-sizes b) 0)))
     (setq *present-stage-record-wb* (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
     (multiple-value-bind (ok data-at)
-        (present-stage-cbufs p g va-limit #x10000 (logand cb-mask #x3FFFF) 0 0 0 has-ssbo)
+        (present-stage-cbufs p g va-limit #x10000 (logand cb-mask #x3FFFF) 0 0 0 has-ssbo 0 0)
       (declare (type u8 ok) (type u32 data-at))
       (setq *present-stage-record-wb* 0)
       (when (= ok 0) (return-from present-compute-dispatch 0))

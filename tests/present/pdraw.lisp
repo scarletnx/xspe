@@ -797,12 +797,12 @@
       (setf (gfx-ref g constant-buffer 0 address) #x500000
             (gfx-ref g constant-buffer 0 size) 256)
       (multiple-value-bind (wok1 wat1)
-          (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+          (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1 0 0)
         (check "vk cbuf win-used=1 draw 1 ok" wok1 1)
         (let ((wup-before (pr-upload p))
               (whits-before (pcb-hits *present-cbufcache*)))
           (multiple-value-bind (wok2 wat2)
-              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1 0 0)
             (check "vk cbuf win-used=1 draw 2 ok" wok2 1)
             (check "vk cbuf win-used=1 draw 2 reuses offset" wat2 wat1)
             (check "vk cbuf win-used=1 draw 2 zero upload growth" (pr-upload p) wup-before)
@@ -854,7 +854,7 @@
                (present-win-add #x1800000 128)
                (setq *present-stage-record-wb* 1)
                (multiple-value-bind (sok sat)
-                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1 0 0)
                  (declare (ignore sat))
                  (setq *present-stage-record-wb* 0)
                  (unless (and (= sok 1) (/= (pr-cb p) 0) (= (pr-slot p) 1))
@@ -874,7 +874,7 @@
                    (declare (ignore bytes-before))
                    (setq *present-stage-record-wb* 1)
                    (multiple-value-bind (mok mat)
-                       (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                       (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1 0 0)
                      (declare (ignore mat))
                      (setq *present-stage-record-wb* 0)
                      (multiple-value-bind (db-after bytes-after) (gfx-win-wb-direct-stats)
@@ -894,7 +894,7 @@
                (present-win-add #x600000 1024)
                (setq *present-stage-record-wb* 1)
                (multiple-value-bind (nok nat)
-                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1 0 0)
                  (setq *present-stage-record-wb* 0)
                  (unless (and (= nok 1) (= (gfx-win-wb-count) 2))
                    (error "present_pdraw: nested SSBO staging failed (ok=~D cnt=~D)" nok (gfx-win-wb-count)))
@@ -982,7 +982,7 @@
                               (b0-at1 0))
                           ;; Draw 1: bank 0 -> stages into chunk 7 (>= 224 MiB)
                           (multiple-value-bind (ok1 at1)
-                              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                             (declare (ignore at1))
                             (setq b0-at1 mc-gp-last-at)
                             (unless (and (= ok1 1)
@@ -993,7 +993,7 @@
                                      ok1 mc-gp-calls mc-gp-last-at)))
                           ;; Draw 2: banks 0 + 1 -> continuation misses, bank 0 hits TCB (0 extra put), bank 1 stages
                           (multiple-value-bind (ok2 at2)
-                              (present-stage-cbufs p g #x10000000000 #x10000 3 0 0 0 0)
+                              (present-stage-cbufs p g #x10000000000 #x10000 3 0 0 0 0 0 0)
                             (declare (ignore at2))
                             (unless (and (= ok2 1)
                                          (= mc-gp-calls 2)
@@ -1003,7 +1003,7 @@
                           ;; Draw 3: mutate bank 0 guest content (wpg untracked) -> must allocate fresh TCB offset, not overwrite b0-at1
                           (setq mc-b0-hash #x3333)
                           (multiple-value-bind (ok3 at3)
-                              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                             (declare (ignore at3))
                             (unless (and (= ok3 1)
                                          (= mc-gp-calls 3)
@@ -1036,7 +1036,7 @@
                              (gfx-ref g constant-buffer 0 size) 768)
                        (let ((bf-before bf-calls))
                          (multiple-value-bind (mok mat)
-                             (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                             (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                            (declare (ignore mat))
                            (let* ((calls (nreverse cs-log))
                                   (c0 (first calls))
@@ -1056,7 +1056,7 @@
                          (setf (gfx-ref g constant-buffer 0 address) #x72FF80
                                (gfx-ref g constant-buffer 0 size) 768)
                          ;; First call with no pending wb populates continuation cache + TCB for #x72FF80
-                         (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                         (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                          ;; Now record a partial overlapping compute writeback window
                          (gfx-win-wb-record #x730000 512 #x1000)
                          (setq cs-log nil)
@@ -1064,7 +1064,7 @@
                                (pcb-hits-before (pcb-hits *present-cbufcache*))
                                (tcb-hits-before (pcb-tcb-hits *present-cbufcache*)))
                            (multiple-value-bind (tok tat)
-                               (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                               (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                              (declare (ignore tat))
                              (setf (pr-upload-size p) orig-up-sz)
                              (let ((calls (nreverse cs-log)))
@@ -1088,7 +1088,7 @@
                (present-win-add #x900000 #x200000) ; 2 MiB sub-range inside resident window (15+2 > 16 MiB if double-counted)
                (setq bf-calls 0 *present-stage-record-wb* 1)
                (multiple-value-bind (rok rat)
-                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1 0 0)
                  (declare (ignore rat))
                  (setq *present-stage-record-wb* 0)
                  (unless (and (= rok 1) (= bf-calls 0))
@@ -1099,7 +1099,7 @@
                (present-win-add #x17FF000 #x200000) ; partially-outside 2 MiB window must pre-flush
                (setq bf-calls 0 *present-stage-record-wb* 1)
                (multiple-value-bind (lok lat)
-                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1 0 0)
                  (declare (ignore lat))
                  (setq *present-stage-record-wb* 0)
                  (unless (and (= lok 1) (= bf-calls 1))
@@ -1544,7 +1544,7 @@
             (error "present_pdraw: compute b9 not zeroed"))
           (present-cbuf-invalidate)
           (present-win-reset)
-          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 #x3FFFF 0 0 0 0)
+          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 #x3FFFF 0 0 0 0 0 0)
             (declare (ignore at))
             (unless (= ok 1)
               (error "present_pdraw: present-stage-cbufs 18-bank mask #x3FFFF failed")))
@@ -1553,7 +1553,7 @@
           (present-win-reset)
           (present-win-add #x100000 (* 40 1024 1024))
           (setq *present-stage-record-wb* 0)
-          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1)
+          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1 0 0)
             (declare (ignore at))
             (unless (= ok 0)
               (error "present_pdraw: oversized 40 MiB read-only SSBO should refuse (got ok=~D)" ok)))
@@ -1562,12 +1562,38 @@
           (present-win-reset)
           (present-win-add #x100000 (* 20 1024 1024))
           (setq *present-stage-record-wb* 1)
-          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1)
+          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1 0 0)
             (declare (ignore at))
             (setq *present-stage-record-wb* 0)
             (unless (= ok 0)
               (error "present_pdraw: oversized 20 MiB writable SSBO should refuse (got ok=~D)" ok)))
-          (present-win-reset))
+          (present-win-reset)
+          ;; Tessellation draw-key must exactly match present-pipeline-key on the normalized pass gfx.
+          (let ((pg (make-gfx)))
+            (setf (gfx-ref g primitive topology) (gfx-code topology patch-list)
+                  (gfx-ref g primitive patch-points) 3)
+            (gfx-copy-draw-state pg g)
+            (setf (gfx-ref pg program (gfx-code shade-stage vertex) identity) #x111
+                  (gfx-ref pg program (gfx-code shade-stage fragment) identity) #x222
+                  (gfx-ref pg program (gfx-code shade-stage tess-control) identity) #x333
+                  (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) #x444
+                  (gfx-ref pg program (gfx-code shade-stage vertex) prefix) 0
+                  (gfx-ref pg program (gfx-code shade-stage fragment) prefix) 0
+                  (gfx-ref pg program (gfx-code shade-stage tess-control) prefix) 0
+                  (gfx-ref pg program (gfx-code shade-stage tess-eval) prefix) 0
+                  (gfx-ref pg color-target count) (present::pr-pass-count p)
+                  (gfx-ref pg blend count) (present::pr-pass-count p)
+                  (gfx-ref pg viewport count) 1
+                  (gfx-ref pg scissor count) 1
+                  (gfx-ref pg multisample samples) 1)
+            (dotimes (ci 4)
+              (setf (gfx-ref pg color-target ci format)
+                    (if (= (aref (present::pr-pass-color p) ci) 0) 0
+                        (present::present-surface-vk-format (gfx-ref g color-target ci format)))))
+            (when (= (present::pr-pass-depth p) 0)
+              (setf (gfx-ref pg depth-target format) 0 (gfx-ref pg depth-target stencil-format) 0 (gfx-ref pg stencil test) 0))
+            (unless (= (present-draw-key p g #x111 #x222 #x333 #x444) (present-pipeline-key pg))
+              (error "present_pdraw: present-draw-key mismatch with present-pipeline-key for tessellation"))))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

@@ -56,11 +56,14 @@
                               present-destroy-retired (>= (max 1 (host-dx12p-in-flight)) 2)))
 
 (defconstant +present-failed-pso-cap+ 64)
-(declaim (type (simple-array u64 (64)) *present-failed-pso-key* *present-failed-pso-vs* *present-failed-pso-ps*)
+(declaim (type (simple-array u64 (64)) *present-failed-pso-key* *present-failed-pso-vs* *present-failed-pso-ps*
+               *present-failed-pso-hs* *present-failed-pso-ds*)
          (type u32 *present-failed-pso-next*))
 (defparameter *present-failed-pso-key* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-vs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-ps* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-hs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-ds* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-next* 0)
 (defparameter *present-so-active* 0)
 (defparameter *present-so-param-off* 0)
@@ -77,21 +80,25 @@
     (when (= (aref *present-failed-pso-key* i) key)
       (return t))))
 
-(defun present-failed-pso-add (key vs ps)
-  "Record a failed PSO creation KEY referencing shaders VS and PS."
-  (declare (type u64 key vs ps))
+(defun present-failed-pso-add (key vs ps &optional (hs 0) (ds 0))
+  "Record a failed PSO creation KEY referencing shaders VS, PS, HS, and DS."
+  (declare (type u64 key vs ps hs ds))
   (when (= key 0)
     (return-from present-failed-pso-add nil))
   (dotimes (i +present-failed-pso-cap+)
     (when (= (aref *present-failed-pso-key* i) key)
       (setf (aref *present-failed-pso-vs* i) vs
-            (aref *present-failed-pso-ps* i) ps)
+            (aref *present-failed-pso-ps* i) ps
+            (aref *present-failed-pso-hs* i) hs
+            (aref *present-failed-pso-ds* i) ds)
       (return-from present-failed-pso-add nil)))
   (let ((slot *present-failed-pso-next*))
     (declare (type u32 slot))
     (setf (aref *present-failed-pso-key* slot) key
           (aref *present-failed-pso-vs* slot) vs
           (aref *present-failed-pso-ps* slot) ps
+          (aref *present-failed-pso-hs* slot) hs
+          (aref *present-failed-pso-ds* slot) ds
           *present-failed-pso-next* (logand (+ slot 1) (1- +present-failed-pso-cap+))))
   nil)
 
@@ -100,7 +107,9 @@
   (dotimes (i +present-failed-pso-cap+)
     (setf (aref *present-failed-pso-key* i) 0
           (aref *present-failed-pso-vs* i) 0
-          (aref *present-failed-pso-ps* i) 0))
+          (aref *present-failed-pso-ps* i) 0
+          (aref *present-failed-pso-hs* i) 0
+          (aref *present-failed-pso-ds* i) 0))
   (setq *present-failed-pso-next* 0)
   nil)
 
@@ -111,10 +120,14 @@
     (return-from present-failed-pso-drop-shader nil))
   (dotimes (i +present-failed-pso-cap+)
     (when (or (= (aref *present-failed-pso-vs* i) sh)
-              (= (aref *present-failed-pso-ps* i) sh))
+              (= (aref *present-failed-pso-ps* i) sh)
+              (= (aref *present-failed-pso-hs* i) sh)
+              (= (aref *present-failed-pso-ds* i) sh))
       (setf (aref *present-failed-pso-key* i) 0
             (aref *present-failed-pso-vs* i) 0
-            (aref *present-failed-pso-ps* i) 0)))
+            (aref *present-failed-pso-ps* i) 0
+            (aref *present-failed-pso-hs* i) 0
+            (aref *present-failed-pso-ds* i) 0)))
   nil)
 
 (defun present-retire-shader (p mod)
@@ -3798,6 +3811,12 @@
             (present-skip p 4)
             (return-from present-pipeline 0))
           (let ((vs-sz (present-shader-size p (gfx-ref g program 0 identity)))
+                (hs-sz (let ((hp (gfx-ref g program (gfx-code shade-stage tess-control) identity)))
+                         (if (/= hp 0) (present-shader-size p hp) 0)))
+                (ds-sz (let ((dp (gfx-ref g program (gfx-code shade-stage tess-eval) identity)))
+                         (if (/= dp 0) (present-shader-size p dp) 0)))
+                (gs-sz (let ((gp (gfx-ref g program (gfx-code shade-stage geometry) identity)))
+                         (if (/= gp 0) (present-shader-size p gp) 0)))
                 (saved-ps (gfx-ref g program 1 identity))
                 (saved-rt (gfx-ref g color-target count))
                 (saved-dfmt (gfx-ref g depth-target format))
@@ -3808,7 +3827,7 @@
                 (saved-samples (gfx-multisample-samples g))
                 (saved-db-en (gfx-depth-bias-enable g))
                 (saved-restart (gfx-primitive-restart g)))
-            (declare (type u32 vs-sz ps-sz saved-dfmt) (type u64 saved-ps)
+            (declare (type u32 vs-sz hs-sz ds-sz gs-sz ps-sz saved-dfmt) (type u64 saved-ps)
                      (type u8 saved-rt saved-dtest saved-dwrite saved-stest saved-samples saved-db-en saved-restart))
             (unless ps-only-none
               (setq ps-sz (present-shader-size p saved-ps)))
@@ -3827,7 +3846,7 @@
               (setf (gfx-depth-bias-enable g) 0))
             (when (/= (present-cap-dynamic-strip-cut) 0)
               (setf (gfx-primitive-restart g) 0))
-            (setq pso (dx12-emit-graphics-pipeline ar (pr-device p) (pr-root-sig p) g vs-sz ps-sz))
+            (setq pso (dx12-emit-graphics-pipeline ar (pr-device p) (pr-root-sig p) g vs-sz ps-sz hs-sz ds-sz gs-sz))
             (dx12a-reset ar)
             (setf (gfx-multisample-samples g) saved-samples
                   (gfx-depth-bias-enable g) saved-db-en
@@ -3841,12 +3860,16 @@
         (when (= pso 0)
           (present-failed-pso-add key
                                   (gfx-ref g program 0 identity)
-                                  (gfx-ref g program 1 identity))
+                                  (gfx-ref g program 1 identity)
+                                  (gfx-ref g program (gfx-code shade-stage tess-control) identity)
+                                  (gfx-ref g program (gfx-code shade-stage tess-eval) identity))
           (present-skip p 4)
           (return-from present-pipeline 0))
         (present-pipeline-store p key pso
                                 (gfx-ref g program 0 identity)
-                                (gfx-ref g program 1 identity)))
+                                (gfx-ref g program 1 identity)
+                                (gfx-ref g program (gfx-code shade-stage tess-control) identity)
+                                (gfx-ref g program (gfx-code shade-stage tess-eval) identity)))
       (unless (= pso (pr-pipeline p))
         (setf (pr-pipeline p) pso
               (pr-dyn-dbias-valid p) 0
@@ -3872,8 +3895,11 @@
       (return-from present-draw-call 0))
     (let* ((dkind (gfx-ref g draw kind))
            (indirect-p (or (= dkind (gfx-code draw-kind indirect))
-                           (= dkind (gfx-code draw-kind indexed-indirect)))))
-      (declare (type u8 dkind))
+                           (= dkind (gfx-code draw-kind indexed-indirect))))
+           (pp (gfx-ref g primitive patch-points)))
+      (declare (type u8 dkind pp))
+      (when (and (= (gfx-primitive-topology g) (gfx-code topology patch-list)) (or (< pp 1) (> pp 32)))
+        (return-from present-draw-call 0))
       (when (= (gfx-ref g condition mode) (gfx-code condition-mode never))
         (return-from present-draw-call 1))
       (when (and (not indirect-p) (= (if (= indexed 0) vertex-count index-count) 0))
@@ -3900,8 +3926,8 @@
                       (wrap 32 (gfx-ref g draw count-buffer)) (gfx-ref g draw count-offset)
                       (gfx-ref g draw draw-count) (gfx-ref g draw stride)))
             (if (= indexed 0)
-                (dx12-emit-draw cmd (gfx-primitive-topology g) first-vertex vertex-count instance-count base-instance)
-                (dx12-emit-draw-indexed cmd (gfx-primitive-topology g) index-count instance-count first-index base-vertex base-instance)))
+                (dx12-emit-draw cmd (gfx-primitive-topology g) first-vertex vertex-count instance-count base-instance pp)
+                (dx12-emit-draw-indexed cmd (gfx-primitive-topology g) index-count instance-count first-index base-vertex base-instance pp)))
         (when (/= pred-on 0)
           (host-dx12p-set-predication 0 0 0))
         (when (= ok 0)
