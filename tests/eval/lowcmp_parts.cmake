@@ -74,12 +74,17 @@ function(run_lowcmp tree expected out_var)
     if(CTIL_OPTS)
         set(ctil_opts_arg "-DCTIL_OPTS=${CTIL_OPTS}")
     endif()
+    set(cc_launcher_arg)
+    if(CC_LAUNCHER)
+        set(cc_launcher_arg "-DCC_LAUNCHER=${CC_LAUNCHER}")
+    endif()
     execute_process(
         COMMAND ${CMAKE_COMMAND}
             -DCTIL=${CTIL}
             ${ctil_opts_arg}
             -DPREFIX=${PREFIX}
             "-DCC=${cc_tree}"
+            ${cc_launcher_arg}
             -DRT=${OUT}/${tree}/resolute
             -DOUT=${OUT}/${tree}/out
             "-DINPUT=${CORE};${src_dir}/helper.h;${src_dir}/helper.c;${src_dir}/host_decls.lisp;${src_dir}/part_alpha.lisp;${src_dir}/part_beta.lisp;${src_dir}/prog.lisp"

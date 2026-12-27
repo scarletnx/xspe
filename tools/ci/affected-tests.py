@@ -976,11 +976,12 @@ def make_base(head, rng, declared):
 # where ccache takes its paths from (cmake/ccache.cmake): the source tree for a build folder in it, else the build folder. The
 # base's build folder lies beside its source and the head's may lie in it, so this alone differs, for each test with a compiler
 _CCACHE_BASEDIR = re.compile(r'\bCCACHE_BASEDIR=[^;\s"]*')
+_FILE_PREFIX_MAP = re.compile(r'-ffile-prefix-map=[^;\s"]*=')
 
 
 def told(argv):
     """a test's command line without what tells ccache alone something"""
-    return [_CCACHE_BASEDIR.sub('CCACHE_BASEDIR=', a) for a in argv]
+    return [_FILE_PREFIX_MAP.sub('-ffile-prefix-map==', _CCACHE_BASEDIR.sub('CCACHE_BASEDIR=', a)) for a in argv]
 
 
 def compare(head, base):

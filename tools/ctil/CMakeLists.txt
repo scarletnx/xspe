@@ -788,10 +788,9 @@ if(MSVC)
 else()
     target_compile_options(ctil_selfhost PRIVATE -std=c99 -Wall -Wextra -Werror)
 endif()
-target_compile_definitions(ctil_selfhost PRIVATE
-    CTIL_PRELUDE="${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp"
-    CTIL_CLSYMS="${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp"
-    CTIL_CORE_STUB="${CMAKE_CURRENT_SOURCE_DIR}/src/core_stub.lisp")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/selfhost_cli.c PROPERTIES
+    COMPILE_DEFINITIONS
+    "CTIL_PRELUDE=\"${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp\";CTIL_CLSYMS=\"${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp\";CTIL_CORE_STUB=\"${CMAKE_CURRENT_SOURCE_DIR}/src/core_stub.lisp\"")
 if(WIN32)
     if(MSVC)
         target_link_options(ctil_selfhost PRIVATE /STACK:8388608)
