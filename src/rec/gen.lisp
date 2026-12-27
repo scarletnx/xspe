@@ -235,6 +235,13 @@
                          (free-operands args okinds r)
                          r)
                        (progn
+                         (when (and (not space-p) *rec-gen-store-watch* *rec-gen-store-slow*)
+                           (let ((ck (funcall new-var 'u8)) (cl (funcall new-var 'u8)))
+                             (funcall emit `(setq ,ck (rec-temp) ,cl (rec-temp)))
+                             (funcall emit `(setq ,*rec-gen-store-slow*
+                                                  ,(rec-gen-store-watch-form (second args) ck cl)))
+                             (funcall emit `(rec-temp-free ,cl 255))
+                             (funcall emit `(rec-temp-free ,ck 255))))
                          (funcall emit `(,fn 0 ,w ,(first args) ,(second args)))
                          (when space-p
                            (funcall emit `(rec-space-stored ,(second args) ,(floor w 8))))
@@ -953,17 +960,23 @@
                     (rec-note-feat +rec-feat-self-loop+)))))))
 
   (defun plan-has-load-p (plan)
-    "does PLAN contain a guest memory load (:mem or :smem non-:effect op)?"
+    "does PLAN contain a guest memory load (:mem/:smem non-:effect op or host load tile)?"
     (let ((seen (make-hash-table :test 'eq)))
-      (labels ((walk (p)
+      (labels ((has-read-p (x)
+                 (cond ((atom x) (eq x 'mem-read))
+                       (t (or (has-read-p (car x)) (has-read-p (cdr x))))))
+               (walk (p)
                  (cond ((or (null p) (not (consp p)) (gethash p seen)) nil)
                        (t (setf (gethash p seen) t)
                           (cond ((eq (car p) :leaf) nil)
                                 ((eq (car p) :call) nil)
                                 ((eq (car p) :static) (or (walk (third p)) (walk (fourth p))))
-                                ((and (eq (car p) :op) (consp (second p))
-                                      (member (car (second p)) '(:mem :smem))
-                                      (not (eq (third p) :effect)))
+                                ((and (eq (car p) :op) (not (eq (third p) :effect))
+                                      (or (and (consp (second p))
+                                               (member (car (second p)) '(:mem :smem)))
+                                          (and (fboundp 'tile-of)
+                                               (let ((tl (tile-of (second p))))
+                                                 (and tl (has-read-p (getf tl :body)))))))
                                  t)
                                 (t (some #'walk (cddddr p))))))))
         (walk plan))))
@@ -1361,9 +1374,16 @@
                       :values nvalues :loads loads)))))
 
   (defvar *rec-gen-store-watch* nil
-    "when non-nil, (base shift lines-sym): every :mem store emits a code-watch check before writing")
+    "when non-nil, (base shift lines-sym &optional bytes): every :mem store emits a code-watch check before writing")
   (defvar *rec-gen-store-slow* nil
     "patch-pos variable bound during GEN-VARIANT-1 for a :mem store's code-watch jump")
+
+  (defun rec-gen-store-watch-form (addr ck cl)
+    "Emit form checking *REC-GEN-STORE-WATCH* for guest physical address ADDR using scratch temps CK and CL."
+    (destructuring-bind (base shift lines &optional bytes) *rec-gen-store-watch*
+      (if bytes
+          `(rec-emit-code-line-check-range ,addr ,base ,bytes ,shift (host-rec-lines-at ,lines) ,ck ,cl)
+          `(rec-emit-code-line-check ,addr ,base ,shift (host-rec-lines-at ,lines) ,ck ,cl))))
 
   (defun store-watch-temps (writes base)
     "Peak general scratch registers for WRITES when *REC-GEN-STORE-WATCH* adds 2 temps around a :mem store:

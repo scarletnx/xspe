@@ -225,7 +225,7 @@
     #:isa-definer #:isa-encode #:isa-encode-units #:isa-encoder
     #:isa-endian #:isa-fields-of #:isa-listing #:isa-info #:isa-info-p #:isa-insn-list #:isa-insns #:isa-name
     #:isa-state #:isa-width #:isa-word #:isa-word-bits #:isa-word-put #:isa-word-set #:isa-word-units #:isa-field-parts #:lane #:lowest-run #:make-insn-info #:make-isa-info #:mem-read
-    #:mem-write #:define-code-watch #:*code-watches* #:ones #:parse-encoding #:popcnt #:register-insn #:rotl
+    #:mem-write #:define-code-watch #:*code-watches* #:define-guest-address-map #:*guest-address-maps* #:guest-address-maps #:guest-address-map-expr #:ones #:parse-encoding #:popcnt #:register-insn #:rotl
     #:rotr #:saturate #:set-lane #:sext #:vlanes #:vmap #:vsplat #:wrap #:width-mask64 #:exp-neg-q16
     #:*host-tsc-value* #:host-tsc #:host-tsc-scale #:host-tsc-offset
     ;; texel formats, layouts and their derived matches (texfmt.lisp)

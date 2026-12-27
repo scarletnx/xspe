@@ -91,6 +91,13 @@
                          (free-operands args okinds (if is-vec 255 r) (if is-vec r 255))
                          r)
                        (progn
+                         (when (and *rec-gen-store-watch* *rec-gen-store-slow*)
+                           (let ((ck (funcall new-var 'u8)) (cl (funcall new-var 'u8)))
+                             (funcall emit `(setq ,ck (rec-temp) ,cl (rec-temp)))
+                             (funcall emit `(setq ,*rec-gen-store-slow*
+                                                  ,(rec-gen-store-watch-form (second args) ck cl)))
+                             (funcall emit `(rec-temp-free ,cl 255))
+                             (funcall emit `(rec-temp-free ,ck 255))))
                          (funcall emit
                                   (cond ((= w 128) `(rec-a64-vmem 0 ,(first args) ,(second args)))
                                         ((eq what :store-swap)
