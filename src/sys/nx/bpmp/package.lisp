@@ -3,5 +3,5 @@
 
 (defpackage :sys.nx.bpmp
   (:use :cl :core :lib :isa.a32 :dev :dev.video.fb :dev.storage.sdcard :dev.storage.sdhci :dev.soc.tegra :sys.nx :sys.nx.soc :sys.nx.ccplex :sys.nx.adsp)
-  (:export #:*bpmp* #:*bpmp-insns* #:*bpmp-stop* #:*bpmp-wait-skips* #:*bpmp-wait-insns*
+  (:export #:*bpmp* #:*bpmp-insns* #:*bpmp-stop* #:*bpmp-wait-skips* #:*bpmp-wait-insns* #:*bpmp-show-enabled*
            #:bpmp-reset #:bpmp-sync-lines #:bpmp-evp-dispatch #:bpmp-step-one #:bpmp-run-frame #:bpmp-say-summary))

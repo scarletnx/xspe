@@ -14,6 +14,8 @@
 ;;;;     the file's key. SOC-STATE-RESUME puts this run's back, after a load
 ;;;;     and after a save. A slot that the guest wrote since is the
 ;;;;     machine's and stays in the state, as its memory does.
+;;;;   * What the display controllers show follows from their registers: a
+;;;;     load reads it from them again (TDC-SCANOUT).
 
 (in-package :sys.nx.soc)
 
@@ -49,6 +51,8 @@
 (defun soc-state-resume ()
   "the user's keys back where a save or a load left them out"
   (soc-ram-changed)
+  (tdc-scanout *dc*)
+  (tdc-scanout *dcb*)
   (when (/= *soc-user-out* 0)
     (dotimes (k 3)
       (when (/= (logand *soc-user-out* (ash 1 k)) 0)

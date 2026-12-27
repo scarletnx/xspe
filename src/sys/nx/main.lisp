@@ -174,10 +174,22 @@
                   (find-symbol "*MX-UMA-SERIAL*" "DEV.GPU.NVGPU"))))
     (when sym `(setq ,sym (if (machine-deterministic-p) 1 0)))))
 
+(defmacro nx-apply-bpmp-show ()
+  "skip DC frame composition in headless lle runs that neither dump frames nor take a shot"
+  (when (build-has :boot-direct)
+    (let ((sym (and (find-package "SYS.NX.BPMP")
+                    (find-symbol "*BPMP-SHOW-ENABLED*" "SYS.NX.BPMP"))))
+      (when sym
+        `(setq ,sym (if (or (= *opt-no-gpu* 1)
+                            (and (= *opt-headless* 1) (= *opt-shot* 0) (= *opt-control* 0)
+                                 (= (host-setting-given "PRESENT_DUMP") 0)))
+                        0 1))))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *horizon-trace* (if (>= *opt-log* 4) 1 0))
   (nx-apply-ldn)
   (nx-apply-a57-rate)
+  (nx-apply-bpmp-show)
   (setq *a64-watch-va* *opt-watch* *a64-watch-pa* *opt-watch-pa*)
   ;; the kernel's threads on host threads, unless the run is to be the same every time (--deterministic),
   ;; a hook is judged by the program's own code (--hook-verify), or live GPU writeback traps are active (--gpuwb)

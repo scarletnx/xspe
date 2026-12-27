@@ -8876,10 +8876,17 @@ code is never translated or copied. Cite the file and the commit.
   the ALC5640 family's registers after reset, the part's bits in 00h, the
   vendor and device IDs. Used by src/dev/bus/i2c.
 
-- **[LINUXDC]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-27 for
-  facts only: drivers/gpu/drm/tegra/dc.h, the numbers of the display
-  controller's registers for the windows' sync points
-  (DC_CMD_WIN_A_INCR_SYNCPT 008h, WIN_B's 010h, WIN_C's 018h). Used by
+- **[LINUXDC]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-27 and
+  2026-12-28 for facts only: drivers/gpu/drm/tegra/dc.h (SHA-256
+  52b25afa96d5779277edfa67e5a59dd921ed4d461cc49fdf649d420fbd81b402), dc.c
+  (eb14955b997c2b179db38686a3df2b0bbe17406e45fc125d94106725561c4e6a) and
+  plane.c (bfb952ceea050ece0ce7dd91f178c47aba7101c33f5e03aefe898c988e4d2596):
+  the display controller's sync point registers (DC_CMD_WIN_A/B/C_INCR_SYNCPT
+  008h, 010h, 018h), DC_DISP_ACTIVE (409h), DC_DISP_BLEND_BACKGROUND_COLOR
+  (4E4h), window geometry, 4.12 DDA scaling, H/V_DIRECTION, WINBUF_SURFACE_KIND
+  and START_ADDR_HI (700h-70Ah, 800h-80Dh), and the T210 window blender
+  (DC_WIN_BLEND_LAYER_CONTROL 716h, MATCH/NOMATCH_SELECT 717h-718h;
+  tegra210_dc_soc_info has_legacy_blending = false). Used by
   src/dev/soc/tegra/dc.lisp.
 
 - **[LINUXFALCON]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-26

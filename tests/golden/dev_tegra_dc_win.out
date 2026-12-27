@@ -5,5 +5,29 @@ ok dc scanout disables when all windows disabled
 ok dc GENERAL_INCR_SYNCPT VPULSE3/FRAME_DONE/FRAME_START enqueue and drain
 tegra dc: GENERAL_INCR_SYNCPT condition 8 refused: the TRM gives it no meaning (no increment)
 ok dc GENERAL_INCR_SYNCPT unknown condition 8 refused
+ok dc 2-win: B src-over above opaque A
+ok dc 2-win: opaque A above B hides B
+ok dc 2-win: B premult-over above A
+ok dc 2-win: B general K1=128 blend above A
+ok dc 3-win order A<B<C + bg + disabled D
+ok dc 3-win order C<A<B + bg + disabled D
+ok dc sub-window smaller than panel and off origin
+ok dc 2x2 surface stretched to 8x8 via DDA
+ok dc block linear bh=0 (20x16)
+ok dc block linear bh=1 (20x24)
+ok dc block linear bh=4 (20x136)
+ok dc scan-column H=0 V=0
+ok dc scan-column H=1 V=0 (T210 h_off=w*bpp-1)
+ok dc scan-column H=1 V=0 (Linux h_off=(w-1)*bpp)
+ok dc scan-column H=0 V=1
+ok dc scan-column H=1 V=1
+ok dc Switch case (Win B 2x2 + Win C rotated BL bh=4 via SMMU)
+ok gob-offset-2d: a block height above 5 is 5
+tegra dc: a block of more than 32 GOBs is shown as one of 32
+tegra dc: a block of more than 32 GOBs is shown as one of 32
+ok block height 5, 6 and 7; 6 of a pitch surface
+tegra dc: a window's colour key is not compared: every pixel blends as one that does not match
+tegra dc: a window's colour key is not compared: every pixel blends as one that does not match
+ok colour key: none, source, destination, and with BLEND_BYPASS
 PASS
 [exit 0]

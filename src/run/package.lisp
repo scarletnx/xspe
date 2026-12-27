@@ -17,7 +17,7 @@
     ;; the machine interface (machine.lisp): options, hooks, the entry
     #:define-machine-options #:define-machine-entry #:parse-args #:usage #:run-main #:run-loop #:load-state
     #:*opt-image* #:*opt-headless* #:*opt-no-gpu* #:*opt-frames* #:*opt-insns* #:*opt-deterministic* #:*opt-log*
-    #:*opt-control* #:*opt-peek* #:*opt-width* #:*opt-height* #:*opt-help* #:*opt-video-out* #:*opt-net* #:*opt-fullscreen*
+    #:*opt-control* #:*opt-peek* #:*opt-width* #:*opt-height* #:*opt-help* #:*opt-shot* #:*opt-video-out* #:*opt-net* #:*opt-fullscreen*
     #:*opt-video-aspect* #:*opt-exact* #:*opt-interp* #:*opt-touch-overlay* #:exact-p #:title-boot-serial #:title-hex #:title-word-code #:title-bytes
     #:title-sfo-id #:title-json-title-id
     #:+run-go+ #:+run-exit+ #:+run-fault+ #:+run-stopped+

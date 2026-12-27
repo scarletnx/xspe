@@ -84,8 +84,8 @@ are the machine's only ones.
 The BPMP (sys/nx/bpmp) runs the payload: an ARM7TDMI (src/isa/a32, the
 model arm7tdmi, with the a32-bus switch) whose every access goes through the
 soc's bus, the machine's time following its instructions; a frame of the
-run is the display's, and the DC's window A goes to the presenter. A device
-page with no block described holds what is written to it, named once with
+run is the display's, and the DC's windows A to D, composed, go to the
+presenter. A device page with no block described holds what is written to it, named once with
 `--log 1`. Hekate 6.5.5's payload brings up the clocks, DRAM's controllers,
 the PMIC over I2C, the display (DSI, the panel's id, the DC) and the SD card
 (SDMMC1, FAT32 through its MBR), and shows its console; with an SD card

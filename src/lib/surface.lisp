@@ -26,7 +26,8 @@
   (:export #:std-tile-offset #:dxgi-element-bytes #:dxgi-compressed-p #:surface-block-bytes
            #:surface-block-dims #:surface-elements #:surface-size
            #:surface-staging-stride #:surface-staging-size
-           #:std-tile-deswizzle-2d #:gob-deswizzle-2d #:gob-swizzle-2d))
+           #:std-tile-deswizzle-2d #:gob-x-off #:gob-y-off #:gob-offset-2d
+           #:gob-deswizzle-2d #:gob-swizzle-2d))
 
 (in-package :lib.surface)
 
@@ -269,6 +270,45 @@
       (if (= swap56 0)
           (logior (ash (logand x 32) 3) (ash (logand x 16) 1))
           (logior (ash (logand x 32) 3) (ash (logand x 16) 2))))))
+
+(declaim (inline gob-x-off gob-y-off gob-offset-2d))
+
+(defun gob-x-off (x swap56)
+  "byte offset bits from byte column X (bits 5:0) inside a 64B x 8-row GOB (SWAP56: 0 GM20B/T210, 1 GA10F/T239)"
+  (declare (type u32 x) (type u8 swap56))
+  (if (= swap56 0)
+      (logior (ash (logand x 32) 3) (ash (logand x 16) 1) (logand x 15))
+      (logior (ash (logand x 32) 3) (ash (logand x 16) 2) (logand x 15))))
+
+(defun gob-y-off (y swap56)
+  "byte offset bits from row Y (bits 2:0) inside a 64B x 8-row GOB (SWAP56: 0 GM20B/T210, 1 GA10F/T239)"
+  (declare (type u32 y) (type u8 swap56))
+  (if (= swap56 0)
+      (logior (ash (ash (logand y 7) -1) 6) (ash (logand y 1) 4))
+      (logior (ash (logand y 4) 5) (ash (logand y 3) 4))))
+
+(defun gob-offset-2d (x y wb bh swap56)
+  "byte offset of byte column X, row Y in a 2D block-linear GOB surface WB bytes wide, 2^BH GOBs per block
+   (SWAP56: 0 GM20B/T210, 1 GA10F/T239; BH clamped to 0..5)"
+  (declare (type u32 x y wb bh) (type u8 swap56))
+  (let* ((gobs-x (ash (+ (the u64 wb) 63) -6))
+         (gy (ash y -3))
+         (bx (ash x -6))
+         ;; Constant shift per valid BH (0..5 = 1..32 GOBs/block) keeps lowered C on native shifts.
+         (blk-off (case (min bh 5)
+                    (0 (ash (+ (* (the u64 gy) gobs-x) bx) 9))
+                    (1 (logior (ash (+ (* (the u64 (ash gy -1)) gobs-x) bx) 10)
+                               (ash (the u64 (logand gy 1)) 9)))
+                    (2 (logior (ash (+ (* (the u64 (ash gy -2)) gobs-x) bx) 11)
+                               (ash (the u64 (logand gy 3)) 9)))
+                    (3 (logior (ash (+ (* (the u64 (ash gy -3)) gobs-x) bx) 12)
+                               (ash (the u64 (logand gy 7)) 9)))
+                    (4 (logior (ash (+ (* (the u64 (ash gy -4)) gobs-x) bx) 13)
+                               (ash (the u64 (logand gy 15)) 9)))
+                    (otherwise (logior (ash (+ (* (the u64 (ash gy -5)) gobs-x) bx) 14)
+                                       (ash (the u64 (logand gy 31)) 9))))))
+    (declare (type u32 gobs-x gy bx) (type u64 blk-off))
+    (wrap 64 (logior blk-off (gob-y-off y swap56) (gob-x-off x swap56)))))
 
 (defmacro gob-copy-full-block (gob-ea lin-ea stride swap56 deswizzle-p)
   "Unrolled 512-byte transfer of one full 64B x 8-row GOB via 64-bit loads/stores (zero per-pixel offset math)."

@@ -23,8 +23,8 @@
 ;;;; frames) follow the instructions run, +INSNS-PER-US+ to the microsecond:
 ;;;; not the BPMP's 408 MHz (its cycles are not modelled), a rate that keeps
 ;;;; a driver's waits short in instructions. A frame of the run loop is the
-;;;; display's, 16 667 µs; at its end the DC's window A, if it shows a
-;;;; picture, goes to the presenter turned as the console's panel is
+;;;; display's, 16 667 µs; at its end the DC's windows A to D, composed, if
+;;;; they show a picture, go to the presenter turned as the console's panel is
 ;;;; mounted (BPMP-SHOW).
 ;;;;
 ;;;; An exception the payload raises (an undefined instruction, an SVC, an
@@ -710,18 +710,28 @@
 
 ;;; ---- the display -----------------------------------------------------------------------------------
 
+(declaim (type u8 *bpmp-show-enabled*))
+(defparameter *bpmp-show-enabled* 1)       ; 0 skips composing when headless with no dump or shot
+(define-run-variables *bpmp-show-enabled*)
+
 (defun bpmp-show ()
-  "the DC's window A to the presenter as the console shows it: the 720 x 1280 panel is mounted on its side,
-   so the picture turns a quarter clockwise, 1280 x 720; black while it shows nothing"
+  "the DC's composed panel picture to the presenter as the console shows it: the 720 x 1280 panel is mounted
+   on its side, so the picture turns a quarter clockwise, 1280 x 720; black while nothing is shown, and
+   skipped when *BPMP-SHOW-ENABLED* is 0 (headless without a dump or shot)"
+  (when (= *bpmp-show-enabled* 0)
+    (return-from bpmp-show nil))
   (let ((d *dc*))
     (if (and (fb-shown-p d) (= (present:present-picture (fb-height d) (fb-width d)) 1))
-        (let ((bpp (if (= (fb-format d) +fb-rgb565+) 2 4)) (w (fb-height d)) (h (fb-width d)))
-          ;; the picture's (X, Y) is the window's (Y, height - 1 - X)
-          (dotimes (y h)
-            (dotimes (x w)
-              (present:present-picture-put (+ (* y w) x)
-                (logior #xFF000000 (tdc-fetch d *mc* (+ (* (- w 1 x) (fb-stride d)) (* y bpp)))))))
-          (present:present-show))
+        (progn
+          (tdc-prepare d)
+          (let ((w (fb-height d)) (h (fb-width d)))
+            (declare (type u32 w h))
+            ;; the picture's (X, Y) is the panel's (Y, panel-height - 1 - X)
+            (dotimes (y h)
+              (dotimes (x w)
+                (present:present-picture-put (+ (* y w) x)
+                  (logior #xFF000000 (tdc-pixel d *mc* y (- w 1 x))))))
+            (present:present-show)))
         (present:present-show-black)))
   nil)
 
