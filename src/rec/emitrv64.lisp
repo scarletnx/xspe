@@ -87,7 +87,8 @@
       :ip0 '+rv64-ip0+ :ip1 '+rv64-ip1+ :ip2 '+rv64-ip1+
       :mov-fn 'rec-mov :imm-fn 'rec-mov-imm :imm32-fn 'rec-rv64-imm32
       :add-fn 'rec-rv64-add :sub-fn 'rec-rv64-sub :and-fn 'rec-rv64-and
-      :or-fn 'rec-rv64-or :shli-fn 'rec-rv64-slli :mem-fn 'rec-rv64-base-mem)))
+      :or-fn 'rec-rv64-or :shli-fn 'rec-rv64-slli :mem-fn 'rec-rv64-base-mem
+      :add-sp-fn 'rec-rv64-add-sp :narrow-fn 'rv64-narrow)))
 
 (defmacro define-rv64-derived-primitives ()
   `(progn
@@ -263,8 +264,7 @@
 
 ;;; ---- DEFABI-derived frame, chaining, and table probe -----------------------------------------------
 
-;; Install fixed-frame AOT defaults before DEFINE-REC-DERIVED-FRAME so selective REC-CHOOSE-SAVED wins
-(define-rec-fixed-frame-aot +rv64-ip1+)
+(define-rec-fixed-frame-aot +rv64-ip1+ :custom-choose-saved t)
 
 (define-rec-derived-frame :rv64
   :extra-slots 1 :a0 +rv64-a0+ :a1 +rv64-a1+ :a2 +rv64-a2+

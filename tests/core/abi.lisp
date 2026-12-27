@@ -49,3 +49,9 @@
             (getf sel :size) (getf sel :sp-adj) (getf sel :lr-off)
             (getf leaf2 :size) (not (null (getf leaf2 :use-red-zone))) (getf leaf2 :save-base)
             (not (null (getf leaf0 :need-frame))))))
+;; 0-reg non-leaf frames on :link :stack ABIs still need a frame to align SP at call sites
+(dolist (name '(sysv-x86-64 sysv-i386 win64 lp64d))
+  (let* ((nl0 (abi-frame-layout name :save-regs nil :extra-slots 0 :local-bytes 0))
+         (aligned-p (= (mod (+ (getf nl0 :sp-adj) (getf nl0 :entry-sp-misalign)) (getf nl0 :align)) 0)))
+    (format t "frame-nl0 ~(~A~): need ~A sp-adj ~D aligned ~A~%"
+            name (not (null (getf nl0 :need-frame))) (getf nl0 :sp-adj) aligned-p)))

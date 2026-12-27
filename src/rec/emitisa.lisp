@@ -92,6 +92,7 @@
       ((eq (car step) :sub) `(rec-isa-sub ,(second step) ,(third step) ,(fourth step)))
       ((eq (car step) :and) `(rec-isa-and ,(second step) ,(third step) ,(fourth step)))
       ((eq (car step) :or)  `(rec-isa-or  ,(second step) ,(third step) ,(fourth step)))
+      ((eq (car step) :add-sp) `(rec-isa-add-sp ,(second step)))
       ((eq (car step) :load-mem) `(rec-isa-base-mem ,(second step) 1 ,(third step) ,(fourth step) ,(fifth step)))
       ((eq (car step) :store-mem) `(rec-isa-base-mem ,(second step) 0 ,(third step) ,(fourth step) ,(fifth step)))
       ((eq (car step) 'isa-narrow) step)
@@ -287,19 +288,19 @@
        (if (= n 0) (rec-mov dst src) ,(isa-emit-template :srai))
        nil)
 
+     (defun rec-isa-add-sp (delta)
+       "adjust stack pointer by signed byte DELTA"
+       (declare (type (signed-byte 32) delta))
+       (unless (= delta 0)
+         ,(isa-emit-template :add-sp))
+       nil)
+
      (defun rec-isa-base-mem (size load r base off)
        "load (LOAD 1, zero-extended) or store SIZE bytes (1/2/4/8) of R at [BASE + OFF]"
        (declare (type u8 size load r base) (type u32 off))
        (if (= load 1)
            ,(isa-emit-template :load-mem)
            ,(isa-emit-template :store-mem))
-       nil)
-
-     (defun rec-isa-add-sp (delta)
-       "adjust stack pointer by signed byte DELTA"
-       (declare (type (signed-byte 32) delta))
-       (unless (= delta 0)
-         ,(isa-emit-template :add-sp))
        nil)
 
      (defun rec-isa-aot-addr (r sym)

@@ -2364,7 +2364,7 @@
            (host-rec-unlock)))
        nil)))
 
-(defmacro define-rec-fixed-frame-aot (ind-target-reg &key custom-stack-args)
+(defmacro define-rec-fixed-frame-aot (ind-target-reg &key custom-stack-args custom-choose-saved)
   "host-neutral fixed-frame save helper and non-native-call AOT hooks shared by emit{a64,rv64,ppc}.lisp"
   `(progn
      ;; no unwind tables without the host's calls
@@ -2374,10 +2374,11 @@
        (declare (type u32 start a b) (type u8 kind) (ignore start kind a b)) nil)
      (defun rec-aot-emit-landing (kind a pad)
        (declare (type u8 kind) (type u32 a) (type u64 pad) (ignore kind a pad)) nil)
-     (defun rec-choose-saved ()
-       "fixed-frame host saves all callee-saved registers in prologue; no dynamic push list"
-       (setq *rec-npush* 0)
-       nil)
+     ,@(unless custom-choose-saved
+         `((defun rec-choose-saved ()
+             "fixed-frame host saves all callee-saved registers in prologue; no dynamic push list"
+             (setq *rec-npush* 0)
+             nil)))
 
      (defun rec-aot-native-call-p () nil)
 

@@ -68,6 +68,43 @@
            (aref (isa.rv64::rv64-x cpu) 12) (aref (isa.rv64::rv64-x cpu) 13)))
   (format t "branch-patch: bne/beq skip executed bit-exact (x12=0 x13=42)~%"))
 
+;; 2b. Verify far-offset loads into scratch regs do not clobber the other scratch reg,
+;;     and far-offset stores with {base, r} = {ip0, ip1} preserve both base and r (plus sp)
+(let ((base #x20000) (sp-base #x80000) (off #x1000))
+  ;; Far-offset load into +rv64-ip0+ must preserve +rv64-ip1+
+  (dotimes (i 8) (mem-write 8 (+ base off i) (ldb (byte 8 (* 8 i)) #x1122334455667788)))
+  (setq *rec-pos* 0)
+  (rec-rv64-base-mem 8 1 +rv64-ip0+ (rec-reg :context) off)
+  (let ((cpu (rv64emit-exec 0 *rec-pos* `((,(rec-reg :context) . ,base) (,+rv64-ip1+ . #xFEEDFACECAFEBEEF)))))
+    (unless (and (= (aref (isa.rv64::rv64-x cpu) +rv64-ip0+) #x1122334455667788)
+                 (= (aref (isa.rv64::rv64-x cpu) +rv64-ip1+) #xFEEDFACECAFEBEEF))
+      (error "far-load ip0 clobbered ip1: ip0=~16,'0X ip1=~16,'0X"
+             (aref (isa.rv64::rv64-x cpu) +rv64-ip0+) (aref (isa.rv64::rv64-x cpu) +rv64-ip1+))))
+  ;; Far-offset load into +rv64-ip1+ must preserve +rv64-ip0+
+  (setq *rec-pos* 0)
+  (rec-rv64-base-mem 8 1 +rv64-ip1+ (rec-reg :context) off)
+  (let ((cpu (rv64emit-exec 0 *rec-pos* `((,(rec-reg :context) . ,base) (,+rv64-ip0+ . #x0123456789ABCDEF)))))
+    (unless (and (= (aref (isa.rv64::rv64-x cpu) +rv64-ip1+) #x1122334455667788)
+                 (= (aref (isa.rv64::rv64-x cpu) +rv64-ip0+) #x0123456789ABCDEF))
+      (error "far-load ip1 clobbered ip0: ip0=~16,'0X ip1=~16,'0X"
+             (aref (isa.rv64::rv64-x cpu) +rv64-ip0+) (aref (isa.rv64::rv64-x cpu) +rv64-ip1+))))
+  ;; Far-offset store with base=+rv64-ip0+ and r=+rv64-ip1+ (and swapped) must preserve base, r, and sp
+  (dolist (pair (list (cons +rv64-ip0+ +rv64-ip1+) (cons +rv64-ip1+ +rv64-ip0+)))
+    (let ((breg (car pair)) (vreg (cdr pair)) (val #xA1B2C3D4E5F60718))
+      (dotimes (i 8) (mem-write 8 (+ base off i) 0))
+      (setq *rec-pos* 0)
+      (rec-rv64-base-mem 8 0 vreg breg off)
+      (let ((cpu (rv64emit-exec 0 *rec-pos* `((,breg . ,base) (,vreg . ,val) (,+rv64-sp+ . ,sp-base)))))
+        (unless (and (= (isa.rv64::rv-load 64 (+ base off)) val)
+                     (= (aref (isa.rv64::rv64-x cpu) breg) base)
+                     (= (aref (isa.rv64::rv64-x cpu) vreg) val)
+                     (= (aref (isa.rv64::rv64-x cpu) +rv64-sp+) sp-base))
+          (error "far-store alias (~D,~D) mismatch: mem=~16,'0X base=~X val=~16,'0X sp=~X"
+                 breg vreg (isa.rv64::rv-load 64 (+ base off))
+                 (aref (isa.rv64::rv64-x cpu) breg) (aref (isa.rv64::rv64-x cpu) vreg)
+                 (aref (isa.rv64::rv64-x cpu) +rv64-sp+))))))
+  (format t "far-mem scratch preservation: ip0/ip1 loads and aliased ip0/ip1 stores bit-exact~%"))
+
 ;; 3. Verify gen-plan on automatic DEFINSN tiles from src/isel/rv64.lisp by executing on isa.rv64!
 (defmacro rv64emit-run-plan (plan reg-init)
   (multiple-value-bind (forms result vars) (gen-plan plan :i64 11)

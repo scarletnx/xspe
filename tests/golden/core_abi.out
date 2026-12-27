@@ -51,4 +51,8 @@ frame-opt ppc64-elfv2: order ascending bc T; sel2 size 48 sp-adj 48 lr 64; leaf2
 frame-opt aapcs64: order ascending bc NIL; sel2 size 32 sp-adj 32 lr 8; leaf2 size 16 rz NIL base 0; leaf0 need NIL
 frame-opt sysv-x86-64: order descending bc NIL; sel2 size 16 sp-adj 24 lr NIL; leaf2 size 0 rz T base -16; leaf0 need NIL
 frame-opt win64: order ascending bc NIL; sel2 size 48 sp-adj 56 lr NIL; leaf2 size 16 rz NIL base 0; leaf0 need NIL
+frame-nl0 sysv-x86-64: need T sp-adj 8 aligned T
+frame-nl0 sysv-i386: need T sp-adj 12 aligned T
+frame-nl0 win64: need T sp-adj 40 aligned T
+frame-nl0 lp64d: need T sp-adj 16 aligned T
 [exit 0]

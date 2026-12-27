@@ -1,4 +1,4 @@
-;;;; emitsolv.lisp - generic DEFINSN semantic discovery for emitisa.lisp.
+;;;; emitsolv.lisp - generic DEFINSN semantic discovery for derived host emitters (emitisa.lisp, emitrv64.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Derives scalar ALU, move, shift, memory, immediate, branch, jump, call, return,
@@ -420,19 +420,23 @@
                       (pr (nth ri params)) (pimm (nth ii params))
                       (sc (solv-tile-score tl)))
                  (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed tl)
-                   (declare (ignore iname fixed))
-                   (when (and dest (not (core::reloc-same-name-p dest pr)) (< sc add0-sc)
-                              (every (lambda (pair)
-                                       (let ((av (solv-wrap wb (first pair))))
-                                         (multiple-value-bind (got ok)
-                                             (solv-try-eval body (list (cons pr av) (cons pimm 0)))
-                                           (and ok (integerp got) (= (solv-wrap wb got) av)))))
-                                     pairs)
-                              (or (< wb 64)
-                                  (multiple-value-bind (g64 ok64)
-                                      (solv-try-eval body (list (cons pr #x123456789ABCDEF0) (cons pimm 0)))
-                                    (and ok64 (integerp g64) (= (solv-wrap wb g64) #x123456789ABCDEF0)))))
-                     (setq add0 (list tl pr pimm) add0-sc sc)))))))))
+                   (declare (ignore fixed))
+                   (let* ((insn (and (symbolp iname) (core::reloc-find-insn (rec-host-isa-sym) iname)))
+                          (pr-specials (and insn
+                                            (remove zreg (cdr (assoc pr (isel:guest-register-specials insn)
+                                                                     :test #'core::reloc-same-name-p))))))
+                     (when (and dest (not (core::reloc-same-name-p dest pr)) (null pr-specials) (< sc add0-sc)
+                                (every (lambda (pair)
+                                         (let ((av (solv-wrap wb (first pair))))
+                                           (multiple-value-bind (got ok)
+                                               (solv-try-eval body (list (cons pr av) (cons pimm 0)))
+                                             (and ok (integerp got) (= (solv-wrap wb got) av)))))
+                                       pairs)
+                                (or (< wb 64)
+                                    (multiple-value-bind (g64 ok64)
+                                        (solv-try-eval body (list (cons pr #x123456789ABCDEF0) (cons pimm 0)))
+                                      (and ok64 (integerp g64) (= (solv-wrap wb g64) #x123456789ABCDEF0)))))
+                       (setq add0 (list tl pr pimm) add0-sc sc))))))))))
       (cond
         (best
          (multiple-value-bind (iname fixed dest) (solv-tile-insn-fixed best)
@@ -1254,19 +1258,44 @@
                  (make-body (tbl load-p)
                    (let* ((has8 (and (member 8 sizes) (gethash 8 tbl)))
                           (active (if has8 '(1 2 4 8) '(1 2 4)))
-                          (top-sz (if has8 8 4)))
+                          (top-sz (if has8 8 4))
+                          (a (host-abi))
+                          (sp (abi-reg-number a (or (and ctx (core:solver-context-fact ctx :sp)) (abi a :sp))))
+                          (ptr-bytes (ash wb -3))
+                          (align (or (abi a :align) ptr-bytes))
+                          (spill-bytes (core::abi-align-up (* 2 ptr-bytes) align)))
                      `((cond
                          ,@(loop for sz in active
                                  for e = (gethash sz tbl)
                                  collect `((and ,(if (= sz top-sz) `(>= size ,sz) `(= size ,sz)) ,(guard-one e))
                                            ,(emit-one e load-p sz)))
-                         (t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip0+)) +isa-ip0+)
-                                              ((and (/= base +isa-ip1+) (/= r +isa-ip1+)) +isa-ip1+)
-                                              (t +isa-ip2+))))
-                              (declare (type u8 addr))
-                              (:imm addr off)
-                              (:add addr base addr)
-                              ,(if load-p '(:load-mem size r addr 0) '(:store-mem size r addr 0)))))))))
+                         ,(if load-p
+                              `(t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip1+)) +isa-ip0+)
+                                                    ((/= base +isa-ip1+) +isa-ip1+)
+                                                    (t +isa-ip0+))))
+                                    (declare (type u8 addr))
+                                    (:imm addr off)
+                                    (:add addr base addr)
+                                    (:load-mem size r addr 0)))
+                              `(t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip0+)) +isa-ip0+)
+                                                    ((and (/= base +isa-ip1+) (/= r +isa-ip1+)) +isa-ip1+)
+                                                    (t +isa-ip2+))))
+                                    (declare (type u8 addr))
+                                    (if (or (= addr base) (= addr r))
+                                        (progn
+                                          (:add-sp ,(- spill-bytes))
+                                          (:store-mem ,ptr-bytes base ,sp 0)
+                                          (:store-mem ,ptr-bytes r ,sp ,ptr-bytes)
+                                          (:imm r off)
+                                          (:add base base r)
+                                          (:load-mem ,ptr-bytes r ,sp ,ptr-bytes)
+                                          (:store-mem size r base 0)
+                                          (:load-mem ,ptr-bytes base ,sp 0)
+                                          (:add-sp ,spill-bytes))
+                                        (progn
+                                          (:imm addr off)
+                                          (:add addr base addr)
+                                          (:store-mem size r addr 0)))))))))))
           (list :load-mem (make-body loads t)
                 :store-mem (make-body stores nil))))))
 
@@ -2088,7 +2117,7 @@
                               (incf total ib))
                              (t (return-from count-steps-bytes 0)))))))
               (list :entries entries
-                    :jump-reloc need-long-jump
+                    :jump-reloc (or need-long-jump has-far-pair)
                     :jump-len (cond ((or need-long-jump has-far-pair)
                                      (if (getf imm-info :lit-pool) 0
                                          (count-steps-bytes jump-aot-steps insn-bytes)))
@@ -2178,7 +2207,8 @@
           (t form)))
 
   (defun solv-compile-step (step &key emit-fn word-macro mov-fn imm-fn imm32-fn
-                                      add-fn sub-fn and-fn or-fn shli-fn mem-fn)
+                                      add-fn sub-fn and-fn or-fn shli-fn mem-fn
+                                      add-sp-fn narrow-fn)
     "compile one declarative emitsolv step into static-subset Lisp code for any fixed-width host emitter"
     (labels ((rec-c (st)
                (cond
@@ -2218,8 +2248,15 @@
                  ((eq (car st) :and) `(,and-fn ,(second st) ,(third st) ,(fourth st)))
                  ((eq (car st) :or)  `(,or-fn  ,(second st) ,(third st) ,(fourth st)))
                  ((eq (car st) :shli) `(,shli-fn ,(second st) ,(third st) ,(fourth st)))
+                 ((eq (car st) :add-sp)
+                  (unless add-sp-fn (error "emitsolv: :add-sp step requires :add-sp-fn"))
+                  `(,add-sp-fn ,(second st)))
                  ((eq (car st) :load-mem) `(,mem-fn ,(second st) 1 ,(third st) ,(fourth st) ,(fifth st)))
                  ((eq (car st) :store-mem) `(,mem-fn ,(second st) 0 ,(third st) ,(fourth st) ,(fifth st)))
+                 ((eq (car st) 'isa-narrow)
+                  (if narrow-fn
+                      `(,narrow-fn ,(second st) ,(third st) ,(fourth st))
+                      st))
                  ((and (symbolp (car st)) (not (keywordp (car st))))
                   `(,emit-fn (,word-macro ,(car st) ,@(cdr st))))
                  (t (error "emitsolv: unknown template step ~S" st)))))
