@@ -73,7 +73,7 @@ needs only the system's cc, and libgit2 when it is there. `make check` runs
 the tools through `xmbtools`, so the tests need no SDL and no FreeType.
 
 ```
-xmb --build MACHINE [MODE] [--src DIR] [--out DIR] [--jobs N] [--vk-limits spec|device]
+xmb --build MACHINE [MODE] [--src DIR] [--out DIR] [--jobs N] [--vk-limits spec|device] [--xcc-libc DIR]
     [--configure-only] [-D NAME=VALUE]...
 xmb --list [--src DIR]                      the consoles and their modes
 xmb --describe MACHINE [MODE] [--src DIR]   a console, its kit and its parts, as text

@@ -24,15 +24,16 @@ int xspe_gui_main(int argc, char **argv);
 #if defined(SDL_PLATFORM_ANDROID)
 /* xcc's C library: the APK's assets/xcc/libc (dist.sh, the names in assets/xcc/libc.txt), copied at each start (some
    200 KB, so an update's library replaces the last) to DATA/xcc/libc, which the app's builds give xcc as
-   XCC_LIBC_DIR: xcc reads the library from a folder, and an app's assets are no files. xcc itself, cbcaot_a64 and its
+   --xcc-libc: xcc reads the library from a folder, and an app's assets are no files. xcc itself, cbcaot_a64 and its
    runtime are the APK's lib/arm64-v8a, where an app may run its programs. An APK without xcc has no libc.txt */
-static void unpack_xcc_libc(const char *data)
+static const char *unpack_xcc_libc(const char *data)
 {
-	char dir[PATH_MAX], path[PATH_MAX], asset[PATH_MAX];
+	static char dir[PATH_MAX];
+	char path[PATH_MAX], asset[PATH_MAX];
 	size_t n = 0;
 	char *list = SDL_LoadFile("xcc/libc.txt", &n);
 	if (!list)
-		return;
+		return NULL;
 	snprintf(dir, sizeof dir, "%s/xcc", data);
 	mkdir(dir, 0700);
 	snprintf(dir, sizeof dir, "%s/xcc/libc", data);
@@ -54,7 +55,7 @@ static void unpack_xcc_libc(const char *data)
 		SDL_free(b);
 	}
 	SDL_free(list);
-	setenv("XCC_LIBC_DIR", dir, 1);
+	return dir;
 }
 
 /* app-scoped external storage (/sdcard/Android/data/<pkg>/files/games): needs no permission and is visible over
@@ -139,6 +140,7 @@ int main(int argc, char *argv[])
 	}
 
 	int add_src = 0;
+	const char *libc = NULL;
 	if (get_storage_dir(data, sizeof data)) {
 		const char *h = getenv("HOME");
 		if (!h || !h[0] || !strcmp(h, "/"))
@@ -152,7 +154,7 @@ int main(int argc, char *argv[])
 		if (!getenv("TMPDIR"))
 			setenv("TMPDIR", tmp, 1);
 #if defined(SDL_PLATFORM_ANDROID)
-		unpack_xcc_libc(data);
+		libc = unpack_xcc_libc(data);
 		seed_android_games_dir(cfg, have_games);
 #endif
 		(void)chdir(data);
@@ -162,20 +164,26 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (!add_src)
+	if (!add_src && !libc)
 		return xspe_gui_main(argc, argv);
 
-	int base = argc > 0 ? argc : 1;
-	char **v = malloc(((size_t)base + 3) * sizeof *v);
+	char **v = malloc(((size_t)(argc > 0 ? argc : 1) + 5) * sizeof *v);
 	if (!v)
 		return 1;
-	v[0] = argc > 0 ? argv[0] : (char *)"xspe";
-	v[1] = (char *)"--src";
-	v[2] = src;
+	int n = 0;
+	v[n++] = argc > 0 ? argv[0] : (char *)"xspe";
+	if (add_src) {
+		v[n++] = (char *)"--src";
+		v[n++] = src;
+	}
+	if (libc) {
+		v[n++] = (char *)"--xcc-libc";
+		v[n++] = (char *)libc;
+	}
 	for (int i = 1; i < argc; i++)
-		v[i + 2] = argv[i];
-	v[base + 2] = NULL;
-	int rc = xspe_gui_main(base + 2, v);
+		v[n++] = argv[i];
+	v[n] = NULL;
+	int rc = xspe_gui_main(n, v);
 	free(v);
 	return rc;
 }

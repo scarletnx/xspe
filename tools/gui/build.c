@@ -45,6 +45,8 @@
 #define GUI_VERSION "unknown"
 #endif
 
+static const char *cc_libc; /* BuildOpts' xcc_libc when the compiler is xcc */
+
 /* ---- the log ---- */
 
 static void say(void *user, const char *kind, const char *text)
@@ -668,6 +670,10 @@ static Node *target_node(Graph *g, Target *t)
 		const char *id = cmk_get(g->m, "CMAKE_C_COMPILER_ID");
 		if (id && !strcmp(id, "XCC"))
 			strs_push(&a, "-static");
+		if (cc_libc) {
+			strs_push(&a, "--libc-dir");
+			strs_push(&a, cc_libc);
+		}
 		for (size_t k = 0; k < n->objs.n; k++)
 			strs_push(&a, n->objs.v[k]);
 		strs_push(&a, "-o");
@@ -1136,7 +1142,7 @@ static int cc_works(const char *cc, const char *out, int next)
 		return 1;
 	}
 	fclose(f);
-	char *argv[] = {(char *)cc, "-o", exe, src, NULL};
+	char *argv[] = {(char *)cc, "-o", exe, src, cc_libc ? "--libc-dir" : NULL, (char *)cc_libc, NULL};
 	char *said = NULL, *wrong = NULL;
 	rc = run_capture(argv, NULL, &said, &wrong, 0);
 	/* gcc without a word: the cc1 that it started ended before main, as Windows found no DLL for it (0xC0000135) */
@@ -1342,6 +1348,7 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	char id[64], ver[64];
 	compiler_id(cc, id, sizeof id, ver, sizeof ver);
 	printf("-- the C compiler: %s (%s %s)\n", cc, id, ver);
+	cc_libc = !strcmp(id, "XCC") ? o->xcc_libc : NULL;
 	if (cc_works(cc, o->out, 0)) {
 		cmk_free(m);
 		free(cc);
@@ -1358,6 +1365,7 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	cmk_set(m, "PROJECT_NAME", "xspe");
 	cmk_set(m, "CMAKE_COMMAND", o->self);
 	cmk_set(m, "CMAKE_C_COMPILER", cc);
+	cmk_set(m, "__gui_xcc_libc", cc_libc ? cc_libc : "");
 	cmk_set(m, "CMAKE_C_COMPILER_LOADED", "1"); /* it works: the CMake files ask it what this system has */
 	cmk_set(m, "CMAKE_C_COMPILER_ID", id);
 	cmk_set(m, "CMAKE_C_COMPILER_VERSION", ver);

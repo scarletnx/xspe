@@ -4738,6 +4738,7 @@ int main(int argc, char **argv)
 	a->shot = o.shot != NULL;
 	a->f.say = say, a->f.ui = a;
 	fe_init(&a->f, "xmb", o.self, o.srcbuf, o.conf, !o.shot || o.conf || o.save, !o.shot || o.save, o.games);
+	a->f.xcc_libc = o.xcc_libc;
 	/* the consoles: at once for --shot, --bench and the options that name a console or a screen; else on a job,
 	   while the window starts, and they land in run */
 	snprintf(a->tree.src, sizeof a->tree.src, "%s", a->f.src);

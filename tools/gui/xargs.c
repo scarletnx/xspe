@@ -83,6 +83,8 @@ int xp_args(int argc, char **argv, const char *prog, const char *screens, const 
 			o->conf = argv[++i];
 		} else if (!strcmp(s, "--save")) {
 			o->save = 1;
+		} else if (!strcmp(s, "--xcc-libc") && more_args) {
+			o->xcc_libc = argv[++i];
 		} else if (!strcmp(s, "--games") && more_args) {
 			o->games = argv[++i];
 		} else if (!strcmp(s, "--font") && more_args) {

@@ -18,7 +18,7 @@ void cli_usage(FILE *f, const char *prog)
 {
 	const char *p = prog;
 	fprintf(f,
-		"       %s --build MACHINE [MODE] [--src DIR] [--out DIR] [--jobs N] [--vk-limits spec|device]\n"
+		"       %s --build MACHINE [MODE] [--src DIR] [--out DIR] [--jobs N] [--vk-limits spec|device] [--xcc-libc DIR]\n"
 		"           [--configure-only] [-D NAME=VALUE]...  build kit.<console>.<model>.<mode> without CMake\n"
 		"       %s --options MACHINE [MODE] [--format lh|gui|panel] [-D NAME=VALUE]...  the cache entries\n"
 		"           the CMake files define (lh: as cmake -LH lists them)\n"
@@ -112,7 +112,7 @@ int cli_run(int argc, char **argv, const char *prog, const char *self)
 		tool = is_tool(argv[i]);
 	if (!tool)
 		return -1;
-	const char *src = NULL, *out = NULL, *machine = NULL, *mode = NULL, *vk = "spec", *optfmt = NULL;
+	const char *src = NULL, *out = NULL, *machine = NULL, *mode = NULL, *vk = "spec", *optfmt = NULL, *xcc_libc = NULL;
 	const char *mopt_m = NULL, *mopt_f = NULL, *isalist = NULL, *acc_m = NULL, *acc_mode = NULL;
 	const char *sync_act = NULL, *sync_url = NULL, *sync_branch = NULL;
 	int sync_depth = XSPE_SYNC_DEPTH;
@@ -136,6 +136,8 @@ int cli_run(int argc, char **argv, const char *prog, const char *self)
 				goto out;
 			}
 			defs[ndefs++] = d;
+		} else if (!strcmp(s, "--xcc-libc") && more) {
+			xcc_libc = argv[++i];
 		} else if (!strcmp(s, "--configure-only")) {
 			cfg = 1;
 		} else if (!strcmp(s, "--list")) {
@@ -213,7 +215,7 @@ int cli_run(int argc, char **argv, const char *prog, const char *self)
 		free(t);
 		rc = kit[0] ? 0 : 1;
 	} else
-		rc = front_build(self, srcbuf, machine, mode, out, jobs, vk, vkset, cfg, defs, optfmt);
+		rc = front_build(self, srcbuf, machine, mode, out, jobs, vk, vkset, cfg, defs, optfmt, xcc_libc);
 out:
 	free(defs);
 	return rc;

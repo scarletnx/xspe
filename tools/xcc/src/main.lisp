@@ -2227,7 +2227,7 @@
                (return-from run 2))
              (when (and (or (= (mn no-libc) 0) (= (mn no-start) 0)) (= dir 0))
                (say "xcc: the link adds xcc's C library, and this xcc does not know its directory: "
-                    "set XCC_LIBC_DIR, or give -nostdlib and the library's files " :doc)
+                    "give --libc-dir DIR, or -nostdlib and the library's files " :doc)
                (return-from run 2))
              (when (and (> (ag nso) 0)
                         (not (tg-win-p (mn tg)))

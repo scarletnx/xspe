@@ -3213,6 +3213,21 @@ static int cm_add_subdirectory(Cmk *m, Strs *a)
 	return rc ? ST_FATAL : ST_OK;
 }
 
+/* does ARGV make a program with CMAKE_C_COMPILER: an -o, and no -c, -E or -S? */
+static int cc_links(Cmk *m, const Strs *argv)
+{
+	const char *cc = lookup(m, "CMAKE_C_COMPILER");
+	int out = 0;
+	if (!cc || strcmp(argv->v[0], cc))
+		return 0;
+	for (size_t i = 1; i < argv->n; i++) {
+		if (!strcmp(argv->v[i], "-c") || !strcmp(argv->v[i], "-E") || !strcmp(argv->v[i], "-S"))
+			return 0;
+		out |= !strcmp(argv->v[i], "-o");
+	}
+	return out;
+}
+
 static int cm_execute_process(Cmk *m, Strs *a)
 {
 	Strs argv = {0};
@@ -3263,6 +3278,11 @@ static int cm_execute_process(Cmk *m, Strs *a)
 	}
 	if (!argv.n)
 		return fail(m, "execute_process without a COMMAND");
+	const char *libc = lookup(m, "__gui_xcc_libc"); /* build.c: xcc's library folder, for each link */
+	if (libc && *libc && cc_links(m, &argv)) {
+		strs_push(&argv, "--libc-dir");
+		strs_push(&argv, libc);
+	}
 	if (m->say) {
 		char *line = list_join(&argv, " ");
 		m->say(m->user, "COMMAND", line);

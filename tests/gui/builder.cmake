@@ -3,9 +3,9 @@
 # script prints there is what this CMake prints; with MACHINE, it configures a kit of that machine to its end. A command
 # that the tree's files begin to use and the builder does not know stops it, and then no menu can make an emulator.
 # With TREE, a folder with a CMakeLists.txt, CMake and the builder configure it with one C compiler and write the same
-# answers.txt. With COMMANDS, no CMake file on the way to a kit has a command that the builder does not know, in the
-# branches of other machines too; those that it never comes to are below, each with its reason. With NEXT_CC, a cc that makes
-# no program is passed over for the next one on the PATH, and one asked for by name is not.
+# answers.txt, by an xcc that needs --xcc-libc too. With COMMANDS, no CMake file on the way to a kit has a command that the
+# builder does not know, in the branches of other machines too; those that it never comes to are below, each with its reason.
+# With NEXT_CC, a cc that makes no program is passed over for the next one on the PATH, and one asked for by name is not.
 # cmake -DBUILDER=<xmbtools> [-DSCRIPT=<file>] [-DMACHINE=<name> -DSRC=<tree> -DOUT=<dir>]
 #   [-DTREE=<folder> -DCC=<C compiler> -DGENERATOR=<CMake's> -DSRC=<tree> -DOUT=<dir>] [-DCOMMANDS=ON -DSRC=<tree>]
 #   [-DNEXT_CC=<C compiler> -DSRC=<tree> -DOUT=<dir>] -P builder.cmake
@@ -72,6 +72,38 @@ if(TREE)
             message(FATAL_ERROR "the builder takes file(STRINGS ... ${words}): ${rc}\n${text}")
         endif()
     endforeach()
+    # an xcc whose own folder has no library, as an Android app's: each link gets --xcc-libc's, and no compile does
+    file(WRITE ${OUT}/bin/xcc "#!/bin/bash
+[ \"$1\" = --version ] && { echo 'xcc (xspe) 1.0'; exit 0; }
+link=1 libc= a=()
+while [ $# -gt 0 ]; do
+    case $1 in
+    --libc-dir) libc=$2; shift ;;
+    -static) ;;
+    -c|-E|-S) link=0; a+=(\"$1\") ;;
+    *) a+=(\"$1\") ;;
+    esac
+    shift
+done
+[ $link = 1 ] && [ \"$libc\" != '${OUT}/libc' ] && { echo \"no library: '$libc'\" >&2; exit 3; }
+[ $link = 0 ] && [ -n \"$libc\" ] && { echo 'a library for a compile' >&2; exit 4; }
+exec '${CC}' \"\${a[@]}\"
+")
+    file(CHMOD ${OUT}/bin/xcc PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    set(run ${BUILDER} --build tree --src ${OUT}/tree --out ${OUT}/xcc -D CMAKE_C_COMPILER=${OUT}/bin/xcc
+        -D XSPE_SRC=${SRC} -D TEXT=${OUT}/text)
+    execute_process(COMMAND ${run} RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+    if(rc EQUAL 0 OR NOT text MATCHES "no library: ''")
+        message(FATAL_ERROR "xcc with no library: ${rc}\n${text}")
+    endif()
+    execute_process(COMMAND ${run} --xcc-libc ${OUT}/libc RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+    if(NOT rc EQUAL 0 OR NOT text MATCHES "== made ")
+        message(FATAL_ERROR "xcc with --xcc-libc: ${rc}\n${text}")
+    endif()
+    file(READ ${OUT}/xcc/answers.txt got)
+    if(NOT got STREQUAL want)
+        message(FATAL_ERROR "xcc with --xcc-libc:\n--- CMake\n${want}--- the builder\n${got}")
+    endif()
 endif()
 if(NEXT_CC)
     file(REMOVE_RECURSE ${OUT})

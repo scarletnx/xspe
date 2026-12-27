@@ -41,6 +41,12 @@ foreach(what 0 3 9)
     endif()
     string(APPEND said ", [${why}]\n")
 endforeach()
+# a program and an object that a CMake file makes by the compiler itself (cmake/hostcpu.cmake does)
+execute_process(COMMAND ${CMAKE_C_COMPILER} -DWHAT=3 -o own ${CMAKE_CURRENT_LIST_DIR}/run.c ${CMAKE_CURRENT_LIST_DIR}/part.c
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR} RESULT_VARIABLE linked OUTPUT_QUIET ERROR_QUIET)
+execute_process(COMMAND ${CMAKE_C_COMPILER} -c -o own.o ${CMAKE_CURRENT_LIST_DIR}/part.c
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR} RESULT_VARIABLE compiled OUTPUT_QUIET ERROR_QUIET)
+string(APPEND said "own program ${linked}, object ${compiled}\n")
 # and the kit's own use of it, as it stands (cmake/kit.cmake asks it on Windows)
 include(${XSPE_SRC}/cmake/tlsprobe.cmake)
 xspe_check_win_extern_tls(tls_ok tls_why)

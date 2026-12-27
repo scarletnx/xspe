@@ -54,7 +54,7 @@ typedef struct {
 } XpStep;
 
 typedef struct {
-	const char *src, *shot, *games, *font, *logp, *screen, *dialog, *machine, *mode, *conf, *dump;
+	const char *src, *shot, *games, *font, *logp, *screen, *dialog, *machine, *mode, *conf, *dump, *xcc_libc;
 	int save; /* --save: a --shot writes the settings too */
 	int w, h, wait_ms, more, game, nclick, click_xy[2 * XP_MAXCLICK];
 	int nstep;

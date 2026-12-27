@@ -13,6 +13,7 @@ typedef struct {
 	int jobs;
 	int configure_only;    /* stop after the CMake files ran: print the kit's Lisp files */
 	const char **defs;     /* NAME=VALUE cache entries after the GUI's own (-D), NULL-terminated, or NULL */
+	const char *xcc_libc;  /* xcc's --libc-dir, for an xcc whose own folder has no library (an Android app's), or NULL */
 } BuildOpts;
 
 /* configure and build the kit; the commands and their output go to stdout and stderr. 0 when the kit is made */

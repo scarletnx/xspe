@@ -496,7 +496,8 @@ int spawn_piped(char *const argv[], Proc *pidp, char *err, size_t errsize)
 /* ---- without a window ---- */
 
 int front_build(const char *self, const char *src, const char *machine, const char *mode, const char *out,
-		int jobs, const char *vk, int vkset, int cfg, const char **defs, const char *optfmt)
+		int jobs, const char *vk, int vkset, int cfg, const char **defs, const char *optfmt,
+		const char *xcc_libc)
 {
 	char outbuf[PATH_MAX];
 	if (!mode) {
@@ -521,7 +522,7 @@ int front_build(const char *self, const char *src, const char *machine, const ch
 	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	BuildOpts o = {src, outbuf, machine, mode, optfmt && vkset != 1 ? NULL : vk, self, jobs > 0 ? jobs : ncpu(),
-		       cfg, defs};
+		       cfg, defs, xcc_libc};
 	return optfmt ? kit_options(&o, optfmt) : kit_build(&o);
 }
 
@@ -1551,7 +1552,7 @@ void fe_build_start(Fe *a)
 		snprintf(ccdef, sizeof ccdef, "CMAKE_C_COMPILER=%s", fe_cc_key(a->cc));
 	/* the GPU back end: the CMake files' default (XSPE_GPUS=auto) unless More chose another, alone (-D, as
 	   cmake -D); the C compiler when Settings chose System cc or xcc */
-	char *argv[20];
+	char *argv[22];
 	int na = 0;
 	argv[na++] = a->self;
 	argv[na++] = "--build";
@@ -1572,6 +1573,10 @@ void fe_build_start(Fe *a)
 	if (ccdef[0]) {
 		argv[na++] = "-D";
 		argv[na++] = ccdef;
+	}
+	if (a->xcc_libc) {
+		argv[na++] = "--xcc-libc";
+		argv[na++] = (char *)a->xcc_libc;
 	}
 	argv[na] = NULL;
 	char cmd[PATH_MAX * 4];
@@ -1956,7 +1961,7 @@ void fe_opts_request(Fe *a)
 		return;
 	}
 	/* the GPU chosen and C compiler preference: the switches (@features) are those of the build that Make it starts */
-	char *argv[18];
+	char *argv[20];
 	int na = 0;
 	argv[na++] = a->self;
 	argv[na++] = "--options";
@@ -1975,6 +1980,10 @@ void fe_opts_request(Fe *a)
 	if (ccdef[0]) {
 		argv[na++] = "-D";
 		argv[na++] = ccdef;
+	}
+	if (a->xcc_libc) {
+		argv[na++] = "--xcc-libc";
+		argv[na++] = (char *)a->xcc_libc;
 	}
 	argv[na] = NULL;
 	a->o.fd = spawn_piped(argv, &a->o.pid, a->oerr, sizeof a->oerr);

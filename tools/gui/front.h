@@ -83,7 +83,8 @@ void child_kill(Proc pid);
    commas): one line each, NAME KIND META NEEDS -> the exit status */
 int front_machine_options(const char *src, const char *machine, const char *features);
 int front_build(const char *self, const char *src, const char *machine, const char *mode, const char *out,
-		int jobs, const char *vk, int vkset, int cfg, const char **defs, const char *optfmt);
+		int jobs, const char *vk, int vkset, int cfg, const char **defs, const char *optfmt,
+		const char *xcc_libc);
 /* --sync [ensure|clone|update|status|branches]: sync SRC via libgit2 (BRANCH: NULL main; DEPTH: the commits that
    a clone takes, sync.h's XSPE_SYNC_DEPTH), printing progress and status lines ("@branch NAME" for each branch of
    branches) -> 0 or 1 */
@@ -160,6 +161,7 @@ typedef struct Fe {
 	int ask; /* FE_ASK_*: the front end shows it, then sets it to FE_ASK_NONE */
 
 	char self[PATH_MAX], src[PATH_MAX];
+	const char *xcc_libc; /* --xcc-libc for the builds it starts, or NULL */
 	MachInfo *machs;
 	MachGroup *groups; /* the groups of the machines (cmake/kinds.cmake), each machine's in its group */
 	int ngroups;
