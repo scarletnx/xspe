@@ -57,6 +57,13 @@ case('a script that compiles C and has no launcher',
      ['s: a script given -DCC and the run cache, and no -DCC_LAUNCHER'])
 case('a script that never reads the cache', [('s', ['cmake', f'-DCTIL={CTIL}', *cached, '-P', DEAF])], 1,
      [f'{DEAF} is given -DRUN_CACHE and reads neither'])
+VALIDATE = script('validate.cmake', 'include("${VALIDATION_SCRIPT}")\n')
+case('validate.cmake wrapping a script with the caches',
+     [('v', ['cmake', f'-DCTIL={CTIL}', *cached, '-DCC=clang', f'-DVALIDATION_SCRIPT={READS}', '-P', VALIDATE])], 0,
+     ['1 tests run ctil: 1 with the run cache, 0 without'])
+case('validate.cmake wrapping a script that never reads the cache',
+     [('v', ['cmake', f'-DCTIL={CTIL}', *cached, f'-DVALIDATION_SCRIPT={DEAF}', '-P', VALIDATE])], 1,
+     [f'{DEAF} is given -DRUN_CACHE and reads neither'])
 case('-DRUN_CACHE=OFF: without it on purpose, named',
      [('off', ['cmake', f'-DCTIL={CTIL}', '-DRUN_CACHE=OFF', '-DCC=clang', '-P', DEAF])], 0,
      ['0 with the run cache, 1 without it on purpose (-DRUN_CACHE=OFF: off)'])

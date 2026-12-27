@@ -34,10 +34,15 @@ def is_ctil(path):
 
 
 def script_of(cmd):
-    """the -P script of a cmake command, or None"""
+    """the -P script of a cmake command, or None (unwrapping validate.cmake's -DVALIDATION_SCRIPT=)"""
     for i, a in enumerate(cmd[:-1]):
         if a == '-P':
-            return cmd[i + 1]
+            p = cmd[i + 1]
+            if re.search(r'(^|[/\\])validate\.cmake$', p):
+                inner = defines(cmd).get('VALIDATION_SCRIPT')
+                if inner:
+                    return inner
+            return p
     return None
 
 
