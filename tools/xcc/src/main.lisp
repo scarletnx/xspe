@@ -2246,8 +2246,8 @@
       (unless (and (= (mn tg) +tg-x86-64+) (= (mn link-mode) 0)
                    (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)
                        (and (= (mn native-memory) 1) (= (mn image-file) 0) (= (mn want-tree) 0))))
-        (say "xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot "
-             "gives unwind tables; not with -c, the link or another target")
+        (say "xcc: -fexceptions goes with --native and -c, --exe or --bitcode for x86_64-sysv, whose object cbcaot "
+             "gives unwind tables; not with the link or another target")
         (return-from run (usage)))
       (define (st-lit "__EXCEPTIONS") 0))
     ;; <errno.h> names the host's errno there (tools/xcc/README.md, "Calls of the host")

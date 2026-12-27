@@ -928,4 +928,341 @@ int main() { return get_tu1() + helper_0(); }
             message(FATAL_ERROR "xcc_cxx_stream_regress(tu_lam): expected exit 42, got ${st}:\n${ro}${re}")
         endif()
     endif()
+    # Object layout and constant evaluation
+    check_xcc_run(primary_offset 42 [=[
+struct P {
+  int x;
+};
+struct D : P {
+  virtual int f() { return x; }
+};
+int call(D *p) { return p->f(); }
+int main() {
+  D d;
+  P *p = &d;
+  p->x = 42;
+  return call(&d);
+}
+]=])
+    check_xcc_run(nested_slot 42 [=[
+struct V1 {
+  int x;
+};
+struct V2 : virtual V1 {
+  int y;
+};
+struct W {
+  int z;
+};
+struct D : virtual V2, virtual W {};
+int main() {
+  D d;
+  d.z = 20;
+  d.x = 22;
+  return d.z + d.x;
+}
+]=])
+    check_xcc_run(diamond_copy 42 [=[
+struct V {
+  int v = 10;
+};
+struct A : virtual V {
+  int a = 11;
+};
+struct B : virtual V {
+  int b = 12;
+};
+struct D : A, B {
+  int d = 9;
+};
+int main() {
+  D x;
+  D y = x;
+  D z;
+  z = y;
+  return z.a + z.b + z.v + z.d;
+}
+]=])
+    check_xcc_run(c2_restore 42 [=[
+struct V {
+  int v;
+};
+struct Base {
+  Base() {}
+  virtual int f() { return 0; }
+};
+struct Mid : Base, virtual V {
+  Mid() { v = 42; }
+};
+struct Der : Mid {};
+int main() {
+  Der d;
+  return d.v;
+}
+]=])
+    check_xcc_run(fn_nttp 42 [=[
+int f(int x) { return x + 1; }
+template <int (*F)(int)> int apply(int n) { return F(n); }
+int main() { return apply<&f>(41); }
+]=])
+    check_xcc_run(pmf_nttp 42 [=[
+struct C {
+  int f() { return 42; }
+};
+template <int (C::*M)()> int apply(C *c) { return (c->*M)(); }
+int main() {
+  C c;
+  return apply<&C::f>(&c);
+}
+]=])
+    check_xcc_run(vbase_order 42 [=[
+int n;
+struct V1 {
+  V1() { n = n * 10 + 4; }
+};
+struct V2 : virtual V1 {
+  V2() { n = n * 10 + 2; }
+};
+struct D : virtual V2 {};
+int main() {
+  D d;
+  return n;
+}
+]=])
+    check_xcc_run(vbase_prefix 42 [=[
+struct V {
+  int x;
+};
+struct W {
+  int y;
+};
+struct P : virtual V, virtual W {};
+struct D : P, virtual W {};
+int get(P *p) { return p->x; }
+int main() {
+  D d;
+  d.x = 42;
+  d.y = 9;
+  return get(&d);
+}
+]=])
+    check_xcc_run(ebo_indirect 42 [=[
+struct E {};
+struct A : E {};
+struct B : E {};
+struct D : A, B {};
+static_assert(sizeof(D) == 2);
+int main() { return 42; }
+]=])
+    check_xcc_run(nua_align 42 [=[
+struct alignas(8) E {};
+struct D {
+  [[no_unique_address]] E a;
+  [[no_unique_address]] E b;
+};
+static_assert(sizeof(D) == 16);
+int main() { return 42; }
+]=])
+    check_xcc_run(secondary_chain 42 [=[
+struct A {
+  virtual int a() { return 0; }
+};
+struct B {
+  virtual int f() { return 1; }
+};
+struct M : A, B {
+  int x;
+  int f() override { return x; }
+};
+struct D : M {};
+int get(B *p) { return p->f(); }
+int main() {
+  D d;
+  d.x = 42;
+  return get(&d);
+}
+]=])
+    check_xcc_run(secondary_override 42 [=[
+struct A {
+  virtual int a() { return 0; }
+};
+struct B {
+  virtual int f() { return 1; }
+};
+struct M : B {
+  int x;
+  int f() override { return x; }
+};
+struct D : A, M {};
+int get(B *p) { return p->f(); }
+int main() {
+  D d;
+  d.x = 42;
+  return get(&d);
+}
+]=])
+    check_xcc_run(global_vptr 42 [=[
+struct A {
+  virtual int f() { return 42; }
+};
+A a;
+int get(A *p) { return p->f(); }
+int main() { return get(&a); }
+]=])
+    check_cxx(new_box 0 "" [=[
+template <class T> struct Box {
+  int x = 42;
+};
+int main() {
+  auto p = new Box<int[4]>();
+  return p->x;
+}
+]=])
+    check_cxx(new_multi 1 "constant expression" [=[
+int main() {
+  int n = 2;
+  auto p = new int[n][4];
+  return 0;
+}
+]=])
+    check_cxx(bad_strlen 1 "constant expression" [=[
+static_assert(__builtin_strlen("x" + 3) == 0);
+int main() { return 0; }
+]=])
+    check_xcc_run(deduce_get 42 [=[
+namespace std {
+template <class T> struct tuple_size;
+}
+struct S {
+  int x;
+};
+namespace std {
+template <> struct tuple_size<S> {
+  static constexpr unsigned long value = 1;
+};
+} // namespace std
+template <unsigned long I, class T> int get(T s) { return s.x; }
+int main() {
+  S s{42};
+  auto [a] = s;
+  return a;
+}
+]=])
+    check_xcc_run(ebo_nonempty 42 [=[
+struct E {};
+struct A : E {};
+struct B : E {
+  int b;
+};
+struct D : A, B {};
+static_assert(sizeof(D) == 8);
+int main() { return 42; }
+]=])
+    check_xcc_run(ebo_virtual 42 [=[
+struct E {};
+struct A : E {};
+struct D : A, virtual E {};
+static_assert(sizeof(D) == 16);
+int main() { return 42; }
+]=])
+    check_xcc_run(diamond_eq 42 [=[
+struct V {
+  int v = 10;
+  bool operator==(const V &) const = default;
+};
+struct A : virtual V {
+  int a = 11;
+  bool operator==(const A &) const = default;
+};
+struct B : virtual V {
+  int b = 12;
+  bool operator==(const B &) const = default;
+};
+struct D : A, B {
+  bool operator==(const D &) const = default;
+};
+int main() {
+  D x;
+  D y = x;
+  if (!(y == x))
+    return 1;
+  y.v = 0;
+  return y == x ? 2 : 42;
+}
+]=])
+    check_xcc_run(sibling_override 42 [=[
+struct A {
+  virtual int f() { return 1; }
+};
+struct B {
+  virtual int f() { return 42; }
+};
+struct D : A, B {};
+int get(B *p) { return p->f(); }
+int main() {
+  D d;
+  return get(&d);
+}
+]=])
+
+    if(CC)
+        # A nested array type still needs the scalar allocator. Provide only that symbol.
+        file(WRITE "${OUT}/scalar.c" "static int value; void *_Znwm(unsigned long n) { return &value; }")
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/box.o"
+                        "${OUT}/new_box.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/box.o" "${OUT}/scalar.c"
+                        -o "${OUT}/box" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/box" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "new_box expected exit 42, got ${st}")
+        endif()
+
+        # The secondary entry must adjust this before calling the other translation unit.
+        file(WRITE "${OUT}/derived.cpp" [=[
+struct A {
+  virtual int a() { return 1; }
+};
+struct B {
+  virtual int f() { return 2; }
+};
+struct D : A, B {
+  int x;
+  int f() override;
+};
+struct E {
+  int x;
+};
+constexpr E e0{21};
+E e1 = e0;
+int main() {
+  D d;
+  d.x = 21;
+  B *p = &d;
+  return p->f() + e1.x;
+}
+]=])
+        file(WRITE "${OUT}/override.cpp" [=[
+struct A {
+  virtual int a() { return 1; }
+};
+struct B {
+  virtual int f() { return 2; }
+};
+struct D : A, B {
+  int x;
+  int f() override;
+};
+int D::f() { return x; }
+]=])
+        foreach(unit derived override)
+            execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/${unit}.o"
+                            "${OUT}/${unit}.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        endforeach()
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/derived.o" "${OUT}/override.o"
+                        -o "${OUT}/linked_override" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/linked_override" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "linked_override expected exit 42, got ${st}")
+        endif()
+    endif()
 endif()

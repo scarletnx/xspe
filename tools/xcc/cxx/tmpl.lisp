@@ -1860,6 +1860,7 @@
          (if (/= hit 0)
              (let ((idx (tv-intern (logior #x4000000000000000 hit) (unqual pty) a)))
                (declare (type (unsigned-byte 32) idx))
+               (set-eflag hit +ef-addr-taken+)
                (tmp-push +ta-val+)
                (tmp-push idx)
                1)
@@ -3114,7 +3115,9 @@
                   (let ((ok t) (pi-idx 0))
                     (declare (type (unsigned-byte 32) pi-idx))
                     (with-ephemeral-scope
-                      (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *in-template*)
+                      (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *in-template*
+                                        *ds-type* *ds-flags* *ds-tag* *ds-align* *ds-abitag* *ds-bfw* *ds-nua*
+                                        *dn-name* *dn-params* *dn-pscope* *last-nxq*)
                         (let ((ts (new-scope +s-param+ (aref *en-scope* tmpl) 0)))
                           (declare (type (unsigned-byte 32) ts))
                           (dotimes (i np)
@@ -4571,7 +4574,7 @@
   "deduce and instantiate generic lambda operator() template F -> specialization index + 1 or 0"
   (declare (type (unsigned-byte 32) f args nargs targs n))
   (let* ((pattern (etype f)) (count (aref *en-size* f)) (ln (aref *en-node* f))
-         (np (fn-nparams pattern)) (given (if (= targs 0) 0 (nn targs)))
+         (np (fn-nparams pattern)) (given (if (or (= targs 0) (= targs #xFFFFFFFE)) 0 (nn targs)))
          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*))
     (declare (type (unsigned-byte 32) pattern count ln np given bad0 bt0 bs0))
     (when (or (/= nargs np) (> given count)) (return-from deduce-lambda 0))
@@ -4633,7 +4636,7 @@
   "deduce and instantiate C++20 abbreviated function template F ([dcl.fct]/18) -> specialization index + 1 or 0"
   (declare (type (unsigned-byte 32) f args nargs targs n))
   (let* ((pattern (etype f)) (count (aref *en-size* f)) (fn-node (aref *en-node* f))
-         (np (fn-nparams pattern)) (given (if (= targs 0) 0 (nn targs)))
+         (np (fn-nparams pattern)) (given (if (or (= targs 0) (= targs #xFFFFFFFE)) 0 (nn targs)))
          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*))
     (declare (type (unsigned-byte 32) pattern count fn-node np given bad0 bt0 bs0))
     (when (or (/= nargs np) (> given count)) (return-from deduce-abbr 0))
@@ -4700,7 +4703,7 @@
       (declare (type (unsigned-byte 32) np min-args given))
       (when (or (< nargs min-args) (and (> nargs np) (not (fn-flag pattern +fn-variadic+))))
         (return-from deduce 0))
-      (when (/= targs 0)
+      (when (and (/= targs 0) (/= targs #xFFFFFFFE))
         (setq given (nn targs))
         (when (> given count) (return-from deduce 0)))
       (dotimes (i count) (setf (aref *deduced* i) 0))

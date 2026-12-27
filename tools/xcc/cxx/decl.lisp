@@ -307,6 +307,7 @@
 (defun class-add-extra-base (cls base acc &optional (virt 0))
   "attach secondary or virtual base class entity BASE with access ACC to class entity CLS in declaration order"
   (declare (type (unsigned-byte 32) cls base acc virt))
+  (when (>= *nxb* +xb-cap+) (fail-name +r-full+ 0 (xcc::lit-sym "bases")))
   (when (< *nxb* +xb-cap+)
     (let ((k *nxb*))
       (declare (type (unsigned-byte 32) k))
@@ -323,7 +324,7 @@
                     do (setq cur (aref *xb-next* (- cur 1))))
               (setf (aref *xb-next* (- cur 1)) (+ k 1))))))))
 
-(defmacro do-extra-bases ((eb off cls) &body body)
+(defmacro do-extra-bases ((eb off cls &optional (nv-only 0)) &body body)
   "iterate over each secondary base class entity EB and its byte offset OFF of class CLS in declaration order"
   (let ((xb (gensym "XB")) (k (gensym "K")))
     `(let ((,xb (aref *en-defargs* ,cls)))
@@ -331,7 +332,7 @@
        (loop while (/= ,xb 0)
              do (let* ((,k (- ,xb 1)) (,eb (aref *xb-base* ,k)) (,off (aref *xb-off* ,k)))
                   (declare (type (unsigned-byte 32) ,k ,eb ,off) (ignorable ,eb ,off))
-                  ,@body)
+                  (when (or (= ,nv-only 0) (= (aref *xb-virt* ,k) 0)) (let () ,@body)))
                 (setq ,xb (aref *xb-next* (- ,xb 1)))))))
 
 (defconstant +conv-cap+ 8192)
@@ -417,6 +418,7 @@
           (setq seq (aref *ut-cnt* i) found 1)
           (setf (aref *ut-cnt* i) (+ seq 1))
           (return)))
+      (when (and (= found 0) (>= *nut-par* +ut-cap+)) (fail-name +r-full+ 0 (xcc::lit-sym "unnamed types")))
       (when (and (= found 0) (< *nut-par* +ut-cap+))
         (setf (aref *ut-par* *nut-par*) par (aref *ut-cnt* *nut-par*) 1)
         (setq *nut-par* (+ *nut-par* 1))))
