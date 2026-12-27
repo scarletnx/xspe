@@ -10,6 +10,8 @@ fmin2: cases 1476, differ 0
 fmax2: cases 1476, differ 0
 fmin: cases 1476, differ 0
 fmax: cases 1476, differ 0
+f2i: cases 826, differ 0
+f2i at the range's ends, zeros, infinities and NaNs: cases 30, differ 0
 fne: cases 1476, differ 0
 brev: cases 822, differ 0
 ubfe: cases 15129, differ 0

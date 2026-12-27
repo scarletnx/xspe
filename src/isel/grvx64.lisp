@@ -976,16 +976,7 @@
     (gx-unpin-release p) (gx-unpin-release m) (gx-unpin-release k))
   nil)
 
-(defun gx-region (r)
-  "region R's live nodes in order"
-  (declare (type u32 r))
-  (let ((x (aref *grv-rg-first* r)) (end (if (= r 0) *grv-n* (aref *grv-rg-end* r))))
-    (declare (type u32 x end))
-    (loop
-      (when (>= x end) (return))
-      (when (and (= (aref *grv-region* x) r) (grv-live-p x) (= (aref *grv-p-absorbed* x) 0)) (gx-node x))
-      (setq x (+ x 1))))
-  nil)
+(define-grv-region gx-region gx-node)
 
 (defun gx-arm-plain-p (r)
   "1 when region R is a few nodes of plans, no effect, no region, no call out (a γ of it is a blend)"

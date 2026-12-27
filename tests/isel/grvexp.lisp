@@ -8,7 +8,8 @@
 ;;;; and its constant compared with GRV-FOLD of the kind on the same operands. The integer expansions (division, brev,
 ;;;; popcnt, clz; ubfe and ibfe at every offset and count to 40) on edge values and random ones, where the kind is
 ;;;; defined. h2f on every 16-bit pattern, f2h at halves and the midpoints between them. fsqrt also at squares,
-;;;; either side of a midpoint's square, each subnormal's leading bit and the significand's ends.
+;;;; either side of a midpoint's square, each subnormal's leading bit and the significand's ends. f2i also against
+;;;; values written down here, at the ends of i32's range.
 
 (in-package :isel)
 
@@ -107,6 +108,29 @@
     (host-write-string name)
     (host-write-string ": cases ")
     (host-write-udec cases)
+    (host-write-string ", differ ")
+    (host-write-udec bad)
+    (host-newline)))
+
+(defun gx-f2i ()
+  "f2i's expansion where its value is known from i32's range alone (0 for a NaN, the range's end past it), with no fold"
+  (let ((bad 0) (n 0) (x 0)
+        (kind (grv-kind "f2i"))
+        ;; (float, i32): the zeros, below one, one, each end of the range and its neighbours, 2^32, infinities, NaNs
+        (cases '((0 0) (#x80000000 0) (1 0) (#x80000001 0) (#x3F7FFFFF 0) (#xBF7FFFFF 0) (#x3F800000 1) (#xBF800000 #xFFFFFFFF)
+                 (#x3FFFFFFF 1) (#xBFFFFFFF #xFFFFFFFF) (#x4B7FFFFF #xFFFFFF) (#xCB7FFFFF #xFF000001)
+                 (#x4EFFFFFF #x7FFFFF80) (#xCEFFFFFF #x80000080) (#x4F000000 #x7FFFFFFF) (#xCF000000 #x80000000)
+                 (#x4F000001 #x7FFFFFFF) (#xCF000001 #x80000000) (#x4F7FFFFF #x7FFFFFFF) (#xCF7FFFFF #x80000000)
+                 (#x4F800000 #x7FFFFFFF) (#xCF800000 #x80000000) (#x7F7FFFFF #x7FFFFFFF) (#xFF7FFFFF #x80000000)
+                 (#x7F800000 #x7FFFFFFF) (#xFF800000 #x80000000) (#x7FC00000 0) (#xFFC00000 0) (#x7F800001 0) (#xFFFFFFFF 0))))
+    (declare (type u32 bad n x kind))
+    (dolist (c cases)
+      (setq n (+ n 1) x (grv-expand kind (grv "const" :imm (first c)) 0 0))
+      (unless (and (grv-const-p x) (= (grv-imm-of x) (second c)))
+        (setq bad (+ bad 1))
+        (host-write-string "  f2i differs: ") (host-write-hex (first c) 8) (host-newline)))
+    (host-write-string "f2i at the range's ends, zeros, infinities and NaNs: cases ")
+    (host-write-udec n)
     (host-write-string ", differ ")
     (host-write-udec bad)
     (host-newline)))
@@ -327,6 +351,8 @@
   (gx-kind "fmax2" (grv-kind "fmax2") 2)
   (gx-kind "fmin" (grv-kind "fmin") 2)
   (gx-kind "fmax" (grv-kind "fmax") 2)
+  (gx-kind "f2i" (grv-kind "f2i") 1)
+  (gx-f2i)
   (gx-kind "fne" (grv-kind "fne") 2)
   (gx-int-kind "brev" (grv-kind "brev") 1)
   (gx-field-kind "ubfe" (grv-kind "ubfe"))
