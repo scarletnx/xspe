@@ -55,6 +55,15 @@
        " ssh2 " (udec *ssh2-on*))
   nil)
 
+(defmacro saturn-rec-summary ()
+  (let ((p (find-package :rec)))
+    (when (and p (find-symbol "REC-SUMMARY" p))
+      (let ((top (find-symbol "REC-SAY-INTERP-TOP10" p)))
+        `(when (= *opt-interp* 0)
+           (,(find-symbol "REC-SUMMARY" p))
+           ,@(when (and top (fboundp top))
+               `((when (>= *fmt-verbose* 1) (,top)))))))))
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (let ((virtual (virtual-usec)))
@@ -62,7 +71,8 @@
          ", vdp1 " (udec *vdp1-cmds-run*) ", dma " (udec *scu-dma-count*)
          ", cdb " (udec *cdb-cmds-run*) ", bios " (udec *bios-calls*)
          ", m68k " (udec *m68k-insns*) ", pc " (hex (sh-pc *msh2*) 8))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (saturn-rec-summary))
   nil)
 
 (define-machine-entry)

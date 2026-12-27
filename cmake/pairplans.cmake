@@ -41,7 +41,7 @@ set(XSPE_AUTO_PAIR_OPTS_vux86   ":limit 3600")
 # Guests / pairs compiling a deliberate subset (or primary order) of their src/isa/<guest>/ DEFISA symbols.
 # Any guest or host without an override here derives every DEFISA directly from src/isa/<guest>/.
 set(XSPE_AUTO_PAIR_ISAS_m68k     m68000)
-set(XSPE_AUTO_PAIR_ISAS_sh       sh4)
+set(XSPE_AUTO_PAIR_ISAS_sh       sh4 sh2)
 set(XSPE_AUTO_PAIR_ISAS_vu       vu-upper vu-lower)
 set(XSPE_AUTO_PAIR_ISAS_mipsa64  vr4300 rsp)
 set(XSPE_AUTO_PAIR_ISAS_mipsi386 vr4300 r3000a)

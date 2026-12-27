@@ -19,6 +19,20 @@
   (slot-offset isa.sh::sh isa.sh::taken))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-sh-model ()
+    "Active SuperH model for this build (:cpu of the build model, else the first loaded SH model)."
+    (let ((cpu (getf (find-model 'build nil) :cpu))
+          (models (isa.sh::sh-models)))
+      (if (member cpu models) cpu (first models))))
+
+  (defun rec-sh-isa ()
+    "ISA symbol of the active SuperH model (e.g. ISA.SH::SH4 or ISA.SH::SH2)."
+    (isa.sh::sh-model-isa (rec-sh-model)))
+
+  (defun rec-sh-decode-sym ()
+    "Decoder function symbol of the active SuperH model (e.g. ISA.SH::SH4-DECODE or ISA.SH::SH2-DECODE)."
+    (isa.sh::sh-sym (rec-sh-model) :decode))
+
   (defun rec-sh-branch-target-of (variant)
     "Return the (:branch ...) or (:jump-reg ...) target in VARIANT, or nil."
     (car (find-if (lambda (w) (isel:guest-branch-target-p (car w))) (third variant))))
@@ -28,16 +42,20 @@
     (car core::*code-watches*))
 
   (defun rec-sh-variant-ok-p (variant)
-    "Keep SAT-proved SH-4 register, FPU, RAM-load, guarded RAM-store, trap, and non-likely branch variants."
-    (every (lambda (w)
-             (let ((t0 (car w)))
-               (or (member (car t0) '(:gpr :gpr-then :rf :slot :field :trap))
-                   (and (eq (car t0) :store) (rec-sh-code-watch) (find :trap (third variant) :key #'caar))
-                   (equal t0 '(:jump-reg 1))
-                   (and (eq (car t0) :branch)
-                        (member (third t0) '(0 1))
-                        (null (fourth t0))))))
-           (third variant)))
+    "Keep SAT-proved SuperH register, FPU, guarded RAM-load/store, trap, and non-likely branch variants."
+    (let ((mem-ok (and (isel:guest-address-maps (rec-sh-isa))
+                       (find :trap (third variant) :key #'caar))))
+      (every (lambda (w)
+               (let ((t0 (car w)))
+                 (or (and (member (car t0) '(:gpr :gpr-then :rf :slot :field))
+                          (or mem-ok (not (plan-has-load-p (cdr w)))))
+                     (eq (car t0) :trap)
+                     (and (eq (car t0) :store) (rec-sh-code-watch) mem-ok)
+                     (equal t0 '(:jump-reg 1))
+                     (and (eq (car t0) :branch)
+                          (member (third t0) '(0 1))
+                          (null (fourth t0))))))
+             (third variant))))
 
   (defun rec-sh-rewrite-variant (variant)
     "Lower frontflow :branch / :jump-reg goals into gen.lisp :goal / :slot targets."
@@ -57,27 +75,27 @@
       (list* (first variant) (second variant) (nreverse out) (cdddr variant))))
 
   (defun rec-sh-raw-plans ()
-    "Filtered declarative SH-4 x86-64 plans before branch-goal rewriting."
-    (loop for (name . variants) in (rec-host-tilings 'isa.sh::sh4 'isa.sh::sh)
+    "Filtered declarative SuperH plans before branch-goal rewriting."
+    (loop for (name . variants) in (rec-host-tilings (rec-sh-isa) 'isa.sh::sh)
           for kept = (remove-if-not #'rec-sh-variant-ok-p variants)
           when kept collect (cons name kept)))
 
   (defun rec-sh-plans ()
-    "Filtered declarative SH-4 x86-64 plans ready for DEFINE-REC-EMITTERS."
+    "Filtered declarative SuperH plans ready for DEFINE-REC-EMITTERS."
     (loop for (name . variants) in (rec-sh-raw-plans)
           collect (cons name (mapcar #'rec-sh-rewrite-variant variants))))
 
   (defun rec-sh-branch-entries ()
-    "((index kind target-form insn) ...) for every SAT-proved SH-4 branch:
+    "((index kind target-form insn) ...) for every SAT-proved SuperH branch:
      kind 1 = delay-0 static (BT/BF), 2 = delay-1 uncond static (BRA/BSR),
      3 = delay-1 cond static (BT/S, BF/S), 4 = delay-1 indirect (JMP/JSR/RTS/BRAF/BSRF)."
-    (let ((out nil))
+    (let ((isa (rec-sh-isa)) (out nil))
       (dolist (entry (rec-sh-raw-plans) (nreverse out))
         (let* ((name (car entry))
                (v (first (cdr entry)))
                (bt (rec-sh-branch-target-of v)))
           (when bt
-            (let* ((insn (core:find-insn 'isa.sh::sh4 name))
+            (let* ((insn (core:find-insn isa name))
                    (idx (core::insn-index insn))
                    (w (find bt (third v) :key #'car :test #'equal))
                    (kind (cond ((eq (car bt) :jump-reg) 4)
@@ -87,23 +105,23 @@
               (push (list idx kind (and (eq (car bt) :branch) (second bt)) insn) out)))))))
 
   (defun rec-sh-slot-native-indices ()
-    "Decoded indices of non-branch native SH-4 instructions safe to run natively in a delay slot."
-    (let ((out nil))
+    "Decoded indices of non-branch native SuperH instructions safe to run natively in a delay slot."
+    (let ((isa (rec-sh-isa)) (out nil))
       (dolist (entry (rec-sh-raw-plans) (nreverse out))
         (let* ((name (car entry))
                (variants (cdr entry))
-               (insn (core:find-insn 'isa.sh::sh4 name)))
+               (insn (core:find-insn isa name)))
           (when (and (not (some #'rec-sh-branch-target-of variants))
                      (not (rec-sh-body-mentions-p (core::insn-body insn) '("OP-PC" "SLOT-ILLEGAL"))))
             (push (core::insn-index insn) out))))))
 
   (defun rec-sh-slot-guarded-indices ()
     "Subset of REC-SH-SLOT-NATIVE-INDICES whose plans carry a :trap or seed guard."
-    (let ((out nil))
+    (let ((isa (rec-sh-isa)) (out nil))
       (dolist (entry (rec-sh-raw-plans) (nreverse out))
         (let* ((name (car entry))
                (variants (cdr entry))
-               (insn (core:find-insn 'isa.sh::sh4 name)))
+               (insn (core:find-insn isa name)))
           (when (and (not (some #'rec-sh-branch-target-of variants))
                      (not (rec-sh-body-mentions-p (core::insn-body insn) '("OP-PC" "SLOT-ILLEGAL")))
                      (some (lambda (v)
@@ -120,15 +138,15 @@
           (t nil)))
 
   (defun rec-sh-end-indices ()
-    "Decoded SH-4 instruction indices that end a basic block (control flow, SR write, stop, syscall)."
-    (loop for i in (core::isa-insn-list 'isa.sh::sh4)
+    "Decoded SuperH instruction indices that end a basic block (control flow, SR write, stop, syscall)."
+    (loop for i in (core::isa-insn-list (rec-sh-isa))
           when (rec-sh-body-mentions-p (core::insn-body i)
                                        '("BRANCH-TO" "BRANCH-NOW" "SET-SR" "SH-STOP" "SYSCALL" "NOT-DESCRIBED"))
             collect (core::insn-index i)))
 
   (defun rec-sh-no-slot-indices ()
-    "Decoded SH-4 instruction indices that are illegal inside a delay slot (:no-slot)."
-    (loop for i in (core::isa-insn-list 'isa.sh::sh4)
+    "Decoded SuperH instruction indices that are illegal inside a delay slot (:no-slot)."
+    (loop for i in (core::isa-insn-list (rec-sh-isa))
           when (rec-sh-body-mentions-p (core::insn-body i) '("SLOT-ILLEGAL"))
             collect (core::insn-index i)))
 
@@ -141,7 +159,9 @@
          (wrap 32 ,body)))))
 
 (defmacro define-rec-sh-emitters ()
-  (let* ((cw (rec-sh-code-watch))
+  (let* ((isa (rec-sh-isa))
+         (dec (rec-sh-decode-sym))
+         (cw (rec-sh-code-watch))
          (pkg (and cw (find-package (car cw))))
          (lines (and pkg (find-symbol "*CODE-LINES*" pkg)))
          (watch (and cw lines (list (getf (cdr cw) :base) (getf (cdr cw) :line-shift) lines))))
@@ -149,7 +169,7 @@
        ,@(when cw `((define-rec-lines-at ,(intern (car cw) :keyword))))
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *rec-gen-store-watch* ',watch))
-       (define-rec-emitters :sh :isa isa.sh::sh4 :prefix rec :decode isa.sh::sh4-decode
+       (define-rec-emitters :sh :isa ,isa :prefix rec :decode ,dec
          :plans (rec-sh-plans) :native-p t)
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *rec-gen-store-watch* nil)))))
@@ -157,7 +177,8 @@
 (define-rec-sh-emitters)
 
 (defmacro define-rec-sh-tables ()
-  (let* ((brs (rec-sh-branch-entries))
+  (let* ((dec (rec-sh-decode-sym))
+         (brs (rec-sh-branch-entries))
          (ends (rec-sh-end-indices))
          (noslot (rec-sh-no-slot-indices))
          (slotok (rec-sh-slot-native-indices))
@@ -166,14 +187,14 @@
        (defun rec-sh-br-kind (insn)
          "0: non-branch, 1: BT/BF (delay 0), 2: BRA/BSR, 3: BT/S or BF/S, 4: JMP/JSR/RTS/BRAF/BSRF."
          (declare (type u32 insn))
-         (case (isa.sh::sh4-decode insn)
+         (case (,dec insn)
            ,@(mapcar (lambda (b) `(,(first b) ,(second b))) brs)
            (t 0)))
 
        (defun rec-sh-br-target (insn at)
          "Static branch target address for INSN at AT (kinds 1, 2, 3), else 0."
          (declare (type u32 insn at))
-         (case (isa.sh::sh4-decode insn)
+         (case (,dec insn)
            ,@(loop for b in brs
                    when (third b)
                      collect `(,(first b) ,(rec-sh-subst-target (third b) (fourth b))))
@@ -182,21 +203,21 @@
        (defun rec-sh-slot-native-p (insn)
          "True when INSN is a non-branch native instruction safe to run natively in a delay slot."
          (declare (type u32 insn))
-         (case (isa.sh::sh4-decode insn)
+         (case (,dec insn)
            ((,@slotok) t)
            (t nil)))
 
        (defun rec-sh-slot-guarded-p (insn)
          "True when delay-slot native INSN has a :trap or seed guard."
          (declare (type u32 insn))
-         (case (isa.sh::sh4-decode insn)
+         (case (,dec insn)
            ((,@slotgd) t)
            (t nil)))
 
        (defun rec-sh-no-slot-p (insn)
          "True when INSN is illegal in a delay slot (unknown opcode or :no-slot)."
          (declare (type u32 insn))
-         (let ((idx (isa.sh::sh4-decode insn)))
+         (let ((idx (,dec insn)))
            (declare (type s32 idx))
            (or (< idx 0)
                (case idx
@@ -206,7 +227,7 @@
        (defun rec-ends-block-p (insn)
          "True when INSN ends a basic block (control flow, SR write, stop, syscall, unknown opcode)."
          (declare (type u32 insn))
-         (let ((idx (isa.sh::sh4-decode insn)))
+         (let ((idx (,dec insn)))
            (declare (type s32 idx))
            (or (< idx 0)
                (case idx

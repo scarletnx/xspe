@@ -31,7 +31,7 @@
 (declaim (type sh *msh2* *ssh2*)
          (type u8 *active-sh2* *ssh2-on* *saturn-stop* *frame-done*)
          (type u32 *scanline* *cpi*)
-         (type u64 *insns* *frames* *frame-limit* *insn-limit*))
+         (type u64 *insns* *sh2-insns* *frames* *frame-limit* *insn-limit*))
 (defvar *msh2* (make-sh))
 (defvar *ssh2* (make-sh))
 (defparameter *active-sh2* 0)           ; 0: Master SH-2, 1: Slave SH-2
@@ -39,6 +39,7 @@
 (defparameter *scanline* 0)
 (defparameter *cpi* 2)
 (defparameter *insns* 0)
+(defparameter *sh2-insns* 0)            ; total Master + Slave SH-2 instructions (for rec-summary)
 (defparameter *frames* 0)
 (defparameter *frame-limit* 0)
 (defparameter *insn-limit* 0)
@@ -47,6 +48,15 @@
 
 (defun saturn-clock-usec ()
   (floor (* *now* 1000000) +cpu-hz+))
+
+;; Watch 4-byte words across 1 MiB High Work RAM (cached 06xxxxxx and cache-through 26xxxxxx views)
+(define-code-watch :base #x06000000 :bytes #x00100000 :line-shift 2 :views (0 #x20000000))
+
+(defun sat-note-wramh-write (off)
+  "Queue the 4-byte High Work RAM line at OFF if it holds translated SH-2 code."
+  (declare (type u32 off))
+  (code-line-check (+ #x06000000 (logand off #x000FFFFF)))
+  nil)
 
 (defconstant ev-scanline 0)
 (define-event-slots ev-count 1 run-event)

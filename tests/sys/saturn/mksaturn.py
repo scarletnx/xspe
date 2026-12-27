@@ -39,6 +39,43 @@ def bra(disp12):
     return 0xA000 | (disp12 & 0x0FFF)
 
 
+def add_imm(rn, imm8):
+    return 0x7000 | (rn << 8) | (imm8 & 0xFF)
+
+
+def add_reg(rn, rm):
+    return 0x300C | (rn << 8) | (rm << 4)
+
+
+def xor_reg(rn, rm):
+    return 0x200A | (rn << 8) | (rm << 4)
+
+
+def shll2(rn):
+    return 0x4008 | (rn << 8)
+
+
+def shlr(rn):
+    return 0x4001 | (rn << 8)
+
+
+def dt(rn):
+    return 0x4010 | (rn << 8)
+
+
+def bf_s(disp8):
+    return 0x8F00 | (disp8 & 0xFF)
+
+
+def bsr(disp12):
+    return 0xB000 | (disp12 & 0x0FFF)
+
+
+def mov_b_store(rn, rm):
+    return 0x2000 | (rn << 8) | (rm << 4)
+
+
+RTS = 0x000B
 SLEEP = 0x001B
 NOP = 0x0009
 
@@ -272,16 +309,135 @@ def write_saturn_disc(cue_path, code):
         f.write("    INDEX 01 00:00:00\n")
 
 
+def build_saturn_rec_prog():
+    """Assemble a dual-SH-2 recompiler parity test at 06004000h:
+    - Master SH-2 runs an ALU/shift/delayed-branch loop (4096 iters) -> [06020000h]
+    - Self-modifying code: calls smc_fn (returns 11h) -> [06020004h], patches it to 5Ah,
+      calls smc_fn again (returns 5Ah) -> [06020008h]
+    - Starts Slave SH-2 via SMPC SSHON (06000250h -> slave_fn); Slave runs an ALU/delayed-branch
+      loop (1024 iters) natively and stores its accumulator -> [0602000Ch]
+    """
+    code = []
+    fixups_l = []
+
+    def emit(w):
+        code.append(w)
+
+    def load_l(rn, name):
+        fixups_l.append((len(code), rn, name))
+        emit(0)
+
+    # Master SH-2 loop (4096 iterations)
+    load_l(1, "m_count")
+    emit(mov_imm(2, 1))
+    emit(mov_imm(3, 3))
+    load_l(10, "out")
+    m_loop = len(code)
+    emit(add_reg(2, 3))
+    emit(xor_reg(2, 1))
+    emit(shll2(3))
+    emit(shlr(3))
+    emit(dt(1))
+    emit(bf_s(m_loop - (len(code) + 2)))
+    emit(add_imm(2, 1))  # delay slot
+    emit(mov_l_store_disp(10, 2, 0))
+    # SMC call #1 (returns 0x11)
+    bsr1 = len(code)
+    emit(0)
+    emit(NOP)
+    emit(mov_l_store_disp(10, 0, 1))
+    # Patch smc_fn: mov #0x11, r0 -> mov #0x5A, r0 (E05A)
+    load_l(4, "smc_addr")
+    load_l(5, "smc_new")
+    emit(mov_w_store(4, 5))
+    # SMC call #2 (returns 0x5A)
+    bsr2 = len(code)
+    emit(0)
+    emit(NOP)
+    emit(mov_l_store_disp(10, 0, 2))
+    # Start Slave SH-2 at slave_fn via HLE vector 06000250h + SMPC SSHON (02h -> 2010001Fh)
+    load_l(4, "s_vec")
+    load_l(5, "slave_addr")
+    emit(mov_l_store(4, 5))
+    load_l(4, "smpc_cmd")
+    emit(mov_imm(5, 2))
+    emit(mov_b_store(4, 5))
+    # Master spins until instruction limit while Slave completes its native loop
+    m_spin = len(code)
+    emit(bra(m_spin - (len(code) + 2)))
+    emit(NOP)
+
+    # smc_fn:
+    smc_idx = len(code)
+    emit(mov_imm(0, 0x11))
+    emit(RTS)
+    emit(NOP)
+
+    # slave_fn (runs on Slave SH-2):
+    slave_idx = len(code)
+    load_l(1, "s_count")
+    emit(mov_imm(2, 7))
+    emit(mov_imm(3, 5))
+    load_l(10, "out")
+    s_loop = len(code)
+    emit(add_reg(2, 3))
+    emit(xor_reg(2, 1))
+    emit(shll2(3))
+    emit(shlr(3))
+    emit(dt(1))
+    emit(bf_s(s_loop - (len(code) + 2)))
+    emit(add_imm(2, 2))  # delay slot
+    emit(mov_l_store_disp(10, 2, 3))
+    emit(SLEEP)
+    s_spin = len(code)
+    emit(bra(s_spin - (len(code) + 2)))
+    emit(NOP)
+
+    code[bsr1] = bsr(smc_idx - (bsr1 + 2))
+    code[bsr2] = bsr(smc_idx - (bsr2 + 2))
+
+    if len(code) & 1:
+        emit(NOP)
+
+    longs = {
+        "m_count": 4096,
+        "s_count": 1024,
+        "out": 0x06020000,
+        "smc_addr": 0x06004000 + smc_idx * 2,
+        "smc_new": 0x0000E05A,
+        "s_vec": 0x06000250,
+        "slave_addr": 0x06004000 + slave_idx * 2,
+        "smpc_cmd": 0x2010001F,
+    }
+    pool_off = {}
+    for k, v in longs.items():
+        pool_off[k] = len(code) * 2
+        code.append((v >> 16) & 0xFFFF)
+        code.append(v & 0xFFFF)
+
+    for idx, rn, name in fixups_l:
+        pc = idx * 2
+        base = (pc + 4) & ~3
+        disp = (pool_off[name] - base) // 4
+        assert 0 <= disp <= 255
+        code[idx] = mov_l_pc(rn, disp)
+
+    return b"".join(struct.pack(">H", w) for w in code)
+
+
 def main():
-    if len(sys.argv) not in (3, 4):
-        sys.exit("usage: mksaturn.py OUT.bin OUT.elf [OUT.cue]")
+    if len(sys.argv) not in (3, 4, 5):
+        sys.exit("usage: mksaturn.py OUT.bin OUT.elf [OUT.cue [OUT_rec.bin]]")
     os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
     code = build_saturn_prog()
     with open(sys.argv[1], "wb") as f:
         f.write(code)
     write_elf(sys.argv[2], code)
-    if len(sys.argv) == 4:
+    if len(sys.argv) >= 4:
         write_saturn_disc(sys.argv[3], code)
+    if len(sys.argv) == 5:
+        with open(sys.argv[4], "wb") as f:
+            f.write(build_saturn_rec_prog())
 
 
 if __name__ == "__main__":

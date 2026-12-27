@@ -6,8 +6,9 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is described
 
-- **CPUs (`sched.lisp`, `loop.lisp`, `bus.lisp`):** Dual Hitachi SH-2 (SH7604) at 28.63636 MHz
-  (Master + Slave SH-2; Slave started/stopped by SMPC `SSHON`/`SSHOFF`, Master/Slave FRT
+- **CPUs (`sched.lisp`, `loop.lisp`, `bus.lisp`, `src/rec/saturn.lisp`):** Dual Hitachi SH-2 (SH7604) at 28.63636 MHz
+  (Master + Slave SH-2, both recompiled declaratively through `shx86`/`shppc` with WRAM-H code-watch
+  invalidation and `--interp` fallback; Slave started/stopped by SMPC `SSHON`/`SSHOFF`, Master/Slave FRT
   input capture doorbells at `01000000h` / `01800000h`), plus SH7604 on-chip 32/64-bit divider
   (`DIVU` at `FFFFFF00h`), 2-channel on-chip DMAC (`FFFFFF80h..FFFFFFBFh`, `DRCR0/1`, `IPRA`),
   free-running timer (`FRT` at `FFFFFE10h`), and 4 KiB cache-as-RAM scratchpad (`C0000000h`).

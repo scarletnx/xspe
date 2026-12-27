@@ -24,7 +24,7 @@ if(XSPE_MACHINE STREQUAL "saturn" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
         set(sat_out ${CMAKE_CURRENT_BINARY_DIR}/saturn)
         add_test(NAME saturn_mkimg
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/mksaturn.py
-                ${sat_out}/test.bin ${sat_out}/test.elf ${sat_out}/test.cue)
+                ${sat_out}/test.bin ${sat_out}/test.elf ${sat_out}/test.cue ${sat_out}/test_rec.bin)
         set_tests_properties(saturn_mkimg PROPERTIES FIXTURES_SETUP saturn_mkimg)
         add_test(NAME saturn_kit_bin
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
@@ -41,5 +41,17 @@ if(XSPE_MACHINE STREQUAL "saturn" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
                 --frame-hash 1 --peek 0x06020000 ${sat_out}/test.cue)
         set_tests_properties(saturn_kit_disc PROPERTIES FIXTURES_REQUIRED saturn_mkimg
             PASS_REGULAR_EXPRESSION "frame 2 hash 01260BC675DBE426 size 320x224.*peek 06020000 00000004\npeek 06020004 0000000E\npeek 06020008 00000002\npeek 0602000C 600D600D")
+        if(NOT XSPE_MACHINE_INTERP AND XSPE_MACHINE_REC_PAIRS)
+            add_test(NAME saturn_kit_rec
+                COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --insns 50000
+                    --peek 0x06020000 ${sat_out}/test_rec.bin)
+            set_tests_properties(saturn_kit_rec PROPERTIES FIXTURES_REQUIRED saturn_mkimg
+                PASS_REGULAR_EXPRESSION "rec: blocks [1-9].*ran [1-9][0-9]* instructions \\([1-9][0-9]* native\\), stepped [0-9].*peek 06020000 0000A006\npeek 06020004 00000011\npeek 06020008 0000005A\npeek 0602000C 000016BA")
+        endif()
+        add_test(NAME saturn_kit_rec_interp
+            COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --interp --headless --no-gpu --deterministic --insns 50000
+                --peek 0x06020000 ${sat_out}/test_rec.bin)
+        set_tests_properties(saturn_kit_rec_interp PROPERTIES FIXTURES_REQUIRED saturn_mkimg
+            PASS_REGULAR_EXPRESSION "peek 06020000 0000A006\npeek 06020004 00000011\npeek 06020008 0000005A\npeek 0602000C 000016BA")
     endif()
 endif()
