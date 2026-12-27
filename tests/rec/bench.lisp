@@ -35,6 +35,16 @@
   ((lis 6 #x40) (li 3 0) (li 4 0) (lis 5 #x10)
    top (lwzx 7 6 4) (add 3 3 7) (addi 4 4 4) (cmpw 4 5) (blt top)))
 
+;; VMX's float lanes, 8 an iteration: on numbers, and on NaNs, which leave a cold guard's hot path
+(define-bench *vmx*
+  ((lis 6 #x40) (mtctr 6) (vspltisw 1 1) (vcfsx 1 1 0) (vspltisw 2 3) (vcfsx 2 2 2) (vxor 3 3 3) (vor 4 1 1)
+   top (vmaddfp 3 3 2 1) (vaddfp 5 3 2) (vsubfp 6 5 1) (vnmsubfp 4 4 2 6) (vmaddfp 7 4 2 5) (vaddfp 8 7 3)
+   (vsubfp 9 8 6) (vmaddfp 4 9 2 1) (bdnz top)))
+(define-bench *vmx-nan*
+  ((lis 6 #x4) (mtctr 6) (vspltisw 1 -1) (vspltisw 2 3) (vcfsx 2 2 2) (vxor 3 3 3) (vor 4 1 1)
+   top (vmaddfp 3 3 2 1) (vaddfp 5 3 2) (vsubfp 6 5 1) (vnmsubfp 4 4 2 6) (vmaddfp 7 4 2 5) (vaddfp 8 7 3)
+   (vsubfp 9 8 6) (vmaddfp 4 9 2 1) (bdnz top)))
+
 (declaim (type ppu *a* *b*))
 (defvar *a* (make-ppu))
 (defvar *b* (make-ppu))
@@ -43,7 +53,7 @@
   (declare (type ppu a b))
   (let ((ok t))
     (dotimes (i 32)
-      (unless (= (aref (ppu-gpr a) i) (aref (ppu-gpr b) i)) (setq ok nil)))
+      (unless (and (= (aref (ppu-gpr a) i) (aref (ppu-gpr b) i)) (= (aref (ppu-vr a) i) (aref (ppu-vr b) i))) (setq ok nil)))
     (and ok (= (ppu-cr a) (ppu-cr b)) (= (ppu-xer a) (ppu-xer b)) (= (ppu-ctr a) (ppu-ctr b))
          (= (ppu-pc a) (ppu-pc b)) (= (ppu-npc a) (ppu-npc b)))))
 
@@ -51,6 +61,7 @@
   (let ((end (+ +org+ (* 4 (length prog)))) (t0 0) (t1 0) (t2 0) (n1 0) (n2 0))
     (dotimes (i (length prog)) (mem-write 32 (+ +org+ (* 4 i)) (aref prog i)))
     (setf (ppu-pc *a*) +org+ (ppu-pc *b*) +org+)
+    (setf (ppu-vscr *a*) #x10000 (ppu-vscr *b*) #x10000) ; NJ, the mode VMX's float plans are for
     (rec-reset)
     (setq t0 (isa.ppc::host-timebase))
     (setq n1 (ppu-run *a* end #xFFFFFFFF))
@@ -70,6 +81,8 @@
 (define-entry main "main" ()
   (bench "alu" *alu*)
   (bench "sum" *sum*)
+  (bench "vmx" *vmx*)
+  (bench "vmx-nan" *vmx-nan*)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string ", run ") (host-write-udec (rec-entered))
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
