@@ -4384,6 +4384,15 @@
                                              (proved-same-p ea eb2))))))))))
                     w-a)))))
 
+  (defun gen-write-field (insn target vals fields)
+    "the first of FIELDS on whose value INSN's write to TARGET depends, all else as in VALS: each value is tried, as two
+     may mean the same (the RSP's e, 0 and 1)"
+    (flet ((value (f k) (cdr (assoc target (gen-writes-concrete insn (cons (cons f k) (remove f vals :key #'car))) :test #'equal))))
+      (find-if (lambda (cf) (loop with v0 = (value (first cf) 0)
+                                  for k from 1 below (ash 1 (third cf))
+                                    thereis (not (core::alpha-equal (value (first cf) k) v0))))
+               fields)))
+
   (defun gen-factor-rotated-table-insn (insn host &key (prove t))
     "for ANY instruction INSN whose DEFINSN reads a constant table (aref SYM IDX), discover declaratively:
        - which non-register fields only rotate a 128-bit input register (ROT-INS)
@@ -4426,12 +4435,7 @@
                          (not (isel::mentions-p (cdr w) '(aref)))
                          (not (member (second tgt) core-reads :test #'equal))
                          (= (gen-rf-width isa (second (second tgt))) 128)
-                         ;; depends on some control field
-                         (some (lambda (cf)
-                                 (let* ((f (first cf))
-                                        (w1 (gen-writes-concrete insn (cons (cons f 1) (remove f base-vals :key #'car)))))
-                                   (not (core::alpha-equal (cdr (assoc tgt w1 :test #'equal)) (cdr w)))))
-                               ctrl-fields))
+                         (gen-write-field insn tgt base-vals ctrl-fields))
                 (push tgt side-targets))))
           (let* ((core0 (remove-if (lambda (w) (member (car w) side-targets :test #'equal)) ws0))
                  ;; Collect all 128-bit indexed (:rf FILE k) read/written in core0
@@ -4504,11 +4508,7 @@
               ;; (catches cross-term interactions between control fields and verifies side-writes depend only on their single field).
               (let ((side-dep-map nil))
                 (dolist (st side-targets)
-                  (let* ((dep-cf (find-if (lambda (cf)
-                                            (let* ((f (first cf))
-                                                   (w1 (gen-writes-concrete insn (cons (cons f 1) (remove f base-vals :key #'car)))))
-                                              (not (core::alpha-equal (cdr (assoc st w1 :test #'equal)) (cdr (assoc st ws0 :test #'equal))))))
-                                          ctrl-fields))
+                  (let* ((dep-cf (gen-write-field insn st base-vals ctrl-fields))
                          (sf (first dep-cf)) (scount (ash 1 (third dep-cf)))
                          (expected-by-k (make-hash-table :test 'eql)))
                     (dotimes (k scount)
