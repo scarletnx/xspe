@@ -23,6 +23,7 @@
     #:soc-cpu-reset-vector #:soc-cpu-running #:soc-counter #:soc-counter-gen #:*soc-touch-gen*
     #:+bpmp-insns-per-us+ #:*soc-halt-gen* #:soc-halt-bump #:soc-next-event-us #:*soc-next-frame*
     #:*soc-wait-hint* #:soc-wait-quiet #:soc-ram-fetch-word #:soc-ram-fetch-half
+    #:soc-ram-fetch-direct-p #:soc-ram-changed
     #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
     #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb*
     #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read #:soc-write))

@@ -428,6 +428,7 @@
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))
         *soc-wait-hint* 0)
   (soc-halt-bump)
+  (soc-ram-changed)
   nil)
 
 (defun soc-reset ()
@@ -2190,14 +2191,16 @@
      :write (soc-se-write off v mask))
   (mc #x70019000 #x1000
      :read (tmc-read *mc* off)
-     :write (tmc-write-ns *mc* off v mask *soc-ns*))
+     :write (tmc-write-ns *mc* off v mask *soc-ns*)
+     :after-write (soc-ram-changed))
   (emc #x7001B000 #x1000
      :read (temc-read *emc0* off)
      :write (soc-emc-write off v mask))
   (mc01 #x7001C000 #x2000
      :read (tmc-read *mc* off)
      :write (tmc-write-ns *mc* off v mask *soc-ns*)
-     :mirror #x1000)
+     :mirror #x1000
+     :after-write (soc-ram-changed))
   (emc0 #x7001E000 #x1000
      :read (temc-read *emc0* off)
      :write (temc-write *emc0* off v mask))
@@ -2283,6 +2286,23 @@
   (#x7000E00C 4 :until (* (+ (floor *soc-us* 1000) 1) 1000 +bpmp-insns-per-us+) :kind :timer)
   (#x7000E008 4 :until (* (+ (floor *soc-us* 1000000) 1) 1000000 +bpmp-insns-per-us+) :kind :timer)
   (#x50040048 4 :until #xFFFFFFFFFFFFFFFF))
+
+(declaim (notinline soc-ram-changed))
+(defun soc-ram-changed ()
+  "hook called when RAM access rules (MC carveouts, reset, state load) change; overridden by CCPLEX"
+  nil)
+
+(defun soc-ram-fetch-direct-p (pa-page ns)
+  "1 when 4 KiB physical page PA-PAGE (security NS) is plain wide-space IRAM or non-carveout DRAM
+   with no bus side effects (outside guest profiling)"
+  (declare (type u64 pa-page) (type u32 ns))
+  (if-guest-profile
+    0
+    (if (or (and (>= pa-page +iram+) (< pa-page (+ +iram+ +iram-size+)))
+            (and (>= pa-page +dram+) (< (- pa-page +dram+) *dram-size*)
+                 (or (= ns 0) (not (tmc-dram-denied-p *mc* pa-page ns)))))
+        1
+        0)))
 
 (declaim (inline soc-ram-fetch-word soc-ram-fetch-half))
 (defun soc-ram-fetch-word (pa)

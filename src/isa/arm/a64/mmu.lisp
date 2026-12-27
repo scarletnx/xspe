@@ -158,10 +158,31 @@
 (defconstant +fsc-perm+ #x0C)
 (defconstant +fsc-align+ #x21)
 
+;; per-core L0 instruction fetch page cache: one 4 KiB page per core (indexed by MPIDR affinity),
+;; holding only non-faulting stage-1 fetch translations; flushed by A64-TLB-FLUSH and A64-FETCH-FLUSH-ALL
+(defconstant +a64-fetch-slots+ 16)
+(declaim (type (simple-array (unsigned-byte 64) (16)) *a64-fetch-tag* *a64-fetch-pa*))
+(defparameter *a64-fetch-tag* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-fetch-pa* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-run-variables *a64-fetch-tag* *a64-fetch-pa*)
+
+(declaim (inline a64-fetch-slot))
+(defun a64-fetch-slot (cpu)
+  (declare (type a64 cpu))
+  (let ((m (a64-mpidr cpu)))
+    (declare (type u64 m))
+    (logand (logxor m (ash m -8)) 15)))
+
+(defun a64-fetch-flush-all ()
+  "invalidate every core's L0 instruction fetch page cache"
+  (dotimes (i +a64-fetch-slots+) (setf (aref *a64-fetch-tag* i) 0))
+  nil)
+
 (defun a64-tlb-flush (cpu)
   "the TLB empty (every TLBI; a write of the translation's registers)"
   (declare (type a64 cpu))
   (dotimes (i 64) (setf (aref (a64-tlb-va cpu) i) 0))
+  (setf (aref *a64-fetch-tag* (a64-fetch-slot cpu)) 0)
   nil)
 
 (declaim (notinline a64-tlb-flush-others))
@@ -426,16 +447,51 @@
         (progn (a64-abort cpu va (logand p 63) acc) 0)
         (logand p #x1FFFFFFFFFFFF))))
 
+(declaim (notinline a64-fetch-miss))
+(defun a64-fetch-miss (cpu pc slot key)
+  "slow path of A64-FETCH on L0 fetch page cache miss or unaligned PC"
+  (declare (type a64 cpu) (type (unsigned-byte 64) pc key) (type u32 slot))
+  (if (/= (logand pc 3) 0)
+      (progn (a64-pend-sync cpu +ec-pc-align+ 0 0 pc) 0)
+      (let* ((el (a64-el cpu))
+             (p (a64-translate cpu pc +acc-fetch+ el)))
+        (if (/= (logand p +xl-fault+) 0)
+            (progn (a64-abort cpu pc (logand p 63) +acc-fetch+) 0)
+            (let* ((pa (logand p #xFFFFFFFFFFFF))
+                   (ns (bit-at p 48))
+                   (r (if (< el 2) 1 el))
+                   (sctlr (regime-sctlr r))
+                   (mmu-on (and (/= (logand sctlr 1) 0)
+                                (not (and (= r 1) (= (a64-el2-enabled cpu) 1)
+                                          (= (bit-at (sreg hcr-el2) 27) 1))))))
+              (if mmu-on
+                  (let* ((pa-page (logand pa #xFFFFFFFFF000))
+                         (direct (a64-bus-fetch-direct-p pa-page ns)))
+                    (setf (aref *a64-fetch-tag* slot) key
+                          (aref *a64-fetch-pa* slot) (logior pa-page (ash ns 48) (ash direct 49)))
+                    (if (/= direct 0)
+                        (wmem-read 32 pa :le)
+                        (a64-bus-read32 pa ns)))
+                  (a64-bus-read32 pa ns)))))))
+
 (defun a64-fetch (cpu pc)
   "the instruction at PC: a PC alignment fault, or the translated fetch -> the word; on a
    fault the exception is pending (A64-EXC) and the word 0"
   (declare (type a64 cpu) (type (unsigned-byte 64) pc))
-  (if (/= (logand pc 3) 0)
-      (progn (a64-pend-sync cpu +ec-pc-align+ 0 0 pc) 0)
-      (let ((p (a64-translate cpu pc +acc-fetch+ (a64-el cpu))))
-        (if (/= (logand p +xl-fault+) 0)
-            (progn (a64-abort cpu pc (logand p 63) +acc-fetch+) 0)
-            (a64-bus-read32 (logand p #xFFFFFFFFFFFF) (bit-at p 48))))))
+  (let* ((slot (a64-fetch-slot cpu))
+         (key (logior (logand pc #xFFFFFFFFFFFFF000)
+                      (ash (logand pc 3) 4)
+                      (ash (a64-el cpu) 2)
+                      1)))
+    (declare (type u32 slot) (type u64 key))
+    (if (= (aref *a64-fetch-tag* slot) key)
+        (let* ((e (aref *a64-fetch-pa* slot))
+               (pa (logior (logand e #xFFFFFFFFF000) (logand pc #xFFC))))
+          (declare (type u64 e pa))
+          (if (/= (bit-at e 49) 0)
+              (wmem-read 32 pa :le)
+              (a64-bus-read32 pa (bit-at e 48))))
+        (a64-fetch-miss cpu pc slot key))))
 
 (defun a64-dc-zva (cpu va)
   "DC ZVA: the 64-byte block holding VA zeroed (DCZID_EL0's 2^4 words), as one write
