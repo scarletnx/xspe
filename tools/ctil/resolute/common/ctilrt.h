@@ -44,7 +44,7 @@
  * Cross-platform: ELF .stext (Linux/Android/BSD), Mach-O __TEXT,__stext (macOS),
  * PE .stext (MinGW/Clang Windows); no-op on MSVC, DOS/DJGPP, and xcc. */
 #ifndef CTIL_HOT_SECTION
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(__xspe_cc__)
 #if defined(__APPLE__)
 #define CTIL_HOT_SECTION __attribute__((section("__TEXT,__stext"), aligned(64), hot))
 #elif defined(__ELF__) || defined(_WIN32) || defined(__CYGWIN__)
