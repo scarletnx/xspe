@@ -274,6 +274,7 @@
 (defparameter *rec-npush* 0)
 
 (defconstant +no-reg+ 255)
+(defconstant +rec-max-insns+ 64)
 
 (declaim (type u8 *rec-chain* *rec-cell-per-inst* *rec-link-ways* *rec-space-cold-on* *rec-tcold-on*)
          (type u32 *rec-cell-now* *rec-scold-n* *rec-tcold-n* *rec-fp-chain-word* *rec-fp-cur-word*)
@@ -965,6 +966,15 @@
   (declare (type u16 g))
   (aref *rec-alias* g))
 
+(defun rec-dest-reg (want rwin o1 o2)
+  "the register a form writes its result to, without copying RWIN into it yet"
+  (declare (type u8 want rwin o1 o2))
+  (cond ((and (/= want +no-reg+)
+              (or (= rwin +no-reg+) (= rwin want) (and (/= o1 want) (/= o2 want))))
+         want)
+        ((and (/= rwin +no-reg+) (rec-temp-p rwin) (not (rec-pinned-p rwin)) (/= rwin o1) (/= rwin o2)) rwin)
+        (t (rec-temp))))
+
 (defun rec-dest (want rwin o1 o2)
   "the register a form writes its result to. WANT: the preferred one
    (+no-reg+: any); RWIN: the register of the input the form reads as its
@@ -973,13 +983,29 @@
    input copied into the result first, so the result may not be another
    input's register"
   (declare (type u8 want rwin o1 o2))
-  (let ((r (cond ((and (/= want +no-reg+)
-                       (or (= rwin +no-reg+) (= rwin want) (and (/= o1 want) (/= o2 want))))
-                  want)
-                 ((and (/= rwin +no-reg+) (rec-temp-p rwin) (not (rec-pinned-p rwin)) (/= rwin o1) (/= rwin o2)) rwin)
-                 (t (rec-temp)))))
+  (let ((r (rec-dest-reg want rwin o1 o2)))
+    (declare (type u8 r))
     (when (/= rwin +no-reg+) (rec-mov r rwin))
     r))
+
+;; Optional host hooks for non-destructive 3-address address-arithmetic (such as x86/i386/m68k LEA)
+;; and narrow zero-extending register copy (such as x86-64 MOV r32, r32). Returning nil falls back
+;; to the tile's own 2-address form after REC-MOV.
+(declaim (notinline rec-emit-mov-zext rec-emit-add-imm3 rec-emit-add-reg3))
+(defun rec-emit-mov-zext (dst src width)
+  "emit DST = wrap(WIDTH, SRC) zero-extended to host word width; return t if emitted, nil otherwise"
+  (declare (type u8 dst src width) (ignore dst src width))
+  nil)
+
+(defun rec-emit-add-imm3 (dst src imm width)
+  "emit non-destructive 3-address DST = wrap(WIDTH, SRC + IMM); return t if emitted, nil otherwise"
+  (declare (type u8 dst src width) (type (signed-byte 64) imm) (ignore dst src imm width))
+  nil)
+
+(defun rec-emit-add-reg3 (dst a b width)
+  "emit non-destructive 3-address DST = wrap(WIDTH, A + B); return t if emitted, nil otherwise"
+  (declare (type u8 dst a b width) (ignore dst a b width))
+  nil)
 
 (defun rec-dest-avoiding (want rwin o1 o2 o3 mask)
   "REC-DEST for a form with fixed registers (MASK's bits, gen.lisp's GEN-STEPS): the register its

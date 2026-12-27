@@ -140,15 +140,21 @@
             (t 63))))
 
   (defun rec-short-word-table ()
-    "each x86-64 form's shorter word (src/isa/x86/shortwords.lisp, X86-SHORT-WORDS), by its index: the VEX form's
-     index of an EVEX form that has one, with bit 15 where that takes no memory; every other form's own"
+    "each x86-64 form's shorter word (src/isa/x86/shortwords.lisp), by its index: an EVEX form's VEX index
+     (bit 15 where that takes no memory), or an imm32 form's sign-extended imm8 index (bit 14); else its own"
     (let ((tab (make-array isa.x86::+x86-forms+ :element-type '(unsigned-byte 16))))
       (dotimes (i isa.x86::+x86-forms+) (setf (aref tab i) i))
       (loop for (evex vex . operands) in (isel:x86-short-words)
             for v = (isa.x86:x86f-index (isa.x86::x86-form-named vex))
-            do (unless (< v #x8000) (error "rec-short-word-table: form ~D (~A) does not fit in 15 bits" v vex))
+            do (unless (< v #x4000) (error "rec-short-word-table: form ~D (~A) does not fit in 14 bits" v vex))
                (setf (aref tab (isa.x86:x86f-index (isa.x86::x86-form-named evex)))
                      (if (eq operands :all) v (logior v #x8000))))
+      (loop for (long . short) in (isel:x86-short-imm8-words)
+            for li = (isa.x86:x86f-index (isa.x86::x86-form-named long))
+            for si = (isa.x86:x86f-index (isa.x86::x86-form-named short))
+            do (unless (< si #x4000) (error "rec-short-word-table: form ~D (~A) does not fit in 14 bits" si short))
+               (unless (= (aref tab li) li) (error "rec-short-word-table: colliding short word for ~A" long))
+               (setf (aref tab li) (logior si #x4000)))
       tab)))
 
 (defmacro define-rec-short-words ()
@@ -158,44 +164,50 @@
        (declaim (type (simple-array (unsigned-byte 16) (,isa.x86::+x86-forms+)) *rec-short-words*))
        (defparameter *rec-short-words*
          (make-array ,isa.x86::+x86-forms+ :element-type '(unsigned-byte 16) :initial-contents ',(coerce (rec-short-word-table) 'list))
-         "a form's index -> the index of the form to write where its registers are all below 16 (REC-SHORT-WORD-TABLE)"))))
+         "a form's index -> the index of the shorter form to write (REC-SHORT-WORD-TABLE)"))))
 
 (define-rec-short-words)
 
-(defmacro rec-short-form (form mem &rest regs)
-  "the form to write for FORM with the registers REGS: its shorter word where none of them needs EVEX's fifth bit
-   and the CPU has the shorter words' features; MEM true for a memory operand. The length written is all that is
-   ever counted: every patch and every pool fixup is placed from *REC-POS* after the form"
+(defmacro rec-short-form (form mem imm &rest regs)
+  "the form to write for FORM with IMM and REGS: its proved sign-extended imm8 twin when IMM fits [-128..127]
+   (bit 14), or its shorter VEX word where REGS are all below 16 and the CPU has its features (bit 15: reg only).
+   The length written is all that is ever counted: every patch and every pool fixup is placed from *REC-POS* after"
   (if (rec-i386-p)
       form
       (let ((f (gensym "F")) (w (gensym "W")))
         `(let* ((,f ,form) (,w (aref *rec-short-words* ,f)))
            (declare (type u32 ,f ,w))
-           (if (and (/= ,w ,f) (< (logior ,@regs) 16) ,@(when mem `((< ,w #x8000)))
-                    (rec-host-features-allow-p
-                     ,(reduce #'logior (mapcar (lambda (k) (ash 1 (rec-x86-feature-bit k))) isel:*x86-short-word-features*))))
-               (logand ,w #x7FFF)
-               ,f)))))
+           (cond ((= ,w ,f) ,f)
+                 ((/= (logand ,w #x4000) 0)
+                  (if (or (< ,imm 128) (>= ,imm #xFFFFFFFFFFFFFF80)
+                          (and (>= ,imm #xFFFFFF80) (< ,imm #x100000000)))
+                      (logand ,w #x3FFF)
+                      ,f))
+                 ((and (< (logior ,@regs) 16) ,@(when mem `((< ,w #x8000)))
+                       (rec-host-features-allow-p
+                        ,(reduce #'logior (mapcar (lambda (k) (ash 1 (rec-x86-feature-bit k))) isel:*x86-short-word-features*))))
+                  (logand ,w #x3FFF))
+                 (t ,f))))))
 
 (defmacro rec-emit-r (form reg rm vvvv imm)
   (if (rec-i386-p)
       `(progn (,(i386-sym "I386-NO-VVVV") ,form ,vvvv)
               (setq *rec-pos* (,(i386-sym "I386-EMIT") *rec-code* *rec-pos* ,form ,reg ,rm ,imm)))
-      (let ((r (gensym "R")) (m (gensym "M")) (v (gensym "V")))
-        `(let ((,r ,reg) (,m ,rm) (,v ,vvvv))
-           (declare (type u8 ,r ,m ,v))
-           (setq *rec-pos* (x86-emit *rec-code* *rec-pos* (rec-short-form ,form nil ,r ,m ,v) ,r ,m ,v ,imm))))))
+      (let ((r (gensym "R")) (m (gensym "M")) (v (gensym "V")) (i (gensym "I")))
+        `(let ((,r ,reg) (,m ,rm) (,v ,vvvv) (,i ,imm))
+           (declare (type u8 ,r ,m ,v) (type u64 ,i))
+           (setq *rec-pos* (x86-emit *rec-code* *rec-pos* (rec-short-form ,form nil ,i ,r ,m ,v) ,r ,m ,v ,i))))))
 
 (defmacro rec-emit-m (form reg base index scale disp vvvv imm)
   (if (rec-i386-p)
       `(progn (,(i386-sym "I386-NO-VVVV") ,form ,vvvv)
               (setq *rec-pos* (,(i386-sym "I386-EMIT-MEM") *rec-code* *rec-pos* ,form ,reg ,base ,index ,scale
                                                            ,disp ,imm)))
-      (let* ((r (gensym "R")) (v (gensym "V"))
-             (mem `(let ((,r ,reg) (,v ,vvvv))
-                     (declare (type u8 ,r ,v))
-                     (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* (rec-short-form ,form t ,r ,v) ,r ,base ,index
-                                                   ,scale ,disp ,v ,imm)))))
+      (let* ((r (gensym "R")) (v (gensym "V")) (i (gensym "I"))
+             (mem `(let ((,r ,reg) (,v ,vvvv) (,i ,imm))
+                     (declare (type u8 ,r ,v) (type u64 ,i))
+                     (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* (rec-short-form ,form t ,i ,r ,v) ,r ,base ,index
+                                                   ,scale ,disp ,v ,i)))))
         (if (equal base '(rec-reg :membase))
             `(if (= *rec-mem-flat* 1)
                  (rec-emit-flat ,form ,reg ,index ,scale ,disp ,vvvv ,imm)
@@ -822,14 +834,49 @@
   nil)
 
 (defun rec-mov-imm (r v)
-  "host register R = V: ahead of time the shortest move that gives it (5 bytes for one of 32 bits, which the
-   move zero-extends; 7 for a sign-extended one) instead of the 10 of MOVABS; the flags kept, as by MOVABS. The
-   JIT's code keeps MOVABS, which its blocks' tests read"
+  "host register R = V: the shortest move that gives it (5 bytes for one of 32 bits, which the move
+   zero-extends; 7 for a sign-extended one) instead of the 10 of MOVABS; the flags kept, as by MOVABS"
   (declare (type u8 r) (type u64 v))
-  (cond ((and (= *rec-aot* 1) (< v #x100000000)) (rec-x86 (rec-form mov.r32.imm32) 0 r 0 v))
-        ((and (= *rec-aot* 1) (>= v #xFFFFFFFF80000000)) (rec-x86 (rec-form mov.r/m64.imm32) 0 r 0 v))
+  (cond ((< v #x100000000) (rec-x86 (rec-form mov.r32.imm32) 0 r 0 v))
+        ((>= v #xFFFFFFFF80000000) (rec-x86 (rec-form mov.r/m64.imm32) 0 r 0 v))
         (t (rec-x86 (rec-form mov.r64.imm64) 0 r 0 v)))
   nil)
+
+(defun rec-emit-mov-zext (dst src width)
+  "x86-64 narrow zero-extending move: MOV r32, r32 (2-3 bytes, preserves flags)"
+  (declare (type u8 dst src width) (ignorable dst src width))
+  (rec-host-case
+    :x86-64 ((when (= width 32)
+               (rec-x86 (rec-form mov.r32.r/m32) dst src 0 0)
+               t))
+    :i386 (nil)))
+
+(defun rec-emit-add-imm3 (dst src imm width)
+  "x86-64/IA-32 non-destructive 3-address DST = wrap(WIDTH, SRC + IMM) via LEA"
+  (declare (type u8 dst src width) (type (signed-byte 64) imm))
+  (rec-host-case
+    :x86-64 ((when (and (or (= width 32) (= width 64))
+                        (>= imm -2147483648) (<= imm 2147483647))
+               (rec-emit-m (if (= width 64) (rec-form lea.r64.m) (rec-form lea.r32.m)) dst src (rec-no-index) 1 imm 0 0)
+               t))
+    :i386 ((when (and (= width 32) (>= imm -2147483648) (<= imm 2147483647))
+             (rec-emit-m (rec-form lea.r32.m) dst src (rec-no-index) 1 imm 0 0)
+             t))))
+
+(defun rec-emit-add-reg3 (dst a b width)
+  "x86-64/IA-32 non-destructive 3-address DST = wrap(WIDTH, A + B) via LEA"
+  (declare (type u8 dst a b width))
+  (rec-host-case
+    :x86-64 ((when (and (or (= width 32) (= width 64)) (not (and (= a 4) (= b 4))))
+               (let ((base (if (= b 4) b a)) (idx (if (= b 4) a b)))
+                 (declare (type u8 base idx))
+                 (rec-emit-m (if (= width 64) (rec-form lea.r64.m) (rec-form lea.r32.m)) dst base idx 1 0 0 0)
+                 t)))
+    :i386 ((when (and (= width 32) (not (and (= a 4) (= b 4))))
+             (let ((base (if (= b 4) b a)) (idx (if (= b 4) a b)))
+               (declare (type u8 base idx))
+               (rec-emit-m (rec-form lea.r32.m) dst base idx 1 0 0 0)
+               t)))))
 
 (defun rec-cc-dest (want a b)
   "the register an 8-bit result (SETcc's, then MOVZX) is written to after the form that set its flags

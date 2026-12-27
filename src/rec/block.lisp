@@ -82,7 +82,6 @@
 
 (in-package :rec)
 
-(defconstant +rec-max-insns+ 64)
 ;; Every block in the region stays in the table, so each is translated once
 ;; per region: a game runs hundreds of thousands of block addresses, which
 ;; a table indexed by address bits cannot keep apart. The slot count is the

@@ -27,7 +27,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(x86-short-words *x86-short-word-features*))
+  (export '(x86-short-words x86-short-imm8-words *x86-short-word-features*))
 
   (defparameter *x86-short-word-features* '(:avx :avx2 :fma :f16c)
     "the CPU features a pair's VEX form may ask beyond its EVEX form's, x86-64-v3's: who writes the short words asks
@@ -41,6 +41,13 @@
     "what the encoding word E says besides its prefix's own bits (VEX or EVEX, W)"
     (flet ((f (name) (x86-word-field name e)))
       (mapcar #'f '(isa.x86::vexl isa.x86::map isa.x86::pp isa.x86::opc isa.x86::modrm isa.x86::extra isa.x86::imm isa.x86::imm2
+                    isa.x86::is4 isa.x86::regcls isa.x86::rmcls isa.x86::vvvvcls))))
+
+  (defun x86-word-opcode-no-pp (e)
+    "X86-WORD-OPCODE without the mandatory prefix PP: catches EVEX forms (such as VMOVDQU8/16, F2) whose unmasked
+     VEX equivalent (VMOVDQU, F3) carries another PP; still proved semantically identical by X86-WORD-SAME"
+    (flet ((f (name) (x86-word-field name e)))
+      (mapcar #'f '(isa.x86::vexl isa.x86::map isa.x86::opc isa.x86::modrm isa.x86::extra isa.x86::imm isa.x86::imm2
                     isa.x86::is4 isa.x86::regcls isa.x86::rmcls isa.x86::vvvvcls))))
 
   (defun x86-word-operands (a b)
@@ -111,16 +118,79 @@
 
   (defun x86-short-words-1 (forms)
     "X86-SHORT-WORDS of FORMS, worked out"
-    (let ((twins (make-hash-table :test 'equal)) (pairs nil) (left nil) (*x86-word-tiles* (x86-word-tile-table)))
+    (let ((twins (make-hash-table :test 'equal)) (twins-no-pp (make-hash-table :test 'equal))
+          (pairs nil) (left nil) (*x86-word-tiles* (x86-word-tile-table)))
       (dolist (f forms)
         (let ((e (isa.x86:x86f-enc f)))
           (when (= 1 (x86-word-field 'isa.x86::vex e))
-            (push f (gethash (x86-word-opcode e) twins)))))
+            (push f (gethash (x86-word-opcode e) twins))
+            (push f (gethash (x86-word-opcode-no-pp e) twins-no-pp)))))
       (dolist (f forms (list (nreverse pairs) (nreverse left)))
         (let ((e (isa.x86:x86f-enc f)))
           (when (= 1 (x86-word-field 'isa.x86::evex e))
             (multiple-value-bind (v why) (x86-short-word f (gethash (x86-word-opcode e) twins))
+              (unless v
+                (let ((alt (remove-if (lambda (c) (member c (gethash (x86-word-opcode e) twins)))
+                                      (gethash (x86-word-opcode-no-pp e) twins-no-pp))))
+                  (when alt
+                    (multiple-value-bind (v2 why2) (x86-short-word f alt)
+                      (when v2 (setq v v2 why why2))))))
               (if v (push (cons (isa.x86:x86f-name f) v) pairs) (push (cons (isa.x86:x86f-name f) why) left))))))))
+
+  (defun x86-imm8-shape (e)
+    "encoding shape shared by a 32-bit immediate form and its sign-extended imm8 twin"
+    (flet ((f (name) (x86-word-field name e)))
+      (mapcar #'f '(isa.x86::modrm isa.x86::extra isa.x86::plusr isa.x86::rmmem isa.x86::rmreg
+                    isa.x86::regcls isa.x86::rmcls isa.x86::rexw isa.x86::p66 isa.x86::rep isa.x86::byte))))
+
+  (defun x86-imm8-operands-match-p (a b)
+    "do forms A (imm32) and B (sign-extended imm8) have identical operands except A's 32-bit immediate vs B's
+     sign-extended 8-bit immediate at the same operand width (32 or 64)?"
+    (let ((oa (isa.x86:x86f-operands a)) (ob (isa.x86:x86f-operands b))
+          (w (isa.x86:x86f-opsize a)) (saw-imm nil))
+      (and (member w '(32 64)) (eql w (isa.x86:x86f-opsize b)) (= (length oa) (length ob))
+           (every (lambda (x y)
+                    (if (and (eq (second x) :imm) (eq (second y) :imm))
+                        (and (not saw-imm)
+                             (setq saw-imm t)
+                             (eq (first x) (first y)) (eq (third x) 'isa.x86::imm) (eq (third y) 'isa.x86::imm)
+                             (eql (fourth x) 32) (eql (fourth y) 8)
+                             (eq (fifth x) :r) (eq (fifth y) :r)
+                             (equal (nthcdr 5 y) (list :sext w))
+                             (or (null (nthcdr 5 x)) (equal (nthcdr 5 x) (list :sext w))))
+                        (equal x y)))
+                  oa ob)
+           saw-imm)))
+
+  (defvar *x86-short-imm8-words* nil "(how many forms . ((long . short) ...))")
+
+  (defun x86-short-imm8-words ()
+    "legacy imm32 forms whose description defines a shorter sign-extended imm8 twin with identical semantics
+     (such as 81 /r -> 83 /r, 69 /r -> 6B /r, 68 -> 6A), proved from the forms' bodies -> ((LONG . SHORT) ...)"
+    (let ((forms (isa.x86::x86-form-list)))
+      (unless (eql (car *x86-short-imm8-words*) (length forms))
+        (let ((by-shape (make-hash-table :test 'equal)) (pairs nil))
+          (dolist (f forms)
+            (let ((e (isa.x86:x86f-enc f)))
+              (when (and (= 0 (x86-word-field 'isa.x86::evex e)) (= 0 (x86-word-field 'isa.x86::vex e))
+                         (= 1 (x86-word-field 'isa.x86::imm e)) (= 0 (x86-word-field 'isa.x86::imm2 e))
+                         (null (isa.x86:x86f-unread f)) (isa.x86:x86f-body f))
+                (push f (gethash (x86-imm8-shape e) by-shape)))))
+          (dolist (f forms)
+            (let ((e (isa.x86:x86f-enc f)))
+              (when (and (= 0 (x86-word-field 'isa.x86::evex e)) (= 0 (x86-word-field 'isa.x86::vex e))
+                         (= 4 (x86-word-field 'isa.x86::imm e)) (= 0 (x86-word-field 'isa.x86::imm2 e))
+                         (null (isa.x86:x86f-unread f)) (isa.x86:x86f-body f))
+                (let ((twin (find-if (lambda (s)
+                                       (and (x86-imm8-operands-match-p f s)
+                                            (null (set-difference (isa.x86:x86f-cpuid s) (isa.x86:x86f-cpuid f)))
+                                            (equal (isa.x86:x86f-body f) (isa.x86:x86f-body s))
+                                            (< (isa.x86::x86-form-size 'isa.x86::x86 (isa.x86:x86f-name s))
+                                               (isa.x86::x86-form-size 'isa.x86::x86 (isa.x86:x86f-name f)))))
+                                     (gethash (x86-imm8-shape e) by-shape))))
+                  (when twin (push (cons (isa.x86:x86f-name f) (isa.x86:x86f-name twin)) pairs))))))
+          (setq *x86-short-imm8-words* (cons (length forms) (nreverse pairs)))))
+      (cdr *x86-short-imm8-words*)))
 
   (defvar *x86-short-words* nil "(how many forms . X86-SHORT-WORDS-1's result), the last ones asked")
 
@@ -134,7 +204,7 @@
                      "x86-short-words"
                      ;; a form has a tile, which its proof needs, where the build's CPU runs it and its cost model prices it
                      ;; (X86-TILE): what one build proves is not what another does
-                     (list :v4 *x86-short-word-features*
+                     (list :v5 *x86-short-word-features*
                            (loop for f in forms for e = (isa.x86:x86f-enc f)
                                  when (or (= 1 (x86-word-field 'isa.x86::evex e)) (= 1 (x86-word-field 'isa.x86::vex e)))
                                    collect (list (isa.x86:x86f-name f) e (isa.x86:x86f-operands f)

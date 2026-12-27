@@ -11,6 +11,7 @@
 ;; between the plans' forms: a GPR's load, store or constant, and a 128-bit register's load, store or copy,
 ;; the recompiler's moves on each kind of host (vec.lisp's *REC-VMOVE-FORMS*), named as X86-FORM-INDEX finds them
 (defvar *moves* (append '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
+                          isa.x86::mov.r/m64.imm32
                           isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32 isa.x86::mov.r/m32.imm32
                           isa.x86::mov.r32.imm32 isa.x86::movzx.r32.r/m8 isa.x86::mov.r/m8.r8)
                         ;; and those of a 256-bit value, which a plan of lanes twice as wide has (core/laneplan.lisp)
@@ -99,26 +100,28 @@
   "are FORMS NAME's plans' forms in order, with only moves between (some of
    them, with a static choice; a seeded variant: its seed's test and jump
    first, its interpreter's way after)?"
-  (let* ((want (mapcar #'word-name (plan-forms name))) (got (mapcar (lambda (f) (word-name (first f))) forms))
+  (let* ((want (mapcar #'word-name (plan-forms name)))
+         (got (mapcar (lambda (f) (cons (word-name (first f)) (fourth f))) forms))
          (has-call (find :call (third (second (assoc name *tilings*))) :key #'caar))
          (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*)))))
          (seeded (some #'isel::seed-guard-p (second (second (assoc name *tilings*))))))
     (when seeded
-      (unless (and (eq (first got) 'isa.x86::test.r/m32.imm32)
-                   (member (second got) '(isa.x86::jne.rel32 isa.x86::je.rel32)))
+      (unless (and (eq (caar got) 'isa.x86::test.r/m32.imm32)
+                   (member (caadr got) '(isa.x86::jne.rel32 isa.x86::je.rel32)))
         (return-from check-plan nil))
       (setq got (cddr got)))
-    (loop for g in got
-          do (cond ((and want (eq g (car want))) (pop want))
+    (loop for (g . mem) in got
+          do (cond ((and want (or (eq g (car want)) (alt-form-p (car want) g mem))) (pop want))
                    ((member g *moves*))
                    ((and want (imm0-identity-i64-width (car want))
-                         (let ((rest (member g want)))
+                         (let ((rest (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want)))
                            (and rest (loop for x on want until (eq x rest)
                                            always (imm0-identity-i64-width (car x))))))
-                    (setq want (cdr (member g want))))
+                    (setq want (cdr (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))))
                    ((and has-call (member g *call-seq*)))
                    ((and (null want) (member g *hook-call*)))
-                   ((and static (member g want)) (setq want (cdr (member g want))))
+                   ((and static (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))
+                    (setq want (cdr (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))))
                    ((and seeded (null want) (member g *seed-forms*)))
                    (t (return-from check-plan nil))))
     (or static (every #'imm0-identity-i64-width want))))
@@ -137,16 +140,30 @@
     (rec-pool-flush)
     end))
 
-;; an EVEX form is written as its VEX word where its registers allow (REC-SHORT-FORM): both sides of a comparison take
-;; the VEX form's name, that of the first form with its encoding, which is what the decoder finds
+;; an EVEX or imm32 form is written as its shorter word where its operands allow (REC-SHORT-FORM): both sides
+;; of a comparison take the shorter form's name, that of the first form with its encoding, which the decoder finds
 (defvar *words* (let ((first-of (make-hash-table :test 'eql)) (words (make-hash-table :test 'eq)))
                   (dolist (f (x86-form-list))
                     (unless (gethash (x86f-enc f) first-of) (setf (gethash (x86f-enc f) first-of) (x86f-name f))))
-                  (dolist (p (isel:x86-short-words) words)
+                  (dolist (p (isel:x86-short-words))
                     (setf (gethash (first p) words)
-                          (gethash (x86f-enc (x86-form-named (second p))) first-of)))))
+                          (gethash (x86f-enc (x86-form-named (second p))) first-of)))
+                  (dolist (p (isel:x86-short-imm8-words) words)
+                    (setf (gethash (car p) words)
+                          (gethash (x86f-enc (x86-form-named (cdr p))) first-of)))))
 
 (defun word-name (name) (gethash name *words* name))
+
+(defun alt-form-p (want-form got-form mem)
+  "true when GOT-FORM is a proved generic 3-address LEA or register-to-register narrow zero-extending move of WANT-FORM"
+  (let* ((tile (and (symbolp want-form) (tile-lookup want-form)))
+         (info (and tile (gen-tied-scalar-info tile 0 64))))
+    (and info
+         (or (and (member (getf info :kind) '(:add-imm :add-reg))
+                  (eq got-form (if (eql (getf info :width) 64) 'isa.x86::lea.r64.m 'isa.x86::lea.r32.m)))
+             (and (= mem 0) (eq got-form 'isa.x86::mov.r32.r/m32)
+                  (or (and (eq (getf info :kind) :add-imm) (eql (getf info :width) 32))
+                      (and (eq (getf info :kind) :imm0) (eql (getf info :id-w) 32))))))))
 
 (defvar *largest* 0 "the most bytes an emitter wrote (its code; the pool is counted apart)")
 

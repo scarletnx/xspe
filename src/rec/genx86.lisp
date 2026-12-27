@@ -545,39 +545,6 @@
                       (and (= (length params) 2)
                            (commutative-2-expr-p (getf tile :body) (first params) (second params)))))))))
 
-  (defvar *imm0-identity-i64* (make-hash-table :test 'eq)
-    "x86 op -> immediate width N when plain 2-operand :i64 reg-imm tile is identity at (ldb (byte N 0) imm) == 0, else nil")
-  (defun imm0-identity-i64-width (op)
-    "declarative check: for a plain 2-operand :i64 register-immediate tile OP whose :rw destination is the
-     full-width register input (no zero-extension lost), return the immediate bit width N when substituting 0
-     for the immediate simplifies the tile body to that register input, else nil"
-    (if (not (symbolp op))
-        nil
-        (multiple-value-bind (v hit) (gethash op *imm0-identity-i64*)
-          (if hit
-              v
-              (setf (gethash op *imm0-identity-i64*)
-                    (let* ((tile (tile-lookup op))
-                           (okinds (and tile (getf tile :okinds)))
-                           (params (and tile (getf tile :params)))
-                           (form (and tile (not (getf tile :mem)) (eq (getf tile :rkind) :i64)
-                                      (= (length params) 2)
-                                      (eq (first okinds) :i64)
-                                      (consp (second okinds)) (eq (car (second okinds)) :imm)
-                                      (rec-find-form op)))
-                           (ops (and form (x86f-operands form)))
-                           (dest (and ops (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops)))
-                           (imm-op (and ops (find :imm ops :key #'second)))
-                           (imm-w (and imm-op (fourth imm-op)))
-                           (w (if (rec-i386-p) 32 64)))
-                      (when (and dest (eq (fifth dest) :rw) (eq (first dest) (first params))
-                                 (integerp imm-w) (> imm-w 0)
-                                 (eql (fourth dest) w))
-                        (let ((s (isel::simp (subst 0 (second params) (getf tile :body)))))
-                          (when (or (equal s (first params))
-                                    (equal s `(core:wrap ,w ,(first params))))
-                            imm-w)))))))))
-
   (defun gen-x86-op (p kind want new-var emit operands node const-slot)
     "x86-64/IA-32 :op emitter callback for GEN-PLAN-CORE"
     (declare (ignore kind))
@@ -676,8 +643,12 @@
                 (regargs (loop for a in call-args for k in okinds for pn in params
                                when (and a (eq k rkind) (not (eq pn (first dest))))
                                  collect a))
-                (rwin (let ((i (position (first dest) params)))
-                        (if i (nth i call-args) 255)))
+                (rwin-idx (position (first dest) params))
+                (rwin (if rwin-idx (nth rwin-idx call-args) 255))
+                (word (if (rec-i386-p) 32 64))
+                (tied-info (and (not store) (not mem) (not pool) (not space) (not bounce)
+                                (eq rkind :i64) rwin-idx (= (byte-operands ops nil) 0)
+                                (gen-tied-scalar-info tile rwin-idx word)))
                 (comm (and (not store) (not mem) (not pool) (eq rkind :i64)
                            (= (length regargs) 1) (not (eql rwin 255))
                            (commutative-2-i64-op-p op)))
@@ -700,7 +671,8 @@
                              (setq ,sw-rw ,o1 ,sw-o1 ,rwin)
                              (setq ,sw-rw ,rwin ,sw-o1 ,o1)))))
            (unless store
-             (funcall emit `(setq ,r (,(cond (wide 'rec-wide-dest) (vec 'rec-vdest) (kreg 'rec-kdest) (t 'rec-dest))
+             (funcall emit `(setq ,r (,(cond (wide 'rec-wide-dest) (vec 'rec-vdest) (kreg 'rec-kdest)
+                                             (tied-info 'rec-dest-reg) (t 'rec-dest))
                                       ,(if (and bounce vec) `(rec-vlow-want ,want) want)
                                       ,sw-rw ,sw-o1 ,(or (second regargs) 255)))))
            (when (and mem store (not space) *rec-gen-store-watch* *rec-gen-store-slow*)
@@ -721,38 +693,34 @@
                             (comm sw-o1)
                             (t (let ((i (position (first o) params)))
                                  (if i (nth i call-args) 0)))))))
-             (funcall emit
-                      (cond (spilled-pool
-                             `(rec-x86-spill (x86-form-index ,name) ,(role :reg) ,spilled-pool ,(role :vvvv) ,(role :imm)))
-                            (pool
-                             `(,(if (wide-constant (second (second pool))) 'rec-x86-pool-wide 'rec-x86-pool)
-                                            (x86-form-index ,name) ,(role :reg)
-                                            (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c) ,(role :vvvv)
-                                            ,(role :imm) ,(form-imm-bytes form)))
-                            (space
-                             `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
-                                             ,(role :vvvv) ,(role :imm) ,disp ,scale))
-                            ((and mem (/= (byte-operands ops t) 0))
-                             `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) 0 ,(role :vvvv) ,(role :imm)
-                                            ,(byte-operands ops t) 1 ,addr))
-                            (mem
-                             `(rec-x86-mem (rec-form-exact ,name) ,(role :reg) ,addr
-                                           ,(role :vvvv) ,(role :imm)))
-                            ((/= (byte-operands ops nil) 0)
-                             `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm)
-                                            ,(role :vvvv) ,(role :imm) ,(byte-operands ops nil) 0 0))
-                            (t
-                             (let ((id-w (and (not store) (not mem) (not pool) (not space) (not bounce)
-                                              (imm0-identity-i64-width op))))
-                               (if id-w
-                                   (let ((iv (funcall new-var 'u64)))
-                                     `(progn
-                                        (setq ,iv (wrap 64 ,(role :imm)))
-                                        (unless (= (ldb (byte ,id-w 0) ,iv) 0)
-                                          (rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
-                                                   ,(role :vvvv) ,iv))))
-                                   `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
-                                             ,(role :vvvv) ,(role :imm))))))))
+             (cond (spilled-pool
+                    (funcall emit `(rec-x86-spill (x86-form-index ,name) ,(role :reg) ,spilled-pool ,(role :vvvv) ,(role :imm))))
+                   (pool
+                    (funcall emit `(,(if (wide-constant (second (second pool))) 'rec-x86-pool-wide 'rec-x86-pool)
+                                    (x86-form-index ,name) ,(role :reg)
+                                    (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c) ,(role :vvvv)
+                                    ,(role :imm) ,(form-imm-bytes form))))
+                   (space
+                    (funcall emit `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
+                                                  ,(role :vvvv) ,(role :imm) ,disp ,scale)))
+                   ((and mem (/= (byte-operands ops t) 0))
+                    (funcall emit `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) 0 ,(role :vvvv) ,(role :imm)
+                                                 ,(byte-operands ops t) 1 ,addr)))
+                   (mem
+                    (funcall emit `(rec-x86-mem (rec-form-exact ,name) ,(role :reg) ,addr
+                                                ,(role :vvvv) ,(role :imm))))
+                   ((/= (byte-operands ops nil) 0)
+                    (funcall emit `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                                 ,(role :vvvv) ,(role :imm) ,(byte-operands ops nil) 0 0)))
+                   (tied-info
+                    (gen-tied-scalar-op tied-info r sw-rw sw-o1 (role :imm)
+                                        (lambda (iv)
+                                          `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                                    ,(role :vvvv) ,(or iv (role :imm))))
+                                        new-var emit word))
+                   (t
+                    (funcall emit `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                            ,(role :vvvv) ,(role :imm))))))
            (when (and space store)
              (funcall emit `(rec-space-stored ,addr ,(floor (second (getf tile :body)) 8))))
            (loop for a in args for ca in call-args for k in okinds

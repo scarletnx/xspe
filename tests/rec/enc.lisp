@@ -13,22 +13,37 @@
 ;; the block's pool) load, store or copy before a two-address form, the recompiler's moves on each kind of host
 ;; (vec.lisp's *REC-VMOVE-FORMS*), named as X86-FORM-INDEX finds them
 (defvar *moves* (append '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
+                          isa.x86::mov.r32.imm32 isa.x86::mov.r/m64.imm32
                           isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32)
                         (loop for tier in *rec-vmove-forms*
                               append (loop for k in (cdr tier)
                                            collect (x86f-name (or (x86-form-named (cdr k))
                                                                   (error "rec_enc: the move ~S is no x86 form"
                                                                          (cdr k))))))))
-;; an EVEX form is written as its VEX word where its registers allow (REC-SHORT-FORM): both sides of a comparison take
-;; the VEX form's name, that of the first form with its encoding, which is what the decoder finds
+;; an EVEX or imm32 form is written as its shorter word where its operands allow (REC-SHORT-FORM): both sides
+;; of a comparison take the shorter form's name, that of the first form with its encoding, which the decoder finds
 (defvar *words* (let ((first-of (make-hash-table :test 'eql)) (words (make-hash-table :test 'eq)))
                   (dolist (f (x86-form-list))
                     (unless (gethash (x86f-enc f) first-of) (setf (gethash (x86f-enc f) first-of) (x86f-name f))))
-                  (dolist (p (isel:x86-short-words) words)
+                  (dolist (p (isel:x86-short-words))
                     (setf (gethash (first p) words)
-                          (gethash (x86f-enc (x86-form-named (second p))) first-of)))))
+                          (gethash (x86f-enc (x86-form-named (second p))) first-of)))
+                  (dolist (p (isel:x86-short-imm8-words) words)
+                    (setf (gethash (car p) words)
+                          (gethash (x86f-enc (x86-form-named (cdr p))) first-of)))))
 
 (defun word-name (name) (gethash name *words* name))
+
+(defun alt-form-p (want-form got-form mem)
+  "true when GOT-FORM is a proved generic 3-address LEA or register-to-register narrow zero-extending move of WANT-FORM"
+  (let* ((tile (and (symbolp want-form) (tile-lookup want-form)))
+         (info (and tile (gen-tied-scalar-info tile 0 64))))
+    (and info
+         (or (and (member (getf info :kind) '(:add-imm :add-reg))
+                  (eq got-form (if (eql (getf info :width) 64) 'isa.x86::lea.r64.m 'isa.x86::lea.r32.m)))
+             (and (= mem 0) (eq got-form 'isa.x86::mov.r32.r/m32)
+                  (or (and (eq (getf info :kind) :add-imm) (eql (getf info :width) 32))
+                      (and (eq (getf info :kind) :imm0) (eql (getf info :id-w) 32))))))))
 
 (defvar *fails* 0)
 
@@ -137,23 +152,26 @@
    static choice: some of them in order, those of the branches taken; a
    seeded variant: its seed's test and jump first, its interpreter's way
    after)"
-  (let ((want (mapcar #'word-name (plan-forms name))) (got (mapcar (lambda (f) (word-name (first f))) forms)) (static (static-plans-p name)) (seeded (seeded-p name))
+  (let ((want (mapcar #'word-name (plan-forms name)))
+        (got (mapcar (lambda (f) (cons (word-name (first f)) (fourth f))) forms))
+        (static (static-plans-p name)) (seeded (seeded-p name))
         (trap (trap-p name)) (div (div-p name)) (call (call-p name)))
-    (when (and call (/= (count 'isa.x86::call.r/m64 got) 1)) (return-from check-plan nil))
+    (when (and call (/= (count 'isa.x86::call.r/m64 got :key #'car) 1)) (return-from check-plan nil))
     (when seeded
-      (unless (and (eq (first got) 'isa.x86::test.r/m32.imm32)
-                   (member (second got) '(isa.x86::jne.rel32 isa.x86::je.rel32)))
+      (unless (and (eq (caar got) 'isa.x86::test.r/m32.imm32)
+                   (member (caadr got) '(isa.x86::jne.rel32 isa.x86::je.rel32)))
         (return-from check-plan nil))
       (setq got (cddr got)))
-    (loop for g in got
-          do (cond ((and want (eq g (car want))) (pop want))
+    (loop for (g . mem) in got
+          do (cond ((and want (or (eq g (car want)) (alt-form-p (car want) g mem))) (pop want))
                    ((member g *moves*))
                    ((and want (imm0-identity-i64-width (car want))
-                         (let ((rest (member g want)))
+                         (let ((rest (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want)))
                            (and rest (loop for x on want until (eq x rest)
                                            always (imm0-identity-i64-width (car x))))))
-                    (setq want (cdr (member g want))))
-                   ((and static (member g want)) (setq want (cdr (member g want))))
+                    (setq want (cdr (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))))
+                   ((and static (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))
+                    (setq want (cdr (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))))
                    ;; the interpreter's way; with a static choice what is left is the branch not taken
                    ((and seeded (or (null want) static) (member g *seed-forms*)))
                    ((and trap (member g *trap-forms*)))

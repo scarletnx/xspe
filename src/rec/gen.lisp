@@ -83,10 +83,142 @@
            '((defun result-in-operand-p (plan) (declare (ignore plan)) nil)
              (defun tied-operand (plan) (declare (ignore plan)) nil)))))
 
+  (defun tile-unwrap-expr (expr word)
+    "peel outermost (core:wrap W ...) layers from EXPR -> (values inner width)"
+    (let ((w word) (e expr))
+      (loop while (and (consp e) (eq (car e) 'core:wrap) (= (length e) 3) (integerp (second e)))
+            do (setq w (min w (second e)) e (third e)))
+      (values e w)))
+
+  (defun tile-param-match-p (expr param width)
+    "does EXPR refer to PARAM (possibly wrapped to WIDTH or sign-extended)?"
+    (or (equal expr param)
+        (and (consp expr) (= (length expr) 3)
+             (or (and (eq (car expr) 'core:wrap) (integerp (second expr)) (>= (second expr) width)
+                      (tile-param-match-p (third expr) param width))
+                 (and (eq (car expr) 'core:sext) (integerp (second expr))
+                      (equal (third expr) param))))))
+
+  (defun gen-tied-scalar-info (tile tidx word)
+    "declarative host-neutral analysis of a 2-operand tied :i64 tile TILE (tied operand index TIDX, host
+     word width WORD): returns a plist describing whether the tile admits non-destructive 3-address
+     address-arithmetic lowering (such as x86/i386/m68k LEA) or imm==0 identity/zero-extension elision:
+       (:kind :add-imm :width W :sign +1/-1 :imm-w N :sext-p B :other-idx I)
+       (:kind :add-reg :width W :other-idx I)
+       (:kind :imm0 :imm-w N :id-w (:noop or W) :other-idx I)
+     or nil when none applies"
+    (let* ((params (and tile (getf tile :params)))
+           (okinds (and tile (getf tile :okinds)))
+           (other-idx (and tidx (= (length params) 2) (- 1 tidx))))
+      (when (and other-idx (not (getf tile :mem)) (eq (getf tile :rkind) :i64)
+                 (eq (nth tidx okinds) :i64))
+        (let* ((p0 (nth tidx params))
+               (p1 (nth other-idx params))
+               (k1 (nth other-idx okinds))
+               (body (isel::simp (getf tile :body))))
+          (cond
+            ((and (consp k1) (eq (car k1) :imm) (integerp (second k1)) (> (second k1) 0))
+             (let ((imm-w (second k1))
+                   (sext-p (eq (third k1) :sext)))
+               (multiple-value-bind (inner w) (tile-unwrap-expr body word)
+                 (cond
+                   ((and (consp inner) (= (length inner) 3) (eq (car inner) '+)
+                         (or (< imm-w word) sext-p)
+                         (or (and (tile-param-match-p (second inner) p0 w)
+                                  (tile-param-match-p (third inner) p1 w))
+                             (and (tile-param-match-p (third inner) p0 w)
+                                  (tile-param-match-p (second inner) p1 w))))
+                    (list :kind :add-imm :width w :sign 1 :imm-w imm-w :sext-p sext-p :other-idx other-idx))
+                   ((and (consp inner) (= (length inner) 3) (eq (car inner) '-)
+                         (or (< imm-w word) sext-p)
+                         (tile-param-match-p (second inner) p0 w)
+                         (tile-param-match-p (third inner) p1 w))
+                    (list :kind :add-imm :width w :sign -1 :imm-w imm-w :sext-p sext-p :other-idx other-idx))
+                   (t
+                    (let ((s (isel::simp (subst 0 p1 body))))
+                      (cond ((or (equal s p0) (equal s `(core:wrap ,word ,p0)))
+                             (list :kind :imm0 :imm-w imm-w :id-w :noop :other-idx other-idx))
+                            ((and (consp s) (eq (car s) 'core:wrap) (= (length s) 3)
+                                  (integerp (second s)) (< (second s) word) (equal (third s) p0))
+                             (list :kind :imm0 :imm-w imm-w :id-w (second s) :other-idx other-idx)))))))))
+            ((eq k1 :i64)
+             (multiple-value-bind (inner w) (tile-unwrap-expr body word)
+               (when (and (consp inner) (= (length inner) 3) (eq (car inner) '+)
+                          (or (and (tile-param-match-p (second inner) p0 w)
+                                   (tile-param-match-p (third inner) p1 w))
+                              (and (tile-param-match-p (third inner) p0 w)
+                                   (tile-param-match-p (second inner) p1 w))))
+                 (list :kind :add-reg :width w :other-idx other-idx)))))))))
+
+  (defun gen-tied-scalar-op (info r rwin o1 imm-expr emit-fallback new-var emit word)
+    "emit a 2-operand tied :i64 tile using INFO (GEN-TIED-SCALAR-INFO) into destination R (chosen by
+     REC-DEST-REG without copying RWIN yet): uses host hooks REC-EMIT-ADD-IMM3 / REC-EMIT-ADD-REG3 /
+     REC-EMIT-MOV-ZEXT when applicable, falling back to (REC-MOV R RWIN) + EMIT-FALLBACK"
+    (ecase (getf info :kind)
+      (:add-imm
+       (let* ((w (getf info :width))
+              (sign (getf info :sign))
+              (imm-w (getf info :imm-w))
+              (sext-p (getf info :sext-p))
+              (iv (funcall new-var 'u64))
+              (dv (funcall new-var '(signed-byte 64)))
+              (d-expr (if (< w word)
+                          (if (= sign 1)
+                              `(sext ,w (wrap ,w ,iv))
+                              `(sext ,w (wrap ,w (- 0 ,iv))))
+                          (let ((val (if sext-p
+                                         `(sext ,imm-w (wrap ,imm-w ,iv))
+                                         `(the (signed-byte 64) (wrap ,imm-w ,iv)))))
+                            (if (= sign 1) val `(- 0 ,val))))))
+         (funcall emit
+                  `(progn
+                     (setq ,iv (wrap 64 ,imm-expr))
+                     (setq ,dv ,d-expr)
+                     (cond ((= ,dv 0)
+                            ,(if (< w word)
+                                 `(unless (rec-emit-mov-zext ,r ,rwin ,w)
+                                    (rec-mov ,r ,rwin)
+                                    ,(funcall emit-fallback iv))
+                                 `(rec-mov ,r ,rwin)))
+                           ((and (/= ,r ,rwin) (rec-emit-add-imm3 ,r ,rwin ,dv ,w)) nil)
+                           (t (rec-mov ,r ,rwin)
+                              ,(funcall emit-fallback iv)))))))
+      (:imm0
+       (let ((imm-w (getf info :imm-w))
+             (id-w (getf info :id-w))
+             (iv (funcall new-var 'u64)))
+         (funcall emit
+                  `(progn
+                     (setq ,iv (wrap 64 ,imm-expr))
+                     (if (= (ldb (byte ,imm-w 0) ,iv) 0)
+                         ,(if (eq id-w :noop)
+                              `(rec-mov ,r ,rwin)
+                              `(unless (rec-emit-mov-zext ,r ,rwin ,id-w)
+                                 (rec-mov ,r ,rwin)
+                                 ,(funcall emit-fallback iv)))
+                         (progn
+                           (rec-mov ,r ,rwin)
+                           ,(funcall emit-fallback iv)))))))
+      (:add-reg
+       (let ((w (getf info :width)))
+         (funcall emit
+                  `(unless (and (/= ,r ,rwin) (rec-emit-add-reg3 ,r ,rwin ,o1 ,w))
+                     (rec-mov ,r ,rwin)
+                     ,(funcall emit-fallback nil)))))))
+
+  (defun imm0-identity-i64-width (op)
+    "compatibility wrapper for tests: immediate width when OP is an imm==0 identity or narrow zext identity"
+    (let* ((tile (and (symbolp op) (fboundp 'tile-lookup) (tile-lookup op)))
+           (word (or (host-layer (rec-host-key) :word-bits) 64))
+           (info (and tile (gen-tied-scalar-info tile 0 word))))
+      (case (getf info :kind)
+        ((:add-imm :imm0) (getf info :imm-w)))))
+
   (defun rec-gen-scalar-op (mem-fn space-fn emit-form-fn tied-index-fn
                             p kind want new-var emit operands node const-slot)
-    "shared :op emitter callback for scalar-only GEN-PLAN-CORE hosts (RV64, PPC64): handles :mem, :smem,
-     and single-tile emission with optional TIED-INDEX-FN (nil when the host has no tied operands)."
+    "shared :op emitter callback for scalar-only GEN-PLAN-CORE hosts (RV64, PPC64, DEFINSN hosts):
+     handles :mem, :smem, single-tile emission with optional TIED-INDEX-FN, and host-neutral 3-address
+     address-arithmetic / imm==0 lowering via GEN-TIED-SCALAR-OP"
     (declare (ignore kind node const-slot))
     (labels ((free-operands (args okinds keep)
                (loop for a in args for k in okinds
@@ -123,18 +255,32 @@
                             (rwin (if tidx (nth tidx args) 255))
                             (others (loop for a in args for k in okinds for idx from 0
                                           when (and (eq k :i64) (not (eql idx tidx))) collect a))
+                            (word (or (host-layer (rec-host-key) :word-bits) 64))
+                            (tinfo (and tidx (gen-tied-scalar-info tile tidx word)))
                             (r (funcall new-var 'u8)))
-                       (funcall emit
-                                (if (and (null tidx) (consp op) (eq (car op) :cc) (= (length okinds) 2))
-                                    `(setq ,r (rec-scalar-cc-dest ,want
+                       (cond
+                         (tinfo
+                          (let ((other-arg (nth (getf tinfo :other-idx) args)))
+                            (funcall emit `(setq ,r (rec-dest-reg ,want ,rwin
                                                                   ,(or (first others) 255)
-                                                                  ,(or (second others) 255)))
-                                    `(setq ,r (rec-dest ,want ,rwin
-                                                        ,(or (first others) 255)
-                                                        ,(or (second others) 255)))))
-                       (funcall emit (if tidx
-                                         (funcall emit-form-fn tile r args t)
-                                         (funcall emit-form-fn tile r args)))
+                                                                  ,(or (second others) 255))))
+                            (gen-tied-scalar-op tinfo r rwin (or (first others) 255) other-arg
+                                                (lambda (iv)
+                                                  (declare (ignore iv))
+                                                  (funcall emit-form-fn tile r args t))
+                                                new-var emit word)))
+                         (t
+                          (funcall emit
+                                   (if (and (null tidx) (consp op) (eq (car op) :cc) (= (length okinds) 2))
+                                       `(setq ,r (rec-scalar-cc-dest ,want
+                                                                     ,(or (first others) 255)
+                                                                     ,(or (second others) 255)))
+                                       `(setq ,r (rec-dest ,want ,rwin
+                                                           ,(or (first others) 255)
+                                                           ,(or (second others) 255)))))
+                          (funcall emit (if tidx
+                                            (funcall emit-form-fn tile r args t)
+                                            (funcall emit-form-fn tile r args)))))
                        (free-operands args okinds r)
                        r)))))
       (cond
