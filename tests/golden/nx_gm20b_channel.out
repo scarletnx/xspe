@@ -14,6 +14,7 @@ ok nor out of the runlist
 ok nor with the scheduler held
 ok it goes on
 ok an invalidate after a table's change is seen
+ok a table an eighth of the whole ends at its last page
 ok channel 300 writes its own page
 ok and channel 1 its own
 ok zero unmapped accesses

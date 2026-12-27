@@ -77,8 +77,12 @@
               *mx-qmd-wait-ch* *mx-qmd-wait-at* *mx-xfb-reload* *mx-instance* *mx-draw-instances*))))
 
 (defun soc-gpu-loaded ()
-  "a state was loaded: the puller's GMMU is not in it"
+  "a state was loaded: the puller's GMMU is not in it, nor what the puller derived from registers and memory"
   (when (/= *gpuchan-as* +gpuchan-no-as+) (setq *gpuchan-stale* 1))
+  (dev.gpu.nvgpu::mx-tic-cache-reset)
+  (dev.gpu.nvgpu::mx-gpu-resident-reset)
+  (dev.gpu.nvgpu::mx-bloom-reset)
+  (dotimes (i 128) (setf (aref dev.gpu.nvgpu::*mx-3d-dirty* i) #xFF))
   nil)
 
 (defun soc-gpu-reset ()
@@ -202,8 +206,9 @@
           ;; the small pages first: a big one over them is the one the GMMU takes
           (when (/= (ldb (byte 2 0) e1) 0)
             (gpuchan-load-table (ash (ldb (byte 28 4) e1) 12) va (ash 1 (- pdshift 12)) 12))
+          ;; bits 3-2: the big pages' table is whole, a half, a quarter or an eighth
           (when (/= (ldb (byte 2 0) e0) 0)
-            (gpuchan-load-table (ash (ldb (byte 28 4) e0) 12) va 1024 bigshift))))))
+            (gpuchan-load-table (ash (ldb (byte 28 4) e0) 12) va (ash 1024 (- (ldb (byte 2 2) e0))) bigshift))))))
   (say 3 "nx gpu: the page tables at " (hex (logand as #xFFFFFFF000) 10) ": " (udec *gpuchan-pages*) " pages")
   nil)
 

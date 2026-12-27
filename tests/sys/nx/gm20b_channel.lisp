@@ -32,6 +32,7 @@
 (defconstant +userd-hi+ #x03000)
 (defconstant +sem-a+ #x08000)
 (defconstant +sem-b+ #x09000)
+(defconstant +big-tab+ #x140000)
 
 ;; GPU addresses of a channel: the second directory entry's small pages
 (defconstant +va+ #x8000000)
@@ -175,6 +176,22 @@
 (doorbell *c*)
 (later)
 (check "an invalidate after a table's change is seen" (list (m +sem-a+) (m +sem-b+)) '(#x44 #x55))
+
+;; a big pages' table an eighth of the whole (bits 3-2 of its directory entry): 128 pages of 128 KiB. What lies past it
+;; in memory looks like an entry, and is none
+(pte +big-tab+ 127 #x160000)
+(pte +big-tab+ 128 #x180000)
+(mset (+ #x20000 (* 8 3)) (logior 1 (ash 3 2) (ash (ptr +big-tab+) 4)))
+(mset (+ #x20000 (* 8 3) 4) 0)
+(w32 (+ +bar0+ #x100CBC) #x80000001)
+;; (the tables are loaded with the next work)
+(apply #'entry *c* (release 0 #x55))
+(doorbell *c*)
+(later)
+(check "a table an eighth of the whole ends at its last page"
+       (list (dev.gpu.nvgpu:gmmu-translate (+ #x18000000 (* 127 #x20000)))
+             (dev.gpu.nvgpu:gmmu-translate (+ #x18000000 (* 128 #x20000))))
+       (list (+ +pa+ #x160000) 0))
 
 ;; a second channel, numbered past the puller's, in an address space of its own where the same address is another page
 (defvar *d* (chan-setup 300 #x07000 #x30000 #xC0000 #x0A000 #x0B000 (+ +userd-hi+ (* 4 #x200)) #x0C000))
