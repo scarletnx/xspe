@@ -8,6 +8,8 @@ xspe_eval_test(isel_masknarrow ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 xspe_eval_test(isel_walkids ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/walkids.lisp)
 # a lane body's LETs put in as a DAG, the lane cover's walks reading it once, the search's memos bounded
 xspe_eval_test(isel_lanedag ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/lanedag.lisp)
+# DAG-LANE-EXTRACT scoping and value equivalence across shadowed LET, LET*, nested LAMBDA, multi-form bodies, COND/CASE
+xspe_eval_test(isel_lanext ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/lanext.lisp)
 xspe_eval_test(isel_x86vec_dedup ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/x86vec_dedup.lisp)
 # a plan of lanes on registers twice as wide: each form's on a ymm proved, a table that is wrong refused
 xspe_eval_test(isel_ymmlanes ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/ymmlanes.lisp)
@@ -148,6 +150,8 @@ xspe_eval_test(isel_prove_rv64 ${XSPE_CORE} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSP
 # the prover where a value or a store is read only where an assumption or a choice holds: a shift count
 # bounded by the assumption (A64's DecodeBitMasks), a static choice of stores, refusals where it cannot
 xspe_eval_test(isel_proveguard ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/proveguard.lisp)
+# prover bit-blast memoisation soundness across paths, UNDEFINED forms, and %PLAN-NODE preconditions
+xspe_eval_test(isel_pmemo ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/pmemo.lisp)
 # the exact quotient that a GS triangle's pixel takes in 32 bits (src/isa/gs/pixel.lisp, GS-VALUE), each step proved
 xspe_eval_test(isel_gsplane ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/gsplane.lisp)
 # sums the prover flattens through byte shifts and deposits: x86-64 trees of lane adds (PADDB ... beside PSRLDQ and

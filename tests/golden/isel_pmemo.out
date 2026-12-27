@@ -1,0 +1,7 @@
+blast path x alone: :UNSAT
+blast path y then x: :UNSAT
+blast-bool path x alone: :UNSAT
+blast-bool path y then x: :UNSAT
+undef not memoised: :SAT
+plan-node pre isolated: :UNSAT
+[exit 0]

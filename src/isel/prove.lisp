@@ -1171,7 +1171,7 @@
         ((and (eq op '%plan-node) (null env))
          (if (mentions-p (second args) '(undefined undefined-behavior))
              (blast (second args) nil need)
-             (let ((key (cons (first args) need)))
+             (let ((key (list (first args) need *prove-host* *prove-pre*)))
                (or (gethash key *prove-node-memo*)
                    (setf (gethash key *prove-node-memo*)
                          (let ((*blast-path* *prove-pre*))

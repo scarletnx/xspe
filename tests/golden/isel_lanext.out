@@ -1,0 +1,8 @@
+let-shadow: T
+let*-shadow: T
+nested-vmap-lambda-shadow: T
+nested-funcall-lambda-shadow: T
+let-multiform: T
+let*-multiform: T
+cond-case-outer: T
+[exit 0]
