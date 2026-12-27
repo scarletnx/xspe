@@ -394,6 +394,7 @@
       (grvspu-emit-any-active 'h3 'h3)
       (spu-do :branch-if-nonzero 'h3 lbl-slow)
       (spu-let 'h3 '(vmap 32 (lambda (a) (wrap 32 (+ a 16))) (:reg a0)))
+      (spu-do :branch-if-zero 'h3 lbl-slow)
       (spu-let 'h4 '(vmap 32 (lambda (a b) (if (< b a) #xFFFFFFFF 0)) (:reg h3) (:reg h1)))
       (spu-do :branch-if-nonzero 'h4 lbl-slow)
       (spu-let 'h5 '(vmap 32 (lambda (a) (logand a #xFFFFF000)) (:reg a0)))
@@ -511,9 +512,10 @@
       (spu-let 'h1 '(vmap 32 (lambda (x) (wrap 32 (lognot x))) (:reg h1)))
       (grvspu-emit-any-active 'h1 'h1)
       (spu-do :branch-if-nonzero 'h1 lbl-slow)
-      ;;   4. addr0 + 16 <= bind2_bytes
+      ;;   4. addr0 + 16 <= bind2_bytes (guard 0xFFFFFFF0 wrap-to-zero)
       (gspu-rt-load-word 'h1 (+ +gspu-ls-job+ +gspu-job-b2-bytes+))
       (spu-let 'h2 '(vmap 32 (lambda (a) (wrap 32 (+ a 16))) (:reg a0)))
+      (spu-do :branch-if-zero 'h2 lbl-slow)
       (spu-let 'h3 '(vmap 32 (lambda (a b) (if (< b a) #xFFFFFFFF 0)) (:reg h2) (:reg h1)))
       (spu-do :branch-if-nonzero 'h3 lbl-slow)
       ;; Fast path: compute tag = addr0 & ~4095, off = addr0 & 4095

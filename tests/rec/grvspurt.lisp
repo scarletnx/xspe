@@ -431,3 +431,31 @@
                      (incf total-checked)))))))
   (format t "const udiv/urem (Granlund-Montgomery + pow2 + 16B contig load): ~D divisors, ~D cases, 0 mismatches~%"
           (length divisors) total-checked))
+
+;;; ---- Test 5: Contiguous 16B load/store wrap-to-zero OOB guard (#xFFFFFFF0..#xFFFFFFFC) -
+
+(progn
+  (grv-reset)
+  (let* ((s3 (grv "state0" :imm 3))
+         (s2 (grv "state0" :imm 2))
+         (lid (grv "and" (grv "local-id" :imm 0) (grv "const" :imm 3)))
+         ;; Lanes 0..3 hit [#xFFFFFFF0, #xFFFFFFF4, #xFFFFFFF8, #xFFFFFFFC] (addr0 + 16 wraps to 0)
+         (oob-addr (grv "add" (grv "const" :imm #xFFFFFFF0) (grv "shl" lid (grv "const" :imm 2))))
+         (v (grv "load" s3 oob-addr :imm 3 :type +grv-u32+))
+         (st1 (grv "store" s2 oob-addr (grv "const" :imm #xCAFEBABE) :imm 2))
+         (st2 (grv "store" st1 (grv "shl" lid (grv "const" :imm 2)) v :imm 2)))
+    (grv-root st2))
+  (let ((nw (grvspurt-compile)))
+    (when (= nw 0) (error "wrap-to-zero OOB test compile failed (why=~D)" *gspu-why*))
+    (grvspu-verify-words (subseq (coerce *gspu-code* 'list) 0 nw))
+    (let ((spus (t-make-spus 1)))
+      (dotimes (i 4)
+        (t-w32 (+ +t-b3-ea+ (* 4 i)) #x12345678)
+        (t-w32 (+ +t-b2-ea+ (* 4 i)) #xDEADBEEF))
+      (t-run-spus-job spus 1 4 1 '(0 0 0 4 1 0 0 0))
+      (t-shutdown-spus spus)
+      (dotimes (i 4)
+        (let ((got (t-r32 (+ +t-b2-ea+ (* 4 i)))))
+          (unless (= got 0)
+            (error "wrap-to-zero OOB lane ~D: got=#x~8,'0X want=0" i got))))))
+  (format t "contiguous 16B wrap-to-zero OOB load/store guard (#xFFFFFFF0..#xFFFFFFFC): 4 lanes, 0 mismatches~%"))

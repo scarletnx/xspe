@@ -4,4 +4,5 @@ complex shader 64x24 on 6 SPU(s): 300 words, 0 spills, 0/1536 pixel mismatches
 complex shader 37x12 on 2 SPU(s): 300 words, 0 spills, 0/444 pixel mismatches
 unsupported ops (fadd, add64, atomic-add): cleanly refused with why=1
 const udiv/urem (Granlund-Montgomery + pow2 + 16B contig load): 16 divisors, 512 cases, 0 mismatches
+contiguous 16B wrap-to-zero OOB load/store guard (#xFFFFFFF0..#xFFFFFFFC): 4 lanes, 0 mismatches
 [exit 0]
