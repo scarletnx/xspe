@@ -933,6 +933,118 @@
     (chk "vdp1-ptmr2-ran"  (- *vdp1-cmds-run* c0) 1)
     (chk "vdp1-ptmr2-px"   (sat-read16 #x05C80000) #x83FF))
 
+  ;; 15. VDP2 Mosaic (MZCTL), Rotation Parameter Window (WCTLD[7:0], RPMD 2/3), and Extended CC (EXCCEN Table 12.2)
+  ;; 15a. MZCTL: NBG0 4x2 mosaic + VCS override, and RBG0 horizontal-only mosaic
+  (vdp-reset)
+  (guest-zero +vdp2-vram+ #x60000)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224 normal
+  (sat-write16 #x25F80020 #x0001)       ; BGON: NBG0 on
+  (sat-write16 #x25F80028 #x0032)       ; CHCTLA: NBG0 RGB555 512x256 bitmap
+  (sat-write16 #x25F800F8 #x0004)       ; PRINA: NBG0 prio 4
+  (sat-write16 (+ #x05E00000 0)    #x801F) ; (0,0) = red
+  (sat-write16 (+ #x05E00000 2)    #x83E0) ; (1,0) = green
+  (sat-write16 (+ #x05E00000 8)    #x83E0) ; (4,0) = green
+  (sat-write16 (+ #x05E00000 1024) #xFC00) ; (0,1) = blue
+  ;; VCS table at VRAM word 0x1000 (byte 0x2000) shifts Y by +1 -> overridden when N0MZE=1
+  (sat-write16 #x05E02000 1)
+  (sat-write16 #x25F8009A #x0001)       ; SCRCTL: N0VCSC=1
+  (sat-write16 #x25F8009C 0) (sat-write16 #x25F8009E #x1000) ; VCSTA0 = word 0x1000
+  (sat-write16 #x25F80022 #x1301)       ; MZCTL: V=2 (MZSZV=1), H=4 (MZSZH=3), N0MZE=1
+  (vdp2-render-frame)
+  (chk "vdp2-mz-n0-snap" (screen-pixel 3 1) #xFF0000) ; (3,1) snaps to (0,0) red; VCS disabled!
+  (chk "vdp2-mz-n0-blk1" (screen-pixel 4 0) #x00FF00) ; (4,0) starts next H=4 block (green)
+  ;; RBG0 horizontal-only mosaic (V=2, H=4, R0MZE=1): bitmap in bank 2 (word 0x20000 = byte 0x40000), RPA at word 0x10000
+  (sat-write16 #x25F80020 #x0010)       ; BGON: RBG0 only
+  (sat-write16 #x25F8002A #x3200)       ; CHCTLB: RBG0 RGB555 512x256 bitmap
+  (sat-write16 #x25F8003E #x0022)       ; MPOFR: RPA/RPB bitmap bank 2 (word 0x20000)
+  (sat-write16 #x25F800FC #x0004)       ; PRIR: RBG0 prio 4
+  (sat-write16 #x25F800BC #x0001) (sat-write16 #x25F800BE #x0000) ; RPTAU/L = word 0x10000
+  ;; Identity RPA at word 0x10000 (byte 0x20000): dxst=0, dyst=1, dx=1, dy=0, A=1, E=1, kx=1, ky=1
+  (sat-write16 (+ #x05E20000 (* 8 2))  #x0001) ; dyst = 1.0
+  (sat-write16 (+ #x05E20000 (* 10 2)) #x0001) ; dx = 1.0
+  (sat-write16 (+ #x05E20000 (* 14 2)) #x0001) ; A = 1.0
+  (sat-write16 (+ #x05E20000 (* 22 2)) #x0001) ; E = 1.0
+  (sat-write16 (+ #x05E20000 (* 38 2)) #x0001) ; kx = 1.0
+  (sat-write16 (+ #x05E20000 (* 40 2)) #x0001) ; ky = 1.0
+  ;; RPB at word 0x10040 (byte 0x20080): identity + mx = 4 (shifts ix by +4)
+  (sat-write16 (+ #x05E20080 (* 8 2))  #x0001)
+  (sat-write16 (+ #x05E20080 (* 10 2)) #x0001)
+  (sat-write16 (+ #x05E20080 (* 14 2)) #x0001)
+  (sat-write16 (+ #x05E20080 (* 22 2)) #x0001)
+  (sat-write16 (+ #x05E20080 (* 34 2)) #x0004) ; mx = +4
+  (sat-write16 (+ #x05E20080 (* 38 2)) #x0001)
+  (sat-write16 (+ #x05E20080 (* 40 2)) #x0001)
+  ;; Bitmap pixels at bank 2 (byte 0x40000): (0,0)=red, (1,0)=red, (4,0)=green, (5,0)=green, (0,1)=blue
+  (sat-write16 (+ #x05E40000 0)    #x801F)
+  (sat-write16 (+ #x05E40000 2)    #x801F)
+  (sat-write16 (+ #x05E40000 8)    #x83E0)
+  (sat-write16 (+ #x05E40000 10)   #x83E0)
+  (sat-write16 (+ #x05E40000 1024) #xFC00)
+  (sat-write16 #x25F80022 #x1310)       ; MZCTL: V=2, H=4, R0MZE=1
+  (vdp2-render-frame)
+  (chk "vdp2-mz-r0-horiz" (screen-pixel 3 0) #xFF0000) ; (3,0) snaps horizontally to (0,0) red
+  (chk "vdp2-mz-r0-nover" (screen-pixel 0 1) #x0000FF) ; (0,1) NOT vertically mosaiced -> blue!
+
+  ;; 15b. Rotation Parameter Window (WCTLD[7:0], RPMD=3) and RPA coeff-table switch (RPMD=2)
+  (sat-write16 #x25F80022 #x0000)       ; disable mosaic
+  (sat-write16 #x25F800C0 2) (sat-write16 #x25F800C4 2) ; W0 X=[1..1] (wx=2..2)
+  (sat-write16 #x25F800C2 0) (sat-write16 #x25F800C6 0) ; W0 Y=[0..0]
+  (sat-write16 #x25F800B0 #x0003)       ; RPMD=3 (Rotation Parameter Window)
+  (sat-write16 #x25F800D6 #x0002)       ; WCTLD: RPW0E=1, RPW0A=0 (inside W0 -> RPB, outside -> RPA)
+  (vdp2-render-frame)
+  (chk "vdp2-rpw-out-a"  (screen-pixel 0 0) #xFF0000) ; outside W0 -> RPA (red)
+  (chk "vdp2-rpw-in-b"   (screen-pixel 1 0) #x00FF00) ; inside W0 -> RPB (green)
+  (sat-write16 #x25F800D6 #x0003)       ; WCTLD: RPW0E=1, RPW0A=1 (outside W0 -> RPB, inside -> RPA)
+  (vdp2-render-frame)
+  (chk "vdp2-rpw-inv-b"  (screen-pixel 0 0) #x00FF00) ; outside W0 -> RPB (green)
+  (chk "vdp2-rpw-inv-a"  (screen-pixel 1 0) #xFF0000) ; inside W0 -> RPA (red)
+  ;; RPMD=2: RPA 1-word coeff table at word 0 (dKAx=1.0): x=0 TP=0 (RPA), x=1 TP=1 (switches to RPB!)
+  (sat-write16 (+ #x05E20000 (* 46 2)) #x0001) ; RPA dKAx = 1.0
+  (sat-write16 #x05E00000 #x0400)       ; coeff[0]: K=1.0, TP=0 -> RPA
+  (sat-write16 #x05E00002 #x8400)       ; coeff[1]: K=1.0, TP=1 -> switch to RPB
+  (sat-write16 #x25F800B4 #x0003)       ; KTCTL: RPA KTE=1, KDBS=1 (1-word), KMD=0
+  (sat-write16 #x25F800B6 #x0000)       ; KTAOF: 0
+  (sat-write16 #x25F800B0 #x0002)       ; RPMD=2
+  (vdp2-render-frame)
+  (chk "vdp2-rpmd2-a"    (screen-pixel 0 0) #xFF0000) ; TP=0 -> RPA (red)
+  (chk "vdp2-rpmd2-b"    (screen-pixel 1 0) #x00FF00) ; TP=1 -> RPB (green)
+
+  ;; 15c. Extended 3-/4-layer Colour Calculation (EXCCEN, CCCTL bit 10, [VDP2UM] Table 12.2)
+  (vdp-reset)
+  (guest-zero +vdp2-vram+ #x40000)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224 normal
+  (sat-write16 #x25F80020 #x0003)       ; BGON: NBG0 + NBG1
+  (sat-write16 #x25F80028 #x3232)       ; CHCTLA: NBG0 & NBG1 RGB555 bitmaps
+  (sat-write16 #x25F8003C #x0010)       ; MPOFN: NBG0 bank 0 (word 0), NBG1 bank 1 (word 0x10000 = byte 0x20000)
+  (sat-write16 #x25F800F8 #x0405)       ; PRINA: NBG0 prio 5 (top), NBG1 prio 4 (2nd)
+  (sat-write16 #x05E00000 #x801F)       ; NBG0 (0,0) = red (31,0,0)
+  (sat-write16 #x05E20000 #x83E0)       ; NBG1 (0,0) = green (0,31,0)
+  (sat-write16 #x05E00300 #x7C00)       ; Back screen at word 0x180 = blue (0,0,31)
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE #x0180)
+  (sat-write16 (+ #x05F00000 4) #x7FFF) ; CRAM[2] = white (31,31,31) for LNCL
+  (sat-write16 #x05E00400 #x0002)       ; LCTA word 0x200 = CRAM index 2
+  (sat-write16 #x25F800A8 #x8000) (sat-write16 #x25F800AA #x0200)
+  (sat-write16 #x25F80108 #x000F)       ; CCRNA: N0CCRT=15 (50/50)
+  ;; 3-layer EXCCEN=1 (CRAM Mode 0): S_eff = (G+B)>>1 = (0,15,15) -> (R+S_eff)>>1 = (15,7,7) = #x7B3939
+  (sat-write16 #x25F800EC #x0403)       ; CCCTL: EXCCEN | N1CCEN | N0CCEN
+  (vdp2-render-frame)
+  (chk "vdp2-excc-3l"    (screen-pixel 0 0) #x7B3939)
+  ;; 4-layer EXCCEN=1 with LNCL in CRAM Mode 0 (2:1:0 hardware quirk: 4th=0!) -> (23,11,7) = #xBD5A39
+  (sat-write16 #x25F800E8 #x0001)       ; LNCLEN: N0LCEN=1
+  (sat-write16 #x25F800EC #x0423)       ; CCCTL: EXCCEN | LCCCEN | N1CCEN | N0CCEN
+  (vdp2-render-frame)
+  (chk "vdp2-excc-4l-m0" (screen-pixel 0 0) #xBD5A39)
+  ;; 4-layer EXCCEN=1 with LNCL in CRAM Mode 1 (2:1:1 full RGB!) -> (23,11,11) = #xBD5A5A
+  (sat-write16 #x25F8000E #x1000)       ; RAMCTL: CRMD=1
+  (vdp2-render-frame)
+  (chk "vdp2-excc-4l-m1" (screen-pixel 0 0) #xBD5A5A)
+  ;; CRAM Mode 1 palette suppression: NBG1 as 256-col palette bitmap -> 4:0:0 (LNCL only) -> (31,15,15) = #xFF7B7B
+  (sat-write16 (+ #x05F00000 6) #x03E0) ; CRAM[3] = green
+  (sat-write16 #x05E20000 #x0300)       ; NBG1 pixel (0,0) = palette index 3
+  (sat-write16 #x25F80028 #x1232)       ; CHCTLA: NBG1 256-col palette bitmap
+  (vdp2-render-frame)
+  (chk "vdp2-excc-m1-pal" (screen-pixel 0 0) #xFF7B7B)
+
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 
   (format t "saturn_dev: ~D failures~%" *fail*))
