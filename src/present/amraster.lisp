@@ -1002,7 +1002,7 @@
          (rb-bytes (min *amr-readback-bytes* (* width height (if (= bits 32) 4 2)))))
     (declare (type u32 mem-bytes rb-bytes))
     ;; Predict N-in-flight frame output depth via gputrack
-    (gputrack:gputrack-predict-budget *amr-budget* (wrap 64 mem-bytes) *amr-ring-slots* 0 0 0)
+    (gputrack:gputrack-predict-budget *amr-budget* (wrap 64 mem-bytes) *amr-ring-slots* 0 0 0 gputrack:+gputrack-chunk-bytes+)
     (let* ((n-slots (gputrack:gtb-slots *amr-budget*))
            (pic-slot (amr-slot-slice *amr-out-bytes* n-slots))
            (out-total (* n-slots pic-slot))
@@ -2196,7 +2196,7 @@
           (declare (type u64 vram-addr vram-end vram-bytes))
           (when (> vram-bytes 0)
             (gputrack:gputrack-mark-cpu-write tr vram-addr vram-bytes)
-            (let ((end-c (wrap 32 (ash (+ vram-end 4095) (- gputrack:+gputrack-chunk-shift+)))))
+            (let ((end-c (wrap 32 (ash (+ vram-end (- gputrack:+gputrack-chunk-bytes+ 1)) (- gputrack:+gputrack-chunk-shift+)))))
               (declare (type u32 end-c))
               (when (> end-c *amr-track-hi*)
                 (setq *amr-track-hi* (min end-c (gputrack:gt-chunk-count tr))))))

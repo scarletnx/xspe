@@ -96,6 +96,7 @@
 #endif
 #endif
 #include "gpupick.h"
+#include "capacity.h"
 #include "../common/gpu_slab.h"
 
 /* The paths of optional extensions compiled in: in a baked build those vklimits.h's constants allow (the build's
@@ -165,13 +166,11 @@ extern void (*CTIL_N(vk_flush_barriers_fn))(VkCommandBuffer cb);
 
 #define VKP_BARRIER_BATCH_MAX 32u
 
-#define MAX_IMAGES 2048
-#define UPLOAD_SIZE (256u << 20)    /* the upload space */
-#ifdef CTIL_HOST_BODY_HOST_VKP_UPLOAD_SIZE
-_Static_assert(UPLOAD_SIZE == 0x10000000u, "src/hostisa/gpu/vkbody.lisp has another UPLOAD_SIZE");
-#endif
+#define MAX_IMAGES (P.cap.images)
+#define UPLOAD_SIZE (P.cap.upload)
 #ifdef CTIL_HAVE_HOST_VAR_VKP_STATE
 #define VKP_STATE_SYNC() do { \
+	CTIL_N(vkp_state).up_size = P.cap.upload; \
 	CTIL_N(vkp_state).up_chunk = P.up_chunk; \
 	CTIL_N(vkp_state).up_cached = P.up_cached; \
 	CTIL_N(vkp_state).hash_n = P.hash_n; \
@@ -182,14 +181,14 @@ _Static_assert(UPLOAD_SIZE == 0x10000000u, "src/hostisa/gpu/vkbody.lisp has anot
 #define VKP_STATE_SYNC() ((void)0)
 #define VKP_BAR_UPLOAD_CAP() (0u)
 #endif
-#define UPLOAD_CHUNKS 8               /* its allocations at most: chunks of 32 MB or more */
-#define WRITEBACK_SIZE (16u << 20)
+#define UPLOAD_CHUNKS VKP_CHUNK_SLOTS
+#define WRITEBACK_SIZE (P.cap.writeback)
 /* a picture copied at its frame's end to be hashed once the frame has run (host_vkp_hash_later): slot S's area of the
-   write-back buffer, the upper half (a read back, the GS's pages included, uses the lower), 4 MiB each */
-#define HASH_AREA_SIZE (4u << 20)
+   write-back buffer, the upper half (a read back, the GS's pages included, uses the lower), one quarter each */
+#define HASH_AREA_SIZE (WRITEBACK_SIZE / 4u)
 #define HASH_AREA(s) (WRITEBACK_SIZE / 2 + (s) * HASH_AREA_SIZE)
 #define HASH_RING 8 /* the hashes made and not yet taken */
-#define TEXTURE_BINDINGS 20
+#define TEXTURE_BINDINGS VKP_TEXTURE_SLOTS /* first non-sampler binding in the shader ABI */
 
 struct target {
 	VkImage image;
@@ -210,9 +209,9 @@ struct target {
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
 #define QUERY_POOL_CAP 8192 /* occlusion queries per frame-in-flight slot */
 #define QUERY_MARK_CAP 256u /* batched occlusion-query marks pending readback */
-#define RT_POOL_CAP 256u /* recyclable render target + texture count cap */
-#define RT_POOL_MAX_BYTES (512ULL << 20) /* 512 MiB device-memory cap for recyclable render targets + textures */
-#define PIPE_CACHE_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted VkPipelineCache blobs */
+#define RT_POOL_CAP (P.cap.pool)
+#define RT_POOL_MAX_BYTES (P.cap.pool_bytes)
+#define PIPE_CACHE_MAX_BYTES (P.cap.cache)
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
    its submits, presents and waits one at a time: each takes this lock for the call alone. */
@@ -382,13 +381,15 @@ static struct {
 	VkDeviceMemory read_mem;
 	uint8_t *read_ptr;
 	/* render targets, the upload buffer, the empty pipeline layout */
-	struct target img[MAX_IMAGES];
+	struct vkp_capacity cap;
+	uint64_t heap_free[VK_MAX_MEMORY_HEAPS];
+	struct target img[VKP_IMAGE_SLOTS];
 	uint32_t nimg;
-	uint32_t img_gen[MAX_IMAGES];   /* how often free_slot gave each number (host_vkp_image_gen) */
+	uint32_t img_gen[VKP_IMAGE_SLOTS];   /* how often free_slot gave each number (host_vkp_image_gen) */
 	/* images freed while a frame is recording or in flight: destroyed once that slot's fence completes */
 	struct target *retire[FRAMES_IN_FLIGHT];
 	uint32_t nretire[FRAMES_IN_FLIGHT], capretire[FRAMES_IN_FLIGHT];
-	struct target rt_pool[RT_POOL_CAP];
+	struct target rt_pool[VKP_IMAGE_SLOTS / 2];
 	uint32_t rt_pool_n;
 	uint64_t rt_pool_bytes;
 	struct gpu_slab_pool img_slabs;
@@ -627,7 +628,7 @@ static int make_upload(void)
 	VkBufferCreateInfo bi;
 	VkMemoryRequirements req;
 	VkBuffer probe;
-	uint32_t chunk = UPLOAD_SIZE, k, bar_cap = VKP_BAR_UPLOAD_CAP();
+	uint32_t chunk = P.cap.chunk, k, bar_cap = VKP_BAR_UPLOAD_CAP();
 	int32_t t, host_t = -1, local_t = -1;
 	const char *why = NULL, *local_why = NULL;
 	const VkMemoryPropertyFlags bar = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -666,8 +667,11 @@ static int make_upload(void)
 				fprintf(stderr, "present: %s %s is not a number of megabytes from 1: the chunks stay %llu MB\n",
 					CTIL_N(setting_said)("VK_UPLOAD_CHUNK"), given, (unsigned long long)(chunk >> 20));
 			else {
-				while (chunk > UPLOAD_SIZE / UPLOAD_CHUNKS && (chunk >> 20) > mb)
+				while (chunk > (2u << 20) && (chunk >> 20) > mb)
 					chunk >>= 1;
+				/* A smaller test chunk may require a smaller ring to fit the handle array. */
+				if (UPLOAD_SIZE / chunk > UPLOAD_CHUNKS)
+					P.cap.upload = chunk * UPLOAD_CHUNKS;
 				if (chunk < UPLOAD_SIZE)
 					why = CTIL_N(setting_said)("VK_UPLOAD_CHUNK");
 			}
@@ -692,8 +696,8 @@ static int make_upload(void)
 			local_why = CTIL_N(setting_said)("VK_UPLOAD_HOST");
 		else if (t < 0)
 			local_why = "no DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT memory type";
-		else if (mp.memoryHeaps[mp.memoryTypes[t].heapIndex].size < 16ull * UPLOAD_SIZE)
-			local_why = "the device memory the host sees is less than 4 GB (no resizable BAR)";
+		else if (P.heap_free[mp.memoryTypes[t].heapIndex] < 16ull * UPLOAD_SIZE)
+			local_why = "the device memory the host sees cannot spare the upload budget";
 		else
 			local = bar, local_t = t;
 	}
@@ -720,9 +724,9 @@ static int make_upload(void)
 		vkGetBufferMemoryRequirements(P.dev, probe, &req);
 		vkDestroyBuffer(P.dev, probe, NULL);
 		t = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-		if (t >= 0 && mp.memoryHeaps[mp.memoryTypes[t].heapIndex].size < 16ull * UPLOAD_SIZE) {
+		if (t >= 0 && P.heap_free[mp.memoryTypes[t].heapIndex] < 16ull * UPLOAD_SIZE) {
 			chunk >>= 1;
-			why = "a heap of less than 4 GB";
+			why = "the upload would exceed one sixteenth of the heap budget";
 		}
 	}
 	/* declarative BAR upload cap (cost model :bar-upload-cap-bytes): keep BAR1 fast-path
@@ -782,7 +786,7 @@ static int make_upload(void)
 		VKP_STATE_SYNC();
 		bt = memory_type(ureq.memoryTypeBits, bar);
 		P.vram_visible = (bt >= 0 && !up_host_off &&
-			mp.memoryHeaps[mp.memoryTypes[bt].heapIndex].size >= 16ull * UPLOAD_SIZE) ? 1u : 0u;
+			P.heap_free[mp.memoryTypes[bt].heapIndex] >= 16ull * UPLOAD_SIZE) ? 1u : 0u;
 	}
 	if (P.up_want_local) {
 		if (P.up_local) {
@@ -2196,6 +2200,65 @@ static int host_import_supported(VkPhysicalDevice pd)
 }
 #endif
 
+static int plan_buffers(VkExtensionProperties *ext, uint32_t count)
+{
+	VkPhysicalDeviceProperties2 props;
+	VkPhysicalDeviceMaintenance3Properties alloc;
+	VkPhysicalDeviceMemoryProperties2 mem;
+	VkPhysicalDeviceMemoryBudgetPropertiesEXT budget;
+	const VkPhysicalDeviceLimits *l = &props.properties.limits;
+	const VkPhysicalDeviceMemoryProperties *mp = &mem.memoryProperties;
+	uint64_t host = 0, local = 0;
+	uint32_t i;
+	int available = has_extension(ext, count, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) &&
+		!key_off(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+	memset(&alloc, 0, sizeof alloc);
+	alloc.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES;
+	memset(&props, 0, sizeof props);
+	props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+	props.pNext = &alloc;
+	vkGetPhysicalDeviceProperties2(P.pd, &props);
+	memset(&budget, 0, sizeof budget);
+	budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+	memset(&mem, 0, sizeof mem);
+	mem.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+	mem.pNext = available ? &budget : NULL;
+	vkGetPhysicalDeviceMemoryProperties2(P.pd, &mem);
+	for (i = 0; i < mp->memoryHeapCount; i++) {
+		uint64_t bytes = mp->memoryHeaps[i].size;
+		if (available && budget.heapBudget[i]) {
+			uint64_t used = budget.heapUsage[i];
+			bytes = used < budget.heapBudget[i] ? vkp_less(bytes, budget.heapBudget[i] - used) : 0;
+		} else {
+			fprintf(stderr, "present: VK_EXT_memory_budget %s, heap %u size %llu bytes\n",
+				available ? "returned zero" : "unavailable", i, (unsigned long long)bytes);
+		}
+		P.heap_free[i] = bytes;
+		if ((mp->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && bytes > local)
+			local = bytes;
+	}
+	for (i = 0; i < mp->memoryTypeCount; i++) {
+		VkMemoryPropertyFlags need = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+		uint64_t bytes = P.heap_free[mp->memoryTypes[i].heapIndex];
+		if ((mp->memoryTypes[i].propertyFlags & need) == need && bytes > host)
+			host = bytes;
+	}
+	if (vkp_capacity_for(&P.cap, host, local, alloc.maxMemoryAllocationSize,
+		l->maxStorageBufferRange, l->minStorageBufferOffsetAlignment,
+		l->optimalBufferCopyOffsetAlignment, l->nonCoherentAtomSize,
+		(uint32_t)vkp_less(l->maxPerStageDescriptorSampledImages, l->maxDescriptorSetSampledImages),
+		(uint32_t)vkp_less(l->maxPerStageDescriptorSamplers, l->maxDescriptorSetSamplers),
+		(uint32_t)vkp_less(l->maxPerStageDescriptorStorageImages, l->maxDescriptorSetStorageImages),
+		l->maxBoundDescriptorSets, l->maxMemoryAllocationCount)) {
+		fprintf(stderr, "present: insufficient Vulkan memory or descriptor limits (host %llu, local %llu bytes)\n",
+			(unsigned long long)host, (unsigned long long)local);
+		return -1;
+	}
+	if (P.cap.writeback > vkp_less(host, local) / 128)
+		fprintf(stderr, "present: transfer budget below GS minimum, using %u writeback bytes\n", P.cap.writeback);
+	return 0;
+}
+
 static int make_device(void)
 {
 	VkQueueFamilyProperties qf[16];
@@ -2267,6 +2330,8 @@ static int make_device(void)
 		return -1;
 	vkEnumerateDeviceExtensionProperties(P.pd, NULL, &next_n, ext);
 	say_compiled_out(ext, next_n);
+	if (plan_buffers(ext, next_n))
+		return -1;
 #ifdef KIT_VK_DYNAMIC
 	/* a dynamic build: the run's device, against the floor the build planned for */
 	if (kit_vk_rt_fill(P.pd, ext, next_n))
@@ -2777,7 +2842,18 @@ static int make_swapchain(uint32_t w)
 	sw->extent = si.imageExtent;
 	sw->format = (uint32_t)si.imageFormat;
 	sw->count = 8;
-	vkGetSwapchainImagesKHR(P.dev, sw->swapchain, &sw->count, sw->images);
+	if (vkGetSwapchainImagesKHR(P.dev, sw->swapchain, &sw->count, sw->images) != VK_SUCCESS ||
+	    sw->count < caps.minImageCount)
+		return -1;
+	/* Keep enough unacquired images to guarantee acquire can make progress. */
+	{
+		uint32_t slots = sw->count - caps.minImageCount + 1u;
+		if (slots < P.in_flight) {
+			if (P.open)
+				return -1; /* a live upload ring cannot change its slot boundaries */
+			P.in_flight = slots;
+		}
+	}
 	memset(&sem, 0, sizeof sem);
 	sem.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
 	/* one a swapchain image: a present still waiting on an image's semaphore never shares it with the next */
@@ -2829,7 +2905,7 @@ static int make_swapchains(void)
 #endif
 
 /* the texture sets a frame may bind without push descriptors: its draws */
-#define TEXTURE_SETS 4096
+#define TEXTURE_SETS (P.cap.sets)
 
 /* set 0 of the pipeline layout: TEXTURE_BINDINGS combined image samplers,
    pushed (VK_KHR_push_descriptor) or, without it, a set of tex_pool written
@@ -2840,7 +2916,7 @@ static int make_texture_set_layout(void)
 	VkDescriptorSetLayoutCreateInfo ci;
 	uint32_t i, n = 0, sto_n = 0;
 	memset(b, 0, sizeof b);
-	for (i = 0; i < TEXTURE_BINDINGS; i++) {
+	for (i = 0; i < P.cap.textures; i++) {
 		b[n].binding = i;
 		b[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		b[n].descriptorCount = 1;
@@ -2860,9 +2936,7 @@ static int make_texture_set_layout(void)
 		n++;
 	}
 	if (P.frag_sto_ok) {
-		VkPhysicalDeviceProperties props;
-		vkGetPhysicalDeviceProperties(P.pd, &props);
-		sto_n = props.limits.maxPerStageDescriptorStorageImages;
+		sto_n = P.cap.storage;
 		if (sto_n > 8u)
 			sto_n = 8u;
 		if (P.push_descriptor && n + sto_n > 32u)
@@ -2889,7 +2963,7 @@ static int make_texture_set_layout(void)
 		VkDescriptorPoolCreateInfo pi;
 		uint32_t s, nps = 1;
 		ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		ps[0].descriptorCount = TEXTURE_SETS * TEXTURE_BINDINGS;
+		ps[0].descriptorCount = TEXTURE_SETS * P.cap.textures;
 		if (P.local_read) {
 			ps[nps].type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			ps[nps].descriptorCount = TEXTURE_SETS;
@@ -2951,11 +3025,11 @@ void CTIL_N(host_vkp_read_barrier)(uint64_t command_buffer)
    the RSX's vertex and fragment constant banks (src/isel/rsxspvt.lisp),
    uniform buffers in the upload buffer at dynamic offsets
    (host_vkp_bind_programs); binding 2 = a GCN draw's data (src/isel/gcnspvt.lisp:
-   its scalar tables and the buffers it reads), a storage buffer of GCN_DATA_BYTES
+   its scalar tables and the buffers it reads), a storage buffer of gcn_data_bytes()
    at a dynamic offset (host_vkp_bind_gcn) */
 #define VP_BANK_BYTES (516 * 16)
 #define FP_BANK_BYTES (256 * 16)
-#define GCN_DATA_BYTES (16u << 20)
+
 static uint32_t prog_offsets[3];
 static int prog_bound_valid;
 static uint32_t prog_bound_chunk;
@@ -2977,10 +3051,10 @@ static uint32_t cb_table_bytes(void)
 
 static uint32_t gcn_data_bytes(void)
 {
-	uint32_t max_ssbo = P.up_max_ssbo ? P.up_max_ssbo : GCN_DATA_BYTES;
-	uint32_t lim = max_ssbo < GCN_DATA_BYTES ? max_ssbo : GCN_DATA_BYTES;
-	uint32_t win = (P.up_n > 1 && P.up_chunk >= (2u << 20)) ? (P.up_chunk >> 1) : P.up_chunk;
-	return win < lim ? win : lim;
+	/* Leave space for dynamic offsets and exclude the persistent table. */
+	uint32_t usable = P.up_n == 1 ? P.up_chunk - cb_table_bytes() : P.up_chunk;
+	uint32_t win = usable / (P.up_n == 1 ? 4u : 2u);
+	return win < P.up_max_ssbo ? win : P.up_max_ssbo;
 }
 
 /* set 1 at OFFSETS (offsets of the upload space), in CHUNK's set: a machine uses bindings 0
@@ -3129,7 +3203,7 @@ void CTIL_N(host_vkp_bind_programs)(uint32_t vp_offset, uint32_t fp_offset)
 }
 
 /* a GCN draw's data from OFFSET (a multiple of minStorageBufferOffsetAlignment, at most
-   UPLOAD_SIZE - GCN_DATA_BYTES) for the draws that follow */
+   UPLOAD_SIZE - gcn_data_bytes()) for the draws that follow */
 void CTIL_N(host_vkp_bind_gcn)(uint32_t offset)
 {
 	prog_offsets[2] = offset;
@@ -3930,6 +4004,21 @@ uint32_t CTIL_N(host_vkp_upload_size)(void)
 	return UPLOAD_SIZE;
 }
 #endif
+
+uint32_t CTIL_N(host_vkp_writeback_align)(void)
+{
+	return P.cap.alignment;
+}
+
+uint32_t CTIL_N(host_vkp_texture_bindings)(void)
+{
+	return P.cap.textures;
+}
+
+uint32_t CTIL_N(host_vkp_writeback_size)(void)
+{
+	return WRITEBACK_SIZE;
+}
 
 uint32_t CTIL_N(host_vkp_in_flight)(void)
 {
@@ -7540,7 +7629,7 @@ uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h)
    copying those back). */
 
 #define STORAGE_BINDINGS 8      /* bindings 20..27; clamped to maxPerStageDescriptorStorageImages */
-#define COMPUTE_SETS 4096
+#define COMPUTE_SETS (P.cap.sets)
 
 static int make_compute_layout(void)
 {
@@ -7550,26 +7639,21 @@ static int make_compute_layout(void)
 	VkPipelineLayoutCreateInfo li;
 	VkDescriptorPoolSize ps[2];
 	VkDescriptorPoolCreateInfo pi;
-	VkPhysicalDeviceProperties dp;
-	uint32_t i, sto_n;
-	vkGetPhysicalDeviceProperties(P.pd, &dp);
-	sto_n = dp.limits.maxPerStageDescriptorStorageImages;
+	uint32_t i, sto_n = P.cap.storage;
 	if (sto_n > STORAGE_BINDINGS)
 		sto_n = STORAGE_BINDINGS;
-	if (sto_n < 4u)
-		sto_n = 4u;
 	P.comp_sto_bindings = sto_n;
 	memset(b, 0, sizeof b);
-	for (i = 0; i < TEXTURE_BINDINGS + sto_n; i++) {
-		b[i].binding = i;
-		b[i].descriptorType = i < TEXTURE_BINDINGS ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+	for (i = 0; i < P.cap.textures + sto_n; i++) {
+		b[i].binding = i < P.cap.textures ? i : TEXTURE_BINDINGS + i - P.cap.textures;
+		b[i].descriptorType = i < P.cap.textures ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
 							   : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 		b[i].descriptorCount = 1;
 		b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 	}
 	memset(&dl, 0, sizeof dl);
 	dl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	dl.bindingCount = TEXTURE_BINDINGS + sto_n;
+	dl.bindingCount = P.cap.textures + sto_n;
 	dl.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &dl, NULL, &P.comp_set_layout) != VK_SUCCESS)
 		return -1;
@@ -7584,7 +7668,7 @@ static int make_compute_layout(void)
 		return -1;
 	CTIL_N(vk_record_pipeline_layout)(P.comp_layout, &li);
 	ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	ps[0].descriptorCount = COMPUTE_SETS * TEXTURE_BINDINGS;
+	ps[0].descriptorCount = COMPUTE_SETS * P.cap.textures;
 	ps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 	ps[1].descriptorCount = COMPUTE_SETS * sto_n;
 	memset(&pi, 0, sizeof pi);
@@ -7647,7 +7731,8 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n)
 		return 0;
 	for (i = 0; i < n; i++) {
-		if (w[i].dstBinding >= TEXTURE_BINDINGS + P.comp_sto_bindings) {
+		if ((w[i].dstBinding >= P.cap.textures && w[i].dstBinding < TEXTURE_BINDINGS) ||
+		    w[i].dstBinding >= TEXTURE_BINDINGS + P.comp_sto_bindings) {
 			static int warned_binding;
 			if (!warned_binding++)
 				fprintf(stderr, "present: compute write dstBinding %u exceeds limit %u\n",

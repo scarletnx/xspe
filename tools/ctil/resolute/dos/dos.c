@@ -2514,6 +2514,11 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 
 uint64_t CTIL_N(host_page_size)(void)
 {
+	static int said;
+	if (!said) {
+		dos_puts("host: no page query on DOS, using 4096 bytes\n");
+		said = 1;
+	}
 	return 4096u;
 }
 

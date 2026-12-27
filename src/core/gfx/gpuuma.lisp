@@ -27,7 +27,7 @@
 ;;;;   - Front-end write hazards: runtime/front-end CPU writes (inline constants,
 ;;;;     write-back) call gpuuma-note-front-write, which returns the highest
 ;;;;     last-submit of any overlapping active import so the caller waits once,
-;;;;     then marks those 4 KiB pages front-written so later draws copy them
+;;;;     then marks those host pages front-written so later draws copy them
 ;;;;     without waiting.
 ;;;;   - Mapping / ownership invalidation: before guest unmap, decommit, or
 ;;;;     gpuown page-trap arming, gpuuma-invalidate collects all overlapping
@@ -39,7 +39,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(+gpuuma-max+ +gpuuma-window-shift+ +gpuuma-window-bytes+
             +gpuuma-idle-presents+ +gpuuma-refused-max+
-            +gpuuma-front-cap+ +gpuuma-page-shift+ +gpuuma-page-bytes+
+            +gpuuma-front-cap+ gu-page-shift
             +gpuuma-model-copy+ +gpuuma-model-uma+ +gpuuma-model-uma-dear+
             +gpuuma-mode-auto+ +gpuuma-mode-copy+ +gpuuma-mode-in-place+
             +gpuuma-use-input+ +gpuuma-use-cbuf+ +gpuuma-use-storage+
@@ -71,8 +71,7 @@
 (defconstant +gpuuma-front-cap+ 4096)
 (defconstant +gpuuma-front-mask+ 4095)
 (defconstant +gpuuma-front-prune-at+ 3072)
-(defconstant +gpuuma-page-shift+ 12)
-(defconstant +gpuuma-page-bytes+ 4096)
+
 
 (defconstant +gpuuma-model-copy+ 0)
 (defconstant +gpuuma-model-uma+ 1)
@@ -121,7 +120,7 @@
   (ref-used (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (64)))
   (ref-count 0 :type (unsigned-byte 32))
-  ;; Open-addressed 4 KiB page set of front-end/runtime-written pages (key = (addr >> 12) + 1)
+  ;; Open-addressed host page set of front-end/runtime-written pages (key = (addr >> page-shift) + 1)
   ;; front-used[i]: 0 = empty, 1 = live, 2 = tombstone.
   ;; front-count = live entries; front-slots = live + tombstones (compacted at +gpuuma-front-prune-at+).
   (front-key (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -160,7 +159,8 @@
   ;; Device memory model & cost configuration
   (model 0 :type (unsigned-byte 8))
   (mode 0 :type (unsigned-byte 8))
-  (import-align 4096 :type (unsigned-byte 64))
+  (page-shift 0 :type u8)
+  (import-align 0 :type (unsigned-byte 64))
   (submit-ns-mib 0 :type (unsigned-byte 64))
   (copy-ns-mib 0 :type (unsigned-byte 64))
   ;; Present clock (1-based so 0 means never)
@@ -221,13 +221,14 @@
         (declare (type u64 outer-hi inner-hi))
         (if (and (<= outer-lo inner-lo) (<= inner-hi outer-hi)) 1 0))))
 
-(defun gpuuma-configure (u model mode import-align submit-ns-mib copy-ns-mib)
+(defun gpuuma-configure (u model mode import-align submit-ns-mib copy-ns-mib &optional (page-bytes (host-page-size)))
   "Configure memory model, override mode, host import alignment (0 = unsupported),
    per-submit per-MiB userptr overhead (ns), and staging copy cost (ns/MiB)."
   (declare (type gpuuma u)
            (type u8 model mode)
-           (type u64 import-align submit-ns-mib copy-ns-mib))
-  (setf (gu-model u) model
+           (type u64 import-align submit-ns-mib copy-ns-mib page-bytes))
+  (setf (gu-page-shift u) (gpu-page-shift page-bytes)
+        (gu-model u) model
         (gu-mode u) mode
         (gu-import-align u) import-align
         (gu-submit-ns-mib u) submit-ns-mib
@@ -462,7 +463,7 @@
   nil)
 
 (defun gpuuma-front-page-p (u addr size)
-  "1 when any 4 KiB page in [ADDR, ADDR + SIZE) was marked front-written, else 0."
+  "1 when any host page in [ADDR, ADDR + SIZE) was marked front-written, else 0."
   (declare (type gpuuma u) (type u64 addr size))
   (when (= size 0)
     (return-from gpuuma-front-page-p 0))
@@ -478,8 +479,8 @@
   (when (= (gu-front-count u) 0)
     (return-from gpuuma-front-page-p 0))
   (let* ((last-byte (gpuuma-add-sat addr (- size 1)))
-         (p0 (ash addr (- +gpuuma-page-shift+)))
-         (p1 (ash last-byte (- +gpuuma-page-shift+)))
+         (p0 (ash addr (- (gu-page-shift u))))
+         (p1 (ash last-byte (- (gu-page-shift u))))
          (span (+ (- p1 p0) 1))
          (fkey (gu-front-key u))
          (fused (gu-front-used u)))
@@ -531,8 +532,8 @@
   (when (= (gu-front-count u) 0)
     (return-from gpuuma-front-clear-range nil))
   (let* ((last-byte (gpuuma-add-sat addr (- size 1)))
-         (k0 (+ (ash addr (- +gpuuma-page-shift+)) 1))
-         (k1 (+ (ash last-byte (- +gpuuma-page-shift+)) 1))
+         (k0 (+ (ash addr (- (gu-page-shift u))) 1))
+         (k1 (+ (ash last-byte (- (gu-page-shift u))) 1))
          (fkey (gu-front-key u))
          (fused (gu-front-used u)))
     (declare (type u64 last-byte k0 k1))
@@ -805,7 +806,7 @@
   (gu-drop-count u))
 
 (defun gpuuma-note-front-write (u addr size)
-  "Mark 4 KiB pages in [ADDR, ADDR + SIZE) as front-end written.  For bulk
+  "Mark host pages in [ADDR, ADDR + SIZE) as front-end written.  For bulk
    writes (>512 pages / >2 MiB), retires overlapping active imports via
    gpuuma-invalidate and records the span in gu-front-bulk-* so every page in
    the range routes cleanly to copy.  Returns the highest last-submit of any
@@ -827,8 +828,8 @@
             (declare (type u64 sub))
             (when (> sub wait-sub) (setq wait-sub sub))))))
     (let* ((last-byte (gpuuma-add-sat addr (- size 1)))
-           (p0 (ash addr (- +gpuuma-page-shift+)))
-           (p1 (ash last-byte (- +gpuuma-page-shift+)))
+           (p0 (ash addr (- (gu-page-shift u))))
+           (p1 (ash last-byte (- (gu-page-shift u))))
            (span (+ (- p1 p0) 1)))
       (declare (type u64 last-byte p0 p1 span))
       (if (<= span 512)

@@ -19,6 +19,15 @@
   (let ((u *gpuuma*))
     (declare (type gpuuma u))
 
+    (dotimes (k 3)
+      (let ((page (ash 1 (+ 12 (* 2 k)))))
+        (declare (type u64 page))
+        (gpuuma-reset u)
+        (gpuuma-configure u +gpuuma-model-uma+ +gpuuma-mode-auto+ page 0 0 page)
+        (gpuuma-note-front-write u (- page 1) 2)
+        (gpuuma-chk "front crosses host page" (= (gpuuma-front-page-p u (- (* 2 page) 1) 1) 1))
+        (gpuuma-chk "next host page clean" (= (gpuuma-front-page-p u (* 2 page) 1) 0))))
+
     ;; 1. Memory-model & cost-gating policy (discrete copy vs UMA vs UMA-dear)
     (gpuuma-configure u +gpuuma-model-copy+ +gpuuma-mode-auto+ 4096 0 125000)
     (gpuuma-reset u)

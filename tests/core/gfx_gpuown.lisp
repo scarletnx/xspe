@@ -15,7 +15,7 @@
   (let ((o *gpuown*))
     (declare (type gpuown o))
     (gpuown-configure o +gpuown-granule-shift+ +gpuown-cpu-asked-cooldown+
-                      +gpuown-cpu-wrote-cooldown+ +gpuown-default-page-size+)
+                      +gpuown-cpu-wrote-cooldown+ (host-page-size))
     (gpuown-reset o)
 
     ;; 1. Watch arming + idempotency
@@ -295,6 +295,12 @@
                 (and (= (gpuown-release o 82) 1) (= (go-lower-trap o) 1)))
 
     ;; 20. Runtime host page size initialization and 16 KiB / 64 KiB page-size alignment
+    (dotimes (k 3)
+      (let ((page (ash 1 (+ 12 (* 2 k)))))
+        (declare (type u64 page))
+        (gpuown-configure o 16 1200 120 page)
+        (gpuown-chk "align host page" (= (gpuown-page-align-start o (+ page 1)) page))
+        (gpuown-chk "cross host page" (= (gpuown-page-align-size o (- page 1) 2) (* 2 page)))))
     (let ((hps (gpuown-init-host-page-size o)))
       (declare (type u64 hps))
       (gpuown-chk "host-page-size-pow2-ge-4k"

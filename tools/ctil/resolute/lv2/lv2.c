@@ -1407,6 +1407,8 @@ int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1, int32
 
 #define PAGE_1M 0x400u  /* SYS_MEMORY_PAGE_SIZE_1M and _64K (src/sys/ps3/lv2/lv2.lisp) */
 #define PAGE_64K 0x200u
+static uint64_t guest_page_bytes = 1u << 20;
+uint64_t CTIL_N(host_page_size)(void) { return guest_page_bytes; }
 #define ACCESS_ANY 0xFu /* SYS_MEMORY_ACCESS_RIGHT_ANY */
 /* SPU threads may cause page faults too: LV2 watches no area that they may enter and that does not say so (a PS3 of 4.92,
  * tests/lv2/fault.c). They may enter this one, so that a kit's SPU programs can read guest memory */
@@ -1525,9 +1527,11 @@ static void mem_init(void)
 	const char *page = " in pages of 1 MiB";
 	uint32_t area, i;
 	mem_wait_room();
+	guest_page_bytes = 1u << 20;
 	area = mem_map(PAGE_1M);
 	if (!area) {
 		page = " in pages of 64 KiB, for LV2 gave none of 1 MiB";
+		guest_page_bytes = 64u << 10;
 		area = mem_map(PAGE_64K);
 		if (!area)
 			lv2_fatal("LV2 gives no guest memory, neither in pages of 1 MiB nor of 64 KiB", "mem_init");

@@ -323,7 +323,7 @@
     (return-from present::present-import-vb 0))
   (let* ((u core:*gpuuma*)
          (pa (mx-gpuown-contiguous-pa gva bytes))
-         (mask (- core:+gpuuma-page-bytes+ 1))
+         (mask (- (ash 1 (core:gu-page-shift u)) 1))
          (lo (logand pa (lognot mask)))
          (hi (logand (+ pa bytes mask) (lognot mask))))
     (declare (type core:gpuuma u) (type (unsigned-byte 64) pa mask lo hi))

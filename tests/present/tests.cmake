@@ -22,6 +22,9 @@ set_property(TEST present_async_pso APPEND PROPERTY LABELS perf)
 add_test(NAME present_bans
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/bans.cmake)
+add_test(NAME present_capacity
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/capacity -P ${present_t}/capacity.cmake)
 # the GPU a run opens (tools/ctil/resolute/vulkan/gpupick.h) among stand-in devices (no device needed)
 add_test(NAME present_gpupick
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}

@@ -42,6 +42,8 @@
   (let ((p *present*)
         (g (make-gfx)))
     (present-open 64 64 0)
+    ;; Mock guest memory has no hash hook. Track writes for clean bank reuse.
+    (present-wpg-set-tracked 1)
     (present-frame p)
     (present-reset-caches)
     (present-cbuf-invalidate)

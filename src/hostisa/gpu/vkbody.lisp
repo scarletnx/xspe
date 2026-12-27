@@ -2,11 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Declares presenter counters/flags shared with tools/ctil/resolute/vulkan/present.c once in Lisp
-;;;; via DEFINE-HOST-VAR and folds UPLOAD_SIZE (256 MiB) as a compile-time constant.
+;;;; via DEFINE-HOST-VAR, including the upload geometry selected when the device opens.
 
 (in-package :core)
 
 (defstruct (host-vkp-state (:conc-name host-vkp-state-))
+  (up-size        0 :type u32)
   (up-chunk       0 :type u32)
   (up-cached      0 :type u32)
   (bar-upload-cap 0 :type u32)
@@ -21,8 +22,7 @@
   (make-host-vkp-state :bar-upload-cap (+host-vkp-bar-upload-cap+)))
 (define-host-var *host-vkp-state* "vkp_state")
 
-;; Matches UPLOAD_SIZE (256u << 20) in tools/ctil/resolute/vulkan/present.c.
-(defhost-if "HOST-VKP-UPLOAD-SIZE" () #x10000000)
+(defhost-if "HOST-VKP-UPLOAD-SIZE" () (host-vkp-state-up-size *host-vkp-state*))
 (defhost-if "HOST-VKP-UPLOAD-CHUNK" () (host-vkp-state-up-chunk *host-vkp-state*))
 (defhost-if "HOST-VKP-UPLOAD-CACHED" () (host-vkp-state-up-cached *host-vkp-state*))
 (defhost-if "HOST-VKP-HASHES" () (host-vkp-state-hash-n *host-vkp-state*))

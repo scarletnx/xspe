@@ -8142,7 +8142,10 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 uint64_t CTIL_N(host_page_size)(void)
 {
 	long ps = sysconf(_SC_PAGESIZE);
-	return (ps >= 4096 && (ps & (ps - 1)) == 0) ? (uint64_t)ps : 4096u;
+	if (ps >= 4096 && (ps & (ps - 1)) == 0)
+		return (uint64_t)ps;
+	fprintf(stderr, "host: sysconf(_SC_PAGESIZE) returned %ld, using 4096 bytes\n", ps);
+	return 4096u;
 }
 
 /* guest memory is mapped again (a state load): no range is shared, and no alias is left */

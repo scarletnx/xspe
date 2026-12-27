@@ -781,7 +781,7 @@
 (defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used)
   "stage active constant banks of GFX (90 entries across 5 groups of 18, groups 0 and 4 masked by MASK0/MASK1)
    and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0) into a 16 MiB
-   256-byte-aligned upload window, optionally writing fixed point-size/alpha-ref words (308..309) and global-memory
+   storage-buffer-aligned upload window, optionally writing fixed point-size/alpha-ref words (308..309) and global-memory
    descriptors (count at 310, entries {base_lo, base_hi, size_bytes, first_word} at 312 + 4*k), and bind via
    HOST-VKP-BIND-GCN -> (values ok data-at).
    Deduplicates identical banks shared across groups 0 and 4 within a draw and reuses unchanged blocks across draws."
@@ -827,7 +827,7 @@
         (let ((pre-wc (min *present-win-count* +present-win-cap+))
               (win-need 0)
               (max-bytes (min (min slot-cap (if (> raw-ch 0) raw-ch gcn-bytes))
-                              (min gcn-bytes (if (/= *present-stage-record-wb* 0) (* 16 1024 1024) (* 32 1024 1024))))))
+                              (if (/= *present-stage-record-wb* 0) (min gcn-bytes *gfx-writeback-limit*) gcn-bytes))))
           (declare (type u32 pre-wc max-bytes) (type u64 win-need))
           (dotimes (k pre-wc)
             (let* ((a (aref *present-win-addr* k))
@@ -863,7 +863,7 @@
                 (setq pre-new-count (+ pre-new-count 1)
                       pre-wbytes (+ pre-wbytes (the u64 s))))))
           (when (or (> (+ (gfx-win-wb-count) pre-new-count) (+gfx-win-wb-cap+))
-                    (> (+ (the u64 (gfx-win-wb-live-bytes)) pre-wbytes) #x1000000))
+                    (> (+ (the u64 (gfx-win-wb-live-bytes)) pre-wbytes) *gfx-writeback-limit*))
             (setq need-flush 1))
           (when (/= need-flush 0)
             (present-before-flush p)
@@ -874,8 +874,8 @@
               (setf (pcb-tcb-uploads cc) (pr-uploads p)
                     (pcb-tcb-used cc) 0)
               (present-tcb-reset cc)))))
-      (present-upload-room p (+ 256 bytes))
-      (let* ((at (gfx-align-up-u32 (pr-upload p) 256))
+      ;; Reserve the whole descriptor range even when the staged payload is smaller.
+      (let* ((at (present-reserve-gcn-data p))
              (wcount (if (/= win-used 0) (min *present-win-count* +present-win-cap+) 0))
              (next (cond ((/= win-used 0) (+ 312 (* 4 wcount)))
                          ((/= fixed-data 0) 310)
@@ -884,7 +884,7 @@
              (seen-n 0)
              (bank-n 0))
         (declare (type u32 at wcount next seen-n bank-n))
-        (when (> (+ at bytes) (pr-upload-size p))
+        (when (or (= at #xFFFFFFFF) (> (+ at bytes) (pr-upload-size p)))
           (return-from present-stage-cbufs (values 0 0)))
         (when (/= fixed-data 0)
           (host-vkp-put32 (+ at (* 4 308)) ps-bits)

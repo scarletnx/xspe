@@ -167,6 +167,11 @@
         (vk-read a VkImageView out)
         0)))
 
+;; The shader ABI reserves 20 bindings. A smaller layout keeps the same
+;; attachment/storage indices, with a gap after the last available sampler.
+(declaim (type u32 *vk-texture-bindings*))
+(defparameter *vk-texture-bindings* 20)
+
 (defun vk-texture-writes (a mask views samplers layouts color-view &optional (sto-mask 0) sto-views)
   "-> the VkWriteDescriptorSet (in A) of the combined image samplers of the
    bindings in MASK (bit b: binding b): VIEWS, SAMPLERS and image LAYOUTS
@@ -177,6 +182,8 @@
   (declare (type vk-arena a) (type u32 mask sto-mask) (type (unsigned-byte 64) color-view)
            (type (simple-array (unsigned-byte 64) (20)) views samplers)
            (type (simple-array (unsigned-byte 32) (20)) layouts))
+  (when (/= (ash mask (- *vk-texture-bindings*)) 0)
+    (return-from vk-texture-writes 0))
   (let* ((sm (logand sto-mask #xFF))
          (n (+ (logcount mask) (if (= color-view 0) 0 1) (logcount sm)))
          (writes (vk-alloc a VkWriteDescriptorSet n))

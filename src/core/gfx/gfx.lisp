@@ -1832,25 +1832,31 @@
 (defconstant +gfx-writeback-chunk+ (* 8 1024 1024))
 (defconstant +gfx-writeback-align+ 16)
 
+(declaim (type u32 *gfx-writeback-limit* *gfx-writeback-chunk* *gfx-writeback-align*))
+;; Initial geometry of the reference presenter. Vulkan publishes the allocation at open.
+(defparameter *gfx-writeback-limit* +gfx-writeback-limit+)
+(defparameter *gfx-writeback-chunk* +gfx-writeback-chunk+)
+(defparameter *gfx-writeback-align* +gfx-writeback-align+)
+
 (defun gfx-readback-tile-w (w h px-bytes)
   "Tile width for reading back a W x H x PX-BYTES image within +GFX-WRITEBACK-LIMIT+."
   (declare (type (unsigned-byte 32) w h px-bytes))
   (let ((w64 w) (h64 h) (px64 (max 1 px-bytes)))
     (declare (type (unsigned-byte 64) w64 h64 px64))
-    (if (<= (* w64 h64 px64) +gfx-writeback-limit+)
+    (if (<= (* w64 h64 px64) *gfx-writeback-limit*)
         w
-        (max 1 (min w (floor +gfx-writeback-chunk+ px64))))))
+        (max 1 (min w (floor *gfx-writeback-chunk* px64))))))
 
 (defun gfx-readback-tile-h (w h px-bytes)
   "Tile height paired with GFX-READBACK-TILE-W."
   (declare (type (unsigned-byte 32) w h px-bytes))
   (let ((w64 w) (h64 h) (px64 (max 1 px-bytes)))
     (declare (type (unsigned-byte 64) w64 h64 px64))
-    (if (<= (* w64 h64 px64) +gfx-writeback-limit+)
+    (if (<= (* w64 h64 px64) *gfx-writeback-limit*)
         h
         (let ((tw64 (gfx-readback-tile-w w h px-bytes)))
           (declare (type (unsigned-byte 64) tw64))
-          (max 1 (min h (floor +gfx-writeback-chunk+ (* tw64 px64))))))))
+          (max 1 (min h (floor *gfx-writeback-chunk* (* tw64 px64))))))))
 
 (defun gfx-direct-upload-eligible-p (has-direct-upload is-depth is-rt is-3d is-cube format-ok)
   "Non-nil when a texture may use a backend's direct CPU-to-GPU upload path
@@ -1873,7 +1879,7 @@
   (and (/= (logand caps +gfx-cap-astc-ldr+) 0)
        (/= is-astc-fmt 0)))
 
-(defun gfx-writeback-batch-fit (cur size &optional (align +gfx-writeback-align+) (limit +gfx-writeback-limit+))
+(defun gfx-writeback-batch-fit (cur size &optional (align *gfx-writeback-align*) (limit *gfx-writeback-limit*))
   "Aligned byte offset in [0, LIMIT) for a SIZE-byte readback after CUR, or #xFFFFFFFF when it does not fit."
   (declare (type (unsigned-byte 32) cur size align limit))
   (if (or (= size 0) (= align 0) (> size limit))
@@ -1885,7 +1891,7 @@
             (logand aligned #xFFFFFFFF)
             #xFFFFFFFF))))
 
-(defun gfx-writeback-batch-pack (sizes count offsets &optional (align +gfx-writeback-align+) (limit +gfx-writeback-limit+))
+(defun gfx-writeback-batch-pack (sizes count offsets &optional (align *gfx-writeback-align*) (limit *gfx-writeback-limit*))
   "Pack leading readback byte sizes from SIZES[0..COUNT-1] into non-overlapping ALIGN-aligned OFFSETS within LIMIT.
 Returns the number of packed items."
   (declare (type (simple-array (unsigned-byte 32) (32)) sizes offsets)

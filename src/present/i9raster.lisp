@@ -653,7 +653,7 @@
   (let ((mem-bytes (* width height 4)))
     (declare (type u32 mem-bytes))
     ;; Predict N-in-flight budget via gputrack, then partition configured BO caps across N disjoint slices
-    (gputrack:gputrack-predict-budget *i9r-budget* (wrap 64 mem-bytes) *i9r-ring-slots* 0 0 0)
+    (gputrack:gputrack-predict-budget *i9r-budget* (wrap 64 mem-bytes) *i9r-ring-slots* 0 0 0 gputrack:+gputrack-chunk-bytes+)
     (let* ((n-slots (gputrack:gtb-slots *i9r-budget*))
            (batch-slot (i9r-slot-slice *i9r-batch-bytes* n-slots))
            (ka-slot (i9r-slot-slice *i9r-curbe-bytes* n-slots))
@@ -1214,7 +1214,7 @@
           (declare (type u64 vram-addr vram-end vram-bytes))
           (when (> vram-bytes 0)
             (gputrack:gputrack-mark-cpu-write tr vram-addr vram-bytes)
-            (let ((end-c (wrap 32 (ash (+ vram-end 4095) (- gputrack:+gputrack-chunk-shift+)))))
+            (let ((end-c (wrap 32 (ash (+ vram-end (- gputrack:+gputrack-chunk-bytes+ 1)) (- gputrack:+gputrack-chunk-shift+)))))
               (declare (type u32 end-c))
               (when (> end-c *i9r-track-hi*)
                 (setq *i9r-track-hi* (min end-c (gputrack:gt-chunk-count tr))))))

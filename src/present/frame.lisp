@@ -242,16 +242,12 @@
          raw-ch)
         (t 0)))
 
-(defun present-gcn-data-bytes-for (raw-sz raw-ch &optional (max-ssbo (* 16 1024 1024)))
-  "Binding-2 storage-buffer window bytes derived from upload geometry (RAW-SZ, RAW-CH) and
-   GPU MAX-SSBO (VkPhysicalDeviceLimits::maxStorageBufferRange), matching Vulkan gcn_data_bytes():
-   half a chunk on multi-chunk upload spaces, whole chunk on single-chunk spaces, clamped to
-   min(16 MiB, MAX-SSBO)."
+(defun present-gcn-data-bytes-for (raw-sz raw-ch &optional (max-ssbo #xFFFFFFFF))
+  "Binding 2 gets half a chunk. A single buffer also shares its usable bytes between frame slots."
   (declare (type u32 raw-sz raw-ch max-ssbo))
-  (let* ((lim (if (and (> max-ssbo 0) (< max-ssbo (* 16 1024 1024))) max-ssbo (* 16 1024 1024)))
-         (win (if (and (> raw-sz raw-ch) (>= raw-ch (* 2 1024 1024))) (ash raw-ch -1) raw-ch)))
-    (declare (type u32 lim win))
-    (if (and (> win 0) (< win lim)) win lim)))
+  (min max-ssbo (if (= raw-sz raw-ch)
+                    (ash (- raw-ch (present-cb-table-bytes raw-sz raw-ch)) -2)
+                    (ash raw-ch -1))))
 
 (defun present-gcn-data-bytes ()
   "Binding-2 storage-buffer window bytes for the active Vulkan GPU and upload configuration."
@@ -277,6 +273,10 @@
     (let ((r (host-vkp-open width height mode)))
       (unless (= r 0)
         (return-from present-open r)))
+    (setq *gfx-writeback-limit* (host-vkp-writeback-size)
+          *gfx-writeback-chunk* (ash *gfx-writeback-limit* -1)
+          *gfx-writeback-align* (host-vkp-writeback-align)
+          isa.vk::*vk-texture-bindings* (host-vkp-texture-bindings))
     (setf *present-max-color-targets*
           (min 8 (max 4 (the u32 (isa.vk:vk-limit-rt isa.vk::max-color-attachments)))))
     (vka-init a)
@@ -1823,13 +1823,15 @@
                                          (aref ,buf-bytes ,b)))))))))
 
 (defun present-reserve-gcn-data (p)
-  "ensure the uniform/GCN descriptor binding range fits in the active upload chunk at a 256-byte
+  "ensure the uniform/GCN descriptor binding range fits in the active upload chunk at a storage-buffer
    boundary -> aligned offset, or #xFFFFFFFF when there is no room"
   (declare (type present p))
-  (let ((gcn-bytes (present-gcn-data-bytes)))
-    (declare (type u32 gcn-bytes))
-    (present-upload-room p (+ 256 gcn-bytes))
-    (let ((at (logand (+ (pr-upload p) 255) (lognot 255))))
+  (let* ((gcn-bytes (present-gcn-data-bytes))
+         (align (max 4 (the u32 (isa.vk:vk-limit-rt isa.vk::min-storage-buffer-offset-alignment))))
+         (mask (- align 1)))
+    (declare (type u32 gcn-bytes align mask))
+    (present-upload-room p (+ align gcn-bytes))
+    (let ((at (logand (+ (pr-upload p) mask) (lognot mask))))
       (declare (type u32 at))
       (if (> (+ at gcn-bytes) (pr-upload-size p)) #xFFFFFFFF at))))
 
@@ -1957,8 +1959,6 @@
       (present-end-pass p)
       (return (if (= (host-vkp-read-image (aref (pr-target-image p) i) width height 0 bytes) 0) 1 0)))))
 
-(defconstant +present-writeback-limit+ +gfx-writeback-limit+)
-(defconstant +present-writeback-chunk+ +gfx-writeback-chunk+)
 
 (defun present-texture-fs (p alpha-en alpha-cmp)
   "cached textured-quad fragment shader module for alpha-test ALPHA-EN and COMPARE -> handle, or 0"
