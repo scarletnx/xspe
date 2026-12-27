@@ -2584,7 +2584,7 @@
                      (some (lambda (k) (let ((dr (attempt a b fields assume k))) (and (eq (car dr) :proved) dr)))
                            '(:rems :divmuls :divs)))
                 (and (mentions-p a '(*)) (mentions-p b '(*))
-                     (let* ((*prove-budget* (min *prove-budget* 2000))
+                     (let* ((*prove-budget* (min *prove-budget* 40000)) ; 2000 lose A64's SQDMLSL on VPTERNLOGD
                             (mr (attempt a b fields assume :muls)))
                        (and (eq (car mr) :proved) mr)))
                 (attempt a b fields assume nil))))
