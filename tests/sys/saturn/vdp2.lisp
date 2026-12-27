@@ -52,6 +52,17 @@
     (when (/= (screen-pixel 0 0) #xFF0000)
       (host-write-string "FAIL priority pixel0 got ") (host-write-hex (screen-pixel 0 0) 6) (host-newline)
       (setq differ (+ differ 1)))
+    ;; Gradation (BOKEN=1, CRMD=0, Normal TV) full-frame parity against reference shift-register
+    (lib::random-from 9 1000)
+    (saturn-picture-state 1)
+    (vdp2-write16 #x000 #x8000) ; Normal TV 320x224
+    (vdp2-write16 #x00E #x0000) ; CRMD=0
+    (vdp2-write16 #x0EC #xA001) ; BOKEN=1, BOKN=2 (NBG0), N0CCEN=1
+    (setq differ (+ differ (vdp2-compare-frame 9)))
+    (vdp2-write16 #x0EC #xC003) ; BOKEN=1, BOKN=4 (NBG1), N0CCEN=1, N1CCEN=1
+    (setq differ (+ differ (vdp2-compare-frame 10)))
+    (vdp2-write16 #x0EC #x8041) ; BOKEN=1, BOKN=0 (Sprite), SPCCEN=1, N0CCEN=1
+    (setq differ (+ differ (vdp2-compare-frame 11)))
     (host-write-string "saturn_vdp2: 8 states, ") (host-write-udec pixels)
     (host-write-string " pixels, wrap-hits ") (host-write-udec wrap-hits)
     (host-write-string ", differ ") (host-write-udec differ) (host-newline)

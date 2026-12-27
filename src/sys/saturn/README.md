@@ -55,7 +55,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
   per-line table), line colour screen (`LNCLEN`/`LCTAU`/`LCTAL`), mosaic (`MZCTL`), NBG0/1 bitmaps (256/32768/16.77M
   `XBGR8888`, `LSTA0`/`VCSTA0`), NBG0..3 cell tilemaps, `RBG0` and `RBG1` affine rotation (`RPMD 0..3`,
   `WCTLD[7:0]` Rotation Parameter Window, `KTCTL`/`KTAOF` coefficient tables), Colour Calculation
-  (`CCCTL`, `EXCCEN` 3-/4-layer blending, `CCRSA..CCRLB`), per-layer Colour Offset, Shadow (`SDCTL`),
+  (`CCCTL`, `EXCCEN` 3-/4-layer blending, `BOKEN`/`BOKN` horizontal gradation, `CCRSA..CCRLB`), per-layer Colour Offset, Shadow (`SDCTL`),
   Windows 0/1 + `LWTA0`/`LWTA1` + Sprite Window (`WCTLA..WCTLD`), 15/24-bit CRAM, `SPCTL` Sprite Types `0..15`
   (`SPCLMD`, `SPWINEN`, `CRAOFB.SPCAOS`) and `PRINA`/`PRINB`/`PRIR`/`PRISA..PRISD` priorities with FNV-1a frame hashing.
   What both draw is `src/isa/satvdp`, as instructions.
@@ -65,7 +65,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is not described yet
 
-- VDP2 gradation (`BOKEN`) (`src/isa/satvdp/README.md` has the whole list)
+- VDP1 `4h` polygon command fills its bounding box in the loop path (`src/isa/satvdp/README.md`).
 
 ## Building and testing
 

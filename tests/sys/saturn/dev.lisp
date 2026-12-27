@@ -938,6 +938,8 @@
   (vdp-reset)
   (guest-zero +vdp2-vram+ #x60000)
   (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224 normal
+  (sat-write16 #x05E00300 #x7C00)       ; Back screen at word 0x180 = blue (#x0000FF)
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE #x0180)
   (sat-write16 #x25F80020 #x0001)       ; BGON: NBG0 on
   (sat-write16 #x25F80028 #x0032)       ; CHCTLA: NBG0 RGB555 512x256 bitmap
   (sat-write16 #x25F800F8 #x0004)       ; PRINA: NBG0 prio 4
@@ -1044,6 +1046,72 @@
   (sat-write16 #x25F80028 #x1232)       ; CHCTLA: NBG1 256-col palette bitmap
   (vdp2-render-frame)
   (chk "vdp2-excc-m1-pal" (screen-pixel 0 0) #xFF7B7B)
+
+  ;; 16. VDP2 Gradation (CCCTL.BOKEN bit 15, BOKN bits 14..12, 1:1:2 horizontal blur, CRMD=0 Normal TV)
+  ;; 16a. NBG0 (BOKN=2) as Top layer: left-edge x=0/1, 3-tap x=2, transparent neighbour x=4, and 50/50 ratio
+  (vdp-reset)
+  (guest-zero +vdp2-vram+ #x40000)
+  (sat-write16 #x25F80000 #x8000)       ; TVMD: DISP=1, 320x224 normal
+  (sat-write16 #x05E00300 #x7C00)       ; Back screen at word 0x180 = blue (#x0000FF)
+  (sat-write16 #x25F800AC 0) (sat-write16 #x25F800AE #x0180)
+  (sat-write16 #x25F80020 #x0001)       ; BGON: NBG0
+  (sat-write16 #x25F80028 #x0032)       ; CHCTLA: NBG0 RGB555 bitmap
+  (sat-write16 #x25F800F8 #x0005)       ; PRINA: NBG0 prio 5
+  (sat-write16 (+ #x05E00000 0) #x801C) ; (0,0) = R=28
+  (sat-write16 (+ #x05E00000 2) #x800C) ; (1,0) = R=12
+  (sat-write16 (+ #x05E00000 4) #x8004) ; (2,0) = R=4
+  (sat-write16 (+ #x05E00000 6) #x0000) ; (3,0) = transparent (RGB 0)
+  (sat-write16 (+ #x05E00000 8) #x8014) ; (4,0) = R=20
+  (sat-write16 #x25F80108 #x001F)       ; CCRNA: N0CCRT=31 (0:32 -> output = grad[x])
+  (sat-write16 #x25F800EC #xA001)       ; CCCTL: BOKEN=1 | BOKN=2 (NBG0) | N0CCEN=1
+  (vdp2-render-frame)
+  (chk "vdp2-bok-x0"     (screen-pixel 0 0) #xE70000) ; x=0 clamp -> R=28 (#xE7)
+  (chk "vdp2-bok-x1"     (screen-pixel 1 0) #xA50000) ; x=1: (28+12)>>1 = 20 (#xA5)
+  (chk "vdp2-bok-x2"     (screen-pixel 2 0) #x630000) ; x=2: (((28+12)>>1)+4)>>1 = 12 (#x63)
+  (chk "vdp2-bok-trans"  (screen-pixel 4 0) #x5A0000) ; x=4: (((4+0)>>1)+20)>>1 = 11 (#x5A)
+  (sat-write16 #x25F80108 #x000F)       ; CCRNA: N0CCRT=15 (50/50 Top=12 + grad=20 -> 16 = #x84)
+  (vdp2-render-frame)
+  (chk "vdp2-bok-mix50"  (screen-pixel 1 0) #x840000)
+  ;; 16b. NBG1 (BOKN=4) as 2nd layer behind NBG0 Top
+  (sat-write16 #x25F80020 #x0003)       ; BGON: NBG0 + NBG1
+  (sat-write16 #x25F80028 #x3232)       ; NBG0 & NBG1 RGB555 bitmaps
+  (sat-write16 #x25F8003C #x0010)       ; MPOFN: NBG1 bank 1 (word 0x10000 = byte 0x20000)
+  (sat-write16 #x25F800F8 #x0405)       ; PRINA: NBG0 prio 5, NBG1 prio 4
+  (sat-write16 (+ #x05E00000 4) #xFC00) ; NBG0 (2,0) = blue
+  (sat-write16 (+ #x05E20000 0) #x83E0) ; NBG1 (0,0) = G=31
+  (sat-write16 (+ #x05E20000 2) #x81E0) ; NBG1 (1,0) = G=15
+  (sat-write16 (+ #x05E20000 4) #x80E0) ; NBG1 (2,0) = G=7 -> (((31+15)>>1)+7)>>1 = 15 (#x7B)
+  (sat-write16 #x25F80108 #x001F)       ; N0CCRT=31 -> output = grad[NBG1]
+  (sat-write16 #x25F800EC #xC001)       ; CCCTL: BOKEN=1 | BOKN=4 (NBG1) | N0CCEN=1
+  (vdp2-render-frame)
+  (chk "vdp2-bok-sec"    (screen-pixel 2 0) #x007B00)
+  ;; 16c. Sprite (BOKN=0) gradation
+  (sat-write16 #x25F80020 #x0000)       ; BGON: BGs off
+  (sat-write16 #x25F800E0 #x3020)       ; SPCTL: SPCCCS=3 (CC on RGB sprites), SPCLMD=1, Type 0
+  (sat-write16 #x25F800F0 #x0006)       ; PRISA: PRIS0=6
+  (sat-write16 #x25F80100 #x001F)       ; CCRSA: SPCCRT0=31
+  (sat-write16 #x25F800EC #x8040)       ; CCCTL: BOKEN=1 | BOKN=0 (Sprite) | SPCCEN=1
+  (mem-write 16 (+ +vdp1-fb-disp+ 0) #x801C) ; R=28
+  (mem-write 16 (+ +vdp1-fb-disp+ 2) #x8004) ; R=4 -> x=1: (28+4)>>1 = 16 (#x84)
+  (mem-write 16 (+ +vdp1-fb-disp+ 4) #x8004) ; R=4 -> x=2: (16+4)>>1 = 10 (#x52)
+  (vdp2-render-frame)
+  (chk "vdp2-bok-sp1"    (screen-pixel 1 0) #x840000)
+  (chk "vdp2-bok-sp2"    (screen-pixel 2 0) #x520000)
+  ;; 16d. Horizontal mosaic + gradation on NBG0 (H=2 snaps x=1 to x=0 -> c[1]=28 instead of 0)
+  (guest-zero +vdp1-fb-disp+ 16)
+  (sat-write16 #x25F80020 #x0001)       ; BGON: NBG0
+  (sat-write16 (+ #x05E00000 0) #x801C) ; (0,0) = R=28
+  (sat-write16 (+ #x05E00000 2) #x0000) ; (1,0) = 0 (overridden by H=2 mosaic -> 28!)
+  (sat-write16 (+ #x05E00000 4) #x8004) ; (2,0) = R=4 -> (((28+28)>>1)+4)>>1 = 16 (#x84)
+  (sat-write16 #x25F80022 #x0101)       ; MZCTL: H=2 (MZSZH=1), N0MZE=1
+  (sat-write16 #x25F800EC #xA001)       ; CCCTL: BOKEN=1 | BOKN=2 (NBG0) | N0CCEN=1
+  (vdp2-render-frame)
+  (chk "vdp2-bok-mz"     (screen-pixel 2 0) #x840000)
+  ;; 16e. CRMD=1 disables gradation -> N0CCRT=31 falls back to blue back screen (#x0000FF)
+  (sat-write16 #x25F80022 #x0000)
+  (sat-write16 #x25F8000E #x1000)       ; RAMCTL: CRMD=1 (gradation requires CRMD=0!)
+  (vdp2-render-frame)
+  (chk "vdp2-bok-crmd1"  (screen-pixel 2 0) #x0000FF)
 
   (chk "unmapped-zero" (wrap 32 *sat-unmapped*) 0)
 

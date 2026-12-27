@@ -502,6 +502,8 @@
          (ccmd (logbitp 8 ccctl))
          (ccrtmd (logbitp 9 ccctl))
          (excc-on (and (logbitp 10 ccctl) normal-tv (not (logbitp 15 ccctl))))
+         (boken-on (and (logbitp 15 ccctl) normal-tv (= crmd 0)))
+         (grad-id (case (logand (ash ccctl -12) 7) (0 0) (1 5) (2 1) (4 2) (5 3) (6 4) (t 7)))
          (n0-ccrt (logand (aref *vdp2-regs* #x84) 31))
          (n1-ccrt (logand (ash (aref *vdp2-regs* #x84) -8) 31))
          (n2-ccrt (logand (aref *vdp2-regs* #x85) 31))
@@ -528,7 +530,7 @@
     (declare (type u16 tvmd bgon mzctl chctla chctlb mpofn scrctl ra-ktctl rb-ktctl spctl sdctl lnclen ccctl
                        wctla wctlb wctlc wctld)
              (type u8 crmd mz-h mz-v vc0-en ls0-x ls0-y ls0-z ls0-s ls0-stride depth0 tpon0 bm0-ws prio0 rk0
-                      depth1 tpon1 bm1-ws prio1 rk1 prio2 rk2 prio3 rk3 sptype spccn spcccs
+                      depth1 tpon1 bm1-ws prio1 rk1 prio2 rk2 prio3 rk3 sptype spccn spcccs grad-id
                       n0-ccrt n1-ccrt n2-ccrt n3-ccrt r0-ccrt lc-ccrt bk-ccrt
                       r0-tpon r0-prio rk-r0 r0-rgb rpmd ra-ktaos rb-ktaos r1-chsz)
              (type u32 ls0-base vc0-base bk-base lcta-base rpta-a rpta-b bank0 bm0-hm bank1 bm1-hm
@@ -561,6 +563,8 @@
              (w1-val (or (not lw1-en) (/= (logior w1-sx w1-ex) 0))))
         (declare (type u32 srow v1row y-mz n0-y n1-y n2-y n3-y ls0-at ls0-y-at scx0 lw0-at lw1-at)
                  (type u16 bk-raw lncl-col w0-sx w0-ex w1-sx w1-ex))
+        (let ((g-prev2 0) (g-prev1 0))
+          (declare (type u16 g-prev2 g-prev1))
         (dotimes (x w)
           (let* ((x-mz (- x (mod x mz-h)))
                  (n0-x (if (logbitp 0 mzctl) x-mz x))
@@ -582,9 +586,10 @@
                  (t-rk 70) (t-id 6) (t-col bk-raw) (t-rt bk-ccrt) (t-rgb 1)
                  (s-rk 70) (s-id 6) (s-col bk-raw) (s-rt bk-ccrt) (s-rgb 1)
                  (u-rk 70) (u-col bk-raw) (u-rgb 1)
+                 (g-cur 0)
                  (sp-cc-ok 0) (sp-nshad-rk 0) (sp-sshad 0))
             (declare (type u32 x-mz n0-x n1-x n2-x n3-x rbg-hdot-raw rbg-hdot-mz r0-hdot r1-hdot wx)
-                     (type u16 fb-w sp t-col s-col u-col)
+                     (type u16 fb-w sp t-col s-col u-col g-cur)
                      (type u8 sw-in w0-in w1-in t-rk t-id t-rt t-rgb s-rk s-id s-rt s-rgb u-rk u-rgb
                               sp-cc-ok sp-nshad-rk sp-sshad))
             (macrolet ((offer (rk id col rt rgb)
@@ -592,6 +597,7 @@
                                (grt (gensym "RT")) (grgb (gensym "RGB")))
                            `(let ((,grk ,rk) (,gid ,id) (,gcol ,col) (,grt ,rt) (,grgb ,rgb))
                               (declare (type u8 ,grk ,gid ,grt ,grgb) (type u16 ,gcol))
+                              (when (= ,gid grad-id) (setq g-cur ,gcol))
                               (cond ((< ,grk t-rk)
                                      (setq u-rk s-rk u-col s-col u-rgb s-rgb
                                            s-rk t-rk s-id t-id s-col t-col s-rt t-rt s-rgb t-rgb
@@ -779,8 +785,10 @@
                           (let ((s (rbg0-sample ra-ix ra-iy 0 chctlb r0-tpon crmd)))
                             (declare (type u16 s))
                             (when (logbitp 15 s) (offer rk-r0 5 (logand s #x7FFF) r0-ccrt r0-rgb)))))))))
-            ;; Final mix: CCCTL/EXCCEN -> Colour Offset -> SDCTL Shadow
-            (let* ((use-lncl (and (not (logbitp 15 ccctl))
+            ;; Final mix: CCCTL/EXCCEN/BOKEN -> Colour Offset -> SDCTL Shadow
+            (when (= x 0) (setq g-prev2 g-cur g-prev1 g-cur))
+            (let* ((use-grad (and boken-on (or (= t-id grad-id) (= s-id grad-id))))
+                   (use-lncl (and (not (logbitp 15 ccctl))
                                   (case t-id
                                     (0 (logbitp 5 lnclen)) (1 (logbitp 0 lnclen)) (2 (logbitp 1 lnclen))
                                     (3 (logbitp 2 lnclen)) (4 (logbitp 3 lnclen)) (5 (logbitp 4 lnclen)) (t nil))))
@@ -797,49 +805,57 @@
                                       (lr (logand lncl-col 31)) (lg (logand (ash lncl-col -5) 31)) (lb (logand (ash lncl-col -10) 31))
                                       (s2r (logand s-col 31)) (s2g (logand (ash s-col -5) 31)) (s2b (logand (ash s-col -10) 31))
                                       (u3r (logand u-col 31)) (u3g (logand (ash u-col -5) 31)) (u3b (logand (ash u-col -10) 31))
-                                      (sr (if use-lncl
-                                              (if (and excc-on (logbitp 5 ccctl))
-                                                  (if (= crmd 0)
-                                                      (if s-ccen (ash (+ lr (ash s2r -1)) -1) (ash (+ lr s2r) -1))
-                                                      (if (= s-rgb 0)
-                                                          lr
-                                                          (if (and s-ccen (= u-rgb 1))
-                                                              (ash (+ lr (ash (+ s2r u3r) -1)) -1)
-                                                              (ash (+ lr s2r) -1))))
-                                                  lr)
-                                              (if (and excc-on s-ccen (or (= crmd 0) (= u-rgb 1)))
-                                                  (ash (+ s2r u3r) -1)
-                                                  s2r)))
-                                      (sg (if use-lncl
-                                              (if (and excc-on (logbitp 5 ccctl))
-                                                  (if (= crmd 0)
-                                                      (if s-ccen (ash (+ lg (ash s2g -1)) -1) (ash (+ lg s2g) -1))
-                                                      (if (= s-rgb 0)
-                                                          lg
-                                                          (if (and s-ccen (= u-rgb 1))
-                                                              (ash (+ lg (ash (+ s2g u3g) -1)) -1)
-                                                              (ash (+ lg s2g) -1))))
-                                                  lg)
-                                              (if (and excc-on s-ccen (or (= crmd 0) (= u-rgb 1)))
-                                                  (ash (+ s2g u3g) -1)
-                                                  s2g)))
-                                      (sb (if use-lncl
-                                              (if (and excc-on (logbitp 5 ccctl))
-                                                  (if (= crmd 0)
-                                                      (if s-ccen (ash (+ lb (ash s2b -1)) -1) (ash (+ lb s2b) -1))
-                                                      (if (= s-rgb 0)
-                                                          lb
-                                                          (if (and s-ccen (= u-rgb 1))
-                                                              (ash (+ lb (ash (+ s2b u3b) -1)) -1)
-                                                              (ash (+ lb s2b) -1))))
-                                                  lb)
-                                              (if (and excc-on s-ccen (or (= crmd 0) (= u-rgb 1)))
-                                                  (ash (+ s2b u3b) -1)
-                                                  s2b)))
+                                      (gr (ash (+ (ash (+ (logand g-prev2 31) (logand g-prev1 31)) -1) (logand g-cur 31)) -1))
+                                      (gg (ash (+ (ash (+ (logand (ash g-prev2 -5) 31) (logand (ash g-prev1 -5) 31)) -1)
+                                                  (logand (ash g-cur -5) 31)) -1))
+                                      (gb (ash (+ (ash (+ (logand (ash g-prev2 -10) 31) (logand (ash g-prev1 -10) 31)) -1)
+                                                  (logand (ash g-cur -10) 31)) -1))
+                                      (sr (if use-grad gr
+                                              (if use-lncl
+                                                  (if (and excc-on (logbitp 5 ccctl))
+                                                      (if (= crmd 0)
+                                                          (if s-ccen (ash (+ lr (ash s2r -1)) -1) (ash (+ lr s2r) -1))
+                                                          (if (= s-rgb 0)
+                                                              lr
+                                                              (if (and s-ccen (= u-rgb 1))
+                                                                  (ash (+ lr (ash (+ s2r u3r) -1)) -1)
+                                                                  (ash (+ lr s2r) -1))))
+                                                      lr)
+                                                  (if (and excc-on s-ccen (or (= crmd 0) (= u-rgb 1)))
+                                                      (ash (+ s2r u3r) -1)
+                                                      s2r))))
+                                      (sg (if use-grad gg
+                                              (if use-lncl
+                                                  (if (and excc-on (logbitp 5 ccctl))
+                                                      (if (= crmd 0)
+                                                          (if s-ccen (ash (+ lg (ash s2g -1)) -1) (ash (+ lg s2g) -1))
+                                                          (if (= s-rgb 0)
+                                                              lg
+                                                              (if (and s-ccen (= u-rgb 1))
+                                                                  (ash (+ lg (ash (+ s2g u3g) -1)) -1)
+                                                                  (ash (+ lg s2g) -1))))
+                                                      lg)
+                                                  (if (and excc-on s-ccen (or (= crmd 0) (= u-rgb 1)))
+                                                      (ash (+ s2g u3g) -1)
+                                                      s2g))))
+                                      (sb (if use-grad gb
+                                              (if use-lncl
+                                                  (if (and excc-on (logbitp 5 ccctl))
+                                                      (if (= crmd 0)
+                                                          (if s-ccen (ash (+ lb (ash s2b -1)) -1) (ash (+ lb s2b) -1))
+                                                          (if (= s-rgb 0)
+                                                              lb
+                                                              (if (and s-ccen (= u-rgb 1))
+                                                                  (ash (+ lb (ash (+ s2b u3b) -1)) -1)
+                                                                  (ash (+ lb s2b) -1))))
+                                                      lb)
+                                                  (if (and excc-on s-ccen (or (= crmd 0) (= u-rgb 1)))
+                                                      (ash (+ s2b u3b) -1)
+                                                      s2b))))
                                       (br (if ccmd (min 31 (+ tr sr)) (ash (+ (* tr (- 31 cc-r)) (* sr (+ cc-r 1))) -5)))
                                       (bg (if ccmd (min 31 (+ tg sg)) (ash (+ (* tg (- 31 cc-r)) (* sg (+ cc-r 1))) -5)))
                                       (bb (if ccmd (min 31 (+ tb sb)) (ash (+ (* tb (- 31 cc-r)) (* sb (+ cc-r 1))) -5))))
-                                 (declare (type u16 tr tg tb lr lg lb s2r s2g s2b u3r u3g u3b sr sg sb br bg bb))
+                                 (declare (type u16 tr tg tb lr lg lb s2r s2g s2b u3r u3g u3b gr gg gb sr sg sb br bg bb))
                                  (wrap 16 (logior (ash bb 10) (ash bg 5) br)))
                                t-col))
                    (co-bit (case t-id (0 6) (1 0) (2 1) (3 2) (4 3) (5 4) (t 5)))
@@ -852,7 +868,8 @@
                                      (and (/= t-id 0) (/= sp-nshad-rk 0) (<= sp-nshad-rk (ash t-rk -3)) sd-en))))
                    (final-col (if do-shad (logand (ash co-col -1) #x3DEF) co-col)))
               (declare (type u8 sec-rt cc-r co-bit) (type u16 cc-col co-col final-col))
-              (mem-write 32 (+ srow (* x 4)) (bgr555-to-rgb888 final-col) :le))))))
+              (setq g-prev2 g-prev1 g-prev1 g-cur)
+              (mem-write 32 (+ srow (* x 4)) (bgr555-to-rgb888 final-col) :le)))))))
     nil))
 
 (defun screen-pixel (x y)
