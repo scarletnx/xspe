@@ -149,7 +149,7 @@ if(XSPE_VK_LIMITS_IS STREQUAL "device")
 endif()
 
 find_program(XSPE_VK_BANS_VAL spirv-val)
-add_test(NAME vk_bans
+xspe_validation_test(NAME vk_bans TOOLS VAL
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/vk_bans.rsp -DSRC=${PROJECT_SOURCE_DIR}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkbans
         "-DLISP=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV}"

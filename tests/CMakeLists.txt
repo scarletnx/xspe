@@ -1515,6 +1515,15 @@ set(CMAKE_REQUIRED_LINK_OPTIONS -m32)
 check_c_source_runs("int main(void) { volatile double x = 1.0; return x * 3.0 == 3.0 ? 0 : 1; }" XSPE_HAVE_I486)
 unset(CMAKE_REQUIRED_FLAGS)
 unset(CMAKE_REQUIRED_LINK_OPTIONS)
+
+# Preserve list-valued -D arguments (especially INPUT) when forwarding a validation script.
+function(xspe_validation_test)
+    cmake_parse_arguments(PARSE_ARGV 0 v "" "NAME;-P" "TOOLS;COMMAND")
+    add_test(NAME ${v_NAME} COMMAND ${v_COMMAND} "-DVALIDATION_TOOLS=${v_TOOLS}"
+        "-DVALIDATION_SCRIPT=${v_-P}" -P ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/validate.cmake)
+    set_tests_properties(${v_NAME} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: missing validation tool")
+endfunction()
+
 foreach(area
         lib
         audio

@@ -26,7 +26,10 @@ execute_process(COMMAND "${CBCAOT}" --dos "${dos_coff}" "${img}"
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cbcaot --dos failed (${rc}):\n${out}${err}")
 endif()
+find_program(LLVM_READOBJ NAMES llvm-readobj)
+find_program(LLVM_OBJDUMP NAMES llvm-objdump)
 execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/dosexe.py" coff "${dos_coff}"
+    "${LLVM_READOBJ}" "${LLVM_OBJDUMP}"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "dosexe.py coff verification failed (${rc}):\n${out}${err}")

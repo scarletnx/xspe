@@ -20,12 +20,12 @@ xspe_eval_test(spirv_module ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/module.lisp)
 find_program(XSPE_SPIRV_VAL spirv-val)
 set(modval_args -DCTIL=$<TARGET_FILE:ctil> "${xspe_test_caches}" -DVAL=${XSPE_SPIRV_VAL})
 set(modval_input ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/module.lisp)
-add_test(NAME spirv_module_val
+xspe_validation_test(NAME spirv_module_val TOOLS VAL
     COMMAND ${CMAKE_COMMAND} ${modval_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/spirv_module_val.rsp "-DINPUT=${modval_input}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spirv
         -DEXPECTED=${XSPE_GOLDEN_DIR}/spirv_module_val.spv -DACCEPT=${XSPE_ACCEPT} -P ${spv_dir}/modval.cmake)
 set_tests_properties(spirv_module_val PROPERTIES LABELS golden)
 if(XSPE_ECL_ORACLE)
-    add_test(NAME spirv_module_val_ecl
+    xspe_validation_test(NAME spirv_module_val_ecl TOOLS VAL
         COMMAND ${CMAKE_COMMAND} ${modval_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/spirv_module_val_ecl.rsp "-DINPUT=${modval_input}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spirv_ecl -DECL=${XSPE_ECL}
             -P ${spv_dir}/modval.cmake)
     set_tests_properties(spirv_module_val_ecl PROPERTIES LABELS oracle)
@@ -57,7 +57,7 @@ add_test(NAME spirv_opt_c
 add_test(NAME spirv_opt_sem
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/spirv_opt_sem.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${spv_dir}/optsem.lisp)
 if(XSPE_SPIRV_VAL)
-    add_test(NAME spirv_opt_val
+    xspe_validation_test(NAME spirv_opt_val TOOLS VAL
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/spirv_opt_val.rsp -DVAL=${XSPE_SPIRV_VAL}
             "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${spv_dir}/opt.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spv_opt
@@ -69,7 +69,7 @@ add_test(NAME spirv_shade
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/spirv_shade.rsp
         --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/shade.lisp)
 if(XSPE_SPIRV_VAL)
-    add_test(NAME spirv_shade_val
+    xspe_validation_test(NAME spirv_shade_val TOOLS VAL
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/spirv_shade_val.rsp -DVAL=${XSPE_SPIRV_VAL}
             "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${spv_dir}/shade.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spv_shade

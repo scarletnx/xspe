@@ -826,7 +826,7 @@ xspe_eval_test(present_clearintt ${XSPE_CORE} ${present_t}/clearintfmt.lisp ${XS
 find_program(XSPE_SPIRV_VAL spirv-val)
 set(XSPE_TEST_SM53_CORPUS "" CACHE PATH "a folder of ScarletNX shader corpus files (*.snxs) for sm53spv_corpus")
 if(XSPE_TEST_SM53_CORPUS)
-    add_test(NAME sm53spv_corpus
+    xspe_validation_test(NAME sm53spv_corpus TOOLS VAL
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/sm53spv_corpus.rsp -DVAL=${XSPE_SPIRV_VAL} -DCORPUS=${XSPE_TEST_SM53_CORPUS}
             "-DINPUT=${present_mx_lisp};${present_t}/sm53corp.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53corp
             -P ${present_t}/corpus.cmake)
@@ -1051,7 +1051,7 @@ xspe_eval_test(present_mxdetile_ga10f_spv ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tes
     ${XSPE_LIB} ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
     ${present_t}/t239det.lisp)
 # GPU compute decode shaders (src/present/texdec.lisp): SPIR-V modules for BC1..BC7, E5B9G9R9, ASTC + spirv-val
-add_test(NAME present_texdec
+xspe_validation_test(NAME present_texdec TOOLS VAL
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_texdec.rsp -DVAL=${XSPE_SPIRV_VAL}
         "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/texdec.lisp"
         -DEXPECTED=${XSPE_GOLDEN_DIR}/present_texdec.out

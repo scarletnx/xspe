@@ -50,7 +50,7 @@ if(grvspv_plans_exact AND XSPE_LVP_ICD)
     set(grv_spv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
         ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
         ${grv_t}/judge.lisp ${grv_t}/onspv.lisp)
-    add_test(NAME grv_judge_spv
+    xspe_validation_test(NAME grv_judge_spv TOOLS VAL
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/grv_judge_spv.rsp
             ${XSPE_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DVAL=${XSPE_SPIRV_VAL}
             -DICD=${XSPE_LVP_ICD} -DPLANS=${grvspv_plans_exact} "-DINPUT=${grv_spv};${grv_t}/faults.lisp;${grv_t}/run.lisp"

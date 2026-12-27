@@ -13,7 +13,8 @@ def read_cstr(buf: bytes, off: int) -> str:
     return buf[off:end].decode("ascii")
 
 
-def verify_coff(data: bytes, path: Path | None = None) -> None:
+def verify_coff(data: bytes, path: Path | None = None, readobj: str | None = None,
+                objdump: str | None = None) -> None:
     assert len(data) >= 168, f"file too small: {len(data)}"
     # 1. COFF IMAGE_FILE_HEADER (20 bytes)
     mach, nscns, timdat, symptr, nsyms, opthdr, flags = struct.unpack_from("<HHIIIHH", data, 0)
@@ -117,16 +118,14 @@ def verify_coff(data: bytes, path: Path | None = None) -> None:
 
     # 7. External LLVM tool decode check when inspecting a standalone COFF file on disk
     if path is not None:
-        readobj = shutil.which("llvm-readobj")
-        if readobj:
+        if readobj and not readobj.endswith("-NOTFOUND"):
             r = subprocess.run([readobj, "--file-headers", "--sections", "--symbols", str(path)],
                                capture_output=True, text=True)
             assert r.returncode == 0, f"llvm-readobj failed:\n{r.stdout}\n{r.stderr}"
             for tok in ("IMAGE_FILE_MACHINE_I386 (0x14C)", "Name: .text", "Name: .data", "Name: .bss",
                         "Name: _start", "Name: cbc_aot_link", "Name: cbc_dos_imports"):
                 assert tok in r.stdout, f"llvm-readobj output missing {tok!r}"
-        objdump = shutil.which("llvm-objdump")
-        if objdump:
+        if objdump and not objdump.endswith("-NOTFOUND"):
             r = subprocess.run([objdump, "-d", "-h", str(path)], capture_output=True, text=True)
             assert r.returncode == 0, f"llvm-objdump failed:\n{r.stdout}\n{r.stderr}"
             assert "<_start>:" in r.stdout and "movl" in r.stdout and "retl" in r.stdout
@@ -136,7 +135,8 @@ def main() -> int:
     mode = sys.argv[1]
     if mode == "coff":
         p = Path(sys.argv[2])
-        verify_coff(p.read_bytes(), p)
+        tools = sys.argv[3:] or [shutil.which("llvm-readobj"), shutil.which("llvm-objdump")]
+        verify_coff(p.read_bytes(), p, *tools)
     elif mode == "stubbed":
         coff_path = Path(sys.argv[2])
         exe_path = Path(sys.argv[3])

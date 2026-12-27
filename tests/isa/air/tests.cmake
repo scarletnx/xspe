@@ -27,7 +27,7 @@ if(APPLE)
         set(air_val_live ON)
     endif()
 endif()
-add_test(NAME air_val
+xspe_validation_test(NAME air_val TOOLS READOBJ LLVMDIS AIRVAL_PYTHON
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/air_val.rsp ${XSPE_CC_ARG}
         "-DLISP=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${XSPE_AIR}" -DGEN=${air_dir}/emit.lisp
         "-DMODULES=vs=vs_main=vertex;fs=fs_main=fragment;cs=cs_main=kernel;tw=cs_main=kernel;pv=cs_main=kernel"
