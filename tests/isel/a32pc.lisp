@@ -22,7 +22,7 @@
 
 (defun a32pc-check-search (label isa names checks)
   (let* ((host (isel-host :x86))
-         (results (guest-search isa host :names names :fresh t))
+         (results (guest-search isa host :names names))
          (total-variants 0)
          (proved 0)
          (verified 0))

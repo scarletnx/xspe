@@ -87,8 +87,8 @@
      it the instruction is refused, the same on every machine and at every load, and a search refused so
      may run again with a larger budget. Measured on A64 -> x86-64 (819 searches): the median takes 1248
      steps; the heaviest that end take 30545589 (SUBS of an extended register, 32 bits) and 23956122 (the
-     same, 64 bits); CRC32 and CRC32C take past 50000000, and are cut. A worker's earlier items change an
-     instruction's steps by about a tenth (GUEST-SEARCH :fresh), so no search is near the budget. About
+     same, 64 bits); CRC32 and CRC32C take past 50000000, and are cut. An instruction's steps
+     are the same whatever its worker searched before (GUEST-SEARCH). About
      70000 steps a second: the heaviest search that ends takes some 400 s")
 
   (defvar *auto-pair-limit* *auto-pair-default-limit*
