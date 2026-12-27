@@ -166,7 +166,7 @@ if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME ctil_mux COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mux -P ${xspe_tests}/ctil/mux.cmake)
     add_test(NAME eval_lowcmp_parts COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_lowcmp_parts.rsp
-        -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}" -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DLOWCMP=${xspe_tests}/lowcmp.cmake
+        -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}" "-DCC_LAUNCHER=${xspe_cc_launcher_esc}" -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DLOWCMP=${xspe_tests}/lowcmp.cmake
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lowcmp_parts -P ${xspe_tests}/eval/lowcmp_parts.cmake)
 endif()
 # ctil --profile (tools/btil/src/prof.c): the Lisp functions' CPU time, in ctil and in its workers (SIGPROF: not Windows)
@@ -524,6 +524,7 @@ add_test(NAME ctil_selfhost_fixpoint
     COMMAND ${CMAKE_COMMAND}
         -DSELFHOST=$<TARGET_FILE:ctil_selfhost>
         -DCC=${CMAKE_C_COMPILER}
+        "-DCC_LAUNCHER=${xspe_cc_launcher_esc}"
         -DPRELUDE=${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         -DCLSYMS=${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp
         -DCORE_STUB=${PROJECT_SOURCE_DIR}/tools/ctil/src/core_stub.lisp

@@ -12,8 +12,10 @@
 #       -DOUT=<dir> -P ccache.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${MODULE})
-# the build passes the compiler and its flags with each ";" escaped (XSPE_CC_ARG): a list here
+# the build passes the compiler and its flags with each ";" escaped (XSPE_CC_ARG): a list here;
+# strip any inherited -ffile-prefix-map so each synthetic tree supplies its own
 set(cc ${CC})
+list(FILTER cc EXCLUDE REGEX "^-ffile-prefix-map=")
 file(REMOVE_RECURSE ${OUT})
 foreach(t a b)
     file(MAKE_DIRECTORY ${OUT}/src-${t}/rt ${OUT}/tree-${t}/gen)

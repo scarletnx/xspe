@@ -19,22 +19,43 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil_selfhost_fixpoint: stage1->stage2 failed (${rc}):\n${s2o}\n${s2e}")
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 set(link_flags)
 if(MSVC)
     set(cc_flags /W4 /O2 /Fe:${stage2_exe})
     list(APPEND link_flags /link /STACK:8388608)
+    execute_process(COMMAND ${CC} ${cc_flags}
+            "-DCTIL_PRELUDE=\"${PRELUDE}\"" "-DCTIL_CLSYMS=\"${CLSYMS}\"" "-DCTIL_CORE_STUB=\"${CORE_STUB}\""
+            "${stage2_c}" "${CLI_C}" ${link_flags}
+        OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "ctil_selfhost_fixpoint: stage2 compile failed (${rc}):\n${co}\n${ce}")
+    endif()
 else()
-    set(cc_flags -std=c99 -Wall -Wextra -Werror -O2 -o ${stage2_exe})
     if(WIN32)
         list(APPEND link_flags -Wl,--stack,8388608)
     endif()
-endif()
-execute_process(COMMAND ${CC} ${cc_flags}
-        "-DCTIL_PRELUDE=\"${PRELUDE}\"" "-DCTIL_CLSYMS=\"${CLSYMS}\"" "-DCTIL_CORE_STUB=\"${CORE_STUB}\""
-        "${stage2_c}" "${CLI_C}" ${link_flags}
-    OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
-if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "ctil_selfhost_fixpoint: stage2 compile failed (${rc}):\n${co}\n${ce}")
+    # compile stage2_c without absolute path defines so it hits ccache across worktrees;
+    # only selfhost_cli.c reads CTIL_PRELUDE / CTIL_CLSYMS / CTIL_CORE_STUB
+    set(stage2_obj "${OUT}/stage2.o")
+    set(cli_obj "${OUT}/cli.o")
+    execute_process(COMMAND ${CC_LAUNCHER} ${CC} -std=c99 -Wall -Wextra -Werror -O2 -c "${stage2_c}" -o "${stage2_obj}"
+        OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "ctil_selfhost_fixpoint: stage2.c compile failed (${rc}):\n${co}\n${ce}")
+    endif()
+    execute_process(COMMAND ${CC_LAUNCHER} ${CC} -std=c99 -Wall -Wextra -Werror -O2
+            "-DCTIL_PRELUDE=\"${PRELUDE}\"" "-DCTIL_CLSYMS=\"${CLSYMS}\"" "-DCTIL_CORE_STUB=\"${CORE_STUB}\""
+            -c "${CLI_C}" -o "${cli_obj}"
+        OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "ctil_selfhost_fixpoint: selfhost_cli.c compile failed (${rc}):\n${co}\n${ce}")
+    endif()
+    execute_process(COMMAND ${CC} "${stage2_obj}" "${cli_obj}" ${link_flags} -o "${stage2_exe}"
+        OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "ctil_selfhost_fixpoint: stage2 link failed (${rc}):\n${co}\n${ce}")
+    endif()
 endif()
 
 execute_process(COMMAND "${stage2_exe}" --prelude "${PRELUDE}" --clsyms "${CLSYMS}" --core-stub

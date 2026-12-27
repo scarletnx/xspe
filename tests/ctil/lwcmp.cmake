@@ -50,11 +50,8 @@ foreach(f ${FILES})
     if(EXISTS "${fdir}/${stem}.harness.c")
         list(APPEND extra_c "${fdir}/${stem}.harness.c")
     endif()
-    execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror -O2 -o "${lisp_exe}" "${lisp_c}" ${extra_c}
-        OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
-    if(NOT rc EQUAL 0)
-        message(FATAL_ERROR "ctil_lower: strict C99 compile failed for ${lisp_c}:\n${co}\n${ce}")
-    endif()
+    xspe_cc_build("${lisp_exe}" FLAGS -std=c99 -Wall -Wextra -Werror -O2 SOURCES "${lisp_c}" ${extra_c})
+    file(REMOVE_RECURSE "${lisp_exe}.o.d")
     execute_process(COMMAND "${lisp_exe}" OUTPUT_VARIABLE lisp_out ERROR_VARIABLE le RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "ctil_lower: ${lisp_exe} exited ${rc}:\n${le}")
@@ -73,13 +70,11 @@ foreach(f ${FILES})
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "ctil_lower: reference ctil --emit failed for ${f}:\n${bo}\n${be}")
         endif()
-        execute_process(COMMAND ${CC} -std=c99 -O2 ${cc_prefix} ${host_inc}
-                -include "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.h"
-                -o "${btil_exe}" "${btil_c}" "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c" ${host_src} ${host_libs}
-            OUTPUT_VARIABLE bco ERROR_VARIABLE bce RESULT_VARIABLE rc)
-        if(NOT rc EQUAL 0)
-            message(FATAL_ERROR "ctil_lower: reference compile failed for ${btil_c}:\n${bco}\n${bce}")
-        endif()
+        xspe_cc_build("${btil_exe}"
+            FLAGS -std=c99 -O2 ${cc_prefix} ${host_inc} -include "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.h"
+            SOURCES "${btil_c}" "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c" ${host_src}
+            LINK ${host_libs})
+        file(REMOVE_RECURSE "${btil_exe}.o.d")
         execute_process(COMMAND "${btil_exe}" OUTPUT_VARIABLE btil_out ERROR_VARIABLE bre RESULT_VARIABLE rc)
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "ctil_lower: reference ${btil_exe} exited ${rc}:\n${bre}")
