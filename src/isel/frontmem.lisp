@@ -26,26 +26,6 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
-  (defvar *guest-address-maps* nil
-    "((isa function address-arg size-arg ranges) ...): DEFINE-GUEST-ADDRESS-MAP's declarations")
-
-  (defmacro define-guest-address-map (isa function &key (address 1) size ranges (when t))
-    "declare that a call (FUNCTION cpu ...) of ISA's, its argument ADDRESS (0 the CPU) a virtual address
-     VA and its argument SIZE the access's bytes (a constant at each call), is in each of RANGES ((low
-     high physical) ...: LOW <= VA <= HIGH) the expression PHYSICAL of VA (the symbol VA), with no effect,
-     where VA is a multiple of the size and WHEN holds: a test of the state, in the description's terms
-     (the VR4300's kernel mode, which its Status gives), part of the guard (header)"
-    `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *guest-address-maps*
-             (cons (list ',isa ',function ,address ,size ',ranges ',when)
-                   (remove-if (lambda (m) (and (eq (first m) ',isa) (eq (second m) ',function)))
-                              *guest-address-maps*)))
-       ',function))
-
-  (defun guest-address-maps (isa)
-    "ISA's declared address maps"
-    (remove-if-not (lambda (m) (eq (first m) isa)) *guest-address-maps*))
-
   (defun guest-address-map-call (map form &optional env (guard t))
     "FORM, a call of MAP's function, as the header's guarded expression, or nil when its size is not a
      constant or its address is the translator's (below). ENV: ((variable . form) ...), the LET
@@ -54,32 +34,17 @@
       (declare (ignore fn))
       (let* ((args (cdr form))
              (va (nth address args))
-             (bytes (and size (nth size args)))
-             (v (intern "VA" :isel)))
+             (bytes (and size (nth size args))))
         ;; an address of the pc and the fields alone (a branch's target) is the translator's: the call stays,
         ;; and the translator runs it (frontflow.lisp)
         (when (and va (or (null size) (integerp bytes))
                    (or size (flow-reads-state-p (sublis env va) (flow-control-names (find-control isa nil)))))
-          (let ((in (cons 'or (loop for (lo hi) in ranges collect `(and (<= ,lo ,v) (<= ,v ,hi)))))
-                (phys (if (every (lambda (r) (equal (third r) (third (first ranges)))) (cdr ranges))
-                          (subst v 'va (third (first ranges)))
-                          (let ((x 0))
-                            (dolist (r (reverse ranges) x)
-                              (setq x (if (eq x 0)
-                                          (subst v 'va (third r))
-                                          `(if (and (<= ,(first r) ,v) (<= ,v ,(second r))) ,(subst v 'va (third r)) ,x))))))))
-            (if guard
-                `(let ((,v ,va))
-                   (if (not (and ,@(and (not (eq when t)) (list when)) ,in
-                                 ,@(and bytes (> bytes 1) (list `(= (logand ,v ,(1- bytes)) 0)))))
-                       (core::raise :address-map)
-                       ,phys))
-                `(let ((,v ,va)) ,phys)))))))
+          (guest-address-map-expr va bytes ranges when guard (intern "VA" :isel))))))
 
   (defun guest-address-map-body (isa body &optional (guard t))
-    "BODY (forms) with each call of ISA's declared address maps read as its guarded expression; BODY
-     itself when ISA declares none or no call is rewritten. A second value: true when one was"
-    (let ((maps (guest-address-maps isa)) (hit nil))
+    "BODY (forms) with each call (or :mem access) of ISA's declared address maps read as its guarded
+     expression; BODY itself when ISA declares none or no form is rewritten. A second value: true when one was"
+    (let* ((maps (guest-address-maps isa)) (mem-map (find :mem maps :key #'second)) (hit nil))
       (if (null maps)
           (values body nil)
           (labels ((walk (x env)
@@ -100,7 +65,15 @@
                                               (if (listp (cdr x)) (mapcar (lambda (y) (walk y env)) (cdr x)) (cdr x))))
                                      (m (and (symbolp (car x)) (find (car x) maps :key #'second)))
                                      (r (and m (guest-address-map-call m x env guard))))
-                                (if r (progn (setq hit t) r) x))))))
+                                (cond (r (setq hit t) r)
+                                      ((and mem-map (member (car x) '(mem-read mem-write)) (integerp (second x)) (third x))
+                                       (setq hit t)
+                                       (list* (car x) (second x)
+                                              (guest-address-map-expr (third x) (ash (second x) -3)
+                                                                      (fifth mem-map) (if (nthcdr 5 mem-map) (sixth mem-map) t)
+                                                                      guard (intern "VA" :isel))
+                                              (cdddr x)))
+                                      (t x)))))))
             (let ((out (mapcar (lambda (y) (walk y nil)) body)))
               (values out hit))))))
 

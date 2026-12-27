@@ -852,11 +852,7 @@
            (when (and mem store (not space) *rec-gen-store-watch* *rec-gen-store-slow*)
              (let ((ck (funcall new-var 'u8)) (cl (funcall new-var 'u8)))
                (funcall emit `(setq ,ck (rec-temp) ,cl (rec-temp)))
-               (funcall emit `(setq ,*rec-gen-store-slow*
-                                    (rec-emit-code-line-check ,addr ,(first *rec-gen-store-watch*)
-                                                              ,(second *rec-gen-store-watch*)
-                                                              (host-rec-lines-at ,(third *rec-gen-store-watch*))
-                                                              ,ck ,cl)))
+               (funcall emit `(setq ,*rec-gen-store-slow* ,(rec-gen-store-watch-form addr ck cl)))
                (funcall emit `(rec-temp-free ,cl 255))
                (funcall emit `(rec-temp-free ,ck 255))))
            (flet ((role (role)
