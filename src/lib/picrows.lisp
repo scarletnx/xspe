@@ -82,7 +82,19 @@
                 (when still (list :still still))
                 (when page
                   (list :page page :pages (/ count page) :marks marks :seen (or seen '(p t)) :copies (or copies (* 2 (/ count page)))
-                        :zero-unmapped zero-unmapped)))))))
+                        :zero-unmapped zero-unmapped))))))
+
+  (defun rows-values-array (values)
+    "When VALUES reads (AREF ARR 0)..(AREF ARR N-1) from one array ARR, return ARR; else NIL."
+    (when (and values (consp (second (first values))) (eq (first (second (first values))) 'aref))
+      (let ((arr (second (second (first values)))))
+        (when (and (symbolp arr)
+                   (loop for v in values for i from 0
+                         always (let ((f (second v)))
+                                  (and (consp f) (eq (first f) 'aref)
+                                       (eq (second f) arr) (eql (third f) i)
+                                       (null (cdddr f))))))
+          arr)))))
 
 (defun rows-more (what most given)
   (declare (type string what) (type u32 most given))
@@ -125,7 +137,11 @@
   (let* ((desc (find-isa isa)) (key (isa-state desc)) (wtype (if (> (core::isa-word-bits desc) 32) 'u64 'u32))
          (w (eval (first size))) (h (eval (second size))) (nw (first program))
          (mems (loop for m in memories for i from 0 collect (append (rows-memory name key m) (list :number i))))
-         (paged (remove-if-not (lambda (m) (getf m :page)) mems)) (still (remove-if-not (lambda (m) (getf m :still)) mems)) (np (length paged)) (stride (+ np (length values))))
+         (paged (remove-if-not (lambda (m) (getf m :page)) mems)) (still (remove-if-not (lambda (m) (getf m :still)) mems)) (np (length paged)) (nv (length values)) (stride (+ np nv))
+         (val-arr (rows-values-array values))
+         (val-mosts (when val-arr
+                      (loop for (r) in values
+                            collect (- (ash 1 (core::rf-width (core::regs-file key (if (consp r) (first r) r)))) 1)))))
     (labels ((sym (fmt &rest args) (intern (string-upcase (apply #'format nil fmt name args))))
              (global (fmt &rest args) (intern (string-upcase (apply #'format nil (concatenate 'string "*~A-" fmt "*") name args))))
              (slot (r) (core::rf-slot (core::regs-file key r)))
@@ -134,8 +150,8 @@
              (of (m what) (global "~A~D" what (getf m :number))))
       (let ((*state* (global "state")) (*rows* (global "rows")) (*draw* (global "draw")) (*first* (global "first")) (*draws* (global "draws"))
             (*words* (global "words")) (*next* (global "next")) (*from* (global "from")) (*partly* (global "partly")) (*picture* (global "picture")) (*said* (global "said")) (*late* (global "late"))
-            (*more* (global "more")) (*frozen* (global "frozen")) (*wide* (if now (global "wide") w)) (*high* (if now (global "high") h))
-            (make-lines (sym "~A-make-lines")) (line (sym "~A-line")) (keep (sym "~A-keep"))
+            (*more* (global "more")) (*frozen* (global "frozen")) (*most* (global "most")) (*wide* (if now (global "wide") w)) (*high* (if now (global "high") h))
+            (make-lines (sym "~A-make-lines")) (line (sym "~A-line")) (keep (sym "~A-keep")) (wide-reg (sym "~A-wide-reg"))
             (restart (sym "~A-restart")) (reset (sym "~A-picture-reset")))
         `(progn
            (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -151,6 +167,7 @@
                     (type (simple-array u32 (,(+ h 1))) ,*first*) (type (simple-array ,wtype (,(* h nw))) ,*words*)
                     (type (simple-array u32 (,(* w h))) ,*picture*) (type u32 ,*draws* ,*next* ,*from* ,*partly* ,*said* ,*late* ,*more* ,*frozen* ,@(when now (list *wide* *high*)))
                     (type ,key ,*state*)
+                    ,@(when val-arr `((type (simple-array u32 (,nv)) ,*most*)))
                     ,@(loop for m in still collect `(type u64 ,(of m "still")))
                     ,@(loop for m in paged
                             append `((type (simple-array (unsigned-byte 16) (,(* h (getf m :pages)))) ,(of m "table"))
@@ -169,6 +186,8 @@
            (defparameter ,*late* 0 "1: a line came out of its order, and it was said")
            (defparameter ,*more* 0 "1: more was given than there is room for, and it was said")
            (defparameter ,*frozen* 0 "1: memories are unchanged across lines of this frame, so keep runs once on line 0")
+           ,@(when val-arr
+               `((defvar ,*most* (make-array ,nv :element-type 'u32 :initial-contents ',val-mosts) "maximum value of each line register")))
            ,@(when now `((defparameter ,*wide* 0 "the picture's pixels a line") (defparameter ,*high* 0 "and its lines")))
            ,@(loop for m in paged
                    append `((defvar ,(of m "table") (make-array ,(* h (getf m :pages)) :element-type '(unsigned-byte 16) :initial-element 0)) ; band, page: 0 or its copy and 1
@@ -176,7 +195,8 @@
                             (defparameter ,(of m "bands") 0) (defparameter ,(of m "used") 0)))
            ,@(loop for m in still collect `(defparameter ,(of m "still") #xFFFFFFFFFFFFFFFF "the :STILL whose words the state has, none yet"))
            ;; made anew with each picture: no part of a state
-           (define-run-variables ,*state* ,*rows* ,*draw* ,*first* ,*words* ,*picture* ,*draws* ,*next* ,*from* ,*partly* ,*said* ,*late* ,*more* ,*frozen* ,@(when now (list *wide* *high*))
+           (define-run-variables ,*state* ,*rows* ,*draw* ,*first* ,*words* ,*picture* ,*draws* ,*next* ,*from* ,*partly* ,*said* ,*late* ,*more* ,*frozen*
+             ,@(when val-arr (list *most*)) ,@(when now (list *wide* *high*))
              ,@(loop for m in paged append (list (of m "table") (of m "pool") (of m "bands") (of m "used")))
              ,@(loop for m in still collect (of m "still")))
 
@@ -279,6 +299,17 @@
                         (setf (aref ,*rows* (+ (* y ,stride) ,i)) ,(of m "bands"))))
              1)
 
+           ,@(when val-arr
+               `((declaim (notinline ,wide-reg))
+                 (defun ,wide-reg (idx most v)
+                   "cold helper: report an out-of-range value for line register IDX"
+                   (declare (type u32 idx most v) (ignorable idx most v))
+                   (case idx
+                     ,@(loop for (r) in values for m in val-mosts for i from 0
+                             unless (= m #xFFFFFFFF)
+                             collect `(,i (rows-wide ,(format nil "~(~A~)'s register ~A" name (symbol-name (if (consp r) (first r) r))) most v))))
+                   nil)))
+
            (defun ,line (y)
              ,(format nil "line Y of ~(~A~)'s picture begins" name)
              (declare (type u32 y))
@@ -307,16 +338,24 @@
                    (,keep y)))
              (let ((row-base (* y ,stride)))
                (declare (type u32 row-base) (ignorable row-base))
-               ,@(loop for (r form) in values for i from np
-                       collect (let ((most (- (ash 1 (core::rf-width (core::regs-file key (if (consp r) (first r) r)))) 1)))
-                                 (if (= most #xFFFFFFFF)
-                                     `(setf (aref ,*rows* (+ row-base ,i)) ,form)
-                                     `(let ((v ,form))
-                                        (declare (type u32 v))
-                                        (when (and (> v ,most) (= ,*said* 0))
-                                          (setq ,*said* 1)
-                                          (rows-wide ,(format nil "~(~A~)'s register ~A" name (symbol-name (if (consp r) (first r) r))) ,most v))
-                                        (setf (aref ,*rows* (+ row-base ,i)) (logand v ,most)))))))
+               ,@(if val-arr
+                     `((dotimes (i ,nv)
+                         (let ((v (aref ,val-arr i)) (m (aref ,*most* i)))
+                           (declare (type u32 v m))
+                           (when (and (> v m) (= ,*said* 0))
+                             (setq ,*said* 1)
+                             (,wide-reg i m v))
+                           (setf (aref ,*rows* (+ row-base ,np i)) (logand v m)))))
+                     (loop for (r form) in values for i from np
+                           collect (let ((most (- (ash 1 (core::rf-width (core::regs-file key (if (consp r) (first r) r)))) 1)))
+                                     (if (= most #xFFFFFFFF)
+                                         `(setf (aref ,*rows* (+ row-base ,i)) ,form)
+                                         `(let ((v ,form))
+                                            (declare (type u32 v))
+                                            (when (and (> v ,most) (= ,*said* 0))
+                                              (setq ,*said* 1)
+                                              (rows-wide ,(format nil "~(~A~)'s register ~A" name (symbol-name (if (consp r) (first r) r))) ,most v))
+                                            (setf (aref ,*rows* (+ row-base ,i)) (logand v ,most))))))))
              (let ((same (> ,*draws* 0)) (at (* ,*draws* ,nw)))
                (declare (type u32 at))
                (dotimes (,(second program) ,nw)

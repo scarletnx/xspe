@@ -23,4 +23,7 @@ a change that nobody marked: missed by the processor's, missed by the graphics c
 a memory that is still: the first picture (0 16), the second (0 0), with other paints and their number (0 16)
 its number was forgotten: missed
 pixelpicture still cache and frozen capture: 3 pictures, reads 16 -> 0 -> 16, hashes match
+picture rows: arr-rows's register SHIFT holds 0000003F at most and is given 00000064: its low bits are taken
+arr-rows looped values and wide-reg check: 0 mismatches
+layerrows all-lines hoist: r0 reads 1 vs 16, 0 mismatches
 [exit 0]
