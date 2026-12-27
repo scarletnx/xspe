@@ -83,7 +83,7 @@ blocks 1008, run 870 (went on through links 15)
 instructions native 11184
 instructions fallback 3119
 branches 664 (native slots 215)
-native loads: lb lbu lh lhu lw ld lwu
+native loads: lb lbu lh lhu lw ld lwu lwl
 bc1 branches: 4 native, 12/12 cases same
 branches to themselves: 5/5 cases same, instructions counted 784
 vr4300: an HLE build's pc is 32 bits: a jump, a branch, an ERET or a fall-through to an address that is not a sign-extended 32-bit one is refused
