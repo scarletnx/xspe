@@ -1105,18 +1105,14 @@ set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
     ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_ISEL_GRVXL} ${XSPE_PRESENT_DX12}
     ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpupresent.lisp)
+list(REMOVE_DUPLICATES present_mx_dx12_lisp)
 xspe_eval_test(present_mxdx12_trace ${present_mx_dx12_lisp} ${present_t}/mxdx12.lisp ${present_t}/mxdx12trace.lisp)
-xspe_ctil_opts(TESTS present_mxdx12_trace OPTS --workers ${XSPE_CTIL_WORKERS})
-set_tests_properties(present_mxdx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_eval_test(present_dx12_sync_targets ${present_mx_dx12_lisp} ${present_t}/dx12synctargets.lisp)
-xspe_ctil_opts(TESTS present_dx12_sync_targets OPTS --workers ${XSPE_CTIL_WORKERS})
-set_tests_properties(present_dx12_sync_targets PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 add_test(NAME present_dx12_d24_wb_lisp
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_d24_wb_lisp.rsp --eval ${xspe_ctil_cache_args}
         ${present_mx_dx12_lisp} ${present_t}/dx12_d24_wb.lisp)
-xspe_ctil_opts(TESTS present_dx12_d24_wb_lisp OPTS --workers ${XSPE_CTIL_WORKERS})
+set_property(GLOBAL PROPERTY xspe_input_present_dx12_d24_wb_lisp "${present_mx_dx12_lisp};${present_t}/dx12_d24_wb.lisp")
 set_tests_properties(present_dx12_d24_wb_lisp PROPERTIES
-    PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: present_dx12_d24_wb_lisp")
 set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/sys/nx/mode_mle.lisp
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
@@ -1132,8 +1128,8 @@ add_test(NAME present_mxdx12_emit
         "-DINPUT=${present_mx_dx12_lisp};${present_t}/mxdx12.lisp;${present_t}/mxdx12gpu.lisp"
         -DEMIT_ONLY=ON -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mxdx12_emit
         ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
-xspe_ctil_opts(TESTS present_mxdx12_emit OPTS --workers ${XSPE_CTIL_WORKERS})
-set_tests_properties(present_mxdx12_emit PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+set_property(GLOBAL PROPERTY xspe_input_present_mxdx12_emit "${present_mx_dx12_lisp};${present_t}/mxdx12.lisp;${present_t}/mxdx12gpu.lisp")
+set(present_mxdx12_search_tests present_mxdx12_trace present_dx12_sync_targets present_dx12_d24_wb_lisp present_mxdx12_emit)
 if(WIN32)
     add_test(NAME present_mxdx12_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mxdx12_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
@@ -1142,9 +1138,11 @@ if(WIN32)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mxdx12_gpu.out
             -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mxdx12_gpu
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
-    xspe_ctil_opts(TESTS present_mxdx12_gpu OPTS --workers ${XSPE_CTIL_WORKERS})
-    set_tests_properties(present_mxdx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+    set_property(GLOBAL PROPERTY xspe_input_present_mxdx12_gpu "${present_mx_dx12_lisp};${present_t}/mxdx12.lisp;${present_t}/mxdx12gpu.lisp")
+    set_tests_properties(present_mxdx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
+    list(APPEND present_mxdx12_search_tests present_mxdx12_gpu)
 endif()
+xspe_search_fixture(present_mxdx12_search TESTS ${present_mxdx12_search_tests} INPUT ${present_mx_dx12_lisp})
 endif()  # XSPE_DEV_GPU_NVGPU_GM20B AND XSPE_ISEL_MXGFX
 
 # Metal 4 presenter (src/present/mtl*.lisp): eval/trace on all hosts and live Apple GPU under MTL_DEBUG_LAYER=1

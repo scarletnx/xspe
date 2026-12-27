@@ -31,6 +31,17 @@
                                 (min limit (1+ (loop for z in (cdr y) sum (size z)))))))))
         (size x))))
 
+  (defun form-dag-size (x)
+    "the number of distinct cons cells in X (outside QUOTE), each shared cell counted once"
+    (let ((seen (make-hash-table :test 'eq)) (n 0))
+      (labels ((walk (y)
+                 (when (and (consp y) (not (eq (car y) 'quote)) (not (gethash y seen)))
+                   (setf (gethash y seen) t)
+                   (incf n)
+                   (when (listp (cdr y)) (mapc #'walk y)))))
+        (walk x)
+        n)))
+
   (defun dag-hoist (x keep-p name)
     "-> X with each form read two or more times in it that KEEP-P takes written as (NAME form k), k its
      number, and the bindings ((leaf . form) ...) of those forms, each written so too, an inner form

@@ -26,7 +26,9 @@
          (list (list :key "spux86" :what "SPU -> x86-64" :isa 'isa.spu::spu :parts 4
                      :var 'isel::*spu-glue-tilings*
                      :search (lambda (part parts)
-                               (isel:auto-pair-search 'isa.spu::spu :x86 :part part :parts parts))))))))
+                               (isel:auto-pair-search 'isa.spu::spu :x86 :part 0 :parts 1
+                                                      :names (core:insn-balanced-part-names 'isa.spu::spu part parts nil
+                                                                                            #'isel::insn-canon))))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (when *spu-glue-ready*

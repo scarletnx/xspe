@@ -202,6 +202,38 @@
           when (and (insn-in-part-p i part parts) (or (null names) (member (insn-name i) names)))
             collect (insn-name i)))
 
+  (defun insn-balanced-part-names (isa part parts names &optional form-fn)
+    "the names of ISA's instructions in shard PART of PARTS (of NAMES alone when given), in ISA's order,
+     packed greedily (LPT) by each instruction's form DAG size times its small-field (<= 2 bit) branch
+     factor; FORM-FN maps an insn-info to its expanded form (defaulting to INSN-BODY)"
+    (let ((all (loop for i in (sort (copy-list (isa-insn-list isa)) #'< :key #'insn-index)
+                     when (or (null names) (member (insn-name i) names))
+                       collect i)))
+      (if (<= parts 1)
+          (mapcar #'insn-name all)
+          (let* ((wfn (or form-fn #'insn-body))
+                 (weighted (mapcar (lambda (i)
+                                     (let ((m 1))
+                                       (dolist (f (insn-fields i))
+                                         (when (<= (third f) 2)
+                                           (setf m (min 64 (* m (ash 1 (third f)))))))
+                                       (cons i (* (max 1 (form-dag-size (funcall wfn i))) m))))
+                                   all))
+                 (sorted (sort weighted (lambda (a b)
+                                          (or (> (cdr a) (cdr b))
+                                              (and (= (cdr a) (cdr b))
+                                                   (< (insn-index (car a)) (insn-index (car b))))))))
+                 (loads (make-array parts :initial-element 0))
+                 (buckets (make-array parts :initial-element nil)))
+            (dolist (pair sorted)
+              (let ((best 0))
+                (loop for k from 1 below parts
+                      when (< (aref loads k) (aref loads best))
+                        do (setf best k))
+                (incf (aref loads best) (cdr pair))
+                (push (car pair) (aref buckets best))))
+            (mapcar #'insn-name (sort (copy-list (aref buckets part)) #'< :key #'insn-index))))))
+
   (defun insn-form-tag (isa name)
     "the tag of the top-level form that defines ISA's instruction NAME (ctil's %FORM-TAG): what ctil read,
      less the other instructions' forms, names a search of NAME alone (KEYED-PLANS)"

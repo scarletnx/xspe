@@ -13,10 +13,13 @@
                :narrow-scalar t :limit 3600 :var '*ppca64-auto*
                :search (lambda (part parts cache-file)
                          (auto-pair-plans "ppu -> a64, every instruction" 'isa.ppc::ppu (isel-host :a64)
-                                          :part part :parts parts :narrow-scalar t :limit 3600
+                                          :part 0 :parts 1 :narrow-scalar t :limit 3600
+                                          :names (insn-balanced-part-names 'isa.ppc::ppu part parts nil #'insn-canon)
                                           :cache-file cache-file)))
          (list :key "spua64" :what "spu -> a64, every instruction" :isa 'isa.spu::spu :parts 32 :auto t
                :limit 3600 :var '*spua64-auto*
                :search (lambda (part parts cache-file)
                          (auto-pair-plans "spu -> a64, every instruction" 'isa.spu::spu (isel-host :a64)
-                                          :part part :parts parts :limit 3600 :cache-file cache-file))))))
+                                          :part 0 :parts 1 :limit 3600
+                                          :names (insn-balanced-part-names 'isa.spu::spu part parts nil #'insn-canon)
+                                          :cache-file cache-file))))))

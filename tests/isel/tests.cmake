@@ -1441,11 +1441,16 @@ add_test(NAME isel_satkept
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/satkept -P ${CMAKE_CURRENT_LIST_DIR}/satkept.cmake)
 # every A64 instruction on the x86-64 table with no list (src/isel/autopair.lisp, the recompiler's plans): which have a
 # proved plan, and each refusal's reason; a sixteenth of the instructions per test (ctil --set part=K)
+if(XSPE_CTIL_WORKERS GREATER 2)
+    set(isel_a64_auto_workers 2)
+else()
+    set(isel_a64_auto_workers ${XSPE_CTIL_WORKERS})
+endif()
 foreach(k RANGE 0 15)
     xspe_eval_test(isel_a64x86auto_${k} ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
         ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86au.lisp)
-    set_tests_properties(isel_a64x86auto_${k} PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
-    xspe_ctil_opts(TESTS isel_a64x86auto_${k} OPTS --workers ${XSPE_CTIL_WORKERS} --set part=${k})
+    set_tests_properties(isel_a64x86auto_${k} PROPERTIES PROCESSORS ${isel_a64_auto_workers})
+    xspe_ctil_opts(TESTS isel_a64x86auto_${k} OPTS --workers ${isel_a64_auto_workers} --set part=${k})
 endforeach()
 # A64 on the A64 table, the zero-file auto pair a64a64 (cmake/pairplans.cmake): nx and ounce
 # programs recompiled on an A64 host (#2046). Proves wide-space access, sample plans, lazy NZCV, and mutants.

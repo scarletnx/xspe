@@ -793,6 +793,7 @@ xspe_eval_test(rec_spui386_ends ${rec_spu_i386_lisp} ${CMAKE_CURRENT_LIST_DIR}/s
 # Lowered IA-32 SPU declared-space call sequence (src/rec/space.lisp, rec-space-store-check)
 xspe_lower_run(rec_spui386_space rec_spui386_space NO_ECL ${rec_spu_i386_lisp}
     ${CMAKE_CURRENT_LIST_DIR}/spui386space.lisp)
+xspe_search_fixture(rec_spui386_search TESTS rec_spui386_ends rec_spui386_space INPUT ${rec_spu_i386_lisp})
 # A64 recompiled onto A64, rec_a64_x86's programs and golden lines on an AArch64 host: the blocks run and read the
 # wide space at its base
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" AND XSPE_HOST STREQUAL "a64")
@@ -1409,8 +1410,8 @@ set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/p
     ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/genx86.lisp ${rec_core}/guest.lisp ${rec_t}/spuglue.lisp)
 xspe_eval_test(rec_spuenc ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/spuenc.lisp)
-# its SPU plan search (spuglue.lisp's, in the pinned selection)
-xspe_search_fixture(rec_spuenc_search TESTS rec_spuenc INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu})
+# its SPU plan search (spuglue.lisp's, in the pinned selection) in 4 parallel search-cache shards
+xspe_rec_sharded_search(rec_spuenc_search 4 TESTS rec_spuenc INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu})
 # SPU channel call lowering (rdch, wrch, rchcnt) through spu.lisp: decode, block formation,
 # stall/resume, outbound mbox, MFC DMA, halt, and lockstep checks against the interpreter
 set(rec_spu_full ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
@@ -1541,11 +1542,6 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         set(rec_bytes_isel ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BYTES} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${XSPE_ISEL_RECPLANS})
         xspe_lower_run(rec_bytes_ppu rec_bytes_ppu NO_ECL ONLY "^bytes " ${rec_bytes_isel} ${rec_kit} ${rec_t}/bytes.lisp
             ${rec_t}/needs.lisp ${rec_t}/diff.lisp)
-        if(XSPE_ISEL_RECPLANS)
-            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel})
-        else()
-            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel} ${rec_kit})
-        endif()
         xspe_lower_run(rec_bytes_spu rec_bytes_spu NO_ECL ONLY "^bytes " ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu}
             ${rec_t}/bytes.lisp ${rec_t}/spuvec.lisp)
         # the spill's choice (gen.lisp, SPILL-SELECT) and the exact 0-1 placement on satcore (src/rec/spillsat.lisp,
@@ -1553,13 +1549,18 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         # Their searches are the rec_bytes tests' (the same files first)
         xspe_eval_test(rec_spillsat ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu} ${rec_core}/spillsat.lisp
             ${rec_t}/spillsat.lisp)
-        xspe_search_fixture(rec_bytes_spu_search TESTS rec_bytes_spu rec_spillsat INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu})
+        xspe_rec_sharded_search(rec_bytes_spu_search 4 TESTS rec_bytes_spu rec_spillsat INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu})
         set(rec_spillsat_ppu_lisp ${rec_bytes_isel} ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
         xspe_rec_auto_regmap(rec_spillsat_ppu_lisp "${rec_auto_gen}" ppc x86)
         list(APPEND rec_spillsat_ppu_lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
             ${rec_core}/space.lisp ${rec_core}/gen.lisp ${rec_core}/genx86.lisp ${rec_core}/spillsat.lisp ${rec_t}/spillsatppu.lisp)
         xspe_eval_test(rec_spillsat_ppu ${rec_spillsat_ppu_lisp})
-        xspe_search_fixture(rec_spillsat_ppu_search TESTS rec_spillsat_ppu INPUT ${rec_bytes_isel})
+        if(XSPE_ISEL_RECPLANS)
+            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu rec_spillsat_ppu INPUT ${rec_bytes_isel})
+        else()
+            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel} ${rec_kit})
+            xspe_search_fixture(rec_spillsat_ppu_search TESTS rec_spillsat_ppu INPUT ${rec_bytes_isel})
+        endif()
     endif()
     # PPU code-cache invalidation (os-code-gone: PRX unload/reload at a reclaimed address, chained blocks,
     # and lwarx/stwcx./mfocrf/bctrl lock-free queue parity against the interpreter)
@@ -1582,19 +1583,16 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # (no ECL: each thread waits for the other). With the build's own switches: where its guest threads never run at
     # once a barrier is nothing, and the lle has its own (ps3_hwsmp)
     if(XSPE_THREADS_HOST AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
+        set(rec_order_isel ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BUILD}
+            ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86}
+            ${rec_plans} ${XSPE_ISEL_RECPLANS})
         # the PPU's commands, PUT, GET and semaphores against the RSX's command processor
-        xspe_lower_run(rec_order_rsx rec_order_rsx NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
-            ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start}
-            ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${rec_kit} ${rec_t}/rsxorder.lisp
+        xspe_lower_run(rec_order_rsx rec_order_rsx NO_ECL ${rec_order_isel} ${XSPE_RSX} ${rec_kit} ${rec_t}/rsxorder.lisp
             ${rec_t}/threads.h ${rec_t}/threads.c)
-        xspe_lower_run(rec_order rec_order NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
-            ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
-            ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${rec_kit} ${rec_t}/order.lisp ${rec_t}/threads.h
+        xspe_lower_run(rec_order rec_order NO_ECL ${rec_order_isel} ${rec_kit} ${rec_t}/order.lisp ${rec_t}/threads.h
             ${rec_t}/threads.c)
         # the same with an SPU's DMA for one of the two: the MFC's barriers, fence and barrier bits, GETLLAR
-        xspe_lower_run(rec_order_spu rec_order_spu NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
-            ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
-            ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${rec_kit} ${rec_t}/spuorder.lisp ${rec_t}/threads.h
+        xspe_lower_run(rec_order_spu rec_order_spu NO_ECL ${rec_order_isel} ${rec_kit} ${rec_t}/spuorder.lisp ${rec_t}/threads.h
             ${rec_t}/threads.c)
     endif()
     # 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
@@ -1725,7 +1723,22 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads rec_parcompile rec_link rec_cpubench_ppu_smoke)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_blkhash rec_blkreuse
+        rec_blkreuse_threads rec_unlink rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads
+        rec_parcompile rec_link rec_cpubench_ppu_smoke)
+    if(XSPE_ISEL_RECPLANS)
+        list(APPEND rec_search_tests rec_ppc_devirt)
+    endif()
+    if(XSPE_THREADS_HOST AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
+        if(rec_build AND XSPE_ISEL_RECPLANS)
+            list(APPEND rec_search_tests rec_order rec_order_spu rec_order_rsx)
+        elseif(XSPE_ISEL_RECPLANS)
+            xspe_search_fixture(rec_order_search TESTS rec_order rec_order_spu rec_order_rsx INPUT ${rec_order_isel})
+        else()
+            xspe_search_fixture(rec_order_search TESTS rec_order rec_order_spu INPUT ${rec_order_isel} ${rec_kit})
+            xspe_search_fixture(rec_order_rsx_search TESTS rec_order_rsx INPUT ${rec_order_isel} ${XSPE_RSX} ${rec_kit})
+        endif()
+    endif()
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets

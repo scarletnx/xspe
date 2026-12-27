@@ -23,8 +23,10 @@
                      :var '*vux86-upper* :limit 3600
                      :search (lambda (part parts cache-file)
                                (auto-pair-plans "vu-upper -> x86, every instruction" 'isa.vu::vu-upper
-                                                (isel-host :x86) :part part :parts parts :limit 3600
-                                                :names (vuplans-few) :cache-file cache-file)))
+                                                (isel-host :x86) :part 0 :parts 1 :limit 3600
+                                                :names (insn-balanced-part-names 'isa.vu::vu-upper part parts
+                                                                                 (vuplans-few) #'insn-canon)
+                                                :cache-file cache-file)))
                (list :key "vux86-lower" :what "vu-lower -> x86, every instruction" :isa 'isa.vu::vu-lower :parts 1
                      :auto t :var '*vux86-lower* :limit 3600
                      :search (lambda (part parts cache-file)
