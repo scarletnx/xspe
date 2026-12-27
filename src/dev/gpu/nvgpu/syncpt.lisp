@@ -106,6 +106,14 @@
   (declare (type (unsigned-byte 32) id value))
   (not (logbitp 31 (wrap 32 (- (maxwell-syncpt-read id) value)))))
 
+;; a machine whose host1x is a device of its own has the sync points there: its GPU's channels tell it of each
+;; increment (src/sys/nx/gpuchan defines the hook again)
+(declaim (notinline mx-syncpt-moved))
+(defun mx-syncpt-moved (id)
+  "syncpoint ID was incremented. Here nothing"
+  (declare (type (unsigned-byte 32) id) (ignore id))
+  nil)
+
 (defun maxwell-syncpt-incr (id)
   "syncpoint ID moves by one -> T, or NIL for an id past the table"
   (declare (type (unsigned-byte 32) id))
@@ -116,6 +124,7 @@
         (setf (aref *sp-val* id) v)
         (when (logbitp 31 (wrap 32 (- (aref *sp-max* id) v)))         ; the CPU promises nothing first
           (setf (aref *sp-max* id) v))
+        (mx-syncpt-moved id)
         t)))
 
 (defun maxwell-syncpt-promise (id n)

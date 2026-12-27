@@ -24,7 +24,7 @@
     #:*sp-val* #:*sp-max* #:*sp-gva* #:*sp-used* #:*sp-gva-lo* #:*sp-gva-hi* #:*sp-said*
     #:mx-syncpt-reset #:mx-syncpt-gva-bounds #:maxwell-syncpt-gva #:maxwell-syncpt-set-gva
     #:mx-syncpt-shim-find #:maxwell-syncpt-read #:maxwell-syncpt-max #:maxwell-syncpt-reached-p
-    #:maxwell-syncpt-incr #:maxwell-syncpt-promise #:maxwell-syncpt-alloc #:maxwell-syncpt-free
+    #:maxwell-syncpt-incr #:mx-syncpt-moved #:maxwell-syncpt-promise #:maxwell-syncpt-alloc #:maxwell-syncpt-free
     #:maxwell-channel-open
     ;; block-linear GOB layout (gob.lisp)
     #:+gob-size-x+ #:+gob-size-y+ #:+gob-size+ #:+gob-block-log2-max+
@@ -46,7 +46,7 @@
     #:+jobs+ #:+job-entries+ #:+park-semaphore+ #:+park-syncpoint+ #:+park-fence+
     #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-unmapped* #:*mx-timeouts*
     #:*mx-skipped* #:*mx-words* #:*mx-njobs* #:*mx-now* #:*mx-nsaid* #:*mx-said* #:*mx-said-class*
-    #:maxwell-reset #:maxwell-submit-room-p #:maxwell-submit-begin #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close
+    #:maxwell-reset #:maxwell-submit-room-p #:maxwell-submit-begin #:maxwell-submit-entry #:maxwell-run #:mx-channel-held-p #:maxwell-channel-close
     #:maxwell-method #:mx-channel-reset #:mx-park #:mx-parked #:mx-sub-class #:mx-puller #:mx-puller-method
     #:mx-read8 #:mx-write8 #:mx-write8-raw #:mx-read32 #:mx-write32 #:mx-write32-raw #:mx-unmapped #:mx-wrote #:mx-invalidate-shader-cache #:mx-tic-cache-reset #:mx-tex-units-forget #:mx-before-read #:mx-try-gpu-blit #:mx-flush-targets #:mx-flush-all-targets #:mx-gpu-resident-add #:mx-gpu-resident-remove #:mx-gpu-resident-reset #:mx-gpu-resident-p #:mx-gpu-resident-span-p #:mx-bloom-reset #:mx-tex-bloom-clear #:mx-tex-pa-bloom-invalidate #:*mx-tex-bloom-n* #:*mx-tex-pa-bloom-dirty* #:mx-tex-bloom-add #:mx-tex-bloom-hit-p #:mx-rt-bloom-add #:mx-rt-bloom-note #:mx-rt-bloom-hit-p #:mx-vk-const-word #:mx-say-once #:mx-srgb-as-it-is #:mx-view-unread #:mx-view-from-level-0 #:mx-tic-srgb-mask
     #:mx-engines-reset #:mx-3d-reset #:mx-launch-channel-reset #:mx-macro-channel-reset

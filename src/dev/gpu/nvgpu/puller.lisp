@@ -1032,6 +1032,13 @@
                t)
         nil)))
 
+(declaim (notinline mx-channel-held-p))
+(defun mx-channel-held-p (ch)
+  "1 when the scheduler does not let channel CH run now, whose jobs then stay where they are. Here never: a machine
+   whose driver has the GPU's own runlist defines it again (src/sys/nx/gpuchan)"
+  (declare (type (unsigned-byte 32) ch) (ignore ch))
+  0)
+
 (defun maxwell-run (now)
   "the queue runs (see the header) -> nil. A call while it runs (a syncpoint the run moved) makes it look again"
   (declare (type (unsigned-byte 64) now))
@@ -1050,6 +1057,7 @@
               (let ((ch (aref *job-chan* k)))
                 (declare (type (unsigned-byte 32) ch))
                 (cond ((= (aref *mx-held* ch) 1) (setq k (+ k 1)))
+                      ((= (mx-channel-held-p ch) 1) (setf (aref *mx-held* ch) 1) (setq k (+ k 1)))
                       ((and (/= (aref *mx-park* ch) 0) (not (mx-park-over ch now)))
                        (setf (aref *mx-held* ch) 1)
                        (setq k (+ k 1)))
