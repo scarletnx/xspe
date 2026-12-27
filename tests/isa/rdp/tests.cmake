@@ -26,6 +26,12 @@ set(rdp_pixel ${XSPE_CORE} ${XSPE_RDP} ${PROJECT_SOURCE_DIR}/src/isel/package.li
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/tests/grv/judge.lisp)
 xspe_eval_test(rdp_pixel ${rdp_pixel} ${rdp_t}/pixel.lisp ${rdp_t}/pixelrun.lisp ${PROJECT_SOURCE_DIR}/tests/grv/run.lisp)
 xspe_lower_test(rdp_pixel ${rdp_pixel} ${rdp_t}/pixelall.lisp ${rdp_t}/pixel.lisp ${rdp_t}/pixelrun.lisp)
+
+# Run the row and pixel instructions together against the reference rasterizer.
+set(rdp_prim_files ${rdp_pixel} ${rdp_t}/asm.lisp ${rdp_t}/pixel.lisp ${rdp_t}/prim.lisp)
+xspe_eval_test(rdp_prim ${rdp_prim_files} ${rdp_t}/run.lisp)
+xspe_lower_test(rdp_prim ${rdp_prim_files})
+
 # the same instructions as loops over a line of pixels (src/isa/rdp/loops.lisp), on the same states; and random triangles drawn
 # in such lines (src/isa/rdp/line.lisp) against the same drawn a pixel at a time
 set(rdp_loops ${XSPE_CORE} ${XSPE_RDP} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp

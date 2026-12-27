@@ -82,6 +82,7 @@
   (rdram :count 4194304 :width 16 :memory 0 :order :be :doc "RDRAM, 8 MiB of it at most, by halfwords")
   (hidden :count 4194304 :width 8 :memory #x05000000 :order :be :below 4 :doc "the ninth bits of each halfword's two bytes")
   (colour :count 4194304 :width 16 :alias (rdram 0)) (colour-bits :count 4194304 :width 8 :alias (hidden 0))
+  (colour-hi :count 4194304 :width 16 :alias (rdram 0)) (colour-hi-bits :count 4194304 :width 8 :alias (hidden 0))
   (depth :count 4194304 :width 16 :alias (rdram 0)) (depth-bits :count 4194304 :width 8 :alias (hidden 0))
   (tmem :count 4096 :width 8 :slot rdp-tmem)
   (reciprocal :count 65 :width 15 :slot rdp-reciprocal :doc "of W: 2^20 / (64 + the entry)")
@@ -605,21 +606,21 @@
     "the colour image's pixel, 5 5 5, and the coverage stored with it: its low bit and the two hidden ones. One of 4 bits
      is not described (+GAP-IMAGE4+), and is taken for one of 16"
   (with-image (p there) addr
-    (let* ((h (if (= there 1) (reg colour p) 0)) (k (if (= there 1) (reg colour-bits p) 0)))
+    (let* ((h (if (= there 1) (reg colour p) 0)) (k (if (= there 1) (logand (reg colour-bits p) 3) 0)))
       (set-regs ((mem 0) (* 8 (ldb (byte 5 11) h))) ((mem 1) (* 8 (ldb (byte 5 6) h))) ((mem 2) (* 8 (ldb (byte 5 1) h)))
                 (mcvg (logior (* 4 (logand h 1)) k))))))
 
 (defrdpixel target-16 target (set-color-image (format "!000") (size "-0"))
     "a 16-bit image that is not RGBA: its high byte, and the coverage"
   (with-image (p there) addr
-    (let* ((h (if (= there 1) (reg colour p) 0)) (k (if (= there 1) (reg colour-bits p) 0)))
+    (let* ((h (if (= there 1) (reg colour p) 0)) (k (if (= there 1) (logand (reg colour-bits p) 3) 0)))
       (set-regs ((mem i 3) (ash h -8)) (mcvg (logior (* 4 (logand h 1)) k))))))
 
 (defrdpixel target-32 target (set-color-image (size "11"))
     "a 32-bit image: 8 8 8, and the coverage in the top of the last byte"
   (with-pair-of-halves addr
     (let* ((there (if (and (= p-there 1) (= q-there 1)) 1 0))
-           (h (if (= there 1) (reg colour p) 0)) (k (if (= there 1) (reg colour q) 0)))
+           (h (if (= there 1) (reg colour p) 0)) (k (if (= there 1) (reg colour-hi q) 0)))
       (set-regs ((mem 0) (ash h -8)) ((mem 1) (logand h 255)) ((mem 2) (ash k -8)) (mcvg (ldb (byte 3 5) k))))))
 
 (defrdpixel target-8 target (set-color-image (size "01"))
@@ -641,7 +642,7 @@
 (defrdpixel stored-depth stored-depth (set-z-image)
     "the Z image's entry: a 14-bit float of the 18-bit depth, and the log2 of its range, two bits of it hidden"
   (with-image (p there) addr
-    (let* ((h (if (= there 1) (reg depth p) 0)) (k (if (= there 1) (reg depth-bits p) 0)) (e (ash h -13)))
+    (let* ((h (if (= there 1) (reg depth p) 0)) (k (if (= there 1) (logand (reg depth-bits p) 3) 0)) (e (ash h -13)))
       (set-regs (there there)
                 (oe e)
                 (oz (logand (+ (- #x40000 (ash #x40000 (- e))) (ash (ldb (byte 11 2) h) (if (< e 6) (- 6 e) 0))) #x3FFFF))
@@ -793,12 +794,12 @@
   (with-pair-of-halves addr
     (let* ((h (logior (ash (reg c 0) 8) (reg c 1))) (k (logior (ash (reg c 2) 8) (ash (reg final) 5))) (n (* 3 (logand h 1))))
       (when (and (= (reg keep) 1) (= p-there 1)) (set-reg colour p h) (set-reg colour-bits p n))
-      (when (and (= (reg keep) 1) (= q-there 1)) (set-reg colour q k) (set-reg colour-bits q 0)))))
+      (when (and (= (reg keep) 1) (= q-there 1)) (set-reg colour-hi q k) (set-reg colour-hi-bits q 0)))))
 
 (defmacro set-byte-of-image (addr value)
   "VALUE as the pixel's byte; the second byte of a halfword has its lowest bit as both hidden bits"
   `(with-byte-of-image ,addr
-     (let* ((byte ,value) (old (reg colour p)) (bits (reg colour-bits p))
+     (let* ((byte ,value) (old (reg colour p)) (bits (logand (reg colour-bits p) 3))
             (h (if (= low 1) (logior (logand old #xFF00) byte) (logior (logand old 255) (ash byte 8))))
             (k (if (= low 1) (* 3 (logand byte 1)) bits)))
        (when (and (= (reg keep) 1) (= there 1))
@@ -863,7 +864,7 @@
   (with-pair-of-halves addr
     (let* ((h (ash (reg fill) -16)) (k (logand (reg fill) #xFFFF)) (m (* 3 (logand h 1))) (n (* 3 (logand k 1))))
       (when (= p-there 1) (set-reg colour p h) (set-reg colour-bits p m))
-      (when (= q-there 1) (set-reg colour q k) (set-reg colour-bits q n)))))
+      (when (= q-there 1) (set-reg colour-hi q k) (set-reg colour-hi-bits q n)))))
 (defrdpixel fill-8 fill (set-color-image (size "01"))
     "its four bytes in turn, the highest first"
   (set-byte-of-image addr (logand (ash (reg fill) (- (* 8 (- 3 (logand (reg at) 3))))) 255)))
