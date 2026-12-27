@@ -6,8 +6,8 @@ guestprof cpu=broadway total=10000 others_quiet=10000 (100.0%)
   loop #1 pc=80004008 class=ram-loop insns=9992 turns=3331
 gc-msr-ram:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=0 ram=9984 wrk=16 smax=9984
 gc-mftb:  tot=10000 insns=10000 skip=0 tmr=9994 td=0 dev=0 ram=0 wrk=6 smax=9994
-gc-vi-vct:  tot=10000 insns=10000 skip=0 tmr=9992 td=0 dev=0 ram=0 wrk=8 smax=9992
-gc-pi-intsr:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=9992
+gc-vi-vct:  tot=10000 insns=10000 skip=9987 tmr=9992 td=0 dev=0 ram=0 wrk=8 smax=9992
+gc-pi-intsr:  tot=10000 insns=10000 skip=9987 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=9992
 gc-dsp-mail-lo:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=0
 gc-dspcr-init:  tot=1000 insns=1000 skip=0 tmr=0 td=0 dev=992 ram=0 wrk=8 smax=0
 gc-timer-dev:  tot=10000 insns=10000 skip=0 tmr=0 td=9990 dev=0 ram=0 wrk=10 smax=9990

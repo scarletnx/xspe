@@ -171,7 +171,7 @@
 
 (define-wait-turn ppu-wait-turn (cpu ppu) isa.ppc::ppu :files (gpr cr xer lr ctr)
   :pc (wrap 32 (ppu-pc cpu)) :fetch (gc-wait-word cpu) :insns ppu-waits-p
-  :step (ppu-step cpu) :stop (gc-wait-stop-p cpu) :prof gekko)
+  :step (ppu-step cpu) :stop (gc-wait-stop-p cpu) :clock *now* :cpi *cpi* :prof gekko)
 
 (declaim (type u8 *idle-skip*) (type u32 *wait-last-pc*) (type u64 *idle-skips* *idle-insns* *wait-cap*))
 (defparameter *idle-skip* 1 "1: a waiting loop's turns up to the next event are counted at once")

@@ -7,11 +7,16 @@
 ;;;; registers, and MEM1 state.
 ;;;;
 ;;;; Cases covered:
-;;;;   1. b . (0x48000000) wakes on the exact Decrementer interrupt cycle.
-;;;;   2. RAM-flag wait loop (lwz/cmpwi/beq on MEM1) fast-forwards across events and exits on the exact cycle
+;;;;   0. b . (0x48000000) wakes on the exact Decrementer interrupt cycle.
+;;;;   1. RAM-flag wait loop (lwz/cmpwi/beq on MEM1) fast-forwards across events and exits on the exact cycle
 ;;;;      the Decrementer handler sets the flag.
-;;;;   3. MMIO/device-polling loops (VI VCT, PI INTSR) are NEVER skipped (*IDLE-SKIPS* = 0, *IDLE-INSNS* = 0).
+;;;;   2. Quiet MMIO poll of VI VCT (0xCC00202C, changes only on ev-vi) skips with exact parity.
+;;;;   3. Quiet MMIO poll of PI INTSR (0xCC003000) skips with exact parity.
 ;;;;   4. Counter, store, and timebase-reading loops are NEVER skipped.
+;;;;   7. Moving MMIO poll of VI HCT (0xCC00202E, beam sample) is NEVER skipped.
+;;;;   8. Side-effectful MMIO poll of DSP MAIL_OUT_LO (0xCC005006, FIFO pop) is NEVER skipped.
+;;;;   9. Time-dependent DSP_CONTROL (0xCC00500A) while DSPInitCode (bit 10) is set is NEVER skipped.
+;;;;  10. Quiet MMIO poll of DSP MAIL_OUT_HI (0xCC005004) skips with exact parity.
 
 (in-package :sys.gc)
 
@@ -60,14 +65,14 @@
    done (addi 7 7 1) (b done))
   #x80003000)
 
-;; Case 2: MMIO poll of VI VCT (0xCC00202C) - must NEVER be skipped
+;; Case 2: Quiet MMIO poll of VI VCT (0xCC00202C, changes only on ev-vi) - skipped with exact parity
 (def-wait-words *prog-mmio-vi*
   ((lis 4 #xCC00) (ori 4 4 #x202C)
    poll (lhz 3 0 4) (cmpwi 3 #x7FFF) (bne poll)
    (b poll))
   #x80003000)
 
-;; Case 3: MMIO poll of PI INTSR (0xCC003000) - must NEVER be skipped
+;; Case 3: Quiet MMIO poll of PI INTSR (0xCC003000) - skipped with exact parity
 (def-wait-words *prog-mmio-pi*
   ((lis 4 #xCC00) (ori 4 4 #x3000)
    poll (lwz 3 0 4) (cmpwi 3 #x1234) (bne poll)
@@ -92,6 +97,34 @@
 (def-wait-words *prog-mftb*
   (loop (mftb 3) (cmpwi 3 #x7FFF) (bne loop)
    (b loop))
+  #x80003000)
+
+;; Case 7: moving MMIO poll of VI HCT (0xCC00202E, beam sample) - must NEVER be skipped
+(def-wait-words *prog-mmio-vi-hct*
+  ((lis 4 #xCC00) (ori 4 4 #x202E)
+   poll (lhz 3 0 4) (cmpwi 3 #x7FFF) (bne poll)
+   (b poll))
+  #x80003000)
+
+;; Case 8: side-effectful MMIO poll of DSP MAIL_OUT_LO (0xCC005006, pops FIFO) - must NEVER be skipped
+(def-wait-words *prog-mmio-dsp-lo*
+  ((lis 4 #xCC00) (ori 4 4 #x5006)
+   poll (lhz 3 0 4) (cmpwi 3 #x1234) (bne poll)
+   (b poll))
+  #x80003000)
+
+;; Case 9: DSP_CONTROL (0xCC00500A) while DSPInitCode (bit 10) is set - must NEVER be skipped
+(def-wait-words *prog-mmio-dspcr-init*
+  ((lis 4 #xCC00) (ori 4 4 #x500A)
+   poll (lhz 3 0 4) (cmpwi 3 #x1234) (bne poll)
+   (b poll))
+  #x80003000)
+
+;; Case 10: quiet MMIO poll of DSP MAIL_OUT_HI (0xCC005004) - skipped with exact parity
+(def-wait-words *prog-mmio-dsp-hi*
+  ((lis 4 #xCC00) (ori 4 4 #x5004)
+   poll (lhz 3 0 4) (cmpwi 3 #x1234) (bne poll)
+   (b poll))
   #x80003000)
 
 (defmacro load-wait-words (arr pa)
@@ -132,10 +165,15 @@
     (3 (load-wait-words *prog-mmio-pi* #x3000))
     (4 (load-wait-words *prog-counter* #x3000))
     (5 (load-wait-words *prog-store* #x3000))
-    (t (load-wait-words *prog-mftb* #x3000)))
+    (6 (load-wait-words *prog-mftb* #x3000))
+    (7 (load-wait-words *prog-mmio-vi-hct* #x3000))
+    (8 (load-wait-words *prog-mmio-dsp-lo* #x3000))
+    (9 (load-wait-words *prog-mmio-dspcr-init* #x3000))
+    (t (load-wait-words *prog-mmio-dsp-hi* #x3000)))
   (setq *dol-entry* #x80003000)
   (dol-boot)
-  (setq *fmt-verbose* 0 *cpi* 1 *frame-limit* 0 *insn-limit* 50001 *idle-skip* skip)
+  (when (= which 9) (gc-write16 #x0C00500A #x0005))
+  (setq *fmt-verbose* 0 *cpi* 1 *frame-limit* 0 *insn-limit* (if (= which 9) 1000 50001) *idle-skip* skip)
   (gc-run)
   (wait-state-hash))
 
@@ -160,11 +198,15 @@
     (declare (type u32 fails))
     (setq fails (+ fails (check-wait-case 0 1)))
     (setq fails (+ fails (check-wait-case 1 1)))
-    (setq fails (+ fails (check-wait-case 2 0)))
-    (setq fails (+ fails (check-wait-case 3 0)))
+    (setq fails (+ fails (check-wait-case 2 1)))
+    (setq fails (+ fails (check-wait-case 3 1)))
     (setq fails (+ fails (check-wait-case 4 0)))
     (setq fails (+ fails (check-wait-case 5 0)))
     (setq fails (+ fails (check-wait-case 6 0)))
+    (setq fails (+ fails (check-wait-case 7 0)))
+    (setq fails (+ fails (check-wait-case 8 0)))
+    (setq fails (+ fails (check-wait-case 9 0)))
+    (setq fails (+ fails (check-wait-case 10 1)))
     (host-write-string "fails=") (host-write-udec fails) (host-newline)
     (if (= fails 0) 0 1)))
 

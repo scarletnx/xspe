@@ -213,32 +213,32 @@
   (gp-expect 132 (if (and (> (guest-prof-insns gekko :timer-poll) 9900) (= *idle-insns* 0)) 1 0))
   (gp-expect 133 (if (> (guest-prof-stretch-max gekko) 9900) 1 0))
 
-  ;; 4: :timer-poll via VI_VCT
+  ;; 4: :timer-poll via VI_VCT (changes only on ev-vi, so wait-turn skips and credits :timer-poll)
   (gp-run-case 3 1 10000)
   (host-write-string "gc-vi-vct:") (say-gc-line)
   (gp-expect 141 (if (= (gc-prof-exec-total) *insns*) 1 0))
-  (gp-expect 142 (if (and (> (guest-prof-insns gekko :timer-poll) 9900) (= *idle-insns* 0)) 1 0))
+  (gp-expect 142 (if (and (> (guest-prof-insns gekko :timer-poll) 9900) (> *idle-insns* 5000)) 1 0))
   (gp-expect 143 (if (> (guest-prof-stretch-max gekko) 9900) 1 0))
 
-  ;; 5: :dev-poll quiet via PI_INTSR
+  ;; 5: :dev-poll quiet via PI_INTSR (wait-turn skips and credits :dev-poll)
   (gp-run-case 4 1 10000)
   (host-write-string "gc-pi-intsr:") (say-gc-line)
   (gp-expect 151 (if (= (gc-prof-exec-total) *insns*) 1 0))
-  (gp-expect 152 (if (> (guest-prof-insns gekko :dev-poll) 9900) 1 0))
+  (gp-expect 152 (if (and (> (guest-prof-insns gekko :dev-poll) 9900) (> *idle-insns* 5000)) 1 0))
   (gp-expect 153 (if (> (guest-prof-stretch-max gekko) 9900) 1 0))
 
-  ;; 6: :dev-poll non-quiet via DSP_MAIL_OUT_LO (FIFO pop; quiet stretch must stay 0)
+  ;; 6: :dev-poll non-quiet via DSP_MAIL_OUT_LO (FIFO pop; never skipped, quiet stretch stays 0)
   (gp-run-case 5 1 10000)
   (host-write-string "gc-dsp-mail-lo:") (say-gc-line)
   (gp-expect 161 (if (= (gc-prof-exec-total) *insns*) 1 0))
-  (gp-expect 162 (if (> (guest-prof-insns gekko :dev-poll) 9900) 1 0))
+  (gp-expect 162 (if (and (> (guest-prof-insns gekko :dev-poll) 9900) (= *idle-insns* 0)) 1 0))
   (gp-expect 163 (if (= (guest-prof-stretch-max gekko) 0) 1 0))
 
-  ;; 6b: :dev-poll non-quiet via DSP_CONTROL while DSPInitCode (bit 10) is set
+  ;; 6b: :dev-poll non-quiet via DSP_CONTROL while DSPInitCode (bit 10) is set (never skipped)
   (gp-run-case 10 1 1000)
   (host-write-string "gc-dspcr-init:") (say-gc-line)
   (gp-expect 164 (if (= (gc-prof-exec-total) *insns*) 1 0))
-  (gp-expect 165 (if (> (guest-prof-insns gekko :dev-poll) 900) 1 0))
+  (gp-expect 165 (if (and (> (guest-prof-insns gekko :dev-poll) 900) (= *idle-insns* 0)) 1 0))
   (gp-expect 166 (if (= (guest-prof-stretch-max gekko) 0) 1 0))
   (gp-expect 167 (if (logbitp 10 *dspcr*) 1 0))
 
