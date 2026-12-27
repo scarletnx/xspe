@@ -210,7 +210,7 @@
     (1 (host-write-string "a channel with lighting on gives its material colour: lighting is not described yet"))
     (2 (host-write-string "primitive not supported"))
     (3 (host-write-string "a triangle with a vertex behind the eye is not drawn: clipping is not described yet"))
-    (4 (host-write-string "indirect texturing is not applied yet"))
+    (4 (host-write-string "unsupported indirect texture modes and bump alpha are not applied yet"))
     (5 (host-write-string "fog is not applied yet"))
     (6 (host-write-string "a pixel format, copy format or gamma not described yet: drawn or copied as RGB8, gamma 1.0"))
     (7 (host-write-string "a display copy that scales its lines or makes fields: copied one line to one"))

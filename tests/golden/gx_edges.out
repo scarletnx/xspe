@@ -44,5 +44,16 @@ ok shifted IA8 indirect I8 20202020
 ok indirect map cleared 0
 ok direct I8 restored 8080808
 ok fifo indirect I8 FF202020
+ok indirect stage 2 IND_SCALE_1 3F000000
+ok matrix 2 neg ma I8 4040404
+ok indirect stage 3 IND_SCALE_1 t 3F000000
+ok matrix 3 G channel I8 20202020
+ok stale matrix with ind=0 gaps 0
+ok stale matrix clears indirect 0
+gx: unsupported indirect texture modes and bump alpha are not applied yet
+ok dynamic matrix gap 1
+ok wrap-s with m=0 gap 2
+ok add-prev with m=0 gap 3
+ok non-8-bit fmt gap 4
 all as wanted
 [exit 0]

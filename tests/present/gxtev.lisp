@@ -257,7 +257,64 @@
           (check-fp (format nil "alpha-l~D-f~D-~D-a~2,'0X" logic f0 f1 a)
                     (logior #x11223300 a) 0 #xFFFFFFFF))))))
 
-;;; 9. Key hash sensitivity
+;;; 9. Indirect texture coordinate offsets (grvrun + gx-tev-key)
+(defun test-indirect ()
+  (reset-gx)
+  ;; Texture 0 (main, 32x4), texture 1 (indirect, 4x4), coords 0 and 1
+  (bp-set #x28 (logior (ash 1 6)))
+  (bp-set #x30 31) (bp-set #x31 3)
+  (bp-set #x32 3)  (bp-set #x33 3)
+  (bp-set #x88 #x100C1F)
+  (bp-set #x89 #x300C03)
+  (set-stage-color 0 15 15 15 8)
+  (set-stage-alpha 0 7 7 7 4)
+  (let ((gfx (isa.gx:fl-gfx *g*)))
+    (isa.gx:gx-derive *g* gfx)
+    (let ((k-dir (gx-tev-key gfx)))
+      ;; Enable 1 indirect stage: map=1, coord=1; matrix 1 with ma=+512, mb=0, mc=0, md=-512, me=+256, mf=+256, scale=18
+      ;; scale = 18 = 0b010010 -> sA=2, sB=0, sC=1 (expn=18 => factor = 2^(18-27) = 2^-9)
+      ;; ds = 2^-9 / 32 = 2^-14; dt = 2^-9 / 4 = 2^-11
+      ;; ma = +512 => ind-sa = 512 * 2^-14 = 1/32
+      ;; md = -512 (11-bit 0x600) => ind-tb = -512 * 2^-11 = -1/4
+      ;; me = +256 => ind-sg = 256 * 2^-14 = 1/64
+      ;; mf = +256 => ind-tg = 256 * 2^-11 = 1/8
+      (bp-set #x00 #x10002)
+      (bp-set #x27 (logior 1 (ash 1 3))) ; stage 0: map=1, coord=1
+      (bp-set #x25 0)
+      (bp-set #x06 (logior 512 (ash 0 11) (ash 2 22)))
+      (bp-set #x07 (logior 0 (ash #x600 11) (ash 0 22)))
+      (bp-set #x08 (logior 256 (ash 256 11) (ash 1 22)))
+      ;; TEV_INDIRECT 0: stage=0, fmt=0, bias=7 (A,B,G all biased by -128), matrix=1
+      (bp-set #x10 (logior (ash 7 4) (ash 1 9)))
+      (isa.gx:gx-derive *g* gfx)
+      (let ((k-ind (gx-tev-key gfx)))
+        (gxt-assert (/= k-dir k-ind) "gx-tev-key changes when indirect texturing enabled")
+        (gxt-assert (= (gfx-ref gfx tev-stage 0 indirect) 2) "indirect map u+1 == 2")
+        (gxt-assert (= (gx-tev-fp-graph gfx 1) 1) "gx-tev-fp-graph builds with indirect stage")
+        (grv-dead)
+        (dotimes (i +gf-size+) (setf (aref *frame* i) 0))
+        (setf (aref *frame* +gf-ctl+) 1
+              (aref *frame* (+ +gf-ctl+ 1)) 1)
+        (set-lane-rgba 0 #xFFFFFFFF)
+        (set-lane-rgba 1 #xFFFFFFFF)
+        (set-lane-vec4 2 0.25 0.5 1.0 0.0) ; coord 0 (s=0.25, t=0.5)
+        (set-lane-vec4 3 0.5  0.25 1.0 0.0) ; coord 1 (indirect)
+        ;; Unit 0 = main texel output; Unit 1 = indirect sample: R=0, G=132 (+4), B=126 (-2), A=130 (+2)
+        (setf (aref *gxt-tex-rgba* 0) #x55667788
+              (aref *gxt-tex-rgba* 1) #x00847E82)
+        (load-gx-banks)
+        (gxt-assert (= (grvrun *frame* *banks*) 0) "grvrun executes indirect gx-tev-fp-graph")
+        ;; Expected main sample coords:
+        ;; du = (+2)*(1/32) + (-2)*0 + (+4)*(1/64) = 1/16 + 1/16 = 0.125 => u = 0.25 + 0.125 = 0.375
+        ;; dv = (+2)*0 + (-2)*(-1/4) + (+4)*(1/8) = 0.5 + 0.5 = 1.0 => v = 0.5 + 1.0 = 1.5
+        (gxt-assert (< (abs (- *gxt-sample-u* 0.375)) 1e-5) "indirect u offset matches A+G")
+        (gxt-assert (< (abs (- *gxt-sample-v* 1.5)) 1e-5) "indirect v offset matches negative B+G")
+        ;; Verify key changes when indirect matrix coefficient changes
+        (bp-set #x06 (logior 256 (ash 0 11) (ash 2 22)))
+        (isa.gx:gx-derive *g* gfx)
+        (gxt-assert (/= k-ind (gx-tev-key gfx)) "gx-tev-key changes when indirect matrix changes")))))
+
+;;; 10. Key hash sensitivity
 (defun test-key-hash ()
   (reset-gx)
   (let ((gfx (isa.gx:fl-gfx *g*)))
@@ -276,5 +333,6 @@
 (test-projective-tex)
 (test-compare-modes)
 (test-alpha-test)
+(test-indirect)
 (test-key-hash)
 (format t "present_gxtev: all checks passed (~D checks)~%" *gxt-checks*)
