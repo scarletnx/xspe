@@ -75,7 +75,11 @@ if(rc EQUAL 0 OR NOT "${err}" MATCHES "terminate called")
 endif()
 
 set(flag "-fexceptions goes with --native")
-refused("${flag}" ${XCC} -fexceptions -c -o ${OUT}.obj ${SRC}/eh.c)
+execute_process(COMMAND ${XCC} -fexceptions -c -o ${OUT}.obj ${SRC}/eh.c
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0 OR NOT EXISTS "${OUT}.obj")
+    message(FATAL_ERROR "xcc -fexceptions -c failed (${rc}):\n${out}${err}")
+endif()
 refused("${flag}" ${XCC} -fexceptions -o ${OUT}.linked ${SRC}/eh.c)
 refused("${flag}" ${XCC} -fexceptions -t aarch64-aapcs --native --exe ${OUT}.a64 ${SRC}/eh.c)
 refused("setjmp with -fexceptions" ${XCC} -fexceptions --native --exe ${OUT}.jmp ${SRC}/ehjmp.c)
