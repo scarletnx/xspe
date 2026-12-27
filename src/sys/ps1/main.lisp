@@ -22,7 +22,7 @@
 (in-package :sys.ps1.main)
 
 (declaim (type u64 *opt-exe* *opt-hash* *opt-cpi* *opt-every* *opt-cards* *opt-vram* *opt-raster*
-               *opt-raster-check* *opt-raster-check-draws*)
+               *opt-raster-check* *opt-raster-check-draws* *opt-no-idle-skip*)
          (type u32 *opt-bios* *ps1-pass-last-dom*)
          (type u8 *ps1-raster-cli* *ps1-raster-logged* *ps1-raster-opened*))
 (defconstant +raster-auto+ 2 "no --raster given on CLI: let the host pass-planner choose")
@@ -41,6 +41,7 @@
 (defparameter *ps1-pass-last-dom* #xFFFFFFFF)
 (defparameter *opt-raster-check* 0)
 (defparameter *opt-raster-check-draws* 0)
+(defparameter *opt-no-idle-skip* 0)
 (declaim (type u64 *opt-cd-read-speed*))
 (defparameter *opt-cd-read-speed* 0)    ; the index of --cd-read-speed's word: 0 the console's
 
@@ -57,6 +58,7 @@
   (:number "--raster-check" *opt-raster-check* "N" "with --raster 1: every N frames, Vulkan's VRAM against the reference's (default 0: never)")
   (:number "--raster-check-draws" *opt-raster-check-draws* "N" "with --raster 1: after each primitive the GPU host drew, its rectangle against the reference's; the first N that differ are named with their state (default 0: never)")
   (:number "--cpi" *opt-cpi* "N" "CPU cycles every instruction takes, 1 to 64, instead of the R3000A's costs (default: those, 1 from the instruction cache, a fetch from RAM or the BIOS ROM at its access time, and a load's wait for its memory)" :range (1 64))
+  (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")
   (:word "--cd-read-speed" *opt-cd-read-speed* "SPEED" "a double-speed data read's sectors and seeks: 1 the console's pace, 2, 4 or 8 times as fast, or max (each next sector 2000 cycles after the program read the last one's data); single speed, XA-ADPCM, CD-DA and real-time sectors keep the console's pace, and above 1 a program that relies on the drive's fixed rate breaks (docs/run.md, \"The PS1's CD drive speed\"; default 1)" ("1" "2" "4" "8" "max"))
   (:video-aspect ("4:3" "16:9" "stretch") "the window's shape for the picture: 4:3, 16:9, or stretch (fills the window); the console tells the game nothing (default 4:3)")
   (:setting "--gpu-record" "PS1_GPU_RECORD" "FILE" "write every GPU port word to FILE as a Lisp form (w PORT WORD), for a replay (default: none written)"))
@@ -68,7 +70,8 @@
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
   (setq *fmt-verbose* (min *opt-log* 3) *bios-log* (min *opt-log* 3)
-        *hash-every* *opt-hash* *cpi* *opt-cpi* *present-every* *opt-every*)
+        *hash-every* *opt-hash* *cpi* *opt-cpi* *present-every* *opt-every*
+        *idle-skip* (if (= *opt-no-idle-skip* 1) 0 1))
   (setq sys.ps1::*io-trace* (if (>= *opt-log* 4) 1 0) sys.ps1::*show-vram* (if (= *opt-vram* 1) 1 0)
         *gp0-trace* (if (>= *opt-log* 5) 1 0) sys.ps1::*raster-check* *opt-raster-check*
         sys.ps1::*raster-check-draws* *opt-raster-check-draws*

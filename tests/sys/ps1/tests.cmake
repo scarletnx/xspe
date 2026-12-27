@@ -30,6 +30,8 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_eval_test(ps1_reverb ${ps1_lisp} ${ps1_t}/reverb.lisp)
     # lazy video beam sync, hblank timer 1 scheduling, SPU silent/idle batching and 15-bit RGB555 parity
     xspe_eval_test(ps1_schedopt ${ps1_lisp} ${ps1_t}/schedopt.lisp)
+    # R3000A busy-wait proving (waits.lisp): exact cycle/insn parity against --no-idle-skip
+    xspe_eval_test(ps1_waits ${ps1_lisp} ${ps1_t}/waits.lisp)
     # batched voice-outer SPU-BATCH-RUN bit-exact parity against scalar SPU-SAMPLE
     xspe_eval_test(ps1_spuopt ${ps1_lisp} ${ps1_t}/spuopt.lisp)
     xspe_lower_run(lower_ps1_spuopt ps1_spuopt ${ps1_lisp} ${ps1_t}/spuopt.lisp)

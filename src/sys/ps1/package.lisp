@@ -12,6 +12,7 @@
     #:irq-raise #:+irq-vblank+ #:+irq-gpu+ #:+irq-cdrom+ #:+irq-dma+ #:+irq-timer0+ #:+irq-timer1+
     #:+irq-timer2+ #:+irq-sio+ #:*hle-on* #:ps1-load-rom #:+irq-spu+ #:+irq-pio+ #:*i-stat* #:*i-mask* #:irq-update
     #:ps1-pal-p #:*cpi* #:*itag* #:*frame-limit* #:*insn-limit* #:*hash-every* #:*present-every*
+    #:*idle-skip* #:*idle-skips* #:*idle-insns*
     #:io-read32 #:io-read16 #:io-read8 #:io-write32 #:io-write16 #:io-write8
     ;; the disc (disc.lisp)
     #:disc-open #:disc-read-sector #:disc-read-user #:*disc-tracks* #:*disc-open* #:disc-track-start

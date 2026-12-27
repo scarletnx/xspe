@@ -1,0 +1,6 @@
+ok I_STAT VBlank poll (KSEG0): exact parity (skipped)
+ok I_STAT VBlank poll (KSEG1): exact parity (skipped)
+ok GPUSTAT odd-line poll: exact parity (skipped)
+ok Timer 2 counter poll (no skip): exact parity (no skip)
+ps1_waits: all passed
+[exit 0]

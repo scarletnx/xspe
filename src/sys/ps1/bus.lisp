@@ -352,9 +352,19 @@
   (when (> *fetch-cycles* 1) (dma-wait))
   nil)
 
+(declaim (notinline ps1-io-wait-read))
+(defun ps1-io-wait-read (a)
+  "defined by waits.lisp: check quiescence during a wait-turn proof, else hint poll status registers"
+  (declare (type u32 a) (ignore a))
+  nil)
+
 (defmacro port-read (bytes a)
-  `(with-time-bucket (:dev-exit)
-     ,(list (ecase bytes (1 'io-read8) (2 'io-read16) (4 'io-read32)) a)))
+  (let ((av (gensym "A")))
+    `(let ((,av ,a))
+       (declare (type u32 ,av))
+       (ps1-io-wait-read (logand ,av #x1FFFFFFF))
+       (with-time-bucket (:dev-exit)
+         ,(list (ecase bytes (1 'io-read8) (2 'io-read16) (4 'io-read32)) av)))))
 (defmacro port-write (bytes a v)
   `(with-time-bucket-void (:dev-exit)
      ,(list (ecase bytes (1 'io-write8) (2 'io-write16) (4 'io-write32)) a v)))

@@ -33,6 +33,7 @@ the BIOS is `SYS.PS1.BIOS` (src/os/ps1/bios), the binary's entry `SYS.PS1.MAIN`.
 | `spu.lisp` | the SPU: its 24 voices a bank of src/dev/audio/spu (ADPCM, ADSR, noise, pitch modulation: shared with the PS2's SPU2), SPU RAM and transfers, IRQ9, the capture buffers, reverb, CD audio (CD-DA, XA-ADPCM) mixing, audio out through the audio state at the host's rate |
 | `mdec.lisp` | the MDEC: run-length decoding, IDCT, YUV to RGB, monochrome; DMA0/DMA1 |
 | `bus.lisp` | the memory map as three tables (`defbusmap`): the CPU's loads and stores (RAM mirrors, scratchpad, the BIOS ROM, bus errors, cache isolation, what each region costs), its fetches, the I/O ports; Memory Control, the interrupt controller and the GPU's ports |
+| `waits.lisp` | R3000A busy-wait loop proving (`define-wait-turn`, `define-wait-quiet`): one turn of a waiting loop run and proved, the remaining whole turns up to the next event counted at once |
 | `present.lisp` | showing the display area of VRAM through Vulkan at each vblank; frame hashes |
 | `ps1runs.lisp` | `core:concplan` unit runner registration (`define-unit-runs`), start and reset helpers |
 | `main.lisp` | the emulator binary's entry: options, boot, the run, the summary |
@@ -174,6 +175,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 | `--raster-check N` | 0: never | every N frames shown, the Vulkan VRAM read back and compared with the reference's (`raster check frame F: VRAM equal`); refused without `--raster 1` |
 | `--raster-check-draws N` | 0: never | with `--raster 1`: after each primitive the GPU host drew, its rectangle against the reference's; the first N that differ are named with their state |
 | `--cpi N` | the R3000A's costs | every instruction N cycles, 1 to 64, instead of the R3000A's costs: 1 from the instruction cache, a miss's words refilled on top, an uncached fetch at its region's access time (RAM 7, the BIOS ROM from its Delay/Size), a load's wait for its memory |
+| `--no-idle-skip` | off: of a loop that only waits, one turn is run and those alike up to the next event are counted | run every turn, interpreted or recompiled: the reference for the other way (`core/waitturn.lisp`) |
 | `--cd-read-speed SPEED` | 1 | a double-speed data read's sectors and seeks: `1` the console's pace, `2`, `4` or `8` times as fast, or `max` (each next sector 2000 cycles after the program read the last one's data); single speed, XA-ADPCM, CD-DA and real-time sectors keep the console's pace, and above 1 a program that relies on the drive's fixed rate breaks (docs/run.md, "The PS1's CD drive speed") |
 | `--video-aspect ASPECT` | 4:3 | the window's shape for the picture: `4:3`, `16:9`, or `stretch` (it fills the window); the PS1 tells the game nothing, so `--video-out auto` changes nothing in the machine (docs/run.md, "Video out") |
 | `--gpu-record FILE` | none written | every GPU port word to FILE as a Lisp form `(w PORT WORD)`, for a replay |

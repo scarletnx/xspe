@@ -375,10 +375,15 @@
 ;; The instructions at the pc, their cycles on *NOW* and their count on *INSNS*: the interpreter steps one; the
 ;; recompiler (src/rec/ps1.lisp, loaded after this) redefines it to run a block when one may run, which ends
 ;; before anything the CPU would see happens (an event, an interrupt, a device access).
-(declaim (notinline ps1-cpu-run ps1-run-bucket))
+(declaim (notinline ps1-cpu-run ps1-run-bucket ps1-wait-try))
 (defun ps1-cpu-run (cpu)
   (declare (type mips cpu))
   (ps1-cpu-step cpu))
+
+(defun ps1-wait-try (cpu)
+  "defined by waits.lisp: prove and count a waiting loop up to *NEXT-EVENT*"
+  (declare (type mips cpu) (ignore cpu))
+  0)
 
 (defun ps1-run-bucket ()
   "the time bucket that PS1-RUN bills CPU execution to: :step without a recompiler"
@@ -400,5 +405,6 @@
               (let ((r (the u8 (with-time-bucket (:other) (ps1-hle-trap)))))
                 (cond ((= r 1) (with-time-bucket-void (:other) (ps1-idle) (ps1-limits)))
                       ((= r 2) (setq *ps1-stop* 2))))
-              (ps1-cpu-run cpu))))))
+              (when (= (ps1-wait-try cpu) 0)
+                (ps1-cpu-run cpu)))))))
   nil)

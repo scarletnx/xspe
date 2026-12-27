@@ -22,5 +22,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/mdec.lisp
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
+    ${XSPE_CORE_WAITTURN}
+    ${CMAKE_CURRENT_LIST_DIR}/waits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ps1runs.lisp)
