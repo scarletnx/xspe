@@ -1241,7 +1241,6 @@
 (defparameter *present-cbv-tbl-sz* (make-array 18 :element-type '(unsigned-byte 32) :initial-element 256))
 (defparameter *present-cs-cb-pos* 0)
 (defparameter *present-cs-cb-uploads* #xFFFFFFFF)
-(defconstant +dx12-cs-cb-size+ (* 2 1024 1024))
 
 (defun present-dx12-stage-cb-gpu (p addr sz pad allow-direct)
   "Stage constant buffer [ADDR, ADDR+SZ) (padded to 256B PAD) overlapping pending GPU-resident gfx-win-wb
@@ -1265,7 +1264,7 @@
             *present-cs-cb-pos* 0))
     (let ((dst (gfx-align-up-u32 *present-cs-cb-pos* 256)))
       (declare (type u32 dst))
-      (when (> (+ (the u64 dst) (the u64 pad)) +dx12-cs-cb-size+)
+      (when (> (+ (the u64 dst) (the u64 pad)) (host-dx12p-cs-cb-size))
         (return-from present-dx12-stage-cb-gpu 0))
       (if (/= goff #xFFFFFFFF)
           (progn
@@ -1860,7 +1859,7 @@
                         (setf (gfx-ref g vertex-buffer b address) va
                               (gfx-ref g vertex-buffer b size) bytes))
                       (let ((va-merge (if (and (= (gfx-win-wb-overlaps-p vaddr bytes) 1)
-                                               (<= bytes +dx12-cs-cb-size+))
+                                               (<= bytes (host-dx12p-cs-cb-size)))
                                           (present-dx12-stage-cb-gpu p vaddr bytes (gfx-align-up-u32 bytes 256) 0)
                                           0)))
                         (declare (type u64 va-merge))
@@ -2552,7 +2551,7 @@
    Pre-checks u1 word capacity, GFX-WIN-WB entry capacity, and upload ring space atomically before mutating state."
   (declare (type present p) (type u64 va-limit) (type u32 win-written))
   (let* ((wcount (gfx-win-count))
-         (max-words (* 16 1024 1024))
+         (max-words (ash (host-dx12p-ssbo-size) -2))
          (next (gfx-win-wb-next-word))
          (sim-next next)
          (new-wb 0)
@@ -2566,7 +2565,7 @@
              (raw-sz (gfx-win-size k))
              (clamped (gfx-clamp-va-span addr raw-sz va-limit)))
         (declare (type u64 addr raw-sz clamped))
-        (when (> clamped (if (/= win-written 0) (* 16 1024 1024) (* 4 max-words)))
+        (when (> clamped (if (/= win-written 0) (host-dx12p-writeback-size) (* 4 max-words)))
           (return-from present-dx12-stage-ssbos 0))
         (let* ((sz (wrap 32 clamped))
                (existing (if (> sz 0) (gfx-win-wb-locate addr sz) #xFFFFFFFF)))
@@ -2693,16 +2692,14 @@
       (host-dx12p-bind-uav-u1 0 hdr-at hdr-bytes)
       1)))
 
-(defconstant +present-dx12-ssbo-size+ (* 64 1024 1024))
-
 (defun present-dx12-wb-windows-fit-p (live range-only)
-  "Pre-check that 0 < LIVE <= DX12P_SSBO_SIZE, every selected window has SZ > 0 and OFF + SZ <= DX12P_SSBO_SIZE,
+  "Pre-check that 0 < LIVE <= the SSBO capacity, every selected window has SZ > 0 and OFF + SZ <= the SSBO capacity,
    and the selected window sizes sum to LIVE, preventing partial CopyBufferRegion recording on failure."
   (declare (type u32 live) (type u8 range-only))
   (let ((n (gfx-win-wb-count))
         (sum 0))
     (declare (type u32 n) (type u64 sum))
-    (when (or (= live 0) (> live +present-dx12-ssbo-size+))
+    (when (or (= live 0) (> live (host-dx12p-ssbo-size)))
       (return-from present-dx12-wb-windows-fit-p 0))
     (dotimes (i n)
       (when (or (= range-only 0) (/= (gfx-win-wb-mark-p i) 0))
@@ -2710,7 +2707,7 @@
               (sz (gfx-win-wb-size i)))
           (declare (type u32 off sz))
           (when (or (= sz 0)
-                    (> (+ (the u64 off) (the u64 sz)) (the u64 +present-dx12-ssbo-size+)))
+                    (> (+ (the u64 off) (the u64 sz)) (the u64 (host-dx12p-ssbo-size))))
             (return-from present-dx12-wb-windows-fit-p 0))
           (setq sum (+ sum (the u64 sz))))))
     (if (= sum (the u64 live)) 1 0)))
@@ -3024,8 +3021,6 @@
 ;;;   (PRESENT-TEXTURE-STENCIL-PUT at layer level z count)  their stencil plane, a byte a texel
 ;;; nothing here: a machine defines them again.
 
-(defmacro +present-tex-stage-size+ () (* 32 1024 1024))
-
 (declaim (notinline present-texture-level present-texture-put present-texture-stencil-put
                     present-texture-dirty-band present-texture-put-band present-texture-band-align))
 (defun present-texture-level (layer level)
@@ -3054,13 +3049,13 @@
 (defun present-tex-stage-fits-p (stage-bytes)
   "true when STAGE-BYTES fit in what is left of the texture staging buffer, 512-byte aligned"
   (declare (type u32 stage-bytes))
-  (<= (+ (gfx-align-up-u32 (host-dx12p-tex-stage-used) 512) stage-bytes) (+present-tex-stage-size+)))
+  (<= (+ (gfx-align-up-u32 (host-dx12p-tex-stage-used) 512) stage-bytes) (host-dx12p-tex-stage-slot-size)))
 
 (defun present-reserve-tex-upload (p bytes align stage-bytes can-flush)
   "BYTES of the upload space, with STAGE-BYTES of the texture staging buffer (the frame ended to make room when
    CAN-FLUSH) -> their offset, or #xFFFFFFFF"
   (declare (type present p) (type u32 bytes align stage-bytes can-flush))
-  (when (> stage-bytes (+present-tex-stage-size+))
+  (when (> stage-bytes (host-dx12p-tex-stage-slot-size))
     (return-from present-reserve-tex-upload #xFFFFFFFF))
   (unless (present-tex-stage-fits-p stage-bytes)
     (when (= can-flush 0)
@@ -3084,11 +3079,11 @@
                   (min-up (* (the u64 host-wb) min-rows))
                   (min-st (gfx-align-up-span host-wb min-rows)))
              (declare (type u32 min-rows) (type u64 min-up min-st))
-             (and (<= min-up ring) (<= min-st (+present-tex-stage-size+)))))
+             (and (<= min-up ring) (<= min-st (host-dx12p-tex-stage-slot-size)))))
           (t
-           (and (<= up ring) (<= st (+present-tex-stage-size+))
+           (and (<= up ring) (<= st (host-dx12p-tex-stage-slot-size))
                 (or (= stencil 0)
-                    (and (<= (* (the u64 w) h) ring) (<= (gfx-align-up-span w h) (+present-tex-stage-size+)))))))))
+                    (and (<= (* (the u64 w) h) ring) (<= (gfx-align-up-span w h) (host-dx12p-tex-stage-slot-size)))))))))
 
 (defun present-batch-cap (ring stage up st)
   "the most depth slices of UP upload and ST staging bytes each in a batch, within RING and STAGE bytes; 1 at least"
@@ -3134,9 +3129,9 @@
               (let* ((up (* (the (unsigned-byte 64) row-bytes) band-rows))
                      (st (gfx-align-up-span row-bytes band-rows)))
                 (declare (type (unsigned-byte 64) up st))
-                (if (and (= ld 1) (= stencil 0) (or (> up ring) (> st (+present-tex-stage-size+))))
+                (if (and (= ld 1) (= stencil 0) (or (> up ring) (> st (host-dx12p-tex-stage-slot-size))))
                     (let* ((row-cap (min (floor ring (max 1 row-bytes))
-                                         (floor (+present-tex-stage-size+) (max 1 (gfx-align-up-u32 row-bytes 256)))))
+                                         (floor (host-dx12p-tex-stage-slot-size) (max 1 (gfx-align-up-u32 row-bytes 256)))))
                            (step-h (if texel-rows-p (* (floor row-cap balign) balign) (* row-cap balign)))
                            (y-end (min lh (+ y0 band-h)))
                            (cur-y y0))
@@ -3164,9 +3159,9 @@
                                  (host-dx12p-texture-copy-box image level layer 0 cur-y 0 lw cur-h 1 at 0)
                                  (host-dx12p-tex-cpu-end)
                                  (setq cur-y (+ cur-y cur-h)))))
-                    (let* ((slices (min ld (present-batch-cap ring (+present-tex-stage-size+) up st)))
+                    (let* ((slices (min ld (present-batch-cap ring (host-dx12p-tex-stage-slot-size) up st)))
                            (most (if (= stencil 1)
-                                     (min slices (present-batch-cap ring (+present-tex-stage-size+) (* lw lh)
+                                     (min slices (present-batch-cap ring (host-dx12p-tex-stage-slot-size) (* lw lh)
                                                                     (gfx-align-up-span lw lh)))
                                      slices))
                            (z 0)

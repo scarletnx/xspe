@@ -42,6 +42,10 @@ add_test(NAME present_bans_runtime
         -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bans_runtime -P ${present_t}/bans_runtime.cmake)
 set_tests_properties(present_bans_runtime PROPERTIES RUN_SERIAL TRUE)  # its live part opens the GPU
+# Pure DX12 and Metal budget policy on synthetic adapters.
+add_test(NAME present_device_limits
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DCTIL=$<TARGET_FILE:ctil> -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        -DT=${present_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/device_limits -P ${present_t}/device_limits.cmake)
 # XSPE_VK_LIMITS=dynamic floor refusal (<prefix>_vk_rt_fill against stand-in devices, and present.c against a
 # raised-floor dynamic vklimits.h on a live GPU when Vulkan exists)
 add_test(NAME present_vk_floor_refusal

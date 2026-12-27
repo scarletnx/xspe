@@ -409,7 +409,13 @@
   (+ #x10000000 offset))
 
 (defhost host-dx12p-upload-size () u32 (* 64 1024 1024))
+;; Device-free traces model the existing two-slot presenter. Hardware reports
+;; the actual capacities selected at open, including the per-slot staging span.
 (defhost host-dx12p-in-flight () u32 2)
+(defhost host-dx12p-ssbo-size () u32 (host-dx12p-upload-size))
+(defhost host-dx12p-cs-cb-size () u32 (ash (host-dx12p-ssbo-size) -5))
+(defhost host-dx12p-writeback-size () u32 (ash (host-dx12p-ssbo-size) -2))
+(defhost host-dx12p-tex-stage-slot-size () u32 (floor (host-dx12p-upload-size) (host-dx12p-in-flight)))
 (defhost host-dx12p-recording () u32 1)
 
 (defhost host-dx12p-put8 ((offset u32) (value u32)) nil

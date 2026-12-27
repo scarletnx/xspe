@@ -426,7 +426,7 @@
       ;; Pre-validation rejects mid-batch OOB window before recording any read-ssbo-at call
       (gfx-win-wb-reset)
       (gfx-win-wb-record #x900000 4096 #x1000)
-      (gfx-win-wb-record #x910000 4096 (- +present-dx12-ssbo-size+ 2048))
+      (gfx-win-wb-record #x910000 4096 (- (host-dx12p-ssbo-size) 2048))
       (present-dx12-trace-reset t)
       (let ((base (present-dx12-flush-win-wb p)))
         (unless (and (= base #xFFFFFFFF)
