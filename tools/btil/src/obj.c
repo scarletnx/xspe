@@ -9,6 +9,17 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef CTIL_WIN32_VALLOC
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#undef BOOL
+#include <windows.h>
+#define BOOL(c) ((c) ? T : NIL)
+#endif
 
 /* ---- arena ---------------------------------------------------------------- */
 
@@ -69,17 +80,35 @@ char *ctil_strdup(const char *s, size_t n)
  * the registered variables and root functions, the C stack read as 32-bit words) and gives back every
  * resident slot left unmarked. */
 
+#define OBJ_COLUMNS(X) \
+	X(K_SYM, sym) \
+	X(K_CONS, cons) \
+	X(K_INT, i) \
+	X(K_FLT, f) \
+	X(K_STR, str) \
+	X(K_CHR, ch) \
+	X(K_PRIM, prim) \
+	X(K_FN, fn) \
+	X(K_VEC, vec) \
+	X(K_STRUCT, st) \
+	X(K_HASH, h) \
+	X(K_STREAM, sm) \
+	X(K_PKG, pk) \
+	X(K_PVEC, pv)
+
+#ifdef CTIL_WIN32_VALLOC
+struct ctil_objs *g_objs_p;
+unsigned short *g_obj_file[K_NKINDS];
+unsigned *g_obj_line[K_NKINDS];
+#else
 struct ctil_objs g_objs;
-unsigned short *const g_obj_file[K_NKINDS] = {
-    [K_SYM] = g_objs.sym.file,	 [K_CONS] = g_objs.cons.file, [K_INT] = g_objs.i.file,	  [K_FLT] = g_objs.f.file,
-    [K_STR] = g_objs.str.file,	 [K_CHR] = g_objs.ch.file,    [K_PRIM] = g_objs.prim.file, [K_FN] = g_objs.fn.file,
-    [K_VEC] = g_objs.vec.file,	 [K_STRUCT] = g_objs.st.file, [K_HASH] = g_objs.h.file,	  [K_STREAM] = g_objs.sm.file,
-    [K_PKG] = g_objs.pk.file,	 [K_PVEC] = g_objs.pv.file};
-unsigned *const g_obj_line[K_NKINDS] = {
-    [K_SYM] = g_objs.sym.line,	 [K_CONS] = g_objs.cons.line, [K_INT] = g_objs.i.line,	  [K_FLT] = g_objs.f.line,
-    [K_STR] = g_objs.str.line,	 [K_CHR] = g_objs.ch.line,    [K_PRIM] = g_objs.prim.line, [K_FN] = g_objs.fn.line,
-    [K_VEC] = g_objs.vec.line,	 [K_STRUCT] = g_objs.st.line, [K_HASH] = g_objs.h.line,	  [K_STREAM] = g_objs.sm.line,
-    [K_PKG] = g_objs.pk.line,	 [K_PVEC] = g_objs.pv.line};
+#define FILE_COLUMN(k, member) [k] = g_objs.member.file,
+#define LINE_COLUMN(k, member) [k] = g_objs.member.line,
+unsigned short *const g_obj_file[K_NKINDS] = {OBJ_COLUMNS(FILE_COLUMN)};
+unsigned *const g_obj_line[K_NKINDS] = {OBJ_COLUMNS(LINE_COLUMN)};
+#undef FILE_COLUMN
+#undef LINE_COLUMN
+#endif
 
 typedef struct {
 	const char *what, *macro; /* for the bound's error */
@@ -89,6 +118,9 @@ typedef struct {
 	uint32_t used;            /* the slots in use */
 	uint32_t due;             /* used this far brings the next collection forward: half the room left */
 	uint32_t cur;             /* where the search for a free slot goes on: no slot below it is free */
+#ifdef CTIL_WIN32_VALLOC
+	uint32_t committed;       /* high-water mark of committed slots across every column of this kind */
+#endif
 	uint64_t *res;  /* a slot in use */
 	uint64_t *mark; /* reached at the last mark */
 } box;
@@ -170,6 +202,10 @@ typedef struct {
 
 static field_span g_spans[128];
 static int g_nspans;
+#ifdef CTIL_WIN32_VALLOC
+/* Kinds with a column of stride 2^s, for conservative stack scanning. */
+static uint32_t scaled_kinds[32];
+#endif
 static uintptr_t g_spans_lo = UINTPTR_MAX, g_spans_hi;
 
 static void field_span_add(int k, void *p, size_t bytes, size_t size)
@@ -184,6 +220,10 @@ static void field_span_add(int k, void *p, size_t bytes, size_t size)
 	f->hi = f->lo + bytes;
 	f->size = size;
 	f->k = k;
+#ifdef CTIL_WIN32_VALLOC
+	if (size > 1 && !(size & (size - 1)))
+		scaled_kinds[CTZ64(size)] |= 1u << k;
+#endif
 	if (f->lo < g_spans_lo)
 		g_spans_lo = f->lo;
 	if (f->hi > g_spans_hi)
@@ -198,6 +238,111 @@ static int span_cmp(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
+#ifdef CTIL_WIN32_VALLOC
+/* Grow per-kind columns in 4096-slot increments (capped at b->max) so Windows commits only the
+ * pages a process actually reaches instead of charging all 1.15 GB of struct ctil_objs upfront. */
+#define WIN_OBJS_COMMIT_STEP 4096u
+
+static void win_objs_release(void)
+{
+	VirtualFree(g_objs_p, 0, MEM_RELEASE);
+}
+
+static size_t win_buf_str(char *buf, size_t cap, size_t at, const char *s)
+{
+	while (*s && at + 1 < cap)
+		buf[at++] = *s++;
+	buf[at] = '\0';
+	return at;
+}
+
+static size_t win_buf_u64(char *buf, size_t cap, size_t at, uint64_t v)
+{
+	char tmp[24];
+	size_t n = 0;
+	do {
+		tmp[n++] = (char)('0' + (unsigned)(v % 10u));
+		v /= 10u;
+	} while (v != 0);
+	while (n > 0 && at + 1 < cap)
+		buf[at++] = tmp[--n];
+	buf[at] = '\0';
+	return at;
+}
+
+#if defined(__GNUC__)
+__attribute__((noreturn))
+#endif
+static void win_valloc_fatal(const char *op, int k, size_t bytes, unsigned long err)
+{
+	char msg[256];
+	size_t n = 0;
+	const char *what = (k >= 0 && k < K_NKINDS && g_box[k].what) ? g_box[k].what : "g_objs";
+	HANDLE herr;
+	n = win_buf_str(msg, sizeof msg, n, "ctil: VirtualAlloc ");
+	n = win_buf_str(msg, sizeof msg, n, op);
+	n = win_buf_str(msg, sizeof msg, n, " failed for ");
+	n = win_buf_str(msg, sizeof msg, n, what);
+	n = win_buf_str(msg, sizeof msg, n, " (");
+	n = win_buf_u64(msg, sizeof msg, n, (uint64_t)bytes);
+	n = win_buf_str(msg, sizeof msg, n, " bytes, GetLastError=");
+	n = win_buf_u64(msg, sizeof msg, n, (uint64_t)err);
+	n = win_buf_str(msg, sizeof msg, n, ")\n");
+	if (n > 0)
+		msg[n - 1] = '\0';
+	worker_fail(msg + 6);
+	if (n > 0)
+		msg[n - 1] = '\n';
+	herr = GetStdHandle(STD_ERROR_HANDLE);
+	if (herr && herr != INVALID_HANDLE_VALUE) {
+		DWORD wrote = 0;
+		(void)WriteFile(herr, msg, (DWORD)n, &wrote, NULL);
+	}
+	ExitProcess(2);
+}
+
+static void win_objs_reserve(void)
+{
+	g_objs_p = VirtualAlloc(NULL, sizeof *g_objs_p, MEM_RESERVE, PAGE_READWRITE);
+	if (!g_objs_p)
+		win_valloc_fatal("reserve", -1, sizeof *g_objs_p, GetLastError());
+	atexit(win_objs_release);
+#define BIND_COLUMNS(k, member) \
+	g_obj_file[k] = g_objs.member.file; \
+	g_obj_line[k] = g_objs.member.line;
+	OBJ_COLUMNS(BIND_COLUMNS)
+#undef BIND_COLUMNS
+}
+
+static void win_box_commit_to(int k, uint32_t min_slots)
+{
+	box *b = &g_box[k];
+	uint32_t target;
+	int s;
+	if (min_slots <= b->committed)
+		return;
+	target = (min_slots + WIN_OBJS_COMMIT_STEP - 1u) & ~(WIN_OBJS_COMMIT_STEP - 1u);
+	if (target > b->max)
+		target = b->max;
+	/* MEM_COMMIT rounds the byte interval out to pages within the reservation. Adjacent
+	 * columns can share a page with custom bounds. Recommitting it preserves its contents
+	 * and incurs no second commit charge. Never decommit when GC lowers top. */
+	for (s = 0; s < g_nspans; s++) {
+		const field_span *f = &g_spans[s];
+		uintptr_t start;
+		size_t bytes;
+		if (f->k != k)
+			continue;
+		start = f->lo + (size_t)b->committed * f->size;
+		bytes = (size_t)(target - b->committed) * f->size;
+		if (!VirtualAlloc((void *)start, bytes, MEM_COMMIT, PAGE_READWRITE))
+			win_valloc_fatal("commit", k, bytes, GetLastError());
+	}
+	b->committed = target;
+}
+#endif
+#undef OBJ_COLUMNS
+
 static void box_init(int k, const char *what, const char *macro, uint32_t max)
 {
 	box *b = &g_box[k];
@@ -205,6 +350,9 @@ static void box_init(int k, const char *what, const char *macro, uint32_t max)
 	b->macro = macro;
 	b->max = max;
 	b->due = max / 2;
+#ifdef CTIL_WIN32_VALLOC
+	b->committed = 0;
+#endif
 	RESERVE(b->res, (max + 63) / 64);
 	RESERVE(b->mark, (max + 63) / 64);
 	field_span_add(k, g_obj_file[k], max * sizeof g_obj_file[k][0], sizeof g_obj_file[k][0]);
@@ -213,6 +361,12 @@ static void box_init(int k, const char *what, const char *macro, uint32_t max)
 
 static void objs_init(void)
 {
+#if CTIL_MAX_SYMBOLS < 2 || CTIL_MAX_FRAME_SLOTS >= CTIL_MAX_CONS
+#error "ctil needs NIL, ABSENT and space for the evaluator stack after cons 0"
+#endif
+#ifdef CTIL_WIN32_VALLOC
+	win_objs_reserve();
+#endif
 	box_init(K_SYM, "symbol", "CTIL_MAX_SYMBOLS", CTIL_MAX_SYMBOLS);
 	FIELDS(K_SYM, g_objs.sym.nv);
 	FIELDS(K_SYM, g_objs.sym.value);
@@ -277,6 +431,11 @@ static void objs_init(void)
 	FIELDS(K_PVEC, g_objs.pv.type);
 	FIELDS(K_PVEC, g_objs.pv.dirty);
 	qsort(g_spans, (size_t)g_nspans, sizeof g_spans[0], span_cmp);
+#ifdef CTIL_WIN32_VALLOC
+	/* Include slot zero of every kind, NIL and ABSENT, and the whole evaluator stack. */
+	for (int k = 0; k < K_NKINDS; k++)
+		win_box_commit_to(k, k == K_CONS ? 1 + CTIL_MAX_FRAME_SLOTS : k == K_SYM ? 2 : 1);
+#endif
 	/* symbol 0 is NIL, the first symbol made; symbol 1 is ABSENT, never made, never given back */
 	BIT_SET(g_box[K_SYM].res, 1);
 	/* cons 0 unused (a handle that stands out), then the evaluator's stack */
@@ -338,8 +497,11 @@ L estk_copy(L x)
 
 void gc_init(void *bottom)
 {
-	objs_init();
 	stack_bottom = bottom;
+	/* One process-wide heap. Re-entry must not replace live bitmaps or register roots twice. */
+	if (gc_enabled)
+		return;
+	objs_init();
 	gc_enabled = 1;
 	estk = estk_top = H_MAKE(K_CONS, 1);
 	estk_end = estk + CTIL_MAX_FRAME_SLOTS;
@@ -487,6 +649,23 @@ static void scan_range(const void *from, const void *to)
 		memcpy(&w, p, sizeof w);
 		if (IMMP(w) || w == ABSENT)
 			continue;
+#ifdef CTIL_WIN32_VALLOC
+		/* With a runtime base the compiler can keep only index * stride over an
+		 * allocation, e.g. the byte offset of a cons while constructing a list.
+		 * Treat it like a candidate index, never as an address to dereference. */
+		if (w && !(w & 1u)) {
+			uint32_t idx = w;
+			for (unsigned shift = 1; !(idx & 1u); shift++) {
+				uint32_t kinds = scaled_kinds[shift];
+				idx >>= 1;
+				for (; kinds; kinds &= kinds - 1) {
+					int k = (int)CTZ64(kinds);
+					if (idx >= g_box[k].first && idx < g_box[k].top)
+						gc_mark_inline(H_MAKE(k, idx));
+				}
+			}
+		}
+#endif
 		if (w <= CTIL_INDEX_MASK) {
 			/* an index with no kind (a local the compiler keeps as H_IDX(x), not x): the object of that
 			 * index in every container */
@@ -695,7 +874,10 @@ static uint32_t slot_new_slow(int k)
 {
 	box *b = &g_box[k];
 	uint32_t i, w = b->cur >> 6, nw = (b->max + 63) / 64;
-	uint64_t avail = ~b->res[w] & (~(uint64_t)0 << (b->cur & 63));
+	uint64_t avail;
+	if (w >= nw)
+		box_full(b);
+	avail = ~b->res[w] & (~(uint64_t)0 << (b->cur & 63));
 	while (!avail) {
 		if (++w >= nw)
 			box_full(b);
@@ -704,6 +886,10 @@ static uint32_t slot_new_slow(int k)
 	i = w * 64 + CTZ64(avail);
 	if (i >= b->max)
 		box_full(b);
+#ifdef CTIL_WIN32_VALLOC
+	if (i >= b->committed)
+		win_box_commit_to(k, i + 1);
+#endif
 	b->cur = i + 1;
 	if (i >= b->top)
 		b->top = i + 1;
@@ -718,6 +904,10 @@ static inline uint32_t slot_new_fast(int k)
 	box *b = &g_box[k];
 	uint32_t i = b->cur;
 	if (i >= b->top && i < b->max && !BIT_GET(b->res, i)) {
+#ifdef CTIL_WIN32_VALLOC
+		if (i >= b->committed)
+			win_box_commit_to(k, i + 1);
+#endif
 		b->cur = b->top = i + 1;
 		if (++b->used >= b->due)
 			ctil_cut_due = 1;
