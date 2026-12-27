@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Random programs of what a block may have (data processing on general registers, whole random fields, the undefined ones
-;;;; too, and short branches), with instructions between them that only a step runs. Two cores start alike. One is
+;;;; too, short branches, loads, stores, SIMD and floating point), with instructions between them that only a step runs.
+;;;; The accesses go to a page of RAM, to one that is a device's for a block, and elsewhere, where they fault. Two cores start alike. One is
 ;;;; stepped; the other runs REC-A57-BLOCK, and a step where that is 0. After each block the first is stepped as often
 ;;;; as the block says, and all of both states must be the same. At EL3, EL1 and EL0, with several budgets. Then: one
 ;;;; virtual address in two physical pages, code that is written over, a pending interrupt, and no block with
@@ -29,21 +30,37 @@
                                      (1+ (lcg 4)))
                                     (t (lcg (ash 1 w))))))))
 
+  (defparameter *a57-entries*
+    (remove-if-not (lambda (i) (member (a57-kind (insn-match i)) '(3 4))) (isa-insn-list 'a64))
+    "the instructions that a block has with no plan")
+  (defun branch-word-p (insn)
+    "does INSN branch by an offset? One to a register's value would leave the program"
+    (and (rec-names-npc-p insn 'a64)
+         (some (lambda (f) (member (symbol-name (first f)) '("IMM26" "IMM19" "IMM14") :test #'string=)) (insn-fields insn))))
+  (defparameter *straight* (remove-if #'a57-ends-block-p *a57-insns*))
+  (defparameter *branches* (remove-if-not #'branch-word-p *a57-insns*))
+  (defun one-of (list) (nth (lcg (length list)) list))
+  (defun random-plain ()
+    (case (lcg 7)
+      (0 (random-word (one-of *branches*)))
+      ;; MRS X9, NZCV; MSR NZCV, X9; NOP: a step's
+      (1 (one-of '(#xD53B4209 #xD51B4209 #xD503201F)))
+      (t (random-word (one-of *straight*)))))
+  (defun random-access (at)
+    "two words, the first the program's AT-th: ADR to the data pages, then a load or a store through that register, most
+     often a short way from it; or an instruction of SIMD and floating point and any other"
+    (let* ((w (random-word (one-of *a57-entries*))) (n (lcg 31))
+           (off (- (+ #x3000 (* 16 (lcg 512)) (if (= (lcg 6) 0) (lcg 16) 0)) (* 4 at))))
+      (if (/= (a57-kind w) 3)
+          (list w (random-plain))
+          (list (logior #x10000000 (ash (ldb (byte 2 0) off) 29) (ash (ldb (byte 19 2) off) 5) n)
+                (dpb n (byte 5 5) (if (= (lcg 3) 0) w (logand w (lognot #x3F0000))))))))
+
   (defun random-program ()
-    (let ((straight (remove-if #'a57-ends-block-p *a57-insns*))
-          ;; not to a register's value: that would leave the program
-          (branches (remove-if-not (lambda (i) (and (rec-names-npc-p i 'a64)
-                                                    (some (lambda (f) (member (symbol-name (first f)) '("IMM26" "IMM19" "IMM14") :test #'string=))
-                                                          (insn-fields i))))
-                                   *a57-insns*)))
-      (append (loop repeat +rlen+
-                    collect (case (lcg 10)
-                              (0 (random-word (nth (lcg (length branches)) branches)))
-                              ;; MRS X9, NZCV; MSR NZCV, X9; NOP: a step's
-                              (1 (nth (lcg 3) '(#xD53B4209 #xD51B4209 #xD503201F)))
-                              (t (random-word (nth (lcg (length straight)) straight)))))
-              ;; and from the start again: B back over the +RLEN+ + 3 words before it
-              `(#xD503201F #xD503201F #xD503201F ,(logior #x14000000 (ldb (byte 26 0) (- (+ +rlen+ 3)))))))))
+    (append (loop for at below +rlen+ by 2
+                  append (if (< (lcg 10) 4) (random-access at) (list (random-plain) (random-plain))))
+            ;; and from the start again: B back over the +RLEN+ + 3 words before it
+            `(#xD503201F #xD503201F #xD503201F ,(logior #x14000000 (ldb (byte 26 0) (- (+ +rlen+ 3))))))))
 
 (defmacro define-programs ()
   `(progn
@@ -64,12 +81,16 @@
 ;; RAM is the wide space, all of it
 (defun isa.a64::a64-bus-read32 (pa ns) (declare (type u64 pa) (type (unsigned-byte 1) ns) (ignore ns)) (wmem-read 32 (logand pa #x7FFFFFFFFF) :le))
 (defun isa.a64::a64-bus-fetch-direct-p (pa-page ns) (declare (type u64 pa-page) (type (unsigned-byte 1) ns) (ignore pa-page ns)) 1)
+(defun isa.a64::a64-bus-data-direct-p (pa-page ns write-p)
+  (declare (type u64 pa-page) (type (unsigned-byte 1) ns write-p) (ignore ns write-p))
+  (if (= pa-page #x20000) 1 0))
 
 ;; the tables, a level each: virtual pages 10h (code, privileged), 12h (code, for EL0 too), 11h and 18h (the vectors of EL1
 ;; and of EL3), each its own physical page
 (defconstant +l3+ #x82000)
-(defconstant +priv+ #x40000000000707)
+(defconstant +priv+ #x707)
 (defconstant +user+ #x7C7)
+(defconstant +data+ #x60000000000747)
 (defun w64 (pa v) (declare (type u64 pa v)) (host-wmem-write32 pa (wrap 32 v)) (host-wmem-write32 (+ pa 4) (ash v -32)) nil)
 (defun map-page (page pa attr) (declare (type u64 page pa attr)) (w64 (+ +l3+ (* 8 page)) (logior pa attr)))
 (defun vector-entry (pa mrs msr)
@@ -80,6 +101,8 @@
   (w64 #x80000 #x81003) (w64 #x81000 #x82003)
   (map-page #x10 #x10000 +priv+) (map-page #x11 #x11000 +priv+) (map-page #x12 #x12000 +user+)
   (map-page #x18 #x18000 +priv+)
+  ;; the data, 3000h behind each code page: 13h and 15h RAM, 14h and 16h a page that a block may not access
+  (map-page #x13 #x20000 +data+) (map-page #x14 #x21000 +data+) (map-page #x15 #x20000 +data+) (map-page #x16 #x21000 +data+)
   ;; an exception goes on behind the instruction that raised it: MRS X9, ELR; ADD X9, X9, #4; MSR ELR, X9; ERET
   (dotimes (i 16)
     (vector-entry (+ #x11000 (* #x80 i)) #xD5384029 #xD5184029)
@@ -140,6 +163,19 @@
 (defparameter *steps* 0)
 (defparameter *bad* 0)
 
+;; both cores have the same RAM: before *A* steps, it gets back what it was before *B* ran, and then has to be as *B* left it
+(declaim (type (simple-array u64 (1024)) *data-was* *data-b*))
+(defparameter *data-was* (make-array 1024 :element-type 'u64 :initial-element 0))
+(defparameter *data-b* (make-array 1024 :element-type 'u64 :initial-element 0))
+(defun data-word (i) (declare (type u32 i)) (wmem-read 64 (+ #x20000 (* 8 i)) :le))
+(defun data-before () (dotimes (i 1024) (setf (aref *data-was* i) (data-word i))) nil)
+(defun data-back ()
+  (dotimes (i 1024)
+    (setf (aref *data-b* i) (data-word i))
+    (wmem-write 64 (+ #x20000 (* 8 i)) (aref *data-was* i) :le))
+  nil)
+(defun data-same-p () (dotimes (i 1024 1) (when (/= (aref *data-b* i) (data-word i)) (return 0))))
+
 (defun lockstep (budget most)
   "both cores from the same state for MOST instructions, compared after each block and each step -> 1 when always alike"
   (declare (type u32 budget most))
@@ -147,12 +183,18 @@
     (declare (type u32 n))
     (loop
       (when (>= n most) (return 1))
-      (let* ((pc (a64-pc *b*)) (k (rec-a57-block *b* budget)))
+      (let* ((pc (progn (data-before) (a64-pc *b*))) (k (rec-a57-block *b* budget)))
         (declare (type u32 k) (type u64 pc))
         (if (= k 0)
             (progn (a64-step *b*) (when (= budget 1000) (setq *steps* (+ *steps* 1))))
             (when (= budget 1000) (setq *blocks* (+ *blocks* 1) *in-blocks* (+ *in-blocks* k))))
+        (data-back)
         (dotimes (i (max k 1)) (a64-step *a*))
+        (when (= (data-same-p) 0)
+          (setq *bad* (+ *bad* 1))
+          (host-write-string "MEMORY differs after ") (host-write-dec k)
+          (host-write-string " instructions from ") (host-write-hex pc 16) (host-newline)
+          (return 0))
         (setq n (+ n (max k 1)))
         (let ((d (state-difference)))
           (declare (type u32 d))
@@ -185,6 +227,7 @@
       (declare (type u32 el same) (type u64 page))
       (rec-a57-page-gone page)
       (place-program k page)
+      (dotimes (i 1024) (wmem-write 64 (+ #x20000 (* 8 i)) (aref *init* (logand i 511)) :le))
       (dotimes (r 5)
         (both el page k)
         (setq same (min same (lockstep (case r (0 1000) (1 1000) (2 1) (3 2) (t 3)) (if (< r 2) 1500 200)))))

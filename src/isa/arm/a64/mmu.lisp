@@ -182,6 +182,17 @@
 (defparameter *a64-excl-mask* 0)
 (define-run-variables *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa* *a64-excl-mask*)
 
+;; A recompiler's block (src/rec/a57.lisp) accesses RAM through the L0 pages alone, which nothing but this core sees. Any
+;; other access (a miss, a device, an unaligned one, another core's monitor armed, a watch) it leaves to a step, which
+;; begins the instruction again: A64-EXC is +EXC-STEP+ then, and nothing but the store of a pair's first part was done.
+(declaim (type u8 *a64-in-block*))
+(defparameter *a64-in-block* 0 "1 while an instruction runs in a recompiler's block")
+(defmacro a-step-only (fn value)
+  "in a block, FN's access is left to a step: +EXC-STEP+, and VALUE from FN"
+  `(when (/= *a64-in-block* 0)
+     (setf (a64-exc cpu) +exc-step+)
+     (return-from ,fn ,value)))
+
 (declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
 (defun a64-core-slot (cpu)
   (declare (type a64 cpu))
@@ -432,6 +443,7 @@
 (defun a64-read-unaligned (cpu va bytes)
   "slow path of A64-READ for unaligned accesses (strict alignment fault or byte-by-byte)"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes))
+  (a-step-only a64-read-unaligned 0)
   (block rd
     (if (= (strict-align) 1)
         (progn (a64-abort cpu va +fsc-align+ 0) 0)
@@ -448,6 +460,7 @@
 (defun a64-read-miss (cpu va bytes idx key)
   "slow path of aligned A64-READ on L0 data read page cache miss"
   (declare (type a64 cpu) (type (unsigned-byte 64) va key) (type (unsigned-byte 8) bytes) (type u32 idx))
+  (a-step-only a64-read-miss 0)
   (let* ((el (acc-el))
          (p (a64-translate cpu va 0 el)))
     (if (/= (logand p +xl-fault+) 0)
@@ -501,6 +514,7 @@
                     (4 (wmem-read 32 pa :le))
                     (t (wmem-read 64 pa :le)))
                   (let ((ns (bit-at e 48)))
+                    (a-step-only a64-read 0)
                     (case bytes
                       (1 (a64-bus-read8 pa ns))
                       (2 (a64-bus-read16 pa ns))
@@ -512,6 +526,7 @@
 (defun a64-write-slow (cpu va bytes v)
   "slow path of A64-WRITE for unaligned accesses or active watchpoints"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes) (type (unsigned-byte 64) v))
+  (a-step-only a64-write-slow nil)
   (block wr
     (if (= (logand va (- bytes 1)) 0)
         (let ((p (a64-translate cpu va +acc-write+ (acc-el))))
@@ -538,6 +553,7 @@
 (defun a64-write-miss (cpu va bytes v core idx key)
   "slow path of aligned unwatched A64-WRITE on L0 data write page cache miss"
   (declare (type a64 cpu) (type (unsigned-byte 64) va v key) (type (unsigned-byte 8) bytes) (type u32 core idx))
+  (a-step-only a64-write-miss nil)
   (let* ((el (acc-el))
          (p (a64-translate cpu va +acc-write+ el)))
     (if (/= (logand p +xl-fault+) 0)
@@ -596,6 +612,7 @@
                     (4 (wmem-write 32 pa (wrap 32 v) :le))
                     (t (wmem-write 64 pa v :le)))
                   (let ((ns (bit-at e 48)))
+                    (a-step-only a64-write nil)
                     (case bytes
                       (1 (a64-bus-write8 pa ns (wrap 8 v)))
                       (2 (a64-bus-write16 pa ns (wrap 16 v)))

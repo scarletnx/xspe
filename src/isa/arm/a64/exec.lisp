@@ -87,7 +87,12 @@
        (defun a64-fetch-page (cpu)
          "the physical page of the core's L0 fetch page, with NS in bit 48"
          (declare (type a64 cpu))
-         (logand (aref *a64-fetch-pa* (a64-core-slot cpu)) #x1FFFFFFFFF000)))))
+         (logand (aref *a64-fetch-pa* (a64-core-slot cpu)) #x1FFFFFFFFF000))
+       (declaim (notinline a64-block))
+       (defun a64-block (cpu budget)
+         "run up to BUDGET instructions of CPU that a recompiler has as one block -> how many ran; 0: none, step"
+         (declare (type a64 cpu) (type u32 budget) (ignorable cpu budget))
+         0))))
 (define-a57-plain-p)
 
 ;; step until pc = STOP, an exception (in a57: a refusal), or MAX steps; -> the steps run

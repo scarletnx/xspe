@@ -135,6 +135,7 @@
 (defconstant +exc-breakpoint+ 3)
 (defconstant +exc-sync+ 4)          ; a57: the exception the record slots describe (el.lisp)
 (defconstant +exc-refused+ 5)       ; a57: not described yet, A64-REFUSED says what; the step stops
+(defconstant +exc-step+ 6)          ; a57: in a recompiler's block alone, an access that only a step does (mmu.lisp)
 
 (defregs a64
   (gpr :count 32 :width 64 :role :gpr :slot a64-x)
