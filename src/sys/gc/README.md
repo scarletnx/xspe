@@ -92,7 +92,8 @@ and the C stick the right one (`si.lisp`).
   compressor, and delayed `DCD10002` completion). Unhandled mails are taken at once (said once).
   ARAM and its DMA work; the audio DMA feeds stereo 32/48 kHz PCM into the host audio ring.
 - GX runs each command when it arrives, on the CPU (`src/isa/gx`, its gaps in its README): no
-  lighting, lines, points, clipping, fog or indirect texturing yet, each said once; the picture
+  lighting, lines, points, clipping, fog or unsupported indirect modes (dynamic matrices,
+  non-8-bit formats, wrapping, `add-prev`, bump alpha) yet, each said once; the picture
   shown is still the XFB from memory.
 - [WIA and RVZ 1.0](https://github.com/dolphin-emu/dolphin/blob/master/docs/WiaAndRvz.md)
   containers are recognized by magic. The reader verifies both header hashes, loads the two
@@ -112,7 +113,7 @@ and the C stick the right one (`si.lisp`).
 
 1. GX on the presenter's Vulkan path (`src/isa/gx` is its reference): the TEV through
    `src/present/envshade.lisp`, the EFB in Vulkan images; then GX's gaps (lighting, clipping, lines
-   and points, fog, indirect texturing)
+   and points, fog, remaining indirect texturing modes)
 2. The recompiler: the ppcx86 pair for the 32-bit model and its paired singles
 3. The DSP: its microcodes run (`src/isa/gcdsp`, with a DSP ROM given locally) or in HLE; the
    audio DMA and the AI's sound out

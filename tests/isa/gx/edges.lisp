@@ -256,6 +256,70 @@
   (bp-load #x00 #x10001) (bp-load #x27 1) (bp-load #x25 #x10) (bp-load #x10 #x270)
   (check-coord-case "fifo indirect I8" 0 0 (f32w 0.25) #xFF202020)
 
+  ;; Negative 11-bit coefficients (sext 11), IND_SCALE_1 (stage 2 & 3), matrices 2 & 3, and G channel (me/mf + bias bit 2).
+  (setup-base)
+  (bp-load #x88 #x100C1F) (bp-load #x30 31) (bp-load #x31 3)
+  (bp-load #x89 #x300C03) (bp-load #x95 (ash #x11000 -5))
+  (bp-load #x32 3) (bp-load #x33 3)
+  (mem-write 8 #x10000 #x04) (mem-write 8 #x10008 #x08) (mem-write 8 #x10020 #x20)
+  ;; Matrix 2 (regs #x09..#x0B) on stage 2 (IND_ORDER bits 12..17, IND_SCALE_1 #x26 low byte s0=1):
+  ;; negative ma=-512 (0x600), positive mb=0, scale=21 (sA=1,sB=1,sC=1 -> factor=2^-6, ds=2^-11):
+  ;; IA8 (129,128) biased A=+1 => du = -512*2^-11 = -0.25 (from s=0.25 back to s=0 -> byte 0 = #x04)
+  (mem-write 8 #x11000 129) (mem-write 8 #x11001 128)
+  (bp-load #x00 #x30002) ; 3 indirect stages
+  (bp-load #x27 (ash 9 12)) ; stage 2: map=1, coord=1
+  (bp-load #x26 #x01) ; stage 2 s0=1 (halve S)
+  (bp-load #x09 (logior #x600 (ash 1 22))) (bp-load #x0A (ash 1 22)) (bp-load #x0B (ash 1 22))
+  (setf (aref (fl-vt *g*) 0) 0.25 (aref (fl-vt *g*) 1) 0.0 (aref (fl-vt *g*) 2) 1.0
+        (aref (fl-vt *g*) 3) 0.0  (aref (fl-vt *g*) 4) 0.0 (aref (fl-vt *g*) 5) 1.0)
+  (bp-load #x10 (logior 2 (ash 3 4) (ash 2 9))) ; stage=2, bias=3, matrix=2
+  (gx-derive *g* (fl-gfx *g*))
+  (want "indirect stage 2 IND_SCALE_1" (gfx-ref (fl-gfx *g*) tev-stage 0 ind-s) #x3F000000)
+  (want "matrix 2 neg ma I8" (pixel-texel *g* 0 1.0 0.0 0.0 1.0 1.0 1.0 0 0 0) #x04040404)
+
+  ;; Matrix 3 (regs #x0C..#x0E) on stage 3 (IND_ORDER bits 18..23, IND_SCALE_1 #x26 high byte t1=1) using G channel (me/mf + bias bit 2).
+  ;; IA8 texel (128, 129) has R=G=B=129, A=128 -> biased G = +1.
+  ;; me=+512, mf=-512 (0x600), scale=21 (sA=1,sB=1,sC=1 -> ds=2^-11, dt=2^-8):
+  ;; from (s=0, t=0.5), du = +512*2^-11 = +0.25 -> s=0.25 (x=8), dv = -512*2^-8 = -2? Use scale=19 (sA=3,sB=0,sC=1 -> factor=2^-8, ds=2^-13, dt=2^-10):
+  ;; wait: me=+1023? Simpler: scale=20 (sA=0,sB=1,sC=1 -> factor=2^-7, ds=2^-12, dt=2^-9):
+  ;; mf=-256 (0x700) => dv = -256*2^-9 = -0.5 -> t goes 0.5 -> 0.0; me=+1024? me=+512 with G=+2 (130): du = 2*512*2^-12 = +0.25 (x=8)!
+  (mem-write 8 #x11000 128) (mem-write 8 #x11001 130) ; A=128, I=R=G=B=130 -> biased G = +2
+  (bp-load #x00 #x40002) ; 4 indirect stages
+  (bp-load #x27 (ash 9 18)) ; stage 3: map=1, coord=1
+  (bp-load #x26 #x1000) ; stage 3 t1=1 (halve T)
+  (bp-load #x0C (ash 0 22)) (bp-load #x0D (ash 1 22)) (bp-load #x0E (logior 512 (ash #x780 11) (ash 1 22))) ; me=+512, mf=-128 (0x780 -> dv=2*-128*2^-9=-0.5)
+  (setf (aref (fl-vt *g*) 0) 0.0 (aref (fl-vt *g*) 1) 0.5 (aref (fl-vt *g*) 2) 1.0)
+  (bp-load #x10 (logior 3 (ash 4 4) (ash 3 9))) ; stage=3, bias=4 (G only), matrix=3
+  (gx-derive *g* (fl-gfx *g*))
+  (want "indirect stage 3 IND_SCALE_1 t" (gfx-ref (fl-gfx *g*) tev-stage 0 ind-t) #x3F000000)
+  (want "matrix 3 G channel I8" (pixel-texel *g* 0 1.0 0.0 0.0 1.0 1.0 1.0 0 0 0) #x20202020)
+
+  ;; +gap-indirect+ accounting: unsupported modes count once in derive-indirect; stale matrix with GEN_MODE.indirect=0 does not.
+  (let ((g0 (gx-gap-count *g* +gap-indirect+)))
+    (declare (type u64 g0))
+    ;; Stale matrix=5 with GEN_MODE.indirect=0 and wrap/add-prev=0 -> 0 gaps, indirect cleared
+    (bp-load #x00 #x00002)
+    (bp-load #x10 (ash 5 9))
+    (gx-derive *g* (fl-gfx *g*))
+    (want "stale matrix with ind=0 gaps" (- (gx-gap-count *g* +gap-indirect+) g0) 0)
+    (want "stale matrix clears indirect" (gfx-ref (fl-gfx *g*) tev-stage 0 indirect) 0)
+    ;; Dynamic matrix (m=5) with GEN_MODE.indirect=1 -> +1 gap
+    (bp-load #x00 #x10002)
+    (gx-derive *g* (fl-gfx *g*))
+    (want "dynamic matrix gap" (- (gx-gap-count *g* +gap-indirect+) g0) 1)
+    ;; wrap-s != 0 with matrix == 0 (GX_ITM_OFF) -> +1 gap
+    (bp-load #x10 (ash 1 13))
+    (gx-derive *g* (fl-gfx *g*))
+    (want "wrap-s with m=0 gap" (- (gx-gap-count *g* +gap-indirect+) g0) 2)
+    ;; add-prev != 0 with matrix == 0 -> +1 gap
+    (bp-load #x10 (ash 1 20))
+    (gx-derive *g* (fl-gfx *g*))
+    (want "add-prev with m=0 gap" (- (gx-gap-count *g* +gap-indirect+) g0) 3)
+    ;; Non-8-bit fmt != 0 with m=1 -> +1 gap
+    (bp-load #x10 (logior (ash 1 2) (ash 1 9)))
+    (gx-derive *g* (fl-gfx *g*))
+    (want "non-8-bit fmt gap" (- (gx-gap-count *g* +gap-indirect+) g0) 4))
+
   (if (= *bad* 0)
       (host-write-string "all as wanted")
       (progn (host-write-udec *bad*) (host-write-string " wrong")))

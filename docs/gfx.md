@@ -112,7 +112,9 @@ pass.lisp) read both.
 
 The GameCube's GX (src/isa/gx, derive.lisp) writes its TEV as `tev-stage`
 (up to 16 stages in GX's own codes: d + ((1 - c) a + c b) + bias times the
-scale, or a compare; konst, swap tables, the rasterized channel, the texel),
+scale, or a compare; konst, swap tables, the rasterized channel, the texel,
+and per-stage 2x3 static indirect texture lookup/offset fields `indirect`,
+`ind-coord`, `ind-bias`, `ind-s/t`, `ind-sa..tg`),
 `tev-swap` and `tev-alpha` (two compares joined); the depth test, blend 0 or
 the logic op, culling and scissor 0. Envshade's GX mode (src/present/envgx.lisp)
 draws them in integers, as its reference rasterizer computes them; the
