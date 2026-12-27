@@ -228,9 +228,14 @@
              (let* ((e (ta ty)) (s (aref *en-scope* e)))
                (declare (type (unsigned-byte 32) e s))
                ;; [temp.inst]/2, [basic.lookup.argdep]: ADL requires associated class specializations to be complete
-               ;; so hidden friends and base classes are visible
+               ;; so hidden friends and base classes are visible; preserve *FOUND* across completion!
                (when (and (= k +tk-class+) (= (aref *en-state* e) 0))
-                 (ensure-complete-class e))
+                 (let ((nf0 *nfound*) (fc0 *found-class*) (fn0 *found-naming*) (m *ntmp*))
+                   (declare (type (unsigned-byte 32) nf0 fc0 fn0 m))
+                   (dotimes (fi nf0) (tmp-push (aref *found* fi)))
+                   (ensure-complete-class e)
+                   (dotimes (fi nf0) (setf (aref *found* fi) (aref *tmp* (+ m fi))))
+                   (setq *ntmp* m *nfound* nf0 *found-class* fc0 *found-naming* fn0)))
                ;; [basic.lookup.argdep]/3.2: enclosing classes are also associated classes
                (let ((es s))
                  (declare (type (unsigned-byte 32) es))

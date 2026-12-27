@@ -227,7 +227,7 @@
 (defun tmp-push (x)
   (declare (type (unsigned-byte 32) x))
   (if (>= *ntmp* +tmp-cap+)
-      (fail +r-full+ 0)
+      (fail-name +r-full+ 0 (xcc::lit-sym "tmp"))
       (progn (setf (aref *tmp* *ntmp*) x) (setq *ntmp* (+ *ntmp* 1)))))
 
 (defun lp-take (from)
@@ -236,7 +236,7 @@
   (let ((at *nlp*) (n (if (> *ntmp* from) (- *ntmp* from) 0)))
     (declare (type (unsigned-byte 32) at n))
     (if (>= (+ at n) +lp-cap+)
-        (progn (fail +r-full+ 0) (setq *ntmp* from) 0)
+        (progn (fail-name +r-full+ 0 (xcc::lit-sym "lp")) (setq *ntmp* from) 0)
         (progn (dotimes (i n) (setf (aref *lp* (+ at i)) (aref *tmp* (+ from i))))
                (setq *nlp* (+ at n) *ntmp* from)
                at))))

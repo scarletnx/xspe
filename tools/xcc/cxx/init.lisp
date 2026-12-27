@@ -446,6 +446,20 @@
     (declare (type (unsigned-byte 32) c count))
     (cond
       ((not (ensure-complete-class c)) (fail +r-incomplete+ b) (bad-x))
+      ((let ((sp-self (find-spec-of-entity c)))
+         (declare (type (unsigned-byte 32) sp-self))
+         (and (/= sp-self 0)
+              (name-is (esym c) "initializer_list")
+              (= (aref *sp-nargs* (- sp-self 1)) 1)
+              (= (pl (aref *sp-args* (- sp-self 1)) 0) +ta-type+)))
+       ;; [dcl.init.list]/3.5: std::initializer_list<E> directly
+       (let* ((sp-self (find-spec-of-entity c))
+              (elt (pl (aref *sp-args* (- sp-self 1)) 1))
+              (m *ntmp*))
+         (declare (type (unsigned-byte 32) sp-self elt m))
+         (dotimes (i count) (expand-braced-item elt (kid b i)))
+         (setq *cur-node* b)
+         (xnew +x-initlist+ (unqual ty) +prvalue+ 0 m)))
       ((aggregate-class-p c)
        (cond
          ((= count 0) (value-init ty b))
@@ -504,18 +518,7 @@
               (setq *cur-node* b)
               (xnew +x-initlist+ (unqual ty) +prvalue+ 0 m)))))
       (t
-       ;; [over.match.list]/1: std::initializer_list<E> directly, or class with an initializer_list<E> constructor
-       (let ((sp-self (find-spec-of-entity c)))
-         (declare (type (unsigned-byte 32) sp-self))
-         (when (and (/= sp-self 0)
-                    (name-is (esym c) "initializer_list")
-                    (= (aref *sp-nargs* (- sp-self 1)) 1)
-                    (= (pl (aref *sp-args* (- sp-self 1)) 0) +ta-type+))
-           (let ((elt (pl (aref *sp-args* (- sp-self 1)) 1)) (m *ntmp*))
-             (declare (type (unsigned-byte 32) elt m))
-             (dotimes (i count) (expand-braced-item elt (kid b i)))
-             (setq *cur-node* b)
-             (return-from init-braced-class (xnew +x-initlist+ (unqual ty) +prvalue+ 0 m)))))
+       ;; [over.match.list]/1: class with an initializer_list<E> constructor
        (when (> count 0)
          (let ((il-ty 0) (il-elt 0) (has-il-tmpl 0)
                (e (scope-first (aref *en-members* c) +sym-ctor+ 0)))

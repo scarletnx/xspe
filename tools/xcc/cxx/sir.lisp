@@ -55,7 +55,7 @@
   +bi-atomic-tas+ +bi-atomic-clear+ +bi-atomic-fence+ +bi-atomic-rmw+
   +bi-rdtsc+ +bi-cpuid+ +bi-xgetbv+ +bi-va-area+ +bi-va-start+ +bi-va-end+ +bi-va-copy+
   +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
-  +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+
+  +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+ +bi-vec-maddwd+ +bi-vec-mulhi+ +bi-vec-shift-imm+ +bi-vec-pack+ +bi-vec-pshuf+
   +bi-math-base+)
 
 ;; Single source of truth for standard C99 libm __builtin_* math functions:
@@ -192,7 +192,7 @@
   "the node whose children are the entries of *TMP* from FROM, which are popped"
   (declare (type (unsigned-byte 32) op ty cat a from))
   (if (>= *nx* (- +x-cap+ 1))
-      (progn (fail +r-full+ 0) (setq *ntmp* from) 1)
+      (progn (fail-name +r-full+ 0 (xcc::lit-sym "x")) (setq *ntmp* from) 1)
       (let ((x (+ *nx* 1)) (n (- *ntmp* from)))
         (declare (type (unsigned-byte 32) x n))
         (setq *nx* x)
@@ -236,7 +236,7 @@
 (defun str-byte (b)
   (declare (type (unsigned-byte 32) b))
   (if (>= *nstr* +str-cap+)
-      (fail +r-full+ 0)
+      (fail-name +r-full+ 0 (xcc::lit-sym "str"))
       (progn (setf (aref *str-pool* *nstr*) b) (setq *nstr* (+ *nstr* 1)))))
 
 (defun xconst (v ty)

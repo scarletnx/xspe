@@ -88,7 +88,7 @@
                 (return-from mk-type (ash e 2))))))
         (setq slot (logand (+ slot 1) (- +ty-hash+ 1))))
       (when (>= *nty* (- +ty-cap+ 1))
-        (fail +r-full+ 0)
+        (fail-name +r-full+ 0 (xcc::lit-sym "ty"))
         (setq *ntmp* from)
         (return-from mk-type 4))
       (let ((e (+ *nty* 1)))

@@ -741,6 +741,99 @@ int main() {
   return pa + pb + qx + qy + v.x + v.y - 1;
 }
 ")
+    check_xcc_run(run_batch15_cxx_features 42 "
+template<class T> struct BaseAtom { T v; operator T() const { return v; } };
+template<class T> struct Atom : BaseAtom<T> { using BaseAtom<T>::operator T; };
+struct AlignTest {
+  int pad;
+  alignas(128) Atom<unsigned long> field;
+};
+static_assert(__builtin_offsetof(AlignTest, field) == 128);
+
+template<class T, T... Vs> struct int_seq {};
+template<unsigned long... Is> using idx_seq = int_seq<unsigned long, Is...>;
+template<class A> constexpr int sum_seq(const A&, idx_seq<>) { return 0; }
+template<class A, unsigned long I0, unsigned long... Is>
+constexpr int sum_seq(const A& a, idx_seq<I0, Is...>) {
+  return (int)I0 + sum_seq(a, idx_seq<Is...>{});
+}
+static_assert(sum_seq(0, idx_seq<1, 2, 3, 4>{}) == 10);
+
+struct AbbrHost {
+  bool decl_only(int& x, auto&& cb);
+  int add_one(auto x) const { return (int)x + 1; }
+};
+
+namespace adlns {
+  template<class F> int run_init(F&& f) { return f(); }
+  template<class T> struct Outer {
+    int go() { return run_init(Inner{}); }
+    struct Inner { typedef T val_t; int operator()() const { return 11; } };
+  };
+}
+
+namespace std {
+  template<class T> struct initializer_list {
+  private:
+    const T* p; unsigned long n;
+  public:
+    const T* begin() const { return p; }
+    const T* end() const { return p + n; }
+  };
+  template<class T> T my_max(initializer_list<T> il) {
+    T best = *il.begin();
+    for (const T* q = il.begin(); q != il.end(); ++q) if (*q > best) best = *q;
+    return best;
+  }
+}
+struct Tracker {
+  int unknown;
+  int get_best() const { return (std::my_max)({unknown, 7, 19}); }
+};
+
+int fn_try_block(int x) try { return x + 3; } catch (...) { return -1; }
+
+struct ImplNoexceptDtor { ~ImplNoexceptDtor() {} };
+struct ExplThrowDtor { ~ExplThrowDtor() noexcept(false) {} };
+struct HasThrowMember { ExplThrowDtor m; ~HasThrowMember() {} };
+template<class T> T& my_declval() noexcept;
+static_assert(noexcept(my_declval<ImplNoexceptDtor>().~ImplNoexceptDtor()));
+static_assert(!noexcept(my_declval<ExplThrowDtor>().~ExplThrowDtor()));
+static_assert(!noexcept(my_declval<HasThrowMember>().~HasThrowMember()));
+
+typedef short v8hi __attribute__((vector_size(16)));
+typedef int v4si __attribute__((vector_size(16)));
+typedef unsigned char v16qu __attribute__((vector_size(16)));
+int main() {
+  AbbrHost ah;
+  adlns::Outer<int> o;
+  Tracker tr{5};
+  v8hi a = {1, 2, 3, 4, -5, 6, 7, 8};
+  v8hi b = {10, 20, 30, 40, 2, 3, 1, 1};
+  v4si m = __builtin_ia32_pmaddwd128(a, b);
+  // m = {50, 250, 8, 15}
+  v8hi hi0 = {16384, -16384, 32767, 0, 0, 0, 0, 0};
+  v8hi hi1 = {16384, 16384, 2, 0, 0, 0, 0, 0};
+  v8hi mh = __builtin_ia32_pmulhw128(hi0, hi1);
+  // mh = {4096, -4096, 0, ...}
+  v4si s = __builtin_ia32_psradi128(m, 1);
+  // s = {25, 125, 4, 7}
+  v4si sh = __builtin_ia32_pshufd(s, 0x4e);
+  // sh = {4, 7, 25, 125}
+  v8hi p0 = {-10, 0, 50, 300, 1, 2, 3, 4};
+  v8hi p1 = {5, 6, 7, 8, 9, 10, 11, 260};
+  v16qu pk = __builtin_ia32_packuswb128(p0, p1);
+  if (m[0] != 50 || m[1] != 250 || m[2] != 8 || m[3] != 15) return 1;
+  if (mh[0] != 4096 || mh[1] != -4096 || mh[2] != 0) return 6;
+  if (s[0] != 25 || s[1] != 125 || s[2] != 4 || s[3] != 7) return 2;
+  if (pk[0] != 0 || pk[2] != 50 || pk[3] != 255 || pk[15] != 255) return 3;
+  if (sh[0] != 4 || sh[1] != 7 || sh[2] != 25 || sh[3] != 125) return 4;
+  if (tr.get_best() != 19) return 5;
+  if (fn_try_block(7) != 10) return 7;
+  // ah.add_one(30)=31 + o.go()=11 -> 42
+  return ah.add_one(30) + o.go();
+}
+")
     # 11. -c TU: static function pointer passed to host C caller + constexpr char[] + dynamic new T[n]()
     if(CMAKE_C_COMPILER AND UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
         set(f_cb "${OUT}/tu_static_cb.cpp")

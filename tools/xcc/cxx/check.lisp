@@ -6,7 +6,7 @@
 
 (in-package :xcc.cxx)
 
-(defconstant +q-cap+ 32768)
+(defconstant +q-cap+ 65536)
 (defarray *q-fn* +q-cap+)
 (defarray *q-params* +q-cap+)
 (defarray *q-body* +q-cap+)
@@ -21,7 +21,7 @@
   "the function F's body BODY, 0 for a defaulted constructor, waits"
   (declare (type (unsigned-byte 32) f params body))
   (if (>= *nq* +q-cap+)
-      (fail +r-full+ 0)
+      (fail-name +r-full+ 0 (xcc::lit-sym "q"))
       (progn (setf (aref *q-fn* *nq*) f (aref *q-params* *nq*) params (aref *q-body* *nq*) body
                    (aref *q-instance* *nq*) *instance*
                    (aref *q-busy* *nq*) 0
@@ -39,7 +39,7 @@
     (setq *instance* instance)
     (if (= *bad* 0)
         (setf (aref *q-vis* (- *nq* 1)) vis)
-        (fail +r-full+ n))))
+        (fail-name +r-full+ n (xcc::lit-sym "q")))))
 
 (defun close-queue (from)
   "the bodies queued from FROM see what is declared until here"
