@@ -195,7 +195,7 @@ typedef struct {
 	char ptitle[200], pstatus[64], psub[320];
 	uint32_t pstatus_col;
 	Row rows[MAXROW];
-	int logback;
+	FtWrapView logv;
 
 	int dlg, dsel, ndbtn, dlg_arg; /* dlg_arg: the folder of DL_GDIR, the disk of DL_DISK (DISK_ARG) */
 	int dbtn[6];                   /* DL_DISK: the DB_ of each button */
@@ -1795,8 +1795,8 @@ static void make_rows(App *a)
 		snprintf(a->ptitle, sizeof a->ptitle, "Messages");
 		snprintf(a->pstatus, sizeof a->pstatus, "%d line%s", f->nlog, f->nlog == 1 ? "" : "s");
 		snprintf(a->psub, sizeof a->psub, "%s",
-			 a->logback > 0 ? "Scrolled up. Down or Page Down returns to the end."
-					: "Live output from builds and games.");
+			 !ft_wview_at_end(&a->logv) ? "Scrolled up. Down or Page Down returns to the end."
+						    : "Live output from builds and games.");
 		return;
 	}
 	if (a->panel == PN_LOOK) {
@@ -2253,7 +2253,7 @@ static void open_panel(App *a, int p, int arg)
 	a->panel = p, a->panel_for = arg, a->psel = -1, a->psel_act = 0, a->psel_arg = 0;
 	a->tw_row.on = 0;
 	a->focus_t = a->t;
-	a->logback = 0;
+	ft_wview_reset(&a->logv);
 	make_rows(a);
 	a->ppos = a->psel < 0 ? 0 : a->psel;
 }
@@ -3156,23 +3156,80 @@ static void draw_items(App *a, const Lay *l, int al)
 
 /* ---- borderless XMB submenus (Console, Play, Messages): focal-centred big-item XMB column ---- */
 
-static void draw_log_view(App *a, const Lay *l, Rect body, int al)
+static const char *fe_log_line_at(void *ctx, int i)
 {
-	Canvas *c = a->cv;
-	int px = (int)xmax(12, S(a, a->narrow ? 11 : 13));
+	const Fe *f = ctx;
+	return (i >= 0 && i < f->nlog && f->log[i].s) ? f->log[i].s : "";
+}
+
+static int log_font_px(const App *a) { return (int)xmax(12, S(a, a->narrow ? 11 : 13)); }
+
+static void log_sync_body(App *a, const Lay *l, Rect body, int *out_px, int *out_lh, int *out_indent, Rect *out_inner,
+			  int *out_rows)
+{
+	int px = log_font_px(a);
 	int lh = ft_line(FT_MONO, px);
 	if (lh < 1)
 		lh = 1;
 	int sbw = (int)xmax(2, 3 * l->sf);
 	Rect inner = {body.x, body.y, body.w - sbw - 10, body.h};
+	if (inner.w < 1)
+		inner.w = 1;
 	int rows = inner.h / lh;
 	if (rows < 1)
 		rows = 1;
-	int maxback = a->f.nlog > rows ? a->f.nlog - rows : 0;
-	a->logback = a->logback > maxback ? maxback : a->logback < 0 ? 0 : a->logback;
-	int first = a->f.nlog - rows - a->logback;
-	if (first < 0)
-		first = 0;
+	int indent = 2 * ft_adv(' ', FT_MONO, px);
+	ft_wview_sync(&a->logv, fe_log_line_at, &a->f, a->f.nlog, a->f.log_dropped, a->f.log_clear_gen, inner.w, indent,
+		      FT_MONO, px, rows);
+	if (out_px)
+		*out_px = px;
+	if (out_lh)
+		*out_lh = lh;
+	if (out_indent)
+		*out_indent = indent;
+	if (out_inner)
+		*out_inner = inner;
+	if (out_rows)
+		*out_rows = rows;
+}
+
+static void log_sync_now(App *a)
+{
+	if (!a->cv)
+		return;
+	Lay l = layout(a);
+	a->narrow = l.safe.w < l.safe.h;
+	double col_x = a->narrow ? l.safe.x + l.icon * 0.7 : l.cx;
+	int rpad = (int)xmax(20, 48 * l.sf);
+	int top_y = l.safe.y + l.hdr_h;
+	int bot_y = l.safe.y + l.safe.h - l.ftr_h;
+	int right_x = l.safe.x + l.safe.w - rpad;
+	int y = top_y + (int)xmax(8, 12 * l.sf);
+	int lx = (a->narrow || l.safe.w < 480) ? l.safe.x + (int)xmax(16, 20 * l.sf) : (int)(col_x - l.icon * 0.3);
+	if (a->psub[0])
+		y += ft_draw_wrap(NULL, 0, 0, right_x - lx, a->psub, FT_REG, l.font2, 0, 0, 2) +
+		     (int)xmax(12, 16 * l.sf);
+	Rect body = {lx, y, right_x - lx + 12, bot_y - y - 6};
+	log_sync_body(a, &l, body, NULL, NULL, NULL, NULL, NULL);
+}
+
+static void draw_log_view(App *a, const Lay *l, Rect body, int al)
+{
+	Canvas *c = a->cv;
+	int px, lh, indent, rows;
+	Rect inner;
+	int sbw = (int)xmax(2, 3 * l->sf);
+	log_sync_body(a, l, body, &px, &lh, &indent, &inner, &rows);
+	int total = a->logv.total_rows;
+	int max_top = total > rows ? total - rows : 0;
+	int vis_top = a->logv.top_vrow;
+	if (a->dragging && a->panel == PN_LOG) {
+		vis_top -= (int)(a->dragy / lh);
+		if (vis_top < 0)
+			vis_top = 0;
+		if (vis_top > max_top)
+			vis_top = max_top;
+	}
 	int o = (int)(l->shadow + 0.5);
 	cv_clip(c, inner);
 	if (!a->f.nlog) {
@@ -3181,26 +3238,49 @@ static void draw_log_view(App *a, const Lay *l, Rect body, int al)
 			 al * 220 / 255);
 	} else {
 		static const uint32_t kcol[] = {0xf4f8ff, X_SKY, X_ICE, X_CORAL, X_AMBER, X_MINT};
-		for (int i = 0; i < rows && first + i < a->f.nlog; i++) {
-			const LogLine *ln = &a->f.log[first + i];
+		int sub = 0;
+		int li = ft_wview_find(&a->logv, a->f.nlog, vis_top, &sub);
+		int yrow = 0;
+		while (yrow < rows && li < a->f.nlog) {
+			const LogLine *ln = &a->f.log[li];
+			const char *s = ln->s ? ln->s : "";
+			int nbytes = (int)strlen(s);
 			uint32_t col = ln->kind < 6 ? kcol[ln->kind] : 0xf4f8ff;
-			int ly = inner.y + i * lh;
-			if (!FLAT)
-				ft_draw(c, inner.x + o, ly + o, ln->s, -1, FT_MONO, px, 0x000000, al * 135 / 255);
-			ft_draw(c, inner.x, ly, ln->s, -1, FT_MONO, px, col, al * 245 / 255);
+			int pos = 0, ridx = 0, next;
+			FtWrapRow wr;
+			while ((next = ft_wrap_next(s, nbytes, pos, inner.w, indent, FT_MONO, px, ridx, &wr)) >= 0) {
+				if (ridx >= sub) {
+					int ly = inner.y + yrow * lh;
+					if (wr.len > 0) {
+						if (!FLAT)
+							ft_draw(c, inner.x + wr.indent + o, ly + o, s + wr.off, wr.len,
+								FT_MONO, px, 0x000000, al * 135 / 255);
+						ft_draw(c, inner.x + wr.indent, ly, s + wr.off, wr.len, FT_MONO, px,
+							col, al * 245 / 255);
+					}
+					yrow++;
+					if (yrow >= rows)
+						break;
+				}
+				if (nbytes == 0 || next >= nbytes)
+					break;
+				pos = next;
+				ridx++;
+			}
+			li++;
+			sub = 0;
 		}
 	}
 	cv_noclip(c);
-	if (a->f.nlog > rows) {
+	if (total > rows) {
 		int trk_x = body.x + body.w - sbw;
-		int th = inner.h * rows / a->f.nlog;
+		int th = inner.h * rows / total;
 		int minth = (int)xmax(20, 26 * l->sf);
 		if (th < minth)
 			th = minth;
 		if (th > inner.h)
 			th = inner.h;
-		int pos = maxback ? (maxback - a->logback) : 0;
-		int ty = inner.y + (inner.h - th) * pos / (maxback ? maxback : 1);
+		int ty = inner.y + (inner.h - th) * vis_top / (max_top ? max_top : 1);
 		rrect(c, (Rect){trk_x, ty, sbw, th}, sbw / 2, 0xffffff, al * 70 / 255);
 	}
 }
@@ -3394,7 +3474,8 @@ static void draw_panel(App *a, const Lay *l)
 
 	if (a->panel == PN_LOG) {
 		int y = top_y + (int)xmax(8, 12 * l->sf);
-		int lx = a->narrow ? l->safe.x + (int)xmax(16, 20 * l->sf) : (int)(col_x - l->icon * 0.3);
+		int lx = (a->narrow || l->safe.w < 480) ? l->safe.x + (int)xmax(16, 20 * l->sf)
+							: (int)(col_x - l->icon * 0.3);
 		if (a->psub[0])
 			y += wrap_col(a, l, lx, y, right_x - lx, a->psub, FT_REG, l->font2, X_ICE, al * 215 / 255, 2) +
 			     (int)xmax(12, 16 * l->sf);
@@ -3862,12 +3943,16 @@ static void nav(App *a, int k)
 		return;
 	}
 	if (a->panel == PN_LOG) {
+		log_sync_now(a);
+		int page = a->logv.view_rows > 1 ? a->logv.view_rows - 1 : 1;
 		if (k == K_UP || k == K_PGUP)
-			a->logback += k == K_UP ? 1 : 20;
+			ft_wview_scroll(&a->logv, fe_log_line_at, &a->f, a->f.nlog, k == K_UP ? -1 : -page);
 		else if (k == K_DOWN || k == K_PGDN)
-			a->logback -= k == K_DOWN ? 1 : 20;
-		else if (k == K_HOME || k == K_END)
-			a->logback = k == K_HOME ? a->f.nlog : 0; /* the first line, or the last one (and it follows) */
+			ft_wview_scroll(&a->logv, fe_log_line_at, &a->f, a->f.nlog, k == K_DOWN ? 1 : page);
+		else if (k == K_HOME)
+			ft_wview_home(&a->logv, fe_log_line_at, &a->f, a->f.nlog);
+		else if (k == K_END)
+			ft_wview_end(&a->logv);
 		else if (k == K_BACK || k == K_LEFT || k == K_OK)
 			close_panel(a);
 		return;
@@ -3972,8 +4057,9 @@ static void drag_end(App *a)
 {
 	Lay l = layout(a);
 	if (a->panel == PN_LOG) {
-		int lh = ft_line(FT_MONO, (int)xmax(11, S(a, a->narrow ? 11 : 13)));
-		a->logback += (int)(a->dragy / (lh ? lh : 1));
+		log_sync_now(a);
+		int lh = ft_line(FT_MONO, log_font_px(a));
+		ft_wview_scroll(&a->logv, fe_log_line_at, &a->f, a->f.nlog, -(int)(a->dragy / (lh ? lh : 1)));
 	} else if (a->panel) {
 		int n = (int)floor(-a->dragy / l.sv + 0.5);
 		a->ppos -= a->dragy / l.sv;
@@ -4051,9 +4137,10 @@ static void on_event(App *a, const XpEv *e)
 				ed_step(a, (wy ? wy : wx) > 0 ? 1 : -1);
 		} else if (fabs(wx) > fabs(wy) && !a->panel && !a->dlg)
 			nav(a, wx > 0 ? K_RIGHT : K_LEFT);
-		else if (a->panel == PN_LOG)
-			a->logback += (int)(wy * 3);
-		else if (a->panel && wy)
+		else if (a->panel == PN_LOG) {
+			log_sync_now(a);
+			ft_wview_scroll(&a->logv, fe_log_line_at, &a->f, a->f.nlog, -(int)(wy * 3));
+		} else if (a->panel && wy)
 			row_step(a, wy > 0 ? -1 : 1);
 		else if (wy)
 			nav(a, wy > 0 ? K_UP : K_DOWN);
@@ -4375,6 +4462,7 @@ int main(int argc, char **argv)
 	win_utf8_argv(&argc, &argv);
 #endif
 	App *a = calloc(1, sizeof *a);
+	ft_wview_init(&a->logv);
 	XpArgs o = {0};
 	o.w = 1280, o.h = 720;
 	int bench = 0;
@@ -4511,6 +4599,7 @@ int main(int argc, char **argv)
 	free(a->rb_k);
 	free(a->rb_prev);
 	free(a->br_ent);
+	ft_wview_free(&a->logv);
 	free(a->items);
 	free(a);
 	return rc;

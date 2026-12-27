@@ -46,4 +46,57 @@ int ft_draw_wrap(Canvas *c, int x, int y, int w, const char *s, int face, int px
 int ft_draw_wrap_centre(Canvas *c, int x, int y, int w, const char *s, int face, int px, uint32_t col, int a,
 			int maxlines);
 
+/* one visual row produced by wrapping a single logical line (no embedded '\n') */
+typedef struct {
+	int off;    /* byte offset into the logical line */
+	int len;    /* byte length of this visual row */
+	int indent; /* x hanging indent in pixels (0 on visual row 0, INDENT on continuations when W > 2 * INDENT) */
+	int w;      /* pixel width of this visual row */
+} FtWrapRow;
+
+/* next visual row of single logical line S[0..N) (all bytes when N < 0) starting at byte offset POS for visual
+   row index ROW_IDX (0 for the first row). Empty lines (N == 0) yield one empty row at ROW_IDX == 0. Never splits
+   inside a UTF-8 code point; breaks at spaces after non-space text, or inside a long word (such as a path).
+   Returns the next byte offset to pass for ROW_IDX + 1, or -1 when no visual rows remain. */
+int ft_wrap_next(const char *s, int n, int pos, int w, int indent, int face, int px, int row_idx, FtWrapRow *out);
+/* number of visual rows (>= 1) that S[0..N) wraps into at width W with hanging indent INDENT */
+int ft_wrap_count(const char *s, int n, int w, int indent, int face, int px);
+/* 0-based visual sub-row within S[0..N) containing byte offset BYTE_OFF */
+int ft_wrap_byte_row(const char *s, int n, int byte_off, int w, int indent, int face, int px);
+/* fill *OUT with the TARGET_SUB-th (0-based) visual row of S[0..N) -> 1 if found, 0 if out of range */
+int ft_wrap_row_at(const char *s, int n, int target_sub, int w, int indent, int face, int px, FtWrapRow *out);
+
+/* shared scrollable wrapped-lines viewport with incremental prefix-sum caching so large logs (tens of thousands
+   of lines) are never re-wrapped on every frame */
+typedef const char *(*FtLineFn)(void *ctx, int i);
+
+typedef struct {
+	int *prefix;             /* prefix[0..cached_n]: visual rows before logical line i */
+	int cap;                 /* allocated entries in prefix */
+	int cached_n;            /* logical lines currently cached in prefix */
+	int w, indent, face, px; /* layout parameters the cache was built for */
+	uint64_t dropped;        /* source dropped-lines count last synced */
+	uint64_t clear_gen;      /* source clear generation last synced */
+	int follow;              /* 1: pinned to the end; 0: anchored at (anchor_line, anchor_byte) */
+	int top_vrow;            /* first visible visual row (0-based) */
+	int anchor_line;         /* logical line index at top of viewport when follow == 0 */
+	int anchor_byte;         /* byte offset within anchor_line at top of viewport when follow == 0 */
+	int view_rows;           /* last synced viewport height in visual rows (>= 1) */
+	int total_rows;          /* total visual rows across all cached logical lines */
+	uint64_t wrap_ops;       /* count of logical lines wrapped by sync (for diagnostics and tests) */
+} FtWrapView;
+
+void ft_wview_init(FtWrapView *v);
+void ft_wview_free(FtWrapView *v);
+void ft_wview_reset(FtWrapView *v);
+void ft_wview_sync(FtWrapView *v, FtLineFn get_line, void *ctx, int n, uint64_t dropped, uint64_t clear_gen,
+		   int w, int indent, int face, int px, int view_rows);
+void ft_wview_scroll(FtWrapView *v, FtLineFn get_line, void *ctx, int n, int delta);
+void ft_wview_home(FtWrapView *v, FtLineFn get_line, void *ctx, int n);
+void ft_wview_end(FtWrapView *v);
+/* logical line index owning visual row VROW (0..total_rows-1), with its 0-based sub-row in *OUT_SUB */
+int ft_wview_find(const FtWrapView *v, int n, int vrow, int *out_sub);
+/* 1 when the viewport is following the end or already at the bottom */
+int ft_wview_at_end(const FtWrapView *v);
+
 #endif

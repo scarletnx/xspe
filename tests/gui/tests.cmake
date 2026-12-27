@@ -130,6 +130,21 @@ xspe_lower_test(gui_pace ${gui_pace_in})
 set(gui_heartbeat_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/heartbeat.lisp)
 xspe_eval_test(gui_heartbeat ${gui_heartbeat_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_heartbeat ${gui_heartbeat_in})
+set(gui_messages_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/messages.lisp)
+xspe_eval_test(gui_messages ${gui_messages_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_test(gui_messages ${gui_messages_in})
+if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(gui_c_messages_bin ${CMAKE_CURRENT_LIST_DIR}/c_messages.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/ftlay.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/bfont.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/draw.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/metro.c)
+    target_include_directories(gui_c_messages_bin PRIVATE ${PROJECT_SOURCE_DIR}/tools/gui)
+    set_target_properties(gui_c_messages_bin PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
+    add_test(NAME gui_c_messages COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:gui_c_messages_bin> -DMODE= -DINPUT=
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/gui_c_messages.out -DGOT=gui_c_messages ${xspe_golden_args} -P ${xspe_tests}/golden.cmake)
+    set_tests_properties(gui_c_messages PROPERTIES LABELS golden)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
     include(${PROJECT_SOURCE_DIR}/tools/gui/src/release.cmake)
     xspe_xmb_release_add(linux_x11)

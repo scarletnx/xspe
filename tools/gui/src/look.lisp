@@ -149,28 +149,26 @@
     (text-fit x y w s n face px col a))
   nil)
 
+(defun words-raw (x y s n face px col a)
+  "a line with its shadow, drawn whole without ellipsis truncation"
+  (declare (type s32 x y a) (type u32 s n face px col))
+  (when (and (> a 0) (> n 0))
+    (text (+ x *shade*) (+ y *shade*) s n face px black (truncate (* a 125) 255))
+    (text x y s n face px col a))
+  nil)
+
 ;;; ---- the picture -------------------------------------------------------------------------
 
 (defun words-wrapped (x y w s n face px col a)
   "a text in lines of the width W from Y down, broken at a space, or in a word that is wider than a line: a path
    -> the bytes drawn, of N"
   (declare (type s32 x y w a) (type u32 s n face px col))
-  (let ((from 0))
-    (declare (type u32 from))
-    (loop while (< from n) do
-      (let ((used 0) (k from) (space 0) (at (+ s from)) (rest (- n from)))
-        (declare (type s32 used) (type u32 k space at rest))
-        (do-chars (g at rest face px i)
-          (let ((c (mem-read 8 (+ at i))))
-            (when (= c 32) (setq space (+ from i)))
-            (when (> (+ used (aref *gl-adv* g)) w) (return))
-            (setq used (+ used (aref *gl-adv* g)) k (+ from i *char-bytes*))))
-        (when (and (< k n) (> space from)) (setq k space))
-        (when (= k from) (return))
-        (words x y w (+ s from) (- k from) face px col a)
-        (setq from k y (+ y (line-height face px)))
-        (loop while (and (< from n) (= 32 (mem-read 8 (+ s from)))) do (setq from (+ from 1)))))
-    from))
+  (let ((pos 0) (ridx 0) (lh (line-height face px)))
+    (declare (type u32 pos ridx) (type s32 lh))
+    (loop while (and (< pos n) (= 1 (wrap-step s n pos w 0 face px ridx))) do
+      (words-raw x y (+ s *wrap-off*) *wrap-len* face px col a)
+      (setq pos *wrap-next* y (+ y lh) ridx (+ ridx 1)))
+    pos))
 
 (defmacro share (a k) "the opacity A times K" `(truncate (* (float ,a 1d0) ,k)))
 
@@ -327,21 +325,117 @@
              (share why-a (* (- near 0.5d0) 2d0 0.88d0)))))
   nil)
 
+(defun log-row-height ()
+  "height in pixels of one visual row in Messages"
+  (max 1 (+ (line-height face-regular *px2*) (truncate (max 2d0 (* 3d0 *sf*))))))
+
+(defun log-left-x ()
+  (if (or (= *upright* 1) (< *cv-w* 480)) *margin* (truncate (- *bar-x* (* *icon* 0.3d0)))))
+
+(defun log-top-y ()
+  (+ *head* (truncate (max 8d0 (* 12d0 *sf*)))))
+
+(defun log-wrap-width ()
+  (let ((sbw (truncate (max 2d0 (* 3d0 *sf*)))))
+    (declare (type s32 sbw))
+    (max 1 (- *cv-w* (log-left-x) *margin* sbw 8))))
+
+(defun log-fit-rows ()
+  (max 1 (truncate (- *cv-h* *foot* (log-top-y)) (log-row-height))))
+
+(defun log-sync ()
+  "sync *LOG-VIEW* incrementally with kept log lines and current viewport width/height"
+  (let* ((n (log-kept)) (start (- *log-n* n))
+         (w (log-wrap-width)) (indent (wrap-hanging-indent face-regular *px2*))
+         (fit (wrap 32 (log-fit-rows)))
+         (from (wview-prepare *log-view* n start *log-gen* w indent face-regular *px2* fit)))
+    (declare (type u32 n start fit from) (type s32 w indent))
+    (loop for i from from below n do
+      (let ((at (log-row i)))
+        (declare (type u32 at))
+        (wview-push *log-view* i at (cstr-len at slot-size))))
+    (if (= n 0)
+        (wview-finish *log-view* 0 0 0)
+        (let* ((rel (wview-anchor-rel *log-view* n)) (at (log-row rel)))
+          (declare (type u32 rel at))
+          (wview-finish *log-view* n at (cstr-len at slot-size)))))
+  nil)
+
+(defun log-page ()
+  "visual rows to step on PgUp/PgDn in Messages"
+  (log-sync)
+  (let ((r (wv-view-rows *log-view*)))
+    (declare (type u32 r))
+    (the s32 (sext 32 (if (> r 1) (- r 1) 1)))))
+
+(defun log-scroll (delta)
+  "scroll Messages by DELTA visual rows (negative: up toward older lines, positive: down)"
+  (declare (type s32 delta))
+  (log-sync)
+  (when (= 1 (wview-scroll-step *log-view* delta))
+    (let* ((n (log-kept)) (li (wview-find *log-view* n (wv-top *log-view*))) (sub *wv-sub*))
+      (declare (type u32 n li sub))
+      (setf (wv-anchor-line *log-view*) (+ (- *log-n* n) li))
+      (if (< li n)
+          (let* ((at (log-row li)) (len (cstr-len at slot-size)))
+            (declare (type u32 at len))
+            (setf (wv-anchor-byte *log-view*)
+                  (if (= 1 (wrap-row-at at len sub (wv-w *log-view*) (wv-indent *log-view*)
+                                        (wv-face *log-view*) (wv-px *log-view*)))
+                      *wrap-off* 0)))
+          (setf (wv-anchor-byte *log-view*) 0))))
+  nil)
+
+(defun log-home ()
+  (log-sync)
+  (wview-home *log-view*)
+  nil)
+
+(defun log-end ()
+  (log-sync)
+  (wview-end *log-view*)
+  nil)
+
 (defun draw-log (ui a)
-  "the messages in small letters, the last at the foot, or those up to the chosen one"
+  "the messages wrapped to the viewport width with hanging indent on continuations"
   (declare (type xmb ui) (type s32 a))
-  (let* ((h (+ (line-height face-regular *px2*) (truncate (max 2d0 (* 3d0 *sf*))))) (n (tb-n *rows*))
-         (x (truncate (- *bar-x* (* *icon* 0.3d0)))) (top (+ *head* (truncate (max 8d0 (* 12d0 *sf*)))))
-         (fit (max 1 (truncate (- *cv-h* *foot* top) h))) (last (min n (max (ui-row ui) (wrap 32 fit)))))
-    (declare (type s32 h x top fit) (type u32 n last))
-    (dotimes (i (wrap 32 fit))
-      (let ((k (+ (max 0 (- last (wrap 32 fit))) i)))
-        (declare (type u32 k))
-        (when (< k last)
-          (let ((at (aref (tb-title *rows*) k)))
-            (declare (type u32 at))
-            (words x (+ top (* h i)) (- *cv-w* x *margin*) at (cstr-len at slot-size) face-regular *px2*
-                   (if (= k (- (ui-row ui) 1)) white ice) a))))))
+  (let* ((h (log-row-height)) (x (log-left-x)) (top (log-top-y)) (w (log-wrap-width))
+         (fit (log-fit-rows)) (indent (wrap-hanging-indent face-regular *px2*))
+         (sbw (truncate (max 2d0 (* 3d0 *sf*)))) (n (log-kept)))
+    (declare (type s32 h x top w fit indent sbw) (type u32 n))
+    (log-sync)
+    (canvas-clip x top w (* fit h))
+    (if (= n 0)
+        (let ((at (aref (tb-title *rows*) 0)))
+          (declare (type u32 at))
+          (words-wrapped x top w at (cstr-len at slot-size) face-regular *px2* ice a))
+        (let* ((li (wview-find *log-view* n (wv-top *log-view*))) (sub *wv-sub*) (yrow 0))
+          (declare (type u32 li sub) (type s32 yrow))
+          (loop while (and (< yrow fit) (< li n)) do
+            (let* ((at (log-row li)) (len (cstr-len at slot-size)) (pos 0) (ridx 0))
+              (declare (type u32 at len pos ridx))
+              (loop while (= 1 (wrap-step at len pos w indent face-regular *px2* ridx)) do
+                (when (>= ridx sub)
+                  (when (> *wrap-len* 0)
+                    (words-raw (+ x *wrap-indent*) (+ top (* h yrow)) (+ at *wrap-off*) *wrap-len*
+                               face-regular *px2* ice a))
+                  (setq yrow (+ yrow 1))
+                  (when (>= yrow fit) (return)))
+                (when (or (= len 0) (>= *wrap-next* len)) (return))
+                (setq pos *wrap-next* ridx (+ ridx 1))))
+            (setq li (+ li 1) sub 0))))
+    (canvas-noclip)
+    (let ((total (wv-total-rows *log-view*)) (u-fit (wrap 32 fit)))
+      (declare (type u32 total u-fit))
+      (when (> total u-fit)
+        (let* ((track-h (* fit h))
+               (max-top (- total u-fit))
+               (th (min track-h (max (truncate (max 20d0 (* 26d0 *sf*)))
+                                     (truncate (* track-h fit) (the s32 (sext 32 total))))))
+               (ty (+ top (truncate (* (- track-h th) (the s32 (sext 32 (wv-top *log-view*))))
+                                    (the s32 (sext 32 (max 1 max-top)))))))
+          (declare (type s32 track-h th ty) (type u32 max-top))
+          (round-box (- *cv-w* *margin* sbw) ty sbw th (truncate sbw 2) white (truncate (* a 70) 255))))))
   nil)
 
 (defun draw-column (ui panel cat a)

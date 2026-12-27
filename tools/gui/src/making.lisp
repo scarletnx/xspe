@@ -30,9 +30,12 @@
 ;;; ---- the messages: the last LOG-LINES lines, each cut to its place ---------------------------------
 
 (defconstant log-lines 480)
-(defconstant log-width 240)
+(defconstant log-width 512)
+(declaim (type u32 *log-gen*) (type wview *log-view*))
 (defparameter *log-n* 0)                ; the lines there ever were
 (defparameter *log-at* 0)               ; their places, and behind them a newline
+(defparameter *log-gen* 0)              ; incremented on LOG-CLEAR
+(defparameter *log-view* (make-wview))  ; shared wrapped viewport for Messages
 (defparameter *log-file* -1)            ; the build's log.txt, which has them whole
 (defparameter *log-file-n* 0)
 (defparameter *log-failed* 0)          ; 1: the last build's log could not be made
@@ -65,7 +68,7 @@
       (setq *log-file-n* (+ *log-file-n* n 1))))
   nil)
 
-(defun log-clear () (setq *log-n* 0) nil)
+(defun log-clear () (setq *log-n* 0 *log-gen* (+ *log-gen* 1)) (wview-reset *log-view*) nil)
 
 ;;; ---- where the sources and the builder are ---------------------------------------------------------
 

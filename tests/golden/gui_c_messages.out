@@ -1,0 +1,29 @@
+empty rows=1
+  r0 ind=0 []
+exact-160 rows=1
+  r0 ind=0 [0123456789abcdefghij]
+exact+1 rows=2
+  r0 ind=0 [0123456789abcdefghij]
+  r1 ind=16 [X]
+path-narrow rows=7
+  r0 ind=0 [the C compiler]
+  r1 ind=16 [cannot make a]
+  r2 ind=16 [program of]
+  r3 ind=16 [CMakeFiles/CMakeTm]
+  r4 ind=16 [p/very_long_build_]
+  r5 ind=16 [dir/cctest.c: exit]
+  r6 ind=16 [status 134]
+path-wide rows=1
+  r0 ind=0 [the C compiler cannot make a program of CMakeFiles/CMakeTmp/very_long_build_dir/cctest.c: exit status 134]
+utf8-narrow rows=3 13 15 8 total=36/36 bad=0
+wide-init n=10 total=10 top=5 follow=1 anchor=0:0 first=[[4/10] iota kappa lambda mu]
+append-wraps=2
+wide-follow n=12 total=12 top=7 follow=1 anchor=0:0 first=[[6/10] rho sigma tau upsilon]
+wide-scrolled n=12 total=12 top=2 follow=0 anchor=2:0 first=[the C compiler cannot make a program of /data/user/0/dev.xspe.gui/files/src/build-kit/ps3.hle/CMakeFiles/cctest.c: exit status 134]
+narrow-scrolled n=12 total=22 top=3 follow=0 anchor=2:0 first=[the C compiler cannot]
+narrow-cont n=12 total=22 top=5 follow=0 anchor=2:40 first=[/data/user/0/dev.xspe.g]
+wide-restored n=12 total=12 top=2 follow=0 anchor=2:40 first=[the C compiler cannot make a program of /data/user/0/dev.xspe.gui/files/src/build-kit/ps3.hle/CMakeFiles/cctest.c: exit status 134]
+narrow-restored n=12 total=22 top=5 follow=0 anchor=2:40 first=[/data/user/0/dev.xspe.g]
+narrow-end n=12 total=22 top=17 follow=1 anchor=2:40 first=[upsilon]
+big20k init=20000 steady=0 append7=7 drop_wraps=3 anchor_shift=5000
+[exit 0]

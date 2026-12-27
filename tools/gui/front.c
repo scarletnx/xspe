@@ -803,6 +803,7 @@ void fe_log_add(Fe *a, const char *s)
 			free(a->log[i].s);
 		memmove(a->log, a->log + drop, (size_t)(FE_MAXLOG - drop) * sizeof *a->log);
 		a->nlog -= drop;
+		a->log_dropped += (uint64_t)drop;
 		a->logtop = a->logtop > drop ? a->logtop - drop : 0;
 	}
 	if (!a->log)
@@ -821,6 +822,8 @@ void fe_log_clear(Fe *a)
 	for (int i = 0; i < a->nlog; i++)
 		free(a->log[i].s);
 	a->nlog = a->logtop = 0;
+	a->log_dropped = 0;
+	a->log_clear_gen++;
 	a->follow = 1;
 }
 

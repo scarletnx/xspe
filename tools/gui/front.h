@@ -181,6 +181,7 @@ typedef struct Fe {
 
 	LogLine *log;
 	int nlog, logtop, follow;
+	uint64_t log_dropped, log_clear_gen;
 
 	char games[PATH_MAX]; /* the first folder of games, or "" */
 	char **gdirs;         /* the folders of games, in the user's order: games.0, games.1 ... of the configuration */

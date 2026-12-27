@@ -130,7 +130,10 @@
              (when (and (>= k 0) (< k *bar-n*)) (setf (ui-category ui) (+ k 1) (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
                (lists-make ui))))
           ((and (/= panel 0) (= 0 (ui-ed-act ui))
-                (or (< py (float *head* 1d0)) (< px (- *bar-x* (* *icon* 0.65d0))))) (xmb-event ui key-esc))
+                (or (< py (float *head* 1d0))
+                    (and (or (= *upright* 0) (/= panel panel-log))
+                         (< px (- *bar-x* (* *icon* 0.65d0)))))) (xmb-event ui key-esc))
+          ((= panel panel-log) nil)
           (t (let ((pos (aref *move* (if (= panel 0) (+ move-items c 1) move-rows))) (row 0)
                    (n (if (= panel 0) (tb-n *items*) (tb-n *rows*))))
                (declare (type double-float pos) (type u32 row n))
@@ -162,8 +165,12 @@
       (when (< (+ (* dx dx) (* dy dy)) (* 225d0 *sf* *sf*)) (return-from drag-to nil))
       (setf (ui-drag ui) (if (and (> (abs dx) (abs dy)) (= 0 (ui-panel ui))) drag-along drag-down) (ui-dragged ui) 0))
     ;; against the finger: what is under it stays under it
-    (let* ((down (= drag-down (ui-drag ui))) (want (whole-below (+ 0.5d0 (/ (if down (- dy) (- dx)) (if down *down* *across*))))))
-      (declare (type s32 want))
+    (let* ((down (= drag-down (ui-drag ui)))
+           (step-px (if down
+                        (if (= panel-log (ui-panel ui)) (float (log-row-height) 1d0) *down*)
+                        *across*))
+           (want (whole-below (+ 0.5d0 (/ (if down (- dy) (- dx)) step-px)))))
+      (declare (type double-float step-px) (type s32 want))
       (loop while (/= want (ui-dragged ui)) do
         (let ((more (> want (ui-dragged ui))))
           (xmb-event ui (if down (if more key-down key-up) (if more key-right key-left)))
