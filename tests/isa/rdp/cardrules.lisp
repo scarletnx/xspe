@@ -47,7 +47,7 @@
   (clear-mem r +cr-fb+ (* 2 +cr-w+ +cr-h+))
   (clear-mem r +cr-zb+ (* 2 +cr-w+ +cr-h+))
   (if (= paired 1)
-      (progn (sys.n64.rdpcard:rc-init) (setf (rdp-pair r) 1))
+      (sys.n64.rdpcard:rc-install r)
       (setf (rdp-pair r) 0))
   nil)
 

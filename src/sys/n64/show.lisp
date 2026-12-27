@@ -10,19 +10,19 @@
 (in-package :sys.n64)
 
 ;; src/lib/picture.lisp: the presenter's picture from the pixels, or black.
-;; When the host-neutral core:grv RDP adapter (rdpgrv.lisp) is in the build, try direct GPU surface
-;; scanout (PRESENT-SW-FLIP) first so frames whose VI_ORIGIN matches the active colour image avoid
-;; RDRAM RGBA5551 readback and CPU->GPU re-upload.
+;; When the DEFINSN-derived core:grv RDP card renderer (rdpcard.lisp) is in the build, try direct GPU
+;; VI scanout (RC-PRESENT-VI) first so frames whose VI_ORIGIN matches the active colour image avoid
+;; RDRAM readback and CPU->GPU re-upload.
 (defmacro define-n64-show ()
-  (let ((rg-pkg (find-package :sys.n64.rdpgrv)))
-    (if (and rg-pkg (find-symbol "RG-PRESENT-VI" rg-pkg) (fboundp (find-symbol "RG-PRESENT-VI" rg-pkg)))
-        (let ((rg-pres (find-symbol "RG-PRESENT-VI" rg-pkg))
-              (rg-flush (find-symbol "RG-FLUSH-ALL" rg-pkg)))
+  (let ((rc-pkg (find-package :sys.n64.rdpcard)))
+    (if (and rc-pkg (find-symbol "RC-PRESENT-VI" rc-pkg) (fboundp (find-symbol "RC-PRESENT-VI" rc-pkg)))
+        (let ((rc-pres (find-symbol "RC-PRESENT-VI" rc-pkg))
+              (rc-flush (find-symbol "RC-FLUSH-ALL" rc-pkg)))
           `(progn
              (define-picture-show n64-show-pixels (vi-picture-size) (x y) (vi-pixel x y))
              (defun n64-rdpgrv-flush ()
                (when (= (isa.rdp::rdp-pair *rdp*) 1)
-                 (,rg-flush *rdp*))
+                 (,rc-flush *rdp*))
                nil)
              (defun n64-show ()
                (when (= (isa.rdp::rdp-pair *rdp*) 1)
@@ -33,7 +33,7 @@
                            (stride (logand (devreg vi width) #xFFF))
                            (vtype (logand (devreg vi ctrl) 3)))
                        (declare (type u32 origin stride vtype))
-                       (when (= (,rg-pres *rdp* origin stride w h vtype) 1)
+                       (when (= (,rc-pres *rdp* origin stride w h vtype) 1)
                          (return-from n64-show nil))))))
                (n64-show-pixels)
                nil)))
