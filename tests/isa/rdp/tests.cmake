@@ -32,6 +32,29 @@ set(rdp_prim_files ${rdp_pixel} ${rdp_t}/asm.lisp ${rdp_t}/pixel.lisp ${rdp_t}/p
 xspe_eval_test(rdp_prim ${rdp_prim_files} ${rdp_t}/run.lisp)
 xspe_lower_test(rdp_prim ${rdp_prim_files})
 
+# Derived DEFINSN -> core:grv compute-shader RDP renderer and VI scanout (rdpcard.lisp) over swgrvraster (no GPU needed)
+if(XSPE_PRESENT)
+    set(xspe_rdp_nodes ${CMAKE_CURRENT_BINARY_DIR}/rdpnodes.lisp)
+    set(xspe_rdp_nodes_in ${XSPE_CORE} ${XSPE_RDP} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH})
+    add_custom_command(OUTPUT ${xspe_rdp_nodes}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${xspe_rdp_nodes_in}"
+            -DSCRIPT=${rdp_t}/rdpnodes.lisp -DOUT=${xspe_rdp_nodes}
+            -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        DEPENDS ctil ${xspe_rdp_nodes_in} ${rdp_t}/rdpnodes.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        COMMENT "tests: the nodes of the RDP's rows and pixels"
+        VERBATIM)
+    add_custom_target(xspe_rdp_nodes ALL DEPENDS ${xspe_rdp_nodes})
+    set(rdp_card_rules_files ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP}
+        ${PROJECT_SOURCE_DIR}/tests/sys/n64/rdpgrvsw.lisp ${XSPE_LIB} ${XSPE_RDP}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+        ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp ${XSPE_CORE_GRVPIXEL}
+        ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${xspe_rdp_nodes}
+        ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpcard.lisp ${rdp_t}/asm.lisp ${rdp_t}/cardrules.lisp)
+    xspe_eval_test(rdp_card_rules ${rdp_card_rules_files} ${rdp_t}/run.lisp)
+    xspe_lower_test(rdp_card_rules ${rdp_card_rules_files})
+endif()
+
 # the same instructions as loops over a line of pixels (src/isa/rdp/loops.lisp), on the same states; and random triangles drawn
 # in such lines (src/isa/rdp/line.lisp) against the same drawn a pixel at a time
 set(rdp_loops ${XSPE_CORE} ${XSPE_RDP} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp

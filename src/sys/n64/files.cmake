@@ -39,6 +39,11 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
+# DEFINSN-derived RDP -> core:grv compute-shader renderer and VI direct scanout (loaded on compute-rasterizer hosts
+# alongside rdpgrv.lisp while surface ownership and rdpgrv.lisp retirement are isolated to Part 3).
+if(XSPE_GPU_HAS_RASTER)
+    list(INSERT XSPE_MACHINE_MAIN 0 ${CMAKE_CURRENT_LIST_DIR}/rdpcard.lisp)
+endif()
 # Host-neutral RDP -> core:grv 3D presenter adapter: loaded in XSPE_MACHINE_MAIN before show.lisp/main.lisp
 # so it runs after present/isel on every GPU host without pulling presenter symbols into hardware-only tests.
 if(XSPE_RDP_GRV)
