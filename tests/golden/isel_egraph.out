@@ -97,6 +97,12 @@ add-overflow-no-cin-wide: proved, 4 instances
 sub-overflow-no-borrow-signs: proved, 4 instances
 sub-overflow-no-borrow-wide: proved, 4 instances
 add-overflow-complement-is-sub: proved, 4 instances
+de-morgan-lognot-and: proved, 1 instances
+de-morgan-lognot-ior: proved, 1 instances
+wrap-add-wrap-r-drop: proved, 4 instances
+wrap-sub-wrap-r-drop: proved, 4 instances
+wrap-sub-wrap-l-drop: proved, 4 instances
+add-sub-swap: proved, 1 instances
 gather-bits-8: proved, 1 instances
 gather-bits-16: proved, 1 instances
 gather-bits-32: proved, 1 instances
@@ -156,7 +162,7 @@ add-lt-is-borrow: proved for operands of its :widths ((c w) (d w)), 4 instances 
 add-carry-lt-is-carry-out: proved for operands of its :widths ((c w)), 4 instances (wider operands: refuted)
 sub-lt-is-borrow-flat: proved for operands of its :widths ((c w) (d w)), 4 instances (wider operands: refuted)
 sub-lt-is-borrow-group: proved for operands of its :widths ((c w) (d w)), 4 instances (wider operands: refuted)
-axioms: 158, 0 not proved
+axioms: 164, 0 not proved
 a false axiom, (a | b) & m = a | (b & m): refuted
 a false axiom on a test, b2i (b2i t = 1) = b2i (not t): refuted
 a false axiom, sext n (x >> k) = sext (n + k - 1) x >> k: refuted
@@ -175,13 +181,14 @@ carry-out-compare in the e-graph: a register apart, a 4-bit value joined
 rlwinm's write: 4 rounds, 51 classes, 158 nodes
 rlwinm tiled over its classes: cost 504, forms rol.r/m32.imm8 and.r/m32.imm32
 cheaper: subf 4778 < 5030, proved
+cheaper: rlwinm 504 < 1259, proved
+cheaper: rlwinm 6289 < 6791, proved
 cheaper: lha 1264 < 1516, proved
 cheaper: lha 1264 < 1516, proved
-dearer: subf 5033 > 4024
-dearer: cmp 4780 > 3771
-dearer: andc 5283 > 4277
-dearer: extsb 5032 > 4023
-dearer: rlwinm 6290 > 5281
-dearer: rldicl 5788 > 4528
-ppu e-graph tiling: 6 variants as cheap as the tree cover's, 3 cheaper, 0 new, 6 dearer, 0 lost
+dearer: subf 5032 > 4024
+dearer: cmp 4779 > 3771
+dearer: andc 5282 > 4277
+dearer: extsb 5031 > 4023
+dearer: rldicl 5786 > 4528
+ppu e-graph tiling: 5 variants as cheap as the tree cover's, 5 cheaper, 0 new, 5 dearer, 0 lost
 [exit 0]

@@ -249,8 +249,8 @@
   (grv-reset)
   (let ((x (grv "const" :imm 1)))
     (declare (type u32 x))
-    (grv-stage 256 x)
-    (grv-say "bounds: grv-stage >= 256 sets full: " *grv-full*))
+    (grv-stage 512 x)
+    (grv-say "bounds: grv-stage >= 512 sets full: " *grv-full*))
   (grv-reset)
   (let* ((r (grv-theta-open 1))
          (a (grv-arg r 0 +grv-u32+)))
@@ -270,8 +270,8 @@
   (let* ((rt (grv-region-open)) (re 0))
     (declare (type u32 rt re))
     (grv-stage 0 (grv "const" :imm 1))
-    (grv-region-close rt 257)
-    (grv-say "bounds: region-close > 256 restores cur and sets full: "
+    (grv-region-close rt 513)
+    (grv-say "bounds: region-close > 512 restores cur and sets full: "
              (if (and (= *grv-full* 1) (= *grv-cur* 0)) 1 0))
     (setq re (+ rt 0)))
   (grv-reset)

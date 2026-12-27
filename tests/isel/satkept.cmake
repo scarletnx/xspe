@@ -65,7 +65,8 @@ if(ERR_none MATCHES "solver answers")
     message(FATAL_ERROR "isel_satkept: answers kept with no cache:\n${ERR_none}")
 endif()
 run(empty ${CTIL} ${OUT}/cache "" 0)
-same(empty "gave 0 solver answers proved and 0 out of budget [^\n]* keeps ${some} more")
+# a worker finds what the other one kept in this run (a proof that both ask for), and nothing out of budget
+same(empty "gave [0-9]+ solver answers proved and 0 out of budget [^\n]* keeps ${some} more")
 run(full ${CTIL} ${OUT}/cache "" 0)
 same(full "gave ${some} solver answers proved and ${some} out of budget \\(${some} solved again: the same\\), and keeps 0 more")
 

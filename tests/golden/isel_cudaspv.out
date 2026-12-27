@@ -1,4 +1,4 @@
 cuda->grv int: 45/45 proved by SAT
 cuda->grv float: 34/34 proved by SAT
-cuda->grv->spv translate: ok (329 words, 26 grv nodes live)
+cuda->grv->spv translate: ok (300 words, 26 grv nodes live)
 [exit 0]

@@ -1,4 +1,4 @@
-znver5 tiles: 4001
+znver5 tiles: 4201
 core2 -> znver5 scalar
 adc.eax.imm32 [504] id 502 dearer (+2) (add.r/m32.r32 add.r/m32.imm32) proved
 adc.r/m32.imm32 [504] id 502 dearer (+2) (add.r/m32.r32 add.r/m32.imm32) proved
@@ -108,6 +108,8 @@ cmovs.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) pr
 cmovs.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
 cmovz.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
 cmovz.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
+cmpxchg.r/m32.r32 [504] id 8017 cheaper (-7513) ((cc cmp.r/m32.r32 cmove.r32.r/m32)) proved
+cmpxchg.r/m64.r64 [504] id 8017 cheaper (-7513) ((cc cmp.r/m64.r64 cmove.r64.r/m64)) proved
 dec.r/m32 [252] id 252 equal (dec.r/m32) proved
 dec.r/m64 [252] id 252 equal (dec.r/m64) proved
 imul.r32.r/m32 [1004] id 1004 equal (imul.r32.r/m32) proved
@@ -200,6 +202,8 @@ sub.r/m64.r64 [252] id 252 equal (sub.r/m64.r64) proved
 sub.r32.r/m32 [252] id 252 equal (sub.r/m32.r32) proved
 sub.r64.r/m64 [252] id 252 equal (sub.r/m64.r64) proved
 sub.rax.imm32 [252] id 252 equal (sub.r/m64.imm32) proved
+xadd.r/m32.r32 [252] id 8017 cheaper (-7765) (add.r/m32.r32) proved
+xadd.r/m64.r64 [252] id 8017 cheaper (-7765) (add.r/m64.r64) proved
 xchg.eax.r32 [252] id 252 equal (mov.r/m32.r32) proved
 xchg.r/m32.r32 [252] id 252 equal (mov.r/m32.r32) proved
 xchg.r/m64.r64 [0] id 252 cheaper (-252) (leaf) proved
@@ -218,12 +222,12 @@ xor.r/m64.r64 [252] id 252 equal (xor.r/m64.r64) proved
 xor.r32.r/m32 [252] id 252 equal (xor.r/m32.r32) proved
 xor.r64.r/m64 [252] id 252 equal (xor.r/m64.r64) proved
 xor.rax.imm32 [252] id 252 equal (xor.r/m64.imm32) proved
-core2 -> znver5 scalar: 218 of 218 instructions covered
-core2 -> znver5 scalar: 218 coverings, 216 proved, 0 refuted, 0 unknown, 2 unsupported
+core2 -> znver5 scalar: 222 of 222 instructions covered
+core2 -> znver5 scalar: 222 coverings, 220 proved, 0 refuted, 0 unknown, 2 unsupported
 scalar-dearer=80
 scalar-uncovered=0
 scalar-not-cheaper=212
-scalar-total-cost=93668
+scalar-total-cost=95180
 scalar-excess-cost=6200
 core2 -> znver5 vector
 andnpd.xmm.xmm/m128 [253] id 256 cheaper (-3) (vpandnq.xmm.xmm.xmm/m128) proved

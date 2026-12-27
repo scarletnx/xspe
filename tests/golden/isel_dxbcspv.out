@@ -1,4 +1,4 @@
 dxbc->grv int: 35/35 proved by SAT
 dxbc->grv float: 24/24 proved by SAT
-dxbc->grv->spv translate: ok (754 words, 3016 bytes, 84 grv nodes live)
+dxbc->grv->spv translate: ok (725 words, 2900 bytes, 84 grv nodes live)
 [exit 0]

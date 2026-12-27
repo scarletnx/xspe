@@ -1,4 +1,4 @@
-machine gfx: state gfx, 453 registers
+machine gfx: state gfx, 487 registers
   primitive-topology count NIL width 8 (primitive topology)
   viewport-x count 16 width 32 (viewport x)
   viewport-count count NIL width 8 (viewport count)
@@ -7,8 +7,10 @@ machine gfx: state gfx, 453 registers
   flip-address count NIL width 64 (flip address)
 draw (kind count instances first vertex-offset first-instance): writes ((draw kind) (draw count) (draw instances) (draw first) (draw vertex-offset) (draw first-instance) (draw serial))
   made by (("vkCmdDrawIndexed" (:KIND 1)) ("vkCmdDraw" (:KIND 0 :VERTEX-OFFSET 0)))
-draw-indirect (kind buffer offset draw-count stride): writes ((draw kind) (draw buffer) (draw offset) (draw draw-count) (draw stride) (draw serial))
+draw-indirect (kind buffer offset draw-count stride): writes ((draw upload-stamp) (draw kind) (draw buffer) (draw offset) (draw draw-count) (draw stride) (draw count-buffer) (draw count-offset) (draw serial))
   made by (("vkCmdDrawIndexedIndirect" (:KIND 3)) ("vkCmdDrawIndirect" (:KIND 2)))
+draw-indirect-count (kind buffer offset count-buffer count-offset max-draw-count stride): writes ((draw upload-stamp) (draw kind) (draw buffer) (draw offset) (draw count-buffer) (draw count-offset) (draw draw-count) (draw stride) (draw serial))
+  made by NIL
 clear (aspects attachment r g b a depth stencil x y width height): writes ((clear aspects) (clear attachment) (clear r) (clear g) (clear b) (clear a) (clear depth) (clear stencil) (clear x) (clear y) (clear width) (clear height) (clear write-mask) (clear stencil-mask) (clear layer) (clear serial))
   made by (("vkCmdBeginRendering" (:ASPECTS 1 :DEPTH 0.0 :STENCIL 0)) ("vkCmdBeginRendering" (:ATTACHMENT 0 :R 0.0 :G 0.0 :B 0.0 :A 0.0)) ("vkCmdClearAttachments" NIL))
 clear-masked (aspects attachment mask r g b a depth stencil x y width height): writes ((clear aspects) (clear attachment) (clear r) (clear g) (clear b) (clear a) (clear depth) (clear stencil) (clear x) (clear y) (clear width) (clear height) (clear write-mask) (clear stencil-mask) (clear layer) (clear serial))
@@ -20,6 +22,12 @@ flip (buffer address width height pitch format): writes ((flip buffer) (flip add
 dispatch (x y z): writes ((dispatch kind) (dispatch x) (dispatch y) (dispatch z) (dispatch base-x) (dispatch base-y) (dispatch base-z) (dispatch serial))
   made by NIL
 dispatch-indirect (buffer offset): writes ((dispatch kind) (dispatch buffer) (dispatch offset) (dispatch serial))
+  made by NIL
+copy-image (src-image dst-image dst-x dst-y dst-w dst-h src-x src-y src-w src-h dst-layer src-layer filter): writes ((copy-image src-image) (copy-image dst-image) (copy-image dst-x) (copy-image dst-y) (copy-image dst-w) (copy-image dst-h) (copy-image src-x) (copy-image src-y) (copy-image src-w) (copy-image src-h) (copy-image dst-layer) (copy-image src-layer) (copy-image filter) (copy-image serial))
+  made by NIL
+condition (mode invert address buffer offset): writes ((condition mode) (condition invert) (condition address) (condition buffer) (condition offset))
+  made by NIL
+copy-buffer (dst dst-offset src src-offset bytes): writes ((copy-buffer dst) (copy-buffer dst-offset) (copy-buffer src) (copy-buffer src-offset) (copy-buffer bytes) (copy-buffer serial))
   made by NIL
 texel (format address): a format primitive, matched per format for :texture :shadow (rsx_fmtdiff)
 vertex-element (format address): a format primitive, matched per format for :vertex (rsx_fmtdiff)
