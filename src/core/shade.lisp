@@ -123,8 +123,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun host-float-form (fmt fn args)
-    "FN (a function of float forms to a float form) on the bits ARGS in FMT, as bits"
+    "FN (a function of float forms to a float form) on the bits ARGS in FMT, as bits: a half is widened to a
+     single, which holds it exactly, and the single FN gives is rounded to a half"
     (ecase fmt
+      (:f16 `(f16-bits (f32-bits ,(apply fn (mapcar (lambda (a) `(bits-f32 (fcvt :f32 :f16 :rne ,a))) args)))))
       (:f32 `(f32-bits ,(apply fn (mapcar (lambda (a) `(bits-f32 ,a)) args))))
       (:f64 `(f64-bits ,(apply fn (mapcar (lambda (a) `(bits-f64 ,a)) args)))))))
 
@@ -138,11 +140,12 @@
 ;; give them too; CL's EXPT and LOG signal)
 (defmacro fexp2 (fmt a)
   "2^A (local helper), exact at the special values"
-  (let ((v (gensym "V")) (hi (ecase fmt (:f32 128) (:f64 1024))) (lo (ecase fmt (:f32 -151) (:f64 -1076))))
+  (let ((v (gensym "V")) (hi (ecase fmt (:f16 16) (:f32 128) (:f64 1024)))
+        (lo (ecase fmt (:f16 -26) (:f32 -151) (:f64 -1076))))
     `(let ((,v ,a))
        (cond ((fnan-p ,fmt ,v) ,v)
              ((finf-p ,fmt ,v) (if (= (fsign ,fmt ,v) 1) 0 ,v))
-             ((= (fle ,fmt (fconst ,fmt ,hi) ,v) 1) ,(ecase fmt (:f32 #x7F800000) (:f64 #x7FF0000000000000)))
+             ((= (fle ,fmt (fconst ,fmt ,hi) ,v) 1) ,(ecase fmt (:f16 #x7C00) (:f32 #x7F800000) (:f64 #x7FF0000000000000)))
              ((= (fle ,fmt ,v (fconst ,fmt ,lo)) 1) 0)
              (t ,(host-float-form fmt (lambda (x) `(expt 2 ,x)) (list v)))))))
 (defmacro fexp (fmt a) "e^A (local helper)" (host-float-form fmt (lambda (x) `(exp ,x)) (list a)))
@@ -151,7 +154,7 @@
   (let ((v (gensym "V")))
     `(let ((,v ,a))
        (cond ((fnan-p ,fmt ,v) ,v)
-             ((fzero-p ,fmt ,v) ,(ecase fmt (:f32 #xFF800000) (:f64 #xFFF0000000000000)))
+             ((fzero-p ,fmt ,v) ,(ecase fmt (:f16 #xFC00) (:f32 #xFF800000) (:f64 #xFFF0000000000000)))
              ((= (fsign ,fmt ,v) 1) (fdefault-nan ,fmt))
              ((finf-p ,fmt ,v) ,v)
              (t ,(host-float-form fmt (lambda (x) `(log ,x 2)) (list v)))))))
@@ -548,6 +551,39 @@
   "slot SLOT of F's outputs carries KIND (shade-slot) INDEX"
   (declare (type shade-iface f) (type u8 slot kind index))
   (setf (aref (sif-out-kind f) slot) kind (aref (sif-out-index f) slot) index)
+  nil)
+
+(defun shade-iface-clear-use (f)
+  "forget what a stage of F used, not what its slots are: a compiler marks the use again"
+  (declare (type shade-iface f))
+  (setf (sif-in-used f) 0 (sif-out-used f) 0 (sif-sampler-used f) 0
+        (sif-kills f) 0 (sif-derivatives f) 0 (sif-reads-color f) 0)
+  nil)
+
+(defun shade-iface-default (f stage)
+  "F as the interface of a STAGE nobody described: slot S an attribute or a varying S, slot 0 the position; a
+   fragment's outputs 0-7 the colours, 8 and 16 the depth"
+  (declare (type shade-iface f) (type u8 stage))
+  (shade-iface-reset f stage)
+  (cond ((= stage (gfx-code shade-stage vertex))
+         (dotimes (s (shade-slots))
+           (shade-iface-input f s (gfx-code shade-slot attribute) s 0)
+           (shade-iface-output f s (if (= s 0) (gfx-code shade-slot position) (gfx-code shade-slot varying)) s)))
+        ((= stage (gfx-code shade-stage geometry))
+         (setf (sif-gs-in-prim f) (gfx-code topology triangle-list)
+               (sif-gs-out-prim f) (gfx-code topology triangle-strip)
+               (sif-gs-max-verts f) 3 (sif-gs-invocations f) 1 (sif-gs-stream-mask f) 1)
+         (dotimes (s (shade-slots))
+           (let ((kind (if (= s 0) (gfx-code shade-slot position) (gfx-code shade-slot varying))))
+             (declare (type u8 kind))
+             (shade-iface-input f s kind s 0)
+             (shade-iface-output f s kind s))))
+        ((= stage (gfx-code shade-stage fragment))
+         (dotimes (s (shade-slots))
+           (shade-iface-input f s (if (= s 0) (gfx-code shade-slot frag-coord) (gfx-code shade-slot varying)) s 0))
+         (dotimes (s 8) (shade-iface-output f s (gfx-code shade-slot color) s))
+         (shade-iface-output f 8 (gfx-code shade-slot depth) 0)
+         (shade-iface-output f 16 (gfx-code shade-slot depth) 0)))
   nil)
 
 ;;; ---- the shading machine (reference interpretation) -----------------------------------------------

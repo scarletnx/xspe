@@ -3,15 +3,6 @@
 
 (in-package :isa.air)
 
-(defvar *air-math-out-dir* nil)
-
-(defun write-mlib (path lib len)
-  (with-open-file (f path :direction :output :if-exists :supersede
-                     :element-type '(unsigned-byte 8))
-    (let ((buf (air-mtlb-bytes lib)))
-      (dotimes (i len)
-        (write-byte (aref buf i) f)))))
-
 (defun build-strict-f32-kernel (sh)
   ;; k_f32(in0[0], in1[1], in2[2], out[3], cmp_out[4], uint tid)
   ;; out[tid * 8 + 0] = in0 + in1
@@ -87,9 +78,7 @@
   (ais-finish sh))
 
 (let ((sh (make-air-shader)))
-  (let ((len32 (build-strict-f32-kernel sh)))
-    (when *air-math-out-dir*
-      (write-mlib (format nil "~A/strict_f32.metallib" *air-math-out-dir*) (ash-mtlb sh) len32)))
-  (let ((len16 (build-strict-f16-kernel sh)))
-    (when *air-math-out-dir*
-      (write-mlib (format nil "~A/strict_f16.metallib" *air-math-out-dir*) (ash-mtlb sh) len16))))
+  (dolist (m (list (cons "strict_f32" #'build-strict-f32-kernel) (cons "strict_f16" #'build-strict-f16-kernel)))
+    (let ((n (funcall (cdr m) sh)))
+      (when (or (= n 0) (/= (ais-failed sh) 0)) (error "~A made no module" (car m)))
+      (isel::file-out-bytes (format nil "~A.metallib" (car m)) (air-shader-mtlb-bytes sh) n))))

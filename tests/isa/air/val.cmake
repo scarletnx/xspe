@@ -8,7 +8,8 @@
 # cmake -DCTIL=... "-DLISP=files" -DGEN=generator.lisp
 #       "-DMODULES=name=function=type;..." -DOUT=dir -DTESTSRC=runner.m -DCC=...
 #       [-DREADOBJ=... -DLLVMDIS=...] [-DLIVE=ON] [-DRUN_SPECS=ON]
-#       [-DRUN_OK=air_val ok] [-DEXPECT=name=regex,...] [-DCTIL_OPTS=@<file>]
+#       [-DRUN_OK=air_val ok] [-DEXPECT=name=regex,...]
+#       ["-DREJECT=name=regex;..."] [-DCTIL_OPTS=@<file>]
 #       [-DRUN_CACHE=... -DRUN_CACHE_MAX=...] -P val.cmake
 # LISP must load src/isel/package.lisp before the generator; the generator
 # prints files through tests/isel/fileout.lisp, which this script loads.
@@ -229,6 +230,15 @@ foreach(mod IN LISTS MODULES)
                 endif()
             endforeach()
         endif()
+        # what a module must not have: a declaration that an earlier module of the same shader object left
+        foreach(rej IN LISTS REJECT)
+            if(NOT rej MATCHES "^([^=]+)=(.+)$")
+                message(FATAL_ERROR "val.cmake: REJECT '${rej}' is not <module>=<regex>")
+            endif()
+            if(CMAKE_MATCH_1 STREQUAL name AND ll_txt MATCHES "${CMAKE_MATCH_2}")
+                message(FATAL_ERROR "${name}.ll has ${CMAKE_MATCH_0}")
+            endif()
+        endforeach()
     endif()
     message(STATUS "airval: ${name} (${ftype} ${fn}) ok offline (${AIRVAL_READOBJ_KIND}=${has_readobj}, llvm-dis=${has_llvmdis})")
 endforeach()
