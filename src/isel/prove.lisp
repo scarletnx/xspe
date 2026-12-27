@@ -2486,6 +2486,9 @@
      their result is no NaN)"
     (when (and *prove-poly-enabled* (prove-poly-fast a b)) (incf *prove-poly-hits*) (return-from prove-same '(:proved)))
     (when (core::expr-trivial-same-p a b #'simp) (return-from prove-same '(:proved)))
+    (let ((lr (core:prove-lanes-same a b (lambda (ak bk) (prove-same ak bk :fields fields :reg-width reg-width :slots slots :assume assume :isa isa))
+                                     #'static-sides-proved #'expr-undefined-p (lambda (x) (mentions-p x '(vmap))))))
+      (when lr (return-from prove-same lr)))
     (let ((mrp (lambda (s) (when (symbolp s) (let ((n (symbol-name s))) (or (host-space-read-bits n) (member n '("MEM-READ" "LE-MEM" "WMEM-READ" "SMEM-READ") :test #'string=)))))))
       (setq a (core::hoist-mem-read-if a mrp) b (core::hoist-mem-read-if b mrp)))
     (when (and *prove-abstract-common* fields)
