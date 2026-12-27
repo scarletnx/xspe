@@ -33,7 +33,14 @@
 (defbus a64-bus a64 :order :le :addr-width 64 :sizes (8 16 32 64) :space 39 :args ((ns u1)) :addr-arg pa
   :defmem nil)
 
-(declaim (notinline a64-excl-global))
+(declaim (notinline a64-excl-global a64-bus-fetch-direct-p))
+
+(defun a64-bus-fetch-direct-p (pa-page ns)
+  "1 when every aligned 32-bit word in the 4 KiB physical page PA-PAGE (security NS) is plain
+   wide-space RAM readable via (wmem-read 32 (+ pa-page off) :le) with no bus side effects; 0
+   otherwise. A machine overriding A64-BUS-READ32 may override this for its direct RAM pages"
+  (declare (type u64 pa-page) (type u1 ns) (ignore pa-page ns))
+  0)
 
 (defun a64-excl-global (cpu pa ns size store)
   "the global exclusive monitor: a load-exclusive (STORE 0) marks PA (SIZE bytes, NS) for CPU;

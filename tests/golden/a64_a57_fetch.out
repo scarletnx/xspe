@@ -1,0 +1,26 @@
+direct fetch miss: add x0, x0, #1                000000000000000B
+direct fetch hit: add x0, x0, #2                 000000000000000D
+  direct fetch bypassed bus-read32               0000000000000000
+same-page live store: add x0, x0, #3             0000000000000010
+same-page overwrite seen: add x0, x0, #7         0000000000000017
+unaligned PC in cached page: EC #x22             0000000000000022
+  ELR_EL1 is unaligned PC                        0000000000010002
+EL1 fetch populates page #x10000                 0000000000010014
+EL0 fetch on EL1-only page: IAbort EC #x20       0000000000000020
+  FAR_EL1 is #x10010                             0000000000010010
+  IFSC is level-3 permission fault (#x0F)        000000000000000F
+EL0 fetch on RX page #x12000: add #10            0000000000000021
+before remap: PA #x10000 add #1                  0000000000000022
+after tlbi vmalle1: PA #x13000 add #25           000000000000003B
+SCTLR_EL1.WXN=1 flushes fetch cache: EC #x21     0000000000000021
+  FAR_EL1 is #x10028                             0000000000010028
+direct=1 fetch: 0 bus reads                      0000000000000000
+after fetch-flush-all with direct=0: bus read    0000000000000001
+cached non-direct hit still uses bus-read32      0000000000000002
+non-IS tlbi: c0 fetches remapped PA (+5)         0000000000000006
+non-IS tlbi: c1 keeps its fetch cache (+1)       0000000000000002
+IS tlbi: c1 flushed and sees new PA (+5)         0000000000000007
+physical IRQ taken via fast check: VBAR+#x280    0000000000011280
+virtual IRQ taken via fast check: VBAR+#x280     0000000000011280
+PASS
+[exit 0]

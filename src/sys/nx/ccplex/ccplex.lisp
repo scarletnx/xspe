@@ -199,12 +199,22 @@
     (unless (= n *soc-cpu*) (a64-tlb-flush (aref *ccplex* n))))
   nil)
 
+(defun a64-bus-fetch-direct-p (pa-page ns)
+  "1 for plain wide-space IRAM or non-carveout DRAM pages (outside guest profiling)"
+  (declare (type u64 pa-page) (type u1 ns))
+  (soc-ram-fetch-direct-p pa-page ns))
+
+(defun soc-ram-changed ()
+  "invalidate all cores' L0 instruction fetch caches when RAM carveouts or state change"
+  (a64-fetch-flush-all))
+
 ;;; ---- reset and the step ----------------------------------------------------------------------------
 
 (defun ccplex-reset ()
   "every core held, its GIC lines low"
   (setq *ccplex-on* 0 *ccplex-stopped* 0 *ccplex-cache-valid* 0
         *ccplex-core-valid* 0 *ccplex-core-raised* 0)
+  (a64-fetch-flush-all)
   (dotimes (n +ccplex-cores+)
     (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0
           (aref *ccplex-timer-soc-gen* n) #xFFFFFFFFFFFFFFFF (aref *ccplex-timer-a64-gen* n) #xFFFFFFFFFFFFFFFF))
@@ -536,6 +546,19 @@
        (= (aref *ccplex-core-fiq* n) fiq)
        (= (aref *ccplex-core-event* n) (a64-event (aref *ccplex* n)))))
 
+(declaim (notinline ccplex-on-wait))
+(defun ccplex-on-wait (n c)
+  "core N (C) entered WFI or WFE: handle a pending warm reset request or sync with the flow controller"
+  (declare (type u32 n) (type a64 c))
+  (when (= (a64-warm-req c) 1)
+    (setf (a64-rvbar c) (soc-cpu-reset-vector))
+    (a64-warm-reset c)
+    (say 1 "nx ccplex: core " (udec n) " warm reset at "
+         (hex (a64-pc c) 10)))
+  (when (/= (a64-wait c) 0)
+    (flow-cpu-sync n 0 0 0 (a64-wait c)))
+  nil)
+
 (defun ccplex-insn (n irq fiq)
   "core N, which runs, steps with IRQ and FIQ on its inputs; what its new state asks for is done"
   (declare (type u32 n irq fiq))
@@ -552,14 +575,7 @@
           (ccplex-note-return n c))))
     (setq *soc-cpu* 0)
     (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))
-    (when (/= (a64-wait c) 0)
-      (when (= (a64-warm-req c) 1)
-        (setf (a64-rvbar c) (soc-cpu-reset-vector))
-        (a64-warm-reset c)
-        (say 1 "nx ccplex: core " (udec n) " warm reset at "
-             (hex (a64-pc c) 10)))
-      (when (/= (a64-wait c) 0)
-        (flow-cpu-sync n 0 0 0 (a64-wait c))))
+    (when (/= (a64-wait c) 0) (ccplex-on-wait n c))
     (unless (= (a64-exc c) 0) (ccplex-refused n)))
   nil)
 
