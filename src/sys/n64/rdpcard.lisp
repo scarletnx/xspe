@@ -1314,6 +1314,23 @@
                   (rc-own-drop-slot slot)))))))))
   nil)
 
+(defun rc-invalidate-clean-addr (a)
+  "drop loaded/gpuown state for any clean tracked surface containing RDRAM byte A (used by pair-written after rc-flush-all)"
+  (declare (type u32 a))
+  (when (= *rc-own* 1) (return-from rc-invalidate-clean-addr nil))
+  (let ((a64 (wrap 64 a)))
+    (declare (type u64 a64))
+    (dotimes (i +rc-surf-max+)
+      (when (and (= (aref *rc-sf-used* i) 1) (= (aref *rc-sf-loaded* i) 1) (= (aref *rc-sf-dirty* i) 0))
+        (let* ((sa (wrap 64 (aref *rc-sf-addr* i)))
+               (se (+ sa (* (wrap 64 (rc-surface-bpp (aref *rc-sf-size* i)))
+                            (wrap 64 (aref *rc-sf-w* i)) (wrap 64 (aref *rc-sf-h* i))))))
+          (declare (type u64 sa se))
+          (when (and (>= a64 sa) (< a64 se))
+            (setf (aref *rc-sf-loaded* i) 0)
+            (rc-own-drop-slot i))))))
+  nil)
+
 (defun rc-invalidate-addr (r a)
   "flush any overlapping dirty surface and mark tracked surfaces containing RDRAM byte A as needing reload"
   (declare (type rdp r) (type u32 a))
@@ -1570,10 +1587,19 @@
   (declare (type rdp r) (type u64 w) (type u8 kind))
   (rc-tmem-dirty r w kind))
 
-(defun isa.rdp::pair-written (a)
-  (declare (type u32 a))
-  (when (= *rc-own* 0) (rc-invalidate-addr a))
-  nil)
+(defmacro rc-bind-pair-written ()
+  (let* ((pkg (find-package :sys.n64))
+         (rdp-var (and pkg (find-symbol "*RDP*" pkg))))
+    (if rdp-var
+        `(defun isa.rdp::pair-written (a)
+           (declare (type u32 a))
+           (when (= *rc-own* 0) (rc-invalidate-addr ,rdp-var a))
+           nil)
+        `(defun isa.rdp::pair-written (a)
+           (declare (type u32 a))
+           (when (= *rc-own* 0) (rc-invalidate-clean-addr a))
+           nil))))
+(rc-bind-pair-written)
 
 (defun isa.rdp::pair-list-begin (r)
   (declare (type rdp r) (ignorable r))
