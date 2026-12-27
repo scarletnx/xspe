@@ -266,7 +266,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/rsxzpass.lisp;${present_t}/rsxzpass_vk.lisp"
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rsxzpass_vk.out
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxzpassvk -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxzpassvk -DACCEPT=${XSPE_ACCEPT} -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_rsxzpass_vk PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a target and the memory under it, the newer sampled: the pixels (rttreuse.lisp)
     add_test(NAME present_rttreusegpu

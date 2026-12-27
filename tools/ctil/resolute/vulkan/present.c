@@ -1409,7 +1409,7 @@ static void slot_done(uint32_t s, int submit_ok)
 					uint32_t chunk = rem > 256u ? 256u : rem;
 					if (vkGetQueryPoolResults(P.dev, P.qpool[s], off, chunk,
 								  (size_t)chunk * sizeof(uint64_t), vals, sizeof(uint64_t),
-								  VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+								  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
 						uint32_t k;
 						if (need_accum && P.q_base[s] < off + chunk) {
 							uint32_t lo = P.q_base[s] > off ? P.q_base[s] - off : 0u;
@@ -1553,6 +1553,33 @@ static int vkp_wait_slot_submit(uint32_t s)
 		return P.slot_submit_ok[s];
 	}
 	return 1;
+}
+
+static void vkp_retire_submitted_slot(uint32_t s)
+{
+	int submit_ok = vkp_wait_slot_submit(s);
+	if (submit_ok) {
+		submit_ok = (vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX) == VK_SUCCESS);
+		if (submit_ok)
+			vkResetFences(P.dev, 1, &P.fence[s]);
+	}
+	P.submitted[s] = 0;
+	slot_done(s, submit_ok);
+}
+
+static void vkp_retire_failed_enqueue(uint32_t s)
+{
+	int submit_ok = 0;
+	if (P.slot_submit_seq[s] > 0) {
+		submit_ok = vkp_wait_slot_submit(s);
+		if (submit_ok) {
+			submit_ok = (vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX) == VK_SUCCESS);
+			if (submit_ok)
+				vkResetFences(P.dev, 1, &P.fence[s]);
+		}
+	}
+	P.submitted[s] = 0;
+	slot_done(s, submit_ok);
 }
 
 static void device_wait_idle(void)
@@ -4278,17 +4305,10 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		return 0;
 	if (P.recording)
 		return (uint64_t)(uintptr_t)P.cb[s];
-	{
-		int submit_ok = vkp_wait_slot_submit(s);
-		if (P.submitted[s]) {
-			if (submit_ok) {
-				vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
-				vkResetFences(P.dev, 1, &P.fence[s]);
-			}
-			P.submitted[s] = 0;
-			slot_done(s, submit_ok);
-		}
-	}
+	if (P.submitted[s])
+		vkp_retire_submitted_slot(s);
+	else if (P.slot_submit_seq[s] > 0)
+		vkp_wait_slot_submit(s);
 	/* Only slot_done may retire query ranges. Never reset a pool still referenced by a mark. */
 	if (P.q_used[s] != 0)
 		return 0;
@@ -5712,7 +5732,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			P.recording = 0;
 			P.submitted[s] = (r == VK_SUCCESS);
 			if (r != VK_SUCCESS)
-				slot_done(s, 0);
+				vkp_retire_failed_enqueue(s);
 			if (r == VK_SUCCESS)
 				P.last_submit_slot = s;
 			if (P.in_flight > 1u)
@@ -5755,7 +5775,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			vkEndCommandBuffer(cb);
 			P.recording = 0;
 			if (vkp_enqueue_slot(s, 0, 0) != 0) {
-				slot_done(s, 0);
+				vkp_retire_failed_enqueue(s);
 				return -1;
 			}
 			P.submitted[s] = 1;
@@ -6533,15 +6553,8 @@ void CTIL_N(host_vkp_wait)(void)
 	async_submit_drain(&P.submit_q);
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		uint32_t s = (P.slot + i) % FRAMES_IN_FLIGHT;
-		if (P.submitted[s]) {
-			int submit_ok = vkp_wait_slot_submit(s);
-			if (submit_ok) {
-				vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
-				vkResetFences(P.dev, 1, &P.fence[s]);
-			}
-			P.submitted[s] = 0;
-			slot_done(s, submit_ok);
-		}
+		if (P.submitted[s])
+			vkp_retire_submitted_slot(s);
 	}
 	if (!P.recording) {
 		drain_retire(0);
@@ -6560,26 +6573,12 @@ void CTIL_N(host_vkp_wait_last)(void)
 	if (!P.submitted[0] && !P.submitted[1])
 		return;
 	other = (P.in_flight > 1u) ? (s ^ 1u) : s;
-	if (other != s && P.submitted[other] && P.hash_px[other] && P.hash_px[s]) {
-		int submit_ok = vkp_wait_slot_submit(other);
-		if (submit_ok) {
-			vkWaitForFences(P.dev, 1, &P.fence[other], VK_TRUE, UINT64_MAX);
-			vkResetFences(P.dev, 1, &P.fence[other]);
-		}
-		P.submitted[other] = 0;
-		slot_done(other, submit_ok);
-	}
-	{
-		int submit_ok = vkp_wait_slot_submit(s);
-		if (P.submitted[s]) {
-			if (submit_ok) {
-				vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
-				vkResetFences(P.dev, 1, &P.fence[s]);
-			}
-			P.submitted[s] = 0;
-			slot_done(s, submit_ok);
-		}
-	}
+	if (other != s && P.submitted[other] && P.hash_px[other] && P.hash_px[s])
+		vkp_retire_submitted_slot(other);
+	if (P.submitted[s])
+		vkp_retire_submitted_slot(s);
+	else if (P.slot_submit_seq[s] > 0)
+		vkp_wait_slot_submit(s);
 }
 
 /* BYTES of the write-back buffer at OFFSET into guest memory at EA, every SWAP bytes reversed */
@@ -7671,8 +7670,7 @@ void CTIL_N(host_vkp_flush)(void)
 		P.submitted[s] = 1;
 		P.last_submit_slot = s;
 	} else {
-		P.submitted[s] = 0;
-		slot_done(s, 0);
+		vkp_retire_failed_enqueue(s);
 	}
 	if (P.in_flight > 1u)
 		P.slot ^= 1u;
@@ -7732,7 +7730,7 @@ uint64_t CTIL_N(host_vkp_query_read)(void)
 uint32_t CTIL_N(host_vkp_query_mark)(void)
 {
 	uint32_t id, k;
-	if (!P.open || P.q_mark_n >= QUERY_MARK_CAP)
+	if (!P.open || !P.qpool[P.slot] || P.q_mark_n >= QUERY_MARK_CAP)
 		return 0;
 	id = P.q_mark_n++;
 	P.q_marks[id].accum = P.q_accum;

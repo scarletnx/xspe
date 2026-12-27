@@ -32,11 +32,12 @@
   (picture 0 :type u64))                ; the hash of the display buffer being shown, all of it
 
 (declaim (type rsx-shaders *rsx-shaders*) (type u8 *present-write-back*) (type gfx *present-display-gfx*)
-         (type u32 *rsx-zpass-slot-queries*))
+         (type u32 *rsx-zpass-slot-queries*) (type u1 *rsx-zpass-no-mark-said*))
 (defvar *rsx-shaders* (make-rsx-shaders))
 (defvar *present-write-back* 1 "1: display buffers are written back to guest memory at each flip")
 (defvar *present-display-gfx* (make-gfx) "scratch: a display buffer as texture unit 0")
 (defparameter *rsx-zpass-slot-queries* 0)
+(defparameter *rsx-zpass-no-mark-said* 0)
 
 (defun rsx-texture-kind (rsx u)
   (declare (type rsx rsx) (type u8 u))
@@ -352,7 +353,7 @@
 
 (defun present:present-pair-reset ()
   "reset queued RSX ZPASS query state when the presenter opens or closes"
-  (setq *rsx-zpass-n* 0 *rsx-zpass-slot-queries* 0)
+  (setq *rsx-zpass-n* 0 *rsx-zpass-slot-queries* 0 *rsx-zpass-no-mark-said* 0)
   nil)
 
 (defun rsx-zpass-queue-report (p rsx)
@@ -376,10 +377,11 @@
       (setq mark (present-query-mark)))
     (if (/= mark 0)
         (rsx-zpass-enqueue rsx mark)
-        ;; No mark support. Capture the drained count now, before a later clear.
-        (progn
-          (rsx-zpass-enqueue rsx (present-query-mark-read 0))
-          (rsx-zpass-publish))))
+        ;; No mark support on this backend/device: notice once and leave *rsx-report-handled* 0
+        ;; so NV4097_GET_REPORT writes its conservative fallback estimate.
+        (when (= *rsx-zpass-no-mark-said* 0)
+          (setq *rsx-zpass-no-mark-said* 1)
+          (lib:say 0 "present: ZPASS occlusion query marks unavailable; falling back to conservative report estimates"))))
   nil)
 
 ;;; ---- draws, write-back, sync & flips ------------------------------------------------------------

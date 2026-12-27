@@ -180,7 +180,8 @@
 (defvar *rsx-zpass-addr* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *rsx-zpass-time* (make-array 256 :element-type 'u64 :initial-element 0))
 (defvar *rsx-zpass-value* (make-array 256 :element-type 'u64 :initial-element 0))
-(define-run-variables *rsx-report-addr* *rsx-report-handled* *rsx-zpass-n*)
+(define-run-variables *rsx-report-addr* *rsx-report-handled* *rsx-zpass-n*
+                      *rsx-zpass-addr* *rsx-zpass-time* *rsx-zpass-value*)
 
 (defun rsx-zpass-enqueue (rsx value)
   "Capture the report after the presenter has made room in the queue."
@@ -202,6 +203,7 @@
       (mem-write 32 (wrap 32 (+ a 8)) (wrap 32 (min #xFFFFFFFF (aref *rsx-zpass-value* i))))
       (order-accesses :ss)
       (mem-write 64 a (aref *rsx-zpass-time* i))
+      (order-accesses :ss)
       (mem-write 32 (wrap 32 (+ a 12)) 0)))
   (order-accesses :ls :ss)
   (setq *rsx-zpass-n* 0)

@@ -301,3 +301,6 @@
   (frames 0 :type u64))
 (declaim (type present *present*))
 (defvar *present* (make-present))
+
+(declaim (notinline present-pair-reset))
+(defun present-pair-reset () nil)

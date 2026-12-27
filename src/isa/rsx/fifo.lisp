@@ -101,7 +101,8 @@
             (return))
           (setq get next n (+ n 1))
           ;; A final GET equal to PUT must follow publication even at a periodic update.
-          (when (and (= (mod n +rsx-get-every+) 0) (/= get put))
+          ;; Never advance GET past a queued ZPASS GET_REPORT before its result is published.
+          (when (and (= (mod n +rsx-get-every+) 0) (/= get put) (= *rsx-zpass-n* 0))
             (rsx-tell (+ control 4) get)
             (setq shown get))
           (setf (rsx-commands rsx) (wrap 32 (+ (rsx-commands rsx) 1))))))

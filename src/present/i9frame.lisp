@@ -90,6 +90,7 @@
   (setq *i9-open* 1 *i9-screen* 1 *i9-frames* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0)
   (present-sw-zpass-reset)
+  (present-pair-reset)
   (setq *i9-gpu* (i9-gpu-open))
   0)
 
@@ -240,6 +241,7 @@
     (present-i9-raster-close)
     (present-i9-status)
     (present-sw-zpass-reset)
+    (present-pair-reset)
     (present-pair-summary)
     (i915-drm-close *i9*)
     (when (= *i9-screen* 1) (host-scr-close))

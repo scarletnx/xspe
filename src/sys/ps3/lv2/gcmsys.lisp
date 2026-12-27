@@ -563,7 +563,8 @@
         (build-case
           (:threads-host
            (when (and (sched-host-mode-p) (= (host-sched-held) 1)
-                      (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4))))
+                      (or (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4)))
+                          (> *rsx-zpass-n* 0)))
              (rsx-work-inline-locked +rsx-op-run+ gcm-service-budget)
              (return-from gcm-service-inline *gcm-rsx-status*)))
           (t nil))

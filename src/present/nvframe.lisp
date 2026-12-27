@@ -523,6 +523,7 @@ Blackwell, which runs neither's words."
   (setf (pr-open *present*) 1 (pr-frames *present*) 0
         (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
   (present-sw-zpass-reset)
+  (present-pair-reset)
   (setq *nv-gpu* (nv-gpu-open))
   0)
 
@@ -981,6 +982,7 @@ Blackwell, which runs neither's words."
     (present-nv-status)
     (nv-draws-status)
     (present-sw-zpass-reset)
+    (present-pair-reset)
     (present-pair-summary)
     ;; a hung dispatch may still run from the blocks: CARD-CLOSE stops the channel before it frees them
     (when (= *nv-gpu* 1) (card-close +nv-card+))

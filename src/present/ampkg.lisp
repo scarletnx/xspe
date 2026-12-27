@@ -13,7 +13,7 @@
     #:present #:present-open #:present-close #:present-poll #:present-video-mode #:present-frame-end
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
-    #:present-show-drawn #:present-pair-summary #:present-show-guest
+    #:present-show-drawn #:present-pair-summary #:present-pair-reset #:present-show-guest
     #:present-shot
     ;; the GPU: a fill of guest memory, run on the device (amframe.lisp)
     #:present-am-gpu #:present-am-fill-guest #:present-am-submit #:present-am-status #:present-am-compute

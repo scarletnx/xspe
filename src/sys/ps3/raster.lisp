@@ -344,6 +344,11 @@
   "the presenter's part of the control mode's status line"
   (say-on 0 " sw flips " (udec *ps3sw-flips*) " from guest memory " (udec *ps3sw-shown-guest*)))
 
+(defun present:present-pair-reset ()
+  "reset queued RSX ZPASS report state when the presenter opens or closes"
+  (setq *rsx-zpass-n* 0)
+  nil)
+
 (defun present:present-pair-summary ()
   "the pair's counts, when the presenter closes"
   (host-write-string "present: RSX on the CPU: flips ") (host-write-udec *ps3sw-flips*)

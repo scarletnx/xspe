@@ -392,6 +392,7 @@
   (setq *am-open* 1 *am-screen* 1 *am-frames* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0)
   (present-sw-zpass-reset)
+  (present-pair-reset)
   (setq *am-gpu* (am-gpu-open))
   0)
 
@@ -652,6 +653,7 @@
     (present-am-raster-close)
     (present-am-3d-close)
     (present-sw-zpass-reset)
+    (present-pair-reset)
     (present-pair-summary)
     (card-close +am-card+)
     (when (= *am-screen* 1) (host-scr-close))

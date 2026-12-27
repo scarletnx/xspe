@@ -14,7 +14,7 @@
     #:present #:present-open #:present-close #:present-poll #:present-video-mode #:present-frame-end
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
-    #:present-pair-summary #:present-shot
+    #:present-pair-summary #:present-pair-reset #:present-shot
     ;; the compute rasterizer on sw/adreno (swgrvraster.lisp, sxspr.lisp)
     #:+put-span-words+
     #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline

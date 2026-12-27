@@ -43,6 +43,7 @@
   (setq *sw-open* 1 *sw-screen* 1 *sw-frames* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0)
   (present-sw-zpass-reset)
+  (present-pair-reset)
   0)
 
 (defun present-poll ()
@@ -209,6 +210,7 @@
     (present-sw-raster-close)
     (present-sw-status)
     (present-sw-zpass-reset)
+    (present-pair-reset)
     (present-pair-summary)
     (when (= *sw-screen* 1) (host-scr-close))
     (setq *sw-open* 0 *sw-screen* 0)
