@@ -130,11 +130,10 @@
            nil)
          (defun machine-state-check (r)
            (declare (type (signed-byte 32) r))
-           (,(funcall of "SOC-STATE-CHECK") (state-version-check r +nx-state-version+)))
-         (defun machine-loaded () (,(funcall of "SOC-STATE-RESUME")) nil)))))
+           (,(funcall of "SOC-STATE-CHECK") (state-version-check r +nx-state-version+)))))))
 (nx-define-state-hooks)
 (defmacro nx-state-resume ()
-  "the run goes on after a save, which took the user's keys out of the machine"
+  "the run goes on after a save, which took the user's keys out of the machine, or after a load, whose state has none"
   (when (build-has :devices) `(,(find-symbol "SOC-STATE-RESUME" "SYS.NX.SOC"))))
 
 ;; the main thread's stack: below the code region
@@ -208,7 +207,7 @@
 (defmacro nx-frames ()
   (if (build-has :services) (find-symbol "*VI-SHOWN*" "OS.HORIZON.SERVICE") '*nx-frames*))
 (define-machine-counters :frames (nx-frames) :insns *nx-insns* :clock (build-case (:services (horizon-clock)) (t 0))
-                         :loaded ((apply-options) (rec-reset-if-any)))
+                         :loaded ((nx-state-resume) (apply-options) (rec-reset-if-any)))
 
 (defconstant +nx-pretrans-budget+ 32768
   "default deterministic whole-CFG pre-translation block budget across loaded modules")
