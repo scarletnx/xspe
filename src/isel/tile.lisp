@@ -1548,11 +1548,14 @@
   (defun rnd (bits)
     "a deterministic pseudo-random integer of BITS bits (ECL and ctil agree): takes the upper 16 bits of
      each 31-bit LCG step so small-field draws do not lock into period 2^k"
-    (let ((r 0))
-      (loop for i below (ceiling bits 16)
-            do (setq *seed* (mod (+ (* *seed* 1103515245) 12345) 2147483648)
-                     r (logior (ash r 16) (ash *seed* -15))))
-      (ldb (byte bits 0) r))))
+    (if (= bits 32)
+        (let* ((s1 (logand (+ (* *seed* 1103515245) 12345) #x7FFFFFFF))
+               (s2 (logand (+ (* s1 1103515245) 12345) #x7FFFFFFF)))
+          (setq *seed* s2) (logior (ash (ash s1 -15) 16) (ash s2 -15)))
+        (let ((r 0))
+          (dotimes (i (ash (+ bits 15) -4) (logand r (1- (ash 1 bits))))
+            (setq *seed* (logand (+ (* *seed* 1103515245) 12345) #x7FFFFFFF)
+                  r (logior (ash r 16) (ash *seed* -15))))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *pure-fns* nil "functions whose calls are values (a front-end's state readers, symexec.lisp)")

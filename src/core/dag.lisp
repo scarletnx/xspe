@@ -308,4 +308,28 @@
     '(fadd fsub fmul ffma fdiv fsqrt fapprox fcvt int-to-f fcvt-to-int fround-int flt fle feq funord
       fmin fmax fminnum fmaxnum fnan-p finf-p fzero-p fsnan-p fsubnormal-p fabs fneg fcopysign fsign
       fquiet fcanon fdefault-nan fdaz fftz fconst finfinity :f16 :f32 :f64)
-    "Core floating-point primitive symbols and format keywords."))
+    "Core floating-point primitive symbols and format keywords.")
+
+  (defun vec-fill-indexed (cnt zero draw-fn map-fn)
+    "Fresh vector of CNT elements: 0 at ZERO else (DRAW-FN), optionally transformed by (MAP-FN r val)."
+    (let ((vec (make-vec cnt 0)))
+      (dotimes (r cnt vec)
+        (let ((rv (if (eql r zero) 0 (funcall draw-fn))))
+          (setf (svref vec r) (if map-fn (funcall map-fn r rv) rv))))))
+
+  (defun vec-compare-state (cnt vec rd cpu fexp mask clob)
+    "True when every index 0..CNT-1 of CPU read via (RD cpu r) matches FEXP (alist r -> val) or VEC,
+     masked by MASK when non-nil; when CLOB is true, check only indices in FEXP."
+    (cond ((and clob (null fexp)) t)
+          ((and (null fexp) (null mask))
+           (dotimes (r cnt t) (unless (= (funcall rd cpu r) (svref vec r)) (return nil))))
+          (clob
+           (dolist (fe fexp t)
+             (let ((got (funcall rd cpu (car fe))) (ev (cdr fe)))
+               (when mask (setq got (logand got mask) ev (logand ev mask)))
+               (unless (= got ev) (return nil)))))
+          (t (dotimes (r cnt t)
+               (let* ((fe (and fexp (assoc r fexp)))
+                      (got (funcall rd cpu r)) (want (if fe (cdr fe) (svref vec r))))
+                 (when mask (setq got (logand got mask) want (logand want mask)))
+                 (unless (= got want) (return nil))))))))
