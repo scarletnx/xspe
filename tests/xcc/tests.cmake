@@ -1061,7 +1061,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # xcc builds ctil (#967): the ctil target's own C by xcc -o, with xcc's library and no system cc or linker (L1,
     # B3 to B9), into a binary that lowers this tree's machine to the kit.c the build's ctil wrote, byte for byte.
     # With __unix__: the worker processes and the run cache are the unix path (#967 item 8)
-    if(TARGET cbcaot AND TARGET ctil_objs AND kit_c)
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|aarch64)$"
+       OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$"))
+        set(cc_ctil_aot_cbcaot cbcaot_a64)
+    else()
+        set(cc_ctil_aot_cbcaot cbcaot)
+    endif()
+    if(TARGET ${cc_ctil_aot_cbcaot} AND TARGET ctil_objs AND kit_c)
         get_target_property(cc_ctil_objs ctil_objs SOURCES)
         get_target_property(cc_ctil_engines ctil_engines3 SOURCES)
         # the engines' include directories (tools/btil/src and the resolutes' common headers) serve every file
@@ -1104,7 +1110,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_custom_command(OUTPUT ${cc_ctil_aot}
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> "-DDEFS=${cc_ctil_aot_defs}"
                 "-DINCS=${cc_ctil_incs}" "-DSRCS=${cc_ctil_aot_srcs}" -DOUT=${cc_ctil_aot} -P ${cc_t}/ctilaot.cmake
-            DEPENDS xcc cbcaot ctil ${cc_ctil_bin}/ctilid.h ${cc_ctil_aot_srcs} ${cc_ctil_aot_lib} ${cc_t}/ctilaot.cmake
+            DEPENDS xcc ${cc_ctil_aot_cbcaot} ctil ${cc_ctil_bin}/ctilid.h ${cc_ctil_aot_srcs} ${cc_ctil_aot_lib} ${cc_t}/ctilaot.cmake
             COMMENT "xcc: ctil's C by xcc -o, with xcc's library and no system cc"
             VERBATIM)
         list(APPEND cc_images ${cc_ctil_aot})
