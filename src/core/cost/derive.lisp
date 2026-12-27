@@ -478,6 +478,19 @@
       (derive-pick-class facts m :ignore-kinds ignore-kinds :vector-files vfiles
                          :fp-files fp-files :perm-class perm-class)))
 
+  (defvar *derive-insn-cost-memo* nil
+    "Cache for DERIVE-INSN-COST-CLASS: (cost-kinds cost-sem-kinds build-features fast-by-model slow-table).")
+
+  (defun derive-insn-cost-memo-tables ()
+    "Return (values fast-by-model slow-table), resetting when cost tables or build features change."
+    (let ((m *derive-insn-cost-memo*)
+          (bf (build-features)))
+      (unless (and m (eq (first m) *cost-kinds*) (eq (second m) *cost-sem-kinds*) (equal (third m) bf))
+        (setq m (setq *derive-insn-cost-memo*
+                      (list *cost-kinds* *cost-sem-kinds* (copy-list bf)
+                            (make-hash-table :test 'eq) (make-hash-table :test 'equal)))))
+      (values (fourth m) (fifth m))))
+
   (defun derive-insn-cost-class (insn &optional (model 'generic-cpu)
                                       &key isa exceptions ignore-kinds vector-files fp-files
                                            perm-class empty-class syscall-ops syscall-exc-keys)
@@ -487,19 +500,44 @@
      EMPTY-CLASS (default nil) is returned when INSN has no semantics body."
     (let ((i (if (and insn (symbolp insn)) (find-insn isa insn) insn)))
       (when i
-        (let ((exc (and exceptions (assoc (insn-name i) exceptions :test #'same-name-p))))
-          (cond (exc (values (cdr exc) :x))
-                ((insn-body i)
-                 (derive-body-cost-class (insn-body i) model
-                                         :isa (or isa (insn-isa i)) :insn i
-                                         :ignore-kinds ignore-kinds
-                                         :vector-files vector-files
-                                         :fp-files fp-files
-                                         :perm-class perm-class
-                                         :syscall-ops syscall-ops
-                                         :syscall-exc-keys syscall-exc-keys))
-                (empty-class (values empty-class :x))
-                (t (values nil nil)))))))
+        (let* ((eff-isa (or isa (insn-isa i)))
+               (m (find-cost-model model))
+               (imodel (and eff-isa (isa-model eff-isa nil)))
+               (plain (and (eq eff-isa (insn-isa i))
+                           (not (or exceptions ignore-kinds vector-files fp-files
+                                    perm-class empty-class syscall-ops syscall-exc-keys)))))
+          (multiple-value-bind (fast-by-model slow-tab) (derive-insn-cost-memo-tables)
+            (when plain
+              (let* ((itab (or (gethash m fast-by-model)
+                               (setf (gethash m fast-by-model) (make-hash-table :test 'eq))))
+                     (hit (gethash i itab)))
+                (when (and hit (eq (car hit) imodel))
+                  (return-from derive-insn-cost-class (values (cadr hit) (cddr hit))))))
+            (let ((skey (unless plain
+                          (list i m eff-isa imodel exceptions ignore-kinds vector-files fp-files
+                                perm-class empty-class syscall-ops syscall-exc-keys))))
+              (when skey
+                (let ((hit (gethash skey slow-tab)))
+                  (when hit
+                    (return-from derive-insn-cost-class (values (car hit) (cdr hit))))))
+              (let ((exc (and exceptions (assoc (insn-name i) exceptions :test #'same-name-p))))
+                (multiple-value-bind (cls w)
+                    (cond (exc (values (cdr exc) :x))
+                          ((insn-body i)
+                           (derive-body-cost-class (insn-body i) m
+                                                   :isa eff-isa :insn i
+                                                   :ignore-kinds ignore-kinds
+                                                   :vector-files vector-files
+                                                   :fp-files fp-files
+                                                   :perm-class perm-class
+                                                   :syscall-ops syscall-ops
+                                                   :syscall-exc-keys syscall-exc-keys))
+                          (empty-class (values empty-class :x))
+                          (t (values nil nil)))
+                  (if plain
+                      (setf (gethash i (gethash m fast-by-model)) (list* imodel cls w))
+                      (setf (gethash skey slow-tab) (cons cls w)))
+                  (values cls w)))))))))
 
   (defun derive-body-cost (body &optional (model 'generic-cpu)
                                 &key isa insn ignore-kinds vector-files fp-files perm-class
