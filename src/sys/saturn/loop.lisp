@@ -76,11 +76,14 @@
     (declare (type u32 n))
     (loop
       (when (or (>= n max) (>= (sh-stop cpu) 2)) (return n))
-      (saturn-sh2-step-one cpu)
-      (setq n (+ n 1))
-      ;; SLEEP (sh-stop = 1): no internal event can wake CPU before the slice ends
-      (when (and (= (sh-stop cpu) 1) (= (sh-taken cpu) 0))
-        (return max)))))
+      (let ((slept (sh-stop cpu)))
+        (declare (type u8 slept))
+        (saturn-sh2-step-one cpu)
+        (setq n (+ n 1))
+        ;; SLEEP (sh-stop = 1): skip only when already halted before the step so a delay-slot
+        ;; SLEEP still checks any pending interrupt on the very next cycle.
+        (when (and (= slept 1) (= (sh-stop cpu) 1) (= (sh-taken cpu) 0))
+          (return max))))))
 
 (declaim (notinline saturn-sh2-slice))
 (defun saturn-sh2-slice (cpu max)
