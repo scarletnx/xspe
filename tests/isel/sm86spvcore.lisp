@@ -740,7 +740,7 @@
     (let ((words (spvc-asm '((sust-p :ra 4 :data 10 :handle #x00008 :dim 3 :mask #xF) (exit)))))
       (loop for w in words for i from 0 do (setf (aref (sm86spv-code cs-x) i) w))
       (spvc-check= "cs sust-p no-fmt refused" (sm86spv-translate cs-x (length words) 0 0) 0)
-      (spvc-check= "cs sust-p no-fmt why" (sm86spv-why cs-x) +gpuxl-why-texture+))))
+      (spvc-check= "cs sust-p no-fmt why" (sm86spv-why cs-x) +gpuxl-why-texture+)))
   ;; 16. Compute global & shared 32-bit integer atomics (ATOMG.NOU .E=1, RED .E=1, ATOMS, ATOMS.NOU) + E=0 refusal
   (shade-iface-reset (sm86spv-iface x) (gfx-code shade-stage compute))
   (setf (sm86spv-stage x) (gfx-code shade-stage compute)
