@@ -1,4 +1,4 @@
-;;;; ppuvmxcold.lisp - VMX's float lanes onto x86-64 with a cold NaN guard (core's FP-NAN-FAST-GUARD-WRITES): the
+;;;; vmxcold.lisp - VMX's float lanes onto x86-64 with a cold NaN guard (core's FP-NAN-FAST-GUARD-WRITES): the
 ;;;; first plan computes the lanes once and tests the result for a NaN, the exact plan after it follows VMX's rule.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :isel)
@@ -12,8 +12,9 @@
       (dolist (w writes) (walk (cdr w))))
     (hash-table-count seen)))
 
-(let ((names '(isa.ppc::vaddfp isa.ppc::vsubfp isa.ppc::vmaddfp isa.ppc::vnmsubfp)))
-  (multiple-value-bind (plans refusals) (guest-plans 'isa.ppc::ppu (isel-host :x86) :names names :limit 3600)
+(let ((names '(isa.ppc::vaddfp isa.ppc::vsubfp isa.ppc::vmaddfp isa.ppc::vnmsubfp isa.ppc::vrefp)))
+  (multiple-value-bind (plans refusals) (guest-plans 'isa.ppc::ppu (isel-host :x86) :names names :limit 3600
+                                                                                  :strategy :best :narrow-scalar t)
     (dolist (n names)
       (format t "~(~A~): ~A~%" n (plan-verdict n plans refusals))
       (dolist (v (cdr (assoc n plans)))

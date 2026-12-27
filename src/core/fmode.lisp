@@ -1469,14 +1469,24 @@
         (let ((tree (walk (funcall split-fn (funcall simp-fn (spell e))) nil)))
           (values (if (or guards (eq tree :always) (eql tree 0)) tree e) (nreverse guards))))))
 
+  (defun fp-nan-test-p (test fmt)
+    "does TEST hold only where an operand or the result is a NaN: (fnan-p FMT x), (fsnan-p FMT x), infinity times zero,
+     any of these with more conditions, or a disjunction of such?"
+    (every (lambda (p)
+             (let ((parts (fp-and-parts p)))
+               (flet ((has (&rest preds) (some (lambda (q) (and (consp q) (member (car q) preds) (eq (second q) fmt))) parts)))
+                 (or (has 'fnan-p 'fsnan-p) (and (has 'finf-p) (has 'fzero-p))
+                     (and (cdr parts) (some (lambda (q) (fp-nan-test-p q fmt)) parts))))))
+           (fp-or-parts test)))
+
   (defun fp-nan-fast-core (expr lw fmt)
     "the vector FP op that lane EXPR gives where nothing is a NaN -> (values op-form outer guarded): OUTER the
-     flushes (fftz) and sign flips around it, outermost first; GUARDED when a NaN test was stepped over"
+     flushes (fftz) and sign flips around it, outermost first; GUARDED when a NaN test (FP-NAN-TEST-P) was stepped over"
     (let ((outer nil) (guarded nil) (cur expr) (sign (ash 1 (1- lw))))
       (loop
         (cond ((atom cur) (return))
               ((and (eq (car cur) 'wrap) (eql (second cur) lw)) (setq cur (third cur)))
-              ((and (eq (car cur) 'if) (= (length cur) 4)) (setq guarded t cur (fourth cur)))
+              ((and (eq (car cur) 'if) (= (length cur) 4) (fp-nan-test-p (second cur) fmt)) (setq guarded t cur (fourth cur)))
               ((and (eq (car cur) 'fftz) (eq (second cur) fmt))
                (push (lambda (x) `(fftz ,fmt ,x)) outer) (setq cur (third cur)))
               ((and (eq (car cur) 'fneg) (eq (second cur) fmt))
