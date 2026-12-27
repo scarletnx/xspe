@@ -71,7 +71,9 @@ and a draw-done or a token is raised at once.
 Counted and said once each (`gx-gap-count`): a command byte that is no
 command (skipped); lighting (a lit channel gives its material colour);
 clipping (a primitive with a vertex behind the
-eye is not drawn); indirect texturing; fog; pixel formats other than
+eye is not drawn); unsupported indirect texture modes (the ordinary 2x3
+matrix with 8-bit offsets, bias and coordinate shifts is implemented,
+without wrapping or adding the previous coordinate); fog; pixel formats other than
 RGB8_Z24 and RGBA6_Z24, copy formats not described (RG8, GB8, the depth
 formats but Z24X8), a gamma other than 1.0; a display copy that scales its
 lines or makes fields (copied one line to one); reads and writes past

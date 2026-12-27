@@ -144,6 +144,9 @@
     (declare (type u32 used))
     (dotimes (s (min 16 (gfx-ref gfx tev-stage count)))
       (when (= (gfx-ref gfx tev-stage s texture-enable) 1)
+        (let ((ind (gfx-ref gfx tev-stage s indirect)))
+          (declare (type u8 ind))
+          (when (> ind 0) (setq used (logior used (ash 1 (- ind 1))))))
         (setq used (logior used (ash 1 (logand (gfx-ref gfx tev-stage s texture) 7))))))
     (present-vkgfx-prepare-rgba8-units (*vkgfx* p 8 used u :image-form (gv-texture-image p g u) :sampler-form (gv-sampler p g u)))))
 
