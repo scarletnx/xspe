@@ -169,7 +169,7 @@
                             collect (cons gates (stable-sort (copy-list s) #'< :key #'rank)))))
           (setq cuts (stable-sort cuts #'> :key #'car))
           (loop for s in (mapcar #'cdr (subseq cuts 0 (min (length cuts) 4)))
-                for slots = (list (first s) (if (third s) (second s) (first s)) (car (last s)))
+                for slots = (list (first s) (or (second s) (first s)) (car (last s)))
                 for imm = (tern-imm x slots w)
                 when imm collect `(tern-lane ,w ,imm ,@slots))))))
 
