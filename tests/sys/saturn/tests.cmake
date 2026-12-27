@@ -24,7 +24,7 @@ if(XSPE_MACHINE STREQUAL "saturn" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
         set(sat_out ${CMAKE_CURRENT_BINARY_DIR}/saturn)
         add_test(NAME saturn_mkimg
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/mksaturn.py
-                ${sat_out}/test.bin ${sat_out}/test.elf ${sat_out}/test.cue ${sat_out}/test_rec.bin)
+                ${sat_out}/test.bin ${sat_out}/test.elf ${sat_out}/test.cue ${sat_out}/test_rec.bin ${sat_out}/test_wram.bin)
         set_tests_properties(saturn_mkimg PROPERTIES FIXTURES_SETUP saturn_mkimg)
         add_test(NAME saturn_kit_bin
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
@@ -47,11 +47,21 @@ if(XSPE_MACHINE STREQUAL "saturn" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
                     --peek 0x06020000 ${sat_out}/test_rec.bin)
             set_tests_properties(saturn_kit_rec PROPERTIES FIXTURES_REQUIRED saturn_mkimg
                 PASS_REGULAR_EXPRESSION "rec: blocks [1-9].*ran [1-9][0-9]* instructions \\([1-9][0-9]* native\\), stepped [0-9].*peek 06020000 0000A006\npeek 06020004 00000011\npeek 06020008 0000005A\npeek 0602000C 000016BA")
+            add_test(NAME saturn_kit_wram
+                COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --insns 20000
+                    --peek 0x06020000 ${sat_out}/test_wram.bin)
+            set_tests_properties(saturn_kit_wram PROPERTIES FIXTURES_REQUIRED saturn_mkimg
+                PASS_REGULAR_EXPRESSION "rec: blocks [1-9].*ran [1-9][0-9]* instructions \\([1-9][0-9]* native\\), stepped [0-9].*peek 06020000 FFFFFF81\npeek 06020004 FFFF8002\npeek 06020008 CAFEBABE\npeek 0602000C FFFFFF83\npeek 06020010 FFFF8004\npeek 06020014 12345678\npeek 06020018 00080000\npeek 0602001C 00000075\npeek 06020020 00000104\npeek 06020024 55AA33CC\npeek 06020028 4541FEBA\npeek 0602002C 00112233\npeek 06020030 00000044\npeek 06020034 00000077")
         endif()
         add_test(NAME saturn_kit_rec_interp
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --interp --headless --no-gpu --deterministic --insns 50000
                 --peek 0x06020000 ${sat_out}/test_rec.bin)
         set_tests_properties(saturn_kit_rec_interp PROPERTIES FIXTURES_REQUIRED saturn_mkimg
             PASS_REGULAR_EXPRESSION "peek 06020000 0000A006\npeek 06020004 00000011\npeek 06020008 0000005A\npeek 0602000C 000016BA")
+        add_test(NAME saturn_kit_wram_interp
+            COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --interp --headless --no-gpu --deterministic --insns 20000
+                --peek 0x06020000 ${sat_out}/test_wram.bin)
+        set_tests_properties(saturn_kit_wram_interp PROPERTIES FIXTURES_REQUIRED saturn_mkimg
+            PASS_REGULAR_EXPRESSION "peek 06020000 FFFFFF81\npeek 06020004 FFFF8002\npeek 06020008 CAFEBABE\npeek 0602000C FFFFFF83\npeek 06020010 FFFF8004\npeek 06020014 12345678\npeek 06020018 00080000\npeek 0602001C 00000075\npeek 06020020 00000104\npeek 06020024 55AA33CC\npeek 06020028 4541FEBA\npeek 0602002C 00112233\npeek 06020030 00000044\npeek 06020034 00000077")
     endif()
 endif()

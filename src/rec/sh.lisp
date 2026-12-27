@@ -44,7 +44,8 @@
   (defun rec-sh-variant-ok-p (variant)
     "Keep SAT-proved SuperH register, FPU, guarded RAM-load/store, trap, and non-likely branch variants."
     (let ((mem-ok (and (isel:guest-address-maps (rec-sh-isa))
-                       (find :trap (third variant) :key #'caar))))
+                       (or (find :trap (third variant) :key #'caar)
+                           (second variant)))))
       (every (lambda (w)
                (let ((t0 (car w)))
                  (or (and (member (car t0) '(:gpr :gpr-then :rf :slot :field))
@@ -150,6 +151,29 @@
           when (rec-sh-body-mentions-p (core::insn-body i) '("SLOT-ILLEGAL"))
             collect (core::insn-index i)))
 
+  (defun rec-sh-watch-bytes (isa cw)
+    "Return CW's byte span when any mapped range of ISA can land outside [base, base + bytes), else nil."
+    (let* ((base (getf (cdr cw) :base))
+           (bytes (getf (cdr cw) :bytes))
+           (end (and base bytes (+ base bytes)))
+           (maps (isel:guest-address-maps isa)))
+      (when (and end maps)
+        (labels ((put-va (expr x)
+                   (cond ((and (symbolp expr) (string= (symbol-name expr) "VA")) x)
+                         ((consp expr) (cons (put-va (car expr) x) (put-va (cdr expr) x)))
+                         (t expr)))
+                 (map-at (expr x) (eval (put-va expr x))))
+          (unless (every (lambda (m)
+                           (every (lambda (r)
+                                    (let ((p0 (map-at (third r) (first r)))
+                                          (p1 (map-at (third r) (second r))))
+                                      (and (integerp p0) (integerp p1)
+                                           (>= p0 base) (< p0 end)
+                                           (>= p1 base) (< p1 end))))
+                                  (fifth m)))
+                         maps)
+            bytes)))))
+
   (defun rec-sh-subst-target (form insn)
     "Compile-time form computing static branch target FORM from AT and INSN's decoded fields."
     (let* ((fields (core::insn-fields insn))
@@ -164,7 +188,11 @@
          (cw (rec-sh-code-watch))
          (pkg (and cw (find-package (car cw))))
          (lines (and pkg (find-symbol "*CODE-LINES*" pkg)))
-         (watch (and cw lines (list (getf (cdr cw) :base) (getf (cdr cw) :line-shift) lines))))
+         (wbytes (and cw (rec-sh-watch-bytes isa cw)))
+         (watch (and cw lines
+                     (if wbytes
+                         (list (getf (cdr cw) :base) (getf (cdr cw) :line-shift) lines wbytes)
+                         (list (getf (cdr cw) :base) (getf (cdr cw) :line-shift) lines)))))
     `(progn
        ,@(when cw `((define-rec-lines-at ,(intern (car cw) :keyword))))
        (eval-when (:compile-toplevel :load-toplevel :execute)

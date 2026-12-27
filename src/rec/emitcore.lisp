@@ -480,6 +480,20 @@
        (rec-mov-imm l lines-addr)
        ,code-line-load-bnz)
 
+     (defun rec-emit-code-line-check-range (addr base bytes shift lines-addr k l)
+       "branch out when ADDR is in [BASE, BASE+BYTES) and code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
+       (declare (type u8 addr shift k l) (type u32 base bytes) (type u64 lines-addr))
+       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+       (if (= base 0) (rec-mov-u32 k addr) ,code-line-sub)
+       (let ((skip (rec-emit-cmp-u32-branch k bytes 1))
+             (slow 0))
+         (declare (type u32 skip slow))
+         ,code-line-shr
+         (rec-mov-imm l lines-addr)
+         (setq slow ,code-line-load-bnz)
+         (rec-patch-rel32 skip)
+         slow))
+
      (defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
        "branch out when code-watch byte for direct-stack store at H + OFF is nonzero"
        (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))

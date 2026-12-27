@@ -1128,3 +1128,47 @@
                              by ,(ash 1 line-shift)
                              do (,check a))))
                    nil)))))))
+
+;;; ---- declared guest address maps (used by declarative isel and recompiler glue) -----------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *guest-address-maps* nil
+    "((isa function address-arg size-arg ranges when) ...): DEFINE-GUEST-ADDRESS-MAP's declarations")
+
+  (defmacro define-guest-address-map (isa function &key (address 1) size ranges (when t))
+    "declare that a call (FUNCTION cpu ...) of ISA's, its argument ADDRESS (0 the CPU) a virtual address
+     VA and its argument SIZE the access's bytes (a constant at each call), is in each of RANGES ((low
+     high physical) ...: LOW <= VA <= HIGH) the expression PHYSICAL of VA (the symbol VA), with no effect,
+     where VA is a multiple of the size and WHEN holds: a test of the state in the description's terms"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *guest-address-maps*
+             (cons (list ',isa ',function ,address ,size ',ranges ',when)
+                   (remove-if (lambda (m) (and (eq (first m) ',isa) (eq (second m) ',function)))
+                              *guest-address-maps*)))
+       ',function))
+
+  (defun guest-address-maps (isa)
+    "ISA's declared address maps"
+    (remove-if-not (lambda (m) (eq (first m) isa)) *guest-address-maps*))
+
+  (defun guest-address-map-expr (va bytes ranges when guard &optional (v 'va))
+    "guarded physical address expression for VA and access size BYTES over RANGES under WHEN"
+    (labels ((put-va (expr)
+               (cond ((and (symbolp expr) (string= (symbol-name expr) "VA")) v)
+                     ((consp expr) (cons (put-va (car expr)) (put-va (cdr expr))))
+                     (t expr))))
+      (let* ((in (cons 'or (loop for (lo hi) in ranges collect `(and (<= ,lo ,v) (<= ,v ,hi)))))
+             (phys (if (every (lambda (r) (equal (third r) (third (first ranges)))) (cdr ranges))
+                       (put-va (third (first ranges)))
+                       (let ((x 0))
+                         (dolist (r (reverse ranges) x)
+                           (setq x (if (eq x 0)
+                                       (put-va (third r))
+                                       `(if (and (<= ,(first r) ,v) (<= ,v ,(second r))) ,(put-va (third r)) ,x))))))))
+        (if guard
+            `(let ((,v ,va))
+               (if (not (and ,@(and (not (eq when t)) (list when)) ,in
+                             ,@(and bytes (> bytes 1) (list `(= (logand ,v ,(1- bytes)) 0)))))
+                   (core::raise :address-map)
+                   ,phys))
+            `(let ((,v ,va)) ,phys))))))

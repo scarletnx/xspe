@@ -513,6 +513,26 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
+(defun rec-emit-code-line-check-range (addr base bytes shift lines-addr k l)
+  "branch out when ADDR is in [BASE, BASE+BYTES) and code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
+  (declare (type u8 addr shift k l) (type u32 base bytes) (type u64 lines-addr))
+  (rec-x86 (rec-form mov.r32.r/m32) k addr 0 0)
+  (unless (= base 0) (rec-x86 (rec-form sub.r/m32.imm32) 0 k 0 base))
+  (let ((skip (rec-emit-cmp-u32-branch k bytes 1))
+        (slow 0))
+    (declare (type u32 skip slow))
+    (rec-x86 (rec-form shr.r/m32.imm8) 0 k 0 shift)
+    (rec-host-case
+      :x86-64 ((rec-x86 (rec-form mov.r64.imm64) 0 l 0 lines-addr)
+               (rec-bytes-address 8))
+      :i386 ((rec-x86 (rec-form mov.r32.imm32) 0 l 0 (wrap 32 lines-addr))
+             (rec-bytes-address 4)))
+    (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    (setq slow *rec-pos*)
+    (rec-patch-rel32 skip)
+    slow))
+
 (defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
   "branch out when code-watch byte for direct-stack store at H + OFF is nonzero"
   (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))
