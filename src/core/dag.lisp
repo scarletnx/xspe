@@ -224,4 +224,87 @@
 
   (defun dag-sublis (alist tree &key (test #'eql))
     "SUBLIS's answer, sharing (DAG-WALK)"
-    (dag-walk (lambda (x) (let ((p (assoc x alist :test test))) (if p (values (cdr p) t) (values nil nil)))) tree)))
+    (dag-walk (lambda (x) (let ((p (assoc x alist :test test))) (if p (values (cdr p) t) (values nil nil)))) tree))
+
+  (defun make-vec (n &optional (init 0))
+    "fresh general vector of length N filled with INIT"
+    #+ctil (%make-vector n init)
+    #-ctil (make-array n :initial-element init))
+
+  (defun list-index-map (xs &key (test 'equal) key)
+    "Hash table mapping each element of XS (or (KEY elem)) to its 0-based index."
+    (let ((h (make-hash-table :test test)) (i 0))
+      (dolist (x xs h)
+        (setf (gethash (if key (funcall key x) x) h) i)
+        (incf i))))
+
+  (defun lcg-draw (seed bits)
+    "-> (values a random number of BITS bits, the next seed): 16 bits from each step of the generator"
+    (if (= bits 32)
+        (let* ((s1 (logand (+ (* seed 1103515245) 12345) #x7FFFFFFF)) (s2 (logand (+ (* s1 1103515245) 12345) #x7FFFFFFF)))
+          (values (logior (ash (ash s1 -15) 16) (ash s2 -15)) s2))
+        (let ((r 0))
+          (dotimes (i (ash (+ bits 15) -4) (values (logand r (1- (ash 1 bits))) seed))
+            (setq seed (logand (+ (* seed 1103515245) 12345) #x7FFFFFFF)
+                  r (logior (ash r 16) (ash seed -15)))))))
+
+  (defun vec-fill-indexed (cnt zero draw-fn map-fn)
+    "Fresh vector of CNT elements: 0 at ZERO else (DRAW-FN), optionally transformed by (MAP-FN r val)."
+    (let ((vec (make-vec cnt 0)))
+      (dotimes (r cnt vec)
+        (let ((rv (if (eql r zero) 0 (funcall draw-fn))))
+          (setf (svref vec r) (if map-fn (funcall map-fn r rv) rv))))))
+
+  (defun vec-compare-state (cnt vec rd cpu fexp mask clob)
+    "True when every index 0..CNT-1 of CPU read via (RD cpu r) matches FEXP (alist r -> val) or VEC,
+     masked by MASK when non-nil; when CLOB is true, check only indices in FEXP."
+    (cond ((and clob (null fexp)) t)
+          ((and (null fexp) (null mask))
+           (dotimes (r cnt t) (unless (= (funcall rd cpu r) (svref vec r)) (return nil))))
+          (clob
+           (dolist (fe fexp t)
+             (let ((got (funcall rd cpu (car fe))) (ev (cdr fe)))
+               (when mask (setq got (logand got mask) ev (logand ev mask)))
+               (unless (= got ev) (return nil)))))
+          (t (dotimes (r cnt t)
+               (let* ((fe (and fexp (assoc r fexp)))
+                      (got (funcall rd cpu r)) (want (if fe (cdr fe) (svref vec r))))
+                 (when mask (setq got (logand got mask) want (logand want mask)))
+                 (unless (= got want) (return nil)))))))
+
+  (defun cached-batch-threshold (cache-box cpu costs)
+    "Return minimum batch size where batch matching beats Lisp for CPU in COSTS, caching in CACHE-BOX."
+    (let ((c (car cache-box)))
+      (if (and c (eq (first c) cpu) (eq (second c) costs))
+          (cddr c)
+          (let* ((e (and cpu (cdr (assoc (string-upcase (string cpu)) costs :test #'string=))))
+                 (diff (and e (- (getf e :lisp-item) (getf e :batch-item))))
+                 (mn (and diff (> diff 0) (1+ (floor (getf e :batch-start) diff)))))
+            (setf (car cache-box) (list* cpu costs mn))
+            mn))))
+
+  (defun build-head-len-index (items make-entry)
+    "Index ITEMS into (values head-to-len-alist-table any-list) using MAKE-ENTRY -> (entry shape).
+     Each (head, len) bucket has ANY pre-merged in ascending index order."
+    (let ((table (make-hash-table :test 'eq)) (any nil) (i 0))
+      (dolist (r items)
+        (multiple-value-bind (e shape) (funcall make-entry i r)
+          (if (and (eq (car shape) :form) (eq (car (third shape)) :eq) (symbolp (second (third shape))))
+              (let* ((hd (second (third shape))) (len (second shape)) (al (gethash hd table)) (cell (assoc len al)))
+                (if cell (push e (cdr cell)) (setf (gethash hd table) (acons len (list e) al))))
+              (push e any)))
+        (incf i))
+      (setq any (nreverse any))
+      (maphash (lambda (k al)
+                 (declare (ignore k))
+                 (dolist (cell al)
+                   (let ((a (nreverse (cdr cell))) (b any) (out nil))
+                     (loop while (and a b)
+                           do (if (< (car (first (car a))) (car (first (car b))))
+                                  (progn (push (car a) out) (setq a (cdr a)))
+                                  (progn (push (car b) out) (setq b (cdr b)))))
+                     (let ((tail (or a b)))
+                       (dolist (x out) (push x tail))
+                       (setf (cdr cell) tail)))))
+               table)
+      (values table any))))

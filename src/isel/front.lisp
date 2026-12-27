@@ -1554,6 +1554,7 @@
      that its work does not depend on what its worker searched before"
     (when (and (eq strategy :best) (not (isel-superopt-enabled-p)))
       (setq strategy :cover))
+    (with-insn-canon-memo
     (multiple-value-bind (limb-width limbs stride) (guest-wide-spec isa host)
     (let* ((sl (or slots (guest-slots isa)))
            (fl (if files files (guest-files isa)))
@@ -1598,8 +1599,8 @@
                                                                              (host-entry host :search-tiles)
                                                                              source)
                                                                      :slots sl :files fl :narrow narrow :wide nil)))))))
-          (when (> (worker-count) 1)
-            (funcall pair-source) (funcall narrow-source)
+          (when (or (> (worker-count) 1) failed)
+            (funcall pair-source) (when narrow-scalar (funcall narrow-source))
             (unless #+ctil (let ((d (%setting "search-cache"))) (and d (plusp (length d)))) #-ctil nil
               (let ((tiles (host-entry host :tiles nil))) (when tiles (perm-warm (funcall tiles))))))
           (setq narrow-source (and narrow-scalar (not (eq (funcall pair-source) (funcall narrow-source))) narrow-source))
@@ -1714,7 +1715,7 @@
                                :name (lambda (x) (insn-name (cddr x)))
                                :limit limit
                                :failed (and failed (lambda (x message) (cons (cadr x) (funcall failed (insn-name (cddr x)) message)))))))
-            (mapcar #'cdr (sort raw-out #'< :key #'car)))))))))
+            (mapcar #'cdr (sort raw-out #'< :key #'car))))))))))
 
   (defun verify-guest-variant (isa host name variant samples &key slots files extra-readers addr-slots)
     "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST; a (:trap) plan's value its trap conditions"
@@ -1894,33 +1895,29 @@
             r))))
 
   (defun prove-guest-tilings (isa host tilings &key slots files extra-readers fpr-compat addr-slots)
-    "-> (values rows pinned-count) for every variant of TILINGS, the instructions in WORKER-COUNT
+    "-> (values rows pinned-count) for every variant of TILINGS, the variants in WORKER-COUNT
      workers at once (WORKER-MAP), each proof alone"
-    (funcall (host-entry host :tiles)) ; build host tiles once outside timings
-    (let* ((each (worker-map (lambda (x)
-                               (destructuring-bind (name . variants) x
-                                 (let ((pinned 0))
-                                   (list (loop for v in variants
-                                               for k from 1
-                                               collect (multiple-value-bind (r us)
-                                                           (timed (multiple-value-bind (r pin)
-                                                                      (prove-guest-variant isa host name v
-                                                                                           :slots slots :files files
-                                                                                           :extra-readers extra-readers
-                                                                                           :fpr-compat fpr-compat
-                                                                                           :addr-slots addr-slots)
-                                                                    (when (and pin (eq (car r) :proved)) (incf pinned))
-                                                                    r))
-                                                         (list (if (= k 1) name (format nil "~(~A~)/~D" name k)) r us)))
-                                         pinned))))
-                             tilings :what (format nil "the ~(~A~) plans' proofs" (core::isa-key isa))
-                             :name #'first))
-           (rows (loop for e in each append (first e))))
-      ;; a proof in a worker sampled the exact cases it cites there (FEXACT-CHECK); PROVE-REPORT reads
-      ;; those samples here, the same with the generator's seed kept
-      (when (some (lambda (r) (and (eq (car (second r)) :proved) (getf (cdr (second r)) :exact))) rows)
-        (fexact-check))
-      (values rows (reduce #'+ each :key #'second))))
+    (with-insn-canon-memo
+      (funcall (host-entry host :tiles)) ; build host tiles once outside timings
+      (let* ((items (loop for (name . variants) in tilings
+                          append (loop for v in variants for k from 1
+                                       collect (list (if (= k 1) name (format nil "~(~A~)/~D" name k)) name v))))
+             (each (worker-map (lambda (item)
+                                 (destructuring-bind (label name v) item
+                                   (let ((pinned 0))
+                                     (multiple-value-bind (r us)
+                                         (timed (multiple-value-bind (r pin)
+                                                    (prove-guest-variant isa host name v :slots slots :files files
+                                                                         :extra-readers extra-readers
+                                                                         :fpr-compat fpr-compat :addr-slots addr-slots)
+                                                  (when (and pin (eq (car r) :proved)) (incf pinned)) r))
+                                       (cons (list label r us) pinned)))))
+                               items :what (format nil "the ~(~A~) plans' proofs" (core::isa-key isa)) :name #'first))
+             (rows (mapcar #'car each)))
+        ;; a proof in a worker sampled the exact cases it cites there; PROVE-REPORT reads them here (FEXACT-CHECK)
+        (when (some (lambda (r) (and (eq (car (second r)) :proved) (getf (cdr (second r)) :exact))) rows)
+          (fexact-check))
+        (values rows (reduce #'+ each :key #'cdr)))))
 
   (defun guest-sample-seed (name)
     "RND's seed for the samples that check instruction NAME's plans: from its name alone, so that they
