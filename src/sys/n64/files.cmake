@@ -40,8 +40,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
 # DEFINSN-derived RDP -> core:grv compute-shader renderer and VI direct scanout
-# (loaded in XSPE_MACHINE_MAIN before show.lisp/main.lisp on compute-rasterizer hosts).
-if(XSPE_GPU_HAS_RASTER AND NOT XSPE_VOODOO_GPU)
+# (loaded in XSPE_MACHINE_MAIN before show.lisp/main.lisp whenever XSPE_RDP_GRV is ON).
+if(XSPE_RDP_GRV)
+    set(XSPE_MACHINE_PIXELS rdp:rdp-row rdp:rdp-pixel)
     list(INSERT XSPE_MACHINE_MAIN 0 ${CMAKE_CURRENT_LIST_DIR}/rdpcard.lisp)
 endif()
 # the RDP's pixels in lines, by the loops that the kit's build writes (machine.cmake, XSPE_MACHINE_LOOPS)

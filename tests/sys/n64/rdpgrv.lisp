@@ -190,16 +190,18 @@
   (check "scene-fallbacks-zero" sys.n64.rdpcard:*rc-fallbacks* 0)
   (check "scene-writebacks" (if (>= sys.n64.rdpcard:*rc-writebacks* 1) 1 0) 1)
   ;; Verify clean fallback when colour image and Z-image overlap (RDP-PRIM-APART-P -> +RC-R-APART+)
+  ;; Use Z_CMP=1, Z_UPD=0, prim-depth #x0000 (< navy #x1115) so Z-test passes and writes #xF801 via store16 -> pair-written.
   (emit (c-sync-pipe))
   (emit (c-z-image +rg-test-fb+))
-  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 38) (ash 3 36) (ash 1 5) (ash 1 4) (ash 1 2))))
-  (emit (c-prim-depth #x4000 0))
+  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 38) (ash 3 36) (ash 1 4) (ash 1 2))))
+  (emit (c-prim-depth #x0000 0))
   (emit (c-prim-color #xF80000FF))
   (emit (c-combine 15 15 31 3 7 7 7 6))
   (emit (c-fill-rect (* 2 4) (* 2 4) (* 6 4) (* 6 4)))
   (emit (c-sync-full))
   (run-list rdp)
   (check "apart-fallback-counted" (if (>= sys.n64.rdpcard:*rc-fallbacks* 1) 1 0) 1)
+  (check "apart-fallback-pixel" (mem-read 16 (+ +rg-test-fb+ (* 2 (+ (* 3 +rg-test-w+) 3)))) #xF801)
   nil)
 
 ;;; ---- 4. Lazy direct-present ownership & explicit flush -------------------------------------------
