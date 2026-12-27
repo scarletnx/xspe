@@ -1498,6 +1498,13 @@
          (sc (aref *en-scope* e))
          (fsc (if (< depth 8) (mng-enclosing-fn-scope sc) 0)))
     (declare (type (unsigned-byte 32) base sc fsc))
+    ;; [basic.link]/7: a block-scope non-member function declaration names a function in the enclosing namespace
+    (when (and (/= fsc 0) (= (ek e) +e-func+) (not (eflag e +ef-member+)))
+      (let ((ns (sparent fsc)))
+        (declare (type (unsigned-byte 32) ns))
+        (loop while (and (/= ns 0) (/= (sk ns) +s-namespace+))
+              do (setq ns (sparent ns)))
+        (setq sc (if (/= ns 0) ns +global2+) fsc 0)))
     (when (/= fsc 0)
       (let* ((fn (aref *s2-entity* fsc))
              (fty (etype fn))

@@ -367,6 +367,130 @@ int main() {
   return 42;
 }
 ")
+    check_xcc_run(run_nua_and_implicit_vdtor 42 "
+struct Del {};
+struct HeadDel { [[__no_unique_address__]] Del d; };
+struct TupleTail : private HeadDel {};
+struct HeadPtr { void *p; };
+struct TuplePair : public TupleTail, private HeadPtr {
+  TuplePair(void *v) { p = v; }
+  void *get() const { return p; }
+};
+struct Counter {
+  int *out;
+  Counter(int *o) : out(o) {}
+  ~Counter() { *out += 42; }
+};
+struct Base {
+  virtual ~Base() = default;
+};
+struct Derived : Base {
+  Counter c;
+  Derived(int *o) : c(o) {}
+};
+struct NodeBase { NodeBase *r; };
+template<typename T> struct Node : NodeBase { T v; };
+template<typename T> struct Tree {
+  static Node<T>* right(NodeBase *p) { return static_cast<Node<T>*>(p->r); }
+  static const Node<T>* right(const NodeBase *p) { return static_cast<const Node<T>*>(p->r); }
+  static Node<T>* step(Node<T> *n) { return right(n); }
+};
+template<typename T> struct Box {
+  Counter c;
+  Box(int *o) : c(o) {}
+  ~Box();
+};
+template<typename T> Box<T>::~Box() = default;
+namespace ns_fn {
+  int helper();
+  inline int call_helper() {
+    int helper();
+    return helper();
+  }
+  int helper() { return 5; }
+}
+int main() {
+  if (sizeof(TuplePair) != sizeof(void*)) return 1;
+  int x = 7;
+  TuplePair tp(&x);
+  TuplePair tp2(nullptr);
+  if (tp.get() != &x) return 2;
+  if (*(void**)&tp != &x) return 3;
+  // Empty base assignment must not clobber byte 0 of sibling pointer at offset 0
+  static_cast<TupleTail&>(tp) = static_cast<TupleTail&>(tp2);
+  if (tp.get() != &x) return 4;
+  Node<int> n{};
+  if (Tree<int>::step(&n) != nullptr) return 5;
+  int destroyed = 0;
+  {
+    Derived d(&destroyed);
+    Box<int> b(&destroyed);
+    Base *bp = &d;
+    (void)bp;
+  }
+  if (destroyed != 84) return 6;
+  return ns_fn::call_helper() + 37;
+}
+")
+    check_xcc_run(run_move_assign_ctad_eq_pack 42 "
+struct Impl {
+  int *p;
+  Impl(int *v = nullptr) : p(v) {}
+  Impl& operator=(Impl &&o) { p = o.p; o.p = nullptr; return *this; }
+};
+struct Data : Impl {
+  using Impl::Impl;
+  Data& operator=(Data &&) = default;
+};
+struct Ptr {
+  Data d;
+  Ptr(int *v = nullptr) : d(v) {}
+  Ptr& operator=(Ptr &&) = default;
+};
+struct DefComp { int operator()() const { return 10; } };
+template<typename F = DefComp>
+struct Barrier {
+  int n;
+  F f;
+  Barrier(int expected, F comp = F()) : n(expected), f(comp) {}
+  int run() const { return n + f(); }
+};
+struct Id {
+  unsigned int v;
+  constexpr auto operator<=>(const Id &) const noexcept = default;
+};
+struct Allocator {
+  template<typename... Ts>
+  int alloc(Ts&&... xs) { return (int)sizeof...(xs); }
+};
+template<typename... Ts>
+int fwd_alloc(Allocator &a, Ts&&... xs) {
+  return a.alloc<Ts...>(static_cast<Ts&&>(xs)...);
+}
+struct Sv {
+  unsigned long len;
+  const char *s;
+  constexpr Sv(const char *p) : len(__builtin_strlen(p)), s(p) {}
+  constexpr Sv(const Sv &) = default;
+  constexpr char operator[](unsigned long i) const { return s[i]; }
+};
+constexpr int tag_sum(Sv sv) { return (int)sv.len + (sv[0] == 'T' ? 10 : 0); }
+static_assert(tag_sum(\"TSTA\") == 14);
+int main() {
+  int x = 1;
+  Ptr p, q(&x);
+  p = static_cast<Ptr&&>(q);
+  if (p.d.p != &x || q.d.p != nullptr) return 1;
+  Barrier b(3);
+  if (b.run() != 13) return 2;
+  Id a{7}, c{7}, d{8};
+  if (!(a == c) || (a == d)) return 3;
+  Allocator al;
+  int v = 5;
+  if (fwd_alloc(al, v) != 1) return 4;
+  return 42;
+}
+")
     # 11. -c TU: static function pointer passed to host C caller + constexpr char[] + dynamic new T[n]()
     if(CMAKE_C_COMPILER AND UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
         set(f_cb "${OUT}/tu_static_cb.cpp")

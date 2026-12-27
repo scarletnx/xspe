@@ -69,7 +69,12 @@
 (defun derived-p (d b)
   "is the class type D derived from the class type B, not the same"
   (declare (type (unsigned-byte 32) d b))
-  (and (class-p d) (class-p b) (/= (ta d) (ta b)) (< (base-depth (ta d) (ta b)) 100)))
+  (when (and (class-p d) (class-p b) (/= (ta d) (ta b)))
+    (let ((sf *r-flags*) (sd *r-depth*) (st *r-to*))
+      (declare (type (unsigned-byte 32) sf sd st))
+      (ensure-complete-class (ta d))
+      (setq *r-flags* sf *r-depth* sd *r-to* st))
+    (< (base-depth (ta d) (ta b)) 100)))
 
 (defun accessible-base-rec (d b depth as-derived)
   (declare (type (unsigned-byte 32) d b depth as-derived))

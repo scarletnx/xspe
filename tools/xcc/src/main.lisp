@@ -2243,8 +2243,8 @@
     ;; -fexceptions: the host's unwinder goes through the frames (irunwind.lisp, "native"), which only cbcaot's
     ;; ELF object for x86-64 says to it
     (when (= (mn exceptions) 1)
-      (unless (and (= (mn tg) +tg-x86-64+) (= (mn link-mode) 0) (= (mn want-c) 0)
-                   (or (= (mn want-e) 1) (= (mn want-m) 1)
+      (unless (and (= (mn tg) +tg-x86-64+) (= (mn link-mode) 0)
+                   (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)
                        (and (= (mn native-memory) 1) (= (mn image-file) 0) (= (mn want-tree) 0))))
         (say "xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot "
              "gives unwind tables; not with -c, the link or another target")
