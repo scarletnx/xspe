@@ -960,14 +960,14 @@
            (let* ((w (second x)) (params (second (third x))) (old-args (cdddr x)) (old-body (third (third x)))
                   (args (mapcar #'simp old-args)) (ordered (core:vmap-param-order params old-body))
                   (canon-params (loop for i below (length ordered) collect (intern (format nil "%L~D" i) :isel)))
-                  (same-p (equal params canon-params))
+                  (same-p (equal ordered canon-params)) ; else renamed, as its arguments move
                   (reordered-args (if (equal ordered params) args
                                       (mapcar (lambda (p) (nth (position p params) args)) ordered)))
                   (*uwidth-leaf* (simp-lane-leaf w canon-params *uwidth-leaf*))
                   (renamed (if same-p old-body (dag-sublis (mapcar #'cons ordered canon-params) old-body)))
                   (body (simp (if (and (consp renamed) (eq (car renamed) 'wrap) (eql (second renamed) w))
                                   renamed (list 'wrap w renamed)))))
-             (if (and same-p (eq body old-body) (every #'eq reordered-args old-args))
+             (if (and same-p (equal params canon-params) (eq body old-body) (every #'eq reordered-args old-args))
                  x (list* 'vmap w (list 'lambda canon-params body) reordered-args))))
           (t (let* ((x (keep-same x (if (symbolp (car x)) (cons (car x) (mapcar #'simp (cdr x))) (mapcar #'simp x))))
                     (pair (and *simp-memo* (symbolp (car x)) (null (cdr (last x))) (simp-hcons-pair (or tab (simp-memo-table)))))
