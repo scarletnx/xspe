@@ -791,6 +791,27 @@
 
   (defun then-write-p (w) (member (caar w) '(:gpr-then :gpr-seq :word-then)))
 
+  (defun then-fresh-p (w writes)
+    "does W, a write committed after the others, read a register that another of WRITES both reads and writes?
+     Its plan wants the new value (a VR4300 register's high half, the sign of its new low half) and the other's
+     the old one: the same leaf in both, so W shares nothing with them"
+    (and (then-write-p w)
+         (let ((seen (make-hash-table :test 'eq)))
+           (labels ((reads-p (tree place)
+                      (and (consp tree)
+                           (or (equal tree place)
+                               (unless (gethash tree seen)
+                                 (setf (gethash tree seen) t)
+                                 (loop for x = tree then (cdr x) while (consp x) thereis (reads-p (car x) place)))))))
+             (loop for (target) in writes
+                   for place = (case (car target) (:gpr (list :reg (second target))) (:word target))
+                   thereis (and place
+                                (progn (clrhash seen) (reads-p (cdr w) place))
+                                (progn (clrhash seen)
+                                       (loop for v in writes
+                                             thereis (and (not (then-write-p v)) (reads-p (cdr v) place))))))))
+         t))
+
   (defun table-op-p (p &optional kind)
     (declare (ignore kind))
     (and (consp p) (eq (car p) :op) (consp (second p)) (eq (car (second p)) :table)))
@@ -1295,7 +1316,8 @@
                  (dolist (o (isel::ordered-operands p) undo)
                    (setq undo (walk (second o) (third o) undo)))))
         (dolist (w (isel::write-order writes))
-          (walk (cdr w) (funcall kind-of (car w)) nil))
+          (unless (then-fresh-p w writes)
+            (walk (cdr w) (funcall kind-of (car w)) nil)))
         (let ((out nil))
           (dolist (kk korder out)
             (let ((n (gethash kk counts 0)))
@@ -2935,6 +2957,7 @@
                         (plan (if w0-p (fifth raw-plan) raw-plan))
                         (kind (if w0-p :v128 (plan-kind target raw-plan)))
                         (effect (eq kind :effect))
+                        (share (and (not (then-fresh-p w order)) share))
                         (same (and (not effect) (not w0-p) (plan-same plan target))))
                    (unless (eq same t)
                      (multiple-value-bind (forms root vs)
