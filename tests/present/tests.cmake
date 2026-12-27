@@ -1025,7 +1025,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # disable native optional BC4/BC6H picking so texdec-dispatch-block decodes to R32_SFLOAT / RGBA16F
     _present_mx_kit_test(present_mxdec_gpu mxdecgpu ${XSPE_GOLDEN_DIR}/present_mxdecgpu.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxdecgpu
-        SETTINGS --vk-off VK_FORMAT_BC6H_UFLOAT_BLOCK,VK_FORMAT_BC4_UNORM_BLOCK)
+        SETTINGS --vk-off VK_FORMAT_BC6H_UFLOAT_BLOCK,VK_FORMAT_BC4_UNORM_BLOCK,VK_FORMAT_ASTC_4x4_UNORM_BLOCK,VK_FORMAT_ASTC_8x8_UNORM_BLOCK)
     _present_mx_kit_test(present_mxcorner mxcorner ${XSPE_GOLDEN_DIR}/present_mxcorner.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcorner)
     _present_mx_kit_test(present_mxtopo mxtopo ${XSPE_GOLDEN_DIR}/present_mxtopo.out
