@@ -337,4 +337,48 @@ int main() {
   return (int)(im.a + im.b + read_b(bp) + cp->x);
 }
 ")
+    # 11. -c TU: static function pointer passed to host C caller + constexpr char[] referenced only by it
+    if(CMAKE_C_COMPILER AND UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+        set(f_cb "${OUT}/tu_static_cb.cpp")
+        set(o_cb "${OUT}/tu_static_cb.o")
+        set(c_cb "${OUT}/tu_static_cb_main.c")
+        set(bin_cb "${OUT}/tu_static_cb_bin")
+        file(WRITE "${f_cb}" "
+extern \"C\" void register_cb(int (*fn)(void));
+constexpr char kMsg[] = \"hello \" \"world\";
+static int run_cb() {
+  int sum = 0;
+  for (int i = 0; i < (int)(sizeof(kMsg) - 1); ++i) sum += kMsg[i];
+  return sum;
+}
+struct Reg { Reg() { register_cb(&run_cb); } };
+static Reg g_reg;
+")
+        file(WRITE "${c_cb}" "
+static int (*saved_fn)(void);
+void register_cb(int (*fn)(void)) { saved_fn = fn; }
+int main(void) {
+  if (!saved_fn) return 1;
+  int got = saved_fn();
+  const char *s = \"hello world\";
+  int want = 0;
+  for (int i = 0; s[i]; ++i) want += s[i];
+  return got == want ? 0 : 2;
+}
+")
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${o_cb}" "${f_cb}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_static_cb): compile failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${CMAKE_C_COMPILER}" -no-pie "${c_cb}" "${o_cb}" -o "${bin_cb}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_static_cb): link failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${bin_cb}" RESULT_VARIABLE st OUTPUT_VARIABLE ro ERROR_VARIABLE re TIMEOUT 60)
+        if(NOT st EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_static_cb): expected exit 0, got ${st}:\n${ro}${re}")
+        endif()
+    endif()
 endif()

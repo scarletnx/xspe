@@ -46,7 +46,8 @@
   (+ef-virtual+ "a virtual member function")
   (+ef-pure+ "a pure virtual (= 0) member function")
   (+ef-tls+ "a thread_local variable")
-  (+ef-abi-tagged+ "entity carries an explicit __attribute__((abi_tag(...)))"))
+  (+ef-abi-tagged+ "entity carries an explicit __attribute__((abi_tag(...)))")
+  (+ef-addr-taken+ "function whose address is taken in this TU"))
 
 (def-bit-flags
   (+cf-user-ctor+ "a constructor is declared")

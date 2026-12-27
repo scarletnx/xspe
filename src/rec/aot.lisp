@@ -1431,6 +1431,32 @@
 ;;; stub's, and a call is the host's: "the calls' native frames" above). A pc where no
 ;;; block starts (out of the code: a thunk's halt) returns to the runtime's loop.
 
+(defconstant +aot-max-thunks+ 32768)
+(declaim (type u32 *aot-nthunks*)
+         (type (simple-array u64 (32768)) *aot-thunk-pc*)
+         (type (simple-array u32 (32768)) *aot-thunk-sym*))
+(defparameter *aot-nthunks* 0)
+(defparameter *aot-thunk-pc* (make-array 32768 :element-type '(unsigned-byte 64) :initial-element 0)
+  "guest PC of each emitted host-ABI thunk (for CBCREL01 function-pointer relocation)")
+(defparameter *aot-thunk-sym* (make-array 32768 :element-type '(unsigned-byte 32) :initial-element 0)
+  "ELF symbol index of each emitted host-ABI thunk")
+
+(defun aot-thunk-record (pc sym)
+  (declare (type u64 pc) (type u32 sym))
+  (when (and (/= sym 0) (< *aot-nthunks* +aot-max-thunks+))
+    (setf (aref *aot-thunk-pc* *aot-nthunks*) pc
+          (aref *aot-thunk-sym* *aot-nthunks*) sym)
+    (setq *aot-nthunks* (+ *aot-nthunks* 1)))
+  nil)
+
+(defun aot-thunk-sym-at (pc)
+  "return the ELF symbol index of the host-ABI thunk emitted for guest PC, or 0"
+  (declare (type u64 pc))
+  (dotimes (i *aot-nthunks*)
+    (when (= (aref *aot-thunk-pc* i) pc)
+      (return-from aot-thunk-sym-at (aref *aot-thunk-sym* i))))
+  0)
+
 (defconstant +aot-max-fixes+ (ash 1 21))
 (declaim (type u32 *aot-nfix*)
          (type (simple-array u32 (2097152)) *aot-fix-at*) (type (simple-array u64 (2097152)) *aot-fix-pc*))
@@ -2398,13 +2424,17 @@
             ((= kind 11) (aot-jump-write at *aot-farjump-off*))
             ((= kind 12) (aot-jump-write at *aot-limit-off*))
             ((= kind 14)
-             (let ((e (wrap 32 (aot-block-at pc))))
-               (declare (type u32 e))
-               (if (= e 0)
-                   (progn (aot-refuse-start) (host-write-string "a relocatable code address at .text+")
-                          (host-write-hex at 8) (host-write-string " to pc ") (host-write-hex pc 8)
-                          (host-write-string ", where no block starts") (host-newline))
-                   (aot-emit-reloc at 4 *aot-text-sym* (- e 1)))))
+             (let ((tsym (aot-thunk-sym-at pc)))
+               (declare (type u32 tsym))
+               (if (/= tsym 0)
+                   (aot-emit-reloc at 4 tsym 0)
+                   (let ((e (wrap 32 (aot-block-at pc))))
+                     (declare (type u32 e))
+                     (if (= e 0)
+                         (progn (aot-refuse-start) (host-write-string "a relocatable code address at .text+")
+                                (host-write-hex at 8) (host-write-string " to pc ") (host-write-hex pc 8)
+                                (host-write-string ", where no block starts") (host-newline))
+                         (aot-emit-reloc at 4 *aot-text-sym* (- e 1)))))))
             ((or (= kind 5) (= kind 13))
              (let ((e (aot-inner-at pc)))
                (declare (type u32 e))
@@ -2556,12 +2586,13 @@
 
 (defun aot-thunk-p (at)
   "true when the symbol table's function at AT gets a thunk: an image without an entry's, global, weak, init_array,
-   or force-thunk local (flags bit 4 = 16, e.g. anonymous-namespace virtual override), with a signature"
+   force-thunk local (flags bit 4 = 16), or address-taken local in --tu-obj mode, with a signature"
   (declare (type u64 at))
   (and (= *aot-entry* 0)
        (let ((fl (aot-word (+ at 8))))
          (declare (type u64 fl))
-         (or (= (logand fl 2) 0) (/= (logand fl 20) 0)))
+         (or (= (logand fl 2) 0) (/= (logand fl 20) 0)
+             (and (= *aot-tu-obj* 1) (aot-taken-p (aot-word at)))))
        (> (aot-word (+ at 24)) 0)))
 
 (defun aot-listed-p (at)
@@ -2819,6 +2850,7 @@
 
 (defun aot-fns ()
   "cbc_aot_fns and the thunks (the comment above)"
+  (setq *aot-nthunks* 0)
   (let ((data (aot-symbol "cbc_aot_data" elfout:+elf-data+ 0 0 elfout:+elf-object+ 0))
         (call (if (= *aot-tu-obj* 1) 0 (aot-symbol "cbc_aot_call" elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1)))
         (n 0) (start 0) (at +aot-syms+))
@@ -2855,8 +2887,10 @@
                    (bind (cond ((/= (logand fl 2) 0) 0) ((/= (logand fl 8) 0) 2) (t 1)))
                    (tsym (aot-thunk desc (aot-word at) name nlen sig nsig data call bind)))
               (declare (type u64 fl) (type u8 bind) (type u32 tsym))
-              (when (and (/= tsym 0) (aot-init-p at))
-                (elfout:elf-init-add tsym (aot-abs64)))))))
+              (when (/= tsym 0)
+                (aot-thunk-record (aot-word at) tsym)
+                (when (aot-init-p at)
+                  (elfout:elf-init-add tsym (aot-abs64))))))))
       (setq at (aot-sym-next at)))
     (aot-symbol "cbc_aot_fns" elfout:+elf-data+ start (- elfout:*elf-ndata* start)
                 elfout:+elf-object+ (if (= *aot-tu-obj* 1) 0 1)))
@@ -5492,6 +5526,7 @@
       (aot-emit-cold-stubs))
     (setq *rec-mem-flat* 0 *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)
     (rec-aot-fp-reset-fn)
+    (aot-fns)
     (aot-link-all)
     (when (and (= *aot-tu-obj* 1) (/= *aot-step-sym* 0))
       (loop while (/= (logand elfout:*elf-ntext* 15) 0) do (elfout:elf-text-byte (aot-pad-byte)))
@@ -5503,7 +5538,6 @@
               (elfout:elf-sym-define *aot-step-sym* elfout:+elf-text+ at (- elfout:*elf-ntext* at) elfout:+elf-func+ 0))
             (elfout:elf-sym-define *aot-step-sym* elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))))
     (aot-names)
-    (aot-fns)
     (aot-host-objects image))
   (if (= *aot-bad* 1)
       2

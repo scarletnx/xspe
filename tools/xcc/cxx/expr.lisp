@@ -1476,6 +1476,10 @@
     (("__builtin_unreachable") (x-builtin +bi-unreachable+ (mk0 +tk-void+ 0) args nargs))
     (("__builtin_trap") (x-builtin +bi-trap+ (mk0 +tk-void+ 0) args nargs))
     (("__builtin_abort") (x-builtin +bi-abort+ (mk0 +tk-void+ 0) args nargs))
+    (("__builtin_ia32_pause" "_mm_pause") (x-builtin +bi-pause+ (mk0 +tk-void+ 0) args nargs))
+    (("__builtin_ia32_lfence" "_mm_lfence" "__builtin_ia32_sfence" "_mm_sfence"
+      "__builtin_ia32_mfence" "_mm_mfence")
+     (x-builtin +bi-fence+ (mk0 +tk-void+ 0) args nargs))
     (("__builtin_operator_delete") (x-builtin +bi-op-delete+ (mk0 +tk-void+ 0) args nargs))
     (("__builtin_memcpy") (x-builtin +bi-memcpy+ (ptr-to (mk0 +tk-void+ 0)) args nargs))
     (("__builtin_memmove") (x-builtin +bi-memmove+ (ptr-to (mk0 +tk-void+ 0)) args nargs))
