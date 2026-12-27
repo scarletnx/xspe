@@ -24,6 +24,10 @@
 #endif
 #endif
 
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+#define CTIL_WIN32_VALLOC 1
+#endif
+
 /* ---- fixed-width (1024-bit) two's complement integers (portable C99) ---- */
 
 #define IV_WORDS 16
@@ -111,10 +115,10 @@ typedef struct pkg pkg;
 #define SF_CALLED_FN 2048u /* symbol was ever compiled as a global call or macro by the bytecode compiler */
 #define SF_PRELUDE 4096u   /* SYM_FN is a pristine prelude CL definition eligible for VM inline */
 
-/* the objects' fields, by kind: index H_IDX(x) of each array of x's kind. Every array is static, sized at
- * its kind's bound (config.h): its address is fixed when ctil is linked, so an access loads no base, and the
- * pages a container never reaches are never touched. file and line: the source position of what the reader
- * made (and what took one from it) */
+/* the objects' fields, by kind: index H_IDX(x) of each array of x's kind. Each array has its kind's bound
+ * (config.h). Windows reserves the layout at GC startup and commits columns on demand. Elsewhere
+ * the linker fixes the base address, so accesses need no base load. file and line record the source
+ * position of what the reader made (and what took one from it) */
 struct ctil_objs {
 	struct {
 		L car[CTIL_MAX_CONS], cdr[CTIL_MAX_CONS];
@@ -216,10 +220,18 @@ struct ctil_objs {
 		unsigned line[CTIL_MAX_STREAMS];
 	} sm;
 };
+#ifdef CTIL_WIN32_VALLOC
+extern struct ctil_objs *g_objs_p;
+#define g_objs (*g_objs_p)
+/* each kind's file and line arrays, by kind (bound in objs_init after VirtualAlloc reservation) */
+extern unsigned short *g_obj_file[K_NKINDS];
+extern unsigned *g_obj_line[K_NKINDS];
+#else
 extern struct ctil_objs g_objs;
 /* each kind's file and line arrays, by kind */
 extern unsigned short *const g_obj_file[K_NKINDS];
 extern unsigned *const g_obj_line[K_NKINDS];
+#endif
 
 /* No object: what a lookup that found nothing returns, a slot never set. Not NIL, which is an object (the
  * empty list, false, the word 0): symbol 1, which is never made. */
