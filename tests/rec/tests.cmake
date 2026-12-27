@@ -592,6 +592,11 @@ if(XSPE_MACHINE STREQUAL "gc" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64
         ${CMAKE_CURRENT_LIST_DIR}/gcmsr.lisp)
     set_tests_properties(lower_rec_ppu_gc_msr PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS lower_rec_ppu_gc_msr OPTS --workers ${xspe_rec_workers})
+    xspe_lower_test(rec_ppu_gc_fpr ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP}
+        ${XSPE_GC} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_REC}
+        ${CMAKE_CURRENT_LIST_DIR}/gcfpr.lisp)
+    set_tests_properties(lower_rec_ppu_gc_fpr PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS lower_rec_ppu_gc_fpr OPTS --workers ${xspe_rec_workers})
 endif()
 # The PSP's Allegrex recompiled onto x86-64 (src/rec/mips.lisp, psp.lisp, mipsx86m.lisp) against its interpreter on
 # the PSP machine itself (src/sys/psp), in a PSP build on an x86-64 machine: random programs run by the machine's

@@ -498,6 +498,64 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
+(defun rec-emit-test-u32-z (r mask)
+  "branch out when (R & MASK) == 0 (32-bit)"
+  (declare (type u8 r) (type u32 mask))
+  (rec-x86 (rec-form test.r/m32.imm32) 0 r 0 mask)
+  (rec-x86 (rec-form je.rel32) 0 0 0 0)
+  *rec-pos*)
+
+(defun rec-emit-shl64-imm (dst src n)
+  "DST = (u64)SRC << N (1 <= N <= 63)"
+  (declare (type u8 dst src n) (ignorable dst src n))
+  (rec-host-case
+    :i386 (nil)
+    :x86-64 ((unless (= dst src) (rec-mov dst src))
+             (rec-x86 (rec-form shl.r/m64.imm8) 0 dst 0 n)
+             nil)))
+
+(defun rec-emit-shr64-imm (dst src n)
+  "DST = (u64)SRC >> N logical (1 <= N <= 63)"
+  (declare (type u8 dst src n) (ignorable dst src n))
+  (rec-host-case
+    :i386 (nil)
+    :x86-64 ((unless (= dst src) (rec-mov dst src))
+             (rec-x86 (rec-form shr.r/m64.imm8) 0 dst 0 n)
+             nil)))
+
+(defun rec-emit-or64 (dst a b)
+  "DST = (u64)(A | B)"
+  (declare (type u8 dst a b) (ignorable dst a b))
+  (rec-host-case
+    :i386 (nil)
+    :x86-64 ((if (= dst b)
+                 (rec-x86 (rec-form or.r64.r/m64) dst a 0 0)
+                 (progn
+                   (unless (= dst a) (rec-mov dst a))
+                   (rec-x86 (rec-form or.r64.r/m64) dst b 0 0)))
+             nil)))
+
+(defun rec-emit-add64 (dst a b)
+  "DST = (u64)(A + B)"
+  (declare (type u8 dst a b) (ignorable dst a b))
+  (rec-host-case
+    :i386 (nil)
+    :x86-64 ((if (= dst b)
+                 (rec-x86 (rec-form add.r64.r/m64) dst a 0 0)
+                 (progn
+                   (unless (= dst a) (rec-mov dst a))
+                   (rec-x86 (rec-form add.r64.r/m64) dst b 0 0)))
+             nil)))
+
+(defun rec-emit-u64-nz (r)
+  "branch out when (u64)R != 0"
+  (declare (type u8 r) (ignorable r))
+  (rec-host-case
+    :i386 (0)
+    :x86-64 ((rec-x86 (rec-form test.r/m64.r64) r r 0 0)
+             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+             *rec-pos*)))
+
 (defun rec-emit-reg-diff-mask-nz (dst a b mask)
   "DST = (u32)(A ^ B); branch out when (DST & MASK) != 0; preserves A and B"
   (declare (type u8 dst a b) (type u32 mask))
@@ -754,6 +812,10 @@
         (8 (rec-emit-m (rec-form mov.r/m8.r8) r (rec-reg :membase) idx 1 base 0 0))
         (16 (when (= bswap 1) (rec-x86 (rec-form rol.r/m16.imm8) 0 r 0 8))
             (rec-emit-m (rec-form mov.r/m16.r16) r (rec-reg :membase) idx 1 base 0 0))
+        (64 (rec-host-case
+              :i386 (nil)
+              :x86-64 ((when (= bswap 1) (rec-x86 (rec-form bswap.r64) 0 r 0 0))
+                       (rec-emit-m (rec-form mov.r/m64.r64) r (rec-reg :membase) idx 1 base 0 0))))
         (t (when (= bswap 1) (rec-x86 (rec-form bswap.r32) 0 r 0 0))
            (rec-emit-m (rec-form mov.r/m32.r32) r (rec-reg :membase) idx 1 base 0 0)))
       (case width
@@ -762,6 +824,10 @@
             (when (= bswap 1)
               (rec-x86 (rec-form bswap.r32) 0 r 0 0)
               (rec-x86 (rec-form shr.r/m32.imm8) 0 r 0 16)))
+        (64 (rec-host-case
+              :i386 (nil)
+              :x86-64 ((rec-emit-m (rec-form mov.r64.r/m64) r (rec-reg :membase) idx 1 base 0 0)
+                       (when (= bswap 1) (rec-x86 (rec-form bswap.r64) 0 r 0 0)))))
         (t (rec-emit-m (rec-form mov.r32.r/m32) r (rec-reg :membase) idx 1 base 0 0)
            (when (= bswap 1) (rec-x86 (rec-form bswap.r32) 0 r 0 0)))))
   nil)

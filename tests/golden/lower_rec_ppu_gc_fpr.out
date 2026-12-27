@@ -1,0 +1,8 @@
+PASS fast-lfs-stfs
+PASS fast-lfd-stfd
+PASS special-singles
+PASS fp-unavail-trap
+PASS cross-page-line
+PASS fast-spr-loop
+PASS user-pr-spr
+0 failures

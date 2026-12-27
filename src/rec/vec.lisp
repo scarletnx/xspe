@@ -59,7 +59,7 @@
 ;;; ---- per-block vector alias allocator and literal pool state -----------------------------------------
 
 (defconstant +rec-vslot-max+ 16 "max distinct vector-aliased non-GPR state slots tracked per block")
-(defconstant +rec-vban-max+ 32 "max distinct state slot offsets banned from vector aliasing per block")
+(defconstant +rec-vban-max+ 64 "max distinct state slot offsets banned from vector aliasing per block")
 (defconstant +rec-vconst-max+ 32 "max distinct 128-bit constants tracked per block for constant aliasing")
 
 (declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix*
@@ -73,7 +73,8 @@
          (type (simple-array u8 (64)) *rec-vrp-gpr*)
          (type (simple-array u8 (32)) *rec-valias-gpr* *rec-valias-xmm* *rec-valias-first* *rec-valias-width*
                *rec-vconst-uses* *rec-vconst-reg*)
-         (type (simple-array u32 (32)) *rec-valias-off* *rec-vban-off*)
+         (type (simple-array u32 (32)) *rec-valias-off*)
+         (type (simple-array u32 (64)) *rec-vban-off*)
          (type (simple-array u64 (32)) *rec-vconst-hi* *rec-vconst-lo*)
          (type (simple-array u32 (16)) *rec-vslot-off*)
          (type (simple-array u8 (16)) *rec-vslot-uses* *rec-vslot-first* *rec-vslot-ban* *rec-vslot-reg*
@@ -137,7 +138,7 @@
 (defparameter *rec-vslot-width* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 128)
   "tracked vector state slot -> state slot width in bits (128 full vector, 8/16/32 word-0 scalar)")
 (defparameter *rec-vban-n* 0 "distinct state slot offsets banned from vector aliasing in pass 1")
-(defparameter *rec-vban-off* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+(defparameter *rec-vban-off* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
   "state slot offsets accessed as non-vector in this block (never consume *rec-vslot-off* entries)")
 (defparameter *rec-vconst-n* 0 "distinct 128-bit constants seen in pass 1 for constant aliasing")
 (defparameter *rec-vconst-hi* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)

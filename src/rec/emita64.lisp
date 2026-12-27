@@ -486,6 +486,53 @@
        (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn r :rm +a64-ip1+ :shift 0 :imm6 0))
        (rec-a64-bcond 1)))))
 
+(defun rec-emit-test-u32-z (r mask)
+  "branch out when (Wr & MASK) == 0"
+  (declare (type u8 r) (type u32 mask))
+  (let ((enc (rec-a64-logimm32-encode mask)))
+    (declare (type u16 enc))
+    (cond
+      ((= mask #xFFFFFFFF)
+       (rec-a64 (a64w cbz-32 :rt r :imm19 0))
+       *rec-pos*)
+      ((/= enc #xFFFF)
+       (rec-a64 (a64w ands-log-imm-32 :rd +a64-zr+ :rn r :n 0 :immr (ash enc -6) :imms (logand enc 63)))
+       (rec-a64-bcond 0))
+      (t
+       (rec-mov-imm +a64-ip1+ mask)
+       (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn r :rm +a64-ip1+ :shift 0 :imm6 0))
+       (rec-a64-bcond 0)))))
+
+(defun rec-emit-shl64-imm (dst src n)
+  "Xdst = Xsrc << N (1 <= N <= 63)"
+  (declare (type u8 dst src n))
+  (rec-a64 (a64w ubfm-64 :rd dst :rn src :n 1 :immr (logand (- 64 n) 63) :imms (- 63 n)))
+  nil)
+
+(defun rec-emit-shr64-imm (dst src n)
+  "Xdst = Xsrc >> N logical (1 <= N <= 63)"
+  (declare (type u8 dst src n))
+  (rec-a64 (a64w ubfm-64 :rd dst :rn src :n 1 :immr n :imms 63))
+  nil)
+
+(defun rec-emit-or64 (dst a b)
+  "Xdst = Xa | Xb"
+  (declare (type u8 dst a b))
+  (rec-a64 (a64w orr-log-shift-64 :rd dst :rn a :rm b :shift 0 :imm6 0))
+  nil)
+
+(defun rec-emit-add64 (dst a b)
+  "Xdst = Xa + Xb"
+  (declare (type u8 dst a b))
+  (rec-a64 (a64w add-addsub-shift-64 :rd dst :rn a :rm b :shift 0 :imm6 0))
+  nil)
+
+(defun rec-emit-u64-nz (r)
+  "branch out when Xr != 0"
+  (declare (type u8 r))
+  (rec-a64 (a64w cbnz-64 :rt r :imm19 0))
+  *rec-pos*)
+
 (define-rec-guest-guards
   :ctx rec-a64-ctx :ip0 +a64-ip0+ :acc 10 :tmp 11 :a0 0 :a1 1
   :sub-imm32-in-place (rec-a64-sub-imm32 dst dst base)
@@ -569,14 +616,16 @@
         (when (= bswap 1)
           (case width
             (16 (rec-a64-rev16 +a64-ip1+ r) (setq val +a64-ip1+))
-            (32 (rec-a64-rev32 +a64-ip1+ r) (setq val +a64-ip1+))))
+            (32 (rec-a64-rev32 +a64-ip1+ r) (setq val +a64-ip1+))
+            (64 (rec-a64-rev64 +a64-ip1+ r) (setq val +a64-ip1+))))
         (rec-a64-mem 0 width val +a64-ip0+))
       (progn
         (rec-a64-mem 1 width r +a64-ip0+)
         (when (= bswap 1)
           (case width
             (16 (rec-a64-rev16 r r))
-            (32 (rec-a64-rev32 r r))))))
+            (32 (rec-a64-rev32 r r))
+            (64 (rec-a64-rev64 r r))))))
   nil)
 
 (defun rec-emit-state-branch-zero (off width nz)
