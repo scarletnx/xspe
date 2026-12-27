@@ -2232,9 +2232,13 @@ CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u1
 	return o;
 }
 
-void CTIL_N(host_wmem_cmpxchg128_at)(uint64_t ea, const CTIL_N(u128) *v, const CTIL_N(u128) *c, CTIL_N(u128) *old)
+void CTIL_N(host_wmem_cmpxchg128_at)(uint64_t ea, const void *v, const void *c, void *old)
 {
-	*old = CTIL_N(host_wmem_cmpxchg128)(ea, *v, *c);
+	CTIL_N(u128) value, expected, previous;
+	memcpy(&value, v, sizeof value);
+	memcpy(&expected, c, sizeof expected);
+	previous = CTIL_N(host_wmem_cmpxchg128)(ea, value, expected);
+	memcpy(old, &previous, sizeof previous);
 }
 
 /* ---- host files (src/lib/hosts.lisp) ---- */
