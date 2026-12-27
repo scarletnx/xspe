@@ -34,6 +34,27 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCC=${CMAKE_C_COMPILER}
             "-DCORE=${XSPE_CORE}" "-DCBC=${XSPE_CBC}" -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_winhdr -P ${cc_t}/winhdr.cmake)
+    add_test(NAME xcc_winprofile COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_winprofile -P ${cc_t}/winprofile.cmake)
+    # Only register the integration tests with an unpacked llvm-mingw pin.
+    set(win_cache "${CPM_SOURCE_CACHE}")
+    if(NOT win_cache)
+        set(win_cache "${PROJECT_SOURCE_DIR}/.cache/cpm")
+    endif()
+    file(READ "${PROJECT_SOURCE_DIR}/cpmfile.json" win_pins)
+    string(JSON win_version GET "${win_pins}" llvm-mingw version)
+    string(JSON win_url GET "${win_pins}" llvm-mingw url)
+    get_filename_component(win_archive "${win_url}" NAME)
+    string(REGEX REPLACE "[.]tar[.]xz$" "" win_dir "${win_archive}")
+    set(win_pin "${win_cache}/llvmmingw/llvm-mingw-${win_version}/${win_dir}")
+    if(IS_DIRECTORY "${win_pin}")
+        foreach(arch aarch64 x86_64)
+            add_test(NAME xcc_winprofile_${arch} COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                -DSRC=${PROJECT_SOURCE_DIR} -DARCH=${arch} "-DPIN=${win_pin}"
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_winprofile_${arch} -P ${cc_t}/winprofile.cmake)
+        endforeach()
+        set_tests_properties(xcc_winprofile_aarch64 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ARM64")
+    endif()
     foreach(target x86_64-sysv aarch64-aapcs mipsel-o32 arm-aapcs i386-sysv)
         string(REPLACE "-" "_" cc_target_id ${target})
         xspe_cc_test(xcc_layout_${cc_target_id} "-t ${target} --tree" layout.c)

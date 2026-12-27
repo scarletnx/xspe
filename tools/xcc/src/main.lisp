@@ -33,7 +33,7 @@
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
-  (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given)
+  (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
   (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
 (defaccess mn *mn*)
@@ -1470,6 +1470,33 @@
            (declare (type (unsigned-byte 32) ,p))
            (if (st-exists-p ,p) ,p 0)))))
 
+(defun windows-profile-p ()
+  "The target ABI or an explicit OS selects Windows, including cross builds."
+  (or (tg-win-p (mn tg))
+      (and (= (mn host-os) 3)
+           (or (= (mn os-given) 1) (= (mn target-given) 0)))))
+
+(defun sdk-dir (path)
+  "Return a nonempty directory beside xcc. Opening a directory as a file fails on Windows."
+  (declare (type (unsigned-byte 32) path))
+  (let ((entry -1))
+    (declare (type (signed-byte 32) entry))
+    (with-staged-st (path len)
+      (setq entry (lib:host-file-dirent +stage+ len 0 +io+ +arg-max+)))
+    (if (>= entry 0) path 0)))
+
+(defun windows-sdk ()
+  "Append the bundled SDK after user directories, before resolving -l options."
+  (when (and (/= (mn self-dir) 0) (windows-profile-p))
+    (when (= (pp nostdinc) 0)
+      (let ((inc (sdk-dir (st-join-slash (mn self-dir) "sdk/include"))))
+        (declare (type (unsigned-byte 32) inc))
+        (when (/= inc 0) (list-add 2 inc))))
+    (when (and (= (mn link-mode) 1) (= (mn no-libc) 0))
+      (let ((dir (sdk-dir (st-join-slash (mn self-dir) "sdk/lib"))))
+        (declare (type (unsigned-byte 32) dir))
+        (when (/= dir 0) (list-add 3 dir))))))
+
 (defun cc-libc-dir ()
   "the directory of xcc's C library (main.c's cc_libc_dir) -> a string handle, or 0"
   (when (> (st-length (mn libc-given)) 0)
@@ -1844,7 +1871,7 @@
                         (setq tg (target-find-scr s (- (tx nscr) s)))
                         (setf (tx nscr) s)
                         (when (= tg #xFFFFFFFF) (say "xcc: no target " (:st v)) (return-from opts 2))
-                        (setf (mn tg) tg)))
+                        (setf (mn tg) tg (mn target-given) 1)))
                      (:flag "--tree" want-tree 1)
                      (:flag "--bitcode" want-code 1)
                      (:flag "--frame" frame-only 1)
@@ -1922,7 +1949,7 @@
                      (:eq-val "-mtune=" mtune-given)
                      ((or (st-is h "-m32") (st-is h "-m64"))
                       ;; the target of that width: an x86 one (README.md, "Targets")
-                      (setf (mn tg) (if (= (st-at h 2) 51) +tg-i386+ +tg-x86-64+)))
+                      (setf (mn target-given) 1 (mn tg) (if (= (st-at h 2) 51) +tg-i386+ +tg-x86-64+)))
                      (:flag "-###" dry-run 1)
                      (:flag "-Q" want-q 1)
                      (:flag "--help=target" want-help-target 1)
@@ -2064,6 +2091,7 @@
                  ((= (mn want-code) 2) (msg-lit "--lisp")) (t (msg-lit "--bitcode")))
            (say " " :doc)
            (return-from run 2)))
+    (windows-sdk)
     ;; A shared input selects host imports. Keep the built-in libraries for static links.
     (setf (mb n) 0)
     (when (= (mn link-mode) 1)
@@ -2124,8 +2152,18 @@
     ;; a C compiler's command line OS macros (C3): Linux (__linux__, __unix__, __ELF__), Apple (__APPLE__,
     ;; __MACH__, __unix__), and Windows (_WIN32, and _WIN64 on 64-bit targets); not __gnu_linux__ (no glibc)
     (when (and (or (= (mn link-mode) 1) (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1))
-               (or (/= (tg-x86 (mn tg)) 0) (link-target-p (mn tg))))
-      (cond ((and (tg-darwin-p (mn tg)) (/= (mn host-os) 0))
+               (or (windows-profile-p) (/= (tg-x86 (mn tg)) 0) (link-target-p (mn tg))))
+      (cond ((windows-profile-p)
+             ;; MinGW-w64's vadefs.h needs the GNU va_list branch. User -D/-U follow these defaults.
+             (cd-lit "#define _WIN32 1
+#define __GNUC__ 13
+#define __GNUC_MINOR__ 0
+#define __USE_MINGW_ANSI_STDIO 0
+")
+             (when (= (tg-size-ptr (mn tg)) 8)
+               (cd-lit "#define _WIN64 1
+")))
+            ((and (tg-darwin-p (mn tg)) (/= (mn host-os) 0))
              (cd-lit "#define __unix__ 1
 #define __unix 1
 "))
@@ -2141,13 +2179,7 @@
 #define __MACH__ 1
 #define __unix__ 1
 #define __unix 1
-"))
-            ((and (= (mn host-os) 3) (or (= (mn os-given) 1) (= (tg-elf (mn tg)) 0)))
-             (cd-lit "#define _WIN32 1
-")
-             (when (= (tg-size-ptr (mn tg)) 8)
-               (cd-lit "#define _WIN64 1
-")))))
+"))))
     (when (or (= (mn has-cpu) 1) (/= (mn mtune-given) 0))
       (msg-lit "xcc: ")
       (let ((m (tune-model (mn mtune-given) (model-isa (mn tg)))))
@@ -2554,7 +2586,7 @@
   (setf (mn tg) +host-target+ (mn base) #x10000 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
         (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
-        (mn os-given) 0 (mn lang-cxx) 0
+        (mn os-given) 0 (mn target-given) 0 (mn lang-cxx) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (mn exceptions) 0)
   (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0

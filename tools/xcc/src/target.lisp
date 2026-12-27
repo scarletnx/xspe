@@ -23,14 +23,15 @@
 (defconstant +tg-x86-64-win64+ #.(target-index-by-name "x86_64-win64"))
 (defconstant +tg-x86-64-darwin+ #.(target-index-by-name "x86_64-darwin"))
 (defconstant +tg-aarch64+ #.(target-index-by-name "aarch64-aapcs"))
+(defconstant +tg-aarch64-win64+ #.(target-index-by-name "aarch64-win64"))
 (defconstant +tg-arm+ #.(target-index-by-name "arm-aapcs"))
 (defconstant +tg-aarch64-darwin+ #.(target-index-by-name "aarch64-darwin"))
 (defconstant +tg-i386+ #.(target-index-by-name "i386-sysv"))
 
 (defun tg-aarch64-p (tg)
-  "1-bit predicate: T when TG is an AArch64 target (Linux/Android AAPCS64 or Apple Silicon Darwin)"
+  "1-bit predicate: T when TG is an AArch64 target (AAPCS64, Win64 or Darwin)"
   (declare (type (unsigned-byte 32) tg))
-  (or (= tg +tg-aarch64+) (= tg +tg-aarch64-darwin+)))
+  (or (= tg +tg-aarch64+) (= tg +tg-aarch64-win64+) (= tg +tg-aarch64-darwin+)))
 
 (defun tg-darwin-p (tg)
   "T when TG is a macOS/Darwin Mach-O target (x86_64-darwin or aarch64-darwin)"
@@ -38,9 +39,10 @@
   (or (= tg +tg-x86-64-darwin+) (= tg +tg-aarch64-darwin+)))
 
 (defun tg-win-p (tg)
-  "T when TG is a Windows target (x86_64-win64)"
+  "Windows ABIs declare _WIN32 in the target's own predefined macros."
   (declare (type (unsigned-byte 32) tg))
-  (= tg +tg-x86-64-win64+))
+  #.(cons 'or (loop for e in *targets* for i from 0
+                    when (member "_WIN32" (nth 11 e) :test #'equal) collect (list '= 'tg i))))
 
 (defun tg-aapcs-p (tg)
   "T when TG uses ARM AAPCS/AAPCS64 bit-field alignment (aarch64-aapcs, arm-aapcs)"
