@@ -1388,6 +1388,11 @@ xspe_eval_test(isel_ppu_fused_avx2 ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa
     ${xspe_x86_zen3} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
     ${CMAKE_CURRENT_LIST_DIR}/ppufp3.lisp)
 set_tests_properties(isel_ppu_fused_avx2 PROPERTIES TIMEOUT 3600)
+# VMX's float lanes with a cold NaN guard: one compute and one test, the exact plan behind it
+xspe_eval_test(isel_ppu_vmxcold ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp ${XSPE_PPC} ${XSPE_SPU}
+    ${xspe_x86_zen3} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
+    ${CMAKE_CURRENT_LIST_DIR}/ppuvmxcold.lisp)
+set_tests_properties(isel_ppu_vmxcold PROPERTIES TIMEOUT 3600)
 # the A64 plans of a fixed sample (*a64-x86-sample*, tests/isel/a64x86.lisp): searched in XSPE_CTIL_WORKERS workers, each test taking as
 # many of ctest's jobs, then each checked on samples and proved
 # A64 host tiles derived from src/isa/arm/a64 DEFINSNs (src/isel/a64.lisp, a64vec.lisp):

@@ -1,0 +1,14 @@
+vaddfp: proved
+  cold NaN guard: 20 host instructions
+  exact: 31 host instructions
+vsubfp: proved
+  cold NaN guard: 20 host instructions
+  exact: 31 host instructions
+vmaddfp: proved
+  cold NaN guard: 26 host instructions
+  exact: 57 host instructions
+vnmsubfp: proved
+  cold NaN guard: 28 host instructions
+  exact: 49 host instructions
+(vmap 32 (lambda (%l0 %l1 %l2) (ffma :f32 :rne %l0 %l1 %l2)) (:reg 1) (:reg 3) (:reg 2))
+[exit 0]
