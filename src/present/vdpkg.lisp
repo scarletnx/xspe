@@ -35,4 +35,6 @@
     ;; the platform's screen (vdhosts.lisp)
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
     ;; what the run layer's title reads (vdhosts.lisp)
-    #:host-vkp-title #:host-vkp-title-fact #:*present* #:pr-open #:pr-frames))
+    #:host-vkp-title #:host-vkp-title-fact #:*present* #:pr-open #:pr-frames #:pr-zpass-count
+    #:present-pair-reset #:present-gpu-wait #:present-query-clear #:present-query-room
+    #:present-query-mark #:present-query-mark-read #:present-query-marks-reset))

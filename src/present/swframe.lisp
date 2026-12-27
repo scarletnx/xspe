@@ -26,6 +26,11 @@
 (defparameter *sw-frames* 0)
 
 
+(declaim (notinline present-pair-summary present-sw-raster-close present-sw-zpass-reset))
+(defun present-sw-zpass-reset ()
+  "reset software rasterizer ZPASS occlusion query state on presenter open/close (defined in swraster.lisp)"
+  nil)
+
 (defun present-open (width height mode)
   "the platform's screen: MODE 0 a window if there is a display, 1 a window, 2 offscreen -> 0, or negative"
   (declare (type u32 width height mode))
@@ -37,6 +42,7 @@
       (return-from present-open r)))
   (setq *sw-open* 1 *sw-screen* 1 *sw-frames* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0)
+  (present-sw-zpass-reset)
   0)
 
 (defun present-poll ()
@@ -190,7 +196,6 @@
         ((= (host-scr-dump path) 0) 0)
         (t -2)))
 
-(declaim (notinline present-pair-summary present-sw-raster-close))
 (defun present-pair-summary ()
   "the machine's pair's counts when the presenter closes: a pair defines it again"
   nil)
@@ -203,6 +208,7 @@
   (when (= *sw-open* 1)
     (present-sw-raster-close)
     (present-sw-status)
+    (present-sw-zpass-reset)
     (present-pair-summary)
     (when (= *sw-screen* 1) (host-scr-close))
     (setq *sw-open* 0 *sw-screen* 0)

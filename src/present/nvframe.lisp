@@ -500,6 +500,11 @@ Blackwell, which runs neither's words."
     (host-newline)
     1))
 
+(declaim (notinline present-sw-zpass-reset))
+(defun present-sw-zpass-reset ()
+  "reset software rasterizer ZPASS occlusion query state on presenter open/close (defined in swraster.lisp)"
+  nil)
+
 (defun present-open (width height mode)
   "Open screen and the card's compute channel -> 0, or negative screen error."
   (declare (type u32 width height mode))
@@ -517,6 +522,7 @@ Blackwell, which runs neither's words."
         *nv-dispatches* 0 *nv-skipped* 0 *nv-uploads* 0 *nv-tex-said* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0
         (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
+  (present-sw-zpass-reset)
   (setq *nv-gpu* (nv-gpu-open))
   0)
 
@@ -974,6 +980,7 @@ Blackwell, which runs neither's words."
       (present-nv-sync))
     (present-nv-status)
     (nv-draws-status)
+    (present-sw-zpass-reset)
     (present-pair-summary)
     ;; a hung dispatch may still run from the blocks: CARD-CLOSE stops the channel before it frees them
     (when (= *nv-gpu* 1) (card-close +nv-card+))

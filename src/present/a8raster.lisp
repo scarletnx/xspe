@@ -1192,7 +1192,14 @@ round, as the table may have been given back between two targets of one draw"
         (progn
           (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 +sw-surfaces+ slot) +gm-use-cpu-readback+)
           (when (and (= (aref *a8r-sf-zcpu* slot) 1) (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 1))
-            (a8r-flush-zcpu slot)))))
+            (a8r-flush-zcpu slot))
+          (when (and (= *sw-zpass-on* 1) (= (aref *a8r-sf-zgpu* slot) 1))
+            (setf (aref *a8r-sf-zgpu* slot) 0)
+            (setq *a8r-zlost* (wrap 32 (+ *a8r-zlost* 1)))
+            (when (= (logand *a8r-said* 1) 0)
+              (setq *a8r-said* (logior *a8r-said* 1))
+              (host-write-string "present: the Adreno's GPU depth is not carried to CPU ZPASS draws (counted in zlost)")
+              (host-newline))))))
   nil)
 
 (defun present-sw-gpu-sync ()

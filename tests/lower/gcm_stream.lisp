@@ -18,9 +18,9 @@
 (defconstant +rsx-ctxp+ #x00200700)
 (defconstant +rsx-io+ #x30100000)
 
-(declaim (type (unsigned-byte 32) *rsx-ev-count* *rsx-ev-locked* *rsx-ev-clears* *rsx-ev-flips* *rsx-ev-vblanks*)
-         (type ppu *cpu*))
-(defparameter *rsx-ev-count* 0)
+(declaim (type (unsigned-byte 32) *rsx-ev-locked* *rsx-ev-clears* *rsx-ev-flips* *rsx-ev-vblanks*)
+         (type (unsigned-byte 32) *report-held*) (type ppu *cpu*))
+(defparameter *report-held* 99)
 (defparameter *rsx-ev-locked* 0)
 (defparameter *rsx-ev-clears* 0)
 (defparameter *rsx-ev-flips* 0)
@@ -29,11 +29,14 @@
 
 (defun rsx-event (rsx kind)
   "Test hook: runs on the RSX :STREAM worker thread; assert sched_lock is NOT held."
-  (declare (type rsx rsx) (type u8 kind) (ignore rsx))
-  (setq *rsx-ev-count* (+ *rsx-ev-count* 1))
+  (declare (type rsx rsx) (type u8 kind))
   (when (/= (host-sched-held) 0)
     (setq *rsx-ev-locked* (+ *rsx-ev-locked* 1)))
-  (cond ((= kind +rsx-event-clear+) (setq *rsx-ev-clears* (+ *rsx-ev-clears* 1)))
+  (cond ((= kind +rsx-event-zpass-report+) (rsx-zpass-enqueue rsx 37))
+        ((and (= kind +rsx-event-report-sync+) (> *rsx-zpass-n* 0))
+         (setq *report-held* (host-sched-held))
+         (rsx-zpass-publish))
+        ((= kind +rsx-event-clear+) (setq *rsx-ev-clears* (+ *rsx-ev-clears* 1)))
         ((= kind +rsx-event-flip+) (setq *rsx-ev-flips* (+ *rsx-ev-flips* 1)))
         ((= kind +rsx-event-vblank+) (setq *rsx-ev-vblanks* (+ *rsx-ev-vblanks* 1))))
   nil)
@@ -44,6 +47,8 @@
       (NV4097_SET_COLOR_CLEAR_VALUE #xFF204080)
       (NV4097_SET_CLEAR_RECT_HORIZONTAL ,(ash 64 16) ,(ash 32 16))
       (NV4097_CLEAR_SURFACE #xF0)
+      (NV4097_SET_CONTEXT_DMA_REPORT #x66626660)
+      (NV4097_GET_REPORT #x01000080)
       (NV406E_SET_REFERENCE 7)))
 
   (defun rsx-hcall (mod name)
@@ -144,7 +149,7 @@
   (declare (type (unsigned-byte 8) det))
   (hle-reset)
   (hle-install-thunks)
-  (setq *rsx-ev-count* 0
+  (setq *report-held* 99
         *rsx-ev-locked* 0
         *rsx-ev-clears* 0
         *rsx-ev-flips* 0
@@ -178,11 +183,12 @@
 
 (define-entry main "main" ()
   ;; 1. Deterministic inline mode (--deterministic): even on a 4-core host, RSX stays
-  ;;    inline under sched_lock and spawns zero worker threads.
+  ;;    inline and spawns zero workers. The FIFO releases sched_lock for report publication.
   (run-gcm-stream-frame 1)
   (show-u32 "det thread" *rsx-work-thread*)
   (show-u32 "det unit host" (aref *unit-host* (aref *unit-worker* 16)))
-  (show-u32 "det ev locked==count" (if (and (> *rsx-ev-count* 0) (= *rsx-ev-locked* *rsx-ev-count*)) 1 0))
+  (show-u32 "det report locked" *report-held*)
+  (show-u32 "det report value" (mem-read 32 (+ *gcm-labels* #x1488)))
   (show-u32 "det ev clears" *rsx-ev-clears*)
   (show-u32 "det ev flips" *rsx-ev-flips*)
   (show-u32 "det flip status" (mem-read 32 (+ +rsx-prog-data+ #x80)))
@@ -242,6 +248,8 @@
       (show-u32 "stop" *sched-stop*)
       (show-u32 "rsx unit host" (aref *unit-host* w)))
     (show-u32 "rsx thread" *rsx-work-thread*)
+    (show-u32 "report locked" *report-held*)
+    (show-u32 "report value" (mem-read 32 (+ *gcm-labels* #x1488)))
     (show-u32 "ev locked" *rsx-ev-locked*)
     (show-u32 "ev clears" *rsx-ev-clears*)
     (show-u32 "ev flips" *rsx-ev-flips*)

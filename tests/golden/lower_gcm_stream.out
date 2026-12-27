@@ -1,6 +1,7 @@
 det thread 00000000
 det unit host 00000000
-det ev locked==count 00000001
+det report locked 00000000
+det report value 00000025
 det ev clears 00000001
 det ev flips 00000001
 det flip status 00000000
@@ -9,6 +10,8 @@ det ref 00000007
 stop 00000006
 rsx unit host 00000001
 rsx thread 00000001
+report locked 00000000
+report value 00000025
 ev locked 00000000
 ev clears 00000001
 ev flips 00000003
