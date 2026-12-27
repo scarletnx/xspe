@@ -69,6 +69,21 @@
   (when (mentions-p e '(let let* cond when unless progn))
     (error "pure vmap lambda was not simplified by symexec: ~S" e))
   (bf-cover "pure vmap let/cond/when/progn" e :v128))
+;; A pure lane body whose LETs double at each use (VU's MADD) is not evaluated past +SX-LANE-FORMS+, also not after
+;; an earlier write, which the body does not read; one that is small is:
+(flet ((grown (n &rest before)
+         (let ((vars (loop for k from 1 to n collect (intern (format nil "X~D" k) :isel))))
+           (cdr (assoc 'out (symexec `(,@before
+                                       (setq out (vmap 32 (lambda (a)
+                                                            (let* ,(loop for v in vars for p in (cons 'a vars)
+                                                                         collect (list v `(logxor ,p (rotr 32 ,p 1))))
+                                                              ,(car (last vars))))
+                                                       (:reg 1))))
+                                     nil))))))
+  (dolist (e (list (grown 20) (grown 20 '(setq other 1))))
+    (unless (and (< (dag-tree-size e 100000) 1000) (mentions-p e '(let*)))
+      (error "a pure lane body grew to ~D forms" (dag-tree-size e 100000))))
+  (when (mentions-p (grown 3) '(let*)) (error "a small lane body was not evaluated")))
 ;; Lane-referencing (trap-cond ...) inside VMAP must expand across lanes (zero free lane vars)
 ;; and refuse (:unsupported) when lane count is unknown:
 (let* ((w (symexec '((setq out (vmap 32 (lambda (a)
