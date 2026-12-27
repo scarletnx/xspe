@@ -89,24 +89,21 @@
      are computed, each (var kind :leaf x), (var kind :static test a b) or
      (var kind :op name arg...), A and B a var or :none, and the root vars
      (:none for no plan). An equal subplan of an equal kind is one step"
-    (let ((table (make-hash-table :test 'equal)) (steps nil) (n 0))
+    (let ((by-eq (make-hash-table :test 'eq)) (by-step (make-hash-table :test 'equal)) (steps nil) (n 0))
       (labels ((node (p kind)
-                 (if (null p)
-                     :none
-                     (let ((key (cons kind p)))
-                       (or (gethash key table)
-                           (let ((step (ecase (car p)
-                                         (:leaf (list :leaf (second p)))
-                                         (:static (list :static (gpuxl-unquote (second p))
-                                                        (node (third p) kind) (node (fourth p) kind)))
-                                         (:op (list* :op (second p)
-                                                     (mapcar #'node (cddddr p) (fourth p))))))
-                                 (v (intern (format nil "%~D" (incf n)) :isel)))
-                             ;; an operation's result has its own kind
-                             (push (list* v (if (eq (car p) :op) (third p) kind) step) steps)
-                             (setf (gethash key table) v)))))))
-        (let ((rs (mapcar (lambda (r) (node (car r) (cdr r))) roots)))
-          (values (reverse steps) rs)))))
+                 (if (null p) :none
+                     (let ((hit (assoc kind (gethash p by-eq))))
+                       (if hit (cdr hit)
+                           (let* ((step (ecase (car p)
+                                          (:leaf (list :leaf (second p)))
+                                          (:static (list :static (gpuxl-unquote (second p)) (node (third p) kind) (node (fourth p) kind)))
+                                          (:op (list* :op (second p) (mapcar #'node (cddddr p) (fourth p))))))
+                                  (v (or (gethash (cons kind step) by-step)
+                                         (let ((nv (intern (format nil "%~D" (incf n)) :isel)))
+                                           (push (list* nv (if (eq (car p) :op) (third p) kind) step) steps)
+                                           (setf (gethash (cons kind step) by-step) nv)))))
+                             (push (cons kind v) (gethash p by-eq)) v))))))
+        (let ((rs (mapcar (lambda (r) (node (car r) (cdr r))) roots))) (values (nreverse steps) rs)))))
 
   (defun gpuxl-static-tests (steps)
     "the distinct tests of STEPS' static choices"
@@ -375,6 +372,7 @@
         (error "a GPU translator ~S: no slot ~S" name s)))
 
   (defvar *gpuxl-rows* nil "the step table's rows so far, last first: (what a b c d) each")
+  (defvar *gpuxl-row-count* 0) (defvar *gpuxl-op-count* 0) (defvar *gpuxl-extra-count* 0) (defvar *gpuxl-op-map* (make-hash-table :test 'equal))
   (defvar *gpuxl-ops* nil "the distinct operations of the steps, last first: (op kind nargs) each")
   (defvar *gpuxl-max-steps* 1 "the most steps of one block")
   (defvar *gpuxl-max-tests* 1 "the most static tests of one block")
@@ -385,11 +383,12 @@
 
   (defun gpuxl-op-index (op kind nargs)
     "the number of operation OP (of KIND, NARGS arguments) in NAME-STEP-OP"
+    (when (null *gpuxl-ops*) (setq *gpuxl-op-count* 0) (clrhash *gpuxl-op-map*))
     (let ((key (list op kind nargs)))
-      (or (position key (reverse *gpuxl-ops*) :test #'equal)
-          (progn (push key *gpuxl-ops*) (1- (length *gpuxl-ops*))))))
+      (or (gethash key *gpuxl-op-map*)
+          (prog1 (setf (gethash key *gpuxl-op-map*) *gpuxl-op-count*) (push key *gpuxl-ops*) (incf *gpuxl-op-count*)))))
 
-  (defun gpuxl-row (step tests index)
+  (defun gpuxl-row (step test-idx index)
     "STEP's row of the step table: (what a b c d e f), WHAT 0 a leaf, 1 + 256 t
      a static choice on test T (A when it holds, else B), 2 + 256 k
      operation K on A .. F (<= 6 args), 3 + 256 k operation K with > 6 args
@@ -400,35 +399,33 @@
         (flet ((arg (a) (if (eq a :none) +gpuxl-none+ (funcall index a))))
           (ecase what
             (:leaf (list* 0 (make-list 6 :initial-element +gpuxl-none+)))
-            (:static (list* (+ 1 (* 256 (position (first rest) tests :test #'equal)))
+            (:static (list* (+ 1 (* 256 (gethash (first rest) test-idx)))
                             (arg (second rest)) (arg (third rest)) (make-list 4 :initial-element +gpuxl-none+)))
-            (:op (let ((args (cdr rest)))
-                   (when (> (length args) width)
-                     (error "a GPU translator: the operation ~S has ~D arguments, the table holds ~D"
-                            (first rest) (length args) width))
-                   (if (<= (length args) 6)
-                       (cons (+ 2 (* 256 (gpuxl-op-index (first rest) kind (length args))))
-                             (loop for k below 6 collect (if (< k (length args)) (arg (nth k args)) +gpuxl-none+)))
-                       (let ((off (length *gpuxl-extra*)))
-                         (loop for k from 5 below width
-                               do (push (if (< k (length args)) (arg (nth k args)) +gpuxl-none+) *gpuxl-extra*))
-                         (list (+ 3 (* 256 (gpuxl-op-index (first rest) kind (length args))))
-                               (arg (nth 0 args)) (arg (nth 1 args)) (arg (nth 2 args))
-                               (arg (nth 3 args)) (arg (nth 4 args)) off))))))))))
+            (:op (let* ((args (cdr rest)) (na (length args)))
+                   (when (> na width)
+                     (error "a GPU translator: the operation ~S has ~D arguments, the table holds ~D" (first rest) na width))
+                   (if (<= na 6)
+                       (cons (+ 2 (* 256 (gpuxl-op-index (first rest) kind na)))
+                             (loop for k below 6 collect (if (< k na) (arg (nth k args)) +gpuxl-none+)))
+                       (progn
+                         (when (null *gpuxl-extra*) (setq *gpuxl-extra-count* 0))
+                         (let ((off *gpuxl-extra-count*))
+                           (loop for k from 5 below width
+                                 do (push (if (< k na) (arg (nth k args)) +gpuxl-none+) *gpuxl-extra*) (incf *gpuxl-extra-count*))
+                           (list (+ 3 (* 256 (gpuxl-op-index (first rest) kind na)))
+                                 (arg (nth 0 args)) (arg (nth 1 args)) (arg (nth 2 args))
+                                 (arg (nth 3 args)) (arg (nth 4 args)) off)))))))))))
 
   (defun gpuxl-block (name steps live-roots arrays body &optional hints)
     "the forms that write STEPS' live steps (LIVE-ROOTS the vars the writes
      read), then BODY, with each root's var bound to its id (0 when it is not
      live). The steps are rows of NAME's step table, which NAME-LIVENESS and
      NAME-RUN walk; only the leaves and the static tests are code here"
-    (let* ((tests (gpuxl-static-tests steps))
-           (n (length steps))
-           (base (length *gpuxl-rows*))
-           (index (lambda (v) (position v steps :key #'first)))
-           (roots (remove-duplicates live-roots))
-           (pre-run (second (member :pre-run *gpuxl-emitter*)))
-           (ids (gpuxl-sym name "IDS")) (live (gpuxl-sym name "LIVE")))
-      (dolist (s steps) (push (gpuxl-row s tests index) *gpuxl-rows*))
+    (let* ((tests (gpuxl-static-tests steps)) (test-idx (core::list-index-map tests)) (step-idx (core::list-index-map steps :test 'eq :key #'first))
+           (n (length steps)) (base (if *gpuxl-rows* *gpuxl-row-count* (setq *gpuxl-row-count* 0)))
+           (index (lambda (v) (gethash v step-idx))) (roots (remove-duplicates live-roots))
+           (pre-run (second (member :pre-run *gpuxl-emitter*))) (ids (gpuxl-sym name "IDS")) (live (gpuxl-sym name "LIVE")))
+      (dolist (s steps) (push (gpuxl-row s test-idx index) *gpuxl-rows*) (incf *gpuxl-row-count*))
       (setq *gpuxl-max-steps* (max *gpuxl-max-steps* n)
             *gpuxl-max-tests* (max *gpuxl-max-tests* (length tests)))
       `(progn

@@ -248,4 +248,16 @@
   (hg-assert (equal (guards (limb 'va 1) (limb 'va 1)) '(nil t)) "a higher limb read first needs a guard")
   (hg-assert (equal (guards (limb 'va 1) (limb 'va 0)) '(((/= vd va)) t)) "a limb read after it is written has no guard")
   (hg-assert (null (second (guards (limb 'vd 1) (limb 'vd 0)))) "the destination's own written limb is read"))
+;; float-relax descends into cons-headed subforms (e.g. LET bindings, COND clauses)
+(hg-assert (equal (float-relax '((x (fapprox :f32 1 1 (:reg a))) y))
+                  '((x (:reg a)) y))
+           "float-relax skipped cons-headed subform")
+;; core::*float-sem-syms* derives IEEE and shade float primitives and host-tile-diff-syms catches differing tiles
+(dolist (s '(fadd frem fexp2 flog2 fsin fcos fpow :f16 :f32 :f64))
+  (hg-assert (member s core::*float-sem-syms*) (format nil "core::*float-sem-syms* missing ~S" s)))
+(let ((diff (core::host-tile-diff-syms (funcall (host-entry (isel-host :spv-float) :tiles))
+                                       (funcall (host-entry (isel-host :spv-float-flush) :tiles))
+                                       core::*float-sem-syms*)))
+  (hg-assert (and (member 'fdaz diff) (member 'fftz diff)) "host-tile-diff-syms missing flush ops"))
+
 (format t "wide registers: limbs, comparisons and their order checked~%")

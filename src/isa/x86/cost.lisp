@@ -271,14 +271,14 @@
 (defun x86-cost-memo ()
   "*X86-COST-MEMO*, emptied when a table it was filled from is no longer the one in use"
   (let* ((m *x86-cost-memo*) (tables (first m)))
-    (if (and m (eq (nth 0 tables) *cost-models*) (eq (nth 1 tables) *x86-cost-classes*)
-             (eq (nth 2 tables) *x86-mnemonic-classes*) (eq (nth 3 tables) *x86-form-class-prefixes*)
-             (eq (nth 4 tables) *x86-cpuid-features*) (eq (nth 5 tables) *x86-unpriced-class*)
-             (eq (nth 6 tables) *x86-cc*))
+    (if (and m (eq (svref tables 0) *cost-models*) (eq (svref tables 1) *x86-cost-classes*)
+             (eq (svref tables 2) *x86-mnemonic-classes*) (eq (svref tables 3) *x86-form-class-prefixes*)
+             (eq (svref tables 4) *x86-cpuid-features*) (eq (svref tables 5) *x86-unpriced-class*)
+             (eq (svref tables 6) *x86-cc*))
         m
         (setq *x86-cost-memo*
-              (list (list *cost-models* *x86-cost-classes* *x86-mnemonic-classes* *x86-form-class-prefixes*
-                          *x86-cpuid-features* *x86-unpriced-class* *x86-cc*)
+              (list (vector *cost-models* *x86-cost-classes* *x86-mnemonic-classes* *x86-form-class-prefixes*
+                            *x86-cpuid-features* *x86-unpriced-class* *x86-cc*)
                     nil (make-hash-table :test 'eq))))))
 
 (defun x86-form-cost-units (form &optional (model *cost-cpu*))
