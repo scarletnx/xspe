@@ -188,19 +188,35 @@
                       (error "reloc ~S on ~S has no slice for field ~S" reloc-name abi field-name)))
            (parts (rest fspec))
            (cur (reduce #'+ parts :key #'second))
+           (bind-p (and (> (length parts) 1) (consp src-expr)))
+           (sv (if bind-p (gensym "SRC") src-expr))
            (out nil))
       (dolist (p parts)
         (let ((dlsb (first p)) (sw (second p)))
           (decf cur sw)
-          (let ((bits `(ldb (byte ,sw ,dlsb) ,src-expr)))
+          (let ((bits `(ldb (byte ,sw ,dlsb) ,sv)))
             (push (if (= cur 0) bits `(ash ,bits ,cur)) out))))
-      (if (= (length out) 1) (first out) `(logior ,@(nreverse out)))))
+      (let ((body (if (= (length out) 1) (first out) `(logior ,@(nreverse out)))))
+        (if bind-p
+            `(let ((,sv ,src-expr))
+               (declare (type u64 ,sv))
+               ,body)
+            body))))
 
   (defun reloc-pack-word-form (abi reloc-name isa-sym base-word-expr src-expr)
-    "form packing SRC-EXPR into all relocation bit-slices of RELOC-NAME on BASE-WORD-EXPR"
+    "form packing SRC-EXPR (with :bias when nonzero) into all relocation bit-slices of RELOC-NAME on BASE-WORD-EXPR"
     (let* ((e (or (abi-reloc abi reloc-name) (error "no reloc ~S on ABI ~S" reloc-name abi)))
-           (r (reloc-resolve e isa-sym)))
-      `(logior ,base-word-expr ,@(reloc-pack-exprs r src-expr))))
+           (r (reloc-resolve e isa-sym))
+           (bias (or (getf r :bias) 0))
+           (bind-p (or (/= bias 0) (consp src-expr)))
+           (sv (if bind-p (gensym "SRC") src-expr))
+           (val-expr (if (= bias 0) src-expr `(wrap 64 (+ ,src-expr ,bias))))
+           (body `(logior ,base-word-expr ,@(reloc-pack-exprs r sv))))
+      (if bind-p
+          `(let ((,sv ,val-expr))
+             (declare (type u64 ,sv))
+             ,body)
+          body)))
 
   (defun reloc-patch-word-form (resolved w-expr at-expr target-expr &key (check-range t))
     "generate static-subset Lisp code patching instruction word W-EXPR at AT-EXPR to TARGET-EXPR

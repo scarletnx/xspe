@@ -387,7 +387,7 @@
                  local-base (+ extra-base (* extra-slots slot-bytes))
                  raw-bytes (+ local-base local-bytes)
                  size (abi-align-up raw-bytes align)
-                 need-frame (> size 0)))))
+                 need-frame (or (> size 0) (/= (mod entry-misalign align) 0))))))
       (setq sp-adj
             (cond
               ((not need-frame) 0)
