@@ -21,11 +21,13 @@
 ;;;; - 74 G + 112 B + 128) / 256 + 128, Cr = (112 R - 94 G - 18 B + 128) / 256 +
 ;;;; 128 (ITU-R BT.601's studio swing, in [DOLPHIN]'s integers). A texture
 ;;;; copy writes the format's tiles (tex.lisp's layouts): RGBA8, RGB565,
-;;;; RGB5A3 (opaque when the alpha is 255), R4, R8, G8, B8, A8, RA4, RA8, the
-;;;; intensity formats I4, I8, IA4, IA8 (Y' above), and with the pixel format
-;;;; Z24 (BP 43h 3, as libogc sets it for a depth copy) Z24X8 as RGBA8's
-;;;; layout, 255 as alpha and the depth's bytes as red, green, blue. The rest
-;;;; are a gap (+gap-format+). The clear then fills the source rectangle with
+;;;; RGB5A3 (opaque when the alpha is 255), R4, R8, G8, B8, A8, RA4, RA8,
+;;;; RG8, GB8, the intensity formats I4, I8, IA4, IA8 (Y' above), and with the
+;;;; pixel format Z24 (BP 43h 3, as libogc sets it for a depth copy) every
+;;;; depth format (Z4, Z8/Z8H, Z8M, Z8L, Z16/RA8, Z16R/RG8, Z16L/GB8, Z24X8)
+;;;; by mapping the 24-bit depth to (R=Z[23:16], G=Z[15:8], B=Z[7:0], A=255)
+;;;; through the same channel packer and texel bit widths ([DOLPHIN]
+;;;; TextureConversionShader.cpp). The rest are a gap (+gap-format+). The clear then fills the source rectangle with
 ;;;; BP 4Fh-51h's colour (red 0-7 and alpha 8-15, blue 0-7 and green 8-15) and
 ;;;; depth, as the colour, alpha and depth updates allow.
 ;;;;
@@ -124,22 +126,28 @@
                 (* 2 (+ (* 4 (logand y 3)) (logand x 3))))))))))
 
 (definsn gx-copy COPY_PACK "01 depth:1 inten:1 fmt:4"
-  (:doc "pack pixel P0 (#xRRGGBBAA) and depth Z into copy format FMT (INTEN intensity, DEPTH Z24) -> OUT or #xFFFFFFFF")
+  (:doc "pack pixel P0 (#xRRGGBBAA) or 24-bit depth Z (R=Z[23:16], G=Z[15:8], B=Z[7:0], A=FF) into copy format FMT -> OUT or #xFFFFFFFF")
   (let* ((c (reg p0)) (zv (reg z))
-         (r (ch c 0)) (gg (ch c 1)) (b (ch c 2)) (a (ch c 3))
-         (c0 (if (= inten 1) (clamp8 (bt601 c 66 129 25 16)) r)))
+         (r (if (= depth 1) (ldb (byte 8 16) zv) (ch c 0)))
+         (gg (if (= depth 1) (ldb (byte 8 8) zv) (ch c 1)))
+         (b (if (= depth 1) (ldb (byte 8 0) zv) (ch c 2)))
+         (a (if (= depth 1) #xFF (ch c 3)))
+         (c0 (if (and (= depth 0) (= inten 1)) (clamp8 (bt601 c 66 129 25 16)) r)))
     (declare (type u32 c zv) (type u8 r gg b a c0))
     (set-reg out
-      (cond ((= depth 1) (if (= fmt 6) (logior #xFF000000 (logand zv #xFFFFFF)) #xFFFFFFFF))
-            ((and (= inten 1) (>= fmt 4)) #xFFFFFFFF)
-            (t (case fmt
-                 (0 (ash c0 -4)) ((1 8) c0) (2 (logior (logand a #xF0) (ash c0 -4))) (3 (logior (ash a 8) c0))
-                 (4 (texfmt-pack-rgb565 (ash r -3) (ash gg -2) (ash b -3)))
-                 (5 (if (= a 255)
-                        (logior #x8000 (ash (ash r -3) 10) (ash (ash gg -3) 5) (ash b -3))
-                        (logior (ash (ash a -5) 12) (ash (ash r -4) 8) (ash (ash gg -4) 4) (ash b -4))))
-                 (6 (logior (ash a 24) (ash r 16) (ash gg 8) b))
-                 (7 a) (9 gg) (10 b) (t #xFFFFFFFF)))))))
+      (if (and (= depth 0) (= inten 1) (>= fmt 4))
+          #xFFFFFFFF
+          (case fmt
+            (0 (ash c0 -4)) ((1 8) c0) (2 (logior (logand a #xF0) (ash c0 -4))) (3 (logior (ash a 8) c0))
+            (4 (texfmt-pack-rgb565 (ash r -3) (ash gg -2) (ash b -3)))
+            (5 (if (= a 255)
+                   (logior #x8000 (ash (ash r -3) 10) (ash (ash gg -3) 5) (ash b -3))
+                   (logior (ash (ash a -5) 12) (ash (ash r -4) 8) (ash (ash gg -4) 4) (ash b -4))))
+            (6 (logior (ash a 24) (ash r 16) (ash gg 8) b))
+            (7 a) (9 gg) (10 b)
+            (11 (logior (ash gg 8) r))
+            (12 (logior (ash b 8) gg))
+            (t #xFFFFFFFF))))))
 
 (define-executor gx-copy-step gx-copy)
 
@@ -226,9 +234,9 @@
     (if (= v #xFFFFFFFF) (progn (gx-gap g +gap-format+) 0) v)))
 
 (defun copy-bits (fmt depth)
-  "the bits of a texel of copy format FMT (a depth copy's: 32)"
-  (declare (type (unsigned-byte 4) fmt) (type (unsigned-byte 1) depth))
-  (if (= depth 1) 32 (case fmt (0 4) ((1 2 7 8 9 10) 8) ((3 4 5 11 12) 16) (t 32))))
+  "the bits of a texel of copy format FMT (same widths for colour and depth copies, [DOLPHIN] TextureConversionShader.cpp)"
+  (declare (type (unsigned-byte 4) fmt) (type (unsigned-byte 1) depth) (ignore depth))
+  (case fmt (0 4) ((1 2 7 8 9 10) 8) ((3 4 5 11 12) 16) (t 32)))
 
 (defun copy-texel-at (bits dest stride tx ty)
   "the address of texel (TX, TY) of a texture copy of BITS-bit texels to DEST, its rows of tiles STRIDE
@@ -293,9 +301,11 @@
     (dotimes (ty oh)
       (dotimes (tx ow)
         (let* ((c (copy-source g x0 y0 h tx ty half))
-               (z (aref (fl-depth g) (+ (* (min (+ y0 ty) (- +efb-height+ 1)) +efb-width+) (min (+ x0 tx) (- +efb-width+ 1)))))
+               (sx (if (= half 1) (* 2 tx) tx))
+               (sy (if (= half 1) (* 2 ty) ty))
+               (z (aref (fl-depth g) (+ (* (min (+ y0 sy) (- +efb-height+ 1)) +efb-width+) (min (+ x0 sx) (- +efb-width+ 1)))))
                (v (copy-texel g fmt intensity depth c z)))
-          (declare (type u32 c z v))
+          (declare (type u32 c sx sy z v))
           (copy-store-texel g bits dest stride tx ty v)))))
   nil)
 

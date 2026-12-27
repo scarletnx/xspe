@@ -74,8 +74,7 @@ clipping (a primitive with a vertex behind the
 eye is not drawn); unsupported indirect texture modes (the ordinary 2x3
 matrix with 8-bit offsets, bias and coordinate shifts is implemented,
 without wrapping or adding the previous coordinate); fog; pixel formats other than
-RGB8_Z24 and RGBA6_Z24, copy formats not described (RG8, GB8, the depth
-formats but Z24X8), a gamma other than 1.0; a display copy that scales its
+RGB8_Z24 and RGBA6_Z24, reserved copy format codes (13-15), a gamma other than 1.0; a display copy that scales its
 lines or makes fields (copied one line to one); reads and writes past
 MEM1; a display list called from a display list; the textures' level of
 detail (the base level through the magnification filter); culling's
