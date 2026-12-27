@@ -31,6 +31,15 @@
                                 (min limit (1+ (loop for z in (cdr y) sum (size z)))))))))
         (size x))))
 
+  (defun dag-larger-p (x limit)
+    "has X, read as a tree, more than LIMIT forms?"
+    (> (dag-tree-size x (1+ limit)) limit))
+
+  (defun same-dag-p (a b)
+    "are A and B equal? EQUAL, each list of them looked at once however often it is read"
+    (let ((walk (equal-lists-walk)))
+      (= (car (funcall walk a)) (car (funcall walk b)))))
+
   (defun dag-hoist (x keep-p name)
     "-> X with each form read two or more times in it that KEEP-P takes written as (NAME form k), k its
      number, and the bindings ((leaf . form) ...) of those forms, each written so too, an inner form
@@ -122,7 +131,7 @@
      temporary (DAG-HOIST, DAG-PLAN-FILL) when X read as a tree has more than LIMIT forms; nil, nil when a
      temporary has no plan at a kind it is read at, or a leaf of a plan holds one. The cost is the parts'
      sum. A third value :tree when X is smaller, or has no such form: the caller covers it as it is"
-    (if (< (dag-tree-size x (1+ limit)) (1+ limit))
+    (if (not (dag-larger-p x limit))
         (values nil nil :tree)
       (multiple-value-bind (top bindings) (dag-hoist x keep-p name)
         (if (null bindings)
