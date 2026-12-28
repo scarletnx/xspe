@@ -755,6 +755,9 @@
   (check "gm20b: the PBDMA disabled" (tgm20b-read #x204) 0)
   (check "gm20b: 1 GPC and 1 FBP, 2 TPCs, both on one PES, as PTOP counts them"
          (list (tgm20b-read #x409604) (tgm20b-read #x502608) (tgm20b-read #x500C30)) '(#x10001 2 3))
+  (dolist (r '(#x400100 #x400108 #x400118 #x40011C)) (tgm20b-write r #xFFFFFFFF +all+))
+  (check "gm20b: PGRAPH's interrupts acknowledged with ones read 0"
+         (list (tgm20b-read #x400100) (tgm20b-read #x400108) (tgm20b-read #x400118) (tgm20b-read #x40011C)) '(0 0 0 0))
   (tgm20b-write #x10A040 #xBAD +all+)
   (tgm20b-write #x10A104 #x10000 +all+)
   (tgm20b-write #x10A100 2 +all+)

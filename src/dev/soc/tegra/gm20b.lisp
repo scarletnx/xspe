@@ -71,6 +71,12 @@
 ;;;;           gr/gf100.c gf100_gr_oneinit reads all of them; one PES is
 ;;;;           *(unverified)*, the other bits read 0 *(unverified)*)
 ;;;;
+;;;;   40_0100h, 40_0108h, 40_0118h, 40_011Ch  PGRAPH's INTR, EXCEPTION,
+;;;;           EXCEPTION1 and EXCEPTION2: a write of 1 clears a bit
+;;;;           ([NOUVEAU] gr/gf100.c gf100_gr_init and gm200_gr_init write
+;;;;           FFFF_FFFFh to acknowledge them all). The model raises none,
+;;;;           so they read 0
+;;;;
 ;;;; The PRI ring master ([NVGPU] hw_pri_ringmaster_gm20b.h), its stations
 ;;;; counted as PTOP has them *(unverified, as PTOP's)*:
 ;;;;
@@ -300,6 +306,12 @@
 (defdevreg tgm20b gpc0-fs #x502608 :access :ro :read 2)
 (defdevreg tgm20b gpc0-pes-tpcs #x500C30 :access :ro :read 3)
 (defdevreg tgm20b pmc-pbdma-enable #x204 :place (tgm20b-word #x204) :read (logand (tgm20b-word #x204) 1))
+
+;; PGRAPH's interrupts: written ones clear bits, and none is ever raised here
+(defdevreg tgm20b gr-intr       #x400100 :access :ro :read 0)
+(defdevreg tgm20b gr-exception  #x400108 :access :ro :read 0)
+(defdevreg tgm20b gr-exception1 #x400118 :access :ro :read 0)
+(defdevreg tgm20b gr-exception2 #x40011C :access :ro :read 0)
 
 ;; the flushes: PENDING (0) and OUTSTANDING (1) read 0
 (defdevreg tgm20b flush-fb-flush             #x70000 :place (tgm20b-word #x70000)

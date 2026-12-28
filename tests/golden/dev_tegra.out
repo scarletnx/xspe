@@ -178,6 +178,7 @@ ok gm20b: PFIFO_CFG0: one PBDMA
 ok gm20b: the PBDMA enable keeps the one PBDMA's bit
 ok gm20b: the PBDMA disabled
 ok gm20b: 1 GPC and 1 FBP, 2 TPCs, both on one PES, as PTOP counts them
+ok gm20b: PGRAPH's interrupts acknowledged with ones read 0
 ok gm20b: the PMU's STARTCPU halts it at once with MAILBOX0 0 (HLE)
 ok gm20b: FECS (HLE): InitComplete, a golden size, start_ctxsw's pass, the arbiter done
 ok gm20b: BAR1: a small page and a big page through the GMMU
