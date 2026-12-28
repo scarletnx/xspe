@@ -66,6 +66,7 @@
     (list :static-p #'static-p
           :plan-cost *plan-cost*
           :tile-cost *tile-cost*
+          :leaf-cost *leaf-cost*
           :tile-source *tile-source*
           :cover #'cover
           :simp #'simp
@@ -97,7 +98,9 @@
                        width-tiles-fn leaf-cost-fn alts-fn wide-tiles))
 
   (defun isel-vec-lane-cover (tiles width-tiles-fn leaf-cost-fn alts-fn expr kind leaves memo
-                              &key wide-tiles-fn prefer-p)
+                              &key wide-tiles-fn prefer-p static-vmap-leaf
+                                   widened-tile-filter widened-bind-target
+                                   (widened-require-written t) widened-simp-body-p)
     "Host-neutral :v128 vector lane cover (splat, permute, bit-gather, bit-expand, lane/widened,
      nibble/LUT lookup, and GF(2) affine holes) derived from TILES's DEFINSN semantics."
     (let ((ops (isel-vec-cover-ops)))
@@ -107,7 +110,12 @@
                             (lambda () (isel-vec-special-tiles (funcall *tile-source*) :prefer-p prefer-p))
                             (lambda () (isel-vec-byte-lookup-tile tiles :prefer-p prefer-p))
                             width-tiles-fn leaf-cost-fn alts-fn wide-tiles-fn
-                            expr kind leaves memo)
+                            expr kind leaves memo
+                            :static-vmap-leaf static-vmap-leaf
+                            :widened-tile-filter widened-tile-filter
+                            :widened-bind-target widened-bind-target
+                            :widened-require-written widened-require-written
+                            :widened-simp-body-p widened-simp-body-p)
         (if exact
             (values c p t)
             (multiple-value-bind (gc gp) (gf2-cover tiles expr kind leaves memo c)
