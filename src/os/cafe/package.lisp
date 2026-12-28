@@ -102,7 +102,7 @@
     #:+cafe-gx2-init-depth-ctl-reg+ #:+cafe-gx2-init-blend-ctl-reg+
     #:+cafe-gx2-init-color-ctl-reg+ #:+cafe-gx2-init-target-mask-reg+
     #:+cafe-gx2-init-poly-ctl-reg+ #:+cafe-gx2-init-blend-const-reg+
-    #:+cafe-gx2-init-alpha-test-reg+ #:+cafe-gx2-init-stencil-mask-reg+
+    #:+cafe-gx2-init-alpha-test-reg+ #:+cafe-gx2-init-stencil-mask-reg+ #:+cafe-gx2-set-depth-only+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb

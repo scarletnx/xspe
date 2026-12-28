@@ -71,7 +71,19 @@
 
 (define-picture-hash wiiu-frame-hash (wiiu-size) (x y) (tv-pixel x y))
 
-(declaim (notinline wiiu-show))
+(declaim (notinline wiiu-show wiiu-gpu-reset wiiu-gpu-show wiiu-gpu-summary))
+(defun wiiu-gpu-reset ()
+  "Reset GPU presenter state: no-op without Vulkan GPU presenter."
+  nil)
+
+(defun wiiu-gpu-show ()
+  "Show Vulkan GPU target when active -> 1, else 0 to fall back to CPU scan-out."
+  0)
+
+(defun wiiu-gpu-summary ()
+  "Print GPU presenter statistics: no-op without Vulkan GPU presenter."
+  nil)
+
 (defun wiiu-show ()
   "Show the dual-screen TV and GamePad picture: no-op without a presenter."
   nil)

@@ -871,7 +871,7 @@
     (cafe-dispatch (cur-cpu) +cafe-gx2-set-ps-tex+)
     (chk "vs-tex-2" (aref *gx2-vs-tex* 2) #x10400000)
     (chk "ps-tex-2" (aref *gx2-ps-tex* 2) #x10410000)
-    ;; GX2InitColorControlReg + GX2SetColorControlReg
+    ;; GX2InitColorControlReg + GX2SetColorControlReg (SPECIAL_OP=0 normal, 1 disable)
     (setf (aref (ppu-gpr (cur-cpu)) 3) regb
           (aref (ppu-gpr (cur-cpu)) 4) #xCC
           (aref (ppu-gpr (cur-cpu)) 5) #x03
@@ -880,7 +880,42 @@
     (cafe-dispatch (cur-cpu) +cafe-gx2-init-color-ctl-reg+)
     (setf (aref (ppu-gpr (cur-cpu)) 3) regb)
     (cafe-dispatch (cur-cpu) +cafe-gx2-set-color-ctl-reg+)
-    (chk "color-ctl" *gx2-color-ctl* #x00CC0310)
+    (chk "color-ctl-normal" *gx2-color-ctl* #x00CC0300)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) regb
+          (aref (ppu-gpr (cur-cpu)) 4) #xCC
+          (aref (ppu-gpr (cur-cpu)) 5) #x03
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) 0)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-color-ctl-reg+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) regb)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-color-ctl-reg+)
+    (chk "color-ctl-disable" *gx2-color-ctl* #x00CC0310)
+    ;; GX2SetDepthOnlyControl must not read garbage r6 into stencil enable
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 1
+          (aref (ppu-gpr (cur-cpu)) 4) 1
+          (aref (ppu-gpr (cur-cpu)) 5) 3
+          (aref (ppu-gpr (cur-cpu)) 6) #xFFFFFFFF)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-depth-only+)
+    (chk "depth-only-ctl" *gx2-depth-ctl* #x00000036)
+    ;; GX2SetVertexShader / GX2SetPixelShader apply GX2UniformInitialValue entries
+    (let ((vs-hdr #x10550000) (ps-hdr #x10551000) (iv #x10552000))
+      (wiiu-write32 iv #x3F800000)
+      (wiiu-write32 (+ iv 4) #x40000000)
+      (wiiu-write32 (+ iv 8) #x40400000)
+      (wiiu-write32 (+ iv 12) #x40800000)
+      (wiiu-write32 (+ iv 16) 16)
+      (wiiu-write32 (+ vs-hdr #xEC) 1)
+      (wiiu-write32 (+ vs-hdr #xF0) iv)
+      (wiiu-write32 (+ ps-hdr #xC0) 1)
+      (wiiu-write32 (+ ps-hdr #xC4) iv)
+      (setf (aref (ppu-gpr (cur-cpu)) 3) vs-hdr)
+      (cafe-dispatch (cur-cpu) +cafe-gx2-set-vs+)
+      (chk "vs-initval-0" (aref *gx2-vs-ureg* 16) #x3F800000)
+      (chk "vs-initval-3" (aref *gx2-vs-ureg* 19) #x40800000)
+      (setf (aref (ppu-gpr (cur-cpu)) 3) ps-hdr)
+      (cafe-dispatch (cur-cpu) +cafe-gx2-set-ps+)
+      (chk "ps-initval-0" (aref *gx2-ps-ureg* 16) #x3F800000)
+      (chk "ps-initval-3" (aref *gx2-ps-ureg* 19) #x40800000))
     ;; Record GX2 display list (state must NOT mutate until GX2CallDisplayList replays it)
     (setq *gx2-vs* 0 *gx2-ps* 0)
     (wiiu-write32 ureg #x40400000) ; 3.0f
@@ -933,7 +968,21 @@
   (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
   (chk "vpad-ret" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
   (chk "vpad-hold" (wiiu-read32 #x10300000) #x00008000)
+  (chk "vpad-trig-press" (wiiu-read32 #x10300004) #x00008000)
+  (chk "vpad-rel-press" (wiiu-read32 #x10300008) 0)
   (chk "vpad-err" (wiiu-read32 #x10300040) 0)
+  ;; Second poll while held: trigger clears to 0
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 0 (aref (ppu-gpr (cur-cpu)) 4) #x10300000
+        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300040)
+  (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
+  (chk "vpad-trig-held" (wiiu-read32 #x10300004) 0)
+  ;; Third poll after release: release bit fires
+  (setq *vpad-hold* 0)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 0 (aref (ppu-gpr (cur-cpu)) 4) #x10300000
+        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300040)
+  (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
+  (chk "vpad-hold-rel" (wiiu-read32 #x10300000) 0)
+  (chk "vpad-rel-edge" (wiiu-read32 #x10300008) #x00008000)
   (chk "unmapped-zero" (wrap 32 *wiiu-unmapped*) 0)
 
   (format t "wiiu_dev: ~D failures~%" *fail*))

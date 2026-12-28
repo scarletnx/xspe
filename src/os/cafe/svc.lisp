@@ -464,7 +464,7 @@
   :ret :void :args ((tex :addr) (unit :u32)))
 (defsvc-decl 266 gx2-set-vs-smp "GX2SetVertexSampler" :aliases ("GX2SetGeometrySampler")
   :ret :void :args ((smp :addr) (unit :u32)))
-(defsvc-decl 267 gx2-set-depth-ctl "GX2SetDepthStencilControl" :aliases ("GX2SetDepthOnlyControl")
+(defsvc-decl 267 gx2-set-depth-ctl "GX2SetDepthStencilControl"
   :ret :void :args ((z-en :u32) (z-wr :u32) (z-fn :u32) (s-en :u32)
                     (bf-en :u32) (fs-fn :u32) (fs-zp :u32) (fs-zf :u32)))
 (defsvc-decl 268 gx2-set-depth-ctl-reg "GX2SetDepthStencilControlReg"
@@ -525,6 +525,8 @@
 (defsvc-decl 292 gx2-init-stencil-mask-reg "GX2InitStencilMaskReg"
   :ret :void :args ((reg :addr) (fm :u32) (fwm :u32) (fref :u32)
                     (bm :u32) (bwm :u32) (bref :u32)))
+(defsvc-decl 293 gx2-set-depth-only "GX2SetDepthOnlyControl"
+  :ret :void :args ((z-en :u32) (z-wr :u32) (z-fn :u32)))
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"

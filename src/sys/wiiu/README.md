@@ -31,16 +31,27 @@ The Wii U machine built on `src/isa/ppc` (model `espresso`, routed through `XSPE
   streaming `SHT_RELA` through `lib` staging, `.fimport_*` function thunks and `.dimport_*` data
   imports, `R_PPC_REL24` Cafe OS long-branch trampolines) and big-endian 32-bit PowerPC `ELF32`
   (`EM_PPC`).
-- **Presenter (`present.lisp`, `show.lisp`):** Dual-screen TV (`1280x720`, RGBA8888/XRGB8888/RGB565)
-  and GamePad DRC (`854x480`, RGBA8888) scan-out in a `1280x1200` native picture
-  (`XSPE_MACHINE_SCREENS 2`, `XSPE_WINDOW_MUX`, `--screens native|row|column`) with FNV-1a TV frame
-  hashing.
+- **Presenter & Latte GPU (`present.lisp`, `show.lisp`, `r700grv.lisp`, `gpu.lisp`):**
+  - Declarative AMD R700 shader lifter (`r700grv.lisp`) translating Latte vertex, fetch and pixel
+    shaders through SAT-proved `core:grv` RVSDG graphs and `grvspv` into SPIR-V, including VLIW5
+    ALU groups, KCache UBOs, DX9 uniform registers, vertex attribute unpacking, texture sampling,
+    CF mask stack (`ALU_PUSH_BEFORE`/`ELSE`/`POP`) and structured `grv-theta` loops.
+  - Vulkan GX2 presenter bridge (`gpu.lisp`, `XSPE_GPU=vk`) deriving `core:gfx` render-target,
+    raster, depth/stencil, blend, viewport (negative height for GX2 `+Y` up), scissor, texture and
+    sampler state with `isa.r700` `deftexfmt` formats and R600 1D/2D/2B surface detiling, executed
+    by `present:present-vkgfx-draw`, `present-clear-pass-rect`, `present-copy-image-rect` and
+    `present-show-target`.
+  - CPU dual-screen TV (`1280x720`, RGBA8888/XRGB8888/RGB565) and GamePad DRC (`854x480`,
+    RGBA8888) scan-out fallback (`present.lisp`, `show.lisp`) for `OSScreen` homebrew and
+    `XSPE_GPU=sw`, with FNV-1a TV frame hashing.
+- **Input (`cafehw.lisp`):** Declarative `defhid-pad` (`wiiu-pad`) mapping the Wii U GamePad
+  buttons to `VPADRead` (`hold`, `trigger`, `release` edges).
 
 ## What is not described yet
 
-- Latte GPU PM4 command buffer execution and R700 shader lowering (`src/isa/r700`)
-- Multi-threaded Cafe OS thread scheduler (`OSCreateThread` / `OSResumeThread`) across all 3 cores
-- Full IOSU filesystem / audio (`sndcore2`) / network libraries and WUD/WUX disc images
+- Direct Latte PM4 ring-buffer command execution for `lle` mode
+- Geometry / tessellation shader stages and Metal / D3D12 Latte presenter wiring
+- Full IOSU network libraries and WUD/WUX disc images
 
 ## Building and testing
 

@@ -209,7 +209,7 @@
                *cafe-tls-init-addr* *cafe-tls-init-size*
                *cafe-overlay-enabled* *cafe-overlay-base* *cafe-overlay-size*
                *gx2-swap-interval* *gx2-ctx-state* *fs-inited* *cafe-home-menu-enabled*
-               *lc-dma-enabled* *lc-alloc-cursor*)
+               *lc-dma-enabled* *lc-alloc-cursor* *vpad-prev-hold*)
          (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*)
          (type (simple-array (unsigned-byte 32) (256)) *cafe-data-hashes* *cafe-data-addrs*)
          (type (simple-array (unsigned-byte 32) (640)) *cafe-unk-hashes*)
@@ -245,6 +245,7 @@
 (defparameter *cafe-home-menu-enabled* 1)
 (defparameter *lc-dma-enabled* 0)
 (defparameter *lc-alloc-cursor* 0)
+(defparameter *vpad-prev-hold* 0)
 (defparameter *gx2-ev-cb* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ev-ud* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *cafe-id-counts* (make-array 384 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -343,7 +344,7 @@
         *cafe-unk-count* 0 *cafe-tls-init-addr* 0 *cafe-tls-init-size* 0
         *cafe-overlay-enabled* 0 *cafe-overlay-base* 0 *cafe-overlay-size* 0
         *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0 *cafe-home-menu-enabled* 1
-        *lc-dma-enabled* 0 *lc-alloc-cursor* 0)
+        *lc-dma-enabled* 0 *lc-alloc-cursor* 0 *vpad-prev-hold* 0)
   (dotimes (i 8) (setf (aref *gx2-ev-cb* i) 0 (aref *gx2-ev-ud* i) 0))
   (dotimes (i +cafe-max-id+) (setf (aref *cafe-id-counts* i) 0))
   (dotimes (i 1024) (setf (aref *os-report-buf* i) 0))
@@ -752,11 +753,18 @@
 (defcafe vpad-init 0)
 
 (defcafe vpad-read
-  ;; Write VPADStatus: hold at +0, trigger at +4, release at +8; error=0 at *err-ptr
+  ;; Write VPADStatus: hold (+0), trigger (+4), release (+8); error=0 at *err-ptr [WUT]
   (when (and (/= buf 0) (> count 0))
-    (cafe-hw-write32 buf (cafe-hw-pad-hold))
-    (cafe-hw-write32 (wrap 32 (+ buf 4)) 0)
-    (cafe-hw-write32 (wrap 32 (+ buf 8)) 0))
+    (let* ((hold (cafe-hw-pad-hold))
+           (prev *vpad-prev-hold*)
+           (trig (logand hold (wrap 32 (lognot prev))))
+           (rel (logand prev (wrap 32 (lognot hold)))))
+      (declare (type u32 hold prev trig rel))
+      (setq *vpad-prev-hold* hold)
+      (cafe-mem-set buf 0 #xAC)
+      (cafe-hw-write32 buf hold)
+      (cafe-hw-write32 (wrap 32 (+ buf 4)) trig)
+      (cafe-hw-write32 (wrap 32 (+ buf 8)) rel)))
   (when (/= err-ptr 0) (cafe-hw-write32 err-ptr 0))
   1)
 
@@ -1772,6 +1780,7 @@
 (defcafe gx2-init-blend-const-reg (cafe-gx2-init-blend-const-reg cpu reg) nil)
 (defcafe gx2-init-alpha-test-reg (cafe-gx2-init-alpha-test-reg cpu reg enable func) nil)
 (defcafe gx2-init-stencil-mask-reg (cafe-gx2-init-stencil-mask-reg reg fm fwm fref bm bwm bref) nil)
+(defcafe gx2-set-depth-only (cafe-gx2-set-depth-ctl-word cpu (cafe-gx2-pack-depth-ctl z-en z-wr z-fn 0 0 0 0 0 0 0 0 0 0)) nil)
 
 ;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
 

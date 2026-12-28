@@ -83,7 +83,7 @@
 (defparameter *gx2-ps-ureg* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-poly-ctl* 0)
 (defparameter *gx2-depth-ctl* 0)
-(defparameter *gx2-color-ctl* #x00CC0010) ; ROP3=COPY, normal colour write
+(defparameter *gx2-color-ctl* #x00CC0000) ; ROP3=COPY, SPECIAL_OP=0 (NORMAL), blend off
 (defparameter *gx2-target-mask* #xFFFFFFFF)
 (defparameter *gx2-blend-r* 0)
 (defparameter *gx2-blend-g* 0)
@@ -122,7 +122,7 @@
   (dotimes (i 8) (setf (aref *gx2-blend-ctl* i) 0))
   (setq *gx2-poly-ctl* 0
         *gx2-depth-ctl* #x00000016 ; Z_ENABLE | Z_WRITE_ENABLE | ZFUNC=LESS
-        *gx2-color-ctl* #x00CC0010 ; ROP3=COPY, normal mode, blend off
+        *gx2-color-ctl* #x00CC0000 ; ROP3=COPY, SPECIAL_OP=0 (NORMAL), blend off
         *gx2-target-mask* #xFFFFFFFF
         *gx2-blend-r* 0 *gx2-blend-g* 0 *gx2-blend-b* 0 *gx2-blend-a* 0
         *gx2-alpha-ctl* 0 *gx2-alpha-ref* 0
@@ -790,9 +790,9 @@
           (if (/= sep-a 0) (ash 1 29) 0)))
 
 (defun cafe-gx2-pack-color-ctl (rop3 blend-en multi-wr col-wr)
-  "Pack Latte CB_COLOR_CONTROL word [WUT]."
+  "Pack Latte CB_COLOR_CONTROL word (SPECIAL_OP[6:4]: 0=NORMAL, 1=DISABLE) [WUT][R700ISA]."
   (declare (type u32 rop3 blend-en multi-wr col-wr))
-  (logior (ash (if (/= col-wr 0) 1 0) 4)
+  (logior (ash (if (= col-wr 0) 1 0) 4)
           (if (/= multi-wr 0) #x40 0)
           (ash (logand blend-en #xFF) 8)
           (ash (logand rop3 #xFF) 16)))
@@ -820,6 +820,27 @@
   "Pack Latte DB_STENCILREFMASK word (ref[7:0], mask[15:8], wmask[23:16]) [WUT]."
   (declare (type u32 ref mask wmask))
   (logior (logand ref #xFF) (ash (logand mask #xFF) 8) (ash (logand wmask #xFF) 16)))
+
+(defun cafe-gx2-apply-initial-values (vs-p shader)
+  "Apply GX2UniformInitialValue entries from SHADER into VS/PS uniform registers [WUT]."
+  (declare (type u32 vs-p shader))
+  (when (or (= shader 0) (= (cafe-hw-backing shader) #xFFFFFFFF))
+    (return-from cafe-gx2-apply-initial-values nil))
+  (let* ((cnt-off (if (/= vs-p 0) #xEC #xC0))
+         (ptr-off (if (/= vs-p 0) #xF0 #xC4))
+         (cnt (cafe-hw-read32 (wrap 32 (+ shader cnt-off))))
+         (ptr (cafe-hw-read32 (wrap 32 (+ shader ptr-off))))
+         (arr (if (/= vs-p 0) *gx2-vs-ureg* *gx2-ps-ureg*)))
+    (declare (type u32 cnt-off ptr-off cnt ptr))
+    (when (and (> cnt 0) (<= cnt 256) (/= ptr 0) (/= (cafe-hw-backing ptr) #xFFFFFFFF))
+      (dotimes (i cnt)
+        (let* ((ea (wrap 32 (+ ptr (* i #x14))))
+               (uoff (cafe-hw-read32 (wrap 32 (+ ea #x10)))))
+          (declare (type u32 ea uoff))
+          (when (<= (+ uoff 4) 1024)
+            (dotimes (c 4)
+              (setf (aref arr (+ uoff c)) (cafe-hw-read32 (wrap 32 (+ ea (* c 4)))))))))))
+  nil)
 
 (defun cafe-gx2-apply-ureg-mem (vs-p offset count addr)
   "Copy COUNT u32 uniform words from guest RAM ADDR into VS/PS uniform reg bank at OFFSET."
@@ -897,8 +918,14 @@
                     (let ((sub (logand tag #xFF)))
                       (declare (type u32 sub))
                       (case sub
-                        (1  (setq *gx2-vs* (cafe-hw-read32 base)))
-                        (2  (setq *gx2-ps* (cafe-hw-read32 base)))
+                        (1  (let ((sh (cafe-hw-read32 base)))
+                              (declare (type u32 sh))
+                              (setq *gx2-vs* sh)
+                              (cafe-gx2-apply-initial-values 1 sh)))
+                        (2  (let ((sh (cafe-hw-read32 base)))
+                              (declare (type u32 sh))
+                              (setq *gx2-ps* sh)
+                              (cafe-gx2-apply-initial-values 0 sh)))
                         (3  (setq *gx2-gs* (cafe-hw-read32 base)))
                         (4  (setq *gx2-fs* (cafe-hw-read32 base)))
                         (5  (let ((tidx (cafe-hw-read32 base))
@@ -1021,14 +1048,14 @@
   (declare (type ppu cpu) (type u32 shader))
   (if (/= (cafe-gx2-dl-active-p cpu) 0)
       (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-vs+ shader)
-      (setq *gx2-vs* shader))
+      (progn (setq *gx2-vs* shader) (cafe-gx2-apply-initial-values 1 shader)))
   nil)
 
 (defun cafe-gx2-set-ps (cpu shader)
   (declare (type ppu cpu) (type u32 shader))
   (if (/= (cafe-gx2-dl-active-p cpu) 0)
       (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-ps+ shader)
-      (setq *gx2-ps* shader))
+      (progn (setq *gx2-ps* shader) (cafe-gx2-apply-initial-values 0 shader)))
   nil)
 
 (defun cafe-gx2-set-gs (cpu shader)

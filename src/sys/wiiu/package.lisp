@@ -19,9 +19,10 @@
     #:*drc-fb-addr* #:*drc-fb-w* #:*drc-fb-h* #:*drc-enabled*
     #:*gx2-swap-count* #:*gx2-flip-count* #:*vbl-count* #:*vpad-hold*
     #:latte-read32 #:latte-write32 #:hollywood-read32 #:hollywood-write32
-    ;; picture (present.lisp)
+    ;; picture & GPU hooks (present.lisp, gpu.lisp)
     #:wiiu-size #:tv-pixel #:drc-pixel #:wiiu-dual-size #:wiiu-dual-pixel
-    #:wiiu-frame-hash #:wiiu-show #:wiiu-frame #:*hash-every*
+    #:wiiu-frame-hash #:wiiu-show #:wiiu-gpu-reset #:wiiu-gpu-show #:wiiu-gpu-summary
+    #:wiiu-frame #:*hash-every*
     ;; loader (loader.lisp)
     #:*wiiu-entry* #:*wiiu-image-kind* #:*wiiu-imports-bound*
     #:*wiiu-sda-base* #:*wiiu-sda2-base* #:*wiiu-tramps*

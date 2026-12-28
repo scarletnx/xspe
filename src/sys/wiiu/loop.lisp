@@ -50,6 +50,7 @@
   (bus-reset)
   (latte-reset)
   (cafe-reset)
+  (wiiu-gpu-reset)
   (init-espresso-core *core0* 0)
   (init-espresso-core *core1* 1)
   (init-espresso-core *core2* 2)

@@ -81,6 +81,7 @@
          ", cafe " (udec *cafe-calls*) ", exit " (udec *exit-code*)
          ", pc " (hex (wrap 32 (ppu-pc (cur-cpu))) 8))
     (cafe-say-top-calls)
+    (wiiu-gpu-summary)
     (say-run-times virtual real-us *frames* *insns*)
     (rec-say-summary)
     (wiiu-rec-summary))

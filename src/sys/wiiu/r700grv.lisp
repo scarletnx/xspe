@@ -24,7 +24,7 @@
     #:r7p-stage #:r7p-words #:r7p-nwords #:r7p-fs-words #:r7p-fs-nwords
     #:r7p-sem-map #:r7p-nsem #:r7p-vs-out-id #:r7p-nvs-out
     #:r7p-ps-cntl #:r7p-nps-in #:r7p-ps-in0 #:r7p-ps-in1 #:r7p-cb-mask
-    #:r7p-be-ubo #:r7p-rect-p #:r7p-tex-dim
+    #:r7p-be-ubo #:r7p-rect-p #:r7p-tex-dim #:r7p-loop-val
     #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg
     #:r7p-why #:r7p-failed-op #:r7p-fail-pc
     #:*r700grv-iface* #:r700grv-reset-prog #:r700grv-translate
@@ -77,6 +77,8 @@
   (rect-p 0 :type u8)                                                   ; 1 = GX2_PRIMITIVE_MODE_RECTS
   (tex-dim (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1)
            :type (simple-array (unsigned-byte 8) (16)))                 ; per-unit GX2SurfaceDim (1=2D)
+  (loop-val (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (32)))               ; DX9 loop constants (count|init|step)
   ;; Discovered resource usage bitmasks
   (vbuf-mask 0 :type u32)
   (ubo-mask 0 :type u32)
@@ -97,7 +99,10 @@
          (type (simple-array (unsigned-byte 32) (5)) *r7g-gw0* *r7g-gw1* *r7g-gs0* *r7g-gs1* *r7g-gs2* *r7g-gres*)
          (type (simple-array (unsigned-byte 8) (5)) *r7g-gslot* *r7g-gaux* *r7g-gdone*)
          (type (simple-array (unsigned-byte 32) (4)) *r7g-glit*)
+         (type (simple-array (unsigned-byte 32) (2048)) *r7g-ldirty* *r7g-lpre*)
+         (type (simple-array (unsigned-byte 8) (512)) *r7g-lseen*)
          (type u32 *r7g-ps* *r7g-al* *r7g-pred* *r7g-exec* *r7g-sp* *r7g-st* *r7g-out-st*
+               *r7g-loop-broke* *r7g-loop-cont* *r7g-loop-depth*
                *r7g-kc-bank0* *r7g-kc-mode0* *r7g-kc-addr0*
                *r7g-kc-bank1* *r7g-kc-mode1* *r7g-kc-addr1*
                *r7g-stage* *r7g-tbl-base* *r7g-be-ubo* *r7g-in-count* *r7g-out-count*))
@@ -120,6 +125,9 @@
 (defvar *r7g-gaux* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *r7g-gdone* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *r7g-glit* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-ldirty* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-lpre* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-lseen* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *r7g-ps* 0)
 (defparameter *r7g-al* 0)
 (defparameter *r7g-pred* 0)
@@ -127,6 +135,9 @@
 (defparameter *r7g-sp* 0)
 (defparameter *r7g-st* 0)
 (defparameter *r7g-out-st* 0)
+(defparameter *r7g-loop-broke* 0)
+(defparameter *r7g-loop-cont* 0)
+(defparameter *r7g-loop-depth* 0)
 (defparameter *r7g-kc-bank0* 0)
 (defparameter *r7g-kc-mode0* 0)
 (defparameter *r7g-kc-addr0* 0)
@@ -150,7 +161,8 @@
         (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0)
   (dotimes (i 32)
     (setf (aref (r7p-sem-map p) i) #xFF
-          (aref (r7p-ps-cntl p) i) 0))
+          (aref (r7p-ps-cntl p) i) 0
+          (aref (r7p-loop-val p) i) 0))
   (dotimes (i 10) (setf (aref (r7p-vs-out-id p) i) 0))
   (dotimes (i 16) (setf (aref (r7p-tex-dim p) i) 1))
   nil)
@@ -506,13 +518,23 @@
 
 ;;; ---- VLIW5 ALU group & clause lifting -------------------------------------------------------
 
-(defun r7g-alu-op-int-p (op3 inst)
-  "1 if ALU instruction operates on integer operands (ignores float ABS/NEG/OMOD/CLAMP)."
+(defun r7g-alu-src-int-p (op3 inst)
+  "1 if ALU instruction takes integer source operands (ignores float ABS/NEG)."
   (declare (type u8 op3) (type u32 inst))
   (if (/= op3 0)
       (if (or (= inst 28) (= inst 29) (= inst 30)) 1 0)
       (cond ((and (>= inst 48) (<= inst 79)) 1)
             ((or (= inst 24) (= inst 30) (= inst 31) (= inst 96) (= inst 108) (= inst 109)) 1)
+            ((and (>= inst 112) (<= inst 120)) 1)
+            (t 0))))
+
+(defun r7g-alu-dst-int-p (op3 inst)
+  "1 if ALU instruction produces an integer result (ignores float OMOD/CLAMP)."
+  (declare (type u8 op3) (type u32 inst))
+  (if (/= op3 0)
+      (if (or (= inst 28) (= inst 29) (= inst 30)) 1 0)
+      (cond ((and (>= inst 48) (<= inst 79)) 1)
+            ((or (= inst 24) (= inst 30) (= inst 31) (= inst 96) (= inst 107) (= inst 121)) 1)
             ((and (>= inst 112) (<= inst 120)) 1)
             (t 0))))
 
@@ -529,10 +551,12 @@
       (if (or (and (>= inst 44) (<= inst 47)) (= inst 64) (= inst 65) (and (>= inst 70) (<= inst 73))) 1 0)))
 
 (defun r7g-alu-trans-only-p (op3 inst)
-  "1 if OP2 instruction always executes on the Trans (slot 4) unit ([R700ISA] Table 4.7)."
+  "1 if OP2 instruction always executes on the Trans (slot 4) unit on R700 ([R700ISA] Table 4.7; shifts 112..114 are vector)."
   (declare (type u8 op3) (type u32 inst))
   (if (/= op3 0) 0
-      (if (and (>= inst 97) (<= inst 121)) 1 0)))
+      (if (or (and (>= inst 97) (<= inst 111))
+              (and (>= inst 115) (<= inst 121)))
+          1 0)))
 
 (defun r7g-lift-cube (rx ry rz)
   "Lift R700 4-slot CUBE instruction into *R7G-GRES*[0..3] (T, S, 2*Major, FaceID)."
@@ -614,7 +638,7 @@
              (op3 (b2i (r700-alu-op3-p w1)))
              (inst (if (/= op3 0) (r700-field alu_word1_op3 alu_inst w1) (r700-field alu_word1_op2_v2 alu_inst w1)))
              (im (r700-field alu_word0 index_mode w0))
-             (is-int (r7g-alu-op-int-p op3 inst))
+             (is-int (r7g-alu-src-int-p op3 inst))
              (a0 (if (= op3 0) (r700-field alu_word1_op2_v2 src0_abs w1) 0))
              (a1 (if (= op3 0) (r700-field alu_word1_op2_v2 src1_abs w1) 0))
              (s0 (r7g-apply-src-mod
@@ -679,7 +703,7 @@
                  (s0 (aref *r7g-gs0* i)) (s1 (aref *r7g-gs1* i)) (s2 (aref *r7g-gs2* i))
                  (omod (if (= op3 0) (r700-field alu_word1_op2_v2 omod w1) 0))
                  (clmp (if (/= op3 0) (r700-field alu_word1_op3 clamp w1) (r700-field alu_word1_op2_v2 clamp w1)))
-                 (is-int (r7g-alu-op-int-p op3 inst))
+                 (is-int (r7g-alu-dst-int-p op3 inst))
                  (psel (r700-field alu_word0 pred_sel w0))
                  (lane-act (case psel
                              (2 (grv "band" *r7g-exec* (grv "bnot" *r7g-pred*)))
@@ -810,13 +834,12 @@
                        (nv (if (= cond-mask (r7g-bconst 1)) val (grv "select" cond-mask val old))))
                   (declare (type u32 idx old nv))
                   (setf (aref *r7g-gpr* idx) nv))))))
+        (when (and (= cf-inst 13) (/= new-exec *r7g-exec*))
+          (setq *r7g-loop-cont* (grv "bor" *r7g-loop-cont* (grv "band" *r7g-exec* (grv "bnot" new-exec)))))
+        (when (and (= cf-inst 14) (/= new-exec *r7g-exec*))
+          (setq *r7g-loop-broke* (grv "bor" *r7g-loop-broke* (grv "band" *r7g-exec* (grv "bnot" new-exec)))))
         (setf (aref *r7g-pv* 0) pv0 (aref *r7g-pv* 1) pv1 (aref *r7g-pv* 2) pv2 (aref *r7g-pv* 3) pv3
-              *r7g-ps* nps *r7g-pred* new-pred *r7g-exec* new-exec)
-        (when (and (= cf-inst 9) (> *r7g-sp* 0))
-          ;; Record taken lanes for ALU_PUSH_BEFORE -> ELSE complement
-          (let ((top (- *r7g-sp* 1)))
-            (declare (type u32 top))
-            (setf (aref *r7g-stk-taken* top) (grv "bor" (aref *r7g-stk-taken* top) new-exec))))))
+              *r7g-ps* nps *r7g-pred* new-pred *r7g-exec* new-exec)))
     q))
 
 (defun r7g-lift-alu-clause (p cf-inst addr count kb0 km0 ka0 kb1 km1 ka1)
@@ -824,11 +847,10 @@
   (declare (type r700-prog p) (type u32 cf-inst addr count kb0 km0 ka0 kb1 km1 ka1))
   (setq *r7g-kc-bank0* kb0 *r7g-kc-mode0* km0 *r7g-kc-addr0* ka0
         *r7g-kc-bank1* kb1 *r7g-kc-mode1* km1 *r7g-kc-addr1* ka1)
-  ;; ALU_PUSH_BEFORE (9): push current exec mask before clause runs
-  (when (= cf-inst 9)
+  ;; ALU_PUSH_BEFORE (9) and ALU_ELSE_AFTER (15): push parent exec mask before clause runs
+  (when (or (= cf-inst 9) (= cf-inst 15))
     (when (>= *r7g-sp* 32) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-alu-clause 0))
     (setf (aref *r7g-stk-exec* *r7g-sp*) *r7g-exec*
-          (aref *r7g-stk-taken* *r7g-sp*) (r7g-bconst 0)
           *r7g-sp* (+ *r7g-sp* 1)))
   (let* ((maxq (ash (r7p-nwords p) -1))
          (q addr)
@@ -852,7 +874,7 @@
      (when (> *r7g-sp* 0)
        (let ((top (- *r7g-sp* 1)))
          (declare (type u32 top))
-         (setq *r7g-exec* (grv "band" (aref *r7g-stk-exec* top) (grv "bnot" (aref *r7g-stk-taken* top))))))))
+         (setq *r7g-exec* (grv "band" (aref *r7g-stk-exec* top) (grv "bnot" *r7g-exec*)))))))
   1)
 
 ;;; ---- Vertex Fetch (VTX_INST_SEMANTIC / VTX_INST_FETCH) lifting ------------------------------
@@ -1057,17 +1079,22 @@
               (r7g-gpr-set dgpr c val))))))
     1))
 
-(defun r7g-lift-vtx-clause (p words nwords addr count)
-  "Lift a VTX / VTX_TC clause at qword ADDR of COUNT+1 fetches from WORDS -> 1 or 0."
-  (declare (type r700-prog p) (type (simple-array (unsigned-byte 32) (*)) words) (type u32 nwords addr count))
+(defun r7g-word (p fs-p i)
+  "Read 32-bit word I from main shader (FS-P = 0) or fetch shader (FS-P = 1)."
+  (declare (type r700-prog p) (type u8 fs-p) (type u32 i))
+  (if (= fs-p 0) (aref (r7p-words p) i) (aref (r7p-fs-words p) i)))
+
+(defun r7g-lift-vtx-clause (p fs-p nwords addr count)
+  "Lift a VTX / VTX_TC clause at qword ADDR of COUNT+1 fetches -> 1 or 0."
+  (declare (type r700-prog p) (type u8 fs-p) (type u32 nwords addr count))
   (let ((n (+ count 1)))
     (declare (type u32 n))
     (dotimes (i n 1)
       (let ((wi (* (+ addr (* i 2)) 2)))
         (declare (type u32 wi))
         (when (> (+ wi 4) nwords) (return 1))
-        (let* ((w0 (aref words wi)) (w1 (aref words (+ wi 1)))
-               (w2 (aref words (+ wi 2))) (w3 (aref words (+ wi 3)))
+        (let* ((w0 (r7g-word p fs-p wi)) (w1 (r7g-word p fs-p (+ wi 1)))
+               (w2 (r7g-word p fs-p (+ wi 2))) (w3 (r7g-word p fs-p (+ wi 3)))
                (vi (r700-field vtx_word0 vtx_inst w0)))
           (declare (type u32 w0 w1 w2 w3 vi))
           (cond ((or (= vi 0) (= vi 1))
@@ -1124,7 +1151,7 @@
              (setf (aref *r7g-grad-h* 0) cx (aref *r7g-grad-h* 1) cy (aref *r7g-grad-h* 2) cz (aref *r7g-grad-h* 3) cw))
             ((= ti 12) ; TEX_INST_SET_GRADIENTS_V
              (setf (aref *r7g-grad-v* 0) cx (aref *r7g-grad-v* 1) cy (aref *r7g-grad-v* 2) cz (aref *r7g-grad-v* 3) cw))
-            ((= ti 13) ; TEX_INST_GET_GRADIENTS_H (ddx)
+            ((= ti 7) ; TEX_INST_GET_GRADIENTS_H (ddx)
              (setf (sif-derivatives f) 1)
              (let ((r0 (grv "ddx" cx)) (r1 (grv "ddx" cy)) (r2 (grv "ddx" cz)) (r3 (grv "ddx" cw)))
                (declare (type u32 r0 r1 r2 r3))
@@ -1133,7 +1160,7 @@
                    (declare (type u8 sel))
                    (when (/= sel 7)
                      (r7g-gpr-set dgpr c (case sel (0 r0) (1 r1) (2 r2) (3 r3) (4 (r7g-c 0)) (5 (r7g-c #x3F800000)) (otherwise (r7g-c 0)))))))))
-            ((= ti 14) ; TEX_INST_GET_GRADIENTS_V (ddy)
+            ((= ti 8) ; TEX_INST_GET_GRADIENTS_V (ddy)
              (setf (sif-derivatives f) 1)
              (let ((r0 (grv "ddy" cx)) (r1 (grv "ddy" cy)) (r2 (grv "ddy" cz)) (r3 (grv "ddy" cw)))
                (declare (type u32 r0 r1 r2 r3))
@@ -1272,28 +1299,223 @@
                (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx))))))))))
   1)
 
-;;; ---- Control-flow program walk (CF_WORD / CF_ALU / CF_ALLOC_EXPORT) -------------------------
+;;; ---- Control-flow program walk (CF_WORD / CF_ALU / CF_ALLOC_EXPORT + structured theta loops) --
 
-(defun r7g-lift-cf-stream (p words nwords start-pc depth)
-  "Walk and lift an R700 CF stream in WORDS from qword START-PC -> 1 on ok, 0 on refusal."
-  (declare (type r700-prog p) (type (simple-array (unsigned-byte 32) (*)) words)
-           (type u32 nwords start-pc depth))
+(defun r7g-mark-dirty (idx base nd)
+  "Record modified GPR channel IDX into *R7G-LDIRTY*[BASE + ND] if unseen -> updated ND."
+  (declare (type u32 idx base nd))
+  (if (and (< idx 512) (= (aref *r7g-lseen* idx) 0) (< nd 512))
+      (progn
+        (setf (aref *r7g-lseen* idx) 1
+              (aref *r7g-ldirty* (+ base nd)) idx)
+        (+ nd 1))
+      nd))
+
+(defun r7g-scan-dirty (p fs-p nwords start-pc end-pc base)
+  "Scan CF range [START-PC, END-PC) for modified GPR channels -> count stored at *R7G-LDIRTY*[BASE..]."
+  (declare (type r700-prog p) (type u8 fs-p) (type u32 nwords start-pc end-pc base))
+  (dotimes (i 512) (setf (aref *r7g-lseen* i) 0))
+  (let ((nd 0) (maxq (ash nwords -1)) (pc start-pc))
+    (declare (type u32 nd maxq pc))
+    (loop while (and (< pc end-pc) (< pc maxq)) do
+      (let* ((w0 (r7g-word p fs-p (* pc 2)))
+             (w1 (r7g-word p fs-p (+ (* pc 2) 1)))
+             (kind (r700-cf-kind w1)))
+        (declare (type u32 w0 w1) (type s32 kind))
+        (cond
+          ((= kind 1) ; CF_ALU clause
+           (let* ((addr (r700-field cf_alu_word0 addr w0))
+                  (cnt (r700-field cf_alu_word1 count w1))
+                  (q addr) (qend (min (+ addr cnt 1) maxq))
+                  (words (r7p-words p)))
+             (declare (type u32 addr cnt q qend))
+             (loop while (< q qend) do
+               (let ((nins 0) (lits 0))
+                 (declare (type u32 nins lits))
+                 (loop while (and (< q qend) (< nins 5)) do
+                   (let* ((aw0 (aref words (* q 2))) (aw1 (aref words (+ (* q 2) 1)))
+                          (op3 (b2i (r700-alu-op3-p aw1)))
+                          (s0s (r700-field alu_word0 src0_sel aw0))
+                          (s1s (r700-field alu_word0 src1_sel aw0))
+                          (s2s (if (/= op3 0) (r700-field alu_word1_op3 src2_sel aw1) 0))
+                          (dg (if (/= op3 0) (r700-field alu_word1_op3 dst_gpr aw1) (r700-field alu_word1_op2_v2 dst_gpr aw1)))
+                          (de (if (/= op3 0) (r700-field alu_word1_op3 dst_elem aw1) (r700-field alu_word1_op2_v2 dst_elem aw1)))
+                          (wm (if (/= op3 0) 1 (r700-field alu_word1_op2_v2 write_mask aw1)))
+                          (last (r700-field alu_word0 last aw0)))
+                     (declare (type u32 aw0 aw1 s0s s1s s2s dg de) (type u8 op3 wm last))
+                     (when (= s0s 253) (setq lits (max lits (+ (r700-field alu_word0 src0_chan aw0) 1))))
+                     (when (= s1s 253) (setq lits (max lits (+ (r700-field alu_word0 src1_chan aw0) 1))))
+                     (when (and (/= op3 0) (= s2s 253)) (setq lits (max lits (+ (r700-field alu_word1_op3 src2_chan aw1) 1))))
+                     (when (/= wm 0) (setq nd (r7g-mark-dirty (+ (* (logand dg #x7F) 4) (logand de 3)) base nd)))
+                     (setq q (+ q 1) nins (+ nins 1))
+                     (when (/= last 0) (return))))
+                 (when (> lits 0) (setq q (+ q (ash (+ lits 1) -1))))))))
+          ((or (= kind 0) (= kind -1))
+           (let ((ci (r700-field cf_word1 cf_inst w1))
+                 (addr (r700-field cf_word0 addr w0))
+                 (cnt (logior (r700-field cf_word1 count w1) (ash (r700-field cf_word1 count_3 w1) 3))))
+             (declare (type u32 ci addr cnt))
+             (cond
+               ((or (= ci 1) (= ci 27)) ; TEX / TEX_ACK
+                (dotimes (i (+ cnt 1))
+                  (let ((wi (* (+ addr (* i 2)) 2)))
+                    (declare (type u32 wi))
+                    (when (<= (+ wi 4) nwords)
+                      (let ((dg (r700-field tex_word1 dst_gpr (aref (r7p-words p) (+ wi 1)))))
+                        (declare (type u32 dg))
+                        (dotimes (c 4) (setq nd (r7g-mark-dirty (+ (* (logand dg #x7F) 4) c) base nd))))))))
+               ((or (= ci 2) (= ci 3) (= ci 28) (= ci 29)) ; VTX*
+                (dotimes (i (+ cnt 1))
+                  (let ((wi (* (+ addr (* i 2)) 2)))
+                    (declare (type u32 wi))
+                    (when (<= (+ wi 4) nwords)
+                      (let* ((vw0 (r7g-word p fs-p wi)) (vw1 (r7g-word p fs-p (+ wi 1)))
+                             (vi (r700-field vtx_word0 vtx_inst vw0))
+                             (dg (if (= vi 1)
+                                     (r7g-sem-to-gpr p (r700-field vtx_word1_sem semantic_id vw1))
+                                     (r700-field vtx_word1_gpr dst_gpr vw1))))
+                        (declare (type u32 vw0 vw1 vi dg))
+                        (dotimes (c 4) (setq nd (r7g-mark-dirty (+ (* (logand dg #x7F) 4) c) base nd)))))))))))))
+      (setq pc (+ pc 1)))
+    nd))
+
+(defun r7g-stk-push ()
+  "Push current *R7G-EXEC* onto the CF branch stack -> 1 on ok, 0 on overflow."
+  (when (>= *r7g-sp* 32) (return-from r7g-stk-push 0))
+  (setf (aref *r7g-stk-exec* *r7g-sp*) *r7g-exec*
+        (aref *r7g-stk-taken* *r7g-sp*) (r7g-bconst 0)
+        *r7g-sp* (+ *r7g-sp* 1))
+  1)
+
+(defun r7g-stk-pop (cnt)
+  "Pop CNT frames from the CF branch stack, restoring *R7G-EXEC*."
+  (declare (type u32 cnt))
+  (dotimes (k cnt)
+    (when (> *r7g-sp* 0)
+      (setq *r7g-sp* (- *r7g-sp* 1)
+            *r7g-exec* (aref *r7g-stk-exec* *r7g-sp*))))
+  nil)
+
+(defun r7g-do-else ()
+  "Invert *R7G-EXEC* against top-of-stack parent mask [R700ISA] 3.4.3."
+  (when (> *r7g-sp* 0)
+    (let ((top (- *r7g-sp* 1)))
+      (declare (type u32 top))
+      (setq *r7g-exec* (grv "band" (aref *r7g-stk-exec* top) (grv "bnot" *r7g-exec*)))))
+  nil)
+
+(defun r7g-lift-loop (p fs-p nwords ci body-start end-pc cf-const depth)
+  "Lift structured R700 LOOP_START*/LOOP_END [BODY-START, END-PC) as a core:grv theta region -> 1 or 0."
+  (declare (type r700-prog p) (type u8 fs-p) (type u32 nwords ci body-start end-pc cf-const depth))
+  (let ((ld *r7g-loop-depth*))
+    (declare (type u32 ld))
+    (when (>= ld 4)
+      (setf (r7p-why p) +r7g-why-loop+ (r7p-fail-pc p) body-start)
+      (return-from r7g-lift-loop 0))
+    (let* ((base (* ld 512))
+           (nd (r7g-scan-dirty p fs-p nwords body-start end-pc base))
+           (n (+ nd 5))
+           (lv (if (< cf-const 32) (aref (r7p-loop-val p) cf-const) 0))
+           (is-dx10 (b2i (= ci 6)))
+           (has-al (b2i (= ci 4)))
+           (lcnt (if (/= is-dx10 0) 256 (let ((c (logand lv #xFFF))) (if (= c 0) 32 c))))
+           (linit (logand (ash lv -12) #xFFF))
+           (lstep (let ((s (logand (ash lv -24) #xFF))) (if (= s 0) 1 s)))
+           (init-al (if (/= has-al 0) (r7g-c linit) *r7g-al*))
+           (init-exec *r7g-exec*)
+           (init-st *r7g-out-st*)
+           (outer-al *r7g-al*)
+           (outer-broke *r7g-loop-broke*)
+           (outer-cont *r7g-loop-cont*))
+      (declare (type u32 base nd n lv lcnt linit lstep init-al init-exec init-st outer-al outer-broke outer-cont)
+               (type u8 is-dx10 has-al))
+      (dotimes (i nd)
+        (setf (aref *r7g-lpre* (+ base i)) (aref *r7g-gpr* (aref *r7g-ldirty* (+ base i)))))
+      (setq *r7g-loop-depth* (+ ld 1))
+      (let* ((r (grv-theta-open n))
+             (al-arg (grv-arg r nd +grv-u32+))
+             (ex-arg (grv-arg r (+ nd 1) +grv-bool+))
+             (st-arg (grv-arg r (+ nd 2) +grv-state+))
+             (tr-arg (grv-arg r (+ nd 3) +grv-u32+))
+             (bk-arg (grv-arg r (+ nd 4) +grv-bool+)))
+        (declare (type u32 r al-arg ex-arg st-arg tr-arg bk-arg))
+        (dotimes (i nd)
+          (setf (aref *r7g-gpr* (aref *r7g-ldirty* (+ base i))) (grv-arg r i +grv-u32+)))
+        (setq *r7g-al* al-arg *r7g-exec* ex-arg *r7g-out-st* st-arg
+              *r7g-loop-broke* bk-arg *r7g-loop-cont* (r7g-bconst 0))
+        (when (= (r7g-lift-cf-stream p fs-p nwords body-start end-pc (+ depth 1)) 0)
+          (grv-region-close r 0)
+          (setq *r7g-loop-depth* ld *r7g-exec* init-exec *r7g-al* outer-al
+                *r7g-loop-broke* outer-broke *r7g-loop-cont* outer-cont)
+          (return-from r7g-lift-loop 0))
+        (let* ((re-exec (grv "band" (grv "bor" *r7g-exec* *r7g-loop-cont*) (grv "bnot" *r7g-loop-broke*)))
+               (al-next (if (/= has-al 0) (grv "add" *r7g-al* (r7g-c lstep)) *r7g-al*))
+               (tr-next (grv "add" tr-arg (r7g-c 1)))
+               (cont (grv "band" re-exec (grv "ult" tr-next (r7g-c lcnt)))))
+          (declare (type u32 re-exec al-next tr-next cont))
+          (dotimes (i nd) (grv-stage i (aref *r7g-gpr* (aref *r7g-ldirty* (+ base i)))))
+          (grv-stage nd al-next)
+          (grv-stage (+ nd 1) re-exec)
+          (grv-stage (+ nd 2) *r7g-out-st*)
+          (grv-stage (+ nd 3) tr-next)
+          (grv-stage (+ nd 4) *r7g-loop-broke*)
+          (grv-stage n cont)
+          (grv-region-close r (+ n 1)))
+        (dotimes (i nd) (grv-stage i (aref *r7g-lpre* (+ base i))))
+        (grv-stage nd init-al)
+        (grv-stage (+ nd 1) init-exec)
+        (grv-stage (+ nd 2) init-st)
+        (grv-stage (+ nd 3) (r7g-c 0))
+        (grv-stage (+ nd 4) (r7g-bconst 0))
+        (let ((th (grv-theta r n)))
+          (declare (type u32 th))
+          (dotimes (i nd)
+            (setf (aref *r7g-gpr* (aref *r7g-ldirty* (+ base i))) (grv-out th i +grv-u32+)))
+          (setq *r7g-out-st* (grv-out th (+ nd 2) +grv-state+)
+                *r7g-exec* init-exec
+                *r7g-al* outer-al
+                *r7g-loop-broke* outer-broke
+                *r7g-loop-cont* outer-cont
+                *r7g-loop-depth* ld)))))
+  1)
+
+(defun r7g-lift-cf-stream (p fs-p nwords start-pc end-pc depth)
+  "Walk and lift an R700 CF stream (FS-P 0=main, 1=fetch) over [START-PC, END-PC) -> 1 on ok, 0 on refusal."
+  (declare (type r700-prog p) (type u8 fs-p) (type u32 nwords start-pc end-pc depth))
   (when (> depth 8)
     (setf (r7p-why p) +r7g-why-call-depth+ (r7p-fail-pc p) start-pc)
     (return-from r7g-lift-cf-stream 0))
-  (let ((pc start-pc) (max-q (ash nwords -1)) (steps 0))
+  (let ((pc start-pc) (max-q (min end-pc (ash nwords -1))) (steps 0))
     (declare (type u32 pc max-q steps))
     (loop while (and (< pc max-q) (< steps 4096)) do
       (when (/= *grv-full* 0)
         (setf (r7p-why p) +r7g-why-full+ (r7p-fail-pc p) pc)
         (return-from r7g-lift-cf-stream 0))
-      (let* ((w0 (aref words (* pc 2)))
-             (w1 (aref words (+ (* pc 2) 1)))
+      (let* ((w0 (r7g-word p fs-p (* pc 2)))
+             (w1 (r7g-word p fs-p (+ (* pc 2) 1)))
              (kind (r700-cf-kind w1))
              (eop 0))
         (declare (type u32 w0 w1) (type s32 kind) (type u8 eop))
         (setq steps (+ steps 1))
         (cond
+          ;; Mesa/Latte CF_WORD1 extensions (25 END_PROGRAM, 27 TEX_ACK, 28 VTX_ACK, 29 VTX_TC_ACK)
+          ((= kind -1)
+           (let ((ci (r700-field cf_word1 cf_inst w1))
+                 (addr (r700-field cf_word0 addr w0))
+                 (cnt (logior (r700-field cf_word1 count w1) (ash (r700-field cf_word1 count_3 w1) 3))))
+             (declare (type u32 ci addr cnt))
+             (setq eop (r700-field cf_word1 end_of_program w1))
+             (cond
+               ((= ci 25) (return-from r7g-lift-cf-stream 1))
+               ((= ci 27)
+                (when (= (r7g-lift-tex-clause p addr cnt) 0) (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               ((or (= ci 28) (= ci 29))
+                (when (= (r7g-lift-vtx-clause p fs-p nwords addr cnt) 0) (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               (t
+                (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) -1 (r7p-fail-pc p) pc)
+                (return-from r7g-lift-cf-stream 0)))))
           ((= kind 1) ; CF_ALU_WORD
            (let ((ci (r700-field cf_alu_word1 cf_inst w1))
                  (addr (r700-field cf_alu_word0 addr w0))
@@ -1322,55 +1544,81 @@
            (let ((ci (r700-field cf_word1 cf_inst w1))
                  (addr (r700-field cf_word0 addr w0))
                  (cnt (logior (r700-field cf_word1 count w1) (ash (r700-field cf_word1 count_3 w1) 3)))
+                 (cfc (r700-field cf_word1 cf_const w1))
                  (popc (r700-field cf_word1 pop_count w1)))
-             (declare (type u32 ci addr cnt popc))
+             (declare (type u32 ci addr cnt cfc popc))
              (setq eop (r700-field cf_word1 end_of_program w1))
              (case ci
                ((0 26) (setq pc (+ pc 1))) ; NOP / WAIT_ACK
-               ((1 46) ; TEX / TEX_ACK
+               (1 ; TEX
                 (when (= (r7g-lift-tex-clause p addr cnt) 0)
                   (return-from r7g-lift-cf-stream 0))
                 (setq pc (+ pc 1)))
-               ((2 3 47 48) ; VTX / VTX_TC / VTX_ACK / VTX_TC_ACK
-                (when (= (r7g-lift-vtx-clause p words nwords addr cnt) 0)
+               ((2 3) ; VTX / VTX_TC
+                (when (= (r7g-lift-vtx-clause p fs-p nwords addr cnt) 0)
+                  (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               ((4 6 7) ; LOOP_START / LOOP_START_DX10 / LOOP_START_NO_AL
+                (let ((lend (if (> addr (+ pc 1)) (- addr 1) (+ pc 1))))
+                  (declare (type u32 lend))
+                  (if (and (> addr (+ pc 1)) (<= addr max-q))
+                      (progn
+                        (when (= (r7g-lift-loop p fs-p nwords ci (+ pc 1) lend cfc depth) 0)
+                          (return-from r7g-lift-cf-stream 0))
+                        (setq pc addr))
+                      (setq pc (+ pc 1)))))
+               (5 ; LOOP_END
+                (return-from r7g-lift-cf-stream 1))
+               (8 ; LOOP_CONTINUE
+                (setq *r7g-loop-cont* (grv "bor" *r7g-loop-cont* *r7g-exec*)
+                      *r7g-exec* (r7g-bconst 0)
+                      pc (+ pc 1)))
+               (9 ; LOOP_BREAK
+                (setq *r7g-loop-broke* (grv "bor" *r7g-loop-broke* *r7g-exec*)
+                      *r7g-exec* (r7g-bconst 0)
+                      pc (+ pc 1)))
+               (10 ; JUMP
+                (setq pc (+ pc 1)))
+               (11 ; PUSH
+                (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               (12 ; PUSH_ELSE
+                (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
+                (r7g-do-else)
+                (setq pc (+ pc 1)))
+               (13 ; ELSE: flip active lanes; pop_count only applies when jumping on empty mask
+                (r7g-do-else)
+                (setq pc (+ pc 1)))
+               (14 ; POP
+                (r7g-stk-pop popc)
+                (setq pc (+ pc 1)))
+               (15 ; POP_JUMP
+                (r7g-stk-pop popc)
+                (setq pc (+ pc 1)))
+               (16 ; POP_PUSH
+                (r7g-stk-pop popc)
+                (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               (17 ; POP_PUSH_ELSE
+                (r7g-stk-pop popc)
+                (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
+                (r7g-do-else)
+                (setq pc (+ pc 1)))
+               (18 ; CALL subroutine
+                (when (= (r7g-lift-cf-stream p fs-p nwords addr max-q (+ depth 1)) 0)
                   (return-from r7g-lift-cf-stream 0))
                 (setq pc (+ pc 1)))
                (19 ; CALL_FS: inline GX2FetchShader program
                 (when (> (r7p-fs-nwords p) 0)
-                  (when (= (r7g-lift-cf-stream p (r7p-fs-words p) (r7p-fs-nwords p) 0 (+ depth 1)) 0)
+                  (when (= (r7g-lift-cf-stream p 1 (r7p-fs-nwords p) 0 (ash (r7p-fs-nwords p) -1) (+ depth 1)) 0)
                     (return-from r7g-lift-cf-stream 0)))
-                (setq pc (+ pc 1)))
-               (18 ; CALL subroutine
-                (when (= (r7g-lift-cf-stream p words nwords addr (+ depth 1)) 0)
-                  (return-from r7g-lift-cf-stream 0))
                 (setq pc (+ pc 1)))
                (20 ; RETURN
                 (return-from r7g-lift-cf-stream 1))
-               (10 ; JUMP: unconditional when exec is all-false? In mask-stack walk, follow fallthrough or target
-                (setq pc (+ pc 1)))
-               (11 ; PUSH
-                (when (>= *r7g-sp* 32) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
-                (setf (aref *r7g-stk-exec* *r7g-sp*) *r7g-exec*
-                      (aref *r7g-stk-taken* *r7g-sp*) (r7g-bconst 0)
-                      *r7g-sp* (+ *r7g-sp* 1))
-                (setq pc (+ pc 1)))
-               (13 ; ELSE
-                (when (> *r7g-sp* 0)
-                  (let ((top (- *r7g-sp* 1)))
-                    (declare (type u32 top))
-                    (setq *r7g-exec* (grv "band" (aref *r7g-stk-exec* top) (grv "bnot" (aref *r7g-stk-taken* top))))))
-                (setq pc (+ pc 1)))
-               (14 ; POP
-                (dotimes (k popc)
-                  (when (> *r7g-sp* 0)
-                    (setq *r7g-sp* (- *r7g-sp* 1) *r7g-exec* (aref *r7g-stk-exec* *r7g-sp*))))
-                (setq pc (+ pc 1)))
                (24 ; KILL
                 (setq *r7g-out-st* (grv "kill" *r7g-out-st* *r7g-exec*))
                 (setf (sif-kills *r700grv-iface*) 1)
                 (setq pc (+ pc 1)))
-               (33 ; END_OF_PROGRAM
-                (return-from r7g-lift-cf-stream 1))
                (otherwise
                 (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
                 (return-from r7g-lift-cf-stream 0)))))
@@ -1416,11 +1664,20 @@
                                ((/= lin 0) (gfx-code shade-interp noperspective))
                                (t (gfx-code shade-interp smooth)))))
             (declare (type u32 c sem flat lin interp))
-            (when (< sem 32)
-              (let ((sl (r7g-alloc-input (gfx-code shade-slot varying) (logand sem #xFF) (logand interp #xFF))))
-                (declare (type u32 sl))
-                (dotimes (ch 4)
-                  (setf (aref *r7g-gpr* (+ (* k 4) ch)) (r7g-input-node sl ch)))))))
+            (if (< sem 32)
+                (let ((sl (r7g-alloc-input (gfx-code shade-slot varying) (logand sem #xFF) (logand interp #xFF))))
+                  (declare (type u32 sl))
+                  (dotimes (ch 4)
+                    (setf (aref *r7g-gpr* (+ (* k 4) ch)) (r7g-input-node sl ch))))
+                ;; Unmatched semantic: populate DEFAULT_VAL ([9:8]: 0=(0,0,0,0), 1=(0,0,0,1), 2=(1,1,1,0), 3=(1,1,1,1))
+                (let* ((dv (logand (ash c -8) 3))
+                       (rgb (if (>= dv 2) (r7g-c #x3F800000) (r7g-c 0)))
+                       (alp (if (/= (logand dv 1) 0) (r7g-c #x3F800000) (r7g-c 0))))
+                  (declare (type u32 dv rgb alp))
+                  (setf (aref *r7g-gpr* (+ (* k 4) 0)) rgb
+                        (aref *r7g-gpr* (+ (* k 4) 1)) rgb
+                        (aref *r7g-gpr* (+ (* k 4) 2)) rgb
+                        (aref *r7g-gpr* (+ (* k 4) 3)) alp)))))
         (when (/= (logand (ash in0 -8) 1) 0) ; POSITION_ENA
           (let ((pa (logand (ash in0 -10) #x1F))
                 (sl (r7g-alloc-input (gfx-code shade-slot frag-coord) 0 0)))
@@ -1454,9 +1711,12 @@
           *r7g-in-count* 0
           *r7g-out-count* 0
           *r7g-st* (grv "state0" :imm 0)
-          *r7g-out-st* (grv "state0" :imm 1))
+          *r7g-out-st* (grv "state0" :imm 1)
+          *r7g-loop-broke* (r7g-bconst 0)
+          *r7g-loop-cont* (r7g-bconst 0)
+          *r7g-loop-depth* 0)
     (r7g-init-stage-inputs p)
-    (let ((ok (r7g-lift-cf-stream p (r7p-words p) (r7p-nwords p) 0 0)))
+    (let ((ok (r7g-lift-cf-stream p 0 (r7p-nwords p) 0 (ash (r7p-nwords p) -1) 0)))
       (declare (type u32 ok))
       (when (or (= ok 0) (/= *grv-full* 0))
         (when (and (= ok 1) (/= *grv-full* 0)) (setf (r7p-why p) +r7g-why-full+))
