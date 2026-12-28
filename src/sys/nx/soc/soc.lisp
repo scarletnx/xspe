@@ -2016,6 +2016,13 @@
       (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i))))
   nil)
 
+(defun soc-gpu-write (off v mask)
+  "a write to the GPU's BAR0; a context's save that it asks for is done with the memory controller"
+  (declare (type u32 off v mask))
+  (tgm20b-write off v mask)
+  (when (= *gm20b-ctx-save* 1) (tgm20b-ctx-save *mc*))
+  nil)
+
 (defun soc-tsec-write (off v mask)
   (declare (type u32 off v mask))
   (let ((n (ttsec-answered *tsec*)))
@@ -2133,7 +2140,7 @@
      :write dpaux1-write)
   (gm20b #x57000000 #x1000000
      :read tgm20b-read
-     :write tgm20b-write)
+     :write (soc-gpu-write off v mask))
   (gm20b-bar1 #x58000000 #x1000000
      :read (tgm20b-bar1-read *mc* off)
      :write (tgm20b-bar1-write *mc* off v mask))

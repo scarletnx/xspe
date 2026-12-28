@@ -793,6 +793,25 @@
     (tgm20b-bar1-write m #x10000 #x55 #xFF)
     (check "gm20b: BAR1: a write's lane reaches memory" (dev-dma-read32 #x80200000) #xDEADBE55)
     (check "gm20b: BAR1: an unmapped page reads 0" (tgm20b-bar1-read m #x11000) 0)
+    ;; the bound context saved: its image at 4_0000h, in the big page; NEW_CTX still valid asks for nothing
+    (dev-dma-write32 (+ #x80100000 #x210) #x40004)
+    (dev-dma-write32 (+ #x80100000 #x214) 0)
+    (tgm20b-write #x404000 #xC0000000 +all+)
+    (tgm20b-write #x41BFFC #x1234 +all+)
+    (tgm20b-write #x409500 #x80080100 +all+)
+    (tgm20b-write #x409504 3 +all+)
+    (tgm20b-write #x409B04 #x80000000 +all+)
+    (tgm20b-write #x409000 #x100 +all+)
+    (check "gm20b: FECS (HLE): bind_pointer's CURRENT_CTX, and no save while NEW_CTX is valid"
+           (list (tgm20b-read #x409B00) *gm20b-ctx-save*) '(#x80080100 0))
+    (tgm20b-write #x409B04 0 +all+)
+    (tgm20b-write #x409000 #x100 +all+)
+    (let ((asked *gm20b-ctx-save*))
+      (tgm20b-ctx-save m)
+      (check "gm20b: FECS (HLE): the context saved, its header left, CURRENT_CTX no longer valid"
+             (list asked *gm20b-ctx-save* (tgm20b-read #x409B00) (dev-dma-read32 #x80400004)
+                   (dev-dma-read32 #x80400100) (dev-dma-read32 #x804080FC))
+             '(1 0 #x80100 #x12345678 #xC0000000 #x1234)))
     (check "mc: GPUB_ASID's enable reads 1, GPU_ASID's 0, whatever is written"
            (progn (tmc-write m #xAA8 #x80000001 +all+) (tmc-write m #xAAC 1 +all+)
                   (list (tmc-read m #xAA8) (tmc-read m #xAAC)))

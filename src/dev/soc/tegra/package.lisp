@@ -45,6 +45,6 @@
     ;; GM20B (gm20b.lisp)
     #:+gm20b-bar0+ #:+gm20b-boot0+ #:tgm20b-reset #:tgm20b-read #:tgm20b-write #:*gm20b-irq*
     #:*gm20b-chan-event* #:*gm20b-runlist* #:*gm20b-runlist-n* #:+gm20b-channels+ #:tgm20b-ccsr
-    #:tgm20b-bar1-read #:tgm20b-bar1-write
+    #:tgm20b-bar1-read #:tgm20b-bar1-write #:*gm20b-ctx-save* #:tgm20b-ctx-save
     ;; XUSB (xusb.lisp)
     #:tegra-xusb #:make-tegra-xusb #:txusb-reset #:txusb-read #:txusb-write))
