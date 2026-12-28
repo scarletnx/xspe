@@ -10,18 +10,33 @@
 extern char **environ;
 int xspe_gui_main(int argc, char **argv);
 
+static int load_error(const char *path)
+{
+	const char *err = dlerror();
+	fprintf(stderr, "%s: %s\n", path, err ? err : "unknown error");
+	return 1;
+}
+
 int main(int argc, char **argv)
 {
 	/* The child owns the runtime and the kit for its whole lifetime. */
-	if (argc >= 3 && !strcmp(argv[1], "--run-kit")) {
-		/* Only this executable has the APK library directory in its RUNPATH. */
-		void *runtime = dlopen("libcbcaot_lib_a64.so", RTLD_NOW);
-		void *kit = runtime ? dlopen(argv[2], RTLD_NOW) : NULL;
-		int (*entry)(int, char **, char **) = kit ? dlsym(kit, "cbc_aot_main") : NULL;
-		if (!entry) {
-			fprintf(stderr, "%s: %s\n", argv[2], dlerror());
-			return 1;
+	if (argc >= 2 && !strcmp(argv[1], "--run-kit")) {
+		if (argc < 3) {
+			fprintf(stderr, "usage: %s --run-kit KIT [ARGS...]\n", argv[0]);
+			return 2;
 		}
+		/* Only this executable has the APK library directory in its RUNPATH. */
+		const char *runtime = "libcbcaot_lib_a64.so";
+		if (!dlopen(runtime, RTLD_NOW))
+			return load_error(runtime);
+		void *kit = dlopen(argv[2], RTLD_NOW);
+		if (!kit)
+			return load_error(argv[2]);
+		void *symbol = dlsym(kit, "cbc_aot_main");
+		if (!symbol)
+			return load_error(argv[2]);
+		int (*entry)(int, char **, char **);
+		memcpy(&entry, &symbol, sizeof entry);
 		return entry(argc - 2, argv + 2, environ);
 	}
 	return xspe_gui_main(argc, argv);

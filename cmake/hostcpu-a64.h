@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef XSPE_HOSTCPU_A64_H
+#define XSPE_HOSTCPU_A64_H
+
 #include <stdio.h>
 #include <sys/auxv.h>
 #include <sys/prctl.h>
@@ -134,3 +137,5 @@ static int hostcpu_a64(void)
     return 0;
 }
 #undef BIT
+
+#endif
