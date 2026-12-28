@@ -1137,6 +1137,18 @@ int main() { return 42; }
 #include WHERE
 int main() { uint32_t v = 42; return v; }
 ]=])
+    # the feature-test macros that libstdc++ gates its headers on, for what the front end checks
+    check_xcc_run(feature_macros 42 [=[
+#if __cpp_concepts < 201907L || __cpp_if_constexpr < 201606L || __cpp_fold_expressions < 201603L
+#error missing feature macros
+#endif
+#if defined(__cpp_impl_three_way_comparison) || defined(__cpp_explicit_this_parameter) || defined(__cpp_aggregate_bases)
+#error claims what it refuses
+#endif
+template<class T> concept Word = sizeof(T) == 4;
+template<Word... T> constexpr int sum(T... v) { return (0 + ... + v); }
+int main() { return sum(40, 2); }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
