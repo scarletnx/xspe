@@ -48,9 +48,9 @@ function(lv2_kit_target kit_c kit_host_h)
     xspe_lv2_nums(nums_in ${PROJECT_SOURCE_DIR})
     list(JOIN nums_in "|" nums_arg)
     add_custom_command(OUTPUT ${nums}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${nums_arg}"
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${nums_arg}"
             -DOUT=${nums} -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
-        DEPENDS ctil ${nums_in} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+        DEPENDS ctil ${xspe_ctil_rsp} ${nums_in} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
         COMMENT "tools/lv2: LV2's syscall numbers and NIDs"
         VERBATIM)
     set(srcs ${rt}/lv2/start.c ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${rt}/lv2/mathlv2.c ${rt}/lv2/scrlv2.c)
@@ -78,9 +78,9 @@ function(lv2_kit_target kit_c kit_host_h)
     list(JOIN imp_in "|" imp_arg)
     list(JOIN callers "," imp_set)
     add_custom_command(OUTPUT ${imp}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${imp_arg}" "-DSETS=callers=${imp_set}"
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${imp_arg}" "-DSETS=callers=${imp_set}"
             -DOUT=${imp} -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
-        DEPENDS ctil ${imp_in} ${callers} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+        DEPENDS ctil ${xspe_ctil_rsp} ${imp_in} ${callers} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
         COMMENT "tools/lv2: the firmware functions the kit imports"
         VERBATIM)
     set_property(GLOBAL PROPERTY XSPE_LV2_HOST_SRCS ${nums} ${srcs} ${imp})

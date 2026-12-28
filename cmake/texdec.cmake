@@ -16,10 +16,10 @@ set(_texdec_grvspv_in ${XSPE_CORE} ${XSPE_SPIRV} ${_texdec_vk_limits}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp)
 list(TRANSFORM _texdec_grvspv_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
 add_custom_command(OUTPUT ${XSPE_GRVSPV_PLANS}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${_texdec_grvspv_in}"
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${_texdec_grvspv_in}"
         -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp -DOUT=${XSPE_GRVSPV_PLANS}
         -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil ${_texdec_grvspv_in} ${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${xspe_ctil_rsp} ${_texdec_grvspv_in} ${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
     COMMENT "isel: grv's plans on SPIR-V"
     JOB_POOL isel_plan
     VERBATIM)
@@ -35,10 +35,10 @@ set(_texdec_spv_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
     ${PROJECT_SOURCE_DIR}/src/core/gfx/texdeck.lisp ${PROJECT_SOURCE_DIR}/src/present/texdecg.lisp)
 list(TRANSFORM _texdec_spv_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
 add_custom_command(OUTPUT ${XSPE_TEXDEC_SPV_LISP}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${_texdec_spv_in}"
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${_texdec_spv_in}"
         -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/texdecspv.lisp -DOUT=${XSPE_TEXDEC_SPV_LISP}
         ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil ${_texdec_spv_in} ${PROJECT_SOURCE_DIR}/cmake/texdecspv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${xspe_ctil_rsp} ${_texdec_spv_in} ${PROJECT_SOURCE_DIR}/cmake/texdecspv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
     COMMENT "present: compressed texture decoders (texdecg -> grvspv)"
     JOB_POOL isel_plan
     VERBATIM)

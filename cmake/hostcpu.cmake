@@ -81,7 +81,8 @@ set(xspe_hc_source "")
 if(xspe_hc_can_run AND ((xspe_hc_isa STREQUAL "x86" AND XSPE_X86_FEATURES STREQUAL "native")
         OR (xspe_hc_isa STREQUAL "a64" AND XSPE_A64_FEATURES STREQUAL "native")))
     set(xspe_hc_source "native")
-    if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    if(CMAKE_C_COMPILER_ID STREQUAL "XCC" AND (xspe_hc_isa STREQUAL "x86"
+            OR CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_HOST_SYSTEM_NAME STREQUAL "Android"))
         # The installed compiler can probe even where the build directory is non-executable.
         execute_process(COMMAND ${CMAKE_C_COMPILER} --host-cpu OUTPUT_VARIABLE xspe_hc_probe_out RESULT_VARIABLE rc
             ERROR_VARIABLE err)

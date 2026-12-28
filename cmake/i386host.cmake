@@ -58,9 +58,9 @@ function(xspe_host_map target)
     set(in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_CORE_ADDRSPACE} ${XSPE_MACHINE_SPACE}
         ${PROJECT_SOURCE_DIR}/src/hostisa/hostmap.lisp)
     add_custom_command(OUTPUT ${XSPE_GEN_DIR}/hostmap.h ${XSPE_GEN_DIR}/hostmap.rsp
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${in}" -DOUT=${XSPE_GEN_DIR}/hostmap.h
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${in}" -DOUT=${XSPE_GEN_DIR}/hostmap.h
             -DLINK=${XSPE_GEN_DIR}/hostmap.rsp -P ${PROJECT_SOURCE_DIR}/cmake/hostmap.cmake
-        DEPENDS ctil ${in} ${PROJECT_SOURCE_DIR}/cmake/hostmap.cmake
+        DEPENDS ctil ${xspe_ctil_rsp} ${in} ${PROJECT_SOURCE_DIR}/cmake/hostmap.cmake
         COMMENT "the way from the ${XSPE_MACHINE_PATH} machine's addresses to this host's" VERBATIM)
     target_sources(${target} PRIVATE ${XSPE_GEN_DIR}/hostmap.h)
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${XSPE_GEN_DIR}/hostmap.rsp)
