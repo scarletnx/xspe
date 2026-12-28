@@ -602,6 +602,8 @@
     (setq *soc-cpu* n)
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
+      ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
+      (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
       (setq el (a64-el c))
       (a64-step c)
       (setq ran (+ ran 1))

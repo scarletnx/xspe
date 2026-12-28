@@ -37,5 +37,12 @@ non-IS tlbi: c1 keeps cached PA (#xAAAA)           000000000000AAAA
 IS tlbi: c1 flushed and reads #xBBBB               000000000000BBBB
 after data-flush-all direct=0: 1 bus read          0000000000000001
 cached non-direct hit still uses bus (2)           0000000000000002
+the program took its faults and SVCs (more than 10) 0000000000000001
+plain runs of up to 1: the state of single steps   0000000000000001
+plain runs of up to 2: the state of single steps   0000000000000001
+plain runs of up to 7: the state of single steps   0000000000000001
+plain runs of up to 64: the state of single steps  0000000000000001
+plain runs of up to 400: the state of single steps 0000000000000001
+most of the steps were plain                       0000000000000001
 PASS
 [exit 0]

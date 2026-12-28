@@ -62,6 +62,46 @@
          (a64-execute cpu insn)
          (when (= (a64-exc cpu) 0) (step-end)))))))
 
+;; a57: the word may be anything but one that a machine or another core has a part in. Left to A64-STEP by their
+;; encoding ([SAILARM]): exception generation and the system instructions (bits 31-24 D4h, D5h; a NOP is none), ERET and
+;; DRPS, and the exclusives with the acquires and releases (bits 29-24 001000)
+(defmacro a64-plain-insn-p (insn)
+  `(not (or (and (= (logand ,insn #xFE000000) #xD4000000) (/= ,insn #xD503201F))
+            (= (logand ,insn #xFFDFFFFF) #xD69F03E0)
+            (= (logand ,insn #x3F000000) #x08000000))))
+
+(defun a64-run-plain (cpu most)
+  "a57: up to MOST instructions that touch the core's registers and plain memory alone (the L0 page caches'), so that
+   nothing changes that the machine or another core looks at, but memory -> how many. The one it stops at is as if not
+   begun, and may be any: A64-STEP is next. The same state as A64-STEP makes. 0 in the other models"
+  (declare (type a64 cpu) (type (unsigned-byte 32) most))
+  (with-isa (a64)
+    (feature-case
+      (:mmu
+       (let ((ran 0) (on 1) (fp 0))         ; FP 1: the SIMD&FP instructions are not disabled
+         (declare (type (unsigned-byte 32) ran on fp))
+         (when (or (/= (logior (a64-wait cpu) (a64-exc cpu) (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0)
+                   (/= (logand (aref (a64-sr cpu) +sr-hcr-el2+) #x38) 0)
+                   (= (bit-at (a64-pstate cpu) 20) 1))
+           (return-from a64-run-plain 0))
+         (setq *a64-plain* 1)
+         (loop while (and (= on 1) (< ran most)) do
+           (let ((insn (a64-fetch cpu (a64-pc cpu))))
+             (setq on 0)
+             (when (and (= (a64-exc cpu) 0) (a64-plain-insn-p insn)
+                        (or (= fp 1) (= (a64-fp-insn insn) 0)
+                            (when (= (a64-fp-trap cpu) 0) (setq fp 1) t)))
+               (setf (a64-unpriv cpu) 0)
+               (step-begin)
+               (a64-execute cpu insn)
+               (when (= (a64-exc cpu) 0)
+                 (step-end)
+                 (setq ran (+ ran 1) on 1)))))
+         (setf (a64-exc cpu) 0)
+         (setq *a64-plain* 0)
+         ran))
+      (t 0))))
+
 ;; step until pc = STOP, an exception (in a57: a refusal), or MAX steps; -> the steps run
 (defun a64-run (cpu stop max)
   (declare (type a64 cpu) (type (unsigned-byte 64) stop) (type (unsigned-byte 32) max))
