@@ -231,7 +231,8 @@
 #define __cplusplus 202400L
 #define __STDCPP_DEFAULT_NEW_ALIGNMENT__ __BIGGEST_ALIGNMENT__
 #define __STDCPP_THREADS__ 1
-#ifdef __SIZEOF_INT128__
+#ifdef __LP64__
+#define __SIZEOF_INT128__ 16
 #define __GLIBCXX_TYPE_INT_N_0 __int128
 #define __GLIBCXX_BITSIZE_INT_N_0 128
 #endif
