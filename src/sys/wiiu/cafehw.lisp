@@ -7,6 +7,11 @@
   (declare (type u32 ea))
   (wiiu-read8 (translate-ea ea 0)))
 
+(defun cafe-hw-write8 (ea v)
+  (declare (type u32 ea) (type u8 v))
+  (wiiu-write8 (translate-ea ea 0) v)
+  nil)
+
 (defun cafe-hw-read32 (ea)
   (declare (type u32 ea))
   (wiiu-read32 (translate-ea ea 0)))
@@ -19,6 +24,24 @@
 (defun cafe-hw-backing (addr)
   (declare (type u32 addr))
   (ram-backing-addr addr))
+
+(defun cafe-hw-mem-base (kind)
+  "Base guest address of memory arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG)."
+  (declare (type u32 kind))
+  (case kind
+    (1 +mem1-base+)
+    (2 +mem2-base+)
+    (8 +mem0-base+)
+    (otherwise 0)))
+
+(defun cafe-hw-mem-size (kind)
+  "Size in bytes of memory arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG)."
+  (declare (type u32 kind))
+  (case kind
+    (1 +mem1-size+)
+    (2 +mem2-size+)
+    (8 +mem0-size+)
+    (otherwise 0)))
 
 (defun cafe-hw-exit (code)
   (declare (type u32 code))

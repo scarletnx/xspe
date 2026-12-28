@@ -11,9 +11,10 @@ names no board: the board gives the guest's memory, the screens and the pad as h
 | `svc.lisp` | every call, declared once with `defsvc-decl`: coreinit, gx2, vpad, proc_ui |
 | `hle.lisp` | the board's hooks, the heap, `OSReport`, `OSScreen`, `defcafe`, the calls and the import lookup |
 
-A program's function import (`.fimport_*`) of a symbol that no declaration names goes to one stub thunk, which answers
-0. A data import (`.dimport_*`) gets a guest RAM slot at `+hle-data-base+`: known function-pointer exports hold their
-thunk address, and unknown symbols hold 0. A call's number is the place of its thunk. Cafe OS does not give that number.
+A program's function import (`.fimport_*`) of a symbol that no declaration names gets a deduplicated named stub thunk,
+logs its symbol name once on first call (`--log 1`), and answers 0. A data import (`.dimport_*`) gets a guest RAM slot
+at `+hle-data-base+`: known function-pointer exports hold their thunk address, and unknown symbols hold 0. A call's
+number is the place of its thunk. Cafe OS does not give that number.
 
 A board defines the `cafe-hw-*` functions of `hle.lisp`. It loads them after this layer
 (`set(XSPE_MACHINE_OS cafe)`), and its run loop sends the thunk's `sc` to `cafe-dispatch`. The Wii U does this in

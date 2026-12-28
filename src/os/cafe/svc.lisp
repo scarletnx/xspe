@@ -1,23 +1,24 @@
-;;;; svc.lisp - Cafe OS's calls (coreinit, gx2, vpad, proc_ui), each declared once.
+;;;; svc.lisp - Cafe OS's calls (coreinit, gx2, vpad, proc_ui), each declared once [WUT].
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;;   (defsvc-decl ID lisp-name "symbol" :aliases ("symbol" ...) :ret type :args ((name type) ...))
 ;;;;
 ;;;; A program imports a call by its symbol (or an alias). The number is this description's, not Cafe OS's: the
 ;;;; place of the call's thunk. Types are src/core/hook.lisp's, and the ABI is :ppc32-eabi. :variadic and :outcomes
-;;;; are DEFHOOK's. The names and arguments are those the Wii U machine had.
+;;;; are DEFHOOK's.
 
 (in-package :os.cafe)
 
 (os:define-svc-table)
 
-(defsvc-decl  0 exit "_Exit" :aliases ("OSExitThread") :ret :void :args ((code :u32)) :outcomes (:ended))
+;; Core OS, clock, reporting, default heap, OSScreen, GX2, VPAD, ProcUI (IDs 0..30 preserved)
+(defsvc-decl  0 exit "_Exit" :aliases ("OSExitThread" "exit") :ret :void :args ((code :u32)) :outcomes (:ended))
 (defsvc-decl  1 os-get-core-id "OSGetCoreId" :ret :u32 :args ())
 (defsvc-decl  2 os-get-core-count "OSGetCoreCount" :ret :u32 :args ())
 (defsvc-decl  3 os-get-time "OSGetTime" :aliases ("OSGetSystemTime") :ret :u64 :args ())
 (defsvc-decl  4 os-get-tick "OSGetTick" :aliases ("OSGetSystemTick") :ret :u32 :args ())
-(defsvc-decl  5 os-report "OSReport" :ret :u32 :args ((fmt :addr)) :variadic 1)
-(defsvc-decl  6 os-alloc "OSAllocFromSystem" :aliases ("MEMAllocFromDefaultHeap" "MEMAllocFromDefaultHeapEx")
+(defsvc-decl  5 os-report "OSReport" :aliases ("COSWarn" "OSVReport") :ret :u32 :args ((fmt :addr)) :variadic 1)
+(defsvc-decl  6 os-alloc "OSAllocFromSystem" :aliases ("MEMAllocFromDefaultHeapEx")
   :ret :addr :args ((size :u32) (align :u32)))
 (defsvc-decl  7 os-screen-init "OSScreenInit" :ret :u32 :args ())
 (defsvc-decl  8 os-screen-get-buf-size "OSScreenGetBufferSizeEx" :ret :u32 :args ((disp :u32)))
@@ -46,6 +47,88 @@
 (defsvc-decl 29 procui-shutdown "ProcUIShutdown" :ret :u32 :args ())
 (defsvc-decl 30 os-free "OSFreeToSystem" :aliases ("MEMFreeToDefaultHeap") :ret :u32 :args ((ptr :addr)))
 
+;; coreinit memory, cache, system info, heaps, allocators, threads, sync and GHS CRT [WUT]
+(defsvc-decl 32 mem-alloc-default "MEMAllocFromDefaultHeap" :ret :addr :args ((size :u32)))
+(defsvc-decl 33 os-block-move "OSBlockMove" :aliases ("memcpy" "memmove")
+  :ret :addr :args ((dst :addr) (src :addr) (size :u32)))
+(defsvc-decl 34 os-block-set "OSBlockSet" :aliases ("memset")
+  :ret :addr :args ((dst :addr) (val :u32) (size :u32)))
+(defsvc-decl 35 dc-zero-range "DCZeroRange" :ret :void :args ((addr :addr) (size :u32)))
+(defsvc-decl 36 dc-noop "DCFlushRange"
+  :aliases ("DCFlushRangeNoSync" "DCInvalidateRange" "OSMemoryBarrier" "OSCoherencyBarrier" "OSConsoleWrite")
+  :ret :void :args ((addr :addr) (size :u32)))
+(defsvc-decl 37 os-get-mem-bound "OSGetMemBound"
+  :ret :u32 :args ((kind :u32) (out-addr :addr) (out-size :addr)))
+(defsvc-decl 38 os-get-system-info "OSGetSystemInfo" :ret :addr :args ())
+(defsvc-decl 39 os-is-addr-valid "OSIsAddressValid" :aliases ("OSIsAddressRangeDCValid")
+  :ret :u32 :args ((addr :addr)))
+(defsvc-decl 40 os-is-debugger "OSIsDebuggerPresent"
+  :aliases ("OSIsDebuggerInitialized" "OSGetShutdownReason") :ret :u32 :args ())
+(defsvc-decl 41 os-get-stack-ptr "OSGetStackPointer" :ret :addr :args ())
+(defsvc-decl 42 os-fatal "OSFatal" :aliases ("OSPanic") :ret :void :args ((msg :addr)) :outcomes (:ended))
+(defsvc-decl 43 os-get-current-thread "OSGetCurrentThread" :ret :addr :args ())
+(defsvc-decl 44 os-get-thread-spec "OSGetThreadSpecific" :ret :u32 :args ((id :u32)))
+(defsvc-decl 45 os-set-thread-spec "OSSetThreadSpecific" :ret :void :args ((id :u32) (val :u32)))
+(defsvc-decl 46 os-get-thread-prio "OSGetThreadPriority" :ret :u32 :args ((thread :addr)))
+(defsvc-decl 47 os-set-thread-prio "OSSetThreadPriority" :ret :u32 :args ((thread :addr) (prio :u32)))
+(defsvc-decl 48 os-get-thread-aff "OSGetThreadAffinity" :ret :u32 :args ((thread :addr)))
+(defsvc-decl 49 os-set-thread-aff "OSSetThreadAffinity" :ret :u32 :args ((thread :addr) (mask :u32)))
+(defsvc-decl 50 os-set-thread-name "OSSetThreadName" :ret :void :args ((thread :addr) (name :addr)))
+(defsvc-decl 51 os-yield-thread "OSYieldThread" :ret :void :args ())
+(defsvc-decl 52 os-sleep-ticks "OSSleepTicks" :ret :void :args ((ticks :u64)))
+(defsvc-decl 53 os-init-thread-queue "OSInitThreadQueue" :ret :void :args ((queue :addr)))
+(defsvc-decl 54 os-init-mutex "OSInitMutex" :aliases ("OSFastMutex_Init") :ret :void :args ((mtx :addr)))
+(defsvc-decl 55 os-lock-mutex "OSLockMutex" :aliases ("OSFastMutex_Lock") :ret :void :args ((mtx :addr)))
+(defsvc-decl 56 os-trylock-mutex "OSTryLockMutex" :aliases ("OSFastMutex_TryLock") :ret :u32 :args ((mtx :addr)))
+(defsvc-decl 57 os-unlock-mutex "OSUnlockMutex" :aliases ("OSFastMutex_Unlock") :ret :void :args ((mtx :addr)))
+(defsvc-decl 58 os-init-event "OSInitEvent" :ret :void :args ((ev :addr) (val :u32) (mode :u32)))
+(defsvc-decl 59 os-signal-event "OSSignalEvent" :ret :void :args ((ev :addr)))
+(defsvc-decl 60 os-reset-event "OSResetEvent" :ret :void :args ((ev :addr)))
+(defsvc-decl 61 os-wait-event "OSWaitEvent" :aliases ("OSWaitEventWithTimeout") :ret :u32 :args ((ev :addr)))
+(defsvc-decl 62 os-init-sema "OSInitSemaphore" :ret :void :args ((sem :addr) (count :u32)))
+(defsvc-decl 63 os-signal-sema "OSSignalSemaphore" :ret :u32 :args ((sem :addr)))
+(defsvc-decl 64 os-wait-sema "OSWaitSemaphore" :ret :u32 :args ((sem :addr)))
+(defsvc-decl 65 os-get-sema-count "OSGetSemaphoreCount" :ret :u32 :args ((sem :addr)))
+(defsvc-decl 66 os-init-msgq "OSInitMessageQueue"
+  :ret :void :args ((mq :addr) (msgs :addr) (count :u32)))
+(defsvc-decl 67 os-send-msg "OSSendMessage"
+  :ret :u32 :args ((mq :addr) (msg :addr) (flags :u32)))
+(defsvc-decl 68 os-recv-msg "OSReceiveMessage"
+  :ret :u32 :args ((mq :addr) (msg :addr) (flags :u32)))
+(defsvc-decl 69 os-peek-msg "OSPeekMessage" :ret :u32 :args ((mq :addr) (msg :addr)))
+(defsvc-decl 70 mem-get-base-heap "MEMGetBaseHeapHandle" :ret :addr :args ((arena :u32)))
+(defsvc-decl 71 mem-set-base-heap "MEMSetBaseHeapHandle" :ret :addr :args ((arena :u32) (heap :addr)))
+(defsvc-decl 72 mem-create-exp-heap "MEMCreateExpHeapEx"
+  :ret :addr :args ((addr :addr) (size :u32) (flags :u32)))
+(defsvc-decl 73 mem-destroy-exp-heap "MEMDestroyExpHeap" :ret :addr :args ((heap :addr)))
+(defsvc-decl 74 mem-alloc-exp-heap "MEMAllocFromExpHeapEx"
+  :ret :addr :args ((heap :addr) (size :u32) (align :u32)))
+(defsvc-decl 75 mem-free-exp-heap "MEMFreeToExpHeap" :ret :void :args ((heap :addr) (ptr :addr)))
+(defsvc-decl 76 mem-exp-allocatable "MEMGetAllocatableSizeForExpHeapEx"
+  :ret :u32 :args ((heap :addr) (align :u32)))
+(defsvc-decl 77 mem-exp-total-free "MEMGetTotalFreeSizeForExpHeap" :ret :u32 :args ((heap :addr)))
+(defsvc-decl 78 mem-create-frm-heap "MEMCreateFrmHeapEx"
+  :ret :addr :args ((addr :addr) (size :u32) (flags :u32)))
+(defsvc-decl 79 mem-destroy-frm-heap "MEMDestroyFrmHeap" :ret :addr :args ((heap :addr)))
+(defsvc-decl 80 mem-alloc-frm-heap "MEMAllocFromFrmHeapEx"
+  :ret :addr :args ((heap :addr) (size :u32) (align :u32)))
+(defsvc-decl 81 mem-free-frm-heap "MEMFreeToFrmHeap" :ret :void :args ((heap :addr) (mode :u32)))
+(defsvc-decl 82 mem-frm-allocatable "MEMGetAllocatableSizeForFrmHeapEx"
+  :ret :u32 :args ((heap :addr) (align :u32)))
+(defsvc-decl 83 mem-init-alloc-exp "MEMInitAllocatorForExpHeap"
+  :ret :void :args ((alloc :addr) (heap :addr) (align :u32)))
+(defsvc-decl 84 mem-init-alloc-frm "MEMInitAllocatorForFrmHeap"
+  :ret :void :args ((alloc :addr) (heap :addr) (align :u32)))
+(defsvc-decl 85 mem-alloc-from-allocator "MEMAllocFromAllocator"
+  :ret :addr :args ((alloc :addr) (size :u32)))
+(defsvc-decl 86 mem-free-to-allocator "MEMFreeToAllocator"
+  :ret :void :args ((alloc :addr) (ptr :addr)))
+(defsvc-decl 87 tls-get-addr "__tls_get_addr" :ret :addr :args ((ti :addr)))
+(defsvc-decl 88 ghs-noop "__ghsLock"
+  :aliases ("__ghsUnlock" "__ghs_mtx_init" "__ghs_mtx_dst" "__ghs_mtx_lock" "__ghs_mtx_unlock"
+            "__ghs_flock_file" "__ghs_funlock_file" "__ghs_flock_ptr" "__gh_set_errno")
+  :ret :u32 :args ((arg :u32)))
+
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
   `(progn
@@ -55,6 +138,8 @@
 
 (define-cafe-ids)
 
-;; an import that no declaration names answers from this thunk
+;; Fallback stub (ID 31) and per-symbol named unknown import slots (256..1023)
 (defconstant +cafe-unknown-stub+ 31)
-(defconstant +cafe-max-id+ 64)
+(defconstant +cafe-max-id+ 256)
+(defconstant +cafe-unk-base+ 256)
+(defconstant +cafe-unk-max+ 768)

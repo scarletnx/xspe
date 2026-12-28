@@ -1,4 +1,4 @@
-;;;; hle.lisp - Cafe OS's calls that are implemented (svc.lisp), via declarative hooks and 8-byte sc;blr thunks.
+;;;; hle.lisp - Cafe OS's calls that are implemented (svc.lisp), via declarative hooks and 8-byte sc;blr thunks [WUT].
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each registered Cafe OS symbol gets a fixed thunk slot at (+ +hle-thunk-base+ (* id 8)):
@@ -7,6 +7,9 @@
 ;;;; When Espresso executes sc inside [+hle-thunk-base+, +hle-thunk-base+ + +hle-thunk-size+),
 ;;;; the board's run loop calls (cafe-dispatch cpu id), clears ppu-exc and advances pc to +4 (blr)
 ;;;; so control returns cleanly to the caller with r3/r4 set.
+;;;;
+;;;; Unknown function imports (.fimport_*) get deduplicated named thunk slots in [+cafe-unk-base+,
+;;;; +cafe-unk-base+ + +cafe-unk-max+) and log their symbol name once on first call at log level >= 1.
 ;;;;
 ;;;; DEFCAFE takes a call's prototype from its declaration and registers it on src/core/hook.lisp
 ;;;; (hook-declare-syscall, hook-layout, hook-ret-place, and define-swi-dispatch on :ppc32-eabi),
@@ -23,7 +26,8 @@
 ;;; ---- what a board gives (src/sys/wiiu/cafehw.lisp) -------------------------------------------
 ;;; The screen is 0 (the TV) or 1 (the GamePad). The TV's format is 0 (RGBA8888) or 1 (RGB565).
 
-(declaim (notinline cafe-hw-read8 cafe-hw-read32 cafe-hw-write32 cafe-hw-backing cafe-hw-exit
+(declaim (notinline cafe-hw-read8 cafe-hw-write8 cafe-hw-read32 cafe-hw-write32 cafe-hw-backing
+                    cafe-hw-mem-base cafe-hw-mem-size cafe-hw-exit
                     cafe-hw-fb cafe-hw-fb-width cafe-hw-fb-height cafe-hw-fb-stride cafe-hw-set-fb
                     cafe-hw-set-screen-buffer cafe-hw-set-tv-size cafe-hw-set-tv-format cafe-hw-set-enable
                     cafe-hw-flip cafe-hw-vsync cafe-hw-swap-count cafe-hw-flip-count cafe-hw-vbl-count
@@ -33,6 +37,11 @@
   "the byte at effective address EA"
   (declare (ignorable ea))
   (error "CAFE-HW-READ8: the board defines none"))
+
+(defun cafe-hw-write8 (ea v)
+  "write the byte V at effective address EA"
+  (declare (ignorable ea v))
+  (error "CAFE-HW-WRITE8: the board defines none"))
 
 (defun cafe-hw-read32 (ea)
   "the word at effective address EA"
@@ -48,6 +57,16 @@
   "the backing address of guest RAM at ADDR, or #xFFFFFFFF"
   (declare (ignorable addr))
   (error "CAFE-HW-BACKING: the board defines none"))
+
+(defun cafe-hw-mem-base (kind)
+  "the guest base address of arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG)"
+  (declare (ignorable kind))
+  (error "CAFE-HW-MEM-BASE: the board defines none"))
+
+(defun cafe-hw-mem-size (kind)
+  "the size in bytes of arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG)"
+  (declare (ignorable kind))
+  (error "CAFE-HW-MEM-SIZE: the board defines none"))
 
 (defun cafe-hw-exit (code)
   "the program is over with status CODE"
@@ -123,47 +142,159 @@
   "the GamePad's held buttons"
   (error "CAFE-HW-PAD-HOLD: the board defines none"))
 
+;;; ---- Cafe OS HLE memory layout inside +hle-data-base+ (32 KiB) [WUT] ------------------------
+
 (defconstant +heap-start+ #x12000000)
 (defconstant +heap-end+ (if (< (build-value :mem-size #x100000000) #x50000000) #x14000000 #x4E000000))
 
-(defconstant +cafe-data-end+ (- (+ +hle-thunk-base+ +hle-thunk-size+) 64))
-(defconstant +cafe-data-max+ 256)
+(defconstant +cafe-sysinfo-addr+    +hle-data-base+)                 ; 0x0000..0x001F OSSystemInfo (32 B)
+(defconstant +cafe-exp-funcs-addr+  (+ +hle-data-base+ #x0020))      ; 0x0020..0x0027 MEMAllocatorFunctions (Exp)
+(defconstant +cafe-frm-funcs-addr+  (+ +hle-data-base+ #x0028))      ; 0x0028..0x002F MEMAllocatorFunctions (Frm)
+(defconstant +cafe-threads-base+    (+ +hle-data-base+ #x0040))      ; 0x0040..0x141F 3 x OSThread (0x6A0 B each)
+(defconstant +cafe-thread-size+     #x06A0)
+(defconstant +cafe-base-mem1-heap+  (+ +hle-data-base+ #x1440))      ; 32 B ExpHeap header for MEM_BASE_HEAP_MEM1
+(defconstant +cafe-base-mem2-heap+  (+ +hle-data-base+ #x1460))      ; 32 B ExpHeap header for MEM_BASE_HEAP_MEM2
+(defconstant +cafe-base-fg-heap+    (+ +hle-data-base+ #x1480))      ; 32 B ExpHeap header for MEM_BASE_HEAP_FG
+(defconstant +cafe-data-alloc-base+ (+ +hle-data-base+ #x1500))      ; .dimport_* dynamic slots
+(defconstant +cafe-data-end+        (- (+ +hle-thunk-base+ +hle-thunk-size+) 64))
+(defconstant +cafe-data-max+        256)
+(defconstant +cafe-unk-name-stride+ 48)
 
-(declaim (type u32 *cafe-calls* *os-report-len* *heap-ptr* *cafe-data-cursor* *cafe-data-count*)
+;; Heap header magic words and struct tags [WUT]
+(defconstant +mem-exp-magic+  #x45585048) ; "EXPH"
+(defconstant +mem-frm-magic+  #x46524D48) ; "FRMH"
+(defconstant +os-thread-tag+  #x74487244) ; "tHrD"
+(defconstant +os-event-tag+   #x65566E54) ; "eVnT"
+(defconstant +os-sema-tag+    #x73506852) ; "sPhR"
+(defconstant +os-msgq-tag+    #x6D536751) ; "mSgQ"
+
+(declaim (type u32 *cafe-calls* *cafe-unk-calls* *os-report-len* *heap-ptr*
+               *cafe-data-cursor* *cafe-data-count* *cafe-unk-count*
+               *cafe-base-mem1* *cafe-base-mem2* *cafe-base-fg* *cafe-tls-base*)
          (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*)
-         (type (simple-array (unsigned-byte 32) (256)) *cafe-data-hashes* *cafe-data-addrs*))
+         (type (simple-array (unsigned-byte 32) (256)) *cafe-data-hashes* *cafe-data-addrs*)
+         (type (simple-array (unsigned-byte 32) (768)) *cafe-unk-hashes*)
+         (type (simple-array (unsigned-byte 8) (768)) *cafe-unk-lens* *cafe-unk-seen*)
+         (type (simple-array (unsigned-byte 8) (36864)) *cafe-unk-names*))
 (defparameter *cafe-calls* 0)
+(defparameter *cafe-unk-calls* 0)
 (defparameter *os-report-len* 0)
 (defparameter *os-report-buf* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *heap-ptr* +heap-start+)
-(defparameter *cafe-data-cursor* +hle-data-base+)
+(defparameter *cafe-data-cursor* +cafe-data-alloc-base+)
 (defparameter *cafe-data-count* 0)
 (defparameter *cafe-data-hashes* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *cafe-data-addrs* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cafe-unk-count* 0)
+(defparameter *cafe-unk-hashes* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cafe-unk-lens* (make-array 768 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cafe-unk-seen* (make-array 768 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cafe-unk-names* (make-array 36864 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cafe-base-mem1* +cafe-base-mem1-heap+)
+(defparameter *cafe-base-mem2* +cafe-base-mem2-heap+)
+(defparameter *cafe-base-fg* +cafe-base-fg-heap+)
+(defparameter *cafe-tls-base* 0)
 
 (defun cafe-thunk-addr (id)
   "Guest address of Cafe OS HLE thunk slot ID."
   (declare (type u32 id))
   (+ +hle-thunk-base+ (* id 8)))
 
+(defun cafe-install-thunk (id)
+  "Write one 8-byte (sc; blr) thunk at slot ID."
+  (declare (type u32 id))
+  (let ((a (cafe-thunk-addr id)))
+    (declare (type u32 a))
+    (mem-write 32 a #x44000002)        ; sc
+    (mem-write 32 (+ a 4) #x4E800020)) ; blr
+  nil)
+
 (defun cafe-install-thunks ()
-  "Populate 8-byte (sc; blr) stubs at +hle-thunk-base+ for all Cafe OS IDs."
+  "Populate 8-byte (sc; blr) stubs at +hle-thunk-base+ for all declared Cafe OS IDs."
   (dotimes (i +cafe-max-id+)
-    (let ((a (cafe-thunk-addr i)))
-      (declare (type u32 a))
-      (mem-write 32 a #x44000002)        ; sc
-      (mem-write 32 (+ a 4) #x4E800020))) ; blr
+    (cafe-install-thunk i))
+  nil)
+
+(defun cafe-thread-addr (core)
+  "Guest OSThread* address for Espresso CORE (0..2)."
+  (declare (type u32 core))
+  (let ((c (if (< core 3) core 1)))
+    (declare (type u32 c))
+    (wrap 32 (+ +cafe-threads-base+ (* c +cafe-thread-size+)))))
+
+(defun cafe-init-heap-header (hdr magic start end flags)
+  "Initialise a 32-byte Cafe OS heap header at guest backing address HDR."
+  (declare (type u32 hdr magic start end flags))
+  (cafe-hw-write32 hdr magic)
+  (cafe-hw-write32 (wrap 32 (+ hdr 4)) start)
+  (cafe-hw-write32 (wrap 32 (+ hdr 8)) end)
+  (cafe-hw-write32 (wrap 32 (+ hdr 12)) start) ; head cursor
+  (cafe-hw-write32 (wrap 32 (+ hdr 16)) end)   ; tail cursor
+  (cafe-hw-write32 (wrap 32 (+ hdr 20)) 0)     ; last-alloc ptr
+  (cafe-hw-write32 (wrap 32 (+ hdr 24)) 0)     ; last-alloc size
+  (cafe-hw-write32 (wrap 32 (+ hdr 28)) flags)
+  nil)
+
+(defun cafe-init-system-structs ()
+  "Populate OSSystemInfo, MEMAllocatorFunctions, per-core OSThread and base heaps in +hle-data-base+ [WUT]."
+  ;; OSSystemInfo (0x20 bytes at +cafe-sysinfo-addr+)
+  (mem-write 32 +cafe-sysinfo-addr+ 248625000)              ; +0x00 busClockSpeed
+  (mem-write 32 (+ +cafe-sysinfo-addr+ 4) 1243125000)       ; +0x04 coreClockSpeed
+  (mem-write 32 (+ +cafe-sysinfo-addr+ 8) 0)                ; +0x08 baseTime hi
+  (mem-write 32 (+ +cafe-sysinfo-addr+ 12) 0)               ; +0x0C baseTime lo
+  (mem-write 32 (+ +cafe-sysinfo-addr+ 16) #x00080000)      ; +0x10 l2CacheSize[0] = 512 KiB
+  (mem-write 32 (+ +cafe-sysinfo-addr+ 20) #x00200000)      ; +0x14 l2CacheSize[1] = 2 MiB
+  (mem-write 32 (+ +cafe-sysinfo-addr+ 24) #x00080000)      ; +0x18 l2CacheSize[2] = 512 KiB
+  (mem-write 32 (+ +cafe-sysinfo-addr+ 28) 5)               ; +0x1C coreClockRatio
+  ;; MEMAllocatorFunctions vtables (both delegate to MEMAllocFromAllocator / MEMFreeToAllocator)
+  (let ((afn (cafe-thunk-addr +cafe-mem-alloc-from-allocator+))
+        (ffn (cafe-thunk-addr +cafe-mem-free-to-allocator+)))
+    (declare (type u32 afn ffn))
+    (mem-write 32 +cafe-exp-funcs-addr+ afn)
+    (mem-write 32 (+ +cafe-exp-funcs-addr+ 4) ffn)
+    (mem-write 32 +cafe-frm-funcs-addr+ afn)
+    (mem-write 32 (+ +cafe-frm-funcs-addr+ 4) ffn))
+  ;; Per-core OSThread structs (0x6A0 bytes each, offsets verified against [WUT] coreinit/thread.h)
+  (dotimes (c 3)
+    (let ((th (cafe-thread-addr c))
+          (stk-top (wrap 32 (- #x10FF0000 (* c #x40000)))))
+      (declare (type u32 th stk-top))
+      (mem-write 32 (+ th #x320) +os-thread-tag+)
+      (mem-write 8 (+ th #x324) 2)                          ; OS_THREAD_STATE_RUNNING
+      (mem-write 8 (+ th #x325) (ash 1 c))                  ; affinity attr bit
+      (mem-write 16 (+ th #x326) c)                         ; id
+      (mem-write 32 (+ th #x32C) 16)                        ; priority
+      (mem-write 32 (+ th #x330) 16)                        ; basePriority
+      (mem-write 32 (+ th #x394) stk-top)                   ; stackStart (high end)
+      (mem-write 32 (+ th #x398) (wrap 32 (- stk-top #x40000))) ; stackEnd (low end)
+      (mem-write 32 (+ th #x5BC) 2)))                       ; OS_THREAD_TYPE_APP
+  ;; Base heaps: MEM1, MEM2 (starting at +heap-start+), FG/MEM0
+  (let ((m1b (cafe-hw-mem-base 1))
+        (m1s (cafe-hw-mem-size 1))
+        (fgb (cafe-hw-mem-base 8))
+        (fgs (cafe-hw-mem-size 8)))
+    (declare (type u32 m1b m1s fgb fgs))
+    (cafe-init-heap-header +cafe-base-mem1-heap+ +mem-exp-magic+ m1b (wrap 32 (+ m1b m1s)) 0)
+    (cafe-init-heap-header +cafe-base-mem2-heap+ +mem-exp-magic+ +heap-start+ +heap-end+ 0)
+    (cafe-init-heap-header +cafe-base-fg-heap+ +mem-exp-magic+ fgb (wrap 32 (+ fgb fgs)) 0))
+  (setq *cafe-base-mem1* +cafe-base-mem1-heap+
+        *cafe-base-mem2* +cafe-base-mem2-heap+
+        *cafe-base-fg* +cafe-base-fg-heap+)
   nil)
 
 (defun cafe-reset ()
-  (setq *cafe-calls* 0 *os-report-len* 0 *heap-ptr* +heap-start+
-        *cafe-data-cursor* +hle-data-base+ *cafe-data-count* 0)
+  (setq *cafe-calls* 0 *cafe-unk-calls* 0 *os-report-len* 0 *heap-ptr* +heap-start+
+        *cafe-data-cursor* +cafe-data-alloc-base+ *cafe-data-count* 0
+        *cafe-unk-count* 0 *cafe-tls-base* 0)
   (dotimes (i 1024) (setf (aref *os-report-buf* i) 0))
   (dotimes (i +cafe-data-max+)
     (setf (aref *cafe-data-hashes* i) 0 (aref *cafe-data-addrs* i) 0))
+  (dotimes (i +cafe-unk-max+)
+    (setf (aref *cafe-unk-hashes* i) 0 (aref *cafe-unk-lens* i) 0 (aref *cafe-unk-seen* i) 0))
   (dotimes (i #x2000)
     (mem-write 32 (wrap 32 (+ +hle-data-base+ (* i 4))) 0))
   (cafe-install-thunks)
+  (cafe-init-system-structs)
   nil)
 
 (defun cafe-fnv32-guest (addr)
@@ -179,17 +310,155 @@
               p (wrap 32 (+ p 1))
               n (+ n 1))))))
 
-;;; ---- HLE helpers ---------------------------------------------------------------------------
+(defun cafe-register-unknown-import (name-backing-addr)
+  "Assign a deduplicated thunk slot (>= +cafe-unk-base+) and save the symbol name for first-call logging."
+  (declare (type u32 name-backing-addr))
+  (let ((h (cafe-fnv32-guest name-backing-addr)))
+    (declare (type u32 h))
+    (dotimes (i *cafe-unk-count*)
+      (when (= (aref *cafe-unk-hashes* i) h)
+        (return-from cafe-register-unknown-import (cafe-thunk-addr (+ +cafe-unk-base+ i)))))
+    (if (>= *cafe-unk-count* +cafe-unk-max+)
+        (cafe-thunk-addr +cafe-unknown-stub+)
+        (let* ((slot *cafe-unk-count*)
+               (id (+ +cafe-unk-base+ slot))
+               (off (* slot +cafe-unk-name-stride+))
+               (len 0))
+          (declare (type u32 slot id off len))
+          (loop while (< len +cafe-unk-name-stride+) do
+            (let ((b (mem-read 8 (wrap 32 (+ name-backing-addr len)))))
+              (declare (type u8 b))
+              (when (= b 0) (return))
+              (setf (aref *cafe-unk-names* (+ off len)) b)
+              (setq len (+ len 1))))
+          (setf (aref *cafe-unk-hashes* slot) h
+                (aref *cafe-unk-lens* slot) len
+                (aref *cafe-unk-seen* slot) 0
+                *cafe-unk-count* (+ slot 1))
+          (cafe-install-thunk id)
+          (cafe-thunk-addr id)))))
+
+(defun cafe-note-unknown-call (id)
+  "Log an unimplemented Cafe OS import name once at log level >= 1 and count it."
+  (declare (type u32 id))
+  (setq *cafe-unk-calls* (+ *cafe-unk-calls* 1))
+  (when (and (>= id +cafe-unk-base+) (< id (+ +cafe-unk-base+ *cafe-unk-count*)))
+    (let ((slot (- id +cafe-unk-base+)))
+      (declare (type u32 slot))
+      (when (= (aref *cafe-unk-seen* slot) 0)
+        (setf (aref *cafe-unk-seen* slot) 1)
+        (when (>= *fmt-verbose* 1)
+          (say-on 1 "cafe: unimplemented ")
+          (let ((off (* slot +cafe-unk-name-stride+))
+                (len (aref *cafe-unk-lens* slot)))
+            (declare (type u32 off len))
+            (dotimes (i len)
+              (host-write-char (aref *cafe-unk-names* (+ off i)))))
+          (host-newline)))))
+  nil)
+
+;;; ---- HLE helpers (heaps, memory ops, reporting, OSScreen) -----------------------------------
+
+(defun cafe-heap-alloc (heap size align-u32)
+  "Allocate SIZE bytes with signed alignment ALIGN-U32 from Cafe OS heap at HEAP (>0 head, <0 tail)."
+  (declare (type u32 heap size align-u32))
+  (when (= heap 0) (return-from cafe-heap-alloc 0))
+  (let* ((head (cafe-hw-read32 (wrap 32 (+ heap 12))))
+         (tail (cafe-hw-read32 (wrap 32 (+ heap 16))))
+         (sz (if (> size 0) size 4))
+         (sa (sext 32 align-u32)))
+    (declare (type u32 head tail sz) (type (signed-byte 32) sa))
+    (if (< sa 0)
+        (let* ((mag (wrap 32 (- 0 sa)))
+               (al (if (and (> mag 0) (= (logand mag (- mag 1)) 0)) mag 4)))
+          (declare (type u32 mag al))
+          (if (or (< tail head) (< (- tail head) sz))
+              0
+              (let ((p (logand (wrap 32 (- tail sz)) (lognot (- al 1)))))
+                (declare (type u32 p))
+                (if (< p head)
+                    0
+                    (progn
+                      (cafe-hw-write32 (wrap 32 (+ heap 16)) p)
+                      p)))))
+        (let* ((al (if (and (> sa 0) (= (logand sa (- sa 1)) 0)) (wrap 32 sa) 4))
+               (p64 (logand (+ (the u64 head) (- al 1)) (lognot (the u64 (- al 1)))))
+               (end64 (+ p64 sz)))
+          (declare (type u32 al) (type u64 p64 end64))
+          (if (> end64 (the u64 tail))
+              0
+              (let ((p (wrap 32 p64))
+                    (nxt (wrap 32 end64)))
+                (declare (type u32 p nxt))
+                (cafe-hw-write32 (wrap 32 (+ heap 12)) nxt)
+                (cafe-hw-write32 (wrap 32 (+ heap 20)) p)
+                (cafe-hw-write32 (wrap 32 (+ heap 24)) sz)
+                (when (= heap +cafe-base-mem2-heap+)
+                  (setq *heap-ptr* nxt))
+                p))))))
+
+(defun cafe-heap-free (heap ptr)
+  "Reclaim PTR when it is the most recent head allocation of HEAP."
+  (declare (type u32 heap ptr))
+  (when (and (/= heap 0) (/= ptr 0))
+    (let ((last (cafe-hw-read32 (wrap 32 (+ heap 20)))))
+      (declare (type u32 last))
+      (when (= ptr last)
+        (cafe-hw-write32 (wrap 32 (+ heap 12)) ptr)
+        (cafe-hw-write32 (wrap 32 (+ heap 20)) 0)
+        (cafe-hw-write32 (wrap 32 (+ heap 24)) 0)
+        (when (= heap +cafe-base-mem2-heap+)
+          (setq *heap-ptr* ptr)))))
+  nil)
+
+(defun cafe-heap-allocatable (heap align-u32)
+  "Largest block allocatable from HEAP at alignment ALIGN-U32."
+  (declare (type u32 heap align-u32))
+  (when (= heap 0) (return-from cafe-heap-allocatable 0))
+  (let* ((head (cafe-hw-read32 (wrap 32 (+ heap 12))))
+         (tail (cafe-hw-read32 (wrap 32 (+ heap 16))))
+         (sa (sext 32 align-u32))
+         (mag (if (< sa 0) (wrap 32 (- 0 sa)) (wrap 32 sa)))
+         (al (if (and (> mag 0) (= (logand mag (- mag 1)) 0)) mag 4))
+         (p64 (logand (+ (the u64 head) (- al 1)) (lognot (the u64 (- al 1))))))
+    (declare (type u32 head tail mag al) (type (signed-byte 32) sa) (type u64 p64))
+    (if (>= p64 (the u64 tail)) 0 (wrap 32 (- (the u64 tail) p64)))))
+
+(defun cafe-heap-total-free (heap)
+  (declare (type u32 heap))
+  (when (= heap 0) (return-from cafe-heap-total-free 0))
+  (let ((head (cafe-hw-read32 (wrap 32 (+ heap 12))))
+        (tail (cafe-hw-read32 (wrap 32 (+ heap 16)))))
+    (declare (type u32 head tail))
+    (if (>= head tail) 0 (wrap 32 (- tail head)))))
 
 (defun cafe-alloc (size align)
+  "Allocate from the default MEM2 base heap (default align 64 when ALIGN is 0)."
   (declare (type u32 size align))
-  (let* ((al (if (and (> align 0) (= (logand align (- align 1)) 0)) align 64))
-         (p (logand (+ *heap-ptr* (- al 1)) (lognot (- al 1))))
-         (sz (if (> size 0) size 4)))
-    (declare (type u32 al p sz))
-    (if (> (+ p sz) +heap-end+)
-        0
-        (progn (setq *heap-ptr* (+ p sz)) p))))
+  (cafe-heap-alloc *cafe-base-mem2* size (if (= align 0) 64 align)))
+
+(defun cafe-mem-move (dst src size)
+  "Overlap-safe byte copy from guest SRC to DST."
+  (declare (type u32 dst src size))
+  (when (and (/= dst src) (> size 0))
+    (if (and (> dst src) (< dst (wrap 32 (+ src size))))
+        (let ((i size))
+          (declare (type u32 i))
+          (loop while (> i 0) do
+            (setq i (- i 1))
+            (cafe-hw-write8 (wrap 32 (+ dst i)) (cafe-hw-read8 (wrap 32 (+ src i))))))
+        (dotimes (i size)
+          (cafe-hw-write8 (wrap 32 (+ dst i)) (cafe-hw-read8 (wrap 32 (+ src i)))))))
+  dst)
+
+(defun cafe-mem-set (dst val size)
+  "Fill SIZE guest bytes at DST with low 8 bits of VAL."
+  (declare (type u32 dst val size))
+  (let ((b (ldb (byte 8 0) val)))
+    (declare (type u8 b))
+    (dotimes (i size)
+      (cafe-hw-write8 (wrap 32 (+ dst i)) b)))
+  dst)
 
 (defun cafe-capture-report (ea)
   "Copy NUL-terminated message from guest EA into *os-report-buf*."
@@ -298,6 +567,8 @@
            ,(cafe-ret-form ret-place `(progn ,@body)))
          nil))))
 
+;;; ---- coreinit / OSScreen / GX2 / VPAD / ProcUI implementations ------------------------------
+
 (defcafe exit
   (cafe-hw-exit code)
   nil)
@@ -321,11 +592,14 @@
 (defcafe os-alloc
   (cafe-alloc size align))
 
+(defcafe mem-alloc-default
+  (cafe-heap-alloc *cafe-base-mem2* size 4))
+
 (defcafe os-free
+  (cafe-heap-free *cafe-base-mem2* ptr)
   0)
 
-(defcafe os-screen-init
-  0)
+(defcafe os-screen-init 0)
 
 (defcafe os-screen-get-buf-size
   (* (cafe-hw-fb-stride disp) (cafe-hw-fb-height disp) 4))
@@ -350,11 +624,8 @@
   (when (= disp 0) (cafe-hw-flip))
   0)
 
-(defcafe gx2-init
-  0)
-
-(defcafe gx2-shutdown
-  0)
+(defcafe gx2-init 0)
+(defcafe gx2-shutdown 0)
 
 (defcafe gx2-set-tv-buf
   (cafe-hw-set-fb 0 addr)
@@ -392,8 +663,7 @@
   (cafe-hw-flip)
   0)
 
-(defcafe gx2-flush
-  0)
+(defcafe gx2-flush 0)
 
 (defcafe gx2-wait-vsync
   (cafe-hw-vsync)
@@ -406,8 +676,7 @@
   (when (/= vbl-ptr 0) (cafe-hw-write32 vbl-ptr (cafe-hw-vbl-count)))
   0)
 
-(defcafe vpad-init
-  0)
+(defcafe vpad-init 0)
 
 (defcafe vpad-read
   ;; Write VPADStatus: hold at +0, trigger at +4, release at +8; error=0 at *err-ptr
@@ -418,17 +687,328 @@
   (when (/= err-ptr 0) (cafe-hw-write32 err-ptr 0))
   1)
 
-(defcafe procui-init
-  0)
+(defcafe procui-init 0)
+(defcafe procui-process 0) ; PROCUI_STATUS_IN_FOREGROUND
+(defcafe procui-shutdown 0)
 
-(defcafe procui-process
-  0) ; PROCUI_STATUS_IN_FOREGROUND
+;;; ---- coreinit memory, cache, system info, heaps, threads, sync and CRT [WUT] ----------------
 
-(defcafe procui-shutdown
-  0)
+(defcafe os-block-move
+  (cafe-mem-move dst src size))
+
+(defcafe os-block-set
+  (cafe-mem-set dst val size))
+
+(defcafe dc-zero-range
+  (cafe-mem-set addr 0 size)
+  nil)
+
+(defcafe dc-noop nil)
+
+(defcafe os-get-mem-bound
+  ;; OSMemoryType: 1 = OS_MEM1, 2 = OS_MEM2 [WUT]
+  (let ((base (cafe-hw-mem-base kind))
+        (sz (cafe-hw-mem-size kind)))
+    (declare (type u32 base sz))
+    (if (= sz 0)
+        #xFFFFFFFF
+        (progn
+          (when (/= out-addr 0) (cafe-hw-write32 out-addr base))
+          (when (/= out-size 0) (cafe-hw-write32 out-size sz))
+          0))))
+
+(defcafe os-get-system-info
+  +cafe-sysinfo-addr+)
+
+(defcafe os-is-addr-valid
+  (if (/= (cafe-hw-backing addr) #xFFFFFFFF) 1 0))
+
+(defcafe os-is-debugger 0)
+
+(defcafe os-get-stack-ptr
+  (wrap 32 (aref (ppu-gpr cpu) 1)))
+
+(defcafe os-fatal
+  (when (/= msg 0) (cafe-capture-report msg))
+  (cafe-hw-exit 1)
+  nil)
+
+(defcafe os-get-current-thread
+  (cafe-thread-addr (aref (ppu-spr cpu) +spr-pir+)))
+
+(defcafe os-get-thread-spec
+  (if (< id 16)
+      (cafe-hw-read32 (wrap 32 (+ (cafe-thread-addr (aref (ppu-spr cpu) +spr-pir+)) #x57C (* id 4))))
+      0))
+
+(defcafe os-set-thread-spec
+  (when (< id 16)
+    (cafe-hw-write32 (wrap 32 (+ (cafe-thread-addr (aref (ppu-spr cpu) +spr-pir+)) #x57C (* id 4))) val))
+  nil)
+
+(defcafe os-get-thread-prio
+  (if (/= thread 0) (cafe-hw-read32 (wrap 32 (+ thread #x32C))) 16))
+
+(defcafe os-set-thread-prio
+  (when (/= thread 0)
+    (cafe-hw-write32 (wrap 32 (+ thread #x32C)) prio)
+    (cafe-hw-write32 (wrap 32 (+ thread #x330)) prio))
+  1)
+
+(defcafe os-get-thread-aff
+  (if (/= thread 0) (cafe-hw-read8 (wrap 32 (+ thread #x325))) 2))
+
+(defcafe os-set-thread-aff
+  (when (/= thread 0)
+    (cafe-hw-write8 (wrap 32 (+ thread #x325)) (ldb (byte 8 0) mask)))
+  1)
+
+(defcafe os-set-thread-name
+  (when (/= thread 0)
+    (cafe-hw-write32 (wrap 32 (+ thread #x5C0)) name))
+  nil)
+
+(defcafe os-yield-thread nil)
+(defcafe os-sleep-ticks nil)
+(defcafe os-init-thread-queue
+  (when (/= queue 0) (cafe-mem-set queue 0 16))
+  nil)
+
+(defcafe os-init-mutex
+  (when (/= mtx 0) (cafe-mem-set mtx 0 44))
+  nil)
+
+(defcafe os-lock-mutex nil)
+(defcafe os-trylock-mutex 1)
+(defcafe os-unlock-mutex nil)
+
+(defcafe os-init-event
+  ;; OSEvent [WUT]: +0x00 tag, +0x0C value, +0x20 mode
+  (when (/= ev 0)
+    (cafe-mem-set ev 0 #x24)
+    (cafe-hw-write32 ev +os-event-tag+)
+    (cafe-hw-write32 (wrap 32 (+ ev #x0C)) (if (/= val 0) 1 0))
+    (cafe-hw-write32 (wrap 32 (+ ev #x20)) mode))
+  nil)
+
+(defcafe os-signal-event
+  (when (/= ev 0)
+    (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 1))
+  nil)
+
+(defcafe os-reset-event
+  (when (/= ev 0)
+    (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 0))
+  nil)
+
+(defcafe os-wait-event
+  ;; Mode 1 = auto-reset: clear value after waking; single-threaded HLE returns 1 (signalled)
+  (when (/= ev 0)
+    (when (= (cafe-hw-read32 (wrap 32 (+ ev #x20))) 1)
+      (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 0)))
+  1)
+
+(defcafe os-init-sema
+  ;; OSSemaphore [WUT]: +0x00 tag, +0x0C count
+  (when (/= sem 0)
+    (cafe-mem-set sem 0 #x20)
+    (cafe-hw-write32 sem +os-sema-tag+)
+    (cafe-hw-write32 (wrap 32 (+ sem #x0C)) count))
+  nil)
+
+(defcafe os-signal-sema
+  (if (= sem 0)
+      0
+      (let ((c (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
+        (declare (type u32 c))
+        (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (+ c 1)))
+        c)))
+
+(defcafe os-wait-sema
+  (if (= sem 0)
+      0
+      (let ((c (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
+        (declare (type u32 c))
+        (when (> c 0)
+          (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (- c 1))))
+        c)))
+
+(defcafe os-get-sema-count
+  (if (= sem 0) 0 (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
+
+(defcafe os-init-msgq
+  ;; OSMessageQueue [WUT]: +0x00 tag, +0x2C messages, +0x30 size, +0x34 first, +0x38 used
+  (when (/= mq 0)
+    (cafe-mem-set mq 0 #x3C)
+    (cafe-hw-write32 mq +os-msgq-tag+)
+    (cafe-hw-write32 (wrap 32 (+ mq #x2C)) msgs)
+    (cafe-hw-write32 (wrap 32 (+ mq #x30)) count))
+  nil)
+
+(defcafe os-send-msg
+  (if (or (= mq 0) (= msg 0))
+      0
+      (let ((buf (cafe-hw-read32 (wrap 32 (+ mq #x2C))))
+            (cap (cafe-hw-read32 (wrap 32 (+ mq #x30))))
+            (first (cafe-hw-read32 (wrap 32 (+ mq #x34))))
+            (used (cafe-hw-read32 (wrap 32 (+ mq #x38)))))
+        (declare (type u32 buf cap first used))
+        (if (or (= buf 0) (= cap 0) (>= used cap))
+            0
+            (let ((slot (if (/= (logand flags 2) 0)
+                            (if (= first 0) (- cap 1) (- first 1))
+                            (mod (+ first used) cap))))
+              (declare (type u32 slot))
+              (when (/= (logand flags 2) 0)
+                (cafe-hw-write32 (wrap 32 (+ mq #x34)) slot))
+              (cafe-mem-move (wrap 32 (+ buf (* slot 16))) msg 16)
+              (cafe-hw-write32 (wrap 32 (+ mq #x38)) (+ used 1))
+              1)))))
+
+(defcafe os-recv-msg
+  (if (or (= mq 0) (= msg 0))
+      0
+      (let ((buf (cafe-hw-read32 (wrap 32 (+ mq #x2C))))
+            (cap (cafe-hw-read32 (wrap 32 (+ mq #x30))))
+            (first (cafe-hw-read32 (wrap 32 (+ mq #x34))))
+            (used (cafe-hw-read32 (wrap 32 (+ mq #x38)))))
+        (declare (type u32 buf cap first used))
+        (if (or (= buf 0) (= cap 0) (= used 0))
+            0
+            (progn
+              (cafe-mem-move msg (wrap 32 (+ buf (* first 16))) 16)
+              (cafe-hw-write32 (wrap 32 (+ mq #x34)) (mod (+ first 1) cap))
+              (cafe-hw-write32 (wrap 32 (+ mq #x38)) (- used 1))
+              1)))))
+
+(defcafe os-peek-msg
+  (if (or (= mq 0) (= msg 0))
+      0
+      (let ((buf (cafe-hw-read32 (wrap 32 (+ mq #x2C))))
+            (first (cafe-hw-read32 (wrap 32 (+ mq #x34))))
+            (used (cafe-hw-read32 (wrap 32 (+ mq #x38)))))
+        (declare (type u32 buf first used))
+        (if (or (= buf 0) (= used 0))
+            0
+            (progn
+              (cafe-mem-move msg (wrap 32 (+ buf (* first 16))) 16)
+              1)))))
+
+(defcafe mem-get-base-heap
+  ;; MEMBaseHeapType [WUT]: 0 = MEM1, 1 = MEM2, 8 = FG
+  (case arena
+    (0 *cafe-base-mem1*)
+    (1 *cafe-base-mem2*)
+    (8 *cafe-base-fg*)
+    (otherwise 0)))
+
+(defcafe mem-set-base-heap
+  (case arena
+    (0 (let ((old *cafe-base-mem1*)) (declare (type u32 old)) (setq *cafe-base-mem1* heap) old))
+    (1 (let ((old *cafe-base-mem2*)) (declare (type u32 old)) (setq *cafe-base-mem2* heap) old))
+    (8 (let ((old *cafe-base-fg*)) (declare (type u32 old)) (setq *cafe-base-fg* heap) old))
+    (otherwise 0)))
+
+(defcafe mem-create-exp-heap
+  (if (or (= addr 0) (< size 64))
+      0
+      (let ((start (logand (+ addr 47) #xFFFFFFF0))
+            (end (wrap 32 (+ addr size))))
+        (declare (type u32 start end))
+        (cafe-init-heap-header addr +mem-exp-magic+ start end flags)
+        addr)))
+
+(defcafe mem-destroy-exp-heap heap)
+
+(defcafe mem-alloc-exp-heap
+  (cafe-heap-alloc heap size align))
+
+(defcafe mem-free-exp-heap
+  (cafe-heap-free heap ptr)
+  nil)
+
+(defcafe mem-exp-allocatable
+  (cafe-heap-allocatable heap align))
+
+(defcafe mem-exp-total-free
+  (cafe-heap-total-free heap))
+
+(defcafe mem-create-frm-heap
+  (if (or (= addr 0) (< size 64))
+      0
+      (let ((start (logand (+ addr 47) #xFFFFFFF0))
+            (end (wrap 32 (+ addr size))))
+        (declare (type u32 start end))
+        (cafe-init-heap-header addr +mem-frm-magic+ start end flags)
+        addr)))
+
+(defcafe mem-destroy-frm-heap heap)
+
+(defcafe mem-alloc-frm-heap
+  (cafe-heap-alloc heap size align))
+
+(defcafe mem-free-frm-heap
+  ;; mode bit 0: reset head; bit 1: reset tail [WUT]
+  (when (/= heap 0)
+    (when (/= (logand mode 1) 0)
+      (cafe-hw-write32 (wrap 32 (+ heap 12)) (cafe-hw-read32 (wrap 32 (+ heap 4)))))
+    (when (/= (logand mode 2) 0)
+      (cafe-hw-write32 (wrap 32 (+ heap 16)) (cafe-hw-read32 (wrap 32 (+ heap 8))))))
+  nil)
+
+(defcafe mem-frm-allocatable
+  (cafe-heap-allocatable heap align))
+
+(defcafe mem-init-alloc-exp
+  ;; MEMAllocator [WUT]: +0x00 funcs, +0x04 heap, +0x08 align, +0x0C param2
+  (when (/= alloc 0)
+    (cafe-hw-write32 alloc +cafe-exp-funcs-addr+)
+    (cafe-hw-write32 (wrap 32 (+ alloc 4)) heap)
+    (cafe-hw-write32 (wrap 32 (+ alloc 8)) align)
+    (cafe-hw-write32 (wrap 32 (+ alloc 12)) 0))
+  nil)
+
+(defcafe mem-init-alloc-frm
+  (when (/= alloc 0)
+    (cafe-hw-write32 alloc +cafe-frm-funcs-addr+)
+    (cafe-hw-write32 (wrap 32 (+ alloc 4)) heap)
+    (cafe-hw-write32 (wrap 32 (+ alloc 8)) align)
+    (cafe-hw-write32 (wrap 32 (+ alloc 12)) 0))
+  nil)
+
+(defcafe mem-alloc-from-allocator
+  (if (= alloc 0)
+      0
+      (let ((heap (cafe-hw-read32 (wrap 32 (+ alloc 4))))
+            (align (cafe-hw-read32 (wrap 32 (+ alloc 8)))))
+        (declare (type u32 heap align))
+        (cafe-heap-alloc heap size align))))
+
+(defcafe mem-free-to-allocator
+  (when (/= alloc 0)
+    (let ((funcs (cafe-hw-read32 alloc))
+          (heap (cafe-hw-read32 (wrap 32 (+ alloc 4)))))
+      (declare (type u32 funcs heap))
+      (when (= funcs +cafe-exp-funcs-addr+)
+        (cafe-heap-free heap ptr))))
+  nil)
+
+(defcafe tls-get-addr
+  ;; PowerPC SVR4 / Cafe OS TLS: ti = { module_index, offset }
+  (when (= *cafe-tls-base* 0)
+    (let ((b (cafe-heap-alloc *cafe-base-mem2* #x4000 64)))
+      (declare (type u32 b))
+      (when (/= b 0)
+        (cafe-mem-set b 0 #x4000)
+        (setq *cafe-tls-base* b))))
+  (if (or (= *cafe-tls-base* 0) (= ti 0))
+      0
+      (wrap 32 (+ *cafe-tls-base* (cafe-hw-read32 (wrap 32 (+ ti 4)))))))
+
+(defcafe ghs-noop 0)
 
 (defmacro define-cafe-imports ()
-  "Generate CAFE-LOOKUP-IMPORT and CAFE-REGISTER-IMPORT from DEFCAFE's import hash table."
+  "Generate CAFE-LOOKUP-IMPORT, CAFE-REGISTER-IMPORT and CAFE-REGISTER-DATA-IMPORT from DEFCAFE's hash table."
   `(progn
      (defun cafe-lookup-import (name-backing-addr)
        "Map a Cafe OS import symbol name at NAME-BACKING-ADDR to its HLE function ID."
@@ -442,7 +1022,11 @@
      (defun cafe-register-import (name-backing-addr)
        "Return the guest thunk address for Cafe OS import symbol at NAME-BACKING-ADDR."
        (declare (type u32 name-backing-addr))
-       (cafe-thunk-addr (cafe-lookup-import name-backing-addr)))
+       (let ((id (cafe-lookup-import name-backing-addr)))
+         (declare (type u32 id))
+         (if (= id +cafe-unknown-stub+)
+             (cafe-register-unknown-import name-backing-addr)
+             (cafe-thunk-addr id))))
      (defun cafe-register-data-import (name-backing-addr)
        "Return the guest data slot address for a Cafe OS .dimport_* symbol at NAME-BACKING-ADDR.
 Known function-pointer exports (e.g. MEMAllocFromDefaultHeap) hold their thunk address;
@@ -482,4 +1066,5 @@ unknown data imports resolve to a deduplicated zeroed guest RAM slot."
   :num-type u32
   :doc "Execute Cafe OS HLE function ID on Espresso CPU, updating r3/r4 per PowerPC EABI."
   :prologue ((setq *cafe-calls* (+ *cafe-calls* 1)))
-  :otherwise ((setf (aref (ppu-gpr cpu) 3) 0)))
+  :otherwise ((cafe-note-unknown-call id)
+              (setf (aref (ppu-gpr cpu) 3) 0)))

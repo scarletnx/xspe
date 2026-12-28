@@ -16,20 +16,38 @@
     #:+cafe-gx2-swap+ #:+cafe-gx2-flush+ #:+cafe-gx2-wait-vsync+ #:+cafe-gx2-get-swap-status+
     #:+cafe-vpad-init+ #:+cafe-vpad-read+ #:+cafe-procui-init+ #:+cafe-procui-process+
     #:+cafe-procui-shutdown+ #:+cafe-os-free+ #:+cafe-unknown-stub+
+    #:+cafe-mem-alloc-default+ #:+cafe-os-block-move+ #:+cafe-os-block-set+ #:+cafe-dc-zero-range+
+    #:+cafe-dc-noop+ #:+cafe-os-get-mem-bound+ #:+cafe-os-get-system-info+ #:+cafe-os-is-addr-valid+
+    #:+cafe-os-is-debugger+ #:+cafe-os-get-stack-ptr+ #:+cafe-os-fatal+ #:+cafe-os-get-current-thread+
+    #:+cafe-os-get-thread-spec+ #:+cafe-os-set-thread-spec+ #:+cafe-os-get-thread-prio+
+    #:+cafe-os-set-thread-prio+ #:+cafe-os-get-thread-aff+ #:+cafe-os-set-thread-aff+
+    #:+cafe-os-set-thread-name+ #:+cafe-os-yield-thread+ #:+cafe-os-sleep-ticks+
+    #:+cafe-os-init-mutex+ #:+cafe-os-lock-mutex+ #:+cafe-os-trylock-mutex+ #:+cafe-os-unlock-mutex+
+    #:+cafe-os-init-event+ #:+cafe-os-signal-event+ #:+cafe-os-reset-event+ #:+cafe-os-wait-event+
+    #:+cafe-os-init-sema+ #:+cafe-os-signal-sema+ #:+cafe-os-wait-sema+ #:+cafe-os-get-sema-count+
+    #:+cafe-os-init-msgq+ #:+cafe-os-send-msg+ #:+cafe-os-recv-msg+ #:+cafe-os-peek-msg+
+    #:+cafe-mem-get-base-heap+ #:+cafe-mem-set-base-heap+ #:+cafe-mem-create-exp-heap+
+    #:+cafe-mem-destroy-exp-heap+ #:+cafe-mem-alloc-exp-heap+ #:+cafe-mem-free-exp-heap+
+    #:+cafe-mem-exp-allocatable+ #:+cafe-mem-exp-total-free+ #:+cafe-mem-create-frm-heap+
+    #:+cafe-mem-destroy-frm-heap+ #:+cafe-mem-alloc-frm-heap+ #:+cafe-mem-free-frm-heap+
+    #:+cafe-mem-frm-allocatable+ #:+cafe-mem-init-alloc-exp+ #:+cafe-mem-init-alloc-frm+
+    #:+cafe-mem-alloc-from-allocator+ #:+cafe-mem-free-to-allocator+ #:+cafe-tls-get-addr+
+    #:+cafe-ghs-noop+ #:+cafe-os-init-thread-queue+
     ;; what a board defines (hle.lisp)
-    #:cafe-hw-read8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing #:cafe-hw-exit #:cafe-hw-fb
+    #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
+    #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
     #:cafe-hw-fb-width #:cafe-hw-fb-height #:cafe-hw-fb-stride #:cafe-hw-set-fb #:cafe-hw-set-screen-buffer
     #:cafe-hw-set-tv-size #:cafe-hw-set-tv-format #:cafe-hw-set-enable #:cafe-hw-flip #:cafe-hw-vsync
     #:cafe-hw-swap-count #:cafe-hw-flip-count #:cafe-hw-vbl-count #:cafe-hw-pad-hold
     ;; what a board calls (hle.lisp)
     #:cafe-reset #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch
-    #:*cafe-calls* #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
+    #:*cafe-calls* #:*cafe-unk-calls* #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
 
 (in-package :os.cafe)
 
 ;; Cafe OS system RPL HLE area (64 KiB, clear of RPX .text at 02000000h..07FFFFFFh and MMIO):
-;; lower 32 KiB holds 8-byte (sc; blr) function thunks; upper 32 KiB holds .dimport_* data slots.
+;; lower 32 KiB holds 8-byte (sc; blr) function thunks; upper 32 KiB holds OS structs & .dimport_* slots.
 (defconstant +hle-thunk-base+ #x0F000000)
 (defconstant +hle-thunk-size+ #x00010000)
 (defconstant +hle-data-base+  (+ +hle-thunk-base+ #x8000))

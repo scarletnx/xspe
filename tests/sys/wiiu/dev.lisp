@@ -73,7 +73,7 @@
     (let* ((d1 (cafe-register-data-import (+ saddr 64)))
            (d2 (cafe-register-data-import (+ saddr 64))))
       (chk "dimport-dedup" d1 d2)
-      (chk "dimport-fnptr" (wiiu-read32 d1) (cafe-thunk-addr +cafe-os-alloc+)))
+      (chk "dimport-fnptr" (wiiu-read32 d1) (cafe-thunk-addr +cafe-mem-alloc-default+)))
     ;; Data import for unknown data symbol resolves to zeroed RAM slot
     (let ((ubytes '(95 95 117 110 107 95 100 97 116 97 0))) ; "__unk_data\0"
       (let ((i 0))
@@ -81,13 +81,86 @@
           (mem-write 8 (+ saddr 128 i) b)
           (setq i (+ i 1)))))
     (let ((du (cafe-register-data-import (+ saddr 128))))
-      (chk "dimport-unk-zero" (wiiu-read32 du) 0)))
+      (chk "dimport-unk-zero" (wiiu-read32 du) 0))
+    ;; Per-symbol unknown function import deduplication & thunk installation
+    (let* ((u1 (cafe-register-import (+ saddr 128)))
+           (u2 (cafe-register-import (+ saddr 128))))
+      (chk "fimport-unk-dedup" u1 u2)
+      (chk "fimport-unk-sc" (wiiu-read32 u1) #x44000002)))
 
-  ;; 7. Cafe OS allocator & VPAD HLE dispatch
+  ;; 7. Cafe OS allocator, coreinit structs (OSSystemInfo, OSThread, ExpHeap, Allocator, MsgQ) & VPAD
   (setf (aref (ppu-gpr (cur-cpu)) 3) #x1000
         (aref (ppu-gpr (cur-cpu)) 4) #x100)
   (cafe-dispatch (cur-cpu) +cafe-os-alloc+)
   (chk "cafe-alloc" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #x12000000)
+  ;; OSGetSystemInfo -> busClockSpeed 248625000, coreClockSpeed 1243125000
+  (cafe-dispatch (cur-cpu) +cafe-os-get-system-info+)
+  (let ((si (wrap 32 (aref (ppu-gpr (cur-cpu)) 3))))
+    (chk "sysinfo-bus" (wiiu-read32 si) 248625000)
+    (chk "sysinfo-core" (wiiu-read32 (+ si 4)) 1243125000))
+  ;; OSGetMemBound(OS_MEM1=1) -> F4000000h, 02000000h
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 1
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300100
+        (aref (ppu-gpr (cur-cpu)) 5) #x10300104)
+  (cafe-dispatch (cur-cpu) +cafe-os-get-mem-bound+)
+  (chk "membound-rc" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+  (chk "membound-m1-addr" (wiiu-read32 #x10300100) #xF4000000)
+  (chk "membound-m1-size" (wiiu-read32 #x10300104) #x02000000)
+  ;; OSGetCurrentThread + OSSetThreadSpecific / OSGetThreadSpecific
+  (cafe-dispatch (cur-cpu) +cafe-os-get-current-thread+)
+  (let ((th (wrap 32 (aref (ppu-gpr (cur-cpu)) 3))))
+    (chk "thread-tag" (wiiu-read32 (+ th #x320)) #x74487244))
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 3 (aref (ppu-gpr (cur-cpu)) 4) #xCAFEBABE)
+  (cafe-dispatch (cur-cpu) +cafe-os-set-thread-spec+)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 3)
+  (cafe-dispatch (cur-cpu) +cafe-os-get-thread-spec+)
+  (chk "thread-spec" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xCAFEBABE)
+  ;; MEMCreateExpHeapEx + positive/negative align + MEMInitAllocatorForExpHeap + MEMAllocFromAllocator
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10400000
+        (aref (ppu-gpr (cur-cpu)) 4) #x00010000
+        (aref (ppu-gpr (cur-cpu)) 5) 0)
+  (cafe-dispatch (cur-cpu) +cafe-mem-create-exp-heap+)
+  (let ((eh (wrap 32 (aref (ppu-gpr (cur-cpu)) 3))))
+    (chk "exp-handle" eh #x10400000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x10300200
+          (aref (ppu-gpr (cur-cpu)) 4) eh
+          (aref (ppu-gpr (cur-cpu)) 5) 64)
+    (cafe-dispatch (cur-cpu) +cafe-mem-init-alloc-exp+)
+    (let ((fns (wiiu-read32 #x10300200)))
+      (chk "alloc-vtable" (wiiu-read32 fns) (cafe-thunk-addr +cafe-mem-alloc-from-allocator+)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x10300200
+          (aref (ppu-gpr (cur-cpu)) 4) #x200)
+    (cafe-dispatch (cur-cpu) +cafe-mem-alloc-from-allocator+)
+    (chk "alloc-exp-head" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #x10400040)
+    ;; Negative alignment allocates from tail downward
+    (setf (aref (ppu-gpr (cur-cpu)) 3) eh
+          (aref (ppu-gpr (cur-cpu)) 4) #x100
+          (aref (ppu-gpr (cur-cpu)) 5) #xFFFFFFC0) ; -64
+    (cafe-dispatch (cur-cpu) +cafe-mem-alloc-exp-heap+)
+    (chk "alloc-exp-tail" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #x1040FF00))
+  ;; OSBlockSet + OSBlockMove + OSInitMessageQueue / OSSendMessage / OSReceiveMessage
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10300300
+        (aref (ppu-gpr (cur-cpu)) 4) #x5A
+        (aref (ppu-gpr (cur-cpu)) 5) 16)
+  (cafe-dispatch (cur-cpu) +cafe-os-block-set+)
+  (chk "block-set" (wiiu-read32 #x10300300) #x5A5A5A5A)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10300400
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300500
+        (aref (ppu-gpr (cur-cpu)) 5) 4)
+  (cafe-dispatch (cur-cpu) +cafe-os-init-msgq+)
+  (wiiu-write32 #x10300340 #x12345678)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10300400
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300340
+        (aref (ppu-gpr (cur-cpu)) 5) 0)
+  (cafe-dispatch (cur-cpu) +cafe-os-send-msg+)
+  (chk "msgq-send" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10300400
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300380
+        (aref (ppu-gpr (cur-cpu)) 5) 0)
+  (cafe-dispatch (cur-cpu) +cafe-os-recv-msg+)
+  (chk "msgq-recv" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  (chk "msgq-val" (wiiu-read32 #x10300380) #x12345678)
+  ;; VPAD
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000

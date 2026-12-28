@@ -8315,6 +8315,14 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
   fs_hmac_data, fs_hmac_meta), and where a dump has the console's keys
   (`keysbin.cpp`): src/sys/wii/lle/sffs.lisp, nand.lisp, and the reader of
   tests/sys/wii/flash_image.lisp.
+- **[WUT]** devkitPro. *wut (Wii U Toolchain)* (`github.com/devkitPro/wut`,
+  commit `e278713e089927d330f52955db1fa53507bbed72`), zlib licence: Cafe OS
+  `coreinit` struct layouts and call signatures (`include/coreinit/`:
+  `systeminfo.h` `OSSystemInfo`, `thread.h` `OSThread`, `memallocator.h`
+  `MEMAllocator` / `MEMAllocatorFunctions`, `memheap.h` `MEMBaseHeapType`,
+  `memexpheap.h`, `memfrmheap.h`, `memory.h` `OSMemoryType` / `OSBlockMove`
+  / `OSBlockSet` / `OSGetMemBound`, `event.h` `OSEvent`, `semaphore.h`
+  `OSSemaphore`, `messagequeue.h` `OSMessageQueue`). src/os/cafe.
 - **[ZIMMERMANN99]** P. Zimmermann. Karatsuba square root. INRIA Research
   Report RR-3805, 1999 *(report number from memory, unverified)*. The
   square root and remainder of a number of four digits from those of its
