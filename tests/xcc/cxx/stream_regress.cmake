@@ -1285,6 +1285,15 @@ int main() {
     return n + 8;
 }
 ]=])
+    # a pasted prefix and literal are one literal (libstdc++'s _GLIBCXX_WIDEN)
+    check_xcc_run(pasted_literal 42 [=[
+#define WIDE(x) L##x
+#define UTF8(x) u8##x
+int main() {
+    auto w = WIDE("ab"); auto c = WIDE('d'); auto u = UTF8("e");
+    return w[1] == L'b' && c == L'd' && u[0] == u8'e' ? 42 : 1;
+}
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
