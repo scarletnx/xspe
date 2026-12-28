@@ -506,12 +506,16 @@
 (defvar *fn-had-noexcept* 0 "1 when the last function-type had an explicit noexcept/throw specifier")
 (declaim (type (unsigned-byte 32) *fn-had-noexcept*))
 
+(defvar *own-params* 0 "1 while FUNCTION-TYPE reads the parameters that a declarator's name takes")
+(declaim (type (unsigned-byte 32) *own-params*))
+
 (defun function-type (params ret n)
   "the type of the function with the parameter list PARAMS and the result RET"
   (declare (type (unsigned-byte 32) params ret n))
   (let ((flags 0) (had-nx 0) (from *ntmp*) (r ret) (count (param-count params))
-        (save *scope*) (pscope 0))
-    (declare (type (unsigned-byte 32) flags had-nx from r count save pscope))
+        (save *scope*) (pscope 0) (own *own-params*))
+    (declare (type (unsigned-byte 32) flags had-nx from r count save pscope own))
+    (setq *own-params* 0)
     (tmp-push 0)
     (dotimes (i (nn params))
       (let* ((c (kid params i)) (k (nk c)))
@@ -602,7 +606,7 @@
                          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (cf0 *cfail*))
                     (declare (type (unsigned-byte 32) cc bad0 bt0 bs0 cf0))
                     ;; [temp.inst]/14: a member of a class specialization gets its noexcept when it is needed
-                    (let* ((later (and (/= *instance* 0) (/= cc 0)))
+                    (let* ((later (and (= own 1) (/= *instance* 0) (/= cc 0) (= (logand *ds-flags* +ds-typedef+) 0)))
                            (x (if later +t-error+ (to-bool (check-expr (kid c 0)))))
                            (v (if (and (not later) (= *bad* bad0)) (eval-const x) 0)))
                       (declare (type (unsigned-byte 32) x) (type (unsigned-byte 64) v))
@@ -823,7 +827,9 @@
                                  (> (* bound (type-size ty)) #x10000000))
                         (fail +r-full+ c))
                       (setq ty (array-of ty bound))))
-                   ((= k +n-params+) (setq ty (function-type c ty c)))
+                   ((= k +n-params+)
+                    (setq *own-params* (if (and (= j first) (/= name 0) (= (nk name) +n-qid+)) 1 0))
+                    (setq ty (function-type c ty c)))
                    ((= k +n-attr+))
                    (t (fail +r-declarator+ c)))))
       (when (/= qual-sc 0) (setq *scope* save-sc *cur-class* save-cls))
@@ -2612,8 +2618,10 @@
     (when (and (= *bad* 0) (= (aref *nxq-class* i) e))
       (let ((fn (aref *nxq-fn* i)))
         (declare (type (unsigned-byte 32) fn))
-        (when (or (= (aref *nxq-inst* i) 0) (= fn 0) (eflag fn +ef-virtual+) (eflag fn +ef-dtor+))
-          (check-queued-noexcept i))))))
+        (cond ((or (= (aref *nxq-inst* i) 0) (and (/= fn 0) (or (eflag fn +ef-virtual+) (eflag fn +ef-dtor+))))
+               (check-queued-noexcept i))
+              ;; a member that its requires-clause removed has no noexcept
+              ((= fn 0) (setf (aref *nxq-class* i) 0)))))))
 
 (defun force-noexcept (fn)
   "the function FN's noexcept is needed: check its queued specifier, if it has one"
