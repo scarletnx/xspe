@@ -181,6 +181,7 @@ file(WRITE ${OUT}/derived.c
     "int ld = sizeof(long double);\n"
     "#ifdef __CHAR_UNSIGNED__\nint cu = 1;\n#else\nint cu = 0;\n#endif\n"
     "#ifdef __LP64__\nint lp = 1;\n#else\nint lp = 0;\n#endif\n"
+    "#ifdef __SIZEOF_INT128__\nint c_claims_int128;\n#endif\n"
     "#ifdef __linux__\nint lx = 1;\n#else\nint lx = 0;\n#endif\n"
     "#ifdef __riscv\nint rv = __riscv_xlen;\n#endif\n"
     "#ifdef __powerpc64__\nint p64 = 1;\n#endif\n"
@@ -213,6 +214,9 @@ foreach(c
                 string(APPEND bad "derived target ${tgt} missing '${want}':\n${o}\n")
             endif()
         endforeach()
+        if(o MATCHES "c_claims_int128")
+            string(APPEND bad "derived target ${tgt}: C defines __SIZEOF_INT128__, but C cannot lower __int128\n")
+        endif()
     endif()
 endforeach()
 

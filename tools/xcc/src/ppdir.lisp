@@ -1400,7 +1400,6 @@
   (when (= (tg-char-signed tg) 0) (predefine "__CHAR_UNSIGNED__" "1"))
   (when (and (= (tg-size-long tg) 8) (= (tg-size-ptr tg) 8))
     (predefine "__LP64__" "1")
-    (predefine "__SIZEOF_INT128__" "16")
     ;; [GCC16] the atomics of each size up to 8 bytes take no lock
     (tt-defines "__GCC_ATOMIC_BOOL_LOCK_FREE 2" "__GCC_ATOMIC_CHAR_LOCK_FREE 2" "__GCC_ATOMIC_CHAR8_T_LOCK_FREE 2"
                 "__GCC_ATOMIC_CHAR16_T_LOCK_FREE 2" "__GCC_ATOMIC_CHAR32_T_LOCK_FREE 2"
