@@ -1102,6 +1102,26 @@ extern \"C\" int cxx_check_all() {
             message(FATAL_ERROR "xcc_cxx_stream_regress(tu_fpagg): expected exit 42, got ${st}:\n${ro}${re}")
         endif()
     endif()
+    # __has_attribute and __has_cpp_attribute: yes for what the front end keeps, no for what it drops (packed)
+    check_xcc_run(has_attribute 42 [=[
+#if __has_cpp_attribute(__no_unique_address__) != 201803 || __has_cpp_attribute(likely) != 201803
+#error standard attributes
+#endif
+#if !__has_attribute(aligned) || !__has_attribute(__vector_size__) || !__has_cpp_attribute(gnu::aligned)
+#error kept attributes
+#endif
+#if __has_attribute(packed) || __has_attribute(__assume__) || __has_cpp_attribute(clang::likely)
+#error dropped attributes
+#endif
+#ifndef __has_cpp_attribute
+#error not defined
+#endif
+#define HAS(x) __has_attribute(x)
+#if !HAS(aligned) || HAS(musttail)
+#error through a macro
+#endif
+int main() { return 42; }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
