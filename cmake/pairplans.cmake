@@ -222,10 +222,10 @@ function(xspe_host_tiles out host)
     set(in ${XSPE_CORE} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}})
     xspe_write_rsp(${tiles_rsp} ${in})
     add_custom_command(OUTPUT ${tiles}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DINPUT_RSP=${tiles_rsp}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} -DINPUT_RSP=${tiles_rsp}
             "-DFORM=(dump-host-tiles \"${h}\")" -DOUT=${tiles}
             -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-        DEPENDS ctil ${in} ${tiles_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+        DEPENDS ctil ${xspe_ctil_rsp} ${in} ${tiles_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         COMMENT "isel: the ${h} tiles"
         VERBATIM)
     set(${out} ${tiles} PARENT_SCOPE)

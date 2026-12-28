@@ -22,10 +22,10 @@ if(XSPE_MACHINE STREQUAL "ctr")
         list(JOIN ctr_font_gen "|" ctr_font_in)
         add_custom_command(OUTPUT ${ctr_font_romfs}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/ctr
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${ctr_font_in}"
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${ctr_font_in}"
                 "-DSETS=in=${ctr_font_header}" -DOUT=${ctr_font_romfs}
                 -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
-            DEPENDS ctil ${ctr_font_gen} ${ctr_font_header} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+            DEPENDS ctil ${xspe_ctil_rsp} ${ctr_font_gen} ${ctr_font_header} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
             COMMENT "tools/isagen: the 3DS's shared font stand-in (ctrfont.lisp)"
             VERBATIM)
         add_custom_target(ctr_shared_font ALL DEPENDS ${ctr_font_romfs})
