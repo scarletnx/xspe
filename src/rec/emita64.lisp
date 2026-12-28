@@ -356,31 +356,20 @@
   (declare (type u8 dst src))
   (rec-a64 (a64w orr-log-shift-32 :rd dst :rn +a64-zr+ :rm src :shift 0 :imm6 0)))
 
-(defun rec-a64-lowbit32 (m)
-  "lowest set bit of nonzero u32 M"
-  (declare (type u32 m))
-  (logand m (wrap 32 (- m))))
-
-(defun rec-a64-contig32-p (m)
-  "true when nonzero u32 M is a single contiguous run of 1-bits"
-  (declare (type u32 m))
-  (and (/= m 0)
-       (= (logand (wrap 32 (+ m (rec-a64-lowbit32 m))) m) 0)))
-
 (defun rec-a64-logimm32-encode (m)
   "encode any 32-bit circular 1-run mask M (0 < M < #xFFFFFFFF) as (immr << 6) | imms for A64 N=0 logical
    immediates, or #xFFFF when M is not a single circular 32-bit run"
   (declare (type u32 m))
   (cond
     ((or (= m 0) (= m #xFFFFFFFF)) #xFFFF)
-    ((rec-a64-contig32-p m)
-     (let* ((lo (- (integer-length (rec-a64-lowbit32 m)) 1))
+    ((rec-contig32-p m)
+     (let* ((lo (- (integer-length (rec-lowbit32 m)) 1))
             (ones (logcount m))
             (immr (logand (- 32 lo) 31))
             (imms (- ones 1)))
        (declare (type u8 lo ones immr imms))
        (logior (ash immr 6) imms)))
-    ((rec-a64-contig32-p (logxor m #xFFFFFFFF))
+    ((rec-contig32-p (logxor m #xFFFFFFFF))
      (let* ((inv (logxor m #xFFFFFFFF))
             (zhi (- (integer-length inv) 1))
             (lo (logand (+ zhi 1) 31))

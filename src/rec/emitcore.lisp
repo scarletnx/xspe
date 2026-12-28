@@ -116,28 +116,40 @@
 
 (defmacro define-rec-shift-bitops (narrow-name insert-name &key word-bits ip1 mov-fn and-fn or-fn shli-fn shri-fn)
   "define shift-and-mask NARROW-NAME (zero-extend low WIDTH bits) and INSERT-NAME (insert low WIDTH bits at POS)"
-  `(progn
-     (defmacro ,narrow-name (dst src width)
-       "zero-extend SRC's low WIDTH bits into DST"
-       (let ((vd (gensym "D")) (vs (gensym "S")) (vw (gensym "W")))
-         `(let ((,vd ,dst) (,vs ,src) (,vw ,width))
-            (declare (type u8 ,vd ,vs ,vw))
-            (if (>= ,vw ,',word-bits)
-                (,',mov-fn ,vd ,vs)
-                (progn (,',shli-fn ,vd ,vs (- ,',word-bits ,vw))
-                       (,',shri-fn ,vd ,vd (- ,',word-bits ,vw)))))))
+  (let ((wb (if (consp word-bits) (eval word-bits) word-bits)))
+    `(progn
+       (defmacro ,narrow-name (dst src width)
+         "zero-extend SRC's low WIDTH bits into DST"
+         (let ((vd (gensym "D")) (vs (gensym "S")) (vw (gensym "W")))
+           `(let ((,vd ,dst) (,vs ,src) (,vw ,width))
+              (declare (type u8 ,vd ,vs ,vw))
+              (if (>= ,vw ,,wb)
+                  (,',mov-fn ,vd ,vs)
+                  (progn (,',shli-fn ,vd ,vs (- ,,wb ,vw))
+                         (,',shri-fn ,vd ,vd (- ,,wb ,vw)))))))
 
-     (defmacro ,insert-name (dst src pos width)
-       "insert SRC's low WIDTH bits into DST starting at bit POS"
-       (let ((vd (gensym "D")) (vs (gensym "S")) (vp (gensym "P")) (vw (gensym "W")))
-         `(let* ((,vd ,dst) (,vs ,src) (,vp ,pos) (,vw ,width)
-                 (mask (ash (1- (ash 1 ,vw)) ,vp)))
-            (declare (type u8 ,vd ,vs ,vp ,vw) (type u64 mask))
-            (rec-mov-imm ,',ip1 (wrap ,',word-bits (lognot mask)))
-            (,',and-fn ,vd ,vd ,',ip1)
-            (,',shli-fn ,',ip1 ,vs (- ,',word-bits ,vw))
-            (,',shri-fn ,',ip1 ,',ip1 (- ,',word-bits ,vw ,vp))
-            (,',or-fn ,vd ,vd ,',ip1))))))
+       (defmacro ,insert-name (dst src pos width)
+         "insert SRC's low WIDTH bits into DST starting at bit POS"
+         (let ((vd (gensym "D")) (vs (gensym "S")) (vp (gensym "P")) (vw (gensym "W")))
+           `(let* ((,vd ,dst) (,vs ,src) (,vp ,pos) (,vw ,width)
+                   (mask (ash (1- (ash 1 ,vw)) ,vp)))
+              (declare (type u8 ,vd ,vs ,vp ,vw) (type u64 mask))
+              (rec-mov-imm ,',ip1 (wrap ,,wb (lognot mask)))
+              (,',and-fn ,vd ,vd ,',ip1)
+              (,',shli-fn ,',ip1 ,vs (- ,,wb ,vw))
+              (,',shri-fn ,',ip1 ,',ip1 (- ,,wb ,vw ,vp))
+              (,',or-fn ,vd ,vd ,',ip1)))))))
+
+(defun rec-lowbit32 (m)
+  "lowest set bit of nonzero u32 M"
+  (declare (type u32 m))
+  (logand m (wrap 32 (- m))))
+
+(defun rec-contig32-p (m)
+  "true when nonzero u32 M is a single contiguous run of 1-bits"
+  (declare (type u32 m))
+  (and (/= m 0)
+       (= (logand (wrap 32 (+ m (rec-lowbit32 m))) m) 0)))
 
 ;;; ---- DEFABI calling-convention layout and post-prologue chain-entry offset -------------------------
 
@@ -758,7 +770,7 @@
 
 ;;; ---- shared cold AOT indirect-jump / miss / epilogue stubs -----------------------------------------
 
-(defmacro define-rec-aot-indirect-stubs (&key ctx ip1 a0 range-check load-entry-zero
+(defmacro define-rec-aot-indirect-stubs (&key ctx ip1 a0 range-check align-check load-entry-zero
                                               compute-target jump-target)
   "define REC-AOT-EMIT-INDIRECT-STUBS (ind_jump, indmiss, epilogue) from host dense-table steps"
   `(defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
@@ -766,12 +778,14 @@
      (declare (type u64 base ncode) (type u32 table-sym text-sym save-k))
      (rec-prologue-begin)
      (setq *rec-aot-stub-slowret* *rec-pos* *rec-aot-stub-indjump* *rec-pos*)
-     (let ((past ,range-check) (none 0))
-       (declare (type u32 past none))
+     (let ((past ,range-check) ,@(when align-check '((odd 0))) (none 0))
+       (declare (type u32 past ,@(when align-check '(odd)) none))
+       ,@(when align-check `((setq odd ,align-check)))
        (setq none ,load-entry-zero)
        ,compute-target
        ,jump-target
        (rec-patch-rel32 past)
+       ,@(when align-check '((rec-patch-rel32 odd)))
        (rec-patch-rel32 none))
      (setq *rec-aot-stub-indmiss* *rec-pos*)
      (,ctx 8 0 ,ip1 (rec-pc-off))
@@ -781,7 +795,7 @@
      (rec-emit-epilogue)
      nil))
 
-(defmacro define-rec-aot-dense-indirect (&key ctx ip1 a0 range-check load-entry-zero
+(defmacro define-rec-aot-dense-indirect (&key ctx ip1 a0 range-check align-check load-entry-zero
                                               compute-target-inline compute-target-stub jump-target)
   "define both REC-AOT-EMIT-INDIRECT-LINK and REC-AOT-EMIT-INDIRECT-STUBS from one shared dense-table spec"
   `(progn
@@ -790,6 +804,7 @@
        (declare (type u64 base ncode) (type u32 table-sym text-sym) (type u8 ctx-arg mem-arg))
        (emit-rec-aot-indirect-link ctx-arg mem-arg
          :range-check ,range-check
+         ,@(when align-check `(:align-check ,align-check))
          :load-entry-zero ,load-entry-zero
          :compute-target ,compute-target-inline
          :jump-target ,jump-target)
@@ -798,6 +813,7 @@
      (define-rec-aot-indirect-stubs
        :ctx ,ctx :ip1 ,ip1 :a0 ,a0
        :range-check ,range-check
+       ,@(when align-check `(:align-check ,align-check))
        :load-entry-zero ,load-entry-zero
        :compute-target ,compute-target-stub
        :jump-target ,jump-target)))
