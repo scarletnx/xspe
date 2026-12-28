@@ -92,10 +92,13 @@
           :bitwise-as-lanes #'bitwise-as-lanes
           :lane-cover-body #'vec-lane-cover-body))
 
-  (defun isel-vec-widened-cover (tiles w params body arg-plans width-tiles-fn leaf-cost-fn alts-fn wide-tiles)
+  (defun isel-vec-widened-cover (tiles w params body arg-plans width-tiles-fn leaf-cost-fn alts-fn wide-tiles
+                                 &key tile-filter bind-target (require-written t) simp-body-p)
     "Host-neutral widened lane cover (2*W bits: halves, even/odd, or wide vector registers)."
     (vec-widened-cover (isel-vec-cover-ops) tiles w params body arg-plans
-                       width-tiles-fn leaf-cost-fn alts-fn wide-tiles))
+                       width-tiles-fn leaf-cost-fn alts-fn wide-tiles
+                       :tile-filter tile-filter :bind-target bind-target
+                       :require-written require-written :simp-body-p simp-body-p))
 
   (defun isel-vec-lane-cover (tiles width-tiles-fn leaf-cost-fn alts-fn expr kind leaves memo
                               &key wide-tiles-fn prefer-p static-vmap-leaf
@@ -107,7 +110,7 @@
       (multiple-value-bind (c p exact)
           (vec-lane-cover-1 ops tiles *lane-widths*
                             (lambda () (isel-vec-splat-tiles tiles))
-                            (lambda () (isel-vec-special-tiles (funcall *tile-source*) :prefer-p prefer-p))
+                            (lambda () (isel-vec-special-tiles tiles :prefer-p prefer-p))
                             (lambda () (isel-vec-byte-lookup-tile tiles :prefer-p prefer-p))
                             width-tiles-fn leaf-cost-fn alts-fn wide-tiles-fn
                             expr kind leaves memo
