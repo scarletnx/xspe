@@ -53,6 +53,52 @@
                     (and (eq pref best-pref) (< cost best-cost)))
             (setq best tl best-pref pref best-cost cost))))))
 
+  (defun vec-tile-pure-p (tl)
+    "T when tile TL has an atomic op and no side effects (:finite, :mem, :traps, :clobbers)."
+    (and (atom (getf tl :op))
+         (not (getf tl :finite))
+         (not (getf tl :mem))
+         (not (getf tl :traps))
+         (not (getf tl :clobbers))))
+
+  (defun vec-body-closed-p (form params)
+    "T when FORM is pure and mentions only PARAMS as free value symbols (safe to EVAL as a lambda)."
+    (let ((allowed '(if let let* cond and or not progn
+                     + - * floor mod rem 1+ 1- ash
+                     logand logior logxor lognot logbitp logtest logcount integer-length
+                     ldb dpb byte = /= < <= > >= zerop plusp minusp
+                     wrap sext zext bit-at bit-field lane-le vmap vsplat
+                     saturate min max popcnt clz cls bitrev b2i t nil)))
+      (labels ((walk (x bound)
+                 (cond ((integerp x) t)
+                       ((symbolp x) (or (member x bound) (member x '(t nil))))
+                       ((atom x) nil)
+                       ((eq (car x) 'quote) (= (length x) 2))
+                       ((and (eq (car x) 'lambda) (>= (length x) 3)
+                             (listp (second x)) (every #'symbolp (second x)))
+                        (every (lambda (b) (walk b (append (second x) bound))) (cddr x)))
+                       ((and (member (car x) '(let let*)) (>= (length x) 3) (listp (second x)))
+                        (let ((cur bound))
+                          (and (every (lambda (b)
+                                        (and (consp b) (symbolp (first b)) (= (length b) 2)
+                                             (walk (second b) (if (eq (car x) 'let*) cur bound))
+                                             (progn (push (first b) cur) t)))
+                                      (second x))
+                               (every (lambda (f) (walk f cur)) (cddr x)))))
+                       ((eq (car x) 'cond)
+                        (every (lambda (cl) (and (consp cl) (every (lambda (f) (walk f bound)) cl))) (cdr x)))
+                       ((and (symbolp (car x)) (member (car x) allowed))
+                        (every (lambda (a) (walk a bound)) (cdr x)))
+                       (t nil))))
+        (walk form params))))
+
+  (defun vec-word-shl-imm-okinds-p (ok)
+    "T when OK is (:v128 (:imm W :zext)) with W >= 3 (covers x86 imm8 and A64 NEON imm4)."
+    (and (consp ok) (eq (first ok) :v128) (consp (cdr ok)) (null (cddr ok))
+         (consp (second ok)) (eq (first (second ok)) :imm)
+         (integerp (second (second ok))) (>= (second (second ok)) 3)
+         (eq (third (second ok)) :zext)))
+
   ;; ---- DEFINSN-derived semantic discovery + SAT verification -----------------------------------------
 
   (defun vec-splat-width-from-bytes (bytes src lane-widths)
@@ -72,9 +118,9 @@
      that operand's lane 0, discovered from DEFINSN-derived tile bodies (direct VSPLAT forms or
      via TILE-BYTES-FN) and verified by SAT when PROVE-FN is given."
     (loop for tl in tiles
-          when (and (atom (getf tl :op)) (eq (getf tl :rkind) :v128)
+          when (and (vec-tile-pure-p tl) (eq (getf tl :rkind) :v128)
                     (equal (getf tl :okinds) '(:v128)) (null (getf tl :lanes))
-                    (not (getf tl :finite)) (not (getf tl :mem)))
+                    (= (length (getf tl :params)) 1))
             append (let* ((src (first (getf tl :params)))
                           (body (getf tl :body))
                           (direct-w (and (consp body) (eq (car body) 'vsplat)
@@ -103,14 +149,15 @@
   (defun vec-bitgather-tile-p (tl &optional prove-fn)
     "T when tile TL (:v128 -> :k64 or :i64) gathers bit 7 of all 16 bytes into bits 0..15,
      verified by SAT when PROVE-FN is supplied."
-    (and (atom (getf tl :op))
+    (and (vec-tile-pure-p tl)
+         (member (getf tl :rkind) '(:k64 :i64))
          (equal (getf tl :okinds) '(:v128))
          (= (length (getf tl :params)) 1)
-         (not (getf tl :finite))
          (let* ((p (first (getf tl :params)))
                 (body (getf tl :body))
                 (non-msb (logxor (1- (ash 1 128)) (loop for k below 16 sum (ash 1 (+ 7 (* 8 k)))))))
            (and (vec-tree-has-sym-p body '(bit-at bit-field ash))
+                (vec-body-closed-p body (list p))
                 (let ((fn (eval `(function (lambda (,p) ,body)))))
                   (and (eql (funcall fn 0) 0)
                        (eql (funcall fn non-msb) 0)
@@ -121,101 +168,118 @@
                              (list (cons p 128)) 64))))))
 
   (defun vec-word-shl-imm-tile-p (tl &optional prove-fn)
-    "T when tile TL (:v128 x (:imm 8 :zext) -> :v128) shifts each 16-bit lane left by imm,
-     verified by SAT when PROVE-FN is supplied."
-    (and (atom (getf tl :op))
+    "T when tile TL (:v128 x (:imm W :zext) -> :v128, W >= 3) shifts each 16-bit lane left by
+     imm in 0..7, verified by SAT when PROVE-FN is supplied."
+    (and (vec-tile-pure-p tl)
          (eq (getf tl :rkind) :v128)
-         (equal (getf tl :okinds) '(:v128 (:imm 8 :zext)))
+         (vec-word-shl-imm-okinds-p (getf tl :okinds))
          (let ((l16 (assoc 16 (getf tl :lanes))))
            (and l16 (= (length (second l16)) 2)
+                (equal (second l16) (getf tl :params))
                 (let* ((ps (second l16))
                        (x (first ps))
                        (imm (second ps))
-                       (body (third l16))
-                       (fn (eval `(function (lambda ,ps ,body)))))
-                  (and (eql (funcall fn #x00FF 1) #x01FE)
-                       (eql (funcall fn #x00FF 7) #x7F80)
-                       (eql (funcall fn #xFFFF 8) #xFF00)
-                       (eql (funcall fn #xFFFF 16) 0)
+                       (body (third l16)))
+                  (and (vec-body-closed-p body ps)
+                       (let ((fn (eval `(function (lambda ,ps ,body)))))
+                         (and (eql (funcall fn #x00FF 1) #x01FE)
+                              (eql (funcall fn #x00FF 7) #x7F80)
+                              (eql (funcall fn #xFFFF 7) #xFF80)
+                              (eql (funcall fn #x1234 4) #x2340)))
                        (or (null prove-fn)
-                           (funcall prove-fn body `(if (< ,imm 16) (wrap 16 (ash ,x ,imm)) 0)
-                                    (list (cons x 16) (cons imm 8)) 16))))))))
+                           (funcall prove-fn `(wrap 16 ,body) `(wrap 16 (ash ,x ,imm))
+                                    (list (cons x 16) (cons imm 3)) 16))))))))
 
   (defun vec-bitexpand-tile-p (tl &optional prove-fn)
     "T when tile TL (:k64 -> :v128) expands bits 0..15 into 16 bytes of 0xFF or 0,
      verified by SAT when PROVE-FN is supplied."
-    (and (atom (getf tl :op))
+    (and (vec-tile-pure-p tl)
          (eq (getf tl :rkind) :v128)
          (equal (getf tl :okinds) '(:k64))
          (= (length (getf tl :params)) 1)
          (let* ((p (first (getf tl :params)))
-                (body (getf tl :body))
-                (fn (eval `(function (lambda (,p) ,body)))))
-           (and (eql (funcall fn 0) 0)
-                (eql (funcall fn #xFFFF) (1- (ash 1 128)))
-                (loop for k below 16
-                      always (eql (funcall fn (ash 1 k)) (ash #xFF (* 8 k))))
+                (body (getf tl :body)))
+           (and (vec-body-closed-p body (list p))
+                (let ((fn (eval `(function (lambda (,p) ,body)))))
+                  (and (eql (funcall fn 0) 0)
+                       (eql (funcall fn #xFFFF) (1- (ash 1 128)))
+                       (loop for k below 16
+                             always (eql (funcall fn (ash 1 k)) (ash #xFF (* 8 k))))))
                 (or (null prove-fn)
                     (funcall prove-fn `(wrap 128 ,body) (vec-bitexpand-spec p)
                              (list (cons p 16)) 128))))))
 
   (defun vec-mask-to-gpr-tile-p (tl &optional prove-fn)
-    "T when tile TL (:k64 -> :i64) copies a 16-bit predicate mask to a general register,
-     verified by SAT when PROVE-FN is supplied."
-    (and (atom (getf tl :op))
+    "T when tile TL (:k64 -> :i64) zero-extends a 16-bit predicate mask to a 64-bit general
+     register, verified by SAT at width 64 when PROVE-FN is supplied."
+    (and (vec-tile-pure-p tl)
          (eq (getf tl :rkind) :i64)
          (equal (getf tl :okinds) '(:k64))
          (= (length (getf tl :params)) 1)
          (let ((p (first (getf tl :params)))
                (b (getf tl :body)))
-           (and (or (eq b p) (equal b `(wrap 16 ,p)))
+           (and (vec-body-closed-p b (list p))
+                (let ((fn (eval `(function (lambda (,p) (wrap 64 ,b))))))
+                  (and (eql (funcall fn 0) 0)
+                       (eql (funcall fn 1) 1)
+                       (eql (funcall fn #x8000) #x8000)
+                       (eql (funcall fn #xFFFF) #xFFFF)))
                 (or (null prove-fn)
-                    (funcall prove-fn `(wrap 16 ,b) `(wrap 16 ,p)
-                             (list (cons p 16)) 16))))))
+                    (funcall prove-fn `(wrap 64 ,b) `(wrap 16 ,p)
+                             (list (cons p 16)) 64))))))
 
   (defun vec-byte-lookup-lane (tl)
     "Return (values tbl-param idx-param lane-body) for an 8-bit lane byte-table lookup tile TL,
-     checking TL's :lanes entry first and falling back to a top-level 8-bit VMAP body."
-    (let ((l8 (assoc 8 (getf tl :lanes))))
-      (cond ((and l8 (= (length (second l8)) 2) (vec-tree-has-sym-p (third l8) '(lane-le)))
+     checking :lanes/:params order and (:v128 :lane8) kinds first, then a top-level 8-bit VMAP."
+    (let ((l8 (assoc 8 (getf tl :lanes)))
+          (ps (getf tl :params)))
+      (cond ((and l8 (= (length (second l8)) 2)
+                  (equal (second l8) ps)
+                  (equal (fourth l8) '(:v128 :lane8))
+                  (vec-tree-has-sym-p (third l8) '(lane-le)))
              (values (first (second l8)) (second (second l8)) (third l8)))
             (t
-             (let ((b (getf tl :body)) (ps (getf tl :params)))
+             (let ((b (getf tl :body)))
                (when (and (consp b) (eq (car b) 'vmap) (eql (second b) 8)
                           (consp (third b)) (eq (car (third b)) 'lambda)
                           (= (length (second (third b))) 1)
                           (= (length (cdddr b)) 1)
                           (= (length ps) 2)
-                          (eq (fourth b) (second ps))
-                          (vec-tree-has-sym-p (third (third b)) '(lane-le)))
-                 (values (first ps) (first (second (third b))) (third (third b)))))))))
+                          (eq (fourth b) (second ps)))
+                 (let ((ltbl (first ps))
+                       (lidx (first (second (third b))))
+                       (lbody (third (third b))))
+                   (when (and (not (eq lidx ltbl))
+                              (or (eq lidx (second ps))
+                                  (not (vec-tree-has-sym-p lbody (list (second ps)))))
+                              (vec-tree-has-sym-p lbody '(lane-le)))
+                     (values ltbl lidx lbody)))))))))
 
   (defun vec-byte-lookup-tile-p (tl &optional prove-fn)
     "T when tile TL (:v128 x :v128 -> :v128) reads, for each byte of its second operand below 16,
      the byte of its first operand at that index, verified by SAT when PROVE-FN is supplied."
-    (and (atom (getf tl :op))
+    (and (vec-tile-pure-p tl)
          (eq (getf tl :rkind) :v128)
          (equal (getf tl :okinds) '(:v128 :v128))
          (= (length (getf tl :params)) 2)
-         (not (getf tl :finite))
          (multiple-value-bind (ltbl lidx lbody) (vec-byte-lookup-lane tl)
            (and ltbl
+                (vec-body-closed-p lbody (list ltbl lidx))
                 (let ((fn (eval `(function (lambda (,ltbl ,lidx) ,lbody))))
                       (table #x8F7E6D5C4B3A29180716253443526170))
                   (loop for idx below 16
                         always (eql (funcall fn table idx) (ldb (byte 8 (* 8 idx)) table))))
                 (or (null prove-fn)
-                    (let ((restricted (sublis (list (cons lidx `(bit-field ,lidx 0 4))) lbody)))
-                      (funcall prove-fn `(wrap 8 ,restricted) `(lane-le 8 ,ltbl (bit-field ,lidx 0 4))
-                               (list (cons ltbl 128) (cons lidx 8)) 8)))))))
+                    (funcall prove-fn `(wrap 8 ,lbody) `(lane-le 8 ,ltbl (bit-field ,lidx 0 4))
+                             (list (cons ltbl 128) (cons lidx 4)) 8))))))
 
   (defun vec-byte-lookup-oob-kind (tl &optional prove-fn)
     "Classify out-of-range index zeroing semantics of byte-lookup tile TL directly from DEFINSN:
      :bit7 when bit 7 >= 128 zeroes the lane (requires +112 saturating bias for 16-byte chunking),
      :oob16 when index >= 16 zeroes the lane (direct chunk indexing), or nil if neither."
-    (when tl
+    (when (and tl (vec-tile-pure-p tl))
       (multiple-value-bind (ltbl lidx lbody) (vec-byte-lookup-lane tl)
-        (when ltbl
+        (when (and ltbl (vec-body-closed-p lbody (list ltbl lidx)))
           (let ((fields (list (cons ltbl 128) (cons lidx 8))))
             (cond ((if prove-fn
                        (funcall prove-fn `(wrap 8 ,lbody)
@@ -241,7 +305,7 @@
     (let ((shl16 nil) (b2m nil) (mskb nil) (k2r nil) (m2b nil) (blook nil))
       (dolist (tl tiles)
         (let ((rk (getf tl :rkind)) (ok (getf tl :okinds)))
-          (cond ((and (eq rk :v128) (equal ok '(:v128 (:imm 8 :zext)))
+          (cond ((and (eq rk :v128) (vec-word-shl-imm-okinds-p ok)
                       (vec-word-shl-imm-tile-p tl prove-fn))
                  (push tl shl16))
                 ((and (eq rk :k64) (equal ok '(:v128))
@@ -345,7 +409,7 @@
                   (let ((sh (getf sp :shl16)))
                     (unless sh (return-from vec-bitgather-cover (values nil nil)))
                     (incf vcost (funcall tile-cost (getf sh :op) :v128))
-                    (setq vplan (list :op (getf sh :op) :v128 '(:v128 (:imm 8 :zext))
+                    (setq vplan (list :op (getf sh :op) :v128 (getf sh :okinds)
                                       vplan (list :leaf (- 7 bit))))))
                 (cond ((eq kind :k64)
                        (let ((bm (getf sp :b2m)))
@@ -442,7 +506,7 @@
                                                   (lambda (target) (declare (ignore target)) :v128))
                                          plan)
                                  (values nil nil))))))))
-                  ((funcall mentions body '(aref))
+                  ((and (member oob-kind '(:bit7 :oob16)) (funcall mentions body '(aref)))
                    (multiple-value-bind (ac aplan) (funcall (getf ops :cover) arg :v128 leaves memo)
                      (when ac
                        (let* ((x '(:reg %lut-x)) (okinds (getf look :okinds))

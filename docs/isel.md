@@ -1127,7 +1127,7 @@ shufb, fsm, fsmh, fsmb and sumb are covered and proved this way. gb, gbh and
 gbb gather each lane's low bit as orx gathers its words, a term per lane. The tree cover repeats a value a
 plan uses twice (the splat, a mask): sharing them is open.
 
-**A byte function as two nibble lookups** (`x86-vec-nibble-cover`, and
+**A byte function as two nibble lookups** (`vec-nibble-cover` in `core/veccover.lisp`, and
 bytefn.lisp for any host). A unary map of byte lanes that no lane tile
 covers (A64's CNT, RBIT and the byte CLZ and CLS, the SPU's cntb, on a build
 CPU with no VPOPCNTB or GF2P8AFFINEQB) is split, from its 256 values, as one
@@ -1292,7 +1292,7 @@ the comparisons.
 
 A 32-bit lane map computed through binary64 (the SPU's singles: `spu-wide`,
 the operation, `spu-narrow`) is covered in 64-bit lanes
-(`x86-vec-widened-cover`): each operand's two halves zero-extended by a
+(`vec-widened-cover` / `isel-vec-widened-cover`): each operand's two halves zero-extended by a
 gather, the body covered at 64 bits on each, and the low words of both
 packed by two gathers and an OR. The float exact cases (docs/float.md) are
 among the lane spellings, so a product of widened singles in `:rtz` is the
