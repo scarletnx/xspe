@@ -12,6 +12,8 @@ x86-64: the glue on 64-bit words
   v128-load cost 511 proved (:OP (:SMEM ISA.X86::VLDDQU.XMM.M128) :V128 (:I64 :SPACE) (:OP ISA.X86::ADD.R/M64.IMM32 :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
   v128-store none: no cover on the host's tiles
   gpr-to-v128 cost 1005 proved (:OP ISA.X86::VMOVQ.XMM.R64/M64 :V128 (:I64) (:LEAF (:REG A)))
+  vlow-load cost 759 proved (:OP (:SMEM ISA.X86::VMOVQ.XMM.XMM/M64~2) :V128 (:I64 :SPACE) (:OP ISA.X86::ADD.R/M64.IMM32 :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
+  vlow-store none: no cover: the register's class is stated, and only a placed form keeps it
   jump cost 5 matched (:CONTROL ISA.X86::JMP.REL32 ((:DISP SEXT 32 ISA.X86::SRC) (:BASE . NEXT)))
   jump-reg cost 2 matched (:CONTROL ISA.X86::JMP.R/M64 ((ISA.X86::SRC :REG A)))
   call-reg cost 2 matched (:CONTROL ISA.X86::CALL.R/M64 ((ISA.X86::SRC :REG A)))
@@ -21,7 +23,7 @@ x86-64: the glue on 64-bit words
   compare-branch none: a flag producer and a conditional branch: two forms, no single one
   status-load cost 3 matched (:STATUS ISA.X86::LDMXCSR.M32)
   status-store cost 3 matched (:STATUS ISA.X86::STMXCSR.M32)
-x86-64: 20 of 22 goals covered, 12 proved
+x86-64: 21 of 24 goals covered, 13 proved
   emitx86 load: mov.r64.r/m64, the plan's mov.r64.r/m64: same; 48 8B 8B 34 12 00 00
   emitx86 load32: mov.r32.r/m32, the plan's mov.r32.r/m32: same; 8B 8B 34 12 00 00
   emitx86 store: mov.r/m64.r64, the plan's mov.r/m64.r64: same; 48 89 8B 34 12 00 00
@@ -39,6 +41,10 @@ x86-64: 20 of 22 goals covered, 12 proved
   x86-64 rec-glue store 16: mov.r/m16.r16
   x86-64 rec-glue store 8: mov.r/m8.r8
   x86-64 rec-glue move 64: mov.r/m64.r64
+  x86-64 rec-glue vlow-load 64: movq.xmm.r/m64
+  x86-64 rec-glue vlow-load 32: movd.xmm.r/m32
+  x86-64 rec-glue vlow-store 64: movq.r/m64.xmm
+  x86-64 rec-glue vlow-store 32: movd.r/m32.xmm
 A64: the glue on 64-bit words
   load cost 501 proved (:OP (:SMEM :LOAD 64 :DISP) :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D))
   load32 cost 501 proved (:OP (:SMEM :LOAD 32 :DISP) :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D))
@@ -53,6 +59,8 @@ A64: the glue on 64-bit words
   v128-load cost 1503 proved (:OP (:SMEM :LOAD 128) :V128 (:I64 :SPACE) (:OP "add-addsub-shift-64" :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D)) (:LEAF :WIDE))
   v128-store none: no cover on the host's tiles
   gpr-to-v128 cost 377 proved (:OP "fmov-float-gen-x2d/v128" :V128 (:I64) (:LEAF (:REG A)))
+  vlow-load cost 878 proved (:OP "fmov-float-gen-x2d/v128" :V128 (:I64) (:OP (:SMEM :LOAD 64 :DISP) :I64 (:I64 (:IMM 32 :SEXT)) (:LEAF (:REG BASE)) (:LEAF D)))
+  vlow-store none: no cover: the register's class is stated, and only a placed form keeps it
   jump none: no form of the host's description has the goal's effects
   jump-reg cost 4 matched (:CONTROL ISA.A64::BR ((ISA.A64::RN . A)))
   call-reg cost 4 matched (:CONTROL ISA.A64::BLR ((ISA.A64::RN . A)))
@@ -62,7 +70,7 @@ A64: the glue on 64-bit words
   compare-branch none: a flag producer and a conditional branch: two forms, no single one
   status-load none: the host table gives no status forms (:status-forms)
   status-store none: the host table gives no status forms (:status-forms)
-A64: 15 of 22 goals covered, 12 proved
+A64: 16 of 24 goals covered, 13 proved
 RV64: the glue on 64-bit words
   load none: no cover on the host's tiles
   load32 none: no cover on the host's tiles
@@ -77,6 +85,8 @@ RV64: the glue on 64-bit words
   v128-load none: no cover on the host's tiles
   v128-store none: no cover on the host's tiles
   gpr-to-v128 none: no cover on the host's tiles
+  vlow-load none: no cover on the host's tiles
+  vlow-store none: no cover: the register's class is stated, and only a placed form keeps it
   jump none: the host table gives no control forms (:control-forms)
   jump-reg none: the host table gives no control forms (:control-forms)
   call-reg none: the host table gives no control forms (:control-forms)
@@ -86,7 +96,7 @@ RV64: the glue on 64-bit words
   compare-branch none: the host table gives no control forms (:control-forms)
   status-load none: the host table gives no status forms (:status-forms)
   status-store none: the host table gives no status forms (:status-forms)
-RV64: 4 of 22 goals covered, 4 proved
+RV64: 4 of 24 goals covered, 4 proved
 PPC64: the glue on 64-bit words
   load cost 3 proved (:OP ISA.PPC::LDX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
   load32 cost 3 proved (:OP ISA.PPC::LWZX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
@@ -101,6 +111,8 @@ PPC64: the glue on 64-bit words
   v128-load none: no cover on the host's tiles
   v128-store none: no cover on the host's tiles
   gpr-to-v128 none: no cover on the host's tiles
+  vlow-load none: no cover on the host's tiles
+  vlow-store none: no cover: the register's class is stated, and only a placed form keeps it
   jump none: the host table gives no control forms (:control-forms)
   jump-reg none: the host table gives no control forms (:control-forms)
   call-reg none: the host table gives no control forms (:control-forms)
@@ -110,7 +122,7 @@ PPC64: the glue on 64-bit words
   compare-branch none: the host table gives no control forms (:control-forms)
   status-load none: the host table gives no status forms (:status-forms)
   status-store none: the host table gives no status forms (:status-forms)
-PPC64: 10 of 22 goals covered, 10 proved
+PPC64: 10 of 24 goals covered, 10 proved
 CDC 6600: the glue on 60-bit words
   load none: the table's memory is the guest's (32-bit addresses), the context's has no model
   load32 none: the table's memory is the guest's (32-bit addresses), the context's has no model
@@ -125,6 +137,8 @@ CDC 6600: the glue on 60-bit words
   v128-load none: the table's memory is the guest's (32-bit addresses), the context's has no model
   v128-store none: the table's memory is the guest's (32-bit addresses), the context's has no model
   gpr-to-v128 none: no cover on the host's tiles
+  vlow-load none: the table's memory is the guest's (32-bit addresses), the context's has no model
+  vlow-store none: no cover: the register's class is stated, and only a placed form keeps it
   jump none: the host table gives no control forms (:control-forms)
   jump-reg none: the host table gives no control forms (:control-forms)
   call-reg none: the host table gives no control forms (:control-forms)
@@ -134,5 +148,5 @@ CDC 6600: the glue on 60-bit words
   compare-branch none: the host table gives no control forms (:control-forms)
   status-load none: the host table gives no status forms (:status-forms)
   status-store none: the host table gives no status forms (:status-forms)
-CDC 6600: 1 of 22 goals covered, 1 proved
+CDC 6600: 1 of 24 goals covered, 1 proved
 [exit 0]

@@ -12,6 +12,8 @@ IA-32: the glue on 32-bit words
   v128-load none: no cover on the host's tiles
   v128-store none: no cover on the host's tiles
   gpr-to-v128 none: no cover on the host's tiles
+  vlow-load none: no cover on the host's tiles
+  vlow-store none: no cover: the register's class is stated, and only a placed form keeps it
   jump cost 5 matched (:CONTROL ISA.I386::JMP.REL32 ((:DISP SEXT 32 ISA.I386::SRC) (:BASE . NEXT)))
   jump-reg cost 2 matched (:CONTROL ISA.I386::JMP.R/M32 ((ISA.I386::SRC :REG A)))
   call-reg cost 2 matched (:CONTROL ISA.I386::CALL.R/M32 ((ISA.I386::SRC :REG A)))
@@ -21,7 +23,7 @@ IA-32: the glue on 32-bit words
   compare-branch none: a flag producer and a conditional branch: two forms, no single one
   status-load none: the host table gives no status forms (:status-forms)
   status-store none: the host table gives no status forms (:status-forms)
-IA-32: 16 of 22 goals covered, 10 proved
+IA-32: 16 of 24 goals covered, 10 proved
   IA-32 rec-glue load 32: mov.r32.r/m32
   IA-32 rec-glue load 16: movzx.r32.r/m16
   IA-32 rec-glue load 8: movzx.r32.r/m8
