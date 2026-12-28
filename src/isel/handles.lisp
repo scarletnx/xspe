@@ -186,7 +186,7 @@
           (multiple-value-bind (f k) (htrack-compile v nil nil (lambda (r) (declare (ignore r)) 0))
             (if f (htrack-tag f k) 0))))))
 
-(defmacro define-handle-tracker (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
+(core:defmacro-cached define-handle-tracker "htrack:v1" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
   "(NAME code i-block b-start b-end i-term i-a exitb pc reg) -> the tag of the value of general register
    REG at the instruction at word PC of the program CODE, 0 when not resolved (the header). ISA: the
    GPU ISA; DECODE: its decoder (word -> instruction index); GUARD: the macro of an instruction's guard
