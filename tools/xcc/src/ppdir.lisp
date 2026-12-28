@@ -733,6 +733,15 @@
                 (pp lmh-has h) (pp lm-has fi) (pp nlmh) (+ h 1)))))
     (setf (tk btop) bmark)))
 
+(defun mac-add-param (m sym at)
+  "SYM is the next parameter of the function-like macro M, whose names end the pool"
+  (declare (type (unsigned-byte 32) m sym at))
+  (let ((np (pp mac-nparam m)))
+    (declare (type (unsigned-byte 32) np))
+    (cond ((>= np +mparams+) (pp-error at "a macro of more than 255 parameters"))
+          ((>= (pp npm) +params-cap+) (xcc-full +full-macros+))
+          (t (setf (pp mac-param (pp npm)) sym (pp mac-nparam m) (+ np 1) (pp npm) (+ (pp npm) 1))))))
+
 (defun do-define (start n at)
   "#define of the N tokens from START (pp.c's do_define)"
   (declare (type (unsigned-byte 32) start n at))
@@ -741,17 +750,16 @@
       (let ((m (mac-new (tk sym start))) (i 1))
         (declare (type (unsigned-byte 32) m i))
         (when (and (> n 1) (= (tk sym (+ start 1)) (pp s-lp)) (= (logand (tk fl (+ start 1)) +ctf-space+) 0))
-          (setf (pp mac-fn m) 1)
+          (setf (pp mac-fn m) 1 (pp mac-pstart m) (pp npm))
           (setq i 2)
           (loop while (and (< i n) (/= (tk sym (+ start i)) (pp s-rp)))
                 do (let ((np (pp mac-nparam m)))
                      (declare (type (unsigned-byte 32) np))
                      (cond ((= (tk sym (+ start i)) (pp s-ellipsis))
                             (setf (pp mac-variadic m) 1)
-                            (when (< np 32)
-                              (setf (pp mac-param (+ (* m 32) np)) (pp s-va) (pp mac-nparam m) (+ np 1))))
-                           ((and (= (tk kind (+ start i)) +ck-id+) (< np 32))
-                            (setf (pp mac-param (+ (* m 32) np)) (tk sym (+ start i)) (pp mac-nparam m) (+ np 1))
+                            (mac-add-param m (pp s-va) at))
+                           ((= (tk kind (+ start i)) +ck-id+)
+                            (mac-add-param m (tk sym (+ start i)) at)
                             ;; GNU "name...": NAME is the variable arguments' own name, no parameter before
                             ;; __VA_ARGS__ ([GCC16-MANUAL], "Variadic Macros")
                             (when (and (< (+ i 1) n) (= (tk sym (+ start i 1)) (pp s-ellipsis)))
@@ -870,9 +878,7 @@
                 (declare (type (unsigned-byte 32) mi))
                 (setf (pp msav-had s) 1 (pp msav-fn s) (pp mac-fn mi) (pp msav-variadic s) (pp mac-variadic mi)
                       (pp msav-nparam s) (pp mac-nparam mi) (pp msav-body s) (pp mac-body mi)
-                      (pp msav-nbody s) (pp mac-nbody mi))
-                (dotimes (k (pp mac-nparam mi))
-                  (setf (pp msav-param (+ (* s 32) k)) (pp mac-param (+ (* mi 32) k))))))))))
+                      (pp msav-nbody s) (pp mac-nbody mi) (pp msav-pstart s) (pp mac-pstart mi))))))))
 
 (defun do-pragma-pop-macro (tok)
   "#pragma pop_macro(\"NAME\"): restore macro NAME's most recently pushed definition"
@@ -894,9 +900,7 @@
                      (declare (type (unsigned-byte 32) mi))
                      (setf (pp mac-fn mi) (pp msav-fn j) (pp mac-variadic mi) (pp msav-variadic j)
                            (pp mac-nparam mi) (pp msav-nparam j) (pp mac-body mi) (pp msav-body j)
-                           (pp mac-nbody mi) (pp msav-nbody j))
-                     (dotimes (k (pp msav-nparam j))
-                       (setf (pp mac-param (+ (* mi 32) k)) (pp msav-param (+ (* j 32) k))))))))))
+                           (pp mac-nbody mi) (pp msav-nbody j) (pp mac-pstart mi) (pp msav-pstart j))))))))
 
 (defun pp-once-p (off len)
   "1 when file path (LEN bytes at OFF in scratch) was marked #pragma once in this unit"
@@ -1461,7 +1465,7 @@
   "pp.c's memset of PP: no macro, no frame, no #if, no group"
   (dotimes (j +macro-ht+) (setf (pp mac-ht j) 0))
   (dotimes (j 128) (setf (pp known-hdr j) 0))
-  (setf (pp nm) 0 (pp nf) 0 (pp nconds) 0 (pp depth) 0 (pp ninc) 0 (pp stream-mode) 0 (pp stream-eof) 0
+  (setf (pp nm) 0 (pp npm) 0 (pp nf) 0 (pp nconds) 0 (pp depth) 0 (pp ninc) 0 (pp stream-mode) 0 (pp stream-eof) 0
         (pp mark) 0 (pp ndep) 0 (pp nonce) 0 (pp err) 0 (pp nperr) 0 (pp ntt) 0 (pp c23) 0
         (pp pack-cur) 0 (pp pack-sp) 0 (pp npackh) 0 (pp packh-base) 0 (pp nmsav) 0 (pp inc-dir) -1)
   (setf (tk atop) +a0+ (tk btop) +b0+ (tk mtop) +m0+)
