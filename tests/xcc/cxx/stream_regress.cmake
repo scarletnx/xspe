@@ -1131,6 +1131,12 @@ int main() { return 42; }
 int main() { return 42; }
 ]=])
     endif()
+    # #include MACRO, the macro a <header>
+    check_xcc_run(include_macro 42 [=[
+#define WHERE <stdint.h>
+#include WHERE
+int main() { uint32_t v = 42; return v; }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
