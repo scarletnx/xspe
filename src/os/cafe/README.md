@@ -12,6 +12,7 @@ names no board: the board gives the guest's memory, the screens and the pad as h
 | `thread.lisp` | Cafe OS guest threads on `src/core/sched` (`OSCreateThread`, `OSResumeThread`, `OSJoinThread`, blocking sync) |
 | `fs.lisp` | Cafe OS host filesystem (`/vol/content`) backed by `src/lib` `host-file-*` |
 | `gx2.lisp` | GX2 surfaces, samplers, textures, fetch shaders, context state and display lists |
+| `snd.lisp` | Cafe OS `sndcore2` (AX) audio renderer, device callbacks and DRCVS settings |
 | `hle.lisp` | the board's hooks, the heap, `OSReport`, `OSScreen`, `defcafe`, the calls and the import lookup |
 
 A program's function import (`.fimport_*`) of a symbol that no declaration names gets a deduplicated named stub thunk,

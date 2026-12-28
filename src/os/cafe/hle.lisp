@@ -319,6 +319,7 @@
   (cafe-init-system-structs)
   (cafe-fs-reset)
   (cafe-gx2-reset)
+  (cafe-ax-reset)
   (cafe-sched-reset (cafe-thread-addr 1))
   nil)
 
@@ -1503,6 +1504,119 @@
 (defcafe gx2-init-cb-regs (cafe-gx2-init-cb-regs cb) nil)
 (defcafe gx2-init-db-regs (cafe-gx2-init-db-regs db) nil)
 
+;;; ---- GX2 shader resource queries, pipeline bindings and draws [WUT] ----------------------
+
+(defcafe gx2-get-shader-gprs (cafe-gx2-shader-gprs shader))
+(defcafe gx2-get-shader-stack (cafe-gx2-shader-stack shader))
+(defcafe gx2-set-vs (setq *gx2-vs* shader) nil)
+(defcafe gx2-set-ps (setq *gx2-ps* shader) nil)
+(defcafe gx2-set-gs (setq *gx2-gs* shader) nil)
+(defcafe gx2-set-fs (setq *gx2-fs* shader) nil)
+(defcafe gx2-set-gs-in-ring (setq *gx2-gs-in-ring* buf) nil)
+(defcafe gx2-set-gs-out-ring (setq *gx2-gs-out-ring* buf) nil)
+(defcafe gx2-set-verify-level (setq *gx2-verify-level* level) nil)
+(defcafe gx2-set-vs-ubo (when (< loc 16) (setf (aref *gx2-vs-ubo* loc) ptr)) nil)
+(defcafe gx2-set-ps-ubo (when (< loc 16) (setf (aref *gx2-ps-ubo* loc) ptr)) nil)
+(defcafe gx2-set-attrib-buf (cafe-gx2-set-attrib-buf index size stride buf) nil)
+(defcafe gx2-set-ps-tex (when (< unit 16) (setf (aref *gx2-ps-tex* unit) tex)) nil)
+(defcafe gx2-set-ps-smp (when (< unit 16) (setf (aref *gx2-ps-smp* unit) smp)) nil)
+(defcafe gx2-draw-ex (cafe-gx2-record-draw cpu) nil)
+(defcafe gx2-draw-indexed-ex (cafe-gx2-record-draw cpu) nil)
+
+;;; ---- Coreinit OSRendezvous & OSAlarm [WUT] ------------------------------------------------
+
+(defcafe os-init-rendezvous
+  (when (/= rendez 0) (cafe-mem-set rendez 0 16))
+  nil)
+
+(defcafe os-wait-rendezvous
+  (if (= rendez 0)
+      0
+      (let ((c (cafe-gx2-core cpu))
+            (m (logand mask 7))
+            (all-ready 1))
+        (declare (type u32 c m all-ready))
+        (cafe-hw-write32 (wrap 32 (+ rendez (* c 4))) 1)
+        (dotimes (i 3)
+          (when (and (/= (logand m (ash 1 i)) 0)
+                     (= (cafe-hw-read32 (wrap 32 (+ rendez (* i 4)))) 0))
+            (setq all-ready 0)))
+        (if (or (= all-ready 1) (= (cafe-other-ready-p) 0))
+            (progn
+              (cafe-sched-wake-all +cafe-wait-rendez+ rendez)
+              1)
+            (progn
+              (cafe-sched-block-call cpu +cafe-wait-rendez+ rendez)
+              0)))))
+
+(defcafe os-create-alarm
+  (when (/= alarm 0)
+    (cafe-mem-set alarm 0 #x58)
+    (cafe-hw-write32 alarm #x614C724D) ; "aLrM" [WUT]
+    (cafe-hw-write32 (wrap 32 (+ alarm #x04)) name))
+  nil)
+
+(defcafe os-set-alarm-ud
+  (when (/= alarm 0) (cafe-hw-write32 (wrap 32 (+ alarm #x38)) data))
+  nil)
+
+(defcafe os-get-alarm-ud
+  (if (/= alarm 0) (cafe-hw-read32 (wrap 32 (+ alarm #x38))) 0))
+
+(defcafe os-set-alarm
+  (when (/= alarm 0)
+    (cafe-hw-write32 (wrap 32 (+ alarm #x0C)) cb)
+    (cafe-hw-write32 (wrap 32 (+ alarm #x18)) (ldb (byte 32 32) time))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x1C)) (ldb (byte 32 0) time))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x3C)) 1))
+  1)
+
+(defcafe os-set-periodic-alarm
+  (when (/= alarm 0)
+    (cafe-hw-write32 (wrap 32 (+ alarm #x0C)) cb)
+    (cafe-hw-write32 (wrap 32 (+ alarm #x18)) (ldb (byte 32 32) start))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x1C)) (ldb (byte 32 0) start))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x28)) (ldb (byte 32 32) period))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x2C)) (ldb (byte 32 0) period))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x30)) (ldb (byte 32 32) start))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x34)) (ldb (byte 32 0) start))
+    (cafe-hw-write32 (wrap 32 (+ alarm #x3C)) 1))
+  1)
+
+(defcafe os-cancel-alarm
+  (when (/= alarm 0) (cafe-hw-write32 (wrap 32 (+ alarm #x3C)) 0))
+  1)
+
+(defcafe os-set-alarm-tag
+  (when (/= alarm 0) (cafe-hw-write32 (wrap 32 (+ alarm #x10)) group))
+  nil)
+
+;;; ---- sndcore2 (AX) audio renderer, callbacks and DRCVS settings (snd.lisp) [WUT] ----------
+
+(defcafe ax-init (cafe-ax-init 0) nil)
+(defcafe ax-init-params (cafe-ax-init params) nil)
+(defcafe ax-quit (setq *ax-inited* 0) nil)
+(defcafe ax-is-init *ax-inited*)
+(defcafe ax-set-mixer-sel (setq *ax-mixer-sel* sel) +ax-result-success+)
+(defcafe ax-get-aux-cb (cafe-ax-get-aux-cb dev bus out-cb out-ud))
+(defcafe ax-reg-aux-cb (cafe-ax-reg-aux-cb dev bus cb ud))
+(defcafe ax-get-final-cb (cafe-ax-get-final-cb dev out-cb))
+(defcafe ax-reg-final-cb (cafe-ax-reg-final-cb dev cb))
+(defcafe ax-get-dev-mode (cafe-ax-get-dev-mode dev out-mode))
+(defcafe ax-get-upsample-stage
+  (when (/= out-post 0) (cafe-hw-write32 out-post 0))
+  +ax-result-success+)
+(defcafe ax-set-drcvs-mode (setq *ax-drcvs-mode* mode) +ax-result-success+)
+(defcafe ax-get-drcvs-mode
+  (when (/= out-mode 0) (cafe-hw-write32 out-mode *ax-drcvs-mode*))
+  +ax-result-success+)
+(defcafe ax-drcvs-noop +ax-result-success+)
+(defcafe ax-reg-app-frame-cb (setq *ax-app-frame-cb* cb) +ax-result-success+)
+(defcafe ax-reg-exceed-cb (setq *ax-exceed-cb* cb) +ax-result-success+)
+(defcafe ax-init-profile 0)
+(defcafe ax-get-samples-frame (if (= *ax-renderer* 0) 96 144))
+(defcafe ax-get-samples-sec (if (= *ax-renderer* 0) 32000 48000))
+
 ;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
 
 (defcafe os-create-thread
@@ -1619,7 +1733,8 @@ unknown data imports resolve to a deduplicated zeroed guest RAM slot."
               ", unknown " (udec *cafe-unk-calls*)
               ", fs open " (udec *fs-opens*)
               " read " (udec *fs-reads*)
-              " miss " (udec *fs-misses*))
+              " miss " (udec *fs-misses*)
+              ", draws " (udec *gx2-draws*))
          (let ((prev-max #xFFFFFFFF) (prev-id 256))
            (declare (type u32 prev-max prev-id))
            (dotimes (rank 10)

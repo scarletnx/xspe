@@ -724,6 +724,59 @@
     (cafe-dispatch (cur-cpu) +cafe-gx2-dl-status+)
     (chk "gx2-dl-off" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0))
 
+  ;; GX2 shader GPR/stack queries, draws, OSRendezvous, OSAlarm and sndcore2 (AX) [WUT]
+  (let ((sh #x10301800)
+        (rnd #x10301840)
+        (alm #x10301880)
+        (axcb #x10301900)
+        (axud #x10301904)
+        (axm #x10301908))
+    (wiiu-write32 sh #x0000051A) ; NUM_GPRS=0x1A (26), STACK_SIZE=5
+    (setf (aref (ppu-gpr (cur-cpu)) 3) sh)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-get-shader-gprs+)
+    (chk "gx2-sh-gprs" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #x1A)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) sh)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-get-shader-stack+)
+    (chk "gx2-sh-stack" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 5)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-draw-indexed-ex+)
+    ;; OSRendezvous + OSAlarm
+    (setf (aref (ppu-gpr (cur-cpu)) 3) rnd)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-rendezvous+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) rnd
+          (aref (ppu-gpr (cur-cpu)) 4) 2)
+    (cafe-dispatch (cur-cpu) +cafe-os-wait-rendezvous+)
+    (chk "rendez-ok" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) alm
+          (aref (ppu-gpr (cur-cpu)) 4) 0)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-alarm+)
+    (chk "alarm-tag" (wiiu-read32 alm) #x614C724D)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) alm
+          (aref (ppu-gpr (cur-cpu)) 4) #x10551234)
+    (cafe-dispatch (cur-cpu) +cafe-os-set-alarm-ud+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) alm)
+    (cafe-dispatch (cur-cpu) +cafe-os-get-alarm-ud+)
+    (chk "alarm-ud" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #x10551234)
+    ;; sndcore2 (AX) init, aux callback and device mode
+    (cafe-dispatch (cur-cpu) +cafe-ax-init+)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-init+)
+    (chk "ax-inited" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 1
+          (aref (ppu-gpr (cur-cpu)) 5) #x02004568
+          (aref (ppu-gpr (cur-cpu)) 6) #x10660000)
+    (cafe-dispatch (cur-cpu) +cafe-ax-reg-aux-cb+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 1
+          (aref (ppu-gpr (cur-cpu)) 5) axcb
+          (aref (ppu-gpr (cur-cpu)) 6) axud)
+    (cafe-dispatch (cur-cpu) +cafe-ax-get-aux-cb+)
+    (chk "ax-aux-cb" (wiiu-read32 axcb) #x02004568)
+    (chk "ax-aux-ud" (wiiu-read32 axud) #x10660000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) axm)
+    (cafe-dispatch (cur-cpu) +cafe-ax-get-dev-mode+)
+    (chk "ax-dev-mode" (wiiu-read32 axm) 1))
+
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000

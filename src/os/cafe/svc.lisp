@@ -311,6 +311,94 @@
 (defsvc-decl 190 gx2-init-db-regs "GX2InitDepthBufferRegs"
   :ret :void :args ((db :addr)))
 
+;; GX2 shader resource queries, pipeline bindings and draws [WUT]
+(defsvc-decl 191 gx2-get-shader-gprs "GX2GetVertexShaderGPRs"
+  :aliases ("GX2GetPixelShaderGPRs" "GX2GetGeometryShaderGPRs")
+  :ret :u32 :args ((shader :addr)))
+(defsvc-decl 192 gx2-get-shader-stack "GX2GetVertexShaderStackEntries"
+  :aliases ("GX2GetPixelShaderStackEntries" "GX2GetGeometryShaderStackEntries")
+  :ret :u32 :args ((shader :addr)))
+(defsvc-decl 193 gx2-set-vs "GX2SetVertexShader" :ret :void :args ((shader :addr)))
+(defsvc-decl 194 gx2-set-ps "GX2SetPixelShader" :ret :void :args ((shader :addr)))
+(defsvc-decl 195 gx2-set-gs "GX2SetGeometryShader" :ret :void :args ((shader :addr)))
+(defsvc-decl 196 gx2-set-fs "GX2SetFetchShader" :ret :void :args ((shader :addr)))
+(defsvc-decl 197 gx2-set-gs-in-ring "GX2SetGeometryShaderInputRingBuffer"
+  :ret :void :args ((buf :addr) (size :u32)))
+(defsvc-decl 198 gx2-set-gs-out-ring "GX2SetGeometryShaderOutputRingBuffer"
+  :ret :void :args ((buf :addr) (size :u32)))
+(defsvc-decl 199 gx2-set-verify-level "GX2SetVerifyLevel" :ret :void :args ((level :u32)))
+(defsvc-decl 200 gx2-set-vs-ubo "GX2SetVertexUniformBlock"
+  :aliases ("GX2SetGeometryUniformBlock")
+  :ret :void :args ((loc :u32) (size :u32) (ptr :addr)))
+(defsvc-decl 201 gx2-set-ps-ubo "GX2SetPixelUniformBlock"
+  :ret :void :args ((loc :u32) (size :u32) (ptr :addr)))
+(defsvc-decl 202 gx2-set-attrib-buf "GX2SetAttribBuffer"
+  :ret :void :args ((index :u32) (size :u32) (stride :u32) (buf :addr)))
+(defsvc-decl 203 gx2-set-ps-tex "GX2SetPixelTexture"
+  :aliases ("GX2SetVertexTexture" "GX2SetGeometryTexture")
+  :ret :void :args ((tex :addr) (unit :u32)))
+(defsvc-decl 204 gx2-set-ps-smp "GX2SetPixelSampler"
+  :aliases ("GX2SetVertexSampler" "GX2SetGeometrySampler")
+  :ret :void :args ((smp :addr) (unit :u32)))
+(defsvc-decl 205 gx2-draw-ex "GX2DrawEx" :aliases ("GX2DrawEx2")
+  :ret :void :args ((mode :u32) (count :u32) (offset :u32) (instances :u32)))
+(defsvc-decl 206 gx2-draw-indexed-ex "GX2DrawIndexedEx"
+  :aliases ("GX2DrawIndexedEx2" "GX2DrawIndexedImmediateEx")
+  :ret :void :args ((mode :u32) (count :u32) (idx-type :u32) (indices :addr) (offset :u32) (instances :u32)))
+
+;; Coreinit OSRendezvous and OSAlarm [WUT]
+(defsvc-decl 207 os-init-rendezvous "OSInitRendezvous" :ret :void :args ((rendez :addr)))
+(defsvc-decl 208 os-wait-rendezvous "OSWaitRendezvous" :aliases ("OSWaitRendezvousWithTimeout")
+  :ret :u32 :args ((rendez :addr) (mask :u32)))
+(defsvc-decl 209 os-create-alarm "OSCreateAlarm" :aliases ("OSCreateAlarmEx")
+  :ret :void :args ((alarm :addr) (name :addr)))
+(defsvc-decl 210 os-set-alarm-ud "OSSetAlarmUserData"
+  :ret :void :args ((alarm :addr) (data :addr)))
+(defsvc-decl 211 os-get-alarm-ud "OSGetAlarmUserData"
+  :ret :addr :args ((alarm :addr)))
+(defsvc-decl 212 os-set-alarm "OSSetAlarm"
+  :ret :u32 :args ((alarm :addr) (time :u64) (cb :addr)))
+(defsvc-decl 213 os-set-periodic-alarm "OSSetPeriodicAlarm"
+  :ret :u32 :args ((alarm :addr) (start :u64) (period :u64) (cb :addr)))
+(defsvc-decl 214 os-cancel-alarm "OSCancelAlarm" :aliases ("OSCancelAlarms")
+  :ret :u32 :args ((alarm :addr)))
+(defsvc-decl 215 os-set-alarm-tag "OSSetAlarmTag" :ret :void :args ((alarm :addr) (group :u32)))
+
+;; sndcore2 (AX) audio renderer, device callbacks and DRCVS settings [WUT]
+(defsvc-decl 216 ax-init "AXInit" :ret :void :args ())
+(defsvc-decl 217 ax-init-params "AXInitWithParams" :ret :void :args ((params :addr)))
+(defsvc-decl 218 ax-quit "AXQuit" :ret :void :args ())
+(defsvc-decl 219 ax-is-init "AXIsInit" :ret :u32 :args ())
+(defsvc-decl 220 ax-set-mixer-sel "AXSetDefaultMixerSelect" :ret :u32 :args ((sel :u32)))
+(defsvc-decl 221 ax-get-aux-cb "AXGetAuxCallback"
+  :ret :u32 :args ((dev :u32) (bus :u32) (out-cb :addr) (out-ud :addr)))
+(defsvc-decl 222 ax-reg-aux-cb "AXRegisterAuxCallback"
+  :ret :u32 :args ((dev :u32) (bus :u32) (cb :addr) (ud :addr)))
+(defsvc-decl 223 ax-get-final-cb "AXGetDeviceFinalMixCallback"
+  :ret :u32 :args ((dev :u32) (out-cb :addr)))
+(defsvc-decl 224 ax-reg-final-cb "AXRegisterDeviceFinalMixCallback"
+  :ret :u32 :args ((dev :u32) (cb :addr)))
+(defsvc-decl 225 ax-get-dev-mode "AXGetDeviceMode"
+  :ret :u32 :args ((dev :u32) (out-mode :addr)))
+(defsvc-decl 226 ax-get-upsample-stage "AXGetDeviceUpsampleStage"
+  :ret :u32 :args ((out-post :addr)))
+(defsvc-decl 227 ax-set-drcvs-mode "AXSetDRCVSMode" :ret :u32 :args ((mode :u32)))
+(defsvc-decl 228 ax-get-drcvs-mode "AXGetDRCVSMode" :ret :u32 :args ((out-mode :addr)))
+(defsvc-decl 229 ax-drcvs-noop "AXSetDRCVSSpeakerPosition"
+  :aliases ("AXSetDRCVSSurroundDepth" "AXSetDRCVSDownmixBalance"
+            "AXSetDRCVSSurroundLevelGain" "AXSetDRCVSOutputGain"
+            "AXSetDRCVSLimiter" "AXSetDRCVSLimiterThreshold" "AXSetDRCVSLC")
+  :ret :u32 :args ((a :u32) (b :u32)))
+(defsvc-decl 230 ax-reg-app-frame-cb "AXRegisterAppFrameCallback"
+  :aliases ("AXRegisterFrameCallback")
+  :ret :u32 :args ((cb :addr)))
+(defsvc-decl 231 ax-reg-exceed-cb "AXRegisterExceedCallback"
+  :ret :u32 :args ((cb :addr)))
+(defsvc-decl 232 ax-init-profile "AXInitProfile" :aliases ("AXGetSwapProfile")
+  :ret :u32 :args ((prof :addr) (count :u32)))
+(defsvc-decl 233 ax-get-samples-frame "AXGetInputSamplesPerFrame" :ret :u32 :args ())
+(defsvc-decl 234 ax-get-samples-sec "AXGetInputSamplesPerSec" :ret :u32 :args ())
+
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
   `(progn

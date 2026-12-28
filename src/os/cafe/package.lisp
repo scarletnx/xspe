@@ -66,6 +66,20 @@
     #:+cafe-gx2-call-dl+ #:+cafe-gx2-copy-dl+ #:+cafe-gx2-calc-hiz-info+ #:+cafe-gx2-calc-aux-info+
     #:+cafe-gx2-get-surf-swizzle+ #:+cafe-gx2-set-surf-swizzle+
     #:+cafe-gx2-init-cb-regs+ #:+cafe-gx2-init-db-regs+
+    #:+cafe-gx2-get-shader-gprs+ #:+cafe-gx2-get-shader-stack+
+    #:+cafe-gx2-set-vs+ #:+cafe-gx2-set-ps+ #:+cafe-gx2-set-gs+ #:+cafe-gx2-set-fs+
+    #:+cafe-gx2-set-gs-in-ring+ #:+cafe-gx2-set-gs-out-ring+ #:+cafe-gx2-set-verify-level+
+    #:+cafe-gx2-set-vs-ubo+ #:+cafe-gx2-set-ps-ubo+ #:+cafe-gx2-set-attrib-buf+
+    #:+cafe-gx2-set-ps-tex+ #:+cafe-gx2-set-ps-smp+ #:+cafe-gx2-draw-ex+ #:+cafe-gx2-draw-indexed-ex+
+    #:+cafe-os-init-rendezvous+ #:+cafe-os-wait-rendezvous+
+    #:+cafe-os-create-alarm+ #:+cafe-os-set-alarm-ud+ #:+cafe-os-get-alarm-ud+
+    #:+cafe-os-set-alarm+ #:+cafe-os-set-periodic-alarm+ #:+cafe-os-cancel-alarm+ #:+cafe-os-set-alarm-tag+
+    #:+cafe-ax-init+ #:+cafe-ax-init-params+ #:+cafe-ax-quit+ #:+cafe-ax-is-init+
+    #:+cafe-ax-set-mixer-sel+ #:+cafe-ax-get-aux-cb+ #:+cafe-ax-reg-aux-cb+
+    #:+cafe-ax-get-final-cb+ #:+cafe-ax-reg-final-cb+ #:+cafe-ax-get-dev-mode+
+    #:+cafe-ax-get-upsample-stage+ #:+cafe-ax-set-drcvs-mode+ #:+cafe-ax-get-drcvs-mode+
+    #:+cafe-ax-drcvs-noop+ #:+cafe-ax-reg-app-frame-cb+ #:+cafe-ax-reg-exceed-cb+
+    #:+cafe-ax-init-profile+ #:+cafe-ax-get-samples-frame+ #:+cafe-ax-get-samples-sec+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb

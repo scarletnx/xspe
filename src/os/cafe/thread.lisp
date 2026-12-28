@@ -24,6 +24,7 @@
 (defconstant +cafe-wait-mutex+ 6)
 (defconstant +cafe-wait-cond+  7)
 (defconstant +cafe-wait-sleep+ 8)
+(defconstant +cafe-wait-rendez+ 9)
 
 ;; Saved Espresso PPU state per Cafe OS thread slot (64 slots x 32 GPR/FPR/PS1 + SPRs)
 (declaim (type (simple-array (unsigned-byte 64) (2048)) *ct-gpr* *ct-fpr* *ct-ps1*)

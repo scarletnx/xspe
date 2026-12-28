@@ -12,21 +12,43 @@
 (defconstant +gx2-pm4-nop+ #x80000000) ; Latte PM4 Type-2 NOP word
 (defconstant +gx2-pm4-set-ctx-reg+ #xC0016900) ; PM4 Type-3 SET_CONTEXT_REG (1 word)
 
-;; Per-core (Espresso cores 0..2) active GX2 display list recording state
+;; Per-core (Espresso cores 0..2) active GX2 display list recording state & bound pipeline state
 (declaim (type (simple-array (unsigned-byte 32) (3)) *gx2-dl-buf* *gx2-dl-size* *gx2-dl-pos*)
-         (type u32 *gx2-poly-ctl*))
+         (type (simple-array (unsigned-byte 32) (16))
+               *gx2-vbuf-addr* *gx2-vbuf-stride* *gx2-vs-ubo* *gx2-ps-ubo* *gx2-ps-tex* *gx2-ps-smp*)
+         (type u32 *gx2-poly-ctl* *gx2-vs* *gx2-ps* *gx2-gs* *gx2-fs*
+               *gx2-gs-in-ring* *gx2-gs-out-ring* *gx2-verify-level* *gx2-draws*))
 (defparameter *gx2-dl-buf* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-dl-size* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-dl-pos* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vbuf-addr* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vbuf-stride* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vs-ubo* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-ps-ubo* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-ps-tex* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-ps-smp* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-poly-ctl* 0)
+(defparameter *gx2-vs* 0)
+(defparameter *gx2-ps* 0)
+(defparameter *gx2-gs* 0)
+(defparameter *gx2-fs* 0)
+(defparameter *gx2-gs-in-ring* 0)
+(defparameter *gx2-gs-out-ring* 0)
+(defparameter *gx2-verify-level* 0)
+(defparameter *gx2-draws* 0)
 
 (defun cafe-gx2-reset ()
-  "Reset per-core GX2 display list recording state and shadow registers."
+  "Reset per-core GX2 display list recording state, bound pipeline objects and shadow registers."
   (dotimes (c 3)
     (setf (aref *gx2-dl-buf* c) 0
           (aref *gx2-dl-size* c) 0
           (aref *gx2-dl-pos* c) 0))
-  (setq *gx2-poly-ctl* 0)
+  (dotimes (i 16)
+    (setf (aref *gx2-vbuf-addr* i) 0 (aref *gx2-vbuf-stride* i) 0
+          (aref *gx2-vs-ubo* i) 0 (aref *gx2-ps-ubo* i) 0
+          (aref *gx2-ps-tex* i) 0 (aref *gx2-ps-smp* i) 0))
+  (setq *gx2-poly-ctl* 0 *gx2-vs* 0 *gx2-ps* 0 *gx2-gs* 0 *gx2-fs* 0
+        *gx2-gs-in-ring* 0 *gx2-gs-out-ring* 0 *gx2-verify-level* 0 *gx2-draws* 0)
   nil)
 
 (defun cafe-gx2-core (cpu)
@@ -500,4 +522,32 @@
         (cafe-gx2-dl-emit32 cpu +gx2-pm4-set-ctx-reg+)
         (cafe-gx2-dl-emit32 cpu #x0205) ; PA_SU_SC_MODE_CNTL context offset
         (cafe-gx2-dl-emit32 cpu w))))
+  nil)
+
+;;; ---- Shader resource queries, pipeline bindings and draws [WUT] (shaders.h, draw.h) -------
+
+(defun cafe-gx2-shader-gprs (shader)
+  "Extract NUM_GPRS (bits 0..7) from Latte SQ_PGM_RESOURCES_* at offset +0x00 of SHADER [WUT]."
+  (declare (type u32 shader))
+  (if (= shader 0) 0 (logand (cafe-hw-read32 shader) #xFF)))
+
+(defun cafe-gx2-shader-stack (shader)
+  "Extract STACK_SIZE (bits 8..15) from Latte SQ_PGM_RESOURCES_* at offset +0x00 of SHADER [WUT]."
+  (declare (type u32 shader))
+  (if (= shader 0) 0 (logand (ash (cafe-hw-read32 shader) -8) #xFF)))
+
+(defun cafe-gx2-set-attrib-buf (index size stride buf)
+  "GX2SetAttribBuffer: bind vertex attribute buffer slot INDEX (0..15) [WUT]."
+  (declare (type u32 index size stride buf) (ignore size))
+  (when (< index 16)
+    (setf (aref *gx2-vbuf-addr* index) buf
+          (aref *gx2-vbuf-stride* index) stride))
+  nil)
+
+(defun cafe-gx2-record-draw (cpu)
+  "Count one GX2 draw call and emit a PM4 draw placeholder if recording a display list."
+  (declare (type ppu cpu))
+  (setq *gx2-draws* (wrap 32 (+ *gx2-draws* 1)))
+  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
+    (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
   nil)
