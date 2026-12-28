@@ -51,6 +51,7 @@
   (kind +tk-cap+ (unsigned-byte 8)) (fl +tk-cap+ (unsigned-byte 8)) (file +tk-cap+ (unsigned-byte 16))
   (off +tk-cap+) (len +tk-cap+) (line +tk-cap+) (col +tk-cap+ (unsigned-byte 16)) (sym +tk-cap+)
   ;; macro-expansion provenance is only read while preprocessing (regions A, B, M; indices < +t0+)
+  ;; O0: the line of the invocation; GRP: 1 + its file, or 0 for a token that no expansion made
   (o0 +t0+) (grp +t0+))
 (defaccess tk *tk*)
 
@@ -747,7 +748,7 @@
   (if (or (/= (tk kind i) +ck-id+) (and (/= (tk sym i) (pp s-curline)) (/= (tk sym i) (pp s-curfile))))
       0
       (let* ((invoked (and (< i +t0+) (/= (logand (tk fl i) +ctf-macro+) 0) (/= (tk grp i) 0) (/= (tk o0 i) 0)))
-             (fi (if invoked 0 (tk file i)))
+             (fi (if invoked (- (tk grp i) 1) (tk file i)))
              (delta (pp lm-delta fi))
              (s (tx nscr)))
         (declare (type (unsigned-byte 32) fi s) (type (signed-byte 64) delta))
@@ -894,7 +895,7 @@
          (var (pp mac-variadic m)))
     (declare (type (unsigned-byte 32) nt nargs grp o0 body np) (type (unsigned-byte 8) fnm var))
     (cond ((and (< nt +t0+) (/= (tk grp nt) 0)) (setq grp (tk grp nt) o0 (tk o0 nt)))
-          (t (setq grp (if (= (tk file nt) 0) 1 0) o0 (tk line nt))))
+          (t (setq grp (+ (tk file nt) 1) o0 (tk line nt))))
     (when (= fnm 1)
       ;; the arguments: each a range of region A, argument K from ARGSTART[K] to ARGSTART[K+1]
       (let ((depth 0) (more 1))
