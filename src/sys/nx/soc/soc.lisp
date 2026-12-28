@@ -2488,7 +2488,7 @@
   (if (= (tfalcon-client f) 0) a (tmc-translate-checked *mc* (tfalcon-client f) a dir)))
 
 (defun th1x-iova (h a)
-  "host1x's own bus address through the MC's SMMU (MC_SMMU_HC_ASID, 250h, [LINUXFALCON] tegra210.c)"
+  "host1x's own bus address through the MC's SMMU (MC_SMMU_HC_ASID, 250h, [LINUXHOST1X] tegra210.c)"
   (declare (type tegra-host1x h) (type u64 a) (ignore h))
   (tmc-translate-checked *mc* #x250 a +tmc-dir-read+))
 

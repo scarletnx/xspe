@@ -36,7 +36,7 @@
 (defun test-channels ()
   (soc-reset)
   (check "a channel is stopped after a reset" (soc-read32 (channel 3 #x24)) 1)
-  ;; a class, INCR over three methods of host1x's own class, NONINCR, MASK, IMM, a gather, an inserted gather, RESTART
+  ;; a class with a value, NONINCR, MASK, IMM in a gather, an inserted gather, RESTART
   (words +gather+ #x40000005 #x40000005)
   (words (+ +gather+ #x100) 5 5 5)
   (words +push+ #x00000041 #x00000005                ; SETCLASS 1 with method 0: sync point 5
@@ -148,5 +148,37 @@
   (run)
   (check "a block-linear target" (list (soc-read32 (+ +target+ 16)) (soc-read32 (+ +target+ 28))) '(#xFF010203 #xFF010203)))
 
+(defun test-refusals ()
+  (soc-reset)
+  (config 31) (slot 34 2 2 4 1 0 2 1)
+  (words +source+ #x11223300 #x44556600)
+  (field #x90 16 4 1)
+  (run)
+  (check "a slot of fields is said, and taken as a picture" (second (first (rows))) #xFF332211)
+  (field #x90 16 4 0) (field #xD0 11 4 2)
+  (run)
+  (check "a slot of block kind 2 is left out" (second (first (rows))) #xFF030201)
+  (w32 +target+ 7) (field #x20 11 4 2)
+  (run)
+  (check "an output of it drops the job" (soc-read32 +target+) 7)
+  ;; method 4C0h, in words: 400h over EXECUTE's
+  (config 31)
+  (job #x1300 #x100)
+  (check "a method beyond the class is not EXECUTE" (soc-read32 +target+) 7))
+
+(defun test-fault ()
+  "the SMMU maps 4 MiB from 8000_0000h for host1x: a command's value beyond them has no memory"
+  (soc-reset)
+  (w32 #x80110800 #xE0080000)
+  (w32 #x7001901C 5) (w32 #x70019020 #xE0080110) (w32 #x70019250 #x80000005) (w32 #x70019010 1)
+  (words #x803FFFFC #x00000041 5)                    ; SETCLASS 1 with method 0, its value in the next 4 MiB
+  (w32 (channel 0 #x24) 1)
+  (w32 (channel 0 #x14) #x803FFFFC) (w32 (channel 0 #x18) 0) (w32 (channel 0 #x20) #x1000)
+  (w32 (channel 0 #x24) 7) (w32 (channel 0 #x24) 0)
+  (w32 (channel 0 #x18) 8)
+  (check "the fault stops the channel, and nothing is taken as the value" (list (syncpt 0) (syncpt 5) (soc-read32 (channel 0 #x24))) '(0 0 1)))
+
 (test-channels)
 (test-vic)
+(test-refusals)
+(test-fault)

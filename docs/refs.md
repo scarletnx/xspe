@@ -8798,7 +8798,8 @@ code is never translated or copied. Cite the file and the commit.
   (DC_CMD_GENERAL_INCR_SYNCPT 00h: index 7:0, condition 15:8, the
   condition COND_REG_WR_SAFE 3; DC_CMD_CONT_SYNCPT_VSYNC 28h: index
   7:0, ENABLE 8), and bdk/display/vic.c and vic.h (the composer's own
-  registers, its picture formats). Used by
+  registers, its picture formats) with nyx_gui/frontend/gui.c (the job
+  that turns its picture), used by src/dev/soc/tegra/vic.lisp. Used by
   src/dev/soc/tegra (host1x.lisp) and src/sys/nx/soc.
   Read 2026-12-22 at v6.5.5: bdk/soc/pmc_t210.h (the PMC's scratch
   registers and SEC_DISABLE: the offsets) and bdk/mem/mc_t210.h (the

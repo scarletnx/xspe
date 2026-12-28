@@ -18,4 +18,15 @@ tegra vic: the scaler's filter is not described: a scaled slot takes the nearest
 ok scaled
 ok YUV through the slot's matrix
 ok a block-linear target
+tegra vic: a slot of interlaced fields is not described: it is taken as a whole picture
+ok a slot of fields is said, and taken as a picture
+tegra vic: a slot of block kind 2 is not described: it is left out
+ok a slot of block kind 2 is left out
+tegra vic: an output of block kind 2 is not described: the job is dropped
+ok an output of it drops the job
+tegra vic: the method 000004C0h, in words, is not one of its class
+ok a method beyond the class is not EXECUTE
+tegra mc: an SMMU fault: client 250 ASID 05 device address 080400000 (said once)
+tegra host1x: channel 0's commands at 80400000 have no memory: it stops
+ok the fault stops the channel, and nothing is taken as the value
 [exit 0]

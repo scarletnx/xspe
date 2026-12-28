@@ -325,18 +325,18 @@
   (:then ((setf (th1x-ch h c :gather) v (th1x-ch h c :gather-left) count
                 ;; as if the gather began with that INCR or NONINCR
                 (th1x-ch h c :gather-op) (if (= insert 0) 0 (logior (ash (if (= next 1) 1 2) 28) (ash offset 16) count))))))
-(definsn host1x-cdma mlock "1110 ---- ------------------------" (:doc "an MLOCK taken or given back"))
+(definsn host1x-cdma mlock "1110 000- ------------------------" (:doc "an MLOCK taken or given back"))
 (define-commands host1x-cdma :take th1x-cdma-take)
 
 (defun th1x-fetch (h c a)
-  "the word at the command DMA's device address A; a fault stops channel C, and the word is a NOP"
+  "the word at the command DMA's device address A; at a fault +TMC-FAULT+, and channel C stops"
   (declare (type tegra-host1x h) (type u32 c a))
   (let ((pa (th1x-iova h a)))
     (declare (type u64 pa))
     (if (= pa +tmc-fault+)
         (progn (dev-refuse h 6 "tegra host1x: channel " (udec c) "'s commands at " (hex a 8) " have no memory: it stops")
                (setf (th1x-ch h c :ctrl) (logior (th1x-ch h c :ctrl) 1))
-               #x20000000)
+               +tmc-fault+)
         (dev-dma-read32 pa))))
 
 (defun th1x-channel-step (h c)
@@ -354,17 +354,19 @@
            (th1x-cdma-take h c op))
          1)
         ((/= (th1x-ch h c :gather-left) 0)
-         (let ((a (th1x-ch h c :gather)))
-           (declare (type u32 a))
+         (let* ((a (th1x-ch h c :gather)) (w (th1x-fetch h c a)))
+           (declare (type u32 a) (type u64 w))
+           (when (= w +tmc-fault+) (return-from th1x-channel-step 0))
            (setf (th1x-ch h c :gather) (wrap 32 (+ a 4))
                  (th1x-ch h c :gather-left) (- (th1x-ch h c :gather-left) 1))
-           (th1x-cdma-take h c (th1x-fetch h c a)))
+           (th1x-cdma-take h c (ldb (byte 32 0) w)))
          1)
         ((/= (th1x-ch h c :get) (th1x-ch h c :put))
-         (let ((get (th1x-ch h c :get)))
-           (declare (type u32 get))
+         (let* ((get (th1x-ch h c :get)) (w (th1x-fetch h c (wrap 32 (+ (th1x-ch h c :start) get)))))
+           (declare (type u32 get) (type u64 w))
+           (when (= w +tmc-fault+) (return-from th1x-channel-step 0))
            (setf (th1x-ch h c :get) (wrap 32 (+ get 4)))
-           (th1x-cdma-take h c (th1x-fetch h c (wrap 32 (+ (th1x-ch h c :start) get)))))
+           (th1x-cdma-take h c (ldb (byte 32 0) w)))
          1)
         (t 0)))
 
