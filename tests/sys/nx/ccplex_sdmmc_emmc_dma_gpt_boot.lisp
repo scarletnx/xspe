@@ -157,10 +157,11 @@
       (emit-w32 #x04 (logior (ash 3 16) 512))    ; BLOCK_COUNT=3, BLOCK_SIZE=512
       (emit-w32 #x08 0)                          ; ARGUMENT: start block 0
       (emit-w32 #x0C #x123A0037)                 ; CMD18 + DATA + R1, TRNMOD=DMA|BCNT|ACMD12|RD|MULTI
-      (emit-r32 2 #x30)                          ; x2 = INT_STATUS before W1C
+      (emit-r32 2 #x30)                          ; x2 = INT_STATUS while the blocks are on the bus
       (emit-r32 3 #x04)                          ; x3 = BLOCK_COUNT/SIZE after DMA
       (emit #x14000000)                          ; b .
       (run-a64 (+ el3-n *emit-n* 2)))
+    (sys.nx.soc::soc-advance 1000)               ; 3 blocks at 25 MHz on one line: 494 us
     (sys.nx.soc::soc-irqs)
     (let ((c0 (aref *ccplex* 0)))
       (check "CCPLEX EL1 SDMMC4 CMD18 DMA reads GPT header (EFI PART) to DRAM"
@@ -173,9 +174,10 @@
       (check "CCPLEX EL1 SDMMC4 XFER_COMPLETE asserts GIC SPI 31 and decrements BLKCNT to 0"
              (list (ldb (byte 1 0) (aref (isa.a64:a64-x c0) 2))
                    (ldb (byte 1 1) (aref (isa.a64:a64-x c0) 2))
+                   (ldb (byte 1 1) (r32 (+ +sdmmc4+ #x30)))
                    (ldb (byte 16 16) (aref (isa.a64:a64-x c0) 3))
                    (ldb (byte 1 31) (r32 +gicd-ispendr1+)))
-             '(1 1 0 1)))
+             '(1 0 1 0 1)))
     ;; W1C clear INT_STATUS from EL1 and verify GIC SPI 31 deasserts
     (ccplex-reset)
     (setq *soc-cpu* 0 *soc-ns* 0)

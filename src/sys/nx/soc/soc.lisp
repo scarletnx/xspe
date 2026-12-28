@@ -385,6 +385,8 @@
   ;; the eMMC is soldered to the board, whose rails supply it: the driver puts the controller to sleep, bus power off, and
   ;; after it goes on with the eMMC selected as it was, with no CMD0 or CMD1 ([AMS] SdmmcController::PutToSleep and Awaken)
   (setf (sdhci-own-supply *sdmmc4*) 1)
+  ;; a DMA transfer takes its time on the card's bus: a thread that waits for the card lets the others run
+  (setf (sdhci-timed *sdmmc1*) 1 (sdhci-timed *sdmmc2*) 1 (sdhci-timed *sdmmc3*) 1 (sdhci-timed *sdmmc4*) 1)
   (tse-reset *se*)
   (tspi-reset *spi1*) (tspi-reset *spi2*) (tspi-reset *spi3*) (tspi-reset *spi4*)
   (spi-attach (tspi-bus *spi4*) 0 +lsm6ds3h+)
@@ -813,6 +815,11 @@
   (declare (type tegra-uart u))
   (not (tuart-idle-p u)))
 
+(defmacro soc-sdmmc-each (h &body body)
+  "BODY for each SDMMC controller H with a transfer on its bus"
+  `(progn ,@(mapcar (lambda (s) `(let ((,h ,s)) (declare (type tegra-sdmmc ,h)) (when (/= (sdhci-due-bits ,h) 0) ,@body)))
+                    '(*sdmmc1* *sdmmc2* *sdmmc3* *sdmmc4*))))
+
 (defun soc-next-event-us (max-us)
   "how many microseconds up to MAX-US can pass in one SOC-ADVANCE without firing any TMR/WDT expiry,
    RTC alarm, BT inquiry completion, UART/APBDMA serial work, a look at a waiting GPU channel, or crossing more than one display frame;
@@ -835,6 +842,10 @@
         (declare (type u64 rem))
         (when (= rem 0) (return-from soc-next-event-us 0))
         (when (< rem k) (setq k rem))))
+    ;; a card's transfer: its end comes with its last microsecond
+    (soc-sdmmc-each h
+      (when (<= (sdhci-due-us h) 1) (return-from soc-next-event-us 0))
+      (when (< (- (sdhci-due-us h) 1) k) (setq k (- (sdhci-due-us h) 1))))
     ;; Enabled TMR0..9: expires when step > cnt, so advancing at most cnt us fires nothing
     (dotimes (i 10)
       (when (logbitp 31 (aref *tmr-ptv* i))
@@ -875,6 +886,7 @@
   "US microseconds pass: the display's frames that end in them; the devices' lines to the GIC"
   (declare (type u64 us))
   (soc-serial-tick us)
+  (soc-sdmmc-each h (sdhci-advance h us))
   (tmr-tick us)
   (soc-irqs)
   (setq *soc-us* (+ *soc-us* us))

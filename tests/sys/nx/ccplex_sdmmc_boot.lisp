@@ -141,8 +141,12 @@
     (emit-w16 #x0C #x0011)                  ; TRNMOD only: read + DMA enable
     (emit-w32 #x104 #x00000011)             ; VENDOR_BOOT_CNTRL: BOOT_EN + config bit 4
     (emit-r32 2 #x104)                      ; x2 = VENDOR_BOOT_CNTRL after BOOT_EN self-clear
-    (emit-r32 3 #x30)                       ; x3 = INT_STATUS before W1C
+    (emit-r32 3 #x30)                       ; x3 = INT_STATUS while the block is on the bus
     (emit-run-a64)
+    ;; one line at 25 MHz: a block takes 164 us and a part of one
+    (sys.nx.soc::soc-advance 164)
+    (check "CCPLEX A57 SDMMC4 the block is on the bus" (list (ldb (byte 1 1) (r32 (+ +sdmmc4+ #x30))) (ldb (byte 2 1) (r32 (+ +sdmmc4+ #x24)))) '(0 3))
+    (sys.nx.soc::soc-advance 1)
     (sys.nx.soc::soc-irqs)
     (let ((c0 (aref *ccplex* 0)))
       (check (concatenate 'string "CCPLEX A57 SDMMC4 BOOT_EN self-clears (" label ")")
@@ -152,8 +156,9 @@
              '(#x53424354 #x00000210 #xDEADBEEF #xCAFEBABE))
       (check (concatenate 'string "CCPLEX A57 SDMMC4 XFER_COMPLETE asserts GIC SPI 31 (" label ")")
              (list (ldb (byte 1 1) (aref (isa.a64:a64-x c0) 3))
+                   (ldb (byte 1 1) (r32 (+ +sdmmc4+ #x30)))
                    (ldb (byte 1 31) (r32 +gicd-ispendr1+)))
-             '(1 1)))
+             '(0 1 1)))
     ;; W1C clear INT_STATUS from CCPLEX A57 and verify GIC SPI 31 deasserts
     (ccplex-reset)
     (setq *soc-cpu* 0 *soc-ns* 0)

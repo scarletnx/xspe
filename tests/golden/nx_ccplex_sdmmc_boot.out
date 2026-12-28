@@ -1,5 +1,6 @@
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SDMMC4 the block is on the bus
 ok CCPLEX A57 SDMMC4 BOOT_EN self-clears (DRAM)
 ok CCPLEX A57 SDMMC4 DMA streams BOOT0 BCT to DRAM
 ok CCPLEX A57 SDMMC4 XFER_COMPLETE asserts GIC SPI 31 (DRAM)
@@ -7,6 +8,7 @@ nx ccplex: core 0 starts at EL3 at 007C010000
 ok CCPLEX A57 SDMMC4 W1C clears INT_STATUS and GIC SPI 31 (DRAM)
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SDMMC4 the block is on the bus
 ok CCPLEX A57 SDMMC4 BOOT_EN self-clears (IRAM)
 ok CCPLEX A57 SDMMC4 DMA streams BOOT0 BCT to IRAM
 ok CCPLEX A57 SDMMC4 XFER_COMPLETE asserts GIC SPI 31 (IRAM)

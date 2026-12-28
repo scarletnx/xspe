@@ -63,6 +63,20 @@
 ;;;; BUFFER_READ_READY, a write with BUFFER_WRITE_ENABLE / BUFFER_WRITE_READY. A
 ;;;; write whose block size is not the card's has a data timeout.
 ;;;;
+;;;; The time on the bus: where a machine sets SDHCI-TIMED, a DMA transfer's
+;;;; bytes still move at once, but its end (transfer complete, or the DMA
+;;;; interrupt at a boundary) comes after the time that its blocks take on
+;;;; the DAT lines, and SDHCI-ADVANCE lets that time pass; until then the
+;;;; present state has the DAT line active. A block takes a start bit, its
+;;;; data, 16 bits of CRC and an end bit on each line. The clock is the
+;;;; fastest that the bus speed mode set in the registers allows (SD Physical
+;;;; Layer 3.01: default 25 MHz, high speed 50, SDR12 25, SDR25 50, SDR50 100,
+;;;; SDR104 208, DDR50 50 with data on both edges; mode 5 as HS400, 200 MHz on
+;;;; both edges, JESD84-B50), not the divider's: a real one is the same or
+;;;; slower. The card's own time (its access time, its programming) is not
+;;;; described and counts nothing, so a transfer is never slower than a real
+;;;; one. PIO and commands take none.
+;;;;
 ;;;; The memory is the wide space, or the flat one where a machine sets SDHCI-FLAT: SDMA alone there, ADMA is refused, said
 ;;;; once, with an ADMA error.
 
@@ -89,6 +103,10 @@
   (pio-off 0 :type (unsigned-byte 32))     ; byte offset into STAGE for current PIO read block
   (pio-len 0 :type (unsigned-byte 32))     ; valid bytes in STAGE for current PIO read block (0 = idle)
   (pio-out 0 :type (unsigned-byte 32))     ; the bytes of a PIO write's block that STAGE waits for (0 = none)
+  (timed 0 :type (unsigned-byte 32))       ; 1: the machine calls SDHCI-ADVANCE, and DMA takes its time on the bus
+  (moved 0 :type (unsigned-byte 32))       ; the blocks that this stretch of DMA moved
+  (due-bits 0 :type (unsigned-byte 32))    ; the interrupt status bits that wait for the bus, 0 none
+  (due-us 0 :type (unsigned-byte 32))      ; the microseconds until they come
   (client 0 :type (unsigned-byte 32))      ; the machine's name of it as a DMA client (SDHCI-IOVA), 0 none
   (own-supply 0 :type (unsigned-byte 32))  ; 1: the board supplies the card: bus power off and on is no power-up of it
   (flat 0 :type (unsigned-byte 32))        ; 1: the machine's memory is the flat space and not the wide one
@@ -120,7 +138,7 @@
 (defun sdhci-new-transfer (h)
   "a transfer starts: the translations taken again (the machine may have changed its tables)"
   (declare (type sdhci h))
-  (setf (sdhci-vpage h) #xFFFFFFFFFFFFFFFF)
+  (setf (sdhci-vpage h) #xFFFFFFFFFFFFFFFF (sdhci-moved h) 0)
   nil)
 
 (defun sdhci-to-flat (h a ea n)
@@ -165,6 +183,46 @@
   (setf (sdhci-r h #x30) (logior (sdhci-r h #x30) (ash (logand bits (ldb (byte 16 16) (sdhci-r h #x34))) 16)))
   (sdhci-update-irq h))
 
+;;; ---- the time on the bus ---------------------------------------------------------------------------
+
+(defun sdhci-bus-us (h blocks)
+  "the microseconds BLOCKS take on the DAT lines, at least 1 (the header)"
+  (declare (type sdhci h) (type u32 blocks))
+  (let* ((hc (sdhci-r h #x28))
+         (bits (cond ((logbitp 5 hc) 8) ((logbitp 1 hc) 4) (t 1)))
+         (uhs (if (logbitp 19 (sdhci-r h #x3C)) (ldb (byte 3 16) (sdhci-r h #x3C)) 0))
+         (mhz (case uhs (0 (if (logbitp 2 hc) 50 25)) (1 50) (2 100) (3 208) (4 50) (5 200) (t 25)))
+         (edges (if (or (= uhs 4) (= uhs 5)) 2 1))
+         (clocks (+ (floor (* 8 (sdhci-blksize h)) (* bits edges)) 18)))
+    (declare (type u32 hc bits uhs mhz edges clocks))
+    (wrap 32 (+ 1 (floor (the u64 (* (the u64 blocks) clocks)) mhz)))))
+
+(defun sdhci-due (h)
+  "the interrupt status bits that wait for the bus come now"
+  (declare (type sdhci h))
+  (let ((bits (sdhci-due-bits h)))
+    (setf (sdhci-due-bits h) 0 (sdhci-due-us h) 0)
+    (when (/= bits 0) (sdhci-raise h bits)))
+  nil)
+
+(defun sdhci-later (h bits)
+  "interrupt status BITS of a DMA transfer, once what it moved is over the bus"
+  (declare (type sdhci h) (type u32 bits))
+  (if (or (= (sdhci-timed h) 0) (= (sdhci-moved h) 0))
+      (sdhci-raise h bits)
+      (setf (sdhci-due-bits h) (logior (sdhci-due-bits h) bits)
+            (sdhci-due-us h) (sdhci-bus-us h (sdhci-moved h))))
+  nil)
+
+(defun sdhci-advance (h us)
+  "US microseconds pass"
+  (declare (type sdhci h) (type u64 us))
+  (when (/= (sdhci-due-bits h) 0)
+    (if (>= us (sdhci-due-us h))
+        (sdhci-due h)
+        (setf (sdhci-due-us h) (wrap 32 (- (sdhci-due-us h) us)))))
+  nil)
+
 ;;; ---- the fields ----------------------------------------------------------------------------------
 
 (defun sdhci-v4-p (h) (declare (type sdhci h)) (logbitp 28 (sdhci-r h #x3C)))
@@ -204,6 +262,7 @@
   (let* ((card (sdhci-card h))
          (present (sd-present-p card))
          (busy (sdhci-paused h))
+         (bus (/= (sdhci-due-bits h) 0))
          (pio-rd (and (> (sdhci-pio-len h) 0) (< (sdhci-pio-off h) (sdhci-pio-len h))))
          (pio-wr (> (sdhci-pio-out h) 0))
          ;; SDHCI 3.0 3.6.1: during CMD11 switch (sd-v18 = 1) DAT[3:0]/CMD drop low until 1.8 V + SD clock
@@ -211,7 +270,8 @@
                      (not (and (= (sd-v18 card) 1)
                                (or (not (logbitp 2 (sdhci-r h #x2C)))
                                    (not (logbitp 19 (sdhci-r h #x3C)))))))))
-    (logior (if (or (= busy 1) pio-rd pio-wr) #x6 0)
+    (logior (if (or (= busy 1) bus pio-rd pio-wr) #x6 0)
+            (if bus (if (logbitp 4 (sdhci-r h #x0C)) #x200 #x100) 0)
             (if pio-rd #xA00 0)
             (if pio-wr #x500 0)          ; a write goes on, and the port takes its data
             (if present #x70000 0)
@@ -241,7 +301,7 @@
     (when (and (logbitp 5 mode) (= (ldb (byte 2 2) mode) 1))
       (when (/= (sd-command card 12 0) +sd-rsp-none+)
         (setf (sdhci-r h #x1C) (aref (sd-resp card) 0)))))
-  (sdhci-raise h +int-xfer+))
+  (sdhci-later h +int-xfer+))
 
 (defun sdhci-to-card-p (h)
   "the transfer moves memory to the card (the transfer mode's read bit, 4, clear)"
@@ -263,11 +323,12 @@
           (progn
             (unless (sdhci-to-card-p h) (sdhci-from-flat h (sdhci-addr h) (sdhci-stage h) bs))
             (setf (sdhci-addr h) (+ (sdhci-addr h) bs) (sdhci-left h) (- (sdhci-left h) 1))
+            (setf (sdhci-moved h) (wrap 32 (+ (sdhci-moved h) 1)))
             (sdhci-count-down h)
             (when (and (> (sdhci-left h) 0) (= (mod (sdhci-addr h) boundary) 0))
               (sdhci-set-dma-addr h (sdhci-addr h))
               (setf (sdhci-paused h) 1)
-              (sdhci-raise h +int-dma+)
+              (sdhci-later h +int-dma+)
               (setq stop 1)))))
     (when (= stop 0) (sdhci-finish h)))
   nil)
@@ -299,15 +360,17 @@
                          (setq used (+ used 1))
                          (when (= used 512)
                            (when (= (sd-data-write card (sdhci-stage h)) 0) (setq have 1))
+                           (setf (sdhci-moved h) (wrap 32 (+ (sdhci-moved h) 1)))
                            (setq used 0)))
                        (dotimes (i n)
                          (when (= used have)
                            (setq have (sd-data-read card (sdhci-stage h)) used 0)
+                           (setf (sdhci-moved h) (wrap 32 (+ (sdhci-moved h) 1)))
                            (when (= have 0) (setq have 1)              ; the card ran dry: zeros
                              (mem-write 8 (sdhci-stage h) 0)))
                          (dev-dma-write8 (sdhci-pa h (+ a i)) (mem-read 8 (+ (sdhci-stage h) used)))
                          (setq used (+ used 1)))))
-                 (when (logbitp 2 attr) (sdhci-raise h +int-dma+))
+                 (when (logbitp 2 attr) (sdhci-later h +int-dma+))
                  (if (logbitp 1 attr) (setq done 2) (setq d (+ d dsize)))))))
     (setf (sdhci-r h #x58) (ldb (byte 32 0) d))
     (when (= done 2) (sdhci-finish h)))
@@ -332,6 +395,7 @@
 (defun sdhci-pio-start (h)
   "start a PIO read transfer (DMA=0): load the first block and assert BUFFER_READ_READY"
   (declare (type sdhci h))
+  (setf (sdhci-moved h) 0)                ; PIO takes no time on the bus here
   (let ((cnt (sdhci-block-count h)))
     (declare (type u32 cnt))
     (if (= cnt 0)
@@ -398,8 +462,10 @@
   nil)
 
 (defun sdhci-data (h)
-  "the data phase of the command just sent"
+  "the data phase of the command just sent; one that did not wait for the last transfer ends it"
   (declare (type sdhci h))
+  (sdhci-due h)
+  (setf (sdhci-moved h) 0)
   (let ((mode (ldb (byte 16 0) (sdhci-r h #x0C))))
     (cond ((and (not (logbitp 4 mode)) (= (sd-data-size (sdhci-card h)) 0))
            ;; to the card, which takes nothing (writes refused): no data, the data timeout
@@ -469,7 +535,7 @@
     ;; SW_RESET_DAT: clear DAT-line error/buffer status (bits 22:20 data errors, bit 5 buffer read ready)
     (setf (sdhci-r h #x30) (logand (sdhci-r h #x30) (lognot #x00700020))))
   (when (/= 0 (logand mask 5))
-    (setf (sdhci-paused h) 0 (sdhci-left h) 0
+    (setf (sdhci-paused h) 0 (sdhci-left h) 0 (sdhci-due-bits h) 0 (sdhci-due-us h) 0
           (sdhci-pio-left h) 0 (sdhci-pio-off h) 0 (sdhci-pio-len h) 0 (sdhci-pio-out h) 0))
   (sdhci-update-irq h))
 
