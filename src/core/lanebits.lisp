@@ -325,6 +325,12 @@
                              ((and (symbolp (second z)) (>= (fourth z) 8)) (values `(wrap ,(fourth z) ,(second z)) t))))))
                  x))
 
+  (defun lane-fold-names (params bound others)
+    "the names whose mention in a pure lane body of PARAMS says that to evaluate it can fold something: a float format (the
+     exact cases read an operand as it is spelled, which a LET hides), a variable BOUND around the lane, and OTHERS (what is
+     assumed, a trap's form). A body with none is best as written: its LETs say what is shared"
+    (set-difference (append (mapcar #'car *float-formats*) (remove-if-not #'symbolp bound) others) params))
+
   (defun lane-no-zeros (b)
     "B, a byte LANE-FIELD read, with what is and'ed with 0 as 0"
     (dag-rewrite (lambda (x walk) (declare (ignore walk)) (if (and (eq (car x) 'logand) (member 0 x)) (values 0 t) (values nil nil))) b))

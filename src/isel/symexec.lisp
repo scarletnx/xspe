@@ -601,13 +601,13 @@
                      (let ((m (list 'vmap lw (list 'lambda (list var) body) iota)))
                        (return-from sx (values (if (= (* lw lanes) 128) m (list 'wrap (* lw lanes) m)) w)))))))))
          (values (cons (car form) (nreverse args)) w)))
-      ;; a VMAP whose lane body writes state or has binding/control forms (e.g. :hle FP lanes; one that its LETs would
-      ;; make too large, VU's MADD, stays as written): SX-BODY, its parameters as symbols and its lane writes folded
+      ;; a VMAP whose lane body writes state, or is small (VU's MADD is not) and has LETs that hide what can fold: SX-BODY, its writes folded
       ((and *sx-fold-lane-writes*
             (eq (car form) 'vmap) (integerp (second form)) (consp (third form)) (eq (car (third form)) 'lambda)
             (consp (cdr (third form))) (listp (second (third form))) (= (length (second (third form))) (length (cdddr form)))
             (or (not (lane-body-pure-p (cddr (third form))))
-                (and (mentions-p (cddr (third form)) '(let let* cond when unless progn)) (not (dag-larger-p (let-inline (cons 'progn (cddr (third form)))) +sx-lane-forms+)))))
+                (let ((b (cddr (third form))) (names (core::lane-fold-names (second (third form)) (mapcar #'car env) (cons 'trap-cond (mapcar #'car *assume*)))))
+                  (and (mentions-p b '(let let* cond when unless progn)) (mentions-p b names) (not (dag-larger-p (let-inline (cons 'progn b)) +sx-lane-forms+))))))
        (let* ((lw (second form)) (params (second (third form)))
               (vectors (loop for a in (cdddr form)
                              collect (multiple-value-bind (v w2) (sx a env w) (setq w w2) (sx-primary v))))
