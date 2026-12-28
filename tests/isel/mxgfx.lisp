@@ -1385,4 +1385,13 @@
         (unless (= (dev.gpu.nvgpu:mx-stage-unit-key mg +ch+ (gfx-code shade-stage fragment) 0 1 u-none b-none mxgfx-unit-handle t-none tic-buf tsc-buf) 0)
           (error "slice4 stage-unit-key fs-corner expected 0")))))
 
+;; SET_API_MANDATED_EARLY_Z (#x84) -> core:gfx (depth early-z)
+(let ((mg (make-gfx)))
+  (dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-api-mandated-early-z) 1 1)
+  (dev.gpu.nvgpu:mx-derive-tests +ch+ mg)
+  (chk "early-z-on" (= (gfx-ref mg depth early-z) 1))
+  (dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-api-mandated-early-z) 0 1)
+  (dev.gpu.nvgpu:mx-derive-tests +ch+ mg)
+  (chk "early-z-off" (= (gfx-ref mg depth early-z) 0)))
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)
