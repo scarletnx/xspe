@@ -33,6 +33,15 @@
     #:+cafe-mem-frm-allocatable+ #:+cafe-mem-init-alloc-exp+ #:+cafe-mem-init-alloc-frm+
     #:+cafe-mem-alloc-from-allocator+ #:+cafe-mem-free-to-allocator+ #:+cafe-tls-get-addr+
     #:+cafe-ghs-noop+ #:+cafe-os-init-thread-queue+
+    #:+cafe-os-overlay-enabled-p+ #:+cafe-os-enable-overlay+ #:+cafe-os-disable-overlay+
+    #:+cafe-os-get-overlay-range+ #:+cafe-gx2-setup-ctx+ #:+cafe-gx2-set-ctx+ #:+cafe-gx2-set-default-state+
+    #:+cafe-gx2-calc-tv-size+ #:+cafe-gx2-calc-drc-size+ #:+cafe-gx2-set-tv-scale+ #:+cafe-gx2-set-drc-scale+
+    #:+cafe-gx2-set-swap-interval+ #:+cafe-gx2-get-swap-interval+ #:+cafe-gx2-get-tv-scan-mode+
+    #:+cafe-gx2-get-drc-mode+ #:+cafe-gx2-set-event-cb+ #:+cafe-gx2-get-event-cb+
+    #:+cafe-fs-init+ #:+cafe-fs-shutdown+ #:+cafe-fs-add-client+ #:+cafe-fs-del-client+
+    #:+cafe-fs-init-cmd-block+ #:+cafe-fs-set-cmd-prio+ #:+cafe-fs-set-state-cb+
+    #:+cafe-fs-get-vol-state+ #:+cafe-fs-get-last-err+ #:+cafe-fs-get-cwd+
+    #:+cafe-save-init+ #:+cafe-save-shutdown+ #:+cafe-save-init-dir+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb

@@ -160,6 +160,41 @@
   (cafe-dispatch (cur-cpu) +cafe-os-recv-msg+)
   (chk "msgq-recv" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
   (chk "msgq-val" (wiiu-read32 #x10300380) #x12345678)
+  ;; Overlay arena, GX2CalcTVSize/DRCSize, GX2SetEventCallback & FS/SAVE lifecycle
+  (cafe-dispatch (cur-cpu) +cafe-os-overlay-enabled-p+)
+  (chk "ovl-off" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300600
+        (aref (ppu-gpr (cur-cpu)) 5) #x10300604)
+  (cafe-dispatch (cur-cpu) +cafe-os-enable-overlay+)
+  (cafe-dispatch (cur-cpu) +cafe-os-overlay-enabled-p+)
+  (chk "ovl-on" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  (chk "ovl-size" (wiiu-read32 #x10300604) #x01C00000)
+  ;; GX2CalcTVSize(720p=3, RGBA8=0x1A, DOUBLE=2) = 1280*720*4*2 = 7372800 (0x00708000)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 3
+        (aref (ppu-gpr (cur-cpu)) 4) #x1A
+        (aref (ppu-gpr (cur-cpu)) 5) 2
+        (aref (ppu-gpr (cur-cpu)) 6) #x10300608
+        (aref (ppu-gpr (cur-cpu)) 7) #x1030060C)
+  (cafe-dispatch (cur-cpu) +cafe-gx2-calc-tv-size+)
+  (chk "gx2-tv-sz" (wiiu-read32 #x10300608) #x00708000)
+  ;; GX2SetEventCallback / GX2GetEventCallback round-trip
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 2
+        (aref (ppu-gpr (cur-cpu)) 4) #x02001234
+        (aref (ppu-gpr (cur-cpu)) 5) #x10555555)
+  (cafe-dispatch (cur-cpu) +cafe-gx2-set-event-cb+)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 2
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300610
+        (aref (ppu-gpr (cur-cpu)) 5) #x10300614)
+  (cafe-dispatch (cur-cpu) +cafe-gx2-get-event-cb+)
+  (chk "gx2-ev-cb" (wiiu-read32 #x10300610) #x02001234)
+  (chk "gx2-ev-ud" (wiiu-read32 #x10300614) #x10555555)
+  ;; FSGetVolumeState -> FS_VOLUME_STATE_READY (1) & SAVEInit -> 0
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10300700)
+  (cafe-dispatch (cur-cpu) +cafe-fs-get-vol-state+)
+  (chk "fs-vol-ready" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  (cafe-dispatch (cur-cpu) +cafe-save-init+)
+  (chk "save-init" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
   ;; VPAD
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0

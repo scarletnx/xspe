@@ -170,12 +170,15 @@
 
 (declaim (type u32 *cafe-calls* *cafe-unk-calls* *os-report-len* *heap-ptr*
                *cafe-data-cursor* *cafe-data-count* *cafe-unk-count*
-               *cafe-base-mem1* *cafe-base-mem2* *cafe-base-fg* *cafe-tls-base*)
+               *cafe-base-mem1* *cafe-base-mem2* *cafe-base-fg* *cafe-tls-base*
+               *cafe-overlay-enabled* *cafe-overlay-base* *cafe-overlay-size*
+               *gx2-swap-interval* *gx2-ctx-state* *fs-inited*)
          (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*)
          (type (simple-array (unsigned-byte 32) (256)) *cafe-data-hashes* *cafe-data-addrs*)
          (type (simple-array (unsigned-byte 32) (768)) *cafe-unk-hashes*)
          (type (simple-array (unsigned-byte 8) (768)) *cafe-unk-lens* *cafe-unk-seen*)
-         (type (simple-array (unsigned-byte 8) (36864)) *cafe-unk-names*))
+         (type (simple-array (unsigned-byte 8) (36864)) *cafe-unk-names*)
+         (type (simple-array (unsigned-byte 32) (8)) *gx2-ev-cb* *gx2-ev-ud*))
 (defparameter *cafe-calls* 0)
 (defparameter *cafe-unk-calls* 0)
 (defparameter *os-report-len* 0)
@@ -194,6 +197,14 @@
 (defparameter *cafe-base-mem2* +cafe-base-mem2-heap+)
 (defparameter *cafe-base-fg* +cafe-base-fg-heap+)
 (defparameter *cafe-tls-base* 0)
+(defparameter *cafe-overlay-enabled* 0)
+(defparameter *cafe-overlay-base* 0)
+(defparameter *cafe-overlay-size* 0)
+(defparameter *gx2-swap-interval* 1)
+(defparameter *gx2-ctx-state* 0)
+(defparameter *fs-inited* 0)
+(defparameter *gx2-ev-cb* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-ev-ud* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun cafe-thunk-addr (id)
   "Guest address of Cafe OS HLE thunk slot ID."
@@ -285,7 +296,10 @@
 (defun cafe-reset ()
   (setq *cafe-calls* 0 *cafe-unk-calls* 0 *os-report-len* 0 *heap-ptr* +heap-start+
         *cafe-data-cursor* +cafe-data-alloc-base+ *cafe-data-count* 0
-        *cafe-unk-count* 0 *cafe-tls-base* 0)
+        *cafe-unk-count* 0 *cafe-tls-base* 0
+        *cafe-overlay-enabled* 0 *cafe-overlay-base* 0 *cafe-overlay-size* 0
+        *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0)
+  (dotimes (i 8) (setf (aref *gx2-ev-cb* i) 0 (aref *gx2-ev-ud* i) 0))
   (dotimes (i 1024) (setf (aref *os-report-buf* i) 0))
   (dotimes (i +cafe-data-max+)
     (setf (aref *cafe-data-hashes* i) 0 (aref *cafe-data-addrs* i) 0))
@@ -629,13 +643,15 @@
 
 (defcafe gx2-set-tv-buf
   (cafe-hw-set-fb 0 addr)
+  ;; GX2TVRenderMode [WUT]: 1=480p 640x480, 2=480p 854x480, 3=720p 1280x720, 5=1080p 1920x1080
   (case mode
     (0 (cafe-hw-set-tv-size 640 480))
-    (1 (cafe-hw-set-tv-size 854 480))
-    (2 (cafe-hw-set-tv-size 1280 720))
-    (3 (cafe-hw-set-tv-size 1920 1080)))
+    (1 (cafe-hw-set-tv-size 640 480))
+    (2 (cafe-hw-set-tv-size 854 480))
+    (3 (cafe-hw-set-tv-size 1280 720))
+    (5 (cafe-hw-set-tv-size 1920 1080)))
   (when (= fmt #x08) (cafe-hw-set-tv-format 1))
-  (when (= fmt #x1A) (cafe-hw-set-tv-format 0))
+  (when (or (= fmt #x1A) (= fmt #x41A)) (cafe-hw-set-tv-format 0))
   0)
 
 (defcafe gx2-set-drc-buf
@@ -1006,6 +1022,147 @@
       (wrap 32 (+ *cafe-tls-base* (cafe-hw-read32 (wrap 32 (+ ti 4)))))))
 
 (defcafe ghs-noop 0)
+
+;;; ---- Overlay arena, GX2 display/context/event and FS/SAVE client lifecycle [WUT] -----------
+
+(defun cafe-gx2-bpp (fmt)
+  "Bytes per pixel for GX2SurfaceFormat FMT [WUT]."
+  (declare (type u32 fmt))
+  (case (logand fmt #xFF)
+    ((#x05 #x07 #x08 #x0A #x0C) 2)
+    (#x1F 8)
+    (otherwise 4)))
+
+(defun cafe-overlay-size-bytes ()
+  "Overlay arena size (28 MiB on >=1 GiB host, 4 MiB in a 512 MiB window)."
+  (if (< (build-value :mem-size #x100000000) #x50000000) #x00400000 #x01C00000))
+
+(defcafe os-overlay-enabled-p
+  *cafe-overlay-enabled*)
+
+(defcafe os-enable-overlay
+  (when (= *cafe-overlay-enabled* 0)
+    (let* ((sz (cafe-overlay-size-bytes))
+           (base (cafe-heap-alloc *cafe-base-mem2* sz #xFFFFF000))) ; -4096 from MEM2 tail
+      (declare (type u32 sz base))
+      (when (/= base 0)
+        (setq *cafe-overlay-base* base
+              *cafe-overlay-size* sz
+              *cafe-overlay-enabled* 1))))
+  (when (/= out-addr 0) (cafe-hw-write32 out-addr *cafe-overlay-base*))
+  (when (/= out-size 0) (cafe-hw-write32 out-size *cafe-overlay-size*))
+  nil)
+
+(defcafe os-disable-overlay
+  (setq *cafe-overlay-enabled* 0 *cafe-overlay-base* 0 *cafe-overlay-size* 0)
+  nil)
+
+(defcafe os-get-overlay-range
+  (when (/= out-addr 0) (cafe-hw-write32 out-addr *cafe-overlay-base*))
+  (when (/= out-size 0) (cafe-hw-write32 out-size *cafe-overlay-size*))
+  nil)
+
+(defcafe gx2-setup-ctx
+  ;; GX2ContextState is 0xA100 bytes [WUT]; zero header & state cleanly
+  (when (/= state 0)
+    (cafe-mem-set state 0 #xA100))
+  nil)
+
+(defcafe gx2-set-ctx
+  (setq *gx2-ctx-state* state)
+  nil)
+
+(defcafe gx2-set-default-state nil)
+
+(defcafe gx2-calc-tv-size
+  ;; GX2TVRenderMode [WUT]: 1=640x480, 2=854x480, 3=1280x720, 5=1920x1080
+  (let* ((w (case mode (1 640) (2 896) (3 1280) (5 1920) (otherwise 1280)))
+         (h (case mode (1 480) (2 480) (3 720) (5 1080) (otherwise 720)))
+         (bpp (cafe-gx2-bpp fmt))
+         (bufs (if (< buf-mode 1) 1 (if (> buf-mode 3) 3 buf-mode)))
+         (sz (logand (wrap 32 (+ (* w h bpp bufs) 4095)) #xFFFFF000)))
+    (declare (type u32 w h bpp bufs sz))
+    (when (/= out-size 0) (cafe-hw-write32 out-size sz))
+    (when (/= out-unk 0) (cafe-hw-write32 out-unk 0)))
+  nil)
+
+(defcafe gx2-calc-drc-size
+  ;; GamePad DRC is 854x480 (896-pixel aligned pitch); mode 2 = dual DRC [WUT]
+  (let* ((bpp (cafe-gx2-bpp fmt))
+         (bufs (if (< buf-mode 1) 1 (if (> buf-mode 3) 3 buf-mode)))
+         (mult (if (= mode 2) 2 1))
+         (sz (logand (wrap 32 (+ (* 896 480 bpp bufs mult) 4095)) #xFFFFF000)))
+    (declare (type u32 bpp bufs mult sz))
+    (when (/= out-size 0) (cafe-hw-write32 out-size sz))
+    (when (/= out-unk 0) (cafe-hw-write32 out-unk 0)))
+  nil)
+
+(defcafe gx2-set-tv-scale nil)
+(defcafe gx2-set-drc-scale nil)
+
+(defcafe gx2-set-swap-interval
+  (setq *gx2-swap-interval* (if (= interval 0) 1 interval))
+  nil)
+
+(defcafe gx2-get-swap-interval *gx2-swap-interval*)
+(defcafe gx2-get-tv-scan-mode 4) ; GX2_TV_SCAN_MODE_720P [WUT]
+(defcafe gx2-get-drc-mode 1)     ; GX2_DRC_RENDER_MODE_SINGLE [WUT]
+
+(defcafe gx2-set-event-cb
+  (when (< ev-type 8)
+    (setf (aref *gx2-ev-cb* ev-type) func
+          (aref *gx2-ev-ud* ev-type) user-data))
+  nil)
+
+(defcafe gx2-get-event-cb
+  (let ((cb (if (< ev-type 8) (aref *gx2-ev-cb* ev-type) 0))
+        (ud (if (< ev-type 8) (aref *gx2-ev-ud* ev-type) 0)))
+    (declare (type u32 cb ud))
+    (when (/= func-out 0) (cafe-hw-write32 func-out cb))
+    (when (/= ud-out 0) (cafe-hw-write32 ud-out ud)))
+  nil)
+
+(defcafe fs-init
+  (setq *fs-inited* 1)
+  nil)
+
+(defcafe fs-shutdown
+  (setq *fs-inited* 0)
+  nil)
+
+(defcafe fs-add-client 0) ; FS_STATUS_OK [WUT]
+(defcafe fs-del-client 0)
+
+(defcafe fs-init-cmd-block
+  (when (/= block 0) (cafe-mem-set block 0 64))
+  nil)
+
+(defcafe fs-set-cmd-prio 0)
+(defcafe fs-set-state-cb nil)
+(defcafe fs-get-vol-state 1) ; FS_VOLUME_STATE_READY [WUT]
+(defcafe fs-get-last-err 0)  ; FS_ERROR_OK [WUT]
+
+(defcafe fs-get-cwd
+  ;; Write "/vol/content\0" when buffer has room [WUT]
+  (when (and (/= buf 0) (>= max-len 13))
+    (cafe-hw-write8 buf 47)
+    (cafe-hw-write8 (wrap 32 (+ buf 1)) 118)
+    (cafe-hw-write8 (wrap 32 (+ buf 2)) 111)
+    (cafe-hw-write8 (wrap 32 (+ buf 3)) 108)
+    (cafe-hw-write8 (wrap 32 (+ buf 4)) 47)
+    (cafe-hw-write8 (wrap 32 (+ buf 5)) 99)
+    (cafe-hw-write8 (wrap 32 (+ buf 6)) 111)
+    (cafe-hw-write8 (wrap 32 (+ buf 7)) 110)
+    (cafe-hw-write8 (wrap 32 (+ buf 8)) 116)
+    (cafe-hw-write8 (wrap 32 (+ buf 9)) 101)
+    (cafe-hw-write8 (wrap 32 (+ buf 10)) 110)
+    (cafe-hw-write8 (wrap 32 (+ buf 11)) 116)
+    (cafe-hw-write8 (wrap 32 (+ buf 12)) 0))
+  0)
+
+(defcafe save-init 0)
+(defcafe save-shutdown nil)
+(defcafe save-init-dir 0)
 
 (defmacro define-cafe-imports ()
   "Generate CAFE-LOOKUP-IMPORT, CAFE-REGISTER-IMPORT and CAFE-REGISTER-DATA-IMPORT from DEFCAFE's hash table."

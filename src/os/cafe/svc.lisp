@@ -129,6 +129,48 @@
             "__ghs_flock_file" "__ghs_funlock_file" "__ghs_flock_ptr" "__gh_set_errno")
   :ret :u32 :args ((arg :u32)))
 
+;; Overlay arena, GX2 display/context/event and FS/SAVE client lifecycle [WUT]
+(defsvc-decl 89 os-overlay-enabled-p "OSIsEnabledOverlayArena" :ret :u32 :args ())
+(defsvc-decl 90 os-enable-overlay "OSEnableOverlayArena"
+  :ret :void :args ((unk :u32) (out-addr :addr) (out-size :addr)))
+(defsvc-decl 91 os-disable-overlay "OSDisableOverlayArena" :ret :void :args ())
+(defsvc-decl 92 os-get-overlay-range "OSGetOverlayArenaRange"
+  :ret :void :args ((out-addr :addr) (out-size :addr)))
+(defsvc-decl 93 gx2-setup-ctx "GX2SetupContextStateEx" :ret :void :args ((state :addr) (unk :u32)))
+(defsvc-decl 94 gx2-set-ctx "GX2SetContextState" :ret :void :args ((state :addr)))
+(defsvc-decl 95 gx2-set-default-state "GX2SetDefaultState" :ret :void :args ())
+(defsvc-decl 96 gx2-calc-tv-size "GX2CalcTVSize"
+  :ret :void :args ((mode :u32) (fmt :u32) (buf-mode :u32) (out-size :addr) (out-unk :addr)))
+(defsvc-decl 97 gx2-calc-drc-size "GX2CalcDRCSize"
+  :ret :void :args ((mode :u32) (fmt :u32) (buf-mode :u32) (out-size :addr) (out-unk :addr)))
+(defsvc-decl 98 gx2-set-tv-scale "GX2SetTVScale" :ret :void :args ((x :u32) (y :u32)))
+(defsvc-decl 99 gx2-set-drc-scale "GX2SetDRCScale" :ret :void :args ((x :u32) (y :u32)))
+(defsvc-decl 100 gx2-set-swap-interval "GX2SetSwapInterval" :ret :void :args ((interval :u32)))
+(defsvc-decl 101 gx2-get-swap-interval "GX2GetSwapInterval" :ret :u32 :args ())
+(defsvc-decl 102 gx2-get-tv-scan-mode "GX2GetSystemTVScanMode" :ret :u32 :args ())
+(defsvc-decl 103 gx2-get-drc-mode "GX2GetSystemDRCMode" :aliases ("GX2GetSystemDRCScanMode") :ret :u32 :args ())
+(defsvc-decl 104 gx2-set-event-cb "GX2SetEventCallback"
+  :ret :void :args ((ev-type :u32) (func :addr) (user-data :addr)))
+(defsvc-decl 105 gx2-get-event-cb "GX2GetEventCallback"
+  :ret :void :args ((ev-type :u32) (func-out :addr) (ud-out :addr)))
+(defsvc-decl 106 fs-init "FSInit" :ret :void :args ())
+(defsvc-decl 107 fs-shutdown "FSShutdown" :ret :void :args ())
+(defsvc-decl 108 fs-add-client "FSAddClient" :ret :u32 :args ((client :addr) (err-mask :u32)))
+(defsvc-decl 109 fs-del-client "FSDelClient" :ret :u32 :args ((client :addr) (err-mask :u32)))
+(defsvc-decl 110 fs-init-cmd-block "FSInitCmdBlock" :ret :void :args ((block :addr)))
+(defsvc-decl 111 fs-set-cmd-prio "FSSetCmdPriority" :ret :u32 :args ((block :addr) (prio :u32)))
+(defsvc-decl 112 fs-set-state-cb "FSSetStateChangeNotification" :ret :void :args ((client :addr) (info :addr)))
+(defsvc-decl 113 fs-get-vol-state "FSGetVolumeState" :ret :u32 :args ((client :addr)))
+(defsvc-decl 114 fs-get-last-err "FSGetLastError" :aliases ("FSGetLastErrorCodeForViewer")
+  :ret :u32 :args ((client :addr)))
+(defsvc-decl 115 fs-get-cwd "FSGetCwd"
+  :ret :u32 :args ((client :addr) (block :addr) (buf :addr) (max-len :u32) (err-mask :u32)))
+(defsvc-decl 116 save-init "SAVEInit" :ret :u32 :args ())
+(defsvc-decl 117 save-shutdown "SAVEShutdown" :ret :void :args ())
+(defsvc-decl 118 save-init-dir "SAVEInitSaveDir"
+  :aliases ("SAVEInitCommonSaveDir" "SAVEInitAccountSaveDir" "SAVEUpdateSaveDir")
+  :ret :u32 :args ((slot :u32)))
+
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
   `(progn
