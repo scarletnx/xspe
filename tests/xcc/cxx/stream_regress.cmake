@@ -1255,6 +1255,21 @@ static_assert(!__reference_constructs_from_temporary(int&, long));
 static_assert(!__reference_constructs_from_temporary(int, int));
 int main() { return 42; }
 ]=])
+    # a macro of 65 parameters and more (BOOST_PP_VARIADIC_SIZE), with push_macro and pop_macro
+    set(params "")
+    set(args "")
+    foreach(i RANGE 127)
+        string(APPEND params "e${i},")
+        string(APPEND args "${i},")
+    endforeach()
+    check_xcc_run(many_params 42 "
+#define F(${params}size, ...) size
+#pragma push_macro(\"F\")
+#undef F
+#define F(a) a
+#pragma pop_macro(\"F\")
+int main() { return F(${args}42, 0); }
+")
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {

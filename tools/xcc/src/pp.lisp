@@ -106,7 +106,8 @@
 
 (defconstant +macros-cap+ (cap "macros" 65536))
 (defconstant +macro-ht+ (pow2-above +macros-cap+))
-(defconstant +params-cap+ (* +macros-cap+ 32) "32 parameters a macro, as pp.c's")
+(defconstant +mparams+ 255 "the parameters of one macro ([C23] 5.2.5.2 asks 127; Boost uses 65)")
+(defconstant +params-cap+ (* +macros-cap+ 16) "the parameter names of every definition, one after another")
 (defconstant +frames-cap+ 65536 "the frames of every reader, 256 each")
 (defconstant +conds-cap+ (* 256 70) "the #if stack of each file being read, 256 each")
 (defconstant +deps-cap+ +files-cap+ "the files of a unit read from the disk: at most every file")
@@ -118,7 +119,6 @@
 (defconstant +pack-stk-cap+ 64 "nesting depth of #pragma pack(push)")
 (defconstant +packh-cap+ (cap "packh" 16384) "#pragma pack transitions of one unit")
 (defconstant +msav-cap+ (cap "msav" 4096) "saved macros for #pragma push_macro/pop_macro")
-(defconstant +msav-params-cap+ (* +msav-cap+ 32))
 (defconstant +known-hdr-cap+ 128 "maximum built-in prelude headers tracked per unit")
 (defconstant +inc-stk-cap+ 68 "active file stack for iterative/streaming preprocessing")
 
@@ -136,7 +136,7 @@
   (nm) (mac-name +macros-cap+) (mac-fn +macros-cap+ (unsigned-byte 8)) (mac-variadic +macros-cap+ (unsigned-byte 8))
   (mac-nparam +macros-cap+ (unsigned-byte 8)) (mac-active +macros-cap+ (unsigned-byte 8))
   (mac-undef +macros-cap+ (unsigned-byte 8)) (mac-body +macros-cap+) (mac-nbody +macros-cap+)
-  (mac-param +params-cap+) (mac-ht +macro-ht+)
+  (mac-param +params-cap+) (mac-pstart +macros-cap+) (npm) (mac-ht +macro-ht+)
   ;; the frames of the readers: the first token, the count, the next, the macro + 1, a file's frame,
   ;; and for streamed large files: fixed slice capacity, unit file id, byte cursor/end, line/lstart/bol/space/builtin
   (nf) (f-start +frames-cap+) (f-n +frames-cap+) (f-i +frames-cap+) (f-m +frames-cap+)
@@ -187,7 +187,7 @@
   (nmsav) (msav-name +msav-cap+) (msav-had +msav-cap+ (unsigned-byte 8))
   (msav-used +msav-cap+ (unsigned-byte 8)) (msav-fn +msav-cap+ (unsigned-byte 8))
   (msav-variadic +msav-cap+ (unsigned-byte 8)) (msav-nparam +msav-cap+ (unsigned-byte 8))
-  (msav-body +msav-cap+) (msav-nbody +msav-cap+) (msav-param +msav-params-cap+)
+  (msav-body +msav-cap+) (msav-nbody +msav-cap+) (msav-pstart +msav-cap+)
   ;; the names pp.c's pp_syms interns
   (s-define) (s-undef) (s-include) (s-include-next) (s-if) (s-ifdef) (s-ifndef) (s-elif) (s-elifdef) (s-elifndef)
   (s-embed) (s-else) (s-endif) (s-defined) (s-va) (s-pragma) (s-pragma-op) (s-has-include) (s-has-include-next)
@@ -886,7 +886,7 @@
    '(' (already seen). The replacement goes on the reader as a new frame (pp.c's expand_macro)."
   (declare (type (unsigned-byte 32) rb m nt0))
   (let* ((nt (tk-push +reg-a+ nt0))
-         (argstart (make-array 34 :element-type '(unsigned-byte 32) :initial-element 0))
+         (argstart (make-array 257 :element-type '(unsigned-byte 32) :initial-element 0))
          (nargs 0) (grp 0) (o0 0) (body 0) (fnm (pp mac-fn m)) (np (pp mac-nparam m))
          (var (pp mac-variadic m)))
     (declare (type (unsigned-byte 32) nt nargs grp o0 body np) (type (unsigned-byte 8) fnm var))
@@ -916,7 +916,7 @@
                                    (setq depth (- depth 1))))
                               ((and (= sym (pp s-comma)) (= depth 0)
                                     (not (and (= var 1) (>= (+ nargs 1) np))))
-                               (when (< nargs 32)
+                               (when (< nargs +mparams+)
                                  (setq nargs (+ nargs 1))
                                  (setf (aref argstart nargs) (tk atop)))
                                (setq take 0)))
@@ -936,7 +936,7 @@
             do (let ((bt (+ mb i)) (pk #xFFFFFFFF) (handled 0))
                  (declare (type (unsigned-byte 32) bt pk) (type (unsigned-byte 8) handled))
                  (when (and (= fnm 1) (= (tk sym bt) (pp s-hash)) (< (+ i 1) mn))
-                   (dotimes (k np) (when (= (pp mac-param (+ (* m 32) k)) (tk sym (+ bt 1))) (setq pk k)))
+                   (dotimes (k np) (when (= (pp mac-param (+ (pp mac-pstart m) k)) (tk sym (+ bt 1))) (setq pk k)))
                    (when (/= pk #xFFFFFFFF)
                      (let ((like (body-push bt)))
                        (declare (type (unsigned-byte 32) like))
@@ -948,7 +948,7 @@
                  (when (= handled 0)
                    (setq pk #xFFFFFFFF)
                    (when (and (= fnm 1) (= (tk kind bt) +ck-id+))
-                     (dotimes (k np) (when (= (pp mac-param (+ (* m 32) k)) (tk sym bt)) (setq pk k))))
+                     (dotimes (k np) (when (= (pp mac-param (+ (pp mac-pstart m) k)) (tk sym bt)) (setq pk k))))
                    (if (/= pk #xFFFFFFFF)
                        (let* ((raw (or (and (> i 0) (= (tk sym (- bt 1)) (pp s-hashhash)))
                                        (and (< (+ i 1) mn) (= (tk sym (+ bt 1)) (pp s-hashhash)))))
