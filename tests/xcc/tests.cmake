@@ -102,6 +102,32 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         VERBATIM)
     list(APPEND cc_images ${cc_image})
     xspe_eval_test(xcc_run_frame ${XSPE_CORE} ${XSPE_CBC} ${cc_image} ${cc_t}/lower.lisp)
+    # big-endian targets, in the bitcode's interpreter built big-endian (cbcbe.lisp): lower.c, and the layouts
+    # that are the byte order's own (bigend.c)
+    foreach(cc_case "m68k-elf|lower" "m68k-sysv|bigend" "ppc32-sysv|bigend")
+        string(REPLACE "|" ";" cc_case "${cc_case}")
+        list(GET cc_case 0 target)
+        list(GET cc_case 1 cc_src)
+        string(REPLACE "-" "_" cc_target_id ${target})
+        set(cc_name xcc_${cc_src}_${cc_target_id})
+        set(cc_image ${CMAKE_CURRENT_BINARY_DIR}/${cc_name}.lisp)
+        add_custom_command(OUTPUT ${cc_image}
+            COMMAND xcc -t ${target} --lisp -o ${cc_image} ${cc_t}/${cc_src}.c
+            DEPENDS xcc ${cc_t}/${cc_src}.c
+            COMMENT "xcc: tests/xcc/${cc_src}.c as bitcode for ${target}"
+            VERBATIM)
+        list(APPEND cc_images ${cc_image})
+        set(cc_driver ${cc_t}/lower.lisp)
+        if(cc_src STREQUAL "bigend")
+            set(cc_driver ${cc_t}/bigend.lisp)
+        endif()
+        xspe_eval_test(${cc_name} ${XSPE_CORE} ${cc_t}/cbcbe.lisp ${XSPE_CBC} ${cc_image} ${cc_driver})
+    endforeach()
+    if(TARGET cbcaot)
+        add_test(NAME xcc_be_target
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> -DSRC=${cc_t}/betarget.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_be_target -P ${cc_t}/betarget.cmake)
+    endif()
     find_package(Threads REQUIRED)
     # a program of one or more files, x86_64-sysv, run two ways against one
     # golden file: check(k) in the C bitcode's interpreter (run.lisp), and

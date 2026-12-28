@@ -1354,7 +1354,7 @@
 
 (defun cc-lower (flags)
   "the units as one image at (LW BASE): 1, or 0 with the reasons in (LW ERR). The words are the code, then
-   the data as little-endian 64-bit words. A name with external linkage stands for the one definition of it
+   the data in the target's byte order (the file holds it as little-endian 64-bit words). A name with external linkage stands for the one definition of it
    in the units (lower.c's cc_lower)"
   (declare (type (unsigned-byte 32) flags))
   (let ((nfn 0) (ndead 0))
@@ -1376,9 +1376,13 @@
           (lw nbrk) 0 (lw ncnt) 0 (lw db) 0 (lw ninl) 0 (lw nisym) 0 (lw nfstart) 0 (lw nisy) 0 (lw nls) 0
           (rch n) 0)
     (ir-image-reset)
-    (when (= (tg-big-endian (lw tg)) 1)
+    (when (/= (tg-char-bits (lw tg)) 8)
       (lerr-path 0)
-      (lerr-lit ": not lowered: a big-endian target")
+      (lerr-lit ": not lowered: a char of this target is not 8 bits, and the C bitcode's memory is 8-bit bytes")
+      (return-from cc-lower 0))
+    (when (and (= (tg-big-endian (lw tg)) 1) (or (/= (rs-nfn) 0) (/= (cx-nfn) 0)))
+      (lerr-path 0)
+      (lerr-lit ": not lowered: a big-endian target for a C++ or Rust file")
       (return-from cc-lower 0))
     (dotimes (s (sy n))
       (setf (lw symoff s) +nooff+ (lw fnlab s) 0 (lw hasinit s) 0 (lw inbss s) 0 (lw def s) 0 (lw cinit s) 0 (lw live s) 0 (lw callcnt s) 0 (lw tinit s) 0))
