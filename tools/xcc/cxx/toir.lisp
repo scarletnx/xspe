@@ -376,6 +376,12 @@
 
 ;;; ---- direct frame-offset tracking (avoids ir-lea so optframe promotes scalars & struct fields) ---
 
+(defun cx-folds-p (e)
+  "true when the value kept for the constant variable E is the object's: a pointer's is the evaluator's own
+   name of what it points to, not an address, unless it is null"
+  (declare (type (unsigned-byte 32) e))
+  (and (eflag e +ef-const+) (or (not (ptr-p (etype e))) (= (aref *en-val* e) 0))))
+
 (defun cx-const-u64 (x)
   "if SIR expression X is an integer compile-time constant, store it in *CX-CVAL* and return 1, else 0"
   (declare (type (unsigned-byte 32) x))
@@ -384,7 +390,7 @@
     (cond
       ((= op +x-const+) (setq *cx-cval* (aref *x-val* x)) 1)
       ((or (= op +x-zero+) (= op +x-const-eval+)) (setq *cx-cval* 0) 1)
-      ((and (= op +x-load+) (= (xop (xk x 0)) +x-var+) (eflag (xa (xk x 0)) +ef-const+)
+      ((and (= op +x-load+) (= (xop (xk x 0)) +x-var+) (cx-folds-p (xa (xk x 0)))
             (not (lw-aggregate (xty x))) (not (float-p (xty x))))
        (setq *cx-cval* (aref *en-val* (xa (xk x 0)))) 1)
       ((and (= op +x-conv+) (= (xa x) +cv-int+))
@@ -509,7 +515,7 @@
        (let ((k (xk x 0)))
          (declare (type (unsigned-byte 32) k))
          (cond
-           ((and (= (xop k) +x-var+) (eflag (xa k) +ef-const+) (or (not (float-p ty)) (ce-float-p ty)))
+           ((and (= (xop k) +x-var+) (cx-folds-p (xa k)) (or (not (float-p ty)) (ce-float-p ty)))
             (xcc::ir-const (lw-r 1) (aref *en-val* (xa k))) 1)
            (t (let ((at1 (cx-local-frame-at k)))
                 (declare (type (unsigned-byte 32) at1))
@@ -575,7 +581,7 @@
        (let ((k (xk x 0)))
          (declare (type (unsigned-byte 32) k))
          (cond
-           ((and (= (xop k) +x-var+) (eflag (xa k) +ef-const+)
+           ((and (= (xop k) +x-var+) (cx-folds-p (xa k))
                  (not (lw-aggregate ty)) (or (not (float-p ty)) (ce-float-p ty)))
             (xcc::ir-const (lw-r 0) (aref *en-val* (xa k))))
            ((not (lw-aggregate ty))
@@ -6186,7 +6192,7 @@
                                              (not (eflag e +ef-constexpr+))
                                              (not (eflag e +ef-inline+))
                                              (not (eflag e +ef-internal+))
-                                             (not (eflag e +ef-const+)))))
+                                             (not (cx-folds-p e)))))
                            (setq more 1)
                            (setf (aref *cinit-needed* e) 2)
                            (cx-mark-const-refs x 0))))))
