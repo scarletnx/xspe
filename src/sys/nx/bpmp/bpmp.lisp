@@ -666,6 +666,43 @@
         (setq *bpmp-stop* 1))))
   nil)
 
+;; A BPMP at work beside cores at work: a turn of a few instructions, then the cores' steps for as many ticks. In turns of
+;; one tick the cores' scheduler asks all that it asks for every BPMP instruction (a boot's wait of 1.2 s with both at work)
+(defconstant +bpmp-turn+ 8)
+
+(defun bpmp-run-turn (limit)
+  "up to +BPMP-TURN+ ticks (at most *CCPLEX-QUANTUM*) with a BPMP that runs and a quiet ADSP: the BPMP's instructions, to the
+   one that touches a device, halts it or raises, then the CCPLEX's steps for those ticks. None goes past the microsecond"
+  (declare (type u64 limit))
+  (let* ((c *bpmp*) (touch *soc-touch-gen*) (n 0)
+         (most (min +bpmp-turn+ *ccplex-quantum* (- +insns-per-us+ *bpmp-tick*))))
+    (declare (type u64 touch) (type u32 n most))
+    (when (/= limit 0)
+      (let ((left (- limit *bpmp-insns*)))
+        (declare (type u64 left))
+        (when (< left most) (setq most (wrap 32 left)))))
+    (loop
+      (if-guest-profile
+        (guest-prof-step bpmp (arm-pc c) (bpmp-exec-insn c))
+        (bpmp-exec-insn c))
+      (setq n (+ n 1))
+      (when (or (>= n most) (/= *soc-touch-gen* touch) (/= (arm-exc c) 0) (/= *flow-cop-halted* 0)
+                (/= *soc-pmc-reset-req* 0))
+        (return)))
+    (ccplex-run-tick (* n (max 1 *ccplex-rate*)))
+    (dotimes (i n) (declare (ignore i)) (adsp-step))
+    (when (/= *soc-pmc-reset-req* 0)
+      (bpmp-say-reset)
+      (soc-pmc-reboot)
+      (nx-cpu-direct-reset))
+    (setq *bpmp-insns* (+ *bpmp-insns* n) *bpmp-tick* (+ *bpmp-tick* n))
+    (when (>= *bpmp-tick* +insns-per-us+)
+      (setq *bpmp-tick* 0)
+      (soc-advance 1))
+    (unless (= (arm-exc c) 0) (bpmp-handle-exception c))
+    (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1)))
+  nil)
+
 (defun bpmp-run-frame (limit)
   "the BPMP until the display's frame ends (16 667 µs of the machine's time), LIMIT instructions in all
    (0: none) or an exception -> 1 when the frame ended"
@@ -701,7 +738,11 @@
               (or (= limit 0) (< *bpmp-insns* limit)))
          (bpmp-run-active limit))
         (t
-         (bpmp-step-body limit 1)
+         (if (and (= *flow-cop-halted* 0) (> *ccplex-quantum* 1) (= (arm-exc c) 0) (= *soc-pmc-reset-req* 0)
+                  (= (adsp-quiet-p) 1) (= (bpmp-sync-lines) 0)
+                  (< *bpmp-tick* +insns-per-us+) (or (= limit 0) (< *bpmp-insns* limit)))
+             (bpmp-run-turn limit)
+             (bpmp-step-body limit 1))
          (when (and (= *bpmp-stop* 0) (= (bpmp-ccplex-off-p) 1))
            (setq *bpmp-off-valid* 1 *bpmp-off-gen* *soc-halt-gen*))))))
   (if (>= *soc-us* *bpmp-next-frame*)

@@ -108,6 +108,37 @@ nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok a core that resets itself starts afresh when let go again (one-call)
 ok core 0 started twice
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the BPMP and a core both at work (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok the BPMP and a core both at work (one-call)
+ok both counted, and the BPMP wrote the PMC
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a turn of plain instructions: 8, and 8 of the core's
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a turn ends with the store to a device
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010004: EF000000 after 2 instructions
+bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=40020000 r6=7000E450 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=00000013
+ok a turn ends with the exception
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a turn ends at the limit
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a turn ends with the microsecond
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok a turn is no longer than the cores'
 ok a counted wait ends at the display's frame
 nx_bpmp_wait: all passed
 [exit 0]

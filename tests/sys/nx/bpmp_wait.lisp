@@ -428,6 +428,51 @@
   (compare-runs "a core that resets itself starts afresh when let go again" #'setup-core-self-reset 640 :step-us 1)
   (check "core 0 started twice" (r32 +iram-data+) 2))
 
+;;; ---- 11. turns of the BPMP beside a core at work ---------------------------------------------------
+
+(defun setup-both-count ()
+  "core 0 and the BPMP each count in a word of IRAM of their own; every eighth turn of its loop the BPMP writes the PMC"
+  (base-reset :thumb nil)
+  (emit-a32 +tzram+ '(#xD2A80041              ; movz x1, #0x4002, lsl #16
+                      #x91000400              ; add x0, x0, #1
+                      #xB9000020              ; str w0, [x1]
+                      #x17FFFFFE))            ; b -8
+  (dolist (p '(0 15 14)) (w32 (+ +pmc+ #x30) (logior #x100 p)))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+  (setf (aref (arm-r *bpmp*) 5) +iram-data+
+        (aref (arm-r *bpmp*) 6) (+ +pmc+ #x50))
+  (emit-a32 +iram-entry+ '(#xE2822001         ; loop: add r2, r2, #1
+                           #xE5852004         ; str r2, [r5, #4]
+                           #xE3120007         ; tst r2, #7
+                           #x05862000         ; streq r2, [r6]
+                           #xEAFFFFFA)))      ; b loop
+
+(defun turn-length (words &key (limit 0) (tick 0) (turn 64))
+  "the BPMP's instructions, and core 0's, in one turn over WORDS"
+  (setup-both-count)
+  (emit-a32 +iram-entry+ words)
+  (let ((saved *ccplex-quantum*) (before (aref *ccplex-insns* 0)) (insns *bpmp-insns*))
+    (setq *ccplex-quantum* turn sys.nx.bpmp::*bpmp-tick* tick)
+    (sys.nx.bpmp::bpmp-run-turn (if (= limit 0) 0 (+ insns limit)))
+    (setq *ccplex-quantum* saved)
+    (list (- *bpmp-insns* insns) (- (aref *ccplex-insns* 0) before))))
+
+(defun test-turns-beside-a-core ()
+  (compare-runs "the BPMP and a core both at work" #'setup-both-count 960 :step-us 1)
+  (check "both counted, and the BPMP wrote the PMC"
+         (list (> (r32 +iram-data+) 100) (> (r32 (+ +iram-data+ 4)) 100) (> (r32 (+ +pmc+ #x50)) 100))
+         '(t t t))
+  (let ((nops (loop repeat 12 collect #xE1A00000)))
+    (check "a turn of plain instructions: 8, and 8 of the core's" (turn-length nops) '(8 8))
+    (check "a turn ends with the store to a device" (turn-length (append '(#xE1A00000 #xE1A00000 #xE5867000) nops)) '(3 3))
+    (check "a turn ends with the exception" (turn-length (append '(#xE1A00000 #xEF000000) nops)) '(2 2))
+    (check "a turn ends at the limit" (turn-length nops :limit 5) '(5 5))
+    (check "a turn ends with the microsecond" (turn-length nops :tick 30) '(2 2))
+    (check "a turn is no longer than the cores'" (turn-length nops :turn 4) '(4 4))))
+
 (test-t16-tmrus)
 (test-a32-tmrus)
 (test-t16-sdmmc-tmrus)
@@ -442,6 +487,7 @@
 (test-exc-after-wait)
 (test-uart-thr-in-wait)
 (test-core-self-reset)
+(test-turns-beside-a-core)
 ;;; a restart (SOC-PMC-REBOOT) sets the SoC's time back and not the BPMP's frame: the display's frame ends first
 (defun test-display-frame-edge ()
   (base-reset :thumb t)
