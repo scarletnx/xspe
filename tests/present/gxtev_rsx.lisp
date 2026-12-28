@@ -1,4 +1,4 @@
-;;;; gxtev_rsx.lisp - verify core:gx-tev-*-graph wiring into the RSX host presenter (rsxraster.lisp + gxgrv.lisp).
+;;;; gxtev_rsx.lisp - verify core:gx-tev-*-graph, 16-unit RSX textures, and VRAM surface copy on RSX host presenter.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -14,6 +14,44 @@
   (isa.gx:gx-fifo-push *g* 1 #x61)
   (isa.gx:gx-fifo-push *g* 4 (logior (ash reg 24) (logand val #xFFFFFF))))
 
+(defun run-compiled-fp (ns r0 g0 b0 a0)
+  "Run the just-compiled RSX FP (NS slots in ISEL:*GRX-CODE*) on input attr 0 = (R0 G0 B0 A0) -> (values killed r g b a)."
+  (let ((words (make-array 2176 :element-type 'u32 :initial-element 0))
+        (sh (make-shade))
+        (nw (* 4 ns)))
+    (dotimes (i nw)
+      (setf (aref words i) (isel::grvrsx-fp-memory-word i)))
+    ;; Patch bank-1 constant references from *gxgrv-words* (unpacked float mode)
+    (let ((banks (make-array 4096 :element-type 'u32 :initial-element 0)))
+      (dotimes (k 16)
+        (let ((s (sext 11 (ldb (byte 11 0) (aref *gxgrv-words* k)))))
+          (setf (aref banks (+ 2048 k)) (f32-bits (float s 1.0)))))
+      (dotimes (k 4)
+        (let ((w (aref *gxgrv-words* (+ 16 k))))
+          (dotimes (i 4)
+            (setf (aref banks (+ 2048 16 (* 4 k) i))
+                  (f32-bits (float (ldb (byte 8 (* 8 i)) w) 1.0))))))
+      (let ((refs (aref *gxgrv-words* 20)))
+        (setf (aref banks (+ 2048 32)) (f32-bits (float (ldb (byte 8 0) refs) 1.0))
+              (aref banks (+ 2048 33)) (f32-bits (float (ldb (byte 8 8) refs) 1.0))))
+      (dotimes (k isel::*grx-npatches*)
+        (let* ((at (aref isel::*grx-patch-at* k))
+               (from (aref isel::*grx-patch-from* k))
+               (w (aref banks (+ 2048 from)))
+               (swapped (logior (ash (ldb (byte 16 0) w) 16) (ldb (byte 16 16) w))))
+          (setf (aref words at) swapped))))
+    ;; RSX FP attr 0 = input 0 (before rsxr-remap-fp-inputs)
+    (setf (aref (sh-in sh) 0) (f32-bits (/ (float r0 1.0) 255.0))
+          (aref (sh-in sh) 1) (f32-bits (/ (float g0 1.0) 255.0))
+          (aref (sh-in sh) 2) (f32-bits (/ (float b0 1.0) 255.0))
+          (aref (sh-in sh) 3) (f32-bits (/ (float a0 1.0) 255.0)))
+    (isa.rsx:fp-run-words sh words nw 4096)
+    (values (sh-killed sh)
+            (sw-unorm-int (bits-f32 (aref (sh-temp sh) 0)) 8)
+            (sw-unorm-int (bits-f32 (aref (sh-temp sh) 1)) 8)
+            (sw-unorm-int (bits-f32 (aref (sh-temp sh) 2)) 8)
+            (sw-unorm-int (bits-f32 (aref (sh-temp sh) 3)) 8))))
+
 (defun run-test ()
   (let ((gfx (isa.gx:fl-gfx *g*)))
     (isa.gx:gx-reset *g*)
@@ -22,17 +60,46 @@
     (bp-set #xF3 (logior (ash 7 16) (ash 7 19)))
     (bp-set #xF6 (logior 0 (ash 1 2)))
     (bp-set #xF7 (logior 2 (ash 3 2)))
+    ;; Stage 0: D = RASC (10), C=B=A=ZERO (15), clamp=1 (TEV_COLOR bits: d:0..3 c:4..7 b:8..11 a:12..15)
     (bp-set #xC0 (logior 10 (ash 15 4) (ash 15 8) (ash 15 12) (ash 1 19)))
     (bp-set #xC1 (logior (ash 5 4) (ash 7 7) (ash 7 10) (ash 7 13) (ash 1 19)))
     (isa.gx:gx-derive *g* gfx)
     (present-gx-grv-set gfx)
+    (dotimes (k 21) (present-gx-grv-set-word k (isa.gx:gx-draw-word *g* k)))
     (check (/= (present-gx-grv-fp-hash) 0) "gx-grv fp hash non-zero")
     (check (= (present-gx-grv-fp-graph) 1) "gx-grv fp graph builds")
     (let ((nvp (present-rsxr-gx-tev-vp)))
       (check (> nvp 0) "rsxraster compiles gx-tev-vs-graph to RSX VP instructions"))
-    ;; Also invoke present-rsxr-gx-tev-fp cleanly (returns slot count or 0 refusal if int ops unsupported on NV47 FP)
+    ;; Compile and execute float-domain GX TEV passthrough on RSX FP
     (let ((nfp (present-rsxr-gx-tev-fp gfx)))
-      (check (>= nfp 0) "rsxraster present-rsxr-gx-tev-fp executes cleanly"))
+      (check (> nfp 0) "rsxraster compiles gx-tev-fp-graph (float-domain) to RSX FP slots")
+      (multiple-value-bind (killed r g b a) (run-compiled-fp nfp 200 120 40 250)
+        (check (and (= killed 0) (= r 200) (= g 120) (= b 40) (= a 250))
+               (format nil "float TEV passthrough matches exact RGBA (~D,~D,~D,~D k=~D)" r g b a killed))))
+    ;; Combine + bias + scale + alpha test parity against isa.gx:tev-combine
+    ;; D = C0 (2), A = ZERO (15), B = RASC (10), C = HALF (13 -> 128), bias = -0.5 (2), scale = 2x (1), clamp = 1
+    ;; Alpha test: A >= 100 AND A <= 200
+    (bp-set #xE2 (logior 160 (ash 180 12)))     ; C0: R=160, A=180
+    (bp-set #xE3 (logior 110 (ash 140 12)))     ; C0: B=110, G=140
+    (bp-set #xF3 (logior 100 (ash 200 8) (ash 6 16) (ash 3 19) (ash 0 22)))
+    (bp-set #xC0 (logior 2 (ash 13 4) (ash 10 8) (ash 15 12) (ash 2 16) (ash 1 19) (ash 1 20)))
+    (bp-set #xC1 (logior (ash 5 4) (ash 7 7) (ash 7 10) (ash 7 13) (ash 1 19)))
+    (isa.gx:gx-derive *g* gfx)
+    (present-gx-grv-set gfx)
+    (dotimes (k 21) (present-gx-grv-set-word k (isa.gx:gx-draw-word *g* k)))
+    (let ((nfp-c (present-rsxr-gx-tev-fp gfx)))
+      (check (> nfp-c 0) "rsxraster compiles TEV combine + alpha test to RSX FP slots")
+      (let* ((env (isa.gx:gx-reg *g* TEV_COLOR 0))
+             (er (min 255 (max 0 (isa.gx::tev-combine 0 100 128 160 env))))
+             (eg (min 255 (max 0 (isa.gx::tev-combine 0 60 128 140 env))))
+             (eb (min 255 (max 0 (isa.gx::tev-combine 0 10 128 110 env)))))
+        (multiple-value-bind (killed r g b a) (run-compiled-fp nfp-c 100 60 10 150)
+          (check (and (= killed 0) (= r er) (= g eg) (= b eb) (= a 150))
+                 (format nil "float TEV combine matches isa.gx:tev-combine got (~D,~D,~D,~D) want (~D,~D,~D,150)"
+                         r g b a er eg eb))))
+      (multiple-value-bind (killed r g b a) (run-compiled-fp nfp-c 100 60 10 50)
+        (declare (ignore r g b a))
+        (check (= killed 1) "float TEV alpha test kills fragment outside [100, 200]")))
     ;; Verify present-gx-grv-set forwards indirect texture fields and updates fp-hash/graph
     (let ((h0 (present-gx-grv-fp-hash)))
       (bp-set #x28 (ash 1 6))
@@ -47,7 +114,44 @@
       (check (= (gfx-ref *gxgrv-gfx* tev-stage 0 indirect) 2)
              "present-gx-grv-set copies indirect map")
       (check (/= (present-gx-grv-fp-hash) h0) "gx-grv fp hash reflects indirect state")
-      (check (= (present-gx-grv-fp-graph) 1) "gx-grv fp graph builds with indirect state")))
+      (check (= (present-gx-grv-fp-graph) 1) "gx-grv fp graph builds with indirect state")
+      (let ((nfp2 (present-rsxr-gx-tev-fp gfx)))
+        (check (> nfp2 0) "rsxraster compiles indirect-textured gx-tev-fp-graph to RSX FP slots")))
+    ;; Verify 16-unit RSX texture support (unit 7 > old 4-unit cap) & VRAM->VRAM surface copy
+    (rsxr-ensure-ready)
+    (let ((u 7))
+      (setf (aref *sw-tx-on* u) 1 (aref *sw-tx-kind* u) (gfx-code texture-kind d2)
+            (aref *sw-tx-unnorm* u) 0 (aref *sw-tx-width* u) 4 (aref *sw-tx-height* u) 4
+            (aref *sw-tx-address* u) #x4000 (aref *sw-tx-hash* u) #x12345678
+            (aref *sw-tx-format* u) (texfmt-code a8b8g8r8) (aref *sw-tx-layout* u) (gfx-code texture-layout linear)
+            (aref *sw-tx-pitch* u) 16 (aref *sw-tx-bytes* u) 4 (aref *sw-tx-swizzle* u) #o3210
+            (aref *sw-tx-addr-u* u) (gfx-code address-mode clamp-to-edge)
+            (aref *sw-tx-addr-v* u) (gfx-code address-mode clamp-to-edge))
+      (check (= (rsxr-upload-textures) 1) "rsxr-upload-textures accepts unit 7 (16-unit RSX)")
+      (check (= (aref isa.rsx::*rsx-hd-tex-u-en* 7) 1) "rsx-hd enables texture unit 7")
+      (setf (aref *sw-tx-on* u) 0))
+    ;; Verify present-sw-copy-surface dispatches NV0039 VRAM->VRAM copy on RSX
+    (let ((cg (make-gfx)))
+      (setf (gfx-ref cg pass x) 0 (gfx-ref cg pass y) 0
+            (gfx-ref cg pass width) 16 (gfx-ref cg pass height) 16
+            (gfx-ref cg color-target count) 1
+            (gfx-ref cg attachment 0 address) #xF0000000
+            (gfx-ref cg color-target 0 format) #x18100)
+      (gfx-clear-masked cg 1 0 15 (/ 204.0 255.0) (/ 64.0 255.0) (/ 32.0 255.0) 1.0 0.0 0 0 0 16 16)
+      (present-sw-clear cg)
+      (check (= (present-sw-copy-surface #xF0000000 16 16 #x18100 #xF2000000 4 4 8 8) 1)
+             "present-sw-copy-surface succeeds on RSX")
+      (let ((dslot (sw-surface-find #xF2000000 8 8 #x18100 0)))
+        (check (< dslot +sw-surfaces+) "destination surface allocated")
+        (check (= (aref *rsxr-sf-gpu* dslot) 1) "destination surface stays GPU-resident after VRAM copy")
+        (present-sw-gpu-sync-slot dslot 0)
+        (let* ((base (aref *sw-sf-base* dslot))
+               (r (sw-unorm-int (aref *sw-color* base) 8))
+               (g (sw-unorm-int (aref *sw-color* (+ base 1)) 8))
+               (b (sw-unorm-int (aref *sw-color* (+ base 2)) 8))
+               (a (sw-unorm-int (aref *sw-color* (+ base 3)) 8)))
+          (check (and (= r 204) (= g 64) (= b 32) (= a 255))
+                 (format nil "VRAM->VRAM copied pixel matches clear color (~D,~D,~D,~D)" r g b a))))))
   (format t "present_gxtev_rsx: all checks passed (~D checks)~%" *ok*))
 
 (run-test)

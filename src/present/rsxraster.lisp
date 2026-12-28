@@ -219,7 +219,7 @@
              (type (simple-array u32 (16)) *rsxr-ref-va-off* *rsxr-ref-va-fmt*)
              (type (simple-array u32 (1872)) *rsxr-ref-vp-consts*)
              (type (simple-array single-float (256)) *rsxr-ref-vout*)
-             (type (simple-array u32 (4)) *rsxr-ref-tex-en* *rsxr-ref-tex-off* *rsxr-ref-tex-fmt*
+             (type (simple-array u32 (16)) *rsxr-ref-tex-en* *rsxr-ref-tex-off* *rsxr-ref-tex-fmt*
                    *rsxr-ref-tex-w* *rsxr-ref-tex-h* *rsxr-ref-tex-pitch* *rsxr-ref-tex-ws* *rsxr-ref-tex-wt*)
              (type u8 *rsxr-ref-tex-active*)
              (type u32 *rsxr-ref-vp-load* *rsxr-ref-vp-start* *rsxr-ref-fp-off* *rsxr-ref-fp-ctl*
@@ -242,14 +242,14 @@
     (defvar *rsxr-ref-va-fmt*    (make-array 16   :element-type 'u32 :initial-element 2))
     (defvar *rsxr-ref-vp-consts* (make-array 1872 :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-vout*      (make-array 256  :element-type 'single-float :initial-element 0.0))
-    (defvar *rsxr-ref-tex-en*    (make-array 4 :element-type 'u32 :initial-element 0))
-    (defvar *rsxr-ref-tex-off*   (make-array 4 :element-type 'u32 :initial-element 0))
-    (defvar *rsxr-ref-tex-fmt*   (make-array 4 :element-type 'u32 :initial-element #xA5))
-    (defvar *rsxr-ref-tex-w*     (make-array 4 :element-type 'u32 :initial-element 1))
-    (defvar *rsxr-ref-tex-h*     (make-array 4 :element-type 'u32 :initial-element 1))
-    (defvar *rsxr-ref-tex-pitch* (make-array 4 :element-type 'u32 :initial-element 4))
-    (defvar *rsxr-ref-tex-ws*    (make-array 4 :element-type 'u32 :initial-element 3))
-    (defvar *rsxr-ref-tex-wt*    (make-array 4 :element-type 'u32 :initial-element 3))
+    (defvar *rsxr-ref-tex-en*    (make-array 16 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-tex-off*   (make-array 16 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-tex-fmt*   (make-array 16 :element-type 'u32 :initial-element #xA5))
+    (defvar *rsxr-ref-tex-w*     (make-array 16 :element-type 'u32 :initial-element 1))
+    (defvar *rsxr-ref-tex-h*     (make-array 16 :element-type 'u32 :initial-element 1))
+    (defvar *rsxr-ref-tex-pitch* (make-array 16 :element-type 'u32 :initial-element 4))
+    (defvar *rsxr-ref-tex-ws*    (make-array 16 :element-type 'u32 :initial-element 3))
+    (defvar *rsxr-ref-tex-wt*    (make-array 16 :element-type 'u32 :initial-element 3))
     (defparameter *rsxr-ref-tex-active* 0)
     (defparameter *rsxr-ref-m2mf-din* +rsxr-dma-local+)
     (defparameter *rsxr-ref-m2mf-dout* +rsxr-dma-main+)
@@ -729,7 +729,7 @@
           (< meth (+ (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_VERTEX_DATA_ARRAY_FORMAT 0) 64)))
      (setf (aref *rsxr-ref-va-fmt* (ash (- meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_VERTEX_DATA_ARRAY_FORMAT 0)) -2)) val))
     ((and (>= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_OFFSET 0))
-          (< meth (+ (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_OFFSET 0) 128)))
+          (< meth (+ (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_OFFSET 0) 512)))
      (let* ((rel (- meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_OFFSET 0)))
             (u (ash rel -5))
             (sub (logand rel 31)))
@@ -743,7 +743,7 @@
          (24 (setf (aref *rsxr-ref-tex-w* u) (ldb (byte 16 16) val)
                    (aref *rsxr-ref-tex-h* u) (ldb (byte 16 0) val))))))
     ((and (>= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_CONTROL3 0))
-          (< meth (+ (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_CONTROL3 0) 16)))
+          (< meth (+ (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_CONTROL3 0) 64)))
      (setf (aref *rsxr-ref-tex-pitch* (ash (- meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_TEXTURE_CONTROL3 0)) -2))
            (ldb (byte 20 0) val)))
     ((= meth (isa.rsx::rsx-hd-offset isa.rsx::NV0039_SET_CONTEXT_DMA_BUFFER_IN)) (setq *rsxr-ref-m2mf-din* val))
@@ -775,19 +775,22 @@
   nil)
 
 (defun rsxr-ref-wrap-coord (c dim mode)
-  "Apply RSX texture wrap MODE (1 REPEAT, else CLAMP_TO_EDGE) to normalized coordinate C over DIM texels."
+  "Apply RSX texture wrap MODE (1 REPEAT, 2 MIRRORED_REPEAT, else CLAMP_TO_EDGE) to normalized C over DIM texels."
   (declare (type single-float c) (type u32 dim mode))
   (let ((i (the s32 (floor (* c (float dim 1.0)))))
         (d (the s32 dim)))
     (declare (type s32 i d))
-    (if (= mode 1)
-        (wrap 32 (mod i d))
-        (wrap 32 (max 0 (min (- d 1) i))))))
+    (cond ((= mode 1) (wrap 32 (mod i d)))
+          ((= mode 2)
+           (let ((m (mod i (* 2 d))))
+             (declare (type s32 m))
+             (wrap 32 (if (< m d) m (- (* 2 d) 1 m)))))
+          (t (wrap 32 (max 0 (min (- d 1) i)))))))
 
 (defun rsxr-ref-sample (unit s tt)
-  "Sample RSX VRAM texture UNIT (0..3) at normalized (S, TT) -> vec4-bits (R G B A) for reference RSX FP."
+  "Sample RSX VRAM texture UNIT (0..15) at normalized (S, TT) -> vec4-bits (R G B A) for reference RSX FP."
   (declare (type u8 unit) (type single-float s tt))
-  (when (or (>= unit 4) (= (aref *rsxr-ref-tex-en* unit) 0))
+  (when (or (>= unit 16) (= (aref *rsxr-ref-tex-en* unit) 0))
     (return-from rsxr-ref-sample (vec4-bits 0 0 0 #x3F800000)))
   (let ((w (aref *rsxr-ref-tex-w* unit))
         (h (aref *rsxr-ref-tex-h* unit)))
@@ -834,8 +837,10 @@
 (defun rsxr-ref-exec-buf (buf count)
   "Decode and execute COUNT FIFO words in BUF on the in-process reference RSX."
   (declare (type (simple-array u32 (4096)) buf) (type u32 count))
-  (let ((i 0))
-    (declare (type u32 i))
+  (let ((prev *rsxr-ref-tex-active*)
+        (i 0))
+    (declare (type u8 prev) (type u32 i))
+    (setq *rsxr-ref-tex-active* 1)
     (loop while (< i count) do
       (let* ((hdr (aref buf i))
              (cnt (ldb (byte 11 18) hdr))
@@ -848,7 +853,8 @@
             (let ((m (if (= ni 1) base (+ base (* 4 k)))))
               (declare (type u32 m))
               (rsxr-ref-method m (aref buf i)))
-            (incf i))))))
+            (incf i)))))
+    (setq *rsxr-ref-tex-active* prev))
   0)
 
 (defun rsxr-ref-exec (count)
@@ -1603,15 +1609,15 @@
             (aref stamp slot) *rsxr-lru-tick*)
       1)))
 
-;;; ---- Decoded 2D texture cache (units 0..3 -> RSX VRAM A8R8G8B8 linear) ----------------------------
+;;; ---- Decoded 2D texture cache (units 0..15 -> RSX VRAM A8R8G8B8 linear) ---------------------------
 
 (defun rsxr-upload-textures ()
-  "Upload enabled 2D textures (units 0..3) into RSX VRAM and configure RSX-HD-SET-TEX-U -> 1 or 0."
-  (dotimes (u 4) (setf (aref isa.rsx::*rsx-hd-tex-u-en* u) 0))
+  "Upload enabled 2D textures (units 0..15) into RSX VRAM and configure RSX-HD-SET-TEX-U -> 1 or 0."
+  (dotimes (u 16) (setf (aref isa.rsx::*rsx-hd-tex-u-en* u) 0))
   (setq isa.rsx:*rsx-hd-tex-en* 0)
-  (loop for u from 4 below 20 do
+  (loop for u from 16 below 20 do
     (when (= (aref *sw-tx-on* u) 1) (return-from rsxr-upload-textures 0)))
-  (dotimes (u 4)
+  (dotimes (u 16)
     (when (= (aref *sw-tx-on* u) 1)
       (when (or (/= (aref *sw-tx-kind* u) (gfx-code texture-kind d2))
                 (/= (aref *sw-tx-unnorm* u) 0))
@@ -1741,6 +1747,53 @@
       (when (< s 64) (setf (aref *rsxr-sf-gpu* s) 0))))
   (when (< *sw-dslot* 64) (setf (aref *rsxr-df-gpu* *sw-dslot*) 0))
   nil)
+
+(defun present-sw-gpu-vram-surfaces-p ()
+  "RSX keeps each colour surface in its own VRAM allocation (*RSXR-SF-OFF*)."
+  1)
+
+(defun present-sw-gpu-copy-surface (src-slot dst-slot x0 y0 w h)
+  "Copy W x H rectangle from colour surface SRC-SLOT at (X0, Y0) into DST-SLOT at (0, 0) in RSX VRAM via
+   NV0039 M2MF (zero PPU readback) -> 1 if handled, 0 for CPU fallback."
+  (declare (type u32 src-slot dst-slot x0 y0 w h))
+  (when (or (= (rsxr-ensure-ready) 0) (>= src-slot +sw-surfaces+) (>= dst-slot +sw-surfaces+)
+            (= src-slot dst-slot) (= w 0) (= h 0))
+    (return-from present-sw-gpu-copy-surface 0))
+  (let ((sw (aref *sw-sf-width* src-slot)) (sh (aref *sw-sf-height* src-slot))
+        (dw (aref *sw-sf-width* dst-slot)) (dh (aref *sw-sf-height* dst-slot)))
+    (declare (type u32 sw sh dw dh))
+    (when (or (> (+ x0 w) sw) (> (+ y0 h) sh) (< dw w) (< dh h))
+      (return-from present-sw-gpu-copy-surface 0))
+    (when (or (= (rsxr-ensure-surface src-slot 0) 0)
+              (= (rsxr-ensure-surface dst-slot 0) 0)
+              (= (aref *rsxr-sf-alloc* src-slot) 0)
+              (= (aref *rsxr-sf-alloc* dst-slot) 0))
+      (return-from present-sw-gpu-copy-surface 0))
+    (when (= (aref *rsxr-sf-gpu* src-slot) 0)
+      (rsxr-upload-color src-slot))
+    (when (> *rsxr-sw-fifo-pos* 3900)
+      (when (/= (rsxr-sw-flush) 0)
+        (return-from present-sw-gpu-copy-surface 0)))
+    (when (= *rsxr-inited* 0)
+      (return-from present-sw-gpu-copy-surface 0))
+    (let* ((sp (* sw 4)) (dp (* dw 4))
+           (src-off (wrap 32 (+ *rsxr-vram-base* (aref *rsxr-sf-off* src-slot) (* y0 sp) (* x0 4))))
+           (dst-off (wrap 32 (+ *rsxr-vram-base* (aref *rsxr-sf-off* dst-slot))))
+           (nf (isa.rsx:rsx-hd-emit-copy *rsxr-fifo* *rsxr-sw-fifo-pos*
+                                         +rsxr-dma-local+ +rsxr-dma-local+
+                                         src-off dst-off sp dp (* w 4) h)))
+      (declare (type u32 sp dp src-off dst-off nf))
+      (when (and (= nf *rsxr-sw-fifo-pos*) (> *rsxr-sw-fifo-pos* 0))
+        (when (/= (rsxr-sw-flush) 0)
+          (return-from present-sw-gpu-copy-surface 0))
+        (setq nf (isa.rsx:rsx-hd-emit-copy *rsxr-fifo* 0
+                                           +rsxr-dma-local+ +rsxr-dma-local+
+                                           src-off dst-off sp dp (* w 4) h)))
+      (when (= nf *rsxr-sw-fifo-pos*)
+        (return-from present-sw-gpu-copy-surface 0))
+      (setq *rsxr-sw-fifo-pos* nf)
+      (setf (aref *rsxr-sf-gpu* dst-slot) 1)
+      1)))
 
 (defun present-sw-gpu-flip (address width height)
   "Present a GPU-resident colour surface directly from local RSX VRAM on LV2 (zero PPU readback) -> 1 or 0."
@@ -3178,8 +3231,8 @@
   (isel::grvrsx-vp-compile 0 #x7FF))
 
 (defun present-rsxr-gx-tev-fp (g)
-  "Compile core:gx-tev-fp-graph for GFX state G as an RSX fragment program via isel:grvrsx-fp-compile -> slot count or 0."
+  "Compile core:gx-tev-fp-graph (float-domain) for GFX state G as an RSX fragment program -> slot count or 0."
   (declare (type core:gfx g))
-  (when (= (core:gx-tev-fp-graph g 1) 0)
+  (when (= (core:gx-tev-fp-graph g 1 1) 0)
     (return-from present-rsxr-gx-tev-fp 0))
   (isel::grvrsx-fp-compile 1))

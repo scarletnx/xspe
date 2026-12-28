@@ -25,18 +25,15 @@ set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU ${XSPE_PPC_MODEL})
 set(XSPE_MACHINE_START ${CMAKE_CURRENT_LIST_DIR}/start.lisp)
 set(XSPE_PPC_BUS ON)
-# the GPU hosts it is described for: Vulkan, Direct3D 12, Metal, and raw/SW hosts via host-neutral core:grv
-set(XSPE_MACHINE_GPUS vk dx12 mtl)
+# the GPU hosts it is described for: Vulkan, RSX, SW, Direct3D 12, Metal, and raw hosts via host-neutral core:grv
+set(XSPE_MACHINE_GPUS vk rsx sw dx12 mtl)
 set(XSPE_MACHINE_AUTO_GPUS vk)
 # the binary only: GX drawn through the presenter (gpupresent.lisp over src/present/vkgfx.lisp on Vulkan hosts,
-# else gpugen.lisp with the reference rasterizer), the picture shown through it, the entry
+# else gpugen.lisp over present-sw-draw/clear and core:grv on RSX/SW/raw hosts), the picture shown through it
 if(XSPE_GPU_HAS_VK)
     set(xspe_gc_gpu ${CMAKE_CURRENT_LIST_DIR}/gpupresent.lisp)
 else()
     set(xspe_gc_gpu ${CMAKE_CURRENT_LIST_DIR}/gpugen.lisp)
-    message(WARNING "GX (${XSPE_MACHINE}): XSPE_GPU=${XSPE_GPU} has no GX GPU pair; "
-        "GX is drawn by the CPU reference rasterizer (src/sys/gc/gpugen.lisp). "
-        "Use -DXSPE_GPU=vk (or leave XSPE_GPU=auto) for GPU-accelerated GX rendering.")
 endif()
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${xspe_gc_gpu} ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
@@ -45,5 +42,6 @@ set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${xspe_gc_gpu} ${CMAKE
 set(XSPE_MACHINE_MEM_WINDOW 536870912)
 set(XSPE_MACHINE_MEM_PARTS 0x00000000+24 0x02000000+16 0x03000000+1 0x1E000000+12)
 set(XSPE_MACHINE_PICTURE_PIXELS 414720)
+set(XSPE_MACHINE_SW_RASTER ON)
 # PowerPC 32-bit EABI calling convention (src/core/abi.lisp)
 set(XSPE_MACHINE_ABI ppc32-eabi)
