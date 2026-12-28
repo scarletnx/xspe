@@ -1305,6 +1305,16 @@ int main() {
     return g[i] == L'b' && h[i] == u'b' && k[i] == U'b' && a[i] == L'y' && L"é"[0] == 0xE9 ? 42 : 1;
 }
 ]=])
+    # a vector attribute in a type-id (<xmmintrin.h> writes its shuffle masks so)
+    check_xcc_run(vector_type_id 42 [=[
+using v4 = __attribute__((__vector_size__(16))) int;
+static_assert(sizeof(v4) == 16 && sizeof(__attribute__((__vector_size__(16))) int) == 16);
+static_assert(sizeof(decltype((__attribute__((__vector_size__(16))) int){1, 2}[0])) == 4);
+int main() {
+    auto v = (__attribute__((__vector_size__(16))) int){40, 1, 2, 3};
+    return v[0] + v[2];
+}
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {

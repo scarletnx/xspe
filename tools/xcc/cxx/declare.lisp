@@ -757,6 +757,26 @@
              (setq j (+ j 1))))
   ty)
 
+(defun attr-type-id (ty a0 a1)
+  "apply the vector attributes among the type-id's own tokens A0..A1 to TY: not those inside its parentheses"
+  (declare (type (unsigned-byte 32) ty a0 a1))
+  (let ((j a0) (depth 0))
+    (declare (type (unsigned-byte 32) j depth))
+    (loop while (< j a1)
+          do (cond ((and (= depth 0) (= (tk j) +k-attribute+))
+                    (let ((end (+ j 1)) (open 0))
+                      (declare (type (unsigned-byte 32) end open))
+                      (loop while (< end a1)
+                            do (cond ((= (tk end) +k-lparen+) (setq open (+ open 1)))
+                                     ((= (tk end) +k-rparen+) (setq open (- open 1))))
+                               (setq end (+ end 1))
+                               (when (= open 0) (return)))
+                      (setq ty (attr-vector-type ty j end) j end)))
+                   (t (cond ((= (tk j) +k-lparen+) (setq depth (+ depth 1)))
+                            ((and (= (tk j) +k-rparen+) (> depth 0)) (setq depth (- depth 1))))
+                      (setq j (+ j 1)))))
+    ty))
+
 (defun declarator-type (d base)
   "the type of the declarator D of the specifiers' type BASE; *DN-NAME* and *DN-PARAMS*"
   (declare (type (unsigned-byte 32) d base))
@@ -874,6 +894,7 @@
                                        ((= k +n-lref+) (setq ty (lref-to (deref-type ty))))
                                        ((= k +n-rref+) (unless (ref-p ty) (setq ty (rref-to ty)))))))
                       (when (has-auto ty) (fail +r-auto+ n)))))))
+    (when (and (/= ty 0) (= (nk n) +n-type-id+)) (setq ty (attr-type-id ty (t0 n) (t1 n))))
     (setq *ds-tag* tag *ds-flags* flags *ds-type* type
           *ds-align* al *ds-bfw* bfw *ds-nua* nua
           *dn-name* name *dn-params* params
