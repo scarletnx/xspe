@@ -1205,12 +1205,16 @@ template<class D> struct view {
     template<class T> static auto first(T& t) noexcept(noexcept(t.x + 0)) { return t.x; }
     int get() noexcept(noexcept(first(self()))) { return first(self()); }
     int may() noexcept(noexcept(self().may_throw())) { return 0; }
+    int gone() noexcept(noexcept(first(self()))) requires (sizeof(D) == 0) { return 0; }
 };
 struct w : view<w> { int x = 42; int may_throw() { return 0; } };
 static_assert(noexcept(((w*)0)->get()) == false);
 static_assert(!noexcept(((w*)0)->may()));
 template<class T> struct box { T v; T get() noexcept(sizeof(T) == 4) { return v; } };
 static_assert(noexcept(((box<int>*)0)->get()) && !noexcept(((box<char>*)0)->get()));
+template<class T> struct fp { void (*p)() noexcept(sizeof(T) == 4); };
+static_assert(__is_same(decltype(fp<int>::p), void(*)() noexcept));
+static_assert(__is_same(decltype(fp<char>::p), void(*)()));
 int main() { w a; return a.get(); }
 ]=])
     # Object layout and constant evaluation
