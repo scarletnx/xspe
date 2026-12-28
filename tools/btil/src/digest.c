@@ -476,6 +476,95 @@ const char *ctil_canon_path(const char *path, char *buf, size_t cap)
 	return buf;
 }
 
+static int write_direct(const char *path, const void *data, size_t n)
+{
+	FILE *f = fopen(path, "wb");
+	int werr, cerr;
+	if (!f)
+		return -1;
+	werr = (n && fwrite(data, 1, n, f) != n);
+	cerr = (fclose(f) != 0);
+	return (werr || cerr) ? -1 : 0;
+}
+
+int ctil_write_if_changed(const char *path, const void *data, size_t n)
+{
+	size_t old_n = 0;
+	unsigned char *old = ctil_read_whole(path, &old_n);
+	char *tmp;
+	FILE *f;
+	if (old) {
+		int same = (old_n == n && (n == 0 || memcmp(old, data, n) == 0));
+		free(old);
+		if (same)
+			return 0;
+	}
+	tmp = malloc(strlen(path) + 32);
+	if (!tmp)
+		return -1;
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	sprintf(tmp, "%s.%ld.tmp", path, (long)_getpid());
+#else
+	sprintf(tmp, "%s.%ld.tmp", path, (long)getpid());
+#endif
+	f = fopen(tmp, "wb");
+	if (!f) {
+		free(tmp);
+		return write_direct(path, data, n);
+	}
+	{
+		int werr = (n && fwrite(data, 1, n, f) != n);
+		int cerr = (fclose(f) != 0);
+		if (werr || cerr) {
+			remove(tmp);
+			free(tmp);
+			return -1;
+		}
+	}
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
+		remove(tmp);
+		free(tmp);
+		return write_direct(path, data, n);
+	}
+#else
+	if (rename(tmp, path) != 0) {
+		remove(tmp);
+		free(tmp);
+		return write_direct(path, data, n);
+	}
+#endif
+	free(tmp);
+	return 0;
+}
+
+int ctil_write_tmp_if_changed(FILE *src, const char *path)
+{
+	long sz;
+	size_t n;
+	unsigned char *buf;
+	int rc;
+	if (fflush(src) != 0 || ferror(src))
+		return -1;
+	if (fseek(src, 0, SEEK_END) != 0)
+		return -1;
+	sz = ftell(src);
+	if (sz < 0)
+		return -1;
+	rewind(src);
+	n = (size_t)sz;
+	buf = malloc(n ? n : 1);
+	if (!buf)
+		return -1;
+	if (n && fread(buf, 1, n, src) != n) {
+		free(buf);
+		return -1;
+	}
+	rc = ctil_write_if_changed(path, buf, n);
+	free(buf);
+	return rc;
+}
+
 const char *ctil_canon_file_path(const char *path, char *buf, size_t cap)
 {
 	const char *c = ctil_canon_path(path, buf, cap);

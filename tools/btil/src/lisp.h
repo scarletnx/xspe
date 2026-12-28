@@ -624,6 +624,9 @@ void ctil_sha_add(ctil_sha256 *s, const void *data, size_t n);
 void ctil_sha_end(ctil_sha256 *s, unsigned char out[32]);
 void ctil_sha_hex(const unsigned char d[32], char hex[65]);
 unsigned char *ctil_read_whole(const char *path, size_t *n); /* a file in a buffer of its own, NULL: cannot be read */
+int ctil_write_if_changed(const char *path, const void *data, size_t n); /* write path only if bytes differ; 0 ok, -1 err */
+int ctil_write_tmp_if_changed(FILE *src, const char *path); /* write temporary file src to path only if bytes differ */
+FILE *ctil_tmpfile(void); /* temporary file in TMPDIR when set, else tmpfile() */
 int ctil_self_digest(unsigned char out[32]); /* of ctil's own binary; 0: it cannot be read */
 extern const char ctil_sources_id[]; /* of ctil's sources, in hex (paths.c); empty: the build gave none */
 /* paths.c: the prelude and the symbols' file, where this build's tree has them */
@@ -731,6 +734,8 @@ struct ctil_opts {
 	const char *profile;     /* --profile FILE: the evaluator's functions sampled, to FILE (prof.c) */
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */
 	long emit_parts;         /* --emit-parts N: split lowered C into N parallel translation units (<=1: single file) */
+	int emit_parts_stable;   /* --emit-parts-stable: deterministic hash partitioning across parts for incremental builds */
+	int no_inline_shared;    /* --no-inline-shared: keep small function bodies out of <stem>_shared.h */
 	const char *emit_out_path; /* --emit's output path (for --emit-parts sibling files) */
 	const char *emit_host_h; /* --emit-host-h FILE: companion C header for DEFINE-HOST-VAR layouts and externs */
 	int host_word_bits;      /* --word-bits N: native host ABI word width in bits (8..64; 0 = auto) */
