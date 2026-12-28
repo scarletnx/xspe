@@ -1863,9 +1863,13 @@ void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 	fe_conf_again(a);
 	fe_disk_one(a, pre);
 	a->conf_hold = 1;
-	char **argv = xmalloc((size_t)(2 * a->nconf + 6) * sizeof *argv);
+	char **argv = xmalloc((size_t)(2 * a->nconf + 8) * sizeof *argv);
 	char **made = xmalloc((size_t)(a->nconf + 1) * sizeof *made); /* the option names cut at '#' */
 	int na = 0, nmade = 0;
+#if defined(__ANDROID__) && defined(__aarch64__)
+	argv[na++] = a->self;
+	argv[na++] = "--run-kit";
+#endif
 	argv[na++] = (char *)kit;
 	for (int i = 0; i < a->nconf; i++)
 		if (!strncmp(a->ckey[i], pre, strlen(pre))) {
