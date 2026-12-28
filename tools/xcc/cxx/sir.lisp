@@ -48,14 +48,15 @@
   +bi-op-new+ +bi-op-delete+ +bi-alloca+
   +bi-unreachable+ +bi-trap+ +bi-abort+
   +bi-labs+ +bi-llabs+ +bi-fabsf+ +bi-fabs+
-  +bi-isnan+ +bi-isinf+ +bi-isfinite+ +bi-signbit+
+  +bi-isnan+ +bi-isinf+ +bi-isfinite+ +bi-isnormal+ +bi-signbit+
   +bi-add-ovf+ +bi-sub-ovf+ +bi-mul-ovf+
   +bi-atomic-load-n+ +bi-atomic-load+ +bi-atomic-store-n+ +bi-atomic-store+
   +bi-atomic-xchg-n+ +bi-atomic-xchg+ +bi-atomic-cmpxchg-n+ +bi-atomic-cmpxchg+
   +bi-atomic-tas+ +bi-atomic-clear+ +bi-atomic-fence+ +bi-atomic-rmw+
   +bi-rdtsc+ +bi-cpuid+ +bi-xgetbv+ +bi-va-area+ +bi-va-start+ +bi-va-end+ +bi-va-copy+
   +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
-  +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+ +bi-vec-maddwd+ +bi-vec-mulhi+ +bi-vec-shift-imm+ +bi-vec-pack+ +bi-vec-pshuf+
+  +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+ +bi-vec-maddwd+ +bi-vec-mulhi+
+  +bi-vec-shift-imm+ +bi-vec-pack+ +bi-vec-pshuf+ +bi-vec-byteshift+ +bi-vec-set+ +bi-vec-undef+
   +bi-math-base+)
 
 ;; Single source of truth for standard C99 libm __builtin_* math functions:
