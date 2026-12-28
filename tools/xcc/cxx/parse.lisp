@@ -256,6 +256,7 @@
 #define __cpp_hex_float 201603L
 #define __cpp_if_consteval 202106L
 #define __cpp_if_constexpr 201606L
+#define __cpp_impl_three_way_comparison 201907L
 #define __cpp_init_captures 201803L
 #define __cpp_initializer_lists 200806L
 #define __cpp_inline_variables 201606L
