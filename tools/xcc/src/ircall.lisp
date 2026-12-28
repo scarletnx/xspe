@@ -34,7 +34,8 @@
 ;;; ---- the caller's side ----------------------------------------------------------------------------------
 ;;; The first named arguments are in the argument registers. The rest are in an area of the caller's frame, a
 ;;; slot of 8 bytes or more each: the named ones, then the variable ones, an aggregate among these as its
-;;; bytes. AT is the next free place of the area.
+;;; bytes. A value starts at its slot's first byte, so that the callee and va_arg read it there with the type's
+;;; width in either byte order. AT is the next free place of the area.
 
 (defun ir-slot-bytes (bytes)
   "the bytes of the area that a value of BYTES bytes takes"
@@ -47,10 +48,11 @@
   (declare (type (unsigned-byte 32) named nreg vbytes))
   (ir-frame-alloc (+ (* 8 (- named nreg)) vbytes) 8))
 
-(defun ir-arg-word (r at)
-  "the scalar in R to the area's place AT -> the next place"
-  (declare (type (unsigned-byte 32) r at))
-  (ir-store 3 r +r-sp+ (ir-frame-off at))
+(defun ir-arg-word (r at w)
+  "the scalar of width code W in R to the area's place AT -> the next place. A little-endian target stores the
+   register's 64 bits, whose low bytes are first"
+  (declare (type (unsigned-byte 32) r at w))
+  (ir-store (if (= (tg-big-endian (lw tg)) 1) w 3) r +r-sp+ (ir-frame-off at))
   (+ at 8))
 
 (defun ir-arg-block (at src size align d)

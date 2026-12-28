@@ -29,7 +29,7 @@
               (progn (host-write-string "runfile: the image file holds ") (host-write-dec got)
                      (host-write-string " bytes, not ") (host-write-dec (* 8 +cc-words+)) (host-newline))
               (progn
-                (cbc-store 64 +stop+ #x3F00000000000000)
+                (cbc-store-le 64 +stop+ #x3F00000000000000)
                 (dotimes (k (cbc-load 32 +cc-ncheck+))
                   (setf (aref (cbc-r cpu) 0) k
                         (aref (cbc-r cpu) 254) +stop+

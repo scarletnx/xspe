@@ -1040,7 +1040,11 @@ getauxval(unsigned long type)
 uint16_t
 htons(uint16_t x)
 {
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	return x;
+#else
 	return (uint16_t)((x >> 8) | (x << 8));
+#endif
 }
 
 uint16_t
@@ -1052,7 +1056,11 @@ ntohs(uint16_t x)
 uint32_t
 htonl(uint32_t x)
 {
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	return x;
+#else
 	return ((x & 0xffu) << 24) | ((x & 0xff00u) << 8) | ((x >> 8) & 0xff00u) | ((x >> 24) & 0xffu);
+#endif
 }
 
 uint32_t

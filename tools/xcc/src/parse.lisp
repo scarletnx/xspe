@@ -795,28 +795,26 @@
                               (scr-byte (logand v 255))))))))
   1)
 
-(defun scr-le-unit (cp elem-bytes)
-  "emit Unicode code point CP into scratch as 2-byte UTF-16LE (with surrogate pair if > #xFFFF) or 4-byte UTF-32LE"
+(defun scr-code-unit (u bytes)
+  "the code unit U of BYTES bytes into scratch, in the target's byte order"
+  (declare (type (unsigned-byte 32) u bytes))
+  (dotimes (i bytes)
+    (scr-byte (logand (ash u (- (* 8 (if (= (tg-big-endian (ct tg)) 1) (- bytes 1 i) i)))) 255))))
+
+(defun scr-units (cp elem-bytes)
+  "emit Unicode code point CP into scratch as 2-byte UTF-16 (with surrogate pair if > #xFFFF) or 4-byte UTF-32"
   (declare (type (unsigned-byte 32) cp elem-bytes))
   (cond
-    ((= elem-bytes 2)
-     (if (> cp #xFFFF)
-         (let* ((u (- cp #x10000))
-                (hi (+ #xD800 (ash u -10)))
-                (lo (+ #xDC00 (logand u #x3FF))))
-           (declare (type (unsigned-byte 32) u hi lo))
-           (scr-byte (logand hi 255)) (scr-byte (logand (ash hi -8) 255))
-           (scr-byte (logand lo 255)) (scr-byte (logand (ash lo -8) 255)))
-         (progn
-           (scr-byte (logand cp 255)) (scr-byte (logand (ash cp -8) 255)))))
-    (t
-     (scr-byte (logand cp 255))
-     (scr-byte (logand (ash cp -8) 255))
-     (scr-byte (logand (ash cp -16) 255))
-     (scr-byte (logand (ash cp -24) 255)))))
+    ((and (= elem-bytes 2) (> cp #xFFFF))
+     (let ((u (- cp #x10000)))
+       (declare (type (unsigned-byte 32) u))
+       (scr-code-unit (+ #xD800 (ash u -10)) 2)
+       (scr-code-unit (+ #xDC00 (logand u #x3FF)) 2)))
+    ((= elem-bytes 2) (scr-code-unit (logand cp #xFFFF) 2))
+    (t (scr-code-unit cp 4))))
 
 (defun wide-str-bytes (t0 t1 elem-bytes)
-  "the little-endian code-unit bytes of a wide/UTF-16/UTF-32 string literal in tokens T0..T1 (region T),
+  "the code-unit bytes, in the target's order, of a wide/UTF-16/UTF-32 string literal in tokens T0..T1 (region T),
    with no final NUL, after the scratch's -> 1, or 0 on an unknown escape"
   (declare (type (unsigned-byte 32) t0 t1 elem-bytes))
   (loop for i from t0 to t1
@@ -849,7 +847,7 @@
                                 (setq v (logior (ash (logand v #x07) 18) (ash (logand b1 #x3F) 12)
                                                 (ash (logand b2 #x3F) 6) (logand b3 #x3F))
                                       s (+ s 3)))))
-                           (scr-le-unit v elem-bytes))
+                           (scr-units v elem-bytes))
                           (t
                            (when (= s e) (return-from wide-str-bytes 0))
                            (setq v (tb i s) s (+ s 1))
@@ -879,7 +877,7 @@
                                   (unless (c-xdigit-p (tb i s)) (return-from wide-str-bytes 0))
                                   (setq v (+ (* v 16) (digit-value (tb i s))) s (+ s 1)))))
                              (t (return-from wide-str-bytes 0)))
-                           (scr-le-unit v elem-bytes)))))))
+                           (scr-units v elem-bytes)))))))
   1)
 
 (defun is-u8 (t0)

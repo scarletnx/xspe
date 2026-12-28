@@ -142,7 +142,9 @@
     (dotimes (at top)
       (let ((st (fval st at)))
         (declare (type (unsigned-byte 32) st))
-        (when (and (/= st 0) (/= st +fval-no+) (<= (fval ld at) st) (< nvar +fval-vars+)
+        ;; a narrower load reads the value's low bytes on a little-endian target only
+        (when (and (/= st 0) (/= st +fval-no+) (< nvar +fval-vars+)
+                   (if (= (tg-big-endian (lw tg)) 1) (or (= (fval ld at) 0) (= (fval ld at) st)) (<= (fval ld at) st))
                    (fval-alone-p at (ash 1 (- st 1))))
           (setf (fval head nvar) 0)
           (setq nvar (+ nvar 1))

@@ -346,6 +346,14 @@
         (ir-va-start (rr d) (lw fva)))
     1))
 
+(defun argument-width (ft i n)
+  "the width code with which the callee reads the named argument I of the call N of a function of type FT: an
+   aggregate's is its address"
+  (declare (type (unsigned-byte 32) ft i n))
+  (let ((pt (if (< i (ct nf ft)) (ct fty (+ (ct fst ft) i)) (argpromote (ca ty (ca lst (+ (ca b n) i)))))))
+    (declare (type (unsigned-byte 32) pt))
+    (wrap 32 (if (isagg pt) (ptrw) (need pt "an argument")))))
+
 (defun argument (n ft i d)
   "the named argument I of the call N of a function of type FT, as its parameter's type has it, to R(d); a
    struct or union is the address of a copy the callee owns (a call's result or a compound literal is one
@@ -1167,7 +1175,7 @@
         (loop for i from nreg below named
               do (argument n ft i (+ d nreg))
                  (unless (lw-ok) (return-from call 0))
-                 (setq at (ir-arg-word (rr (+ d nreg)) at)))
+                 (setq at (ir-arg-word (rr (+ d nreg)) at (argument-width ft i n))))
         (loop for i from named below na
               do (let* ((a (ca lst (+ (ca b n) i))) (t1 (ca ty a)) (dv (+ d nreg)))
                    (declare (type (unsigned-byte 32) a t1 dv))
@@ -1183,7 +1191,7 @@
                          (gen a dv)
                          (unless (lw-ok) (return-from call 0))
                          (conv (rr dv) t1 pt (rr (+ dv 1)))
-                         (setq at (ir-arg-word (rr dv) at))))
+                         (setq at (ir-arg-word (rr dv) at (need pt "a variable argument")))))
                    (unless (lw-ok) (return-from call 0))))))
     (cond (host-call
            (when (and (isagg rt)
