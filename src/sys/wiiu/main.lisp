@@ -21,7 +21,7 @@
   nil)
 
 (defun virtual-usec () (wiiu-clock-usec))
-(defun machine-size () (wiiu-size))
+(defun machine-size () (wiiu-dual-size))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
                          :loaded ((apply-options) (rec-reset-if-any)))
 
@@ -37,7 +37,7 @@
     r))
 
 (defun machine-open ()
-  (present:present-video-mode *tv-fb-w* *tv-fb-h* 16 9)
+  (present:present-video-mode 1280 1200 1280 1200)
   0)
 
 (defun machine-run (until)

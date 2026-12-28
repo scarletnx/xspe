@@ -31,8 +31,10 @@ The Wii U machine built on `src/isa/ppc` (model `espresso`, routed through `XSPE
   streaming `SHT_RELA` through `lib` staging, `.fimport_*` function thunks and `.dimport_*` data
   imports, `R_PPC_REL24` Cafe OS long-branch trampolines) and big-endian 32-bit PowerPC `ELF32`
   (`EM_PPC`).
-- **Presenter (`present.lisp`, `show.lisp`):** TV framebuffer scan-out (RGBA8888, XRGB8888,
-  RGB565) with FNV-1a frame hashing.
+- **Presenter (`present.lisp`, `show.lisp`):** Dual-screen TV (`1280x720`, RGBA8888/XRGB8888/RGB565)
+  and GamePad DRC (`854x480`, RGBA8888) scan-out in a `1280x1200` native picture
+  (`XSPE_MACHINE_SCREENS 2`, `XSPE_WINDOW_MUX`, `--screens native|row|column`) with FNV-1a TV frame
+  hashing.
 
 ## What is not described yet
 

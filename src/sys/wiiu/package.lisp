@@ -20,7 +20,8 @@
     #:*gx2-swap-count* #:*gx2-flip-count* #:*vbl-count* #:*vpad-hold*
     #:latte-read32 #:latte-write32 #:hollywood-read32 #:hollywood-write32
     ;; picture (present.lisp)
-    #:wiiu-size #:tv-pixel #:wiiu-frame-hash #:wiiu-show #:wiiu-frame #:*hash-every*
+    #:wiiu-size #:tv-pixel #:drc-pixel #:wiiu-dual-size #:wiiu-dual-pixel
+    #:wiiu-frame-hash #:wiiu-show #:wiiu-frame #:*hash-every*
     ;; loader (loader.lisp)
     #:*wiiu-entry* #:*wiiu-image-kind* #:*wiiu-imports-bound*
     #:*wiiu-sda-base* #:*wiiu-sda2-base* #:*wiiu-tramps*

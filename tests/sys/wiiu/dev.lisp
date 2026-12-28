@@ -428,6 +428,18 @@
     (chk "cond-worker-exit" (wiiu-read32 wres) 9)
     (chk "cond-mtx-clear" (wiiu-read32 (+ mtx #x1C)) 0))
 
+  ;; Dual-screen (TV 0,0,1280,720 + GamePad DRC 213,720,854,480) native picture composition
+  (setq *tv-fb-addr* #x10400000 *tv-fb-w* 1280 *tv-fb-h* 720 *tv-fb-stride* 1280
+        *tv-fb-fmt* 0 *tv-enabled* 1
+        *drc-fb-addr* #x10800000 *drc-fb-w* 854 *drc-fb-h* 480 *drc-enabled* 1)
+  (wiiu-write32 #x10400000 #x112233FF) ; TV (0, 0) -> #x112233
+  (wiiu-write32 #x10800000 #x445566FF) ; DRC (0, 0) -> #x445566
+  (chk "dual-size" (wiiu-dual-size) (+ 1280 (ash 1200 16)))
+  (chk "dual-tv-px" (wiiu-dual-pixel 0 0) #x112233)
+  (chk "dual-drc-px" (wiiu-dual-pixel 213 720) #x445566)
+  (chk "dual-pillar-left" (wiiu-dual-pixel 0 720) 0)
+  (chk "dual-pillar-right" (wiiu-dual-pixel 1067 720) 0)
+
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000
