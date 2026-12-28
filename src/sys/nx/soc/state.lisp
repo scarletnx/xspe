@@ -16,6 +16,8 @@
 ;;;;     machine's and stays in the state, as its memory does.
 ;;;;   * What the display controllers show follows from their registers: a
 ;;;;     load reads it from them again (TDC-SCANOUT).
+;;;;   * The rails (rail.lisp): a state from before they were described is
+;;;;     told from one that has them.
 
 (in-package :sys.nx.soc)
 
@@ -50,6 +52,7 @@
 
 (defun soc-state-resume ()
   "the user's keys back where a save or a load left them out"
+  (soc-rail-resume)
   (soc-ram-changed)
   (tdc-scanout *dc*)
   (tdc-scanout *dcb*)
@@ -82,9 +85,13 @@
   (soc-watch-drop)
   (blk-state-forget)
   (soc-user-keep)
+  (soc-rail-forget)
   nil)
 
 (defun soc-state-check (r)
   "host-state-load gave R -> R, or -4 (said) when the state's images are not this run's (BLK-STATE-CHECK)"
   (declare (type (signed-byte 32) r))
-  (blk-state-check r))
+  (let ((c (blk-state-check r)))
+    (declare (type (signed-byte 32) c))
+    (when (/= c 0) (setq *rail-known* 1))   ; none loaded, or refused: the machine is as it was
+    c))

@@ -59,6 +59,8 @@
 (defparameter *opt-watch-pa* 0)
 (defparameter *opt-a57-rate* 1)
 (defparameter *opt-a57-turn* 64)
+(declaim (type u64 *opt-rails*))
+(defparameter *opt-rails* 0)                  ; 0 joycons, 1 none
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
 (declaim (type u64 *opt-hook-verify* *opt-gpuwb*))
@@ -73,6 +75,7 @@
      (:path "--keys" *opt-keys* "FILE" "a keys file (name = hex): with tsec_key and tsec_root_key_0N the TSEC answers its keygen firmware (HLE, an open issue)")
      (:path "--bootrom" *opt-bootrom* "FILE" "T210 internal boot ROM (iROM, up to 96 KiB) mapped at 0010_0000h with vector alias at 0; starts BPMP at 0010_0000h")
      (:path "--fuse" *opt-fuse* "FILE" "T210 fuse dump (raw 1024-byte image or name = hex text) loaded at coldboot")
+     (:word "--rails" *opt-rails* "WHAT" "what is on the console's two rails: joycons, the left and the right one, the host's first pad their buttons and sticks; none (default joycons)" ("joycons" "none"))
      (:number "--watch" *opt-watch* "VA" "say each CPU write to the 64 bytes from virtual VA (#x hex), any process's, with its pc (--log 1; default 0: none)")
      (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")
      (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))
@@ -188,11 +191,17 @@
                                  (= (host-setting-given "PRESENT_DUMP") 0)))
                         0 1))))))
 
+(defmacro nx-apply-rails ()
+  "what this run wants on the rails (soc/rail.lisp)"
+  (when (build-has :devices)
+    `(setq ,(or (find-symbol "*RAIL-WANT*" "SYS.NX.SOC") (error "no *RAIL-WANT* in SYS.NX.SOC")) (if (= *opt-rails* 0) 1 0))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *horizon-trace* (if (>= *opt-log* 4) 1 0))
   (nx-apply-ldn)
   (nx-apply-a57-rate)
   (nx-apply-bpmp-show)
+  (nx-apply-rails)
   (setq *a64-watch-va* *opt-watch* *a64-watch-pa* *opt-watch-pa*)
   ;; the kernel's threads on host threads, unless the run is to be the same every time (--deterministic)
   ;; or a hook is judged by the program's own code (--hook-verify)

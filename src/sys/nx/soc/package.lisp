@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.nx.soc
-  (:use :cl :core :lib :dev :dev.bus.i2c :dev.bus.spi :dev.io.serial :dev.net.bt :dev.storage.sdcard :dev.storage.sdhci :dev.video.fb :dev.soc.tegra :dev.irq.gic :sys.nx)
+  (:use :cl :core :lib :dev :dev.bus.i2c :dev.bus.spi :dev.io.serial :dev.net.bt :dev.input.joycon :dev.storage.sdcard :dev.storage.sdhci :dev.video.fb :dev.soc.tegra :dev.irq.gic :sys.nx)
   (:import-from :dev.audio.hda #:hda #:make-hda #:hda-reset #:hda-read #:hda-write #:hda-iova #:hda-cad #:hda-codec-id)
   (:import-from :dev.storage.blk #:blk-state-note #:blk-state-forget #:blk-state-check)
   (:export
@@ -29,4 +29,4 @@
     #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
     #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb* #:*hda* #:*hda-ipfs*
     #:*host1x* #:soc-gpu-reset #:soc-gpu-advance #:soc-gpu-next-us #:soc-gpu-loaded
-    #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read #:soc-write))
+    #:*rail-want* #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read #:soc-write))

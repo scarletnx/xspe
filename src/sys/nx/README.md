@@ -119,7 +119,8 @@ of the BPMP's, on the same bus (the GIC-400, src/dev/irq/gic, with their
 timers on its PPIs; the flow controller, SB, SysCtr0 as their counter).
 Exosphère's loader stub asks for a warm reset (RMR_EL3) and starts again;
 the secure monitor says `OHAYO` on UART A (said as `nx uart:` lines: UART
-A, B, C and E are consoles with nothing on their far end; UART-D, at
+A and E are consoles with nothing on their far end; B and C are the rails, a
+Joy-Con on each, soc/rail.lisp; UART-D, at
 interrupt 90, has the Bluetooth controller, a BCM4356A3 of src/dev/net/bt,
 behind it, held in reset while PH4 is low), makes the SE's secure reference
 key, checks its sticky bits, releases cores 1 to 3 and enters Horizon's
@@ -183,6 +184,11 @@ device access of a core at EL0. The end of a
 run says each core's pc, EL,
 wait, instructions and ELR/ESR at EL3 and EL1. The fuses read as
 an Icosa in production (RESERVED_ODM4 204h).
+
+The console's first start asks for the Joy-Cons to be attached and goes on
+once hid has brought them up over the rails (the handshake, the baud rate,
+the HID connection, a pairing, a state report every 15 ms); the list of
+languages after it answers the pad's buttons and stick.
 
     build-nxlle/kit.nx.a57.lle --headless --shot --deterministic --frames 600 hekate.bin --sd ams.img --keys prod.keys
     build-nxlle/tools/emummc/emummc --fw FIRMWARE --keys prod.keys --sd ams.img -o sd.simg
@@ -254,6 +260,7 @@ In `hle` and `mle` a build takes `--keys`, `--title-keys` and `--update`, for a 
 | `--emmc FILE\|@SECTOR` | no eMMC | only in an `lle` build: the eMMC in SDMMC4; a file laid out as an emuMMC (BOOT0, BOOT1, the user area; its writes refused), or `@SECTOR` (decimal, or hex after `0x`): the SD card's image from that sector, its writes the card's |
 | `--bootrom FILE` | none | only in an `lle` build: the T210's internal boot ROM (up to 96 KiB), mapped at 0010_0000h and at the vectors' alias 0; the BPMP starts there |
 | `--fuse FILE` | none | only in an `lle` build: a T210 fuse dump (a raw image of 1024 bytes, or lines `name = hex`), loaded at the cold boot |
+| `--rails WHAT` | joycons | only in an `lle` build: what is on the console's two rails: `joycons`, the left and the right Joy-Con (src/dev/input/joycon), the host's first pad (`--pad-script` and `--control` with it) their buttons and sticks; `none`. A state saved with other rails goes on as it was, and a second later the Joy-Cons are slid on or off |
 | `--watch VA` | 0: none | only in an `lle` build: each CPU write to the 64 bytes from virtual address VA, any process's, said with its pc (with `--log 1`) |
 | `--watch-pa PA` | 0: none | only in an `lle` build: each CPU write to the 64 bytes from physical address PA, at any EL, said |
 | `--a57-rate K` | 1 | only in an `lle` build: Cortex-A57 instructions per BPMP tick (`32 * K` per microsecond, 1 to 65536; a model of speed, not a cycle count; the BPMP and ADSP keep their own rates) |

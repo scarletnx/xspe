@@ -61,7 +61,8 @@
 ;;;; chip, is not followed (the chip never sleeps); BtWakeAp, the chip's to
 ;;;; the host, stays low. UART-A, B, C and E have a debug console each:
 ;;;; what is sent there is said as `nx uart:` lines (Hekate and Atmosphère
-;;;; print on UART-A; B and C are the Joy-Con rails, no Joy-Con attached).
+;;;; print on UART-A), but for B and C while a Joy-Con is on their rails
+;;;; (rail.lisp).
 ;;;;
 ;;;; The SoC's own small blocks are baseline devices (src/dev/dev) with what
 ;;;; their drivers wait for:
@@ -176,6 +177,15 @@
 (def-soc-devs tegra-uart     make-tegra-uart     *uarta* *uartb* *uartc* *uartd* *uarte*)
 (def-soc-devs serial-console make-serial-console *cona* *conb* *conc* *cone*) ; debug consoles on UART-A, B, C, E
 (def-soc-devs bt-hci         make-bt-hci         *bt*)                       ; Bluetooth controller on UART-D
+;; the rails (rail.lisp): the Joy-Cons, 1 while they are there, whether this run wants them there, whether the state
+;; loaded had rails, the µs until a change
+(def-soc-devs joycon         make-joycon         *jcl* *jcr*)
+(declaim (type u32 *rail-want* *rail-on* *rail-known*) (type u64 *rail-left*))
+(defparameter *rail-want* 1)
+(defparameter *rail-on* 0)
+(defparameter *rail-known* 1)
+(defparameter *rail-left* 0)
+(define-run-variables *rail-want*)
 
 (declaim (type u32 *kfuse-keyaddr* *kfuse-curaddr* *ape-master*
                *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-tzdram-denied*
@@ -322,6 +332,9 @@
 (defparameter *nvdec* (make-tegra-falcon))
 (defparameter *nvenc* (make-tegra-falcon))
 
+(defconstant +port-d+ 3)
+(defconstant +port-e+ 4)
+(defconstant +port-g+ 6)
 (defconstant +port-h+ 7)
 (defconstant +port-k+ 10)
 (defconstant +port-x+ 23)
@@ -421,6 +434,7 @@
   (setq *soc-pd-alert* 2)
   (soc-pd-alert)
   (soc-bt-reset-line)
+  (soc-rail-wire)
   ;; PMC GPU_RG_CNTRL (2D4h): RAIL_CLAMP set at reset, the GPU rail clamped until pcv removes it ([T210TRM]
   ;; 12.6.178, 12.4.8)
   (setf (dev-reg *pmc* #x2D4) 1)
@@ -498,6 +512,7 @@
    their buses, the time at 0"
   (setq *soc-irom-loaded* 0)
   (soc-reset-core)
+  (soc-rail-power-on)
   ;; clear loaded iROM image on coldboot reset
   (dotimes (i +irom-size+) (setf (aref *soc-irom* i) 0))
   nil)
@@ -830,7 +845,7 @@
 
 (defun soc-next-event-us (max-us)
   "how many microseconds up to MAX-US can pass in one SOC-ADVANCE without firing any TMR/WDT expiry,
-   RTC alarm, BT inquiry completion, UART/APBDMA serial work, a look at a waiting GPU channel, or crossing more than one display frame;
+   RTC alarm, BT inquiry completion, Joy-Con answer, UART/APBDMA serial work, a look at a waiting GPU channel, or crossing more than one display frame;
    0 while a device's interrupt line waits to be told"
   (declare (type u64 max-us))
   (let ((k max-us))
@@ -854,6 +869,8 @@
     (soc-sdmmc-each h
       (when (<= (sdhci-due-us h) 1) (return-from soc-next-event-us 0))
       (when (< (- (sdhci-due-us h) 1) k) (setq k (- (sdhci-due-us h) 1))))
+    (setq k (soc-rail-next-us k))
+    (when (= k 0) (return-from soc-next-event-us 0))
     ;; Enabled TMR0..9: expires when step > cnt, so advancing at most cnt us fires nothing
     (dotimes (i 10)
       (when (logbitp 31 (aref *tmr-ptv* i))
@@ -1367,8 +1384,8 @@
                 (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))))
           woken))))
 
-;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, and
-;; the Bluetooth controller, answered at each access and each tick.
+;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, the
+;; Joy-Cons (rail.lisp) and the Bluetooth controller, answered at each access and each tick.
 (defmacro soc-console (con u)
   `(when (> (serial-dev-n (tuart-link ,u)) 0)
      (loop while (= (serial-console-take ,con (tuart-link ,u)) 1) do
@@ -1381,14 +1398,16 @@
     (bt-service *bt* (tuart-link *uartd*))
     (tuart-pump *uartd*))
   (soc-console *cona* *uarta*)
-  (soc-console *conb* *uartb*)
-  (soc-console *conc* *uartc*)
+  (cond ((= *rail-on* 1) (soc-rail-serial))
+        (t (soc-console *conb* *uartb*)
+           (soc-console *conc* *uartc*)))
   (soc-console *cone* *uarte*)
   nil)
 
 (defun soc-serial-tick (us)
   (declare (type u64 us))
   (bt-tick *bt* (tuart-link *uartd*) us)
+  (soc-rail-tick us)
   (tuart-tick *uarta* us) (tuart-tick *uartb* us) (tuart-tick *uartc* us) (tuart-tick *uartd* us)
   (tuart-tick *uarte* us)
   (soc-serial)

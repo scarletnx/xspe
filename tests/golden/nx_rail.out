@@ -1,0 +1,21 @@
+ok power on: both there, the pins low
+ok the right one on UART-B, the left on UART-C
+ok nothing pressed, the sticks at 2048
+ok R, A and Plus on the right one, its stick up; L on the left one, its stick left
+ok a hand takes them off in a second: not yet
+ok 1 us before
+nx: the Joy-Cons are taken off the rails
+ok off: the pins high, no answer
+nx: the Joy-Cons are slid onto the rails
+ok on again: the pins low, the fall latched
+ok and it answers
+ok a save leaves them on
+ok a state with them on
+ok a run with no state to load: still on
+ok a state that is refused changes nothing
+ok a state from before the rails: nothing on them
+nx: the Joy-Cons are slid onto the rails
+ok a second later the system sees them come
+ok none: the pins high from the start
+ok and nothing to wait for
+[exit 0]
