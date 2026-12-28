@@ -189,6 +189,12 @@
               (unless (and (integerp w) (integerp n) (<= (+ p s) w)) (throw 'not-lanes nil))
               (let ((q (mod (- p n) w)))
                 (if (<= (+ q s) w) (fld y q s) (throw 'not-lanes nil)))))
+           (rotr
+            (destructuring-bind (w y n) (cdr x)
+              (when (and (consp n) (not (free-symbols-p n)) (plain-calls-p n)) (setq n (eval n)))
+              (unless (and (integerp w) (integerp n) (<= (+ p s) w)) (throw 'not-lanes nil))
+              (let ((q (mod (+ p n) w)))
+                (if (<= (+ q s) w) (fld y q s) (throw 'not-lanes nil)))))
            (bswap
             (let ((n (second x)))
               (unless (and (integerp n) (= (mod p 8) 0) (= s 8)) (throw 'not-lanes nil))
