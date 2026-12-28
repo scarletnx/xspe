@@ -46,4 +46,7 @@
     #:r700-exec-alu-group #:r700-exec-alu-clause
     #:r700-mem-read #:r700-mem-write #:r700-tex-sample
     #:r700-exec-vtx-clause #:r700-exec-tex-clause
-    #:r700-step #:r700-run))
+    #:r700-step #:r700-run
+    ;; surface formats and tiling (format.lisp)
+    #:r700-gx2-format #:r700-gx2-depth-format #:r700-gx2-srgb-p
+    #:r700-format-bytes #:r700-format-block-side #:r700-micro-tile-idx #:r700-tile-offset))

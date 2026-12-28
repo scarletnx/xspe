@@ -1,0 +1,52 @@
+;;;; format.lisp - tests for AMD R700 / Latte surface formats and 1D/2D tiling (src/isa/r700/format.lisp).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(defpackage :test.r700.format
+  (:use :cl :core :isa.r700))
+
+(in-package :test.r700.format)
+
+(defvar *fail* 0)
+
+(defun chk (name got want)
+  (unless (eql got want)
+    (format t "FAIL ~A: got ~S want ~S~%" name got want)
+    (incf *fail*)))
+
+(defun run-r700-format-tests ()
+  (chk "rgba8" (r700-gx2-format #x01A) #x1E000)
+  (chk "srgb8" (r700-gx2-format #x41A) #x1E000)
+  (chk "srgb-flag" (r700-gx2-srgb-p #x41A) 1)
+  (chk "unorm-flag" (r700-gx2-srgb-p #x01A) 0)
+  (chk "r11g11b10f" (r700-gx2-format #x816) #x1E00C)
+  (chk "bc1" (r700-gx2-format #x031) #x1E020)
+  (chk "bc3-srgb" (r700-gx2-format #x433) #x1E022)
+  (chk "bc1-bytes" (r700-format-bytes #x1E020) 8)
+  (chk "bc3-bytes" (r700-format-bytes #x1E022) 16)
+  (chk "bc1-side" (r700-format-block-side #x1E020) 4)
+  (chk "rgba8-side" (r700-format-block-side #x1E000) 1)
+  (chk "d24s8" (r700-gx2-depth-format #x011) #x1E031)
+  (chk "d32f" (r700-gx2-depth-format #x80E) #x1E032)
+  ;; Linear, 1D thin, and 2D macro-tile uniqueness across a 32x16 macro-tile (512 pixels x 4B = 2048B)
+  (chk "lin-off" (r700-tile-offset 1 32 3 2 64 0) (* (+ (* 2 64) 3) 4))
+  (chk "1d-origin" (r700-tile-offset 2 32 0 0 64 0) 0)
+  (chk "1d-tile1" (r700-tile-offset 2 32 8 0 64 0) 256)
+  (labels ((check-bijection (label mode bits w h sw)
+             (let* ((n (* w h)) (eb (ash bits -3))
+                    (seen (make-array n :element-type '(unsigned-byte 8) :initial-element 0))
+                    (dups 0))
+               (dotimes (y h)
+                 (dotimes (x w)
+                   (let ((off (floor (r700-tile-offset mode bits x y w sw) eb)))
+                     (if (or (>= off n) (/= (aref seen off) 0))
+                         (incf dups)
+                         (setf (aref seen off) 1)))))
+               (chk label dups 0))))
+    (check-bijection "2d-thin1-32x16" 4 32 32 16 0)
+    (check-bijection "2d-thin1-64b-bc1" 4 64 32 16 #x300)
+    (check-bijection "2d-thin2-16x32" 5 32 16 32 0)
+    (check-bijection "2d-thin4-8x64" 6 32 8 64 0)
+    (check-bijection "2b-thin1-128x16" 8 32 128 16 #x500))
+  (format t "r700_format: ~D failures~%" *fail*))
+
+(run-r700-format-tests)
