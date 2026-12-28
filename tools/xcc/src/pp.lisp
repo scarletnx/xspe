@@ -191,7 +191,7 @@
   ;; the names pp.c's pp_syms interns
   (s-define) (s-undef) (s-include) (s-include-next) (s-if) (s-ifdef) (s-ifndef) (s-elif) (s-elifdef) (s-elifndef)
   (s-embed) (s-else) (s-endif) (s-defined) (s-va) (s-pragma) (s-pragma-op) (s-has-include) (s-has-include-next)
-  (s-has-builtin) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)
+  (s-has-builtin) (s-has-attribute) (s-has-cpp-attribute) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)
   (s-lp) (s-rp) (s-comma) (s-ellipsis) (s-curline) (s-curfile))
 (defaccess pp *pp*)
 
@@ -205,6 +205,7 @@
         (pp s-pragma-op) (lit-sym "_Pragma")
         (pp s-has-include) (lit-sym "__has_include") (pp s-has-include-next) (lit-sym "__has_include_next")
         (pp s-has-builtin) (lit-sym "__has_builtin")
+        (pp s-has-attribute) (lit-sym "__has_attribute") (pp s-has-cpp-attribute) (lit-sym "__has_cpp_attribute")
         (pp s-line) (lit-sym "line") (pp s-error) (lit-sym "error") (pp s-warning) (lit-sym "warning")
         (pp s-hash) (lit-sym "#") (pp s-hashhash) (lit-sym "##") (pp s-lp) (lit-sym "(") (pp s-rp) (lit-sym ")")
         (pp s-comma) (lit-sym ",") (pp s-ellipsis) (lit-sym "...") (pp s-curline) (lit-sym "__LINE__")
