@@ -1225,6 +1225,17 @@ static_assert(k<double> == 2.5 && k<float> == 2.5f && static_cast<int>(2 * k<dou
 constexpr double twice = 2.5L * 2;
 int main() { return twice == 5.0 ? 42 : 1; }
 ]=])
+    # libstdc++ declares std::construct_at under __cpp_constexpr_dynamic_alloc (a constant evaluation of
+    # new is still refused by name); on Linux, g++ defines _GNU_SOURCE
+    check_xcc_run(construct_at_macro 42 [=[
+#if __cpp_constexpr_dynamic_alloc < 201907L
+#error no construct_at
+#endif
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#error no _GNU_SOURCE
+#endif
+int main() { return 42; }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
