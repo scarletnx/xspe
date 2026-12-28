@@ -17,6 +17,33 @@
         (declare (type (signed-byte 32) h))
         (if (< h 0) 0 (progn (lib::host-file-close h) 1)))))
 
+(defun pp-has-cxx-builtin-p (sym)
+  "true when SYM names a type trait or a built-in that the C++ front end's checker takes (../cxx/)"
+  (declare (type (unsigned-byte 32) sym))
+  (macrolet ((one-of (&rest names) `(or ,@(loop for n in names collect `(name-is sym ,n)))))
+    (one-of "__add_const" "__add_cv" "__add_lvalue_reference" "__add_pointer" "__add_rvalue_reference"
+                 "__add_volatile" "__array_rank" "__builtin_addressof" "__builtin_bit_cast"
+                 "__builtin_constant_p" "__builtin_is_constant_evaluated" "__builtin_is_virtual_base_of"
+                 "__builtin_launder" "__decay" "__has_trivial_destructor" "__has_unique_object_representations"
+                 "__has_virtual_destructor" "__is_abstract" "__is_aggregate" "__is_array" "__is_assignable"
+                 "__is_base_of" "__is_bounded_array" "__is_class" "__is_compound" "__is_const"
+                 "__is_constructible" "__is_convertible" "__is_convertible_to" "__is_deducible"
+                 "__is_destructible" "__is_empty" "__is_enum" "__is_final" "__is_floating_point" "__is_function"
+                 "__is_fundamental" "__is_integral" "__is_invocable" "__is_layout_compatible" "__is_literal_type"
+                 "__is_lvalue_reference" "__is_member_function_pointer" "__is_member_object_pointer"
+                 "__is_member_pointer" "__is_nothrow_assignable" "__is_nothrow_constructible"
+                 "__is_nothrow_convertible" "__is_nothrow_destructible" "__is_nothrow_invocable" "__is_object"
+                 "__is_pod" "__is_pointer" "__is_pointer_interconvertible_base_of" "__is_polymorphic"
+                 "__is_reference" "__is_replaceable" "__is_rvalue_reference" "__is_same" "__is_same_as"
+                 "__is_scalar" "__is_scoped_enum" "__is_standard_layout" "__is_trivial"
+                 "__is_trivially_assignable" "__is_trivially_constructible" "__is_trivially_copyable"
+                 "__is_trivially_destructible" "__is_trivially_equality_comparable" "__is_trivially_relocatable"
+                 "__is_unbounded_array" "__is_union" "__is_void" "__is_volatile" "__make_integer_seq"
+                 "__make_signed" "__make_unsigned" "__reference_constructs_from_temporary"
+                 "__reference_converts_from_temporary" "__remove_all_extents" "__remove_const" "__remove_cv"
+                 "__remove_cvref" "__remove_extent" "__remove_pointer" "__remove_reference" "__remove_restrict"
+                 "__remove_volatile" "__type_pack_element" "__underlying_type")))
+
 (defun pp-has-builtin-p (sym)
   "1 when SYM names a compiler built-in xcc provides on the active target, else 0"
   (declare (type (unsigned-byte 32) sym))
@@ -55,7 +82,7 @@
                       (and (/= (pp x86-p) 0)
                            (or ,@(loop for s in '("pause" "sfence" "lfence" "mfence")
                                        collect `(name-is sym ,(concatenate 'string "__builtin_ia32_" s)))))))))
-    (if (has-any) 1 0)))
+    (if (or (has-any) (and (= (pp cxx) 1) (pp-has-cxx-builtin-p sym))) 1 0)))
 
 (defun pp-probe-dirs (p ns nl quote-p start-dir)
   "1 when NAME (NL bytes at NS of scratch) exists in incdirs from START-DIR on, else 0"
