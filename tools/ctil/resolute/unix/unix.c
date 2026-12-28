@@ -8818,6 +8818,8 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 	}
 }
 
+#include "../common/gpuown_mbox.h"
+
 void CTIL_N(host_sched_broadcast)(void)
 {
 	unsigned w;
