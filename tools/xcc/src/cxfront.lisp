@@ -127,4 +127,15 @@
 
 (defun cx-lower ()
   "the C++ functions' words -> 1, or 0"
-  (if (= *cx-file* 0) 1 (xcc.cxx::cx-lower-all)))
+  (when (= *cx-file* 0) (return-from cx-lower 1))
+  (setq xcc.cxx::*lowering* 1)
+  (let ((ok (xcc.cxx::cx-lower-all)))
+    (declare (type (unsigned-byte 32) ok))
+    (setq xcc.cxx::*lowering* 0)
+    ;; a body that was checked for the lowering and failed has no code: say why
+    (when (and (= ok 1) (/= xcc.cxx::*bad* 0))
+      (xcc.cxx::cxx-check-report (if (xcc.cxx::reason-error-p xcc.cxx::*bad*)
+                                     xcc.cxx::+ck-error+
+                                     xcc.cxx::+ck-refused+))
+      (setq ok 0))
+    ok))
