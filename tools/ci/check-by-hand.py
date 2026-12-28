@@ -29,7 +29,7 @@ from pathlib import Path
 
 # issue (or the document that stands for one) -> places left
 LEFT = {
-    '#905': 2,
+    '#905': 1,
     '#1259': 2,
     '#1283': 3,
     '#1299': 1,

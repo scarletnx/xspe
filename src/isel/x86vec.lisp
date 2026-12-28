@@ -1,6 +1,5 @@
-;;;; x86vec.lisp - the x86-64 host layer's lanes: the lane bodies of the :v128 tiles, a lane map covered through them.
+;;;; x86vec.lisp - the x86-64 host layer's lanes: the lane bodies of the :v128 tiles, wired to veccover.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#905): x86's splat, bit gather and expand, nibble and widening covers. Wanted: permute.lisp and gf2.lisp.
 ;;;; A guest register held whole in an xmm register makes a guest lane map
 ;;;; (a VMAP: the SPU, VMX, the VUs) the same map of the xmm register's
 ;;;; lanes. The :v128 tiles (x86.lisp) carry their lane bodies (:lanes,
@@ -136,17 +135,7 @@
     "while X86-VEC-LANE-COVER runs, (w uwidth-leaf canon-memo strip-memo) reused across X86-LANE-ALTERNATIVES")
 
   (defun x86-lane-fits-p (x w)
-    "Does X statically fit in W unsigned bits via leaf/constant/bitwise/if structure
-     (preserving (wrap W (ash ...)) for shift templates)?"
-    (cond ((integerp x) (<= 0 x (1- (ash 1 w))))
-          ((symbolp x) (let ((u (uwidth x))) (and u (<= u w))))
-          ((atom x) nil)
-          ((member (car x) '(logand logior logxor))
-           (every (lambda (a) (x86-lane-fits-p a w)) (cdr x)))
-          ((and (eq (car x) 'if) (= (length x) 4))
-           (and (x86-lane-fits-p (third x) w) (x86-lane-fits-p (fourth x) w)))
-          ((and (eq (car x) 'wrap) (eql (second x) w) (= (length x) 3)) t)
-          (t nil)))
+    (lane-fits-p x w #'uwidth))
 
   (defun x86-lane-body (f w &optional (forms (isa.x86:x86f-body f)))
     "-> the lane parameters (its xmm operands it reads, then its immediates)
@@ -620,387 +609,29 @@
                (host (append (x86-lane-host-alternatives expr w) (x86-tern-alternatives expr w) (fexact-nan-blind expr w))))
           (remove-duplicates (remove expr (append host core) :test #'equal) :test #'equal)))))
 
-  ;; ---- a byte gather (the :lane-cover too) ---------------------------------------------
-  ;; A 128-bit value each of whose bytes is a byte of one or two other values or 0 is a permute
-  ;; (permute.lisp, for every host): the gather forms are found in the tiles by their semantics
-  ;; (PSHUFB, VPERMB), their controls byte by byte from those semantics, the cheapest by the cost
-  ;; model. The splat tiles below read a form's result bytes on symbols (X86-FORM-BYTES).
-
-  (defun x86-form-bytes (f binds &optional only)
-    "the 16 result bytes of form F with the operands of BINDS ((name . value) ...)
-     put in, each read by LANE-FIELD (with ONLY, that byte alone, the
-     others nil); nil when they cannot be read"
-    (let* ((ops (isa.x86:x86f-operands f))
-           (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
-           (vecs (remove-if (lambda (v) (assoc v binds)) (mapcar #'first (remove-if-not #'x86-vec-operand-p ops)))))
-      (catch 'not-lanes
-        (let* ((*lane-field-memo* (make-hash-table :test 'eq))
-               (start (mapcar (lambda (o) (cons (first o) (or (cdr (assoc (first o) binds)) (first o)))) ops))
-               (env (x86-dag-run (isa.x86:x86f-body f) start))
-               (e (cdr (assoc (first dest) env))))
-          (loop for k below 16 collect (and (or (null only) (= k only)) (simp (lane-field e (* 8 k) 8 vecs nil))))))))
-
-
-  ;; ---- a splat of a value the registers give (the :lane-cover too) ------------------
-  ;; (vsplat w X), X not known at translation, is X in a register's low lane
-  ;; through a tile that copies its operand's lane 0 into every lane of width
-  ;; w (VPBROADCASTB ..., as their SDM bodies say)
-
-  (defvar *x86-splat-tiles* nil "(tiles . ((tile width) ...))")
-
-  (defun x86-splat-tiles ()
-    "((tile w) ...): the :v128 tiles of one :v128 operand each of whose
-     w-bit lanes is that operand's lane 0"
-    (kept-for *x86-splat-tiles* ((tiles (x86-tiles)))
-      (loop for tl in tiles
-            for f = (and (symbolp (getf tl :op)) (eq (getf tl :rkind) :v128)
-                         (equal (getf tl :okinds) '(:v128)) (null (getf tl :lanes))
-                         (isa.x86:find-x86-form (getf tl :op)))
-            for bytes = (and f (x86-form-bytes f nil))
-            for src = (first (getf tl :params))
-            for w = (and bytes
-                         (loop for w in *lane-widths*
-                               when (loop for k below 16 for b in bytes
-                                          always (equal b `(bit-field ,src ,(* 8 (mod k (floor w 8))) 8)))
-                                 return w))
-            when w collect (list tl w))))
-
-  (defun x86-vec-splat-cover (expr kind leaves memo)
-    "-> cost and plan of EXPR, (vsplat w X) with X not known at translation,
-     as a splat tile of width w on X held in a register's low lane"
-    (when (and (eq kind :v128) (consp expr) (eq (car expr) 'vsplat) (integerp (second expr))
-               (not (static-p (third expr))))
-      (let ((w (second expr)) (best nil) (best-plan nil))
-        (multiple-value-bind (xc xplan) (cover (simp `(wrap ,w ,(third expr))) :v128 leaves memo)
-          (when xc
-            (dolist (st (x86-splat-tiles) (values best best-plan))
-              (when (= (second st) w)
-                (let* ((cand (list :op (getf (first st) :op) :v128 '(:v128) xplan))
-                       (c (if *plan-cost*
-                              (funcall *plan-cost* cand :v128)
-                              (+ xc (funcall *tile-cost* (getf (first st) :op) :v128)))))
-                  (when (or (null best) (< c best))
-                    (setq best c best-plan cand))))))))))
-
-  (defun x86-vec-widened-cover (w params body arg-plans)
-    "-> cost and plan of BODY, a W-bit lane (W in 8, 16, 32) over PARAMS (their
-     operands' plans ARG-PLANS), computed in 2*W-bit lanes: each half (or even/odd, or
-     both in a ymm) zero-extended, covered at 2*W bits, and packed back, the cheapest
-     of them; the cost counts a repeated subplan once (WRITES-SHARED-COST)"
-    (let* ((w2 (* 2 w)) (wb (floor w 8)) (tiles (x86-vec-width-tiles w2))
-           ;; the cheapest of the tiles whose lane body is the or of its two operands (POR, VPOR, ORPD ...: since
-           ;; #906 their bodies are one spelling, so the first in the table is not the cheapest)
-           (por (cheapest-tile (lambda (tl) (equal (getf tl :body) (list 'logior (first (getf tl :params)) (second (getf tl :params))))) (x86-vec-width-tiles 64) *tile-cost*))
-           (lane (and por (nth-value 1 (cover-lane-body body w2 params tiles #'x86-vec-leaf-cost #'x86-lane-alternatives
-                                                        :leaf-width w)))))
-      (labels ((moved (plan to from)
-                 ;; the bytes of PLAN's value that a half holds, from FROM + STEP * lane on, put at TO's; the others 0
-                 (let ((m (make-list 16)))
-                   (dotimes (j (floor 8 wb))
-                     (dotimes (b wb) (setf (nth (+ (first to) (* (second to) j) b) m) (+ (first from) (* (second from) j) b))))
-                   (perm-plan (x86-tiles) plan m)))
-               (half (at)
-                 (let ((args (mapcar (lambda (ap) (cons (car ap) (moved (cdr ap) (list 0 (* 2 wb)) (list at wb)))) arg-plans))
-                       (*v128-plan-memo* (make-hash-table :test 'eq)))
-                   (and (every #'cdr args)
-                        (moved (lane-plan-v128 lane (lane-kind w2) w2 args) (list at wb) (list 0 (* 2 wb))))))
-               (halves () (let* ((lo (half 0)) (hi (and lo (half 8))))
-                            (and hi (list :op (getf por :op) :v128 '(:v128 :v128) lo hi)))))
-        (when lane
-          (let ((eo (vec-even-odd-plan w params body lane arg-plans)) (best nil) (bc nil))
-            (dolist (plan (list (and (not (and eo (< w 32))) (halves)) eo (vec-wide-plan w lane arg-plans tiles (x86-vec-wide-tiles) *tile-cost*))
-                          (values bc best))
-              (when plan
-                ;; its subplans priced once each, as a variant's are (tile.lisp's WALK-SHARED)
-                (let ((c (writes-shared-cost (list (cons '(:v128) plan)) (lambda (target) (declare (ignore target)) :v128))))
-                  (when (or (null bc) (< c bc)) (setq best plan bc c))))))))))
-
-  ;; ---- semantic discovery for bit-gather and bit-expand tiles ------------------------------
-  ;; Replaces hardcoded x86 mnemonic lookups (VPSLLW/PSLLW, VPMOVB2M, VPMOVMSKB/PMOVMSKB,
-  ;; KMOVW, VPMOVM2B) by recognizing each tile class directly from its derived semantics in
-  ;; the active tile set (*TILE-SOURCE*). The forms with affine holes over GF(2)
-  ;; (GF2P8AFFINEQB) are gf2.lisp's (GF2-HOLE-FORMS), for any host.
-
-  (defvar *x86-vec-special-cache* nil "(tiles . plist) of semantically discovered special vector tiles")
+  ;; ---- host-neutral vector covers (core/veccover.lisp + veccover.lisp) -----------------
+  ;; Splat, permute, bit-gather, bit-expand, widened lanes, nibble/LUT lookup, and GF(2)
+  ;; affine holes are all derived from DEFINSN tile semantics and verified by SAT in the
+  ;; host-neutral passes; x86vec.lisp supplies only its VEX/EVEX non-destructive tie-breaker
+  ;; and its lane-cover hooks.
 
   (defun x86-nondestructive-tile-p (tl)
-    "T when tile TL's underlying x86 form writes a non-tied (:w) destination (VEX/EVEX preferred over legacy SSE)"
+    "T when tile TL's underlying x86 form uses a VEX/EVEX encoding with a non-tied (:w) destination"
     (let* ((f (and (symbolp (getf tl :op)) (isa.x86:find-x86-form (getf tl :op))))
-           (ops (and f (isa.x86:x86f-operands f))))
-      (and ops (eq (fifth (first ops)) :w))))
-
-  (defun x86-pick-special (cands)
-    "Pick the best matching tile from CANDS: prefer non-destructive (VEX/EVEX) over destructive (SSE), then cheapest"
-    (let ((best nil))
-      (dolist (tl cands best)
-        (when (or (null best)
-                  (and (x86-nondestructive-tile-p tl) (not (x86-nondestructive-tile-p best)))
-                  (and (eq (x86-nondestructive-tile-p tl) (x86-nondestructive-tile-p best))
-                       (< (or (isa.x86::x86-form-cost-units (getf tl :op)) 1000000)
-                          (or (isa.x86::x86-form-cost-units (getf best :op)) 1000000))))
-          (setq best tl)))))
-
-  (defun x86-bitgather-tile-p (tl)
-    "T when tile TL (:v128 -> :k64 or :i64) gathers bit 7 of all 16 bytes into bits 0..15"
-    (and (symbolp (getf tl :op))
-         (equal (getf tl :okinds) '(:v128))
-         (= (length (getf tl :params)) 1)
-         (not (getf tl :finite))
-         (let* ((p (first (getf tl :params)))
-                (body (getf tl :body))
-                (non-msb (logxor (1- (ash 1 128)) (loop for k below 16 sum (ash 1 (+ 7 (* 8 k)))))))
-           (and (mentions-p body '(bit-at bit-field ash))
-                (let ((fn (eval `(function (lambda (,p) ,body)))))
-                  (and (eql (funcall fn 0) 0)
-                       (eql (funcall fn non-msb) 0)
-                       (loop for k below 16
-                             always (eql (funcall fn (ash 1 (+ 7 (* 8 k)))) (ash 1 k)))))))))
-
-  (defun x86-word-shl-imm-tile-p (tl)
-    "T when tile TL (:v128 x (:imm 8 :zext) -> :v128) shifts each 16-bit lane left by imm"
-    (and (symbolp (getf tl :op))
-         (eq (getf tl :rkind) :v128)
-         (equal (getf tl :okinds) '(:v128 (:imm 8 :zext)))
-         (let ((l16 (assoc 16 (getf tl :lanes))))
-           (and l16 (= (length (second l16)) 2)
-                (let* ((ps (second l16))
-                       (body (third l16))
-                       (fn (eval `(function (lambda ,ps ,body)))))
-                  (and (eql (funcall fn #x00FF 1) #x01FE)
-                       (eql (funcall fn #x00FF 7) #x7F80)
-                       (eql (funcall fn #xFFFF 8) #xFF00)
-                       (eql (funcall fn #xFFFF 16) 0)))))))
-
-  (defun x86-bitexpand-tile-p (tl)
-    "T when tile TL (:k64 -> :v128) expands bits 0..15 into 16 bytes of 0xFF or 0"
-    (and (symbolp (getf tl :op))
-         (eq (getf tl :rkind) :v128)
-         (equal (getf tl :okinds) '(:k64))
-         (= (length (getf tl :params)) 1)
-         (let* ((p (first (getf tl :params)))
-                (fn (eval `(function (lambda (,p) ,(getf tl :body))))))
-           (and (eql (funcall fn 0) 0)
-                (eql (funcall fn #xFFFF) (1- (ash 1 128)))
-                (loop for k below 16
-                      always (eql (funcall fn (ash 1 k)) (ash #xFF (* 8 k))))))))
-
-  (defun x86-vec-special-tiles ()
-    "Discover word-shift, byte-bitgather (:k64/:i64), mask-to-GPR and byte-bitexpand tiles
-     semantically from the active tile source (*TILE-SOURCE*), cached per tile list"
-    (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *x86-vec-special-cache*) tiles)
-        (let ((shl16 nil) (b2m nil) (mskb nil) (k2r nil) (m2b nil))
-          (dolist (tl tiles)
-            (let ((rk (getf tl :rkind)) (ok (getf tl :okinds)))
-              (cond ((and (eq rk :v128) (equal ok '(:v128 (:imm 8 :zext))) (x86-word-shl-imm-tile-p tl))
-                     (push tl shl16))
-                    ((and (eq rk :k64) (equal ok '(:v128)) (x86-bitgather-tile-p tl))
-                     (push tl b2m))
-                    ((and (eq rk :i64) (equal ok '(:v128)) (x86-bitgather-tile-p tl))
-                     (push tl mskb))
-                    ((and (symbolp (getf tl :op)) (eq rk :i64) (equal ok '(:k64)) (= (length (getf tl :params)) 1)
-                          (let ((p (first (getf tl :params))) (b (getf tl :body)))
-                            (or (eq b p) (equal b `(wrap 16 ,p)))))
-                     (push tl k2r))
-                    ((and (eq rk :v128) (equal ok '(:k64)) (x86-bitexpand-tile-p tl))
-                     (push tl m2b)))))
-          (setq *x86-vec-special-cache*
-                (cons tiles (list :shl16 (x86-pick-special shl16)
-                                  :b2m (x86-pick-special b2m)
-                                  :mskb (x86-pick-special mskb)
-                                  :k2r (x86-pick-special k2r)
-                                  :m2b (x86-pick-special m2b))))))
-      (cdr *x86-vec-special-cache*)))
-
-  (defun x86-vec-bitgather-cover (expr kind leaves memo)
-    "-> cost and plan of EXPR gathering the same bit (0..7) of 16 LE bytes (in identity or permuted
-     byte order) of one 128-bit value into bits 0..15 of KIND (:k64 or :i64); nil otherwise"
-    (when (member kind '(:k64 :i64))
-      (multiple-value-bind (src bit bytes) (bitgather-match expr)
-        (when src
-          (let* ((sp (x86-vec-special-tiles))
-                 (perm-tiles (unless (loop for j in bytes for i from 0 always (eql j i))
-                               (funcall *tile-source*))))
-            (multiple-value-bind (vcost vplan)
-                (perm-gather-bytes perm-tiles src bytes leaves memo)
-              (when vcost
-                (when (< bit 7)
-                  (let ((sh (getf sp :shl16)))
-                    (unless sh (return-from x86-vec-bitgather-cover (values nil nil)))
-                    (incf vcost (funcall *tile-cost* (getf sh :op) :v128))
-                    (setq vplan (list :op (getf sh :op) :v128 '(:v128 (:imm 8 :zext))
-                                      vplan (list :leaf (- 7 bit))))))
-                (cond ((eq kind :k64)
-                       (let ((bm (getf sp :b2m)))
-                         (when bm
-                           (values (+ vcost (funcall *tile-cost* (getf bm :op) :k64))
-                                   (list :op (getf bm :op) :k64 '(:v128) vplan)))))
-                      (t
-                       (let ((best nil) (best-plan nil)
-                             (msk (getf sp :mskb))
-                             (bm (getf sp :b2m))
-                             (km (getf sp :k2r)))
-                         (when msk
-                           (let ((c (+ vcost (funcall *tile-cost* (getf msk :op) :i64))))
-                             (setq best c best-plan (list :op (getf msk :op) :i64 '(:v128) vplan))))
-                         (when (and bm km)
-                           (let ((c (+ vcost (funcall *tile-cost* (getf bm :op) :k64)
-                                       (funcall *tile-cost* (getf km :op) :i64))))
-                             (when (or (null best) (< c best))
-                               (setq best c best-plan (list :op (getf km :op) :i64 '(:k64)
-                                                            (list :op (getf bm :op) :k64 '(:v128) vplan))))))
-                         (values best best-plan)))))))))))
-
-  (defun x86-vec-bitexpand-cover (parts leaves memo)
-    "-> cost and plan covering an 8-bit lane map whose byte k (0..15) is bit k of
-     a 16-bit mask as 0xFF or 0 via a semantically discovered :k64 -> :v128 expand tile"
-    (destructuring-bind (w params body args) parts
-      (let ((m2b (and (= w 8) (getf (x86-vec-special-tiles) :m2b))))
-        (when m2b
-          (let ((b (lane-normal body)))
-            (when (and (consp b) (eq (car b) 'if) (= (length b) 4) (eql (third b) 255) (eql (fourth b) 0))
-              (let ((test (second b)) (idx nil) (mask nil))
-                (cond ((and (consp test) (eq (car test) 'logbitp) (= (length test) 3))
-                       (setq idx (second test) mask (third test)))
-                      ((and (consp test) (eq (car test) '=) (= (length test) 3) (eql (third test) 1)
-                            (consp (second test)) (eq (car (second test)) 'bit-at))
-                       (setq idx (third (second test)) mask (second (second test)))))
-                (when (and idx mask (not (mentions-p mask params))
-                           (equal (lane-values idx 8 params args)
-                                  '(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)))
-                  (multiple-value-bind (mc mplan) (cover (simp `(wrap 16 ,mask)) :k64 leaves memo)
-                    (when mc
-                      (values (+ mc (funcall *tile-cost* (getf m2b :op) :v128))
-                              (list :op (getf m2b :op) :v128 '(:k64) mplan))))))))))))
-
-  ;; ---- a byte function as two nibble lookups (the :lane-cover too) ---------------------------------
-  ;; A unary map of byte lanes that no lane tile computes (A64's CNT and RBIT, CLS and CLZ of bytes, on a
-  ;; build CPU with no VPOPCNTB or GF2P8AFFINEQB) is one lane operation of two lookups of 16-byte tables, one
-  ;; per nibble (bytefn.lisp, NIBBLE-SPLIT): each nibble put in its byte's low bits (the low ones an and, the
-  ;; high ones a 16-bit shift and an and: x86 shifts no byte), looked up by the tile that reads a byte of its
-  ;; table at each byte's low nibble (PSHUFB, found by its semantics, X86-BYTE-LOOKUP-TILE-P), the two joined
-  ;; by the operation's lane tile. A sign-symmetric function (CLS) looks up the byte with its sign spread
-  ;; xor'ed in (a compare with 0 and an exclusive or). The parts are the cover's (X86-WHOLE-PLAN); the plan
-  ;; is proved as any is. Tried only where the lane tiles cover nothing.
-
-  (defun x86-byte-lookup-tile-p (tl)
-    "T when tile TL (:v128 x :v128 -> :v128) reads, for each byte of its second operand below 16, the byte of
-     its first at that index: a lookup in a table of 16 bytes (PSHUFB)"
-    (and (symbolp (getf tl :op))
-         (eq (getf tl :rkind) :v128)
-         (equal (getf tl :okinds) '(:v128 :v128))
-         (= (length (getf tl :params)) 2)
-         (not (getf tl :finite)) (not (getf tl :exact))
-         ;; its byte lanes read a whole operand's lane at an index (X86-LANE-RENAME's lane-le): no other is run
-         (let ((l8 (assoc 8 (getf tl :lanes))))
-           (and l8 (mentions-p (third l8) '(lane-le))))
-         (let ((fn (eval `(function (lambda ,(getf tl :params) ,(getf tl :body)))))
-               (table #x8F7E6D5C4B3A29180716253443526170))
-           (flet ((at (v k) (ldb (byte 8 (* 8 k)) v)))
-             (loop for idx in (list #x000102030405060708090A0B0C0D0E0F #x0F0E0D0C0B0A09080706050403020100
-                                    #x03030303070707070B0B0B0B0F0F0F0F #x0E0C0A0806040200010305070D0B0907)
-                   always (let ((r (funcall fn table idx)))
-                            (and (integerp r)
-                                 (loop for k below 16 always (= (at r k) (at table (at idx k)))))))))))
-
-  (defvar *x86-byte-lookup-cache* nil "(tiles . the byte lookup tile or nil)")
+           (ops (and f (isa.x86:x86f-operands f)))
+           (opc (and f (isa.x86:x86f-opcode f))))
+      (and ops (eq (fifth (first ops)) :w)
+           (stringp opc) (or (eql 0 (search "VEX." opc)) (eql 0 (search "EVEX." opc))))))
 
   (defun x86-byte-lookup-tile ()
-    "the byte lookup tile (X86-BYTE-LOOKUP-TILE-P) of the x86 tiles, VEX before legacy SSE, then the cheapest"
-    (kept-for *x86-byte-lookup-cache* ((tiles (x86-tiles)))
-      (x86-pick-special (remove-if-not #'x86-byte-lookup-tile-p tiles))))
-
-  (defun x86-vec-nibble-cover (parts leaves memo)
-    "-> cost and plan of a unary map of byte lanes PARTS (w params body args) as two nibble lookups and a lane
-     operation (above); nil when it is no such map, NIBBLE-SPLIT finds no split, or a part has no cover"
-    (multiple-value-bind (parts whole) (lane-registers parts)
-      (destructuring-bind (w params body args) parts
-        (let* ((used (remove-if-not (lambda (p) (mentions-p body (list p))) params))
-               (p (first used))
-               (arg (and p (nth (position p params) args)))
-               (look (and (= w 8) (null whole) (= (length used) 1) arg (not (integerp arg))
-                          (x86-byte-lookup-tile)))
-               (table (and look (byte-function-table body p))))
-          (when table
-            (let* ((fold nil)
-                   (split (or (nibble-split table)
-                              (and (nibble-sign-symmetric-p table)
-                                   (setq fold t)
-                                   (nibble-split table :highs 8)))))
-              (cond
-                (split
-                 (multiple-value-bind (ac aplan) (cover arg :v128 leaves memo)
-                   (when ac
-                     (destructuring-bind (op lt ht) split
-                       (flet ((bytes (l) (loop for b in l for k from 0 sum (ash b (* 8 k))))
-                              (cov (e holes) (vec-whole-plan e holes)))
-                         (let* ((x '(:reg %nib-x)) (y '(:reg %nib-y)) (a '(:reg %nib-a)) (b '(:reg %nib-b))
-                                (yplan (if fold (cov `(vmap 8 (lambda (q) (logxor q (if (> 0 (sext 8 q)) 255 0))) ,x) (list (cons x aplan))) aplan))
-                                (lo (and yplan (cov `(vmap 16 (lambda (q) (logand q 3855)) ,y) (list (cons y yplan)))))
-                                (hi (and yplan (cov `(vmap 16 (lambda (q) (logand (ash q -4) 3855)) ,y) (list (cons y yplan)))))
-                                (ops (getf look :okinds))
-                                (plan (and lo hi
-                                           (cov `(vmap 8 (lambda (u v) ,(ecase op (:add '(wrap 8 (+ u v))) (:or '(logior u v)) (:xor '(logxor u v)) (:min '(min u v)) (:max '(max u v)))) ,a ,b)
-                                                (list (cons a (list :op (getf look :op) :v128 ops (list :leaf (bytes lt)) lo))
-                                                      (cons b (list :op (getf look :op) :v128 ops (list :leaf (bytes ht)) hi)))))))
-                           (if plan (values (writes-shared-cost (list (cons '(:v128) plan)) (lambda (target) (declare (ignore target)) :v128)) plan) (values nil nil))))))))
-                ((mentions-p body '(aref))
-                 (multiple-value-bind (ac aplan) (cover arg :v128 leaves memo)
-                   (when ac
-                     (let* ((x '(:reg %lut-x)) (ops (getf look :okinds)) (chunks (byte-table-chunks table))
-                            (cplans (loop for (j . packed) in chunks
-                                          for d = (if (= j 0) 'q `(wrap 8 (- q ,(* 16 j))))
-                                          for ctrl = (vec-whole-plan `(vmap 8 (lambda (q) (wrap 8 (saturate 0 255 (+ ,d 112)))) ,x) (list (cons x aplan)))
-                                          collect (and ctrl (list :op (getf look :op) :v128 ops (list :leaf packed) ctrl)))))
-                       (when (and cplans (every #'identity cplans))
-                         (labels ((bal-or (ps)
-                                    (if (null (cdr ps)) (first ps)
-                                        (let* ((m (floor (length ps) 2)) (a '(:reg %la)) (b '(:reg %lb)))
-                                          (vec-whole-plan `(logior ,a ,b) (list (cons a (bal-or (subseq ps 0 m))) (cons b (bal-or (subseq ps m)))))))))
-                           (let ((plan (bal-or cplans)))
-                             (when plan (values (writes-shared-cost (list (cons '(:v128) plan)) (lambda (target) (declare (ignore target)) :v128)) plan))))))))))))))))
+    "The SAT-verified 16-byte lookup tile of the x86 tiles (VEX/EVEX before legacy SSE, then cheapest)."
+    (isel-vec-byte-lookup-tile (x86-tiles) :prefer-p #'x86-nondestructive-tile-p :cost-fn #'x86-cost))
 
   (defun x86-vec-lane-cover (expr kind leaves memo)
-    "-> cost and plan of EXPR as a :v128 value (X86-VEC-LANE-COVER-1), or as a form with affine holes over
-     GF(2) (GF2-COVER, gf2.lisp) when that is cheaper; nil when neither covers it"
+    "-> cost and plan of EXPR as a :v128 value via host-neutral DEFINSN-derived vector covers
+     (core/veccover.lisp + veccover.lisp); nil when uncovered."
     (let ((*x86-lane-norm-memos* (or *x86-lane-norm-memos* (list nil))))
-      (multiple-value-bind (c p exact) (x86-vec-lane-cover-1 expr kind leaves memo)
-        (if exact (values c p t)
-            (multiple-value-bind (gc gp) (gf2-cover (x86-tiles) expr kind leaves memo c)
-              (if gc (values gc gp) (values c p)))))))
-
-  (defun x86-vec-lane-cover-1 (expr kind leaves memo)
-    "-> cost and plan of EXPR, (vmap w (lambda params body) args...) or a
-     whole-register logic form over registers and 32-bit splats (read as a
-     32-bit vmap, BITWISE-AS-LANES), as a :v128 value: BODY covered as a lane of width w with the :v128 tiles'
-     lane bodies (X86-VEC-TILES) and X86-LANE-ALTERNATIVES, each operand
-     covered whole; nil when one of them has no cover"
-    (multiple-value-bind (sc splan) (x86-vec-splat-cover expr kind leaves memo)
-      (when sc (return-from x86-vec-lane-cover-1 (values sc splan))))
-    (multiple-value-bind (gc gplan) (perm-cover (x86-tiles) expr kind leaves memo)
-      (when gc (return-from x86-vec-lane-cover-1 (values gc gplan))))
-    (when (and (eq kind :v128) (consp expr) (member (car expr) '(dpb logior ash ldb bit-field wrap)))
-      (multiple-value-bind (gc gplan) (perm-split-cover (x86-tiles) expr leaves memo)
-        (when gc (return-from x86-vec-lane-cover-1 (values gc gplan)))))
-    (multiple-value-bind (bgc bgplan) (x86-vec-bitgather-cover expr kind leaves memo)
-      (when bgc (return-from x86-vec-lane-cover-1 (values bgc bgplan t))))
-    (when (and (eq kind :v128) (bitgather-match expr))
-      (return-from x86-vec-lane-cover-1 (values nil nil t)))
-    (let ((parts (and (eq kind :v128)
-                      (not (and (consp expr) (eq (car expr) 'vmap)
-                                (or (perm-lane-gather-hoist expr) (perm-lane-gather-bytes expr))))
-                      (vmap-parts (if (eq (car expr) 'vmap) expr (bitwise-as-lanes expr))))))
-      (when (and parts (member (first parts) *lane-widths*))
-        (multiple-value-bind (bc bplan) (x86-vec-bitexpand-cover parts leaves memo)
-        (multiple-value-bind (c p)
-            (vec-lane-cover-body parts leaves memo #'x86-vec-width-tiles #'x86-vec-leaf-cost
-                                 #'x86-lane-alternatives
-                                 (lambda (p b a) (x86-vec-widened-cover 32 p b a))
-                                 #'x86-vec-widened-cover)
-          (let ((best-c c) (best-p p))
-            (when (and bc (or (null best-c) (< bc best-c)))
-              (setq best-c bc best-p bplan))
-            ;; no tile's lanes: two nibble lookups
-            (unless best-c
-              (multiple-value-setq (best-c best-p) (x86-vec-nibble-cover parts leaves memo)))
-            (if best-c (values best-c best-p) (values nil nil)))))))))
+      (isel-vec-lane-cover (x86-tiles) #'x86-vec-width-tiles #'x86-vec-leaf-cost
+                           #'x86-lane-alternatives expr kind leaves memo
+                           :wide-tiles-fn #'x86-vec-wide-tiles
+                           :prefer-p #'x86-nondestructive-tile-p))))
