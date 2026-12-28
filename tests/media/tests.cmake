@@ -108,6 +108,26 @@ if(TARGET FFmpeg::avcodec)
         ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
     target_link_libraries(media_nvdec_vp9 PRIVATE FFmpeg::avcodec FFmpeg::swscale)
     add_test(NAME media_nvdec_vp9 COMMAND media_nvdec_vp9)
+    # media_h264_lisp: lowered pure-Lisp H.264 decoder (src/lib/media/{mfmt,h264*}.lisp) verified 0-LSB
+    # bit-exact against FFmpeg 9.0.2 across all 14 streams in tests/media/data/
+    set(media_h264_lisp_in ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/h264lisp.lisp)
+    set(media_h264_lisp_c ${media_gen_dir}/h264lisp_gen.c)
+    add_custom_command(OUTPUT ${media_h264_lisp_c}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${media_gen_dir}
+        COMMAND $<TARGET_FILE:ctil> --emit ${media_h264_lisp_c} ${xspe_ctil_cache_args}
+            -P ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp -R unix ${media_h264_lisp_in}
+        DEPENDS ctil ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp ${media_h264_lisp_in}
+        COMMENT "tests/media: lowering pure-Lisp H.264 oracle (h264lisp_gen.c)" VERBATIM)
+    add_executable(media_h264_lisp ${CMAKE_CURRENT_LIST_DIR}/h264lisp.c ${media_h264_lisp_c}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/unix.c)
+    add_dependencies(media_h264_lisp media_mfmt)
+    target_compile_definitions(media_h264_lisp PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_NO_MAIN "CTIL_ENV_PREFIX=\"KIT_\"")
+    target_include_directories(media_h264_lisp PRIVATE ${media_gen_dir} ${CMAKE_CURRENT_LIST_DIR}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+    set_source_files_properties(${media_h264_lisp_c} PROPERTIES COMPILE_OPTIONS
+        "-include;${CMAKE_CURRENT_LIST_DIR}/h264lisp.h")
+    target_link_libraries(media_h264_lisp PRIVATE FFmpeg::avcodec)
+    add_test(NAME media_h264_lisp COMMAND media_h264_lisp ${CMAKE_CURRENT_LIST_DIR}/data)
 endif()
 # cmake_ffmpeg_deps_cache: cmake/ffmpeg.cmake and this file configure and generate cleanly on an XSPE_DEPS_CACHE hit
 # (no ffmpeg_build target) as well as a miss

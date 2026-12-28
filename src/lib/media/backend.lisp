@@ -1,4 +1,4 @@
-;;;; backend.lisp - stateful pure-Lisp media backend (JPEG/MJPEG, VP8, VP9, MP3, AAC-LC, ATRAC3/3+/9, YUV->RGB).
+;;;; backend.lisp - stateful pure-Lisp media backend (JPEG/MJPEG, H.264, VP8, VP9, MP3, AAC-LC, ATRAC3/3+/9, YUV->RGB).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; First-class pure-Lisp implementation of the abstract media state (src/lib/media.lisp,
@@ -98,14 +98,14 @@
   nil)
 
 (defun media-lisp-open (codec)
-  "Open a pure-Lisp decoder stream for CODEC (JPEG, VP8, VP9, MP3, AAC, ATRAC3/3+/9) -> handle >= 0 or negative error."
+  "Open a pure-Lisp decoder stream for CODEC (JPEG, H.264, VP8, VP9, MP3, AAC, ATRAC3/3+/9) -> handle >= 0 or negative error."
   (declare (type u32 codec))
   (when (or (= codec 0) (> codec media-vp9))
     (return-from media-lisp-open host-media-unknown))
   (when (and (/= codec media-jpeg) (/= codec media-mp3)
              (/= codec media-aac) (/= codec media-atrac3)
              (/= codec media-atrac3plus) (/= codec media-atrac9)
-             (/= codec media-vp8) (/= codec media-vp9))
+             (/= codec media-h264) (/= codec media-vp8) (/= codec media-vp9))
     (return-from media-lisp-open host-media-unbuilt))
   (let ((h +media-max+))
     (declare (type u32 h))
@@ -117,7 +117,8 @@
       (return-from media-lisp-open host-media-full))
     (media-lisp-clear-output h)
     (setf (aref *ml-codec* h) codec
-          (aref *ml-kind* h) (if (or (= codec media-jpeg) (= codec media-vp8) (= codec media-vp9))
+          (aref *ml-kind* h) (if (or (= codec media-jpeg) (= codec media-h264)
+                                     (= codec media-vp8) (= codec media-vp9))
                                  +media-kind-picture+
                                  +media-kind-audio+)
           (aref *ml-draining* h) 0
@@ -128,6 +129,7 @@
           ((= codec media-atrac3) (atrac3-reset h))
           ((= codec media-atrac3plus) (atrac3p-reset h))
           ((= codec media-atrac9) (atrac9-reset h))
+          ((= codec media-h264) (h264-reset h))
           ((= codec media-vp8) (vp8-reset h))
           ((= codec media-vp9) (vp9-reset h)))
     (the s32 h)))
@@ -147,6 +149,7 @@
             ((= codec media-atrac3) (setq rc (atrac3-open-config hu ea n align channels rate)))
             ((= codec media-atrac3plus) (setq rc (atrac3p-open-config hu align channels rate)))
             ((= codec media-atrac9) (setq rc (atrac9-open-config hu ea n align)))
+            ((= codec media-h264) (h264-set-nvdec-mode hu (if (= align 1) 1 0)))
             ((= codec media-vp8) (vp8-set-nvdec-mode hu (if (= align 1) 1 0)))
             ((= codec media-vp9) (vp9-set-nvdec-mode hu (if (= align 1) 1 0))))
       (when (< rc 0)
@@ -163,6 +166,7 @@
         ((= (aref *ml-codec* h) media-atrac3) (atrac3-reset h))
         ((= (aref *ml-codec* h) media-atrac3plus) (atrac3p-reset h))
         ((= (aref *ml-codec* h) media-atrac9) (atrac9-reset h))
+        ((= (aref *ml-codec* h) media-h264) (h264-reset h))
         ((= (aref *ml-codec* h) media-vp8) (vp8-reset h))
         ((= (aref *ml-codec* h) media-vp9) (vp9-reset h)))
   (media-lisp-clear-output h)
@@ -268,6 +272,26 @@
                (aref *ml-samples* h) (aref *ml-aud-samples* h)
                (aref *ml-rate* h) (aref *ml-aud-rate* h))
          r))
+      ((= codec media-h264)
+       (let ((r (h264-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (when (= r 0)
+           (media-lisp-clear-output h)
+           (return-from media-lisp-decode 0))
+         (setf (aref *ml-layout* h) +ml-yuv420p+
+               (aref *ml-color* h) media-color-ycbcr
+               (aref *ml-components* h) 3
+               (aref *ml-range* h) (if (/= *h264-fullrange* 0) +media-range-full+ +media-range-limited+)
+               (aref *ml-matrix* h) (cond ((= *h264-matrix* 1) +media-matrix-bt709+)
+                                          ((or (= *h264-matrix* 9) (= *h264-matrix* 10)) +media-matrix-bt2020+)
+                                          (t +media-matrix-bt601+))
+               (aref *ml-width* h) *h264-w*
+               (aref *ml-height* h) *h264-h*
+               (aref *ml-ypitch* h) *h264-w*
+               (aref *ml-cpitch* h) (ash (+ *h264-w* 1) -1))
+         (setq *ml-pic-owner* h)
+         1))
       ((= codec media-vp8)
        (let ((r (vp8-decode-frame h *ml-stage* n)))
          (declare (type s32 r))
@@ -309,9 +333,30 @@
       (t host-media-unbuilt))))
 
 (defun media-lisp-flush (h)
-  "Drain stream H -> 0 (nothing held; stream reset for next input) or HOST-MEDIA-INVALID."
+  "Drain stream H -> 1 (held picture output), 0 (nothing left; stream reset), or HOST-MEDIA-INVALID."
   (declare (type u32 h))
   (unless (media-lisp-live-p h) (return-from media-lisp-flush host-media-invalid))
+  (when (= (aref *ml-codec* h) media-h264)
+    (setf (aref *ml-draining* h) 1)
+    (let ((r (h264-flush-frame h)))
+      (declare (type s32 r))
+      (when (> r 0)
+        (setf (aref *ml-layout* h) +ml-yuv420p+
+              (aref *ml-color* h) media-color-ycbcr
+              (aref *ml-components* h) 3
+              (aref *ml-range* h) (if (/= *h264-fullrange* 0) +media-range-full+ +media-range-limited+)
+              (aref *ml-matrix* h) (cond ((= *h264-matrix* 1) +media-matrix-bt709+)
+                                         ((or (= *h264-matrix* 9) (= *h264-matrix* 10)) +media-matrix-bt2020+)
+                                         (t +media-matrix-bt601+))
+              (aref *ml-width* h) *h264-w*
+              (aref *ml-height* h) *h264-h*
+              (aref *ml-ypitch* h) *h264-w*
+              (aref *ml-cpitch* h) (ash (+ *h264-w* 1) -1))
+        (setq *ml-pic-owner* h)
+        (return-from media-lisp-flush 1))
+      (media-lisp-clear-output h)
+      (setf (aref *ml-draining* h) 0)
+      (return-from media-lisp-flush 0)))
   (cond ((= (aref *ml-codec* h) media-mp3) (mp3-reset h))
         ((= (aref *ml-codec* h) media-aac) (aac-reset h))
         ((= (aref *ml-codec* h) media-atrac3) (atrac3-reset h))
@@ -378,30 +423,45 @@
                  (x (- i (* y nv-w)))
                  (px (ash x -1))
                  (py (if (= sy 0) (ash y 1) y))
-                 (cx (if (= sx 0) (ash px 1) px))
-                 (idx (+ (* py cp) cx)))
-            (declare (type u32 y x px py cx idx))
-            (return-from media-lisp-pic-byte
-              (if (= (logand x 1) 0)
-                  (aref *jpeg-plane-u* idx)
-                  (aref *jpeg-plane-v* idx))))))
+                 (cx (if (= sx 0) (ash px 1) px)))
+            (declare (type u32 y x px py cx))
+            (if (= (aref *ml-codec* h) media-h264)
+                (let ((idx (+ *h264-out-co* (* py *h264-out-cs*) cx)))
+                  (declare (type u32 idx))
+                  (return-from media-lisp-pic-byte
+                    (if (= (logand x 1) 0)
+                        (aref *vid-pool-u* idx)
+                        (aref *vid-pool-v* idx))))
+                (let ((idx (+ (* py cp) cx)))
+                  (declare (type u32 idx))
+                  (return-from media-lisp-pic-byte
+                    (if (= (logand x 1) 0)
+                        (aref *jpeg-plane-u* idx)
+                        (aref *jpeg-plane-v* idx))))))))
       (cond
         ((= ch 0)
          (when (or (= w 0) (= ht 0) (>= i (* w ht))) (return-from media-lisp-pic-byte 0))
          (let* ((y (truncate i w))
                 (x (- i (* y w))))
            (declare (type u32 y x))
-           (aref *jpeg-plane-y* (+ (* y yp) x))))
+           (if (= (aref *ml-codec* h) media-h264)
+               (aref *vid-pool-y* (+ *h264-out-yo* (* y *h264-out-ys*) x))
+               (aref *jpeg-plane-y* (+ (* y yp) x)))))
         ((and (or (= ch 1) (= ch 2)) (/= lay +ml-gray8+))
          (let ((cw (case sx (1 (ash (+ w 1) -1)) (2 (ash (+ w 3) -2)) (t w)))
                (chh (if (= sy 1) (ash (+ ht 1) -1) ht)))
            (declare (type u32 cw chh))
            (when (or (= cw 0) (= chh 0) (>= i (* cw chh))) (return-from media-lisp-pic-byte 0))
            (let* ((y (truncate i cw))
-                  (x (- i (* y cw)))
-                  (idx (+ (* y cp) x)))
-             (declare (type u32 y x idx))
-             (if (= ch 1) (aref *jpeg-plane-u* idx) (aref *jpeg-plane-v* idx)))))
+                  (x (- i (* y cw))))
+             (declare (type u32 y x))
+             (if (= (aref *ml-codec* h) media-h264)
+                 (let ((idx (+ *h264-out-co* (* y *h264-out-cs*) x)))
+                   (declare (type u32 idx))
+                   (if (= ch 1) (aref *vid-pool-u* idx) (aref *vid-pool-v* idx)))
+                 (let ((idx (+ (* y cp) x)))
+                   (declare (type u32 idx))
+                   (if (= ch 1) (aref *jpeg-plane-u* idx) (aref *jpeg-plane-v* idx)))))))
         (t 0)))))
 
 (defun media-lisp-sample (h ch i)
@@ -442,6 +502,8 @@
             (= (aref *ml-width* h) 0)
             (= (aref *ml-height* h) 0))
     (return-from media-lisp-image host-media-invalid))
+  (when (= (aref *ml-codec* h) media-h264)
+    (h264-materialize-planes))
   (media-yuv-planes-to-guest *jpeg-plane-y* *jpeg-plane-u* *jpeg-plane-v*
                              (aref *ml-ypitch* h) (aref *ml-cpitch* h)
                              (aref *ml-width* h) (aref *ml-height* h)

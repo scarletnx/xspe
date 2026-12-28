@@ -803,9 +803,12 @@
                (if (< (media-lisp-open-config media-atrac9 (+ cfg-ea 4) 4 960 2 48000) 0) 1 0))))
 
 (defun mlt-test-errors-and-multistream ()
-  ;; Unknown/unbuilt codec checks
+  ;; Unknown codec check and H.264 open/close check
   (mlt-check "err unknown codec" (if (= (media-lisp-open 0) host-media-unknown) 1 0))
-  (mlt-check "err unbuilt codec" (if (= (media-lisp-open media-h264) host-media-unbuilt) 1 0))
+  (let ((hh (media-lisp-open media-h264)))
+    (declare (type s32 hh))
+    (mlt-check "h264 open+close" (if (>= hh 0) 1 0))
+    (when (>= hh 0) (media-lisp-close (the u32 hh))))
   ;; Interleaved multi-stream staging (put bytes to h1 and h2 out of order, decode both cleanly)
   (let ((h1 (media-lisp-open media-jpeg))
         (h2 (media-lisp-open media-mp3)))

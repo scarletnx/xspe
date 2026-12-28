@@ -21,6 +21,7 @@ are held to.
 * [Still pictures](#still-pictures)
 * [The benchmark](#the-benchmark)
   * [The baseline](#the-baseline)
+  * [Pure-Lisp H.264 decoder (`XSPE_MEDIA_HOST=lisp`)](#pure-lisp-h264-decoder-xspe_media_hostlisp)
 * [The i915 MFX back end](#the-i915-mfx-back-end)
 * [Raw video engines: the plan](#raw-video-engines-the-plan)
 * [Deriving codecs](#deriving-codecs)
@@ -74,7 +75,7 @@ before it, so media.c calls `mediab_open`, `mediab_room`, `mediab_decode`, `medi
 | `XSPE_MEDIA_HOST` | is | file | builds on |
 |---|---|---|---|
 | `auto` | default: native HW MFX (`i915` when building for an i915 GPU), else pure-Lisp `lisp` (`none` on MS-DOS); `ffmpeg` is never selected by default | — | all |
-| `lisp` | pure static Lisp decoders (JPEG/MJPEG baseline/extended/progressive, MPEG-1/2/2.5 Layer III MP3, AAC-LC, ATRAC3, ATRAC3+, ATRAC9, YUV/NV12/Grey -> RGB/ARGB/RGBA/BGRA/RGB565/Grey), zero external libraries, compiles under Clang, GCC, and `xcc`; other codecs answer HOST-MEDIA-UNBUILT | src/lib/media/ | unix, dos, android, win32 |
+| `lisp` | pure static Lisp decoders (H.264/AVC Baseline/Main/High 4:2:0 8-bit progressive, VP8, VP9 Profile 0, JPEG/MJPEG baseline/extended/progressive, MPEG-1/2/2.5 Layer III MP3, AAC-LC, ATRAC3, ATRAC3+, ATRAC9, YUV/NV12/Grey -> RGB/ARGB/RGBA/BGRA/RGB565/Grey), zero external libraries, compiles under Clang, GCC, and `xcc`; other codecs answer HOST-MEDIA-UNBUILT | src/lib/media/ | unix, dos, android, win32 |
 | `ffmpeg` | explicit opt-in (`-DXSPE_MEDIA_HOST=ffmpeg`) for oracle/performance comparisons: FFmpeg 9.0.2's libavcodec decoders (mp3 fixed point, atrac3, atrac3p, atrac9, aac, mjpeg, h264, vp8, vp9 with `.patch/ffmpeg/0001-vp9-nvdec.patch`) and libswscale, built from cpmfile.json's release (cmake/ffmpeg.cmake) | media/medffm.c | unix, win32 (not a cross build, not an IA-32 host, not xcc) |
 | `i915` | H.264 and JPEG on the Intel GPU's video engine (MFX, gen 9: the UHD 630, the HD 620), command streams of our own, no library; every other codec answers HOST-MEDIA-UNBUILT ([The i915 MFX back end](#the-i915-mfx-back-end)) | media/medmfx.c | unix (FreeBSD, Linux: the i915 render node) |
 | `none` | no decoder: every open answers HOST-MEDIA-UNBUILT, nothing of FFmpeg compiled or linked | media/media.c's own (the dos resolute has its own) | unix, dos |
@@ -324,6 +325,43 @@ The derived parsers are the descriptions read element by element, with every che
 structure cleared; FFmpeg's MP3 and ADTS parsers read one word and look up two tables. They are a proof that the
 descriptions are complete, not yet a fast path: the solver's specialisation (the fields a build reads, the checks
 its streams need, a word read once) is what the "derived" column will measure.
+
+### Pure-Lisp H.264 decoder (`XSPE_MEDIA_HOST=lisp`)
+
+`src/lib/media/mfmt.lisp` compiles `src/lib/mediafmt` descriptions directly to static Lisp at compile time
+(`define-media-start-code-next`, `define-media-unescape`, `define-media-syntax-parser`, `define-media-table`).
+The H.264 decoder (`src/lib/media/{h264tab,h264dsp,h264ent,h264}.lisp`) derives Annex B start-code scanning, NAL
+emulation-prevention removal, SPS/VUI/HRD, PPS, slice headers (including reference list modification, explicit
+prediction weights, and reference picture marking), default scaling lists, and zig-zag tables from
+`src/lib/mediafmt/h264.lisp`.
+
+Supported: 8-bit 4:2:0 progressive Baseline, Main, and High profiles (I, P, and B slices; CAVLC and CABAC; 4x4 and
+8x8 transforms; intra 4x4/8x8/16x16/I_PCM and chroma 8x8; custom 4x4/8x8 scaling lists with rule A/B fall-back;
+explicit and implicit weighted prediction; spatial and temporal direct; multi-slice pictures; adaptive deblocking;
+POC types 0/1/2; sliding-window and MMCO marking; display-order DPB reordering with `host-media-flush`; NVDEC
+decode-order mode when opened with `align=1`). Refused: interlaced/field pictures, 4:0:0/4:2:2/4:4:4, >8-bit
+samples, slice groups, SP/SI slices, and non-zero `forbidden_zero_bit`.
+
+Measured on `znver5` (Linux, GCC `-O3 -march=native -mtune=native`, default `CTIL_CHECK` enabled, single thread vs
+single-threaded FFmpeg 9.0.2, median of 3 runs across all 14 streams in `tests/media/data/`, every picture 0-LSB
+bit-exact):
+
+| Stream | Size | Frames | Pure Lisp (µs/pic) | FFmpeg 9.0.2 (µs/pic) | Ratio |
+|---|---|---|---|---|---|
+| `mfx/i_cabac.h264` | 176x144 | 8 | 189.0 | 145.9 | 1.30x |
+| `mfx/hd720.h264` | 1280x720 | 10 | 1657.1 (603 fps) | 1139.4 | 1.45x |
+| `mfx/cqm_own.h264` | 176x144 | 12 | 96.7 | 64.1 | 1.51x |
+| `mfx/odd_98.h264` | 98x70 | 12 | 39.9 | 26.2 | 1.52x |
+| `mfx/b_cabac.h264` | 320x240 | 24 | 179.0 | 113.4 | 1.58x |
+| `mfx/cqm.h264` | 176x144 | 12 | 93.0 | 58.8 | 1.58x |
+| `qcif.h264` | 176x144 | 30 | 87.1 | 54.7 | 1.59x |
+| `slices.h264` | 320x240 | 10 | 195.5 | 122.0 | 1.60x |
+| `mfx/slices.h264` | 320x240 | 16 | 191.6 | 116.7 | 1.64x |
+| `mfx/p_cavlc.h264` | 176x144 | 16 | 62.9 | 29.7 | 2.12x |
+| `mfx/odd_250.h264` | 250x142 | 12 | 37.2 | 17.2 | 2.16x |
+| `mfx/b_tempo.h264` | 176x144 | 16 | 71.9 | 32.7 | 2.20x |
+| `mfx/i_cavlc.h264` | 176x144 | 8 | 125.1 | 56.0 | 2.23x |
+| `mfx/p_cabac.h264` | 320x240 | 20 | 228.5 | 98.6 | 2.32x |
 
 ## The i915 MFX back end
 
@@ -587,6 +625,11 @@ no HLE calls yet.
   on tests/media/data/mfx/jpeg, 15 pictures each within 1 of libavcodec's in every sample, 4 refused by name
   ([The i915 MFX back end](#the-i915-mfx-back-end)).
 - `isel_hostisa_mfx`: the i915 back end's command table priced, the drain's splits.
+- `lib_media_h264`, `lower_lib_media_h264` (no FFmpeg): pure-Lisp H.264 decoder evaluated and lowered against
+  FFmpeg 9.0.2 FNV-1a Y/U/V hashes on synthetic `odd_98` (98x70 cropped CABAC I/P/B display-order + flush + NVDEC
+  `align=1`), `p_cavlc` (176x144 CAVLC I/P + RGBA + NV12 readback), and malformed-stream refusals.
+- `media_h264_lisp` (when `FFmpeg::avcodec` is built): lowered pure-Lisp H.264 decoder verified 0-LSB bit-exact
+  against FFmpeg 9.0.2 across all 14 streams in `tests/media/data/`.
 - `media_bench` (label bench): [The benchmark](#the-benchmark).
 - The users': `hle_codec`, `hle_jpgdec`, `lower_jpgdec`; the Vita's `vita_sys` (audiodec, in a vita build).
 

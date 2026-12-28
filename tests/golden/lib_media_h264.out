@@ -1,0 +1,6 @@
+h264 odd98 98x70 cabac i/p/b display-order + flush: PASS
+h264 odd98 nvdec align1 decode-order: PASS
+h264 pcavlc 176x144 cavlc i/p + rgba + nv12: PASS
+h264 err malformed/empty/missing-sps: PASS
+fails=0
+[exit 0]

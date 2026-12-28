@@ -24,7 +24,7 @@ atrac9 stereo 4x-sf 12b-cfg+oracle ok
 atrac9 raw 4b-cfg+oracle ok
 atrac9 err bad config ok
 err unknown codec ok
-err unbuilt codec ok
+h264 open+close ok
 interleaved multistream jpeg+mp3 ok
 err corrupt jpeg ok
 fails=0

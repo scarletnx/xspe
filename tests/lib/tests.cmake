@@ -31,6 +31,13 @@ xspe_lower_run(lower_lib_media_lisp lib_media_lisp ${lib_media_lisp})
 set(lib_media_vp ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_vp.lisp)
 xspe_eval_test(lib_media_vp ${lib_media_vp} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_media_vp lib_media_vp ${lib_media_vp})
+# Pure-Lisp H.264 / AVC video decoder (src/lib/media/{mfmt,h264tab,h264dsp,h264ent,h264,backend}.lisp):
+# derived mediafmt/h264.lisp header/framing/table compilation, 0-LSB bit-exact Y/U/V hashes against
+# FFmpeg 9.0.2 on odd-cropped 98x70 CABAC I/P/B pyramid + flush + NVDEC align=1, 176x144 CAVLC I/P +
+# RGBA + NV12 readback, and malformed-stream refusals; evaluated and lowered with zero FFmpeg.
+set(lib_media_h264 ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_h264.lisp)
+xspe_eval_test(lib_media_h264 ${lib_media_h264} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_media_h264 lib_media_h264 ${lib_media_h264})
 # Still pictures (src/lib/media/{bmp,pnm,xpm}.lisp): BMP, PBM, PGM, PPM and XPM files that imgref.py makes from known
 # pixels, each length and each changed byte of them, and files refused by name; evaluated and lowered
 include(${PROJECT_SOURCE_DIR}/src/lib/media/files.cmake)

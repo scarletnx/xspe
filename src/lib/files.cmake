@@ -40,6 +40,13 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/media/vidsp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media/vp8.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media/vp9.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mediafmt/syntax.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mediafmt/h264.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/mfmt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/h264tab.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/h264dsp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/h264ent.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/h264.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media/backend.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/sha1.lisp
     ${XSPE_STEPS}
