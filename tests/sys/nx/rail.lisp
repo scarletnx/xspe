@@ -83,7 +83,18 @@
   (soc-state-forget) (soc-state-resume)
   (check "a state from before the rails: nothing on them" (pins) '(1 1 1 1))
   (soc-advance 1) (soc-advance 1000000)
-  (check "a second later the system sees them come" (pins) '(0 0 0 0)))
+  (check "a second later the system sees them come" (pins) '(0 0 0 0))
+  ;; PE6 an input whose fall interrupts; the pins high when the state from before the rails was saved
+  (setq *rail-want* 0) (soc-reset) (setq *rail-want* 1)
+  (wr #x6000D100 #x40) (wr #x6000D160 #x4000) (wr #x6000D170 #x40) (wr #x6000D150 #x40)
+  (soc-state-forget) (soc-state-resume)
+  (check "a state from before the rails: no edge of its own" (list (pins) (logand (soc-read32 #x6000D140) #x40)) '((1 1 1 1) 0))
+  ;; saved while a hand was at them, loaded by a run that wants them where they are
+  (setq *rail-want* 0 *rail-left* 1)
+  (check "a hand's time from a state holds nothing up" (soc-rail-next-us 1000) 1000)
+  (soc-advance 1)
+  (check "and is dropped" (list (pins) *rail-left*) '((1 1 1 1) 0))
+  (setq *rail-want* 1))
 
 (defun test-none ()
   (setq *rail-want* 0)

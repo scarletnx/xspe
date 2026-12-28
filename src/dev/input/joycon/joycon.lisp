@@ -226,7 +226,7 @@
   "a new Joy-Con of KIND, off the rail: its flash erased but for the factory's configuration"
   (declare (type joycon jc) (type u32 kind))
   (setf (jc-kind jc) kind (jc-on jc) 0 (jc-buttons jc) 0 (jc-x jc) +jc-stick-centre+ (jc-y jc) +jc-stick-centre+
-        (jc-frames jc) 0)
+        (jc-frames jc) 0 (jc-charge jc) 4 (jc-host jc) 0 (jc-clock jc) 0)
   (dotimes (k 16) (setf (aref (jc-said jc) k) 0))
   (dotimes (k +jc-flash+) (setf (aref (jc-flash jc) k) #xFF))
   (jc-flash-put jc #x6012 kind 1)

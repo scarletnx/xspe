@@ -16,6 +16,9 @@ ok a state that is refused changes nothing
 ok a state from before the rails: nothing on them
 nx: the Joy-Cons are slid onto the rails
 ok a second later the system sees them come
+ok a state from before the rails: no edge of its own
+ok a hand's time from a state holds nothing up
+ok and is dropped
 ok none: the pins high from the start
 ok and nothing to wait for
 [exit 0]

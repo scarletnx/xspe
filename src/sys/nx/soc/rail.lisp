@@ -74,7 +74,9 @@
   "the run goes on, after a load too: a state from before there were rails has nothing on them"
   (when (= *rail-known* 0)
     (setq *rail-known* 1)
-    (soc-rail-power-on)
+    ;; the pins go to where they end at once: one that fell and rose would leave an edge's interrupt
+    (jc-setup *jcr* +jc-right+)
+    (jc-setup *jcl* +jc-left+)
     (soc-rail-set 0))
   (soc-rail-wire)
   nil)
@@ -110,6 +112,7 @@
     (when (or (jc-due-p *jcr* us) (jc-due-p *jcl* us)) (soc-rail-input))
     (jc-tick *jcr* (tuart-link *uartb*) us)
     (jc-tick *jcl* (tuart-link *uartc*) us))
+  (when (= *rail-on* *rail-want*) (setq *rail-left* 0))     ; a state saved while a hand was at them
   (when (/= *rail-on* *rail-want*)
     (cond ((= *rail-left* 0) (setq *rail-left* +rail-hand-us+))
           ((> *rail-left* us) (setq *rail-left* (- *rail-left* us)))
@@ -127,5 +130,5 @@
     (when (= *rail-on* 1)
       (when (/= (jc-left *jcr*) 0) (setq k (min k (- (jc-left *jcr*) 1))))
       (when (/= (jc-left *jcl*) 0) (setq k (min k (- (jc-left *jcl*) 1)))))
-    (when (/= *rail-left* 0) (setq k (min k (- *rail-left* 1))))
+    (when (and (/= *rail-on* *rail-want*) (/= *rail-left* 0)) (setq k (min k (- *rail-left* 1))))
     k))

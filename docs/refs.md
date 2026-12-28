@@ -9099,7 +9099,7 @@ code is never translated or copied. Cite the file and the commit.
 
 - **[JOYCONRE]** dekuNukem and contributors, *Nintendo_Switch_Reverse_Engineering*,
   https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering, commit
-  `b354f21ae81f7b0d1d060b2b61e66ad0d9bc1756`, read 2026-12-28 for facts only: README.md (the rail's ten
+  `b354f21ae81f7b0d1d060b2b61e66ad0d9bc1756`, no licence given, read 2026-12-28 for facts only: README.md (the rail's ten
   contacts, the captured handshake of two Joy-Cons, the CRC-8 of polynomial 8Dh, the state report's 61 bytes),
   bluetooth_hid_notes.md (the reports' layout, the button bits, the sticks' 12-bit values),
   bluetooth_hid_subcommands_notes.md (the commands, their arguments, acknowledge bytes and answers) and
