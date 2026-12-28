@@ -517,6 +517,7 @@ else
 	# shellcheck disable=SC2086
 	"$tree/tools/gui/ctil0" $xcc_ctil_set --emit "$work/xccgen/xcc.c" --prefix xcc $xcc_lisp_srcs
 	xcc_rt=$tree/tools/ctil/resolute
+	xcc_link=$stage/$xcc_name
 	case $os in
 	windows)
 		xcc_rt_srcs="$xcc_rt/win32/win32.c $xcc_rt/unix/media.c"
@@ -524,6 +525,9 @@ else
 		xcc_rt_libs="-Wl,--stack,100663296 -lws2_32 -lwinmm"
 		;;
 	dos)
+		# DJGPP writes the final DPMI stub to .exe. Linking to .EXE leaves both
+		# spellings in the archive on a case-sensitive build host.
+		xcc_link=$work/xccgen/xcc.exe
 		xcc_rt_srcs="$xcc_rt/dos/djgpp.c"
 		xcc_rt_inc="-DCTIL_ONE_THREAD -I$xcc_rt/common -I$xcc_rt/unix"
 		xcc_rt_libs="-lm"
@@ -549,7 +553,10 @@ else
 	$cc -std=c99 -ffp-contract=off -w $xcc_extra_flags $xcc_flags \
 		-DCTIL_PREFIX=xcc '-DCTIL_ENV_PREFIX="XCC_"' $xcc_rt_inc \
 		-include "$tree/tools/xcc/xcc_paths.h" \
-		-o "$stage/$xcc_name" "$work/xccgen/xcc.c" "$tree/tools/xcc/xcc_paths.c" $xcc_rt_srcs $xcc_rt_libs
+		-o "$xcc_link" "$work/xccgen/xcc.c" "$tree/tools/xcc/xcc_paths.c" $xcc_rt_srcs $xcc_rt_libs
+	if [ "$os" = dos ]; then
+		mv "$xcc_link" "$stage/$xcc_name"
+	fi
 	if [ -n "$xccdir" ]; then
 		mkdir -p "$xccdir"
 		cp "$stage/$xcc_name" "$xccdir/$xcc_name"
