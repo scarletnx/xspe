@@ -16,7 +16,8 @@ without a toolchain for that CPU.
 * A register that holds a W-bit value holds it zero-extended. Each
   instruction of width W reads the low W bits of its sources and writes a
   result below 2^W.
-* Memory is little-endian. Its addresses are taken mod 2^32 at the flat
+* Memory is little-endian, or big-endian in a build with the `:cbc-be` feature (xcc's big-endian C
+  targets; instruction words stay little-endian). Its addresses are taken mod 2^32 at the flat
   memory's base, the bitcode's own memory; in a build with
   `XSPE_CBC_NATIVE` (`docs/design.md`, "Build switches") it is the host's
   own: 64-bit addresses from 0, the wide space whole at base 0, so that an

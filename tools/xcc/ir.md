@@ -134,7 +134,8 @@ expression, and its order by position, are the language's.
 * **COMDAT folding** of templates' objects and functions. All units are lowered as one program, so a front end that
   gives one name to equal instances defines each once.
 * **`setjmp`** is in the C front end, written with IR operations.
-* **Vectors, 128-bit values, `long double`, big-endian targets.** xcc refuses them today.
+* **Vectors, 128-bit values, `long double`.** xcc refuses them today.
+* **Big-endian targets** are lowered for C only (`README.md`, "Big-endian targets").
 * **Debug types.** Only source lines.
 
 ## Unwinding

@@ -62,16 +62,25 @@
 (defcontrol cbc :pc (cbc-pc cpu) :npc (cbc-npc cpu) :addr-width 64 :insn-bytes 8 :rel-base :pc)
 ;; the bitcode's own memory, addresses taken mod 2^32 at the flat memory's base (the interpreter, the JIT,
 ;; src/sys/cbc); with XSPE_CBC_NATIVE the host's own, the wide space whole at base 0, so that an address is
-;; a host pointer (Liz's C3 (a) on #214: the native memory mode of an ahead-of-time image)
+;; a host pointer (Liz's C3 (a) on #214: the native memory mode of an ahead-of-time image). Data is in the
+;; byte order of the C target (:cbc-be, a big-endian one's: its image's flags say so); instruction words and
+;; an image's head are little-endian in either
 (defmacro define-cbc-mem ()
-  (if (member :cbc-native (core::build-features))
-      '(defmem cbc :order :le :addr-width 64 :space 64)
-      '(defmem cbc :order :le :addr-width 64)))
+  (let ((order (if (member :cbc-be (core::build-features)) :be :le)))
+    (if (member :cbc-native (core::build-features))
+        `(defmem cbc :order ,order :addr-width 64 :space 64)
+        `(defmem cbc :order ,order :addr-width 64))))
 (define-cbc-mem)
 
 ;; an N-bit access at address A for code outside an instruction (loaders, tests)
 (defmacro cbc-load (n a) `(with-isa (cbc) (mem ,n ,a)))
 (defmacro cbc-store (n a v) `(with-isa (cbc) (set-mem ,n ,a ,v)))
+;; the same for what is little-endian whatever the data's order: instruction words and an image's words as its
+;; file holds them
+(defmacro cbc-load-le (n a)
+  (if (member :cbc-be (core::build-features)) `(mem-read ,n ,a :le) `(cbc-load ,n ,a)))
+(defmacro cbc-store-le (n a v)
+  (if (member :cbc-be (core::build-features)) `(mem-write ,n ,a ,v :le) `(cbc-store ,n ,a ,v)))
 
 ;;; ---- the shapes of an encoding -------------------------------------------------------
 ;;; Each takes the opcode and the width code as bit strings.
