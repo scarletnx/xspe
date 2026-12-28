@@ -1185,6 +1185,18 @@ int main() { return 42; }
 #endif
 int main() { return 42; }
 ]=])
+    # GNU C++'s own predefines that libstdc++ reads: __int128 as an integer type, new's alignment, atomics
+    check_xcc_run(gnu_cxx_predefines 42 [=[
+#if !defined(__GLIBCXX_TYPE_INT_N_0) || __GLIBCXX_BITSIZE_INT_N_0 != 128 || __STDCPP_THREADS__ != 1
+#error int128 or threads
+#endif
+#if __STDCPP_DEFAULT_NEW_ALIGNMENT__ < 8 || __GCC_ATOMIC_INT_LOCK_FREE != 2 || __GCC_ATOMIC_TEST_AND_SET_TRUEVAL != 1
+#error alignment or atomics
+#endif
+__GLIBCXX_TYPE_INT_N_0 wide = 1;
+static_assert(sizeof(wide) == 16);
+int main() { return 42; }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
