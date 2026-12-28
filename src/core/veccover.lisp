@@ -54,8 +54,9 @@
             (setq best tl best-pref pref best-cost cost))))))
 
   (defun vec-tile-pure-p (tl)
-    "T when tile TL has an atomic op and no side effects (:finite, :mem, :traps, :clobbers)."
-    (and (atom (getf tl :op))
+    "T when tile TL has a non-nil atomic op and no side effects (:finite, :mem, :traps, :clobbers)."
+    (and (getf tl :op)
+         (atom (getf tl :op))
          (not (getf tl :finite))
          (not (getf tl :mem))
          (not (getf tl :traps))
@@ -63,28 +64,29 @@
 
   (defun vec-body-closed-p (form params)
     "T when FORM is pure and mentions only PARAMS as free value symbols (safe to EVAL as a lambda)."
-    (let ((allowed '(if let let* cond and or not progn
+    (let ((allowed '(if and or not progn
                      + - * floor mod rem 1+ 1- ash
                      logand logior logxor lognot logbitp logtest logcount integer-length
                      ldb dpb byte = /= < <= > >= zerop plusp minusp
                      wrap sext zext bit-at bit-field lane-le vmap vsplat
-                     saturate min max popcnt clz cls bitrev b2i t nil)))
+                     saturate min max popcnt clz cls bitrev b2i)))
       (labels ((walk (x bound)
                  (cond ((integerp x) t)
                        ((symbolp x) (or (member x bound) (member x '(t nil))))
                        ((atom x) nil)
                        ((eq (car x) 'quote) (= (length x) 2))
-                       ((and (eq (car x) 'lambda) (>= (length x) 3)
-                             (listp (second x)) (every #'symbolp (second x)))
-                        (every (lambda (b) (walk b (append (second x) bound))) (cddr x)))
-                       ((and (member (car x) '(let let*)) (>= (length x) 3) (listp (second x)))
-                        (let ((cur bound))
-                          (and (every (lambda (b)
-                                        (and (consp b) (symbolp (first b)) (= (length b) 2)
-                                             (walk (second b) (if (eq (car x) 'let*) cur bound))
-                                             (progn (push (first b) cur) t)))
-                                      (second x))
-                               (every (lambda (f) (walk f cur)) (cddr x)))))
+                       ((eq (car x) 'lambda)
+                        (and (>= (length x) 3) (listp (second x)) (every #'symbolp (second x))
+                             (every (lambda (b) (walk b (append (second x) bound))) (cddr x))))
+                       ((member (car x) '(let let*))
+                        (and (>= (length x) 3) (listp (second x))
+                             (let ((cur bound))
+                               (and (every (lambda (b)
+                                             (and (consp b) (symbolp (first b)) (= (length b) 2)
+                                                  (walk (second b) (if (eq (car x) 'let*) cur bound))
+                                                  (progn (push (first b) cur) t)))
+                                           (second x))
+                                    (every (lambda (f) (walk f cur)) (cddr x))))))
                        ((eq (car x) 'cond)
                         (every (lambda (cl) (and (consp cl) (every (lambda (f) (walk f bound)) cl))) (cdr x)))
                        ((and (symbolp (car x)) (member (car x) allowed))
@@ -176,6 +178,7 @@
          (let ((l16 (assoc 16 (getf tl :lanes))))
            (and l16 (= (length (second l16)) 2)
                 (equal (second l16) (getf tl :params))
+                (equal (fourth l16) (list :lane16 (second (getf tl :okinds))))
                 (let* ((ps (second l16))
                        (x (first ps))
                        (imm (second ps))
@@ -242,7 +245,10 @@
              (let ((b (getf tl :body)))
                (when (and (consp b) (eq (car b) 'vmap) (eql (second b) 8)
                           (consp (third b)) (eq (car (third b)) 'lambda)
+                          (= (length (third b)) 3)
+                          (listp (second (third b)))
                           (= (length (second (third b))) 1)
+                          (symbolp (first (second (third b))))
                           (= (length (cdddr b)) 1)
                           (= (length ps) 2)
                           (eq (fourth b) (second ps)))
