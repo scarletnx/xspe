@@ -2231,8 +2231,9 @@
             (declare (type (unsigned-byte 64) v))
             (cond ((= *cfail* 0) (setf (aref *en-val* e) v) (set-eflag e +ef-const+))
                   ((and (= *cfail* +cf-dep+) (= *in-template* 1)) (set-eflag e +ef-depconst+))
-                  ((constant-init-p x 0) (set-eflag e +ef-const+)
-                   (when (= (xop x) +x-const+) (setf (aref *en-val* e) (aref *x-val* x))))))
+                  ;; a value that CEVAL refuses is not known: a constant expression that reads it
+                  ;; is refused, not given zero
+                  ((= (xop x) +x-const+) (set-eflag e +ef-const+) (setf (aref *en-val* e) (aref *x-val* x)))))
           (setq *cfail* 0))
         (when (and (/= x 0) (or constexpr (and (const-p ty) (not (ref-p ty))))
                    (or (integral-p ty) (enum-p ty) (ptr-p ty)))
