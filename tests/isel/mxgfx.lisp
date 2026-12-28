@@ -1410,4 +1410,9 @@
   (dev.gpu.nvgpu:mx-derive-tests +ch+ mg)
   (chk "early-z-off" (= (gfx-ref mg depth early-z) 0)))
 
+;; Maxwell 3D texture barriers invoke mx-texture-barrier hook cleanly
+(dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::invalidate-texture-data-cache-no-wfi) 0 1)
+(dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::tiled-cache-barrier) 0 1)
+(chk "tex-barrier-methods-accepted" t)
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)
