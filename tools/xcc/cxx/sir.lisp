@@ -684,6 +684,12 @@
       ((= op +x-continue+) (setq *ce-flow* 3))
       (t (cno +r-const-form+)))))
 
+(defun ce-names-var-p (x)
+  "true if X is a variable, or its address or a base of it, as a reference binds it"
+  (declare (type (unsigned-byte 32) x))
+  (loop while (or (= (xop x) +x-addr+) (= (xop x) +x-base+)) do (setq x (xk x 0)))
+  (= (xop x) +x-var+))
+
 (defun ceval-call (x depth)
   "evaluate a constexpr function call +X-CALL+"
   (declare (type (unsigned-byte 32) x depth))
@@ -736,8 +742,8 @@
         (declare (type (unsigned-byte 32) nargs np sp0 base0 flow0)
                  (type (unsigned-byte 64) ret0 this0))
         ;; evaluate arguments in caller frame first (stored in *ce-args* stack)
-        (let ((asp0 *ce-asp*) (has-obj (aref *x-b* x)) (a0 1) (obj-val 0))
-          (declare (type (unsigned-byte 32) asp0 has-obj a0) (type (unsigned-byte 64) obj-val))
+        (let ((asp0 *ce-asp*) (has-obj (aref *x-b* x)) (a0 1) (obj-val 0) (unread 0))
+          (declare (type (unsigned-byte 32) asp0 has-obj a0) (type (unsigned-byte 64) obj-val unread))
           (when (/= has-obj 0)
             (setq obj-val (ceval (xk x 1) (+ depth 1)))
             (when (/= *cfail* 0)
@@ -747,7 +753,14 @@
           (when (> (+ asp0 nargs) +ce-cap+) (return-from ceval-call (cno +r-deep+)))
           (setq *ce-asp* (+ asp0 nargs))
           (dotimes (i nargs)
-            (setf (aref *ce-args* (+ asp0 i)) (ceval (xk x (+ a0 i)) (+ depth 1))))
+            (let ((arg (xk x (+ a0 i))) (ok (= *cfail* 0)))
+              (declare (type (unsigned-byte 32) arg))
+              (setf (aref *ce-args* (+ asp0 i)) (ceval arg (+ depth 1)))
+              ;; [expr.const]: a reference may bind to an object whose value is no constant, if nothing reads
+              ;; it: the parameter stays unbound, and a read of it is refused
+              (when (and ok (/= *cfail* 0) (/= *cfail* +cf-dep+) (< i (min np 64)) (ce-names-var-p arg)
+                         (ref-p (etype (pl plist (+ i 1)))))
+                (setq *cfail* 0 unread (logior unread (ash 1 i))))))
           (when (/= *cfail* 0) (setq *ce-asp* asp0) (return-from ceval-call 0))
           (setq *ce-base* sp0 *ce-flow* 0 *ce-ret* 0 *ce-this* obj-val)
           (dotimes (i (min nargs np))
@@ -755,7 +768,7 @@
               (declare (type (unsigned-byte 32) pe) (type (unsigned-byte 64) av))
               (when (and (class-p (unqual (etype pe))) (ce-obj-p av))
                 (setq av (ce-obj-copy av)))
-              (ce-bind pe av)))
+              (unless (and (< i 64) (logbitp i unread)) (ce-bind pe av))))
           (when (= *cfail* 0) (ceval-stmt body (+ depth 1)))
           (let ((res *ce-ret*) (new-this *ce-this*))
             (declare (type (unsigned-byte 64) res new-this))

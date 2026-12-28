@@ -1270,6 +1270,21 @@ int main() { return 42; }
 #pragma pop_macro(\"F\")
 int main() { return F(${args}42, 0); }
 ")
+    # a reference parameter binds a variable whose value is no constant, if nothing reads it (std::size of a
+    # local array, in <chrono>)
+    check_xcc_run(unread_reference 42 [=[
+template<class T, decltype(sizeof 0) N> constexpr auto size_of(const T (&)[N]) noexcept { return N; }
+int main() {
+    const long a[]{1, 2, 3};
+    int b[4] = {};
+    constexpr long n = size_of(a) * 10 + size_of(b);
+    static_assert(n == 34);
+    struct num { long v; constexpr num(const long& x) : v(x) {} };
+    constexpr num m(size_of(a));
+    static_assert(m.v == 3);
+    return n + 8;
+}
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {

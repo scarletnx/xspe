@@ -2223,7 +2223,9 @@
            (cond ((= x 0) (fail +r-need-init+ n))
                  ((and (= *in-template* 1) (or (dependent-p ty) (dependent-p (xty x))))
                   (set-eflag e +ef-depconst+))
-                 ((not (constant-init-p x 0)) (fail +r-not-constant+ n)))))
+                 ;; what CONSTANT-INIT-P does not know for sure is constant when the evaluator gives it
+                 ((not (or (constant-init-p x 0) (progn (eval-const x) (= *cfail* 0))))
+                  (fail +r-not-constant+ n)))))
         ;; [expr.const]: a constexpr float variable evaluates via IEEE-754 ceval
         (when (and (/= x 0) constexpr (float-p ty))
           (setq *cfail* 0)
