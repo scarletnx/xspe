@@ -15786,11 +15786,10 @@ static void pfx_add(FILE *dst, unsigned char *outbuf, size_t *outn, const void *
 static FILE *ctil_tmpfile(void)
 {
 #ifndef _WIN32
-#ifdef __ANDROID__
-	/* The build runs in its writable output directory. */
-	const char *dir = ".";
-#else
 	const char *dir = getenv("TMPDIR");
+#ifdef __ANDROID__
+	if (!dir || !*dir)
+		dir = ".";
 #endif
 	if (dir && *dir) {
 		char folder[4096], path[4096 + 2];

@@ -930,16 +930,17 @@ android)
 	if [ "$target" = android-arm64 ]; then
 		# cbcaot's runtime keeps its symbols: cbcaot_a64 --exec reads aot_rec_step and cbc_aot_link there
 		ct="$xaw/tools/ctil"
-		$cc -O2 -std=c99 -I"$tree/tools/btil/src" -I"$tree/tools/ctil/resolute/common" \
+		# shellcheck disable=SC2086
+		$cc -O2 -ffp-contract=off -std=c99 -I"$tree/tools/btil/src" -I"$tree/tools/ctil/resolute/common" \
 			-I"$tree/tools/ctil/resolute/vulkan" -I"$ct" -DCTIL_DYNAMIC_LISP -DCTIL_HAVE_ID -DCTIL_HAVE_VULKAN_H=1 \
-			-DCTIL_PRELUDE='""' -DCTIL_CLSYMS='""' @"$ct/android.rsp" "$tree/tools/btil/src/paths.c" \
+			@"$ct/android.rsp" "$tree/tools/btil/src/paths.c" \
 			-o "$a/lib/$abi/libctil.so" -lm -ldl
 		cp "$xaw/xcc-a64/xcc" "$a/lib/$abi/libxcc.so"
 		cp "$xaw/xcc-a64/cbcaot_a64" "$a/lib/$abi/libcbcaot_a64.so"
 		cp "$xaw/xcc-a64/cbcaot_exe_a64" "$a/lib/$abi/libcbcaot_exe_a64.so"
 		cp "$xaw/xcc-a64/libcbcaot_lib_a64.so" "$a/lib/$abi/libcbcaot_lib_a64.so"
 		cp "$gui/libxspe_cli.so" "$a/lib/$abi/"
-		"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libxcc.so" "$a/lib/$abi/libcbcaot_a64.so" \
+		"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libctil.so" "$a/lib/$abi/libxcc.so" "$a/lib/$abi/libcbcaot_a64.so" \
 			"$a/lib/$abi/libcbcaot_lib_a64.so" "$a/lib/$abi/libxspe_cli.so"
 		# bionic aborts a static executable whose TLS segment is aligned to less than 64 bytes on arm64, and NDK r27
 		# links it to 8 at this API level (the pinned r30: 64)

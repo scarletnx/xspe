@@ -28,13 +28,13 @@ int CTIL_N(host_xcc_path_byte)(unsigned int which, unsigned int k)
 	return k < n ? (int)(unsigned char)p[k] : -1;
 }
 
-#if defined(__aarch64__) && defined(__linux__)
+#if defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__)) && !defined(__xspe_cc__)
 #include "../../cmake/hostcpu-a64.h"
 #endif
 
 int CTIL_N(host_xcc_cpu)(void)
 {
-#if defined(__aarch64__) && defined(__linux__)
+#if defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__)) && !defined(__xspe_cc__)
 	return hostcpu_a64() == 0;
 #else
 	return 0;
