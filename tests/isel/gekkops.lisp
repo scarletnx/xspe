@@ -12,12 +12,16 @@
 (let ((names '(isa.ppc::rlwinm isa.ppc::srawi isa.ppc::cntlzw isa.ppc::mulhwu isa.ppc::divwu isa.ppc::slw
                isa.ppc::fmr isa.ppc::fabs isa.ppc::fneg isa.ppc::fnabs isa.ppc::fsel
                isa.ppc::fadd isa.ppc::fadds isa.ppc::fsub isa.ppc::fsubs
-               isa.ppc::fmul isa.ppc::fdiv isa.ppc::fdivs
-               isa.ppc::fmadd isa.ppc::fmsub isa.ppc::fnmadd isa.ppc::fnmsub
+               isa.ppc::fmul isa.ppc::fmuls isa.ppc::fdiv isa.ppc::fdivs
+               isa.ppc::fmadd isa.ppc::fmadds isa.ppc::fmsub isa.ppc::fmsubs
+               isa.ppc::fnmadd isa.ppc::fnmadds isa.ppc::fnmsub isa.ppc::fnmsubs
                isa.ppc::frsp isa.ppc::fctiwz isa.ppc::fcmpu isa.ppc::fcmpo
                isa.ppc::ps_mr isa.ppc::ps_neg isa.ppc::ps_abs isa.ppc::ps_nabs
                isa.ppc::ps_merge00 isa.ppc::ps_merge01 isa.ppc::ps_merge10 isa.ppc::ps_merge11
-               isa.ppc::ps_sel isa.ppc::ps_add isa.ppc::ps_sub isa.ppc::ps_div
+               isa.ppc::ps_sel isa.ppc::ps_add isa.ppc::ps_sub
+               isa.ppc::ps_mul isa.ppc::ps_muls0 isa.ppc::ps_muls1 isa.ppc::ps_div
+               isa.ppc::ps_madd isa.ppc::ps_msub isa.ppc::ps_nmadd isa.ppc::ps_nmsub
+               isa.ppc::ps_madds0 isa.ppc::ps_madds1
                isa.ppc::ps_sum0 isa.ppc::ps_sum1
                isa.ppc::ps_cmpu0 isa.ppc::ps_cmpo0 isa.ppc::ps_cmpu1 isa.ppc::ps_cmpo1)))
   (multiple-value-bind (plans refusals)

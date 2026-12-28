@@ -281,9 +281,25 @@
            (set-reg fpr frt r)
            (rc-cr1)))))
 
+;; the C operand of a single-precision multiply on a model with
+;; :paired-singles: its mantissa rounded at bit 27, half up, a denormal's
+;; at the bit that place has once it is normalized ([DOLPHIN]
+;; Interpreter_FPUtils.h Force25Bit). Macro rather than function so
+;; instruction selection unfolds it into core primitives (README.md).
+(defmacro mul-c25 (d)
+  (let ((v (gensym "D")) (e (gensym "E")) (f (gensym "F")) (sh (gensym "SH")))
+    `(let* ((,v ,d)
+            (,e (bit-field ,v 52 11))
+            (,f (bit-field ,v 0 52)))
+       (if (and (= ,e 0) (/= ,f 0))
+           (let ((,sh (- (clz 64 ,f) 11)))
+             (wrap 64 (+ (logand ,v (wrap 64 (ash (sext 64 #xFFFFFFFFF8000000) (- ,sh))))
+                         (logand ,v (ash #x8000000 (- ,sh))))))
+           (wrap 64 (+ (logand ,v #xFFFFFFFFF8000000) (logand ,v #x8000000)))))))
+
 ;; the C operand of a multiply: on a model with :paired-singles a
 ;; single-precision multiply takes it rounded to 25 bits of mantissa
-;; (ps.lisp's MUL-C25; [DOLPHIN] fmulsx, NI_madd_msub's Force25Bit)
+;; (MUL-C25 above; [DOLPHIN] fmulsx, NI_madd_msub's Force25Bit)
 (defmacro mul-c (sgl c &environment env)
   (if (ppu-has-in env :paired-singles) `(if (= ,sgl 1) (mul-c25 ,c) ,c) c))
 
