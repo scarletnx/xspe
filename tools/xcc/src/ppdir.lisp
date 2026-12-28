@@ -1383,7 +1383,8 @@
     "__LDBL_NORM_MAX__ __LDBL_MAX__"
     ("__SIZEOF_POINTER__ " (:udec (tg-size-ptr tg)))
     ("__SIZEOF_SIZE_T__ " (:udec (tg-size-ptr tg)))
-    ("__SIZEOF_WCHAR_T__ " (:udec (tg-size-wchar tg))))
+    ("__SIZEOF_WCHAR_T__ " (:udec (tg-size-wchar tg)))
+    ("__BIGGEST_ALIGNMENT__ " (:udec (tg-max-align tg))))
   (cond
     ((= (tg-size-wchar tg) 2)
      (tt-defines "__WCHAR_TYPE__ unsigned short" "__WCHAR_MAX__ 65535" "__WCHAR_MIN__ 0")
@@ -1400,6 +1401,14 @@
   (when (and (= (tg-size-long tg) 8) (= (tg-size-ptr tg) 8))
     (predefine "__LP64__" "1")
     (predefine "__SIZEOF_INT128__" "16")
+    ;; [GCC16] the atomics of each size up to 8 bytes take no lock
+    (tt-defines "__GCC_ATOMIC_BOOL_LOCK_FREE 2" "__GCC_ATOMIC_CHAR_LOCK_FREE 2" "__GCC_ATOMIC_CHAR8_T_LOCK_FREE 2"
+                "__GCC_ATOMIC_CHAR16_T_LOCK_FREE 2" "__GCC_ATOMIC_CHAR32_T_LOCK_FREE 2"
+                "__GCC_ATOMIC_WCHAR_T_LOCK_FREE 2" "__GCC_ATOMIC_SHORT_LOCK_FREE 2" "__GCC_ATOMIC_INT_LOCK_FREE 2"
+                "__GCC_ATOMIC_LONG_LOCK_FREE 2" "__GCC_ATOMIC_LLONG_LOCK_FREE 2"
+                "__GCC_ATOMIC_POINTER_LOCK_FREE 2" "__GCC_ATOMIC_TEST_AND_SET_TRUEVAL 1"
+                "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_1 1" "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_2 1"
+                "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_4 1" "__GCC_HAVE_SYNC_COMPARE_AND_SWAP_8 1")
     (predefine "_LP64" "1"))
   (predefine-target-own tg))
 
