@@ -82,6 +82,12 @@
      (list :gpr-to-v128 :v128 (lambda (w) (declare (ignore w)) '(:reg a))
            (lambda (w) (declare (ignore w)) nil)
            "a register into a vector register's low bits, the rest 0")
+     (list :vlow-load :v128 (lambda (w) `(mem-read ,w (+ (:reg base) d) :le))
+           (lambda (w) (declare (ignore w)) '((d . 31)))
+           "a 32-bit or 64-bit value at context + d into a vector register's low bits, the rest 0")
+     (list :vlow-store :effect (lambda (w) `(mem-write ,w (+ (:reg base) d) (wrap ,w (:reg v)) :le))
+           (lambda (w) (declare (ignore w)) '((d . 31)))
+           "a vector register's low 32 or 64 bits into the value at context + d" '(v . :v128))
      (list :jump :control nil nil "a jump by a signed displacement of 32 bits (in the block, or a link the emitter rewrites)")
      (list :jump-reg :control nil nil "a jump to the address in a register")
      (list :call-reg :control nil nil "a call of the address in a register, the return address where the ABI keeps it")
@@ -111,6 +117,9 @@
        (glue-control-plan (first goal) w host))
       ((eq (second goal) :status)
        (glue-status-plan (first goal) host))
+      ;; the cover takes any register for a leaf of the word's class: only a placed form keeps another class
+      ((sixth goal)
+       (values nil nil "no cover: the register's class is stated, and only a placed form keeps it"))
       ((and (glue-memory-p goal) (getf host :memory) (not (getf (getf host :memory) :space-read))
             (< (getf (getf host :memory) :address-width) w))
        (values nil nil (format nil "the table's memory is the guest's (~D-bit addresses), the context's has no model"
@@ -158,7 +167,7 @@
       (when (and (< width w) (eq name :store))
         (setq expr (subst `(wrap ,width (:reg v)) '(:reg v) expr :test #'equal)))
       (list name (second base) (lambda (bits) (declare (ignore bits)) expr)
-            (lambda (bits) (declare (ignore bits)) args))))
+            (lambda (bits) (declare (ignore bits)) args) (fifth base) (sixth base))))
 
   (defun proved-glue-plan (name host w &key (width w) fields operands kinds body bindings)
     "cover NAME for WIDTH-bit values in W-bit registers. With OPERANDS already placed, match one form
@@ -181,30 +190,20 @@
         (unless (eq (first proof) :proved) (error "glue ~S: ~S for ~S" name proof plan)))
       plan))
 
-  (defun glue-tile-match (pattern e params binds)
-    "BINDS extended so that PATTERN, a tile's body whose PARAMS are its variables, is E; :fail where it is not"
-    (cond ((eq binds :fail) :fail)
-          ((and (symbolp pattern) (member pattern params))
-           (let ((b (assoc pattern binds)))
-             (cond ((null b) (acons pattern e binds))
-                   ((equal (cdr b) e) binds)
-                   (t :fail))))
-          ((atom pattern) (if (equal pattern e) binds :fail))
-          ((or (atom e) (/= (length pattern) (length e))) :fail)
-          (t (let ((b binds))
-               (loop for p in pattern for x in e do (setq b (glue-tile-match p x params b)))
-               b))))
-
   (defun glue-placed-plan (goal w host)
     "the plan of one tile of HOST whose body is GOAL's expression with each of its operands one of the goal's
      own (a register, an immediate, an address the emitter places in the form's memory operand): the
      first such tile, in the table's order; nil when none"
-    (let ((e (glue-goal-expr goal w host)))
+    (let ((e (glue-goal-expr goal w host))
+          (class (sixth goal)))
       (dolist (tl (funcall (host-entry host :tiles)) nil)
         (when (eq (getf tl :rkind) (second goal))
-          (let ((b (glue-tile-match (getf tl :body) e (getf tl :params) nil)))
+          (let ((b (core::identity-match (getf tl :body) e (getf tl :params) nil)))
             ;; an operand the emitter places is a register, an immediate or an address: never an access itself
             (unless (or (eq b :fail) (/= (length b) (length (getf tl :params)))
+                        (and class
+                             (loop for p in (getf tl :params) for k in (getf tl :okinds)
+                                   never (and (eq k (cdr class)) (equal (cdr (assoc p b)) (list :reg (car class))))))
                         (some (lambda (x) (mentions-p (cdr x) '(le-mem le-store x86-smem x86-sstore wmem-read wmem-write
                                                                 mem-read mem-write)))
                               b))

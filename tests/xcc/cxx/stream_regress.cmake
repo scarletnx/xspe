@@ -927,6 +927,180 @@ int main() { return get_tu1() + helper_0(); }
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "xcc_cxx_stream_regress(tu_lam): expected exit 42, got ${st}:\n${ro}${re}")
         endif()
+        # 13. Batch 16: enclosing pack expansion in member ftmpl, __builtin_isnormal, byteshift/vec_set, and SysV 1..16B float/mixed agg ABI
+        set(f_b16c "${OUT}/tu_fpagg_c.c")
+        set(f_b16x "${OUT}/tu_fpagg_x.cpp")
+        set(o_b16x "${OUT}/tu_fpagg_x.o")
+        set(bin_b16 "${OUT}/tu_fpagg_bin")
+        file(WRITE "${f_b16c}" "
+#include <stdint.h>
+typedef struct { float x; } F1;
+typedef struct { float x, y; } F2;
+typedef struct { float x, y, z; } Vec3f;
+typedef struct { float a, b, c, d; } Vec4f;
+typedef struct { int64_t k; float w; } IntFlt;
+typedef struct { double d; int64_t k; } DblInt;
+typedef struct { int a, b, c; } Int3;
+F1 c_f1(F1 a) { F1 r = { a.x + 1.0f }; return r; }
+F2 c_f2(F2 a) { F2 r = { a.x + 2.0f, a.y + 3.0f }; return r; }
+Vec3f c_v3(Vec3f a, Vec3f b) { Vec3f r = { a.x + b.x, a.y + b.y, a.z + b.z }; return r; }
+Vec4f c_v4(Vec4f a) { Vec4f r = { a.a * 2.0f, a.b * 2.0f, a.c * 2.0f, a.d * 2.0f }; return r; }
+IntFlt c_if(IntFlt a) { IntFlt r = { a.k + 10, a.w + 0.5f }; return r; }
+DblInt c_di(DblInt a) { DblInt r = { a.d + 1.5, a.k + 20 }; return r; }
+Int3 c_i3(Int3 a) { Int3 r = { a.a + 1, a.b + 2, a.c + 3 }; return r; }
+extern Vec3f cxx_v3(Vec3f a);
+extern Vec4f cxx_v4(Vec4f a);
+extern IntFlt cxx_if(IntFlt a);
+extern DblInt cxx_di(DblInt a);
+extern int cxx_check_all(void);
+int main(void) {
+  Vec3f v3 = cxx_v3((Vec3f){ 1.0f, 2.0f, 3.0f });
+  if (v3.x != 11.0f || v3.y != 22.0f || v3.z != 33.0f) return 11;
+  Vec4f v4 = cxx_v4((Vec4f){ 1.0f, 2.0f, 3.0f, 4.0f });
+  if (v4.a != 2.0f || v4.b != 4.0f || v4.c != 6.0f || v4.d != 8.0f) return 12;
+  IntFlt m = cxx_if((IntFlt){ 5, 1.5f });
+  if (m.k != 15 || m.w != 2.0f) return 13;
+  DblInt d = cxx_di((DblInt){ 2.5, 7 });
+  if (d.d != 4.0 || d.k != 27) return 14;
+  return cxx_check_all();
+}
+")
+        file(WRITE "${f_b16x}" "
+template<class...> struct mp_list {};
+template<class T> struct mp_id { using type = T; };
+template<template<class...> class L, class... U> struct drop_f {
+  template<class... W> static mp_id<L<W...>> f(U*..., mp_id<W>*...);
+};
+template<class L, class L2> struct drop_impl;
+template<template<class...> class L, class... T, template<class...> class L2, class... U>
+struct drop_impl<L<T...>, L2<U...>> {
+  using R = decltype(drop_f<L, U...>::f(static_cast<mp_id<T>*>(0)...));
+  using type = typename R::type;
+};
+template<class A, class B> struct same { static constexpr bool value = false; };
+template<class A> struct same<A, A> { static constexpr bool value = true; };
+static_assert(same<typename drop_impl<mp_list<int, char, double, long>, mp_list<void, void>>::type,
+                   mp_list<double, long>>::value);
+static_assert(same<typename drop_impl<mp_list<int, char>, mp_list<>>::type,
+                   mp_list<int, char>>::value);
+static_assert(same<typename drop_impl<mp_list<int, char>, mp_list<void, void>>::type,
+                   mp_list<>>::value);
+
+template<auto...> struct mp_vlist {};
+template<class L, class... T> struct push_front_impl {};
+template<template<class...> class L, class... U, class... T>
+struct push_front_impl<L<U...>, T...> { using type = L<T..., U...>; };
+template<template<auto...> class L, auto... A, class... T>
+struct push_front_impl<L<A...>, T...> { using type = L<T::value..., A...>; };
+template<int V> struct ic { static constexpr int value = V; };
+static_assert(same<typename push_front_impl<mp_list<int, char>, double, long>::type,
+                   mp_list<double, long, int, char>>::value);
+static_assert(same<typename push_front_impl<mp_list<>, double>::type,
+                   mp_list<double>>::value);
+static_assert(same<typename push_front_impl<mp_vlist<2, 3>, ic<1>>::type,
+                   mp_vlist<1, 2, 3>>::value);
+
+template<class T> struct is_int { static constexpr bool value = false; };
+template<> struct is_int<int> { static constexpr bool value = true; };
+template<template<class...> class P, class... T> constexpr unsigned long cx_count_if() {
+  constexpr bool a[] = { false, static_cast<bool>(P<T>::value)... };
+  unsigned long r = 0;
+  for (unsigned long i = 0; i < sizeof...(T); ++i) r += a[i + 1];
+  return r;
+}
+static_assert(cx_count_if<is_int, int, char, int, double, int>() == 3);
+static_assert(cx_count_if<is_int>() == 0);
+
+template<unsigned long...> struct idx_tuple {};
+template<unsigned long I, class T> struct tl_elem;
+template<unsigned long I, class H, class... T> struct tl_elem<I, mp_list<H, T...>> { using type = typename tl_elem<I - 1, mp_list<T...>>::type; };
+template<class H, class... T> struct tl_elem<0, mp_list<H, T...>> { using type = H; };
+template<class T, class I> struct inv_impl;
+template<class T, unsigned long... Ints> struct inv_impl<T, idx_tuple<Ints...>> {
+  using type = mp_list<typename tl_elem<1 - Ints, T>::type...>;
+};
+template<class T, unsigned long Int> struct inv_impl<T, idx_tuple<Int>> { using type = T; };
+static_assert(same<typename inv_impl<mp_list<int, char>, idx_tuple<0, 1>>::type, mp_list<char, int>>::value);
+static_assert(same<typename inv_impl<mp_list<int>, idx_tuple<0>>::type, mp_list<int>>::value);
+
+struct Pusher {
+  int sum = 0;
+  template<class T> void Push(T v) { sum += (int)v; }
+  template<class First, class... Other> void Push(const First& first, const Other&... rest);
+};
+template<class First, class... Other>
+void Pusher::Push(const First& first, const Other&... rest) {
+  Push(first);
+  Push(rest...);
+}
+
+struct F1 { float x; };
+struct F2 { float x, y; };
+struct Vec3f { float x, y, z; };
+struct Vec4f { float a, b, c, d; };
+struct IntFlt { long long k; float w; };
+struct DblInt { double d; long long k; };
+struct Int3 { int a, b, c; };
+extern \"C\" {
+  F1 c_f1(F1);
+  F2 c_f2(F2);
+  Vec3f c_v3(Vec3f, Vec3f);
+  Vec4f c_v4(Vec4f);
+  IntFlt c_if(IntFlt);
+  DblInt c_di(DblInt);
+  Int3 c_i3(Int3);
+  Vec3f cxx_v3(Vec3f a) { return { a.x + 10.0f, a.y + 20.0f, a.z + 30.0f }; }
+  Vec4f cxx_v4(Vec4f a) { return c_v4(a); }
+  IntFlt cxx_if(IntFlt a) { return c_if(a); }
+  DblInt cxx_di(DblInt a) { return c_di(a); }
+}
+typedef short v8hi __attribute__((vector_size(16)));
+typedef long long v2di __attribute__((vector_size(16)));
+extern \"C\" int cxx_check_all() {
+  if (!__builtin_isnormal(1.5f) || __builtin_isnormal(0.0f) || __builtin_isnormal(1e-40f)) return 1;
+  if (!__builtin_isnormal(2.5) || __builtin_isnormal(0.0)) return 2;
+  F1 r1 = c_f1({3.0f});
+  if (r1.x != 4.0f) return 3;
+  F2 r2 = c_f2({1.0f, 2.0f});
+  if (r2.x != 3.0f || r2.y != 5.0f) return 4;
+  Vec3f r3 = c_v3({1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f});
+  if (r3.x != 5.0f || r3.y != 7.0f || r3.z != 9.0f) return 5;
+  Vec4f r4 = c_v4({1.0f, 2.0f, 3.0f, 4.0f});
+  if (r4.a != 2.0f || r4.d != 8.0f) return 6;
+  IntFlt rif = c_if({7, 2.0f});
+  if (rif.k != 17 || rif.w != 2.5f) return 7;
+  DblInt rdi = c_di({3.0, 9});
+  if (rdi.d != 4.5 || rdi.k != 29) return 8;
+  Int3 ri3 = c_i3({10, 20, 30});
+  if (ri3.a != 11 || ri3.b != 22 || ri3.c != 33) return 9;
+  v8hi v = {10, 20, 30, 40, 50, 60, 70, 80};
+  v8hi vl = (v8hi)__builtin_ia32_pslldqi128_byteshift((v2di)v, 2);
+  v8hi vr = (v8hi)__builtin_ia32_psrldqi128_byteshift((v2di)v, 2);
+  v8hi vs = __builtin_ia32_vec_set_v8hi(vl, 99, 0);
+  if (vl[0] != 0 || vl[1] != 10 || vl[7] != 70) return 10;
+  if (vr[0] != 20 || vr[6] != 80 || vr[7] != 0) return 15;
+  if (vs[0] != 99 || vs[1] != 10) return 16;
+  Pusher ps;
+  ps.Push(10);
+  ps.Push(12, 20);
+  if (ps.sum != 42) return 17;
+  return 42;
+}
+")
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${o_b16x}" "${f_b16x}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_fpagg): compile failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${CMAKE_C_COMPILER}" -no-pie "${f_b16c}" "${o_b16x}" -o "${bin_b16}"
+                        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_fpagg): link failed (${rc}):\n${out}${err}")
+        endif()
+        execute_process(COMMAND "${bin_b16}" RESULT_VARIABLE st OUTPUT_VARIABLE ro ERROR_VARIABLE re TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(tu_fpagg): expected exit 42, got ${st}:\n${ro}${re}")
+        endif()
     endif()
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
