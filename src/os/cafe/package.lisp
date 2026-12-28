@@ -46,6 +46,8 @@
     #:+cafe-os-join-thread+ #:+cafe-os-detach-thread+ #:+cafe-os-cancel-thread+
     #:+cafe-os-exit-thread+ #:+cafe-os-run-thread+ #:+cafe-os-is-thread-terminated+
     #:+cafe-os-is-thread-suspended+ #:+cafe-os-check-active-threads+
+    #:+cafe-os-init-mutex-ex+ #:+cafe-os-init-cond+ #:+cafe-os-init-cond-ex+
+    #:+cafe-os-wait-cond+ #:+cafe-os-signal-cond+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
@@ -55,7 +57,7 @@
     ;; what a board calls (hle.lisp, thread.lisp)
     #:cafe-reset #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch
-    #:cafe-sched-ready-count
+    #:cafe-sched-ready-count #:cafe-sched-wake-due #:cafe-say-top-calls
     #:*cafe-calls* #:*cafe-unk-calls* #:*cafe-threads-created* #:*cafe-context-switches*
     #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
 

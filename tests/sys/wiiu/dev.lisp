@@ -227,6 +227,207 @@
   (chk "thr-join" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
   (chk "thr-exit-val" (wiiu-read32 #x10300724) 42)
   ;; VPAD
+  ;; Recursive OSMutex contention + blocking across threads on src/core/sched [WUT]
+  ;; Worker at 02003200h: r3 = mtx. First OSTryLockMutex (must fail=0 while main holds it),
+  ;; then OSLockMutex (blocks until main unlocks), increments *10300400h, OSUnlockMutex, returns 1.
+  (let ((mtx #x10300380)
+        (flag #x10300400)
+        (wthr #x10300500)
+        (wstk #x10302000)
+        (wres #x10300404)
+        (trylk (cafe-thunk-addr +cafe-os-trylock-mutex+))
+        (lockf (cafe-thunk-addr +cafe-os-lock-mutex+))
+        (unlkf (cafe-thunk-addr +cafe-os-unlock-mutex+))
+        (joinf (cafe-thunk-addr +cafe-os-join-thread+)))
+    (wiiu-write32 flag 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) mtx)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-mutex+)
+    (chk "mtx-tag" (wiiu-read32 mtx) #x6D557458)
+    ;; Main locks mutex twice (recursive count = 2)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) mtx)
+    (cafe-dispatch (cur-cpu) +cafe-os-lock-mutex+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) mtx)
+    (cafe-dispatch (cur-cpu) +cafe-os-trylock-mutex+)
+    (chk "mtx-rec-try" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (chk "mtx-rec-cnt" (wiiu-read32 (+ mtx #x20)) 2)
+    ;; Worker program at 02003200h: r3=mtx, saves mtx in r31, lr in r30
+    (wiiu-write32 #x02003200 #x7C0802A6) ; mflr r0
+    (wiiu-write32 #x02003204 #x7C1E0378) ; mr r30, r0
+    (wiiu-write32 #x02003208 #x7C7F1B78) ; mr r31, r3
+    ;; Call OSTryLockMutex(r31) -> save result in r29
+    (wiiu-write32 #x0200320C (logior #x3D800000 (ldb (byte 16 16) trylk)))
+    (wiiu-write32 #x02003210 (logior #x618C0000 (ldb (byte 16 0) trylk)))
+    (wiiu-write32 #x02003214 #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x02003218 #x4E800421) ; bctrl
+    (wiiu-write32 #x0200321C #x7C7D1B78) ; mr r29, r3 (expect 0)
+    ;; Call OSLockMutex(r31) (blocks until main unlocks twice)
+    (wiiu-write32 #x02003220 #x7FE3FB78) ; mr r3, r31
+    (wiiu-write32 #x02003224 (logior #x3D800000 (ldb (byte 16 16) lockf)))
+    (wiiu-write32 #x02003228 (logior #x618C0000 (ldb (byte 16 0) lockf)))
+    (wiiu-write32 #x0200322C #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x02003230 #x4E800421) ; bctrl
+    ;; Store (r29 + 7) into flag to prove try failed (0) and lock succeeded
+    (wiiu-write32 #x02003234 #x38A00007) ; li r5, 7
+    (wiiu-write32 #x02003238 #x7CA5EA14) ; add r5, r5, r29
+    (wiiu-write32 #x0200323C #x3CC01030) ; lis r6, 0x1030
+    (wiiu-write32 #x02003240 #x90A60400) ; stw r5, 0x0400(r6)
+    ;; Call OSUnlockMutex(r31)
+    (wiiu-write32 #x02003244 #x7FE3FB78) ; mr r3, r31
+    (wiiu-write32 #x02003248 (logior #x3D800000 (ldb (byte 16 16) unlkf)))
+    (wiiu-write32 #x0200324C (logior #x618C0000 (ldb (byte 16 0) unlkf)))
+    (wiiu-write32 #x02003250 #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x02003254 #x4E800421) ; bctrl
+    (wiiu-write32 #x02003258 #x38600001) ; li r3, 1
+    (wiiu-write32 #x0200325C #x7FC803A6) ; mtlr r30
+    (wiiu-write32 #x02003260 #x4E800020) ; blr
+    ;; Main at 02003300h: OSUnlockMutex x2, OSJoinThread(wthr, wres), OSExitThread(0)
+    (wiiu-write32 #x02003300 #x3C601030) ; lis r3, 0x1030
+    (wiiu-write32 #x02003304 #x60630380) ; ori r3, r3, 0x0380
+    (wiiu-write32 #x02003308 (logior #x3D800000 (ldb (byte 16 16) unlkf)))
+    (wiiu-write32 #x0200330C (logior #x618C0000 (ldb (byte 16 0) unlkf)))
+    (wiiu-write32 #x02003310 #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x02003314 #x4E800421) ; bctrl (unlock #1: count 2->1)
+    (wiiu-write32 #x02003318 #x3C601030)
+    (wiiu-write32 #x0200331C #x60630380)
+    (wiiu-write32 #x02003320 #x4E800421) ; bctrl (unlock #2: count 1->0, wakes worker)
+    (wiiu-write32 #x02003324 #x3C601030)
+    (wiiu-write32 #x02003328 #x60630500) ; r3 = wthr
+    (wiiu-write32 #x0200332C #x3C801030)
+    (wiiu-write32 #x02003330 #x60840404) ; r4 = wres
+    (wiiu-write32 #x02003334 (logior #x3D800000 (ldb (byte 16 16) joinf)))
+    (wiiu-write32 #x02003338 (logior #x618C0000 (ldb (byte 16 0) joinf)))
+    (wiiu-write32 #x0200333C #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x02003340 #x4E800421) ; bctrl
+    (wiiu-write32 #x02003344 #x38600000) ; li r3, 0
+    (wiiu-write32 #x02003348 (logior #x3D800000 (ldb (byte 16 16) (cafe-thunk-addr +cafe-os-exit-thread+))))
+    (wiiu-write32 #x0200334C (logior #x618C0000 (ldb (byte 16 0) (cafe-thunk-addr +cafe-os-exit-thread+))))
+    (wiiu-write32 #x02003350 #x7D8903A6)
+    (wiiu-write32 #x02003354 #x4E800420) ; bctr
+    ;; Create higher-priority worker (prio 10 < main 16) so it runs first and contends on mtx!
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02003200
+          (aref (ppu-gpr (cur-cpu)) 5) mtx
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) wstk
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 10
+          (aref (ppu-gpr (cur-cpu)) 10) 2)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (setf (ppu-pc (cur-cpu)) #x02003300 (ppu-npc (cur-cpu)) #x02003300)
+    (setq *wiiu-stop* 0 *insn-limit* 2000 *frame-limit* 0)
+    (wiiu-run)
+    (chk "mtx-contend-flag" (wiiu-read32 flag) 7)
+    (chk "mtx-contend-exit" (wiiu-read32 wres) 1)
+    (chk "mtx-owner-clear" (wiiu-read32 (+ mtx #x1C)) 0)
+    (chk "mtx-cnt-clear" (wiiu-read32 (+ mtx #x20)) 0))
+
+  ;; Tri-core Espresso scheduling + OSCondition round-trip [WUT]
+  ;; Worker on Core 0 (attr=1, lower prio 20 > main 16) runs concurrently with main on Core 1,
+  ;; records OSGetCoreId() (expect 0), signals OSCondition while holding mtx, and exits 9.
+  (let ((mtx #x10300420)
+        (cnd #x10300460)
+        (core-out #x103004A0)
+        (wthr #x10300C00)
+        (wstk #x10303000)
+        (wres #x103004A4)
+        (getcore (cafe-thunk-addr +cafe-os-get-core-id+))
+        (lockf (cafe-thunk-addr +cafe-os-lock-mutex+))
+        (unlkf (cafe-thunk-addr +cafe-os-unlock-mutex+))
+        (waitcf (cafe-thunk-addr +cafe-os-wait-cond+))
+        (sigcf (cafe-thunk-addr +cafe-os-signal-cond+))
+        (joinf (cafe-thunk-addr +cafe-os-join-thread+)))
+    (wiiu-write32 core-out #xFF)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) mtx)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-mutex+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) cnd)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-cond+)
+    (chk "cond-tag" (wiiu-read32 cnd) #x634E6456)
+    ;; Worker at 02003400h: r3=mtx, r4=cnd; save lr->r30, mtx->r31, cnd->r29
+    (wiiu-write32 #x02003400 #x7C0802A6) ; mflr r0
+    (wiiu-write32 #x02003404 #x7C1E0378) ; mr r30, r0
+    (wiiu-write32 #x02003408 #x7C7F1B78) ; mr r31, r3
+    (wiiu-write32 #x0200340C #x7C9D2378) ; mr r29, r4
+    ;; Call OSGetCoreId() -> store to core-out (expect 0 on Core 0)
+    (wiiu-write32 #x02003410 (logior #x3D800000 (ldb (byte 16 16) getcore)))
+    (wiiu-write32 #x02003414 (logior #x618C0000 (ldb (byte 16 0) getcore)))
+    (wiiu-write32 #x02003418 #x7D8903A6) ; mtctr r12
+    (wiiu-write32 #x0200341C #x4E800421) ; bctrl
+    (wiiu-write32 #x02003420 #x3CC01030) ; lis r6, 0x1030
+    (wiiu-write32 #x02003424 #x906604A0) ; stw r3, 0x04A0(r6)
+    ;; OSLockMutex(mtx); OSSignalCond(cnd); OSUnlockMutex(mtx); return 9
+    (wiiu-write32 #x02003428 #x7FE3FB78) ; mr r3, r31
+    (wiiu-write32 #x0200342C (logior #x3D800000 (ldb (byte 16 16) lockf)))
+    (wiiu-write32 #x02003430 (logior #x618C0000 (ldb (byte 16 0) lockf)))
+    (wiiu-write32 #x02003434 #x7D8903A6)
+    (wiiu-write32 #x02003438 #x4E800421)
+    (wiiu-write32 #x0200343C #x7FA3EB78) ; mr r3, r29
+    (wiiu-write32 #x02003440 (logior #x3D800000 (ldb (byte 16 16) sigcf)))
+    (wiiu-write32 #x02003444 (logior #x618C0000 (ldb (byte 16 0) sigcf)))
+    (wiiu-write32 #x02003448 #x7D8903A6)
+    (wiiu-write32 #x0200344C #x4E800421)
+    (wiiu-write32 #x02003450 #x7FE3FB78) ; mr r3, r31
+    (wiiu-write32 #x02003454 (logior #x3D800000 (ldb (byte 16 16) unlkf)))
+    (wiiu-write32 #x02003458 (logior #x618C0000 (ldb (byte 16 0) unlkf)))
+    (wiiu-write32 #x0200345C #x7D8903A6)
+    (wiiu-write32 #x02003460 #x4E800421)
+    (wiiu-write32 #x02003464 #x38600009) ; li r3, 9
+    (wiiu-write32 #x02003468 #x7FC803A6) ; mtlr r30
+    (wiiu-write32 #x0200346C #x4E800020) ; blr
+    ;; Main at 02003500h: OSLockMutex(mtx), OSWaitCond(cnd, mtx), OSUnlockMutex(mtx), OSJoinThread, OSExitThread(0)
+    (wiiu-write32 #x02003500 #x3C601030)
+    (wiiu-write32 #x02003504 #x60630420)
+    (wiiu-write32 #x02003508 (logior #x3D800000 (ldb (byte 16 16) lockf)))
+    (wiiu-write32 #x0200350C (logior #x618C0000 (ldb (byte 16 0) lockf)))
+    (wiiu-write32 #x02003510 #x7D8903A6)
+    (wiiu-write32 #x02003514 #x4E800421)
+    (wiiu-write32 #x02003518 #x3C601030)
+    (wiiu-write32 #x0200351C #x60630460) ; r3 = cnd
+    (wiiu-write32 #x02003520 #x3C801030)
+    (wiiu-write32 #x02003524 #x60840420) ; r4 = mtx
+    (wiiu-write32 #x02003528 (logior #x3D800000 (ldb (byte 16 16) waitcf)))
+    (wiiu-write32 #x0200352C (logior #x618C0000 (ldb (byte 16 0) waitcf)))
+    (wiiu-write32 #x02003530 #x7D8903A6)
+    (wiiu-write32 #x02003534 #x4E800421)
+    (wiiu-write32 #x02003538 #x3C601030)
+    (wiiu-write32 #x0200353C #x60630420)
+    (wiiu-write32 #x02003540 (logior #x3D800000 (ldb (byte 16 16) unlkf)))
+    (wiiu-write32 #x02003544 (logior #x618C0000 (ldb (byte 16 0) unlkf)))
+    (wiiu-write32 #x02003548 #x7D8903A6)
+    (wiiu-write32 #x0200354C #x4E800421)
+    (wiiu-write32 #x02003550 #x3C601030)
+    (wiiu-write32 #x02003554 #x60630C00) ; r3 = wthr
+    (wiiu-write32 #x02003558 #x3C801030)
+    (wiiu-write32 #x0200355C #x608404A4) ; r4 = wres
+    (wiiu-write32 #x02003560 (logior #x3D800000 (ldb (byte 16 16) joinf)))
+    (wiiu-write32 #x02003564 (logior #x618C0000 (ldb (byte 16 0) joinf)))
+    (wiiu-write32 #x02003568 #x7D8903A6)
+    (wiiu-write32 #x0200356C #x4E800421)
+    (wiiu-write32 #x02003570 #x38600000)
+    (wiiu-write32 #x02003574 (logior #x3D800000 (ldb (byte 16 16) (cafe-thunk-addr +cafe-os-exit-thread+))))
+    (wiiu-write32 #x02003578 (logior #x618C0000 (ldb (byte 16 0) (cafe-thunk-addr +cafe-os-exit-thread+))))
+    (wiiu-write32 #x0200357C #x7D8903A6)
+    (wiiu-write32 #x02003580 #x4E800420)
+    ;; Create worker on Core 0 (attr = 1) with lower prio 20 (> main 16)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02003400
+          (aref (ppu-gpr (cur-cpu)) 5) mtx
+          (aref (ppu-gpr (cur-cpu)) 6) cnd
+          (aref (ppu-gpr (cur-cpu)) 7) wstk
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 20
+          (aref (ppu-gpr (cur-cpu)) 10) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (setf (ppu-pc (cur-cpu)) #x02003500 (ppu-npc (cur-cpu)) #x02003500)
+    (setq *wiiu-stop* 0 *insn-limit* 2000 *frame-limit* 0)
+    (wiiu-run)
+    (chk "tricore-worker-core" (wiiu-read32 core-out) 0)
+    (chk "cond-worker-exit" (wiiu-read32 wres) 9)
+    (chk "cond-mtx-clear" (wiiu-read32 (+ mtx #x1C)) 0))
+
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000

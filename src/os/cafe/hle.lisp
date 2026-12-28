@@ -166,6 +166,8 @@
 (defconstant +os-event-tag+   #x65566E54) ; "eVnT"
 (defconstant +os-sema-tag+    #x73506852) ; "sPhR"
 (defconstant +os-msgq-tag+    #x6D536751) ; "mSgQ"
+(defconstant +os-mutex-tag+   #x6D557458) ; "mUtX"
+(defconstant +os-cond-tag+    #x634E6456) ; "cNdV"
 
 (declaim (type u32 *cafe-calls* *cafe-unk-calls* *os-report-len* *heap-ptr*
                *cafe-data-cursor* *cafe-data-count* *cafe-unk-count*
@@ -177,7 +179,8 @@
          (type (simple-array (unsigned-byte 32) (768)) *cafe-unk-hashes*)
          (type (simple-array (unsigned-byte 8) (768)) *cafe-unk-lens* *cafe-unk-seen*)
          (type (simple-array (unsigned-byte 8) (36864)) *cafe-unk-names*)
-         (type (simple-array (unsigned-byte 32) (8)) *gx2-ev-cb* *gx2-ev-ud*))
+         (type (simple-array (unsigned-byte 32) (8)) *gx2-ev-cb* *gx2-ev-ud*)
+         (type (simple-array (unsigned-byte 32) (256)) *cafe-id-counts*))
 (defparameter *cafe-calls* 0)
 (defparameter *cafe-unk-calls* 0)
 (defparameter *os-report-len* 0)
@@ -204,6 +207,7 @@
 (defparameter *fs-inited* 0)
 (defparameter *gx2-ev-cb* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ev-ud* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cafe-id-counts* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun cafe-install-thunk (id)
   "Write one 8-byte (sc; blr) thunk at slot ID."
@@ -294,6 +298,7 @@
         *cafe-overlay-enabled* 0 *cafe-overlay-base* 0 *cafe-overlay-size* 0
         *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0)
   (dotimes (i 8) (setf (aref *gx2-ev-cb* i) 0 (aref *gx2-ev-ud* i) 0))
+  (dotimes (i +cafe-max-id+) (setf (aref *cafe-id-counts* i) 0))
   (dotimes (i 1024) (setf (aref *os-report-buf* i) 0))
   (dotimes (i +cafe-data-max+)
     (setf (aref *cafe-data-hashes* i) 0 (aref *cafe-data-addrs* i) 0))
@@ -795,20 +800,133 @@
   nil)
 
 (defcafe os-sleep-ticks
-  (when (/= (cafe-other-ready-p) 0)
-    (setq sched:*sched-switch* 1))
+  (cafe-sched-sleep ticks)
   nil)
 (defcafe os-init-thread-queue
   (when (/= queue 0) (cafe-mem-set queue 0 16))
   nil)
 
-(defcafe os-init-mutex
-  (when (/= mtx 0) (cafe-mem-set mtx 0 44))
+(defun cafe-mutex-init (mtx name)
+  "Initialise OSMutex / OSFastMutex (0x2C bytes) [WUT]: +0x00 tag, +0x04 name, +0x1C owner, +0x20 count."
+  (declare (type u32 mtx name))
+  (when (/= mtx 0)
+    (cafe-mem-set mtx 0 #x2C)
+    (cafe-hw-write32 mtx +os-mutex-tag+)
+    (cafe-hw-write32 (wrap 32 (+ mtx 4)) name))
   nil)
 
-(defcafe os-lock-mutex nil)
-(defcafe os-trylock-mutex 1)
-(defcafe os-unlock-mutex nil)
+(defcafe os-init-mutex
+  (cafe-mutex-init mtx 0)
+  nil)
+
+(defcafe os-init-mutex-ex
+  (cafe-mutex-init mtx name)
+  nil)
+
+(defcafe os-lock-mutex
+  (when (/= mtx 0)
+    (let ((cur (cafe-current-thread-obj))
+          (owner (cafe-hw-read32 (wrap 32 (+ mtx #x1C))))
+          (cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20)))))
+      (declare (type u32 cur owner cnt))
+      (cond ((or (= owner 0) (= cnt 0) (= owner cur))
+             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+             (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1))))
+            ((/= (cafe-other-ready-p) 0)
+             (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))
+            (t
+             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+             (cafe-hw-write32 (wrap 32 (+ mtx #x20)) 1)))))
+  nil)
+
+(defcafe os-trylock-mutex
+  (if (= mtx 0)
+      0
+      (let ((cur (cafe-current-thread-obj))
+            (owner (cafe-hw-read32 (wrap 32 (+ mtx #x1C))))
+            (cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20)))))
+        (declare (type u32 cur owner cnt))
+        (if (or (= owner 0) (= cnt 0) (= owner cur))
+            (progn
+              (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+              (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1)))
+              1)
+            0))))
+
+(defcafe os-unlock-mutex
+  (when (/= mtx 0)
+    (let ((cur (cafe-current-thread-obj))
+          (owner (cafe-hw-read32 (wrap 32 (+ mtx #x1C))))
+          (cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20)))))
+      (declare (type u32 cur owner cnt))
+      (when (and (= owner cur) (> cnt 0))
+        (let ((nc (- cnt 1)))
+          (declare (type u32 nc))
+          (cafe-hw-write32 (wrap 32 (+ mtx #x20)) nc)
+          (when (= nc 0)
+            (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) 0)
+            (cafe-sched-wake-one +cafe-wait-mutex+ mtx))))))
+  nil)
+
+(defun cafe-cond-init (cond-var name)
+  "Initialise OSCondition / OSFastCondition (0x1C bytes) [WUT]: +0x00 tag, +0x04 name."
+  (declare (type u32 cond-var name))
+  (when (/= cond-var 0)
+    (cafe-mem-set cond-var 0 #x1C)
+    (cafe-hw-write32 cond-var +os-cond-tag+)
+    (cafe-hw-write32 (wrap 32 (+ cond-var 4)) name))
+  nil)
+
+(defcafe os-init-cond
+  (cafe-cond-init cond-var 0)
+  nil)
+
+(defcafe os-init-cond-ex
+  (cafe-cond-init cond-var name)
+  nil)
+
+(defcafe os-wait-cond
+  (when (and (/= cond-var 0) (/= mtx 0))
+    (let ((slot sched:*thr-current*)
+          (cur (cafe-current-thread-obj))
+          (saved (aref *ct-cond-count* sched:*thr-current*)))
+      (declare (type u32 slot cur saved))
+      (if (= saved 0)
+          (let* ((cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20))))
+                 (keep (if (> cnt 0) cnt 1)))
+            (declare (type u32 cnt keep))
+            ;; Atomically release mutex and wake a mutex waiter before waiting on condition [WUT]
+            (cafe-hw-write32 (wrap 32 (+ mtx #x20)) 0)
+            (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) 0)
+            (cafe-sched-wake-one +cafe-wait-mutex+ mtx)
+            (if (/= (cafe-other-ready-p) 0)
+                (progn
+                  (setf (aref *ct-cond-count* slot) keep)
+                  (cafe-sched-block-call cpu +cafe-wait-cond+ cond-var))
+                (progn
+                  (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+                  (cafe-hw-write32 (wrap 32 (+ mtx #x20)) keep))))
+          ;; Woken from condition: re-acquire mutex with saved recursion count
+          (let ((owner (cafe-hw-read32 (wrap 32 (+ mtx #x1C))))
+                (cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20)))))
+            (declare (type u32 owner cnt))
+            (cond ((or (= owner 0) (= cnt 0) (= owner cur))
+                   (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+                   (cafe-hw-write32 (wrap 32 (+ mtx #x20)) saved)
+                   (setf (aref *ct-cond-count* slot) 0))
+                  ((/= (cafe-other-ready-p) 0)
+                   (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))
+                  (t
+                   (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+                   (cafe-hw-write32 (wrap 32 (+ mtx #x20)) saved)
+                   (setf (aref *ct-cond-count* slot) 0)))))))
+  nil)
+
+(defcafe os-signal-cond
+  ;; Cafe OS OSSignalCond wakes all threads waiting on COND-VAR [WUT]
+  (when (/= cond-var 0)
+    (cafe-sched-wake-all +cafe-wait-cond+ cond-var))
+  nil)
 
 (defcafe os-init-event
   ;; OSEvent [WUT]: +0x00 tag, +0x0C value, +0x20 mode
@@ -1294,7 +1412,38 @@ unknown data imports resolve to a deduplicated zeroed guest RAM slot."
              (setf (aref *cafe-data-hashes* *cafe-data-count*) h
                    (aref *cafe-data-addrs* *cafe-data-count*) slot
                    *cafe-data-count* (+ *cafe-data-count* 1)))
-           slot)))))
+           slot)))
+     (defun cafe-say-id-count (id cnt)
+       "Print one Cafe OS call frequency line at --log 2."
+       (declare (type u32 id cnt))
+       (case id
+         ,@(loop for d in *svc-decls*
+                 collect `((,(first d)) (say 2 "cafe:   " ,(third d) ": " (udec cnt))))
+         (otherwise (say 2 "cafe:   id " (udec id) ": " (udec cnt))))
+       nil)
+     (defun cafe-say-top-calls ()
+       "Print the top 10 declared Cafe OS calls and scheduler counts at --log 2."
+       (when (>= *fmt-verbose* 2)
+         (say 2 "cafe: threads created " (udec *cafe-threads-created*)
+              ", switches " (udec *cafe-context-switches*)
+              ", ready " (udec (cafe-sched-ready-count))
+              ", unknown " (udec *cafe-unk-calls*))
+         (let ((prev-max #xFFFFFFFF) (prev-id 256))
+           (declare (type u32 prev-max prev-id))
+           (dotimes (rank 10)
+             (let ((best-c 0) (best-id 256))
+               (declare (type u32 best-c best-id))
+               (dotimes (i +cafe-max-id+)
+                 (let ((c (aref *cafe-id-counts* i)))
+                   (declare (type u32 c))
+                   (when (and (> c 0)
+                              (or (< c prev-max) (and (= c prev-max) (> i prev-id)))
+                              (> c best-c))
+                     (setq best-c c best-id i))))
+               (when (= best-c 0) (return))
+               (cafe-say-id-count best-id best-c)
+               (setq prev-max best-c prev-id best-id)))))
+       nil)))
 
 (define-cafe-imports)
 
@@ -1307,6 +1456,8 @@ unknown data imports resolve to a deduplicated zeroed guest RAM slot."
   :num-sym id
   :num-type u32
   :doc "Execute Cafe OS HLE function ID on Espresso CPU, updating r3/r4 per PowerPC EABI."
-  :prologue ((setq *cafe-calls* (+ *cafe-calls* 1)))
+  :prologue ((setq *cafe-calls* (+ *cafe-calls* 1))
+             (when (< id +cafe-max-id+)
+               (setf (aref *cafe-id-counts* id) (+ (aref *cafe-id-counts* id) 1))))
   :otherwise ((cafe-note-unknown-call id)
               (setf (aref (ppu-gpr cpu) 3) 0)))

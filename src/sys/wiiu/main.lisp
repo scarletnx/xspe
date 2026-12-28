@@ -68,6 +68,7 @@
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", cafe " (udec *cafe-calls*) ", exit " (udec *exit-code*)
          ", pc " (hex (wrap 32 (ppu-pc (cur-cpu))) 8))
+    (cafe-say-top-calls)
     (say-run-times virtual real-us *frames* *insns*)
     (rec-say-summary)
     (wiiu-rec-summary))

@@ -4,7 +4,6 @@
 (in-package :sys.wiiu)
 
 (defconstant +exc-syscall-code+ 4)
-(defconstant +cafe-slice-quantum+ 10000)
 
 (declaim (type u64 *cafe-slice-start*))
 (defparameter *cafe-slice-start* 0)
@@ -120,9 +119,11 @@
                     *now* (+ *now* cpi)))
           (when (and (= *wiiu-stop* 0)
                      (or (/= (cafe-sched-need-switch-p) 0)
-                         (and (> (cafe-sched-ready-count) 1)
-                              (>= (- *insns* *cafe-slice-start*) +cafe-slice-quantum+))))
-            (cafe-sched-switch cpu)
+                         (>= (- *insns* *cafe-slice-start*) sched:*sched-quantum*)))
+            (cafe-sched-wake-due)
+            (when (or (/= (cafe-sched-need-switch-p) 0)
+                      (> (cafe-sched-ready-count) 1))
+              (cafe-sched-switch cpu))
             (setq *cafe-slice-start* *insns*))
           (when (and (= *wiiu-stop* 0) (>= *now* *next-event*))
             (run-events)))))
