@@ -156,7 +156,7 @@
 (defconstant +cafe-base-mem2-heap+  (+ +hle-data-base+ #x1460))      ; 32 B ExpHeap header for MEM_BASE_HEAP_MEM2
 (defconstant +cafe-base-fg-heap+    (+ +hle-data-base+ #x1480))      ; 32 B ExpHeap header for MEM_BASE_HEAP_FG
 (defconstant +cafe-data-alloc-base+ (+ +hle-data-base+ #x1500))      ; .dimport_* dynamic slots
-(defconstant +cafe-data-end+        (- (+ +hle-thunk-base+ +hle-thunk-size+) 64))
+(defconstant +cafe-data-end+        (+ +hle-data-base+ #x7000))      ; top 4 KiB reserved for fs.lisp I/O/path scratch
 (defconstant +cafe-data-max+        256)
 (defconstant +cafe-unk-name-stride+ 48)
 
@@ -173,7 +173,7 @@
                *cafe-data-cursor* *cafe-data-count* *cafe-unk-count*
                *cafe-base-mem1* *cafe-base-mem2* *cafe-base-fg* *cafe-tls-base*
                *cafe-overlay-enabled* *cafe-overlay-base* *cafe-overlay-size*
-               *gx2-swap-interval* *gx2-ctx-state* *fs-inited*)
+               *gx2-swap-interval* *gx2-ctx-state* *fs-inited* *cafe-home-menu-enabled*)
          (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*)
          (type (simple-array (unsigned-byte 32) (256)) *cafe-data-hashes* *cafe-data-addrs*)
          (type (simple-array (unsigned-byte 32) (768)) *cafe-unk-hashes*)
@@ -205,6 +205,7 @@
 (defparameter *gx2-swap-interval* 1)
 (defparameter *gx2-ctx-state* 0)
 (defparameter *fs-inited* 0)
+(defparameter *cafe-home-menu-enabled* 1)
 (defparameter *gx2-ev-cb* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ev-ud* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *cafe-id-counts* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -296,7 +297,7 @@
         *cafe-data-cursor* +cafe-data-alloc-base+ *cafe-data-count* 0
         *cafe-unk-count* 0 *cafe-tls-base* 0
         *cafe-overlay-enabled* 0 *cafe-overlay-base* 0 *cafe-overlay-size* 0
-        *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0)
+        *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0 *cafe-home-menu-enabled* 1)
   (dotimes (i 8) (setf (aref *gx2-ev-cb* i) 0 (aref *gx2-ev-ud* i) 0))
   (dotimes (i +cafe-max-id+) (setf (aref *cafe-id-counts* i) 0))
   (dotimes (i 1024) (setf (aref *os-report-buf* i) 0))
@@ -308,6 +309,7 @@
     (mem-write 32 (wrap 32 (+ +hle-data-base+ (* i 4))) 0))
   (cafe-install-thunks)
   (cafe-init-system-structs)
+  (cafe-fs-reset)
   (cafe-sched-reset (cafe-thread-addr 1))
   nil)
 
@@ -1293,26 +1295,157 @@
 (defcafe fs-get-last-err 0)  ; FS_ERROR_OK [WUT]
 
 (defcafe fs-get-cwd
-  ;; Write "/vol/content\0" when buffer has room [WUT]
-  (when (and (/= buf 0) (>= max-len 13))
-    (cafe-hw-write8 buf 47)
-    (cafe-hw-write8 (wrap 32 (+ buf 1)) 118)
-    (cafe-hw-write8 (wrap 32 (+ buf 2)) 111)
-    (cafe-hw-write8 (wrap 32 (+ buf 3)) 108)
-    (cafe-hw-write8 (wrap 32 (+ buf 4)) 47)
-    (cafe-hw-write8 (wrap 32 (+ buf 5)) 99)
-    (cafe-hw-write8 (wrap 32 (+ buf 6)) 111)
-    (cafe-hw-write8 (wrap 32 (+ buf 7)) 110)
-    (cafe-hw-write8 (wrap 32 (+ buf 8)) 116)
-    (cafe-hw-write8 (wrap 32 (+ buf 9)) 101)
-    (cafe-hw-write8 (wrap 32 (+ buf 10)) 110)
-    (cafe-hw-write8 (wrap 32 (+ buf 11)) 116)
-    (cafe-hw-write8 (wrap 32 (+ buf 12)) 0))
-  0)
+  (cafe-fs-get-cwd buf max-len))
+
+(defcafe fs-open-file
+  (cafe-fs-open path out-handle))
+
+(defcafe fs-close-file
+  (cafe-fs-close handle))
+
+(defcafe fs-get-stat
+  (cafe-fs-stat-path path stat))
+
+(defcafe fs-get-stat-file
+  (cafe-fs-stat-file handle stat))
+
+(defcafe fs-read-file
+  (if (or (< handle 1) (> handle +cafe-fs-max+))
+      +fs-status-not-found+
+      (cafe-fs-read-at handle buf size count (aref *fs-pos* (- handle 1)) 1)))
+
+(defcafe fs-read-file-pos
+  (cafe-fs-read-at handle buf size count (the u64 pos) 0))
+
+(defcafe fs-get-pos-file
+  (cafe-fs-get-pos handle out-pos))
+
+(defcafe fs-set-pos-file
+  (cafe-fs-set-pos handle pos))
+
+(defcafe fs-change-dir
+  (cafe-fs-change-dir path))
 
 (defcafe save-init 0)
 (defcafe save-shutdown nil)
 (defcafe save-init-dir 0)
+
+;;; ---- System settings (MCP, UC), KPAD/VPAD, ProcUI and GX2 timing/fence [WUT] ---------------
+
+(defcafe mcp-open 1)
+(defcafe mcp-close 0)
+
+(defcafe mcp-get-sysprod
+  ;; MCPSysProdSettings (0x46 bytes packed) [WUT]
+  (when (/= out 0)
+    (cafe-mem-set out 0 #x46)
+    (cafe-hw-write32 out 2)                        ; +0x00 product_area = MCP_REGION_USA
+    (cafe-hw-write8 (wrap 32 (+ out #x05)) 1)      ; +0x04 eeprom_version = 1 (BE16)
+    (cafe-hw-write32 (wrap 32 (+ out #x08)) 2)     ; +0x08 game_region = MCP_REGION_USA
+    ;; +0x10 ntsc_pal = "NTSC"
+    (cafe-hw-write8 (wrap 32 (+ out #x10)) 78)
+    (cafe-hw-write8 (wrap 32 (+ out #x11)) 84)
+    (cafe-hw-write8 (wrap 32 (+ out #x12)) 83)
+    (cafe-hw-write8 (wrap 32 (+ out #x13)) 67)
+    ;; +0x15 wifi_5ghz_country_code = "US", +0x19 rev = 1
+    (cafe-hw-write8 (wrap 32 (+ out #x15)) 85)
+    (cafe-hw-write8 (wrap 32 (+ out #x16)) 83)
+    (cafe-hw-write8 (wrap 32 (+ out #x19)) 1)
+    ;; +0x1A code_id = "WUP"
+    (cafe-hw-write8 (wrap 32 (+ out #x1A)) 87)
+    (cafe-hw-write8 (wrap 32 (+ out #x1B)) 85)
+    (cafe-hw-write8 (wrap 32 (+ out #x1C)) 80)
+    ;; +0x42 version = 1 (unaligned BE32)
+    (cafe-hw-write8 (wrap 32 (+ out #x45)) 1))
+  0)
+
+(defcafe uc-open 1)
+(defcafe uc-close 0)
+
+(defun cafe-fnv32-ea (ea)
+  "32-bit FNV-1a hash of NUL-terminated ASCII string at guest effective address EA."
+  (declare (type u32 ea))
+  (let ((h #x811C9DC5) (p ea) (n 0))
+    (declare (type u32 h p n))
+    (loop
+      (let ((b (cafe-hw-read8 p)))
+        (declare (type u8 b))
+        (when (or (= b 0) (>= n 128)) (return h))
+        (setq h (wrap 32 (* (logxor h b) #x01000193))
+              p (wrap 32 (+ p 1))
+              n (+ n 1))))))
+
+(defmacro define-uc-helper ()
+  `(defun cafe-uc-default-u32 (key-ea)
+     "Default unsigned 32-bit value for standard Cafe OS UserConfig keys [WUT]."
+     (declare (type u32 key-ea))
+     (case (cafe-fnv32-ea key-ea)
+       ((,(cafe-fnv32-string "cafe.language")) 1)      ; English
+       ((,(cafe-fnv32-string "cafe.cntry_reg")) 49)    ; USA
+       ((,(cafe-fnv32-string "cafe.eula_agree")) 1)
+       ((,(cafe-fnv32-string "cafe.eula_version")) 1)
+       ((,(cafe-fnv32-string "tv.tv_resolution")) 3)   ; 720p
+       (otherwise 0))))
+
+(define-uc-helper)
+
+(defcafe uc-read-sysconfig
+  ;; UCSysConfig (0x54 bytes) [WUT]: +0x00 name[64], +0x44 type, +0x48 error, +0x4C size, +0x50 data
+  (when (/= settings 0)
+    (dotimes (i (min count 64))
+      (let* ((ent (wrap 32 (+ settings (* i #x54))))
+             (dtype (cafe-hw-read32 (wrap 32 (+ ent #x44))))
+             (dsize (cafe-hw-read32 (wrap 32 (+ ent #x4C))))
+             (dptr (cafe-hw-read32 (wrap 32 (+ ent #x50))))
+             (val (cafe-uc-default-u32 ent)))
+        (declare (type u32 ent dtype dsize dptr val))
+        (cafe-hw-write32 (wrap 32 (+ ent #x48)) 0) ; UC_ERROR_OK
+        (when (and (/= dptr 0) (> dsize 0))
+          (cafe-mem-set dptr 0 (min dsize 256))
+          (cond ((and (= dtype 1) (>= dsize 1)) (cafe-hw-write8 dptr (ldb (byte 8 0) val)))
+                ((and (= dtype 2) (>= dsize 2))
+                 (cafe-hw-write8 dptr (ldb (byte 8 8) val))
+                 (cafe-hw-write8 (wrap 32 (+ dptr 1)) (ldb (byte 8 0) val)))
+                ((and (or (= dtype 3) (= dtype 4)) (>= dsize 4))
+                 (cafe-hw-write32 dptr val)))))))
+  0)
+
+(defcafe kpad-init-ex nil)
+(defcafe kpad-get-mpls-size #x10000)
+(defcafe kpad-set-mpls-work nil)
+
+(defcafe kpad-read-ex
+  ;; KPAD_ERROR_NO_SAMPLES = -2 [WUT]
+  (when (/= err-out 0)
+    (cafe-hw-write32 err-out #xFFFFFFFE))
+  0)
+
+(defcafe vpad-get-tp-cal
+  ;; VPADTouchData is 12 bytes [WUT]; copy uncalibrated directly as calibrated
+  (when (and (/= cal-out 0) (/= uncal-in 0))
+    (cafe-mem-move cal-out uncal-in 12))
+  nil)
+
+(defcafe procui-reg-cb nil)
+
+(defcafe os-enable-home-menu
+  (setq *cafe-home-menu-enabled* (if (/= enable 0) 1 0))
+  1)
+
+(defcafe os-is-home-menu *cafe-home-menu-enabled*)
+
+(defcafe gx2-draw-done 1)
+
+(defcafe gx2-sample-gpu-cycle
+  (when (/= out-ptr 0)
+    (let ((tb (ppu-timebase)))
+      (declare (type u64 tb))
+      (cafe-hw-write32 out-ptr (ldb (byte 32 32) tb))
+      (cafe-hw-write32 (wrap 32 (+ out-ptr 4)) (ldb (byte 32 0) tb))))
+  nil)
+
+(defcafe gx2-gpu-to-cpu-time gpu-time)
+(defcafe gx2-set-gpu-fence nil)
 
 ;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
 
@@ -1427,7 +1560,10 @@ unknown data imports resolve to a deduplicated zeroed guest RAM slot."
          (say 2 "cafe: threads created " (udec *cafe-threads-created*)
               ", switches " (udec *cafe-context-switches*)
               ", ready " (udec (cafe-sched-ready-count))
-              ", unknown " (udec *cafe-unk-calls*))
+              ", unknown " (udec *cafe-unk-calls*)
+              ", fs open " (udec *fs-opens*)
+              " read " (udec *fs-reads*)
+              " miss " (udec *fs-misses*))
          (let ((prev-max #xFFFFFFFF) (prev-id 256))
            (declare (type u32 prev-max prev-id))
            (dotimes (rank 10)

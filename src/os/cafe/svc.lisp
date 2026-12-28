@@ -196,6 +196,56 @@
 (defsvc-decl 134 os-signal-cond "OSSignalCond" :aliases ("OSFastCond_Signal")
   :ret :void :args ((cond-var :addr)))
 
+;; Cafe OS host filesystem (/vol/content) [WUT]
+(defsvc-decl 135 fs-open-file "FSOpenFile"
+  :ret :u32 :args ((client :addr) (block :addr) (path :addr) (mode :addr) (out-handle :addr) (err-mask :u32)))
+(defsvc-decl 136 fs-close-file "FSCloseFile"
+  :ret :u32 :args ((client :addr) (block :addr) (handle :u32) (err-mask :u32)))
+(defsvc-decl 137 fs-get-stat "FSGetStat"
+  :ret :u32 :args ((client :addr) (block :addr) (path :addr) (stat :addr) (err-mask :u32)))
+(defsvc-decl 138 fs-get-stat-file "FSGetStatFile"
+  :ret :u32 :args ((client :addr) (block :addr) (handle :u32) (stat :addr) (err-mask :u32)))
+(defsvc-decl 139 fs-read-file "FSReadFile"
+  :ret :u32 :args ((client :addr) (block :addr) (buf :addr) (size :u32) (count :u32)
+                   (handle :u32) (unk1 :u32) (err-mask :u32)))
+(defsvc-decl 140 fs-read-file-pos "FSReadFileWithPos"
+  :ret :u32 :args ((client :addr) (block :addr) (buf :addr) (size :u32) (count :u32)
+                   (pos :u32) (handle :u32) (unk1 :u32) (err-mask :u32)))
+(defsvc-decl 141 fs-get-pos-file "FSGetPosFile"
+  :ret :u32 :args ((client :addr) (block :addr) (handle :u32) (out-pos :addr) (err-mask :u32)))
+(defsvc-decl 142 fs-set-pos-file "FSSetPosFile"
+  :ret :u32 :args ((client :addr) (block :addr) (handle :u32) (pos :u32) (err-mask :u32)))
+(defsvc-decl 143 fs-change-dir "FSChangeDir"
+  :ret :u32 :args ((client :addr) (block :addr) (path :addr) (err-mask :u32)))
+
+;; System settings (MCP, UC), KPAD/VPAD, ProcUI and GX2 timing/fence [WUT]
+(defsvc-decl 144 mcp-open "MCP_Open" :ret :u32 :args ())
+(defsvc-decl 145 mcp-close "MCP_Close" :ret :u32 :args ((handle :u32)))
+(defsvc-decl 146 mcp-get-sysprod "MCP_GetSysProdSettings"
+  :ret :u32 :args ((handle :u32) (out :addr)))
+(defsvc-decl 147 uc-open "UCOpen" :ret :u32 :args ())
+(defsvc-decl 148 uc-close "UCClose" :ret :u32 :args ((handle :u32)))
+(defsvc-decl 149 uc-read-sysconfig "UCReadSysConfig"
+  :ret :u32 :args ((handle :u32) (count :u32) (settings :addr)))
+(defsvc-decl 150 kpad-init-ex "KPADInitEx" :aliases ("KPADInit")
+  :ret :void :args ((buf :addr) (count :u32)))
+(defsvc-decl 151 kpad-get-mpls-size "KPADGetMplsWorkSize" :ret :u32 :args ())
+(defsvc-decl 152 kpad-set-mpls-work "KPADSetMplsWorkarea" :ret :void :args ((buf :addr)))
+(defsvc-decl 153 kpad-read-ex "KPADReadEx" :aliases ("KPADRead")
+  :ret :u32 :args ((chan :u32) (data :addr) (count :u32) (err-out :addr)))
+(defsvc-decl 154 vpad-get-tp-cal "VPADGetTPCalibratedPoint"
+  :ret :void :args ((chan :u32) (cal-out :addr) (uncal-in :addr)))
+(defsvc-decl 155 procui-reg-cb "ProcUIRegisterCallback" :aliases ("ProcUIRegisterCallbackCore")
+  :ret :void :args ((cb-type :u32) (cb :addr) (param :addr) (prio :u32)))
+(defsvc-decl 156 os-enable-home-menu "OSEnableHomeButtonMenu" :ret :u32 :args ((enable :u32)))
+(defsvc-decl 157 os-is-home-menu "OSIsHomeButtonMenuEnabled" :ret :u32 :args ())
+(defsvc-decl 158 gx2-draw-done "GX2DrawDone" :ret :u32 :args ())
+(defsvc-decl 159 gx2-sample-gpu-cycle "GX2SampleTopGPUCycle" :aliases ("GX2SampleBottomGPUCycle")
+  :ret :void :args ((out-ptr :addr)))
+(defsvc-decl 160 gx2-gpu-to-cpu-time "GX2GPUTimeToCPUTime" :ret :u64 :args ((gpu-time :u64)))
+(defsvc-decl 161 gx2-set-gpu-fence "GX2SetGPUFence"
+  :ret :void :args ((mem :addr) (mask :u32) (op :u32) (val :u32)))
+
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
   `(progn

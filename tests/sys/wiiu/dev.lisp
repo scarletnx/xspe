@@ -218,7 +218,7 @@
   (chk "thr-resume" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
   ;; Switch to higher-priority worker, run its 4 instructions (stw, addi, blr, sc->OSExitThread), switch back
   (chk "thr-switch-in" (cafe-sched-switch (cur-cpu)) 1)
-  (dotimes (i 6)
+  (dotimes (i 4)
     (wiiu-step-one (cur-cpu) 1))
   (chk "thr-worker-wrote" (wiiu-read32 #x10300720) 41)
   (setf (aref (ppu-gpr (cur-cpu)) 3) #x10420000
@@ -439,6 +439,58 @@
   (chk "dual-drc-px" (wiiu-dual-pixel 213 720) #x445566)
   (chk "dual-pillar-left" (wiiu-dual-pixel 0 720) 0)
   (chk "dual-pillar-right" (wiiu-dual-pixel 1067 720) 0)
+
+  ;; MCP_GetSysProdSettings, UCReadSysConfig, GX2 timing, KPAD and FS path confinement [WUT]
+  (let ((sysp #x10300600)
+        (uc #x10300680)
+        (ucval #x10300700)
+        (cyc #x10300710)
+        (kerr #x10300720)
+        (badp #x10300730)
+        (fh #x10300760))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 1
+          (aref (ppu-gpr (cur-cpu)) 4) sysp)
+    (cafe-dispatch (cur-cpu) +cafe-mcp-get-sysprod+)
+    (chk "mcp-ret" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    (chk "mcp-region" (wiiu-read32 (+ sysp 8)) 2)
+    (chk "mcp-ntsc" (wiiu-read8 (+ sysp #x10)) 78)
+    ;; UCReadSysConfig for "cafe.language" (u32 -> 1 English)
+    (let ((s "cafe.language"))
+      (dotimes (i (length s)) (wiiu-write8 (+ uc i) (char-code (char s i))))
+      (wiiu-write8 (+ uc (length s)) 0))
+    (wiiu-write32 (+ uc #x44) 3) ; UC_DATATYPE_UNSIGNED_INT
+    (wiiu-write32 (+ uc #x4C) 4)
+    (wiiu-write32 (+ uc #x50) ucval)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 1
+          (aref (ppu-gpr (cur-cpu)) 4) 1
+          (aref (ppu-gpr (cur-cpu)) 5) uc)
+    (cafe-dispatch (cur-cpu) +cafe-uc-read-sysconfig+)
+    (chk "uc-ret" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    (chk "uc-lang" (wiiu-read32 ucval) 1)
+    ;; GX2SampleTopGPUCycle + GX2GPUTimeToCPUTime + KPADReadEx
+    (wiiu-write32 cyc #xDEADBEEF)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) cyc)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-sample-gpu-cycle+)
+    (chk "gx2-cyc-hi" (wiiu-read32 cyc) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 1
+          (aref (ppu-gpr (cur-cpu)) 6) kerr)
+    (cafe-dispatch (cur-cpu) +cafe-kpad-read-ex+)
+    (chk "kpad-samples" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    (chk "kpad-err" (wiiu-read32 kerr) #xFFFFFFFE)
+    ;; FSOpenFile rejects traversal ("/vol/content/../secret") with FS_STATUS_NOT_FOUND (-6)
+    (let ((p "/vol/content/../secret"))
+      (dotimes (i (length p)) (wiiu-write8 (+ badp i) (char-code (char p i))))
+      (wiiu-write8 (+ badp (length p)) 0))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) badp
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) fh
+          (aref (ppu-gpr (cur-cpu)) 8) 0)
+    (cafe-dispatch (cur-cpu) +cafe-fs-open-file+)
+    (chk "fs-dotdot-reject" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFA))
 
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0

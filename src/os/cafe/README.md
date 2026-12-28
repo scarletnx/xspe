@@ -8,8 +8,9 @@ names no board: the board gives the guest's memory, the screens and the pad as h
 | File | Contents |
 | --- | --- |
 | `package.lisp` | the package and where the call thunks are |
-| `svc.lisp` | every call, declared once with `defsvc-decl`: coreinit, gx2, vpad, proc_ui, fs, save |
+| `svc.lisp` | every call, declared once with `defsvc-decl`: coreinit, gx2, vpad, kpad, proc_ui, mcp, uc, fs, save |
 | `thread.lisp` | Cafe OS guest threads on `src/core/sched` (`OSCreateThread`, `OSResumeThread`, `OSJoinThread`, blocking sync) |
+| `fs.lisp` | Cafe OS host filesystem (`/vol/content`) backed by `src/lib` `host-file-*` |
 | `hle.lisp` | the board's hooks, the heap, `OSReport`, `OSScreen`, `defcafe`, the calls and the import lookup |
 
 A program's function import (`.fimport_*`) of a symbol that no declaration names gets a deduplicated named stub thunk,

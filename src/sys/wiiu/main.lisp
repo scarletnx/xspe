@@ -6,11 +6,14 @@
 
 (in-package :sys.wiiu.main)
 
-(declaim (type u64 *opt-hash*))
+(declaim (type u64 *opt-hash*)
+         (type u32 *opt-content*))
 (defparameter *opt-hash* 0)
+(defparameter *opt-content* 0)
 
 (define-machine-options "IMAGE: a Cafe OS RPX/RPL (.rpx/.rpl) or big-endian 32-bit PowerPC ELF (.elf)"
-  (:number "--frame-hash" *opt-hash* "N" "print a hash of the TV picture every N frames (default 0: never)"))
+  (:number "--frame-hash" *opt-hash* "N" "print a hash of the TV picture every N frames (default 0: never)")
+  (:path "--content" *opt-content* "DIR" "extracted Wii U title content/ directory mounted at /vol/content (default: sibling content/ beside IMAGE)"))
 
 (define-state :packages (:sys.wiiu :os.cafe))
 
@@ -32,6 +35,15 @@
 (defun machine-boot ()
   (apply-options)
   (wiiu-reset)
+  (if (/= *opt-content* 0)
+      (let ((p (stage-path-arg *opt-content*)))
+        (declare (type u32 p))
+        (when (> *path-arg-len* 0)
+          (cafe-fs-set-root p *path-arg-len*)))
+      (let ((p (stage-path-arg *opt-image*)))
+        (declare (type u32 p))
+        (when (> *path-arg-len* 0)
+          (cafe-fs-set-root-from-image p *path-arg-len*))))
   (let ((r (wiiu-load-file *opt-image*)))
     (when (= r 0) (wiiu-boot))
     r))

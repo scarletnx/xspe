@@ -48,6 +48,14 @@
     #:+cafe-os-is-thread-suspended+ #:+cafe-os-check-active-threads+
     #:+cafe-os-init-mutex-ex+ #:+cafe-os-init-cond+ #:+cafe-os-init-cond-ex+
     #:+cafe-os-wait-cond+ #:+cafe-os-signal-cond+
+    #:+cafe-fs-open-file+ #:+cafe-fs-close-file+ #:+cafe-fs-get-stat+ #:+cafe-fs-get-stat-file+
+    #:+cafe-fs-read-file+ #:+cafe-fs-read-file-pos+ #:+cafe-fs-get-pos-file+ #:+cafe-fs-set-pos-file+
+    #:+cafe-fs-change-dir+
+    #:+cafe-mcp-open+ #:+cafe-mcp-close+ #:+cafe-mcp-get-sysprod+
+    #:+cafe-uc-open+ #:+cafe-uc-close+ #:+cafe-uc-read-sysconfig+
+    #:+cafe-kpad-init-ex+ #:+cafe-kpad-get-mpls-size+ #:+cafe-kpad-set-mpls-work+ #:+cafe-kpad-read-ex+
+    #:+cafe-vpad-get-tp-cal+ #:+cafe-procui-reg-cb+ #:+cafe-os-enable-home-menu+ #:+cafe-os-is-home-menu+
+    #:+cafe-gx2-draw-done+ #:+cafe-gx2-sample-gpu-cycle+ #:+cafe-gx2-gpu-to-cpu-time+ #:+cafe-gx2-set-gpu-fence+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
@@ -58,6 +66,7 @@
     #:cafe-reset #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch
     #:cafe-sched-ready-count #:cafe-sched-wake-due #:cafe-say-top-calls
+    #:cafe-fs-set-root #:cafe-fs-set-root-from-image #:*fs-opens* #:*fs-reads* #:*fs-misses*
     #:*cafe-calls* #:*cafe-unk-calls* #:*cafe-threads-created* #:*cafe-context-switches*
     #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
 
