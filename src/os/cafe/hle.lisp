@@ -126,12 +126,20 @@
 (defconstant +heap-start+ #x12000000)
 (defconstant +heap-end+ (if (< (build-value :mem-size #x100000000) #x50000000) #x14000000 #x4E000000))
 
-(declaim (type u32 *cafe-calls* *os-report-len* *heap-ptr*)
-         (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*))
+(defconstant +cafe-data-end+ (- (+ +hle-thunk-base+ +hle-thunk-size+) 64))
+(defconstant +cafe-data-max+ 256)
+
+(declaim (type u32 *cafe-calls* *os-report-len* *heap-ptr* *cafe-data-cursor* *cafe-data-count*)
+         (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*)
+         (type (simple-array (unsigned-byte 32) (256)) *cafe-data-hashes* *cafe-data-addrs*))
 (defparameter *cafe-calls* 0)
 (defparameter *os-report-len* 0)
 (defparameter *os-report-buf* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *heap-ptr* +heap-start+)
+(defparameter *cafe-data-cursor* +hle-data-base+)
+(defparameter *cafe-data-count* 0)
+(defparameter *cafe-data-hashes* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cafe-data-addrs* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun cafe-thunk-addr (id)
   "Guest address of Cafe OS HLE thunk slot ID."
@@ -148,8 +156,13 @@
   nil)
 
 (defun cafe-reset ()
-  (setq *cafe-calls* 0 *os-report-len* 0 *heap-ptr* +heap-start+)
+  (setq *cafe-calls* 0 *os-report-len* 0 *heap-ptr* +heap-start+
+        *cafe-data-cursor* +hle-data-base+ *cafe-data-count* 0)
   (dotimes (i 1024) (setf (aref *os-report-buf* i) 0))
+  (dotimes (i +cafe-data-max+)
+    (setf (aref *cafe-data-hashes* i) 0 (aref *cafe-data-addrs* i) 0))
+  (dotimes (i #x2000)
+    (mem-write 32 (wrap 32 (+ +hle-data-base+ (* i 4))) 0))
   (cafe-install-thunks)
   nil)
 
@@ -429,7 +442,33 @@
      (defun cafe-register-import (name-backing-addr)
        "Return the guest thunk address for Cafe OS import symbol at NAME-BACKING-ADDR."
        (declare (type u32 name-backing-addr))
-       (cafe-thunk-addr (cafe-lookup-import name-backing-addr)))))
+       (cafe-thunk-addr (cafe-lookup-import name-backing-addr)))
+     (defun cafe-register-data-import (name-backing-addr)
+       "Return the guest data slot address for a Cafe OS .dimport_* symbol at NAME-BACKING-ADDR.
+Known function-pointer exports (e.g. MEMAllocFromDefaultHeap) hold their thunk address;
+unknown data imports resolve to a deduplicated zeroed guest RAM slot."
+       (declare (type u32 name-backing-addr))
+       (let ((h (cafe-fnv32-guest name-backing-addr)))
+         (declare (type u32 h))
+         (dotimes (i *cafe-data-count*)
+           (when (= (aref *cafe-data-hashes* i) h)
+             (return-from cafe-register-data-import (aref *cafe-data-addrs* i))))
+         (let* ((id (cafe-lookup-import name-backing-addr))
+                (known (/= id +cafe-unknown-stub+))
+                (sz (if known 4 64))
+                (al (if known 4 16))
+                (cur (logand (+ *cafe-data-cursor* (- al 1)) (lognot (- al 1))))
+                (slot (if (<= (+ cur sz) +cafe-data-end+) cur +cafe-data-end+)))
+           (declare (type u32 id sz al cur slot))
+           (when (<= (+ cur sz) +cafe-data-end+)
+             (setq *cafe-data-cursor* (+ cur sz)))
+           (when known
+             (mem-write 32 slot (cafe-thunk-addr id)))
+           (when (< *cafe-data-count* +cafe-data-max+)
+             (setf (aref *cafe-data-hashes* *cafe-data-count*) h
+                   (aref *cafe-data-addrs* *cafe-data-count*) slot
+                   *cafe-data-count* (+ *cafe-data-count* 1)))
+           slot)))))
 
 (define-cafe-imports)
 

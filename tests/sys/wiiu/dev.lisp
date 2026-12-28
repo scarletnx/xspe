@@ -17,6 +17,7 @@
   (chk "core1-pir" (aref (ppu-spr *core1*) +spr-pir+) 1)
   (chk "core2-pir" (aref (ppu-spr *core2*) +spr-pir+) 2)
   (chk "core2-upir" (aref (ppu-spr *core2*) +spr-upir+) 2)
+  (chk "core1-hid2" (ppu-hid2 *core1*) #xE0000000)
 
   ;; 2. MEM1 virtual (F4000000h) and physical mirror (00000000h)
   (wiiu-write32 #xF4001000 #xDEADBEEF)
@@ -52,16 +53,35 @@
   (wiiu-write16 #xF4100000 #xF800)      ; pure red
   (chk "tv-rgb565-px" (tv-pixel 0 0) #xFF0000)
 
-  ;; 6. Cafe OS symbol lookup & HLE thunk installation
-  (let ((saddr +stage-base+))
+  ;; 6. Cafe OS symbol lookup, HLE thunk installation & .dimport_* data import slots
+  (let ((saddr stage-base))
     (let ((bytes '(79 83 71 101 116 67 111 114 101 73 100 0))) ; "OSGetCoreId\0"
       (let ((i 0))
         (dolist (b bytes)
           (mem-write 8 (+ saddr i) b)
           (setq i (+ i 1)))))
     (chk "lookup-coreid" (cafe-lookup-import saddr) +cafe-os-get-core-id+)
+    (chk "thunk-base" +hle-thunk-base+ #x0F000000)
     (chk "thunk-sc" (wiiu-read32 (cafe-thunk-addr +cafe-os-get-core-id+)) #x44000002)
-    (chk "thunk-blr" (wiiu-read32 (+ (cafe-thunk-addr +cafe-os-get-core-id+) 4)) #x4E800020))
+    (chk "thunk-blr" (wiiu-read32 (+ (cafe-thunk-addr +cafe-os-get-core-id+) 4)) #x4E800020)
+    ;; Data import for known function-pointer export MEMAllocFromDefaultHeap
+    (let ((dbytes '(77 69 77 65 108 108 111 99 70 114 111 109 68 101 102 97 117 108 116 72 101 97 112 0)))
+      (let ((i 0))
+        (dolist (b dbytes)
+          (mem-write 8 (+ saddr 64 i) b)
+          (setq i (+ i 1)))))
+    (let* ((d1 (cafe-register-data-import (+ saddr 64)))
+           (d2 (cafe-register-data-import (+ saddr 64))))
+      (chk "dimport-dedup" d1 d2)
+      (chk "dimport-fnptr" (wiiu-read32 d1) (cafe-thunk-addr +cafe-os-alloc+)))
+    ;; Data import for unknown data symbol resolves to zeroed RAM slot
+    (let ((ubytes '(95 95 117 110 107 95 100 97 116 97 0))) ; "__unk_data\0"
+      (let ((i 0))
+        (dolist (b ubytes)
+          (mem-write 8 (+ saddr 128 i) b)
+          (setq i (+ i 1)))))
+    (let ((du (cafe-register-data-import (+ saddr 128))))
+      (chk "dimport-unk-zero" (wiiu-read32 du) 0)))
 
   ;; 7. Cafe OS allocator & VPAD HLE dispatch
   (setf (aref (ppu-gpr (cur-cpu)) 3) #x1000

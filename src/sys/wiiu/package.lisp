@@ -12,7 +12,6 @@
     ;; memory map (bus.lisp)
     #:+code-base+ #:+code-size+ #:+mem0-base+ #:+mem0-size+
     #:+mem1-base+ #:+mem1-size+ #:+mem2-base+ #:+mem2-size+
-    #:+stage-base+ #:+stage-size+
     #:wiiu-read8 #:wiiu-read16 #:wiiu-read32 #:wiiu-write8 #:wiiu-write16 #:wiiu-write32
     #:wiiu-peek32 #:*wiiu-unmapped*
     ;; Latte / Hollywood MMIO & display (latte.lisp)
@@ -24,4 +23,5 @@
     #:wiiu-size #:tv-pixel #:wiiu-frame-hash #:wiiu-show #:wiiu-frame #:*hash-every*
     ;; loader (loader.lisp)
     #:*wiiu-entry* #:*wiiu-image-kind* #:*wiiu-imports-bound*
+    #:*wiiu-sda-base* #:*wiiu-sda2-base* #:*wiiu-tramps*
     #:wiiu-load-bytes #:wiiu-load-file #:wiiu-boot))

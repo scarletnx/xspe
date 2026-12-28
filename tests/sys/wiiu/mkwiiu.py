@@ -52,6 +52,18 @@ def mtlr(rs):
     return (31 << 26) | (rs << 21) | (8 << 16) | (467 << 1)
 
 
+def mtctr(rs):
+    return (31 << 26) | (rs << 21) | (9 << 16) | (467 << 1)
+
+
+def bctrl():
+    return 0x4E800421
+
+
+def xor(ra, rs, rb):
+    return (31 << 26) | (rs << 21) | (ra << 16) | (rb << 11) | (316 << 1)
+
+
 def bl_placeholder():
     return 0x48000001  # patched by R_PPC_REL24
 
@@ -74,11 +86,17 @@ def build_program(use_relocs):
 
     def call(name, cafe_id):
         if use_relocs:
-            relocs.append((len(insns), name))
+            relocs.append((len(insns), name, 10))
             emit(bl_placeholder())
         else:
             emit(li(0, cafe_id))
             emit(sc())
+
+    def load_data_word(rd, name):
+        relocs.append((len(insns), name, 6))   # R_PPC_ADDR16_HA
+        emit(lis(rd, 0))
+        relocs.append((len(insns), name, 4))   # R_PPC_ADDR16_LO
+        emit(lwz(rd, 0, rd))
 
     emit(mflr(0))
     emit(stwu(1, -32, 1))
@@ -97,10 +115,16 @@ def build_program(use_relocs):
     # [12] OSGetCoreCount() -> 3
     call("OSGetCoreCount", 2)
     emit(stw(3, 12, 31))
-    # [16] OSAllocFromSystem(64*48*4, 64) -> r30 (12000000h)
+    # [16] Allocate framebuffer (64*48*4, 64) -> r30 (12000000h)
+    # In RPX mode, call via .dimport_coreinit function pointer MEMAllocFromDefaultHeap.
     emit(li(3, 64 * 48 * 4))
     emit(li(4, 64))
-    call("OSAllocFromSystem", 6)
+    if use_relocs:
+        load_data_word(12, "MEMAllocFromDefaultHeap")
+        emit(mtctr(12))
+        emit(bctrl())
+    else:
+        call("OSAllocFromSystem", 6)
     emit(mr(30, 3))
     emit(stw(30, 16, 31))
     # Configure Latte 64x48 display
@@ -135,10 +159,16 @@ def build_program(use_relocs):
         call("OSScreenPutPixelEx", 12)
     emit(li(3, 0))
     call("OSScreenFlipBuffersEx", 13)
-    # [20] sentinel 600D600Dh
+    # [20] sentinel 600D600Dh (XORed with unknown .dimport_* word in RPX mode, proving 0)
     emit(lis(5, 0x600D))
     emit(ori(5, 5, 0x600D))
+    if use_relocs:
+        load_data_word(6, "__unk_data")
+        emit(xor(5, 5, 6))
     emit(stw(5, 20, 31))
+    # [24] r13 (sdaBase) and [28] r2 (sda2Base) from SHT_RPL_FILEINFO
+    emit(stw(13, 24, 31))
+    emit(stw(2, 28, 31))
     # return 0
     emit(li(3, 0))
     emit(lwz(0, 36, 1))
@@ -153,39 +183,60 @@ def write_rpx(path):
     text_raw, relocs = build_program(use_relocs=True)
     text_z = struct.pack(">I", len(text_raw)) + zlib.compress(text_raw)
 
-    # Unique imported names
-    names = []
-    for _, nm in relocs:
-        if nm not in names:
-            names.append(nm)
+    # Separate function imports (.fimport_coreinit, R_PPC_REL24) and data imports (.dimport_coreinit)
+    fnames = []
+    dnames = []
+    for _, nm, rtype in relocs:
+        if rtype == 10:
+            if nm not in fnames:
+                fnames.append(nm)
+        else:
+            if nm not in dnames:
+                dnames.append(nm)
 
-    # Section 3: SHT_RPL_IMPORTS (.fimport_coreinit)
-    imp_data = struct.pack(">II", len(names), 0) + b"coreinit.rpl\x00"
+    # Section 2: SHT_RPL_IMPORTS (.fimport_coreinit, SHF_ALLOC | SHF_EXECINSTR)
+    fimp_data = struct.pack(">II", len(fnames), 0) + b"coreinit.rpl\x00"
+    # Section 3: SHT_RPL_IMPORTS (.dimport_coreinit, SHF_ALLOC only)
+    dimp_data = struct.pack(">II", len(dnames), 0) + b"coreinit.rpl\x00"
     # Section 4: SHT_STRTAB
     strtab = bytearray(b"\x00")
     name_offs = {}
-    for nm in names:
+    for nm in fnames + dnames:
         name_offs[nm] = len(strtab)
         strtab.extend(nm.encode("ascii") + b"\x00")
-    # Section 5: SHT_SYMTAB (index 0 null + 1 per import, shndx=2 -> imports section)
+    # Section 5: SHT_SYMTAB (index 0 null; fnames -> shndx=2; dnames -> shndx=3)
     symtab = bytearray(b"\x00" * 16)
     sym_idx = {}
-    for idx, nm in enumerate(names, start=1):
+    idx = 1
+    for nm in fnames:
         sym_idx[nm] = idx
         symtab.extend(struct.pack(">IIIBBH", name_offs[nm], 0, 0, 0x12, 0, 2))
-    # Section 6: SHT_RELA for section 1 (.text), R_PPC_REL24 (10)
+        idx += 1
+    for nm in dnames:
+        sym_idx[nm] = idx
+        symtab.extend(struct.pack(">IIIBBH", name_offs[nm], 0, 0, 0x11, 0, 3))
+        idx += 1
+    # Section 6: SHT_RELA for section 1 (.text), zlib-compressed to exercise streaming RELA unpack
     rela = bytearray()
-    for word_i, nm in relocs:
-        r_off = 0x02000000 + word_i * 4
-        r_info = (sym_idx[nm] << 8) | 10
+    for word_i, nm, rtype in relocs:
+        # ADDR16_* relocs patch the low halfword (+2) of the big-endian PowerPC instruction
+        r_off = 0x02000000 + word_i * 4 + (2 if rtype in (4, 5, 6) else 0)
+        r_info = (sym_idx[nm] << 8) | rtype
         rela.extend(struct.pack(">III", r_off, r_info, 0))
+    rela_z = struct.pack(">I", len(rela)) + zlib.compress(bytes(rela))
+    # Section 7: SHT_RPL_FILEINFO (magic 0xCAFE0402, sdaBase 0x10568600, sda2Base 0x10008000)
+    fileinfo = struct.pack(
+        ">12I",
+        0xCAFE0402, len(text_raw) + 0x1000, 0x20, 0, 0x100, 0, 4, 0, 0,
+        0x10568600, 0x10008000, 0x00040000,
+    )
 
-    # Layout: ELF32 header (52) + 6 section headers (240) + payloads
+    # Layout: ELF32 header (52) + 8 section headers (320) + payloads
     ehdr_sz = 52
-    shnum = 6
+    shnum = 8
     shoff = ehdr_sz
     cur = shoff + shnum * 40
-    payloads = [b"", text_z, imp_data, bytes(strtab), bytes(symtab), bytes(rela)]
+    payloads = [b"", text_z, fimp_data, dimp_data, bytes(strtab), bytes(symtab), rela_z, fileinfo]
     offsets = []
     for p in payloads:
         offsets.append(cur)
@@ -202,14 +253,18 @@ def write_rpx(path):
         struct.pack(">IIIIIIIIII", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
         # 1: .text (PROGBITS, ALLOC|EXEC|RPL_ZLIB)
         struct.pack(">IIIIIIIIII", 0, 1, 0x08000006, 0x02000000, offsets[1], len(text_z), 0, 0, 4, 0),
-        # 2: .fimport_coreinit (SHT_RPL_IMPORTS)
-        struct.pack(">IIIIIIIIII", 0, 0x80000002, 0, 0, offsets[2], len(imp_data), 0, 0, 4, 0),
-        # 3: .strtab (SHT_STRTAB)
-        struct.pack(">IIIIIIIIII", 0, 3, 0, 0, offsets[3], len(strtab), 0, 0, 1, 0),
-        # 4: .symtab (SHT_SYMTAB, sh_link=3)
-        struct.pack(">IIIIIIIIII", 0, 2, 0, 0, offsets[4], len(symtab), 3, 1, 4, 16),
-        # 5: .rela.text (SHT_RELA, sh_link=4, sh_info=1)
-        struct.pack(">IIIIIIIIII", 0, 4, 0, 0, offsets[5], len(rela), 4, 1, 4, 12),
+        # 2: .fimport_coreinit (SHT_RPL_IMPORTS, ALLOC|EXEC)
+        struct.pack(">IIIIIIIIII", 0, 0x80000002, 0x6, 0, offsets[2], len(fimp_data), 0, 0, 4, 0),
+        # 3: .dimport_coreinit (SHT_RPL_IMPORTS, ALLOC only)
+        struct.pack(">IIIIIIIIII", 0, 0x80000002, 0x2, 0, offsets[3], len(dimp_data), 0, 0, 4, 0),
+        # 4: .strtab (SHT_STRTAB)
+        struct.pack(">IIIIIIIIII", 0, 3, 0, 0, offsets[4], len(strtab), 0, 0, 1, 0),
+        # 5: .symtab (SHT_SYMTAB, sh_link=4)
+        struct.pack(">IIIIIIIIII", 0, 2, 0, 0, offsets[5], len(symtab), 4, 1, 4, 16),
+        # 6: .rela.text (SHT_RELA, RPL_ZLIB, sh_link=5, sh_info=1)
+        struct.pack(">IIIIIIIIII", 0, 4, 0x08000000, 0, offsets[6], len(rela_z), 5, 1, 4, 12),
+        # 7: SHT_RPL_FILEINFO
+        struct.pack(">IIIIIIIIII", 0, 0x80000004, 0, 0, offsets[7], len(fileinfo), 0, 0, 4, 0),
     ]
     with open(path, "wb") as f:
         f.write(ehdr)

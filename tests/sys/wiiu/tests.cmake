@@ -5,7 +5,7 @@
 #   renders a 64x48 TV framebuffer and exits cleanly;
 # - wiiu_kit_rpx / wiiu_kit_elf: runs a zlib-compressed Cafe OS .rpx (with RPL imports/relocations)
 #   and a big-endian PowerPC ELF32 through the compiled kit.wiiu.espresso.hle binary.
-# The Wii U's backing RAM (MEM1 0, code 02000000h, staging 04000000h, inflate 06000000h, MEM0+LC 08000000h,
+# The Wii U's backing RAM (MEM1 0, code 02000000h, MEM0+LC 08000000h, Cafe OS HLE 0F000000h,
 # MEM2 10000000h) fits in a 1 GiB / 512 MiB window (XSPE_PLATFORM=lv2).
 xspe_eval_test(wiiu_ownmem ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/isa/ppc/package.lisp ${PROJECT_SOURCE_DIR}/src/os/cafe/package.lisp
@@ -29,7 +29,7 @@ if(XSPE_MACHINE STREQUAL "wiiu" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x10200000 ${wiiu_out}/test.rpx)
         set_tests_properties(wiiu_kit_rpx PROPERTIES FIXTURES_REQUIRED wiiu_mkimg
-            PASS_REGULAR_EXPRESSION "size 64x48.*peek 10200000 70010201\npeek 10200004 CAFE0021\npeek 10200008 00000001\npeek 1020000C 00000003\npeek 10200010 12000000\npeek 10200014 600D600D")
+            PASS_REGULAR_EXPRESSION "size 64x48.*peek 10200000 70010201\npeek 10200004 CAFE0021\npeek 10200008 00000001\npeek 1020000C 00000003\npeek 10200010 12000000\npeek 10200014 600D600D\npeek 10200018 10568600\npeek 1020001C 10008000")
         add_test(NAME wiiu_kit_elf
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x10200000 ${wiiu_out}/test.elf)

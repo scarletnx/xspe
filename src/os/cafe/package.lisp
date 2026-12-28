@@ -4,8 +4,8 @@
 (defpackage :os.cafe
   (:use :cl :core :lib :isa.ppc)
   (:export
-    ;; where the call thunks are (a board's memory map takes them from here)
-    #:+hle-thunk-base+ #:+hle-thunk-size+
+    ;; where the call thunks and data import slots are (a board's memory map takes them from here)
+    #:+hle-thunk-base+ #:+hle-thunk-size+ #:+hle-data-base+
     ;; the table of calls (svc.lisp)
     #:defsvc-decl #:*svc-decls* #:svc-decl #:svc-decl-by-name #:svc-arg
     #:+cafe-exit+ #:+cafe-os-get-core-id+ #:+cafe-os-get-core-count+ #:+cafe-os-get-time+ #:+cafe-os-get-tick+
@@ -22,11 +22,14 @@
     #:cafe-hw-set-tv-size #:cafe-hw-set-tv-format #:cafe-hw-set-enable #:cafe-hw-flip #:cafe-hw-vsync
     #:cafe-hw-swap-count #:cafe-hw-flip-count #:cafe-hw-vbl-count #:cafe-hw-pad-hold
     ;; what a board calls (hle.lisp)
-    #:cafe-reset #:cafe-register-import #:cafe-lookup-import #:cafe-thunk-addr #:cafe-dispatch
+    #:cafe-reset #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
+    #:cafe-thunk-addr #:cafe-dispatch
     #:*cafe-calls* #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
 
 (in-package :os.cafe)
 
-;; the thunks that the imports are bound to: 64 KiB of guest memory, within R_PPC_REL24's reach of a program
-(defconstant +hle-thunk-base+ #x03F00000)
+;; Cafe OS system RPL HLE area (64 KiB, clear of RPX .text at 02000000h..07FFFFFFh and MMIO):
+;; lower 32 KiB holds 8-byte (sc; blr) function thunks; upper 32 KiB holds .dimport_* data slots.
+(defconstant +hle-thunk-base+ #x0F000000)
 (defconstant +hle-thunk-size+ #x00010000)
+(defconstant +hle-data-base+  (+ +hle-thunk-base+ #x8000))
