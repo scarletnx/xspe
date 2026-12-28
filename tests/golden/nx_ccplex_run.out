@@ -42,5 +42,15 @@ ok reads: the last one kept, in the ring, a hint of a wait: IRAM's end, a device
 ok writes in the ring: IRAM, a device, TZRAM, a device, DRAM
 ok a core's accesses give no line
 ok with --log 3 they do
+ok turns of 7: a timer that the core itself starts: as single steps from every start
+ok turns of 7: an IRQ acknowledged: as single steps from every start
+ok turns of 7: stores to DRAM: as single steps from every start
+ok turns of 7: 32 steps of three cores at work
+ok each did 32
+ok and no more
+ok turns of 7: a core that goes to sleep
+ok it waits
+ok turns of 7: an event reaches all that wait
+ok the same twice
 nx_ccplex_run: all passed
 [exit 0]

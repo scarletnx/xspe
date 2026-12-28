@@ -78,7 +78,10 @@
 (defparameter *ccplex-stopped* 0)       ; the cores stopped on a refusal, a bit each
 (declaim (type u32 *ccplex-rate*))
 (defparameter *ccplex-rate* 1)          ; A57 instructions per BPMP tick (speed model, not a cycle count)
-(define-run-variables *ccplex-rate*)
+;; the steps a core at work takes before the next one at work has its turn. Real cores run at the same time, with no
+;; order between them but what barriers and events make, so any number is one of their orders; 1 is the finest
+(defparameter *ccplex-quantum* 64)
+(define-run-variables *ccplex-rate* *ccplex-quantum*)
 ;; the last all-quiet step's inputs and the cores whose count it raised
 (defparameter *ccplex-cache-valid* 0)
 (defparameter *ccplex-cache-irq* 0)
@@ -587,24 +590,41 @@
     (flow-cpu-sync n 0 0 0 (a64-wait c)))
   nil)
 
-(defun ccplex-insn (n irq fiq)
-  "core N, which runs, steps with IRQ and FIQ on its inputs; what its new state asks for is done"
-  (declare (type u32 n irq fiq))
-  (let ((c (aref *ccplex* n)))
+;; alone while nothing it does reaches an input of a core: the loop compares those that CCPLEX-STRETCH names
+(defun ccplex-burst (n irq fiq most)
+  "core N, which runs, steps up to MOST times (1 or more) with IRQ and FIQ on its inputs, to the step that changed an
+   input of a core or after which it waits or was refused; what its new state asks for is done -> the steps done"
+  (declare (type u32 n irq fiq most))
+  (let ((c (aref *ccplex* n)) (el 0) (ran 0) (on 1)
+        (touch *soc-touch-gen*) (tgen (a64-timer-gen))
+        (irqout (gic-irq-out *gic*)) (fiqout (gic-fiq-out *gic*)))
+    (declare (type u32 el ran on irqout fiqout) (type u64 touch tgen))
     (setq *soc-cpu* n)
     (setf (a64-irq c) irq (a64-fiq c) fiq)
-    (let ((el (a64-el c)))
+    (loop while (= on 1) do
+      (setq el (a64-el c))
       (a64-step c)
+      (setq ran (+ ran 1))
       (unless (= *ccplex-watch-said* *a64-watch-n*)
         (ccplex-say-watch n c))
       (unless (= (a64-el c) el)
         (when (> (a64-el c) el) (ccplex-note-entry n c el))
         (when (and (= (a64-el c) 0) (>= *fmt-verbose* 2))
-          (ccplex-note-return n c))))
+          (ccplex-note-return n c)))
+      (unless (and (< ran most) (= (a64-wait c) 0) (= (a64-exc c) 0)
+                   (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)
+                   (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout))
+        (setq on 0)))
     (setq *soc-cpu* 0)
-    (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) 1))
+    (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) ran))
     (when (/= (a64-wait c) 0) (ccplex-on-wait n c))
-    (unless (= (a64-exc c) 0) (ccplex-refused n)))
+    (unless (= (a64-exc c) 0) (ccplex-refused n))
+    ran))
+
+(defun ccplex-insn (n irq fiq)
+  "core N, which runs, steps once with IRQ and FIQ on its inputs"
+  (declare (type u32 n irq fiq))
+  (ccplex-burst n irq fiq 1)
   nil)
 
 (defun ccplex-turn (n)
@@ -739,27 +759,29 @@
     awake))
 
 (defun ccplex-stretch (most)
-  "up to MOST steps of the cores at work alone -> the steps done (0: none could be). It ends with the step in
-   which one of them changed an input of a core or *SOC-HALT-GEN* (SOC-HALT-BUMP), or stopped working; the cores after it
-   have their full turns in that step, as those before it had theirs before the change"
+  "up to MOST steps of the cores at work alone -> the steps done (0: none could be). The cores take turns of
+   *CCPLEX-QUANTUM* steps. It ends with the step in which one of them changed an input of a core or *SOC-HALT-GEN*
+   (SOC-HALT-BUMP), or stopped working; the cores after it have their full turns in that step, and those before it
+   keep the rest of a turn that they have had"
   (declare (type u32 most))
   (let ((awake (ccplex-awake))
         (touch *soc-touch-gen*) (tgen (a64-timer-gen))
         (irqout (gic-irq-out *gic*)) (fiqout (gic-fiq-out *gic*))
-        (asleep 0) (ran 0) (last +ccplex-cores+))
-    (declare (type u32 awake irqout fiqout asleep ran last) (type u64 touch tgen))
+        (asleep 0) (ran 0) (turn 0) (did 0) (last +ccplex-cores+))
+    (declare (type u32 awake irqout fiqout asleep ran turn did last) (type u64 touch tgen))
     (when (= awake 0) (return-from ccplex-stretch 0))
     (setq asleep (logand *ccplex-core-raised* (lognot awake)))
     (loop while (and (< ran most) (= last +ccplex-cores+)) do
+      (setq turn (min (- most ran) *ccplex-quantum*))
       (dotimes (n +ccplex-cores+)
         (when (logbitp n awake)
-          (ccplex-insn n (ldb (byte 1 n) irqout) (ldb (byte 1 n) fiqout))
+          (setq did (ccplex-burst n (ldb (byte 1 n) irqout) (ldb (byte 1 n) fiqout) turn))
           (unless (and (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)
                        (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout)
                        (= (a64-wait (aref *ccplex* n)) 0) (= (a64-exc (aref *ccplex* n)) 0))
-            (setq last n)
+            (setq last n turn did)
             (return))))
-      (setq ran (+ ran 1)))
+      (setq ran (+ ran turn)))
     ;; the sleepers' counts: a step for each done, but the last for a core that has its full turn in it
     (dotimes (n +ccplex-cores+)
       (when (logbitp n asleep)

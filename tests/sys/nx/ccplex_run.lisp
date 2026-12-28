@@ -3,7 +3,8 @@
 ;;;;
 ;;;; A program has one event (a write, a wait, an interrupt taken). It is run the slow way up to each of its
 ;;;; first steps, then a stretch is let run, so that the event falls on the stretch's first step, on the one
-;;;; after it, and so on; the states and the steps done must be those of single steps.
+;;;; after it, and so on; the states and the steps done must be those of single steps. That holds with turns of
+;;;; one step; longer ones are tested at the end.
 
 (in-package :sys.nx.ccplex)
 
@@ -21,6 +22,7 @@
 (defconstant +flow+ #x60007000)
 (defconstant +pmc+ #x7000E400)
 
+(setq *ccplex-quantum* 1)
 (setq *fmt-verbose* 0)                        ; not each core's start
 ;; nor the state at each refusal
 (setf (fdefinition 'ccplex-say-core) (lambda (n) n nil))
@@ -241,5 +243,33 @@
   (setq *fmt-verbose* 0)
   (check "with --log 3 they do" *run-lines* 2))
 (test-notes)
+
+(defun test-quantum ()
+  "turns of more steps than one: a core alone is as before, cores together lose and win no step"
+  (setq *ccplex-quantum* 7)
+  (compare "turns of 7: a timer that the core itself starts" *prog-timer* 1 5)
+  (compare "turns of 7: an IRQ acknowledged" *prog-iar* 1 5 :prepare (lambda () (gic-spi *gic* 34 1)))
+  (compare "turns of 7: stores to DRAM" *prog-stores* 1 8)
+  (setup *prog-wfi* #xE)
+  (dotimes (i 8) (ccplex-step))
+  (setq *run-turns* 0 *run-a64-calls* 0)
+  (let ((before (loop for n below 4 collect (aref *ccplex-insns* n))))
+    (check "turns of 7: 32 steps of three cores at work" (ccplex-run 32) 32)
+    (check "each did 32" (loop for n below 4 for b in before collect (- (aref *ccplex-insns* n) b)) '(0 32 32 32))
+    (check "and no more" *run-a64-calls* 96))
+  ;; core 0 waits in its 5th step of the stretch, the others go on
+  (setup *prog-wfi* #xF)
+  (setq *run-a64-calls* 0)
+  (check "turns of 7: a core that goes to sleep" (ccplex-run 32) 32)
+  (check "it waits" (a64-wait (aref *ccplex* 0)) 1)
+  ;; core 0 sends its event: the three that wait go on, core 3 too, whose turn comes last
+  (setup *prog-sev* #xF)
+  (ccplex-run 64)
+  (check "turns of 7: an event reaches all that wait"
+         (loop for n from 1 below 4 collect (> (aref (a64-x (aref *ccplex* n)) 3) 0)) '(t t t))
+  (check "the same twice"
+         (first-difference (trace-of *prog-store* 3 (lambda () nil) 8 0 t) (trace-of *prog-store* 3 (lambda () nil) 8 0 t))
+         -1))
+(test-quantum)
 
 (format t "nx_ccplex_run: all passed~%")
