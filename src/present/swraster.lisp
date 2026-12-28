@@ -194,9 +194,16 @@
 (defparameter *sw-sf-turn* 0)
 (defparameter *sw-sf-tick* 0)
 
-(declaim (notinline present-sw-gpu-forget-slot))
+(declaim (notinline present-sw-gpu-forget-slot present-sw-gpu-vram-surfaces-p present-sw-gpu-init-shared))
 (defun present-sw-gpu-forget-slot (slot)
   "surface SLOT was dropped or reused: a GPU host clears any resident state for it"
+  (declare (type u32 slot) (ignorable slot))
+  nil)
+(defun present-sw-gpu-vram-surfaces-p ()
+  "1 when the GPU host keeps each colour surface in its own VRAM so CPU *SW-COLOR* may share base 0 on tight pools"
+  0)
+(defun present-sw-gpu-init-shared (slot)
+  "a new shared-base-0 colour surface SLOT was allocated: initialize it to 0 on GPU VRAM"
   (declare (type u32 slot) (ignorable slot))
   nil)
 
@@ -275,11 +282,13 @@
             (when (= (aref *sw-sf-dirty* slot) 1) (sw-write-back-slot slot))
             (present-sw-gpu-forget-slot slot)
             (setf (aref *sw-sf-used* slot) 0 (aref *sw-sf-dirty* slot) 0)))
-        (let ((reuse (if (and (= (aref *sw-sf-depth* slot) depth) (>= (aref *sw-sf-cap* slot) words)) 1 0)))
-          (declare (type u8 reuse))
+        (let ((reuse (if (and (= (aref *sw-sf-depth* slot) depth) (>= (aref *sw-sf-cap* slot) words)) 1 0))
+              (shared 0))
+          (declare (type u8 reuse shared))
           (when (and (= reuse 0) (> (+ words (if (= depth 1) *sw-depth-next* *sw-color-next*)) limit))
-            (sw-surfaces-forget)
-            (setq slot 0))
+            (if (and (= depth 0) (= (present-sw-gpu-vram-surfaces-p) 1))
+                (setq shared 1)
+                (progn (sw-surfaces-forget) (setq slot 0))))
           (setq *sw-sf-tick* (wrap 32 (+ *sw-sf-tick* 1)))
           (setf (aref *sw-sf-used* slot) 1 (aref *sw-sf-address* slot) address (aref *sw-sf-width* slot) width
                 (aref *sw-sf-height* slot) height (aref *sw-sf-format* slot) format (aref *sw-sf-depth* slot) depth
@@ -288,8 +297,10 @@
             (if (= depth 1)
                 (progn (setf (aref *sw-sf-base* slot) *sw-depth-next* (aref *sw-sf-cap* slot) words)
                        (setq *sw-depth-next* (+ *sw-depth-next* words)))
-                (progn (setf (aref *sw-sf-base* slot) *sw-color-next* (aref *sw-sf-cap* slot) words)
-                       (setq *sw-color-next* (+ *sw-color-next* words)))))
+                (if (= shared 1)
+                    (setf (aref *sw-sf-base* slot) 0 (aref *sw-sf-cap* slot) 0)
+                    (progn (setf (aref *sw-sf-base* slot) *sw-color-next* (aref *sw-sf-cap* slot) words)
+                           (setq *sw-color-next* (+ *sw-color-next* words))))))
           (if (= aliased 1)
               (sw-load-surface-from-guest slot alias-stride)
               (let ((b (aref *sw-sf-base* slot)))
@@ -297,8 +308,10 @@
                 (if (= depth 1)
                     (dotimes (k words)
                       (setf (aref *sw-depth* (+ b k)) 0 (aref *sw-stencil* (+ b k)) 0))
-                    (dotimes (k words)
-                      (setf (aref *sw-color* (+ b k)) 0.0)))))
+                    (if (= shared 1)
+                        (present-sw-gpu-init-shared slot)
+                        (dotimes (k words)
+                          (setf (aref *sw-color* (+ b k)) 0.0))))))
           slot)))))
 
 ;;; ---- the draw's state, taken when it begins (the workers read only these) ----------------------------
@@ -1114,7 +1127,7 @@
               (progn (setq *sw-sf-tick* (wrap 32 (+ *sw-sf-tick* 1)))
                      (setf (aref *sw-sf-stamp* hit) *sw-sf-tick*))
               (setq need-d (+ need-d (* (wrap 64 w) (wrap 64 h))))))))
-    (when (or (and (> need-c 0) (> (+ *sw-color-next* need-c) +sw-color-words+))
+    (when (or (and (> need-c 0) (= (present-sw-gpu-vram-surfaces-p) 0) (> (+ *sw-color-next* need-c) +sw-color-words+))
               (and (> need-d 0) (> (+ *sw-depth-next* need-d) +sw-depth-words+)))
       (sw-surfaces-forget))
     (dotimes (i nc)
@@ -1156,9 +1169,9 @@
 
 ;; a GPU host that mirrors the surfaces (the Adreno build's: a8raster.lisp; the AMD GPU build's: am3d.lisp):
 ;; their copies brought back before the CPU reads or writes them, its depth told of a clear
-(declaim (notinline present-sw-gpu-sync present-sw-gpu-sync-slot present-sw-gpu-cleared present-sw-gpu-clear
-                    present-sw-gpu-write-back present-sw-gpu-flip present-sw-gpu-show-guest
-                    present-sw-gpu-summary))
+(declaim (notinline present-sw-gpu-sync present-sw-gpu-sync-slot present-sw-gpu-cleared present-sw-gpu-cpu-wrote
+                    present-sw-gpu-clear present-sw-gpu-write-back present-sw-gpu-flip present-sw-gpu-show-guest
+                    present-sw-gpu-copy-surface present-sw-gpu-summary))
 (defun present-sw-gpu-summary () "the GPU host's counts, when the presenter closes" nil)
 (defun present-sw-gpu-sync () "the surfaces a GPU host holds, brought back to the CPU's memory" nil)
 (defun present-sw-gpu-sync-slot (slot depth)
@@ -1166,6 +1179,7 @@
   (declare (type u32 slot depth) (ignorable slot depth))
   (present-sw-gpu-sync))
 (defun present-sw-gpu-cleared () "the CPU cleared the draw's surfaces" nil)
+(defun present-sw-gpu-cpu-wrote () "the CPU drew into the active colour and depth targets" nil)
 (defun present-sw-gpu-clear (gfx)
   "clear on the GPU host directly -> 1 if handled, 0 to fall back to CPU clear"
   (declare (type gfx gfx) (ignorable gfx))
@@ -1182,6 +1196,10 @@
   "a picture the machine's CPU wrote in guest memory at EA (bytes A R G B, rows of PITCH bytes), shown by the GPU
    host from there -> 1, or 0: the machine makes it with PRESENT-PICTURE"
   (declare (type u32 ea width height pitch) (ignorable ea width height pitch))
+  0)
+(defun present-sw-gpu-copy-surface (src-slot dst-slot x0 y0 w h)
+  "copy W x H rectangle from colour surface SRC-SLOT at (X0, Y0) into DST-SLOT at (0, 0) on the GPU host -> 1 or 0"
+  (declare (type u32 src-slot dst-slot x0 y0 w h) (ignorable src-slot dst-slot x0 y0 w h))
   0)
 
 (defun present-sw-clear (gfx)
@@ -1702,13 +1720,12 @@
       (setq *sw-draws* (wrap 32 (+ *sw-draws* 1)) *sw-card-draws* (wrap 32 (+ *sw-card-draws* 1))
             *sw-tris* (wrap 32 (+ *sw-tris* *sw-ntri*)))
       (return-from present-sw-draw 1))
-    (when (= *sw-zpass-on* 1)
-      (dotimes (i *sw-ncolor*) (present-sw-gpu-sync-slot (aref *sw-cslot* i) 0))
-      (when (< *sw-dslot* +sw-surfaces+) (present-sw-gpu-sync-slot *sw-dslot* 1)))
     (present-sw-pixels-begin gfx)
     (dotimes (u 20)
       (when (= (aref *sw-tx-on* u) 1)
         (present-sw-texture-back u)))
+    (dotimes (i *sw-ncolor*) (present-sw-gpu-sync-slot (aref *sw-cslot* i) 0))
+    (when (< *sw-dslot* +sw-surfaces+) (present-sw-gpu-sync-slot *sw-dslot* 1))
     (setq *sw-tiles-x* (ceiling (- *sw-rx1* *sw-rx0*) +sw-tile+))
     ;; Prepare CPU fragment lanes lazily on the main thread before parallel tile workers run
     (present-sw-quads-p)
@@ -1720,6 +1737,7 @@
           (dotimes (tile ntiles)
             (declare (independent))
             (sw-tile tile 0))))
+    (present-sw-gpu-cpu-wrote)
     (dotimes (w 32) (setq *sw-frag-total* (+ *sw-frag-total* (aref *sw-frags* w))))
     (when (= *sw-zpass-on* 1)
       (dotimes (w 32) (setq *sw-zpass-count* (+ *sw-zpass-count* (aref *sw-zpass-w* w))))))
@@ -1999,6 +2017,50 @@
 (defmacro maybe-touch-visible-sw ()
   (let ((sym (and (find-package :lib) (find-symbol "KIT-TOUCH-VISIBLE-P" :lib))))
     (if sym `(,sym) 0)))
+
+(defun present-sw-copy-surface (src-addr src-w src-h fmt dst-addr x0 y0 w h)
+  "copy W x H pixels from colour surface SRC-ADDR (SRC-W x SRC-H, FMT) at (X0, Y0) into colour surface
+   DST-ADDR (W x H, FMT) -> 1, or 0 when source is missing or destination cannot be allocated"
+  (declare (type u64 src-addr dst-addr) (type u32 src-w src-h fmt x0 y0 w h))
+  (when (or (= w 0) (= h 0) (> (+ x0 w) src-w) (> (+ y0 h) src-h))
+    (return-from present-sw-copy-surface 0))
+  (let ((src (sw-surface-find src-addr src-w src-h fmt 0)))
+    (declare (type u8 src))
+    (when (= src +sw-surfaces+)
+      (return-from present-sw-copy-surface 0))
+    ;; Drop any stale surface at DST-ADDR with different dimensions before reallocating
+    (dotimes (i +sw-surfaces+)
+      (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0)
+                 (= (aref *sw-sf-address* i) dst-addr)
+                 (or (/= (aref *sw-sf-width* i) w) (/= (aref *sw-sf-height* i) h) (/= (aref *sw-sf-format* i) fmt)))
+        (present-sw-gpu-forget-slot i)
+        (setf (aref *sw-sf-used* i) 0 (aref *sw-sf-dirty* i) 0)))
+    (let* ((dst-existed (if (< (sw-surface-find dst-addr w h fmt 0) +sw-surfaces+) 1 0))
+           (dst (sw-surface dst-addr w h fmt 0)))
+      (declare (type u8 dst-existed dst))
+      (when (or (= dst +sw-surfaces+) (= (aref *sw-sf-used* src) 0) (/= (aref *sw-sf-address* src) src-addr))
+        (return-from present-sw-copy-surface 0))
+      (when (= (present-sw-gpu-copy-surface src dst x0 y0 w h) 1)
+        (return-from present-sw-copy-surface 1))
+      (when (or (= (aref *sw-sf-cap* src) 0) (= (aref *sw-sf-cap* dst) 0))
+        (when (= dst-existed 0)
+          (present-sw-gpu-forget-slot dst)
+          (setf (aref *sw-sf-used* dst) 0 (aref *sw-sf-dirty* dst) 0))
+        (return-from present-sw-copy-surface 0))
+      (present-sw-gpu-sync-slot src 0)
+      (present-sw-gpu-forget-slot dst)
+      (let ((sbase (aref *sw-sf-base* src))
+            (dbase (aref *sw-sf-base* dst))
+            (srow (* 4 src-w))
+            (drow (* 4 w)))
+        (declare (type u32 sbase dbase srow drow))
+        (dotimes (y h)
+          (let ((sa (+ sbase (* (+ y0 y) srow) (* 4 x0)))
+                (da (+ dbase (* y drow))))
+            (declare (type u32 sa da))
+            (dotimes (k drow)
+              (setf (aref *sw-color* (+ da k)) (aref *sw-color* (+ sa k)))))))
+      1)))
 
 (defun present-sw-flip (address width height)
   "the colour surface at guest ADDRESS shown, WIDTH x HEIGHT of it -> 1, or 0 when there is none"

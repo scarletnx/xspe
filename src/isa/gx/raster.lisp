@@ -76,17 +76,22 @@
 
 ;;; ---- the TEV ---------------------------------------------------------------------------------
 
-(defun tev-load (g)
-  "the TEV's registers PREV, C0-C2 as BP E0h-E7h hold them"
-  (declare (type flipper g))
+(defun tev-load-into (g tr)
+  "the TEV's registers PREV, C0-C2 as BP E0h-E7h hold them, loaded into register array TR"
+  (declare (type flipper g) (type (simple-array (signed-byte 16) (16)) tr))
   (dotimes (r 4)
     (let ((ra (gx-reg g TEV_REG_AR (* 2 r))) (bg (gx-reg g TEV_REG_GB (* 2 r))))
       (declare (type u32 ra bg))
-      (setf (aref (fl-tr g) (* 4 r)) (sext 11 (gx-field TEV_REG_AR red ra))
-            (aref (fl-tr g) (+ (* 4 r) 1)) (sext 11 (gx-field TEV_REG_GB green bg))
-            (aref (fl-tr g) (+ (* 4 r) 2)) (sext 11 (gx-field TEV_REG_GB blue bg))
-            (aref (fl-tr g) (+ (* 4 r) 3)) (sext 11 (gx-field TEV_REG_AR alpha ra)))))
+      (setf (aref tr (* 4 r)) (sext 11 (gx-field TEV_REG_AR red ra))
+            (aref tr (+ (* 4 r) 1)) (sext 11 (gx-field TEV_REG_GB green bg))
+            (aref tr (+ (* 4 r) 2)) (sext 11 (gx-field TEV_REG_GB blue bg))
+            (aref tr (+ (* 4 r) 3)) (sext 11 (gx-field TEV_REG_AR alpha ra)))))
   nil)
+
+(defun tev-load (g)
+  "the TEV's registers PREV, C0-C2 as BP E0h-E7h hold them"
+  (declare (type flipper g))
+  (tev-load-into g (fl-tr g)))
 
 (defun konst (g sel channel)
   "constant selection SEL (BP F6h-FDh's kcsel or kasel) in channel CHANNEL (0 r, 1 g, 2 b, 3 a)"
@@ -115,21 +120,33 @@
     (rgba (ch c (gx-field TEV_K_RG red rg)) (ch c (gx-field TEV_K_RG green rg)) (ch c (gx-field TEV_K_BA blue ba))
           (ch c (gx-field TEV_K_BA alpha ba)))))
 
+(defun tev-color-arg-tr (tr arg channel ras tex k)
+  "colour operand ARG (0-15) in channel CHANNEL (0-2) from TEV register array TR"
+  (declare (type (simple-array (signed-byte 16) (16)) tr) (type (unsigned-byte 4) arg) (type (unsigned-byte 2) channel)
+           (type u32 ras tex) (type (unsigned-byte 8) k))
+  (case arg
+    ((0 2 4 6) (aref tr (+ (* 2 arg) channel)))
+    ((1 3 5 7) (aref tr (+ (* 2 (- arg 1)) 3)))
+    (8 (ch tex channel)) (9 (ch tex 3)) (10 (ch ras channel)) (11 (ch ras 3))
+    (12 255) (13 128) (14 k) (t 0)))
+
 (defun tev-color-arg (g arg channel ras tex k)
   "colour operand ARG (0-15) in channel CHANNEL (0-2)"
   (declare (type flipper g) (type (unsigned-byte 4) arg) (type (unsigned-byte 2) channel) (type u32 ras tex)
            (type (unsigned-byte 8) k))
+  (tev-color-arg-tr (fl-tr g) arg channel ras tex k))
+
+(defun tev-alpha-arg-tr (tr arg ras tex k)
+  "alpha operand ARG (0-7) from TEV register array TR"
+  (declare (type (simple-array (signed-byte 16) (16)) tr) (type (unsigned-byte 3) arg) (type u32 ras tex)
+           (type (unsigned-byte 8) k))
   (case arg
-    ((0 2 4 6) (aref (fl-tr g) (+ (* 2 arg) channel)))
-    ((1 3 5 7) (aref (fl-tr g) (+ (* 2 (- arg 1)) 3)))
-    (8 (ch tex channel)) (9 (ch tex 3)) (10 (ch ras channel)) (11 (ch ras 3))
-    (12 255) (13 128) (14 k) (t 0)))
+    ((0 1 2 3) (aref tr (+ (* 4 arg) 3)))
+    (4 (ch tex 3)) (5 (ch ras 3)) (6 k) (t 0)))
 
 (defun tev-alpha-arg (g arg ras tex k)
   (declare (type flipper g) (type (unsigned-byte 3) arg) (type u32 ras tex) (type (unsigned-byte 8) k))
-  (case arg
-    ((0 1 2 3) (aref (fl-tr g) (+ (* 4 arg) 3)))
-    (4 (ch tex 3)) (5 (ch ras 3)) (6 k) (t 0)))
+  (tev-alpha-arg-tr (fl-tr g) arg ras tex k))
 
 ;;; ---- declarative pixel pipeline rules (DEFISA GX-PIXEL) ---------------------------------------
 
@@ -266,11 +283,10 @@
 (declaim (type gx-pixel-regs *gx-pixel-regs*))
 (defvar *gx-pixel-regs* (make-gx-pixel-regs))
 
-(defun tev-combine (a b c d env)
-  "one channel of a stage: A B C D through the operation ENV (a colour or alpha environment word)"
-  (declare (type (signed-byte 16) a b c d) (type u32 env))
-  (let ((st *gx-pixel-regs*)
-        (bias (gx-field TEV_COLOR bias env))
+(defun tev-combine-with (st a b c d env)
+  "one channel of a stage on scratch state ST: A B C D through the operation ENV"
+  (declare (type gx-pixel-regs st) (type (signed-byte 16) a b c d) (type u32 env))
+  (let ((bias (gx-field TEV_COLOR bias env))
         (sub (gx-field TEV_COLOR subtract env))
         (scale (gx-field TEV_COLOR scale env)))
     (declare (type (unsigned-byte 2) bias scale) (type (unsigned-byte 1) sub))
@@ -279,32 +295,52 @@
     (gx-pixel-step st (logior (ash sub 5) (ash scale 3) (ash bias 1)))
     (sext 32 (gxp-out st))))
 
+(defun tev-combine (a b c d env)
+  "one channel of a stage: A B C D through the operation ENV (a colour or alpha environment word)"
+  (declare (type (signed-byte 16) a b c d) (type u32 env))
+  (tev-combine-with *gx-pixel-regs* a b c d env))
+
+(defun tev-clamp-with (st v env)
+  (declare (type gx-pixel-regs st) (type (signed-byte 32) v) (type u32 env))
+  (setf (gxp-out st) (wrap 32 v))
+  (gx-pixel-step st (logior #x0100 (if (gx-flag TEV_COLOR clamp env) 1 0)))
+  (sext 32 (gxp-out st)))
+
 (defun tev-clamp (v env)
   (declare (type (signed-byte 32) v) (type u32 env))
-  (let ((st *gx-pixel-regs*))
-    (setf (gxp-out st) (wrap 32 v))
-    (gx-pixel-step st (logior #x0100 (if (gx-flag TEV_COLOR clamp env) 1 0)))
-    (sext 32 (gxp-out st))))
+  (tev-clamp-with *gx-pixel-regs* v env))
+
+(defun tev-compare-color-with (st ar ag ab br bg bb mode)
+  "whether a compare operation MODE ((scale << 1) | sub) holds for colour operands A and B, per
+   channel for 6-7: bit 0 red, 1 green, 2 blue, using scratch state ST"
+  (declare (type gx-pixel-regs st) (type (unsigned-byte 8) ar ag ab br bg bb) (type (unsigned-byte 3) mode))
+  (setf (gxp-src st) (rgba ar ag ab 0) (gxp-dst st) (rgba br bg bb 0))
+  (gx-pixel-step st (logior #x0200 mode))
+  (ldb (byte 3 0) (gxp-out st)))
 
 (defun tev-compare-color (ar ag ab br bg bb mode)
   "whether a compare operation MODE ((scale << 1) | sub) holds for colour operands A and B, per
    channel for 6-7: bit 0 red, 1 green, 2 blue"
   (declare (type (unsigned-byte 8) ar ag ab br bg bb) (type (unsigned-byte 3) mode))
-  (let ((st *gx-pixel-regs*))
-    (setf (gxp-src st) (rgba ar ag ab 0) (gxp-dst st) (rgba br bg bb 0))
-    (gx-pixel-step st (logior #x0200 mode))
-    (ldb (byte 3 0) (gxp-out st))))
+  (tev-compare-color-with *gx-pixel-regs* ar ag ab br bg bb mode))
+
+(defun tev-compare-with (st g tr cenv kc ras tex mode)
+  "TEV-COMPARE-COLOR-WITH of MODE on the colour operands A and B of a stage using TR and ST"
+  (declare (type gx-pixel-regs st) (type flipper g) (type (simple-array (signed-byte 16) (16)) tr)
+           (type u32 cenv ras tex) (type (unsigned-byte 5) kc) (type (unsigned-byte 3) mode))
+  (macrolet ((operand (field i) `(logand (tev-color-arg-tr tr (gx-field TEV_COLOR ,field cenv) ,i ras tex (konst g kc ,i)) 255)))
+    (tev-compare-color-with st (operand a 0) (operand a 1) (operand a 2) (operand b 0) (operand b 1) (operand b 2) mode)))
 
 (defun tev-compare (g cenv kc ras tex mode)
   "TEV-COMPARE-COLOR of MODE on the colour operands A and B of a stage: its colour word CENV and constant
    selection KC, RAS and TEX swapped. An alpha compare of red, green-red or blue-green-red reads them too"
   (declare (type flipper g) (type u32 cenv ras tex) (type (unsigned-byte 5) kc) (type (unsigned-byte 3) mode))
-  (macrolet ((operand (field i) `(logand (tev-color-arg g (gx-field TEV_COLOR ,field cenv) ,i ras tex (konst g kc ,i)) 255)))
-    (tev-compare-color (operand a 0) (operand a 1) (operand a 2) (operand b 0) (operand b 1) (operand b 2) mode)))
+  (tev-compare-with *gx-pixel-regs* g (fl-tr g) cenv kc ras tex mode))
 
-(defun tev-stage (g s ras0 ras1 tex)
-  "TEV stage S on a pixel whose channels are RAS0 RAS1 and whose stage texel is TEX (#xRRGGBBAA)"
-  (declare (type flipper g) (type (unsigned-byte 4) s) (type u32 ras0 ras1 tex))
+(defun tev-stage-into (g tr st s ras0 ras1 tex gap-p)
+  "TEV stage S on a pixel using register array TR and scratch state ST (thread-safe when GAP-P is 0)"
+  (declare (type flipper g) (type (simple-array (signed-byte 16) (16)) tr) (type gx-pixel-regs st)
+           (type (unsigned-byte 4) s) (type u32 ras0 ras1 tex) (type u1 gap-p))
   (let* ((order (gx-reg g TEV_ORDER (ash s -1))) (odd (logand s 1))
          (chan (gx-field2 TEV_ORDER ras0 ras1 odd order))
          (cenv (gx-reg g TEV_COLOR (* 2 s))) (aenv (gx-reg g TEV_ALPHA (* 2 s)))
@@ -320,54 +356,66 @@
     (declare (type u32 order cenv aenv ksel ras tx) (type (unsigned-byte 1) odd) (type (unsigned-byte 3) chan mode amode)
              (type (unsigned-byte 5) kc ka) (type (unsigned-byte 2) cdest adest)
              (type (signed-byte 32) out0 out1 out2 out3))
-    (when (>= chan 5) (unless (= chan 7) (gx-gap g +gap-indirect+)))
+    (when (and (= gap-p 1) (>= chan 5)) (unless (= chan 7) (gx-gap g +gap-indirect+)))
     ;; colour: each channel's operands, then all three written at once (a stage reads the registers
     ;; as they were before it)
-    (let ((cmp (if ccmp (tev-compare g cenv kc ras tx mode) 0)))
+    (let ((cmp (if ccmp (tev-compare-with st g tr cenv kc ras tx mode) 0)))
       (declare (type (unsigned-byte 3) cmp))
-      (macrolet ((carg (f) `(tev-color-arg g (gx-field TEV_COLOR ,f cenv) i ras tx (konst g kc i))))
+      (macrolet ((carg (f) `(tev-color-arg-tr tr (gx-field TEV_COLOR ,f cenv) i ras tx (konst g kc i))))
         (dotimes (i 3)
           (let* ((a (carg a)) (b (carg b)) (c (carg c)) (d (carg d))
-                 (v (tev-clamp (if ccmp (+ d (if (logbitp i cmp) (logand c 255) 0)) (tev-combine a b c d cenv)) cenv)))
+                 (v (tev-clamp-with st (if ccmp (+ d (if (logbitp i cmp) (logand c 255) 0)) (tev-combine-with st a b c d cenv)) cenv)))
             (declare (type (signed-byte 16) a b c d) (type (signed-byte 32) v))
             (case i (0 (setq out0 v)) (1 (setq out1 v)) (t (setq out2 v)))))))
     ;; alpha
-    (macrolet ((aarg (f) `(tev-alpha-arg g (gx-field TEV_ALPHA ,f aenv) ras tx (konst g ka 3))))
+    (macrolet ((aarg (f) `(tev-alpha-arg-tr tr (gx-field TEV_ALPHA ,f aenv) ras tx (konst g ka 3))))
       (let* ((a (aarg a)) (b (aarg b)) (c (aarg c)) (d (aarg d))
              (hold (if acmp
                        (if (>= amode 6)
                            (if (if (= amode 6) (> (logand a 255) (logand b 255)) (= (logand a 255) (logand b 255))) 1 0)
                            ;; R8, GR16, BGR24: the colour operands' comparison, as [DOLPHIN] makes it
-                           (logand 1 (tev-compare g cenv kc ras tx amode)))
+                           (logand 1 (tev-compare-with st g tr cenv kc ras tx amode)))
                        0)))
         (declare (type (signed-byte 16) a b c d) (type (unsigned-byte 1) hold))
-        (setq out3 (tev-clamp (if acmp (+ d (if (= hold 1) (logand c 255) 0)) (tev-combine a b c d aenv)) aenv))))
-    (setf (aref (fl-tr g) (* 4 cdest)) out0
-          (aref (fl-tr g) (+ (* 4 cdest) 1)) out1
-          (aref (fl-tr g) (+ (* 4 cdest) 2)) out2
-          (aref (fl-tr g) (+ (* 4 adest) 3)) out3)
+        (setq out3 (tev-clamp-with st (if acmp (+ d (if (= hold 1) (logand c 255) 0)) (tev-combine-with st a b c d aenv)) aenv))))
+    (setf (aref tr (* 4 cdest)) out0
+          (aref tr (+ (* 4 cdest) 1)) out1
+          (aref tr (+ (* 4 cdest) 2)) out2
+          (aref tr (+ (* 4 adest) 3)) out3)
     nil))
 
+(defun tev-stage (g s ras0 ras1 tex)
+  "TEV stage S on a pixel whose channels are RAS0 RAS1 and whose stage texel is TEX (#xRRGGBBAA)"
+  (declare (type flipper g) (type (unsigned-byte 4) s) (type u32 ras0 ras1 tex))
+  (tev-stage-into g (fl-tr g) *gx-pixel-regs* s ras0 ras1 tex 1))
+
 ;;; ---- the pixel engine --------------------------------------------------------------------------
+
+(defun compare-holds-with (st func a b)
+  "a compare function (0 never, 1 <, 2 =, 3 <=, 4 >, 5 /=, 6 >=, 7 always) of A against B on scratch state ST"
+  (declare (type gx-pixel-regs st) (type (unsigned-byte 3) func) (type u32 a b))
+  (setf (gxp-a st) a (gxp-b st) b)
+  (gx-pixel-step st (logior #x0300 func))
+  (/= (gxp-out st) 0))
 
 (defun compare-holds (func a b)
   "a compare function (0 never, 1 <, 2 =, 3 <=, 4 >, 5 /=, 6 >=, 7 always) of A against B"
   (declare (type (unsigned-byte 3) func) (type u32 a b))
-  (let ((st *gx-pixel-regs*))
-    (setf (gxp-a st) a (gxp-b st) b)
-    (gx-pixel-step st (logior #x0300 func))
-    (/= (gxp-out st) 0)))
+  (compare-holds-with *gx-pixel-regs* func a b))
 
-(defun alpha-test-passes (g a)
-  (declare (type flipper g) (type u8 a))
+(defun alpha-test-passes-with (g st a)
+  (declare (type flipper g) (type gx-pixel-regs st) (type u8 a))
   (let* ((w (gx-reg g ALPHA_TEST))
-         (p0 (if (compare-holds (gx-field ALPHA_TEST func0 w) a (gx-field ALPHA_TEST ref0 w)) 1 0))
-         (p1 (if (compare-holds (gx-field ALPHA_TEST func1 w) a (gx-field ALPHA_TEST ref1 w)) 1 0))
-         (st *gx-pixel-regs*))
+         (p0 (if (compare-holds-with st (gx-field ALPHA_TEST func0 w) a (gx-field ALPHA_TEST ref0 w)) 1 0))
+         (p1 (if (compare-holds-with st (gx-field ALPHA_TEST func1 w) a (gx-field ALPHA_TEST ref1 w)) 1 0)))
     (declare (type u32 w p0 p1))
     (setf (gxp-p0 st) p0 (gxp-p1 st) p1)
     (gx-pixel-step st (logior #x0400 (gx-field ALPHA_TEST logic w)))
     (/= (gxp-out st) 0)))
+
+(defun alpha-test-passes (g a)
+  (declare (type flipper g) (type u8 a))
+  (alpha-test-passes-with g *gx-pixel-regs* a))
 
 (defun depth-test (g i z)
   "the depth test of pixel I at Z: true when it passes (or is off); Z written when it passes and

@@ -11,7 +11,8 @@
     ;; the rasterizer (swraster.lisp): the state's clears, draws and flips, all on the CPU (nvsw.lisp). The names of
     ;; the clears-only presenters (PRESENT-CLEAR, PRESENT-DRAW, PRESENT-SKIP) must not be here: a machine's neutral events
     ;; (src/sys/nx/presentgen.lisp) take them before these
-    #:present-sw-clear #:present-sw-draw #:present-sw-flip #:present-sw-status #:present-sw-surface-pixel
+    #:present-sw-clear #:present-sw-draw #:present-sw-flip #:present-sw-copy-surface #:present-sw-gpu-copy-surface
+    #:present-sw-status #:present-sw-surface-pixel
     #:present-sw-write-back #:present-sw-write-back-rect #:present-sw-invalidate-rect #:present-sw-gpu-show-guest
     #:+sw-varyings+ #:+sw-targets+
     ;; the programs (swshade.lisp): the hooks a machine's pair defines again, and what they read and write

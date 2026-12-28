@@ -100,6 +100,10 @@
 
 ;;; ---- shared PRESENT-GRV-FP-* / PRESENT-GRV-VP-* implementations ----------------------------------
 
+(defmacro gxgrv-float-p ()
+  "1 when the active GPU host uses a float-only fragment ALU (NV47/RSX), 0 otherwise."
+  (if (member :gpu-rsx (getf (core:find-model 'core::build nil) :features)) 1 0))
+
 (defun present-gx-grv-fp-hash ()
   "64-bit identity hash of the active GX TEV fragment graph."
   (let ((h (core:gx-tev-key *gxgrv-gfx*)))
@@ -109,16 +113,33 @@
 (defun present-gx-grv-fp-graph ()
   "Build the active GX TEV fragment graph via core:gx-tev-fp-graph -> 1 ok, 0 refused."
   (setq *gxgrv-why* 0)
-  (let ((ok (core:gx-tev-fp-graph *gxgrv-gfx* 1)))
+  (let ((ok (core:gx-tev-fp-graph *gxgrv-gfx* 1 (gxgrv-float-p))))
     (declare (type u32 ok))
     (when (= ok 0) (setq *gxgrv-why* 1))
     ok))
 
 (defun present-gx-grv-fp-constants (banks)
-  "Populate constant bank 1 (offset 2048) with the 21 GX draw words."
+  "Populate constant bank 1 (offset 2048) with the active GX draw words (34 f32 words on float-only GPUs,
+   21 raw u32 words on integer-capable GPUs)."
   (declare (type (simple-array u32 (4096)) banks))
-  (dotimes (k 21)
-    (setf (aref banks (+ 2048 k)) (aref *gxgrv-words* k)))
+  (if (= (gxgrv-float-p) 1)
+      (progn
+        (dotimes (k 16)
+          (let ((s (sext 11 (ldb (byte 11 0) (aref *gxgrv-words* k)))))
+            (declare (type (signed-byte 32) s))
+            (setf (aref banks (+ 2048 k)) (f32-bits (float s 1.0)))))
+        (dotimes (k 4)
+          (let ((w (aref *gxgrv-words* (+ 16 k))))
+            (declare (type u32 w))
+            (dotimes (i 4)
+              (setf (aref banks (+ 2048 16 (* 4 k) i))
+                    (f32-bits (float (ldb (byte 8 (* 8 i)) w) 1.0))))))
+        (let ((refs (aref *gxgrv-words* 20)))
+          (declare (type u32 refs))
+          (setf (aref banks (+ 2048 32)) (f32-bits (float (ldb (byte 8 0) refs) 1.0))
+                (aref banks (+ 2048 33)) (f32-bits (float (ldb (byte 8 8) refs) 1.0)))))
+      (dotimes (k 21)
+        (setf (aref banks (+ 2048 k)) (aref *gxgrv-words* k))))
   nil)
 
 (defun present-gx-grv-fp-input (input back)

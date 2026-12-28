@@ -40,7 +40,7 @@ PowerPC manual's ([PPC32PEM]); each file says which it takes and what it leaves 
 | `dol.lisp` | the DOL and disc loader (HLE apploader boot of the main DOL, FST and `bi2.bin`), and the CPU and low memory as the IPL leaves them |
 | `present.lisp` | the picture: the XFB to RGB (BT.601), its hash (`src/lib/picture.lisp`), each field's end |
 | `loop.lisp` | the run loop (`run-until-frame-end` from `src/lib/sched.lisp`): interrupts, the Gekko's steps, exceptions to their vectors, events |
-| `show.lisp`, `main.lisp` | the binary only: the picture through the presenter (`src/lib/picture.lisp`); the entry, its options and its summary (the run interface, `src/run/machine.lisp`) |
+| `show.lisp`, `main.lisp`, `gpugen.lisp` | the binary only: the picture through the presenter (`src/lib/picture.lisp`); the entry, its options and its summary (the run interface, `src/run/machine.lisp`); the host-neutral GX bridge onto `present-sw-*` and raw GPU hosts such as RSX (`gpugen.lisp`) |
 
 ## What it shares
 

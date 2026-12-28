@@ -1,0 +1,4 @@
+ok indirect-changes-pixels
+ok parallel-indirect-matches-isa-gx
+ok sw-draws-count
+ok sw-syncs-count
