@@ -53,7 +53,7 @@
   (chk "tv-rgb565-px" (tv-pixel 0 0) #xFF0000)
 
   ;; 6. Cafe OS symbol lookup & HLE thunk installation
-  (let ((saddr #x50000000))
+  (let ((saddr +stage-base+))
     (let ((bytes '(79 83 71 101 116 67 111 114 101 73 100 0))) ; "OSGetCoreId\0"
       (let ((i 0))
         (dolist (b bytes)

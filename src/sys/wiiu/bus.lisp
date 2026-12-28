@@ -5,35 +5,39 @@
 ;;;;   00000000-01FFFFFF  MEM1 physical mirror (32 MiB eDRAM -> backed at F4000000h)
 ;;;;   02000000-03EFFFFF  Code / RPX text & data space (31 MiB)
 ;;;;   03F00000-03F0FFFF  Cafe OS HLE import thunk stubs (64 KiB, within R_PPC_REL24 reach)
+;;;;   04000000-05FFFFFF  Staging area used internally by the RPX/ELF loader (8 MiB in a 512 MiB window)
+;;;;   06000000-07FFFFFF  Inflate scratch used internally by the RPX loader (8 MiB in a 512 MiB window)
 ;;;;   08000000-082FFFFF  MEM0 foreground SRAM (3 MiB, mirrored at F8000000-F82FFFFF)
+;;;;   08300000-08303FFF  Backing RAM for locked L1 cache (guest E0000000 / FFC00000)
 ;;;;   0C200000-0C27FFFF  Latte GPU / display controller MMIO (also CC200000h)
 ;;;;   0D000000-0D00FFFF  Hollywood/Latte system MMIO mirror (also CD000000h)
 ;;;;   0D800000-0D80FFFF  Hollywood/Latte system MMIO (also CD800000h)
-;;;;   10000000-4FFFFFFF  MEM2 main application DDR3 (1 GiB virtual window, sparse)
-;;;;   E0000000-E0003FFF  Locked L1 cache (16 KiB, also FFC00000-FFC03FFF)
-;;;;   F4000000-F5FFFFFF  MEM1 eDRAM (32 MiB, Cafe OS virtual mapping)
+;;;;   10000000-4FFFFFFF  MEM2 main application DDR3 (1 GiB on 4 GiB host; 64 MiB in a 512 MiB window)
+;;;;   E0000000-E0003FFF  Locked L1 cache (16 KiB, also FFC00000-FFC03FFF -> backed at 08300000h)
+;;;;   F4000000-F5FFFFFF  MEM1 eDRAM (32 MiB, Cafe OS virtual mapping -> backed at 00000000h)
 ;;;;   F8000000-F82FFFFF  MEM0 SRAM mirror (3 MiB -> 08000000h)
-;;;;   50000000-53FFFFFF  Staging area used internally by the RPX/ELF loader
 
 (in-package :sys.wiiu)
 
 (defconstant +code-base+ #x02000000)
 (defconstant +code-size+ #x01F00000)
+(defconstant +stage-base+ #x04000000)
+(defconstant +stage-size+ (if (< (build-value :mem-size #x100000000) #x40000000) #x00800000 #x02000000))
 (defconstant +mem0-base+ #x08000000)
 (defconstant +mem0-size+ #x00300000)
+(defconstant +lc-ram+ #x08300000)
 (defconstant +mem2-base+ #x10000000)
-(defconstant +mem2-size+ #x40000000)
-(defconstant +stage-base+ #x50000000)
-(defconstant +stage-size+ #x02000000)
+(defconstant +mem2-size+ (if (< (build-value :mem-size #x100000000) #x50000000) #x04000000 #x40000000))
 (defconstant +lc-base+ #xE0000000)
 (defconstant +lc-size+ #x00004000)
+(defconstant +mem1-ram+ #x00000000)
 (defconstant +mem1-base+ #xF4000000)
 (defconstant +mem1-size+ #x02000000)
 
-;; MEM2 spans 10000000h-4FFFFFFFh, MEM1 lies at F4000000h and the locked cache at E0000000h, so
-;; the Wii U needs the whole 4 GiB guest memory; loader staging is checked here (inflate scratch
-;; in loader.lisp)
-(own-memory (+stage-base+ +stage-size+))
+;; Backing RAM lies inside 00000000h..1FFFFFFFh (MEM1 at 0, code at 02000000h, staging at 04000000h,
+;; inflate scratch at 06000000h, MEM0+LC at 08000000h, MEM2 from 10000000h) so the Wii U fits in both
+;; 4 GiB desktop windows and 512 MiB console windows (XSPE_PLATFORM=lv2).
+(own-memory (+stage-base+ +stage-size+) (+lc-ram+ +lc-size+))
 
 ;; Watch the 32 MiB code + Cafe OS HLE thunk window (02000000h..03FFFFFFh) for src/rec/wiiu.lisp
 (define-code-watch :base #x02000000 :bytes #x02000000 :views (0))
@@ -91,14 +95,14 @@
                  :for ((isa.ppc::ppc-bus :sizes (8 16 32 64) :width 32 :translate ((translate-ea a 0))))
                  :default (:read (progn (setq *wiiu-unmapped* (+ *wiiu-unmapped* 1)) 0)
                            :write (setq *wiiu-unmapped* (+ *wiiu-unmapped* (- 2 (ash bytes -2))))))
-  (mem1-phys   #x00000000 #x02000000 :ram +mem1-base+)
+  (mem1-phys   #x00000000 #x02000000 :ram +mem1-ram+)
   (code        #x02000000 #x01F00000 :ram +code-base+ :after-write (code-store a))
   (mem0        #x08000000 #x00300000 :ram +mem0-base+)
   (thunks      #x03F00000 #x00010000 :ram +hle-thunk-base+ :after-write (code-store a))
-  (mem2        #x10000000 #x40000000 :ram +mem2-base+)
-  (lc          #xE0000000 #x00004000 :ram +lc-base+)
-  (lc-mirror   #xFFC00000 #x00004000 :ram +lc-base+)
-  (mem1        #xF4000000 #x02000000 :ram +mem1-base+)
+  (mem2        #x10000000 #x40000000 :ram +mem2-base+ :limit +mem2-size+)
+  (lc          #xE0000000 #x00004000 :ram +lc-ram+)
+  (lc-mirror   #xFFC00000 #x00004000 :ram +lc-ram+)
+  (mem1        #xF4000000 #x02000000 :ram +mem1-ram+)
   (mem0-mirror #xF8000000 #x00300000 :ram +mem0-base+)
   ;; the registers show again at every 512 MiB: 0C200000h is CC200000h
   (latte       (:decode #x1FF80000 #x0C200000)

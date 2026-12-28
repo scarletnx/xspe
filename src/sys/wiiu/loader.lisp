@@ -40,8 +40,8 @@
 (defconstant +r-ppc-ghs-rel16-lo+ 253)
 
 (defconstant +default-stack+ #x10FF0000)
-(defconstant +inflate-scratch+ #x52000000)
-(defconstant +inflate-scratch-size+ #x02000000)
+(defconstant +inflate-scratch+ #x06000000)
+(defconstant +inflate-scratch-size+ (if (< (build-value :mem-size #x100000000) #x40000000) #x00800000 #x02000000))
 (own-memory (+inflate-scratch+ +inflate-scratch-size+))
 (defconstant +max-sections+ 64)
 

@@ -19,4 +19,10 @@ set(XSPE_PPC_BUS ON)
 set(XSPE_MACHINE_OS cafe)
 set(XSPE_MACHINE_GPUS vk sw)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
+# (cmake/lv2plat.cmake): 512 MiB window; 0xOFFSET+MIB each: MEM1 (32 MiB), code/RPX (16 MiB), Cafe OS thunks (1 MiB),
+# RPX staging (8 MiB), inflate scratch (8 MiB), MEM0+LC (4 MiB), MEM2 (64 MiB: stack + 32 MiB heap), and lib staging (4 MiB)
+set(XSPE_MACHINE_MEM_WINDOW 536870912)
+set(XSPE_MACHINE_MEM_PARTS 0x00000000+32 0x02000000+16 0x03F00000+1 0x04000000+8 0x06000000+8 0x08000000+4 0x10000000+64 0x1E000000+4)
+set(XSPE_MACHINE_PICTURE_PIXELS 921600)
 set(XSPE_MACHINE_ABI ppc32-eabi)

@@ -124,7 +124,7 @@
   (error "CAFE-HW-PAD-HOLD: the board defines none"))
 
 (defconstant +heap-start+ #x12000000)
-(defconstant +heap-end+ #x4E000000)
+(defconstant +heap-end+ (if (< (build-value :mem-size #x100000000) #x50000000) #x14000000 #x4E000000))
 
 (declaim (type u32 *cafe-calls* *os-report-len* *heap-ptr*)
          (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*))
