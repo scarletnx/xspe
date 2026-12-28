@@ -335,10 +335,8 @@
 (defsvc-decl 202 gx2-set-attrib-buf "GX2SetAttribBuffer"
   :ret :void :args ((index :u32) (size :u32) (stride :u32) (buf :addr)))
 (defsvc-decl 203 gx2-set-ps-tex "GX2SetPixelTexture"
-  :aliases ("GX2SetVertexTexture" "GX2SetGeometryTexture")
   :ret :void :args ((tex :addr) (unit :u32)))
 (defsvc-decl 204 gx2-set-ps-smp "GX2SetPixelSampler"
-  :aliases ("GX2SetVertexSampler" "GX2SetGeometrySampler")
   :ret :void :args ((smp :addr) (unit :u32)))
 (defsvc-decl 205 gx2-draw-ex "GX2DrawEx" :aliases ("GX2DrawEx2")
   :ret :void :args ((mode :u32) (count :u32) (offset :u32) (instances :u32)))
@@ -446,23 +444,87 @@
 (defsvc-decl 258 gx2-set-depth-buf "GX2SetDepthBuffer" :ret :void :args ((dbuf :addr)))
 (defsvc-decl 259 gx2-clear-color "GX2ClearColor" :ret :void :args ((cbuf :addr)))
 (defsvc-decl 260 gx2-clear-depth "GX2ClearDepthStencilEx" :aliases ("GX2ClearDepthStencil")
-  :ret :void :args ((dbuf :addr)))
+  :ret :void :args ((dbuf :addr) (stencil :u32) (flags :u32)))
 (defsvc-decl 261 gx2-set-vs-ureg "GX2SetVertexUniformReg"
   :ret :void :args ((offset :u32) (count :u32) (values :addr)))
 (defsvc-decl 262 gx2-set-ps-ureg "GX2SetPixelUniformReg"
   :ret :void :args ((offset :u32) (count :u32) (values :addr)))
-(defsvc-decl 263 gx2-set-state-reg "GX2SetDepthStencilControlReg"
-  :aliases ("GX2SetStencilMaskReg" "GX2SetColorControlReg" "GX2SetBlendControlReg"
-            "GX2SetBlendConstantColorReg" "GX2SetAlphaTestReg"
-            "GX2SetTargetChannelMasksReg" "GX2SetAlphaToMaskReg"
-            "GX2SetColorControl" "GX2SetBlendControl" "GX2SetAlphaTest"
-            "GX2SetDepthStencilControl" "GX2SetStencilMask" "GX2SetTargetChannelMasks"
-            "GX2SetBlendConstantColor" "GX2SetPolygonControl" "GX2SetCullOnlyControl"
-            "GX2SetLineWidth" "GX2SetPointSize")
+(defsvc-decl 263 gx2-set-state-reg "GX2SetAlphaToMaskReg"
+  :aliases ("GX2SetAlphaToMask" "GX2SetAAMask" "GX2SetAAMaskReg"
+            "GX2SetLineWidth" "GX2SetLineWidthReg" "GX2SetPointSize" "GX2SetPointSizeReg"
+            "GX2SetPointLimits" "GX2SetPointLimitsReg" "GX2SetPolygonOffset" "GX2SetPolygonOffsetReg"
+            "GX2SetRasterizerClipControl" "GX2SetRasterizerClipControlEx" "GX2SetRasterizerClipControlHalfZ")
   :ret :void :args ((a :u32)))
 (defsvc-decl 264 im-enable-dim "IMEnableDim"
   :aliases ("VPADStopMotor" "VPADControlMotor")
   :ret :u32 :args ((a :u32)))
+
+;; GX2 separate vertex texture/sampler, typed render-state setters/initters, clear-buffers and prim-restart [WUT]
+(defsvc-decl 265 gx2-set-vs-tex "GX2SetVertexTexture" :aliases ("GX2SetGeometryTexture")
+  :ret :void :args ((tex :addr) (unit :u32)))
+(defsvc-decl 266 gx2-set-vs-smp "GX2SetVertexSampler" :aliases ("GX2SetGeometrySampler")
+  :ret :void :args ((smp :addr) (unit :u32)))
+(defsvc-decl 267 gx2-set-depth-ctl "GX2SetDepthStencilControl" :aliases ("GX2SetDepthOnlyControl")
+  :ret :void :args ((z-en :u32) (z-wr :u32) (z-fn :u32) (s-en :u32)
+                    (bf-en :u32) (fs-fn :u32) (fs-zp :u32) (fs-zf :u32)))
+(defsvc-decl 268 gx2-set-depth-ctl-reg "GX2SetDepthStencilControlReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 269 gx2-set-blend-ctl "GX2SetBlendControl"
+  :ret :void :args ((target :u32) (c-src :u32) (c-dst :u32) (c-op :u32)
+                    (sep-a :u32) (a-src :u32) (a-dst :u32) (a-op :u32)))
+(defsvc-decl 270 gx2-set-blend-ctl-reg "GX2SetBlendControlReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 271 gx2-set-blend-const "GX2SetBlendConstantColor"
+  :ret :void :args ())
+(defsvc-decl 272 gx2-set-blend-const-reg "GX2SetBlendConstantColorReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 273 gx2-set-color-ctl "GX2SetColorControl"
+  :ret :void :args ((rop3 :u32) (blend-en :u32) (multi-wr :u32) (col-wr :u32)))
+(defsvc-decl 274 gx2-set-color-ctl-reg "GX2SetColorControlReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 275 gx2-set-target-mask "GX2SetTargetChannelMasks"
+  :ret :void :args ((m0 :u32) (m1 :u32) (m2 :u32) (m3 :u32)
+                    (m4 :u32) (m5 :u32) (m6 :u32) (m7 :u32)))
+(defsvc-decl 276 gx2-set-target-mask-reg "GX2SetTargetChannelMasksReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 277 gx2-set-poly-ctl "GX2SetPolygonControl"
+  :ret :void :args ((face :u32) (cull-f :u32) (cull-b :u32) (pmode :u32)
+                    (pf :u32) (pb :u32) (off-f :u32) (off-b :u32)))
+(defsvc-decl 278 gx2-set-cull-ctl "GX2SetCullOnlyControl"
+  :ret :void :args ((face :u32) (cull-f :u32) (cull-b :u32)))
+(defsvc-decl 279 gx2-set-alpha-test "GX2SetAlphaTest"
+  :ret :void :args ((enable :u32) (func :u32)))
+(defsvc-decl 280 gx2-set-alpha-test-reg "GX2SetAlphaTestReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 281 gx2-set-stencil-mask "GX2SetStencilMask"
+  :ret :void :args ((fm :u32) (fwm :u32) (fref :u32) (bm :u32) (bwm :u32) (bref :u32)))
+(defsvc-decl 282 gx2-set-stencil-mask-reg "GX2SetStencilMaskReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 283 gx2-clear-buffers "GX2ClearBuffersEx"
+  :ret :void :args ((cbuf :addr) (dbuf :addr) (stencil :u32) (flags :u32)))
+(defsvc-decl 284 gx2-set-prim-restart "GX2SetPrimitiveRestartIndex"
+  :ret :void :args ((index :u32)))
+(defsvc-decl 285 gx2-init-depth-ctl-reg "GX2InitDepthStencilControlReg"
+  :ret :void :args ((reg :addr) (z-en :u32) (z-wr :u32) (z-fn :u32)
+                    (s-en :u32) (bf-en :u32) (fs-fn :u32) (fs-zp :u32)))
+(defsvc-decl 286 gx2-init-blend-ctl-reg "GX2InitBlendControlReg"
+  :ret :void :args ((reg :addr) (target :u32) (c-src :u32) (c-dst :u32)
+                    (c-op :u32) (sep-a :u32) (a-src :u32) (a-dst :u32)))
+(defsvc-decl 287 gx2-init-color-ctl-reg "GX2InitColorControlReg"
+  :ret :void :args ((reg :addr) (rop3 :u32) (blend-en :u32) (multi-wr :u32) (col-wr :u32)))
+(defsvc-decl 288 gx2-init-target-mask-reg "GX2InitTargetChannelMasksReg"
+  :ret :void :args ((reg :addr) (m0 :u32) (m1 :u32) (m2 :u32)
+                    (m3 :u32) (m4 :u32) (m5 :u32) (m6 :u32)))
+(defsvc-decl 289 gx2-init-poly-ctl-reg "GX2InitPolygonControlReg"
+  :ret :void :args ((reg :addr) (face :u32) (cull-f :u32) (cull-b :u32)
+                    (pmode :u32) (pf :u32) (pb :u32) (off-f :u32)))
+(defsvc-decl 290 gx2-init-blend-const-reg "GX2InitBlendConstantColorReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 291 gx2-init-alpha-test-reg "GX2InitAlphaTestReg"
+  :ret :void :args ((reg :addr) (enable :u32) (func :u32)))
+(defsvc-decl 292 gx2-init-stencil-mask-reg "GX2InitStencilMaskReg"
+  :ret :void :args ((reg :addr) (fm :u32) (fwm :u32) (fref :u32)
+                    (bm :u32) (bwm :u32) (bref :u32)))
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"

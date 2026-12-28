@@ -834,6 +834,97 @@
     (chk "gx2-vs-ureg" (aref os.cafe::*gx2-vs-ureg* 4) #x3F800000)
     (chk "gx2-sc-w" os.cafe::*gx2-sc-w* 640))
 
+  ;; GX2 R700 fetch shader microcode, PM4 display list recording/replay and state registers [WUT][R700ISA]
+  (let ((fs #x10301B00)
+        (fsbuf #x10301B40)
+        (attr #x10301BC0)
+        (dl #x10301C00)
+        (ureg #x10301D80)
+        (regb #x10301DC0)
+        (d0 *gx2-draws*)
+        (dl-sz 0))
+    ;; Fetch shader emits CF_INST_VTX (addr=2, count=0), CF_INST_RETURN (eop=1) and VTX_INST_SEMANTIC
+    (dotimes (i 8) (wiiu-write32 (+ attr (* i 4)) 0))
+    (wiiu-write32 (+ attr #x00) 2)         ; location = 2
+    (wiiu-write32 (+ attr #x04) 1)         ; buffer = 1
+    (wiiu-write32 (+ attr #x08) #x0C)      ; offset = 12
+    (wiiu-write32 (+ attr #x0C) #x811)     ; GX2_ATTRIB_FORMAT_FLOAT_32_32_32
+    (wiiu-write32 (+ attr #x18) #x00010205) ; sel X,Y,Z,1
+    (wiiu-write32 (+ attr #x1C) 3)         ; GX2_ENDIAN_SWAP_DEFAULT -> 8_IN_32 (2)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) fs
+          (aref (ppu-gpr (cur-cpu)) 4) fsbuf
+          (aref (ppu-gpr (cur-cpu)) 5) 1
+          (aref (ppu-gpr (cur-cpu)) 6) attr
+          (aref (ppu-gpr (cur-cpu)) 7) 0
+          (aref (ppu-gpr (cur-cpu)) 8) 0)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-fetch-shader+)
+    (chk "fs-cf-vtx-w0" (wiiu-read32 fsbuf) 2)
+    (chk "fs-cf-vtx-w1" (wiiu-read32 (+ fsbuf 4)) #x81000000)
+    (chk "fs-cf-ret-w1" (wiiu-read32 (+ fsbuf 12)) #x8A200000)
+    (chk "fs-vtx-w0" (wiiu-read32 (+ fsbuf 16)) #x00000101)
+    (chk "fs-vtx-w1" (logand (wiiu-read32 (+ fsbuf 20)) #xFF) 2)
+    (chk "fs-vtx-w2" (wiiu-read32 (+ fsbuf 24)) #x0002000C)
+    ;; Separate VS vs PS texture bindings
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x10400000 (aref (ppu-gpr (cur-cpu)) 4) 2)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-vs-tex+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x10410000 (aref (ppu-gpr (cur-cpu)) 4) 2)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-ps-tex+)
+    (chk "vs-tex-2" (aref *gx2-vs-tex* 2) #x10400000)
+    (chk "ps-tex-2" (aref *gx2-ps-tex* 2) #x10410000)
+    ;; GX2InitColorControlReg + GX2SetColorControlReg
+    (setf (aref (ppu-gpr (cur-cpu)) 3) regb
+          (aref (ppu-gpr (cur-cpu)) 4) #xCC
+          (aref (ppu-gpr (cur-cpu)) 5) #x03
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) 1)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-color-ctl-reg+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) regb)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-color-ctl-reg+)
+    (chk "color-ctl" *gx2-color-ctl* #x00CC0310)
+    ;; Record GX2 display list (state must NOT mutate until GX2CallDisplayList replays it)
+    (setq *gx2-vs* 0 *gx2-ps* 0)
+    (wiiu-write32 ureg #x40400000) ; 3.0f
+    (setf (aref (ppu-gpr (cur-cpu)) 3) dl
+          (aref (ppu-gpr (cur-cpu)) 4) 256
+          (aref (ppu-gpr (cur-cpu)) 5) 0)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-begin-dl+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x10500000)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-vs+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) #x10510000)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-ps+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 3
+          (aref (ppu-gpr (cur-cpu)) 4) 256
+          (aref (ppu-gpr (cur-cpu)) 5) 32
+          (aref (ppu-gpr (cur-cpu)) 6) #x10520000)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-attrib-buf+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 8
+          (aref (ppu-gpr (cur-cpu)) 4) 1
+          (aref (ppu-gpr (cur-cpu)) 5) ureg)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-vs-ureg+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 4
+          (aref (ppu-gpr (cur-cpu)) 4) 6
+          (aref (ppu-gpr (cur-cpu)) 5) 4
+          (aref (ppu-gpr (cur-cpu)) 6) #x10530000
+          (aref (ppu-gpr (cur-cpu)) 7) 0
+          (aref (ppu-gpr (cur-cpu)) 8) 1)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-draw-indexed-ex+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) dl)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-end-dl+)
+    (setq dl-sz (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)))
+    (chk "dl-deferred-vs" *gx2-vs* 0)
+    (chk "dl-deferred-draws" *gx2-draws* d0)
+    ;; Clobber guest ureg buffer to confirm inline DL copy preserved it, then replay
+    (wiiu-write32 ureg 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) dl
+          (aref (ppu-gpr (cur-cpu)) 4) dl-sz)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-call-dl+)
+    (chk "dl-replay-vs" *gx2-vs* #x10500000)
+    (chk "dl-replay-ps" *gx2-ps* #x10510000)
+    (chk "dl-replay-vbuf" (aref *gx2-vbuf-addr* 3) #x10520000)
+    (chk "dl-replay-vstride" (aref *gx2-vbuf-stride* 3) 32)
+    (chk "dl-replay-ureg" (aref *gx2-vs-ureg* 8) #x40400000)
+    (chk "dl-replay-draws" *gx2-draws* (+ d0 1)))
+
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000

@@ -9,33 +9,91 @@
 
 (in-package :os.cafe)
 
-(defconstant +gx2-pm4-nop+ #x80000000) ; Latte PM4 Type-2 NOP word
+(defconstant +gx2-pm4-nop+ #x80000000)         ; Latte PM4 Type-2 NOP word
 (defconstant +gx2-pm4-set-ctx-reg+ #xC0016900) ; PM4 Type-3 SET_CONTEXT_REG (1 word)
+(defconstant +gx2-pm4-tag-base+ #x47583200)    ; "GX2\0" IT_NOP sub-packet tag
+
+;; GX2 display list PM4 sub-packet opcodes (carried inside PM4 Type-3 IT_NOP #x10)
+(defconstant +gx2-op-set-vs+ 1)
+(defconstant +gx2-op-set-ps+ 2)
+(defconstant +gx2-op-set-gs+ 3)
+(defconstant +gx2-op-set-fs+ 4)
+(defconstant +gx2-op-set-cb+ 5)
+(defconstant +gx2-op-set-db+ 6)
+(defconstant +gx2-op-set-attrib+ 7)
+(defconstant +gx2-op-set-vs-ubo+ 8)
+(defconstant +gx2-op-set-ps-ubo+ 9)
+(defconstant +gx2-op-set-vs-tex+ 10)
+(defconstant +gx2-op-set-ps-tex+ 11)
+(defconstant +gx2-op-set-vs-smp+ 12)
+(defconstant +gx2-op-set-ps-smp+ 13)
+(defconstant +gx2-op-set-vp+ 14)
+(defconstant +gx2-op-set-sc+ 15)
+(defconstant +gx2-op-set-poly+ 16)
+(defconstant +gx2-op-set-depth+ 17)
+(defconstant +gx2-op-set-color+ 18)
+(defconstant +gx2-op-set-blend+ 19)
+(defconstant +gx2-op-set-tmask+ 20)
+(defconstant +gx2-op-set-bconst+ 21)
+(defconstant +gx2-op-set-alpha+ 22)
+(defconstant +gx2-op-set-smask+ 23)
+(defconstant +gx2-op-set-smode+ 24)
+(defconstant +gx2-op-set-prestart+ 25)
+(defconstant +gx2-op-set-vs-ureg+ 26)
+(defconstant +gx2-op-set-ps-ureg+ 27)
+(defconstant +gx2-op-clear-color+ 28)
+(defconstant +gx2-op-clear-depth+ 29)
+(defconstant +gx2-op-draw+ 30)
+(defconstant +gx2-op-draw-idx+ 31)
+(defconstant +gx2-op-copy-surf+ 32)
 
 ;; Per-core (Espresso cores 0..2) active GX2 display list recording state & bound pipeline state
 (declaim (type (simple-array (unsigned-byte 32) (3)) *gx2-dl-buf* *gx2-dl-size* *gx2-dl-pos*)
-         (type (simple-array (unsigned-byte 32) (8)) *gx2-color-buf*)
+         (type (simple-array (unsigned-byte 32) (8)) *gx2-color-buf* *gx2-blend-ctl*)
          (type (simple-array (unsigned-byte 32) (16))
-               *gx2-vbuf-addr* *gx2-vbuf-stride* *gx2-vs-ubo* *gx2-ps-ubo* *gx2-ps-tex* *gx2-ps-smp*)
+               *gx2-vbuf-addr* *gx2-vbuf-size* *gx2-vbuf-stride*
+               *gx2-vs-ubo* *gx2-vs-ubo-size* *gx2-ps-ubo* *gx2-ps-ubo-size*
+               *gx2-vs-tex* *gx2-vs-smp* *gx2-ps-tex* *gx2-ps-smp*)
          (type (simple-array (unsigned-byte 32) (1024)) *gx2-vs-ureg* *gx2-ps-ureg*)
-         (type u32 *gx2-poly-ctl* *gx2-vs* *gx2-ps* *gx2-gs* *gx2-fs* *gx2-depth-buf*
+         (type u32 *gx2-poly-ctl* *gx2-depth-ctl* *gx2-color-ctl* *gx2-target-mask*
+               *gx2-blend-r* *gx2-blend-g* *gx2-blend-b* *gx2-blend-a*
+               *gx2-alpha-ctl* *gx2-alpha-ref* *gx2-stencil-mask* *gx2-stencil-mask-bf*
+               *gx2-prim-restart* *gx2-vs* *gx2-ps* *gx2-gs* *gx2-fs* *gx2-depth-buf*
                *gx2-gs-in-ring* *gx2-gs-out-ring* *gx2-verify-level* *gx2-shader-mode*
                *gx2-vp-x* *gx2-vp-y* *gx2-vp-w* *gx2-vp-h* *gx2-vp-near* *gx2-vp-far*
                *gx2-sc-x* *gx2-sc-y* *gx2-sc-w* *gx2-sc-h*
-               *gx2-draws* *gx2-clears*))
+               *gx2-draws* *gx2-clears* *gx2-dl-calls*))
 (defparameter *gx2-dl-buf* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-dl-size* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-dl-pos* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-color-buf* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-blend-ctl* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-vbuf-addr* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vbuf-size* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-vbuf-stride* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-vs-ubo* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vs-ubo-size* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ps-ubo* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-ps-ubo-size* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vs-tex* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vs-smp* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ps-tex* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ps-smp* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-vs-ureg* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ps-ureg* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-poly-ctl* 0)
+(defparameter *gx2-depth-ctl* 0)
+(defparameter *gx2-color-ctl* #x00CC0010) ; ROP3=COPY, normal colour write
+(defparameter *gx2-target-mask* #xFFFFFFFF)
+(defparameter *gx2-blend-r* 0)
+(defparameter *gx2-blend-g* 0)
+(defparameter *gx2-blend-b* 0)
+(defparameter *gx2-blend-a* 0)
+(defparameter *gx2-alpha-ctl* 0)
+(defparameter *gx2-alpha-ref* 0)
+(defparameter *gx2-stencil-mask* #x00FFFF00)
+(defparameter *gx2-stencil-mask-bf* #x00FFFF00)
+(defparameter *gx2-prim-restart* #xFFFFFFFF)
 (defparameter *gx2-vs* 0)
 (defparameter *gx2-ps* 0)
 (defparameter *gx2-gs* 0)
@@ -57,6 +115,21 @@
 (defparameter *gx2-sc-h* 720)
 (defparameter *gx2-draws* 0)
 (defparameter *gx2-clears* 0)
+(defparameter *gx2-dl-calls* 0)
+
+(defun cafe-gx2-set-default-state ()
+  "GX2SetDefaultState: restore default Latte raster/depth/blend/colour registers [WUT]."
+  (dotimes (i 8) (setf (aref *gx2-blend-ctl* i) 0))
+  (setq *gx2-poly-ctl* 0
+        *gx2-depth-ctl* #x00000016 ; Z_ENABLE | Z_WRITE_ENABLE | ZFUNC=LESS
+        *gx2-color-ctl* #x00CC0010 ; ROP3=COPY, normal mode, blend off
+        *gx2-target-mask* #xFFFFFFFF
+        *gx2-blend-r* 0 *gx2-blend-g* 0 *gx2-blend-b* 0 *gx2-blend-a* 0
+        *gx2-alpha-ctl* 0 *gx2-alpha-ref* 0
+        *gx2-stencil-mask* #x00FFFF00 *gx2-stencil-mask-bf* #x00FFFF00
+        *gx2-prim-restart* #xFFFFFFFF
+        *gx2-shader-mode* 1)
+  nil)
 
 (defun cafe-gx2-reset ()
   "Reset per-core GX2 display list recording state, bound pipeline objects and shadow registers."
@@ -64,19 +137,23 @@
     (setf (aref *gx2-dl-buf* c) 0
           (aref *gx2-dl-size* c) 0
           (aref *gx2-dl-pos* c) 0))
-  (dotimes (i 8) (setf (aref *gx2-color-buf* i) 0))
+  (dotimes (i 8)
+    (setf (aref *gx2-color-buf* i) 0 (aref *gx2-blend-ctl* i) 0))
   (dotimes (i 16)
-    (setf (aref *gx2-vbuf-addr* i) 0 (aref *gx2-vbuf-stride* i) 0
-          (aref *gx2-vs-ubo* i) 0 (aref *gx2-ps-ubo* i) 0
+    (setf (aref *gx2-vbuf-addr* i) 0 (aref *gx2-vbuf-size* i) 0 (aref *gx2-vbuf-stride* i) 0
+          (aref *gx2-vs-ubo* i) 0 (aref *gx2-vs-ubo-size* i) 0
+          (aref *gx2-ps-ubo* i) 0 (aref *gx2-ps-ubo-size* i) 0
+          (aref *gx2-vs-tex* i) 0 (aref *gx2-vs-smp* i) 0
           (aref *gx2-ps-tex* i) 0 (aref *gx2-ps-smp* i) 0))
   (dotimes (i 1024)
     (setf (aref *gx2-vs-ureg* i) 0 (aref *gx2-ps-ureg* i) 0))
-  (setq *gx2-poly-ctl* 0 *gx2-vs* 0 *gx2-ps* 0 *gx2-gs* 0 *gx2-fs* 0 *gx2-depth-buf* 0
-        *gx2-gs-in-ring* 0 *gx2-gs-out-ring* 0 *gx2-verify-level* 0 *gx2-shader-mode* 1
+  (cafe-gx2-set-default-state)
+  (setq *gx2-vs* 0 *gx2-ps* 0 *gx2-gs* 0 *gx2-fs* 0 *gx2-depth-buf* 0
+        *gx2-gs-in-ring* 0 *gx2-gs-out-ring* 0 *gx2-verify-level* 0
         *gx2-vp-x* 0 *gx2-vp-y* 0 *gx2-vp-w* #x44A00000 *gx2-vp-h* #x44340000
         *gx2-vp-near* 0 *gx2-vp-far* #x3F800000
         *gx2-sc-x* 0 *gx2-sc-y* 0 *gx2-sc-w* 1280 *gx2-sc-h* 720
-        *gx2-draws* 0 *gx2-clears* 0)
+        *gx2-draws* 0 *gx2-clears* 0 *gx2-dl-calls* 0)
   nil)
 
 (defun cafe-gx2-core (cpu)
@@ -189,10 +266,12 @@
         (cafe-hw-write32 (wrap 32 (+ surf #x28)) mip-total))))
   nil)
 
-(defun cafe-gx2-copy-surface (src src-lvl dst dst-lvl)
-  "GX2CopySurface: copy level data between SRC and DST GX2Surface buffers when both are mapped [WUT]."
-  (declare (type u32 src src-lvl dst dst-lvl))
-  (when (or (= src 0) (= dst 0)) (return-from cafe-gx2-copy-surface nil))
+(defun cafe-gx2-copy-surface-now (src src-lvl src-slice dst dst-lvl dst-slice)
+  "Execute GX2CopySurface: invoke board GPU hook first, else copy guest RAM level data [WUT]."
+  (declare (type u32 src src-lvl src-slice dst dst-lvl dst-slice))
+  (when (or (= src 0) (= dst 0)) (return-from cafe-gx2-copy-surface-now nil))
+  (when (/= (cafe-hw-gx2-copy-surface src src-lvl src-slice dst dst-lvl dst-slice) 0)
+    (return-from cafe-gx2-copy-surface-now nil))
   (let* ((simg (cafe-hw-read32 (wrap 32 (+ src (if (= src-lvl 0) #x24 #x2C)))))
          (dimg (cafe-hw-read32 (wrap 32 (+ dst (if (= dst-lvl 0) #x24 #x2C)))))
          (ssz (cafe-hw-read32 (wrap 32 (+ src (if (= src-lvl 0) #x20 #x28)))))
@@ -215,6 +294,14 @@
                    (/= (cafe-hw-backing sa) #xFFFFFFFF)
                    (/= (cafe-hw-backing da) #xFFFFFFFF))
           (cafe-mem-move da sa n)))))
+  nil)
+
+(defun cafe-gx2-copy-surface (cpu src src-lvl src-slice dst dst-lvl dst-slice)
+  "GX2CopySurface: record in active display list or execute immediately [WUT]."
+  (declare (type ppu cpu) (type u32 src src-lvl src-slice dst dst-lvl dst-slice))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt6 cpu +gx2-op-copy-surf+ src src-lvl src-slice dst dst-lvl dst-slice)
+      (cafe-gx2-copy-surface-now src src-lvl src-slice dst dst-lvl dst-slice))
   nil)
 
 (defun cafe-gx2-calc-hiz-info (db out-size out-align)
@@ -403,31 +490,107 @@
     (declare (type u32 sz))
     (if (< sz #x1000) #x1000 sz)))
 
+(defun cafe-gx2-attrib-dfmt (fmt)
+  "Map GX2AttribFormat low type bits to R700 SQ_DATA_FORMAT ([WUT], [R700ISA] 10.4)."
+  (declare (type u32 fmt))
+  (case (logand fmt #x1F)
+    (#x00 1)  (#x01 2)  (#x02 5)  (#x03 6)
+    (#x04 7)  (#x05 13) (#x06 14) (#x07 15)
+    (#x08 16) (#x09 22) (#x0A 26) (#x0B 25)
+    (#x0C 29) (#x0D 30) (#x0E 31) (#x0F 32)
+    (#x10 47) (#x11 48) (#x12 34) (#x13 35)
+    (otherwise 35)))
+
+(defun cafe-gx2-attrib-default-swap (fmt)
+  "Resolve GX2_ENDIAN_SWAP_DEFAULT (3) to R700 ENDIAN_SWAP (0=none, 1=8in16, 2=8in32) [WUT]."
+  (declare (type u32 fmt))
+  (case (logand fmt #x1F)
+    ((#x00 #x01 #x04 #x0A) 0)
+    ((#x02 #x03 #x07 #x08 #x0E #x0F) 1)
+    (otherwise 2)))
+
 (defun cafe-gx2-calc-fetch-size (attribs)
   "GX2CalcFetchShaderSizeEx: 32-byte aligned R700 fetch shader program size for ATTRIBS streams [WUT]."
   (declare (type u32 attribs))
-  (cafe-gx2-align-up (wrap 32 (+ 16 (* attribs 16))) 32))
+  (let* ((nclauses (if (= attribs 0) 0 (floor (+ attribs 15) 16)))
+         (hdr (cafe-gx2-align-up (wrap 32 (* (+ nclauses 1) 8)) 16)))
+    (declare (type u32 nclauses hdr))
+    (cafe-gx2-align-up (wrap 32 (+ hdr (* attribs 16))) 32)))
 
 (defun cafe-gx2-init-fetch-shader (fs buf attrib-count attribs type)
-  "GX2InitFetchShaderEx: populate GX2FetchShader (0x20 bytes) and initialise program buffer [WUT]."
+  "GX2InitFetchShaderEx: populate GX2FetchShader (0x20 bytes) and emit standard R700 VTX fetch microcode [WUT][R700ISA]."
   (declare (type u32 fs buf attrib-count attribs type))
-  (let ((sz (cafe-gx2-calc-fetch-size attrib-count))
-        (ndiv 0)
-        (div0 0)
-        (div1 0))
-    (declare (type u32 sz ndiv div0 div1))
+  (let* ((sz (cafe-gx2-calc-fetch-size attrib-count))
+         (nclauses (if (= attrib-count 0) 0 (floor (+ attrib-count 15) 16)))
+         (vtx-byte-off (cafe-gx2-align-up (wrap 32 (* (+ nclauses 1) 8)) 16))
+         (ndiv 0)
+         (div0 0)
+         (div1 0))
+    (declare (type u32 sz nclauses vtx-byte-off ndiv div0 div1))
+    (when (/= buf 0)
+      (cafe-mem-set buf 0 sz)
+      ;; Emit CF_INST_VTX clauses (up to 16 fetches each) + terminating CF_INST_RETURN (EOP=1) [R700ISA]
+      (let ((rem attrib-count)
+            (vtx-qw (ash vtx-byte-off -3))
+            (cf-off 0))
+        (declare (type u32 rem vtx-qw cf-off))
+        (loop while (> rem 0) do
+          (let* ((cnt (if (> rem 16) 16 rem))
+                 (c-1 (- cnt 1))
+                 ;; CF_WORD1: BARRIER=1 (31), CF_INST=2 (CF_INST_VTX, 23..29), COUNT_3 (19), COUNT (10..12)
+                 (w1 (logior #x80000000 (ash 2 23) (ash (logand c-1 7) 10) (ash (logand (ash c-1 -3) 1) 19))))
+            (declare (type u32 cnt c-1 w1))
+            (cafe-hw-write32 (wrap 32 (+ buf cf-off)) vtx-qw)
+            (cafe-hw-write32 (wrap 32 (+ buf cf-off 4)) w1)
+            (setq cf-off (+ cf-off 8)
+                  vtx-qw (+ vtx-qw (* cnt 2))
+                  rem (- rem cnt))))
+        ;; CF_INST_RETURN: BARRIER=1 (31), CF_INST=20 (23..29), END_OF_PROGRAM=1 (21)
+        (cafe-hw-write32 (wrap 32 (+ buf cf-off)) 0)
+        (cafe-hw-write32 (wrap 32 (+ buf cf-off 4)) (logior #x80000000 (ash 20 23) (ash 1 21)))))
     (when (and (/= attribs 0) (> attrib-count 0))
       (dotimes (i attrib-count)
-        ;; GX2AttribStream is 0x20 bytes: type at +0x10 (1 = per-instance), aluDivisor at +0x14 [WUT]
+        ;; GX2AttribStream (0x20 bytes): location(+0), buffer(+4), offset(+8), format(+C),
+        ;; type(+10), aluDivisor(+14), mask(+18), endianSwap(+1C) [WUT]
         (let* ((sa (wrap 32 (+ attribs (* i #x20))))
+               (loc (cafe-hw-read32 sa))
+               (bid (cafe-hw-read32 (wrap 32 (+ sa #x04))))
+               (off (cafe-hw-read32 (wrap 32 (+ sa #x08))))
+               (fmt (cafe-hw-read32 (wrap 32 (+ sa #x0C))))
                (st (cafe-hw-read32 (wrap 32 (+ sa #x10))))
-               (dv (cafe-hw-read32 (wrap 32 (+ sa #x14)))))
-          (declare (type u32 sa st dv))
+               (dv (cafe-hw-read32 (wrap 32 (+ sa #x14))))
+               (mask (cafe-hw-read32 (wrap 32 (+ sa #x18))))
+               (es-in (cafe-hw-read32 (wrap 32 (+ sa #x1C))))
+               (es (if (= es-in 3) (cafe-gx2-attrib-default-swap fmt) (logand es-in 3))))
+          (declare (type u32 sa loc bid off fmt st dv mask es-in es))
           (when (and (= st 1) (> dv 0))
             (cond ((= ndiv 0) (setq div0 dv ndiv 1))
-                  ((and (= ndiv 1) (/= dv div0)) (setq div1 dv ndiv 2)))))))
-    (when (/= buf 0)
-      (cafe-mem-set buf 0 sz))
+                  ((and (= ndiv 1) (/= dv div0)) (setq div1 dv ndiv 2))))
+          (when (/= buf 0)
+            (let* ((dfmt (cafe-gx2-attrib-dfmt fmt))
+                   (nfmt (cond ((/= (logand fmt #x100) 0) 1) ; INT
+                               ((/= (logand fmt #x800) 0) 2) ; SCALED
+                               (t 0)))                       ; NORM
+                   (comp (if (/= (logand fmt #x200) 0) 1 0)) ; SIGNED
+                   (sx (logand (ash mask -24) 7))
+                   (sy (logand (ash mask -16) 7))
+                   (sz (logand (ash mask -8) 7))
+                   (sw (logand mask 7))
+                   (src-sel (if (= st 1) 3 0)) ; R0.x = vertexID, R0.w = instanceID
+                   ;; VTX_WORD0: VTX_INST=1 (SEMANTIC), FETCH_TYPE, BUFFER_ID, SRC_GPR=0, SRC_SEL_X
+                   (w0 (logior 1 (ash (logand st 3) 5) (ash (logand bid #xFF) 8) (ash src-sel 24)))
+                   ;; VTX_WORD1_SEM: SEMANTIC_ID, DST_SEL_X/Y/Z/W, DATA_FORMAT, NUM_FORMAT_ALL, FORMAT_COMP_ALL
+                   (w1 (logior (logand loc #xFF)
+                               (ash sx 9) (ash sy 12) (ash sz 15) (ash sw 18)
+                               (ash (logand dfmt #x3F) 22) (ash nfmt 28) (ash comp 30)))
+                   ;; VTX_WORD2: OFFSET, ENDIAN_SWAP
+                   (w2 (logior (logand off #xFFFF) (ash es 16)))
+                   (ea (wrap 32 (+ buf vtx-byte-off (* i 16)))))
+              (declare (type u32 dfmt nfmt comp sx sy sz sw src-sel w0 w1 w2 ea))
+              (cafe-hw-write32 ea w0)
+              (cafe-hw-write32 (wrap 32 (+ ea 4)) w1)
+              (cafe-hw-write32 (wrap 32 (+ ea 8)) w2)
+              (cafe-hw-write32 (wrap 32 (+ ea 12)) dv))))))
     (when (/= fs 0)
       (cafe-hw-write32 fs type)
       (cafe-hw-write32 (wrap 32 (+ fs #x04)) 1) ; sq_pgm_resources_fs
@@ -462,6 +625,11 @@
       (when (/= out-size 0) (cafe-hw-write32 out-size (if (> sz 0) sz 32)))))
   nil)
 
+(defun cafe-gx2-dl-active-p (cpu)
+  "1 when the current Espresso core is recording a GX2 display list, else 0."
+  (declare (type ppu cpu))
+  (if (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0) 1 0))
+
 (defun cafe-gx2-dl-emit32 (cpu word)
   "Append one 32-bit PM4 word to the current core's active GX2 display list if space permits."
   (declare (type ppu cpu) (type u32 word))
@@ -473,6 +641,53 @@
     (when (and (/= buf 0) (<= (+ pos 4) sz))
       (cafe-hw-write32 (wrap 32 (+ buf pos)) word)
       (setf (aref *gx2-dl-pos* c) (wrap 32 (+ pos 4)))))
+  nil)
+
+(defun cafe-gx2-dl-emit-hdr (cpu subop nArgs)
+  "Emit PM4 Type-3 IT_NOP header (#x10) + GX2 sub-tag for SUBOP with NARGS payload words."
+  (declare (type ppu cpu) (type u32 subop nArgs))
+  ;; Type-3 header: count field is (total_body_words - 1) where body = 1 tag + nArgs
+  (cafe-gx2-dl-emit32 cpu (logior #xC0001000 (ash (logand nArgs #x3FFF) 16)))
+  (cafe-gx2-dl-emit32 cpu (logior +gx2-pm4-tag-base+ (logand subop #xFF)))
+  nil)
+
+(defun cafe-gx2-dl-emit-pkt1 (cpu subop a)
+  (declare (type ppu cpu) (type u32 subop a))
+  (cafe-gx2-dl-emit-hdr cpu subop 1)
+  (cafe-gx2-dl-emit32 cpu a)
+  nil)
+
+(defun cafe-gx2-dl-emit-pkt2 (cpu subop a b)
+  (declare (type ppu cpu) (type u32 subop a b))
+  (cafe-gx2-dl-emit-hdr cpu subop 2)
+  (cafe-gx2-dl-emit32 cpu a) (cafe-gx2-dl-emit32 cpu b)
+  nil)
+
+(defun cafe-gx2-dl-emit-pkt3 (cpu subop a b c)
+  (declare (type ppu cpu) (type u32 subop a b c))
+  (cafe-gx2-dl-emit-hdr cpu subop 3)
+  (cafe-gx2-dl-emit32 cpu a) (cafe-gx2-dl-emit32 cpu b) (cafe-gx2-dl-emit32 cpu c)
+  nil)
+
+(defun cafe-gx2-dl-emit-pkt4 (cpu subop a b c d)
+  (declare (type ppu cpu) (type u32 subop a b c d))
+  (cafe-gx2-dl-emit-hdr cpu subop 4)
+  (cafe-gx2-dl-emit32 cpu a) (cafe-gx2-dl-emit32 cpu b)
+  (cafe-gx2-dl-emit32 cpu c) (cafe-gx2-dl-emit32 cpu d)
+  nil)
+
+(defun cafe-gx2-dl-emit-pkt5 (cpu subop a b c d e)
+  (declare (type ppu cpu) (type u32 subop a b c d e))
+  (cafe-gx2-dl-emit-hdr cpu subop 5)
+  (cafe-gx2-dl-emit32 cpu a) (cafe-gx2-dl-emit32 cpu b) (cafe-gx2-dl-emit32 cpu c)
+  (cafe-gx2-dl-emit32 cpu d) (cafe-gx2-dl-emit32 cpu e)
+  nil)
+
+(defun cafe-gx2-dl-emit-pkt6 (cpu subop a b c d e f)
+  (declare (type ppu cpu) (type u32 subop a b c d e f))
+  (cafe-gx2-dl-emit-hdr cpu subop 6)
+  (cafe-gx2-dl-emit32 cpu a) (cafe-gx2-dl-emit32 cpu b) (cafe-gx2-dl-emit32 cpu c)
+  (cafe-gx2-dl-emit32 cpu d) (cafe-gx2-dl-emit32 cpu e) (cafe-gx2-dl-emit32 cpu f)
   nil)
 
 (defun cafe-gx2-begin-dl (cpu buf bytes)
@@ -502,7 +717,7 @@
 (defun cafe-gx2-dl-status (cpu)
   "GX2GetDisplayListWriteStatus: 1 when recording a display list on this core, else 0 [WUT]."
   (declare (type ppu cpu))
-  (if (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0) 1 0))
+  (cafe-gx2-dl-active-p cpu))
 
 (defun cafe-gx2-end-dl (cpu buf)
   "GX2EndDisplayList: pad recorded display list to 32 bytes with PM4 NOPs and return written size [WUT]."
@@ -539,17 +754,255 @@
       (setf (aref *gx2-dl-pos* c) (wrap 32 (+ pos bytes)))))
   nil)
 
-(defun cafe-gx2-set-poly-ctl-reg (cpu reg)
-  "GX2SetPolygonControlReg: record Latte PA_SU_SC_MODE_CNTL word (and emit PM4 packet in display list) [WUT]."
-  (declare (type ppu cpu) (type u32 reg))
-  (when (/= reg 0)
-    (let ((w (cafe-hw-read32 reg)))
-      (declare (type u32 w))
-      (setq *gx2-poly-ctl* w)
-      (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
-        (cafe-gx2-dl-emit32 cpu +gx2-pm4-set-ctx-reg+)
-        (cafe-gx2-dl-emit32 cpu #x0205) ; PA_SU_SC_MODE_CNTL context offset
-        (cafe-gx2-dl-emit32 cpu w))))
+;;; ---- Latte hardware register packing & immediate state apply [WUT] ------------------------
+
+(defun cafe-gx2-stack-arg (cpu byte-off)
+  "Read PowerPC EABI outgoing stack parameter at r1 + BYTE-OFF."
+  (declare (type ppu cpu) (type u32 byte-off))
+  (cafe-hw-read32 (wrap 32 (+ (wrap 32 (aref (ppu-gpr cpu) 1)) byte-off))))
+
+(defun cafe-gx2-pack-depth-ctl (z-en z-wr z-fn s-en bf-en fs-fn fs-zp fs-zf fs-fl bs-fn bs-zp bs-zf bs-fl)
+  "Pack Latte DB_DEPTH_CONTROL word [WUT]."
+  (declare (type u32 z-en z-wr z-fn s-en bf-en fs-fn fs-zp fs-zf fs-fl bs-fn bs-zp bs-zf bs-fl))
+  (logior (if (/= s-en 0) 1 0)
+          (if (/= z-en 0) 2 0)
+          (if (/= z-wr 0) 4 0)
+          (ash (logand z-fn 7) 4)
+          (if (/= bf-en 0) #x80 0)
+          (ash (logand fs-fn 7) 8)
+          (ash (logand fs-fl 7) 11)
+          (ash (logand fs-zp 7) 14)
+          (ash (logand fs-zf 7) 17)
+          (ash (logand bs-fn 7) 20)
+          (ash (logand bs-fl 7) 23)
+          (ash (logand bs-zp 7) 26)
+          (ash (logand bs-zf 7) 29)))
+
+(defun cafe-gx2-pack-blend-ctl (c-src c-dst c-op sep-a a-src a-dst a-op)
+  "Pack Latte CB_BLEND*_CONTROL word [WUT]."
+  (declare (type u32 c-src c-dst c-op sep-a a-src a-dst a-op))
+  (logior (logand c-src #x1F)
+          (ash (logand c-op 7) 5)
+          (ash (logand c-dst #x1F) 8)
+          (ash (logand a-src #x1F) 16)
+          (ash (logand a-op 7) 21)
+          (ash (logand a-dst #x1F) 24)
+          (if (/= sep-a 0) (ash 1 29) 0)))
+
+(defun cafe-gx2-pack-color-ctl (rop3 blend-en multi-wr col-wr)
+  "Pack Latte CB_COLOR_CONTROL word [WUT]."
+  (declare (type u32 rop3 blend-en multi-wr col-wr))
+  (logior (ash (if (/= col-wr 0) 1 0) 4)
+          (if (/= multi-wr 0) #x40 0)
+          (ash (logand blend-en #xFF) 8)
+          (ash (logand rop3 #xFF) 16)))
+
+(defun cafe-gx2-pack-target-mask (m0 m1 m2 m3 m4 m5 m6 m7)
+  "Pack Latte CB_TARGET_MASK word (4 bits per target 0..7) [WUT]."
+  (declare (type u32 m0 m1 m2 m3 m4 m5 m6 m7))
+  (logior (logand m0 #xF) (ash (logand m1 #xF) 4) (ash (logand m2 #xF) 8) (ash (logand m3 #xF) 12)
+          (ash (logand m4 #xF) 16) (ash (logand m5 #xF) 20) (ash (logand m6 #xF) 24) (ash (logand m7 #xF) 28)))
+
+(defun cafe-gx2-pack-poly-ctl (face cull-f cull-b pmode pf pb off-f off-b off-p)
+  "Pack Latte PA_SU_SC_MODE_CNTL word [WUT]."
+  (declare (type u32 face cull-f cull-b pmode pf pb off-f off-b off-p))
+  (logior (if (/= cull-f 0) 1 0)
+          (if (/= cull-b 0) 2 0)
+          (if (/= face 0) 4 0)
+          (if (/= pmode 0) 8 0)
+          (ash (logand pf 7) 5)
+          (ash (logand pb 7) 8)
+          (if (/= off-f 0) (ash 1 11) 0)
+          (if (/= off-b 0) (ash 1 12) 0)
+          (if (/= off-p 0) (ash 1 13) 0)))
+
+(defun cafe-gx2-pack-stencil-word (ref mask wmask)
+  "Pack Latte DB_STENCILREFMASK word (ref[7:0], mask[15:8], wmask[23:16]) [WUT]."
+  (declare (type u32 ref mask wmask))
+  (logior (logand ref #xFF) (ash (logand mask #xFF) 8) (ash (logand wmask #xFF) 16)))
+
+(defun cafe-gx2-apply-ureg-mem (vs-p offset count addr)
+  "Copy COUNT u32 uniform words from guest RAM ADDR into VS/PS uniform reg bank at OFFSET."
+  (declare (type u32 vs-p offset count addr))
+  (when (and (/= addr 0) (< offset 1024))
+    (let* ((avail (- 1024 offset))
+           (n (if (< count avail) count avail))
+           (arr (if (/= vs-p 0) *gx2-vs-ureg* *gx2-ps-ureg*)))
+      (declare (type u32 avail n))
+      (dotimes (i n)
+        (setf (aref arr (+ offset i))
+              (cafe-hw-read32 (wrap 32 (+ addr (* i 4))))))))
+  nil)
+
+(defun cafe-gx2-apply-clear-color (cb r g b a)
+  (declare (type u32 cb r g b a))
+  (setq *gx2-clears* (wrap 32 (+ *gx2-clears* 1)))
+  (cafe-hw-gx2-clear-color cb r g b a)
+  nil)
+
+(defun cafe-gx2-apply-clear-depth (db depth stencil flags)
+  (declare (type u32 db depth stencil flags))
+  (setq *gx2-clears* (wrap 32 (+ *gx2-clears* 1)))
+  (cafe-hw-gx2-clear-depth db depth stencil flags)
+  nil)
+
+(defun cafe-gx2-apply-draw (mode count offset instances)
+  (declare (type u32 mode count offset instances))
+  (setq *gx2-draws* (wrap 32 (+ *gx2-draws* 1)))
+  (cafe-hw-gx2-draw mode count offset (if (= instances 0) 1 instances))
+  nil)
+
+(defun cafe-gx2-apply-draw-indexed (mode count idx-type indices offset instances)
+  (declare (type u32 mode count idx-type indices offset instances))
+  (setq *gx2-draws* (wrap 32 (+ *gx2-draws* 1)))
+  (cafe-hw-gx2-draw-indexed mode count idx-type indices offset (if (= instances 0) 1 instances))
+  nil)
+
+;;; ---- Display List PM4 Replay [WUT] --------------------------------------------------------
+
+(defun cafe-gx2-call-dl (cpu buf bytes)
+  "GX2CallDisplayList / GX2DirectCallDisplayList: nest into active DL or replay PM4 packets [WUT]."
+  (declare (type ppu cpu) (type u32 buf bytes))
+  (when (or (= buf 0) (< bytes 4)) (return-from cafe-gx2-call-dl nil))
+  (setq *gx2-dl-calls* (wrap 32 (+ *gx2-dl-calls* 1)))
+  (when (/= (cafe-gx2-dl-active-p cpu) 0)
+    (cafe-gx2-copy-dl cpu buf bytes)
+    (return-from cafe-gx2-call-dl nil))
+  (let ((off 0))
+    (declare (type u32 off))
+    (loop while (<= (+ off 4) bytes) do
+      (let* ((hdr (cafe-hw-read32 (wrap 32 (+ buf off))))
+             (ptype (ash hdr -30)))
+        (declare (type u32 hdr ptype))
+        (cond
+          ((= ptype 2) ; Type-2 NOP (1 word)
+           (setq off (+ off 4)))
+          ((= ptype 3) ; Type-3 packet: (count + 2) words total
+           (let* ((cnt (logand (ash hdr -16) #x3FFF))
+                  (op (logand (ash hdr -8) #xFF))
+                  (pkt-bytes (* (+ cnt 2) 4)))
+             (declare (type u32 cnt op pkt-bytes))
+             (when (> (+ off pkt-bytes) bytes) (return))
+             (cond
+               ((and (= op #x69) (>= cnt 1)) ; IT_SET_CONTEXT_REG
+                (let ((reg (cafe-hw-read32 (wrap 32 (+ buf off 4))))
+                      (val (cafe-hw-read32 (wrap 32 (+ buf off 8)))))
+                  (declare (type u32 reg val))
+                  (when (= reg #x0205) (setq *gx2-poly-ctl* val))))
+               ((and (= op #x10) (>= cnt 1)) ; IT_NOP with GX2 sub-tag
+                (let ((tag (cafe-hw-read32 (wrap 32 (+ buf off 4))))
+                      (base (wrap 32 (+ buf off 8))))
+                  (declare (type u32 tag base))
+                  (when (= (logand tag #xFFFFFF00) +gx2-pm4-tag-base+)
+                    (let ((sub (logand tag #xFF)))
+                      (declare (type u32 sub))
+                      (case sub
+                        (1  (setq *gx2-vs* (cafe-hw-read32 base)))
+                        (2  (setq *gx2-ps* (cafe-hw-read32 base)))
+                        (3  (setq *gx2-gs* (cafe-hw-read32 base)))
+                        (4  (setq *gx2-fs* (cafe-hw-read32 base)))
+                        (5  (let ((tidx (cafe-hw-read32 base))
+                                  (cb (cafe-hw-read32 (wrap 32 (+ base 4)))))
+                              (declare (type u32 tidx cb))
+                              (when (< tidx 8) (setf (aref *gx2-color-buf* tidx) cb))))
+                        (6  (setq *gx2-depth-buf* (cafe-hw-read32 base)))
+                        (7  (let ((idx (cafe-hw-read32 base)))
+                              (declare (type u32 idx))
+                              (when (< idx 16)
+                                (setf (aref *gx2-vbuf-size* idx) (cafe-hw-read32 (wrap 32 (+ base 4)))
+                                      (aref *gx2-vbuf-stride* idx) (cafe-hw-read32 (wrap 32 (+ base 8)))
+                                      (aref *gx2-vbuf-addr* idx) (cafe-hw-read32 (wrap 32 (+ base 12)))))))
+                        (8  (let ((loc (cafe-hw-read32 base)))
+                              (declare (type u32 loc))
+                              (when (< loc 16)
+                                (setf (aref *gx2-vs-ubo-size* loc) (cafe-hw-read32 (wrap 32 (+ base 4)))
+                                      (aref *gx2-vs-ubo* loc) (cafe-hw-read32 (wrap 32 (+ base 8)))))))
+                        (9  (let ((loc (cafe-hw-read32 base)))
+                              (declare (type u32 loc))
+                              (when (< loc 16)
+                                (setf (aref *gx2-ps-ubo-size* loc) (cafe-hw-read32 (wrap 32 (+ base 4)))
+                                      (aref *gx2-ps-ubo* loc) (cafe-hw-read32 (wrap 32 (+ base 8)))))))
+                        (10 (let ((u (cafe-hw-read32 base)))
+                              (declare (type u32 u))
+                              (when (< u 16) (setf (aref *gx2-vs-tex* u) (cafe-hw-read32 (wrap 32 (+ base 4)))))))
+                        (11 (let ((u (cafe-hw-read32 base)))
+                              (declare (type u32 u))
+                              (when (< u 16) (setf (aref *gx2-ps-tex* u) (cafe-hw-read32 (wrap 32 (+ base 4)))))))
+                        (12 (let ((u (cafe-hw-read32 base)))
+                              (declare (type u32 u))
+                              (when (< u 16) (setf (aref *gx2-vs-smp* u) (cafe-hw-read32 (wrap 32 (+ base 4)))))))
+                        (13 (let ((u (cafe-hw-read32 base)))
+                              (declare (type u32 u))
+                              (when (< u 16) (setf (aref *gx2-ps-smp* u) (cafe-hw-read32 (wrap 32 (+ base 4)))))))
+                        (14 (setq *gx2-vp-x* (cafe-hw-read32 base)
+                                  *gx2-vp-y* (cafe-hw-read32 (wrap 32 (+ base 4)))
+                                  *gx2-vp-w* (cafe-hw-read32 (wrap 32 (+ base 8)))
+                                  *gx2-vp-h* (cafe-hw-read32 (wrap 32 (+ base 12)))
+                                  *gx2-vp-near* (cafe-hw-read32 (wrap 32 (+ base 16)))
+                                  *gx2-vp-far* (cafe-hw-read32 (wrap 32 (+ base 20)))))
+                        (15 (setq *gx2-sc-x* (cafe-hw-read32 base)
+                                  *gx2-sc-y* (cafe-hw-read32 (wrap 32 (+ base 4)))
+                                  *gx2-sc-w* (cafe-hw-read32 (wrap 32 (+ base 8)))
+                                  *gx2-sc-h* (cafe-hw-read32 (wrap 32 (+ base 12)))))
+                        (16 (setq *gx2-poly-ctl* (cafe-hw-read32 base)))
+                        (17 (setq *gx2-depth-ctl* (cafe-hw-read32 base)))
+                        (18 (setq *gx2-color-ctl* (cafe-hw-read32 base)))
+                        (19 (let ((tidx (cafe-hw-read32 base)))
+                              (declare (type u32 tidx))
+                              (when (< tidx 8)
+                                (setf (aref *gx2-blend-ctl* tidx) (cafe-hw-read32 (wrap 32 (+ base 4)))))))
+                        (20 (setq *gx2-target-mask* (cafe-hw-read32 base)))
+                        (21 (setq *gx2-blend-r* (cafe-hw-read32 base)
+                                  *gx2-blend-g* (cafe-hw-read32 (wrap 32 (+ base 4)))
+                                  *gx2-blend-b* (cafe-hw-read32 (wrap 32 (+ base 8)))
+                                  *gx2-blend-a* (cafe-hw-read32 (wrap 32 (+ base 12)))))
+                        (22 (setq *gx2-alpha-ctl* (cafe-hw-read32 base)
+                                  *gx2-alpha-ref* (cafe-hw-read32 (wrap 32 (+ base 4)))))
+                        (23 (setq *gx2-stencil-mask* (cafe-hw-read32 base)
+                                  *gx2-stencil-mask-bf* (cafe-hw-read32 (wrap 32 (+ base 4)))))
+                        (24 (setq *gx2-shader-mode* (cafe-hw-read32 base)))
+                        (25 (setq *gx2-prim-restart* (cafe-hw-read32 base)))
+                        (26 (let ((uoff (cafe-hw-read32 base))
+                                  (ucnt (cafe-hw-read32 (wrap 32 (+ base 4)))))
+                              (declare (type u32 uoff ucnt))
+                              (cafe-gx2-apply-ureg-mem 1 uoff ucnt (wrap 32 (+ base 8)))))
+                        (27 (let ((uoff (cafe-hw-read32 base))
+                                  (ucnt (cafe-hw-read32 (wrap 32 (+ base 4)))))
+                              (declare (type u32 uoff ucnt))
+                              (cafe-gx2-apply-ureg-mem 0 uoff ucnt (wrap 32 (+ base 8)))))
+                        (28 (cafe-gx2-apply-clear-color
+                             (cafe-hw-read32 base)
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))
+                             (cafe-hw-read32 (wrap 32 (+ base 8)))
+                             (cafe-hw-read32 (wrap 32 (+ base 12)))
+                             (cafe-hw-read32 (wrap 32 (+ base 16)))))
+                        (29 (cafe-gx2-apply-clear-depth
+                             (cafe-hw-read32 base)
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))
+                             (cafe-hw-read32 (wrap 32 (+ base 8)))
+                             (cafe-hw-read32 (wrap 32 (+ base 12)))))
+                        (30 (cafe-gx2-apply-draw
+                             (cafe-hw-read32 base)
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))
+                             (cafe-hw-read32 (wrap 32 (+ base 8)))
+                             (cafe-hw-read32 (wrap 32 (+ base 12)))))
+                        (31 (cafe-gx2-apply-draw-indexed
+                             (cafe-hw-read32 base)
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))
+                             (cafe-hw-read32 (wrap 32 (+ base 8)))
+                             (cafe-hw-read32 (wrap 32 (+ base 12)))
+                             (cafe-hw-read32 (wrap 32 (+ base 16)))
+                             (cafe-hw-read32 (wrap 32 (+ base 20)))))
+                        (32 (cafe-gx2-copy-surface-now
+                             (cafe-hw-read32 base)
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))
+                             (cafe-hw-read32 (wrap 32 (+ base 8)))
+                             (cafe-hw-read32 (wrap 32 (+ base 12)))
+                             (cafe-hw-read32 (wrap 32 (+ base 16)))
+                             (cafe-hw-read32 (wrap 32 (+ base 20)))))))))))
+             (setq off (+ off pkt-bytes))))
+          (t ; Type-0/1 or zero padding: advance one word
+           (setq off (+ off 4)))))))
   nil)
 
 ;;; ---- Shader resource queries, pipeline bindings and draws [WUT] (shaders.h, draw.h) -------
@@ -564,60 +1017,445 @@
   (declare (type u32 shader))
   (if (= shader 0) 0 (logand (ash (cafe-hw-read32 shader) -8) #xFF)))
 
-(defun cafe-gx2-set-attrib-buf (index size stride buf)
-  "GX2SetAttribBuffer: bind vertex attribute buffer slot INDEX (0..15) [WUT]."
-  (declare (type u32 index size stride buf) (ignore size))
-  (when (< index 16)
-    (setf (aref *gx2-vbuf-addr* index) buf
-          (aref *gx2-vbuf-stride* index) stride))
+(defun cafe-gx2-set-vs (cpu shader)
+  (declare (type ppu cpu) (type u32 shader))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-vs+ shader)
+      (setq *gx2-vs* shader))
   nil)
 
-(defun cafe-gx2-record-draw (cpu)
-  "Count one GX2 draw call and emit a PM4 draw placeholder if recording a display list."
-  (declare (type ppu cpu))
-  (setq *gx2-draws* (wrap 32 (+ *gx2-draws* 1)))
-  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
-    (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
+(defun cafe-gx2-set-ps (cpu shader)
+  (declare (type ppu cpu) (type u32 shader))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-ps+ shader)
+      (setq *gx2-ps* shader))
+  nil)
+
+(defun cafe-gx2-set-gs (cpu shader)
+  (declare (type ppu cpu) (type u32 shader))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-gs+ shader)
+      (setq *gx2-gs* shader))
+  nil)
+
+(defun cafe-gx2-set-fs (cpu shader)
+  (declare (type ppu cpu) (type u32 shader))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-fs+ shader)
+      (setq *gx2-fs* shader))
+  nil)
+
+(defun cafe-gx2-set-color-buf (cpu cbuf target)
+  (declare (type ppu cpu) (type u32 cbuf target))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt2 cpu +gx2-op-set-cb+ target cbuf)
+      (when (< target 8) (setf (aref *gx2-color-buf* target) cbuf)))
+  nil)
+
+(defun cafe-gx2-set-depth-buf (cpu dbuf)
+  (declare (type ppu cpu) (type u32 dbuf))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-db+ dbuf)
+      (setq *gx2-depth-buf* dbuf))
+  nil)
+
+(defun cafe-gx2-set-attrib-buf (cpu index size stride buf)
+  "GX2SetAttribBuffer: bind vertex attribute buffer slot INDEX (0..15) [WUT]."
+  (declare (type ppu cpu) (type u32 index size stride buf))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt4 cpu +gx2-op-set-attrib+ index size stride buf)
+      (when (< index 16)
+        (setf (aref *gx2-vbuf-addr* index) buf
+              (aref *gx2-vbuf-size* index) size
+              (aref *gx2-vbuf-stride* index) stride)))
+  nil)
+
+(defun cafe-gx2-set-ubo (cpu vs-p loc size ptr)
+  (declare (type ppu cpu) (type u32 vs-p loc size ptr))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt3 cpu (if (/= vs-p 0) +gx2-op-set-vs-ubo+ +gx2-op-set-ps-ubo+) loc size ptr)
+      (when (< loc 16)
+        (if (/= vs-p 0)
+            (setf (aref *gx2-vs-ubo* loc) ptr (aref *gx2-vs-ubo-size* loc) size)
+            (setf (aref *gx2-ps-ubo* loc) ptr (aref *gx2-ps-ubo-size* loc) size))))
+  nil)
+
+(defun cafe-gx2-set-tex (cpu vs-p unit tex)
+  (declare (type ppu cpu) (type u32 vs-p unit tex))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt2 cpu (if (/= vs-p 0) +gx2-op-set-vs-tex+ +gx2-op-set-ps-tex+) unit tex)
+      (when (< unit 16)
+        (if (/= vs-p 0)
+            (setf (aref *gx2-vs-tex* unit) tex)
+            (setf (aref *gx2-ps-tex* unit) tex))))
+  nil)
+
+(defun cafe-gx2-set-smp (cpu vs-p unit smp)
+  (declare (type ppu cpu) (type u32 vs-p unit smp))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt2 cpu (if (/= vs-p 0) +gx2-op-set-vs-smp+ +gx2-op-set-ps-smp+) unit smp)
+      (when (< unit 16)
+        (if (/= vs-p 0)
+            (setf (aref *gx2-vs-smp* unit) smp)
+            (setf (aref *gx2-ps-smp* unit) smp))))
+  nil)
+
+(defun cafe-gx2-set-shader-mode (cpu mode)
+  (declare (type ppu cpu) (type u32 mode))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-smode+ mode)
+      (setq *gx2-shader-mode* mode))
+  nil)
+
+(defun cafe-gx2-set-prim-restart (cpu index)
+  (declare (type ppu cpu) (type u32 index))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-prestart+ index)
+      (setq *gx2-prim-restart* index))
   nil)
 
 (defun cafe-gx2-set-viewport (cpu)
   "GX2SetViewport: record viewport floats (f1..f6: x, y, w, h, nearZ, farZ) [WUT]."
   (declare (type ppu cpu))
-  (let ((fpr (ppu-fpr cpu)))
-    (setq *gx2-vp-x* (fcvt :f32 :f64 :rne (aref fpr 1))
-          *gx2-vp-y* (fcvt :f32 :f64 :rne (aref fpr 2))
-          *gx2-vp-w* (fcvt :f32 :f64 :rne (aref fpr 3))
-          *gx2-vp-h* (fcvt :f32 :f64 :rne (aref fpr 4))
-          *gx2-vp-near* (fcvt :f32 :f64 :rne (aref fpr 5))
-          *gx2-vp-far* (fcvt :f32 :f64 :rne (aref fpr 6))))
-  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
-    (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
+  (let* ((fpr (ppu-fpr cpu))
+         (x (fcvt :f32 :f64 :rne (aref fpr 1)))
+         (y (fcvt :f32 :f64 :rne (aref fpr 2)))
+         (w (fcvt :f32 :f64 :rne (aref fpr 3)))
+         (h (fcvt :f32 :f64 :rne (aref fpr 4)))
+         (nz (fcvt :f32 :f64 :rne (aref fpr 5)))
+         (fz (fcvt :f32 :f64 :rne (aref fpr 6))))
+    (declare (type u32 x y w h nz fz))
+    (if (/= (cafe-gx2-dl-active-p cpu) 0)
+        (cafe-gx2-dl-emit-pkt6 cpu +gx2-op-set-vp+ x y w h nz fz)
+        (setq *gx2-vp-x* x *gx2-vp-y* y *gx2-vp-w* w *gx2-vp-h* h *gx2-vp-near* nz *gx2-vp-far* fz)))
   nil)
 
 (defun cafe-gx2-set-scissor (cpu x y w h)
   "GX2SetScissor: record scissor rectangle (X, Y, W, H) [WUT]."
   (declare (type ppu cpu) (type u32 x y w h))
-  (setq *gx2-sc-x* x *gx2-sc-y* y *gx2-sc-w* w *gx2-sc-h* h)
-  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
-    (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt4 cpu +gx2-op-set-sc+ x y w h)
+      (setq *gx2-sc-x* x *gx2-sc-y* y *gx2-sc-w* w *gx2-sc-h* h))
   nil)
 
-(defun cafe-gx2-set-uniform-regs (vs-p offset count values)
-  "GX2SetVertex/PixelUniformReg: copy COUNT 32-bit uniform words into C0..C255 at OFFSET [WUT]."
-  (declare (type u32 vs-p offset count values))
-  (when (and (/= values 0) (< offset 1024))
-    (let* ((avail (- 1024 offset))
-           (n (if (< count avail) count avail))
-           (arr (if (/= vs-p 0) *gx2-vs-ureg* *gx2-ps-ureg*)))
-      (declare (type u32 avail n))
-      (dotimes (i n)
-        (setf (aref arr (+ offset i))
-              (cafe-hw-read32 (wrap 32 (+ values (* i 4))))))))
+(defun cafe-gx2-set-poly-ctl-word (cpu w)
+  (declare (type ppu cpu) (type u32 w))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (progn
+        (cafe-gx2-dl-emit32 cpu +gx2-pm4-set-ctx-reg+)
+        (cafe-gx2-dl-emit32 cpu #x0205) ; PA_SU_SC_MODE_CNTL context offset
+        (cafe-gx2-dl-emit32 cpu w))
+      (setq *gx2-poly-ctl* w))
+  nil)
+
+(defun cafe-gx2-set-poly-ctl-reg (cpu reg)
+  "GX2SetPolygonControlReg: record Latte PA_SU_SC_MODE_CNTL word [WUT]."
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0) (cafe-gx2-set-poly-ctl-word cpu (cafe-hw-read32 reg)))
+  nil)
+
+(defun cafe-gx2-set-poly-ctl (cpu face cull-f cull-b pmode pf pb off-f off-b)
+  (declare (type ppu cpu) (type u32 face cull-f cull-b pmode pf pb off-f off-b))
+  (let ((off-p (cafe-gx2-stack-arg cpu 8)))
+    (declare (type u32 off-p))
+    (cafe-gx2-set-poly-ctl-word cpu (cafe-gx2-pack-poly-ctl face cull-f cull-b pmode pf pb off-f off-b off-p)))
+  nil)
+
+(defun cafe-gx2-set-cull-ctl (cpu face cull-f cull-b)
+  (declare (type ppu cpu) (type u32 face cull-f cull-b))
+  (cafe-gx2-set-poly-ctl-word cpu (cafe-gx2-pack-poly-ctl face cull-f cull-b 0 2 2 0 0 0))
+  nil)
+
+(defun cafe-gx2-init-poly-ctl-reg (cpu reg face cull-f cull-b pmode pf pb off-f)
+  (declare (type ppu cpu) (type u32 reg face cull-f cull-b pmode pf pb off-f))
+  (when (/= reg 0)
+    (let ((off-b (cafe-gx2-stack-arg cpu 8))
+          (off-p (cafe-gx2-stack-arg cpu 12)))
+      (declare (type u32 off-b off-p))
+      (cafe-hw-write32 reg (cafe-gx2-pack-poly-ctl face cull-f cull-b pmode pf pb off-f off-b off-p))))
+  nil)
+
+(defun cafe-gx2-set-depth-ctl-word (cpu w)
+  (declare (type ppu cpu) (type u32 w))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-depth+ w)
+      (setq *gx2-depth-ctl* w))
+  nil)
+
+(defun cafe-gx2-set-depth-ctl-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0) (cafe-gx2-set-depth-ctl-word cpu (cafe-hw-read32 reg)))
+  nil)
+
+(defun cafe-gx2-set-depth-ctl (cpu z-en z-wr z-fn s-en bf-en fs-fn fs-zp fs-zf)
+  (declare (type ppu cpu) (type u32 z-en z-wr z-fn s-en bf-en fs-fn fs-zp fs-zf))
+  (let ((fs-fl (cafe-gx2-stack-arg cpu 8))
+        (bs-fn (cafe-gx2-stack-arg cpu 12))
+        (bs-zp (cafe-gx2-stack-arg cpu 16))
+        (bs-zf (cafe-gx2-stack-arg cpu 20))
+        (bs-fl (cafe-gx2-stack-arg cpu 24)))
+    (declare (type u32 fs-fl bs-fn bs-zp bs-zf bs-fl))
+    (cafe-gx2-set-depth-ctl-word
+     cpu (cafe-gx2-pack-depth-ctl z-en z-wr z-fn s-en bf-en fs-fn fs-zp fs-zf fs-fl bs-fn bs-zp bs-zf bs-fl)))
+  nil)
+
+(defun cafe-gx2-init-depth-ctl-reg (cpu reg z-en z-wr z-fn s-en bf-en fs-fn fs-zp)
+  (declare (type ppu cpu) (type u32 reg z-en z-wr z-fn s-en bf-en fs-fn fs-zp))
+  (when (/= reg 0)
+    (let ((fs-zf (cafe-gx2-stack-arg cpu 8))
+          (fs-fl (cafe-gx2-stack-arg cpu 12))
+          (bs-fn (cafe-gx2-stack-arg cpu 16))
+          (bs-zp (cafe-gx2-stack-arg cpu 20))
+          (bs-zf (cafe-gx2-stack-arg cpu 24))
+          (bs-fl (cafe-gx2-stack-arg cpu 28)))
+      (declare (type u32 fs-zf fs-fl bs-fn bs-zp bs-zf bs-fl))
+      (cafe-hw-write32 reg (cafe-gx2-pack-depth-ctl z-en z-wr z-fn s-en bf-en fs-fn fs-zp fs-zf fs-fl bs-fn bs-zp bs-zf bs-fl))))
+  nil)
+
+(defun cafe-gx2-set-blend-ctl-word (cpu target w)
+  (declare (type ppu cpu) (type u32 target w))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt2 cpu +gx2-op-set-blend+ target w)
+      (when (< target 8) (setf (aref *gx2-blend-ctl* target) w)))
+  nil)
+
+(defun cafe-gx2-set-blend-ctl (cpu target c-src c-dst c-op sep-a a-src a-dst a-op)
+  (declare (type ppu cpu) (type u32 target c-src c-dst c-op sep-a a-src a-dst a-op))
+  (cafe-gx2-set-blend-ctl-word cpu target (cafe-gx2-pack-blend-ctl c-src c-dst c-op sep-a a-src a-dst a-op))
+  nil)
+
+(defun cafe-gx2-set-blend-ctl-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0)
+    (cafe-gx2-set-blend-ctl-word cpu (cafe-hw-read32 reg) (cafe-hw-read32 (wrap 32 (+ reg 4)))))
+  nil)
+
+(defun cafe-gx2-init-blend-ctl-reg (cpu reg target c-src c-dst c-op sep-a a-src a-dst)
+  (declare (type ppu cpu) (type u32 reg target c-src c-dst c-op sep-a a-src a-dst))
+  (when (/= reg 0)
+    (let ((a-op (cafe-gx2-stack-arg cpu 8)))
+      (declare (type u32 a-op))
+      (cafe-hw-write32 reg target)
+      (cafe-hw-write32 (wrap 32 (+ reg 4)) (cafe-gx2-pack-blend-ctl c-src c-dst c-op sep-a a-src a-dst a-op))))
+  nil)
+
+(defun cafe-gx2-set-blend-const-words (cpu r g b a)
+  (declare (type ppu cpu) (type u32 r g b a))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt4 cpu +gx2-op-set-bconst+ r g b a)
+      (setq *gx2-blend-r* r *gx2-blend-g* g *gx2-blend-b* b *gx2-blend-a* a))
+  nil)
+
+(defun cafe-gx2-set-blend-const (cpu)
+  (declare (type ppu cpu))
+  (let ((fpr (ppu-fpr cpu)))
+    (cafe-gx2-set-blend-const-words
+     cpu
+     (fcvt :f32 :f64 :rne (aref fpr 1)) (fcvt :f32 :f64 :rne (aref fpr 2))
+     (fcvt :f32 :f64 :rne (aref fpr 3)) (fcvt :f32 :f64 :rne (aref fpr 4))))
+  nil)
+
+(defun cafe-gx2-set-blend-const-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0)
+    (cafe-gx2-set-blend-const-words
+     cpu (cafe-hw-read32 reg) (cafe-hw-read32 (wrap 32 (+ reg 4)))
+     (cafe-hw-read32 (wrap 32 (+ reg 8))) (cafe-hw-read32 (wrap 32 (+ reg 12)))))
+  nil)
+
+(defun cafe-gx2-init-blend-const-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0)
+    (let ((fpr (ppu-fpr cpu)))
+      (cafe-hw-write32 reg (fcvt :f32 :f64 :rne (aref fpr 1)))
+      (cafe-hw-write32 (wrap 32 (+ reg 4)) (fcvt :f32 :f64 :rne (aref fpr 2)))
+      (cafe-hw-write32 (wrap 32 (+ reg 8)) (fcvt :f32 :f64 :rne (aref fpr 3)))
+      (cafe-hw-write32 (wrap 32 (+ reg 12)) (fcvt :f32 :f64 :rne (aref fpr 4)))))
+  nil)
+
+(defun cafe-gx2-set-color-ctl-word (cpu w)
+  (declare (type ppu cpu) (type u32 w))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-color+ w)
+      (setq *gx2-color-ctl* w))
+  nil)
+
+(defun cafe-gx2-set-color-ctl (cpu rop3 blend-en multi-wr col-wr)
+  (declare (type ppu cpu) (type u32 rop3 blend-en multi-wr col-wr))
+  (cafe-gx2-set-color-ctl-word cpu (cafe-gx2-pack-color-ctl rop3 blend-en multi-wr col-wr))
+  nil)
+
+(defun cafe-gx2-set-color-ctl-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0) (cafe-gx2-set-color-ctl-word cpu (cafe-hw-read32 reg)))
+  nil)
+
+(defun cafe-gx2-init-color-ctl-reg (reg rop3 blend-en multi-wr col-wr)
+  (declare (type u32 reg rop3 blend-en multi-wr col-wr))
+  (when (/= reg 0) (cafe-hw-write32 reg (cafe-gx2-pack-color-ctl rop3 blend-en multi-wr col-wr)))
+  nil)
+
+(defun cafe-gx2-set-target-mask-word (cpu w)
+  (declare (type ppu cpu) (type u32 w))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-tmask+ w)
+      (setq *gx2-target-mask* w))
+  nil)
+
+(defun cafe-gx2-set-target-mask (cpu m0 m1 m2 m3 m4 m5 m6 m7)
+  (declare (type ppu cpu) (type u32 m0 m1 m2 m3 m4 m5 m6 m7))
+  (cafe-gx2-set-target-mask-word cpu (cafe-gx2-pack-target-mask m0 m1 m2 m3 m4 m5 m6 m7))
+  nil)
+
+(defun cafe-gx2-set-target-mask-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0) (cafe-gx2-set-target-mask-word cpu (cafe-hw-read32 reg)))
+  nil)
+
+(defun cafe-gx2-init-target-mask-reg (cpu reg m0 m1 m2 m3 m4 m5 m6)
+  (declare (type ppu cpu) (type u32 reg m0 m1 m2 m3 m4 m5 m6))
+  (when (/= reg 0)
+    (let ((m7 (cafe-gx2-stack-arg cpu 8)))
+      (declare (type u32 m7))
+      (cafe-hw-write32 reg (cafe-gx2-pack-target-mask m0 m1 m2 m3 m4 m5 m6 m7))))
+  nil)
+
+(defun cafe-gx2-set-alpha-test-words (cpu ctl ref)
+  (declare (type ppu cpu) (type u32 ctl ref))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt2 cpu +gx2-op-set-alpha+ ctl ref)
+      (setq *gx2-alpha-ctl* ctl *gx2-alpha-ref* ref))
+  nil)
+
+(defun cafe-gx2-set-alpha-test (cpu enable func)
+  (declare (type ppu cpu) (type u32 enable func))
+  (let ((ctl (logior (logand func 7) (if (/= enable 0) 8 0)))
+        (ref (fcvt :f32 :f64 :rne (aref (ppu-fpr cpu) 1))))
+    (declare (type u32 ctl ref))
+    (cafe-gx2-set-alpha-test-words cpu ctl ref))
+  nil)
+
+(defun cafe-gx2-set-alpha-test-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0)
+    (cafe-gx2-set-alpha-test-words cpu (cafe-hw-read32 reg) (cafe-hw-read32 (wrap 32 (+ reg 4)))))
+  nil)
+
+(defun cafe-gx2-init-alpha-test-reg (cpu reg enable func)
+  (declare (type ppu cpu) (type u32 reg enable func))
+  (when (/= reg 0)
+    (cafe-hw-write32 reg (logior (logand func 7) (if (/= enable 0) 8 0)))
+    (cafe-hw-write32 (wrap 32 (+ reg 4)) (fcvt :f32 :f64 :rne (aref (ppu-fpr cpu) 1))))
+  nil)
+
+(defun cafe-gx2-set-stencil-mask-words (cpu fw bw)
+  (declare (type ppu cpu) (type u32 fw bw))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt2 cpu +gx2-op-set-smask+ fw bw)
+      (setq *gx2-stencil-mask* fw *gx2-stencil-mask-bf* bw))
+  nil)
+
+(defun cafe-gx2-set-stencil-mask (cpu fm fwm fref bm bwm bref)
+  (declare (type ppu cpu) (type u32 fm fwm fref bm bwm bref))
+  (cafe-gx2-set-stencil-mask-words
+   cpu (cafe-gx2-pack-stencil-word fref fm fwm) (cafe-gx2-pack-stencil-word bref bm bwm))
+  nil)
+
+(defun cafe-gx2-set-stencil-mask-reg (cpu reg)
+  (declare (type ppu cpu) (type u32 reg))
+  (when (/= reg 0)
+    (cafe-gx2-set-stencil-mask-words cpu (cafe-hw-read32 reg) (cafe-hw-read32 (wrap 32 (+ reg 4)))))
+  nil)
+
+(defun cafe-gx2-init-stencil-mask-reg (reg fm fwm fref bm bwm bref)
+  (declare (type u32 reg fm fwm fref bm bwm bref))
+  (when (/= reg 0)
+    (cafe-hw-write32 reg (cafe-gx2-pack-stencil-word fref fm fwm))
+    (cafe-hw-write32 (wrap 32 (+ reg 4)) (cafe-gx2-pack-stencil-word bref bm bwm)))
+  nil)
+
+(defun cafe-gx2-set-uniform-regs (cpu vs-p offset count values)
+  "GX2SetVertex/PixelUniformReg: inline into active DL or copy COUNT u32 words into C0..C255 [WUT]."
+  (declare (type ppu cpu) (type u32 vs-p offset count values))
+  (when (or (= values 0) (>= offset 1024) (= count 0))
+    (return-from cafe-gx2-set-uniform-regs nil))
+  (let* ((avail (- 1024 offset))
+         (n (if (< count avail) count avail)))
+    (declare (type u32 avail n))
+    (if (/= (cafe-gx2-dl-active-p cpu) 0)
+        (progn
+          (cafe-gx2-dl-emit-hdr cpu (if (/= vs-p 0) +gx2-op-set-vs-ureg+ +gx2-op-set-ps-ureg+) (+ n 2))
+          (cafe-gx2-dl-emit32 cpu offset)
+          (cafe-gx2-dl-emit32 cpu n)
+          (dotimes (i n)
+            (cafe-gx2-dl-emit32 cpu (cafe-hw-read32 (wrap 32 (+ values (* i 4)))))))
+        (cafe-gx2-apply-ureg-mem vs-p offset n values)))
+  nil)
+
+(defun cafe-gx2-clear-color (cpu cbuf)
+  "GX2ClearColor(cbuf, f1..f4: r g b a): record in active DL or invoke board GPU clear [WUT]."
+  (declare (type ppu cpu) (type u32 cbuf))
+  (let* ((fpr (ppu-fpr cpu))
+         (r (fcvt :f32 :f64 :rne (aref fpr 1)))
+         (g (fcvt :f32 :f64 :rne (aref fpr 2)))
+         (b (fcvt :f32 :f64 :rne (aref fpr 3)))
+         (a (fcvt :f32 :f64 :rne (aref fpr 4))))
+    (declare (type u32 r g b a))
+    (if (/= (cafe-gx2-dl-active-p cpu) 0)
+        (cafe-gx2-dl-emit-pkt5 cpu +gx2-op-clear-color+ cbuf r g b a)
+        (cafe-gx2-apply-clear-color cbuf r g b a)))
+  nil)
+
+(defun cafe-gx2-clear-depth (cpu dbuf stencil flags)
+  "GX2ClearDepthStencilEx(dbuf, f1: depth, stencil, flags): record or invoke board GPU clear [WUT]."
+  (declare (type ppu cpu) (type u32 dbuf stencil flags))
+  (let ((depth (fcvt :f32 :f64 :rne (aref (ppu-fpr cpu) 1)))
+        (fl (if (= flags 0) 3 flags))) ; GX2ClearDepthStencil defaults to DEPTH|STENCIL
+    (declare (type u32 depth fl))
+    (if (/= (cafe-gx2-dl-active-p cpu) 0)
+        (cafe-gx2-dl-emit-pkt4 cpu +gx2-op-clear-depth+ dbuf depth stencil fl)
+        (cafe-gx2-apply-clear-depth dbuf depth stencil fl)))
+  nil)
+
+(defun cafe-gx2-clear-buffers (cpu cbuf dbuf stencil flags)
+  "GX2ClearBuffersEx(cbuf, dbuf, f1..f4: rgba, f5: depth, stencil, flags) [WUT]."
+  (declare (type ppu cpu) (type u32 cbuf dbuf stencil flags))
+  (let* ((fpr (ppu-fpr cpu))
+         (r (fcvt :f32 :f64 :rne (aref fpr 1)))
+         (g (fcvt :f32 :f64 :rne (aref fpr 2)))
+         (b (fcvt :f32 :f64 :rne (aref fpr 3)))
+         (a (fcvt :f32 :f64 :rne (aref fpr 4)))
+         (d (fcvt :f32 :f64 :rne (aref fpr 5))))
+    (declare (type u32 r g b a d))
+    (when (/= cbuf 0)
+      (if (/= (cafe-gx2-dl-active-p cpu) 0)
+          (cafe-gx2-dl-emit-pkt5 cpu +gx2-op-clear-color+ cbuf r g b a)
+          (cafe-gx2-apply-clear-color cbuf r g b a)))
+    (when (/= dbuf 0)
+      (if (/= (cafe-gx2-dl-active-p cpu) 0)
+          (cafe-gx2-dl-emit-pkt4 cpu +gx2-op-clear-depth+ dbuf d stencil flags)
+          (cafe-gx2-apply-clear-depth dbuf d stencil flags))))
+  nil)
+
+(defun cafe-gx2-draw-ex (cpu mode count offset instances)
+  "GX2DrawEx: record in active DL or invoke board GPU draw [WUT]."
+  (declare (type ppu cpu) (type u32 mode count offset instances))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt4 cpu +gx2-op-draw+ mode count offset instances)
+      (cafe-gx2-apply-draw mode count offset instances))
+  nil)
+
+(defun cafe-gx2-draw-indexed-ex (cpu mode count idx-type indices offset instances)
+  "GX2DrawIndexedEx: record in active DL or invoke board GPU indexed draw [WUT]."
+  (declare (type ppu cpu) (type u32 mode count idx-type indices offset instances))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt6 cpu +gx2-op-draw-idx+ mode count idx-type indices offset instances)
+      (cafe-gx2-apply-draw-indexed mode count idx-type indices offset instances))
   nil)
 
 (defun cafe-gx2-emit-state-reg (cpu reg)
-  "Emit a PM4 NOP placeholder when recording a display list for GX2Set*Reg state calls."
+  "Emit a PM4 NOP placeholder when recording a display list for minor GX2Set*Reg state calls."
   (declare (type ppu cpu) (type u32 reg) (ignore reg))
-  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
+  (when (/= (cafe-gx2-dl-active-p cpu) 0)
     (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
   nil)

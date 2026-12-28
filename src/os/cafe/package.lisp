@@ -89,12 +89,39 @@
     #:+cafe-gx2-set-shader-mode+ #:+cafe-gx2-set-viewport+ #:+cafe-gx2-set-scissor+
     #:+cafe-gx2-set-color-buf+ #:+cafe-gx2-set-depth-buf+ #:+cafe-gx2-clear-color+ #:+cafe-gx2-clear-depth+
     #:+cafe-gx2-set-vs-ureg+ #:+cafe-gx2-set-ps-ureg+ #:+cafe-gx2-set-state-reg+ #:+cafe-im-enable-dim+
+    #:+cafe-gx2-set-vs-tex+ #:+cafe-gx2-set-vs-smp+
+    #:+cafe-gx2-set-depth-ctl+ #:+cafe-gx2-set-depth-ctl-reg+
+    #:+cafe-gx2-set-blend-ctl+ #:+cafe-gx2-set-blend-ctl-reg+
+    #:+cafe-gx2-set-blend-const+ #:+cafe-gx2-set-blend-const-reg+
+    #:+cafe-gx2-set-color-ctl+ #:+cafe-gx2-set-color-ctl-reg+
+    #:+cafe-gx2-set-target-mask+ #:+cafe-gx2-set-target-mask-reg+
+    #:+cafe-gx2-set-poly-ctl+ #:+cafe-gx2-set-cull-ctl+
+    #:+cafe-gx2-set-alpha-test+ #:+cafe-gx2-set-alpha-test-reg+
+    #:+cafe-gx2-set-stencil-mask+ #:+cafe-gx2-set-stencil-mask-reg+
+    #:+cafe-gx2-clear-buffers+ #:+cafe-gx2-set-prim-restart+
+    #:+cafe-gx2-init-depth-ctl-reg+ #:+cafe-gx2-init-blend-ctl-reg+
+    #:+cafe-gx2-init-color-ctl-reg+ #:+cafe-gx2-init-target-mask-reg+
+    #:+cafe-gx2-init-poly-ctl-reg+ #:+cafe-gx2-init-blend-const-reg+
+    #:+cafe-gx2-init-alpha-test-reg+ #:+cafe-gx2-init-stencil-mask-reg+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
     #:cafe-hw-fb-width #:cafe-hw-fb-height #:cafe-hw-fb-stride #:cafe-hw-set-fb #:cafe-hw-set-screen-buffer
     #:cafe-hw-set-tv-size #:cafe-hw-set-tv-format #:cafe-hw-set-enable #:cafe-hw-flip #:cafe-hw-vsync
     #:cafe-hw-swap-count #:cafe-hw-flip-count #:cafe-hw-vbl-count #:cafe-hw-pad-hold
+    #:cafe-hw-gx2-clear-color #:cafe-hw-gx2-clear-depth #:cafe-hw-gx2-draw #:cafe-hw-gx2-draw-indexed
+    #:cafe-hw-gx2-copy-scanbuf #:cafe-hw-gx2-copy-surface
+    ;; GX2 pipeline state read by the board's GPU presenter (gx2.lisp)
+    #:*gx2-vs* #:*gx2-ps* #:*gx2-gs* #:*gx2-fs* #:*gx2-color-buf* #:*gx2-depth-buf*
+    #:*gx2-vbuf-addr* #:*gx2-vbuf-size* #:*gx2-vbuf-stride*
+    #:*gx2-vs-ubo* #:*gx2-vs-ubo-size* #:*gx2-ps-ubo* #:*gx2-ps-ubo-size*
+    #:*gx2-vs-ureg* #:*gx2-ps-ureg* #:*gx2-vs-tex* #:*gx2-vs-smp* #:*gx2-ps-tex* #:*gx2-ps-smp*
+    #:*gx2-vp-x* #:*gx2-vp-y* #:*gx2-vp-w* #:*gx2-vp-h* #:*gx2-vp-near* #:*gx2-vp-far*
+    #:*gx2-sc-x* #:*gx2-sc-y* #:*gx2-sc-w* #:*gx2-sc-h*
+    #:*gx2-poly-ctl* #:*gx2-depth-ctl* #:*gx2-color-ctl* #:*gx2-blend-ctl* #:*gx2-target-mask*
+    #:*gx2-blend-r* #:*gx2-blend-g* #:*gx2-blend-b* #:*gx2-blend-a*
+    #:*gx2-alpha-ctl* #:*gx2-alpha-ref* #:*gx2-stencil-mask* #:*gx2-stencil-mask-bf*
+    #:*gx2-shader-mode* #:*gx2-prim-restart* #:*gx2-draws* #:*gx2-clears* #:*gx2-dl-calls*
     ;; what a board calls (hle.lisp, thread.lisp)
     #:cafe-reset #:cafe-set-tls-template #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch

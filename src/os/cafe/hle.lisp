@@ -31,7 +31,9 @@
                     cafe-hw-fb cafe-hw-fb-width cafe-hw-fb-height cafe-hw-fb-stride cafe-hw-set-fb
                     cafe-hw-set-screen-buffer cafe-hw-set-tv-size cafe-hw-set-tv-format cafe-hw-set-enable
                     cafe-hw-flip cafe-hw-vsync cafe-hw-swap-count cafe-hw-flip-count cafe-hw-vbl-count
-                    cafe-hw-pad-hold))
+                    cafe-hw-pad-hold
+                    cafe-hw-gx2-clear-color cafe-hw-gx2-clear-depth cafe-hw-gx2-draw cafe-hw-gx2-draw-indexed
+                    cafe-hw-gx2-copy-scanbuf cafe-hw-gx2-copy-surface))
 
 (defun cafe-hw-read8 (ea)
   "the byte at effective address EA"
@@ -117,6 +119,38 @@
   "turn screen DISP on (1) or off (0)"
   (declare (ignorable disp on))
   (error "CAFE-HW-SET-ENABLE: the board defines none"))
+
+(defun cafe-hw-gx2-clear-color (cb r g b a)
+  "optional board GPU hook: clear GX2ColorBuffer CB with f32 bits (R G B A)"
+  (declare (type u32 cb r g b a) (ignorable cb r g b a))
+  nil)
+
+(defun cafe-hw-gx2-clear-depth (db depth stencil flags)
+  "optional board GPU hook: clear GX2DepthBuffer DB with f32 bits DEPTH, STENCIL, FLAGS"
+  (declare (type u32 db depth stencil flags) (ignorable db depth stencil flags))
+  nil)
+
+(defun cafe-hw-gx2-draw (mode count offset instances)
+  "optional board GPU hook: execute non-indexed GX2 draw"
+  (declare (type u32 mode count offset instances) (ignorable mode count offset instances))
+  nil)
+
+(defun cafe-hw-gx2-draw-indexed (mode count idx-type indices offset instances)
+  "optional board GPU hook: execute indexed GX2 draw"
+  (declare (type u32 mode count idx-type indices offset instances)
+           (ignorable mode count idx-type indices offset instances))
+  nil)
+
+(defun cafe-hw-gx2-copy-scanbuf (cb target)
+  "optional board GPU hook: present GX2ColorBuffer CB to scan TARGET -> 1 if handled, 0 for CPU fallback"
+  (declare (type u32 cb target) (ignorable cb target))
+  0)
+
+(defun cafe-hw-gx2-copy-surface (src src-lvl src-slice dst dst-lvl dst-slice)
+  "optional board GPU hook: GPU-side surface copy -> 1 if handled, 0 for CPU fallback"
+  (declare (type u32 src src-lvl src-slice dst dst-lvl dst-slice)
+           (ignorable src src-lvl src-slice dst dst-lvl dst-slice))
+  0)
 
 (defun cafe-hw-flip ()
   "count a swap and a flip, raise the vblank and end the frame"
@@ -689,10 +723,11 @@
 (defcafe gx2-copy-color
   ;; GX2ColorBuffer.surface.image is at offset +0x24 in GX2Surface [WUT]
   (when (/= cbuf 0)
-    (let ((img (cafe-hw-read32 (wrap 32 (+ cbuf #x24)))))
-      (declare (type u32 img))
-      (when (/= img 0)
-        (cafe-hw-set-fb (if (= target 1) 0 1) img))))
+    (when (= (cafe-hw-gx2-copy-scanbuf cbuf target) 0)
+      (let ((img (cafe-hw-read32 (wrap 32 (+ cbuf #x24)))))
+        (declare (type u32 img))
+        (when (/= img 0)
+          (cafe-hw-set-fb (if (/= (logand target 3) 0) 0 1) img)))))
   0)
 
 (defcafe gx2-swap
@@ -1253,7 +1288,9 @@
   (setq *gx2-ctx-state* state)
   nil)
 
-(defcafe gx2-set-default-state nil)
+(defcafe gx2-set-default-state
+  (cafe-gx2-set-default-state)
+  nil)
 
 (defcafe gx2-calc-tv-size
   ;; GX2TVRenderMode [WUT]: 1=640x480, 2=854x480, 3=1280x720, 5=1920x1080
@@ -1490,7 +1527,7 @@
 (defcafe gx2-init-sampler-lod (cafe-gx2-init-sampler-lod cpu sampler) nil)
 (defcafe gx2-init-sampler-depth-cmp (cafe-gx2-sampler-set-bits sampler 0 22 7 cmp) nil)
 (defcafe gx2-init-sampler-border (cafe-gx2-sampler-set-bits sampler 0 25 3 border) nil)
-(defcafe gx2-copy-surface (cafe-gx2-copy-surface src src-lvl dst dst-lvl) nil)
+(defcafe gx2-copy-surface (cafe-gx2-copy-surface cpu src src-lvl src-slice dst dst-lvl dst-slice) nil)
 (defcafe gx2-calc-fetch-size (cafe-gx2-calc-fetch-size attribs))
 (defcafe gx2-init-fetch-shader (cafe-gx2-init-fetch-shader fs buf attrib-count attribs type) nil)
 (defcafe gx2-init-db-hiz (cafe-gx2-init-db-hiz db enable) nil)
@@ -1499,7 +1536,7 @@
 (defcafe gx2-get-cur-dl (cafe-gx2-get-cur-dl cpu out-dl out-size))
 (defcafe gx2-end-dl (cafe-gx2-end-dl cpu buf))
 (defcafe gx2-dl-status (cafe-gx2-dl-status cpu))
-(defcafe gx2-call-dl nil)
+(defcafe gx2-call-dl (cafe-gx2-call-dl cpu buf bytes) nil)
 (defcafe gx2-copy-dl (cafe-gx2-copy-dl cpu buf bytes) nil)
 (defcafe gx2-calc-hiz-info (cafe-gx2-calc-hiz-info db out-size out-align) nil)
 (defcafe gx2-calc-aux-info (cafe-gx2-calc-aux-info cb out-size out-align) nil)
@@ -1512,20 +1549,20 @@
 
 (defcafe gx2-get-shader-gprs (cafe-gx2-shader-gprs shader))
 (defcafe gx2-get-shader-stack (cafe-gx2-shader-stack shader))
-(defcafe gx2-set-vs (setq *gx2-vs* shader) nil)
-(defcafe gx2-set-ps (setq *gx2-ps* shader) nil)
-(defcafe gx2-set-gs (setq *gx2-gs* shader) nil)
-(defcafe gx2-set-fs (setq *gx2-fs* shader) nil)
+(defcafe gx2-set-vs (cafe-gx2-set-vs cpu shader) nil)
+(defcafe gx2-set-ps (cafe-gx2-set-ps cpu shader) nil)
+(defcafe gx2-set-gs (cafe-gx2-set-gs cpu shader) nil)
+(defcafe gx2-set-fs (cafe-gx2-set-fs cpu shader) nil)
 (defcafe gx2-set-gs-in-ring (setq *gx2-gs-in-ring* buf) nil)
 (defcafe gx2-set-gs-out-ring (setq *gx2-gs-out-ring* buf) nil)
 (defcafe gx2-set-verify-level (setq *gx2-verify-level* level) nil)
-(defcafe gx2-set-vs-ubo (when (< loc 16) (setf (aref *gx2-vs-ubo* loc) ptr)) nil)
-(defcafe gx2-set-ps-ubo (when (< loc 16) (setf (aref *gx2-ps-ubo* loc) ptr)) nil)
-(defcafe gx2-set-attrib-buf (cafe-gx2-set-attrib-buf index size stride buf) nil)
-(defcafe gx2-set-ps-tex (when (< unit 16) (setf (aref *gx2-ps-tex* unit) tex)) nil)
-(defcafe gx2-set-ps-smp (when (< unit 16) (setf (aref *gx2-ps-smp* unit) smp)) nil)
-(defcafe gx2-draw-ex (cafe-gx2-record-draw cpu) nil)
-(defcafe gx2-draw-indexed-ex (cafe-gx2-record-draw cpu) nil)
+(defcafe gx2-set-vs-ubo (cafe-gx2-set-ubo cpu 1 loc size ptr) nil)
+(defcafe gx2-set-ps-ubo (cafe-gx2-set-ubo cpu 0 loc size ptr) nil)
+(defcafe gx2-set-attrib-buf (cafe-gx2-set-attrib-buf cpu index size stride buf) nil)
+(defcafe gx2-set-ps-tex (cafe-gx2-set-tex cpu 0 unit tex) nil)
+(defcafe gx2-set-ps-smp (cafe-gx2-set-smp cpu 0 unit smp) nil)
+(defcafe gx2-draw-ex (cafe-gx2-draw-ex cpu mode count offset instances) nil)
+(defcafe gx2-draw-indexed-ex (cafe-gx2-draw-indexed-ex cpu mode count idx-type indices offset instances) nil)
 
 ;;; ---- Coreinit OSRendezvous & OSAlarm [WUT] ------------------------------------------------
 
@@ -1695,17 +1732,46 @@
   0)
 (defcafe lc-wait-dma 0)
 
-(defcafe gx2-set-shader-mode (setq *gx2-shader-mode* mode) nil)
+(defcafe gx2-set-shader-mode (cafe-gx2-set-shader-mode cpu mode) nil)
 (defcafe gx2-set-viewport (cafe-gx2-set-viewport cpu) nil)
 (defcafe gx2-set-scissor (cafe-gx2-set-scissor cpu x y w h) nil)
-(defcafe gx2-set-color-buf (when (< target 8) (setf (aref *gx2-color-buf* target) cbuf)) nil)
-(defcafe gx2-set-depth-buf (setq *gx2-depth-buf* dbuf) nil)
-(defcafe gx2-clear-color (setq *gx2-clears* (wrap 32 (+ *gx2-clears* 1))) nil)
-(defcafe gx2-clear-depth (setq *gx2-clears* (wrap 32 (+ *gx2-clears* 1))) nil)
-(defcafe gx2-set-vs-ureg (cafe-gx2-set-uniform-regs 1 offset count values) nil)
-(defcafe gx2-set-ps-ureg (cafe-gx2-set-uniform-regs 0 offset count values) nil)
+(defcafe gx2-set-color-buf (cafe-gx2-set-color-buf cpu cbuf target) nil)
+(defcafe gx2-set-depth-buf (cafe-gx2-set-depth-buf cpu dbuf) nil)
+(defcafe gx2-clear-color (cafe-gx2-clear-color cpu cbuf) nil)
+(defcafe gx2-clear-depth (cafe-gx2-clear-depth cpu dbuf stencil flags) nil)
+(defcafe gx2-set-vs-ureg (cafe-gx2-set-uniform-regs cpu 1 offset count values) nil)
+(defcafe gx2-set-ps-ureg (cafe-gx2-set-uniform-regs cpu 0 offset count values) nil)
 (defcafe gx2-set-state-reg (cafe-gx2-emit-state-reg cpu a) nil)
 (defcafe im-enable-dim 0)
+
+(defcafe gx2-set-vs-tex (cafe-gx2-set-tex cpu 1 unit tex) nil)
+(defcafe gx2-set-vs-smp (cafe-gx2-set-smp cpu 1 unit smp) nil)
+(defcafe gx2-set-depth-ctl (cafe-gx2-set-depth-ctl cpu z-en z-wr z-fn s-en bf-en fs-fn fs-zp fs-zf) nil)
+(defcafe gx2-set-depth-ctl-reg (cafe-gx2-set-depth-ctl-reg cpu reg) nil)
+(defcafe gx2-set-blend-ctl (cafe-gx2-set-blend-ctl cpu target c-src c-dst c-op sep-a a-src a-dst a-op) nil)
+(defcafe gx2-set-blend-ctl-reg (cafe-gx2-set-blend-ctl-reg cpu reg) nil)
+(defcafe gx2-set-blend-const (cafe-gx2-set-blend-const cpu) nil)
+(defcafe gx2-set-blend-const-reg (cafe-gx2-set-blend-const-reg cpu reg) nil)
+(defcafe gx2-set-color-ctl (cafe-gx2-set-color-ctl cpu rop3 blend-en multi-wr col-wr) nil)
+(defcafe gx2-set-color-ctl-reg (cafe-gx2-set-color-ctl-reg cpu reg) nil)
+(defcafe gx2-set-target-mask (cafe-gx2-set-target-mask cpu m0 m1 m2 m3 m4 m5 m6 m7) nil)
+(defcafe gx2-set-target-mask-reg (cafe-gx2-set-target-mask-reg cpu reg) nil)
+(defcafe gx2-set-poly-ctl (cafe-gx2-set-poly-ctl cpu face cull-f cull-b pmode pf pb off-f off-b) nil)
+(defcafe gx2-set-cull-ctl (cafe-gx2-set-cull-ctl cpu face cull-f cull-b) nil)
+(defcafe gx2-set-alpha-test (cafe-gx2-set-alpha-test cpu enable func) nil)
+(defcafe gx2-set-alpha-test-reg (cafe-gx2-set-alpha-test-reg cpu reg) nil)
+(defcafe gx2-set-stencil-mask (cafe-gx2-set-stencil-mask cpu fm fwm fref bm bwm bref) nil)
+(defcafe gx2-set-stencil-mask-reg (cafe-gx2-set-stencil-mask-reg cpu reg) nil)
+(defcafe gx2-clear-buffers (cafe-gx2-clear-buffers cpu cbuf dbuf stencil flags) nil)
+(defcafe gx2-set-prim-restart (cafe-gx2-set-prim-restart cpu index) nil)
+(defcafe gx2-init-depth-ctl-reg (cafe-gx2-init-depth-ctl-reg cpu reg z-en z-wr z-fn s-en bf-en fs-fn fs-zp) nil)
+(defcafe gx2-init-blend-ctl-reg (cafe-gx2-init-blend-ctl-reg cpu reg target c-src c-dst c-op sep-a a-src a-dst) nil)
+(defcafe gx2-init-color-ctl-reg (cafe-gx2-init-color-ctl-reg reg rop3 blend-en multi-wr col-wr) nil)
+(defcafe gx2-init-target-mask-reg (cafe-gx2-init-target-mask-reg cpu reg m0 m1 m2 m3 m4 m5 m6) nil)
+(defcafe gx2-init-poly-ctl-reg (cafe-gx2-init-poly-ctl-reg cpu reg face cull-f cull-b pmode pf pb off-f) nil)
+(defcafe gx2-init-blend-const-reg (cafe-gx2-init-blend-const-reg cpu reg) nil)
+(defcafe gx2-init-alpha-test-reg (cafe-gx2-init-alpha-test-reg cpu reg enable func) nil)
+(defcafe gx2-init-stencil-mask-reg (cafe-gx2-init-stencil-mask-reg reg fm fwm fref bm bwm bref) nil)
 
 ;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
 
