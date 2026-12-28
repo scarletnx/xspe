@@ -14,7 +14,9 @@ int main(int argc, char **argv)
 {
 	/* The child owns the runtime and the kit for its whole lifetime. */
 	if (argc >= 3 && !strcmp(argv[1], "--run-kit")) {
-		void *kit = dlopen(argv[2], RTLD_NOW);
+		/* Only this executable has the APK library directory in its RUNPATH. */
+		void *runtime = dlopen("libcbcaot_lib_a64.so", RTLD_NOW);
+		void *kit = runtime ? dlopen(argv[2], RTLD_NOW) : NULL;
 		int (*entry)(int, char **, char **) = kit ? dlsym(kit, "cbc_aot_main") : NULL;
 		if (!entry) {
 			fprintf(stderr, "%s: %s\n", argv[2], dlerror());
