@@ -685,7 +685,8 @@ static Node *target_node(Graph *g, Target *t)
 		if (id && !strcmp(id, "XCC"))
 			strs_push(&a, "-static");
 #if defined(__ANDROID__) && defined(__aarch64__)
-		if (id && !strcmp(id, "XCC") && !strcmp(t->name, cmk_get(g->m, "XSPE_PREFIX")))
+		const char *prefix = cmk_get(g->m, "XSPE_PREFIX");
+		if (id && !strcmp(id, "XCC") && prefix && !strcmp(t->name, prefix))
 			strs_push(&a, "--aot-shared");
 #endif
 		if (cc_libc) {

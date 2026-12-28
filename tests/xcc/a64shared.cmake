@@ -33,6 +33,13 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "a64shared.py default verification failed (${rc}):\n${out}${err}")
 endif()
 
+# The compiler driver used for an on-device kit must select the same ELF writer.
+set(driver_so "${OUT}/driver.so")
+execute_process(COMMAND "${XCC}" -t aarch64-aapcs -static --aot-shared --cbcaot-a64 "${CBCAOT_A64}"
+    "${SRC}/tests/xcc/exec.c" -o "${driver_so}" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 120)
+execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/a64shared.py" "${driver_so}" libcbcaot_lib_a64.so
+    COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+
 # 2. Custom --needed override
 set(so_custom "${OUT}/libcustom.so")
 execute_process(COMMAND "${CBCAOT_A64}" --needed libcustom_rt.so --shared "${so_custom}" "${img}"
