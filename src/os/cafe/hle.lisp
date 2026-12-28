@@ -318,6 +318,7 @@
   (cafe-install-thunks)
   (cafe-init-system-structs)
   (cafe-fs-reset)
+  (cafe-gx2-reset)
   (cafe-sched-reset (cafe-thread-addr 1))
   nil)
 
@@ -681,9 +682,9 @@
   0)
 
 (defcafe gx2-copy-color
-  ;; GX2ColorBuffer.surface.imagePtr is at offset +0x2C in GX2Surface
+  ;; GX2ColorBuffer.surface.image is at offset +0x24 in GX2Surface [WUT]
   (when (/= cbuf 0)
-    (let ((img (cafe-hw-read32 (wrap 32 (+ cbuf #x2C)))))
+    (let ((img (cafe-hw-read32 (wrap 32 (+ cbuf #x24)))))
       (declare (type u32 img))
       (when (/= img 0)
         (cafe-hw-set-fb (if (= target 1) 0 1) img))))
@@ -1240,9 +1241,7 @@
   nil)
 
 (defcafe gx2-setup-ctx
-  ;; GX2ContextState is 0xA100 bytes [WUT]; zero header & state cleanly
-  (when (/= state 0)
-    (cafe-mem-set state 0 #xA100))
+  (cafe-gx2-setup-ctx state)
   nil)
 
 (defcafe gx2-set-ctx
@@ -1471,6 +1470,38 @@
 
 (defcafe gx2-gpu-to-cpu-time gpu-time)
 (defcafe gx2-set-gpu-fence nil)
+
+;;; ---- GX2 surfaces, samplers, textures, fetch shaders and display lists (gx2.lisp) [WUT] ---
+
+(defcafe gx2-calc-gs-in-ring (cafe-gx2-calc-gs-ring item-size))
+(defcafe gx2-calc-gs-out-ring (cafe-gx2-calc-gs-ring item-size))
+(defcafe gx2-get-ctx-dl (cafe-gx2-get-ctx-dl state out-dl out-size) nil)
+(defcafe gx2-calc-surface (cafe-gx2-calc-surface surf) nil)
+(defcafe gx2-init-sampler (cafe-gx2-init-sampler sampler clamp filter) nil)
+(defcafe gx2-init-tex-regs (cafe-gx2-init-texture-regs tex) nil)
+(defcafe gx2-init-sampler-clamp (cafe-gx2-init-sampler-clamp sampler cx cy cz) nil)
+(defcafe gx2-init-sampler-xy (cafe-gx2-init-sampler-xy sampler mag min aniso) nil)
+(defcafe gx2-init-sampler-zm (cafe-gx2-init-sampler-zm sampler zf mipf) nil)
+(defcafe gx2-init-sampler-lod (cafe-gx2-init-sampler-lod cpu sampler) nil)
+(defcafe gx2-init-sampler-depth-cmp (cafe-gx2-sampler-set-bits sampler 0 22 7 cmp) nil)
+(defcafe gx2-init-sampler-border (cafe-gx2-sampler-set-bits sampler 0 25 3 border) nil)
+(defcafe gx2-copy-surface (cafe-gx2-copy-surface src src-lvl dst dst-lvl) nil)
+(defcafe gx2-calc-fetch-size (cafe-gx2-calc-fetch-size attribs))
+(defcafe gx2-init-fetch-shader (cafe-gx2-init-fetch-shader fs buf attrib-count attribs type) nil)
+(defcafe gx2-init-db-hiz (cafe-gx2-init-db-hiz db enable) nil)
+(defcafe gx2-begin-dl (cafe-gx2-begin-dl cpu buf bytes) nil)
+(defcafe gx2-set-poly-ctl-reg (cafe-gx2-set-poly-ctl-reg cpu reg) nil)
+(defcafe gx2-get-cur-dl (cafe-gx2-get-cur-dl cpu out-dl out-size))
+(defcafe gx2-end-dl (cafe-gx2-end-dl cpu buf))
+(defcafe gx2-dl-status (cafe-gx2-dl-status cpu))
+(defcafe gx2-call-dl nil)
+(defcafe gx2-copy-dl (cafe-gx2-copy-dl cpu buf bytes) nil)
+(defcafe gx2-calc-hiz-info (cafe-gx2-calc-hiz-info db out-size out-align) nil)
+(defcafe gx2-calc-aux-info (cafe-gx2-calc-aux-info cb out-size out-align) nil)
+(defcafe gx2-get-surf-swizzle (if (/= surf 0) (cafe-hw-read32 (wrap 32 (+ surf #x34))) 0))
+(defcafe gx2-set-surf-swizzle (when (/= surf 0) (cafe-hw-write32 (wrap 32 (+ surf #x34)) swizzle)) nil)
+(defcafe gx2-init-cb-regs (cafe-gx2-init-cb-regs cb) nil)
+(defcafe gx2-init-db-regs (cafe-gx2-init-db-regs db) nil)
 
 ;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
 

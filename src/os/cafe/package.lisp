@@ -56,6 +56,16 @@
     #:+cafe-kpad-init-ex+ #:+cafe-kpad-get-mpls-size+ #:+cafe-kpad-set-mpls-work+ #:+cafe-kpad-read-ex+
     #:+cafe-vpad-get-tp-cal+ #:+cafe-procui-reg-cb+ #:+cafe-os-enable-home-menu+ #:+cafe-os-is-home-menu+
     #:+cafe-gx2-draw-done+ #:+cafe-gx2-sample-gpu-cycle+ #:+cafe-gx2-gpu-to-cpu-time+ #:+cafe-gx2-set-gpu-fence+
+    #:+cafe-gx2-calc-gs-in-ring+ #:+cafe-gx2-calc-gs-out-ring+ #:+cafe-gx2-get-ctx-dl+
+    #:+cafe-gx2-calc-surface+ #:+cafe-gx2-init-sampler+ #:+cafe-gx2-init-tex-regs+
+    #:+cafe-gx2-init-sampler-clamp+ #:+cafe-gx2-init-sampler-xy+ #:+cafe-gx2-init-sampler-zm+
+    #:+cafe-gx2-init-sampler-lod+ #:+cafe-gx2-init-sampler-depth-cmp+ #:+cafe-gx2-init-sampler-border+
+    #:+cafe-gx2-copy-surface+ #:+cafe-gx2-calc-fetch-size+ #:+cafe-gx2-init-fetch-shader+
+    #:+cafe-gx2-init-db-hiz+ #:+cafe-gx2-begin-dl+ #:+cafe-gx2-set-poly-ctl-reg+
+    #:+cafe-gx2-get-cur-dl+ #:+cafe-gx2-end-dl+ #:+cafe-gx2-dl-status+
+    #:+cafe-gx2-call-dl+ #:+cafe-gx2-copy-dl+ #:+cafe-gx2-calc-hiz-info+ #:+cafe-gx2-calc-aux-info+
+    #:+cafe-gx2-get-surf-swizzle+ #:+cafe-gx2-set-surf-swizzle+
+    #:+cafe-gx2-init-cb-regs+ #:+cafe-gx2-init-db-regs+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb

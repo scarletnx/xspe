@@ -600,6 +600,130 @@
     (chk "rela-dtpmod32" (wiiu-read32 ro) 1)
     (chk "rela-dtprel32" (wiiu-read32 (+ ro 4)) 4))
 
+  ;; GX2 surfaces, samplers, textures, fetch shaders, context state and display lists [WUT]
+  (let ((surf #x10301000)
+        (surf2 #x10301100)
+        (img1 #x10310000)
+        (img2 #x10320000)
+        (tex #x10301200)
+        (smp #x10301300)
+        (fs #x10301340)
+        (fsbuf #x10301400)
+        (attr #x10301500)
+        (ctx #x10330000)
+        (dl #x10301600)
+        (outa #x10301700)
+        (outb #x10301704)
+        (poly #x10301708))
+    ;; GX2CalcSurfaceSizeAndAlignment: 2D 128x64 RGBA8 (0x1A), 3 mips, tileMode=0 -> 4
+    (dotimes (i 29) (wiiu-write32 (+ surf (* i 4)) 0))
+    (wiiu-write32 surf 1)             ; dim = 2D
+    (wiiu-write32 (+ surf #x04) 128)  ; width
+    (wiiu-write32 (+ surf #x08) 64)   ; height
+    (wiiu-write32 (+ surf #x0C) 1)    ; depth
+    (wiiu-write32 (+ surf #x10) 3)    ; mipLevels
+    (wiiu-write32 (+ surf #x14) #x1A) ; RGBA8 UNORM
+    (setf (aref (ppu-gpr (cur-cpu)) 3) surf)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-calc-surface+)
+    (chk "gx2-surf-tm" (wiiu-read32 (+ surf #x30)) 4)
+    (chk "gx2-surf-align" (wiiu-read32 (+ surf #x38)) #x800)
+    (chk "gx2-surf-pitch" (wiiu-read32 (+ surf #x3C)) 128)
+    (chk "gx2-surf-sz" (wiiu-read32 (+ surf #x20)) #x8000)
+    (chk "gx2-surf-mip-sz" (if (> (wiiu-read32 (+ surf #x28)) 0) 1 0) 1)
+    (chk "gx2-surf-mip2" (if (> (wiiu-read32 (+ surf #x48)) 0) 1 0) 1)
+    ;; GX2CopySurface level 0
+    (wiiu-write32 (+ surf #x24) img1)
+    (wiiu-write32 img1 #x11223344)
+    (dotimes (i 29) (wiiu-write32 (+ surf2 (* i 4)) (wiiu-read32 (+ surf (* i 4)))))
+    (wiiu-write32 (+ surf2 #x24) img2)
+    (wiiu-write32 img2 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) surf
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) surf2
+          (aref (ppu-gpr (cur-cpu)) 7) 0
+          (aref (ppu-gpr (cur-cpu)) 8) 0)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-copy-surface+)
+    (chk "gx2-copy-surf" (wiiu-read32 img2) #x11223344)
+    ;; GX2InitSampler + Clamping + XYFilter + ZMFilter + LOD + DepthCompare + BorderType
+    (setf (aref (ppu-gpr (cur-cpu)) 3) smp
+          (aref (ppu-gpr (cur-cpu)) 4) 2
+          (aref (ppu-gpr (cur-cpu)) 5) 1)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-sampler+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) smp
+          (aref (ppu-gpr (cur-cpu)) 4) 1
+          (aref (ppu-gpr (cur-cpu)) 5) 2
+          (aref (ppu-gpr (cur-cpu)) 6) 3)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-sampler-clamp+)
+    (chk "gx2-smp-clamp" (logand (wiiu-read32 smp) #x1FF) (logior 1 (ash 2 3) (ash 3 6)))
+    (setf (aref (ppu-fpr (cur-cpu)) 1) #x0000000000000000 ; 0.0
+          (aref (ppu-fpr (cur-cpu)) 2) #x4010000000000000 ; 4.0 -> 256 (4.6 fixed)
+          (aref (ppu-fpr (cur-cpu)) 3) #x0000000000000000 ; 0.0
+          (aref (ppu-gpr (cur-cpu)) 3) smp)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-sampler-lod+)
+    (chk "gx2-smp-lod" (wiiu-read32 (+ smp 4)) (ash 256 10))
+    ;; GX2InitTextureRegs
+    (dotimes (i 29) (wiiu-write32 (+ tex (* i 4)) (wiiu-read32 (+ surf (* i 4)))))
+    (wiiu-write32 (+ tex #x78) 3)
+    (wiiu-write32 (+ tex #x84) #x00010203)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) tex)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-tex-regs+)
+    (chk "gx2-tex-r4" (wiiu-read32 (+ tex #x98)) #xC0000000)
+    ;; GX2CalcGeometryShaderInputRingBufferSize & GX2CalcFetchShaderSizeEx / GX2InitFetchShaderEx
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 4)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-calc-gs-in-ring+)
+    (chk "gx2-gs-ring" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #x4000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 3
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 0)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-calc-fetch-size+)
+    (chk "gx2-fs-sz" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 64)
+    (dotimes (i 8) (wiiu-write32 (+ attr (* i 4)) 0))
+    (wiiu-write32 (+ attr #x10) 1) ; per-instance
+    (wiiu-write32 (+ attr #x14) 2) ; divisor = 2
+    (setf (aref (ppu-gpr (cur-cpu)) 3) fs
+          (aref (ppu-gpr (cur-cpu)) 4) fsbuf
+          (aref (ppu-gpr (cur-cpu)) 5) 1
+          (aref (ppu-gpr (cur-cpu)) 6) attr
+          (aref (ppu-gpr (cur-cpu)) 7) 0
+          (aref (ppu-gpr (cur-cpu)) 8) 0)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-init-fetch-shader+)
+    (chk "gx2-fs-prog" (wiiu-read32 (+ fs #x0C)) fsbuf)
+    (chk "gx2-fs-ndiv" (wiiu-read32 (+ fs #x14)) 1)
+    (chk "gx2-fs-div0" (wiiu-read32 (+ fs #x18)) 2)
+    ;; GX2SetupContextStateEx + GX2GetContextStateDisplayList
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ctx
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-setup-ctx+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ctx
+          (aref (ppu-gpr (cur-cpu)) 4) outa
+          (aref (ppu-gpr (cur-cpu)) 5) outb)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-get-ctx-dl+)
+    (chk "gx2-ctx-dl-ptr" (wiiu-read32 outa) (+ ctx #x9E00))
+    (chk "gx2-ctx-dl-sz" (wiiu-read32 outb) 32)
+    ;; GX2BeginDisplayListEx + GX2GetCurrentDisplayList + GX2SetPolygonControlReg + GX2EndDisplayList
+    (setf (aref (ppu-gpr (cur-cpu)) 3) dl
+          (aref (ppu-gpr (cur-cpu)) 4) 128
+          (aref (ppu-gpr (cur-cpu)) 5) 0)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-begin-dl+)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-dl-status+)
+    (chk "gx2-dl-on" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) outa
+          (aref (ppu-gpr (cur-cpu)) 4) outb)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-get-cur-dl+)
+    (chk "gx2-dl-cur-ok" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (chk "gx2-dl-cur-buf" (wiiu-read32 outa) dl)
+    (wiiu-write32 poly #x00001234)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) poly)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-poly-ctl-reg+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) dl)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-end-dl+)
+    (chk "gx2-dl-end-sz" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 32)
+    (chk "gx2-dl-pkt" (wiiu-read32 dl) #xC0016900)
+    (chk "gx2-dl-val" (wiiu-read32 (+ dl 8)) #x00001234)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-dl-status+)
+    (chk "gx2-dl-off" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0))
+
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000

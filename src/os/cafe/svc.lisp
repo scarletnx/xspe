@@ -246,6 +246,71 @@
 (defsvc-decl 161 gx2-set-gpu-fence "GX2SetGPUFence"
   :ret :void :args ((mem :addr) (mask :u32) (op :u32) (val :u32)))
 
+;; GX2 surfaces, samplers, textures, fetch shaders, GS ring buffers and display lists [WUT]
+(defsvc-decl 162 gx2-calc-gs-in-ring "GX2CalcGeometryShaderInputRingBufferSize"
+  :ret :u32 :args ((item-size :u32)))
+(defsvc-decl 163 gx2-calc-gs-out-ring "GX2CalcGeometryShaderOutputRingBufferSize"
+  :ret :u32 :args ((item-size :u32)))
+(defsvc-decl 164 gx2-get-ctx-dl "GX2GetContextStateDisplayList"
+  :ret :void :args ((state :addr) (out-dl :addr) (out-size :addr)))
+(defsvc-decl 165 gx2-calc-surface "GX2CalcSurfaceSizeAndAlignment"
+  :ret :void :args ((surf :addr)))
+(defsvc-decl 166 gx2-init-sampler "GX2InitSampler"
+  :ret :void :args ((sampler :addr) (clamp :u32) (filter :u32)))
+(defsvc-decl 167 gx2-init-tex-regs "GX2InitTextureRegs"
+  :ret :void :args ((tex :addr)))
+(defsvc-decl 168 gx2-init-sampler-clamp "GX2InitSamplerClamping"
+  :ret :void :args ((sampler :addr) (cx :u32) (cy :u32) (cz :u32)))
+(defsvc-decl 169 gx2-init-sampler-xy "GX2InitSamplerXYFilter"
+  :ret :void :args ((sampler :addr) (mag :u32) (min :u32) (aniso :u32)))
+(defsvc-decl 170 gx2-init-sampler-zm "GX2InitSamplerZMFilter"
+  :ret :void :args ((sampler :addr) (zf :u32) (mipf :u32)))
+(defsvc-decl 171 gx2-init-sampler-lod "GX2InitSamplerLOD"
+  :ret :void :args ((sampler :addr)))
+(defsvc-decl 172 gx2-init-sampler-depth-cmp "GX2InitSamplerDepthCompare"
+  :ret :void :args ((sampler :addr) (cmp :u32)))
+(defsvc-decl 173 gx2-init-sampler-border "GX2InitSamplerBorderType"
+  :ret :void :args ((sampler :addr) (border :u32)))
+(defsvc-decl 174 gx2-copy-surface "GX2CopySurface"
+  :ret :void :args ((src :addr) (src-lvl :u32) (src-slice :u32)
+                    (dst :addr) (dst-lvl :u32) (dst-slice :u32)))
+(defsvc-decl 175 gx2-calc-fetch-size "GX2CalcFetchShaderSizeEx"
+  :aliases ("GX2CalcFetchShaderSize")
+  :ret :u32 :args ((attribs :u32) (type :u32) (tess :u32)))
+(defsvc-decl 176 gx2-init-fetch-shader "GX2InitFetchShaderEx"
+  :aliases ("GX2InitFetchShader")
+  :ret :void :args ((fs :addr) (buf :addr) (attrib-count :u32) (attribs :addr) (type :u32) (tess :u32)))
+(defsvc-decl 177 gx2-init-db-hiz "GX2InitDepthBufferHiZEnable"
+  :ret :void :args ((db :addr) (enable :u32)))
+(defsvc-decl 178 gx2-begin-dl "GX2BeginDisplayListEx"
+  :aliases ("GX2BeginDisplayList")
+  :ret :void :args ((buf :addr) (bytes :u32) (prof :u32)))
+(defsvc-decl 179 gx2-set-poly-ctl-reg "GX2SetPolygonControlReg"
+  :ret :void :args ((reg :addr)))
+(defsvc-decl 180 gx2-get-cur-dl "GX2GetCurrentDisplayList"
+  :ret :u32 :args ((out-dl :addr) (out-size :addr)))
+(defsvc-decl 181 gx2-end-dl "GX2EndDisplayList"
+  :ret :u32 :args ((buf :addr)))
+(defsvc-decl 182 gx2-dl-status "GX2GetDisplayListWriteStatus"
+  :ret :u32 :args ())
+(defsvc-decl 183 gx2-call-dl "GX2CallDisplayList"
+  :aliases ("GX2DirectCallDisplayList")
+  :ret :void :args ((buf :addr) (bytes :u32)))
+(defsvc-decl 184 gx2-copy-dl "GX2CopyDisplayList"
+  :ret :void :args ((buf :addr) (bytes :u32)))
+(defsvc-decl 185 gx2-calc-hiz-info "GX2CalcDepthBufferHiZInfo"
+  :ret :void :args ((db :addr) (out-size :addr) (out-align :addr)))
+(defsvc-decl 186 gx2-calc-aux-info "GX2CalcColorBufferAuxInfo"
+  :ret :void :args ((cb :addr) (out-size :addr) (out-align :addr)))
+(defsvc-decl 187 gx2-get-surf-swizzle "GX2GetSurfaceSwizzle"
+  :ret :u32 :args ((surf :addr)))
+(defsvc-decl 188 gx2-set-surf-swizzle "GX2SetSurfaceSwizzle"
+  :ret :void :args ((surf :addr) (swizzle :u32)))
+(defsvc-decl 189 gx2-init-cb-regs "GX2InitColorBufferRegs"
+  :ret :void :args ((cb :addr)))
+(defsvc-decl 190 gx2-init-db-regs "GX2InitDepthBufferRegs"
+  :ret :void :args ((db :addr)))
+
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
   `(progn
