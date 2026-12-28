@@ -1,0 +1,12 @@
+ldg-e-32: ok=1 why=0 win=1 words>0=1
+ldg-e-64: ok=1 why=0 win=1 words>0=1
+ldg-e-128: ok=1 why=0 win=1 words>0=1
+ldg-u16: ok=1 why=0 win=1 words>0=1
+ldg-rz: ok=1 why=0 win=1 words>0=1
+red-add: ok=1 why=0 win=1 words>0=1
+atom-add: ok=1 why=0 win=1 words>0=1
+atom-cas: ok=1 why=0 win=1 words>0=1
+misaligned: left out T T
+not-described: left out NIL NIL
+illegal: left out NIL NIL
+[exit 0]

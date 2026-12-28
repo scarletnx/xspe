@@ -456,10 +456,10 @@
            (:true (sx (third form) env w1))
            (:false (sx (fourth form) env w1))
            (t
-            ;; a trap on data, for a front that plans the trap conditions (*TRAP-PLACE*): the
-            ;; instruction is the other branch, and the test is or'ed into the place
-            ;; a test that reads no state (the fields, the instruction's word: A64's reserved encodings)
-            ;; is decided when the instruction is translated, so it is no trap condition
+            (cond ((core::faultless-raise-p (third form)) (return-from sx (sx (fourth form) env w1)))   ; the host takes no such fault
+                  ((core::faultless-raise-p (fourth form)) (return-from sx (sx (third form) env w1))))
+            ;; a trap on data, for a front that plans the trap conditions (*TRAP-PLACE*): the instruction is the other branch,
+            ;; the test or'ed into the place; one that reads no state (A64's reserved encodings) is decided at translation
             (when (and *trap-place* (not (and *static-test-p* (funcall *static-test-p* tv)))
                        (sx-reads-state-p tv))
               (cond ((trap-raise-p (third form))

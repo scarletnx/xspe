@@ -397,6 +397,12 @@ may or its own conditions into `(:trap)` (x86: -2^63 by -1, which IDIV
 cannot hold), and the prover holds every such tile's conditions to 0
 wherever `(:trap)` is.
 
+A shader takes no fault, so the GPU translators leave out the kinds of raise
+in `*HOST-FAULTLESS*` (src/core/exc.lisp): `(:misaligned)`, a fault of the
+hardware. The instruction is what it does without the fault; the interpreter
+still raises it. `:not-described` and `:illegal` say that the description has
+no answer: they are never left out, and the program is refused.
+
 ## 4. Control flow and delay slots
 
 ### Declaring

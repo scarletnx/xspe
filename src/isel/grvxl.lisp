@@ -785,7 +785,7 @@
            (all-tilings (mapcar (lambda (e)
                                   (pair-search (format nil "grvxl ~(~A~) ~(~A~) ~(~A~)"
                                                        name (core::isa-key (core::find-isa isa)) (first e))
-                                               (lambda ()
+                                               (lambda (&aux (core::*host-faultless* '(:misaligned))) ; a shader takes no fault
                                                  (guest-search isa (gpuxl-array-host (second e) arrays arr-cost)
                                                                :names names :combine (grvxl-combine-for isa e combine)))))
                                 entries))

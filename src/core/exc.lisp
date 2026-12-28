@@ -100,6 +100,17 @@
        ,@(when (exct-exit table) (list (exct-exit table)))
        nil)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *host-faultless* nil
+    "the kinds of RAISE that a host's code cannot take and that a front leaves out: the instruction is what it does when
+     the fault is not there. Only faults of the hardware (:misaligned, a shader's); a kind that says the description
+     has no answer (:not-described, :illegal) is never one of them, and refuses the instruction")
+
+  (defun faultless-raise-p (x)
+    "is X a (raise KIND ...) of a kind in *HOST-FAULTLESS*, alone or in a PROGN?"
+    (loop while (and (consp x) (eq (car x) 'progn) (consp (cdr x)) (null (cddr x))) do (setq x (second x)))
+    (and (consp x) (eq (car x) 'raise) (member (second x) *host-faultless*) t)))
+
 (defmacro interrupt-p (&rest lines &environment env)
   "would CPU take an interrupt of LINES (of any, with none named) before its next instruction? (DEFEXCEPTIONS :interrupts)"
   (let* ((isa (isa-in-scope env '(interrupt-p))) (all (exct-interrupts (find-exceptions isa))))
