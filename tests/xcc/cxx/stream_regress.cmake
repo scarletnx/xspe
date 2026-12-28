@@ -1217,6 +1217,14 @@ static_assert(__is_same(decltype(fp<int>::p), void(*)() noexcept));
 static_assert(__is_same(decltype(fp<char>::p), void(*)()));
 int main() { w a; return a.get(); }
 ]=])
+    # a long double literal converts to double and float in a constant expression (<numbers> gives each
+    # constant as _Tp(x.yL))
+    check_xcc_run(ldouble_literal 42 [=[
+template<class T> inline constexpr T k = T(2.5L);
+static_assert(k<double> == 2.5 && k<float> == 2.5f && static_cast<int>(2 * k<double>) == 5);
+constexpr double twice = 2.5L * 2;
+int main() { return twice == 5.0 ? 42 : 1; }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
