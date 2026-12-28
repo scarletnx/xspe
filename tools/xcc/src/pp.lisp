@@ -109,7 +109,7 @@
 (defconstant +params-cap+ (* +macros-cap+ 32) "32 parameters a macro, as pp.c's")
 (defconstant +frames-cap+ 65536 "the frames of every reader, 256 each")
 (defconstant +conds-cap+ (* 256 70) "the #if stack of each file being read, 256 each")
-(defconstant +deps-cap+ 4096 "the files of a unit read from the disk")
+(defconstant +deps-cap+ +files-cap+ "the files of a unit read from the disk: at most every file")
 (defconstant +lmh-cap+ (cap "lmh" 65536) "#line and preprocessor line-marker records across all units")
 (defconstant +perr-cap+ 512)
 (defconstant +incdirs-cap+ 256 "the -I directories")

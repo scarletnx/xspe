@@ -1149,6 +1149,14 @@ template<class T> concept Word = sizeof(T) == 4;
 template<Word... T> constexpr int sum(T... v) { return (0 + ... + v); }
 int main() { return sum(40, 2); }
 ]=])
+    # a unit of more than 4096 files, as C++ libraries with a header for each part make
+    set(many "${OUT}/manyinc")
+    set(many_src "")
+    foreach(k RANGE 4999)
+        file(WRITE "${many}/h${k}.h" "#define V${k} ${k}\n")
+        string(APPEND many_src "#include \"manyinc/h${k}.h\"\n")
+    endforeach()
+    check_xcc_run(many_files 42 "${many_src}int main() { return V4999 - 4957; }\n")
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
