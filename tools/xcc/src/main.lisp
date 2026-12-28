@@ -2181,6 +2181,14 @@
 #define __unix__ 1
 #define __unix 1
 #define __ELF__ 1
+")
+             ;; a C++ unit says it is GNU C++: libstdc++, Qt and Boost take no compiler they do not know
+             (cd-lit "#ifdef __cplusplus
+#define __GNUC__ 13
+#define __GNUC_MINOR__ 0
+#define __GNUC_PATCHLEVEL__ 0
+#define __GNUG__ 13
+#endif
 "))
             ((= (mn host-os) 2)
              (cd-lit "#define __APPLE__ 1

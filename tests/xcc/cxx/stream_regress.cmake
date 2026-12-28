@@ -1122,6 +1122,15 @@ extern \"C\" int cxx_check_all() {
 #endif
 int main() { return 42; }
 ]=])
+    # on Linux a C++ unit says it is GNU C++
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        check_xcc_run(gnuc_macro 42 [=[
+#if !defined(__GNUC__) || __GNUC__ < 10 || __GNUG__ != __GNUC__ || !defined(__GNUC_PATCHLEVEL__)
+#error no GNU identity
+#endif
+int main() { return 42; }
+]=])
+    endif()
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
