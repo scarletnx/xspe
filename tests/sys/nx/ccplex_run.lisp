@@ -262,6 +262,13 @@
   (setq *run-a64-calls* 0)
   (check "turns of 7: a core that goes to sleep" (ccplex-run 32) 32)
   (check "it waits" (a64-wait (aref *ccplex* 0)) 1)
+  (check "each core has had its 32 steps" (loop for n below 4 collect (aref *ccplex-insns* n)) '(32 32 32 32))
+  ;; core 0 writes a device register every third step: the others keep its pace
+  (setup *prog-car* #xF)
+  (let ((ran 0))
+    (loop while (< ran 70) do (setq ran (+ ran (ccplex-run (- 70 ran))))) ; a write of CAR ends each
+    (check "turns of 7: beside a core that writes a device register again and again the others keep its pace"
+           (list ran (loop for n below 4 collect (aref *ccplex-insns* n))) '(70 (70 70 70 70))))
   ;; core 0 sends its event: the three that wait go on, core 3 too, whose turn comes last
   (setup *prog-sev* #xF)
   (ccplex-run 64)

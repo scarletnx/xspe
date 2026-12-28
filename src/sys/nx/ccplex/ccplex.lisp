@@ -763,8 +763,8 @@
 (defun ccplex-stretch (most)
   "up to MOST steps of the cores at work alone -> the steps done (0: none could be). The cores take turns of
    *CCPLEX-QUANTUM* steps. It ends with the step in which one of them changed an input of a core or *SOC-HALT-GEN*
-   (SOC-HALT-BUMP), or stopped working; the cores after it have their full turns in that step, and those before it
-   keep the rest of a turn that they have had"
+   (SOC-HALT-BUMP), or stopped working. With others at work it and those after it first finish the turn, a CCPLEX-TURN
+   for each step left, so that each core at work has had the same steps; a sleeper after it has one CCPLEX-TURN"
   (declare (type u32 most))
   (let ((awake (ccplex-awake))
         (touch *soc-touch-gen*) (tgen (a64-timer-gen))
@@ -781,14 +781,24 @@
           (unless (and (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)
                        (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout)
                        (= (a64-wait (aref *ccplex* n)) 0) (= (a64-exc (aref *ccplex* n)) 0))
-            (setq last n turn did)
+            (setq last n)
+            (when (= awake (ash 1 n)) (setq turn did))
             (return))))
       (setq ran (+ ran turn)))
     ;; the sleepers' counts: a step for each done, but the last for a core that has its full turn in it
     (dotimes (n +ccplex-cores+)
       (when (logbitp n asleep)
         (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) (if (> n last) (- ran 1) ran)))))
-    (loop for n from (+ last 1) below +ccplex-cores+ do (ccplex-turn n))
+    (when (< last +ccplex-cores+)
+      (dotimes (i (- turn did))
+        (declare (ignore i))
+        (when (= *soc-pmc-reset-req* 0) (ccplex-turn last)))
+      (loop for n from (+ last 1) below +ccplex-cores+ do
+        (ccplex-turn n)
+        (when (logbitp n awake)
+          (dotimes (i (- turn 1))
+            (declare (ignore i))
+            (when (= *soc-pmc-reset-req* 0) (ccplex-turn n))))))
     ran))
 
 (defun ccplex-timer-us-left (ctl cval cnt max-us)

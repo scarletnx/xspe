@@ -50,6 +50,8 @@ ok each did 32
 ok and no more
 ok turns of 7: a core that goes to sleep
 ok it waits
+ok each core has had its 32 steps
+ok turns of 7: beside a core that writes a device register again and again the others keep its pace
 ok turns of 7: an event reaches all that wait
 ok the same twice
 nx_ccplex_run: all passed

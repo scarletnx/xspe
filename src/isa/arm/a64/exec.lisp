@@ -65,6 +65,7 @@
 ;; a57: the word may be anything but one that a machine or another core has a part in. Left to A64-STEP by their
 ;; encoding ([SAILARM]): exception generation and the system instructions (bits 31-24 D4h, D5h; a NOP is none), ERET and
 ;; DRPS, and the exclusives with the acquires and releases (bits 29-24 001000)
+;; This is ARMv8.0's, the A57's: a model with LSE, RCPC or LOR has more that order memory, not named here
 (defmacro a64-plain-insn-p (insn)
   `(not (or (and (= (logand ,insn #xFE000000) #xD4000000) (/= ,insn #xD503201F))
             (= (logand ,insn #xFFDFFFFF) #xD69F03E0)
@@ -97,7 +98,7 @@
                (when (= (a64-exc cpu) 0)
                  (step-end)
                  (setq ran (+ ran 1) on 1)))))
-         (setf (a64-exc cpu) 0)
+         (setf (a64-exc cpu) 0 (a64-refused cpu) 0)
          (setq *a64-plain* 0)
          ran))
       (t 0))))
