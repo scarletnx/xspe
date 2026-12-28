@@ -18,7 +18,8 @@
 ;;;;                   0-15 the registers PREV, C0-C2 as r g b a (11 bits
 ;;;;                   signed in the low bits), 16-19 the constants K0-K3
 ;;;;                   (#xAABBGGRR), 20 the alpha test's references (ref0
-;;;;                   bits 0-7, ref1 8-15)
+;;;;                   bits 0-7, ref1 8-15), then eight f32 words per stage
+;;;;                   from 21 through the last indirect stage.
 
 (in-package :present)
 

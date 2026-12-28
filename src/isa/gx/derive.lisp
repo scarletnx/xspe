@@ -19,7 +19,7 @@
 ;;;;   scissor 0  BP 20h-21h less 342, moved by the offset (59h)
 ;;;;
 ;;;; The per-draw values (the TEV registers' first values, the constants,
-;;;; the alpha test's references) are not state: GX-DRAW-WORDS gives them.
+;;;; the alpha references and indirect transforms) come from GX-DRAW-WORD.
 
 (in-package :isa.gx)
 
@@ -124,7 +124,8 @@
 (defun gx-draw-word (g k)
   "word K of a draw's data block (envshade.lisp's GX layout): 0-15 the TEV registers' first values
    PREV, C0-C2 as r g b a, each 11 bits signed in the low half; 16-19 the constants K0-K3 as
-   #xAABBGGRR; 20 the alpha test's references, ref0 in bits 0-7 and ref1 in 8-15"
+   #xAABBGGRR; 20 the alpha test's references, ref0 in bits 0-7 and ref1 in 8-15;
+   from 21, eight f32 words per stage from the most recent GX-DERIVE"
   (declare (type flipper g) (type u32 k))
   (cond ((< k 16)
          (let* ((r (ash k -2)) (c (logand k 3))
@@ -138,4 +139,16 @@
                    (ash (gx-field TEV_KONST_GB blue bg) 16)
                    (ash (gx-field TEV_KONST_AR alpha ra) 24))))
         ((= k 20) (ldb (byte 16 0) (gx-reg g ALPHA_TEST)))
+        ((< k core::+gx-draw-words+)
+         (let* ((gfx (fl-gfx g)) (i (- k core::+gx-ind-base+)) (s (floor i core::+gx-ind-stride+)))
+           (declare (type gfx gfx) (type u32 i s))
+           (case (mod i core::+gx-ind-stride+)
+             (0 (gfx-ref gfx tev-stage s ind-s))
+             (1 (gfx-ref gfx tev-stage s ind-t))
+             (2 (gfx-ref gfx tev-stage s ind-sa))
+             (3 (gfx-ref gfx tev-stage s ind-sb))
+             (4 (gfx-ref gfx tev-stage s ind-sg))
+             (5 (gfx-ref gfx tev-stage s ind-ta))
+             (6 (gfx-ref gfx tev-stage s ind-tb))
+             (t (gfx-ref gfx tev-stage s ind-tg)))))
         (t 0)))

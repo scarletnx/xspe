@@ -90,6 +90,11 @@
       (check (> ps2 0) "dx12 gx-tev PS tex+alpha compiled")
       (check (= (present-dx12-grv-why) 0) "dx12 gx-tev PS tex+alpha why=0")
       (check (dxbc-magic-p) "dx12 gx-tev PS tex+alpha DXBC magic"))
+    (setf (gfx-ref gfx tev-stage 0 indirect) 2 (gfx-ref gfx tev-stage 0 ind-coord) 1)
+    (let ((ps (present-dx12-gx-tev-ps gfx)))
+      (check (> ps 0) "DXIL indirect stage compiled")
+      (setf (gfx-ref gfx tev-stage 0 ind-sa) (f32-bits 0.25))
+      (check (= ps (present-dx12-gx-tev-ps gfx)) "DXIL cache hit after matrix change"))
     ;; 3. Compare mode (bias=3) + multi-stage chain
     (reset-gx)
     (bp-set #x00 (ash 3 10))
