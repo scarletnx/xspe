@@ -552,8 +552,8 @@
        (lic-set-irq ,spi l))))
 
 (defmacro define-soc-lines (binds &body lines)
-  "SOC-LINES-NOW, the devices' levels as they are, a bit each, and SOC-LINES-SYNC, which tells the GIC and the LIC
-   those that changed; each of LINES is (SPI LEVEL), its bit its place, under BINDS"
+  "SOC-LINES-NOW, the devices' levels as they are, a bit each, SOC-LINES-SYNC, which tells the GIC and the LIC
+   those that changed, and SOC-LINES-FALL those that went low; each of LINES is (SPI LEVEL), its bit its place, under BINDS"
   `(progn
      (defun soc-lines-now ()
        (let ,binds
@@ -561,6 +561,14 @@
                          collect `(if (/= 0 ,level) ,(ash 1 bit) 0)))))
      (defun soc-lines-sync ()
        (let ((now (soc-lines-now)))
+         (declare (type u32 now))
+         (unless (= now *soc-lines*)
+           ,@(loop for (spi nil) in lines for bit from 0
+                   collect `(soc-line ,bit ,spi (ldb (byte 1 ,bit) now)))))
+       nil)
+     (defun soc-lines-fall ()
+       "tells the GIC and the LIC the lines that are low now; one that rose waits for the microsecond's end"
+       (let ((now (logand *soc-lines* (soc-lines-now))))
          (declare (type u32 now))
          (unless (= now *soc-lines*)
            ,@(loop for (spi nil) in lines for bit from 0
@@ -2444,6 +2452,9 @@
              (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
       (soc-watch-store pa))
   (soc-bus-write32 pa v mask)
+  ;; a line that the write lowers is low at once: a driver that clears its device's status and waits again within
+  ;; the microsecond would take the interrupt that it cleared a second time
+  (when (soc-device-p pa) (soc-lines-fall))
   nil)
 
 (defun sdhci-iova (h a)
