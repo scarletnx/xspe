@@ -79,6 +79,9 @@
        (defun non-evex-vec-bounce-count (plan) (declare (ignore plan)) 0)
        (defun fixed-temps (op) (declare (ignore op)) nil)
        (defun implicit-result-p (op) (declare (ignore op)) nil)
+       (defun spill-key-price (kind reads)
+         (declare (ignore kind))
+         (+ 1 (max 0 (1- reads))))
        ,@(unless tied
            '((defun result-in-operand-p (plan) (declare (ignore plan)) nil)
              (defun tied-operand (plan) (declare (ignore plan)) nil)))))
@@ -1728,9 +1731,10 @@
                 (values (subseq order 0 hi) (first best) (second best) t)))))))
 
   (defun spill-applies-p (writes)
-    "may WRITES' plans take the spill: the guest's state has a spill area, the host is x86-64, no write is
-     a call's (or a trap paired with a memory store), and no plan has a result in an implicit register or a division?"
-    (and (> (rec-gen-spill-slots) 0) (eq (rec-host-key) :x86-64)
+    "may WRITES' plans take the spill: the guest's state has a spill area, the host supports spill
+     loads and stores (:x86-64, :ppc, :a64), no write is a call's (or a trap paired with a memory
+     store), and no plan has a result in an implicit register or a division?"
+    (and (> (rec-gen-spill-slots) 0) (member (rec-host-key) '(:x86-64 :ppc :a64))
          (notany (lambda (w) (member (caar w) '(:call :call-arg))) writes)
          (not (and (find :trap writes :key #'caar) (find :store writes :key #'caar)))
          (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
@@ -2316,7 +2320,7 @@
      by its first reader and loaded back for the others; at level 2 (SPILL-TEMPS) every subplan read again
      so, and also each form's operands but the last, stored as computed and loaded back for it. (:share :uses :defs nil :spill LEVEL :roots :consts :next :opbase :opnext :temps
      :vtemps :ktemps :values :loads :slots), as VARIANT-SHARE-NEED's with what the spill adds; nil when the
-     guest's state has no spill area, the host is not x86-64, a write is a call's or a trap's, or a plan has a
+     guest's state has no spill area, the host does not support spill loads and stores, a write is a call's or a trap's, or a plan has a
      result in an implicit register or a division (they take their operands' registers, as in
      VARIANT-SHARE-NEED)"
     (when (spill-applies-p writes)

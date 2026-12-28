@@ -1,0 +1,3 @@
+ppc :v128 spill: level 1, vtemps 20 <= 20, slots 7, out 7, in 7
+ppc :i64 spill: level 1, temps 15 <= 15, slots 7, out 7, in 7
+[exit 0]

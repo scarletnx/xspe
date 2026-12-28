@@ -1290,6 +1290,12 @@ xspe_eval_test(rec_fpmode_a64 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_IS
     ${rec_fpmode_a64_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_core}/guest.lisp ${rec_t}/fpmodea64.lisp)
+# A64 host spill-area eligibility, selection, and emission (:v128, :i64, tree-cap)
+xspe_eval_test(rec_spill_a64 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_fpmode_a64_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
+    ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_t}/spilla64.lisp)
 # AArch64 NEON JIT loop-idiom fast-path (emitidiom.lisp) executed bit-exact on isa.a64
 set(rec_a64idiom_regmap)
 xspe_rec_auto_regmap(rec_a64idiom_regmap "${rec_auto_gen}" cbc a64)
@@ -1348,6 +1354,14 @@ xspe_eval_test(rec_ppcemit_elfv2 ${XSPE_CORE} ${rec_t}/ppcelfv2.lisp ${XSPE_CBC}
     ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitppc.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
+# PPC64 host spill-area eligibility, selection, and emission (:v128, :i64, tree-cap)
+set(rec_spill_ppc_regmap)
+xspe_rec_auto_regmap(rec_spill_ppc_regmap "${rec_auto_gen}" spu ppc)
+xspe_eval_test(rec_spill_ppc ${XSPE_CORE} ${XSPE_SPU} ${rec_ppcemit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_spill_ppc_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
+    ${rec_core}/emitppc.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/spillppc.lisp)
 # src/rec/ppc.lisp syntactic predicates (ppu-hook-p, ppu-writes-msr-p, ppu-ends-block-p) against
 # isel:ppu-writes across every non-FP instruction of Broadway, Cell, CellHV, Espresso, and Xenon
 set(rec_ppcwalk_regmap)
