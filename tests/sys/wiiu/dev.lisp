@@ -777,6 +777,63 @@
     (cafe-dispatch (cur-cpu) +cafe-ax-get-dev-mode+)
     (chk "ax-dev-mode" (wiiu-read32 axm) 1))
 
+  ;; Calendar time, GPU version, nn_act/nfp, SAVE, Locked Cache (LC*), GX2 render state/uniforms [WUT]
+  (let ((cal #x10301A00)
+        (src #x10301A40)
+        (ur #x10301A80)
+        (lca 0))
+    ;; OSTicksToCalendarTime(0) -> 2000-01-01 Sat 00:00:00
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) cal)
+    (cafe-dispatch (cur-cpu) +cafe-os-ticks-to-cal+)
+    (chk "cal-year" (wiiu-read32 (+ cal #x14)) 2000)
+    (chk "cal-mday" (wiiu-read32 (+ cal #x0C)) 1)
+    (chk "cal-wday" (wiiu-read32 (+ cal #x18)) 6)
+    ;; GX2TempGetGPUVersion (2), nn::act::GetSlotNo (1), nn::nfp::GetNfpState (1), SAVEOpenFile (-6)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-temp-gpu-ver+)
+    (chk "gpu-ver" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 2)
+    (cafe-dispatch (cur-cpu) +cafe-nn-act-slot-no+)
+    (chk "act-slot" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (cafe-dispatch (cur-cpu) +cafe-nn-nfp-state+)
+    (chk "nfp-state" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (cafe-dispatch (cur-cpu) +cafe-save-open-file+)
+    (chk "save-open-nf" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFA)
+    ;; Locked L1 Cache (0xE0000000..0xE0003FFF): enable, alloc, DMA copy, unallocated, dealloc
+    (cafe-dispatch (cur-cpu) +cafe-lc-enable-dma+)
+    (cafe-dispatch (cur-cpu) +cafe-lc-is-dma-enabled+)
+    (chk "lc-en" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 64)
+    (cafe-dispatch (cur-cpu) +cafe-lc-alloc+)
+    (setq lca (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)))
+    (chk "lc-alloc" lca #xE0000000)
+    (cafe-dispatch (cur-cpu) +cafe-lc-get-unallocated+)
+    (chk "lc-unalloc" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) (- #x4000 64))
+    (wiiu-write32 src #x55AA1234)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) lca
+          (aref (ppu-gpr (cur-cpu)) 4) src
+          (aref (ppu-gpr (cur-cpu)) 5) 1)
+    (cafe-dispatch (cur-cpu) +cafe-lc-dma-blocks+)
+    (chk "lc-dma-val" (wiiu-read32 lca) #x55AA1234)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) lca)
+    (cafe-dispatch (cur-cpu) +cafe-lc-dealloc+)
+    ;; GX2SetViewport (f1..f6), GX2SetScissor, GX2SetVertexUniformReg
+    (setf (aref (ppu-fpr (cur-cpu)) 3) #x4094000000000000 ; 1280.0
+          (aref (ppu-fpr (cur-cpu)) 4) #x4086800000000000) ; 720.0
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-viewport+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 10
+          (aref (ppu-gpr (cur-cpu)) 4) 20
+          (aref (ppu-gpr (cur-cpu)) 5) 640
+          (aref (ppu-gpr (cur-cpu)) 6) 360)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-scissor+)
+    (wiiu-write32 ur #x3F800000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 4
+          (aref (ppu-gpr (cur-cpu)) 4) 1
+          (aref (ppu-gpr (cur-cpu)) 5) ur)
+    (cafe-dispatch (cur-cpu) +cafe-gx2-set-vs-ureg+)
+    (chk "gx2-vs-ureg" (aref os.cafe::*gx2-vs-ureg* 4) #x3F800000)
+    (chk "gx2-sc-w" os.cafe::*gx2-sc-w* 640))
+
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000

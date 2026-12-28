@@ -14,28 +14,49 @@
 
 ;; Per-core (Espresso cores 0..2) active GX2 display list recording state & bound pipeline state
 (declaim (type (simple-array (unsigned-byte 32) (3)) *gx2-dl-buf* *gx2-dl-size* *gx2-dl-pos*)
+         (type (simple-array (unsigned-byte 32) (8)) *gx2-color-buf*)
          (type (simple-array (unsigned-byte 32) (16))
                *gx2-vbuf-addr* *gx2-vbuf-stride* *gx2-vs-ubo* *gx2-ps-ubo* *gx2-ps-tex* *gx2-ps-smp*)
-         (type u32 *gx2-poly-ctl* *gx2-vs* *gx2-ps* *gx2-gs* *gx2-fs*
-               *gx2-gs-in-ring* *gx2-gs-out-ring* *gx2-verify-level* *gx2-draws*))
+         (type (simple-array (unsigned-byte 32) (1024)) *gx2-vs-ureg* *gx2-ps-ureg*)
+         (type u32 *gx2-poly-ctl* *gx2-vs* *gx2-ps* *gx2-gs* *gx2-fs* *gx2-depth-buf*
+               *gx2-gs-in-ring* *gx2-gs-out-ring* *gx2-verify-level* *gx2-shader-mode*
+               *gx2-vp-x* *gx2-vp-y* *gx2-vp-w* *gx2-vp-h* *gx2-vp-near* *gx2-vp-far*
+               *gx2-sc-x* *gx2-sc-y* *gx2-sc-w* *gx2-sc-h*
+               *gx2-draws* *gx2-clears*))
 (defparameter *gx2-dl-buf* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-dl-size* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-dl-pos* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-color-buf* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-vbuf-addr* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-vbuf-stride* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-vs-ubo* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ps-ubo* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ps-tex* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ps-smp* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-vs-ureg* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gx2-ps-ureg* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-poly-ctl* 0)
 (defparameter *gx2-vs* 0)
 (defparameter *gx2-ps* 0)
 (defparameter *gx2-gs* 0)
 (defparameter *gx2-fs* 0)
+(defparameter *gx2-depth-buf* 0)
 (defparameter *gx2-gs-in-ring* 0)
 (defparameter *gx2-gs-out-ring* 0)
 (defparameter *gx2-verify-level* 0)
+(defparameter *gx2-shader-mode* 1)
+(defparameter *gx2-vp-x* 0)
+(defparameter *gx2-vp-y* 0)
+(defparameter *gx2-vp-w* #x44A00000) ; 1280.0f
+(defparameter *gx2-vp-h* #x44340000) ; 720.0f
+(defparameter *gx2-vp-near* 0)
+(defparameter *gx2-vp-far* #x3F800000) ; 1.0f
+(defparameter *gx2-sc-x* 0)
+(defparameter *gx2-sc-y* 0)
+(defparameter *gx2-sc-w* 1280)
+(defparameter *gx2-sc-h* 720)
 (defparameter *gx2-draws* 0)
+(defparameter *gx2-clears* 0)
 
 (defun cafe-gx2-reset ()
   "Reset per-core GX2 display list recording state, bound pipeline objects and shadow registers."
@@ -43,12 +64,19 @@
     (setf (aref *gx2-dl-buf* c) 0
           (aref *gx2-dl-size* c) 0
           (aref *gx2-dl-pos* c) 0))
+  (dotimes (i 8) (setf (aref *gx2-color-buf* i) 0))
   (dotimes (i 16)
     (setf (aref *gx2-vbuf-addr* i) 0 (aref *gx2-vbuf-stride* i) 0
           (aref *gx2-vs-ubo* i) 0 (aref *gx2-ps-ubo* i) 0
           (aref *gx2-ps-tex* i) 0 (aref *gx2-ps-smp* i) 0))
-  (setq *gx2-poly-ctl* 0 *gx2-vs* 0 *gx2-ps* 0 *gx2-gs* 0 *gx2-fs* 0
-        *gx2-gs-in-ring* 0 *gx2-gs-out-ring* 0 *gx2-verify-level* 0 *gx2-draws* 0)
+  (dotimes (i 1024)
+    (setf (aref *gx2-vs-ureg* i) 0 (aref *gx2-ps-ureg* i) 0))
+  (setq *gx2-poly-ctl* 0 *gx2-vs* 0 *gx2-ps* 0 *gx2-gs* 0 *gx2-fs* 0 *gx2-depth-buf* 0
+        *gx2-gs-in-ring* 0 *gx2-gs-out-ring* 0 *gx2-verify-level* 0 *gx2-shader-mode* 1
+        *gx2-vp-x* 0 *gx2-vp-y* 0 *gx2-vp-w* #x44A00000 *gx2-vp-h* #x44340000
+        *gx2-vp-near* 0 *gx2-vp-far* #x3F800000
+        *gx2-sc-x* 0 *gx2-sc-y* 0 *gx2-sc-w* 1280 *gx2-sc-h* 720
+        *gx2-draws* 0 *gx2-clears* 0)
   nil)
 
 (defun cafe-gx2-core (cpu)
@@ -548,6 +576,48 @@
   "Count one GX2 draw call and emit a PM4 draw placeholder if recording a display list."
   (declare (type ppu cpu))
   (setq *gx2-draws* (wrap 32 (+ *gx2-draws* 1)))
+  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
+    (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
+  nil)
+
+(defun cafe-gx2-set-viewport (cpu)
+  "GX2SetViewport: record viewport floats (f1..f6: x, y, w, h, nearZ, farZ) [WUT]."
+  (declare (type ppu cpu))
+  (let ((fpr (ppu-fpr cpu)))
+    (setq *gx2-vp-x* (fcvt :f32 :f64 :rne (aref fpr 1))
+          *gx2-vp-y* (fcvt :f32 :f64 :rne (aref fpr 2))
+          *gx2-vp-w* (fcvt :f32 :f64 :rne (aref fpr 3))
+          *gx2-vp-h* (fcvt :f32 :f64 :rne (aref fpr 4))
+          *gx2-vp-near* (fcvt :f32 :f64 :rne (aref fpr 5))
+          *gx2-vp-far* (fcvt :f32 :f64 :rne (aref fpr 6))))
+  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
+    (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
+  nil)
+
+(defun cafe-gx2-set-scissor (cpu x y w h)
+  "GX2SetScissor: record scissor rectangle (X, Y, W, H) [WUT]."
+  (declare (type ppu cpu) (type u32 x y w h))
+  (setq *gx2-sc-x* x *gx2-sc-y* y *gx2-sc-w* w *gx2-sc-h* h)
+  (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
+    (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
+  nil)
+
+(defun cafe-gx2-set-uniform-regs (vs-p offset count values)
+  "GX2SetVertex/PixelUniformReg: copy COUNT 32-bit uniform words into C0..C255 at OFFSET [WUT]."
+  (declare (type u32 vs-p offset count values))
+  (when (and (/= values 0) (< offset 1024))
+    (let* ((avail (- 1024 offset))
+           (n (if (< count avail) count avail))
+           (arr (if (/= vs-p 0) *gx2-vs-ureg* *gx2-ps-ureg*)))
+      (declare (type u32 avail n))
+      (dotimes (i n)
+        (setf (aref arr (+ offset i))
+              (cafe-hw-read32 (wrap 32 (+ values (* i 4))))))))
+  nil)
+
+(defun cafe-gx2-emit-state-reg (cpu reg)
+  "Emit a PM4 NOP placeholder when recording a display list for GX2Set*Reg state calls."
+  (declare (type ppu cpu) (type u32 reg) (ignore reg))
   (when (/= (aref *gx2-dl-buf* (cafe-gx2-core cpu)) 0)
     (cafe-gx2-dl-emit32 cpu +gx2-pm4-nop+))
   nil)

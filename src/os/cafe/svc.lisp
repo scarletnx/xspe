@@ -399,6 +399,71 @@
 (defsvc-decl 233 ax-get-samples-frame "AXGetInputSamplesPerFrame" :ret :u32 :args ())
 (defsvc-decl 234 ax-get-samples-sec "AXGetInputSamplesPerSec" :ret :u32 :args ())
 
+;; Calendar time, GX2 version/invalidate, nn_act, nn_boss, nn_nfp and pad gyro config [WUT]
+(defsvc-decl 235 os-ticks-to-cal "OSTicksToCalendarTime"
+  :ret :void :args ((ticks :u64) (out :addr)))
+(defsvc-decl 236 gx2-temp-gpu-ver "GX2TempGetGPUVersion" :ret :u32 :args ())
+(defsvc-decl 237 gx2-invalidate "GX2Invalidate"
+  :ret :void :args ((mode :u32) (addr :addr) (size :u32)))
+(defsvc-decl 238 nn-act-init "Initialize__Q2_2nn3actFv"
+  :aliases ("Finalize__Q2_2nn3actFv" "Initialize__Q2_2nn4bossFv" "Finalize__Q2_2nn4bossFv"
+            "Initialize__Q2_2nn3nfpFv" "Finalize__Q2_2nn3nfpFv"
+            "SetActivateEvent__Q2_2nn3nfpFP7OSEvent" "SetDeactivateEvent__Q2_2nn3nfpFP7OSEvent")
+  :ret :u32 :args ((a :u32)))
+(defsvc-decl 239 nn-act-slot-no "GetSlotNo__Q2_2nn3actFv" :ret :u32 :args ())
+(defsvc-decl 240 nn-nfp-state "GetNfpState__Q2_2nn3nfpFv" :ret :u32 :args ())
+(defsvc-decl 241 pad-gyro-noop "WPADEnableURCC"
+  :aliases ("VPADEnableGyroAccRevise" "VPADSetGyroAccReviseParam"
+            "VPADDisableGyroDirRevise" "VPADSetGyroDirection" "VPADSetGyroZeroDriftMode")
+  :ret :void :args ((a :u32)))
+
+;; Save (nn_save), Locked L1 Cache (LC*), GX2 render state/uniforms, IM and VPAD motor [WUT]
+(defsvc-decl 242 save-open-file "SAVEOpenFile"
+  :ret :u32 :args ((client :addr) (block :addr) (slot :u32) (path :addr) (mode :addr)
+                   (out-fh :addr) (err-mask :u32)))
+(defsvc-decl 243 save-get-stat "SAVEGetStat"
+  :ret :u32 :args ((client :addr) (block :addr) (slot :u32) (path :addr) (out-stat :addr)
+                   (err-mask :u32)))
+(defsvc-decl 244 save-flush-quota "SAVEFlushQuota"
+  :ret :u32 :args ((client :addr) (block :addr) (slot :u32) (err-mask :u32)))
+(defsvc-decl 245 lc-is-dma-enabled "LCIsDMAEnabled" :ret :u32 :args ())
+(defsvc-decl 246 lc-enable-dma "LCEnableDMA" :ret :u32 :args ())
+(defsvc-decl 247 lc-disable-dma "LCDisableDMA" :ret :void :args ())
+(defsvc-decl 248 lc-get-unallocated "LCGetUnallocated" :ret :u32 :args ())
+(defsvc-decl 249 lc-get-allocatable "LCGetAllocatableSize" :ret :u32 :args ())
+(defsvc-decl 250 lc-alloc "LCAlloc" :ret :addr :args ((size :u32)))
+(defsvc-decl 251 lc-dealloc "LCDealloc" :ret :void :args ((addr :addr)))
+(defsvc-decl 252 lc-dma-blocks "LCLoadDMABlocks" :aliases ("LCStoreDMABlocks")
+  :ret :u32 :args ((dst :addr) (src :addr) (blocks :u32)))
+(defsvc-decl 253 lc-wait-dma "LCWaitDMAQueue" :ret :u32 :args ((len :u32)))
+(defsvc-decl 254 gx2-set-shader-mode "GX2SetShaderModeEx" :aliases ("GX2SetShaderMode")
+  :ret :void :args ((mode :u32)))
+(defsvc-decl 255 gx2-set-viewport "GX2SetViewport" :ret :void :args ())
+(defsvc-decl 256 gx2-set-scissor "GX2SetScissor"
+  :ret :void :args ((x :u32) (y :u32) (w :u32) (h :u32)))
+(defsvc-decl 257 gx2-set-color-buf "GX2SetColorBuffer"
+  :ret :void :args ((cbuf :addr) (target :u32)))
+(defsvc-decl 258 gx2-set-depth-buf "GX2SetDepthBuffer" :ret :void :args ((dbuf :addr)))
+(defsvc-decl 259 gx2-clear-color "GX2ClearColor" :ret :void :args ((cbuf :addr)))
+(defsvc-decl 260 gx2-clear-depth "GX2ClearDepthStencilEx" :aliases ("GX2ClearDepthStencil")
+  :ret :void :args ((dbuf :addr)))
+(defsvc-decl 261 gx2-set-vs-ureg "GX2SetVertexUniformReg"
+  :ret :void :args ((offset :u32) (count :u32) (values :addr)))
+(defsvc-decl 262 gx2-set-ps-ureg "GX2SetPixelUniformReg"
+  :ret :void :args ((offset :u32) (count :u32) (values :addr)))
+(defsvc-decl 263 gx2-set-state-reg "GX2SetDepthStencilControlReg"
+  :aliases ("GX2SetStencilMaskReg" "GX2SetColorControlReg" "GX2SetBlendControlReg"
+            "GX2SetBlendConstantColorReg" "GX2SetAlphaTestReg"
+            "GX2SetTargetChannelMasksReg" "GX2SetAlphaToMaskReg"
+            "GX2SetColorControl" "GX2SetBlendControl" "GX2SetAlphaTest"
+            "GX2SetDepthStencilControl" "GX2SetStencilMask" "GX2SetTargetChannelMasks"
+            "GX2SetBlendConstantColor" "GX2SetPolygonControl" "GX2SetCullOnlyControl"
+            "GX2SetLineWidth" "GX2SetPointSize")
+  :ret :void :args ((a :u32)))
+(defsvc-decl 264 im-enable-dim "IMEnableDim"
+  :aliases ("VPADStopMotor" "VPADControlMotor")
+  :ret :u32 :args ((a :u32)))
+
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
   `(progn
@@ -408,8 +473,8 @@
 
 (define-cafe-ids)
 
-;; Fallback stub (ID 31) and per-symbol named unknown import slots (256..1023)
+;; Fallback stub (ID 31) and per-symbol named unknown import slots (384..1023)
 (defconstant +cafe-unknown-stub+ 31)
-(defconstant +cafe-max-id+ 256)
-(defconstant +cafe-unk-base+ 256)
-(defconstant +cafe-unk-max+ 768)
+(defconstant +cafe-max-id+ 384)
+(defconstant +cafe-unk-base+ 384)
+(defconstant +cafe-unk-max+ 640)

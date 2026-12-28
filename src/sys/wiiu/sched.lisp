@@ -44,7 +44,8 @@
 
 (defconstant ev-vsync 0)
 (defconstant ev-dec 1)
-(define-event-slots ev-count 2 run-event)
+(defconstant ev-quantum 2)
+(define-event-slots ev-count 3 run-event)
 
 ;; Machine timebase hook (redefines ISA.PPC:PPU-TIMEBASE)
 (defun ppu-timebase ()

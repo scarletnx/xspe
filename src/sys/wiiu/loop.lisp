@@ -17,11 +17,29 @@
   (wiiu-frame)
   nil)
 
+(defun quantum-event ()
+  "Preemptive tri-core scheduler quantum tick for CPU-bound guest loops."
+  (cafe-sched-wake-due)
+  (when (> (cafe-sched-ready-count) 1)
+    (setq sched:*sched-switch* 1)
+    (sched-in ev-quantum sched:*sched-quantum*))
+  nil)
+
+(defun wiiu-arm-quantum ()
+  "Schedule ev-quantum when multiple Cafe OS threads are ready, else cancel it."
+  (if (> (cafe-sched-ready-count) 1)
+      (when (= (aref *ev-at* ev-quantum) #xFFFFFFFFFFFFFFFF)
+        (sched-in ev-quantum sched:*sched-quantum*))
+      (when (/= (aref *ev-at* ev-quantum) #xFFFFFFFFFFFFFFFF)
+        (sched-cancel ev-quantum)))
+  nil)
+
 (defun run-event (slot)
   (declare (type u8 slot))
   (case slot
     (0 (vsync-event))
-    (t (dec-event)))
+    (1 (dec-event))
+    (t (quantum-event)))
   nil)
 
 (defun wiiu-reset ()
@@ -80,7 +98,8 @@
                (when (or (/= (cafe-sched-need-switch-p) 0)
                          (> (cafe-sched-ready-count) 1))
                  (cafe-sched-switch cpu))
-               (setq *cafe-slice-start* *insns*))))
+               (setq *cafe-slice-start* *insns*))
+             (wiiu-arm-quantum)))
           ((and (= exc +exc-syscall-code+)
                 (= (wiiu-read32 #x00000C00) 0))
            ;; Direct HLE syscall convention: r0 holds Cafe OS function ID
@@ -126,6 +145,8 @@
               (wiiu-steps cpu cpi)
               (setq *insns* (+ *insns* 1)
                     *now* (+ *now* cpi)))
+          (when (and (= *wiiu-stop* 0) (>= *now* *next-event*))
+            (run-events))
           (when (and (= *wiiu-stop* 0)
                      (or (/= (cafe-sched-need-switch-p) 0)
                          (>= (- *insns* *cafe-slice-start*) sched:*sched-quantum*)))
@@ -134,6 +155,5 @@
                       (> (cafe-sched-ready-count) 1))
               (cafe-sched-switch cpu))
             (setq *cafe-slice-start* *insns*))
-          (when (and (= *wiiu-stop* 0) (>= *now* *next-event*))
-            (run-events)))))
+          (wiiu-arm-quantum))))
   nil)

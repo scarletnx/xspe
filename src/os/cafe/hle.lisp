@@ -174,14 +174,15 @@
                *cafe-base-mem1* *cafe-base-mem2* *cafe-base-fg*
                *cafe-tls-init-addr* *cafe-tls-init-size*
                *cafe-overlay-enabled* *cafe-overlay-base* *cafe-overlay-size*
-               *gx2-swap-interval* *gx2-ctx-state* *fs-inited* *cafe-home-menu-enabled*)
+               *gx2-swap-interval* *gx2-ctx-state* *fs-inited* *cafe-home-menu-enabled*
+               *lc-dma-enabled* *lc-alloc-cursor*)
          (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*)
          (type (simple-array (unsigned-byte 32) (256)) *cafe-data-hashes* *cafe-data-addrs*)
-         (type (simple-array (unsigned-byte 32) (768)) *cafe-unk-hashes*)
-         (type (simple-array (unsigned-byte 8) (768)) *cafe-unk-lens* *cafe-unk-seen*)
-         (type (simple-array (unsigned-byte 8) (36864)) *cafe-unk-names*)
+         (type (simple-array (unsigned-byte 32) (640)) *cafe-unk-hashes*)
+         (type (simple-array (unsigned-byte 8) (640)) *cafe-unk-lens* *cafe-unk-seen*)
+         (type (simple-array (unsigned-byte 8) (30720)) *cafe-unk-names*)
          (type (simple-array (unsigned-byte 32) (8)) *gx2-ev-cb* *gx2-ev-ud*)
-         (type (simple-array (unsigned-byte 32) (256)) *cafe-id-counts*))
+         (type (simple-array (unsigned-byte 32) (384)) *cafe-id-counts*))
 (defparameter *cafe-calls* 0)
 (defparameter *cafe-unk-calls* 0)
 (defparameter *os-report-len* 0)
@@ -192,10 +193,10 @@
 (defparameter *cafe-data-hashes* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *cafe-data-addrs* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *cafe-unk-count* 0)
-(defparameter *cafe-unk-hashes* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *cafe-unk-lens* (make-array 768 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *cafe-unk-seen* (make-array 768 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *cafe-unk-names* (make-array 36864 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cafe-unk-hashes* (make-array 640 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cafe-unk-lens* (make-array 640 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cafe-unk-seen* (make-array 640 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cafe-unk-names* (make-array 30720 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *cafe-base-mem1* +cafe-base-mem1-heap+)
 (defparameter *cafe-base-mem2* +cafe-base-mem2-heap+)
 (defparameter *cafe-base-fg* +cafe-base-fg-heap+)
@@ -208,9 +209,11 @@
 (defparameter *gx2-ctx-state* 0)
 (defparameter *fs-inited* 0)
 (defparameter *cafe-home-menu-enabled* 1)
+(defparameter *lc-dma-enabled* 0)
+(defparameter *lc-alloc-cursor* 0)
 (defparameter *gx2-ev-cb* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ev-ud* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *cafe-id-counts* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cafe-id-counts* (make-array 384 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun cafe-install-thunk (id)
   "Write one 8-byte (sc; blr) thunk at slot ID."
@@ -305,7 +308,8 @@
         *cafe-data-cursor* +cafe-data-alloc-base+ *cafe-data-count* 0
         *cafe-unk-count* 0 *cafe-tls-init-addr* 0 *cafe-tls-init-size* 0
         *cafe-overlay-enabled* 0 *cafe-overlay-base* 0 *cafe-overlay-size* 0
-        *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0 *cafe-home-menu-enabled* 1)
+        *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0 *cafe-home-menu-enabled* 1
+        *lc-dma-enabled* 0 *lc-alloc-cursor* 0)
   (dotimes (i 8) (setf (aref *gx2-ev-cb* i) 0 (aref *gx2-ev-ud* i) 0))
   (dotimes (i +cafe-max-id+) (setf (aref *cafe-id-counts* i) 0))
   (dotimes (i 1024) (setf (aref *os-report-buf* i) 0))
@@ -1616,6 +1620,92 @@
 (defcafe ax-init-profile 0)
 (defcafe ax-get-samples-frame (if (= *ax-renderer* 0) 96 144))
 (defcafe ax-get-samples-sec (if (= *ax-renderer* 0) 32000 48000))
+
+;;; ---- Calendar time, GX2 version/invalidate, nn_act, nn_boss, nn_nfp and pad gyro [WUT] ---
+
+(defcafe os-ticks-to-cal
+  ;; OSCalendarTime (0x28 bytes) from Cafe OS epoch 2000-01-01 00:00:00 at 62.15625 MHz [WUT]
+  (when (/= out 0)
+    (let* ((tb-hz 62156250)
+           (secs (floor ticks tb-hz))
+           (rem-t (- ticks (* secs tb-hz)))
+           (usec-total (floor (* rem-t 1000000) tb-hz))
+           (msec (wrap 32 (floor usec-total 1000)))
+           (usec (wrap 32 (mod usec-total 1000)))
+           (s (wrap 32 (mod secs 60)))
+           (mins (floor secs 60))
+           (m (wrap 32 (mod mins 60)))
+           (hrs (floor mins 60))
+           (h (wrap 32 (mod hrs 24)))
+           (days (floor hrs 24))
+           (wday (wrap 32 (mod (+ days 6) 7))) ; 2000-01-01 was Saturday (6)
+           (yr (+ 2000 (floor days 365)))
+           (yday (wrap 32 (mod days 365)))
+           (mon (wrap 32 (min 11 (floor yday 30))))
+           (mday (wrap 32 (+ 1 (mod yday 30)))))
+      (declare (type u64 secs rem-t usec-total mins hrs days yr)
+               (type u32 msec usec s m h wday yday mon mday))
+      (cafe-hw-write32 out s)
+      (cafe-hw-write32 (wrap 32 (+ out #x04)) m)
+      (cafe-hw-write32 (wrap 32 (+ out #x08)) h)
+      (cafe-hw-write32 (wrap 32 (+ out #x0C)) mday)
+      (cafe-hw-write32 (wrap 32 (+ out #x10)) mon)
+      (cafe-hw-write32 (wrap 32 (+ out #x14)) (wrap 32 yr))
+      (cafe-hw-write32 (wrap 32 (+ out #x18)) wday)
+      (cafe-hw-write32 (wrap 32 (+ out #x1C)) yday)
+      (cafe-hw-write32 (wrap 32 (+ out #x20)) msec)
+      (cafe-hw-write32 (wrap 32 (+ out #x24)) usec)))
+  nil)
+
+(defcafe gx2-temp-gpu-ver 2) ; GX2_GPU_VERSION_2 (retail Latte) [WUT]
+(defcafe gx2-invalidate nil)
+(defcafe nn-act-init 0)      ; nn::Result::Success
+(defcafe nn-act-slot-no 1)   ; active account slot 1 [WUT]
+(defcafe nn-nfp-state 1)     ; NFP_STATE_INIT [WUT]
+(defcafe pad-gyro-noop nil)
+
+;;; ---- Save (nn_save), Locked L1 Cache (LC*), GX2 render state/uniforms and IM [WUT] -------
+
+(defcafe save-open-file +fs-status-not-found+)
+(defcafe save-get-stat +fs-status-not-found+)
+(defcafe save-flush-quota 0)
+
+(defcafe lc-is-dma-enabled *lc-dma-enabled*)
+(defcafe lc-enable-dma (setq *lc-dma-enabled* 1 *lc-alloc-cursor* 0) 1)
+(defcafe lc-disable-dma (setq *lc-dma-enabled* 0 *lc-alloc-cursor* 0) nil)
+(defcafe lc-get-unallocated (if (<= *lc-alloc-cursor* #x4000) (- #x4000 *lc-alloc-cursor*) 0))
+(defcafe lc-get-allocatable #x4000)
+(defcafe lc-alloc
+  (let* ((sz (logand (wrap 32 (+ size 31)) #xFFFFFFE0))
+         (cur *lc-alloc-cursor*))
+    (declare (type u32 sz cur))
+    (if (and (> sz 0) (<= (+ cur sz) #x4000))
+        (progn
+          (setq *lc-alloc-cursor* (+ cur sz))
+          (wrap 32 (+ #xE0000000 cur)))
+        0)))
+(defcafe lc-dealloc
+  (when (= addr #xE0000000) (setq *lc-alloc-cursor* 0))
+  nil)
+(defcafe lc-dma-blocks
+  (let ((n (* (if (= blocks 0) 128 blocks) 32)))
+    (declare (type u32 n))
+    (when (and (/= dst 0) (/= src 0))
+      (cafe-mem-move dst src n)))
+  0)
+(defcafe lc-wait-dma 0)
+
+(defcafe gx2-set-shader-mode (setq *gx2-shader-mode* mode) nil)
+(defcafe gx2-set-viewport (cafe-gx2-set-viewport cpu) nil)
+(defcafe gx2-set-scissor (cafe-gx2-set-scissor cpu x y w h) nil)
+(defcafe gx2-set-color-buf (when (< target 8) (setf (aref *gx2-color-buf* target) cbuf)) nil)
+(defcafe gx2-set-depth-buf (setq *gx2-depth-buf* dbuf) nil)
+(defcafe gx2-clear-color (setq *gx2-clears* (wrap 32 (+ *gx2-clears* 1))) nil)
+(defcafe gx2-clear-depth (setq *gx2-clears* (wrap 32 (+ *gx2-clears* 1))) nil)
+(defcafe gx2-set-vs-ureg (cafe-gx2-set-uniform-regs 1 offset count values) nil)
+(defcafe gx2-set-ps-ureg (cafe-gx2-set-uniform-regs 0 offset count values) nil)
+(defcafe gx2-set-state-reg (cafe-gx2-emit-state-reg cpu a) nil)
+(defcafe im-enable-dim 0)
 
 ;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
 

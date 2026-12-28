@@ -80,6 +80,15 @@
     #:+cafe-ax-get-upsample-stage+ #:+cafe-ax-set-drcvs-mode+ #:+cafe-ax-get-drcvs-mode+
     #:+cafe-ax-drcvs-noop+ #:+cafe-ax-reg-app-frame-cb+ #:+cafe-ax-reg-exceed-cb+
     #:+cafe-ax-init-profile+ #:+cafe-ax-get-samples-frame+ #:+cafe-ax-get-samples-sec+
+    #:+cafe-os-ticks-to-cal+ #:+cafe-gx2-temp-gpu-ver+ #:+cafe-gx2-invalidate+
+    #:+cafe-nn-act-init+ #:+cafe-nn-act-slot-no+ #:+cafe-nn-nfp-state+ #:+cafe-pad-gyro-noop+
+    #:+cafe-save-open-file+ #:+cafe-save-get-stat+ #:+cafe-save-flush-quota+
+    #:+cafe-lc-is-dma-enabled+ #:+cafe-lc-enable-dma+ #:+cafe-lc-disable-dma+
+    #:+cafe-lc-get-unallocated+ #:+cafe-lc-get-allocatable+ #:+cafe-lc-alloc+ #:+cafe-lc-dealloc+
+    #:+cafe-lc-dma-blocks+ #:+cafe-lc-wait-dma+
+    #:+cafe-gx2-set-shader-mode+ #:+cafe-gx2-set-viewport+ #:+cafe-gx2-set-scissor+
+    #:+cafe-gx2-set-color-buf+ #:+cafe-gx2-set-depth-buf+ #:+cafe-gx2-clear-color+ #:+cafe-gx2-clear-depth+
+    #:+cafe-gx2-set-vs-ureg+ #:+cafe-gx2-set-ps-ureg+ #:+cafe-gx2-set-state-reg+ #:+cafe-im-enable-dim+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
