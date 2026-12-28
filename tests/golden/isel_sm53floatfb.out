@@ -1,0 +1,6 @@
+fmul.ftz: ok=1 why=0 relaxed=0
+fmul: ok=1 why=0 relaxed=1
+fmul.ftz.rz: ok=1 why=0 relaxed=1
+fmul.ftz, fmul: ok=1 why=0 relaxed=2
+fmul.ftz again: ok=1 why=0 relaxed=0
+[exit 0]

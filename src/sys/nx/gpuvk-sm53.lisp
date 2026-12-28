@@ -13,7 +13,8 @@
 ;;; index read at run time (the array's tile, gpuxl.lisp): its module reads all 18 banks. The instructions are
 ;;; those step 9's tests cover (straight-line integer and float code, the attribute words); a program with
 ;;; another is refused with the translator's reason (a branch: flow, step 9d). The float policy is the build's mode's (step 9's Q4): mle and lle are exact, hle is
-;;; any NaN. Float control execution modes are gated on the build device's float32 properties so a shader
+;;; any NaN. A program with an operation that this device cannot do exactly (a multiply that keeps denormals where the device
+;;; flushes them, one that rounds toward zero) is translated by hle's policy, and the log says so (gpuvk-prog.lisp). Float control execution modes are gated on the build device's float32 properties so a shader
 ;;; never declares DenormFlushToZero or DenormPreserve where the device lacks it. Where the build's device has VK_KHR_shader_fma, shaderFmaFloat32 and shaderFmaFloat64 are queried apart so FFMA and DFMA
 ;;; each use OpFmaKHR only where the device supports that precision ([SPVFMA]). Without it, mle has no plan for that precision's FMA, and hle takes it as the
 ;;; rounded product, then the rounded sum (spv.lisp, FLOAT-RELAX).
@@ -37,14 +38,16 @@
                     (f32 (and ext (isa.vk:vk-feature isa.vk::shader-fma-float32)))
                     (f64 (and ext (isa.vk:vk-feature isa.vk::shader-fma-float64)))
                     (exact (not (eq (build-value :mode :hle) :hle))))
-               (cond ((and f32 f64 exact) '(:spv-float-flush-fma :spv-float-fma))
-                     ((and f32 f64) '(:spv-float-flush-any-fma :spv-float-any-fma))
-                     ((and f32 exact) '(:spv-float-flush-fma32 :spv-float-fma32))
-                     (f32 '(:spv-float-flush-any-fma32 :spv-float-any-fma32))
-                     ((and f64 exact) '(:spv-float-flush-fma64 :spv-float-fma64))
-                     (f64 '(:spv-float-flush-any-fma64 :spv-float-any-fma64))
-                     (exact '(:spv-float-flush :spv-float))
-                     (t '(:spv-float-flush-any :spv-float-any))))
+               ;; hle's hosts come last in an exact build: only a program that no exact host takes gets them (the header)
+               (append (and exact
+                            (cond ((and f32 f64) '(:spv-float-flush-fma :spv-float-fma))
+                                  (f32 '(:spv-float-flush-fma32 :spv-float-fma32))
+                                  (f64 '(:spv-float-flush-fma64 :spv-float-fma64))
+                                  (t '(:spv-float-flush :spv-float))))
+                       (cond ((and f32 f64) '(:spv-float-flush-any-fma :spv-float-any-fma))
+                             (f32 '(:spv-float-flush-any-fma32 :spv-float-any-fma32))
+                             (f64 '(:spv-float-flush-any-fma64 :spv-float-any-fma64))
+                             (t '(:spv-float-flush-any :spv-float-any)))))
      :device-modes ,(let ((ext (isa.vk:vk-extension "VK_KHR_shader_fma")))
                       (append (and (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) '(:nan-preserve))
                               (and (isa.vk:vk-limit isa.vk::shader-denorm-preserve-float32) '(:denorm-preserve))

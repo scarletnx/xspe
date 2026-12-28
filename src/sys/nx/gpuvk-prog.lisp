@@ -223,6 +223,10 @@
                (declare (type (unsigned-byte 32) i))
                (unless (= present::*progs-evicted* 0)
                  (present:present-retire-shader p present::*progs-evicted*))
+               ,@(unless (eq (build-value :mode :hle) :hle)
+                   `((when (and (/= h 0) (/= (,(slot "RELAXED") x) 0))
+                       (say 1 "maxwell: the program at 0x" (hex b 10) " (stage " (udec stage) ") has "
+                            (udec (,(slot "RELAXED") x)) " float operations not exact on this device: hle's float rule"))))
                ;; the units the module samples or accesses as storage images (MX-VK-UNITS)
                (when (or (/= h 0) (/= (,(slot "SURF-USED") x) 0))
                  (let ((f (isa.spirv::sps-iface (,(slot "SH") x))))
