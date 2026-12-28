@@ -978,6 +978,20 @@ int main(int argc, char **argv)
 	ctil_argv0 = argv[0];
 	worker_boot(&argc, argv);
 	expand_rsp(&argc, &argv);
+#ifdef CTIL_DYNAMIC_LISP
+	if (argc < 4 || strcmp(argv[1], "--lisp-dir")) {
+		fprintf(stderr, "ctil: expected --lisp-dir DIR\n");
+		return 2;
+	}
+	for (int i = 0; i < 2; i++) {
+		int n = snprintf(ctil_lisp_paths[i], CTIL_LISP_PATH_MAX, "%s/%s", argv[2],
+				 i ? "clsyms.lisp" : "prelude.lisp");
+		if (n < 0 || n >= CTIL_LISP_PATH_MAX)
+			return 2;
+	}
+	argc -= 2;
+	memmove(argv + 1, argv + 3, (size_t)argc * sizeof *argv);
+#endif
 	if (argc < 2)
 		usage();
 	if (is_mux_invocation(argc, argv))

@@ -572,7 +572,7 @@ if(XSPE_XCC_A64_CC)
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/cbcaot_exe_a64 ${xa}/cbcaot_exe_a64
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/libcbcaot_lib_a64.so ${xa}/libcbcaot_lib_a64.so
         COMMAND ${CMAKE_COMMAND} -E copy ${xa_libc} ${xa_xcc}/libc/README.md ${xa}/libc/
-        DEPENDS ${cbcaot_gen}/xcc_a64.c ${xa_xcc}/xcc_paths.h ${xa_xcc}/xcc_paths.c ${xa_libc}
+        DEPENDS ${PROJECT_SOURCE_DIR}/cmake/hostcpu-a64.h ${cbcaot_gen}/xcc_a64.c ${xa_xcc}/xcc_paths.h ${xa_xcc}/xcc_paths.c ${xa_libc}
             ${cbcaot_gen}/cbcaot_a64.c ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.h
             ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c ${cbcaot_gen}/cbcaot_exe_a64
             ${cbcaot_gen}/libcbcaot_lib_a64.so

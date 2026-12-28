@@ -270,8 +270,16 @@ static char *target_name(Graph *g, Target *t)
 		   prop_or(g, t, "SUFFIX", sh ? SHLIB_SUFFIX : t->kind == TGT_EXE ? EXE_SUFFIX : ""));
 }
 
+static const char *installed_tool(Graph *g, Target *t)
+{
+	return !strcmp(t->name, "ctil") ? cmk_get(g->m, "__gui_ctil") : NULL;
+}
+
 static char *target_file(Graph *g, Target *t)
 {
+	const char *installed = installed_tool(g, t);
+	if (installed && *installed)
+		return xstrdup(installed);
 	char *name = target_name(g, t);
 	const char *dir = prop_or(g, t, t->kind == TGT_SHARED ? "LIBRARY_OUTPUT_DIRECTORY" : "RUNTIME_OUTPUT_DIRECTORY", "");
 	char *in = path_is_abs(dir) ? xstrdup(dir) : *dir ? cat(t->bindir, "/", dir) : xstrdup(t->bindir);
@@ -476,6 +484,12 @@ static Node *target_node(Graph *g, Target *t)
 		if (g->nodes[i]->tg == t && (g->nodes[i]->kind == N_LINK || g->nodes[i]->kind == N_CUSTOM ||
 					     g->nodes[i]->kind == N_GROUP))
 			return g->nodes[i];
+	const char *installed = installed_tool(g, t);
+	if (installed && *installed) {
+		Node *n = node_new(g, N_GROUP);
+		n->tg = t;
+		return n;
+	}
 	if (t->kind == TGT_CUSTOM) {
 		Node *n = node_new(g, N_CUSTOM);
 		n->tg = t;
@@ -1365,6 +1379,13 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 		cmk_set(m, bdirs[i], o->out);
 	cmk_set(m, "PROJECT_NAME", "xspe");
 	cmk_set(m, "CMAKE_COMMAND", o->self);
+#ifdef __ANDROID__
+	size_t parent, last;
+	char tool[PATH_MAX];
+	path_split(o->self, 0, &parent, &last);
+	if (parent && prog_at(o->self, parent, "libctil.so", 0, prog_runs, tool, sizeof tool))
+		cmk_set(m, "__gui_ctil", tool);
+#endif
 	cmk_set(m, "CMAKE_C_COMPILER", cc);
 	cmk_set(m, "__gui_xcc_libc", cc_libc ? cc_libc : "");
 	cmk_set(m, "CMAKE_C_COMPILER_LOADED", "1"); /* it works: the CMake files ask it what this system has */

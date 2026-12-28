@@ -504,7 +504,7 @@ xcc_lisp_srcs=$(cat "$work/xccgen/srcs.txt")
 	echo "cc $cc $xcc_flags $xcc_extra_flags $xcc_ctil_set"
 	$cc --version 2>/dev/null | head -n 1
 	# shellcheck disable=SC2086
-	cmake -E sha256sum $xcc_lisp_srcs "$tree/tools/xcc/xcc_paths.h" "$tree/tools/xcc/xcc_paths.c"
+	cmake -E sha256sum $xcc_lisp_srcs "$tree/tools/xcc/xcc_paths.h" "$tree/tools/xcc/xcc_paths.c" "$tree/cmake/hostcpu-a64.h"
 	if [ "$os" = dos ]; then
 		cmake -E sha256sum "$tree/tools/ctil/resolute/dos/djgpp.c"
 	fi
@@ -929,6 +929,11 @@ android)
 	"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libSDL3.so" "$a/lib/$abi/libmain.so"
 	if [ "$target" = android-arm64 ]; then
 		# cbcaot's runtime keeps its symbols: cbcaot_a64 --exec reads aot_rec_step and cbc_aot_link there
+		ct="$xaw/tools/ctil"
+		$cc -O2 -std=c99 -I"$tree/tools/btil/src" -I"$tree/tools/ctil/resolute/common" \
+			-I"$tree/tools/ctil/resolute/vulkan" -I"$ct" -DCTIL_DYNAMIC_LISP -DCTIL_HAVE_ID \
+			-DCTIL_PRELUDE='""' -DCTIL_CLSYMS='""' @"$ct/android.rsp" "$tree/tools/btil/src/paths.c" \
+			-o "$a/lib/$abi/libctil.so" -lm -ldl
 		cp "$xaw/xcc-a64/xcc" "$a/lib/$abi/libxcc.so"
 		cp "$xaw/xcc-a64/cbcaot_a64" "$a/lib/$abi/libcbcaot_a64.so"
 		cp "$xaw/xcc-a64/cbcaot_exe_a64" "$a/lib/$abi/libcbcaot_exe_a64.so"

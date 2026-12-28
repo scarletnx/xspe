@@ -45,6 +45,9 @@ if(xspe_search_cache)
 else()
     set(xspe_ctil_rsp_text "")
 endif()
+if(__gui_ctil)
+    set(xspe_ctil_rsp_text "--lisp-dir \"${PROJECT_SOURCE_DIR}/tools/ctil/lisp\"\n${xspe_ctil_rsp_text}")
+endif()
 # STOKE's chains in the build's searches (src/isel/port.lisp, ISEL-STOKE-CHAINS): XSPE_ISEL_STOKE_CHAINS pins
 # them (--set isel-stoke-chains=N); empty, the default: the solve's within the effort that a pass has spent, at the
 # processor's prices, or at those of a calibration (XSPE_CTIL_GPU_CAL). The tests pin 8 whatever it is
