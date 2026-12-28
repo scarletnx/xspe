@@ -220,14 +220,18 @@
               (convert x ty)))))))
 
 (defun init-string (ty item)
-  "a char array from a string literal"
+  "a character array from a string literal"
   (declare (type (unsigned-byte 32) ty item))
   (let ((x (check-expr item)))
     (declare (type (unsigned-byte 32) x))
     (cond ((/= *bad* 0) x)
-          ((not (and (arith-p (elem ty)) (let ((a (ta (elem ty))))
-                                           (declare (type (unsigned-byte 32) a))
-                                           (or (= a +a-char+) (= a +a-schar+) (= a +a-uchar+)))))
+          ;; [dcl.init.string]: an array of a character type takes a literal of that type; char's arrays
+          ;; also take a u8 literal
+          ((not (and (arith-p (elem ty)) (let ((a (ta (elem ty))) (from (ta (elem (xty x)))))
+                                           (declare (type (unsigned-byte 32) a from))
+                                           (if (or (= a +a-char+) (= a +a-schar+) (= a +a-uchar+))
+                                               (or (= from +a-char+) (= from +a-char8+))
+                                               (= a from)))))
            (fail +r-no-convert+ item) x)
           ((and (/= (ta ty) +no-bound+) (< (ta ty) (ta (xty x)))) (fail +r-excess-init+ item) x)
           (t (x1 +x-load+ (array-of (unqual (elem ty)) (if (= (ta ty) +no-bound+) (ta (xty x)) (ta ty)))

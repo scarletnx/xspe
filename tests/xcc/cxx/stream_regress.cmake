@@ -1294,6 +1294,17 @@ int main() {
     return w[1] == L'b' && c == L'd' && u[0] == u8'e' ? 42 : 1;
 }
 ]=])
+    # wide string literals keep their code units, at run time and in constant evaluation
+    check_xcc_run(wide_strings 42 [=[
+static_assert(L"ab"[1] == L'b' && u"a\u20AC"[1] == 0x20AC && U"\U0001F600"[0] == 0x1F600);
+static_assert(sizeof(u"\U0001F600") == 6 && sizeof(L"é") == 2 * sizeof(wchar_t) && sizeof("é") == 3);
+const wchar_t* g = L"a" L"b"; const char16_t* h = u"ab"; const char32_t* k = U"ab";
+int main() {
+    wchar_t a[] = L"xy";
+    int i = 1;
+    return g[i] == L'b' && h[i] == u'b' && k[i] == U'b' && a[i] == L'y' && L"é"[0] == 0xE9 ? 42 : 1;
+}
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
