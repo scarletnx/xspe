@@ -769,7 +769,7 @@
 
 ;;; ---- build time: DEFINE-GRV-TRANSLATOR macro ---------------------------------------------------
 
-(defmacro define-grv-translator (name &key isa (host :grv-gpu-int) hosts (backend :rdna)
+(core:defmacro-cached define-grv-translator "grvxl:v1" (name &key isa (host :grv-gpu-int) hosts (backend :rdna)
                                            (device-modes '(:nan-preserve :denorm-preserve :denorm-flush))
                                            decode guard skip arrays io track-handle const-read names
                                            (combine 2) (code-words 4096) (max-dwords 16384)

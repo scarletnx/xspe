@@ -1123,7 +1123,7 @@
           (if sd (progn (when used-box (pushnew sd (car used-box) :test #'equal)) (fourth sd)) call))
         call))
 
-  (export '(cached-search-eval fnv1a-64))
+  (export '(cached-search-eval cached-input-eval defmacro-cached fnv1a-64))
 
   ;; the name of an entry does not hold the prover: a repair of the prover or of SIMP takes a new number (:v2) in the key
   ;; of each caller, or what the old one proved goes on counting
@@ -1140,4 +1140,32 @@
           (let ((val (funcall thunk)))
             (when file (%cache-write file (worker-print val)))
             val))))
+
+  (defun cached-input-eval (what thunk)
+    "Evaluate THUNK, caching its printable result in the build's search-cache under
+     ctil's %INPUT-DIGEST of WHAT (all files loaded so far plus ctil's build)."
+    (let* ((file #+ctil (let ((d (%setting "search-cache")))
+                          (and (stringp d) (plusp (length d))
+                               (format nil "~A/~A.lisp" d (%input-digest what))))
+                 #-ctil nil)
+           (kept (and file (%cache-read file))))
+      (if kept
+          (worker-read kept)
+          (let ((val (funcall thunk)))
+            (when file (%cache-write file (worker-print val)))
+            val))))
+
+  (defmacro defmacro-cached (name tag lambda-list &body body)
+    "Like DEFMACRO, caching the returned expansion form in search-cache under
+     ctil's %INPUT-DIGEST of TAG, the current package name, and the call's arguments."
+    (let ((doc (and (stringp (car body)) (cdr body) (car body)))
+          (forms (if (and (stringp (car body)) (cdr body)) (cdr body) body))
+          (args (gensym "ARGS")))
+      `(defmacro ,name (&rest ,args)
+         ,@(when doc (list doc))
+         (cached-input-eval
+          (format nil "~A ~S ~S" ,tag (package-name *package*) ,args)
+          (lambda ()
+            (destructuring-bind ,lambda-list ,args
+              ,@forms))))))
 )
