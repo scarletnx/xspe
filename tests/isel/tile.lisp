@@ -102,4 +102,12 @@
                               0)
                           0))
         (error "range-assume(< (- w0 1) (- 32 off)) failed: ~S"
-               (range-assume '(if (>= (- w0 1) 0) (if (< (- w0 1) (- 32 off)) (+ off (- w0 1)) 0) 0)))))))
+               (range-assume '(if (>= (- w0 1) 0) (if (< (- w0 1) (- 32 off)) (+ off (- w0 1)) 0) 0)))))
+    ;; deeply shared IF DAG with irrelevant test-ranges facts around an unwrapped
+    ;; difference must stay O(DAG) and return EQ (2^22 tree nodes; regresses if
+    ;; range-assume discards memoisation on irrelevant branch facts)
+    (let ((node '(ash (bit-field d 0 52) (- (- (clz 64 (bit-field d 0 52)) 11)))))
+      (dotimes (i 22)
+        (setq node (list 'if (list '< (list 'logand 'd (+ 100 i)) (+ 200 i)) node node)))
+      (unless (eq (range-assume node) node)
+        (error "range-assume did not preserve EQ sharing on deep IF DAG")))))

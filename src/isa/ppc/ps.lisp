@@ -65,18 +65,6 @@
   (let ((a (gensym "PS0")) (b (gensym "PS1")))
     `(let ((,a ,v0) (,b ,v1)) (set-reg fpr ,n ,a) (set-reg ps1 ,n ,b))))
 
-;; the C operand of a single-precision multiply: its mantissa rounded at
-;; bit 27, half up, a denormal's at the bit that place has once it is
-;; normalized ([DOLPHIN] Interpreter_FPUtils.h Force25Bit)
-(defun mul-c25 (d)
-  (declare (type (unsigned-byte 64) d))
-  (let ((e (bit-field d 52 11)) (f (bit-field d 0 52)))
-    (if (and (= e 0) (/= f 0))
-        (let ((shift (- (clz 64 f) 11)))
-          (wrap 64 (+ (logand d (wrap 64 (ash (sext 64 #xFFFFFFFFF8000000) (- shift))))
-                      (logand d (ash #x8000000 (- shift))))))
-        (wrap 64 (+ (logand d #xFFFFFFFFF8000000) (logand d #x8000000))))))
-
 ;; d rounded to single per FPSCR[RN] with no flags, a NaN cut to single
 ;; ([DOLPHIN] ForceSingle, ps_sum0's and ps_sum1's copied half)
 (defmacro ps-single (d)
