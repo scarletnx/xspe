@@ -119,9 +119,9 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         ${_hosthw_manifest})
 
     add_custom_command(OUTPUT ${_hosthw_outs}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DBASE=${_hosthw_base}"
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DBASE=${_hosthw_base}"
             -DBULK=${_hosthw_manifest} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-        DEPENDS ctil ${_hosthw_deps}
+        DEPENDS ctil ${xspe_ctil_rsp} ${_hosthw_deps}
         COMMENT "hosthw: host native SIMD/crypto kernels (${XSPE_HOST}, bulk)"
         JOB_POOL isel_plan
         VERBATIM)

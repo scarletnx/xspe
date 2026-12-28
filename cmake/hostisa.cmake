@@ -145,9 +145,9 @@ function(xspe_hostisa_table target)
     set(in ${XSPE_CORE} ${topo} ${api} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA}
         ${files} ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp ${facts})
     add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${in}"
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${in}"
             -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/hostisa-kit.lisp -DOUT=${out} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-        DEPENDS ctil ${in} ${PROJECT_SOURCE_DIR}/cmake/hostisa-kit.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        DEPENDS ctil ${xspe_ctil_rsp} ${in} ${PROJECT_SOURCE_DIR}/cmake/hostisa-kit.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
         COMMENT "hostisa: the kit's frame schedule"
         VERBATIM)
     target_sources(${target} PRIVATE ${out})
