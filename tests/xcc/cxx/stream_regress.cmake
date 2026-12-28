@@ -1331,6 +1331,29 @@ int main() {
     return name[0] == 'w' && *pk == 7 && local[1] == 'b' && none == nullptr ? 42 : 1;
 }
 ]=])
+    # __LINE__ and __FILE__ in a macro that an included file invokes are those of the invocation
+    file(WRITE ${OUT}/where.h "#define HERE __LINE__
+#define NAME __FILE__
+#define CAT(x, y) DO(x, y)
+#define DO(x, y) x##y
+#define MEMBER int CAT(pad, __LINE__)
+struct s {
+    MEMBER;
+    MEMBER;
+};
+static const int at = HERE;
+static const char* const name = NAME;
+")
+    check_xcc_run(invocation_line 42 [=[
+#include "where.h"
+static_assert(at == 10);
+int main() {
+    s v{};
+    const char* p = name;
+    while (p[1]) ++p;
+    return v.pad7 == 0 && v.pad8 == 0 && p[0] == 'h' ? 42 : 1;
+}
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
