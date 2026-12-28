@@ -47,7 +47,7 @@
 
 (defun load-gx-banks ()
   (dotimes (i 4096) (setf (aref *banks* i) 0))
-  (dotimes (k 21)
+  (dotimes (k (core::gx-draw-count (isa.gx:fl-gfx *g*)))
     (setf (aref *banks* (+ +gf-bank+ k)) (isa.gx:gx-draw-word *g* k))))
 
 (defun set-lane-vec4 (slot x y z w)
@@ -258,6 +258,14 @@
                     (logior #x11223300 a) 0 #xFFFFFFFF))))))
 
 ;;; 9. Indirect texture coordinate offsets (grvrun + gx-tev-key)
+(defun indirect-loads (base)
+  (let ((count 0))
+    (dotimes (x core::*grv-n* count)
+      (when (and (= (aref core::*grv-kind* x) (core:grv-kind "cbank"))
+                 (= (aref core::*grv-imm* x) 1)
+                 (>= (aref core::*grv-imm* (core::grv-arg-of x 0)) base))
+        (setq count (+ count 1))))))
+
 (defun test-indirect ()
   (reset-gx)
   ;; Texture 0 (main, 32x4), texture 1 (indirect, 4x4), coords 0 and 1
@@ -271,6 +279,9 @@
   (let ((gfx (isa.gx:fl-gfx *g*)))
     (isa.gx:gx-derive *g* gfx)
     (let ((k-dir (gx-tev-key gfx)))
+      (gx-tev-fp-graph gfx 1)
+      (gxt-assert (= (indirect-loads 21) 0) "direct stages emit no indirect loads")
+      (gxt-assert (= (core::gx-draw-count gfx) 21) "direct draw keeps the packed block")
       ;; Enable 1 indirect stage: map=1, coord=1; matrix 1 with ma=+512, mb=0, mc=0, md=-512, me=+256, mf=+256, scale=18
       ;; scale = 18 = 0b010010 -> sA=2, sB=0, sC=1 (expn=18 => factor = 2^(18-27) = 2^-9)
       ;; ds = 2^-9 / 32 = 2^-14; dt = 2^-9 / 4 = 2^-11
@@ -291,6 +302,7 @@
         (gxt-assert (/= k-dir k-ind) "gx-tev-key changes when indirect texturing enabled")
         (gxt-assert (= (gfx-ref gfx tev-stage 0 indirect) 2) "indirect map u+1 == 2")
         (gxt-assert (= (gx-tev-fp-graph gfx 1) 1) "gx-tev-fp-graph builds with indirect stage")
+        (gxt-assert (= (indirect-loads 21) 8) "one stage reads two scales and two matrix rows")
         (grv-dead)
         (dotimes (i +gf-size+) (setf (aref *frame* i) 0))
         (setf (aref *frame* +gf-ctl+) 1
@@ -309,10 +321,38 @@
         ;; dv = (+2)*0 + (-2)*(-1/4) + (+4)*(1/8) = 0.5 + 0.5 = 1.0 => v = 0.5 + 1.0 = 1.5
         (gxt-assert (< (abs (- *gxt-sample-u* 0.375)) 1e-5) "indirect u offset matches A+G")
         (gxt-assert (< (abs (- *gxt-sample-v* 1.5)) 1e-5) "indirect v offset matches negative B+G")
-        ;; Verify key changes when indirect matrix coefficient changes
-        (bp-set #x06 (logior 256 (ash 0 11) (ash 2 22)))
+        (dotimes (c 4)
+          (let ((f (bits-f32 (aref *frame* (+ +gf-out+ (* 8 c))))))
+            (gxt-assert (= (floor (+ (* f 255.0) 0.5)) (ldb (byte 8 (- 24 (* c 8))) #x55667788))
+                        "indirect stage preserves sampled pixel")))
+        ;; Reuse the same graph after a BP write, including a formerly zero coefficient.
+        (bp-set #x06 (logior 256 (ash 128 11) (ash 2 22)))
         (isa.gx:gx-derive *g* gfx)
-        (gxt-assert (/= k-ind (gx-tev-key gfx)) "gx-tev-key changes when indirect matrix changes")))))
+        (gxt-assert (= k-ind (gx-tev-key gfx)) "indirect matrix is draw data")
+        (load-gx-banks)
+        (gxt-assert (= (grvrun *frame* *banks*) 0) "replay the cached graph")
+        (gxt-assert (< (abs (- *gxt-sample-u* 0.34375)) 1e-5) "changed S row")
+        (gxt-assert (< (abs (- *gxt-sample-v* 1.625)) 1e-5) "new nonzero T term")
+        (macrolet ((change (field index)
+                     `(let ((old (gfx-ref gfx tev-stage 0 ,field)))
+                        (setf (gfx-ref gfx tev-stage 0 ,field) (logxor old 1))
+                        (gxt-assert (= k-ind (gx-tev-key gfx)) "coefficient leaves key stable")
+                        (gxt-assert (= (isa.gx:gx-draw-word *g* (+ 21 ,index)) (logxor old 1))
+                                    "changed coefficient in its own draw word")
+                        (setf (gfx-ref gfx tev-stage 0 ,field) old))))
+          (change ind-s 0) (change ind-t 1)
+          (change ind-sa 2) (change ind-sb 3) (change ind-sg 4)
+          (change ind-ta 5) (change ind-tb 6) (change ind-tg 7))
+        (setf (gfx-ref gfx tev-stage 0 ind-bias) 0)
+        (gxt-assert (/= k-ind (gx-tev-key gfx)) "bias remains shader state")
+        (setf (gfx-ref gfx tev-stage 0 ind-bias) 7 (gfx-ref gfx tev-stage 0 ind-coord) 0)
+        (gxt-assert (/= k-ind (gx-tev-key gfx)) "coordinate remains shader state")
+        (setf (gfx-ref gfx tev-stage 0 ind-coord) 1 (gfx-ref gfx tev-stage 0 indirect) 1)
+        (gxt-assert (/= k-ind (gx-tev-key gfx)) "map remains shader state")
+        (setf (gfx-ref gfx tev-stage count) 16 (gfx-ref gfx tev-stage 15 indirect) 1
+              (gfx-ref gfx tev-stage 15 ind-tg) #x3F000000)
+        (gxt-assert (= (core::gx-draw-count gfx) 149) "last stage fits the draw block")
+        (gxt-assert (= (isa.gx:gx-draw-word *g* 148) #x3F000000) "stage 15 final T coefficient")))))
 
 ;;; 10. Key hash sensitivity
 (defun test-key-hash ()
