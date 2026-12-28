@@ -18,5 +18,9 @@
 
 typedef char ctil_prelude_path_fits[sizeof(CTIL_PRELUDE) <= CTIL_LISP_PATH_MAX ? 1 : -1];
 typedef char ctil_clsyms_path_fits[sizeof(CTIL_CLSYMS) <= CTIL_LISP_PATH_MAX ? 1 : -1];
+#ifdef CTIL_DYNAMIC_LISP
+char ctil_lisp_paths[2][CTIL_LISP_PATH_MAX];
+#else
 const char ctil_lisp_paths[2][CTIL_LISP_PATH_MAX] = {CTIL_PRELUDE, CTIL_CLSYMS};
+#endif
 const char ctil_sources_id[] = CTIL_SOURCES_ID;

@@ -129,6 +129,8 @@
 
 ;; build-tree default paths provided by tools/xcc/xcc_paths.c (0: libc-dir, 1: cbcaot, 2: cbcaot-a64)
 ;; so xcc.c holds no worktree/build paths and is shared across worktrees and with xcc_nodirs.
+(defhost host-xcc-cpu () s32 0)
+
 (defhost host-xcc-path-byte ((which u32) (k u32)) s32
   (let ((s (build-setting (case which (0 "xcc-libc-dir") (1 "xcc-cbcaot") (2 "xcc-cbcaot-a64") (t "")))))
     (if (and s (< k (length s))) (char-code (char s k)) -1)))
@@ -1894,7 +1896,7 @@
                      (:val-off "-D" v off (define v off))
                      (:list "-I" 1)
                      ((st-is h "--host-cpu")
-                      ;; cmake/hostcpu.cmake's probe where the C compiler is xcc (hostcpu.c needs <cpuid.h>)
+                      (when (/= (host-xcc-cpu) 0) (return-from opts 0))
                       (setf (tx nout) 0)
                       (when (= (cpu-host) 0)
                         (say "xcc: --host-cpu: this xcc cannot read CPUID (the C compiler that built it has no <cpuid.h>) " :doc)

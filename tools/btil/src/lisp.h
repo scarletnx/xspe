@@ -635,7 +635,11 @@ int ctil_self_digest(unsigned char out[32]); /* of ctil's own binary; 0: it cann
 extern const char ctil_sources_id[]; /* of ctil's sources, in hex (paths.c); empty: the build gave none */
 /* paths.c: the prelude and the symbols' file, where this build's tree has them */
 #define CTIL_LISP_PATH_MAX 4096
+#ifdef CTIL_DYNAMIC_LISP
+extern char ctil_lisp_paths[2][CTIL_LISP_PATH_MAX];
+#else
 extern const char ctil_lisp_paths[2][CTIL_LISP_PATH_MAX];
+#endif
 /* runcache.c: a whole run kept in a cache outside the tree (ctil --cache DIR). runcache_take: 1 when a
  * kept run with the same inputs was taken (its output is out, the run is over), 0 when this run goes on, to
  * be kept by runcache_keep once it ended well */
