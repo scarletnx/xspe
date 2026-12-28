@@ -1197,6 +1197,22 @@ __GLIBCXX_TYPE_INT_N_0 wide = 1;
 static_assert(sizeof(wide) == 16);
 int main() { return 42; }
 ]=])
+    # a specialization's member gets its noexcept when it is needed, not when the class is completed: there
+    # the derived class of a CRTP base is not yet complete
+    check_xcc_run(noexcept_later 42 [=[
+template<class D> struct view {
+    D& self() { return static_cast<D&>(*this); }
+    template<class T> static auto first(T& t) noexcept(noexcept(t.x + 0)) { return t.x; }
+    int get() noexcept(noexcept(first(self()))) { return first(self()); }
+    int may() noexcept(noexcept(self().may_throw())) { return 0; }
+};
+struct w : view<w> { int x = 42; int may_throw() { return 0; } };
+static_assert(noexcept(((w*)0)->get()) == false);
+static_assert(!noexcept(((w*)0)->may()));
+template<class T> struct box { T v; T get() noexcept(sizeof(T) == 4) { return v; } };
+static_assert(noexcept(((box<int>*)0)->get()) && !noexcept(((box<char>*)0)->get()));
+int main() { w a; return a.get(); }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
