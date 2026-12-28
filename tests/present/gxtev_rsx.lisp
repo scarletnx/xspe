@@ -5,6 +5,89 @@
 
 (defvar *g* (isa.gx:make-flipper))
 (defparameter *ok* 0)
+(defvar *test-verts* (make-array 48 :element-type 'single-float :initial-element 0.0))
+
+(defun present-grv-fp-hash () (present-gx-grv-fp-hash))
+(defun present-grv-fp-graph () (core:gx-tev-fp-graph *gxgrv-gfx* 1 1))
+(defun present-grv-fp-constants (banks)
+  (declare (type (simple-array u32 (4096)) banks))
+  (dotimes (k 16)
+    (let ((s (sext 11 (ldb (byte 11 0) (aref *gxgrv-words* k)))))
+      (setf (aref banks (+ 2048 k)) (f32-bits (float s 1.0)))))
+  (dotimes (k 4)
+    (let ((w (aref *gxgrv-words* (+ 16 k))))
+      (dotimes (i 4)
+        (setf (aref banks (+ 2048 16 (* 4 k) i))
+              (f32-bits (float (ldb (byte 8 (* 8 i)) w) 1.0))))))
+  (let ((refs (aref *gxgrv-words* 20)))
+    (setf (aref banks (+ 2048 32)) (f32-bits (float (ldb (byte 8 0) refs) 1.0))
+          (aref banks (+ 2048 33)) (f32-bits (float (ldb (byte 8 8) refs) 1.0))))
+  nil)
+(defun present-grv-fp-input (input back)
+  (declare (type u32 input back))
+  (present-gx-grv-fp-input input back))
+(defun present-grv-fp-writes-depth () (present-gx-grv-fp-writes-depth))
+(defun present-grv-fp-refusal () (present-gx-grv-fp-refusal))
+
+(defun present-sw-program-begin (gfx)
+  (declare (type gfx gfx) (ignore gfx))
+  (setq *sw-varying-mask* 1 *sw-fs-kills* 1 *sw-fs-writes-depth* 0 *sw-vp-pass-clip* 0)
+  (setf (aref *sw-varying-interp* 0) (gfx-code shade-interp smooth))
+  (present-sw-programs-ready)
+  1)
+
+(defun present-sw-vertex (gfx w v)
+  (declare (type gfx gfx) (type u32 w v) (ignore gfx))
+  (let ((at (* 8 (min v 5))))
+    (dotimes (c 4)
+      (setf (sw-vs-out w 0 c) (aref *test-verts* (+ at c))
+            (sw-vs-out w 1 c) (aref *test-verts* (+ at 4 c)))))
+  nil)
+
+(defun set-test-vtx (idx x y r g b a)
+  (let ((at (* 8 idx)))
+    (setf (aref *test-verts* at)       (- (/ (* 2.0 (float x 1.0)) 16.0) 1.0)
+          (aref *test-verts* (+ at 1)) (- (/ (* 2.0 (float y 1.0)) 16.0) 1.0)
+          (aref *test-verts* (+ at 2)) 0.5
+          (aref *test-verts* (+ at 3)) 1.0
+          (aref *test-verts* (+ at 4)) r
+          (aref *test-verts* (+ at 5)) g
+          (aref *test-verts* (+ at 6)) b
+          (aref *test-verts* (+ at 7)) a)))
+
+(defun setup-rsx-draw-gfx (cg addr count)
+  (setf (gfx-ref cg pass x) 0 (gfx-ref cg pass y) 0
+        (gfx-ref cg pass width) 16 (gfx-ref cg pass height) 16
+        (gfx-ref cg color-target count) 1
+        (gfx-ref cg attachment 0 address) addr
+        (gfx-ref cg color-target 0 format) #x18100
+        (gfx-ref cg depth-target format) 0
+        (gfx-ref cg viewport count) 1
+        (gfx-ref cg viewport 0 x) 0.0 (gfx-ref cg viewport 0 y) 0.0
+        (gfx-ref cg viewport 0 width) 16.0 (gfx-ref cg viewport 0 height) 16.0
+        (gfx-ref cg viewport 0 min-depth) 0.0 (gfx-ref cg viewport 0 max-depth) 1.0
+        (gfx-ref cg scissor count) 1
+        (gfx-ref cg scissor 0 x) 0 (gfx-ref cg scissor 0 y) 0
+        (gfx-ref cg scissor 0 width) 16 (gfx-ref cg scissor 0 height) 16
+        (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
+        (gfx-ref cg raster depth-negative-one) 0
+        (gfx-ref cg depth test) 0 (gfx-ref cg depth write) 0
+        (gfx-ref cg stencil test) 0 (gfx-ref cg alpha-test enable) 0 (gfx-ref cg logic-op enable) 0
+        (gfx-ref cg blend count) 1
+        (gfx-ref cg blend 0 enable) 0 (gfx-ref cg blend 0 write-enable) 1 (gfx-ref cg blend 0 write-mask) 15
+        (gfx-ref cg primitive topology) (gfx-code topology triangle-list)
+        (gfx-ref cg draw kind) (gfx-code draw-kind direct)
+        (gfx-ref cg draw first) 0 (gfx-ref cg draw count) count (gfx-ref cg draw instances) 1)
+  (dotimes (u 20) (setf (gfx-ref cg texture u enable) 0)))
+
+(defun read-sw-px (slot x y)
+  (let* ((base (aref *sw-sf-base* slot))
+         (w (aref *sw-sf-width* slot))
+         (at (+ base (* 4 (+ (* y w) x)))))
+    (values (sw-unorm-int (aref *sw-color* at) 8)
+            (sw-unorm-int (aref *sw-color* (+ at 1)) 8)
+            (sw-unorm-int (aref *sw-color* (+ at 2)) 8)
+            (sw-unorm-int (aref *sw-color* (+ at 3)) 8))))
 
 (defun check (cond msg)
   (unless cond (error "present_gxtev_rsx FAIL: ~A" msg))
@@ -151,7 +234,105 @@
                (b (sw-unorm-int (aref *sw-color* (+ base 2)) 8))
                (a (sw-unorm-int (aref *sw-color* (+ base 3)) 8)))
           (check (and (= r 204) (= g 64) (= b 32) (= a 255))
-                 (format nil "VRAM->VRAM copied pixel matches clear color (~D,~D,~D,~D)" r g b a))))))
+                 (format nil "VRAM->VRAM copied pixel matches clear color (~D,~D,~D,~D)" r g b a))))
+      ;; Shared base-0 slot tests on reference RSX (items 3-5):
+      ;; Simulate tight LV2 colour pool fitting only EFB so kept XFB and new targets share CPU base 0.
+      (isa.gx:gx-reset *g*)
+      (bp-set #x00 0)
+      (bp-set #x28 0)
+      (bp-set #xF3 (logior (ash 7 16) (ash 7 19)))
+      (bp-set #xF6 (logior 0 (ash 1 2)))
+      (bp-set #xF7 (logior 2 (ash 3 2)))
+      (bp-set #xC0 (logior 10 (ash 15 4) (ash 15 8) (ash 15 12) (ash 1 19)))
+      (bp-set #xC1 (logior (ash 5 4) (ash 7 7) (ash 7 10) (ash 7 13) (ash 1 19)))
+      (isa.gx:gx-derive *g* gfx)
+      (present-gx-grv-set gfx)
+      (dotimes (k 21) (present-gx-grv-set-word k (isa.gx:gx-draw-word *g* k)))
+      (sw-surfaces-forget)
+      ;; 1. Clear EFB to red, then clamp *sw-color-next* to +sw-color-words+ so subsequent surfaces share base 0
+      (setup-rsx-draw-gfx cg #xF0000000 6)
+      (gfx-clear-masked cg 1 0 15 1.0 0.0 0.0 1.0 0.0 0 0 0 16 16)
+      (present-sw-clear cg)
+      (setq *sw-color-next* +sw-color-words+)
+      ;; 2. Draw green left half (x=0..8) onto EFB on reference RSX
+      (set-test-vtx 0 0 0  0.0 1.0 0.0 1.0)
+      (set-test-vtx 1 8 0  0.0 1.0 0.0 1.0)
+      (set-test-vtx 2 8 16 0.0 1.0 0.0 1.0)
+      (set-test-vtx 3 0 0  0.0 1.0 0.0 1.0)
+      (set-test-vtx 4 8 16 0.0 1.0 0.0 1.0)
+      (set-test-vtx 5 0 16 0.0 1.0 0.0 1.0)
+      (setup-rsx-draw-gfx cg #xF0000000 6)
+      (check (= (present-sw-draw cg) 1) "RSX draw green left half of EFB")
+      ;; 3. Copy EFB -> kept XFB (#xF2000000, must become shared base 0 slot with cap=0)
+      (check (= (present-sw-copy-surface #xF0000000 16 16 #x18100 #xF2000000 0 0 16 16) 1)
+             "RSX copy EFB to shared-base-0 kept XFB")
+      (let ((efb (sw-surface-find #xF0000000 16 16 #x18100 0))
+            (xfb (sw-surface-find #xF2000000 16 16 #x18100 0)))
+        (check (and (< efb +sw-surfaces+) (< xfb +sw-surfaces+) (/= efb xfb))
+               "EFB and kept XFB occupy distinct slots")
+        (check (and (= (aref *sw-sf-base* xfb) 0) (= (aref *sw-sf-cap* xfb) 0))
+               "kept XFB uses shared CPU base 0 (cap = 0)")
+        ;; 4. Draw blue right half (x=8..16) onto EFB so EFB (green/blue) differs from XFB (green/red)
+        (set-test-vtx 0 8 0   0.0 0.0 1.0 1.0)
+        (set-test-vtx 1 16 0  0.0 0.0 1.0 1.0)
+        (set-test-vtx 2 16 16 0.0 0.0 1.0 1.0)
+        (set-test-vtx 3 8 0   0.0 0.0 1.0 1.0)
+        (set-test-vtx 4 16 16 0.0 0.0 1.0 1.0)
+        (set-test-vtx 5 8 16  0.0 0.0 1.0 1.0)
+        (setup-rsx-draw-gfx cg #xF0000000 6)
+        (check (= (present-sw-draw cg) 1) "RSX draw blue right half of EFB")
+        ;; 5. Sync EFB (read-only download must keep EFB valid in VRAM)
+        (present-sw-gpu-sync-slot efb 0)
+        (check (= (aref *rsxr-sf-gpu* efb) 1) "EFB stays valid in VRAM after read-only sync")
+        (multiple-value-bind (r g b a) (read-sw-px efb 12 12)
+          (check (and (= r 0) (= g 0) (= b 255) (= a 255))
+                 (format nil "EFB synced right half is blue (~D,~D,~D,~D)" r g b a)))
+        ;; 6. Write back kept XFB (downloads green/red into shared *sw-color* base 0)
+        (present-sw-gpu-sync-slot xfb 0)
+        (multiple-value-bind (r g b a) (read-sw-px xfb 12 12)
+          (check (and (= r 255) (= g 0) (= b 0) (= a 255))
+                 (format nil "kept XFB write-back right half is red (~D,~D,~D,~D)" r g b a)))
+        ;; 7. Draw ONE small yellow triangle onto EFB (x=1..6, y=1..6) and compare full EFB
+        (set-test-vtx 0 1 1 1.0 1.0 0.0 1.0)
+        (set-test-vtx 1 6 1 1.0 1.0 0.0 1.0)
+        (set-test-vtx 2 1 6 1.0 1.0 0.0 1.0)
+        (setup-rsx-draw-gfx cg #xF0000000 3)
+        (check (= (present-sw-draw cg) 1) "RSX draw small yellow triangle onto EFB after XFB write-back")
+        (present-sw-gpu-sync-slot efb 0)
+        (multiple-value-bind (r g b a) (read-sw-px efb 2 2)
+          (check (and (= r 255) (= g 255) (= b 0) (= a 255))
+                 (format nil "EFB pixel inside small triangle is yellow (~D,~D,~D,~D)" r g b a)))
+        (multiple-value-bind (r g b a) (read-sw-px efb 5 12)
+          (check (and (= r 0) (= g 255) (= b 0) (= a 255))
+                 (format nil "EFB pixel on left half outside triangle stays green (~D,~D,~D,~D)" r g b a)))
+        (multiple-value-bind (r g b a) (read-sw-px efb 12 12)
+          (check (and (= r 0) (= g 0) (= b 255) (= a 255))
+                 (format nil "EFB pixel on right half stays blue, not XFB red (~D,~D,~D,~D)" r g b a)))
+        ;; 8. Item 5: brand-new shared base-0 slot starts at 0 on VRAM; partial first draw never uploads stale CPU pixels
+        (set-test-vtx 0 1 1 0.0 1.0 1.0 1.0)
+        (set-test-vtx 1 6 1 0.0 1.0 1.0 1.0)
+        (set-test-vtx 2 1 6 0.0 1.0 1.0 1.0)
+        (setup-rsx-draw-gfx cg #xF3000000 3)
+        (check (= (present-sw-draw cg) 1) "RSX partial first draw onto new shared-base-0 slot")
+        (let ((fresh (sw-surface-find #xF3000000 16 16 #x18100 0)))
+          (check (and (< fresh +sw-surfaces+) (= (aref *sw-sf-base* fresh) 0) (= (aref *sw-sf-cap* fresh) 0))
+                 "new slot allocated as shared base 0")
+          (present-sw-gpu-sync-slot fresh 0)
+          (multiple-value-bind (r g b a) (read-sw-px fresh 2 2)
+            (check (and (= r 0) (= g 255) (= b 255) (= a 255))
+                   (format nil "new shared slot pixel inside triangle is cyan (~D,~D,~D,~D)" r g b a)))
+          (multiple-value-bind (r g b a) (read-sw-px fresh 12 12)
+            (check (and (= r 0) (= g 0) (= b 0) (= a 0))
+                   (format nil "new shared slot pixel outside triangle is zero, not stale CPU (~D,~D,~D,~D)"
+                           r g b a))))
+        ;; 9. Item 4: failed GPU copy with shared base-0 slot returns 0 instead of self-copy
+        (let ((saved-init *rsxr-inited*))
+          (setq *rsxr-inited* 0)
+          (check (= (present-sw-copy-surface #xF0000000 16 16 #x18100 #xF2000000 0 0 16 16) 0)
+                 "present-sw-copy-surface returns 0 when GPU copy fails on shared dst")
+          (check (= (present-sw-copy-surface #xF2000000 16 16 #x18100 #xF0000000 0 0 16 16) 0)
+                 "present-sw-copy-surface returns 0 when GPU copy fails on shared src")
+          (setq *rsxr-inited* saved-init)))))
   (format t "present_gxtev_rsx: all checks passed (~D checks)~%" *ok*))
 
 (run-test)

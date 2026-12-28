@@ -83,7 +83,7 @@
                *rsxr-tex-base* *rsxr-tex-limit* *rsxr-sf-base* *rsxr-sf-limit* *rsxr-df-base* *rsxr-df-limit*
                *rsxr-pr-col-off* *rsxr-pr-raw-off*
                *rsxr-fp-next* *rsxr-tex-next* *rsxr-sf-next* *rsxr-df-next*
-               *rsxr-sf-nfree* *rsxr-df-nfree* *rsxr-lru-tick*
+               *rsxr-sf-nfree* *rsxr-df-nfree* *rsxr-lru-tick* *rsxr-keep-slot*
                *rsxr-nprogs* *rsxr-ntex* *rsxr-draws* *rsxr-clears* *rsxr-submits*
                *rsxr-sw-fifo-pos* *rsxr-sw-vtx-pos*
                *rsxr-fp-compiled* *rsxr-fp-hits* *rsxr-fp-refused* *rsxr-tex-uploads* *rsxr-tex-hits*
@@ -93,7 +93,7 @@
          (type (simple-array u32 (10)) *rsxr-refuse-n*)
          (type (simple-array u8 (10)) *rsxr-refuse-said*)
          ;; Surface mirror tables (indexed by swraster slot 0..63) + coalescing free-span lists
-         (type (simple-array u8 (64)) *rsxr-sf-alloc* *rsxr-sf-gpu* *rsxr-df-alloc* *rsxr-df-gpu*)
+         (type (simple-array u8 (64)) *rsxr-sf-alloc* *rsxr-sf-gpu* *rsxr-sf-cpu* *rsxr-df-alloc* *rsxr-df-gpu* *rsxr-df-cpu*)
          (type (simple-array u32 (64)) *rsxr-sf-off* *rsxr-sf-cap* *rsxr-sf-stamp*
                *rsxr-df-off* *rsxr-df-cap* *rsxr-df-stamp*
                *rsxr-sf-free-off* *rsxr-sf-free-len* *rsxr-df-free-off* *rsxr-df-free-len*)
@@ -140,6 +140,7 @@
 (defparameter *rsxr-sf-nfree* 0)
 (defparameter *rsxr-df-nfree* 0)
 (defparameter *rsxr-lru-tick* 0)
+(defparameter *rsxr-keep-slot* 64)
 (defparameter *rsxr-nprogs* 0)
 (defparameter *rsxr-ntex* 0)
 (defparameter *rsxr-draws* 0)
@@ -165,11 +166,13 @@
 
 (defvar *rsxr-sf-alloc* (make-array 64 :element-type 'u8  :initial-element 0))
 (defvar *rsxr-sf-gpu*   (make-array 64 :element-type 'u8  :initial-element 0))
+(defvar *rsxr-sf-cpu*   (make-array 64 :element-type 'u8  :initial-element 1))
 (defvar *rsxr-sf-off*   (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-sf-cap*   (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-sf-stamp* (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-df-alloc* (make-array 64 :element-type 'u8  :initial-element 0))
 (defvar *rsxr-df-gpu*   (make-array 64 :element-type 'u8  :initial-element 0))
+(defvar *rsxr-df-cpu*   (make-array 64 :element-type 'u8  :initial-element 1))
 (defvar *rsxr-df-off*   (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-df-cap*   (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-df-stamp* (make-array 64 :element-type 'u32 :initial-element 0))
@@ -954,10 +957,11 @@
   (dotimes (i +rsxr-progs+) (setf (aref *rsxr-p-in-batch* i) 0))
   (dotimes (i 11) (setf (aref *rsxr-vp-ready* i) 0))
   (dotimes (i 64)
-    (setf (aref *rsxr-sf-alloc* i) 0 (aref *rsxr-sf-gpu* i) 0
+    (setf (aref *rsxr-sf-alloc* i) 0 (aref *rsxr-sf-gpu* i) 0 (aref *rsxr-sf-cpu* i) 1
           (aref *rsxr-sf-off* i) 0 (aref *rsxr-sf-cap* i) 0 (aref *rsxr-sf-stamp* i) 0
-          (aref *rsxr-df-alloc* i) 0 (aref *rsxr-df-gpu* i) 0
+          (aref *rsxr-df-alloc* i) 0 (aref *rsxr-df-gpu* i) 0 (aref *rsxr-df-cpu* i) 1
           (aref *rsxr-df-off* i) 0 (aref *rsxr-df-cap* i) 0 (aref *rsxr-df-stamp* i) 0))
+  (setq *rsxr-keep-slot* 64)
   ;; Emit compile-time planned initial RSX state (NV4097_SET_OBJECT + DMA contexts + defaults)
   (isa.rsx:rsx-hd-reset-hw)
   (let ((n (isa.rsx:rsx-hd-emit-init *rsxr-init-fifo* 0 +rsxr-dma-local+ +rsxr-dma-main+)))
@@ -1240,6 +1244,17 @@
 
 ;;; ---- Surface mirrors (colour A8R8G8B8 + depth Z24S8 in RSX VRAM) ----------------------------------
 
+(defun rsxr-invalidate-base0-cpu (except-slot)
+  "Mark every other colour slot sharing *SW-COLOR* base 0 as no longer current in CPU memory."
+  (declare (type u32 except-slot))
+  (dotimes (j +sw-surfaces+)
+    (when (and (/= j except-slot)
+               (= (aref *sw-sf-used* j) 1)
+               (= (aref *sw-sf-depth* j) 0)
+               (= (aref *sw-sf-base* j) 0))
+      (setf (aref *rsxr-sf-cpu* j) 0)))
+  nil)
+
 (defun rsxr-upload-color (slot)
   "Upload CPU float surface SLOT (*SW-COLOR*) into RSX VRAM A8R8G8B8 mirror."
   (declare (type u32 slot))
@@ -1262,17 +1277,43 @@
              (argb (logior (ash a 24) (ash r 16) (ash g 8) b)))
         (declare (type u32 at r g b a argb))
         (rsxr-vram-write32 (+ voff (* 4 i)) argb))))
-  (setf (aref *rsxr-sf-gpu* slot) 1)
+  (setf (aref *rsxr-sf-gpu* slot) 1 (aref *rsxr-sf-cpu* slot) 1)
+  nil)
+
+(defun rsxr-preserve-base0-cpu (except-slot)
+  "Before overwriting shared *SW-COLOR* base 0 for EXCEPT-SLOT, upload any other base-0 colour slot whose
+   latest pixels live only in *SW-COLOR* so its contents remain valid in RSX VRAM."
+  (declare (type u32 except-slot))
+  (when (or (= *rsxr-inited* 0) (/= *rsxr-keep-slot* 64))
+    (return-from rsxr-preserve-base0-cpu nil))
+  (setq *rsxr-keep-slot* except-slot)
+  (dotimes (j +sw-surfaces+)
+    (when (and (/= j except-slot)
+               (= (aref *sw-sf-used* j) 1)
+               (= (aref *sw-sf-depth* j) 0)
+               (= (aref *sw-sf-base* j) 0)
+               (= (aref *rsxr-sf-gpu* j) 0))
+      (when (= (rsxr-ensure-surface j 0) 1)
+        (when (= (aref *rsxr-sf-gpu* j) 0)
+          (rsxr-upload-color j)))))
+  (setq *rsxr-keep-slot* 64)
   nil)
 
 (defun rsxr-download-color (slot)
-  "Download RSX VRAM A8R8G8B8 mirror back into CPU float surface SLOT (*SW-COLOR*), using M2MF DMA on LV2."
+  "Download RSX VRAM A8R8G8B8 mirror into CPU float surface SLOT (*SW-COLOR*), using M2MF DMA on LV2.
+   Keeps *RSXR-SF-GPU*[SLOT] = 1 so a read-only download leaves the VRAM surface valid."
   (declare (type u32 slot))
-  (when (= (aref *rsxr-sf-gpu* slot) 0) (return-from rsxr-download-color nil))
+  (when (or (= (aref *rsxr-sf-gpu* slot) 0) (= (aref *rsxr-sf-cpu* slot) 1))
+    (return-from rsxr-download-color nil))
   (rsxr-sw-flush)
   (when (= (rsxr-ensure-ready) 0)
     (setf (aref *rsxr-sf-gpu* slot) 0)
     (return-from rsxr-download-color nil))
+  (when (= (aref *sw-sf-base* slot) 0)
+    (rsxr-preserve-base0-cpu slot)
+    (when (or (= (aref *rsxr-sf-gpu* slot) 0) (= (aref *rsxr-sf-cpu* slot) 1))
+      (return-from rsxr-download-color nil))
+    (rsxr-invalidate-base0-cpu slot))
   (let* ((w (aref *sw-sf-width* slot))
          (h (aref *sw-sf-height* slot))
          (base (aref *sw-sf-base* slot))
@@ -1327,7 +1368,7 @@
                 (aref *sw-color* (+ at 3)) (/ (float (ldb (byte 8 24) px) 1.0) 255.0)))))
     (setq *rsxr-readbacks* (wrap 32 (+ *rsxr-readbacks* 1))
           *rsxr-readback-bytes* (wrap 64 (+ *rsxr-readback-bytes* (ash (the u64 npix) 2)))))
-  (setf (aref *rsxr-sf-gpu* slot) 0)
+  (setf (aref *rsxr-sf-cpu* slot) 1)
   nil)
 
 (defun rsxr-upload-depth (slot)
@@ -1355,13 +1396,15 @@
                           (ldb (byte 24 0) raw)))))
         (declare (type u32 raw z24))
         (rsxr-vram-write32 (+ voff (* 4 i)) (ash z24 8)))))
-  (setf (aref *rsxr-df-gpu* slot) 1)
+  (setf (aref *rsxr-df-gpu* slot) 1 (aref *rsxr-df-cpu* slot) 1)
   nil)
 
 (defun rsxr-download-depth (slot)
-  "Download RSX VRAM Z24S8 mirror back into CPU depth surface SLOT (*SW-DEPTH*), using M2MF DMA on LV2."
+  "Download RSX VRAM Z24S8 mirror into CPU depth surface SLOT (*SW-DEPTH*), using M2MF DMA on LV2.
+   Keeps *RSXR-DF-GPU*[SLOT] = 1 so a read-only download leaves the VRAM depth surface valid."
   (declare (type u32 slot))
-  (when (= (aref *rsxr-df-gpu* slot) 0) (return-from rsxr-download-depth nil))
+  (when (or (= (aref *rsxr-df-gpu* slot) 0) (= (aref *rsxr-df-cpu* slot) 1))
+    (return-from rsxr-download-depth nil))
   (rsxr-sw-flush)
   (when (= (rsxr-ensure-ready) 0)
     (setf (aref *rsxr-df-gpu* slot) 0)
@@ -1421,8 +1464,47 @@
                     (if (= dbits 16) (ash z24 -8) z24))))))
     (setq *rsxr-readbacks* (wrap 32 (+ *rsxr-readbacks* 1))
           *rsxr-readback-bytes* (wrap 64 (+ *rsxr-readback-bytes* (ash (the u64 npix) 2)))))
-  (setf (aref *rsxr-df-gpu* slot) 0)
+  (setf (aref *rsxr-df-cpu* slot) 1)
   nil)
+
+(defun rsxr-zero-color (slot)
+  "Clear colour surface SLOT to 0 on RSX VRAM so a freshly allocated shared-base-0 slot never uploads stale CPU pixels."
+  (declare (type u32 slot))
+  (let* ((w (aref *sw-sf-width* slot))
+         (h (aref *sw-sf-height* slot))
+         (voff (aref *rsxr-sf-off* slot)))
+    (declare (type u32 w h voff))
+    (when (and (> w 0) (> h 0) (= *rsxr-inited* 1))
+      (when (> *rsxr-sw-fifo-pos* 3600)
+        (when (/= (rsxr-sw-flush) 0)
+          (return-from rsxr-zero-color 0)))
+      (setq isa.rsx:*rsx-hd-surf-w* w isa.rsx:*rsx-hd-surf-h* h
+            isa.rsx:*rsx-hd-surf-pitch* (* w 4)
+            isa.rsx:*rsx-hd-surf-off* (wrap 32 (+ *rsxr-vram-base* voff))
+            isa.rsx:*rsx-hd-depth-pitch* (* w 4)
+            isa.rsx:*rsx-hd-depth-off* 0
+            isa.rsx:*rsx-hd-sc-x* 0 isa.rsx:*rsx-hd-sc-y* 0 isa.rsx:*rsx-hd-sc-w* w isa.rsx:*rsx-hd-sc-h* h
+            isa.rsx:*rsx-hd-clear-color* 0
+            isa.rsx:*rsx-hd-clear-zstencil* 0
+            isa.rsx:*rsx-hd-clear-mask* #xF0)
+      (let ((nf (isa.rsx:rsx-hd-emit-clear *rsxr-fifo* *rsxr-sw-fifo-pos*)))
+        (declare (type u32 nf))
+        (when (and (= nf *rsxr-sw-fifo-pos*) (> *rsxr-sw-fifo-pos* 0))
+          (when (/= (rsxr-sw-flush) 0)
+            (return-from rsxr-zero-color 0))
+          (setq nf (isa.rsx:rsx-hd-emit-clear *rsxr-fifo* 0)))
+        (when (/= nf *rsxr-sw-fifo-pos*)
+          (setq *rsxr-sw-fifo-pos* nf)
+          (setf (aref *rsxr-sf-gpu* slot) 1 (aref *rsxr-sf-cpu* slot) 0)
+          (return-from rsxr-zero-color 1)))
+      (when (> *rsxr-sw-fifo-pos* 0)
+        (when (/= (rsxr-sw-flush) 0)
+          (return-from rsxr-zero-color 0)))
+      (dotimes (i (* w h))
+        (rsxr-vram-write32 (+ voff (* 4 i)) 0))
+      (setf (aref *rsxr-sf-gpu* slot) 1 (aref *rsxr-sf-cpu* slot) 0)
+      (return-from rsxr-zero-color 1)))
+  0)
 
 (defun rsxr-free-span (depth off len)
   "Return 64-byte-aligned VRAM span [OFF, OFF+LEN) to arena DEPTH (0 colour, 1 depth), coalescing neighbors
@@ -1528,7 +1610,7 @@
         (let ((off (aref *rsxr-sf-off* slot))
               (cap (aref *rsxr-sf-cap* slot)))
           (declare (type u32 off cap))
-          (setf (aref *rsxr-sf-alloc* slot) 0 (aref *rsxr-sf-gpu* slot) 0
+          (setf (aref *rsxr-sf-alloc* slot) 0 (aref *rsxr-sf-gpu* slot) 0 (aref *rsxr-sf-cpu* slot) 1
                 (aref *rsxr-sf-off* slot) 0 (aref *rsxr-sf-cap* slot) 0 (aref *rsxr-sf-stamp* slot) 0)
           (rsxr-free-span 0 off cap)))
       (when (= (aref *rsxr-df-alloc* slot) 1)
@@ -1538,13 +1620,13 @@
         (let ((off (aref *rsxr-df-off* slot))
               (cap (aref *rsxr-df-cap* slot)))
           (declare (type u32 off cap))
-          (setf (aref *rsxr-df-alloc* slot) 0 (aref *rsxr-df-gpu* slot) 0
+          (setf (aref *rsxr-df-alloc* slot) 0 (aref *rsxr-df-gpu* slot) 0 (aref *rsxr-df-cpu* slot) 1
                 (aref *rsxr-df-off* slot) 0 (aref *rsxr-df-cap* slot) 0 (aref *rsxr-df-stamp* slot) 0)
           (rsxr-free-span 1 off cap))))
   nil)
 
 (defun rsxr-evict-lru-surface (depth keep-slot)
-  "Evict the oldest resident surface in arena DEPTH (never KEEP-SLOT), flushing to CPU before freeing -> 1 or 0."
+  "Evict the oldest resident surface in arena DEPTH (never KEEP-SLOT or *RSXR-KEEP-SLOT*), flushing to CPU before freeing -> 1 or 0."
   (declare (type u32 depth keep-slot))
   (let ((alloc (if (= depth 0) *rsxr-sf-alloc* *rsxr-df-alloc*))
         (stamp (if (= depth 0) *rsxr-sf-stamp* *rsxr-df-stamp*))
@@ -1554,7 +1636,7 @@
              (type (simple-array u32 (64)) stamp)
              (type u32 victim oldest))
     (dotimes (i 64)
-      (when (and (/= i keep-slot) (= (aref alloc i) 1))
+      (when (and (/= i keep-slot) (/= i *rsxr-keep-slot*) (= (aref alloc i) 1))
         (when (or (= victim 64) (< (aref stamp i) oldest))
           (setq victim i oldest (aref stamp i)))))
     (when (= victim 64) (return-from rsxr-evict-lru-surface 0))
@@ -1572,11 +1654,12 @@
          (limit (if (= depth 0) *rsxr-sf-limit* *rsxr-df-limit*))
          (alloc (if (= depth 0) *rsxr-sf-alloc* *rsxr-df-alloc*))
          (gpu   (if (= depth 0) *rsxr-sf-gpu* *rsxr-df-gpu*))
+         (cpu   (if (= depth 0) *rsxr-sf-cpu* *rsxr-df-cpu*))
          (soff  (if (= depth 0) *rsxr-sf-off* *rsxr-df-off*))
          (scap  (if (= depth 0) *rsxr-sf-cap* *rsxr-df-cap*))
          (stamp (if (= depth 0) *rsxr-sf-stamp* *rsxr-df-stamp*)))
     (declare (type u32 w h bytes base limit)
-             (type (simple-array u8 (64)) alloc gpu)
+             (type (simple-array u8 (64)) alloc gpu cpu)
              (type (simple-array u32 (64)) soff scap stamp))
     (when (= bytes 0) (return-from rsxr-ensure-surface 0))
     (setq *rsxr-lru-tick* (wrap 32 (+ *rsxr-lru-tick* 1)))
@@ -1594,7 +1677,7 @@
       (loop while (and (= off #xFFFFFFFF) (= (rsxr-evict-lru-surface depth slot) 1)) do
         (setq off (rsxr-try-alloc-span depth bytes)))
       ;; Final defrag reset if free-list cap prevented coalescing every gap
-      (when (= off #xFFFFFFFF)
+      (when (and (= off #xFFFFFFFF) (= *rsxr-keep-slot* 64))
         (dotimes (i 64)
           (when (/= i slot) (rsxr-release-slot i depth 1)))
         (if (= depth 0)
@@ -1606,7 +1689,10 @@
             (aref scap slot) bytes
             (aref alloc slot) 1
             (aref gpu slot) 0
+            (aref cpu slot) 1
             (aref stamp slot) *rsxr-lru-tick*)
+      (when (and (= depth 0) (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-cap* slot) 0))
+        (rsxr-zero-color slot))
       1)))
 
 ;;; ---- Decoded 2D texture cache (units 0..15 -> RSX VRAM A8R8G8B8 linear) ---------------------------
@@ -1721,6 +1807,8 @@
 (defun present-sw-gpu-forget-slot (slot)
   (declare (type u32 slot))
   (when (< slot 64)
+    (when (and (= (aref *sw-sf-depth* slot) 0) (= (aref *sw-sf-base* slot) 0))
+      (rsxr-invalidate-base0-cpu slot))
     (rsxr-release-slot slot 0 0)
     (rsxr-release-slot slot 1 0))
   nil)
@@ -1735,22 +1823,53 @@
 (defun present-sw-gpu-sync ()
   (when (> *rsxr-sw-fifo-pos* 0) (rsxr-sw-flush))
   (dotimes (i 64)
-    (when (= (aref *rsxr-sf-gpu* i) 1) (rsxr-download-color i))
-    (when (= (aref *rsxr-df-gpu* i) 1) (rsxr-download-depth i)))
+    (when (and (= (aref *rsxr-sf-gpu* i) 1) (= (aref *rsxr-sf-cpu* i) 0))
+      (rsxr-download-color i))
+    (when (and (= (aref *rsxr-df-gpu* i) 1) (= (aref *rsxr-df-cpu* i) 0))
+      (rsxr-download-depth i)))
   nil)
 
-(defun present-sw-gpu-cleared ()
+(defun rsxr-sync-draw-targets ()
+  "Sync only the active draw's targets before CPU tile fallback so unrelated base-0 slots never clobber *SW-COLOR*."
   (when (> *rsxr-sw-fifo-pos* 0) (rsxr-sw-flush))
   (dotimes (i *sw-ncolor*)
     (let ((s (aref *sw-cslot* i)))
       (declare (type u32 s))
-      (when (< s 64) (setf (aref *rsxr-sf-gpu* s) 0))))
-  (when (< *sw-dslot* 64) (setf (aref *rsxr-df-gpu* *sw-dslot*) 0))
+      (when (< s 64) (rsxr-download-color s))))
+  (when (< *sw-dslot* 64) (rsxr-download-depth *sw-dslot*))
+  nil)
+
+(defun rsxr-mark-cpu-targets ()
+  "Record that CPU code wrote the active colour and depth targets into *SW-COLOR* / *SW-DEPTH*."
+  (dotimes (i *sw-ncolor*)
+    (let ((s (aref *sw-cslot* i)))
+      (declare (type u32 s))
+      (when (< s 64)
+        (when (= (aref *sw-sf-base* s) 0) (rsxr-invalidate-base0-cpu s))
+        (setf (aref *rsxr-sf-gpu* s) 0 (aref *rsxr-sf-cpu* s) 1))))
+  (when (< *sw-dslot* 64)
+    (setf (aref *rsxr-df-gpu* *sw-dslot*) 0 (aref *rsxr-df-cpu* *sw-dslot*) 1))
+  nil)
+
+(defun present-sw-gpu-cleared ()
+  (when (> *rsxr-sw-fifo-pos* 0) (rsxr-sw-flush))
+  (rsxr-mark-cpu-targets)
+  nil)
+
+(defun present-sw-gpu-cpu-wrote ()
+  (rsxr-mark-cpu-targets)
   nil)
 
 (defun present-sw-gpu-vram-surfaces-p ()
   "RSX keeps each colour surface in its own VRAM allocation (*RSXR-SF-OFF*)."
-  1)
+  (if (and (= *rsxr-open* 1) (= *rsxr-inited* 0)) 0 1))
+
+(defun present-sw-gpu-init-shared (slot)
+  "Allocate and zero a new shared-base-0 colour surface SLOT in RSX VRAM so a partial first draw sees zeros."
+  (declare (type u32 slot))
+  (when (and (< slot 64) (= (rsxr-ensure-ready) 1))
+    (rsxr-ensure-surface slot 0))
+  nil)
 
 (defun present-sw-gpu-copy-surface (src-slot dst-slot x0 y0 w h)
   "Copy W x H rectangle from colour surface SRC-SLOT at (X0, Y0) into DST-SLOT at (0, 0) in RSX VRAM via
@@ -1764,11 +1883,17 @@
     (declare (type u32 sw sh dw dh))
     (when (or (> (+ x0 w) sw) (> (+ y0 h) sh) (< dw w) (< dh h))
       (return-from present-sw-gpu-copy-surface 0))
-    (when (or (= (rsxr-ensure-surface src-slot 0) 0)
-              (= (rsxr-ensure-surface dst-slot 0) 0)
-              (= (aref *rsxr-sf-alloc* src-slot) 0)
-              (= (aref *rsxr-sf-alloc* dst-slot) 0))
+    (when (= (rsxr-ensure-surface src-slot 0) 0)
       (return-from present-sw-gpu-copy-surface 0))
+    (let ((ok-dst 0))
+      (declare (type u8 ok-dst))
+      (setq *rsxr-keep-slot* src-slot)
+      (setq ok-dst (rsxr-ensure-surface dst-slot 0))
+      (setq *rsxr-keep-slot* 64)
+      (when (or (= ok-dst 0)
+                (= (aref *rsxr-sf-alloc* src-slot) 0)
+                (= (aref *rsxr-sf-alloc* dst-slot) 0))
+        (return-from present-sw-gpu-copy-surface 0)))
     (when (= (aref *rsxr-sf-gpu* src-slot) 0)
       (rsxr-upload-color src-slot))
     (when (> *rsxr-sw-fifo-pos* 3900)
@@ -1792,7 +1917,7 @@
       (when (= nf *rsxr-sw-fifo-pos*)
         (return-from present-sw-gpu-copy-surface 0))
       (setq *rsxr-sw-fifo-pos* nf)
-      (setf (aref *rsxr-sf-gpu* dst-slot) 1)
+      (setf (aref *rsxr-sf-gpu* dst-slot) 1 (aref *rsxr-sf-cpu* dst-slot) 0)
       1)))
 
 (defun present-sw-gpu-flip (address width height)
@@ -1886,8 +2011,8 @@
             (rsxr-why +rsxr-r-room+)
             (return-from present-sw-gpu-clear 0))
           (setq *rsxr-sw-fifo-pos* nf))
-        (when (< cslot 64) (setf (aref *rsxr-sf-gpu* cslot) 1 (aref *sw-sf-dirty* cslot) 1))
-        (when (< zslot 64) (setf (aref *rsxr-df-gpu* zslot) 1 (aref *sw-sf-dirty* zslot) 1))
+        (when (< cslot 64) (setf (aref *rsxr-sf-gpu* cslot) 1 (aref *rsxr-sf-cpu* cslot) 0 (aref *sw-sf-dirty* cslot) 1))
+        (when (< zslot 64) (setf (aref *rsxr-df-gpu* zslot) 1 (aref *rsxr-df-cpu* zslot) 0 (aref *sw-sf-dirty* zslot) 1))
         (incf *rsxr-clears*)
         1))))
 
@@ -1899,7 +2024,7 @@
     (declare (type u32 why))
     (unless (= why #xFF)
       (rsxr-why why)
-      (present-sw-gpu-sync)
+      (rsxr-sync-draw-targets)
       (return-from present-sw-gpu-draw 0)))
   (let* ((cslot (aref *sw-cslot* 0))
          (zslot *sw-dslot*)
@@ -1908,19 +2033,19 @@
     (declare (type u32 cslot zslot zon prog))
     (when (= prog #xFFFFFFFF)
       (rsxr-why +rsxr-r-prog+)
-      (present-sw-gpu-sync)
+      (rsxr-sync-draw-targets)
       (return-from present-sw-gpu-draw 0))
     (when (= (rsxr-upload-textures) 0)
       (when (= *rsxr-inited* 1) (rsxr-why +rsxr-r-tex+))
-      (present-sw-gpu-sync)
+      (rsxr-sync-draw-targets)
       (return-from present-sw-gpu-draw 0))
     (when (or (= (rsxr-ensure-surface cslot 0) 0)
               (and (= zon 1) (= (rsxr-ensure-surface zslot 1) 0)))
       (when (= *rsxr-inited* 1) (rsxr-why +rsxr-r-room+))
-      (present-sw-gpu-sync)
+      (rsxr-sync-draw-targets)
       (return-from present-sw-gpu-draw 0))
     (when (= *rsxr-inited* 0)
-      (present-sw-gpu-sync)
+      (rsxr-sync-draw-targets)
       (return-from present-sw-gpu-draw 0))
     ;; Pack assembled triangle vertices into IO vertex buffer ([+RSXR-VTX-IO+, VTX-LIM)) in batched chunks
     ;; and append <=255-vertex DRAW_ARRAYS packets into *RSXR-FIFO* without stalling per draw.
@@ -1932,13 +2057,13 @@
       (declare (type u32 nvary stride vtx-lim io-room max-tris))
       (when (or (= *sw-ntri* 0) (= max-tris 0))
         (rsxr-why +rsxr-r-room+)
-        (present-sw-gpu-sync)
+        (rsxr-sync-draw-targets)
         (return-from present-sw-gpu-draw 0))
       (when (= (aref *rsxr-sf-gpu* cslot) 0) (rsxr-upload-color cslot))
       (when (and (= zon 1) (= (aref *rsxr-df-gpu* zslot) 0)) (rsxr-upload-depth zslot))
       (rsxr-patch-fp-constants prog)
       (when (= *rsxr-inited* 0)
-        (present-sw-gpu-sync)
+        (rsxr-sync-draw-targets)
         (return-from present-sw-gpu-draw 0))
       ;; Configure RSX-HD invariant draw state once, then append <=255-vertex packets into *RSXR-FIFO*
       (let* ((w (aref *sw-sf-width* cslot))
@@ -1998,7 +2123,7 @@
             (when (or (> (+ *rsxr-sw-vtx-pos* chunk-bytes) vtx-lim)
                       (> *rsxr-sw-fifo-pos* 3600))
               (when (/= (rsxr-sw-flush) 0)
-                (present-sw-gpu-sync)
+                (rsxr-sync-draw-targets)
                 (return-from present-sw-gpu-draw 0)))
             (let ((voff *rsxr-sw-vtx-pos*)
                   (at *rsxr-sw-vtx-pos*)
@@ -2037,7 +2162,7 @@
                     (declare (type u32 cnt))
                     (when (> *rsxr-sw-fifo-pos* 3600)
                       (when (/= (rsxr-sw-flush) 0)
-                        (present-sw-gpu-sync)
+                        (rsxr-sync-draw-targets)
                         (return-from present-sw-gpu-draw 0))
                       (setq *rsxr-sw-vtx-pos* (+ voff chunk-bytes)))
                     (setq isa.rsx:*rsx-hd-first* vpos
@@ -2046,20 +2171,20 @@
                       (declare (type u32 nf))
                       (when (and (= nf *rsxr-sw-fifo-pos*) (> *rsxr-sw-fifo-pos* 0))
                         (when (/= (rsxr-sw-flush) 0)
-                          (present-sw-gpu-sync)
+                          (rsxr-sync-draw-targets)
                           (return-from present-sw-gpu-draw 0))
                         (setq *rsxr-sw-vtx-pos* (+ voff chunk-bytes)
                               nf (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* 0)))
                       (when (= nf *rsxr-sw-fifo-pos*)
                         (rsxr-why +rsxr-r-room+)
-                        (present-sw-gpu-sync)
+                        (rsxr-sync-draw-targets)
                         (return-from present-sw-gpu-draw 0))
                       (setq *rsxr-sw-fifo-pos* nf))
                     (setf (aref *rsxr-p-in-batch* prog) 1)
                     (setq vpos (+ vpos cnt))))))
             (setq tri-base (+ tri-base io-tris)))))
-      (setf (aref *rsxr-sf-gpu* cslot) 1 (aref *sw-sf-dirty* cslot) 1)
-      (when (= zon 1) (setf (aref *rsxr-df-gpu* zslot) 1 (aref *sw-sf-dirty* zslot) 1))
+      (setf (aref *rsxr-sf-gpu* cslot) 1 (aref *rsxr-sf-cpu* cslot) 0 (aref *sw-sf-dirty* cslot) 1)
+      (when (= zon 1) (setf (aref *rsxr-df-gpu* zslot) 1 (aref *rsxr-df-cpu* zslot) 0 (aref *sw-sf-dirty* zslot) 1))
       (incf *rsxr-draws*)
       1)))
 

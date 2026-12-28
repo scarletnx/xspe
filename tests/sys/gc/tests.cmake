@@ -32,6 +32,11 @@ if(XSPE_MACHINE STREQUAL "gc")
         ${PROJECT_SOURCE_DIR}/src/sys/gc/gpupresent.lisp ${gc_t}/gpuown.lisp)
     xspe_eval_test(gc_gpuown ${gc_gpuown_lisp})
     xspe_lower_run(lower_gc_gpuown gc_gpuown ${gc_gpuown_lisp})
+    # Compiled parallel full-screen draw via gpugen.lisp + swraster with indirect stage against isa.gx
+    set(gc_gpugensw_lisp ${gc_lisp} ${XSPE_PRESENT_SW} ${XSPE_PRESENT_GX_GRV}
+        ${XSPE_RUN} ${PROJECT_SOURCE_DIR}/src/sys/gc/show.lisp ${PROJECT_SOURCE_DIR}/src/sys/gc/gpugen.lisp
+        ${gc_t}/gpugensw.lisp)
+    xspe_lower_run(lower_gc_gpugensw gc_gpugensw NO_ECL ${gc_gpugensw_lisp})
     xspe_eval_test(gc_si_exi ${gc_lisp} ${gc_t}/si_exi.lisp)
     xspe_eval_test(gc_si_poll ${gc_lisp} ${gc_t}/si_poll.lisp)
     xspe_eval_test(gc_pi_fifo ${gc_lisp} ${gc_t}/pi_fifo.lisp)
