@@ -8,7 +8,7 @@
 set(XSPE_MACHINE_NAME "Nintendo Wii U")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
-set(XSPE_GUESTS ppc)
+set(XSPE_GUESTS ppc r700)
 if(NOT DEFINED CACHE{XSPE_PPC_MODEL})
     set(XSPE_PPC_MODEL espresso CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
 endif()

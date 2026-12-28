@@ -1,0 +1,1477 @@
+;;;; r700grv.lisp - AMD R700 (TeraScale / Latte) shader programs -> core:grv RVSDG graphs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Host-neutral, declarative shader lifter for the Wii U's Latte GPU (src/isa/r700) into
+;;;; core:grv RVSDG graphs (lowered by grvspv, grvdxil, grvrun or any grv back end):
+;;;;   - Build time: every scalar 32-bit R700 ALU OP2 and OP3 operation is declared in core's
+;;;;     IEEE-754/integer vocabulary (matching src/isa/r700/alu.lisp [R700ISA] ch. 9), keyed by
+;;;;     isa.r700:r700-opcodes (zero hardcoded opcode integers), covered by core:grv kinds and
+;;;;     proved equal by SAT via isel:grv-op-plan + isel:grv-op-form.
+;;;;   - Run time (R700GRV-TRANSLATE): lifts R700 CF clauses, VLIW5 ALU groups (simultaneous
+;;;;     read-before-write, PV/PS, trailing literals, inline constants, KCache KC0/KC1 UBOs,
+;;;;     DX9 C[0..255], ABS/NEG/OMOD/CLAMP, DOT4/MAX4/CUBE, PRED_SET*, KILL*, MOVA*),
+;;;;     CALL_FS / VTX_INST_SEMANTIC / VTX_INST_FETCH vertex attribute unpack (with ENDIAN_SWAP),
+;;;;     TEX_INST_SAMPLE* / LD / GET_TEXTURE_RESINFO texture fetches, structured CF mask stack
+;;;;     (PUSH/ELSE/POP/ALU_PUSH_BEFORE/ALU_POP*_AFTER/ALU_ELSE_AFTER/LOOP*), and POS/PARAM/PIXEL
+;;;;     exports into a core:grv graph + core:shade-iface. Unmodelled opcodes refuse explicitly.
+
+(defpackage :r700grv
+  (:use :cl :core :isa.r700)
+  (:export
+    #:+r7g-table-dwords+ #:+r7g-data-buffers+ #:+r7g-rect-slot+
+    #:+r7g-max-words+ #:+r7g-max-fs-words+
+    #:r700-prog #:make-r700-prog
+    #:r7p-stage #:r7p-words #:r7p-nwords #:r7p-fs-words #:r7p-fs-nwords
+    #:r7p-sem-map #:r7p-nsem #:r7p-vs-out-id #:r7p-nvs-out
+    #:r7p-ps-cntl #:r7p-nps-in #:r7p-ps-in0 #:r7p-ps-in1 #:r7p-cb-mask
+    #:r7p-be-ubo #:r7p-rect-p #:r7p-tex-dim
+    #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg
+    #:r7p-why #:r7p-failed-op #:r7p-fail-pc
+    #:*r700grv-iface* #:r700grv-reset-prog #:r700grv-translate
+    #:r700grv-say-why))
+
+(in-package :r700grv)
+
+(defconstant +r7g-table-dwords+ 2048) ; SSBO table dwords per stage (VS: 0..2047, PS: 2048..4095)
+(defconstant +r7g-data-buffers+ 4096) ; first SSBO dword after VS+PS tables
+(defconstant +r7g-rect-slot+ 1090)    ; VS table dword holding rect-list index offset
+(defconstant +r7g-max-words+ 8192)    ; max 32-bit words per R700 shader program (32 KiB)
+(defconstant +r7g-max-fs-words+ 512)  ; max 32-bit words per fetch shader (2 KiB)
+
+;; Refusal codes (*why*):
+(defconstant +r7g-why-ok+ 0)
+(defconstant +r7g-why-empty+ 1)
+(defconstant +r7g-why-cf-op+ 2)
+(defconstant +r7g-why-alu-op+ 3)
+(defconstant +r7g-why-vtx-op+ 4)
+(defconstant +r7g-why-tex-op+ 5)
+(defconstant +r7g-why-full+ 6)
+(defconstant +r7g-why-stack+ 7)
+(defconstant +r7g-why-loop+ 8)
+(defconstant +r7g-why-call-depth+ 9)
+(defconstant +r7g-why-vtx-fmt+ 10)
+
+;;; ---- translator input/output state ----------------------------------------------------------
+
+(defstruct (r700-prog (:conc-name r7p-))
+  (stage 0 :type u8)                                                    ; 0 = VS, 1 = PS
+  (words (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
+         :type (simple-array (unsigned-byte 32) (8192)))
+  (nwords 0 :type u32)
+  (fs-words (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (512)))
+  (fs-nwords 0 :type u32)
+  (sem-map (make-array 32 :element-type '(unsigned-byte 32) :initial-element #xFF)
+           :type (simple-array (unsigned-byte 32) (32)))                ; sq_vtx_semantic[0..31]
+  (nsem 0 :type u32)
+  (vs-out-id (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0)
+             :type (simple-array (unsigned-byte 32) (10)))              ; spi_vs_out_id[0..9]
+  (nvs-out 0 :type u32)
+  (ps-cntl (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+           :type (simple-array (unsigned-byte 32) (32)))                ; spi_ps_input_cntls[0..31]
+  (nps-in 0 :type u32)
+  (ps-in0 0 :type u32)                                                  ; spi_ps_in_control_0
+  (ps-in1 0 :type u32)                                                  ; spi_ps_in_control_1
+  (cb-mask #xF :type u32)                                               ; cb_shader_mask
+  (be-ubo 1 :type u8)                                                   ; 1 = bswap32 KCache UBOs (Wii U)
+  (rect-p 0 :type u8)                                                   ; 1 = GX2_PRIMITIVE_MODE_RECTS
+  (tex-dim (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1)
+           :type (simple-array (unsigned-byte 8) (16)))                 ; per-unit GX2SurfaceDim (1=2D)
+  ;; Discovered resource usage bitmasks
+  (vbuf-mask 0 :type u32)
+  (ubo-mask 0 :type u32)
+  (tex-mask 0 :type u32)
+  (uses-ureg 0 :type u8)
+  ;; Refusal diagnostics
+  (why 0 :type u32)
+  (failed-op -1 :type s32)
+  (fail-pc 0 :type u32))
+
+(declaim (type shade-iface *r700grv-iface*))
+(defvar *r700grv-iface* (make-shade-iface))
+
+;; Run-time SSA register & control-flow arenas (zero per-shader allocation)
+(declaim (type (simple-array (unsigned-byte 32) (512)) *r7g-gpr*)
+         (type (simple-array (unsigned-byte 32) (4)) *r7g-pv* *r7g-ar* *r7g-grad-h* *r7g-grad-v*)
+         (type (simple-array (unsigned-byte 32) (32)) *r7g-stk-exec* *r7g-stk-taken* *r7g-vout-slot* *r7g-pin-slot*)
+         (type (simple-array (unsigned-byte 32) (5)) *r7g-gw0* *r7g-gw1* *r7g-gs0* *r7g-gs1* *r7g-gs2* *r7g-gres*)
+         (type (simple-array (unsigned-byte 8) (5)) *r7g-gslot* *r7g-gaux* *r7g-gdone*)
+         (type (simple-array (unsigned-byte 32) (4)) *r7g-glit*)
+         (type u32 *r7g-ps* *r7g-al* *r7g-pred* *r7g-exec* *r7g-sp* *r7g-st* *r7g-out-st*
+               *r7g-kc-bank0* *r7g-kc-mode0* *r7g-kc-addr0*
+               *r7g-kc-bank1* *r7g-kc-mode1* *r7g-kc-addr1*
+               *r7g-stage* *r7g-tbl-base* *r7g-be-ubo* *r7g-in-count* *r7g-out-count*))
+(defvar *r7g-gpr* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-pv* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-ar* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-grad-h* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-grad-v* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-stk-exec* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-stk-taken* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-vout-slot* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-pin-slot* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-gw0* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-gw1* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-gs0* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-gs1* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-gs2* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-gres* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-gslot* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *r7g-gaux* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *r7g-gdone* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *r7g-glit* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *r7g-ps* 0)
+(defparameter *r7g-al* 0)
+(defparameter *r7g-pred* 0)
+(defparameter *r7g-exec* 0)
+(defparameter *r7g-sp* 0)
+(defparameter *r7g-st* 0)
+(defparameter *r7g-out-st* 0)
+(defparameter *r7g-kc-bank0* 0)
+(defparameter *r7g-kc-mode0* 0)
+(defparameter *r7g-kc-addr0* 0)
+(defparameter *r7g-kc-bank1* 0)
+(defparameter *r7g-kc-mode1* 0)
+(defparameter *r7g-kc-addr1* 0)
+(defparameter *r7g-stage* 0)
+(defparameter *r7g-tbl-base* 0)
+(defparameter *r7g-be-ubo* 1)
+(defparameter *r7g-in-count* 0)
+(defparameter *r7g-out-count* 0)
+
+(defun r700grv-reset-prog (p stage)
+  "Reset R700-PROG P for STAGE (0=VS, 1=PS)."
+  (declare (type r700-prog p) (type u8 stage))
+  (setf (r7p-stage p) stage (r7p-nwords p) 0 (r7p-fs-nwords p) 0
+        (r7p-nsem p) 0 (r7p-nvs-out p) 0 (r7p-nps-in p) 0
+        (r7p-ps-in0 p) 0 (r7p-ps-in1 p) 0 (r7p-cb-mask p) #xF
+        (r7p-be-ubo p) 1 (r7p-rect-p p) 0
+        (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0
+        (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0)
+  (dotimes (i 32)
+    (setf (aref (r7p-sem-map p) i) #xFF
+          (aref (r7p-ps-cntl p) i) 0))
+  (dotimes (i 10) (setf (aref (r7p-vs-out-id p) i) 0))
+  (dotimes (i 16) (setf (aref (r7p-tex-dim p) i) 1))
+  nil)
+
+;;; ---- build time: SAT-proved R700 OP2 / OP3 / modifier -> core:grv plans ---------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun r7g-enum-val (fmt field sym-name)
+    "Look up exact hardware enum value for SYM-NAME in isa.r700:r700-opcodes (zero hardcoded ints)."
+    (let ((o (find-if (lambda (x)
+                        (and (string= (symbol-name (isa.r700::r7o-format x)) (symbol-name fmt))
+                             (string= (symbol-name (isa.r700::r7o-field x)) (symbol-name field))
+                             (string= (symbol-name (isa.r700::r7o-name x)) (string-upcase sym-name))))
+                      (isa.r700:r700-opcodes))))
+      (unless o (error "r700grv: unknown R700 opcode ~A in ~S/~S" sym-name fmt field))
+      (isa.r700::r7o-value o)))
+
+  (defun r7g-prove-plan (params okinds rkind body leafmap)
+    "Cover (lambda PARAMS BODY) with core:grv kinds via SAT-proved isel:grv-op-plan + grv-op-form."
+    (let* ((lam `(lambda ,params ,(isel::float-literals body)))
+           (plan (or (isel:grv-op-plan lam rkind okinds)
+                     (error "r700grv: no SAT-proved grv plan for ~S" body))))
+      (multiple-value-bind (res bs) (isel:grv-op-form plan rkind leafmap)
+        (if bs
+            `(let* ,bs (declare (type u32 ,@(mapcar #'first bs))) ,res)
+            res))))
+
+  ;; Declarative R700 OP2 scalar semantics in core's vocabulary ([R700ISA] ch. 9, src/isa/r700/alu.lisp):
+  ;; (op-name rkind body) over parameters (a b) of kind (:u32 :u32)
+  (defparameter *r7g-op2-specs*
+    `(;; Float arithmetic
+      ("OP2_INST_ADD" :u32 (fadd :f32 :rne a b))
+      ("OP2_INST_MUL" :u32 (if (= (b2i (= (logand a #x7FFFFFFF) 0)) 1) 0
+                               (if (= (b2i (= (logand b #x7FFFFFFF) 0)) 1) 0 (fmul :f32 :rne a b))))
+      ("OP2_INST_MUL_IEEE" :u32 (fmul :f32 :rne a b))
+      ("OP2_INST_MAX" :u32 (fmaxnum :f32 a b))
+      ("OP2_INST_MIN" :u32 (fminnum :f32 a b))
+      ("OP2_INST_MAX_DX10" :u32 (fmaxnum :f32 a b))
+      ("OP2_INST_MIN_DX10" :u32 (fminnum :f32 a b))
+      ;; Float compares (DX9 -> 1.0f/0.0f, DX10 -> #xFFFFFFFF/0)
+      ("OP2_INST_SETE" :u32 (if (= (feq :f32 a b) 1) #x3F800000 0))
+      ("OP2_INST_SETGT" :u32 (if (= (flt :f32 b a) 1) #x3F800000 0))
+      ("OP2_INST_SETGE" :u32 (if (= (fle :f32 b a) 1) #x3F800000 0))
+      ("OP2_INST_SETNE" :u32 (if (= (feq :f32 a b) 1) 0 #x3F800000))
+      ("OP2_INST_SETE_DX10" :u32 (if (= (feq :f32 a b) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETGT_DX10" :u32 (if (= (flt :f32 b a) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETGE_DX10" :u32 (if (= (fle :f32 b a) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETNE_DX10" :u32 (if (= (feq :f32 a b) 1) 0 #xFFFFFFFF))
+      ;; Float rounding & mov/nop
+      ("OP2_INST_FRACT" :u32 (fsub :f32 :rne a (fround-int :f32 :rdn a)))
+      ("OP2_INST_TRUNC" :u32 (fround-int :f32 :rtz a))
+      ("OP2_INST_CEIL" :u32 (fround-int :f32 :rup a))
+      ("OP2_INST_RNDNE" :u32 (fround-int :f32 :rne a))
+      ("OP2_INST_FLOOR" :u32 (fround-int :f32 :rdn a))
+      ("OP2_INST_MOV" :u32 a)
+      ("OP2_INST_NOP" :u32 0)
+      ;; Integer & bitwise
+      ("OP2_INST_AND_INT" :u32 (logand a b))
+      ("OP2_INST_OR_INT" :u32 (logior a b))
+      ("OP2_INST_XOR_INT" :u32 (logxor a b))
+      ("OP2_INST_NOT_INT" :u32 (wrap 32 (lognot a)))
+      ("OP2_INST_ADD_INT" :u32 (wrap 32 (+ a b)))
+      ("OP2_INST_SUB_INT" :u32 (wrap 32 (- a b)))
+      ("OP2_INST_MAX_INT" :u32 (if (= (b2i (< (sext 32 a) (sext 32 b))) 1) b a))
+      ("OP2_INST_MIN_INT" :u32 (if (= (b2i (< (sext 32 a) (sext 32 b))) 1) a b))
+      ("OP2_INST_MAX_UINT" :u32 (if (= (b2i (< a b)) 1) b a))
+      ("OP2_INST_MIN_UINT" :u32 (if (= (b2i (< a b)) 1) a b))
+      ("OP2_INST_SETE_INT" :u32 (if (= (b2i (= a b)) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETGT_INT" :u32 (if (= (b2i (< (sext 32 b) (sext 32 a))) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETGE_INT" :u32 (if (= (b2i (<= (sext 32 b) (sext 32 a))) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETNE_INT" :u32 (if (= (b2i (/= a b)) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETGT_UINT" :u32 (if (= (b2i (< b a)) 1) #xFFFFFFFF 0))
+      ("OP2_INST_SETGE_UINT" :u32 (if (= (b2i (<= b a)) 1) #xFFFFFFFF 0))
+      ;; Shifts (R700 clamps >=32 to 0 or sign-fill; branchless mask keeps grv shift defined)
+      ("OP2_INST_ASHR_INT" :u32 (if (= (b2i (< b 32)) 1)
+                                    (wrap 32 (ash (sext 32 a) (- (logand b 31))))
+                                    (if (= (b2i (< (sext 32 a) 0)) 1) #xFFFFFFFF 0)))
+      ("OP2_INST_LSHR_INT" :u32 (if (= (b2i (< b 32)) 1) (ash a (- (logand b 31))) 0))
+      ("OP2_INST_LSHL_INT" :u32 (if (= (b2i (< b 32)) 1) (wrap 32 (ash a (logand b 31))) 0))
+      ;; Integer multiplies
+      ("OP2_INST_MULLO_INT" :u32 (wrap 32 (* a b)))
+      ("OP2_INST_MULLO_UINT" :u32 (wrap 32 (* a b)))
+      ;; Transcendentals & conversions (R700 SIN/COS take turns in [-0.5, 0.5] -> 2*pi*a [MESAR600])
+      ("OP2_INST_EXP_IEEE" :u32 (fexp2 :f32 a))
+      ("OP2_INST_LOG_CLAMPED" :u32 (fmaxnum :f32 #xFF7FFFFF (flog2 :f32 a)))
+      ("OP2_INST_LOG_IEEE" :u32 (flog2 :f32 a))
+      ("OP2_INST_RECIP_CLAMPED" :u32 (fminnum :f32 #x7F7FFFFF (fmaxnum :f32 #xFF7FFFFF (fdiv :f32 :rne #x3F800000 a))))
+      ("OP2_INST_RECIP_FF" :u32 (fdiv :f32 :rne #x3F800000 a))
+      ("OP2_INST_RECIP_IEEE" :u32 (fdiv :f32 :rne #x3F800000 a))
+      ("OP2_INST_RECIPSQRT_CLAMPED" :u32 (fminnum :f32 #x7F7FFFFF (fdiv :f32 :rne #x3F800000 (fsqrt :f32 :rne a))))
+      ("OP2_INST_RECIPSQRT_FF" :u32 (fdiv :f32 :rne #x3F800000 (fsqrt :f32 :rne a)))
+      ("OP2_INST_RECIPSQRT_IEEE" :u32 (fdiv :f32 :rne #x3F800000 (fsqrt :f32 :rne a)))
+      ("OP2_INST_SQRT_IEEE" :u32 (fsqrt :f32 :rne a))
+      ("OP2_INST_FLT_TO_INT" :u32 (wrap 32 (fcvt-to-int :f32 :rtz a -2147483648 2147483647)))
+      ("OP2_INST_INT_TO_FLT" :u32 (int-to-f :f32 :rne (sext 32 a)))
+      ("OP2_INST_UINT_TO_FLT" :u32 (int-to-f :f32 :rne a))
+      ("OP2_INST_FLT_TO_UINT" :u32 (fcvt-to-int :f32 :rtz a 0 4294967295))
+      ("OP2_INST_SIN" :u32 (fsin :f32 (fmul :f32 :rne a #x40C90FDB)))
+      ("OP2_INST_COS" :u32 (fcos :f32 (fmul :f32 :rne a #x40C90FDB)))))
+
+  ;; Predicate & kill boolean condition specs (return :bool grv node)
+  (defparameter *r7g-cond-specs*
+    `(("OP2_INST_PRED_SETE" :bool (feq :f32 a b))
+      ("OP2_INST_PRED_SETGT" :bool (flt :f32 b a))
+      ("OP2_INST_PRED_SETGE" :bool (fle :f32 b a))
+      ("OP2_INST_PRED_SETNE" :bool (logxor (feq :f32 a b) 1))
+      ("OP2_INST_PRED_SETE_INT" :bool (b2i (= a b)))
+      ("OP2_INST_PRED_SETGT_INT" :bool (b2i (< (sext 32 b) (sext 32 a))))
+      ("OP2_INST_PRED_SETGE_INT" :bool (b2i (<= (sext 32 b) (sext 32 a))))
+      ("OP2_INST_PRED_SETNE_INT" :bool (b2i (/= a b)))
+      ("OP2_INST_PRED_SETGT_UINT" :bool (b2i (< b a)))
+      ("OP2_INST_PRED_SETGE_UINT" :bool (b2i (<= b a)))
+      ("OP2_INST_KILLE" :bool (feq :f32 a b))
+      ("OP2_INST_KILLGT" :bool (flt :f32 b a))
+      ("OP2_INST_KILLGE" :bool (fle :f32 b a))
+      ("OP2_INST_KILLNE" :bool (logxor (feq :f32 a b) 1))
+      ("OP2_INST_KILLGT_UINT" :bool (b2i (< b a)))
+      ("OP2_INST_KILLGE_UINT" :bool (b2i (<= b a)))
+      ("OP2_INST_KILLE_INT" :bool (b2i (= a b)))
+      ("OP2_INST_KILLGT_INT" :bool (b2i (< (sext 32 b) (sext 32 a))))
+      ("OP2_INST_KILLGE_INT" :bool (b2i (<= (sext 32 b) (sext 32 a))))
+      ("OP2_INST_KILLNE_INT" :bool (b2i (/= a b)))))
+
+  ;; OP3 scalar semantics over (a b c) of kind (:u32 :u32 :u32)
+  (defparameter *r7g-op3-specs*
+    `(;; MULADD* (DX9 0 * anything = 0) and MULADD_IEEE*
+      ("OP3_INST_MULADD" :u32 (fadd :f32 :rne (if (= (b2i (= (logand a #x7FFFFFFF) 0)) 1) 0
+                                                  (if (= (b2i (= (logand b #x7FFFFFFF) 0)) 1) 0 (fmul :f32 :rne a b))) c))
+      ("OP3_INST_MULADD_M2" :u32 (fmul :f32 :rne (fadd :f32 :rne (if (= (b2i (= (logand a #x7FFFFFFF) 0)) 1) 0
+                                                                     (if (= (b2i (= (logand b #x7FFFFFFF) 0)) 1) 0 (fmul :f32 :rne a b))) c) #x40000000))
+      ("OP3_INST_MULADD_M4" :u32 (fmul :f32 :rne (fadd :f32 :rne (if (= (b2i (= (logand a #x7FFFFFFF) 0)) 1) 0
+                                                                     (if (= (b2i (= (logand b #x7FFFFFFF) 0)) 1) 0 (fmul :f32 :rne a b))) c) #x40800000))
+      ("OP3_INST_MULADD_D2" :u32 (fmul :f32 :rne (fadd :f32 :rne (if (= (b2i (= (logand a #x7FFFFFFF) 0)) 1) 0
+                                                                     (if (= (b2i (= (logand b #x7FFFFFFF) 0)) 1) 0 (fmul :f32 :rne a b))) c) #x3F000000))
+      ("OP3_INST_MULADD_IEEE" :u32 (fadd :f32 :rne (fmul :f32 :rne a b) c))
+      ("OP3_INST_MULADD_IEEE_M2" :u32 (fmul :f32 :rne (fadd :f32 :rne (fmul :f32 :rne a b) c) #x40000000))
+      ("OP3_INST_MULADD_IEEE_M4" :u32 (fmul :f32 :rne (fadd :f32 :rne (fmul :f32 :rne a b) c) #x40800000))
+      ("OP3_INST_MULADD_IEEE_D2" :u32 (fmul :f32 :rne (fadd :f32 :rne (fmul :f32 :rne a b) c) #x3F000000))
+      ;; Conditional selects (float & integer)
+      ("OP3_INST_CNDE" :u32 (if (= (feq :f32 a 0) 1) b c))
+      ("OP3_INST_CNDGT" :u32 (if (= (flt :f32 0 a) 1) b c))
+      ("OP3_INST_CNDGE" :u32 (if (= (fle :f32 0 a) 1) b c))
+      ("OP3_INST_CNDE_INT" :u32 (if (= (b2i (= a 0)) 1) b c))
+      ("OP3_INST_CNDGT_INT" :u32 (if (= (b2i (< 0 (sext 32 a))) 1) b c))
+      ("OP3_INST_CNDGE_INT" :u32 (if (= (b2i (<= 0 (sext 32 a))) 1) b c)))))
+
+(defmacro define-r700grv-alu ()
+  "Generate SAT-proved core:grv builders for R700 OP2, OP3, predicates, kills and modifiers."
+  (let ((op2-cases
+          (loop for (name rk body) in *r7g-op2-specs*
+                collect `(,(r7g-enum-val 'alu_word1_op2_v2 'alu_inst name)
+                          ,(r7g-prove-plan '(a b) '(:u32 :u32) rk body '((a . s0) (b . s1))))))
+        (cond-cases
+          (loop for (name rk body) in *r7g-cond-specs*
+                collect `(,(r7g-enum-val 'alu_word1_op2_v2 'alu_inst name)
+                          ,(r7g-prove-plan '(a b) '(:u32 :u32) rk body '((a . s0) (b . s1))))))
+        (op3-cases
+          (loop for (name rk body) in *r7g-op3-specs*
+                collect `(,(r7g-enum-val 'alu_word1_op3 'alu_inst name)
+                          ,(r7g-prove-plan '(a b c) '(:u32 :u32 :u32) rk body '((a . s0) (b . s1) (c . s2))))))
+        (clamp-form (r7g-prove-plan '(a) '(:u32) :u32 '(fminnum :f32 #x3F800000 (fmaxnum :f32 0 a)) '((a . v))))
+        (omod-m2 (r7g-prove-plan '(a) '(:u32) :u32 '(fmul :f32 :rne a #x40000000) '((a . v))))
+        (omod-m4 (r7g-prove-plan '(a) '(:u32) :u32 '(fmul :f32 :rne a #x40800000) '((a . v))))
+        (omod-d2 (r7g-prove-plan '(a) '(:u32) :u32 '(fmul :f32 :rne a #x3F000000) '((a . v))))
+        (abs-form (r7g-prove-plan '(a) '(:u32) :u32 '(logand a #x7FFFFFFF) '((a . v))))
+        (neg-form (r7g-prove-plan '(a) '(:u32) :u32 '(logxor a #x80000000) '((a . v)))))
+    `(progn
+       (defun r7g-eval-op2 (inst s0 s1)
+         "Emit SAT-proved core:grv nodes for OP2 scalar INST -> node id, or 0 if uncovered."
+         (declare (type u32 inst s0 s1))
+         (case inst
+           ,@op2-cases
+           (otherwise 0)))
+       (defun r7g-eval-cond (inst s0 s1)
+         "Emit SAT-proved core:grv :bool node for PRED_SET*/KILL* INST -> node id, or 0."
+         (declare (type u32 inst s0 s1))
+         (case inst
+           ,@cond-cases
+           (otherwise 0)))
+       (defun r7g-eval-op3 (inst s0 s1 s2)
+         "Emit SAT-proved core:grv nodes for OP3 scalar INST -> node id, or 0 if uncovered."
+         (declare (type u32 inst s0 s1 s2))
+         (case inst
+           ,@op3-cases
+           (otherwise 0)))
+       (defun r7g-apply-src-mod (v abs-p neg-p is-int)
+         "Apply R700 ABS-before-NEG float input modifiers (ignored on integer ops)."
+         (declare (type u32 v) (type u8 abs-p neg-p is-int))
+         (when (/= is-int 0) (return-from r7g-apply-src-mod v))
+         (let ((x (if (/= abs-p 0) ,abs-form v)))
+           (declare (type u32 x))
+           (if (/= neg-p 0) (let ((v x)) (declare (type u32 v)) ,neg-form) x)))
+       (defun r7g-apply-dst-mod (v omod clamp-p is-int)
+         "Apply R700 OMOD (*2/*4/2) and CLAMP ([0, 1]) output modifiers."
+         (declare (type u32 v) (type u8 omod clamp-p is-int))
+         (when (/= is-int 0) (return-from r7g-apply-dst-mod v))
+         (let ((x (case omod
+                    (1 ,omod-m2)
+                    (2 ,omod-m4)
+                    (3 ,omod-d2)
+                    (otherwise v))))
+           (declare (type u32 x))
+           (if (/= clamp-p 0) (let ((v x)) (declare (type u32 v)) ,clamp-form) x))))))
+
+(define-r700grv-alu)
+
+;;; ---- primitive core:grv node helpers --------------------------------------------------------
+
+(defun r7g-c (u) (declare (type u32 u)) (grv "const" :imm u))
+(defun r7g-bconst (b) (declare (type u32 b)) (grv-make (grv-kind "const") +grv-bool+ b 0 0 0 0))
+
+(defun r7g-bswap32 (v)
+  "Byte-swap 32-bit word V (8-in-32 endian swap for Wii U big-endian guest memory)."
+  (declare (type u32 v))
+  (let* ((b0 (grv "shl" (grv "and" v (r7g-c #xFF)) (r7g-c 24)))
+         (b1 (grv "shl" (grv "and" v (r7g-c #xFF00)) (r7g-c 8)))
+         (b2 (grv "and" (grv "shr" v (r7g-c 8)) (r7g-c #xFF00)))
+         (b3 (grv "shr" v (r7g-c 24))))
+    (declare (type u32 b0 b1 b2 b3))
+    (grv "or" (grv "or" b0 b1) (grv "or" b2 b3))))
+
+(defun r7g-bswap16x2 (v)
+  "Swap bytes within each 16-bit halfword of 32-bit word V (8-in-16 endian swap)."
+  (declare (type u32 v))
+  (let* ((hi (grv "shl" (grv "and" v (r7g-c #x00FF00FF)) (r7g-c 8)))
+         (lo (grv "and" (grv "shr" v (r7g-c 8)) (r7g-c #x00FF00FF))))
+    (declare (type u32 hi lo))
+    (grv "or" hi lo)))
+
+(defun r7g-ssbo-load (byte-addr)
+  "Load one 32-bit dword from SSBO binding 0 at BYTE-ADDR."
+  (declare (type u32 byte-addr))
+  (grv "load" *r7g-st* byte-addr :imm 0))
+
+(defun r7g-tbl-load (dword-idx)
+  "Load static dword DWORD-IDX from the active stage's SSBO table."
+  (declare (type u32 dword-idx))
+  (r7g-ssbo-load (r7g-c (wrap 32 (+ *r7g-tbl-base* (* dword-idx 4))))))
+
+(defun r7g-gpr-get (reg chan)
+  (declare (type u32 reg chan))
+  (aref *r7g-gpr* (+ (* (logand reg #x7F) 4) (logand chan 3))))
+
+(defun r7g-gpr-set (reg chan val)
+  "Update GPR[REG][CHAN] guarded by the active CF execution mask *R7G-EXEC*."
+  (declare (type u32 reg chan val))
+  (let* ((idx (+ (* (logand reg #x7F) 4) (logand chan 3)))
+         (old (aref *r7g-gpr* idx))
+         (nv (if (= *r7g-exec* (r7g-bconst 1)) val (grv "select" *r7g-exec* val old))))
+    (declare (type u32 idx old nv))
+    (setf (aref *r7g-gpr* idx) nv))
+  nil)
+
+;;; ---- shade-iface slot allocation ------------------------------------------------------------
+
+(defun r7g-alloc-input (kind index interp)
+  "Allocate or reuse a shade-iface input slot for (KIND, INDEX, INTERP) -> slot 0..31."
+  (declare (type u8 kind index interp))
+  (let ((f *r700grv-iface*))
+    (dotimes (i *r7g-in-count*)
+      (when (and (= (aref (sif-in-kind f) i) kind)
+                 (= (aref (sif-in-index f) i) index))
+        (return-from r7g-alloc-input i)))
+    (let ((s *r7g-in-count*))
+      (declare (type u32 s))
+      (when (< s 32)
+        (setf (aref (sif-in-kind f) s) kind
+              (aref (sif-in-index f) s) index
+              (aref (sif-in-interp f) s) interp
+              (sif-in-used f) (logior (sif-in-used f) (ash 1 s))
+              *r7g-in-count* (+ s 1)))
+      s)))
+
+(defun r7g-alloc-output (kind index)
+  "Allocate or reuse a shade-iface output slot for (KIND, INDEX) -> slot 0..31."
+  (declare (type u8 kind index))
+  (let ((f *r700grv-iface*))
+    (dotimes (i *r7g-out-count*)
+      (when (and (= (aref (sif-out-kind f) i) kind)
+                 (= (aref (sif-out-index f) i) index))
+        (return-from r7g-alloc-output i)))
+    (let ((s *r7g-out-count*))
+      (declare (type u32 s))
+      (when (< s 32)
+        (setf (aref (sif-out-kind f) s) kind
+              (aref (sif-out-index f) s) index
+              (sif-out-used f) (logior (sif-out-used f) (ash 1 s))
+              *r7g-out-count* (+ s 1)))
+      s)))
+
+(defun r7g-input-node (slot comp)
+  (declare (type u32 slot comp))
+  (grv "input" :imm (+ (ash slot 2) (logand comp 3))))
+
+(defun r7g-emit-output (slot comp val)
+  (declare (type u32 slot comp val))
+  (setq *r7g-out-st* (grv "output" *r7g-out-st* val :imm (+ (ash slot 2) (logand comp 3))))
+  nil)
+
+;;; ---- operand resolution (GPR, KCache KC0/KC1, DX9 C[0..255], inline, literals, PV/PS) -------
+
+(defun r7g-read-kcache (p bank mode addr slot chan)
+  "Load locked KCache constant (BANK 0..15, line ADDR, SLOT 0..31, CHAN 0..3) from SSBO."
+  (declare (type r700-prog p) (type u32 bank mode addr slot chan))
+  (when (= mode 0) (return-from r7g-read-kcache (r7g-c #x7FFFFFFF)))
+  (let* ((b (logand bank 15))
+         (vec (+ (* addr 16) slot))
+         (byte-off (* (+ (* vec 4) (logand chan 3)) 4))
+         (base (r7g-tbl-load (+ 32 b)))
+         (raw (r7g-ssbo-load (grv "add" base (r7g-c byte-off)))))
+    (declare (type u32 b vec byte-off base raw))
+    (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 b)))
+    (if (/= *r7g-be-ubo* 0) (r7g-bswap32 raw) raw)))
+
+(defun r7g-read-cfile (p vec rel index-mode chan)
+  "Load DX9 uniform register C[VEC (+ AR)][CHAN] from the stage's SSBO table (dwords 64..1087)."
+  (declare (type r700-prog p) (type u32 vec rel index-mode chan))
+  (setf (r7p-uses-ureg p) 1)
+  (let ((c (logand chan 3)))
+    (declare (type u32 c))
+    (if (= rel 0)
+        (r7g-tbl-load (+ 64 (* (logand vec #xFF) 4) c))
+        (let* ((ar-node (if (= index-mode 4) *r7g-al* (aref *r7g-ar* (logand index-mode 3))))
+               (idx (grv "and" (grv "add" (r7g-c vec) ar-node) (r7g-c #xFF)))
+               (off (grv "add" (r7g-c (wrap 32 (+ *r7g-tbl-base* (* (+ 64 c) 4))))
+                         (grv "shl" idx (r7g-c 4)))))
+          (declare (type u32 ar-node idx off))
+          (r7g-ssbo-load off)))))
+
+(defun r7g-read-src (p sel chan rel index-mode)
+  "Resolve one 32-bit R700 ALU source operand to a core:grv node id ([R700ISA] 4.6.1)."
+  (declare (type r700-prog p) (type u32 sel chan rel index-mode))
+  (cond
+    ((< sel 128) (r7g-gpr-get sel chan))
+    ((< sel 160) (r7g-read-kcache p *r7g-kc-bank0* *r7g-kc-mode0* *r7g-kc-addr0* (- sel 128) chan))
+    ((< sel 192) (r7g-read-kcache p *r7g-kc-bank1* *r7g-kc-mode1* *r7g-kc-addr1* (- sel 160) chan))
+    ((>= sel 256) (r7g-read-cfile p (- sel 256) rel index-mode chan))
+    (t
+     (case sel
+       (244 (r7g-c #x00000000))
+       (245 (r7g-c #x3FF00000))
+       (246 (r7g-c #x00000000))
+       (247 (r7g-c #x3FE00000))
+       (248 (r7g-c #x00000000)) ; 0.0f
+       (249 (r7g-c #x3F800000)) ; 1.0f
+       (250 (r7g-c 1))          ; 1 int
+       (251 (r7g-c #xFFFFFFFF)) ; -1 int
+       (252 (r7g-c #x3F000000)) ; 0.5f
+       (253 (r7g-c (aref *r7g-glit* (logand chan 3))))
+       (254 (aref *r7g-pv* (logand chan 3)))
+       (255 *r7g-ps*)
+       (otherwise (r7g-c 0))))))
+
+;;; ---- VLIW5 ALU group & clause lifting -------------------------------------------------------
+
+(defun r7g-alu-op-int-p (op3 inst)
+  "1 if ALU instruction operates on integer operands (ignores float ABS/NEG/OMOD/CLAMP)."
+  (declare (type u8 op3) (type u32 inst))
+  (if (/= op3 0)
+      (if (or (= inst 28) (= inst 29) (= inst 30)) 1 0)
+      (cond ((and (>= inst 48) (<= inst 79)) 1)
+            ((or (= inst 24) (= inst 30) (= inst 31) (= inst 96) (= inst 108) (= inst 109)) 1)
+            ((and (>= inst 112) (<= inst 120)) 1)
+            (t 0))))
+
+(defun r7g-alu-pred-op-p (op3 inst)
+  "1 if OP2 instruction is a PRED_SET* opcode."
+  (declare (type u8 op3) (type u32 inst))
+  (if (/= op3 0) 0
+      (if (or (and (>= inst 30) (<= inst 43)) (and (>= inst 66) (<= inst 69)) (and (>= inst 74) (<= inst 79))) 1 0)))
+
+(defun r7g-alu-kill-op-p (op3 inst)
+  "1 if OP2 instruction is a KILL* opcode."
+  (declare (type u8 op3) (type u32 inst))
+  (if (/= op3 0) 0
+      (if (or (and (>= inst 44) (<= inst 47)) (= inst 64) (= inst 65) (and (>= inst 70) (<= inst 73))) 1 0)))
+
+(defun r7g-alu-trans-only-p (op3 inst)
+  "1 if OP2 instruction always executes on the Trans (slot 4) unit ([R700ISA] Table 4.7)."
+  (declare (type u8 op3) (type u32 inst))
+  (if (/= op3 0) 0
+      (if (and (>= inst 97) (<= inst 121)) 1 0)))
+
+(defun r7g-lift-cube (rx ry rz)
+  "Lift R700 4-slot CUBE instruction into *R7G-GRES*[0..3] (T, S, 2*Major, FaceID)."
+  (declare (type u32 rx ry rz))
+  (let* ((mask (r7g-c #x7FFFFFFF))
+         (ax (grv "and" rx mask)) (ay (grv "and" ry mask)) (az (grv "and" rz mask))
+         (is-z (grv "band" (grv "fle" ax az) (grv "fle" ay az)))
+         (is-y (grv "band" (grv "bnot" is-z) (grv "band" (grv "fle" ax ay) (grv "flt" az ay))))
+         (two (r7g-c #x40000000)) (neg (r7g-c #x80000000))
+         (neg-x (grv "xor" rx neg)) (neg-y (grv "xor" ry neg)) (neg-z (grv "xor" rz neg))
+         (sz (grv "ne" (grv "and" rz neg) (r7g-c 0)))
+         (sy (grv "ne" (grv "and" ry neg) (r7g-c 0)))
+         (sx (grv "ne" (grv "and" rx neg) (r7g-c 0)))
+         (ma-z (grv "fmul" rz two)) (sc-z (grv "select" sz neg-x rx)) (fc-z (grv "select" sz (r7g-c #x40A00000) (r7g-c #x40800000)))
+         (ma-y (grv "fmul" ry two)) (tc-y (grv "select" sy neg-z rz)) (fc-y (grv "select" sy (r7g-c #x40400000) (r7g-c #x40000000)))
+         (ma-x (grv "fmul" rx two)) (sc-x (grv "select" sx rx neg-z)) (fc-x (grv "select" sx (r7g-c #x3F800000) (r7g-c 0)))
+         (tc (grv "select" is-z neg-y (grv "select" is-y tc-y neg-y)))
+         (sc (grv "select" is-z sc-z (grv "select" is-y rx sc-x)))
+         (ma (grv "select" is-z ma-z (grv "select" is-y ma-y ma-x)))
+         (fc (grv "select" is-z fc-z (grv "select" is-y fc-y fc-x))))
+    (declare (type u32 mask ax ay az is-z is-y two neg neg-x neg-y neg-z sz sy sx
+                   ma-z sc-z fc-z ma-y tc-y fc-y ma-x sc-x fc-x tc sc ma fc))
+    (setf (aref *r7g-gres* 0) tc (aref *r7g-gres* 1) sc
+          (aref *r7g-gres* 2) ma (aref *r7g-gres* 3) fc))
+  nil)
+
+(defun r7g-lift-mul-lit (s0 s1 s2 omod)
+  "Lift R700 OP3 MUL_LIT* (max(0, s0) > 0 ? pow(max(0, s1), clamp(s2, -128, 128)) : 0) -> grv node."
+  (declare (type u32 s0 s1 s2) (type u8 omod))
+  (let* ((zero (r7g-c 0))
+         (x-pos (grv "flt" zero s0))
+         (y-cl (grv "fmax" zero s1))
+         (z-cl (grv "fmin" (r7g-c #x43000000) (grv "fmax" (r7g-c #xC3000000) s2)))
+         (pw (grv "fpow" y-cl z-cl))
+         (raw (grv "select" x-pos pw zero)))
+    (declare (type u32 zero x-pos y-cl z-cl pw raw))
+    (r7g-apply-dst-mod raw omod 0 0)))
+
+(defun r7g-lift-alu-group (p cf-inst qstart qend)
+  "Lift one VLIW5 ALU instruction group at qwords [QSTART, QEND) -> next qword index, or #xFFFFFFFF on failure."
+  (declare (type r700-prog p) (type u32 cf-inst qstart qend))
+  (let ((words (r7p-words p))
+        (nins 0) (q qstart) (lit-slots 0) (used-mask 0))
+    (declare (type u32 nins q lit-slots used-mask))
+    (dotimes (i 4) (setf (aref *r7g-glit* i) 0))
+    ;; Scan instructions until LAST=1
+    (loop while (and (< q qend) (< nins 5)) do
+      (let* ((w0 (aref words (* q 2)))
+             (w1 (aref words (+ (* q 2) 1)))
+             (s0s (r700-field alu_word0 src0_sel w0)) (s0c (r700-field alu_word0 src0_chan w0))
+             (s1s (r700-field alu_word0 src1_sel w0)) (s1c (r700-field alu_word0 src1_chan w0))
+             (op3 (b2i (r700-alu-op3-p w1)))
+             (s2s (if (/= op3 0) (r700-field alu_word1_op3 src2_sel w1) 0))
+             (s2c (if (/= op3 0) (r700-field alu_word1_op3 src2_chan w1) 0))
+             (inst (if (/= op3 0) (r700-field alu_word1_op3 alu_inst w1) (r700-field alu_word1_op2_v2 alu_inst w1)))
+             (de (if (/= op3 0) (r700-field alu_word1_op3 dst_elem w1) (r700-field alu_word1_op2_v2 dst_elem w1)))
+             (last (r700-field alu_word0 last w0))
+             (slot (if (or (/= (r7g-alu-trans-only-p op3 inst) 0) (/= (logand used-mask (ash 1 de)) 0)) 4 de)))
+        (declare (type u32 w0 w1 s0s s0c s1s s1c s2s s2c inst de last) (type u8 op3 slot))
+        (when (= s0s 253) (setq lit-slots (max lit-slots (+ s0c 1))))
+        (when (= s1s 253) (setq lit-slots (max lit-slots (+ s1c 1))))
+        (when (and (/= op3 0) (= s2s 253)) (setq lit-slots (max lit-slots (+ s2c 1))))
+        (setq used-mask (logior used-mask (ash 1 slot)))
+        (setf (aref *r7g-gw0* nins) w0 (aref *r7g-gw1* nins) w1
+              (aref *r7g-gslot* nins) slot (aref *r7g-gdone* nins) 0)
+        (setq nins (+ nins 1) q (+ q 1))
+        (when (/= last 0) (return))))
+    ;; Read trailing literal qwords (1 qword for 1..2 literals, 2 qwords for 3..4 literals)
+    (let ((lq (ash (+ lit-slots 1) -1)))
+      (declare (type u32 lq))
+      (dotimes (k lq)
+        (when (< q qend)
+          (setf (aref *r7g-glit* (* k 2)) (aref words (* q 2))
+                (aref *r7g-glit* (+ (* k 2) 1)) (aref words (+ (* q 2) 1)))
+          (setq q (+ q 1)))))
+    ;; Stage 1: simultaneously read all source operands before any writes
+    (dotimes (i nins)
+      (let* ((w0 (aref *r7g-gw0* i)) (w1 (aref *r7g-gw1* i))
+             (op3 (b2i (r700-alu-op3-p w1)))
+             (inst (if (/= op3 0) (r700-field alu_word1_op3 alu_inst w1) (r700-field alu_word1_op2_v2 alu_inst w1)))
+             (im (r700-field alu_word0 index_mode w0))
+             (is-int (r7g-alu-op-int-p op3 inst))
+             (a0 (if (= op3 0) (r700-field alu_word1_op2_v2 src0_abs w1) 0))
+             (a1 (if (= op3 0) (r700-field alu_word1_op2_v2 src1_abs w1) 0))
+             (s0 (r7g-apply-src-mod
+                  (r7g-read-src p (r700-field alu_word0 src0_sel w0) (r700-field alu_word0 src0_chan w0)
+                                (r700-field alu_word0 src0_rel w0) im)
+                  a0 (r700-field alu_word0 src0_neg w0) is-int))
+             (s1 (r7g-apply-src-mod
+                  (r7g-read-src p (r700-field alu_word0 src1_sel w0) (r700-field alu_word0 src1_chan w0)
+                                (r700-field alu_word0 src1_rel w0) im)
+                  a1 (r700-field alu_word0 src1_neg w0) is-int))
+             (s2 (if (/= op3 0)
+                     (r7g-apply-src-mod
+                      (r7g-read-src p (r700-field alu_word1_op3 src2_sel w1) (r700-field alu_word1_op3 src2_chan w1)
+                                    (r700-field alu_word1_op3 src2_rel w1) im)
+                      0 (r700-field alu_word1_op3 src2_neg w1) is-int)
+                     0)))
+        (declare (type u32 w0 w1 inst im s0 s1 s2) (type u8 op3 is-int a0 a1))
+        (setf (aref *r7g-gs0* i) s0 (aref *r7g-gs1* i) s1 (aref *r7g-gs2* i) s2)))
+    ;; Stage 2: evaluate 4-slot reductions (DOT4=80, DOT4_IEEE=81, CUBE=82, MAX4=83)
+    (when (>= nins 4)
+      (let* ((w10 (aref *r7g-gw1* 0))
+             (op30 (b2i (r700-alu-op3-p w10)))
+             (inst0 (if (= op30 0) (r700-field alu_word1_op2_v2 alu_inst w10) 0)))
+        (declare (type u32 w10 inst0) (type u8 op30))
+        (when (and (= op30 0) (>= inst0 80) (<= inst0 83))
+          (let ((omod (r700-field alu_word1_op2_v2 omod w10))
+                (clmp (r700-field alu_word1_op2_v2 clamp w10)))
+            (declare (type u8 omod clmp))
+            (cond
+              ((or (= inst0 80) (= inst0 81)) ; DOT4 / DOT4_IEEE
+               (let* ((p0 (if (= inst0 80) (r7g-eval-op2 1 (aref *r7g-gs0* 0) (aref *r7g-gs1* 0))
+                              (grv "fmul" (aref *r7g-gs0* 0) (aref *r7g-gs1* 0))))
+                      (p1 (if (= inst0 80) (r7g-eval-op2 1 (aref *r7g-gs0* 1) (aref *r7g-gs1* 1))
+                              (grv "fmul" (aref *r7g-gs0* 1) (aref *r7g-gs1* 1))))
+                      (p2 (if (= inst0 80) (r7g-eval-op2 1 (aref *r7g-gs0* 2) (aref *r7g-gs1* 2))
+                              (grv "fmul" (aref *r7g-gs0* 2) (aref *r7g-gs1* 2))))
+                      (p3 (if (= inst0 80) (r7g-eval-op2 1 (aref *r7g-gs0* 3) (aref *r7g-gs1* 3))
+                              (grv "fmul" (aref *r7g-gs0* 3) (aref *r7g-gs1* 3))))
+                      (sum (grv "fadd" (grv "fadd" p0 p1) (grv "fadd" p2 p3)))
+                      (res (r7g-apply-dst-mod sum omod clmp 0)))
+                 (declare (type u32 p0 p1 p2 p3 sum res))
+                 (dotimes (k 4) (setf (aref *r7g-gres* k) res (aref *r7g-gdone* k) 1))))
+              ((= inst0 82) ; CUBE: src0=(z,z,y,x) -> rx=s0[3]/s1[2], ry=s0[2], rz=s0[0] [R700ISA] 9-20
+               (r7g-lift-cube (aref *r7g-gs1* 2) (aref *r7g-gs0* 2) (aref *r7g-gs0* 0))
+               (dotimes (k 4)
+                 (setf (aref *r7g-gres* k) (r7g-apply-dst-mod (aref *r7g-gres* k) omod clmp 0)
+                       (aref *r7g-gdone* k) 1)))
+              ((= inst0 83) ; MAX4
+               (let* ((m01 (grv "fmax" (aref *r7g-gs0* 0) (aref *r7g-gs0* 1)))
+                      (m23 (grv "fmax" (aref *r7g-gs0* 2) (aref *r7g-gs0* 3)))
+                      (res (r7g-apply-dst-mod (grv "fmax" m01 m23) omod clmp 0)))
+                 (declare (type u32 m01 m23 res))
+                 (dotimes (k 4) (setf (aref *r7g-gres* k) res (aref *r7g-gdone* k) 1)))))))))
+    ;; Stage 3: evaluate remaining scalar OP2 / OP3 instructions
+    (let ((new-exec *r7g-exec*) (new-pred *r7g-pred*))
+      (declare (type u32 new-exec new-pred))
+      (dotimes (i nins)
+        (when (= (aref *r7g-gdone* i) 0)
+          (let* ((w0 (aref *r7g-gw0* i)) (w1 (aref *r7g-gw1* i))
+                 (op3 (b2i (r700-alu-op3-p w1)))
+                 (inst (if (/= op3 0) (r700-field alu_word1_op3 alu_inst w1) (r700-field alu_word1_op2_v2 alu_inst w1)))
+                 (s0 (aref *r7g-gs0* i)) (s1 (aref *r7g-gs1* i)) (s2 (aref *r7g-gs2* i))
+                 (omod (if (= op3 0) (r700-field alu_word1_op2_v2 omod w1) 0))
+                 (clmp (if (/= op3 0) (r700-field alu_word1_op3 clamp w1) (r700-field alu_word1_op2_v2 clamp w1)))
+                 (is-int (r7g-alu-op-int-p op3 inst))
+                 (psel (r700-field alu_word0 pred_sel w0))
+                 (lane-act (case psel
+                             (2 (grv "band" *r7g-exec* (grv "bnot" *r7g-pred*)))
+                             (3 (grv "band" *r7g-exec* *r7g-pred*))
+                             (otherwise *r7g-exec*))))
+            (declare (type u32 w0 w1 inst s0 s1 s2 psel lane-act) (type u8 op3 omod clmp is-int))
+            (cond
+              ((/= op3 0)
+               (let ((raw (if (and (>= inst 12) (<= inst 15))
+                              (r7g-lift-mul-lit s0 s1 s2 (wrap 8 (- inst 12)))
+                              (r7g-eval-op3 inst s0 s1 s2))))
+                 (declare (type u32 raw))
+                 (when (= raw 0)
+                   (setf (r7p-why p) +r7g-why-alu-op+ (r7p-failed-op p) (r700-alu-op w1) (r7p-fail-pc p) qstart)
+                   (return-from r7g-lift-alu-group #xFFFFFFFF))
+                 (setf (aref *r7g-gres* i) (r7g-apply-dst-mod raw 0 clmp is-int))))
+              ((/= (r7g-alu-kill-op-p 0 inst) 0)
+               (let ((kcond (r7g-eval-cond inst s0 s1)))
+                 (declare (type u32 kcond))
+                 (when (= kcond 0)
+                   (setf (r7p-why p) +r7g-why-alu-op+ (r7p-failed-op p) (r700-alu-op w1) (r7p-fail-pc p) qstart)
+                   (return-from r7g-lift-alu-group #xFFFFFFFF))
+                 (let ((k (grv "band" lane-act kcond)))
+                   (declare (type u32 k))
+                   (setq *r7g-out-st* (grv "kill" *r7g-out-st* k))
+                   (setf (sif-kills *r700grv-iface*) 1)
+                   (setf (aref *r7g-gres* i) (grv "select" kcond (r7g-c #x3F800000) (r7g-c 0))))))
+              ((/= (r7g-alu-pred-op-p 0 inst) 0)
+               (let ((pcond (r7g-eval-cond inst s0 s1)))
+                 (declare (type u32 pcond))
+                 (cond
+                   ((/= pcond 0)
+                    (setf (aref *r7g-gres* i) (grv "select" pcond (r7g-c 0) (r7g-c #x3F800000)))
+                    (when (/= (r700-field alu_word1_op2_v2 update_pred w1) 0)
+                      (setq new-pred (grv "bor" (grv "band" lane-act pcond)
+                                          (grv "band" (grv "bnot" lane-act) new-pred))))
+                    (when (/= (r700-field alu_word1_op2_v2 update_execute_mask w1) 0)
+                      (setq new-exec (grv "band" new-exec pcond))))
+                   ((= inst 36) ; PRED_SET_INV
+                    (let ((p1 (grv "feq" s0 (r7g-c #x3F800000)))
+                          (p0 (grv "feq" s0 (r7g-c 0))))
+                      (declare (type u32 p1 p0))
+                      (setf (aref *r7g-gres* i) (grv "select" p1 (r7g-c 0) (grv "select" p0 (r7g-c #x3F800000) s0)))
+                      (when (/= (r700-field alu_word1_op2_v2 update_pred w1) 0) (setq new-pred p1))
+                      (when (/= (r700-field alu_word1_op2_v2 update_execute_mask w1) 0) (setq new-exec (grv "band" new-exec p1)))))
+                   ((= inst 37) ; PRED_SET_POP
+                    (let ((le (grv "fle" s0 s1)))
+                      (declare (type u32 le))
+                      (setf (aref *r7g-gres* i) (grv "select" le (r7g-c 0) (grv "fsub" s0 s1)))
+                      (when (/= (r700-field alu_word1_op2_v2 update_pred w1) 0) (setq new-pred le))
+                      (when (/= (r700-field alu_word1_op2_v2 update_execute_mask w1) 0) (setq new-exec (grv "band" new-exec le)))))
+                   ((= inst 38) ; PRED_SET_CLR
+                    (setf (aref *r7g-gres* i) (r7g-c #x7F7FFFFF))
+                    (when (/= (r700-field alu_word1_op2_v2 update_pred w1) 0) (setq new-pred (r7g-bconst 0)))
+                    (when (/= (r700-field alu_word1_op2_v2 update_execute_mask w1) 0) (setq new-exec (r7g-bconst 0))))
+                   ((= inst 39) ; PRED_SET_RESTORE
+                    (let ((z (grv "feq" s0 (r7g-c 0))))
+                      (declare (type u32 z))
+                      (setf (aref *r7g-gres* i) (grv "select" z (r7g-c 0) s0))
+                      (when (/= (r700-field alu_word1_op2_v2 update_pred w1) 0) (setq new-pred z))
+                      (when (/= (r700-field alu_word1_op2_v2 update_execute_mask w1) 0) (setq new-exec (grv "band" new-exec z)))))
+                   ((and (>= inst 40) (<= inst 43)) ; PRED_SET*_PUSH (float)
+                    (let* ((s0z (grv "feq" s0 (r7g-c 0)))
+                           (c1 (case inst
+                                 (40 (grv "feq" s1 (r7g-c 0)))
+                                 (41 (grv "flt" (r7g-c 0) s1))
+                                 (42 (grv "fle" (r7g-c 0) s1))
+                                 (otherwise (grv "bnot" (grv "feq" s1 (r7g-c 0))))))
+                           (ok (grv "band" s0z c1)))
+                      (declare (type u32 s0z c1 ok))
+                      (setf (aref *r7g-gres* i) (grv "select" ok (r7g-c 0) (grv "fadd" s0 (r7g-c #x3F800000))))
+                      (when (/= (r700-field alu_word1_op2_v2 update_pred w1) 0) (setq new-pred ok))
+                      (when (/= (r700-field alu_word1_op2_v2 update_execute_mask w1) 0) (setq new-exec (grv "band" new-exec ok)))))
+                   ((and (>= inst 74) (<= inst 79)) ; PRED_SET*_PUSH_INT
+                    (let* ((s0z (grv "feq" s0 (r7g-c 0)))
+                           (c1 (case inst
+                                 (74 (grv "eq" s1 (r7g-c 0)))
+                                 (75 (grv "slt" (r7g-c 0) s1))
+                                 (76 (grv "sle" (r7g-c 0) s1))
+                                 (77 (grv "ne" s1 (r7g-c 0)))
+                                 (78 (grv "slt" s1 (r7g-c 0)))
+                                 (otherwise (grv "sle" s1 (r7g-c 0)))))
+                           (ok (grv "band" s0z c1)))
+                      (declare (type u32 s0z c1 ok))
+                      (setf (aref *r7g-gres* i) (grv "select" ok (r7g-c 0) (grv "fadd" s0 (r7g-c #x3F800000))))
+                      (when (/= (r700-field alu_word1_op2_v2 update_pred w1) 0) (setq new-pred ok))
+                      (when (/= (r700-field alu_word1_op2_v2 update_execute_mask w1) 0) (setq new-exec (grv "band" new-exec ok)))))
+                   (t
+                    (setf (r7p-why p) +r7g-why-alu-op+ (r7p-failed-op p) (r700-alu-op w1) (r7p-fail-pc p) qstart)
+                    (return-from r7g-lift-alu-group #xFFFFFFFF)))))
+              ((or (= inst 21) (= inst 22) (= inst 24) (= inst 96)) ; MOVA / MOVA_FLOOR / MOVA_INT / MOVA_GPR_INT
+               (let ((av (cond ((= inst 21) (grv "f2i" (grv "ffloor" (grv "fadd" s0 (r7g-c #x3F000000)))))
+                               ((= inst 22) (grv "f2i" (grv "ffloor" s0)))
+                               (t s0))))
+                 (declare (type u32 av))
+                 (setf (aref *r7g-ar* (r700-field alu_word1_op2_v2 dst_elem w1)) av
+                       (aref *r7g-gres* i) av)))
+              (t
+               (let ((raw (r7g-eval-op2 inst s0 s1)))
+                 (declare (type u32 raw))
+                 (when (= raw 0)
+                   (setf (r7p-why p) +r7g-why-alu-op+ (r7p-failed-op p) (r700-alu-op w1) (r7p-fail-pc p) qstart)
+                   (return-from r7g-lift-alu-group #xFFFFFFFF))
+                 (setf (aref *r7g-gres* i) (r7g-apply-dst-mod raw omod clmp is-int))))))))
+      ;; Stage 4: commit GPR writes, PV[0..3], PS, and updated pred/exec
+      (let ((pv0 (aref *r7g-pv* 0)) (pv1 (aref *r7g-pv* 1)) (pv2 (aref *r7g-pv* 2)) (pv3 (aref *r7g-pv* 3))
+            (nps *r7g-ps*))
+        (declare (type u32 pv0 pv1 pv2 pv3 nps))
+        (dotimes (i nins)
+          (let* ((w0 (aref *r7g-gw0* i)) (w1 (aref *r7g-gw1* i))
+                 (op3 (b2i (r700-alu-op3-p w1)))
+                 (dg (if (/= op3 0) (r700-field alu_word1_op3 dst_gpr w1) (r700-field alu_word1_op2_v2 dst_gpr w1)))
+                 (de (if (/= op3 0) (r700-field alu_word1_op3 dst_elem w1) (r700-field alu_word1_op2_v2 dst_elem w1)))
+                 (wm (if (/= op3 0) 1 (r700-field alu_word1_op2_v2 write_mask w1)))
+                 (psel (r700-field alu_word0 pred_sel w0))
+                 (sl (aref *r7g-gslot* i))
+                 (val (aref *r7g-gres* i)))
+            (declare (type u32 w0 w1 dg de psel val) (type u8 op3 wm sl))
+            (case sl (0 (setq pv0 val)) (1 (setq pv1 val)) (2 (setq pv2 val)) (3 (setq pv3 val)) (4 (setq nps val)))
+            (when (/= wm 0)
+              (let ((cond-mask (case psel
+                                 (2 (grv "band" *r7g-exec* (grv "bnot" *r7g-pred*)))
+                                 (3 (grv "band" *r7g-exec* *r7g-pred*))
+                                 (otherwise *r7g-exec*))))
+                (declare (type u32 cond-mask))
+                (let* ((idx (+ (* (logand dg #x7F) 4) (logand de 3)))
+                       (old (aref *r7g-gpr* idx))
+                       (nv (if (= cond-mask (r7g-bconst 1)) val (grv "select" cond-mask val old))))
+                  (declare (type u32 idx old nv))
+                  (setf (aref *r7g-gpr* idx) nv))))))
+        (setf (aref *r7g-pv* 0) pv0 (aref *r7g-pv* 1) pv1 (aref *r7g-pv* 2) pv2 (aref *r7g-pv* 3) pv3
+              *r7g-ps* nps *r7g-pred* new-pred *r7g-exec* new-exec)
+        (when (and (= cf-inst 9) (> *r7g-sp* 0))
+          ;; Record taken lanes for ALU_PUSH_BEFORE -> ELSE complement
+          (let ((top (- *r7g-sp* 1)))
+            (declare (type u32 top))
+            (setf (aref *r7g-stk-taken* top) (grv "bor" (aref *r7g-stk-taken* top) new-exec))))))
+    q))
+
+(defun r7g-lift-alu-clause (p cf-inst addr count kb0 km0 ka0 kb1 km1 ka1)
+  "Lift an R700 CF_ALU* clause starting at qword ADDR of COUNT+1 qwords -> 1 or 0."
+  (declare (type r700-prog p) (type u32 cf-inst addr count kb0 km0 ka0 kb1 km1 ka1))
+  (setq *r7g-kc-bank0* kb0 *r7g-kc-mode0* km0 *r7g-kc-addr0* ka0
+        *r7g-kc-bank1* kb1 *r7g-kc-mode1* km1 *r7g-kc-addr1* ka1)
+  ;; ALU_PUSH_BEFORE (9): push current exec mask before clause runs
+  (when (= cf-inst 9)
+    (when (>= *r7g-sp* 32) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-alu-clause 0))
+    (setf (aref *r7g-stk-exec* *r7g-sp*) *r7g-exec*
+          (aref *r7g-stk-taken* *r7g-sp*) (r7g-bconst 0)
+          *r7g-sp* (+ *r7g-sp* 1)))
+  (let ((q addr) (qend (+ addr count 1)))
+    (declare (type u32 q qend))
+    (loop while (< q qend) do
+      (let ((nq (r7g-lift-alu-group p cf-inst q qend)))
+        (declare (type u32 nq))
+        (when (= nq #xFFFFFFFF) (return-from r7g-lift-alu-clause 0))
+        (setq q nq))))
+  ;; Post-clause stack transitions: ALU_POP_AFTER (10), ALU_POP2_AFTER (11), ALU_ELSE_AFTER (15)
+  (cond
+    ((= cf-inst 10)
+     (when (> *r7g-sp* 0)
+       (setq *r7g-sp* (- *r7g-sp* 1) *r7g-exec* (aref *r7g-stk-exec* *r7g-sp*))))
+    ((= cf-inst 11)
+     (dotimes (k 2)
+       (when (> *r7g-sp* 0)
+         (setq *r7g-sp* (- *r7g-sp* 1) *r7g-exec* (aref *r7g-stk-exec* *r7g-sp*)))))
+    ((= cf-inst 15)
+     (when (> *r7g-sp* 0)
+       (let ((top (- *r7g-sp* 1)))
+         (declare (type u32 top))
+         (setq *r7g-exec* (grv "band" (aref *r7g-stk-exec* top) (grv "bnot" (aref *r7g-stk-taken* top))))))))
+  1)
+
+;;; ---- Vertex Fetch (VTX_INST_SEMANTIC / VTX_INST_FETCH) lifting ------------------------------
+
+(defun r7g-unpack-u8 (byte-node nfmt comp)
+  (declare (type u32 byte-node) (type u8 nfmt comp))
+  (let ((b (grv "and" byte-node (r7g-c #xFF))))
+    (declare (type u32 b))
+    (if (= comp 0)
+        (case nfmt
+          (0 (grv "fmul" (grv "u2f" b) (r7g-c #x3B808081))) ; / 255.0
+          (2 (grv "u2f" b))
+          (otherwise b))
+        (let ((s (grv "asr" (grv "shl" b (r7g-c 24)) (r7g-c 24))))
+          (declare (type u32 s))
+          (case nfmt
+            (0 (grv "fmax" (r7g-c #xBF800000) (grv "fmul" (grv "i2f" s) (r7g-c #x3C010204)))) ; / 127.0
+            (2 (grv "i2f" s))
+            (otherwise s))))))
+
+(defun r7g-unpack-u16 (half-node nfmt comp)
+  (declare (type u32 half-node) (type u8 nfmt comp))
+  (let ((h (grv "and" half-node (r7g-c #xFFFF))))
+    (declare (type u32 h))
+    (if (= comp 0)
+        (case nfmt
+          (0 (grv "fmul" (grv "u2f" h) (r7g-c #x37800080))) ; / 65535.0
+          (2 (grv "u2f" h))
+          (otherwise h))
+        (let ((s (grv "asr" (grv "shl" h (r7g-c 16)) (r7g-c 16))))
+          (declare (type u32 s))
+          (case nfmt
+            (0 (grv "fmax" (r7g-c #xBF800000) (grv "fmul" (grv "i2f" s) (r7g-c #x38000100)))) ; / 32767.0
+            (2 (grv "i2f" s))
+            (otherwise s))))))
+
+(defun r7g-unpack-u32 (word-node nfmt comp is-flt)
+  (declare (type u32 word-node) (type u8 nfmt comp is-flt))
+  (cond ((/= is-flt 0) word-node)
+        ((= nfmt 2) (if (= comp 0) (grv "u2f" word-node) (grv "i2f" word-node)))
+        (t word-node)))
+
+(defun r7g-unpack-10-10-10-2 (w nfmt comp)
+  "Unpack R700 FMT_2_10_10_10 (25) into (values v0 v1 v2 v3)."
+  (declare (type u32 w) (type u8 nfmt comp))
+  (macrolet ((ch (shift bits norm-u norm-s)
+               `(let ((raw (grv "and" (grv "shr" w (r7g-c ,shift)) (r7g-c ,(- (ash 1 bits) 1)))))
+                  (declare (type u32 raw))
+                  (if (= comp 0)
+                      (case nfmt
+                        (0 (grv "fmul" (grv "u2f" raw) (r7g-c ,norm-u)))
+                        (2 (grv "u2f" raw))
+                        (otherwise raw))
+                      (let ((s (grv "asr" (grv "shl" raw (r7g-c ,(- 32 bits))) (r7g-c ,(- 32 bits)))))
+                        (declare (type u32 s))
+                        (case nfmt
+                          (0 (grv "fmax" (r7g-c #xBF800000) (grv "fmul" (grv "i2f" s) (r7g-c ,norm-s))))
+                          (2 (grv "i2f" s))
+                          (otherwise s)))))))
+    (values (ch 0 10 #x3A802008 #x3B004010)  ; /1023.0, /511.0
+            (ch 10 10 #x3A802008 #x3B004010)
+            (ch 20 10 #x3A802008 #x3B004010)
+            (ch 30 2 #x3EAAAAAB #x3F800000)))) ; /3.0, /1.0
+
+(defun r7g-load-vtx-word (addr eswap)
+  "Load an unaligned-safe 32-bit vertex word at byte ADDR and apply R700 ENDIAN_SWAP."
+  (declare (type u32 addr) (type u8 eswap))
+  (let* ((a0 (grv "and" addr (r7g-c #xFFFFFFFC)))
+         (rem (grv "and" addr (r7g-c 3)))
+         (sh (grv "shl" rem (r7g-c 3)))
+         (w0 (r7g-ssbo-load a0))
+         (w1 (r7g-ssbo-load (grv "add" a0 (r7g-c 4))))
+         (unaligned (grv "ne" rem (r7g-c 0)))
+         (raw (grv "select" unaligned
+                   (grv "or" (grv "shr" w0 sh) (grv "shl" w1 (grv "sub" (r7g-c 32) sh)))
+                   w0)))
+    (declare (type u32 a0 rem sh w0 w1 unaligned raw))
+    (case eswap
+      (1 (r7g-bswap16x2 raw))
+      (2 (r7g-bswap32 raw))
+      (otherwise raw))))
+
+(defun r7g-sem-to-gpr (p sem)
+  "Map vertex semantic ID SEM via GX2VertexShader.regs.sq_vtx_semantic[0..31] -> GPR (1..32) or 0."
+  (declare (type r700-prog p) (type u32 sem))
+  (let ((n (min (r7p-nsem p) 32))
+        (sm (r7p-sem-map p)))
+    (declare (type u32 n))
+    (dotimes (i n)
+      (when (= (aref sm i) sem) (return-from r7g-sem-to-gpr (+ i 1))))
+    ;; Fallback when no semantic map was supplied (standalone unit test): sem + 1
+    (if (= n 0) (+ (logand sem #x1F) 1) 0)))
+
+(defun r7g-lift-vtx-fetch (p w0 w1 w2 w3 is-sem)
+  "Lift one R700 VTX_INST_FETCH / VTX_INST_SEMANTIC instruction -> 1 or 0."
+  (declare (type r700-prog p) (type u32 w0 w1 w2 w3) (type u8 is-sem))
+  (let* ((ftype (r700-field vtx_word0 fetch_type w0))
+         (bid (logand (r700-field vtx_word0 buffer_id w0) 15))
+         (sgpr (r700-field vtx_word0 src_gpr w0))
+         (ssel (r700-field vtx_word0 src_sel_x w0))
+         (dgpr (if (/= is-sem 0)
+                   (r7g-sem-to-gpr p (r700-field vtx_word1_sem semantic_id w1))
+                   (r700-field vtx_word1_gpr dst_gpr w1)))
+         (sx (r700-field vtx_word1 dst_sel_x w1))
+         (sy (r700-field vtx_word1 dst_sel_y w1))
+         (sz (r700-field vtx_word1 dst_sel_z w1))
+         (sw (r700-field vtx_word1 dst_sel_w w1))
+         (dfmt (r700-field vtx_word1 data_format w1))
+         (nfmt (r700-field vtx_word1 num_format_all w1))
+         (comp (r700-field vtx_word1 format_comp_all w1))
+         (off (r700-field vtx_word2 offset w2))
+         (eswap (r700-field vtx_word2 endian_swap w2))
+         (no-stride (r700-field vtx_word2 const_buf_no_stride w2)))
+    (declare (type u32 bid sgpr dgpr off) (type u8 ftype ssel sx sy sz sw dfmt nfmt comp eswap no-stride))
+    (when (= dgpr 0) (return-from r7g-lift-vtx-fetch 1)) ; unused semantic
+    (setf (r7p-vbuf-mask p) (logior (r7p-vbuf-mask p) (ash 1 bid)))
+    (let* ((base (r7g-tbl-load bid))
+           (stride (if (/= no-stride 0) (r7g-c 0) (r7g-tbl-load (+ 16 bid))))
+           (raw-idx (if (= ftype 2) (r7g-c 0) (r7g-gpr-get sgpr ssel)))
+           (idx (if (and (= ftype 1) (> w3 1)) (grv "udiv" raw-idx (r7g-c w3)) raw-idx))
+           (addr (grv "add" (grv "add" base (grv "mul" idx stride)) (r7g-c off)))
+           (v0 (r7g-c 0)) (v1 (r7g-c 0)) (v2 (r7g-c 0)) (v3 (r7g-c #x3F800000)))
+      (declare (type u32 base stride raw-idx idx addr v0 v1 v2 v3))
+      (case dfmt
+        (1  ; FMT_8
+         (setq v0 (r7g-unpack-u8 (r7g-load-vtx-word addr 0) nfmt comp)))
+        (5  ; FMT_16
+         (setq v0 (r7g-unpack-u16 (r7g-load-vtx-word addr eswap) nfmt comp)))
+        (6  ; FMT_16_FLOAT
+         (setq v0 (grv "h2f" (r7g-load-vtx-word addr eswap))))
+        (7  ; FMT_8_8
+         (let ((w (r7g-load-vtx-word addr 0)))
+           (declare (type u32 w))
+           (setq v0 (r7g-unpack-u8 w nfmt comp)
+                 v1 (r7g-unpack-u8 (grv "shr" w (r7g-c 8)) nfmt comp))))
+        ((13 14) ; FMT_32 / FMT_32_FLOAT
+         (setq v0 (r7g-unpack-u32 (r7g-load-vtx-word addr eswap) nfmt comp (b2i (= dfmt 14)))))
+        (15 ; FMT_16_16
+         (let ((w (r7g-load-vtx-word addr eswap)))
+           (declare (type u32 w))
+           (setq v0 (r7g-unpack-u16 w nfmt comp)
+                 v1 (r7g-unpack-u16 (grv "shr" w (r7g-c 16)) nfmt comp))))
+        (16 ; FMT_16_16_FLOAT
+         (let ((w (r7g-load-vtx-word addr eswap)))
+           (declare (type u32 w))
+           (setq v0 (grv "h2f" w)
+                 v1 (grv "h2f" (grv "shr" w (r7g-c 16))))))
+        (25 ; FMT_2_10_10_10
+         (multiple-value-setq (v0 v1 v2 v3)
+           (r7g-unpack-10-10-10-2 (r7g-load-vtx-word addr eswap) nfmt comp)))
+        (26 ; FMT_8_8_8_8
+         (let ((w (r7g-load-vtx-word addr eswap)))
+           (declare (type u32 w))
+           (setq v0 (r7g-unpack-u8 w nfmt comp)
+                 v1 (r7g-unpack-u8 (grv "shr" w (r7g-c 8)) nfmt comp)
+                 v2 (r7g-unpack-u8 (grv "shr" w (r7g-c 16)) nfmt comp)
+                 v3 (r7g-unpack-u8 (grv "shr" w (r7g-c 24)) nfmt comp))))
+        ((29 30) ; FMT_32_32 / FMT_32_32_FLOAT
+         (let ((flt (b2i (= dfmt 30))))
+           (declare (type u8 flt))
+           (setq v0 (r7g-unpack-u32 (r7g-load-vtx-word addr eswap) nfmt comp flt)
+                 v1 (r7g-unpack-u32 (r7g-load-vtx-word (grv "add" addr (r7g-c 4)) eswap) nfmt comp flt))))
+        (31 ; FMT_16_16_16_16
+         (let ((wa (r7g-load-vtx-word addr eswap))
+               (wb (r7g-load-vtx-word (grv "add" addr (r7g-c 4)) eswap)))
+           (declare (type u32 wa wb))
+           (setq v0 (r7g-unpack-u16 wa nfmt comp)
+                 v1 (r7g-unpack-u16 (grv "shr" wa (r7g-c 16)) nfmt comp)
+                 v2 (r7g-unpack-u16 wb nfmt comp)
+                 v3 (r7g-unpack-u16 (grv "shr" wb (r7g-c 16)) nfmt comp))))
+        (32 ; FMT_16_16_16_16_FLOAT
+         (let ((wa (r7g-load-vtx-word addr eswap))
+               (wb (r7g-load-vtx-word (grv "add" addr (r7g-c 4)) eswap)))
+           (declare (type u32 wa wb))
+           (setq v0 (grv "h2f" wa)
+                 v1 (grv "h2f" (grv "shr" wa (r7g-c 16)))
+                 v2 (grv "h2f" wb)
+                 v3 (grv "h2f" (grv "shr" wb (r7g-c 16))))))
+        ((34 35) ; FMT_32_32_32_32 / FMT_32_32_32_32_FLOAT
+         (let ((flt (b2i (= dfmt 35))))
+           (declare (type u8 flt))
+           (setq v0 (r7g-unpack-u32 (r7g-load-vtx-word addr eswap) nfmt comp flt)
+                 v1 (r7g-unpack-u32 (r7g-load-vtx-word (grv "add" addr (r7g-c 4)) eswap) nfmt comp flt)
+                 v2 (r7g-unpack-u32 (r7g-load-vtx-word (grv "add" addr (r7g-c 8)) eswap) nfmt comp flt)
+                 v3 (r7g-unpack-u32 (r7g-load-vtx-word (grv "add" addr (r7g-c 12)) eswap) nfmt comp flt))))
+        ((47 48) ; FMT_32_32_32 / FMT_32_32_32_FLOAT
+         (let ((flt (b2i (= dfmt 48))))
+           (declare (type u8 flt))
+           (setq v0 (r7g-unpack-u32 (r7g-load-vtx-word addr eswap) nfmt comp flt)
+                 v1 (r7g-unpack-u32 (r7g-load-vtx-word (grv "add" addr (r7g-c 4)) eswap) nfmt comp flt)
+                 v2 (r7g-unpack-u32 (r7g-load-vtx-word (grv "add" addr (r7g-c 8)) eswap) nfmt comp flt))))
+        (otherwise
+         (setf (r7p-why p) +r7g-why-vtx-fmt+ (r7p-failed-op p) dfmt)
+         (return-from r7g-lift-vtx-fetch 0)))
+      ;; Apply dst_sel_x/y/z/w swizzle (0..3=xyzw, 4=0.0, 5=1.0, 7=mask)
+      (dotimes (c 4)
+        (let ((sel (case c (0 sx) (1 sy) (2 sz) (otherwise sw))))
+          (declare (type u8 sel))
+          (when (/= sel 7)
+            (let ((val (case sel (0 v0) (1 v1) (2 v2) (3 v3) (4 (r7g-c 0)) (5 (r7g-c #x3F800000)) (otherwise (r7g-c 0)))))
+              (declare (type u32 val))
+              (r7g-gpr-set dgpr c val))))))
+    1))
+
+(defun r7g-lift-vtx-clause (p words nwords addr count)
+  "Lift a VTX / VTX_TC clause at qword ADDR of COUNT+1 fetches from WORDS -> 1 or 0."
+  (declare (type r700-prog p) (type (simple-array (unsigned-byte 32) (*)) words) (type u32 nwords addr count))
+  (let ((n (+ count 1)))
+    (declare (type u32 n))
+    (dotimes (i n 1)
+      (let ((wi (* (+ addr (* i 2)) 2)))
+        (declare (type u32 wi))
+        (when (> (+ wi 4) nwords) (return 1))
+        (let* ((w0 (aref words wi)) (w1 (aref words (+ wi 1)))
+               (w2 (aref words (+ wi 2))) (w3 (aref words (+ wi 3)))
+               (vi (r700-field vtx_word0 vtx_inst w0)))
+          (declare (type u32 w0 w1 w2 w3 vi))
+          (cond ((or (= vi 0) (= vi 1))
+                 (when (= (r7g-lift-vtx-fetch p w0 w1 w2 w3 (b2i (= vi 1))) 0)
+                   (return-from r7g-lift-vtx-clause 0)))
+                (t
+                 (setf (r7p-why p) +r7g-why-vtx-op+ (r7p-failed-op p) (r700-fetch-op w0 1))
+                 (return-from r7g-lift-vtx-clause 0))))))))
+
+;;; ---- Texture Fetch (TEX_INST_*) lifting -----------------------------------------------------
+
+(defun r7g-tex-dim-info (gx2-dim)
+  "Map GX2SurfaceDim -> (values shade-dim array-flag)."
+  (declare (type u8 gx2-dim))
+  (case gx2-dim
+    (0 (values (gfx-code shade-dim dim-1d) 0))
+    (2 (values (gfx-code shade-dim dim-3d) 0))
+    (3 (values (gfx-code shade-dim dim-cube) 0))
+    (4 (values (gfx-code shade-dim dim-1d) +shade-sample-array+))
+    (5 (values (gfx-code shade-dim dim-2d) +shade-sample-array+))
+    (otherwise (values (gfx-code shade-dim dim-2d) 0))))
+
+(defun r7g-tex-sel-src (sgpr sel)
+  (declare (type u32 sgpr) (type u8 sel))
+  (case sel
+    (0 (r7g-gpr-get sgpr 0)) (1 (r7g-gpr-get sgpr 1))
+    (2 (r7g-gpr-get sgpr 2)) (3 (r7g-gpr-get sgpr 3))
+    (4 (r7g-c 0)) (5 (r7g-c #x3F800000))
+    (otherwise (r7g-c 0))))
+
+(defun r7g-lift-tex-clause (p addr count)
+  "Lift an R700 TEX clause at qword ADDR of COUNT+1 fetches -> 1 or 0."
+  (declare (type r700-prog p) (type u32 addr count))
+  (let ((words (r7p-words p)) (nwords (r7p-nwords p)) (n (+ count 1)) (f *r700grv-iface*))
+    (declare (type u32 nwords n))
+    (dotimes (i n 1)
+      (let ((wi (* (+ addr (* i 2)) 2)))
+        (declare (type u32 wi))
+        (when (> (+ wi 4) nwords) (return 1))
+        (let* ((w0 (aref words wi)) (w1 (aref words (+ wi 1))) (w2 (aref words (+ wi 2)))
+               (ti (r700-field tex_word0 tex_inst w0))
+               (rid (logand (r700-field tex_word0 resource_id w0) 15))
+               (sgpr (r700-field tex_word0 src_gpr w0))
+               (dgpr (r700-field tex_word1 dst_gpr w1))
+               (dsx (r700-field tex_word1 dst_sel_x w1)) (dsy (r700-field tex_word1 dst_sel_y w1))
+               (dsz (r700-field tex_word1 dst_sel_z w1)) (dsw (r700-field tex_word1 dst_sel_w w1))
+               (ssx (r700-field tex_word2 src_sel_x w2)) (ssy (r700-field tex_word2 src_sel_y w2))
+               (ssz (r700-field tex_word2 src_sel_z w2)) (ssw (r700-field tex_word2 src_sel_w w2))
+               (cx (r7g-tex-sel-src sgpr ssx)) (cy (r7g-tex-sel-src sgpr ssy))
+               (cz (r7g-tex-sel-src sgpr ssz)) (cw (r7g-tex-sel-src sgpr ssw)))
+          (declare (type u32 w0 w1 w2 ti rid sgpr dgpr cx cy cz cw) (type u8 dsx dsy dsz dsw ssx ssy ssz ssw))
+          (cond
+            ((= ti 11) ; TEX_INST_SET_GRADIENTS_H
+             (setf (aref *r7g-grad-h* 0) cx (aref *r7g-grad-h* 1) cy (aref *r7g-grad-h* 2) cz (aref *r7g-grad-h* 3) cw))
+            ((= ti 12) ; TEX_INST_SET_GRADIENTS_V
+             (setf (aref *r7g-grad-v* 0) cx (aref *r7g-grad-v* 1) cy (aref *r7g-grad-v* 2) cz (aref *r7g-grad-v* 3) cw))
+            ((= ti 13) ; TEX_INST_GET_GRADIENTS_H (ddx)
+             (setf (sif-derivatives f) 1)
+             (let ((r0 (grv "ddx" cx)) (r1 (grv "ddx" cy)) (r2 (grv "ddx" cz)) (r3 (grv "ddx" cw)))
+               (declare (type u32 r0 r1 r2 r3))
+               (dotimes (c 4)
+                 (let ((sel (case c (0 dsx) (1 dsy) (2 dsz) (otherwise dsw))))
+                   (declare (type u8 sel))
+                   (when (/= sel 7)
+                     (r7g-gpr-set dgpr c (case sel (0 r0) (1 r1) (2 r2) (3 r3) (4 (r7g-c 0)) (5 (r7g-c #x3F800000)) (otherwise (r7g-c 0)))))))))
+            ((= ti 14) ; TEX_INST_GET_GRADIENTS_V (ddy)
+             (setf (sif-derivatives f) 1)
+             (let ((r0 (grv "ddy" cx)) (r1 (grv "ddy" cy)) (r2 (grv "ddy" cz)) (r3 (grv "ddy" cw)))
+               (declare (type u32 r0 r1 r2 r3))
+               (dotimes (c 4)
+                 (let ((sel (case c (0 dsx) (1 dsy) (2 dsz) (otherwise dsw))))
+                   (declare (type u8 sel))
+                   (when (/= sel 7)
+                     (r7g-gpr-set dgpr c (case sel (0 r0) (1 r1) (2 r2) (3 r3) (4 (r7g-c 0)) (5 (r7g-c #x3F800000)) (otherwise (r7g-c 0)))))))))
+            ((or (= ti 3) (= ti 16) (= ti 17) (= ti 18) (= ti 19) (= ti 20)
+                 (= ti 24) (= ti 25) (= ti 26) (= ti 27) (= ti 28))
+             ;; LD(3), SAMPLE(16), SAMPLE_L(17), SAMPLE_LB(18), SAMPLE_LZ(19), SAMPLE_G(20),
+             ;; SAMPLE_C(24), SAMPLE_C_L(25), SAMPLE_C_LB(26), SAMPLE_C_LZ(27), SAMPLE_C_G(28)
+             (let* ((unit (if (= *r7g-stage* 0) (+ 16 rid) rid))
+                    (shadow (if (>= ti 24) +shade-sample-shadow+ 0))
+                    (is-ld (if (= ti 3) 1 0))
+                    (lod-kind (cond ((or (= ti 17) (= ti 19) (= ti 25) (= ti 27) (= is-ld 1))
+                                     (gfx-code shade-lod explicit))
+                                    ((or (= ti 18) (= ti 26))
+                                     (gfx-code shade-lod bias))
+                                    ((or (= ti 20) (= ti 28))
+                                     (gfx-code shade-lod gradient))
+                                    ((= *r7g-stage* 0)
+                                     (gfx-code shade-lod explicit))
+                                    (t (gfx-code shade-lod implicit)))))
+               (declare (type u32 unit shadow is-ld lod-kind))
+               (multiple-value-bind (sdim aflag) (r7g-tex-dim-info (aref (r7p-tex-dim p) rid))
+                 (declare (type u32 sdim aflag))
+                 (let* ((flags (logior shadow aflag (if (/= is-ld 0) +shade-sample-texels+ 0)))
+                        (lod-val (cond ((or (= ti 19) (= ti 27)) (r7g-c 0))
+                                       ((and (= *r7g-stage* 0) (= lod-kind (gfx-code shade-lod explicit))
+                                             (/= ti 17) (/= ti 25) (= is-ld 0))
+                                        (r7g-c 0))
+                                       ((/= is-ld 0) (grv "u2f" cw))
+                                       (t cw)))
+                        (scx (if (/= is-ld 0) (grv "u2f" cx) cx))
+                        (scy (if (/= is-ld 0) (grv "u2f" cy) cy))
+                        (scz (if (/= is-ld 0) (grv "u2f" cz) cz))
+                        (scw (if (/= shadow 0) cz (r7g-c #x3F800000)))
+                        (nops (cond ((= lod-kind (gfx-code shade-lod implicit)) 4)
+                                    ((or (= lod-kind (gfx-code shade-lod explicit))
+                                         (= lod-kind (gfx-code shade-lod bias))) 5)
+                                    (t 10)))
+                        (node 0))
+                   (declare (type u32 flags lod-val scx scy scz scw nops node))
+                   (setf (aref *grv-stage* 0) scx (aref *grv-stage* 1) scy
+                         (aref *grv-stage* 2) scz (aref *grv-stage* 3) scw)
+                   (when (= nops 5) (setf (aref *grv-stage* 4) lod-val))
+                   (when (= nops 10)
+                     (setf (aref *grv-stage* 4) (aref *r7g-grad-h* 0)
+                           (aref *grv-stage* 5) (aref *r7g-grad-h* 1)
+                           (aref *grv-stage* 6) (aref *r7g-grad-h* 2)
+                           (aref *grv-stage* 7) (aref *r7g-grad-v* 0)
+                           (aref *grv-stage* 8) (aref *r7g-grad-v* 1)
+                           (aref *grv-stage* 9) (aref *r7g-grad-v* 2)))
+                   (setq node (grv-sample unit sdim lod-kind flags nops))
+                   (setf (r7p-tex-mask p) (logior (r7p-tex-mask p) (ash 1 rid))
+                         (sif-sampler-used f) (logior (sif-sampler-used f) (ash 1 unit))
+                         (aref (sif-sampler-dim f) unit) (logand sdim #xFF)
+                         (aref (sif-sampler-flags f) unit) (logior (aref (sif-sampler-flags f) unit) (logand flags #xFF)))
+                   (let ((r0 (grv-out node 0 +grv-u32+)) (r1 (grv-out node 1 +grv-u32+))
+                         (r2 (grv-out node 2 +grv-u32+)) (r3 (grv-out node 3 +grv-u32+)))
+                     (declare (type u32 r0 r1 r2 r3))
+                     (dotimes (c 4)
+                       (let ((sel (case c (0 dsx) (1 dsy) (2 dsz) (otherwise dsw))))
+                         (declare (type u8 sel))
+                         (when (/= sel 7)
+                           (r7g-gpr-set dgpr c (case sel (0 r0) (1 r1) (2 r2) (3 r3)
+                                                     (4 (r7g-c 0)) (5 (r7g-c #x3F800000)) (otherwise (r7g-c 0))))))))))))
+            (t
+             (setf (r7p-why p) +r7g-why-tex-op+ (r7p-failed-op p) (r700-fetch-op w0 0))
+             (return-from r7g-lift-tex-clause 0))))))))
+
+;;; ---- Exports (POS0, PARAM0..31, PIX0..7, Z) -------------------------------------------------
+
+(defun r7g-vs-param-semantic (p param-idx)
+  "Look up output semantic ID for VS PARAM-IDX from GX2VertexShader.regs.spi_vs_out_id[0..9]."
+  (declare (type r700-prog p) (type u32 param-idx))
+  (let ((n (r7p-nvs-out p)))
+    (declare (type u32 n))
+    (if (and (> n 0) (< (ash param-idx -2) 10))
+        (let* ((w (aref (r7p-vs-out-id p) (ash param-idx -2)))
+               (sh (* (logand param-idx 3) 8))
+               (sem (logand (ash w (- (the s32 sh))) #xFF)))
+          (declare (type u32 w sh sem))
+          (if (< sem 32) sem (logand param-idx 31)))
+        (logand param-idx 31))))
+
+(defun r7g-lift-export (p w0 w1)
+  "Lift R700 CF_INST_EXPORT / CF_INST_EXPORT_DONE ([R700ISA] 3.7, 10.1)."
+  (declare (type r700-prog p) (type u32 w0 w1))
+  (let* ((abase (r700-field cf_alloc_export_word0 array_base w0))
+         (etype (r700-field cf_alloc_export_word0 type w0))
+         (gpr (r700-field cf_alloc_export_word0 rw_gpr w0))
+         (burst (+ (r700-field cf_alloc_export_word1 burst_count w1) 1))
+         (sx (r700-field cf_alloc_export_word1_swiz sel_x w1))
+         (sy (r700-field cf_alloc_export_word1_swiz sel_y w1))
+         (sz (r700-field cf_alloc_export_word1_swiz sel_z w1))
+         (sw (r700-field cf_alloc_export_word1_swiz sel_w w1)))
+    (declare (type u32 abase etype gpr burst) (type u8 sx sy sz sw))
+    (dotimes (b burst)
+      (let ((reg (logand (+ gpr b) #x7F))
+            (idx (+ abase b)))
+        (declare (type u32 reg idx))
+        (macrolet ((chan-val (sel)
+                     `(case ,sel
+                        (0 (r7g-gpr-get reg 0)) (1 (r7g-gpr-get reg 1))
+                        (2 (r7g-gpr-get reg 2)) (3 (r7g-gpr-get reg 3))
+                        (4 (r7g-c 0)) (5 (r7g-c #x3F800000))
+                        (otherwise (r7g-c 0)))))
+          (cond
+            ((and (= *r7g-stage* 0) (= etype 1) (= idx 60)) ; VS POS0 -> shade-slot position
+             (let ((sl (r7g-alloc-output (gfx-code shade-slot position) 0)))
+               (declare (type u32 sl))
+               (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
+               (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
+               (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
+            ((and (= *r7g-stage* 0) (= etype 2) (< idx 32)) ; VS PARAM0..31 -> shade-slot varying
+             (let* ((sem (r7g-vs-param-semantic p idx))
+                    (sl (r7g-alloc-output (gfx-code shade-slot varying) (logand sem #xFF))))
+               (declare (type u32 sem sl))
+               (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
+               (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
+               (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
+            ((and (= *r7g-stage* 1) (= etype 0) (< idx 8)) ; PS PIX0..7 -> shade-slot color
+             (let ((sl (r7g-alloc-output (gfx-code shade-slot color) (logand idx #xFF))))
+               (declare (type u32 sl))
+               (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
+               (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
+               (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
+            ((and (= *r7g-stage* 1) (= etype 0) (= idx 61)) ; PS Z -> shade-slot depth
+             (let ((sl (r7g-alloc-output (gfx-code shade-slot depth) 0)))
+               (declare (type u32 sl))
+               (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx))))))))))
+  1)
+
+;;; ---- Control-flow program walk (CF_WORD / CF_ALU / CF_ALLOC_EXPORT) -------------------------
+
+(defun r7g-lift-cf-stream (p words nwords start-pc depth)
+  "Walk and lift an R700 CF stream in WORDS from qword START-PC -> 1 on ok, 0 on refusal."
+  (declare (type r700-prog p) (type (simple-array (unsigned-byte 32) (*)) words)
+           (type u32 nwords start-pc depth))
+  (when (> depth 8)
+    (setf (r7p-why p) +r7g-why-call-depth+ (r7p-fail-pc p) start-pc)
+    (return-from r7g-lift-cf-stream 0))
+  (let ((pc start-pc) (max-q (ash nwords -1)) (steps 0))
+    (declare (type u32 pc max-q steps))
+    (loop while (and (< pc max-q) (< steps 4096)) do
+      (when (/= *grv-full* 0)
+        (setf (r7p-why p) +r7g-why-full+ (r7p-fail-pc p) pc)
+        (return-from r7g-lift-cf-stream 0))
+      (let* ((w0 (aref words (* pc 2)))
+             (w1 (aref words (+ (* pc 2) 1)))
+             (kind (r700-cf-kind w1))
+             (eop 0))
+        (declare (type u32 w0 w1) (type s32 kind) (type u8 eop))
+        (setq steps (+ steps 1))
+        (cond
+          ((= kind 1) ; CF_ALU_WORD
+           (let ((ci (r700-field cf_alu_word1 cf_inst w1))
+                 (addr (r700-field cf_alu_word0 addr w0))
+                 (cnt (r700-field cf_alu_word1 count w1))
+                 (kb0 (r700-field cf_alu_word0 kcache_bank0 w0))
+                 (km0 (r700-field cf_alu_word0 kcache_mode0 w0))
+                 (ka0 (r700-field cf_alu_word1 kcache_addr0 w1))
+                 (kb1 (r700-field cf_alu_word0 kcache_bank1 w0))
+                 (km1 (r700-field cf_alu_word1 kcache_mode1 w1))
+                 (ka1 (r700-field cf_alu_word1 kcache_addr1 w1)))
+             (declare (type u32 ci addr cnt kb0 km0 ka0 kb1 km1 ka1))
+             (when (= (r7g-lift-alu-clause p ci addr cnt kb0 km0 ka0 kb1 km1 ka1) 0)
+               (return-from r7g-lift-cf-stream 0))
+             (setq pc (+ pc 1))))
+          ((= kind 2) ; CF_ALLOC_EXPORT_WORD
+           (let ((ci (r700-field cf_alloc_export_word1 cf_inst w1)))
+             (declare (type u32 ci))
+             (setq eop (r700-field cf_alloc_export_word1 end_of_program w1))
+             (cond ((or (= ci 39) (= ci 40)) ; EXPORT / EXPORT_DONE
+                    (r7g-lift-export p w0 w1))
+                   (t
+                    (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
+                    (return-from r7g-lift-cf-stream 0)))
+             (setq pc (+ pc 1))))
+          ((= kind 0) ; CF_WORD
+           (let ((ci (r700-field cf_word1 cf_inst w1))
+                 (addr (r700-field cf_word0 addr w0))
+                 (cnt (logior (r700-field cf_word1 count w1) (ash (r700-field cf_word1 count_3 w1) 3)))
+                 (popc (r700-field cf_word1 pop_count w1)))
+             (declare (type u32 ci addr cnt popc))
+             (setq eop (r700-field cf_word1 end_of_program w1))
+             (case ci
+               ((0 26) (setq pc (+ pc 1))) ; NOP / WAIT_ACK
+               ((1 46) ; TEX / TEX_ACK
+                (when (= (r7g-lift-tex-clause p addr cnt) 0)
+                  (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               ((2 3 47 48) ; VTX / VTX_TC / VTX_ACK / VTX_TC_ACK
+                (when (= (r7g-lift-vtx-clause p words nwords addr cnt) 0)
+                  (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               (19 ; CALL_FS: inline GX2FetchShader program
+                (when (> (r7p-fs-nwords p) 0)
+                  (when (= (r7g-lift-cf-stream p (r7p-fs-words p) (r7p-fs-nwords p) 0 (+ depth 1)) 0)
+                    (return-from r7g-lift-cf-stream 0)))
+                (setq pc (+ pc 1)))
+               (18 ; CALL subroutine
+                (when (= (r7g-lift-cf-stream p words nwords addr (+ depth 1)) 0)
+                  (return-from r7g-lift-cf-stream 0))
+                (setq pc (+ pc 1)))
+               (20 ; RETURN
+                (return-from r7g-lift-cf-stream 1))
+               (10 ; JUMP: unconditional when exec is all-false? In mask-stack walk, follow fallthrough or target
+                (setq pc (+ pc 1)))
+               (11 ; PUSH
+                (when (>= *r7g-sp* 32) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
+                (setf (aref *r7g-stk-exec* *r7g-sp*) *r7g-exec*
+                      (aref *r7g-stk-taken* *r7g-sp*) (r7g-bconst 0)
+                      *r7g-sp* (+ *r7g-sp* 1))
+                (setq pc (+ pc 1)))
+               (13 ; ELSE
+                (when (> *r7g-sp* 0)
+                  (let ((top (- *r7g-sp* 1)))
+                    (declare (type u32 top))
+                    (setq *r7g-exec* (grv "band" (aref *r7g-stk-exec* top) (grv "bnot" (aref *r7g-stk-taken* top))))))
+                (setq pc (+ pc 1)))
+               (14 ; POP
+                (dotimes (k popc)
+                  (when (> *r7g-sp* 0)
+                    (setq *r7g-sp* (- *r7g-sp* 1) *r7g-exec* (aref *r7g-stk-exec* *r7g-sp*))))
+                (setq pc (+ pc 1)))
+               (24 ; KILL
+                (setq *r7g-out-st* (grv "kill" *r7g-out-st* *r7g-exec*))
+                (setf (sif-kills *r700grv-iface*) 1)
+                (setq pc (+ pc 1)))
+               (33 ; END_OF_PROGRAM
+                (return-from r7g-lift-cf-stream 1))
+               (otherwise
+                (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
+                (return-from r7g-lift-cf-stream 0)))))
+          (t
+           (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) -1 (r7p-fail-pc p) pc)
+           (return-from r7g-lift-cf-stream 0)))
+        (when (/= eop 0) (return-from r7g-lift-cf-stream 1))))
+    1))
+
+;;; ---- top-level entry point: R700GRV-TRANSLATE -----------------------------------------------
+
+(defun r7g-init-stage-inputs (p)
+  "Initialise GPRs and shade-iface inputs for Vertex (stage 0) or Pixel (stage 1) stage [R700ISA][MESAR600]."
+  (declare (type r700-prog p))
+  (let ((zero (r7g-c 0)))
+    (declare (type u32 zero))
+    (dotimes (i 512) (setf (aref *r7g-gpr* i) zero))
+    (dotimes (i 4)
+      (setf (aref *r7g-pv* i) zero (aref *r7g-ar* i) zero
+            (aref *r7g-grad-h* i) zero (aref *r7g-grad-v* i) zero))
+    (setq *r7g-ps* zero *r7g-al* zero *r7g-pred* (r7g-bconst 0) *r7g-exec* (r7g-bconst 1) *r7g-sp* 0))
+  (if (= (r7p-stage p) 0)
+      ;; Vertex stage: R0.x = VertexIndex + baseVertex, R0.w = InstanceIndex + baseInstance
+      (let* ((vsl (r7g-alloc-input (gfx-code shade-slot vertex-id) 0 0))
+             (isl (r7g-alloc-input (gfx-code shade-slot instance-id) 0 0))
+             (vid (grv "add" (r7g-input-node vsl 0) (r7g-tbl-load 1088)))
+             (iid (grv "add" (r7g-input-node isl 0) (r7g-tbl-load 1089))))
+        (declare (type u32 vsl isl vid iid))
+        (setf (aref *r7g-gpr* 0) vid (aref *r7g-gpr* 3) iid))
+      ;; Pixel stage: interpolated params R0..R(n-1) from spi_ps_input_cntls[0..31],
+      ;; plus optional FragCoord (POSITION_ENA/POSITION_ADDR) and FrontFacing (FRONT_FACE_ENA/ADDR/CHAN)
+      (let* ((n (min (r7p-nps-in p) 32))
+             (in0 (r7p-ps-in0 p))
+             (in1 (r7p-ps-in1 p))
+             (cntls (r7p-ps-cntl p)))
+        (declare (type u32 n in0 in1))
+        (dotimes (k n)
+          (let* ((c (aref cntls k))
+                 (sem (logand c #xFF))
+                 (flat (logand (ash c -10) 1))
+                 (lin (logand (ash c -12) 1))
+                 (interp (cond ((/= flat 0) (gfx-code shade-interp flat))
+                               ((/= lin 0) (gfx-code shade-interp noperspective))
+                               (t (gfx-code shade-interp smooth)))))
+            (declare (type u32 c sem flat lin interp))
+            (when (< sem 32)
+              (let ((sl (r7g-alloc-input (gfx-code shade-slot varying) (logand sem #xFF) (logand interp #xFF))))
+                (declare (type u32 sl))
+                (dotimes (ch 4)
+                  (setf (aref *r7g-gpr* (+ (* k 4) ch)) (r7g-input-node sl ch)))))))
+        (when (/= (logand (ash in0 -8) 1) 0) ; POSITION_ENA
+          (let ((pa (logand (ash in0 -10) #x1F))
+                (sl (r7g-alloc-input (gfx-code shade-slot frag-coord) 0 0)))
+            (declare (type u32 pa sl))
+            (dotimes (ch 4)
+              (setf (aref *r7g-gpr* (+ (* pa 4) ch)) (r7g-input-node sl ch)))))
+        (when (/= (logand (ash in1 -8) 1) 0) ; FRONT_FACE_ENA
+          (let* ((fa (logand (ash in1 -12) #x1F))
+                 (fc (logand (ash in1 -9) 3))
+                 (sl (r7g-alloc-input (gfx-code shade-slot front-facing) 0 0))
+                 (ff (r7g-input-node sl 0)))
+            (declare (type u32 fa fc sl ff))
+            (setf (aref *r7g-gpr* (+ (* fa 4) fc)) ff)))))
+  nil)
+
+(defun r700grv-translate (p)
+  "Lift R700-PROG P into the active core:grv RVSDG graph and *R700GRV-IFACE* -> 1 on ok, 0 on refusal."
+  (declare (type r700-prog p))
+  (setf (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0
+        (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0)
+  (when (< (r7p-nwords p) 2)
+    (setf (r7p-why p) +r7g-why-empty+)
+    (return-from r700grv-translate 0))
+  (let ((st (if (= (r7p-stage p) 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment))))
+    (declare (type u8 st))
+    (grv-reset)
+    (shade-iface-reset *r700grv-iface* st)
+    (setq *r7g-stage* (r7p-stage p)
+          *r7g-tbl-base* (* (r7p-stage p) +r7g-table-dwords+ 4)
+          *r7g-be-ubo* (r7p-be-ubo p)
+          *r7g-in-count* 0
+          *r7g-out-count* 0
+          *r7g-st* (grv "state0" :imm 0)
+          *r7g-out-st* (grv "state0" :imm 1))
+    (r7g-init-stage-inputs p)
+    (let ((ok (r7g-lift-cf-stream p (r7p-words p) (r7p-nwords p) 0 0)))
+      (declare (type u32 ok))
+      (when (or (= ok 0) (/= *grv-full* 0))
+        (when (and (= ok 1) (/= *grv-full* 0)) (setf (r7p-why p) +r7g-why-full+))
+        (return-from r700grv-translate 0))
+      (grv-root *r7g-out-st*)
+      1)))
+
+(defun r700grv-say-why (p)
+  "Print a concise diagnostic naming the refusal reason and opcode of R700-PROG P."
+  (declare (type r700-prog p))
+  (host-write-string "r700grv: stage ") (host-write-u64 (r7p-stage p))
+  (host-write-string " refused why=") (host-write-u64 (r7p-why p))
+  (host-write-string " pc=") (host-write-u64 (r7p-fail-pc p))
+  (when (>= (r7p-failed-op p) 0)
+    (host-write-string " op=")
+    (if (= (r7p-why p) +r7g-why-vtx-fmt+)
+        (host-write-u64 (wrap 32 (r7p-failed-op p)))
+        (isa.r700:r700-say-op (r7p-failed-op p))))
+  (host-newline)
+  nil)

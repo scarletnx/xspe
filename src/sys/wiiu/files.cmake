@@ -3,7 +3,7 @@
 # clocks and cores (sched.lisp), Latte/Hollywood MMIO and display controller (latte.lisp),
 # memory map behind BATs (bus.lisp), TV picture hashing (present.lisp), Cafe OS's hooks on this
 # machine (cafehw.lisp, src/os/cafe), RPX/RPL and ELF32 loader (loader.lisp), and reset / run loop (loop.lisp).
-list(APPEND XSPE_LISP
+set(XSPE_WIIU_BASE
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}
@@ -14,3 +14,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/cafehw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
+list(APPEND XSPE_LISP ${XSPE_WIIU_BASE})
+if(XSPE_GPU_HAS_VK)
+    list(APPEND XSPE_LISP
+        ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/r700grv.lisp)
+endif()

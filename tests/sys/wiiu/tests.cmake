@@ -12,10 +12,19 @@ xspe_eval_test(wiiu_ownmem ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.li
     ${PROJECT_SOURCE_DIR}/src/sys/wiiu/package.lisp ${XSPE_CORE_BUSMAP} ${PROJECT_SOURCE_DIR}/src/sys/wiiu/bus.lisp)
 if(XSPE_MACHINE STREQUAL "wiiu")
     set(wiiu_t ${CMAKE_CURRENT_LIST_DIR})
-    set(wiiu_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_CAFE} ${XSPE_WIIU})
+    set(wiiu_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_CAFE} ${XSPE_WIIU_BASE})
     xspe_eval_test(wiiu_dev ${wiiu_lisp} ${wiiu_t}/dev.lisp)
     xspe_eval_test(wiiu_low ${wiiu_lisp} ${wiiu_t}/low.lisp ${wiiu_t}/run.lisp)
     xspe_lower_test(wiiu_low ${wiiu_lisp} ${wiiu_t}/low.lisp)
+    if(XSPE_GPU_HAS_VK)
+        xspe_eval_test(wiiu_r700grv
+            ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_R700} ${XSPE_SPIRV} ${XSPE_VK}
+            ${XSPE_PRESENT_VK} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+            ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/wiiu/r700grv.lisp
+            ${wiiu_t}/r700grv.lisp)
+        set_tests_properties(wiiu_r700grv PROPERTIES FIXTURES_REQUIRED "grvspv_plans_fix;texdec_spv_fix")
+    endif()
 endif()
 if(XSPE_MACHINE STREQUAL "wiiu" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
     find_package(Python3 COMPONENTS Interpreter QUIET)
