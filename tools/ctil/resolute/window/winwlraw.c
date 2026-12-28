@@ -893,13 +893,15 @@ static int ways_choose(void)
 	static const uint32_t o_time[] = { HC_WAYLAND_RAW_TIMING_TIMER, HC_WAYLAND_RAW_TIMING_NONE };
 	static const uint32_t o_rel[] = { HC_WAYLAND_RAW_RELEASE_EVENTFD, HC_WAYLAND_RAW_RELEASE_QUERY };
 	static const uint32_t o_guest[] = { HC_WAYLAND_RAW_GUEST_DMABUF, HC_WAYLAND_RAW_GUEST_COPY };
-	if (way_take(0, HOSTISA_WAYLAND_RAW_PICTURE, o_pic, 2, &way_picture) ||
-	    way_take(1, HOSTISA_WAYLAND_RAW_LATCH, o_latch, 3, &way_latch) ||
+	/* A multiplexer's windows (CTIL_WIN_N > 1, !WL_DIRECT) compile without direct dma-buf/syncobj paths
+	 * and show through wl_shm pictures even when XSPE_WINDOW_MODEL=native baked single-window facts. */
+	if (way_take(0, WL_DIRECT ? HOSTISA_WAYLAND_RAW_PICTURE : HC_WAYLAND_RAW_PICTURE_SHM, o_pic, 2, &way_picture) ||
+	    way_take(1, WL_DIRECT ? HOSTISA_WAYLAND_RAW_LATCH : HC_WAYLAND_RAW_LATCH_NONE, o_latch, 3, &way_latch) ||
 	    way_take(2, HOSTISA_WAYLAND_RAW_FIFO, o_fifo, 2, &way_fifo) ||
 	    way_take(3, HOSTISA_WAYLAND_RAW_TEARING, o_tear, 2, &way_tearing) ||
 	    way_take(4, HOSTISA_WAYLAND_RAW_TIMING, o_time, 2, &way_timing) ||
-	    way_take(5, HOSTISA_WAYLAND_RAW_RELEASE, o_rel, 2, &way_release) ||
-	    way_take(6, HOSTISA_WAYLAND_RAW_GUEST, o_guest, 2, &way_guest))
+	    way_take(5, WL_DIRECT ? HOSTISA_WAYLAND_RAW_RELEASE : HC_WAYLAND_RAW_RELEASE_QUERY, o_rel, 2, &way_release) ||
+	    way_take(6, WL_DIRECT ? HOSTISA_WAYLAND_RAW_GUEST : HC_WAYLAND_RAW_GUEST_COPY, o_guest, 2, &way_guest))
 		return -1;
 #if WL_LEASE
 	{

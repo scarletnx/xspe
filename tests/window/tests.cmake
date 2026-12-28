@@ -97,10 +97,13 @@ if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw)
     add_test(NAME window_wayland_raw
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -P ${window_t}/wayland.cmake)
-    # the multiplexer's two windows on the one connection (CTIL_WIN_N 2)
+    # the multiplexer's two windows on the one connection (CTIL_WIN_N 2), dynamic and with single-window baked facts
     add_test(NAME window_wayland_raw_mux
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DWINS=2 -P ${window_t}/wayland.cmake)
+    add_test(NAME window_wayland_raw_mux_baked
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DWINS=2 -DWAYS=muxbaked -P ${window_t}/wayland.cmake)
     # the ways as a build fixes them (the solver's constants): the floor's, and dma-buf pictures baked; and
     # tools/wlprobe's facts of the test's server; and self-hosted wl_seat / wl_keyboard / wl_pointer input
     foreach(ways floor baked probe seat)
