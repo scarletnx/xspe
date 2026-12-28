@@ -123,6 +123,17 @@
        (define-rec-guest-idiom :a64 a64id))))
 (define-a64-rec-idiom)
 
+;; A loaded image can supply ordinary pointer slots even without a single vtable.
+(defmacro define-a64-branch-image ()
+  (let ((pkg (find-package :os.horizon)))
+    (when (and pkg (find-symbol "NX-RTTI-POINTER-KIND" pkg)
+               (macro-function 'define-rec-branch-fold) (not (assoc :a64 *rec-guest-devirt*)))
+      (let ((reader (find-symbol "NX-RTTI" pkg)))
+        `(progn
+           (define-rec-branch-fold a64-ib :isa a64 :decode a64-decode :rtti ,reader :abi aapcs64)
+           (define-rec-guest-devirt :a64 a64-ib ,reader))))))
+(define-a64-branch-image)
+
 ;; A64 as a guest of the recompiler (guest.lisp): its emitters from (rec-host-tilings 'a64 'a64), its block
 ;; ends, an interpreter entry per instruction (rec_step_<index>: a direct call the host predicts),
 ;; its translator and lookup, its blocks linked, and an exit after RET, BR or BLR whose cells name other blocks

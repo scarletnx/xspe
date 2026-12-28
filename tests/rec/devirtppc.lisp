@@ -65,6 +65,7 @@
                               (format nil ": refused (~A), given #x~X, active #x~X"
                                       (nth dvq-refused *dv-refusals*) dvq-given dvq-active))
                              ((= k 0) "")
+                             ((= k 4) (format nil ": constant target #x~X" dvq-target))
                              ((= k 2) (format nil ": guarded on the vptr #x~X, target ~A, TOC #x~X, why ~D"
                                               core::dvp-guard (core::fn-name core::dvp-target) core::dvp-toc core::dvp-why))
                              (t (format nil ": ~A, target ~A, TOC #x~X, why ~D" (if (= k 1) "direct" "guarded on the slot")

@@ -947,20 +947,16 @@
                  (rec-code-gone)
                  nil)))))))
 
-;; PS3 PPU runtime devirtualisation (devirt.lisp, guest.lisp): declared when the PS3 loader's
-;; RTTI reader (src/sys/ps3/loader/rtti.lisp) is in the build and the host emitter prices a
-;; guarded exit below a plain indirect one (x86-64; not GameCube, not IA-32/A64, not standalone
-;; PPU tests without the loader, and never overriding a test fold declared before ppc.lisp).
+;; The loader gives the fold its image reader. The translator prices guarded exits separately,
+;; so a host without a guarded emitter can still use a proven target.
 (defmacro define-ppc-devirt ()
   (let* ((pkg (find-package :sys.ps3.loader))
          (rtti (and pkg (find-symbol "PS3-RTTI" pkg)))
-         (nvt (and pkg (find-symbol "PS3-RTTI-NVT" pkg)))
-         (pc-bytes (getf (guest-context :ppu) :pc-bytes)))
+         (nvt (and pkg (find-symbol "PS3-RTTI-NVT" pkg))))
     (when (and rtti nvt
                (not (rec-gc "GC-STEPS"))
                (not (assoc :ppu *rec-guest-devirt*))
-               (macro-function 'define-rec-devirt)
-               (rec-devirt-plan (list 'ps3-dv rtti pc-bytes) nil nil))
+               (macro-function 'define-rec-devirt))
       `(progn
          (define-rec-devirt ps3-dv :isa isa.ppc::ppu :decode isa.ppc:ppu-decode :rtti ,rtti :abi ppc64-elf)
          (define-rec-guest-devirt :ppu ps3-dv ,rtti)))))

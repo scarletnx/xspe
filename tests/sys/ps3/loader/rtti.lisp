@@ -134,6 +134,10 @@
 (let ((n (make-rtti-elf +rt-elf+)))
   (check "loaded" (ldr-load-elf +rt-elf+ n) ldr-ok))
 (setq *fmt-verbose* 1)
+(check "pointer slots honour PT_LOAD permissions, holes and boundaries"
+       (list (ps3-rtti-pointer-kind #x100FC 4) (ps3-rtti-pointer-kind #x100FE 4)
+             (ps3-rtti-pointer-kind #x18000 4) (ps3-rtti-pointer-kind #x20240 4))
+       '(1 0 0 2))
 (check "the static symbol table" (list *elf-symbol-count* *elf-names-size*)
        (list (1+ (length *rt-syms*)) (1+ (loop for s in *rt-syms* sum (1+ (length (first s)))))))
 (check "vtable symbols kept: the defined ones whose names are vtables'" ps3-vtsym-nsym 13)

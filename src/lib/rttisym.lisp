@@ -85,7 +85,7 @@
                  (type (simple-array u64 (,modules)) %s-mod-lo %s-mod-hi %s-mod-code-lo %s-mod-code-hi)
                  (type (simple-array u64 (,pieces)) %s-piece-lo %s-piece-hi)
                  (type (simple-array u32 (,pieces)) %s-piece-mod)
-                 (type (simple-array u8 (,pieces)) %s-piece-vt)
+                 (type (simple-array u8 (,pieces)) %s-piece-vt %s-piece-access)
                  (type (simple-array u64 (,symbols)) %s-sym-lo %s-sym-hi %s-sym-name)
                  (type (simple-array u32 (,symbols)) %s-sym-mod %s-sym-other %s-order)
                  (type (simple-array u8 (,symbols)) %s-sym-kind %s-sym-state)
@@ -100,6 +100,8 @@
         (defparameter %s-piece-lo (make-array ,pieces :element-type '(unsigned-byte 64) :initial-element 0))
         (defparameter %s-piece-hi (make-array ,pieces :element-type '(unsigned-byte 64) :initial-element 0))
         (defparameter %s-piece-mod (make-array ,pieces :element-type '(unsigned-byte 32) :initial-element 0))
+        (defparameter %s-piece-access (make-array ,pieces :element-type '(unsigned-byte 8) :initial-element 0)
+          "1 read-only, 2 writable or unspecified. Independent of the vtable search ranges.")
         (defparameter %s-piece-vt (make-array ,pieces :element-type '(unsigned-byte 8) :initial-element 0)
           "1: its module's vtables are looked for in it by shape when the module names none")
         (defparameter %s-nsym 0 "vtable symbols kept")
@@ -161,20 +163,39 @@
                 (setq %s-nmod (+ m 1))
                 m)))
 
-        (defun %s-piece (m lo hi vt)
+        (defun %s-piece-access-add (m lo hi vt access)
           "[LO, HI) loaded for module M, VT 1 where its vtables are looked for by shape -> 1, 0 when the table is
            full"
-          (declare (type u32 m) (type u64 lo hi) (type u8 vt))
+          (declare (type u32 m) (type u64 lo hi) (type u8 vt access))
           (cond ((>= m %s-nmod) 0)
                 ((>= %s-npiece ,pieces)
                  (say 1 "rtti: a loaded range past the " (udec ,pieces) " the table holds: [" (hex lo ,digits) ", "
                       (hex hi ,digits) ") is not the image")
                  0)
                 (t (setf (aref %s-piece-lo %s-npiece) lo (aref %s-piece-hi %s-npiece) hi
+                         (aref %s-piece-access %s-npiece) access
                          (aref %s-piece-mod %s-npiece) m (aref %s-piece-vt %s-npiece) vt
                          (aref %s-mod-lo m) (min (aref %s-mod-lo m) lo) (aref %s-mod-hi m) (max (aref %s-mod-hi m) hi))
                    (setq %s-npiece (+ %s-npiece 1))
                    1)))
+
+        (defun %s-piece (m lo hi vt)
+          (declare (type u32 m) (type u64 lo hi) (type u8 vt))
+          (%s-piece-access-add m lo hi vt 2))
+
+        (defun %r-pointer-kind (a n)
+          "Classify a complete word, never gaps between pieces or the hull of the vtable search.
+           A writable overlap prevents a proof even if it covers only part of the word."
+          (declare (type u64 a n))
+          (let ((mapped 0) (kind 1))
+            (declare (type u8 mapped kind))
+            (dotimes (p %s-npiece)
+              (let ((lo (aref %s-piece-lo p)) (hi (aref %s-piece-hi p)))
+                (declare (type u64 lo hi))
+                (when (= (%r-in a lo hi n) 1) (setq mapped 1))
+                (when (and (< a hi) (or (>= a lo) (< (- lo a) n)) (= (aref %s-piece-access p) 2))
+                  (setq kind 2))))
+            (if (= mapped 1) kind 0)))
 
         (defun %s-kind (name)
           "0 when the name at NAME names no vtable, 1 2 3 a type_info class's (__class, __si, __vmi), 4 another

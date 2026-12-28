@@ -60,6 +60,15 @@
         (setq aps (reverse aps))
         (loop for f in *vc-fns* for k from 1
               do (code (vc-fn f) (list (vc-word 'isa.a64::movz-64 :rd 0 :imm16 k :hw 0) (vc-word 'isa.a64::ret :rn 30))))
+        ;; A constant and two ordinary pointer slots, outside the vtables.
+        (word #x102800 (vc-fn :base-foo))
+        (word #x103A00 (vc-fn :base-foo))
+        (loop for pc in '(#x100900 #x100940 #x100980)
+              for addr in (list (vc-fn :base-foo) #x102800 #x103A00)
+              do (code pc (append (list (vc-word 'isa.a64::movz-64 :rd 1 :imm16 (ldb (byte 16 0) addr) :hw 0)
+                                        (vc-word 'isa.a64::movk-64 :rd 1 :imm16 (ldb (byte 16 16) addr) :hw 1))
+                                  (unless (= pc #x100900) (list (vc-word 'isa.a64::ldr-64-uimm :rt 1 :rn 1 :imm12 0)))
+                                  (list (vc-word 'isa.a64::blr :rn 1) (vc-word 'isa.a64::brk :imm16 0)))))
         (let ((der (nth 1 aps)) (obj2 #x103810))
           ;; a constructor's store of Derived's vptr in the object at x0, then the call through slot 1: proven
           (code #x100800 (list (vc-word 'isa.a64::movz-64 :rd 8 :imm16 (ldb (byte 16 0) der) :hw 0)
@@ -204,6 +213,15 @@
   (host-write-string ", guarded on the vptr ") (host-write-udec (aref dvf-counts 3))
   (host-write-string ", guarded on the slot ") (host-write-udec (aref dvf-counts 4))
   (host-newline)
+  (rec-lookup #x100900)
+  (host-write-string "constant exit targets ") (host-write-udec *rec-blk-exit-n*) (host-newline)
+  (vc-phase "constant" #x100900 0 3)
+  (rec-lookup #x100940)
+  (host-write-string "read-only exit targets ") (host-write-udec *rec-blk-exit-n*) (host-newline)
+  (vc-phase "read-only pointer" #x100940 0 4)
+  (vc-phase "writable pointer" #x100980 0 4)
+  (host-wmem-write64 #x103A00 +vc-leaf-bar+)
+  (vc-phase "writable pointer changed" #x100980 0 4)
   0)
 
 #-ctil (main)

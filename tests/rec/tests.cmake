@@ -845,7 +845,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_x86_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest devirt idiom emitidiom place discover a64)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64_x86
@@ -867,7 +867,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     if(at LESS 0)
         message(FATAL_ERROR "rec_a64_devirt: rec_a64_x86's files have no src/rec/a64.lisp to put the fold before")
     endif()
-    list(INSERT rec_a64_devirt_lisp ${at} ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp ${CMAKE_CURRENT_LIST_DIR}/a64devirtfold.lisp)
+    list(INSERT rec_a64_devirt_lisp ${at} ${CMAKE_CURRENT_LIST_DIR}/a64devirtfold.lisp)
     add_test(NAME rec_a64_devirt
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64_devirt.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
@@ -917,7 +917,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_fastmem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_fastmem_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest devirt idiom emitidiom place discover a64)
         list(APPEND rec_fastmem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_fastmem_fault
@@ -1154,6 +1154,9 @@ xspe_eval_test(rec_devirt_ppc ${XSPE_CORE} ${rec_devirt_ppc_isa} ${XSPE_ISEL_COR
 xspe_lower_run(rec_discover rec_discover NO_ECL ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/discover.lisp
     ${CMAKE_CURRENT_LIST_DIR}/discover.lisp)
+xspe_eval_test(rec_ibranch ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp ${CMAKE_CURRENT_LIST_DIR}/ibranch.lisp)
 # declarative DEFINSN loop-idiom recognition (src/rec/idiom.lisp) across 5 guest ISAs (A64, PPU, A32, CBC, RV64):
 # proves zero hardcoded guest opcodes and formal soundness rejection on all 5 ISAs
 xspe_rv64_files(rec_idiom_rv64_isa rv64g)

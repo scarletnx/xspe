@@ -10,6 +10,7 @@ rtti: _ZTV8Straddle [00020FF8, 00021008) leaves the module's image: refused
 rtti: _ZTV4Tiny [000202C0, 000202C4) is smaller than a vtable's header (8 bytes): refused
 rtti: 13 vtable symbols, 7 accepted, 5 refused, 1 aliased; 8 vtables, 4 classes
 ok loaded
+ok pointer slots honour PT_LOAD permissions, holes and boundaries
 ok the static symbol table
 ok vtable symbols kept: the defined ones whose names are vtables'
 ok accepted, refused, aliases

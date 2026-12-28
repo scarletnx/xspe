@@ -1,0 +1,26 @@
+;;;; ibranch.lisp - indirect targets without class or vtable information
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :core)
+(define-rtti ib :abi aapcs64 :read img-read :classes 8 :vtables 8 :bases 8 :sites 8)
+(img-clear 0)
+(ib-reset)
+(ib-ranges #x100000 #x104000 #x101000 #x103000 #x100000 #x101000)
+(img-put 8 #x102008 #x100040)
+(img-put 8 #x103008 #x100060)
+
+(in-package :rec)
+(define-rec-branch-fold plain :isa isa.a64::a64 :decode isa.a64:a64-decode)
+(define-rec-branch-fold image :isa isa.a64::a64 :decode isa.a64:a64-decode :rtti core::ib :abi aapcs64)
+
+(defun ib-word (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+
+(dolist (a '(#x100020 #x102000 #x103000 #x104000))
+  (plain-begin)
+  (image-begin)
+  (let ((pc #x100800) (p 0) (q 0))
+    (dolist (word (append (list (ib-word 'isa.a64::movz-64 :rd 1 :imm16 (ldb (byte 16 0) a) :hw 0)
+                                (ib-word 'isa.a64::movk-64 :rd 1 :imm16 (ldb (byte 16 16) a) :hw 1))
+                          (unless (= a #x100020) (list (ib-word 'isa.a64::ldr-64-uimm :rt 1 :rn 1 :imm12 1)))
+                          (list (ib-word 'isa.a64::blr :rn 1))))
+      (setq p (plain-step word pc) q (image-step word pc) pc (+ pc 4)))
+    (format t "#x~X: registers ~D #x~X, image ~D #x~X~%" a p plain-target q image-target)))

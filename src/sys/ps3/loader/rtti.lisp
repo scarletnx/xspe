@@ -29,6 +29,7 @@
 (define-rtti-symbols ps3-vtsym :rtti ps3-rtti :abi ppc64-elf :byte ps3-rtti-byte)
 
 (defconstant pf-x 1)
+(defconstant pf-w 2)
 
 (defun elf-rtti-module (elf)
   "the executable as PS3-VTSYM's module: its segments, its code, where its vtables are looked for by shape -> the
@@ -54,7 +55,8 @@
                (hi (+ lo (guest-ref elf64-phdr memsz ph))))
           (declare (type u64 lo hi))
           (when (and (= (guest-ref elf64-phdr type ph) pt-load) (< lo hi))
-            (ps3-vtsym-piece m lo hi (if (logtest (guest-ref elf64-phdr flags ph) pf-x) 0 1)))))
+            (let ((flags (guest-ref elf64-phdr flags ph)))
+              (ps3-vtsym-piece-access-add m lo hi (if (logtest flags pf-x) 0 1) (if (logtest flags pf-w) 2 1))))))
       m)))
 
 (defun elf-rtti-symbols (elf size m)

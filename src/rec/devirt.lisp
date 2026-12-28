@@ -70,6 +70,12 @@
 ;;;; PREFIX-ACTIVE; the step then gives 0, counted among the none and in
 ;;;; PREFIX-COUNTS's last entry.
 ;;;;
+;;;; Without a slot, a branch through a known cell gives 4 (direct), through
+;;;; a sampled image word 5 (guarded). PREFIX-TARGET is the computed next pc
+;;;; for all decisions. Only a proven value enters KN: a writable pointer's
+;;;; address travels through copies in KV under a separate mask, and is read
+;;;; only at the branch. No reader means register constants alone.
+;;;;
 ;;;; The decision then feeds the same call decision as any statically known
 ;;;; call (dethunking, an :inline hook's plan, a :via :vtable hook's slot):
 ;;;; the target is a guest address like a BL's. The host code of a guarded
@@ -284,7 +290,10 @@
            (isel::*guarded-effects* (append '("MEM-WRITE" "WMEM-WRITE") isel::*guarded-effects*))
            (pc (getf (find-control (insn-isa insn) nil) :pc))
            (npc (list :place (getf (find-control (insn-isa insn) nil) :npc)))
-           (w (ignore-errors (list (isel::guest-writes insn assume :traps t))))
+           ;; Atomic read-modify-write returns the old memory value and can alias a saved vptr.
+           ;; Never evaluate that effect in the translator or keep facts across it.
+           (w (when (member (getf (insn-atomic insn) :op) '(nil :load :store))
+                (ignore-errors (list (isel::guest-writes insn assume :traps t)))))
            (branch (and w (assoc npc (first w) :test #'equal) t)))
       (values (if w
                   (loop for p in (first w)
@@ -632,21 +641,24 @@
 ;;; cell, the stores, then each write in order (where its condition is not known, the cell unknown).
 
 (defmacro define-rec-devirt (prefix &key isa decode rtti abi gprs)
+  `(define-rec-branch-fold ,prefix :isa ,isa :decode ,decode :rtti ,rtti :abi ,abi :gprs ,gprs))
+
+(defmacro define-rec-branch-fold (prefix &key isa decode rtti abi gprs)
   (let* ((isa-sym isa)
          (ctrl (find-control isa-sym nil))
          (pc (getf ctrl :pc))
-         (om (or (abi-object-model abi) (error "define-rec-devirt: the ABI ~(~A~) has no C++ object model" abi)))
+         (om (and abi (abi-object-model abi)))
          (fp (getf om :function-pointer))
          (desc (eq (getf fp :kind) :descriptor))
          (mb (getf fp :mode-bit))
-         (vptr-off (getf om :vptr)) (pbytes (getf om :pointer-bytes)) (pbits (* 8 pbytes))
+         (vptr-off (getf om :vptr)) (pbytes (getf om :pointer-bytes)) (pbits (and pbytes (* 8 pbytes)))
          (vt (getf om :vtable)) (slot0 (getf vt :slot0)) (sb (getf vt :slot-bytes))
          (gpr-file (find :gpr (core::find-regs isa-sym nil) :key #'core::rf-role))
          (gprs (or gprs (and gpr-file (core::rf-count gpr-file))
                    (error "define-rec-devirt: ~S declares no :gpr register file (DEFREGS) and no :gprs was given" isa)))
          (n (lambda (s) (dv-name prefix s)))
          (rt (lambda (s) (intern (format nil "~A-~A" (symbol-name rtti) s) (symbol-package rtti)))))
-    (unless (member (getf fp :kind) '(:address :descriptor))
+    (unless (or (null rtti) (member (getf fp :kind) '(:address :descriptor)))
       (error "define-rec-devirt: the ABI ~(~A~)'s function pointers are ~S; the fold reads (:kind :address) and ~
               (:kind :descriptor)" abi fp))
     (let* ((insns (isa-insn-list isa-sym))
@@ -669,6 +681,7 @@
                                                      maximize (count :cell ops :key #'first)))))
            (nscratch (min most (- 64 (+ z 1))))
            (ncells (+ z 1 nscratch))
+           (target (funcall n "TARGET")) (sample (funcall n "SAMPLE"))
            (kn (funcall n "KN")) (kv (funcall n "KV")) (vp (funcall n "VP")) (vf (funcall n "VF")) (vv (funcall n "VV"))
            (sl (funcall n "SL")) (so (funcall n "SO")) (sf (funcall n "SF")) (sv (funcall n "SV")) (en (funcall n "EN"))
            (cs (funcall n "CS")) (cv (funcall n "CV")) (counts (funcall n "COUNTS"))
@@ -680,6 +693,7 @@
            (tand (funcall n "TAND"))
            (defer (funcall n "DEFER"))
            (bcounts (funcall n "BCOUNTS"))
+           (classify (and rtti (find-symbol (format nil "~A-POINTER-KIND" (symbol-name rtti)) (symbol-package rtti))))
            (in-ro (lambda (a) `(= (,(funcall rt "IN") ,a ,(funcall rt "RO-LO") ,(funcall rt "RO-HI") ,pbytes) 1)))
            (helpers nil)
            (helper-tab (make-hash-table :test 'equal))
@@ -729,7 +743,40 @@
                                                             (wrap 64 ,(dv-expr e ctx kv c 'dv-flip))))
                                            sides))
                              (setq ,mode (ldb (byte 1 ,mb) ,cval))
-                             (setq dv-k (,refuse 3 ,cval ,(funcall rt "TARGET")))))))))
+                             (setq dv-k (,refuse 3 ,cval ,target))))))))
+               (branch-code (o ops test)
+                 (destructuring-bind (c e) (cddr o)
+                   `(unless (= ,test 0)
+                      (let ((dv-k ,(if rtti `(,decide ,c) 255)))
+                        (declare (type u8 dv-k))
+                        (cond
+                          ,@(when rtti
+                              `(((/= dv-k 255)
+                                 (setq ,target ,(funcall rt "TARGET"))
+                                 (when (> dv-k 0)
+                                   (let ((dv-to (wrap 64 ,(dv-expr e ctx kv c cval))))
+                                     (unless (= dv-to ,target)
+                                       (setq dv-k (,refuse 1 dv-to ,target)))))
+                                 ,@(when mb (mode-check ops c))
+                                 (,count dv-k))))
+                          ((logbitp ,c ,kn)
+                           (setq ,cval (aref ,kv ,c) dv-k 4))
+                          ,@(when rtti
+                              `(((logbitp ,c ,sample)
+                                 (setq ,cval (,(funcall rt "WORD") (aref ,kv ,c)) dv-k 5))))
+                          (t (setq dv-k 0)))
+                        (when (>= dv-k 4)
+                          (setq ,target (wrap 64 ,(dv-expr e ctx kv c cval)))
+                          ,@(when desc
+                              `((unless (= (,(funcall rt "CODE-P") ,target) 1)
+                                  (setq dv-k (,refuse 2 ,cval ,target)))))
+                          ,@(when mb
+                              `((unless (= ,target (logandc2 ,cval ,(ash 1 mb)))
+                                  (setq dv-k (,refuse 1 ,cval ,target)))
+                                ,@(mode-check ops c)))
+                          ;; A test unresolved by the word still needs a guard.
+                          (when (and (= dv-k 4) (/= ,test 1)) (setq dv-k 5)))
+                        (setq result dv-k)))))
                (leaf-code (ops)
                  (let* ((conds (remove-duplicates (loop for o in ops unless (eq (first o) :all) collect (op-conds o))
                                                   :test #'equal))
@@ -744,17 +791,7 @@
                       ;; the branch, through the cells as they were
                       ,@(loop for o in ops
                               when (eq (first o) :branch)
-                                collect (destructuring-bind (c e) (cddr o)
-                                          `(unless (= ,(funcall tri o) 0)
-                                             (let ((dv-k (,decide ,c)))
-                                               (unless (= dv-k 255)
-                                                 (when (> dv-k 0)
-                                                   (let ((dv-to (wrap 64 ,(dv-expr e ctx kv c cval))))
-                                                     (unless (= dv-to ,(funcall rt "TARGET"))
-                                                       (setq dv-k (,refuse 1 dv-to ,(funcall rt "TARGET"))))))
-                                                 ,@(when mb (mode-check ops c))
-                                                 (,count dv-k)
-                                                 (setq result dv-k))))))
+                                collect (branch-code o ops (funcall tri o)))
                       ;; each cell's new facts, into its scratch cell
                       ,@(when fits
                           (loop for (o . s) in scratch
@@ -775,18 +812,20 @@
                                                           ,plain)
                                                      plain))))
                                             (:load
-                                             (destructuring-bind (bits addr base) args
-                                               (let ((b (or base z)))
-                                                 `(,load ,s ,b ,bits
-                                                         (wrap 64 ,(dv-expr addr ctx kv))
-                                                         (wrap 64 ,(dv-expr (if base (dv-subst-cell addr ctx base 0)
-                                                                                    addr)
-                                                                            ctx kv))))))))))
+                                             (if (not rtti)
+                                                 `(,clear ,s)
+                                                 (destructuring-bind (bits addr base) args
+                                                   (let ((b (or base z)))
+                                                     `(,load ,s ,b ,bits
+                                                             (wrap 64 ,(dv-expr addr ctx kv))
+                                                             (wrap 64 ,(dv-expr (if base (dv-subst-cell addr ctx base 0)
+                                                                                        addr)
+                                                                                ctx kv)))))))))))
                       ;; the stores
                       ,@(loop for o in ops
                               when (eq (first o) :store-any)
                                 collect `(unless (= ,(funcall tri o) 0) (setq ,cs 0))
-                              when (eq (first o) :store)
+                              when (and rtti (eq (first o) :store))
                                 collect (destructuring-bind (bits addr base v) (cddr o)
                                           (let ((vcells (and v (dv-reads v ctx))))
                                             `(,store ,(or base z) ,bits
@@ -849,11 +888,13 @@
         (let ((cases (loop for (i . p) in plans
                            collect (dv-call-with-insn i (lambda () (insn-code i p))))))
           `(progn
-             (declaim (type u64 ,kn ,vp ,sl ,en ,cs ,given ,active ,cval) (type u8 ,refused ,mode ,defer)
+             (declaim (type u64 ,target ,sample ,kn ,vp ,sl ,en ,cs ,given ,active ,cval) (type u8 ,refused ,mode ,defer)
                       (type (simple-array u64 (,ncells)) ,kv ,vv ,so ,sv ,cv)
                       (type (simple-array u8 (,ncells)) ,vf ,sf) (type (simple-array u64 (6)) ,counts ,bcounts))
-             (define-tls ,kn ,kv ,vp ,vf ,vv ,sl ,so ,sf ,sv ,en ,cs ,cv
+             (define-tls ,target ,sample ,kn ,kv ,vp ,vf ,vv ,sl ,so ,sf ,sv ,en ,cs ,cv
                          ,refused ,given ,active ,cval ,mode ,defer ,bcounts)
+             (defparameter ,target 0 "branch destination for the current decision")
+             (defparameter ,sample 0 "cells carrying a writable pointer slot address, never a proven value")
              (defparameter ,kn ,(ash 1 z) "a bit for each cell whose value is known (Z's always)")
              (defparameter ,kv (make-array ,ncells :element-type '(unsigned-byte 64) :initial-element 0))
              (defparameter ,vp 0 "a bit for each cell that holds a vptr")
@@ -886,7 +927,7 @@
                (declare (type u32 c))
                (let ((b (ash 1 c)))
                  (declare (type u64 b))
-                 (setq ,kn (logandc2 ,kn b) ,vp (logandc2 ,vp b) ,sl (logandc2 ,sl b) ,en (logandc2 ,en b)
+                 (setq ,sample (logandc2 ,sample b) ,kn (logandc2 ,kn b) ,vp (logandc2 ,vp b) ,sl (logandc2 ,sl b) ,en (logandc2 ,en b)
                        ,cs (logandc2 ,cs b)))
                nil)
              (defun ,keep (c s)
@@ -895,6 +936,7 @@
                (,clear c)
                (let ((b (ash 1 c)))
                  (declare (type u64 b))
+                 (when (logbitp s ,sample) (setq ,sample (logior ,sample b)))
                  (when (logbitp s ,kn) (setq ,kn (logior ,kn b)))
                  (when (logbitp s ,vp) (setq ,vp (logior ,vp b)))
                  (when (logbitp s ,sl) (setq ,sl (logior ,sl b)))
@@ -919,20 +961,26 @@
                (declare (type u8 a b))
                (cond ((or (= a 0) (= b 0)) 0) ((and (= a 1) (= b 1)) 1) (t 2)))
              (defun ,all ()
-               (setq ,kn ,(ash 1 z) ,vp 0 ,sl 0 ,en 0 ,cs 0)
+               (setq ,sample 0 ,kn ,(ash 1 z) ,vp 0 ,sl 0 ,en 0 ,cs 0)
                (setf (aref ,kv ,z) 0)
                nil)
-             (defun ,load (s b bits a off)
+             ,@(when rtti
+                 `((defun ,load (s b bits a off)
                "cell S's facts after a load of BITS bits at A, OFF bytes from cell B's value"
                (declare (type u32 s b bits) (type u64 a off))
                (,clear s)
                (let ((bk (logbitp b ,kn)) (bv (aref ,kv b)) (bvp (logbitp b ,vp)) (bvf (aref ,vf b)) (bvv (aref ,vv b))
                      (bsl (logbitp b ,sl)) (ben (logbitp b ,en)) (bcs (logbitp b ,cs)) (bcv (aref ,cv b)) (m (ash 1 s)))
                  (declare (type u64 bv bvv bcv m) (type u8 bvf) (ignorable bsl ben))
-                 ;; a word of read-only data at a known address: a constant
-                 (when (and bk (= bits ,pbits) ,(funcall in-ro 'a))
-                   (setf (aref ,kv s) (,(funcall rt "WORD") a))
-                   (setq ,kn (logior ,kn m)))
+                 (when (and bk (= bits ,pbits))
+                   (case ,(if classify
+                              `(,classify a ,pbytes)
+                              `(cond (,(funcall in-ro 'a) 1)
+                                     ((= (,(funcall rt "IN") a ,(funcall rt "IMG-LO") ,(funcall rt "IMG-HI") ,pbytes) 1) 2)
+                                     (t 0)))
+                     (1 (,known s (,(funcall rt "WORD") a)))
+                     (2 (setf (aref ,kv s) a)
+                        (setq ,sample (logior ,sample m)))))
                  (cond
                    ,@(when desc
                        ;; the code word of the descriptor a slot gives: the slot's entry
@@ -941,11 +989,11 @@
                           (setq ,sl (logior ,sl m) ,en (logior ,en m)))))
                    ((/= bits ,pbits) nil)
                    ;; the vptr: from the object's constructor store, or its word read now
-                   ((and (= off ,vptr-off) (or bcs bk))
-                    (let ((v (if bcs bcv (,(funcall rt "WORD") a))))
+                   ((and (= off ,vptr-off) (or bcs (logbitp s ,sample) (logbitp s ,kn)))
+                    (let ((v (cond (bcs bcv) ((logbitp s ,kn) (aref ,kv s)) (t (,(funcall rt "WORD") a)))))
                       (unless (= (,(funcall rt "VTABLE-OF") v) #xFFFFFFFF)
                         (setf (aref ,vf s) (cond (bcs 1)
-                                                 (,(funcall in-ro 'a) 1)
+                                                 ((logbitp s ,kn) 1)
                                                  (t 2))
                               (aref ,vv s) v)
                         (setq ,vp (logior ,vp m)))))
@@ -1018,7 +1066,7 @@
                                            (,(funcall rt "SLOT-RAW") (aref ,sv c) (floor (- (aref ,so c) ,slot0) ,sb))
                                            0)
                                        (if (= k 0) 0 ,(funcall rt "TARGET")))))))
-                     (t 255)))
+                     (t 255)))))
              (defun ,count (k)
                (declare (type u8 k))
                (if (= ,defer 1)
@@ -1040,25 +1088,21 @@
                (setq ,defer 0)
                (,all))
              (defun ,(funcall n "BEGIN-DEFERRED") ()
-               (unless (= ,(funcall rt "NVT") 0)
-                 (setq ,defer 1)
-                 (dotimes (i 6) (setf (aref ,bcounts i) 0))
-                 (,all))
-               nil)
+               (setq ,defer 1)
+               (dotimes (i 6) (setf (aref ,bcounts i) 0))
+               (,all))
              (defun ,(funcall n "FLUSH-COUNTS") ()
-               (unless (= ,(funcall rt "NVT") 0)
-                 (dotimes (i 6)
-                   (setf (aref ,counts i) (+ (aref ,counts i) (aref ,bcounts i))
-                         (aref ,bcounts i) 0)))
+               (dotimes (i 6)
+                 (setf (aref ,counts i) (+ (aref ,counts i) (aref ,bcounts i))
+                       (aref ,bcounts i) 0))
                nil)
              (defun ,(funcall n "STEP") (insn pc)
-               "the fold after INSN at PC (header) -> the decision at an indirect branch through a slot, 0 none"
+               "after INSN at PC: 0 unknown, 1..3 virtual, 4 proven, 5 guarded. See the header."
                (declare (type u32 insn) (type u64 pc) (ignorable pc))
                (let ((result 0))
                  (declare (type u8 result))
-                 (unless (= ,(funcall rt "NVT") 0)
-                   (setq ,refused 0)
-                   (case (,decode insn)
-                     ,@(sort cases #'< :key #'car)
-                     (t (,all))))
+                 (setq ,refused 0 ,target 0 ,mode 0)
+                 (case (,decode insn)
+                   ,@(sort cases #'< :key #'car)
+                   (t (,all)))
                  result))))))))

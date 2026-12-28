@@ -2163,11 +2163,18 @@ target and t1's selector are caller-saved under o32, so nothing past the call re
 
 ### Devirtualisation
 
-Status: the facts, the reader, the decision and its counts are in place and tested (`core_rtti`, `rec_devirt`).
-A guest's translator runs the fold where its machine declares one (`define-rec-guest-devirt`, `src/rec/guest.lisp`,
-"the guarded call"), and x86-64 writes the guarded call (`rec_a64_devirt`, A64 first). No machine declares a fold
-yet: the PS3's loader feeds its reader (`src/sys/ps3/loader/rtti.lisp`), the other loaders not yet (docs/todo.md,
-"Shared hooks").
+The address translator tracks scalar cells in its first pass using the writes derived from each
+instruction. A known register target or a pointer loaded from read-only data gives a single exit
+(`rec-note-exit-1`). Copies keep the fact. An unknown write drops it. Without an image reader
+the fold tracks only register expressions. With a reader it can also sample a writable pointer
+slot. That sample never becomes a constant. Where the host prices a guarded exit below indirect
+dispatch, the block compares its computed next PC with the expected destination and takes the
+ordinary indirect exit on a mismatch. The guest load and the branch's other writes still execute.
+
+The loader classifies whole pointer words by their loaded segments. Gaps and words crossing a
+segment boundary give no fact. The ranges searched for vtables can include writable data and
+do not prove immutability. The reader works even with zero vtables. See `rec_ibranch` for the
+fold and `rec_a64_devirt` for both exit paths against the interpreter.
 
 **The facts are the ABI's.** A C++ object model belongs to the ABI, so each `defabi` gives one
 (`src/core/abi.lisp`, `:object-model`): where the vptr sits, the vtable's layout (offset to top, the type

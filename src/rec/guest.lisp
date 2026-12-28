@@ -704,7 +704,8 @@
 ;;; instructions and take its cost from the budget as the plain end does (rec-emit-end, in JIT and ahead of time
 ;;; alike). The host's emitter prices the two exits by its cost model (REC-EXIT-PC-UNITS, emitx86.lisp's): on a
 ;;; host with no price, or whose guarded exit does not cost less than its plain one, the translator keeps the
-;;; plain exit and does not run the fold. *REC-DEVIRT-EXITS* counts the guarded exits written.
+;;; plain exit for speculation. Proven single targets use REC-NOTE-EXIT-1 on every host.
+;;; *REC-DEVIRT-EXITS* counts the guarded exits written.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *rec-guest-devirt* nil "((guest fold rtti) ...): DEFINE-REC-GUEST-DEVIRT's, read by DEFINE-REC-GUEST"))
@@ -723,19 +724,16 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-devirt-plan (devirt local explore)
-    "the guarded call of a translator given DEVIRT ((fold rtti pc-bytes): DEFINE-REC-GUEST-DEVIRT's and the guest's
-     pc width, or nil): (the fold's begin, its step, the RTTI reader's target) where the host's guarded exit costs
-     less than its plain one (REC-EXIT-PC-UNITS), the table is the address one and the translator not the
-     explorer's; else nil"
-    (when (and devirt (not local) (not explore) (fboundp 'rec-exit-pc-units))
-      (let ((plain (rec-exit-pc-units :npc (third devirt))) (guarded (rec-exit-pc-units :guarded (third devirt))))
-        (when (and plain guarded (< guarded plain))
-          (destructuring-bind (fold rtti pc-bytes) devirt
-            (declare (ignore pc-bytes))
-            (list (intern (format nil "~A-BEGIN-DEFERRED" (symbol-name fold)) :rec)
-                  (intern (format nil "~A-STEP" (symbol-name fold)) :rec)
-                  (intern (format nil "~A-TARGET" (symbol-name rtti)) (symbol-package rtti))
-                  (intern (format nil "~A-FLUSH-COUNTS" (symbol-name fold)) :rec)))))))
+    "An address translator can use proven targets on every host. Only generate
+     the second exit if the host prices the guarded path below plain dispatch."
+    (when (and devirt (not local) (not explore))
+      (destructuring-bind (fold rtti pc-bytes) devirt
+        (let* ((priced (and rtti (fboundp 'rec-exit-pc-units)))
+               (plain (and priced (rec-exit-pc-units :npc pc-bytes)))
+               (guarded (and priced (rec-exit-pc-units :guarded pc-bytes))))
+          (flet ((name (suffix) (intern (format nil "~A-~A" (symbol-name fold) suffix) :rec)))
+            (list (name "BEGIN-DEFERRED") (name "STEP") (name "TARGET") (name "FLUSH-COUNTS")
+                  (and plain guarded (< guarded plain))))))))
 
   (defun rec-trace-strip-wrap (e)
     (loop while (and (consp e) (eq (car e) 'wrap) (= (length e) 3)) do (setq e (third e)))
@@ -847,7 +845,7 @@
            (at (lambda (k) (if local `(logand (+ pc (* ,ib ,k)) +lcode-addr-mask+) `(wrap 64 (+ ,base-pc (* ,ib ,k))))))
            (word (lambda (a) (if local `(,fetch mem ,a) `(,fetch ,a))))
            (dv (rec-devirt-plan devirt local explore))
-           (dv-exit (and dv (intern (format nil "~A-DEVIRT-EXIT" (symbol-name translate)) :rec)))
+           (dv-exit (and (fifth dv) (intern (format nil "~A-DEVIRT-EXIT" (symbol-name translate)) :rec)))
            (compile (and (not explore) (intern (format nil "~A-COMPILE" (symbol-name translate)) :rec)))
            (commit (and (not explore) (intern (format nil "~A-COMMIT" (symbol-name translate)) :rec)))
            (lookup-as (and (not explore) (not local) keyed (intern (format nil "~A-AS" (symbol-name lookup)) :rec)))
@@ -910,18 +908,18 @@
           (let ((n 0) (first-hook 0) (end nil)
                 (reg-on 0) (reg-br 0) (reg-join 0) (reg-skip 0) (reg-else 0) (reg-taken 0)
                 ,@(when tr-fn `((tr-on 0) (tr-hops 0) (tr-cur ,(if local 'pc base-pc)) (tr-end-pc 0)))
-                ,@(when dv-exit '((dvk 0) (dvt 0) (dvw 0))))
+                ,@(when dv '((dvk 0) (dvt 0) (dvw 0))))
             (declare (type u32 n reg-br reg-join reg-skip reg-else) (type u8 first-hook reg-on) (type u64 reg-taken)
                      (ignorable reg-on reg-br reg-join reg-skip reg-else reg-taken)
                      ,@(when tr-fn '((type u8 tr-on tr-hops) (type u64 tr-cur tr-end-pc)))
-                     ,@(when dv-exit '((type u8 dvk dvw) (type u64 dvt))))
+                     ,@(when dv '((type u8 dvk dvw) (type u64 dvt))))
             ;; pass 1: the block's extent and its register uses
             (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
             (setq *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* ,(if local 'pc base-pc)
                   *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
             (rec-vbegin-block)
             ;; the devirtualisation fold over the same instructions: the decision at the last one, its target
-            ,@(when dv-exit `((,(first dv))))
+            ,@(when dv `((,(first dv))))
             (loop
               (when (or end (>= n +rec-max-insns+)) (return))
               (let* ((cpc ,(if tr-fn 'tr-cur (funcall at 'n)))
@@ -942,7 +940,7 @@
                            `(progn
                               (unless (,p-guarded *rec-insn-pc* insn nil)
                                 (rec-note-feat +rec-feat-fallback+))
-                              ,@(when dv-exit
+                              ,@(when dv
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn)))
                            `(let ((nat-ok ,(if emit-mem
@@ -950,7 +948,7 @@
                                                `(,native insn nil))))
                               (unless nat-ok
                                 (rec-note-feat +rec-feat-fallback+))
-                              ,@(when dv-exit
+                              ,@(when dv
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn))
                               ,@(when tr-fn
@@ -1269,7 +1267,7 @@
                                        (setq bfall (+ bfall 1)))))
                           (setq i (+ i 1) ft-i (+ ft-i 1)))))))
               ,@(when p-sync `((,p-sync)))
-              ,@(when dv-exit '((setq dvw (if (= i n) 1 0))))
+              ,@(when dv '((setq dvw (if (= i n) 1 0))))
               ,@(when tr-fn '((when (= tr-on 1) (when (< i n) (setq tr-end-pc (aref *rec-tr-pc* i))))))
               (setq n i)
               ,@(let ((no-link (if (and chain no-chain) `(and (> n 0) (,no-chain *rec-insn-word*)) nil)))
@@ -1300,13 +1298,18 @@
                                                     'first-hook)
                                 *rec-cell-now* ,(if chain '(if (= need-cell 1) 0 +code-full+) 0)
                                 *rec-native-before* (logcount mask))
-                          ;; the guarded call: the block whole, its last instruction the branch the fold decided,
-                          ;; written natively (placeholder cell 0, repatched under rec-lock at commit)
-                          ,@(when dv-exit
-                              `((when (and (= reg-ok 0) (/= dvk 0) (= dvw 1) (> n 0) (logbitp (- n 1) mask) (= *rec-npc-set* 1)
-                                           (= *rec-aot-frame* 0) (rec-room-p))
-                                  (,dv-exit dvt n (if (and (= *rec-chain* 1) (= need-cell 1)) 0 +code-full+))
-                                  (setq *rec-blk-devirt* 1))))
+                          ;; Only a complete straight-line block ending in the native branch we analysed.
+                          ;; Trace extension can splice instructions the fold did not see.
+                          ,@(when dv
+                              `((when (and (= reg-ok 0) (/= dvk 0) (= dvw 1) (> n 0) (logbitp (- n 1) mask)
+                                           (= *rec-npc-set* 1) (= *rec-aot-frame* 0) (rec-room-p))
+                                  (cond ((and (= dvk 4) (= *rec-exit-ntargets* 0) ,(if tr-fn '(= tr-on 0) t)
+                                              ,(not p-guarded) (= first-hook 0))
+                                         (rec-note-exit-1 dvt))
+                                        ,@(when dv-exit
+                                            `((t (,dv-exit dvt n (if (and (= *rec-chain* 1) (= need-cell 1))
+                                                                     0 +code-full+))
+                                                 (setq *rec-blk-devirt* 1))))))))
                           (let ((ft-n (if (= reg-ok 1) (- n reg-else) n))
                                 (tk-n (if (= reg-ok 1) (- n reg-skip) n)))
                             (declare (type u32 ft-n tk-n) (ignorable ft-n tk-n))
@@ -1391,8 +1394,8 @@
                       `((when (= *rec-blk-devirt* 1)
                           (when (and (= *rec-chain* 1) (= *rec-blk-need-cell* 1))
                             (setq dv-cell (rec-new-cell)
-                                  *rec-cells-once* 1)))
-                        (,(fourth dv))))
+                                  *rec-cells-once* 1)))))
+                  ,@(when dv `((,(fourth dv))))
                   (when (= *rec-blk-need-cell* 1)
                     (when (/= cell +code-full+)
                       (rec-cell-repatch cell)
@@ -1608,6 +1611,12 @@
          (insns (isa-insn-list isa))
          (ib (or (and (integerp (getf c :insn-bytes)) (getf c :insn-bytes))
                  (isel::guest-insn-bytes isa)))
+         (declared (cdr (assoc guest *rec-guest-devirt*)))
+         (gpr (find :gpr (core::find-regs isa nil) :key #'core::rf-role))
+         ;; The scalar fold uses one bit per cell, including its zero and scratch cells.
+         (auto-fold (and (not declared) (eq table :address) (macro-function 'define-rec-branch-fold)
+                         gpr (< (core::rf-count gpr) 64) (getf (find-control isa nil) :npc)
+                         (rec-guest-name prefix "IBRANCH")))
          (pred (core:find-predicate isa))
          (carried (and pred (getf pred :carried)))
          (pred-hooks (when pred
@@ -1632,6 +1641,8 @@
     (flet ((step-name (i) (rec-guest-name prefix (format nil "STEP/~A" (symbol-name (insn-name i))))))
       `(progn
          (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans)
+         ,@(when auto-fold
+             `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
          ,@(when tr-cases
              `((defun ,tr-kind (insn)
                  "compile-time derived trace-extension kind: 1 pure direct jump, 2 direct call, 3 link-reg return, 0 other"
@@ -1693,7 +1704,7 @@
                                  call-hook call-hook-if stop-p nil no-chain
                                  ;; its devirtualisation fold, when one was declared for it (the guarded call),
                                  ;; and its pc's width, which the exits' prices read
-                                 (let ((d (cdr (assoc guest *rec-guest-devirt*))))
+                                 (let ((d (or declared (and auto-fold (list auto-fold nil)))))
                                    (and d (append d (list (getf c :pc-bytes)))))
                                  pred-hooks
                                  (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*)))

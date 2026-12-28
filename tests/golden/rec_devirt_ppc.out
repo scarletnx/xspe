@@ -45,7 +45,7 @@ vtables: #x101208 #x101220 #x101238 #x101250 #x101260 #x10127C #x10128C
 -- LR written by the call: its slot gone
   mflr r0
   mtctr r0
-  bctr
+  bctr: constant target #x1000AC
 -- the (RA|0) form as an address: lwz r9, 8(0) reads address 8, no vptr
   lwz r9, 8(0)
   lwz r0, 0(r9)

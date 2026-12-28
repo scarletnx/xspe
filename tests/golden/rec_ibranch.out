@@ -1,0 +1,5 @@
+#x100020: registers 4 #x100020, image 4 #x100020
+#x102000: registers 0 #x0, image 4 #x100040
+#x103000: registers 0 #x0, image 5 #x100060
+#x104000: registers 0 #x0, image 0 #x0
+[exit 0]
