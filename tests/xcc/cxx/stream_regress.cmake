@@ -1320,6 +1320,17 @@ int main() {
 float f{2.0 * 21.0};
 int main() { float g[] = {0.1, f}; return static_cast<int>(g[1]); }
 ]=])
+    # a constant pointer of static storage is read from its object: its address is not a constant's value
+    check_xcc_run(const_pointer 42 [=[
+static const char* const name = "where.h";
+static const int k = 7;
+static const int* const pk = &k;
+static const int* const none = nullptr;
+int main() {
+    static const char* const local = "ab";
+    return name[0] == 'w' && *pk == 7 && local[1] == 'b' && none == nullptr ? 42 : 1;
+}
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
