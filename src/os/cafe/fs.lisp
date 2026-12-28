@@ -129,6 +129,26 @@
       1
       0))
 
+(defun cafe-fs-suffix-safe-p (start end)
+  "Non-zero when +cafe-fs-path-buf+[START..END) contains no backslash, colon or \"..\" segment."
+  (declare (type u32 start end))
+  (let ((i start) (seg-dots 0) (seg-len 0))
+    (declare (type u32 i seg-dots seg-len))
+    (loop while (< i end) do
+      (let ((ch (mem-read 8 (wrap 32 (+ +cafe-fs-path-buf+ i)))))
+        (declare (type u8 ch))
+        (when (or (= ch 92) (= ch 58)) ; reject '\\' and ':' (Windows separators / drive letters)
+          (return-from cafe-fs-suffix-safe-p 0))
+        (if (= ch 47)
+            (progn
+              (when (and (= seg-len 2) (= seg-dots 2)) (return-from cafe-fs-suffix-safe-p 0))
+              (setq seg-dots 0 seg-len 0))
+            (progn
+              (when (= ch 46) (setq seg-dots (+ seg-dots 1)))
+              (setq seg-len (+ seg-len 1))))
+        (setq i (+ i 1))))
+    (if (and (= seg-len 2) (= seg-dots 2)) 0 1)))
+
 (defun cafe-fs-build-host-path (guest-ea)
   "Resolve guest Cafe OS path at GUEST-EA into +cafe-fs-path-buf+ -> byte length, or 0 if invalid/unmounted."
   (declare (type u32 guest-ea))
@@ -141,48 +161,40 @@
     (dotimes (i *fs-root-len*)
       (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) (aref *fs-root* i))
       (setq out (+ out 1)))
-    (cond
-      ((/= (cafe-fs-prefix-vol-content-p guest-ea) 0)
-       (setq src (wrap 32 (+ guest-ea 12)))
-       (when (= (cafe-hw-read8 src) 47) (setq src (wrap 32 (+ src 1)))))
-      ((= c0 47)
-       ;; Leading '/' outside /vol/content (e.g. /vol/save or /vol/meta): not under content root
-       (return-from cafe-fs-build-host-path 0))
-      (t
-       ;; Relative path: append any sub-path of *fs-cwd* past "/vol/content"
-       (when (> *fs-cwd-len* 12)
-         (let ((k 12))
-           (declare (type u32 k))
-           (loop while (< k *fs-cwd-len*) do
-             (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-host-path 0))
-             (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) (aref *fs-cwd* k))
-             (setq out (+ out 1) k (+ k 1)))))))
-    ;; Ensure separator before relative suffix
-    (when (/= (cafe-hw-read8 src) 0)
-      (when (and (> out 0) (/= (mem-read 8 (wrap 32 (+ +cafe-fs-path-buf+ (- out 1)))) 47))
-        (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-host-path 0))
-        (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) 47)
-        (setq out (+ out 1))))
-    ;; Copy relative suffix while rejecting ".." segments (path confinement)
-    (let ((seg-dots 0) (seg-len 0))
-      (declare (type u32 seg-dots seg-len))
+    (let ((suffix-start out))
+      (declare (type u32 suffix-start))
+      (cond
+        ((/= (cafe-fs-prefix-vol-content-p guest-ea) 0)
+         (setq src (wrap 32 (+ guest-ea 12)))
+         (when (= (cafe-hw-read8 src) 47) (setq src (wrap 32 (+ src 1)))))
+        ((= c0 47)
+         ;; Leading '/' outside /vol/content (e.g. /vol/save or /vol/meta): not under content root
+         (return-from cafe-fs-build-host-path 0))
+        (t
+         ;; Relative path: append any sub-path of *fs-cwd* past "/vol/content"
+         (when (> *fs-cwd-len* 12)
+           (let ((k 12))
+             (declare (type u32 k))
+             (loop while (< k *fs-cwd-len*) do
+               (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-host-path 0))
+               (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) (aref *fs-cwd* k))
+               (setq out (+ out 1) k (+ k 1)))))))
+      ;; Ensure separator before relative suffix
+      (when (/= (cafe-hw-read8 src) 0)
+        (when (and (> out 0) (/= (mem-read 8 (wrap 32 (+ +cafe-fs-path-buf+ (- out 1)))) 47))
+          (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-host-path 0))
+          (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) 47)
+          (setq out (+ out 1))))
+      ;; Copy guest suffix
       (loop
         (let ((ch (cafe-hw-read8 src)))
           (declare (type u8 ch))
-          (when (= ch 0)
-            (when (and (= seg-len 2) (= seg-dots 2)) (return-from cafe-fs-build-host-path 0))
-            (return))
+          (when (= ch 0) (return))
           (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-host-path 0))
-          (if (= ch 47)
-              (progn
-                (when (and (= seg-len 2) (= seg-dots 2)) (return-from cafe-fs-build-host-path 0))
-                (setq seg-dots 0 seg-len 0))
-              (progn
-                (when (= ch 46) (setq seg-dots (+ seg-dots 1)))
-                (setq seg-len (+ seg-len 1))))
           (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) ch)
-          (setq out (+ out 1) src (wrap 32 (+ src 1))))))
-    out))
+          (setq out (+ out 1) src (wrap 32 (+ src 1)))))
+      ;; Validate the entire relative suffix (both *fs-cwd* sub-path and guest-ea) for '..', '\\' and ':'
+      (if (= (cafe-fs-suffix-safe-p suffix-start out) 0) 0 out))))
 
 (defun cafe-fs-write-stat (stat-ea size flags)
   "Populate 0x64-byte Cafe OS FSStat struct at STAT-EA [WUT]."
@@ -334,19 +346,35 @@
         +fs-status-ok+)))
 
 (defun cafe-fs-change-dir (path-ea)
-  "FSChangeDir: update *fs-cwd* from guest PATH-EA -> 0 [WUT]."
+  "FSChangeDir: update *fs-cwd* only for confined /vol/content paths with no '..', '\\' or ':' [WUT]."
   (declare (type u32 path-ea))
-  (when (/= path-ea 0)
-    (let ((n 0))
-      (declare (type u32 n))
-      (loop
-        (let ((ch (cafe-hw-read8 (wrap 32 (+ path-ea n)))))
-          (declare (type u8 ch))
-          (when (or (= ch 0) (>= n 255)) (return))
-          (setf (aref *fs-cwd* n) ch)
+  (when (= path-ea 0) (return-from cafe-fs-change-dir +fs-status-not-found+))
+  (let ((c0 (cafe-hw-read8 path-ea)))
+    (declare (type u8 c0))
+    (when (or (= c0 0) (and (= c0 47) (= (cafe-fs-prefix-vol-content-p path-ea) 0)))
+      (return-from cafe-fs-change-dir +fs-status-not-found+))
+    ;; Stage candidate cwd into +cafe-fs-path-buf+ and validate before committing to *fs-cwd*
+    (let ((n 0) (src path-ea))
+      (declare (type u32 n src))
+      (when (/= c0 47)
+        (dotimes (i *fs-cwd-len*)
+          (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ n)) (aref *fs-cwd* i))
+          (setq n (+ n 1)))
+        (when (and (> n 0) (/= (mem-read 8 (wrap 32 (+ +cafe-fs-path-buf+ (- n 1)))) 47))
+          (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ n)) 47)
           (setq n (+ n 1))))
-      (when (> n 0)
-        (setq *fs-cwd-len* n))))
+      (loop
+        (let ((ch (cafe-hw-read8 src)))
+          (declare (type u8 ch))
+          (when (= ch 0) (return))
+          (when (>= n 255) (return-from cafe-fs-change-dir +fs-status-not-found+))
+          (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ n)) ch)
+          (setq n (+ n 1) src (wrap 32 (+ src 1)))))
+      (when (or (< n 12) (= (cafe-fs-suffix-safe-p 12 n) 0))
+        (return-from cafe-fs-change-dir +fs-status-not-found+))
+      (dotimes (i n)
+        (setf (aref *fs-cwd* i) (mem-read 8 (wrap 32 (+ +cafe-fs-path-buf+ i)))))
+      (setq *fs-cwd-len* n)))
   +fs-status-ok+)
 
 (defun cafe-fs-get-cwd (buf max-len)

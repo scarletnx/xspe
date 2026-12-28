@@ -490,7 +490,29 @@
           (aref (ppu-gpr (cur-cpu)) 7) fh
           (aref (ppu-gpr (cur-cpu)) 8) 0)
     (cafe-dispatch (cur-cpu) +cafe-fs-open-file+)
-    (chk "fs-dotdot-reject" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFA))
+    (chk "fs-dotdot-reject" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFA)
+    ;; FSOpenFile rejects Windows backslash separator ("/vol/content/..\\secret")
+    (let ((p "/vol/content/..\\secret"))
+      (dotimes (i (length p)) (wiiu-write8 (+ badp i) (char-code (char p i))))
+      (wiiu-write8 (+ badp (length p)) 0))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) badp
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) fh
+          (aref (ppu-gpr (cur-cpu)) 8) 0)
+    (cafe-dispatch (cur-cpu) +cafe-fs-open-file+)
+    (chk "fs-backslash-reject" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFA)
+    ;; FSChangeDir rejects traversal ("/vol/content/../../etc") and keeps cwd at "/vol/content"
+    (let ((p "/vol/content/../../etc"))
+      (dotimes (i (length p)) (wiiu-write8 (+ badp i) (char-code (char p i))))
+      (wiiu-write8 (+ badp (length p)) 0))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 0
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) badp
+          (aref (ppu-gpr (cur-cpu)) 6) 0)
+    (cafe-dispatch (cur-cpu) +cafe-fs-change-dir+)
+    (chk "fs-chdir-dotdot-reject" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFA))
 
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
