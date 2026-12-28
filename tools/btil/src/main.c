@@ -724,6 +724,12 @@ static int run(int argc, char **argv)
 		ctil_free_load_plan(&plan);
 		return 0;
 	}
+#ifdef CTIL_DYNAMIC_LISP
+	if (!ctil_lisp_paths[0][0]) {
+		fprintf(stderr, "ctil: expected --lisp-dir DIR\n");
+		return 2;
+	}
+#endif
 	if (!strcmp(argv[1], "--eval") || !strcmp(argv[1], "--check")) {
 		int do_check = !strcmp(argv[1], "--check");
 		const char *prelude = ctil_lisp_paths[0], *cache = NULL;
@@ -978,10 +984,44 @@ int main(int argc, char **argv)
 	ctil_argv0 = argv[0];
 	worker_boot(&argc, argv);
 	expand_rsp(&argc, &argv);
+#ifdef CTIL_DYNAMIC_LISP
+	int out = 1;
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "--lisp-dir")) {
+			argv[out++] = argv[i];
+		} else {
+			if (++i == argc || !*argv[i]) {
+				fprintf(stderr, "ctil: expected --lisp-dir DIR\n");
+				return 2;
+			}
+			const char *dir = argv[i];
+			size_t len = strlen(dir);
+			while (len && dir[len - 1] == '/')
+				len--;
+			for (int k = 0; k < 2; k++) {
+				int n = snprintf(ctil_lisp_paths[k], CTIL_LISP_PATH_MAX, "%.*s/%s", (int)len, dir,
+						 k ? "clsyms.lisp" : "prelude.lisp");
+				if (n < 0 || n >= CTIL_LISP_PATH_MAX) {
+					fprintf(stderr, "ctil: --lisp-dir path too long\n");
+					return 2;
+				}
+			}
+		}
+	}
+	argc = out;
+	argv[out] = NULL;
+#endif
 	if (argc < 2)
 		usage();
-	if (is_mux_invocation(argc, argv))
+	if (is_mux_invocation(argc, argv)) {
+#ifdef CTIL_DYNAMIC_LISP
+		if (!ctil_lisp_paths[0][0]) {
+			fprintf(stderr, "ctil: expected --lisp-dir DIR\n");
+			return 2;
+		}
+#endif
 		return ctil_mux_run(argc, argv);
+	}
 	runcache_command(argc, argv); /* the command again, for a check of a kept run (runcache.c, "cmd" lines) */
 	take_options(&argc, argv);
 	if (argc < 2)

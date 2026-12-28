@@ -6,4 +6,5 @@
 #define XCC_PATHS_CAT_(a, b) a##_##b
 #define XCC_PATHS_CAT(a, b) XCC_PATHS_CAT_(a, b)
 int XCC_PATHS_CAT(CTIL_PREFIX, host_xcc_path_byte)(unsigned int which, unsigned int k);
+int XCC_PATHS_CAT(CTIL_PREFIX, host_xcc_cpu)(void);
 #endif

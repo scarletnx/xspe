@@ -28,6 +28,7 @@
 #include <unistd.h>
 #if defined(__ANDROID__)
 #include <dlfcn.h>
+#include <elf.h>
 #endif
 #if defined(__FreeBSD__) || defined(__DragonFly__)
 #include <sys/sysctl.h>
@@ -1843,6 +1844,22 @@ static int fe_commit_next(Fe *a, const char *mach, const char *mode, char *out, 
 	return 0;
 }
 
+#if defined(__ANDROID__) && defined(__aarch64__)
+/* A PIE is ET_DYN too, but has a process entry point. Shared kits export cbc_aot_main instead. */
+static int shared_kit(const char *path)
+{
+	Elf64_Ehdr h;
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return 0;
+	int shared = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.e_ident, ELFMAG, SELFMAG) &&
+		     h.e_ident[EI_CLASS] == ELFCLASS64 && h.e_machine == EM_AARCH64 &&
+		     h.e_type == ET_DYN && !h.e_entry;
+	fclose(f);
+	return shared;
+}
+#endif
+
 void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 {
 	if (a->r.pid || g < -1 || g >= a->ng)
@@ -1863,9 +1880,15 @@ void fe_game_start(Fe *a, int g, const char *kit, const char *console)
 	fe_conf_again(a);
 	fe_disk_one(a, pre);
 	a->conf_hold = 1;
-	char **argv = xmalloc((size_t)(2 * a->nconf + 6) * sizeof *argv);
+	char **argv = xmalloc((size_t)(2 * a->nconf + 8) * sizeof *argv);
 	char **made = xmalloc((size_t)(a->nconf + 1) * sizeof *made); /* the option names cut at '#' */
 	int na = 0, nmade = 0;
+#if defined(__ANDROID__) && defined(__aarch64__)
+	if (shared_kit(kit)) {
+		argv[na++] = a->self;
+		argv[na++] = "--run-kit";
+	}
+#endif
 	argv[na++] = (char *)kit;
 	for (int i = 0; i < a->nconf; i++)
 		if (!strncmp(a->ckey[i], pre, strlen(pre))) {

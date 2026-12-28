@@ -35,7 +35,7 @@
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
   (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
-  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
+  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared))
 (defaccess mn *mn*)
 
 (defstore lk *lk*
@@ -120,7 +120,7 @@
            [-imacros FILE] [-include FILE] [-std=VERSION] [--native]
            -c|-E|-M|-MM [-o OUT] [-MD|-MMD] [-MF FILE] [-MT|-MQ TARGET] [-MP] FILE.c...
        xcc [-t TARGET] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-nostdlib] [-o OUT] FILE.c|FILE.o...
-           [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR]
+           [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR] [--aot-shared]
            (the link: the program and xcc's library, then cbcaot --exec)
        xcc --targets | --version
 ")
@@ -129,6 +129,8 @@
 
 ;; build-tree default paths provided by tools/xcc/xcc_paths.c (0: libc-dir, 1: cbcaot, 2: cbcaot-a64)
 ;; so xcc.c holds no worktree/build paths and is shared across worktrees and with xcc_nodirs.
+(defhost host-xcc-cpu () s32 0)
+
 (defhost host-xcc-path-byte ((which u32) (k u32)) s32
   (let ((s (build-setting (case which (0 "xcc-libc-dir") (1 "xcc-cbcaot") (2 "xcc-cbcaot-a64") (t "")))))
     (if (and s (< k (length s))) (char-code (char s k)) -1)))
@@ -1528,6 +1530,9 @@
          (pe-out (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (= (mn host-os) 3) (= darwin 0))) 1 0))
          (rt 0))
     (declare (type (unsigned-byte 32) cb darwin pe-out rt))
+    (when (and (= (mn aot-shared) 1) (or (= a64 0) (= darwin 1) (= pe-out 1) (= (mn standalone) 1)))
+      (say "xcc: --aot-shared requires an AArch64 ELF link with the shared runtime")
+      (return-from cc-link-exec 0))
     (when (= (st-length cb) 0)
       (let ((d (st-build-path (if (= a64 1) 2 1))))
         (declare (type (unsigned-byte 32) d))
@@ -1595,11 +1600,12 @@
         (setq pos (exec-arg-push pos (ag needed i))))
       (when (and (= obj-only 0) (= (mn standalone) 1))
         (setq pos (exec-arg-push pos (st-lit "--standalone"))))
-      (when (and (= obj-only 0) (/= rt 0) (= (mn standalone) 0) (or (= pe-out 1) (= (ag nso) 0)))
+      (when (and (= obj-only 0) (= (mn aot-shared) 0) (/= rt 0) (= (mn standalone) 0) (or (= pe-out 1) (= (ag nso) 0)))
         (setq pos (exec-arg-push pos (st-lit "--runtime")))
         (setq pos (exec-arg-push pos rt)))
       (setq pos (exec-arg-push pos (cond ((= obj-only 2) (st-lit "--tu-obj"))
                                          ((= obj-only 1) (st-lit "--obj"))
+                                         ((= (mn aot-shared) 1) (st-lit "--shared"))
                                          (t (st-lit "--exec")))))
       (setq pos (exec-arg-push pos out))
       (setq pos (exec-arg-push pos image))
@@ -1620,7 +1626,8 @@
                (if (= obj-only 1)
                    (say "xcc: " (:st cb) " --obj " (:st out) " " (:st image) " ended with " (:udec st)
                         ": the image stays " :doc)
-                   (say "xcc: " (:st cb) " --exec " (:st out) " " (:st image) " ended with " (:udec st)
+                   (say "xcc: " (:st cb) " " (:st (if (= (mn aot-shared) 1) (st-lit "--shared") (st-lit "--exec")))
+                        " " (:st out) " " (:st image) " ended with " (:udec st)
                         ": the image stays " :doc))
                (return-from cc-link-exec 0)))))
     (st-file-remove image)
@@ -1886,6 +1893,7 @@
                      (:flag "-fno-exceptions" exceptions 0)
                      (:flag "-static" static-link 1)
                      (:flag "--standalone" standalone 1)
+                     (:flag "--aot-shared" aot-shared 1)
                      (:next "--cbcaot" cbcaot)
                      (:next "--cbcaot-a64" cbcaot-a64)
                      (:next "--libc-dir" libc-given)
@@ -1894,7 +1902,7 @@
                      (:val-off "-D" v off (define v off))
                      (:list "-I" 1)
                      ((st-is h "--host-cpu")
-                      ;; cmake/hostcpu.cmake's probe where the C compiler is xcc (hostcpu.c needs <cpuid.h>)
+                      (when (/= (host-xcc-cpu) 0) (return-from opts 0))
                       (setf (tx nout) 0)
                       (when (= (cpu-host) 0)
                         (say "xcc: --host-cpu: this xcc cannot read CPUID (the C compiler that built it has no <cpuid.h>) " :doc)

@@ -1059,6 +1059,10 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   the baseline too, `xcc_c7_march`; on `aarch64-aapcs`, `-march=native`,
   `-march=armv8-a` and `-mtune=native` resolve to the ARMv8.0-A baseline
   with its `__ARM_FEATURE_*` macros, `xcc_march`);
+- On Linux and Android AArch64, `xcc --host-cpu` shares the configure
+  probe for hardware capabilities, SVE length and tagged addresses.
+  `xcc -static --aot-shared` uses the bundled C library and asks the
+  AArch64 ELF linker for a library with the shared runtime entry point;
 - AArch64 shared libraries and distribution: `cbcaot_a64 --shared OUT`
   writes an AArch64 ELF64 `ET_DYN` exporting `cbc_aot_main(argc, argv,
   envp)` with `DT_NEEDED` (`libcbcaot_lib_a64.so`), GOT/PLT stubs (with

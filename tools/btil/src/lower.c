@@ -15787,6 +15787,10 @@ static FILE *ctil_tmpfile(void)
 {
 #ifndef _WIN32
 	const char *dir = getenv("TMPDIR");
+#ifdef __ANDROID__
+	if (!dir || !*dir)
+		dir = ".";
+#endif
 	if (dir && *dir) {
 		char folder[4096], path[4096 + 2];
 		int n = snprintf(folder, sizeof folder, "%s/ctil-XXXXXX", dir);

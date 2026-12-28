@@ -504,7 +504,7 @@ xcc_lisp_srcs=$(cat "$work/xccgen/srcs.txt")
 	echo "cc $cc $xcc_flags $xcc_extra_flags $xcc_ctil_set"
 	$cc --version 2>/dev/null | head -n 1
 	# shellcheck disable=SC2086
-	cmake -E sha256sum $xcc_lisp_srcs "$tree/tools/xcc/xcc_paths.h" "$tree/tools/xcc/xcc_paths.c"
+	cmake -E sha256sum $xcc_lisp_srcs "$tree/tools/xcc/xcc_paths.h" "$tree/tools/xcc/xcc_paths.c" "$tree/cmake/hostcpu-a64.h"
 	if [ "$os" = dos ]; then
 		cmake -E sha256sum "$tree/tools/ctil/resolute/dos/djgpp.c"
 	fi
@@ -929,12 +929,18 @@ android)
 	"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libSDL3.so" "$a/lib/$abi/libmain.so"
 	if [ "$target" = android-arm64 ]; then
 		# cbcaot's runtime keeps its symbols: cbcaot_a64 --exec reads aot_rec_step and cbc_aot_link there
+		ct="$xaw/tools/ctil"
+		# shellcheck disable=SC2086
+		$cc -O2 -ffp-contract=off -std=c99 -I"$tree/tools/btil/src" -I"$tree/tools/ctil/resolute/common" \
+			-I"$tree/tools/ctil/resolute/vulkan" -I"$ct" -DCTIL_DYNAMIC_LISP -DCTIL_HAVE_ID -DCTIL_HAVE_VULKAN_H=1 \
+			@"$ct/android.rsp" "$tree/tools/btil/src/paths.c" \
+			-o "$a/lib/$abi/libctil.so" -lm -ldl
 		cp "$xaw/xcc-a64/xcc" "$a/lib/$abi/libxcc.so"
 		cp "$xaw/xcc-a64/cbcaot_a64" "$a/lib/$abi/libcbcaot_a64.so"
 		cp "$xaw/xcc-a64/cbcaot_exe_a64" "$a/lib/$abi/libcbcaot_exe_a64.so"
 		cp "$xaw/xcc-a64/libcbcaot_lib_a64.so" "$a/lib/$abi/libcbcaot_lib_a64.so"
 		cp "$gui/libxspe_cli.so" "$a/lib/$abi/"
-		"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libxcc.so" "$a/lib/$abi/libcbcaot_a64.so" \
+		"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libctil.so" "$a/lib/$abi/libxcc.so" "$a/lib/$abi/libcbcaot_a64.so" \
 			"$a/lib/$abi/libcbcaot_lib_a64.so" "$a/lib/$abi/libxspe_cli.so"
 		# bionic aborts a static executable whose TLS segment is aligned to less than 64 bytes on arm64, and NDK r27
 		# links it to 8 at this API level (the pinned r30: 64)
@@ -1112,6 +1118,9 @@ external C compiler required). A kit by xcc uses the native Windows back ends
 SDL 3 or FFmpeg."
 	xcc_note="xspe makes a kit with xcc.exe where no other C compiler is on the PATH.
 For that keep xcc.exe, cbcaot*.exe, libc/ and sdk/ in one folder." ;;
+android-arm64)
+	kitcc="The ARM64 app builds kits with its bundled compiler and transpiler."
+	xcc_note="The app loads the resulting kit through its packaged runtime." ;;
 linux-x86_64 | linux-arm64)
 	kitcc="xspe makes a kit with a C compiler: cc, gcc or
 clang on the PATH, or without one the xcc of this archive. A kit by xcc has no
@@ -1211,9 +1220,8 @@ android)
 
     adb install xspe.apk
 
-The app shows the consoles, the games and the messages. It cannot make a kit
-(an emulator for one console) on the phone: that needs a C compiler and the
-source tree, which an app does not have. Make a kit on a computer.
+The app shows the consoles, the games and the messages. On ARM64, sync the
+source tree in the app before building a kit. Other ABIs need a separate build.
 
 xcc is a program for a terminal on the phone (adb shell, or a terminal app)."
 	;;

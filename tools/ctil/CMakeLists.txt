@@ -748,6 +748,17 @@ else()
     ctil_program(ctil_moved ${CMAKE_CURRENT_BINARY_DIR}/moved ctil_engines4)
 endif()
 
+# Let the APK cross-compile the same transpiler and generated engines as the build.
+if(XSPE_XCC_A64_CC AND TARGET ctil_engines4)
+    get_target_property(android_ctil_sources ctil_objs SOURCES)
+    get_target_property(android_ctil_engines ctil_engines4 SOURCES)
+    set(android_ctil_rsp "")
+    foreach(src IN LISTS android_ctil_sources android_ctil_engines)
+        string(APPEND android_ctil_rsp "\"${src}\"\n")
+    endforeach()
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/android.rsp "${android_ctil_rsp}")
+endif()
+
 # Standalone zero-btil self-hosted ctil (Option 1C): all 12 ctilcore Lisp files lowered by
 # tools/ctil/src/lower.lisp and linked solely with tools/ctil/src/selfhost_cli.c (zero tools/btil/).
 set(ctil_selfhost_sources
