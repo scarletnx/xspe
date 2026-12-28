@@ -1177,8 +1177,8 @@ int main() { return 42; }
 #if __cpp_variable_templates < 201304L || !__has_builtin(__is_constructible) || !__has_builtin(__remove_cvref)
 #error missing
 #endif
-#if !__has_builtin(__reference_constructs_from_temporary) || __has_builtin(__array_extent)
-#error traits
+#if __has_builtin(__is_invocable) || __has_builtin(__is_assignable) || __has_builtin(__array_extent)
+#error approximates
 #endif
 #if defined(__cpp_aggregate_paren_init) || defined(__cpp_variadic_using)
 #error claims what it refuses
@@ -1234,6 +1234,25 @@ int main() { return twice == 5.0 ? 42 : 1; }
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #error no _GNU_SOURCE
 #endif
+int main() { return 42; }
+]=])
+    # a destructor that only the lowering finds is a use: its body is checked, and std::__is_invocable is
+    # libstdc++'s own, not the checker's approximation
+    check_xcc_run(late_destructor 42 [=[
+template<class T> struct box { ~box() {} };
+template<class T> struct late { T* p = nullptr; ~late() { static_assert(sizeof(T) > 0); } };
+int main() { box<int> a; late<int> b; return 42; }
+]=])
+    # a reference bound to a temporary (std::optional<T&> asks)
+    check_xcc_run(ref_from_temporary 42 [=[
+struct b {}; struct d : b {};
+static_assert(__reference_constructs_from_temporary(const int&, long));
+static_assert(__reference_constructs_from_temporary(int&&, int));
+static_assert(__reference_constructs_from_temporary(const b&, d));
+static_assert(!__reference_constructs_from_temporary(const int&, int&));
+static_assert(!__reference_constructs_from_temporary(b&, d&));
+static_assert(!__reference_constructs_from_temporary(int&, long));
+static_assert(!__reference_constructs_from_temporary(int, int));
 int main() { return 42; }
 ]=])
     # Object layout and constant evaluation

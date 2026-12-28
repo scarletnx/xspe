@@ -2673,6 +2673,23 @@
                  (and (> sum-bits 0) (= sum-bits tot-bits)))))))
       (t nil))))
 
+(defun trait-ref-from-temporary-p (to from n)
+  "[meta.unary.prop]: TO is a reference that an initializer of type FROM binds to a temporary"
+  (declare (type (unsigned-byte 32) to from n))
+  (if (not (ref-p to))
+      nil
+      (let ((r (deref-type to)) (u (deref-type from)))
+        (declare (type (unsigned-byte 32) r u))
+        ;; [dcl.init.ref]/4: reference-compatible is one type or a base of it, no less cv-qualified
+        (cond ((and (or (= (strip-cv r) (strip-cv u))
+                        (and (class-p r) (class-p u) (ensure-complete-class (ta u))
+                             (< (base-depth (ta u) (ta r)) 100)))
+                    (= (logand (cv-of u) (lognot (cv-of r))) 0))
+               (and (not (ref-p from)) (trait-convertible-p from to)))
+              ;; a conversion function may give a reference: then no temporary is made
+              ((class-p u) (fail +r-construct+ n) nil)
+              (t (trait-convertible-p from to))))))
+
 (defun eval-trait (n)
   "evaluate compiler type-trait expression +N-TRAIT+ (__is_same, __is_enum, __is_base_of, ...)"
   (declare (type (unsigned-byte 32) n))
@@ -2819,7 +2836,8 @@
                (or (trait-scalar-p t0) (ref-p t0) (class-p t0)))
               (("__is_invocable" "__is_nothrow_invocable")
                (or (func-p t0) (and (ptr-p t0) (func-p (elem t0))) (class-p t0)))
-              (("__reference_constructs_from_temporary" "__reference_converts_from_temporary") nil)
+              (("__reference_constructs_from_temporary" "__reference_converts_from_temporary")
+               (trait-ref-from-temporary-p t0 t1 n))
               (("__is_within_lifetime") nil))))
       (setq *ntrait-args* ta0)
       (xconst (if res 1 0) (t-bool)))))
