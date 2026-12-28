@@ -1017,43 +1017,25 @@
 (define-ppc-page-fault-capture)
 
 ;; PS3 LLE's block runner (sys.ps3.hw): blocks end at 4 KiB page boundaries and are keyed in block.lisp's
-;; table on (pc, pa) so multiple user processes sharing virtual addresses stay cached simultaneously.
-;; Any phys-write to a marked 256-byte XDR line bumps that page's generation, clears its line marks, and
-;; queues the page for O(blocks-on-page) drop + O(in-degree) link unlinking via rec-unlink-dropped.
+;; table on (pc, pa) via src/rec/sys.lisp so multiple user processes sharing virtual addresses stay cached
+;; simultaneously. Any phys-write to a marked 256-byte XDR line bumps that page's generation, clears its line
+;; marks, and queues the page for O(blocks-on-page) drop + O(in-degree) link unlinking via rec-sys-drain-dirty.
 ;; Chained exits compare (pc ^ cpu->link-ctx) against 2-way link cells within the exact DEC/HDEC budget,
 ;; while :step-pos passes chain->total + i to interpreted steps so mftb remains cycle-exact.
 (defmacro define-hw-block ()
   (when (rec-hw "HW-CPU-BLOCK")
     (flet ((h (n) (rec-hw n)))
-      (let ((n (ash 1 (rec-slot-bits)))
-            (chain-ok (not (rec-i386-p))))
+      (let ((chain-ok (not (rec-i386-p))))
         `(progn
            (defhost host-code-run-wide ((entry u32) (cpu ppu)) u32
              (rec-reference-run entry cpu))
            (defhost host-code-run-chain-wide ((entry u32) (cpu ppu) (left u32)) u32
              (rec-reference-chain entry cpu left))
 
-           (declaim (type (simple-array u64 (,n)) *rec-hw-pc* *rec-hw-pa* *rec-hw-key*)
-                    (type (simple-array u32 (,n)) *rec-hw-pg-next*)
-                    (type (simple-array u32 (65536)) *rec-hw-pg-head*)
-                    (type (simple-array u32 (512)) *rec-hw-stale-cells*)
-                    (type (simple-array u32 (2)) *rec-hw-pend-cell* *rec-hw-pend-gen*)
-                    (type (simple-array u64 (4)) *rec-hw-u-gen* *rec-hw-u-ctx*)
-                    (type (simple-array u64 (2)) *rec-hw-pend-key* *rec-hw-k-gen* *rec-hw-k-ctx* *rec-hw-r-gen* *rec-hw-r-ctx*)
-                    (type u32 *rec-hw-ctx-next* *rec-hw-stale-n*)
-                    (type u64 *rec-hw-kern-gen* *rec-hw-kern-e* *rec-hw-kern-v* *rec-hw-kern-ctx* *rec-hw-base-i*
-                          *rec-hw-pa-miss*))
+           (declaim (type (simple-array u64 (4)) *rec-hw-u-gen* *rec-hw-u-ctx*)
+                    (type (simple-array u64 (2)) *rec-hw-k-gen* *rec-hw-k-ctx* *rec-hw-r-gen* *rec-hw-r-ctx*)
+                    (type u64 *rec-hw-kern-gen* *rec-hw-kern-e* *rec-hw-kern-v* *rec-hw-kern-ctx* *rec-hw-base-i*))
            (define-tls *rec-hw-base-i*)
-           (defparameter *rec-hw-pc* (make-array ,n :element-type 'u64 :initial-element 0))
-           (defparameter *rec-hw-pa* (make-array ,n :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
-           (defparameter *rec-hw-key* (make-array ,n :element-type 'u64 :initial-element 0))
-           (defparameter *rec-hw-pg-next* (make-array ,n :element-type 'u32 :initial-element 0))
-           (defparameter *rec-hw-pg-head* (make-array 65536 :element-type 'u32 :initial-element 0))
-           (defparameter *rec-hw-stale-cells* (make-array 512 :element-type 'u32 :initial-element 0))
-           (defparameter *rec-hw-stale-n* 0)
-           (defparameter *rec-hw-pend-cell* (make-array 2 :element-type 'u32 :initial-element +code-full+))
-           (defparameter *rec-hw-pend-gen* (make-array 2 :element-type 'u32 :initial-element 0))
-           (defparameter *rec-hw-pend-key* (make-array 2 :element-type 'u64 :initial-element 0))
            ;; by thread, and 2 on for supervisor state
            (defparameter *rec-hw-u-gen* (make-array 4 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
            (defparameter *rec-hw-u-ctx* (make-array 4 :element-type 'u64 :initial-element 0))
@@ -1061,58 +1043,33 @@
            (defparameter *rec-hw-k-ctx* (make-array 2 :element-type 'u64 :initial-element 0))
            (defparameter *rec-hw-r-gen* (make-array 2 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
            (defparameter *rec-hw-r-ctx* (make-array 2 :element-type 'u64 :initial-element 0))
-           (defparameter *rec-hw-ctx-next* 2)
            (defparameter *rec-hw-kern-gen* #xFFFFFFFFFFFFFFFF)
            (defparameter *rec-hw-kern-e* 0)
            (defparameter *rec-hw-kern-v* 0)
            (defparameter *rec-hw-kern-ctx* (ash 1 40))
            (defparameter *rec-hw-base-i* 0)
-           (defparameter *rec-hw-pa-miss* 0)
 
-           (defun rec-stop-world () (,(h "HW-SMP-STOP-WORLD")) nil)
-           (defun rec-resume-world () (,(h "HW-SMP-RESUME-WORLD")) nil)
-
-           (defun rec-reset-others ()
-             "clear per-page block lists and pending link cells whenever rec-reset runs (under stop-world + rec-lock)"
-             (dotimes (i 65536) (setf (aref *rec-hw-pg-head* i) 0))
-             (setf (aref *rec-hw-pend-cell* 0) +code-full+
-                   (aref *rec-hw-pend-cell* 1) +code-full+)
-             (setq *rec-hw-stale-n* 0)
+           (defun rec-hw-reset-ctx-cache ()
+             (setq *rec-hw-kern-gen* #xFFFFFFFFFFFFFFFF)
+             (dotimes (j 4) (setf (aref *rec-hw-u-gen* j) #xFFFFFFFFFFFFFFFF))
+             (setf (aref *rec-hw-k-gen* 0) #xFFFFFFFFFFFFFFFF
+                   (aref *rec-hw-k-gen* 1) #xFFFFFFFFFFFFFFFF
+                   (aref *rec-hw-r-gen* 0) #xFFFFFFFFFFFFFFFF
+                   (aref *rec-hw-r-gen* 1) #xFFFFFFFFFFFFFFFF)
              nil)
 
-           (defun rec-hw-key (pc pa)
-             "combined 64-bit block table key from virtual PC and 4 KiB physical page of PA"
-             (declare (type u64 pc pa))
-             (let ((h (logxor pc (wrap 64 (ash (* (ash pa -12) #xBF58476D1CE4E5B9) 2)))))
-               (declare (type u64 h))
-               (if (or (= h 0) (= h #xFFFFFFFFFFFFFFFF)) 4 h)))
+           (define-rec-sys-table :smp t :dirty-pages t :pages 65536 :threads 2 :stale-cap 512
+             :dirty-flag ,(h "*HW-CODE-DIRTY*") :dirty-ovf ,(h "*HW-DIRTY-PG-OVF*")
+             :dirty-n ,(h "*HW-DIRTY-PGN*") :dirty-pgs ,(h "*HW-DIRTY-PGS*")
+             :stop-world ,(h "HW-SMP-STOP-WORLD") :resume-world ,(h "HW-SMP-RESUME-WORLD"))
 
-           (defun rec-hw-alloc-ctx ()
-             "allocate a fresh 20-bit link-context epoch in bits 59..40; resets code cache on wrap"
-             (loop
-               (rec-lock)
-               (if (>= *rec-hw-ctx-next* #xFFFFE)
-                   (let ((gen *rec-gen*))
-                     (declare (type u32 gen))
-                     (host-rec-unlock)
-                     (rec-stop-world)
-                     (rec-lock)
-                     (when (= *rec-gen* gen)
-                       (rec-reset)
-                       (setq *rec-hw-ctx-next* 1
-                             *rec-hw-kern-gen* #xFFFFFFFFFFFFFFFF)
-                       (dotimes (j 4) (setf (aref *rec-hw-u-gen* j) #xFFFFFFFFFFFFFFFF))
-                       (setf (aref *rec-hw-k-gen* 0) #xFFFFFFFFFFFFFFFF
-                             (aref *rec-hw-k-gen* 1) #xFFFFFFFFFFFFFFFF
-                             (aref *rec-hw-r-gen* 0) #xFFFFFFFFFFFFFFFF
-                             (aref *rec-hw-r-gen* 1) #xFFFFFFFFFFFFFFFF))
-                     (host-rec-unlock)
-                     (rec-resume-world))
-                   (let ((e *rec-hw-ctx-next*))
-                     (declare (type u32 e))
-                     (setq *rec-hw-ctx-next* (+ e 1))
-                     (host-rec-unlock)
-                     (return (ash (wrap 64 e) 40))))))
+           (define-rec-sys-ctx :va-bits 40 :max-epoch #xFFFFE :initial-next 2 :smp t
+             :on-reset (rec-hw-reset-ctx-cache))
+
+           (defun ,(h "HW-REC-SYNC-DIRTY") ()
+             "called at SMP slice barrier when worker 1 is already parked: drop/unlink dirty code pages
+              and recycle any SMP link cells that missed with a stale context/target"
+             (rec-sys-sync-dirty))
 
            (defun rec-hw-link-ctx (k cpu pc)
              "link-context tag (bits 59..40) for thread K's current address space and mode at PC. What a link takes for
@@ -1142,7 +1099,7 @@
                           (setq ctx *rec-hw-kern-ctx*))
                         (host-rec-unlock)
                         (when (= ctx 0)
-                          (setq ctx (rec-hw-alloc-ctx))
+                          (setq ctx (rec-sys-alloc-ctx))
                           (rec-lock)
                           (setq *rec-hw-kern-gen* sum *rec-hw-kern-e* e0 *rec-hw-kern-v* v0 *rec-hw-kern-ctx* ctx)
                           (host-rec-unlock))
@@ -1157,7 +1114,7 @@
                     (declare (type u64 ug) (type u32 j))
                     (unless (= (aref *rec-hw-u-gen* j) ug)
                       (setf (aref *rec-hw-u-gen* j) ug
-                            (aref *rec-hw-u-ctx* j) (rec-hw-alloc-ctx)))
+                            (aref *rec-hw-u-ctx* j) (rec-sys-alloc-ctx)))
                     (aref *rec-hw-u-ctx* j)))
                  (t
                   ;; Real addressing mode
@@ -1166,137 +1123,8 @@
                     (declare (type u64 rg))
                     (unless (= (aref *rec-hw-r-gen* k) rg)
                       (setf (aref *rec-hw-r-gen* k) rg
-                            (aref *rec-hw-r-ctx* k) (rec-hw-alloc-ctx)))
+                            (aref *rec-hw-r-ctx* k) (rec-sys-alloc-ctx)))
                     (aref *rec-hw-r-ctx* k))))))
-
-           (defun rec-hw-page-forget (s)
-             "take slot S out of the list of its block's page, before that block is dropped alone: another page's block
-              may take the slot (rec-slot), and one word chains it"
-             (declare (type u32 s))
-             (let* ((pg (wrap 32 (ash (logand (aref *rec-hw-pa* s) #xFFFFFFFF) -12)))
-                    (at (aref *rec-hw-pg-head* pg)) (next (aref *rec-hw-pg-next* s)))
-               (declare (type u32 pg at next))
-               (if (= at (+ s 1))
-                   (setf (aref *rec-hw-pg-head* pg) next)
-                   (loop
-                     (when (= at 0) (return))
-                     (let ((after (aref *rec-hw-pg-next* (- at 1))))
-                       (declare (type u32 after))
-                       (when (= after (+ s 1))
-                         (setf (aref *rec-hw-pg-next* (- at 1)) next)
-                         (return))
-                       (setq at after)))))
-             (setf (aref *rec-hw-pg-next* s) 0)
-             nil)
-
-           (defun rec-hw-drain-dirty ()
-             "drop and unlink all queued dirty 4 KiB code pages (caller holds world stopped + rec-lock)"
-             (unless (= ,(h "*HW-CODE-DIRTY*") 0)
-               (if (/= ,(h "*HW-DIRTY-PG-OVF*") 0)
-                   (rec-reset)
-                   (progn
-                     (dotimes (i ,(h "*HW-DIRTY-PGN*"))
-                       (let* ((pg (aref ,(h "*HW-DIRTY-PGS*") i))
-                              (head (aref *rec-hw-pg-head* pg)))
-                         (declare (type u32 pg head))
-                         (setf (aref *rec-hw-pg-head* pg) 0)
-                         (loop
-                           (when (= head 0) (return))
-                           (let* ((s (- head 1))
-                                  (next (aref *rec-hw-pg-next* s)))
-                             (declare (type u32 s next))
-                             (setf (aref *rec-hw-pg-next* s) 0)
-                             (rec-drop (aref *rec-hw-key* s))
-                             (setq head next)))))
-                     (rec-unlink-dropped)))
-               (setq ,(h "*HW-CODE-DIRTY*") 0
-                     ,(h "*HW-DIRTY-PGN*") 0
-                     ,(h "*HW-DIRTY-PG-OVF*") 0))
-             nil)
-
-           (defun ,(h "HW-REC-SYNC-DIRTY") ()
-             "called at SMP slice barrier when worker 1 is already parked: drop/unlink dirty code pages
-              and recycle any SMP link cells that missed with a stale context/target"
-             (when (or (/= ,(h "*HW-CODE-DIRTY*") 0) (> *rec-hw-stale-n* 0))
-               (rec-lock)
-               (rec-hw-drain-dirty)
-               (dotimes (i *rec-hw-stale-n*)
-                 (let ((c (aref *rec-hw-stale-cells* i)))
-                   (declare (type u32 c))
-                   (host-code-link c +code-full+ 0 0)
-                   (rec-cell-detach c)))
-               (setq *rec-hw-stale-n* 0)
-               (host-rec-unlock))
-             nil)
-
-           (defun rec-hw-check-dirty ()
-             "drop and unlink any 4 KiB pages written as code (stop-world when SMP is active)"
-             (unless (= ,(h "*HW-CODE-DIRTY*") 0)
-               (rec-stop-world)
-               (rec-lock)
-               (rec-hw-drain-dirty)
-               (host-rec-unlock)
-               (rec-resume-world))
-             nil)
-
-           (defun rec-hw-lookup (pc key pg tag-pa)
-             "lock-free lookup of (PC, PA) block under KEY; compiles lock-free outside rec-lock (or serialized
-              under rec-lock when translator TLS is shared) and publishes metadata before host-rec-tag-set
-              release under rec-lock so concurrent SMP readers never see stale data"
-             (declare (type u64 pc key tag-pa) (type u32 pg))
-             (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
-               (declare (type u32 slot) (type u64 tag))
-               (when (and (= (host-rec-tag *rec-tag* slot) tag)
-                          (= (aref *rec-hw-pc* slot) pc)
-                          (= (aref *rec-hw-pa* slot) tag-pa))
-                 (return-from rec-hw-lookup slot)))
-             (loop
-               (let ((gen0 (host-code-resets)) (tag (wrap 64 (+ key 1))) (shared (host-rec-shared-tls)))
-                 (declare (type u32 gen0) (type u64 tag) (type u8 shared))
-                 (when (= shared 0)
-                   (rec-translate-compile pc))
-                 (rec-lock)
-                 (let* ((stale (and (= shared 0) (/= (host-code-resets) gen0)))
-                        (s (if stale 0 (rec-slot key)))
-                        (hit (and (not stale) (= (host-rec-tag *rec-tag* s) tag))))
-                   (declare (type u32 s))
-                   (cond
-                     (stale
-                      (host-rec-unlock))
-                     ((and hit (= (aref *rec-hw-pc* s) pc) (= (aref *rec-hw-pa* s) tag-pa))
-                      (host-rec-unlock)
-                      (return s))
-                     (hit
-                      ;; hash collision or page-gen mismatch: drop + unlink under stop-world
-                      (setq *rec-hw-pa-miss* (+ *rec-hw-pa-miss* 1))
-                      (host-rec-unlock)
-                      (rec-stop-world)
-                      (rec-lock)
-                      ;; the lock was let go: the slot is asked again
-                      (let ((old (rec-slot key)))
-                        (declare (type u32 old))
-                        (when (= (host-rec-tag *rec-tag* old) tag) (rec-hw-page-forget old)))
-                      (rec-drop key)
-                      (rec-unlink-dropped)
-                      (host-rec-unlock)
-                      (rec-resume-world))
-                     (t
-                      (when (= shared 1)
-                        (rec-translate-compile pc))
-                      ;; pre-write metadata into slot S before rec-commit publishes *rec-tag*[S] with release
-                      (unless (rec-no-room-p *rec-pos* 0)
-                        (setf (aref *rec-hw-pc* s) pc
-                              (aref *rec-hw-pa* s) tag-pa
-                              (aref *rec-hw-key* s) key
-                              (aref *rec-hw-pg-next* s) (aref *rec-hw-pg-head* pg)
-                              (aref *rec-hw-pg-head* pg) (+ s 1)))
-                      (let ((r (rec-translate-commit key))
-                            (gen *rec-gen*) (cause *rec-room-cause*))
-                        (declare (type u32 r gen) (type u8 cause))
-                        (host-rec-unlock)
-                        (if (= r +rec-no-room+)
-                            (rec-room gen cause)
-                            (return r)))))))))
 
            (defun rec-hw-before (cpu pos)
              "update sys.ps3.hw:*slice-i* before an interpreted instruction inside a chained run so mftb is exact, and
@@ -1308,28 +1136,28 @@
            (defun ,(h "HW-CPU-BLOCK") (k cpu left)
              (declare (type u32 k) (type ppu cpu) (type u64 left))
              (,(h "HW-SMP-CHECK-STOP") k)
-             (rec-hw-check-dirty)
+             (rec-sys-check-dirty)
              (let* ((sf (ldb (byte 1 63) (ppu-msr cpu)))
                     (mg (ppu-mmu-gen cpu))
                     (pc (if (= sf 0) (wrap 32 (ppu-pc cpu)) (ppu-pc cpu))))
                (declare (type u32 sf) (type u64 mg pc) (ignorable mg))
                (if (or (= *rec-enabled* 0) (= pc 0) (/= (logand pc 3) 0)
                        (and (= sf 0) (>= pc #xFFFFF000)))
-                   (progn (setf (aref *rec-hw-pend-cell* k) +code-full+) 0)
+                   (progn (rec-sys-link-clear k) 0)
                    (let ((pa (,(h "HW-CODE-BLOCK-P") cpu pc)))
                      (declare (type u64 pa))
                      (if (= pa isa.ppc::+ppc64-fault+)
-                         (progn (setf (aref *rec-hw-pend-cell* k) +code-full+) 0)
+                         (progn (rec-sys-link-clear k) 0)
                          (let* ((pg (wrap 32 (ash pa -12)))
                                 (gen (aref ,(h "*HW-PAGE-GEN*") pg))
                                 (tag-pa (logior pa (ash (wrap 64 gen) 32)))
-                                (key (rec-hw-key pc pa))
+                                (key (rec-sys-key pc pa))
                                 (hi20 (ldb (byte 20 40) pc))
-                                ;; compute link-ctx BEFORE rec-hw-lookup so any ctx-wrap rec-reset happens first
+                                ;; compute link-ctx BEFORE rec-sys-lookup so any ctx-wrap rec-reset happens first
                                 (ctx ,(if chain-ok '(if (= hi20 0) (rec-hw-link-ctx k cpu pc) 0) 0)))
                            (declare (type u32 pg gen hi20) (type u64 tag-pa key ctx) (ignorable hi20 ctx))
                            (setq ,(h "*HW-REC-PAGE-PA*") (logand pa #xFFFFFFFFFFFFF000))
-                           (let* ((slot (rec-hw-lookup pc key pg tag-pa))
+                           (let* ((slot (rec-sys-lookup pc key pg tag-pa))
                                   (n (aref *rec-len* slot)))
                              (declare (type u32 slot n))
                              (if (and (> n 0) (<= n left))
@@ -1338,24 +1166,9 @@
                                               (budget (if (= hi20 0) (if (> left #xFFFFFFFF) #xFFFFFFFF (wrap 32 left)) n)))
                                          (declare (type u32 budget) (type u64 lkey))
                                          (when (= hi20 0)
-                                           (let ((pcell (aref *rec-hw-pend-cell* k)))
-                                             (declare (type u32 pcell))
-                                             (when (and (/= pcell +code-full+)
-                                                        (= lkey (aref *rec-hw-pend-key* k))
-                                                        (= (aref *rec-hw-pend-gen* k) *rec-gen*))
-                                               (if (= ,(h "*SMP-ON*") 0)
-                                                   (rec-link-fill pcell slot lkey n)
-                                                   (progn
-                                                     (rec-lock)
-                                                     (when (= (aref *rec-hw-pend-gen* k) *rec-gen*)
-                                                       (if (= (aref *rec-cell-to* pcell) 0)
-                                                           (rec-link-fill pcell slot lkey n)
-                                                           (when (< *rec-hw-stale-n* 512)
-                                                             (setf (aref *rec-hw-stale-cells* *rec-hw-stale-n*) pcell)
-                                                             (setq *rec-hw-stale-n* (+ *rec-hw-stale-n* 1)))))
-                                                     (host-rec-unlock))))))
-                                         (setf (aref *rec-hw-pend-cell* k) +code-full+
-                                               (ppu-link-ctx cpu) ctx)
+                                           (rec-sys-link-fill k slot lkey n ,(h "*SMP-ON*")))
+                                         (rec-sys-link-clear k)
+                                         (setf (ppu-link-ctx cpu) ctx)
                                          (setq ,(h "*HW-MMIO-WRITTEN*") 0
                                                *rec-hw-base-i* ,(h "*SLICE-I*"))
                                          (,(h "HW-RUN-MOVE") k)
@@ -1387,9 +1200,7 @@
                                                             (= ,(h "*HW-CODE-DIRTY*") 0)
                                                             (= (logand (logxor msr0 (ppu-msr cpu)) #x9000000000004020)
                                                                0))
-                                                   (setf (aref *rec-hw-pend-cell* k) lcell
-                                                         (aref *rec-hw-pend-key* k) (logxor npc ctx)
-                                                         (aref *rec-hw-pend-gen* k) *rec-gen*)))
+                                                   (rec-sys-link-record k lcell (logxor npc ctx))))
                                                ran)))
                                       `(progn
                                          (setq ,(h "*HW-MMIO-WRITTEN*") 0
@@ -1405,12 +1216,12 @@
                                                  (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
                                                (rec-count-run slot ran)
                                                ran))))
-                                 (progn (setf (aref *rec-hw-pend-cell* k) +code-full+) 0)))))))))
+                                 (progn (rec-sys-link-clear k) 0)))))))))
 
            (defun ,(h "HW-CPU-BLOCK-SAY") ()
              (when (>= ,(find-symbol "*FMT-VERBOSE*" :lib) 1)
                (host-write-string "run: code lines written ") (host-write-udec ,(h "*HW-CODE-WRITES*"))
-               (host-write-string ", page/gen remaps ") (host-write-udec *rec-hw-pa-miss*)
+               (host-write-string ", page/gen remaps ") (host-write-udec *rec-sys-pa-miss*)
                (host-write-string ", chained runs ") (host-write-udec (rec-linked))
                (host-write-string ", cells unlinked ") (host-write-udec *rec-unlinked*)
                (host-newline)
