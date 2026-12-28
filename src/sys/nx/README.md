@@ -156,7 +156,7 @@ that. No gain is measured on this run: the translation is a small
 part of it, and the earlier 136.9 s against 128.7 s (one run each) were
 noise. Boot's splash shows at frame 1900. Boot then waits for
 5 frames on host1x's sync point 9, which the DC increments at each
-frame (src/dev/soc/tegra/host1x.lisp: only the sync points of host1x), and
+frame (src/dev/soc/tegra/host1x.lisp), and
 tells pm that boot is done. pm launches boot2's system modules. pcv
 (the module that registers pcv, clkrst, rgltr, rtc and bpc) sets its
 clocks through CAR's CLK_ENB_x_SET registers and reads them back, then
@@ -194,7 +194,10 @@ The TSEC and the media engines (VIC, NVJPG, NVDEC, NVENC) share one
 Falcon host interface (src/dev/soc/tegra/falcon.lisp): its DMA moves the
 microcode into the engine's IMEM and DMEM, the media engines' through the
 MC's SMMU. Their Falcons run nothing: STARTCPU halts them at once, said
-once for each. The TSEC's Falcon is not described (its ISA, and the
+once for each. The VIC's jobs run all the same: host1x's channels take their
+push buffers, and vic.lisp does what the VIC's class describes (a picture
+copied, converted, composed); the display service has the screen captured
+that way. The jobs of the other engines do nothing. The TSEC's Falcon is not described (its ISA, and the
 signed firmware it runs): STARTCPU halts it at once. **Open issue: the
 TSEC as HLE.** For now, with `--keys FILE` (a keys file, `name = hex`, as
 Lockpick_RCM writes one; it stays outside the tree) holding `tsec_key`

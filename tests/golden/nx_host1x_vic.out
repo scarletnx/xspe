@@ -1,0 +1,21 @@
+ok a channel is stopped after a reset
+ok nothing runs before PUT moves
+ok every opcode's increments
+ok GET has reached PUT
+ok the channel waits for sync point 6
+ok one increment is not enough
+ok the second lets it go on, through a wait that is already met
+ok a stopped channel takes nothing
+ok and goes on
+ok the background, A8R8G8B8, and the sync point
+ok a slot over it, its components in the target's order
+ok turned over X
+ok turned over Y
+ok turned about its diagonal
+ok nothing yet
+ok a job without the Falcon
+tegra vic: the scaler's filter is not described: a scaled slot takes the nearest pixels
+ok scaled
+ok YUV through the slot's matrix
+ok a block-linear target
+[exit 0]

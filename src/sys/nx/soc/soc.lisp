@@ -6,7 +6,7 @@
 ;;;; "Address Map", not read here: *unverified* beyond that use):
 ;;;;
 ;;;;   4000_0000h  IRAM, 256 KiB             8000_0000h  DRAM
-;;;;   5000_0000h  host1x (its first 16 KiB: the sync points)
+;;;;   5000_0000h  host1x (its 14 channels, the sync points in the first one's window)
 ;;;;   7C01_0000h  TZRAM, 64 KiB (the secure monitor's; [AMS]
 ;;;;               secmon_memory_layout.hpp MemoryRegionPhysicalTzram)
 ;;;;   5420_0000h  DC (display A)            5430_0000h  DSI
@@ -316,8 +316,8 @@
 
 ;; T210 media engines, each with a Falcon behind the host interface of dev/soc/tegra/falcon.lisp: VIC (5434_0000h),
 ;; NVJPG (5438_0000h), NVDEC (5448_0000h), NVENC (544C_0000h). UNVERIFIED live boot.
-(declaim (type tegra-falcon *vic* *nvjpg* *nvdec* *nvenc*))
-(defparameter *vic* (make-tegra-falcon))
+(def-soc-devs tegra-vic    make-tegra-vic    *vic*)
+(declaim (type tegra-falcon *nvjpg* *nvdec* *nvenc*))
 (defparameter *nvjpg* (make-tegra-falcon))
 (defparameter *nvdec* (make-tegra-falcon))
 (defparameter *nvenc* (make-tegra-falcon))
@@ -354,7 +354,7 @@
   (temc-reset *emc0*)
   (temc-reset *emc1*)
   (ttsec-reset *tsec*)
-  (tfalcon-reset *vic*) (tfalcon-reset *nvjpg*) (tfalcon-reset *nvdec*) (tfalcon-reset *nvenc*)
+  (tvic-reset *vic*) (tfalcon-reset *nvjpg*) (tfalcon-reset *nvdec*) (tfalcon-reset *nvenc*)
   ;; their ASID registers in the MC (MC_SMMU_VIC_ASID .., [AMS] tegra_mc.hpp, [LINUXFALCON] tegra210.c)
   (setf (tfalcon-client *vic*) #x284 (tfalcon-client *nvjpg*) #xAC0
         (tfalcon-client *nvdec*) #xAB4 (tfalcon-client *nvenc*) #x264)
@@ -2111,7 +2111,7 @@
      :read (soc-dram-read a)
      :write (soc-dram-write a v mask)
      :share 860000)
-  (host1x #x50000000 #x4000
+  (host1x #x50000000 #x38000
      :read (th1x-read *host1x* off)
      :write (th1x-write *host1x* off v mask))
   (bpcache #x50040000 #x1000
@@ -2138,8 +2138,8 @@
      :read (tdsi-read *dsi* off)
      :write (tdsi-write *dsi* off v mask))
   (vic #x54340000 #x10000
-     :read (tfalcon-read *vic* off)
-     :write (tfalcon-write *vic* off v mask))
+     :read (tvic-read *vic* off)
+     :write (tvic-write *vic* off v mask))
   (nvjpg #x54380000 #x10000
      :read (tfalcon-read *nvjpg* off)
      :write (tfalcon-write *nvjpg* off v mask))
@@ -2481,11 +2481,24 @@
   (declare (type tegra-se s) (type u64 a) (ignore s))
   (if (< a #x80000000) a (tmc-translate *mc* #xABC a)))
 
-(defun tfalcon-iova (f a)
+(defun tfalcon-iova (f a dir)
   "a media engine's bus address through the MC's SMMU, by its ASID register (TFALCON-CLIENT), +TMC-FAULT+ on a
    fault; the TSEC's (no client) as it is"
-  (declare (type tegra-falcon f) (type u64 a))
-  (if (= (tfalcon-client f) 0) a (tmc-translate-checked *mc* (tfalcon-client f) a +tmc-dir-read+)))
+  (declare (type tegra-falcon f) (type u64 a) (type u32 dir))
+  (if (= (tfalcon-client f) 0) a (tmc-translate-checked *mc* (tfalcon-client f) a dir)))
+
+(defun th1x-iova (h a)
+  "host1x's own bus address through the MC's SMMU (MC_SMMU_HC_ASID, 250h, [LINUXFALCON] tegra210.c)"
+  (declare (type tegra-host1x h) (type u64 a) (ignore h))
+  (tmc-translate-checked *mc* #x250 a +tmc-dir-read+))
+
+(defun th1x-engine-method (h class offset value)
+  "a channel's method for the engine of CLASS: the VIC's is 5Dh ([LINUXHOST1X] include/linux/host1x.h)"
+  (declare (type tegra-host1x h) (type u32 class offset value))
+  (if (= class #x5D)
+      (tvic-method-write *vic* offset value)
+      (dev-refuse h 2 "nx soc: host1x's class " (hex class 2) "h is not described: its jobs do nothing"))
+  nil)
 
 (defun soc-sdmmc-write (n h o v mask)
   "a write to SDMMC controller N; with --log 2: each command, and the interrupt status it leaves"

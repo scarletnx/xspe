@@ -50,10 +50,10 @@
 
 (declaim (notinline tfalcon-iova))
 
-(defun tfalcon-iova (f a)
+(defun tfalcon-iova (f a dir)
   "the physical address of Falcon F's external address A, +TMC-FAULT+ when it has none: A itself here; the board
-   translates it by the MC's SMMU"
-  (declare (type tegra-falcon f) (type u64 a) (ignore f))
+   translates it by the MC's SMMU, for a read or a write (DIR)"
+  (declare (type tegra-falcon f) (type u64 a) (type u32 dir) (ignore f dir))
   a)
 
 (defun tfalcon-dma (f)
@@ -70,7 +70,7 @@
         ;; a translation holds for the page; the address asked for is the byte's own, so that a fault in the
         ;; transfer's first page names it (which bits the chip's MC_ERR_ADR keeps of it is *unverified*)
         (when (or (= i 0) (= (ldb (byte 12 0) a) 0))
-          (setq page (tfalcon-iova f a))
+          (setq page (tfalcon-iova f a +tmc-dir-read+))
           (unless (= page +tmc-fault+) (setq page (logand page #xFFFFFFFFFFFFF000))))
         (unless (= page +tmc-fault+)
           (setq b (dev-dma-read8 (+ page (ldb (byte 12 0) a)))))

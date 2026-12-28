@@ -3,7 +3,7 @@
 # from its family in src/dev: I2C (src/dev/bus/i2c's bus), SPI (src/dev/bus/spi's
 # bus), the UART (on src/dev/io/serial's line), the APB DMA, GPIO (src/dev/io/gpio),
 # SDMMC (src/dev/storage/sdhci), DC (src/dev/video/fb); MC, EMC, DSI, SE, the Falcons' host
-# interface and the TSEC, host1x and
+# interface, the TSEC and the VIC, host1x and
 # the DFLL on the baseline device (src/dev/dev); the XUSB complex's windows, their reset values generated from
 # the TRM (gen/xusb.lisp, tools/isagen/t210gen.lisp).
 list(APPEND XSPE_LISP
@@ -22,6 +22,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/se.lisp
     ${CMAKE_CURRENT_LIST_DIR}/falcon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tsec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vic.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host1x.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dfll.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gm20b.lisp

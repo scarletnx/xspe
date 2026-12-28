@@ -8797,7 +8797,8 @@ code is never translated or copied. Cite the file and the commit.
   from F80h in it, SYNCPT_9 at 24h of them) and bdk/display/di.h
   (DC_CMD_GENERAL_INCR_SYNCPT 00h: index 7:0, condition 15:8, the
   condition COND_REG_WR_SAFE 3; DC_CMD_CONT_SYNCPT_VSYNC 28h: index
-  7:0, ENABLE 8). Used by
+  7:0, ENABLE 8), and bdk/display/vic.c and vic.h (the composer's own
+  registers, its picture formats). Used by
   src/dev/soc/tegra (host1x.lisp) and src/sys/nx/soc.
   Read 2026-12-22 at v6.5.5: bdk/soc/pmc_t210.h (the PMC's scratch
   registers and SEC_DISABLE: the offsets) and bdk/mem/mc_t210.h (the
@@ -8858,7 +8859,25 @@ code is never translated or copied. Cite the file and the commit.
   dc.h or dc.c. Used by src/sys/nx/soc. Read 2026-12-27:
   drivers/gpu/host1x/hw/hw_host1x05_sync.h, the sync block's registers
   (SYNCPT_INT_THRESH at 1380h), and dev.c (the T210's block at 2100h).
-  Used by src/dev/soc/tegra/host1x.lisp.
+  Read 2026-12-28: hw/hw_host1x05_channel.h (a channel's DMASTART 14h, DMAPUT
+  18h, DMAGET 1Ch, DMAEND 20h, DMACTRL 24h, FIFOSTAT 0h), hw/cdma_hw.c (how a
+  channel is started; PUT and GET as offsets from DMASTART), hw/opcodes.h
+  (the push buffer's opcodes), the whole of hw_host1x05_uclass.h (the host
+  class's waits), dev.c (14 channels, 192 sync points),
+  include/linux/host1x.h (the classes: host1x 1, VIC 5Dh) and
+  drivers/memory/tegra/tegra210.c (host1x's ASID register, 250h).
+  Used by src/dev/soc/tegra/host1x.lisp and src/sys/nx/soc.
+
+- **[LIBDRMVIC]** libdrm, the tests of its Tegra part (MIT), commit
+  8376362245e5cc61e4fa4932ecbcc5cc1566e98f, read 2026-12-28 for facts only:
+  tests/tegra/vic.h (SHA-256
+  e38c1335f5515f0814da43758506c35fe58a82379ec23817b2e985f1ba295006), vic40.h
+  (ecb90b9028ed92abdc9aa4a5014ff92f190606da16c80af8d75dd8e8705dae40) and
+  vic40.c (c42c5cd769b46e2f7c4fe1f69f18b2da8c4d6acd9149b07c654c5be855be4b5e):
+  the methods of the VIC's class B0B6h, the bits of its ConfigStruct, the
+  numbers of its pixel formats and block kinds, and how a job is sent (THI's
+  METHOD_OFFSET 10h and METHOD_DATA 11h). Used by
+  src/dev/soc/tegra/vic.lisp.
 
 - **[LINUXHDA]** The Linux kernel, tag v6.12 (GPL-2.0), read 2026-12-27 for
   facts only: sound/pci/hda/hda_tegra.c (SHA-256

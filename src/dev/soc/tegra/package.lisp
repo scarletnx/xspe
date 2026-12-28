@@ -36,10 +36,12 @@
     #:tegra-falcon #:make-tegra-falcon #:tfalcon-reset #:tfalcon-read #:tfalcon-write #:tfalcon-imem #:tfalcon-dmem
     #:tfalcon-irqstat #:tfalcon-irqmask #:tfalcon-client #:tfalcon-iova
     #:tegra-tsec #:make-tegra-tsec #:ttsec-reset #:ttsec-read #:ttsec-write #:ttsec-answer #:ttsec-answered
+    ;; the VIC (vic.lisp)
+    #:tegra-vic #:make-tegra-vic #:tvic-reset #:tvic-read #:tvic-write #:tvic-method-write #:tvic-methods
     ;; host1x (host1x.lisp)
     #:tegra-host1x #:make-tegra-host1x #:th1x-reset #:th1x-incr #:th1x-read #:th1x-write
     #:th1x-syncpt #:+host1x-syncpts+
-    #:th1x-reached-p #:th1x-thresh-enable #:th1x-thresh-ack #:th1x-exec-pushbuf
+    #:th1x-reached-p #:th1x-thresh-enable #:th1x-thresh-ack #:th1x-exec-pushbuf #:th1x-iova #:th1x-engine-method
     ;; DFLL (dfll.lisp)
     #:tegra-dfll #:make-tegra-dfll #:tdfll-reset #:tdfll-read #:tdfll-write
     ;; GM20B (gm20b.lisp)
