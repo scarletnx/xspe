@@ -1,0 +1,9 @@
+ok the handshake: 12 bytes: 0C
+ok 00 A5 02 02 7D 00 00 64: 6400007D0202A500
+ok Inquiry: 20 bytes: 14
+ok the right one, its address: 98B6E900001202
+ok CreateHidConnection: 0C
+ok 00 94 10 00 00 00 00 D6: D600000000109400
+ok the state: 61 bytes: 3D
+ok A, ZR and Plus, the left's stick 0: 288
+failures: 0

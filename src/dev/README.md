@@ -26,7 +26,7 @@
 | `coproc/` | Shared coprocessors and DSP blocks |
 | `crypto/` | Cryptographic engines and security accelerators |
 | `gpu/` | Shared discrete or integrated GPU device blocks |
-| `input/` | Keyboard, mouse, and HID controllers (`ps2`) |
+| `input/` | Keyboard, mouse, and HID controllers (`joycon`, `ps2`) |
 | `io/` | Parallel I/O, GPIO, VIAs/PIAs, UARTs, serial lines (`gpio`, `i8255`, `m6522`, `m6821`, `serial`, `uart`) |
 | `irq/` | Interrupt controllers (`gic`, `i8259`, `ioapic`, `lapic`) |
 | `mem/` | Memory controllers, mappers, and SRAM/DRAM subsystems |

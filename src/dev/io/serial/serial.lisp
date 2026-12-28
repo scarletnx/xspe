@@ -21,6 +21,10 @@
 ;;;; length and the parity are the two ends' agreement, and the model does
 ;;;; not check them (no framing or parity error happens).
 ;;;;
+;;;; A device whose flow control pin has the other sense, one that sends while
+;;;; the pin is at the level of an RTS that is not asserted (a Joy-Con,
+;;;; src/dev/input/joycon: the host inverts its RTS for it), sets SL-RTS-OFF.
+;;;;
 ;;;; The modem lines, 1 asserted: RTS and DTR the host drives; CTS, DSR, DCD
 ;;;; and RI the device drives. A device that says nothing of them leaves
 ;;;; CTS, DSR and DCD asserted and RI not (a device always ready).
@@ -49,10 +53,11 @@
   (dsr 1 :type (unsigned-byte 8))
   (dcd 1 :type (unsigned-byte 8))
   (ri 0 :type (unsigned-byte 8))
+  (rts-off 0 :type (unsigned-byte 8))    ; 1: the device sends while the host's RTS is NOT asserted (the wiring's)
   (lost 0 :type (unsigned-byte 32)))     ; bytes put to a full ring
 
 (defun serial-reset (l)
-  "both rings empty, the lines as a device that says nothing leaves them"
+  "both rings empty, the lines as a device that says nothing leaves them (the wiring, SL-RTS-OFF, is the board's)"
   (declare (type serial-link l))
   (setf (sl-down-r l) 0 (sl-down-n l) 0 (sl-up-r l) 0 (sl-up-n l) 0 (sl-lost l) 0
         (sl-rts l) 0 (sl-dtr l) 0 (sl-cts l) 1 (sl-dsr l) 1 (sl-dcd l) 1 (sl-ri l) 0)
@@ -76,9 +81,9 @@
       (progn (setf (sl-lost l) (+ (sl-lost l) 1)) 0)))
 
 (defun serial-host-ready (l)
-  "1 when a byte of the device crosses to the host now: one waits and the host's RTS is asserted"
+  "1 when a byte of the device crosses to the host now: one waits and the host's RTS lets it"
   (declare (type serial-link l))
-  (if (and (> (sl-up-n l) 0) (= (sl-rts l) 1)) 1 0))
+  (if (and (> (sl-up-n l) 0) (/= (sl-rts l) (sl-rts-off l))) 1 0))
 
 (defun serial-host-take (l)
   "the next byte of the device (call it only when SERIAL-HOST-READY)"

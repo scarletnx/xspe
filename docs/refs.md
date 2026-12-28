@@ -9097,6 +9097,30 @@ code is never translated or copied. Cite the file and the commit.
   2026-12-08 for facts only: the opcodes' and events' numbers, as a
   cross-check of [BTCORE54]. Used by src/dev/net/bt.
 
+- **[JOYCONRE]** dekuNukem and contributors, *Nintendo_Switch_Reverse_Engineering*,
+  https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering, commit
+  `b354f21ae81f7b0d1d060b2b61e66ad0d9bc1756`, read 2026-12-28 for facts only: README.md (the rail's ten
+  contacts, the captured handshake of two Joy-Cons, the CRC-8 of polynomial 8Dh, the state report's 61 bytes),
+  bluetooth_hid_notes.md (the reports' layout, the button bits, the sticks' 12-bit values),
+  bluetooth_hid_subcommands_notes.md (the commands, their arguments, acknowledge bytes and answers) and
+  spi_flash_notes.md (the flash's map, the calibration's forms and defaults). Used by src/dev/input/joycon.
+  With it, of [SWITCHBREW] (raw wiki text, read 2026-12-28): "Joy-Con" (SHA-256
+  2cfe167010b2fe19d921f590737cd9875639285b8c90b9c9da449c54446f29a0: the names of the packets', the device's and
+  the HID commands, the flash's sections), "HID services" (SHA-256
+  02b18d72678262958a8cf83a15b0de44db8a648de2dc9dd1b8822480ea0933ba: the controllers' firmware versions) and "Bus
+  services" (SHA-256 eb3a54a85e82d2511370d97fdcf1d64ebe57321e574d3f7c1ccf9c96829f22f5: the rails' UARTs and GPIO
+  pads); and of [HEKATE], commit `9bd664520bfb9a82c49924168b3120cf83678780`, bdk/input/joycon.c (SHA-256
+  945afaab47dc3d700bb2b9c4a40e886e75cdd51581877a76eeb6a33947420e91: the inverted lines, the device
+  commands' results, the 2 s of silence, the pairing record's checksum) and bdk/soc/uart.h (IRDA_CSR's bits).
+  Used by src/dev/input/joycon and src/sys/nx/soc (rail.lisp).
+
+- **[MISSIONCTL]** ndeadly, *MissionControl*, https://github.com/ndeadly/MissionControl, GPL-2.0-only, commit
+  `ae377e662e4801b4c363a3fd696f23f7958c8ff1`, read 2026-12-28 for facts only:
+  mc_mitm/source/controllers/switch_hid_command_processor.cpp (SHA-256
+  70708ff7d71db68c5e21107181469a71e704fa5bf06f8cb4fb33cac1974263f6: what the pairing
+  command and the NFC controller's command answer) and switch_hid_commands.hpp (the pairing answer's layout).
+  Used by src/dev/input/joycon.
+
 - **[WSBTVENDOR]** Wireshark, tag v4.4.2 (GPL-2.0-or-later),
   epan/dissectors/packet-bthci_vendor.c (SHA-256
   f6e778ab76f6d2a4c973e927743dec57f6cf835611e21553688af898331cb746),

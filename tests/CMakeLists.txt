@@ -1568,6 +1568,7 @@ foreach(area
         dev/bus/spi
         dev/bus/virtio
         dev/gpu/nvgpu
+        dev/input/joycon
         dev/input/ps2
         dev/io/i8255
         dev/io/m6522

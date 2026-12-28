@@ -1,0 +1,50 @@
+ok the capture's state report: its data's CRC E9h, its header's 2Eh
+ok before the handshake nothing is answered
+ok the handshake
+ok Inquiry: the left one, its address, the least byte first
+ok WriteChargerSettings 14h: the result 0, no data
+ok ReadChargerSettings: 14h back
+ok UpdateUartBaudRate
+ok 3 000 000 baud
+ok DisconnectHid with no connection: 0Fh
+ok a report with no connection: no answer
+ok CreateHidConnection
+ok SetHidInterval, 15 ms
+ok GetHidInterval
+ok SetHidInterval, 7 ms: the result 1
+joy-con (L): device command 3Fh is not described: no answer
+ok a device command that no source describes: no answer
+ok Inquiry: the right one
+ok a line that the console does not invert: nothing is understood
+ok RTS not inverted: the answer waits in the Joy-Con
+ok and comes once it is
+ok the state, nothing pressed: 30h, a full battery, the stick at 2048 2048
+ok Minus, Up, L, ZL, the stick full right and up (3583, 3584): the right side's A is not there
+ok SensorSleep 1: the sensor on
+ok the first sample: 1 g on Z, no turn
+ok the right one: A, ZR, Plus, its stick full down (513), the left's bytes 0
+ok GetDeviceInfo: 04.20h, the right one, its address, the flash's colours
+ok SetDataFormat 30h, SetIndicatorLed 1, Shipment 0, MotorEnable 1
+ok GetIndicatorLed
+ok SerialFlashRead: the address and the size back, the colours
+ok the right stick's calibration: the centre, below, above; no left one
+ok the user's calibration: none
+ok past the flash that is modelled: erased
+ok SerialFlashWrite: 0, and read back
+ok SerialFlashSectorErase
+ok a pairing's first step: the address, the least byte first, a gamepad's class
+ok its second, 16 bytes, each way with AAh
+ok no console is paired yet
+ok its third: saved
+ok a console is paired: 95h, 22h, its address, the most significant byte first
+ok the record's checksum: the sum of 22h bytes and it make 55h
+joy-con (R): HID command 3Fh is not described: acknowledged as one that a Joy-Con does not know
+ok a command that a Joy-Con does not know: 80h, 3
+joy-con (R): HID command 43h is not described: refused
+ok one whose answer is not described: refused
+ok 2 s of silence, less 1 ms: still connected
+ok more: the HID connection is gone
+ok a report is due
+ok taken off the rail before it went: nothing comes
+ok on again: the handshake first
+[exit 0]
