@@ -190,8 +190,22 @@ if(XSPE_VK_LIMITS STREQUAL "auto")
 else()
     message(STATUS "Vulkan limits: ${XSPE_VK_LIMITS_IS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
 endif()
-add_custom_target(vk_limits ALL COMMAND ${CMAKE_COMMAND} ${xspe_vkdevice_args}
+set(_xspe_vk_limits_outs ${XSPE_VK_LIMITS_LISP} ${XSPE_GEN_DIR}/vklimits.h)
+if(XSPE_VK_FORMATS_LISP)
+    list(APPEND _xspe_vk_limits_outs ${XSPE_VK_FORMATS_LISP})
+endif()
+set(_xspe_vk_limits_deps
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vkdevice.cmake
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h)
+if(XSPE_VK_LIMITS_IS STREQUAL "profile" AND XSPE_VK_PROFILE)
+    list(APPEND _xspe_vk_limits_deps ${XSPE_VK_PROFILE})
+endif()
+add_custom_command(OUTPUT ${_xspe_vk_limits_outs}
+    COMMAND ${CMAKE_COMMAND} ${xspe_vkdevice_args}
+    DEPENDS ${_xspe_vk_limits_deps}
     COMMENT "Vulkan limits (${XSPE_VK_LIMITS_IS})" VERBATIM)
+add_custom_target(vk_limits ALL DEPENDS ${_xspe_vk_limits_outs})
 
 # xspe_vk_pinned(VAR SOURCE): VAR is XSPE_VK with the build's limits replaced
 # by SOURCE's, `spec`, `dynamic` or a device's `vulkaninfo --json` file. A test whose
