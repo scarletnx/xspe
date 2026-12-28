@@ -2738,6 +2738,22 @@
                (rec-x86-at (rec-glue :load 64) r1 r1 8 0))
   nil)
 
+(defun rec-aot-part (load sse bytes reg base disp)
+  "one eightbyte of an aggregate: LOAD (1) or store BYTES (4 or 8) between [BASE + DISP] and REG, a vector
+   register when SSE is 1"
+  (declare (type u8 load sse bytes reg base) (type u32 disp) (ignorable load sse bytes reg base disp))
+  (rec-host-case
+    :x86-64 ((rec-x86-at (if (= sse 1)
+                             (if (= load 1)
+                                 (if (= bytes 4) (rec-glue :vlow-load 32) (rec-glue :vlow-load 64))
+                                 (if (= bytes 4) (rec-glue :vlow-store 32) (rec-glue :vlow-store 64)))
+                             (if (= load 1)
+                                 (if (= bytes 4) (rec-glue :load 32) (rec-glue :load 64))
+                                 (if (= bytes 4) (rec-glue :store 32) (rec-glue :store 64))))
+                         reg base disp 0))
+    :i386 (nil))
+  nil)
+
 (defun rec-aot-hcall-store-agg-ret (bytes)
   "Store small-struct return value in rax (BYTES = 1/2/4/8) into [state.r[8]], then store state.r[8] in state.r[0]."
   (declare (type u8 bytes) (ignorable bytes))
@@ -2781,6 +2797,11 @@
                             do (rec-x86-at (rec-glue :load 64) 10 +x86-ret0+ (* 8 wi) 0)
                                (rec-x86 (rec-glue :push) 0 10 0 0)
                                (setq wi (- wi 1)))))
+                   ((= deref-bytes 12)
+                    (rec-x86-at (rec-glue :load 32) 10 0 8 0)
+                    (rec-x86 (rec-form push.r64) 0 10 0 0)
+                    (rec-x86-at (rec-glue :load 64) 10 0 0 0)
+                    (rec-x86 (rec-form push.r64) 0 10 0 0))
                    (t
                     (when (> deref-bytes 0)
                       (rec-aot-hcall-deref +x86-ret0+ deref-bytes))

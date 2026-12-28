@@ -2617,6 +2617,8 @@
        (declare (type u8 reg bytes) (ignore reg bytes)) nil)
      (defun rec-aot-hcall-deref-pair (r0 r1)
        (declare (type u8 r0 r1) (ignore r0 r1)) nil)
+     (defun rec-aot-part (load sse bytes reg base disp)
+       (declare (type u8 load sse bytes reg base) (type u32 disp) (ignore load sse bytes reg base disp)) nil)
      (defun rec-aot-hcall-store-agg-ret (bytes)
        (declare (type u8 bytes) (ignore bytes)) nil)
      (defun rec-aot-hcall-store-pair-ret () nil)

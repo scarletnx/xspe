@@ -2381,34 +2381,55 @@
                           (setq fld (next-field c fld))))
                t)))))
 
-(defun cx-int-class-p (ty depth)
-  "true when every scalar sub-member of class TY is integer/pointer/reference/enum (no float/double fields)"
-  (declare (type (unsigned-byte 32) ty depth))
-  (when (> depth 16) (return-from cx-int-class-p nil))
+(defun cx-classify-eightbytes (ty base-off depth)
+  "Classify scalar fields of 1..16B trivial type TY starting at BASE-OFF into SysV eightbyte mask:
+   bit0=lo INT, bit1=lo SSE, bit2=hi INT, bit3=hi SSE, bit4=unsupported (long double / vector / >16B)."
+  (declare (type (unsigned-byte 32) ty base-off depth))
+  (when (> depth 16) (return-from cx-classify-eightbytes 16))
   (let ((u (unqual ty)))
     (declare (type (unsigned-byte 32) u))
-    (cond ((float-p u) nil)
-          ((or (arith-p u) (enum-p u) (ptr-p u) (ref-p u)) t)
-          ((array-p u) (cx-int-class-p (elem u) (+ depth 1)))
-          ((class-p u)
-           (let* ((c (ta u)) (b (class-base c)) (fld (first-field c)))
-             (declare (type (unsigned-byte 32) c b fld))
-             (when (and (/= b 0) (not (cx-int-class-p (etype b) (+ depth 1))))
-               (return-from cx-int-class-p nil))
-             (do-extra-bases (eb boff c)
-               (when (not (cx-int-class-p (etype eb) (+ depth 1)))
-                 (return-from cx-int-class-p nil)))
-             (loop while (/= fld 0)
-                   do (unless (cx-int-class-p (etype fld) (+ depth 1))
-                        (return-from cx-int-class-p nil))
-                      (setq fld (next-field c fld)))
-             t))
-          (t nil))))
+    (cond
+      ((or (lw-ld16-p u) (vector-p u) (complex-p u)) 16)
+      ((float-p u)
+       (let ((end (+ base-off (type-size u))) (m 0))
+         (declare (type (unsigned-byte 32) end m))
+         (when (< base-off 8) (setq m (logior m 2)))
+         (when (> end 8) (setq m (logior m 8)))
+         m))
+      ((or (arith-p u) (enum-p u) (ptr-p u) (ref-p u) (memptr-p u) (= (tkind u) +tk-nullptr+))
+       (let ((end (+ base-off (max 1 (type-size u)))) (m 0))
+         (declare (type (unsigned-byte 32) end m))
+         (when (< base-off 8) (setq m (logior m 1)))
+         (when (> end 8) (setq m (logior m 4)))
+         m))
+      ((array-p u)
+       (let* ((el (elem u)) (esz (max 1 (type-size el))) (cnt (ta u)) (m 0))
+         (declare (type (unsigned-byte 32) el esz cnt m))
+         (when (or (= cnt +no-bound+) (> (* cnt esz) 16)) (return-from cx-classify-eightbytes 16))
+         (dotimes (i cnt)
+           (setq m (logior m (cx-classify-eightbytes el (+ base-off (* i esz)) (+ depth 1)))))
+         m))
+      ((class-p u)
+       (let* ((c (ta u)) (b (class-base c)) (fld (first-field c)) (m 0))
+         (declare (type (unsigned-byte 32) c b fld m))
+         (when (/= b 0)
+           (setq m (logior m (cx-classify-eightbytes (etype b) base-off (+ depth 1)))))
+         (do-extra-bases (eb boff c)
+           (setq m (logior m (cx-classify-eightbytes (etype eb) (+ base-off boff) (+ depth 1)))))
+         (loop while (/= fld 0)
+               do (let ((foff (+ base-off (aref *en-size* fld))))
+                    (declare (type (unsigned-byte 32) foff))
+                    (if (cx-bf-p fld)
+                        (setq m (logior m (if (< foff 8) 1 4)))
+                        (setq m (logior m (cx-classify-eightbytes (etype fld) foff (+ depth 1))))))
+                  (setq fld (next-field c fld)))
+         m))
+      (t 16))))
 
 (defun cx-host-class (ty result)
   "CBC host-table signature byte for C++ type TY (RESULT 1 for return type, 0 for parameter), 0 if unsupported.
-   Returns 's' (115) for hidden-sret aggregate returns (non-trivial or >16B), 'p' (112) for 16B trivial int-class
-   aggregates, '1'/'2'/'4'/'8' for exact 1/2/4/8B trivial int-class aggregates, 'i' (105) for non-trivial class params."
+   Returns 's' (115) for hidden-sret aggregate returns (non-trivial or >16B), '1'/'2'/'4'/'8'/'o'/'p' for 1..16B
+   int-class aggregates, 'F'/'D'/'X'/'Y'/'m'/'n'/'u'/'y' for 1..16B SSE/mixed aggregates, 'i' for non-trivial params."
   (declare (type (unsigned-byte 32) ty result))
   (let ((u (unqual ty)))
     (declare (type (unsigned-byte 32) u))
@@ -2431,9 +2452,27 @@
              (cond ((not triv)
                     ;; Itanium C++ ABI 3.1.1 / 3.1.4: non-trivial class returned via hidden sret, passed by invisible ptr
                     (if (= result 1) 115 105)) ; 's' or 'i'
-                   ((and (cx-int-class-p u 0) (> sz 0) (<= sz 16))
-                    ;; SysV/AAPCS64/LP64D: 1..8B integer structs pass in 1 GPR, 9..16B in 2 GPRs ('p')
-                    (cond ((= sz 1) 49) ((= sz 2) 50) ((<= sz 4) 52) ((<= sz 8) 56) (t 112)))
+                   ((and (> sz 0) (<= sz 16))
+                    ;; SysV/AAPCS64/LP64D eightbyte classification for 1..16B trivial aggregates
+                    (let* ((mask (cx-classify-eightbytes u 0 0))
+                           (lo-int (/= (logand mask 1) 0))
+                           (lo-fp  (/= (logand mask 2) 0))
+                           (hi-int (/= (logand mask 4) 0))
+                           (hi-fp  (/= (logand mask 8) 0))
+                           (lo-sse (and lo-fp (not lo-int)))
+                           (hi-sse (and hi-fp (not hi-int))))
+                      (declare (type (unsigned-byte 32) mask))
+                      (cond ((/= (logand mask 16) 0) 0)
+                            ((<= sz 8)
+                             (if lo-sse
+                                 (if (<= sz 4) 70 68) ; 'F' (4B SSE) / 'D' (8B SSE)
+                                 (cond ((= sz 1) 49) ((= sz 2) 50) ((<= sz 4) 52) (t 56))))
+                            ((and (not hi-int) (not hi-fp))
+                             (if lo-sse 68 56)) ; NO_CLASS upper eightbyte
+                            ((and lo-sse hi-sse) (if (<= sz 12) 88 89))           ; 'X' / 'Y'
+                            ((and (not lo-sse) hi-sse) (if (<= sz 12) 109 110))   ; 'm' / 'n'
+                            ((and lo-sse (not hi-sse)) (if (<= sz 12) 117 121))   ; 'u' / 'y'
+                            (t (if (<= sz 12) 111 112)))))                        ; 'o' / 'p'
                    ((and (= result 1) (> sz 16)) 115) ; 's' hidden sret
                    ((and (= result 0) (> sz 16) (<= sz 128))
                     (+ 70 (floor (+ sz 7) 8))) ; 'I'..'V' (3..16 qwords, >16B trivial MEMORY aggregate)
