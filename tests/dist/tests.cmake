@@ -1,5 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 if(CMAKE_HOST_UNIX)
+    # Link the hosted DOS runtime with a small xcc entry point on the build host.
+    if(NOT CMAKE_CROSSCOMPILING)
+        set(dist_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
+        add_executable(dist_djgpp_dirent ${CMAKE_CURRENT_LIST_DIR}/djgpp_dirent.c ${dist_rt}/dos/djgpp.c)
+        target_include_directories(dist_djgpp_dirent PRIVATE ${dist_rt}/common ${dist_rt}/unix)
+        target_compile_definitions(dist_djgpp_dirent PRIVATE CTIL_PREFIX=xcc CTIL_ONE_THREAD CTIL_MEM_WINDOW=4096)
+        target_link_libraries(dist_djgpp_dirent PRIVATE m)
+        set(dist_fixture ${CMAKE_CURRENT_BINARY_DIR}/djgpp-dirent)
+        file(MAKE_DIRECTORY "${dist_fixture}/sdk/include")
+        file(WRITE "${dist_fixture}/sdk/version" "1")
+        add_test(NAME dist_djgpp_dirent COMMAND dist_djgpp_dirent WORKING_DIRECTORY "${dist_fixture}")
+    endif()
+
     set(dist_sdk_test ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/win_sdk.py)
     add_test(NAME dist_win_sdk COMMAND ${dist_sdk_test})
     # Exercise the unpacked dist.sh pin when available. Never fetch a toolchain for this test.

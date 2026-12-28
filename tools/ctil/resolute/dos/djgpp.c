@@ -4,8 +4,9 @@
  * Unlike tools/ctil/resolute/dos/dos.c (which runs freestanding under XSPE.COM),
  * dist.sh builds DOS XCC.EXE with DJGPP's hosted DPMI runtime (crt0/libc.a and
  * main()). This file provides the CLI host surface xcc imports over standard C99
- * stdio/stdlib plus DJGPP's spawnvp when __DJGPP__ is defined.
+ * stdio/stdlib, directory streams and DJGPP's spawnvp when __DJGPP__ is defined.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -301,6 +302,70 @@ int64_t CTIL_N(host_file_write)(uint32_t h, uint64_t off, uint32_t ea, uint32_t 
 		return -1;
 	put = fwrite(CTIL_N(mem) + ea, 1, n, open_files[h]);
 	return (int64_t)put;
+}
+
+static int by_name(const void *a, const void *b)
+{
+	return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* xcc probes SDK directories with entry zero. Return names in byte order
+ * even when the DOS search order follows the directory's on-disk layout. */
+int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
+{
+	char dir[1024], **names = NULL;
+	size_t count = 0, cap = 0, n;
+	int32_t result = -1;
+	struct dirent *e;
+	struct stat st;
+	DIR *d;
+	if (!guest_path(path, len, dir, sizeof dir) || memchr(dir, 0, len))
+		return -1;
+	d = opendir(dir);
+	if (!d)
+		return -1;
+	while ((e = readdir(d)) != NULL) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+		if (count == cap) {
+			char **more;
+			if (cap > SIZE_MAX / sizeof *names / 2)
+				goto done;
+			cap = cap ? cap * 2 : 16;
+			more = realloc(names, cap * sizeof *names);
+			if (!more)
+				goto done;
+			names = more;
+		}
+		n = strlen(e->d_name) + 1;
+		names[count] = malloc(n);
+		if (!names[count])
+			goto done;
+		memcpy(names[count++], e->d_name, n);
+	}
+	if (index >= count)
+		goto done;
+	qsort(names, count, sizeof *names, by_name);
+	n = strlen(names[index]);
+	if (dir[len - 1] != '/' && dir[len - 1] != '\\' && dir[len - 1] != ':')
+		dir[len++] = '/';
+	if (n >= sizeof dir - len)
+		goto done;
+	memcpy(dir + len, names[index], n + 1);
+	if (stat(dir, &st) != 0)
+		goto done;
+	if (n > max)
+		n = max;
+	if ((uint64_t)name + n > CTIL_MEM_SIZE)
+		goto done;
+	memcpy(CTIL_N(mem) + name, names[index], n);
+	result = (int32_t)n + (S_ISDIR(st.st_mode) ? 0x10000 : 0);
+done:
+	closedir(d);
+	while (count)
+		free(names[--count]);
+	free(names);
+	return result;
 }
 
 int32_t CTIL_N(host_file_remove)(uint32_t path, uint32_t len)

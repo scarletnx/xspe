@@ -505,6 +505,9 @@ xcc_lisp_srcs=$(cat "$work/xccgen/srcs.txt")
 	$cc --version 2>/dev/null | head -n 1
 	# shellcheck disable=SC2086
 	cmake -E sha256sum $xcc_lisp_srcs "$tree/tools/xcc/xcc_paths.h" "$tree/tools/xcc/xcc_paths.c"
+	if [ "$os" = dos ]; then
+		cmake -E sha256sum "$tree/tools/ctil/resolute/dos/djgpp.c"
+	fi
 } >"$xcc_stamp"
 if [ -n "$xccdir" ] && [ -f "$xccdir/$xcc_name" ] && cmp -s "$xcc_stamp" "$xccdir/xcc.stamp"; then
 	echo "dist.sh: xcc: the same sources, compiler and flags as $xccdir/$xcc_name: not built again"
