@@ -1315,6 +1315,11 @@ int main() {
     return v[0] + v[2];
 }
 ]=])
+    # a double constant within float's range does not narrow (<avxintrin.h> writes 0.0 for float lanes)
+    check_xcc_run(float_in_range 42 [=[
+float f{2.0 * 21.0};
+int main() { float g[] = {0.1, f}; return static_cast<int>(g[1]); }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
