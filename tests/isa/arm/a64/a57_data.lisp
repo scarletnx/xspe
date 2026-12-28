@@ -337,4 +337,54 @@
     (a64-step c0)
     (want "cached non-direct hit still uses bus (2)" (- *bus-reads* br0) 2)))
 
+;;; ---- A64-RUN-PLAIN: the state of single steps ------------------------------------------------------
+;; A loop of: ADD, STR, LDR, LDRB, STRH, STP, an LDP that walks into the next page, a load and a store of Device
+;; memory, unaligned ones, LDXR, STXR, LDAR, a store that comes to the read-only page (a fault), MRS, MSR, DMB, NOP,
+;; SVC, the vector registers, BL, RET and CBNZ. The handler at VBAR_EL1 + 200h: ELR_EL1 4 on, X17 one more, ERET
+(defparameter *plain-prog*
+  (coerce
+    '(#x91001C00 #xF9000020 #xF9400022 #x39400C23 #x79002020 #xA9020820 #xA94020A7 #x910020A5 #xB94000CA
+      #xB90004C0 #xF840102B #xF8029020 #xC85F7C2C #x9100058C #xC80D7C2C #xC8DFFC2E #xF90000A0 #xD53BD04F
+      #x8B0001EF #xD51BD04F #xD5033BBF #xD503201F #xD4000061 #x91000694 #x910006B5 #x3DC00020 #x4EE08421
+      #x3D800C21 #x9E620002 #x1E622863 #xFD002023 #x94000004 #xD1000529 #xB5FFFBE9 #x14000000 #xCA0002D6
+      #xD65F03C0)
+    'vector))
+(defparameter *plain-handler* (coerce '(#xD5384030 #x91001210 #xD5184030 #x91000631 #xD69F03E0) 'vector))
+(defparameter *plain-ran* 0)
+
+(defun plain-state (most)
+  "400 steps of the program, by A64-RUN-PLAIN for up to MOST at a time and A64-STEP between (0: by A64-STEP alone)"
+  (loop for a from #x30000 below #x34000 by 8 do (wmem-write 64 a (* a 3) :le))
+  (dotimes (i (length *plain-prog*)) (wmem-write 32 (+ #x10100 (* 4 i)) (aref *plain-prog* i) :le))
+  (dotimes (i (length *plain-handler*)) (wmem-write 32 (+ #x10A00 (* 4 i)) (aref *plain-handler* i) :le))
+  (setup-tables)
+  (a64-data-flush-all)
+  (a64-fetch-flush-all)
+  (setq *a64-excl-mask* 0 *direct-on* 1)
+  (let ((c (make-a64)) (n 0))
+    (setf (a64-mpidr c) #x80000000)
+    (a64-reset c)
+    (dotimes (i 31) (setf (aref (a64-x c) i) i))
+    (enable-mmu c #x10000)
+    (setf (aref (a64-sr c) +sr-cpacr-el1+) #x300000
+          (aref (a64-x c) 1) #x20000 (aref (a64-x c) 5) #x20FE0 (aref (a64-x c) 6) #x23000 (aref (a64-x c) 9) 20
+          (a64-pc c) #x10100 (a64-npc c) #x10100)
+    (setq *plain-ran* 0)
+    (loop while (< n 400) do
+      (when (> most 0)
+        (let ((ran (a64-run-plain c (min most (- 399 n)))))
+          (setq n (+ n ran) *plain-ran* (+ *plain-ran* ran))))
+      (a64-step c)
+      (setq n (+ n 1)))
+    (list n (a64-pc c) (a64-pstate c) (a64-exc c) (a64-fpsr c) (coerce (a64-x c) 'list) (coerce (a64-v c) 'list)
+          (coerce (a64-sr c) 'list)
+          (loop for a from #x30000 below #x34000 by 8 collect (wmem-read 64 a :le)))))
+
+(let ((steps (plain-state 0)))
+  (want "the program took its faults and SVCs (more than 10)" (if (> (nth 17 (nth 5 steps)) 10) 1 0) 1)
+  (dolist (most '(1 2 7 64 400))
+    (want (format nil "plain runs of up to ~D: the state of single steps" most)
+          (if (equal (plain-state most) steps) 1 0) 1))
+  (want "most of the steps were plain" (if (> *plain-ran* 200) 1 0) 1))
+
 (if (= *fails* 0) (format t "PASS~%") (format t "~D FAILED~%" *fails*))

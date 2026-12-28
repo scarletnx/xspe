@@ -54,10 +54,11 @@
 (defparameter *opt-mods-dir* arg-none)
 (defparameter *opt-save* arg-none)
 (defparameter *opt-firmware* arg-none)
-(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate*))
+(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate* *opt-a57-turn*))
 (defparameter *opt-watch* 0)
 (defparameter *opt-watch-pa* 0)
 (defparameter *opt-a57-rate* 1)
+(defparameter *opt-a57-turn* 64)
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
 (declaim (type u64 *opt-hook-verify* *opt-gpuwb*))
@@ -74,7 +75,8 @@
      (:path "--fuse" *opt-fuse* "FILE" "T210 fuse dump (raw 1024-byte image or name = hex text) loaded at coldboot")
      (:number "--watch" *opt-watch* "VA" "say each CPU write to the 64 bytes from virtual VA (#x hex), any process's, with its pc (--log 1; default 0: none)")
      (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")
-     (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))))
+     (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))
+     (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 64; 1: the finest order)" :range (1 65536))))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
@@ -95,7 +97,8 @@
 
 (defmacro nx-apply-a57-rate ()
   (when (build-has :boot-direct)
-    `(setq ,(find-symbol "*CCPLEX-RATE*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-rate*))))
+    `(setq ,(find-symbol "*CCPLEX-RATE*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-rate*)
+           ,(find-symbol "*CCPLEX-QUANTUM*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-turn*))))
 
 (defmacro nx-apply-save (s sn)
   (when (build-has :services)

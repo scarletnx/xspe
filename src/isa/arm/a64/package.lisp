@@ -12,7 +12,7 @@
     ;; the encodings (defa.lisp, gen/enc.lisp)
     #:defa64enc #:defa64 #:defa64w #:a64-encoding #:a64-encodings
     ;; the guest role (exec.lisp)
-    #:a64-execute #:a64-decode #:a64-step #:a64-run
+    #:a64-execute #:a64-decode #:a64-step #:a64-run #:a64-run-plain
     ;; the a57 model's machine side (state.lisp, el.lisp, bus.lisp, sys.lisp, sreg.lisp): one A64 per core
     #:a64-reset #:a64-warm-reset #:a64-warm-req #:a64-mpidr #:a64-rvbar #:a64-irq #:a64-fiq #:a64-serror #:a64-virq #:a64-vfiq
     #:a64-wait #:a64-event #:a64-send-event #:a64-timer-lines #:a64-timer-gen #:a64-el #:a64-sr #:a64-refused

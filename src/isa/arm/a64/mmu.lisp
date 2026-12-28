@@ -180,6 +180,11 @@
 ;; Bitmask of core slots (0..15) that currently have an armed local exclusive monitor (a64-excl-on = 1).
 ;; Allows A64-WRITE's direct RAM fast path to skip bus snooping when no other core holds a monitor.
 (defparameter *a64-excl-mask* 0)
+;; 1 while A64-RUN-PLAIN runs: an access that the L0 page caches do not have as plain memory is not made. It leaves
+;; A64-EXC set (A64-UNLESS-PLAIN) with nothing else changed, and A64-STEP runs its instruction. Each host thread has its own
+(declaim (type u32 *a64-plain*))
+(defparameter *a64-plain* 0)
+(define-tls *a64-plain*)
 (define-run-variables *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa* *a64-excl-mask*)
 
 (declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
@@ -423,6 +428,10 @@
                        0 va)))
   nil)
 
+(defmacro a64-unless-plain (form)
+  "FORM, an access of CPU that is more than plain memory; while *A64-PLAIN* its instruction gives up instead"
+  `(if (/= *a64-plain* 0) (progn (setf (a64-exc cpu) +exc-sync+) 0) ,form))
+
 ;; the alignment check of SCTLR_ELx.A for the regime of the current EL
 (defmacro strict-align ()
   `(bit-at (let ((el (a64-el cpu))) (if (< el 2) (sreg sctlr-el1) (if (= el 2) (sreg sctlr-el2) (sreg sctlr-el3)))) 1))
@@ -501,13 +510,14 @@
                     (4 (wmem-read 32 pa :le))
                     (t (wmem-read 64 pa :le)))
                   (let ((ns (bit-at e 48)))
-                    (case bytes
-                      (1 (a64-bus-read8 pa ns))
-                      (2 (a64-bus-read16 pa ns))
-                      (4 (a64-bus-read32 pa ns))
-                      (t (a64-bus-read64 pa ns))))))
-            (a64-read-miss cpu va bytes idx key)))
-      (a64-read-unaligned cpu va bytes)))
+                    (a64-unless-plain
+                     (case bytes
+                       (1 (a64-bus-read8 pa ns))
+                       (2 (a64-bus-read16 pa ns))
+                       (4 (a64-bus-read32 pa ns))
+                       (t (a64-bus-read64 pa ns)))))))
+            (a64-unless-plain (a64-read-miss cpu va bytes idx key))))
+      (a64-unless-plain (a64-read-unaligned cpu va bytes))))
 
 (defun a64-write-slow (cpu va bytes v)
   "slow path of A64-WRITE for unaligned accesses or active watchpoints"
@@ -596,13 +606,14 @@
                     (4 (wmem-write 32 pa (wrap 32 v) :le))
                     (t (wmem-write 64 pa v :le)))
                   (let ((ns (bit-at e 48)))
-                    (case bytes
-                      (1 (a64-bus-write8 pa ns (wrap 8 v)))
-                      (2 (a64-bus-write16 pa ns (wrap 16 v)))
-                      (4 (a64-bus-write32 pa ns (wrap 32 v)))
-                      (t (a64-bus-write64 pa ns v))))))
-            (a64-write-miss cpu va bytes v core idx key)))
-      (a64-write-slow cpu va bytes v))
+                    (a64-unless-plain
+                     (case bytes
+                       (1 (a64-bus-write8 pa ns (wrap 8 v)))
+                       (2 (a64-bus-write16 pa ns (wrap 16 v)))
+                       (4 (a64-bus-write32 pa ns (wrap 32 v)))
+                       (t (a64-bus-write64 pa ns v)))))))
+            (a64-unless-plain (a64-write-miss cpu va bytes v core idx key))))
+      (a64-unless-plain (a64-write-slow cpu va bytes v)))
   nil)
 
 (defun a64-check-aligned (cpu va bytes acc)
@@ -662,8 +673,8 @@
           (declare (type u64 e pa))
           (if (/= (bit-at e 49) 0)
               (wmem-read 32 pa :le)
-              (a64-bus-read32 pa (bit-at e 48))))
-        (a64-fetch-miss cpu pc slot key))))
+              (a64-unless-plain (a64-bus-read32 pa (bit-at e 48)))))
+        (a64-unless-plain (a64-fetch-miss cpu pc slot key)))))
 
 (defun a64-dc-zva (cpu va)
   "DC ZVA: the 64-byte block holding VA zeroed (DCZID_EL0's 2^4 words), as one write

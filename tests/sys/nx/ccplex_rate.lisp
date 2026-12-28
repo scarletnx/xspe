@@ -530,6 +530,7 @@
                  (<= (first calls) 32))
            '(t t))))
 
+(setq *ccplex-quantum* 1)                      ; the order of single steps
 (test-timer)
 (test-ipi)
 (test-wfe-sev)
