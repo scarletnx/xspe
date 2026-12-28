@@ -17,6 +17,9 @@ paired singles, GQR quantization, dcbz_l
  exceptions 0 msr=00002000
  f3=(4000000000000000,0000000000000000)
  r5=2000000 r8=0
+UGQR0..7, UHID2, UWPAR/UDMAU/UDMAL (user-mode SPR aliases)
+ exceptions 1 msr=00004000
+ gqr2=04050607 wpar=0C000000 r4=4050607 r5=E0000000 r8=C000000 r22=1
 32-bit ISA gate (no ppc64/vmx/fsqrt)
  ps_add=yes psq_l=yes dcbz_l=yes mcrxr=yes rfi=yes ld=no vaddfp=no fsqrt=no
 [exit 0]

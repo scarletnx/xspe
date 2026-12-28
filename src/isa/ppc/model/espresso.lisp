@@ -12,6 +12,8 @@
 ;;;; Espresso-specific SPRs (:espresso, oea.lisp *(unverified: public WiiUBrew /
 ;;;; Decaf / Cemu facts, not pinned in docs/refs.md)*):
 ;;;;   - PVR (SPR 287): #x70010201 (retail Espresso)
+;;;;   - UGQR0..7 (SPR 896..903), UHID2 (904), UWPAR (905), UDMAU (906),
+;;;;     UDMAL (907): user-mode aliases of GQR0..7/HID2/WPAR/DMAU/DMAL
 ;;;;   - HID5 (SPR 944): Espresso hardware control register
 ;;;;   - PIR (SPR 1023): read-only Processor Identification Register (0, 1 or 2
 ;;;;     for the three cores, initialized by the machine)

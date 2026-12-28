@@ -75,6 +75,22 @@
   (format t " f3=(~16,'0X,~16,'0X)~%" (fpr 3) (aref (ppu-ps1 cpu) 3))
   (show-gprs cpu 5 8))
 
+(format t "UGQR0..7, UHID2, UWPAR/UDMAU/UDMAL (user-mode SPR aliases)~%")
+(let ((cpu (run-oea '((li 6 #x4000) (mtmsr 6)            ; enter user mode
+                      (lis 3 #x0405) (ori 3 3 #x0607)
+                      (mtspr 898 3)                      ; user mtspr UGQR2 -> GQR2
+                      (mfspr 4 898)                      ; user mfspr UGQR2
+                      (mfspr 5 904)                      ; user mfspr UHID2 (read-only)
+                      (mtspr 904 3)                      ; user mtspr UHID2: illegal
+                      (lis 7 #x0C00) (mtspr 905 7)       ; user mtspr UWPAR -> WPAR
+                      (mfspr 8 905))                     ; user mfspr UWPAR
+                    (list (list #x700 *skip-handler*))
+                    (lambda (cpu) (setf (ppu-hid2 cpu) #xE0000000)))))
+  (format t " gqr2=~8,'0X wpar=~8,'0X"
+          (aref (ppu-spr cpu) (+ +spr-gqr0+ 2))
+          (aref (ppu-spr cpu) +spr-wpar+))
+  (show-gprs cpu 4 5 8 22))
+
 (format t "32-bit ISA gate (no ppc64/vmx/fsqrt)~%")
 (let ((names (mapcar #'insn-name (isa-insn-list 'ppu))))
   (dolist (i '(ps_add psq_l dcbz_l mcrxr rfi ld vaddfp fsqrt))

@@ -90,6 +90,11 @@
 (defconstant +spr-dbat0u+ 536)
 (defconstant +spr-ibat4u+ 560)           ; :high-bats (750CL / broadway / espresso): IBAT4-7
 (defconstant +spr-dbat4u+ 568)           ; :high-bats: DBAT4-7
+(defconstant +spr-ugqr0+ 896)            ; :espresso: user-mode GQR0..7 (896..903 -> GQR0..7)
+(defconstant +spr-uhid2+ 904)            ; :espresso: user-mode read-only mirror of HID2
+(defconstant +spr-uwpar+ 905)            ; :espresso: user-mode WPAR (-> WPAR)
+(defconstant +spr-udmau+ 906)            ; :espresso: user-mode DMAU (-> DMAU)
+(defconstant +spr-udmal+ 907)            ; :espresso: user-mode DMAL (-> DMAL)
 (defconstant +spr-gqr0+ 912)
 (defconstant +spr-hid2+ 920)
 (defconstant +spr-wpar+ 921)
@@ -117,7 +122,9 @@
         (and (>= n 952) (<= n 958)) (and (>= n 1008) (<= n 1010)) (= n 1013) (= n 1017)
         (and (>= n 1019) (<= n 1022))
         (feature-case (:high-bats (or (and (>= n 560) (<= n 575)) (= n +spr-hid4+))) (t nil))
-        (feature-case (:espresso (or (= n +spr-hid5+) (= n +spr-upir+) (= n +spr-pir+))) (t nil)))))
+        (feature-case (:espresso (or (and (>= n +spr-ugqr0+) (<= n +spr-udmal+))
+                                     (= n +spr-hid5+) (= n +spr-upir+) (= n +spr-pir+)))
+                      (t nil)))))
 
 ;;; the time base and the decrementer
 
@@ -150,7 +157,10 @@
          ((not (oea-spr-p n)) (raise :illegal))
          ((and (>= n 936) (<= n 942)) (set-reg gpr rt (spr-ref (+ n 16))))
          ,@(when (ppu-model-has :espresso)
-             '(((= n +spr-upir+) (set-reg gpr rt (spr-ref +spr-pir+)))))
+             '(((and (>= n +spr-ugqr0+) (<= n (+ +spr-ugqr0+ 7))) (set-reg gpr rt (spr-ref (+ n 16))))
+               ((= n +spr-uhid2+) (set-reg gpr rt (reg hid2)))
+               ((and (>= n +spr-uwpar+) (<= n +spr-udmal+)) (set-reg gpr rt (spr-ref (+ n 16))))
+               ((= n +spr-upir+) (set-reg gpr rt (spr-ref +spr-pir+)))))
          ((= (msr-bit +msr-pr+) 1) (raise :privileged))
          ((= n +spr-dec+) (set-reg gpr rt (oea-dec)))
          ((= n +spr-pvr+) (set-reg gpr rt (model-value :pvr)))
@@ -165,6 +175,14 @@
          ((= n +spr-lr+) (set-reg lr v))
          ((= n +spr-ctr+) (set-reg ctr v))
          ((not (oea-spr-p n)) (raise :illegal))
+         ,@(when (ppu-model-has :espresso)
+             '(((and (>= n +spr-ugqr0+) (<= n (+ +spr-ugqr0+ 7))) (setf (spr-ref (+ n 16)) (wrap 32 v)))
+               ((or (= n +spr-uwpar+) (= n +spr-udmau+)) (setf (spr-ref (+ n 16)) (wrap 32 v)))
+               ((= n +spr-udmal+)
+                (setf (spr-ref +spr-dmal+) (wrap 32 v))
+                (when (= (ldb (byte 1 1) v) 1)
+                  (ppu-locked-dma cpu)
+                  (setf (spr-ref +spr-dmal+) (logand (spr-ref +spr-dmal+) (lognot 2)))))))
          ((= (logand n #x10) 0) (raise :illegal))          ; the user SPRs but XER, LR, CTR are read-only
          ((= (msr-bit +msr-pr+) 1) (raise :privileged))
          ((= n +spr-dec+)
