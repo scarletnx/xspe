@@ -58,6 +58,18 @@
 ;;;;           base 0. CE2's intr left out rather than guessed (nvgpu keeps
 ;;;;           the previous engine's)
 ;;;;   2390h   PBDMA_MAP(0): 1, the one PBDMA ([NVGPU] PBDMA_MAP's size 1)
+;;;;   2004h   PFIFO_CFG0: 1, the number of PBDMAs (7:0, as [NOUVEAU]
+;;;;           fifo/gm200.c gm200_fifo_runq_nr reads it); its other bits
+;;;;           read 0 *(unverified)*
+;;;;   204h    PMC's PBDMA enable, a bit for each: only bit 0 is kept, for
+;;;;           the one PBDMA. A driver counts them by writing FFFF_FFFFh
+;;;;           and reading back what stays ([NOUVEAU] fifo/gf100.c
+;;;;           gf100_fifo_runq_nr)
+;;;;   40_9604h, 50_2608h, 50_0C30h  FECS's count of GPCs (4:0) and of FBPs
+;;;;           (20:16), GPC 0's of its TPCs (4:0), and the mask of the TPCs
+;;;;           on its one PES (7:0): PTOP's 1, 1, 2 and so 3 ([NOUVEAU]
+;;;;           gr/gf100.c gf100_gr_oneinit reads all of them; one PES is
+;;;;           *(unverified)*, the other bits read 0 *(unverified)*)
 ;;;;
 ;;;; The PRI ring master ([NVGPU] hw_pri_ringmaster_gm20b.h), its stations
 ;;;; counted as PTOP has them *(unverified, as PTOP's)*:
@@ -283,6 +295,11 @@
 (defdevreg tgm20b ptop-ce2-enum #x22708 :access :ro :read (logior #x80000000 (ash 1 26) (ash 0 21) (ash 21 9) #x34 2))
 (defdevreg tgm20b ptop-ce2-type #x2270C :access :ro :read (logior (ash 3 2) 3))
 (defdevreg tgm20b pbdma-map-0 #x2390 :access :ro :read 1)
+(defdevreg tgm20b pfifo-cfg0 #x2004 :access :ro :read 1)
+(defdevreg tgm20b fecs-fs #x409604 :access :ro :read (logior (ash 1 16) 1))
+(defdevreg tgm20b gpc0-fs #x502608 :access :ro :read 2)
+(defdevreg tgm20b gpc0-pes-tpcs #x500C30 :access :ro :read 3)
+(defdevreg tgm20b pmc-pbdma-enable #x204 :place (tgm20b-word #x204) :read (logand (tgm20b-word #x204) 1))
 
 ;; the flushes: PENDING (0) and OUTSTANDING (1) read 0
 (defdevreg tgm20b flush-fb-flush             #x70000 :place (tgm20b-word #x70000)

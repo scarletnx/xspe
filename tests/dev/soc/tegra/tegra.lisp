@@ -748,6 +748,13 @@
     (check "gm20b: DEVICE_INFO: GR (type 0) and CE2 (type 3): engine, runlist, intr, reset"
            (reverse engines) '((0 0 0 12 12) (3 1 0 -1 21))))
   (check "gm20b: PBDMA_MAP(0): runlist 0" (tgm20b-read #x2390) 1)
+  (check "gm20b: PFIFO_CFG0: one PBDMA" (tgm20b-read #x2004) 1)
+  (tgm20b-write #x204 #xFFFFFFFF +all+)
+  (check "gm20b: the PBDMA enable keeps the one PBDMA's bit" (tgm20b-read #x204) 1)
+  (tgm20b-write #x204 0 +all+)
+  (check "gm20b: the PBDMA disabled" (tgm20b-read #x204) 0)
+  (check "gm20b: 1 GPC and 1 FBP, 2 TPCs, both on one PES, as PTOP counts them"
+         (list (tgm20b-read #x409604) (tgm20b-read #x502608) (tgm20b-read #x500C30)) '(#x10001 2 3))
   (tgm20b-write #x10A040 #xBAD +all+)
   (tgm20b-write #x10A104 #x10000 +all+)
   (tgm20b-write #x10A100 2 +all+)
