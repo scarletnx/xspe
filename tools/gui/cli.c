@@ -20,7 +20,7 @@ void cli_usage(FILE *f, const char *prog)
 	fprintf(f,
 		"       %s --build MACHINE [MODE] [--src DIR] [--out DIR] [--jobs N] [--vk-limits spec|device] [--xcc-libc DIR]\n"
 		"           [--configure-only] [-D NAME=VALUE]...  build kit.<console>.<model>.<mode> without CMake\n"
-		"       %s --options MACHINE [MODE] [--format lh|gui|panel] [-D NAME=VALUE]...  the cache entries\n"
+		"       %s --options MACHINE [MODE] [--format lh|gui|panel] [--xcc-libc DIR] [-D NAME=VALUE]...  the cache entries\n"
 		"           the CMake files define (lh: as cmake -LH lists them)\n"
 		"       %s --list [--src DIR]                 the consoles and their modes\n"
 		"       %s --describe MACHINE [MODE] [--src DIR]   a console, its kit and its parts\n"

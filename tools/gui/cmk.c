@@ -3213,7 +3213,7 @@ static int cm_add_subdirectory(Cmk *m, Strs *a)
 	return rc ? ST_FATAL : ST_OK;
 }
 
-/* does ARGV make a program with CMAKE_C_COMPILER: an -o, and no -c, -E or -S? */
+/* does ARGV make a program with CMAKE_C_COMPILER: an -o, and no -c, -E, -S, -M or -MM? */
 static int cc_links(Cmk *m, const Strs *argv)
 {
 	const char *cc = lookup(m, "CMAKE_C_COMPILER");
@@ -3221,9 +3221,10 @@ static int cc_links(Cmk *m, const Strs *argv)
 	if (!cc || strcmp(argv->v[0], cc))
 		return 0;
 	for (size_t i = 1; i < argv->n; i++) {
-		if (!strcmp(argv->v[i], "-c") || !strcmp(argv->v[i], "-E") || !strcmp(argv->v[i], "-S"))
+		const char *x = argv->v[i];
+		if (!strcmp(x, "-c") || !strcmp(x, "-E") || !strcmp(x, "-S") || !strcmp(x, "-M") || !strcmp(x, "-MM"))
 			return 0;
-		out |= !strcmp(argv->v[i], "-o");
+		out |= !strncmp(x, "-o", 2);
 	}
 	return out;
 }

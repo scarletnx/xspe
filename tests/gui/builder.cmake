@@ -73,21 +73,23 @@ if(TREE)
         endif()
     endforeach()
     # an xcc whose own folder has no library, as an Android app's: each link gets --xcc-libc's, and no compile does
-    file(WRITE ${OUT}/bin/xcc "#!/bin/bash
+    file(WRITE ${OUT}/bin/xcc "#!/bin/sh
 [ \"$1\" = --version ] && { echo 'xcc (xspe) 1.0'; exit 0; }
-link=1 libc= a=()
-while [ $# -gt 0 ]; do
-    case $1 in
-    --libc-dir) libc=$2; shift ;;
-    -static) ;;
-    -c|-E|-S) link=0; a+=(\"$1\") ;;
-    *) a+=(\"$1\") ;;
-    esac
+link=1 libc= n=$#
+while [ $n -gt 0 ]; do
+    word=$1
     shift
+    n=$((n - 1))
+    case $word in
+    --libc-dir) libc=$1; shift; n=$((n - 1)); continue ;;
+    -static) continue ;;
+    -c|-E|-S) link=0 ;;
+    esac
+    set -- \"$@\" \"$word\"
 done
 [ $link = 1 ] && [ \"$libc\" != '${OUT}/libc' ] && { echo \"no library: '$libc'\" >&2; exit 3; }
 [ $link = 0 ] && [ -n \"$libc\" ] && { echo 'a library for a compile' >&2; exit 4; }
-exec '${CC}' \"\${a[@]}\"
+exec '${CC}' \"$@\"
 ")
     file(CHMOD ${OUT}/bin/xcc PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
     set(run ${BUILDER} --build tree --src ${OUT}/tree --out ${OUT}/xcc -D CMAKE_C_COMPILER=${OUT}/bin/xcc

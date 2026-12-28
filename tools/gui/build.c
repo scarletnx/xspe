@@ -1293,6 +1293,7 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	const char *ccdef = NULL;
 	char *cc = NULL;
 	memset(&cc_search, 0, sizeof cc_search);
+	cc_libc = NULL; /* a configure() before this one may have found xcc */
 	for (const char **d = o->defs; d && *d; d++) {
 		const char *eq = strchr(*d, '=');
 		if (!eq)
@@ -1348,7 +1349,7 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	char id[64], ver[64];
 	compiler_id(cc, id, sizeof id, ver, sizeof ver);
 	printf("-- the C compiler: %s (%s %s)\n", cc, id, ver);
-	cc_libc = !strcmp(id, "XCC") ? o->xcc_libc : NULL;
+	cc_libc = !strcmp(id, "XCC") && o->xcc_libc && *o->xcc_libc ? o->xcc_libc : NULL;
 	if (cc_works(cc, o->out, 0)) {
 		cmk_free(m);
 		free(cc);
