@@ -120,7 +120,7 @@
            [-imacros FILE] [-include FILE] [-std=VERSION] [--native]
            -c|-E|-M|-MM [-o OUT] [-MD|-MMD] [-MF FILE] [-MT|-MQ TARGET] [-MP] FILE.c...
        xcc [-t TARGET] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-nostdlib] [-o OUT] FILE.c|FILE.o...
-           [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR]
+           [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR] [--aot-shared]
            (the link: the program and xcc's library, then cbcaot --exec)
        xcc --targets | --version
 ")

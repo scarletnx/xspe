@@ -931,7 +931,7 @@ android)
 		# cbcaot's runtime keeps its symbols: cbcaot_a64 --exec reads aot_rec_step and cbc_aot_link there
 		ct="$xaw/tools/ctil"
 		$cc -O2 -std=c99 -I"$tree/tools/btil/src" -I"$tree/tools/ctil/resolute/common" \
-			-I"$tree/tools/ctil/resolute/vulkan" -I"$ct" -DCTIL_DYNAMIC_LISP -DCTIL_HAVE_ID \
+			-I"$tree/tools/ctil/resolute/vulkan" -I"$ct" -DCTIL_DYNAMIC_LISP -DCTIL_HAVE_ID -DCTIL_HAVE_VULKAN_H=1 \
 			-DCTIL_PRELUDE='""' -DCTIL_CLSYMS='""' @"$ct/android.rsp" "$tree/tools/btil/src/paths.c" \
 			-o "$a/lib/$abi/libctil.so" -lm -ldl
 		cp "$xaw/xcc-a64/xcc" "$a/lib/$abi/libxcc.so"
@@ -1117,6 +1117,9 @@ external C compiler required). A kit by xcc uses the native Windows back ends
 SDL 3 or FFmpeg."
 	xcc_note="xspe makes a kit with xcc.exe where no other C compiler is on the PATH.
 For that keep xcc.exe, cbcaot*.exe, libc/ and sdk/ in one folder." ;;
+android-arm64)
+	kitcc="The ARM64 app builds kits with its bundled compiler and transpiler."
+	xcc_note="The app loads the resulting kit through its packaged runtime." ;;
 linux-x86_64 | linux-arm64)
 	kitcc="xspe makes a kit with a C compiler: cc, gcc or
 clang on the PATH, or without one the xcc of this archive. A kit by xcc has no
@@ -1216,9 +1219,8 @@ android)
 
     adb install xspe.apk
 
-The app shows the consoles, the games and the messages. It cannot make a kit
-(an emulator for one console) on the phone: that needs a C compiler and the
-source tree, which an app does not have. Make a kit on a computer.
+The app shows the consoles, the games and the messages. On ARM64, sync the
+source tree in the app before building a kit. Other ABIs need a separate build.
 
 xcc is a program for a terminal on the phone (adb shell, or a terminal app)."
 	;;
