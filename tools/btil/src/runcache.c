@@ -44,8 +44,15 @@
  *
  * --cache-max: the most DIR's results may take, in MiB (0: no limit), counted in what they take on the disk
  * (their blocks, a fraction of their size where the file system compresses); a file written in the last minute
- * counts its size. Past it, a run that keeps a result removes the ones taken or kept longest ago. Needs fork
- * or Win32 threads (the copy of the streams): where there is neither (MS-DOS) --cache is refused.
+ * counts its size. Past it, a run that keeps a result removes the ones taken or kept longest ago, and stale
+ * rename-staging *.tmp files older than one hour (also pruned when --cache-max is 0). Needs fork or Win32
+ * threads (the copy of the streams): where there is neither (MS-DOS) --cache is refused.
+ *
+ * Capture scratch files (stdout, stderr, notes) are reclaimed by the OS on exit, crash or kill (unlinked
+ * immediately on POSIX; FILE_FLAG_DELETE_ON_CLOSE on Win32). Stream capture is capped at 256 MiB combined
+ * (clamped to --cache-max when smaller) and notes capture at 64 MiB (likewise clamped); exceeding a cap fails
+ * open, truncating and dropping the capture while forwarding every byte to the caller, and marks the run unkept.
+ * Emitted files (--emit) stay outside the stream cap and are bounded only by --cache-max.
  */
 #define _POSIX_C_SOURCE 200809L /* fork, pipe, poll, dup2, opendir, futimens: ctil is C99 */
 #ifdef __APPLE__
@@ -85,6 +92,10 @@
 
 #define RUN_MAGIC "ctil run 1"
 #define INPUTS_MAGIC "ctil runs 1\n"
+#define RUNCACHE_STREAM_MAX_MIB 256L     /* combined stdout + stderr capture ceiling */
+#define RUNCACHE_NOTES_MAX_MIB 64L       /* notes capture ceiling */
+#define RUNCACHE_STALE_TMP_SEC (60 * 60) /* 1 hour for rename-staging .tmp files */
+#define TEE_EXIT_CAPPED 5                /* POSIX tee_run exit code when stream capture cap is exceeded */
 
 #ifndef CTIL_HAVE_RUNCACHE
 
@@ -140,6 +151,10 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 typedef struct {
 	HANDLE in_h, orig_h;
 	int file_fd, bad;
+	CRITICAL_SECTION *cs;
+	uint64_t *bytes;
+	uint64_t cap;
+	int *capped;
 } tee_arg;
 #endif
 
@@ -148,11 +163,18 @@ static struct {
 	long owner;             /* the ctil that keeps it (a forked worker only notes) */
 	const char *dir, *out;  /* the cache's folder; --emit's file (NULL: --eval) */
 	long max_mib;
+	uint64_t stream_cap;    /* combined stdout + stderr capture limit in bytes */
+	uint64_t notes_cap;     /* notes capture limit in bytes */
+	uint64_t notes_bytes;   /* bytes written by this process to notes_fd */
+	uint64_t notes_checked; /* notes_bytes at last fd_size check */
+	int notes_capped;       /* 1 once notes capture exceeded notes_cap */
+	int stream_capped;      /* 1 once shared_out/shared_err exceeded stream_cap */
 	unsigned char key[32];  /* the run's key, from the files as they read before the run */
 	char key_hex[65];
 	ctil_sha256 loaded;     /* the same digest over the files as the run loaded them */
 	int static_next;        /* the next load is of a file ctil was started with */
 	int notes_fd;           /* what the Lisp read besides, a line each: shared with workers */
+	int stdout_fd, stderr_fd; /* OS-reclaimed stream capture descriptors */
 	int out_fd, err_fd;     /* the streams ctil was started with */
 #ifdef CTIL_HAVE_FORK
 	pid_t tee;              /* the copy of the streams */
@@ -160,6 +182,9 @@ static struct {
 	int tee_on;
 	HANDLE tee_th[2];
 	tee_arg tee_out, tee_err;
+	CRITICAL_SECTION tee_cs;
+	uint64_t tee_bytes;
+	int tee_capped;
 #endif
 	char *notes_path, *stdout_path, *stderr_path;
 	char **files;           /* the files ctil was started with */
@@ -172,6 +197,12 @@ static struct {
 	char **cmd_argv;
 	long searches;          /* the plan searches this run took from their cache */
 } rc;
+
+static uint64_t cap_bytes(long def_mib, long max_mib)
+{
+	long mib = (max_mib > 0 && max_mib < def_mib) ? max_mib : def_mib;
+	return (uint64_t)mib << 20;
+}
 
 static void die(const char *fmt, const char *a, const char *b)
 {
@@ -215,6 +246,125 @@ static int replace_file(const char *tmp, const char *dst)
 #else
 	return MoveFileExA(tmp, dst, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
 #endif
+}
+
+static void truncate_fd_zero(int fd)
+{
+	if (fd < 0)
+		return;
+#ifdef CTIL_HAVE_FORK
+	(void)ftruncate(fd, 0);
+#else
+	{
+		HANDLE h = (HANDLE)(intptr_t)_get_osfhandle(fd);
+		if (h != INVALID_HANDLE_VALUE) {
+			LARGE_INTEGER zero;
+			zero.QuadPart = 0;
+			if (SetFilePointerEx(h, zero, NULL, FILE_BEGIN))
+				SetEndOfFile(h);
+		}
+	}
+#endif
+}
+
+static int fd_size(int fd, uint64_t *out_sz)
+{
+	if (fd < 0)
+		return -1;
+#ifdef CTIL_HAVE_FORK
+	{
+		struct stat st;
+		if (fstat(fd, &st) != 0)
+			return -1;
+		*out_sz = st.st_size > 0 ? (uint64_t)st.st_size : 0;
+		return 0;
+	}
+#else
+	{
+		HANDLE h = (HANDLE)(intptr_t)_get_osfhandle(fd);
+		LARGE_INTEGER li;
+		if (h == INVALID_HANDLE_VALUE || !GetFileSizeEx(h, &li))
+			return -1;
+		*out_sz = li.QuadPart > 0 ? (uint64_t)li.QuadPart : 0;
+		return 0;
+	}
+#endif
+}
+
+/* Read an open scratch file from offset 0 into a NUL-terminated buffer. */
+static unsigned char *read_whole_fd(int fd, size_t *out_len)
+{
+	uint64_t sz = 0;
+	size_t cap, total = 0;
+	unsigned char *buf;
+	if (fd < 0 || fd_size(fd, &sz) != 0)
+		return NULL;
+#ifdef CTIL_HAVE_FORK
+	if (lseek(fd, 0, SEEK_SET) == (off_t)-1)
+		return NULL;
+#else
+	{
+		HANDLE h = (HANDLE)(intptr_t)_get_osfhandle(fd);
+		LARGE_INTEGER zero;
+		zero.QuadPart = 0;
+		if (h == INVALID_HANDLE_VALUE || !SetFilePointerEx(h, zero, NULL, FILE_BEGIN))
+			return NULL;
+	}
+#endif
+	cap = (size_t)sz;
+	if ((uint64_t)cap != sz || cap > (size_t)-2)
+		return NULL;
+	buf = malloc(cap + 1);
+	if (!buf)
+		return NULL;
+	for (;;) {
+		if (total == cap) {
+			size_t ncap = cap ? cap * 2 : 4096;
+			unsigned char *nb;
+			if (ncap <= cap) {
+				free(buf);
+				return NULL;
+			}
+			nb = realloc(buf, ncap + 1);
+			if (!nb) {
+				free(buf);
+				return NULL;
+			}
+			buf = nb;
+			cap = ncap;
+		}
+#ifdef CTIL_HAVE_FORK
+		{
+			ssize_t got = read(fd, buf + total, cap - total);
+			if (got < 0) {
+				if (errno == EINTR)
+					continue;
+				free(buf);
+				return NULL;
+			}
+			if (got == 0)
+				break;
+			total += (size_t)got;
+		}
+#else
+		{
+			HANDLE h = (HANDLE)(intptr_t)_get_osfhandle(fd);
+			size_t avail = cap - total;
+			DWORD want = avail > 0x40000000U ? 0x40000000U : (DWORD)avail;
+			DWORD got = 0;
+			if (h == INVALID_HANDLE_VALUE || !ReadFile(h, buf + total, want, &got, NULL)) {
+				free(buf);
+				return NULL;
+			}
+			if (got == 0)
+				break;
+			total += (size_t)got;
+		}
+#endif
+	}
+	buf[total] = 0;
+	*out_len = total;
+	return buf;
 }
 
 static int write_all_fd(int fd, const void *data, size_t n)
@@ -502,10 +652,30 @@ void runcache_note(const char *kind, const char *name, const char *state)
 	char *line;
 	if (!rc.on && !mux_rec)
 		return;
+	if (rc.on && rc.notes_capped)
+		return;
 	if (strchr(name, '\n')) { /* a name that is no line: the run reads something the cache cannot ask again */
 		kind = "unkept", state = "-", name = "it read a name with a newline in it";
 	}
 	n = strlen(kind) + strlen(state) + strlen(name) + 3;
+	if (rc.on) {
+		if (rc.notes_bytes + (uint64_t)n > rc.notes_cap) {
+			rc.notes_capped = 1;
+			if (ctil_pid() == rc.owner)
+				truncate_fd_zero(rc.notes_fd);
+			return;
+		}
+		if (rc.notes_bytes - rc.notes_checked >= 65536) {
+			uint64_t sz = 0;
+			rc.notes_checked = rc.notes_bytes;
+			if (fd_size(rc.notes_fd, &sz) == 0 && sz + (uint64_t)n > rc.notes_cap) {
+				rc.notes_capped = 1;
+				if (ctil_pid() == rc.owner)
+					truncate_fd_zero(rc.notes_fd);
+				return;
+			}
+		}
+	}
 	line = malloc(n + 1);
 	if (!line)
 		die("--cache %s: out of memory recording note %s", rc.dir ? rc.dir : "(mux)", name);
@@ -517,6 +687,7 @@ void runcache_note(const char *kind, const char *name, const char *state)
 	}
 	if (write_all_fd(rc.notes_fd, line, n) < 0)
 		die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
+	rc.notes_bytes += (uint64_t)n;
 	free(line);
 }
 
@@ -586,7 +757,8 @@ void runcache_attach_notes(const char *path)
 	if (!copy)
 		return;
 	memcpy(copy, path, n);
-	h = CreateFileA(path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+	h = CreateFileA(path, FILE_APPEND_DATA | SYNCHRONIZE,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
 			FILE_ATTRIBUTE_NORMAL, NULL);
 	if (h == INVALID_HANDLE_VALUE) {
 		free(copy);
@@ -601,6 +773,12 @@ void runcache_attach_notes(const char *path)
 	rc.dir = "(worker)";
 	rc.notes_path = copy;
 	rc.notes_fd = fd;
+	rc.stdout_fd = -1;
+	rc.stderr_fd = -1;
+	rc.notes_cap = cap_bytes(RUNCACHE_NOTES_MAX_MIB, 0);
+	rc.notes_bytes = 0;
+	rc.notes_checked = 0;
+	rc.notes_capped = 0;
 	rc.owner = 0;
 	rc.tee_on = 0;
 	rc.on = 1;
@@ -700,6 +878,55 @@ static uint64_t get_le64(const unsigned char *s)
 	for (i = 0; i < 8; i++)
 		v |= (uint64_t)s[i] << (i * 8);
 	return v;
+}
+
+static int file_size_path(const char *path, uint64_t *out_sz)
+{
+#ifdef CTIL_HAVE_FORK
+	struct stat st;
+	if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+		return -1;
+	*out_sz = st.st_size > 0 ? (uint64_t)st.st_size : 0;
+	return 0;
+#else
+	WIN32_FILE_ATTRIBUTE_DATA fad;
+	if (!GetFileAttributesExA(path, GetFileExInfoStandard, &fad) ||
+	    (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+		return -1;
+	*out_sz = ((uint64_t)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
+	return 0;
+#endif
+}
+
+/* Total packed size of the --emit output(s) without reading them into memory; -1 on stat error. */
+static int emitted_packed_size(const char *out, uint64_t *out_sz)
+{
+	int nparts = (int)ctil_opt.emit_parts;
+	int has_host_h = ctil_opt.emit_host_h != NULL;
+	uint64_t sz = 0, total = 8;
+	char pbuf[4096];
+	int i;
+	if (nparts <= 1 && !has_host_h)
+		return file_size_path(out, out_sz);
+	if (has_host_h) {
+		if (file_size_path(ctil_opt.emit_host_h, &sz) != 0)
+			return -1;
+		total += 8 + sz;
+	}
+	if (nparts <= 1) {
+		if (file_size_path(out, &sz) != 0)
+			return -1;
+		total += 8 + sz;
+	} else {
+		for (i = 0; i < nparts + 1; i++) {
+			ctil_part_path(out, i - 1, pbuf, sizeof pbuf);
+			if (file_size_path(pbuf, &sz) != 0)
+				return -1;
+			total += 8 + sz;
+		}
+	}
+	*out_sz = total;
+	return 0;
 }
 
 static unsigned char *pack_emitted(const char *out, size_t *out_len)
@@ -884,12 +1111,13 @@ static void sweep_push(const char *dir, kept_file **vp, long *np, long *cap, cha
 	(*np)++;
 }
 
-/* -> 1 when the result MINE went too (the limit is under its own size) */
+/* -> 1 when the result MINE went too (the limit is under its own size).
+ * When max_mib <= 0, only stale rename-staging *.tmp files are pruned. */
 static int sweep(const char *dir, long max_mib, const char *mine)
 {
 	kept_file *v = NULL;
 	long n = 0, cap = 0, i;
-	unsigned long long total = 0, max = (unsigned long long)max_mib << 20;
+	unsigned long long total = 0, max = max_mib > 0 ? ((unsigned long long)max_mib << 20) : 0;
 	int gone = 0;
 #ifdef CTIL_HAVE_FORK
 	DIR *d = opendir(dir);
@@ -901,15 +1129,19 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 		struct stat st;
 		char *path;
 		long ns;
+		int is_tmp;
 		if (!cache_name(e->d_name))
+			continue;
+		is_tmp = ends_with(e->d_name, ".tmp");
+		if (max_mib <= 0 && !is_tmp)
 			continue;
 		path = path_of(dir, e->d_name, "");
 		if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
 			free(path);
 			continue;
 		}
-		if (ends_with(path, ".tmp")) {
-			if (now - st.st_mtime >= 24 * 60 * 60)
+		if (is_tmp) {
+			if (now - st.st_mtime >= RUNCACHE_STALE_TMP_SEC)
 				unlink(path);
 			free(path);
 			continue;
@@ -943,13 +1175,18 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 			char *path;
 			uint64_t at;
 			unsigned long long sz;
+			int is_tmp;
 			if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !cache_name(fd.cFileName))
+				continue;
+			is_tmp = ends_with(fd.cFileName, ".tmp");
+			if (max_mib <= 0 && !is_tmp)
 				continue;
 			path = path_of(dir, fd.cFileName, "");
 			at = ((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
 			sz = ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-			if (ends_with(path, ".tmp")) {
-				if (now_100ns > at && (now_100ns - at) >= 24ULL * 60 * 60 * 10000000ULL)
+			if (is_tmp) {
+				if (now_100ns > at &&
+				    (now_100ns - at) >= (uint64_t)RUNCACHE_STALE_TMP_SEC * 10000000ULL)
 					_unlink(path);
 				free(path);
 				continue;
@@ -968,6 +1205,10 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 		FindClose(h);
 	}
 #endif
+	if (max_mib <= 0) {
+		free(v);
+		return 0;
+	}
 	qsort(v, (size_t)n, sizeof *v, kept_cmp);
 	for (i = 0; i < n; i++) {
 		if (total > max) {
@@ -985,17 +1226,28 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 /* ---- a run that goes on: its streams copied, its end ---- */
 
 #ifdef CTIL_HAVE_FORK
-/* the copy: what comes down each pipe goes to the stream ctil was started with and to a file */
-static void tee_run(int in_out, int in_err, int file_out, int file_err)
+/* the copy: what comes down each pipe goes to the stream ctil was started with and to a file,
+ * up to stream_cap bytes combined; past stream_cap, both capture files are truncated and closed
+ * while every byte keeps going to the caller's streams. */
+static void tee_run(int in_out, int in_err, int file_out, int file_err, uint64_t stream_cap, uint64_t initial_bytes,
+		    int initial_capped)
 {
 	struct pollfd fds[2];
-	int to[2], file[2], open_n = 2, bad = 0, k;
+	int to[2], file[2], open_n = 2, bad = 0, capped = initial_capped, k;
+	uint64_t captured = initial_bytes;
 	char buf[65536];
 	signal(SIGPIPE, SIG_IGN); /* a reader that left takes no more; the file still does */
 	fds[0].fd = in_out, fds[1].fd = in_err;
 	to[0] = 1, to[1] = 2;
 	file[0] = file_out, file[1] = file_err;
 	fds[0].events = fds[1].events = POLLIN;
+	if (capped) {
+		truncate_fd_zero(file[0]);
+		truncate_fd_zero(file[1]);
+		close(file[0]);
+		close(file[1]);
+		file[0] = file[1] = -1;
+	}
 	while (open_n) {
 		if (poll(fds, 2, -1) < 0) {
 			if (errno == EINTR)
@@ -1017,13 +1269,27 @@ static void tee_run(int in_out, int in_err, int file_out, int file_err)
 			}
 			if (to[k] >= 0 && write_all_fd(to[k], buf, (size_t)got) < 0)
 				to[k] = -1;
-			if (write_all_fd(file[k], buf, (size_t)got) < 0)
-				bad = 1;
+			if (!capped) {
+				if ((uint64_t)got > stream_cap || captured > stream_cap - (uint64_t)got) {
+					capped = 1;
+					truncate_fd_zero(file[0]);
+					truncate_fd_zero(file[1]);
+					close(file[0]);
+					close(file[1]);
+					file[0] = file[1] = -1;
+				} else if (write_all_fd(file[k], buf, (size_t)got) < 0) {
+					bad = 1;
+				} else {
+					captured += (uint64_t)got;
+				}
+			}
 		}
 	}
-	if (close(file_out) != 0 || close(file_err) != 0)
+	if (file[0] >= 0 && close(file[0]) != 0)
 		bad = 1;
-	_exit(bad ? 4 : 0);
+	if (file[1] >= 0 && close(file[1]) != 0)
+		bad = 1;
+	_exit(capped ? TEE_EXIT_CAPPED : (bad ? 4 : 0));
 }
 #else
 static DWORD WINAPI tee_thread(LPVOID arg)
@@ -1036,17 +1302,27 @@ static DWORD WINAPI tee_thread(LPVOID arg)
 			break;
 		if (t->orig_h != INVALID_HANDLE_VALUE && write_all_handle(t->orig_h, buf, got) < 0)
 			t->orig_h = INVALID_HANDLE_VALUE;
-		if (write_all_fd(t->file_fd, buf, got) < 0)
-			t->bad = 1;
+		EnterCriticalSection(t->cs);
+		if (!*t->capped) {
+			if ((uint64_t)got > t->cap || *t->bytes > t->cap - (uint64_t)got) {
+				*t->capped = 1;
+				truncate_fd_zero(rc.stdout_fd);
+				truncate_fd_zero(rc.stderr_fd);
+			} else if (write_all_fd(t->file_fd, buf, got) < 0) {
+				t->bad = 1;
+			} else {
+				*t->bytes += (uint64_t)got;
+			}
+		}
+		LeaveCriticalSection(t->cs);
 	}
 	CloseHandle(t->in_h);
-	if (_close(t->file_fd) != 0)
-		t->bad = 1;
 	return 0;
 }
 #endif
 
-/* the streams back as ctil was started with them, and the copy at its end: 0 when it copied all */
+/* the streams back as ctil was started with them, and the copy at its end:
+ * 0 when it copied all, 1 when the stream capture cap was exceeded, -1 on error */
 static int streams_back(void)
 {
 #ifdef CTIL_HAVE_FORK
@@ -1063,8 +1339,15 @@ static int streams_back(void)
 			break;
 		}
 	rc.tee = 0;
-	return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
+	if (!WIFEXITED(st))
+		return -1;
+	if (WEXITSTATUS(st) == 0)
+		return 0;
+	if (WEXITSTATUS(st) == TEE_EXIT_CAPPED)
+		return 1;
+	return -1;
 #else
+	int res;
 	if (!rc.tee_on)
 		return 0;
 	fflush(stdout);
@@ -1074,8 +1357,15 @@ static int streams_back(void)
 	WaitForMultipleObjects(2, rc.tee_th, TRUE, INFINITE);
 	CloseHandle(rc.tee_th[0]);
 	CloseHandle(rc.tee_th[1]);
+	DeleteCriticalSection(&rc.tee_cs);
 	rc.tee_on = 0;
-	return (rc.tee_out.bad || rc.tee_err.bad) ? -1 : 0;
+	if (rc.tee_capped)
+		res = 1;
+	else if (rc.tee_out.bad || rc.tee_err.bad)
+		res = -1;
+	else
+		res = 0;
+	return res;
 #endif
 }
 
@@ -1102,9 +1392,20 @@ static void close_saved_fds(void)
 static void drop_tmp(void)
 {
 	close_notes_fd();
-	unlink_file(rc.notes_path);
-	unlink_file(rc.stdout_path);
-	unlink_file(rc.stderr_path);
+	if (rc.stdout_fd >= 0) {
+		close_fd(rc.stdout_fd);
+		rc.stdout_fd = -1;
+	}
+	if (rc.stderr_fd >= 0) {
+		close_fd(rc.stderr_fd);
+		rc.stderr_fd = -1;
+	}
+	free(rc.notes_path);
+	rc.notes_path = NULL;
+	free(rc.stdout_path);
+	rc.stdout_path = NULL;
+	free(rc.stderr_path);
+	rc.stderr_path = NULL;
 }
 
 /* any way out of a run that was not kept (an error, exit): the streams whole, nothing left behind */
@@ -1132,6 +1433,172 @@ static int open_tmp(const char *path, int append)
 	return fd;
 }
 
+/* Open an OS-reclaimed scratch file for capture (stdout, stderr, notes).
+ * POSIX: O_RDWR | O_CREAT | O_EXCL, unlinked immediately so the kernel reclaims blocks on any exit or SIGKILL.
+ * Win32: FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE with FILE_SHARE_DELETE so Windows deletes it on
+ *        last handle close (including TerminateProcess) while workers can still attach to notes_path. */
+static int open_scratch(const char *dir, const char *key_hex, const char *ext, int append, char **path_out)
+{
+#ifdef CTIL_HAVE_FORK
+	int seq, fd = -1;
+	char *path = NULL;
+	for (seq = 0; seq < 64; seq++) {
+		char tag[96];
+		if (seq == 0)
+			snprintf(tag, sizeof tag, ".%ld%s.tmp", ctil_pid(), ext);
+		else
+			snprintf(tag, sizeof tag, ".%ld.%d%s.tmp", ctil_pid(), seq, ext);
+		path = path_of(dir, key_hex, tag);
+		fd = open(path, O_RDWR | O_CREAT | O_EXCL | (append ? O_APPEND : 0), 0666);
+		if (fd >= 0) {
+			unlink(path);
+			*path_out = path;
+			return fd;
+		}
+		if (errno != EEXIST)
+			die("--cache %s: cannot write %s", dir, path);
+		free(path);
+	}
+	path = tmp_of(dir, key_hex, ext);
+	die("--cache %s: cannot create scratch file %s", dir, path);
+	return -1;
+#else
+	char *path = tmp_of(dir, key_hex, ext);
+	HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+			       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS,
+			       FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+	int fd;
+	if (h == INVALID_HANDLE_VALUE)
+		die("--cache %s: cannot write %s", dir, path);
+	fd = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY | (append ? _O_APPEND : 0));
+	if (fd < 0) {
+		CloseHandle(h);
+		die("--cache %s: cannot write %s", dir, path);
+	}
+	*path_out = path;
+	return fd;
+#endif
+}
+
+/* Start OS-reclaimed scratch capture and stream teeing for a run (shared by runcache_take and mux). */
+static void start_capture(const char *dir, long max_mib, const char *shared_notes, size_t shared_notes_n,
+			  const char *shared_out, size_t shared_out_n, const char *shared_err, size_t shared_err_n)
+{
+	uint64_t initial_stream = 0;
+#ifdef CTIL_HAVE_FORK
+	int pout[2], perr[2];
+#else
+	HANDLE h_out_r = NULL, h_out_w = NULL, h_err_r = NULL, h_err_w = NULL;
+	int wout, werr;
+#endif
+	rc.stream_cap = cap_bytes(RUNCACHE_STREAM_MAX_MIB, max_mib);
+	rc.notes_cap = cap_bytes(RUNCACHE_NOTES_MAX_MIB, max_mib);
+	rc.notes_bytes = 0;
+	rc.notes_checked = 0;
+	rc.notes_capped = 0;
+	rc.stream_capped = 0;
+	rc.notes_fd = -1;
+	rc.stdout_fd = -1;
+	rc.stderr_fd = -1;
+	rc.out_fd = -1;
+	rc.err_fd = -1;
+
+	rc.notes_fd = open_scratch(dir, rc.key_hex, ".notes", 1, &rc.notes_path);
+	if (shared_notes_n > 0) {
+		if ((uint64_t)shared_notes_n > rc.notes_cap) {
+			rc.notes_capped = 1;
+		} else {
+			if (write_all_fd(rc.notes_fd, shared_notes, shared_notes_n) < 0)
+				die("--cache %s: cannot write %s", dir, rc.notes_path);
+			rc.notes_bytes = (uint64_t)shared_notes_n;
+		}
+	}
+	rc.stdout_fd = open_scratch(dir, rc.key_hex, ".stdout", 0, &rc.stdout_path);
+	rc.stderr_fd = open_scratch(dir, rc.key_hex, ".stderr", 0, &rc.stderr_path);
+	if (shared_out_n > 0 || shared_err_n > 0) {
+		if ((uint64_t)shared_out_n > rc.stream_cap ||
+		    (uint64_t)shared_err_n > rc.stream_cap - (uint64_t)shared_out_n) {
+			rc.stream_capped = 1;
+		} else {
+			if (shared_out_n > 0 && write_all_fd(rc.stdout_fd, shared_out, shared_out_n) < 0)
+				die("--cache %s: cannot write %s", dir, rc.stdout_path);
+			if (shared_err_n > 0 && write_all_fd(rc.stderr_fd, shared_err, shared_err_n) < 0)
+				die("--cache %s: cannot write %s", dir, rc.stderr_path);
+			initial_stream = (uint64_t)shared_out_n + (uint64_t)shared_err_n;
+		}
+	}
+	fflush(stdout);
+	fflush(stderr);
+#ifdef CTIL_HAVE_FORK
+	rc.out_fd = dup(1);
+	rc.err_fd = dup(2);
+	if (rc.out_fd < 0 || rc.err_fd < 0 || pipe(pout) != 0 || pipe(perr) != 0)
+		die("--cache %s: no pipes for the copy of the streams (%s)", dir, strerror(errno));
+	rc.tee = fork();
+	if (rc.tee < 0)
+		die("--cache %s: no process for the copy of the streams (%s)", dir, strerror(errno));
+	if (rc.tee == 0) {
+		close(pout[1]);
+		close(perr[1]);
+		close(rc.notes_fd);
+		close(rc.out_fd);
+		close(rc.err_fd);
+		tee_run(pout[0], perr[0], rc.stdout_fd, rc.stderr_fd, rc.stream_cap, initial_stream, rc.stream_capped);
+	}
+	close(pout[0]);
+	close(perr[0]);
+	dup2(pout[1], 1);
+	dup2(perr[1], 2);
+	close(pout[1]);
+	close(perr[1]);
+#else
+	rc.out_fd = _dup(1);
+	rc.err_fd = _dup(2);
+	if (rc.out_fd < 0 || rc.err_fd < 0 || !CreatePipe(&h_out_r, &h_out_w, NULL, 65536) ||
+	    !CreatePipe(&h_err_r, &h_err_w, NULL, 65536))
+		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
+	wout = _open_osfhandle((intptr_t)h_out_w, _O_WRONLY | _O_TEXT);
+	werr = _open_osfhandle((intptr_t)h_err_w, _O_WRONLY | _O_TEXT);
+	if (wout < 0 || werr < 0)
+		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
+	_dup2(wout, 1);
+	_dup2(werr, 2);
+	_close(wout);
+	_close(werr);
+	InitializeCriticalSection(&rc.tee_cs);
+	rc.tee_bytes = initial_stream;
+	rc.tee_capped = rc.stream_capped;
+	rc.tee_out.in_h = h_out_r;
+	rc.tee_out.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.out_fd);
+	rc.tee_out.file_fd = rc.stdout_fd;
+	rc.tee_out.bad = 0;
+	rc.tee_out.cs = &rc.tee_cs;
+	rc.tee_out.bytes = &rc.tee_bytes;
+	rc.tee_out.cap = rc.stream_cap;
+	rc.tee_out.capped = &rc.tee_capped;
+	rc.tee_err.in_h = h_err_r;
+	rc.tee_err.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.err_fd);
+	rc.tee_err.file_fd = rc.stderr_fd;
+	rc.tee_err.bad = 0;
+	rc.tee_err.cs = &rc.tee_cs;
+	rc.tee_err.bytes = &rc.tee_bytes;
+	rc.tee_err.cap = rc.stream_cap;
+	rc.tee_err.capped = &rc.tee_capped;
+	rc.tee_th[0] = CreateThread(NULL, 0, tee_thread, &rc.tee_out, 0, NULL);
+	rc.tee_th[1] = CreateThread(NULL, 0, tee_thread, &rc.tee_err, 0, NULL);
+	if (!rc.tee_th[0] || !rc.tee_th[1]) {
+		_dup2(rc.out_fd, 1);
+		_dup2(rc.err_fd, 2);
+		DeleteCriticalSection(&rc.tee_cs);
+		die("--cache %s: no thread for the copy of the streams%s", dir, "");
+	}
+	rc.tee_on = 1;
+#endif
+	rc.owner = ctil_pid();
+	rc.on = 1;
+	atexit(at_exit);
+}
+
 int runcache_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
 		  const char *prefix, int nfiles, char **files)
 {
@@ -1139,17 +1606,14 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	unsigned char self[32];
 	char *inputs, *text, *p, *end;
 	size_t n;
-	int i, fout, ferr;
+	int i;
 #ifdef CTIL_HAVE_FORK
 	DIR *d = opendir(dir);
-	int pout[2], perr[2];
 	if (!d)
 		die("--cache %s: cannot list the folder (%s)", dir, strerror(errno));
 	closedir(d);
 #else
 	DWORD attr = GetFileAttributesA(dir);
-	HANDLE h_out_r = NULL, h_out_w = NULL, h_err_r = NULL, h_err_w = NULL;
-	int wout, werr;
 	if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY))
 		die("--cache %s: cannot list the folder (%s)", dir,
 		    attr == INVALID_FILE_ATTRIBUTES ? "no such folder" : "not a folder");
@@ -1260,72 +1724,7 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	}
 
 	/* none: this run goes on, noted and copied */
-	rc.notes_path = tmp_of(dir, rc.key_hex, ".notes");
-	rc.stdout_path = tmp_of(dir, rc.key_hex, ".stdout");
-	rc.stderr_path = tmp_of(dir, rc.key_hex, ".stderr");
-	rc.notes_fd = open_tmp(rc.notes_path, 1);
-	fout = open_tmp(rc.stdout_path, 0);
-	ferr = open_tmp(rc.stderr_path, 0);
-	fflush(stdout);
-	fflush(stderr);
-#ifdef CTIL_HAVE_FORK
-	rc.out_fd = dup(1);
-	rc.err_fd = dup(2);
-	if (rc.out_fd < 0 || rc.err_fd < 0 || pipe(pout) != 0 || pipe(perr) != 0)
-		die("--cache %s: no pipes for the copy of the streams (%s)", dir, strerror(errno));
-	rc.tee = fork();
-	if (rc.tee < 0)
-		die("--cache %s: no process for the copy of the streams (%s)", dir, strerror(errno));
-	if (rc.tee == 0) {
-		close(pout[1]);
-		close(perr[1]);
-		close(rc.notes_fd);
-		close(rc.out_fd);
-		close(rc.err_fd);
-		tee_run(pout[0], perr[0], fout, ferr);
-	}
-	close(pout[0]);
-	close(perr[0]);
-	close(fout);
-	close(ferr);
-	dup2(pout[1], 1);
-	dup2(perr[1], 2);
-	close(pout[1]);
-	close(perr[1]);
-#else
-	rc.out_fd = _dup(1);
-	rc.err_fd = _dup(2);
-	if (rc.out_fd < 0 || rc.err_fd < 0 || !CreatePipe(&h_out_r, &h_out_w, NULL, 65536) ||
-	    !CreatePipe(&h_err_r, &h_err_w, NULL, 65536))
-		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
-	wout = _open_osfhandle((intptr_t)h_out_w, _O_WRONLY | _O_TEXT);
-	werr = _open_osfhandle((intptr_t)h_err_w, _O_WRONLY | _O_TEXT);
-	if (wout < 0 || werr < 0)
-		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
-	_dup2(wout, 1);
-	_dup2(werr, 2);
-	_close(wout);
-	_close(werr);
-	rc.tee_out.in_h = h_out_r;
-	rc.tee_out.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.out_fd);
-	rc.tee_out.file_fd = fout;
-	rc.tee_out.bad = 0;
-	rc.tee_err.in_h = h_err_r;
-	rc.tee_err.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.err_fd);
-	rc.tee_err.file_fd = ferr;
-	rc.tee_err.bad = 0;
-	rc.tee_th[0] = CreateThread(NULL, 0, tee_thread, &rc.tee_out, 0, NULL);
-	rc.tee_th[1] = CreateThread(NULL, 0, tee_thread, &rc.tee_err, 0, NULL);
-	if (!rc.tee_th[0] || !rc.tee_th[1]) {
-		_dup2(rc.out_fd, 1);
-		_dup2(rc.err_fd, 2);
-		die("--cache %s: no thread for the copy of the streams%s", dir, "");
-	}
-	rc.tee_on = 1;
-#endif
-	rc.owner = ctil_pid();
-	rc.on = 1;
-	atexit(at_exit);
+	start_capture(dir, max_mib, NULL, 0, NULL, 0, NULL, 0);
 	return 0;
 }
 
@@ -1517,10 +1916,31 @@ void runcache_keep(void)
 	if (!rc.on || ctil_pid() != rc.owner)
 		return;
 	copied = streams_back();
-	close_notes_fd();
-	if (copied != 0) {
+	if (copied > 0 || rc.stream_capped) {
+		char lim[64];
+		snprintf(lim, sizeof lim, "%llu", (unsigned long long)(rc.stream_cap >> 20));
+		unkept("its stdout and stderr exceeded the %s MiB capture limit", lim);
+		return;
+	}
+	if (copied < 0) {
 		unkept("the copy of its streams did not end well (%s)", rc.stdout_path);
 		return;
+	}
+	{
+		uint64_t nsz = 0, osz = 0, esz = 0;
+		if (rc.notes_capped || (fd_size(rc.notes_fd, &nsz) == 0 && nsz > rc.notes_cap)) {
+			char lim[64];
+			snprintf(lim, sizeof lim, "%llu", (unsigned long long)(rc.notes_cap >> 20));
+			unkept("its recorded inputs exceeded the %s MiB notes limit", lim);
+			return;
+		}
+		if (fd_size(rc.stdout_fd, &osz) == 0 && fd_size(rc.stderr_fd, &esz) == 0 &&
+		    (osz > rc.stream_cap || esz > rc.stream_cap - osz)) {
+			char lim[64];
+			snprintf(lim, sizeof lim, "%llu", (unsigned long long)(rc.stream_cap >> 20));
+			unkept("its stdout and stderr exceeded the %s MiB capture limit", lim);
+			return;
+		}
 	}
 	ctil_sha_end(&rc.loaded, now);
 	if (memcmp(now, rc.key, 32)) {
@@ -1535,13 +1955,22 @@ void runcache_keep(void)
 		unkept("a file ctil was started with changed while it ran, or was loaded another number of times%s", "");
 		return;
 	}
+	if (!ctil_cache_verify && rc.out && rc.max_mib > 0) {
+		uint64_t esize = 0, max_bytes = (uint64_t)rc.max_mib << 20;
+		if (emitted_packed_size(rc.out, &esize) == 0 && esize > max_bytes) {
+			char lim[64];
+			snprintf(lim, sizeof lim, "%ld", rc.max_mib);
+			unkept("its result alone is over --cache-max %s MiB", lim);
+			return;
+		}
+	}
 	if (rc.out && !(emitted = pack_emitted(rc.out, &no)))
 		die("--cache %s: cannot read %s back to keep it", rc.dir, rc.out);
-	sout = ctil_read_whole(rc.stdout_path, &ns);
-	serr = ctil_read_whole(rc.stderr_path, &ne);
+	sout = read_whole_fd(rc.stdout_fd, &ns);
+	serr = read_whole_fd(rc.stderr_fd, &ne);
 	if (!sout || !serr)
 		die("--cache %s: cannot read the copy of the streams (%s)", rc.dir, rc.stdout_path);
-	text = (char *)ctil_read_whole(rc.notes_path, &ntext);
+	text = (char *)read_whole_fd(rc.notes_fd, &ntext);
 	if (!text)
 		die("--cache %s: cannot read %s", rc.dir, rc.notes_path);
 	if ((emitted && names_a_folder(emitted, no)) || names_a_folder(sout, ns) || names_a_folder(serr, ne)) {
@@ -1624,11 +2053,26 @@ void runcache_keep(void)
 		}
 		free(old);
 	} else {
-		tmp = tmp_of(rc.dir, name, ".run");
-		fd = open_tmp(tmp, 0);
+		size_t head_len;
 		snprintf(head, sizeof head, RUN_MAGIC " %lld %llu %llu\n", rc.out ? (long long)no : -1LL,
 			 (unsigned long long)ns, (unsigned long long)ne);
-		if (write_all_fd(fd, head, strlen(head)) < 0 || (emitted && write_all_fd(fd, emitted, no) < 0) ||
+		head_len = strlen(head);
+		if (rc.max_mib > 0 &&
+		    (uint64_t)head_len + (uint64_t)no + (uint64_t)ns + (uint64_t)ne > ((uint64_t)rc.max_mib << 20)) {
+			char lim[64];
+			snprintf(lim, sizeof lim, "%ld", rc.max_mib);
+			free(emitted);
+			free(sout);
+			free(serr);
+			free(v);
+			free(text);
+			free(result);
+			unkept("its result alone is over --cache-max %s MiB", lim);
+			return;
+		}
+		tmp = tmp_of(rc.dir, name, ".run");
+		fd = open_tmp(tmp, 0);
+		if (write_all_fd(fd, head, head_len) < 0 || (emitted && write_all_fd(fd, emitted, no) < 0) ||
 		    write_all_fd(fd, sout, ns) < 0 || write_all_fd(fd, serr, ne) < 0 || close_fd(fd) != 0 ||
 		    replace_file(tmp, result) != 0) {
 			unlink_file(tmp);
@@ -1681,7 +2125,7 @@ void runcache_keep(void)
 	free(v);
 	free(text);
 	drop_tmp();
-	if (rc.max_mib > 0 && sweep(rc.dir, rc.max_mib, result)) {
+	if (sweep(rc.dir, rc.max_mib, result)) {
 		char lim[64];
 		snprintf(lim, sizeof lim, "%ld", rc.max_mib);
 		say("ctil: this run is not kept in the run cache: %s alone is over --cache-max %s MiB\n", result, lim);
@@ -1868,13 +2312,7 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 	ctil_sha256 s, paths;
 	unsigned char phex_d[32];
 	size_t n;
-	int i, fout, ferr;
-#ifdef CTIL_HAVE_FORK
-	int pout[2], perr[2];
-#else
-	HANDLE h_out_r = NULL, h_out_w = NULL, h_err_r = NULL, h_err_w = NULL;
-	int wout, werr;
-#endif
+	int i;
 	check_cache_dir(dir);
 	runcache_command(cmd_argc, cmd_argv);
 	rc.t0 = ctil_now_us();
@@ -1979,78 +2417,7 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 		}
 	}
 
-	rc.notes_path = tmp_of(dir, rc.key_hex, ".notes");
-	rc.stdout_path = tmp_of(dir, rc.key_hex, ".stdout");
-	rc.stderr_path = tmp_of(dir, rc.key_hex, ".stderr");
-	rc.notes_fd = open_tmp(rc.notes_path, 1);
-	if (mux_notes_len > 0 && write_all_fd(rc.notes_fd, mux_notes_buf, mux_notes_len) < 0)
-		die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
-	fout = open_tmp(rc.stdout_path, 0);
-	ferr = open_tmp(rc.stderr_path, 0);
-	if (shared_out_n > 0 && write_all_fd(fout, shared_out, shared_out_n) < 0)
-		die("--cache %s: cannot write %s", rc.dir, rc.stdout_path);
-	if (shared_err_n > 0 && write_all_fd(ferr, shared_err, shared_err_n) < 0)
-		die("--cache %s: cannot write %s", rc.dir, rc.stderr_path);
-	fflush(stdout);
-	fflush(stderr);
-#ifdef CTIL_HAVE_FORK
-	rc.out_fd = dup(1);
-	rc.err_fd = dup(2);
-	if (rc.out_fd < 0 || rc.err_fd < 0 || pipe(pout) != 0 || pipe(perr) != 0)
-		die("--cache %s: no pipes for the copy of the streams (%s)", dir, strerror(errno));
-	rc.tee = fork();
-	if (rc.tee < 0)
-		die("--cache %s: no process for the copy of the streams (%s)", dir, strerror(errno));
-	if (rc.tee == 0) {
-		close(pout[1]);
-		close(perr[1]);
-		close(rc.notes_fd);
-		close(rc.out_fd);
-		close(rc.err_fd);
-		tee_run(pout[0], perr[0], fout, ferr);
-	}
-	close(pout[0]);
-	close(perr[0]);
-	close(fout);
-	close(ferr);
-	dup2(pout[1], 1);
-	dup2(perr[1], 2);
-	close(pout[1]);
-	close(perr[1]);
-#else
-	rc.out_fd = _dup(1);
-	rc.err_fd = _dup(2);
-	if (rc.out_fd < 0 || rc.err_fd < 0 || !CreatePipe(&h_out_r, &h_out_w, NULL, 65536) ||
-	    !CreatePipe(&h_err_r, &h_err_w, NULL, 65536))
-		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
-	wout = _open_osfhandle((intptr_t)h_out_w, _O_WRONLY | _O_TEXT);
-	werr = _open_osfhandle((intptr_t)h_err_w, _O_WRONLY | _O_TEXT);
-	if (wout < 0 || werr < 0)
-		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
-	_dup2(wout, 1);
-	_dup2(werr, 2);
-	_close(wout);
-	_close(werr);
-	rc.tee_out.in_h = h_out_r;
-	rc.tee_out.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.out_fd);
-	rc.tee_out.file_fd = fout;
-	rc.tee_out.bad = 0;
-	rc.tee_err.in_h = h_err_r;
-	rc.tee_err.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.err_fd);
-	rc.tee_err.file_fd = ferr;
-	rc.tee_err.bad = 0;
-	rc.tee_th[0] = CreateThread(NULL, 0, tee_thread, &rc.tee_out, 0, NULL);
-	rc.tee_th[1] = CreateThread(NULL, 0, tee_thread, &rc.tee_err, 0, NULL);
-	if (!rc.tee_th[0] || !rc.tee_th[1]) {
-		_dup2(rc.out_fd, 1);
-		_dup2(rc.err_fd, 2);
-		die("--cache %s: no thread for the copy of the streams%s", dir, "");
-	}
-	rc.tee_on = 1;
-#endif
-	rc.owner = ctil_pid();
-	rc.on = 1;
-	atexit(at_exit);
+	start_capture(dir, max_mib, mux_notes_buf, mux_notes_len, shared_out, shared_out_n, shared_err, shared_err_n);
 }
 
 #endif

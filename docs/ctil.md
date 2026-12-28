@@ -292,8 +292,10 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   <file>`).
 * Not kept, each said on stderr with why: a run whose Lisp opened a file for
   writing (a run taken from the cache would not write it), one that read
-  something two ways, one whose files changed while it ran. A run that fails
-  is not kept, and says nothing more than its error.
+  something two ways, one whose files changed while it ran, one whose
+  captured streams or recorded inputs exceeded the capture limit, or one
+  whose result alone exceeds `--cache-max`. A run that fails is not kept,
+  and says nothing more than its error.
 * A run that names a folder of its files in what it gives (a warning's
   `path:line`) is kept for the runs started with the same paths alone:
   another tree runs its own and is kept beside it. `(%say text)` writes
@@ -345,8 +347,19 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   size, and a sparse file's holes take nothing. A file written in the last
   minute counts its size, as such a file system gives its blocks only once
   they reach the disk. Past it, a run that keeps a result removes the files
-  taken or kept longest ago, and what a run that died left a day ago or more
-  (`*.tmp`). Nothing else is removed: delete the folder to empty it.
+  taken or kept longest ago. Stale rename-staging files (`*.tmp`) older than
+  one hour are removed on every kept run, including when `--cache-max` is 0.
+  Nothing else is removed: delete the folder to empty it.
+* Scratch files that capture a run's streams and recorded inputs are
+  reclaimed by the OS on exit, crash or kill (unlinked immediately on POSIX;
+  `FILE_FLAG_DELETE_ON_CLOSE` on Windows), so a killed run leaves no capture
+  file behind. Combined `stdout` and `stderr` capture is capped at 256 MiB
+  (clamped to `--cache-max` when smaller) and recorded inputs (`notes`) at
+  64 MiB (likewise clamped). Past either limit, capture fails open: the
+  scratch file is truncated and closed at once, every byte of both streams
+  still reaches the caller, and the run ends unkept with the limit named.
+  Emitted files (`--emit`) stay outside the stream cap and are bounded only
+  by `--cache-max`, checked before writing `<result>.run`.
 * The copy of the streams is a process of its own (or threads of its own on
   Windows): where there is neither (MS-DOS) `--cache` is refused.
 
