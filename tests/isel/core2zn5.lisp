@@ -268,8 +268,8 @@
           :march "znver5" :source "core2-znver5-report" :features zn5-kws))
   (setq *cost-cpu* 'isa.x86::znver5
         *x86-tiles* nil *x86-scalar-tiles* nil *x86-search-tiles* nil *x86-all-tiles* nil
-        *x86-vec-tiles* nil *x86-splat-tiles* nil *x86-vec-special-cache* nil
-        *x86-byte-lookup-cache* nil *x86-vec-penalties* nil
+        *x86-vec-tiles* nil *isel-vec-splat-cache* nil *isel-vec-special-cache* nil
+        *x86-vec-penalties* nil
         *x86-plan-costs* nil *x86-plan-blocks* nil *x86-plan-node-sums* nil)
   (let* ((h (isel-host :x86))
          (ts (x86-tiles))

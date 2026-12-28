@@ -60,7 +60,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # what a machine's list has that no picture needs: the search, the presenters, the host's own instructions, a drawing's loops
 # and what a kit draws with them
 LEFT_OUT = re.compile(
-    r'src/(isa/x86|isa/arm64|present|isel|run|hostisa|rec)/|/cmake/|src/core/(body|pixelcuts|pixelloops|grv|satfraig|matchcore|coverbatch|laneplan|truthtable|fmodelexact)'
+    r'src/(isa/x86|isa/arm64|present|isel|run|hostisa|rec)/|/cmake/|src/core/(body|pixelcuts|pixelloops|grv|satfraig|matchcore|coverbatch|laneplan|truthtable|veccover|fmodelexact)'
     r'|src/core/gfx/(gxtev|gputrack)|_sw/gen/(?!build\.lisp)|/(main|show|loops)\.lisp$|/\.\./isa/\w+/line\.lisp$')
 ORDERS = {'<': (1, 2), '>=': (1, 2), '>': (2, 3), '<=': (2, 3)}  # which of a - b = -1, 0, 1 it has to see
 TESTS = {'=', '/=', 'eql', 'logbitp', 'zerop', 'evenp', 'oddp', 'plusp', 'minusp', 'logtest'}
