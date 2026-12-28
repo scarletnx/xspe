@@ -171,7 +171,8 @@
 
 (declaim (type u32 *cafe-calls* *cafe-unk-calls* *os-report-len* *heap-ptr*
                *cafe-data-cursor* *cafe-data-count* *cafe-unk-count*
-               *cafe-base-mem1* *cafe-base-mem2* *cafe-base-fg* *cafe-tls-base*
+               *cafe-base-mem1* *cafe-base-mem2* *cafe-base-fg*
+               *cafe-tls-init-addr* *cafe-tls-init-size*
                *cafe-overlay-enabled* *cafe-overlay-base* *cafe-overlay-size*
                *gx2-swap-interval* *gx2-ctx-state* *fs-inited* *cafe-home-menu-enabled*)
          (type (simple-array (unsigned-byte 8) (1024)) *os-report-buf*)
@@ -198,7 +199,8 @@
 (defparameter *cafe-base-mem1* +cafe-base-mem1-heap+)
 (defparameter *cafe-base-mem2* +cafe-base-mem2-heap+)
 (defparameter *cafe-base-fg* +cafe-base-fg-heap+)
-(defparameter *cafe-tls-base* 0)
+(defparameter *cafe-tls-init-addr* 0)
+(defparameter *cafe-tls-init-size* 0)
 (defparameter *cafe-overlay-enabled* 0)
 (defparameter *cafe-overlay-base* 0)
 (defparameter *cafe-overlay-size* 0)
@@ -292,10 +294,16 @@
         *cafe-base-fg* +cafe-base-fg-heap+)
   nil)
 
+(defun cafe-set-tls-template (addr size)
+  "Record initialized TLS template (.thrdata/.tdata) guest address ADDR and SIZE."
+  (declare (type u32 addr size))
+  (setq *cafe-tls-init-addr* addr *cafe-tls-init-size* size)
+  nil)
+
 (defun cafe-reset ()
   (setq *cafe-calls* 0 *cafe-unk-calls* 0 *os-report-len* 0 *heap-ptr* +heap-start+
         *cafe-data-cursor* +cafe-data-alloc-base+ *cafe-data-count* 0
-        *cafe-unk-count* 0 *cafe-tls-base* 0
+        *cafe-unk-count* 0 *cafe-tls-init-addr* 0 *cafe-tls-init-size* 0
         *cafe-overlay-enabled* 0 *cafe-overlay-base* 0 *cafe-overlay-size* 0
         *gx2-swap-interval* 1 *gx2-ctx-state* 0 *fs-inited* 0 *cafe-home-menu-enabled* 1)
   (dotimes (i 8) (setf (aref *gx2-ev-cb* i) 0 (aref *gx2-ev-ud* i) 0))
@@ -683,12 +691,14 @@
 
 (defcafe gx2-swap
   (cafe-hw-flip)
+  (when (/= (cafe-other-ready-p) 0) (setq sched:*sched-switch* 1))
   0)
 
 (defcafe gx2-flush 0)
 
 (defcafe gx2-wait-vsync
   (cafe-hw-vsync)
+  (when (/= (cafe-other-ready-p) 0) (setq sched:*sched-switch* 1))
   0)
 
 (defcafe gx2-get-swap-status
@@ -729,15 +739,17 @@
 
 (defcafe os-get-mem-bound
   ;; OSMemoryType: 1 = OS_MEM1, 2 = OS_MEM2 [WUT]
-  (let ((base (cafe-hw-mem-base kind))
-        (sz (cafe-hw-mem-size kind)))
-    (declare (type u32 base sz))
-    (if (= sz 0)
-        #xFFFFFFFF
-        (progn
-          (when (/= out-addr 0) (cafe-hw-write32 out-addr base))
-          (when (/= out-size 0) (cafe-hw-write32 out-size sz))
-          0))))
+  (if (and (/= kind 1) (/= kind 2))
+      #xFFFFFFFF
+      (let ((base (cafe-hw-mem-base kind))
+            (sz (cafe-hw-mem-size kind)))
+        (declare (type u32 base sz))
+        (if (= sz 0)
+            #xFFFFFFFF
+            (progn
+              (when (/= out-addr 0) (cafe-hw-write32 out-addr base))
+              (when (/= out-size 0) (cafe-hw-write32 out-size sz))
+              0)))))
 
 (defcafe os-get-system-info
   +cafe-sysinfo-addr+)
@@ -788,7 +800,13 @@
 
 (defcafe os-set-thread-aff
   (when (/= thread 0)
-    (cafe-hw-write8 (wrap 32 (+ thread #x325)) (ldb (byte 8 0) mask)))
+    (let* ((aff (logand mask 7))
+           (slot (cafe-find-thread-slot thread)))
+      (declare (type u32 aff slot))
+      (cafe-hw-write8 (wrap 32 (+ thread #x325)) (ldb (byte 8 0) mask))
+      (when (and (< slot +cafe-thread-max+) (/= aff 0))
+        (setf (aref sched:*thr-mask* slot) (the u64 aff))
+        (setq sched:*sched-switch* 1))))
   1)
 
 (defcafe os-set-thread-name
@@ -1162,16 +1180,26 @@
   nil)
 
 (defcafe tls-get-addr
-  ;; PowerPC SVR4 / Cafe OS TLS: ti = { module_index, offset }
-  (when (= *cafe-tls-base* 0)
-    (let ((b (cafe-heap-alloc *cafe-base-mem2* #x4000 64)))
-      (declare (type u32 b))
-      (when (/= b 0)
-        (cafe-mem-set b 0 #x4000)
-        (setq *cafe-tls-base* b))))
-  (if (or (= *cafe-tls-base* 0) (= ti 0))
-      0
-      (wrap 32 (+ *cafe-tls-base* (cafe-hw-read32 (wrap 32 (+ ti 4)))))))
+  ;; PowerPC SVR4 / Cafe OS per-thread TLS: ti = { module_index, offset } [WUT]
+  (let* ((slot (if (< sched:*thr-current* +cafe-thread-max+) sched:*thr-current* 0))
+         (base (aref *ct-tls-base* slot)))
+    (declare (type u32 slot base))
+    (when (= base 0)
+      (let ((b (cafe-heap-alloc *cafe-base-mem2* #x4000 64)))
+        (declare (type u32 b))
+        (when (/= b 0)
+          (cafe-mem-set b 0 #x4000)
+          (when (and (/= *cafe-tls-init-addr* 0) (> *cafe-tls-init-size* 0))
+            (let ((n (if (< *cafe-tls-init-size* #x4000) *cafe-tls-init-size* #x4000)))
+              (declare (type u32 n))
+              (dotimes (i n)
+                (cafe-hw-write8 (wrap 32 (+ b i))
+                                (cafe-hw-read8 (wrap 32 (+ *cafe-tls-init-addr* i)))))))
+          (setf (aref *ct-tls-base* slot) b)
+          (setq base b))))
+    (if (or (= base 0) (= ti 0))
+        0
+        (wrap 32 (+ base (cafe-hw-read32 (wrap 32 (+ ti 4))))))))
 
 (defcafe ghs-noop 0)
 
@@ -1185,19 +1213,16 @@
     (#x1F 8)
     (otherwise 4)))
 
-(defun cafe-overlay-size-bytes ()
-  "Overlay arena size (28 MiB on >=1 GiB host, 4 MiB in a 512 MiB window)."
-  (if (< (build-value :mem-size #x100000000) #x50000000) #x00400000 #x01C00000))
-
 (defcafe os-overlay-enabled-p
   *cafe-overlay-enabled*)
 
 (defcafe os-enable-overlay
+  ;; Dedicated Cafe OS Overlay Arena at 0xA0000000 (448 MiB on hardware) [WUT]
   (when (= *cafe-overlay-enabled* 0)
-    (let* ((sz (cafe-overlay-size-bytes))
-           (base (cafe-heap-alloc *cafe-base-mem2* sz #xFFFFF000))) ; -4096 from MEM2 tail
-      (declare (type u32 sz base))
-      (when (/= base 0)
+    (let ((base (cafe-hw-mem-base 9))
+          (sz (cafe-hw-mem-size 9)))
+      (declare (type u32 base sz))
+      (when (/= sz 0)
         (setq *cafe-overlay-base* base
               *cafe-overlay-size* sz
               *cafe-overlay-enabled* 1))))
@@ -1579,6 +1604,19 @@ unknown data imports resolve to a deduplicated zeroed guest RAM slot."
                (when (= best-c 0) (return))
                (cafe-say-id-count best-id best-c)
                (setq prev-max best-c prev-id best-id)))))
+       (when (>= *fmt-verbose* 3)
+         (dotimes (i +cafe-thread-max+)
+           (let ((st (aref sched:*thr-state* i)))
+             (declare (type u8 st))
+             (when (/= st sched:thread-free)
+               (say 3 "cafe:   thr " (udec i)
+                    " st=" (udec st)
+                    " prio=" (udec (wrap 32 (aref sched:*thr-prio* i)))
+                    " mask=" (hex (wrap 32 (aref sched:*thr-mask* i)) 2)
+                    " wait=" (udec (aref sched:*thr-wait* i))
+                    " obj=" (hex (wrap 32 (aref sched:*thr-wobj* i)) 8)
+                    " pc=" (hex (wrap 32 (aref *ct-pc* i)) 8)
+                    " entry=" (hex (aref *ct-entry* i) 8))))))
        nil)))
 
 (define-cafe-imports)

@@ -31,7 +31,8 @@
                *ct-sleep-until*)
          (type (simple-array (unsigned-byte 32) (64))
                *ct-cr* *ct-pir* *ct-obj* *ct-entry* *ct-argc* *ct-argv*
-               *ct-stack* *ct-stack-size* *ct-suspend* *ct-exit* *ct-r2* *ct-r13* *ct-cond-count*)
+               *ct-stack* *ct-stack-size* *ct-suspend* *ct-exit* *ct-r2* *ct-r13* *ct-cond-count*
+               *ct-tls-base*)
          (type (simple-array (unsigned-byte 8) (64)) *ct-detached*)
          (type u32 *cafe-threads-created* *cafe-context-switches* *cafe-last-core*))
 (defparameter *ct-gpr* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -57,6 +58,7 @@
 (defparameter *ct-r2* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ct-r13* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ct-cond-count* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ct-tls-base* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ct-detached* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *cafe-threads-created* 0)
 (defparameter *cafe-context-switches* 0)
@@ -77,7 +79,7 @@
     (setf (aref *ct-obj* i) 0 (aref *ct-entry* i) 0 (aref *ct-argc* i) 0 (aref *ct-argv* i) 0
           (aref *ct-stack* i) 0 (aref *ct-stack-size* i) 0 (aref *ct-suspend* i) 0
           (aref *ct-exit* i) 0 (aref *ct-r2* i) 0 (aref *ct-r13* i) 0 (aref *ct-cond-count* i) 0
-          (aref *ct-sleep-until* i) 0 (aref *ct-pir* i) 1 (aref *ct-detached* i) 0))
+          (aref *ct-tls-base* i) 0 (aref *ct-sleep-until* i) 0 (aref *ct-pir* i) 1 (aref *ct-detached* i) 0))
   (setf (aref sched:*thr-state* 0) sched:thread-ready
         (aref sched:*thr-fresh* 0) 0
         (aref sched:*thr-prio* 0) 16
@@ -275,14 +277,15 @@
            (setq sched:*sched-switch* 1))))
   nil)
 
-(defun cafe-sched-pick-on-core (core)
-  "Pick the highest-priority ready Cafe OS thread whose affinity mask includes CORE (0..2), round-robin on ties."
-  (declare (type u32 core))
+(defun cafe-sched-pick-on-core (core excl)
+  "Pick the highest-priority ready Cafe OS thread whose affinity mask includes CORE (0..2), excluding EXCL."
+  (declare (type u32 core excl))
   (let ((bit (ash 1 core))
         (best +cafe-thread-max+))
     (declare (type u64 bit) (type u32 best))
     (dotimes (i +cafe-thread-max+ best)
-      (when (and (= (aref sched:*thr-state* i) sched:thread-ready)
+      (when (and (/= i excl)
+                 (= (aref sched:*thr-state* i) sched:thread-ready)
                  (/= (logand (aref sched:*thr-mask* i) bit) 0))
         (when (or (= best +cafe-thread-max+)
                   (< (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
@@ -291,15 +294,36 @@
           (setq best i))))))
 
 (defun cafe-sched-pick ()
-  "Tri-core Espresso scheduler: pick the best ready thread of each core (0, 1, 2) in turn, matching src/core/sched."
-  (dotimes (step 3)
-    (let* ((core (mod (+ *cafe-last-core* step 1) 3))
-           (cand (cafe-sched-pick-on-core core)))
-      (declare (type u32 core cand))
+  "Tri-core Espresso scheduler: advance across cores (0, 1, 2) without assigning the same ready thread to two cores."
+  (let* ((cur sched:*thr-current*)
+         (cur-ready (if (and (< cur +cafe-thread-max+)
+                             (= (aref sched:*thr-state* cur) sched:thread-ready))
+                        cur
+                        +cafe-thread-max+)))
+    (declare (type u32 cur cur-ready))
+    ;; First try the other two Espresso cores, excluding cur if cur is still runnable on *cafe-last-core*
+    (dotimes (step 2)
+      (let* ((core (mod (+ *cafe-last-core* step 1) 3))
+             (cand (cafe-sched-pick-on-core core cur-ready)))
+        (declare (type u32 core cand))
+        (when (< cand +cafe-thread-max+)
+          (setq *cafe-last-core* core)
+          (setf (aref *ct-pir* cand) core)
+          (return-from cafe-sched-pick cand))))
+    ;; Otherwise schedule on *cafe-last-core* (then any other core if cur blocked/exited)
+    (let ((cand (cafe-sched-pick-on-core *cafe-last-core* +cafe-thread-max+)))
+      (declare (type u32 cand))
       (when (< cand +cafe-thread-max+)
-        (setq *cafe-last-core* core)
-        (setf (aref *ct-pir* cand) core)
-        (return-from cafe-sched-pick cand))))
+        (setf (aref *ct-pir* cand) *cafe-last-core*)
+        (return-from cafe-sched-pick cand)))
+    (dotimes (step 2)
+      (let* ((core (mod (+ *cafe-last-core* step 1) 3))
+             (cand (cafe-sched-pick-on-core core +cafe-thread-max+)))
+        (declare (type u32 core cand))
+        (when (< cand +cafe-thread-max+)
+          (setq *cafe-last-core* core)
+          (setf (aref *ct-pir* cand) core)
+          (return-from cafe-sched-pick cand)))))
   ;; Fallback if a ready thread has an empty affinity mask
   (let ((best +cafe-thread-max+))
     (declare (type u32 best))
@@ -419,10 +443,13 @@
             (aref *ct-r2* slot) (wrap 32 (aref (ppu-gpr cpu) 2))
             (aref *ct-r13* slot) (wrap 32 (aref (ppu-gpr cpu) 13))
             (aref *ct-cond-count* slot) 0
+            (aref *ct-tls-base* slot) 0
             (aref *ct-sleep-until* slot) 0
             (aref *ct-detached* slot) (if (/= (logand attr 8) 0) 1 0)
             *cafe-threads-created* (+ *cafe-threads-created* 1))
-      ;; Populate guest OSThread fields [WUT]
+      ;; Zero and populate guest 0x6A0-byte OSThread struct [WUT]
+      (dotimes (j #x1A8)
+        (cafe-hw-write32 (wrap 32 (+ thread (* j 4))) 0))
       (cafe-hw-write32 (wrap 32 (+ thread #x320)) +os-thread-tag+)
       (cafe-hw-write8 (wrap 32 (+ thread #x324)) 1)          ; OS_THREAD_STATE_READY (suspended)
       (cafe-hw-write8 (wrap 32 (+ thread #x325)) (ldb (byte 8 0) attr))

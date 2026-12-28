@@ -32,6 +32,8 @@
 (defconstant +sht-rpl-fileinfo+ #x80000004)
 (defconstant +shf-alloc+ #x00000002)
 (defconstant +shf-execinstr+ #x00000004)
+(defconstant +shf-tls+ #x00000400)
+(defconstant +shf-rpl-tls+ #x04000000)
 (defconstant +shf-rpl-zlib+ #x08000000)
 
 ;; Relocation types
@@ -312,7 +314,13 @@
                 (#.+r-ppc-dtpmod32+
                  (wiiu-write32 patch-addr 1))
                 (#.+r-ppc-dtprel32+
-                 (wiiu-write32 patch-addr val))
+                 ;; DTPREL32 is a TLS-section-relative offset, never section virtual base + offset [WUT]
+                 (let* ((tbase (if (< st-shndx shnum) (aref *sec-addr* st-shndx) 0))
+                        (toff (if (and (/= tbase 0) (>= st-val tbase))
+                                  (wrap 32 (- st-val tbase))
+                                  st-val)))
+                   (declare (type u32 tbase toff))
+                   (wiiu-write32 patch-addr (wrap 32 (+ toff r-add)))))
                 (#.+r-ppc-ghs-rel16-lo+
                  (let ((delta (wrap 32 (- val patch-addr))))
                    (declare (type u32 delta))
@@ -386,6 +394,8 @@
                    (setq *stage-top* saved-stage)
                    (return-from load-rpx err))
                  (setf (aref *sec-size* i) rsz)
+                 (when (/= (logand sflags (logior +shf-tls+ +shf-rpl-tls+)) 0)
+                   (cafe-set-tls-template saddr rsz))
                  (when (and (>= saddr +code-base+) (< saddr (+ +code-base+ +code-size+)))
                    (let ((end (wrap 32 (+ saddr rsz))))
                      (declare (type u32 end))

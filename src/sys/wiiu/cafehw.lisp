@@ -26,21 +26,23 @@
   (ram-backing-addr addr))
 
 (defun cafe-hw-mem-base (kind)
-  "Base guest address of memory arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG)."
+  "Base guest address of memory arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG, 9: Overlay)."
   (declare (type u32 kind))
   (case kind
     (1 +mem1-base+)
     (2 +mem2-base+)
     (8 +mem0-base+)
+    (9 +overlay-base+)
     (otherwise 0)))
 
 (defun cafe-hw-mem-size (kind)
-  "Size in bytes of memory arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG)."
+  "Size in bytes of memory arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG, 9: Overlay)."
   (declare (type u32 kind))
   (case kind
     (1 +mem1-size+)
     (2 +mem2-size+)
     (8 +mem0-size+)
+    (9 +overlay-size+)
     (otherwise 0)))
 
 (defun cafe-hw-exit (code)

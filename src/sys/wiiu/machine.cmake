@@ -27,8 +27,9 @@ set(XSPE_MACHINE_SCREEN_RECTS "0,0,1280,720;213,720,854,480")
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
 # (cmake/lv2plat.cmake): 512 MiB window; 0xOFFSET+MIB each: MEM1 (32 MiB), code/RPX (16 MiB), MEM0+LC (4 MiB),
-# Cafe OS HLE thunks & data slots (1 MiB at 0F000000h), MEM2 (64 MiB: stack + 32 MiB heap), and lib staging (20 MiB)
+# Cafe OS HLE thunks & data slots (1 MiB at 0F000000h), MEM2 (64 MiB: stack + 32 MiB heap),
+# Overlay Arena (4 MiB at 14000000h), and lib staging (20 MiB)
 set(XSPE_MACHINE_MEM_WINDOW 536870912)
-set(XSPE_MACHINE_MEM_PARTS 0x00000000+32 0x02000000+16 0x08000000+4 0x0F000000+1 0x10000000+64 0x1E000000+20)
+set(XSPE_MACHINE_MEM_PARTS 0x00000000+32 0x02000000+16 0x08000000+4 0x0F000000+1 0x10000000+64 0x14000000+4 0x1E000000+20)
 set(XSPE_MACHINE_PICTURE_PIXELS 1536000)
 set(XSPE_MACHINE_ABI ppc32-eabi)

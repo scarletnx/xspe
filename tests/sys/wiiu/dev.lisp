@@ -169,7 +169,18 @@
   (cafe-dispatch (cur-cpu) +cafe-os-enable-overlay+)
   (cafe-dispatch (cur-cpu) +cafe-os-overlay-enabled-p+)
   (chk "ovl-on" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
-  (chk "ovl-size" (wiiu-read32 #x10300604) #x01C00000)
+  (chk "ovl-base" (wiiu-read32 #x10300600) +overlay-base+)
+  (chk "ovl-size" (wiiu-read32 #x10300604) +overlay-size+)
+  (wiiu-write32 +overlay-base+ #xCAFEBABE)
+  (chk "ovl-rw" (wiiu-read32 +overlay-base+) #xCAFEBABE)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) +overlay-base+)
+  (cafe-dispatch (cur-cpu) +cafe-os-is-addr-valid+)
+  (chk "ovl-valid" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 9
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300600
+        (aref (ppu-gpr (cur-cpu)) 5) #x10300604)
+  (cafe-dispatch (cur-cpu) +cafe-os-get-mem-bound+)
+  (chk "mem-bound-reject-ovl" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFF)
   ;; GX2CalcTVSize(720p=3, RGBA8=0x1A, DOUBLE=2) = 1280*720*4*2 = 7372800 (0x00708000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 3
         (aref (ppu-gpr (cur-cpu)) 4) #x1A
@@ -513,6 +524,81 @@
           (aref (ppu-gpr (cur-cpu)) 6) 0)
     (cafe-dispatch (cur-cpu) +cafe-fs-change-dir+)
     (chk "fs-chdir-dotdot-reject" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFA))
+
+  ;; Per-thread __tls_get_addr (distinct TLS blocks + .thrdata template copy) and OSSetThreadAffinity
+  (let ((ti #x10300800)
+        (tmpl #x10300810)
+        (wthr #x10300900)
+        (wres #x10300820)
+        (tls0 0)
+        (tls1 0))
+    (wiiu-write32 tmpl #x13579BDF)
+    (cafe-set-tls-template tmpl 4)
+    (wiiu-write32 ti 1)
+    (wiiu-write32 (+ ti 4) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ti)
+    (cafe-dispatch (cur-cpu) +cafe-tls-get-addr+)
+    (setq tls0 (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)))
+    (chk "tls-tmpl-copy" (wiiu-read32 tls0) #x13579BDF)
+    (wiiu-write32 tls0 #xAAAA5555)
+    ;; Worker at 02003400h calls __tls_get_addr(r3=ti) and returns the address in r3
+    (let ((tlsf (cafe-thunk-addr +cafe-tls-get-addr+)))
+      (wiiu-write32 #x02003400 (logior #x3D800000 (ldb (byte 16 16) tlsf)))
+      (wiiu-write32 #x02003404 (logior #x618C0000 (ldb (byte 16 0) tlsf)))
+      (wiiu-write32 #x02003408 #x7D8903A6) ; mtctr r12
+      (wiiu-write32 #x0200340C #x4E800420)) ; bctr (tail call, returns to OSExitThread!)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02003400
+          (aref (ppu-gpr (cur-cpu)) 5) ti
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) #x10304000
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 24 ; lower prio than main (16)
+          (aref (ppu-gpr (cur-cpu)) 10) 2) ; start on Core 1
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    ;; Move worker to Core 2 via OSSetThreadAffinity -> tri-core scheduler runs it despite prio 24 > 16
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) 4) ; OS_THREAD_ATTRIB_AFFINITY_CPU2
+    (cafe-dispatch (cur-cpu) +cafe-os-set-thread-aff+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    ;; Switch to Core 2 worker via cafe-sched-switch, run its 4 instructions + OSExitThread
+    (cafe-sched-switch (cur-cpu))
+    (chk "aff-core2-pir" (wrap 32 (aref (ppu-spr (cur-cpu)) +spr-pir+)) 2)
+    (dotimes (i 8) (wiiu-step-one (cur-cpu) 1))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) wres)
+    (cafe-dispatch (cur-cpu) +cafe-os-join-thread+)
+    (setq tls1 (wiiu-read32 wres))
+    (chk "tls-per-thread-diff" (if (and (/= tls1 0) (/= tls1 tls0)) 1 0) 1)
+    (chk "tls-worker-tmpl" (wiiu-read32 tls1) #x13579BDF)
+    (chk "tls-main-intact" (wiiu-read32 tls0) #xAAAA5555))
+
+  ;; R_PPC_DTPMOD32 / R_PPC_DTPREL32: TLS offset must stay section-relative (never + sec-addr)
+  (let ((ro #x10300A00)
+        (rbuf (stage-alloc 24))
+        (sbuf (stage-alloc 32))
+        (strb (stage-alloc 16)))
+    (setf (aref *sec-addr* 1) ro
+          (aref *sec-type* 1) 1
+          (aref *sec-addr* 2) #x10560600 ; .thrbss virtual base
+          (aref *sec-type* 2) 8)
+    ;; sym[1]: st_value=4, st_shndx=2 (.thrbss)
+    (mem-write 32 (+ sbuf 16) 0)
+    (mem-write 32 (+ sbuf 20) 4)
+    (mem-write 32 (+ sbuf 24) 0)
+    (mem-write 16 (+ sbuf 28) 0)
+    (mem-write 16 (+ sbuf 30) 2)
+    ;; rela[0]: DTPMOD32 at ro+0; rela[1]: DTPREL32 at ro+4 (addend 0)
+    (mem-write 32 rbuf ro)
+    (mem-write 32 (+ rbuf 4) (logior (ash 1 8) 68))
+    (mem-write 32 (+ rbuf 8) 0)
+    (mem-write 32 (+ rbuf 12) (+ ro 4))
+    (mem-write 32 (+ rbuf 16) (logior (ash 1 8) 78))
+    (mem-write 32 (+ rbuf 20) 0)
+    (rpx-apply-rela 3 rbuf 24 1 sbuf 32 strb)
+    (chk "rela-dtpmod32" (wiiu-read32 ro) 1)
+    (chk "rela-dtprel32" (wiiu-read32 (+ ro 4)) 4))
 
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0

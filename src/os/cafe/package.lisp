@@ -63,7 +63,7 @@
     #:cafe-hw-set-tv-size #:cafe-hw-set-tv-format #:cafe-hw-set-enable #:cafe-hw-flip #:cafe-hw-vsync
     #:cafe-hw-swap-count #:cafe-hw-flip-count #:cafe-hw-vbl-count #:cafe-hw-pad-hold
     ;; what a board calls (hle.lisp, thread.lisp)
-    #:cafe-reset #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
+    #:cafe-reset #:cafe-set-tls-template #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch
     #:cafe-sched-ready-count #:cafe-sched-wake-due #:cafe-say-top-calls
     #:cafe-fs-set-root #:cafe-fs-set-root-from-image #:*fs-opens* #:*fs-reads* #:*fs-misses*
