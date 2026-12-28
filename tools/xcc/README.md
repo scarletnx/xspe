@@ -1226,3 +1226,13 @@ All runtime modes of `xcc` (`-E`, `-c`,
 - The layout of bit-fields is the System V x86-64 one for all targets.
 - The built-in headers other than the three above still have LP64 types
   (`time_t`, `off_t`).
+- C++: `__attribute__((packed))` is ignored, with no message.
+- C++: `__is_invocable` and some other type traits are approximate.
+- C++: `__builtin_shuffle`, a variadic C function and `new` in a constant
+  expression are refused. A call through a function pointer is never
+  `noexcept`.
+- C++: `xcc -E` drops most tokens, and `src/lib/libcxx` holds declarations
+  only.
+- C: a value of `__int128` is refused.
+- Big-endian targets stop at bitcode: no native code, no C++ and no Rust.
+  CDC 6600 is refused, because the bitcode's memory is 8-bit bytes.
