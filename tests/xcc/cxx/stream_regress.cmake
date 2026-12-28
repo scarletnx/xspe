@@ -1172,6 +1172,19 @@ static_assert(__FLT_HAS_INFINITY__ && __DBL_HAS_QUIET_NAN__ && __DECIMAL_DIG__ >
 static_assert(__DBL_NORM_MAX__ == __DBL_MAX__ && __LDBL_DIG__ >= 15 && __SIG_ATOMIC_MAX__ > 0);
 int main() { return 42; }
 ]=])
+    # variable templates have their macro, and __has_builtin knows the checker's traits
+    check_xcc_run(has_cxx_builtin 42 [=[
+#if __cpp_variable_templates < 201304L || !__has_builtin(__is_constructible) || !__has_builtin(__remove_cvref)
+#error missing
+#endif
+#if !__has_builtin(__reference_constructs_from_temporary) || __has_builtin(__array_extent)
+#error traits
+#endif
+#if defined(__cpp_aggregate_paren_init) || defined(__cpp_variadic_using)
+#error claims what it refuses
+#endif
+int main() { return 42; }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
