@@ -229,6 +229,12 @@
                           (xcc::pp xcc::defs-start) at (xcc::pp xcc::defs-len) n)))))
     (emit-predefs "#undef __STDC_VERSION__
 #define __cplusplus 202400L
+#define __STDCPP_DEFAULT_NEW_ALIGNMENT__ __BIGGEST_ALIGNMENT__
+#define __STDCPP_THREADS__ 1
+#ifdef __SIZEOF_INT128__
+#define __GLIBCXX_TYPE_INT_N_0 __int128
+#define __GLIBCXX_BITSIZE_INT_N_0 128
+#endif
 #define __cpp_alias_templates 200704L
 #define __cpp_aligned_new 201606L
 #define __cpp_attributes 200809L
