@@ -581,9 +581,14 @@
             (let ((sp-fn (getf ops :static-p)))
               (when (and (every sp-fn a0)
                          (funcall sp-fn (sublis (mapcar (lambda (p) (cons p 0)) p0) b0)))
-                (return-from vec-lane-cover-1
-                  (values (if (getf ops :leaf-cost) (funcall (getf ops :leaf-cost) expr :v128) 0)
-                          (list :leaf expr)))))))
+                (let* ((leaf (list :leaf expr))
+                       (plan-cost (getf ops :plan-cost))
+                       (leaf-cost (getf ops :leaf-cost)))
+                  (return-from vec-lane-cover-1
+                    (values (cond (plan-cost (funcall plan-cost leaf :v128))
+                                  (leaf-cost (funcall leaf-cost expr :v128))
+                                  (t 0))
+                            leaf)))))))
         (let ((widen (lambda (w p b a)
                        (vec-widened-cover ops tiles w p b a width-tiles-fn leaf-cost-fn alts-fn
                                           (and wide-tiles-fn (funcall wide-tiles-fn))
