@@ -2441,11 +2441,13 @@
          (rec-cell-repatch-at *rec-cell-imm* cell)))
 
      ,@(when write-from-at
-         '((defun rec-probe-stub-write ()
+         `((defun rec-probe-stub-write ()
              "table probe stub for block.lisp's table in *rec-code* from 0 -> its length"
              (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
                                       (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
-                                      (rec-slot-shift) +rec-slot-bits+))))
+                                      (rec-slot-shift) +rec-slot-bits+
+                                      ,@(when (eq write-from-at :ibtc)
+                                          '((host-rec-ibtc-at *rec-ibtc*)))))))
 
      (defun rec-probe-stub-ensure-locked ()
        "ensure the table probe stub is materialized once per run (*rec-code* free, caller holds rec-lock)"

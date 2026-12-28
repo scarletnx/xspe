@@ -113,6 +113,37 @@
   "the forms of the host's case"
   `(progn ,@(if (rec-i386-p) i386 x86-64)))
 
+(defmacro x86-64-only (&body body) `(rec-host-case :x86-64 ,body :i386 (nil)))
+(defmacro x86-64-only-u32 (&body body) `(rec-host-case :x86-64 ,body :i386 (0)))
+(defmacro x86-mov-imm64 (r v) `(rec-x86 (rec-form mov.r64.imm64) 0 ,r 0 ,v))
+(defmacro x86-load-host-addr (r addr)
+  "load a runtime host pointer ADDR into R and note its bytes for rec_bytes masking"
+  `(rec-host-case
+     :x86-64 ((rec-x86 (rec-form mov.r64.imm64) 0 ,r 0 ,addr)
+              (rec-bytes-address 8))
+     :i386 ((rec-x86 (rec-form mov.r32.imm32) 0 ,r 0 (wrap 32 ,addr))
+            (rec-bytes-address 4))))
+
+;; calling-convention registers and alignment derived from DEFABI (sysv-x86-64 / sysv-i386)
+(defmacro x86-abi-val (kind &optional arg)
+  (let ((a (host-abi)))
+    (ecase kind
+      (:sp         (abi-reg-number a (abi a :sp)))
+      (:ret0       (first (abi-result-numbers a)))
+      (:ret1       (or (second (abi-result-numbers a)) 0))
+      (:arg        (or (nth arg (abi-arg-numbers a)) 0))
+      (:align      (abi a :align))
+      (:slot-bytes (ash (abi a :word-bits) -3)))))
+
+(defconstant +x86-sp+         (x86-abi-val :sp)         "stack pointer (DEFABI :sp)")
+(defconstant +x86-ret0+       (x86-abi-val :ret0)       "first integer return register (DEFABI :results)")
+(defconstant +x86-ret1+       (x86-abi-val :ret1)       "second integer return register (DEFABI :results)")
+(defconstant +x86-a0+         (x86-abi-val :arg 0)      "arg0 (DEFABI :args, 0 on stack-arg ABIs)")
+(defconstant +x86-a1+         (x86-abi-val :arg 1)      "arg1 (DEFABI :args, 0 on stack-arg ABIs)")
+(defconstant +x86-a2+         (x86-abi-val :arg 2)      "arg2 (DEFABI :args, 0 on stack-arg ABIs)")
+(defconstant +x86-align+      (x86-abi-val :align)      "call stack alignment in bytes (DEFABI :align)")
+(defconstant +x86-slot-bytes+ (x86-abi-val :slot-bytes) "stack slot width in bytes (DEFABI :word-bits / 8)")
+
 (defmacro rec-no-index ()
   "an emitter's index for none"
   (if (rec-i386-p) 8 16))
@@ -411,23 +442,12 @@
     (rec-x86 (rec-form add.r/m32.imm32) 0 r 0 past))
   nil)
 
-(defun rec-emit-branch-taken (r off indirect)
-  (declare (type u8 r indirect) (type u32 off))
-  (if (= indirect 1) (rec-x86 (rec-form mov.r32.imm32) 0 r 0 1)
-      (rec-x86-ctx (rec-form mov.r32.r/m32) r off)))
-
 (defun rec-emit-end-pc-step (r bytes mask)
   "advance the address in R by BYTES, wrapping at MASK (zero for a full word)"
   (declare (type u8 r bytes) (type u32 mask))
   (rec-x86 (rec-form add.r/m32.imm8) 0 r 0 bytes)
   (unless (= mask 0) (rec-x86 (rec-form and.r/m32.imm32) 0 r 0 mask))
   nil)
-
-(defun rec-emit-stack-init (h base sp mask)
-  (declare (type u8 h base) (type u16 sp) (type u32 mask))
-  (rec-load-gpr 0 sp)
-  (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 mask)
-  (rec-emit-m (rec-form lea.r64.m) h base 0 1 0 0 0))
 
 (defun rec-emit-stack-add (h off)
   (declare (type u8 h) (type u32 off))
@@ -463,27 +483,6 @@
            (rec-x86 (rec-form je.rel32) 0 0 0 0)))
   *rec-pos*)
 
-(defun rec-emit-range-guard (dst src mask base limit inclusive)
-  "DST = ((SRC & MASK) - BASE) mod 2^32; branch out unless DST < LIMIT (INCLUSIVE 1: <= LIMIT)"
-  (declare (type u8 dst src inclusive) (type u32 mask base limit))
-  (rec-mov dst src)
-  (rec-x86 (rec-form and.r/m32.imm32) 0 dst 0 mask)
-  (rec-x86 (rec-form sub.r/m32.imm32) 0 dst 0 base)
-  (rec-emit-cmp-u32-branch dst limit (if (= inclusive 1) 2 1)))
-
-(defun rec-emit-window-guard (dst src base size)
-  "DST = (u32)(SRC - BASE); branch to window when DST < SIZE (unsigned)"
-  (declare (type u8 dst src) (type u32 base size))
-  (rec-mov-u32 dst src)
-  (rec-x86 (rec-form sub.r/m32.imm32) 0 dst 0 base)
-  (rec-emit-cmp-u32-branch dst size 0))
-
-(defun rec-emit-sub-u32-imm (dst base)
-  "DST = (u32)(DST - BASE)"
-  (declare (type u8 dst) (type u32 base))
-  (rec-x86 (rec-form sub.r/m32.imm32) 0 dst 0 base)
-  nil)
-
 (defun rec-emit-cmp-u32-branch (r imm cond)
   "compare 32-bit unsigned R against IMM and branch when COND holds (0: <, 1: >=, 2: >)"
   (declare (type u8 r cond) (type u32 imm))
@@ -491,130 +490,138 @@
   (rec-x86 (case cond (0 (rec-form jb.rel32)) (1 (rec-form jae.rel32)) (t (rec-form ja.rel32))) 0 0 0 0)
   *rec-pos*)
 
+(defun rec-x86-test-u32 (r mask nz)
+  "branch out when (R & MASK) != 0 (NZ 1) or == 0 (NZ 0) (32-bit)"
+  (declare (type u8 r nz) (type u32 mask))
+  (rec-x86 (rec-form test.r/m32.imm32) 0 r 0 mask)
+  (rec-x86 (if (= nz 1) (rec-form jne.rel32) (rec-form je.rel32)) 0 0 0 0)
+  *rec-pos*)
+
 (defun rec-emit-test-u32-nz (r mask)
   "branch out when (R & MASK) != 0 (32-bit)"
   (declare (type u8 r) (type u32 mask))
-  (rec-x86 (rec-form test.r/m32.imm32) 0 r 0 mask)
-  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-  *rec-pos*)
+  (rec-x86-test-u32 r mask 1))
 
 (defun rec-emit-test-u32-z (r mask)
   "branch out when (R & MASK) == 0 (32-bit)"
   (declare (type u8 r) (type u32 mask))
-  (rec-x86 (rec-form test.r/m32.imm32) 0 r 0 mask)
-  (rec-x86 (rec-form je.rel32) 0 0 0 0)
-  *rec-pos*)
+  (rec-x86-test-u32 r mask 0))
 
 (defun rec-emit-shl64-imm (dst src n)
   "DST = (u64)SRC << N (1 <= N <= 63)"
   (declare (type u8 dst src n) (ignorable dst src n))
-  (rec-host-case
-    :i386 (nil)
-    :x86-64 ((unless (= dst src) (rec-mov dst src))
-             (rec-x86 (rec-form shl.r/m64.imm8) 0 dst 0 n)
-             nil)))
+  (x86-64-only (unless (= dst src) (rec-mov dst src))
+               (rec-x86 (rec-form shl.r/m64.imm8) 0 dst 0 n)))
 
 (defun rec-emit-shr64-imm (dst src n)
   "DST = (u64)SRC >> N logical (1 <= N <= 63)"
   (declare (type u8 dst src n) (ignorable dst src n))
-  (rec-host-case
-    :i386 (nil)
-    :x86-64 ((unless (= dst src) (rec-mov dst src))
-             (rec-x86 (rec-form shr.r/m64.imm8) 0 dst 0 n)
-             nil)))
+  (x86-64-only (unless (= dst src) (rec-mov dst src))
+               (rec-x86 (rec-form shr.r/m64.imm8) 0 dst 0 n)))
 
 (defun rec-emit-or64 (dst a b)
   "DST = (u64)(A | B)"
   (declare (type u8 dst a b) (ignorable dst a b))
-  (rec-host-case
-    :i386 (nil)
-    :x86-64 ((if (= dst b)
-                 (rec-x86 (rec-form or.r64.r/m64) dst a 0 0)
-                 (progn
-                   (unless (= dst a) (rec-mov dst a))
-                   (rec-x86 (rec-form or.r64.r/m64) dst b 0 0)))
-             nil)))
+  (x86-64-only (if (= dst b)
+                   (rec-x86 (rec-form or.r64.r/m64) dst a 0 0)
+                   (progn (unless (= dst a) (rec-mov dst a))
+                          (rec-x86 (rec-form or.r64.r/m64) dst b 0 0)))))
 
 (defun rec-emit-add64 (dst a b)
   "DST = (u64)(A + B)"
   (declare (type u8 dst a b) (ignorable dst a b))
-  (rec-host-case
-    :i386 (nil)
-    :x86-64 ((if (= dst b)
-                 (rec-x86 (rec-form add.r64.r/m64) dst a 0 0)
-                 (progn
-                   (unless (= dst a) (rec-mov dst a))
-                   (rec-x86 (rec-form add.r64.r/m64) dst b 0 0)))
-             nil)))
+  (x86-64-only (if (= dst b)
+                   (rec-x86 (rec-form add.r64.r/m64) dst a 0 0)
+                   (progn (unless (= dst a) (rec-mov dst a))
+                          (rec-x86 (rec-form add.r64.r/m64) dst b 0 0)))))
 
 (defun rec-emit-u64-nz (r)
   "branch out when (u64)R != 0"
   (declare (type u8 r) (ignorable r))
-  (rec-host-case
-    :i386 (0)
-    :x86-64 ((rec-x86 (rec-form test.r/m64.r64) r r 0 0)
-             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-             *rec-pos*)))
-
-(defun rec-emit-reg-diff-mask-nz (dst a b mask)
-  "DST = (u32)(A ^ B); branch out when (DST & MASK) != 0; preserves A and B"
-  (declare (type u8 dst a b) (type u32 mask))
-  (rec-x86 (rec-form mov.r32.r/m32) dst a 0 0)
-  (rec-x86 (rec-form xor.r32.r/m32) dst b 0 0)
-  (rec-emit-test-u32-nz dst mask))
-
-(defun rec-emit-code-line-check (addr base shift lines-addr k l)
-  "branch out when code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
-  (declare (type u8 addr shift k l) (type u32 base) (type u64 lines-addr))
-  (rec-x86 (rec-form mov.r32.r/m32) k addr 0 0)
-  (unless (= base 0) (rec-x86 (rec-form sub.r/m32.imm32) 0 k 0 base))
-  (rec-x86 (rec-form shr.r/m32.imm8) 0 k 0 shift)
-  (rec-host-case
-    :x86-64 ((rec-x86 (rec-form mov.r64.imm64) 0 l 0 lines-addr)
-             (rec-bytes-address 8))
-    :i386 ((rec-x86 (rec-form mov.r32.imm32) 0 l 0 (wrap 32 lines-addr))
-           (rec-bytes-address 4)))
-  (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
-  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-  *rec-pos*)
-
-(defun rec-emit-code-line-check-range (addr base bytes shift lines-addr k l)
-  "branch out when ADDR is in [BASE, BASE+BYTES) and code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
-  (declare (type u8 addr shift k l) (type u32 base bytes) (type u64 lines-addr))
-  (rec-x86 (rec-form mov.r32.r/m32) k addr 0 0)
-  (unless (= base 0) (rec-x86 (rec-form sub.r/m32.imm32) 0 k 0 base))
-  (let ((skip (rec-emit-cmp-u32-branch k bytes 1))
-        (slow 0))
-    (declare (type u32 skip slow))
-    (rec-x86 (rec-form shr.r/m32.imm8) 0 k 0 shift)
-    (rec-host-case
-      :x86-64 ((rec-x86 (rec-form mov.r64.imm64) 0 l 0 lines-addr)
-               (rec-bytes-address 8))
-      :i386 ((rec-x86 (rec-form mov.r32.imm32) 0 l 0 (wrap 32 lines-addr))
-             (rec-bytes-address 4)))
-    (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
+  (x86-64-only-u32
+    (rec-x86 (rec-form test.r/m64.r64) r r 0 0)
     (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-    (setq slow *rec-pos*)
-    (rec-patch-rel32 skip)
-    slow))
+    *rec-pos*))
 
-(defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
-  "branch out when code-watch byte for direct-stack store at H + OFF is nonzero"
-  (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))
-  (rec-host-case
-    :x86-64 ((rec-emit-m (rec-form lea.r64.m) k h (rec-no-index) 1 off 0 0)
-             (rec-x86 (rec-form sub.r64.r/m64) k membase 0 0)
-             (rec-x86 (rec-form shr.r/m64.imm8) 0 k 0 shift)
-             (rec-x86 (rec-form mov.r64.imm64) 0 l 0 lines-addr)
-             (rec-bytes-address 8))
-    :i386 ((rec-emit-m (rec-form lea.r32.m) k h (rec-no-index) 1 off 0 0)
-           (rec-x86 (rec-form sub.r32.r/m32) k membase 0 0)
-           (rec-x86 (rec-form shr.r/m32.imm8) 0 k 0 shift)
-           (rec-x86 (rec-form mov.r32.imm32) 0 l 0 (wrap 32 lines-addr))
-           (rec-bytes-address 4)))
-  (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
-  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-  *rec-pos*)
+(defmacro x86-guard-tmp () (if (rec-i386-p) 3 8))
+
+(define-rec-guest-guards
+  :ctx rec-x86-ctx-access :ip0 +x86-ret0+ :acc +x86-ret0+ :tmp (x86-guard-tmp) :a0 +x86-a0+ :a1 +x86-a1+
+  :load-addr-fn x86-load-host-addr
+  :mask-stack (rec-x86 (rec-form and.r/m32.imm32) 0 +x86-ret0+ 0 mask)
+  :mask-range (progn (rec-mov dst src)
+                     (rec-x86 (rec-form and.r/m32.imm32) 0 dst 0 mask))
+  :sub-imm32-in-place (rec-x86 (rec-form sub.r/m32.imm32) 0 dst 0 base)
+  :sub-imm32-copy (progn (rec-mov-u32 dst src)
+                         (rec-x86 (rec-form sub.r/m32.imm32) 0 dst 0 base))
+  :sub-imm32-gpr (rec-x86 (rec-form sub.r/m32.imm32) 0 (x86-guard-tmp) 0 base)
+  :add-base-u32 (rec-emit-m (rec-form lea.r64.m) h base +x86-ret0+ 1 0 0 0)
+  :code-line-sub (progn (rec-mov-u32 k addr)
+                        (rec-x86 (rec-form sub.r/m32.imm32) 0 k 0 base))
+  :code-line-shr (rec-x86 (rec-form shr.r/m32.imm8) 0 k 0 shift)
+  :code-line-load-bnz (progn (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
+                             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                             *rec-pos*)
+  :stack-sub64-off (progn (rec-emit-m (rec-form lea.r64.m) k h (rec-no-index) 1 off 0 0)
+                          (rec-x86 (rec-form sub.r64.r/m64) k membase 0 0))
+  :stack-shr64 (rec-x86 (rec-form shr.r/m64.imm8) 0 k 0 shift)
+  :stack-load-bnz (progn (rec-emit-m (rec-form cmp.r/m8.imm8) 0 l k 1 0 0 0)
+                         (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                         *rec-pos*)
+  :scratch-mask (rec-host-case :x86-64 ((ash 1 8)) :i386 ((ash 1 3)))
+  :zero-acc (rec-x86 (rec-form xor.r32.r/m32) +x86-ret0+ +x86-ret0+ 0 0)
+  :begin-diff64 (rec-host-case
+                  :x86-64 ((rec-x86-ctx (rec-form mov.r64.r/m64) +x86-ret0+ off-a)
+                           (rec-x86-ctx (rec-form xor.r64.r/m64) +x86-ret0+ off-b))
+                  :i386 ((rec-x86-ctx (rec-form mov.r32.r/m32) +x86-ret0+ off-a)
+                         (rec-x86-ctx (rec-form xor.r32.r/m32) +x86-ret0+ off-b)
+                         (rec-x86-ctx (rec-form mov.r32.r/m32) 3 (+ off-a 4))
+                         (rec-x86-ctx (rec-form xor.r32.r/m32) 3 (+ off-b 4))
+                         (rec-x86 (rec-form or.r32.r/m32) +x86-ret0+ 3 0 0)))
+  :xor-imm32-acc (rec-x86 (rec-form xor.r/m32.imm32) 0 +x86-ret0+ 0 expected)
+  :mask-acc (rec-x86 (rec-form and.r/m32.imm32) 0 +x86-ret0+ 0 mask)
+  :mask-tmp (rec-x86 (rec-form and.r/m32.imm32) 0 (x86-guard-tmp) 0 mask)
+  :xor3 (progn (rec-mov-u32 dst a)
+               (rec-x86 (rec-form xor.r32.r/m32) dst b 0 0))
+  :or64 (rec-x86 (rec-form or.r64.r/m64) +x86-ret0+ (x86-guard-tmp) 0 0)
+  :guard-finish (progn (rec-x86 (rec-form jne.rel32) 0 0 0 0) *rec-pos*)
+  :guard-call-wrap x86-64-only-u32
+  :save-cell-chain (progn (rec-x86 (rec-glue :push) 0 (rec-reg :membase) 0 0)
+                          (rec-x86 (rec-glue :push) 0 (rec-reg :context) 0 0)
+                          (rec-x86 (rec-glue :push) 0 1 0 0)
+                          (rec-x86 (rec-glue :push) 0 2 0 0)
+                          (rec-mov +x86-a1+ 2))
+  :cell-index-shift (progn (rec-x86 (rec-form sub.r64.r/m64) +x86-a1+ +x86-ret0+ 0 0)
+                           (rec-x86 (rec-form shr.r/m64.imm8) 0 +x86-a1+ 0 5))
+  :call-fn-addr (progn (x86-load-host-addr +x86-ret0+ fn-addr)
+                       (rec-wide-leave)
+                       (rec-x86 (rec-glue :call-reg) 0 +x86-ret0+ 0 0))
+  :restore-cell-chain (progn (rec-x86 (rec-glue :pop) 0 2 0 0)
+                             (rec-x86 (rec-glue :pop) 0 1 0 0)
+                             (rec-x86 (rec-glue :pop) 0 (rec-reg :context) 0 0)
+                             (rec-x86 (rec-glue :pop) 0 (rec-reg :membase) 0 0))
+  :guard-call-bnz (progn (rec-x86 (rec-form test.r/m8.r8) +x86-ret0+ +x86-ret0+ 0 0)
+                         (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                         *rec-pos*))
+
+(defun rec-x86-bswap-read (width r)
+  "byte-swap WIDTH bits (16, 32, 64) loaded into R"
+  (declare (type u32 width) (type u8 r))
+  (case width
+    (16 (rec-x86 (rec-form bswap.r32) 0 r 0 0)
+        (rec-x86 (rec-form shr.r/m32.imm8) 0 r 0 16))
+    (32 (rec-x86 (rec-form bswap.r32) 0 r 0 0))
+    (64 (x86-64-only (rec-x86 (rec-form bswap.r64) 0 r 0 0))))
+  nil)
+
+(defun rec-x86-bswap-write (width r)
+  "byte-swap WIDTH bits (16, 32, 64) in R before storing"
+  (declare (type u32 width) (type u8 r))
+  (case width
+    (16 (rec-x86 (rec-form rol.r/m16.imm8) 0 r 0 8))
+    (32 (rec-x86 (rec-form bswap.r32) 0 r 0 0))
+    (64 (x86-64-only (rec-x86 (rec-form bswap.r64) 0 r 0 0))))
+  nil)
 
 (defun rec-emit-ram-read (width k0 k1 high bswap)
   "read WIDTH bits from guest RAM offset K1 into K0 (and HIGH/K1 for 128-bit or IA-32 64-bit), optional BSWAP"
@@ -622,50 +629,39 @@
   (case width
     (8 (rec-x86-mem (rec-form movzx.r32.r/m8) k0 k1 0 0))
     (16 (rec-x86-mem (rec-form movzx.r32.r/m16) k0 k1 0 0)
-        (when (= bswap 1)
-          (rec-x86 (rec-form bswap.r32) 0 k0 0 0)
-          (rec-x86 (rec-form shr.r/m32.imm8) 0 k0 0 16)))
+        (when (= bswap 1) (rec-x86-bswap-read 16 k0)))
     (32 (rec-x86-mem (rec-form mov.r32.r/m32) k0 k1 0 0)
-        (when (= bswap 1) (rec-x86 (rec-form bswap.r32) 0 k0 0 0)))
-    (64 (if (= bswap 1)
-            (rec-host-case
-              :x86-64 ((rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
-                       (rec-x86 (rec-form bswap.r64) 0 k0 0 0))
-              :i386 ((rec-emit-m (rec-form mov.r32.r/m32) k0 k1 (rec-no-index) 1
-                                 (sext 32 (wrap 32 (+ (sext 32 (host-mem-base)) 4))) 0 0)
-                     (rec-x86 (rec-form bswap.r32) 0 k0 0 0)
-                     (rec-x86-mem (rec-form mov.r32.r/m32) k1 k1 0 0)
-                     (rec-x86 (rec-form bswap.r32) 0 k1 0 0)))
-            (rec-host-case
-              :x86-64 ((rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0))
-              :i386 (nil))))
-    (t (rec-host-case
-         :x86-64 ((rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
-                  (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
-                  (rec-x86-mem (rec-form mov.r64.r/m64) k1 k1 0 0)
-                  (rec-state-out high 64 k1))
-         :i386 (nil))))
+        (when (= bswap 1) (rec-x86-bswap-read 32 k0)))
+    (64 (rec-host-case
+          :x86-64 ((rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
+                   (when (= bswap 1) (rec-x86-bswap-read 64 k0)))
+          :i386 ((when (= bswap 1)
+                   (rec-emit-m (rec-form mov.r32.r/m32) k0 k1 (rec-no-index) 1
+                               (sext 32 (wrap 32 (+ (sext 32 (host-mem-base)) 4))) 0 0)
+                   (rec-x86-bswap-read 32 k0)
+                   (rec-x86-mem (rec-form mov.r32.r/m32) k1 k1 0 0)
+                   (rec-x86-bswap-read 32 k1)))))
+    (t (x86-64-only
+         (rec-x86-mem (rec-form mov.r64.r/m64) k0 k1 0 0)
+         (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
+         (rec-x86-mem (rec-form mov.r64.r/m64) k1 k1 0 0)
+         (rec-state-out high 64 k1))))
   nil)
 
 (defun rec-emit-ram-write (width v k1 high bswap)
   "write WIDTH bits of V (and HIGH state slot for 128-bit) to guest RAM offset K1, optional BSWAP"
   (declare (type u32 width high) (type u8 v k1 bswap) (ignorable high bswap))
+  (when (and (= bswap 1) (<= width 64)) (rec-x86-bswap-write width v))
   (case width
     (8 (rec-x86-mem (rec-form mov.r/m8.r8) v k1 0 0))
-    (16 (when (= bswap 1) (rec-x86 (rec-form rol.r/m16.imm8) 0 v 0 8))
-        (rec-x86-mem (rec-form mov.r/m16.r16) v k1 0 0))
-    (32 (when (= bswap 1) (rec-x86 (rec-form bswap.r32) 0 v 0 0))
-        (rec-x86-mem (rec-form mov.r/m32.r32) v k1 0 0))
-    (64 (rec-host-case
-          :x86-64 ((when (= bswap 1) (rec-x86 (rec-form bswap.r64) 0 v 0 0))
-                   (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0))
-          :i386 (nil)))
-    (t (rec-host-case
-         :x86-64 ((rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0)
-                  (rec-x86-ctx (rec-form mov.r64.r/m64) v high)
-                  (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
-                  (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0))
-         :i386 (nil))))
+    (16 (rec-x86-mem (rec-form mov.r/m16.r16) v k1 0 0))
+    (32 (rec-x86-mem (rec-form mov.r/m32.r32) v k1 0 0))
+    (64 (x86-64-only (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0)))
+    (t (x86-64-only
+         (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0)
+         (rec-x86-ctx (rec-form mov.r64.r/m64) v high)
+         (rec-x86 (rec-form add.r/m32.imm32) 0 k1 0 8)
+         (rec-x86-mem (rec-form mov.r/m64.r64) v k1 0 0))))
   nil)
 
 ;; x86 lets a store pass a later load and keeps every other pair ([SDM] volume 3, 9.2.2). No access passes a locked
@@ -808,28 +804,20 @@
   "read (STORE 0) or write (STORE 1) WIDTH bits of R at [membase + IDX + BASE], optional BSWAP"
   (declare (type u8 store r idx bswap) (type u32 width) (type (signed-byte 32) base))
   (if (= store 1)
-      (case width
-        (8 (rec-emit-m (rec-form mov.r/m8.r8) r (rec-reg :membase) idx 1 base 0 0))
-        (16 (when (= bswap 1) (rec-x86 (rec-form rol.r/m16.imm8) 0 r 0 8))
-            (rec-emit-m (rec-form mov.r/m16.r16) r (rec-reg :membase) idx 1 base 0 0))
-        (64 (rec-host-case
-              :i386 (nil)
-              :x86-64 ((when (= bswap 1) (rec-x86 (rec-form bswap.r64) 0 r 0 0))
-                       (rec-emit-m (rec-form mov.r/m64.r64) r (rec-reg :membase) idx 1 base 0 0))))
-        (t (when (= bswap 1) (rec-x86 (rec-form bswap.r32) 0 r 0 0))
-           (rec-emit-m (rec-form mov.r/m32.r32) r (rec-reg :membase) idx 1 base 0 0)))
-      (case width
-        (8 (rec-emit-m (rec-form movzx.r32.r/m8) r (rec-reg :membase) idx 1 base 0 0))
-        (16 (rec-emit-m (rec-form movzx.r32.r/m16) r (rec-reg :membase) idx 1 base 0 0)
-            (when (= bswap 1)
-              (rec-x86 (rec-form bswap.r32) 0 r 0 0)
-              (rec-x86 (rec-form shr.r/m32.imm8) 0 r 0 16)))
-        (64 (rec-host-case
-              :i386 (nil)
-              :x86-64 ((rec-emit-m (rec-form mov.r64.r/m64) r (rec-reg :membase) idx 1 base 0 0)
-                       (when (= bswap 1) (rec-x86 (rec-form bswap.r64) 0 r 0 0)))))
-        (t (rec-emit-m (rec-form mov.r32.r/m32) r (rec-reg :membase) idx 1 base 0 0)
-           (when (= bswap 1) (rec-x86 (rec-form bswap.r32) 0 r 0 0)))))
+      (progn
+        (when (= bswap 1) (rec-x86-bswap-write width r))
+        (case width
+          (8 (rec-emit-m (rec-form mov.r/m8.r8) r (rec-reg :membase) idx 1 base 0 0))
+          (16 (rec-emit-m (rec-form mov.r/m16.r16) r (rec-reg :membase) idx 1 base 0 0))
+          (64 (x86-64-only (rec-emit-m (rec-form mov.r/m64.r64) r (rec-reg :membase) idx 1 base 0 0)))
+          (t (rec-emit-m (rec-form mov.r/m32.r32) r (rec-reg :membase) idx 1 base 0 0))))
+      (progn
+        (case width
+          (8 (rec-emit-m (rec-form movzx.r32.r/m8) r (rec-reg :membase) idx 1 base 0 0))
+          (16 (rec-emit-m (rec-form movzx.r32.r/m16) r (rec-reg :membase) idx 1 base 0 0))
+          (64 (x86-64-only (rec-emit-m (rec-form mov.r64.r/m64) r (rec-reg :membase) idx 1 base 0 0)))
+          (t (rec-emit-m (rec-form mov.r32.r/m32) r (rec-reg :membase) idx 1 base 0 0)))
+        (when (= bswap 1) (rec-x86-bswap-read width r))))
   nil)
 
 (defmacro x86-skip () '(rec-x86 (rec-glue :jump) 0 0 0 0))
@@ -988,131 +976,38 @@
                    (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
                    (aref *rec-scratch* i)))))))
 
-(defun rec-guard-scratch-mask ()
-  "the host registers (a bit each) written by the link-guard primitives besides the primary accumulator:
-   R8 on x86-64 (caller-saved), EBX on IA-32 (callee-saved, saved by rec-choose-saved)"
-  (rec-host-case :x86-64 ((ash 1 8)) :i386 ((ash 1 3))))
-
-(defun rec-guard-begin-zero ()
-  "start a link guard with the accumulator zeroed"
-  (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
-  nil)
-
-(defun rec-guard-begin-diff64 (off-a off-b)
-  "start a link guard with the accumulator nonzero unless the 64-bit state slots at OFF-A and OFF-B are equal"
-  (declare (type u32 off-a off-b))
-  (rec-host-case
-    :x86-64 ((rec-x86-ctx (rec-form mov.r64.r/m64) 0 off-a)
-             (rec-x86-ctx (rec-form xor.r64.r/m64) 0 off-b))
-    :i386 ((rec-x86-ctx (rec-form mov.r32.r/m32) 0 off-a)
-           (rec-x86-ctx (rec-form xor.r32.r/m32) 0 off-b)
-           (rec-x86-ctx (rec-form mov.r32.r/m32) 3 (+ off-a 4))
-           (rec-x86-ctx (rec-form xor.r32.r/m32) 3 (+ off-b 4))
-           (rec-x86 (rec-form or.r32.r/m32) 0 3 0 0)))
-  nil)
-
-(defmacro x86-guard-tmp () (if (rec-i386-p) 3 8))
-
-(defun rec-guard-or-slot8 (off)
-  "OR the zero-extended 8-bit state slot at OFF into the link-guard accumulator"
-  (declare (type u32 off))
-  (rec-x86-ctx (rec-form movzx.r32.r/m8) (x86-guard-tmp) off)
-  (rec-x86 (rec-form or.r64.r/m64) 0 (x86-guard-tmp) 0 0)
-  nil)
-
-(defun rec-guard-begin-slot32-xor-mask (off expected mask)
-  "start a link guard with ((slot32[OFF] ^ EXPECTED) & MASK) in the accumulator"
-  (declare (type u32 off expected mask))
-  (rec-x86-ctx (rec-form mov.r32.r/m32) 0 off)
-  (unless (= expected 0)
-    (rec-x86 (rec-form xor.r/m32.imm32) 0 0 0 expected))
-  (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 mask)
-  nil)
-
-(defun rec-guard-or-slot32-mask (off mask)
-  "OR (slot32[OFF] & MASK) into the link-guard accumulator"
-  (declare (type u32 off mask))
-  (rec-x86-ctx (rec-form mov.r32.r/m32) (x86-guard-tmp) off)
-  (rec-x86 (rec-form and.r/m32.imm32) 0 (x86-guard-tmp) 0 mask)
-  (rec-x86 (rec-form or.r64.r/m64) 0 (x86-guard-tmp) 0 0)
-  nil)
-
-(defun rec-guard-or-gpr-sub-mask (gpr base mask)
-  "OR (((u32)GPR - BASE) & MASK) into the link-guard accumulator"
-  (declare (type u16 gpr) (type u32 base mask))
-  (rec-load-gpr (x86-guard-tmp) gpr)
-  (rec-x86 (rec-form sub.r/m32.imm32) 0 (x86-guard-tmp) 0 base)
-  (rec-x86 (rec-form and.r/m32.imm32) 0 (x86-guard-tmp) 0 mask)
-  (rec-x86 (rec-form or.r64.r/m64) 0 (x86-guard-tmp) 0 0)
-  nil)
-
-(defun rec-guard-finish ()
-  "finish a link guard: branch out when the accumulator is nonzero -> where that branch ends"
-  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-  *rec-pos*)
-
 (defun rec-guard-slot8 (off)
   "link guard that branches out when the 8-bit slot at OFF is nonzero -> where that branch ends
    (preserves all GPRs)"
   (declare (type u32 off) (ignorable off))
-  (rec-host-case
-    :x86-64 ((rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) off 0)
-             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-             *rec-pos*)
-    :i386 (0)))
+  (x86-64-only-u32
+    (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) off 0)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    *rec-pos*))
 
 (defun rec-guard-slot8-mask-or-imm (off8 off-mask off-stat imm)
   "link guard that branches out when the boolean (0/1) 8-bit slot at OFF8 is nonzero AND
    (slot32[OFF-MASK] & (slot32[OFF-STAT] | IMM)) != 0 -> where that branch ends
    (uses RAX and R8; preserves RCX and RDX)"
   (declare (type u32 off8 off-mask off-stat imm) (ignorable off8 off-mask off-stat imm))
-  (rec-host-case
-    :x86-64 ((rec-x86-ctx (rec-form movzx.r32.r/m8) 0 off8)
-             (rec-x86 (rec-form neg.r/m32) 0 0 0 0)
-             (rec-x86-ctx (rec-form and.r32.r/m32) 0 off-mask)
-             (rec-x86-ctx (rec-form mov.r32.r/m32) 8 off-stat)
-             (when (/= imm 0)
-               (rec-x86 (rec-form or.r/m32.imm32) 0 8 0 imm))
-             (rec-x86 (rec-form test.r/m32.r32) 8 0 0 0)
-             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-             *rec-pos*)
-    :i386 (0)))
+  (x86-64-only-u32
+    (rec-x86-ctx (rec-form movzx.r32.r/m8) +x86-ret0+ off8)
+    (rec-x86 (rec-form neg.r/m32) 0 +x86-ret0+ 0 0)
+    (rec-x86-ctx (rec-form and.r32.r/m32) +x86-ret0+ off-mask)
+    (rec-x86-ctx (rec-form mov.r32.r/m32) 8 off-stat)
+    (when (/= imm 0)
+      (rec-x86 (rec-form or.r/m32.imm32) 0 8 0 imm))
+    (rec-x86 (rec-form test.r/m32.r32) 8 +x86-ret0+ 0 0)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    *rec-pos*))
 
 (defun rec-wide-leave ()
   "before the block calls C code or is left, where an instruction of it has values in ymm registers (*REC-WIDE*;
    none lives past its instruction): their upper halves cleared, which a legacy SSE form would merge into every
    register it writes. Every form of a block with such values is a VEX or EVEX one"
   (when (= *rec-wide* 1)
-    (rec-host-case :x86-64 ((rec-x86 (rec-form vzeroupper) 0 0 0 0)) :i386 (nil)))
+    (x86-64-only (rec-x86 (rec-form vzeroupper) 0 0 0 0)))
   nil)
-
-(defun rec-emit-link-guard-call (fn-addr)
-  "link guard that calls C predicate FN-ADDR(context, cell-index), preserving membase, context, chain record
-   and cell registers, and branches out when the returned C bool is nonzero -> where that branch ends"
-  (declare (type u64 fn-addr) (ignorable fn-addr))
-  (rec-host-case
-    :x86-64 ((rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
-             (rec-x86 (rec-form push.r64) 0 (rec-reg :context) 0 0)
-             (rec-x86 (rec-form push.r64) 0 1 0 0)
-             (rec-x86 (rec-form push.r64) 0 2 0 0)
-             (rec-mov 6 2)                                                 ; rsi: the cell's address
-             (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (host-code-link-at 0))
-             (rec-bytes-address 8)
-             (rec-x86 (rec-form sub.r64.r/m64) 6 0 0 0)                    ; less the first cell's
-             (rec-x86 (rec-form shr.r/m64.imm8) 0 6 0 5)                   ; its index, 32 bytes each
-             (rec-mov 7 (rec-reg :context))                                ; rdi: the state
-             (rec-x86 (rec-form mov.r64.imm64) 0 0 0 fn-addr)
-             (rec-bytes-address 8)
-             (rec-wide-leave)
-             (rec-x86 (rec-form call.r/m64) 0 0 0 0)
-             (rec-x86 (rec-form pop.r64) 0 2 0 0)
-             (rec-x86 (rec-form pop.r64) 0 1 0 0)
-             (rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
-             (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0)
-             (rec-x86 (rec-form test.r/m8.r8) 0 0 0 0)
-             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-             *rec-pos*)
-    :i386 (0)))
 
 (defmacro rec-bulk-dst-reg () 7)
 (defmacro rec-bulk-src-reg () 6)
@@ -1158,24 +1053,6 @@
       (setf (aref *rec-push* *rec-npush*) (aref *rec-saved* i))
       (setq *rec-npush* (+ *rec-npush* 1))))
   nil)
-
-;; calling-convention registers and alignment derived from DEFABI (sysv-x86-64 / sysv-i386)
-(defmacro x86-abi-val (kind &optional arg)
-  (let ((a (host-abi)))
-    (ecase kind
-      (:sp         (abi-reg-number a (abi a :sp)))
-      (:ret0       (first (abi-result-numbers a)))
-      (:arg        (or (nth arg (abi-arg-numbers a)) 0))
-      (:align      (abi a :align))
-      (:slot-bytes (ash (abi a :word-bits) -3)))))
-
-(defconstant +x86-sp+         (x86-abi-val :sp)         "stack pointer (DEFABI :sp)")
-(defconstant +x86-ret0+       (x86-abi-val :ret0)       "integer return register (DEFABI :results)")
-(defconstant +x86-a0+         (x86-abi-val :arg 0)      "arg0 (DEFABI :args, 0 on stack-arg ABIs)")
-(defconstant +x86-a1+         (x86-abi-val :arg 1)      "arg1 (DEFABI :args, 0 on stack-arg ABIs)")
-(defconstant +x86-a2+         (x86-abi-val :arg 2)      "arg2 (DEFABI :args, 0 on stack-arg ABIs)")
-(defconstant +x86-align+      (x86-abi-val :align)      "call stack alignment in bytes (DEFABI :align)")
-(defconstant +x86-slot-bytes+ (x86-abi-val :slot-bytes) "stack slot width in bytes (DEFABI :word-bits / 8)")
 
 (defmacro rec-x86-chain-entry-off ()
   "exact byte offset from a chained x86-64 block's C entry to its post-prologue chain entry
@@ -1247,21 +1124,12 @@
   (declare (type u64 addr) (type u32 pos) (type u8 scratch))
   (let ((tmp (rec-temp)))
     (declare (type u8 tmp))
-    (rec-host-case
-      :x86-64 ((rec-x86 (rec-form mov.r64.imm64) 0 scratch 0 addr)
-               (rec-bytes-address 8)
-               (rec-x86-at (rec-form add.r/m32.imm32) 0 scratch 0 1)
-               (rec-x86-at (rec-form mov.r64.r/m64) tmp +x86-sp+ (rec-chain-arg) 0)
-               (rec-x86-at (rec-form mov.r32.r/m32) tmp tmp 0 0)
-               (rec-x86 (rec-form add.r/m32.imm32) 0 tmp 0 (+ pos 1))
-               (rec-x86-at (rec-form mov.r/m32.r32) tmp scratch 4 0))
-      :i386 ((rec-x86 (rec-form mov.r32.imm32) 0 scratch 0 (wrap 32 addr))
-             (rec-bytes-address 4)
-             (rec-x86-at (rec-form add.r/m32.imm32) 0 scratch 0 1)
-             (rec-x86-at (rec-form mov.r32.r/m32) tmp +x86-sp+ (rec-chain-arg) 0)
-             (rec-x86-at (rec-form mov.r32.r/m32) tmp tmp 0 0)
-             (rec-x86 (rec-form add.r/m32.imm32) 0 tmp 0 (+ pos 1))
-             (rec-x86-at (rec-form mov.r/m32.r32) tmp scratch 4 0)))
+    (x86-load-host-addr scratch addr)
+    (rec-x86-at (rec-form add.r/m32.imm32) 0 scratch 0 1)
+    (rec-x86-at (rec-glue :load 64) tmp +x86-sp+ (rec-chain-arg) 0)
+    (rec-x86-at (rec-form mov.r32.r/m32) tmp tmp 0 0)
+    (rec-x86 (rec-form add.r/m32.imm32) 0 tmp 0 (+ pos 1))
+    (rec-x86-at (rec-form mov.r/m32.r32) tmp scratch 4 0)
     (rec-temp-free tmp scratch))
   nil)
 
@@ -1328,224 +1196,155 @@
       (error "rec-emit-link-probe: the context or membase is in ~S, which the table probe takes" bases))
     nil))
 
-(defun rec-probe-stub-write ()
-  "the table probe's stub (above) in *rec-code* from 0 -> its length:
-   first checks the L1 direct-mapped packed IBTC (*rec-ibtc*, 2048 x u64 = 16 KiB:
-   bits [63:36] tag, [35:7] entry, [6:0] len) in one atomic 64-bit load; on miss,
-   probes the open-addressed Fibonacci hash table and populates the IBTC slot."
-  (rec-probe-regs-check)
-  (setq *rec-pos* 0)
-  (let ((ibtc-miss0 0) (ibtc-miss1 0) (ibtc-miss2 0) (skip-fill0 0) (skip-fill1 0) (skip-fill2 0)
-        (loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
-    (declare (type u32 ibtc-miss0 ibtc-miss1 ibtc-miss2 skip-fill0 skip-fill1 skip-fill2 loop found empty hooked unfit))
-    ;; r8: the key, the guest's pc (already in rsi from rec-emit-link's :load-pc when *rec-link-ctx-off* < 0)
-    (if (< *rec-link-ctx-off* 0)
-        (rec-mov 8 6)
-        (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off)))
-    (setq *rec-probe-stub-keyed-off* *rec-pos*)
-    ;; L1 direct-mapped IBTC fast path: reject unaligned pcs before shifting out low bits
-    (unless (= (rec-slot-shift) 0)
-      (rec-x86 (rec-form test.r/m32.imm32) 0 8 0 (- (ash 1 (rec-slot-shift)) 1))
-      (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-      (setq ibtc-miss0 *rec-pos*))
-    (rec-mov 0 8)
-    (unless (= (rec-slot-shift) 0)
-      (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (rec-slot-shift)))
-    (rec-x86 (rec-form mov.r32.r/m32) 6 0 0 0)
-    (rec-x86 (rec-form and.r/m32.imm32) 0 6 0 (- +rec-ibtc-size+ 1))         ; rsi: idx (0..2047)
-    (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 +rec-ibtc-bits+)                ; rax: want_tag
-    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-ibtc-at *rec-ibtc*))
-    (rec-emit-m (rec-glue :load 64) 7 7 6 8 0 0 0)                           ; rdi: packed IBTC word
-    (rec-mov 6 7)
-    (rec-x86 (rec-form shr.r/m64.imm8) 0 6 0 36)                             ; rsi: got_tag (28 bits)
-    (rec-x86 (rec-form cmp.r64.r/m64) 6 0 0 0)
-    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-    (setq ibtc-miss1 *rec-pos*)
-    (rec-x86 (rec-form mov.r32.r/m32) 0 7 0 0)
-    (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 #x7F)                          ; eax: len (0 if empty)
-    (rec-x86 (rec-form sub.r/m32.imm8) 0 0 0 1)                              ; eax: len - 1 (0xFFFFFFFF if empty)
-    (rec-x86-at (rec-form cmp.r32.r/m32) 0 1 4 0)                            ; (len - 1) >= left?
-    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-    (setq ibtc-miss2 *rec-pos*)
-    ;; IBTC hit: entry = (packed >> 7) & 0x1FFFFFFF
-    (rec-x86 (rec-form shr.r/m64.imm8) 0 7 0 7)
-    (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 #x1FFFFFFF)
-    (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (host-code-base))
-    (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
-    (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
-    (rec-x86 (rec-glue :return) 0 0 0 0)
-    ;; IBTC miss: probe the open-addressed Fibonacci hash table (r8 still holds guest pc)
-    (unless (= ibtc-miss0 0) (rec-patch-rel32 ibtc-miss0))
-    (rec-patch-rel32 ibtc-miss1)
-    (rec-patch-rel32 ibtc-miss2)
-    (rec-mov 0 8)
-    (unless (= (rec-slot-shift) 0)
-      (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (rec-slot-shift)))
-    (rec-x86 (rec-form mov.r64.imm64) 0 6 0 #x9E3779B97F4A7C15)
-    (rec-x86 (rec-form imul.r64.r/m64) 0 6 0 0)
-    (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (- 64 +rec-slot-bits+))
-    ;; r8: the tag, key + 1; rdi: the tags
-    (rec-x86 (rec-form add.r/m64.imm8) 0 8 0 1)
-    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-tags-at *rec-tag*))
-    (setq loop *rec-pos*)
-    (rec-emit-m (rec-glue :load 64) 6 7 0 8 0 0 0)                            ; rsi: the slot's tag
-    (rec-x86 (rec-form cmp.r64.r/m64) 6 8 0 0)
-    (rec-x86 (rec-form je.rel32) 0 0 0 0)
-    (setq found *rec-pos*)
-    (rec-x86 (rec-form test.r/m64.r64) 6 6 0 0)                                ; an empty slot: no block
-    (rec-x86 (rec-form je.rel32) 0 0 0 0)
-    (setq empty *rec-pos*)
-    (rec-x86 (rec-form add.r/m32.imm8) 0 0 0 1)                                ; the next slot
-    (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 (- +rec-slots+ 1))
-    (rec-emit-jmp loop)
-    (rec-patch-rel32 found)
-    ;; no hook at its start; 0 < its length <= the budget left (len - 1 below left, unsigned)
-    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-bytes-at *rec-hook*))
-    (rec-emit-m (rec-form cmp.r/m8.imm8) 0 7 0 1 0 0 0)
-    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-    (setq hooked *rec-pos*)
-    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-bytes-at *rec-len*))
-    (rec-emit-m (rec-form movzx.r32.r/m8) 6 7 0 1 0 0 0)
-    (rec-x86 (rec-form sub.r/m32.imm8) 0 6 0 1)
-    (rec-x86-at (rec-form cmp.r32.r/m32) 6 1 4 0)
-    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-    (setq unfit *rec-pos*)
-    ;; rax: its entry offset; populate IBTC with a single atomic 64-bit store when in range
-    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-entries-at *rec-entry*))
-    (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
-    (rec-x86 (rec-form cmp.r/m64.imm32) 0 0 0 #x1FFFFFFF)
-    (rec-x86 (rec-form ja.rel32) 0 0 0 0)
-    (setq skip-fill1 *rec-pos*)
-    (rec-x86 (rec-form add.r/m32.imm8) 0 6 0 1)                              ; rsi: len (1..64)
-    (rec-x86 (rec-form sub.r/m64.imm8) 0 8 0 1)                              ; r8: pc
-    (unless (= (rec-slot-shift) 0)
-      (rec-x86 (rec-form test.r/m32.imm32) 0 8 0 (- (ash 1 (rec-slot-shift)) 1))
-      (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-      (setq skip-fill0 *rec-pos*)
-      (rec-x86 (rec-form shr.r/m64.imm8) 0 8 0 (rec-slot-shift)))
-    (rec-x86 (rec-form mov.r32.r/m32) 7 8 0 0)
-    (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 (- +rec-ibtc-size+ 1))         ; rdi: idx (0..2047)
-    (rec-x86 (rec-form shr.r/m64.imm8) 0 8 0 +rec-ibtc-bits+)                ; r8: want_tag
-    (rec-x86 (rec-form cmp.r/m64.imm32) 0 8 0 #x0FFFFFFF)
-    (rec-x86 (rec-form ja.rel32) 0 0 0 0)
-    (setq skip-fill2 *rec-pos*)
-    (rec-x86 (rec-form shl.r/m64.imm8) 0 8 0 36)
-    (rec-x86 (rec-form or.r64.r/m64) 6 8 0 0)                                ; rsi: (want_tag << 36) | len
-    (rec-mov 8 0)
-    (rec-x86 (rec-form shl.r/m64.imm8) 0 8 0 7)                              ; r8: entry << 7
-    (rec-x86 (rec-form or.r64.r/m64) 6 8 0 0)                                ; rsi: packed word
-    (rec-x86 (rec-form mov.r64.imm64) 0 8 0 (host-rec-ibtc-at *rec-ibtc*))
-    (rec-emit-m (rec-glue :store 64) 6 8 7 8 0 0 0)
-    (unless (= skip-fill0 0) (rec-patch-rel32 skip-fill0))
-    (rec-patch-rel32 skip-fill1)
-    (rec-patch-rel32 skip-fill2)
-    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-code-base))
-    (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
-    (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
-    (rec-x86 (rec-glue :return) 0 0 0 0)
-    ;; none: rax 0
-    (rec-patch-rel32 empty)
-    (rec-patch-rel32 hooked)
-    (rec-patch-rel32 unfit)
-    (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
-    (rec-x86 (rec-glue :return) 0 0 0 0))
-  *rec-pos*)
+(define-rec-probe-stub
+  :wrap x86-64-only-u32 :prelude (rec-probe-regs-check)
+  :key 8 :tbl 7 :mul-reg 6 :load-imm x86-mov-imm64
+  :load-key (if (< *rec-link-ctx-off* 0)
+                (rec-mov 8 6)
+                (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off)))
+  :ibtc-probe (let ((ibtc-miss0 0) (ibtc-miss1 0) (ibtc-miss2 0))
+                (declare (type u32 ibtc-miss0 ibtc-miss1 ibtc-miss2))
+                (unless (= shift 0)
+                  (rec-x86 (rec-form test.r/m32.imm32) 0 8 0 (- (ash 1 shift) 1))
+                  (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                  (setq ibtc-miss0 *rec-pos*))
+                (rec-mov 0 8)
+                (unless (= shift 0)
+                  (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 shift))
+                (rec-x86 (rec-form mov.r32.r/m32) 6 0 0 0)
+                (rec-x86 (rec-form and.r/m32.imm32) 0 6 0 (- +rec-ibtc-size+ 1))
+                (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 +rec-ibtc-bits+)
+                (x86-mov-imm64 7 ibtc)
+                (rec-emit-m (rec-glue :load 64) 7 7 6 8 0 0 0)
+                (rec-mov 6 7)
+                (rec-x86 (rec-form shr.r/m64.imm8) 0 6 0 36)
+                (rec-x86 (rec-form cmp.r64.r/m64) 6 0 0 0)
+                (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                (setq ibtc-miss1 *rec-pos*)
+                (rec-x86 (rec-form mov.r32.r/m32) 0 7 0 0)
+                (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 #x7F)
+                (rec-x86 (rec-form sub.r/m32.imm8) 0 0 0 1)
+                (rec-x86-at (rec-form cmp.r32.r/m32) 0 1 4 0)
+                (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+                (setq ibtc-miss2 *rec-pos*)
+                (rec-x86 (rec-form shr.r/m64.imm8) 0 7 0 7)
+                (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 #x1FFFFFFF)
+                (x86-mov-imm64 0 base)
+                (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
+                (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
+                (rec-x86 (rec-glue :return) 0 0 0 0)
+                (unless (= ibtc-miss0 0) (rec-patch-rel32 ibtc-miss0))
+                (rec-patch-rel32 ibtc-miss1)
+                (rec-patch-rel32 ibtc-miss2))
+  :shr-key (progn (rec-mov 0 8)
+                  (unless (= shift 0)
+                    (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 shift)))
+  :mul (rec-x86 (rec-form imul.r64.r/m64) 0 6 0 0)
+  :shr-slot (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (- 64 bits))
+  :add1-key (rec-x86 (rec-form add.r/m64.imm8) 0 8 0 1)
+  :load-tag-acq (rec-emit-m (rec-glue :load 64) 6 7 0 8 0 0 0)
+  :beq-tag (progn (rec-x86 (rec-form cmp.r64.r/m64) 6 8 0 0)
+                  (rec-x86 (rec-form je.rel32) 0 0 0 0)
+                  *rec-pos*)
+  :bez-tag (progn (rec-x86 (rec-form test.r/m64.r64) 6 6 0 0)
+                  (rec-x86 (rec-form je.rel32) 0 0 0 0)
+                  *rec-pos*)
+  :next-slot (progn (rec-x86 (rec-form add.r/m32.imm8) 0 0 0 1)
+                    (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 (- (ash 1 bits) 1)))
+  :jmp (rec-emit-jmp loop)
+  :load-hook (rec-emit-m (rec-form cmp.r/m8.imm8) 0 7 0 1 0 0 0)
+  :bnz-u8 (progn (rec-x86 (rec-form jne.rel32) 0 0 0 0) *rec-pos*)
+  :load-len (rec-emit-m (rec-form movzx.r32.r/m8) 6 7 0 1 0 0 0)
+  :sub1-u32 (rec-x86 (rec-form sub.r/m32.imm8) 0 6 0 1)
+  :bgeu-u32 (progn (rec-x86-at (rec-form cmp.r32.r/m32) 6 1 4 0)
+                   (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+                   *rec-pos*)
+  :load-entry (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
+  :ibtc-fill (let ((skip-fill0 0) (skip-fill1 0) (skip-fill2 0))
+               (declare (type u32 skip-fill0 skip-fill1 skip-fill2))
+               (rec-x86 (rec-form cmp.r/m64.imm32) 0 0 0 #x1FFFFFFF)
+               (rec-x86 (rec-form ja.rel32) 0 0 0 0)
+               (setq skip-fill1 *rec-pos*)
+               (rec-x86 (rec-form add.r/m32.imm8) 0 6 0 1)
+               (rec-x86 (rec-form sub.r/m64.imm8) 0 8 0 1)
+               (unless (= shift 0)
+                 (rec-x86 (rec-form test.r/m32.imm32) 0 8 0 (- (ash 1 shift) 1))
+                 (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                 (setq skip-fill0 *rec-pos*)
+                 (rec-x86 (rec-form shr.r/m64.imm8) 0 8 0 shift))
+               (rec-x86 (rec-form mov.r32.r/m32) 7 8 0 0)
+               (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 (- +rec-ibtc-size+ 1))
+               (rec-x86 (rec-form shr.r/m64.imm8) 0 8 0 +rec-ibtc-bits+)
+               (rec-x86 (rec-form cmp.r/m64.imm32) 0 8 0 #x0FFFFFFF)
+               (rec-x86 (rec-form ja.rel32) 0 0 0 0)
+               (setq skip-fill2 *rec-pos*)
+               (rec-x86 (rec-form shl.r/m64.imm8) 0 8 0 36)
+               (rec-x86 (rec-form or.r64.r/m64) 6 8 0 0)
+               (rec-mov 8 0)
+               (rec-x86 (rec-form shl.r/m64.imm8) 0 8 0 7)
+               (rec-x86 (rec-form or.r64.r/m64) 6 8 0 0)
+               (x86-mov-imm64 8 ibtc)
+               (rec-emit-m (rec-glue :store 64) 6 8 7 8 0 0 0)
+               (unless (= skip-fill0 0) (rec-patch-rel32 skip-fill0))
+               (rec-patch-rel32 skip-fill1)
+               (rec-patch-rel32 skip-fill2))
+  :add-base (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
+  :inc-probed (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
+  :zero-ret (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
+  :ret-insn (rec-x86 (rec-glue :return) 0 0 0 0))
 
-(defun rec-lcode-probe-stub-write-at (ftags fepochs fslots entries lens noprobes base
-                                      fast-bits word-shift addr-mask page-shift insn-bytes)
-  "local-code fast-table probe stub (lcode.lisp, x86-64) in *rec-code* from 0 -> its length:
-   looks up (inst, pc) in the instance's direct-mapped fast table, checks ftag == pc + 1,
-   noprobe[slot] == 0, 0 < len <= left, and stamps[p0] <= fepoch and stamps[p1] <= fepoch ->
-   RAX = base + entries[slot] (counted in [rcx + 36]), or 0 on miss. Preserves RCX and RDX."
-  (declare (type u64 ftags fepochs fslots entries lens noprobes base)
-           (type u32 addr-mask insn-bytes)
-           (type u8 fast-bits word-shift page-shift)
-           (ignorable ftags fepochs fslots entries lens noprobes base
-                      fast-bits word-shift addr-mask page-shift insn-bytes))
-  (rec-host-case
-    :x86-64 (
-      (rec-probe-regs-check)
-      (setq *rec-pos* 0)
-      (let ((tag-miss 0) (noprobe-miss 0) (unfit 0) (stale0 0) (stale1 0))
-        (declare (type u32 tag-miss noprobe-miss unfit stale0 stale1))
-        ;; r8d: pc & addr-mask
-        (rec-x86-ctx (rec-glue :load 32) 8 (rec-pc-off))
-        (rec-x86 (rec-form and.r/m32.imm32) 0 8 0 addr-mask)
-        ;; rax: f = (inst << fast-bits) | ((pc >> word-shift) & ((1 << fast-bits) - 1))
-        (rec-x86-at (rec-glue :load 32) 0 1 40 0)
-        (rec-x86 (rec-form shl.r/m64.imm8) 0 0 0 fast-bits)
-        (rec-x86 (rec-form mov.r32.r/m32) 6 8 0 0)
-        (when (> word-shift 0)
-          (rec-x86 (rec-form shr.r/m32.imm8) 0 6 0 word-shift))
-        (rec-x86 (rec-form and.r/m32.imm32) 0 6 0 (- (ash 1 fast-bits) 1))
-        (rec-x86 (rec-form or.r64.r/m64) 0 6 0 0)
-        ;; ftag[f] == pc + 1 (pc <= addr-mask < 0xFFFFFFFF, so ftag - 1 == pc iff match)
-        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 ftags)
-        (rec-emit-m (rec-glue :load 32) 6 7 0 4 0 0 0)
-        (rec-x86 (rec-form sub.r/m32.imm8) 0 6 0 1)
-        (rec-x86 (rec-form cmp.r32.r/m32) 6 8 0 0)
-        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-        (setq tag-miss *rec-pos*)
-        ;; rsi: fepoch[f]; rax: slot = fslot[f]
-        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 fepochs)
-        (rec-emit-m (rec-glue :load 64) 6 7 0 8 0 0 0)
-        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 fslots)
-        (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
-        ;; noprobe[slot] == 0
-        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 noprobes)
-        (rec-emit-m (rec-form cmp.r/m8.imm8) 0 7 0 1 0 0 0)
-        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-        (setq noprobe-miss *rec-pos*)
-        ;; 0 < len <= left (edi = len - 1 < left unsigned)
-        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 lens)
-        (rec-emit-m (rec-form movzx.r32.r/m8) 7 7 0 1 0 0 0)
-        (rec-x86 (rec-form sub.r/m32.imm8) 0 7 0 1)
-        (rec-x86-at (rec-form cmp.r32.r/m32) 7 1 4 0)
-        (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-        (setq unfit *rec-pos*)
-        ;; edi: p1 = (((len - 1) << word-shift) + (insn-bytes - 1) + pc) & addr-mask >> page-shift
-        (when (> word-shift 0)
-          (rec-x86 (rec-form shl.r/m32.imm8) 0 7 0 word-shift))
-        (when (> insn-bytes 1)
-          (rec-x86 (rec-form add.r/m32.imm8) 0 7 0 (- insn-bytes 1)))
-        (rec-x86 (rec-form add.r32.r/m32) 7 8 0 0)
-        (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 addr-mask)
-        (rec-x86 (rec-form shr.r/m32.imm8) 0 7 0 page-shift)
-        ;; r8d: p0 = pc >> page-shift
-        (rec-x86 (rec-form shr.r/m32.imm8) 0 8 0 page-shift)
-        ;; save slot, check stamps[p0] <= fepoch and stamps[p1] <= fepoch
-        (rec-x86 (rec-glue :push) 0 0 0 0)
-        (rec-x86-at (rec-glue :load 64) 0 1 48 0)
-        (rec-emit-m (rec-form cmp.r64.r/m64) 6 0 8 8 0 0 0)
-        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-        (setq stale0 *rec-pos*)
-        (rec-emit-m (rec-form cmp.r64.r/m64) 6 0 7 8 0 0 0)
-        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-        (setq stale1 *rec-pos*)
-        (rec-x86 (rec-glue :pop) 0 0 0 0)
-        ;; rax: base + entries[slot], counted in [rcx + 36]
-        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 entries)
-        (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
-        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 base)
-        (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
-        (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
-        (rec-x86 (rec-glue :return) 0 0 0 0)
-        ;; stale miss: pop saved slot before returning 0
-        (rec-patch-rel32 stale0)
-        (rec-patch-rel32 stale1)
-        (rec-x86 (rec-glue :pop) 0 0 0 0)
-        ;; miss: rax = 0
-        (rec-patch-rel32 tag-miss)
-        (rec-patch-rel32 noprobe-miss)
-        (rec-patch-rel32 unfit)
-        (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
-        (rec-x86 (rec-glue :return) 0 0 0 0))
-      *rec-pos*)
-    :i386 (0)))
+(define-rec-lcode-probe-stub
+  :wrap x86-64-only-u32 :prelude (rec-probe-regs-check)
+  :tbl 7 :load-imm x86-mov-imm64
+  :load-pc-masked (progn (rec-x86-ctx (rec-glue :load 32) 8 (rec-pc-off))
+                         (rec-x86 (rec-form and.r/m32.imm32) 0 8 0 addr-mask))
+  :compute-f (progn (rec-x86-at (rec-glue :load 32) 0 1 40 0)
+                    (rec-x86 (rec-form shl.r/m64.imm8) 0 0 0 fast-bits)
+                    (rec-x86 (rec-form mov.r32.r/m32) 6 8 0 0)
+                    (when (> word-shift 0)
+                      (rec-x86 (rec-form shr.r/m32.imm8) 0 6 0 word-shift))
+                    (rec-x86 (rec-form and.r/m32.imm32) 0 6 0 (- (ash 1 fast-bits) 1))
+                    (rec-x86 (rec-form or.r64.r/m64) 0 6 0 0))
+  :check-ftag (progn (rec-emit-m (rec-glue :load 32) 6 7 0 4 0 0 0)
+                     (rec-x86 (rec-form sub.r/m32.imm8) 0 6 0 1)
+                     (rec-x86 (rec-form cmp.r32.r/m32) 6 8 0 0)
+                     (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                     *rec-pos*)
+  :load-fepoch (rec-emit-m (rec-glue :load 64) 6 7 0 8 0 0 0)
+  :load-fslot (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
+  :check-noprobe (progn (rec-emit-m (rec-form cmp.r/m8.imm8) 0 7 0 1 0 0 0)
+                        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                        *rec-pos*)
+  :check-len (progn (rec-emit-m (rec-form movzx.r32.r/m8) 7 7 0 1 0 0 0)
+                    (rec-x86 (rec-form sub.r/m32.imm8) 0 7 0 1)
+                    (rec-x86-at (rec-form cmp.r32.r/m32) 7 1 4 0)
+                    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+                    *rec-pos*)
+  :compute-pages (progn (when (> word-shift 0)
+                          (rec-x86 (rec-form shl.r/m32.imm8) 0 7 0 word-shift))
+                        (when (> insn-bytes 1)
+                          (rec-x86 (rec-form add.r/m32.imm8) 0 7 0 (- insn-bytes 1)))
+                        (rec-x86 (rec-form add.r32.r/m32) 7 8 0 0)
+                        (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 addr-mask)
+                        (rec-x86 (rec-form shr.r/m32.imm8) 0 7 0 page-shift)
+                        (rec-x86 (rec-form shr.r/m32.imm8) 0 8 0 page-shift))
+  :check-stamps-prep (progn (rec-x86 (rec-glue :push) 0 0 0 0)
+                            (rec-x86-at (rec-glue :load 64) 0 1 48 0))
+  :check-stale0 (progn (rec-emit-m (rec-form cmp.r64.r/m64) 6 0 8 8 0 0 0)
+                       (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+                       *rec-pos*)
+  :check-stale1 (progn (rec-emit-m (rec-form cmp.r64.r/m64) 6 0 7 8 0 0 0)
+                       (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+                       *rec-pos*)
+  :check-stamps-done (rec-x86 (rec-glue :pop) 0 0 0 0)
+  :load-entry (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
+  :add-base (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
+  :inc-probed (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
+  :stale-cleanup (rec-x86 (rec-glue :pop) 0 0 0 0)
+  :zero-ret (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
+  :ret-insn (rec-x86 (rec-glue :return) 0 0 0 0))
 
-(defmacro x86-64-only (&body body) `(rec-host-case :x86-64 ,body :i386 (nil)))
-
-(define-rec-link-helpers :wrap x86-64-only)
+(define-rec-link-helpers :wrap x86-64-only :write-from-at :ibtc)
 
 (defun rec-emit-link-probe (hit)
   "the table probe of a linked exit (x86-64; above): its stub called, and on as a cell's hit (HIT, the entry in RAX)
@@ -2004,7 +1803,7 @@
             (rec-x86-at (rec-glue :load 32) ,r ,r 0 0)
             (rec-x86 (rec-form add.r/m32.imm32) 0 ,r 0 ,i))))
 
-(define-rec-scalar-calls 7 6 2 0 x86-call-save nil x86-step-continues x86-mask-clear
+(define-rec-scalar-calls +x86-a0+ +x86-a1+ +x86-a2+ +x86-ret0+ x86-call-save nil x86-step-continues x86-mask-clear
   :ret-imm x86-ret-u32
   :insn-arg x86-insn-arg
   :fallback-call x86-fallback-call
@@ -2162,13 +1961,6 @@
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) --------------------------------------------------------
 
-(defmacro rec-x86-aot-save-int-args ()
-  (if (rec-i386-p)
-      nil
-      `(progn
-         ,@(loop for r in (abi-args (host-abi) :int) for k from 0 below 6
-                 collect `(rec-x86-at (rec-form mov.r/m64.r64) ,(abi-reg-number (host-abi) r) 4 ,(* 8 k) 0)))))
-
 (defmacro rec-x86-aot-arg-reg (k)
   (if (rec-i386-p) 0 (abi-reg-number (host-abi) (nth k (abi-args (host-abi) :int)))))
 
@@ -2213,20 +2005,19 @@
                   (rec-store-gpr 256 1)))))
   nil)
 
-(defun rec-aot-emit-branch-z (reg nz target kind)
-  "branch directly to TARGET (noted as KIND) when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0)"
-  (declare (type u8 reg nz kind) (type u64 target))
-  (rec-x86 (rec-form test.r/m64.r64) reg reg 0 0)
-  (rec-x86 (if (= nz 1) (rec-form jne.rel32) (rec-form je.rel32)) 0 0 0 0)
-  (rec-aot-note target kind)
-  nil)
-
 (defun rec-aot-emit-branch-z-skip (reg nz)
   "emit a skip branch when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0) -> patch pos"
   (declare (type u8 reg nz))
   (rec-x86 (rec-form test.r/m64.r64) reg reg 0 0)
   (rec-x86 (if (= nz 1) (rec-form jne.rel32) (rec-form je.rel32)) 0 0 0 0)
   *rec-pos*)
+
+(defun rec-aot-emit-branch-z (reg nz target kind)
+  "branch directly to TARGET (noted as KIND) when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0)"
+  (declare (type u8 reg nz kind) (type u64 target))
+  (rec-aot-emit-branch-z-skip reg nz)
+  (rec-aot-note target kind)
+  nil)
 
 (defun rec-aot-emit-indirect-link (base ncode table-sym text-sym ctx-arg mem-arg)
   "emit inline dense-table tail-jump on the stored next pc (rax/eax)"
@@ -2294,35 +2085,7 @@
   "byte length of an unconditional rec-aot-emit-jump on this host (5 for x86-64 jmp rel32)"
   5)
 
-(defun rec-aot-nop-bytes (n)
-  "fill *rec-code*[0..N-1] with multi-byte x86-64 NOPs for fallthrough alignment -> N"
-  (declare (type u32 n))
-  (let ((i 0))
-    (declare (type u32 i))
-    (loop while (< i n) do
-      (let ((rem (- n i)))
-        (declare (type u32 rem))
-        (cond ((>= rem 8)
-               ;; 0F 1F 84 00 00 00 00 00 (8-byte NOP)
-               (setf (aref *rec-code* i) #x0F (aref *rec-code* (+ i 1)) #x1F
-                     (aref *rec-code* (+ i 2)) #x84 (aref *rec-code* (+ i 3)) #x00
-                     (aref *rec-code* (+ i 4)) #x00 (aref *rec-code* (+ i 5)) #x00
-                     (aref *rec-code* (+ i 6)) #x00 (aref *rec-code* (+ i 7)) #x00)
-               (setq i (+ i 8)))
-              ((>= rem 4)
-               ;; 0F 1F 40 00 (4-byte NOP)
-               (setf (aref *rec-code* i) #x0F (aref *rec-code* (+ i 1)) #x1F
-                     (aref *rec-code* (+ i 2)) #x40 (aref *rec-code* (+ i 3)) #x00)
-               (setq i (+ i 4)))
-              ((>= rem 2)
-               ;; 66 90 (2-byte NOP)
-               (setf (aref *rec-code* i) #x66 (aref *rec-code* (+ i 1)) #x90)
-               (setq i (+ i 2)))
-              (t
-               (setf (aref *rec-code* i) #x90)
-               (setq i (+ i 1))))))
-    (setq *rec-pos* n)
-    n))
+(define-rec-nop-bytes)
 
 (defun rec-aot-load-ind-target (g)
   "load guest GPR G into the indirect-target register (rax on x86-64; edx:eax on IA-32)"
@@ -2874,8 +2637,23 @@
   (declare (type u8 op wc) (ignorable op wc))
   (rec-host-case :x86-64 (t) :i386 ((or (= op #x2A) (< wc 3)))))
 
+(defmacro x86-atomic-mem-op (op-kw wc-var reg addr)
+  "emit x86-64 atomic RMW for OP-KW (:cas :add :swap) at WC-VAR (0=8, 1=16, 2=32, 3=64),
+   derived from core:atomic-strategy on isa.x86::x86 (including :prefix :lock)"
+  (if (rec-i386-p)
+      nil
+      `(case ,wc-var
+         ,@(loop for (wc bits) in '((0 8) (1 16) (2 32) (t 64))
+                 for st = (atomic-strategy 'isa.x86::x86 :op op-kw :width bits :order :seq-cst)
+                 for insn = (getf st :insn)
+                 for lock-p = (eq (getf (getf st :spec) :prefix) :lock)
+                 do (unless insn (error "emitx86: no atomic ~S strategy at width ~D" op-kw bits))
+                 collect `(,wc
+                           ,@(when lock-p '((rec-x86 (rec-form lock) 0 0 0 0)))
+                           (rec-x86-mem (rec-form ,(insn-name insn)) ,reg ,addr 0 0))))))
+
 (defun rec-aot-emit-atomic (op wc rd ra rb)
-  "emit locked x86-64/IA-32 atomic (cas/amoadd/amoand/amoor/amoxor/amoxchg/fence) with state already flushed"
+  "emit locked x86-64/IA-32 atomic (derived from core:atomic-strategy on x86-64) with state already flushed"
   (declare (type u8 op wc rd ra rb) (ignorable op wc rd ra rb))
   (rec-host-case
     :x86-64 (
@@ -2885,44 +2663,37 @@
           ;; the order of acquire and release by itself
           (case wc
             (0 (rec-x86 (rec-form lock) 0 0 0 0)
-               (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))
+               (rec-x86-at (rec-form or.r/m32.imm8) 0 +x86-sp+ 0 0))
             (2 (rec-x86 (rec-form lfence) 0 0 0 0)))
           (let ((addr (rec-temp-avoiding-mask 1))
                 (val (rec-temp-avoiding-mask 1))
-                (res 0))
+                (res +x86-ret0+))
             (declare (type u8 addr val res))
             (rec-load-gpr addr ra)
             (cond ((= op #x24)
-                   (rec-load-gpr 0 rd) (rec-load-gpr val rb)
-                   (rec-x86 (rec-form lock) 0 0 0 0)
-                   (rec-x86-mem (case wc (0 (rec-form cmpxchg.r/m8.r8)) (1 (rec-form cmpxchg.r/m16.r16))
-                                  (2 (rec-form cmpxchg.r/m32.r32)) (t (rec-form cmpxchg.r/m64.r64))) val addr 0 0))
+                   (rec-load-gpr +x86-ret0+ rd) (rec-load-gpr val rb)
+                   (x86-atomic-mem-op :cas wc val addr))
                   ((= op #x25)
                    (setq res val)
                    (rec-load-gpr val rb)
-                   (rec-x86 (rec-form lock) 0 0 0 0)
-                   (rec-x86-mem (case wc (0 (rec-form xadd.r/m8.r8)) (1 (rec-form xadd.r/m16.r16))
-                                  (2 (rec-form xadd.r/m32.r32)) (t (rec-form xadd.r/m64.r64))) val addr 0 0))
+                   (x86-atomic-mem-op :add wc val addr))
                   ((= op #x29)
                    (setq res val)
                    (rec-load-gpr val rb)
-                   (rec-x86-mem (case wc (0 (rec-form xchg.r/m8.r8)) (1 (rec-form xchg.r/m16.r16))
-                                  (2 (rec-form xchg.r/m32.r32)) (t (rec-form xchg.r/m64.r64))) val addr 0 0))
+                   (x86-atomic-mem-op :swap wc val addr))
                   (t
                    (let ((newv (rec-temp-avoiding-mask 1)))
                      (declare (type u8 newv))
                      (rec-load-gpr val rb)
                      (rec-x86-mem (case wc (0 (rec-form movzx.r32.r/m8)) (1 (rec-form movzx.r32.r/m16))
-                                    (2 (rec-form mov.r32.r/m32)) (t (rec-form mov.r64.r/m64))) 0 addr 0 0)
+                                    (2 (rec-form mov.r32.r/m32)) (t (rec-form mov.r64.r/m64))) +x86-ret0+ addr 0 0)
                      (let ((again *rec-pos*))
                        (declare (type u32 again))
-                       (rec-x86 (rec-form mov.r64.r/m64) newv 0 0 0)
+                       (rec-x86 (rec-form mov.r64.r/m64) newv +x86-ret0+ 0 0)
                        (rec-x86 (case op (#x26 (rec-form and.r/m64.r64)) (#x27 (rec-form or.r/m64.r64))
                                   (t (rec-form xor.r/m64.r64)))
                                 val newv 0 0)
-                       (rec-x86 (rec-form lock) 0 0 0 0)
-                       (rec-x86-mem (case wc (0 (rec-form cmpxchg.r/m8.r8)) (1 (rec-form cmpxchg.r/m16.r16))
-                                      (2 (rec-form cmpxchg.r/m32.r32)) (t (rec-form cmpxchg.r/m64.r64))) newv addr 0 0)
+                       (x86-atomic-mem-op :cas wc newv addr)
                        (rec-x86 (rec-form jne.rel8) 0 0 0 0)
                        (setf (aref *rec-code* (- *rec-pos* 1)) (ldb (byte 8 0) (- again *rec-pos*))))
                      (rec-temp-free newv +no-reg+))))
@@ -2937,7 +2708,7 @@
       (if (= op #x2A)
           (when (or (= wc 0) (= wc 2))
             (rec-x86 (rec-form lock) 0 0 0 0)
-            (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))
+            (rec-x86-at (rec-form or.r/m32.imm8) 0 +x86-sp+ 0 0))
           (progn
             (rec-load-gpr 2 ra)
             (cond ((= op #x24)
@@ -3216,116 +2987,94 @@
   "true on x86-64 where direct host-ABI entry thunks are implemented"
   (rec-host-case :x86-64 (t) :i386 (nil)))
 
+(defun rec-x86-direct-frame-adj (total-bytes)
+  "aligned stack adjustment for direct host-ABI thunks (derived from DEFABI :align and :word-bits)"
+  (declare (type u32 total-bytes))
+  (let ((aligned (logand (+ total-bytes (- +x86-align+ 1)) (lognot (- +x86-align+ 1)))))
+    (declare (type u32 aligned))
+    (if (= (logand (length *rec-saved*) 1) 0)
+        (+ aligned +x86-slot-bytes+)
+        aligned)))
+
+(defun rec-x86-direct-stack-off (slot-idx total-bytes)
+  "byte offset from RSP/ctx to incoming stack argument SLOT-IDX in a direct host-ABI thunk"
+  (declare (type u32 slot-idx total-bytes))
+  (+ (rec-x86-direct-frame-adj total-bytes)
+     (* +x86-slot-bytes+ (+ (length *rec-saved*) 1 slot-idx))))
+
 (defun rec-aot-direct-enter (total-bytes sp-off)
   "Direct host-ABI thunk prologue: save callee-saved regs from DEFABI, allocate stack ctx+CBC frame, set ctx & sp."
   (declare (type u32 total-bytes sp-off) (ignorable total-bytes sp-off))
-  (rec-host-case
-    :x86-64 ((dotimes (i (length *rec-saved*))
-               (rec-x86 (rec-glue :push) 0 (aref *rec-saved* i) 0 0))
-             (let ((adj (if (= (logand (length *rec-saved*) 1) 0)
-                            (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
-                            (logand (+ total-bytes 15) #xFFFFFFF0))))
-               (declare (type u32 adj))
-               (rec-x86 (rec-form sub.r/m64.imm32) 0 4 0 adj)
-               (setq *rec-aot-thunk-sub* *rec-pos*)
-               (rec-mov (rec-reg :context) 4)
-               (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) 4 sp-off 0)
-               ;; Zero r254 (#x7F0), exc (#x810), sp_host (#x828), sp_limit (#x830); set icache_pc (#x818) to -1
-               (rec-mov-imm 0 0)
-               (rec-x86-ctx (rec-glue :store 64) 0 #x7F0)
-               (rec-x86-ctx (rec-glue :store 64) 0 #x810)
-               (rec-x86-ctx (rec-glue :store 64) 0 #x828)
-               (rec-x86-ctx (rec-glue :store 64) 0 #x830)
-               (rec-mov-imm 0 #xFFFFFFFFFFFFFFFF)
-               (rec-x86-ctx (rec-glue :store 64) 0 #x818)))
-    :i386 (nil))
+  (x86-64-only
+    (dotimes (i (length *rec-saved*))
+      (rec-x86 (rec-glue :push) 0 (aref *rec-saved* i) 0 0))
+    (rec-x86 (rec-form sub.r/m64.imm32) 0 +x86-sp+ 0 (rec-x86-direct-frame-adj total-bytes))
+    (setq *rec-aot-thunk-sub* *rec-pos*)
+    (rec-mov (rec-reg :context) +x86-sp+)
+    (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) +x86-sp+ sp-off 0)
+    ;; Zero r254 (#x7F0), exc (#x810), sp_host (#x828), sp_limit (#x830); set icache_pc (#x818) to -1
+    (rec-mov-imm +x86-ret0+ 0)
+    (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ #x7F0)
+    (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ #x810)
+    (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ #x828)
+    (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ #x830)
+    (rec-mov-imm +x86-ret0+ #xFFFFFFFFFFFFFFFF)
+    (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ #x818))
   nil)
 
 (defun rec-aot-direct-leave (total-bytes)
   "Direct host-ABI thunk epilogue: release stack frame, restore callee-saved regs from DEFABI, return."
   (declare (type u32 total-bytes) (ignorable total-bytes))
-  (rec-host-case
-    :x86-64 ((let ((adj (if (= (logand (length *rec-saved*) 1) 0)
-                            (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
-                            (logand (+ total-bytes 15) #xFFFFFFF0))))
-               (declare (type u32 adj))
-               (rec-x86 (rec-form add.r/m64.imm32) 0 4 0 adj)
-               (dotimes (i (length *rec-saved*))
-                 (rec-x86 (rec-glue :pop) 0 (aref *rec-saved* (- (length *rec-saved*) 1 i)) 0 0))
-               (setq *rec-aot-thunk-add* *rec-pos*)
-               (rec-x86 (rec-glue :return) 0 0 0 0)))
-    :i386 (nil))
+  (x86-64-only
+    (rec-x86 (rec-form add.r/m64.imm32) 0 +x86-sp+ 0 (rec-x86-direct-frame-adj total-bytes))
+    (dotimes (i (length *rec-saved*))
+      (rec-x86 (rec-glue :pop) 0 (aref *rec-saved* (- (length *rec-saved*) 1 i)) 0 0))
+    (setq *rec-aot-thunk-add* *rec-pos*)
+    (rec-x86 (rec-glue :return) 0 0 0 0))
   nil)
 
 (defun rec-aot-direct-lea-ctx (g off)
   "Store (ctx + OFF) into guest register G using scratch RAX (never an incoming SysV arg reg)."
   (declare (type u16 g) (type u32 off) (ignorable g off))
-  (rec-host-case
-    :x86-64 ((rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
-             (rec-store-gpr g 0))
-    :i386 (nil))
+  (x86-64-only
+    (rec-x86-at (rec-form lea.r64.m) +x86-ret0+ (rec-reg :context) off 0)
+    (rec-store-gpr g +x86-ret0+))
   nil)
 
 (defun rec-aot-direct-store-ctx-off (off reg)
   "Store 64-bit host GPR REG into [ctx + OFF]."
   (declare (type u32 off) (type u8 reg) (ignorable off reg))
-  (rec-host-case
-    :x86-64 ((rec-x86-ctx (rec-glue :store 64) reg off))
-    :i386 (nil))
+  (x86-64-only (rec-x86-ctx (rec-glue :store 64) reg off))
   nil)
 
 (defun rec-aot-direct-load-stack-to-ctx (ctx-off slot-idx total-bytes)
   "Load 64-bit incoming stack arg SLOT-IDX (0 = first stack arg after reg args) into [ctx + CTX-OFF] via scratch RAX."
   (declare (type u32 ctx-off slot-idx total-bytes) (ignorable ctx-off slot-idx total-bytes))
-  (rec-host-case
-    :x86-64 ((let* ((ns (length *rec-saved*))
-                    (adj (if (= (logand ns 1) 0)
-                             (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
-                             (logand (+ total-bytes 15) #xFFFFFFF0)))
-                    (off (+ adj (* 8 ns) 8 (* 8 slot-idx))))
-               (declare (type u32 ns adj off))
-               (rec-x86-ctx (rec-glue :load 64) 0 off)
-               (rec-x86-ctx (rec-glue :store 64) 0 ctx-off)))
-    :i386 (nil))
+  (x86-64-only
+    (rec-x86-ctx (rec-glue :load 64) +x86-ret0+ (rec-x86-direct-stack-off slot-idx total-bytes))
+    (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ ctx-off))
   nil)
 
 (defun rec-aot-direct-lea-stack (g slot-idx total-bytes)
   "Store address of incoming stack arg SLOT-IDX into guest GPR G (for >16B MEMORY-class trivial structs)."
   (declare (type u16 g) (type u32 slot-idx total-bytes) (ignorable g slot-idx total-bytes))
-  (rec-host-case
-    :x86-64 ((let* ((ns (length *rec-saved*))
-                    (adj (if (= (logand ns 1) 0)
-                             (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
-                             (logand (+ total-bytes 15) #xFFFFFFF0)))
-                    (off (+ adj (* 8 ns) 8 (* 8 slot-idx))))
-               (declare (type u32 ns adj off))
-               (rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
-               (rec-store-gpr g 0)))
-    :i386 (nil))
+  (x86-64-only
+    (rec-aot-direct-lea-ctx g (rec-x86-direct-stack-off slot-idx total-bytes)))
   nil)
 
 (defun rec-aot-direct-lea-ctx-to-off (dst-off off)
   "Store (ctx + OFF) into [ctx + DST-OFF] via scratch RAX."
   (declare (type u32 dst-off off) (ignorable dst-off off))
-  (rec-host-case
-    :x86-64 ((rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
-             (rec-x86-ctx (rec-glue :store 64) 0 dst-off))
-    :i386 (nil))
+  (x86-64-only
+    (rec-x86-at (rec-form lea.r64.m) +x86-ret0+ (rec-reg :context) off 0)
+    (rec-x86-ctx (rec-glue :store 64) +x86-ret0+ dst-off))
   nil)
 
 (defun rec-aot-direct-lea-stack-to-off (dst-off slot-idx total-bytes)
   "Store address of incoming stack arg SLOT-IDX into [ctx + DST-OFF] via scratch RAX."
   (declare (type u32 dst-off slot-idx total-bytes) (ignorable dst-off slot-idx total-bytes))
-  (rec-host-case
-    :x86-64 ((let* ((ns (length *rec-saved*))
-                    (adj (if (= (logand ns 1) 0)
-                             (+ (logand (+ total-bytes 15) #xFFFFFFF0) 8)
-                             (logand (+ total-bytes 15) #xFFFFFFF0)))
-                    (off (+ adj (* 8 ns) 8 (* 8 slot-idx))))
-               (declare (type u32 ns adj off))
-               (rec-x86-at (rec-form lea.r64.m) 0 (rec-reg :context) off 0)
-               (rec-x86-ctx (rec-glue :store 64) 0 dst-off)))
-    :i386 (nil))
+  (x86-64-only
+    (rec-aot-direct-lea-ctx-to-off dst-off (rec-x86-direct-stack-off slot-idx total-bytes)))
   nil)
 
 (defun rec-aot-direct-load-ctx-ret (off bytes)
@@ -3408,6 +3157,29 @@
       1)
     :i386 (0)))
 
+(defun rec-x86-step-mask-r9 ()
+  "mask r9 in-place according to width code in ecx (0->8, 1->16, 2->32, 3->64)"
+  (x86-64-only
+    (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 0)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    (let ((m0 *rec-pos*))
+      (declare (type u32 m0))
+      (rec-x86 (rec-form and.r/m32.imm32) 0 9 0 #xFF)
+      (rec-patch-rel32 m0))
+    (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 1)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    (let ((m1 *rec-pos*))
+      (declare (type u32 m1))
+      (rec-x86 (rec-form and.r/m32.imm32) 0 9 0 #xFFFF)
+      (rec-patch-rel32 m1))
+    (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 2)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    (let ((m2 *rec-pos*))
+      (declare (type u32 m2))
+      (rec-x86 (rec-form mov.r32.r/m32) 9 9 0 0)
+      (rec-patch-rel32 m2)))
+  nil)
+
 (defun rec-aot-emit-step-stub ()
   "emit x86-64 standalone __cbcaot_step(cpu, insn) -> u8 (handles halt and div/rem edge cases without runtime)"
   (rec-host-case
@@ -3442,25 +3214,7 @@
         (rec-x86 (rec-form mov.r32.r/m32) 8 11 0 0)
         (rec-x86 (rec-form and.r/m32.imm32) 0 8 0 #xFF)
         (rec-emit-m (rec-form mov.r64.r/m64) 9 10 8 8 0 0 0)
-        ;; mask r9 by w (0->8, 1->16, 2->32, 3->64)
-        (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 0)
-        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-        (let ((m0 *rec-pos*))
-          (declare (type u32 m0))
-          (rec-x86 (rec-form and.r/m32.imm32) 0 9 0 #xFF)
-          (rec-patch-rel32 m0))
-        (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 1)
-        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-        (let ((m1 *rec-pos*))
-          (declare (type u32 m1))
-          (rec-x86 (rec-form and.r/m32.imm32) 0 9 0 #xFFFF)
-          (rec-patch-rel32 m1))
-        (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 2)
-        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-        (let ((m2 *rec-pos*))
-          (declare (type u32 m2))
-          (rec-x86 (rec-form mov.r32.r/m32) 9 9 0 0)
-          (rec-patch-rel32 m2))
+        (rec-x86-step-mask-r9)
         ;; divisor == 0 -> trap (ud2)
         (rec-x86 (rec-form test.r/m64.r64) 9 9 0 0)
         (rec-x86 (rec-form je.rel32) 0 0 0 0)
@@ -3478,24 +3232,7 @@
           (rec-x86 (rec-form shr.r/m64.imm8) 0 2 0 16)
           (rec-x86 (rec-form and.r/m32.imm32) 0 2 0 #xFF)
           (rec-emit-m (rec-form mov.r64.r/m64) 9 10 2 8 0 0 0)
-          (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 0)
-          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-          (let ((k0 *rec-pos*))
-            (declare (type u32 k0))
-            (rec-x86 (rec-form and.r/m32.imm32) 0 9 0 #xFF)
-            (rec-patch-rel32 k0))
-          (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 1)
-          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-          (let ((k1 *rec-pos*))
-            (declare (type u32 k1))
-            (rec-x86 (rec-form and.r/m32.imm32) 0 9 0 #xFFFF)
-            (rec-patch-rel32 k1))
-          (rec-x86 (rec-form cmp.r/m32.imm8) 0 1 0 2)
-          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-          (let ((k2 *rec-pos*))
-            (declare (type u32 k2))
-            (rec-x86 (rec-form mov.r32.r/m32) 9 9 0 0)
-            (rec-patch-rel32 k2))
+          (rec-x86-step-mask-r9)
           (rec-patch-rel32 j-notdiv))
         ;; cpu->r[rd] = r9; cpu->pc += 8; return 0
         (rec-emit-m (rec-form mov.r/m64.r64) 9 10 8 8 0 0 0)
@@ -3509,43 +3246,62 @@
       1)
     :i386 (0)))
 
-(defun rec-aot-emit-thunk ()
-  "emit the x86-64 or IA-32 C-to-CBC thunk into *rec-code* (saves ABI args, calls cbc_aot_call)"
-  (setq *rec-pos* 0 *rec-aot-nrel* 0)
-  (rec-host-case
-    :x86-64 (
-      (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 120)
-      (setq *rec-aot-thunk-sub* *rec-pos*)
-      (rec-x86-aot-save-int-args)
-      (dotimes (k 8)
-        (rec-x86-at (rec-form movsd.xmm/m64.xmm) k 4 (+ 48 (* 8 k)) 0))
-      (rec-emit-m (rec-form lea.r64.m) (rec-x86-aot-arg-reg 0) 16 (rec-no-index) 1 0 0 0)
-      (rec-aot-note 0 4)
-      (rec-x86 (rec-form mov.r64.r/m64) (rec-x86-aot-arg-reg 1) 4 0 0)
-      (rec-x86 (rec-form call.rel32) 0 0 0 0)
-      (rec-aot-note 0 0)
-      (rec-x86 (rec-form movq.xmm.r/m64) 0 0 0 0)
-      (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 120)
-      (setq *rec-aot-thunk-add* *rec-pos*)
-      (rec-x86 (rec-form ret) 0 0 0 0))
-    :i386 (
-      ;; cdecl entry: esp == 12 mod 16; sub 116 -> esp == 8 mod 16; 2 pushes (8B) -> 16-byte aligned before call
-      (rec-x86 (rec-form sub.r/m32.imm8) 0 4 0 116)
-      (rec-x86 (rec-form xor.r/m32.r32) 1 1 0 0)
-      (dotimes (k 6)
-        (rec-x86-at (rec-glue :load 32) 0 4 (+ 120 (* 4 k)) 0)
-        (rec-x86-at (rec-glue :store 32) 0 4 (* 8 k) 0)
-        (rec-x86-at (rec-glue :store 32) 1 4 (+ 4 (* 8 k)) 0))
-      (rec-mov 0 4)
-      (rec-x86 (rec-glue :push) 0 0 0 0)
-      (rec-x86 (rec-form mov.r32.imm32) 0 0 0 0)
-      (rec-aot-note 0 4)
-      (rec-x86 (rec-glue :push) 0 0 0 0)
-      (rec-x86 (rec-form call.rel32) 0 0 0 0)
-      (rec-aot-note 0 0)
-      (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 124)
-      (rec-x86 (rec-glue :return) 0 0 0 0)))
-  nil)
+(defmacro define-x86-aot-thunk ()
+  "derive REC-AOT-EMIT-THUNK from DEFABI via core:plan-thunk-frame (x86-64 / IA-32)"
+  (if (rec-i386-p)
+      (let* ((a (host-abi))
+             (wb (ash (abi a :word-bits) -3))
+             (align (abi a :align))
+             (sp (abi-reg-number a (abi a :sp)))
+             (r0 (first (abi-result-numbers a)))
+             (call-args (* 2 wb))
+             (raw (* 8 (+ 6 8)))
+             (sub (- (* (ceiling (+ raw wb call-args) align) align) wb call-args))
+             (in-off (+ sub wb))
+             (drop (+ sub call-args)))
+        `(defun rec-aot-emit-thunk ()
+           "emit the IA-32 cdecl C-to-CBC thunk into *rec-code* derived from DEFABI"
+           (setq *rec-pos* 0 *rec-aot-nrel* 0)
+           (rec-x86 (rec-form sub.r/m32.imm8) 0 ,sp 0 ,sub)
+           (rec-x86 (rec-form xor.r/m32.r32) 1 1 0 0)
+           (dotimes (k 6)
+             (rec-x86-at (rec-glue :load 32) ,r0 ,sp (+ ,in-off (* ,wb k)) 0)
+             (rec-x86-at (rec-glue :store 32) ,r0 ,sp (* 8 k) 0)
+             (rec-x86-at (rec-glue :store 32) 1 ,sp (+ 4 (* 8 k)) 0))
+           (rec-mov ,r0 ,sp)
+           (rec-x86 (rec-glue :push) 0 ,r0 0 0)
+           (rec-x86 (rec-form mov.r32.imm32) 0 ,r0 0 0)
+           (rec-aot-note 0 4)
+           (rec-x86 (rec-glue :push) 0 ,r0 0 0)
+           (rec-x86 (rec-form call.rel32) 0 0 0 0)
+           (rec-aot-note 0 0)
+           (rec-x86 (rec-form add.r/m32.imm8) 0 ,sp 0 ,drop)
+           (rec-x86 (rec-glue :return) 0 0 0 0)
+           nil))
+      (let* ((tf (plan-thunk-frame (host-abi) :max-int 6 :max-float 8 :save-base 0 :align-stack-link t))
+             (sp (getf tf :sp)) (fb (getf tf :frame-bytes))
+             (a0 (getf tf :call-arg0)) (a1 (getf tf :call-arg1))
+             (ri (getf tf :ret-int)) (rf (getf tf :ret-float)))
+        `(defun rec-aot-emit-thunk ()
+           "emit the x86-64 C-to-CBC thunk into *rec-code* derived from core:plan-thunk-frame"
+           (setq *rec-pos* 0 *rec-aot-nrel* 0)
+           (rec-x86 (rec-form sub.r/m64.imm8) 0 ,sp 0 ,fb)
+           (setq *rec-aot-thunk-sub* *rec-pos*)
+           ,@(loop for (r . off) in (getf tf :int-slots)
+                   collect `(rec-x86-at (rec-form mov.r/m64.r64) ,r ,sp ,off 0))
+           ,@(loop for (r . off) in (getf tf :float-slots)
+                   collect `(rec-x86-at (rec-form movsd.xmm/m64.xmm) ,r ,sp ,off 0))
+           (rec-emit-m (rec-form lea.r64.m) ,a0 16 (rec-no-index) 1 0 0 0)
+           (rec-aot-note 0 4)
+           (rec-x86 (rec-form mov.r64.r/m64) ,a1 ,sp 0 0)
+           (rec-x86 (rec-form call.rel32) 0 0 0 0)
+           (rec-aot-note 0 0)
+           (rec-x86 (rec-form movq.xmm.r/m64) ,rf ,ri 0 0)
+           (rec-x86 (rec-form add.r/m64.imm8) 0 ,sp 0 ,fb)
+           (setq *rec-aot-thunk-add* *rec-pos*)
+           (rec-x86 (rec-glue :return) 0 0 0 0)
+           nil))))
+(define-x86-aot-thunk)
 
 ;;; ---- a guest's declared space: space.lisp's hooks, the host's forms of DEFINE-REC-SPACE's expansion -------
 ;;;
@@ -4041,13 +3797,16 @@
     (rec-emit-m (rec-vform vpextrq.r64/m64.xmm.imm8) r (rec-reg :context) (rec-no-index) 1 off 0 1))
   nil)
 
-(defun rec-pool-pad ()
-  "pad *REC-CODE* with INT3 (#xCC) up to a 16-byte boundary before the block's constant pool"
-  (loop
-    (when (= (logand *rec-pos* 15) 0) (return))
-    (setf (aref *rec-code* *rec-pos*) #xCC)
-    (setq *rec-pos* (+ *rec-pos* 1)))
-  nil)
+(defmacro define-x86-pool-pad ()
+  (let ((pad (core:abi-reloc-elf (host-abi) :pad-byte)))
+    `(defun rec-pool-pad ()
+       "pad *REC-CODE* with DEFABI-RELOCS :pad-byte up to a 16-byte boundary before the block's constant pool"
+       (loop
+         (when (= (logand *rec-pos* 15) 0) (return))
+         (setf (aref *rec-code* *rec-pos*) ,pad)
+         (setq *rec-pos* (+ *rec-pos* 1)))
+       nil)))
+(define-x86-pool-pad)
 
 (defun rec-pool-patch (at target ib)
   "patch the RIP-relative disp32 at AT (followed by IB immediate bytes) to point to TARGET"

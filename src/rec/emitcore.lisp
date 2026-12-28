@@ -1,12 +1,12 @@
-;;;; emitcore.lisp - shared host-neutral emitter builders for fixed-width RISC hosts (#3674 Step 1).
+;;;; emitcore.lisp - shared host-neutral emitter builders (#3674).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Factors the duplicated fixed-width encoder, DEFABI frame/entry-offset layout, fixed-frame
-;;;; prologue/epilogue, fixed-imm64 cell repatch, open-addressed Fibonacci table probe stub,
-;;;; scalar checks and call-arg helpers, delay-slot/link guards, shared AOT indirect-jump stubs,
-;;;; and vector-host glue out of emita64.lisp, emitppc.lisp, and emitrv64.lisp into one
-;;;; host-neutral layer. Each host supplies only its thin single-instruction primitives and
-;;;; emits bit-for-bit identical machine words.
+;;;; Factors the duplicated fixed-width encoder, DEFABI-RELOCS NOP fill, DEFABI frame/entry-offset
+;;;; layout, fixed-frame and derived prologue/epilogue, fixed-imm64 cell repatch, open-addressed
+;;;; Fibonacci and local-code table probe stubs, scalar checks and call-arg helpers, delay-slot/link
+;;;; guards, shared AOT indirect-jump stubs, hcall FP marshalling, and vector-host glue out of
+;;;; emitx86.lisp, emita64.lisp, emitppc.lisp, and emitrv64.lisp into one host-neutral layer. Each
+;;;; host supplies only its thin single-instruction primitives and emits bit-for-bit identical code.
 
 (in-package :rec)
 
@@ -79,6 +79,66 @@
                  (,emit-fn ,nop-word))
                nil))))))
 
+(defmacro define-rec-nop-bytes (&key (abi '(host-abi)))
+  "define REC-AOT-NOP-BYTES by greedy longest-first fill from DEFABI-RELOCS :nop-bytes"
+  (let* ((a (if (consp abi) (eval abi) abi))
+         (nops (core:abi-reloc-elf a :nop-bytes)))
+    (unless (and (consp nops) (every #'consp nops))
+      (error "define-rec-nop-bytes: ABI ~S has no :nop-bytes list in DEFABI-RELOCS" a))
+    (let ((sorted (sort (copy-list nops) #'> :key #'length)))
+      `(defun rec-aot-nop-bytes (n)
+         "fill *rec-code*[0..N-1] with host NOPs derived from DEFABI-RELOCS :nop-bytes -> N"
+         (declare (type u32 n))
+         (let ((i 0))
+           (declare (type u32 i))
+           (loop while (< i n) do
+             ,(if (= (length sorted) 1)
+                  (let ((seq (first sorted)))
+                    `(progn
+                       ,@(loop for b in seq for k from 0
+                               collect `(setf (aref *rec-code* (+ i ,k)) ,b))
+                       (setq i (+ i ,(length seq)))))
+                  `(let ((rem (- n i)))
+                     (declare (type u32 rem))
+                     (cond
+                       ,@(loop for seq in (butlast sorted)
+                               collect `((>= rem ,(length seq))
+                                         ,@(loop for b in seq for k from 0
+                                                 collect `(setf (aref *rec-code* (+ i ,k)) ,b))
+                                         (setq i (+ i ,(length seq)))))
+                       (t
+                        ,@(let ((last-seq (car (last sorted))))
+                            `(,@(loop for b in last-seq for k from 0
+                                      collect `(setf (aref *rec-code* (+ i ,k)) ,b))
+                              (setq i (+ i ,(length last-seq))))))))))
+           (setq *rec-pos* n)
+           n)))))
+
+(defmacro define-rec-shift-bitops (narrow-name insert-name &key word-bits ip1 mov-fn and-fn or-fn shli-fn shri-fn)
+  "define shift-and-mask NARROW-NAME (zero-extend low WIDTH bits) and INSERT-NAME (insert low WIDTH bits at POS)"
+  `(progn
+     (defmacro ,narrow-name (dst src width)
+       "zero-extend SRC's low WIDTH bits into DST"
+       (let ((vd (gensym "D")) (vs (gensym "S")) (vw (gensym "W")))
+         `(let ((,vd ,dst) (,vs ,src) (,vw ,width))
+            (declare (type u8 ,vd ,vs ,vw))
+            (if (>= ,vw ,',word-bits)
+                (,',mov-fn ,vd ,vs)
+                (progn (,',shli-fn ,vd ,vs (- ,',word-bits ,vw))
+                       (,',shri-fn ,vd ,vd (- ,',word-bits ,vw)))))))
+
+     (defmacro ,insert-name (dst src pos width)
+       "insert SRC's low WIDTH bits into DST starting at bit POS"
+       (let ((vd (gensym "D")) (vs (gensym "S")) (vp (gensym "P")) (vw (gensym "W")))
+         `(let* ((,vd ,dst) (,vs ,src) (,vp ,pos) (,vw ,width)
+                 (mask (ash (1- (ash 1 ,vw)) ,vp)))
+            (declare (type u8 ,vd ,vs ,vp ,vw) (type u64 mask))
+            (rec-mov-imm ,',ip1 (wrap ,',word-bits (lognot mask)))
+            (,',and-fn ,vd ,vd ,',ip1)
+            (,',shli-fn ,',ip1 ,vs (- ,',word-bits ,vw))
+            (,',shri-fn ,',ip1 ,',ip1 (- ,',word-bits ,vw ,vp))
+            (,',or-fn ,vd ,vd ,',ip1))))))
+
 ;;; ---- DEFABI calling-convention layout and post-prologue chain-entry offset -------------------------
 
 (defmacro define-rec-abi-layout (host-key abi-fn frame-fn cframe-fn val-macro chain-off-macro
@@ -93,12 +153,17 @@
        ,@(when host-call-fn
            `((defun ,host-call-fn (key) (getf (abi (,abi-fn) :host-call) key)))))
 
-     (defmacro ,val-macro (kind &optional arg)
+     (defmacro ,val-macro (kind &optional arg idx)
        (ecase kind
          (:reg           (abi-reg-number (,abi-fn) (abi (,abi-fn) arg)))
-         (:reserved      (abi-reg-number (,abi-fn) (abi-reserved (,abi-fn) arg)))
+         (:reserved      (let ((matches (loop for (r reg) in (abi (,abi-fn) :reserved)
+                                              when (eq r arg) collect reg)))
+                           (abi-reg-number (,abi-fn) (nth (or idx 0) matches))))
+         (:own           (abi-reg-number (,abi-fn) (nth (or arg 0) (host-layer ,host-key :own))))
          (:arg           (nth arg (abi-arg-numbers (,abi-fn))))
          (:result        (nth arg (abi-result-numbers (,abi-fn))))
+         (:float-arg     (abi-float-reg-number (nth (or arg 0) (abi-args (,abi-fn) :float))))
+         (:float-result  (abi-float-reg-number (nth (or arg 0) (abi-results (,abi-fn) :float))))
          (:frame         (getf (,frame-fn) arg))
          (:frame-slots   (ash (getf (,frame-fn) :size) -3))
          (:chain-idx     (ash (getf (,frame-fn) :extra-base) -3))
@@ -300,59 +365,128 @@
 
 ;;; ---- open-addressed Fibonacci hash table probe stub (#3674 Decision E) -----------------------------
 
-(defmacro define-rec-probe-stub (&key ctx key tbl shr-key mul shr-slot add1-key
+(defmacro define-rec-probe-stub (&key ctx key tbl (mul-reg tbl) (load-imm 'rec-mov-imm)
+                                      wrap prelude load-key
+                                      shr-key mul shr-slot add1-key
                                       load-tag-acq beq-tag bez-tag next-slot jmp
-                                      load-u8 bnz-u8 sub1-u32 load-left bgeu-u32
+                                      load-u8 (load-hook load-u8) (load-len load-u8)
+                                      bnz-u8 sub1-u32 load-left bgeu-u32
                                       load-entry add-base inc-probed zero-ret ret-insn
                                       ibtc-probe ibtc-fill)
   "define REC-PROBE-STUB-WRITE-AT: one host-neutral open-addressed Fibonacci hash table probe
    over block.lisp's table with optional L1 IBTC fast path (:ibtc-probe / :ibtc-fill), acquire
    tag ordering, hook/budget checks, and chain->probed count."
-  `(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits &optional (ibtc 0))
-     "table probe stub in *rec-code* from 0 -> its length: tags (u64), entries (u32), lens and
-      hooks (u8) at host addresses TAGS/ENTRIES/LENS/HOOKS, entry offset from BASE, key hashed
-      from bit SHIFT into 2^BITS slots (optional IBTC u64[2048] at host address IBTC)"
-     (declare (type u64 tags entries lens hooks base ibtc) (type u8 shift bits) (ignorable ibtc))
-     (setq *rec-pos* 0)
-     (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
-       (declare (type u32 loop found empty hooked unfit))
-       (,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off))
-       (setq *rec-probe-stub-keyed-off* *rec-pos*)
-       ,@(when ibtc-probe `((when (/= ibtc 0) ,ibtc-probe)))
-       ,shr-key
-       (rec-mov-imm ,tbl #x9E3779B97F4A7C15)
-       ,mul
-       ,shr-slot
-       ,add1-key
-       (rec-mov-imm ,tbl tags)
-       (setq loop *rec-pos*)
-       ,load-tag-acq
-       (setq found ,beq-tag)
-       (setq empty ,bez-tag)
-       ,next-slot
-       ,jmp
-       (rec-patch-rel32 found)
-       (rec-mov-imm ,tbl hooks)
-       ,load-u8
-       (setq hooked ,bnz-u8)
-       (rec-mov-imm ,tbl lens)
-       ,load-u8
-       ,sub1-u32
-       ,load-left
-       (setq unfit ,bgeu-u32)
-       (rec-mov-imm ,tbl entries)
-       ,load-entry
-       ,@(when ibtc-fill `((when (/= ibtc 0) ,ibtc-fill)))
-       (rec-mov-imm ,tbl base)
-       ,add-base
-       ,inc-probed
-       ,ret-insn
-       (rec-patch-rel32 empty)
-       (rec-patch-rel32 hooked)
-       (rec-patch-rel32 unfit)
-       ,zero-ret
-       ,ret-insn)
-     *rec-pos*))
+  (let ((body
+          `(progn
+             ,@(when prelude (list prelude))
+             (setq *rec-pos* 0)
+             (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
+               (declare (type u32 loop found empty hooked unfit))
+               ,(or load-key `(,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off)))
+               (setq *rec-probe-stub-keyed-off* *rec-pos*)
+               ,@(when ibtc-probe `((when (/= ibtc 0) ,ibtc-probe)))
+               ,shr-key
+               (,load-imm ,mul-reg #x9E3779B97F4A7C15)
+               ,mul
+               ,shr-slot
+               ,add1-key
+               (,load-imm ,tbl tags)
+               (setq loop *rec-pos*)
+               ,load-tag-acq
+               (setq found ,beq-tag)
+               (setq empty ,bez-tag)
+               ,next-slot
+               ,jmp
+               (rec-patch-rel32 found)
+               (,load-imm ,tbl hooks)
+               ,load-hook
+               (setq hooked ,bnz-u8)
+               (,load-imm ,tbl lens)
+               ,load-len
+               ,sub1-u32
+               ,@(when load-left (list load-left))
+               (setq unfit ,bgeu-u32)
+               (,load-imm ,tbl entries)
+               ,load-entry
+               ,@(when ibtc-fill `((when (/= ibtc 0) ,ibtc-fill)))
+               (,load-imm ,tbl base)
+               ,add-base
+               ,inc-probed
+               ,ret-insn
+               (rec-patch-rel32 empty)
+               (rec-patch-rel32 hooked)
+               (rec-patch-rel32 unfit)
+               ,zero-ret
+               ,ret-insn)
+             *rec-pos*)))
+    `(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits &optional (ibtc 0))
+       "table probe stub in *rec-code* from 0 -> its length: tags (u64), entries (u32), lens and
+        hooks (u8) at host addresses TAGS/ENTRIES/LENS/HOOKS, entry offset from BASE, key hashed
+        from bit SHIFT into 2^BITS slots (optional IBTC u64[2048] at host address IBTC)"
+       (declare (type u64 tags entries lens hooks base ibtc) (type u8 shift bits)
+                (ignorable ,@(if wrap '(tags entries lens hooks base shift bits ibtc) '(ibtc))))
+       ,(if wrap `(,wrap ,body) body))))
+
+(defmacro define-rec-lcode-probe-stub (&key tbl (load-imm 'rec-mov-imm) wrap prelude
+                                            load-pc-masked compute-f check-ftag
+                                            load-fepoch load-fslot check-noprobe check-len
+                                            compute-pages check-stamps-prep check-stale0 check-stale1
+                                            check-stamps-done load-entry add-base inc-probed
+                                            ret-insn stale-cleanup zero-ret)
+  "define REC-LCODE-PROBE-STUB-WRITE-AT: host-neutral local-code fast-table probe stub (lcode.lisp)
+   checking ftag == pc + 1, noprobe[slot] == 0, 0 < len <= left, and page stamps <= fepoch."
+  (let ((body
+          `(progn
+             ,@(when prelude (list prelude))
+             (setq *rec-pos* 0)
+             (let ((tag-miss 0) (noprobe-miss 0) (unfit 0) (stale0 0) (stale1 0))
+               (declare (type u32 tag-miss noprobe-miss unfit stale0 stale1))
+               ,load-pc-masked
+               ,compute-f
+               (,load-imm ,tbl ftags)
+               (setq tag-miss ,check-ftag)
+               (,load-imm ,tbl fepochs)
+               ,load-fepoch
+               (,load-imm ,tbl fslots)
+               ,load-fslot
+               (,load-imm ,tbl noprobes)
+               (setq noprobe-miss ,check-noprobe)
+               (,load-imm ,tbl lens)
+               (setq unfit ,check-len)
+               ,compute-pages
+               ,@(when check-stamps-prep (list check-stamps-prep))
+               (setq stale0 ,check-stale0)
+               (setq stale1 ,check-stale1)
+               ,@(when check-stamps-done (list check-stamps-done))
+               (,load-imm ,tbl entries)
+               ,load-entry
+               (,load-imm ,tbl base)
+               ,add-base
+               ,inc-probed
+               ,ret-insn
+               ,@(when stale-cleanup
+                   `((rec-patch-rel32 stale0)
+                     (rec-patch-rel32 stale1)
+                     ,stale-cleanup))
+               (rec-patch-rel32 tag-miss)
+               (rec-patch-rel32 noprobe-miss)
+               (rec-patch-rel32 unfit)
+               ,@(unless stale-cleanup
+                   `((rec-patch-rel32 stale0)
+                     (rec-patch-rel32 stale1)))
+               ,zero-ret
+               ,ret-insn)
+             *rec-pos*)))
+    `(defun rec-lcode-probe-stub-write-at (ftags fepochs fslots entries lens noprobes base
+                                           fast-bits word-shift addr-mask page-shift insn-bytes)
+       "local-code fast-table probe stub (lcode.lisp) in *rec-code* from 0 -> its length"
+       (declare (type u64 ftags fepochs fslots entries lens noprobes base)
+                (type u32 addr-mask insn-bytes)
+                (type u8 fast-bits word-shift page-shift)
+                ,@(when wrap
+                    '((ignorable ftags fepochs fslots entries lens noprobes base
+                                 fast-bits word-shift addr-mask page-shift insn-bytes))))
+       ,(if wrap `(,wrap ,body) body))))
 
 ;;; ---- scalar checks, slot updates, and call-argument / chain-position helpers -----------------------
 
@@ -425,157 +559,202 @@
 ;;; ---- delay-slot guest guards, code-line checks, and link-guard accumulator -------------------------
 
 (defmacro define-rec-guest-guards (&key ctx ip0 acc tmp a0 a1
+                                        load-addr-fn
+                                        mask-stack mask-range
                                         sub-imm32-in-place sub-imm32-copy sub-imm32-gpr
                                         add-base-u32
                                         code-line-sub code-line-shr code-line-load-bnz
-                                        stack-sub64 stack-shr64 stack-load-bnz
-                                        xor64 xor3 or64 guard-finish
+                                        stack-sub64 stack-sub64-off stack-shr64 stack-load-bnz
+                                        (scratch-mask 0) zero-acc begin-diff64
+                                        xor64 xor-imm32-acc mask-acc mask-tmp
+                                        xor3 or64 guard-finish
                                         save-cell-chain cell-index-shift restore-cell-chain
-                                        fp-wrap-p guard-call-bnz)
+                                        fp-wrap-p guard-call-bnz guard-call-wrap call-fn-addr)
   "define shared guest range/window/stack/code-line guards and link-guard accumulator primitives"
-  `(progn
-     (defun rec-emit-branch-taken (r off indirect)
-       "R = whether the branch is taken: slot at OFF, or 1 for a register jump (INDIRECT 1)"
-       (declare (type u8 r indirect) (type u32 off))
-       (if (= indirect 1)
-           (rec-mov-imm r 1)
-           (,ctx 4 1 r off)))
+  (labels ((emit-addr (reg val)
+             (if load-addr-fn
+                 `(,load-addr-fn ,reg ,val)
+                 `(progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+                         (rec-mov-imm ,reg ,val)))))
+    (let ((guard-call-body
+            `(progn
+               ,save-cell-chain
+               ,(emit-addr ip0 '(host-code-link-at 0))
+               ,cell-index-shift
+               (rec-mov ,a0 (rec-reg :context))
+               ,@(when fp-wrap-p '((rec-fp-for-c)))
+               ,(or call-fn-addr '(rec-emit-entry-call fn-addr 0))
+               ,@(when fp-wrap-p '((rec-fp-after-c-to *rec-fp-chain-word*)))
+               ,restore-cell-chain
+               ,guard-call-bnz)))
+      `(progn
+         (defun rec-emit-branch-taken (r off indirect)
+           "R = whether the branch is taken: slot at OFF, or 1 for a register jump (INDIRECT 1)"
+           (declare (type u8 r indirect) (type u32 off))
+           (if (= indirect 1)
+               (rec-mov-imm r 1)
+               (,ctx 4 1 r off)))
 
-     (defun rec-emit-stack-init (h base sp mask)
-       "H = BASE + (guest SP & MASK)"
-       (declare (type u8 h base) (type u16 sp) (type u32 mask))
-       (rec-load-gpr ,ip0 sp)
-       (rec-emit-mask-u32 ,ip0 ,ip0 mask)
-       ,add-base-u32
-       nil)
+         (defun rec-emit-stack-init (h base sp mask)
+           "H = BASE + (guest SP & MASK)"
+           (declare (type u8 h base) (type u16 sp) (type u32 mask))
+           (rec-load-gpr ,ip0 sp)
+           ,(or mask-stack `(rec-emit-mask-u32 ,ip0 ,ip0 mask))
+           ,add-base-u32
+           nil)
 
-     (defun rec-emit-range-guard (dst src mask base limit inclusive)
-       "DST = (SRC & MASK) - BASE in 32 bits; branch out unless DST < LIMIT (INCLUSIVE 1: <= LIMIT)"
-       (declare (type u8 dst src inclusive) (type u32 mask base limit))
-       (rec-emit-mask-u32 dst src mask)
-       ,sub-imm32-in-place
-       (rec-emit-cmp-u32-branch dst limit (if (= inclusive 1) 2 1)))
+         (defun rec-emit-range-guard (dst src mask base limit inclusive)
+           "DST = (SRC & MASK) - BASE in 32 bits; branch out unless DST < LIMIT (INCLUSIVE 1: <= LIMIT)"
+           (declare (type u8 dst src inclusive) (type u32 mask base limit))
+           ,(or mask-range '(rec-emit-mask-u32 dst src mask))
+           ,sub-imm32-in-place
+           (rec-emit-cmp-u32-branch dst limit (if (= inclusive 1) 2 1)))
 
-     (defun rec-emit-window-guard (dst src base size)
-       "DST = (u32)(SRC - BASE); branch to window when DST < SIZE (unsigned)"
-       (declare (type u8 dst src) (type u32 base size))
-       ,sub-imm32-copy
-       (rec-emit-cmp-u32-branch dst size 0))
+         (defun rec-emit-window-guard (dst src base size)
+           "DST = (u32)(SRC - BASE); branch to window when DST < SIZE (unsigned)"
+           (declare (type u8 dst src) (type u32 base size))
+           ,sub-imm32-copy
+           (rec-emit-cmp-u32-branch dst size 0))
 
-     (defun rec-emit-sub-u32-imm (dst base)
-       "DST = (u32)(DST - BASE)"
-       (declare (type u8 dst) (type u32 base))
-       ,sub-imm32-in-place
-       nil)
+         (defun rec-emit-sub-u32-imm (dst base)
+           "DST = (u32)(DST - BASE)"
+           (declare (type u8 dst) (type u32 base))
+           ,sub-imm32-in-place
+           nil)
 
-     (defun rec-emit-code-line-check (addr base shift lines-addr k l)
-       "branch out when code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
-       (declare (type u8 addr shift k l) (type u32 base) (type u64 lines-addr))
-       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-       (if (= base 0) (rec-mov-u32 k addr) ,code-line-sub)
-       ,code-line-shr
-       (rec-mov-imm l lines-addr)
-       ,code-line-load-bnz)
+         (defun rec-emit-code-line-check (addr base shift lines-addr k l)
+           "branch out when code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
+           (declare (type u8 addr shift k l) (type u32 base) (type u64 lines-addr))
+           (if (= base 0) (rec-mov-u32 k addr) ,code-line-sub)
+           ,code-line-shr
+           ,(emit-addr 'l 'lines-addr)
+           ,code-line-load-bnz)
 
-     (defun rec-emit-code-line-check-range (addr base bytes shift lines-addr k l)
-       "branch out when ADDR is in [BASE, BASE+BYTES) and code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
-       (declare (type u8 addr shift k l) (type u32 base bytes) (type u64 lines-addr))
-       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-       (if (= base 0) (rec-mov-u32 k addr) ,code-line-sub)
-       (let ((skip (rec-emit-cmp-u32-branch k bytes 1))
-             (slow 0))
-         (declare (type u32 skip slow))
-         ,code-line-shr
-         (rec-mov-imm l lines-addr)
-         (setq slow ,code-line-load-bnz)
-         (rec-patch-rel32 skip)
-         slow))
+         (defun rec-emit-code-line-check-range (addr base bytes shift lines-addr k l)
+           "branch out when ADDR is in [BASE, BASE+BYTES) and code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
+           (declare (type u8 addr shift k l) (type u32 base bytes) (type u64 lines-addr))
+           (if (= base 0) (rec-mov-u32 k addr) ,code-line-sub)
+           (let ((skip (rec-emit-cmp-u32-branch k bytes 1))
+                 (slow 0))
+             (declare (type u32 skip slow))
+             ,code-line-shr
+             ,(emit-addr 'l 'lines-addr)
+             (setq slow ,code-line-load-bnz)
+             (rec-patch-rel32 skip)
+             slow))
 
-     (defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
-       "branch out when code-watch byte for direct-stack store at H + OFF is nonzero"
-       (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))
-       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-       ,stack-sub64
-       (unless (= off 0) (rec-emit-stack-add k (wrap 32 off)))
-       ,stack-shr64
-       (rec-mov-imm l lines-addr)
-       ,stack-load-bnz)
+         (defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
+           "branch out when code-watch byte for direct-stack store at H + OFF is nonzero"
+           (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))
+           ,(or stack-sub64-off
+                `(progn ,stack-sub64
+                        (unless (= off 0) (rec-emit-stack-add k (wrap 32 off)))))
+           ,stack-shr64
+           ,(emit-addr 'l 'lines-addr)
+           ,stack-load-bnz)
 
-     (defun rec-guard-scratch-mask ()
-       "link-guard primitives use volatile scratch registers only; no extra callee-saved registers"
-       0)
+         (defun rec-guard-scratch-mask ()
+           "host registers (a bit each) written by the link-guard primitives besides the primary accumulator"
+           ,scratch-mask)
 
-     (defun rec-guard-begin-zero ()
-       "start a link guard with the accumulator zeroed"
-       (rec-mov-imm ,acc 0)
-       nil)
+         (defun rec-guard-begin-zero ()
+           "start a link guard with the accumulator zeroed"
+           ,(or zero-acc `(rec-mov-imm ,acc 0))
+           nil)
 
-     (defun rec-guard-begin-diff64 (off-a off-b)
-       "start a link guard: nonzero unless the 64-bit state slots at OFF-A and OFF-B are equal"
-       (declare (type u32 off-a off-b))
-       (,ctx 8 1 ,acc off-a)
-       (,ctx 8 1 ,tmp off-b)
-       ,xor64
-       nil)
+         (defun rec-guard-begin-diff64 (off-a off-b)
+           "start a link guard: nonzero unless the 64-bit state slots at OFF-A and OFF-B are equal"
+           (declare (type u32 off-a off-b))
+           ,(or begin-diff64
+                `(progn (,ctx 8 1 ,acc off-a)
+                        (,ctx 8 1 ,tmp off-b)
+                        ,xor64))
+           nil)
 
-     (defun rec-guard-or-slot8 (off)
-       "OR the zero-extended 8-bit state slot at OFF into the link-guard accumulator"
-       (declare (type u32 off))
-       (,ctx 1 1 ,tmp off)
-       ,or64
-       nil)
+         (defun rec-guard-or-slot8 (off)
+           "OR the zero-extended 8-bit state slot at OFF into the link-guard accumulator"
+           (declare (type u32 off))
+           (,ctx 1 1 ,tmp off)
+           ,or64
+           nil)
 
-     (defun rec-guard-begin-slot32-xor-mask (off expected mask)
-       "start a link guard with ((slot32[OFF] ^ EXPECTED) & MASK) in the accumulator"
-       (declare (type u32 off expected mask))
-       (,ctx 4 1 ,acc off)
-       (unless (= expected 0)
-         (rec-mov-imm ,tmp expected)
-         ,xor64)
-       (rec-emit-mask-u32 ,acc ,acc mask)
-       nil)
+         (defun rec-guard-begin-slot32-xor-mask (off expected mask)
+           "start a link guard with ((slot32[OFF] ^ EXPECTED) & MASK) in the accumulator"
+           (declare (type u32 off expected mask))
+           (,ctx 4 1 ,acc off)
+           (unless (= expected 0)
+             ,(or xor-imm32-acc `(progn (rec-mov-imm ,tmp expected) ,xor64)))
+           ,(or mask-acc `(rec-emit-mask-u32 ,acc ,acc mask))
+           nil)
 
-     (defun rec-guard-or-slot32-mask (off mask)
-       "OR (slot32[OFF] & MASK) into the link-guard accumulator"
-       (declare (type u32 off mask))
-       (,ctx 4 1 ,tmp off)
-       (rec-emit-mask-u32 ,tmp ,tmp mask)
-       ,or64
-       nil)
+         (defun rec-guard-or-slot32-mask (off mask)
+           "OR (slot32[OFF] & MASK) into the link-guard accumulator"
+           (declare (type u32 off mask))
+           (,ctx 4 1 ,tmp off)
+           ,(or mask-tmp `(rec-emit-mask-u32 ,tmp ,tmp mask))
+           ,or64
+           nil)
 
-     (defun rec-guard-or-gpr-sub-mask (gpr base mask)
-       "OR (((u32)GPR - BASE) & MASK) into the link-guard accumulator"
-       (declare (type u16 gpr) (type u32 base mask))
-       (rec-load-gpr ,tmp gpr)
-       ,sub-imm32-gpr
-       (rec-emit-mask-u32 ,tmp ,tmp mask)
-       ,or64
-       nil)
+         (defun rec-guard-or-gpr-sub-mask (gpr base mask)
+           "OR (((u32)GPR - BASE) & MASK) into the link-guard accumulator"
+           (declare (type u16 gpr) (type u32 base mask))
+           (rec-load-gpr ,tmp gpr)
+           ,sub-imm32-gpr
+           ,(or mask-tmp `(rec-emit-mask-u32 ,tmp ,tmp mask))
+           ,or64
+           nil)
 
-     (defun rec-guard-finish ()
-       "finish a link guard: branch out when the accumulator is nonzero -> patch pos"
-       ,guard-finish)
+         (defun rec-guard-finish ()
+           "finish a link guard: branch out when the accumulator is nonzero -> patch pos"
+           ,guard-finish)
 
-     (defun rec-emit-reg-diff-mask-nz (dst a b mask)
-       "DST = (u32)(A ^ B); branch out when (DST & MASK) != 0; preserves A and B"
-       (declare (type u8 dst a b) (type u32 mask))
-       ,xor3
-       (rec-emit-test-u32-nz dst mask))
+         (defun rec-emit-reg-diff-mask-nz (dst a b mask)
+           "DST = (u32)(A ^ B); branch out when (DST & MASK) != 0; preserves A and B"
+           (declare (type u8 dst a b) (type u32 mask))
+           ,xor3
+           (rec-emit-test-u32-nz dst mask))
 
-     (defun rec-emit-link-guard-call (fn-addr)
-       "call C link-guard predicate FN-ADDR(context, cell-index), preserving cell and chain record,
-        and branch out when the returned C bool is nonzero -> patch pos"
-       (declare (type u64 fn-addr))
-       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-       ,save-cell-chain
-       (rec-mov-imm ,ip0 (host-code-link-at 0))
-       ,cell-index-shift
-       (rec-mov ,a0 (rec-reg :context))
-       ,@(when fp-wrap-p '((rec-fp-for-c)))
-       (rec-emit-entry-call fn-addr 0)
-       ,@(when fp-wrap-p '((rec-fp-after-c-to *rec-fp-chain-word*)))
-       ,restore-cell-chain
-       ,guard-call-bnz)))
+         (defun rec-emit-link-guard-call (fn-addr)
+           "call C link-guard predicate FN-ADDR(context, cell-index), preserving cell and chain record,
+            and branch out when the returned C bool is nonzero -> patch pos"
+           (declare (type u64 fn-addr) ,@(when guard-call-wrap '((ignorable fn-addr))))
+           ,(if guard-call-wrap `(,guard-call-wrap ,guard-call-body) guard-call-body))))))
+
+(defmacro define-rec-zero-wait-note (&key load-addr inc-count chain-pos-fn pos-reg store-pos)
+  "define REC-EMIT-ZERO-WAIT-NOTE: record a zero-wait load at block index POS in u32[2] at ADDR"
+  `(defun rec-emit-zero-wait-note (addr pos scratch)
+     "record a zero-wait load at block index POS in the u32[2] at ADDR: z[0] += 1, z[1] = chain->total + POS + 1"
+     (declare (type u64 addr) (type u32 pos) (type u8 scratch))
+     ,(or load-addr '(rec-mov-imm scratch addr))
+     ,inc-count
+     (,chain-pos-fn ,pos-reg (+ pos 1))
+     ,store-pos
+     nil))
+
+(defmacro define-rec-aot-hcall-fp (host-key &key fp-load-form fp-store-double-form fp-ret-single-form)
+  "derive REC-AOT-HCALL-FP-ARG and REC-AOT-HCALL-RET-FP from DEFABI :args :float and :results :float"
+  (let* ((a (abi-of-host host-key))
+         (fregs (mapcar #'abi-float-reg-number (abi-args a :float)))
+         (ri (abi-reg-number a (first (abi-results a :int))))
+         (rf (abi-float-reg-number (first (abi-results a :float)))))
+    (declare (ignorable ri rf))
+    `(progn
+       (defun rec-aot-hcall-fp-arg (double v g)
+         "load float (DOUBLE 0) or double (DOUBLE 1) argument V from guest register G's slot (DEFABI)"
+         (declare (type u8 double v) (type u16 g))
+         (let ((hw (case v
+                     ,@(loop for r in (butlast fregs) for i from 0 collect `(,i ,r))
+                     (t ,(car (last fregs))))))
+           (declare (type u8 hw))
+           ,fp-load-form))
+
+       (defun rec-aot-hcall-ret-fp (double g)
+         "store float (DOUBLE 0) or double (DOUBLE 1) return value into guest register G (DEFABI)"
+         (declare (type u8 double) (type u16 g))
+         (if (= double 1)
+             ,(subst rf :rf fp-store-double-form)
+             ,(subst ri :ri (subst rf :rf fp-ret-single-form)))
+         nil))))
 
 ;;; ---- shared cold AOT indirect-jump / miss / epilogue stubs -----------------------------------------
 

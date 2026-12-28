@@ -20,16 +20,12 @@
 (defconstant +rv64-zr+   (rv64-abi-val :reserved :zero) "zero register (DEFABI :reserved :zero)")
 (defconstant +rv64-ra+   (rv64-abi-val :reg :link) "link register (DEFABI :link)")
 (defconstant +rv64-sp+   (rv64-abi-val :reg :sp) "stack pointer (DEFABI :sp)")
-(defconstant +rv64-ip0+  5 "x5 (t0): emitter scratch 0")
-(defconstant +rv64-ip1+  6 "x6 (t1): emitter scratch 1")
+(defconstant +rv64-ip0+  (rv64-abi-val :own 0) "emitter scratch 0 (host-layer :rv64 :own)")
+(defconstant +rv64-ip1+  (rv64-abi-val :own 1) "emitter scratch 1 (host-layer :rv64 :own)")
 (defconstant +rv64-a0+   (rv64-abi-val :arg 0) "first integer argument register (DEFABI :args)")
 (defconstant +rv64-a1+   (rv64-abi-val :arg 1) "second integer argument register (DEFABI :args)")
 (defconstant +rv64-a2+   (rv64-abi-val :arg 2) "third integer argument register (DEFABI :args)")
 (defconstant +rv64-ret0+ (rv64-abi-val :result 0) "integer return register (DEFABI :results)")
-(defconstant +rv64-fa0+  (abi-float-reg-number (first (abi-args (rv64-abi) :float)))
-  "first float argument register (DEFABI :args :float)")
-(defconstant +rv64-fret0+ (abi-float-reg-number (first (abi-results (rv64-abi) :float)))
-  "first float return register (DEFABI :results :float)")
 (defconstant +rv64-frame-size+     (rv64-abi-val :frame :size))
 (defconstant +rv64-lr-off+         (rv64-abi-val :frame :lr-off))
 (defconstant +rv64-chain-slot+     (rv64-abi-val :frame :extra-base))
@@ -207,27 +203,9 @@
   (declare (type u8 size load r) (type u32 off))
   (rec-rv64-base-mem size load r (rec-reg :context) off))
 
-(defmacro rv64-narrow (dst src width)
-  "zero-extend SRC's low WIDTH bits into DST"
-  (let ((vd (gensym "D")) (vs (gensym "S")) (vw (gensym "W")))
-    `(let ((,vd ,dst) (,vs ,src) (,vw ,width))
-       (declare (type u8 ,vd ,vs ,vw))
-       (if (>= ,vw 64)
-           (rec-mov ,vd ,vs)
-           (progn (rec-rv64-slli ,vd ,vs (- 64 ,vw))
-                  (rec-rv64-srli ,vd ,vd (- 64 ,vw)))))))
-
-(defmacro rv64-insert (dst src pos width)
-  "insert SRC's low WIDTH bits into DST starting at bit POS (DST =/= +rv64-ip1+, SRC =/= +rv64-ip1+)"
-  (let ((vd (gensym "D")) (vs (gensym "S")) (vp (gensym "P")) (vw (gensym "W")))
-    `(let* ((,vd ,dst) (,vs ,src) (,vp ,pos) (,vw ,width)
-            (mask (ash (1- (ash 1 ,vw)) ,vp)))
-       (declare (type u8 ,vd ,vs ,vp ,vw) (type u64 mask))
-       (rec-mov-imm +rv64-ip1+ (wrap 64 (lognot mask)))
-       (rec-rv64-and ,vd ,vd +rv64-ip1+)
-       (rec-rv64-slli +rv64-ip1+ ,vs (- 64 ,vw))
-       (rec-rv64-srli +rv64-ip1+ +rv64-ip1+ (- 64 ,vw ,vp))
-       (rec-rv64-or ,vd ,vd +rv64-ip1+))))
+(define-rec-shift-bitops rv64-narrow rv64-insert
+  :word-bits 64 :ip1 +rv64-ip1+ :mov-fn rec-mov
+  :and-fn rec-rv64-and :or-fn rec-rv64-or :shli-fn rec-rv64-slli :shri-fn rec-rv64-srli)
 
 (define-rec-state rec-rv64-ctx rv64-narrow rv64-insert +rv64-ip0+ +rv64-ip1+)
 
@@ -439,8 +417,7 @@
 (defun rec-mov-u32 (dst src)
   "zero-extend low 32 bits of SRC into DST"
   (declare (type u8 dst src))
-  (rec-rv64-slli dst src 32)
-  (rec-rv64-srli dst dst 32)
+  (rv64-narrow dst src 32)
   nil)
 
 (defun rec-emit-mask-u32 (dst src mask)
@@ -456,17 +433,15 @@
   "compare 32-bit R against unsigned LIMIT and branch: MODE 0: <, 1: >=, 2: > -> patch pos"
   (declare (type u8 r mode) (type u32 limit))
   (rec-mov-imm +rv64-ip0+ limit)
-  (cond ((= mode 0) (rec-rv64 (rv64-branch bltu r +rv64-ip0+ 0)))
-        ((= mode 1) (rec-rv64 (rv64-branch bgeu r +rv64-ip0+ 0)))
-        (t (rec-rv64 (rv64-branch bltu +rv64-ip0+ r 0))))
-  *rec-pos*)
+  (cond ((= mode 0) (rec-rv64-branch-ltu r +rv64-ip0+))
+        ((= mode 1) (rec-rv64-branch-geu r +rv64-ip0+))
+        (t (rec-rv64-branch-ltu +rv64-ip0+ r))))
 
 (defun rec-emit-test-u32-nz (r mask)
   "branch out when ((u32)(R & MASK)) != 0 -> patch pos"
   (declare (type u8 r) (type u32 mask))
   (rec-emit-mask-u32 +rv64-ip0+ r mask)
-  (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
-  *rec-pos*)
+  (rec-aot-emit-branch-z-skip +rv64-ip0+ 1))
 
 (defun rec-emit-stack-add (r imm32)
   "R += (u32)IMM32 (signed 32-bit delta)"
@@ -495,20 +470,17 @@
                         (rec-mov-u32 k k))
   :code-line-shr (rec-rv64-srli k k shift)
   :code-line-load-bnz (progn (rec-rv64-add +rv64-ip0+ l k)
-                             (rec-rv64 (rv64w lbu :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 0))
-                             (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
-                             *rec-pos*)
+                             (rec-rv64-base-mem 1 1 +rv64-ip0+ +rv64-ip0+ 0)
+                             (rec-aot-emit-branch-z-skip +rv64-ip0+ 1))
   :stack-sub64 (rec-rv64-sub k h membase)
   :stack-shr64 (rec-rv64-srli k k shift)
   :stack-load-bnz (progn (rec-rv64-add +rv64-ip0+ l k)
-                         (rec-rv64 (rv64w lbu :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 0))
-                         (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
-                         *rec-pos*)
+                         (rec-rv64-base-mem 1 1 +rv64-ip0+ +rv64-ip0+ 0)
+                         (rec-aot-emit-branch-z-skip +rv64-ip0+ 1))
   :xor64 (rec-rv64-xor 30 30 31)
   :xor3 (rec-rv64-xor dst a b)
   :or64 (rec-rv64-or 30 30 31)
-  :guard-finish (progn (rec-rv64 (rv64-branch bne 30 +rv64-zr+ 0))
-                       *rec-pos*)
+  :guard-finish (rec-aot-emit-branch-z-skip 30 1)
   :save-cell-chain (progn
                      (rec-rv64-add-sp (- +rv64-arg-frame-size+))
                      (rec-rv64-base-mem 8 0 7 +rv64-sp+ +rv64-arg-save-base+)
@@ -520,8 +492,7 @@
                         (rec-rv64-base-mem 8 1 28 +rv64-sp+ (+ +rv64-arg-save-base+ 8))
                         (rec-rv64-add-sp +rv64-arg-frame-size+))
   :guard-call-bnz (progn (rec-rv64 (rv64w andi :rd +rv64-ip0+ :rs1 +rv64-ret0+ :imm12 #xFF))
-                         (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
-                         *rec-pos*))
+                         (rec-aot-emit-branch-z-skip +rv64-ip0+ 1)))
 
 (define-rec-call-helpers
   :ctx rec-rv64-ctx :ip0 +rv64-ip0+ :ip1 +rv64-ip1+
@@ -542,14 +513,10 @@
 (define-rec-scalar-calls +rv64-a0+ +rv64-a1+ +rv64-a2+ +rv64-ret0+ rec-rv64-save-args rec-rv64-restore-args rec-rv64-step-continues rec-rv64-mask-clear
   :fallback-chain t :call-chain t :chain-pos rec-rv64-chain-pos)
 
-(defun rec-emit-zero-wait-note (addr pos scratch)
-  "record a zero-wait load at block index POS in the u32[2] at ADDR: z[0] += 1, z[1] = chain->total + POS + 1"
-  (declare (type u64 addr) (type u32 pos) (type u8 scratch))
-  (rec-mov-imm scratch addr)
-  (rec-rv64-record-add scratch 0 1 0)
-  (rec-rv64-chain-pos +rv64-ip1+ (+ pos 1))
-  (rec-rv64-base-mem 4 0 +rv64-ip1+ scratch 4)
-  nil)
+(define-rec-zero-wait-note
+  :inc-count (rec-rv64-record-add scratch 0 1 0)
+  :chain-pos-fn rec-rv64-chain-pos :pos-reg +rv64-ip1+
+  :store-pos (rec-rv64-base-mem 4 0 +rv64-ip1+ scratch 4))
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) ------------------------------------------------------------
 
@@ -750,20 +717,12 @@
                   (rv64-fstore fsd f base disp))))
   nil)
 
-(defun rec-aot-hcall-fp-arg (double v g)
-  "load float (DOUBLE 0) or double (DOUBLE 1) argument V from guest register G (DEFABI :args :float)"
-  (declare (type u8 double v) (type u16 g))
-  (rec-rv64-aot-fp-ctx 1 double (+ +rv64-fa0+ v) g))
-
-(defun rec-aot-hcall-ret-fp (double g)
-  "store float (DOUBLE 0) or double (DOUBLE 1) return value into guest register G (DEFABI :results :float)"
-  (declare (type u8 double) (type u16 g))
-  (if (= double 1)
-      (rec-rv64-aot-fp-ctx 0 1 +rv64-fret0+ g)
-      (progn (rec-rv64 (rv64w fmv.x.w :rd +rv64-ret0+ :fs1 +rv64-fret0+))
-             (rv64-narrow +rv64-ret0+ +rv64-ret0+ 32)
-             (rec-store-gpr g +rv64-ret0+)))
-  nil)
+(define-rec-aot-hcall-fp :rv64
+  :fp-load-form (rec-rv64-aot-fp-ctx 1 double hw g)
+  :fp-store-double-form (rec-rv64-aot-fp-ctx 0 1 :rf g)
+  :fp-ret-single-form (progn (rec-rv64 (rv64w fmv.x.w :rd :ri :fs1 :rf))
+                             (rv64-narrow :ri :ri 32)
+                             (rec-store-gpr g :ri)))
 
 (defun rec-aot-extend-ret (kind)
   "extend narrow integer return in +rv64-ret0+ to 64 bits: KIND 0=s8 1=u8 2=s16 3=u16 4=s32 5=u32"
