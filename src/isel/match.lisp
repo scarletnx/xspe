@@ -887,7 +887,7 @@
 
   (defun simp-lane-leaf (w params outer)
     "the *UWIDTH-LEAF* of a lane map's body: PARAMS are W bits, or fewer where OUTER already knows one
-     narrower (a 32-bit lane covered in 64-bit lanes: x86vec.lisp's X86-VEC-WIDENED-COVER), the rest OUTER's;
+     narrower (a 32-bit lane covered in 64-bit lanes: veccover.lisp's VEC-WIDENED-COVER), the rest OUTER's;
      one function for each (w params outer) while a search runs"
     (flet ((make () (lambda (y)
                       (let ((o (and outer (funcall outer y))))

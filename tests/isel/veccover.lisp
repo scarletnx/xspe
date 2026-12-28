@@ -5,7 +5,8 @@
 ;;;;    splat tiles (all 4 lane widths on both hosts), special tiles (word-shl-imm, bitgather, mask-to-GPR,
 ;;;;    bitexpand), and 16-byte lookup tiles with derived OOB semantics (:bit7 on x86, :oob16 on A64).
 ;;;; 2. Effort-neutrality: populating discovery caches leaves *EFFORT-USED* unchanged.
-;;;; 3. Negative SAT refutation: mutated splat, bitgather, word-shl-imm, bitexpand, and byte-lookup tiles are rejected.
+;;;; 3. Negative SAT refutation: 7 mutated tiles (splat, bitgather, word-shl-imm, bitexpand, mask-to-GPR,
+;;;;    byte-lookup, and byte-lookup OOB) pass pre-filter and are refuted by SAT, plus structural guards.
 ;;;; 4. End-to-end host-neutral vector covers on x86-64 (splat, bitgather, bitexpand, nibble/LUT, widened, ternary):
 ;;;;    every produced plan is proved equal to the guest expression by SAT (PROVE-SAME).
 
@@ -118,7 +119,11 @@
                                      (:v128 :lane8)))))
        (clobber-shl (list :op 'clobber-shl :rkind :v128 :okinds '(:v128 (:imm 4 :zext)) :params '(s0 imm)
                           :clobbers '(:fpsr-qc)
-                          :lanes '((16 (s0 imm) (wrap 16 (ash s0 imm)) (:lane16 (:imm 4 :zext)))))))
+                          :lanes '((16 (s0 imm) (wrap 16 (ash s0 imm)) (:lane16 (:imm 4 :zext))))))
+       (bad-shl-kind (list :op 'bad-shl-kind :rkind :v128 :okinds '(:v128 (:imm 4 :zext)) :params '(s0 imm)
+                           :lanes '((16 (s0 imm) (wrap 16 (ash (lane-le 16 s0 0) imm)) (:v128 (:imm 4 :zext))))))
+       (nil-op-shl (list :op nil :rkind :v128 :okinds '(:v128 (:imm 4 :zext)) :params '(s0 imm)
+                         :lanes '((16 (s0 imm) (wrap 16 (ash s0 imm)) (:lane16 (:imm 4 :zext)))))))
   ;; Pre-filter accepts, SAT refutes:
   (vc-check (vec-splat-tiles (list bad-splat) fake-splat-bytes *lane-widths* nil) "mutant splat passes pre-filter")
   (vc-check (null (vec-splat-tiles (list bad-splat) fake-splat-bytes *lane-widths* #'isel-vec-prove)) "mutant splat SAT-refuted")
@@ -136,7 +141,11 @@
   (vc-check (null (vec-byte-lookup-oob-kind bad-oob #'isel-vec-prove)) "mutant oob SAT-refuted")
   ;; Structural safety guards:
   (vc-check (null (vec-byte-lookup-tile-p swapped-bl #'isel-vec-prove)) "swapped :lanes/:params order rejected")
-  (vc-check (null (vec-word-shl-imm-tile-p clobber-shl #'isel-vec-prove)) ":clobbers tile rejected"))
+  (vc-check (null (vec-word-shl-imm-tile-p clobber-shl #'isel-vec-prove)) ":clobbers tile rejected")
+  (vc-check (null (vec-word-shl-imm-tile-p bad-shl-kind #'isel-vec-prove)) "non-:lane16 shl16 rejected")
+  (vc-check (null (vec-word-shl-imm-tile-p nil-op-shl #'isel-vec-prove)) "nil :op rejected")
+  (vc-check (null (core::vec-body-closed-p '(let 1 2) '(s0))) "malformed let rejected")
+  (vc-check (null (core::vec-body-closed-p '(t 1) '(s0))) "non-op t rejected"))
 
 ;; 3. End-to-end host-neutral covers on x86-64, every plan SAT-proved
 (defun vc-cover (name guest kind leaves &optional (rw (if (eq kind :v128) 128 64)) (lw 128))
@@ -191,7 +200,9 @@
       (vc-check (and (null c-nil) (null p-nil)) "chunk-lut refuses oob-kind=nil" c-nil p-nil))
     (multiple-value-bind (c-oob p-oob)
         (vec-nibble-cover ops look :oob16 parts leaves (make-hash-table :test 'equal))
-      (vc-check (and c-oob p-oob) "chunk-lut covers oob-kind=:oob16"))))
+      (vc-check (and c-oob p-oob) "chunk-lut covers oob-kind=:oob16")
+      (vc-check (not (some (lambda (op) (and (symbolp op) (search "PADDUSB" (symbol-name op)))) (plan-ops p-oob)))
+                "chunk-lut :oob16 avoids :bit7 +112 saturating bias"))))
 
 ;; 3e. Widened lane cover (32->64 bit average and 8->16 bit widened product)
 (vc-cover "widen-32-mean" '(vmap 32 (lambda (a b) (wrap 32 (ash (+ a b) -1))) (:reg a) (:reg b))
