@@ -190,7 +190,7 @@
 
   (defun rsx-hd-spec-key (item)
     "Normalized matching key for a planned RSX item: (head-name index begin-nonzero-p)."
-    (let* ((raw (if (core::cmd-tagged-p item) (core::cmd-tagged-item item) item))
+    (let* ((raw (core:cmd-strip-item item))
            (head (first raw))
            (sym (if (consp head) (first head) head))
            (idx (if (consp head) (second head) 0))
@@ -202,7 +202,7 @@
 
   (defun rsx-hd-emit-literal-item (buf pos item)
     "Generate static-subset code to emit a solver-synthesized barrier or literal item into BUF at POS."
-    (let* ((raw (if (core::cmd-tagged-p item) (core::cmd-tagged-item item) item))
+    (let* ((raw (core:cmd-strip-item item))
            (head (first raw))
            (args (rest raw))
            (off (rsx-item-address head))

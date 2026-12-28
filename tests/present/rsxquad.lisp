@@ -15,6 +15,14 @@
 
 (in-package :present-rsx-quad)
 
+;; Planning metadata must leave both the matching key and the emitted command intact.
+(let* ((plain '(isa.rsx::nv4097_set_begin_end 1))
+       (tagged (cmd-tagged plain :reads '(:state))))
+  (unless (and (equal (isa.rsx::rsx-hd-spec-key tagged) (isa.rsx::rsx-hd-spec-key plain))
+               (equal (isa.rsx::rsx-hd-emit-literal-item 'fifo 'pos tagged)
+                      (isa.rsx::rsx-hd-emit-literal-item 'fifo 'pos plain)))
+    (error "RSX draw command changed after tagging")))
+
 (defconstant +w+ 64)
 (defconstant +h+ 64)
 (defconstant +io+ #x10000000)

@@ -379,21 +379,24 @@ endif()
 foreach(_grv_spec
         "grvx64;define-grvx64-plans;:x64"
         "grvspv;define-grvspv-plans;:spv"
+        "grvrsx;define-grvrsx-vp-plans;:rsx-vp;define-grvrsx-fp-plans;:rsx-fp"
         "grvrdna;define-grvrdna-plans;:rdna"
         "grvadreno;define-grvadreno-plans;:adreno"
         "grvi915;define-grv-host-plans;:i915"
         "grvdxil;define-grvdxil-plans;:dxil"
         "grvdxbc;define-grvdxbc-plans;:dxbc"
         "grvcuda;define-grvcuda-plans;:cuda")
-    list(GET _grv_spec 0 _grv_name)
-    list(GET _grv_spec 1 _grv_macro)
-    list(GET _grv_spec 2 _grv_host)
+    list(POP_FRONT _grv_spec _grv_name)
     list(FIND all "${SRC}/src/isel/${_grv_name}.lisp" _grv_at)
     set(_grv_stub "${XSPE_GEN_DIR}/${_grv_name}pl.lisp")
     list(FIND all "${_grv_stub}" _grv_has)
     if(_grv_at GREATER_EQUAL 0 AND _grv_has LESS 0)
-        _cm_write_if_changed("${_grv_stub}"
-            "(in-package :isel)\n(${_grv_macro} ${_grv_host} () ())\n")
+        set(_forms "(in-package :isel)\n")
+        while(_grv_spec)
+            list(POP_FRONT _grv_spec _grv_macro _grv_host)
+            string(APPEND _forms "(${_grv_macro} ${_grv_host} () ())\n")
+        endwhile()
+        _cm_write_if_changed("${_grv_stub}" "${_forms}")
         math(EXPR _grv_at "${_grv_at} + 1")
         list(INSERT all ${_grv_at} "${_grv_stub}")
     endif()
