@@ -42,16 +42,22 @@
     #:+cafe-fs-init-cmd-block+ #:+cafe-fs-set-cmd-prio+ #:+cafe-fs-set-state-cb+
     #:+cafe-fs-get-vol-state+ #:+cafe-fs-get-last-err+ #:+cafe-fs-get-cwd+
     #:+cafe-save-init+ #:+cafe-save-shutdown+ #:+cafe-save-init-dir+
+    #:+cafe-os-create-thread+ #:+cafe-os-resume-thread+ #:+cafe-os-suspend-thread+
+    #:+cafe-os-join-thread+ #:+cafe-os-detach-thread+ #:+cafe-os-cancel-thread+
+    #:+cafe-os-exit-thread+ #:+cafe-os-run-thread+ #:+cafe-os-is-thread-terminated+
+    #:+cafe-os-is-thread-suspended+ #:+cafe-os-check-active-threads+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
     #:cafe-hw-fb-width #:cafe-hw-fb-height #:cafe-hw-fb-stride #:cafe-hw-set-fb #:cafe-hw-set-screen-buffer
     #:cafe-hw-set-tv-size #:cafe-hw-set-tv-format #:cafe-hw-set-enable #:cafe-hw-flip #:cafe-hw-vsync
     #:cafe-hw-swap-count #:cafe-hw-flip-count #:cafe-hw-vbl-count #:cafe-hw-pad-hold
-    ;; what a board calls (hle.lisp)
+    ;; what a board calls (hle.lisp, thread.lisp)
     #:cafe-reset #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
-    #:cafe-thunk-addr #:cafe-dispatch
-    #:*cafe-calls* #:*cafe-unk-calls* #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
+    #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch
+    #:cafe-sched-ready-count
+    #:*cafe-calls* #:*cafe-unk-calls* #:*cafe-threads-created* #:*cafe-context-switches*
+    #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
 
 (in-package :os.cafe)
 

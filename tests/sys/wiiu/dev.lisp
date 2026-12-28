@@ -195,6 +195,37 @@
   (chk "fs-vol-ready" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
   (cafe-dispatch (cur-cpu) +cafe-save-init+)
   (chk "save-init" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+  ;; OSCreateThread / OSResumeThread / OSJoinThread worker round-trip on src/core/sched
+  ;; Worker code at 02001000h: stw r3, 0(r4); addi r3, r3, 1; blr (returns to OSExitThread thunk!)
+  (wiiu-write32 #x02001000 #x90640000) ; stw r3, 0(r4)
+  (wiiu-write32 #x02001004 #x38630001) ; addi r3, r3, 1
+  (wiiu-write32 #x02001008 #x4E800020) ; blr
+  (wiiu-write32 #x10300720 0)
+  (wiiu-write32 #x10300724 0)
+  ;; OSCreateThread(thread=10420000h, entry=02001000h, argc=41, argv=10300720h, stack=10430000h, sz=0x4000, prio=10, attr=2)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10420000
+        (aref (ppu-gpr (cur-cpu)) 4) #x02001000
+        (aref (ppu-gpr (cur-cpu)) 5) 41
+        (aref (ppu-gpr (cur-cpu)) 6) #x10300720
+        (aref (ppu-gpr (cur-cpu)) 7) #x10430000
+        (aref (ppu-gpr (cur-cpu)) 8) #x4000
+        (aref (ppu-gpr (cur-cpu)) 9) 10
+        (aref (ppu-gpr (cur-cpu)) 10) 2)
+  (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+  (chk "thr-create" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10420000)
+  (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+  (chk "thr-resume" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  ;; Switch to higher-priority worker, run its 4 instructions (stw, addi, blr, sc->OSExitThread), switch back
+  (chk "thr-switch-in" (cafe-sched-switch (cur-cpu)) 1)
+  (dotimes (i 6)
+    (wiiu-step-one (cur-cpu) 1))
+  (chk "thr-worker-wrote" (wiiu-read32 #x10300720) 41)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) #x10420000
+        (aref (ppu-gpr (cur-cpu)) 4) #x10300724)
+  (cafe-dispatch (cur-cpu) +cafe-os-join-thread+)
+  (chk "thr-join" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+  (chk "thr-exit-val" (wiiu-read32 #x10300724) 42)
   ;; VPAD
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0

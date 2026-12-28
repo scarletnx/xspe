@@ -4,6 +4,10 @@
 (in-package :sys.wiiu)
 
 (defconstant +exc-syscall-code+ 4)
+(defconstant +cafe-slice-quantum+ 10000)
+
+(declaim (type u64 *cafe-slice-start*))
+(defparameter *cafe-slice-start* 0)
 
 (defun vsync-event ()
   "Periodic 60 Hz TV VSync event: updates VBL count, schedules next VSync and runs frame hook."
@@ -23,7 +27,8 @@
 
 (defun wiiu-reset ()
   "Power-on reset of all three Espresso cores, Latte/Hollywood MMIO, bus, Cafe OS HLE and scheduler."
-  (setq *now* 0 *insns* 0 *frames* 0 *wiiu-stop* 0 *frame-done* 0 *exit-code* 0 *dec-pending* 0)
+  (setq *now* 0 *insns* 0 *frames* 0 *wiiu-stop* 0 *frame-done* 0 *exit-code* 0 *dec-pending* 0
+        *cafe-slice-start* 0)
   (sched-reset)
   (bus-reset)
   (latte-reset)
@@ -69,7 +74,10 @@
              (setf (ppu-exc cpu) 0
                    (ppu-pc cpu) (wrap 32 (+ pc 4))
                    (ppu-npc cpu) (wrap 32 (+ pc 4)))
-             (cafe-dispatch cpu id)))
+             (cafe-dispatch cpu id)
+             (when (/= (cafe-sched-need-switch-p) 0)
+               (cafe-sched-switch cpu)
+               (setq *cafe-slice-start* *insns*))))
           ((and (= exc +exc-syscall-code+)
                 (= (wiiu-read32 #x00000C00) 0))
            ;; Direct HLE syscall convention: r0 holds Cafe OS function ID
@@ -110,6 +118,12 @@
               (wiiu-steps cpu cpi)
               (setq *insns* (+ *insns* 1)
                     *now* (+ *now* cpi)))
+          (when (and (= *wiiu-stop* 0)
+                     (or (/= (cafe-sched-need-switch-p) 0)
+                         (and (> (cafe-sched-ready-count) 1)
+                              (>= (- *insns* *cafe-slice-start*) +cafe-slice-quantum+))))
+            (cafe-sched-switch cpu)
+            (setq *cafe-slice-start* *insns*))
           (when (and (= *wiiu-stop* 0) (>= *now* *next-event*))
             (run-events)))))
   nil)

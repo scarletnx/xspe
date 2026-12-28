@@ -160,10 +160,9 @@
 (defconstant +cafe-data-max+        256)
 (defconstant +cafe-unk-name-stride+ 48)
 
-;; Heap header magic words and struct tags [WUT]
+;; Heap header magic words and struct tags [WUT] (+os-thread-tag+ is in thread.lisp)
 (defconstant +mem-exp-magic+  #x45585048) ; "EXPH"
 (defconstant +mem-frm-magic+  #x46524D48) ; "FRMH"
-(defconstant +os-thread-tag+  #x74487244) ; "tHrD"
 (defconstant +os-event-tag+   #x65566E54) ; "eVnT"
 (defconstant +os-sema-tag+    #x73506852) ; "sPhR"
 (defconstant +os-msgq-tag+    #x6D536751) ; "mSgQ"
@@ -205,11 +204,6 @@
 (defparameter *fs-inited* 0)
 (defparameter *gx2-ev-cb* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gx2-ev-ud* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-
-(defun cafe-thunk-addr (id)
-  "Guest address of Cafe OS HLE thunk slot ID."
-  (declare (type u32 id))
-  (+ +hle-thunk-base+ (* id 8)))
 
 (defun cafe-install-thunk (id)
   "Write one 8-byte (sc; blr) thunk at slot ID."
@@ -309,6 +303,7 @@
     (mem-write 32 (wrap 32 (+ +hle-data-base+ (* i 4))) 0))
   (cafe-install-thunks)
   (cafe-init-system-structs)
+  (cafe-sched-reset (cafe-thread-addr 1))
   nil)
 
 (defun cafe-fnv32-guest (addr)
@@ -540,12 +535,16 @@
     "Turn a :ppc32-eabi HOOK-RET-PLACE PLACE and body FORM into an Espresso result write."
     (cond ((null place) form)
           ((eq (first place) :r)
-           `(setf (aref (ppu-gpr cpu) ,(+ 3 (second place))) (wrap 32 ,form)))
+           `(let ((res ,form))
+              (declare (type u32 res))
+              (unless (= (aref sched:*thr-state* sched:*thr-current*) sched:thread-waiting)
+                (setf (aref (ppu-gpr cpu) ,(+ 3 (second place))) (wrap 32 res)))))
           ((eq (first place) :rr)
            `(let ((res ,form))
               (declare (type u64 res))
-              (setf (aref (ppu-gpr cpu) ,(+ 3 (second place))) (ldb (byte 32 32) res)
-                    (aref (ppu-gpr cpu) ,(+ 4 (second place))) (ldb (byte 32 0) res))))
+              (unless (= (aref sched:*thr-state* sched:*thr-current*) sched:thread-waiting)
+                (setf (aref (ppu-gpr cpu) ,(+ 3 (second place))) (ldb (byte 32 32) res)
+                      (aref (ppu-gpr cpu) ,(+ 4 (second place))) (ldb (byte 32 0) res)))))
           (t (error "DEFCAFE: unsupported :ppc32-eabi return place ~S" place)))))
 
 (defmacro defcafe (name &body body)
@@ -750,16 +749,16 @@
   nil)
 
 (defcafe os-get-current-thread
-  (cafe-thread-addr (aref (ppu-spr cpu) +spr-pir+)))
+  (cafe-current-thread-obj))
 
 (defcafe os-get-thread-spec
   (if (< id 16)
-      (cafe-hw-read32 (wrap 32 (+ (cafe-thread-addr (aref (ppu-spr cpu) +spr-pir+)) #x57C (* id 4))))
+      (cafe-hw-read32 (wrap 32 (+ (cafe-current-thread-obj) #x57C (* id 4))))
       0))
 
 (defcafe os-set-thread-spec
   (when (< id 16)
-    (cafe-hw-write32 (wrap 32 (+ (cafe-thread-addr (aref (ppu-spr cpu) +spr-pir+)) #x57C (* id 4))) val))
+    (cafe-hw-write32 (wrap 32 (+ (cafe-current-thread-obj) #x57C (* id 4))) val))
   nil)
 
 (defcafe os-get-thread-prio
@@ -768,7 +767,13 @@
 (defcafe os-set-thread-prio
   (when (/= thread 0)
     (cafe-hw-write32 (wrap 32 (+ thread #x32C)) prio)
-    (cafe-hw-write32 (wrap 32 (+ thread #x330)) prio))
+    (cafe-hw-write32 (wrap 32 (+ thread #x330)) prio)
+    (let ((slot (cafe-find-thread-slot thread))
+          (p (sext 32 prio)))
+      (declare (type u32 slot) (type (signed-byte 32) p))
+      (when (and (< slot +cafe-thread-max+) (>= p 0) (<= p 31))
+        (setf (aref sched:*thr-prio* slot) p)
+        (setq sched:*sched-switch* 1))))
   1)
 
 (defcafe os-get-thread-aff
@@ -784,8 +789,15 @@
     (cafe-hw-write32 (wrap 32 (+ thread #x5C0)) name))
   nil)
 
-(defcafe os-yield-thread nil)
-(defcafe os-sleep-ticks nil)
+(defcafe os-yield-thread
+  (when (/= (cafe-other-ready-p) 0)
+    (setq sched:*sched-switch* 1))
+  nil)
+
+(defcafe os-sleep-ticks
+  (when (/= (cafe-other-ready-p) 0)
+    (setq sched:*sched-switch* 1))
+  nil)
 (defcafe os-init-thread-queue
   (when (/= queue 0) (cafe-mem-set queue 0 16))
   nil)
@@ -809,7 +821,10 @@
 
 (defcafe os-signal-event
   (when (/= ev 0)
-    (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 1))
+    (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 1)
+    (if (= (cafe-hw-read32 (wrap 32 (+ ev #x20))) 1)
+        (cafe-sched-wake-one +cafe-wait-event+ ev)
+        (cafe-sched-wake-all +cafe-wait-event+ ev)))
   nil)
 
 (defcafe os-reset-event
@@ -818,10 +833,13 @@
   nil)
 
 (defcafe os-wait-event
-  ;; Mode 1 = auto-reset: clear value after waking; single-threaded HLE returns 1 (signalled)
+  ;; Mode 1 = auto-reset: clear value after waking; block via sched when unsignalled and peers are ready
   (when (/= ev 0)
-    (when (= (cafe-hw-read32 (wrap 32 (+ ev #x20))) 1)
-      (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 0)))
+    (if (= (cafe-hw-read32 (wrap 32 (+ ev #x0C))) 0)
+        (when (/= (cafe-other-ready-p) 0)
+          (cafe-sched-block-call cpu +cafe-wait-event+ ev))
+        (when (= (cafe-hw-read32 (wrap 32 (+ ev #x20))) 1)
+          (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 0))))
   1)
 
 (defcafe os-init-sema
@@ -838,6 +856,7 @@
       (let ((c (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
         (declare (type u32 c))
         (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (+ c 1)))
+        (cafe-sched-wake-one +cafe-wait-sema+ sem)
         c)))
 
 (defcafe os-wait-sema
@@ -845,9 +864,13 @@
       0
       (let ((c (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
         (declare (type u32 c))
-        (when (> c 0)
-          (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (- c 1))))
-        c)))
+        (cond ((> c 0)
+               (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (- c 1)))
+               c)
+              ((/= (cafe-other-ready-p) 0)
+               (cafe-sched-block-call cpu +cafe-wait-sema+ sem)
+               0)
+              (t 0)))))
 
 (defcafe os-get-sema-count
   (if (= sem 0) 0 (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
@@ -869,17 +892,22 @@
             (first (cafe-hw-read32 (wrap 32 (+ mq #x34))))
             (used (cafe-hw-read32 (wrap 32 (+ mq #x38)))))
         (declare (type u32 buf cap first used))
-        (if (or (= buf 0) (= cap 0) (>= used cap))
-            0
-            (let ((slot (if (/= (logand flags 2) 0)
-                            (if (= first 0) (- cap 1) (- first 1))
-                            (mod (+ first used) cap))))
-              (declare (type u32 slot))
-              (when (/= (logand flags 2) 0)
-                (cafe-hw-write32 (wrap 32 (+ mq #x34)) slot))
-              (cafe-mem-move (wrap 32 (+ buf (* slot 16))) msg 16)
-              (cafe-hw-write32 (wrap 32 (+ mq #x38)) (+ used 1))
-              1)))))
+        (cond ((or (= buf 0) (= cap 0)) 0)
+              ((>= used cap)
+               (when (and (/= (logand flags 1) 0) (/= (cafe-other-ready-p) 0))
+                 (cafe-sched-block-call cpu +cafe-wait-msgq-send+ mq))
+               0)
+              (t
+               (let ((slot (if (/= (logand flags 2) 0)
+                               (if (= first 0) (- cap 1) (- first 1))
+                               (mod (+ first used) cap))))
+                 (declare (type u32 slot))
+                 (when (/= (logand flags 2) 0)
+                   (cafe-hw-write32 (wrap 32 (+ mq #x34)) slot))
+                 (cafe-mem-move (wrap 32 (+ buf (* slot 16))) msg 16)
+                 (cafe-hw-write32 (wrap 32 (+ mq #x38)) (+ used 1))
+                 (cafe-sched-wake-one +cafe-wait-msgq-recv+ mq)
+                 1))))))
 
 (defcafe os-recv-msg
   (if (or (= mq 0) (= msg 0))
@@ -889,13 +917,17 @@
             (first (cafe-hw-read32 (wrap 32 (+ mq #x34))))
             (used (cafe-hw-read32 (wrap 32 (+ mq #x38)))))
         (declare (type u32 buf cap first used))
-        (if (or (= buf 0) (= cap 0) (= used 0))
-            0
-            (progn
-              (cafe-mem-move msg (wrap 32 (+ buf (* first 16))) 16)
-              (cafe-hw-write32 (wrap 32 (+ mq #x34)) (mod (+ first 1) cap))
-              (cafe-hw-write32 (wrap 32 (+ mq #x38)) (- used 1))
-              1)))))
+        (cond ((or (= buf 0) (= cap 0)) 0)
+              ((= used 0)
+               (when (and (/= (logand flags 1) 0) (/= (cafe-other-ready-p) 0))
+                 (cafe-sched-block-call cpu +cafe-wait-msgq-recv+ mq))
+               0)
+              (t
+               (cafe-mem-move msg (wrap 32 (+ buf (* first 16))) 16)
+               (cafe-hw-write32 (wrap 32 (+ mq #x34)) (mod (+ first 1) cap))
+               (cafe-hw-write32 (wrap 32 (+ mq #x38)) (- used 1))
+               (cafe-sched-wake-one +cafe-wait-msgq-send+ mq)
+               1)))))
 
 (defcafe os-peek-msg
   (if (or (= mq 0) (= msg 0))
@@ -1163,6 +1195,59 @@
 (defcafe save-init 0)
 (defcafe save-shutdown nil)
 (defcafe save-init-dir 0)
+
+;;; ---- Cafe OS guest thread lifecycle (src/os/cafe/thread.lisp on src/core/sched) [WUT] -------
+
+(defcafe os-create-thread
+  (cafe-sched-create cpu thread entry argc argv stack stack-size prio attr))
+
+(defcafe os-resume-thread
+  (cafe-sched-resume thread))
+
+(defcafe os-suspend-thread
+  (cafe-sched-suspend thread))
+
+(defcafe os-join-thread
+  (cafe-sched-join cpu thread res-ptr))
+
+(defcafe os-detach-thread
+  (let ((slot (cafe-find-thread-slot thread)))
+    (declare (type u32 slot))
+    (when (< slot +cafe-thread-max+)
+      (setf (aref *ct-detached* slot) 1)
+      (when (= (aref sched:*thr-state* slot) sched:thread-zombie)
+        (setf (aref sched:*thr-state* slot) sched:thread-free
+              (aref *ct-obj* slot) 0))))
+  nil)
+
+(defcafe os-cancel-thread
+  (when (/= thread 0)
+    (cafe-hw-write32 (wrap 32 (+ thread #x5D8)) 2)) ; OS_THREAD_REQUEST_CANCEL
+  nil)
+
+(defcafe os-exit-thread
+  (cafe-sched-exit code)
+  nil)
+
+(defcafe os-run-thread
+  (cafe-sched-run-thread cpu thread entry argc argv))
+
+(defcafe os-is-thread-terminated
+  (let ((slot (cafe-find-thread-slot thread)))
+    (declare (type u32 slot))
+    (if (or (>= slot +cafe-thread-max+)
+            (= (aref sched:*thr-state* slot) sched:thread-zombie)
+            (= (aref sched:*thr-state* slot) sched:thread-free))
+        1
+        0)))
+
+(defcafe os-is-thread-suspended
+  (let ((slot (cafe-find-thread-slot thread)))
+    (declare (type u32 slot))
+    (if (and (< slot +cafe-thread-max+) (> (aref *ct-suspend* slot) 0)) 1 0)))
+
+(defcafe os-check-active-threads
+  (cafe-sched-ready-count))
 
 (defmacro define-cafe-imports ()
   "Generate CAFE-LOOKUP-IMPORT, CAFE-REGISTER-IMPORT and CAFE-REGISTER-DATA-IMPORT from DEFCAFE's hash table."

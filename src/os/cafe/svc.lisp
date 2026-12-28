@@ -12,7 +12,7 @@
 (os:define-svc-table)
 
 ;; Core OS, clock, reporting, default heap, OSScreen, GX2, VPAD, ProcUI (IDs 0..30 preserved)
-(defsvc-decl  0 exit "_Exit" :aliases ("OSExitThread" "exit") :ret :void :args ((code :u32)) :outcomes (:ended))
+(defsvc-decl  0 exit "_Exit" :aliases ("exit") :ret :void :args ((code :u32)) :outcomes (:ended))
 (defsvc-decl  1 os-get-core-id "OSGetCoreId" :ret :u32 :args ())
 (defsvc-decl  2 os-get-core-count "OSGetCoreCount" :ret :u32 :args ())
 (defsvc-decl  3 os-get-time "OSGetTime" :aliases ("OSGetSystemTime") :ret :u64 :args ())
@@ -170,6 +170,22 @@
 (defsvc-decl 118 save-init-dir "SAVEInitSaveDir"
   :aliases ("SAVEInitCommonSaveDir" "SAVEInitAccountSaveDir" "SAVEUpdateSaveDir")
   :ret :u32 :args ((slot :u32)))
+
+;; Cafe OS guest thread lifecycle on src/core/sched [WUT]
+(defsvc-decl 119 os-create-thread "OSCreateThread"
+  :ret :u32 :args ((thread :addr) (entry :addr) (argc :u32) (argv :addr)
+                   (stack :addr) (stack-size :u32) (prio :u32) (attr :u32)))
+(defsvc-decl 120 os-resume-thread "OSResumeThread" :ret :u32 :args ((thread :addr)))
+(defsvc-decl 121 os-suspend-thread "OSSuspendThread" :ret :u32 :args ((thread :addr)))
+(defsvc-decl 122 os-join-thread "OSJoinThread" :ret :u32 :args ((thread :addr) (res-ptr :addr)))
+(defsvc-decl 123 os-detach-thread "OSDetachThread" :ret :void :args ((thread :addr)))
+(defsvc-decl 124 os-cancel-thread "OSCancelThread" :ret :void :args ((thread :addr)))
+(defsvc-decl 125 os-exit-thread "OSExitThread" :ret :void :args ((code :u32)))
+(defsvc-decl 126 os-run-thread "OSRunThread"
+  :ret :u32 :args ((thread :addr) (entry :addr) (argc :u32) (argv :addr)))
+(defsvc-decl 127 os-is-thread-terminated "OSIsThreadTerminated" :ret :u32 :args ((thread :addr)))
+(defsvc-decl 128 os-is-thread-suspended "OSIsThreadSuspended" :ret :u32 :args ((thread :addr)))
+(defsvc-decl 129 os-check-active-threads "OSCheckActiveThreads" :ret :u32 :args ())
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"
