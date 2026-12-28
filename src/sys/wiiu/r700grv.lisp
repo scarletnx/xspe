@@ -95,7 +95,7 @@
 ;; Run-time SSA register & control-flow arenas (zero per-shader allocation)
 (declaim (type (simple-array (unsigned-byte 32) (512)) *r7g-gpr*)
          (type (simple-array (unsigned-byte 32) (4)) *r7g-pv* *r7g-ar* *r7g-grad-h* *r7g-grad-v*)
-         (type (simple-array (unsigned-byte 32) (32)) *r7g-stk-exec* *r7g-stk-taken* *r7g-vout-slot* *r7g-pin-slot*)
+         (type (simple-array (unsigned-byte 32) (32)) *r7g-stk-exec* *r7g-vout-slot* *r7g-pin-slot*)
          (type (simple-array (unsigned-byte 32) (5)) *r7g-gw0* *r7g-gw1* *r7g-gs0* *r7g-gs1* *r7g-gs2* *r7g-gres*)
          (type (simple-array (unsigned-byte 8) (5)) *r7g-gslot* *r7g-gaux* *r7g-gdone*)
          (type (simple-array (unsigned-byte 32) (4)) *r7g-glit*)
@@ -112,7 +112,6 @@
 (defvar *r7g-grad-h* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-grad-v* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-stk-exec* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *r7g-stk-taken* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-vout-slot* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-pin-slot* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-gw0* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -1383,7 +1382,6 @@
   "Push current *R7G-EXEC* onto the CF branch stack -> 1 on ok, 0 on overflow."
   (when (>= *r7g-sp* 32) (return-from r7g-stk-push 0))
   (setf (aref *r7g-stk-exec* *r7g-sp*) *r7g-exec*
-        (aref *r7g-stk-taken* *r7g-sp*) (r7g-bconst 0)
         *r7g-sp* (+ *r7g-sp* 1))
   1)
 
@@ -1545,8 +1543,9 @@
                  (addr (r700-field cf_word0 addr w0))
                  (cnt (logior (r700-field cf_word1 count w1) (ash (r700-field cf_word1 count_3 w1) 3)))
                  (cfc (r700-field cf_word1 cf_const w1))
+                 (ccond (r700-field cf_word1 cond w1))
                  (popc (r700-field cf_word1 pop_count w1)))
-             (declare (type u32 ci addr cnt cfc popc))
+             (declare (type u32 ci addr cnt cfc ccond popc))
              (setq eop (r700-field cf_word1 end_of_program w1))
              (case ci
                ((0 26) (setq pc (+ pc 1))) ; NOP / WAIT_ACK
@@ -1582,9 +1581,9 @@
                (11 ; PUSH
                 (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
                 (setq pc (+ pc 1)))
-               (12 ; PUSH_ELSE
+               (12 ; PUSH_ELSE: push active mask; deactivate only on CF_COND_FALSE [R700ISA] 9.1
                 (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
-                (r7g-do-else)
+                (when (= ccond 1) (setq *r7g-exec* (r7g-bconst 0)))
                 (setq pc (+ pc 1)))
                (13 ; ELSE: flip active lanes; pop_count only applies when jumping on empty mask
                 (r7g-do-else)
@@ -1599,10 +1598,10 @@
                 (r7g-stk-pop popc)
                 (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
                 (setq pc (+ pc 1)))
-               (17 ; POP_PUSH_ELSE
+               (17 ; POP_PUSH_ELSE: pop popc, then PUSH_ELSE [R700ISA] 9.1
                 (r7g-stk-pop popc)
                 (when (= (r7g-stk-push) 0) (setf (r7p-why p) +r7g-why-stack+) (return-from r7g-lift-cf-stream 0))
-                (r7g-do-else)
+                (when (= ccond 1) (setq *r7g-exec* (r7g-bconst 0)))
                 (setq pc (+ pc 1)))
                (18 ; CALL subroutine
                 (when (= (r7g-lift-cf-stream p fs-p nwords addr max-q (+ depth 1)) 0)

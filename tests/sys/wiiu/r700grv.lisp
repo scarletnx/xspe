@@ -233,7 +233,50 @@
       (chk-true "cf-loop-spv-ok" (> nw 20))
       (chk "cf-loop-spv-why" isel::*grvspv-why* 0))
 
-    ;; 5. Explicit refusal on unmodelled CF opcode (CF_INST_EMIT_VERTEX = 21)
+    ;; 5. ALU_ELSE_AFTER (pushes before, runs PRED_SETGT, inverts after; matches isa.r700 cf.lisp)
+    ;;    + PUSH_ELSE (cond=0 keeps active mask; cond=1 deactivates until ELSE).
+    (r700grv-reset-prog p 1)
+    (setf (r7p-nps-in p) 1 (aref (r7p-ps-cntl p) 0) 0)
+    (let ((w (r7p-words p)))
+      ;; q0: ALU_ELSE_AFTER @ q6: PRED_SETGT(R0.x, 0.5) update_exec=1 -> flips to !(R0.x > 0.5)
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 6 0 :cf-inst 'cf_inst_alu_else_after)
+        (put-qword w 0 w0 w1))
+      ;; q1: ALU_POP_AFTER @ q7: R2.x = 0.5 under inverted mask, then pops stack -> sp=0
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 7 0 :cf-inst 'cf_inst_alu_pop_after)
+        (put-qword w 1 w0 w1))
+      ;; q2: PUSH_ELSE (cond=0 ACTIVE): pushes active mask and stays active
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_push_else)
+        (put-qword w 2 w0 w1))
+      ;; q3: ALU_POP_AFTER @ q8: R2.y = 1.0 (must remain live under PUSH_ELSE cond=0), pops stack
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 8 0 :cf-inst 'cf_inst_alu_pop_after)
+        (put-qword w 3 w0 w1))
+      ;; q4: EXPORT_DONE PIX0 from R2
+      (multiple-value-bind (w0 w1) (r700-enc-export 0 0 2 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 4 w0 w1))
+      ;; q6: PRED_SETGT(R0.x, 0.5) update_exec=1
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_pred_setgt 0 0 0 0 :src1-sel 252 :update-exec 1 :write-mask 0 :last 1)
+        (put-qword w 6 w0 w1))
+      ;; q7: R2.x = MOV(0.5)
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 2 0 252 0 :last 1)
+        (put-qword w 7 w0 w1))
+      ;; q8: R2.y = MOV(1.0)
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 2 1 249 0 :last 1)
+        (put-qword w 8 w0 w1))
+      (setf (r7p-nwords p) 18))
+    (chk "else-after-translate" (r700grv-translate p) 1)
+    (chk "else-after-sp-balanced" r700grv::*r7g-sp* 0)
+    ;; R2.x must select 0.5f (#x3F000000) under inverted predicate, R2.y must be live 1.0f (#x3F800000)
+    (let ((r2x (aref r700grv::*r7g-gpr* 8))
+          (r2y (aref r700grv::*r7g-gpr* 9)))
+      (chk-true "else-after-r2x-live"
+                (or (= (core:grv-imm-of (core:grv-arg-of r2x 1)) #x3F000000)
+                    (= (core:grv-imm-of (core:grv-arg-of r2x 2)) #x3F000000)))
+      (chk "push-else-r2y-live" (core:grv-imm-of r2y) #x3F800000))
+    (let ((nw (compile-to-spv (gfx-code shade-stage fragment))))
+      (chk-true "else-after-spv-ok" (> nw 20))
+      (chk "else-after-spv-why" isel::*grvspv-why* 0))
+
+    ;; 6. Explicit refusal on unmodelled CF opcode (CF_INST_EMIT_VERTEX = 21)
     (r700grv-reset-prog p 0)
     (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_emit_vertex :end-of-program 1)
       (put-qword (r7p-words p) 0 w0 w1))

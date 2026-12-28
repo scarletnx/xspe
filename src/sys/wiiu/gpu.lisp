@@ -423,7 +423,7 @@
               (declare (type u32 off val))
               (when (< off 32)
                 (setf (aref (r700grv:r7p-loop-val p) off) val)
-                (setq key (present:present-mix key (logior (ash off 24) (logand val #xFFFFFF)))))))))
+                (setq key (present:present-mix (present:present-mix key off) val)))))))
       (dotimes (u 16)
         (let* ((tva (aref *gx2-vs-tex* u))
                (dim (if (/= tva 0) (logand (wiiu-gx2-mem32 tva) 7) 1)))
@@ -487,7 +487,7 @@
               (declare (type u32 off val))
               (when (< off 32)
                 (setf (aref (r700grv:r7p-loop-val p) off) val)
-                (setq key (present:present-mix key (logior (ash off 24) (logand val #xFFFFFF)))))))))
+                (setq key (present:present-mix (present:present-mix key off) val)))))))
       (dotimes (u 16)
         (let* ((tva (aref *gx2-ps-tex* u))
                (dim (if (/= tva 0) (logand (wiiu-gx2-mem32 tva) 7) 1)))
@@ -621,8 +621,9 @@
     (when (or (= ba #xFFFFFFFF) (= code 0) (= w 0) (= h 0) (> w 4096) (> h 4096))
       (return-from wiiu-derive-texture 0))
     (let* ((side (isa.r700:r700-format-block-side code))
-           (p-elem (max (floor (+ w side -1) side) (floor (+ (max w pitch) side -1) side))))
-      (declare (type u32 side p-elem))
+           (cpitch (min (max w pitch) 16384))
+           (p-elem (max (floor (+ w side -1) side) (floor (+ cpitch side -1) side))))
+      (declare (type u32 side cpitch p-elem))
       (setf (aref *wiiu-tex-swz* u) swz
             (aref *wiiu-tex-pitch* u) p-elem
             (gfx-ref g texture u enable) 1
@@ -674,7 +675,7 @@
          (gbytes (isa.r700:r700-format-bytes code))
          (w (gfx-ref g texture u width)) (h (gfx-ref g texture u height)) (d (gfx-ref g texture u depth))
          (wb (floor (+ w side -1) side)) (hb (floor (+ h side -1) side))
-         (pitch (max wb (aref *wiiu-tex-pitch* u)))
+         (pitch (min (max wb (aref *wiiu-tex-pitch* u)) 16384))
          (mode (gfx-ref g texture u tile-mode))
          (swz (aref *wiiu-tex-swz* u))
          (base (wrap 32 (gfx-ref g texture u address))))

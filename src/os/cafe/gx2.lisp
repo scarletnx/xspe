@@ -837,7 +837,7 @@
         (let* ((ea (wrap 32 (+ ptr (* i #x14))))
                (uoff (cafe-hw-read32 (wrap 32 (+ ea #x10)))))
           (declare (type u32 ea uoff))
-          (when (<= (+ uoff 4) 1024)
+          (when (<= uoff 1020)
             (dotimes (c 4)
               (setf (aref arr (+ uoff c)) (cafe-hw-read32 (wrap 32 (+ ea (* c 4)))))))))))
   nil)

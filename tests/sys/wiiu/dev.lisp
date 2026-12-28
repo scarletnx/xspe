@@ -915,7 +915,13 @@
       (setf (aref (ppu-gpr (cur-cpu)) 3) ps-hdr)
       (cafe-dispatch (cur-cpu) +cafe-gx2-set-ps+)
       (chk "ps-initval-0" (aref *gx2-ps-ureg* 16) #x3F800000)
-      (chk "ps-initval-3" (aref *gx2-ps-ureg* 19) #x40800000))
+      (chk "ps-initval-3" (aref *gx2-ps-ureg* 19) #x40800000)
+      ;; u32 wrap-around offset (#xFFFFFFFC) must be rejected without writing ureg[0..3]
+      (setf (aref *gx2-vs-ureg* 0) #x12345678)
+      (wiiu-write32 (+ iv 16) #xFFFFFFFC)
+      (setf (aref (ppu-gpr (cur-cpu)) 3) vs-hdr)
+      (cafe-dispatch (cur-cpu) +cafe-gx2-set-vs+)
+      (chk "vs-initval-oob-wrap" (aref *gx2-vs-ureg* 0) #x12345678))
     ;; Record GX2 display list (state must NOT mutate until GX2CallDisplayList replays it)
     (setq *gx2-vs* 0 *gx2-ps* 0)
     (wiiu-write32 ureg #x40400000) ; 3.0f
