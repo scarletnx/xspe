@@ -1676,12 +1676,12 @@
 
 (defun cx-string (x)
   (declare (type (unsigned-byte 32) x))
-  (let ((at (aref *x-b* x)) (n (aref *x-val* x)) (s (xcc::tx xcc::nscr)))
+  (let ((at (aref *x-b* x)) (n (* (aref *x-val* x) (type-size (elem (xty x))))) (s (xcc::tx xcc::nscr)))
     (declare (type (unsigned-byte 32) at s) (type (unsigned-byte 64) n))
     (cond ((> n 65536) (lw-no x "a string literal this long"))
           (t (when (= (aref *case-lab* x) 0)
                (dotimes (i n) (xcc::scr-byte (aref *str-pool* (+ at i))))
-               (setf (aref *case-lab* x) (+ 1 (xcc::ir-data-copy s n 1)))
+               (setf (aref *case-lab* x) (+ 1 (xcc::ir-data-copy s n (type-size (elem (xty x))))))
                (setf (xcc::tx xcc::nscr) s))
              (xcc::ir-addr (lw-r 0) (xcc::ir-data-address (- (aref *case-lab* x) 1)))))))
 
