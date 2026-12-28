@@ -53,7 +53,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun explore-host-dis-p ()
     "does the kit disassemble its host's code (isa.x86's X86-DIS, src/isa/x86/dis.lisp, on an x86-64 host)?"
-    (let ((loaded (find-symbol "*X86-DIS-LOADED*" :isa.x86)) (i386 (find-symbol "REC-I386-P" :rec)))
+    (let* ((pkg (find-package :isa.x86))
+           (loaded (and pkg (find-symbol "*X86-DIS-LOADED*" pkg)))
+           (rpkg (find-package :rec))
+           (i386 (and rpkg (find-symbol "REC-I386-P" rpkg))))
       (and loaded (boundp loaded) (symbol-value loaded) (not (and i386 (fboundp i386) (funcall i386))) t))))
 
 (defmacro xdirective-p (k end name)
@@ -79,14 +82,20 @@
 (defmacro xdis-len (pos)
   "the length of the host instruction at POS of the block, 0 when the kit has no disassembler or it decodes none"
   (if (explore-host-dis-p)
-      `(let ((form (isa.x86::x86-decode rec::*rec-code* ,pos isa.x86::*x86-dis-insn*)))
-         (declare (type (signed-byte 32) form))
-         (if (< form 0) 0 (isa.x86::x86i-len isa.x86::*x86-dis-insn*)))
+      (let* ((pkg (find-package :isa.x86))
+             (dec (find-symbol "X86-DECODE" pkg))
+             (insn (find-symbol "*X86-DIS-INSN*" pkg))
+             (len (find-symbol "X86I-LEN" pkg)))
+        `(let ((form (,dec rec::*rec-code* ,pos ,insn)))
+           (declare (type (signed-byte 32) form))
+           (if (< form 0) 0 (,len ,insn))))
       0))
 
 (defmacro xdis-text (pos)
   "the host instruction at POS of the block as text"
-  (if (explore-host-dis-p) `(isa.x86::x86-dis rec::*rec-code* ,pos) nil))
+  (if (explore-host-dis-p)
+      `(,(find-symbol "X86-DIS" (find-package :isa.x86)) rec::*rec-code* ,pos)
+      nil))
 
 (define-explore
 

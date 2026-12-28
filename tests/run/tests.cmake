@@ -21,6 +21,10 @@ xspe_eval_test(run_frame ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIR
 # :rec package loaded without CPU recompiler definitions (e.g. interpreted LV2 kits with grvspurt)
 xspe_lower_test(run_recstub ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${XSPE_RUN} ${CMAKE_CURRENT_LIST_DIR}/recstub.lisp)
+# --explore loaded on a non-x86 host (package ISA.X86 absent, e.g. ARM64/Android gc.hle)
+xspe_lower_test(run_expnox86 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${XSPE_RUN}
+    ${PROJECT_SOURCE_DIR}/src/run/explore.lisp ${CMAKE_CURRENT_LIST_DIR}/expnox86.lisp)
 # --help settings come declaratively from loaded Lisp subsystems filtered by the build model (no dead getenv)
 xspe_eval_test(run_help_settings ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
     ${CMAKE_CURRENT_LIST_DIR}/help_settings.lisp)
