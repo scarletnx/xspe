@@ -246,6 +246,7 @@
 #define __cpp_conditional_explicit 201806L
 #define __cpp_consteval 201811L
 #define __cpp_constexpr 201304L
+#define __cpp_constexpr_dynamic_alloc 201907L
 #define __cpp_constexpr_in_decltype 201711L
 #define __cpp_constinit 201907L
 #define __cpp_decltype 200707L

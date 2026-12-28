@@ -2194,6 +2194,7 @@
 #define __GNUC_MINOR__ 0
 #define __GNUC_PATCHLEVEL__ 0
 #define __GNUG__ 13
+#define _GNU_SOURCE 1
 #endif
 "))
             ((= (mn host-os) 2)
