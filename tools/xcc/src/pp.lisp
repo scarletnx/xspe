@@ -718,10 +718,13 @@
              (when (< id +names-cap+) (setf (tx syn-at id) (+ at 1)))))
     (setf (tk file dst) (pp synfile) (tk off dst) (- at (tx syn-base)) (tk len dst) n
           (tk sym dst) id)
-    (let ((c (if (> n 0) (tx scr off) 0)))
-      (declare (type (unsigned-byte 32) c))
+    ;; a pasted L"..", u8".." or u'..' is one literal: it starts as a name does and ends with its quote
+    (let ((c (if (> n 0) (tx scr off) 0)) (q (if (> n 1) (tx scr (+ off n -1)) 0)))
+      (declare (type (unsigned-byte 32) c q))
       (setf (tk kind dst)
-            (cond ((and (> n 0) (or (c-alpha-p c) (= c 95))) +ck-id+)
+            (cond ((and (= q 34) (/= c 34)) +ck-str+)
+                  ((and (= q 39) (/= c 39) (not (c-digit-p c))) +ck-char+)
+                  ((and (> n 0) (or (c-alpha-p c) (= c 95))) +ck-id+)
                   ((and (> n 0) (or (c-digit-p c) (and (= c 46) (> n 1)))) +ck-num+)
                   ((and (> n 0) (= c 34)) +ck-str+)
                   ((and (> n 0) (= c 39)) +ck-char+)
