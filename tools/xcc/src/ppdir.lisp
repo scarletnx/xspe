@@ -1188,6 +1188,7 @@
 
 (defmacro tt-lim (k unsigned)
   `(case ,k
+     (0 ,(if unsigned `(tt-lit "__UCHAR_MAX__") `(tt-lit "__SCHAR_MAX__")))
      (1 ,(if unsigned `(tt-lit "__USHRT_MAX__") `(tt-lit "__SHRT_MAX__")))
      (2 ,(if unsigned `(tt-lit "__UINT_MAX__") `(tt-lit "__INT_MAX__")))
      (3 ,(if unsigned `(tt-lit "__ULONG_MAX__") `(tt-lit "__LONG_MAX__")))
@@ -1204,17 +1205,26 @@
    x87's 80 bits on an x86, else IEEE binary128"
   (declare (type (unsigned-byte 32) tg))
   (cond ((= (tg-size-ldouble tg) 8)
-         (tt-defines "__LDBL_MANT_DIG__ 53"
+         (tt-defines "__LDBL_MANT_DIG__ 53" "__LDBL_DIG__ 15" "__LDBL_DECIMAL_DIG__ 17"
+                     "__LDBL_MIN_EXP__ (-1021)" "__LDBL_MAX_EXP__ 1024"
+                     "__LDBL_MIN_10_EXP__ (-307)" "__LDBL_MAX_10_EXP__ 308"
+                     "__LDBL_DENORM_MIN__ 4.9406564584124654e-324L" "__DECIMAL_DIG__ 17"
                      "__LDBL_MAX__ 1.7976931348623157e+308L"
                      "__LDBL_MIN__ 2.2250738585072014e-308L"
                      "__LDBL_EPSILON__ 2.2204460492503131e-16L"))
         ((/= (tg-x86 tg) 0)
-         (tt-defines "__LDBL_MANT_DIG__ 64"
+         (tt-defines "__LDBL_MANT_DIG__ 64" "__LDBL_DIG__ 18" "__LDBL_DECIMAL_DIG__ 21"
+                     "__LDBL_MIN_EXP__ (-16381)" "__LDBL_MAX_EXP__ 16384"
+                     "__LDBL_MIN_10_EXP__ (-4931)" "__LDBL_MAX_10_EXP__ 4932"
+                     "__LDBL_DENORM_MIN__ 3.64519953188247460253e-4951L" "__DECIMAL_DIG__ 21"
                      "__LDBL_MAX__ 1.18973149535723176502e+4932L"
                      "__LDBL_MIN__ 3.36210314311209350626e-4932L"
                      "__LDBL_EPSILON__ 1.08420217248550443401e-19L"))
         (t
-         (tt-defines "__LDBL_MANT_DIG__ 113"
+         (tt-defines "__LDBL_MANT_DIG__ 113" "__LDBL_DIG__ 33" "__LDBL_DECIMAL_DIG__ 36"
+                     "__LDBL_MIN_EXP__ (-16381)" "__LDBL_MAX_EXP__ 16384"
+                     "__LDBL_MIN_10_EXP__ (-4931)" "__LDBL_MAX_10_EXP__ 4932"
+                     "__LDBL_DENORM_MIN__ 6.47517511943802511092443895822764655e-4966L" "__DECIMAL_DIG__ 36"
                      "__LDBL_MAX__ 1.18973149535723176508575932662800702e+4932L"
                      "__LDBL_MIN__ 3.36210314311209350626267781732175260e-4932L"
                      "__LDBL_EPSILON__ 1.92592994438723585305597794258492732e-34L"))))
@@ -1273,6 +1283,15 @@
                      (tt-define "__PRI" (:udec (* w cb)) " "
                                 (case k (3 (tt-lit "\"l\"")) (4 (tt-lit "\"ll\"")) (t (tt-lit "\"\"")))))
                    (tt-define "__UINT" (:udec (* w cb)) "_TYPE__ " (tt-type-name k nil))
+                   ;; [C23] 7.22.1.2: each exact-width type is the least one of its width
+                   (tt-define "__INT_LEAST" (:udec (* w cb)) "_TYPE__ " (tt-type-name k t))
+                   (tt-define "__UINT_LEAST" (:udec (* w cb)) "_TYPE__ " (tt-type-name k nil))
+                   (tt-define "__INT_LEAST" (:udec (* w cb)) "_MAX__ " (tt-lim k nil))
+                   (tt-define "__UINT_LEAST" (:udec (* w cb)) "_MAX__ " (tt-lim k t))
+                   (tt-define "__INT_LEAST" (:udec (* w cb)) "_WIDTH__ " (:udec (* w cb)))
+                   (when (< (* w cb) 32)
+                     (tt-define "__INT" (:udec (* w cb)) "_MAX__ " (tt-lim k nil))
+                     (tt-define "__UINT" (:udec (* w cb)) "_MAX__ " (tt-lim k t)))
                    (when (>= (* w cb) 32)
                      (tt-define "__INT" (:udec (* w cb)) "_MAX__ " (tt-lim k nil))
                      (tt-define "__UINT" (:udec (* w cb)) "_MAX__ " (tt-lim k t))
@@ -1288,7 +1307,36 @@
     (tt-define "__UINTPTR_MAX__ " (tt-lim ptr t))
     (tt-define "__PTRDIFF_TYPE__ " (tt-type-name ptr t))
     (tt-define "__SIZE_TYPE__ " (tt-type-name ptr nil))
-    (tt-define "__SIZE_MAX__ " (tt-lim ptr t)))
+    (tt-define "__SIZE_MAX__ " (tt-lim ptr t))
+    (tt-define "__PTRDIFF_MAX__ " (tt-lim ptr nil))
+    (tt-define "__PTRDIFF_WIDTH__ " (:udec (* (aref size ptr) cb)))
+    (tt-define "__SIZE_WIDTH__ " (:udec (* (aref size ptr) cb)))
+    (tt-define "__INTPTR_WIDTH__ " (:udec (* (aref size ptr) cb)))
+    (tt-define "__SCHAR_WIDTH__ " (:udec cb))
+    (tt-define "__SHRT_WIDTH__ " (:udec (* (aref size 1) cb)))
+    (tt-define "__INT_WIDTH__ " (:udec (* (aref size 2) cb)))
+    (tt-define "__LONG_WIDTH__ " (:udec (* (aref size 3) cb)))
+    (tt-define "__LONG_LONG_WIDTH__ " (:udec (* (aref size 4) cb)))
+    ;; the fast types are those of xcc's <stdint.h>: the least of 8 and 64 bits, the pointer's for 16 and 32
+    (tt-defines "__INT_FAST8_TYPE__ __INT8_TYPE__" "__UINT_FAST8_TYPE__ __UINT8_TYPE__"
+                "__INT_FAST8_MAX__ __INT8_MAX__" "__UINT_FAST8_MAX__ __UINT8_MAX__" "__INT_FAST8_WIDTH__ 8"
+                "__INT_FAST16_TYPE__ __INTPTR_TYPE__" "__UINT_FAST16_TYPE__ __UINTPTR_TYPE__"
+                "__INT_FAST16_MAX__ __INTPTR_MAX__" "__UINT_FAST16_MAX__ __UINTPTR_MAX__"
+                "__INT_FAST16_WIDTH__ __INTPTR_WIDTH__"
+                "__INT_FAST32_TYPE__ __INTPTR_TYPE__" "__UINT_FAST32_TYPE__ __UINTPTR_TYPE__"
+                "__INT_FAST32_MAX__ __INTPTR_MAX__" "__UINT_FAST32_MAX__ __UINTPTR_MAX__"
+                "__INT_FAST32_WIDTH__ __INTPTR_WIDTH__"
+                "__INT_FAST64_TYPE__ __INT64_TYPE__" "__UINT_FAST64_TYPE__ __UINT64_TYPE__"
+                "__INT_FAST64_MAX__ __INT64_MAX__" "__UINT_FAST64_MAX__ __UINT64_MAX__" "__INT_FAST64_WIDTH__ 64"
+                "__INTMAX_TYPE__ __INT64_TYPE__" "__UINTMAX_TYPE__ __UINT64_TYPE__"
+                "__INTMAX_MAX__ __INT64_MAX__" "__UINTMAX_MAX__ __UINT64_MAX__" "__INTMAX_WIDTH__ 64"
+                "__SIG_ATOMIC_MAX__ __INT_MAX__" "__SIG_ATOMIC_MIN__ (-__SIG_ATOMIC_MAX__-1)"
+                "__SIG_ATOMIC_WIDTH__ __INT_WIDTH__"))
+  ;; wint_t: unsigned short on Windows, int on Darwin, unsigned int on the other systems
+  (cond ((tg-win-p tg) (tt-defines "__WINT_TYPE__ unsigned short" "__WINT_MAX__ 65535" "__WINT_MIN__ 0"))
+        ((tg-darwin-p tg) (tt-defines "__WINT_TYPE__ int" "__WINT_MAX__ __INT_MAX__" "__WINT_MIN__ (-__WINT_MAX__-1)"))
+        (t (tt-defines "__WINT_TYPE__ unsigned int" "__WINT_MAX__ 4294967295U" "__WINT_MIN__ 0U")))
+  (if (tg-win-p tg) (tt-defines "__WINT_WIDTH__ 16" "__SIZEOF_WINT_T__ 2") (tt-defines "__WINT_WIDTH__ 32" "__SIZEOF_WINT_T__ 4"))
   ;; <float.h>'s values of float and double, which are IEEE 754's binary32 and binary64 on every target [GCC16]
   (tt-defines
     "__FLT_RADIX__ 2"
@@ -1300,6 +1348,12 @@
     "__DBL_MIN_10_EXP__ (-307)" "__DBL_MAX_10_EXP__ 308"
     "__DBL_MAX__ 1.79769313486231570815e+308" "__DBL_MIN__ 2.22507385850720138309e-308"
     "__DBL_EPSILON__ 2.22044604925031308085e-16" "__DBL_DENORM_MIN__ 4.94065645841246544177e-324"
+    "__FLT_DECIMAL_DIG__ 9" "__FLT_HAS_DENORM__ 1" "__FLT_HAS_INFINITY__ 1" "__FLT_HAS_QUIET_NAN__ 1"
+    "__FLT_IS_IEC_60559__ 1" "__FLT_NORM_MAX__ __FLT_MAX__" "__FLT_EVAL_METHOD__ 0"
+    "__DBL_DECIMAL_DIG__ 17" "__DBL_HAS_DENORM__ 1" "__DBL_HAS_INFINITY__ 1" "__DBL_HAS_QUIET_NAN__ 1"
+    "__DBL_IS_IEC_60559__ 1" "__DBL_NORM_MAX__ __DBL_MAX__"
+    "__LDBL_HAS_DENORM__ 1" "__LDBL_HAS_INFINITY__ 1" "__LDBL_HAS_QUIET_NAN__ 1" "__LDBL_IS_IEC_60559__ 1"
+    "__LDBL_NORM_MAX__ __LDBL_MAX__"
     ("__SIZEOF_POINTER__ " (:udec (tg-size-ptr tg)))
     ("__SIZEOF_SIZE_T__ " (:udec (tg-size-ptr tg)))
     ("__SIZEOF_WCHAR_T__ " (:udec (tg-size-wchar tg))))
@@ -1318,6 +1372,7 @@
   (when (= (tg-char-signed tg) 0) (predefine "__CHAR_UNSIGNED__" "1"))
   (when (and (= (tg-size-long tg) 8) (= (tg-size-ptr tg) 8))
     (predefine "__LP64__" "1")
+    (predefine "__SIZEOF_INT128__" "16")
     (predefine "_LP64" "1"))
   (predefine-target-own tg))
 

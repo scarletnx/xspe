@@ -1157,6 +1157,21 @@ int main() { return sum(40, 2); }
         string(APPEND many_src "#include \"manyinc/h${k}.h\"\n")
     endforeach()
     check_xcc_run(many_files 42 "${many_src}int main() { return V4999 - 4957; }\n")
+    # the type and limit macros of GCC that <stdint.h> and libstdc++ read, in step with <stdint.h>'s types
+    check_xcc_run(gcc_predefines 42 [=[
+#include <stdint.h>
+template<class T, class U> struct same { static constexpr int v = 0; };
+template<class T> struct same<T, T> { static constexpr int v = 1; };
+static_assert(same<__UINT_LEAST32_TYPE__, uint_least32_t>::v);
+static_assert(same<__INT_FAST16_TYPE__, int_fast16_t>::v);
+static_assert(same<__UINT_FAST32_TYPE__, uint_fast32_t>::v);
+static_assert(same<__INTMAX_TYPE__, intmax_t>::v);
+static_assert(__INTMAX_MAX__ > 0x7fffffff && __INT_LEAST8_MAX__ == 127 && __UINT16_MAX__ == 65535);
+static_assert(__INT_WIDTH__ == 8 * sizeof(int) && __PTRDIFF_MAX__ > 0 && __SIZEOF_WINT_T__ >= 2);
+static_assert(__FLT_HAS_INFINITY__ && __DBL_HAS_QUIET_NAN__ && __DECIMAL_DIG__ >= __DBL_DECIMAL_DIG__);
+static_assert(__DBL_NORM_MAX__ == __DBL_MAX__ && __LDBL_DIG__ >= 15 && __SIG_ATOMIC_MAX__ > 0);
+int main() { return 42; }
+]=])
     # Object layout and constant evaluation
     check_xcc_run(primary_offset 42 [=[
 struct P {
