@@ -58,7 +58,7 @@
      cover's nested forms read each form once, not once for each form above it")
 
   (defun perm-opaque-kind (x)
-    "how PERM-GOAL reads X: :INT, :ALL (a byte-level form: each operand), :ASH or :ROTL (by a constant: the
+    "how PERM-GOAL reads X: :INT, :ALL (a byte-level form: each operand), :ASH or :ROT (by a constant: the
      value operand), or :OPAQUE (a register, a load ...: an operand)"
     (cond ((integerp x) :int)
           ((and (consp x) (member (car x) '(dpb bit-field wrap ldb logand logior logxor lognot if bswap byte)))
@@ -205,12 +205,13 @@
                    (setq m (logior m r))))))))
 
   (defun perm-moves-p (x data)
-    "does X read DATA at a place that is not constant (a gather, not a fixed move): a bit field, an LDB or a
-     shift of it at a place that X computes?"
+    "does X read DATA at a place that is not constant (a gather, not a fixed move): a bit field, an LDB,
+     a shift, or a rotate of it at a place that X computes?"
     (and (consp x) (not (eq (car x) 'quote))
          (or (and (eq (car x) 'bit-field) (eq (second x) data) (not (integerp (third x))))
              (and (eq (car x) 'ldb) (eq (third x) data) (consp (second x)) (not (integerp (third (second x)))))
              (and (eq (car x) 'ash) (tree-has data (second x)) (not (integerp (third x))))
+             (and (member (car x) '(rotl rotr)) (tree-has data (third x)) (not (integerp (fourth x))))
              (and (eq (car x) 'lane-le) (eq (third x) data) (not (integerp (fourth x))))
              (some (lambda (y) (perm-moves-p y data)) (cdr x)))))
 
@@ -695,6 +696,9 @@
        ;; rotate left by n bytes: (k - n) mod 16
        (cons (lambda (k v) (logand (- k v) 15))
              `(vmap 8 (lambda (i s) (logand (wrap 8 (- i s)) 15)) ,(iota #'identity) (vsplat 8 ,n)))
+       ;; rotate right by n bytes: (k + n) mod 16
+       (cons (lambda (k v) (logand (+ k v) 15))
+             `(vmap 8 (lambda (i s) (logand (wrap 8 (+ i s)) 15)) ,(iota #'identity) (vsplat 8 ,n)))
        ;; shift left by n bytes: (k - n) mod 256, bit 7 set where k < n
        (cons (lambda (k v) (logand (- k v) 255))
              `(vmap 8 (lambda (i s) (wrap 8 (- i s))) ,(iota #'identity) (vsplat 8 ,n)))

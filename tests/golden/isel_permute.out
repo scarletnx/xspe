@@ -21,11 +21,11 @@ x86-64: 41 move forms
   low bytes of two interleaved: punpcklbw.xmm.xmm/m128(0 1)#0
   even bytes of two: none
   a byte swap: none
-A64: 20 move forms
+A64: 22 move forms
   dword 0 splatted: none
   down 3 bytes: none
-  rotated 4 bytes: none
-  quadwords swapped: ext-advsimd/q1-swap64(0)#0
+  rotated 4 bytes: ext-advsimd/q1-ror(0)#4 ext-advsimd/q1-rol(0)#12
+  quadwords swapped: ext-advsimd/q1-ror(0)#8 ext-advsimd/q1-rol(0)#8 ext-advsimd/q1-swap64(0)#0
   low bytes zero-extended: zip1-advsimd/q1-s0(0 :zero)#0
   low bytes of two interleaved: zip1-advsimd/q1-s0(0 1)#0
   even bytes of two: uzp1-advsimd/q1-s0(0 1)#0
