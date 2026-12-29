@@ -50,6 +50,8 @@ benchmarks live in `.claude/rules/`.
 - **Read each touched area's README before you edit.** Read `AGENTS.md`, `docs/direction.md` and each touched area's
   `README.md` before you change code. Obey that area's boundary, name and exclusion rules. Do not copy a pattern from
   another area when a local README forbids it.
+  - Read each `README.md` from the touched directory up to the root. A rule can be in a directory above.
+  - Read them again before you open or update a pull request if they are no longer in your context.
 - **Check placement before you write code.** If a helper or identity names no ISA or host, put it in `src/core/`
   (`bits.lisp`, `float.lisp`, `rules.lisp`, `analysis.lisp`, `cost.lisp`). Keep `src/isel/` thin (`src/isel/` net
   `<= 0`). Run `python3 tools/ci/check-placement.py --base origin/main` before you start slow `ctest` runs.
