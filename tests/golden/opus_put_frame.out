@@ -1,0 +1,14 @@
+mono-id-0: 304 samples, 0 differ
+mono-id-at: 311 samples, 0 differ
+stereo-id-0: 608 samples, 0 differ
+stereo-id-at: 634 samples, 0 differ
+stereo-id-60ms: 5778 samples, 0 differ
+stereo-id-base: 538 samples, 0 differ
+stereo-swap: 618 samples, 0 differ
+stereo-swap-base: 614 samples, 0 differ
+mono-to-stereo: 614 samples, 0 differ
+quad-dup: 424 samples, 0 differ
+ms-six-s0: 648 samples, 0 differ
+ms-six-s1: 648 samples, 0 differ
+ms-six-s2: 648 samples, 0 differ
+zero-len: 16 samples, 0 differ

@@ -6,6 +6,7 @@
 set(opus_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_OPUS})
 xspe_lower_run(opus_fixq opus_fixq ${opus_lisp} ${CMAKE_CURRENT_LIST_DIR}/fixq.lisp)
 xspe_lower_run(opus_framing opus_framing ${opus_lisp} ${CMAKE_CURRENT_LIST_DIR}/framing.lisp)
+xspe_lower_run(opus_put_frame opus_put_frame ${opus_lisp} ${CMAKE_CURRENT_LIST_DIR}/putframe.lisp)
 xspe_lower_run(opus_ecround opus_ecround ${opus_lisp} ${CMAKE_CURRENT_LIST_DIR}/ecenc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ecround.lisp)
 # With XSPE_OPUS_VECTORS (cmake/opus.cmake): the vectors against the SHA-1s of RFC 8251 section 11, opus_compare.c
