@@ -201,13 +201,19 @@
       (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(logior (ash 128 16) 64) ,(logior (ash 64 16) 32))
       ,@(quad #x20041) ,@*notice*
       step-23
-      (:jump step-23))))
+      ;; 24: a point of 16 x 16 at (96, 32), whose size the vertex program has to give and does not
+      ,@(into :main #x200000)
+      (NV4097_SET_VIEWPORT_OFFSET 160.0 64.0 0.5 0.0 64.0 32.0 0.5 0.0)
+      (NV4097_SET_VERTEX_ATTRIB_OUTPUT_MASK #x23) (NV4097_SET_POINT_SIZE 16.0)
+      (NV4097_SET_BEGIN_END 1) (NV4097_DRAW_ARRAYS 0) (NV4097_SET_BEGIN_END 0) ,@*notice*
+      step-24
+      (:jump step-24))))
 
 (define-words *stream* (rsx-assemble #x1000 *shared-source*))
 (define-words *fragment-programs* (shared-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *shared-steps* (let ((labels (rsx-assemble-labels #x1000 *shared-source*)))
-                        (loop for k from 1 to 23
+                        (loop for k from 1 to 24
                               collect (cdr (assoc (format nil "STEP-~D" k) labels
                                                   :key #'symbol-name :test #'string=)))))
 
@@ -420,6 +426,10 @@
     (rsx-shared-moved nil tiled (* +pitch+ +h+))
     (shared-run 23)
     (say-within "a draw in a rectangle that does not begin at the surface's corner" tiled 2 64 32 128 64 #xFFAABBCC)
+    (put-picture tiled 2)
+    (rsx-shared-moved nil tiled (* +pitch+ +h+))
+    (shared-run 24)
+    (say-within "a point, its size the register's" tiled 2 88 24 16 16 #xFFAABBCC)
     (host-write-string "put out ") (host-write-udec (if (> (pr-target-evicted *present*) 0) 1 0))
     (host-write-string ", of them lost ") (host-write-udec (pr-target-lost *present*))
     (host-write-string ", begun from memory ") (host-write-udec *rsx-begun*) (host-newline)
