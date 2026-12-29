@@ -24,6 +24,9 @@
  *   (%form-digest NAME TAG) -> as %INPUT-DIGEST, but of each file loaded with a tagged form only the
  *                            forms that are TAG's or no other tag's: one instruction's digest, which an
  *                            edit of another instruction's form does not change
+ *   (%form-lines X)        -> a string: the file and line of each cons of X, for a cache that keeps X printed
+ *   (%form-lines-set X S)  -> X, read back from what was printed, its conses given the files and lines of S; S
+ *                            NIL: none, so that an error names the form around them
  *
  * What the Lisp reads from the cache is no input of the digest: a search that ran and one that was
  * read back leave the same notes for what comes after.
@@ -1252,8 +1255,200 @@ DEF(p_cache_names)
 	return l;
 }
 
+/* the conses of a form in one order, which its printed and read copy has too: each once, the CAR's before the CDR's */
+typedef struct cons_walk {
+	unsigned char *seen; /* a bit for each cons */
+	L *todo;
+	size_t n, cap;
+} cons_walk;
+
+static void cons_walk_push(cons_walk *w, L x, L form)
+{
+	if (w->n == w->cap) {
+		size_t cap = w->cap ? w->cap * 2 : 256;
+		L *p = realloc(w->todo, cap * sizeof *p);
+		if (!p)
+			ctil_error(form, "%%form-lines: no memory");
+		w->todo = p;
+		w->cap = cap;
+	}
+	w->todo[w->n++] = x;
+}
+
+static void cons_walk_begin(cons_walk *w, L x, L form)
+{
+	memset(w, 0, sizeof *w);
+	w->seen = calloc((size_t)CTIL_MAX_CONS / 8 + 1, 1);
+	if (!w->seen)
+		ctil_error(form, "%%form-lines: no memory");
+	cons_walk_push(w, x, form);
+}
+
+/* the next cons, or ABSENT at the end, when what the walk took is given back */
+static L cons_walk_next(cons_walk *w, L form)
+{
+	while (w->n) {
+		L x = w->todo[--w->n];
+		uint32_t i;
+		if (x == NIL || !CONSP(x))
+			continue;
+		i = H_IDX(x);
+		if (w->seen[i >> 3] >> (i & 7) & 1)
+			continue;
+		w->seen[i >> 3] |= (unsigned char)(1 << (i & 7));
+		cons_walk_push(w, CDR(x), form);
+		cons_walk_push(w, CAR(x), form);
+		return x;
+	}
+	free(w->seen);
+	free(w->todo);
+	return ABSENT;
+}
+
+typedef struct text_buf {
+	char *p;
+	size_t n, cap;
+} text_buf;
+
+static void text_add(text_buf *b, const char *s, L form)
+{
+	size_t n = strlen(s);
+	if (b->n + n + 1 > b->cap) {
+		size_t cap = (b->cap + n + 1) * 2;
+		char *p = realloc(b->p, cap);
+		if (!p)
+			ctil_error(form, "%%form-lines: no memory");
+		b->p = p;
+		b->cap = cap;
+	}
+	memcpy(b->p + b->n, s, n + 1);
+	b->n += n;
+}
+
+/* a path's last four names: enough to tell the tree's files apart, and nothing of where the tree is */
+static const char *path_tail(const char *path)
+{
+	const char *p = path + strlen(path);
+	int names = 0;
+	while (p > path) {
+		if ((p[-1] == '/' || p[-1] == '\\') && ++names == 4)
+			break;
+		p--;
+	}
+	return p;
+}
+
+/* the text: runs of conses with the same place, "FILE LINE COUNT;" (FILE 0: no place), and at a file's first run its
+ * name before that, "=FILE NAME;" */
+DEF(p_form_lines)
+{
+	cons_walk w;
+	text_buf b = {0, 0, 0};
+	unsigned char *named = calloc(65536, 1);
+	unsigned file = 0, line = 0;
+	size_t run = 0;
+	char s[64];
+	L x, r;
+	if (!named)
+		ctil_error(form, "%%form-lines: no memory");
+	text_add(&b, "", form);
+	cons_walk_begin(&w, A0, form);
+	for (;;) {
+		unsigned f = 0, l = 0;
+		x = cons_walk_next(&w, form);
+		if (x != ABSENT && OBJ_FILE(x) && OBJ_LINE(x)) {
+			f = OBJ_FILE(x);
+			l = OBJ_LINE(x);
+		}
+		if (run && (x == ABSENT || f != file || l != line)) {
+			if (file && !named[file]) {
+				named[file] = 1;
+				snprintf(s, sizeof s, "=%u ", file);
+				text_add(&b, s, form);
+				text_add(&b, path_tail(ctil_file_name((int)file)), form);
+				text_add(&b, ";", form);
+			}
+			snprintf(s, sizeof s, "%u %u %lu;", file, line, (unsigned long)run);
+			text_add(&b, s, form);
+			run = 0;
+		}
+		if (x == ABSENT)
+			break;
+		file = f;
+		line = l;
+		run++;
+	}
+	r = mk_str(b.p, b.n);
+	free(b.p);
+	free(named);
+	return r;
+}
+
+DEF(p_form_lines_set)
+{
+	cons_walk w;
+	const char *p = "", *end;
+	size_t n = 0;
+	unsigned short *id = calloc(65536, sizeof *id); /* a file's number in the text -> here */
+	unsigned file = 0, line = 0;
+	unsigned long run = 0;
+	L x;
+	if (!id)
+		ctil_error(form, "%%form-lines-set: no memory");
+	if (A1 != NIL)
+		p = string_arg(A1, &n, form);
+	end = p + n;
+	cons_walk_begin(&w, A0, form);
+	while ((x = cons_walk_next(&w, form)) != ABSENT) {
+		while (!run && p < end) {
+			char *q;
+			if (*p == '=') {
+				char name[1024];
+				const char *tail;
+				unsigned long f = strtoul(p + 1, &q, 10);
+				const char *e = memchr(q, ';', (size_t)(end - q));
+				size_t m = e ? (size_t)(e - q) : 0;
+				if (!e || m < 2 || m > sizeof name || f > 65535)
+					ctil_error(form, "%%form-lines-set: not a text of %%form-lines");
+				memcpy(name, q + 1, m - 1);
+				name[m - 1] = 0;
+				/* the first of the four names may be the folder of the tree that wrote it: then without it */
+				tail = name;
+				while (!(id[f] = (unsigned short)ctil_file_by_tail(tail, (int)f))) {
+					while (*tail && *tail != '/' && *tail != '\\')
+						tail++;
+					if (!*tail)
+						break;
+					tail++;
+				}
+				p = e + 1;
+				continue;
+			}
+			file = (unsigned)strtoul(p, &q, 10);
+			line = (unsigned)strtoul(q, &q, 10);
+			run = strtoul(q, &q, 10);
+			if (file > 65535 || q >= end || *q != ';')
+				ctil_error(form, "%%form-lines-set: not a text of %%form-lines");
+			p = q + 1;
+		}
+		OBJ_FILE(x) = 0;
+		OBJ_LINE(x) = 0;
+		if (run) {
+			run--;
+			if (id[file]) {
+				OBJ_FILE(x) = id[file];
+				OBJ_LINE(x) = line;
+			}
+		}
+	}
+	free(id);
+	return A0;
+}
+
 void digest_init(void)
 {
+	defprim("%FORM-LINES", p_form_lines, 1, 1);
+	defprim("%FORM-LINES-SET", p_form_lines_set, 2, 2);
 	defprim("%CACHE-NAMES", p_cache_names, 1, 1);
 	defprim("%INPUT-DIGEST", p_input_digest, 1, 1);
 	defprim("%CTIL-BUILD", p_ctil_build, 0, 0);
