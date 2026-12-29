@@ -25,6 +25,16 @@
   (declare (type u32 addr))
   (ram-backing-addr addr))
 
+(defun cafe-hw-flat-ram-p (a0 a1)
+  "1 when MSR[DR]=0 and backing RAM range [A0, A1] lies inside one flat non-code region (MEM0, MEM2, or overlay)."
+  (declare (type u32 a0 a1))
+  (if (and (= (logand (ppu-msr (cur-cpu)) #x10) 0)
+           (<= a0 a1)
+           (or (and (>= a0 +mem2-base+) (< a1 (+ +mem2-base+ +mem2-size+)))
+               (and (>= a0 +mem0-base+) (< a1 (+ +mem0-base+ +mem0-size+)))
+               (and (>= a0 +overlay-ram+) (< a1 (+ +overlay-ram+ +overlay-size+)))))
+      1 0))
+
 (defun cafe-hw-mem-base (kind)
   "Base guest address of memory arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG, 9: Overlay)."
   (declare (type u32 kind))

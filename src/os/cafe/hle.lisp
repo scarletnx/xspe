@@ -26,7 +26,7 @@
 ;;; ---- what a board gives (src/sys/wiiu/cafehw.lisp) -------------------------------------------
 ;;; The screen is 0 (the TV) or 1 (the GamePad). The TV's format is 0 (RGBA8888) or 1 (RGB565).
 
-(declaim (notinline cafe-hw-read8 cafe-hw-write8 cafe-hw-read32 cafe-hw-write32 cafe-hw-backing
+(declaim (notinline cafe-hw-read8 cafe-hw-write8 cafe-hw-read32 cafe-hw-write32 cafe-hw-backing cafe-hw-flat-ram-p
                     cafe-hw-mem-base cafe-hw-mem-size cafe-hw-exit
                     cafe-hw-fb cafe-hw-fb-width cafe-hw-fb-height cafe-hw-fb-stride cafe-hw-set-fb
                     cafe-hw-set-screen-buffer cafe-hw-set-tv-size cafe-hw-set-tv-format cafe-hw-set-enable
@@ -60,6 +60,11 @@
   "the backing address of guest RAM at ADDR, or #xFFFFFFFF"
   (declare (ignorable addr))
   (error "CAFE-HW-BACKING: the board defines none"))
+
+(defun cafe-hw-flat-ram-p (a0 a1)
+  "1 when data translation is off and backing-RAM range [A0, A1] lies in one flat non-code RAM region"
+  (declare (type u32 a0 a1) (ignorable a0 a1))
+  0)
 
 (defun cafe-hw-mem-base (kind)
   "the guest base address of arena KIND (1: MEM1, 2: MEM2, 8: MEM0/FG)"
@@ -514,12 +519,9 @@
   (cafe-heap-alloc *cafe-base-mem2* size (if (= align 0) 64 align)))
 
 (defun cafe-flat-ram-span-p (a0 a1)
-  "1 when backing RAM range [A0, A1] lies inside one flat non-code RAM region (MEM0, MEM2, or overlay), else 0."
+  "1 when data translation is off and backing RAM range [A0, A1] lies inside one flat non-code RAM region, else 0."
   (declare (type u32 a0 a1))
-  (if (or (and (>= a0 #x10000000) (< a1 #x50000000))
-          (and (>= a0 #x08000000) (< a1 #x08300000))
-          (and (>= a0 #xA0000000) (< a1 #xBC000000)))
-      1 0))
+  (if (and (<= a0 a1) (= (cafe-hw-flat-ram-p a0 a1) 1)) 1 0))
 
 (defun cafe-mem-move (dst src size)
   "Overlap-safe copy from guest SRC to DST, using 64-bit flat backing RAM words when contiguous."
@@ -540,7 +542,7 @@
                    (= (cafe-flat-ram-span-p s0 s1) 1)
                    (= (wrap 32 (- d1 d0)) last)
                    (= (wrap 32 (- s1 s0)) last))
-          (if (and (> d0 s0) (< d0 (+ s0 size)))
+          (if (and (> d0 s0) (<= d0 s1))
               (let ((i size))
                 (declare (type u32 i))
                 (loop while (>= i 8) do

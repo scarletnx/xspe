@@ -118,7 +118,7 @@
     #:+cafe-os-wait-event-timeout+ #:+cafe-os-wait-rendezvous-timeout+
     #:+cafe-gx2-set-so-enable+ #:+cafe-gx2-set-so-buf+ #:+cafe-gx2-set-so-ctx+ #:+cafe-gx2-save-so-ctx+
     ;; what a board defines (hle.lisp)
-    #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
+    #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing #:cafe-hw-flat-ram-p
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
     #:cafe-hw-fb-width #:cafe-hw-fb-height #:cafe-hw-fb-stride #:cafe-hw-set-fb #:cafe-hw-set-screen-buffer
     #:cafe-hw-set-tv-size #:cafe-hw-set-tv-format #:cafe-hw-set-enable #:cafe-hw-flip #:cafe-hw-vsync

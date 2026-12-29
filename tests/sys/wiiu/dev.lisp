@@ -1950,10 +1950,33 @@
     (chk "memmove64-ov-3" (wiiu-read8 (+ buf 3)) 1)
     (chk "memmove64-ov-11" (wiiu-read8 (+ buf 11)) 9)
     (chk "memmove64-ov-23" (wiiu-read8 (+ buf 23)) 21)
-    ;; Region boundary guard: MEM0..MEM2 gap and MEM1/code must reject flat fast path
+    ;; Region boundary guard: MEM0..MEM2 gap, reversed/wrapping range, and MEM1/code must reject flat fast path
     (chk "flat-span-mem2" (os.cafe::cafe-flat-ram-span-p #x10000000 #x1000FFFF) 1)
     (chk "flat-span-cross-gap" (os.cafe::cafe-flat-ram-span-p #x082FF000 #x10000FFF) 0)
+    (chk "flat-span-reversed" (os.cafe::cafe-flat-ram-span-p #x10001000 #x08200000) 0)
     (chk "flat-span-code" (os.cafe::cafe-flat-ram-span-p #x02000000 #x020000FF) 0))
+
+  ;; MSR[DR]=1 + remapping DBAT: cafe-mem-set / cafe-mem-move must translate through DBAT, not bypass to raw backing RAM
+  (let ((c (cur-cpu))
+        (ea #x20000000)
+        (pa #x10340000))
+    (wiiu-write8 ea #x11)
+    (wiiu-write8 pa #x22)
+    ;; DBAT0: BEPI=#x20000000, BL=128 KiB (0), Vs=1, Vp=1 -> BRPN=#x10340000, PP=RW (2)
+    (setf (aref (ppu-spr c) 536) (logior ea 3)
+          (aref (ppu-spr c) 537) (logior pa 2)
+          (ppu-msr c) (logior (ppu-msr c) #x10))
+    (chk "flat-span-dr1-off" (os.cafe::cafe-flat-ram-span-p pa (+ pa 31)) 0)
+    (os.cafe::cafe-mem-set ea #x7C 16)
+    (chk "memset-dr1-pa" (wiiu-read8 pa) #x7C)
+    (chk "memset-dr1-pa-15" (wiiu-read8 (+ pa 15)) #x7C)
+    (chk "memset-dr1-ea-untouched" (wiiu-read8 ea) #x11)
+    (os.cafe::cafe-mem-move (+ ea 32) ea 16)
+    (chk "memmove-dr1-pa-32" (wiiu-read8 (+ pa 32)) #x7C)
+    (chk "memmove-dr1-ea-32-untouched" (wiiu-read8 (+ ea 32)) 0)
+    (setf (ppu-msr c) (logand (ppu-msr c) (lognot #x10))
+          (aref (ppu-spr c) 536) 0
+          (aref (ppu-spr c) 537) 0))
 
   ;; translate-ea fast path: bypasses BAT lookup when MSR[DR]/MSR[IR] is 0, translates when 1
   (let ((c (cur-cpu)))
