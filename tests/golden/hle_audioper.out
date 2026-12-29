@@ -10,4 +10,13 @@ ok active notify queue arms period deadline
 ok exited process drops audio deadline
 ok waiting thread keeps audio deadline
 ok host gap floors overdue audio deadline
+ok exact periods-due at period 2 boundary
+ok exact periods-due 1 us before period 2
+ok 300 single forgets keep exact period 301..303 timestamps
+ok 150 double forgets keep exact timestamp
+ok 40 ms silent stall drains all 7 periods with 0 forgotten
+ok ten 40 ms silent stalls forget 0 periods
+ok 3 written blocks drain 3 and hold empty block 4
+ok 5500 us elapsed drains exactly 2 empty periods at 2667 us gap
+ok separate empty-period polls stay at least 2667 us apart
 [exit 0]

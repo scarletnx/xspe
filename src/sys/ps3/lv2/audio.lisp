@@ -83,7 +83,7 @@
          (type (simple-array (unsigned-byte 64) (8)) *audio-port-attr* *audio-port-counter*
                *audio-port-stamp*)
          (type (unsigned-byte 32) *audio-init* *audio-area*)
-         (type (unsigned-byte 8) *audio-said*)
+         (type (unsigned-byte 8) *audio-said* *audio-start-rem*)
          (type (unsigned-byte 64) *audio-counter* *audio-start-usec* *audio-forgotten* *audio-last-usec*))
 (defparameter *audio-port-state* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *audio-port-channels* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -96,6 +96,7 @@
 (defparameter *audio-init* 0)
 (defparameter *audio-area* 0)
 (defparameter *audio-said* 0)          ; one-time notices bitmask
+(defparameter *audio-start-rem* 0)     ; exact 1/3 us remainder of *audio-start-usec* (0..2)
 (defparameter *audio-counter* 0)       ; periods since cellAudioInit
 (defparameter *audio-start-usec* 0)    ; the clock at period 0
 (defparameter *audio-forgotten* 0)     ; periods due that no update ran, since cellAudioInit
@@ -166,8 +167,8 @@
                      (if (logtest flags cell_audio_eventflag_beforemix) (aref *audio-notify-source* i) 0))))))))
 
 (defun audio-reset ()
-  (setq *audio-init* 0 *audio-area* 0 *audio-said* 0 *audio-counter* 0 *audio-start-usec* 0
-        *audio-forgotten* 0 *audio-last-usec* 0)
+  (setq *audio-init* 0 *audio-area* 0 *audio-said* 0 *audio-start-rem* 0
+        *audio-counter* 0 *audio-start-usec* 0 *audio-forgotten* 0 *audio-last-usec* 0)
   (audio-notify-reset)
   (dotimes (p audio-port-count)
     (setf (aref *audio-port-state* p) audio-closed)))
@@ -216,9 +217,10 @@
   (audio-notify-send))
 
 (defun audio-period-start (k)
-  "the clock at which period K begins"
+  "the clock at which period K begins (preserving the exact 1/3 us remainder in *AUDIO-START-REM*)"
   (declare (type (unsigned-byte 64) k))
-  (wrap 64 (+ *audio-start-usec* (floor (* (ldb (byte 48 0) k) audio-period-usec-x3) 3))))
+  (wrap 64 (+ *audio-start-usec*
+              (floor (+ *audio-start-rem* (* (ldb (byte 48 0) k) audio-period-usec-x3)) 3))))
 
 (defun audio-deadline-needed-p ()
   "T when the audio server needs a platform deadline: initialised, at least one started port
@@ -246,17 +248,22 @@
 (defun audio-periods-due (now)
   "the periods due at the clock NOW and not run yet"
   (declare (type (unsigned-byte 64) now))
-  (let ((next (audio-period-start (+ *audio-counter* 1))))
-    (declare (type (unsigned-byte 64) next))
+  (let* ((k (ldb (byte 48 0) (+ *audio-counter* 1)))
+         (num (+ *audio-start-rem* (* k audio-period-usec-x3)))
+         (next (wrap 64 (+ *audio-start-usec* (floor num 3)))))
+    (declare (type (unsigned-byte 64) k num next))
     (if (< now next)
         0
-        (+ 1 (floor (* (- now next) 3) audio-period-usec-x3)))))
+        (+ 1 (floor (+ (* (- now next) 3) (- 2 (mod num 3))) audio-period-usec-x3)))))
 
 (defun audio-forget (n)
-  "the N periods due first are not run: the ones after them keep their times"
+  "the N periods due first are not run: the ones after them keep their exact times"
   (declare (type (unsigned-byte 64) n))
-  (setq *audio-forgotten* (wrap 64 (+ *audio-forgotten* n))
-        *audio-start-usec* (wrap 64 (+ *audio-start-usec* (floor (* (ldb (byte 48 0) n) audio-period-usec-x3) 3))))
+  (let ((num (+ *audio-start-rem* (* (ldb (byte 48 0) n) audio-period-usec-x3))))
+    (declare (type (unsigned-byte 64) num))
+    (setq *audio-forgotten* (wrap 64 (+ *audio-forgotten* n))
+          *audio-start-usec* (wrap 64 (+ *audio-start-usec* (floor num 3)))
+          *audio-start-rem* (ldb (byte 8 0) (mod num 3))))
   nil)
 
 (defun audio-block-written-p ()
@@ -269,20 +276,31 @@
           (return t))))))
 
 (defun audio-update-host (now)
-  "host threads: the periods due whose block is written, at once; one whose block is empty only half a
-   period or more after the last period; the ones past AUDIO-MAX-CATCH-UP forgotten"
+  "host threads: periods due whose block is written run at once; periods whose block is empty
+   drain proportionally at one period per AUDIO-HOST-GAP elapsed since the last period; periods
+   past AUDIO-MAX-CATCH-UP are forgotten"
   (declare (type (unsigned-byte 64) now))
-  (let ((due (audio-periods-due now)))
-    (declare (type (unsigned-byte 64) due))
+  (let ((due (audio-periods-due now))
+        (last-us *audio-last-usec*) (last-rem 0))
+    (declare (type (unsigned-byte 64) due last-us) (type (unsigned-byte 8) last-rem))
     (when (> due audio-max-catch-up)
       (audio-forget (- due audio-max-catch-up))
       (setq due audio-max-catch-up))
-    (loop
-      (unless (and (> due 0)
-                   (or (>= (* (- now *audio-last-usec*) 3) audio-host-gap-usec-x3) (audio-block-written-p)))
-        (return))
-      (audio-period now)
-      (setq *audio-last-usec* now due (- due 1))))
+    (loop while (> due 0) do
+      (let ((written (audio-block-written-p)))
+        (unless (or written
+                    (and (>= now last-us)
+                         (>= (* (- now last-us) 3) (+ audio-host-gap-usec-x3 last-rem))))
+          (return))
+        (setq *audio-last-usec* now)
+        (audio-period now)
+        (setq due (- due 1))
+        (if (or written (= due 0) (< now last-us))
+            (setq last-us now last-rem 0)
+            (let ((g (+ last-rem audio-host-gap-usec-x3)))
+              (declare (type (unsigned-byte 64) g))
+              (setq last-us (wrap 64 (+ last-us (floor g 3)))
+                    last-rem (ldb (byte 8 0) (mod g 3))))))))
   nil)
 
 (defun audio-update-all (now)
@@ -293,11 +311,9 @@
     (loop while (and (< n audio-max-catch-up) (>= now (audio-period-start (+ *audio-counter* 1)))) do
       (audio-period now)
       (setq n (+ n 1)))
-    ;; far behind (the emulator was stopped): forget the missed periods
+    ;; far behind (the emulator was stopped): forget the missed periods without losing phase
     (when (>= now (audio-period-start (+ *audio-counter* 1)))
-      (setq *audio-forgotten* (wrap 64 (+ *audio-forgotten* (audio-periods-due now)))
-            *audio-start-usec*
-            (wrap 64 (- now (floor (* (ldb (byte 48 0) *audio-counter*) audio-period-usec-x3) 3))))))
+      (audio-forget (audio-periods-due now))))
   nil)
 
 ;; run the periods that are due by the clock
@@ -325,8 +341,10 @@
   (when (/= *audio-init* 0) (return-from hle cell_audio_error_already_init))
   (let ((a (hle-alloc audio-area-size #x10000)))
     (when (= a 0) (return-from hle cell_audio_error_audiosystem))
-    (setq *audio-area* a *audio-init* 1 *audio-counter* 0 *audio-start-usec* (clock-now) *audio-forgotten* 0
-          *audio-last-usec* 0)
+    (let ((now (clock-now)))
+      (declare (type (unsigned-byte 64) now))
+      (setq *audio-area* a *audio-init* 1 *audio-counter* 0 *audio-start-usec* now *audio-start-rem* 0
+            *audio-forgotten* 0 *audio-last-usec* now))
     (audio-notify-reset)
     (dotimes (p audio-port-count) (setf (aref *audio-port-state* p) audio-closed))
     cell_ok))

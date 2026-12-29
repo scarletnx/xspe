@@ -3,7 +3,7 @@ periods still owed at that moment, 6 or more: 1
 periods the next updates ran, one after the other with no wait: 6
 the closest two of those periods, half a period (2667 us) apart or more: 1
 periods the update ran after 16 ms held up, two blocks written ahead: 2
-periods the update ran after 200 ms held up, no block written: 1
-periods still owed at that moment: 31
+periods the update ran after 200 ms held up, no block written: 32
+periods still owed at that moment: 0
 the ones before those forgotten, 5 or more: 1
 run: audio: 3 of 12 periods forgotten (a late update owes 32 at most on host threads)
