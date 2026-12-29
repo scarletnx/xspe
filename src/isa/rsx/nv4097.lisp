@@ -1015,7 +1015,7 @@
       (rsx-when-due (rsx)
         (setq *rsx-report-addr* 0)
         (rsx-event rsx +rsx-event-report-sync+)
-        (rsx-tell addr value)
+        (rsx-signal rsx addr value)
         (rsx-stream-note-signal rsx +rsx-q-3d+ addr value)))))
 
 (defmethod-rsx NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE #x1D70 (value)
@@ -1026,7 +1026,7 @@
       (setf (rsx-sync-addr rsx) 0 (rsx-sync-rows rsx) 0)
       (rsx-event rsx +rsx-event-sync+)
       (rsx-with-label (rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET) addr)
-        (rsx-tell addr swapped)
+        (rsx-signal rsx addr swapped)
         (rsx-stream-note-signal rsx +rsx-q-3d+ addr swapped)))))
 
 ;;; ---- reports ------------------------------------------------------------------------------------
@@ -1059,6 +1059,7 @@
         (kind (ldb (byte 8 24) value)))
     (unless (= a 0)
       (rsx-when-due (rsx)
+        (rsx-read-ahead rsx)
         (if (= kind rsx-report-zpass)
             (progn
               (setq *rsx-report-addr* a *rsx-report-handled* 0)

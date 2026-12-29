@@ -1,0 +1,30 @@
+a back end's semaphore: 485 old, 115 new, idle
+a texture read's semaphore: 485 old, 115 new, idle
+the front end's semaphore: 485 old, 115 new, idle
+the reference: 485 old, 115 new, idle
+a report: 485 old, 115 new, idle
+a word into main memory: 485 old, 115 new, idle
+a word into local memory: 0 old, 600 new, idle
+nothing that a processor sees: 0 old, 600 new, idle
+a release, 100 slots: 100 old, 0 new, limit
+and a second one: 496 old, 104 new, idle
+pixels: 508 words, 496 arguments, as on the console, idle
+labels: 727 words, 484 arguments, as on the console, idle
+a list 32 bytes on: 500 words, 488 arguments, as on the console, idle
+a list 100 bytes on: 508 words, 496 arguments, as on the console, idle
+past a jump: 609 words, 496 arguments, as on the console, idle
+through a call: 594 words, 485 arguments, as on the console, idle
+PUT in the middle: 88 words, 71 arguments, as on the console, idle
+labels and empty headers: 1191 words, 78 arguments, as on the console, idle
+through a jump: 30 old, 0 new, idle
+through a call and its return: 30 old, 0 new, idle
+from within a called list: 20 old, 0 new, idle
+PUT after five slots: 5 old, 5 new, idle
+up to a jump to itself: 5 old, 0 new, limit
+at the jump: spin
+once it is written over: 0 old, 5 new, idle
+the acquire of 9, the label 10: blocked
+the label 9: 5 old, 0 new, idle
+a command of 600 arguments: idle, the last 80000259, 0 words ahead
+GET moved by one slot: 0 old, 9 new, idle
+[exit 0]

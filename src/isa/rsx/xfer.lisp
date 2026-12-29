@@ -17,6 +17,7 @@
   (unless (= dma 0)
     (let ((a (rsx-address rsx dma 0)))
       (unless (= a 0)
+        (rsx-read-ahead rsx)
         (mem-write 64 a (rsx-commands rsx))
         (mem-write 32 (wrap 32 (+ a 8)) 0)
         (mem-write 32 (wrap 32 (+ a 12)) 0))))
@@ -30,6 +31,12 @@
           (rsx-sync-row rsx) row-bytes (rsx-sync-rows rsx) rows)
     (rsx-event rsx kind))
   nil)
+
+;; A processor may wait for a word that a transfer writes, as for a semaphore. It is in main memory: a wait that reads
+;; the RSX's own takes the bus for each look, and most of what goes there are the constants of fragment programs
+(defmacro rsx-transfer-to (rsx address)
+  "a transfer is about to write at ADDRESS"
+  `(when (< ,address (rsx-local-base ,rsx)) (rsx-read-ahead ,rsx)))
 
 ;;; ---- NV0039: memory to memory ----------------------------------------------------------------------
 
@@ -93,6 +100,7 @@
     ;; (wholly-overwritten dense surfaces need no write-back before being dropped)
     (rsx-xfer-rect-event rsx +rsx-event-sync+ src-lo src-stride src-row src-rows)
     (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)
+    (rsx-transfer-to rsx dst-lo)
     (dotimes (line lcnt)
       (let ((src (wrap 32 (+ in (* line pitch-in)))) (dst (wrap 32 (+ out (* line pitch-out)))))
         (rsx-display-wrote rsx dst (* length out-inc))
@@ -212,6 +220,7 @@
         (let ((pre-ev (if (or (= op 1) swz) +rsx-event-sync+ +rsx-event-prepare-write+)))
           (declare (type u8 pre-ev))
           (rsx-xfer-rect-event rsx pre-ev dst-lo dst-stride dst-row dst-rows))
+        (rsx-transfer-to rsx dst-lo)
         (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)))
     (unless skip
       (let* ((row-words (if (and (> in-w 0) (> bpp 0)) (max 1 (ash (* in-w bpp) -2)) 0))
@@ -327,6 +336,7 @@
                      (type u8 dst-pre-ev))
             (rsx-xfer-rect-event rsx +rsx-event-sync+ src s-stride src-row in-h)
             (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)
+            (rsx-transfer-to rsx dst-lo)
             (cond
               (is-swz
                (dotimes (y h-clip)

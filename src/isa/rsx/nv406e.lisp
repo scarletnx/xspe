@@ -32,7 +32,7 @@
   "the value at REF of the control registers (once everything before is done)"
   (setq *rsx-report-addr* 0)
   (rsx-event rsx +rsx-event-report-sync+)
-  (rsx-tell (+ (rsx-control rsx) 8) value))
+  (rsx-signal rsx (+ (rsx-control rsx) 8) value))
 
 (defun rsx-semaphore-406e (rsx)
   (declare (type rsx rsx))
@@ -63,7 +63,7 @@
             (setf (rsx-display-waits rsx) (+ (rsx-display-waits rsx) 1)))
           (setq *rsx-report-addr* 0)
           (rsx-event rsx +rsx-event-report-sync+)
-          (rsx-tell addr word)
+          (rsx-signal rsx addr word)
           (rsx-stream-note-signal rsx +rsx-q-sync+ addr word))))))
 
 ;;; ---- the GCM driver's methods (the hypervisor's, in the real system) --------------------------------
@@ -81,6 +81,7 @@
       (progn
         (setq *rsx-report-addr* 0)
         (rsx-event rsx +rsx-event-report-sync+)
+        (rsx-read-ahead rsx)
         (setf (aref (rsx-user-causes rsx) (mod (+ (rsx-user-head rsx) (rsx-user-count rsx)) rsx-user-max)) cause)
         (setf (rsx-user-count rsx) (+ (rsx-user-count rsx) 1)))))
 
@@ -241,6 +242,7 @@
    FLIP-SYNC 1 the flip is done at the display's next vblank (RSX-VBLANK), and the FIFO goes on meanwhile"
   (declare (type rsx rsx) (type u32 buffer))
   (rsx-stream-flush rsx)
+  (rsx-read-ahead rsx)
   (setf (rsx-flip-wait rsx) (rsx-flip-sync rsx))
   (rsx-flip rsx buffer))
 

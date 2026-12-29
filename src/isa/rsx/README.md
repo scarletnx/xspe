@@ -326,6 +326,43 @@ jumps, call (`..10`, one level, as the RSX) and return (`0x00020000`).
 The method field includes the subchannel bits, and the classes sit one per
 subchannel, so the address alone names the method.
 
+### How far the FIFO reads ahead
+
+The RSX's front end fetches the commands into a queue, and the units behind it take them from there. So the words
+behind a command are out of memory for some time before they run, and a program may write over a list as soon as it sees
+the label at its end, with the list's last words still to run. A processor that reads each word when it runs it takes
+the new list's words for the old one's.
+
+`rsx-read-ahead` does that reading where it can be told apart: before a command does something that the PPU or an SPU
+can see (`rsx-signal`: a semaphore's release, the reference, a report, a notifier, a transfer into main memory). The
+words of the queue then run whatever memory holds. GET moved by the program empties it.
+
+How far it reads is a console's, measured by Amberlith's suite `rsxfifo` (1.32.0, 11415e8, on 2026-12-28): a list of a
+label, a wait that holds the RSX and many small writes, which the PPU writes over once it has seen the label. The writes
+that land with their old value had been read. All rounds of a case agree but for the last row:
+
+| Behind the label | Words read | Arguments among them |
+|---|---|---|
+| rows of 240 pixels | 508 | 496 |
+| the same, the list 32 bytes behind a multiple of 128 | 500 | 488 |
+| the same, 100 bytes behind it | 508 | 496 |
+| labels, 3 words with 2 arguments each | 727 | 484 |
+| short rows, past a jump | 609 | 496 |
+| short rows, through a call and its return | 594 | 485 |
+| short rows, PUT behind the third | 88, all up to PUT | 71 |
+| a label and 29 empty headers, in turn | 1191 in 14 of 16 rounds, 1799 and 2599 in two | 78 |
+
+The numbers go up to the last write that was read, so the reading ended there or within the headers that follow. One
+rule gives the first seven of them exactly: the front end reads aligned pieces of 128 bytes, and asks for the next one
+only while its queue has a place for each word of it; an argument takes a place, a header, a jump and a call take none.
+Of pieces from 4 to 256 bytes only 128 fits, and the fill at which it stops asking lies between 470 and 484 arguments.
+`+rsx-ahead-methods+` and `+rsx-ahead-piece+` are 512 and 32 words, the sizes within that range that the open sources
+name for this family (envytools' `nv40-pfifo-cache`, nouveau's CACHE1 and its fetch trigger).
+
+Not known: what ended the reading behind the empty headers, which take no place. `+rsx-ahead-most+` is where it ended in
+most rounds. Behind a copy the console had read one piece more than `rsx-read-ahead` does, as the copy's own arguments
+have left the queue by the time the PPU writes; here they still count. What it does at a jump to itself is not measured.
+
 Draws: `SET_BEGIN_END(prim)` sets the topology; each `DRAW_ARRAYS` /
 `DRAW_INDEX_ARRAY` value is a range of up to 256; contiguous ranges are
 merged (a long strip is sent in pieces) and become one `gfx-draw` at a gap

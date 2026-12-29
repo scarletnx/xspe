@@ -27,6 +27,16 @@
 ;;;; every +RSX-GET-EVERY+ commands, and where the run stops, so who waits for
 ;;;; GET to reach PUT sees it. What says "done" to the PPU (REF, a semaphore)
 ;;;; is RSX-TELL's (state.lisp).
+;;;;
+;;;; The RSX is ahead of itself: its front end reads the commands into a
+;;;; queue while the ones before them still run, so a word that the PPU
+;;;; writes over once a semaphore says "done" was read long before where it
+;;;; stands close behind the release, and the old one runs (README.md, "How
+;;;; far the FIFO reads ahead"). Here a word is read when its turn comes,
+;;;; which nobody can tell from outside but by such a write. So the queue is
+;;;; filled right before a command does what a processor can see (a
+;;;; semaphore, REF, a report, a transfer into main memory), and
+;;;; what stands in it is what runs (RSX-READ-AHEAD).
 
 (in-package :isa.rsx)
 
@@ -56,23 +66,99 @@
              target))))
 (definsn rsx-fifo methods "0 ni:1 0 count:11 00 method:14 00"
   (:doc "COUNT arguments to METHOD, the next 4 up unless NI; none is a no-op")
-  (cond ((and (>= put get) (> (+ get 4 (* 4 count)) put))
-         (setf (rsx-status rsx) +rsx-idle+)       ; the arguments are not all there yet
-         get)
-        (t (dotimes (i count (wrap 32 (+ get 4 (* 4 count))))
-             (rsx-method rsx (ldb (byte 16 0) (* 4 (+ method (if (= ni 1) 0 i))))
-                         (mem-read 32 (rsx-fifo-address rsx (+ get 4 (* 4 i)))))
-             (unless (= (rsx-status rsx) +rsx-running+)
-               (return get))))))
+  (let ((behind (wrap 32 (+ get 4 (* 4 count)))))
+    (cond ((and (>= put get) (> (+ get 4 (* 4 count)) put))
+           (setf (rsx-status rsx) +rsx-idle+)       ; the arguments are not all there yet
+           get)
+          (t (setf (rsa-behind (rsx-ahead rsx)) behind)
+             (dotimes (i count behind)
+               (rsx-method rsx (ldb (byte 16 0) (* 4 (+ method (if (= ni 1) 0 i)))) (rsx-fifo-word rsx get (+ i 1)))
+               (unless (= (rsx-status rsx) +rsx-running+)
+                 (return get)))))))
 (define-commands rsx-fifo :run rsx-run-header)
+
+;;; ---- the front end -----------------------------------------------------------------------------------
+
+(declaim (inline rsx-ahead-running))
+(defun rsx-ahead-running (a)
+  "how many words at the front of the queue A are the running command's own: none when it was filled while that one ran"
+  (declare (type rsx-ahead a))
+  (min (rsa-count a) (ash (wrap 32 (- (rsa-behind a) (rsa-get a))) -2)))
+
+(defun rsx-read-ahead (rsx)
+  "read the words behind the command that runs, along the way that they lead: through jumps, a call and its return. They
+   are read by aligned pieces, one more as long as the queue has a place for each of its words. The reading ends at PUT,
+   and before what the command processor stops at: a jump to itself, which the PPU writes over to let the RSX go on, a
+   word that is no command, an offset with no memory"
+  (declare (type rsx rsx))
+  (let ((a (rsx-ahead rsx)) (put (logand (mem-read 32 (rsx-control rsx)) #xFFFFFFFC)))
+    (declare (type rsx-ahead a) (type u32 put))
+    (when (= (rsa-behind a) 1)            ; a method that no command wrote
+      (return-from rsx-read-ahead nil))
+    (order-accesses :ll :ls)              ; the words that this PUT lets through are there to see
+    (when (= (rsa-count a) 0)
+      (setf (rsa-head a) 0 (rsa-methods a) 0 (rsa-get a) (rsa-behind a) (rsa-front a) (rsa-behind a)
+            (rsa-left a) 0 (rsa-return a) (rsx-call-return rsx)))
+    (let* ((own (rsx-ahead-running a))    ; the running command's words, and its arguments, have left the queue
+           (words (+ own +rsx-ahead-most+))
+           (methods (+ (if (= own 0) 0 (- own 1)) (- +rsx-ahead-methods+ +rsx-ahead-piece+)))
+           (piece t))                     ; does a piece begin at FRONT?
+      (declare (type u32 own words methods))
+      (loop until (or (= (rsa-front a) put)
+                      (and piece (or (> (rsa-methods a) methods) (>= (rsa-count a) words)))) do
+        (let* ((front (rsa-front a)) (at (rsx-fifo-address rsx front)) (behind (wrap 32 (+ front 4))) (next behind))
+          (declare (type u32 front at behind next))
+          (when (= at 0) (return))
+          (let ((word (mem-read 32 at)))
+            (declare (type u32 word))
+            (if (> (rsa-left a) 0)
+                (setf (rsa-left a) (- (rsa-left a) 1)
+                      (rsa-methods a) (+ (rsa-methods a) 1))
+                (command-case rsx-fifo word
+                  ((old-jump jump) (setq next (ash target 2)))
+                  (call (cond ((= (rsa-return a) 3) (setf (rsa-return a) next) (setq next (ash target 2)))
+                              (t (return))))
+                  (return (cond ((= (rsa-return a) 3) (return))
+                                (t (setq next (rsa-return a)) (setf (rsa-return a) 3))))
+                  (methods (setf (rsa-left a) count))
+                  (t (return))))
+            (when (= next front) (return))
+            (setf (aref (rsa-word a) (mod (+ (rsa-head a) (rsa-count a)) +rsx-ahead-ring+)) word
+                  (rsa-count a) (+ (rsa-count a) 1)
+                  (rsa-front a) next)
+            (setq piece (or (/= next behind) (= (mod (ash next -2) +rsx-ahead-piece+) 0))))))))
+  nil)
+
+(declaim (inline rsx-fifo-word))
+(defun rsx-fifo-word (rsx get k)
+  "word K of the command at GET, 0 its header: the one that the front end read, or the one that is in memory now"
+  (declare (type rsx rsx) (type u32 get k))
+  (let ((a (rsx-ahead rsx)))
+    (if (and (< k (rsa-count a)) (= (rsa-get a) get))
+        (aref (rsa-word a) (mod (+ (rsa-head a) k) +rsx-ahead-ring+))
+        (mem-read 32 (rsx-fifo-address rsx (+ get (* 4 k)))))))
+
+(defun rsx-ahead-ran (a get next)
+  "the command at GET ran, NEXT comes: its words leave the queue A"
+  (declare (type rsx-ahead a) (type u32 get next))
+  (cond ((= (rsa-get a) get)
+         (let ((n (rsx-ahead-running a)))
+           (setf (rsa-head a) (mod (+ (rsa-head a) n) +rsx-ahead-ring+)
+                 (rsa-count a) (- (rsa-count a) n)
+                 (rsa-methods a) (- (rsa-methods a) (if (= n 0) 0 (- n 1)))
+                 (rsa-get a) next)))
+        ((/= (rsa-get a) next) (setf (rsa-count a) 0)))      ; else it was filled while the command ran
+  nil)
 
 (defun rsx-command (rsx get put)
   "run the command at GET (a FIFO offset, PUT the end of the commands) -> the next GET"
   (declare (type rsx rsx) (type u32 get put))
-  (let ((at (rsx-fifo-address rsx get)))
-    (declare (type u32 at))
+  (let ((a (rsx-ahead rsx)) (at (rsx-fifo-address rsx get)))
+    (declare (type rsx-ahead a) (type u32 at))
+    (setf (rsa-behind a) (wrap 32 (+ get 4)))
     (cond ((= at 0) (rsx-fail rsx) get)
-          (t (rsx-run-header rsx get put (mem-read 32 at))))))
+          ((= (rsa-count a) 0) (rsx-run-header rsx get put (mem-read 32 at)))
+          (t (rsx-run-header rsx get put (rsx-fifo-word rsx get 0))))))
 
 (defconstant +rsx-get-every+ 16 "commands between two times that GET goes to memory within a run")
 
@@ -81,10 +167,12 @@
    RSX-STATUS tells why it stopped"
   (declare (type rsx rsx) (type u32 limit))
   (let* ((n 0) (control (rsx-control rsx)) (get (mem-read 32 (+ control 4))) (shown get)
+         (ahead (rsx-ahead rsx))
          (seen 1))                            ; the PUT whose commands are there to see: none yet (PUT is a multiple of 4)
-    (declare (type u32 n control get shown seen))
+    (declare (type u32 n control get shown seen) (type rsx-ahead ahead))
     (setf (rsx-status rsx) +rsx-running+
           (rsx-runs rsx) (wrap 32 (+ (rsx-runs rsx) 1)))
+    (unless (= (rsa-get ahead) get) (setf (rsa-count ahead) 0))       ; somebody moved GET
     (loop
       (let ((put (logand (mem-read 32 control) #xFFFFFFFC)))
         (unless (= put seen)
@@ -99,6 +187,7 @@
         (let ((next (rsx-command rsx get put)))
           (unless (= (rsx-status rsx) +rsx-running+)
             (return))
+          (when (> (rsa-count ahead) 0) (rsx-ahead-ran ahead get next))
           (setq get next n (+ n 1))
           ;; A final GET equal to PUT must follow publication even at a periodic update.
           ;; Never advance GET past a queued ZPASS GET_REPORT before its result is published.
@@ -114,6 +203,7 @@
       (setq *rsx-report-addr* 0)
       (rsx-event rsx +rsx-event-report-sync+))
     (unless (= get shown) (rsx-tell (+ control 4) get))
+    (setf (rsa-behind ahead) 1)
     (when (or (= (rsx-status rsx) +rsx-idle+) (= (rsx-status rsx) +rsx-spin+))
       (rsx-stream-flush rsx))
     n))

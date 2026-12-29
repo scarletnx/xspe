@@ -56,6 +56,23 @@
            (+rsx-q-sync+ 1 "NV406E channel semaphore / host sync queue.")
            (+rsx-q-dma+  2 "NV0039 / NV3089 / NV308A async DMA & texture upload queue.")))
 
+;; what the front end has read of the commands and the command processor has not run (fifo.lisp, RSX-READ-AHEAD)
+(defconstant +rsx-ahead-methods+ 512)   ; the queue's places: an argument takes one, a header, a jump or a call none
+(defconstant +rsx-ahead-piece+ 32)      ; words that are read at a time, aligned, once there is a place for each
+(defconstant +rsx-ahead-most+ 1200)     ; words behind which no piece is read any more, however few places they took
+(defconstant +rsx-ahead-ring+ 4096)     ; those, a piece and the longest command, 2048 words, that is running
+(defstruct (rsx-ahead (:conc-name rsa-))
+  (word (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (4096)))
+  (head 0 :type u32)                    ; the index of the first word
+  (count 0 :type u32)                   ; words that are there
+  (methods 0 :type u32)                 ; and arguments among them
+  (get 0 :type u32)                     ; the FIFO offset of the first word, a command's header
+  (front 0 :type u32)                   ; the FIFO offset of the next word to read
+  (left 0 :type u32)                    ; arguments still to come of the last header that was read
+  (return 3 :type u32)                  ; CALL-RETURN as the words that were read leave it
+  (behind 1 :type u32))                 ; the FIFO offset behind the command that runs; 1, no offset: none does
+
 (defstruct (rsx (:conc-name rsx-))
   (gfx (make-gfx) :type gfx)
   (regs (make-array 16384 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -72,6 +89,7 @@
   ;; the command processor
   (status 0 :type u8)
   (call-return 3 :type u32)             ; 3: no call in progress
+  (ahead (make-rsx-ahead) :type rsx-ahead)
   (commands 0 :type u32)                ; commands processed
   (runs 0 :type u32)                    ; calls of RSX-RUN: no guest code runs inside one between two commands
   ;; the draw being collected between SET_BEGIN_END(primitive) and SET_BEGIN_END(0)
@@ -281,6 +299,7 @@
                          `(rsx-fill (,acc gfx) ,(gff-index f) ,init)
                          `(setf (,acc gfx) ,init))))
                  *gfx-fields*))
+     (let ((a (rsx-ahead rsx))) (setf (rsa-count a) 0 (rsa-behind a) 1))
      (rsx-fill (rsx-regs rsx) 16384 0)
      (rsx-fill (rsx-program rsx) 2176 0)
      (rsx-fill (rsx-constants rsx) 1872 0)
@@ -349,6 +368,11 @@
   "VALUE at ADDRESS, a word the PPU looks at to know that what came before is done (GET, REF, a semaphore): what the RSX
    read and wrote before it keeps before it for the PPU's thread (core's order.lisp)"
   `(progn (order-accesses :ls :ss) (mem-write 32 ,address ,value)))
+
+(defmacro rsx-signal (rsx address value)
+  "RSX-TELL of a word that a command writes: who sees it may write over the commands behind it as well, so what the front
+   end has read of them by then is read before (RSX-READ-AHEAD)"
+  `(progn (rsx-read-ahead ,rsx) (rsx-tell ,address ,value)))
 
 ;; The RSX's own signals (a report, a semaphore it releases) end work that a console's RSX needs time for, while the
 ;; processors run on. Here that work may need none, and a processor's host thread may stand still meanwhile: a system
