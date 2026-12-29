@@ -485,14 +485,15 @@
   (defun layers-apart (part high room number-width rank-width)
     "PART's sprites as rectangles of their own -> a plist, or nil when these words do not hold them. :SEEN what a line's program has to
      know of the sprite that has the dot, ((register bit width) ...) in 24 bits: with whether one has it, a pixel. A sprite on a line is
-     two words: its place in the list and from the bit :AT-BITS on the line; its :LEFT, 16 bits, and its width"
+     two words: its place in the list and from the bit :AT-BITS on the line; its :LEFT, 16 bits, and its width, :WIDE. A width below 0
+     is none. The place goes to the sprite's program in a float with a half on it, exact up to 2^23"
     (let* ((at 0) (at-bits (integer-length (1- room))) (left (layers-range (getf part :left))) (wide (layers-range (getf part :wide))) (around (getf part :around))
            (seen (loop for (reg width) in (list* (list 'sprite-number number-width) (list 'sprite-rank rank-width)
                                                  (loop for (v most) in (getf part :values) collect (list v (max 1 (integer-length most)))))
                        collect (prog1 (list reg at width) (incf at width)))))
-      (when (and (<= at 24) (<= (+ at-bits (integer-length (1- high))) 32) (< (second wide) 65536)
+      (when (and (<= at 24) (<= at-bits 23) (<= (+ at-bits (integer-length (1- high))) 32) (< (second wide) 65536)
                  (if around (<= around 32768) (and (>= (first left) -32768) (< (second left) 32768))))
-        (list :seen seen :at-bits at-bits))))
+        (list :seen seen :at-bits at-bits :wide (if (< (first wide) 0) `(max 0 ,(getf part :wide)) (getf part :wide))))))
 
   ;; ---- what is seen, last
 

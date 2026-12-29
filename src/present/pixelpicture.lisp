@@ -263,7 +263,7 @@
   nil)
 
 (defun pixel-apart (px py)
-  "the word of the picture apart at the pixel (PX, PY): 1 in its lowest byte where a sprite has the dot, and its registers from bit 8 on"
+  "the word of the picture apart at the pixel (PX, PY): 255 in its lowest byte where a sprite has the dot, else 0, and its registers from bit 8 on"
   (declare (type u32 px py))
   (sxf-leaf +sxf-apart+ 0 py px #xFFFFFFFF))
 
@@ -330,7 +330,8 @@
                                   append (list (node v) (if (< i 2) field `(sxg-node "select" has ,field ,(node v)))))
                           ,(node (getf g :taken)) (sxg-node "select" has (sxg-const 1) (sxg-const 0)))))
                (each-sprite (g body)
-                 ;; BODY with X0, X1, Y and AT of each rectangle of G, those in front last: inside the picture, not empty
+                 ;; BODY with X0, X1, Y and AT of each rectangle of G, those in front last: inside the picture, not empty. Dots counted
+                 ;; round at less than the picture's width come to a sprite again: it is there each AROUND dots, up to the line's end
                  (let ((w (first (getf r :size))) (around (getf g :around)) (bits (getf g :at-bits)))
                    `(let ((n ,(getf g :count)))
                       (declare (type u32 n))
@@ -338,8 +339,8 @@
                         (let* ((i (* 2 ,(if (getf g :last) 'j '(- n 1 j)))) (a (aref ,(getf g :rects) i)) (b (aref ,(getf g :rects) (+ i 1)))
                                (at (logand a ,(1- (ash 1 bits)))) (y (ash a ,(- bits))) (left (sext 16 (logand b #xFFFF))) (right (+ left (the s32 (ash b -16)))))
                           (declare (type u32 i a b at y) (type s32 left right) (ignorable at y))
-                          ,@(loop for by in (if around (list 0 around) '(0))
-                                  collect `(let ((from ,(if (= by 0) 'left `(- left ,by))) (to ,(if (= by 0) 'right `(- right ,by))))
+                          ,@(loop for by in (if around (loop for by from (- around) below w by around collect by) '(0))
+                                  collect `(let ((from ,(if (= by 0) 'left `(+ left ,by))) (to ,(if (= by 0) 'right `(+ right ,by))))
                                              (declare (type s32 from to))
                                              (when (and (< from ,w) (> to 0) (< from to))
                                                (let ((x0 (the u32 (max from 0))) (x1 (the u32 (min to ,w))))
@@ -551,7 +552,7 @@
                      ,@(loop for (nil gvar nil m) in dyn collect `(,gvar ,(lib::rows-words rows m (getf r :more)))))
                  (declare (type u32 draws words ,@(loop for (nil gvar) in dyn collect gvar)))
                  ,@(when sprites
-                     `((setq ,*apart* (present-raster-apart ,(first (getf r :size)) ,(* h ng)))
+                     `((setq ,*apart* (present-raster-apart ,(first (getf r :size)) ,(* h ng) ,now-w ,now-h))
                        (when (= ,*apart* 1) (setq draws (+ draws ,ng)))))
                  (when (> draws ,+pixel-draws+)
                    ,(once (format nil " asks for more than ~D draws of one picture" +pixel-draws+))
@@ -586,7 +587,7 @@
                  ,@(loop for m in paged
                          collect `(setq words (+ words (* (+ ,(getf m :bands) 1) ,(getf m :pages)) (* ,(getf m :used) ,(page-words m)))))
                  ;; the blocks of the tables of sprites are those after the lines'. Another picture may have asked for a size since
-                 ,@(when sprites `((when (= ,*apart* 1) (present-raster-apart ,(first (getf r :size)) ,(* h ng)) (setq draws (+ draws ,ng)))))
+                 ,@(when sprites `((when (= ,*apart* 1) (present-raster-apart ,(first (getf r :size)) ,(* h ng) ,now-w ,now-h) (setq draws (+ draws ,ng)))))
                  (when (= image 0) (setq image (present-raster-output ,now-w ,now-h)))
                  (when (= image 0)
                    ,(once " is of a size that the graphics chip has no room for")
