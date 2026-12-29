@@ -1016,14 +1016,22 @@
                  do (when (= *bad* 0) (check-declaration (kid n i))))
            (setq *c-linkage* save *c-linkage-single* save-s))))))
 
-(defun add-using-dir-scope (from to n)
-  (declare (type (unsigned-byte 32) from to n))
+(defun add-using-dir-scope (from to n &optional (is-inline 0))
+  (declare (type (unsigned-byte 32) from to n is-inline))
+  (let ((cur (aref *s2-ud* from)))
+    (declare (type (unsigned-byte 32) cur))
+    (loop while (/= cur 0)
+          do (when (= (aref *ud-target* (- cur 1)) to)
+               (when (/= is-inline 0) (setf (aref *ud-inline* (- cur 1)) 1))
+               (return-from add-using-dir-scope nil))
+             (setq cur (aref *ud-next* (- cur 1)))))
   (if (>= *nud* +ud-cap+)
       (fail +r-full+ n)
       (let ((k *nud*))
         (declare (type (unsigned-byte 32) k))
         (setf (aref *ud-user* k) from
               (aref *ud-target* k) to
+              (aref *ud-inline* k) is-inline
               (aref *ud-next* k) (aref *s2-ud* from)
               (aref *s2-ud* from) (+ k 1))
         (setq *nud* (+ k 1)))))
@@ -1052,9 +1060,9 @@
                   (let ((ns (new-scope +s-namespace+ *scope* e)))
                     (declare (type (unsigned-byte 32) ns))
                     (setf (aref *en-members* e) ns)
-                    (when inl (add-using-dir-scope *scope* ns c))))
+                    (when inl (add-using-dir-scope *scope* ns c 1))))
                  ((/= (ek e) +e-namespace+) (fail-name +r-conflict+ c sym))
-                 (inl (add-using-dir-scope *scope* (aref *en-members* e) c)))
+                 (inl (add-using-dir-scope *scope* (aref *en-members* e) c 1)))
                (when (= *bad* 0) (setq *scope* (aref *en-members* e) last-ns e))
                (setq named (+ named 1) i (+ i 1))))
     ;; unnamed namespace: unique anonymous scope automatically visible in enclosing namespace
@@ -1063,7 +1071,7 @@
              (ns (new-scope +s-namespace+ *scope* e)))
         (declare (type (unsigned-byte 32) e ns))
         (setf (aref *en-members* e) ns)
-        (add-using-dir-scope *scope* ns n)
+        (add-using-dir-scope *scope* ns n 1)
         (setq *scope* ns last-ns e)))
     ;; skip trailing attributes between namespace head and '{'
     (loop while (and (< i (nn n)) (= (nk (kid n i)) +n-attr+))

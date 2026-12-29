@@ -2451,5 +2451,48 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch8 expected exit 42, got ${st}")
         endif()
+
+        # Batch 9: 0-arg CTAD with default template args (std::less{} / std::greater{}),
+        # inline namespace qualified lookup alongside direct overloads (std::rotate),
+        # and __builtin_cpu_supports.
+        file(WRITE "${OUT}/cxx_batch9.cpp" [=[
+// 1. 0-arg CTAD with default template argument and explicit specialization (std::less{})
+template<typename T = void> struct B9Cmp;
+template<typename T> struct B9Cmp {
+  constexpr bool operator()(const T& a, const T& b) const { return a < b; }
+};
+template<> struct B9Cmp<void> {
+  template<typename A, typename B>
+  constexpr bool operator()(const A& a, const B& b) const { return a < b; }
+};
+static_assert(B9Cmp{}(3, 5));
+
+// 2. Qualified lookup searches inline namespaces even when direct namespace has another overload
+namespace B9Std {
+  template<typename Policy, typename It>
+  int myrot(Policy, It, It, It) { return 1; }
+  inline namespace _V2 {
+    template<typename It>
+    int myrot(It a, It, It) { return *a + 40; }
+  }
+}
+
+int main() {
+  int x = 2;
+  if (B9Std::myrot(&x, &x, &x) != 42) return 1;
+  auto cmp = B9Cmp{};
+  if (!cmp(1, 2) || cmp(5, 2)) return 2;
+  if (__builtin_cpu_supports("avx512f") != 0) return 3;
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch9.o"
+                        "${OUT}/cxx_batch9.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch9.o"
+                        -o "${OUT}/cxx_batch9" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch9" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch9 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

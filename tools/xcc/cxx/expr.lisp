@@ -1622,6 +1622,8 @@
      (x0 +x-zero+ (mk0 +tk-void+ 0) +prvalue+ 0))
     (("__builtin_ia32_umwait" "__builtin_ia32_tpause")
      (xconst 0 (arith +a-uchar+)))
+    (("__builtin_cpu_supports")
+     (xconst 0 (t-int)))
     (("__builtin_unreachable") (x-builtin +bi-unreachable+ (mk0 +tk-void+ 0) args nargs))
     (("__builtin_trap") (x-builtin +bi-trap+ (mk0 +tk-void+ 0) args nargs))
     (("__builtin_abort") (x-builtin +bi-abort+ (mk0 +tk-void+ 0) args nargs))

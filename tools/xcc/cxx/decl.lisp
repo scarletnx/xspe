@@ -152,7 +152,7 @@
 (defconstant +s-enum+ 5)
 (defconstant +s-template+ 6)
 
-(defconstant +sc2-cap+ 262144)
+(defconstant +sc2-cap+ 524288)
 (defarray8 *s2-kind* +sc2-cap+)
 (defarray8 *s2-depth* +sc2-cap+)
 (defarray *s2-parent* +sc2-cap+)
@@ -174,6 +174,7 @@
 (defarray *ud-user* +ud-cap+)
 (defarray *ud-target* +ud-cap+)
 (defarray *ud-next* +ud-cap+)
+(defarray8 *ud-inline* +ud-cap+)
 (defvar *nud* 0)
 (declaim (type (unsigned-byte 32) *nsc2* *ud-gen* *scopes-dirty* *n2-used* *nud*))
 
@@ -667,6 +668,20 @@
              (setq s (sparent s))))
   (lookup-check sym n))
 
+(defun collect-inline-ns (s sym tag depth)
+  "search inline/unnamed namespaces directly enclosed in S ([namespace.def.inline]/7)"
+  (declare (type (unsigned-byte 32) s sym tag depth))
+  (when (>= depth 8) (return-from collect-inline-ns nil))
+  (let ((cur (aref *s2-ud* s)))
+    (declare (type (unsigned-byte 32) cur))
+    (loop while (/= cur 0)
+          do (when (/= (aref *ud-inline* (- cur 1)) 0)
+               (let ((tgt (aref *ud-target* (- cur 1))))
+                 (declare (type (unsigned-byte 32) tgt))
+                 (collect-scope tgt sym tag)
+                 (collect-inline-ns tgt sym tag (+ depth 1))))
+             (setq cur (aref *ud-next* (- cur 1))))))
+
 (defun collect-using-dirs (s sym tag depth)
   "search namespaces nominated transitively by using-directives (including inline namespaces) in S"
   (declare (type (unsigned-byte 32) s sym tag depth))
@@ -689,6 +704,8 @@
     (when (= *nfound* 0)
       (cond ((= (sk s) +s-class+) (class-collect s sym tag 0))
             (t (collect-scope s sym tag)
+               ;; [namespace.def.inline]/7: inline namespaces are always searched alongside their enclosing namespace
+               (collect-inline-ns s sym tag 0)
                ;; [namespace.qual]: else in the namespaces that its using-directives nominate
                (when (= *nfound* 0)
                  (collect-using-dirs s sym tag 0))))))

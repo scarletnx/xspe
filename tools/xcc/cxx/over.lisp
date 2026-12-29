@@ -26,7 +26,7 @@
 
 ;;; ---- access -------------------------------------------------------------------------------------
 
-(defconstant +fr-cap+ 4096 "recorded friend declarations (befriending class -> friend class/function sym + scope)")
+(defconstant +fr-cap+ 16384 "recorded friend declarations (befriending class -> friend class/function sym + scope)")
 (defconstant +fr-ht+ 4096 "hash buckets for O(1) per-class friend lookup")
 (defarray *fr-class* +fr-cap+)
 (defarray *fr-sym* +fr-cap+)

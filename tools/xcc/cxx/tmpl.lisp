@@ -3454,6 +3454,15 @@
       (declare (type (unsigned-byte 32) tn np use ta-m))
       (dotimes (i np) (when (tparam-is-pack-p (kid tn i)) (setq has-pack t)))
       (when (and (not has-pack) (> use np)) (setq use np))
+      (when (and (= use 0) (> np 0))
+        ;; C++17 [over.match.class.deduct]/1: 0-arg CTAD (e.g. std::less{}, std::greater{}) uses default template args
+        (let* ((ta-lp (eval-targ-list tmpl 0 n)) (ta-n *eval-ta-nargs*))
+          (declare (type (unsigned-byte 32) ta-lp ta-n))
+          (setq *ntmp* m)
+          (return-from deduce-ctad
+            (cond ((/= *bad* 0) +t-error+)
+                  ((/= *eval-ta-dep* 0) +t-dep+)
+                  (t (class-specialization-args tmpl ta-lp ta-n n 0))))))
       (dotimes (i use)
         (tmp-push +ta-type+)
         (tmp-push (unqual (xty (aref *tmp* (+ m i))))))
