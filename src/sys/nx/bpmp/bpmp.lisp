@@ -714,6 +714,12 @@
 (defparameter *bpmp-show-enabled* 1)       ; 0 skips composing when headless with no dump or shot
 (define-run-variables *bpmp-show-enabled*)
 
+(declaim (notinline bpmp-show-card))
+(defun bpmp-show-card (d)
+  "0: no graphics chip makes the DC's picture; show.lisp, which a binary loads after the presenter, defines it again"
+  (declare (type tegra-dc d) (ignore d))
+  0)
+
 (defun bpmp-show ()
   "the DC's composed panel picture to the presenter as the console shows it: the 720 x 1280 panel is mounted
    on its side, so the picture turns a quarter clockwise, 1280 x 720; black while nothing is shown, and
@@ -721,6 +727,8 @@
   (when (= *bpmp-show-enabled* 0)
     (return-from bpmp-show nil))
   (let ((d *dc*))
+    (when (and (fb-shown-p d) (= (bpmp-show-card d) 1))
+      (return-from bpmp-show nil))
     (if (and (fb-shown-p d) (= (present:present-picture (fb-height d) (fb-width d)) 1))
         (progn
           (tdc-prepare d)

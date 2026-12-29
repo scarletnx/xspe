@@ -26,6 +26,7 @@
     ;; DC (dc.lisp)
     #:tegra-dc #:make-tegra-dc #:tdc-read #:tdc-write #:tdc-frame #:tdc-fetch #:tdc-hash
     #:tdc-scanout #:tdc-prepare #:tdc-pixel #:tdc-compose-pixel
+    #:tdc-rows #:tdc-rows-latch                             ; dcrows.lisp, which a machine's binary loads
     #:tdc-general-syncpt #:tdc-frame-syncpt #:tdc-frame-syncpt-done #:tdc-spt-n #:+dc-no-syncpt+
     ;; DSI (dsi.lisp)
     #:tegra-dsi #:make-tegra-dsi #:tdsi-reset #:tdsi-read #:tdsi-write
