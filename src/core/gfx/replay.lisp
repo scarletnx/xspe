@@ -197,6 +197,15 @@
                                      (aref (rp-mark-rows (rh-ctx)) i))))
   nil)
 
+(defun present-replay-forget-mark (address)
+  "something else wrote the memory of the target at ADDRESS: the memory is read until the GPU writes the target again"
+  (declare (type u64 address))
+  (let ((i (if (= address 0) 128 (present-replay-mark-of address))))
+    (declare (type u32 i))
+    (unless (= i 128)
+      (setf (aref (rp-mark-address (rh-ctx)) i) 0 (rp-overwritten (rh-ctx)) (+ (rp-overwritten (rh-ctx)) 1))))
+  nil)
+
 (defun present-replay-target-current-p (address)
   "1 while the target at ADDRESS is newer than the memory under it; 0 when something wrote the memory since the
    GPU wrote the target, or the GPU never did. Always 1 for a machine that notes no target"
@@ -287,29 +296,55 @@
     (and (/= slot 0) (rh-depth-format-p (rh-surface-format (aref (pr-target-format p) (- slot 1))))
          (= (present-replay-target-current-p address) 1))))
 
-(defmacro present-replay-note-main-targets ((p g local-base code-var) format-bytes-form)
-  "Record small main-memory (< LOCAL-BASE) colour attachments drawn in this pass for flip write-back."
-  (let ((pc (gensym "PC")) (pv (gensym "P")) (gv (gensym "G")) (lb (gensym "LB"))
-        (n (gensym "N")) (w (gensym "W")) (h (gensym "H")) (i (gensym "I")) (addr (gensym "ADDR"))
-        (sz (gensym "SZ")) (found (gensym "F")) (k (gensym "K")))
-    `(let* ((,pc (rp-pc (rh-ctx))) (,pv ,p) (,gv ,g) (,lb ,local-base)
-            (,n (min 8 (gfx-ref ,gv color-target count)))
-            (,w (gfx-ref ,gv pass width)) (,h (gfx-ref ,gv pass height)))
-       (declare (type pair-cache ,pc) (type present ,pv) (type gfx ,gv) (type u32 ,lb ,n ,w ,h))
-       (dotimes (,i ,n)
-         (unless (= (aref (pr-pass-color ,pv) ,i) 0)
-           (let ((,addr (gfx-ref ,gv attachment ,i address)))
-             (when (and (/= ,addr 0) (< ,addr ,lb))
-               (let* ((,code-var (gfx-ref ,gv color-target ,i format)) (,sz (* ,w ,h ,format-bytes-form)))
-                 (when (and (> ,sz 0) (<= ,sz 65536) (/= (rh-format-transform ,code-var :color) 1))
-                   (let ((,found 0))
-                     (declare (type u1 ,found))
-                     (dotimes (,k (pc-main-count ,pc))
-                       (when (= (aref (pc-main-addrs ,pc) ,k) ,addr) (setq ,found 1)))
-                     (when (and (= ,found 0) (< (pc-main-count ,pc) 8))
-                       (let ((,k (pc-main-count ,pc)))
-                         (setf (aref (pc-main-addrs ,pc) ,k) ,addr
-                               (pc-main-count ,pc) (+ ,k 1))))))))))))))
+;; what somebody else wrote into a target's memory, put into the target: a patch is W x H texels of its image, packed.
+;; The texels go into the upload buffer one after another, and a patch that continues the last one downwards joins it
+(defstruct (present-patch (:conc-name ppt-))
+  (image 0 :type u32) (code 0 :type u32) (guest 0 :type u32) (host 0 :type u32) ; the bytes of a texel, here and there
+  (at 0 :type u32)                                              ; the next free byte of the upload buffer
+  (x 0 :type u32) (y 0 :type u32) (w 0 :type u32) (h 0 :type u32) (from 0 :type u32)) ; the patch that waits, H 0: none
+
+(declaim (type present-patch *present-patch*))
+(defvar *present-patch* (make-present-patch))
+
+(defun present-replay-patch-begin (p image code guest-bytes texels)
+  "patches of IMAGE, of format CODE, begin: at most TEXELS of them -> 1, 0 when the upload buffer has no room"
+  (declare (type present p) (type u32 image code guest-bytes texels))
+  (let ((c *present-patch*) (host (present-replay-host-block-bytes code 2)))
+    (declare (type u32 host))
+    (present-frame p)
+    (present-end-pass p)
+    (let ((at (present-upload-block p (* texels host))))
+      (declare (type u32 at))
+      (when (= at #xFFFFFFFF) (return-from present-replay-patch-begin 0))
+      (setf (ppt-image c) image (ppt-code c) code (ppt-guest c) guest-bytes (ppt-host c) host
+            (ppt-at c) at (ppt-h c) 0)
+      1)))
+
+(defun present-replay-patch-flush ()
+  (let ((c *present-patch*))
+    (unless (= (ppt-h c) 0)
+      (rh-texture-copy-box (ppt-image c) 0 0 (ppt-x c) (ppt-y c) 0 (ppt-w c) (ppt-h c) 1 (ppt-from c))
+      (setf (ppt-h c) 0)))
+  nil)
+
+(defun present-replay-patch-texels (ea n)
+  "N more texels of the row that PRESENT-REPLAY-PATCH-ROW ends, from guest EA"
+  (declare (type u32 ea n))
+  (let ((c *present-patch*))
+    (present-replay-convert-be 2 (ppt-code c) ea (ppt-at c) n (ppt-guest c) (ppt-host c))
+    (setf (ppt-at c) (+ (ppt-at c) (* n (ppt-host c)))))
+  nil)
+
+(defun present-replay-patch-row (x y w)
+  "the last W texels given are those from (X, Y) on"
+  (declare (type u32 x y w))
+  (let ((c *present-patch*))
+    (if (and (/= (ppt-h c) 0) (= x (ppt-x c)) (= w (ppt-w c)) (= y (+ (ppt-y c) (ppt-h c))))
+        (setf (ppt-h c) (+ (ppt-h c) 1))
+        (progn
+          (present-replay-patch-flush)
+          (setf (ppt-x c) x (ppt-y c) y (ppt-w c) w (ppt-h c) 1 (ppt-from c) (- (ppt-at c) (* w (ppt-host c)))))))
+  nil)
 
 (defmacro present-replay-target-containing ((p address code-var) format-bytes-form)
   "slot + 1 of the colour target that a write-back would store over ADDRESS, or 0: one the GPU wrote since its last
@@ -438,15 +473,18 @@
 
 (defmacro present-replay-upload-gfx-level
     ((p g u use kind image face level base
-      &key level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn))
-  "Upload one face/level of unit U into IMAGE (with optional GPU TEXDEC when KIND /= 0) -> 0 ok, 1 full."
+      &key level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn place-fn run-fn))
+  "Upload one face/level of unit U into IMAGE (with optional GPU TEXDEC when KIND /= 0) -> 0 ok, 1 full.
+   A machine whose memory is not where its GPU counts it says so with (PLACE-FN ea), where the byte that the GPU calls
+   EA lies, and (RUN-FN ea n), how many of the N bytes from there on lie together."
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (usv (gensym "USE")) (kv (gensym "KIND"))
         (imv (gensym "IMG")) (fv (gensym "FACE")) (lv (gensym "LVL")) (bv (gensym "BASE"))
         (code (gensym "CODE")) (layout (gensym "LAY")) (w (gensym "W")) (h (gensym "H")) (d (gensym "D"))
         (pitch (gensym "PITCH")) (border (gensym "BDR")) (wb (gensym "WB")) (hb (gensym "HB"))
         (ew (gensym "EW")) (eh (gensym "EH")) (dl (gensym "DL")) (gb (gensym "GB")) (hb2 (gensym "HBY"))
         (obpp (gensym "OBPP")) (hdr (gensym "HDR")) (start (gensym "ST")) (at (gensym "AT"))
-        (z (gensym "Z")) (y (gensym "Y")) (x (gensym "X")) (row (gensym "ROW")) (src (gensym "SRC")) (dst (gensym "DST")))
+        (z (gensym "Z")) (y (gensym "Y")) (x (gensym "X")) (row (gensym "ROW")) (src (gensym "SRC")) (dst (gensym "DST"))
+        (n (gensym "N")))
     `(block replay-ulvl
        (let* ((,pv ,p) (,gv ,g) (,uv ,u) (,usv ,use) (,kv ,kind) (,imv ,image) (,fv ,face) (,lv ,level) (,bv ,base)
               (,code (gfx-ref ,gv texture ,uv format)) (,layout (gfx-ref ,gv texture ,uv layout))
@@ -471,10 +509,23 @@
                (declare (type u32 ,row))
                (if (= ,layout (gfx-code texture-layout linear))
                    (let ((,src (wrap 32 (+ ,start (,texel-offset-fn ,code ,layout ,w ,h ,d ,pitch ,border ,lv 0 ,y ,z)))))
-                     (if (/= ,kv 0) (rh-put-guest ,row ,src (* ,wb ,gb) 0)
-                         (present-replay-convert-be ,usv ,code ,src ,row ,wb ,gb ,hb2)))
+                     ,(if place-fn
+                          `(let ((,x 0))
+                             (declare (type u32 ,x))
+                             (loop while (< ,x ,wb)
+                                   do (let ((,n (max 1 (floor (,run-fn ,src (* (- ,wb ,x) ,gb)) ,gb)))
+                                            (,dst (+ ,row (* ,x ,hb2))))
+                                        (declare (type u32 ,n ,dst))
+                                        (if (/= ,kv 0) (rh-put-guest ,dst (,place-fn ,src) (* ,n ,gb) 0)
+                                            (present-replay-convert-be ,usv ,code (,place-fn ,src) ,dst ,n ,gb ,hb2))
+                                        (setq ,x (+ ,x ,n) ,src (wrap 32 (+ ,src (* ,n ,gb)))))))
+                          `(if (/= ,kv 0) (rh-put-guest ,row ,src (* ,wb ,gb) 0)
+                               (present-replay-convert-be ,usv ,code ,src ,row ,wb ,gb ,hb2))))
                    (dotimes (,x ,wb)
-                     (let ((,src (wrap 32 (+ ,start (,texel-offset-fn ,code ,layout ,w ,h ,d ,pitch ,border ,lv ,x ,y ,z))))
+                     (let ((,src ,(let ((ea `(wrap 32 (+ ,start
+                                                         (,texel-offset-fn ,code ,layout ,w ,h ,d ,pitch ,border ,lv
+                                                                           ,x ,y ,z)))))
+                                    (if place-fn `(,place-fn ,ea) ea)))
                            (,dst (+ ,row (* ,x ,hb2))))
                        (if (/= ,kv 0) (rh-put-guest ,dst ,src ,gb 0)
                            (present-replay-convert-be ,usv ,code ,src ,dst 1 ,gb ,hb2))))))))
@@ -488,7 +539,8 @@
          0))))
 
 (defmacro present-replay-upload-gfx-texture
-    ((p g u use image &key face-bytes-form level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn))
+    ((p g u use image &key face-bytes-form level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn
+      format-bytes-fn place-fn run-fn))
   "Upload every face and mip level of unit U into IMAGE and transition to sampled -> 0 ok, 1 full."
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (usv (gensym "USE"))
         (imv (gensym "IMG")) (code (gensym "CODE")) (kind (gensym "KIND")) (fb (gensym "FB"))
@@ -506,7 +558,7 @@
                           (,pv ,gv ,uv ,usv ,kind ,imv ,f ,l (wrap 32 (+ ,base (* ,f ,fb)))
                            :level-blocks-fn ,level-blocks-fn :level-extent-fn ,level-extent-fn
                            :level-offset-fn ,level-offset-fn :texel-offset-fn ,texel-offset-fn
-                           :format-bytes-fn ,format-bytes-fn))
+                           :format-bytes-fn ,format-bytes-fn :place-fn ,place-fn :run-fn ,run-fn))
                         0)
                (rh-image-use ,imv 1)
                (return-from replay-utex 1))))
@@ -514,9 +566,10 @@
          0))))
 
 (defmacro present-replay-ensure-gfx-texture
-    ((p g u use bytes-form upload-fn &key picture-hash-form))
+    ((p g u use bytes-form upload-fn &key picture-hash-form content-hash-form))
   "Ensure core:gfx texture unit U in the pair-cache (supporting BC/ASTC GPU decode fallback) -> slot+1 or 0.
-   PICTURE-HASH-FORM: the hash of a display buffer (USE 2), which its flip has made already."
+   PICTURE-HASH-FORM: the hash of a display buffer (USE 2), which its flip has made already; CONTENT-HASH-FORM: that of
+   the texture's memory, when it is not the BYTES at its address."
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (usv (gensym "USE"))
         (pc (gensym "PC")) (addr (gensym "ADDR")) (bytes (gensym "BYTES")) (code (gensym "CODE"))
         (hf (gensym "HF")) (faces (gensym "FACES")) (flags (gensym "FLAGS"))
@@ -531,7 +584,7 @@
            (,pc ,pv ,addr (present-replay-texture-key ,gv ,uv) (+ (pr-frames ,pv) 1) ,img ,sl
             :return-slot t :format ,hf :w (gfx-ref ,gv texture ,uv width) :h (gfx-ref ,gv texture ,uv height)
             :d (gfx-ref ,gv texture ,uv depth) :layers ,faces :levels (gfx-ref ,gv texture ,uv levels) :flags ,flags
-            :hash-form ,(let ((content `(present-texture-hash (wrap 32 ,addr) ,bytes)))
+            :hash-form ,(let ((content (or content-hash-form `(present-texture-hash (wrap 32 ,addr) ,bytes))))
                           (if picture-hash-form `(if (= ,usv 2) ,picture-hash-form ,content) content))
             :on-hit (setf (pc-tex-hits ,pc) (+ (pc-tex-hits ,pc) 1))
             :on-upload-hit (progn (present-end-pass ,pv)

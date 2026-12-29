@@ -1,0 +1,26 @@
+pitch 5120 bank 0 factor 4: 8 places
+pitch 10240 bank 0 factor 8: 5 places
+pitch 2560 bank 3 factor 2: 7 places
+pitch 1280 bank 0 factor 1: 5 places
+pitch 512 bank 1 factor 2: 6 places
+pitch 1024 bank 2 factor 4: 6 places
+pitch 5120: 40960 units, each at a place of its own
+pitch 1280: 10240 units, each at a place of its own
+pitch 512: 4096 units, each at a place of its own
+factors: 0 1 2 1 1 2 8 0 2 1 0 4 2 4 8 256
+regions: ok
+ran 2 commands: idle, get 1030 put 1030
+ran 2 commands: idle, get 1030 put 1030
+NV0039: ok
+ran 6 commands: idle, get 1068 put 1068
+ran 6 commands: idle, get 1068 put 1068
+ran 6 commands: idle, get 1068 put 1068
+ran 6 commands: idle, get 1068 put 1068
+NV3089: ok
+ran 5 commands: idle, get 1040 put 1040
+NV308A: ok
+ran 6 commands: idle, get 1068 put 1068
+ran 2 commands: idle, get 1030 put 1030
+ran 6 commands: idle, get 1068 put 1068
+the same memory at another offset: ok
+[exit 0]
