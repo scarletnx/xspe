@@ -60,3 +60,6 @@ after a PPU block: gprs 32, aliases 5, pc bytes 4
 table: translated 154, found by content 36, new epochs 36, blocks run 235, instructions in them 959, natively 938
 code at the end: held, by address some, by content some; blocks in the table 1; made, by address some, by content some
 code after a reset: held, by address none, by content none; blocks in the table 0; made, by address some, by content some
+doubles in each rounding, a failed check's fallback in the cold end: ran 47 status 02 pc 000BC same
+  in line: ran 47 status 02 pc 010BC same
+  mismatches 0
