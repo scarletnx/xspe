@@ -194,22 +194,69 @@
   (rec-reference-run entry cpu))
 (define-rec-reference-run a64 (a64-pc cpu) (rec-sys-key (a64-pc cpu) (isa.a64::a64-fetch-page cpu)) (rec-step cpu 0))
 
-;; L1-resident 256-entry direct-mapped block cache (~9 KiB total): avoids the 36 MiB 6-array rec-sys-lookup,
-;; guest instruction re-read (a57-kind), and rec-sys-ctx hash on hot block entries.
-(declaim (type (simple-array u64 (256)) *rec-a57-l1-pc* *rec-a57-l1-pa* *rec-a57-l1-ctx*)
+;; Cross-page link-context cache: 256-entry direct-mapped cache keyed on (el, ttbr0, ttbr1, mmu-gen, link-gen, rec-gen)
+;; so blocks in different 4 KiB pages of the same translation regime share one link-ctx and chain natively across
+;; calls/returns/branches, surviving TTBR0_EL1 context switches while invalidating in O(1) on TLBI/control/code writes.
+(declaim (type (simple-array u64 (256)) *rec-a57-rc-t0* *rec-a57-rc-t1* *rec-a57-rc-ctx*)
+         (type (simple-array u64 (256)) *rec-a57-rc-meta*)
+         (type (simple-array u32 (256)) *rec-a57-rc-rgen*))
+(defparameter *rec-a57-rc-t0* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *rec-a57-rc-t1* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *rec-a57-rc-meta* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *rec-a57-rc-ctx* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *rec-a57-rc-rgen* (make-array 256 :element-type 'u32 :initial-element #xFFFFFFFF))
+(define-run-variables *rec-a57-rc-t0* *rec-a57-rc-t1* *rec-a57-rc-meta* *rec-a57-rc-ctx* *rec-a57-rc-rgen*)
+
+(defun rec-a57-regime-ctx (cpu pc)
+  "cross-page link-ctx for CPU's current translation regime; 0 if PC is outside the 39-bit canonical VA halves"
+  (declare (type a64 cpu) (type u64 pc))
+  (let ((top (ash pc -39)))
+    (declare (type u64 top))
+    (if (and (/= top 0) (/= top #x1FFFFFF))
+        0
+        (let* ((slot (isa.a64::a64-core-slot cpu))
+               (el (isa.a64::a64-el cpu))
+               (sr (isa.a64::a64-sr cpu))
+               (t0 (case el
+                     (2 (aref sr isa.a64::+sr-ttbr0-el2+))
+                     (3 (aref sr isa.a64::+sr-ttbr0-el3+))
+                     (t (aref sr isa.a64::+sr-ttbr0-el1+))))
+               (t1 (if (< el 2) (aref sr isa.a64::+sr-ttbr1-el1+) 0))
+               (meta (logior (ash (wrap 64 (aref isa.a64::*a64-mmu-gen* slot)) 34)
+                             (ash (wrap 64 (logand *rec-sys-link-gen* #x3FFFFFFF)) 4)
+                             (ash (wrap 64 slot) 2)
+                             el))
+               (h (logand (ash (wrap 64 (* (logxor t0 (wrap 64 (ash t1 1)) meta) #x9E3779B97F4A7C15)) -56) 255)))
+          (declare (type u32 slot el h) (type u64 t0 t1 meta))
+          (if (and (= (aref *rec-a57-rc-rgen* h) *rec-gen*)
+                   (= (aref *rec-a57-rc-meta* h) meta)
+                   (= (aref *rec-a57-rc-t0* h) t0)
+                   (= (aref *rec-a57-rc-t1* h) t1))
+              (aref *rec-a57-rc-ctx* h)
+              (let ((tag (rec-sys-alloc-ctx)))
+                (declare (type u64 tag))
+                (setf (aref *rec-a57-rc-rgen* h) *rec-gen*
+                      (aref *rec-a57-rc-meta* h) meta
+                      (aref *rec-a57-rc-t0* h) t0
+                      (aref *rec-a57-rc-t1* h) t1
+                      (aref *rec-a57-rc-ctx* h) tag)
+                tag))))))
+
+;; L1-resident 256-entry direct-mapped block cache (~7 KiB total): avoids the 36 MiB 6-array rec-sys-lookup
+;; and guest instruction re-read (a57-kind) on hot block entries.
+(declaim (type (simple-array u64 (256)) *rec-a57-l1-pc* *rec-a57-l1-pa*)
          (type (simple-array u32 (256)) *rec-a57-l1-slot* *rec-a57-l1-len* *rec-a57-l1-entry* *rec-a57-l1-gen*)
          (type u32 *rec-a57-l1-rgen*)
          (type u64 *rec-a57-l1-miss*))
 (defparameter *rec-a57-l1-pc* (make-array 256 :element-type 'u64 :initial-element 0))
 (defparameter *rec-a57-l1-pa* (make-array 256 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
-(defparameter *rec-a57-l1-ctx* (make-array 256 :element-type 'u64 :initial-element 0))
 (defparameter *rec-a57-l1-slot* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *rec-a57-l1-len* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *rec-a57-l1-entry* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *rec-a57-l1-gen* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *rec-a57-l1-rgen* #xFFFFFFFF)
 (defparameter *rec-a57-l1-miss* #xFFFFFFFFFFFFFFFF)
-(define-run-variables *rec-a57-l1-pc* *rec-a57-l1-pa* *rec-a57-l1-ctx* *rec-a57-l1-slot*
+(define-run-variables *rec-a57-l1-pc* *rec-a57-l1-pa* *rec-a57-l1-slot*
                       *rec-a57-l1-len* *rec-a57-l1-entry* *rec-a57-l1-gen* *rec-a57-l1-rgen* *rec-a57-l1-miss*)
 
 (defun rec-a57-l1-clear ()
@@ -229,22 +276,21 @@
              (page (isa.a64::a64-fetch-page cpu))
              (pgen (rec-sys-page-gen page))
              (idx (logand (logxor (ash pc -2) (ash pc -10)) 255))
-             (ctx 0) (slot 0) (n 0) (entry 0))
+             (ctx (rec-a57-regime-ctx cpu pc))
+             (slot 0) (n 0) (entry 0))
         (declare (type u64 pc page ctx) (type u32 pgen idx slot n entry))
         (if (and (= *rec-a57-l1-rgen* *rec-gen*)
                  (= *rec-a57-l1-miss* *rec-sys-pa-miss*)
                  (= (aref *rec-a57-l1-pc* idx) pc)
                  (= (aref *rec-a57-l1-pa* idx) page)
                  (= (aref *rec-a57-l1-gen* idx) pgen))
-            (setq ctx (aref *rec-a57-l1-ctx* idx)
-                  slot (aref *rec-a57-l1-slot* idx)
+            (setq slot (aref *rec-a57-l1-slot* idx)
                   n (aref *rec-a57-l1-len* idx)
                   entry (aref *rec-a57-l1-entry* idx))
             (progn
               (when (= (a57-kind (rec-a57-word-read page (logand pc #xFFC))) 0)
                 (return-from rec-a57-block 0))
-              (setq ctx (rec-sys-ctx pc page pgen)
-                    slot (rec-sys-lookup pc page)
+              (setq slot (rec-sys-lookup pc page)
                     n (aref *rec-len* slot)
                     entry (aref *rec-entry* slot))
               (when (> n 0)
@@ -254,7 +300,6 @@
                 (setf (aref *rec-a57-l1-pc* idx) pc
                       (aref *rec-a57-l1-pa* idx) page
                       (aref *rec-a57-l1-gen* idx) pgen
-                      (aref *rec-a57-l1-ctx* idx) ctx
                       (aref *rec-a57-l1-slot* idx) slot
                       (aref *rec-a57-l1-len* idx) n
                       (aref *rec-a57-l1-entry* idx) entry))))

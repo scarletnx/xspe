@@ -311,9 +311,64 @@
       (dotimes (i 4) (rec-a57-block *b* 100))
       (when (or (/= (a64-pc *b*) #x10010)
                 (/= (aref (a64-x *b*) 0) (cond ((= (logand j 1) 1) 26) ((< j 8) 2) (t 3))))
+        (setq right 0))
+      ;; second pass inside the same regime exercises the same-page link
+      (setf (a64-pc *b*) #x10004 (a64-npc *b*) #x10004 (aref (a64-x *b*) 0) 0)
+      (dotimes (i 4) (rec-a57-block *b* 100))
+      (when (or (/= (a64-pc *b*) #x10010)
+                (/= (aref (a64-x *b*) 0) (cond ((= (logand j 1) 1) 25) ((< j 8) 1) (t 2))))
         (setq right 0)))
     (say "linked blocks at one address in two pages, one written over: each its own next," right)
     (say "and links were gone on through:" (if (> (rec-linked) linked) 1 0)))
+
+  ;; cross-page links: block at #x10004 (page #x13000) branches to #x11000 (page #x14000); chains across the 4 KiB
+  ;; boundary, invalidates on rec-sys-page-gone and TLB flush/remap, and survives a TTBR0_EL1 context switch
+  (host-wmem-write32 #x13000 #x91000400) ; ADD X0, X0, #1
+  (host-wmem-write32 #x13004 #x91000400) ; ADD X0, X0, #1
+  (host-wmem-write32 #x13008 #x140003FE) ; B #x11000 (+0xFF8)
+  (host-wmem-write32 #x14000 #x91002800) ; ADD X0, X0, #10
+  (host-wmem-write32 #x14004 #xD503201F) ; NOP
+  (host-wmem-write32 #x15000 #x91007800) ; ADD X0, X0, #30
+  (host-wmem-write32 #x15004 #xD503201F) ; NOP
+  (rec-sys-page-gone #x13000) (rec-sys-page-gone #x14000) (rec-sys-page-gone #x15000)
+  (map-page #x10 #x13000 +priv+)
+  (map-page #x11 #x14000 +priv+)
+  (setup *b* 1 1 #x10000 0)
+  (setf (aref (a64-x *b*) 0) 0)
+  (a64-step *b*)
+  (let ((xright 1) (xlinked 0))
+    (declare (type u32 xright) (type u64 xlinked))
+    ;; pass 1 links #x10004 -> #x11000
+    (dotimes (i 4) (rec-a57-block *b* 100))
+    (when (or (/= (a64-pc *b*) #x11004) (/= (aref (a64-x *b*) 0) 12)) (setq xright 0))
+    ;; pass 2 chains directly across the 4 KiB page boundary
+    (setq xlinked (rec-linked))
+    (setf (a64-pc *b*) #x10004 (a64-npc *b*) #x10004 (aref (a64-x *b*) 0) 0)
+    (dotimes (i 4) (rec-a57-block *b* 100))
+    (when (or (/= (a64-pc *b*) #x11004) (/= (aref (a64-x *b*) 0) 11) (<= (rec-linked) xlinked)) (setq xright 0))
+    ;; TTBR0_EL1 switch away and back keeps the cross-page link alive
+    (let ((saved-t0 (aref (a64-sr *b*) isa.a64::+sr-ttbr0-el1+)))
+      (setf (aref (a64-sr *b*) isa.a64::+sr-ttbr0-el1+) (+ saved-t0 #x1000000000000))
+      (a64-tlb-flush-asid *b*)
+      (setf (aref (a64-sr *b*) isa.a64::+sr-ttbr0-el1+) saved-t0)
+      (a64-tlb-flush-asid *b*))
+    (setq xlinked (rec-linked))
+    (setf (a64-pc *b*) #x10004 (a64-npc *b*) #x10004 (aref (a64-x *b*) 0) 0)
+    (dotimes (i 4) (rec-a57-block *b* 100))
+    (when (or (/= (a64-pc *b*) #x11004) (/= (aref (a64-x *b*) 0) 11) (<= (rec-linked) xlinked)) (setq xright 0))
+    ;; overwriting the target page + rec-sys-page-gone invalidates the cross-page link
+    (host-wmem-write32 #x14000 #x91005000) ; ADD X0, X0, #20
+    (rec-sys-page-gone #x14000)
+    (setf (a64-pc *b*) #x10004 (a64-npc *b*) #x10004 (aref (a64-x *b*) 0) 0)
+    (dotimes (i 4) (rec-a57-block *b* 100))
+    (when (or (/= (a64-pc *b*) #x11004) (/= (aref (a64-x *b*) 0) 21)) (setq xright 0))
+    ;; remapping page #x11 to #x15000 + a64-tlb-flush invalidates the cross-page link
+    (map-page #x11 #x15000 +priv+)
+    (a64-tlb-flush *b*)
+    (setf (a64-pc *b*) #x10004 (a64-npc *b*) #x10004 (aref (a64-x *b*) 0) 0)
+    (dotimes (i 4) (rec-a57-block *b* 100))
+    (when (or (/= (a64-pc *b*) #x11004) (/= (aref (a64-x *b*) 0) 31)) (setq xright 0))
+    (say "cross-page links chain, survive TTBR0 switch, and invalidate on code/TLB change:" xright))
 
   ;; every address that a translation table of 39 bits has gets a tag, each page its own, and none beyond
   (say "tags at both ends of both halves of 39 bits, none beyond:"

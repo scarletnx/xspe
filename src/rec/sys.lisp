@@ -68,7 +68,7 @@
                 ,@(when gen-table
                     `((type (simple-array u32 (,n)) *rec-sys-gen*)
                       (type (simple-array u32 (,pages)) *rec-sys-page-gen*)
-                      (type u32 *rec-sys-all-gen*)))
+                      (type u32 *rec-sys-all-gen* *rec-sys-link-gen*)))
                 ,@(when verify-words
                     `((type (simple-array u64 (,n)) *rec-sys-words-at*)
                       (type (simple-array u32 (,words-cap)) *rec-sys-words*)
@@ -88,7 +88,8 @@
        ,@(when gen-table
            `((defparameter *rec-sys-gen* (make-array ,n :element-type 'u32 :initial-element 0))
              (defparameter *rec-sys-page-gen* (make-array ,pages :element-type 'u32 :initial-element 0))
-             (defparameter *rec-sys-all-gen* 0)))
+             (defparameter *rec-sys-all-gen* 0)
+             (defparameter *rec-sys-link-gen* 1)))
        ,@(when verify-words
            `((defparameter *rec-sys-words-at* (make-array ,n :element-type 'u64 :initial-element 0))
              (defparameter *rec-sys-words* (make-array ,words-cap :element-type 'u32 :initial-element 0))
@@ -126,11 +127,13 @@
                (declare (type u64 pa))
                (let ((i (logand (ash pa -12) ,page-mask)))
                  (declare (type u32 i))
-                 (setf (aref *rec-sys-page-gen* i) (wrap 32 (+ (aref *rec-sys-page-gen* i) 1))))
+                 (setf (aref *rec-sys-page-gen* i) (wrap 32 (+ (aref *rec-sys-page-gen* i) 1))
+                       *rec-sys-link-gen* (wrap 32 (+ *rec-sys-link-gen* 1))))
                nil)
              (defun rec-sys-all-gone ()
                "bump the global generation so every page is re-verified"
-               (setq *rec-sys-all-gen* (wrap 32 (+ *rec-sys-all-gen* 1)))
+               (setq *rec-sys-all-gen* (wrap 32 (+ *rec-sys-all-gen* 1))
+                     *rec-sys-link-gen* (wrap 32 (+ *rec-sys-link-gen* 1)))
                nil)))
 
        ,@(when verify-words

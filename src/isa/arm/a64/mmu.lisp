@@ -170,6 +170,7 @@
 (defconstant +a64-data-total+ 1024) ; 16 cores * 64 slots
 (declaim (type (simple-array (unsigned-byte 64) (1024)) *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa*)
          (type (simple-array (unsigned-byte 64) (1)) *a64-store-guard*)
+         (type (simple-array (unsigned-byte 32) (16)) *a64-mmu-gen*)
          (type u32 *a64-excl-mask*))
 (defparameter *a64-fetch-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-fetch-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -179,6 +180,8 @@
 (defparameter *a64-dw-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-store-guard* (make-array 1 :element-type '(unsigned-byte 64) :initial-element 0)
   "nonzero when any core holds an exclusive monitor or a watchpoint is armed; inline stores fall back")
+(defparameter *a64-mmu-gen* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1)
+  "per-core translation-regime generation bumped on TLBI/control/reset flushes (not TTBR0/1 switches)")
 ;; Bitmask of core slots (0..15) that currently have an armed local exclusive monitor (a64-excl-on = 1).
 ;; Allows A64-WRITE's direct RAM fast path to skip bus snooping when no other core holds a monitor.
 (defparameter *a64-excl-mask* 0)
@@ -189,7 +192,7 @@
 (defparameter *a64-block-undone* 0)
 (define-tls *a64-plain* *a64-block-undone*)
 (define-run-variables *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa* *a64-store-guard*
-                      *a64-excl-mask* *a64-block-undone*)
+                      *a64-excl-mask* *a64-block-undone* *a64-mmu-gen*)
 
 (declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
 (defun a64-core-slot (cpu)
@@ -215,6 +218,7 @@
 (defun a64-fetch-flush-all ()
   "invalidate every core's L0 instruction fetch page cache"
   (dotimes (i +a64-data-total+) (setf (aref *a64-fetch-tag* i) 0))
+  (dotimes (i +a64-core-slots+) (setf (aref *a64-mmu-gen* i) (wrap 32 (+ (aref *a64-mmu-gen* i) 1))))
   nil)
 
 (defun a64-data-flush-all ()
@@ -229,8 +233,8 @@
   (dotimes (i +a64-data-total+) (setf (aref *a64-dw-tag* i) 0))
   nil)
 
-(defun a64-tlb-flush (cpu)
-  "the TLB empty (every TLBI; a write of the translation's registers)"
+(defun a64-tlb-flush-asid (cpu)
+  "empty the core's TLB and L0 caches on a TTBR0/TTBR1 switch without bumping *A64-MMU-GEN*"
   (declare (type a64 cpu))
   (let* ((slot (a64-core-slot cpu))
          (base (ash slot 6)))
@@ -241,6 +245,14 @@
             (aref *a64-dr-tag* (+ base i)) 0
             (aref *a64-dw-tag* (+ base i)) 0)))
   nil)
+
+(defun a64-tlb-flush (cpu)
+  "the TLB empty (every TLBI; a write of the translation's registers)"
+  (declare (type a64 cpu))
+  (let ((slot (a64-core-slot cpu)))
+    (declare (type u32 slot))
+    (setf (aref *a64-mmu-gen* slot) (wrap 32 (+ (aref *a64-mmu-gen* slot) 1))))
+  (a64-tlb-flush-asid cpu))
 
 (declaim (notinline a64-tlb-flush-others))
 (defun a64-tlb-flush-others (cpu)

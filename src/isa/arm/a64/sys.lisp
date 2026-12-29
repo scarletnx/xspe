@@ -214,6 +214,8 @@
           `(if (/= (logand v ,(if (eq name 'sctlr-el1) #x3000000 #x2000000)) 0)
                (progn (a64-refuse cpu +refused-bigend+) (return-from a64-sem 0))
                (progn (setf (sreg ,name) v) (a64-tlb-flush cpu))))
+         ((ttbr0-el1 ttbr1-el1)
+          `(progn (setf (sreg ,name) v) (a64-tlb-flush-asid cpu)))
          ((cntp-cval-el0 cntv-cval-el0 cnthp-cval-el2 cntps-cval-el1 cntvoff-el2)
           `(progn (setf (sreg ,name) v) (a64-timer-changed)))
          (t `(progn (setf (sreg ,name) v) ,@(when (sr-prop entry :flush) '((a64-tlb-flush cpu)))))))
