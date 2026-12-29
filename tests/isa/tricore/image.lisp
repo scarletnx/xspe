@@ -104,7 +104,7 @@
   (let ((bytes (tc-elf-bytes +image-base+ (image-segments group))))
     (with-open-file (s path :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
       (write-sequence (coerce bytes '(vector (unsigned-byte 8))) s))
-    (format t "~A: ~D bytes~%" path (length bytes))))
+    (format t "~A.elf: ~D bytes~%" (first group) (length bytes))))
 
 (defun tc-write-elfs (dir groups)
   (dolist (g groups) (tc-write-elf (format nil "~A/~A.elf" dir (first g)) g)))
