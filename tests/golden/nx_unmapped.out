@@ -1,0 +1,17 @@
+nx soc: no device described at 7009A000: its registers hold what is written
+nx soc: no device described at 7009A004: its registers hold what is written
+ok two registers of a page are said, each once
+nx soc: no device described at 700DA040: its registers hold what is written
+ok 700DA040h, at 7009A000h's place in the table, is another register
+ok and hides none that was said
+nx soc: no device described at 7009A004: its registers hold what is written
+ok after a reset it is said again
+ok with --log 0 it is counted and holds its value
+nx soc: no device described at 7009A008: its registers hold what is written
+ok with --log 1 after that it is said
+nx soc: no device described at 7009A00C: its registers hold what is written
+nx soc: over 3072 registers have no device described: the others are not said
+ok the last one said, then that there are more
+ok one that is not said is counted and holds its value
+nx_unmapped: all passed
+[exit 0]

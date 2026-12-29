@@ -490,7 +490,8 @@
         *flow-cpu-halted* 0 *flow-cpu-pwrgated* 0)
   (dotimes (i 4)
     (setf (aref *pwm-csr* i) 0))
-  (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
+  (dotimes (i 4096) (setf (aref *soc-said* i) 0))
+  (setq *soc-said-n* 0)
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))
         *soc-wait-hint* 0)
   (soc-watch-drop)
@@ -1724,20 +1725,52 @@
 
 ;;; ---- the bus ---------------------------------------------------------------------------------
 
-(declaim (type (simple-array (unsigned-byte 32) (6144)) *soc-pages-said*) (type u64 *soc-last-unmapped*))
-(defparameter *soc-pages-said* (make-array 6144 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type u64 *soc-last-unmapped*))
 (defparameter *soc-last-unmapped* 0)
 
+;; The registers with no device that were said since the reset, by address: a table of open addressing, 0 a free place.
+;; It is what was said and not the machine's, so no state has it. A quarter of it stays free, so that a register that
+;; is not in it is known by a few steps, however many there are
+(defconstant +soc-said-size+ 4096)
+(defconstant +soc-said-max+ 3072)
+(declaim (type (simple-array (unsigned-byte 32) (4096)) *soc-said*) (type u32 *soc-said-n*))
+(defparameter *soc-said* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *soc-said-n* 0)             ; how many, or +SOC-SAID-MAX+ + 1 once the rest was given up, said
+(define-run-variables *soc-said* *soc-said-n*)
+
+(defun soc-said-new-p (addr)
+  "true once for each word ADDR (not 0) since the reset, for the first +SOC-SAID-MAX+ of them; that there are more is
+   said once"
+  (declare (type u32 addr))
+  (let ((at (logand (logxor (ash addr -2) (ash addr -14)) (- +soc-said-size+ 1))))
+    (declare (type u32 at))
+    (dotimes (k +soc-said-size+)
+      (let ((had (aref *soc-said* at)))
+        (declare (type u32 had))
+        (when (= had addr) (return-from soc-said-new-p nil))
+        (when (= had 0)
+          (when (< *soc-said-n* +soc-said-max+)
+            (setf (aref *soc-said* at) addr)
+            (setq *soc-said-n* (+ *soc-said-n* 1))
+            (return-from soc-said-new-p t))
+          (when (= *soc-said-n* +soc-said-max+)
+            (setq *soc-said-n* (+ *soc-said-n* 1))
+            (say 1 "nx soc: over " (udec +soc-said-max+) " registers have no device described: the others are not said"))
+          (return-from soc-said-new-p nil))
+        (setq at (logand (+ at 1) (- +soc-said-size+ 1)))))
+    nil))
+
 (defun soc-unmapped (pa)
-  "an access no device takes: its 4 KiB page named once (in 5000_0000h-7FFF_FFFFh: a block not described
-   holds what is written to it, in the wide space)"
+  "an access no device takes: at --log 1, its register said once from a reset to the next (in 5000_0000h-7FFF_FFFFh: a
+   block not described holds what is written to it, in the wide space)"
   (declare (type u64 pa))
   (setq *soc-unmapped* (+ *soc-unmapped* 1) *soc-last-unmapped* pa)
   (if (and (>= pa #x50000000) (< pa #x80000000))
-      (let* ((pg (ash (- pa #x50000000) -12)) (w (ash pg -5)) (b (logand pg 31)))
-        (unless (logbitp b (aref *soc-pages-said* w))
-          (setf (aref *soc-pages-said* w) (logior (aref *soc-pages-said* w) (ash 1 b)))
-          (say 1 "nx soc: no device described at " (hex (logand pa #xFFFFF000) 8) ": its registers hold what is written")))
+      (when (>= *fmt-verbose* 1)                        ; else none is kept as said: a later --log 1 says it
+        (let ((reg (logand (wrap 32 pa) #xFFFFFFFC)))
+          (declare (type u32 reg))
+          (when (soc-said-new-p reg)
+            (say 1 "nx soc: no device described at " (hex reg 8) ": its registers hold what is written"))))
       (when (= (logand *soc-unmapped* (- *soc-unmapped* 1)) 0)
         (say 1 "nx soc: nothing at " (hex pa 8) ": reads 0, writes dropped")))
   nil)
