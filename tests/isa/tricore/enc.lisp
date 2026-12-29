@@ -8,9 +8,9 @@
     (error "FAIL ~A: got ~S, want ~S" label got want)))
 
 (defun run-enc-tests ()
-  ;; 1. Verify CSFR table generated from QEMU target/tricore/csfr.h.inc
+  ;; 1. The CSFRs of QEMU's target/tricore/csfr.h.inc (gen/csfr.lisp) and of the manual (manenc.lisp)
   (let ((csfrs (tc-csfrs)))
-    (check-eq "csfr-count" (length csfrs) 114)
+    (check-eq "csfr-count" (length csfrs) 156)
     (check-eq "csfr-pcxi"   (tc-csfr-offset 'pcxi)   #xFE00)
     (check-eq "csfr-pc"     (tc-csfr-offset 'pc)     #xFE08)
     (check-eq "csfr-syscon" (tc-csfr-offset 'syscon) #xFE14)
@@ -18,7 +18,7 @@
     (check-eq "csfr-fcx"    (tc-csfr-offset 'fcx)    #xFE38)
     (check-eq "csfr-lcx"    (tc-csfr-offset 'lcx)    #xFE3C))
 
-  ;; 2. Round-trip every 16-bit and 32-bit encoding in gen/opcodes.lisp through tc162 decoders
+  ;; 2. Round-trip every 16-bit and 32-bit encoding in gen/opcodes.lisp and manenc.lisp through tc162 decoders
   (let ((n16 0) (n32 0) (seen-idx16 nil) (seen-idx32 nil))
     (dolist (e (tc-encodings 16))
       (let* ((name (first e))
@@ -58,9 +58,9 @@
                 (pushnew idx seen-idx32)
                 (incf n32)))))))
     (check-eq "count16" n16 113)
-    (check-eq "count32" n32 714)
+    (check-eq "count32" n32 718)
     (check-eq "distinct16" (length seen-idx16) 113)
-    (check-eq "distinct32" (length seen-idx32) 714)
+    (check-eq "distinct32" (length seen-idx32) 718)
 
     ;; 3. Spot-check canonical TriCore machine words against runtime encoders
     ;; 16-bit NOP: SR op1=#x00, op2=#x00, s1d=0 -> #x0000

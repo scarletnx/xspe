@@ -161,7 +161,7 @@
     (check-eq "csa-d11-loop" (aref (tricore-d cpu) 11) 50)))
 
 (defun test-fpu-and-model-gating ()
-  ;; TC1.3.1+ IEEE 754 FPU works; TC1.3 refuses FPU; TC1.31 refuses TC1.6 DIV and TC1.6.1 POPCNT.W
+  ;; An instruction of a later model is an illegal opcode: trap class 2, IOPC
   (multiple-value-bind (cpu steps)
       (run-tc-prog 'tc131
         '((rlc.mov   :d 1 :const16 6)
@@ -184,31 +184,19 @@
     (check-eq "fpu-d11-lt" (aref (tricore-d cpu) 11) 1)
     (check-eq "fpu-d12-eq" (aref (tricore-d cpu) 12) 2))
 
-  ;; Model gating: TC1.3 does not have FPU (rr.itof raises :not-described -> stop=3)
-  (multiple-value-bind (cpu steps)
-      (run-tc-prog 'tc13 '((rr.itof :d 4 :s1 1)))
-    (declare (ignore steps))
-    (check-eq "tc13-no-fpu-exc"  (tricore-exc cpu) +exc-refused+)
-    (check-eq "tc13-no-fpu-stop" (tricore-stop cpu) 3))
-
-  ;; Model gating: TC1.3.1 does not have TC1.6 DIV
-  (multiple-value-bind (cpu steps)
-      (run-tc-prog 'tc131 '((rr.div :d 0 :s1 1 :s2 2)))
-    (declare (ignore steps))
-    (check-eq "tc131-no-div-exc" (tricore-exc cpu) +exc-refused+))
-
-  ;; Model gating: TC1.6 does not have TC1.6.1 POPCNT.W, TC1.6.1 has it
-  (multiple-value-bind (cpu steps)
-      (run-tc-prog 'tc16 '((rr.popcnt-w :d 1 :s1 2)))
-    (declare (ignore steps))
-    (check-eq "tc16-no-popcnt-exc" (tricore-exc cpu) +exc-refused+))
-  (multiple-value-bind (cpu steps)
-      (run-tc-prog 'tc161
-        '((rlc.mov-u :d 2 :const16 #x0F0F)
-          (rr.popcnt-w :d 1 :s1 2)
-          (rc.syscall :const9 5)))
-    (declare (ignore steps))
-    (check-eq "tc161-popcnt-d1" (aref (tricore-d cpu) 1) 8)))
+  (loop for (model form ok) in '((tc13  (rr.itof :d 4 :s1 1) t)
+                                 (tc13  (rr.ftouz :d 4 :s1 1) nil)
+                                 (tc131 (rr.ftouz :d 4 :s1 1) t)
+                                 (tc131 (rr.div :d 0 :s1 1 :s2 2) nil)
+                                 (tc16  (rr.div :d 0 :s1 1 :s2 2) t)
+                                 (tc16  (rr.crc32 :d 0 :s1 1 :s2 2) nil)
+                                 (tc161 (rr.crc32 :d 0 :s1 1 :s2 2) t)
+                                 (tc161 (rr.popcnt-w :d 1 :s1 2) nil)
+                                 (tc162 (rr.popcnt-w :d 1 :s1 2) t))
+        do (let ((cpu (run-tc-prog model (list form '(rc.syscall :const9 9)))))
+             (check-eq (format nil "~A ~A trap" model (car form)) (tricore-exc cpu)
+                       (if ok +exc-syscall+ +exc-inst+))
+             (check-eq (format nil "~A ~A TIN" model (car form)) (tricore-tin cpu) (if ok 9 +tin-iopc+)))))
 
 (test-alu-and-flags)
 (test-mem-and-atomics)
