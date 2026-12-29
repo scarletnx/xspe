@@ -603,4 +603,159 @@
 (fx 'vfmax '(:m7 2 :m5 5) 0 :exc 6)
 (fx 'vfmin '(:m7 2 :m5 13) 0 :exc 6)
 
+;;; ---- Packed decimal ------------------------------------------------------------------------------------
+;; the exceptions: decimal overflow 10, decimal divide 11, fixed-point overflow 8, data 7. PM: the program mask
+(defun dx (name fields &key (v1 0) (v2 0) (v3 0) (g2 0) want g1 cc (exc 0) (pm 0))
+  "NAME with r1 1, r2 2, r3 3, V2, V3 and GR2 set: V1 WANT (its old value when left out), GR1 G1, CC (3 before)"
+  (let ((cpu (vx-cpu)))
+    (set-s390-vr cpu 1 v1) (set-s390-vr cpu 2 v2) (set-s390-vr cpu 3 v3)
+    (setf (aref (s390-g cpu) 2) g2 (aref (s390-g cpu) 1) #xAAAAAAAAAAAAAAAA (s390-cc cpu) 3 (s390-pm cpu) pm)
+    (vx-is (list name fields v2 v3 'exc) (vx-go cpu (list* name (append fields '(:r1 1 :r2 2 :r3 3)))) exc)
+    (vx-is (list name fields v2 v3) (s390-vr cpu 1) (or want v1))
+    (when g1 (vx-is (list name fields v2 v3 'gr) (aref (s390-g cpu) 1) g1))
+    (when cc (vx-is (list name fields v2 v3 'cc) (s390-cc cpu) cc))))
+(defconstant +d31+ #x9999999999999999999999999999999C)
+
+(dx 'vap '(:i5 31 :m5 1) :v2 #x123C :v3 #x27D :want #x96C :cc 2)
+(dx 'vap '(:i5 31 :m5 1) :v2 #x27C :v3 #x123D :want #x96D :cc 1)
+(dx 'vap '(:i5 31 :m5 1) :v2 #x5D :v3 #x5F :want #xC :cc 0)
+(dx 'vap '(:i5 31 :m5 0) :v2 #x5D :v3 #x5D :want #x10D :cc 3)
+(dx 'vap '(:i5 2 :m5 1) :v2 #x99C :v3 #x3C :want #x2C :cc 3)
+(dx 'vap '(:i5 2 :m5 1) :v2 #x99C :v3 #x3C :want #x2C :cc 3 :pm 4 :exc 10)     ; written, then the interruption
+(dx 'vap '(:i5 #x82 :m5 1) :v2 #x99C :v3 #x3C :want #x2C :cc 3 :pm 4)          ; the instruction's own mask
+(dx 'vap '(:i5 31 :m5 1) :v2 +d31+ :v3 #x1C :want #xC :cc 3)
+(dx 'vap '(:i5 31 :m5 3) :v2 #x5D :v3 #x3C :want #x2F :cc 2)
+(dx 'vap '(:i5 31 :m5 9) :v2 #x55 :v3 #x3D :want #x2C :cc 2)                   ; P2: the sign 5 is not looked at
+(dx 'vap '(:i5 31) :v1 9 :v2 #x55 :v3 #x3D :exc 7)
+(dx 'vap '(:i5 31) :v1 9 :v2 #xA0C :v3 #x3D :exc 7)
+(dx 'vap '(:i5 0) :v2 #x5C :v3 #x3C :exc 6)
+(dx 'vap '(:i5 #x3F) :v2 #x5C :v3 #x3C :exc 6)
+(dx 'vsp '(:i5 31 :m5 1) :v2 #x27C :v3 #x123C :want #x96D :cc 1)
+(dx 'vsp '(:i5 31 :m5 5) :v2 #x27C :v3 #x123D :want #x96D :cc 1)               ; P3: 27 - (+123)
+(dx 'vmp '(:i5 31 :m5 1) :v2 #x12D :v3 #x12C :want #x144D :cc 1)
+(dx 'vmp '(:i5 31 :m5 1) :v2 +d31+ :v3 +d31+ :want #x1C :cc 3)                 ; (10^31 - 1)^2 ends in 0..01
+(dx 'vmp '(:i5 31 :m5 1) :v2 #x12D :v3 #xD :want #xC :cc 0)
+(dx 'vmsp '(:i5 31 :m5 1) :v2 +d31+ :v3 +d31+ :want #x9999999999999999999999999999998C :cc 2) ; its high 31 digits
+(dx 'vmsp '(:i5 2 :m5 1) :v2 #x12D :v3 #x12C :want #x1D :cc 1)
+(dx 'vmsp '(:i5 #x20) :v2 #xC :v3 #xC :exc 6)
+(dx 'vdp '(:i5 31 :m5 1) :v2 #x100D :v3 #x7C :want #x14D :cc 1)
+(dx 'vrp '(:i5 31 :m5 1) :v2 #x100D :v3 #x7C :want #x2D :cc 1)
+(dx 'vrp '(:i5 31 :m5 1) :v2 #x100C :v3 #x7D :want #x2C :cc 2)
+(dx 'vdp '(:i5 31) :v1 5 :v2 #x100D :v3 #xC :exc 11)
+(dx 'vdp '(:i5 31) :v1 5 :v2 #x100D :v3 #x9 :exc 7)
+(dx 'vsdp '(:i5 3 :m5 1) :v2 #x2C :v3 #x3C :want #x666C :cc 2)
+(dx 'vsdp '(:i5 31 :m5 1) :v2 #x1C :v3 #x1C :want #xC :cc 3)                   ; 10^31
+(dx 'vcp '() :v2 #xC :v3 #xD :cc 0)
+(dx 'vcp '() :v2 #x5D :v3 #x3D :cc 1)
+(dx 'vcp '() :v2 #x3D :v3 #x5D :cc 2)
+(dx 'vcp '() :v2 #x3C :v3 #x5D :cc 2)
+(dx 'vcp '(:m5 12) :v2 #x3C :v3 #x5D :cc 1)
+
+(dx 'vsrp '(:i3 2 :i5 31 :m5 1) :v2 #x12D :want #x1200D :cc 1)
+(dx 'vsrp '(:i3 #x7E :i5 31 :m5 1) :v2 #x1250C :want #x12C :cc 2)              ; right 2, truncated
+(dx 'vsrp '(:i3 #xFE :i5 31 :m5 1) :v2 #x1250C :want #x13C :cc 2)              ; rounded
+(dx 'vsrp '(:i3 #xE0 :i5 31 :m5 1) :v2 +d31+ :want #xC :cc 0)                  ; right 32: 0.0999.. and 5 at the first digit lost
+(dx 'vsrp '(:i3 #xE1 :i5 31 :m5 1) :v2 +d31+ :want #x1C :cc 2)                 ; right 31: .999.. rounds to 1
+(dx 'vsrp '(:i3 31 :i5 31 :m5 1) :v2 #x1C :want #xC :cc 3)
+(dx 'vsrp '(:i3 0 :i5 1 :m5 1) :v2 #x21D :want #x1D :cc 3)
+(dx 'vsrpr '(:i5 #x5F :m5 1) :v2 #x1250C :v3 (ash #xFE 64) :want #x13C :cc 2)
+(dx 'vsrpr '(:i5 31 :m5 1) :v2 #x1250C :v3 (ash #x80 64) :want #xC :cc 0)
+(dx 'vsrpr '(:i5 31 :m5 1) :v2 #xC :v3 (ash 127 64) :want #xC :cc 0)
+(dx 'vsrpr '(:i5 #x3F) :v2 #xC :exc 6)
+
+(dx 'vcvb '(:m5 1) :v2 #x2147483648D :g1 #xAAAAAAAA80000000 :cc 0)
+(dx 'vcvb '(:m5 1) :v2 #x2147483648C :g1 #xAAAAAAAA80000000 :cc 3)
+(dx 'vcvb '(:m5 1) :v2 #x2147483648C :g1 #xAAAAAAAA80000000 :cc 3 :pm 8 :exc 8)
+(dx 'vcvb '(:m5 1 :m6 12) :v2 #x2147483648C :g1 #xAAAAAAAA00000000 :cc 3 :pm 8)
+(dx 'vcvb '(:m5 3) :v2 #x4294967295D :g1 #xAAAAAAAAFFFFFFFF :cc 0)
+(dx 'vcvbg '(:m5 1) :v2 #x1D :g1 #xFFFFFFFFFFFFFFFF :cc 0)
+(dx 'vcvbq '(:m5 0) :v2 #x1D :want +vx-ones+)
+(dx 'vcvbq '(:m5 2) :v2 #x16D :want 16)
+(dx 'vcvd '(:i5 31 :m5 1) :g2 #x5555555580000000 :want #x2147483648D :cc 0)
+(dx 'vcvd '(:i5 31 :m5 9) :g2 #x5555555580000000 :want #x2147483648C :cc 0)
+(dx 'vcvd '(:i5 2 :m5 3) :g2 123 :want #x23F :cc 3)
+(dx 'vcvdg '(:i5 31) :g2 #xFFFFFFFFFFFFFFFF :want #x1D)
+(dx 'vcvdq '(:i5 31 :m5 1) :v2 (expt 10 31) :want #xC :cc 3)
+(dx 'vcvdq '(:i5 31 :m5 1) :v2 (- (ash 1 128) 10) :want #x10D :cc 0)
+(dx 'vlip '(:i2 #x1234 :m7 9) :want #x12340D)
+(dx 'vlip '(:i2 #x9 :m7 0) :want #x9C)
+(dx 'vlip '(:i2 #xA) :exc 7)
+
+;; (i3 m5-set operand result cc): figure 25-4 line by line
+(dolist (c '((#x00 #x12A #x12C 2) (#x02 #x12C #x12F 2) (#x00 #x12B #x12D 1) (#x80 #x129 #x129 2) (#x00 #xB #xC 0) (#x42 #xD #xD 0)
+             (#x02 #xD #xF 0) (#x10 #x12B #x12B 1) (#x10 #x12E #x12E 2) (#x10 #xB #xB 0)
+             (#x04 #x12F #x12D 1) (#x04 #x12D #x12C 2) (#x06 #x12D #x12F 2) (#x04 #xC #xC 0) (#x44 #xC #xD 0) (#x46 #xD #xF 0)
+             (#x08 #x123 #x12C 2) (#x0A #xD #xF 0) (#x0C #x123 #x12D 1) (#x0C #xC #xC 0) (#x4C #xC #xD 0)))
+  (destructuring-bind (i3 v want cc) c (dx 'vpsop (list :i3 i3 :i5 31 :m5 1) :v2 v :want want :cc cc)))
+(dx 'vpsop '(:i3 #x84 :i5 31) :v2 #x129 :exc 7)                                 ; complement checks the sign always
+(dx 'vpsop '(:i3 #x09 :i5 31) :v2 #x123 :exc 7)
+(dx 'vpsop '(:i3 #x00 :i5 1 :m5 1) :v2 #x12D :want #x2D :cc 3 :pm 4 :exc 10)
+
+;; zoned: F1F2D3 is -123
+(vx-mem 'vpkz '(:i2 2) :data (ash #xF1F2D3 104) :want #x123D)
+(vx-mem 'vpkz '(:i2 0) :data (ash #xC7 120) :want #x7C)
+(vx-mem 'vpkz '(:i2 31) :exc 6)
+(vx-mem 'vupkz '(:i2 2) :v1 #x99123D :data 0 :store (ash #xF1F2D3 104))
+(vx-mem 'vupkz '(:i2 31) :exc 6)
+(let ((cpu (vx-cpu)))                              ; 31 bytes there and back
+  (setf (aref (s390-g cpu) 5) #x2000)
+  (set-s390-vr cpu 1 #x1234567890123456789012345678901D)
+  (vx-go cpu '(vupkz :i2 30 :r4 1 :b1 5))
+  (vx-is 'vupkz-31 (list (vx-peek #x2000) (vx-peek #x200F))
+         (list #xF1F2F3F4F5F6F7F8F9F0F1F2F3F4F5F6 #xF6F7F8F9F0F1F2F3F4F5F6F7F8F9F0D1))
+  (vx-go cpu '(vpkz :i2 30 :r4 2 :b1 5))
+  (vx-is 'vpkz-31 (s390-vr cpu 2) #x1234567890123456789012345678901D))
+(dx 'vpkzr '(:i5 31 :m5 1) :v2 #xF1 :v3 #xF2F3F4F5F6F7F8F9F0F1F2F3F4F5F6D7 :want #x12345678901234567D :cc 1)
+(dx 'vpkzr '(:i5 31 :m5 1) :v2 (ash #xF1 120) :v3 #xC7 :want #x7C :cc 3)          ; the 32nd digit
+(dx 'vpkzr '(:i5 31 :m5 0) :v1 1 :v3 #x3A :exc 7)
+(dx 'vpkzr '(:i5 31 :m5 5) :v3 #x3A :want #xA3 :cc 3)
+(dx 'vpkzr '(:i5 31 :m5 11) :v3 #x37 :want #x7F :cc 3)                            ; NSV and P1; the sign 3 is still invalid
+(dx 'vupkzh '() :v2 #x1234567890123456789012345678901D :want #xF0F1F2F3F4F5F6F7F8F9F0F1F2F3F4F5)
+(dx 'vupkzl '() :v2 #x1234567890123456789012345678901D :want #xF6F7F8F9F0F1F2F3F4F5F6F7F8F9F0D1)
+(dx 'vupkzl '(:m5 2) :v2 #x1D :want #xF0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F1)
+(dx 'vupkzl '() :v1 1 :v2 #x15 :exc 7)
+(dx 'vupkzl '(:m5 8) :v2 #x15 :want #xF0F0F0F0F0F0F0F0F0F0F0F0F0F0F051)
+(dx 'vupkzh '(:m5 8) :v1 1 :v2 #xAC :exc 7)
+
+(dx 'vclzdp '(:m5 1) :v2 #x123C :want (ash 28 64) :cc 2)
+(dx 'vclzdp '(:m5 1) :v2 #xD :want (ash 31 64) :cc 0)
+(dx 'vclzdp '(:m5 3) :v2 #xD :want (ash 31 64) :cc 1)
+(dx 'vclzdp '(:m5 5) :v2 #x9999999999999999999999999999999A :want 0 :cc 2)
+(dx 'vclzdp '(:m5 5) :v2 #xB9 :want (ash 30 64) :cc 3)
+(dx 'vclzdp '(:m5 0) :v1 1 :v2 #xB9 :exc 7)
+
+;; VTP: (control operand cc)
+(dolist (c '((0 #x12C 0) (0 #x123 1) (0 #xA0C 2) (0 #xA03 3) (0 #xA0000000000000000000000000000000 3) (#x8003 #xA123C 0) (#x8002 #xA12C 0)
+             (#xC002 #x312C 2) (#xC002 #x9012C 0) (#x8000 #xBADC 0) (#x8000 #xBAD5 1)
+             (#x8023 #xD 1) (#x8023 #x1D 0) (#x8020 #xD 0) (#x8043 #x1F 1) (#x8063 #xD 1) (#x8063 #x1D 0) (#x8083 #x1C 1)
+             (#x8083 #x1F 0) (#x80C3 #x1E 1) (#x80E3 #xD 1) (#x80E3 #xF 0)))
+  (destructuring-bind (control v cc) c (dx 'vtp (list :u16 control) :v2 v :cc cc)))
+;; VTZ: (control rightmost bytes cc). 5 digits, sign C or D
+(dolist (c '((#x0545 #xF1F2F3F4C5 0) (#x0545 #xF1F2F3F4F5 1) (#x0545 #x40F2F3F4C5 2) (#x0345 #x4040F3F4C5 0) (#x0345 #xF140F3F4C5 0)
+             (#x0345 #x404040F4C5 2) (#x0345 #x40404040F5 3) (#x0365 #xF0F0F0F0D0 1) (#x0365 #x40F0F0F0D0 0) (#x0545 #xF1E2F3F4C5 2)
+             (#x2044 #xC1F2F3F4 0) (#x2044 #xF1F2F3C4 3) (#x4044 #xF1F2F3F460 0) (#x4044 #xF1F2F3F461 1) (#x6044 #x4EF2F3F4F5 0)
+             (#x6064 #x60F0F0F0F0 1) (#x6064 #x60F0F0F0F1 0) (#x6044 #x40F0F0F0F1 1)))
+  (destructuring-bind (control v cc) c (dx 'vtz (list :u16 control) :v3 v :cc cc)))
+(dx 'vtz '(:u16 #x0140) :exc 6)
+
+;; HFP: 123 is .7B x 16^2; 10 x 10^1 = 100 = .64 x 16^2; 16777216 = 10^6 hex has 7 digits
+(dx 'vschp '(:m7 2) :v2 #x123C :want (ash #x427B0000 96))
+(dx 'vschp '(:m7 3) :v2 #x10D :v3 (ash 1 64) :want (ash #xC264000000000000 64))
+(dx 'vschp '(:m7 2 :m5 0) :v2 #x16777215C :want (ash #x46FFFFFF 96))
+(dx 'vschp '(:m7 2 :m5 0) :v2 #x268435455C :want (ash #x47FFFFFF 96))            ; FFFFFFF
+(dx 'vschp '(:m7 2 :m5 1) :v2 #x268435455C :want (ash #x48100000 96))
+(dx 'vschp '(:m7 4) :v2 #x1D :want #xC110000000000000B300000000000000)
+(dx 'vschp '(:m7 4) :v2 #xD :want 0)
+(dx 'vschp '(:m7 1) :v2 #xD :exc 6)
+(dx 'vschp '(:m7 2) :v1 1 :v2 #x1 :exc 7)
+(dx 'vscshp '() :v2 #x268435455D :want #xC7FFFFFF00000000C1F0000000000000)       ; the F left over
+(dx 'vscshp '() :v2 #x1D :want #xC1100000000000000000000000000000)
+;; back: 1.5 is .18 x 16^1; its low part does not count while zero
+(dx 'vcsph '(:m5 0) :v2 (ash #x4118 112) :want #x1C)
+(dx 'vcsph '(:m5 1) :v2 (ash #xC118 112) :want #x2D)
+(dx 'vcsph '(:m5 0) :v2 (ash #xC118 112) :v3 (ash 1 64) :want #x15D)
+(dx 'vcsph '(:m5 0) :v2 (ash 1 127) :want #xD)
+(dx 'vcsph '(:m5 0) :v2 #x47FFFFFF0000000039F0000000000000 :want #x268435440C)   ; the low fraction is far to the right
+(dx 'vcsph '(:m5 0) :v2 #x5E10000000000000500000000000000F :want #x6749736557242056487941267525376C)
+
 (format t "PASS s390_vec~%")
