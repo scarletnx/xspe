@@ -13,6 +13,8 @@
 16 (if (or (= (logand x 32767) 0) (<= 31743 (logand x 32767))) 65535 0): 1
 16 (if (and (/= (logand x 32767) 0) (= (logand x 31744) 0)) 65535 0): 1
 16 (if (or (= (logand x 32767) 5) (not (/= 4 (logand x 32767)))) x y): 1
+16 (if (logbitp 3 x) x y): 1
+16 (if (logbitp 15 y) 0 x): 1
 16 (wrap 16 (* x y)): NIL
 16 (wrap 16 (+ x 4)): NIL
 16 (if (> x y) x y): NIL
@@ -36,6 +38,8 @@
 32 (if (or (= (logand x 2147483647) 0) (<= 2139095039 (logand x 2147483647))) 4294967295 0): 1
 32 (if (and (/= (logand x 2147483647) 0) (= (logand x 2139095040) 0)) 4294967295 0): 1
 32 (if (or (= (logand x 2147483647) 5) (not (/= 4 (logand x 2147483647)))) x y): 1
+32 (if (logbitp 3 x) x y): 1
+32 (if (logbitp 31 y) 0 x): 1
 32 (clz 32 x): ((max 0 (sext 32 (wrap 32 (min 32 (sext 32 (wrap 32 (- 158 (ash (int-to-f :f32 :rne (sext 32 (logand x (logxor (wrap 32 (ash x -1)) 4294967295)))) -23)))))))))
 32 (int-to-f :f32 :rne x): ((if (< (sext 32 x) 0) (wrap 32 (+ (int-to-f :f32 :rne (sext 32 (logior (ash x -1) (logand x 1)))) 8388608)) (int-to-f :f32 :rne (sext 32 x))))
 32 (int-to-f :f32 :rne (logior (ash x -1) (logand x 1))): ((int-to-f :f32 :rne (sext 32 (logior (ash x -1) (logand x 1)))))
@@ -47,5 +51,5 @@
 32 (if (or (= x 1) (= y 2)) x y): NIL
 32 (if (and (< 3 x) (< x 3)) x y): NIL
 32 (if (or (= (logand x 6) 0) (= x 1)) x y): NIL
-39 spellings, 0 not proved
+43 spellings, 0 not proved
 [exit 0]

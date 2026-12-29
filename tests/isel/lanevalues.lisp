@@ -28,7 +28,7 @@
                      (if (and (< 3 x) (<= x 100)) x y) (if (or (= x 0) (>= x ,(- top 5))) x y)
                      (if (or (= (logand x ,(1- half)) 0) (<= ,(- inf 1) (logand x ,(1- half)))) ,top 0)
                      (if (and (/= (logand x ,(1- half)) 0) (= (logand x ,inf) 0)) ,top 0)
-                     (if (or (= (logand x ,(1- half)) 5) (not (/= 4 (logand x ,(1- half))))) x y)))
+                     (if (or (= (logand x ,(1- half)) 5) (not (/= 4 (logand x ,(1- half))))) x y) (if (logbitp 3 x) x y) (if (logbitp ,(1- w) y) 0 x)))
           (let ((others (lane-value-alternatives e w fits (constantly nil))))
             (format t "~D ~(~S~): ~D~%" w e (length others))
             (dolist (o others) (check w e o))))

@@ -336,6 +336,7 @@
        a rotate of fewer bits than the lane, as its two shifts cut to its width;
        a saturation flag (SATS-P, SATU-P), as 1 where the number is past either bound;
        a lane tested against several numbers, as the one comparison that they are together (LANE-ARC-TEST);
+       a bit of a lane as the lane cut to that bit, which is how a byte gather's and a blend's own text asks for it;
        and, only where the host has no instruction for it (each is longer than one, and the cover would try it in
        every place the lane stands): a word's leading zeros, read off a conversion to a float; an unsigned word's
        conversion to a single through the signed one"
@@ -385,6 +386,8 @@
         (let ((ops (mapcar (lambda (o) (if (and (consp o) (eq (car o) 'sext) (integerp (second o)) (< (second o) w)) `(sext ,w (wrap ,w ,o)) o))
                            (cdr test))))
           (unless (equal ops (cdr test)) (push `(if (,(car test) ,@ops) ,(third expr) ,(fourth expr)) out))))
+      (when (and test (eq (car test) 'logbitp) (integerp (second test)) (< -1 (second test) w) (funcall fits (third test)))
+        (let ((bit (ash 1 (second test)))) (push `(if (= (logand ,(third test) ,bit) ,bit) ,(third expr) ,(fourth expr)) out)))
       (when (and test (eq (car test) '=) (eql (third test) 0) (not (integerp (second test))) (funcall fits (second test)))
         (push `(if (> ,(second test) 0) ,(fourth expr) ,(third expr)) out))
       (when (and test (eq (car test) '>) (eql (third test) (1- (ash 1 w))) (consp (second test)) (eq (car (second test)) '+)
