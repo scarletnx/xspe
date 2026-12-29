@@ -51,7 +51,7 @@
 
 ;; what the view of a unit makes of its codes (PRESENT-REPLAY-VIEW-READ): 0 numbers, 1 sRGB decoded, 2 signed numbers.
 ;; WRAP: the three address modes, 1 repeats and 4 is the border; FILTER: min and mag, 1 is nearest and 2 linear
-(defvar *view-rsx* (isa.rsx::new-rsx))
+(defvar *view-rsx* (isa.rsx::make-rsx))
 (defun view-read (format &key (wrap #x00010101) (gamma 0) (signed 0) (filter 2))
   (isa.rsx::rsx-reset *view-rsx*)
   (isa.rsx:rsx-method *view-rsx* #x1A00 #x1000)
