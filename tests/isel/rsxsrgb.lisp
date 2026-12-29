@@ -58,8 +58,8 @@
             (check "spv-fp32-skips-srgb" (and (> n0 0) (= n0 n1))))))
 
       ;; 3. grv graph (rsxgrv.lisp): used by SW-x64, Raw RDNA, and Raw Adreno
-      (let ((gh0 (rsxgrv-fp-hash addr 0))
-            (gh1 (rsxgrv-fp-hash addr #x100000)))
+      (let ((gh0 (rsxgrv-fp-scan addr 0))
+            (gh1 (rsxgrv-fp-scan addr #x100000)))
         (check "grv-hash-differs" (/= gh0 gh1)))
       (let ((frame (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
             (banks (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)))

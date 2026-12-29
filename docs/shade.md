@@ -254,9 +254,10 @@ registers, and of the flags killed, done and broken, as grv nodes. Then:
 | DDX, DDY | `ddx`, `ddy` |
 | outputs | R0 R2 R3 R4 (H0 H4 H6 H8 without control bit 6) at 4 t + c; depth R1.z at 16 when the control exports it; kill from the killed flag |
 
-`(rsxgrv-fp-hash address control)` hashes the instruction slots (not the
-constants) and the control. `(rsxgrv-fp-constants address banks)` writes
-the constants into bank 1.
+`(rsxgrv-fp-scan address control)` reads the program once: a hash of the
+instruction slots (not the constants) and the control, the texture units that
+it samples, and its slots. `(rsxgrv-fp-constants address banks)` writes the
+constants into bank 1.
 
 It refuses (`*RSXGRV-WHY*`, `rsxgrv-why-say`) CAL; TEXBEM, TXPBEM, BEMLUM
 and TIMESWTEX; a program with no end bit; IFE

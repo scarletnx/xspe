@@ -54,7 +54,7 @@
 (defun present::present-grv-fp-hash ()
   (if (= *ps3sw-fp* 0)
       0
-      (let ((h (isel::rsxgrv-fp-hash *ps3sw-fp* (ps3sw-fp-control))))
+      (let ((h (isel::rsxgrv-fp-scan *ps3sw-fp* (ps3sw-fp-control))))
         (declare (type u64 h))
         (if (= h 0) 1 h))))
 

@@ -22,12 +22,12 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(rsxgrv-fp-graph rsxgrv-fp-hash rsxgrv-fp-constants rsxgrv-vp-graph rsxgrv-vp-hash rsxgrv-vp-constants
+  (export '(rsxgrv-fp-graph rsxgrv-fp-scan rsxgrv-fp-constants rsxgrv-vp-graph rsxgrv-vp-hash rsxgrv-vp-constants
             rsxgrv-vp-stage-graph rsxgrv-fp-stage-graph
             rsx-shade-key make-rsx-shade-key rsk-output-mask rsk-clip-control rsk-vtex-kind rsk-shader-control
             rsk-texcoord-control rsk-tex-kind rsk-tex-control rsk-tex-remap rsk-two-side rsk-flat rsk-targets
             rsk-alpha-test rsk-alpha-func rsk-window-origin rsk-srgb-output rsk-debug
-            rsx-shade-key-hash rsx-fp-units rsx-vp-units rsx-mix +rsx-vp-params+ +rsx-fp-params+
+            rsx-shade-key-hash rsx-vp-units rsx-mix +rsx-vp-params+ +rsx-fp-params+
             *rsxgrv-why* *rsxgrv-untranslated* rsxgrv-why-say
             *rsxgrv-reasons* rsxgrv-tiles rsxgrv-cover rsxgrv-components *rsxgrv-rewrites*
             *rsxgrv-spellings*)))
@@ -596,13 +596,14 @@
                    for sp = (rsxgrv-fp-sample-spec-of i)
                    when sp collect `(,(insn-index i) ,sp))
            (otherwise 0)))
-       (defun rsxgrv-fp-has-sample-p (index)
-         (declare (type s32 index))
-         (case index
-           ,@(loop for i in fp-insns
-                   when (mentions-p (insn-body i) '(isa.rsx::fp-sample))
-                     collect `(,(insn-index i) 1))
-           (otherwise 0)))
+       (declaim (inline rsxgrv-fp-samples-p))
+       (defun rsxgrv-fp-samples-p (opcode)
+         "whether the instructions of the 7-bit OPCODE sample a texture"
+         (declare (type (unsigned-byte 7) opcode))
+         ,(let ((samples (loop for i in fp-insns
+                               when (mentions-p (insn-body i) '(isa.rsx::fp-sample))
+                                 sum (ash 1 (isa.rsx:fp-opcode (insn-match i))))))
+            `(logbitp (logand opcode 63) (if (logbitp 6 opcode) ,(ash samples -64) ,(ldb (byte 64 0) samples)))))
        (defun rsxgrv-fp-exempt-p (index)
          (declare (type s32 index))
          (case index
@@ -1238,18 +1239,6 @@
                                      (ash (rsk-srgb-output k) 21))))))
     h))
 
-(defun rsx-fp-units (address)
-  (declare (type u32 address))
-  (let ((s 0) (units 0))
-    (declare (type u32 s units))
-    (loop
-      (when (>= s 1023) (return units))
-      (let ((insn (isa.rsx:fp-fetch address s)))
-        (when (= (rsxgrv-fp-has-sample-p (isa.rsx:fp-decode insn)) 1)
-          (setq units (logior units (ash 1 (fp-f insn tex)))))
-        (setq s (+ s 1 (isa.rsx:fp-has-constant insn)))
-        (when (= (fp-f insn end) 1) (return units))))))
-
 (defun rsxgrv-fp-stage-graph (address key iface const-slot)
   (declare (type u32 address) (type rsx-shade-key key) (type shade-iface iface)
            (type (simple-array u32 (256)) const-slot))
@@ -1305,15 +1294,26 @@
   (when (= *grv-full* 1) (rsxgrv-refuse +rsxgrv-r-full+) (return-from rsxgrv-fp-stage-graph #xFFFFFFFF))
   *rg-const-count*)
 
-(defun rsxgrv-fp-hash (address control)
+(defun rsxgrv-fp-scan (address control)
+  "the fragment program at ADDRESS: a hash of its instructions with CONTROL (not of its constants, which are a draw's
+   data), the texture units that it samples, one bit each, and its slots, constants included. All in one walk, because
+   each draw asks for them and the program's words are guest memory"
   (declare (type u32 address control))
-  (let ((h #xCBF29CE484222325) (s 0) (n (isa.rsx:fp-length address 4096)))
-    (declare (type u64 h) (type u32 s n))
+  (let ((h #xCBF29CE484222325) (units 0) (s 0))
+    (declare (type u64 h) (type u32 units s))
     (loop
-      (when (>= s n) (return))
-      (dotimes (k 4) (setq h (rsx-mix h (isa.rsx:fp-fetch-word (wrap 32 (+ address (* 16 s) (* 4 k)))))))
-      (setq s (+ s 1 (isa.rsx:fp-has-constant (isa.rsx:fp-fetch address s)))))
-    (rsx-mix (rsx-mix h n) control)))
+      (when (>= s 4096) (setq s 4096) (return))
+      (let* ((at (wrap 32 (+ address (* 16 s))))
+             (w0 (isa.rsx:fp-fetch-word at)) (w1 (isa.rsx:fp-fetch-word (wrap 32 (+ at 4))))
+             (w2 (isa.rsx:fp-fetch-word (wrap 32 (+ at 8)))) (w3 (isa.rsx:fp-fetch-word (wrap 32 (+ at 12))))
+             (insn (logior (ash w0 96) (ash w1 64) (ash w2 32) w3)))
+        (declare (type u32 at w0 w1 w2 w3) (type (unsigned-byte 128) insn))
+        (setq h (rsx-mix (rsx-mix (rsx-mix (rsx-mix h w0) w1) w2) w3))
+        (when (and (< s 1023) (rsxgrv-fp-samples-p (isa.rsx:fp-opcode insn)))
+          (setq units (logior units (ash 1 (fp-f insn tex)))))
+        (setq s (+ s 1 (isa.rsx:fp-has-constant insn)))
+        (when (= (fp-f insn end) 1) (return))))
+    (values (rsx-mix (rsx-mix h s) control) units s)))
 
 (defun rsxgrv-fp-constants (address banks)
   (declare (type u32 address) (type (simple-array u32 (4096)) banks))

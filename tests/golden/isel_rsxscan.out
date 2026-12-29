@@ -1,0 +1,10 @@
+one instruction: 1 slots, units 0: as each by itself
+a constant after the last one: 3 slots, units 8: as each by itself
+a constant that looks like the end: 3 slots, units 200: as each by itself
+all units: 17 slots, units FFFF: as each by itself
+a sample past slot 1023: 1024 slots, units 2: as each by itself
+no end: 4096 slots, units 2: as each by itself
+no end, a constant past the last slot: 4096 slots, units 0: as each by itself
+257 changes of the instructions and the control: 0 with the old hash; 128 of the constant: 128
+407 programs, 261 that sample, 6405 random slots with a constant: 0 wrong
+[exit 0]
