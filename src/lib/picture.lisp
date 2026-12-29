@@ -51,6 +51,8 @@
 
 ;; With :ROWS (DEFINE-PICTURE-ROWS) and :NODES (its pixel's, XSPE_MACHINE_PIXELS) the graphics chip makes the picture from
 ;; the machine's own rules, and the processor's is shown when it does not
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *picture-shows* nil "((name size (x y) pixel rows) ...), each DEFINE-PICTURE-SHOW that has rows: tests/present/picshow.lisp"))
 (defmacro define-picture-show (name size (x y) pixel &key nodes rows)
   (flet ((present (s)
            (or (and (find-package :present) (find-symbol s :present))
@@ -58,6 +60,7 @@
          (named (suffix) (intern (format nil "~A-~A" name suffix) (symbol-package name))))
     (if rows
         `(progn
+           (eval-when (:compile-toplevel :load-toplevel :execute) (push '(,name ,size (,x ,y) ,pixel ,rows) *picture-shows*))
            (,(present "DEFINE-PIXEL-PICTURE") ,(named "CARD") :nodes ,nodes :rows ,rows)
            (define-picture-show ,(named "PROCESSOR") ,size (,x ,y) ,pixel)
            (defun ,name ()

@@ -42,16 +42,16 @@
 
 ;;; ---- Constants & arena layout ---------------------------------------------------------------------
 
-(defconstant +rsxr-vram-size+ 16777216 "16 MiB reference VRAM arena (4M u32 words)")
+(defconstant +rsxr-vram-size+ 20971520 "20 MiB reference VRAM arena (5M u32 words)")
 (defconstant +rsxr-io-size+   2097152  "2 MiB reference IO arena (512K u32 words)")
 (defconstant +rsxr-fp-base+   0        "VRAM 0..512 KiB: compiled FP cache")
 (defconstant +rsxr-fp-limit+  524288)
-(defconstant +rsxr-tex-base+  524288   "VRAM 512 KiB..4.5 MiB: decoded 2D texture cache")
-(defconstant +rsxr-tex-limit+ 4718592)
-(defconstant +rsxr-sf-base+   4718592  "VRAM 4.5 MiB..12.5 MiB: colour surface mirrors")
-(defconstant +rsxr-sf-limit+  13107200)
-(defconstant +rsxr-df-base+   13107200 "VRAM 12.5 MiB..16 MiB: depth surface mirrors")
-(defconstant +rsxr-df-limit+  16777216)
+(defconstant +rsxr-tex-base+  524288   "VRAM 512 KiB..8.5 MiB: decoded 2D texture cache, or a pixel picture's chunk (rsxpixel.lisp)")
+(defconstant +rsxr-tex-limit+ 8912896)
+(defconstant +rsxr-sf-base+   8912896  "VRAM 8.5 MiB..16.5 MiB: colour surface mirrors")
+(defconstant +rsxr-sf-limit+  17301504)
+(defconstant +rsxr-df-base+   17301504 "VRAM 16.5 MiB..20 MiB: depth surface mirrors")
+(defconstant +rsxr-df-limit+  20971520)
 (defconstant +rsxr-fifo-io+   0        "IO 0..16 KiB: FIFO command buffer (4096 u32 words)")
 (defconstant +rsxr-vtx-io+    65536    "IO 64 KiB..1 MiB: assembled vertex buffer")
 (defconstant +rsxr-rb-io+     1048576  "IO 1..2 MiB: M2MF readback staging (1 MiB)")
@@ -239,7 +239,7 @@
 (rsxr-if-lv2
   nil
   (progn
-    (declaim (type (simple-array u32 (4194304)) *rsxr-ref-vram*)
+    (declaim (type (simple-array u32 (5242880)) *rsxr-ref-vram*)
              (type (simple-array u32 (524288)) *rsxr-ref-io*)
              (type (simple-array u32 (2176)) *rsxr-ref-vp*) (type (simple-array u32 (16384)) *rsxr-ref-fp-buf*)
              (type (simple-array u32 (2048)) *rsxr-ref-regs*)
@@ -256,12 +256,12 @@
                    *rsxr-ref-clr-x* *rsxr-ref-clr-y* *rsxr-ref-clr-w* *rsxr-ref-clr-h*
                    *rsxr-ref-clr-col* *rsxr-ref-clr-z* *rsxr-ref-cmask*
                    *rsxr-ref-den* *rsxr-ref-dwr* *rsxr-ref-dfunc*
-                   *rsxr-ref-ben* *rsxr-ref-bsf* *rsxr-ref-bdf* *rsxr-ref-beq* *rsxr-ref-topo*
+                   *rsxr-ref-ben* *rsxr-ref-bsf* *rsxr-ref-bdf* *rsxr-ref-beq* *rsxr-ref-topo* *rsxr-ref-topo-said*
                    *rsxr-ref-m2mf-din* *rsxr-ref-m2mf-dout* *rsxr-ref-m2mf-oin* *rsxr-ref-m2mf-oout*
                    *rsxr-ref-m2mf-pin* *rsxr-ref-m2mf-pout* *rsxr-ref-m2mf-len* *rsxr-ref-m2mf-lines*)
              (type single-float *rsxr-ref-vox* *rsxr-ref-voy* *rsxr-ref-voz*
                    *rsxr-ref-vsx* *rsxr-ref-vsy* *rsxr-ref-vsz*))
-    (defvar *rsxr-ref-vram*    (make-array 4194304 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-vram*    (make-array 5242880 :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-io*      (make-array 524288  :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-fp-buf*    (make-array 16384 :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-vp*        (make-array 2176 :element-type 'u32 :initial-element 0))
@@ -321,6 +321,7 @@
     (defparameter *rsxr-ref-bdf* 0)
     (defparameter *rsxr-ref-beq* #x80068006)
     (defparameter *rsxr-ref-topo* 5)
+    (defparameter *rsxr-ref-topo-said* 0 "1: a topology that it does not draw was named")
     (defparameter *rsxr-ref-vox* 32.0)
     (defparameter *rsxr-ref-voy* 32.0)
     (defparameter *rsxr-ref-voz* 0.5)
@@ -406,7 +407,13 @@
           (declare (type s32 b))
           (when (or (< b 48) (> b 57) (>= k 6))
             (when (or (>= b 0) (= n 0))
-              (host-write-string "present: rsx: --rsx-refuse-program takes a number from 1 to 999999; none is refused")
+              (host-write-string "present: rsx: --rsx-refuse-program takes a number from 1 to 999999, and was given '")
+              (loop for at of-type u32 from 0 do
+                (let ((c (host-setting-byte "RSX_REFUSE_PROGRAM" at)))
+                  (declare (type s32 c))
+                  (when (< c 0) (return))
+                  (host-write-char c)))
+              (host-write-string "'; none is refused")
               (host-newline)
               (setq n 0))
             (return))
@@ -425,7 +432,7 @@
         (host-rsx-vram-write32 (wrap 32 (+ *rsxr-vram-base* off)) val)
         (let ((w (ash off -2)))
           (declare (type u32 w))
-          (when (< w 4194304)
+          (when (< w 5242880)
             (setf (aref *rsxr-ref-vram* w) val)))))
   nil)
 
@@ -438,7 +445,7 @@
         (host-rsx-vram-read32 (wrap 32 (+ *rsxr-vram-base* off)))
         (let ((w (ash off -2)))
           (declare (type u32 w))
-          (if (< w 4194304) (aref *rsxr-ref-vram* w) 0)))))
+          (if (< w 5242880) (aref *rsxr-ref-vram* w) 0)))))
 
 (defun rsxr-io-write32 (off val)
   "Write 32-bit VAL at IO offset OFF (relative to *RSXR-IO-BASE*)."
@@ -643,22 +650,32 @@
     (* 4 slot)))
 
 (defun rsxr-ref-draw (first count)
-  "Execute NV4097_DRAW_ARRAYS on the in-process reference RSX (VP-RUN + raster + FP-RUN-WORDS -> VRAM)."
+  "Execute NV4097_DRAW_ARRAYS on the in-process reference RSX (VP-RUN + raster + FP-RUN-WORDS -> VRAM):
+   triangle lists, and quad lists as two triangles each. Any other topology is refused by name, once."
   (declare (type u32 first count))
-  (when (or (/= *rsxr-ref-topo* 5) (< count 3)) (return-from rsxr-ref-draw nil))
+  (when (and (/= *rsxr-ref-topo* 5) (/= *rsxr-ref-topo* 8))
+    (when (= *rsxr-ref-topo-said* 0)
+      (setq *rsxr-ref-topo-said* 1)
+      (host-write-string "present: reference RSX: draws triangle and quad lists (5 and 8), given topology ")
+      (host-write-udec *rsxr-ref-topo*) (host-newline))
+    (return-from rsxr-ref-draw nil))
   (let* ((fp-nwords (rsxr-ref-fp-load))
          (x0 *rsxr-ref-sc-x*)
          (y0 *rsxr-ref-sc-y*)
          (x1 (min *rsxr-ref-clip-w* (+ x0 *rsxr-ref-sc-w*)))
          (y1 (min *rsxr-ref-clip-h* (+ y0 *rsxr-ref-sc-h*)))
-         (ntris (floor count 3))
+         (quads (if (= *rsxr-ref-topo* 8) 1 0))
+         (ntris (if (= quads 1) (* 2 (floor count 4)) (floor count 3)))
          (sh *rsxr-ref-shade*))
-    (declare (type u32 fp-nwords x0 y0 x1 y1 ntris))
+    (declare (type u32 fp-nwords x0 y0 x1 y1 quads ntris))
     (when (or (= fp-nwords 0) (>= x0 x1) (>= y0 y1)) (return-from rsxr-ref-draw nil))
     (dotimes (ti ntris)
-      (rsxr-ref-fetch-vp-vertex (+ first (* 3 ti)) 0)
-      (rsxr-ref-fetch-vp-vertex (+ first (* 3 ti) 1) 1)
-      (rsxr-ref-fetch-vp-vertex (+ first (* 3 ti) 2) 2)
+      ;; a quad's triangles: corners 0 1 2, then 0 2 3
+      (let ((base (+ first (if (= quads 1) (* 4 (ash ti -1)) (* 3 ti)))) (odd (logand ti quads)))
+        (declare (type u32 base odd))
+        (rsxr-ref-fetch-vp-vertex base 0)
+        (rsxr-ref-fetch-vp-vertex (+ base 1 odd) 1)
+        (rsxr-ref-fetch-vp-vertex (+ base 2 odd) 2))
       (let* ((w0 (aref *rsxr-ref-vout* 3))
              (w1 (aref *rsxr-ref-vout* 67))
              (w2 (aref *rsxr-ref-vout* 131)))
@@ -1020,7 +1037,7 @@
     (declare (type u32 total))
     (cond
       ((<= total +rsxr-vram-size+)
-       ;; Preserve the 16 MiB reference profile (clamping cleanly if a host exposes < 16 MiB)
+       ;; Preserve the 20 MiB reference profile (clamping cleanly if a host exposes less)
        (setq *rsxr-tex-base*  (min total +rsxr-tex-base+)
              *rsxr-tex-limit* (min total +rsxr-tex-limit+)
              *rsxr-sf-base*   (min total +rsxr-sf-base+)

@@ -3,5 +3,5 @@
 
 (defpackage :isa.scanout
   (:use :cl :core)
-  (:export #:scan #:make-scan #:scan-insn #:scan-step #:scan-words #:+scan-steps+ #:+scan-room+
+  (:export #:scan #:make-scan #:scan-insn #:scan-step #:scan-words #:+scan-steps+ #:+scan-room+ #:+scan-past+
            #:+blank+ #:+xrgb8888+ #:+rgb565+ #:+rgb444+ #:+rgb555+ #:+rgb888+))

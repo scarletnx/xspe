@@ -1,0 +1,7 @@
+towns: stop 2 exit 0 frames 1 ints 5
+size 320x240 hash B131F5C40211AE25
+id 0004 ver 0005/544F heap 00180000 dim 320x240 sentinel 544F574E
+pixels FF0000 0000FF 00FF00 FFFFFF
+unmapped 0
+towns-show: 12 pictures of its demonstration's, the first as it was, 1 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

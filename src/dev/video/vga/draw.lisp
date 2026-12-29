@@ -212,7 +212,7 @@
         (t (line-addr v y))))
 
 (defun words-read (v)
-  "how many words of the video memory the picture can read, from its first one on"
+  "how many words of the video memory the picture can read, from its first one on; it starts again past its last one"
   (declare (type vga v))
   (let* ((all (ash (vga-vsize v) -2)) (kind (line-kind v)) (s (drawn-size v))
          (w (min (logand s #xFFFF) 2560)) (h (min (ash s -16) 1600)) (end 0))
@@ -225,17 +225,16 @@
              (dotimes (y h) (setq end (max end (cell-line-addr v y))))
              (setq end (wrap 32 (+ end (* 4 (+ (floor w cw) 1)))))
              (if (> end (vga-vsize v)) all (min all (max #x10000 (ash (+ end 3) -2))))))
-          ((<= kind isa.vga:+planar4+) (min all #x10000))
+          ((<= kind isa.vga:+planar4+) #x10000)
           (t (dotimes (y h)
-               (setq end (max end (line-addr v y))))
-             (setq end (wrap 32 (+ end (* 4 (+ w 1)))))
+               (setq end (max end (logand (line-addr v y) (- (vga-vsize v) 1)))))
              ;; a line that reaches past the memory's end goes on at its start
-             (if (> end (vga-vsize v)) all (min all (ash (+ end 3) -2)))))))
+             (min #x400000 (+ (ash end -2) w 2))))))
 
 ;; The picture is made when the display is shown: the video memory and the registers as they are then. The rows read
 ;; them out of the variables below, which VGA-PICTURE sets (a kit cannot replace a struct global by the VGA given).
 (declaim (type u32 *shown-size* *shown-width* *shown-lines* *shown-kind* *shown-doubled* *shown-height* *shown-font0* *shown-font1* *shown-flags*
-               *shown-planes* *shown-vmask* *shown-vram* *shown-words* *line-addr* *line-row* *line-cursor*)
+               *shown-planes* *shown-vmask* *shown-vram* *shown-words* *line-addr* *line-byte* *line-row* *line-cursor*)
          (type (simple-array u32 (256)) *shown-dac*) (type (simple-array u32 (16)) *shown-att*))
 (defparameter *shown-size* 0 "the picture's size, width + 65536 x height")
 (defparameter *shown-width* 0) (defparameter *shown-lines* 0)
@@ -243,13 +242,13 @@
 (defparameter *shown-font0* 0) (defparameter *shown-font1* 0) (defparameter *shown-flags* 0) (defparameter *shown-planes* 0)
 (defparameter *shown-vmask* 0) (defparameter *shown-vram* 0 "the flat address of the video memory")
 (defparameter *shown-words* 0 "how many of its words the picture can read")
-(defparameter *line-addr* 0) (defparameter *line-row* 0) (defparameter *line-cursor* 0)
+(defparameter *line-addr* 0) (defparameter *line-byte* 0) (defparameter *line-row* 0) (defparameter *line-cursor* 0)
 (defvar *shown-dac* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *shown-att* (make-array 16 :element-type 'u32 :initial-element 0))
 (define-run-variables *shown-size* *shown-width* *shown-lines* *shown-kind* *shown-doubled* *shown-height*
                       *shown-font0* *shown-font1* *shown-flags* *shown-planes*
                       *shown-vmask* *shown-vram* *shown-words*
-                      *line-addr* *line-row* *line-cursor* *shown-dac* *shown-att*)
+                      *line-addr* *line-byte* *line-row* *line-cursor* *shown-dac* *shown-att*)
 
 (define-picture-rows vga-rows
   :isa isa.vga:screen :step isa.vga:screen-step :state (isa.vga:make-screen)
@@ -257,13 +256,14 @@
   :x isa.vga::x :y isa.vga::y :colour isa.vga::rgb
   :program (4 k (isa.vga:screen-insn k *shown-kind* *shown-doubled*))
   :values ((isa.vga::addr *line-addr*)
+           (isa.vga::byte *line-byte*)
            (isa.vga::row *line-row*)
            (isa.vga::font0 *shown-font0*)
            (isa.vga::font1 *shown-font1*)
            (isa.vga::cursor *line-cursor*)
            (isa.vga::flags *shown-flags*)
            (isa.vga::planes *shown-planes*)
-           (isa.vga::vmask *shown-vmask*))
+           (isa.vga::wmask (ash *shown-vmask* -2)))
   :memories ((isa.vga::memory #x400000 i (mem-read 32 (+ *shown-vram* (logand (* 4 i) (- *shown-vmask* 3))) :le)
                              :words *shown-words*)
              (isa.vga::dac 256 i (aref *shown-dac* i))
@@ -286,13 +286,23 @@
           *shown-planes* (mask16 (logand (ar v #x12) #xF)) *shown-vmask* (- (vga-vsize v) 1)
           *shown-vram* (vga-vram v) *shown-words* (words-read v))
     (dotimes (i 256) (setf (aref *shown-dac* i) (ash (dac-colour v i (vga-dac8 v)) -8)))
-    (dotimes (i 16) (setf (aref *shown-att* i) (ash (colour16 v i) -8)))
+    ;; an index of 4 planes has none of the bits of those that are off
+    (let ((on (if (= *shown-kind* isa.vga:+planar16+) (logand (ar v #x12) #xF) #xF)))
+      (declare (type u32 on))
+      (dotimes (i 16) (setf (aref *shown-att* i) (ash (colour16 v (logand i on)) -8))))
     (if (= h 0)
         (vga-rows-line 0)
         (let ((lines (min h 1600)))
           (declare (type u32 lines))
           (dotimes (y lines)
-            (setq *line-addr* (row-addr v y) *line-row* (mod y *shown-height*) *line-cursor* (cursor-addr v y))
+            (let ((a (row-addr v y)))
+              (declare (type u32 a))
+              ;; a line of text past the memory's end is black, another goes on at its start
+              (setq *line-addr* (if (<= *shown-kind* isa.vga:+text16+)
+                                    (min (ash a -2) #x400000)
+                                    (ash (logand a *shown-vmask*) -2))
+                    *line-byte* (logand a 3) *line-row* (mod y *shown-height*)
+                    *line-cursor* (min (ash (cursor-addr v y) -2) #x7FFFFF)))
             (vga-rows-line y))))
     (setq *shown-size* (logior *vga-rows-wide* (ash *vga-rows-high* 16)))
     *shown-size*))

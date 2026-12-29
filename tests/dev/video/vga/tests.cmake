@@ -22,3 +22,6 @@ add_test(NAME lower_dev_vga
 set_tests_properties(lower_dev_vga PROPERTIES LABELS golden)
 # the picture on random states: its hashes (the text before the description made them) and a graphics chip's graph of it
 xspe_picture_tests(vga ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${xspe_vga_files})
+# and what a machine with this card shows of them, by the RSX
+xspe_shown_picture_test(vga "${XSPE_CORE};${XSPE_BUILD_LISP};${XSPE_LIB};${xspe_vga_files}"
+    "${xspe_tests}/grv/picstates.lisp;${CMAKE_CURRENT_LIST_DIR}/picture.lisp" ${CMAKE_CURRENT_LIST_DIR}/show.lisp vga:screen)

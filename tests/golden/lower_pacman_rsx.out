@@ -1,0 +1,6 @@
+frame 1 hash E0BFDA635617DFE5 size 224x288
+frame 2 hash E0BFDA635617DFE5 size 224x288
+frames 2, sentinel A5, irqs 20, audio-nz 1
+pixels tile DF3FFF spr 0000FF bg 000000
+pac-show: 12 pictures of its demonstration's, the first as it was, 0 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

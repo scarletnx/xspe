@@ -1,0 +1,7 @@
+rom rc 0
+frame 1 hash 8AC4FB9F7775DD25 size 256x192
+frame 2 hash B8735613C0EBA125 size 256x192
+frames 2, sentinel 994A, irqs 2, audio-nz 1
+pixels tile FFFFFF bg 5455ED
+ti99-show: 12 pictures of its demonstration's, the first as it was, 0 memories as they were, 0 differ, 0 not made, 4 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

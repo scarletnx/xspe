@@ -11,8 +11,8 @@ instructions: the N-Gage (`src/sys/ngage`), the Zeebo (`src/sys/zeebo`), iOS (`s
 | `package.lisp` | `:isa.scanout` package and exports |
 | `pixel.lisp` | `defisa scan`: eight instructions, the program that a picture's format gives |
 
-A pixel is a function of its place, the pixels from a line to the next (`stride`) and the memory from the picture's first
-pixel on, in two steps, each an instruction: its bits (a word, half of one, or three bytes that may lie in two) and their colour (one
+A pixel is a function of its place in the line, where the line starts (`start`, counted from the picture's first pixel) and the
+memory from that pixel on, in two steps, each an instruction: its bits (a word, half of one, or three bytes that may lie in two) and their colour (one
 instruction a format, and one for a controller that is off, which shows the border's colour). The processor's code (`scan-step`) and the graph that a graphics chip runs come from
 the same bodies.
 

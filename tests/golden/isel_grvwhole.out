@@ -1,6 +1,6 @@
-random graphs: 547 the same number, 0 different; refused: 14 kind 21 range 18 sign
-near the limit: 491 the same number, 0 different; refused: 14 kind 80 range 15 sign
-on words of 32 bits: 525 the same number, 0 different; refused: 55 kind 15 range 5 sign
+random graphs: 562 the same number, 0 different; refused: 2 kind 18 range 18 sign
+near the limit: 493 the same number, 0 different; refused: 2 kind 87 range 18 sign
+on words of 32 bits: 532 the same number, 0 different; refused: 55 kind 10 range 3 sign
 a sum of 2^24: :same
 a sum of 2^24 + 1: (:range "add")
 a difference down to -2^24: :same
@@ -19,8 +19,13 @@ a table of 8 entries in a constant: :same
 below without a sign, a number below zero: :same
 both below zero: :same
 a mask by a number: :same
-one of more than 8 bits: (:kind "and")
+one of more than 8 bits: :same
 one of 10 bits, 8 of them always there: :same
+one of 10 bits by a mask that nothing is known of: :same
+or, all 24 bits: :same
+exclusive or, all 24 bits: :same
+and, both below zero: (:kind "and")
+or, one of them below zero: :same
 or, with bits that are always there: :same
 exclusive or, each with bits that are always there: :same
 turned by a number of two bits: :same
@@ -33,9 +38,26 @@ by a choice of two: :same
 by one that is none: :same
 a bit set above a number that never reaches it: :same
 two halves with no bit in common: :same
+and, two that are always below zero: :same
+or: :same
+exclusive or, which is not below it: :same
+the lowest bit of that: :same
+the lowest bit of what both have: :same
+what both have, below a number without a sign: :same
+what both have, divided by a number: (:sign "udiv")
+one of them below zero at times, by one that always is: :same
 24 bits turned over in a number below zero: :same
 bit 24 set in a number below zero: :same
 bit 24 of a number down to -1: :same
+or, always below zero by up to 2^24: :same
+the other way round: :same
+the same with a number that has no sign: :same
+up to 2^24 by a constant below zero: :same
+the same with a number that has no sign, by a choice: :same
+and, by up to 2^24: (:range "and")
+exclusive or, which passes the limit: (:range "xor")
+the same by a constant: (:range "xor")
+exclusive or, by up to one less: (:range "xor")
 two words of 24 bits that share the highest: :same
 the same, exclusive: :same
 0 times a number below zero, which as a float is +0: :same
@@ -53,6 +75,7 @@ a number of 28 bits with its sign and a product, 8 bits down: :same
 less a product: :same
 one of eight fields of 4 bits: :same
 two halves put together, and one taken from there: :same
+what is left by a power of 2 that is 1, of a word that no float is: :same
 what is left by a power of 2: :same
 a word that is 0: :same
 two words, with a sign: :same
@@ -61,9 +84,10 @@ a product of 40 bits, of which 32 are grv's: (:range "mul")
 either, with eight bits in common: :same
 both: :same
 one of the two: :same
-either, with nine: (:kind "input")
+either, with nine: :same
+one of the two, with twelve: :same
 two words joined at a byte that a number says, their bits 7 to 11: :same
-their low 24 bits: (:kind "input")
+their low 24 bits: :same
 a bit that one of 32 numbers says, of either: (:kind "input")
 one of eight, high in the word: :same
 one of eight, moved up: :same

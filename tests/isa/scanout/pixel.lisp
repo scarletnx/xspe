@@ -8,7 +8,7 @@
 (in-package :isel)
 
 (import '(isa.scanout:scan-step isa.scanout:scan-insn isa.scanout:+scan-steps+ isa.scanout::scan-memory isa.scanout::scan-x isa.scanout::scan-y
-          isa.scanout::scan-stride isa.scanout::scan-border isa.scanout::scan-rgb))
+          isa.scanout::scan-start isa.scanout::scan-border isa.scanout::scan-rgb))
 
 (declaim (type isa.scanout:scan *scan*) (type u32 *format*))
 (defvar *scan* (isa.scanout:make-scan))
@@ -54,18 +54,23 @@
 (defmacro scan-word (memory place) (declare (ignore memory)) `(judge-load (grv "add" (grv "const" :imm +picture+) (grv "shl" ,place (grv "const" :imm 2)))))
 (define-pixel-nodes scan-nodes isa.scanout:scan :read scan-word)
 (defvar *scan-nodes* (make-array (pixel-registers scan-nodes) :element-type 'u32 :initial-element 0))
+(defun scan-starts ()
+  "the node of where the judge's line starts"
+  (let ((n (grv "mul" (judge-y) (grv "const" :imm *stride*))) (past (grv "const" :imm isa.scanout:+scan-past+)))
+    (declare (type u32 n past))
+    (grv "select" (grv "ult" n past) n past)))
 (defun scan-graph ()
   "the program's graph -> the colour's node"
   (pixel-begin)
-  (setf (aref *scan-nodes* (pixel-register scan-nodes x)) (judge-x) (aref *scan-nodes* (pixel-register scan-nodes y)) (judge-y)
-        (aref *scan-nodes* (pixel-register scan-nodes stride)) (pixel-const *stride*) (aref *scan-nodes* (pixel-register scan-nodes border)) (pixel-const *border*))
+  (setf (aref *scan-nodes* (pixel-register scan-nodes x)) (judge-x)
+        (aref *scan-nodes* (pixel-register scan-nodes start)) (scan-starts) (aref *scan-nodes* (pixel-register scan-nodes border)) (pixel-const *border*))
   (dotimes (k +scan-steps+) (scan-nodes (scan-insn k *format*) *scan-nodes*))
   (unless (= *pixel-why* 0) (host-write-string "scanout: the program is no graph, ") (host-write-udec *pixel-why*) (host-newline))
   (aref *scan-nodes* (pixel-register scan-nodes rgb)))
 
 (defun scan-made (x y)
   (declare (type u32 x y))
-  (setf (scan-x *scan*) x (scan-y *scan*) y (scan-stride *scan*) *stride* (scan-border *scan*) *border*)
+  (setf (scan-x *scan*) x (scan-y *scan*) y (scan-start *scan*) (min (* y *stride*) isa.scanout:+scan-past+) (scan-border *scan*) *border*)
   (dotimes (k +scan-steps+)
     (let ((w (scan-insn k *format*)))
       (declare (type u32 w))

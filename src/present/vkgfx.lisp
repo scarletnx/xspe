@@ -197,7 +197,9 @@
 (defparameter *vkgfx-graph-refused* 0 "the reasons of GRVSPV-COMPILE that were said, a bit each")
 
 (defun present-vkgfx-refuse-graph-say (why kind)
-  "a program's graph that GRVSPV-COMPILE made no module of, for WHY (*GRVSPV-WHY*), at the grv kind KIND: each reason once"
+  "a program's graph that GRVSPV-COMPILE made no module of, for WHY (*GRVSPV-WHY*), at the grv kind KIND: each reason once.
+   It writes at once, not through PRESENT-VKGFX-REFUSE-SAY: only PRESENT-VKGFX-COMPILE-STAGE-CACHE asks, whose one caller is
+   the PS3's presenter. The 3DS, whose worker thread puts messages off, has its modules from PRESENT-VKGFX-ENV-MODULE"
   (declare (type u32 why kind))
   (when (or (> why 7) (logbitp why *vkgfx-graph-refused*)) (return-from present-vkgfx-refuse-graph-say nil))
   (setq *vkgfx-graph-refused* (logior *vkgfx-graph-refused* (ash 1 why)))

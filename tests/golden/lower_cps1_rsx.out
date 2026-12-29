@@ -1,0 +1,7 @@
+bundle rc 0
+frame 1 hash 5DECEF19B2058C25 size 384x224
+frame 2 hash 5DECEF19B2058C25 size 384x224
+frames 2, sentinel 00C1, irqs 2, z80-ack 55, audio-nz 1
+pixels s1 00E800 obj E80000 bg 00007C
+cps1-show: 12 pictures of its demonstration's, the first as it was, 3 memories as they were, 0 differ, 0 not made, 5 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

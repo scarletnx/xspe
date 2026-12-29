@@ -1,0 +1,7 @@
+rom rc 0
+frame 1 hash E0A95C42F1A70F25 size 224x256
+frame 2 hash E0A95C42F1A70F25 size 224x256
+frames 2, sentinel 80, rst1 2, rst2 2, shift 5F, wdt 2, audio-nz 1
+pixels v0 FFFFFF v10 FFFFFF bg 000000
+mw-show: 12 pictures of its demonstration's, the first as it was, 0 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

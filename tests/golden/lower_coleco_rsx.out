@@ -1,0 +1,7 @@
+cart rc 0, entry 8030
+frame 1 hash F31D2AEBA25191A5 size 256x192
+frame 2 hash 8061ECDF83A3F865 size 256x192
+frames 2, sentinel 55, nmis 2, audio-nz 1
+pixels tile FFFFFF spr D4C154 bg 5455ED
+coleco-show: 12 pictures of its demonstration's, the first as it was, 0 memories as they were, 0 differ, 0 not made, 4 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

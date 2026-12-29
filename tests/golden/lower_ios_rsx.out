@@ -1,0 +1,7 @@
+ios console: Hello iOS
+ios: stop 2 exit 0 bsd 6 mach 4 insns 56
+tls 105A6401 ports 0103 0203 0303 tick 19
+pid 1000 mmap CAFEBABE x18 600D600D
+present: ios-show-card was given 0 of its picture's 240 lines: the processor makes such a picture
+ios-show: 12 pictures of its demonstration's, the first as it was, 1 memories as they were, 0 differ, 1 not made, 12 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

@@ -20,16 +20,25 @@
 
 (in-package :dev.video.fbpicture)
 
-(defmacro define-fb-picture (name &key size now format stride (border 0) word &aux (pixels `(min ,stride #xFFFFF)))
+(defmacro define-fb-picture (name &key size now format stride (border 0) word
+                             &aux (pixels `(min ,stride #xFFFFF)) (*start* (intern (format nil "*~A-START*" name))))
   (destructuring-bind (w h) (if now (loop for s in '("WIDE" "HIGH") collect (intern (format nil "*~A-~A*" name s))) size)
     `(progn
+       (declaim (type u32 ,*start*))
+       (defparameter ,*start* 0 "where the line starts that is latched")
+       (define-run-variables ,*start*)
        (define-picture-rows ,name
          :isa isa.scanout:scan :step isa.scanout:scan-step :state (isa.scanout:make-scan)
          :size ,size ,@(when now `(:now ,now)) :x isa.scanout::x :y isa.scanout::y :colour isa.scanout::rgb
          :program (2 k (isa.scanout:scan-insn k ,format))
-         :values ((isa.scanout::stride ,pixels) (isa.scanout::border ,border))
+         :values ((isa.scanout::start ,*start*) (isa.scanout::border ,border))
          :memories ((isa.scanout::memory ,isa.scanout:+scan-room+ ,@word :words (isa.scanout:scan-words ,format ,pixels ,w ,h))))
        (defun ,(intern (format nil "~A-LATCH" name)) ()
          "a new picture, by the display controller's registers as they are now"
-         (dotimes (y ,(if now (second now) h)) (,(intern (format nil "~A-LINE" name)) y))
+         (let ((stride ,pixels))
+           (declare (type u32 stride))
+           (setq ,*start* 0)
+           (dotimes (y ,(if now (second now) h))
+             (,(intern (format nil "~A-LINE" name)) y)
+             (setq ,*start* (min (+ ,*start* stride) isa.scanout:+scan-past+))))
          nil))))

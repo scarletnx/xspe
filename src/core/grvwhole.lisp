@@ -382,8 +382,7 @@
                    (grv "fadd" under (gw-times top (the s32 (- k from)))))))))))
 
 (defun gw-part-words (x k from count)
-  "GW-PART of X, an AND, OR or XOR (K 0, 1, 2) of two words: by the constant that one of them is there, or of two that have eight bits in
-   common at most"
+  "GW-PART of X, an AND, OR or XOR (K 0, 1, 2) of two words: by the constant that one of them is there, or by the bits that both can have"
   (declare (type u32 x k from count))
   (let* ((a (grv-arg-of x 0)) (b (grv-arg-of x 1)) (mask (- (ash 1 count) 1)))
     (declare (type u32 a b mask))
@@ -414,8 +413,6 @@
           (cond ((or (= p +grv-none+) (= q +grv-none+)) +grv-none+)
                 ((and (= k 0) (= bits 0)) (gw-const 0))
                 ((= bits 0) (setq *gw-l* (+ l l2) *gw-h* (min (+ h h2) (the s64 mask))) (grv "fadd" p q))
-                ;; each bit that is one more
-                ((> (logcount bits) 8) +grv-none+)
                 (t (let ((both (gw-part-shared a b bits from)))
                      (declare (type u32 both))
                      (cond ((or (= both +grv-none+) (= k 0)) both)
@@ -734,7 +731,8 @@
               (cond ((= c 0) y)
                     ;; none of them is ever set in A
                     ((and (= bl 0) (= bh 0)) (grv "fadd" y k))
-                    ((= op 1) (grv "fadd" y (grv "fsub" k both)))
+                    ;; and for a constant below zero A's that it has not, as it can lack 2^24
+                    ((= op 1) (if (< v 0) (grv "fadd" k (grv "fsub" y both)) (grv "fadd" y (grv "fsub" k both))))
                     (t (grv "fadd" (grv "fsub" y both) (grv "fsub" k both)))))))))
 
 (defun gw-choice (a b op)
@@ -765,18 +763,19 @@
     (the u32 (if (= sum +grv-none+) (gw-const 0) sum))))
 
 (defun gw-both (a b each of-a of-b)
-  "the number of the bits that A and B both have: EACH, where neither is known; OF-A, A's where B's are 1; OF-B, B's where A's are 1"
+  "the number of the bits that A and B both have: EACH, where neither is known; OF-A, A's where B's are 1; OF-B, B's where A's are 1.
+   It lies below zero where the sign is one of them: *GW-L*, *GW-H*"
   (declare (type u32 a b each of-a of-b))
-  (let ((sum (if (and (= each 0) (/= (logior of-a of-b) 0)) +grv-none+ (gw-shared a b each))) (h (if (= each 0) 0 *gw-h*)))
-    (declare (type u32 sum) (type s64 h))
+  (let ((sum (if (and (= each 0) (/= (logior of-a of-b) 0)) +grv-none+ (gw-shared a b each))) (l 0) (h (if (= each 0) 0 *gw-h*)))
+    (declare (type u32 sum) (type s64 l h))
     (dotimes (k 2)
       (let ((m (if (= k 0) of-a of-b)))
         (declare (type u32 m))
         (when (/= m 0)
           (let ((y (gw-mask (if (= k 0) a b) m)))
             (declare (type u32 y))
-            (setq h (+ h *gw-h*) sum (if (= sum +grv-none+) y (grv "fadd" sum y)))))))
-    (setq *gw-l* 0 *gw-h* h)
+            (setq l (+ l *gw-l*) h (+ h *gw-h*) sum (if (= sum +grv-none+) y (grv "fadd" sum y)))))))
+    (setq *gw-l* l *gw-h* h)
     sum))
 
 (defun gw-over-power (p)
@@ -813,6 +812,7 @@
     (let ((size (gw-try p)) (most *gw-h*) (over 0) (y 0) (h 0))
       (declare (type u32 size over y) (type s64 most h))
       (when (or (= size +grv-none+) (< most 1)) (return-from gw-wrapped +grv-none+))
+      (when (= most 1) (return-from gw-wrapped (gw-const 0))) ; the power is 1, and nothing is left
       (setq over (gw-over-power p))
       (when (= over +grv-none+) (return-from gw-wrapped over))
       (setq y (gw-try a) h (if (< *gw-l* 0) (- most 1) (min *gw-h* (- most 1))))
@@ -823,8 +823,8 @@
 
 (defun gw-bitwise (x op)
   "X the bitwise OP of its operands: 0 and, 1 or, 2 xor. By a constant, or a choice of them, by its mask; two words by the
-   bits that both can have, eight at most beside those that one of them has always: their sum less those once, or twice,
-   taken off first, as the sum alone can pass the limit"
+   bits that both can have, one by one but those that one of them has always: their sum less those once, or twice, taken off
+   first, as the sum alone can pass the limit"
   (declare (type u32 x op))
   (let* ((a (grv-arg-of x 0)) (b (grv-arg-of x 1)) (y (gw-choice a b op)))
     (declare (type u32 a b y))
@@ -838,18 +838,23 @@
                (q (grv-whole-number b)) (l2 *gw-l*) (h2 *gw-h*)
                ;; where one of them is 1 whatever it is, the other's bit as it stands
                (of-a (logand bits (aref *grv-p-k1* b))) (of-b (logand bits (aref *grv-p-k1* a) (wrap 32 (lognot of-a))))
-               (each (logand bits (wrap 32 (lognot (logior of-a of-b))))))
-          (declare (type u32 bits p q of-a of-b each) (type s64 l h l2 h2))
-          (if (> (logcount each) 8)
+               (each (logand bits (wrap 32 (lognot (logior of-a of-b)))))
+               ;; the sign and the seven bits below it, which are the same in a number of 24 bits
+               (top (if (logbitp 31 bits) (logand bits #xFF000000) 0)))
+          (declare (type u32 bits p q of-a of-b each top) (type s64 l h l2 h2))
+          ;; two that may lie below zero: those eight are taken together, from the one of the two whose they are, so that no sum
+          ;; on the way has more than 24 bits
+          (if (and (/= (logand top of-a) top) (/= (logand top of-b) top))
               (gw-keep x (gw-refuse +grv-whole-r-kind+ x) 0 0)
-              (let* ((both (gw-both a b each of-a of-b)) (bh *gw-h*))
-                (declare (type u32 both) (type s64 bh))
-                (cond ((= op 0) (gw-real x both 0 bh))
+              (let* ((both (gw-both a b each of-a of-b)) (bl *gw-l*) (bh *gw-h*))
+                (declare (type u32 both) (type s64 bl bh))
+                (cond ((= op 0) (gw-real x both bl bh))
                       ((= bits 0) (gw-real x (grv "fadd" p q) (+ l l2) (+ h h2)))
-                      ;; from the one that is never below zero
-                      ((= op 1) (gw-real x (if (>= l2 0) (grv "fadd" p (grv "fsub" q both)) (grv "fadd" q (grv "fsub" p both)))
-                                         (- (+ l l2) bh) (+ h h2)))
-                      (t (gw-real x (grv "fadd" (grv "fsub" p both) (grv "fsub" q both)) (- (+ l l2) (* 2 bh)) (+ h h2))))))))))
+                      ;; the bits of one that the other has not: of the one that is never below zero, or whose other always is. Of a
+                      ;; number below zero they pass the limit where the other is 2^24. An exclusive or passes it there itself
+                      ((= op 1) (gw-real x (if (or (>= l2 0) (< h 0)) (grv "fadd" p (grv "fsub" q both)) (grv "fadd" q (grv "fsub" p both)))
+                                         (- (+ l l2) bh) (- (+ h h2) bl)))
+                      (t (gw-real x (grv "fadd" (grv "fsub" p both) (grv "fsub" q both)) (- (+ l l2) (* 2 bh)) (- (+ h h2) (* 2 bl)))))))))))
 
 ;;; ---- division by a constant
 

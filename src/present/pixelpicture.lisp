@@ -26,6 +26,12 @@
 ;;;; Which pictures those were is counted: (PIXEL-PICTURES-SAY), at the end of a run, gives for each NAME the pictures by the
 ;;;; graphics chip and those by the processor with the reasons, and how much of the rows' room for copies one took at most.
 ;;;;
+;;;; Rows that say their sprites as rectangles (:SPRITES, LIB:DEFINE-LAYER-ROWS) and a back end that draws rectangles
+;;;; (PRESENT-RASTER-SPANS-BEGIN) make a picture in two steps: first the sprites, each over its own dots and those behind first,
+;;;; into a picture apart that holds a pixel's sprite registers; then the lines, whose programs read those there in the place of
+;;;; an instruction for each sprite. The processor runs all the instructions, as before. A back end that has no room for it
+;;;; (PRESENT-RASTER-APART) gets the whole programs.
+;;;;
 ;;;; Refused, and said the first time with the name: a program that stores to a memory, or that reads a register which
 ;;;; nothing gives.
 ;;;;
@@ -256,6 +262,11 @@
   (present-frame-end *present* image)
   nil)
 
+(defun pixel-apart (px py)
+  "the word of the picture apart at the pixel (PX, PY): 255 in its lowest byte where a sprite has the dot, else 0, and its registers from bit 8 on"
+  (declare (type u32 px py))
+  (sxf-leaf +sxf-apart+ 0 py px #xFFFFFFFF))
+
 (defmacro pixel-put-u32-array (at arr count)
   "Copy COUNT u32 words from ARR[0..COUNT-1] into upload memory at byte offset AT."
   (if (macro-function 'present-raster-put-array)
@@ -295,16 +306,46 @@
          (ready (intern (format nil "~A-READY-P" name)))
          (draw (intern (format nil "~A-DRAW" name))) (say (intern (format nil "~A-SAY" name)))
          (texts 0)                      ; those of ONCE so far
+         (apart-pipe (intern (format nil "~A-APART-PIPE" name))) (keep (intern (format nil "~A-KEEP" name)))
+         (sprites (when (fboundp 'present-raster-spans-begin) (getf r :sprites))) (ng (length sprites))
          (check (intern (format nil "~A-CHECK" name))) (ours (intern (format nil "~A-OURS" name)))
          (fixed (* h stride)))          ; the data's words before the tables: the rows, then the fixed plain memories
     (unless (eq isa (getf r :isa)) (error "define-pixel-picture ~S: ~S are nodes of ~S, ~S has lines of ~S" name nodes isa rows (getf r :isa)))
-    (destructuring-bind (*nodes* *words* *keys* *pipes* *made* *said* *of* *used* *now* *dropped* *short* *card* *processor* *most* *checked* *other*)
-        (loop for s in '("NODES" "WORDS" "KEYS" "PIPES" "MADE" "SAID" "OF" "USED" "NOW" "DROPPED" "SHORT" "CARD" "PROCESSOR" "MOST" "CHECKED" "OTHER") collect (intern (format nil "*~A-~A*" name s)))
+    (destructuring-bind (*nodes* *words* *keys* *pipes* *made* *said* *of* *used* *now* *dropped* *short* *card* *processor* *most* *checked* *other* *apart* *apart-of*)
+        (loop for s in '("NODES" "WORDS" "KEYS" "PIPES" "MADE" "SAID" "OF" "USED" "NOW" "DROPPED" "SHORT" "CARD" "PROCESSOR" "MOST" "CHECKED" "OTHER" "APART" "APART-OF") collect (intern (format nil "*~A-~A*" name s)))
       (labels ((place (v) (let ((v (if (consp v) (cons (first v) (second v)) (list v))))
                             (or (position v registers :test (lambda (a b) (and (core::same-name-p (car a) (car b)) (eql (cdr a) (cdr b)))))
                                 (error "define-pixel-picture ~S: ~S reads no register ~S" name nodes v))))
                (number (m) (position (getf m :file) storages :test #'core::same-name-p))
                (page-words (m) (/ (getf m :page) (getf m :per)))
+               (width (v) (core::rf-width (core::regs-file (core::isa-state (find-isa isa)) v)))
+               (node (v) `(aref ,*nodes* ,(place v)))
+               (seen-of (g k px py)
+                 ;; the registers of the sprites of G, number K, as the picture apart has them at the pixel
+                 `(let* ((word (pixel-apart ,px ,(if (= k 0) py `(sxg-node "add" ,py (sxg-const ,(* k h)))))) (has (sxg-node "ne" (sxg-node "and" word (sxg-const 255)) (sxg-const 0))))
+                    (declare (type u32 word has))
+                    (setf ,@(loop for (v bit w) in (getf g :seen) for i from 0
+                                  for field = `(sxg-node "and" (sxg-node "shr" word (sxg-const ,(+ 8 bit))) (sxg-const ,(1- (ash 1 w))))
+                                  ;; its number and its rank are of no use without it, a value (:VALUE) may be from what is behind it
+                                  append (list (node v) (if (< i 2) field `(sxg-node "select" has ,field ,(node v)))))
+                          ,(node (getf g :taken)) (sxg-node "select" has (sxg-const 1) (sxg-const 0)))))
+               (each-sprite (g body)
+                 ;; BODY with X0, X1, Y and AT of each rectangle of G, those in front last: inside the picture, not empty. Dots counted
+                 ;; round at less than the picture's width come to a sprite again: it is there each AROUND dots, up to the line's end
+                 (let ((w (first (getf r :size))) (around (getf g :around)) (bits (getf g :at-bits)))
+                   `(let ((n ,(getf g :count)))
+                      (declare (type u32 n))
+                      (dotimes (j n)
+                        (let* ((i (* 2 ,(if (getf g :last) 'j '(- n 1 j)))) (a (aref ,(getf g :rects) i)) (b (aref ,(getf g :rects) (+ i 1)))
+                               (at (logand a ,(1- (ash 1 bits)))) (y (ash a ,(- bits))) (left (sext 16 (logand b #xFFFF))) (right (+ left (the s32 (ash b -16)))))
+                          (declare (type u32 i a b at y) (type s32 left right) (ignorable at y))
+                          ,@(loop for by in (if around (loop for by from (- around) below w by around collect by) '(0))
+                                  collect `(let ((from ,(if (= by 0) 'left `(+ left ,by))) (to ,(if (= by 0) 'right `(+ right ,by))))
+                                             (declare (type s32 from to))
+                                             (when (and (< from ,w) (> to 0) (< from to))
+                                               (let ((x0 (the u32 (max from 0))) (x1 (the u32 (min to ,w))))
+                                                 (declare (type u32 x0 x1))
+                                                 ,body)))))))))
                ;; each of the texts once a run, by a bit of its own
                (once (what) (let ((bit (ash 1 (1- (incf texts)))))
                               `(when (= (logand ,*said* ,bit) 0) (setq ,*said* (logior ,*said* ,bit)) (pixel-say ,text ,what)))))
@@ -376,8 +417,15 @@
                        (setf (aref ,*keys* oldest) (aref ,*keys* ,*made*) (aref ,*pipes* oldest) (aref ,*pipes* ,*made*) (aref ,*used* oldest) (aref ,*used* ,*made*))
                        1)
                     0))
-             (defun ,make ()
-               "the pipeline of the program in the words' array -> its handle, or 0 (said)"
+             ,@(when sprites
+                 `((declaim (type u32 ,*apart*) (type (simple-array u64 (,ng)) ,*apart-of*))
+                   (defparameter ,*apart* 0 "1: this picture's sprites are drawn apart")
+                   (defvar ,*apart-of* (make-array ,ng :element-type 'u64 :initial-element 0) "the pipeline of each of its tables of sprites")))
+             ;; the run's, not the machine's state's: a handle of another run names nothing here
+             ,@(when sprites `((core:define-run-variables ,*apart* ,*apart-of*)))
+             (defun ,make (,@(when sprites '(table)))
+               ,(format nil "the pipeline of the program in the words' array~A -> its handle, or 0 (said)" (if sprites ", TABLE 1 and more: of that table's sprites" ""))
+               ,@(when sprites '((declare (type u32 table))))
                (sx-begin)
                (pixel-begin)
                (let* ((px (pixel-place 0 ,(1- (first (getf r :size))))) (py (sxg-node "add" (pixel-place 1 ,(1- h)) (pixel-block-word 5 ,(1- h))))
@@ -399,17 +447,30 @@
                          when (find v registers :key #'car :test #'core::same-name-p) collect `(setf (aref ,*nodes* ,(place v)) ,node))
                  ,@(loop for v in (getf r :values) for i from np
                          collect `(setf (aref ,*nodes* ,(place v)) (pixel-value row ,i ,(core::rf-width (core::regs-file (core::isa-state (find-isa isa)) (if (consp v) (first v) v))))))
-                 (dotimes (k ,words)
-                   ,(if idle
-                        `(let ((word (aref ,*words* k)))
-                           (declare (type ,wtype word))
-                           (when (= word ,idle) (return))
-                           (,nodes word ,*nodes*))
-                        `(,nodes (aref ,*words* k) ,*nodes*)))
+                 ;; one sprite of a table: its place in the list is the vertex's, and it is the only one
+                 ,@(loop for g in sprites for k from 1
+                         collect `(when (= table ,k) (setf ,(node (getf g :first)) (pixel-place 2 ,(1- (ash 1 (getf g :at-bits)))) ,(node (getf g :how-many)) (sxg-const 1))))
+                 (let (,@(loop for nil in sprites for k from 1 collect `(,(intern (format nil "SEEN-~D" k)) 0)))
+                   (declare (type u32 ,@(loop for nil in sprites for k from 1 collect (intern (format nil "SEEN-~D" k)))))
+                   (dotimes (k ,words)
+                     (let ((word (aref ,*words* k)))
+                       (declare (type ,wtype word))
+                       ,@(when idle `((when (= word ,idle) (return))))
+                       (cond ,@(loop for g in sprites for k from 1
+                                     collect (let ((seen (intern (format nil "SEEN-~D" k))))
+                                               `((and (= ,*apart* 1) (= table 0) (>= word ,(getf g :from)) (<= word ,(getf g :to)))
+                                                 (when (= ,seen 0) (setq ,seen 1) ,(seen-of g (1- k) 'px 'py)))))
+                             (t (,nodes word ,*nodes*))))))
                  (when (> *pixel-store-n* 0)
                    (host-write-string ,(format nil "present: ~A's program stores to a memory " text)) (host-write-udec *pixel-store-n*)
                    (host-write-string " times, a picture takes 0: the processor makes it") (host-newline)
                    (return-from ,make 0))
+                 ,@(loop for g in sprites for k from 1
+                         collect `(when (= table ,k)
+                                    (setf ,(node (getf r :colour))
+                                          ,(let ((all (loop for (v bit) in (getf g :seen) collect (if (= bit 0) (node v) `(sxg-node "shl" ,(node v) (sxg-const ,bit))))))
+                                             (reduce (lambda (a b) `(sxg-node "or" ,a ,b)) all))
+                                          *sxf-where* ,(node (getf g :taken)))))
                  (core:pixel-given (aref ,*nodes* ,(place (getf r :colour))) ,(place (getf r :colour)))
                  (when (= *pixel-why* 5)
                    (host-write-string ,(format nil "present: ~A's program reads the register " text))
@@ -422,7 +483,9 @@
                  (let ((c (aref ,*nodes* ,(place (getf r :colour))))
                        (merge (sx-when-begin (sx (and (< px (param 3)) (< (sx-gid 1) (param 4)))))))
                    (declare (type u32 c merge))
-                   (sx-out-write px oy (sx (logand (ash c -16) 255)) (sx (logand (ash c -8) 255)) (sx (logand c 255)))
+                   ,(let ((whole '(sx-out-write px oy (sx (logand (ash c -16) 255)) (sx (logand (ash c -8) 255)) (sx (logand c 255)))))
+                      ;; the picture apart has the registers' lowest bits first, as PIXEL-APART reads them
+                      (if sprites `(if (= table 0) ,whole (sx-out-write px oy (sx (logand c 255)) (sx (logand (ash c -8) 255)) (sx (logand (ash c -16) 255)))) whole))
                    (sx-when-end merge)))
                (sx-end)
                (let ((h (present-raster-module-pipeline)))
@@ -434,28 +497,46 @@
                          (setq h (present-raster-module-place)))))
                  (when (= h 0) (host-write-string ,(format nil "present: ~A's program was not compiled" text)) (host-newline))
                  h))
-             (defun ,find-pipe (d)
-               "draw D's pipeline -> its handle, or 0"
-               (declare (type u32 d))
-               (let ((key #xCBF29CE484222325) (slot ,+pixel-programs+))
-                 (declare (type u64 key) (type u32 slot))
-                 (dotimes (k ,words)
-                   (let ((v (aref ,(getf r :program) (+ (* d ,words) k))))
-                     (declare (type ,wtype v))
-                     (setf (aref ,*words* k) v)
-                     (setq key (wrap 64 (* (logxor key v) #x100000001B3)))))
+             (defun ,keep (key ,@(when sprites '(table)))
+               "the pipeline kept for the program in the words' array, KEY its key; made when there is none -> its handle, or 0"
+               (declare (type u64 key) ,@(when sprites '((type u32 table))))
+               (let ((slot ,+pixel-programs+))
+                 (declare (type u32 slot))
                  (dotimes (k ,*made*) (when (= (aref ,*keys* k) key) (setq slot k)))
                  (when (= slot ,+pixel-programs+)
                    (when (and (= ,*made* ,+pixel-programs+) (= (,drop 0) 0))
                      ,(once (format nil " has more than ~D programs" +pixel-programs+))
-                     (return-from ,find-pipe 0))
+                     (return-from ,keep 0))
                    ;; the making may drop others, so the place is known after it
-                   (let ((pipe (,make)))
+                   (let ((pipe (,make ,@(when sprites '(table)))))
                      (declare (type u64 pipe))
                      (setq slot ,*made* ,*made* (+ ,*made* 1))
                      (setf (aref ,*keys* slot) key (aref ,*pipes* slot) pipe)))
                  (setf (aref ,*used* slot) ,*now*)
                  (aref ,*pipes* slot)))
+             (defun ,find-pipe (d)
+               "draw D's pipeline -> its handle, or 0"
+               (declare (type u32 d))
+               (let ((key ,(if sprites `(logxor #xCBF29CE484222325 ,*apart*) #xCBF29CE484222325)))
+                 (declare (type u64 key))
+                 (dotimes (k ,words)
+                   (let ((v (aref ,(getf r :program) (+ (* d ,words) k))))
+                     (declare (type ,wtype v))
+                     (setf (aref ,*words* k) v)
+                     ;; the program ends here, for its key as for its making
+                     ,@(when idle `((when (= v ,idle) (return))))
+                     ;; drawn apart, one sprite of a line or many are the same program
+                     (unless ,(if sprites `(and (= ,*apart* 1) (or ,@(loop for g in sprites collect `(and (> v ,(getf g :from)) (<= v ,(getf g :to)))))) nil)
+                       (setq key (wrap 64 (* (logxor key v) #x100000001B3))))))
+                 (,keep key ,@(when sprites '(0)))))
+             ,@(when sprites
+                 `((defun ,apart-pipe (table)
+                     "the pipeline that draws one sprite of the table number TABLE, from 1 on -> its handle, or 0"
+                     (declare (type u32 table))
+                     (dotimes (k ,words) (setf (aref ,*words* k) ,(or idle 0)))
+                     ,@(loop for g in sprites for k from 1
+                             collect `(when (= table ,k) (setf (aref ,*words* 0) ,(getf g :ground) (aref ,*words* 1) ,(getf g :from))))
+                     (,keep (wrap 64 (* (logxor #xCBF29CE484222325 (+ 1 table)) #x100000001B3)) table))))
              (defun ,prepare ()
                ,(format nil "validate ~(~A~)'s rows, compile its pipelines, and return upload bytes needed, or 0 (refusal said once)" isa)
                (when (= (pr-open *present*) 0) (return-from ,prepare 0)) ; nothing is shown in such a run
@@ -472,15 +553,22 @@
                (let ((draws ,(getf r :draws)) (words ,fixed)
                      ,@(loop for (nil gvar nil m) in dyn collect `(,gvar ,(lib::rows-words rows m (getf r :more)))))
                  (declare (type u32 draws words ,@(loop for (nil gvar) in dyn collect gvar)))
+                 ,@(when sprites
+                     `((setq ,*apart* (present-raster-apart ,(first (getf r :size)) ,(* h ng) ,now-w ,now-h))
+                       (when (= ,*apart* 1) (setq draws (+ draws ,ng)))))
                  (when (> draws ,+pixel-draws+)
                    ,(once (format nil " asks for more than ~D draws of one picture" +pixel-draws+))
                    (return-from ,prepare (pixel-by-processor ,*processor* draws)))
                  (when (/= ,(getf r :partly) 0)
                    ,(once " changed its memory more often than there is room for")
                    (return-from ,prepare (pixel-by-processor ,*processor* changes)))
-                 (dotimes (d draws)
+                 (dotimes (d ,(getf r :draws))
                    (setf (aref ,*of* d) (,find-pipe d))
                    (when (= (aref ,*of* d) 0) (return-from ,prepare (pixel-by-processor ,*processor* program))))
+                 ,@(loop for g in sprites for k from 0
+                         collect `(when (and (= ,*apart* 1) (> ,(getf g :count) 0))
+                                    (setf (aref ,*apart-of* ,k) (,apart-pipe ,(1+ k)))
+                                    (when (= (aref ,*apart-of* ,k) 0) (return-from ,prepare (pixel-by-processor ,*processor* program)))))
                  ,@(loop for (nil gvar nil m) in dyn
                          collect `(setq words (+ words (ceiling ,gvar ,(getf m :per)))))
                  ,@(loop for m in paged
@@ -500,6 +588,8 @@
                          append `((setq ,pvar (ceiling ,gvar ,(getf m :per)) words (+ words ,pvar))))
                  ,@(loop for m in paged
                          collect `(setq words (+ words (* (+ ,(getf m :bands) 1) ,(getf m :pages)) (* ,(getf m :used) ,(page-words m)))))
+                 ;; the blocks of the tables of sprites are those after the lines'. Another picture may have asked for a size since
+                 ,@(when sprites `((when (= ,*apart* 1) (present-raster-apart ,(first (getf r :size)) ,(* h ng) ,now-w ,now-h) (setq draws (+ draws ,ng)))))
                  (when (= image 0) (setq image (present-raster-output ,now-w ,now-h)))
                  (when (= image 0)
                    ,(once " is of a size that the graphics chip has no room for")
@@ -566,7 +656,22 @@
                                     (dotimes (d draws)
                                       (present-raster-put32 (+ at (* d ,+pixel-block-bytes+) ,(* 4 (+ 8 (* 2 i)))) table)
                                       (present-raster-put32 (+ at (* d ,+pixel-block-bytes+) ,(* 4 (+ 9 (* 2 i)))) copies))))
-                 (dotimes (d draws)
+                 ,@(when sprites
+                     `((when (= ,*apart* 1)
+                         (let ((begun 0))
+                           (declare (type u32 begun))
+                           ,@(loop for g in sprites for k from 0
+                                   collect `(when (> ,(getf g :count) 0)
+                                              (let ((block (+ at (* (+ ,(getf r :draws) ,k) ,+pixel-block-bytes+))))
+                                                (declare (type u32 block))
+                                                (present-raster-put32 block data)
+                                                (present-raster-put32 (+ block 20) 0)
+                                                (present-raster-put32 (+ block 24) ,(* k h))
+                                                (when (= (present-raster-spans-begin (aref ,*apart-of* ,k) block begun) 0) (return-from ,draw (pixel-by-processor ,*processor* taken)))
+                                                (setq begun 1)
+                                                ,(each-sprite g '(present-raster-span x0 x1 y at))
+                                                (when (= (present-raster-spans-end) 0) (return-from ,draw (pixel-by-processor ,*processor* taken))))))))))
+                 (dotimes (d ,(getf r :draws))
                    (let* ((block (+ at (* d ,+pixel-block-bytes+))) (first (aref ,(getf r :first) d)))
                      (declare (type u32 block first))
                      (present-raster-put32 block data)

@@ -66,7 +66,9 @@
 ;;;; the column reads its scroll at each dot, and both are the same words here.
 ;;;;
 ;;;; The sprites of a line are a list in a memory of the picture, LIST. One instruction draws any of them, by the number in
-;;;; its word, and a line's program has as many as the line needs.
+;;;; its word, and a line's program has as many as the line needs. A graphics chip that draws rectangles need not run them all
+;;;; for every dot: it draws each sprite over its own dots, with that one instruction, into a picture of the sprites' registers
+;;;; (LAYERS-APART), and the line's program reads those there.
 ;;;;
 ;;;; A place that can leave its memory wraps round at the memory's size, as address lines do; where that is no power of two,
 ;;;; the form is refused.
@@ -480,6 +482,19 @@
                        :own (loop for (form nil at nil range) in own collect (list at (layers-kept form range)))
                        part)))))))
 
+  (defun layers-apart (part high room number-width rank-width)
+    "PART's sprites as rectangles of their own -> a plist, or nil when these words do not hold them. :SEEN what a line's program has to
+     know of the sprite that has the dot, ((register bit width) ...) in 24 bits: with whether one has it, a pixel. A sprite on a line is
+     two words: its place in the list and from the bit :AT-BITS on the line; its :LEFT, 16 bits, and its width, :WIDE. A width below 0
+     is none. The place goes to the sprite's program in a float with a half on it, exact up to 2^23"
+    (let* ((at 0) (at-bits (integer-length (1- room))) (left (layers-range (getf part :left))) (wide (layers-range (getf part :wide))) (around (getf part :around))
+           (seen (loop for (reg width) in (list* (list 'sprite-number number-width) (list 'sprite-rank rank-width)
+                                                 (loop for (v most) in (getf part :values) collect (list v (max 1 (integer-length most)))))
+                       collect (prog1 (list reg at width) (incf at width)))))
+      (when (and (<= at 24) (<= at-bits 23) (<= (+ at-bits (integer-length (1- high))) 32) (< (second wide) 65536)
+                 (if around (<= around 32768) (and (>= (first left) -32768) (< (second left) 32768))))
+        (list :seen seen :at-bits at-bits :wide (if (< (first wide) 0) `(max 0 ,(getf part :wide)) (getf part :wide))))))
+
   ;; ---- what is seen, last
 
   (defun layers-mixed (picture form known colours)
@@ -637,7 +652,8 @@
                                                             (append (loop for key in '(:n :count :end :skip :next :steps :key :last :carried :along :told :raw :row :tall :most :event :first :how-many :words :own
                                                                                        :meet :solid :wide :left :around :across)
                                                                           append (list key (getf p key)))
-                                                                    (list :before (layers-typed (getf p :before)) :after (layers-typed (getf p :after)) :dots (layers-typed (getf p :dots)))))))
+                                                                    (list :before (layers-typed (getf p :before)) :after (layers-typed (getf p :after)) :dots (layers-typed (getf p :dots))
+                                                                          :apart (layers-apart p high room number-width rank-width))))))
                              :clauses ,clauses)
                            (remove ',name *layers* :key #'first))))
              (defstruct (,name (:conc-name ,(layers-sym "~A-" name)))
