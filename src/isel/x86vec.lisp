@@ -623,20 +623,15 @@
       (and ops (eq (fifth (first ops)) :w)
            (stringp opc) (or (eql 0 (search "VEX." opc)) (eql 0 (search "EVEX." opc))))))
 
-  (defun x86-special-tile-cost (op kind)
-    "Cost of special vector tile OP including x86-vec-encoding-penalty so EVEX beats VEX on AVX-512VL."
-    (+ (x86-cost op kind) (x86-vec-encoding-penalty op)))
+  (defun x86-special-tile-cost (op kind) (+ (x86-cost op kind) (x86-vec-encoding-penalty op)))
 
   (defun x86-byte-lookup-tile ()
     "The SAT-verified 16-byte lookup tile of the x86 tiles (VEX/EVEX before legacy SSE, then cheapest)."
     (isel-vec-byte-lookup-tile (x86-tiles) :prefer-p #'x86-nondestructive-tile-p :cost-fn #'x86-special-tile-cost))
 
   (defun x86-vec-lane-cover (expr kind leaves memo)
-    "-> cost and plan of EXPR as a :v128 value via host-neutral DEFINSN-derived vector covers
-     (core/veccover.lisp + veccover.lisp); nil when uncovered."
+    "-> cost and plan of EXPR as a :v128 value via host-neutral vector covers; nil when uncovered."
     (let ((*x86-lane-norm-memos* (or *x86-lane-norm-memos* (list nil))))
       (isel-vec-lane-cover (x86-tiles) #'x86-vec-width-tiles #'x86-vec-leaf-cost
                            #'x86-lane-alternatives expr kind leaves memo
-                           :wide-tiles-fn #'x86-vec-wide-tiles
-                           :prefer-p #'x86-nondestructive-tile-p
-                           :cost-fn #'x86-special-tile-cost))))
+                           :wide-tiles-fn #'x86-vec-wide-tiles :prefer-p #'x86-nondestructive-tile-p :cost-fn #'x86-special-tile-cost))))
