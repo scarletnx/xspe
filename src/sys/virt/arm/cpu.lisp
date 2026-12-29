@@ -133,10 +133,12 @@
         ((= exc isa.a32:+exc-syscall+)
          (let ((fn (aref (isa.a32:arm-r c) 0)))
            (declare (type u32 fn))
-           (setf (isa.a32:arm-exc c) isa.a32:+exc-none+)
            (if (= (logand fn #xBFF00000) #x84000000)
-               (setf (aref (isa.a32:arm-r c) 0) (psci-handle fn))
-               (isa.a32:arm-take-exception c exc))))
+               (setf (isa.a32:arm-pc c) (isa.a32:arm-npc c)
+                     (isa.a32:arm-cpsr c) (isa.a32:arm-cpsr-advance-it (isa.a32:arm-cpsr c))
+                     (isa.a32:arm-exc c) isa.a32:+exc-none+
+                     (aref (isa.a32:arm-r c) 0) (psci-handle fn))
+               (isa.a32:arm-take-exception c))))
         (t
          (say 0 "virt-arm: AArch32 exception " (udec exc) " at pc " (hex (isa.a32:arm-pc c) 8))
          (setq *stop-why* +stop-fault+)))))
