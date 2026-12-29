@@ -52,6 +52,7 @@
     #:gfx-align-up-span #:gfx-vertex-buffer-bytes #:gfx-overlay-ndc-rect #:gfx-overlay-uv-rect
     #:gfx-index-bytes #:gfx-topology-direct-p #:gfx-tex-levels #:gfx-bl-level-bh #:gfx-bl-level-bd
     #:+gfx-fnv-offset+ #:+gfx-fnv-prime+ #:gfx-mix #:gfx-clamp-va-span
+    #:gfx-pass-right #:gfx-pass-bottom #:gfx-clip-start #:gfx-clip-length
     #:gfx-depth-swizzle-component #:gfx-map-swizzle
     #:gfx-zero-table #:gfx-clear-table #:gfx-drop-matching #:gfx-ring-store
     #:gfx-clear-vb-slot #:gfx-clear-targets #:gfx-depth-state-info

@@ -577,7 +577,7 @@
   (declare (type present p) (type gfx g) (type (unsigned-byte 2) clear))
   (let* ((pg *present-gfx*) (want (pr-want-color p))
          (n (min 4 (gfx-ref g color-target count)))
-         (w (gfx-ref g pass width)) (h (gfx-ref g pass height))
+         (w (gfx-pass-right g)) (h (gfx-pass-bottom g))
          (depth 0) (any 0) (same (if (= clear 0) 1 0)))
     (declare (type u32 depth) (type u1 any same))
     (when (or (= w 0) (= h 0))
@@ -1003,7 +1003,7 @@
 (defun present-mtl-clears-all-p (p g)
   "is G's clear of every target its pass has, whole: what a pass's load action does"
   (declare (type present p) (type gfx g) (ignorable p))
-  (let ((aspects (gfx-ref g clear aspects)) (pw (gfx-ref g pass width)) (ph (gfx-ref g pass height)) (colours 0)
+  (let ((aspects (gfx-ref g clear aspects)) (pw (gfx-pass-right g)) (ph (gfx-pass-bottom g)) (colours 0)
         (depth (if (or (= (gfx-ref g depth-attachment address) 0) (= (gfx-ref g depth-target format) 0)) 0 1)))
     (declare (type u32 colours) (type u1 depth))
     (dotimes (i (min 4 (gfx-ref g color-target count)))

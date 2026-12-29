@@ -242,7 +242,7 @@
   (declare (type present p) (type rsx-shaders ps) (type rsx rsx))
   (let* ((g (rsx-gfx rsx)) (up (pr-uploads p)) (cur-buf (pr-upload-buffer p)) (cgen (rsx-const-gen rsx))
          (ptsize (f32-bits (gfx-ref g raster point-size))) (branch (mreg NV4097_SET_TRANSFORM_BRANCH_BITS))
-         (pw (gfx-ref g pass width)) (ph (gfx-ref g pass height))
+         (pw (gfx-pass-right g)) (ph (gfx-pass-bottom g))
          (vpx (f32-bits (gfx-ref g viewport 0 x))) (vpy (f32-bits (gfx-ref g viewport 0 y)))
          (vpw (f32-bits (gfx-ref g viewport 0 width))) (vph (f32-bits (gfx-ref g viewport 0 height)))
          (vp-hit (and (/= up 0) (= (present-replay-vp-up) up) (= (present-upload-buffer-of p (present-replay-vp-off)) cur-buf)
@@ -663,7 +663,7 @@
   (declare (type present p) (type rsx rsx) (type u1 clear))
   (let* ((g (rsx-gfx rsx)) (ps *rsx-shaders*) (format (mreg NV4097_SET_SURFACE_FORMAT))
          (swizzled (= (ldb (byte 4 8) format) 2)) (aspects (gfx-ref g clear aspects))
-         (w (gfx-ref g pass width)) (h (gfx-ref g pass height)) (z (gfx-ref g depth-attachment address))
+         (w (gfx-pass-right g)) (h (gfx-pass-bottom g)) (z (gfx-ref g depth-attachment address))
          (writes 0) (key +gfx-fnv-offset+))     ; WRITES: bit i colour surface i, bit 4 depth and stencil
     (declare (type u32 format aspects w h writes) (type u64 z key))
     (if (= clear 1)
@@ -845,7 +845,7 @@
   "before a draw, or a CLEAR, into the state's colour surfaces: what the SPUs wrote there is under it. A surface that is
    not drawn into has time until it is"
   (declare (type present p) (type rsx rsx) (type u1 clear))
-  (let* ((g (rsx-gfx rsx)) (w (gfx-ref g pass width)) (h (gfx-ref g pass height))
+  (let* ((g (rsx-gfx rsx)) (w (gfx-pass-right g)) (h (gfx-pass-bottom g))
          (swizzled (= (ldb (byte 4 8) (mreg NV4097_SET_SURFACE_FORMAT)) 2))
          (whole (if (and (= clear 1) (= (gfx-ref g clear x) 0) (= (gfx-ref g clear y) 0)
                          (>= (gfx-ref g clear width) w) (>= (gfx-ref g clear height) h)

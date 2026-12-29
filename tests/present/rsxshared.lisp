@@ -207,13 +207,18 @@
       ;; 22: a surface in the middle of a tile region's rows, which ends within a unit of 32 bytes
       ,@(narrow) ,@*notice*
       step-26
-      (:jump step-26))))
+      ;; 23: a draw over all of the viewport, where the surface's own rectangle begins at column 64 and row 32
+      ,@(into :main #x200000)
+      (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(logior (ash 128 16) 64) ,(logior (ash 64 16) 32))
+      ,@(quad #x20041) ,@*notice*
+      step-27
+      (:jump step-27))))
 
 (define-words *stream* (rsx-assemble #x1000 *shared-source*))
 (define-words *fragment-programs* (shared-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *shared-steps* (let ((labels (rsx-assemble-labels #x1000 *shared-source*)))
-                        (loop for k from 1 to 26
+                        (loop for k from 1 to 27
                               collect (cdr (assoc (format nil "STEP-~D" k) labels
                                                   :key #'symbol-name :test #'string=)))))
 
@@ -304,21 +309,21 @@
     (host-write-udec (* 16 +wide-rows+)) (host-newline))
   nil)
 
-(defun say-narrow (base k)
-  "how many words of the 82 x 48 texels from (48, 20) on in the picture at BASE are cleared, and picture K's of the rest"
-  (declare (type (unsigned-byte 32) base k))
+(defun say-within (label base k x0 y0 w h value)
+  "how many words of the W x H texels from (X0, Y0) on in the picture at BASE are VALUE, and picture K's of the rest"
+  (declare (type (unsigned-byte 32) base k x0 y0 w h value))
   (let ((in 0) (out 0))
     (declare (type (unsigned-byte 32) in out))
     (dotimes (y +h+)
       (dotimes (x +w+)
         (let ((word (mem-read 32 (place base x y))))
           (declare (type (unsigned-byte 32) word))
-          (if (and (>= x 48) (< x 130) (>= y 20) (< y 68))
-              (when (= word #xFF010203) (setq in (+ in 1)))
+          (if (and (>= x x0) (< x (+ x0 w)) (>= y y0) (< y (+ y0 h)))
+              (when (= word value) (setq in (+ in 1)))
               (when (= word (texel k x y)) (setq out (+ out 1)))))))
-    (host-write-string "a surface within the rows of a tile region: ") (host-write-udec in) (host-write-string " of ")
-    (host-write-udec (* 82 48)) (host-write-string ", around it ") (host-write-udec out) (host-write-string " of ")
-    (host-write-udec (- (* +w+ +h+) (* 82 48))) (host-newline))
+    (host-write-string label) (host-write-string ": ") (host-write-udec in) (host-write-string " of ")
+    (host-write-udec (* w h)) (host-write-string ", around it ") (host-write-udec out) (host-write-string " of ")
+    (host-write-udec (- (* +w+ +h+) (* w h))) (host-newline))
   nil)
 
 (define-entry main "main" ()
@@ -432,7 +437,11 @@
     (say-wide "and the last" (- +wide-count+ 1) #xFF0102CC)
     (put-picture tiled 2)
     (shared-run 26)
-    (say-narrow tiled 2)
+    (say-within "a surface within the rows of a tile region" tiled 2 48 20 82 48 #xFF010203)
+    (put-picture tiled 2)
+    (rsx-shared-moved nil tiled (* +pitch+ +h+))
+    (shared-run 27)
+    (say-within "a draw in a rectangle that does not begin at the surface's corner" tiled 2 64 32 128 64 #xFFAABBCC)
     (host-write-string "put out ") (host-write-udec (if (> (pr-target-evicted *present*) 0) 1 0))
     (host-write-string ", of them lost ") (host-write-udec (pr-target-lost *present*))
     (host-write-string ", begun from memory ") (host-write-udec *rsx-begun*) (host-newline)
