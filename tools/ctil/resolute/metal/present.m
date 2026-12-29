@@ -28,7 +28,7 @@
 /* the window's size in pixels to WIDTH and HEIGHT, as its back end last noted it (left as they are before) */
 static void win_pixel_size(uint32_t *width, uint32_t *height)
 {
-	uint32_t p = CTIL_N(win).pixels[0];
+	uint32_t p = CTIL_N(win_load32)(&CTIL_N(win).pixels[0]);
 	if (p) {
 		*width = p & 0xFFFF;
 		*height = p >> 16;

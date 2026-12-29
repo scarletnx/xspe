@@ -86,13 +86,8 @@ static struct {
 	uint32_t *own;                /* the picture when the buffer's stride is not its width */
 	uint32_t own_px;
 	uint32_t ox, oy;                /* the picture's corner in the locked buffer (the aspect's bars) */
-	/* the choreographer: its frame times, the last and the period measured */
-	ALooper *looper;
-#ifdef WA_CHOREO
-	AChoreographer *choreo;
-#endif
+	/* the choreographer's frame times: the last, and the period measured */
 	int64_t frame_ns, period_ns;
-	int posted;
 #ifdef CTIL_WINDOW_ANDROID_SC
 	ASurfaceControl *sc;
 	struct wa_session *session;
@@ -116,47 +111,65 @@ int CTIL_N(win_available)(void)
 	return ctil_android_app.activity != NULL;
 }
 
-/* ---- the choreographer: the vsync source (its frame time the stamp), polled in the pump ---- */
+/* ---- the choreographer: the vsync source (its frame time the stamp), polled in the pump ----
+   A looper and its choreographer are a thread's own, and the pump may come from another thread than the one before (a
+   run's guest threads each have one): each thread that pumps has its looper, and its own frame callback posted. */
+static CTIL_TLS int wa_looper; /* this thread has its looper: 1, or -1 when it got none */
 #ifdef WA_CHOREO
+static CTIL_TLS AChoreographer *wa_choreo;
+static CTIL_TLS int wa_posted;
 static void wa_frame(int64_t ns, void *u);
 #if __ANDROID_API__ < 29
-/* API 24 to 28: the frame time as a long (32 bits on a 32-bit ABI: it wraps every 4.3 s, and the period's
-   measure skips the wrap: a gap of more than 100 ms is not taken) */
+/* API 24 to 28: the frame time as a long, 32 bits on a 32-bit ABI: those are the low ones of a time just past */
 static void wa_frame_long(long ns, void *u)
 {
-	wa_frame((int64_t)ns, u);
+	uint64_t now = CTIL_N(win_now_ns)();
+	wa_frame(sizeof ns < 8 ? (int64_t)(now - (uint32_t)((uint32_t)now - (uint32_t)ns)) : (int64_t)ns, u);
 }
 #endif
 
 static void wa_post(void)
 {
-	if (wa.choreo && !wa.posted) {
+	if (wa_choreo && !wa_posted) {
 #if __ANDROID_API__ >= 29
-		AChoreographer_postFrameCallback64(wa.choreo, wa_frame, NULL);
+		AChoreographer_postFrameCallback64(wa_choreo, wa_frame, NULL);
 #else
-		AChoreographer_postFrameCallback(wa.choreo, wa_frame_long, NULL);
+		AChoreographer_postFrameCallback(wa_choreo, wa_frame_long, NULL);
 #endif
-		wa.posted = 1;
+		wa_posted = 1;
 	}
 }
 
 static void wa_frame(int64_t ns, void *u)
 {
+	int64_t d = ns - wa.frame_ns;
 	(void)u;
-	if (wa.frame_ns && ns > wa.frame_ns && ns - wa.frame_ns < 100000000) {
-		int64_t d = ns - wa.frame_ns;
-		/* the period: the least gap seen recently (a missed frame is a double gap) */
+	/* the period: the least gap seen recently (a missed frame is a double gap) */
+	if (wa.frame_ns && d > 0 && d < 100000000)
 		wa.period_ns = !wa.period_ns || d < wa.period_ns ? d : wa.period_ns + (d - wa.period_ns) / 64;
-	}
-	wa.frame_ns = ns;
-	wa.posted = 0;
+	/* (a thread that did not pump for a while finds the frame of then: an older one is no news) */
+	if (d > 0)
+		wa.frame_ns = ns;
+	wa_posted = 0;
 	wa_post();
 }
-#else
-static void wa_post(void)
-{
-}
 #endif
+
+/* the calling thread's looper and frame callback, made at its first pump -> 0 when it has no looper to poll */
+static int wa_bind(void)
+{
+	if (!wa_looper) {
+		wa_looper = ALooper_prepare(0) ? 1 : -1;
+		if (wa_looper < 0)
+			fprintf(stderr, "window: ALooper_prepare gave this thread no looper: no refresh measured on it\n");
+#ifdef WA_CHOREO
+		else
+			wa_choreo = AChoreographer_getInstance();
+		wa_post();
+#endif
+	}
+	return wa_looper > 0;
+}
 
 /* ---- the window's arrival and departure ---- */
 #ifdef CTIL_WINDOW_ANDROID_SC
@@ -308,16 +321,11 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	wa.fd[0] = wa.fd[1] = wa.fd[2] = -1;
 #endif
 	atomic_store(&ctil_android_app.window_user, 1);
-	wa.looper = ALooper_prepare(0);
-#ifdef WA_CHOREO
-	wa.choreo = AChoreographer_getInstance();
-#endif
-	wa_post();
 	CTIL_N(win_reset)(0);
 	wa.opened = 1;
 	/* the size and the refresh come with the activity's window (the pump), the window is the activity's */
 	CTIL_N(win_note)(0, CTIL_WIN_EV_MINIMISE, 1, ns);
-	CTIL_N(win_store32)(&CTIL_N(win).flags[0], CTIL_N(win).flags[0] | CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(0, 0, CTIL_WIN_OPEN);
 	CTIL_N(win_pump)();
 	return 0;
 }
@@ -346,7 +354,7 @@ uint32_t CTIL_N(win_pump)(void)
 	if (!wa.opened)
 		return s->head - head;
 	/* the choreographer's callbacks: run here, never waited for */
-	while (wa.looper && ALooper_pollOnce(0, &fd, &ev, &data) >= ALOOPER_POLL_CALLBACK)
+	while (wa_bind() && ALooper_pollOnce(0, &fd, &ev, &data) >= ALOOPER_POLL_CALLBACK)
 		;
 	serial = atomic_load_explicit(&ctil_android_app.serial, memory_order_acquire);
 	if (serial == wa.serial)

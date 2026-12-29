@@ -161,7 +161,7 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 {
 	uint32_t k = coc_pw < CTIL_WIN_N ? coc_pw : 0u;
-	uint32_t p = CTIL_N(win).pixels[k], w = p & 0xFFFFu, h = p >> 16;
+	uint32_t p = CTIL_N(win_load32)(&CTIL_N(win).pixels[k]), w = p & 0xFFFFu, h = p >> 16;
 	int32_t px = coc_px, py = coc_py;
 	if (panel > 1u || !(coc_buttons & (panel ? 4u : 1u)) || !w || !h)
 		return -1;

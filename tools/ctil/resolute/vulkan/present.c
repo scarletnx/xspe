@@ -149,7 +149,7 @@
 /* window I's size in pixels to W and H, as the state has it (left as they are before the window says one) */
 static void win_pixel_size(uint32_t i, uint32_t *w, uint32_t *h)
 {
-	uint32_t p = CTIL_N(win).pixels[CTIL_WIN_I(i)];
+	uint32_t p = CTIL_N(win_load32)(&CTIL_N(win).pixels[CTIL_WIN_I(i)]);
 	if ((p & 0xFFFF) && (p >> 16)) {
 		*w = p & 0xFFFF;
 		*h = p >> 16;
@@ -2920,14 +2920,14 @@ static int make_swapchain(uint32_t w)
 		static const VkPresentModeKHR want[3] = { VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR,
 							  VK_PRESENT_MODE_IMMEDIATE_KHR };
 		VkPresentModeKHR modes[8];
-		uint32_t nm = 8, m = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)];
+		uint32_t nm = 8, m = CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)]);
 		if (m < 3 && vkGetPhysicalDeviceSurfacePresentModesKHR(P.pd, sw->surface, &nm, modes) >= 0)
 			for (i = 0; i < nm; i++)
 				if (modes[i] == want[m])
 					si.presentMode = want[m];
 		sw->asked = m;
 		sw->mode = m < 3 && si.presentMode == want[m] ? m : CTIL_WIN_FIFO;
-		CTIL_N(win).present[CTIL_WIN_I(w)] = sw->mode;
+		CTIL_N(win_store32)(&CTIL_N(win).present[CTIL_WIN_I(w)], sw->mode);
 	}
 	si.clipped = VK_TRUE;
 	si.oldSwapchain = old;
@@ -3603,7 +3603,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			uint32_t m = !strcmp(mode, "mailbox") ? CTIL_WIN_MAILBOX : !strcmp(mode, "immediate") ? CTIL_WIN_IMMEDIATE
 				   : CTIL_WIN_FIFO, k;
 			for (k = 0; k < CTIL_WIN_N; k++)
-				CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][k] = m;
+				CTIL_N(win_store32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][k], m);
 		}
 #if PRESENT_DMABUF
 		CTIL_N(win_pump)();
@@ -5757,7 +5757,7 @@ static int dmabuf_setup(uint32_t w)
 		ph = P.height ? P.height : 480;
 	sw->width = pw;
 	sw->height = ph;
-	sw->asked = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)];
+	sw->asked = CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)]);
 	for (k = 0; k < DMABUF_SLOTS; k++)
 		sw->db[k].fd = -1;
 	if (ok) {
@@ -5892,7 +5892,7 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 	for (w = 0; w < CTIL_WIN_N; w++) {
 		struct swin *sw = &P.win[w];
 		uint32_t pw = sw->width, ph = sw->height;
-		uint32_t m = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)];
+		uint32_t m = CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)]);
 		dmabuf_reap_old(w);
 		if (m != sw->asked) {
 			sw->asked = m;
@@ -6123,7 +6123,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			for (w = 0; w < CTIL_WIN_N; w++) {
 				struct swin *sw = &P.win[w];
 				uint32_t pw = sw->extent.width, ph = sw->extent.height;
-				uint32_t m = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)];
+				uint32_t m = CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)]);
 				win_pixel_size(w, &pw, &ph);
 				if ((pw != sw->extent.width || ph != sw->extent.height) && pw > 0 && ph > 0)
 					remake = 1;

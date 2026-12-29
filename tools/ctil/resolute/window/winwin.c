@@ -138,6 +138,7 @@ static int self_move[CTIL_WIN_N];
 static LONG placed_x[CTIL_WIN_N], placed_y[CTIL_WIN_N];
 static int placed_ok[CTIL_WIN_N];
 static uint32_t cursor_want[CTIL_WIN_N];
+static uint32_t title_shown[CTIL_WIN_N]; /* the serial of the title each window has: the pump thread's own */
 /* the picture: a DIB section a window, its memory DC */
 static HBITMAP dib[CTIL_WIN_N];
 static HDC dib_dc[CTIL_WIN_N];
@@ -722,7 +723,7 @@ uint32_t CTIL_N(win_display)(void)
 		d = (uint32_t)((r.right - r.left) & 0xFFFF) | (uint32_t)((r.bottom - r.top) & 0xFFFF) << 16;
 		d = CTIL_N(win_logical_of)(d, scale_q16(NULL));
 	}
-	CTIL_N(win).display = d;
+	CTIL_N(win_store32)(&CTIL_N(win).display, d);
 	return d;
 }
 
@@ -825,7 +826,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
 			uint32_t d = (uint32_t)((mi.rcWork.right - mi.rcWork.left) & 0xFFFF) |
 				     (uint32_t)((mi.rcWork.bottom - mi.rcWork.top) & 0xFFFF) << 16;
-			CTIL_N(win).display = CTIL_N(win_logical_of)(d, q16);
+			CTIL_N(win_store32)(&CTIL_N(win).display, CTIL_N(win_logical_of)(d, q16));
 		}
 		note(i, CTIL_WIN_EV_SCALE, q16);
 		break;
@@ -1033,18 +1034,17 @@ static void apply_wants(void)
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i;
 	for (i = 0; i < CTIL_WIN_N; i++) {
-		uint32_t m = s->want[CTIL_WIN_WANT_MODE][i], c = s->want[CTIL_WIN_WANT_CURSOR][i];
-		uint32_t f = s->want[CTIL_WIN_WANT_FIT][i], p = s->want[CTIL_WIN_WANT_PRESENT][i];
+		uint32_t m = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_MODE][i]);
+		uint32_t c = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_CURSOR][i]);
+		uint32_t f, p = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_PRESENT][i]);
 		if (!window[i])
 			continue;
 		if (m <= CTIL_WIN_BORDERLESS)
 			set_mode(i, m);
-		if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-			if (!(CTIL_N(win_load32)(&s->flags[i]) & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED)) &&
-			    !IsIconic(window[i]) && !IsZoomed(window[i]))
-				fit(i, f & 0xFFFF, f >> 16);
-			s->want[CTIL_WIN_WANT_FIT][i] = 0;
-		}
+		if (s->mode[i] == CTIL_WIN_WINDOWED && (f = CTIL_N(win_fit_take)(i)) != 0 &&
+		    !(CTIL_N(win_load32)(&s->flags[i]) & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED)) &&
+		    !IsIconic(window[i]) && !IsZoomed(window[i]))
+			fit(i, f & 0xFFFF, f >> 16);
 		cursor_want[i] = c;
 		if (c & 2) {
 			/* captured: the cursor kept in the client area (relative motion is the raw input's) */
@@ -1056,16 +1056,16 @@ static void apply_wants(void)
 			ClipCursor(NULL);
 		}
 		EnterCriticalSection(&lock);
-		CTIL_N(win_store32)(&s->flags[i], (s->flags[i] & ~(uint32_t)(CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED)) |
-				    (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
+		CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED,
+				  (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
 		/* the picture's show: FIFO by DwmFlush, else none (the Vulkan presenter sets its own); the GDI's alone has
 		   no compositor to wait for */
 #ifdef CTIL_WINDOW_GDI
 		if (p <= CTIL_WIN_IMMEDIATE && dib[i])
-			s->present[i] = CTIL_WIN_IMMEDIATE;
+			CTIL_N(win_store32)(&s->present[i], CTIL_WIN_IMMEDIATE);
 #else
 		if (p <= CTIL_WIN_IMMEDIATE && dib[i])
-			s->present[i] = p == CTIL_WIN_FIFO ? CTIL_WIN_FIFO : CTIL_WIN_IMMEDIATE;
+			CTIL_N(win_store32)(&s->present[i], p == CTIL_WIN_FIFO ? CTIL_WIN_FIFO : CTIL_WIN_IMMEDIATE);
 #endif
 		LeaveCriticalSection(&lock);
 	}
@@ -1157,8 +1157,8 @@ static void make_window(void)
 		    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
 			uint32_t d = (uint32_t)((mi.rcWork.right - mi.rcWork.left) & 0xFFFF) |
 				     (uint32_t)((mi.rcWork.bottom - mi.rcWork.top) & 0xFFFF) << 16;
-			CTIL_N(win).display = CTIL_N(win_logical_of)(d, q16);
-		} else if (!CTIL_N(win).display) {
+			CTIL_N(win_store32)(&CTIL_N(win).display, CTIL_N(win_logical_of)(d, q16));
+		} else if (!CTIL_N(win_load32)(&CTIL_N(win).display)) {
 			CTIL_N(win_display)();
 		}
 		note(i, CTIL_WIN_EV_SCALE, q16);
@@ -1184,7 +1184,7 @@ static void make_window(void)
 		CTIL_N(winraw_register)(window[0]);
 #endif
 	EnterCriticalSection(&lock);
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] | CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(i, 0, CTIL_WIN_OPEN);
 	LeaveCriticalSection(&lock);
 	req.result = 0;
 }
@@ -1220,11 +1220,9 @@ static DWORD WINAPI pump_main(void *arg)
 				uint32_t i = (uint32_t)m.wParam;
 				wchar_t t[CTIL_WIN_TITLE];
 				char c[CTIL_WIN_TITLE];
-				EnterCriticalSection(&lock);
-				memcpy(c, CTIL_N(win).title[i], sizeof c);
-				LeaveCriticalSection(&lock);
-				c[CTIL_WIN_TITLE - 1] = 0;
-				if (window[i] && MultiByteToWideChar(CP_UTF8, 0, c, -1, t, CTIL_WIN_TITLE) > 0)
+				/* one just being written comes with the message that its end brings */
+				if (window[i] && CTIL_N(win_title_copy)(i, &title_shown[i], c) &&
+				    MultiByteToWideChar(CP_UTF8, 0, c, -1, t, CTIL_WIN_TITLE) > 0)
 					SetWindowTextW(window[i], t);
 				continue;
 			}
@@ -1344,7 +1342,7 @@ void CTIL_N(win_close)(uint32_t w)
 	WaitForSingleObject(answer, INFINITE);
 	pic_free(i);
 	EnterCriticalSection(&lock);
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] & ~(uint32_t)CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(i, CTIL_WIN_OPEN, 0);
 	LeaveCriticalSection(&lock);
 	if (--opened == 0) {
 		PostThreadMessageW(pump_id, WM_QUIT, 0, 0);
@@ -1359,22 +1357,23 @@ void CTIL_N(win_close)(uint32_t w)
 uint32_t CTIL_N(win_pump)(void)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t head = CTIL_N(win_load32)(&s->head), i;
+	uint32_t head = CTIL_N(win_load32)(&s->head), serial, i;
 	if (!pump_thread) {
 		CTIL_N(win_note_injected)();
-		return s->head - head;
+		return CTIL_N(win_load32)(&s->head) - head;
 	}
 	EnterCriticalSection(&lock);
 	CTIL_N(win_note_injected)();
 	LeaveCriticalSection(&lock);
 	/* the wants and the titles to the pump thread, posted: never waited for */
-	if (s->want_serial != s->applied) {
-		s->applied = s->want_serial;
+	serial = CTIL_N(win_load32)(&s->want_serial);
+	if (serial != s->applied) {
+		s->applied = serial;
 		PostThreadMessageW(pump_id, MSG_WANTS, 0, 0);
 	}
 	for (i = 0; i < CTIL_WIN_N; i++)
-		if (window[i] && s->title_serial[i] != s->title_applied[i]) {
-			s->title_applied[i] = s->title_serial[i];
+		if (window[i] && (serial = CTIL_N(win_load32)(&s->title_serial[i])) != s->title_applied[i]) {
+			s->title_applied[i] = serial;
 			PostThreadMessageW(pump_id, MSG_TITLE, i, 0);
 		}
 #ifndef CTIL_WINDOW_GDI
@@ -1453,7 +1452,7 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 	ReleaseDC(window[i], dc);
 	GdiFlush();
 #ifndef CTIL_WINDOW_GDI
-	if (!hidden && CTIL_N(win).present[i] == CTIL_WIN_FIFO) {
+	if (!hidden && CTIL_N(win_load32)(&CTIL_N(win).present[i]) == CTIL_WIN_FIFO) {
 		uint64_t seq = i == 0 ? CTIL_N(frame_next)() : 0;
 		uint64_t ns = 0;
 		if (kmt_wait_vblank(i, &ns) == 0) {

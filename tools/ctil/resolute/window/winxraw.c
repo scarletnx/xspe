@@ -343,15 +343,15 @@ static uint32_t display_ask(void)
 		if (rr_disp_h > X.height)
 			rr_disp_h = X.height;
 	}
-	CTIL_N(win).display = CTIL_N(win_logical_of)((rr_disp_w & 0xFFFF) | (rr_disp_h & 0xFFFF) << 16,
-						     CTIL_N(win).scale_q16[0]);
-	return CTIL_N(win).display;
+	CTIL_N(win_store32)(&CTIL_N(win).display,
+			    CTIL_N(win_logical_of)((rr_disp_w & 0xFFFF) | (rr_disp_h & 0xFFFF) << 16, CTIL_N(win).scale_q16[0]));
+	return CTIL_N(win_load32)(&CTIL_N(win).display);
 }
 
 uint32_t CTIL_N(win_display)(void)
 {
 	if (!CTIL_N(win_available)())
-		return CTIL_N(win).display;
+		return CTIL_N(win_load32)(&CTIL_N(win).display);
 	return display_ask();
 }
 
@@ -571,7 +571,8 @@ static void xr_on_event(const uint8_t *p, uint32_t len)
 			uint32_t sw = get16(p + 24), sh = get16(p + 26);
 			uint8_t *q = xr_req(XRAW_MAJOR(RANDR), 25, 8);   /* RRGetScreenResourcesCurrent */
 			if (sw && sh)
-				CTIL_N(win).display = CTIL_N(win_logical_of)(sw | sh << 16, CTIL_N(win).scale_q16[0]);
+				CTIL_N(win_store32)(&CTIL_N(win).display,
+						    CTIL_N(win_logical_of)(sw | sh << 16, CTIL_N(win).scale_q16[0]));
 			put32(q + 4, X.root);
 			xr_expect(K_RR, 0);
 		}
@@ -629,7 +630,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 			getenv("DISPLAY") ? getenv("DISPLAY") : "unset");
 		return -1;
 	}
-	if (!CTIL_N(win).display)
+	if (!CTIL_N(win_load32)(&CTIL_N(win).display))
 		display_ask();
 	if (width == 0 || height == 0 || width > 0xFFFF || height > 0xFFFF) {
 		width = 640;
@@ -712,7 +713,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	}
 	last_target[i] = last_msc[i] = first_msc[i] = first_ust[i] = 0;
 	refresh_measured[i] = 0;
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] | CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(i, 0, CTIL_WIN_OPEN);
 	opened++;
 	xr_flush();
 	return 0;
@@ -755,7 +756,7 @@ void CTIL_N(win_close)(uint32_t w)
 	put32(xr_req(4, 0, 8) + 4, window[i]);              /* DestroyWindow */
 	window[i] = 0;
 	cursor_hidden &= ~(1u << i);
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] & ~(uint32_t)CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(i, CTIL_WIN_OPEN, 0);
 	if (--opened == 0) {
 		xr_disconnect();
 		connected = 0;
@@ -768,8 +769,9 @@ void CTIL_N(win_close)(uint32_t w)
 static void apply_wants(uint32_t i, uint64_t ns)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t m = s->want[CTIL_WIN_WANT_MODE][i], c = s->want[CTIL_WIN_WANT_CURSOR][i];
-	uint32_t f = s->want[CTIL_WIN_WANT_FIT][i], pm = s->want[CTIL_WIN_WANT_PRESENT][i];
+	uint32_t m = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_MODE][i]);
+	uint32_t c = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_CURSOR][i]);
+	uint32_t f, pm = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_PRESENT][i]);
 	if (m <= CTIL_WIN_BORDERLESS && m != s->mode[i]) {
 		if (s->mode[i] == CTIL_WIN_WINDOWED) {
 			windowed_geom[i][0] = s->pixels[i] & 0xFFFF;
@@ -778,8 +780,8 @@ static void apply_wants(uint32_t i, uint64_t ns)
 		asked_mode[i] = m;
 		set_fullscreen(i, m != CTIL_WIN_WINDOWED, ns);
 	}
-	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+	if (s->mode[i] == CTIL_WIN_WINDOWED && (f = CTIL_N(win_fit_take)(i)) != 0) {
+		if (!(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED)) {
 			uint64_t w = ((uint64_t)(f & 0xFFFF) * s->scale_q16[i] + 32768) >> 16;
 			uint64_t h = ((uint64_t)(f >> 16) * s->scale_q16[i] + 32768) >> 16;
 			uint32_t v[2];
@@ -796,7 +798,6 @@ static void apply_wants(uint32_t i, uint64_t ns)
 			v[1] = h ? (uint32_t)h : 1;
 			rq_configure(window[i], 4 | 8, v, 2);
 		}
-		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	hide_cursor(i, c & 1);
 	if (c & 2) {
@@ -810,16 +811,16 @@ static void apply_wants(uint32_t i, uint64_t ns)
 	} else {
 		put32(xr_req(27, 0, 8) + 4, 0);                 /* UngrabPointer, CurrentTime */
 	}
-	CTIL_N(win_store32)(&s->flags[i], (s->flags[i] & ~(uint32_t)(CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED)) |
-			    (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
+	CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED,
+			  (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
 	if (pm <= CTIL_WIN_IMMEDIATE)
-		s->present[i] = pm;
+		CTIL_N(win_store32)(&s->present[i], pm);
 }
 
 uint32_t CTIL_N(win_pump)(void)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t head = s->head, i;
+	uint32_t head = s->head, wants, i;
 	CTIL_N(win_note_injected)();
 	if (!connected || !opened)
 		return s->head - head;
@@ -834,17 +835,16 @@ uint32_t CTIL_N(win_pump)(void)
 				CTIL_N(win_note)(i, CTIL_WIN_EV_CLOSE, 0, CTIL_N(win_now_ns)());
 		return s->head - head;
 	}
-	if (s->want_serial != s->applied) {
-		s->applied = s->want_serial;
+	wants = CTIL_N(win_load32)(&s->want_serial);
+	if (wants != s->applied) {
+		s->applied = wants;
 		for (i = 0; i < CTIL_WIN_N; i++)
 			if (window[i])
 				apply_wants(i, CTIL_N(win_now_ns)());
 	}
 	for (i = 0; i < CTIL_WIN_N; i++)
-		if (window[i] && s->title_serial[i] != s->title_applied[i]) {
-			s->title_applied[i] = s->title_serial[i];
+		if (window[i] && CTIL_N(win_title_take)(i))
 			set_title(i, s->title[i]);
-		}
 	xr_flush();
 	return s->head - head;
 }

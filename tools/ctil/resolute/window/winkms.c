@@ -199,7 +199,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	wk.height = wk.km.height;
 	wk.refresh_mhz = wk.km.refresh_mhz;
 	wk.pitch = wk.km.pitch;
-	CTIL_N(win).display = (wk.width & 0xFFFF) | wk.height << 16;
+	CTIL_N(win_store32)(&CTIL_N(win).display, (wk.width & 0xFFFF) | wk.height << 16);
 #else
 	(void)flags;
 	{
@@ -254,7 +254,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	CTIL_N(win_note)(0, CTIL_WIN_EV_REFRESH, wk.refresh_mhz, ns);
 	CTIL_N(win_note)(0, CTIL_WIN_EV_MODE, CTIL_WIN_FULLSCREEN, ns);
 	CTIL_N(win_note)(0, CTIL_WIN_EV_FOCUS, 1, ns);
-	CTIL_N(win_store32)(&CTIL_N(win).flags[0], CTIL_N(win).flags[0] | CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(0, 0, CTIL_WIN_OPEN);
 	wk.opened = 1;
 	return 0;
 }

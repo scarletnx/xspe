@@ -8,14 +8,18 @@
  *
  * The state is a structure the back end writes and everything else reads in place: the description's reads are
  * the inline loads below (host-win-get, host-win-stamp, the ring's), its writes inline stores into the WANT
- * fields (host-win-want, host-win-title), which the next pump applies with the window system's calls. The pump
- * (host-win-pump, CTIL_N(win_pump)) is the one call: it drains the window system without waiting, updates the
- * state through window.c's transitions (win_note) and hands what it does not use to the input back end.
+ * fields (host-win-want, host-win-title), which the next pump applies with the window system's calls. In a program
+ * with threads the run's thread, the one that draws and the one that pumps may be three: every field that crosses
+ * from one to another is read and written by the win_load and win_store below (the ring's entries: next paragraph),
+ * and what the pump takes (a fit, a title) is counted by its writer and remembered by the pump, never cleared under
+ * the writer. The pump (host-win-pump, CTIL_N(win_pump)) is the one call: it drains the window system without
+ * waiting, updates the state through window.c's transitions (win_note) and hands what it does not use to the input
+ * back end.
  *
  * The event ring: CTIL_WIN_RING entries (kind, arg, the host's monotonic nanoseconds), HEAD counting every event
  * ever noted. A reader keeps its own count, reads entries HEAD - its count back, and knows it lost the oldest when
- * that is more than CTIL_WIN_RING. On the win back end the pump thread writes the ring and HEAD is stored with
- * release order, read with acquire order: an entry is whole before HEAD counts it.
+ * that is more than CTIL_WIN_RING. HEAD is stored with release order and read with acquire order: an entry is whole
+ * before HEAD counts it.
  */
 #ifndef CTIL_WINDOW_H
 #define CTIL_WINDOW_H
@@ -105,8 +109,9 @@ enum {
 #define CTIL_WIN_TAKER CTIL_WIN_TAKER_ANY
 #endif
 #endif
-/* the state is then written by one thread and read by another, as beside Win32's own */
-#if defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_COCOA)
+/* the state is written by one thread and read by another in every program with threads: the pump is the opener's, the
+   drawing thread's or Win32's own, the readers any. MS-DOS and LV2 (freestanding) have one thread for all of it */
+#if __STDC_HOSTED__
 #define CTIL_WIN_SHARED 1
 #endif
 /* 1 in a build with a window system, for the preprocessor (CTIL_WIN_HOST names an enumerator, which #if reads as 0) */
@@ -161,27 +166,40 @@ struct ctil_win_layout {
 	struct ctil_win_rect at[CTIL_SCREENS];
 };
 
+/* a stamp, or a vblank's count: 64 bits that one load or store takes whole, on most hosts of 32 bits too, where a field
+   of them may otherwise be aligned to 4 bytes alone */
+typedef uint64_t ctil_win_u64 __attribute__((aligned(8)));
+#if defined(CTIL_WIN_SHARED) && (UINTPTR_MAX > 0xFFFFFFFFu || __GCC_ATOMIC_LLONG_LOCK_FREE == 2)
+#define CTIL_WIN_SHARED64 1
+#endif
+
 struct ctil_window_state {
 	/* the display a window is on: its usable area, w | h << 16 (0 unknown: the native layout), the back end's */
 	uint32_t display;
 	/* what each window is: the back end's (through win_note) */
 	uint32_t flags[CTIL_WIN_N], mode[CTIL_WIN_N], size[CTIL_WIN_N], pixels[CTIL_WIN_N], scale_q16[CTIL_WIN_N];
 	uint32_t dpi[CTIL_WIN_N], refresh_mhz[CTIL_WIN_N], present[CTIL_WIN_N], resizes[CTIL_WIN_N];
-	uint64_t close_ns[CTIL_WIN_N], resize_ns[CTIL_WIN_N], focus_ns[CTIL_WIN_N];
+	ctil_win_u64 close_ns[CTIL_WIN_N], resize_ns[CTIL_WIN_N], focus_ns[CTIL_WIN_N];
 	/* the vsync stamp: the last completed show's vblank (UST, ns) and its count (MSC), where the window system says
 	   them (x11_raw, x11_xcb with Present); no ring entry (one a frame) */
-	uint64_t vsync_ns[CTIL_WIN_N], vsync_msc[CTIL_WIN_N];
+	ctil_win_u64 vsync_ns[CTIL_WIN_N], vsync_msc[CTIL_WIN_N];
 	/* the ring: kind | window << 8, the argument, the stamp; HEAD the events noted ever */
 	uint32_t head;
 	uint16_t kind[CTIL_WIN_RING];
 	uint32_t arg[CTIL_WIN_RING];
-	uint64_t ns[CTIL_WIN_RING];
+	ctil_win_u64 ns[CTIL_WIN_RING];
 	/* what the run wants of each window: the description's and the device layer's, applied at the next pump.
 	   WANT_SERIAL counts the stores, APPLIED the serial the pump last applied: one compare a pump when nothing
 	   changed */
 	uint32_t want[4][CTIL_WIN_N];
 	uint32_t want_serial, applied;
-	char title[CTIL_WIN_N][CTIL_WIN_TITLE];
+	/* a fit is an order and not a state: FIT_SERIAL counts those given, FIT_APPLIED is the one the pump took last
+	   (win_fit_take); WANT keeps the size */
+	uint32_t fit_serial[CTIL_WIN_N], fit_applied[CTIL_WIN_N];
+	/* a title: TITLE_IN collects it, TITLE_N characters so far, the writer's alone; its end copies it whole to
+	   TITLE_OUT, TITLE_SERIAL odd meanwhile (0: no title yet); TITLE is the pump's own copy of the one it took last,
+	   TITLE_APPLIED that one's serial (win_title_take) */
+	char title_in[CTIL_WIN_N][CTIL_WIN_TITLE], title_out[CTIL_WIN_N][CTIL_WIN_TITLE], title[CTIL_WIN_N][CTIL_WIN_TITLE];
 	uint32_t title_n[CTIL_WIN_N], title_serial[CTIL_WIN_N], title_applied[CTIL_WIN_N];
 };
 extern struct ctil_window_state CTIL_N(win);
@@ -206,6 +224,48 @@ static inline void CTIL_N(win_store32)(uint32_t *p, uint32_t v)
 #endif
 }
 
+/* (on a host that has no such load the two halves may be of two stamps, for the one look that meets the store) */
+static inline uint64_t CTIL_N(win_load64)(const ctil_win_u64 *p)
+{
+#ifdef CTIL_WIN_SHARED64
+	return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+#else
+	return *p;
+#endif
+}
+
+static inline void CTIL_N(win_store64)(ctil_win_u64 *p, uint64_t v)
+{
+#ifdef CTIL_WIN_SHARED64
+	__atomic_store_n(p, v, __ATOMIC_RELEASE);
+#else
+	*p = v;
+#endif
+}
+
+/* one more in the count at P, which two threads may count */
+static inline void CTIL_N(win_count)(uint32_t *p)
+{
+#ifdef CTIL_WIN_SHARED
+	__atomic_add_fetch(p, 1u, __ATOMIC_RELEASE);
+#else
+	++*p;
+#endif
+}
+
+/* window I's flags with CLEAR taken out and SET put in: the pump's and the opener's may change at once */
+static inline void CTIL_N(win_flags)(uint32_t i, uint32_t clear, uint32_t set)
+{
+	uint32_t *p = &CTIL_N(win).flags[i];
+#ifdef CTIL_WIN_SHARED
+	uint32_t v = __atomic_load_n(p, __ATOMIC_RELAXED);
+	while (!__atomic_compare_exchange_n(p, &v, (v & ~clear) | set, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+		;
+#else
+	*p = (*p & ~clear) | set;
+#endif
+}
+
 /* window W's WHAT (CTIL_WIN_GET_*) */
 static inline uint32_t CTIL_N(host_win_get)(uint32_t w, uint32_t what)
 {
@@ -213,18 +273,18 @@ static inline uint32_t CTIL_N(host_win_get)(uint32_t w, uint32_t what)
 	uint32_t i = CTIL_WIN_I(w);
 	switch (what) {
 	case CTIL_WIN_GET_FLAGS: return CTIL_N(win_load32)(&s->flags[i]);
-	case CTIL_WIN_GET_SIZE: return s->size[i];
-	case CTIL_WIN_GET_PIXELS: return s->pixels[i];
-	case CTIL_WIN_GET_SCALE: return s->scale_q16[i];
-	case CTIL_WIN_GET_DPI: return s->dpi[i];
-	case CTIL_WIN_GET_REFRESH: return s->refresh_mhz[i];
-	case CTIL_WIN_GET_MODE: return s->mode[i];
-	case CTIL_WIN_GET_PRESENT: return s->present[i];
+	case CTIL_WIN_GET_SIZE: return CTIL_N(win_load32)(&s->size[i]);
+	case CTIL_WIN_GET_PIXELS: return CTIL_N(win_load32)(&s->pixels[i]);
+	case CTIL_WIN_GET_SCALE: return CTIL_N(win_load32)(&s->scale_q16[i]);
+	case CTIL_WIN_GET_DPI: return CTIL_N(win_load32)(&s->dpi[i]);
+	case CTIL_WIN_GET_REFRESH: return CTIL_N(win_load32)(&s->refresh_mhz[i]);
+	case CTIL_WIN_GET_MODE: return CTIL_N(win_load32)(&s->mode[i]);
+	case CTIL_WIN_GET_PRESENT: return CTIL_N(win_load32)(&s->present[i]);
 	case CTIL_WIN_GET_RESIZES: return CTIL_N(win_load32)(&s->resizes[i]);
 	case CTIL_WIN_GET_HEAD: return CTIL_N(win_load32)(&s->head);
 	case CTIL_WIN_GET_HOST: return CTIL_WIN_HOST;
 	case CTIL_WIN_GET_WINDOWS: return CTIL_WIN_N;
-	case CTIL_WIN_GET_DISPLAY: return s->display;
+	case CTIL_WIN_GET_DISPLAY: return CTIL_N(win_load32)(&s->display);
 	case CTIL_WIN_GET_SCREENS: return CTIL_SCREENS;
 	case CTIL_WIN_GET_TAKER: return CTIL_WIN_TAKER;
 	default: return 0;
@@ -236,9 +296,10 @@ static inline uint64_t CTIL_N(host_win_stamp)(uint32_t w, uint32_t what)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i = CTIL_WIN_I(w);
-	return what == CTIL_WIN_STAMP_CLOSE ? s->close_ns[i] : what == CTIL_WIN_STAMP_RESIZE ? s->resize_ns[i]
-	     : what == CTIL_WIN_STAMP_FOCUS ? s->focus_ns[i] : what == CTIL_WIN_STAMP_VSYNC ? s->vsync_ns[i]
-	     : what == CTIL_WIN_STAMP_MSC ? s->vsync_msc[i] : 0;
+	const ctil_win_u64 *p = what == CTIL_WIN_STAMP_CLOSE ? s->close_ns : what == CTIL_WIN_STAMP_RESIZE ? s->resize_ns
+				: what == CTIL_WIN_STAMP_FOCUS ? s->focus_ns : what == CTIL_WIN_STAMP_VSYNC ? s->vsync_ns
+				: what == CTIL_WIN_STAMP_MSC ? s->vsync_msc : 0;
+	return p ? CTIL_N(win_load64)(&p[i]) : 0;
 }
 
 /* the back end's monotonic clock now, nanoseconds (its stamps') */
@@ -250,30 +311,45 @@ static inline uint32_t CTIL_N(host_win_ring_kind)(uint32_t i) { return CTIL_N(wi
 static inline uint32_t CTIL_N(host_win_ring_arg)(uint32_t i) { return CTIL_N(win).arg[i % CTIL_WIN_RING]; }
 static inline uint64_t CTIL_N(host_win_ring_ns)(uint32_t i) { return CTIL_N(win).ns[i % CTIL_WIN_RING]; }
 
-/* window W's WHAT (CTIL_WIN_WANT_*) is VALUE from the next pump on */
+/* window W's WHAT (CTIL_WIN_WANT_*) is VALUE from the next pump on; a fit is asked for again by the same size */
 static inline void CTIL_N(host_win_want)(uint32_t w, uint32_t what, uint32_t value)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i = CTIL_WIN_I(w);
-	if (what < 4 && s->want[what][i] != value) {
-		s->want[what][i] = value;
-		CTIL_N(win_store32)(&s->want_serial, s->want_serial + 1);
+	if (what < 4 && (what == CTIL_WIN_WANT_FIT || CTIL_N(win_load32)(&s->want[what][i]) != value)) {
+		CTIL_N(win_store32)(&s->want[what][i], value);
+		if (what == CTIL_WIN_WANT_FIT)
+			CTIL_N(win_count)(&s->fit_serial[i]);
+		CTIL_N(win_count)(&s->want_serial);
 	}
 }
 
-/* window W's title, a character a call: 0 ends it, and the next pump gives it to the window */
+/* window W's title, a character a call: 0 ends it, and the next pump gives it to the window. One thread writes it */
 static inline void CTIL_N(host_win_title)(uint32_t w, uint32_t c)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t i = CTIL_WIN_I(w);
+	uint32_t i = CTIL_WIN_I(w), n = s->title_n[i], k;
 	if (c) {
-		if (s->title_n[i] + 1 < CTIL_WIN_TITLE)
-			s->title[i][s->title_n[i]++] = (char)c;
+		if (n + 1 < CTIL_WIN_TITLE)
+			s->title_in[i][s->title_n[i]++] = (char)c;
 		return;
 	}
-	s->title[i][s->title_n[i]] = 0;
+	s->title_in[i][n] = 0;
 	s->title_n[i] = 0;
-	CTIL_N(win_store32)(&s->title_serial[i], s->title_serial[i] + 1);
+#ifdef CTIL_WIN_SHARED
+	{
+		uint32_t serial = s->title_serial[i];
+		__atomic_store_n(&s->title_serial[i], serial + 1, __ATOMIC_RELAXED);
+		__atomic_thread_fence(__ATOMIC_RELEASE);
+		for (k = 0; k <= n; k++)
+			__atomic_store_n(&s->title_out[i][k], s->title_in[i][k], __ATOMIC_RELAXED);
+		__atomic_store_n(&s->title_serial[i], serial + 2, __ATOMIC_RELEASE);
+	}
+#else
+	for (k = 0; k <= n; k++)
+		s->title_out[i][k] = s->title_in[i][k];
+	s->title_serial[i] += 2;
+#endif
 }
 
 /* the window system's events now, without waiting -> the events noted (window.c, the back end) */
@@ -302,6 +378,58 @@ int32_t CTIL_N(host_win_scanout_release)(uint32_t w, uint32_t i);
 /* the transitions (window.c): the back end's events into the state, with their stamps; a change is a ring entry,
    an event that changes nothing (a ConfigureNotify of a move) none -> 1 when noted */
 int CTIL_N(win_note)(uint32_t w, uint32_t kind, uint32_t arg, uint64_t ns);
+/* window I's size to fit when one was asked for since the last take, else 0: the pump's, once it can do it (a windowed
+   window). The size is read after the count, so an order that comes meanwhile is a later take's, of the same or a
+   newer size */
+static inline uint32_t CTIL_N(win_fit_take)(uint32_t i)
+{
+	struct ctil_window_state *s = &CTIL_N(win);
+	uint32_t serial = CTIL_N(win_load32)(&s->fit_serial[i]);
+	if (serial == s->fit_applied[i])
+		return 0;
+	s->fit_applied[i] = serial;
+	return CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_FIT][i]);
+}
+
+/* window I's title to OUT when it is another than the one of the serial *TAKEN -> 1, *TAKEN its serial; 0: there is none,
+   or one is just being written (OUT then holds no title, and a later look finds that one) */
+static inline int CTIL_N(win_title_copy)(uint32_t i, uint32_t *taken, char *out)
+{
+	struct ctil_window_state *s = &CTIL_N(win);
+	uint32_t serial = CTIL_N(win_load32)(&s->title_serial[i]), k;
+	if (serial == *taken || (serial & 1))
+		return 0;
+#ifdef CTIL_WIN_SHARED
+	for (k = 0; k < CTIL_WIN_TITLE - 1; k++)
+		if (!(out[k] = __atomic_load_n(&s->title_out[i][k], __ATOMIC_RELAXED)))
+			break;
+	out[k] = 0;
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	if (__atomic_load_n(&s->title_serial[i], __ATOMIC_RELAXED) != serial)
+		return 0;
+#else
+	for (k = 0; k < CTIL_WIN_TITLE - 1 && (out[k] = s->title_out[i][k]); k++)
+		;
+	out[k] = 0;
+#endif
+	*taken = serial;
+	return 1;
+}
+
+/* the same for the pump's own copy: 1 when window I has a new title, now in the state's TITLE */
+static inline int CTIL_N(win_title_take)(uint32_t i)
+{
+	struct ctil_window_state *s = &CTIL_N(win);
+	char t[CTIL_WIN_TITLE];
+	uint32_t k = 0;
+	if (!CTIL_N(win_title_copy)(i, &s->title_applied[i], t))
+		return 0;
+	do
+		s->title[i][k] = t[k];
+	while (t[k++]);
+	return 1;
+}
+
 /* window W's slot as a window just opened, before its first event: 0, scale 1, 96 DPI; its wants and its title
    kept (a run may say them before the window opens), the ring as it is */
 void CTIL_N(win_reset)(uint32_t w);

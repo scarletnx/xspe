@@ -210,8 +210,8 @@ uint32_t CTIL_N(win_display)(void)
 {
 	@autoreleasepool {
 		if (pthread_main_np())
-			CTIL_N(win).display = packed(NSScreen.mainScreen.visibleFrame.size);
-		return CTIL_N(win).display;
+			CTIL_N(win_store32)(&CTIL_N(win).display, packed(NSScreen.mainScreen.visibleFrame.size));
+		return CTIL_N(win_load32)(&CTIL_N(win).display);
 	}
 }
 
@@ -242,8 +242,8 @@ static void observe(uint32_t i)
 static void title(uint32_t i)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	s->title_applied[i] = CTIL_N(win_load32)(&s->title_serial[i]);
-	windows[i].title = s->title_serial[i] ? ([NSString stringWithUTF8String:s->title[i]] ?: @"") : @CTIL_NAME;
+	CTIL_N(win_title_take)(i);
+	windows[i].title = s->title_applied[i] ? ([NSString stringWithUTF8String:s->title[i]] ?: @"") : @CTIL_NAME;
 }
 
 static void mode(uint32_t i, uint32_t wanted)
@@ -321,9 +321,9 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 			[window setFrameTopLeftPoint:NSMakePoint(NSMinX(visible) + x, NSMaxY(visible) - y)];
 #endif
 		CTIL_N(win_reset)(w);
-		CTIL_N(win).flags[w] = CTIL_WIN_OPEN;
+		CTIL_N(win_flags)(w, 0, CTIL_WIN_OPEN);
 		if (flags & CTIL_WIN_OPEN_FULLSCREEN) {
-			CTIL_N(win).want[CTIL_WIN_WANT_MODE][w] = CTIL_WIN_BORDERLESS;
+			CTIL_N(win_store32)(&CTIL_N(win).want[CTIL_WIN_WANT_MODE][w], CTIL_WIN_BORDERLESS);
 			mode(w, CTIL_WIN_BORDERLESS);
 		}
 		/* A pump with this slot closed may already have consumed the global serial. */
@@ -342,10 +342,10 @@ static void wants(uint32_t i)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	NSWindow *window = windows[i];
-	uint32_t fit = s->want[CTIL_WIN_WANT_FIT][i];
-	mode(i, s->want[CTIL_WIN_WANT_MODE][i]);
-	if (fit && !s->mode[i]) {
-		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+	uint32_t fit;
+	mode(i, CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_MODE][i]));
+	if (!s->mode[i] && (fit = CTIL_N(win_fit_take)(i)) != 0) {
+		if (!(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED)) {
 			NSScreen *screen = window.screen ?: NSScreen.mainScreen;
 			NSSize limit = [window contentRectForFrameRect:screen.visibleFrame].size;
 			CGFloat width = fit & 65535, height = fit >> 16;
@@ -354,14 +354,13 @@ static void wants(uint32_t i)
 				[window setContentSize:NSMakeSize(width * factor, height * factor)];
 			}
 		}
-		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	if (pace[i]) {
-		BOOL sync = s->want[CTIL_WIN_WANT_PRESENT][i] != CTIL_WIN_IMMEDIATE;
+		BOOL sync = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_PRESENT][i]) != CTIL_WIN_IMMEDIATE;
 		if (!sync)
 			stop_link(owners[i]);
 		metal[i].displaySyncEnabled = sync;
-		s->present[i] = sync ? CTIL_WIN_FIFO : CTIL_WIN_IMMEDIATE;
+		CTIL_N(win_store32)(&s->present[i], sync ? CTIL_WIN_FIFO : CTIL_WIN_IMMEDIATE);
 	}
 }
 
@@ -372,9 +371,9 @@ static void cursor(void)
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t next = 0;
 	for (uint32_t i = 0; i < CTIL_WIN_N; i++) {
-		uint32_t c = windows[i].isKeyWindow ? s->want[CTIL_WIN_WANT_CURSOR][i] : 0;
-		s->flags[i] = (s->flags[i] & ~(CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED)) |
-			(c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0);
+		uint32_t c = windows[i].isKeyWindow ? CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_CURSOR][i]) : 0;
+		CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED,
+				  (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
 		next |= c;
 	}
 	if ((current ^ next) & 1) {
@@ -614,7 +613,7 @@ void CTIL_N(win_close)(uint32_t w)
 		[owner release];
 		windows[w] = nil;
 		layers[w] = nil;
-		CTIL_N(win).want[CTIL_WIN_WANT_MODE][w] = CTIL_WIN_WINDOWED;
+		CTIL_N(win_store32)(&CTIL_N(win).want[CTIL_WIN_WANT_MODE][w], CTIL_WIN_WINDOWED);
 		if (writing[w])
 			IOSurfaceUnlock(writing[w], 0, NULL);
 		writing[w] = shown[w] = NULL;
@@ -626,7 +625,7 @@ void CTIL_N(win_close)(uint32_t w)
 				CFRelease(pool[w][j]);
 			pool[w][j] = NULL;
 		}
-		CTIL_N(win).flags[w] &= ~CTIL_WIN_OPEN;
+		CTIL_N(win_flags)(w, CTIL_WIN_OPEN, 0);
 		cursor();
 	}
 }

@@ -42,7 +42,11 @@ and no loop in the code.
   counts the entries it lost when it falls more than the ring's 64 entries behind. The close and resize stamps
   also stay in the state, so a lost entry loses no close.
 - **Wants**: the run's requests (mode, present mode, cursor, fit to a logical size, title) are inline stores of a
-  value plus a serial. The next pump applies them. A pump where nothing changed costs one compare. A fit request is
+  value plus a serial. The next pump applies them. A pump where nothing changed costs one compare. The thread that
+  asks, the one that draws and the one that pumps may be three: a field that crosses from one to another is stored
+  and loaded atomically (`win_store32`, `win_load32`, `win_flags`); a fit is an order with a count of its own
+  (`fit_serial`, `win_fit_take`), so one asked for while another is applied is the next pump's; a title is given whole
+  under its serial, odd while it is written (`win_title_copy`), so no window shows half of two. A fit request is
   ignored while `CTIL_WIN_MAXIMISED` is set (compositor-maximised or Wayland `xdg_wm_base` v2+ tiled windows; on Win32
   `win_raw`/`win_gdi` tracks `SIZE_MAXIMIZED` via `WM_SIZE` and does not currently detect Aero Snap `SIZE_RESTORED`).
 - **Stamps** are the back end's monotonic nanoseconds (`host-win-now`). sdl3 uses SDL's own event timestamps. x11

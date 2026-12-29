@@ -212,7 +212,8 @@ static void output_display_update(void)
 	uint32_t q16 = CTIL_N(win).scale_q16[0];
 	if ((!q16 || q16 == 65536) && output_scale > 1)
 		q16 = output_scale << 16;
-	CTIL_N(win).display = output_w && output_h ? CTIL_N(win_logical_of)(output_w | output_h << 16, q16) : 0;
+	CTIL_N(win_store32)(&CTIL_N(win).display,
+			    output_w && output_h ? CTIL_N(win_logical_of)(output_w | output_h << 16, q16) : 0);
 }
 static uint32_t clock_monotonic = 1;  /* wp_presentation.clock_id is CLOCK_MONOTONIC: its stamps are ours */
 static uint32_t sync_cb, sync_done;   /* the round trip's wl_callback */
@@ -334,7 +335,7 @@ static void toplevel_configured(uint32_t i, uint64_t ns)
 	uint32_t fixed = conf_states[i] & (1u << XDG_TOPLEVEL_STATE_MAXIMIZED | 1u << XDG_TOPLEVEL_STATE_TILED_LEFT |
 					   1u << XDG_TOPLEVEL_STATE_TILED_RIGHT | 1u << XDG_TOPLEVEL_STATE_TILED_TOP |
 					   1u << XDG_TOPLEVEL_STATE_TILED_BOTTOM);
-	uint32_t was_fixed = s->flags[i] & CTIL_WIN_MAXIMISED;
+	uint32_t was_fixed = CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED;
 	uint32_t was_full = s->mode[i] != CTIL_WIN_WINDOWED;
 	if ((fixed || mode != CTIL_WIN_WINDOWED) && !was_fixed && !was_full) {
 		windowed_w[i] = cur_w[i];
@@ -640,14 +641,13 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 			ptr_enter_serial = p[0];
 			if (win_of_surface(p[1], &i)) {
 				CTIL_N(wlraw_input_ptr_enter)(i, (int32_t)p[2] / 256, (int32_t)p[3] / 256, ns);
-				if (CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i] == 1) {
+				if (CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_CURSOR][i]) == 1) {
 					uint32_t *q = wl_req(g_pointer, WL_POINTER_SET_CURSOR, 4);
 					q[0] = ptr_enter_serial;
 					q[1] = 0;
 					q[2] = 0;
 					q[3] = 0;
-					CTIL_N(win_store32)(&CTIL_N(win).flags[i],
-							    CTIL_N(win).flags[i] | CTIL_WIN_CURSOR_HIDDEN);
+					CTIL_N(win_flags)(i, 0, CTIL_WIN_CURSOR_HIDDEN);
 				}
 			}
 		} else if (op == WL_POINTER_LEAVE) {
@@ -996,7 +996,7 @@ static void disconnect(void)
 	connected = 0;
 	output_w = output_h = 0;
 	output_scale = 1;
-	CTIL_N(win).display = 0;
+	CTIL_N(win_store32)(&CTIL_N(win).display, 0);
 	if (ftab)
 		munmap((void *)ftab, ftab_bytes);
 	ftab = NULL;
@@ -1143,7 +1143,7 @@ static void pics_free(uint32_t i)
 /* the window's memory, made at its open: PICS slots of the display's size -> 0, or -1 said */
 static int pics_make(uint32_t i)
 {
-	uint32_t d = output_w && output_h ? (output_w | output_h << 16) : CTIL_N(win).display;
+	uint32_t d = output_w && output_h ? (output_w | output_h << 16) : CTIL_N(win_load32)(&CTIL_N(win).display);
 	size_t page = (size_t)sysconf(_SC_PAGESIZE);
 	void *m;
 	cap_w[i] = d & 0xFFFF ? d & 0xFFFF : 3840;
@@ -1279,11 +1279,11 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		return -1;
 	}
 	CTIL_N(win_reset)(i);
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] | CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(i, 0, CTIL_WIN_OPEN);
 	/* the present mode wanted (FIFO when nothing was asked: a want that does not change makes no serial) */
-	CTIL_N(win).present[i] = CTIL_WIN_MAILBOX;
-	apply_present(i, CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][i] <= CTIL_WIN_IMMEDIATE
-				 ? CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][i] : CTIL_WIN_FIFO);
+	CTIL_N(win_store32)(&CTIL_N(win).present[i], CTIL_WIN_MAILBOX);
+	apply_present(i, CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][i]) <= CTIL_WIN_IMMEDIATE
+				 ? CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][i]) : CTIL_WIN_FIFO);
 	ns = CTIL_N(win_now_ns)();
 	configured[i] = 1;
 	toplevel_configured(i, ns);
@@ -1335,7 +1335,7 @@ void CTIL_N(win_close)(uint32_t w)
 	wl_req(xsurface[i], XDG_SURFACE_DESTROY, 0);
 	wl_req(surface[i], WL_SURFACE_DESTROY, 0);
 	surface[i] = xsurface[i] = toplevel[i] = viewport[i] = 0;
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] & ~(uint32_t)CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(i, CTIL_WIN_OPEN, 0);
 	if (configured[i]) {
 		configured[i] = 0;
 		if (--opened == 0) {
@@ -1374,17 +1374,18 @@ static void apply_present(uint32_t i, uint32_t pm)
 		wl_req(tear_obj[i], WP_TEARING_CONTROL_V1_SET_PRESENTATION_HINT, 1)[0] =
 			got == CTIL_WIN_IMMEDIATE ? WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC
 						  : WP_TEARING_CONTROL_V1_PRESENTATION_HINT_VSYNC;
-	s->present[i] = got;
+	CTIL_N(win_store32)(&s->present[i], got);
 }
 
 static void apply_wants(uint32_t i)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t m = s->want[CTIL_WIN_WANT_MODE][i], c = s->want[CTIL_WIN_WANT_CURSOR][i];
-	uint32_t f = s->want[CTIL_WIN_WANT_FIT][i], pm = s->want[CTIL_WIN_WANT_PRESENT][i];
+	uint32_t m = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_MODE][i]);
+	uint32_t c = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_CURSOR][i]);
+	uint32_t f, pm = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_PRESENT][i]);
 	uint64_t ns = CTIL_N(win_now_ns)();
 	if (m <= CTIL_WIN_BORDERLESS && m != s->mode[i]) {
-		if (s->mode[i] == CTIL_WIN_WINDOWED && !(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+		if (s->mode[i] == CTIL_WIN_WINDOWED && !(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED)) {
 			windowed_w[i] = cur_w[i];
 			windowed_h[i] = cur_h[i];
 		}
@@ -1394,8 +1395,8 @@ static void apply_wants(uint32_t i)
 		else
 			wl_req(toplevel[i], XDG_TOPLEVEL_UNSET_FULLSCREEN, 0);
 	}
-	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+	if (s->mode[i] == CTIL_WIN_WINDOWED && (f = CTIL_N(win_fit_take)(i)) != 0) {
+		if (!(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED)) {
 			/* a floating toplevel's size is the client's: the next pictures are shown at it */
 			uint32_t d = s->display, dw = d & 0xFFFF, dh = d >> 16;
 			uint64_t w = f & 0xFFFF, h = f >> 16;
@@ -1413,17 +1414,16 @@ static void apply_wants(uint32_t i)
 			CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE,
 					 CTIL_N(win_pixels_of)(cur_w[i] | cur_h[i] << 16, s->scale_q16[i]), ns);
 		}
-		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	if (c) {
 #ifdef CTIL_WLRAW_INPUT
-		if (c == 1 && g_pointer && ptr_enter_serial && !(s->flags[i] & CTIL_WIN_CURSOR_HIDDEN)) {
+		if (c == 1 && g_pointer && ptr_enter_serial && !(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_CURSOR_HIDDEN)) {
 			uint32_t *q = wl_req(g_pointer, WL_POINTER_SET_CURSOR, 4);
 			q[0] = ptr_enter_serial;
 			q[1] = 0;
 			q[2] = 0;
 			q[3] = 0;
-			CTIL_N(win_store32)(&s->flags[i], s->flags[i] | CTIL_WIN_CURSOR_HIDDEN);
+			CTIL_N(win_flags)(i, 0, CTIL_WIN_CURSOR_HIDDEN);
 		} else if (c > 1 && !(said & SAID_CURSOR)) {
 			said |= SAID_CURSOR;
 			fprintf(stderr, "window: " WLRAW_NAME " has no pointer-constraints: the cursor is not captured\n");
@@ -1434,8 +1434,8 @@ static void apply_wants(uint32_t i)
 			fprintf(stderr, "window: " WLRAW_NAME " binds no wl_seat: the cursor is not hidden or captured\n");
 		}
 #endif
-	} else if (s->flags[i] & CTIL_WIN_CURSOR_HIDDEN) {
-		CTIL_N(win_store32)(&s->flags[i], s->flags[i] & ~CTIL_WIN_CURSOR_HIDDEN);
+	} else if (CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_CURSOR_HIDDEN) {
+		CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN, 0);
 	}
 	if (pm <= CTIL_WIN_IMMEDIATE)
 		apply_present(i, pm);
@@ -1478,7 +1478,7 @@ static void rel_drain(void)
 uint32_t CTIL_N(win_pump)(void)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t head = s->head, i;
+	uint32_t head = s->head, wants, i;
 	CTIL_N(win_note_injected)();
 	if (!connected || !opened)
 		return s->head - head;
@@ -1494,17 +1494,16 @@ uint32_t CTIL_N(win_pump)(void)
 				CTIL_N(win_note)(i, CTIL_WIN_EV_CLOSE, 0, CTIL_N(win_now_ns)());
 		return s->head - head;
 	}
-	if (s->want_serial != s->applied) {
-		s->applied = s->want_serial;
+	wants = CTIL_N(win_load32)(&s->want_serial);
+	if (wants != s->applied) {
+		s->applied = wants;
 		for (i = 0; i < CTIL_WIN_N; i++)
 			if (toplevel[i])
 				apply_wants(i);
 	}
 	for (i = 0; i < CTIL_WIN_N; i++) {
-		if (toplevel[i] && s->title_serial[i] != s->title_applied[i]) {
-			s->title_applied[i] = s->title_serial[i];
+		if (toplevel[i] && CTIL_N(win_title_take)(i))
 			set_title(i, s->title[i]);
-		}
 		if (configured[i] && pending_serial[i]) {
 			/* a configure no picture has shown yet: acknowledged, with a commit of what the surface has */
 			wl_req(xsurface[i], XDG_SURFACE_ACK_CONFIGURE, 1)[0] = pending_serial[i];

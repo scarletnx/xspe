@@ -48,7 +48,8 @@ static SDL_Window *window[CTIL_WIN_N];
 static SDL_Renderer *renderer[CTIL_WIN_N];
 static SDL_Texture *picture[CTIL_WIN_N];
 static uint32_t picture_w[CTIL_WIN_N], picture_h[CTIL_WIN_N];
-static int locked[CTIL_WIN_N], watching;
+static int locked[CTIL_WIN_N];
+static uint32_t watching;	/* the windows open: its first one's thread is the opener */
 static SDL_ThreadID opener;	/* the thread the windows' events come to (CTIL_WIN_TAKER_OPENER) */
 #if defined(__APPLE__)
 static SDL_MetalView metal_view[CTIL_WIN_N];   /* a CAMetalLayer-backed view, with CTIL_WIN_OPEN_METAL [SDL3MTL] */
@@ -76,11 +77,11 @@ uint32_t CTIL_N(win_display)(void)
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
 	if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
-		return CTIL_N(win).display;
+		return CTIL_N(win_load32)(&CTIL_N(win).display);
 	if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &r) && r.w > 0 && r.h > 0)
 		d = (uint32_t)(r.w & 0xFFFF) | (uint32_t)(r.h & 0xFFFF) << 16;
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
-	CTIL_N(win).display = d;
+	CTIL_N(win_store32)(&CTIL_N(win).display, d);
 	return d;
 }
 
@@ -296,7 +297,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	{
 		SDL_Rect r;
 		if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window[i]), &r) && r.w > 0 && r.h > 0)
-			CTIL_N(win).display = (uint32_t)(r.w & 0xFFFF) | (uint32_t)(r.h & 0xFFFF) << 16;
+			CTIL_N(win_store32)(&CTIL_N(win).display, (uint32_t)(r.w & 0xFFFF) | (uint32_t)(r.h & 0xFFFF) << 16);
 	}
 	ns = SDL_GetTicksNS();
 	CTIL_N(win_note)(i, CTIL_WIN_EV_SCALE, scale_now(i), ns);
@@ -308,11 +309,12 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, 1, ns);
 	if (SDL_GetWindowFlags(window[i]) & SDL_WINDOW_MAXIMIZED)
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, 1, ns);
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] | CTIL_WIN_OPEN);
-	if (!watching++) {
+	CTIL_N(win_flags)(i, 0, CTIL_WIN_OPEN);
+	if (!watching) {
 		opener = SDL_GetCurrentThreadID();
 		SDL_AddEventWatch(watch, NULL);
 	}
+	CTIL_N(win_store32)(&watching, watching + 1);
 	return 0;
 }
 
@@ -321,7 +323,8 @@ void CTIL_N(win_close)(uint32_t w)
 	uint32_t i = CTIL_WIN_I(w);
 	if (!window[i])
 		return;
-	if (!--watching)
+	CTIL_N(win_store32)(&watching, watching - 1);
+	if (!watching)
 		SDL_RemoveEventWatch(watch, NULL);
 	if (picture[i])
 		SDL_DestroyTexture(picture[i]);
@@ -341,7 +344,7 @@ void CTIL_N(win_close)(uint32_t w)
 	user_moved[i] = 0;
 	self_move[i] = 0;
 	placed_ok[i] = 0;
-	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] & ~(uint32_t)CTIL_WIN_OPEN);
+	CTIL_N(win_flags)(i, CTIL_WIN_OPEN, 0);
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
@@ -382,8 +385,9 @@ static void fit(uint32_t i, uint32_t width, uint32_t height)
 static void apply_wants(uint32_t i)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t m = s->want[CTIL_WIN_WANT_MODE][i], c = s->want[CTIL_WIN_WANT_CURSOR][i];
-	uint32_t f = s->want[CTIL_WIN_WANT_FIT][i], p = s->want[CTIL_WIN_WANT_PRESENT][i];
+	uint32_t m = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_MODE][i]);
+	uint32_t c = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_CURSOR][i]);
+	uint32_t p = CTIL_N(win_load32)(&s->want[CTIL_WIN_WANT_PRESENT][i]), f;
 	if (m <= CTIL_WIN_BORDERLESS && m != s->mode[i]) {
 		asked_mode[i] = m;
 		if (m == CTIL_WIN_FULLSCREEN)
@@ -399,22 +403,20 @@ static void apply_wants(uint32_t i)
 		    SDL_GetWindowPosition(window[i], &placed_x[i], &placed_y[i]))
 			placed_ok[i] = 1;
 	}
-	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		if (!(s->flags[i] & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED)) &&
-		    !(SDL_GetWindowFlags(window[i]) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)))
-			fit(i, f & 0xFFFF, f >> 16);
-		s->want[CTIL_WIN_WANT_FIT][i] = 0;
-	}
+	if (s->mode[i] == CTIL_WIN_WINDOWED && (f = CTIL_N(win_fit_take)(i)) != 0 &&
+	    !(CTIL_N(win_load32)(&s->flags[i]) & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED)) &&
+	    !(SDL_GetWindowFlags(window[i]) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)))
+		fit(i, f & 0xFFFF, f >> 16);
 	if (c & 1)
 		SDL_HideCursor();
 	else
 		SDL_ShowCursor();
 	SDL_SetWindowRelativeMouseMode(window[i], (c & 2) != 0);
-	CTIL_N(win_store32)(&s->flags[i], (s->flags[i] & ~(uint32_t)(CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED)) |
-			    (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
+	CTIL_N(win_flags)(i, CTIL_WIN_CURSOR_HIDDEN | CTIL_WIN_CURSOR_CAPTURED,
+			  (c & 1 ? CTIL_WIN_CURSOR_HIDDEN : 0) | (c & 2 ? CTIL_WIN_CURSOR_CAPTURED : 0));
 	/* SDL's renderer has vsync or none: the picture's present mode (the Vulkan presenter sets its own) */
 	if (renderer[i] && p <= CTIL_WIN_IMMEDIATE && SDL_SetRenderVSync(renderer[i], p == CTIL_WIN_IMMEDIATE ? 0 : 1))
-		s->present[i] = p == CTIL_WIN_IMMEDIATE ? CTIL_WIN_IMMEDIATE : CTIL_WIN_FIFO;
+		CTIL_N(win_store32)(&s->present[i], p == CTIL_WIN_IMMEDIATE ? CTIL_WIN_IMMEDIATE : CTIL_WIN_FIFO);
 }
 
 uint32_t CTIL_N(win_pump)(void)
@@ -424,29 +426,28 @@ uint32_t CTIL_N(win_pump)(void)
 		return 0;
 #endif
 	struct ctil_window_state *s = &CTIL_N(win);
-	uint32_t head = s->head, i;
+	uint32_t head, wants, i;
 	/* SDL gives the events to the thread that initialised its video alone: another one's pump (the presenter's, on the
-	   thread that draws) leaves them to it */
-	if (watching && SDL_GetCurrentThreadID() != opener)
+	   thread that draws) leaves them to it, and the state with them */
+	if (CTIL_N(win_load32)(&watching) && SDL_GetCurrentThreadID() != opener)
 		return 0;
+	head = s->head;
 	CTIL_N(win_note_injected)();
 	if (!watching)
 		return s->head - head;
 	SDL_PumpEvents();
 	/* the queue drained for the input back end (sdl3.c's handle); the windows' events were noted as they came */
 	CTIL_N(sdl3_poll)();
-	if (CTIL_N(win_load32)(&s->want_serial) != s->applied) {
-		s->applied = CTIL_N(win_load32)(&s->want_serial);
+	wants = CTIL_N(win_load32)(&s->want_serial);
+	if (wants != s->applied) {
+		s->applied = wants;
 		for (i = 0; i < CTIL_WIN_N; i++)
 			if (window[i])
 				apply_wants(i);
 	}
 	for (i = 0; i < CTIL_WIN_N; i++)
-		if (window[i] && CTIL_N(win_load32)(&s->title_serial[i]) != s->title_applied[i]) {
-			s->title_applied[i] = CTIL_N(win_load32)(&s->title_serial[i]);
-			if (!SDL_SetWindowTitle(window[i], s->title[i]))
-				SDL_Log(CTIL_NAME ": SDL_SetWindowTitle(\"%s\"): %s", s->title[i], SDL_GetError());
-		}
+		if (window[i] && CTIL_N(win_title_take)(i) && !SDL_SetWindowTitle(window[i], s->title[i]))
+			SDL_Log(CTIL_NAME ": SDL_SetWindowTitle(\"%s\"): %s", s->title[i], SDL_GetError());
 	return s->head - head;
 }
 

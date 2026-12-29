@@ -6346,7 +6346,7 @@ int32_t CTIL_N(host_dx12p_frame_present)(void)
 	if (mode == 1) {
 		if (P.window && P.swapchain) {
 			UINT sync_int = 1u, pflags = 0u;
-			uint32_t want_p = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][0];
+			uint32_t want_p = CTIL_N(win_load32)(&CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][0]);
 			BOOL fs_now = FALSE;
 
 			if (HOSTISA_DX12_TEARING != HC_DX12_TEARING_VSYNC) {

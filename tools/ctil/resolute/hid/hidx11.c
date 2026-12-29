@@ -46,7 +46,7 @@ static int x11_focused(void)
 {
 	uint32_t i;
 	for (i = 0; i < CTIL_WIN_N; i++)
-		if (CTIL_N(win).flags[i] & CTIL_WIN_FOCUS)
+		if (CTIL_N(win_load32)(&CTIL_N(win).flags[i]) & CTIL_WIN_FOCUS)
 			return 1;
 	return 0;
 }
@@ -147,7 +147,7 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 {
 	uint32_t k = x11_pw < CTIL_WIN_N ? x11_pw : 0;
-	uint32_t p = CTIL_N(win).pixels[k], w = p & 0xFFFF, h = p >> 16;
+	uint32_t p = CTIL_N(win_load32)(&CTIL_N(win).pixels[k]), w = p & 0xFFFF, h = p >> 16;
 	int32_t px = x11_px, py = x11_py;
 	if (panel > 1 || !(x11_buttons & (panel ? 4u : 1u)) || !w || !h)
 		return -1;

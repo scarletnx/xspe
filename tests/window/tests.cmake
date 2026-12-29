@@ -35,6 +35,17 @@ target_include_directories(window_layout PRIVATE ${window_rt} ${PROJECT_SOURCE_D
 target_compile_definitions(window_layout PRIVATE CTIL_PREFIX=t_ CTIL_WINDOW_HOST="none" CTIL_WIN_N=1 CTIL_SCREENS=2
     CTIL_SCREEN_RECTS=0,0,256,192,0,192,256,192)
 add_test(NAME window_layout COMMAND window_layout)
+# the state between the thread that asks and the one that pumps: a size, a title, a flag, none lost or halved (shared.c)
+if(UNIX)
+    find_package(Threads REQUIRED)
+    add_executable(window_shared ${window_t}/shared.c ${window_rt}/window.c)
+    target_include_directories(window_shared PRIVATE ${window_rt} ${window_rt}/../common)
+    target_compile_definitions(window_shared PRIVATE CTIL_PREFIX=t_ CTIL_WINDOW_HOST="none" CTIL_WIN_N=1)
+    target_compile_options(window_shared PRIVATE -std=gnu11 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(window_shared PRIVATE Threads::Threads)
+    add_test(NAME window_shared COMMAND window_shared)
+    set_tests_properties(window_shared PROPERTIES TIMEOUT 60 PROCESSORS 2)
+endif()
 # pixels of guest memory in one call (screen/scrguest.h) against a put of each
 add_executable(window_scrguest ${window_t}/scrguest.c)
 target_include_directories(window_scrguest PRIVATE ${window_rt} ${window_rt}/../screen ${window_rt}/../common)
