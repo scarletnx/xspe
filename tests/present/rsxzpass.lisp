@@ -254,8 +254,8 @@
                      at (rsx-emit-method1 r at #x1800 #x01000000)
                      at (rsx-emit-method1 r at #x0068 1) status +rsx-blocked+))
               (t
-               ;; Stop on budget immediately after TEXTURE_READ_SEMAPHORE_RELEASE.
-               ;; The final NOP keeps the idle path from masking a missing release fence.
+               ;; Stop on budget immediately after TEXTURE_READ_SEMAPHORE_RELEASE: the label may wait for the card,
+               ;; but it is never there before the report. The next run, dry after its NOP, tells both.
                (setq at (rsx-emit-method1 r at #x01A4 #x66606660)
                      at (rsx-emit-method1 r at #x1D6C #x40)
                      at (rsx-emit-method1 r at #x1800 #x01000000)
@@ -264,9 +264,17 @@
         (mem-write 32 (+ +control+ 4) #x4000)
         (mem-write 32 +control+ at)
         (rsx-run r budget)
-        (when (and (or (/= i 3) (= (mem-read 32 (+ +labels+ #x40)) #x1234))
-                   (zpass-direct-p status))
-          (setq ok (logior ok (ash 1 i))))))
+        (let ((ordered 1))
+          (declare (type u8 ordered))
+          (when (= i 3)
+            (when (or (/= (rsx-status r) +rsx-limit+)
+                      (and (= (mem-read 32 (+ +labels+ #x40)) #x1234) (/= (zpass-report-val +report-local+ 0) 64)))
+              (setq ordered 0))
+            (rsx-run r 2000)
+            (setq status +rsx-idle+)
+            (unless (= (mem-read 32 (+ +labels+ #x40)) #x1234) (setq ordered 0)))
+          (when (and (= ordered 1) (zpass-direct-p status))
+            (setq ok (logior ok (ash 1 i)))))))
     ok))
 
 (defmacro front-report-index () (position 'NV4097_GET_REPORT *scene-src* :key #'car))

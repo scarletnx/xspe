@@ -1955,6 +1955,7 @@
   (case package-id
     (#x001  ; FIFO_RESET: a3 = get, a4 = put
      (gcm-work-quiesce)
+     (setq *rsx-late-get-at* 0)         ; a GET held back for the card is not the FIFO's any more
      (guest-set cell-gcm-control get *gcm-control* (ldb (byte 32 0) a3))
      (guest-set cell-gcm-control put *gcm-control* (ldb (byte 32 0) a4))
      (gcm-service-kick)

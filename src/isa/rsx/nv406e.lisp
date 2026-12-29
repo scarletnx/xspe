@@ -30,9 +30,7 @@
 
 (defmethod-rsx NV406E_SET_REFERENCE #x0050 (value)
   "the value at REF of the control registers (once everything before is done)"
-  (setq *rsx-report-addr* 0)
-  (rsx-event rsx +rsx-event-report-sync+)
-  (rsx-tell (+ (rsx-control rsx) 8) value))
+  (rsx-signal rsx (+ (rsx-control rsx) 8) value))
 
 (defun rsx-semaphore-406e (rsx)
   (declare (type rsx rsx))
@@ -47,6 +45,8 @@
 (defmethod-rsx NV406E_SEMAPHORE_ACQUIRE #x0068 (value)
   (let ((addr (rsx-semaphore-406e rsx)))
     (rsx-with-label (rsx (mreg NV406E_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV406E_SEMAPHORE_OFFSET) addr)
+      ;; a label that the RSX itself released, and that still waits for the card
+      (when (rsx-late-meets-p addr 4) (rsx-late-settle rsx))
       (cond ((= (mem-read 32 addr) value)
              (order-accesses :ll :ls)   ; what the PPU wrote before it is there to see
              (rsx-acquired rsx)
@@ -61,9 +61,7 @@
                (word (if display 1 value)))
           (when (and display (< (rsx-display-waits rsx) 2))
             (setf (rsx-display-waits rsx) (+ (rsx-display-waits rsx) 1)))
-          (setq *rsx-report-addr* 0)
-          (rsx-event rsx +rsx-event-report-sync+)
-          (rsx-tell addr word)
+          (rsx-signal rsx addr word)
           (rsx-stream-note-signal rsx +rsx-q-sync+ addr word))))))
 
 ;;; ---- the GCM driver's methods (the hypervisor's, in the real system) --------------------------------
@@ -196,6 +194,7 @@
   (setf (rsx-flip-buffer rsx) (ldb (byte 3 0) buffer)
         (rsx-flips rsx) (wrap 32 (+ (rsx-flips rsx) 1)))
   ;; a dark display's flip is done like any other, and nobody is told of a picture
+  (when (< (rsx-display-waits rsx) 2) (rsx-late-settle rsx))
   (unless (< (rsx-display-waits rsx) 2)
     ;; the abstract state's flip: a display buffer is A8R8G8B8 (CELL_GCM_SURFACE_A8R8G8B8)
     (let ((b (ldb (byte 3 0) buffer)))

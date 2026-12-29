@@ -1013,9 +1013,7 @@
   (let ((addr (rsx-semaphore-4097 rsx)))
     (rsx-with-label (rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET) addr)
       (rsx-when-due (rsx)
-        (setq *rsx-report-addr* 0)
-        (rsx-event rsx +rsx-event-report-sync+)
-        (rsx-tell addr value)
+        (rsx-signal rsx addr value)
         (rsx-stream-note-signal rsx +rsx-q-3d+ addr value)))))
 
 (defmethod-rsx NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE #x1D70 (value)
@@ -1026,7 +1024,7 @@
       (setf (rsx-sync-addr rsx) 0 (rsx-sync-rows rsx) 0)
       (rsx-event rsx +rsx-event-sync+)
       (rsx-with-label (rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET) addr)
-        (rsx-tell addr swapped)
+        (rsx-signal rsx addr swapped)
         (rsx-stream-note-signal rsx +rsx-q-3d+ addr swapped)))))
 
 ;;; ---- reports ------------------------------------------------------------------------------------
@@ -1101,8 +1099,6 @@
 
 (defmethod-rsx NV4097_NOTIFY #x0104 (value)
   "write a 16-byte completion notification to NV4097_SET_CONTEXT_DMA_NOTIFIES"
-  (setq *rsx-report-addr* 0)
-  (rsx-event rsx +rsx-event-report-sync+)
   (rsx-dma-notify rsx (mreg NV4097_SET_CONTEXT_DMA_NOTIFIES)))
 
 (defmethod-rsx NV4097_WAIT_FOR_IDLE #x0110 (value)

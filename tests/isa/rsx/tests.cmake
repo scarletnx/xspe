@@ -13,6 +13,8 @@ xspe_eval_test(rsx_immediate ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t
 xspe_eval_test(rsx_latch ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/latch.lisp)
 # occlusion queries: GET_REPORT's report, local and in main memory
 xspe_eval_test(rsx_report ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/report.lisp)
+# reports that the card has not counted yet, and the copies, labels and GET behind them
+xspe_eval_test(rsx_late ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/late.lisp)
 # RSX -> Vulkan: the method table, format tables against the registry, plans
 xspe_eval_test(rsx_plan ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${rsx_t}/util.lisp ${rsx_t}/plan.lisp)
 # the plans the spec's limits leave out (BC, D24S8), with a device's support forced in

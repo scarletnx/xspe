@@ -42,8 +42,11 @@
     #:rsx-event #:+rsx-event-clear+ #:+rsx-event-draw+ #:+rsx-event-flip+ #:+rsx-event-sync+ #:+rsx-event-vblank+
     #:+rsx-event-write+ #:+rsx-event-prepare-write+
     #:+rsx-event-zpass-clear+ #:+rsx-event-zpass-report+ #:+rsx-event-report-sync+
+    #:+rsx-event-report-send+ #:+rsx-event-report-poll+
     #:*rsx-report-addr* #:*rsx-report-handled*
     #:+rsx-zpass-cap+ #:*rsx-zpass-n* #:*rsx-zpass-addr* #:*rsx-zpass-value* #:rsx-zpass-enqueue #:rsx-zpass-publish
+    #:+rsx-late-report+ #:+rsx-late-word+ #:+rsx-late-copy+ #:+rsx-late-notifier+ #:*rsx-zpass-kind* #:*rsx-zpass-time*
+    #:rsx-late-publish #:rsx-late-meets-p #:rsx-late-settle #:*rsx-late-get* #:*rsx-late-get-at*
     #:rsx-sync-addr #:rsx-sync-stride #:rsx-sync-row #:rsx-sync-rows
     #:+rsx-running+ #:+rsx-idle+ #:+rsx-spin+ #:+rsx-blocked+ #:+rsx-limit+ #:+rsx-error+
     ;; the vertex program (vp.lisp): two ISAs over one word, the interpreter, assembler/disassembler

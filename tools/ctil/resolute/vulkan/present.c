@@ -8639,6 +8639,47 @@ uint32_t CTIL_N(host_vkp_query_mark)(void)
 	return id + 1u;
 }
 
+/* retire the submitted slots that the card is done with, without waiting. The oldest first: P.slot is recorded next, and
+   deferred hashes keep the order of their frames */
+static void vkp_retire_done_slots(void)
+{
+	uint32_t i;
+	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
+		uint32_t s = (P.slot + i) % FRAMES_IN_FLIGHT;
+		if (!P.submitted[s])
+			continue;
+		if (!async_submit_seq_done(&P.submit_q, P.slot_submit_seq[s]))
+			return;
+		/* a submission that failed has no fence to look at: the retirement below knows it */
+		if ((P.slot_submit_seq[s] == 0 || P.slot_submit_ok[s]) && vkGetFenceStatus(P.dev, P.fence[s]) == VK_NOT_READY)
+			return;
+		vkp_retire_submitted_slot(s);
+	}
+}
+
+/* where mark ID's queries are: 0 in the frame being recorded, which nobody submitted yet; 1 with the card;
+   2 all read, host_vkp_query_mark_read has their sum. Never waits */
+uint32_t CTIL_N(host_vkp_query_mark_state)(uint32_t id)
+{
+	uint32_t k, state = 2;
+	if (!P.open || id == 0 || id > P.q_mark_n)
+		return 2;
+	for (k = 0; k < FRAMES_IN_FLIGHT; k++)
+		if (P.q_marks[id - 1u].begin[k] < P.q_marks[id - 1u].end[k])
+			state = 1;
+	if (state == 2)
+		return 2;
+	vkp_retire_done_slots();
+	state = 2;
+	for (k = 0; k < FRAMES_IN_FLIGHT; k++)
+		if (P.q_marks[id - 1u].begin[k] < P.q_marks[id - 1u].end[k]) {
+			if (!P.submitted[k])
+				return 0;
+			state = 1;
+		}
+	return state;
+}
+
 uint64_t CTIL_N(host_vkp_query_mark_read)(uint32_t id)
 {
 	if (id == 0)

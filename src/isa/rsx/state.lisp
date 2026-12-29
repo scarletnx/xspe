@@ -171,43 +171,124 @@
 (defparameter *rsx-const-serial-seq* 0 "monotonic non-zero serial generator for RSX VP constant uploads")
 (defparameter *rsx-report-addr* 0 "transient guest address for +rsx-event-zpass-report+ / +rsx-event-report-sync+ (0 = all)")
 (defparameter *rsx-report-handled* 0 "1 when presenter handled +rsx-event-zpass-report+")
-;; In FIFO order, a presenter records either a query mark or a software sample count.
-;; A clear starts the next count without changing already captured reports.
+;;; What the guest is to see once the card has done what came before it, in FIFO order: reports, whose counts a presenter
+;;; has as query marks (or at once, as a sample count), and what follows them while they wait: a label, REF, a notifier,
+;;; a copy that reads a waiting report. Nothing overtakes: an entry reaches guest memory after all those before it. With
+;;; none waiting each is written at once (RSX-SIGNAL). The presenter publishes what the card has done when it is asked,
+;;; without a wait (+RSX-EVENT-REPORT-SEND+, -POLL+), or waits for all (-SYNC+), as the RSX does before it reads or
+;;; writes such memory itself and before it stops with nothing more to do. A clear starts the next count without
+;;; changing captured reports.
 (defconstant +rsx-zpass-cap+ 256)
-(declaim (type u32 *rsx-zpass-n*) (type (simple-array u32 (256)) *rsx-zpass-addr*)
+(defconstant +rsx-late-report+ 0)   ; the report at ADDR: TIME, and the count or its mark in VALUE
+(defconstant +rsx-late-word+ 1)     ; the word VALUE at ADDR
+(defconstant +rsx-late-copy+ 2)     ; VALUE bytes from TIME to ADDR
+(defconstant +rsx-late-notifier+ 3) ; the notifier at ADDR: a report's words, TIME and 0
+(declaim (type u32 *rsx-zpass-n* *rsx-late-get* *rsx-late-get-at*) (type (simple-array u32 (256)) *rsx-zpass-addr*)
+         (type (simple-array u8 (256)) *rsx-zpass-kind*)
          (type (simple-array u64 (256)) *rsx-zpass-time* *rsx-zpass-value*))
 (defparameter *rsx-zpass-n* 0)
+(defparameter *rsx-late-get* 0 "the GET that is told once nothing waits, when *RSX-LATE-GET-AT* is not 0")
+(defparameter *rsx-late-get-at* 0)
+(defvar *rsx-zpass-kind* (make-array 256 :element-type 'u8 :initial-element 0))
 (defvar *rsx-zpass-addr* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *rsx-zpass-time* (make-array 256 :element-type 'u64 :initial-element 0))
 (defvar *rsx-zpass-value* (make-array 256 :element-type 'u64 :initial-element 0))
-(define-run-variables *rsx-report-addr* *rsx-report-handled* *rsx-zpass-n*
-                      *rsx-zpass-addr* *rsx-zpass-time* *rsx-zpass-value*)
+(define-run-variables *rsx-report-addr* *rsx-report-handled* *rsx-zpass-n* *rsx-late-get* *rsx-late-get-at*
+                      *rsx-zpass-kind* *rsx-zpass-addr* *rsx-zpass-time* *rsx-zpass-value*)
+
+(defun rsx-late-put (kind addr time value)
+  "one more entry behind those that wait; there is room (the presenter made it for a report, RSX-LATE-ROOM for the rest)"
+  (declare (type u8 kind) (type u32 addr) (type u64 time value))
+  (let ((i *rsx-zpass-n*))
+    (declare (type u32 i))
+    (setf (aref *rsx-zpass-kind* i) kind
+          (aref *rsx-zpass-addr* i) addr
+          (aref *rsx-zpass-time* i) time
+          (aref *rsx-zpass-value* i) value
+          *rsx-zpass-n* (+ i 1)))
+  nil)
 
 (defun rsx-zpass-enqueue (rsx value)
   "Capture the report after the presenter has made room in the queue."
   (declare (type rsx rsx) (type u64 value))
-  (let ((i *rsx-zpass-n*))
-    (declare (type u32 i))
-    (setf (aref *rsx-zpass-addr* i) *rsx-report-addr*
-          (aref *rsx-zpass-time* i) (rsx-commands rsx)
-          (aref *rsx-zpass-value* i) value
-          *rsx-zpass-n* (+ i 1)
-          *rsx-report-handled* 1))
+  (rsx-late-put +rsx-late-report+ *rsx-report-addr* (rsx-commands rsx) value)
+  (setq *rsx-report-handled* 1)
+  nil)
+
+(defun rsx-copy-line (src dst length)
+  "Copy a contiguous NV0039 line in forward byte order."
+  (declare (type (unsigned-byte 32) src dst length))
+  ;; A write less than a word ahead of the read can feed that same
+  ;; word. In this case the whole line must advance one byte at a time.
+  (let ((words (if (< (wrap 32 (- dst src)) 8) 0 (ash length -3))))
+    (dotimes (i words)
+      (mem-write 64 (wrap 32 (+ dst (* i 8))) (mem-read 64 (wrap 32 (+ src (* i 8))))))
+    (dotimes (i (- length (* words 8)))
+      (let ((b (+ (* words 8) i)))
+        (mem-write 8 (wrap 32 (+ dst b)) (mem-read 8 (wrap 32 (+ src b))))))))
+
+(defun rsx-late-publish (count)
+  "the first COUNT entries into guest memory, in order, each report's count before the timestamp and the completion word
+   that the guest looks at; the rest move up. With none left, the GET that was held back"
+  (declare (type u32 count))
+  (dotimes (i count)
+    (let ((kind (aref *rsx-zpass-kind* i)) (a (aref *rsx-zpass-addr* i)) (time (aref *rsx-zpass-time* i))
+          (value (aref *rsx-zpass-value* i)))
+      (declare (type u8 kind) (type u32 a) (type u64 time value))
+      (order-accesses :ls :ss)
+      (cond ((= kind +rsx-late-word+) (mem-write 32 a (wrap 32 value)))
+            ((= kind +rsx-late-copy+) (rsx-copy-line (wrap 32 time) a (wrap 32 value)))
+            (t (mem-write 32 (wrap 32 (+ a 8)) (wrap 32 (min #xFFFFFFFF value)))
+               (order-accesses :ss)
+               (mem-write 64 a time)
+               (order-accesses :ss)
+               (mem-write 32 (wrap 32 (+ a 12)) 0)))))
+  (order-accesses :ls :ss)
+  (let ((left (- *rsx-zpass-n* count)))
+    (declare (type u32 left))
+    (unless (= count 0)
+      (dotimes (i left)
+        (setf (aref *rsx-zpass-kind* i) (aref *rsx-zpass-kind* (+ i count))
+              (aref *rsx-zpass-addr* i) (aref *rsx-zpass-addr* (+ i count))
+              (aref *rsx-zpass-time* i) (aref *rsx-zpass-time* (+ i count))
+              (aref *rsx-zpass-value* i) (aref *rsx-zpass-value* (+ i count)))))
+    (setq *rsx-zpass-n* left)
+    (when (and (= left 0) (/= *rsx-late-get-at* 0))
+      (mem-write 32 *rsx-late-get-at* *rsx-late-get*)
+      (setq *rsx-late-get-at* 0)))
   nil)
 
 (defun rsx-zpass-publish ()
-  "Publish resolved counts before the timestamp and completion word observed by the guest."
-  (dotimes (i *rsx-zpass-n*)
-    (let ((a (aref *rsx-zpass-addr* i)))
-      (declare (type u32 a))
-      (mem-write 32 (wrap 32 (+ a 8)) (wrap 32 (min #xFFFFFFFF (aref *rsx-zpass-value* i))))
-      (order-accesses :ss)
-      (mem-write 64 a (aref *rsx-zpass-time* i))
-      (order-accesses :ss)
-      (mem-write 32 (wrap 32 (+ a 12)) 0)))
-  (order-accesses :ls :ss)
-  (setq *rsx-zpass-n* 0)
-  nil)
+  "all that waits into guest memory; the presenter resolved the reports' counts"
+  (rsx-late-publish *rsx-zpass-n*))
+
+(defun rsx-late-covers-p (address length)
+  "is each of the LENGTH bytes at ADDRESS one that a waiting report is yet to write? Nothing else is there then"
+  (declare (type u32 address) (type u64 length))
+  (let* ((at address) (end (+ at length)) (before 0))
+    (declare (type u64 at end before))
+    ;; one pass for reports in the order of their addresses, as programs take them; one more per step back
+    (loop while (and (< at end) (/= at before)) do
+      (setq before at)
+      (dotimes (i *rsx-zpass-n*)
+        (let ((a (aref *rsx-zpass-addr* i)))
+          (declare (type u64 a))
+          (when (and (= (aref *rsx-zpass-kind* i) +rsx-late-report+) (<= a at) (< at (+ a 16)))
+            (setq at (+ a 16))))))
+    (and (> length 0) (>= at end))))
+
+(defun rsx-late-meets-p (address length)
+  "does a waiting entry write into the LENGTH bytes at ADDRESS, or read them?"
+  (declare (type u32 address) (type u64 length))
+  (let ((lo address))
+    (declare (type u64 lo))
+    (dotimes (i *rsx-zpass-n* nil)
+      (let* ((kind (aref *rsx-zpass-kind* i)) (a (aref *rsx-zpass-addr* i)) (from (aref *rsx-zpass-time* i))
+             (n (cond ((= kind +rsx-late-word+) 4) ((= kind +rsx-late-copy+) (aref *rsx-zpass-value* i)) (t 16))))
+        (declare (type u8 kind) (type u64 a from n))
+        (when (or (and (< a (+ lo length)) (< lo (+ a n)))
+                  (and (= kind +rsx-late-copy+) (< from (+ lo length)) (< lo (+ from n))))
+          (return t))))))
 
 (defun rsx-next-prog-serial ()
   (let ((n (wrap 32 (+ *rsx-prog-serial-seq* 1))))
@@ -310,7 +391,7 @@
            (rsx-report-zpass rsx) 0 (rsx-report-zcull rsx) 0
            (rsx-const-gen rsx) 0
            (rsx-prog-serial rsx) 0 (rsx-const-serial rsx) 0 (rsx-render-enabled rsx) 1)
-     (setq *rsx-report-addr* 0 *rsx-report-handled* 0 *rsx-zpass-n* 0)
+     (setq *rsx-report-addr* 0 *rsx-report-handled* 0 *rsx-zpass-n* 0 *rsx-late-get-at* 0)
      (rsx-reset-clip rsx)
      (rsx-stream-ctx-reset (rsx-stream rsx))
      nil))
@@ -325,7 +406,9 @@
 (defconstant +rsx-event-prepare-write+ 7)  ; a transfer will write 2D rect: flush partially-overlapped dirty surfaces
 (defconstant +rsx-event-zpass-clear+ 8)    ; NV4097_CLEAR_REPORT_VALUE(1): reset presenter's ZPASS pixel counter
 (defconstant +rsx-event-zpass-report+ 9)   ; NV4097_GET_REPORT(type=1): write/queue 16-byte report at report-addr
-(defconstant +rsx-event-report-sync+ 10)   ; consumer reads report-addr (0 = all): flush any pending ZPASS reports
+(defconstant +rsx-event-report-sync+ 10)   ; consumer reads report-addr (0 = all): wait for the pending reports, publish all
+(defconstant +rsx-event-report-send+ 11)   ; a signal waits behind them: submit what is not, publish what is done, no wait
+(defconstant +rsx-event-report-poll+ 12)   ; publish what is done, no wait
 
 ;; a machine defines it again (src/sys/ps3/present.lisp): no direct calls
 (declaim (notinline rsx-event))
@@ -349,6 +432,29 @@
   "VALUE at ADDRESS, a word the PPU looks at to know that what came before is done (GET, REF, a semaphore): what the RSX
    read and wrote before it keeps before it for the PPU's thread (core's order.lisp)"
   `(progn (order-accesses :ls :ss) (mem-write 32 ,address ,value)))
+
+(defun rsx-late-settle (rsx)
+  "wait until nothing waits any more: guest memory is as the FIFO left it"
+  (declare (type rsx rsx))
+  (when (> *rsx-zpass-n* 0)
+    (setq *rsx-report-addr* 0)
+    (rsx-event rsx +rsx-event-report-sync+))
+  nil)
+
+(defun rsx-late-room (rsx)
+  "is there something to stay behind, with room for one more? With the queue full it is waited for, and then there is not"
+  (declare (type rsx rsx))
+  (when (>= *rsx-zpass-n* +rsx-zpass-cap+) (rsx-late-settle rsx))
+  (> *rsx-zpass-n* 0))
+
+(defun rsx-signal (rsx address value)
+  "the word VALUE at ADDRESS, for the guest to know that all before it is done"
+  (declare (type rsx rsx) (type u32 address value))
+  (cond ((rsx-late-room rsx)
+         (rsx-late-put +rsx-late-word+ address 0 value)
+         (rsx-event rsx +rsx-event-report-send+))
+        (t (rsx-tell address value)))
+  nil)
 
 ;; The RSX's own signals (a report, a semaphore it releases) end work that a console's RSX needs time for, while the
 ;; processors run on. Here that work may need none, and a processor's host thread may stand still meanwhile: a system

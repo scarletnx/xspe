@@ -16,13 +16,16 @@
   (declare (type rsx rsx) (type u32 dma))
   (unless (= dma 0)
     (let ((a (rsx-address rsx dma 0)))
-      (unless (= a 0)
-        (mem-write 64 a (rsx-commands rsx))
-        (mem-write 32 (wrap 32 (+ a 8)) 0)
-        (mem-write 32 (wrap 32 (+ a 12)) 0))))
+      (cond ((= a 0))
+            ((rsx-late-room rsx)
+             (rsx-late-put +rsx-late-notifier+ a (rsx-commands rsx) 0)
+             (rsx-event rsx +rsx-event-report-send+))
+            (t (mem-write 64 a (rsx-commands rsx))
+               (mem-write 32 (wrap 32 (+ a 8)) 0)
+               (mem-write 32 (wrap 32 (+ a 12)) 0)))))
   nil)
 
-(defun rsx-xfer-rect-event (rsx kind address stride row-bytes rows)
+(defun rsx-rect-event (rsx kind address stride row-bytes rows)
   "emit transfer event KIND for 2D guest rectangle (ADDRESS, STRIDE, ROW-BYTES, ROWS)"
   (declare (type rsx rsx) (type u8 kind) (type u32 address stride row-bytes rows))
   (when (and (/= address 0) (> row-bytes 0) (> rows 0))
@@ -30,6 +33,15 @@
           (rsx-sync-row rsx) row-bytes (rsx-sync-rows rsx) rows)
     (rsx-event rsx kind))
   nil)
+
+(defun rsx-xfer-rect-event (rsx kind address stride row-bytes rows)
+  "RSX-RECT-EVENT for a transfer that is done now: what still waits for the card and meets the rectangle is waited for"
+  (declare (type rsx rsx) (type u8 kind) (type u32 address stride row-bytes rows))
+  (when (and (> *rsx-zpass-n* 0) (> row-bytes 0) (> rows 0))
+    (let ((s stride))
+      (declare (type u64 s))
+      (when (rsx-late-meets-p address (+ (* s (- rows 1)) row-bytes)) (rsx-late-settle rsx))))
+  (rsx-rect-event rsx kind address stride row-bytes rows))
 
 ;;; ---- NV0039: memory to memory ----------------------------------------------------------------------
 
@@ -45,18 +57,6 @@
 
 (defmethod-rsx NV0039_SET_OBJECT #x2000 (value)
   "bind NV0039 memory-to-memory DMA object on its subchannel")
-
-(defun rsx-copy-line (src dst length)
-  "Copy a contiguous NV0039 line in forward byte order."
-  (declare (type (unsigned-byte 32) src dst length))
-  ;; A write less than a word ahead of the read can feed that same
-  ;; word. In this case the whole line must advance one byte at a time.
-  (let ((words (if (< (wrap 32 (- dst src)) 8) 0 (ash length -3))))
-    (dotimes (i words)
-      (mem-write 64 (wrap 32 (+ dst (* i 8))) (mem-read 64 (wrap 32 (+ src (* i 8))))))
-    (dotimes (i (- length (* words 8)))
-      (let ((b (+ (* words 8) i)))
-        (mem-write 8 (wrap 32 (+ dst b)) (mem-read 8 (wrap 32 (+ src b))))))))
 
 (defmethod-rsx NV0039_BUFFER_NOTIFY #x2328 (value)
   "copy LINE_COUNT lines of LINE_LENGTH_IN elements with FORMAT strides, writing the completion notifier"
@@ -86,21 +86,27 @@
                      out))
          ;; An output step > 1 leaves bytes untouched between written elements, so even a whole-rect
          ;; overlap must write back before invalidation.
-         (dst-pre-ev (if (> out-inc 1) +rsx-event-sync+ +rsx-event-prepare-write+)))
+         (dst-pre-ev (if (> out-inc 1) +rsx-event-sync+ +rsx-event-prepare-write+))
+         ;; a copy of reports that wait for the card waits behind them, and the FIFO goes on
+         (late (and (= lcnt 1) (= in-inc 1) (= out-inc 1) (rsx-late-covers-p in length) (rsx-late-room rsx))))
     (declare (type u32 lcnt src-row dst-row src-rows dst-rows src-stride dst-stride src-lo dst-lo)
              (type u8 dst-pre-ev))
     ;; flush dirty surfaces read by source, and flush partially-overlapped (or sparse) surfaces at destination
     ;; (wholly-overwritten dense surfaces need no write-back before being dropped)
-    (rsx-xfer-rect-event rsx +rsx-event-sync+ src-lo src-stride src-row src-rows)
-    (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)
-    (dotimes (line lcnt)
+    (cond (late (rsx-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows))
+          (t (rsx-xfer-rect-event rsx +rsx-event-sync+ src-lo src-stride src-row src-rows)
+             (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)))
+    (when late
+      (rsx-display-wrote rsx out length)
+      (rsx-late-put +rsx-late-copy+ out in length))
+    (dotimes (line (if late 0 lcnt))
       (let ((src (wrap 32 (+ in (* line pitch-in)))) (dst (wrap 32 (+ out (* line pitch-out)))))
         (rsx-display-wrote rsx dst (* length out-inc))
         (if (and (= in-inc 1) (= out-inc 1))
             (rsx-copy-line src dst length)
             (dotimes (b length)
               (mem-write 8 (wrap 32 (+ dst (* b out-inc))) (mem-read 8 (wrap 32 (+ src (* b in-inc)))))))))
-    (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)
+    (rsx-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)
     ;; On NV04..NV47, NV0039_BUFFER_NOTIFY writes a 16-byte completion notifier even for value=0
     ;; (WRITE_ONLY; value=1 is WRITE_THEN_AWAKEN; [ENVYTOOLS] docs/hw/graph/intro.rst, nouveau_bo0039.c).
     (rsx-dma-notify rsx (mreg NV0039_SET_CONTEXT_DMA_NOTIFIES))

@@ -559,6 +559,10 @@
 (defhost host-vkp-query-mark () u32
   (present-ref-trace "query-mark")
   0)
+;; where mark ID's queries are, without a wait: 0 not submitted yet, 1 with the card, 2 read. The reference has none out
+(defhost host-vkp-query-mark-state ((id u32)) u32
+  (declare (ignore id))
+  2)
 (defhost host-vkp-query-mark-read ((id u32)) u64
   (declare (ignore id))
   0)
@@ -595,6 +599,9 @@
 (defmacro present-query-mark ()
   "snapshot the occlusion queries since the last clear -> 1-based mark ID, 0 if unavailable or full"
   `(host-vkp-query-mark))
+(defmacro present-query-mark-state (id)
+  "where mark ID's queries are, without a wait: 0 in the frame that is still recorded, 1 with the GPU, 2 read"
+  `(host-vkp-query-mark-state ,id))
 (defmacro present-query-mark-read (id)
   "the samples accumulated for mark ID after flush + wait, or the drained total for ID 0"
   `(host-vkp-query-mark-read ,id))

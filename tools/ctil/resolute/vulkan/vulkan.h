@@ -212,6 +212,7 @@ uint32_t CTIL_N(host_vkp_query_room)(void);
 void CTIL_N(host_vkp_query_clear)(void);
 uint64_t CTIL_N(host_vkp_query_read)(void);
 uint32_t CTIL_N(host_vkp_query_mark)(void);
+uint32_t CTIL_N(host_vkp_query_mark_state)(uint32_t id);
 uint64_t CTIL_N(host_vkp_query_mark_read)(uint32_t id);
 void CTIL_N(host_vkp_query_marks_reset)(void);
 

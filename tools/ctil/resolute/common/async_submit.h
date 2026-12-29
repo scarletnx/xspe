@@ -294,6 +294,24 @@ ASYNC_SUBMIT_FN uint64_t async_submit_completed(struct async_submit *q)
 #endif
 }
 
+/* 1 when the job of sequence number SEQ has run (0: none), without waiting for it */
+ASYNC_SUBMIT_FN int async_submit_seq_done(struct async_submit *q, uint64_t seq)
+{
+#ifdef CTIL_ONE_THREAD
+	(void)q;
+	(void)seq;
+	return 1;
+#else
+	int done;
+	if (seq == 0u || !q->running)
+		return 1;
+	async_submit_lock(q);
+	done = q->completed >= seq;
+	async_submit_unlock(q);
+	return done;
+#endif
+}
+
 ASYNC_SUBMIT_FN int async_submit_wait_seq(struct async_submit *q, uint64_t seq)
 {
 #ifdef CTIL_ONE_THREAD

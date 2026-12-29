@@ -80,7 +80,8 @@
   "process commands until GET reaches PUT, the FIFO stalls, or LIMIT commands ran -> the count;
    RSX-STATUS tells why it stopped"
   (declare (type rsx rsx) (type u32 limit))
-  (let* ((n 0) (control (rsx-control rsx)) (get (mem-read 32 (+ control 4))) (shown get)
+  (let* ((n 0) (control (rsx-control rsx))
+         (get (if (/= *rsx-late-get-at* 0) *rsx-late-get* (mem-read 32 (+ control 4)))) (shown get)
          (seen 1))                            ; the PUT whose commands are there to see: none yet (PUT is a multiple of 4)
     (declare (type u32 n control get shown seen))
     (setf (rsx-status rsx) +rsx-running+
@@ -101,19 +102,21 @@
             (return))
           (setq get next n (+ n 1))
           ;; A final GET equal to PUT must follow publication even at a periodic update.
-          ;; Never advance GET past a queued ZPASS GET_REPORT before its result is published.
-          (when (and (= (mod n +rsx-get-every+) 0) (/= get put) (= *rsx-zpass-n* 0))
-            (rsx-tell (+ control 4) get)
-            (setq shown get))
+          ;; GET never passes a command whose report or signal still waits for the card.
+          (when (and (= (mod n +rsx-get-every+) 0) (/= get put))
+            (when (> *rsx-zpass-n* 0) (rsx-event rsx +rsx-event-report-poll+))
+            (when (= *rsx-zpass-n* 0)
+              (rsx-tell (+ control 4) get)
+              (setq shown get)))
           (setf (rsx-commands rsx) (wrap 32 (+ (rsx-commands rsx) 1))))))
     ;; Both the stream worker and the inline drain can sleep here with no further PUT.
     ;; A budget stop alone is not a consumer. Keep those reports batched.
-    (when (and (> *rsx-zpass-n* 0)
-               (or (= (rsx-status rsx) +rsx-idle+) (= (rsx-status rsx) +rsx-spin+)
-                   (= (rsx-status rsx) +rsx-blocked+)))
-      (setq *rsx-report-addr* 0)
-      (rsx-event rsx +rsx-event-report-sync+))
-    (unless (= get shown) (rsx-tell (+ control 4) get))
+    (when (and (> *rsx-zpass-n* 0) (/= (rsx-status rsx) +rsx-limit+))
+      (rsx-late-settle rsx))
+    (unless (= get shown)
+      (if (= *rsx-zpass-n* 0)
+          (rsx-tell (+ control 4) get)
+          (setq *rsx-late-get* get *rsx-late-get-at* (+ control 4))))
     (when (or (= (rsx-status rsx) +rsx-idle+) (= (rsx-status rsx) +rsx-spin+))
       (rsx-stream-flush rsx))
     n))

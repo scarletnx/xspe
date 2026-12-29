@@ -320,6 +320,23 @@ GET back after each, and leaves the reason it stopped in `rsx-status`:
 | `+rsx-limit+` | LIMIT commands ran |
 | `+rsx-error+` | an invalid header, a call within a call, a return without a call, a GET that is not mapped, a label whose memory was never named |
 
+**What waits for the card.** A report's count (`GET_REPORT`) is known only once the card has drawn, and the
+guest may see nothing that comes after it any sooner. So while a report waits, what follows it waits in the same
+queue, in the FIFO's order (`rsx-late-put`, `state.lisp`): labels, REF, notifiers, and an NV0039 copy of one line
+whose whole source is reports that wait. The FIFO goes on meanwhile. With nothing in the queue each is written at once.
+GET never passes a command whose signal waits: it is held (`*rsx-late-get*`), and told when the queue is empty.
+
+| Event | What the presenter does |
+|---|---|
+| `+rsx-event-report-send+` | a signal was queued: submits what the card does not have yet, publishes what is done, does not wait |
+| `+rsx-event-report-poll+` | every 16 commands while something waits: publishes what is done, from the front |
+| `+rsx-event-report-sync+` | waits for the card and publishes all of it |
+
+The RSX waits for the card (`rsx-late-settle`) where the guest or the RSX itself needs the result: at every stop of
+`rsx-run` but the budget's (nobody may sleep on a report that is not told), at `WAIT_FOR_IDLE`, a render condition, a
+flip, a user command, an acquire of a label that is still in the queue, a transfer or a draw that meets a queued
+write, and when the queue is full. Not looked at: commands that the FIFO fetches from a queued copy's destination.
+
 Headers: increment and non-increment (bit 30) method writes with an
 11-bit count (count 0 is a NOP), the old (`001` + 29 bits) and new (`..01`)
 jumps, call (`..10`, one level, as the RSX) and return (`0x00020000`).
@@ -504,6 +521,7 @@ NV3089; 45 vertex program opcodes including `PSH`/`POP`; 67 fragment program opc
 | Test | What |
 |---|---|
 | `rsx_fifo` | a hand-built command buffer in steps of PUT: state, draws and clears, a call, labels, a blocking acquire, a flip, a copy, an error |
+| `rsx_late` | a card that is done only when told: the reports, their copy, labels, REF, a notifier and GET stay back and are told in order; dry, blocked and full queues wait |
 | `rsx_viewportz` | the RSX viewport's Z range (plain, offset and reflected depth-negative-one) and default last-vertex provoking vertex |
 | `rsx_bidir` | bidirectional RSX guest/host round-trips: all 10 enumerations (`rsx->gfx` <-> `gfx->rsx`), explicit `:gddr3`/`:xdr`/`:label`/`:report` memory spaces and `rsx-ea-to-io`, FIFO assemble/disassemble, runtime `rsx-emit-*` executed by `rsx-run`, VP/FP 4-word encode/decode, `rsx-state-change-plan`/`rsx-op-plan`, and `passplan-solve`/`:rsx` |
 | `rsx_cost` | declarative RSX (`rsx-nv47`) and Cell heterogeneous topology cost composition (`cell-topology-cost`, `cell-bus`, `cell-best-domain`): PPU vs SPU vs RSX placement, 256 KiB LS residency/tiling, and asymmetric GDDR3 readback penalty |

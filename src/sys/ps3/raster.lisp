@@ -286,7 +286,8 @@
   (when (= (present:pr-open present:*present*) 1)
     ;; The software counts were captured at GET_REPORT. No GPU wait is needed.
     (when (and (> *rsx-zpass-n* 0)
-               (or (= kind +rsx-event-report-sync+) (= kind +rsx-event-sync+)
+               (or (= kind +rsx-event-report-sync+) (= kind +rsx-event-report-send+)
+                   (= kind +rsx-event-report-poll+) (= kind +rsx-event-sync+)
                    (= kind +rsx-event-prepare-write+) (= kind +rsx-event-flip+) (= kind +rsx-event-vblank+)))
       (rsx-zpass-publish))
     (let ((gfx (rsx-gfx rsx)))
@@ -345,8 +346,8 @@
   (say-on 0 " sw flips " (udec *ps3sw-flips*) " from guest memory " (udec *ps3sw-shown-guest*)))
 
 (defun present:present-pair-reset ()
-  "reset queued RSX ZPASS report state when the presenter opens or closes"
-  (setq *rsx-zpass-n* 0)
+  "what waits is published when the presenter opens or closes, for no signal may be lost"
+  (when (> *rsx-zpass-n* 0) (rsx-zpass-publish))
   nil)
 
 (defun present:present-pair-summary ()
@@ -360,7 +361,7 @@
   "a state was loaded: the rasterizer keeps no copy of guest memory"
   (setq *ps3sw-prog-serial* 0 *ps3sw-const-serial* 0)
   (rsx-vp-cache-reset *ps3sw-vp-cache*)
-  (setq *rsx-zpass-n* 0)
+  (setq *rsx-zpass-n* 0 *rsx-late-get-at* 0)
   (present::present-sw-zpass-reset)
   nil)
 

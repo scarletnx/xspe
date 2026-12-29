@@ -1,0 +1,22 @@
+ok    the FIFO went on, no wait: ("limit" 0)
+ok    the card has the reports: 3
+ok    none of it is told yet: (2863311530 3149642683 0)
+ok    nor GET: 4096
+ok    the next run begins where this one ended: (8 3)
+ok    one report done, one told: (100 2863311530 3149642683 0)
+ok    all told, in a run that did not wait: (101 102 0)
+ok    the copy has the reports: T
+ok    the label: 3351057
+ok    GET goes on: T
+ok    idle: ("idle" T 0)
+ok    dry: one wait, all told: ("idle" 1 100 T 7 9)
+ok    dry: GET: T
+ok    its own label: ("limit" 1 7)
+ok    its own label, the old value: "blocked"
+ok    a copy of more than reports: ("limit" 1 T 100)
+ok    a copy of the copy: (1 100 100)
+ok    wait for idle: (1 100)
+ok    a notifier behind them: (0 1 3435973836)
+ok    and told: (0 100 0 0)
+ok    a full queue: ("limit" 1 100 300)
+0 wrong
