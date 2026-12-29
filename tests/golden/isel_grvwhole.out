@@ -49,6 +49,15 @@ one of them below zero at times, by one that always is: :same
 24 bits turned over in a number below zero: :same
 bit 24 set in a number below zero: :same
 bit 24 of a number down to -1: :same
+or, always below zero by up to 2^24: :same
+the other way round: :same
+the same with a number that has no sign: :same
+up to 2^24 by a constant below zero: :same
+the same with a number that has no sign, by a choice: :same
+and, by up to 2^24: (:range "and")
+exclusive or, which passes the limit: (:range "xor")
+the same by a constant: (:range "xor")
+exclusive or, by up to one less: (:range "xor")
 two words of 24 bits that share the highest: :same
 the same, exclusive: :same
 0 times a number below zero, which as a float is +0: :same

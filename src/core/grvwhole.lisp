@@ -731,7 +731,8 @@
               (cond ((= c 0) y)
                     ;; none of them is ever set in A
                     ((and (= bl 0) (= bh 0)) (grv "fadd" y k))
-                    ((= op 1) (grv "fadd" y (grv "fsub" k both)))
+                    ;; and for a constant below zero A's that it has not, as it can lack 2^24
+                    ((= op 1) (if (< v 0) (grv "fadd" k (grv "fsub" y both)) (grv "fadd" y (grv "fsub" k both))))
                     (t (grv "fadd" (grv "fsub" y both) (grv "fsub" k both)))))))))
 
 (defun gw-choice (a b op)
@@ -849,8 +850,9 @@
                 (declare (type u32 both) (type s64 bl bh))
                 (cond ((= op 0) (gw-real x both bl bh))
                       ((= bits 0) (gw-real x (grv "fadd" p q) (+ l l2) (+ h h2)))
-                      ;; from the one that is never below zero
-                      ((= op 1) (gw-real x (if (>= l2 0) (grv "fadd" p (grv "fsub" q both)) (grv "fadd" q (grv "fsub" p both)))
+                      ;; the bits of one that the other has not: of the one that is never below zero, or whose other always is. Of a
+                      ;; number below zero they pass the limit where the other is 2^24. An exclusive or passes it there itself
+                      ((= op 1) (gw-real x (if (or (>= l2 0) (< h 0)) (grv "fadd" p (grv "fsub" q both)) (grv "fadd" q (grv "fsub" p both)))
                                          (- (+ l l2) bh) (- (+ h h2) bl)))
                       (t (gw-real x (grv "fadd" (grv "fsub" p both) (grv "fsub" q both)) (- (+ l l2) (* 2 bh)) (- (+ h h2) (* 2 bl)))))))))))
 
