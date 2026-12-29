@@ -486,6 +486,49 @@
   (fnms 55 2 2 3) (fnms 56 4 4 2) (fnms 57 2 2 5) (fnms 58 2 7 6) (fnms 59 4 2 4)
   (stop #x5A))
 
+;; a denormal operand raises its flag once and no more: in an operation behind the first that reads the register; behind a
+;; write of the flags, though the register is as it was; behind a write of the register, by a load and by an operation of the
+;; six too; and in the lane that has it alone
+(defprogram *known* 0
+  (ilhu 2 #x3F80) (ilhu 5 #x0040) (il 12 0) (ila 7 one) (lqd 8 0 7) (ori 9 2 0)
+  (fscrwr 12) (fa 30 2 2) (fa 31 5 2) (fscrrd 40) (fa 32 5 2) (fscrrd 41)
+  (fscrwr 12) (fa 33 5 2) (fscrrd 42) (nop) (lnop) (fm 34 5 5) (fscrrd 43)
+  (fscrwr 12) (fm 35 9 2) (lqd 9 0 7) (fm 36 9 2) (fscrrd 44) (fms 37 2 9 8) (fscrrd 45)
+  (fscrwr 12) (fnms 38 2 2 9) (fa 38 38 38) (fs 9 2 2) (fma 39 9 2 2) (fscrrd 46)
+  (fscrwr 12) (fma 5 5 2 2) (fa 5 5 5) (fscrrd 47) (fs 5 5 5) (fa 5 5 2) (fscrrd 48)
+  (stop #x5B)
+  (:align 16)
+  one (:quad #x3F8000003F800000000000013F800000))
+
+;; the same with the register that the last one reads written between, and with another: only then is it tested once more
+(defprogram *fa-again* 0 (fa 10 2 3) (a 4 4 5) (fa 11 2 3) (stop #x5C))
+(defprogram *fa-anew* 0 (fa 10 2 3) (a 2 4 5) (fa 11 2 3) (stop #x5C))
+(defprogram *fm-again* 0 (fm 10 2 3) (a 4 4 5) (fa 11 10 2) (stop #x5C))
+(defprogram *fm-anew* 0 (fm 10 2 3) (a 2 4 5) (fa 11 10 2) (stop #x5C))
+(defmacro code-made (words)
+  "the bytes of code that the blocks of WORDS (DEFPROGRAM) take"
+  `(let ((made (aref *rec-made-by* +rec-by-content+)))
+     (declare (type u64 made))
+     (fresh 0) (program 0 ,words)
+     (isa.spu:spu-start (aref *rec* 0) 0)
+     (spu-rec-run (aref *rec* 0) 0 1000)
+     (wrap 32 (- (aref *rec-made-by* +rec-by-content+) made))))
+(defun tested-once ()
+  "is a register tested for denormals once, where this build keeps their flag, until it is written, a product's too?"
+  (rec-reset)
+  (let ((fa0 (code-made *fa-again*)) (fa1 (code-made *fa-anew*)) (fm0 (code-made *fm-again*)) (fm1 (code-made *fm-anew*)))
+    (declare (type u32 fa0 fa1 fm0 fm1))
+    ;; a test is three instructions and more; the registers' numbers alone move a block's length by a few bytes
+    (let ((fa (if (>= fa1 (+ fa0 12)) 1 0)) (fm (if (>= fm1 (+ fm0 12)) 1 0)) (want (if (build-has :hle) 0 1)))
+      (declare (type u8 fa fm want))
+      (host-write-string "  a register that was read is tested again only once it was written: ")
+      (if (and (= fa want) (= fm want))
+          (host-write-string "as this build keeps the flag")
+          (progn (host-write-string "NO:") (host-write-char 32) (host-write-udec fa0) (host-write-char 32) (host-write-udec fa1)
+                 (host-write-char 32) (host-write-udec fm0) (host-write-char 32) (host-write-udec fm1)))
+      (host-newline)))
+  nil)
+
 (defun leaves-counted ()
   "*LEAVES* run with the interpreter in the exact plan's place: is each reason counted as often as this build has it?"
   (rec-reset)
@@ -700,6 +743,8 @@
     (host-write-string "the singles whose failed check left no room for the exact plan, run by the interpreter: ")
     (host-write-string (if (= 0 (single-interp-runs)) "none" "some")) (host-newline)
     (leaves-counted)
+    (host-write-string "a denormal operand's flag:") (fresh 0) (program 0 *known*) (run-both 0 0 1000)
+    (tested-once)
     ;; the same programs translated with the cold end off, as where it has no room: each fallback in line
     (rec-reset)
     (setq *rec-tcold-on* 0)

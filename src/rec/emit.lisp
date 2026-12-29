@@ -2553,6 +2553,7 @@
     (defmacro with-rec-valiases-away (form) (declare (ignore form)) nil)
     (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)
     (defun rec-vtrap-check (r) (declare (type u8 r) (ignore r)) 0)
+    (defun rec-vknown-pass () nil)
     (defun rec-pool-flush () nil)))
 
 (defmacro define-rec-link-helpers (&key (wrap 'progn) write-from-at)

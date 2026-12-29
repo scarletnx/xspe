@@ -29,7 +29,7 @@
      ;;     emitted in the block's cold end by rec-cold-exact
      (list 'isa.spu::fa
            (list 1 '((host-mode (:rounding :rtz :flush t)))
-                 (list (cons '(:trap :v128)
+                 (list (cons '(:trap)
                              (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
                        (cons '(:gpr isa.spu::rt)
@@ -52,7 +52,7 @@
      ;;     -> deferred cold interpreter fallback
      (list 'isa.spu::fs
            (list 1 '((host-mode #xFFC0))
-                 (list (cons '(:trap :v128)
+                 (list (cons '(:trap)
                              (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
                        (cons '(:gpr isa.spu::rt)
@@ -75,7 +75,7 @@
      ;; dfm: reset-mode float add with a trap condition, no variant of every case
      (list 'isa.spu::dfm
            (list 1 '((host-mode :reset))
-                 (list (cons '(:trap :v128)
+                 (list (cons '(:trap)
                              (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
                        (cons '(:gpr isa.spu::rt)
@@ -86,7 +86,7 @@
      ;; behind it for its next case (subps), which tests no seed and so is for that one's leaves alone
      (list 'isa.spu::absdb
            (list 1 '((= isa.spu::rb 5) (host-mode :reset))
-                 (list (cons '(:trap :v128)
+                 (list (cons '(:trap)
                              (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
                        (cons '(:gpr isa.spu::rt)
@@ -94,7 +94,7 @@
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
                  nil)
            (list 2 '((seed isa.spu::fpscr 104 2 0) (host-mode :reset))
-                 (list (cons '(:trap :v128)
+                 (list (cons '(:trap)
                              (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
                        (cons '(:gpr isa.spu::rt)
@@ -102,7 +102,7 @@
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
                  nil)
            (list 3 '((seed isa.spu::fpscr 104 2 0) (host-mode :reset))
-                 (list (cons '(:trap :v128)
+                 (list (cons '(:trap)
                              (fp-op 'isa.x86::pcmpgtd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::ra))))
                        (cons '(:gpr isa.spu::rt)
