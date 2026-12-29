@@ -164,7 +164,8 @@
            (1 (wmem-write 8 pa val))
            (2 (wmem-write 16 pa val))
            (4 (wmem-write 32 pa val))
-           (t (wmem-write 64 pa val))))
+           (t (wmem-write 64 pa val)))
+         (a64-code-changed pa))
         ((= size 8)
          (lle-mmio-write32 pa ns (ldb (byte 32 0) val) #xFFFFFFFF)
          (lle-mmio-write32 (+ pa 4) ns (ldb (byte 32 32) val) #xFFFFFFFF))
@@ -185,6 +186,14 @@
 (defun isa.a64::a64-bus-write16 (pa ns v) (declare (type u64 pa) (type u1 ns) (type u16 v)) (lle-bus-write pa ns 2 v))
 (defun isa.a64::a64-bus-write32 (pa ns v) (declare (type u64 pa) (type u1 ns) (type u32 v)) (lle-bus-write pa ns 4 v))
 (defun isa.a64::a64-bus-write64 (pa ns v) (declare (type u64 pa) (type u1 ns) (type u64 v)) (lle-bus-write pa ns 8 v))
+
+(defun isa.a64::a64-bus-fetch-direct-p (pa-page ns)
+  (declare (type u64 pa-page) (type u1 ns) (ignore ns))
+  (if (lle-ram-p pa-page 4096) 1 0))
+
+(defun isa.a64::a64-bus-data-direct-p (pa-page ns write-p)
+  (declare (type u64 pa-page) (type u1 ns write-p) (ignore ns write-p))
+  (if (lle-ram-p pa-page 4096) 1 0))
 
 ;;; ---- Minimal Flattened Device Tree (FDT v17) & Boot Loader ----------------------------------------
 
@@ -253,6 +262,9 @@
   "Cold-reset AArch64 a57 core at *LLE-ENTRY* (EL3h for firmware, or Non-Secure EL1h with X0=DTB for ARM64 Image)."
   (let ((cpu *cpu*))
     (declare (type a64 cpu))
+    (a64-fetch-flush-all)
+    (a64-data-flush-all)
+    (a64-code-changed #xFFFFFFFFFFFFFFFF)
     (setf (a64-mpidr cpu) #x80000000
           (a64-rvbar cpu) *lle-entry*)
     (a64-reset cpu)
@@ -285,8 +297,23 @@
   (sys.android::sched-in sys.android::ev-vsync +frame-cycles+)
   nil)
 
+(defun lle-step-budget ()
+  "maximum instructions that may run in one block before the next counter tick, event, or insn limit"
+  (let* ((now *now*)
+         (cpi (max *cpi* 1))
+         (cnt (floor (* now sys.android::+cnt-num+) sys.android::+cnt-den+))
+         (next-cnt-cyc (+ (floor (* (+ cnt 1) sys.android::+cnt-den+) sys.android::+cnt-num+) 1))
+         (ev-cyc (if (> sys.android::*next-event* now) (- sys.android::*next-event* now) 1))
+         (cnt-cyc (if (> next-cnt-cyc now) (- next-cnt-cyc now) 1))
+         (cyc (min ev-cyc cnt-cyc))
+         (b (max 1 (floor cyc cpi))))
+    (declare (type u64 now cnt next-cnt-cyc ev-cyc cnt-cyc cyc b) (type u32 cpi))
+    (when (and (/= *insn-limit* 0) (> *insn-limit* *insns*))
+      (setq b (min b (- *insn-limit* *insns*))))
+    (if (> b #xFFFFFFFF) #xFFFFFFFF (wrap 32 b))))
+
 (defun android-lle-step ()
-  "Execute one AArch64 a57 LLE cycle: sync timer PPIs -> GICv2 IRQ/FIQ -> A64-STEP -> advance clock."
+  "Execute one AArch64 a57 LLE step or recompiled block: sync timer PPIs -> GICv2 IRQ/FIQ -> A64-BLOCK/A64-STEP -> advance clock."
   (let ((cpu *cpu*))
     (declare (type a64 cpu))
     (lle-sync-timer-ppis cpu)
@@ -297,14 +324,19 @@
         (setq *lle-irq-count* (+ *lle-irq-count* 1)))
       (setq *lle-prev-irq* irq)
       (setf (a64-irq cpu) irq (a64-fiq cpu) fiq))
-    (a64-step cpu)
-    (when (/= (a64-exc cpu) +exc-none+)
-      (setq *last-exc* (a64-exc cpu)
-            *last-exc-pc* (a64-pc cpu)
-            *android-stop* 3)
-      (setf (a64-exc cpu) +exc-none+))
-    (setq *insns* (+ *insns* 1)
-          *now* (+ *now* *cpi*))
+    (let* ((budget (lle-step-budget))
+           (ran (a64-block cpu budget)))
+      (declare (type u32 budget ran))
+      (when (= ran 0)
+        (a64-step cpu)
+        (setq ran 1))
+      (when (/= (a64-exc cpu) +exc-none+)
+        (setq *last-exc* (a64-exc cpu)
+              *last-exc-pc* (a64-pc cpu)
+              *android-stop* 3)
+        (setf (a64-exc cpu) +exc-none+))
+      (setq *insns* (+ *insns* ran)
+            *now* (+ *now* (* ran *cpi*))))
     (when (and (= *android-stop* 0) (>= *now* sys.android::*next-event*))
       (sys.android::run-events)))
   nil)
