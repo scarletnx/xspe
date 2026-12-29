@@ -156,12 +156,13 @@ prog 1 max 100000: 57 steps, pc 00010070 exc 0 state A9A52C0AD3A2FB55 data F1C0F
 prog 2 max 100000: 14 steps, pc 00010038 exc 0 state 39E7CC9ACE0D43E2 data CDF6EAF39D6338BE same
 prog 3 max 100000: 65 steps, pc 00010104 exc 0 state 6CB5727D318EBDAA data 12F5A636660C9498 same
 run: code cache resets: region full 2 (at the last, 2 KiB used of 2), table full 0 (0 blocks of 524288), a local code table full 0
-run: code cache at the end: region 7 KiB used of 2 (blocks found by address 7 KiB, by content 0 KiB), table 1 blocks of 524288
+run: code cache at the end: region 6 KiB used of 2 (blocks found by address 6 KiB, by content 0 KiB), table 1 blocks of 524288
 under a region of 2 KiB: resets for the region 2, for the table 0
 prog 53 max 100000: 1284 steps, pc 00010024 exc 0 state 59319419A83E7699 data AA92413C945F2302 same
 prog 54 max 100000: 55 steps, pc 000100DC exc 0 state 4A7FFF6B7DA8189C data 4316B27684F1A2B7 same
 prog 55 max 100000: 58 steps, pc 000100E8 exc 0 state 32837D1B7FF32661 data 59DDDEE510377774 same
 prog 56 max 100000: 61 steps, pc 000100F4 exc 0 state EB1CD4241D43B44A data D10001F479AFEF00 same
+prog 57 max 100000: 51 steps, pc 000100CC exc 0 state A1F35DE9F50385AB data D8BDBAF1378EED86 same
 prog 54, floats on special values: the last 14 instructions nnnnnnnnnnnnnn (the program's blocks: 1)
   f11 7FF8000000000000
   f12 FFF8000000000000
@@ -211,6 +212,28 @@ prog 55, floats on special values: the last 17 instructions nnnnnnnnnnnnnnnnn (t
   f26 3FF0000000000000
   f27 FFF8000000000000
   f28 0000000000000000
+  same
+prog 57, floats on special values: the last 20 instructions nnnnnnnnnnnnnnnnnnnn (the program's blocks: 1)
+  f11 0000000000000000
+  f12 0000000000000000
+  f13 8000000000000000
+  f14 0000000000000000
+  f15 8000000000000000
+  f16 0000000000000000
+  f17 0000000000000000
+  f18 0000000000000000
+  f19 8000000000000000
+  f20 0000000000000000
+  f21 0000000000000000
+  f22 0000000000000000
+  f23 8000000000000000
+  f24 0000000000000000
+  f25 0000000000000000
+  f26 0000000000000000
+  f27 0000000000000000
+  f28 0000000000000000
+  f29 0000000000000000
+  f30 0000000000000000
   same
 instructions taken back for want of registers 0
 ppu emitters: each instruction's words tried, over their count 0, taken back in a full block 0
