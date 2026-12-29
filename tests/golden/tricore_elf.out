@@ -1,0 +1,27 @@
+abs.elf: 132 bytes
+bmerge.elf: 160 bytes
+clz.elf: 164 bytes
+crcn.elf: 148 bytes
+dvstep.elf: 484 bytes
+fadd.elf: 640 bytes
+fmul.elf: 160 bytes
+ftohp.elf: 260 bytes
+ftoi.elf: 256 bytes
+ftou.elf: 260 bytes
+hptof.elf: 260 bytes
+imask.elf: 140 bytes
+insert.elf: 340 bytes
+madd.elf: 288 bytes
+msub.elf: 288 bytes
+muls.elf: 220 bytes
+dextr.elf: 2916 bytes
+ld-bu.elf: 236 bytes
+ld-h.elf: 234 bytes
+packed.elf: 1192 bytes
+bits.elf: 900 bytes
+arith.elf: 1108 bytes
+dsp.elf: 1256 bytes
+float.elf: 1404 bytes
+context.elf: 1420 bytes
+status.elf: 180 bytes
+[exit 0]
