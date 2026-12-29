@@ -46,7 +46,7 @@
   (want "occluder (16,16)" (probe-rgb 16 16) "FF0000FF")
   (want "passed-cond (28,28)" (probe-rgb 28 28) "00FF00FF"))
 (want "idle, spin, blocked and texture release" (zpass-stops) 15)
-(want "deferred" (zpass-fill) 1)
+(want "told on the way" (zpass-fill) 2)
 (want "rollover" (zpass-drain) 1)
 (present:present-close)
 (format t "~D wrong~%" *bad*)

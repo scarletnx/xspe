@@ -39,7 +39,7 @@ ok    clear/skipped-cond (4,4): 204080FF
 ok    occluder (16,16): FF0000FF
 ok    passed-cond (28,28): 00FF00FF
 ok    idle, spin, blocked and texture release: 15
-ok    deferred: 1
+ok    told on the way: 2
 ok    rollover: 1
 present: sw: draws 12, skipped 0, clears 6, triangles 24, fragments 1344, flips 1, written back 1
 present: RSX on the CPU: flips 1, shown from guest memory 0

@@ -20,3 +20,4 @@ ok    a notifier behind them: (0 1 3435973836)
 ok    and told: (0 100 0 0)
 ok    a full queue: ("limit" 1 100 300)
 0 wrong
+[exit 0]

@@ -280,7 +280,8 @@
 (defmacro front-report-index () (position 'NV4097_GET_REPORT *scene-src* :key #'car))
 
 (defun zpass-fill ()
-  "Fill the mark queue, leaving the last report for the next FIFO budget."
+  "One report more than the queue holds, the last for the next FIFO budget -> 1: the queue is full and none is told (a
+   card that was not asked for them yet); 2: told on the way (counts that are at hand)"
   (let ((r *rsx*) (at #x4000))
     (declare (type u32 at))
     (dotimes (i (length *front-burst*))
@@ -292,8 +293,10 @@
     (mem-write 32 (+ +control+ 4) #x4000)
     (mem-write 32 +control+ at)
     (rsx-run r (+ (front-report-index) +rsx-zpass-cap+))
-    (if (and (= (rsx-status r) +rsx-limit+) (= *rsx-zpass-n* +rsx-zpass-cap+)
-             (= (zpass-report-val +report-local+ 0) #xAAAAAAAA)) 1 0)))
+    (cond ((/= (rsx-status r) +rsx-limit+) 0)
+          ((= *rsx-zpass-n* +rsx-zpass-cap+) (if (= (zpass-report-val +report-local+ 0) #xAAAAAAAA) 1 0))
+          ((and (<= *rsx-zpass-n* isa.rsx::+rsx-get-every+) (= (zpass-report-val +report-local+ 0) 64)) 2)
+          (t 0))))
 
 (defun zpass-drain ()
   "All reports survive queue rollover, including marks referring to a retired slot."
