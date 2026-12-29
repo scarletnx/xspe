@@ -84,7 +84,7 @@
 (defsvc-decl 58 os-init-event "OSInitEvent" :ret :void :args ((ev :addr) (val :u32) (mode :u32)))
 (defsvc-decl 59 os-signal-event "OSSignalEvent" :ret :void :args ((ev :addr)))
 (defsvc-decl 60 os-reset-event "OSResetEvent" :ret :void :args ((ev :addr)))
-(defsvc-decl 61 os-wait-event "OSWaitEvent" :aliases ("OSWaitEventWithTimeout") :ret :u32 :args ((ev :addr)))
+(defsvc-decl 61 os-wait-event "OSWaitEvent" :ret :u32 :args ((ev :addr)))
 (defsvc-decl 62 os-init-sema "OSInitSemaphore" :ret :void :args ((sem :addr) (count :u32)))
 (defsvc-decl 63 os-signal-sema "OSSignalSemaphore" :ret :u32 :args ((sem :addr)))
 (defsvc-decl 64 os-wait-sema "OSWaitSemaphore" :ret :u32 :args ((sem :addr)))
@@ -346,7 +346,7 @@
 
 ;; Coreinit OSRendezvous and OSAlarm [WUT]
 (defsvc-decl 207 os-init-rendezvous "OSInitRendezvous" :ret :void :args ((rendez :addr)))
-(defsvc-decl 208 os-wait-rendezvous "OSWaitRendezvous" :aliases ("OSWaitRendezvousWithTimeout")
+(defsvc-decl 208 os-wait-rendezvous "OSWaitRendezvous"
   :ret :u32 :args ((rendez :addr) (mask :u32)))
 (defsvc-decl 209 os-create-alarm "OSCreateAlarm" :aliases ("OSCreateAlarmEx")
   :ret :void :args ((alarm :addr) (name :addr)))
@@ -527,6 +527,10 @@
                     (bm :u32) (bwm :u32) (bref :u32)))
 (defsvc-decl 293 gx2-set-depth-only "GX2SetDepthOnlyControl"
   :ret :void :args ((z-en :u32) (z-wr :u32) (z-fn :u32)))
+(defsvc-decl 294 os-wait-event-timeout "OSWaitEventWithTimeout"
+  :ret :u32 :args ((ev :addr) (timeout :u64)))
+(defsvc-decl 295 os-wait-rendezvous-timeout "OSWaitRendezvousWithTimeout"
+  :ret :u32 :args ((rendez :addr) (mask :u32) (timeout :u64)))
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"

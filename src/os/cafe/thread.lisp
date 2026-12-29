@@ -34,7 +34,7 @@
                *ct-cr* *ct-pir* *ct-obj* *ct-entry* *ct-argc* *ct-argv*
                *ct-stack* *ct-stack-size* *ct-suspend* *ct-exit* *ct-r2* *ct-r13* *ct-cond-count*
                *ct-tls-base*)
-         (type (simple-array (unsigned-byte 8) (64)) *ct-detached*)
+         (type (simple-array (unsigned-byte 8) (64)) *ct-detached* *ct-timed-out*)
          (type u32 *cafe-threads-created* *cafe-context-switches* *cafe-last-core*))
 (defparameter *ct-gpr* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ct-fpr* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -61,6 +61,7 @@
 (defparameter *ct-cond-count* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ct-tls-base* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ct-detached* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ct-timed-out* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *cafe-threads-created* 0)
 (defparameter *cafe-context-switches* 0)
 (defparameter *cafe-last-core* 1)
@@ -80,7 +81,8 @@
     (setf (aref *ct-obj* i) 0 (aref *ct-entry* i) 0 (aref *ct-argc* i) 0 (aref *ct-argv* i) 0
           (aref *ct-stack* i) 0 (aref *ct-stack-size* i) 0 (aref *ct-suspend* i) 0
           (aref *ct-exit* i) 0 (aref *ct-r2* i) 0 (aref *ct-r13* i) 0 (aref *ct-cond-count* i) 0
-          (aref *ct-tls-base* i) 0 (aref *ct-sleep-until* i) 0 (aref *ct-pir* i) 1 (aref *ct-detached* i) 0))
+          (aref *ct-tls-base* i) 0 (aref *ct-sleep-until* i) 0 (aref *ct-pir* i) 1
+          (aref *ct-detached* i) 0 (aref *ct-timed-out* i) 0))
   (setf (aref sched:*thr-state* 0) sched:thread-ready
         (aref sched:*thr-fresh* 0) 0
         (aref sched:*thr-prio* 0) 16
@@ -235,42 +237,50 @@
       0))
 
 (defun cafe-sched-wake-due ()
-  "Wake sleeping Cafe OS threads whose timebase deadline has passed; if none are ready, wake the earliest sleeper."
+  "Wake sleeping or timed-out Cafe OS threads whose timebase deadline has passed; if none are ready, advance time to the earliest deadline."
   (let ((now (ppu-timebase))
         (earliest +cafe-thread-max+)
         (earliest-tb #xFFFFFFFFFFFFFFFF))
     (declare (type u64 now earliest-tb) (type u32 earliest))
     (dotimes (i +cafe-thread-max+)
-      (when (and (= (aref sched:*thr-state* i) sched:thread-waiting)
-                 (= (aref sched:*thr-wait* i) +cafe-wait-sleep+))
+      (when (= (aref sched:*thr-state* i) sched:thread-waiting)
         (let ((due (aref *ct-sleep-until* i)))
           (declare (type u64 due))
-          (if (>= now due)
-              (let ((sobj (aref *ct-obj* i)))
-                (declare (type u32 sobj))
-                (when (/= sobj 0)
-                  (cafe-hw-write8 (wrap 32 (+ sobj #x324)) 1)) ; OS_THREAD_STATE_READY
-                (setf (aref *ct-sleep-until* i) 0)
-                (sched:sched-wake i 0))
-              (when (< due earliest-tb)
-                (setq earliest i earliest-tb due))))))
+          (when (> due 0)
+            (if (>= now due)
+                (let ((sobj (aref *ct-obj* i)))
+                  (declare (type u32 sobj))
+                  (when (/= sobj 0)
+                    (cafe-hw-write8 (wrap 32 (+ sobj #x324)) 1)) ; OS_THREAD_STATE_READY
+                  (when (/= (aref sched:*thr-wait* i) +cafe-wait-sleep+)
+                    (setf (aref *ct-timed-out* i) 1))
+                  (setf (aref *ct-sleep-until* i) 0)
+                  (sched:sched-wake i 0))
+                (when (< due earliest-tb)
+                  (setq earliest i earliest-tb due)))))))
     (when (and (= (cafe-sched-ready-count) 0) (< earliest +cafe-thread-max+))
+      (cafe-hw-advance-tb earliest-tb)
       (let ((sobj (aref *ct-obj* earliest)))
         (declare (type u32 sobj))
         (when (/= sobj 0)
           (cafe-hw-write8 (wrap 32 (+ sobj #x324)) 1))
+        (when (/= (aref sched:*thr-wait* earliest) +cafe-wait-sleep+)
+          (setf (aref *ct-timed-out* earliest) 1))
         (setf (aref *ct-sleep-until* earliest) 0)
         (sched:sched-wake earliest 0))))
   nil)
 
 (defun cafe-sched-sleep (ticks)
-  "OSSleepTicks: sleep the current thread for TICKS timebase ticks, yielding to other ready threads [WUT]."
+  "OSSleepTicks: sleep the current thread for TICKS timebase ticks, letting time advance when all threads wait [WUT]."
   (declare (type u64 ticks))
   (let ((cur sched:*thr-current*)
         (cobj (aref *ct-obj* sched:*thr-current*)))
     (declare (type u32 cur cobj))
-    (cond ((and (> ticks 0) (/= (cafe-other-ready-p) 0))
-           (setf (aref *ct-sleep-until* cur) (wrap 64 (+ (ppu-timebase) ticks)))
+    (cond ((> ticks 0)
+           (let ((due (wrap 64 (+ (ppu-timebase) ticks))))
+             (declare (type u64 due))
+             (setf (aref *ct-sleep-until* cur) (if (= due 0) 1 due)
+                   (aref *ct-timed-out* cur) 0))
            (when (/= cobj 0)
              (cafe-hw-write8 (wrap 32 (+ cobj #x324)) 4)) ; OS_THREAD_STATE_WAITING
            (sched:sched-block cur +cafe-wait-sleep+ 0 sched:no-deadline))
@@ -374,9 +384,9 @@
     (setf (aref sched:*thr-stamp* next) sched:*sched-stamp*)
     1))
 
-(defun cafe-sched-block-call (cpu kind obj)
-  "Block the current thread on (KIND, OBJ) and rewind pc/npc by 4 to re-execute the thunk sc on wake."
-  (declare (type ppu cpu) (type u8 kind) (type u32 obj))
+(defun cafe-sched-block-call-until (cpu kind obj deadline)
+  "Block the current thread on (KIND, OBJ) with optional timebase DEADLINE (0 = none) and rewind pc/npc by 4."
+  (declare (type ppu cpu) (type u8 kind) (type u32 obj) (type u64 deadline))
   (let ((cur sched:*thr-current*)
         (cobj (aref *ct-obj* sched:*thr-current*)))
     (declare (type u32 cur cobj))
@@ -385,9 +395,17 @@
       (declare (type u32 sc-pc))
       (setf (ppu-pc cpu) sc-pc
             (ppu-npc cpu) sc-pc))
+    (setf (aref *ct-sleep-until* cur) deadline
+          (aref *ct-timed-out* cur) 0)
     (when (/= cobj 0)
       (cafe-hw-write8 (wrap 32 (+ cobj #x324)) 4)) ; OS_THREAD_STATE_WAITING
     (sched:sched-block cur kind (the u64 obj) sched:no-deadline))
+  nil)
+
+(defun cafe-sched-block-call (cpu kind obj)
+  "Block the current thread on (KIND, OBJ) and rewind pc/npc by 4 to re-execute the thunk sc on wake."
+  (declare (type ppu cpu) (type u8 kind) (type u32 obj))
+  (cafe-sched-block-call-until cpu kind obj 0)
   nil)
 
 (defun cafe-sched-wake-one (kind obj)
@@ -400,6 +418,8 @@
           (declare (type u32 sobj))
           (when (/= sobj 0)
             (cafe-hw-write8 (wrap 32 (+ sobj #x324)) 1)) ; OS_THREAD_STATE_READY
+          (setf (aref *ct-sleep-until* slot) 0
+                (aref *ct-timed-out* slot) 0)
           (sched:sched-wake slot 0)
           1)
         0)))
@@ -446,6 +466,7 @@
             (aref *ct-cond-count* slot) 0
             (aref *ct-tls-base* slot) 0
             (aref *ct-sleep-until* slot) 0
+            (aref *ct-timed-out* slot) 0
             (aref *ct-detached* slot) (if (/= (logand attr 8) 0) 1 0)
             *cafe-threads-created* (+ *cafe-threads-created* 1))
       ;; Zero and populate guest 0x6A0-byte OSThread struct [WUT]
@@ -528,16 +549,18 @@
   (declare (type ppu cpu) (type u32 thread res-ptr))
   (let ((slot (cafe-find-thread-slot thread)))
     (declare (type u32 slot))
-    (cond ((>= slot +cafe-thread-max+) 0)
+    (cond ((or (>= slot +cafe-thread-max+)
+               (= slot sched:*thr-current*)
+               (= (aref sched:*thr-state* slot) sched:thread-free))
+           0)
           ((= (aref sched:*thr-state* slot) sched:thread-zombie)
            (when (/= res-ptr 0) (cafe-hw-write32 res-ptr (aref *ct-exit* slot)))
            (setf (aref sched:*thr-state* slot) sched:thread-free
                  (aref *ct-obj* slot) 0)
            1)
-          ((/= (cafe-other-ready-p) 0)
+          (t
            (cafe-sched-block-call cpu +cafe-wait-join+ thread)
-           0)
-          (t 0))))
+           0))))
 
 (defun cafe-sched-run-thread (cpu thread entry argc argv)
   "OSRunThread: assign ENTRY(ARGC, ARGV) to an idle/created thread and ready it [WUT]."
@@ -554,7 +577,9 @@
                 (aref *ct-argv* slot) argv
                 (aref *ct-r2* slot) (wrap 32 (aref (ppu-gpr cpu) 2))
                 (aref *ct-r13* slot) (wrap 32 (aref (ppu-gpr cpu) 13))
-            (aref *ct-cond-count* slot) 0
+                (aref *ct-cond-count* slot) 0
+                (aref *ct-sleep-until* slot) 0
+                (aref *ct-timed-out* slot) 0
                 (aref *ct-suspend* slot) 0
                 (aref sched:*thr-fresh* slot) 1
                 (aref sched:*thr-state* slot) sched:thread-ready)

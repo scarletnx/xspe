@@ -103,12 +103,14 @@
     #:+cafe-gx2-init-color-ctl-reg+ #:+cafe-gx2-init-target-mask-reg+
     #:+cafe-gx2-init-poly-ctl-reg+ #:+cafe-gx2-init-blend-const-reg+
     #:+cafe-gx2-init-alpha-test-reg+ #:+cafe-gx2-init-stencil-mask-reg+ #:+cafe-gx2-set-depth-only+
+    #:+cafe-os-wait-event-timeout+ #:+cafe-os-wait-rendezvous-timeout+
     ;; what a board defines (hle.lisp)
     #:cafe-hw-read8 #:cafe-hw-write8 #:cafe-hw-read32 #:cafe-hw-write32 #:cafe-hw-backing
     #:cafe-hw-mem-base #:cafe-hw-mem-size #:cafe-hw-exit #:cafe-hw-fb
     #:cafe-hw-fb-width #:cafe-hw-fb-height #:cafe-hw-fb-stride #:cafe-hw-set-fb #:cafe-hw-set-screen-buffer
     #:cafe-hw-set-tv-size #:cafe-hw-set-tv-format #:cafe-hw-set-enable #:cafe-hw-flip #:cafe-hw-vsync
-    #:cafe-hw-swap-count #:cafe-hw-flip-count #:cafe-hw-vbl-count #:cafe-hw-pad-hold #:cafe-hw-pad-axis
+    #:cafe-hw-swap-count #:cafe-hw-flip-count #:cafe-hw-vbl-count #:cafe-hw-advance-tb
+    #:cafe-hw-pad-hold #:cafe-hw-pad-axis
     #:cafe-hw-gx2-clear-color #:cafe-hw-gx2-clear-depth #:cafe-hw-gx2-draw #:cafe-hw-gx2-draw-indexed
     #:cafe-hw-gx2-copy-scanbuf #:cafe-hw-gx2-copy-surface
     ;; GX2 pipeline state read by the board's GPU presenter (gx2.lisp)

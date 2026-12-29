@@ -1017,6 +1017,111 @@
   (chk "vpad-bad-chan-err" (wiiu-read32 #x10300100) #xFFFFFFFE)
   (chk "unmapped-zero" (wrap 32 *wiiu-unmapped*) 0)
 
+  ;; #5852 regression: Cafe OS waits always block even when peers are asleep (time advances to earliest deadline),
+  ;; and OSWaitEventWithTimeout / OSWaitRendezvousWithTimeout honour their timeouts [WUT].
+  (let* ((mtx #x10308000) (ev #x10308040) (rnd #x10308080)
+         (flag #x103080C0) (flag2 #x103080C4) (out-seen #x103080C8)
+         (out-to #x103080CC) (out-ev #x103080D0) (out-to0 #x103080D4) (out-rnd #x103080D8)
+         (wres #x103080DC) (wthr #x10308200) (wstk #x1030A000)
+         (lockf (cafe-thunk-addr +cafe-os-lock-mutex+))
+         (unlkf (cafe-thunk-addr +cafe-os-unlock-mutex+))
+         (sleepf (cafe-thunk-addr +cafe-os-sleep-ticks+))
+         (sigevf (cafe-thunk-addr +cafe-os-signal-event+))
+         (waitev (cafe-thunk-addr +cafe-os-wait-event+))
+         (waittf (cafe-thunk-addr +cafe-os-wait-event-timeout+))
+         (waitrf (cafe-thunk-addr +cafe-os-wait-rendezvous-timeout+))
+         (joinf (cafe-thunk-addr +cafe-os-join-thread+))
+         (exitf (cafe-thunk-addr +cafe-os-exit-thread+))
+         (tb0 0))
+    (wiiu-reset)
+    (wiiu-write32 flag 0) (wiiu-write32 flag2 0)
+    (wiiu-write32 out-seen 0) (wiiu-write32 out-to 9)
+    (wiiu-write32 out-ev 9) (wiiu-write32 out-to0 9) (wiiu-write32 out-rnd 9)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) mtx)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-mutex+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ev (aref (ppu-gpr (cur-cpu)) 4) 0 (aref (ppu-gpr (cur-cpu)) 5) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-event+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) rnd)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-rendezvous+)
+    (setq tb0 (ppu-timebase))
+    ;; Worker at 02006000h (prio 10, runs first):
+    ;;   OSLockMutex(mtx); *flag = 1; OSSleepTicks(500); *flag = 2; OSUnlockMutex(mtx);
+    ;;   OSSleepTicks(300); *flag2 = 99; OSSignalEvent(ev); return 42.
+    (let ((p #x02006000))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em #x7C0802A6) (em #x7C1E0378) ; mflr r0; mr r30, r0
+        (em-li32 3 mtx) (em-call lockf)
+        (em-li32 5 1) (em-li32 6 flag) (em #x90A60000) ; *flag = 1
+        (em #x38600000) (em #x388001F4) (em-call sleepf) ; OSSleepTicks(500): r3:r4 = 0:500
+        (em-li32 5 2) (em-li32 6 flag) (em #x90A60000) ; *flag = 2
+        (em-li32 3 mtx) (em-call unlkf)
+        (em #x38600000) (em #x3880012C) (em-call sleepf) ; OSSleepTicks(300): r3:r4 = 0:300
+        (em-li32 5 99) (em-li32 6 flag2) (em #x90A60000) ; *flag2 = 99
+        (em-li32 3 ev) (em-call sigevf)
+        (em #x3860002A) (em #x7FC803A6) (em #x4E800020))) ; li r3, 42; mtlr r30; blr
+    ;; Main at 02006200h (prio 16):
+    ;;   OSLockMutex(mtx) [must block while worker sleeps!]; *out_seen = *flag; OSUnlockMutex(mtx);
+    ;;   *out_to = OSWaitEventWithTimeout(ev, 100) [times out -> 0 while worker sleeps 300!];
+    ;;   *out_ev = OSWaitEvent(ev) [blocks until worker signals -> 1, *flag2==99!];
+    ;;   *out_to0 = OSWaitEventWithTimeout(ev, 0) [immediate -> 0!];
+    ;;   *out_rnd = OSWaitRendezvousWithTimeout(rnd, 7, 200) [times out -> 0!];
+    ;;   OSJoinThread(wthr, wres); OSExitThread(0).
+    (let ((p #x02006200))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 mtx) (em-call lockf)
+        (em-li32 6 flag) (em #x80A60000) ; lwz r5, 0(r6)
+        (em-li32 6 out-seen) (em #x90A60000)
+        (em-li32 3 mtx) (em-call unlkf)
+        ;; OSWaitEventWithTimeout(ev, 100): r3=ev, r5:r6 = 0:100 (ppc32-eabi u64 alignment!)
+        (em-li32 3 ev) (em #x38A00000) (em #x38C00064) (em-call waittf)
+        (em-li32 6 out-to) (em #x90660000)
+        ;; OSWaitEvent(ev): must wait for sleeping worker to signal!
+        (em-li32 3 ev) (em-call waitev)
+        (em-li32 6 out-ev) (em #x90660000)
+        ;; OSWaitEventWithTimeout(ev, 0): immediate timeout -> 0
+        (em-li32 3 ev) (em #x38A00000) (em #x38C00000) (em-call waittf)
+        (em-li32 6 out-to0) (em #x90660000)
+        ;; OSWaitRendezvousWithTimeout(rnd, 7, 200): r3=rnd, r4=7, r5:r6=0:200 -> 0
+        (em-li32 3 rnd) (em #x38800007) (em #x38A00000) (em #x38C000C8) (em-call waitrf)
+        (em-li32 6 out-rnd) (em #x90660000)
+        ;; OSJoinThread(wthr, wres)
+        (em-li32 3 wthr) (em-li32 4 wres) (em-call joinf)
+        ;; OSExitThread(0)
+        (em #x38600000) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02006000
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) wstk
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 10
+          (aref (ppu-gpr (cur-cpu)) 10) 2)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (setf (ppu-pc (cur-cpu)) #x02006200 (ppu-npc (cur-cpu)) #x02006200)
+    (setq *wiiu-stop* 0 *frame-done* 0 *insn-limit* 50000 *frame-limit* 0)
+    (cafe-sched-switch (cur-cpu))
+    (wiiu-run)
+    (chk "sleep-mtx-no-steal" (wiiu-read32 out-seen) 2)
+    (chk "sleep-ev-timeout" (wiiu-read32 out-to) 0)
+    (chk "sleep-ev-signalled" (wiiu-read32 out-ev) 1)
+    (chk "sleep-ev-flag2" (wiiu-read32 flag2) 99)
+    (chk "sleep-ev-to0" (wiiu-read32 out-to0) 0)
+    (chk "sleep-rnd-timeout" (wiiu-read32 out-rnd) 0)
+    (chk "sleep-join-res" (wiiu-read32 wres) 42)
+    (chk "sleep-tb-advanced" (if (>= (- (ppu-timebase) tb0) 1000) 1 0) 1))
+
   (format t "wiiu_dev: ~D failures~%" *fail*))
 
 (run-dev-tests)

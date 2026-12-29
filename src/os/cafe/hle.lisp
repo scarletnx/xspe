@@ -31,6 +31,7 @@
                     cafe-hw-fb cafe-hw-fb-width cafe-hw-fb-height cafe-hw-fb-stride cafe-hw-set-fb
                     cafe-hw-set-screen-buffer cafe-hw-set-tv-size cafe-hw-set-tv-format cafe-hw-set-enable
                     cafe-hw-flip cafe-hw-vsync cafe-hw-swap-count cafe-hw-flip-count cafe-hw-vbl-count
+                    cafe-hw-advance-tb
                     cafe-hw-pad-hold cafe-hw-pad-axis
                     cafe-hw-gx2-clear-color cafe-hw-gx2-clear-depth cafe-hw-gx2-draw cafe-hw-gx2-draw-indexed
                     cafe-hw-gx2-copy-scanbuf cafe-hw-gx2-copy-surface))
@@ -163,6 +164,11 @@
 (defun cafe-hw-swap-count ()
   "the swaps so far"
   (error "CAFE-HW-SWAP-COUNT: the board defines none"))
+
+(defun cafe-hw-advance-tb (target-tb)
+  "advance the board clock to timebase TARGET-TB when all Cafe OS threads are waiting"
+  (declare (type u64 target-tb) (ignorable target-tb))
+  nil)
 
 (defun cafe-hw-flip-count ()
   "the flips so far"
@@ -941,14 +947,11 @@
           (owner (cafe-hw-read32 (wrap 32 (+ mtx #x1C))))
           (cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20)))))
       (declare (type u32 cur owner cnt))
-      (cond ((or (= owner 0) (= cnt 0) (= owner cur))
-             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-             (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1))))
-            ((/= (cafe-other-ready-p) 0)
-             (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))
-            (t
-             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-             (cafe-hw-write32 (wrap 32 (+ mtx #x20)) 1)))))
+      (if (or (= owner 0) (= cnt 0) (= owner cur))
+          (progn
+            (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+            (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1))))
+          (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))))
   nil)
 
 (defcafe os-trylock-mutex
@@ -1011,27 +1014,18 @@
             (cafe-hw-write32 (wrap 32 (+ mtx #x20)) 0)
             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) 0)
             (cafe-sched-wake-one +cafe-wait-mutex+ mtx)
-            (if (/= (cafe-other-ready-p) 0)
-                (progn
-                  (setf (aref *ct-cond-count* slot) keep)
-                  (cafe-sched-block-call cpu +cafe-wait-cond+ cond-var))
-                (progn
-                  (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-                  (cafe-hw-write32 (wrap 32 (+ mtx #x20)) keep))))
+            (setf (aref *ct-cond-count* slot) keep)
+            (cafe-sched-block-call cpu +cafe-wait-cond+ cond-var))
           ;; Woken from condition: re-acquire mutex with saved recursion count
           (let ((owner (cafe-hw-read32 (wrap 32 (+ mtx #x1C))))
                 (cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20)))))
             (declare (type u32 owner cnt))
-            (cond ((or (= owner 0) (= cnt 0) (= owner cur))
-                   (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-                   (cafe-hw-write32 (wrap 32 (+ mtx #x20)) saved)
-                   (setf (aref *ct-cond-count* slot) 0))
-                  ((/= (cafe-other-ready-p) 0)
-                   (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))
-                  (t
-                   (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-                   (cafe-hw-write32 (wrap 32 (+ mtx #x20)) saved)
-                   (setf (aref *ct-cond-count* slot) 0)))))))
+            (if (or (= owner 0) (= cnt 0) (= owner cur))
+                (progn
+                  (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
+                  (cafe-hw-write32 (wrap 32 (+ mtx #x20)) saved)
+                  (setf (aref *ct-cond-count* slot) 0))
+                (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))))))
   nil)
 
 (defcafe os-signal-cond
@@ -1063,14 +1057,38 @@
   nil)
 
 (defcafe os-wait-event
-  ;; Mode 1 = auto-reset: clear value after waking; block via sched when unsignalled and peers are ready
-  (when (/= ev 0)
-    (if (= (cafe-hw-read32 (wrap 32 (+ ev #x0C))) 0)
-        (when (/= (cafe-other-ready-p) 0)
-          (cafe-sched-block-call cpu +cafe-wait-event+ ev))
-        (when (= (cafe-hw-read32 (wrap 32 (+ ev #x20))) 1)
-          (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 0))))
-  1)
+  ;; Mode 1 = auto-reset: clear value after waking; always block via sched when unsignalled [WUT]
+  (if (= ev 0)
+      0
+      (if (= (cafe-hw-read32 (wrap 32 (+ ev #x0C))) 0)
+          (progn
+            (cafe-sched-block-call cpu +cafe-wait-event+ ev)
+            0)
+          (progn
+            (when (= (cafe-hw-read32 (wrap 32 (+ ev #x20))) 1)
+              (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 0))
+            1))))
+
+(defcafe os-wait-event-timeout
+  ;; OSWaitEventWithTimeout(ev, timeout): return 1 if signalled, 0 on timeout [WUT]
+  (if (= ev 0)
+      0
+      (let ((cur sched:*thr-current*))
+        (declare (type u32 cur))
+        (cond ((/= (cafe-hw-read32 (wrap 32 (+ ev #x0C))) 0)
+               (setf (aref *ct-timed-out* cur) 0)
+               (when (= (cafe-hw-read32 (wrap 32 (+ ev #x20))) 1)
+                 (cafe-hw-write32 (wrap 32 (+ ev #x0C)) 0))
+               1)
+              ((/= (aref *ct-timed-out* cur) 0)
+               (setf (aref *ct-timed-out* cur) 0)
+               0)
+              ((<= (sext 64 timeout) 0) 0)
+              (t
+               (let ((due (wrap 64 (+ (ppu-timebase) timeout))))
+                 (declare (type u64 due))
+                 (cafe-sched-block-call-until cpu +cafe-wait-event+ ev (if (= due 0) 1 due)))
+               0)))))
 
 (defcafe os-init-sema
   ;; OSSemaphore [WUT]: +0x00 tag, +0x0C count
@@ -1094,13 +1112,13 @@
       0
       (let ((c (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
         (declare (type u32 c))
-        (cond ((> c 0)
-               (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (- c 1)))
-               c)
-              ((/= (cafe-other-ready-p) 0)
-               (cafe-sched-block-call cpu +cafe-wait-sema+ sem)
-               0)
-              (t 0)))))
+        (if (> c 0)
+            (progn
+              (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (- c 1)))
+              c)
+            (progn
+              (cafe-sched-block-call cpu +cafe-wait-sema+ sem)
+              0)))))
 
 (defcafe os-get-sema-count
   (if (= sem 0) 0 (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
@@ -1124,7 +1142,7 @@
         (declare (type u32 buf cap first used))
         (cond ((or (= buf 0) (= cap 0)) 0)
               ((>= used cap)
-               (when (and (/= (logand flags 1) 0) (/= (cafe-other-ready-p) 0))
+               (when (/= (logand flags 1) 0)
                  (cafe-sched-block-call cpu +cafe-wait-msgq-send+ mq))
                0)
               (t
@@ -1149,7 +1167,7 @@
         (declare (type u32 buf cap first used))
         (cond ((or (= buf 0) (= cap 0)) 0)
               ((= used 0)
-               (when (and (/= (logand flags 1) 0) (/= (cafe-other-ready-p) 0))
+               (when (/= (logand flags 1) 0)
                  (cafe-sched-block-call cpu +cafe-wait-msgq-recv+ mq))
                0)
               (t
@@ -1633,13 +1651,40 @@
           (when (and (/= (logand m (ash 1 i)) 0)
                      (= (cafe-hw-read32 (wrap 32 (+ rendez (* i 4)))) 0))
             (setq all-ready 0)))
-        (if (or (= all-ready 1) (= (cafe-other-ready-p) 0))
+        (if (= all-ready 1)
             (progn
               (cafe-sched-wake-all +cafe-wait-rendez+ rendez)
               1)
             (progn
               (cafe-sched-block-call cpu +cafe-wait-rendez+ rendez)
               0)))))
+
+(defcafe os-wait-rendezvous-timeout
+  (if (= rendez 0)
+      0
+      (let ((cur sched:*thr-current*)
+            (c (cafe-gx2-core cpu))
+            (m (logand mask 7))
+            (all-ready 1))
+        (declare (type u32 cur c m all-ready))
+        (cafe-hw-write32 (wrap 32 (+ rendez (* c 4))) 1)
+        (dotimes (i 3)
+          (when (and (/= (logand m (ash 1 i)) 0)
+                     (= (cafe-hw-read32 (wrap 32 (+ rendez (* i 4)))) 0))
+            (setq all-ready 0)))
+        (cond ((= all-ready 1)
+               (setf (aref *ct-timed-out* cur) 0)
+               (cafe-sched-wake-all +cafe-wait-rendez+ rendez)
+               1)
+              ((/= (aref *ct-timed-out* cur) 0)
+               (setf (aref *ct-timed-out* cur) 0)
+               0)
+              ((<= (sext 64 timeout) 0) 0)
+              (t
+               (let ((due (wrap 64 (+ (ppu-timebase) timeout))))
+                 (declare (type u64 due))
+                 (cafe-sched-block-call-until cpu +cafe-wait-rendez+ rendez (if (= due 0) 1 due)))
+               0)))))
 
 (defcafe os-create-alarm
   (when (/= alarm 0)
