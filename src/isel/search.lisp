@@ -67,6 +67,13 @@
     (let ((c (and host (host-entry host :join-xfer-cost 0))))
       (if (functionp c) (funcall c) (or c 0))))
 
+  (defmacro with-simp-memo (&body body)
+    "BODY with a new memo of SIMP's: without it each place of a DAG's node is simplified anew. No EQ memo of UWIDTH's, STATIC-P's
+     or MENTIONS-P's here: a front makes its large forms many times over, and those kept 45 million conses for one, not 4"
+    `(let ((*simp-memo* (list nil)) (*simp-lane-leaves* (list nil))
+           (*uwidth-memo* (make-hash-table :test 'equal)) (*const-range-memo* (make-hash-table :test 'equal)))
+       ,@body))
+
   (defun search-variants (insn front strategy)
     "-> INSN's variants (cost guards writes assume): each case of FRONT
      (insn -> ((assume effects guards [seed-guards [alt-effects]]) ...)) whose

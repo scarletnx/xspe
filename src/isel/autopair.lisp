@@ -186,9 +186,9 @@
             (kept nil) (why nil) (unsampled nil) (trusts nil))
         (dolist (v variants)
           (multiple-value-bind (r uns given)
-              (auto-pair-variant isa host name v :slots slots :files files
-                                 :extra-readers extra-readers :fpr-compat fpr-compat
-                                 :addr-slots addr-slots)
+              (with-simp-memo (auto-pair-variant isa host name v :slots slots :files files
+                                                 :extra-readers extra-readers :fpr-compat fpr-compat
+                                                 :addr-slots addr-slots))
             (when uns (setq unsampled t))
             (dolist (x given) (pushnew x trusts :test #'string=))
             (if r (push r why) (push v kept))))
