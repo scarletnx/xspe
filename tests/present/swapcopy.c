@@ -3,6 +3,8 @@
  * swap_copy_strided against the reference element by element: interleaved vertices (elements of 1 to 16 bytes, source
  * strides from the element's size to 40, destination steps from the element's size to 20, 0 to 9 elements), the bytes
  * between two destination elements untouched.
+ * swap_copy_indices against the same, an index at a time: 16 and 32 bit, 0 to 67 indices, with and without a restart
+ * index, indices of all ones among them; the bytes past the last index untouched.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include <stdint.h>
 #include <stdio.h>
@@ -70,6 +72,37 @@ int main(void)
 								return 1;
 							}
 					}
+	}
+	for (n = 0; n < 8 * 68; n++) {
+		uint32_t wide = n & 1, restart = n >> 1 & 1, odd = n >> 2 & 1, count = n >> 3, size = wide ? 4 : 2, k, largest = 0, r;
+		uint32_t ones = wide ? 0xFFFFFFFFu : 0xFFFFu, again = odd ? 0x0102u : ones;
+		static uint8_t from[68 * 4 + 1];
+		for (k = 0; k < count * size; k++)
+			from[1 + k] = src[(k * 7u + n) % CANVAS];
+		for (k = 0; k < count; k++)
+			if (k % 5 == 2 || k % 7 == 3) {
+				uint32_t v = k % 5 == 2 ? again : 0xFFFFFFFFu;
+				for (i = 0; i < size; i++)
+					from[1 + k * size + i] = (uint8_t)(v >> 8 * (size - 1 - i));
+			}
+		memset(want, 0xAA, sizeof want);
+		memset(got, 0xAA, sizeof got);
+		for (k = 0; k < count; k++) {
+			uint32_t v = 0;
+			for (i = 0; i < size; i++)
+				v = v << 8 | from[1 + k * size + i];
+			if (restart && v == again)
+				v = 0xFFFFFFFFu;
+			else if (v != 0xFFFFFFFFu && v > largest)
+				largest = v;
+			memcpy(want + 4 * k, &v, 4);
+		}
+		r = swap_copy_indices(got, from + 1, count, wide, restart, again);
+		if (r != largest || memcmp(want, got, sizeof want)) {
+			printf("indices: %u of %u bytes, restart %u at %08X: the largest is %08X, the reference %08X%s\n", count, size,
+				restart, again, r, largest, memcmp(want, got, sizeof want) ? ", and the copies differ" : "");
+			return 1;
+		}
 	}
 	printf("swap_copy ok\n");
 	return 0;

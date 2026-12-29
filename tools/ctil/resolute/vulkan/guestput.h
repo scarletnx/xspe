@@ -28,16 +28,10 @@ static inline uint32_t guest_put_indices(guest_put_up up, uint32_t offset, uint3
 	if (!q)
 		return 0xFFFFFFFFu;
 	s = CTIL_N(mem_span)(ea, count * size);
+	if (__builtin_expect(s != NULL, 1))
+		return swap_copy_indices(q, s, count, wide, restart, restart_index);
 	for (k = 0; k < count; k++) {
-		uint32_t i;
-		if (__builtin_expect(s != NULL, 1)) {
-			i = wide ? (uint32_t)s[0] << 24 | (uint32_t)s[1] << 16 | (uint32_t)s[2] << 8 | s[3]
-				 : (uint32_t)s[0] << 8 | s[1];
-			s += size;
-		} else {
-			uint32_t at = ea + k * size;
-			i = wide ? CTIL_N(host_mem_read32)(at) : CTIL_N(host_mem_read16)(at);
-		}
+		uint32_t at = ea + k * size, i = wide ? CTIL_N(host_mem_read32)(at) : CTIL_N(host_mem_read16)(at);
 		if (restart && i == restart_index)
 			i = 0xFFFFFFFFu;
 		else if (i != 0xFFFFFFFFu && i > largest)
