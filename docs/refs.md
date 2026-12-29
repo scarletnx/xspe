@@ -9043,6 +9043,25 @@ code is never translated or copied. Cite the file and the commit.
   kernel-dts/nx-platforms/tegra210-odin-pmic.dtsi, read 2026-12-09 for
   facts only: the BM92T's I2C address (18h) and its interrupt pad,
   TEGRA_GPIO(K, 4). Used by src/sys/nx/soc/soc.lisp.
+  tegra210-odin-common.dtsi (SHA-256
+  f60ebc415cdd3305fa9cc2487e87302edf9b1e02cc3f434355f9cb2552147098), read
+  2026-12-28 for facts only: the touch controller, fts@49 of I2C3: its
+  interrupt TEGRA_GPIO(X, 1), low while it asks, its enable
+  TEGRA_GPIO(J, 7), its real coordinates 15 to 1264 and 15 to 704. Used by
+  src/sys/nx/soc/soc.lisp.
+
+- **[LINUXSTMFTS]** The Linux kernel, tag v6.12 (GPL-2.0),
+  drivers/input/touchscreen/stmfts.c (SHA-256
+  48edd372c1e73d8ace6a4f134e266478c588e2865a52f61a747eb0a06e83fc90), read
+  2026-12-28 for facts only: the commands' and the events' numbers, the
+  stack's depth, that an interrupt is answered with every event read. With
+  it [HEKATE], commit `9bd664520bfb9a82c49924168b3120cf83678780`,
+  bdk/input/touch.c (SHA-256
+  d077ea3d7f2afbd99b248744024d9a80d482f490394ae6b0b65b3a0879cef397) and
+  touch.h (SHA-256
+  80690d9f249cf80b235a5423446a9b5b27eb4a54f69fdc8d87b5b1b20d9a2385): the
+  registers, the firmware's information, the panels' pins, an event's
+  coordinates. Used by src/dev/bus/i2c/stmfts.lisp.
 
 - **[LINUXBTBCM]** The Linux kernel, tag v6.12 (GPL-2.0),
   drivers/bluetooth/btbcm.c (SHA-256

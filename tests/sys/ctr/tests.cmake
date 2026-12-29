@@ -85,7 +85,7 @@ if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
         ${XSPE_A32} ${XSPE_PICA} ${XSPE_CTRXFER} ${XSPE_CEVA} ${XSPE_CORE_COMMANDS}
         ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/gic.lisp
-        ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/i2c.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/parts.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/stmfts.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/i2c.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/parts.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/blk/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/blk/blk.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/sdcard.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/sdio.lisp

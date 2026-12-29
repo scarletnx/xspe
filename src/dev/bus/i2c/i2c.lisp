@@ -36,7 +36,10 @@
 (defconstant +bm92t36+ 7)                ; BM92T36: the USB-PD controller: 16-bit registers
 (defconstant +alc5639+ 8)                ; ALC5639: the audio codec: 16-bit registers, high byte first
 
+(defconstant +stmfts+ 9)                 ; the touch controller, of commands (stmfts.lisp): one on a bus
+
 (defstruct (i2c-bus (:conc-name i2c-))
+  (touch (make-stmfts) :type stmfts)
   (addr (make-array +i2c-slaves+ :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (8)))           ; 7-bit address, 0 where no slave
   (kind (make-array +i2c-slaves+ :element-type '(unsigned-byte 8) :initial-element 0)
@@ -136,6 +139,10 @@
   "a START (or repeated START) and the address byte: 7-bit ADDR, READ 1 for a read -> 1 when a slave acknowledged"
   (declare (type i2c-bus bus) (type u32 addr read))
   (let ((i (i2c-find bus addr)))
+    (when (and (/= i #xFF) (= (aref (i2c-kind bus) i) +stmfts+))
+      (if (= (fts-held (i2c-touch bus)) 1)
+          (setq i #xFF)
+          (when (/= (fts-n (i2c-touch bus)) 0) (fts-command (i2c-touch bus)))))
     (when (>= *fmt-verbose* 2)
       (i2c-log-flush bus)
       (setf (i2c-log-addr bus) (ldb (byte 7 0) addr) (i2c-log-dir bus) read (i2c-log-ack bus) (if (= i #xFF) 0 1)))
@@ -149,6 +156,7 @@
   (when (>= *fmt-verbose* 2) (i2c-log-byte bus b))
   (let ((i (i2c-cur bus)))
     (cond ((or (= i #xFF) (= (i2c-dir bus) 1)) 0)
+          ((= (aref (i2c-kind bus) i) +stmfts+) (fts-put (i2c-touch bus) b) 1)
           ((= (i2c-first bus) 1)
            (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) b) (i2c-first bus) 0 (aref (i2c-half bus) i) 0)
            1)
@@ -178,8 +186,9 @@
 (defun i2c-get-byte (bus)
   (declare (type i2c-bus bus))
   (let ((i (i2c-cur bus)))
-    (if (or (= i #xFF) (= (i2c-dir bus) 0))
-        #xFF
+    (when (or (= i #xFF) (= (i2c-dir bus) 0)) (return-from i2c-get-byte #xFF))
+    (if (= (aref (i2c-kind bus) i) +stmfts+)
+        (fts-get (i2c-touch bus))
         (let ((kind (aref (i2c-kind bus) i)) (reg (aref (i2c-ptr bus) i)))
           (if (i2c-wide-p kind)
               (let ((b (aref (i2c-mem bus) (+ (* i 512) (* 2 reg) (i2c-half-byte bus i)))))
@@ -197,6 +206,7 @@
 (defun i2c-stop (bus)
   (declare (type i2c-bus bus))
   (when (>= *fmt-verbose* 2) (i2c-log-flush bus))
+  (when (and (/= (i2c-cur bus) #xFF) (/= (fts-n (i2c-touch bus)) 0)) (fts-command (i2c-touch bus)))
   (setf (i2c-cur bus) #xFF)
   nil)
 

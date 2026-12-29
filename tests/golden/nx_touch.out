@@ -1,0 +1,20 @@
+ok held by its reset pin it answers nothing
+ok it starts, and asks
+ok one event waits
+ok it is ready
+ok the line is let go
+ok the chip's identity
+ok and again, two bytes before
+ok the firmware's information
+ok a finger before it senses
+ok a finger down
+ok it rests
+ok moved and up, one read for each
+ok both at once, then none
+ok the newest, the others dropped
+ok two fingers independent
+ok the panel's pins, its test
+ok a reset by its register
+stmfts: the command F7h is not described (said once)
+ok held again
+[exit 0]

@@ -337,6 +337,7 @@
 (defconstant +port-g+ 6)
 (defconstant +port-h+ 7)
 (defconstant +port-k+ 10)
+(defconstant +port-j+ 9)
 (defconstant +port-x+ 23)
 (defconstant +port-y+ 24)
 (defconstant +port-s+ 18)
@@ -415,6 +416,7 @@
     (i2c-attach b1 #x4C +tmp451+)
     (i2c-attach b1 #x18 +bm92t36+)
     (i2c-attach b1 #x1C +alc5639+)      ; [AMS] i2c_bus_device_map.inc
+    (i2c-attach (ti2c-bus *i2c3*) #x49 +stmfts+)      ; the touch controller ([L4TDTS] fts@49)
     (i2c-attach b5 #x3C +max77620+)
     (i2c-attach b5 #x68 +max77620-rtc+)
     (i2c-attach b5 #x1B +max77621+)
@@ -428,7 +430,8 @@
   ;; with nothing on the board driving them low: BUTTON_POWER_ON PX5, VOL_UP PX6, VOL_DOWN PX7 (active
   ;; low, [HEKATE] bdk/utils/btn.c: released) and BUTTON_SLIDE_SW PY0, which Horizon takes as an active-low
   ;; level interrupt (its INT_LVL 0): idle *(the pad's use on the Switch unverified)*
-  (tgpio-drive *gpio* +port-x+ #xE0 1)
+  (tgpio-drive *gpio* +port-x+ #xE2 1)
+  (setq *soc-touch-line* 1)
   (tgpio-drive *gpio* +port-y+ 1 1)
   ;; the BM92T36's alert, PK4 ([L4TDTS] tegra210-odin-pmic.dtsi): driven from ALERT_STATUS (active low, UNVERIFIED)
   (setq *soc-pd-alert* 2)
@@ -606,6 +609,33 @@
     (unless (= v *soc-pd-alert*)
       (setq *soc-pd-alert* v)
       (tgpio-drive *gpio* +port-k+ #x10 v)))
+  nil)
+
+(declaim (type u32 *soc-touch-line*))
+(defparameter *soc-touch-line* 1)
+
+(defun soc-touch-pins ()
+  "the touch controller's reset, PJ7 (high: it runs), and its interrupt, PX1, low while an event waits ([L4TDTS]
+   tegra210-odin-common.dtsi, fts@49)"
+  (let ((f (i2c-touch (ti2c-bus *i2c3*))))
+    (fts-hold f (if (logbitp 7 (dev.io.gpio:gpio-level *gpio* +port-j+)) 0 1))
+    (let ((v (if (= (fts-count f) 0) 1 0)))
+      (declare (type u32 v))
+      (unless (= v *soc-touch-line*)
+        (setq *soc-touch-line* v)
+        (tgpio-drive *gpio* +port-x+ #x02 v))))
+  nil)
+
+(defun soc-touch-sample ()
+  "the host's fingers or mouse on the panel (up to 4 simultaneous touches: panels 0, 2, 3, 4), looked at once
+   a frame: 1280x720 are 15 to 1264 and 15 to 704 of the controller's units ([L4TDTS] max-real-coords, edge-offset)"
+  (dotimes (id 4)
+    (let ((p (host-pointer (if (= id 0) 0 (+ id 1)))))
+      (declare (type u64 p))
+      (fts-touch-finger (i2c-touch (ti2c-bus *i2c3*)) id (if (logbitp 32 p) 1 0)
+                        (+ 15 (ash (* (ldb (byte 16 16) p) 1250) -16))
+                        (+ 15 (ash (* (ldb (byte 16 0) p) 690) -16)))))
+  (soc-touch-pins)
   nil)
 
 (defun lic-cop-sync ()
@@ -913,6 +943,7 @@
   (soc-serial-tick us)
   (soc-sdmmc-each h (sdhci-advance h us))
   (tmr-tick us)
+  (soc-touch-pins)
   (soc-irqs)
   (setq *soc-us* (+ *soc-us* us))
   (soc-ctr-sync)
@@ -920,6 +951,7 @@
   (loop while (>= *soc-us* *soc-next-frame*) do
     (soc-dc-frame *dc*)
     (soc-dc-frame *dcb*)
+    (soc-touch-sample)
     ;; a sync point may let a waiting channel go on, which writes memory
     (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
     (setq *soc-next-frame* (+ *soc-next-frame* +frame-us+)))
@@ -2268,7 +2300,8 @@
   (i2c3 #x7000C500 #x200
      :read (ti2c-read *i2c3* off)
      :write (ti2c-write *i2c3* off v mask)
-     :mirror #x100)
+     :mirror #x100
+     :after (soc-touch-pins))
   (i2c4 #x7000C700 #x900
      :read (ti2c-read *i2c4* off)
      :write (ti2c-write *i2c4* off v mask)
