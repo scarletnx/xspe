@@ -9,6 +9,7 @@
 (in-package :os.cafe)
 
 (defconstant +cafe-fs-max+      64)
+(defconstant +cafe-fs-rel-max+  256)
 (defconstant +cafe-fs-io-buf+   (+ +hle-data-base+ #x7000)) ; 2 KiB backing buffer for host-file-read
 (defconstant +cafe-fs-io-chunk+ 2048)
 (defconstant +cafe-fs-path-buf+ (+ +hle-data-base+ #x7800)) ; 1 KiB backing buffer for host-file-open path
@@ -22,13 +23,18 @@
 
 (declaim (type (simple-array (unsigned-byte 8) (512)) *fs-root* *fs-update-root*)
          (type (simple-array (unsigned-byte 8) (256)) *fs-cwd*)
+         (type (simple-array (unsigned-byte 8) (16384)) *fs-rel*)
+         (type (simple-array (unsigned-byte 16) (64)) *fs-rel-len*)
          (type (simple-array (unsigned-byte 8) (64)) *fs-used*)
          (type (simple-array (signed-byte 32) (64)) *fs-host-fd*)
          (type (simple-array (unsigned-byte 64) (64)) *fs-pos* *fs-size*)
-         (type u32 *fs-root-len* *fs-update-root-len* *fs-cwd-len* *fs-opens* *fs-reads* *fs-misses*))
+         (type u32 *fs-root-len* *fs-update-root-len* *fs-cwd-len* *fs-opens* *fs-reads* *fs-misses*
+               *fs-last-suffix-start* *fs-last-suffix-len*))
 (defparameter *fs-root* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *fs-update-root* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *fs-cwd* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *fs-rel* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *fs-rel-len* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *fs-used* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *fs-host-fd* (make-array 64 :element-type '(signed-byte 32) :initial-element -1))
 (defparameter *fs-pos* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -39,6 +45,8 @@
 (defparameter *fs-opens* 0)
 (defparameter *fs-reads* 0)
 (defparameter *fs-misses* 0)
+(defparameter *fs-last-suffix-start* 0)
+(defparameter *fs-last-suffix-len* 0)
 
 (defun cafe-fs-set-default-cwd ()
   "Set *fs-cwd* to \"/vol/content\"."
@@ -49,13 +57,59 @@
         *fs-cwd-len* 12)
   nil)
 
+(defun cafe-fs-close-all ()
+  "Close every open host file descriptor in *FS-HOST-FD* without clearing guest handle metadata."
+  (dotimes (i +cafe-fs-max+)
+    (when (>= (aref *fs-host-fd* i) 0)
+      (host-file-close (wrap 32 (aref *fs-host-fd* i)))
+      (setf (aref *fs-host-fd* i) -1)))
+  nil)
+
+(defun cafe-fs-open-rel (slot use-update)
+  "Open saved relative path for handle SLOT under *FS-UPDATE-ROOT* (USE-UPDATE /= 0) or *FS-ROOT* -> host fd or -1."
+  (declare (type u32 slot use-update))
+  (let ((rlen (if (/= use-update 0) *fs-update-root-len* *fs-root-len*))
+        (slen (aref *fs-rel-len* slot))
+        (base (* slot +cafe-fs-rel-max+)))
+    (declare (type u32 rlen slen base))
+    (when (or (= rlen 0) (= slen 0) (> slen +cafe-fs-rel-max+) (> (+ rlen slen) +cafe-fs-path-max+))
+      (return-from cafe-fs-open-rel -1))
+    (let ((out 0))
+      (declare (type u32 out))
+      (if (/= use-update 0)
+          (dotimes (i rlen)
+            (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) (aref *fs-update-root* i))
+            (setq out (+ out 1)))
+          (dotimes (i rlen)
+            (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) (aref *fs-root* i))
+            (setq out (+ out 1))))
+      (dotimes (i slen)
+        (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) (aref *fs-rel* (+ base i)))
+        (setq out (+ out 1)))
+      (if (= (cafe-fs-suffix-safe-p rlen out) 0)
+          -1
+          (host-file-open +cafe-fs-path-buf+ out)))))
+
+(defun cafe-fs-reopen-all ()
+  "Re-open host file descriptors for every active Cafe OS handle after a save-state load."
+  (dotimes (i +cafe-fs-max+)
+    (setf (aref *fs-host-fd* i) -1)
+    (when (and (/= (aref *fs-used* i) 0) (> (aref *fs-rel-len* i) 0))
+      (let ((fd (if (> *fs-update-root-len* 0) (cafe-fs-open-rel i 1) -1)))
+        (declare (type s32 fd))
+        (when (< fd 0)
+          (setq fd (cafe-fs-open-rel i 0)))
+        (setf (aref *fs-host-fd* i) fd))))
+  nil)
+
 (defun cafe-fs-reset ()
   "Close any open Cafe OS host files and reset working directory (preserves *fs-root*)."
   (dotimes (i +cafe-fs-max+)
     (when (/= (aref *fs-used* i) 0)
       (when (>= (aref *fs-host-fd* i) 0)
         (host-file-close (wrap 32 (aref *fs-host-fd* i))))
-      (setf (aref *fs-used* i) 0 (aref *fs-host-fd* i) -1 (aref *fs-pos* i) 0 (aref *fs-size* i) 0)))
+      (setf (aref *fs-used* i) 0 (aref *fs-host-fd* i) -1 (aref *fs-pos* i) 0 (aref *fs-size* i) 0
+            (aref *fs-rel-len* i) 0)))
   (setq *fs-opens* 0 *fs-reads* 0 *fs-misses* 0)
   (cafe-fs-set-default-cwd)
   nil)
@@ -214,7 +268,12 @@
             (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) ch)
             (setq out (+ out 1) src (wrap 32 (+ src 1)))))
         ;; Validate the entire relative suffix (both *fs-cwd* sub-path and guest-ea) for '..', '\\' and ':'
-        (if (= (cafe-fs-suffix-safe-p suffix-start out) 0) 0 out)))))
+        (if (= (cafe-fs-suffix-safe-p suffix-start out) 0)
+            0
+            (progn
+              (setq *fs-last-suffix-start* suffix-start
+                    *fs-last-suffix-len* (- out suffix-start))
+              out))))))
 
 (defun cafe-fs-build-host-path (guest-ea)
   "Resolve guest Cafe OS path at GUEST-EA into +cafe-fs-path-buf+ under *fs-root* -> byte length, or 0."
@@ -280,9 +339,15 @@
       (return-from cafe-fs-open +fs-status-not-found+))
     (dotimes (i +cafe-fs-max+)
       (when (= (aref *fs-used* i) 0)
-        (let ((sz (max 0 (host-file-size (wrap 32 fd)))))
-          (declare (type s64 sz))
-          (setf (aref *fs-used* i) 1
+        (let ((sz (max 0 (host-file-size (wrap 32 fd))))
+              (rlen (if (< *fs-last-suffix-len* +cafe-fs-rel-max+) *fs-last-suffix-len* 0))
+              (base (* i +cafe-fs-rel-max+)))
+          (declare (type s64 sz) (type u32 rlen base))
+          (dotimes (k rlen)
+            (setf (aref *fs-rel* (+ base k))
+                  (mem-read 8 (wrap 32 (+ +cafe-fs-path-buf+ *fs-last-suffix-start* k)))))
+          (setf (aref *fs-rel-len* i) (wrap 16 rlen)
+                (aref *fs-used* i) 1
                 (aref *fs-host-fd* i) fd
                 (aref *fs-pos* i) 0
                 (aref *fs-size* i) (wrap 64 sz)
@@ -303,7 +368,8 @@
         (when (>= (aref *fs-host-fd* slot) 0)
           (host-file-close (wrap 32 (aref *fs-host-fd* slot))))
         (setf (aref *fs-used* slot) 0 (aref *fs-host-fd* slot) -1
-              (aref *fs-pos* slot) 0 (aref *fs-size* slot) 0))))
+              (aref *fs-pos* slot) 0 (aref *fs-size* slot) 0
+              (aref *fs-rel-len* slot) 0))))
   +fs-status-ok+)
 
 (defun cafe-fs-stat-path (path-ea stat-ea)

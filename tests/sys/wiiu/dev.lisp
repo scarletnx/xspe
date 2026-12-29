@@ -1893,6 +1893,43 @@
     (chk "bits-suspended-ready1" (cafe-sched-ready-count) 1)
     (chk "bits-suspended-other0" (os.cafe::cafe-other-ready-p) 0))
 
+  ;; Cafe OS host FS save-state lifecycle: relative suffix capture, close-all keeps pos/used, open-rel path assembly
+  (wiiu-reset)
+  (let ((root-str "/tmp/root")
+        (guest-path "/vol/content/a/b.bin")
+        (pbuf #x10320000))
+    (dotimes (i (length root-str))
+      (mem-write 8 (+ os.cafe::+cafe-fs-path-buf+ i) (char-code (char root-str i))))
+    (cafe-fs-set-root os.cafe::+cafe-fs-path-buf+ (length root-str))
+    (dotimes (i (length guest-path))
+      (wiiu-write8 (+ pbuf i) (char-code (char guest-path i))))
+    (wiiu-write8 (+ pbuf (length guest-path)) 0)
+    (let ((plen (os.cafe::cafe-fs-build-host-path pbuf)))
+      (chk "fs-rel-plen" plen 17)
+      (chk "fs-rel-suffix-start" os.cafe::*fs-last-suffix-start* 9)
+      (chk "fs-rel-suffix-len" os.cafe::*fs-last-suffix-len* 8)
+      (dotimes (k os.cafe::*fs-last-suffix-len*)
+        (setf (aref os.cafe::*fs-rel* k)
+              (mem-read 8 (+ os.cafe::+cafe-fs-path-buf+ os.cafe::*fs-last-suffix-start* k))))
+      (setf (aref os.cafe::*fs-rel-len* 0) os.cafe::*fs-last-suffix-len*
+            (aref os.cafe::*fs-used* 0) 1
+            (aref os.cafe::*fs-host-fd* 0) 7
+            (aref os.cafe::*fs-pos* 0) 42)
+      (cafe-fs-close-all)
+      (chk "fs-close-all-fd" (aref os.cafe::*fs-host-fd* 0) -1)
+      (chk "fs-close-all-used" (aref os.cafe::*fs-used* 0) 1)
+      (chk "fs-close-all-pos" (aref os.cafe::*fs-pos* 0) 42)
+      (cafe-fs-reopen-all)
+      (chk "fs-reopen-buf-slash" (mem-read 8 (+ os.cafe::+cafe-fs-path-buf+ 9)) 47)
+      (chk "fs-reopen-buf-a" (mem-read 8 (+ os.cafe::+cafe-fs-path-buf+ 10)) 97)
+      (chk "fs-reopen-pos-kept" (aref os.cafe::*fs-pos* 0) 42)
+      ;; Verify traversal in *fs-rel* is rejected
+      (setf (aref os.cafe::*fs-rel* 1) 46 (aref os.cafe::*fs-rel* 2) 46
+            (aref os.cafe::*fs-rel-len* 0) 3)
+      (chk "fs-open-rel-reject-dotdot" (os.cafe::cafe-fs-open-rel 0 0) -1)
+      (setf (aref os.cafe::*fs-rel-len* 0) (+ os.cafe::+cafe-fs-rel-max+ 1))
+      (chk "fs-open-rel-reject-oversize" (os.cafe::cafe-fs-open-rel 0 0) -1)))
+
   (format t "wiiu_dev: ~D failures~%" *fail*))
 
 (run-dev-tests)

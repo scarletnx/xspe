@@ -149,7 +149,8 @@
     #:cafe-sched-has-vsync-waiter-p #:cafe-sched-next-deadline #:cafe-sched-say-deadlock
     #:cafe-say-top-calls
     #:cafe-ax-reset #:cafe-ax-mix-samples #:cafe-ax-vsync-mix #:*ax-inited*
-    #:cafe-fs-set-root #:cafe-fs-set-update-root #:cafe-fs-set-root-from-image #:*fs-opens* #:*fs-reads* #:*fs-misses*
+    #:cafe-fs-set-root #:cafe-fs-set-update-root #:cafe-fs-set-root-from-image
+    #:cafe-fs-close-all #:cafe-fs-reopen-all #:*fs-opens* #:*fs-reads* #:*fs-misses*
     #:*cafe-calls* #:*cafe-unk-calls* #:*cafe-threads-created* #:*cafe-context-switches*
     #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))
 

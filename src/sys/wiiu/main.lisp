@@ -17,26 +17,13 @@
   (:path "--content" *opt-content* "DIR" "extracted Wii U title content/ directory mounted at /vol/content (default: sibling content/ beside IMAGE)")
   (:path "--update-content" *opt-update-content* "DIR" "extracted Wii U update content/ directory overlaid on /vol/content before --content (default: none)"))
 
-(define-state :packages (:sys.wiiu :os.cafe))
+(sched:define-machine-state :packages (:sys.wiiu :os.cafe)
+  :except (os.cafe::*fs-host-fd* os.cafe::*fs-root* os.cafe::*fs-update-root*
+           os.cafe::*fs-root-len* os.cafe::*fs-update-root-len*
+           os.cafe::*fs-last-suffix-start* os.cafe::*fs-last-suffix-len*))
 
-(defun apply-options ()
-  (setq *fmt-verbose* (min *opt-log* 3)
-        *hash-every* *opt-hash*)
-  (wiiu-select-core *core-id*)
-  nil)
-
-(defun virtual-usec () (wiiu-clock-usec))
-(defun machine-size () (wiiu-dual-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
-                         :loaded ((apply-options) (rec-reset-if-any)))
-
-(defun machine-peek (address)
-  (declare (type u32 address))
-  (wiiu-peek32 address))
-
-(defun machine-boot ()
-  (apply-options)
-  (wiiu-reset)
+(defun wiiu-apply-fs-roots ()
+  "Configure Cafe OS host content and update roots from current command-line options."
   (if (/= *opt-content* 0)
       (let ((p (stage-path-arg *opt-content*)))
         (declare (type u32 p))
@@ -51,6 +38,31 @@
       (declare (type u32 p))
       (when (> *path-arg-len* 0)
         (cafe-fs-set-update-root p *path-arg-len*))))
+  nil)
+
+(defun machine-before-load ()
+  (cafe-fs-close-all)
+  nil)
+
+(defun apply-options ()
+  (setq *fmt-verbose* (min *opt-log* 3)
+        *hash-every* *opt-hash*)
+  (wiiu-select-core *core-id*)
+  nil)
+
+(defun virtual-usec () (wiiu-clock-usec))
+(defun machine-size () (wiiu-dual-size))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (wiiu-apply-fs-roots) (cafe-fs-reopen-all) (rec-reset-if-any)))
+
+(defun machine-peek (address)
+  (declare (type u32 address))
+  (wiiu-peek32 address))
+
+(defun machine-boot ()
+  (apply-options)
+  (wiiu-reset)
+  (wiiu-apply-fs-roots)
   (let ((r (wiiu-load-file *opt-image*)))
     (when (= r 0) (wiiu-boot))
     r))
