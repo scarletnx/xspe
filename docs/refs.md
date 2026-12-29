@@ -10598,6 +10598,13 @@ code is never translated or copied. Cite the file and the commit.
   read 2026-12-25): `struct hidraw_report_descriptor`, `struct hidraw_devinfo`, `HIDIOCGRDESCSIZE` (`_IOR('H', 0x01, int)`),
   `HIDIOCGRDESC` (`_IOR('H', 0x02, struct hidraw_report_descriptor)`), `HIDIOCGRAWINFO` (`_IOR('H', 0x03, struct hidraw_devinfo)`),
   and `HIDRAW_MAX_DEVICES` (64). Used by `tools/ctil/resolute/unix/hidraw.c`.
+- **[LINUX-HIDINPUT]** Linux v6.19 `drivers/hid/hid-input.c` (SHA-256
+  `dbf9a4d464d36ab90cf585b2123fbc2a058aea76e99681afb2119a68c20c22ea`, GPL-2.0-or-later, read 2026-12-29 for
+  facts only), `hidinput_configure_usage`: button N (1 to 16) of a joystick is key `BTN_JOYSTICK` + N - 1 and of a
+  gamepad `BTN_GAMEPAD` + N - 1; X, Y, Z, Rx, Ry and Rz are the axis codes 0 to 5, Accelerator `ABS_GAS`, Brake
+  `ABS_BRAKE`; the hat switch and the d-pad usages are `ABS_HAT0X` and `ABS_HAT0Y`; AC Home is `KEY_HOMEPAGE`, AC Back
+  `KEY_BACK`. The same tag's `drivers/input/input.c`: the capability files are hex words of a long, the highest first;
+  `drivers/hid/hid-core.c`: `report_descriptor` can be read by everybody. Used by `tools/ctil/resolute/unix/hidraw.c`.
 - **[HID-111]** USB Implementers Forum, *Device Class Definition for Human Interface Devices (HID)*, version 1.11
   (2001-06-27, Section 6.2.2 "Report Descriptor"): short-item prefix encoding (`bSize`, `bType`, `bTag`), long items
   (`0xFE`), Main items (`Input`, `Collection`, `End Collection`), Global items (`Usage Page`, `Logical Minimum`,

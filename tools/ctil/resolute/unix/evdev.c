@@ -19,6 +19,9 @@
  * axes are kept by slot as the events leave them, and read at the guest's sample. The slots: slot 0 is the first
  * gamepad and the keyboard as a pad (hidsdl.c's keys); slot k the (k+1)th gamepad, in the order the devices opened.
  *
+ * With CTIL_HIDRAW_EVDEV (x11_raw_hidraw, wayland_raw_hidraw) it is pads-only and looks for no device itself: hidraw.c
+ * hands it the event node and the slot of each pad whose hidraw node doesn't open (evdev_pad_take, hid/evpad.h).
+ *
  * Built only with XSPE_INPUT_HOST=evdev (CTIL_INPUT_EVDEV).
  */
 #define _GNU_SOURCE
@@ -41,6 +44,12 @@
 
 #include "../hid/hid.h"
 #include "../common/setting.h" /* --input-dev, --input-grab: the platform's store */
+#ifdef CTIL_HIDRAW_EVDEV
+#include "../hid/evpad.h"
+#ifndef CTIL_EVDEV_PADS_ONLY
+#define CTIL_EVDEV_PADS_ONLY
+#endif
+#endif
 
 #ifndef BTN_SOUTH
 #define BTN_SOUTH 0x130
@@ -99,10 +108,14 @@ static const struct { uint8_t usage; uint32_t bit; } evdev_keypad[] = {
 #endif
 
 static struct {
-	int n, opened;
+	int n;
+#ifdef CTIL_HIDRAW_EVDEV
+	struct ctil_evpad map[EVDEV_MAX];
+#else
+	int opened, pads;
+#endif
 	int fd[EVDEV_MAX], kind[EVDEV_MAX], slot[EVDEV_MAX];
 	int32_t lo[EVDEV_MAX][64], hi[EVDEV_MAX][64];
-	int pads;
 	uint32_t buttons[CTIL_HID_SLOTS];
 	int16_t axis[CTIL_HID_SLOTS][6];
 	uint64_t stamp[CTIL_HID_SLOTS];
@@ -230,29 +243,57 @@ static int evdev_kind(int i)
 	return k;
 }
 
-static void evdev_add(const char *path)
+/* PATH opened as device ev.n, which it is once evdev_keep counts it -> 0, or the errno */
+static int evdev_try(const char *path)
 {
 	int fd, i = ev.n, clk = CLOCK_MONOTONIC;
-	const char *grab = CTIL_N(setting)("INPUT_GRAB");
-	if (ev.n == EVDEV_MAX || (fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
-		return;
+	if (i == EVDEV_MAX)
+		return EMFILE;
+	if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
+		return errno;
 	ev.fd[i] = fd;
 	ioctl(fd, EVIOCSCLOCKID, &clk);
 	ev.kind[i] = evdev_kind(i);
+	return 0;
+}
+
+static void evdev_keep(const char *path, int slot)
+{
+	const char *grab = CTIL_N(setting)("INPUT_GRAB");
+	if (grab && !strcmp(grab, "1") && ioctl(ev.fd[ev.n], EVIOCGRAB, 1) < 0)
+		fprintf(stderr, CTIL_NAME ": input: %s: EVIOCGRAB: %s (read beside its other readers)\n", path,
+			strerror(errno));
+	ev.slot[ev.n++] = slot;
+}
+
+#ifdef CTIL_HIDRAW_EVDEV
+
+int CTIL_N(evdev_pad_take)(const char *path, uint32_t slot, const struct ctil_evpad *map)
+{
+	int e = evdev_try(path);
+	if (e)
+		return e;
+	ev.kind[ev.n] = EVDEV_PAD;      /* hidraw.c chose the node: a pad without BTN_SOUTH (a joystick) too */
+	ev.map[ev.n] = *map;
+	evdev_keep(path, (int)slot);
+	return 0;
+}
+
+#else
+
+static void evdev_add(const char *path)
+{
+	int i = ev.n;
+	if (evdev_try(path))
+		return;
 #ifdef CTIL_EVDEV_PADS_ONLY
 	ev.kind[i] &= EVDEV_PAD;
 #endif
 	if (!ev.kind[i]) {
-		close(fd);
+		close(ev.fd[i]);
 		return;
 	}
-	if (grab && !strcmp(grab, "1") && ioctl(fd, EVIOCGRAB, 1) < 0)
-		fprintf(stderr, CTIL_NAME ": input: %s: EVIOCGRAB: %s (read beside its other readers)\n", path,
-			strerror(errno));
-	ev.slot[i] = -1;
-	if ((ev.kind[i] & EVDEV_PAD) && ev.pads < CTIL_HID_SLOTS)
-		ev.slot[i] = ev.pads++;
-	ev.n++;
+	evdev_keep(path, (ev.kind[i] & EVDEV_PAD) && ev.pads < CTIL_HID_SLOTS ? ev.pads++ : -1);
 }
 
 static void evdev_open(void)
@@ -288,6 +329,8 @@ static void evdev_open(void)
 			list && *list ? list : "/dev/input/event*: root, or the input group");
 #endif
 }
+
+#endif
 
 /* an axis's value as the state's: sticks -32768..32767, triggers 0..32767 */
 static int16_t evdev_scale(int i, int a, int32_t v, int trigger)
@@ -339,6 +382,19 @@ static void evdev_key(int i, unsigned code, int value, uint64_t ns)
 #endif
 	if (s < 0)
 		return;
+#ifdef CTIL_HIDRAW_EVDEV
+	if (ev.map[i].numbered) {
+		for (b = 0; b < (size_t)ev.map[i].keys; b++)
+			if (ev.map[i].key[b].code == code) {
+				if (value)
+					ev.buttons[s] |= ev.map[i].key[b].bit;
+				else
+					ev.buttons[s] &= ~ev.map[i].key[b].bit;
+				ev.stamp[s] = ns;
+			}
+		return;
+	}
+#endif
 	for (b = 0; b < sizeof evdev_buttons / sizeof evdev_buttons[0]; b++)
 		if (evdev_buttons[b].code == code) {
 			if (value)
@@ -399,6 +455,14 @@ static void evdev_abs(int i, unsigned code, int32_t value, uint64_t ns)
 	if (s < 0 || code >= 64)
 		return;
 	ev.stamp[s] = ns;
+#ifdef CTIL_HIDRAW_EVDEV
+	if (ev.map[i].numbered && code != ABS_HAT0X && code != ABS_HAT0Y) {
+		int a = ev.map[i].axis[code];
+		if (a >= 0)
+			ev.axis[s][a] = evdev_scale(i, (int)code, value, a >= 4);
+		return;
+	}
+#endif
 	switch (code) {
 	case ABS_X: ev.axis[s][0] = evdev_scale(i, ABS_X, value, 0); break;
 	case ABS_Y: ev.axis[s][1] = evdev_scale(i, ABS_Y, value, 0); break;
@@ -420,8 +484,10 @@ static void evdev_pump_impl(void)
 {
 	struct input_event e[64];
 	int i;
+#ifndef CTIL_HIDRAW_EVDEV
 	if (!ev.opened)
 		evdev_open();
+#endif
 	for (i = 0; i < ev.n; i++) {
 		ssize_t r;
 		if (ev.fd[i] < 0)
@@ -440,8 +506,11 @@ static void evdev_pump_impl(void)
 			/* the device went away (unplugged; a pipe's writer closed) */
 			close(ev.fd[i]);
 			ev.fd[i] = -1;
-			if (ev.slot[i] >= 0)
+			if (ev.slot[i] >= 0) {
+				/* no button and no stick stays where it was */
 				ev.buttons[ev.slot[i]] = 0;
+				memset(ev.axis[ev.slot[i]], 0, sizeof ev.axis[0]);
+			}
 #ifndef CTIL_EVDEV_PADS_ONLY
 			{
 				int sl;

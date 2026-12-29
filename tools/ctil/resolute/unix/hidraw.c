@@ -5,7 +5,8 @@
  * Zero libinput, zero libudev, zero SDL 3.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Devices: --input-dev (comma-separated paths), else /dev/hidraw0..63. Each opened device has its report
+ * Devices: --input-dev (comma-separated paths), else /dev/hidraw0..63. A path that ends in / is a folder that stands
+ * in for the root: its dev/hidraw*, dev/input/event* and sys/class/hidraw (the tests' devices). Each opened device has its report
  * descriptor queried via HIDIOCGRDESCSIZE + HIDIOCGRDESC and vendor/product via HIDIOCGRAWINFO, then parsed
  * directly by the USB HID 1.11 item decoder below into bit offsets for buttons, sticks, triggers, hat
  * switches, and (when not CTIL_HIDRAW_PADS_ONLY) keyboard bitmaps/arrays.
@@ -13,6 +14,12 @@
  * Watch: with CTIL_WAIT_IO_URING, each opened fd gets a one-shot IORING_OP_POLL_ADD (POLLIN) on a private
  * io_uring so an idle pump does zero syscalls; ready fds are drained non-blocking and re-armed. Otherwise,
  * epoll_wait(..., 0) checks all opened fds in one non-blocking call. hidraw_fd() exposes the single watch fd.
+ *
+ * A pad whose node doesn't open (a usual desktop: the nodes are root's) is said once, by the name that sysfs has for it:
+ * its descriptor is there for everybody. With CTIL_HIDRAW_EVDEV (x11_raw_hidraw, wayland_raw_hidraw) evdev.c then reads
+ * it from its event node, which is one of the same HID device's input devices in sysfs: evdev.c gets no other node, so a
+ * pad is never read twice. Both kinds take their slots from the one count here (hr.pads). A path that --input-dev names
+ * is read as it is, or said: no other node is taken for it.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -25,6 +32,10 @@
 #include <time.h>
 #include <unistd.h>
 #include <linux/hidraw.h>
+#ifdef CTIL_HIDRAW_EVDEV
+#include <dirent.h>
+#include <linux/input.h>
+#endif
 
 #ifdef CTIL_WAIT_IO_URING
 #include <poll.h>
@@ -36,6 +47,12 @@
 #include "../hid/hid.h"
 #include "../hid/hidpad.h"
 #include "../common/setting.h" /* --input-dev: the platform's store */
+#ifdef CTIL_HIDRAW_EVDEV
+#ifndef CTIL_HIDRAW_PADS_ONLY
+#error "CTIL_HIDRAW_EVDEV is for the pads-only form (CTIL_HIDRAW_PADS_ONLY)"
+#endif
+#include "../hid/evpad.h"
+#endif
 
 enum {
 	HR_MAX_DEV = 32,
@@ -65,6 +82,8 @@ struct hr_btn {
 	uint8_t report_id;
 	uint16_t bit_off;
 	uint8_t bit_size;
+	uint16_t page;
+	uint16_t usage;
 	uint32_t mask;
 };
 
@@ -401,6 +420,8 @@ static void hr_parse_desc(struct hr_dev *dev, const uint8_t *desc, uint32_t len,
 									b->report_id = g.rep_id;
 									b->bit_off = (uint16_t)boff;
 									b->bit_size = (uint8_t)g.rep_size;
+									b->page = page;
+									b->usage = usage;
 									b->mask = bmask;
 								} else if (page == 0x01u) {
 									if (usage == 0x30u)
@@ -745,58 +766,265 @@ static int hr_attach_fd(int fd, const uint8_t *desc, uint32_t desc_len, uint16_t
 	return i;
 }
 
-static void hidraw_add(const char *path)
+/* ---- a device by its number, as sysfs has it: ROOT/sys/class/hidraw/hidrawN/device is the HID device ---- */
+
+enum { HR_PATH = 512 };
+
+/* a small file of hidrawN's HID device into BUF, which it ends with a 0 -> its bytes, or -1 */
+static int hr_sysfs(const char *root, int n, const char *file, char *buf, int size)
+{
+	char path[HR_PATH];
+	int fd, len = 0;
+	if (snprintf(path, sizeof path, "%ssys/class/hidraw/hidraw%d/device/%s", root, n, file) >= (int)sizeof path)
+		return -1;
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	while (len < size - 1) {
+		ssize_t r = read(fd, buf + len, (size_t)(size - 1 - len));
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			break;
+		len += (int)r;
+	}
+	close(fd);
+	buf[len] = 0;
+	return len;
+}
+
+/* hidrawN's descriptor parsed from sysfs, and its name -> 0, or -1 when sysfs doesn't show the device */
+static int hr_sysfs_dev(const char *root, int n, struct hr_dev *dev, char name[128])
+{
+	char desc[HID_MAX_DESCRIPTOR_SIZE + 1], ue[1024];
+	unsigned bus, vid = 0, pid = 0;
+	const char *s;
+	int k = 0, len = hr_sysfs(root, n, "report_descriptor", desc, (int)sizeof desc);
+	if (len <= 0)
+		return -1;
+	if (hr_sysfs(root, n, "uevent", ue, (int)sizeof ue) < 0)
+		ue[0] = 0;
+	if ((s = strstr(ue, "HID_ID=")) != NULL && sscanf(s, "HID_ID=%x:%x:%x", &bus, &vid, &pid) != 3)
+		vid = pid = 0;
+	if ((s = strstr(ue, "HID_NAME=")) != NULL)
+		for (s += 9; *s && *s != '\n' && k < 127; s++)
+			name[k++] = (unsigned char)*s < 32 || *s == 127 ? '?' : *s;
+	name[k] = 0;
+	hr_parse_desc(dev, (const uint8_t *)desc, (uint32_t)len, (uint16_t)vid, (uint16_t)pid);
+	return 0;
+}
+
+#ifdef CTIL_HIDRAW_EVDEV
+
+/* the code that the kernel's hid-input gives button USAGE (1..16) of a pad: numbered from BASE [LINUX-HIDINPUT] */
+#define HR_KEY(base, usage) ((unsigned)(base) + (usage) - 1u)
+
+/* bit N of a capability file of an input device: hex words of a long each, the highest first */
+static int hr_cap(const char *hex, unsigned n)
+{
+	const char *end = hex + strcspn(hex, "\n"), *p = end;
+	unsigned word = n / (8u * (unsigned)sizeof(long));
+	for (;;) {
+		while (p > hex && p[-1] != ' ')
+			p--;
+		if (!word--)
+			break;
+		if (p == hex)
+			return 0;
+		p--;
+	}
+	return (int)(strtoul(p, NULL, 16) >> (n % (8u * (unsigned)sizeof(long))) & 1u);
+}
+
+/* is input device INPUT of hidrawN the pad among them? A pad has a pad's first button (a joystick's, too) and an axis.
+   A touchpad, a keyboard and a mouse of the same device have no such button; its motion sensor says what it is */
+static int hr_is_pad(const char *root, int n, const char *input, char key[512])
+{
+	char file[300], prop[64], abs[64];
+	snprintf(file, sizeof file, "input/%.32s/capabilities/key", input);
+	if (hr_sysfs(root, n, file, key, 512) < 0 || (!hr_cap(key, BTN_SOUTH) && !hr_cap(key, BTN_TRIGGER)))
+		return 0;
+	snprintf(file, sizeof file, "input/%.32s/capabilities/abs", input);
+	if (hr_sysfs(root, n, file, abs, (int)sizeof abs) < 0 || !abs[strspn(abs, "0 \n")])
+		return 0;
+	snprintf(file, sizeof file, "input/%.32s/properties", input);
+	return hr_sysfs(root, n, file, prop, (int)sizeof prop) < 0 || !hr_cap(prop, INPUT_PROP_ACCELEROMETER);
+}
+
+/* the number of hidrawN's pad event node, the lowest when there are two (a slot is one pad), and its keys -> or -1 */
+static int hr_event_of(const char *root, int n, char key[512])
+{
+	char path[HR_PATH], k[512];
+	struct dirent *de, *ee;
+	DIR *d, *e;
+	int best = -1;
+	if (snprintf(path, sizeof path, "%ssys/class/hidraw/hidraw%d/device/input", root, n) >= (int)sizeof path ||
+	    !(d = opendir(path)))
+		return -1;
+	while ((de = readdir(d)) != NULL) {
+		if (strncmp(de->d_name, "input", 5) != 0 || strlen(de->d_name) > 32 || !hr_is_pad(root, n, de->d_name, k))
+			continue;
+		if (snprintf(path, sizeof path, "%ssys/class/hidraw/hidraw%d/device/input/%s", root, n, de->d_name) >=
+		    (int)sizeof path || !(e = opendir(path)))
+			continue;
+		while ((ee = readdir(e)) != NULL) {
+			int ev;
+			if (sscanf(ee->d_name, "event%d", &ev) == 1 && ev >= 0 && (best < 0 || ev < best)) {
+				best = ev;
+				memcpy(key, k, sizeof k);
+			}
+		}
+		closedir(e);
+	}
+	closedir(d);
+	return best;
+}
+
+/* do the keys KEY of the event node have a code from BASE for each of DEV's buttons? Then the driver numbered them as the
+   device has them. One that names them by place has no key for some of these numbers (3 is BTN_C, which is no place) */
+static int hr_numbered(const struct hr_dev *dev, const char *key, unsigned base)
+{
+	int i, any = 0;
+	for (i = 0; i < dev->nbtns; i++)
+		if (dev->btns[i].page == 0x09u) {
+			any = 1;
+			if (!hr_cap(key, HR_KEY(base, dev->btns[i].usage)))
+				return 0;
+		}
+	return any;
+}
+
+/* the event codes of DEV read as its reports would be: the same button and the same axis, whichever node opens */
+static void hr_event_map(const struct hr_dev *dev, const char *key, struct ctil_evpad *map)
+{
+	unsigned base = hr_numbered(dev, key, BTN_GAMEPAD) ? BTN_GAMEPAD : hr_numbered(dev, key, BTN_JOYSTICK) ? BTN_JOYSTICK : 0;
+	int i;
+	memset(map, 0, sizeof *map);
+	memset(map->axis, -1, sizeof map->axis);
+	if (!base)
+		return;
+	map->numbered = 1;
+	for (i = 0; i < dev->nbtns && map->keys < CTIL_EVPAD_KEYS; i++) {
+		const struct hr_btn *b = &dev->btns[i];
+		unsigned code = b->page == 0x09u ? HR_KEY(base, b->usage)
+			: b->page == 0x0Cu ? (b->usage == 0x223u ? KEY_HOMEPAGE : KEY_BACK) : 0;
+		if (!code)
+			continue;       /* a d-pad of four usages comes as the hat's axes */
+		map->key[map->keys].code = (uint16_t)code;
+		map->key[map->keys++].bit = b->mask;
+	}
+	for (i = 0; i < 6; i++) {
+		const struct hr_field *f = &dev->axis[i];
+		if (f->present)
+			map->axis[f->page == 0x02u ? (f->usage == 0xC5u ? ABS_BRAKE : ABS_GAS) : f->usage & 0xFu] = (int8_t)i;
+	}
+}
+
+#endif
+
+/* hidrawN, the node PATH, didn't open (ERR): said when it is a pad, and read through its event node where that opens */
+static void hr_shut(const char *root, int n, const char *path, int err)
+{
+	struct hr_dev dev;
+	char name[128], then[HR_PATH + 128] = "";
+	if (hr_sysfs_dev(root, n, &dev, name) < 0 || !(dev.kind & HR_KIND_PAD))
+		return;
+#ifdef CTIL_HIDRAW_EVDEV
+	{
+		char key[512], event[HR_PATH];
+		struct ctil_evpad map;
+		int e = hr_event_of(root, n, key);
+		if (e < 0)
+			snprintf(then, sizeof then, ", and it has no event node");
+		else if (hr.pads >= CTIL_HID_SLOTS)
+			snprintf(then, sizeof then, ", and every slot has a pad");
+		else if (snprintf(event, sizeof event, "%sdev/input/event%d", root, e) < (int)sizeof event) {
+			hr_event_map(&dev, key, &map);
+			e = CTIL_N(evdev_pad_take)(event, (uint32_t)hr.pads, &map);
+			if (!e) {
+				hr.pads++;
+				fprintf(stderr, CTIL_NAME ": input: pad %s (%04x:%04x): %s: %s: read through %s\n", name,
+					(unsigned)dev.vid, (unsigned)dev.pid, path, strerror(err), event);
+				return;
+			}
+			snprintf(then, sizeof then, ", and %s: %s", event, strerror(e));
+		}
+	}
+#endif
+	fprintf(stderr, CTIL_NAME ": input: pad %s (%04x:%04x): %s: %s%s: not read (a udev rule for the pad opens its node)\n",
+		name, (unsigned)dev.vid, (unsigned)dev.pid, path, strerror(err), then);
+}
+
+/* the node PATH opened and read -> 0, or the errno of the open. ROOT: the root it is hidrawN of, or NULL (a path given) */
+static int hidraw_add(const char *path, const char *root, int n)
 {
 	int fd, dsize = 0;
 	struct hidraw_report_descriptor rdesc;
 	struct hidraw_devinfo info;
 	if (hr.n >= HR_MAX_DEV)
-		return;
+		return 0;
 	fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0)
-		return;
-	if (ioctl(fd, HIDIOCGRDESCSIZE, &dsize) < 0 || dsize <= 0 || dsize > HID_MAX_DESCRIPTOR_SIZE) {
-		close(fd);
-		return;
-	}
+		return errno;
 	memset(&rdesc, 0, sizeof rdesc);
-	rdesc.size = (uint32_t)dsize;
-	if (ioctl(fd, HIDIOCGRDESC, &rdesc) < 0) {
-		close(fd);
-		return;
-	}
 	memset(&info, 0, sizeof info);
-	if (ioctl(fd, HIDIOCGRAWINFO, &info) < 0)
-		memset(&info, 0, sizeof info);
+	if (ioctl(fd, HIDIOCGRDESCSIZE, &dsize) < 0) {
+		/* a pipe in a test's folder doesn't answer: sysfs does */
+		int len = errno == ENOTTY && root ? hr_sysfs(root, n, "report_descriptor", (char *)rdesc.value,
+			(int)sizeof rdesc.value) : -1;
+		if (len <= 0) {
+			close(fd);
+			return 0;
+		}
+		rdesc.size = (uint32_t)len;
+	} else {
+		rdesc.size = (uint32_t)dsize;
+		if (dsize <= 0 || dsize > HID_MAX_DESCRIPTOR_SIZE || ioctl(fd, HIDIOCGRDESC, &rdesc) < 0) {
+			close(fd);
+			return 0;
+		}
+		if (ioctl(fd, HIDIOCGRAWINFO, &info) < 0)
+			memset(&info, 0, sizeof info);
+	}
 	if (hr_attach_fd(fd, rdesc.value, rdesc.size, (uint16_t)info.vendor, (uint16_t)info.product) < 0)
 		close(fd);
+	return 0;
+}
+
+/* every hidraw node under ROOT, which ends in / */
+static void hidraw_scan(const char *root)
+{
+	char path[HR_PATH];
+	int i, e;
+	for (i = 0; i < HIDRAW_MAX_DEVICES && hr.n < HR_MAX_DEV; i++)
+		if (snprintf(path, sizeof path, "%sdev/hidraw%d", root, i) < (int)sizeof path &&
+		    (e = hidraw_add(path, root, i)) != 0)
+			hr_shut(root, i, path, e);
 }
 
 static void hidraw_open(void)
 {
-	const char *list = CTIL_N(setting)("INPUT_DEV");
+	const char *list = CTIL_N(setting)("INPUT_DEV"), *l = list;
 	char path[256];
-	int i;
+	int e;
 	hr.opened = 1;
 	hr_watch_init();
-	if (list && *list) {
-		while (*list) {
-			size_t n = strcspn(list, ",");
-			if (n && n < sizeof path) {
-				memcpy(path, list, n);
-				path[n] = 0;
-				hidraw_add(path);
-			}
-			list += n + (list[n] == ',');
+	if (!list || !*list)
+		hidraw_scan("/");
+	while (l && *l) {
+		size_t n = strcspn(l, ",");
+		if (n && n < sizeof path) {
+			memcpy(path, l, n);
+			path[n] = 0;
+			if (path[n - 1] == '/')
+				hidraw_scan(path);
+			else if ((e = hidraw_add(path, NULL, 0)) != 0)
+				fprintf(stderr, CTIL_NAME ": input: %s: %s\n", path, strerror(e));
 		}
-	} else {
-		for (i = 0; i < HIDRAW_MAX_DEVICES && hr.n < HR_MAX_DEV; i++) {
-			snprintf(path, sizeof path, "/dev/hidraw%d", i);
-			hidraw_add(path);
-		}
+		l += n + (l[n] == ',');
 	}
 #ifdef CTIL_HIDRAW_PADS_ONLY
-	if (!hr.n && list && *list)
+	if (!hr.n && !hr.pads && list && *list)
 		fprintf(stderr, CTIL_NAME ": input: no hidraw gamepad opened (%s)\n", list);
 #else
 	if (!hr.n)
@@ -862,7 +1090,8 @@ static int hidraw_pad_impl(uint32_t slot, uint32_t *digital, int16_t axis[6])
 	return any ? 0 : -1;
 }
 
-/* Single watch fd for a multiplexed frame wait (ring.fd or epoll fd), or -1. */
+/* Single watch fd for a multiplexed frame wait (ring.fd or epoll fd), or -1. A pad read through evdev.c isn't in it: its
+   descriptor is one of evdev_fds. */
 int CTIL_N(hidraw_fd)(void)
 {
 #ifdef CTIL_WAIT_IO_URING
@@ -877,16 +1106,29 @@ int CTIL_N(hidraw_fd)(void)
 void CTIL_N(hidraw_pad_pump)(void)
 {
 	hidraw_pump_impl();
+#ifdef CTIL_HIDRAW_EVDEV
+	CTIL_N(evdev_pad_pump)();
+#endif
 }
 
 int CTIL_N(hidraw_pad_read)(uint32_t slot, uint32_t *digital, int16_t axis[6])
 {
-	return hidraw_pad_impl(slot, digital, axis);
+	int r = hidraw_pad_impl(slot, digital, axis);
+#ifdef CTIL_HIDRAW_EVDEV
+	if (r < 0)
+		r = CTIL_N(evdev_pad_read)(slot, digital, axis);
+#endif
+	return r;
 }
 
 uint64_t CTIL_N(hidraw_pad_stamp)(uint32_t slot)
 {
-	return slot < CTIL_HID_SLOTS ? hr.stamp[slot] : 0;
+	uint64_t ns = slot < CTIL_HID_SLOTS ? hr.stamp[slot] : 0;
+#ifdef CTIL_HIDRAW_EVDEV
+	if (!ns)        /* a slot is one device's: the other file's stamp for it stays 0 */
+		ns = CTIL_N(evdev_pad_stamp)(slot);
+#endif
+	return ns;
 }
 
 #else

@@ -492,6 +492,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND XSPE_HAVE_HIDRAW)
     target_compile_options(hid_linux_hidraw_pads PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
     add_test(NAME hid_linux_hidraw_pads COMMAND hid_linux_hidraw_pads)
 
+    # a pad whose hidraw node doesn't open, read through its event node: the two files as x11_raw_hidraw's and
+    # wayland_raw_hidraw's kits link them (CTIL_HIDRAW_EVDEV), on a folder of devices
+    add_executable(hid_linux_padnode ${CMAKE_CURRENT_LIST_DIR}/padnode.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/hidraw.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/evdev.c)
+    target_include_directories(hid_linux_padnode PRIVATE ${hid_linux_inc})
+    target_compile_definitions(hid_linux_padnode PRIVATE CTIL_PREFIX=t_ CTIL_HIDRAW_PADS_ONLY CTIL_HIDRAW_EVDEV)
+    target_compile_options(hid_linux_padnode PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    add_test(NAME hid_linux_padnode COMMAND hid_linux_padnode)
+
     if(NOT DEFINED XSPE_HOST_AVAIL_XSPE_WAIT_HOST_io_uring OR XSPE_HOST_AVAIL_XSPE_WAIT_HOST_io_uring)
         add_executable(hid_linux_hidraw_iouring ${CMAKE_CURRENT_LIST_DIR}/hidlinux.c)
         target_include_directories(hid_linux_hidraw_iouring PRIVATE ${hid_linux_inc})
