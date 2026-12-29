@@ -1,0 +1,10 @@
+jumps: r6 000000000000015F same, entered 3, new traces 1, new regions 0, whole drops 0
+jumps, warm: r6 000000000000015F same, entered 1, new traces 0, new regions 0, whole drops 0
+jumps, 3 instructions a run: r6 000000000000015F same, entered 50, new traces 5, new regions 0, whole drops 0
+jumps, to the piece above: pc 00010200, ran 18 same
+jumps, to the piece below: pc 00010000, ran 20 same
+if and else: r6 00000000006FC23A same, entered 3, new traces 0, new regions 1, whole drops 0
+if and else, warm: r6 00000000006FC23A same, entered 1, new traces 0, new regions 0, whole drops 0
+calls: r6 00000000000000B4 same, entered 6, new traces 0, new regions 0, whole drops 0
+another piece: r6 0000000000000327 same, entered 1, new traces 1, new regions 0, whole drops 0
+if and else, still there: r6 00000000006FC23A same, entered 1, new traces 0, new regions 0, whole drops 0
