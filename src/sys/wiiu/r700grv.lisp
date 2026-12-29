@@ -26,7 +26,7 @@
     #:r7p-ps-cntl #:r7p-nps-in #:r7p-ps-in0 #:r7p-ps-in1 #:r7p-cb-mask
     #:r7p-be-ubo #:r7p-rect-p #:r7p-tex-dim #:r7p-loop-val
     #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg
-    #:r7p-so-mask #:r7p-so-dwords #:r7p-so-slot-idx #:r7p-so-slot-comp
+    #:r7p-so-enable #:r7p-so-mask #:r7p-so-stride #:r7p-so-dwords #:r7p-so-slot-idx #:r7p-so-slot-comp
     #:r7p-why #:r7p-failed-op #:r7p-fail-pc
     #:*r700grv-iface* #:r700grv-reset-prog #:r700grv-translate
     #:r700grv-scan-tex-mask #:r700grv-say-why))
@@ -86,7 +86,10 @@
   (tex-mask 0 :type u32)
   (uses-ureg 0 :type u8)
   ;; Stream-out outputs discovered from CF_INST_MEM_STREAM0..3
+  (so-enable 1 :type u8)
   (so-mask 0 :type u32)
+  (so-stride (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+             :type (simple-array (unsigned-byte 32) (4)))
   (so-dwords (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
              :type (simple-array (unsigned-byte 32) (4)))
   (so-slot-idx (make-array 512 :element-type '(unsigned-byte 8) :initial-element #xFF)
@@ -102,7 +105,8 @@
 (defvar *r700grv-iface* (make-shade-iface))
 
 ;; Run-time SSA register & control-flow arenas (zero per-shader allocation)
-(declaim (type (simple-array (unsigned-byte 32) (512)) *r7g-gpr*)
+(declaim (type (simple-array (unsigned-byte 32) (512)) *r7g-gpr* *r7g-so-val*)
+         (type (simple-array (unsigned-byte 8) (512)) *r7g-so-written*)
          (type (simple-array (unsigned-byte 32) (384)) *r7g-rect-val*)
          (type (simple-array (unsigned-byte 8) (32)) *r7g-rect-mask*)
          (type (simple-array (unsigned-byte 32) (4)) *r7g-pv* *r7g-ar* *r7g-grad-h* *r7g-grad-v*)
@@ -119,6 +123,8 @@
                *r7g-stage* *r7g-tbl-base* *r7g-be-ubo* *r7g-in-count* *r7g-out-count*
                *r7g-rect-on* *r7g-rect-pass* *r7g-rect-used* *r7g-rect-pos-slot*))
 (defvar *r7g-gpr* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-so-val* (make-array 512 :element-type '(unsigned-byte 32) :initial-element +grv-none+))
+(defvar *r7g-so-written* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *r7g-rect-val* (make-array 384 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-rect-mask* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *r7g-pv* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -176,12 +182,16 @@
         (r7p-ps-in0 p) 0 (r7p-ps-in1 p) 0 (r7p-cb-mask p) #xF
         (r7p-be-ubo p) 0 (r7p-rect-p p) 0
         (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0
-        (r7p-so-mask p) 0
+        (r7p-so-enable p) 1 (r7p-so-mask p) 0
         (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0)
-  (dotimes (i 4) (setf (aref (r7p-so-dwords p) i) 0))
+  (dotimes (i 4)
+    (setf (aref (r7p-so-stride p) i) 0
+          (aref (r7p-so-dwords p) i) 0))
   (dotimes (i 512)
     (setf (aref (r7p-so-slot-idx p) i) #xFF
-          (aref (r7p-so-slot-comp p) i) #xFF))
+          (aref (r7p-so-slot-comp p) i) #xFF
+          (aref *r7g-so-val* i) +grv-none+
+          (aref *r7g-so-written* i) 0))
   (dotimes (i 32)
     (setf (aref (r7p-sem-map p) i) #xFF
           (aref (r7p-ps-cntl p) i) 0
@@ -1457,17 +1467,78 @@
             (let ((dw (+ base-dw c)))
               (declare (type u32 dw))
               (when (< dw 128)
-                (let* ((vidx (+ 128 (* stream 32) (ash dw -2)))
-                       (vcomp (logand dw 3))
-                       (sl (r7g-alloc-output (gfx-code shade-slot varying) vidx))
-                       (si (+ (* stream 128) dw)))
-                  (declare (type u32 vidx vcomp sl si))
-                  (r7g-emit-output sl vcomp (r7g-gpr-get reg c))
-                  (setf (r7p-so-mask p) (logior (r7p-so-mask p) (ash 1 stream))
+                (let ((si (+ (* stream 128) dw)))
+                  (declare (type u32 si))
+                  (setf (aref *r7g-so-val* si) (r7g-gpr-get reg c)
+                        (aref *r7g-so-written* si) 1
+                        (r7p-so-mask p) (logior (r7p-so-mask p) (ash 1 stream))
                         (aref (r7p-so-dwords p) stream) (max (aref (r7p-so-dwords p) stream) (+ dw 1))
-                        (aref (r7p-so-slot-idx p) si) vidx
-                        (aref (r7p-so-slot-comp p) si) vcomp))))))))
+                        (aref (r7p-so-slot-idx p) si) (wrap 8 (ash dw -2))
+                        (aref (r7p-so-slot-comp p) si) (wrap 8 (logand dw 3))))))))))
     1))
+
+(defun r7g-emit-so-stores (p)
+  "Emit bounds-checked core:grv SSBO stores (bindings 8..11, params binding 12) for MEM_STREAM0..3 -> 1 or 0."
+  (declare (type r700-prog p))
+  (let ((has-pos 0))
+    (declare (type u8 has-pos))
+    (dotimes (i *r7g-out-count*)
+      (when (= (aref (sif-out-kind *r700grv-iface*) i) (gfx-code shade-slot position))
+        (setq has-pos 1)))
+    (when (= has-pos 0)
+      (let ((sl (r7g-alloc-output (gfx-code shade-slot position) 0)))
+        (declare (type u32 sl))
+        (when (>= sl 32)
+          (setf (r7p-why p) +r7g-why-full+)
+          (return-from r7g-emit-so-stores 0))
+        (r7g-emit-output sl 0 (r7g-c 0))
+        (r7g-emit-output sl 1 (r7g-c 0))
+        (r7g-emit-output sl 2 (r7g-c 0))
+        (r7g-emit-output sl 3 (r7g-c #x3F800000)))))
+  (when (= (r7p-so-enable p) 0) (return-from r7g-emit-so-stores 1))
+  (let* ((vsl (r7g-alloc-input (gfx-code shade-slot vertex-id) 0 0))
+         (isl (r7g-alloc-input (gfx-code shade-slot instance-id) 0 0)))
+    (declare (type u32 vsl isl))
+    (when (or (>= vsl 32) (>= isl 32))
+      (setf (r7p-why p) +r7g-why-full+)
+      (return-from r7g-emit-so-stores 0))
+    (let ((vid (r7g-input-node vsl 0))
+          (iid (r7g-input-node isl 0))
+          (s12 (grv "state0" :imm 12)))
+      (declare (type u32 vid iid s12))
+      (dotimes (b 4)
+        (let* ((dws (aref (r7p-so-dwords p) b))
+               (st0 (aref (r7p-so-stride p) b))
+               (st (if (> st0 0) st0 (* dws 4))))
+          (declare (type u32 dws st0 st))
+          (when (and (> dws 0) (> st 0))
+            (let* ((base (grv "load" s12 (r7g-c (* 4 b)) :imm 12))
+                   (lb (grv "load" s12 (r7g-c (+ 16 (* 4 b))) :imm 12))
+                   (ist (grv "load" s12 (r7g-c (+ 32 (* 4 b))) :imm 12))
+                   (vo (grv "add" (grv "add" base (grv "mul" vid (r7g-c st)))
+                                  (grv "mul" iid ist)))
+                   (sb (grv "state0" :imm (+ 8 b)))
+                   (sbase (* b 128))
+                   (lim (min 128 dws)))
+              (declare (type u32 base lb ist vo sb sbase lim))
+              (dotimes (dw lim)
+                (let ((si (+ sbase dw)))
+                  (declare (type u32 si))
+                  (when (/= (aref *r7g-so-written* si) 0)
+                    (let* ((addr (grv "add" vo (r7g-c (* 4 dw))))
+                           (ok (grv "ult" addr lb))
+                           (rt (grv-region-open))
+                           (stn (grv "store" sb addr (aref *r7g-so-val* si) :imm (+ 8 b))))
+                      (declare (type u32 addr ok rt stn))
+                      (grv-stage 0 stn)
+                      (grv-region-close rt 1)
+                      (let ((re (grv-region-open)))
+                        (declare (type u32 re))
+                        (grv-stage 0 sb)
+                        (grv-region-close re 1)
+                        (setq sb (grv-out (grv-gamma ok rt re) 0 +grv-state+)))))))
+              (grv-root sb)))))))
+  (if (/= *grv-full* 0) (progn (setf (r7p-why p) +r7g-why-full+) 0) 1))
 
 ;;; ---- Control-flow program walk (CF_WORD / CF_ALU / CF_ALLOC_EXPORT + structured theta loops) --
 
@@ -1947,7 +2018,9 @@
   (dotimes (i 4) (setf (aref (r7p-so-dwords p) i) 0))
   (dotimes (i 512)
     (setf (aref (r7p-so-slot-idx p) i) #xFF
-          (aref (r7p-so-slot-comp p) i) #xFF))
+          (aref (r7p-so-slot-comp p) i) #xFF
+          (aref *r7g-so-val* i) +grv-none+
+          (aref *r7g-so-written* i) 0))
   (when (< (r7p-nwords p) 2)
     (setf (r7p-why p) +r7g-why-empty+)
     (return-from r700grv-translate 0))
@@ -2012,18 +2085,8 @@
               (when (and (= ok 1) (/= *grv-full* 0)) (setf (r7p-why p) +r7g-why-full+))
               (return-from r700grv-translate 0))
             (when (and (= (r7p-stage p) 0) (/= (r7p-so-mask p) 0))
-              (let ((has-pos 0))
-                (declare (type u8 has-pos))
-                (dotimes (i *r7g-out-count*)
-                  (when (= (aref (sif-out-kind *r700grv-iface*) i) (gfx-code shade-slot position))
-                    (setq has-pos 1)))
-                (when (= has-pos 0)
-                  (let ((sl (r7g-alloc-output (gfx-code shade-slot position) 0)))
-                    (declare (type u32 sl))
-                    (r7g-emit-output sl 0 (r7g-c 0))
-                    (r7g-emit-output sl 1 (r7g-c 0))
-                    (r7g-emit-output sl 2 (r7g-c 0))
-                    (r7g-emit-output sl 3 (r7g-c #x3F800000))))))
+              (when (= (r7g-emit-so-stores p) 0)
+                (return-from r700grv-translate 0)))
             (grv-root *r7g-out-st*)
             1)))))
 

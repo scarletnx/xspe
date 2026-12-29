@@ -516,32 +516,52 @@
     (chk "so-translate-ok" (r700grv-translate p) 1)
     (chk "so-mask" (r7p-so-mask p) 1)
     (chk "so-dwords0" (aref (r7p-so-dwords p) 0) 3)
-    (chk "so-slot0-idx" (aref (r7p-so-slot-idx p) 0) 128)
+    (chk "so-slot0-idx" (aref (r7p-so-slot-idx p) 0) 0)
     (chk "so-slot0-comp" (aref (r7p-so-slot-comp p) 0) 0)
-    (chk "so-slot2-idx" (aref (r7p-so-slot-idx p) 2) 128)
+    (chk "so-slot2-idx" (aref (r7p-so-slot-idx p) 2) 0)
     (chk "so-slot2-comp" (aref (r7p-so-slot-comp p) 2) 2)
-    ;; Dummy EXPORT_POS must be added when VS has stream-out and no explicit POS0 export
-    (let ((has-pos 0)
+    ;; Dummy EXPORT_POS must be added when VS has stream-out and no explicit POS0 export,
+    ;; and MEM_STREAM0 must NOT emit synthetic rasterizer varying outputs (VUID-06672).
+    (let ((has-pos 0) (n-var 0)
           (used (core:sif-out-used *r700grv-iface*)))
       (dotimes (i 32)
-        (when (and (/= (logand used (ash 1 i)) 0)
-                   (= (aref (core:sif-out-kind *r700grv-iface*) i) (gfx-code shade-slot position)))
-          (setq has-pos 1)))
-      (chk "so-dummy-pos" has-pos 1))
-    ;; Lower stream-out graph via core:grv-so-load-from-gfx and compile to SPIR-V
+        (when (/= (logand used (ash 1 i)) 0)
+          (when (= (aref (core:sif-out-kind *r700grv-iface*) i) (gfx-code shade-slot position))
+            (setq has-pos 1))
+          (when (= (aref (core:sif-out-kind *r700grv-iface*) i) (gfx-code shade-slot varying))
+            (setq n-var (+ n-var 1)))))
+      (chk "so-dummy-pos" has-pos 1)
+      (chk "so-no-synth-varying" n-var 0))
+    ;; Arm Set 2 routing for bindings 8..12 and compile direct MEM_STREAM0 SSBO stores to SPIR-V
     (let ((g (make-gfx)))
       (setf (gfx-ref g stream-out enable) 1
             (gfx-ref g stream-out-buffer 0 stride) 12
             (gfx-ref g stream-out-buffer 0 comp-count) 3)
-      (dotimes (k 3)
-        (setf (gfx-ref g stream-out-slot k kind) (gfx-code shade-slot varying)
-              (gfx-ref g stream-out-slot k index) (aref (r7p-so-slot-idx p) k)
-              (gfx-ref g stream-out-slot k comp) (aref (r7p-so-slot-comp p) k)))
       (core:grv-so-load-from-gfx g *r700grv-iface*)
+      (setq core::*grv-so-applied* 1)
       (let ((nw (compile-to-spv (gfx-code shade-stage vertex))))
         (core:grv-so-clear)
         (chk-true "so-spv-ok" (> nw 30))
-        (chk "so-spv-why" isel::*grvspv-why* 0)))
+        (chk "so-spv-why" isel::*grvspv-why* 0)
+        ;; Verify SPIR-V has Set 2 + Binding 8 + Binding 12 and zero Location >= 32 (VUID-06672)
+        (let ((i 5) (bad-loc 0) (has-set2 0) (has-b8 0) (has-b12 0))
+          (loop while (< i nw) do
+            (let* ((hdr (aref isel:*gs-words* i))
+                   (op (logand hdr #xFFFF))
+                   (wc (ash hdr -16)))
+              (when (= wc 0) (return))
+              (when (and (= op 71) (>= wc 4)) ; OpDecorate
+                (let ((dec (aref isel:*gs-words* (+ i 2)))
+                      (val (aref isel:*gs-words* (+ i 3))))
+                  (when (and (= dec 30) (>= val 32)) (setq bad-loc (+ bad-loc 1))) ; Location
+                  (when (and (= dec 34) (= val 2)) (setq has-set2 1))              ; DescriptorSet 2
+                  (when (and (= dec 33) (= val 8)) (setq has-b8 1))                ; Binding 8
+                  (when (and (= dec 33) (= val 12)) (setq has-b12 1))))            ; Binding 12
+              (setq i (+ i wc))))
+          (chk "so-spv-no-bad-loc" bad-loc 0)
+          (chk "so-spv-set2" has-set2 1)
+          (chk "so-spv-bind8" has-b8 1)
+          (chk "so-spv-bind12" has-b12 1))))
     ;; Refusal check: rw_rel=1 on CF_INST_MEM_STREAM0 must refuse explicitly
     (setf (aref (r7p-words p) 2) (r700-word cf_alloc_export_word0 :array_base 0 :type 0 :rw_gpr 1 :rw_rel 1 :elem_size 2))
     (chk "so-rel-refuse" (r700grv-translate p) 0)

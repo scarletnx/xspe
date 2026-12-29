@@ -9036,16 +9036,20 @@ void CTIL_N(host_vkp_so_barrier)(uint64_t cb_h, uint64_t buf_h)
 		return;
 	memset(&bb, 0, sizeof bb);
 	bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-	bb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-	bb.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+	bb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT |
+			   VK_ACCESS_TRANSFER_READ_BIT;
+	bb.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+			   VK_ACCESS_TRANSFER_READ_BIT;
 	bb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	bb.buffer = b;
 	bb.offset = 0;
 	bb.size = VK_WHOLE_SIZE;
 	vkCmdPipelineBarrier(cb,
-			     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
-			     VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+			     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
+			     VK_PIPELINE_STAGE_TRANSFER_BIT,
+			     VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+			     VK_PIPELINE_STAGE_TRANSFER_BIT,
 			     0, 0, NULL, 1, &bb, 0, NULL);
 }
 
@@ -9059,7 +9063,7 @@ uint32_t CTIL_N(host_vkp_so_copy_to_upload)(uint64_t cb_h, uint64_t buf_h, uint6
 	uint32_t i, chunk, local;
 	if (!P.open || !cb || !src || bytes == 0 || !P.up_chunk)
 		return 0;
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < PRESENT_SO_BUFS; i++)
 		if (P.so_bufs[i].buf == src) {
 			src_sz = P.so_bufs[i].sz;
 			break;

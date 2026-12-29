@@ -391,15 +391,30 @@
         (let ((prog (r700grv:make-r700-prog :stage 0)))
           (setf (aref *wiiu-vs-so-stride* 0) 24
                 (aref (r700grv:r7p-so-dwords prog) 0) 6
-                (aref (r700grv:r7p-so-slot-idx prog) 0) 128
+                (aref (r700grv:r7p-so-slot-idx prog) 0) 0
                 (aref (r700grv:r7p-so-slot-comp prog) 0) 0
-                (aref (r700grv:r7p-so-slot-idx prog) 5) 129
+                (aref (r700grv:r7p-so-slot-idx prog) 5) 1
                 (aref (r700grv:r7p-so-slot-comp prog) 5) 1)
           (wiiu-fill-gfx-so-layout g prog)
           (chk "so-gfx-stride" (gfx-ref g stream-out-buffer 0 stride) 24)
           (chk "so-gfx-cc" (gfx-ref g stream-out-buffer 0 comp-count) 6)
-          (chk "so-gfx-slot0" (gfx-ref g stream-out-slot 0 index) 128)
-          (chk "so-gfx-slot5-idx" (gfx-ref g stream-out-slot 5 index) 129)
-          (chk "so-gfx-slot5-comp" (gfx-ref g stream-out-slot 5 comp) 1))))
+          (chk "so-gfx-slot0" (gfx-ref g stream-out-slot 0 index) 0)
+          (chk "so-gfx-slot5-idx" (gfx-ref g stream-out-slot 5 index) 1)
+          (chk "so-gfx-slot5-comp" (gfx-ref g stream-out-slot 5 comp) 1))
+        ;; wiiu-vk-so-finish clamps nwp to sub-range end-lim (base-delta + *gx2-so-size*[b])
+        (core:gfx-so-reset)
+        (let ((slot (core:gfx-so-alloc #x10400000 4096)))
+          (setf (aref *wiiu-vk-so-slots* 0) slot
+                (aref *wiiu-vs-so-stride* 0) 24
+                (aref *gx2-so-addr* 0) #x10400100
+                (aref *gx2-so-size* 0) 256
+                (aref core:*gfx-so-write-ptr* slot) #x100)
+          (sys.wiiu::wiiu-vk-so-finish 100)
+          (chk "so-finish-subrange-clamp" (aref core:*gfx-so-write-ptr* slot) #x200)
+          (chk "so-finish-filled-clamp" (aref *gx2-so-filled* 0) 256))
+        ;; GX2SetDefaultState resets *gx2-so-enable* to 0
+        (setq *gx2-so-enable* 1)
+        (os.cafe::cafe-gx2-set-default-state)
+        (chk "so-default-state-disable" *gx2-so-enable* 0)))
     (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
     (format t "wiiu_gpu: ~D checks ok~%" ok)))

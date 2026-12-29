@@ -183,7 +183,8 @@
         *gx2-alpha-ctl* 0 *gx2-alpha-ref* 0
         *gx2-stencil-mask* #x00FFFF00 *gx2-stencil-mask-bf* #x00FFFF00
         *gx2-prim-restart* #xFFFFFFFF
-        *gx2-shader-mode* 1)
+        *gx2-shader-mode* 1
+        *gx2-so-enable* 0)
   nil)
 
 (defun cafe-gx2-reset ()
