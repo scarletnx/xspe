@@ -3814,8 +3814,8 @@
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
-             ,@(let ((fit (remove-if-not #'variant-fits-p variants)))
-                 (mode-clauses (insn-isa insn) fit (mapcar (lambda (v) `((and ,@(variant-cond-guards v)) t)) fit)))
+             ,@(let ((first (variants-emitted-first (remove-if-not #'variant-fits-p variants))))
+                 (mode-clauses (insn-isa insn) first (mapcar (lambda (v) `((and ,@(variant-cond-guards v)) t)) first)))
              (t nil))))))
 
   (defun variant-next-case-p (v fit)
@@ -3823,19 +3823,32 @@
     (and (variant-traps-p v)
          (some (lambda (e) (and (variant-traps-p e) (equal (second e) (second v)))) (ldiff fit (member v fit)))))
 
-  (defun variant-cold-after (v fit)
-    "the variant of FIT, an instruction's in their order, that the block's cold end emits for what V, a trapped one,
-     leaves: the next case under V's guards, else the first behind V that leaves nothing; nil: the interpreter"
+  (defun variants-emitted-first (fit)
+    "those of FIT that the emitter chooses among, by VARIANT-COND-GUARDS: a next case stands behind one of the same guards"
+    (remove-if (lambda (v) (variant-next-case-p v fit)) fit))
+
+  (defun variant-cold-cases (v fit)
+    "the variants of FIT, an instruction's in their order, of which the block's cold end emits the first whose
+     VARIANT-COND-GUARDS hold for what V, a trapped one, leaves: the next case under V's guards alone, else those behind V
+     that leave nothing, as far as one whose guards are among V's; nil: the interpreter"
     (and (variant-traps-p v) (not (variant-next-case-p v fit))
-         (let ((behind (remove-if-not (lambda (u) (variants-in-one-mode-p isel::*prove-isa* v u)) (cdr (member v fit)))))
-           (or (find-if (lambda (u) (and (variant-traps-p u) (equal (second u) (second v)))) behind)
-               (find-if-not #'variant-traps-p behind)))))
+         (let* ((behind (remove-if-not (lambda (u) (variants-in-one-mode-p isel::*prove-isa* v u)) (cdr (member v fit))))
+                (next (find-if (lambda (u) (and (variant-traps-p u) (equal (second u) (second v)))) behind))
+                (free (remove-if #'variant-traps-p behind))
+                (sure (member-if (lambda (u) (subsetp (variant-cond-guards u) (variant-cond-guards v) :test #'equal)) free)))
+           (if next (list next) (append (ldiff free sure) (and sure (list (first sure))))))))
+
+  (defun variant-cold-count (v)
+    "the forms that count the guest registers of V in a block's cold end: its scratch registers are that end's own"
+    (multiple-value-bind (emit count vars) (gen-variant (third v) nil t)
+      (declare (ignore emit vars))
+      (remove-if (lambda (f) (and (consp f) (member (car f) '(rec-need-temps rec-need-vtemps)))) count)))
 
   (defun variants-have-cold-exact-p (insn variants)
-    "true when VARIANTS has a fitting trapped variant followed by one that the cold end emits (VARIANT-COLD-AFTER)"
+    "true when VARIANTS has a fitting trapped variant followed by one that the cold end emits (VARIANT-COLD-CASES)"
     (let* ((isel::*prove-isa* (insn-isa insn))
            (fit (remove-if-not #'variant-fits-p variants)))
-      (some (lambda (v) (variant-cold-after v fit)) fit)))
+      (some (lambda (v) (variant-cold-cases v fit)) fit)))
 
   (defun isa-zero-gpr (isa)
     "hardwired zero GPR index of ISA from DEFREGS (:zero or :zero-reads), or #xFFFF when none"
@@ -3977,20 +3990,17 @@
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
-             ,@(mode-clauses (insn-isa insn) fit (loop for tail on fit
-                     for v = (car tail)
-                     for fallback = (variant-cold-after v fit)
+             ,@(mode-clauses (insn-isa insn) (variants-emitted-first fit) (loop for v in (variants-emitted-first fit)
+                     for fallback = (variant-cold-cases v fit)
                      collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and fallback t))
                                (let* ((seeds (variant-seed-tests (insn-isa insn) v))
                                       (contract (some #'isel::contract-guard-p (second v)))
                                       (mode-pre (gen-variant-mode-prefix v))
-                                      (fb-count (when fallback
-                                                  (multiple-value-bind (fe fc fv) (gen-variant (third fallback) nil t)
-                                                    (declare (ignore fe fv))
-                                                    (remove-if (lambda (f)
-                                                                 (and (consp f)
-                                                                      (member (car f) '(rec-need-temps rec-need-vtemps))))
-                                                               fc))))
+                                      ;; the registers of the case that the cold end will emit
+                                      (fb-counts (mapcar #'variant-cold-count fallback))
+                                      (fb-count (if (rest fallback)
+                                                    `((cond ,@(mapcar (lambda (u c) `((and ,@(variant-cond-guards u)) ,@c)) fallback fb-counts)))
+                                                    (first fb-counts)))
                                       (pure-v (and (null (first ordered)) (null (second ordered))
                                                    (null seeds) (not (variant-traps-p v))
                                                    (not (variant-vec-p v))))
@@ -4009,9 +4019,8 @@
                                       (fold-wz (and can-fold (sixth add-imm)))
                                       (body (if seeds (seeded-emit seeds (append mode-pre emit)) (append mode-pre emit)))
                                       (writes-slot (or (some (lambda (w) (member (caar w) '(:slot :field))) (third v))
-                                                       (and fallback
-                                                            (some (lambda (w) (member (caar w) '(:slot :field)))
-                                                                  (third fallback)))))
+                                                       (some (lambda (u) (some (lambda (w) (member (caar w) '(:slot :field))) (third u)))
+                                                             fallback)))
                                       (post-const (append (if prod-rd
                                                               `((rec-note-const-gpr ,prod-rd (wrap 64 ,prod-expr) ,zero-gpr))
                                                               '((rec-clear-const-gpr)))
@@ -4046,13 +4055,21 @@
              (t nil))))))
 
   (defun gen-cold-emitter (fn insn variants)
-    "(FN insn) for INSN's variants emitted in the block's cold end (VARIANT-COLD-AFTER) -> t, or nil. The next case
-     tests no seed: the variant that left for it did"
+    "(FN insn) for INSN's variants emitted in the block's cold end (VARIANT-COLD-CASES) -> t, or nil. A next case tests
+     no seed, the variant that left for it did: so it is for that one's leaves alone, not for those of one that the
+     emitter chooses before it"
     (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
            (*rec-gen-cur-insn* insn)
            (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
            (fit (remove-if-not #'variant-fits-p variants))
-           (cold (remove-if-not (lambda (v) (or (not (variant-traps-p v)) (variant-next-case-p v fit))) fit)))
+           (cold (loop for v in fit
+                       for before = (and (variant-next-case-p v fit)
+                                         (loop for e in (variants-emitted-first fit)
+                                               until (equal (second e) (second v))
+                                               when (variants-in-one-mode-p (insn-isa insn) e v) collect (variant-cond-guards e)))
+                       unless (or (and (variant-traps-p v) (not (variant-next-case-p v fit)))
+                                  (some (lambda (g) (subsetp g (variant-cond-guards v) :test #'equal)) before))
+                         collect (cons v (mapcar (lambda (g) `(not (and ,@g))) before)))))
       `(defun ,fn (insn)
          (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
@@ -4060,7 +4077,7 @@
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
-             ,@(mode-clauses (insn-isa insn) cold (loop for v in cold
+             ,@(mode-clauses (insn-isa insn) (mapcar #'car cold) (loop for (v . others) in cold
                      collect (multiple-value-bind (emit count vars) (gen-variant (third v))
                                (let* ((t-form (find 'rec-need-temps count :key (lambda (x) (and (consp x) (car x)))))
                                       (vt-form (find 'rec-need-vtemps count :key (lambda (x) (and (consp x) (car x)))))
@@ -4072,7 +4089,7 @@
                                                             `((rec-vtemps-fit-p ,vt-need)))))
                                       (seeds (and (not (variant-traps-p v)) (variant-seed-tests (insn-isa insn) v)))
                                       (mode-pre (gen-variant-mode-prefix v)))
-                                 `((and ,@fit-guards ,@(variant-cond-guards v))
+                                 `((and ,@fit-guards ,@others ,@(variant-cond-guards v))
                                    (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
                                      (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
                                               (ignorable ,@(mapcar #'car vars)))
