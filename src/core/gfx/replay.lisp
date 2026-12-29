@@ -411,17 +411,34 @@
                       (not (rh-depth-format-p (rh-surface-format ,code-var))))
              (return (+ ,i 1))))))))
 
-(defun present-replay-srgb-by-view (code srgb)
-  "gamma mask (R G B) a view of CODE can decode itself (7 or 0)"
-  (declare (type u32 code) (type u4 srgb))
-  (let* ((hf0 (rh-format-of code :texture))
-         (hf (if (/= hf0 0) hf0 (rh-decode-format code))))
-    (declare (type u32 hf0 hf))
-    (if (and (= (logand srgb 7) 7) (/= (rh-srgb-format hf) 0)
-             (<= (gfx-code component-swizzle r) (rh-texture-channel code 0) (gfx-code component-swizzle b))
-             (<= (gfx-code component-swizzle r) (rh-texture-channel code 1) (gfx-code component-swizzle b))
-             (<= (gfx-code component-swizzle r) (rh-texture-channel code 2) (gfx-code component-swizzle b)))
-        7 0)))
+(defun present-replay-swizzle (g u out)
+  "what output OUT (0 R to 3 A) of texture unit U gets"
+  (declare (type gfx g) (type u8 u) (type u32 out))
+  (case out
+    (0 (gfx-ref g texture u swizzle-r)) (1 (gfx-ref g texture u swizzle-g))
+    (2 (gfx-ref g texture u swizzle-b)) (otherwise (gfx-ref g texture u swizzle-a))))
+
+(defun present-replay-srgb-by-view (g u)
+  "the outputs of texture unit U (bits R G B A) whose gamma a view of the texture decodes itself, 0: none, the shader
+   has to. The unit's mask counts outputs, and an sRGB view decodes the texel's own R, G and B, before the swizzle: it
+   serves when no output of a texel's colour is to stay as it is, and no texel's alpha is to be decoded as a colour"
+  (declare (type gfx g) (type u8 u))
+  (let* ((code (gfx-ref g texture u format)) (srgb (gfx-ref g texture u srgb))
+         (hf0 (rh-format-of code :texture)) (hf (if (/= hf0 0) hf0 (rh-decode-format code)))
+         (colour 0) (alpha 0))
+    (declare (type u32 code hf0 hf) (type u4 srgb colour alpha))
+    (dotimes (o 4)
+      (let ((s (present-replay-swizzle g u o)))
+        (declare (type u32 s))
+        (when (>= s (gfx-code component-swizzle r))
+          (let ((c (rh-texture-channel code (- s (gfx-code component-swizzle r)))))
+            (declare (type u32 c))
+            (cond ((= c (gfx-code component-swizzle a)) (setq alpha (logior alpha (ash 1 o))))
+                  ((>= c (gfx-code component-swizzle r)) (setq colour (logior colour (ash 1 o)))))))))
+    (if (and (= (logand srgb 7) 7) (/= (rh-srgb-format hf) 0) (= (logand alpha 7) 0)
+             (= (logand colour (lognot srgb)) 0))
+        (logior 7 (logand colour 8))
+        0)))
 
 (defun present-replay-texture-key (g u)
   "hash of unit U's texture shape (everything except the address)"
@@ -502,8 +519,7 @@
     `(let ((,cv ,code) (,gv ,g) (,uv ,u) (,rv ,rtt) (,w 0))
        (declare (type u32 ,cv ,w) (type gfx ,gv) (type u8 ,uv) (type u1 ,rv))
        (dotimes (,o 4 ,w)
-         (let* ((,s (case ,o (0 (gfx-ref ,gv texture ,uv swizzle-r)) (1 (gfx-ref ,gv texture ,uv swizzle-g))
-                      (2 (gfx-ref ,gv texture ,uv swizzle-b)) (otherwise (gfx-ref ,gv texture ,uv swizzle-a))))
+         (let* ((,s (present-replay-swizzle ,gv ,uv ,o))
                 (,v (if (< ,s (gfx-code component-swizzle r))
                         ,s
                         (let ((,ch-var (- ,s (gfx-code component-swizzle r))))
@@ -854,7 +870,7 @@
               (let* ((,img (aref (pr-target-image ,pv) (- ,tgt 1)))
                      (,hf (rh-surface-format (aref (pr-target-format ,pv) (- ,tgt 1))))
                      (,depth (rh-depth-format-p ,hf))
-                     (,byv (if (or ,depth ,shadow) 0 (present-replay-srgb-by-view ,tcode (gfx-ref ,gv texture ,uv srgb))))
+                     (,byv (if (or ,depth ,shadow) 0 (present-replay-srgb-by-view ,gv ,uv)))
                      (,vv0 (if ,depth ,hf (rh-rtt-view-format ,hf ,tcode)))
                      (,vv (if (and (/= ,byv 0) (/= (rh-srgb-format ,vv0) 0)) (rh-srgb-format ,vv0) ,vv0))
                      (,self (and (not ,depth) (= (gfx-ref ,gv texture ,uv address) (gfx-ref ,gv attachment 0 address)))))
@@ -869,7 +885,7 @@
                                                         (t (rh-layout :sampled))))))
              ((/= ,cent 0)
               (let* ((,hf (aref (pc-tex-format ,pc) (- ,cent 1)))
-                     (,byv (present-replay-srgb-by-view ,tcode (gfx-ref ,gv texture ,uv srgb)))
+                     (,byv (present-replay-srgb-by-view ,gv ,uv))
                      (,vv0 (rh-rtt-view-format ,hf ,tcode))
                      (,vv (if (and (/= ,byv 0) (/= (rh-srgb-format ,vv0) 0)) (rh-srgb-format ,vv0) ,vv0)))
                 (setf (pc-tex-rtt ,pc) (+ (pc-tex-rtt ,pc) 1)
@@ -885,7 +901,7 @@
                     (setf (aref (pc-views ,pc) ,uv) (present-replay-dummy ,pv ,kind)
                           (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled))
                     (let* ((,hf (aref (pc-tex-format ,pc) (- ,entry 1)))
-                           (,byv (if ,shadow 0 (present-replay-srgb-by-view ,tcode (gfx-ref ,gv texture ,uv srgb)))))
+                           (,byv (if ,shadow 0 (present-replay-srgb-by-view ,gv ,uv))))
                       (setf (aref (pc-views ,pc) ,uv)
                             (pair-view-of ,pc ,pv (aref (pc-tex-image ,pc) (- ,entry 1))
                                           (if (= ,byv 0) ,hf (rh-srgb-format ,hf)) (rh-view-type ,kind)

@@ -60,7 +60,7 @@
     (setf (aref (pc-tex-image (vgx-pc vx)) 0) 99)
     (check "tex-image delegates to pc-tex-image" (present-replay-tex-image 0) 99)
     (check "srgb-by-view delegates"
-           (list (present-replay-srgb-by-view 0 7) (present-replay-srgb-by-view 0 0))
+           (list (present-replay-srgb-by-view (unit-gfx 0 7) 0) (present-replay-srgb-by-view (unit-gfx 0 0) 0))
            '(0 0))
     (check "shade-debug delegates" (present-replay-shade-debug) (present-vkgfx-shade-debug))
     (check "topology delegates"

@@ -14,7 +14,8 @@
 ;; that nobody drew; level 0 written anew by the CPU; levels 0 and 1 both drawn;
 ;; and one of 16-bit floats, level 1 drawn. Then surfaces that a texture of another
 ;; kind reads: memory drawn as colours, as a depth, and as colours again, read
-;; as A8R8G8B8 each time. Each line: the pixel, which must be
+;; as A8R8G8B8 each time. Then a texture in memory whose red comes from the
+;; texels' alpha, with gamma. Each line: the pixel, which must be
 ;; that face's or level's colour (the sum of both textures' in the draw with
 ;; two), and how often a texture was made from its targets.
 ;; Lowered with the vulkan resolute (tests/present/gpu.cmake) it runs under
@@ -97,10 +98,11 @@
                                      ,(logior (ash 1 16) (ash 1 24)) ,(logior (ash 64 16) 64))
       ((NV4097_SET_TEXTURE_CONTROL3 0) 256)))
 
-  (defun levels (offset levels min-lod &key (side 64) (format #xA5))
-    "texture 0: SIDE x SIDE texels at OFFSET and LEVELS levels, 2D, nearest texel and level, rows 256 bytes apart"
-    `(((NV4097_SET_TEXTURE_OFFSET 0) ,offset ,(logior 1 8 (ash 2 4) (ash format 8) (ash levels 16)) #x00030303
-                                     ,(logior #x80000000 (ash min-lod 27) (ash #xC00 7)) #xAAE4
+  (defun levels (offset levels min-lod &key (side 64) (format #xA5) (address #x00030303) (remap #xAAE4))
+    "texture 0: SIDE x SIDE texels at OFFSET and LEVELS levels, 2D, nearest texel and level, rows 256 bytes apart. ADDRESS:
+     also the gamma (bits 20 up: R G B A) and the depth compare (28 up); REMAP: what each of A R G B gets"
+    `(((NV4097_SET_TEXTURE_OFFSET 0) ,offset ,(logior 1 8 (ash 2 4) (ash format 8) (ash levels 16)) ,address
+                                     ,(logior #x80000000 (ash min-lod 27) (ash #xC00 7)) ,remap
                                      ,(logior (ash 3 16) (ash 1 24)) ,(logior (ash side 16) side))
       ((NV4097_SET_TEXTURE_CONTROL3 0) 256)))
 
@@ -154,14 +156,15 @@
       ,@(clear-target 64 #x600000 #xFF112233) ,@(levels #x600000 1 0) ,@(show 0 26)
       ,@(clear-depth 64 #x600000 #x80402000) ,@(show 0 27)
       ,@(clear-target 64 #x600000 #xFF445566) ,@(show 0 28)
-      (:jump step-28))))
+      ,@(levels #x608000 1 0 :format #xA8 :address #x00730303 :remap #xAAE0) ,@(show 0 29)
+      (:jump step-29))))
 
 (define-words *stream* (rsx-assemble #x1000 *cube-source*))
 (define-words *fragment-programs* (loop for w in (append (mapcar #'cube-fp-words *directions*) (list (two-fp-words)))
                                         append (append w (loop repeat (- 64 (length w)) collect 0))))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *cube-steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
-                        (loop for k from 1 to 28
+                        (loop for k from 1 to 29
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
 (declaim (type rsx *rsx*))
@@ -197,6 +200,10 @@
     (put-words (+ +io+ #x1000) *stream*)
     ;; the cube the CPU wrote: one level, so its faces are 64 rows apart; -x in one colour
     (dotimes (i 4096) (mem-write 32 (+ +local+ #x204000 (* 4 i)) #xFF314253))
+    ;; DXT5: alpha 80h, colour 428284h in each texel. Its view can decode gamma, the texel's red green and blue
+    (dotimes (i 256)
+      (let ((ea (+ +local+ #x608000 (* 16 i))))
+        (mem-write 32 ea #x80800000) (mem-write 32 (+ ea 4) 0) (mem-write 32 (+ ea 8) #x10441044) (mem-write 32 (+ ea 12) 0)))
     ;; levels 0 and 3 of a texture, and level 0 of one of floats: 1.0 0.5 0.0 1.0
     (dotimes (i 4096) (mem-write 32 (+ +local+ #x400000 (* 4 i)) #xFFA1B2C3))
     (dotimes (i 512) (mem-write 32 (+ +local+ #x407000 (* 4 i)) #xFFD4E5F6))
@@ -229,6 +236,7 @@
     (cube-step 26 "a surface of colours")
     (cube-step 27 "drawn as a depth, 804020h, since")
     (cube-step 28 "and as colours again")
+    (cube-step 29 "gamma of 428284h, alpha 80h, its red from the alpha")
     (host-write-string "skipped ") (host-write-udec (pr-skipped *present*)) (host-newline)
     (host-vkp-dump "present.ppm")
     (present-close)))
