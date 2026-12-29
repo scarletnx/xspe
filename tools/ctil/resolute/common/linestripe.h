@@ -46,14 +46,22 @@ static inline void ctil_line_spin_done(void)
 #endif
 #endif
 
+#if defined(__GCC_ATOMIC_LLONG_LOCK_FREE) && __GCC_ATOMIC_LLONG_LOCK_FREE != 2
+typedef uint32_t ctil_line_gen_t;
+#define CTIL_LINE_PAD1_BYTES 52
+#else
+typedef uint64_t ctil_line_gen_t;
+#define CTIL_LINE_PAD1_BYTES 48
+#endif
+
 #ifdef _MSC_VER
 __declspec(align(64))
 #endif
 struct ctil_line_stripe {
 	unsigned char lock;
 	unsigned char pad0[7];
-	uint64_t gen;
-	unsigned char pad1[48];
+	ctil_line_gen_t gen;
+	unsigned char pad1[CTIL_LINE_PAD1_BYTES];
 }
 #ifndef _MSC_VER
 __attribute__((aligned(64)))
@@ -90,12 +98,14 @@ void CTIL_N(host_line_unlock)(uint64_t ea)
 
 uint64_t CTIL_N(host_line_gen)(uint64_t ea)
 {
-	return __atomic_load_n(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1u)].gen, __ATOMIC_ACQUIRE) + UINT64_C(1);
+	return (uint64_t)__atomic_load_n(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1u)].gen, __ATOMIC_ACQUIRE)
+	       + UINT64_C(1);
 }
 
 uint64_t CTIL_N(host_line_bump)(uint64_t ea)
 {
-	return __atomic_add_fetch(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1u)].gen, UINT64_C(1), __ATOMIC_ACQ_REL)
+	return (uint64_t)__atomic_add_fetch(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1u)].gen, (ctil_line_gen_t)1u,
+	                                    __ATOMIC_ACQ_REL)
 	       + UINT64_C(1);
 }
 

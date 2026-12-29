@@ -277,12 +277,37 @@
   (mem-write 32 sched-rsx-control #x1000)
   (mem-write 32 (+ sched-rsx-control 4) #x1000)
   (setf (ppu-pc pcpu) pc
+        (aref *thr-weak-sleep-us* 0) 0
+        (aref *thr-weak-usleep-ok* 0) 1
         (aref (ppu-gpr pcpu) 11) 141
         (aref (ppu-gpr pcpu) 3) 30)
   (unless (and (= (os-call-weak 0) 0)
                (= (ppu-pc pcpu) (+ pc 4))
-               (= (aref (ppu-gpr pcpu) 3) cell_ok))
+               (= (aref (ppu-gpr pcpu) 3) cell_ok)
+               (= (aref *thr-weak-sleep-us* 0) 30))
     (error "short sys_timer_usleep did not take weak-lock fast path"))
+  ;; Full 64-bit r11 check: non-zero upper 32 bits must NOT match syscall 141
+  (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 11) (logior (ash 1 32) 141) (aref (ppu-gpr pcpu) 3) 30)
+  (unless (= (os-call-weak 0) os-call-not-weak)
+    (error "64-bit r11 with upper bits set unexpectedly matched syscall 141"))
+  (setf (aref (ppu-gpr pcpu) 11) 141)
+  ;; Per-turn accumulated weak-sleep budget: exceeding sched-host-tick forces strong path until next turn
+  (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) sched-host-tick)
+  (unless (= (os-call-weak 0) os-call-not-weak)
+    (error "accumulated weak sleep exceeding sched-host-tick was not capped"))
+  (os-weak-allow-p 0)
+  (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) 30)
+  (unless (and (= (os-call-weak 0) 0) (= (aref *thr-weak-sleep-us* 0) 30))
+    (error "os-weak-allow-p did not reset weak-sleep budget"))
+  ;; Active vblank deferral suppresses weak usleep
+  (let ((saved-def *plat-vb-deferred-until*))
+    (setq *plat-vb-deferred-until* 5000)
+    (os-weak-allow-p 0)
+    (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) 30)
+    (unless (= (os-call-weak 0) os-call-not-weak)
+      (error "weak usleep was not suppressed while vblank deferral was active"))
+    (setq *plat-vb-deferred-until* saved-def)
+    (os-weak-allow-p 0))
   ;; Yield (usec = 0) and long sleeps (> sched-host-tick) must fall back to strong path
   (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) 0)
   (unless (= (os-call-weak 0) os-call-not-weak)
@@ -321,7 +346,7 @@
   (hle-retry-wake ea)
   (unless (and (= (os-wait-word-ea 0) 0) (= *hle-retry-waiting* 0))
     (error "os-wait-word-ea returned nonzero or count remained nonzero after wake"))
-  ;; Synthetic retry keys passed via hle-retry (net-retry-key, uart-retry-key) must return 0
+  ;; Synthetic retry keys (net-retry-key, uart-retry-key, mempool handles) must return 0
   (hle-retry pcpu net-retry-key)
   (unless (= (os-wait-word-ea 0) 0)
     (error "os-wait-word-ea leaked synthetic net-retry-key"))
@@ -330,5 +355,18 @@
   (unless (= (os-wait-word-ea 0) 0)
     (error "os-wait-word-ea leaked synthetic uart-retry-key"))
   (hle-retry-wake uart-retry-key)
+  (hle-retry pcpu #x58000001)
+  (unless (= (os-wait-word-ea 0) 0)
+    (error "os-wait-word-ea leaked mempool handle #x58000001"))
+  (hle-retry-wake #x58000001)
+  (hle-retry pcpu #x58000004)
+  (unless (= (os-wait-word-ea 0) 0)
+    (error "os-wait-word-ea leaked mempool handle #x58000004"))
+  (hle-retry-wake #x58000004)
+  ;; cellGcmSys waits on RSX get (+4), not put (+0), when wobj is sched-rsx-control
+  (hle-retry pcpu sched-rsx-control)
+  (unless (= (os-wait-word-ea 0) (+ sched-rsx-control 4))
+    (error "os-wait-word-ea did not map sched-rsx-control to RSX get (+4)"))
+  (hle-retry-wake sched-rsx-control)
   (unless (= *hle-retry-waiting* 0)
     (error "*hle-retry-waiting* nonzero after synthetic key wakes")))

@@ -3,7 +3,9 @@
  *
  * Verifies immediate detection of an already-changed word, early wake on a
  * concurrent writer store well before the timeout, clean timeout on an
- * unchanged word, and multi-round ping-pong across threads (TSan-clean).
+ * unchanged word, multi-round ping-pong across threads, and x86-64/SSE2
+ * ctil_wait_word_tsc_loop coverage (PAUSE and CPUID-gated MONITORX/MWAITX).
+ * Clean under ThreadSanitizer.
  */
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
@@ -15,6 +17,10 @@
 #include <time.h>
 
 #include "waitword.h"
+
+#if CTIL_WAITWORD_TSC && !defined(_MSC_VER)
+#include <cpuid.h>
+#endif
 
 static uint64_t test_now_ns(void)
 {
@@ -58,6 +64,50 @@ static void *pingpong_peer(void *arg)
 	}
 	return NULL;
 }
+
+#if CTIL_WAITWORD_TSC && !defined(_MSC_VER)
+static int test_tsc_mode(int mwaitx, const char *label)
+{
+	pthread_t th;
+	uint64_t t0, dt_ns;
+	uint8_t r;
+
+	/* Already-changed word returns 1 immediately */
+	__atomic_store_n(&g_word, 100u, __ATOMIC_RELEASE);
+	r = ctil_wait_word_tsc_loop(&g_word, 99u, UINT64_C(100000000), mwaitx);
+	if (r != 1u) {
+		fprintf(stderr, "wait_word (%s): already-changed word returned %u\n", label, (unsigned)r);
+		return 1;
+	}
+
+	/* Unchanged word times out cleanly and returns 0 */
+	r = ctil_wait_word_tsc_loop(&g_word, 100u, UINT64_C(200000), mwaitx);
+	if (r != 0u) {
+		fprintf(stderr, "wait_word (%s): unchanged word returned %u\n", label, (unsigned)r);
+		return 1;
+	}
+
+	/* Concurrent store wakes waiter early well before the tick budget */
+	__atomic_store_n(&g_word, 7u, __ATOMIC_RELEASE);
+	if (pthread_create(&th, NULL, delayed_writer, NULL) != 0) {
+		perror("pthread_create");
+		return 1;
+	}
+	t0 = test_now_ns();
+	r = ctil_wait_word_tsc_loop(&g_word, 7u, UINT64_C(4000000000), mwaitx);
+	dt_ns = test_now_ns() - t0;
+	pthread_join(th, NULL);
+	if (r != 1u || __atomic_load_n(&g_word, __ATOMIC_ACQUIRE) != 0xCAFEBABEu) {
+		fprintf(stderr, "wait_word (%s): concurrent store wake failed (r=%u)\n", label, (unsigned)r);
+		return 1;
+	}
+	if (dt_ns > UINT64_C(1000000000)) {
+		fprintf(stderr, "wait_word (%s): wake took too long (%llu ns)\n", label, (unsigned long long)dt_ns);
+		return 1;
+	}
+	return 0;
+}
+#endif
 
 int main(void)
 {
@@ -116,6 +166,19 @@ int main(void)
 		}
 	}
 	pthread_join(th, NULL);
+
+	/* 5. x86-64/SSE2 RDTSC loop coverage (PAUSE and CPUID-gated MONITORX/MWAITX) */
+#if CTIL_WAITWORD_TSC && !defined(_MSC_VER)
+	if (test_tsc_mode(0, "tsc-pause") != 0)
+		return 1;
+	{
+		unsigned a = 0, b = 0, c = 0, d = 0;
+		if (__get_cpuid(0x80000001u, &a, &b, &c, &d) && ((c >> 29) & 1u)) {
+			if (test_tsc_mode(1, "tsc-mwaitx") != 0)
+				return 1;
+		}
+	}
+#endif
 
 	printf("lv2_wait_word: PASS (early wake in %llu us, %u ping-pong rounds)\n",
 	       (unsigned long long)(dt_ns / 1000u), rounds);

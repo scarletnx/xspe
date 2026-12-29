@@ -153,7 +153,9 @@
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
   nil)
 (defun os-wait-word-ea (slot)
-  "guest 32-bit word address monitored during a timed spin wait for SLOT, or 0 for none"
+  "guest 32-bit word address monitored during a timed spin wait for SLOT, or 0 for none;
+   when nonzero and host-wait-word detects a change before the deadline, sched-host-wait-own
+   calls (os-timeout slot) under the lock to end the wait"
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
   0)
 (defun sched-units-say-plan ()

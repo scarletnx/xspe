@@ -1386,24 +1386,34 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 	__asm__ __volatile__("or 2,2,2" : : : "memory");
 }
 
+#include "../common/waitword.h"
+
 uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz)
 {
 	uint64_t end;
-	(void)way;
-	(void)mhz;
 	if (CTIL_N(host_mem_read32)(ea) != expected)
 		return 1u;
 	if (ns == 0u)
 		return 0u;
+	if (way == 1u || way < 1u || way > 5u || mhz == 0u) {
+		CTIL_N(host_sleep_usec)((ns + 999u) / 1000u);
+		return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+	}
 	end = CTIL_N(host_dev_now_ns)() + ns;
+	if ((ea & 3u) == 0u && CTIL_MEM_FITS(ea, 4u)) {
+		uint8_t *sp = CTIL_N(mem_span)(ea, 4u);
+		if (CTIL_MEM_SPAN_OK(sp))
+			return ctil_wait_word_ns_loop((const uint32_t *)(const void *)sp, CTIL_MEM_BE32(expected), end,
+			                              CTIL_N(host_dev_now_ns));
+	}
 	while (CTIL_N(host_dev_now_ns)() < end) {
 		if (CTIL_N(host_mem_read32)(ea) != expected) {
-			__asm__ __volatile__("or 2,2,2" : : : "memory");
+			ctil_wait_word_done();
 			return 1u;
 		}
-		__asm__ __volatile__("or 27,27,27" : : : "memory");
+		ctil_wait_word_pause();
 	}
-	__asm__ __volatile__("or 2,2,2" : : : "memory");
+	ctil_wait_word_done();
 	return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
 }
 

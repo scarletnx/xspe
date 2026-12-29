@@ -146,19 +146,34 @@
 (defconstant +thr-woke-insns+ 64)
 (defconstant +thr-woke-deadline-mask+ #x00FFFFFFFFFFFFFF)
 (declaim (type (simple-array (unsigned-byte 32) (128)) *thr-last-call*)
-         (type (simple-array (unsigned-byte 64) (128)) *thr-woke-deadline*))
+         (type (simple-array (unsigned-byte 64) (128)) *thr-woke-deadline* *thr-weak-sleep-us*)
+         (type (simple-array (unsigned-byte 8) (128)) *thr-weak-usleep-ok*))
 (defparameter *thr-last-call* (make-array 128 :element-type '(unsigned-byte 32) :initial-element no-call))
 (defparameter *thr-woke-deadline* (make-array 128 :element-type '(unsigned-byte 64) :initial-element no-deadline))
+(defparameter *thr-weak-sleep-us* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per-thread accumulated weak sys_timer_usleep microseconds in the current unlocked turn")
+(defparameter *thr-weak-usleep-ok* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1)
+  "per-thread snapshot taken under sched_lock before each turn: 1 when weak usleep is allowed (no vblank deferred)")
 ;; what a call without the machine lock (os-call-weak) may touch: the thread's own registers,
-;; last call and woke-deadline slot, and the watch, set before the run
-(weak-globals :own *thr-cpu* *thr-last-call* *thr-woke-deadline*)
+;; last call, woke-deadline and weak-usleep slots, and the watch, set before the run
+(weak-globals :own *thr-cpu* *thr-last-call* *thr-woke-deadline* *thr-weak-sleep-us* *thr-weak-usleep-ok*)
 (weak-globals :frozen *watch-len*)
+
+(defun os-weak-allow-p (slot)
+  "Under sched_lock before each unlocked turn: reset SLOT's per-turn weak sleep budget and
+   snapshot whether weak sys_timer_usleep is permitted (suppressed while a vblank is deferred)."
+  (declare (type (unsigned-byte 32) slot))
+  (setf (aref *thr-weak-sleep-us* slot) 0
+        (aref *thr-weak-usleep-ok* slot) (if (= *plat-vb-deferred-until* 0) 1 0))
+  t)
 
 (defun os-setup (slot)
   "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *thr-last-call* slot) no-call
         (aref *thr-woke-deadline* slot) no-deadline
+        (aref *thr-weak-sleep-us* slot) 0
+        (aref *thr-weak-usleep-ok* slot) 1
         (aref *prx-once-depth* slot) 0)
   (ppu-thread-setup-cpu (thr-cpu slot) slot (thread-exit-lr)))
 
@@ -215,7 +230,9 @@
   (if (and (= (aref *thr-wait* slot) wait-retry) (= (aref *thr-warg0* slot) 1))
       (let ((ea (wrap 32 (aref *thr-wobj* slot))))
         (declare (type (unsigned-byte 32) ea))
-        (if (lv2-guest-word-ea-p ea) ea 0))
+        (cond ((= ea sched-rsx-control) (+ sched-rsx-control 4)) ; cellGcmSys waits on RSX get, not put
+              ((lv2-guest-word-ea-p ea) ea)
+              (t 0)))
       0))
 
 (defun os-call (slot)
@@ -249,8 +266,8 @@
 (defconstant sched-rsx-control (+ (build-line-at ps3 rsx-context) #x100040))
 
 (defun lv2-usleep-weak (cpu slot usec)
-  "Weak-lock fast path for short sys_timer_usleep (<= sched-host-tick) when RSX FIFO is idle:
-   waits directly on this host thread via WAIT-PLAN without taking sched_lock."
+  "Weak-lock fast path for short sys_timer_usleep (<= sched-host-tick per unlocked turn) when RSX
+   FIFO is idle and no vblank is deferred: waits directly via WAIT-PLAN without taking sched_lock."
   (declare (type ppu cpu) (type (unsigned-byte 32) slot) (type (unsigned-byte 64) usec))
   (let* ((ns (* 1000 usec))
          (late (host-wait-late))
@@ -261,7 +278,8 @@
     (declare (type (unsigned-byte 64) ns late way))
     (without-lock (machine)
       (host-wait-run ns (ldb (byte 8 0) way) (wait-price (sched::guest-timeout) :mhz))))
-  (setf (aref (ppu-gpr cpu) 3) (wrap 64 (sext 32 cell_ok))
+  (setf (aref *thr-weak-sleep-us* slot) (+ (aref *thr-weak-sleep-us* slot) usec)
+        (aref (ppu-gpr cpu) 3) (wrap 64 (sext 32 cell_ok))
         (aref *thr-last-call* slot) 141
         (ppu-pc cpu) (ppu-npc cpu))
   (when (/= (aref *thr-woke-deadline* slot) no-deadline)
@@ -271,22 +289,25 @@
 (defun os-call-weak (slot)
   "thread SLOT, on its host thread without the machine lock, is at a call:
    when it is the trap of a function with a path that needs no lock
-   ((:lock :weak), abi.lisp), or a short sys_timer_usleep with idle RSX FIFO,
-   run it -> 0, or the SCHED-STOP- code that ends the run; any other call, and
-   every call while a watch is set (its check reads each call's writes under
-   the lock) -> OS-CALL-NOT-WEAK, nothing run.
-   What os-call does after a call it does here once the call holds the lock;
-   a call that never took it stopped nothing"
+   ((:lock :weak), abi.lisp), or a short sys_timer_usleep with idle RSX FIFO
+   within the per-turn weak-sleep cap, run it -> 0, or the SCHED-STOP- code
+   that ends the run; any other call, and every call while a watch is set (its
+   check reads each call's writes under the lock) -> OS-CALL-NOT-WEAK, nothing
+   run. What os-call does after a call it does here once the call holds the
+   lock; a call that never took it stopped nothing"
   (declare (type (unsigned-byte 32) slot))
   (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (insn (mem-read 32 pc)) (k (hle-trap-index insn)))
     (declare (type (unsigned-byte 32) insn))
     (cond ((/= *watch-len* 0) os-call-not-weak)
           ((< k 0)
            (if (and (= (logand insn #xFC000002) #x44000002)
-                    (= (wrap 32 (aref (ppu-gpr cpu) 11)) 141))
-               (let ((usec (aref (ppu-gpr cpu) 3)))
-                 (declare (type (unsigned-byte 64) usec))
+                    (= (aref (ppu-gpr cpu) 11) 141)
+                    (= (aref *thr-weak-usleep-ok* slot) 1))
+               (let ((usec (aref (ppu-gpr cpu) 3))
+                     (spent (aref *thr-weak-sleep-us* slot)))
+                 (declare (type (unsigned-byte 64) usec spent))
                  (if (and (> usec 0) (<= usec sched-host-tick)
+                          (<= (+ spent usec) sched-host-tick)
                           (= (mem-read 32 sched-rsx-control) (mem-read 32 (+ sched-rsx-control 4))))
                      (progn
                        (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))

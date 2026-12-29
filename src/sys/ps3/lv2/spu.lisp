@@ -101,7 +101,7 @@
 (declaim (type (simple-array (unsigned-byte 64) (16)) *spu-line-watch* *spu-line-looked*
                *spu-lr-spin-budget* *spu-lr-spin-hit-ns*)
          (type (simple-array (unsigned-byte 8) (16)) *spu-lr-spin-way*)
-         (type (simple-array (unsigned-byte 32) (16)) *spu-lr-spin-mhz*)
+         (type (simple-array (unsigned-byte 32) (16)) *spu-lr-spin-mhz* *spu-lr-spin-hits-turn*)
          (type (unsigned-byte 32) *spu-line-watching*)
          (type (unsigned-byte 64) *spu-line-wakes* *spu-line-late* *spu-line-late-most* *spu-lr-spin-hits*))
 (defparameter *spu-line-watch* (make-array 16 :element-type '(unsigned-byte 64) :initial-element spu-no-line)
@@ -116,6 +116,8 @@
   "by SPU slot: WAIT-WAY- spin mechanism snapshot for the current turn")
 (defparameter *spu-lr-spin-mhz* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
   "by SPU slot: declared TSC MHz snapshot for the current turn")
+(defparameter *spu-lr-spin-hits-turn* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+  "by SPU slot: number of lock-free SPU_EVENT_LR spin hits accumulated during the current turn")
 (defparameter *spu-lr-spin-hits* 0 "SPU_EVENT_LR stalls resolved lock-free without taking sched_lock")
 ;; A store that wakes nobody is a wake that is lost: the sleeper finds the change at its next look by the clock
 ;; (spu-recheck-usec), and only these say so
@@ -131,7 +133,8 @@
     (setf (aref *spu-state* i) spu-free (aref *spu-owner* i) spu-owner-none (aref *spu-tag* i) 0
           (aref *spu-line-watch* i) spu-no-line
           (aref *spu-lr-spin-budget* i) 0 (aref *spu-lr-spin-hit-ns* i) 0
-          (aref *spu-lr-spin-way* i) 0 (aref *spu-lr-spin-mhz* i) 0))
+          (aref *spu-lr-spin-way* i) 0 (aref *spu-lr-spin-mhz* i) 0
+          (aref *spu-lr-spin-hits-turn* i) 0))
   (setq *spu-line-watching* 0 *spu-line-wakes* 0 *spu-line-late* 0 *spu-line-late-most* 0 *spu-lr-spin-hits* 0))
 
 (defun spu-alloc (owner tag)
@@ -503,7 +506,8 @@
                                             wait-way-spin-mwaitx
                                             wait-way-spin-pause)
           (aref *spu-lr-spin-mhz* slot) (wait-price (sched::guest-timeout) :mhz)
-          (aref *spu-lr-spin-hit-ns* slot) 0))
+          (aref *spu-lr-spin-hit-ns* slot) 0
+          (aref *spu-lr-spin-hits-turn* slot) 0))
   nil)
 
 (defun spu-lr-spin-wait (slot cpu)
@@ -520,22 +524,23 @@
           (mhz (aref *spu-lr-spin-mhz* slot)))
       (declare (type (unsigned-byte 64) budget) (type (unsigned-byte 8) way) (type (unsigned-byte 32) mhz))
       (when (> budget 0)
-        (let ((left budget) (spent 0))
-          (declare (type (unsigned-byte 64) left spent))
+        (let* ((left budget) (spent 0) (llr (isa.spu:spu-llr-data cpu))
+               (w0 (logior (ash (aref llr 0) 24) (ash (aref llr 1) 16)
+                           (ash (aref llr 2) 8) (aref llr 3))))
+          (declare (type (unsigned-byte 64) left spent) (type (unsigned-byte 32) w0))
           (loop
             (spu-line-lost cpu)
             (when (or (/= (isa.spu::spu-events cpu) 0) (isa.spu:spu-interrupt-pending cpu))
-              (setf (aref *spu-lr-spin-hit-ns* slot) (max 1 spent))
+              (setf (aref *spu-lr-spin-hit-ns* slot) (max 1 spent)
+                    (aref *spu-lr-spin-hits-turn* slot) (+ (aref *spu-lr-spin-hits-turn* slot) 1))
               (return-from spu-lr-spin-wait t))
             (when (or (= left 0) (= mhz 0))
               (return-from spu-lr-spin-wait nil))
             (let ((slice (min left 500))
                   (ea (isa.spu:spu-llr-ea cpu)))
               (declare (type (unsigned-byte 64) slice) (type (unsigned-byte 32) ea))
-              (let ((w0 (mem-read 32 ea)))
-                (declare (type (unsigned-byte 32) w0))
-                (without-lock (machine)
-                  (host-wait-word ea w0 slice way mhz)))
+              (without-lock (machine)
+                (host-wait-word ea w0 slice way mhz))
               (setq left (- left slice) spent (+ spent slice))))))))
   nil)
 
@@ -583,10 +588,11 @@
    the count, and a halt or a stop for its owner -> N"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) n))
   (let* ((cpu (spu-cpu slot)) (status (isa.spu:spu-status cpu)) (owner (aref *spu-owner* slot)) (tag (aref *spu-tag* slot)))
-    (when (and (sched-host-mode-p) (/= (aref *spu-lr-spin-hit-ns* slot) 0))
-      (setq *spu-lr-spin-hits* (wrap 64 (+ *spu-lr-spin-hits* 1)))
+    (when (and (sched-host-mode-p) (/= (aref *spu-lr-spin-hits-turn* slot) 0))
+      (setq *spu-lr-spin-hits* (wrap 64 (+ *spu-lr-spin-hits* (aref *spu-lr-spin-hits-turn* slot))))
       (sched-conc-observe-wait (sched-conc-unit-wait-kind slot) (aref *spu-lr-spin-hit-ns* slot) 1)
-      (setf (aref *spu-lr-spin-hit-ns* slot) 0))
+      (setf (aref *spu-lr-spin-hit-ns* slot) 0
+            (aref *spu-lr-spin-hits-turn* slot) 0))
     (spu-owner-events slot)
     (setq *spu-ran* (wrap 64 (+ *spu-ran* n)))
     (cond ((logtest status isa.spu:+spu-halted+)
