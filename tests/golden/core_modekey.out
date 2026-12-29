@@ -9,3 +9,4 @@ one place: (LOGIOR (LOGAND (:SLOT A) 3) (ASH (LOGAND (:SLOT B) 6) 1)), 40
 no room whole: (LOGIOR (LOGIOR (LOGAND (:SLOT A) 1) (ASH (LOGAND (:SLOT A) 32) -4)) (ASH (LOGAND (:SLOT B) 1) 2)), 70
 5 claims, each needed
 core_modekey ok
+[exit 0]

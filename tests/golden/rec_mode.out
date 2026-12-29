@@ -9,3 +9,4 @@ two codes: 137 conses for 106, the mode read 4 times
 a quoted form: 26 conses for 24, the mode read 1 times
 variants by the block's mode: 512 ways
 rec_mode ok
+[exit 0]
