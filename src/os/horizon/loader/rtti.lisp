@@ -30,6 +30,8 @@
 (defmacro nx-rtti-byte (a) `(wr8 ,a))
 
 (define-rtti nx-rtti :abi aapcs64 :read nx-rtti-read :classes 16384 :vtables 32768 :bases 32768)
+;; one lookup's answers, a thread's own: no save state has them
+(define-run-variables nx-rtti-target nx-rtti-guard nx-rtti-toc nx-rtti-why)
 (define-rtti-symbols nx-vtsym :rtti nx-rtti :abi aapcs64 :byte nx-rtti-byte :digits 10 :modules +max-modules+)
 
 (defun program-rtti-symbols (m v)
