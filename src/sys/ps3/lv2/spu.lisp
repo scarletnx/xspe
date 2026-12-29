@@ -106,12 +106,23 @@
 (defparameter *spu-line-watching* 0 "how many slots watch a line")
 (defparameter *spu-line-wakes* 0 "the sleeps for a lost reservation that a store ended")
 
+;; the wait at a channel in the turn (below, "the wait in the turn")
+(declaim (type (simple-array (unsigned-byte 64) (16)) *spu-wait-from* *spu-lingers* *spu-linger-ends*))
+(defparameter *spu-wait-from* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+  "when each SPU's wait began whose turn ended before it did, 0: none")
+(defparameter *spu-lingers* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+  "how many times each SPU stayed in its turn at a channel")
+(defparameter *spu-linger-ends* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+  "of them, those whose wait ended there")
+(define-run-variables *spu-wait-from* *spu-lingers* *spu-linger-ends*)
+
 (defun spu-reset ()
   (setq *spu-ran* 0 *spu-max-raw* 0)
   (dotimes (i 4) (setf (aref *spu-printf-cb* i) 0))
   (dotimes (i spu-max)
     (setf (aref *spu-state* i) spu-free (aref *spu-owner* i) spu-owner-none (aref *spu-tag* i) 0
-          (aref *spu-line-watch* i) spu-no-line))
+          (aref *spu-line-watch* i) spu-no-line
+          (aref *spu-wait-from* i) 0 (aref *spu-lingers* i) 0 (aref *spu-linger-ends* i) 0))
   (setq *spu-line-watching* 0 *spu-line-wakes* 0))
 
 (defun spu-alloc (owner tag)
@@ -121,7 +132,8 @@
     (when (= (aref *spu-state* i) spu-free)
       (spu-clear (spu-cpu i))
       (spu-ls-changed i 0 #x40000)
-      (setf (aref *spu-state* i) spu-parked (aref *spu-owner* i) owner (aref *spu-tag* i) tag)
+      (setf (aref *spu-state* i) spu-parked (aref *spu-owner* i) owner (aref *spu-tag* i) tag
+            (aref *spu-wait-from* i) 0)
       (return i))))
 
 (defun spu-release (slot)
@@ -255,7 +267,8 @@
     (host-cas-lock)
     (dotimes (slot spu-max)
       (when (= (isa.spu::spu-llr-monitor (spu-cpu slot)) tag)
-        (setf (isa.spu::spu-llr-monitor (spu-cpu slot)) 0)))
+        (setf (isa.spu::spu-llr-monitor (spu-cpu slot)) 0)
+        (sched-unit-ring slot)))
     (dotimes (slot ppu-thread-max)
       (when (= (isa.ppc::ppu-reserve-monitor (thr-cpu slot)) tag)
         (setf (isa.ppc::ppu-reserve-monitor (thr-cpu slot)) 0)))
@@ -409,11 +422,66 @@
   (spu-owner-events slot)
   nil)
 
+;;; ---- the wait in the turn ----------------------------------------------------------------------
+;;;; An SPU that comes to a channel with nothing in it ends its turn, and its host thread sleeps: the machine lock twice, the
+;;;; kernel twice, and the wake's time, for what another SPU's putllc may end a microsecond later. On a console it stands at
+;;;; the channel and costs nobody anything. So its host thread stays there too, in the turn, no lock held, as long as the
+;;;; plan finds it worth it (core/sched, SCHED-LINGER-UNTIL). What ends such a wait: a reservation store into the line it
+;;;; holds (LINE-COMMITTED rings), a plain store there or the decrementer (nobody rings: it looks), and what the PPU or
+;;;; another SPU sends, which only the turn's end can put into the channels (SPT-SENT-PUT rings, and the turn ends).
+
+;; is there something for the SPU of thread T1 that waits for its turn's end? (sputhr.lisp defines it again)
+(declaim (notinline spt-due-p))
+(defun spt-due-p (t1)
+  (declare (type (unsigned-byte 32) t1) (ignore t1))
+  nil)
+
+(defun spu-owner-due-p (slot)
+  "the end of SLOT's turn has work for its owner, or something for the SPU: no time to stand at a channel"
+  (declare (type (unsigned-byte 32) slot))
+  (or (/= (aref *spu-state* slot) spu-running)
+      (/= (isa.spu:spu-out-intr-mbox-count (spu-cpu slot)) 0)
+      (and (= (aref *spu-owner* slot) spu-owner-thread) (spt-due-p (aref *spu-tag* slot)))))
+
+(defun spu-wait-over-p (cpu)
+  "the channel that CPU waits on has something, or there is an interrupt to take: looked at on its own host thread, with no
+   lock. The monitor is cleared before the bell rings"
+  (declare (type isa.spu:spu cpu))
+  (when (and (= (isa.spu:spu-llr-valid cpu) 1)
+             (or (= (isa.spu:spu-wait-ch cpu) 0) (= (isa.spu:spu-ie cpu) 1))
+             (or (= (isa.spu::spu-llr-monitor cpu) 0) (not (isa.spu::mfc-line-same cpu (isa.spu:spu-llr-ea cpu)))))
+    (spu-lose-reservation cpu))
+  (or (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0) (isa.spu:spu-interrupt-pending cpu)))
+
+(defun spu-linger (slot cpu)
+  "SLOT's SPU came to a channel with nothing in it, in a turn on its own host thread -> T when the wait ended there"
+  (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu))
+  (when (and (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+) (sched-host-mode-p) (= (host-sched-held) 0)
+             (not (spu-owner-due-p slot)))
+    (let* ((from (host-sched-usec)) (spent 0)
+           (over (sched-linger-until (slot spent) (spu-wait-over-p cpu) (spu-owner-due-p slot))))
+      (declare (type (unsigned-byte 64) from spent))
+      (when (> spent 0) (setf (aref *spu-lingers* slot) (wrap 64 (+ (aref *spu-lingers* slot) 1))))
+      (cond (over (setf (aref *spu-linger-ends* slot) (wrap 64 (+ (aref *spu-linger-ends* slot) 1)))
+                  (sched-linger-observe slot spent 0)
+                  t)
+            (t (setf (aref *spu-wait-from* slot) from)
+               nil)))))
+
 (defun spu-slot-run (slot budget)
   "SLOT's SPU for at most BUDGET instructions -> how many ran"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
   (if (= *watch-len* 0)
-      (spu-exec-slice slot (spu-cpu slot) budget)
+      (let* ((cpu (spu-cpu slot)) (from (aref *spu-wait-from* slot)) (n 0))
+        (declare (type (unsigned-byte 64) from n))
+        ;; the wait that ended the last turn is over
+        (unless (= from 0)
+          (setf (aref *spu-wait-from* slot) 0)
+          (sched-linger-observe slot (* 1000 (min (- (max from (host-sched-usec)) from) #xFFFFFFFF)) 1))
+        (setq n (spu-exec-slice slot cpu budget))
+        (loop while (and (< n budget) (spu-linger slot cpu)) do
+          (setq n (+ n (spu-exec-slice slot cpu (- budget n)))))
+        n)
       (spu-run-watched slot budget)))
 
 ;; the host mode: the time of each slot's last run, written by its own thread

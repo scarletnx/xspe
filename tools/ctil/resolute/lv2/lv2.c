@@ -1275,6 +1275,11 @@ uint32_t CTIL_N(host_sched_threads)(void) { return 1u; }
 #endif /* CTIL_ONE_THREAD */
 
 uint64_t CTIL_N(host_sched_usec)(void) { return lv2_usec(); }
+
+#define BELL_NOW() CTIL_N(host_dev_now_ns)()
+#define BELL_PAUSE() __asm__ __volatile__("or 27,27,27" : : : "memory")
+#include "../common/schedbell.h"
+
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 {
 	(void)lo;

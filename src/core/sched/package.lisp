@@ -75,6 +75,7 @@
     #:sched-conc-ema-work #:sched-conc-observe-work
     #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
     #:sched-conc-pin-masks #:sched-conc-pin-thread
+    #:sched-unit-ring #:sched-linger-until #:sched-linger-budget #:sched-linger-observe #:sched-linger-turn
     #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
     #:sched-conc-use-ntsync-multi-p #:sched-conc-probe-wakes #:sched-conc-probe-worker
     #:sched-conc-lock-slot #:sched-conc-lock-mode

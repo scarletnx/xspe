@@ -9535,6 +9535,58 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 #endif
 }
 
+/* ---- the scheduler's bells ---- */
+
+#define BELL_NOW() mono_ns()
+#if WAIT_SPIN
+/* MONITORX and MWAITX (AMD): the core rests until the line is written; bit 1 of ECX gives EBX, counter ticks, as the limit */
+static int bell_mwaitx;
+static uint64_t bell_mhz;
+static void bell_check(void)
+{
+	unsigned a, b, c, d;
+	uint64_t t0, k0;
+	bell_mwaitx = __get_cpuid(0x80000001, &a, &b, &c, &d) && (c >> 29 & 1);
+	if (!bell_mwaitx)
+		return;
+	t0 = mono_ns(), k0 = __rdtsc();
+	while (mono_ns() - t0 < 100000)
+		_mm_pause();
+	bell_mhz = (__rdtsc() - k0) * 1000u / (mono_ns() - t0);
+}
+static void bell_watch(const uint32_t *p, uint32_t seen, uint64_t left)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	uint64_t ticks;
+	pthread_once(&once, bell_check);
+	if (!bell_mwaitx) {
+		_mm_pause();
+		return;
+	}
+	ticks = left * bell_mhz / 1000u;
+	if (ticks == 0)
+		return;
+	if (ticks > UINT32_MAX)
+		ticks = UINT32_MAX;
+#ifdef __xspe_cc__
+	(void)seen;
+	__builtin_cbc_wait(p, (uint32_t)(ticks < 1000 ? ticks : 1000));
+#else
+	__asm__ volatile("monitorx" : : "a"(p), "c"(0), "d"(0));
+	if (__atomic_load_n(p, __ATOMIC_ACQUIRE) == seen)
+		__asm__ volatile("mwaitx" : : "a"(0xf0), "b"((uint32_t)ticks), "c"(2));
+#endif
+}
+#define BELL_WATCH(p, seen, left) bell_watch(p, seen, left)
+#elif defined(__aarch64__)
+#define BELL_PAUSE() __asm__ volatile("yield")
+#elif defined(__powerpc__)
+#define BELL_PAUSE() __asm__ volatile("or 27,27,27" : : : "memory")
+#else
+#define BELL_PAUSE() __asm__ volatile("" : : : "memory")
+#endif
+#include "../common/schedbell.h"
+
 /* ---- a device node's driver: open, ioctl, mmap over the argument block (unix.h) ------------------------- */
 
 #include "devioc.h" /* a request in Linux's encoding as this OS takes it */

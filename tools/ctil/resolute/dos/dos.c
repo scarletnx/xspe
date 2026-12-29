@@ -2596,6 +2596,10 @@ void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
 void CTIL_N(host_sched_broadcast)(void) {}
 #endif
 uint32_t CTIL_N(host_sched_self)(void) { return 256; }
+/* one thread: nobody rings while it would linger */
+uint32_t CTIL_N(host_sched_bell)(uint32_t who) { (void)who; return 0; }
+void CTIL_N(host_sched_ring)(uint32_t who) { (void)who; }
+uint64_t CTIL_N(host_sched_linger)(uint32_t who, uint32_t seen, uint64_t ns) { (void)who, (void)seen; return ns; }
 
 /* one CPU (an i486's): no affinity, -1; the placement makes the threads fibers (src/core/cputopo.lisp) */
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi) { (void)lo, (void)hi; return -1; }

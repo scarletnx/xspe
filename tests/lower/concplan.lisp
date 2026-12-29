@@ -141,6 +141,22 @@
       (when (< (ccrs-adapt-switches *rt-state*) 2)
         (setq fails (+ fails 1))))
 
+    ;; 6. Waits of two lengths: the budget is a sleep's cost while enough of them end within it, however long the others
+    ;;    are (the mean of 9 of 2 us and one of 10 ms is a millisecond), and nothing once few do
+    (let ((sleep (cc-rt-sleep-ns *rt-desktop* 2)))
+      (declare (type u64 sleep))
+      (setq fails (+ fails (check-eq "linger-first" (if (= (cc-rt-linger-budget *rt-desktop* *rt-state* 40 2) sleep) 1 0) 1)))
+      (dotimes (i 200)
+        (cc-rt-observe-linger *rt-desktop* *rt-state* 40 (if (= (mod i 10) 9) 10000000 2000) 0 2))
+      (setq fails (+ fails (check-eq "linger-mixed" (if (= (cc-rt-linger-budget *rt-desktop* *rt-state* 40 2) sleep) 1 0) 1)))
+      (dotimes (i 200)
+        (cc-rt-observe-linger *rt-desktop* *rt-state* 40 (if (= (mod i 10) 9) 2000 10000000) 0 2))
+      (setq fails (+ fails (check-eq "linger-long" (if (= (cc-rt-linger-budget *rt-desktop* *rt-state* 40 2) 0) 1 0) 1)))
+      ;; a wait that slept was seen a wake's time late: that time is no part of its length
+      (dotimes (i 64)
+        (cc-rt-observe-linger *rt-desktop* *rt-state* 40 (+ sleep (floor (ccrt-handoff-ns *rt-desktop*) 2)) 1 2))
+      (setq fails (+ fails (check-eq "linger-slept" (if (> (aref (ccrs-near-permille *rt-state*) 40) 900) 1 0) 1))))
+
     (if (= fails 0)
         (progn (host-write-string "PASS: lower_concplan verified in C99 (exec, cluster, 7 syncs, 3 locks, EWMA adapt)")
                (host-newline)

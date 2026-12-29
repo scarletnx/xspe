@@ -6934,6 +6934,10 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 
 #include "../common/gpuown_mbox.h"
 
+#define BELL_NOW() mono_ns()
+#define BELL_PAUSE() YieldProcessor()
+#include "../common/schedbell.h"
+
 void CTIL_N(host_sched_broadcast)(void)
 {
 	unsigned w;

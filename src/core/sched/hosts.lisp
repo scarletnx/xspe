@@ -32,6 +32,15 @@
 ;;;;                                on both sides of it (a reservation store
 ;;;;                                that wakes a unit: guest code holds none,
 ;;;;                                the HLE does)
+;;;;   (host-sched-bell who)        WHO's bell: a count that every ring moves on
+;;;;   (host-sched-ring who)        ring it. It needs no lock, and wakes no
+;;;;                                sleeper: only who lingers hears it
+;;;;   (host-sched-linger who bell ns)
+;;;;                                stay on the CPU, no lock held, until WHO's
+;;;;                                bell isn't BELL any more or NS nanoseconds
+;;;;                                passed -> those that did. Read the bell
+;;;;                                first, then look at what is waited for,
+;;;;                                then linger: no ring is lost so
 ;;;;
 ;;;; The references have no threads: ctil --eval and ECL run the
 ;;;; deterministic scheduler only (docs/tests.md). They do what one thread
@@ -57,6 +66,16 @@
 
 (defhost host-sched-signal ((who (unsigned-byte 32))) nil
   nil)
+
+;; the reference has one thread: nobody rings while it lingers
+(defhost host-sched-bell ((who (unsigned-byte 32))) (unsigned-byte 32)
+  0)
+
+(defhost host-sched-ring ((who (unsigned-byte 32))) nil
+  nil)
+
+(defhost host-sched-linger ((who (unsigned-byte 32)) (bell (unsigned-byte 32)) (ns (unsigned-byte 64))) (unsigned-byte 64)
+  ns)
 
 (defhost host-sched-self () (unsigned-byte 32)
   thread-max)
@@ -134,8 +153,9 @@
   :upgrade sched-strengthen :weakening machine-lock
   :never (:file :gpu-wait :compile :audio-wait :thread :thread-join))
 (lock-free-hosts host-sched-self host-sched-usec host-sched-held host-sched-threads
+                 host-sched-bell host-sched-ring host-sched-linger
                  host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
                  host-ntsync-close host-ntsync-event-set host-ntsync-event-reset
                  host-ntsync-sem-release host-ntsync-wait)
 (host-does :thread host-sched-start)
-(host-does :thread-join host-ntsync-wait)
+(host-does :thread-join host-ntsync-wait host-sched-linger)

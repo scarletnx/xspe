@@ -513,6 +513,7 @@
     #:ccrs-samples #:ccrs-last-sync #:ccrs-last-lock #:ccrs-adapt-switches
     #:cc-rt-sat-add #:cc-rt-sat-mul #:cc-rt-pack-exec #:cc-rt-exec-mode #:cc-rt-exec-workers #:cc-rt-exec-fpw
     #:cc-rt-fiber-cost #:cc-rt-thread-cost #:cc-rt-hybrid-cost #:cc-rt-pick-exec #:cc-rt-pick-cluster
+    #:cc-rt-sleep-ns #:cc-rt-observe-linger #:cc-rt-linger-budget #:ccrs-linger-samples #:ccrs-near-permille #:ccrs-near-ns
     #:cc-rt-spin-budget #:cc-rt-sync-cost #:cc-rt-pick-sync #:cc-rt-lock-cost #:cc-rt-pick-lock
     #:cc-rt-state-reset #:cc-rt-observe-sync #:cc-rt-observe-lock
     #:*concplan-hosts* #:define-conc-host #:concplan-host #:concplan-hosts #:concplan-host-from-env

@@ -19,6 +19,7 @@
 
 (defconstant +sched-conc-kinds-max+ 32)
 (defconstant +sched-conc-unit-wait-base+ 16)
+(defconstant +sched-conc-unit-late-weight+ 2) ; a unit's lateness counts twice: whoever gave it work waits too
 (defconstant +sched-conc-lock-slot+ 63)
 (defconstant +sched-conc-reprobe-turns+ 64)
 (defconstant +sched-conc-max-spin-ns+ 4000)
@@ -381,7 +382,7 @@
   (sched-conc-detect-threads)
   (cc-rt-state-reset *sched-conc-state*)
   (dotimes (i +sched-conc-kinds-max+)
-    (setf (aref *sched-conc-kind-lw* i) (if (>= i +sched-conc-unit-wait-base+) 2 1)
+    (setf (aref *sched-conc-kind-lw* i) (if (>= i +sched-conc-unit-wait-base+) +sched-conc-unit-late-weight+ 1)
           (aref *sched-conc-kind-mux* i) 0))
   (let ((init-lock (cond ((not (sched-host-mode-p)) +cc-lock-none+)
                          ((build-has :weak-locks) +cc-lock-weak-cas+)
@@ -706,7 +707,7 @@
       (declare (type (unsigned-byte 32) i))
       (loop
         (when (>= i +sched-conc-kinds-max+) (return))
-        (setf (aref *sched-conc-kind-lw* i) 2
+        (setf (aref *sched-conc-kind-lw* i) +sched-conc-unit-late-weight+
               (aref *sched-conc-kind-mux* i) 0)
         (setq i (+ i 1)))))
   nil)
@@ -972,6 +973,28 @@
                                 (aref *sched-conc-kind-lw* kind))))
       (declare (type (unsigned-byte 64) b))
       (min b +sched-conc-max-spin-ns+))))
+
+(defun sched-linger-budget (u)
+  "How long, in ns, the next wait of unit U stays on the CPU before it sleeps (CC-RT-LINGER-BUDGET), by what its last
+   waits were like. 0 while the run has more threads awake than the host has CPUs: who ends the wait may need this one."
+  (declare (type (unsigned-byte 32) u))
+  (if (> *sched-unlocked* (sched-conc-host-threads-detected))
+      0
+      (cc-rt-linger-budget *sched-conc-table* *sched-conc-state* (+ +sched-conc-unit-wait-base+ u)
+                           +sched-conc-unit-late-weight+)))
+
+(defun sched-linger-observe (u waited-ns slept-p)
+  "A wait of unit U that lingered, or might have, ended after WAITED-NS; SLEPT-P: 1 when it slept in between."
+  (declare (type (unsigned-byte 32) u slept-p) (type (unsigned-byte 64) waited-ns))
+  (cc-rt-observe-linger *sched-conc-table* *sched-conc-state* (+ +sched-conc-unit-wait-base+ u) waited-ns slept-p
+                        +sched-conc-unit-late-weight+)
+  nil)
+
+(defun sched-linger-turn ()
+  "How long, in ns, who lingers rests between two looks at what nobody rings for: a turn of this host's spin."
+  (if (> (ccrt-mwait-turn-ns *sched-conc-table*) 0)
+      (ccrt-mwait-turn-ns *sched-conc-table*)
+      (ccrt-spin-turn-ns *sched-conc-table*)))
 
 (defun sched-conc-use-ntsync-multi-p (kind nobj)
   "1 when a multi-object syncpoint wait (NOBJ > 1) of wait KIND should use /dev/ntsync in a build

@@ -103,6 +103,13 @@
              :type (simple-array (unsigned-byte 8) (64)))
   (last-lock (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
              :type (simple-array (unsigned-byte 8) (64)))
+  ;; waits that may linger (CC-RT-LINGER-BUDGET): how many were seen, the share that ended before a sleep pays, their length
+  (linger-samples (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+                  :type (simple-array (unsigned-byte 32) (64)))
+  (near-permille (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+                 :type (simple-array (unsigned-byte 32) (64)))
+  (near-ns (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+           :type (simple-array (unsigned-byte 64) (64)))
   (adapt-switches 0 :type u32))
 
 ;;; ---- Saturating arithmetic & packing helpers (static subset, C99-lowerable) ---------------------------------
@@ -244,6 +251,12 @@
       ((and (>= nc 3) (<= (aref (ccrt-cl-cores tbl) 0) 1))
        (aref (ccrt-cl-id tbl) 1))
       (t (aref (ccrt-cl-id tbl) 0)))))
+
+(defun cc-rt-sleep-ns (tbl late-weight)
+  "What a sleep costs who waits, in ns: into the kernel, the way back, and the wake's tail by LATE-WEIGHT."
+  (declare (type conc-rt-table tbl) (type u32 late-weight))
+  (cc-rt-sat-add (cc-rt-sat-add (ccrt-kernel-wait-ns tbl) (ccrt-handoff-ns tbl))
+                 (cc-rt-sat-mul (max 1 late-weight) (floor (ccrt-handoff-p99-ns tbl) 4))))
 
 (defun cc-rt-spin-budget (tbl wait-ns wait-p99-ns late-weight)
   "Compute optimal spin budget (ns) before sleeping via futex; 0 when spinning is never cheaper."
@@ -422,7 +435,10 @@
           (aref (ccrs-ewma-contend st) i) 0
           (aref (ccrs-samples st) i) 0
           (aref (ccrs-last-sync st) i) 0
-          (aref (ccrs-last-lock st) i) 0))
+          (aref (ccrs-last-lock st) i) 0
+          (aref (ccrs-linger-samples st) i) 0
+          (aref (ccrs-near-permille st) i) 0
+          (aref (ccrs-near-ns st) i) 0))
   st)
 
 (defun cc-rt-observe-sync (tbl st slot obs-wait-ns ready-fibers waiters late-weight fd-mux-p)
@@ -455,6 +471,47 @@
         (setf (ccrs-adapt-switches st) (+ (ccrs-adapt-switches st) 1)))
       (setf (aref (ccrs-last-sync st) s) pick)
       pick)))
+
+;;;; A wait whose lengths are of two kinds, most of them short and some very long, as a lock's or a doorbell's beside an idle
+;;;; worker's, has a mean that is neither. Staying on the CPU for as long as a sleep costs, and then sleeping, never costs
+;;;; more than twice the best (the ski rental's bound), whatever the lengths; and it's worth its CPU time when enough of the
+;;;; waits end within that time. So two things are kept of each kind: the share of its waits that did, and their mean length.
+
+(defun cc-rt-observe-linger (tbl st slot waited-ns slept-p late-weight)
+  "A wait of SLOT ended after WAITED-NS. SLEPT-P /= 0: it slept, so that its end was seen a wake's time late."
+  (declare (type conc-rt-table tbl) (type conc-rt-state st) (type u32 slot slept-p late-weight) (type u64 waited-ns))
+  (let* ((s (logand slot 63))
+         (late (if (/= slept-p 0) (ccrt-handoff-ns tbl) 0))
+         (ns (if (> waited-ns late) (- waited-ns late) 0))
+         (near (if (<= ns (cc-rt-sleep-ns tbl late-weight)) 1 0))
+         (cnt (aref (ccrs-linger-samples st) s)))
+    (declare (type u32 s near cnt) (type u64 late ns))
+    ;; the first counts whole, the next as one of as many as there were, up to one in 16
+    (let ((of (min 16 (+ cnt 1))) (was (aref (ccrs-near-permille st) s)))
+      (declare (type u32 of was))
+      (setf (aref (ccrs-near-permille st) s) (floor (+ (* was (- of 1)) (* near 1000)) of)))
+    (when (= near 1)
+      (let ((was (aref (ccrs-near-ns st) s)))
+        (declare (type u64 was))
+        (setf (aref (ccrs-near-ns st) s) (if (= was 0) ns (floor (+ (* 3 was) ns) 4)))))
+    (setf (aref (ccrs-linger-samples st) s) (if (< cnt #xFFFFFFFF) (+ cnt 1) cnt)))
+  nil)
+
+(defun cc-rt-linger-budget (tbl st slot late-weight)
+  "How long, in ns, the next wait of SLOT stays on the CPU before it sleeps: as long as a sleep costs, or 0 when so few of
+   its waits end by then that the time spent for the others is more than those save."
+  (declare (type conc-rt-table tbl) (type conc-rt-state st) (type u32 slot late-weight))
+  (let* ((s (logand slot 63))
+         (sleep (cc-rt-sleep-ns tbl late-weight))
+         (near (aref (ccrs-near-permille st) s))
+         (far (- 1000 (min 1000 near))))
+    (declare (type u32 s near far) (type u64 sleep))
+    (cond ((= (ccrt-spin-turn-ns tbl) 0) 0)
+          ((= (aref (ccrs-linger-samples st) s) 0) sleep)
+          ((< (cc-rt-sat-add (cc-rt-sat-mul near (aref (ccrs-near-ns st) s)) (cc-rt-sat-mul far (cc-rt-sat-mul 2 sleep)))
+              (cc-rt-sat-mul 1000 sleep))
+           sleep)
+          (t 0))))
 
 (defun cc-rt-observe-lock (tbl st slot contended-p waiters fiber-only-p)
   "Record whether SLOT contended (CONTENDED-P /= 0), update contention permille EWMA, and return +CC-LOCK-*+."

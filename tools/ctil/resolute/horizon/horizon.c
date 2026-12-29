@@ -576,6 +576,10 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 }
 void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
 uint32_t CTIL_N(host_sched_threads)(void) { return 1u; }
+/* one thread: nobody rings while it would linger */
+uint32_t CTIL_N(host_sched_bell)(uint32_t who) { (void)who; return 0; }
+void CTIL_N(host_sched_ring)(uint32_t who) { (void)who; }
+uint64_t CTIL_N(host_sched_linger)(uint32_t who, uint32_t seen, uint64_t ns) { (void)who, (void)seen, (void)ns; return ns; }
 #endif
 
 /* ---- the loader's config ---- */

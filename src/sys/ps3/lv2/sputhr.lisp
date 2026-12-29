@@ -257,6 +257,8 @@
    now (a turn on its host thread); a SPU that waits on SPU_RdInMbox or a signal register looks again"
   (declare (type (unsigned-byte 32) t1))
   (let ((slot (aref *spt-slot* t1)))
+    ;; in a turn it may stand at a channel (SPU-LINGER): the turn ends then, and this comes again
+    (when (and (< slot spu-max) (= (aref *unit-running* slot) 1)) (sched-unit-ring slot))
     (when (and (= (aref *spt-state* t1) spt-running) (< slot spu-max) (= (aref *unit-running* slot) 0)
                (or (/= (aref *spt-mb-count* t1) 0) (/= (aref *spt-snr-set* t1) 0)))
       (let ((cpu (spu-cpu slot)))
@@ -272,6 +274,12 @@
         (setf (aref *spt-mb-count* t1) 0 (aref *spt-snr-set* t1) 0)
         (spu-wake slot))))
   nil)
+
+(defun spt-due-p (t1)
+  "thread T1 was sent something that its turn's end gives to its SPU, was stopped, or has not begun, which others wait for"
+  (declare (type (unsigned-byte 32) t1))
+  (or (/= (aref *spt-mb-count* t1) 0) (/= (aref *spt-snr-set* t1) 0) (= (aref *spt-begun* t1) 0)
+      (/= (aref *spt-state* t1) spt-running)))
 
 ;;; ---- one thread's SPU to another's ------------------------------------------------------------
 ;;;; A thread's MFC reaches the other threads of its group, and itself, at 0xF0000000 + 0x100000 x the number each
@@ -798,7 +806,7 @@
   (let ((slot (aref *spt-slot* t1)))
     (when (or (= (aref *spt-state* t1) spt-running) (= (aref *spt-state* t1) spt-ready))
       (if (and (< slot spu-max) (= (aref *unit-running* slot) 1))
-          (progn (spu-park slot) (setf (aref *spt-state* t1) spt-stopping))
+          (progn (spu-park slot) (setf (aref *spt-state* t1) spt-stopping) (sched-unit-ring slot))
           (spt-release t1)))))
 
 (defun spug-stop (g join status)

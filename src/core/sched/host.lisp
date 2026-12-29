@@ -63,9 +63,39 @@
   "quantum for one unlocked turn in host mode: larger default unless *sched-quantum* was overridden"
   (if (= *sched-quantum* 10000) sched-host-quantum-default *sched-quantum*))
 
+;;;; A unit's wait that is about to end is not worth a sleep: its host thread stays on the CPU, in the unit's turn and with no
+;;;; lock held, for as long as the wait plan says (SCHED-LINGER-BUDGET), and only then ends the turn and sleeps as ever. Who
+;;;; ends such a wait changes what it waits for, and then rings the unit's bell, which needs no lock either.
+
+(defun sched-unit-ring (u)
+  "Who lingers in unit U's turn looks again. Called after the change, with or without the lock."
+  (declare (type (unsigned-byte 32) u))
+  (when (sched-host-mode-p) (host-sched-ring (unit-who (aref *unit-worker* u))))
+  nil)
+
+(defmacro sched-linger-until ((u spent) test quit)
+  "In unit U's turn, the lock let go: stay on the CPU until TEST holds, QUIT does, the run or the world stops, or the plan's
+   time is over -> T when TEST held. SPENT, a u64 variable, gets the nanoseconds. TEST and QUIT read what others change
+   before they ring (SCHED-UNIT-RING); what changes with no ring is seen a turn of the spin later"
+  (let ((who (gensym "WHO")) (left (gensym "LEFT")) (turn (gensym "TURN")) (got (gensym "GOT")) (bell (gensym "BELL")) (dt (gensym "DT")))
+    `(let ((,who (unit-who (aref *unit-worker* ,u))) (,left (sched-linger-budget ,u)) (,turn (sched-linger-turn)) (,got nil))
+       (declare (type (unsigned-byte 32) ,who) (type (unsigned-byte 64) ,left ,turn))
+       (setq ,spent 0)
+       (loop
+         ;; the bell is read first: a ring after this ends the rest below at once
+         (let ((,bell (host-sched-bell ,who)))
+           (declare (type (unsigned-byte 32) ,bell))
+           (when ,test (setq ,got t) (return))
+           (when (or (= ,left 0) (/= *sched-stop* sched-stop-running) (= *sched-world-stop* 1) ,quit) (return))
+           (let ((,dt (host-sched-linger ,who ,bell (min ,left ,turn))))
+             (declare (type (unsigned-byte 64) ,dt))
+             (setq ,spent (+ ,spent ,dt) ,left (if (> ,dt ,left) 0 (- ,left ,dt))))))
+       ,got)))
+
 (defun sched-unit-wake (u)
   "U may have become ready (the lock held): wake its assigned worker host thread, or start it"
   (declare (type (unsigned-byte 32) u))
+  (sched-unit-ring u)
   ;; a stopped run wakes nobody: the loop's start does, so that what the
   ;; machine's owner changes between runs no unit sees half done
   (when (and (sched-host-mode-p) (= *sched-stop* sched-stop-running))

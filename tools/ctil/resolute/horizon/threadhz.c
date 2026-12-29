@@ -129,6 +129,11 @@ uint32_t CTIL_N(host_sched_self)(void) { return sched_self ? sched_self - 1u : H
 
 uint64_t CTIL_N(host_sched_usec)(void) { return hz_usec(); }
 
+#define BELL_NOW() (hz_usec() * 1000u)
+#define BELL_PAUSE() __asm__ __volatile__("yield")
+#include "../common/schedbell.h"
+
+
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 {
 	uint64_t mask = lo & cores;
