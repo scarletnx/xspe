@@ -877,10 +877,11 @@
                  (error "PPC64 IBTC probe stub failed return/clobber check"))
                (aref (isa.ppc::ppu-gpr cpu) +ppc-ip0+))))
     (dotimes (s n) (ppcemit-poke (+ tags (* 8 s)) 64 0))
-    (dotimes (i 2048) (ppcemit-poke (+ ibtc (* 8 i)) 64 0))
+    ;; the places of the keys below, all in the table's first 64 KiB
+    (dotimes (i #x2000) (ppcemit-poke (+ ibtc (* 8 i)) 64 0))
     (ppcemit-poke (+ rec 36) 32 0)
     (let* ((k1 (key-at 5 #x80001000))
-           (idx (logand (ash k1 (- shift)) 2047)))
+           (idx (logand (ash k1 (- shift)) (- +rec-ibtc-size+ 1))))
       (fill-slot 5 k1 6 0 #x120)
       (rec-probe-stub-write-at tags entries lens hooks base shift bits ibtc)
       (ppcemit-load-code stub-at)
@@ -889,7 +890,7 @@
         (error "PPC64 IBTC cold lookup failed"))
       (incf probed)
       (let ((packed (ppcemit-peek (+ ibtc (* 8 idx)) 64))
-            (want (logior (ash (ash k1 (- (+ shift 11))) 36) (ash #x120 7) 6)))
+            (want (logior (ash (ash k1 (- (+ shift +rec-ibtc-bits+))) 36) (ash #x120 7) 6)))
         (unless (= packed want)
           (error "PPC64 IBTC fill mismatch: got ~16,'0X want ~16,'0X" packed want)))
       ;; Unaligned PC (k1 + 2) must NOT alias k1 in IBTC
@@ -911,8 +912,8 @@
       (unless (= (run-ibtc #x100 10) 0)
         (error "PPC64 IBTC empty slot with want_tag=0 did not miss"))
       ;; Edge 2: want_tag > #x0FFFFFFF -> hash hit returns entry, must NOT fill IBTC with truncated tag
-      (let* ((k-hi (key-at 1 (ash #x10000000 (+ shift 11))))
-             (idx-hi (logand (ash k-hi (- shift)) 2047)))
+      (let* ((k-hi (key-at 1 (ash #x10000000 (+ shift +rec-ibtc-bits+))))
+             (idx-hi (logand (ash k-hi (- shift)) (- +rec-ibtc-size+ 1))))
         (fill-slot 1 k-hi 4 0 #x240)
         (unless (= (run-ibtc k-hi 10) (+ base #x240))
           (error "PPC64 IBTC want_tag > 28-bit hash lookup failed"))
@@ -921,7 +922,7 @@
           (error "PPC64 IBTC filled slot for want_tag > 28-bit")))
       ;; Edge 3: entry > #x1FFFFFFF -> hash hit returns entry, must NOT fill IBTC with truncated entry
       (let* ((k-ent (key-at 2 #x80004000))
-             (idx-ent (logand (ash k-ent (- shift)) 2047)))
+             (idx-ent (logand (ash k-ent (- shift)) (- +rec-ibtc-size+ 1))))
         (fill-slot 2 k-ent 4 0 #x20000100)
         (unless (= (run-ibtc k-ent 10) (+ base #x20000100))
           (error "PPC64 IBTC entry > 29-bit hash lookup failed"))

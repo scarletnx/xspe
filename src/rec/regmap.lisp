@@ -578,6 +578,9 @@
            (guest (getf m :rec-slot-bits)))
       (if (and (integerp guest) (< guest host)) guest host))))
 (defmacro rec-slot-bits () (rec-slot-bits-value))
+(defmacro rec-ibtc-bits ()
+  "log2 of the probe's first table (block.lisp, *REC-IBTC*): an entry for every block that the block table holds"
+  (- (rec-slot-bits-value) 1))
 (defmacro rec-pc-bits () (regmap-value :pc-bits 64))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

@@ -394,7 +394,7 @@
                                       ibtc-probe-entry ibtc-hit-base
                                       ibtc-fill-range ibtc-fill-align ibtc-fill-tag ibtc-fill-store)
   "define REC-PROBE-STUB-WRITE-AT: one host-neutral open-addressed Fibonacci hash table probe
-   over block.lisp's table with optional L1 IBTC fast path, acquire tag ordering, hook/budget
+   over block.lisp's table with optional IBTC fast path, acquire tag ordering, hook/budget
    checks, and chain->probed count."
   (let ((body
           `(progn
@@ -469,7 +469,7 @@
     `(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits &optional (ibtc 0))
        "table probe stub in *rec-code* from 0 -> its length: tags (u64), entries (u32), lens and
         hooks (u8) at host addresses TAGS/ENTRIES/LENS/HOOKS, entry offset from BASE, key hashed
-        from bit SHIFT into 2^BITS slots (optional IBTC u64[2048] at host address IBTC)"
+        from bit SHIFT into 2^BITS slots (optional IBTC u64[2^+rec-ibtc-bits+] at host address IBTC)"
        (declare (type u64 tags entries lens hooks base ibtc) (type u8 shift bits)
                 (ignorable ,@(if wrap '(tags entries lens hooks base shift bits ibtc) '(ibtc))))
        ,(if wrap `(,wrap ,body) body))))
