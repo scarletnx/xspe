@@ -129,13 +129,14 @@
   (defun x86-exact-v128-body (lanes body)
     "a float form's value BODY as the map of its one lane body (LANES, X86-FLOAT-TILES': each lane the same
      function of the operands' same lane, however the SDM writes it, a VMAP or a DPB chain) with each lane
-     x86's exact value (X86-EXACT-LANE-BODY); BODY as it is for another form"
+     x86's exact value (X86-EXACT-LANE-BODY); BODY as it is for another form, nil in *X86-FLOAT-MODE*, whose
+     tiles are true of every operand"
     (let ((exact (and (= (length lanes) 1)
                       (destructuring-bind (w params lane okinds) (first lanes)
                         (declare (ignore okinds))
                         (let ((e (isa.x86:x86-exact-lane-body lane params #'simp)))
                           (and e `(vmap ,w (lambda ,params ,e) ,@params)))))))
-      (or exact body)))
+      (or exact (and (null isa.x86:*x86-float-mode*) body))))
 
   (defun x86-lane-host-alternatives (expr w)
     "x86-derived immediate-bound lane alternatives for comparison masks (CMPPS/CMPPD) and float rounding (ROUNDPS/ROUNDPD)"
@@ -161,12 +162,13 @@
                       return (let ((ps (second l)))
                                (list (sublis (list (cons (first ps) a) (cons (second ps) ctrl)) (third l))))))))))
 
-  (defun x86-float-tiles ()
-    "the :v128 tiles of the float forms of xmm operands under MXCSR's reset value"
+  (defun x86-float-tiles (&optional isa.x86:*x86-float-mode*)
+    "the :v128 tiles of the float forms of xmm operands under MXCSR's reset value, or in a mode of it"
     (x86-made-tiles
-     :float 128
+     (if isa.x86:*x86-float-mode* (cons :float isa.x86:*x86-float-mode*) :float) 128
      (lambda (f)
-       (let* ((ops (isa.x86:x86f-operands f)) (forms (and (isa.x86:x86f-float f) (isa.x86:x86-reset-mxcsr-form (isa.x86:x86f-body f))))
+       (let* ((ops (isa.x86:x86f-operands f))
+              (forms (and (isa.x86:x86f-float f) (isa.x86:x86-mode-form-p (isa.x86:x86f-body f)) (isa.x86:x86-reset-mxcsr-form (isa.x86:x86f-body f))))
               (lanes (and forms (every (lambda (o) (or (x86-vec-operand-p o) (x86-imm-operand-p o))) ops)
                           (remove-if-not (lambda (l) (mentions-p (third l) '(fadd fsub fmul ffma fdiv fsqrt funord flt fcvt-to-int
                                                                              int-to-f fround-int)))
@@ -185,10 +187,13 @@
                                           (isa.x86:x86-dag-run forms (mapcar (lambda (o) (cons (first o) (if (eq (fifth o) :w) 0 (first o))))
                                                                      ops))))))))
               (params (remove-if-not (lambda (o) (mentions-p body (list (first o)))) ops)))
-         (and lanes
-              (list :op (isa.x86:x86f-name f) :rkind :v128 :params (mapcar #'first params)
-                    :okinds (mapcar (lambda (o) (if (x86-imm-operand-p o) (list :imm (fourth o) :zext) :v128)) params)
-                    :body body :lanes lanes (if cmp-p :exact :finite) t))))))
+         (and lanes body
+              (list* :op (isa.x86:x86f-name f) :rkind :v128 :params (mapcar #'first params)
+                     :okinds (mapcar (lambda (o) (if (x86-imm-operand-p o) (list :imm (fourth o) :zext) :v128)) params)
+                     ;; in a mode the whole body alone, x86's NaN rule in it: true of every operand, and matched as
+                     ;; one lane map (its lambda's names SIMP's), not lane by lane
+                     (cond (isa.x86:*x86-float-mode* `(:body ,(simp body) :exact t)) (cmp-p `(:body ,body :lanes ,lanes :exact t))
+                           (t `(:body ,body :lanes ,lanes :finite t)))))))))
 
   ;; ---- scalar float tiles (:f64/:f32 low xmm lane, :i64 for SD2/SS2 GPR conversions) ----
 
@@ -305,7 +310,7 @@
   (defun x86-made-tiles (name bits tile)
     "TILE of each form of BITS bits (*X86-VEC-BITS*) that the build CPU runs and the cost model prices, where it
      gives one, kept under NAME for the forms and the host's features it was made with"
-    (let ((key (cons isa.x86::*x86-form-list* (isa.x86:x86-host-features))) (e (assoc name *x86-made-tiles*)))
+    (let ((key (cons isa.x86::*x86-form-list* (isa.x86:x86-host-features))) (e (assoc name *x86-made-tiles* :test #'equal)))
       (unless (and e (equal (second e) key))
         (setq e (list* name key (loop for f in (isa.x86:x86-form-list)
                                       for tl = (and (eql (isa.x86:x86f-vlen f) bits) (null (isa.x86:x86f-unread f))
@@ -313,7 +318,7 @@
                                                     (isa.x86::x86-form-cost-units (isa.x86:x86f-name f))
                                                     (let ((*x86-vec-bits* bits)) (funcall tile f)))
                                       when tl collect tl))
-              *x86-made-tiles* (cons e (remove name *x86-made-tiles* :key #'first))))
+              *x86-made-tiles* (cons e (remove name *x86-made-tiles* :key #'first :test #'equal))))
       (cddr e)))
 
   (defun x86-ymm-tile-of (f)

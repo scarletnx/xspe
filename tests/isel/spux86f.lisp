@@ -169,7 +169,9 @@
    the x86 model on EDGES ((ra rb [rc]) ...) against the interpreter, lane by
    lane; NAIVE, an x86 form run on ra and rb as they are, for contrast"
   (let* ((*print-pretty* nil)
-         (v (or (first (cdr (assoc name *float-tilings*)))
+         ;; the plan of every operand: one in the guest's float mode has a check, and isel_spufmode runs it in that mode
+         (v (or (find-if (lambda (v) (and (consp v) (numberp (first v)) (null (host-mode-guard-spec (second v)))))
+                         (cdr (assoc name *float-tilings*)))
                 (error "edge-check: ~(~A~) has no covering to run" name)))
          (plan (cdr (first (third v))))
          (cpu (isa.x86::make-x86))

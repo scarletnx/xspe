@@ -10,7 +10,7 @@
 
 (deffloat-mode x86 :mxcsr
   :formats (:f16 :f32 :f64)
-  :control (mxcsr (rc 13 2) (ftz 15 1) (daz 6 1))
+  :control (mxcsr (rc 13 2) (ftz 15 1) (daz 6 1)) :reset #x1F80
   :rounding (:rne :rdn :rup :rtz :field (13 2) :codes (:rne :rdn :rup :rtz))
   ;; [SDM] table 4-7: of two NaN operands the first (the destination's) quieted; of one, that one quieted
   :nan-rule :first-operand

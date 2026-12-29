@@ -24,7 +24,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(defweakening weakened-p find-weakening weakenings note-weakening weakenings-taken register-weakening-name weakened
-            dead-fields contract-guard-p strip-contract-guards contract-dead-masks register-contracts))
+            dead-fields host-mode contract-guard-p strip-contract-guards contract-dead-masks register-contracts))
 
   (defparameter *weakening-kinds* '(:field :lock :value) "what a weakening's :WHAT may begin with")
   (defparameter *weakening-conditions*
@@ -88,8 +88,9 @@
   (defun contract-guard-p (g) (and (consp g) (member (car g) '(dead-fields weakened)) t))
 
   (defun strip-contract-guards (guards)
-    "GUARDS without their contracts: the field tests a proof or a sample holds"
-    (remove-if #'contract-guard-p guards))
+    "GUARDS without their contracts, and without the (host-mode SPEC) that says how the host's float unit is set
+     (isel's hostmode.lisp): the field tests a proof or a sample holds"
+    (remove-if (lambda (g) (or (contract-guard-p g) (and (consp g) (eq (car g) 'host-mode)))) guards))
 
   (defun contract-dead-masks (guards)
     "((slot . mask) ...): the bits of each slot GUARDS' contracts say are dead, every slot once"

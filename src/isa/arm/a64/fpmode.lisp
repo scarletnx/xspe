@@ -11,7 +11,7 @@
 
 (deffloat-mode a64 :fpcr
   :formats (:f16 :f32 :f64)
-  :control (fpcr (rmode 22 2) (fz 24 1) (dn 25 1) (ahp 26 1) (fz16 19 1))
+  :control (fpcr (rmode 22 2) (fz 24 1) (dn 25 1) (ahp 26 1) (fz16 19 1)) :reset 0
   :rounding (:rne :rup :rdn :rtz :field (22 2) :codes (:rne :rup :rdn :rtz))
   ;; FPProcessNaNs: the first signalling NaN in operand order quieted, else the first quiet NaN
   :nan-rule :snan-first

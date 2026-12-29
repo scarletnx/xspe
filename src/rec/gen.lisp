@@ -3723,22 +3723,26 @@
     (let ((g (find-if #'host-mode-guard-p guards)))
       (and g (second g))))
 
+  (defun rec-isel-host ()
+    "the table isel has of the host this recompiler writes for; nil where it has none"
+    (let ((key (host-layer (rec-host-key) :isel-host)))
+      (and key (isel::isel-host key))))
+
   (defun rec-host-mode-word (spec)
     "the u32 host FP control word for mode SPEC, :any for any mode, or nil when unsupported on this host"
     (cond ((null spec) nil)
           ((eq spec :any) :any)
           ((eq spec :reset) (rec-host-fp-reset-word))
           ((integerp spec) (wrap 32 spec))
-          ((fboundp 'isel::host-mode-word) (isel::host-mode-word spec))
-          (t nil)))
+          (t (isel::host-mode-word spec (rec-isel-host)))))
 
   (defun variant-reads-host-mode-p (writes)
     "does a variant with no host-mode guard depend on the host's FP control register?"
-    (if (fboundp 'isel::writes-read-host-mode-p)
-        (isel::writes-read-host-mode-p writes)
-        ;; conservative fallback before isel exports writes-read-host-mode-p:
-        ;; only variants that touch float/vector forms (zero overhead on integer blocks)
-        (variant-vec-p (list 0 nil writes nil))))
+    (let ((host (rec-isel-host)))
+      (if (getf host :mode-op-p)
+          (isel::writes-read-host-mode-p writes host)
+          ;; a host whose table does not say which forms do: any that touches float or vector registers
+          (variant-vec-p (list 0 nil writes nil)))))
 
   (defun variant-traps-p (v)
     "does variant V have a (:trap) write?"

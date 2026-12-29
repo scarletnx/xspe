@@ -1,0 +1,158 @@
+;;;; fpsingle.lisp - a guest's single computed in doubles, as one operation on singles where the numbers are ordinary.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A guest whose singles are not IEEE's says so twice: in its instructions, which compute each in doubles and cut it
+;;;; to a single, and in its DEFFLOAT-MODE (fmode.lisp). Where the numbers are ordinary, one operation on singles
+;;;; gives the same bits, when the control register of the machine that runs it selects what the guest's mode says:
+;;;; the rounding, denormals read and written as zeros. That mode is a SPEC, (:rounding M [:flush t]), and a plan that
+;;;; needs it has the guard (host-mode SPEC).
+;;;;
+;;;; Here is what follows from the forms alone: the SPEC of a guest's mode (GUEST-HOST-MODE), a register's value that
+;;;; selects one (FLOAT-MODE-WORD), and an instruction's writes in the ordinary case with the test of that case
+;;;; (MODE-ORDINARY-WRITES). Which operations a machine has, the caller says (TILES); the selector searches, proves
+;;;; and samples what comes out (src/isel/hostmode.lisp), so a wrong guess here costs a plan and never a result.
+
+(in-package :core)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(guest-host-mode float-mode-word host-mode-guard-spec variant-in-its-mode mode-ordinary-items kept-writes))
+
+  ;; ---- the mode and its word ---------------------------------------------------------
+
+  (defun guest-host-mode (isa)
+    "the SPEC (:rounding M [:flush t]) of a host's register under which its operations round and flush as ISA's
+     float mode does; nil where that mode is in a register of the guest, flushes one way only, or is IEEE's"
+    (let* ((keys (float-mode isa)) (rm (getf keys :rounding)) (daz (getf keys :daz)) (ftz (getf keys :ftz)))
+      (when (and (keywordp rm) (member daz '(nil t)) (eq daz ftz) (or daz (not (eq rm :rne))))
+        `(:rounding ,rm ,@(and daz '(:flush t))))))
+
+  (defun float-mode-word (keys spec)
+    "the value of a control register that selects SPEC, its other bits as at reset, from KEYS, a float mode's (:reset,
+     :rounding's :field and :codes, :daz, :ftz); nil where they have no such mode"
+    (let* ((reset (getf keys :reset)) (r (getf keys :rounding)) (field (second (member :field r))))
+      (when (and reset field (consp spec))
+        (destructuring-bind (&key (rounding :rne) flush) spec
+          (let ((code (position rounding (second (member :codes r)))) (word reset))
+            (when (and code (or (not flush) (and (consp (getf keys :daz)) (consp (getf keys :ftz)))))
+              (setq word (dpb code (byte (second field) (first field)) word))
+              (dolist (k '(:daz :ftz) word)
+                (when (consp (getf keys k))
+                  (setq word (dpb (if flush 1 0) (byte 1 (first (getf keys k))) word))))))))))
+
+  (defun host-mode-guard-spec (guards)
+    "the SPEC of the (host-mode SPEC) guard among a variant's GUARDS, or nil"
+    (second (find-if (lambda (g) (and (consp g) (eq (car g) 'host-mode))) guards)))
+
+  (defun variant-in-its-mode (variant)
+    "VARIANT without its (host-mode SPEC) guard: what VARIANT-HOST's table and a test of the guest's state leave"
+    (destructuring-bind (cost guards writes assume) variant
+      (list cost (remove-if (lambda (g) (and (consp g) (eq (car g) 'host-mode))) guards) writes assume)))
+
+  (defun kept-writes (writes effects)
+    "WRITES, a variant's, with each place of EFFECTS, the instruction's own, that the variant leaves as it is"
+    (append (loop for (place) in effects
+                  collect (or (assoc place writes :test #'equal)
+                              (cons place `(:leaf ,(case (car place)
+                                                     (:gpr (list :reg (second place)))
+                                                     (:slot (list :slot (second place)))
+                                                     (t place))))))
+            (remove-if (lambda (w) (assoc (car w) effects :test #'equal)) writes)))
+
+  ;; ---- the ordinary case of a guest's single ------------------------------------------------
+
+  (defun mode-lane-operand (arg params)
+    "-> the parameter of PARAMS of which ARG, an operand in doubles, is the value, and whether negated; nil for
+     another. A guess, which the proof holds the plan to: the one parameter it reads, its sign that of ARG at 1"
+    (let ((ps (remove-if-not (lambda (p) (free-mention-p arg (list p))) params)))
+      (when (= (length ps) 1)
+        (values (first ps) (logbitp 63 (eval (subst (ash 127 23) (first ps) arg)))))))
+
+  (defun mode-lane-core (body params rm)
+    "the one binary64 operation rounded RM that BODY, a single's lane of PARAMS, cuts to a single ->
+     (OP (param . negated) ...); nil for another body"
+    (let ((found nil))
+      (labels ((walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote)) nil)
+                       ((member (car x) '(fadd fsub fmul fdiv fsqrt ffma)) (pushnew x found :test #'equal))
+                       (t (mapc #'walk x)))))
+        (walk body))
+      (when (and (= (length found) 1) (eq (second (first found)) :f64) (eq (third (first found)) rm))
+        (let ((args (mapcar (lambda (a) (multiple-value-bind (p neg) (mode-lane-operand a params) (and p (cons p neg))))
+                            (cdddr (first found)))))
+          (and (notany #'null args) (cons (car (first found)) args))))))
+
+  (defun mode-lane-value (op args tiles rm)
+    "OP of ARGS ((param . negated) ...) as a lane of singles on the host's own operation in TILES, a mode's; nil
+     where it has none"
+    (dolist (tl tiles nil)
+      (let ((b (getf tl :body)))
+        (when (and (eq (getf tl :rkind) :v128) (consp b) (eq (car b) 'vmap) (eql (second b) 32) (consp (third b)))
+          (let ((ps (second (third b))) (lane (third (third b))) (core nil))
+            (labels ((walk (x) (cond ((or core (atom x) (eq (car x) 'quote)) nil)
+                                     ((and (eq (car x) op) (eq (second x) :f32) (eq (third x) rm)) (setq core x))
+                                     (t (mapc #'walk x)))))
+              (walk lane))
+            (let ((as (mapcar (lambda (a) (let ((p (remove-if-not (lambda (p) (free-mention-p a (list p))) ps)))
+                                            (and (= (length p) 1) (cons (first p) (mentions-name-p a "FNEG")))))
+                              (cdddr core))))
+              (when (and core (= (length as) (length args)) (notany #'null as)
+                         (= (length (remove-duplicates (mapcar #'car as))) (length ps))
+                         (every (lambda (a b) (eq (and (cdr a) t) (and (cdr b) t))) as args))
+                (return (sublis (loop for a in as for b in args collect (cons (car a) (car b))) lane)))))))))
+
+  (defun mode-exact-zero (op args)
+    "the test that OP of ARGS, singles that are no denormals, is a zero and no small number, where the host's flushed
+     result is a zero: a sum's of numbers of one magnitude, a product's of a zero, a fused one's of both"
+    (labels ((mag (a) `(logand ,(car a) #x7FFFFFFF))
+             (zero (a) `(= ,(mag a) 0)))
+      (ecase op
+        ((fadd fsub) `(= ,(mag (first args)) ,(mag (second args))))
+        (fmul `(or ,@(mapcar #'zero args)))
+        (ffma `(and (or ,(zero (first args)) ,(zero (second args))) ,(zero (third args)))))))
+
+  (defun mode-ordinary-writes (writes isa tiles)
+    "WRITES, an instruction's ((place . value) ...) one of which is a lane map of singles each computed as one
+     operation in doubles in ISA's mode, as they are where every lane is ordinary, on the host's operation of TILES,
+     a mode's: that value, the exceptions' register left out (none is raised), and the (:trap) write, by lanes all
+     ones where one is not ordinary; nil for other writes.
+     Ordinary: the result under the greatest single, so no operand has the exponent 255 (the host's infinity or NaN
+     is one of the result too) and none overflows; where the instruction keeps flags also no operand a denormal and
+     no result flushed"
+    (let* ((slot (getf (float-mode-key isa :exceptions) :slot)) (rm (float-mode-key isa :rounding))
+           (flags (find-if (lambda (w) (and slot (eq (caar w) :slot) (same-name-p (second (car w)) slot))) writes))
+           (values (remove flags writes)) (w (first values)) (x (cdr w)))
+      (when (and (= (length values) 1) (consp x) (eq (car x) 'vmap) (eql (second x) 32)
+                 (consp (third x)) (eq (car (third x)) 'lambda))
+        (destructuring-bind (params body) (cdr (third x))
+          (let* ((core (mode-lane-core body params rm)) (op (first core)) (args (rest core))
+                 (value (and core (member op '(fadd fsub fmul ffma)) (mode-lane-value op args tiles rm))))
+            (when value
+              (let* ((vecs (cdddr x)) (r (gensym "R")) (z (gensym "Z"))
+                     (raw `(vmap 32 (lambda ,params ,value) ,@vecs))
+                     ;; a zero of either sign is the guest's one zero: the sum with +0, which the mode's rounding keeps +0
+                     (sum (and (eq (float-mode-key isa :zero) :positive)
+                               (mode-lane-value 'fadd (list (list r) (list z)) tiles rm)))
+                     (result (cond ((not (eq (float-mode-key isa :zero) :positive)) raw)
+                                   (sum `(vmap 32 (lambda (,r ,z) ,sum) ,raw 0))))
+                     (mag `(logand ,r #x7FFFFFFF)))
+                (when result
+                  (list (cons (car w) result)
+                        (cons '(:trap)
+                              `(vmap 32 (lambda (,@params ,r)
+                                          (if (or (<= #x7F7FFFFF ,mag)
+                                                  ,@(when flags
+                                                      `(,@(mapcar (lambda (p) `(and (/= (logand ,p #x7FFFFFFF) 0)
+                                                                                    (= (logand ,p #x7F800000) 0)))
+                                                                  params)
+                                                        (and (= ,mag 0) (not ,(mode-exact-zero op args))))))
+                                              #xFFFFFFFF 0))
+                                     ,@vecs ,raw)))))))))))
+
+  (defun mode-ordinary-items (items isa spec tiles simp-fn)
+    "ITEMS, an instruction's cases ((assume writes guards seed-guards) ...), those of ordinary results in the host's
+     mode SPEC with its TILES (MODE-ORDINARY-WRITES), the mode among their guards; a case without them is left out"
+    (loop for (assume writes guards seeds) in items
+          for ordinary = (mode-ordinary-writes writes isa tiles)
+          when ordinary
+            collect (list assume (mapcar (lambda (w) (cons (car w) (funcall simp-fn (cdr w)))) ordinary) guards
+                          (append seeds `((host-mode ,spec)))))))
