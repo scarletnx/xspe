@@ -66,7 +66,7 @@ the singles on edge operands, the FPSCR read: ran 3820 status 02 pc 000A0 same
   stop 0056, the sums' exclusive or C6419676, flags as this build keeps them: yes
 the same with no check: 24 of 24 end alike
 every single's check fails, the same with no check: 12 of 12 end alike
-the singles whose failed check left no room for the exact plan, run by the interpreter: some
+the singles whose failed check left no room for the exact plan, run by the interpreter: none
 each fallback in line, the same with no check: 24 of 24 end alike
 each fallback in line, every single's check fails, the same with no check: 12 of 12 end alike
 fractions rounded by a large constant, no check: ran 3145740 status 02 pc 000F0 same
