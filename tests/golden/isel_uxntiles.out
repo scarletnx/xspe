@@ -1,4 +1,5 @@
-uxn tiles: 116, 4640 runs
+uxn tiles: 112, 28672 runs
+tiles that remove a byte they do not read: 0
   inc i8 0 (wrap 8 (+ s1 1))
   inc2 i16 0 (wrap 16 (+ s2w 1))
   incr i8 0 (wrap 8 (+ s1 1))
@@ -7,10 +8,6 @@ uxn tiles: 116, 4640 runs
   inc2k i16 2 (wrap 16 (+ s2w 1))
   inckr i8 1 (wrap 8 (+ s1 1))
   inc2kr i16 2 (wrap 16 (+ s2w 1))
-  nip i8 -1 s1
-  nip2 i16 -2 s2w
-  nipr i8 -1 s1
-  nip2r i16 -2 s2w
   nipk i8 1 s1
   nip2k i16 2 s2w
   nipkr i8 1 s1
@@ -115,5 +112,15 @@ uxn tiles: 116, 4640 runs
   lit2 i16 2 (logior (ash isa.uxn::hi 8) isa.uxn::lo)
   litr i8 1 isa.uxn::x
   lit2r i16 2 (logior (ash isa.uxn::hi 8) isa.uxn::lo)
+no tile: NIP NIP2 NIPr NIP2r POP DUP SWP OVR STH LDZ JMP
+slot accessors of a byte stack:
+by name: add2 add2r lit
+a cover takes 28: the return stack's 0, keeping ones 0, add2 yes, lit yes
 uxn cover of a 16-bit sum: 1 (ISA.UXN::ADD2)
-[exit 0]
+offsets: -1 -2 -126
+read at 255 above the pointer: (WRAP 8 S1)
+an unknown byte: NIL
+another register: NIL
+a byte above the pointer: NIL
+a removed byte not read: NIL
+raw (wrap 8 (+ s1 0)), body (wrap 8 s1)
