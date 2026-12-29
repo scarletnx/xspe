@@ -15,8 +15,8 @@
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
     #:present-read-rect #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-read-depth-stencil-rect #:present-read-image-wait
-    #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-piece #:present-writeback-units
-    #:present-writeback-display
+    #:present-writeback-sync-p #:present-writeback-ask #:present-writeback-put #:present-writeback-piece
+    #:present-writeback-units #:present-writeback-display
     #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch

@@ -2339,25 +2339,30 @@
   (declare (type u8 mode))
   (if (or (>= mode 2) (/= (host-vkp-sync-writeback) 0)) 1 0))
 
-(defun present-writeback-slot (p slot bytes pitch &optional (apart 0))
-  "synchronously read back colour target SLOT into guest memory at PITCH (min w*BYTES) -> bytes written, or 0. APART 1:
-   its packed rows stay in the write-back buffer, for PRESENT-WRITEBACK-PIECE"
-  (declare (type present p) (type u32 slot bytes pitch) (type u1 apart))
-  (let* ((i (- slot 1)) (code (aref (pr-target-format p) i)) (swap (vk-format-transform code :color)))
-    (declare (type u32 i code swap))
-    (when (or (= swap 1) (vk-depth-format-p (present-surface-vk-format code)))
-      (return-from present-writeback-slot 0))
-    (let* ((image (aref (pr-target-image p) i)) (base (wrap 32 (aref (pr-target-address p) i)))
-           (w (aref (pr-target-width p) i)) (h (aref (pr-target-height p) i))
-           (stride (max pitch (* w bytes))))
-      (declare (type u32 image base w h stride))
-      (unless (= (present-read-image-wait p image w h bytes 1) 0)
-        (return-from present-writeback-slot 0))
-      (when (= apart 0) (host-vkp-get-guest-rect base 0 (* w bytes) h stride swap))
-      (* h stride))))
+(defun present-writeback-ask (p slot bytes at)
+  "record the read-back of colour target SLOT, its rows packed, to byte AT of the write-back buffer -> the bytes it
+   takes there, 0 when it cannot be or does not fit behind AT. PRESENT-READ-FLUSH-WAIT waits for all of them"
+  (declare (type present p) (type u32 slot bytes at))
+  (let* ((i (- slot 1)) (code (aref (pr-target-format p) i)) (w (aref (pr-target-width p) i))
+         (h (aref (pr-target-height p) i)))
+    (declare (type u32 i code w h))
+    (if (or (= (vk-format-transform code :color) 1) (vk-depth-format-p (present-surface-vk-format code))
+            (> (+ at (* w h bytes)) (host-vkp-writeback-size))
+            (/= (present-read-rect-enqueue p (aref (pr-target-image p) i) 0 0 w h at bytes 0) 0))
+        0
+        (* w h bytes))))
+
+(defun present-writeback-put (p slot bytes pitch at)
+  "the rows of colour target SLOT, which PRESENT-WRITEBACK-ASK had put at AT, to guest memory at PITCH (min w*BYTES)"
+  (declare (type present p) (type u32 slot bytes pitch at))
+  (let* ((i (- slot 1)) (row (* (aref (pr-target-width p) i) bytes)))
+    (declare (type u32 i row))
+    (host-vkp-get-guest-rect (wrap 32 (aref (pr-target-address p) i)) at row (aref (pr-target-height p) i)
+                             (max pitch row) (vk-format-transform (aref (pr-target-format p) i) :color)))
+  nil)
 
 (defun present-writeback-piece (p slot at bytes ea)
-  "BYTES at AT of the rows that PRESENT-WRITEBACK-SLOT left in the write-back buffer, colour target SLOT's, to guest EA"
+  "BYTES at AT of the rows that PRESENT-WRITEBACK-ASK put in the write-back buffer, colour target SLOT's, to guest EA"
   (declare (type present p) (type u32 slot at bytes ea))
   (host-vkp-get-guest ea at bytes (vk-format-transform (aref (pr-target-format p) (- slot 1)) :color))
   nil)

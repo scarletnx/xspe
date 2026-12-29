@@ -437,6 +437,8 @@
     (host-write-string ", of them lost ") (host-write-udec (pr-target-lost *present*))
     (host-write-string ", begun from memory ") (host-write-udec *rsx-begun*) (host-newline)
     (host-write-string "given ") (host-write-udec *rsx-owed-given*)
+    (host-write-string ", all write-backs ") (host-write-udec *rsx-gives*)
+    (host-write-string " in waits ") (host-write-udec *rsx-give-waits*)
     (host-write-string ", of them read by no SPU ") (host-write-udec *rsx-owed-unread*)
     (host-write-string ", refused ") (host-write-udec *rsx-owed-refused*)
     (host-write-string ", lines taken ") (host-write-udec *rsx-lines-taken*)

@@ -33,5 +33,5 @@ the first drawn over again: 16384 of 16384
 and the last: 16384 of 16384
 a surface within the rows of a tile region: 3936 of 3936, around it 37024 of 37024
 put out 1, of them lost 0, begun from memory 10
-given 24, of them read by no SPU 10, refused 0, lines taken 320, refused 0, skipped 0
+given 24, all write-backs 36 in waits 26, of them read by no SPU 10, refused 0, lines taken 320, refused 0, skipped 0
 present: render targets: 23 made, 14 put out by another, the table holding 128
