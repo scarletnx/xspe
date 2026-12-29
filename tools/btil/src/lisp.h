@@ -496,6 +496,7 @@ int is_keyword(L x);
 
 int ctil_add_file(const char *path);
 const char *ctil_file_name(int id);
+int ctil_file_by_tail(const char *tail, int likely); /* the file whose path ends so; 0: none */
 
 /* A non-local exit saves and restores no signal mask: ctil changes none, and setjmp's mask is a
  * sigprocmask system call on BSD (on FreeBSD a tenth of a kit's lowering went to it, each BLOCK, TAGBODY,

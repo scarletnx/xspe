@@ -1135,31 +1135,38 @@
                                (format nil "~A/~A-~16,'0X.lisp" d tag (fnv1a-64 (worker-print key-obj)))))
                  #-ctil nil)
            (kept (and file (%cache-read file))))
-      (if kept
-          (worker-read kept)
-          (let ((val (funcall thunk)))
-            (if file
-                (let ((text (worker-print val)))
-                  (%cache-write file text)
-                  (worker-read text))
-                val)))))
+      ;; the key holds no file's bytes, so lines kept here could be old ones: none, and an error names the form around
+      (flet ((back (text) #+ctil (%form-lines-set (worker-read text) nil) #-ctil (worker-read text)))
+        (if kept
+            (back kept)
+            (let ((val (funcall thunk)))
+              (if file
+                  (let ((text (worker-print val)))
+                    (%cache-write file text)
+                    (back text))
+                  val))))))
 
   (defun cached-input-eval (what thunk)
     "Evaluate THUNK, caching its printable result in the build's search-cache under
-     ctil's %INPUT-DIGEST of WHAT (all files loaded so far plus ctil's build)."
+     ctil's %INPUT-DIGEST of WHAT (all files loaded so far plus ctil's build). The entry is (value lines): the file and
+     line of each of its conses come back with it, so that an error in a kept expansion names the source's line."
     (let* ((file #+ctil (let ((d (%setting "search-cache")))
                           (and (stringp d) (plusp (length d))
                                (format nil "~A/~A.lisp" d (%input-digest what))))
                  #-ctil nil)
            (kept (and file (%cache-read file))))
-      (if kept
-          (worker-read kept)
-          (let ((val (funcall thunk)))
-            (if file
-                (let ((text (worker-print val)))
-                  (%cache-write file text)
-                  (worker-read text))
-                val)))))
+      (flet ((back (text)
+               (let ((entry (worker-read text)))
+                 #+ctil (%form-lines-set (first entry) (second entry))
+                 #-ctil (first entry))))
+        (if kept
+            (back kept)
+            (let ((val (funcall thunk)))
+              (if file
+                  (let ((text (worker-print (list val #+ctil (%form-lines val) #-ctil ""))))
+                    (%cache-write file text)
+                    (back text))
+                  val))))))
 
   (defmacro defmacro-cached (name tag lambda-list &body body)
     "Like DEFMACRO, caching the returned expansion form in search-cache under
