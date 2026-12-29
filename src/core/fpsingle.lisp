@@ -141,10 +141,10 @@
 
   (defun mode-plain-tests (r)
     "the test that a lane of the host's result R, a single, is a zero or at the greatest single and past it, by one signed
-     compare: twice R drops the sign, and what is added puts the greatest single's double below every number, a zero just
-     above it and the ordinary ones over that"
-    (let ((c (wrap 32 (- #x80000000 (* 2 #x7F7FFFFF)))))
-      `(<= (sext 32 (wrap 32 (+ (wrap 32 (+ ,r ,r)) ,c))) ,(sext 32 c))))
+     compare: twice R drops the sign, and what is added puts a zero's double, 0, near the top of the order, the least other
+     one, 2, round to its bottom, and so the greatest single's and what is past it alone under the zero's"
+    (let* ((add #x7FFFFFFE) (under (- (wrap 32 (+ (* 2 #x7F7FFFFF) add)) 1)))
+      `(> (sext 32 (wrap 32 (+ (wrap 32 (+ ,r ,r)) ,add))) ,under)))
 
   (defun mode-denormal-test (x)
     "the test that a lane X, a single, is a denormal, as MODE-PLAIN-TESTS: twice X in 2 to twice #x7FFFFF"
