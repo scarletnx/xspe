@@ -1278,8 +1278,20 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # KEEP regex: compare only the golden file's records that match it (goldcmp.cmake), for a build that runs part
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 # RESOLUTES list: ctil's -R (unix,step), where the program needs more than the unix resolute
+# the layer by which a kit of this host has its threads sleep on a word (src/hostisa/wait, cmake/kit.cmake), with the facts
+# of the host's headers, and what tells the resolute of it (ctil --emit-host-h): for the tests with host threads
+set(xspe_word_wait_layer)
+set(xspe_word_wait_h)
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    include(${PROJECT_SOURCE_DIR}/cmake/hostos.cmake)
+    set(xspe_wordwait_facts ${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos.lisp)
+    xspe_write_hostos(${xspe_wordwait_facts} none)
+    set(xspe_word_wait_layer ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${xspe_wordwait_facts} ${XSPE_WORD_WAIT_LISP})
+    set(xspe_word_wait_h "-DHOST_H=ON")
+endif()
+
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART;HOST_H" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART;WORD_WAIT" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN")
     xspe_dedup_inputs(run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
@@ -1304,10 +1316,6 @@ function(xspe_lower_run test name)
         string(REPLACE ";" "," parts_csv "${run_PARTS}")
         list(APPEND keep "-DPARTS=${parts_csv}")
     endif()
-    # HOST_H: the C sees what its Lisp shares and answers (ctil --emit-host-h), as a kit's does: for a host layer
-    if(run_HOST_H)
-        list(APPEND keep "-DHOST_H=ON")
-    endif()
     # APART: the program runs in a temporary folder of its own, outside the build's (lowcmp.cmake)
     if(run_APART)
         list(APPEND keep "-DAPART=ON")
@@ -1322,11 +1330,19 @@ function(xspe_lower_run test name)
     if(NOT DEFINED run_ECL_ARGS)
         set(run_ECL_ARGS ${run_ARGS})
     endif()
+    # WORD_WAIT: the host threads sleep and wake as in this host's kits (xspe_word_wait_layer). Not in the oracle's run,
+    # which makes no system call, nor on another machine, whose headers were not asked
+    set(layer)
+    set(layer_h)
+    if(run_WORD_WAIT)
+        set(layer ${xspe_word_wait_layer})
+        set(layer_h ${xspe_word_wait_h})
+    endif()
     set(args -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}"
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower)
     add_test(NAME ${test}
-        COMMAND ${CMAKE_COMMAND} ${args} -DCTIL_OPTS=@${xspe_ctil_optdir}/${test}.rsp "-DINPUT=${run_UNPARSED_ARGUMENTS}" -DNAME=${name}
-            "-DARGS=${run_ARGS}" -DEXPECTED=${run_GOLDEN} ${keep} ${xspe_golden_args} ${xspe_lowcmp_cache}
+        COMMAND ${CMAKE_COMMAND} ${args} -DCTIL_OPTS=@${xspe_ctil_optdir}/${test}.rsp "-DINPUT=${run_UNPARSED_ARGUMENTS};${layer}" -DNAME=${name}
+            "-DARGS=${run_ARGS}" -DEXPECTED=${run_GOLDEN} ${keep} ${layer_h} ${xspe_golden_args} ${xspe_lowcmp_cache}
             -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(${test} PROPERTIES LABELS golden)
     set_property(GLOBAL PROPERTY xspe_input_${test} "${run_UNPARSED_ARGUMENTS}")
@@ -2026,7 +2042,7 @@ xspe_eval_test(sched_nt_raw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.
     ${PROJECT_SOURCE_DIR}/src/hostisa/wait/nt_raw.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/nt_raw.lisp)
-xspe_lower_test(sched_conc ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+xspe_lower_test(sched_conc WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2065,7 +2081,7 @@ xspe_lower_test(sound_stream ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/host
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sound_stream.lisp)
 # Track D (#5135): re-entrant sched_lock acquire traps loudly instead of deadlocking
 if(NOT WIN32)
-    xspe_lower_test(sched_lock_reentry NO_ECL STDERR_DROP "^${XSPE_PREFIX}: trap:"
+    xspe_lower_test(sched_lock_reentry NO_ECL WORD_WAIT STDERR_DROP "^${XSPE_PREFIX}: trap:"
         ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
         ${XSPE_LIB}
         ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
@@ -2087,7 +2103,7 @@ xspe_lower_test(lock_never_weak ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/l
 xspe_lower_test(lock_never_cycle ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/lock_never_cycle.lisp)
 set_tests_properties(lower_lock_never_cycle PROPERTIES TIMEOUT 15)
 # Track D (#3414) sched_lock hold-reduction & contention benchmark (waiter-tracked signal/broadcast + unlocked spawn)
-xspe_lower_test(sched_lock_perf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+xspe_lower_test(sched_lock_perf WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2104,16 +2120,12 @@ set_tests_properties(lower_sched_lock_perf PROPERTIES LABELS perf)
 set(xspe_wordwait ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp)
 xspe_lower_test(wordwait NO_ECL ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp)
-if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
-    include(${PROJECT_SOURCE_DIR}/cmake/hostos.cmake)
-    set(xspe_wordwait_hostos ${CMAKE_CURRENT_BINARY_DIR}/wordwait_hostos.lisp)
-    xspe_write_hostos(${xspe_wordwait_hostos} none)
-    xspe_lower_test(wordwait_word NO_ECL HOST_H ${xspe_wordwait} ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp
-        ${xspe_wordwait_hostos} ${XSPE_WORD_WAIT_LISP} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp)
-    set_tests_properties(lower_wordwait_word PROPERTIES RUN_SERIAL OFF TIMEOUT 300)
+if(xspe_word_wait_layer)
+    xspe_lower_run(lower_wordwait_word wordwait_word NO_ECL WORD_WAIT GOLDEN ${XSPE_GOLDEN_DIR}/lower_wordwait.out
+        ${xspe_wordwait} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wordwait.lisp)
 endif()
 # Targeted stop/resume/world-stop wakeups (zero thundering-herd broadcast in sched-loop-host / sched-resume-world)
-xspe_lower_test(sched_targeted_wake ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+xspe_lower_test(sched_targeted_wake WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2125,7 +2137,7 @@ xspe_lower_test(sched_targeted_wake ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sch
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/targeted_wake.lisp)
 # a declared unit beside the system's own units (DEFINE-UNIT-SLOT-BASE) has a worker that is none of theirs
-xspe_lower_test(sched_unit_pool NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+xspe_lower_test(sched_unit_pool NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
     ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2138,7 +2150,7 @@ xspe_lower_test(sched_unit_pool NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/
     ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/unit_pool.lisp)
 # UNIT-RECHECK-READY loops immediately to pick the unit without sleeping in sched-lock-wait
-xspe_lower_test(sched_unit_recheck NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+xspe_lower_test(sched_unit_recheck NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
     ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2151,7 +2163,7 @@ xspe_lower_test(sched_unit_recheck NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DI
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/unit_recheck.lisp)
 set_tests_properties(lower_sched_unit_recheck PROPERTIES TIMEOUT 30)
 # Direct virtual-core handoff on yield-to-any, grant-cancellation zero-leak, and spurious wake suppression
-xspe_lower_test(sched_yield_handoff ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+xspe_lower_test(sched_yield_handoff WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2164,7 +2176,7 @@ xspe_lower_test(sched_yield_handoff ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sch
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/yield_handoff.lisp)
 set_tests_properties(lower_sched_yield_handoff PROPERTIES TIMEOUT 30)
 # a run that ends with its threads and units at work (*SCHED-RUN-ON*), and the rest its driver asks for (SCHED-REST)
-xspe_lower_test(sched_run_on ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+xspe_lower_test(sched_run_on WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2177,7 +2189,7 @@ xspe_lower_test(sched_run_on ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/host
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/run_on.lisp)
 set_tests_properties(lower_sched_run_on PROPERTIES TIMEOUT 60)
 # that rest asked for while a thread is in the middle of its turn: asleep in a call, or alone in the machine
-xspe_lower_test(sched_rest_in_turn ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+xspe_lower_test(sched_rest_in_turn WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
     ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2191,7 +2203,7 @@ xspe_lower_test(sched_rest_in_turn ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sche
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/rest_in_turn.lisp)
 set_tests_properties(lower_sched_rest_in_turn PROPERTIES TIMEOUT 60)
 # single weak call inside OS-STEP (SCHED-HOST-WEAK-ONE 0/1/2 contract and SCHED-HOST-RUN exit on upgrade)
-xspe_lower_test(sched_weak_one NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp
+xspe_lower_test(sched_weak_one NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp
     ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
@@ -2930,7 +2942,7 @@ set_tests_properties(lower_audit_fskeep PROPERTIES TIMEOUT 30)
 add_test(NAME lower_sched_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_sched_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/sputhrprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/schedhost.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/sputhrprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/schedhost.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=sched_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_sched_host.out ${xspe_golden_args}
         # W's two SPUs on one watched word: either order, each line by the SPU whose mark it shows
         "-DMEMBERS=^watch: 0004023" -DMEMBERS_COUNT=2
@@ -2942,7 +2954,7 @@ set_tests_properties(lower_sched_host PROPERTIES LABELS golden TIMEOUT 300)
 add_test(NAME lower_sched_weak
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_sched_weak.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/sputhrprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/schedhost.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/sputhrprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/schedhost.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=sched_weak -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_sched_host.out -DGOT=lower_sched_weak.out
         ${xspe_golden_args}
         "-DMEMBERS=^watch: 0004023" -DMEMBERS_COUNT=2
@@ -3013,7 +3025,7 @@ set_tests_properties(lower_pgfault_host PROPERTIES TIMEOUT 300)
 add_test(NAME lower_condwake_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_condwake_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/condwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/condwake.lisp"
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/condwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/condwake.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
         -DNAME=condwake_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_condwake_host.out ${xspe_golden_args}
         "-DSTDERR_DROP=the time-stamp counter runs at [0-9]+ MHz here|a wait priced MWAITX, which this core lacks"
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
