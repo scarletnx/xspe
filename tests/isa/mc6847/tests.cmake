@@ -12,6 +12,9 @@ xspe_eval_test(mc6847_sw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MC6847} ${XSPE_ISEL_COR
     ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp ${XSPE_PIXEL_SEARCH}
     ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${mc6847_t}/small.lisp ${mc6847_t}/device.lisp
     ${mc6847_t}/devicerun.lisp)
+# and by the RSX as fragment programs (src/present/rsxpixel.lisp)
+xspe_rsx_pixel_test(mc6847_rsx ${XSPE_MC6847} ${PROJECT_SOURCE_DIR}/tests/present/noscreen.lisp ${mc6847_t}/small.lisp
+    ${mc6847_t}/device.lisp)
 # the picture made by the build's own GPU host from those rules (src/present/pixelpicture.lisp), all 32 sets of pins, on
 # the real device against the instructions run here; a validation layer's message fails it
 if(XSPE_PRESENT_VK AND XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)

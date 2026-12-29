@@ -1421,6 +1421,20 @@ add_custom_target(xspe_gs_nodes ALL DEPENDS ${xspe_gs_nodes})
 set(xspe_gs_shaders ${XSPE_CORE_GRVPIXEL} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp
     ${PROJECT_SOURCE_DIR}/src/present/pixelbatch.lisp ${xspe_gs_nodes} ${PROJECT_SOURCE_DIR}/src/sys/ps2/gsshader.lisp)
 set(xspe_gs_card ${xspe_gs_shaders} ${PROJECT_SOURCE_DIR}/src/sys/ps2/gsqueue.lisp)
+# a machine's picture from its own rules on the RSX, for a lowered test of each machine: what comes before the machine's
+# files (the reference RSX draws it: rsx.c opens none on a PC) and what is compiled beside them
+set(xspe_rsx_pixels ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvrsxpl.lisp ${XSPE_PRESENT_RSX}
+    ${XSPE_PRESENT_RSX_PIXELS} ${XSPE_PIXEL_SEARCH} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp)
+list(REMOVE_DUPLICATES xspe_rsx_pixels)
+set(xspe_rsx_pixels_c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/rsx/rsx.h ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/rsx/rsx.c)
+# xspe_rsx_pixel_test(name files...): the lowered test NAME of a machine's FILES on it
+function(xspe_rsx_pixel_test name)
+    xspe_lower_test(${name} ${xspe_rsx_pixels} ${ARGN} ${xspe_rsx_pixels_c})
+    set_tests_properties(lower_${name} PROPERTIES LABELS "golden;build:grvrsx_plans")
+endfunction()
 set(xspe_test_areas)
 foreach(isa ${XSPE_ISAS})
     list(APPEND xspe_test_areas isa/${isa})

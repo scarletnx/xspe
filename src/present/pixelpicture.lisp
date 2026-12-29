@@ -32,6 +32,10 @@
 ;;;; (+PIXEL-DYN+, a plain memory with :WORDS), whose starting word in the data is at the block's word 8 + 2 NP + J; then for
 ;;;; each of the NP memories that have pages the bands' tables (0 unmapped, or its copy plus 1) and the copies, which begin at
 ;;;; the block's words 8 + 2 I and 9 + 2 I. A word of 8 or 16 bits is packed, the lowest first.
+;;;;
+;;;; A host whose program is a fragment's, in floats (*SX-FRAGMENT* 1, sxfrag.lisp), reads the same data as texels, and has to
+;;;; know the greatest that each number is. That is the description's: a register's width and a memory's (DEFREGS), the
+;;;; picture's size, how many copies of a page there can be (PIXEL-PLACE, PIXEL-BLOCK-WORD, PIXEL-VALUE, PIXEL-TEXEL).
 
 (in-package :present)
 
@@ -44,7 +48,7 @@
 (defconstant +pixel-block-bytes+ 1024 "from one draw's block to the next one's")
 
 (declaim (type u32 *pixel-raster*)
-         (type (simple-array u32 (16)) *pixel-memory-at* *pixel-band* *pixel-page* *pixel-base*))
+         (type (simple-array u32 (16)) *pixel-memory-at* *pixel-band* *pixel-page* *pixel-base* *pixel-copies*))
 (defparameter *pixel-raster* 0 "0 not asked yet, 1 the host has the calls, 2 it has not")
 ;; of each memory of the program being made
 (defvar *pixel-memory-at* (make-array 16 :element-type 'u32 :initial-element 0) "where it begins in the data, in words; of one that has pages the block's word that tells it")
@@ -52,10 +56,39 @@
 (defvar *pixel-base* (make-array 16 :element-type 'u32 :initial-element 0) "of a memory that stays on the card: its first word in it")
 (defvar *pixel-band* (make-array 16 :element-type 'u32 :initial-element 0) "the node of the first word of the line's table, when it has; of one on the card the node of its first row, or 0")
 
+(defvar *pixel-copies* (make-array 16 :element-type 'u32 :initial-element 0) "of one that has pages: the copies that there can be of all of them")
+
 (defun pixel-data (at)
   "the node of the data's word at the node AT"
   (declare (type u32 at))
   (sxg-up (sxg-node "add" (sxg-param (sxg-const 0)) at)))
+
+;;; what a host in floats has to know of a number: TOP is the greatest that it is, BITS how many it has. Others need none of it
+
+(defun pixel-place (k top)
+  "component K of the pixel's place in the draw"
+  (declare (type u32 k top))
+  (if (= *sx-fragment* 1) (sxf-leaf +sxf-place+ k 0 0 top) (sx-gid k)))
+
+(defun pixel-block-word (k top)
+  "word K of the draw's block"
+  (declare (type u32 k top))
+  (if (= *sx-fragment* 1) (sxf-leaf +sxf-word+ k 0 0 top) (sxg-param (sxg-const k))))
+
+(defun pixel-element (k base place less bits)
+  "on a host in floats: element (node PLACE) - LESS of what begins at the data's word (node) BASE, seen as elements of 32 >> K bits"
+  (declare (type u32 k base place less) (type (integer 1 32) bits))
+  ;; what begins in the chunk begins below its size: the mask says so, and is worked out with the sum
+  (sxf-leaf +sxf-element+ k
+            (sxg-node "add" (sxg-node "and" (sxg-node "shl" (sxg-node "add" (pixel-block-word 0 (- *sx-chunk-words* 1)) base) (sxg-const k))
+                                      (sxg-const (- (ash *sx-chunk-words* k) 1)))
+                      place)
+            less (- (ash 1 bits) 1)))
+
+(defun pixel-value (row i bits)
+  "word I of the line's row, which begins at the data's word (node) ROW"
+  (declare (type u32 row i) (type (integer 1 32) bits))
+  (if (= *sx-fragment* 1) (pixel-element 0 (sxg-const i) row 0 bits) (pixel-data (sxg-node "add" row (sxg-const i)))))
 
 (defconstant +pixel-card+ #xFFFFFFFF "*PIXEL-PAGE* of a memory that stays on the card: *PIXEL-MEMORY-AT* is its rows' words, as a power of two")
 (defconstant +pixel-no-memory+ #xFFFFFFFE "*PIXEL-PAGE* of a memory that nothing gives: reading it is no graph, *PIXEL-WHY* 6")
@@ -63,6 +96,24 @@
 (defconstant +pixel-card-low16+ #xFFFFFFFC "*PIXEL-PAGE* of a 16-bit memory packed in the low 16 bits of a 32-bit card word")
 (defconstant +pixel-card-hi16+ #xFFFFFFFB "*PIXEL-PAGE* of a narrow memory packed at bit 16 of a 32-bit card word")
 (defconstant +pixel-up-at+ #xFFFFFFFA "*PIXEL-PAGE* of a flat table in binding 3 whose word base node is *PIXEL-BAND*")
+
+(defun pixel-texel (memory width place)
+  "CORE:PIXEL-WORD of a memory in the data, on a host in floats: the word is an element of the chunk"
+  (declare (type u32 memory width place))
+  (let ((pg (aref *pixel-page* memory)) (k (if (<= width 8) 2 (if (<= width 16) 1 0))) (at (aref *pixel-memory-at* memory)))
+    (declare (type u32 pg k at))
+    (cond ((= pg +pixel-up-at+) (pixel-element k (aref *pixel-band* memory) place 0 width))
+          ((= pg 0) (pixel-element k (sxg-const at) place 0 width))
+          ((= pg +pixel-dyn+) (pixel-element k (pixel-block-word at (- *sx-chunk-words* 1)) place 0 width))
+          ;; the copy's number has 1 more than its place, which is taken off where the texel is sought: no number below zero
+          (t (let ((copy (pixel-element 0 (pixel-block-word at (- *sx-chunk-words* 1))
+                                        (sxg-node "add" (aref *pixel-band* memory) (sxg-node "shr" place (sxg-const (- (integer-length pg) 1))))
+                                        0 (integer-length (aref *pixel-copies* memory)))))
+               (declare (type u32 copy))
+               (sxg-node "select" (sxg-node "eq" copy (sxg-const 0)) (sxg-const 0)
+                         (pixel-element k (pixel-block-word (+ at 1) (- *sx-chunk-words* 1))
+                                        (sxg-node "add" (sxg-node "mul" copy (sxg-const pg)) (sxg-node "and" place (sxg-const (- pg 1))))
+                                        pg width)))))))
 
 (defun core:pixel-word (memory width place)
   (declare (type u32 memory width place))
@@ -80,6 +131,7 @@
                 ((= pg +pixel-card-low16+) (sxg-node "and" raw (sxg-const #xFFFF)))
                 (t (sxg-node "and" (sxg-node "shr" raw (sxg-const 16)) (sxg-const (- (ash 1 width) 1))))))))
     (when (= pg +pixel-no-memory+) (setq *pixel-why* 6) (return-from core:pixel-word (sxg-const 0)))
+    (when (= *sx-fragment* 1) (return-from core:pixel-word (pixel-texel memory width place)))
     (let* ((k (if (<= width 8) 2 (if (<= width 16) 1 0))) (at (aref *pixel-memory-at* memory))
            (w (cond ((= pg +pixel-up-at+)
                      (sxg-up (sxg-node "add" (aref *pixel-band* memory) (sxg-node "shr" place (sxg-const k)))))
@@ -271,22 +323,25 @@
                "the pipeline of the program in the words' array -> its handle, or 0 (said)"
                (sx-begin)
                (pixel-begin)
-               (let* ((px (sx-gid 0)) (py (sxg-node "add" (sx-gid 1) (sxg-param (sxg-const 5))))
-                      (oy (sxg-node "add" py (sxg-param (sxg-const 6)))) (row (sxg-node "mul" py (sxg-const ,stride))))
+               (let* ((px (pixel-place 0 ,(1- (first (getf r :size))))) (py (sxg-node "add" (pixel-place 1 ,(1- h)) (pixel-block-word 5 ,(1- h))))
+                      (oy (sxg-node "add" py (pixel-block-word 6 (- +sxf-places+ 1)))) (row (sxg-node "mul" py (sxg-const ,stride))))
                  (declare (type u32 px py oy row) (ignorable row))
                  ,@(loop for (at . m) in plain collect `(setf (aref *pixel-memory-at* ,(number m)) ,at (aref *pixel-page* ,(number m)) 0))
                  ,@(loop for (slot nil nil m) in dyn collect `(setf (aref *pixel-memory-at* ,(number m)) ,slot (aref *pixel-page* ,(number m)) +pixel-dyn+))
                  ,@(loop for m in paged for i from 0 when (number m)
                          collect `(setf (aref *pixel-memory-at* ,(number m)) ,(+ 8 (* 2 i)) (aref *pixel-page* ,(number m)) ,(getf m :page)
+                                        (aref *pixel-copies* ,(number m)) ,(getf m :copies)
                                         (aref *pixel-band* ,(number m))
-                                        (sxg-node "add" (sxg-param (sxg-const ,(+ 8 (* 2 i))))
-                                                  (sxg-node "mul" (pixel-data (sxg-node "add" row (sxg-const ,i))) (sxg-const ,(getf m :pages))))))
+                                        (if (= *sx-fragment* 1)
+                                            (sxg-node "mul" (pixel-value row ,i ,(integer-length h)) (sxg-const ,(getf m :pages)))
+                                            (sxg-node "add" (sxg-param (sxg-const ,(+ 8 (* 2 i))))
+                                                      (sxg-node "mul" (pixel-data (sxg-node "add" row (sxg-const ,i))) (sxg-const ,(getf m :pages)))))))
                  (dotimes (k ,n) (setf (aref ,*nodes* k) core:+pixel-unset+))
                  ;; the rules may do without the line's number: what depends on it may all be in the row
                  ,@(loop for (v node) in `((,(getf r :x) px) (,(getf r :y) py))
                          when (find v registers :key #'car :test #'core::same-name-p) collect `(setf (aref ,*nodes* ,(place v)) ,node))
                  ,@(loop for v in (getf r :values) for i from np
-                         collect `(setf (aref ,*nodes* ,(place v)) (pixel-data (sxg-node "add" row (sxg-const ,i)))))
+                         collect `(setf (aref ,*nodes* ,(place v)) (pixel-value row ,i ,(core::pixel-width (core::isa-state (find-isa isa)) (if (consp v) (first v) v)))))
                  (dotimes (k ,words)
                    ,(if idle
                         `(let ((word (aref ,*words* k)))

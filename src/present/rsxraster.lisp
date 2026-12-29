@@ -218,7 +218,7 @@
   (progn
     (declaim (type (simple-array u32 (4194304)) *rsxr-ref-vram*)
              (type (simple-array u32 (524288)) *rsxr-ref-io*)
-             (type (simple-array u32 (2176)) *rsxr-ref-fp-buf* *rsxr-ref-vp*)
+             (type (simple-array u32 (2176)) *rsxr-ref-vp*) (type (simple-array u32 (16384)) *rsxr-ref-fp-buf*)
              (type (simple-array u32 (2048)) *rsxr-ref-regs*)
              (type (simple-array u32 (16)) *rsxr-ref-va-off* *rsxr-ref-va-fmt*)
              (type (simple-array u32 (1872)) *rsxr-ref-vp-consts*)
@@ -240,7 +240,7 @@
                    *rsxr-ref-vsx* *rsxr-ref-vsy* *rsxr-ref-vsz*))
     (defvar *rsxr-ref-vram*    (make-array 4194304 :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-io*      (make-array 524288  :element-type 'u32 :initial-element 0))
-    (defvar *rsxr-ref-fp-buf*    (make-array 2176 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-fp-buf*    (make-array 16384 :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-vp*        (make-array 2176 :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-regs*      (make-array 2048 :element-type 'u32 :initial-element 0))
     (defvar *rsxr-ref-va-off*    (make-array 16   :element-type 'u32 :initial-element 0))
@@ -533,7 +533,7 @@
   (let ((off (logand *rsxr-ref-fp-off* #xFFFFFFFC))
         (slot 0))
     (declare (type u32 off slot))
-    (loop while (< slot 544) do
+    (loop while (< slot 4096) do
       (let* ((w0 (rsxr-vram-read32 (+ off (* 16 slot))))
              (w1 (rsxr-vram-read32 (+ off (* 16 slot) 4)))
              (w2 (rsxr-vram-read32 (+ off (* 16 slot) 8)))
@@ -550,7 +550,7 @@
               (aref *rsxr-ref-fp-buf* (+ (* 4 slot) 3)) w3)
         (incf slot)
         (when (= (isa.rsx:fp-has-constant insn) 1)
-          (when (< slot 544)
+          (when (< slot 4096)
             (dotimes (k 4)
               (setf (aref *rsxr-ref-fp-buf* (+ (* 4 slot) k))
                     (rsxr-vram-read32 (+ off (* 16 slot) (* 4 k)))))
@@ -845,6 +845,12 @@
                       (f32-bits (/ (float (ldb (byte 8 8) px) 1.0) 255.0))
                       (f32-bits (/ (float (ldb (byte 8 0) px) 1.0) 255.0))
                       (f32-bits (/ (float (ldb (byte 8 24) px) 1.0) 255.0)))))
+        ((= fmt #xAB) ; linear G8B8: G the first byte of the two, B the second; R and A repeat B and G
+         (let* ((w32 (rsxr-vram-read32 (wrap 32 (+ off (* iy pitch) (* 2 (logand ix #xFFFFFFFE))))))
+                (half (if (logbitp 0 ix) (ldb (byte 16 0) w32) (ldb (byte 16 16) w32)))
+                (gf (f32-bits (/ (float (ldb (byte 8 8) half) 1.0) 255.0))) (bf (f32-bits (/ (float (ldb (byte 8 0) half) 1.0) 255.0))))
+           (declare (type u32 w32 half gf bf))
+           (vec4-bits bf gf bf gf)))
         ((= fmt #xA1) ; linear B8 (big-endian byte order inside 32-bit RSX VRAM word)
          (let* ((w32 (rsxr-vram-read32 (wrap 32 (+ off (* iy pitch) (logand ix #xFFFFFFFC)))))
                 (sh (* 8 (- 3 (logand ix 3))))
