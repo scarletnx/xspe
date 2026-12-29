@@ -12,6 +12,12 @@ This check enforces three invariants:
      tools/ci/lock-allows-left.txt ("PATH COUNT" per line); any file not listed
      may have 0, and any count that falls must fall in lock-allows-left.txt too
      (--update).
+  4. A machine that asks for the rest (SCHED-REST called under src/sys/NAME/)
+     waits for the host in SCHED-HOST-AWAY alone: no file of it has both
+     SCHED-HOST-UNLOCK-STEP and (without-lock (machine) ...), the same thing by
+     hand, which would keep the thread in its turn and the rest waiting for the
+     disk. A blocking host call is so either under the lock, where ctil refuses
+     it (deflock's :never), or out of the turn.
 
 Usage:
   check-lock-allows.py [ROOT]
@@ -29,6 +35,10 @@ OWNER_OR_ISSUE_RE = re.compile(r':(?:issue|owner)\s+(?!nil(?:\s|\)|$)|""(?:\s|\)
 MUT_ALLOWS_RE = re.compile(r'(?<![A-Za-z0-9_+*/<>=!?-])\*ctil-lock-allows\*(?![A-Za-z0-9_+*/<>=!?-])', re.I)
 MACRO_DEF_RE = re.compile(r'\(\s*(?:[A-Za-z0-9_.-]+::?)?(?:defmacro|macrolet)(?=\s|$|\))', re.I)
 SYM_ALLOW_RE = re.compile(r'(?<![A-Za-z0-9_+*/<>=!?-])lock-allow(?![A-Za-z0-9_+*/<>=!?-])', re.I)
+REST_RE = re.compile(r'\(\s*(?:sched::?)?sched-rest\s*\)', re.I)
+UNLOCK_STEP_RE = re.compile(r'\(\s*(?:sched::?)?sched-host-unlock-step\s*\)', re.I)
+WITHOUT_RE = re.compile(r'\(\s*(?:[A-Za-z0-9_.-]+::?)?without-lock\s+\(\s*machine\s*\)', re.I)
+MACHINE_RE = re.compile(r'src/sys/[^/]+/')
 
 
 def strip_lisp_comments(text):
@@ -192,6 +202,8 @@ def list_src_lisp(root):
 def scan_tree(root):
     counts = {}
     bad = []
+    rests = set()       # the machines that ask for the rest
+    by_hand = []        # (machine, file, line) of a wait for the host that is not SCHED-HOST-AWAY's
     for rel in list_src_lisp(root):
         full = os.path.join(root, rel)
         if not os.path.isfile(full):
@@ -209,6 +221,13 @@ def scan_tree(root):
                 if SYM_ALLOW_RE.search(form):
                     line = clean[:m.start()].count('\n') + 1
                     bad.append((rel, line, 'defmacro/macrolet outside src/core/lock.lisp may not wrap lock-allow'))
+        machine = MACHINE_RE.match(rel)
+        if machine:
+            if REST_RE.search(clean):
+                rests.add(machine.group())
+            step = UNLOCK_STEP_RE.search(clean)
+            if step and WITHOUT_RE.search(clean):
+                by_hand.append((machine.group(), rel, clean[:step.start()].count('\n') + 1))
         n = 0
         for m in CALL_RE.finditer(clean):
             form = extract_form(clean, m.start())
@@ -218,6 +237,8 @@ def scan_tree(root):
                 bad.append((rel, line, 'lock-allow must name a non-empty :issue or :owner'))
         if n > 0:
             counts[rel] = n
+    bad += [(rel, line, 'this machine asks for the rest (sched-rest), which would wait for the host here: use sched-host-away')
+            for machine, rel, line in by_hand if machine in rests]
     return counts, bad
 
 

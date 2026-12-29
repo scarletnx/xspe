@@ -33,5 +33,6 @@ ok concurrent ReadWithOffset isolated
 ok fs-aio-io unlocked and null-buf guard
 ok get-dir-entries unlocked
 ok process-object-count skips closing
+ok out of the turn for the host's work
 ok deterministic no unlock
 [exit 0]

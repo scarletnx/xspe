@@ -71,6 +71,19 @@ def main():
         r = run(d)
         assert r.returncode == 0, f'string owner failed: {r.stderr}'
 
+        # 4c. A wait for the host by hand is refused in a machine that asks for the rest, and only there
+        write(d, 'src/sys/m/net.lisp', '(defun f () (sched-host-unlock-step) (without-lock (machine) (host-x)) (sched-host-relock-step 0))\n')
+        r = run(d)
+        assert r.returncode == 0, f'a machine without the rest was refused: {r.stderr}'
+        write(d, 'src/sys/m/main.lisp', '(defun machine-rest () (sched:sched-rest) nil)\n')
+        r = run(d)
+        assert r.returncode != 0 and 'src/sys/m/net.lisp:1' in r.stderr and 'sched-host-away' in r.stderr, f'expected a refusal: {r.stderr}'
+        for good in ('(defun f () (sched-host-away (0) (host-x)))\n', '(defun f () (sched-host-unlock-step) 1)\n',
+                     '(defun f () (without-lock (machine) (host-x)))\n'):
+            write(d, 'src/sys/m/net.lisp', good)
+            r = run(d)
+            assert r.returncode == 0, f'{good!r} was refused: {r.stderr}'
+
         # 5. Direct *ctil-lock-allows* mutation and defmacro wrapper outside src/core/lock.lisp are refused
         write(d, 'src/evade.lisp', '(push (list \'machine :file \'fn 1 nil) *ctil-lock-allows*)\n')
         r = run(d)

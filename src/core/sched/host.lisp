@@ -918,6 +918,34 @@
   (setq *thr-current* slot *sched-yield-any* 0)
   nil)
 
+(defmacro sched-host-away ((slot) &body body)
+  "the lock held, inside a call of thread SLOT's in the host mode: BODY waits for the host (a file's read, a name's
+   lookup) without the lock and out of the turn, so neither another thread nor the rest waits for the host with it ->
+   BODY's value, the lock held again and the turn gone on with, in a run. SCHED-HOST-UNLOCK-STEP alone is for guest
+   code, which the rest has to wait for. BODY must not leave by a RETURN-FROM"
+  (let ((cur (gensym "CUR")) (r (gensym "R")))
+    `(let ((,cur ,slot))
+       (declare (type (unsigned-byte 32) ,cur))
+       (sched-host-turn-out)
+       (sched-host-unlock-step)
+       (let ((,r (without-lock (machine) ,@body)))
+         (sched-host-relock-step ,cur)
+         (sched-host-turn-in +sched-lc-step+)
+         (setq *thr-current* ,cur)
+         ,r))))
+
+(defun sched-host-away-wait (usec)
+  "the lock held, inside a call in the host mode: wait to be woken, USEC at most (0: for as long as it takes), for a
+   thread that is in SCHED-HOST-AWAY, and out of the turn as that one is"
+  (declare (type (unsigned-byte 64) usec))
+  (let ((cur *thr-current*) (me (host-sched-self)))
+    (declare (type (unsigned-byte 32) cur me))
+    (sched-host-turn-out)
+    (sched-lock-wait (if (< me thread-max) me thread-max) usec +sched-lc-step+)
+    (sched-host-turn-in +sched-lc-step+)
+    (setq *thr-current* cur))
+  nil)
+
 (defun sched-host-yield-wait (slot)
   "Yield SLOT's held virtual core and wait under host-sched-lock while SLOT is waiting, the run is
    stopped, or stop-the-world is active; then re-acquire a virtual core -> T when ready to resume,

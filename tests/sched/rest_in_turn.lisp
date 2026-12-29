@@ -4,8 +4,8 @@
 ;;;; The lock let go, a thread may be asleep inside a call (for a unit's queue, for another thread) or alone in the machine
 ;;;; (SCHED-STOP-WORLD). Each round brings one of those about, asks for the rest, and checks: once SCHED-REST has
 ;;;; returned no thread runs, draws or ends a call; and what a call that ended meanwhile returned for the run is told by
-;;;; the next one, each thread's own. A wait of the host's own inside a call (SCHED-HOST-TURN-OUT) holds no rest up, and
-;;;; the call goes on in the next run. A thread that ended in the middle of a call leaves its slot out of any turn, and so
+;;;; the next one, each thread's own. A wait for the host inside a call (SCHED-HOST-AWAY) holds no rest up, nor does the
+;;;; thread that waits for that one (SCHED-HOST-AWAY-WAIT), and both calls go on in the next run. A thread that ended in the middle of a call leaves its slot out of any turn, and so
 ;;;; does a reset. The unit's thread is the unit's also when it comes to life in the middle of the calibration.
 
 (in-package :sched)
@@ -37,6 +37,7 @@
 (defconstant rt-looks-up 5)              ; a call: wait for the host, the lock let go, until the test answers
 (defconstant rt-ends 6)                  ; a call: the thread is gone while it waits, and its host sleeps for good
 (defconstant rt-starts 7)                ; a call: thread 1 is ready again, and the run stops before it has a turn
+(defconstant rt-waits-for 8)             ; a call: wait for the thread that waits for the host
 
 (defun rt-spin (usec)
   (declare (type (unsigned-byte 64) usec))
@@ -109,11 +110,9 @@
           ((= what rt-sleeps)
            (loop (when (/= *sched-stop* sched-stop-running) (return)) (sched-lock-wait slot 1000 +sched-lc-step+)))
           ((= what rt-looks-up)
-           (sched-host-turn-out)
-           (sched-host-unlock-step)
-           (loop (when (rt-answered-p) (return)))
-           (sched-host-relock-step slot)
-           (sched-host-turn-in +sched-lc-step+))
+           (sched-host-away (slot) (loop (when (rt-answered-p) (return)))))
+          ((= what rt-waits-for)
+           (loop (when (= *rt-answer* 1) (return)) (sched-host-away-wait 1000)))
           ((= what rt-ends)
            (setf (aref *rt-in* slot) 0 (aref *thr-state* slot) thread-free)
            (unless (sched-host-yield-wait slot)
@@ -286,27 +285,37 @@
         (unless (= *sched-end* sched-stop-max-steps)
           (rt-fail round "a stop was told twice")
           (return-from main nil))))
-    ;; 4. a wait of the host's own: the rest does not wait for it, and its answer ends no call at rest
+    ;; 4. a wait for the host, and a thread that waits for that one: the rest waits for neither, and the host's answer
+    ;; ends no call at rest
     (rt-ask 0 rt-looks-up)
-    (unless (rt-there-p 4)
+    (rt-ask 1 rt-waits-for)
+    (unless (rt-there-p 1)
       (rt-fail rt-rounds "a thread did not come to its place")
       (return-from main nil))
     (setq total (+ total (rt-rest)))
+    (when (= *rt-late* 1)
+      (rt-fail rt-rounds "the rest waited for the host")
+      (return-from main nil))
     (sched-lock-enter +sched-lc-loop+)
     (setq *rt-answer* 1)
     (sched-lock-leave)
     (rt-spin 2000)
     (sched-lock-enter +sched-lc-loop+)
-    (let ((in (aref *rt-in* 0)))
-      (declare (type (unsigned-byte 8) in))
+    (let ((in (+ (aref *rt-in* 0) (aref *rt-in* 1))))
+      (declare (type (unsigned-byte 32) in))
       (sched-lock-leave)
-      (unless (= in 1)
+      (unless (= in 2)
         (rt-fail rt-rounds "the host's answer ended a call at rest")
         (return-from main nil)))
-    (setq total (+ total (rt-run-to-stop)))
-    (unless (and (= *sched-end* sched-stop-hle-todo) (= *sched-stop-slot* 1))
-      (rt-fail rt-rounds "the stop of the call that waited for the host was lost")
-      (return-from main nil))
+    (let ((told 0))
+      (declare (type (unsigned-byte 32) told))
+      (dotimes (k 2)
+        (setq total (+ total (rt-run-to-stop)))
+        (cond ((and (= *sched-end* sched-stop-hle-todo) (= *sched-stop-slot* 1)) (setq told (logior told 1)))
+              ((and (= *sched-end* sched-stop-syscall-todo) (= *sched-stop-slot* 2)) (setq told (logior told 2)))))
+      (unless (= told 3)
+        (rt-fail rt-rounds "the stop of a call that waited for the host was lost")
+        (return-from main nil)))
     ;; 5. a thread that ended inside a call, and the slot's next one, started in a stopped run: at rest before its first turn
     (setq total (+ total (sched-loop #xFFFFFFFFFFFFFFFF)))
     (rt-ask 1 rt-ends)

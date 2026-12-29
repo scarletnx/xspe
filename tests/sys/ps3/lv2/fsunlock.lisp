@@ -18,7 +18,13 @@
 (defvar *test-on-wait* nil)
 (defvar *test-self* thread-max)
 
+;; the turn of the thread that makes the call, at each of the host's answers and at each wait for another's (newest first)
+(defvar *test-turns* nil)
+(defun record-turn (tag)
+  (when (< *test-self* thread-max) (push (list tag (aref sched::*thr-turn* *test-self*)) *test-turns*)))
+
 (defun record-cb (tag)
+  (record-turn tag)
   (push (list tag *test-sched-held* sched::*sched-unlocked* *fs-disc-busy* *fs-write-busy*)
         *test-seen-unlocked*))
 
@@ -44,6 +50,7 @@
   (setf (symbol-function 'sched:host-sched-wait)
         (lambda (who usec)
           (declare (ignore who usec))
+          (record-turn :wait)
           (cond (*test-on-wait*
                  (let ((fn *test-on-wait*))
                    (setq *test-on-wait* nil)
@@ -136,6 +143,8 @@
        (sb (+ m #x600))
        (de (+ m #x700)))
   (sched-host-set 1)
+  ;; in a run: a guest thread that comes back from the host's work goes on, and waits for no run
+  (setq *sched-stop* sched-stop-running)
   (setq *test-sched-held* 1 *thr-current* 5 *test-unlock-count* 0 *test-relock-count* 0)
 
   ;; 1. sys_fs_read releases sched_lock during host-fs-read, bumps *sched-unlocked*, restores *thr-current*
@@ -414,6 +423,27 @@
       (check "process-object-count skips closing"
              (list before during (process-object-count sys_fs_fd_object))
              (list 1 0 0))))
+
+  ;; 15b. a thread is out of its turn while the host works for its file, or while it waits for another's file call: the
+  ;; machine's rest (sched-rest) waits for neither. It is in its turn again after each
+  (setq *test-self* 5 *test-turns* nil *thr-current* 5)
+  (setf (aref sched::*thr-turn* 5) 1)
+  (poke-string path "/dev_hdd0/rw.bin")
+  (call cpu fs (nid "cellFsOpen") path (logior cell_fs_o_rdwr cell_fs_o_creat cell_fs_o_trunc) fdp 0 0)
+  (let ((fd (mem-read 32 fdp)) (after nil))
+    (flet ((turn-after () (push (aref sched::*thr-turn* 5) after)))
+      (setq *test-turns* nil)
+      (call cpu fs (nid "cellFsWrite") fd buf 8 n) (turn-after)
+      (call cpu fs (nid "cellFsFstat") fd sb) (turn-after)
+      (call cpu fs (nid "cellFsReadWithOffset") fd 2 buf 4 n) (turn-after)
+      (call cpu fs (nid "cellFsFtruncate") fd 4) (turn-after)
+      (setq *fs-disc-busy* 1)
+      (fs-disc-wait-idle) (turn-after)
+      (call cpu fs (nid "cellFsClose") fd)
+      (check "out of the turn for the host's work" (list (reverse *test-turns*) after *thr-current*)
+             (list '((:write 0) (:size 0) (:read 0) (:ftruncate 0) (:wait 0)) '(1 1 1 1 1) 5))))
+  (setf (aref sched::*thr-turn* 5) 0)
+  (setq *test-self* thread-max)
 
   ;; 16. Deterministic mode does NOT touch sched_lock
   (sched-host-set 0)

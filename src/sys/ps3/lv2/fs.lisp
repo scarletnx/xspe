@@ -100,7 +100,8 @@
       (setq *thr-current* saved-cur)))
   nil)
 
-;; Release sched_lock across blocking host FS I/O in host-thread mode while keeping *SCHED-UNLOCKED*
+;; Release sched_lock across blocking host FS I/O in host-thread mode (sched-host-away: the thread is out of its turn
+;; meanwhile, and the machine's rest does not wait for the disc) while keeping *SCHED-UNLOCKED*
 ;; balanced so sched-stop-world waits for in-flight I/O and restoring *THR-CURRENT* on re-entry.
 ;; Parks while *SCHED-WORLD-STOP* is active both before unlocking and after re-acquiring sched_lock
 ;; so no unlocked I/O starts or resumes guest/HLE mutations during a world stop.
@@ -116,9 +117,7 @@
            (progn
              (when (/= *sched-world-stop* 0)
                (fs-wait-world-stop))
-             (sched-host-unlock-step)
-             (let ((,res (without-lock (machine) ,@body)))
-               (sched-host-relock-step ,saved-cur)
+             (let ((,res (sched-host-away (,saved-cur) ,@body)))
                (when (/= *sched-world-stop* 0)
                  (fs-wait-world-stop))
                ,res))
@@ -140,16 +139,12 @@
 (defun fs-wait-turn ()
   "Yield sched_lock until a contended in-flight FS operation signals completion."
   (when (and (sched-host-mode-p) (= (host-sched-held) 1))
-    (let ((saved-cur *thr-current*)
-          (me (host-sched-self)))
-      (declare (type (unsigned-byte 32) saved-cur me))
-      (setq *fs-waiters* (wrap 32 (+ *fs-waiters* 1)))
-      (sched-lock-wait (if (< me thread-max) me thread-max) 1000 +sched-lc-step+)
-      (setq *fs-waiters* (wrap 32 (- *fs-waiters* 1))
-            *thr-current* saved-cur)
-      ;; If a world stop started while waiting, park until it clears before touching guest/HLE state.
-      (when (/= *sched-world-stop* 0)
-        (fs-wait-world-stop))))
+    (setq *fs-waiters* (wrap 32 (+ *fs-waiters* 1)))
+    (sched-host-away-wait 1000)
+    (setq *fs-waiters* (wrap 32 (- *fs-waiters* 1)))
+    ;; If a world stop started while waiting, park until it clears before touching guest/HLE state.
+    (when (/= *sched-world-stop* 0)
+      (fs-wait-world-stop)))
   nil)
 
 (defun fs-notify-waiters ()

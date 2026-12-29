@@ -646,10 +646,7 @@
         (loop while (or (/= *net-dns-busy* 0) (/= *sched-world-stop* 0)) do
           (if (/= *sched-world-stop* 0)
               (sched-park-world-wait who +sched-lc-step+)
-              (progn                      ; the one that looks up is out of its turn, and so is one that waits for it
-                (sched-host-turn-out)
-                (sched-lock-wait who 0 +sched-lc-step+)
-                (sched-host-turn-in +sched-lc-step+)))
+              (sched-host-away-wait 0))
           (setq *thr-current* saved-cur))
         (setq *net-dns-waiters* (wrap 32 (- *net-dns-waiters* 1))))))
   (setq *net-dns-busy* 1)
@@ -676,14 +673,9 @@
                     (declare (type (unsigned-byte 32) saved-cur))
                     (when (/= *sched-world-stop* 0)
                       (net-dns-wait-world-stop))
-                    ;; a server that does not answer takes seconds, and the machine's rest need not wait for it
-                    (sched-host-turn-out)
-                    (sched-host-unlock-step)
-                    (setq r (without-lock (machine)
+                    ;; a server that does not answer takes seconds
+                    (setq r (sched-host-away (saved-cur)
                               (lib:host-net-resolve ea len (+ ea lib:+net-name-max+) lib:+net-names+)))
-                    (sched-host-relock-step saved-cur)
-                    (sched-host-turn-in +sched-lc-step+)
-                    (setq *thr-current* saved-cur)
                     (when (/= *sched-world-stop* 0)
                       (net-dns-wait-world-stop)))
                   (setq r (without-lock (machine)
