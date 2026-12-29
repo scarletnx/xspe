@@ -795,7 +795,7 @@ static int64_t cbc_dos_err(int32_t r)
 	case 80: return -17;                    /* file exists: EEXIST */
 	}
 	dos_puts(CTIL_NAME ": cbc sys: DOS error ");
-	CTIL_N(host_write_dec)(-r);
+	CTIL_N(host_write_host_string)(CTIL_DEC(-r));
 	dos_puts(" has no number in the bitcode's <errno.h>: EIO (5) in its place\n");
 	return -5;
 }
@@ -910,7 +910,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	}
 	}
 	dos_puts(CTIL_NAME ": cbc sys ");
-	CTIL_N(host_write_udec)(k);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(k));
 	dos_puts(": no such call (src/isa/cbc/sys.lisp: 1 to 13 reach the host, 0 ends the program in the bitcode): "
 		 "-ENOSYS\n");
 	return -38;
@@ -919,7 +919,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 int64_t CTIL_N(host_cbc_hcall)(uint32_t k)
 {
 	dos_puts(CTIL_NAME ": cbc hcall ");
-	CTIL_N(host_write_udec)(k);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(k));
 	dos_puts(": this machine calls no host function (an ahead-of-time object does): -ENOSYS\n");
 	return -38;
 }
@@ -1874,7 +1874,7 @@ uint32_t CTIL_N(host_tty_write)(uint32_t ch, uint32_t ea, uint32_t len)
 void CTIL_N(host_process_exit)(int32_t status)
 {
 	dos_puts("process exit ");
-	CTIL_N(host_write_dec)(status);
+	CTIL_N(host_write_host_string)(CTIL_DEC(status));
 	dos_putc('\n');
 	dos_flush();
 }

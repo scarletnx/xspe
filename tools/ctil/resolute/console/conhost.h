@@ -181,7 +181,7 @@ static void log_end(int32_t status)
 {
 	CTIL_N(host_fresh_line)();
 	text_puts(CTIL_NAME ": exit status ");
-	CTIL_N(host_write_dec)(status);
+	CTIL_N(host_write_host_string)(CTIL_DEC(status));
 	con_putc('\n');
 	if (log_fd >= 0) {
 		int32_t fd = log_fd;

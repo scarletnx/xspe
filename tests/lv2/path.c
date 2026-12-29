@@ -140,23 +140,23 @@ static uint32_t wrong(uint32_t k)
 			if (far <= slack || n++)
 				continue;
 			lv2_puts("path: OTHER, FIRST AT ");
-			CTIL_N(host_write_udec)(x);
+			CTIL_N(host_write_host_string)(CTIL_UDEC(x));
 			lv2_putc(' ');
-			CTIL_N(host_write_udec)(y);
+			CTIL_N(host_write_host_string)(CTIL_UDEC(y));
 			lv2_puts(": ");
-			CTIL_N(host_write_hex)(p, 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(p, 8));
 			lv2_puts(", RIGHT IS ");
-			CTIL_N(host_write_hex)(w, 8);
+			CTIL_N(host_write_host_string)(CTIL_HEX(w, 8));
 			lv2_putc('\n');
 		}
 	lv2_puts("path: hash ");
-	CTIL_N(host_write_hex)(hash, 8);
+	CTIL_N(host_write_host_string)(CTIL_HEX(hash, 8));
 	lv2_puts(", at most ");
-	CTIL_N(host_write_udec)(most);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(most));
 	lv2_puts(" away; the middle of each rectangle:");
 	for (c = 0; c < 4; c++) {
 		lv2_putc(' ');
-		CTIL_N(host_write_hex)(copied[k][(path_rectangles[c][1] + 20) * DRAW_SIZE + path_rectangles[c][0] + 16], 8);
+		CTIL_N(host_write_host_string)(CTIL_HEX(copied[k][(path_rectangles[c][1] + 20) * DRAW_SIZE + path_rectangles[c][0] + 16], 8));
 	}
 	lv2_putc('\n');
 	return n;
@@ -176,11 +176,11 @@ static void flat_told(uint32_t k)
 			const uint32_t p = copied[k][path_flat[f].at[i][1] * DRAW_SIZE + path_flat[f].at[i][0]];
 			const uint32_t v = p == DRAW_GROUND ? 0 : ((p >> 16 & 255) + 8) / 16;
 			lv2_putc(' ');
-			CTIL_N(host_write_udec)(v);
+			CTIL_N(host_write_host_string)(CTIL_UDEC(v));
 			note(i ? " " : ": ", v, "");
 		}
 		lv2_puts(" (");
-		CTIL_N(host_write_hex)(copied[k][path_flat[f].at[0][1] * DRAW_SIZE + path_flat[f].at[0][0]], 8);
+		CTIL_N(host_write_host_string)(CTIL_HEX(copied[k][path_flat[f].at[0][1] * DRAW_SIZE + path_flat[f].at[0][0]], 8));
 		lv2_puts(")\n");
 	}
 }

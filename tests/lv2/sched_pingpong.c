@@ -129,13 +129,13 @@ void CTIL_N(main)(void)
 
 	rate = (uint64_t)HANDOFFS_TARGET * 1000000ull / dt;
 	lv2_puts("sched_pingpong: ");
-	CTIL_N(host_write_udec)(handoffs);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(handoffs));
 	lv2_puts(" handoffs in ");
-	CTIL_N(host_write_udec)(dt);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(dt));
 	lv2_puts(" usec (");
-	CTIL_N(host_write_udec)(rate);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(rate));
 	lv2_puts(" handoffs/s), timed_wait=");
-	CTIL_N(host_write_udec)(tw);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(tw));
 	lv2_puts(" usec\n");
 	if (!check_failed)
 		lv2_puts("PASS: 10000 ping-pong handoffs\n");

@@ -161,7 +161,7 @@ void CTIL_N(main)(void)
 	}
 	CTIL_N(host_scr_close)();
 	lv2_puts("show: pictures ");
-	CTIL_N(host_write_udec)(picture);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(picture));
 	lv2_putc('\n');
 	check_end("show");
 }

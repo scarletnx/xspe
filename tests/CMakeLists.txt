@@ -923,6 +923,7 @@ set(xspe_cache_models ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a78c.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp)
 xspe_eval_test(core_cache ${xspe_cache_models} ${xspe_tests}/core/cache.lisp)
+xspe_eval_test(core_console ${XSPE_CORE} ${xspe_tests}/core/console.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_consttab ${xspe_cache_models} ${xspe_tests}/core/consttab.lisp)
 xspe_eval_test(core_idiom ${xspe_cache_models} ${xspe_tests}/core/idiom.lisp)
 xspe_eval_test(core_loop_cost ${xspe_cache_models} ${xspe_tests}/core/loopcost.lisp)
@@ -2222,6 +2223,7 @@ add_test(NAME lower_constfn_c
         "-DMATCH=f_core__cf_next_[0-9]+\\(\\)" "-DNOMATCH=dead"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(constfn ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/constfn.lisp)
+xspe_lower_test(core_console ${XSPE_CORE} ${xspe_tests}/core/console.lisp)
 add_test(NAME lower_gzero_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_gzero_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=gzero_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp"

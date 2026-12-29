@@ -7,6 +7,7 @@
  * in a pool of SETTING_POOL bytes (offset 0 none). A value set again takes new bytes of the pool: a run sets a
  * handful, once each. */
 #include <string.h>
+#include "digits.h"
 #include "setting.h"
 
 #define SETTINGS_MAX 64u        /* the settings a run holds */
@@ -53,13 +54,13 @@ static int32_t setting_refused(const char *name, const char *a, uint64_t x, cons
 	CTIL_N(host_write_host_string)(CTIL_NAME ": the setting ");
 	CTIL_N(host_write_host_string)(name);
 	CTIL_N(host_write_host_string)(a);
-	CTIL_N(host_write_udec)(x);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(x));
 	CTIL_N(host_write_host_string)(b);
 	if (c) {
-		CTIL_N(host_write_udec)(y);
+		CTIL_N(host_write_host_string)(CTIL_UDEC(y));
 		CTIL_N(host_write_host_string)(c);
 	}
-	CTIL_N(host_newline)();
+	CTIL_N(host_write_host_string)("\n");
 	CTIL_N(host_console_error)(0);
 	return -1;
 }

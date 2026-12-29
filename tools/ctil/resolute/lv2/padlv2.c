@@ -11,6 +11,7 @@
  * until then. A pad that is gone, or that the system has taken (the XMB's menu is open), holds nothing down.
  * The structures and numbers: src/sys/ps3/lv2/pad.lisp; what the calls do: [PSL1GHT] (ppu/include/io/pad.h).
  */
+#include "../common/digits.h"
 #include "lv2.h"
 #include "lv2core.h"
 #include "lv2prx.h"
@@ -71,7 +72,7 @@ static void say(const char *what, uint32_t k)
 {
 	lv2_puts("pad: ");
 	lv2_puts(what);
-	CTIL_N(host_write_udec)(k + 1);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(k + 1));
 	lv2_putc('\n');
 }
 

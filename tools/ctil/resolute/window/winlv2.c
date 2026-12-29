@@ -18,6 +18,7 @@
  * the end of the program is a CLOSE event, the XMB's menu a FOCUS one. The menu is drawn over the flips, so the run
  * goes on under it.
  */
+#include "../common/digits.h"
 #include "../lv2/lv2.h"
 #include "../lv2/lv2prx.h"
 #include "winfit.h"
@@ -78,9 +79,9 @@ static struct {
 static void lw_say(const char *a, uint32_t x, const char *b, uint32_t y, const char *c)
 {
 	lv2_puts(a);
-	CTIL_N(host_write_udec)(x);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(x));
 	lv2_puts(b);
-	CTIL_N(host_write_udec)(y);
+	CTIL_N(host_write_host_string)(CTIL_UDEC(y));
 	lv2_puts(c);
 	lv2_putc('\n');
 }
