@@ -2932,5 +2932,90 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch13 expected exit 42, got ${st}")
         endif()
+
+        # Batch 14: cx-trivially-copyable-p does not instantiate unused copy ctors (qshareddata.h),
+        # pack expansion in scalar direct-init (qarraydataops.h), C++17 base-class aggregate init,
+        # non-deduced typename T::U* matched against nullptr_t (QTimer::singleShot), recursive
+        # generic lambdas, and C++20 hybrid template<...> + auto-param functions.
+        file(WRITE "${OUT}/cxx_batch14.cpp" [=[
+template<class T> struct B14RRef { using type = T; };
+template<class T> struct B14RRef<T&> { using type = T; };
+template<class T> struct B14RRef<T&&> { using type = T; };
+template<class T> typename B14RRef<T>::type&& b14_move(T&& x) {
+  return static_cast<typename B14RRef<T>::type&&>(x);
+}
+template<class T> T&& b14_fwd(typename B14RRef<T>::type& x) { return static_cast<T&&>(x); }
+
+// 1. Unused copy ctor on template with incomplete T must not be instantiated by lowering
+struct B14Priv;
+template<class T> struct B14Ptr {
+  T* p;
+  B14Ptr() : p(nullptr) {}
+  B14Ptr(const B14Ptr& o) : p(o.p) { p->touch(); }
+  B14Ptr(B14Ptr&& o) : p(o.p) { o.p = nullptr; }
+};
+struct B14Box {
+  B14Ptr<B14Priv> d;
+  B14Box() = default;
+  B14Box(const B14Box&);
+  B14Box(B14Box&& o) : d(b14_move(o.d)) {}
+};
+B14Box b14_pass_box(B14Box b) { return b14_move(b); }
+
+// 2. Pack expansion in scalar direct-init: T tmp(fwd<Args>(args)...)
+template<class T, class... As>
+T b14_scalar_pack(As&&... as) {
+  T tmp(b14_fwd<As>(as)...);
+  return tmp;
+}
+
+// 3. C++17 base-class aggregate initialization (both brace-elided and nested braced)
+struct B14Base { int a; int b; };
+struct B14Der : B14Base { int c; };
+struct B14DerEmpty : B14Base {};
+
+// 4. Non-deduced const typename Ctx<F>::Type* matched against nullptr_t
+struct B14Obj {};
+template<class F> struct B14Ctx { using Type = B14Obj; };
+template<class F>
+int b14_single(const typename B14Ctx<F>::Type* r, F&& f) {
+  return (r == nullptr ? 1 : 2) + f();
+}
+
+// 5. C++20 hybrid explicit template<typename Fn> + auto parameter
+template<typename Fn>
+int b14_hybrid(auto& val, Fn&& fn) {
+  return fn(val);
+}
+
+int main() {
+  B14Box b;
+  B14Box b2 = b14_pass_box(b14_move(b));
+  (void)b2;
+  int x = b14_scalar_pack<int>(5);
+  int z = b14_scalar_pack<int>();
+  if (x != 5 || z != 0) return 1;
+  B14Der d1{1, 2, 3};
+  B14Der d2{{4, 5}, 6};
+  B14DerEmpty de{7, 8};
+  if (d1.a + d1.b + d1.c != 6) return 2;
+  if (d2.a + d2.b + d2.c != 15) return 3;
+  if (de.a + de.b != 15) return 4;
+  int s = b14_single(nullptr, []() { return 4; }); // 1 + 4 = 5
+  auto rec = [](auto&& self, int n) -> int { return n <= 0 ? 0 : n + self(self, n - 1); };
+  int r = rec(rec, 4); // 10
+  int v = 6;
+  int h = b14_hybrid(v, [](int a) { return a * 2; }); // 12
+  return d2.a + d2.b + d2.c + s + r + h; // 15 + 5 + 10 + 12 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch14.o"
+                        "${OUT}/cxx_batch14.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch14.o"
+                        -o "${OUT}/cxx_batch14" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch14" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch14 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
