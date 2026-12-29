@@ -56,6 +56,7 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `vec.lisp` | 128-bit and scalar-FP operands on the hosts with 128-bit registers (x86, A64): vector temporaries, hot vector aliases, spill slots, and the block's constant pool, from the host layer's hooks |
 | `space.lisp` | a guest's declared memory space on the hosts with 128-bit registers (x86, A64): its accesses, its write hook after a store, from the host layer's hooks |
 | `gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
+| `merge.lisp` | one emitter for the variants of an instruction that differ in the guest's mode alone (`mode-clauses`): it asks for the mode only where they differ, and what it merged is compared with each variant's own code |
 | `block.lisp` | the block table, keyed by address and mode; the translator of a guest that gives block.lisp's hooks |
 | `lcode.lisp` | `define-local-code`: the block table of a guest whose code lives in a writable memory of its own (the SPU's local store), blocks found by their words |
 | `spuunit.lisp` | the unit that a machine declares (`defunit`, `src/core/unit.lisp`) written for the Cell's SPU by a kit while it runs (the switch `rec-spu`). What of it is the unit's is derived: its instructions from their plans, its code's and its memory's sizes, the slots of its state, the devices' words, and from these sizes where each lies in the local store |
@@ -1022,9 +1023,34 @@ past the interpreter's call that the jump lands on (`rec-seed-check`,
 `rec-seed-join`). The native way stores its dirty aliases before the `JMP`;
 the interpreter's call stores them before it and loads the hot ones after,
 so the code after both sees the guest registers alike. `rec_diff` has a
-program that runs fcfid natively, then with FPSCR[RN] = 1 (mtfsfi) through
-the interpreter, then natively again, and runs its odd programs with
-FPSCR[RN] = 1.
+program that runs fcfid natively, then with FPSCR[RN] = 1 (mtfsfi), then
+with 0 again, one that calls a routine in each rounding mode in turn, and
+runs its odd programs with FPSCR[RN] = 1.
+
+**A mode in a block's key.** A guest with `define-rec-guest :mode` (the PPU
+of the HLE and the MLE) has a number for the mode in a block's key: the
+address, the number above its 32 bits, and bit 0 set where it is not 0
+(`rec-key-in-mode`). What counts for it is what the guest's float mode
+declares for the build (`deffloat-mode :depends`, docs/isel.md, "Seeds"), so
+the HLE and the MLE have formulas of their own, and nobody writes one:
+`mode-key-form` (`src/core/modekey.lisp`) makes the forms that a mask, a
+shift, a complement and an XOR give, asks the host's price of each
+(`isel::cover`) and takes the cheapest of which four things are proved: the
+declared bits come back out of it, it changes with no other bit, it is 0 for
+the values a thread starts with, and it has 32 bits. A bit that the hardware
+holds constant (`defregs :keep`) needs no mask. A program that never
+leaves the start's mode has the keys, the blocks and the links it would have
+without; in another mode a block takes the variants of that mode's values,
+and one address run in two modes has two blocks. The variants of several
+modes that are one plan but for a rounding form share one emitter
+(`merge.lisp`). An instruction that may
+change a field (`rec-mode-writer-p`, read from its semantics) ends its block
+with no link, so the run loop finds the next block by the mode the thread
+then has. The seeds' tests stay: a block that is entered in another mode all
+the same runs those instructions in the interpreter. Code dropped by address
+goes in every mode there is a block of (`*rec-modes*`). A machine that
+keys its blocks otherwise (the LLE) or has a run loop of its own (the
+GameCube, the Wii U) has the start's variants alone.
 
 Each block keeps a mask of its native instructions, so the run counts the
 instructions blocks ran and how many ran natively (the kit's summary:

@@ -187,8 +187,9 @@ where they differ from the ISA's reset, is one Lisp file of the machine
 with VSCR[NJ] set). LV2's files load it first and its thread setup writes it;
 the plans a kit searches ahead load it too (`cmake/pairplans.cmake`), and
 instruction selection plans a mode field of that register at it
-(`src/isel/seeds.lisp`), each plan guarded by the value, so a thread that
-changes it runs those instructions in the interpreter.
+(`src/isel/seeds.lisp`), each plan guarded by the value; a thread that
+changes it runs those instructions in the interpreter, or by the plans of
+its own value where the guest has them (docs/isel.md, "Seeds").
 
 | Switch | Variable | Set by | What it does |
 |---|---|---|---|
