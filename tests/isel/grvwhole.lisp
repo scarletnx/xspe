@@ -164,6 +164,11 @@
 (wcase "a mask by a number" ((a 0 255) (b 0 255)) (grv "and" a b))
 (wcase "one of more than 8 bits" ((a 0 511) (b 0 511)) (grv "and" a b))
 (wcase "one of 10 bits, 8 of them always there" ((a 0 1023) (b 0 3)) (grv "and" a (grv "or" (grv "shl" b (wc 8)) (wc 255))))
+(wcase "one of 10 bits by a mask that nothing is known of" ((a 0 1023) (b 0 1023)) (grv "and" a b))
+(wcase "or, all 24 bits" ((a 0 16777215) (b 0 16777215)) (grv "or" a b))
+(wcase "exclusive or, all 24 bits" ((a 0 16777215) (b 0 16777215)) (grv "xor" a b))
+(wcase "and, both below zero" ((a -1024 -1) (b -1024 -1)) (grv "and" a b))
+(wcase "or, one of them below zero" ((a -1024 1023) (b 0 1023)) (grv "or" a b))
 (wcase "or, with bits that are always there" ((a 0 1023) (b 0 3)) (grv "or" a (grv "or" (grv "shl" b (wc 8)) (wc 255))))
 (wcase "exclusive or, each with bits that are always there" ((a 0 63) (b 0 63)) (grv "xor" (grv "or" (grv "shl" a (wc 4)) (wc 15)) (grv "or" (grv "shl" b (wc 4)) (wc 9))))
 (wcase "turned by a number of two bits" ((a 0 4095) (b 0 3)) (grv "xor" a (grv "shl" b (wc 1))))
@@ -215,12 +220,13 @@
 (wwords "two words, with a sign" ((w 8) (v 16)) () (grv "slt" w v))
 (wwords "and without" ((w 8) (v 16)) () (grv "ule" w v))
 (wwords "a product of 40 bits, of which 32 are grv's" () ((a 0 65535) (b 0 16777215)) (grv "shr" (grv "mul" a b) (wc 9)))
-;; two words that may both have a bit, one by one up to eight of them
+;; two words that may both have a bit, one by one
 (defmacro wshared (name mask from form) `(wwords ,name ((w 8) (v 16)) () (let ((p (grv "and" w (wc #xFFFFF0FF))) (q (grv "and" v (wc ,mask)))) (grv "and" (grv "shr" ,form (wc ,from)) (wc #xFFFF)))))
 (wshared "either, with eight bits in common" #xFF0F00 8 (grv "or" p q))
 (wshared "both" #xFF0F00 8 (grv "and" p q))
 (wshared "one of the two" #xFF0F00 8 (grv "xor" p q))
 (wshared "either, with nine" #x1FF0F00 9 (grv "or" p q))
+(wshared "one of the two, with twelve" #xFFFFF0F 0 (grv "xor" p q))
 ;; a word moved by a number of a few values, and a part of what is left
 (defmacro wmoved (name leaves shift form) `(wwords ,name ((w 8) (v 8)) ,leaves (let ((s ,shift)) (declare (ignorable s)) ,form)))
 (wmoved "two words joined at a byte that a number says, their bits 7 to 11" ((n 0 3)) (grv "shl" n (wc 3))
