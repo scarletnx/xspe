@@ -1,2 +1,4 @@
+cafe: deadlock (all threads waiting with no deadline):
+cafe:   slot 0 thread 0F0086E0 wait event obj 10308C00
 wiiu_dev: 0 failures
 [exit 0]

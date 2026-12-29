@@ -1164,8 +1164,8 @@
         (em-li32 6 flag) (em #x80A60000) ; lwz r5, 0(r6)
         (em-li32 6 out-seen) (em #x90A60000)
         (em-li32 3 mtx) (em-call unlkf)
-        ;; OSWaitEventWithTimeout(ev, 100): r3=ev, r5:r6 = 0:100 (ppc32-eabi u64 alignment!)
-        (em-li32 3 ev) (em #x38A00000) (em #x38C00064) (em-call waittf)
+        ;; OSWaitEventWithTimeout(ev, 1600 ns = ~99 ticks < 300-tick worker sleep): r3=ev, r5:r6 = 0:1600
+        (em-li32 3 ev) (em #x38A00000) (em-li32 6 1600) (em-call waittf)
         (em-li32 6 out-to) (em #x90660000)
         ;; OSWaitEvent(ev): must wait for sleeping worker to signal!
         (em-li32 3 ev) (em-call waitev)
@@ -1173,8 +1173,8 @@
         ;; OSWaitEventWithTimeout(ev, 0): immediate timeout -> 0
         (em-li32 3 ev) (em #x38A00000) (em #x38C00000) (em-call waittf)
         (em-li32 6 out-to0) (em #x90660000)
-        ;; OSWaitRendezvousWithTimeout(rnd, 7, 200): r3=rnd, r4=7, r5:r6=0:200 -> 0
-        (em-li32 3 rnd) (em #x38800007) (em #x38A00000) (em #x38C000C8) (em-call waitrf)
+        ;; OSWaitRendezvousWithTimeout(rnd, 7, 1000000 ns = 62156 ticks): r3=rnd, r4=7, r5:r6=0:1000000 -> 0
+        (em-li32 3 rnd) (em #x38800007) (em #x38A00000) (em-li32 6 1000000) (em-call waitrf)
         (em-li32 6 out-rnd) (em #x90660000)
         ;; OSJoinThread(wthr, wres)
         (em-li32 3 wthr) (em-li32 4 wres) (em-call joinf)
@@ -1202,7 +1202,186 @@
     (chk "sleep-ev-to0" (wiiu-read32 out-to0) 0)
     (chk "sleep-rnd-timeout" (wiiu-read32 out-rnd) 0)
     (chk "sleep-join-res" (wiiu-read32 wres) 42)
-    (chk "sleep-tb-advanced" (if (>= (- (ppu-timebase) tb0) 1000) 1 0) 1))
+    (let ((dt (- (ppu-timebase) tb0)))
+      ;; 500 + 300 + 99 (event 1600 ns) + 62156 (rendez 1 ms) = ~63055 ticks
+      (chk "sleep-ns-ticks-lo" (if (>= dt 62000) 1 0) 1)
+      (chk "sleep-ns-ticks-hi" (if (< dt 100000) 1 0) 1)))
+
+  ;; 1. Exact ns->ticks check on lone thread: OSWaitEventWithTimeout(ev, 1000000) = 62156 ticks,
+  ;;    and OSWaitRendezvousWithTimeout(rnd, 7, 1000000) = 62156 ticks [WUT][DECAF].
+  (wiiu-reset)
+  (wiiu-boot)
+  (let ((ev #x10308000)
+        (rnd #x10308040)
+        (out-ev #x10308080)
+        (out-rnd #x10308084)
+        (waittf (cafe-thunk-addr +cafe-os-wait-event-timeout+))
+        (waitrf (cafe-thunk-addr +cafe-os-wait-rendezvous-timeout+))
+        (exitf (cafe-thunk-addr +cafe-os-exit-thread+))
+        (tb0 (ppu-timebase)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ev
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-event+)
+    (wiiu-write32 rnd 0) (wiiu-write32 (+ rnd 4) 0) (wiiu-write32 (+ rnd 8) 0)
+    (let ((p #x02006600))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 ev) (em #x38A00000) (em-li32 6 1000000) (em-call waittf)
+        (em-li32 6 out-ev) (em #x90660000)
+        (em-li32 3 rnd) (em #x38800007) (em #x38A00000) (em-li32 6 1000000) (em-call waitrf)
+        (em-li32 6 out-rnd) (em #x90660000)
+        (em #x38600000) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    (setf (ppu-pc (cur-cpu)) #x02006600 (ppu-npc (cur-cpu)) #x02006600)
+    (setq *wiiu-stop* 0 *frame-done* 0 *insn-limit* 50000 *frame-limit* 0)
+    (wiiu-run)
+    (let ((dt (- (ppu-timebase) tb0)))
+      (chk "ns-to-ticks-ev-ret" (wiiu-read32 out-ev) 0)
+      (chk "ns-to-ticks-rnd-ret" (wiiu-read32 out-rnd) 0)
+      ;; 2 * 62156 = 124312 ticks (+ small program overhead < 5000 ticks)
+      (chk "ns-to-ticks-2ms-lo" (if (>= dt 124312) 1 0) 1)
+      (chk "ns-to-ticks-2ms-hi" (if (< dt 130000) 1 0) 1)))
+
+  ;; 2. Exiting thread holding a mutex unlocks it so a contending waiter wakes and acquires it [DECAF].
+  (wiiu-reset)
+  (wiiu-boot)
+  (let ((mtx #x10308100)
+        (wthr #x10308200)
+        (wstk #x10309800)
+        (wres #x10308140)
+        (got #x10308144)
+        (lockf (cafe-thunk-addr +cafe-os-lock-mutex+))
+        (unlkf (cafe-thunk-addr +cafe-os-unlock-mutex+))
+        (joinf (cafe-thunk-addr +cafe-os-join-thread+))
+        (exitf (cafe-thunk-addr +cafe-os-exit-thread+)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) mtx)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-mutex+)
+    (wiiu-write32 got 0)
+    ;; Worker: lock mtx, exit with code 55 WITHOUT unlocking
+    (let ((p #x02006800))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 mtx) (em-call lockf)
+        (em #x38600037) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    ;; Main: lock mtx (wakes when worker exits), write *got = 1, unlock mtx, join worker, exit 0
+    (let ((p #x02006900))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 mtx) (em-call lockf)
+        (em #x38A00001) (em-li32 6 got) (em #x90A60000)
+        (em-li32 3 mtx) (em-call unlkf)
+        (em-li32 3 wthr) (em-li32 4 wres) (em-call joinf)
+        (em #x38600000) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02006800
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) wstk
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 10
+          (aref (ppu-gpr (cur-cpu)) 10) 2)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (setf (ppu-pc (cur-cpu)) #x02006900 (ppu-npc (cur-cpu)) #x02006900)
+    (setq *wiiu-stop* 0 *frame-done* 0 *insn-limit* 50000 *frame-limit* 0)
+    (cafe-sched-switch (cur-cpu))
+    (wiiu-run)
+    (chk "exit-unlocks-mtx-got" (wiiu-read32 got) 1)
+    (chk "exit-unlocks-mtx-join" (wiiu-read32 wres) 55)
+    (chk "exit-unlocks-mtx-owner" (wiiu-read32 (+ mtx #x1C)) 0))
+
+  ;; 3. OSCancelThread on a waiting thread terminates it (-1) so OSJoinThread returns [WUT][DECAF].
+  (wiiu-reset)
+  (wiiu-boot)
+  (let ((ev #x10308A00)
+        (wthr #x10308B00)
+        (wstk #x1030A400)
+        (wres #x10308A40)
+        (jret #x10308A44)
+        (waitev (cafe-thunk-addr +cafe-os-wait-event+))
+        (cancelf (cafe-thunk-addr +cafe-os-cancel-thread+))
+        (joinf (cafe-thunk-addr +cafe-os-join-thread+))
+        (exitf (cafe-thunk-addr +cafe-os-exit-thread+)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ev
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-event+)
+    (wiiu-write32 wres 0) (wiiu-write32 jret 0)
+    ;; Worker (prio 10): blocks immediately on unsignalled ev
+    (let ((p #x02006A00))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 ev) (em-call waitev)
+        (em #x38600000) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    ;; Main (prio 16): cancels waiting worker, joins it, exits 0
+    (let ((p #x02006B00))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 wthr) (em-call cancelf)
+        (em-li32 3 wthr) (em-li32 4 wres) (em-call joinf)
+        (em-li32 6 jret) (em #x90660000)
+        (em #x38600000) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02006A00
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) wstk
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 10
+          (aref (ppu-gpr (cur-cpu)) 10) 2)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (setf (ppu-pc (cur-cpu)) #x02006B00 (ppu-npc (cur-cpu)) #x02006B00)
+    (setq *wiiu-stop* 0 *frame-done* 0 *insn-limit* 50000 *frame-limit* 0)
+    (cafe-sched-switch (cur-cpu))
+    (wiiu-run)
+    (chk "cancel-waiting-join-ret" (wiiu-read32 jret) 1)
+    (chk "cancel-waiting-exit-code" (wiiu-read32 wres) #xFFFFFFFF))
+
+  ;; 4. Deadlock (all threads waiting with no deadline): stops cleanly (*wiiu-stop* = 3) and logs once.
+  (wiiu-reset)
+  (wiiu-boot)
+  (let ((ev #x10308C00)
+        (waitev (cafe-thunk-addr +cafe-os-wait-event+)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ev
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-event+)
+    (let ((p #x02006C00))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 ev) (em-call waitev)))
+    (setf (ppu-pc (cur-cpu)) #x02006C00 (ppu-npc (cur-cpu)) #x02006C00)
+    (setq *wiiu-stop* 0 *frame-done* 0 *insn-limit* 50000 *frame-limit* 0)
+    (wiiu-run)
+    (chk "deadlock-stops" *wiiu-stop* 3)
+    (chk "deadlock-logged" os.cafe::*cafe-deadlock-said* 1))
 
   (format t "wiiu_dev: ~D failures~%" *fail*))
 

@@ -942,6 +942,17 @@
   (cafe-mutex-init mtx name)
   nil)
 
+(defun cafe-ns-to-ticks (ns)
+  "Convert positive nanoseconds NS to Espresso timebase ticks (62,156,250 Hz = bus/4) [WUT][DECAF]."
+  (declare (type u64 ns))
+  (let* ((secs (floor ns 1000000000))
+         (rem (- ns (* secs 1000000000)))
+         ;; Clamp seconds so (* ticks +tb-ratio+) stays below 2^64
+         (csecs (if (> secs 10000000000) 10000000000 secs))
+         (ticks (+ (* csecs 62156250) (floor (* rem 62156250) 1000000000))))
+    (declare (type u64 secs rem csecs ticks))
+    (if (and (> ns 0) (= ticks 0)) 1 ticks)))
+
 (defcafe os-lock-mutex
   (when (/= mtx 0)
     (let ((cur (cafe-current-thread-obj))
@@ -951,7 +962,8 @@
       (if (or (= owner 0) (= cnt 0) (= owner cur))
           (progn
             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-            (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1))))
+            (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1)))
+            (cafe-mtx-track-acquire sched:*thr-current* mtx))
           (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))))
   nil)
 
@@ -966,6 +978,7 @@
             (progn
               (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
               (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1)))
+              (cafe-mtx-track-acquire sched:*thr-current* mtx)
               1)
             0))))
 
@@ -981,6 +994,7 @@
           (cafe-hw-write32 (wrap 32 (+ mtx #x20)) nc)
           (when (= nc 0)
             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) 0)
+            (cafe-mtx-track-release sched:*thr-current* mtx)
             (cafe-sched-wake-one +cafe-wait-mutex+ mtx))))))
   nil)
 
@@ -1014,6 +1028,7 @@
             ;; Atomically release mutex and wake a mutex waiter before waiting on condition [WUT]
             (cafe-hw-write32 (wrap 32 (+ mtx #x20)) 0)
             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) 0)
+            (cafe-mtx-track-release slot mtx)
             (cafe-sched-wake-one +cafe-wait-mutex+ mtx)
             (setf (aref *ct-cond-count* slot) keep)
             (cafe-sched-block-call cpu +cafe-wait-cond+ cond-var))
@@ -1025,6 +1040,7 @@
                 (progn
                   (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
                   (cafe-hw-write32 (wrap 32 (+ mtx #x20)) saved)
+                  (cafe-mtx-track-acquire slot mtx)
                   (setf (aref *ct-cond-count* slot) 0))
                 (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))))))
   nil)
@@ -1071,7 +1087,7 @@
             1))))
 
 (defcafe os-wait-event-timeout
-  ;; OSWaitEventWithTimeout(ev, timeout): return 1 if signalled, 0 on timeout [WUT]
+  ;; OSWaitEventWithTimeout(ev, timeout_ns): return 1 if signalled, 0 on timeout [WUT][DECAF]
   (if (= ev 0)
       0
       (let ((cur sched:*thr-current*))
@@ -1086,7 +1102,7 @@
                0)
               ((<= (sext 64 timeout) 0) 0)
               (t
-               (let ((due (wrap 64 (+ (ppu-timebase) timeout))))
+               (let ((due (wrap 64 (+ (ppu-timebase) (cafe-ns-to-ticks timeout)))))
                  (declare (type u64 due))
                  (cafe-sched-block-call-until cpu +cafe-wait-event+ ev (if (= due 0) 1 due)))
                0)))))
@@ -1680,9 +1696,13 @@
               ((/= (aref *ct-timed-out* cur) 0)
                (setf (aref *ct-timed-out* cur) 0)
                0)
+              ((= timeout #xFFFFFFFFFFFFFFFF)
+               ;; -1 means infinite wait [DECAF]
+               (cafe-sched-block-call cpu +cafe-wait-rendez+ rendez)
+               0)
               ((<= (sext 64 timeout) 0) 0)
               (t
-               (let ((due (wrap 64 (+ (ppu-timebase) timeout))))
+               (let ((due (wrap 64 (+ (ppu-timebase) (cafe-ns-to-ticks timeout)))))
                  (declare (type u64 due))
                  (cafe-sched-block-call-until cpu +cafe-wait-rendez+ rendez (if (= due 0) 1 due)))
                0)))))
@@ -1896,8 +1916,7 @@
   nil)
 
 (defcafe os-cancel-thread
-  (when (/= thread 0)
-    (cafe-hw-write32 (wrap 32 (+ thread #x5D8)) 2)) ; OS_THREAD_REQUEST_CANCEL
+  (cafe-sched-cancel thread)
   nil)
 
 (defcafe os-exit-thread
