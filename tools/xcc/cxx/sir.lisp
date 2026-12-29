@@ -169,7 +169,7 @@
 
 (def-enum-consts 0 +prvalue+ +lvalue+ +xvalue+)
 
-(defconstant +x-cap+ (let ((s (build-setting "xcc-cxx-x"))) (if s (parse-integer s) 524288)))
+(defconstant +x-cap+ (let ((s (build-setting "xcc-cxx-x"))) (if s (parse-integer s) 1048576)))
 (defarray8 *x-op* +x-cap+)
 (defarray *x-ty* +x-cap+)
 (defarray8 *x-cat* +x-cap+)

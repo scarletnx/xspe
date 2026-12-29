@@ -894,9 +894,9 @@
            (when (and (< first n) (= (nk (kid d first)) +n-params+)) (setq *dn-params* (kid d first)))
            ty)))))
 
-(defun type-of-type-id (n)
-  "the type of the type-id N"
-  (declare (type (unsigned-byte 32) n))
+(defun type-of-type-id (n &optional (allow-auto 0))
+  "the type of the type-id N (when ALLOW-AUTO is 1, permits auto placeholder e.g. lambda -> auto)"
+  (declare (type (unsigned-byte 32) n allow-auto))
   (let ((tag *ds-tag*) (flags *ds-flags*) (type *ds-type*)
         (al *ds-align*) (bfw *ds-bfw*) (nua *ds-nua*)
         (name *dn-name*) (params *dn-params*)
@@ -908,7 +908,7 @@
                (cond ((or (/= *ds-flags* 0) (= *ds-type* 0)) (fail +r-spec+ n))
                      ((and (< count (nn n)) (= (nk (kid n count)) +n-declarator+))
                       (setq ty (declarator-type (kid n count) *ds-type*))
-                      (when (has-auto ty) (fail +r-auto+ n)))
+                      (when (and (= allow-auto 0) (has-auto ty)) (fail +r-auto+ n)))
                      (t
                       ;; conversion-type-id carries ptr-op nodes directly as children without +n-declarator+
                       (setq ty *ds-type*)
@@ -925,7 +925,7 @@
                                                   ((= w +k-volatile+) (setq ty (add-cv ty +volatile+)))))))
                                        ((= k +n-lref+) (setq ty (lref-to (deref-type ty))))
                                        ((= k +n-rref+) (unless (ref-p ty) (setq ty (rref-to ty)))))))
-                      (when (has-auto ty) (fail +r-auto+ n)))))))
+                      (when (and (= allow-auto 0) (has-auto ty)) (fail +r-auto+ n)))))))
     (when (and (/= ty 0) (= (nk n) +n-type-id+)) (setq ty (attr-type-id ty (t0 n) (t1 n))))
     (setq *ds-tag* tag *ds-flags* flags *ds-type* type
           *ds-align* al *ds-bfw* bfw *ds-nua* nua
@@ -1997,7 +1997,9 @@
                                          (declare (type (unsigned-byte 32) bw))
                                          (when (and (= *bad* 0) (/= bw +dep-bound+))
                                            (setq bf-enc (logior #x10000 (logand bw #xFFFF)))))
-                                       (setq bf-enc #x10000)))
+                                       (setq bf-enc #x10000))
+                                   ;; C++20 [class.bit]/1: bit-field default member initializer (kid 1 of +n-bitfield+)
+                                   (when (and (> (nn c) 1) (= init 0)) (setq init c)))
                                   ((= k +n-asm+)
                                    (when (at-block)
                                      (tmp-push (check-asm-stmt c))))
@@ -2358,10 +2360,9 @@
                  ;; what CONSTANT-INIT-P does not know for sure is constant when the evaluator gives it
                  ((not (or (constant-init-p x 0) (progn (eval-const x) (= *cfail* 0))))
                   (fail +r-not-constant+ n)))))
-        ;; [expr.const]: a constexpr float variable evaluates via IEEE-754 ceval
+        ;; [expr.const]: a constexpr float variable evaluates via IEEE-754 eval-const
         (when (and (/= x 0) constexpr (float-p ty))
-          (setq *cfail* 0)
-          (let ((v (ceval x 0)))
+          (let ((v (eval-const x)))
             (declare (type (unsigned-byte 64) v))
             (cond ((= *cfail* 0) (setf (aref *en-val* e) v) (set-eflag e +ef-const+))
                   ((and (= *cfail* +cf-dep+) (= *in-template* 1)) (set-eflag e +ef-depconst+))
@@ -2371,8 +2372,7 @@
           (setq *cfail* 0))
         (when (and (/= x 0) (or constexpr (and (const-p ty) (not (ref-p ty))))
                    (or (integral-p ty) (enum-p ty) (ptr-p ty) (memptr-p ty)))
-          (setq *cfail* 0)
-          (let ((v (ceval x 0)))
+          (let ((v (eval-const x)))
             (declare (type (unsigned-byte 64) v))
             (cond ((= *cfail* 0) (setf (aref *en-val* e) v) (set-eflag e +ef-const+))
                   ((and (= *cfail* +cf-dep+) (= *in-template* 1)) (set-eflag e +ef-depconst+))
@@ -3051,14 +3051,23 @@
      (set-eflag f +ef-defaulted+)
      (spaceship-default-ret f))
     ((and (= *cur-fn* 0) (not (at-class)))
-     (if (and (= (nk name) +n-qid+) (> (nn name) 1))
-         ;; a member defined outside its class
-         (let ((s (aref *en-scope* f)) (save *scope*))
-           (declare (type (unsigned-byte 32) s save))
-           (when (or (= (sk s) +s-class+) (= (sk s) +s-namespace+)) (setq *scope* s))
-           (check-body f params body)
-           (setq *scope* save))
-         (check-body f params body)))
+     (if (and (= (nk body) +n-deferred+)
+              (or (eflag f +ef-inline+) (eflag f +ef-internal+))
+              (not (eflag f +ef-friend+))
+              (not (and (/= (aref *en-link* f) 0) (= (ek (aref *en-link* f)) +e-class+)))
+              (not (has-auto (fn-ret (etype f)))))
+         ;; defer lazy inline/internal bodies to queue so unused header functions can reclaim SIR after checking
+         (progn
+           (queue-body f params body)
+           (when (> *nq* 0) (setf (aref *q-vis* (- *nq* 1)) *nents*)))
+         (if (and (= (nk name) +n-qid+) (> (nn name) 1))
+             ;; a member defined outside its class
+             (let ((s (aref *en-scope* f)) (save *scope*))
+               (declare (type (unsigned-byte 32) s save))
+               (when (or (= (sk s) +s-class+) (= (sk s) +s-namespace+)) (setq *scope* s))
+               (check-body f params body)
+               (setq *scope* save))
+             (check-body f params body))))
     ((at-class)
      ;; [dcl.inline]/4: a function defined within a class definition is implicitly inline
      (set-eflag f +ef-inline+)

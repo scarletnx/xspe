@@ -3133,5 +3133,115 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch15 expected exit 42, got ${st}")
         endif()
+
+        # Batch 16: reentrant eval-const in initialize-variable, lambda -> auto, templated lambda
+        # ovl arg skip, [&] capture across ->*, bit-field default member init, multi-pack braced
+        # init expansion, std::get redecl merging, local-lambda block-scope ADL, fold over =
+        file(WRITE "${OUT}/cxx_batch16.cpp" [=[
+// 1. Nested constexpr member check during const-var eval-const (QString::isEmpty -> size -> maxSize)
+struct B16Str {
+  int sz;
+  static constexpr int maxSize() { return 99; }
+  constexpr int size() const { constexpr int M = maxSize(); (void)M; return sz; }
+  constexpr bool isEmpty() const { return size() == 0; }
+};
+
+// 2. Lambda explicit trailing -> auto
+int b16_arrow_auto(int x) {
+  auto g = [](int v) -> auto { return v + 2; };
+  return g(x);
+}
+
+// 3. Templated lambda with non-deduced type_identity and overloaded/template function address
+template<class T> struct B16Id { using type = T; };
+struct B16DT { int (*fn)(int); };
+struct B16Impl {
+  template<auto Field, class... As>
+  static int Record(As... as) { return (0 + ... + as) + 3; }
+  int run() {
+    B16DT dt{nullptr};
+    const auto set = [&]<class F>(F B16DT::* field, typename B16Id<F>::type fn) {
+      dt.*field = fn;
+    };
+    set(&B16DT::fn, &Record<&B16DT::fn>);
+    return dt.fn(4); // 7
+  }
+};
+
+// 4. Default [&] capture of pointer-to-member used after ->*
+struct B16Pmf { int add(int x) { return x + 5; } };
+template<class Self, class F>
+int b16_call_pmf(Self* self, F&& cb, int v) {
+  auto lam = [&](auto& x) -> int { return (self->*cb)(x); };
+  return lam(v);
+}
+
+// 5. C++20 bit-field default member initializer on const bit-field
+struct B16Bf {
+  const bool flag : 1 = true;
+  int extra : 4 = 3;
+  B16Bf();
+};
+B16Bf::B16Bf() {}
+
+// 6. Lockstep multi-pack braced initializer expansion { ... }...
+struct B16Pair { int a; int b; };
+template<int... Xs> struct B16Seq {};
+template<class... Ts, int... Is>
+int b16_multipack(B16Seq<Is...>) {
+  static const B16Pair tbl[] = { { (int)sizeof(Ts), Is }... };
+  return tbl[0].a + tbl[0].b + tbl[1].a + tbl[1].b;
+}
+
+// 7. Function template redeclaration with [[nodiscard]] + std::size_t vs size_t
+namespace std {
+using size_t = unsigned long;
+template<class T, size_t N> struct B16Arr { T d[N]; };
+template<size_t I, class T, size_t N> constexpr const T& b16get(const B16Arr<T, N>&);
+template<std::size_t I, class T, std::size_t N> [[nodiscard]] constexpr const T& b16get(const B16Arr<T, N>& a) { return a.d[I]; }
+}
+
+// 8. Local lambda ADL through enclosing block scope to enclosing namespace
+namespace B16Adl {
+template<class F> int call_later(F&& f) { return later_fn(f); }
+template<class F> int later_fn(F&& f) { return f(); }
+int test_adl() { return call_later([]() { return 6; }); }
+}
+
+// 9. Binary fold expression over '='
+template<class... V>
+int& b16_assign_fold(int& slot, V... v) {
+  return (slot = ... = v);
+}
+
+int main() {
+  B16Str s{0};
+  const bool emp = s.isEmpty();
+  if (!emp) return 1;
+  int a = b16_arrow_auto(3); // 5
+  B16Impl im;
+  int b = im.run(); // 7
+  B16Pmf pmf;
+  int c = b16_call_pmf(&pmf, &B16Pmf::add, 2); // 7
+  B16Bf bf;
+  if (!bf.flag || bf.extra != 3) return 2;
+  int d = b16_multipack<char, short>(B16Seq<1, 2>{}); // 1+1+2+2 = 6
+  const std::B16Arr<int, 2> arr{{4, 9}};
+  int e = std::b16get<0>(arr); // 4
+  int f = B16Adl::test_adl(); // 6
+  int slot = 0;
+  b16_assign_fold(slot, 4); // 4
+  if (b16_assign_fold(slot) != 4) return 3;
+  return a + b + c + bf.extra + d + e + f + slot; // 5+7+7+3+6+4+6+4 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch16.o"
+                        "${OUT}/cxx_batch16.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch16.o"
+                        -o "${OUT}/cxx_batch16" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch16" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch16 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

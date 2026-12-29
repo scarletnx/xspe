@@ -525,7 +525,12 @@
                    (if (has-auto *ret*)
                        (setq *ret* deduced)
                        (unless (= *ret* deduced) (fail +r-auto-mismatch+ n)))
-                   (unless (void-p *ret*) (setq x (convert x *ret*)))))))
+                   (unless (void-p *ret*)
+                     ;; [class.copy.elision]/3: returning a non-reference automatic local variable is move-eligible
+                     (when (and (= (xop x) +x-var+) (eflag (xa x) +ef-local+) (not (ref-p (etype (xa x))))
+                                (class-p (xty x)) (not (ref-p *ret*)))
+                       (setf (aref *x-cat* x) +xvalue+))
+                     (setq x (convert x *ret*)))))))
          ((void-p *ret*)
           (unless (or (void-p (xty x)) (and (= (xop x) +x-unlowered+) (= (xa x) +ul-builtin+)))
             (fail +r-return-value+ n)))
@@ -675,6 +680,9 @@
 
 ;;; ---- function bodies ----------------------------------------------------------------------------
 
+(defvar *soft-reclaim* 0 "1 while checking an unused lazy inline/internal body whose SIR will be reclaimed")
+(declaim (type (unsigned-byte 32) *soft-reclaim*))
+
 (defun declare-params (f params)
   "the parameters of the definition of F, declared in the current scope (expanding parameter packs)"
   (declare (type (unsigned-byte 32) f params))
@@ -737,7 +745,8 @@
                  (tmp-push e)))
              (setq j (+ j 1)))))))
     (setf (aref *en-params* f)
-          (if (and (= *reclaim-sir* 1) (not (eflag f +ef-constexpr+)))
+          (if (or (and (= *reclaim-sir* 1) (not (eflag f +ef-constexpr+)))
+                  (/= *soft-reclaim* 0))
               (lp-take from)
               (lp-take-perm from)))))
 
@@ -788,17 +797,17 @@
     (setq *ntmp* from)
     nil))
 
-(defun check-body (f params body)
-  "the body of the function F (parsing a lazy +N-DEFERRED+ body on demand and reclaiming its AST when safe)"
-  (declare (type (unsigned-byte 32) f params body))
+(defun check-body (f params body &optional (pin 0))
+  "the body of the function F (parsing a lazy +N-DEFERRED+ body on demand and reclaiming its AST/SIR when safe)"
+  (declare (type (unsigned-byte 32) f params body pin))
   (setq *nchecked* (+ *nchecked* 1))
   (let ((scope *scope*) (this *this*) (ltf *lambda-this-field*) (class *cur-class*) (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*)
-        (loops *loops*) (switches *switches*) (inits *inits*) (depth *depth*)
+        (loops *loops*) (switches *switches*) (inits *inits*) (depth *depth*) (save-sr *soft-reclaim*)
         (s (aref *en-scope* f)) (ty (etype f)) (from *ntmp*)
         (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*)
         (nq0 *nq*) (ndd0 *ndd*) (nents0 *nents*) (reclaim 0)
         (nx0 *nx*) (nlp0 *nlp*))
-    (declare (type (unsigned-byte 32) scope this ltf class fn ret pat loops switches inits depth s ty from
+    (declare (type (unsigned-byte 32) scope this ltf class fn ret pat loops switches inits depth save-sr s ty from
                    orig-body nn0 nl0 ncv0 nq0 ndd0 nents0 reclaim nx0 nlp0))
     (when (= (nk body) +n-deferred+)
       (if (> (nn body) 0)
@@ -807,6 +816,11 @@
             (declare (type (unsigned-byte 32) parsed))
             (when (= parsed 0) (fail +r-construct+ body) (return-from check-body nil))
             (setq body parsed reclaim 1))))
+    (setq *soft-reclaim*
+          (if (and (= *reclaim-sir* 0) (= pin 0) (= *lowering* 0) (= reclaim 1)
+                   (not (eflag f +ef-used+)) (/= (aref *en-align* f) 0)
+                   (or (eflag f +ef-inline+) (eflag f +ef-internal+) (eflag f +ef-instance+)))
+              1 0))
     (setq *cur-fn* f *loops* 0 *switches* 0 *inits* 0 *depth* 0 *this* 0 *lambda-this-field* 0 *ret* (fn-ret ty)
           *ret-pattern* (fn-ret ty))
     (let ((cs (enclosing-class-scope s)))
@@ -825,22 +839,35 @@
           (fail +r-auto-mismatch+ body)))
     (when (and (= *bad* 0) (/= *ret* (fn-ret ty)))
       (setf (aref *en-type* f) (with-result ty *ret*)))
-    (when (and (= reclaim 1) (= *prune-ast* 1) (= *nq* nq0) (= *ndd* ndd0) (not (has-new-class-p nents0)))
-      ;; reclaim the on-demand parsed body's AST only when pruning and no queued bodies/defaults/local classes retain AST refs
-      (setq *nnodes* nn0 *nlst* nl0 *ncv* ncv0)
-      (setf (aref *nd-n* orig-body) 0))
-    (cond
-      ((and (= *reclaim-sir* 1) (= *bad* 0) (not (eflag f +ef-constexpr+)))
-       ;; keep non-zero sentinel 1 so f stays marked checked while reclaiming unpinned SIR and *LP*
-       (setf (aref *en-init* f) 1)
-       (let ((rx (if (> *x-pin* nx0) *x-pin* nx0))
-             (rl (if (> *lp-pin* nlp0) *lp-pin* nlp0)))
-         (declare (type (unsigned-byte 32) rx rl))
-         (setq *nx* rx *nlp* rl)))
-      ((= *bad* 0)
-       (sir-pin)))
+    (let ((ast-reclaimed 0))
+      (declare (type (unsigned-byte 32) ast-reclaimed))
+      (when (and (= reclaim 1) (= *prune-ast* 1) (= *nq* nq0) (= *ndd* ndd0) (not (has-new-class-p nents0)))
+        ;; reclaim the on-demand parsed body's AST only when pruning and no queued bodies/defaults/local classes retain AST refs
+        (setq *nnodes* nn0 *nlst* nl0 *ncv* ncv0 ast-reclaimed 1)
+        (setf (aref *nd-n* orig-body) 0))
+      (cond
+        ((and (= *reclaim-sir* 1) (= *bad* 0) (not (eflag f +ef-constexpr+)))
+         ;; keep non-zero sentinel 1 so f stays marked checked while reclaiming unpinned SIR and *LP*
+         (setf (aref *en-init* f) 1)
+         (let ((rx (if (> *x-pin* nx0) *x-pin* nx0))
+               (rl (if (> *lp-pin* nlp0) *lp-pin* nlp0)))
+           (declare (type (unsigned-byte 32) rx rl))
+           (setq *nx* rx *nlp* rl)))
+        ((and (/= *soft-reclaim* 0) (= ast-reclaimed 1) (= *bad* 0) (not (eflag f +ef-used+)))
+         ;; unused lazy inline/internal/instance body: already type-checked; reclaim SIR/*LP* and re-check on demand if ever used
+         (let ((q1 (aref *en-align* f))
+               (rx (if (> *x-pin* nx0) *x-pin* nx0))
+               (rl (if (> *lp-pin* nlp0) *lp-pin* nlp0)))
+           (declare (type (unsigned-byte 32) q1 rx rl))
+           (setf (aref *en-init* f) 0
+                 (aref *en-params* f) 0)
+           (when (and (/= q1 0) (<= q1 *nq*) (= (aref *q-fn* (- q1 1)) f))
+             (setf (aref *q-busy* (- q1 1)) 2))
+           (setq *nx* rx *nlp* rl)))
+        ((= *bad* 0)
+         (sir-pin))))
     (setq *scope* scope *this* this *lambda-this-field* ltf *cur-class* class *cur-fn* fn *ret* ret *ret-pattern* pat
-          *loops* loops *switches* switches *inits* inits *depth* depth)))
+          *loops* loops *switches* switches *inits* inits *depth* depth *soft-reclaim* save-sr)))
 
 (defun with-result (ty r)
   "the function type TY with the result R"

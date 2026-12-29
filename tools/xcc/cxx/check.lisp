@@ -69,7 +69,9 @@
   (declare (type (unsigned-byte 32) i force))
   (let ((f (aref *q-fn* i)) (body (aref *q-body* i)) (params (aref *q-params* i)))
     (declare (type (unsigned-byte 32) f body params))
-    (when (or (= f 0) (/= (aref *en-init* f) 0)) (return-from run-queued nil))
+    (when (or (= f 0) (/= (aref *en-init* f) 0)
+              (and (= force 0) (= (aref *q-busy* i) 2) (not (eflag f +ef-used+))))
+      (return-from run-queued nil))
     ;; [temp.inst]/2: member functions and friends of class template specializations are instantiated only when ODR-used
     (when (and (= force 0) (/= (aref *q-instance* i) 0)
                (or (eflag f +ef-member+) (eflag f +ef-friend+))
@@ -86,7 +88,7 @@
           *cur-class* (let ((cs (enclosing-class-scope *scope*)))
                         (declare (type (unsigned-byte 32) cs))
                         (if (/= cs 0) (aref *s2-entity* cs) 0)))
-    (cond ((/= body 0) (check-body f params body))
+    (cond ((/= body 0) (check-body f params body force))
           (t (check-defaulted f)))
     ;; an instance's member that nothing uses need not be valid: a reason there is no error of the
     ;; program, and the body is not accepted either
@@ -119,7 +121,7 @@
       (when (and (/= q1 0) (<= q1 *nq*))
         (let ((i (- q1 1)))
           (declare (type (unsigned-byte 32) i))
-          (when (and (= (aref *q-fn* i) f) (= (aref *q-busy* i) 0))
+          (when (and (= (aref *q-fn* i) f) (or (= (aref *q-busy* i) 0) (= (aref *q-busy* i) 2)))
             (setq found 1)
             (setf (aref *q-busy* i) 1)
             (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
@@ -206,7 +208,7 @@
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
         *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *c-linkage-single* 0 *nstr* 0 *ngl* 0
         *dep-qual* 0 *unevaluated* 0 *nfr* 0 *in-var-spec* 0 *fn-constrained* 0 *elide-i* 0
-        *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0 *cfail* 0 *lam-pos* 0
+        *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0 *cfail* 0 *lam-pos* 0 *soft-reclaim* 0
         *ce-sp* 0 *ce-asp* 0 *ce-base* 0 *ce-flow* 0 *ce-steps* 0 *ce-ret* 0)
   (dotimes (k +lam-cache+) (setf (aref *lam-node* k) 0 (aref *lam-cls* k) 0 (aref *lam-capx* k) 0))
   (dotimes (k +fr-ht+) (setf (aref *fr-head* k) 0))
