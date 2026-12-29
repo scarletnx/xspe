@@ -6,6 +6,15 @@ ok fmt #x9A masks signed/gamma/bx2
 ok fmt #x9B masks signed/gamma/bx2
 ok fmt #x9C masks signed/gamma/bx2
 ok fmt #x9F masks signed/gamma/bx2
+ok fmt #x90 compares with every function
+ok fmt #x90 with the alpha kill is read plainly
+ok fmt #x91 compares with every function
+ok fmt #x91 with the alpha kill is read plainly
+ok fmt #x92 compares with every function
+ok fmt #x92 with the alpha kill is read plainly
+ok fmt #x93 compares with every function
+ok fmt #x93 with the alpha kill is read plainly
+ok a vertex unit's depth format without a function is read plainly
 ok X16 masks gamma, keeps bx2
 ok Y16_X16 masks gamma, keeps signed, reads 16 bits whole
 ok fmt #x95, remap #x0AAE4: the fields
