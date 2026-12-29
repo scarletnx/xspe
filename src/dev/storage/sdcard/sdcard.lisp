@@ -168,10 +168,12 @@
         1)))
 
 (defun sd-set-overlay (c base)
-  "the write overlay at BASE in the wide space (sparse: nothing taken until written); 0: writes refused"
+  "the write overlay at BASE in the wide space (sparse: nothing taken until written); 0: writes refused. It holds the
+   image's blocks, an eMMC's boot partitions too, which SD-BLOCKS leaves out"
   (declare (type sdcard c) (type u64 base))
-  (if (> (* 512 (sd-blocks c)) +blk-overlay-max+)
-      (say 0 "sdcard: a card over 128 GiB takes no overlay: writes refused")
+  (if (> (max (* 512 (sd-blocks c)) (sd-bytes c)) +blk-overlay-max+)
+      (progn (blk-set-overlay (sd-med c) 0)
+             (say 0 "sdcard: a card over 128 GiB takes no overlay: writes refused"))
       (blk-set-overlay (sd-med c) base))
   nil)
 

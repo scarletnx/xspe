@@ -31,7 +31,7 @@
             (say 0 "nx: the eMMC is the SD card's image from sector " (hex v 8))
             (say 0 "nx: --emmc @SECTOR: not a sector of the SD card's image: no eMMC")))
       (if (= (soc-insert-emmc em emn) 1)
-          (say 0 "nx: the eMMC's image opened (its writes refused)")
+          (say 0 "nx: the eMMC's image opened")
           (say 0 "nx: the eMMC's image cannot be opened: no eMMC")))
   nil)
 

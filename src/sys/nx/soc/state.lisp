@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The registers of the SoC, the BPMP, the CCPLEX and the ADSP are globals of
-;;;; their packages, and IRAM, DRAM and the SD card's overlay are the wide
+;;;; their packages, and IRAM, DRAM and the cards' overlays are the wide
 ;;;; space's: DEFINE-STATE (src/sys/nx/main.lisp) names the first, and every
 ;;;; state holds the second. This file has what is left:
 ;;;;

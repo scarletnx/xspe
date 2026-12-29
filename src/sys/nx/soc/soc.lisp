@@ -124,7 +124,10 @@
 (defconstant +tzram-size+ #x10000)
 (defconstant +frame-us+ 16667)
 (defconstant +bpmp-insns-per-us+ 32)              ; a model of speed, not the BPMP's clock
-(defconstant +sd-overlay-base+ #x4000000000)   ; the SD card's write overlay in the wide space
+;; the write overlays of the two cards' images in the wide space, above DRAM: each 128 GiB of blocks, then the 32 MiB map
+;; of those written (src/dev/storage/blk)
+(defconstant +emmc-overlay-base+ #x1000000000)  ; the eMMC's, from 64 GiB
+(defconstant +sd-overlay-base+ #x4000000000)    ; the SD card's, from 256 GiB
 
 (defmacro def-soc-devs (type ctor &rest names)
   "Declare and instantiate SoC device globals of TYPE constructed by (CTOR)."
@@ -537,10 +540,12 @@
   (sd-mmc-share (sdhci-card *sdmmc4*) (sdhci-card *sdmmc1*) sector))
 
 (defun soc-insert-emmc (path len)
-  "the eMMC on SDMMC4: the host file named by the LEN bytes at flat PATH (BOOT0, BOOT1, the user area); no write
-   overlay (the wide space holds one card's): its writes refused -> 1, 0 when it cannot be opened"
+  "the eMMC on SDMMC4: the host file named by the LEN bytes at flat PATH (BOOT0, BOOT1, the user area), its writes held
+   in an overlay of its own for the run -> 1, 0 when it cannot be opened"
   (declare (type u32 path len))
-  (sd-mmc-insert (sdhci-card *sdmmc4*) path len))
+  (let ((r (sd-mmc-insert (sdhci-card *sdmmc4*) path len)))
+    (when (= r 1) (sd-set-overlay (sdhci-card *sdmmc4*) +emmc-overlay-base+))
+    r))
 
 ;; The devices' interrupt lines on the GIC's shared ones (SPI n is interrupt 32 + n): SDMMC1-4 14, 15,
 ;; 19, 31, the DC 73, GPIO banks A-H 32-35, 55, 87, 89, 125, I2C1-6 38, 84, 92, 120, 53, 63

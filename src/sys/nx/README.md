@@ -52,7 +52,7 @@ that build needs `-DXSPE_MACHINE_INTERP=ON` too (without it the build is
 refused, with that reason). A build with the kernel refuses to save or
 load a state: it would not hold the kernel's part of the machine yet. An lle
 build saves and loads one (docs/run.md, "Save states"): the SoC's registers, the
-processors, IRAM, DRAM and what was written to the card. The card's image is not
+processors, IRAM, DRAM and what was written to the card and to an `--emmc FILE`. The images are not
 in it, and a state made with another one is refused. The keys of `--keys` and `--fuse` are not
 in it either (soc/state.lisp), so give the same ones with `--load-state`; what the guest derived from
 them is the machine's, so a state of a console's firmware is as private as the firmware.
@@ -257,7 +257,7 @@ In `hle` and `mle` a build takes `--keys`, `--title-keys` and `--update`, for a 
 | `--save DIR` | `/nx/save` | only in `hle` and `mle`: the root folder of the save data |
 | `--firmware DIR` | none | only in `hle` and `mle`: a folder with the system's data archives, for what no game carries: registered `.nca` files, `system/archives/<id>.romfs`, or `fonts/` |
 | `--sd FILE` | no card | only in an `lle` build: the SD card's backing image, raw or Android sparse (`img2simg`), in SDMMC1's slot; what the guest writes lasts for the run |
-| `--emmc FILE\|@SECTOR` | no eMMC | only in an `lle` build: the eMMC in SDMMC4; a file laid out as an emuMMC (BOOT0, BOOT1, the user area; its writes refused), or `@SECTOR` (decimal, or hex after `0x`): the SD card's image from that sector, its writes the card's |
+| `--emmc FILE\|@SECTOR` | no eMMC | only in an `lle` build: the eMMC in SDMMC4; a file laid out as an emuMMC (BOOT0, BOOT1, the user area), what the guest writes lasting for the run, or `@SECTOR` (decimal, or hex after `0x`): the SD card's image from that sector, its writes the card's |
 | `--bootrom FILE` | none | only in an `lle` build: the T210's internal boot ROM (up to 96 KiB), mapped at 0010_0000h and at the vectors' alias 0; the BPMP starts there |
 | `--fuse FILE` | none | only in an `lle` build: a T210 fuse dump (a raw image of 1024 bytes, or lines `name = hex`), loaded at the cold boot |
 | `--rails WHAT` | joycons | only in an `lle` build: what is on the console's two rails: `joycons`, the left and the right Joy-Con (src/dev/input/joycon), the host's first pad (`--pad-script` and `--control` with it) their buttons and sticks; `none`. A state saved with other rails goes on as it was, and a second later the Joy-Cons are slid on or off |

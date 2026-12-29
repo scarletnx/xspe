@@ -1,0 +1,26 @@
+ok the map lies behind the last block
+ok DRAM, the eMMC's overlay, the SD card's and the end of the wide space, in this order
+ok both images open
+ok the user area's 128 sectors
+ok the eMMC takes a sector
+ok it reads back, between two of the image's
+ok the last sector is taken, the next is past the end
+ok the end reads back
+ok BOOT0's sector 1 is another, and takes its own
+ok the SD card's sector 1 is still its image's
+ok a write to it changes the card alone
+ok the machine starts again: what was written stays
+ok the files are as they were
+ok a state of this run's images
+ok another eMMC of the same size
+state: disk 1 (other.img) is not the state's: the state has 8454144 bytes, writes that last the run, this run 8454144 bytes, writes that last the run; its name, its block size or its drive is another. Refused, nothing written to it
+ok the state is refused
+ok an image of 128 GiB
+ok its last sector is written
+ok no byte of it fell into the map
+sdcard: a card over 128 GiB takes no overlay: writes refused
+ok an image of a block more opens
+sdcard: writes refused: the card has no write overlay
+ok its user area is below 128 GiB, and it takes no write
+nx_emmc_overlay: all passed
+[exit 0]
