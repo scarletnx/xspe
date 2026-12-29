@@ -101,7 +101,7 @@
                        :require-written require-written :simp-body-p simp-body-p))
 
   (defun isel-vec-lane-cover (tiles width-tiles-fn leaf-cost-fn alts-fn expr kind leaves memo
-                              &key wide-tiles-fn prefer-p static-vmap-leaf
+                              &key wide-tiles-fn prefer-p (cost-fn *tile-cost*) static-vmap-leaf
                                    widened-tile-filter widened-bind-target
                                    (widened-require-written t) widened-simp-body-p)
     "Host-neutral :v128 vector lane cover (splat, permute, bit-gather, bit-expand, lane/widened,
@@ -110,8 +110,8 @@
       (multiple-value-bind (c p exact)
           (vec-lane-cover-1 ops tiles *lane-widths*
                             (lambda () (isel-vec-splat-tiles tiles))
-                            (lambda () (isel-vec-special-tiles tiles :prefer-p prefer-p))
-                            (lambda () (isel-vec-byte-lookup-tile tiles :prefer-p prefer-p))
+                            (lambda () (isel-vec-special-tiles tiles :prefer-p prefer-p :cost-fn cost-fn))
+                            (lambda () (isel-vec-byte-lookup-tile tiles :prefer-p prefer-p :cost-fn cost-fn))
                             width-tiles-fn leaf-cost-fn alts-fn wide-tiles-fn
                             expr kind leaves memo
                             :static-vmap-leaf static-vmap-leaf
