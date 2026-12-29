@@ -7,5 +7,14 @@ ok continuous channel 0 starts busy with PING_PONG_STA=0
 ok first block flips PING_PONG_STA 0 -> 1 and stays busy
 ok second block flips PING_PONG_STA 1 -> 0 and stays busy
 ok ping-pong test unmapped count is 0
+ok device to memory over a page's end by words: both pages, nothing beside the block
+ok device to memory over a page's end by halfwords: both pages, nothing beside the block
+ok device to memory over a page's end by bytes: both pages, nothing beside the block
+ok memory to device over a page's end: the last access's bytes, by words, halfwords and bytes
+ok no fault so far
+tegra mc: an SMMU fault: client 270 ASID 01 device address 080002004 (said once)
+ok a page that can only be read: nothing written, the block ends, MC_ERR_ADR the last access's address
+ok a page that is not there, after one that is: reads 0, MC_ERR_ADR the last access's address
+ok a channel that repeats goes on while its device asks: 3 blocks and a byte, 3 left in the FIFO
 nx_apbdma: all passed
 [exit 0]
