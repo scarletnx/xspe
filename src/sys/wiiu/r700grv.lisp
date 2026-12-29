@@ -25,11 +25,11 @@
     #:r7p-sem-map #:r7p-nsem #:r7p-vs-out-id #:r7p-nvs-out
     #:r7p-ps-cntl #:r7p-nps-in #:r7p-ps-in0 #:r7p-ps-in1 #:r7p-cb-mask
     #:r7p-be-ubo #:r7p-rect-p #:r7p-tex-dim #:r7p-loop-val
-    #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg
+    #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg #:*r7g-vbuf-nonvtx* #:*r7g-vbuf-pad*
     #:r7p-so-enable #:r7p-so-mask #:r7p-so-stride #:r7p-so-dwords #:r7p-so-slot-idx #:r7p-so-slot-comp
     #:r7p-why #:r7p-failed-op #:r7p-fail-pc
     #:*r700grv-iface* #:r700grv-reset-prog #:r700grv-translate
-    #:r700grv-scan-tex-mask #:r700grv-say-why))
+    #:r700grv-scan-tex-mask #:r700grv-scan-ureg-p #:r700grv-scan-resources #:r700grv-say-why))
 
 (in-package :r700grv)
 
@@ -173,10 +173,14 @@
 (defparameter *r7g-rect-pass* 0)
 (defparameter *r7g-rect-used* 0)
 (defparameter *r7g-rect-pos-slot* 0)
+(declaim (type u32 *r7g-vbuf-nonvtx* *r7g-vbuf-pad*))
+(defparameter *r7g-vbuf-nonvtx* 0)
+(defparameter *r7g-vbuf-pad* 0)
 
 (defun r700grv-reset-prog (p stage)
   "Reset R700-PROG P for STAGE (0=VS, 1=PS)."
   (declare (type r700-prog p) (type u8 stage))
+  (setq *r7g-vbuf-nonvtx* 0 *r7g-vbuf-pad* 0)
   (setf (r7p-stage p) stage (r7p-nwords p) 0 (r7p-fs-nwords p) 0
         (r7p-nsem p) 0 (r7p-nvs-out p) 0 (r7p-nps-in p) 0
         (r7p-ps-in0 p) 0 (r7p-ps-in1 p) 0 (r7p-cb-mask p) #xF
@@ -1018,9 +1022,9 @@
     ;; Fallback when no semantic map was supplied (standalone unit test): sem + 1
     (if (= n 0) (+ (logand sem #x1F) 1) 0)))
 
-(defun r7g-lift-vtx-fetch (p w0 w1 w2 w3 is-sem)
+(defun r7g-lift-vtx-fetch (p w0 w1 w2 w3 is-sem fs-p)
   "Lift one R700 VTX_INST_FETCH / VTX_INST_SEMANTIC instruction -> 1 or 0 ([R700ISA] 10-36, [DECAF], [CEMU])."
-  (declare (type r700-prog p) (type u32 w0 w1 w2 w3) (type u8 is-sem))
+  (declare (type r700-prog p) (type u32 w0 w1 w2 w3) (type u8 is-sem fs-p))
   (let* ((ftype (r700-field vtx_word0 fetch_type w0))
          (raw-bid (r700-field vtx_word0 buffer_id w0))
          (is-ubo (if (and (>= raw-bid #x80) (<= raw-bid #x8F)) 1 0))
@@ -1052,7 +1056,11 @@
     (when (and (/= is-sem 0) (= dgpr 0)) (return-from r7g-lift-vtx-fetch 1)) ; unused semantic
     (if (/= is-ubo 0)
         (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 bid)))
-        (setf (r7p-vbuf-mask p) (logior (r7p-vbuf-mask p) (ash 1 bid))))
+        (progn
+          (setf (r7p-vbuf-mask p) (logior (r7p-vbuf-mask p) (ash 1 bid)))
+          (setq *r7g-vbuf-pad* (max *r7g-vbuf-pad* (+ off 16)))
+          (unless (and (/= fs-p 0) (= ftype 0) (= no-stride 0) (= sgpr 0) (= ssel 0))
+            (setq *r7g-vbuf-nonvtx* (logior *r7g-vbuf-nonvtx* (ash 1 bid))))))
     (let* ((base (r7g-tbl-load (if (/= is-ubo 0) (+ 32 bid) bid)))
            (stride (cond ((/= no-stride 0) (r7g-c 0))
                          ((/= is-ubo 0) (r7g-c 16))
@@ -1162,7 +1170,7 @@
                (vi (r700-field vtx_word0 vtx_inst w0)))
           (declare (type u32 w0 w1 w2 w3 vi))
           (cond ((or (= vi 0) (= vi 1))
-                 (when (= (r7g-lift-vtx-fetch p w0 w1 w2 w3 (b2i (= vi 1))) 0)
+                 (when (= (r7g-lift-vtx-fetch p w0 w1 w2 w3 (b2i (= vi 1)) fs-p) 0)
                    (return-from r7g-lift-vtx-clause 0)))
                 (t
                  (setf (r7p-why p) +r7g-why-vtx-op+ (r7p-failed-op p) (r700-fetch-op w0 1))
@@ -1233,7 +1241,7 @@
           (declare (type u32 w0 w1 w2 w3 ti rid sgpr dgpr cx cy cz cw) (type u8 dsx dsy dsz dsw ssx ssy ssz ssw))
           (cond
             ((or (= ti 0) (= ti 1)) ; TEX_INST_VTX_FETCH / TEX_INST_VTX_SEMANTIC (dynamic UBO/vbuf fetch)
-             (when (= (r7g-lift-vtx-fetch p w0 w1 w2 w3 (b2i (= ti 1))) 0)
+             (when (= (r7g-lift-vtx-fetch p w0 w1 w2 w3 (b2i (= ti 1)) 0) 0)
                (return-from r7g-lift-tex-clause 0)))
             ((= ti 4) ; TEX_INST_GET_TEXTURE_RESINFO -> v4u32 (w, h, d, levels) ([R700ISA] 9-188, [MESAR600], [CEMU])
              (let ((unit (if (= *r7g-stage* 0) (+ 16 rid) rid)))
@@ -2012,6 +2020,7 @@
 (defun r700grv-translate (p)
   "Lift R700-PROG P into the active core:grv RVSDG graph and *R700GRV-IFACE* -> 1 on ok, 0 on refusal."
   (declare (type r700-prog p))
+  (setq *r7g-vbuf-nonvtx* 0 *r7g-vbuf-pad* 0)
   (setf (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0
         (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0
         (r7p-so-mask p) 0)
@@ -2137,6 +2146,199 @@
   (let ((nw (r7p-nwords p)))
     (declare (type u32 nw))
     (if (< nw 2) 0 (r7g-scan-tex-cf (r7p-words p) nw 0 (ash nw -1) 0))))
+
+(defun r7g-scan-ureg-cf (words nwords start-pc end-pc depth)
+  "Scan R700 CF stream [START-PC, END-PC) for ALU clauses reading DX9 cfile registers (sel >= 256) -> 1 or 0."
+  (declare (type (simple-array (unsigned-byte 32) (8192)) words)
+           (type u32 nwords start-pc end-pc depth))
+  (when (> depth 8) (return-from r7g-scan-ureg-cf 0))
+  (let ((pc start-pc) (maxq (min end-pc (ash nwords -1))) (steps 0))
+    (declare (type u32 pc maxq steps))
+    (loop while (and (< pc maxq) (< steps 4096)) do
+      (let* ((w0 (aref words (* pc 2)))
+             (w1 (aref words (+ (* pc 2) 1)))
+             (kind (r700-cf-kind w1))
+             (eop 0))
+        (declare (type u32 w0 w1) (type s32 kind) (type u8 eop))
+        (setq steps (+ steps 1))
+        (cond
+          ((= kind 1) ; CF_ALU
+           (let* ((addr (r700-field cf_alu_word0 addr w0))
+                  (cnt (r700-field cf_alu_word1 count w1))
+                  (q addr) (qend (min (+ addr cnt 1) maxq)))
+             (declare (type u32 addr cnt q qend))
+             (loop while (< q qend) do
+               (let ((nins 0) (lits 0))
+                 (declare (type u32 nins lits))
+                 (loop while (and (< q qend) (< nins 5)) do
+                   (let* ((aw0 (aref words (* q 2))) (aw1 (aref words (+ (* q 2) 1)))
+                          (op3 (b2i (r700-alu-op3-p aw1)))
+                          (s0 (r700-field alu_word0 src0_sel aw0))
+                          (s1 (r700-field alu_word0 src1_sel aw0))
+                          (s2 (if (/= op3 0) (r700-field alu_word1_op3 src2_sel aw1) 0))
+                          (last (r700-field alu_word0 last aw0)))
+                     (declare (type u32 aw0 aw1 s0 s1 s2) (type u8 op3 last))
+                     (when (or (>= s0 256) (>= s1 256) (>= s2 256))
+                       (return-from r7g-scan-ureg-cf 1))
+                     (when (= s0 253) (setq lits (max lits (+ (r700-field alu_word0 src0_chan aw0) 1))))
+                     (when (= s1 253) (setq lits (max lits (+ (r700-field alu_word0 src1_chan aw0) 1))))
+                     (when (and (/= op3 0) (= s2 253))
+                       (setq lits (max lits (+ (r700-field alu_word1_op3 src2_chan aw1) 1))))
+                     (setq q (+ q 1) nins (+ nins 1))
+                     (when (/= last 0) (return))))
+                 (setq q (+ q (ash (+ lits 1) -1)))))))
+          ((or (= kind 0) (= kind -1))
+           (let ((ci (r700-field cf_word1 cf_inst w1))
+                 (addr (r700-field cf_word0 addr w0)))
+             (declare (type u32 ci addr))
+             (setq eop (r700-field cf_word1 end_of_program w1))
+             (cond
+               ((or (= ci 20) (= ci 25)) (return-from r7g-scan-ureg-cf 0))
+               ((= ci 18)
+                (when (/= (r7g-scan-ureg-cf words nwords addr maxq (+ depth 1)) 0)
+                  (return-from r7g-scan-ureg-cf 1))))))
+          ((= kind 2)
+           (setq eop (r700-field cf_alloc_export_word1 end_of_program w1))))
+        (setq pc (+ pc 1))
+        (when (/= eop 0) (return-from r7g-scan-ureg-cf 0))))
+    0))
+
+(defun r700grv-scan-ureg-p (p)
+  "Return 1 if any ALU clause in R700-PROG P reads DX9 cfile registers (C[0..255]), else 0."
+  (declare (type r700-prog p))
+  (let ((nw (r7p-nwords p)))
+    (declare (type u32 nw))
+    (if (< nw 2) 0 (r7g-scan-ureg-cf (r7p-words p) nw 0 (ash nw -1) 0))))
+
+(defun r7g-scan-vtx-clause (p fs-p nwords addr count)
+  "Scan a VTX / VTX_TC clause to populate resource masks and vertex-indexed eligibility on R700-PROG P."
+  (declare (type r700-prog p) (type u8 fs-p) (type u32 nwords addr count))
+  (dotimes (i (+ count 1))
+    (let ((wi (* (+ addr (* i 2)) 2)))
+      (declare (type u32 wi))
+      (when (> (+ wi 4) nwords) (return))
+      (let* ((w0 (r7g-word p fs-p wi))
+             (w1 (r7g-word p fs-p (+ wi 1)))
+             (w2 (r7g-word p fs-p (+ wi 2)))
+             (vi (r700-field vtx_word0 vtx_inst w0)))
+        (declare (type u32 w0 w1 w2 vi))
+        (when (or (= vi 0) (= vi 1))
+          (let* ((is-sem (b2i (= vi 1)))
+                 (dgpr (if (/= is-sem 0) (r7g-sem-to-gpr p (r700-field vtx_word1_sem semantic_id w1)) 1)))
+            (declare (type u8 is-sem) (type u32 dgpr))
+            (unless (and (/= is-sem 0) (= dgpr 0))
+              (let* ((raw-bid (r700-field vtx_word0 buffer_id w0))
+                     (is-ubo (if (and (>= raw-bid #x80) (<= raw-bid #x8F)) 1 0))
+                     (bid (logand raw-bid 15))
+                     (ftype (r700-field vtx_word0 fetch_type w0))
+                     (sgpr (r700-field vtx_word0 src_gpr w0))
+                     (ssel (r700-field vtx_word0 src_sel_x w0))
+                     (off (r700-field vtx_word2 offset w2))
+                     (no-stride (r700-field vtx_word2 const_buf_no_stride w2)))
+                (declare (type u32 raw-bid bid sgpr off) (type u8 is-ubo ftype ssel no-stride))
+                (if (/= is-ubo 0)
+                    (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 bid)))
+                    (progn
+                      (setf (r7p-vbuf-mask p) (logior (r7p-vbuf-mask p) (ash 1 bid)))
+                      (setq *r7g-vbuf-pad* (max *r7g-vbuf-pad* (+ off 16)))
+                      (unless (and (/= fs-p 0) (= ftype 0) (= no-stride 0) (= sgpr 0) (= ssel 0))
+                        (setq *r7g-vbuf-nonvtx* (logior *r7g-vbuf-nonvtx* (ash 1 bid)))))))))))))
+  nil)
+
+(defun r7g-scan-res-cf (p fs-p nwords start-pc end-pc depth)
+  "Scan R700 CF stream [START-PC, END-PC) to populate vbuf/ubo/tex/ureg/nonvtx/pad metadata on P."
+  (declare (type r700-prog p) (type u8 fs-p) (type u32 nwords start-pc end-pc depth))
+  (when (> depth 8) (return-from r7g-scan-res-cf nil))
+  (let ((pc start-pc) (maxq (min end-pc (ash nwords -1))) (steps 0))
+    (declare (type u32 pc maxq steps))
+    (loop while (and (< pc maxq) (< steps 4096)) do
+      (let* ((w0 (r7g-word p fs-p (* pc 2)))
+             (w1 (r7g-word p fs-p (+ (* pc 2) 1)))
+             (kind (r700-cf-kind w1))
+             (eop 0))
+        (declare (type u32 w0 w1) (type s32 kind) (type u8 eop))
+        (setq steps (+ steps 1))
+        (cond
+          ((= kind 1) ; CF_ALU
+           (let* ((addr (r700-field cf_alu_word0 addr w0))
+                  (cnt (r700-field cf_alu_word1 count w1))
+                  (kb0 (r700-field cf_alu_word0 kcache_bank0 w0))
+                  (km0 (r700-field cf_alu_word0 kcache_mode0 w0))
+                  (kb1 (r700-field cf_alu_word0 kcache_bank1 w0))
+                  (km1 (r700-field cf_alu_word1 kcache_mode1 w1))
+                  (q addr) (qend (min (+ addr cnt 1) maxq)))
+             (declare (type u32 addr cnt kb0 km0 kb1 km1 q qend))
+             (when (/= km0 0) (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 (logand kb0 15)))))
+             (when (/= km1 0) (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 (logand kb1 15)))))
+             (when (= (r7p-uses-ureg p) 0)
+               (loop while (< q qend) do
+                 (let ((nins 0) (lits 0))
+                   (declare (type u32 nins lits))
+                   (loop while (and (< q qend) (< nins 5)) do
+                     (let* ((aw0 (r7g-word p fs-p (* q 2))) (aw1 (r7g-word p fs-p (+ (* q 2) 1)))
+                            (op3 (b2i (r700-alu-op3-p aw1)))
+                            (s0 (r700-field alu_word0 src0_sel aw0))
+                            (s1 (r700-field alu_word0 src1_sel aw0))
+                            (s2 (if (/= op3 0) (r700-field alu_word1_op3 src2_sel aw1) 0))
+                            (last (r700-field alu_word0 last aw0)))
+                       (declare (type u32 aw0 aw1 s0 s1 s2) (type u8 op3 last))
+                       (when (or (>= s0 256) (>= s1 256) (>= s2 256))
+                         (setf (r7p-uses-ureg p) 1)
+                         (return))
+                       (when (= s0 253) (setq lits (max lits (+ (r700-field alu_word0 src0_chan aw0) 1))))
+                       (when (= s1 253) (setq lits (max lits (+ (r700-field alu_word0 src1_chan aw0) 1))))
+                       (when (and (/= op3 0) (= s2 253))
+                         (setq lits (max lits (+ (r700-field alu_word1_op3 src2_chan aw1) 1))))
+                       (setq q (+ q 1) nins (+ nins 1))
+                       (when (/= last 0) (return))))
+                   (when (/= (r7p-uses-ureg p) 0) (return))
+                   (setq q (+ q (ash (+ lits 1) -1))))))))
+          ((or (= kind 0) (= kind -1))
+           (let ((ci (r700-field cf_word1 cf_inst w1))
+                 (addr (r700-field cf_word0 addr w0))
+                 (cnt (logior (r700-field cf_word1 count w1) (ash (r700-field cf_word1 count_3 w1) 3))))
+             (declare (type u32 ci addr cnt))
+             (setq eop (r700-field cf_word1 end_of_program w1))
+             (cond
+               ((or (= ci 20) (= ci 25)) (return-from r7g-scan-res-cf nil))
+               ((or (= ci 1) (= ci 27))
+                (dotimes (i (+ cnt 1))
+                  (let ((wi (* (+ addr (* i 2)) 2)))
+                    (declare (type u32 wi))
+                    (when (<= (+ wi 4) nwords)
+                      (let* ((tw0 (r7g-word p fs-p wi))
+                             (ti (r700-field tex_word0 tex_inst tw0)))
+                        (declare (type u32 tw0 ti))
+                        (cond
+                          ((or (= ti 0) (= ti 1))
+                           (r7g-scan-vtx-clause p fs-p nwords (+ addr (* i 2)) 0))
+                          ((or (= ti 3) (= ti 4) (= ti 15) (>= ti 16))
+                           (setf (r7p-tex-mask p)
+                                 (logior (r7p-tex-mask p) (ash 1 (logand (r700-field tex_word0 resource_id tw0) 15)))))))))))
+               ((or (= ci 2) (= ci 3) (= ci 28) (= ci 29))
+                (r7g-scan-vtx-clause p fs-p nwords addr cnt))
+               ((= ci 18)
+                (r7g-scan-res-cf p fs-p nwords addr maxq (+ depth 1)))
+               ((= ci 19)
+                (when (> (r7p-fs-nwords p) 0)
+                  (r7g-scan-res-cf p 1 (r7p-fs-nwords p) 0 (ash (r7p-fs-nwords p) -1) (+ depth 1)))))))
+          ((= kind 2)
+           (setq eop (r700-field cf_alloc_export_word1 end_of_program w1))))
+        (setq pc (+ pc 1))
+        (when (/= eop 0) (return-from r7g-scan-res-cf nil)))))
+  nil)
+
+(defun r700grv-scan-resources (p)
+  "Scan R700-PROG P (and its fetch shader) to populate vbuf/ubo/tex/ureg/nonvtx/pad metadata without full lifting."
+  (declare (type r700-prog p))
+  (setq *r7g-vbuf-nonvtx* 0 *r7g-vbuf-pad* 0)
+  (setf (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0
+        (r7p-uses-ureg p) 0)
+  (let ((nw (r7p-nwords p)))
+    (declare (type u32 nw))
+    (when (>= nw 2)
+      (r7g-scan-res-cf p 0 nw 0 (ash nw -1) 0)))
+  nil)
 
 (defun r700grv-say-why (p)
   "Print a concise diagnostic naming the refusal reason and opcode of R700-PROG P."

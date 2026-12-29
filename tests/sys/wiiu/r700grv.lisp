@@ -565,7 +565,49 @@
     ;; Refusal check: rw_rel=1 on CF_INST_MEM_STREAM0 must refuse explicitly
     (setf (aref (r7p-words p) 2) (r700-word cf_alloc_export_word0 :array_base 0 :type 0 :rw_gpr 1 :rw_rel 1 :elem_size 2))
     (chk "so-rel-refuse" (r700grv-translate p) 0)
-    (chk-true "so-rel-why" (> (r7p-why p) 0)))
+    (chk-true "so-rel-why" (> (r7p-why p) 0))
+
+    ;; 13. r700grv-scan-ureg-p and r700grv-scan-resources detect vbuf/ubo/tex/ureg/nonvtx/pad without full lifting
+    (chk "scan-ureg-off" (r700grv-scan-ureg-p p) 0)
+    (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 1 0 256 0 :last 1)
+      (put-qword (r7p-words p) 3 w0 w1))
+    (chk "scan-ureg-on" (r700grv-scan-ureg-p p) 1)
+    ;; Build a VS with CALL_FS (pure vertex fetch on VB0 off=12, instanced fetch on VB1 off=4) + KCache UBO2
+    (r700grv-reset-prog p 0)
+    (setf (r7p-nsem p) 2 (aref (r7p-sem-map p) 0) 0 (aref (r7p-sem-map p) 1) 1)
+    (let ((fs (r7p-fs-words p)) (w (r7p-words p)))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 2 'cf_inst_vtx :count 1)
+        (put-qword fs 0 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_return :end-of-program 1)
+        (put-qword fs 1 w0 w1))
+      ;; VB0: pure vertex fetch (ftype=0, sgpr=0, ssel=0, off=12) -> vtx-only, pad >= 28
+      (setf (aref fs 4) (r700-word vtx_word0 :vtx_inst 1 :fetch_type 0 :buffer_id #xA0 :src_gpr 0 :src_sel_x 0)
+            (aref fs 5) (r700-word vtx_word1_sem :semantic_id 0 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                   :data_format 35 :num_format_all 2 :format_comp_all 0)
+            (aref fs 6) (r700-word vtx_word2 :offset 12 :endian_swap 2)
+            (aref fs 7) 0
+            ;; VB1: instanced fetch (ftype=1, sgpr=0, ssel=3, off=4) -> marked in *r7g-vbuf-nonvtx*
+            (aref fs 8) (r700-word vtx_word0 :vtx_inst 1 :fetch_type 1 :buffer_id #xA1 :src_gpr 0 :src_sel_x 3)
+            (aref fs 9) (r700-word vtx_word1_sem :semantic_id 1 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                   :data_format 35 :num_format_all 2 :format_comp_all 0)
+            (aref fs 10) (r700-word vtx_word2 :offset 4 :endian_swap 2)
+            (aref fs 11) 0
+            (r7p-fs-nwords p) 12)
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_call_fs)
+        (put-qword w 0 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 4 0 :kcache-bank0 2 :kcache-mode0 1 :kcache-addr0 0)
+        (put-qword w 1 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 1 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 2 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 1 0 128 0 :last 1)
+        (put-qword w 4 w0 w1))
+      (setf (r7p-nwords p) 10))
+    (r700grv-scan-resources p)
+    (chk "scan-res-vbuf" (r7p-vbuf-mask p) 3)
+    (chk "scan-res-ubo" (r7p-ubo-mask p) 4)
+    (chk "scan-res-ureg0" (r7p-uses-ureg p) 0)
+    (chk "scan-res-nonvtx" r700grv:*r7g-vbuf-nonvtx* 2)
+    (chk "scan-res-pad" r700grv:*r7g-vbuf-pad* 28))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 

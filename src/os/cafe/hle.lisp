@@ -1849,7 +1849,10 @@
   nil)
 
 (defcafe gx2-temp-gpu-ver 2) ; GX2_GPU_VERSION_2 (retail Latte) [WUT]
-(defcafe gx2-invalidate nil)
+(defcafe gx2-invalidate
+  (when (or (= mode 0) (/= (logand mode #x48) 0))
+    (setq *gx2-shader-gen* (wrap 32 (+ *gx2-shader-gen* 1))))
+  nil)
 (defcafe nn-act-init 0)      ; nn::Result::Success
 (defcafe nn-act-slot-no 1)   ; active account slot 1 [WUT]
 (defcafe nn-nfp-state 1)     ; NFP_STATE_INIT [WUT]

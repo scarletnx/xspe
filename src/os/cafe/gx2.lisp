@@ -160,6 +160,8 @@
 (defparameter *gx2-clears* 0)
 (defparameter *gx2-dl-calls* 0)
 (defparameter *gx2-dl-overflow* 0)
+(defparameter *gx2-shader-gen* 1)
+(declaim (type u32 *gx2-shader-gen*))
 (defparameter *gx2-so-enable* 0)
 (defparameter *gx2-so-reload* 0)
 (defparameter *gx2-so-addr* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -216,6 +218,7 @@
         *gx2-vp-near* 0 *gx2-vp-far* #x3F800000
         *gx2-sc-x* 0 *gx2-sc-y* 0 *gx2-sc-w* 1280 *gx2-sc-h* 720
         *gx2-draws* 0 *gx2-clears* 0 *gx2-dl-calls* 0 *gx2-dl-overflow* 0
+        *gx2-shader-gen* (wrap 32 (+ *gx2-shader-gen* 1))
         *gx2-so-enable* 0 *gx2-so-reload* 0)
   (dotimes (i 4)
     (setf (aref *gx2-so-addr* i) 0 (aref *gx2-so-size* i) 0 (aref *gx2-so-stride* i) 0

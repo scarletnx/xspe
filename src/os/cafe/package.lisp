@@ -140,6 +140,7 @@
     #:*gx2-blend-r* #:*gx2-blend-g* #:*gx2-blend-b* #:*gx2-blend-a*
     #:*gx2-alpha-ctl* #:*gx2-alpha-ref* #:*gx2-stencil-mask* #:*gx2-stencil-mask-bf*
     #:*gx2-shader-mode* #:*gx2-prim-restart* #:*gx2-draws* #:*gx2-clears* #:*gx2-dl-calls* #:*gx2-dl-overflow*
+    #:*gx2-shader-gen*
     #:*gx2-so-enable* #:*gx2-so-reload* #:*gx2-so-addr* #:*gx2-so-size* #:*gx2-so-stride*
     #:*gx2-so-ctx* #:*gx2-so-offset* #:*gx2-so-filled*
     ;; what a board calls (hle.lisp, thread.lisp)

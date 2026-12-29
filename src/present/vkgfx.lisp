@@ -534,9 +534,9 @@
     ((ctx g count indexed-p p-var pg-var
       &key (rect-p nil) (depth-mask nil) pre-derive walk-form compile-vs compile-fs stage-data
            prepare-textures clear-form patch-pipeline tex-mask
-           blend-r blend-g blend-b blend-a index-var index-form on-skip on-drawn))
+           blend-r blend-g blend-b blend-a index-var index-form bulk-index-fn (instances-form 1) on-skip on-drawn))
   "Execute one guest-agnostic core:gfx draw on Vulkan through CTX -> nil."
-  (let* ((cv (gensym "CTX")) (gv (gensym "G")) (cnt (gensym "CNT")) (a (gensym "A")) (cb (gensym "CB"))
+  (let* ((cv (gensym "CTX")) (gv (gensym "G")) (cnt (gensym "CNT")) (instv (gensym "INST")) (a (gensym "A")) (cb (gensym "CB"))
         (vs (gensym "VS")) (fs (gensym "FS")) (tex (gensym "TEX")) (sx (gensym "SX")) (sy (gensym "SY"))
         (rec (gensym "RECT"))
         (skip (lambda (code)
@@ -596,12 +596,14 @@
                     ,(if depth-mask 0 `(gfx-ref ,gv stencil-face 0 reference))
                     ,(if depth-mask 0 `(gfx-ref ,gv stencil-face 1 reference))
                     0 ,blend-r ,blend-g ,blend-b ,blend-a))
-                 (if (= ,rec 1)
-                     (vk-emit-draw ,a ,cb (* 6 (floor ,cnt 3)) 1 0 0)
-                     (present-emit-rewritten-draw
-                      (,p-var ,a ,cb (gfx-ref ,gv primitive topology) ,cnt ,indexed-p ,index-var
-                       ,(funcall skip 6) ,(funcall skip 3))
-                      ,index-form))
+                 (let ((,instv (max 1 ,instances-form)))
+                   (declare (type u32 ,instv))
+                   (if (= ,rec 1)
+                       (vk-emit-draw ,a ,cb (* 6 (floor ,cnt 3)) ,instv 0 0)
+                       (present-emit-rewritten-draw
+                        (,p-var ,a ,cb (gfx-ref ,gv primitive topology) ,cnt ,indexed-p ,index-var
+                         ,(funcall skip 6) ,(funcall skip 3) :bulk-index-fn ,bulk-index-fn :instances ,instv)
+                        ,index-form)))
                  (vka-reset ,a)
                  (setf (vgx-draws ,cv) (+ (vgx-draws ,cv) 1) (pr-draws ,p-var) (+ (pr-draws ,p-var) 1))
                  ,@(when on-drawn `(,on-drawn)))))))

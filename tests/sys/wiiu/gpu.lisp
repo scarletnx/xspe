@@ -415,6 +415,52 @@
         ;; GX2SetDefaultState resets *gx2-so-enable* to 0
         (setq *gx2-so-enable* 1)
         (os.cafe::cafe-gx2-set-default-state)
-        (chk "so-default-state-disable" *gx2-so-enable* 0)))
+        (chk "so-default-state-disable" *gx2-so-enable* 0))
+
+      ;; 12. ureg metadata skips unused DX9 cfile table words and shader-key cache invalidates on GX2Invalidate
+      (let ((g0 *gx2-shader-gen*))
+        (wiiu-meta-store #x123456789ABCDEF0 1 2 0 0)
+        (let ((mi (wiiu-meta-find #x123456789ABCDEF0)))
+          (chk "meta-ureg-found" (if (>= mi 0) 1 0) 1)
+          (chk "meta-ureg-zero" (aref *wiiu-meta-ureg* mi) 0))
+        (setq *wiiu-gpu-vs-ureg* 0 *wiiu-gpu-ps-ureg* 0)
+        (wiiu-fill-stages 7 3)
+        (chk "vs-tn-compact" (r7s-tn *wiiu-vs-st*) 64)
+        (chk "ps-tn-compact" (r7s-tn *wiiu-ps-st*) 64)
+        (chk "vs-base-vtx" (aref (r7s-table *wiiu-vs-st*) 1088) 7)
+        (chk "vs-base-inst" (aref (r7s-table *wiiu-vs-st*) 1089) 3)
+        (setq *wiiu-gpu-vs-ureg* 1 *wiiu-gpu-ps-ureg* 1)
+        (wiiu-fill-stages 0 0)
+        (chk "vs-tn-full" (r7s-tn *wiiu-vs-st*) 1091)
+        (chk "ps-tn-full" (r7s-tn *wiiu-ps-st*) 1088)
+        (setf (aref (ppu-gpr *core1*) 3) #x08) ; GX2_INVALIDATE_MODE_SHADER
+        (cafe-dispatch *core1* os.cafe:+cafe-gx2-invalidate+)
+        (chk "shader-gen-bumped" (if (/= *gx2-shader-gen* g0) 1 0) 1))
+
+      ;; 13. VB [lo, hi) range trimming for vertex-indexed VBs and non-vtx fallback
+      (core:gfx-so-reset)
+      (setf (aref *gx2-vbuf-addr* 0) #x10400000
+            (aref *gx2-vbuf-size* 0) 65536
+            (aref *gx2-vbuf-stride* 0) 32
+            (aref *gx2-vbuf-addr* 1) #x10420000
+            (aref *gx2-vbuf-size* 1) 65536
+            (aref *gx2-vbuf-stride* 1) 32
+            *wiiu-gpu-vs-vbuf* 3
+            *wiiu-gpu-vs-ubo* 0
+            *wiiu-gpu-ps-ubo* 0
+            *wiiu-gpu-vs-ureg* 0
+            *wiiu-gpu-ps-ureg* 0
+            *wiiu-gpu-vs-nonvtx* 2 ; VB0 vtx-only, VB1 instanced/non-vtx
+            *wiiu-gpu-vs-pad* 32
+            *wiiu-gpu-draw-base* 100)
+      (sys.wiiu::wiiu-pre-stage-indices present:*present* *wiiu-gfx* 10 nil 0)
+      (chk "pre-idx-have-bounds" sys.wiiu::*wiiu-vb-have-bounds* 1)
+      (chk "pre-idx-min" sys.wiiu::*wiiu-vb-min* 100)
+      (chk "pre-idx-max" sys.wiiu::*wiiu-vb-max* 109)
+      (wiiu-fill-stages 100 0)
+      (chk "vb0-trimmed-lo" (aref sys.wiiu::*wiiu-vb-lo* 0) 3200)
+      (chk "vb0-trimmed-bytes" (aref (sys.wiiu::r7s-buf-bytes *wiiu-vs-st*) 0) 320)
+      (chk "vb1-nonvtx-lo" (aref sys.wiiu::*wiiu-vb-lo* 1) 0)
+      (chk "vb1-nonvtx-bytes" (aref (sys.wiiu::r7s-buf-bytes *wiiu-vs-st*) 1) 65536))
     (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
     (format t "wiiu_gpu: ~D checks ok~%" ok)))
