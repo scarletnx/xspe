@@ -93,13 +93,13 @@
 (defun rt-find-init-action ()
   "find first DoInitAction (tag 59) payload after its 2-byte sprite ID -> ea (sets *RT-INIT-LEN*)"
   (setq *rt-init-len* 0)
-  (let ((ntags (mem-read 32 (+ +rt-swfix+ swf-ix-ntags))))
+  (let ((ntags (swf-ix-ntags +rt-swfix+)))
     (declare (type u32 ntags))
     (dotimes (k ntags 0)
       (let* ((rec (swf-tag-at +rt-swfix+ k))
-             (tt (mem-read 32 (+ rec swf-t-type)))
-             (ea (mem-read 32 (+ rec swf-t-ea)))
-             (len (mem-read 32 (+ rec swf-t-len))))
+             (tt (swf-t-type rec))
+             (ea (swf-t-ea rec))
+             (len (swf-t-len rec)))
         (declare (type u32 rec tt ea len))
         (when (and (= tt swf-tag-do-init-action) (> len 2))
           (setq *rt-init-len* (- len 2))
@@ -115,14 +115,14 @@
     ;; the one container swf-parse cannot read is ZWS: said as such, with the SWF's version
     (cond ((= rc fmt-e-unsupported) (return-from rt-load (stop +rt-lzma+ (mem-read 8 (+ +rt-swf+ 3)))))
           ((/= rc fmt-ok) (return-from rt-load (stop +rt-format+ (wrap 32 rc))))))
-  (let ((ver (mem-read 32 (+ +rt-swfix+ swf-ix-ver)))
-        (comp (mem-read 32 (+ +rt-swfix+ swf-ix-comp)))
-        (frames (mem-read 32 (+ +rt-swfix+ swf-ix-frames)))
-        (fps (ash (mem-read 32 (+ +rt-swfix+ swf-ix-fps)) -8))
-        (ntags (mem-read 32 (+ +rt-swfix+ swf-ix-ntags)))
-        (abc-cnt (mem-read 32 (+ +rt-swfix+ swf-ix-abc-cnt)))
-        (avm1-cnt (mem-read 32 (+ +rt-swfix+ swf-ix-avm1-cnt))))
-    (declare (type u32 ver comp frames fps ntags abc-cnt avm1-cnt))
+  (let ((ver (swf-ix-ver +rt-swfix+))
+        (comp (swf-ix-comp +rt-swfix+))
+        (frames (swf-ix-frames +rt-swfix+))
+        (fps (ash (swf-ix-fps +rt-swfix+) -8))
+        (ntags (swf-ix-ntags +rt-swfix+))
+        (abc-cnt (swf-ix-abc-cnt +rt-swfix+))
+        (avm1-cnt (swf-ix-avm1-cnt +rt-swfix+)))
+    (declare (type u8 ver comp) (type u16 frames) (type u32 fps ntags abc-cnt avm1-cnt))
     (when (>= *fmt-verbose* 1)
       (host-write-string "swf: v") (host-write-udec ver)
       (host-write-string (if (= comp 1) " CWS" " FWS"))
@@ -132,8 +132,8 @@
       (host-write-string (if (> abc-cnt 0) " AVM2" (if (> avm1-cnt 0) " AVM1" " no-code")))
       (host-newline))
     (cond ((> abc-cnt 0)
-           (let* ((aea (mem-read 32 (+ +rt-swfix+ swf-ix-abc-ea)))
-                  (alen (mem-read 32 (+ +rt-swfix+ swf-ix-abc-len)))
+           (let* ((aea (swf-ix-abc-ea +rt-swfix+))
+                  (alen (swf-ix-abc-len +rt-swfix+))
                   (arc (abc-parse aea alen +rt-abcix+ +rt-abcix-room+)))
              (declare (type u32 aea alen) (type s32 arc))
              (cond ((= arc fmt-e-unsupported) (return-from rt-load (stop +rt-unsupported+ 46)))
@@ -149,11 +149,11 @@
   "initialize selected VM for entry execution -> 1 or 0"
   (cond ((= *rt-vm* +vm-avm1+)
          (let ((cpu *rt-avm1*)
-               (ea (mem-read 32 (+ +rt-swfix+ swf-ix-avm1-ea)))
-               (len (mem-read 32 (+ +rt-swfix+ swf-ix-avm1-len))))
-           (when (= ea 0)
+               (ea (swf-ix-avm1-ea +rt-swfix+))
+               (len (swf-ix-avm1-len +rt-swfix+)))
+           (when (zerop ea)
              (setq ea (rt-find-init-action) len *rt-init-len*))
-           (when (or (= ea 0) (= len 0))
+           (when (or (zerop ea) (zerop len))
              (return-from rt-start (stop +rt-no-code+ 0)))
            (setf (isa.avm1:avm1-sp cpu) 0
                  (isa.avm1:avm1-depth cpu) 0
@@ -163,7 +163,7 @@
                  (isa.avm1:avm1-cend cpu) (+ ea len)
                  (isa.avm1:avm1-cp cpu) 0
                  (isa.avm1:avm1-cplen cpu) 0
-                 (isa.avm1:avm1-swfver cpu) (wrap 8 (mem-read 32 (+ +rt-swfix+ swf-ix-ver)))
+                 (isa.avm1:avm1-swfver cpu) (swf-ix-ver +rt-swfix+)
                  (isa.avm1:avm1-heap cpu) +rt-heap+
                  (isa.avm1:avm1-hend cpu) +rt-heap-end+
                  (isa.avm1:avm1-exc cpu) 0

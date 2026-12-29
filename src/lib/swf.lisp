@@ -16,40 +16,53 @@
 
 (in-package :lib)
 
-;;; the index words (u32 each)
-(defconstant swf-ix-ver 0)
-(defconstant swf-ix-comp 4)         ; 0 = FWS, 1 = CWS
-(defconstant swf-ix-flen 8)         ; FileLength from header
-(defconstant swf-ix-body 12)        ; guest address of uncompressed body (after 8-byte header)
-(defconstant swf-ix-blen 16)        ; byte length of uncompressed body
-(defconstant swf-ix-xmin 20)        ; stage rect (twips, signed 32 stored as u32)
-(defconstant swf-ix-xmax 24)
-(defconstant swf-ix-ymin 28)
-(defconstant swf-ix-ymax 32)
-(defconstant swf-ix-fps 36)         ; 8.8 fixed-point frame rate (u16)
-(defconstant swf-ix-frames 40)      ; frame_count (u16)
-(defconstant swf-ix-attrs 44)       ; FileAttributes flags (tag 69; bit 3 = AS3)
-(defconstant swf-ix-bg 48)          ; SetBackgroundColor 0x00RRGGBB (tag 9)
-(defconstant swf-ix-has-bg 52)      ; 1 if SetBackgroundColor was seen
-(defconstant swf-ix-avm1-ea 56)     ; first DoAction (tag 12) payload addr, or 0
-(defconstant swf-ix-avm1-len 60)    ; first DoAction (tag 12) payload len
-(defconstant swf-ix-avm1-cnt 64)    ; count of DoAction (12) + DoInitAction (59)
-(defconstant swf-ix-abc-ea 68)      ; first DoABC/DoABCDefine ABC payload addr, or 0
-(defconstant swf-ix-abc-len 72)     ; first DoABC/DoABCDefine ABC payload len
-(defconstant swf-ix-abc-flags 76)   ; DoABCDefine flags (0 for tag 72)
-(defconstant swf-ix-abc-cnt 80)     ; count of DoABC (72) + DoABCDefine (82)
-(defconstant swf-ix-sym-ea 84)      ; SymbolClass (tag 76) payload addr, or 0
-(defconstant swf-ix-sym-len 88)     ; SymbolClass (tag 76) payload len
-(defconstant swf-ix-shows 92)       ; ShowFrame (tag 1) count
-(defconstant swf-ix-ntags 96)       ; total tags scanned
-(defconstant swf-ix-tags 100)       ; tag records table addr
-(defconstant swf-ix-size 104)
+;;; 8-byte SWF file header [SWF19]
+(defmem-struct swf-hdr (:order :le)
+  (sig0 :type (unsigned-byte 8))        ; 'F', 'C', or 'Z'
+  (sig1 :type (unsigned-byte 8))        ; 'W'
+  (sig2 :type (unsigned-byte 8))        ; 'S'
+  (ver  :type (unsigned-byte 8))        ; SWF version
+  (flen :type (unsigned-byte 32)))      ; FileLength (total uncompressed size)
+
+;;; parsed SWF index record in guest memory
+(defmem-struct swf-ix (:order :le)
+  (ver       :type (unsigned-byte 8))   ; SWF version
+  (comp      :type (unsigned-byte 8))   ; 0 = FWS, 1 = CWS
+  (has-bg    :type (unsigned-byte 8))   ; 1 if SetBackgroundColor was seen
+  (:pad 1)                              ; explicit alignment to 4 bytes
+  (flen      :type (unsigned-byte 32))  ; FileLength from header
+  (body      :type (unsigned-byte 32))  ; guest address of uncompressed body (after 8-byte header)
+  (blen      :type (unsigned-byte 32))  ; byte length of uncompressed body
+  (xmin      :type (unsigned-byte 32))  ; stage rect (twips, signed 32 stored as u32)
+  (xmax      :type (unsigned-byte 32))
+  (ymin      :type (unsigned-byte 32))
+  (ymax      :type (unsigned-byte 32))
+  (fps       :type (unsigned-byte 16))  ; 8.8 fixed-point frame rate (u16)
+  (frames    :type (unsigned-byte 16))  ; frame_count (u16)
+  (attrs     :type (unsigned-byte 32))  ; FileAttributes flags (tag 69; bit 3 = AS3)
+  (bg        :type (unsigned-byte 32))  ; SetBackgroundColor 0x00RRGGBB (tag 9)
+  (avm1-ea   :type (unsigned-byte 32))  ; first DoAction (tag 12) payload addr, or 0
+  (avm1-len  :type (unsigned-byte 32))  ; first DoAction (tag 12) payload len
+  (avm1-cnt  :type (unsigned-byte 32))  ; count of DoAction (12) + DoInitAction (59)
+  (abc-ea    :type (unsigned-byte 32))  ; first DoABC/DoABCDefine ABC payload addr, or 0
+  (abc-len   :type (unsigned-byte 32))  ; first DoABC/DoABCDefine ABC payload len
+  (abc-flags :type (unsigned-byte 32))  ; DoABCDefine flags (0 for tag 72)
+  (abc-cnt   :type (unsigned-byte 32))  ; count of DoABC (72) + DoABCDefine (82)
+  (sym-ea    :type (unsigned-byte 32))  ; SymbolClass (tag 76) payload addr, or 0
+  (sym-len   :type (unsigned-byte 32))  ; SymbolClass (tag 76) payload len
+  (shows     :type (unsigned-byte 32))  ; ShowFrame (tag 1) count
+  (ntags     :type (unsigned-byte 32))  ; total tags scanned
+  (tags      :type (unsigned-byte 32))) ; tag records table addr
+
+(defconstant swf-ix-size +swf-ix-size+)
 
 ;;; tag record (12 bytes each)
-(defconstant swf-tag-size 12)
-(defconstant swf-t-type 0)
-(defconstant swf-t-ea 4)
-(defconstant swf-t-len 8)
+(defmem-struct swf-tag (:order :le :conc-name swf-t-)
+  (type :type (unsigned-byte 32))
+  (ea   :type (unsigned-byte 32))
+  (len  :type (unsigned-byte 32)))
+
+(defconstant swf-tag-size +swf-tag-size+)
 
 ;;; SWF tag IDs [SWF19]
 (defconstant swf-tag-end 0)
@@ -68,12 +81,12 @@
 (defun swf-tag-at (ix k)
   "guest address of tag record K in index IX"
   (declare (type u32 ix k))
-  (+ (mem-read 32 (+ ix swf-ix-tags)) (* k swf-tag-size)))
+  (+ (swf-ix-tags ix) (* k +swf-tag-size+)))
 
 (defun swf-read-sbits (buf bitpos nbits)
   "read NBITS signed MSB-first bits at BITPOS from byte address BUF -> u32"
   (declare (type u32 buf bitpos nbits))
-  (if (= nbits 0)
+  (if (zerop nbits)
       0
       (let ((acc 0) (i 0))
         (declare (type u32 acc i))
@@ -90,54 +103,56 @@
   "parse the SWF of SIZE bytes at EA (decompressing CWS to DST of DST-ROOM) into IX (IX-ROOM): FMT-OK or error"
   (declare (type u32 ea size dst dst-room ix ix-room))
   (block parse
-    (when (< size 8) (return-from parse fmt-e-format))
-    (when (< ix-room swf-ix-size) (return-from parse fmt-e-space))
-    (let ((b0 (mem-read 8 ea))
-          (b1 (mem-read 8 (+ ea 1)))
-          (b2 (mem-read 8 (+ ea 2)))
-          (ver (mem-read 8 (+ ea 3)))
-          (flen (le32 (+ ea 4)))
+    (when (< size +swf-hdr-size+) (return-from parse fmt-e-format))
+    (when (< ix-room +swf-ix-size+) (return-from parse fmt-e-space))
+    (let ((b0 (swf-hdr-sig0 ea))
+          (b1 (swf-hdr-sig1 ea))
+          (b2 (swf-hdr-sig2 ea))
+          (ver (swf-hdr-ver ea))
+          (flen (swf-hdr-flen ea))
           (comp 0)
           (body 0)
           (blen 0))
-      (declare (type u32 b0 b1 b2 ver flen comp body blen))
+      (declare (type u8 b0 b1 b2 ver comp) (type u32 flen body blen))
       (when (or (/= b1 87) (/= b2 83))                  ; 'W' 'S'
         (return-from parse fmt-e-format))
-      (cond ((= b0 70)                                  ; 'FWS'
-             (setq comp 0 body (+ ea 8) blen (- size 8))
-             (when (and (>= flen 8) (< (- flen 8) blen))
-               (setq blen (- flen 8))))
-            ((= b0 67)                                  ; 'CWS'
-             (setq comp 1)
-             (when (< flen 8) (return-from parse fmt-e-format))
-             (let ((need (- flen 8)))
-               (declare (type u32 need))
-               (when (> need dst-room) (return-from parse fmt-e-space))
-               (let ((r (zlib-inflate (+ ea 8) (- size 8) dst need)))
-                 (declare (type s64 r))
-                 (when (< r 0) (return-from parse (wrap 32 r)))
-                 (setq body dst blen (wrap 32 r)))))
-            ((= b0 90)                                  ; 'ZWS' (LZMA)
-             (return-from parse fmt-e-unsupported))
-            (t (return-from parse fmt-e-format)))
+      (case b0
+        (70                                             ; 'FWS'
+         (setq comp 0 body (+ ea +swf-hdr-size+) blen (- size +swf-hdr-size+))
+         (when (and (>= flen +swf-hdr-size+) (< (- flen +swf-hdr-size+) blen))
+           (setq blen (- flen +swf-hdr-size+))))
+        (67                                             ; 'CWS'
+         (setq comp 1)
+         (when (< flen +swf-hdr-size+) (return-from parse fmt-e-format))
+         (let ((need (- flen +swf-hdr-size+)))
+           (declare (type u32 need))
+           (when (> need dst-room) (return-from parse fmt-e-space))
+           (let ((r (zlib-inflate (+ ea +swf-hdr-size+) (- size +swf-hdr-size+) dst need)))
+             (declare (type s64 r))
+             (when (< r 0) (return-from parse (wrap 32 r)))
+             (setq body dst blen (wrap 32 r)))))
+        (90                                             ; 'ZWS' (LZMA)
+         (return-from parse fmt-e-unsupported))
+        (t (return-from parse fmt-e-format)))
       (when (< blen 5) (return-from parse fmt-e-format))
       ;; RECT (nbits + 4 * nbits) followed by FrameRate (2) + FrameCount (2)
       (let* ((nbits (ash (mem-read 8 body) -3))
              (rect-bytes (ash (+ 5 (* 4 nbits) 7) -3)))
         (declare (type u32 nbits rect-bytes))
         (when (> (+ rect-bytes 4) blen) (return-from parse fmt-e-format))
-        (dotimes (w 26) (mem-write 32 (+ ix (* 4 w)) 0))
-        (mem-write 32 (+ ix swf-ix-ver) ver)
-        (mem-write 32 (+ ix swf-ix-comp) comp)
-        (mem-write 32 (+ ix swf-ix-flen) flen)
-        (mem-write 32 (+ ix swf-ix-body) body)
-        (mem-write 32 (+ ix swf-ix-blen) blen)
-        (mem-write 32 (+ ix swf-ix-xmin) (swf-read-sbits body 5 nbits))
-        (mem-write 32 (+ ix swf-ix-xmax) (swf-read-sbits body (+ 5 nbits) nbits))
-        (mem-write 32 (+ ix swf-ix-ymin) (swf-read-sbits body (+ 5 (* 2 nbits)) nbits))
-        (mem-write 32 (+ ix swf-ix-ymax) (swf-read-sbits body (+ 5 (* 3 nbits)) nbits))
-        (mem-write 32 (+ ix swf-ix-fps) (le16 (+ body rect-bytes)))
-        (mem-write 32 (+ ix swf-ix-frames) (le16 (+ body rect-bytes 2)))
+        (swf-ix-zero ix)
+        (write-swf-ix ix
+          :ver ver
+          :comp comp
+          :flen flen
+          :body body
+          :blen blen
+          :xmin (swf-read-sbits body 5 nbits)
+          :xmax (swf-read-sbits body (+ 5 nbits) nbits)
+          :ymin (swf-read-sbits body (+ 5 (* 2 nbits)) nbits)
+          :ymax (swf-read-sbits body (+ 5 (* 3 nbits)) nbits)
+          :fps (le16 (+ body rect-bytes))
+          :frames (le16 (+ body rect-bytes 2)))
         ;; Pass 1: count and validate tags
         (let ((start (+ rect-bytes 4)) (p 0) (ntags 0))
           (declare (type u32 start p ntags))
@@ -154,65 +169,56 @@
                   (when (> (+ p tlen) blen) (return-from parse fmt-e-format))
                   (setq ntags (+ ntags 1) p (+ p tlen))
                   (when (= ttype swf-tag-end) (return))))
-          (let* ((top (+ ix swf-ix-size))
-                 (need (* ntags swf-tag-size)))
+          (let* ((top (+ ix +swf-ix-size+))
+                 (need (* ntags +swf-tag-size+)))
             (declare (type u32 top need))
             (when (> (+ top need) (+ ix ix-room)) (return-from parse fmt-e-space))
-            (mem-write 32 (+ ix swf-ix-ntags) ntags)
-            (mem-write 32 (+ ix swf-ix-tags) top)
+            (write-swf-ix ix :ntags ntags :tags top)
             ;; Pass 2: record tags and metadata
             (setq p start)
             (dotimes (k ntags)
               (let* ((cl (le16 (+ body p)))
                      (ttype (ash cl -6))
                      (tlen (logand cl #x3F))
-                     (rec (+ top (* k swf-tag-size))))
+                     (rec (+ top (* k +swf-tag-size+))))
                 (declare (type u32 cl ttype tlen rec))
                 (setq p (+ p 2))
                 (when (= tlen #x3F)
                   (setq tlen (le32 (+ body p)) p (+ p 4)))
                 (let ((pay (+ body p)))
                   (declare (type u32 pay))
-                  (mem-write 32 (+ rec swf-t-type) ttype)
-                  (mem-write 32 (+ rec swf-t-ea) pay)
-                  (mem-write 32 (+ rec swf-t-len) tlen)
+                  (write-swf-tag rec :type ttype :ea pay :len tlen)
                   (cond ((= ttype swf-tag-show-frame)
-                         (mem-write 32 (+ ix swf-ix-shows) (+ 1 (mem-read 32 (+ ix swf-ix-shows)))))
+                         (incf (swf-ix-shows ix)))
                         ((and (= ttype swf-tag-set-bg) (>= tlen 3))
-                         (mem-write 32 (+ ix swf-ix-has-bg) 1)
-                         (mem-write 32 (+ ix swf-ix-bg)
-                                    (logior (ash (mem-read 8 pay) 16)
-                                            (ash (mem-read 8 (+ pay 1)) 8)
-                                            (mem-read 8 (+ pay 2)))))
+                         (write-swf-ix ix
+                           :has-bg 1
+                           :bg (logior (ash (mem-read 8 pay) 16)
+                                       (ash (mem-read 8 (+ pay 1)) 8)
+                                       (mem-read 8 (+ pay 2)))))
                         ((and (= ttype swf-tag-file-attrs) (>= tlen 4))
-                         (mem-write 32 (+ ix swf-ix-attrs) (le32 pay)))
+                         (setf (swf-ix-attrs ix) (le32 pay)))
                         ((= ttype swf-tag-do-action)
-                         (mem-write 32 (+ ix swf-ix-avm1-cnt) (+ 1 (mem-read 32 (+ ix swf-ix-avm1-cnt))))
-                         (when (= (mem-read 32 (+ ix swf-ix-avm1-ea)) 0)
-                           (mem-write 32 (+ ix swf-ix-avm1-ea) pay)
-                           (mem-write 32 (+ ix swf-ix-avm1-len) tlen)))
+                         (incf (swf-ix-avm1-cnt ix))
+                         (when (zerop (swf-ix-avm1-ea ix))
+                           (write-swf-ix ix :avm1-ea pay :avm1-len tlen)))
                         ((= ttype swf-tag-do-init-action)
-                         (mem-write 32 (+ ix swf-ix-avm1-cnt) (+ 1 (mem-read 32 (+ ix swf-ix-avm1-cnt)))))
+                         (incf (swf-ix-avm1-cnt ix)))
                         ((= ttype swf-tag-do-abc-old)
-                         (mem-write 32 (+ ix swf-ix-abc-cnt) (+ 1 (mem-read 32 (+ ix swf-ix-abc-cnt))))
-                         (when (= (mem-read 32 (+ ix swf-ix-abc-ea)) 0)
-                           (mem-write 32 (+ ix swf-ix-abc-ea) pay)
-                           (mem-write 32 (+ ix swf-ix-abc-len) tlen)
-                           (mem-write 32 (+ ix swf-ix-abc-flags) 0)))
+                         (incf (swf-ix-abc-cnt ix))
+                         (when (zerop (swf-ix-abc-ea ix))
+                           (write-swf-ix ix :abc-ea pay :abc-len tlen :abc-flags 0)))
                         ((and (= ttype swf-tag-do-abc) (>= tlen 5))
-                         (mem-write 32 (+ ix swf-ix-abc-cnt) (+ 1 (mem-read 32 (+ ix swf-ix-abc-cnt))))
+                         (incf (swf-ix-abc-cnt ix))
                          (let* ((flags (le32 pay))
                                 (nlen (cstr-len (+ pay 4) (- tlen 4)))
                                 (off (+ 4 nlen 1)))
                            (declare (type u32 flags nlen off))
-                           (when (and (<= off tlen) (= (mem-read 32 (+ ix swf-ix-abc-ea)) 0))
-                             (mem-write 32 (+ ix swf-ix-abc-ea) (+ pay off))
-                             (mem-write 32 (+ ix swf-ix-abc-len) (- tlen off))
-                             (mem-write 32 (+ ix swf-ix-abc-flags) flags))))
+                           (when (and (<= off tlen) (zerop (swf-ix-abc-ea ix)))
+                             (write-swf-ix ix :abc-ea (+ pay off) :abc-len (- tlen off) :abc-flags flags))))
                         ((= ttype swf-tag-symbol-class)
-                         (when (= (mem-read 32 (+ ix swf-ix-sym-ea)) 0)
-                           (mem-write 32 (+ ix swf-ix-sym-ea) pay)
-                           (mem-write 32 (+ ix swf-ix-sym-len) tlen))))
+                         (when (zerop (swf-ix-sym-ea ix))
+                           (write-swf-ix ix :sym-ea pay :sym-len tlen))))
                   (setq p (+ p tlen)))))
             (setq *swf-end* (+ top need))
             fmt-ok))))))
