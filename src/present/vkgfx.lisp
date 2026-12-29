@@ -439,15 +439,16 @@
 
 (defmacro present-vkgfx-texture-image
     ((ctx p g u w h d wb hb gbytes tiled-p shape-key hash-bytes x-var y-var z-var
-      &key (allow-3d nil) (check-once t) (max-texels nil) (track-stats nil))
+      &key (allow-3d nil) (allow-array nil) (check-once t) (max-texels nil) (track-stats nil))
      lin-addr-form tile-addr-form)
   "Ensure unit U's cached Vulkan image in CTX's pair-cache, detiling and uploading via PAIR-UPLOAD-BLOCKS-LE -> slot+1 or 0."
   (let* ((cv (gensym "CTX")) (pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (pc (gensym "PC"))
          (code (gensym "CODE")) (vk (gensym "VK")) (hbytes (gensym "HB")) (wv (gensym "W")) (hv (gensym "H"))
          (dv (gensym "D")) (wbv (gensym "WB")) (hbv (gensym "HBL")) (gbv (gensym "GB")) (srgb (gensym "SRGB"))
-         (flags (gensym "FL")) (addr (gensym "ADDR")) (img (gensym "IMG")) (slot (gensym "SLOT"))
+         (kd (gensym "KIND")) (ly (gensym "LAY")) (flags (gensym "FL")) (addr (gensym "ADDR"))
+         (img (gensym "IMG")) (slot (gensym "SLOT"))
          (up `(when (= (pair-upload-blocks-le (,pv ,img ,code ,wv ,hv ,dv ,wbv ,hbv ,gbv ,hbytes ,tiled-p
-                                               ,x-var ,y-var ,z-var ,@(when track-stats `(,pc)))
+                                               ,x-var ,y-var ,z-var ,(if track-stats pc nil) ,(if allow-array ly 1))
                          ,lin-addr-form ,tile-addr-form)
                        0)
                 (setf (aref (pc-tex-hash ,pc) ,slot) 0)
@@ -461,15 +462,29 @@
               (,wv ,w) (,hv ,h) (,dv ,d) (,wbv ,wb) (,hbv ,hb) (,gbv ,gbytes)
               (,addr (gfx-ref ,gv texture ,uv address))
               (,srgb (if (and (= (gfx-ref ,gv texture ,uv srgb) 7) (/= (vk-srgb-format ,vk) 0)) 1 0))
-              (,flags (logior ,@(when allow-3d `((if (= (gfx-ref ,gv texture ,uv kind) (gfx-code texture-kind d3)) 2 0)))
-                              (if ,(if allow-3d `(/= (vk-srgb-format ,vk) 0) `(= ,srgb 1)) 4 0))))
+              ,@(when allow-array
+                  `((,kd (gfx-ref ,gv texture ,uv kind))
+                    (,ly (cond ((gfx-texture-3d-p ,kd) 1)
+                               ((gfx-texture-cube-p ,kd) 6)
+                               ((or (gfx-texture-d2-array-p ,kd) (gfx-texture-cube-array-p ,kd))
+                                (max 1 (gfx-ref ,gv texture ,uv layers)))
+                               (t 1)))))
+              (,flags (logior ,@(when allow-array
+                                  `((if (or (gfx-texture-cube-p ,kd) (gfx-texture-cube-array-p ,kd)) 1 0)))
+                              ,@(when (or allow-3d allow-array)
+                                  `((if (= (gfx-ref ,gv texture ,uv kind) (gfx-code texture-kind d3)) 2 0)))
+                              (if ,(if (or allow-3d allow-array) `(/= (vk-srgb-format ,vk) 0) `(= ,srgb 1)) 4 0))))
          (declare (type vkgfx ,cv) (type present ,pv) (type gfx ,gv) (type u8 ,uv) (type pair-cache ,pc)
-                  (type u32 ,code ,vk ,hbytes ,wv ,hv ,dv ,wbv ,hbv ,gbv ,srgb ,flags) (type u64 ,addr))
+                  (type u32 ,code ,vk ,hbytes ,wv ,hv ,dv ,wbv ,hbv ,gbv ,srgb ,flags
+                        ,@(when allow-array `(,kd ,ly)))
+                  (type u64 ,addr))
          (when (or (= ,vk 0) ,@(when max-texels `((> (* ,wv ,hv) ,max-texels))))
            (return-from vkgfx-tex 0))
          (pair-texture-ensure
            (,pc ,pv ,addr ,shape-key (+ (pr-frames ,pv) 1) ,img ,slot
-            :check-once ,check-once :return-slot t :format ,vk :w ,wv :h ,hv :d ,dv :flags ,flags
+            :check-once ,check-once :return-slot t :format ,vk :w ,wv :h ,hv :d ,dv
+            ,@(when allow-array `(:layers ,ly))
+            :flags ,flags
             :hash-form (present-texture-hash (wrap 32 ,addr) ,hash-bytes)
             ,@(when track-stats `(:on-hit (setf (pc-tex-hits ,pc) (+ (pc-tex-hits ,pc) 1))))
             :on-upload-hit ,up :on-upload-new ,up))))))

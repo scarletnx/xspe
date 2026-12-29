@@ -364,13 +364,14 @@
          1))))
 
 (defmacro pair-prepare-sampled-unit
-    ((c p g u sampler-key enabled-p &key (depth-rtt nil) (color-only-rtt nil) (allow-3d nil) (allow-cube nil))
+    ((c p g u sampler-key enabled-p &key (depth-rtt nil) (color-only-rtt nil) (allow-3d nil) (allow-cube nil) (allow-array nil))
      texture-image-form)
   "Populate pair-cache C's layout, view, and sampler for unit U from abstract gfx G: RTT colour/depth target,
    cached texture image (from TEXTURE-IMAGE-FORM -> slot+1 or 0), or 1x1 dummy fallback."
   (let ((cv (gensym "PC")) (pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (skv (gensym "KEY"))
         (en (gensym "EN")) (tgt (gensym "TGT")) (img (gensym "IMG")) (vk (gensym "VK"))
-        (dp (gensym "DEPTH")) (ent (gensym "ENT")) (code (gensym "CODE")) (srgb (gensym "SRGB")) (cb (gensym "CUBE")))
+        (dp (gensym "DEPTH")) (ent (gensym "ENT")) (code (gensym "CODE")) (srgb (gensym "SRGB"))
+        (cb (gensym "CUBE")) (kd (gensym "KIND")) (vt (gensym "VT")) (ly (gensym "LY")))
     `(let* ((,cv ,c) (,pv ,p) (,gv ,g) (,uv ,u) ,@(when sampler-key `((,skv ,sampler-key))) (,en (if ,enabled-p 1 0))
             (,tgt (if (/= ,en 0)
                       (,(if color-only-rtt 'present-color-target-at 'present-target-at)
@@ -384,12 +385,18 @@
              ((/= ,tgt 0)
               (let* ((,img (aref (pr-target-image ,pv) (- ,tgt 1)))
                      (,vk (present-surface-vk-format (aref (pr-target-format ,pv) (- ,tgt 1))))
+                     ,@(when allow-array `((,kd (gfx-ref ,gv texture ,uv kind))))
                      ,@(when depth-rtt `((,dp (if (vk-depth-format-p ,vk) 1 0)))))
-                (declare (type u32 ,img ,vk ,@(when depth-rtt `(,dp))))
+                (declare (type u32 ,img ,vk ,@(when allow-array `(,kd)) ,@(when depth-rtt `(,dp))))
                 (present-sample-image ,pv ,img)
                 (setf (pc-tex-rtt ,cv) (+ (pc-tex-rtt ,cv) 1)
                       (aref (pc-views ,cv) ,uv)
-                      (pair-view-of ,cv ,pv ,img ,vk (vk-value VK_IMAGE_VIEW_TYPE_2D)
+                      (pair-view-of ,cv ,pv ,img ,vk
+                                    ,(if allow-array
+                                         `(if (gfx-texture-d2-array-p ,kd)
+                                              (vk-value VK_IMAGE_VIEW_TYPE_2D_ARRAY)
+                                              (vk-value VK_IMAGE_VIEW_TYPE_2D))
+                                         `(vk-value VK_IMAGE_VIEW_TYPE_2D))
                                     ,(if depth-rtt
                                          `(if (/= ,dp 0) (present-vk-depth-swizzle (present-tex-swizzle 0 ,gv ,uv 1))
                                               (present-tex-swizzle 0 ,gv ,uv 1))
@@ -408,11 +415,23 @@
                     (setf (pc-tex-failed ,cv) (+ (pc-tex-failed ,cv) 1) (aref (pc-views ,cv) ,uv) (pair-dummy ,cv ,pv 0))
                     (let* ((,code (gfx-ref ,gv texture ,uv format)) (,vk (aref (pc-tex-format ,cv) (- ,ent 1)))
                            (,srgb (if (and (= (gfx-ref ,gv texture ,uv srgb) 7) (/= (vk-srgb-format ,vk) 0)) 1 0))
-                           ,@(when allow-cube `((,cb (if (= (gfx-ref ,gv texture ,uv kind) (gfx-code texture-kind cube)) 1 0)))))
-                      (declare (type u32 ,code ,vk ,srgb ,@(when allow-cube `(,cb))))
+                           ,@(when allow-array
+                               `((,kd (gfx-ref ,gv texture ,uv kind))
+                                 (,vt (present-tex-view-type ,kd))
+                                 (,ly (cond ((gfx-texture-3d-p ,kd) 1)
+                                            ((gfx-texture-cube-p ,kd) 6)
+                                            ((or (gfx-texture-d2-array-p ,kd) (gfx-texture-cube-array-p ,kd))
+                                             (max 1 (gfx-ref ,gv texture ,uv layers)))
+                                            (t 1)))))
+                           ,@(when (and allow-cube (not allow-array))
+                               `((,cb (if (= (gfx-ref ,gv texture ,uv kind) (gfx-code texture-kind cube)) 1 0)))))
+                      (declare (type u32 ,code ,vk ,srgb
+                                     ,@(when allow-array `(,kd ,vt ,ly))
+                                     ,@(when (and allow-cube (not allow-array)) `(,cb))))
                       (setf (aref (pc-views ,cv) ,uv)
                             (pair-view-of ,cv ,pv (aref (pc-tex-image ,cv) (- ,ent 1)) (if (/= ,srgb 0) (vk-srgb-format ,vk) ,vk)
-                                          ,(cond (allow-3d
+                                          ,(cond (allow-array vt)
+                                                 (allow-3d
                                                   `(if (= (gfx-ref ,gv texture ,uv kind) (gfx-code texture-kind d3))
                                                        (vk-value VK_IMAGE_VIEW_TYPE_3D) (vk-value VK_IMAGE_VIEW_TYPE_2D)))
                                                  (allow-cube
@@ -420,8 +439,10 @@
                                                  (t `(vk-value VK_IMAGE_VIEW_TYPE_2D)))
                                           (present-tex-swizzle ,code ,gv ,uv 0)
                                           (vk-value VK_IMAGE_ASPECT_COLOR_BIT)
-                                          ,(if allow-cube `(gfx-ref ,gv texture ,uv levels) 1)
-                                          ,(if allow-cube `(if (/= ,cb 0) 6 1) 1))))))))
+                                          ,(if (and allow-cube (not allow-array)) `(gfx-ref ,gv texture ,uv levels) 1)
+                                          ,(cond (allow-array ly)
+                                                 (allow-cube `(if (/= ,cb 0) 6 1))
+                                                 (t 1)))))))))
        (setf (aref (pc-samplers ,cv) ,uv)
              ,(if sampler-key `(pair-sampler-key ,cv ,pv ,gv ,uv ,skv) `(pair-sampler ,cv ,pv ,gv ,uv)))
        nil)))

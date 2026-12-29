@@ -248,7 +248,10 @@
                  (ba (if (/= img 0) (ram-backing-addr img) #xFFFFFFFF))
                  (code (isa.r700:r700-gx2-format fmt)))
             (declare (type u32 w h fmt img tm pitch ba code))
-            (when (and (/= ba #xFFFFFFFF) (/= code 0) (> w 0) (> h 0) (<= w 4096) (<= h 4096))
+            (when (and (/= ba #xFFFFFFFF) (/= code 0) (> w 0) (> h 0) (<= w 4096) (<= h 4096)
+                       (or (= i 0) (= pw 0)
+                           (and (= w pw) (= h ph)
+                                (/= (logand (ash *gx2-target-mask* (* -4 i)) #xF) 0))))
               (let ((eb (isa.r700:r700-format-bytes code)))
                 (declare (type u32 eb))
                 (setf (gfx-ref g color-target i format) code
@@ -270,9 +273,13 @@
                (tm (wiiu-gx2-mem32 (wrap 32 (+ db #x30))))
                (pitch (wiiu-gx2-mem32 (wrap 32 (+ db #x3C))))
                (ba (if (/= img 0) (ram-backing-addr img) #xFFFFFFFF))
-               (dcode (isa.r700:r700-gx2-depth-format fmt)))
-          (declare (type u32 w h fmt img tm pitch ba dcode))
-          (when (and (/= ba #xFFFFFFFF) (/= dcode 0) (> w 0) (> h 0) (<= w 4096) (<= h 4096))
+               (dcode (isa.r700:r700-gx2-depth-format fmt))
+               (ds-on (logand *gx2-depth-ctl* 7)))
+          (declare (type u32 w h fmt img tm pitch ba dcode ds-on))
+          (when (and (/= ba #xFFFFFFFF) (/= dcode 0) (> w 0) (> h 0) (<= w 4096) (<= h 4096)
+                     (or (/= db-override 0) (= pw 0)
+                         (and (= w pw) (= h ph))
+                         (and (/= ds-on 0) (>= w pw) (>= h ph))))
             (setf (gfx-ref g depth-target format) dcode
                   (gfx-ref g depth-attachment address) ba
                   (gfx-ref g depth-attachment pitch) (* (max w pitch) (isa.r700:r700-format-bytes dcode))
@@ -317,15 +324,15 @@
           (gfx-ref g scissor 0 y) (min *gx2-sc-y* ph)
           (gfx-ref g scissor 0 width) (if (= *gx2-sc-w* 0) pw *gx2-sc-w*)
           (gfx-ref g scissor 0 height) (if (= *gx2-sc-h* 0) ph *gx2-sc-h*)
-          ;; Raster: PA_SU_SC_MODE_CNTL (cull_front[0], cull_back[1], face[2]);
-          ;; negative viewport height flips NDC +Y (GX2 up -> Vulkan down) and inverts winding.
+          ;; Raster: PA_SU_SC_MODE_CNTL (cull_front[0], cull_back[1], face[2]: 0=CCW, 1=CW);
+          ;; negative viewport height maps GX2 NDC +Y to screen top, preserving GX2 CCW/CW winding [DECAF].
           (gfx-ref g raster discard) 0
           (gfx-ref g raster depth-clamp) 0
           (gfx-ref g raster depth-clip) 1
           (gfx-ref g raster depth-negative-one) 1
           (gfx-ref g raster cull-mode) (logand poly 3)
           (gfx-ref g raster front-face)
-          (if (/= (logand poly 4) 0) (gfx-code front-face counter-clockwise) (gfx-code front-face clockwise))
+          (if (/= (logand poly 4) 0) (gfx-code front-face clockwise) (gfx-code front-face counter-clockwise))
           (gfx-ref g raster polygon-mode-front) (gfx-code polygon-mode fill)
           (gfx-ref g raster polygon-mode-back) (gfx-code polygon-mode fill)
           ;; Depth & stencil: DB_DEPTH_CONTROL + DB_STENCILREFMASK
@@ -410,7 +417,7 @@
            (key (present:present-mix #xCBF29CE484222325 (logior #x56530000 (ash rect-p 8)))))
       (declare (type u32 sz pva prog-va nvs nsem) (type u64 key))
       (when (or (= prog-va 0) (< sz 8)) (return-from wiiu-prepare-vs 0))
-      (setf (r700grv:r7p-be-ubo p) 1
+      (setf (r700grv:r7p-be-ubo p) 0
             (r700grv:r7p-rect-p p) (logand rect-p 1)
             (r700grv:r7p-nvs-out p) nvs
             (r700grv:r7p-nsem p) nsem)
@@ -481,7 +488,7 @@
            (key (present:present-mix #xCBF29CE484222325 #x50530000)))
       (declare (type u32 in0 in1 nin cbm sz pva prog-va) (type u64 key))
       (when (or (= prog-va 0) (< sz 8)) (return-from wiiu-prepare-ps 0))
-      (setf (r700grv:r7p-be-ubo p) 1
+      (setf (r700grv:r7p-be-ubo p) 0
             (r700grv:r7p-ps-in0 p) in0
             (r700grv:r7p-ps-in1 p) in1
             (r700grv:r7p-nps-in p) nin
@@ -738,6 +745,7 @@
          (side (isa.r700:r700-format-block-side code))
          (gbytes (isa.r700:r700-format-bytes code))
          (w (gfx-ref g texture u width)) (h (gfx-ref g texture u height)) (d (gfx-ref g texture u depth))
+         (ly (max 1 (gfx-ref g texture u layers)))
          (wb (floor (+ w side -1) side)) (hb (floor (+ h side -1) side))
          (pitch (min (max wb (aref *wiiu-tex-pitch* u)) 16384))
          (mode (gfx-ref g texture u tile-mode))
@@ -746,13 +754,13 @@
                        (ash (gfx-ref g texture u base-level) 8)
                        (ash (gfx-ref g texture u levels) 16)
                        (ash (gfx-ref g texture u base-layer) 24)
-                       (ash (gfx-ref g texture u layers) 40)))
+                       (ash ly 40)))
          (base (wrap 32 (gfx-ref g texture u address))))
-    (declare (type u32 code side gbytes w h d wb hb pitch mode swz base) (type u64 vkey))
+    (declare (type u32 code side gbytes w h d ly wb hb pitch mode swz base) (type u64 vkey))
     (present:present-vkgfx-texture-image
       (present:*vkgfx* p g u w h d wb hb gbytes (= (gfx-ref g texture u layout) (gfx-code texture-layout amd-tiled))
        (present:present-mix (present:present-mix (present:present-vk-texture-shape-key g u) swz) vkey)
-       (* pitch hb d gbytes) x y z :allow-3d t :track-stats t)
+       (* pitch hb (max d ly) gbytes) x y z :allow-3d t :allow-array t :track-stats t)
       (wrap 32 (+ base (* (+ (* z pitch hb) (* y pitch)) gbytes)))
       (wrap 32 (+ base (* z pitch hb gbytes) (isa.r700:r700-tile-offset mode (* 8 gbytes) x y pitch swz))))))
 
@@ -769,7 +777,7 @@
                                           (if (/= sva 0) (wiiu-gx2-mem32 (wrap 32 (+ sva 4))) 0))))
           (declare (type u8 u) (type u32 tva sva en) (type u64 skey))
           (present:pair-prepare-sampled-unit ((present:vgx-pc present:*vkgfx*) p g u skey (/= en 0)
-                                              :depth-rtt t :allow-3d t)
+                                              :depth-rtt t :allow-3d t :allow-array t)
             (wiiu-texture-image p g u))
           (setq mask (logior mask (ash 1 u))))))
     (dotimes (k 16)
@@ -780,7 +788,7 @@
                                           (if (/= sva 0) (wiiu-gx2-mem32 (wrap 32 (+ sva 4))) 0))))
           (declare (type u8 u) (type u32 tva sva en) (type u64 skey))
           (present:pair-prepare-sampled-unit ((present:vgx-pc present:*vkgfx*) p g u skey (/= en 0)
-                                              :depth-rtt t :allow-3d t)
+                                              :depth-rtt t :allow-3d t :allow-array t)
             (wiiu-texture-image p g u))
           (setq mask (logior mask (ash 1 u))))))
     mask))

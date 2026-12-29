@@ -73,7 +73,7 @@
   (ps-in0 0 :type u32)                                                  ; spi_ps_in_control_0
   (ps-in1 0 :type u32)                                                  ; spi_ps_in_control_1
   (cb-mask #xF :type u32)                                               ; cb_shader_mask
-  (be-ubo 1 :type u8)                                                   ; 1 = bswap32 KCache UBOs (Wii U)
+  (be-ubo 0 :type u8)                                                   ; 0 = native Latte LE UBOs [DECAF]
   (rect-p 0 :type u8)                                                   ; 1 = GX2_PRIMITIVE_MODE_RECTS
   (tex-dim (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1)
            :type (simple-array (unsigned-byte 8) (16)))                 ; per-unit GX2SurfaceDim (1=2D)
@@ -151,7 +151,7 @@
 (defparameter *r7g-kc-addr1* 0)
 (defparameter *r7g-stage* 0)
 (defparameter *r7g-tbl-base* 0)
-(defparameter *r7g-be-ubo* 1)
+(defparameter *r7g-be-ubo* 0)
 (defparameter *r7g-in-count* 0)
 (defparameter *r7g-out-count* 0)
 (defparameter *r7g-rect-on* 0)
@@ -165,7 +165,7 @@
   (setf (r7p-stage p) stage (r7p-nwords p) 0 (r7p-fs-nwords p) 0
         (r7p-nsem p) 0 (r7p-nvs-out p) 0 (r7p-nps-in p) 0
         (r7p-ps-in0 p) 0 (r7p-ps-in1 p) 0 (r7p-cb-mask p) #xF
-        (r7p-be-ubo p) 1 (r7p-rect-p p) 0
+        (r7p-be-ubo p) 0 (r7p-rect-p p) 0
         (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0
         (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0)
   (dotimes (i 32)
@@ -489,9 +489,12 @@
   (let* ((b (logand bank 15))
          (vec (+ (* addr 16) slot))
          (byte-off (* (+ (* vec 4) (logand chan 3)) 4))
+         (off-node (if (= mode 3)
+                       (grv "add" (r7g-c byte-off) (grv "shl" *r7g-al* (r7g-c 4)))
+                       (r7g-c byte-off)))
          (base (r7g-tbl-load (+ 32 b)))
-         (raw (r7g-ssbo-load (grv "add" base (r7g-c byte-off)))))
-    (declare (type u32 b vec byte-off base raw))
+         (raw (r7g-ssbo-load (grv "add" base off-node))))
+    (declare (type u32 b vec byte-off off-node base raw))
     (setf (r7p-ubo-mask p) (logior (r7p-ubo-mask p) (ash 1 b)))
     (if (/= *r7g-be-ubo* 0) (r7g-bswap32 raw) raw)))
 
@@ -1009,7 +1012,7 @@
          (off (r700-field vtx_word2 offset w2))
          (raw-eswap (r700-field vtx_word2 endian_swap w2))
          (no-stride (r700-field vtx_word2 const_buf_no_stride w2))
-         ;; GX2Set*UniformBlock writes SQ_VTX_CONSTANT with stride 16, FMT_32_32_32_32, ENDIAN_8IN32 [DECAF].
+         ;; GX2Set*UniformBlock writes SQ_VTX_CONSTANT with stride 16, FMT_32_32_32_32, ENDIAN_NONE [DECAF].
          (dfmt (if (and (/= is-ubo 0) (/= use-const 0)) 34 raw-dfmt))
          (nfmt (if (and (/= is-ubo 0) (/= use-const 0)) 1 raw-nfmt))
          (comp (if (and (/= is-ubo 0) (/= use-const 0)) 0 raw-comp))
@@ -1273,17 +1276,20 @@
                (declare (type u32 unit shadow is-ld lod-kind))
                (multiple-value-bind (sdim aflag) (r7g-tex-dim-info (aref (r7p-tex-dim p) rid))
                  (declare (type u32 sdim aflag))
-                 (let* ((flags (logior shadow aflag (if (/= is-ld 0) +shade-sample-texels+ 0)))
+                 (let* ((unnorm-p (or (/= is-ld 0) (= (r700-field tex_word1 coord_type_x w1) 0)))
+                        (flags (logior shadow aflag (if unnorm-p +shade-sample-texels+ 0)))
                         (lod-val (cond ((or (= ti 19) (= ti 27)) (r7g-c 0))
                                        ((and (= *r7g-stage* 0) (= lod-kind (gfx-code shade-lod explicit))
                                              (/= ti 17) (/= ti 25) (= is-ld 0))
                                         (r7g-c 0))
                                        ((/= is-ld 0) (grv "u2f" cw))
                                        (t cw)))
-                        (scx (if (/= is-ld 0) (grv "u2f" cx) cx))
-                        (scy (if (/= is-ld 0) (grv "u2f" cy) cy))
-                        (scz (if (/= is-ld 0) (grv "u2f" cz) cz))
-                        (scw (cond ((/= shadow 0) cz)
+                        (scx (if (/= is-ld 0) (grv "fadd" (grv "u2f" cx) (r7g-c #x3F000000)) cx))
+                        (scy (if (/= is-ld 0) (grv "fadd" (grv "u2f" cy) (r7g-c #x3F000000)) cy))
+                        (scz (cond ((and (/= shadow 0) (= sdim (gfx-code shade-dim dim-2d)) (= aflag 0)) cw)
+                                   ((/= is-ld 0) (grv "u2f" cz))
+                                   (t cz)))
+                        (scw (cond ((/= shadow 0) cw)
                                    ((and (= sdim (gfx-code shade-dim dim-cube)) (/= aflag 0)) *r7g-cube-idx*)
                                    (t (r7g-c #x3F800000))))
                         (nops (cond ((= lod-kind (gfx-code shade-lod implicit)) 4)

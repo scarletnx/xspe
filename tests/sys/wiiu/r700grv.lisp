@@ -407,7 +407,56 @@
     (let ((nw (compile-to-spv (gfx-code shade-stage vertex))))
       (chk-true "rect-spv-ok" (> nw 40))
       (chk "rect-spv-magic" (aref isel:*gs-words* 0) #x07230203)
-      (chk "rect-spv-why" isel::*grvspv-why* 0)))
+      (chk "rect-spv-why" isel::*grvspv-why* 0))
+
+    ;; 10. Native LE UBO (be-ubo=0), KCache LOCK_LOOP_INDEX (mode=3), unnormalized TEX, and SAMPLE_C Dref in W
+    (r700grv-reset-prog p 1)
+    (chk "le-ubo-default" (r7p-be-ubo p) 0)
+    (setf (r7p-nps-in p) 1
+          (aref (r7p-ps-cntl p) 0) 0
+          (aref (r7p-tex-dim p) 0) 1 ; 2D unnormalized
+          (aref (r7p-tex-dim p) 1) 5) ; 2D_ARRAY shadow
+    (let ((w (r7p-words p)))
+      ;; q0: CF_ALU(addr=4, cnt=0, KC0 bank=2 mode=3 LOCK_LOOP_INDEX addr=1)
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 4 0 :kcache-bank0 2 :kcache-mode0 3 :kcache-addr0 1)
+        (put-qword w 0 w0 w1))
+      ;; q1: CF_INST_TEX(addr=6, cnt=1) -> 2 TEX ops
+      (multiple-value-bind (w0 w1) (r700-enc-cf 6 'cf_inst_tex :count 1)
+        (put-qword w 1 w0 w1))
+      ;; q2: EXPORT_DONE PIX0(R2)
+      (multiple-value-bind (w0 w1) (r700-enc-export 0 0 2 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 2 w0 w1))
+      ;; q4: R1.x = MOV KC0[0].x (raw LE load, no bswap, offset uses AL)
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mov 1 0 128 0 :last 1)
+        (put-qword w 4 w0 w1))
+      ;; q6..7: TEX_INST_SAMPLE(16) unit 0 with coord_type_x=0 (unnormalized) -> R2
+      (setf (aref w 12) (r700-word tex_word0 :tex_inst 16 :resource_id 0 :src_gpr 0)
+            (aref w 13) (r700-word tex_word1 :dst_gpr 2 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                   :coord_type_x 0 :coord_type_y 0 :coord_type_z 1 :coord_type_w 1)
+            (aref w 14) (r700-word tex_word2 :sampler_id 0 :src_sel_x 0 :src_sel_y 1 :src_sel_z 2 :src_sel_w 3)
+            (aref w 15) 0)
+      ;; q8..9: TEX_INST_SAMPLE_C(24) unit 1 (2D_ARRAY) -> R3 (Dref comes from W=src_sel_w, not Z)
+      (setf (aref w 16) (r700-word tex_word0 :tex_inst 24 :resource_id 1 :src_gpr 0)
+            (aref w 17) (r700-word tex_word1 :dst_gpr 3 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                   :coord_type_x 1 :coord_type_y 1 :coord_type_z 1 :coord_type_w 1)
+            (aref w 18) (r700-word tex_word2 :sampler_id 1 :src_sel_x 0 :src_sel_y 1 :src_sel_z 2 :src_sel_w 3)
+            (aref w 19) 0)
+      (setf (r7p-nwords p) 20))
+    (chk "le-kcache-tex-xl" (r700grv-translate p) 1)
+    (chk "le-kcache-ubo-mask" (r7p-ubo-mask p) (ash 1 2))
+    ;; R1.x must be a direct grv "load" node (not bswap "or") when be-ubo = 0
+    (chk "le-kcache-no-bswap" (aref core:*grv-kind* (aref r700grv::*r7g-gpr* 4)) (core:grv-kind "load"))
+    ;; Unit 0 must have +shade-sample-texels+ set from coord_type_x=0
+    (chk-true "unnorm-texels-flag" (/= (logand (aref (core:sif-sampler-flags r700grv:*r700grv-iface*) 0)
+                                               core:+shade-sample-texels+) 0))
+    ;; Unit 1 must have shadow + array flags set and compile cleanly to SPIR-V
+    (chk-true "shadow-arr-flags"
+              (= (logand (aref (core:sif-sampler-flags r700grv:*r700grv-iface*) 1)
+                         (logior core:+shade-sample-shadow+ core:+shade-sample-array+))
+                 (logior core:+shade-sample-shadow+ core:+shade-sample-array+)))
+    (let ((nw (compile-to-spv (gfx-code shade-stage fragment))))
+      (chk-true "le-kcache-tex-spv-ok" (> nw 20))
+      (chk "le-kcache-tex-spv-why" isel::*grvspv-why* 0)))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 
