@@ -114,6 +114,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/rules.lisp
     ${CMAKE_CURRENT_LIST_DIR}/holes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bytefn.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bytecontrol.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gf2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/veccover.lisp
     ${CMAKE_CURRENT_LIST_DIR}/stoke.lisp
