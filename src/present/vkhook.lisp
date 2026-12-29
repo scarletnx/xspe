@@ -15,7 +15,7 @@
   `(host-vkp-put-guest-strided ,at ,ea ,count ,stride ,bytes ,step ,swap))
 (defmacro rh-put-constants (at words bytes) `(host-vkp-put-constants ,at ,words ,bytes))
 (defmacro rh-put-indices (at ea count wide restart restart-index)
-  "the guest's COUNT indices as u32 at AT -> the largest, #xFFFFFFFF when they do not fit"
+  "the guest's COUNT indices as u32 at AT -> the largest, the smallest in the high word; all ones when they do not fit"
   `(host-vkp-put-indices ,at ,ea ,count ,wide ,restart ,restart-index))
 (defmacro rh-put-quad-indices (at quads first) `(host-vkp-put-quad-indices ,at ,quads ,first))
 

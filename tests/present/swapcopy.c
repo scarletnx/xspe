@@ -74,7 +74,8 @@ int main(void)
 					}
 	}
 	for (n = 0; n < 8 * 68; n++) {
-		uint32_t wide = n & 1, restart = n >> 1 & 1, odd = n >> 2 & 1, count = n >> 3, size = wide ? 4 : 2, k, largest = 0, r;
+		uint32_t wide = n & 1, restart = n >> 1 & 1, odd = n >> 2 & 1, count = n >> 3, size = wide ? 4 : 2, k, largest = 0, smallest = 0xFFFFFFFFu;
+		uint64_t r;
 		uint32_t ones = wide ? 0xFFFFFFFFu : 0xFFFFu, again = odd ? 0x0102u : ones;
 		static uint8_t from[68 * 4 + 1];
 		for (k = 0; k < count * size; k++)
@@ -95,12 +96,16 @@ int main(void)
 				v = 0xFFFFFFFFu;
 			else if (v != 0xFFFFFFFFu && v > largest)
 				largest = v;
+			if (v < smallest)
+				smallest = v;
 			memcpy(want + 4 * k, &v, 4);
 		}
 		r = swap_copy_indices(got, from + 1, count, wide, restart, again);
-		if (r != largest || memcmp(want, got, sizeof want)) {
-			printf("indices: %u of %u bytes, restart %u at %08X: the largest is %08X, the reference %08X%s\n", count, size,
-				restart, again, r, largest, memcmp(want, got, sizeof want) ? ", and the copies differ" : "");
+		if (smallest > largest)
+			smallest = 0;
+		if (r != ((uint64_t)smallest << 32 | largest) || memcmp(want, got, sizeof want)) {
+			printf("indices: %u of %u bytes, restart %u at %08X: %08X to %08X, the reference %08X to %08X%s\n", count, size,
+				restart, again, (uint32_t)(r >> 32), (uint32_t)r, smallest, largest, memcmp(want, got, sizeof want) ? ", and the copies differ" : "");
 			return 1;
 		}
 	}

@@ -938,7 +938,7 @@
 
 (defun present-replay-commit-draw (p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask)
   (declare (type present p) (type gfx g pg) (type u8 topology listed)
-           (type u32 indices index-count count first-sub vertex-offset tex-mask)
+           (type u32 indices index-count count first-sub tex-mask) (type s32 vertex-offset)
            (ignore p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask))
   0)
 

@@ -164,12 +164,13 @@ static inline uint16_t from_be16(uint16_t v)
 }
 
 /* COUNT big-endian indices of FROM, 4 bytes each when WIDE else 2, into TO as u32, RESTART_INDEX as all ones when
-   RESTART -> the largest other index but all ones (0 for none). An index that is all ones takes part as 0, so the
-   loops have no branch and both compilers vectorize them. */
-static inline uint32_t swap_copy_indices(uint8_t *restrict to, const uint8_t *restrict from, uint32_t count,
+   RESTART -> the largest other index but all ones in the low word, the smallest in the high word (0 and 0 for none).
+   An index that is all ones takes part in the largest as 0, and in the smallest as itself, so the loops have no
+   branch and both compilers vectorize them. */
+static inline uint64_t swap_copy_indices(uint8_t *restrict to, const uint8_t *restrict from, uint32_t count,
 	uint32_t wide, uint32_t restart, uint32_t restart_index)
 {
-	uint32_t largest = 0, k, none = restart ? restart_index : 0xFFFFFFFFu;
+	uint32_t largest = 0, smallest = 0xFFFFFFFFu, k, none = restart ? restart_index : 0xFFFFFFFFu;
 #define SWAP_INDICES(TYPE, VALUE) \
 	for (k = 0; k < count; k++) { \
 		TYPE v; \
@@ -179,6 +180,7 @@ static inline uint32_t swap_copy_indices(uint8_t *restrict to, const uint8_t *re
 		i = i == none ? 0xFFFFFFFFu : i; \
 		known = i == 0xFFFFFFFFu ? 0u : i; \
 		largest = known > largest ? known : largest; \
+		smallest = i < smallest ? i : smallest; \
 		memcpy(to + 4u * (size_t)k, &i, 4); \
 	}
 	if (wide)
@@ -186,7 +188,7 @@ static inline uint32_t swap_copy_indices(uint8_t *restrict to, const uint8_t *re
 	else
 		SWAP_INDICES(uint16_t, from_be16)
 #undef SWAP_INDICES
-	return largest;
+	return (uint64_t)(smallest == 0xFFFFFFFFu ? 0u : smallest) << 32 | largest;
 }
 
 #endif

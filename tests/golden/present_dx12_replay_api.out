@@ -34,9 +34,9 @@ ok put-guest-strided src overflow no-op
 ok put-guest-strided dst span u32 overflow no-op
 ok put-constants first 2 words
 ok put-constants last word and zero-fill past 1872
-ok put-indices 16-bit largest
+ok put-indices 16-bit smallest and largest
 ok put-indices 16-bit words
-ok put-indices 32-bit largest
+ok put-indices 32-bit smallest and largest
 ok put-indices 32-bit words
 ok put-indices count overflow
 ok put-indices src overflow

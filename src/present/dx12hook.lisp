@@ -68,20 +68,21 @@
   nil)
 
 (defun present-dx12-put-indices (at ea count wide restart restart-index)
-  "Upload COUNT big-endian guest indices at EA (WIDE=1: u32, else u16) as u32 at AT -> largest or #xFFFFFFFF."
+  "Upload COUNT big-endian guest indices at EA (WIDE=1: u32, else u16) as u32 at AT -> the largest in
+   the low word, the smallest in the high word (0 and 0 for none), all ones when they do not fit."
   (declare (type u32 at ea count wide restart restart-index))
   (let ((size (if (/= wide 0) 4 2))
-        (largest 0))
-    (declare (type u32 size largest))
+        (largest 0) (smallest #xFFFFFFFF))
+    (declare (type u32 size largest smallest))
     (when (or (> (* (the u64 count) 4) #xFFFFFFFF)
               (> (+ (the u64 ea) (* (the u64 count) size)) #x100000000))
-      (return-from present-dx12-put-indices #xFFFFFFFF))
-    (dotimes (k count largest)
+      (return-from present-dx12-put-indices #xFFFFFFFFFFFFFFFF))
+    (dotimes (k count (logior largest (ash (min largest smallest) 32)))
       (let* ((src (wrap 32 (+ ea (* k size))))
              (idx (if (/= wide 0) (mem-read 32 src :be) (mem-read 16 src :be))))
         (declare (type u32 src idx))
         (cond ((and (/= restart 0) (= idx restart-index)) (setq idx #xFFFFFFFF))
-              ((and (/= idx #xFFFFFFFF) (> idx largest)) (setq largest idx)))
+              ((/= idx #xFFFFFFFF) (setq largest (max largest idx) smallest (min smallest idx))))
         (host-dx12p-put32 (wrap 32 (+ at (* 4 k))) idx)))))
 
 (defun present-dx12-put-quad-indices (at quads first)
@@ -212,7 +213,7 @@
   `(present-dx12-put-guest-strided ,at ,ea ,count ,stride ,bytes ,step ,swap))
 (defmacro rh-put-constants (at words bytes) `(present-dx12-put-constants ,at ,words ,bytes))
 (defmacro rh-put-indices (at ea count wide restart restart-index)
-  "the guest's COUNT indices as u32 at AT -> the largest, #xFFFFFFFF when they do not fit"
+  "the guest's COUNT indices as u32 at AT -> the largest, the smallest in the high word; all ones when they do not fit"
   `(present-dx12-put-indices ,at ,ea ,count ,wide ,restart ,restart-index))
 (defmacro rh-put-quad-indices (at quads first) `(present-dx12-put-quad-indices ,at ,quads ,first))
 

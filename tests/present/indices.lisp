@@ -1,8 +1,9 @@
 ;; frame.lisp's triangle and quad drawn from index arrays: the triangle from
 ;; u16 indices, the quad as a strip from u32 indices ending with the restart
-;; index. Each index array goes to the upload buffer in one host call
-;; (host-vkp-put-indices), which finds the largest index (the restart index
-;; not counted). Lowered with the vulkan resolute (tests/present/gpu.cmake) it
+;; index. The strip's indices are 1 2 4 3 and the vertex base index 2, so it
+;; draws vertices 3 to 6 and only those go to the upload buffer. Each index
+;; array goes there in one host call (host-vkp-put-indices), which finds the
+;; smallest and the largest index (the restart index not counted). Lowered with the vulkan resolute (tests/present/gpu.cmake) it
 ;; renders offscreen on the real device and prints the same pixels as
 ;; frame.lisp; in ECL and ctil --eval (trace.lisp) the reference device
 ;; traces the calls instead.
@@ -61,10 +62,12 @@
       ;; a red triangle over the top left half from u16 indices 0 1 2 (main memory, offset #x100200)
       (NV4097_SET_INDEX_ARRAY_ADDRESS #x100200 #x11)
       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_INDEX_ARRAY ,(ash 2 24)) (NV4097_SET_BEGIN_END 0)
-      ;; a green quad at the bottom right, a strip from u32 indices 3 4 6 5 and the restart index (offset #x100210)
+      ;; a green quad at the bottom right, a strip from u32 indices 1 2 4 3, 2 added to each, and the restart index
+      ;; (offset #x100210)
       (NV4097_SET_RESTART_INDEX_ENABLE 1) (NV4097_SET_RESTART_INDEX #xFFFFFFFF)
-      (NV4097_SET_INDEX_ARRAY_ADDRESS #x100210 #x01)
+      (NV4097_SET_INDEX_ARRAY_ADDRESS #x100210 #x01) (NV4097_SET_VERTEX_DATA_BASE_INDEX 2)
       (NV4097_SET_BEGIN_END 6) (NV4097_DRAW_INDEX_ARRAY ,(ash 4 24)) (NV4097_SET_BEGIN_END 0)
+      (NV4097_SET_VERTEX_DATA_BASE_INDEX 0)
       (NV4097_SET_RESTART_INDEX_ENABLE 0)
       ;; arrays off, a blue quad at the bottom middle: the colour set once (DATA4UB_M, x in the
       ;; low byte), each position by DATA3F_M, whose last word makes the vertex
@@ -118,8 +121,8 @@
     (dotimes (i 28) (mem-write 32 (+ +io+ #x100000 (* 4 i)) (aref *positions* i)))
     (dotimes (i 7) (mem-write 32 (+ +io+ #x100100 (* 4 i)) (aref *colours* i)))
     (mem-write 16 (+ +io+ #x100200) 0) (mem-write 16 (+ +io+ #x100202) 1) (mem-write 16 (+ +io+ #x100204) 2)
-    (mem-write 32 (+ +io+ #x100210) 3) (mem-write 32 (+ +io+ #x100214) 4) (mem-write 32 (+ +io+ #x100218) 6)
-    (mem-write 32 (+ +io+ #x10021C) 5) (mem-write 32 (+ +io+ #x100220) #xFFFFFFFF)
+    (mem-write 32 (+ +io+ #x100210) 1) (mem-write 32 (+ +io+ #x100214) 2) (mem-write 32 (+ +io+ #x100218) 4)
+    (mem-write 32 (+ +io+ #x10021C) 3) (mem-write 32 (+ +io+ #x100220) #xFFFFFFFF)
     (dotimes (i 4) (mem-write 32 (+ #xC0020000 (* 4 i)) (aref *fragment-program* i)))
     (dotimes (i (length *frame*)) (mem-write 32 (+ +io+ #x1000 (* 4 i)) (aref *frame* i)))
     (mem-write 32 (+ +control+ 4) #x1000)

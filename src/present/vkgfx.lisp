@@ -1101,7 +1101,7 @@
 (defun present-vkgfx-commit-draw (ctx p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask)
   "bind pipeline, pass-sized dynamic state, VBs, textures, and emit draw/draw-indexed -> 1 ok, 0 skipped"
   (declare (type vkgfx ctx) (type present p) (type gfx g pg) (type u8 topology) (type u1 listed)
-           (type u32 indices index-count count first-sub vertex-offset tex-mask))
+           (type u32 indices index-count count first-sub tex-mask) (type s32 vertex-offset))
   (let ((a *present-arena*) (cb (pr-cb p)))
     (setf (gfx-ref pg primitive topology) topology
           (gfx-ref pg primitive patch-points) (gfx-ref g primitive patch-points))
@@ -1887,7 +1887,7 @@
 
 (defun present-replay-commit-draw (p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask)
   (declare (type present p) (type gfx g pg) (type u8 topology listed)
-           (type u32 indices index-count count first-sub vertex-offset tex-mask))
+           (type u32 indices index-count count first-sub tex-mask) (type s32 vertex-offset))
   (present-vkgfx-commit-draw *vkgfx* p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask))
 
 (defun present-replay-record-readback (p slot bpp write-back)

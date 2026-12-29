@@ -332,16 +332,16 @@
 
 ;; COUNT indices of guest memory at EA, big-endian, 4 bytes each when WIDE is 1
 ;; else 2, into the upload buffer at OFFSET as u32, RESTART-INDEX as all ones
-;; when RESTART is 1 -> the largest other index but all ones (0 for none), #xFFFFFFFF when
-;; they do not fit: a draw's index array in one call
-(defhost host-vkp-put-indices ((offset u32) (ea u32) (count u32) (wide u32) (restart u32) (restart-index u32)) u32
+;; when RESTART is 1 -> the largest other index but all ones in the low word, the smallest in the high
+;; word (0 and 0 for none), all ones when they do not fit: a draw's index array in one call
+(defhost host-vkp-put-indices ((offset u32) (ea u32) (count u32) (wide u32) (restart u32) (restart-index u32)) u64
   (present-ref-trace "put-indices" offset ea count wide restart restart-index)
-  (let ((largest 0))
+  (let ((largest 0) (smallest #xFFFFFFFF))
     (dotimes (k count)
       (let ((i (if (= wide 1) (mem-read 32 (wrap 32 (+ ea (* 4 k)))) (mem-read 16 (wrap 32 (+ ea (* 2 k)))))))
         (unless (or (= i #xFFFFFFFF) (and (= restart 1) (= i restart-index)))
-          (setq largest (max largest i)))))
-    largest))
+          (setq largest (max largest i) smallest (min smallest i)))))
+    (logior largest (ash (min largest smallest) 32))))
 
 ;; QUAD-COUNT sequential quad-list quads from vertex FIRST expanded into 6 * QUAD-COUNT u32
 ;; triangle-list indices (0, 1, 2, 0, 2, 3 per quad) at OFFSET -> 0, or -1 if they do not fit

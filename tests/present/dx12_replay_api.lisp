@@ -73,23 +73,23 @@
       (mem-write 16 src16 3 :be)
       (mem-write 16 (+ src16 2) #xFFFF :be)
       (mem-write 16 (+ src16 4) 7 :be)
-      (check "put-indices 16-bit largest"
-             (present-dx12-put-indices 8000 src16 3 0 1 #xFFFF) 7)
+      (check "put-indices 16-bit smallest and largest"
+             (present-dx12-put-indices 8000 src16 3 0 1 #xFFFF) #x300000007)
       (check "put-indices 16-bit words"
              (list (upload-u32 8000) (upload-u32 8004) (upload-u32 8008))
              '(3 #xFFFFFFFF 7))
       (mem-write 32 src32 #x10 :be)
       (mem-write 32 (+ src32 4) #x20 :be)
       (mem-write 32 (+ src32 8) #x12345678 :be)
-      (check "put-indices 32-bit largest"
-             (present-dx12-put-indices 8064 src32 3 1 1 #x12345678) #x20)
+      (check "put-indices 32-bit smallest and largest"
+             (present-dx12-put-indices 8064 src32 3 1 1 #x12345678) #x1000000020)
       (check "put-indices 32-bit words"
              (list (upload-u32 8064) (upload-u32 8068) (upload-u32 8072))
              '(#x10 #x20 #xFFFFFFFF))
       (check "put-indices count overflow"
-             (present-dx12-put-indices 8064 src32 #x40000000 1 0 0) #xFFFFFFFF)
+             (present-dx12-put-indices 8064 src32 #x40000000 1 0 0) #xFFFFFFFFFFFFFFFF)
       (check "put-indices src overflow"
-             (present-dx12-put-indices 8064 #xFFFFFFFC 2 1 0 0) #xFFFFFFFF))
+             (present-dx12-put-indices 8064 #xFFFFFFFC 2 1 0 0) #xFFFFFFFFFFFFFFFF))
     ;; put-quad-indices: expansion + overflow
     (check "put-quad-indices ok" (present-dx12-put-quad-indices 8128 2 10) 0)
     (check "put-quad-indices words"

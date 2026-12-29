@@ -6744,9 +6744,10 @@ void CTIL_N(host_vkp_put_guest)(uint32_t offset, uint32_t ea, uint32_t bytes, ui
 }
 
 /* COUNT indices of guest memory at EA, big-endian, 4 bytes each when WIDE else 2, into the upload buffer at OFFSET as
-   u32, RESTART_INDEX as all ones when RESTART -> the largest other index but all ones (0 for none), 0xFFFFFFFF when they do not fit:
-   a draw's index array in one call rather than a call an index */
-uint32_t CTIL_N(host_vkp_put_indices)(uint32_t offset, uint32_t ea, uint32_t count, uint32_t wide, uint32_t restart,
+   u32, RESTART_INDEX as all ones when RESTART -> the largest other index but all ones in the low word, the smallest in
+   the high word (0 and 0 for none), all ones when they do not fit: a draw's index array in one call rather than a call
+   an index */
+uint64_t CTIL_N(host_vkp_put_indices)(uint32_t offset, uint32_t ea, uint32_t count, uint32_t wide, uint32_t restart,
 	uint32_t restart_index)
 {
 	return guest_put_indices(up_at, offset, ea, count, wide, restart, restart_index);

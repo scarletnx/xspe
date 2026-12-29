@@ -15,18 +15,19 @@
 typedef uint8_t *(*guest_put_up)(uint32_t offset, uint32_t bytes);
 
 /* COUNT indices of guest memory at EA, big-endian, 4 bytes each when WIDE else 2, at OFFSET as u32, RESTART_INDEX as
-   all ones when RESTART -> the largest other index but all ones (0 for none), 0xFFFFFFFF when they do not fit */
-static inline uint32_t guest_put_indices(guest_put_up up, uint32_t offset, uint32_t ea, uint32_t count, uint32_t wide,
+   all ones when RESTART -> the largest other index but all ones in the low word, the smallest in the high word (0 and
+   0 for none), all ones when they do not fit */
+static inline uint64_t guest_put_indices(guest_put_up up, uint32_t offset, uint32_t ea, uint32_t count, uint32_t wide,
 	uint32_t restart, uint32_t restart_index)
 {
-	uint32_t size = wide ? 4 : 2, largest = 0, k;
+	uint32_t size = wide ? 4 : 2, largest = 0, smallest = 0xFFFFFFFFu, k;
 	const uint8_t *s;
 	uint8_t *q;
 	if ((uint64_t)count * 4 > 0xFFFFFFFFull || (uint64_t)ea + (uint64_t)count * size > 0x100000000ull)
-		return 0xFFFFFFFFu;
+		return UINT64_MAX;
 	q = up(offset, count * 4);
 	if (!q)
-		return 0xFFFFFFFFu;
+		return UINT64_MAX;
 	s = CTIL_N(mem_span)(ea, count * size);
 	if (__builtin_expect(s != NULL, 1))
 		return swap_copy_indices(q, s, count, wide, restart, restart_index);
@@ -36,9 +37,11 @@ static inline uint32_t guest_put_indices(guest_put_up up, uint32_t offset, uint3
 			i = 0xFFFFFFFFu;
 		else if (i != 0xFFFFFFFFu && i > largest)
 			largest = i;
+		if (i < smallest)
+			smallest = i;
 		memcpy(q + 4 * (size_t)k, &i, 4);
 	}
-	return largest;
+	return (uint64_t)(smallest == 0xFFFFFFFFu ? 0u : smallest) << 32 | largest;
 }
 
 /* QUAD_COUNT sequential quad-list quads from vertex FIRST expanded into 6 * QUAD_COUNT u32 triangle-list indices
