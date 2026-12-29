@@ -4028,5 +4028,36 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch26 expected exit 42, got ${st}")
         endif()
+
+        # 43. Batch 27: out-of-line definition of an in-class inline conversion operator inherits STB_WEAK across TUs
+        file(WRITE "${OUT}/cxx_batch27_h.hpp" [=[
+struct B27View {
+    int n;
+    inline operator int() const noexcept;
+};
+B27View::operator int() const noexcept { return n; }
+]=])
+        file(WRITE "${OUT}/cxx_batch27_tu2.cpp" [=[
+#include "cxx_batch27_h.hpp"
+int b27_other(B27View v) { return (int)v; }
+]=])
+        file(WRITE "${OUT}/cxx_batch27.cpp" [=[
+#include "cxx_batch27_h.hpp"
+int b27_other(B27View v);
+int main() {
+    B27View a{19}, b{23};
+    return (int)a + b27_other(b);
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch27_tu2.o"
+                        "${OUT}/cxx_batch27_tu2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch27.o"
+                        "${OUT}/cxx_batch27.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch27.o" "${OUT}/cxx_batch27_tu2.o"
+                        -o "${OUT}/cxx_batch27" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch27" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch27 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
