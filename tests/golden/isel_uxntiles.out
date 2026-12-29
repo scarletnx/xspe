@@ -124,3 +124,4 @@ another register: NIL
 a byte above the pointer: NIL
 a removed byte not read: NIL
 raw (wrap 8 (+ s1 0)), body (wrap 8 s1)
+[exit 0]
