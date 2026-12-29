@@ -25,6 +25,13 @@ vmaxnm.f32 d0, d1, d2: undefined             0000000000000001
 crc32b r0, r1, r2: undefined                 0000000000000001
 aese.8 q0, q1: undefined                     0000000000000001
 vmull.p64 q0, d2, d3: undefined              0000000000000001
+ldr.w r1, [pc, #-8]                          0000000066666667
+ldrb.w r1, [pc, #-8]                         0000000000000067
+ldrsh.w r1, [pc, #-8]                        0000000000006667
+pld [pc, #-15]: a hint                       0000000000000000
+ldrsh.w pc, [pc, #-8]: a hint                0000000000000000
+ldrh.w pc, [pc, #-0xE08]: unpredictable      0000000000000002
+ldr.w r1, [pc, #-0xE08]                      0000000000001234
 477 A32 encodings, 432 with semantics
 462 T32 encodings, 417 with semantics
 81 T16 encodings, 81 with semantics

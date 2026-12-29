@@ -164,9 +164,9 @@
     (mem-write 32 count n :le)
     0))
 
-;; SceKernelModuleInfo (#x1B8 bytes): size 0, handle 4, flags 8, name #xC (28), ... tls #x58..#x64,
-;; module_start #x68, module_stop #x6C, exidx and extab #x70..#x7C, segments from #x84 (24 bytes each: size,
-;; perms, vaddr, memsz, flags, res)
+;; SceKernelModuleInfo (#x1B8 bytes, vita-headers psp2/kernel/modulemgr.h), handle at 4, name at #xC (28),
+;; module_start #x2C, module_stop #x30, exidx and extab #x38..#x44, tls #x48..#x50, four segments from
+;; #x154 (24 bytes each: size, perms, vaddr, memsz, filesz, res)
 (defun module-info-write (m info)
   "module M's SceKernelModuleInfo at INFO"
   (declare (type u32 m info))
@@ -174,19 +174,22 @@
   (mem-write 32 info #x1B8 :le)
   (mem-write 32 (+ info 4) (module-uid m) :le)
   (guest-move (+ info #xC) (aref *mod-name* m) (cstr-len (aref *mod-name* m) 27))
-  (mem-write 32 (+ info #x5C) (aref *mod-tls-image* m) :le)
-  (mem-write 32 (+ info #x60) (aref *mod-tls-filesz* m) :le)
-  (mem-write 32 (+ info #x64) (aref *mod-tls-memsz* m) :le)
-  (mem-write 32 (+ info #x68) (aref *mod-start* m) :le)
-  (mem-write 32 (+ info #x6C) (aref *mod-stop* m) :le)
+  (mem-write 32 (+ info #x2C) (aref *mod-start* m) :le)
+  (mem-write 32 (+ info #x30) (aref *mod-stop* m) :le)
+  ;; the unwinder finds its tables through these
+  (dotimes (i 4) (mem-write 32 (+ info #x38 (* 4 i)) (info-field m (+ #x4C (* 4 i))) :le))
+  (mem-write 32 (+ info #x48) (aref *mod-tls-image* m) :le)
+  (mem-write 32 (+ info #x4C) (aref *mod-tls-filesz* m) :le)
+  (mem-write 32 (+ info #x50) (aref *mod-tls-memsz* m) :le)
   (let ((k 0))
     (declare (type u32 k))
     (dotimes (i 16)
       (let ((b (aref *modseg-base* (+ (* m 16) i))))
         (when (and (/= b 0) (< k 4))
-          (let ((s (+ info #x84 (* 24 k))))
+          (let ((s (+ info #x154 (* 24 k))))
             (mem-write 32 s 24 :le)
             (mem-write 32 (+ s 8) b :le)
+            (mem-write 32 (+ s 12) (aref *modseg-size* (+ (* m 16) i)) :le)
             (setq k (+ k 1)))))))
   0)
 
