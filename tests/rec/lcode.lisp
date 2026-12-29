@@ -16,8 +16,8 @@
 ;; the build's table of SPU local code (spux86.lisp: define-local-code
 ;; isa.spu::spu, its words read by spu-rec-fetch)
 
-(declaim (type (simple-array isa.spu:spu (3)) *cpus*))
-(defparameter *cpus* (let ((v (make-array 3))) (dotimes (i 3 v) (setf (aref v i) (isa.spu:make-spu)))))
+(declaim (type (simple-array isa.spu:spu (4)) *cpus*))
+(defparameter *cpus* (let ((v (make-array 4))) (dotimes (i 4 v) (setf (aref v i) (isa.spu:make-spu)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun sublis-spu (x)
@@ -77,6 +77,25 @@
       (setf (aref *rec-code* 0) #xC3)
       (setq *rec-pos* 1)
       (setq s (lcode-commit inst ls +org+ (if (= (spu-rec-fetch ls +org+) (aref *job-a* 0)) 3 4) 0 3)))
+    s))
+
+(defun block-compared (inst pc n)
+  "the block of INST at PC as a machine finds it whose writers tell nothing (VU1's micro memory): what the table
+   gives is compared with the memory, and when it differs its pages are said to be written and it is found again;
+   translated (a RET) with N words when the table has none -> its slot"
+  (declare (type u32 inst pc n))
+  (let* ((ls (isa.spu:spu-ls (aref *cpus* inst))) (s (lcode-find inst ls pc)))
+    (declare (type u32 s))
+    (when (and (/= s +lcode-none+) (not (lcode-same-p s ls pc)))
+      (lcode-bump-pages inst (lcode-range-pages pc (* 4 (aref *lcode-len* s))))
+      (setq s (lcode-find inst ls pc)))
+    (when (= s +lcode-none+)
+      (setf (aref *rec-code* 0) #xC3)
+      (setq *rec-pos* 1)
+      (setq s (lcode-commit inst ls pc n 0 3)))
+    (host-write-udec (aref *lcode-len* s)) (host-write-string " words, ")
+    (host-write-string (if (lcode-same-p s ls pc) "the memory's" "NOT the memory's"))
+    (host-newline)
     s))
 
 (defun show (inst s)
@@ -174,6 +193,17 @@
   (host-write-string "A, its page not written") (show 2 (block-at 2))
   (host-write-string "C, its page written") (show 2 (block-c 2))
   (host-write-string "C again") (show 2 (block-c 2))
+  ;; SPU 3: nobody tells the table that B's third word is another one. The block that begins there is found first and
+  ;; is code of the same page; B's old block must not be taken for the memory's because the page holds its image
+  (load-job 3 1 0)
+  (host-write-string "B in SPU 3: ") (block-compared 3 +org+ 4)
+  (isa.spu:spu-ls-store (aref *cpus* 3) (+ +org+ 8) 4 (aref *job-a* 0))
+  (host-write-string "its third word changed, the block there: ") (block-compared 3 (+ +org+ 8) 2)
+  (host-write-string "B's place again: ") (block-compared 3 +org+ 4)
+  (host-write-string "the block at the third word again: ") (block-compared 3 (+ +org+ 8) 2)
+  (load-job 3 1 0)
+  (host-write-string "B's third word back, B's place: ") (block-compared 3 +org+ 4)
+  (host-write-string "the block at the third word: ") (block-compared 3 (+ +org+ 8) 2)
   ;; every block dropped (a full region, a loaded state): the table follows
   (rec-reset)
   (host-write-string "after rec-reset") (show 0 (block-at 0)))
