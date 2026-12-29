@@ -8,7 +8,9 @@
 
 (in-package :present)
 
-(defmacro pair-modules () 64)
+(defmacro pair-modules () 1024)
+(defmacro pair-mod-ht-cap () 2048)
+(defmacro pair-mod-ht-mask () 2047)
 (defmacro pair-textures () 1024)
 (defmacro pair-tex-ht-cap () 2048)
 (defmacro pair-tex-ht-mask () 2047)
@@ -20,8 +22,10 @@
 (defmacro pair-cs-pipes () 64)
 
 (defstruct (pair-cache (:conc-name pc-))
-  (mod-key (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
-  (mod-handle (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
+  (mod-key (make-array 1024 :element-type 'u64 :initial-element 0) :type (simple-array u64 (1024)))
+  (mod-handle (make-array 1024 :element-type 'u64 :initial-element 0) :type (simple-array u64 (1024)))
+  (mod-ht (make-array 2048 :element-type 'u32 :initial-element 1024) :type (simple-array u32 (2048)))
+  (mod-last 1024 :type u32)
   (mod-count 0 :type u32) (mod-next 0 :type u32)
   (cs-key (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
   (cs-pipe (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
@@ -70,6 +74,14 @@
   (main-addrs (make-array 8 :element-type 'u64 :initial-element 0) :type (simple-array u64 (8)))
   (main-count 0 :type u32))
 
+(defun pair-mod-ht-reset (c)
+  "Clear PC-MOD-HT and MRU hint on C."
+  (declare (type pair-cache c))
+  (setf (pc-mod-last c) (pair-modules))
+  (let ((ht (pc-mod-ht c)))
+    (dotimes (b (pair-mod-ht-cap)) (setf (aref ht b) (pair-modules))))
+  nil)
+
 (defun pair-tex-ht-reset (c)
   "Clear PC-TEX-HT and MRU hint on C."
   (declare (type pair-cache c))
@@ -94,6 +106,7 @@
         (pc-tex-rtt c) 0 (pc-tex-full c) 0 (pc-tex-failed c) 0
         (pc-smp-count c) 0 (pc-smp-next c) 0 (pc-view-count c) 0 (pc-view-next c) 0 (pc-dummy c) 0
         (pc-vb-count c) 0 (pc-main-count c) 0)
+  (pair-mod-ht-reset c)
   (pair-tex-ht-reset c)
   (pair-view-ht-reset c)
   (dotimes (i 64) (setf (aref (pc-va-offset c) i) #xFFFFFFFF))
@@ -123,6 +136,7 @@
         (pc-tex-uploads c) 0 (pc-tex-hits c) 0
         (pc-tex-rtt c) 0 (pc-tex-full c) 0 (pc-tex-failed c) 0
         (pc-smp-count c) 0 (pc-dummy c) 0)
+  (pair-mod-ht-reset c)
   (pair-tex-ht-reset c)
   (pair-view-ht-reset c)
   nil)
