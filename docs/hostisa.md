@@ -894,7 +894,9 @@ picks `ntsync` on native Linux (with `<linux/ntsync.h>` and
 host threads are present, setting the `:sync-ntsync` build switch and
 loading `src/hostisa/wait/ntsync.lisp` into the build's concurrency
 profile. At startup in host mode, `sched-conc-calibrate` runs one shared
-two-thread cross-thread wake probe for both `pthread_cond` and (when
+two-thread cross-thread wake probe for both the scheduler's own sleep
+(`HOST-SCHED-WAIT`: a word on Linux, Android and FreeBSD,
+`src/hostisa/wait/wordbody.lisp`; a condition variable elsewhere) and (when
 built with `:sync-ntsync`) `/dev/ntsync` to feed `*sched-conc-table*`.
 On Windows NT (`unix:Windows`, `win32>=500`), `-DXSPE_SYNC_HOST=nt_raw`
 (and `-DXSPE_WAIT_HOST=nt_raw`) selects direct `ntdll.dll` calls

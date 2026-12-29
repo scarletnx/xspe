@@ -466,6 +466,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         list(APPEND xspe_host_layers ${PROJECT_SOURCE_DIR}/src/hostisa/platform/winbody.lisp)
     else()
         list(APPEND xspe_host_layers ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unixbody.lisp)
+        # the scheduler's host threads sleep on a word where the host has a call for that, and else on unix.c's
+        # condition variables
+        list(APPEND xspe_host_layers ${XSPE_WORD_WAIT_LISP})
     endif()
     if(xspe_gpu_none)
         list(APPEND xspe_host_layers ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/none.lisp)

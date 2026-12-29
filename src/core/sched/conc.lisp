@@ -495,7 +495,7 @@
 
 (defun sched-conc-probe-worker ()
   "Temporary calibration worker spawned by SCHED-CONC-PROBE-WAKES: echoes cross-thread wakes
-   on pthread_cond (cmd=1) and /dev/ntsync (cmd=2, when built with :sync-ntsync) until cmd=3."
+   by HOST-SCHED-WAIT (cmd=1) and /dev/ntsync (cmd=2, when built with :sync-ntsync) until cmd=3."
   (host-sched-lock)
   (loop
     (let ((cmd *sched-probe-cmd*))
@@ -538,7 +538,7 @@
   nil)
 
 (defun sched-conc-probe-wakes ()
-  "Run one shared two-thread cross-thread real-wake probe for both pthread_cond and (when built
+  "Run one shared two-thread cross-thread real-wake probe for both HOST-SCHED-WAIT and (when built
    with :sync-ntsync and /dev/ntsync is present) /dev/ntsync under the identical lock/sleep/wake
    protocol, folding median and tail (max of 16 batches) per-wake latency into *SCHED-CONC-TABLE*.
    Leaves ccrt-kernel-wait-ns untouched so lock-policy thresholds in futex-only builds stay intact."
@@ -565,7 +565,7 @@
         (progn
           (loop while (/= *sched-probe-ready* 1) do
             (host-sched-wait thread-max 0))
-          ;; Leg 1: pthread_cond two-thread real sleeping wake (4 warmup + 16 batches x 8 round-trips = 16 wakes/batch)
+          ;; Leg 1: HOST-SCHED-WAIT, two-thread real sleeping wake (4 warmup + 16 batches x 8 round-trips = 16 wakes/batch)
           (dotimes (_ 4)
             (setq *sched-probe-turn* 1)
             (host-sched-signal 0)
@@ -671,7 +671,7 @@
 (defun sched-conc-calibrate ()
   "Host mode: once, lazily: the running CPU's core tiers (SCHED-CONC-TOPOLOGY), timed sleep lateness
    (HOST-WAIT-LATE, for mux/timed waits), and one shared two-thread real-wake probe (SCHED-CONC-PROBE-WAKES)
-   for pthread_cond and (when built with :sync-ntsync) /dev/ntsync folded into *SCHED-CONC-TABLE*."
+   for HOST-SCHED-WAIT and (when built with :sync-ntsync) /dev/ntsync folded into *SCHED-CONC-TABLE*."
   (when (and (sched-host-mode-p) (= *sched-conc-calibrated* 0))
     (setq *sched-conc-calibrated* 1)
     (sched-conc-topology)
