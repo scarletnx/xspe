@@ -12,6 +12,16 @@
       (format t "ok ~A~%" label)
       (error "FAIL ~A: got ~S, want ~S" label got want)))
 
+(defun unit-gfx (code srgb &optional swizzle)
+  "a state whose texture unit 0 has CODE, gamma mask SRGB and, given one, SWIZZLE for its outputs R G B A"
+  (let ((g (make-gfx)))
+    (setf (gfx-ref g texture 0 enable) 1 (gfx-ref g texture 0 address) #x1000 (gfx-ref g texture 0 format) code
+          (gfx-ref g texture 0 width) 64 (gfx-ref g texture 0 height) 64 (gfx-ref g texture 0 srgb) srgb)
+    (when swizzle
+      (setf (gfx-ref g texture 0 swizzle-r) (first swizzle) (gfx-ref g texture 0 swizzle-g) (second swizzle)
+            (gfx-ref g texture 0 swizzle-b) (third swizzle) (gfx-ref g texture 0 swizzle-a) (fourth swizzle)))
+    g))
+
 (defun upload-u8 (off)
   (aref *present-dx12-upload* off))
 
@@ -312,7 +322,7 @@
            (not (not (present-replay-vertex-format-ok-p 0)))
            (/= (dx12-format-of 0 :vertex) 0))
     (check "target-at-for defaults to 0" (present-replay-target-at-for p #x1000 0 64 64) 0)
-    (check "depth-target-at-p defaults to nil" (present-replay-depth-target-at-p p #x1000 64 64) nil)
+    (check "depth-target-at-p defaults to nil" (present-replay-depth-target-at-p p (unit-gfx 0 0) 0 0) nil)
     (check "target-current-p: 1 while the machine notes no target" (present-replay-target-current-p #x1000) 1)
     (check "overwritten delegates" (present-replay-overwritten) (dgx-overwritten dx))
     (check "record-readback defaults to 0" (present-replay-record-readback p 0 4 0) 0)
