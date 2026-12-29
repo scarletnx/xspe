@@ -141,22 +141,22 @@
                            (not (member op '("fpack-unorm8" "funpack-unorm8" "fpow") :test #'string=)))
                   (multiple-value-bind (rk oks) (grv-gpu-float-kind-sig op tp params)
                     (let* ((raw (getf p :body))
-                           (flush-p (grvxl-denorm-flush-p fenv))
+                           (flush-p (grvxl-denorm-flush-p fenv)) (sw (eq (getf fenv :denorm) :swflush))
                            (daz-any (and flush-p
                                          (member op '("ftrunc" "ffloor" "fceil" "fround") :test #'string=)))
                            (body (grv-gpu-float-body raw params (if daz-any '(:u32) oks) rk fenv)))
                       (push (append (list :op op :rkind rk :params params :okinds oks :lanes 1 :body body)
                                     (and daz-any (list :daz-inputs params)))
                             tiles)
-                      ;; Exact int/half -> f32 conversions (and denorm-invariant exact grvexp ops) match unflushed under :flush/:swflush
-                      (when (and flush-p
-                                 (member op (cond ((not exact-p) '("i2f" "u2f" "h2f"))
-                                                  ((eq (getf fenv :denorm) :swflush) '("i2f" "u2f" "h2f" "frcp" "fsqrt" "frsq"))
-                                                  (t '("i2f" "u2f" "h2f" "frcp" "fsqrt" "frsq" "fex2" "flg2" "fsin" "fcos")))
-                                         :test #'string=))
-                        (let ((raw-norm (canon (apply-gpu-float-rules (float-literals raw)))))
+                      ;; Exact int/half -> f32 conversions (and exact grvexp operations) match unflushed as well. :swflush flushes
+                      ;; each :f32 operand and result, so there frcp, fsqrt, frsq, expanded in integer kinds, take and give words
+                      (when (and flush-p (member op (cond ((not exact-p) '("i2f" "u2f" "h2f"))
+                                                          (sw '("i2f" "u2f" "h2f" "frcp" "fsqrt" "frsq"))
+                                                          (t '("i2f" "u2f" "h2f" "frcp" "fsqrt" "frsq" "fex2" "flg2" "fsin" "fcos")))
+                                                 :test #'string=))
+                        (let ((w (and sw (eql (char op 0) #\f))) (raw-norm (canon (apply-gpu-float-rules (float-literals raw)))))
                           (unless (equal raw-norm body)
-                            (push (list :op op :rkind rk :params params :okinds oks :lanes 1 :body raw-norm) tiles))))
+                            (push (list :op op :rkind (if w :u32 rk) :params params :okinds (if w '(:u32) oks) :lanes 1 :body raw-norm) tiles))))
                       (when (string= op "h2f")
                         (let ((bf '(fcvt :f32 :f16 :rne (bit-field a 0 16))))
                           (push (list :op op :rkind :f32 :params '(a) :okinds '(:u32) :lanes 1 :body bf) tiles)
@@ -360,7 +360,7 @@
   (defun grv-gpu-float-host (fenv &optional (policy :exact))
     "Host table of host-neutral core:grv integer + window + float + texture tiles under FENV and POLICY."
     (check-type policy (member :exact :any-nan))
-    (let ((flush (eq (getf fenv :denorm) :flush))
+    (let ((flush (grvxl-denorm-flush-p fenv))
           (exact-p (eq policy :exact))
           (relax-ffma (case (getf fenv :fma :unset) ((:unset t) nil) (:f32 '(:f64)) (:f64 '(:f32)) (otherwise t)))
           (addr64 (not (eq (getf fenv :fma :unset) :unset))))
@@ -723,6 +723,7 @@
                   (progn
                     (when (> *gd-approx* 0)
                       (setf (,(s "RELAXED") x) (max (,(s "RELAXED") x) 1)))
+                    (when (= (,(s "FLOATS") x) 0) (setf (,(s "FLUSH-MISSING") x) 0))
                     (setf (,(s "COUNT") x) nb))))))
         (:spv
          `(let* ((env (,(s "ENV") x))
