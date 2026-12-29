@@ -83,6 +83,87 @@
          '(1 1 0))
   (check "ping-pong test unmapped count is 0" *soc-unmapped* 0))
 
+(defun dma-map-pages ()
+  "the SMMU on for the APB DMA (PPCS, 270h) with ASID 1: device pages 8000_0000h at 8020_0000h, 8000_1000h at
+   8023_0000h (not the next page), 8000_2000h at 8024_0000h, which can only be read; 8000_3000h nowhere"
+  (dev-dma-write32 (+ #x80100000 (* 4 #x200)) (logior #xF0000000 (ash #x80110000 -12)))
+  (loop for e in (list (logior #xE0000000 (ash #x80200000 -12)) (logior #xE0000000 (ash #x80230000 -12))
+                       (logior #xA0000000 (ash #x80240000 -12)) 0)
+        for i from 0 do (dev-dma-write32 (+ #x80110000 (* 4 i)) e))
+  (w32 #x7001901C 1)
+  (w32 #x70019020 (logior #xE0000000 (ash #x80100000 -12)))
+  (w32 #x70019270 #x80000001)
+  (w32 #x70019010 1))
+
+(defun dma-once (ahb apb-seq bytes to-dev)
+  "channel 0 moves BYTES once between device address AHB and PWM_CSR_0, which waits for nobody"
+  (w32 (+ +dma+ #x000) #x80000000)
+  (w32 (+ +dma-ch0+ #x10) ahb)
+  (w32 (+ +dma-ch0+ #x14) #x26000000)
+  (w32 (+ +dma-ch0+ #x18) #x7000A000)
+  (w32 (+ +dma-ch0+ #x1C) apb-seq)
+  (w32 (+ +dma-ch0+ #x20) (- bytes 4))
+  (w32 (+ +dma-ch0+ #x00) (if to-dev #x98000000 #x88000000)))
+
+(defun phys-words (&rest pas) (loop for pa in pas collect (dev-dma-read32 pa)))
+
+(defun test-apbdma-pages ()
+  "a block over the end of a page whose next one lies elsewhere, by each width; the address of a fault"
+  (soc-reset)
+  (dma-map-pages)
+  (loop for (name seq word) in '(("words" #x20010000 #xA4A3A2A1) ("halfwords" #x10010000 #xA2A1A2A1)
+                                 ("bytes" #x00010000 #xA1A1A1A1))
+        do (dolist (pa '(#x80200FF4 #x80200FF8 #x80200FFC #x80201000 #x80230000 #x80230004 #x80230008 #x80231000))
+             (dev-dma-write32 pa #x5A5A5A5A))
+           (w32 #x7000A000 #xA4A3A2A1)
+           (dma-once #x80000FF8 seq 16 nil)
+           (check (format nil "device to memory over a page's end by ~A: both pages, nothing beside the block" name)
+                  (phys-words #x80200FF4 #x80200FF8 #x80200FFC #x80201000 #x80230000 #x80230004 #x80230008)
+                  (list #x5A5A5A5A word word #x5A5A5A5A word word #x5A5A5A5A)))
+  (dev-dma-write32 #x80200FFC #x11111111)
+  (dev-dma-write32 #x80201000 #x22222222)
+  (dev-dma-write32 #x80230000 #x84838281)
+  (check "memory to device over a page's end: the last access's bytes, by words, halfwords and bytes"
+         (loop for seq in '(#x20010000 #x10010000 #x00010000)
+               collect (progn (dma-once #x80000FFC seq 8 t) (soc-read32 #x7000A000)))
+         '(#x84838281 #x00008483 #x00000084))
+  (check "no fault so far" (soc-read32 #x70019000) 0)
+  ;; every access of a page that faults asks the SMMU: MC_ERR_ADR is the last one's address, not the page's
+  (dev-dma-write32 #x80240008 #xC0DEC0DE)
+  (dma-once #x80002004 #x20010000 8 nil)
+  (check "a page that can only be read: nothing written, the block ends, MC_ERR_ADR the last access's address"
+         (list (dev-dma-read32 #x80240008) (soc-read32 (+ +dma-ch0+ #x04)) (soc-read32 #x7001900C))
+         '(#xC0DEC0DE #x40000000 #x80002008))
+  (w32 (+ +dma-ch0+ #x04) #x40000000)
+  (w32 #x7000A000 7)
+  (dma-once #x80002FFC #x20010000 12 t)
+  (check "a page that is not there, after one that is: reads 0, MC_ERR_ADR the last access's address"
+         (list (soc-read32 #x7000A000) (soc-read32 (+ +dma-ch0+ #x04)) (soc-read32 #x7001900C))
+         '(0 #x40000000 #x80003004)))
+
+(defun test-apbdma-blocks ()
+  "blocks of 4 bytes, one after another, from UART-A's receiver (loopback, its trigger 4) with 16 bytes in it: the
+   channel goes on while the UART asks, over the ends of blocks, and leaves the 3 bytes below the trigger"
+  (soc-reset)
+  (w32 #x7000600C 3)                       ; LCR: 8 bits
+  (w32 #x70006010 #x10)                    ; MCR: LOOPBK
+  (w32 #x70006008 #x49)                    ; FCR: EN_FIFO, DMA mode, RX_TRIG 4
+  (dotimes (i 16) (w32 #x70006000 (+ #x30 i)))
+  (dev-dma-write32 #x80100000 0)
+  (w32 (+ +dma+ #x000) #x80000000)
+  (w32 (+ +dma-ch0+ #x10) #x80100000)
+  (w32 (+ +dma-ch0+ #x14) #x26000000)
+  (w32 (+ +dma-ch0+ #x18) #x70006000)
+  (w32 (+ +dma-ch0+ #x1C) #x00010000)
+  (w32 (+ +dma-ch0+ #x20) 0)
+  (w32 (+ +dma-ch0+ #x00) #x80280000)      ; ENB, FLOW, REQ_SEL 8, device to memory, again and again
+  (check "a channel that repeats goes on while its device asks: 3 blocks and a byte, 3 left in the FIFO"
+         (list (dev-dma-read32 #x80100000) (soc-read32 (+ +dma-ch0+ #x08)) (dev.soc.tegra::tapb-blocks *apbdma*)
+               (loop repeat 3 collect (soc-read32 #x70006000)))
+         '(#x3B3A393C 1 3 (#x3D #x3E #x3F))))
+
 (test-apbdma-once-irq)
 (test-apbdma-pingpong)
+(test-apbdma-pages)
+(test-apbdma-blocks)
 (format t "nx_apbdma: all passed~%")
