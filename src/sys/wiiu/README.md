@@ -70,3 +70,4 @@ Modes: `hle` (`-DXSPE_MODE`).
 |---|---|---|
 | `--frame-hash N` | 0: never | print a hash of the TV picture every N frames |
 | `--content DIR` | sibling `content/` beside `IMAGE` | extracted Wii U title `content/` directory mounted at `/vol/content` |
+| `--update-content DIR` | none | extracted Wii U update `content/` directory overlaid on `/vol/content` before `--content` |

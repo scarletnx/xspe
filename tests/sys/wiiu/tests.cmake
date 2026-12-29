@@ -39,7 +39,7 @@ if(XSPE_MACHINE STREQUAL "wiiu" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
         set(wiiu_out ${CMAKE_CURRENT_BINARY_DIR}/wiiu)
         add_test(NAME wiiu_mkimg
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/mkwiiu.py
-                ${wiiu_out}/test.rpx ${wiiu_out}/test.elf)
+                ${wiiu_out}/test.rpx ${wiiu_out}/test.elf ${wiiu_out}/overlay)
         set_tests_properties(wiiu_mkimg PROPERTIES FIXTURES_SETUP wiiu_mkimg)
         add_test(NAME wiiu_kit_rpx
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
@@ -51,5 +51,11 @@ if(XSPE_MACHINE STREQUAL "wiiu" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
                 --frame-hash 1 --peek 0x10200000 ${wiiu_out}/test.elf)
         set_tests_properties(wiiu_kit_elf PROPERTIES FIXTURES_REQUIRED wiiu_mkimg
             PASS_REGULAR_EXPRESSION "size 64x48.*peek 10200000 70010201\npeek 10200004 CAFE0021\npeek 10200008 00000001\npeek 1020000C 00000003\npeek 10200010 12000000\npeek 10200014 600D600D")
+        add_test(NAME wiiu_kit_overlay
+            COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
+                --content ${wiiu_out}/overlay/base --update-content ${wiiu_out}/overlay/upd
+                --peek 0x10200000 ${wiiu_out}/overlay/overlay.elf)
+        set_tests_properties(wiiu_kit_overlay PROPERTIES FIXTURES_REQUIRED wiiu_mkimg
+            PASS_REGULAR_EXPRESSION "peek 10200000 00000000\npeek 10200004 00000008\npeek 10200008 55504441\npeek 1020000C 00000008\npeek 10200010 4F4E4C59\npeek 10200014 FFFFFFFA\npeek 10200018 FFFFFFFA")
     endif()
 endif()

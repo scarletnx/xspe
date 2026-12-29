@@ -294,12 +294,176 @@ def write_elf(path):
         f.write(code)
 
 
+def write_overlay_fixture(out_dir):
+    """Create base/ and upd/ content dirs plus an ELF32 exercising --content / --update-content overlay."""
+    base_dir = os.path.join(out_dir, "base")
+    upd_dir = os.path.join(out_dir, "upd")
+    os.makedirs(base_dir, exist_ok=True)
+    os.makedirs(upd_dir, exist_ok=True)
+    with open(os.path.join(base_dir, "over.bin"), "wb") as f:
+        f.write(b"BASE")
+    with open(os.path.join(base_dir, "onlybase.bin"), "wb") as f:
+        f.write(b"ONLYBASE")
+    with open(os.path.join(upd_dir, "over.bin"), "wb") as f:
+        f.write(b"UPDATE!!")
+    with open(os.path.join(out_dir, "escape.bin"), "wb") as f:
+        f.write(b"NOPE")
+
+    strings_base = 0x02000400
+    strs = [
+        b"/vol/content/over.bin\x00",
+        b"/vol/content/onlybase.bin\x00",
+        b"/vol/content/missing.bin\x00",
+        b"/vol/content/../escape.bin\x00",
+    ]
+    s_addrs = []
+    blob = bytearray()
+    for s in strs:
+        s_addrs.append(strings_base + len(blob))
+        blob.extend(s)
+
+    insns = []
+
+    def emit(w):
+        insns.append(w)
+
+    def load_addr(rd, addr):
+        emit(lis(rd, (addr >> 16) & 0xFFFF))
+        emit(ori(rd, rd, addr & 0xFFFF))
+
+    def call_id(cafe_id):
+        emit(li(0, cafe_id))
+        emit(sc())
+
+    emit(mflr(0))
+    emit(stwu(1, -32, 1))
+    emit(stw(0, 36, 1))
+    emit(lis(31, 0x1020))  # results at 0x10200000, scratch stat/fh/buf at 0x10200100..0x10200200
+
+    # [0] FSGetStat("/vol/content/over.bin") -> 0; [4] stat.size -> 8 (update overrides 4-byte base)
+    emit(li(3, 0))
+    emit(li(4, 0))
+    load_addr(5, s_addrs[0])
+    emit(addi(6, 31, 0x100))
+    emit(li(7, 0))
+    call_id(137)
+    emit(stw(3, 0, 31))
+    emit(lwz(4, 0x110, 31))
+    emit(stw(4, 4, 31))
+
+    # [8] FSOpenFile + FSReadFile("/vol/content/over.bin") -> "UPDA" (0x55504441)
+    emit(li(3, 0))
+    emit(li(4, 0))
+    load_addr(5, s_addrs[0])
+    emit(li(6, 0))
+    emit(addi(7, 31, 0x180))
+    emit(li(8, 0))
+    call_id(135)
+    emit(lwz(8, 0x180, 31))
+    emit(li(3, 0))
+    emit(li(4, 0))
+    emit(addi(5, 31, 0x200))
+    emit(li(6, 1))
+    emit(li(7, 8))
+    emit(li(9, 0))
+    emit(li(10, 0))
+    call_id(139)
+    emit(lwz(4, 0x200, 31))
+    emit(stw(4, 8, 31))
+    emit(li(3, 0))
+    emit(li(4, 0))
+    emit(lwz(5, 0x180, 31))
+    emit(li(6, 0))
+    call_id(136)
+
+    # [12] FSGetStat("/vol/content/onlybase.bin") -> size 8; [16] FSReadFile -> "ONLY" (0x4F4E4C59)
+    emit(li(3, 0))
+    emit(li(4, 0))
+    load_addr(5, s_addrs[1])
+    emit(addi(6, 31, 0x100))
+    emit(li(7, 0))
+    call_id(137)
+    emit(lwz(4, 0x110, 31))
+    emit(stw(4, 12, 31))
+    emit(li(3, 0))
+    emit(li(4, 0))
+    load_addr(5, s_addrs[1])
+    emit(li(6, 0))
+    emit(addi(7, 31, 0x180))
+    emit(li(8, 0))
+    call_id(135)
+    emit(lwz(8, 0x180, 31))
+    emit(li(3, 0))
+    emit(li(4, 0))
+    emit(addi(5, 31, 0x200))
+    emit(li(6, 1))
+    emit(li(7, 8))
+    emit(li(9, 0))
+    emit(li(10, 0))
+    call_id(139)
+    emit(lwz(4, 0x200, 31))
+    emit(stw(4, 16, 31))
+    emit(li(3, 0))
+    emit(li(4, 0))
+    emit(lwz(5, 0x180, 31))
+    emit(li(6, 0))
+    call_id(136)
+
+    # [20] FSOpenFile("/vol/content/missing.bin") -> FS_STATUS_NOT_FOUND (0xFFFFFFFA)
+    emit(li(3, 0))
+    emit(li(4, 0))
+    load_addr(5, s_addrs[2])
+    emit(li(6, 0))
+    emit(addi(7, 31, 0x180))
+    emit(li(8, 0))
+    call_id(135)
+    emit(stw(3, 20, 31))
+
+    # [24] FSOpenFile("/vol/content/../escape.bin") -> FS_STATUS_NOT_FOUND (0xFFFFFFFA)
+    emit(li(3, 0))
+    emit(li(4, 0))
+    load_addr(5, s_addrs[3])
+    emit(li(6, 0))
+    emit(addi(7, 31, 0x180))
+    emit(li(8, 0))
+    call_id(135)
+    emit(stw(3, 24, 31))
+
+    emit(li(3, 0))
+    emit(lwz(0, 36, 1))
+    emit(addi(1, 1, 32))
+    emit(mtlr(0))
+    emit(blr())
+
+    code = b"".join(struct.pack(">I", w) for w in insns)
+    assert len(code) <= 0x400
+    img = code + b"\x00" * (0x400 - len(code)) + bytes(blob)
+    ehdr_sz = 52
+    phdr_sz = 32
+    code_off = ehdr_sz + phdr_sz
+    ehdr = struct.pack(
+        ">4sBBBBB7sHHIIIIIHHHHHH",
+        b"\x7fELF", 1, 2, 1, 0, 0, b"\x00" * 7,
+        2, 20, 1, 0x02000000, ehdr_sz, 0, 0, ehdr_sz, phdr_sz, 1, 0, 0, 0,
+    )
+    phdr = struct.pack(
+        ">IIIIIIII",
+        1, code_off, 0x02000000, 0x02000000, len(img), len(img), 5, 4,
+    )
+    with open(os.path.join(out_dir, "overlay.elf"), "wb") as f:
+        f.write(ehdr)
+        f.write(phdr)
+        f.write(img)
+
+
 def main():
-    if len(sys.argv) != 3:
-        sys.exit("usage: mkwiiu.py OUT.rpx OUT.elf")
+    if len(sys.argv) not in (3, 4):
+        sys.exit("usage: mkwiiu.py OUT.rpx OUT.elf [OVERLAY_DIR]")
     os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
     write_rpx(sys.argv[1])
     write_elf(sys.argv[2])
+    if len(sys.argv) == 4:
+        write_overlay_fixture(sys.argv[3])
 
 
 if __name__ == "__main__":
