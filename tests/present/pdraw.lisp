@@ -983,6 +983,17 @@
                             (= (present-gcn-data-bytes-for (* 64 1024 1024) (* 16 1024 1024)) (* 8 1024 1024))
                             (= (present-gcn-data-bytes-for (* 256 1024 1024) (* 32 1024 1024) (* 4 1024 1024)) (* 4 1024 1024)))
                  (error "present_pdraw: present-cb-table-bytes / present-gcn-data-bytes regime mismatch"))
+               ;; (g) a detile block against what binding 2 shows: small blocks fit in both halves of a 16 MiB space, the
+               ;; whole range that binding 2 shows stays in the chunk, and no block is larger than it
+               (let ((mib (* 1024 1024)))
+                 (unless (and (detile-room-p 976 1000 (* 8 mib) (* 16 mib) (* 4 mib))
+                              (detile-room-p (* 8 mib) (* 4 mib) (* 16 mib) (* 16 mib) (* 4 mib))
+                              (detile-room-p (* 32 mib) (* 16 mib) (* 64 mib) (* 32 mib) (* 16 mib))
+                              (not (detile-room-p 0 (+ (* 4 mib) 4) (* 8 mib) (* 16 mib) (* 4 mib)))
+                              (not (detile-room-p (* 7 mib) (* 2 mib) (* 8 mib) (* 16 mib) (* 4 mib)))
+                              (not (detile-room-p (* 13 mib) 1000 (* 16 mib) (* 16 mib) (* 4 mib)))
+                              (not (detile-room-p (* 80 mib) 1000 (* 128 mib) (* 128 mib) (* 64 mib))))
+                   (error "present_pdraw: a detile block's room mismatch")))
                (let ((orig-up-sz (symbol-function 'host-vkp-upload-size))
                      (orig-up-ch (symbol-function 'host-vkp-upload-chunk))
                      (orig-gp (symbol-function 'present-guest-put))

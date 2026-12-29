@@ -914,7 +914,7 @@
                                   (llin (* lwb64 lrows64 ld64))
                                   (ldec (* lw64 lh64 ld64 out-bpp64))
                                   (lrepack (* lw64 lh64 ld64 host-bpp64))
-                                  (lfull (gfx-detile-region-full-fits-p +detile-window+ ,bl (/= ,vkf 0) ,dec-kind ,tx-mode ld lsize llin ldec lrepack))
+                                  (lfull (gfx-detile-region-full-fits-p (present-detile-window) ,bl (/= ,vkf 0) ,dec-kind ,tx-mode ld lsize llin ldec lrepack))
                                   (l-gva (wrap 64 (+ face-gva level-off)))
                                   (l-end (wrap 64 (+ l-gva lsize))))
                              (declare (type u32 lw lh ld lwb lrows lbh lbd lpitch)
@@ -955,7 +955,7 @@
                                                     (type u64 br64 bh64 r064 gx64 bb64 row-blk-bytes by064
                                                           bgva bsz blin bdec brep))
                                            (when (and (> bh-tex 0)
-                                                      (gfx-detile-region-full-fits-p +detile-window+ ,bl (/= ,vkf 0)
+                                                      (gfx-detile-region-full-fits-p (present-detile-window) ,bl (/= ,vkf 0)
                                                                                      ,dec-kind ,tx-mode 1 bsz blin bdec brep))
                                              (setq res (,upload-fn ,p image bgva ,code ,host-vkf ,dec-kind ,out-bpp
                                                                    ,tx-mode ,host-bpp ,bpp lw bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
@@ -992,7 +992,7 @@
                                         (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
                                         (when (/= res image) (setq image res) (texcache-set-image i image)))))
                                    (t
-                                    (let* ((plan (,band-step-fn +detile-window+ ,bl (/= ,vkf 0) ,dec-kind ,tx-mode lw lh lwb lrows lbh ,fmt-bh ,out-bpp ,host-bpp))
+                                    (let* ((plan (,band-step-fn (present-detile-window) ,bl (/= ,vkf 0) ,dec-kind ,tx-mode lw lh lwb lrows lbh ,fmt-bh ,out-bpp ,host-bpp))
                                            (step (logand plan #x7FFFFFFF))
                                            (gband (if (logbitp 31 plan) 1 0))
                                            (gobs-x (if ,bl (,bl-gobs-x-fn lwb) 0))

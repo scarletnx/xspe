@@ -43,9 +43,9 @@
 ;;;; packed rows: x = i rem row-bytes, y = (i / row-bytes) rem rows, z =
 ;;;; i / (row-bytes rows).
 ;;;;
-;;;; The bound: a block is at most 16 MiB (the window of binding 2,
-;;;; GCN_DATA_BYTES), so each offset the shader works out is less than 2^24,
-;;;; and SX's 32-bit arithmetic gives the lane's exact value: its +, *, left
+;;;; The bound: a block is at most 16 MiB, and at most what binding 2 shows
+;;;; (GCN_DATA_BYTES, less than that when the upload space is small), so each
+;;;; offset the shader works out is less than 2^24, and SX's 32-bit arithmetic gives the lane's exact value: its +, *, left
 ;;;; shifts, AND and OR are the same modulo 2^32 as in 64 bits, and its right
 ;;;; shifts take only the place and the layout's words, each less than 2^31.
 ;;;; A texture past the bound is the caller's to refuse.
@@ -54,17 +54,27 @@
 
 ;;; ---- the blocks and the shader -------------------------------------------------------------------------------
 
-(defconstant +detile-window+ #x1000000) ; the bytes of binding 2's window: a block's most
+(defconstant +detile-window+ #x1000000) ; a block's most bytes, whatever binding 2 shows
+
+(defun present-detile-window ()
+  "the most bytes of a detile block here: what binding 2 shows of the upload space, 16 MiB at most"
+  (min +detile-window+ (present-gcn-data-bytes)))
 
 (declaim (type u32 *detile-out* *detile-dst*))
 (defparameter *detile-out* 0)           ; the last block's output words
 (defparameter *detile-dst* 0)           ; and its output's first word
 
+(defun detile-room-p (at end-bytes size chunk shown)
+  "true when END-BYTES at AT end before SIZE and in the SHOWN bytes of binding 2, which starts at AT and stays in AT's CHUNK"
+  (declare (type u32 at end-bytes size chunk shown))
+  (and (<= (+ (the u64 at) end-bytes) size)
+       (<= end-bytes (min shown +detile-window+))
+       (<= (+ (the u64 (mod at chunk)) shown) chunk)))
+
 (defun detile-block-room-p (p at end-bytes)
-  "true when a detile block of END-BYTES at AT fits inside both P's upload buffer and +DETILE-WINDOW+"
+  "true when a detile block of END-BYTES at AT fits in P's upload space and in what binding 2 shows from AT"
   (declare (type present p) (type u32 at end-bytes))
-  (and (<= (+ at end-bytes) (pr-upload-size p)) (<= end-bytes +detile-window+)
-       (<= at (- (pr-upload-size p) +detile-window+))))
+  (detile-room-p at end-bytes (pr-upload-size p) (host-vkp-upload-chunk) (present-gcn-data-bytes)))
 
 (defun detile-reserve (p src-bytes out-bytes)
   "a block of the upload space for SRC-BYTES of the guest's and OUT-BYTES of packed rows -> its offset, or
@@ -76,7 +86,7 @@
          (out-words (floor (+ out-bytes 3) 4))
          (end (* 4 (+ dst out-words))))
     (declare (type u32 at src-words dst out-words end))
-    (when (or (> (+ src-bytes 64) +detile-window+) (> out-bytes +detile-window+) (not (detile-block-room-p p at end)))
+    (when (or (> src-bytes +detile-window+) (> out-bytes +detile-window+) (not (detile-block-room-p p at end)))
       (return-from detile-reserve #xFFFFFFFF))
     (setf (pr-upload p) (+ at end) *detile-out* out-words *detile-dst* dst)
     (host-vkp-put32 at out-words)

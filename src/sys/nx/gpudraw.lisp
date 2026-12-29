@@ -824,12 +824,12 @@
            (slice-lin-bytes0 (* wb64 rows64))
            (slice-dec-bytes0 (* w64 h64 out-bpp64))
            (slice-repack-bytes0 (* w64 h64 host-bpp64))
-           (full-fits0 (gfx-detile-region-full-fits-p present::+detile-window+ bl (/= vkf 0) dec-kind tx-mode d size0 lin-bytes0 dec-bytes0 repack-bytes0))
+           (full-fits0 (gfx-detile-region-full-fits-p (present::present-detile-window) bl (/= vkf 0) dec-kind tx-mode d size0 lin-bytes0 dec-bytes0 repack-bytes0))
            (slice-fits0 (and (not full-fits0)
-                             (gfx-detile-region-slice-fits-p present::+detile-window+ bl (/= vkf 0) dec-kind tx-mode d slice-size0 slice-lin-bytes0
+                             (gfx-detile-region-slice-fits-p (present::present-detile-window) bl (/= vkf 0) dec-kind tx-mode d slice-size0 slice-lin-bytes0
                                                              slice-dec-bytes0 slice-repack-bytes0)))
            (band-plan0 (if (and (not full-fits0) (= d 1))
-                           (mx-band-step present::+detile-window+ bl (/= vkf 0) dec-kind tx-mode w h wb rows bh0 fmt-bh out-bpp host-bpp)
+                           (mx-band-step (present::present-detile-window) bl (/= vkf 0) dec-kind tx-mode w h wb rows bh0 fmt-bh out-bpp host-bpp)
                            0))
            (band-fits0 (/= band-plan0 0))
            (layer-stride (isel:mxgfx-tex-layer-bytes comps w h d eff-levels bl pitch bh bd is-3d))
@@ -1650,6 +1650,18 @@
       (when (= ok 1) (setq *mx-vk-data-at* at))
       ok)))
 
+(defun mx-vk-data-and-units (p ch)
+  "the draw's data block, then its texture units, all in one frame -> 0, or the draw's reason. A texture's upload that
+   has no room ends the frame, and what was bound before it is lost: both are made again, 4 times at most"
+  (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (dotimes (try 4 5)
+    (when (= (mx-vk-data p) 0) (return 5))
+    (let* ((up-gen (present:pr-uploads p))
+           (why (mx-vk-units p ch)))
+      (declare (type (unsigned-byte 32) up-gen why))
+      (when (or (/= why 0) (= (present:pr-uploads p) up-gen)) (return why))
+      (present:present-texpart-invalidate))))
+
 ;;; ---- multisample coverage, TIR, modulation, alpha-to-coverage, mixed depth ----------------------------------
 
 (defun mx-vk-cov-draw (p ch vs fs)
@@ -1914,18 +1926,9 @@
             (when (mx-say-once 60)
               (say 0 "maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 27 that it cannot have"))
             (return-from mx-vk-draw (mx-vk-unshaded p 7)))
-          ;; the data block first: its window takes 16 MiB of a chunk, the textures' uploads less
-          (when (= (mx-vk-data p) 0) (return-from mx-vk-draw (mx-vk-unshaded p 5)))
-          (let ((up-gen (present:pr-uploads p))
-                (why (mx-vk-units p ch)))
-            (declare (type (unsigned-byte 32) up-gen why))
-            (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why)))
-            ;; if a multi-level/cube texture upload flushed the frame, re-stage the data block and re-bind descriptors
-            (when (/= (present:pr-uploads p) up-gen)
-              (when (= (mx-vk-data p) 0) (return-from mx-vk-draw (mx-vk-unshaded p 5)))
-              (present:present-texpart-invalidate)
-              (setq why (mx-vk-units p ch))
-              (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why)))))
+          (let ((why (mx-vk-data-and-units p ch)))
+            (declare (type (unsigned-byte 32) why))
+            (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why))))
           (present:progs-prune-attrs *mx-gfx* (present:progs-in-mask ev))
           (if (and (not no-fs) (mx-ms-special-p ch *mx-gfx*))
               (if tess-on
@@ -2024,15 +2027,14 @@
                           ;; re-stage MX-VK-DATA + units + SO in the new frame and retry the draw once.
                           (when (and (= ok 0) (/= (present:pr-uploads p) draw-up-gen))
                             (present:present-frame p)
-                            (when (/= (mx-vk-data p) 0)
-                              (present:present-texpart-invalidate)
-                              (when (= (mx-vk-units p ch) 0)
-                                (when (/= so-hash 0)
-                                  (setq so-on (mx-vk-so-prepare p ch *mx-gfx*)))
-                                (unless (and (/= so-hash 0) (= so-on 0))
-                                  (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
-                                  (present:present-dyn-hint-set *mx-3d-dyn-dirty*)
-                                  (setq ok (present::present-draw p *mx-gfx* vs fs tcs tes))))))
+                            (present:present-texpart-invalidate)
+                            (when (= (mx-vk-data-and-units p ch) 0)
+                              (when (/= so-hash 0)
+                                (setq so-on (mx-vk-so-prepare p ch *mx-gfx*)))
+                              (unless (and (/= so-hash 0) (= so-on 0))
+                                (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
+                                (present:present-dyn-hint-set *mx-3d-dyn-dirty*)
+                                (setq ok (present::present-draw p *mx-gfx* vs fs tcs tes)))))
                           (present:present-dyn-hint-reset)
                           (setf (present:pr-zpass-count p) 0
                                 present:*present-so-active* 0)
