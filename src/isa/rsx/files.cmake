@@ -6,6 +6,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/defrsx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/tile.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/shared.lisp
     ${CMAKE_CURRENT_LIST_DIR}/stream.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fp.lisp

@@ -7,6 +7,22 @@ xspe_eval_test(rsx_fifo ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/fif
 xspe_eval_test(rsx_ahead ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/ahead.lisp)
 # the viewport's Z range: the host depth range the presenter reads (scale, offset, reflection)
 xspe_eval_test(rsx_viewportz ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/viewportz.lisp)
+# the tile regions: where a picture's bytes lie in main memory, and the transfers into and out of one
+xspe_eval_test(rsx_tile ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/tile.lisp)
+# what the SPUs read and wrote in the memory of the surfaces
+xspe_eval_test(rsx_shared ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/shared.lisp)
+# and while the RSX's thread takes what an SPU's notes, on two host threads
+xspe_lower_test(rsx_sharedconc NO_ECL ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS} ${XSPE_RSX}
+    ${rsx_t}/sharedconc.lisp)
 # what makes the frames, with no presenter: copies, blits, draws, clears, the CPU's frames
 xspe_eval_test(rsx_frames ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/frames.lisp)
 # immediate vertex data: the SET_VERTEX_DATA*_M methods' current values and the vertices they make

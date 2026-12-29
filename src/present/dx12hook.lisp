@@ -223,6 +223,8 @@
   `(present-dx12-texture ,w ,h ,d ,layers ,levels ,format ,flags))
 (defmacro rh-texture-copy (image level layer w h d at)
   `(host-dx12p-texture-copy ,image ,level ,layer ,w ,h ,d ,at))
+(defmacro rh-texture-copy-box (image level layer x y z w h d at)
+  `(host-dx12p-texture-copy-box ,image ,level ,layer ,x ,y ,z ,w ,h ,d ,at 0))
 (defmacro rh-image-use (image use) `(host-dx12p-image-use ,image ,use))
 (defmacro rh-image-free (image) `(present-dx12-image-free ,image))
 (defmacro rh-sampled-image (p g image self)

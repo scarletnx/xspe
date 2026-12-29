@@ -24,13 +24,20 @@
     #:rsx-vp-cache-reset #:rsx-vp-cache-hit-p #:rsx-vp-cache-store
     #:rsx-io-map #:rsx-io-mapped #:rsx-fifo-local #:rsx-fifo-address #:rsx-map-io #:rsx-unmap-io
     #:rsx-display-offset #:rsx-display-pitch #:rsx-display-width #:rsx-display-height #:rsx-display-count
+    #:rsx-tiles #:rsx-tile-offset #:rsx-tile-factor #:rsx-tile-word #:rsx-tile-set #:rsx-tile-bind #:rsx-tile-at
+    #:rsx-window #:rsx-tile-ea #:rsx-tile-run #:rsx-tile-span #:rsx-tile-shape #:rsx-copy-row
+    #:+rsx-tiles+ #:+rsx-tile-unit+
+    #:rsx-shared-note #:rsx-shared-overwrote #:rsx-shared-moved #:rsx-shared-news #:rsx-shared-new-p
+    #:rsx-shared-read-p #:rsx-shared-wrote-p #:rsx-shared-take #:rsx-shared-taken-p #:rsx-shared-return
+    #:rsx-shared-reset
+    #:*shared-count* #:*shared-full* #:*shared-used*
     #:rsx-flip-status #:rsx-flip-handlers #:rsx-queue-handlers #:rsx-flip #:rsx-flip-done #:rsx-flip-latch #:rsx-flip-sync #:rsx-flip-wait #:rsx-vblank #:rsx-reset
     #:rsx-user-count #:rsx-take-user-cause
     #:rsx-vertex-component-bytes #:rsx-vertex-element-bytes #:rsx-srgb-output-p
     ;; formats (format.lisp) and textures (texture.lisp)
     #:rsx-texture-format-code #:rsx-vertex-format-code #:rsx-color-format-code #:rsx-depth-format-code
     #:rsx-surface-x-alpha #:rsx-surface-abgr-p
-    #:rsx-format-bytes #:rsx-derive-texture #:rsx-derive-vertex-texture #:rsx-format-block-side
+    #:rsx-format-bytes #:rsx-derive-texture #:rsx-derive-vertex-texture #:rsx-format-block-side #:rsx-surface-reg
     #:rsx-sample-ops #:rsx-tex-channel-width-kind #:rsx-texture-signed-spec
     #:+rsx-tex-snorm-scale+ #:+rsx-tex-snorm-half+ #:+rsx-tex-snorm-bias+ #:+rsx-tex-snorm-max+
     #:+rsx-tex-snorm-floor+

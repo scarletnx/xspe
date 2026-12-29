@@ -1,0 +1,28 @@
+drawn into tiled main memory: 40960 of 40960
+drawn into the RSX's memory, which no SPU has read: 0 of 40960
+a texture in tiled main memory: 40960 of 40960
+the RSX's memory, once an SPU has read there: 40960 of 40960
+drawn over an SPU's band in tiled main memory: 40960 of 40960
+drawn over an SPU's band in the RSX's memory: 40960 of 40960
+cleared after an SPU's band in tiled main memory: 40960 of 40960
+cleared after an SPU's band in the RSX's memory: 40960 of 40960
+drawn, and no SPU has read there: 0 of 40960
+a texture that the RSX drew and an SPU wrote a band of: 40960 of 40960
+a texture that memory has whole, and an SPU wrote a line of: 40960 of 40960
+the older of two that share memory, its own rows: 20480 of 20480
+the newer one, all of it: 40960 of 40960
+the newer one, which an SPU reads first: 40960 of 40960
+the older one, read a notice later, its own rows: 20480 of 20480
+and the newer one still: 40960 of 40960
+drawn into tiles that end after it: 40960 of 40960
+drawn over an SPU's band in the last of them: 40960 of 40960
+a texture in such tiles: 40960 of 40960
+the same memory where no region is: drawn: 40960 of 40960
+drawn over an SPU's band there: 40960 of 40960
+a texture there: 40960 of 40960
+two side by side in tiles, the first: 40960 of 40960
+the second: 40960 of 40960
+again, the first: 40960 of 40960
+the second: 40960 of 40960
+drawn into tiles, and another surface forgotten: 40960 of 40960
+given 18, of them read by no SPU 12, refused 0, lines taken 320, refused 0, skipped 0
