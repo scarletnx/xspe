@@ -43,7 +43,8 @@
   *mod-eh-end* *mod-symtab* *mod-strtab* *mod-strsz* *mod-nsyms* *mod-name* *mod-namelen*
   *mod-rela* *mod-relasz* *mod-rel* *mod-relsz* *mod-relr* *mod-relrsz* *mod-jmprel* *mod-pltrelsz*
   *mod-pltrel* *mod-init* *mod-fini* *mod-init-array* *mod-init-arraysz* *mod-fini-array* *mod-fini-arraysz*
-  *mod-build-id-0* *mod-build-id-1* *mod-build-id-2* *mod-build-id-3*)
+  *mod-build-id-0* *mod-build-id-1* *mod-build-id-2* *mod-build-id-3*
+  *mod-text-hashed* *mod-text-hash-0* *mod-text-hash-1* *mod-text-hash-2* *mod-text-hash-3*)
 
 (defun mod-f64 (f off)
   (declare (type u32 f off))
@@ -202,4 +203,10 @@
                                 (aref *mod-data* m) (f32 f #x34) (aref *mod-data-size* m) (f32 f #x38)
                                 (aref *mod-build-id-0* m) (mod-f64 f #x40) (aref *mod-build-id-1* m) (mod-f64 f #x48)
                                 (aref *mod-build-id-2* m) (mod-f64 f #x50) (aref *mod-build-id-3* m) (mod-f64 f #x58))
+                          (when (logbitp 3 flags)
+                            (setf (aref *mod-text-hashed* m) 1
+                                  (aref *mod-text-hash-0* m) (mod-f64 f #xA0)
+                                  (aref *mod-text-hash-1* m) (mod-f64 f #xA8)
+                                  (aref *mod-text-hash-2* m) (mod-f64 f #xB0)
+                                  (aref *mod-text-hash-3* m) (mod-f64 f #xB8)))
                           m)))))))))

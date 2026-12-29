@@ -54,6 +54,8 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     # read relocated and put back, its vtable symbols found or refused by name
     xspe_eval_test(horizon_rtti ${hz_files} ${hz_area} ${hz_out}/paths.lisp ${hz_t}/rtti.lisp)
     set_tests_properties(horizon_rtti PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    xspe_eval_test(horizon_rtti_gate ${hz_files} ${hz_area} ${hz_out}/paths.lisp ${hz_t}/rtti_gate.lisp)
+    set_tests_properties(horizon_rtti_gate PROPERTIES FIXTURES_REQUIRED horizon_fix)
     xspe_eval_test(horizon_zbic ${hz_files} ${hz_area} ${hz_out}/paths.lisp ${hz_t}/zbic.lisp)
     set_tests_properties(horizon_zbic PROPERTIES FIXTURES_REQUIRED horizon_fix)
     # a game's NSP or XCI read in place (src/os/horizon/loader/dump.lisp): lib's AES-XTS and CTR against known

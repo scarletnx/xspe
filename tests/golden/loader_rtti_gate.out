@@ -1,0 +1,25 @@
+elf: load 00010000 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: entry OPD 00020000 -> 00010000 toc 00028000
+elf: 0 imports from 0 libraries, 0 not in the HLE
+ok load symtab ELF with RTTI gated off
+ok symtab RTTI skipped
+elf: load 00010000 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: entry OPD 00020000 -> 00010000 toc 00028000
+elf: 0 imports from 0 libraries, 0 not in the HLE
+ok load stripped ELF with RTTI gated off
+ok shape-scan RTTI skipped
+elf: load 00010000 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: entry OPD 00020000 -> 00010000 toc 00028000
+elf: 0 imports from 0 libraries, 0 not in the HLE
+ok reload symtab ELF with RTTI enabled
+ok symtab RTTI restored
+elf: load 00010000 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: entry OPD 00020000 -> 00010000 toc 00028000
+elf: 0 imports from 0 libraries, 0 not in the HLE
+ok reload stripped ELF with RTTI enabled
+ok shape-scan RTTI restored
+[exit 0]

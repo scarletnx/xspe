@@ -191,10 +191,13 @@
   (setq sched:*sched-run-on* (if (and (sched:sched-host-mode-p) (= *sched-log* 0)) 1 0))
   (sched:sched-lock-prof-set (if (and (= *opt-profile* 1) (sched:sched-host-mode-p)) 1 0))
   ;; a watch sees the PPU's stores only interpreted: recompiled blocks store straight to memory
-  (ps3-rec-options (if (or (= *opt-interp* 1) (/= *watch-arg-len* 0)) 0 1)
-                   (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1)
-                   (if (= *opt-spu-lockstep* 1) 1 0)
-                   (if (= *opt-ppu-mode-check* 1) 1 0))
+  (let ((ppu-rec (if (and (= (ps3-rec-built) 1) (= *opt-interp* 0) (= *watch-arg-len* 0)) 1 0)))
+    (declare (type u8 ppu-rec))
+    (ps3-rec-options ppu-rec
+                     (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1)
+                     (if (= *opt-spu-lockstep* 1) 1 0)
+                     (if (= *opt-ppu-mode-check* 1) 1 0))
+    (setq *ldr-rtti-enabled* ppu-rec))
   (unless (= *opt-quantum* 0)                    ; 0: not given
     (setq *sched-quantum* *opt-quantum*)))
 

@@ -1,0 +1,22 @@
+load ExeFS with RTTI gated off                   0000000000000000
+modules loaded                                   0000000000000003
+vtable symbols skipped                           0000000000000000
+vtables skipped                                  0000000000000000
+classes skipped                                  0000000000000000
+methods skipped                                  0000000000000000
+no speculative RELA relative                     0000000000000000
+no speculative RELA abs                          0000000000000000
+no speculative RELA glob                         0000000000000000
+no speculative RELA jump                         0000000000000000
+no speculative RELR                              0000000000000000
+interp stopped at svc                            0000000000000002
+  svc #0x7                                       0000000000000007
+rtti: _ZTV5Extra [0008005080, 00080050A0) overlaps _ZTV7Overlap [0008005090, 00080050A8): refused
+rtti: _ZTV8Straddle [0008005028, 0009005028) leaves the module's image: refused
+rtti: _ZTV7Overlap [0008005090, 00080050A8) overlaps _ZTV5Extra [0008005080, 00080050A0): refused
+reload ExeFS with RTTI enabled                   0000000000000000
+vtables restored                                 0000000000000005
+classes restored                                 0000000000000002
+methods collected (>0)                           0000000000000001
+PASS
+[exit 0]

@@ -260,6 +260,8 @@
   ;; scan executable segments for statically-linked PPU routines (:via :match), except in mle builds
   (unless (prx-mle-p)
     (elf-scan-matches elf))
-  ;; the RTTI reader's ranges and vtable symbols (rtti.lisp)
-  (ldr-rtti-elf elf size)
+  ;; the RTTI reader's ranges and vtable symbols (rtti.lisp); skipped when *ldr-rtti-enabled* is 0 (--interp)
+  (if (/= *ldr-rtti-enabled* 0)
+      (ldr-rtti-elf elf size)
+      (progn (ps3-vtsym-reset) (ps3-rtti-reset)))
   ldr-ok)

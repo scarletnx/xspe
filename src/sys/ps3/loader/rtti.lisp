@@ -26,6 +26,10 @@
 (defmacro ps3-rtti-byte (a) `(mem-read 8 ,a))
 
 (define-rtti ps3-rtti :abi ppc64-elf :read ps3-rtti-read)
+(declaim (type u8 *ldr-rtti-enabled*))
+(defparameter *ldr-rtti-enabled* 1
+  "1 to scan segments/symbols and feed PS3-RTTI during LDR-LOAD-ELF; 0 when no PPU recompiler consumer is active (--interp)")
+(define-run-variables *ldr-rtti-enabled*)
 (define-rtti-symbols ps3-vtsym :rtti ps3-rtti :abi ppc64-elf :byte ps3-rtti-byte)
 
 (defconstant pf-x 1)
@@ -81,8 +85,13 @@
     n))
 
 (defun ldr-rtti-elf (elf size)
-  "PS3-RTTI fed from the executable of SIZE bytes at ELF, its segments loaded (header) -> the vtables it read"
+  "PS3-RTTI fed from the executable of SIZE bytes at ELF, its segments loaded (header) -> the vtables it read
+   (0 when *LDR-RTTI-ENABLED* is 0)"
   (declare (type u32 elf size))
+  (when (= *ldr-rtti-enabled* 0)
+    (ps3-vtsym-reset)
+    (ps3-rtti-reset)
+    (return-from ldr-rtti-elf 0))
   (ps3-vtsym-reset)
   (let* ((m (elf-rtti-module elf))
          (named (elf-rtti-symbols elf size m)))

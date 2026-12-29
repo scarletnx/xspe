@@ -559,6 +559,10 @@ xspe_eval_test(lib_sound_stream ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cput
     ${CMAKE_CURRENT_LIST_DIR}/soundstream.lisp)
 # arch-neutral periodic runtime profiling counters (src/lib/prof.lisp)
 xspe_eval_test(lib_prof ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/prof.lisp)
+# vtable symbol overlap/alias checking and prefix-max early-exit backward scan (src/lib/rttisym.lisp)
+set(lib_rttisym ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/rttisym.lisp)
+xspe_eval_test(lib_rttisym ${lib_rttisym} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_rttisym lib_rttisym ${lib_rttisym})
 # declarative opt-in subsystem time buckets (--stats-time, src/lib/timebuck.lisp): evaluated
 set(lib_timebuck ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/timebuck.lisp)
 xspe_eval_test(lib_timebuck ${lib_timebuck})

@@ -216,9 +216,17 @@
   (when (build-has :devices)
     `(setq ,(or (find-symbol "*RAIL-WANT*" "SYS.NX.SOC") (error "no *RAIL-WANT* in SYS.NX.SOC")) (if (= *opt-rails* 0) 1 0))))
 
+(defmacro nx-rec-active-p ()
+  "T at run time when the A64 recompiler is linked in and enabled (not --interp)."
+  (let* ((p (find-package :rec))
+         (en (and p (find-symbol "*REC-ENABLED*" p))))
+    (if en `(/= ,en 0) nil)))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))
-  (build-case (:boot-direct nil) (t (setq *horizon-trace* (if (>= *opt-log* 4) 1 0))))
+  (build-case (:boot-direct nil)
+    (t (setq *horizon-trace* (if (>= *opt-log* 4) 1 0)
+             *program-rtti-enabled* (if (nx-rec-active-p) 1 0))))
   (nx-apply-ldn)
   (nx-apply-a57-rate)
   (nx-apply-bpmp-show)
@@ -270,12 +278,13 @@
 (defconstant +nx-pretrans-budget+ 32768
   "default deterministic whole-CFG pre-translation block budget across loaded modules")
 
-(defmacro nx-pretranslate-module (tlo thi entry budget)
-  "Deterministically discover & pre-translate one module [TLO, THI) when a JIT recompiler is linked."
+(defmacro nx-pretranslate-module (m tlo thi entry budget)
+  "Deterministically discover & pre-translate module M at [TLO, THI) when a JIT recompiler is linked."
   (let* ((p (find-package :rec))
          (fn-b (and p (find-symbol "REC-A64-DISC-BEGIN" p)))
          (fn-s (and p (find-symbol "REC-A64-DISC-SEED" p)))
          (fn-r (and p (find-symbol "REC-A64-DISC-RTTI-SEED" p)))
+         (fn-c (and p (find-symbol "REC-A64-DISC-SET-CONTENT-ID" p)))
          (fn-p (and p (find-symbol "REC-A64-DISC-PRETRANSLATE" p)))
          (en   (and p (find-symbol "*REC-ENABLED*" p))))
     (if (and fn-b fn-s fn-r fn-p en)
@@ -291,6 +300,10 @@
                    (declare (type u64 a))
                    (when (and (>= a ,tlo) (< a ,thi))
                      (,fn-r a ,tlo ,thi))))
+               ,@(when fn-c
+                   `((when (= (aref *mod-text-hashed* ,m) 1)
+                       (,fn-c (aref *mod-text-hash-0* ,m) (aref *mod-text-hash-1* ,m)
+                              (aref *mod-text-hash-2* ,m) (aref *mod-text-hash-3* ,m)))))
                (,fn-p ,tlo ,thi ,budget)))
         0)))
 
@@ -319,7 +332,7 @@
                     (thi (wrap 64 (+ tlo tsize))))
                (declare (type u64 tlo thi))
                (when (< tlo thi)
-                 (let ((done (nx-pretranslate-module tlo thi *program-entry* rem)))
+                 (let ((done (nx-pretranslate-module m tlo thi *program-entry* rem)))
                    (declare (type u32 done))
                    (setq total (+ total done)
                          rem (if (>= done rem) 0 (- rem done)))))))))
@@ -416,7 +429,7 @@
                    (t (let ((cpu *nx-cpu*))
                         (setf (a64-pc cpu) *program-entry*
                               (aref (a64-x cpu) 31) +stack-top+))))
-                 (when (and (= r fmt-ok) (= *npdm-is64* 1))
+                 (when (and (= r fmt-ok) (= *npdm-is64* 1) (nx-rec-active-p))
                    (nx-pretranslate-modules)))
                r)))))))
 

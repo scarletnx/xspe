@@ -30,8 +30,11 @@
 (defmacro nx-rtti-byte (a) `(wr8 ,a))
 
 (define-rtti nx-rtti :abi aapcs64 :read nx-rtti-read :classes 16384 :vtables 32768 :bases 32768)
-;; one lookup's answers, a thread's own: no save state has them
-(define-run-variables nx-rtti-target nx-rtti-guard nx-rtti-toc nx-rtti-why)
+(declaim (type u8 *program-rtti-enabled*))
+(defparameter *program-rtti-enabled* 1
+  "1 to scan modules and feed NX-RTTI during PROGRAM-FINISH; 0 when no recompiler/JIT consumer is active (--interp)")
+;; one lookup's answers and run-mode RTTI gate, a thread/run's own: no save state has them
+(define-run-variables nx-rtti-target nx-rtti-guard nx-rtti-toc nx-rtti-why *program-rtti-enabled*)
 (define-rtti-symbols nx-vtsym :rtti nx-rtti :abi aapcs64 :byte nx-rtti-byte :digits 10 :modules +max-modules+)
 
 (defun program-rtti-symbols (m v)
@@ -80,8 +83,13 @@
 
 (defun program-rtti (relocated)
   "NX-RTTI fed from the program's modules (header), RELOCATED 1 when the loader has relocated them -> the
-   vtables it read"
+   vtables it read (0 when *PROGRAM-RTTI-ENABLED* is 0)"
   (declare (type u8 relocated))
+  (when (= *program-rtti-enabled* 0)
+    (nx-vtsym-reset)
+    (nx-rtti-reset)
+    (setq nx-rtti-nmethods 0)
+    (return-from program-rtti 0))
   (let ((named (program-rtti-declare relocated)))
     (declare (type u32 named))
     (nx-vtsym-check)
@@ -107,6 +115,7 @@
                 (if (/= *rel-journal-lost* 0)
                     (progn (say 0 "rtti: " (udec *rel-journal-lost*) " words written past the journal's "
                                 (udec bound) ": the program's words are not all put back")
+                           (dotimes (m *mod-count*) (setf (aref *mod-text-hashed* m) 0))
                            (nx-vtsym-reset) (nx-rtti-reset) (setq nx-rtti-nmethods 0))
                     (progn
                       (nx-vtsym-feed)
