@@ -1186,9 +1186,10 @@
   (setf (aref *en-state* e) 2)
   (check-deferred-noexcept e)
   (check-implicit-dtor-noexcept e)
-  ;; [temp.inst]/2: default member initializers of class template specializations are instantiated
-  ;; only when a constructor or aggregate initialization uses them; non-template classes check eagerly.
-  (unless (eflag e +ef-instance+)
+  ;; [temp.inst]/2, [class.mem.general]/7: default member initializers of class template specializations
+  ;; and nested classes (which may reference later members of an enclosing class) are instantiated lazily.
+  (unless (or (eflag e +ef-instance+)
+              (= (sk (aref *en-scope* e)) +s-class+))
     (let ((f (first-field e)) (save *this*))
       (declare (type (unsigned-byte 32) f save))
       (setq *this* (ptr-to (etype e)))

@@ -192,19 +192,37 @@ int main() {
   return w.u.v + (int)a + (int)c1 + (int)b1;
 }
 ")
-    # 10. Refuse 9+-arg hcall returning 16B register-pair aggregate (cannot pass r8 result ptr)
-    set(f_hagg9 "${OUT}/refuse_hcall_agg9.cpp")
-    set(o_hagg9 "${OUT}/refuse_hcall_agg9.o")
+    # 10. Direct 9-arg hcall returning 16B register-pair aggregate (passes args 8+ via va area so r8 holds result ptr)
+    set(f_hagg9 "${OUT}/run_hcall_agg9.cpp")
+    set(o_hagg9 "${OUT}/run_hcall_agg9.o")
     file(WRITE "${f_hagg9}" "
 struct Pair16 { long a; long b; };
-Pair16 ext9(int, int, int, int, int, int, int, int, int);
-int main() { Pair16 s = ext9(1, 2, 3, 4, 5, 6, 7, 8, 9); return (int)s.a; }
+extern \"C\" Pair16 ext9(int, int, int, int, int, int, int, int, int);
+int main() { Pair16 s = ext9(1, 2, 3, 4, 5, 6, 7, 8, 9); return (int)(s.a - s.b); }
 ")
     execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c "${f_hagg9}" -o "${o_hagg9}"
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
-    set(all "${out}${err}")
-    if(rc EQUAL 0 OR NOT all MATCHES "aggregate result and more than 8 arguments")
-        message(FATAL_ERROR "xcc_cxx_stream_regress(refuse_hcall_agg9): expected hcall aggregate refusal, got rc=${rc}:\n${all}")
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc_cxx_stream_regress(run_hcall_agg9): compile failed (${rc}):\n${out}${err}")
+    endif()
+    if(CC)
+        set(f_hagg9_c "${OUT}/run_hcall_agg9_ext.c")
+        set(b_hagg9 "${OUT}/run_hcall_agg9")
+        file(WRITE "${f_hagg9_c}" "
+struct Pair16 { long a; long b; };
+struct Pair16 ext9(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9) {
+  struct Pair16 r;
+  r.a = a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + 10;
+  r.b = a9 + 4;
+  return r;
+}
+")
+        execute_process(COMMAND "${CC}" -no-pie "${o_hagg9}" "${f_hagg9_c}" -o "${b_hagg9}"
+            COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${b_hagg9}" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "xcc_cxx_stream_regress(run_hcall_agg9): expected 42, got ${st}")
+        endif()
     endif()
     # 11. Pre-preprocessed .ii C++ input
     set(f_ii "${OUT}/ii_input.ii")
@@ -2493,6 +2511,106 @@ int main() {
         execute_process(COMMAND "${OUT}/cxx_batch9" RESULT_VARIABLE st TIMEOUT 60)
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch9 expected exit 42, got ${st}")
+        endif()
+
+        # Batch 10: arity pre-check before SFINAE recursion (Qt6 qHash), void(expr) functional cast,
+        # generic lambda default args & C++14 auto... packs, compact >32-elem constexpr array,
+        # sizeof...(Pack) inside pack expansion, function-template NTTP address, braced default args,
+        # template-template param P<T> inside class templates, and __sync_*_compare_and_swap.
+        file(WRITE "${OUT}/cxx_batch10.cpp" [=[
+// 1. Arity pre-check prevents recursive SFINAE (Qt6 qHash pattern) + redecl default arg preserved
+template<bool B, class T = void> struct b10_enable_if {};
+template<class T> struct b10_enable_if<true, T> { using type = T; };
+unsigned long b10_hash(int x, unsigned long seed = 0) { return (unsigned long)x + seed; }
+template<typename T, typename = void> constexpr bool b10_has_single = false;
+template<typename T> constexpr bool b10_has_single<T, decltype((void)b10_hash(*(const T*)0))> = true;
+template<typename T, typename... Args,
+         typename b10_enable_if<b10_has_single<T> && sizeof...(Args) == 0, bool>::type = true>
+unsigned long b10_hash(const T& t, unsigned long seed, Args&&...) { return b10_hash(t) ^ seed; }
+
+template<typename T> int b10_fwd_def(T x, int y = 7);
+template<typename T> int b10_fwd_def(T x, int y) { return x + y; }
+
+// 2. Functional cast void(void_expr) (member call avoids most-vexing-parse declaration)
+static int g_b10 = 0;
+struct B10Runner { void bump() { g_b10 += 10; } };
+
+// 3. Generic lambda with default args + C++14 auto&... parameter pack
+static int test_b10_lambdas() {
+  auto add = [](auto x, int a = 3, int b = 4) { return (int)x + a + b; };
+  int r1 = add(5) + add(5, 1); // (5+3+4) + (5+1+4) = 22
+  auto inc_all = [](auto&... xs) { ((xs += 2), ...); };
+  int u = 1, v = 2;
+  inc_all(u, v); // u=3, v=4
+  return r1 + u + v; // 29
+}
+
+// 4. Compact >32-element constexpr array wrapped in single-field struct (std::array<int, 40>)
+struct B10Arr40 {
+  int elems[40];
+  constexpr int operator[](unsigned long i) const { return elems[i]; }
+};
+constexpr B10Arr40 b10_tbl{
+  0,1,2,3,4,5,6,7,8,9, 10,11,12,13,14,15,16,17,18,19,
+  20,21,22,23,24,25,26,27,28,29, 30,31,32,33,34,35,36,37,38,39
+};
+static_assert(b10_tbl[0] == 0 && b10_tbl[35] == 35 && b10_tbl[39] == 39);
+
+// 5. sizeof...(I1) inside pack expansion (boost::container::dtl::concat_index_tuple)
+template<unsigned long...> struct B10Seq {};
+template<class A, class B> struct B10Cat;
+template<unsigned long... I1, unsigned long... I2>
+struct B10Cat<B10Seq<I1...>, B10Seq<I2...>> { using type = B10Seq<I1..., (sizeof...(I1) + I2)...>; };
+template<class A, class B> struct B10Same { static constexpr bool v = false; };
+template<class A> struct B10Same<A, A> { static constexpr bool v = true; };
+static_assert(B10Same<typename B10Cat<B10Seq<0, 1>, B10Seq<0, 1>>::type, B10Seq<0, 1, 2, 3>>::v);
+
+// 6. Function template specialization pointer as NTTP (&Fn<1, false>)
+using B10Fn = int (*)(int);
+template<int K, bool Neg> int b10_impl(int x) { return Neg ? -(x + K) : (x + K); }
+template<B10Fn H> int b10_dispatch(int x) { return H(x); }
+
+// 7. Template-template parameter P<T> inside class template
+template<typename T> struct B10Box { T v; };
+template<template<typename> class P, typename T>
+struct B10Wrap {
+  using Self = P<T>;
+  Self s;
+};
+
+// 8. Braced default argument in subobject default ctor
+struct B10Sub {
+  int v;
+  B10Sub(int x = {}) : v(x + 3) {}
+};
+struct B10Outer { B10Sub s; };
+
+int main() {
+  if (b10_hash(5, 3) != 8) return 1;
+  if (b10_fwd_def(4) != 11) return 2;
+  B10Runner b10r;
+  void(b10r.bump());
+  if (g_b10 != 10) return 3;
+  if (test_b10_lambdas() != 29) return 4;
+  if (b10_dispatch<&b10_impl<5, false>>(3) != 8) return 5;
+  B10Wrap<B10Box, int> w{{11}};
+  if (w.s.v != 11) return 6;
+  B10Outer o;
+  if (o.s.v != 3) return 7;
+  int a = 10;
+  if (!__sync_bool_compare_and_swap(&a, 10, 20) || a != 20) return 8;
+  if (__sync_val_compare_and_swap(&a, 99, 30) != 20 || a != 20) return 9;
+  if (__sync_val_compare_and_swap(&a, 20, 42) != 20 || a != 42) return 10;
+  return a;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch10.o"
+                        "${OUT}/cxx_batch10.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch10.o"
+                        -o "${OUT}/cxx_batch10" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch10" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch10 expected exit 42, got ${st}")
         endif()
     endif()
 endif()

@@ -816,6 +816,8 @@
                                      ((class-p ty) (ensure-complete-class (ta ty)) (setq s (aref *en-members* (ta ty))))
                                      ((enum-p ty) (setq s (aref *en-members* (ta ty))))
                                      (t (fail-name +r-not-class+ c sym)))))
+                            ((and (/= ta 0) (or (= (ek e) +e-alias+) (= (ek e) +e-class+)) (dependent-p (etype e)))
+                             (setq *dep-qual* 1))
                             ((/= ta 0) (fail +r-template-form+ c))
                             ((= (entity-scope e) 0) (fail-name +r-not-class+ c sym))
                             (t (setq s (entity-scope e)))))))))

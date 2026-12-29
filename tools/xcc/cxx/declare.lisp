@@ -122,7 +122,10 @@
            ;; injected-class-name of a class template specialization followed by <args>
            (class-specialization (aref *en-link* e) targs n))
           ((or (= k +e-class+) (= k +e-alias+) (= k +e-enum+))
-           (when (/= targs 0) (fail +r-template-form+ n))
+           (when (/= targs 0)
+             (if (dependent-p (etype e))
+                 (return-from named-type-of +t-dep+)
+                 (fail +r-template-form+ n)))
            (check-access e *found-naming* n)
            (etype e))
           (t 0))))

@@ -2183,8 +2183,11 @@
   "Marshal arguments from guest state per SIG (NSIG bytes) under Win64 or SysV, invoke TARGET-SYM (INDIRECT=0)
    or host function pointer in r11 (INDIRECT=1), and store the return value in guest r0 (or [r8] for small structs)."
   (declare (type u64 sig) (type u32 nsig target-sym) (type u8 indirect))
-  (let ((ni 0) (nf 0) (a 2) (mask 0) (count 0) (use-va (if (or (= indirect 1) (> nsig 14)) 1 0)))
-    (declare (type u8 ni nf use-va) (type u32 a mask count))
+  (let* ((r0 (mem-read 8 sig))
+         (r-uses-r8 (or (> (aot-sig-agg r0) 0) (> (aot-sig-deref-bytes r0) 0)))
+         (ni 0) (nf 0) (a 2) (mask 0) (count 0)
+         (use-va (if (or (= indirect 1) (> nsig 14) (and (> nsig 10) r-uses-r8)) 1 0)))
+    (declare (type u8 r0 ni nf use-va) (type u32 a mask count))
     (aot-with-saved-ctx
       (if (and (aot-win64-active-p) (/= (mem-read 8 (+ sig 1)) (aot-ch #\;)))
           (progn

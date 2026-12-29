@@ -53,6 +53,7 @@
   +bi-add-ovf+ +bi-sub-ovf+ +bi-mul-ovf+
   +bi-atomic-load-n+ +bi-atomic-load+ +bi-atomic-store-n+ +bi-atomic-store+
   +bi-atomic-xchg-n+ +bi-atomic-xchg+ +bi-atomic-cmpxchg-n+ +bi-atomic-cmpxchg+
+  +bi-sync-cas-bool+ +bi-sync-cas-val+
   +bi-atomic-tas+ +bi-atomic-clear+ +bi-atomic-fence+ +bi-atomic-rmw+
   +bi-rdtsc+ +bi-cpuid+ +bi-xgetbv+ +bi-va-area+ +bi-va-start+ +bi-va-end+ +bi-va-copy+
   +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
@@ -560,6 +561,77 @@
   (declare (type (unsigned-byte 64) v))
   (and (= (logand v #xC000000000000000) +ce-arr-tag+)
        (< (logand (ash v -32) #x3FFFFFFF) *nce-arr*)))
+
+(defun raw-int-val (tok)
+  "parse integer literal token TOK (decimal/0x/0b/octal, skipping digit separators) -> u64"
+  (declare (type (unsigned-byte 32) tok))
+  (let ((len (tlen tok)) (i 0) (base 10) (v 0))
+    (declare (type (unsigned-byte 32) len i base) (type (unsigned-byte 64) v))
+    (when (and (> len 1) (= (tch tok 0) 48))
+      (cond ((or (= (tch tok 1) 120) (= (tch tok 1) 88)) (setq base 16 i 2))
+            ((or (= (tch tok 1) 98) (= (tch tok 1) 66)) (setq base 2 i 2))
+            (t (setq base 8))))
+    (loop while (< i len)
+          do (let* ((c (tch tok i)) (d (digit-value c)))
+               (declare (type (unsigned-byte 32) c d))
+               (cond ((= c 39) (setq i (+ i 1)))
+                     ((< d base) (setq v (wrap 64 (+ (* v base) d)) i (+ i 1)))
+                     (t (return)))))
+    v))
+
+(defun ceval-compact-arr (b elem-ty alen)
+  "allocate and populate a constexpr array from a compact flat-literal +N-BRACED+ node B (*ND-OP* = #xFFFFFFFF)"
+  (declare (type (unsigned-byte 32) b elem-ty alen))
+  (let ((j (+ (t0 b) 1)) (end (- (t1 b) 1)) (cnt 0))
+    (declare (type (unsigned-byte 32) j end cnt))
+    (loop while (< j end)
+          do (when (= (tk j) +k-number+) (setq cnt (+ cnt 1)))
+             (setq j (+ j 1)))
+    (let* ((len (if (and (/= alen +no-bound+) (> alen cnt)) alen cnt))
+           (av (ce-arr-new len)))
+      (declare (type (unsigned-byte 32) len) (type (unsigned-byte 64) av))
+      (when (= *cfail* 0)
+        (let* ((id (logand (ash av -32) #x3FFFFFFF))
+               (base (aref *ce-arr-base* id))
+               (idx 0) (uop 0)
+               (is-flt (float-p elem-ty))
+               (ea (if is-flt +a-int+ (int-arith elem-ty))))
+          (declare (type (unsigned-byte 32) id base idx uop ea))
+          (setq j (+ (t0 b) 1))
+          (loop while (and (< j end) (< idx len) (= *cfail* 0))
+                do (let ((k (tk j)))
+                     (declare (type (unsigned-byte 32) k))
+                     (cond
+                       ((= k +k-minus+) (setq uop 1))
+                       ((= k +k-tilde+) (setq uop 2))
+                       ((= k +k-plus+) (setq uop 0))
+                       ((= k +k-number+)
+                        (let ((v 0))
+                          (declare (type (unsigned-byte 64) v))
+                          (if is-flt
+                              (if (ce-float-p elem-ty)
+                                  (if (float-literal-p j)
+                                      (let* ((is-f (if (f32-ty-p elem-ty) 1 0))
+                                             (bits (float-literal-bits j is-f)))
+                                        (declare (type (unsigned-byte 32) is-f) (type (unsigned-byte 64) bits))
+                                        (when (= uop 1)
+                                          (setq bits (logxor bits (if (= is-f 1) #x80000000 #x8000000000000000))))
+                                        (setq v bits))
+                                      (let ((iv (raw-int-val j)))
+                                        (declare (type (unsigned-byte 64) iv))
+                                        (when (= uop 1) (setq iv (wrap 64 (- 0 iv))))
+                                        (setq v (ceval-int-to-float iv (if (= uop 1) +a-llong+ +a-ullong+) elem-ty))))
+                                  (cno +r-float-const+))
+                              (let ((iv (raw-int-val j)))
+                                (declare (type (unsigned-byte 64) iv))
+                                (cond ((= uop 1) (setq iv (wrap 64 (- 0 iv))))
+                                      ((= uop 2) (setq iv (logxor iv #xFFFFFFFFFFFFFFFF))))
+                                (setq v (norm-val iv ea))))
+                          (setf (aref *ce-arr-val* (+ base idx)) v)
+                          (setq idx (+ idx 1) uop 0)))
+                       (t (setq uop 0))))
+                   (setq j (+ j 1)))))
+      av)))
 
 (defun ce-arr-new (len)
   "allocate a zero-initialized constexpr array of LEN elements -> tagged pointer handle"
@@ -1337,6 +1409,17 @@
            ((= op +x-call+) (ceval-call x d))
            ((= op +x-initlist+)
             (cond
+              ((and (= (xn x) 0) (/= (xa x) 0) (= (aref *nd-op* (xa x)) #xFFFFFFFF))
+               (cond
+                 ((array-p ty) (ceval-compact-arr (xa x) (elem ty) (ta ty)))
+                 ((and (class-p ty) (= (class-base (ta ty)) 0)
+                       (/= (first-field (ta ty)) 0)
+                       (= (next-field (ta ty) (first-field (ta ty))) 0)
+                       (array-p (etype (first-field (ta ty)))))
+                  (let ((at (etype (first-field (ta ty)))))
+                    (declare (type (unsigned-byte 32) at))
+                    (ceval-compact-arr (xa x) (elem at) (ta at))))
+                 (t (cno +r-const-form+))))
               ((array-p ty)
                (let* ((cnt (xn x))
                       (alen (if (and (/= (ta ty) +no-bound+) (> (ta ty) cnt)) (ta ty) cnt))
