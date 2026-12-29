@@ -18,7 +18,7 @@ function(xspe_s390_files var models)
     list(APPEND l ${d}/psw.lisp ${d}/io.lisp ${d}/ctl370.lisp
         ${d}/alu.lisp ${d}/mem.lisp ${d}/branch.lisp ${d}/float.lisp ${d}/hfp.lisp ${d}/sys.lisp
         ${d}/decimal.lisp ${d}/vec.lisp ${d}/vecint.lisp ${d}/vecstr.lisp ${d}/bfp128.lisp ${d}/vecfp.lisp
-        ${d}/vecdec.lisp ${d}/vecnnp.lisp ${d}/genx.lisp ${d}/str.lisp ${d}/lock.lisp ${d}/cmpsc.lisp ${d}/bfp.lisp ${d}/hfpx.lisp ${d}/dfp.lisp ${d}/dfpins.lisp
+        ${d}/vecdec.lisp ${d}/vecnnp.lisp ${d}/genx.lisp ${d}/str.lisp ${d}/lock.lisp ${d}/cmpsc.lisp ${d}/bfp.lisp ${d}/hfpx.lisp ${d}/dfp.lisp ${d}/dfpins.lisp ${d}/pfpo.lisp
         ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()

@@ -74,7 +74,8 @@
 
 (defun bfp-increment (rm sign odd half rest)
   "1 when a magnitude truncated to an integer, its last place ODD, moves up by one: HALF its first bit lost, REST
-   whether any other was (figure 24-4)"
+   whether any other was (figure 24-4). PERFORM FLOATING-POINT OPERATION alone has two more modes than the core's: 6
+   away from zero, 7 to the nearest with ties toward zero"
   (declare (type (unsigned-byte 3) rm) (type (unsigned-byte 1) sign odd half rest))
   (case rm
     (0 (logand half (logior rest odd)))
@@ -82,6 +83,8 @@
     (3 (logand (logior half rest) (- 1 sign)))
     (4 (logand (logior half rest) sign))
     (5 (logand (logior half rest) (- 1 odd)))
+    (6 (logior half rest))
+    (7 (logand half rest))
     (t 0)))
 
 (defun bfp-shift (rm sign sig k sticky)
