@@ -108,7 +108,7 @@
         (error "no A64 comparison ~S at ~D bits" name width))))
 
 (defmacro a64-cond (name)
-  "A64 4-bit condition code for NAME (:eq :ne :hs :lo :hi :ge :lt), derived from proved A64 comparisons and DEFREGS NZCV"
+  "A64 4-bit condition code for NAME (:eq :ne :hs :lo :hi :ls :ge :lt), derived from proved A64 comparisons and DEFREGS NZCV"
   (ecase name
     (:eq (getf (a64-comparison :eq 64) :cond))
     (:ne (logxor (getf (a64-comparison :eq 64) :cond) 1))
@@ -116,8 +116,8 @@
     (:hs (logxor (getf (a64-comparison :ltu 64) :cond) 1))
     (:lt (getf (a64-comparison :lt 64) :cond))
     (:ge (logxor (getf (a64-comparison :lt 64) :cond) 1))
-    (:hi (or (position "HI" isel::*a64-cond-names* :key #'symbol-name :test #'string=)
-             (error "a64-cond: no HI in *a64-cond-names*")))))
+    ((:hi :ls) (or (position (symbol-name name) isel::*a64-cond-names* :key #'symbol-name :test #'string=)
+                   (error "a64-cond: no ~A in *a64-cond-names*" name)))))
 
 (defmacro a64-branch-if (name width a b &optional invert)
   "B.cond consumes the flags directly in place of the plan's CSET"
@@ -1019,20 +1019,20 @@
       (dotimes (r 32)
         (when (logbitp r saved) (rec-a64-base-mem 8 1 r +a64-zr+ (+ 80 (* 8 k))) (setq k (+ k 1)))))
     (rec-a64 (a64w ldp-64-off :rt 19 :rt2 20 :rn +a64-zr+ :imm7 6))
-    (rec-a64 (a64w ldp-64-off :rt 29 :rt2 30 :rn +a64-zr+ :imm7 4))
+    (rec-a64 (a64w ldp-64-off :rt +a64-fp+ :rt2 +a64-lr+ :rn +a64-zr+ :imm7 4))
     (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ frame))
-    (rec-a64 (a64w ret :rn 30))
+    (rec-a64 (a64w ret :rn +a64-lr+))
     (let ((entry *rec-pos*))
       (declare (type u32 entry))
       (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ frame t))
-      (rec-a64 (a64w stp-64-off :rt 29 :rt2 30 :rn +a64-zr+ :imm7 4))
+      (rec-a64 (a64w stp-64-off :rt +a64-fp+ :rt2 +a64-lr+ :rn +a64-zr+ :imm7 4))
       (rec-a64 (a64w stp-64-off :rt 19 :rt2 20 :rn +a64-zr+ :imm7 6))
       (let ((k 0))
         (declare (type u32 k))
         (dotimes (r 32)
           (when (logbitp r saved) (rec-a64-base-mem 8 0 r +a64-zr+ (+ 80 (* 8 k))) (setq k (+ k 1)))))
-      (rec-a64-base-mem 8 0 1 +a64-zr+ 64)
-      (rec-mov 19 0)
+      (rec-a64-base-mem 8 0 +a64-a1+ +a64-zr+ 64)
+      (rec-mov 19 +a64-a0+)
       (rec-a64-base-mem 8 1 20 19 base-off)
       entry)))
 
@@ -1058,85 +1058,35 @@
            (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 20 :rm +a64-ip0+ :shift 0 :imm6 0))))
   nil)
 
-(defun rec-sched-store-acc64 (off)
-  (declare (type u32 off))
-  (rec-a64-base-mem 8 0 10 19 off)
-  nil)
-
 (define-rec-sched
-  :state-reg 19 :stack-reg +a64-zr+ :mem-at 64 :acc 10 :tmp 11 :arg0 0 :arg1 1 :arg2 2
+  :state-reg 19 :stack-reg +a64-zr+ :mem-at 64 :acc 10 :tmp 11 :arg0 +a64-a0+ :arg1 +a64-a1+ :arg2 +a64-a2+
   :imm64 rec-mov-imm :imm32 rec-mov-imm
   :load-mem a64-sched-load :store-mem a64-sched-store
-  :add-u32 a64-sched-add-u32 :sub-u32 a64-sched-sub-u32 :and-u32 a64-sched-and-u32)
-
-(defun rec-sched-cmp-base-gt (off k)
-  (declare (type u32 off k))
-  (rec-sched-load-base k)
-  (rec-a64-base-mem 8 1 11 19 off)
-  (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn 11 :rm 10 :shift 0 :imm6 0))
-  (rec-a64-bcond (a64-cond :hi)))
-
-(defun rec-sched-cmp-u8-ne (off imm)
-  (declare (type u32 off) (type u8 imm))
-  (rec-a64-base-mem 1 1 10 19 off)
-  (rec-a64-cmp-imm32 10 imm)
-  (rec-a64-bcond (a64-cond :ne)))
-
-(defun rec-sched-cmp-u32-eq (off imm)
-  (declare (type u32 off imm))
-  (rec-a64-base-mem 4 1 10 19 off)
-  (rec-a64-cmp-imm32 10 imm)
-  (rec-a64-bcond (a64-cond :eq)))
-
-(defun rec-sched-store-u8 (off imm)
-  (declare (type u32 off) (type u8 imm))
-  (rec-mov-imm 10 imm)
-  (rec-a64-base-mem 1 0 10 19 off)
-  nil)
-
-(defun rec-sched-store-u32 (off imm)
-  (declare (type u32 off imm))
-  (rec-mov-imm 10 imm)
-  (rec-a64-base-mem 4 0 10 19 off)
-  nil)
-
-(defun rec-sched-add-u64 (off imm)
-  (declare (type u32 off imm))
-  (rec-a64-base-mem 8 1 10 19 off)
-  (if (< imm 4096)
-      (rec-a64 (a64-add-word 64 10 10 imm))
-      (progn (rec-mov-imm +a64-ip0+ imm)
-             (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm +a64-ip0+ :shift 0 :imm6 0))))
-  (rec-a64-base-mem 8 0 10 19 off)
-  nil)
-
-(defun rec-sched-ring32-store (src-off ring-off)
-  (declare (type u32 src-off ring-off))
-  (rec-a64-base-mem 4 1 11 19 src-off)
-  (rec-mov-imm +a64-ip0+ ring-off)
-  (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip0+ :rm 10 :shift 0 :imm6 2))
-  (a64-access 4 0 11 19 +a64-ip0+ :context)
-  nil)
-
-(defun rec-sched-ring32-load (ring-off dst-off)
-  (declare (type u32 ring-off dst-off))
-  (rec-mov-imm +a64-ip0+ ring-off)
-  (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip0+ :rm 10 :shift 0 :imm6 2))
-  (a64-access 4 1 11 19 +a64-ip0+ :context)
-  (rec-a64-base-mem 4 0 11 19 dst-off)
-  nil)
-
-(defun rec-sched-sat-sub-u8 (off imm)
-  (declare (type u32 off imm))
-  (rec-a64-base-mem 1 1 10 19 off)
-  (rec-a64-sub-imm32 10 10 imm)
-  (rec-a64 (a64w subs-addsub-imm-32 :rd +a64-zr+ :rn 10 :sh 0 :imm12 0))
-  (let ((ok (rec-a64-bcond (a64-cond :ge)))) ; b.ge (signed >= 0)
-    (declare (type u32 ok))
-    (rec-mov-imm 10 0)
-    (rec-patch-rel32 ok))
-  (rec-a64-base-mem 1 0 10 19 off)
-  nil)
+  :add-u32 a64-sched-add-u32 :sub-u32 a64-sched-sub-u32 :and-u32 a64-sched-and-u32
+  :cmp-base-gt (progn (rec-a64-base-mem 8 1 11 19 off)
+                      (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn 11 :rm 10 :shift 0 :imm6 0))
+                      (rec-a64-bcond (a64-cond :hi)))
+  :cmp-u8-ne (progn (rec-a64-base-mem 1 1 10 19 off)
+                    (rec-a64-cmp-imm32 10 imm)
+                    (rec-a64-bcond (a64-cond :ne)))
+  :cmp-u32-eq (progn (rec-a64-base-mem 4 1 10 19 off)
+                     (rec-a64-cmp-imm32 10 imm)
+                     (rec-a64-bcond (a64-cond :eq)))
+  :add-u64 (progn (rec-a64-base-mem 8 1 10 19 off)
+                  (if (< imm 4096)
+                      (rec-a64 (a64-add-word 64 10 10 imm))
+                      (progn (rec-mov-imm +a64-ip0+ imm)
+                             (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm +a64-ip0+ :shift 0 :imm6 0))))
+                  (rec-a64-base-mem 8 0 10 19 off))
+  :ring32-store (progn (rec-mov-imm +a64-ip0+ ring-off)
+                       (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip0+ :rm 10 :shift 0 :imm6 2))
+                       (a64-access 4 0 11 19 +a64-ip0+ :context))
+  :ring32-load (progn (rec-mov-imm +a64-ip0+ ring-off)
+                      (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip0+ :rm 10 :shift 0 :imm6 2))
+                      (a64-access 4 1 11 19 +a64-ip0+ :context))
+  :sat-sub-ge (progn (rec-a64-sub-imm32 10 10 imm)
+                     (rec-a64 (a64w subs-addsub-imm-32 :rd +a64-zr+ :rn 10 :sh 0 :imm12 0))
+                     (rec-a64-bcond (a64-cond :ge))))
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) --------------------------------------------------------
 

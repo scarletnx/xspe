@@ -1829,135 +1829,77 @@
              ;; 3 + N pushes and the frame's 40 bytes at least: N odd 40, even 48 (the entry's rsp is 8 mod 16)
              (let ((frame (if (logbitp 0 (logcount saved)) 40 48)))
                (declare (type u32 frame))
-               (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 frame)
+               (rec-x86 (rec-form add.r/m64.imm8) 0 +x86-sp+ 0 frame)
                (let ((r 15))
                  (declare (type (signed-byte 32) r))
                  (loop (when (< r 0) (return))
-                       (when (logbitp r saved) (rec-x86 (rec-form pop.r64) 0 r 0 0))
+                       (when (logbitp r saved) (rec-x86 (rec-glue :pop) 0 r 0 0))
                        (setq r (- r 1))))
-               (rec-x86 (rec-form pop.r64) 0 5 0 0)
-               (rec-x86 (rec-form pop.r64) 0 12 0 0)
-               (rec-x86 (rec-form pop.r64) 0 3 0 0)
-               (rec-x86 (rec-form ret) 0 0 0 0)
+               (rec-x86 (rec-glue :pop) 0 5 0 0)
+               (rec-x86 (rec-glue :pop) 0 12 0 0)
+               (rec-x86 (rec-glue :pop) 0 3 0 0)
+               (rec-x86 (rec-glue :return) 0 0 0 0)
                (let ((entry *rec-pos*))
                  (declare (type u32 entry))
-                 (rec-x86 (rec-form push.r64) 0 3 0 0)
-                 (rec-x86 (rec-form push.r64) 0 12 0 0)
-                 (rec-x86 (rec-form push.r64) 0 5 0 0)
-                 (dotimes (r 16) (when (logbitp r saved) (rec-x86 (rec-form push.r64) 0 r 0 0)))
-                 (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 frame)
-                 (rec-x86-at (rec-form mov.r/m64.r64) 6 4 32 0)
-                 (rec-mov 3 7)
-                 (rec-x86-at (rec-form mov.r64.r/m64) 12 3 base-off 0)
+                 (rec-x86 (rec-glue :push) 0 3 0 0)
+                 (rec-x86 (rec-glue :push) 0 12 0 0)
+                 (rec-x86 (rec-glue :push) 0 5 0 0)
+                 (dotimes (r 16) (when (logbitp r saved) (rec-x86 (rec-glue :push) 0 r 0 0)))
+                 (rec-x86 (rec-form sub.r/m64.imm8) 0 +x86-sp+ 0 frame)
+                 (rec-x86-at (rec-glue :store 64) +x86-a1+ +x86-sp+ 32 0)
+                 (rec-mov 3 +x86-a0+)
+                 (rec-x86-at (rec-glue :load 64) 12 3 base-off 0)
                  entry)))
     :i386 (0)))
 
 (defmacro x86-sched-imm64 (r v) `(rec-x86 (rec-form mov.r64.imm64) 0 ,r 0 ,v))
 (defmacro x86-sched-imm32 (r v) `(rec-x86 (rec-form mov.r32.imm32) 0 ,r 0 ,v))
 (defmacro x86-sched-load (sz r base off)
-  `(rec-x86-at ,(if (= sz 8) '(rec-form mov.r64.r/m64) '(rec-form mov.r32.r/m32)) ,r ,base ,off 0))
+  `(rec-x86-at ,(ecase sz (8 '(rec-form mov.r64.r/m64)) (4 '(rec-form mov.r32.r/m32)) (1 '(rec-form movzx.r32.r/m8)))
+               ,r ,base ,off 0))
 (defmacro x86-sched-store (sz r base off)
-  `(rec-x86-at ,(if (= sz 8) '(rec-form mov.r/m64.r64) '(rec-form mov.r/m32.r32)) ,r ,base ,off 0))
+  `(rec-x86-at ,(ecase sz (8 '(rec-form mov.r/m64.r64)) (4 '(rec-form mov.r/m32.r32)) (1 '(rec-form mov.r/m8.r8)))
+               ,r ,base ,off 0))
 (defmacro x86-sched-add-u32 (r imm) `(rec-x86 (rec-form add.r/m32.imm32) 0 ,r 0 ,imm))
 (defmacro x86-sched-sub-u32 (dst src imm) `(rec-x86-at (rec-form lea.r64.m) ,dst ,src ,(- imm) 0))
 (defmacro x86-sched-and-u32 (r mask) `(rec-x86 (rec-form and.r/m32.imm32) 0 ,r 0 ,mask))
 
 (defun rec-sched-branch-ret-z ()
   "branch past exit when the C bool returned by the previous scheduled call is 0 -> patch"
-  (rec-x86 (rec-form test.r/m8.r8) 0 0 0 0)
+  (rec-x86 (rec-form test.r/m8.r8) +x86-ret0+ +x86-ret0+ 0 0)
   (rec-x86 (rec-form je.rel32) 0 0 0 0)
   *rec-pos*)
 
 (defun rec-sched-load-base (k)
   "accumulator = base + K"
   (declare (type u32 k) (ignorable k))
-  (x86-64-only (rec-emit-m (rec-form lea.r64.m) 0 12 (rec-no-index) 1 k 0 0))
-  nil)
-
-(defun rec-sched-store-acc64 (off)
-  "slot64[state + OFF] = accumulator"
-  (declare (type u32 off) (ignorable off))
-  (x86-64-only (rec-x86-at (rec-form mov.r/m64.r64) 0 3 off 0))
+  (x86-64-only (rec-emit-m (rec-form lea.r64.m) +x86-ret0+ 12 (rec-no-index) 1 k 0 0))
   nil)
 
 (define-rec-sched
-  :wrap x86-64-only :state-reg 3 :stack-reg 4 :mem-at 32 :acc 0 :tmp 1 :arg0 7 :arg1 6 :arg2 2
+  :wrap x86-64-only :wrap-u32 x86-64-only-u32
+  :state-reg 3 :stack-reg +x86-sp+ :mem-at 32 :acc +x86-ret0+ :tmp 1 :arg0 +x86-a0+ :arg1 +x86-a1+ :arg2 +x86-a2+
   :imm64 x86-sched-imm64 :imm32 x86-sched-imm32
   :load-mem x86-sched-load :store-mem x86-sched-store
-  :add-u32 x86-sched-add-u32 :sub-u32 x86-sched-sub-u32 :and-u32 x86-sched-and-u32)
-
-(defun rec-sched-cmp-base-gt (off k)
-  "branch out when slot64[state + OFF] > base + K (unsigned) -> patch"
-  (declare (type u32 off k) (ignorable off k))
-  (rec-host-case
-    :x86-64 ((rec-sched-load-base k)
-             (rec-x86-at (rec-form cmp.r/m64.r64) 0 3 off 0)
-             (rec-x86 (rec-form ja.rel32) 0 0 0 0)
-             *rec-pos*)
-    :i386 (0)))
-
-(defun rec-sched-cmp-u8-ne (off imm)
-  "branch out when slot8[state + OFF] != IMM -> patch"
-  (declare (type u32 off) (type u8 imm) (ignorable off imm))
-  (rec-host-case
-    :x86-64 ((rec-x86-at (rec-form cmp.r/m8.imm8) 0 3 off imm)
-             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-             *rec-pos*)
-    :i386 (0)))
-
-(defun rec-sched-cmp-u32-eq (off imm)
-  "branch out when slot32[state + OFF] == IMM -> patch"
-  (declare (type u32 off imm) (ignorable off imm))
-  (rec-host-case
-    :x86-64 ((rec-x86-at (rec-form cmp.r/m32.imm32) 0 3 off imm)
-             (rec-x86 (rec-form je.rel32) 0 0 0 0)
-             *rec-pos*)
-    :i386 (0)))
-
-(defun rec-sched-store-u8 (off imm)
-  "slot8[state + OFF] = IMM"
-  (declare (type u32 off) (type u8 imm) (ignorable off imm))
-  (x86-64-only (rec-x86-at (rec-form mov.r/m8.imm8) 0 3 off imm))
-  nil)
-
-(defun rec-sched-store-u32 (off imm)
-  "slot32[state + OFF] = IMM"
-  (declare (type u32 off imm) (ignorable off imm))
-  (x86-64-only (rec-x86-at (rec-form mov.r/m32.imm32) 0 3 off imm))
-  nil)
-
-(defun rec-sched-add-u64 (off imm)
-  "slot64[state + OFF] += IMM"
-  (declare (type u32 off imm) (ignorable off imm))
-  (x86-64-only (rec-x86-at (rec-form add.r/m64.imm32) 0 3 off imm))
-  nil)
-
-(defun rec-sched-ring32-store (src-off ring-off)
-  "ring32[state + RING-OFF + 4 * idx] = slot32[state + SRC-OFF]"
-  (declare (type u32 src-off ring-off) (ignorable src-off ring-off))
-  (x86-64-only (rec-x86-at (rec-form mov.r32.r/m32) 1 3 src-off 0)
-               (rec-emit-m (rec-form mov.r/m32.r32) 1 3 0 4 ring-off 0 0))
-  nil)
-
-(defun rec-sched-ring32-load (ring-off dst-off)
-  "slot32[state + DST-OFF] = ring32[state + RING-OFF + 4 * idx]"
-  (declare (type u32 ring-off dst-off) (ignorable ring-off dst-off))
-  (x86-64-only (rec-emit-m (rec-form mov.r32.r/m32) 1 3 0 4 ring-off 0 0)
-               (rec-x86-at (rec-form mov.r/m32.r32) 1 3 dst-off 0))
-  nil)
-
-(defun rec-sched-sat-sub-u8 (off imm)
-  "slot8[state + OFF] = max(0, slot8[state + OFF] - IMM)"
-  (declare (type u32 off imm) (ignorable off imm))
-  (x86-64-only (rec-x86-at (rec-form movzx.r32.r/m8) 0 3 off 0)
-               (rec-x86 (rec-form sub.r/m32.imm32) 0 0 0 imm)
-               (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-               (let ((ok *rec-pos*))
-                 (declare (type u32 ok))
-                 (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
-                 (rec-patch-rel32 ok))
-               (rec-x86-at (rec-form mov.r/m8.r8) 0 3 off 0))
-  nil)
+  :add-u32 x86-sched-add-u32 :sub-u32 x86-sched-sub-u32 :and-u32 x86-sched-and-u32
+  :cmp-base-gt (progn (rec-x86-at (rec-form cmp.r/m64.r64) +x86-ret0+ 3 off 0)
+                      (rec-x86 (rec-form ja.rel32) 0 0 0 0)
+                      *rec-pos*)
+  :cmp-u8-ne (progn (rec-x86-at (rec-form cmp.r/m8.imm8) 0 3 off imm)
+                    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                    *rec-pos*)
+  :cmp-u32-eq (progn (rec-x86-at (rec-form cmp.r/m32.imm32) 0 3 off imm)
+                     (rec-x86 (rec-form je.rel32) 0 0 0 0)
+                     *rec-pos*)
+  :store-u8 (rec-x86-at (rec-form mov.r/m8.imm8) 0 3 off imm)
+  :store-u32 (rec-x86-at (rec-form mov.r/m32.imm32) 0 3 off imm)
+  :add-u64 (rec-x86-at (rec-form add.r/m64.imm32) 0 3 off imm)
+  :ring32-store (rec-emit-m (rec-form mov.r/m32.r32) 1 3 +x86-ret0+ 4 ring-off 0 0)
+  :ring32-load (rec-emit-m (rec-form mov.r32.r/m32) 1 3 +x86-ret0+ 4 ring-off 0 0)
+  :sat-sub-ge (progn (rec-x86 (rec-form sub.r/m32.imm32) 0 +x86-ret0+ 0 imm)
+                     (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+                     *rec-pos*)
+  :zero-acc (rec-x86 (rec-form xor.r32.r/m32) +x86-ret0+ +x86-ret0+ 0 0))
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) --------------------------------------------------------
 

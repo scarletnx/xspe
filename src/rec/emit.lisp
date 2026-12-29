@@ -2241,11 +2241,20 @@
        ,@(when align-check `((rec-patch-rel32 odd)))
        (rec-patch-rel32 none))))
 
-(defmacro define-rec-sched (&key (wrap 'progn) state-reg stack-reg mem-at acc tmp arg0 arg1 arg2
-                                 imm64 imm32 load-mem store-mem add-u32 sub-u32 and-u32)
+(defmacro define-rec-sched (&key (wrap 'progn) (wrap-u32 wrap) state-reg stack-reg mem-at acc tmp arg0 arg1 arg2
+                                 imm64 imm32 load-mem store-mem add-u32 sub-u32 and-u32
+                                 cmp-base-gt cmp-u8-ne cmp-u32-eq store-u8 store-u32 add-u64
+                                 ring32-store ring32-load sat-sub-ge zero-acc)
   "host-neutral scheduled-frame block helpers (shared by emitx86 x86-64 and emita64):
-   call1/call2/call3, copy16, store-base, copy-u32, ring32-idx, advance-pc, retire-pc."
+   call1/call2/call3, copy16, store-acc64, store-base, copy-u32, ring32-idx/load/store,
+   advance-pc, retire-pc, cmp/store/add/sat-sub."
   `(progn
+     (defun rec-sched-store-acc64 (off)
+       "slot64[state + OFF] = accumulator"
+       (declare (type u32 off) (ignorable off))
+       (,wrap (,store-mem 8 ,acc ,state-reg off))
+       nil)
+
      (defun rec-sched-membase ()
        "the membase register = guest memory, which the frame keeps at [stack + MEM-AT] (rec-sched-frame-begin)"
        (,wrap (,load-mem 8 (rec-reg :membase) ,stack-reg ,mem-at))
@@ -2330,6 +2339,62 @@
               (,load-mem 4 ,tmp ,state-reg nnpc-off)
               (,store-mem 4 ,acc ,state-reg tpc-off)
               (,store-mem 4 ,tmp ,state-reg npc-off))
+       nil)
+
+     (defun rec-sched-cmp-base-gt (off k)
+       "branch out when slot64[state + OFF] > base + K (unsigned) -> patch"
+       (declare (type u32 off k) (ignorable off k))
+       (,wrap-u32 (rec-sched-load-base k) ,cmp-base-gt))
+
+     (defun rec-sched-cmp-u8-ne (off imm)
+       "branch out when slot8[state + OFF] != IMM -> patch"
+       (declare (type u32 off) (type u8 imm) (ignorable off imm))
+       (,wrap-u32 ,cmp-u8-ne))
+
+     (defun rec-sched-cmp-u32-eq (off imm)
+       "branch out when slot32[state + OFF] == IMM -> patch"
+       (declare (type u32 off imm) (ignorable off imm))
+       (,wrap-u32 ,cmp-u32-eq))
+
+     (defun rec-sched-store-u8 (off imm)
+       "slot8[state + OFF] = IMM"
+       (declare (type u32 off) (type u8 imm) (ignorable off imm))
+       (,wrap ,(or store-u8 `(progn (,imm32 ,acc imm) (,store-mem 1 ,acc ,state-reg off))))
+       nil)
+
+     (defun rec-sched-store-u32 (off imm)
+       "slot32[state + OFF] = IMM"
+       (declare (type u32 off imm) (ignorable off imm))
+       (,wrap ,(or store-u32 `(progn (,imm32 ,acc imm) (,store-mem 4 ,acc ,state-reg off))))
+       nil)
+
+     (defun rec-sched-add-u64 (off imm)
+       "slot64[state + OFF] += IMM"
+       (declare (type u32 off imm) (ignorable off imm))
+       (,wrap ,add-u64)
+       nil)
+
+     (defun rec-sched-ring32-store (src-off ring-off)
+       "ring32[state + RING-OFF + 4 * idx] = slot32[state + SRC-OFF]"
+       (declare (type u32 src-off ring-off) (ignorable src-off ring-off))
+       (,wrap (,load-mem 4 ,tmp ,state-reg src-off) ,ring32-store)
+       nil)
+
+     (defun rec-sched-ring32-load (ring-off dst-off)
+       "slot32[state + DST-OFF] = ring32[state + RING-OFF + 4 * idx]"
+       (declare (type u32 ring-off dst-off) (ignorable ring-off dst-off))
+       (,wrap ,ring32-load (,store-mem 4 ,tmp ,state-reg dst-off))
+       nil)
+
+     (defun rec-sched-sat-sub-u8 (off imm)
+       "slot8[state + OFF] = max(0, slot8[state + OFF] - IMM)"
+       (declare (type u32 off imm) (ignorable off imm))
+       (,wrap (,load-mem 1 ,acc ,state-reg off)
+              (let ((ok ,sat-sub-ge))
+                (declare (type u32 ok))
+                ,(or zero-acc `(,imm32 ,acc 0))
+                (rec-patch-rel32 ok))
+              (,store-mem 1 ,acc ,state-reg off))
        nil)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
