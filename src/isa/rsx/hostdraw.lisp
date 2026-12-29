@@ -158,9 +158,9 @@
       ((NV4097_SET_SURFACE_CLIP_VERTICAL (rsx-word NV4097_SET_SURFACE_CLIP_VERTICAL :y 0 :h 64))
        (rsx-hd-m1 ,buf ,pos NV4097_SET_SURFACE_CLIP_VERTICAL
                   (rsx-word NV4097_SET_SURFACE_CLIP_VERTICAL :y 0 :h *rsx-hd-surf-h*)))
-      ((NV4097_SET_SHADER_WINDOW (rsx-word NV4097_SET_SHADER_WINDOW :height 64 :origin 1))
+      ((NV4097_SET_SHADER_WINDOW (rsx-word NV4097_SET_SHADER_WINDOW :height 64 :origin 0))
        (rsx-hd-m1 ,buf ,pos NV4097_SET_SHADER_WINDOW
-                  (rsx-word NV4097_SET_SHADER_WINDOW :height *rsx-hd-surf-h* :origin 1)))
+                  (rsx-word NV4097_SET_SHADER_WINDOW :height *rsx-hd-surf-h* :origin 0)))
       ((NV4097_SET_COLOR_MASK #x01010101)
        (rsx-hd-m1 ,buf ,pos NV4097_SET_COLOR_MASK *rsx-hd-color-mask*))
       ((NV4097_SET_SCISSOR_HORIZONTAL (rsx-word NV4097_SET_SCISSOR_HORIZONTAL :x 0 :w 64))

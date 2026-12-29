@@ -47,6 +47,19 @@ ok   on-card rsxr-pr-copy-rect -> 1
 ok   on-card copy adds 0 CPU readback bytes
 ok   m2mf odd-x/odd-w direct 16-bit read -> 0
 ok   m2mf odd-x/odd-w copied pixels exact
-present: rsx-raster (reference): draws=57 batches=44 submits=29 fp=18 refused=4 uploads=25 reads=29 read-bytes=90716 raw-syncs=1 copies=1 approx-lines=2
+ok   asymmetric vertical rsxr-pr-copy-rect -> 1
+ok   asymmetric vertical pack16 m2mf read -> 0
+ok   shader window uses top-left origin 0
+ok   asymmetric vertical pack16 pixels exact (no Y-flip)
+ok   post-flip rsxr-pr-copy-rect -> 1
+ok   post-flip copy refreshed flip-gen and armed dma-pending
+ok   post-flip copy->draw runs on RSX (not refused)
+ok   post-flip copy->draw read -> 0
+ok   post-flip copy->draw pixels exact
+ok   raw-sync emits pack16 -> 0
+ok   pack16 recorded upload hazard bbox
+ok   upload overlapping pending pack16 flushes FIFO
+ok   closed rsxr-pr-copy-rect -> -1
+present: rsx-raster (reference): draws=59 batches=46 submits=33 fp=18 refused=4 uploads=28 reads=31 read-bytes=91100 raw-syncs=2 copies=3 approx-lines=2
 present_rsxps1: all checks passed
 [exit 0]

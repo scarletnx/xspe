@@ -38,7 +38,6 @@
 (in-package :sys.ps1)
 
 (defconstant +ps1-vram-pitch+ 2048)     ; 1024 halfwords per scanline
-(defconstant +ps1-vram-bytes+ 1048576)  ; 1024 x 512 x 2 bytes
 (defconstant +ps1-vram-res+ 1)          ; presenter VRAM surface resource id
 
 (declaim (type u8 *vk-raster* *video-aspect* *video-told* *ps1-own-valid*)
@@ -64,7 +63,9 @@
 (defvar *ps1-rb-iy0*   (make-array 512 :element-type 'u32 :initial-element 0))
 (defvar *ps1-rb-ix1*   (make-array 512 :element-type 'u32 :initial-element 0))
 (defvar *ps1-rb-iy1*   (make-array 512 :element-type 'u32 :initial-element 0))
-(define-run-variables *ps1-vram-gen* *ps1-own-valid* *ps1-own-sx* *ps1-own-sy* *ps1-own-sw* *ps1-own-sh*)
+(define-run-variables *ps1-vram-gen* *ps1-own-valid* *ps1-own-sx* *ps1-own-sy* *ps1-own-sw* *ps1-own-sh*
+                      *ps1-rb-calls* *ps1-rb-bytes* *ps1-rb-ns*
+                      *ps1-rb-ix0* *ps1-rb-iy0* *ps1-rb-ix1* *ps1-rb-iy1*)
 
 (defun ps1-rb-reason-name (reason)
   (declare (type u32 reason))
@@ -91,7 +92,9 @@
     (setf (aref *ps1-rb-calls* r) (+ (aref *ps1-rb-calls* r) 1)
           (aref *ps1-rb-bytes* r) (+ (aref *ps1-rb-bytes* r) bytes)
           (aref *ps1-rb-ns* r) (+ (aref *ps1-rb-ns* r) ns))
-    (setq *ps1-actual-rb-bytes* (+ *ps1-actual-rb-bytes* bytes)))
+    ;; Exclude non-guest teardown/save/diagnostic readbacks from pass-planner workload accounting
+    (unless (or (= r +ps1-rb-disable+) (= r +ps1-rb-save+) (= r +ps1-rb-hash+) (= r +ps1-rb-check+))
+      (setq *ps1-actual-rb-bytes* (+ *ps1-actual-rb-bytes* bytes))))
   nil)
 
 (defun ps1-readback-summary ()
@@ -421,7 +424,8 @@
                        (declare (type u32 lc))
                        (when (> lc 0)
                          (ps1-vram-land-from-gpuown lc ox0 oy0 ow oh +ps1-rb-overflow+))))))
-                ;; Single clipped rect or full coverage (no CPU gaps): single-pass direct land
+                ;; Single clipped rect or full coverage: core:*gpuown* keeps active owners mutually disjoint,
+                ;; so (= bbox-area sum-area) guarantees zero CPU-owned gaps inside the bbox -> direct land
                 ((or (= nr 1) (= bbox-area sum-area))
                  (ps1-raster-land-rect ux0 uy0 uw uh reason)
                  (let ((lc (gpuown-subtract-rect *gpuown* (ps1-vram-off ux0 uy0) +ps1-vram-pitch+ (* 2 uw) uh 0)))
@@ -649,15 +653,21 @@
               (ww (+ (logand (- (ldb (byte 16 0) three) 1) #x3FF) 1))
               (hh (+ (logand (- (ldb (byte 16 16) three) 1) #x1FF) 1)))
          (declare (type u32 sx sy dx dy ww hh))
-         (when (and (= (ps1-rsx-copy-active-p sx sy dx dy ww hh) 1)
-                    (= (ps1-rsx-direct-copy sx sy dx dy ww hh) 1))
-           (isa.psxgpu::gpu-charge p (* (the u64 hh) (ash (the u64 ww) 1)))
-           (setq *ps1-own-valid* 0)
-           (ps1-vram-gpu-begin dx dy ww hh 1)
-           (return-from isa.psxgpu::gpu-block nil))
-         ;; If ps1-rsx-copy-active-p was 1 (so dma.lisp skipped readback) but direct copy failed, land now
          (when (= (ps1-rsx-copy-active-p sx sy dx dy ww hh) 1)
-           (ps1-vram-readback sx sy ww hh +ps1-rb-gp0-80+))))
+           (let ((crc (ps1-rsx-direct-copy sx sy dx dy ww hh)))
+             (declare (type s32 crc))
+             (cond
+               ((= crc 1)
+                (isa.psxgpu::gpu-charge p (* (the u64 hh) (ash (the u64 ww) 1)))
+                (setq *ps1-own-valid* 0)
+                (ps1-vram-gpu-begin dx dy ww hh 1)
+                (return-from isa.psxgpu::gpu-block nil))
+               ((< crc 0)
+                (ps1-vram-readback 0 0 1024 512 +ps1-rb-disable+)
+                (setq *vk-raster* 0))
+               (t
+                ;; dma.lisp skipped readback assuming on-card copy; land source now before CPU fallback
+                (ps1-vram-readback sx sy ww hh +ps1-rb-gp0-80+)))))))
      (when (and (= (bit-field command 29 3) 0)
                 (= *vk-raster* 1) (= *raster-check* 0) (= *raster-check-draws* 0))
        (let* ((x (logand one #x3F0))

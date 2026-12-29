@@ -134,7 +134,43 @@
   (pp-chk "vblank-frame2-rb-100k" (= *test-last-rb* 102400))
   (pp-chk "vblank-frame2-flips-ppu" (= *test-last-dom* os.lv2.cellplan:+cell-dom-ppu+))
 
-  ;; 6. RSX unavailable (--no-gpu or XSPE_GPU=sw): picks :ppu (0), GPU=0, logs unavailable
+  ;; 6. Hysteresis (ps1-pass-roundtrip-cost + ps1-pass-hysteresis-step) and drb-actual accounting
+  (ps1-gpu-pass-set-gpu-avail 1)
+  (let ((rt (ps1-pass-roundtrip-cost)))
+    (declare (type u64 rt))
+    (pp-chk "roundtrip-cost-positive" (> rt 0))
+    ;; Seed on RSX: one noisy heavy-readback frame accumulates credit < threshold and does NOT flip
+    (ps1-pass-hysteresis-reset os.lv2.cellplan:+cell-dom-rsx+)
+    (pp-chk "hyst-single-heavy-no-flip" (= (ps1-pass-hysteresis-step 87000 102400) 0))
+    (pp-chk "hyst-single-heavy-target-ppu" (= *ps1-pass-switch-target* os.lv2.cellplan:+cell-dom-ppu+))
+    (let ((c1 *ps1-pass-switch-credit*))
+      (declare (type u64 c1))
+      (pp-chk "hyst-single-heavy-credit-in-range" (and (> c1 0) (< c1 rt)))
+      ;; A subsequent RSX-winning frame decays credit
+      (pp-chk "hyst-rsx-frame-no-flip" (= (ps1-pass-hysteresis-step 87000 0) 0))
+      (pp-chk "hyst-rsx-frame-decays-credit" (< *ps1-pass-switch-credit* c1)))
+    ;; Sustained heavy-readback frames accumulate >= roundtrip cost and commit the switch to PPU
+    (let ((flipped 0) (steps 0))
+      (declare (type u32 flipped steps))
+      (loop while (and (= flipped 0) (< steps 64)) do
+        (setq flipped (ps1-pass-hysteresis-step 87000 102400)
+              steps (+ steps 1)))
+      (pp-chk "hyst-sustained-flips-ppu" (= flipped 1))
+      (pp-chk "hyst-sustained-multiple-frames" (> steps 1))
+      (pp-chk "hyst-last-dom-ppu" (= *ps1-pass-last-dom* os.lv2.cellplan:+cell-dom-ppu+))
+      (pp-chk "hyst-credit-reset" (= *ps1-pass-switch-credit* 0))
+      (pp-chk "hyst-target-reset" (= *ps1-pass-switch-target* #xFFFFFFFF))))
+
+  ;; 7. drb-actual accounting in ps1-vblank: actual readback bytes drive ps1-pass-frame even when guest rb=0
+  (ps1-reset)
+  (setq *ps1-actual-rb-bytes* 102400)
+  (ps1-vblank)
+  (pp-chk "vblank-drb-actual-seen" (= *test-last-rb* 102400))
+  (pp-chk "vblank-drb-actual-picks-ppu" (= *test-last-dom* os.lv2.cellplan:+cell-dom-ppu+))
+  (ps1-vblank)
+  (pp-chk "vblank-drb-actual-resets-next" (= *test-last-rb* 0))
+
+  ;; 8. RSX unavailable (--no-gpu or XSPE_GPU=sw): picks :ppu (0), GPU=0, logs unavailable
   (ps1-gpu-pass-set-gpu-avail 0)
   (let ((dom-s (ps1-gpu-pass-pick-static +unit-pass-host-mem+))
         (dom-m (ps1-gpu-pass-pick 87000 0 +unit-pass-host-mem+)))

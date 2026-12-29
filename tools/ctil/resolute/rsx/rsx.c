@@ -64,6 +64,7 @@ void CTIL_N(host_rsx_io_read_u16_le)(uint32_t off, uint16_t *dst, uint32_t dst_o
 	    (uint64_t)(off - rsx_io_off) + (uint64_t)count * 2u > rsx_io_len ||
 	    (uint64_t)dst_off + count > 524288u)
 		return;
+	__asm__ __volatile__("" ::: "memory");
 	const uint8_t *src = (const uint8_t *)(uintptr_t)(rsx_io_addr + (off - rsx_io_off));
 	uint16_t *out = dst + dst_off;
 	for (uint32_t i = 0; i < count; i++)

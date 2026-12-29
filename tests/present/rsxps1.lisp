@@ -370,6 +370,66 @@
           (incf bad-c))))
     (check-cond "m2mf odd-x/odd-w copied pixels exact" (= bad-c 0)))
 
+  ;; 23. Vertically asymmetric on-card copy + pack16 M2MF readback (guards NV4097_SET_SHADER_WINDOW top-left origin=0)
+  (upload-vram-halfwords 512 268 16 8
+    (lambda (i j) (rgb15 (logand (+ i (* j 3)) 31) (logand (+ 2 j) 31) (logand (- 31 j) 31) (logand (+ i j) 1))))
+  ;; Distinct pattern at rows 504..511 (511 - (0..7)): bottom-left origin=1 would read these rows upside down
+  (upload-vram-halfwords 0 504 16 8
+    (lambda (i j) (declare (ignore i j)) (rgb15 31 0 31 0)))
+  (check-cond "asymmetric vertical rsxr-pr-copy-rect -> 1" (= (rsxr-pr-copy-rect 512 268 0 0 16 8) 1))
+  (let ((dst (make-array 524288 :element-type 'u16 :initial-element 0))
+        (bad-v 0)
+        (*rsxr-force-m2mf* 1))
+    (check-cond "asymmetric vertical pack16 m2mf read -> 0" (= (rsxr-pr-read-vram16 0 0 16 8 dst 1024 0 0) 0))
+    (check-cond "shader window uses top-left origin 0" (= *rsxr-ref-win-orig* 0))
+    (dotimes (j 8)
+      (dotimes (i 16)
+        (unless (= (aref dst (+ i (* 1024 j)))
+                   (isa.psxgpu:vram-ref *gpu* (+ 512 i) (+ 268 j)))
+          (incf bad-v))))
+    (check-cond "asymmetric vertical pack16 pixels exact (no Y-flip)" (= bad-v 0)))
+
+  ;; 24. Post-flip rsxr-pr-copy-rect -> draw hazard: copy refreshes flip-gen and preserves *rsx-hd-dma-pending*
+  (rsxr-pr-submit-fifo)
+  (setq *rsxr-flip-gen* (logxor *rsxr-flip-gen* 1))
+  (check-cond "post-flip rsxr-pr-copy-rect -> 1" (= (rsxr-pr-copy-rect 512 268 384 208 8 8) 1))
+  (check-cond "post-flip copy refreshed flip-gen and armed dma-pending"
+              (and (= *rsxr-flip-gen* (host-rsx-flip-gen))
+                   (= isa.rsx::*rsx-hd-dma-pending* 1)))
+  ;; Draw 15-bit sprite sampling the just-copied page tbx=6 (384,0) at v=208 -> disjoint (128,208) before FIFO submit
+  (let ((ref0 *rsxr-pr-refused*))
+    (gp0 #xE1000106 #xE3000000 (logior #xE4000000 511 (ash 255 10)))
+    (gp0 #x65808080 (xy 128 208) (logior 0 (ash 208 8)) (xy 8 8))
+    (check-cond "post-flip copy->draw runs on RSX (not refused)" (= *rsxr-pr-refused* ref0)))
+  (let ((dst (make-array 524288 :element-type 'u16 :initial-element 0))
+        (bad-p 0)
+        (*rsxr-force-m2mf* 1))
+    (check-cond "post-flip copy->draw read -> 0" (= (rsxr-pr-read-vram16 128 208 8 8 dst 1024 128 208) 0))
+    (dotimes (j 8)
+      (dotimes (i 8)
+        (unless (= (aref dst (+ 128 i (* 1024 (+ 208 j))))
+                   (isa.psxgpu:vram-ref *gpu* (+ 512 i) (+ 268 j)))
+          (incf bad-p))))
+    (check-cond "post-flip copy->draw pixels exact" (= bad-p 0)))
+
+  ;; 25. Raw-sync pack16 expands *rsxr-pr-fx0..fy1* so a subsequent overlapping upload flushes FIFO
+  (gp0 #xE1000000 #xE3000000 (logior #xE4000000 511 (ash 255 10)))
+  (gp0 #x604080C0 (xy 448 208) (xy 8 8))
+  (rsxr-pr-submit-fifo)
+  (check-cond "raw-sync emits pack16 -> 0" (= (rsxr-pr-sync-raw-dirty) 0))
+  (check-cond "pack16 recorded upload hazard bbox"
+              (and (<= *rsxr-pr-fx0* 448) (>= *rsxr-pr-fx1* 456)
+                   (<= *rsxr-pr-fy0* 208) (>= *rsxr-pr-fy1* 216)))
+  (let ((s3 *rsxr-pr-submits*))
+    (upload-vram-halfwords 448 208 8 8 (lambda (i j) (declare (ignore i j)) (rgb15 5 10 15 0)))
+    (check-cond "upload overlapping pending pack16 flushes FIFO" (= *rsxr-pr-submits* (+ s3 1))))
+
+  ;; 26. Closed presenter returns -1 from rsxr-pr-copy-rect (distinct from 0 normal refusal)
+  (let ((saved-open *rsxr-pr-open*))
+    (setq *rsxr-pr-open* 0)
+    (check-cond "closed rsxr-pr-copy-rect -> -1" (= (rsxr-pr-copy-rect 0 0 64 0 16 16) -1))
+    (setq *rsxr-pr-open* saved-open))
+
   (present-sw-raster-close)
   (when (/= *bad* 0)
     (format t "FAILED bad=~D~%" *bad*)

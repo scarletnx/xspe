@@ -490,6 +490,8 @@
               *gpu-work-seen* w))))
   nil)
 
+(defconstant +ps1-vram-bytes+ 1048576)  ; 1024 x 512 x 2 bytes
+
 (defconstant +ps1-rb-other+       0)
 (defconstant +ps1-rb-gp0-80+      1)
 (defconstant +ps1-rb-gp0-a0-mask+ 2)
@@ -531,6 +533,7 @@
 (defparameter *ps1-pass-prev-pixels* 0)
 (defparameter *ps1-pass-prev-rb-bytes* 0)
 (defparameter *ps1-pass-prev-actual-rb* 0)
+(define-run-variables *ps1-actual-rb-bytes* *ps1-pass-prev-actual-rb*)
 
 (defun ps1-gp0-write-direct (w)
   "GP0 command/data word executed directly on *GPU*: land GPU-owned VRAM before GP0(80h) copy

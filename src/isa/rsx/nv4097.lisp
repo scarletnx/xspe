@@ -1138,7 +1138,7 @@
   (ldb (byte 12 0) (mreg NV4097_SET_SHADER_WINDOW)))
 
 (defun rsx-shader-window-origin (rsx)
-  "fragment shader window origin: 0 bottom-left, 1 top-left (bits 12..15 of NV4097_SET_SHADER_WINDOW)"
+  "fragment shader window origin: 0 top-left, 1 bottom-left (bits 12..15 of NV4097_SET_SHADER_WINDOW)"
   (declare (type rsx rsx))
   (ldb (byte 4 12) (mreg NV4097_SET_SHADER_WINDOW)))
 

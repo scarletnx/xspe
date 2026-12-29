@@ -228,7 +228,8 @@
              (type u8 *rsxr-ref-tex-active*)
              (type u32 *rsxr-ref-vp-load* *rsxr-ref-vp-start* *rsxr-ref-fp-off* *rsxr-ref-fp-ctl*
                    *rsxr-ref-surf-off* *rsxr-ref-surf-pitch* *rsxr-ref-depth-off* *rsxr-ref-depth-pitch*
-                   *rsxr-ref-clip-w* *rsxr-ref-clip-h* *rsxr-ref-sc-x* *rsxr-ref-sc-y* *rsxr-ref-sc-w* *rsxr-ref-sc-h*
+                   *rsxr-ref-clip-w* *rsxr-ref-clip-h* *rsxr-ref-win-h* *rsxr-ref-win-orig*
+                   *rsxr-ref-sc-x* *rsxr-ref-sc-y* *rsxr-ref-sc-w* *rsxr-ref-sc-h*
                    *rsxr-ref-clr-x* *rsxr-ref-clr-y* *rsxr-ref-clr-w* *rsxr-ref-clr-h*
                    *rsxr-ref-clr-col* *rsxr-ref-clr-z* *rsxr-ref-cmask*
                    *rsxr-ref-den* *rsxr-ref-dwr* *rsxr-ref-dfunc*
@@ -276,6 +277,8 @@
     (defparameter *rsxr-ref-depth-pitch* 256)
     (defparameter *rsxr-ref-clip-w* 64)
     (defparameter *rsxr-ref-clip-h* 64)
+    (defparameter *rsxr-ref-win-h* 64)
+    (defparameter *rsxr-ref-win-orig* 0)
     (defparameter *rsxr-ref-sc-x* 0)
     (defparameter *rsxr-ref-sc-y* 0)
     (defparameter *rsxr-ref-sc-w* 64)
@@ -632,11 +635,15 @@
                           (declare (type single-float l0 l1 l2 z iw w-rec) (type u32 z24 zoff zold zpass))
                           (when (= zpass 1)
                             (shade-reset sh)
-                            ;; WPOS (attr 0)
-                            (setf (aref (sh-in sh) 0) (f32-bits fx)
-                                  (aref (sh-in sh) 1) (f32-bits fy)
-                                  (aref (sh-in sh) 2) (f32-bits z)
-                                  (aref (sh-in sh) 3) (f32-bits iw))
+                            ;; WPOS (attr 0): NV4097_SET_SHADER_WINDOW origin 0=top-left, 1=bottom-left (height - y)
+                            (let ((wy (if (= *rsxr-ref-win-orig* 0)
+                                          fy
+                                          (- (float *rsxr-ref-win-h* 1.0) fy))))
+                              (declare (type single-float wy))
+                              (setf (aref (sh-in sh) 0) (f32-bits fx)
+                                    (aref (sh-in sh) 1) (f32-bits wy)
+                                    (aref (sh-in sh) 2) (f32-bits z)
+                                    (aref (sh-in sh) 3) (f32-bits iw)))
                             ;; Perspective-correct TEX0..TEX9 (FP attr 4..13 from VP o[7..14], o[15], o[6])
                             (dotimes (s 10)
                               (let* ((vo (cond ((< s 8) (+ 7 s)) ((= s 8) 15) (t 6)))
@@ -712,6 +719,9 @@
     ((= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_SURFACE_PITCH_Z)) (setq *rsxr-ref-depth-pitch* val))
     ((= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_SURFACE_CLIP_HORIZONTAL)) (setq *rsxr-ref-clip-w* (ldb (byte 16 16) val)))
     ((= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_SURFACE_CLIP_VERTICAL)) (setq *rsxr-ref-clip-h* (ldb (byte 16 16) val)))
+    ((= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_SHADER_WINDOW))
+     (setq *rsxr-ref-win-h* (ldb (byte 12 0) val)
+           *rsxr-ref-win-orig* (ldb (byte 4 12) val)))
     ((= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_SCISSOR_HORIZONTAL))
      (setq *rsxr-ref-sc-x* (ldb (byte 16 0) val) *rsxr-ref-sc-w* (ldb (byte 16 16) val)))
     ((= meth (isa.rsx::rsx-hd-offset isa.rsx::NV4097_SET_SCISSOR_VERTICAL))
@@ -2745,6 +2755,7 @@
    little-endian words inside *RSXR-PR-RAW-OFF* (512x512 A8R8G8B8, pitch 2048) -> 0 or -1."
   (declare (type u32 x0 y0 x1 y1))
   (when (or (>= x0 x1) (>= y0 y1)) (return-from rsxr-pr-emit-pack-raw-rect 0))
+  (when (= (rsxr-ensure-ready) 0) (return-from rsxr-pr-emit-pack-raw-rect -1))
   (when (= (rsxr-pr-ensure-pack16-fp) 0) (return-from rsxr-pr-emit-pack-raw-rect -1))
   (when (> *rsxr-pr-batch-n* 0) (rsxr-pr-emit-batch))
   (when (or (> (+ *rsxr-pr-vtx-pos* 96) +rsxr-pr-vtx-limit+)
@@ -2823,6 +2834,10 @@
                 (aref isa.rsx:*rsx-hd-va-off* a) 0
                 (aref isa.rsx:*rsx-hd-va-fmt* a) 2)))
     (setq *rsxr-pr-fifo-pos* (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* *rsxr-pr-fifo-pos*)
+          *rsxr-pr-fx0* (min *rsxr-pr-fx0* (ash rx0 1))
+          *rsxr-pr-fy0* (min *rsxr-pr-fy0* ry0)
+          *rsxr-pr-fx1* (max *rsxr-pr-fx1* (ash rx1 1))
+          *rsxr-pr-fy1* (max *rsxr-pr-fy1* ry1)
           isa.rsx:*rsx-hd-tex-dirty* 1))
   0)
 
@@ -2888,7 +2903,9 @@
                          (>= (+ x w) *rsxr-pr-rdx1*) (>= (+ y h) *rsxr-pr-rdy1*))
                 (setq *rsxr-pr-raw-dirty* 0
                       *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0))
-              (setq used-pack 0)))))
+              (if (= *rsxr-pr-open* 0)
+                  (return-from rsxr-pr-read-vram16 -1)
+                  (setq used-pack 0))))))
     (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-read-vram16 -1))
     (if (= used-pack 1)
         (let* ((xe (logand x #xFFFFFFFE))
@@ -2945,17 +2962,20 @@
   0)
 
 (defun rsxr-pr-copy-rect (sx sy dx dy w h)
-  "On-card RSX VRAM-to-VRAM copy for non-wrapping, non-overlapping GP0(80h) MoveImage -> 1 copied, 0 fallback."
+  "On-card RSX VRAM-to-VRAM copy for non-wrapping, non-overlapping GP0(80h) MoveImage
+   -> 1 copied, 0 normal fallback, -1 fatal presenter closed."
   (declare (type u32 sx sy dx dy w h))
-  (when (or (= *rsxr-pr-open* 0) (= w 0) (= h 0)) (return-from rsxr-pr-copy-rect 0))
+  (when (or (= w 0) (= h 0)) (return-from rsxr-pr-copy-rect 0))
+  (when (= *rsxr-pr-open* 0) (return-from rsxr-pr-copy-rect -1))
   (when (or (> (+ sx w) 1024) (> (+ sy h) 512) (> (+ dx w) 1024) (> (+ dy h) 512))
     (return-from rsxr-pr-copy-rect 0))
   (when (= (rsxr-pr-rect-overlaps-p (the s32 sx) (the s32 sy) (the s32 (+ sx w)) (the s32 (+ sy h))
                                     (the s32 dx) (the s32 dy) (the s32 (+ dx w)) (the s32 (+ dy h))) 1)
     (return-from rsxr-pr-copy-rect 0))
+  (when (= (rsxr-ensure-ready) 0) (return-from rsxr-pr-copy-rect -1))
   (when (> *rsxr-pr-batch-n* 0) (rsxr-pr-emit-batch))
   (when (> *rsxr-pr-fifo-pos* 3900)
-    (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-copy-rect 0)))
+    (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-copy-rect -1)))
   (let* ((src (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off* (* sy 4096) (* sx 4))))
          (dst (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off* (* dy 4096) (* dx 4))))
          (pos (isa.rsx:rsx-hd-emit-copy *rsxr-fifo* *rsxr-pr-fifo-pos* +rsxr-dma-local+ +rsxr-dma-local+
