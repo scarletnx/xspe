@@ -5,18 +5,21 @@
 ;;;; (SCHED-STOP-WORLD). Each round brings one of those about, asks for the rest, and checks: once SCHED-REST has
 ;;;; returned no thread runs, draws or ends a call; and what a call that ended meanwhile returned for the run is told by
 ;;;; the next one, each thread's own. A wait of the host's own inside a call (SCHED-HOST-TURN-OUT) holds no rest up, and
-;;;; the call goes on in the next run.
+;;;; the call goes on in the next run. A thread that ended in the middle of a call leaves its slot out of any turn, and so
+;;;; does a reset.
 
 (in-package :sched)
 
 (defconstant rt-rounds 80)
 (defconstant rt-patience 30000000)       ; microseconds: a machine that stands still for so long has failed
+(defconstant rt-nobody 200)              ; a slot that no thread of the test has: who sleeps there is never woken
 (defconstant rt-look 100)                ; microseconds asleep between two looks, so that who is waited for gets the CPU
 
 (declaim (type (simple-array (unsigned-byte 64) (2)) *rt-count*)
          (type (simple-array (unsigned-byte 8) (2)) *rt-ask* *rt-in*)
          (type (unsigned-byte 32) *rt-drawn*)
-         (type (unsigned-byte 8) *rt-alone* *rt-answer* *rt-exit*))
+         (type (unsigned-byte 64) *rt-rest-from*)
+         (type (unsigned-byte 8) *rt-alone* *rt-answer* *rt-exit* *rt-late*))
 (defparameter *rt-count* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *rt-ask* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)) ; what a thread does next
 (defparameter *rt-in* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: in the middle of its call
@@ -24,12 +27,16 @@
 (defparameter *rt-alone* 0)              ; 1: a thread is alone in the machine
 (defparameter *rt-answer* 0)             ; 1: the host's answer is there
 (defparameter *rt-exit* 0)
+(defparameter *rt-rest-from* 0)          ; when the driver asked for the rest that it waits for; 0: it asks for none
+(defparameter *rt-late* 0)               ; 1: that rest did not come
 
 (defconstant rt-draws 1)                 ; a call: two items for the unit, and wait for them
 (defconstant rt-sleeps 2)                ; a call: sleep until the run stops
 (defconstant rt-stops 3)                 ; a call: stop the run
 (defconstant rt-runs-alone 4)            ; guest code: stop the world
 (defconstant rt-looks-up 5)              ; a call: wait for the host, the lock let go, until the test answers
+(defconstant rt-ends 6)                  ; a call: the thread is gone while it waits, and its host sleeps for good
+(defconstant rt-starts 7)                ; a call: thread 1 is ready again, and the run stops before it has a turn
 
 (defun rt-spin (usec)
   (declare (type (unsigned-byte 64) usec))
@@ -76,6 +83,13 @@
 (defun os-exit-p () (= *rt-exit* 1))
 (defun os-slice-usec () 1000)
 (defun os-busy-p () t)
+(defun os-host-tick ()
+  "how long the driver sleeps between two looks. SCHED-REST looks for as long as a thread is in a turn, so one that nobody
+   ends is ended here, and the test fails"
+  (when (and (/= *rt-rest-from* 0) (> (wrap 64 (- (host-sched-usec) *rt-rest-from*)) rt-patience))
+    (setq *rt-late* 1)
+    (setf (aref *thr-turn* 0) 0 (aref *thr-turn* 1) 0))
+  1000)
 (defun os-host-quantum (slot default)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) default) (ignore slot default))
   64)
@@ -99,7 +113,16 @@
            (sched-host-unlock-step)
            (loop (when (rt-answered-p) (return)))
            (sched-host-relock-step slot)
-           (sched-host-turn-in +sched-lc-step+)))
+           (sched-host-turn-in +sched-lc-step+))
+          ((= what rt-ends)
+           (setf (aref *rt-in* slot) 0 (aref *thr-state* slot) thread-free)
+           (unless (sched-host-yield-wait slot)
+             (setf (aref *thr-host* slot) 0)
+             (sched-lock-signal thread-max)
+             (loop (host-sched-wait rt-nobody 0))))
+          ((= what rt-starts)
+           (setf (aref *thr-state* 1) thread-ready)
+           (setq *thr-ready-dirty* 1 *sched-spawn-pending* 1)))
     (setf (aref *rt-in* slot) 0)
     (if (= slot 0) sched-stop-hle-todo sched-stop-syscall-todo)))
 (defun os-step (slot budget)
@@ -155,6 +178,7 @@
       (when (cond ((= way 1) (and (= (aref *rt-in* 0) 1) (= (aref *rt-in* 1) 1)))
                   ((= way 2) (= *rt-alone* 1))
                   ((= way 4) (= (aref *rt-in* 0) 1))
+                  ((= way 5) (= (aref *thr-host* 1) 0))
                   (t (and (= (aref *rt-in* 0) 1) (= *rt-draw-busy* 1) (= *rt-draw-q-count* 1) (> *rt-draw-waiters* 0))))
         (setq there 1))
       (when (= there 0) (sched-lock-wait thread-max rt-look +sched-lc-loop+))
@@ -170,6 +194,14 @@
       (setq n (+ n (sched-loop #xFFFFFFFFFFFFFFFF)))
       (when (or (/= *sched-end* sched-stop-max-steps) (> (wrap 64 (- (host-sched-usec) t0)) rt-patience))
         (return n)))))
+
+(defun rt-rest ()
+  "SCHED-REST, no longer than RT-PATIENCE (*RT-LATE*)"
+  (setq *rt-rest-from* (host-sched-usec))
+  (let ((n (sched-rest)))
+    (declare (type (unsigned-byte 64) n))
+    (setq *rt-rest-from* 0)
+    n))
 
 (defun rt-state ()
   "what a thread at work would change, as one number, with the top bit when one is in a call or alone"
@@ -219,7 +251,7 @@
           (unless (and (= *sched-end* sched-stop-syscall-todo) (= *sched-stop-slot* 2))
             (rt-fail round "another stop than the other thread's ended the run")
             (return-from main nil)))
-        (setq total (+ total (sched-rest)))
+        (setq total (+ total (rt-rest)))
         (let ((s (rt-state)))
           (declare (type (unsigned-byte 64) s))
           (when (logbitp 63 s)
@@ -248,7 +280,7 @@
     (unless (rt-there-p 4)
       (rt-fail rt-rounds "a thread did not come to its place")
       (return-from main nil))
-    (setq total (+ total (sched-rest)))
+    (setq total (+ total (rt-rest)))
     (sched-lock-enter +sched-lc-loop+)
     (setq *rt-answer* 1)
     (sched-lock-leave)
@@ -264,15 +296,45 @@
     (unless (and (= *sched-end* sched-stop-hle-todo) (= *sched-stop-slot* 1))
       (rt-fail rt-rounds "the stop of the call that waited for the host was lost")
       (return-from main nil))
-    ;; 5. the end, and every instruction counted once
+    ;; 5. a thread that ended inside a call, and the slot's next one, started in a stopped run: at rest before its first turn
+    (setq total (+ total (sched-loop #xFFFFFFFFFFFFFFFF)))
+    (rt-ask 1 rt-ends)
+    (unless (rt-there-p 5)
+      (rt-fail rt-rounds "a thread did not end")
+      (return-from main nil))
+    (rt-ask 0 rt-starts)
+    (setq total (+ total (rt-run-to-stop)))
+    (unless (and (= *sched-end* sched-stop-hle-todo) (= *sched-stop-slot* 1))
+      (rt-fail rt-rounds "the stop of the call that starts a thread was lost")
+      (return-from main nil))
+    (setq total (+ total (rt-rest)))
+    (when (= *rt-late* 1)
+      (rt-fail rt-rounds "a slot whose thread had ended was still in a turn")
+      (return-from main nil))
+    (let ((before (aref *rt-count* 1)) (t0 (host-sched-usec)))
+      (declare (type (unsigned-byte 64) before t0))
+      (loop
+        (setq total (+ total (sched-loop #xFFFFFFFFFFFFFFFF)))
+        (setq total (+ total (rt-rest)))
+        (when (/= before (aref *rt-count* 1)) (return))
+        (when (> (wrap 64 (- (host-sched-usec) t0)) rt-patience)
+          (rt-fail rt-rounds "the slot's next thread does not run")
+          (return-from main nil))))
+    ;; 6. the end, and every instruction counted once
     (sched-lock-enter +sched-lc-loop+)
     (setq *rt-exit* 1)
     (sched-lock-leave)
     (setq total (+ total (sched-loop #xFFFFFFFFFFFFFFFF)))
-    (setq total (+ total (sched-rest)))
+    (setq total (+ total (rt-rest)))
     ;; an item that the unit's own thread ran counts one too, one that a call ran itself does not
     (unless (<= (wrap 64 (- total (+ (aref *rt-count* 0) (aref *rt-count* 1)))) *rt-drawn*)
       (rt-fail rt-rounds "instructions were lost or counted twice")
+      (return-from main nil))
+    ;; 7. a reset leaves no slot in a turn (slot 2: no host thread, whose end would clear it too)
+    (setf (aref *thr-turn* 2) 1)
+    (sched-threads-reset)
+    (unless (= (aref *thr-turn* 2) 0)
+      (rt-fail rt-rounds "a slot is in a turn after a reset")
       (return-from main nil))
     (host-write-string "lower_sched_rest_in_turn: PASS")
     (host-newline)

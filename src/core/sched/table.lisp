@@ -279,7 +279,7 @@
           (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1 (aref *thr-core-grant* i) 255
-          (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
+          (aref *thr-turn* i) 0 (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
   (setq *sched-world-stop* 0)
   (when host-p
     ;; wake any threads or unit workers parked in either mask before zeroing them, plus any

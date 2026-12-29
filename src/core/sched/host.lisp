@@ -929,7 +929,8 @@
     (declare (type (unsigned-byte 8) turn))
     (sched-host-turn-end slot)
     (let ((on (sched-host-yield-turns slot)))
-      (setf (aref *thr-turn* slot) turn)
+      ;; a thread that is gone has no turn to go back to: its slot's next one would hold every rest up with it
+      (when on (setf (aref *thr-turn* slot) turn))
       on)))
 
 (defun sched-host-yield-turns (slot)

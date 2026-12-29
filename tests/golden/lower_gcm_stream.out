@@ -38,6 +38,7 @@ asked: closed then 00000001
 no thread: looks 00000001
 no thread: the driver looks 00000001
 no thread: closed 00000001
+closed: left once told 00000000
 look: lock held 00000000
 look: frames 00000004
 lower_gcm_stream: PASS

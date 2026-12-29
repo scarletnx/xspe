@@ -362,6 +362,7 @@
     (show-u32 "no thread: looks" self-looks)
     (show-u32 "no thread: the driver looks" (if (= *look-who* thread-max) 1 0))
     (show-u32 "no thread: closed" closed3)
+    (show-u32 "closed: left once told" *gcm-window-closed*)
     (show-u32 "look: lock held" *look-held*)
     (show-u32 "look: frames" *look-frames*)
     (host-write-string "lower_gcm_stream: PASS")

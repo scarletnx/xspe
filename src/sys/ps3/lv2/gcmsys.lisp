@@ -746,10 +746,10 @@
 (define-unit-runs :prefix rsx-units-)
 
 (defun gcm-window-ask ()
-  "the driver's thread, the lock not held, beside a run that goes on: one GCM-WINDOW-TURN -> T once one of them saw the
-   window asked to close. The RSX's thread does it after the work it has; one asked for and not begun yet serves this
-   call too, and with no room in its queue the next turn asks again: the driver's thread keeps the platform's time and
-   does not wait here. Where the RSX has no thread of its own the guest's threads draw, and the caller looks itself,
+  "the driver's thread, the lock not held, beside a run that goes on: one GCM-WINDOW-TURN -> T when one of them saw the
+   window asked to close since the last call. The RSX's thread does it after the work it has; one asked for and not begun
+   yet serves this call too, and with no room in its queue the next turn asks again: the driver's thread keeps the
+   platform's time and does not wait here. Where the RSX has no thread of its own the guest's threads draw, and the caller looks itself,
    as an item of the RSX's: alone with what they draw. In a run that has stopped meanwhile no unit works, and an item
    put in its queue would have the caller draw all of it: nothing is asked for, the next turn finds the machine at rest"
   (build-case
@@ -760,8 +760,11 @@
              ((and (= *gcm-window-asked* 0) (< *rsx-work-q-count* +rsx-work-items+))
               (setq *gcm-window-asked* 1)
               (rsx-work-enqueue-locked +rsx-op-window+ 0))))
+     ;; the driver keeps what it was told: said once, it is not there for a later run to find, and a reset of the RSX by
+     ;; the guest does not lose one that nobody was told of
      (let ((closed *gcm-window-closed*))
        (declare (type (unsigned-byte 8) closed))
+       (setq *gcm-window-closed* 0)
        (sched-lock-leave)
        (= closed 1)))
     (t nil)))

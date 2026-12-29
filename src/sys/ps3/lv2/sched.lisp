@@ -587,5 +587,8 @@
       (gcm-unit-prepare))
     (let ((n (sched-loop max)))
       (declare (type (unsigned-byte 64) n))
-      (when (/= *sched-log* 0) (sched-report))
-      (+ n rest))))
+      ;; the report reads every thread's registers, so the threads are out of their turns first
+      (when (/= *sched-log* 0)
+        (setq rest (wrap 64 (+ rest (sched-rest))))
+        (sched-report))
+      (wrap 64 (+ n rest)))))
