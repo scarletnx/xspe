@@ -1,0 +1,8 @@
+alpha: ok
+beta-capture: ok
+symmetry: ok
+slot-drop: ok
+fusion-theta: ok
+extract-cost: ok
+core_sleg failures: 0
+[exit 0]
