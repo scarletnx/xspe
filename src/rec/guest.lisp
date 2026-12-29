@@ -564,7 +564,7 @@
                       (setq *rec-pred-uncond* 1)
                       ok)))))))))
 
-  (defmacro define-rec-emitters (guest &key isa prefix decode plans step native-p of)
+  (core:defmacro-cached define-rec-emitters "rec-emitters:v1" (guest &key isa prefix decode plans step native-p of)
     "GUEST's emitter context and emitters alone (P-begin, P-native,
      P-native/NAME, P-covered-names; the file's header): what a test that
      writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
@@ -575,6 +575,7 @@
      failed check calls (*REC-GEN-STEP*); a guest whose plans have no check
      needs none. OF: ISA is one of several
      sets on the state (DEFINE-REC-SETS-GUEST, which gives the plist)"
+    (:keyed (keyed (list (eval plans) *rec-statics* *rec-note-slots*))) ; both may be bound around the call
     (let* ((c (guest-context guest))
            (state (getf c :state))
            (aliases (getf c :aliases))
@@ -594,7 +595,7 @@
                                *rec-statics*))
             (*rec-note-slots* (union (getf of :note-slots) *rec-note-slots*)))
         (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
-            (rec-guest-emitters guest isa prefix (eval plans) native-p step)
+            (rec-guest-emitters guest isa prefix (first keyed) native-p step)
           `(progn
              ,@(when (and pred (null of))
                  `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
@@ -2692,8 +2693,8 @@
                             (setq m (logior m (if f (ash (1- (ash 1 (third f))) (second f)) mask)))))
                         (list c (if (zerop m) mask m)))))))
 
-(defmacro define-rec-sets-guest (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted
-                                       (chain nil))
+(core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v1"
+    (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted (chain nil))
   "derive from GUEST's DEFCONTROL :sets, DEFPREDICATE and bodies the emitters, block.lisp's hooks and the run of one
    block (above)"
   (let* ((context (guest-context guest)) (state (getf context :state)) (pkg (symbol-package state))
