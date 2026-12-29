@@ -1794,5 +1794,102 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch1 expected exit 42, got ${st}")
         endif()
+
+        # Batch 2: eager constant fold-expr, multi-pack base + using expansion, &C::template m<...>,
+        # GNU -Wpmf-conversions, SSE punpck*128, and >256-element default-init array loop.
+        file(WRITE "${OUT}/cxx_batch2.cpp" [=[
+typedef short v8hi __attribute__((vector_size(16)));
+
+// 1. Multi-pack base-specifier expansion + C++17 pack-expanded using-declaration
+template <unsigned long I, class T>
+struct FunBase {
+  static constexpr unsigned long pick(T) { return I; }
+};
+template <class IdxSeq, class... Ts> struct FunSet;
+template <unsigned long... Is> struct Seq {};
+template <unsigned long... Is, class... Ts>
+struct FunSet<Seq<Is...>, Ts...> : FunBase<Is, Ts>... {
+  using FunBase<Is, Ts>::pick...;
+};
+using FS = FunSet<Seq<10, 20, 30>, int, double, const char *>;
+static_assert(FS::pick(1) == 10);
+static_assert(FS::pick(1.5) == 20);
+static_assert(FS::pick("hi") == 30);
+
+// 2. &Class::template ftmpl<args>
+struct Svc {
+  int base = 5;
+  template <bool Flag, int K>
+  int reply(int x) { return base + x + (Flag ? K : -K); }
+  template <int K>
+  static constexpr int (Svc::*D)(int) = &Svc::template reply<true, K>;
+};
+
+// 3. GNU -Wpmf-conversions
+struct PolyBase {
+  virtual int f() { return 1; }
+  bool is_base() { return (void *)(this->*(&PolyBase::f)) == (void *)(&PolyBase::f); }
+};
+struct PolyDer : PolyBase {
+  int f() override { return 2; }
+};
+
+// 4. >256-element default-initialized array of non-trivial objects
+struct Counter {
+  static int count;
+  int v;
+  Counter() : v(++count) {}
+};
+int Counter::count = 0;
+struct BigArrHolder {
+  Counter arr[300];
+};
+
+// 5. Large (>400 elements) fold expression must not overflow checker depth
+template <class... Ts> struct Pack {};
+template <class P> struct DoublePack;
+template <class... Ts> struct DoublePack<Pack<Ts...>> { using type = Pack<Ts..., Ts...>; };
+template <class P> struct AllInt;
+template <class... Ts> struct AllInt<Pack<Ts...>> {
+  static constexpr bool ok = (__is_same(int, Ts) && ...);
+};
+using P1 = Pack<int>;
+using P2 = DoublePack<P1>::type;
+using P4 = DoublePack<P2>::type;
+using P8 = DoublePack<P4>::type;
+using P16 = DoublePack<P8>::type;
+using P32 = DoublePack<P16>::type;
+using P64 = DoublePack<P32>::type;
+using P128 = DoublePack<P64>::type;
+using P256 = DoublePack<P128>::type;
+using P512 = DoublePack<P256>::type;
+static_assert(AllInt<P512>::ok);
+
+int main() {
+  Svc s;
+  int (Svc::*fn)(int) = Svc::D<7>;
+  if ((s.*fn)(3) != 15) return 1;
+  PolyBase pb;
+  PolyDer pd;
+  if (!pb.is_base() || pd.is_base()) return 2;
+  v8hi a = {1, 2, 3, 4, 5, 6, 7, 8};
+  v8hi b = {10, 20, 30, 40, 50, 60, 70, 80};
+  v8hi lo = __builtin_ia32_punpcklwd128(a, b);
+  v8hi hi = __builtin_ia32_punpckhwd128(a, b);
+  if (lo[0] != 1 || lo[1] != 10 || lo[6] != 4 || lo[7] != 40) return 3;
+  if (hi[0] != 5 || hi[1] != 50 || hi[6] != 8 || hi[7] != 80) return 4;
+  BigArrHolder h;
+  if (Counter::count != 300 || h.arr[0].v != 1 || h.arr[299].v != 300) return 5;
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch2.o"
+                        "${OUT}/cxx_batch2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch2.o"
+                        -o "${OUT}/cxx_batch2" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch2" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch2 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

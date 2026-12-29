@@ -56,7 +56,7 @@
   +bi-rdtsc+ +bi-cpuid+ +bi-xgetbv+ +bi-va-area+ +bi-va-start+ +bi-va-end+ +bi-va-copy+
   +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
   +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+ +bi-vec-maddwd+ +bi-vec-mulhi+
-  +bi-vec-shift-imm+ +bi-vec-pack+ +bi-vec-pshuf+ +bi-vec-byteshift+ +bi-vec-set+ +bi-vec-undef+
+  +bi-vec-shift-imm+ +bi-vec-pack+ +bi-vec-unpack+ +bi-vec-pshuf+ +bi-vec-byteshift+ +bi-vec-set+ +bi-vec-undef+
   +bi-math-base+)
 
 ;; Single source of truth for standard C99 libm __builtin_* math functions:
