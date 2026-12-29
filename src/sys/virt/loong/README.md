@@ -45,6 +45,8 @@ command line and `a2` an EFI system table, whose tables name the initial RAM dis
   tree's `rng-seed`.
 - The flashes are `src/dev/storage/pflash`'s: 4 KiB blocks and a bank of 8 bits, where QEMU has 256 KiB sectors and a
   bank of 32 bits, so a guest's CFI query and erase differ.
+  EDK2 (QEMU's `edk2-loongarch64-code.fd`) stops in DXE when it writes its
+  variables to flash 1: it uses write to buffer (E8h), which that device refuses by name.
 - The second to fourth UARTs are connected to nothing.
 - A fw_cfg DMA outside RAM is left out and said.
 
