@@ -12,8 +12,7 @@
 ;;;;   +VBE8+ ... +VBE32+            8 (the DAC), 15 (5:5:5), 16 (5:6:5), 24 and 32 bits a dot, little-endian
 ;;;; A kind's dots may each stand twice (the DOUBLE program of the first step).
 ;;;;
-;;;; The memory is the video memory in words of 32 bits, little-endian; VMASK is its size less 1 and a byte's address is
-;;;; taken with it. DAC is the DAC's 256 colours and ATT the 16 that a 16-colour index names through the Attribute
+;;;; The memory is the video memory in words of 32 bits, little-endian; WMASK is its size in words less 1. DAC is the DAC's 256 colours and ATT the 16 that a 16-colour index names through the Attribute
 ;;;; Controller, both #xRRGGBB.
 ;;;;
 ;;;; An instruction's word is its step's number above its number in the step: in step 0 whether the dots are doubled,
@@ -79,7 +78,8 @@
   `(let ((cx ,cx))
      (set-reg col (logand (- (reg dot) (* cx ,width)) 31))
      (set-reg at (+ (reg addr) cx))
-     (set-reg data (word (+ (reg addr) cx)))))
+     ;; a cell past the memory's end is black (GLYPH-COLOUR), and nothing is read there
+     (set-reg data (word (min (+ (reg addr) cx) (reg wmask))))))
 (definsn screen cell-blank "0001 0000" (:doc "nothing is read") (set-reg data 0))
 (definsn screen cell-text8 "0001 0001" (:doc "8 dots a cell") (cell (ash (reg dot) -3) 8))
 (definsn screen cell-text9 "0001 0010" (:doc "9: the cell is DOT / 9, by a multiplication that is exact below 4096")

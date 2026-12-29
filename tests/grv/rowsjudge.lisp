@@ -6,27 +6,35 @@
 ;;;;
 ;;;;   (define-rows-judge vdp-judge :rows sys.sms::vdp-rows :states sys.sms::sms-picture)
 ;;;;
-;;;; (VDP-JUDGE), and the program's entry, makes *ROWS-PICTURES* of the states, and of each eight draws at random places: the draw's program as a graph, its
+;;;; (VDP-JUDGE), and the program's entry, makes *ROWS-PICTURES* of the states, the first ones and then those that :THEN names by
+;;;; their numbers, for what a machine does at an edge, and of each eight draws at random places: the draw's program as a graph, its
 ;;;; registers the line's row, its memories read through the line's bands and their copies, as the presenter reads them
 ;;;; (present/pixelpicture.lisp). What the processor makes of the same lines, tools/ci/picture-sweep.py has judged.
 ;;;;
 ;;;; A picture that changed more pages than there is room for is the processor's alone (*NAME-PARTLY*, lib/picrows.lisp), and
 ;;;; what its first lines saw is gone: such a state is passed over, and counted. Where the picture is narrower than its :SIZE,
 ;;;; the pixels past its last one are asked as that one.
+;;;;
+;;;; A memory without pages of which the picture gives fewer words (:WORDS) has no others on a card: a read past them is counted, and
+;;;; the judge fails, whatever the pixel makes of it. Its first word may be asked for by an instruction that then wants none.
 
 (in-package :isel)
 
 (declaim (type u32 *rows-y* *rows-draw*))
 (defparameter *rows-y* 0 "the line that is judged")
 (defparameter *rows-draw* 0)
+(declaim (type u32 *rows-past* *rows-past-at*))
+(defparameter *rows-past* 0 "the reads past the words that a memory was given")
+(defparameter *rows-past-at* 0 "the first one's address, as JUDGE-MEMORY has it")
 
 (defmacro judge-gives (nodes *nodes* register node)
   "NODE into the REGISTER of the program NODES, when an instruction of it reads one: what depends on the line's number may all be in the row"
   (let ((at (position register (third (assoc nodes core::*pixel-programs*)) :test (lambda (r it) (and (core::same-name-p r (car it)) (null (cdr it)))))))
     (when at `(setf (aref ,*nodes* ,at) ,node))))
 
-(defmacro define-rows-judge (name &key rows states (pictures *rows-pictures*) width)
-  (let* ((r (cdr (or (assoc rows lib::*picture-rows*) (error "define-rows-judge ~S: no DEFINE-PICTURE-ROWS ~S is loaded" name rows)))) (isa (getf r :isa)) (memories (getf r :memories))
+(defmacro define-rows-judge (name &key rows states ((:pictures firsts) *rows-pictures*) then width)
+  (let* ((pictures (+ firsts (length then)))
+         (r (cdr (or (assoc rows lib::*picture-rows*) (error "define-rows-judge ~S: no DEFINE-PICTURE-ROWS ~S is loaded" name rows)))) (isa (getf r :isa)) (memories (getf r :memories))
          (paged (remove-if-not (lambda (m) (getf m :page)) memories)) (np (length paged)) (stride (getf r :stride))
          (now (when (symbolp (first (getf r :now))) (first (getf r :now)))) (text (string-downcase (symbol-name name)))) ; NOW: the picture's pixels a line, when it is no constant
     (labels ((sym (fmt) (intern (string-upcase (format nil fmt name)) :isel))
@@ -54,7 +62,11 @@
                                           (logand (ash (aref ,(getf m :pool) (+ (* (- c 1) ,(/ (getf m :page) (getf m :per))) (floor in ,(getf m :per))))
                                                        (- (* (mod in ,(getf m :per)) ,(floor 32 (getf m :per)))))
                                                   ,(1- (ash 1 (getf m :width))))))
-                                   `(let ((,(getf m :var) at)) (declare (type u32 ,(getf m :var))) ,(getf m :form)))))
+                                   (let ((word `(let ((,(getf m :var) at)) (declare (type u32 ,(getf m :var))) ,(getf m :form))))
+                                     (if (getf m :words)
+                                         `(cond ((< at (max 1 (the u32 ,(getf m :words)))) ,word)
+                                                (t (when (= *rows-past* 0) (setq *rows-past-at* addr)) (setq *rows-past* (wrap 32 (+ *rows-past* 1))) #xDEADBEEF))
+                                         word)))))
                  (t #xDEADBEEF))))
            (defmacro ,read (memory place)
              (let ((k (position memory ',(mapcar (lambda (m) (getf m :file)) memories) :test #'core::same-name-p)))
@@ -89,7 +101,9 @@
                (when (> ,over ,(* 4 pictures)) (return nil))))
            (define-judge ,name :size ,(if width (list width (second (getf r :size))) (getf r :size)) :states ,(* 8 pictures) :lines 3
              :state ((when (= n 0) (setq ,next 0 ,over 0))
-                     (when (= (logand n 7) 0) (,take))
+                     (when (= (logand n 7) 0)
+                       ,@(loop for k in then for p from firsts collect `(when (= n ,(* 8 p)) (setq ,next ,k)))
+                       (,take))
                      (when (= n ,(1- (* 8 pictures)))
                        (host-write-string ,(format nil "~A: ~D pictures, passed over: " text pictures)) (host-write-udec ,over) (host-newline))
                      (setq *rows-draw* (judge-below ,(getf r :draws))))
@@ -100,5 +114,9 @@
            (define-entry main "main" ()
              (let ((bad (,name)))
                (declare (type u32 bad))
+               (when (> *rows-past* 0)
+                 (host-write-string ,(format nil "~A: reads past the words that a memory has: " text)) (host-write-udec *rows-past*)
+                 (host-write-string ", the first of memory ") (host-write-udec (ash *rows-past-at* -28)) (host-write-string " at ") (host-write-udec (ash (logand *rows-past-at* #x0FFFFFFF) -2)) (host-newline)
+                 (setq bad 1))
                (when (> ,over ,(* 4 pictures)) (host-write-string ,(format nil "~A: too few states have a picture that a graphics chip draws" text)) (host-newline) (setq bad 1))
                (if (= bad 0) 0 1))))))))
