@@ -3,6 +3,7 @@
 ;;;;
 ;;;; TEX R0 under a key whose unit 0 is a depth texture read as A8R8G8B8 (texture control bit 14): R0's channels are
 ;;;; bytes of the texel's 24-bit depth. The sampler here gives each lane a depth of its own.
+;;;; Then the same as a depth (bit 15 alone): R0 is the depth, but where the remap has a constant.
 
 (in-package :isel)
 
@@ -36,5 +37,15 @@
           (unless (= got q) (incf bad))
           (format t "~:[WRONG~;ok   ~] depth ~8,'0X: bytes ~6,'0X~@[, not ~6,'0X~]~%"
                   (= got q) (f32-bits (nth l *depths*)) got (and (/= got q) q))))))
+  ;; R0.x and .w: the depth, .y zero, .z one
+  (setf (aref (rsk-tex-control k) 0) #x8000 (aref (rsk-tex-remap k) 0) (logior 3 (ash 1 3) (ash 2 6) (ash 3 9)))
+  (when (= (rsxgrv-fp-stage-graph addr k *gs-iface* cslots) #xFFFFFFFF) (error "isel_rsxdepthtex: the program is refused"))
+  (grv-dead)
+  (unless (= (grvrun frame banks) 0) (error "isel_rsxdepthtex: the graph did not run"))
+  (dotimes (l 8)
+    (let* ((d (f32-bits (nth l *depths*))) (want (list d 0 #x3F800000 d))
+           (got (loop for c below 4 collect (aref frame (+ +gf-out+ (* 8 c) l)))))
+      (unless (equal got want) (incf bad))
+      (format t "~:[WRONG~;ok   ~] remap r 0 1 r:~{ ~8,'0X~}~%" (equal got want) got)))
   (format t "~D wrong~%" bad)
   (when (> bad 0) (error "isel_rsxdepthtex: ~D wrong" bad)))
