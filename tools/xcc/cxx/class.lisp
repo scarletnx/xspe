@@ -1208,8 +1208,11 @@
 (defun check-constructor-declarator (d flags init body)
   "a declaration with no type: a constructor. BODY is 0 for a declaration that is no definition"
   (declare (type (unsigned-byte 32) d flags init body))
-  (let ((ty (declarator-type d (mk0 +tk-void+ 0))))
-    (declare (type (unsigned-byte 32) ty))
+  (let ((save-abbr *allow-abbr-tmpl*) (save-atp *abbr-tparams*) (abbr-cnt 0) (ty 0))
+    (declare (type (unsigned-byte 32) save-abbr save-atp abbr-cnt ty))
+    (setq *allow-abbr-tmpl* 1 *abbr-tparams* 0)
+    (setq ty (declarator-type d (mk0 +tk-void+ 0)) abbr-cnt *abbr-tparams*)
+    (setq *allow-abbr-tmpl* save-abbr *abbr-tparams* save-atp)
     (let ((name *dn-name*) (params *dn-params*) (class 0))
       (declare (type (unsigned-byte 32) name params class))
       (setq *cur-node* d)
@@ -1306,6 +1309,17 @@
                     (when (/= body 0) (define-function f params body name))))))
              ((or (= class 0) (/= (leaf-tk c) +k-ident+) (/= (leaf-sym c) (esym class)))
               (fail +r-unnamed+ d))
+             ((> abbr-cnt 0)
+              ;; C++20 [dcl.fct]/18: abbreviated constructor template (auto parameter)
+              (let ((e (new-entity +e-ftmpl+ +sym-ctor+ ty d)))
+                (declare (type (unsigned-byte 32) e))
+                (setf (aref *en-size* e) abbr-cnt (aref *en-params* e) params
+                      (aref *en-init* e) body (aref *en-access* e) *access*)
+                (set-eflag e (logior +ef-member+ +ef-ctor+ +ef-inline+
+                                     (if (/= (logand flags +ds-explicit+) 0) +ef-explicit+ 0)
+                                     (if (/= (logand flags (logior +ds-constexpr+ +ds-consteval+)) 0) +ef-constexpr+ 0)))
+                (set-cflag class +cf-user-ctor+)
+                (scope-add s e 0)))
              (t (declare-constructor class ty flags params init body d qualified)))))))))
 
 (defun copy-ctor-p (class ty)

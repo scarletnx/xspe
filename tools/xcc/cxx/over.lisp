@@ -340,6 +340,7 @@
 (defun add-candidate (f ty targs obj args nargs)
   "the candidate F of the function type TY; OBJ the object of a member call or 0"
   (declare (type (unsigned-byte 32) f ty targs obj args nargs))
+  (when (not (func-p ty)) (return-from add-candidate nil))
   (let ((np (fn-nparams ty)) (variadic (fn-flag ty +fn-variadic+))
         (ef (if (/= targs 0) (aref *sp-ent* (- targs 1)) f)) (ok 1))
     (declare (type (unsigned-byte 32) np ef ok))

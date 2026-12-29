@@ -2368,5 +2368,88 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch7 expected exit 42, got ${st}")
         endif()
+
+        # Batch 8: redeclared namespace alias, has_unique_object_representations
+        # with anonymous unions, lambda default arguments, __builtin_offsetof
+        # with array subscripts, abbreviated constructor templates, and
+        # non-trailing template parameter pack deduction (__variant_cast).
+        file(WRITE "${OUT}/cxx_batch8.cpp" [=[
+// 1. Redeclared namespace alias to same target ([namespace.alias]/2)
+namespace B8Real { constexpr int v = 10; }
+namespace B8Outer {
+  namespace Alias = B8Real;
+  namespace Alias = B8Real;
+}
+static_assert(B8Outer::Alias::v == 10);
+
+// 2. __has_unique_object_representations with anonymous union
+struct B8Packed {
+  union {
+    unsigned int raw;
+    struct { unsigned int v; } bf;
+  };
+  unsigned int tail;
+};
+static_assert(__has_unique_object_representations(B8Packed));
+
+// 3. Lambda with default argument
+static int test_lam_default() {
+  auto fn = [](int a, int b = 7) { return a + b; };
+  return fn(5) + fn(2, 3); // 12 + 5 = 17
+}
+
+// 4. __builtin_offsetof with array subscript and nested member
+struct B8Regs {
+  unsigned int pad;
+  unsigned int falcon[8];
+};
+static_assert(__builtin_offsetof(B8Regs, falcon[4]) == 20);
+static_assert(((unsigned long)&(((B8Regs*)0)->falcon[4])) == 20);
+
+// 5. C++20 abbreviated constructor template (bare and Concept-constrained auto)
+template<typename T, typename U> concept B8Conv = true;
+struct B8Abbr {
+  int val;
+  int extra;
+  constexpr B8Abbr(auto x, int y) : val(static_cast<int>(x) + y), extra(y) {}
+};
+template<typename It>
+struct B8Subrange {
+  It v;
+  constexpr B8Subrange(B8Conv<It> auto x) : v(x) {}
+};
+static_assert(B8Abbr(3L, 4).val == 7);
+static_assert(B8Subrange<int>(19).v == 19);
+
+// 7. using namespace ignores non-namespace shadowing declarations
+namespace B8Ns { constexpr int magic = 5; }
+namespace B8Wrap {
+  class B8Ns {};
+  using namespace B8Ns;
+  static_assert(magic == 5);
+}
+
+// 6. Non-trailing template parameter pack with deduced trailing param
+template<typename... Ts, typename U>
+static int non_trailing_pack(U&& u) {
+  return static_cast<int>(sizeof...(Ts)) + static_cast<int>(u);
+}
+
+int main() {
+  if (test_lam_default() != 17) return 1;
+  if (non_trailing_pack<int, double, char>(39) != 42) return 2;
+  B8Abbr a(10L, 11);
+  if (a.val != 21) return 3;
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch8.o"
+                        "${OUT}/cxx_batch8.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch8.o"
+                        -o "${OUT}/cxx_batch8" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch8" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch8 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

@@ -4318,9 +4318,10 @@
         (when (or (= (nk (kid targs i)) +n-expand+) (node-has-pack-p (kid targs i) 0))
           (setq targs-has-pack t))))
     (when (and (> given count) (not has-pack) (not targs-has-pack)) (return-from deduce-body 0))
-    ;; Case 1: explicit template args (plus non-deducible defaults or non-deduced pack) cover all template params
+    ;; Case 1: explicit template args (plus non-deducible defaults or trailing non-deduced pack) cover all template params
     (when (and (not pnode-has-pack)
                (= epack-idx pack-idx)
+               (or (not has-pack) (= pack-idx (- count 1)))
                (or (>= given count)
                    (and has-pack (or (> given 0) (= nargs 0)))
                    targs-has-pack
@@ -4388,7 +4389,7 @@
                      (setq *ntmp* pm))))
              (when (/= sym 0)
                (cond
-                 ((and (= i epack-idx) (< i pack-idx) (> given i))
+                 ((and (= i epack-idx) (or (< i pack-idx) (< pack-idx (- count 1))) (> given i))
                   (let ((e (new-entity +e-pack+ sym 0 p)))
                     (declare (type (unsigned-byte 32) e))
                     (setf (aref *en-link* e) (aref *ded-pk-lp* i)
@@ -5387,6 +5388,8 @@
                 (aref *en-params* g) (aref *en-params* f))
           (set-eflag g (logior +ef-instance+
                                (if (eflag f +ef-member+) +ef-member+ 0)
+                               (if (eflag f +ef-ctor+) +ef-ctor+ 0)
+                               (if (eflag f +ef-explicit+) +ef-explicit+ 0)
                                (if (eflag f +ef-static+) +ef-static+ 0)
                                (if (eflag f +ef-inline+) +ef-inline+ 0)
                                (if (eflag f +ef-constexpr+) +ef-constexpr+ 0)))
@@ -5396,10 +5399,14 @@
                 (aref *en-spec* g) (+ idx 1))
           (sp-insert idx)
           (setq *nsp* (+ idx 1))
-          (when (= (nk fn-node) +n-function+)
-            (setf (aref *sp-queued* idx) 1)
-            (set-eflag g +ef-defined+)
-            (queue-instance g (aref *en-params* f) (last-kid fn-node) (+ idx 1) *nents* n))
+          (cond ((= (nk fn-node) +n-function+)
+                 (setf (aref *sp-queued* idx) 1)
+                 (set-eflag g +ef-defined+)
+                 (queue-instance g (aref *en-params* f) (last-kid fn-node) (+ idx 1) *nents* n))
+                ((and (eflag f +ef-ctor+) (/= (aref *en-init* f) 0))
+                 (setf (aref *sp-queued* idx) 1)
+                 (set-eflag g +ef-defined+)
+                 (queue-instance g (aref *en-params* f) (aref *en-init* f) (+ idx 1) *nents* n)))
           (+ idx 1))))))
 
 (defun deduce (f args nargs targs n)

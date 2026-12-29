@@ -91,7 +91,7 @@
 (defconstant +acc-protected+ 1)
 (defconstant +acc-private+ 2)
 
-(defconstant +ent2-cap+ 524288)
+(defconstant +ent2-cap+ 786432)
 (defarray8 *en-kind* +ent2-cap+)
 (defarray *en-sym* +ent2-cap+)
 (defarray *en-type* +ent2-cap+)

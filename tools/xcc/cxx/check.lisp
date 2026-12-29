@@ -6,7 +6,7 @@
 
 (in-package :xcc.cxx)
 
-(defconstant +q-cap+ 65536)
+(defconstant +q-cap+ 131072)
 (defarray *q-fn* +q-cap+)
 (defarray *q-params* +q-cap+)
 (defarray *q-body* +q-cap+)
@@ -59,7 +59,9 @@
                (setf (aref *sp-queued* (- inst 1)) 0
                      (aref *q-fn* i) 0
                      (aref *en-align* f) 0
-                     (aref *en-flags* f) (logandc2 (aref *en-flags* f) +ef-used+))))))
+                     (aref *en-flags* f) (logandc2 (aref *en-flags* f) +ef-used+)))))
+  (loop while (and (> *nq* nq0) (= (aref *q-fn* (- *nq* 1)) 0))
+        do (setq *nq* (- *nq* 1))))
 
 (defun run-queued (i &optional (force 0))
   (declare (type (unsigned-byte 32) i force))
