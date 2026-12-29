@@ -1055,6 +1055,7 @@ int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
    MHZ ticks a microsecond */
 uint64_t CTIL_N(host_wait_late)(void);
 void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz);
+uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz);
 
 /* the wide space (src/core/mem.lisp): 2^bits bytes reserved by
  * host_wmem_reserve, sparse (the system gives a page memory when it is first

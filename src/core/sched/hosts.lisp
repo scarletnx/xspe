@@ -85,6 +85,14 @@
 (defhost host-sched-usec () (unsigned-byte 64)
   (setq *ref-sched-usec* (+ *ref-sched-usec* 1000)))
 
+;; Wait up to NS nanoseconds for the 32-bit guest word at EA to differ from EXPECTED.
+;; Monitors the guest cache line directly (MONITORX/MWAITX on AMD, atomic load + pause
+;; elsewhere) instead of a dummy address. Returns 1 if the word changed, 0 on timeout.
+(defhost host-wait-word ((ea (unsigned-byte 32)) (expected (unsigned-byte 32))
+                         (ns (unsigned-byte 64)) (way (unsigned-byte 8))
+                         (mhz (unsigned-byte 32))) (unsigned-byte 8)
+  (if (/= (host-mem-read32 ea) expected) 1 0))
+
 ;; In-kernel multi-object syncpoint wait primitives (tools/ctil/resolute/unix/ntsync.h):
 ;; availability probe, event/semaphore creation and signaling, and wait-any / wait-all
 ;; over up to 4 handles. timeout-us: 0 = non-blocking poll, #xFFFFFFFFFFFFFFFF = infinite,
@@ -134,9 +142,10 @@
   :upgrade sched-strengthen :weakening machine-lock
   :never (:file :gpu-wait :compile :audio-wait :thread :thread-join :net))
 (lock-free-hosts host-sched-self host-sched-usec host-sched-held host-sched-threads
-                 host-wait-run
+                 host-wait-run host-wait-word
                  host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
                  host-ntsync-close host-ntsync-event-set host-ntsync-event-reset
                  host-ntsync-sem-release host-ntsync-wait)
 (host-does :thread host-sched-start)
+(host-does :thread-join host-wait-word)
 (host-does :thread-join host-ntsync-wait)

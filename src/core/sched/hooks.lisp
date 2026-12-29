@@ -92,7 +92,7 @@
                     os-expire os-next-deadline os-slice-begin os-slice-done os-slice-stop-p os-slice-usec os-host-tick os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
                     os-unit-worker-init os-unit-urgent-p os-unit-urgent-run
-                    os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn sched-units-say-plan))
+                    os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn os-wait-word-ea sched-units-say-plan))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
@@ -152,6 +152,10 @@
 (defun os-host-post-turn (slot)
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
   nil)
+(defun os-wait-word-ea (slot)
+  "guest 32-bit word address monitored during a timed spin wait for SLOT, or 0 for none"
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  0)
 (defun sched-units-say-plan ()
   "log startup unit-to-worker layout (redefined by DEFINE-UNIT-RUNS when units are declared)"
   nil)

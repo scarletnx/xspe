@@ -189,6 +189,13 @@
     (sched-lock-signal thread-max))
   nil)
 
+(defun os-wait-word-ea (slot)
+  "guest 32-bit word address monitored during a timed spin wait for WAIT-RETRY, or 0 for none"
+  (declare (type (unsigned-byte 32) slot))
+  (if (= (aref *thr-wait* slot) wait-retry)
+      (wrap 32 (aref *thr-wobj* slot))
+      0))
+
 (defun os-call (slot)
   "run the HLE function or the syscall thread SLOT is at -> 0, or the
    SCHED-STOP- code that ends the run"

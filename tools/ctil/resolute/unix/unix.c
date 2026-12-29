@@ -9741,6 +9741,71 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 #endif
 }
 
+#include "../common/waitword.h"
+
+static inline const uint32_t *wait_word_aligned_ptr(uint32_t ea)
+{
+	if ((ea & 3u) == 0u && CTIL_MEM_FITS(ea, 4u)) {
+		if (CTIL_MEM_PLAIN())
+			return (const uint32_t *)(const void *)CTIL_MEM_PTR(ea);
+		{
+			uint8_t *p = CTIL_N(mem_span)(ea, 4u);
+			if (CTIL_MEM_SPAN_OK(p))
+				return (const uint32_t *)(const void *)p;
+		}
+	}
+	return NULL;
+}
+
+uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz)
+{
+	uint64_t end;
+	const uint32_t *p;
+	if (CTIL_N(host_mem_read32)(ea) != expected)
+		return 1u;
+	if (ns == 0u)
+		return 0u;
+	end = mono_ns() + ns;
+	p = wait_word_aligned_ptr(ea);
+	if (way == WAY_SLEEP || way < WAY_SLEEP || way > WAY_SLEEP_MWAITX || mhz == 0u) {
+		sleep_ns(ns);
+		return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+	}
+#if WAIT_SPIN
+	{
+		static pthread_once_t word_once = PTHREAD_ONCE_INIT;
+		int mwaitx = way == WAY_SPIN_MWAITX || way == WAY_SLEEP_MWAITX;
+		uint64_t now;
+		wait_declared = mhz;
+		pthread_once(&word_once, wait_check_tsc);
+		if (mwaitx && !wait_mwaitx)
+			mwaitx = 0;
+		now = mono_ns();
+		if (now >= end)
+			return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+		if (p) {
+			uint64_t ticks = (end - now) * wait_tsc_mhz / 1000u;
+			return ctil_wait_word_tsc_loop(p, CTIL_MEM_BE32(expected), ticks, mwaitx);
+		}
+		while (mono_ns() < end) {
+			if (CTIL_N(host_mem_read32)(ea) != expected)
+				return 1u;
+			ctil_wait_word_pause();
+		}
+		return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+	}
+#else
+	if (p)
+		return ctil_wait_word_ns_loop(p, CTIL_MEM_BE32(expected), end, mono_ns);
+	while (mono_ns() < end) {
+		if (CTIL_N(host_mem_read32)(ea) != expected)
+			return 1u;
+		ctil_wait_word_pause();
+	}
+	return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+#endif
+}
+
 /* ---- a device node's driver: open, ioctl, mmap over the argument block (unix.h) ------------------------- */
 
 #include "devioc.h" /* a request in Linux's encoding as this OS takes it */

@@ -194,6 +194,20 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 		;
 }
 
+uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz)
+{
+	uint64_t end = usec_now() + (ns + 999u) / 1000u;
+	(void)way;
+	(void)mhz;
+	if (CTIL_N(host_mem_read32)(ea) != expected)
+		return 1u;
+	while (usec_now() < end) {
+		if (CTIL_N(host_mem_read32)(ea) != expected)
+			return 1u;
+	}
+	return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+}
+
 uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 {
 	if (clock != 0)

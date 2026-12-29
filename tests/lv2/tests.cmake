@@ -56,6 +56,14 @@ add_executable(lv2_standstill ${CMAKE_CURRENT_LIST_DIR}/standstill.c)
 target_include_directories(lv2_standstill PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
 add_test(NAME lv2_standstill COMMAND lv2_standstill)
 
+if(UNIX)
+    # lv2_wait_word: multi-threaded early-wake and timeout checks for waitword.h
+    add_executable(lv2_wait_word ${CMAKE_CURRENT_LIST_DIR}/wait_word.c)
+    target_include_directories(lv2_wait_word PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    target_link_libraries(lv2_wait_word PRIVATE Threads::Threads)
+    add_test(NAME lv2_wait_word COMMAND lv2_wait_word)
+endif()
+
 find_program(XSPE_PYTHON3 python3)
 if(XSPE_PYTHON3)
     # the packer (tools/lv2/lv2pack.py): a known program gives known bytes, and what is none is refused

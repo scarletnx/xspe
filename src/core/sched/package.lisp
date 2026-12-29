@@ -29,7 +29,7 @@
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-slice-stop-p #:os-slice-usec #:os-host-tick #:os-exit-p #:os-busy-p
     #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
     #:os-unit-end #:os-unit-role #:os-unit-worker-init #:os-unit-urgent-p #:os-unit-urgent-run
-    #:os-host-core-limit #:os-host-quantum #:os-host-post-turn
+    #:os-host-core-limit #:os-host-quantum #:os-host-post-turn #:os-wait-word-ea
     ;; blocking and waking (wait.lisp)
     #:sched-block #:sched-wait-bit-set #:sched-wait-bit-clear #:sched-waiting-bits-any-p
     #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear
@@ -52,7 +52,7 @@
     #:sched-host-wait-multi
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-wait #:host-sched-self #:host-sched-held
-    #:host-sched-threads
+    #:host-sched-threads #:host-wait-word
     #:host-ntsync-avail #:host-ntsync-event-create #:host-ntsync-sem-create #:host-ntsync-close
     #:host-ntsync-event-set #:host-ntsync-event-reset #:host-ntsync-sem-release #:host-ntsync-wait
     ;; calls without the machine lock (host.lisp)

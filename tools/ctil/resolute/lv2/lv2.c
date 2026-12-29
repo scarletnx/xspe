@@ -1390,6 +1390,27 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 	__asm__ __volatile__("or 2,2,2" : : : "memory");
 }
 
+uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz)
+{
+	uint64_t end;
+	(void)way;
+	(void)mhz;
+	if (CTIL_N(host_mem_read32)(ea) != expected)
+		return 1u;
+	if (ns == 0u)
+		return 0u;
+	end = CTIL_N(host_dev_now_ns)() + ns;
+	while (CTIL_N(host_dev_now_ns)() < end) {
+		if (CTIL_N(host_mem_read32)(ea) != expected) {
+			__asm__ __volatile__("or 2,2,2" : : : "memory");
+			return 1u;
+		}
+		__asm__ __volatile__("or 27,27,27" : : : "memory");
+	}
+	__asm__ __volatile__("or 2,2,2" : : : "memory");
+	return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+}
+
 /* ---- /dev/ntsync multi-object syncpoints: none on LV2 ---- */
 
 uint8_t CTIL_N(host_ntsync_avail)(void) { return 0; }

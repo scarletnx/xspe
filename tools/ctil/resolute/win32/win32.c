@@ -7649,6 +7649,26 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 #endif
 }
 
+uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz)
+{
+	uint64_t end;
+	if (CTIL_N(host_mem_read32)(ea) != expected)
+		return 1u;
+	if (ns == 0u)
+		return 0u;
+	end = mono_ns() + ns;
+	if (way == WAY_SLEEP || way < WAY_SLEEP || way > WAY_SLEEP_MWAITX || mhz == 0u) {
+		Sleep((DWORD)((ns + UINT64_C(999999)) / UINT64_C(1000000)));
+		return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+	}
+	while (mono_ns() < end) {
+		if (CTIL_N(host_mem_read32)(ea) != expected)
+			return 1u;
+		YieldProcessor();
+	}
+	return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
+}
+
 /* ---- CLI, settings, process, start-up ---- */
 
 int32_t CTIL_N(host_arg)(uint32_t i, uint32_t ea, uint32_t max)
