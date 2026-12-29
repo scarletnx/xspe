@@ -1,0 +1,6 @@
+cold: r3 80B8FEEFAD48F920 same, entered 20, probed 42, targets in the table 6
+warm: r3 80B8FEEFAD48F920 same, entered 1, probed 47, targets in the table 6
+one function dropped: targets in the table 5
+again: r3 80B8FEEFAD48F920 same, entered 3, probed 47, targets in the table 6
+a reset: targets in the table 0
+after it: r3 80B8FEEFAD48F920 same, entered 20, probed 42, targets in the table 6

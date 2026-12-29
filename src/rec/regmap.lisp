@@ -589,6 +589,9 @@
            (want (if (integerp guest) guest (or host-cap 20))))
       (if (and (integerp host-cap) (> want host-cap)) host-cap want))))
 (defmacro rec-slot-bits () (rec-slot-bits-value))
+(defmacro rec-ibtc-bits ()
+  "log2 of the probe's first table (block.lisp, *REC-IBTC*): an entry for every block that the block table holds"
+  (- (rec-slot-bits-value) 1))
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-heat-p ()
     "T in a kit with the guest-profile switch: its blocks count the instructions they run (block.lisp, the heatmap)"

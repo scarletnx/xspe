@@ -178,11 +178,15 @@
          (defhost host-rec-bytes-at ((b (simple-array u8 (,(pad n 1))))) u64
            (declare (ignore b))
            0)
-         (defhost host-rec-ibtc-at ((ibtc (simple-array u64 (2048)))) u64
+         (defhost host-rec-ibtc-at ((ibtc (simple-array u64 (,(ash 1 (rec-ibtc-bits)))))) u64
            (declare (ignore ibtc))
            0)))))
 
 (define-rec-probe-hosts)
+
+;; the probe's first table as the emitters know it (block.lisp, *REC-IBTC*)
+(defconstant +rec-ibtc-bits+ (rec-ibtc-bits))
+(defconstant +rec-ibtc-size+ (ash 1 +rec-ibtc-bits+))
 
 (defhost host-code-base () u64
   0)

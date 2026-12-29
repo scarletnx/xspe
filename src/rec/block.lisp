@@ -93,14 +93,21 @@
 ;; at most half full, where a hit takes 1.5 probes on average; a full table
 ;; drops every block, as a full region does
 (defconstant +rec-held-max+ (ash +rec-slots+ -1))
-;; L1-resident direct-mapped indirect-branch target cache (IBTC): 2048 x u64 = 16 KiB.
-;; Each 64-bit word packs (tag[63:36] | entry[35:7] | len[6:0]) for single-load atomic
-;; lookup on polymorphic RET/BLR/BR probes without touching the 4 main hash-table arrays.
-(defconstant +rec-ibtc-bits+ 11)
-(defconstant +rec-ibtc-size+ (ash 1 +rec-ibtc-bits+))
-(declaim (type (simple-array u64 (2048)) *rec-ibtc*))
+;; The direct-mapped cache of an indirect branch's targets (IBTC). Each 64-bit word packs
+;; (tag[63:36] | entry[35:7] | len[6:0]) for single-load atomic lookup on polymorphic RET/BLR/BR probes
+;; without touching the 4 main hash-table arrays, a line of memory each. Indexed by the address, it has an
+;; entry for every block that the table holds: two targets take turns in one only when they are that many
+;; instructions apart, and what a run keeps in the host's caches is the entries it uses, however long the table.
+;; A key with a mode (REC-KEY-IN-MODE) has bit 0 set, so its block has no entry: its probe is the block table's.
+(declaim (type (simple-array u64 (#.(ash 1 (rec-ibtc-bits)))) *rec-ibtc*))
 (defparameter *rec-ibtc* (make-array +rec-ibtc-size+ :element-type 'u64 :initial-element 0)
-  "L1 direct-mapped indirect-branch target cache (packed tag|entry|len, 0 empty)")
+  "direct-mapped indirect-branch target cache (packed tag|entry|len, 0 empty)")
+
+(declaim (inline rec-ibtc-slot))
+(defun rec-ibtc-slot (key)
+  "the place in *rec-ibtc* of the block of KEY (the probe's stub finds it so too: emitcore.lisp)"
+  (declare (type u64 key))
+  (the u32 (logand (ash key (- (rec-slot-shift))) (- +rec-ibtc-size+ 1))))
 
 (defun rec-ibtc-entries ()
   "count of currently populated slots in *rec-ibtc*"
@@ -1007,13 +1014,13 @@
   (dotimes (i *rec-held*)
     (let ((s (aref *rec-held-at* i)))
       (declare (type u32 s))
-      (setf (aref *rec-tag* s) 0
+      ;; the probe's first table names held blocks alone (REC-DROP empties a dropped one's place)
+      (setf (aref *rec-ibtc* (rec-ibtc-slot (wrap 64 (- (aref *rec-tag* s) 1)))) 0
+            (aref *rec-tag* s) 0
             (aref *rec-slot-in-head* s) 0
             (aref *rec-tr-span* s) 0)))
   (dotimes (c (min *rec-cells* +code-links+))
     (setf (aref *rec-cell-to* c) 0))
-  (dotimes (i +rec-ibtc-size+)
-    (setf (aref *rec-ibtc* i) 0))
   (setq *rec-cleared* (wrap 64 (+ *rec-cleared* *rec-held*)))
   (setq *rec-held* 0 *rec-cells* 0 *rec-cells-once* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1))
         *rec-traces-held* 0 *rec-unlinks-due* 0 *rec-dropped-qn* 0 *rec-dropped-overflow* 0
@@ -1042,7 +1049,7 @@
     (declare (type u32 slot))
     (when (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
       (setf (aref *rec-tag* slot) 1
-            (aref *rec-ibtc* (logand (ash key (- (rec-slot-shift))) (- +rec-ibtc-size+ 1))) 0)
+            (aref *rec-ibtc* (rec-ibtc-slot key)) 0)
       (setq *rec-unlinks-due* 1)
       (when (= *rec-dropped-overflow* 0)
         (if (< *rec-dropped-qn* +rec-dropped-cap+)
