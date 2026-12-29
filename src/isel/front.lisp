@@ -1866,8 +1866,7 @@
                                                         ,@plain-guards ,@(and pin (list pin)))
                                                   isa)
                                pin))
-                      ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it), and among PLAIN-GUARDS
-                      ;; where the plans read its slot whole.
+                      ;; a seed is in the effects already (GUEST-PROOF-EFFECTS), and in PLAIN-GUARDS for a slot read whole.
                       ;; On a host with tiles that trap (:trap-tiles: x86's DIV under a guest's choice,
                       ;; GUARD-DIVISORS), none of them traps where the variant runs (PROVE-NO-HOST-TRAPS)
                       (t

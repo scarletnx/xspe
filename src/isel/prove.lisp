@@ -1403,8 +1403,7 @@
            ((eq op 'or) (let ((r 0)) (dolist (a args r) (setq r (aig-or r (blast-bool a env))))))
            ((eq op 'if)
             (aig-mux (blast-bool (first args) env) (blast-bool (second args) env) (blast-bool (third args) env)))
-           ;; a flag of a guest's word made of others (an operation's and its narrowing's, FR beside them): of each;
-           ;; a plan's word is a flag tile's, read as such (FFLAGS-RESIDUAL-FACTS)
+           ;; a guest's flag made of others (an operation's and its narrowing's): of each; a plan's is a flag tile's
            ((and (member op '(= /=)) (not *prove-host*) (fp-flag-composed x)) (blast-bool (fp-flag-composed x) env))
            ;; invalid flag: exact bit-blasting by operand IEEE classes (zero sampling)
            ((and (member op '(= /=)) (fexact-flag-parts x) (eql (first (fexact-flag-parts x)) 1)
@@ -2582,8 +2581,7 @@
                        (and (eq (car mr) :proved) mr)))
                 (attempt a b fields assume nil))))
         ;; unsupported, and a pure function the prover does not know is called: again, one variable per
-        ;; distinct call (ABSTRACT-PURE-CALLS, which walks a plan's parts at every use: 40 s for 20 nodes); a
-        ;; proof the calls themselves allow stays as it was
+        ;; distinct call (ABSTRACT-PURE-CALLS, a tree walk: 40 s for 20 nodes); a proof with the calls stays as it was
         (when (and (eq (car r) :unsupported) (core:dag-some #'pure-call-term-p (cons a b)))
           (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
             (when vars
