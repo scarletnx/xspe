@@ -56,12 +56,47 @@
   (let ((kernel (and (find-package :lib) (find-symbol "CRC32C-KERNEL" :lib))))
     (if kernel `(,kernel ,address ,bytes) '(values 0 0))))
 
-(defun present-texture-hash (address bytes)
-  "a checksum of all BYTES of guest memory at ADDRESS, to see that a texture changed"
+(defun present-texture-sum (address bytes)
+  "a checksum of all BYTES of guest memory at ADDRESS, each of them read"
   (declare (type u32 address bytes))
   (multiple-value-bind (crc ran) (texture-crc address bytes)
     (declare (type u32 crc ran))
     (if (= ran 1) (logior (ash (wrap 64 bytes) 32) crc) (present-texture-lanes address bytes))))
+
+(defconstant +texture-sums+ 1024)              ; checksums kept, as many as a pair cache has textures (PAIR-TEXTURES); a power of two
+
+(defstruct (texture-sums (:conc-name tsm-))
+  "The checksums made last, each with the generation of its memory (HOST-MEM-WRITTEN) from before it was read"
+  (address (make-array #.+texture-sums+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (#.+texture-sums+)))
+  (bytes (make-array #.+texture-sums+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (#.+texture-sums+)))
+  (written (make-array #.+texture-sums+ :element-type 'u64 :initial-element 0) :type (simple-array u64 (#.+texture-sums+)))
+  (sum (make-array #.+texture-sums+ :element-type 'u64 :initial-element 0) :type (simple-array u64 (#.+texture-sums+)))
+  (kept 0 :type u64)                     ; bytes that a kept checksum answered for
+  (made 0 :type u64))                    ; bytes read
+(declaim (type texture-sums *texture-sums*))
+(defparameter *texture-sums* (make-texture-sums))
+
+(defun present-texture-sums-kib (kept)
+  "KiB of textures whose checksum was made (0), or taken as it was since nothing wrote them (1)"
+  (declare (type u32 kept))
+  (wrap 32 (ash (if (= kept 0) (tsm-made *texture-sums*) (tsm-kept *texture-sums*)) -10)))
+
+(defun present-texture-hash (address bytes)
+  "a checksum of all BYTES of guest memory at ADDRESS, to see that a texture changed. The bytes are read when the host tells
+   that one of their pages was written since they were last read, or cannot tell"
+  (declare (type u32 address bytes))
+  (let* ((c *texture-sums*) (written (host-mem-written address bytes 0))
+         (i (logand (logxor (ash address -7) (ash address -17) (ash bytes -7)) (- +texture-sums+ 1))))
+    (declare (type u64 written) (type u32 i))
+    (when (and (= (aref (tsm-written c) i) written) (/= written #xFFFFFFFFFFFFFFFF)
+               (= (aref (tsm-address c) i) address) (= (aref (tsm-bytes c) i) bytes))
+      (setf (tsm-kept c) (wrap 64 (+ (tsm-kept c) bytes)))
+      (return-from present-texture-hash (aref (tsm-sum c) i)))
+    (let ((sum (present-texture-sum address bytes)))
+      (declare (type u64 sum))
+      (setf (aref (tsm-address c) i) address (aref (tsm-bytes c) i) bytes (aref (tsm-written c) i) written
+            (aref (tsm-sum c) i) sum (tsm-made c) (wrap 64 (+ (tsm-made c) bytes)))
+      sum)))
 
 (defmacro define-present-sampler-key (name)
   "Define (NAME gfx u) hashing the fields of sampler element U"
@@ -787,7 +822,8 @@
                     present-wpg-cbuf-invalidate))
 
 (defun present-wpg-arm-guest (address bytes)
-  "Machine hook: arm hardware write-watch on guest [ADDRESS, ADDRESS + BYTES) -> 1 on success, 0 on failure."
+  "Machine hook: arm the write-watch on guest [ADDRESS, ADDRESS + BYTES) -> 0 on failure, else the newest write in it
+   that the arming itself found, as a clock (1: a watch that tells of none, as one by faults)."
   (declare (type u64 address bytes) (ignorable address bytes))
   0)
 
@@ -883,14 +919,18 @@
                 (the u64 (pwpg-clock w))))))
 
 (defun present-wpg-arm-and-now (address bytes)
-  "Capture clock BEFORE arming hardware write-watch on [ADDRESS, ADDRESS + BYTES) -> token, or 0 on failure."
+  "Capture clock BEFORE arming hardware write-watch on [ADDRESS, ADDRESS + BYTES) -> token, or 0 on failure. A write that
+   the arming finds is in memory already, so the copy made next has it: the token is the later of the two."
   (declare (type u64 address bytes))
   (let ((w *present-wpg*)
         (tok (present-wpg-now)))
     (declare (type u64 tok))
     (when (/= (pwpg-hw w) 0)
-      (when (or (= tok 0) (= (present-wpg-arm-guest address bytes) 0))
-        (return-from present-wpg-arm-and-now 0)))
+      (let ((found (present-wpg-arm-guest address bytes)))
+        (declare (type u64 found))
+        (when (or (= tok 0) (= found 0))
+          (return-from present-wpg-arm-and-now 0))
+        (setq tok (max tok found))))
     tok))
 
 (defun present-wpg-bump-clock (w)

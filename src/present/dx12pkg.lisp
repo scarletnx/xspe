@@ -148,7 +148,7 @@
     #:present-dx12-flush-win-wb-range #:present-dx12-flush-win-wb-marked #:present-dx12-enqueue-win-wb-marked
     #:gfx-win-wb-note-direct-bind #:gfx-win-wb-direct-stats #:gfx-paged-wb-wmem
     #:*gfx-rt-mip-offs* #:gfx-rt-mip-offs-reset #:gfx-rt-mip-offs-set #:gfx-rt-mip-offs-get #:gfx-rt-mip-offs-count
-    #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
+    #:present-align #:present-skip #:present-mix #:present-texture-sums-kib #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload-block #:present-end-pass #:present-emit-upload-vb #:present-dx12-image-free
     #:present-upload #:present-put8 #:present-put16 #:present-put32

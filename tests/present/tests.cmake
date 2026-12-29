@@ -112,6 +112,10 @@ xspe_eval_test(present_paged_wmem ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_P
 xspe_eval_test(present_pdraw ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/pdraw.lisp)
 # staged-buffer cache, cbuf intra-draw dedup / continuation cache, and dynamic-state dirty bitmask
 xspe_eval_test(present_bufcache_draw ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/bufcache_draw.lisp)
+# what is kept while guest memory is not written, over a model of the host's question: a flat machine's written-page
+# tokens (flatwatch.lisp), a texture's checksum (common.lisp)
+xspe_eval_test(present_flatwatch ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp
+    ${present_t}/flatwatch.lisp)
 # deferred LOAD_OP_CLEAR target visibility, pr-sampled reset, skip clearing, and present-pass fast-path count sync
 xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
     ${present_t}/deferclear.lisp)

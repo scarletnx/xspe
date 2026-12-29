@@ -1,0 +1,29 @@
+ok    a host that cannot tell changes nothing
+ok    one that can is used
+ok    two copies that share a page
+ok    a store to it is told to both
+ok    copied again, one is good and the other is not
+ok    a write before the copy costs no second one
+ok    no token equals the time now
+ok    a device's write
+ok    a reset ends every copy
+ok    memory that cannot be told is not armed
+ok    and no token is good
+ok    an address past the flat memory
+ok    nothing at all is never written
+ok    asked once at a place
+ok    the next place asks again
+ok    closed
+ok    a texture is read at its first use
+ok    and not again
+ok    part of it is another
+ok    a store in its last page: read again
+ok    a texture in the first page only is not
+ok    nor for a device's write to the second
+ok    which is read for the one that has it
+ok    another in its place
+ok    a host that cannot tell: read each time
+ok    nothing at all
+ok    what was read and what was not, in KiB
+wrong 0
+[exit 0]

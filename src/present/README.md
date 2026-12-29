@@ -154,9 +154,11 @@ device (default: the first discrete GPU).
   Tests: `present_rttreuse`, `present_rttreusegpu`.
 * **A texture the CPU goes on writing.** The pair cache (`src/core/gfx/pairtab.lisp`: PS3, PS4, PS5, Vita) keeps a texture's image
   with a hash of its guest bytes, all of them (`present-texture-hash`), taken again at the texture's first use in each
-  frame; when it differs, the texture is uploaded again. A frame so reads the textures it uses once, however many
-  draws use them. A texture that is written and used again inside one frame is seen in the next one: the RSX's
-  `INVALIDATE_L2` does nothing here. Tests: `present_texatlas`, `present_texatlasgpu`.
+  frame; when it differs, the texture is uploaded again. The question comes once a frame, however many draws use the
+  texture, and the bytes are read for it only when the host found one of their pages written since they were last read
+  (`host-mem-written`, `src/core/gfx/memwritten.lisp`), or cannot tell: a host without a page watch, or memory mapped twice. The
+  PS3's status line counts both (`texture KiB read ... not written ...`). A texture that is written and used again inside one frame is seen in the next one: the RSX's
+  `INVALIDATE_L2` does nothing here. Tests: `present_texatlas`, `present_texatlasgpu`, `present_flatwatch`.
 * **A cube map whose faces were drawn.** Each face, and each of its levels, is a target of its own, a 2D image, and a
   cube's shader may only read a cube's view. When all six faces of a level are targets of one format that are newer
   than the memory, the PS3's presenter copies them into one image with six layers (`present-vkgfx-cube-image`), again

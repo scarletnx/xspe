@@ -957,7 +957,9 @@
                 " without a format " (udec (present-replay-no-format))
                 " decoded " (udec (present-replay-tex-decoded))
                 " full " (udec (pc-tex-full pc))
-                " overwritten targets " (udec (present-replay-overwritten)))))
+                " overwritten targets " (udec (present-replay-overwritten))
+                " texture KiB read " (udec (present-texture-sums-kib 0))
+                " not written " (udec (present-texture-sums-kib 1)))))
 
 (defun ps3-present-forget-uploads ()
   "a state was loaded: the arrays the presenter keeps in the upload space for a draw to take again are forgotten,
