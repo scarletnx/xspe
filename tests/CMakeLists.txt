@@ -617,6 +617,11 @@ xspe_eval_test(core_fieldabs ${XSPE_CORE} ${xspe_tests}/core/fieldabs.lisp)
 xspe_eval_test(core_covercore ${XSPE_CORE} ${xspe_tests}/core/covercore.lisp)
 xspe_eval_test(core_flagbits ${XSPE_CORE} ${xspe_tests}/core/flagbits.lisp)
 xspe_eval_test(core_modekey ${XSPE_CORE} ${xspe_tests}/core/modekey.lisp)
+# a bit that a block's key is made of is not declared stale at a fault (FLOAT-MODE-STALE-AT-FAULT)
+add_test(NAME core_modekey_err
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_modekey_err.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/modekeyerr.lisp)
+set_tests_properties(core_modekey_err PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "TOY in :MLE: bits #x2 of [A-Z:]*CTL are both :depends and :stale-at-fault")
 # the normalized vocabulary (docs/norm.md) on a test ISA, evaluated and lowered
 xspe_eval_test(core_norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${xspe_tests}/core/norm.lisp)
 # an instruction no source describes (UNSOURCED, src/core/undef.lisp) stops a run, named, with why: evaluated, and
