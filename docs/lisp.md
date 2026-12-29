@@ -148,10 +148,12 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.BFIN`
 - `ISA.BF`
 - `ISA.BPF`
+- `ISA.C6X`
 - `ISA.CBC`
 - `ISA.CLIPPER`
 - `ISA.CP1610`
 - `ISA.CRIS`
+- `ISA.CSKY`
 - `ISA.CUDA`
 - `ISA.DEX`
 - `ISA.DX12`
