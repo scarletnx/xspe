@@ -118,7 +118,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Dell Dimension XPS H266 (Pentium II, 440FX and PIIX3, PC87307; lle: Dell's BIOS boots FreeDOS from the IDE disk) | `xpsh266` | `src/sys/xpsh266` |
 | ARM Virt (AArch64 `virt`/`virtgic2`/`sbsaref` and AArch32 `virt32`: GICv3/GICv2, PL011, PL031, PL061, CFI pflash, fw_cfg, PCIe ECAM, 32 VirtIO-MMIO slots, PSCI 1.0, SBSA AHCI/xHCI/Bochs VBE) | `virt/arm` | `src/sys/virt/arm` |
 | RISC-V Virt (`rv64virt`, `rv32virt`, `sifiveu`, `sifivee`, `spike`, `shaktic`, `icicle`: CLINT, PLIC, NS16550A/SiFive/Shakti UART, Goldfish RTC, SiFive Test, CFI pflash, fw_cfg, PCIe ECAM, 8 VirtIO-MMIO slots, SBI, HTIF) | `virt/riscv` | `src/sys/virt/riscv` |
-| LoongArch Virt (`la64`: PCH-PIC, EIOINTC, NS16550A, Goldfish/LS7A RTC, ACPI GED, CFI pflash, fw_cfg, PCIe ECAM, VirtIO-MMIO) | `virt/loong` | `src/sys/virt/loong` |
+| LoongArch Virt (`la464` with its MMU and exceptions: EIOINTC, PCH-PIC, PCH-MSI, IPI, 4 NS16550A, LS7A RTC, ACPI GED, CFI pflash, fw_cfg, PCIe with VirtIO, devicetree and direct kernel boot) | `virt/loong` | `src/sys/virt/loong` |
 | m68k Virt (MC68040: 6x Goldfish PIC on IPL 1..6, Goldfish TTY, Goldfish RTC, VirtCtrl, 128 VirtIO-MMIO slots, Linux/m68k `bootinfo`) | `virt/m68k` | `src/sys/virt/m68k` |
 | OpenRISC Virt (`virt` and `or1ksim`: OMPIC, NS16550A, Goldfish RTC, SiFive Test/syscon reset, PCIe ECAM, 8 VirtIO-MMIO slots) | `virt/or1k` | `src/sys/virt/or1k` |
 | Xtensa Virt (`virt`, `sim`, `lx60`, `lx200`, `ml605`, `kc705`: NS16550A, XTFPGA board regs, CFI pflash, PCIe ECAM, VirtIO-MMIO, SIMCALL semihosting) | `virt/xtensa` | `src/sys/virt/xtensa` |

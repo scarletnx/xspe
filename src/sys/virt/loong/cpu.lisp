@@ -1,78 +1,57 @@
-;;;; cpu.lisp - LoongArch64 Virt CPU boot, MMIO load/store interception and execution loop.
+;;;; cpu.lisp - the LoongArch virt machine's run: the core step by step, the devices' time, an idle core's wait skipped.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.virt.loong)
 
-(defun la-try-mmio-insn (cpu insn)
-  "Intercept LoongArch immediate load/store (ld.b/h/w/d/bu/hu/wu, st.b/h/w/d: op[31:22] = #x0A0..#x0AB)
-   when targeting an MMIO address outside guest RAM -> 1 if handled, else 0."
-  (declare (type loongarch cpu) (type u32 insn))
-  (let ((op10 (ldb (byte 10 22) insn)))
-    (declare (type u32 op10))
-    (when (or (< op10 #x0A0) (> op10 #x0AB))
-      (return-from la-try-mmio-insn 0))
-    (let* ((rd (ldb (byte 5 0) insn))
-           (rj (ldb (byte 5 5) insn))
-           (si12 (sext 12 (ldb (byte 12 10) insn)))
-           (addr (wrap 64 (+ (aref (loongarch-r cpu) rj) si12))))
-      (declare (type u32 rd rj) (type u64 addr))
-      (when (la-ram-p addr 1) (return-from la-try-mmio-insn 0))
-      (cond
-        ((<= op10 #x0A3) ; ld.b/h/w/d
-         (let* ((sz (case op10 (#x0A0 1) (#x0A1 2) (#x0A2 4) (t 8)))
-                (raw (la-mmio-read addr sz))
-                (res (case sz (1 (wrap 64 (sext 8 raw))) (2 (wrap 64 (sext 16 raw))) (4 (wrap 64 (sext 32 raw))) (t (wrap 64 raw)))))
-           (declare (type u32 sz) (type u64 raw res))
-           (when (/= rd 0) (setf (aref (loongarch-r cpu) rd) res))))
-        ((<= op10 #x0A7) ; st.b/h/w/d
-         (let ((sz (case op10 (#x0A4 1) (#x0A5 2) (#x0A6 4) (t 8))))
-           (declare (type u32 sz))
-           (la-mmio-write addr sz (aref (loongarch-r cpu) rd))))
-        (t ; ld.bu/hu/wu (#x0A8..#x0AA)
-         (let* ((sz (case op10 (#x0A8 1) (#x0A9 2) (t 4)))
-                (raw (la-mmio-read addr sz)))
-           (declare (type u32 sz) (type u64 raw))
-           (when (/= rd 0) (setf (aref (loongarch-r cpu) rd) raw)))))
-      (setf (loongarch-pc cpu) (wrap 64 (+ (loongarch-pc cpu) 4))
-            (loongarch-timer cpu) (wrap 64 (+ (loongarch-timer cpu) 1)))
-      1)))
-
 (defun la-virt-boot ()
-  (la-virt-reset)
-  (let ((c *cpu*))
-    (dotimes (i 32) (setf (aref (loongarch-r c) i) 0))
-    (setf (loongarch-pc c) *entry*
-          (loongarch-npc c) *entry*
-          (loongarch-exc c) +exc-none+
-          (loongarch-timer c) 0))
-  (setq *insns* 0 *cycles* 0 *ticks* 0)
+  "power on or reset: the devices, the images, the core at flash 0 -> FMT-OK, or an error (said)"
+  (board-reset)
+  (la-reset *cpu*)
+  (boot-images))
+
+(defun console-feed ()
+  "the staged input to the first UART, as its FIFO has room"
+  (let ((moved 0))
+    (declare (type u32 moved))
+    (loop while (and (< *input-at* *input-size*)
+                     (= (uart-receive *uart0* (mem-read 8 (+ *input-ea* *input-at*))) 1))
+          do (setq *input-at* (+ *input-at* 1) moved 1))
+    (when (= moved 1) (uart-level 0)))
   nil)
 
+(defun devices-turn ()
+  "what the devices do without an access: the clock's alarms, the console, a virtio device's work left"
+  (rtc-sync)
+  (console-feed)
+  (when (/= *blk-event* +vio-ev-none+) (virtio-event +slot-blk+ *blk-event*))
+  (when (/= *rng-event* +vio-ev-none+) (virtio-event +slot-rng+ *rng-event*))
+  (settle)
+  nil)
+
+(defun idle-ticks (left)
+  "the timer ticks, LEFT at most, until the core's timer or an alarm: nothing else ends an idle core's wait"
+  (declare (type u64 left))
+  (let ((timer (la-ticks-to-event *cpu*)) (alarm (ls7artc-next *rtc*)) (n left))
+    (declare (type u64 timer alarm n))
+    (when (/= timer 0) (setq n (min n timer)))
+    (when (< alarm #xFFFFFFFF) (setq n (min n (+ (floor (* alarm 390625) 128) 1))))
+    (max n 1)))
+
 (defun la-virt-run-slice (budget)
+  "BUDGET timer ticks, of which an instruction takes one -> why the run stopped, +STOP-NONE+ when it did not"
   (declare (type u32 budget))
-  (let ((c *cpu*))
-    (dotimes (i budget)
-      (when (/= *stop-why* +stop-none+) (return))
-      (let ((insn (mem-read 32 (wrap 32 (la-phys-addr (loongarch-pc c))) :le)))
-        (declare (type u32 insn))
-        (when (= (la-try-mmio-insn c insn) 0)
-          (la-step c)
-          (let ((exc (loongarch-exc c)))
-            (declare (type u8 exc))
-            (cond
-              ((= exc +exc-none+) nil)
-              ((= exc +exc-idle+)
-               (setf (loongarch-exc c) +exc-none+))
-              ((or (= exc +exc-break+) (= exc +exc-dbcl+))
-               (say 1 "virt-loong: BREAK/DBCL at pc " (hex (loongarch-pc c) 16))
-               (setq *exit-status* 0 *stop-why* +stop-exit+))
-              (t
-               (say 0 "virt-loong: exception " (udec exc) " at pc " (hex (loongarch-pc c) 16))
-               (setq *stop-why* +stop-fault+))))))
-      (setq *insns* (+ *insns* 1) *cycles* (+ *cycles* 1) *ticks* (+ *ticks* 1))
-      (when (= (logand *ticks* #xFFFF) 0)
-        (goldfish-rtc-tick *rtc* 1000000)
-        (la-sync-irqs))))
-  (when (= *stop-why* +stop-reset+)
-    (la-virt-boot))
+  (let ((c *cpu*) (left budget) (turn 0))
+    (declare (type u64 left turn))
+    (devices-turn)
+    (loop while (and (> left 0) (= *stop-why* +stop-none+)) do
+      (cond ((and (= (loongarch-halted c) 1) (= (la-irq-pending c) 0))
+             (let ((n (idle-ticks left)))
+               (declare (type u64 n))
+               (la-clock c n)
+               (setq *cycles* (+ *cycles* n) left (- left n))
+               (devices-turn)))
+            (t
+             (la-step c)
+             (setq *insns* (+ *insns* 1) *cycles* (+ *cycles* 1) left (- left 1) turn (+ turn 1))
+             (when (= turn 4096) (setq turn 0) (devices-turn))))))
   *stop-why*)

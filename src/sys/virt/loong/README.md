@@ -1,22 +1,59 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # LoongArch Virt (`src/sys/virt/loong`)
 
-Virtual LoongArch64 platform modelled as `:role :machine` revision `virt` of family `virt_loong`
-(`-DXSPE_MACHINE=virt/loong`, `-DXSPE_VIRT_LOONG_MODELS=virt`).
+QEMU's `virt` board for LoongArch64, one CPU, as the machine family `virt_loong`, revision `virt`
+(`-DXSPE_MACHINE=virt/loong -DXSPE_MODE=lle`). The CPU is the system build of the `la464` (`src/isa/loongarch`): its
+MMU, exceptions, timer and interrupts are the ISA's, and it reaches the board through the ISA's physical memory and
+IOCSR functions, which `board.lisp` defines again.
 
-## Hardware Model
+| Address | What | From |
+|---|---|---|
+| `0` to `0FFFFFFF`, `80000000` up | RAM: the first 256 MiB, then the rest (`--ram`, 2304 MiB at most) | |
+| `10000000` | PCH-PIC, 32 inputs | `src/dev/irq/pchpic` |
+| `100D0100` | LS7A RTC, input 6 | `src/dev/timer/ls7artc` |
+| `100E0000`, `100E001C` | GED: event selector; sleep control (power off) and reset | `src/dev/misc/ged` |
+| `18004000` | PCI I/O, ports `4000` to `FFFF`: nothing answers | |
+| `1C000000`, `1D000000` | 2 flashes of 16 MiB | `src/dev/storage/pflash` |
+| `1E020000` | fw_cfg: data, selector, DMA | `src/dev/misc/fwcfg` |
+| `1FE001E0` + `100` n | 4 ns16550a, inputs 2 to 5; the first is the console | `src/dev/io/uart` |
+| `20000000` | PCIe configuration (ECAM), 128 buses | `src/dev/bus/pci` |
+| `2FF00000` | PCH-MSI: a write raises the vector written, 32 to 255 | |
+| `40000000` | PCI memory, 1 GiB | |
+| IOCSR `0`, `8`, `10`, `20`, `420` | version, features, `Loongson`, `3A5000`, the extended controller's enable | |
+| IOCSR `1000`, `1040`, `1048`, `1158` | IPI; sends of a request, a mail, a word | `src/dev/irq/laipi` |
+| IOCSR `1400` to `1CFF` | extended interrupt controller, lines to the core's interrupts 2 to 9 | `src/dev/irq/eiointc` |
 
-- **CPU**: LoongArch64 (`src/isa/loongarch`, model `la64`)
-- **Interrupt Controllers**: PCH-PIC (`0x10000000`, 64 IRQ lines) and EIOINTC (IOCSR `0x1400..0x18FF`)
-- **Peripherals**: NS16550A UART (`0x1FE001E0`), Goldfish/LS7A RTC (`0x100D0100`), ACPI GED sleep/reset
-  (`0x100E0000`), CFI pflash0/pflash1 (`0x1C000000`/`0x1D000000`), fw_cfg (`0x1E020000`), PCIe ECAM
-  (`0x20000000`), and VirtIO-MMIO/PCI (`virtblk`, `virtrng`).
+On PCI bus 0: a host bridge (1B36:0008) at 0, virtio-blk at 1 with `--drive`, virtio-rng at 2; INTA# of slot N is the
+PCH-PIC's input 16 + N mod 4. An address that nothing answers raises ADEM or ADEF.
 
-## References
+An instruction takes one tick of the 100 MHz timer, and an idle core's wait is skipped to its next event. The RTC starts
+at `--rtc` and moves with the timer, so a run is always the same.
 
-- LoongArch Reference Manual Vol. 1 (`[LAREF]`), OASIS VirtIO 1.2 (`[VIRTIO12]`).
-- Board memory map, PCH-PIC/EIOINTC register layout and IRQ routing follow QEMU's
-  `hw/loongarch/virt.c` *(unverified)* `[QEMU]`.
+`board.lisp` has the map and the wiring, `tree.lisp` the devicetree, `boot.lisp` what the board starts from, `cpu.lisp`
+the run.
+
+## Start
+
+With `--bios` the core starts in flash 0, and IMAGE, `--initrd` and `--append` go to the firmware by fw_cfg. Without, the
+board loads IMAGE itself: an ELF64 at its physical addresses, or Linux's PE image. The kernel gets `a0` = 1, `a1` the
+command line and `a2` an EFI system table, whose tables name the initial RAM disk and the devicetree (at `100000`).
+
+## Not as QEMU
+
+- Not there: more CPUs, the platform bus, NUMA, memory hot plug, ACPI and SMBIOS tables (so firmware that needs
+  `etc/table-loader` finds none), the 64-bit PCI window, the EFI boot memory map (QEMU's says that it holds 0 bytes), the
+  tree's `rng-seed`.
+- The flashes are `src/dev/storage/pflash`'s: 4 KiB blocks and a bank of 8 bits, where QEMU has 256 KiB sectors and a
+  bank of 32 bits, so a guest's CFI query and erase differ.
+- The second to fourth UARTs are connected to nothing.
+- A fw_cfg DMA outside RAM is left out and said.
+
+The bare-metal programs of `tests/sys/virt/loong/bare` print the same on QEMU 11.1.2 and here (its README).
+
+## Sources
+
+The map, the interrupt inputs, the devicetree and the boot protocol are from [QEMU] (`hw/loongarch/virt.c`, `boot.c`,
+`virt-fdt-build.c`, `include/hw/loongarch/virt.h`); each device's README names its manual ([LS7A1000], [LS3A5000]).
 
 <!-- modes -->
 Modes: `lle` (`-DXSPE_MODE`).
@@ -24,7 +61,12 @@ Modes: `lle` (`-DXSPE_MODE`).
 <!-- options -->
 | Option | Default | |
 |---|---|---|
-| `--bios FILE` | none | pflash0 firmware image (LoongArch UEFI / ROM) |
-| `--drive FILE` | none | raw disk image for VirtIO-blk |
-| `--ram MIB` | none | guest RAM size in MiB (default 128) |
+| `--bios FILE` | none | flash 0's contents: the firmware |
+| `--pflash1 FILE` | none | flash 1's contents: the firmware's variables |
+| `--initrd FILE` | none | the kernel's initial RAM disk |
+| `--append TEXT` | none | the kernel's command line |
+| `--drive FILE` | none | a raw disk image, on virtio-blk |
+| `--input FILE` | none | what the console receives: FILE's bytes (default: nothing) |
+| `--ram MIB` | none | RAM in MiB (default 1024) |
+| `--rtc SECONDS` | none | the clock at the start, since 1970 (default 1767225600, 2026-01-01) |
 | `--model IDX` | none | active machine revision index |

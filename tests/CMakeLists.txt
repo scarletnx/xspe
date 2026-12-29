@@ -1763,6 +1763,7 @@ foreach(area
         dev/video/tms9918
         dev/video/vga
         sys/s390
+        sys/virt/loong
         sys/ps1
         sys/ps2
         sys/n64
