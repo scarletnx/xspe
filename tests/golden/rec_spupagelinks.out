@@ -1,5 +1,6 @@
 other warm: ran 2 r4 0 entered 1 linked 0 same
 page0 warm: ran 19 r4 4 entered 5 linked 1 same
+page0's blocks 4, link cells an instance 5
 write page2 bumps 1
 page0 after page2 write: ran 19 r4 4 entered 1 linked 1 same
 page0 after page0 write: ran 19 r4 40 entered 5 linked 1 same

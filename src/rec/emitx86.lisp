@@ -1419,7 +1419,7 @@
                       *rec-pos*)
         :step-inst (progn
                      (rec-x86-at (rec-glue :load 32) +x86-ret0+ 1 40 0)
-                     (rec-x86 (rec-form shl.r/m64.imm8) 0 +x86-ret0+ 0 (if (= *rec-link-ways* 2) 6 5))
+                     (rec-x86 (rec-form shl.r/m64.imm8) 0 +x86-ret0+ 0 (rec-inst-cells-shift))
                      (rec-x86 (rec-form add.r64.r/m64) +x86-ret1+ +x86-ret0+ 0 0))
         :load-pc (when (= *rec-cell-per-inst* 0)
                    (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 6 (rec-pc-off))
