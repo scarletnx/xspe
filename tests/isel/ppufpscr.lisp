@@ -40,6 +40,10 @@
                 (when (eq name 'isa.ppc::fmuls)
                   (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86)))
                     (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))))))))))
+    ;; the FPSCR's own moves keep the plan that they have in every build: their field's place is the instruction's
+    (dolist (name '(isa.ppc::mtfsb0 isa.ppc::mtfsfi))
+      (multiple-value-bind (plans refusals) (guest-plans isa host :names (list name) :narrow-scalar t)
+        (format t "~(~A~): ~D plans~@[, ~A~]~%" name (length (rest (first plans))) (second (first refusals)))))
     ;; the FPSCR's value holds the result many times over, a fused single's the most: its search and its check work
     ;; each form out once (WITH-SIMP-MEMO), a tenth of the budget; else either takes more than all of it
     (let ((*auto-pair-budget* (floor *auto-pair-default-budget* 10)))
