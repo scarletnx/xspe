@@ -499,33 +499,41 @@
   (sc-check (= (aref *sched-lock-calls* +sched-lc-loop+) 2) 806)
   (sc-check (< (aref *sched-lock-hold-us* +sched-lc-loop+) 80000) 807)
 
-  ;; Live two-thread contention: hold lock for 50 ms while slot 2 starts and blocks
-  ;; in sched-lock-enter (+sched-lc-thread+), verifying both hold_us and wait_us.
+  ;; Live two-thread contention: hold the lock while slot 2's thread starts and waits for it in sched-lock-enter
+  ;; (+sched-lc-thread+), verifying both hold_us and wait_us. Nothing shows from outside that the thread has come to the
+  ;; lock, and on a loaded host it may begin later than any fixed time: then it waited for nothing, and the next
+  ;; thread gets four times as long to begin
   (sched-lock-prof-reset)
   (setq *sched-stop* sched-stop-running *sched-world-stop* 0 *sc-nt-stage* 0)
-  (setf (aref *thr-state* 2) thread-zombie)
-  (sched-lock-enter +sched-lc-loop+)
-  (let ((started (sc-start-contended 2)))
-    (declare (type (signed-byte 32) started))
-    (sc-check (= started 0) 808)
-    (if (= started 0)
-        (progn
-          (setf (aref *thr-host* 2) 1)
-          (let ((t0 (host-sched-usec)))
-            (declare (type (unsigned-byte 64) t0))
-            (loop (when (>= (- (host-sched-usec) t0) 50000) (return))))
+  (let ((hold 50000))
+    (declare (type (unsigned-byte 64) hold))
+    (loop
+      (setf (aref *thr-state* 2) thread-zombie)
+      (sched-lock-enter +sched-lc-loop+)
+      (let ((started (sc-start-contended 2)))
+        (declare (type (signed-byte 32) started))
+        (sc-check (= started 0) 808)
+        (when (/= started 0)
           (sched-lock-leave)
-          ;; Wait for slot 2 to acquire, exit immediately (zombie), and clear *thr-host*
-          (sched-lock-enter +sched-lc-loop+)
-          (loop while (/= (aref *thr-host* 2) 0) do
-            (sched-lock-wait thread-max 100 +sched-lc-loop+))
-          (sched-lock-leave)
-          (sc-check (>= (aref *sched-lock-calls* +sched-lc-loop+) 2) 809)
-          (sc-check (>= (aref *sched-lock-hold-us* +sched-lc-loop+) 25000) 810)
-          (sc-check (>= (aref *sched-lock-max-us* +sched-lc-loop+) 25000) 811)
-          (sc-check (>= (aref *sched-lock-calls* +sched-lc-thread+) 1) 812)
-          (sc-check (>= (aref *sched-lock-wait-us* +sched-lc-thread+) 1000) 813))
-        (sched-lock-leave)))
+          (return)))
+      (setf (aref *thr-host* 2) 1)
+      (let ((t0 (host-sched-usec)))
+        (declare (type (unsigned-byte 64) t0))
+        (loop (when (>= (- (host-sched-usec) t0) hold) (return))))
+      (sched-lock-leave)
+      ;; Wait for slot 2 to acquire, exit immediately (zombie), and clear *thr-host*
+      (sched-lock-enter +sched-lc-loop+)
+      (loop while (/= (aref *thr-host* 2) 0) do
+        (sched-lock-wait thread-max 100 +sched-lc-loop+))
+      (sched-lock-leave)
+      (when (or (>= (aref *sched-lock-wait-us* +sched-lc-thread+) 1000) (>= hold 3200000))
+        (sc-check (>= (aref *sched-lock-calls* +sched-lc-loop+) 2) 809)
+        (sc-check (>= (aref *sched-lock-hold-us* +sched-lc-loop+) 25000) 810)
+        (sc-check (>= (aref *sched-lock-max-us* +sched-lc-loop+) 25000) 811)
+        (sc-check (>= (aref *sched-lock-calls* +sched-lc-thread+) 1) 812)
+        (sc-check (>= (aref *sched-lock-wait-us* +sched-lc-thread+) 1000) 813)
+        (return))
+      (setq hold (* hold 4))))
 
   ;; Signal-to-reacquire wake_us: timed-out sleep (no signal) records 0 wake_us,
   ;; while a signaler holding sched_lock for 50 ms after sched-lock-signal produces
