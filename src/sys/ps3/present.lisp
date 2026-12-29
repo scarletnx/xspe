@@ -556,16 +556,6 @@
         (setq *rsx-zpass-slot-queries* (wrap 32 (+ *rsx-zpass-slot-queries* 1))))))
   nil)
 
-;; the RSX's offset of the surface that each target was last drawn as: by that and not by its address it is in a tile
-;; region (src/isa/rsx/tile.lisp)
-(defmacro define-rsx-target-offset ()
-  (let ((n (macroexpand-1 '(present-targets))))
-    `(progn
-       (declaim (type (simple-array u32 (,n)) *rsx-target-offset*))
-       (defvar *rsx-target-offset* (make-array ,n :element-type 'u32 :initial-element #x80000000)
-         "each target's offset in main memory, 80000000h for one in the RSX's own"))))
-(define-rsx-target-offset)
-
 (defun rsx-surface-offset (rsx i)
   "the offset in main memory of the state's colour surface I, or of depth and stencil (4); 80000000h: the RSX's own"
   (declare (type rsx rsx) (type u8 i))
@@ -575,10 +565,12 @@
         (if (= i 4) (mreg NV4097_SET_SURFACE_ZETA_OFFSET) (rsx-surface-reg rsx 1 i))
         #x80000000)))
 
-(defun rsx-target-tile (rsx slot)
-  "the tile region + 1 that target SLOT - 1 lies in, 0 for none"
-  (declare (type rsx rsx) (type u32 slot))
-  (rsx-tile-at rsx (aref *rsx-target-offset* (- slot 1))))
+(defun rsx-target-tile (p rsx slot)
+  "the tile region + 1 that target SLOT - 1 lies in, 0 for none: by the RSX's offset of the surface that it was last
+   drawn as, and not by its address (src/isa/rsx/tile.lisp). PR-TARGET-PLACE is that offset, its top bit turned round:
+   0 for one in the RSX's own memory"
+  (declare (type present p) (type rsx rsx) (type u32 slot))
+  (rsx-tile-at rsx (logxor (aref (pr-target-place p) (- slot 1)) #x80000000)))
 
 (defun rsx-surface-span (rsx tile address bytes)
   "the memory that the BYTES of a surface at ADDRESS in region TILE - 1, as the RSX counts them, lie in: its address |
@@ -593,7 +585,7 @@
   (declare (type present p) (type rsx rsx) (type u32 slot))
   (let ((i (- slot 1)))
     (declare (type u32 i))
-    (rsx-surface-span rsx (rsx-target-tile rsx slot) (aref (pr-target-address p) i)
+    (rsx-surface-span rsx (rsx-target-tile p rsx slot) (aref (pr-target-address p) i)
                       (* (aref (pr-target-height p) i)
                          (max (aref (pr-target-pitch p) i)
                               (* (aref (pr-target-width p) i) (rsx-format-bytes (aref (pr-target-format p) i))))))))
@@ -603,7 +595,8 @@
   (declare (type present p) (type rsx rsx) (type u8 i) (type u64 address) (type u32 w h code pitch))
   (let ((slot (present-target-drawn p address w h code pitch)))
     (declare (type u32 slot))
-    (unless (= slot 0) (setf (aref *rsx-target-offset* (- slot 1)) (rsx-surface-offset rsx i)))
+    (unless (= slot 0)
+      (setf (aref (pr-target-place p) (- slot 1)) (logxor (rsx-surface-offset rsx i) #x80000000)))
     slot))
 
 (defun rsx-note-targets (p rsx clear)
@@ -754,7 +747,7 @@
             (code (aref (pr-target-format p) i)) (pitch (aref (pr-target-pitch p) i)))
         (declare (type u64 address) (type u32 w h code pitch))
         (if (/= (aref (pr-target-new p) i) 0)
-            (rsx-take-lines p rsx slot (rsx-target-tile rsx slot) address w h code pitch 1)
+            (rsx-take-lines p rsx slot (rsx-target-tile p rsx slot) address w h code pitch 1)
             (let ((span (rsx-target-span p rsx slot)))
               (declare (type u64 span))
               (when (= (rsx-shared-wrote-p (ldb (byte 32 0) span) (ldb (byte 32 32) span)) 1)
@@ -802,7 +795,12 @@
 ;; two targets may lie over each other in memory, where the one that was drawn last is what the memory holds. So an
 ;; older one goes there first, and what a write-back stores is nobody else's: a newer one over it is still the newer
 (defmacro define-rsx-over ()
-  (let ((n (macroexpand-1 '(present-targets))))
+  (let ((n (macroexpand-1 '(present-targets))) (images (macroexpand-1 '(present-max-images))) (textures 1024))
+    ;; the RSX has no number of surfaces. So the table holds as many as there are images for, beside the pair cache's
+    ;; TEXTURES (src/core/gfx/pairtab.lisp): the largest power of two (a test without a build has fewer)
+    (unless (or (null (core:find-model 'core::build nil)) (= n (ash 1 (- (integer-length (- images 1 textures)) 1))))
+      (error "XSPE_MACHINE_RT_TARGETS is ~D, and ~D images beside ~D textures leave room for ~D targets"
+             n (- images 1) textures (ash 1 (- (integer-length (- images 1 textures)) 1))))
     `(progn
        (declaim (type (simple-array u8 (,n)) *rsx-over*))
        (defvar *rsx-over* (make-array ,n :element-type 'u8 :initial-element 0)
@@ -834,15 +832,15 @@
   (when (or (= (aref (pr-target-new p) (- slot 1)) 0)
             (= (present-replay-target-current-p (aref (pr-target-address p) (- slot 1))) 0))
     (return-from rsx-write-back-slot 0))
-  (dotimes (k (present-targets))
+  (dotimes (k (pr-target-count p))
     (when (= (rsx-target-order p (- slot 1) k) 1) (rsx-write-back-slot p rsx (+ k 1))))
-  (dotimes (k (present-targets))
+  (dotimes (k (pr-target-count p))
     (setf (aref *rsx-over* k)
           (if (= (rsx-target-order p (- slot 1) k) 2)
               (present-replay-target-current-p (aref (pr-target-address p) k))
               0)))
   (let* ((i (- slot 1)) (code (aref (pr-target-format p) i))
-         (tile (rsx-target-tile rsx slot)) (start (host-dev-now-ns))
+         (tile (rsx-target-tile p rsx slot)) (start (host-dev-now-ns))
          (wrote (if (= tile 0)
                     (present-writeback-slot p slot (rsx-format-bytes code) (aref (pr-target-pitch p) i))
                     (rsx-write-back-tiles p rsx slot tile))))
@@ -852,7 +850,7 @@
           *rsx-give-ns* (wrap 64 (+ *rsx-give-ns* (- (host-dev-now-ns) start))))
     (rsx-display-wrote rsx (wrap 32 (aref (pr-target-address p) i)) wrote)
     (present-replay-mark-target p (aref (pr-target-address p) i) 0 0 0)
-    (dotimes (k (present-targets))
+    (dotimes (k (pr-target-count p))
       (when (= (aref *rsx-over* k) 1) (present-replay-mark-target p (aref (pr-target-address p) k) 0 0 0)))
     (setf (aref (pr-target-new p) i) 0
           (rsh-noted *rsx-shaders*) 0)       ; the next draw into it says so again, in the same run too
@@ -868,7 +866,7 @@
       (rsx-zpass-resolve-pending p))
     (when (or (= *present-write-back* 0) (= addr 0) (= row 0) (= rows 0))
       (return-from rsx-sync-rect nil))
-    (dotimes (i (present-targets))
+    (dotimes (i (pr-target-count p))
       (let ((base (aref (pr-target-address p) i)))
         (declare (type u64 base))
         (when (and (/= base 0) (/= (aref (pr-target-new p) i) 0))

@@ -217,7 +217,12 @@ if(present_rsx)
     # the table of render targets when it is full: the one used longest ago gives way (targetlru.lisp)
     xspe_eval_test(present_targetlru ${present_lisp_pinned} ${present_t}/targetlru.lisp)
     # a mark for each target that the table holds, found by its address (targetmarks.lisp)
+    # and in a table as large as the machine's (manytargets.lisp)
     xspe_eval_test(present_targetmarks ${present_lisp_pinned} ${present_t}/targetmarks.lisp)
+    set(present_many_lisp ${present_lisp_pinned})
+    list(REMOVE_ITEM present_many_lisp ${XSPE_CORE})
+    xspe_eval_test(present_targetmarksmany ${XSPE_CORE} ${present_t}/manytargets.lisp ${present_many_lisp}
+        ${present_t}/targetmarks.lisp)
     # RSX vertex program serial hash & unit-mask cache: hits on unchanged serial, invalidates on upload/start/state-load
     xspe_eval_test(present_vpcache ${present_lisp_pinned} ${present_t}/vpcache.lisp)
     # RSX samplers stay normalised in Vulkan even on unnormalised textures (SPIR-V divides by size)

@@ -96,6 +96,9 @@
      ;; while the GPU's picture is newer than the last one written back
      (target-pitch (make-array ,rt-cap :element-type '(unsigned-byte 32) :initial-element 0)
       :type (simple-array (unsigned-byte 32) (,rt-cap)))
+     ;; what the machine notes of a target beside its address, 0 for nothing: it goes where the target's slot goes
+     (target-place (make-array ,rt-cap :element-type '(unsigned-byte 32) :initial-element 0)
+      :type (simple-array (unsigned-byte 32) (,rt-cap)))
      (target-new (make-array ,rt-cap :element-type '(unsigned-byte 8) :initial-element 0)
       :type (simple-array (unsigned-byte 8) (,rt-cap)))
      (target-ht (make-array ,rt-ht-cap :element-type '(unsigned-byte 32) :initial-element ,rt-cap)
