@@ -65,6 +65,8 @@
 (defmacro rh-format-host-bytes (code use) `(vk-format-host-bytes ,code ,use))
 (defmacro rh-texture-channel (code c) `(vk-texture-channel ,code ,c))
 (defmacro rh-srgb-format (format) `(vk-srgb-format ,format))
+(defmacro rh-signed-format (format) `(vk-signed-format ,format))
+(defmacro rh-signed-channel (format c) `(vk-signed-channel ,format ,c))
 (defmacro rh-depth-format-p (format) `(vk-depth-format-p ,format))
 (defmacro rh-surface-format (code) `(present-surface-vk-format ,code))
 (defmacro rh-rtt-view-format (surface-format code) `(present-vkgfx-rtt-view-format ,surface-format ,code))

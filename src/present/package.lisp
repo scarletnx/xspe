@@ -174,7 +174,8 @@
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline
     #:pair-view #:pair-view-of #:pair-forget-views #:pair-dummy #:pair-dummy-kind
     #:pair-gfx-attaches-addr-p #:pair-target-snapshot #:pair-rtt-view-format #:pair-texture-find
-    #:pair-texture-check #:pair-texture-new #:pair-texture-ensure #:pair-ready-mask #:pair-bind-textures
+    #:pair-texture-check #:pair-textures-stale #:pair-texture-new
+    #:pair-texture-ensure #:pair-ready-mask #:pair-bind-textures
     #:pair-prepare-sampled-unit #:pair-prepare-storage-images #:pair-run-compute-dispatch
     #:pair-vertex-binding-set #:pair-bind-upload-vbs #:pair-upload-vertex-stream
     #:pair-dispatch-compute #:pair-stage-compute-data #:pair-stage-draw-data #:pair-storage-image-view
@@ -328,7 +329,8 @@
     #:present-replay-vp-up #:present-replay-vp-off #:present-replay-fp-up #:present-replay-fp-off
     #:present-replay-set-vp-cache #:present-replay-set-fp-cache
     #:present-replay-set-vb-count #:present-replay-tex-image
-    #:present-replay-srgb-by-view #:present-replay-depth-target-at-p #:present-replay-shade-debug
+    #:present-replay-srgb-by-view #:present-replay-view-read
+    #:present-replay-depth-target-at-p #:present-replay-shade-debug
     #:present-replay-stage-cache-load #:present-replay-compile-stage-cache
     #:present-replay-put-constants #:present-replay-put32 #:present-replay-viewport-params
     #:present-replay-bind-programs

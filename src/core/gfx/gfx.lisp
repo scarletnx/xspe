@@ -622,7 +622,8 @@
   ;; TEXEL: how the unit reads the field of each output, three bits an
   ;; output from R up: SHADE-TEXEL's READ, or 0 for what the view gives, 5
   ;; and 6 the same of a field of 8 and 16 bits (a signed one needs it);
-  ;; bit 12: a signed channel is held at -1.
+  ;; bit 12: a signed channel is held at -1. READ 4 and 7 (decoded, signed by the view) are never the state's: who
+  ;; makes the view puts them in (PRESENT-REPLAY-VIEW-READ).
   ;; An indexed format (texfmt.lisp: index4, index8...) looks its texels up
   ;; in a CLUT of CLUT-FORMAT at CLUT-ADDRESS (CLUT-LAYOUT, CLUT-PITCH),
   ;; from entry CLUT-OFFSET (the GS's CLUT buffer: where it was loaded

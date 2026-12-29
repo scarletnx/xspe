@@ -48,7 +48,7 @@
 (defun rsx-texture-control (rsx u)
   (declare (type rsx rsx) (type u8 u))
   (let* ((g (rsx-gfx rsx)) (code (gfx-ref g texture u format)) (srgb (gfx-ref g texture u srgb))
-         (by-view (present-replay-srgb-by-view code srgb))
+         (by-view (if (= (present-replay-view-read g u) 1) 7 0))
          (dc (let ((bits (rsx-rtt-depth-color-bits code)))
                (if (and (= (gfx-ref g texture u enable) 1) (/= bits 0)
                         (present-replay-depth-target-at-p *present* (gfx-ref g texture u address)
@@ -58,14 +58,14 @@
     (logior (gfx-ref g texture u control) (ash (logand srgb (lognot by-view)) 8) dc)))
 
 (defun rsx-texture-texel (rsx u)
-  "unit U's TEXEL (gfx.lisp) for the shader: a channel that the view decodes from sRGB is no code any more, only rounded"
+  "unit U's TEXEL (gfx.lisp) for the shader, with what the view made of the codes: a channel that it decoded from sRGB
+   is no code any more (READ 4), and all are signed in a signed view (7)"
   (declare (type rsx rsx) (type u8 u))
-  (let* ((g (rsx-gfx rsx)) (texel (gfx-ref g texture u texel))
-         (by-view (present-replay-srgb-by-view (gfx-ref g texture u format) (gfx-ref g texture u srgb))))
-    (declare (type u16 texel) (type u32 by-view))
-    (dotimes (c 3 texel)
-      (when (and (logbitp c by-view) (<= 1 (ldb (byte 3 (* 3 c)) texel) 3))
-        (setq texel (dpb 4 (byte 3 (* 3 c)) texel))))))
+  (let* ((g (rsx-gfx rsx)) (texel (gfx-ref g texture u texel)) (view (present-replay-view-read g u)))
+    (declare (type u16 texel) (type u32 view))
+    (dotimes (c (case view (0 0) (1 3) (otherwise 4)) texel)
+      (when (<= 1 (ldb (byte 3 (* 3 c)) texel) 3)
+        (setq texel (dpb (if (= view 1) 4 7) (byte 3 (* 3 c)) texel))))))
 
 (defun rsx-texture-remap (rsx u)
   (declare (type rsx rsx) (type u8 u))

@@ -59,6 +59,8 @@
 ;;;;   (vk-texture-channel code c)        the component swizzle (canonical) that
 ;;;;                                      reads the format's channel C (0..3 = r g b a)
 ;;;;   (vk-srgb-format vkformat)          its _SRGB sibling, sampled; 0 for none
+;;;;   (vk-signed-format vkformat)        the _SNORM format of the same fields, sampled and filtered; 0 for none
+;;;;   (vk-signed-channel vkformat c)     the component of that one that holds component C of VKFORMAT
 ;;;;   (vk-repack code use reader writer) one block converted: (reader bytes offset)
 ;;;;                                      reads a guest word, (writer bytes offset value)
 ;;;;                                      writes a host word; macros of the caller
@@ -291,6 +293,16 @@
           (let ((best (vk-plan-over guest use (vk-host-formats (cdr (assoc use *vk-use-features*))))))
             (setf (gethash key *vk-plans*) (or best :none))
             best))))
+
+  (defun vk-signed-sibling (f)
+    "the sampled and filtered host format of 8-bit SNORM fields where F's UNORM ones lie, whatever their names, or nil"
+    (flet ((shape (x kind)
+             (loop for (width . fields) in (tf-words x)
+                   collect (cons width (loop for (nil bits k) in fields
+                                             collect (and (= bits 8) (string= (symbol-name k) kind)))))))
+      (let ((s (and (tf-host f) (shape f "UNORM"))))
+        (and s (notany (lambda (w) (member nil w)) s)
+             (find-if (lambda (h) (equal (shape h "SNORM") s)) (vk-host-formats '(:sampled :filter)))))))
 
   (defun vk-optional-hosts ()
     "the optional host formats (a dynamic build's BC, ASTC LDR, and ETC2/EAC), in registry order: their
@@ -677,6 +689,26 @@
              when (and sf (member :sampled (getf (tf-props sf) :features)))
                collect `(,(tf-code f) ,(tf-code sf)))
      (otherwise 0)))
+
+(defmacro vk-signed-format (vkformat)
+  "the sampled _SNORM format whose 8-bit fields lie where VKFORMAT's _UNORM ones do, 0 for none"
+  `(case ,vkformat
+     ,@(loop for f in *texfmts* for s = (vk-signed-sibling f) when s collect `(,(tf-code f) ,(tf-code s)))
+     (otherwise 0)))
+
+(defmacro vk-signed-channel (vkformat c)
+  "the VkComponentSwizzle of VKFORMAT's signed sibling (VK-SIGNED-FORMAT) that holds what C is in VKFORMAT"
+  (let ((cv (gensym "C")))
+    `(let ((,cv ,c))
+       (declare (type u32 ,cv))
+       (case ,vkformat
+         ,@(loop for f in *texfmts* for s = (vk-signed-sibling f)
+                 for moved = (and s (loop for a in (texfmt-fields f) for b in (texfmt-fields s)
+                                          for from = (search (symbol-name (first a)) "RGBA")
+                                          for to = (search (symbol-name (first b)) "RGBA")
+                                          when (and from to (/= from to)) collect `(,(+ 3 from) ,(+ 3 to))))
+                 when moved collect `(,(tf-code f) (case ,cv ,@moved (otherwise ,cv))))
+         (otherwise ,cv)))))
 
 (defmacro vk-srgb-format-p (vkformat)
   "is VKFORMAT an _SRGB or _SRGB_BLOCK format?"

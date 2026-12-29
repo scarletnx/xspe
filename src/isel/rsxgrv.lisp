@@ -923,7 +923,7 @@
                 (biased (ldb (byte 1 c) ctl)) (srgb (ldb (byte 1 (+ 8 c)) ctl)) (clamped (ldb (byte 1 12) tx)))
             (declare (type u32 v read signed biased srgb clamped))
             (setf (aref *rg-s* c)
-                  (if (<= 1 read 4)
+                  (if (or (<= 1 read 4) (= read 7))
                       (rsxgrv-lane-shade-texel v read (cond ((= signed 1) (+ 1 clamped)) ((= srgb 1) 4) ((= biased 1) 3) (t 0)) twice)
                       (progn
                         (when (= signed 1) (setq v (rsxgrv-lane-fp-signed-tex-lane-n v read clamped)))

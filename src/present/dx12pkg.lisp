@@ -85,7 +85,7 @@
     #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close
     #:pair-sampler #:pair-sampler-key #:pair-view-of #:pair-forget-views
     #:pair-texture-find #:pair-texture-new #:pair-texture-recheck
-    #:pair-texture-ensure #:pair-texture-check
+    #:pair-texture-ensure #:pair-texture-check #:pair-textures-stale
     #:pair-vertex-binding-set #:pair-bind-upload-vbs #:pair-upload-vertex-stream
     #:present-sampler-key
     #:pc-tex-uploads #:pc-tex-hits #:pc-tex-rtt #:pc-tex-full #:pc-tex-failed
@@ -103,7 +103,8 @@
     #:present-replay-vp-up #:present-replay-vp-off #:present-replay-fp-up #:present-replay-fp-off
     #:present-replay-set-vp-cache #:present-replay-set-fp-cache
     #:present-replay-set-vb-count #:present-replay-tex-image
-    #:present-replay-srgb-by-view #:present-replay-depth-target-at-p #:present-replay-shade-debug
+    #:present-replay-srgb-by-view #:present-replay-view-read
+    #:present-replay-depth-target-at-p #:present-replay-shade-debug
     #:present-replay-stage-cache-load #:present-replay-compile-stage-cache
     #:present-replay-put-constants #:present-replay-put32 #:present-replay-viewport-params
     #:present-replay-bind-programs
