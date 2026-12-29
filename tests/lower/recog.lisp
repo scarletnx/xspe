@@ -18,6 +18,7 @@
 ;;                with three reductions, each worker's parts merged after the loop; run with 250 iterations
 ;;                of some thousand cycles (the workers' plan) and with 3 (the ordinary loop)
 ;;   rc-unreduce  a sum the body also reads for an index: dependent (assigns a variable around it)
+;;   rc-lines, rc-terpri  each iteration writes its own element, and a line's end: dependent (the text's order)
 (in-package :core)
 
 (defconstant +rc-row+ 12)
@@ -145,6 +146,14 @@
         (setq top (max top h))))
     (logand (+ (* hits 1000003) (* bits 7919) top) #xFFFFFFFFFF)))
 
+(defun rc-lines (n)
+  (declare (type (unsigned-byte 8) n))
+  (dotimes (i n) (setf (aref *rc-out* i) (+ i 1)) (host-newline)))
+
+(defun rc-terpri (n)
+  (declare (type (unsigned-byte 8) n))
+  (dotimes (i n) (setf (aref *rc-out* i) (+ i 2)) (terpri)))
+
 (defun rc-unreduce (n)
   (declare (type (unsigned-byte 8) n))
   (let ((s 0))
@@ -166,4 +175,6 @@
   (host-write-string "window ") (host-write-udec (rc-window 30)) (host-newline)
   (host-write-string "reduce ") (host-write-udec (rc-reduce (aref *rc-n* 4))) (host-newline)
   (host-write-string "reduce ") (host-write-udec (rc-reduce (aref *rc-n* 5))) (host-newline)
-  (host-write-string "unreduce ") (host-write-udec (rc-unreduce 100)) (host-newline))
+  (host-write-string "unreduce ") (host-write-udec (rc-unreduce 100)) (host-newline)
+  (rc-lines (aref *rc-n* 5)) (rc-terpri (aref *rc-n* 5))
+  (host-write-string "lines ") (host-write-udec (aref *rc-out* 2)) (host-newline))

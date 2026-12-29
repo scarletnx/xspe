@@ -739,7 +739,8 @@ without the lock; any other build lowers ELSE and FORM is not in the program.
 * Before lowering FORM, ctil walks every function it reaches, every branch
   taken, and refuses the program when code outside a `strongly` calls a host
   function that `lock-free-hosts` does not list (the lock's own take,
-  release and waits among them), refers to a global that no `weak-globals`
+  release and waits among them), writes text (`format` and the text hosts
+  alike), refers to a global that no `weak-globals`
   declares (`:frozen`: changes only while no weak section runs; `:own`: an
   array by thread), or assigns a `:frozen` one. The error names the chain of
   calls and the global or host function (`tests/reject/weak*.lisp`).

@@ -1,5 +1,5 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
-;; a weak section that calls a host function no LOCK-FREE-HOSTS lists
+;; a weak section that writes a number, by a function of the text hosts
 (in-package :core)
 (defmodel build :family build :role :build :machine :test :mode :hle :features (:hle :weak-locks))
 (defhost host-wt-lock () nil nil)

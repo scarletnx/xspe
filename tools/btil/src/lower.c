@@ -6393,7 +6393,8 @@ static int vf_effect_prim(const char *n)
 	static const char *const bad[] = {
 	    "RPLACA", "RPLACD", "NCONC", "NREVERSE", "SET", "INTERN", "MAKE-SYMBOL", "GENSYM", "%SORT", "GETHASH",
 	    "REMHASH", "CLRHASH", "VECTOR", "MAKE-STRING-OUTPUT-STREAM", "GET-OUTPUT-STREAM-STRING", "WRITE-STRING",
-	    "WRITE-CHAR", "WRITE-BYTE", "PRINT", "FORMAT", "ERROR", "FINISH-OUTPUT", "FORCE-OUTPUT",
+	    "WRITE-CHAR", "WRITE-BYTE", "PRINT", "PRIN1", "PRINC", "TERPRI", "FRESH-LINE", "FORMAT", "ERROR",
+	    "FINISH-OUTPUT", "FORCE-OUTPUT",
 	    "GET-INTERNAL-REAL-TIME", "FUNCALL", "APPLY", "EVAL", "CONS", "LIST", "LIST*", "APPEND", "COPY-LIST",
 	    "MAKE-LIST", "RANDOM", "THROW", "SIGNAL", NULL};
 	if (!strncmp(n, "%SET", 4) || !strncmp(n, "%MAKE", 5) || !strncmp(n, "%PUT", 4) || !strncmp(n, "%WRITE", 6) ||
@@ -9410,6 +9411,10 @@ static void weak_walk(L lock, L form, L fenv, wchain *ch, int depth)
 		op = car(CDR(CAR(a)));
 		a = CDR(a);
 	}
+	/* text goes out by HOST-WRITE-BUF, whatever form or function writes it (text_rewrite) */
+	if (text_form_p(form))
+		ctil_error(form, "a section that runs without the lock %s writes text, by %s (through %s): only inside STRONGLY",
+			   SYM_NAME(lock), SYM_NAME(op), weak_chain(ch));
 	if (host_entry(op) != ABSENT) {
 		L f;
 		const char *role = weak_lock_role(lock, op);
