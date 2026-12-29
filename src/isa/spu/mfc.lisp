@@ -214,6 +214,14 @@
   (declare (type (unsigned-byte 32) lsa ea size))
   (= (mfc-size-why lsa ea size) 0))
 
+;; for a machine whose GPU keeps pictures of its own of the memory that the SPUs work in (the PS3's,
+;; sys/ps3/lv2/gcmsys.lisp)
+(declaim (notinline mfc-moved))
+(defun mfc-moved (get ea size)
+  "SIZE bytes of main memory at EA have gone to an SPU (GET) or come from one"
+  (declare (type (unsigned-byte 32) ea size) (ignorable get ea size))
+  nil)
+
 ;; what became of a reservation line, for a machine that keeps a log of it (the PS3's, sys/ps3/lv2/linelog.lisp)
 (declaim (notinline mfc-line-note))
 (defun mfc-line-note (cpu ea size op)
@@ -265,7 +273,8 @@
     (when (< ea +mfc-spu-space+)
       (if get
           (dotimes (i size) (setf (ls-byte (+ lsa i)) (mem-read 8 (+ ea i))))
-          (dotimes (i size) (mem-write 8 (+ ea i) (ls-byte (+ lsa i))))))
+          (dotimes (i size) (mem-write 8 (+ ea i) (ls-byte (+ lsa i)))))
+      (mfc-moved get ea size))
     (when (and get (= why 0)) (spu-mem-wrote cpu lsa size))
     why))
 

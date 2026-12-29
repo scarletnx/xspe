@@ -24,7 +24,7 @@
   (present-replay-texture-decoded dxt1)
   (present-replay-texture-decoded dxt1)
   (set-texture g none)
-  (check-tex "a texture of no format gives no image" (present-texture-image present:*present* g 0 0) 0)
+  (check-tex "a texture of no format gives no image" (present-texture-image present:*present* (make-rsx) g 0 0) 0)
   (check-tex "two BC textures decoded and one without a format, two formats said"
              (list (vgx-tex-decoded *vkgfx*) (present:texrefusal-count (vgx-refusal *vkgfx*))
                    (present:texrefusal-said (vgx-refusal *vkgfx*))) (list 2 1 2)))

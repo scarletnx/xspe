@@ -125,7 +125,9 @@
   (program-uploads 0 :type u32)         ; words uploaded so far: part of the program's identity
   (constants (make-array 1872 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (1872)))
-  ;; the IO map: effective 1 MiB page of each IO page, #xFFFF unmapped
+  ;; the IO map: effective 1 MiB page of each IO page, #xFFFF unmapped. Two IO pages may have the same effective page,
+  ;; and the same memory is then in tiles through the one and in plain rows through the other: every access has to say
+  ;; through which offset it came (RSX-WINDOW, tile.lisp), the effective address alone does not tell
   (io-map (make-array 512 :element-type '(unsigned-byte 16) :initial-element #xFFFF)
    :type (simple-array (unsigned-byte 16) (512)))
   (io-mapped 0 :type u1)                ; 1 once a page is mapped: IO-BASE is no longer used
@@ -140,6 +142,9 @@
   (display-height (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))
   (display-count 0 :type u8)
+  ;; the tile regions (tile.lisp), four words each
+  (tiles (make-array 60 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (60)))
   ;; flips and transfers
   (flips 0 :type u32)
   (flip-buffer 0 :type u32)             ; the buffer of the last flip
@@ -311,6 +316,7 @@
      (rsx-fill (rsx-program rsx) 2176 0)
      (rsx-fill (rsx-constants rsx) 1872 0)
      (rsx-fill (rsx-io-map rsx) 512 #xFFFF)
+     (rsx-fill (rsx-tiles rsx) 60 0)
      (rsx-fill (rsx-display-offset rsx) 8 0)
      (rsx-fill (rsx-display-pitch rsx) 8 0)
      (rsx-fill (rsx-display-width rsx) 8 0)

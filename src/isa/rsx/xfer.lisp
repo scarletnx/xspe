@@ -7,7 +7,8 @@
 ;;;; NV308A writes the words of its COLOR methods into the NV3062 (linear)
 ;;;; or NV309E (swizzled) destination surface; NV3089 performs scaled or
 ;;;; unscaled 2D blits into linear or swizzled destinations. Each finished
-;;;; transfer counts in RSX-TRANSFERS / RSX-BLITS.
+;;;; transfer counts in RSX-TRANSFERS / RSX-BLITS. What a transfer reads or
+;;;; writes in a tile region of main memory lies there in tiles (tile.lisp).
 
 (in-package :isa.rsx)
 
@@ -65,11 +66,41 @@
       (let ((b (+ (* words 8) i)))
         (mem-write 8 (wrap 32 (+ dst b)) (mem-read 8 (wrap 32 (+ src b))))))))
 
+(defun rsx-copy-row (rsx src dst length src-window dst-window)
+  "Copy LENGTH bytes of a row from SRC to DST, each where its tile region puts it. The windows are RSX-WINDOW's."
+  (declare (type rsx rsx) (type u32 src dst length src-window dst-window))
+  (let ((from (rsx-tile-at rsx (wrap 32 (+ src src-window)))) (at 0)
+        (to (rsx-tile-at rsx (wrap 32 (+ dst dst-window)))))
+    (declare (type u32 from to at))
+    (when (and (= from 0) (= to 0)) (rsx-copy-line src dst length) (return-from rsx-copy-row nil))
+    (loop while (< at length) do
+      (let* ((s (wrap 32 (+ src at))) (d (wrap 32 (+ dst at)))
+             (n (min (rsx-tile-run from s (- length at)) (rsx-tile-run to d (- length at)))))
+        (declare (type u32 s d n))
+        (rsx-copy-line (rsx-tile-ea rsx from s) (rsx-tile-ea rsx to d) n)
+        (setq at (+ at n)))))
+  nil)
+
+(defmacro rsx-at (rsx ea window)
+  "where the byte that the RSX addresses as EA through WINDOW (RSX-WINDOW) lies"
+  (let ((a (gensym "EA")))
+    `(let ((,a ,ea)) (declare (type u32 ,a)) (rsx-tile-ea ,rsx (rsx-tile-at ,rsx (wrap 32 (+ ,a ,window))) ,a))))
+
+(defun rsx-xfer-wrote (rsx ea window stride row rows)
+  "what a surface may have had in the ROWS rows of ROW bytes from EA on is overwritten, each byte
+   (src/isa/rsx/shared.lisp). In a tile region nothing is said, and an SPU that reads there counts as the surface's
+   reader"
+  (declare (type rsx rsx) (type u32 ea window stride row rows))
+  (when (= (rsx-tile-at rsx (wrap 32 (+ ea window))) 0) (rsx-shared-overwrote ea stride row rows))
+  nil)
+
 (defmethod-rsx NV0039_BUFFER_NOTIFY #x2328 (value)
   "copy LINE_COUNT lines of LINE_LENGTH_IN elements with FORMAT strides, writing the completion notifier"
   (declare (ignore value))
   (let* ((in (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_IN) (mreg NV0039_OFFSET_IN)))
          (out (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_OUT) (mreg NV0039_OFFSET_OUT)))
+         (in-window (rsx-window (mreg NV0039_SET_CONTEXT_DMA_BUFFER_IN) (mreg NV0039_OFFSET_IN) in))
+         (out-window (rsx-window (mreg NV0039_SET_CONTEXT_DMA_BUFFER_OUT) (mreg NV0039_OFFSET_OUT) out))
          (pitch-in (sext 32 (mreg NV0039_PITCH_IN)))
          (pitch-out (sext 32 (mreg NV0039_PITCH_OUT)))
          (length (mreg NV0039_LINE_LENGTH_IN))
@@ -105,9 +136,11 @@
       (let ((src (wrap 32 (+ in (* line pitch-in)))) (dst (wrap 32 (+ out (* line pitch-out)))))
         (rsx-display-wrote rsx dst (* length out-inc))
         (if (and (= in-inc 1) (= out-inc 1))
-            (rsx-copy-line src dst length)
+            (rsx-copy-row rsx src dst length in-window out-window)
             (dotimes (b length)
-              (mem-write 8 (wrap 32 (+ dst (* b out-inc))) (mem-read 8 (wrap 32 (+ src (* b in-inc)))))))))
+              (mem-write 8 (rsx-at rsx (wrap 32 (+ dst (* b out-inc))) out-window)
+                         (mem-read 8 (rsx-at rsx (wrap 32 (+ src (* b in-inc))) in-window)))))))
+    (when (= out-inc 1) (rsx-xfer-wrote rsx dst-lo out-window dst-stride dst-row dst-rows))
     (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)
     ;; On NV04..NV47, NV0039_BUFFER_NOTIFY writes a 16-byte completion notifier even for value=0
     ;; (WRITE_ONLY; value=1 is WRITE_THEN_AWAKEN; [ENVYTOOLS] docs/hw/graph/intro.rst, nouveau_bo0039.c).
@@ -243,7 +276,9 @@
                      (row (wrap 32 (+ base (* (+ py wy) pitch))))
                      (at (wrap 32 (+ row (* px bpp) (* 4 wx-word)))))
                 (rsx-display-wrote rsx at 4)
-                (mem-write 32 at value))))))))
+                (mem-write 32 (rsx-at rsx at (rsx-window (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN)
+                                                         (mreg NV3062_SET_OFFSET_DESTIN) base))
+                           value))))))))
 
 ;;; ---- NV3089: scaled image from memory ------------------------------------------------------------------
 
@@ -278,6 +313,8 @@
          (dst (if is-swz
                   (rsx-address rsx (mreg NV309E_SET_CONTEXT_DMA_IMAGE) (mreg NV309E_SET_OFFSET))
                   (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN))))
+         (src-window (rsx-window (mreg NV3089_SET_CONTEXT_DMA_IMAGE) (mreg NV3089_IMAGE_IN_OFFSET) src))
+         (dst-window (rsx-window (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN) dst))
          (in-sz (mreg NV3089_IMAGE_IN_SIZE))
          (out-sz (mreg NV3089_IMAGE_OUT_SIZE))
          (out-pt (mreg NV3089_IMAGE_OUT_POINT))
@@ -345,35 +382,20 @@
                    (dotimes (x w-clip)
                      (let* ((sx (min (- in-w 1) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
                             (px (if (= sbpp 4)
-                                    (mem-read 32 (wrap 32 (+ srow (* 4 sx))))
-                                    (mem-read 16 (wrap 32 (+ srow (* 2 sx)))))))
+                                    (mem-read 32 (rsx-at rsx (wrap 32 (+ srow (* 4 sx))) src-window))
+                                    (mem-read 16 (rsx-at rsx (wrap 32 (+ srow (* 2 sx))) src-window)))))
                        (unless (and (= op 1) (= px 0))
                          (let ((da (rsx-swizzled-dest-address rsx (+ x0 x) (+ y0 y) dbpp)))
                            (unless (= da 0)
                              (rsx-display-wrote rsx da dbpp)
                              (if (= sbpp 4) (mem-write 32 da px) (mem-write 16 da px))))))))))
-              ((and (= op 3) (= ds-dx #x100000) (= dt-dy #x100000))
-               (let ((row-bytes (* w-clip sbpp)))
-                 (dotimes (y h-clip)
-                   (let ((sa (wrap 32 (+ src (* (+ in-y dy0 y) s-stride) (* (+ in-x dx0) sbpp))))
-                         (da (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
-                     (rsx-display-wrote rsx da row-bytes)
-                     (if (and (= (logand sa 3) 0) (= (logand da 3) 0) (= (logand row-bytes 3) 0))
-                         (dotimes (w (ash row-bytes -2))
-                           (mem-write 32 (wrap 32 (+ da (* 4 w))) (mem-read 32 (wrap 32 (+ sa (* 4 w))))))
-                         (dotimes (b row-bytes)
-                           (mem-write 8 (wrap 32 (+ da b)) (mem-read 8 (wrap 32 (+ sa b))))))))))
               ((and (/= op 1) (= ds-dx #x100000) (= dt-dy #x100000))
                (let ((row-bytes (* w-clip sbpp)))
                  (dotimes (y h-clip)
                    (let ((sa (wrap 32 (+ src (* (+ in-y dy0 y) s-stride) (* (+ in-x dx0) sbpp))))
                          (da (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
                      (rsx-display-wrote rsx da row-bytes)
-                     (if (and (= (logand sa 3) 0) (= (logand da 3) 0) (= (logand row-bytes 3) 0))
-                         (dotimes (w (ash row-bytes -2))
-                           (mem-write 32 (wrap 32 (+ da (* 4 w))) (mem-read 32 (wrap 32 (+ sa (* 4 w))))))
-                         (dotimes (b row-bytes)
-                           (mem-write 8 (wrap 32 (+ da b)) (mem-read 8 (wrap 32 (+ sa b))))))))))
+                     (rsx-copy-row rsx sa da row-bytes src-window dst-window)))))
               (t
                (dotimes (y h-clip)
                  (let* ((sy (min (- in-h 1) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
@@ -383,12 +405,13 @@
                    (dotimes (x w-clip)
                      (let* ((sx (min (- in-w 1) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
                             (px (if (= sbpp 4)
-                                    (mem-read 32 (wrap 32 (+ srow (* 4 sx))))
-                                    (mem-read 16 (wrap 32 (+ srow (* 2 sx)))))))
+                                    (mem-read 32 (rsx-at rsx (wrap 32 (+ srow (* 4 sx))) src-window))
+                                    (mem-read 16 (rsx-at rsx (wrap 32 (+ srow (* 2 sx))) src-window)))))
                        (unless (and (= op 1) (= px 0))
                          (if (= sbpp 4)
-                             (mem-write 32 (wrap 32 (+ drow (* 4 x))) px)
-                             (mem-write 16 (wrap 32 (+ drow (* 2 x))) px)))))))))
+                             (mem-write 32 (rsx-at rsx (wrap 32 (+ drow (* 4 x))) dst-window) px)
+                             (mem-write 16 (rsx-at rsx (wrap 32 (+ drow (* 2 x))) dst-window) px)))))))))
+            (unless (or is-swz (= op 1)) (rsx-xfer-wrote rsx dst-lo dst-window dst-stride dst-row dst-rows))
             (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows))
           (rsx-stream-note-blit rsx src dst w-clip h-clip sbpp (if is-swz 1 0))))))
   (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1))))
