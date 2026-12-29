@@ -1,72 +1,85 @@
-;;;; flow.lisp - TI TMS320C6000 branches, calls, NOP, IDLE, control registers (MVC) and exceptions.
+;;;; flow.lisp - TI TMS320C6000 branches, calls, NOP, IDLE and software exceptions.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; PC-relative branch targets use TI C6x Fetch Packet base PFC = (PC & ~31):
-;;;;   B disp21 / CALLP disp21: target = PFC + (sext(21, cst) << 2)
-;;;;   BNOP disp12 / BDEC / BPOS: target = PFC + (sext(N, off) << 2)
+;;;; A branch takes effect five execute packets after its own [TIC6X-CPU]: it leaves its
+;;;; target in the slot of that cycle and the step (exec.lisp) goes there. A displacement
+;;;; counts words from the start of the fetch packet that holds the instruction, and BNOP's
+;;;; counts halfwords when that packet has a compact header.
 
 (in-package :isa.c6x)
 
+(defc6xfn pc-rel ((disp (signed-byte 64)) (shift (unsigned-byte 32)))
+  (wrap 32 (+ (logand (c6x-pc cpu) #xFFFFFFE0) (wrap 32 (ash disp shift)))))
+
+(defconstant +br-plain+ 1)
+(defconstant +br-irp+   2)
+(defconstant +br-nrp+   3)
+
+(defun c6x-branch (cpu target kind)
+  "Go to TARGET when the five delay slots are over; KIND says which context returns then."
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) target kind))
+  (let ((slot (logand (+ (c6x-cycle cpu) 6) 7)))
+    (setf (aref (c6x-br-on cpu) slot) kind
+          (aref (c6x-br-pc cpu) slot) target)
+    0))
+
+(defmacro stall-cycles (n)
+  "N cycles without a new packet follow this one."
+  `(setf (c6x-stall cpu) (max (c6x-stall cpu) ,n)))
+
+(defmacro supervisor-only (&body body)
+  "BODY, which C64x+ refuses in User mode [TIC6X-CPU] 8.2.4.3."
+  `(progn
+     (feature-case (:c64xp (when (= (ldb (byte 2 6) (reg cr +cr-tsr+)) 1) (raise :privilege))) (t nil))
+     ,@body))
+
 (defc6x b.s (:doc "b.S disp21")
-  (let ((pfc (logand (c6x-pc cpu) #xFFFFFFE0)))
-    (branch-now (wrap 32 (+ pfc (wrap 32 (ash (sext 21 cst) 2)))))))
-
+  (c6x-branch cpu (mcall pc-rel (sext 21 cst) 2) +br-plain+))
 (defc6x b.s.2 (:doc "b.S2 xsrc2 (indirect branch)")
-  (branch-now (rf (xside 1 x) src2)))
-
+  (c6x-branch cpu (rf (xside 1 x) src2) +br-plain+))
 (defc6x b.s.3 (:doc "b.S2 IRP (return from maskable interrupt)")
-  (branch-now (reg cr +cr-irp+)))
-
+  (supervisor-only (c6x-branch cpu (reg cr +cr-irp+) +br-irp+)))
 (defc6x b.s.4 (:doc "b.S2 NRP (return from NMI / exception)")
-  (branch-now (reg cr +cr-nrp+)))
+  (supervisor-only (c6x-branch cpu (reg cr +cr-nrp+) +br-nrp+)))
 
-(defc6x bnop.s (:doc "bnop.S disp12, ucst3")
-  (let ((pfc (logand (c6x-pc cpu) #xFFFFFFE0)))
-    (branch-now (wrap 32 (+ pfc (wrap 32 (ash (sext 12 src2) 2)))))))
+;; The NOP cycles of BNOP pass whether or not its condition holds.
+(defc6x bnop.s (:doc "bnop.S disp12, ucst3" :always (stall-cycles src1))
+  (c6x-branch cpu (mcall pc-rel (sext 12 src2) (if (= (c6x-half cpu) 1) 1 2)) +br-plain+))
+(defc6x bnop.s.2 (:doc "bnop.S2 xsrc2, ucst3" :always (stall-cycles src1))
+  (c6x-branch cpu (rf (xside 1 x) src2) +br-plain+))
 
-(defc6x bnop.s.2 (:doc "bnop.S2 xsrc2, ucst3")
-  (branch-now (rf (xside 1 x) src2)))
-
-(defc6x bdec.s (:doc "bdec.S disp10, dst (decrement; branch if old dst >= 0)")
-  (let* ((v (rf s dst))
-         (pfc (logand (c6x-pc cpu) #xFFFFFFE0)))
-    (set-rf! s dst (wrap 32 (- v 1)))
+(defc6x bdec.s (:doc "bdec.S disp10, dst (branch and decrement while dst >= 0)")
+  (let ((v (rf s dst)))
     (when (>= (sext 32 v) 0)
-      (branch-now (wrap 32 (+ pfc (wrap 32 (ash (sext 10 src) 2))))))))
-
+      (set-rf0! s dst (wrap 32 (- v 1)))
+      (c6x-branch cpu (mcall pc-rel (sext 10 src) 2) +br-plain+))))
 (defc6x bpos.s (:doc "bpos.S disp10, dst (branch if dst >= 0)")
-  (let ((pfc (logand (c6x-pc cpu) #xFFFFFFE0)))
-    (when (>= (sext 32 (rf s dst)) 0)
-      (branch-now (wrap 32 (+ pfc (wrap 32 (ash (sext 10 src) 2))))))))
+  (when (>= (sext 32 (rf s dst)) 0)
+    (c6x-branch cpu (mcall pc-rel (sext 10 src) 2) +br-plain+)))
 
-(defc6x callp.s (:doc "callp.S disp21, B3 (call and save return address in B3)")
-  (let ((pfc (logand (c6x-pc cpu) #xFFFFFFE0)))
-    (set-rf! 1 3 (wrap 32 (+ (c6x-pc cpu) 4)))
-    (branch-now (wrap 32 (+ pfc (wrap 32 (ash (sext 21 cst) 2)))))))
+(defc6x callp.s (:doc "callp.S disp21, A3/B3 (return to the next packet; the delay slots are nops)")
+  (set-rf0! s 3 (c6x-npc cpu))
+  (stall-cycles 5)
+  (c6x-branch cpu (mcall pc-rel (sext 21 cst) 2) +br-plain+))
 
-;; NOP & IDLE
-(defc6x nop.nfu (:doc "nop [count]") nil)
-(defc6x idle.nfu (:doc "idle (halt until interrupt)") (setf (c6x-stop cpu) 1))
+;;; ---- NOP & IDLE ----
 
-;; Control register transfer (MVC: side B only)
-(defc6x mvc.from_cr (:doc "mvc.S2 cr, dst")
-  (set-rf! 1 dst (reg cr (logand src2 #x1f))))
+(defc6x nop.nfu (:doc "nop count (OP + 1 cycles)")
+  (when (> op 8) (raise :illegal))
+  (stall-cycles op))
+(defc6x idle.nfu (:doc "idle (nop until an interrupt, or a pending branch, ends it)")
+  (supervisor-only (setf (c6x-idle cpu) 1)))
 
-(defc6x mvc.to_cr (:doc "mvc.S2 xsrc2, cr")
-  (let ((idx (logand dst #x1f))
-        (val (rf (xside 1 x) src2)))
-    (cond
-      ((= idx +cr-icr+) (set-reg cr +cr-ifr+ (logand (reg cr +cr-ifr+) (logxor #xFFFFFFFF val))))
-      (t (set-reg cr idx val)))))
+;;; ---- Interrupt enable/disable & software exceptions (C64x+) ----
 
-;; Interrupt enable/disable & software exception (C64x+)
-(defc6x dint.nfu (:doc "dint (disable global interrupts, CSR.GIE <- 0)")
-  (let ((csr (reg cr +cr-csr+)))
-    (set-reg cr +cr-csr+ (logior (logand csr #xFFFFFFFC) (ash (logand csr 1) 1)))))
-
-(defc6x rint.nfu (:doc "rint (restore CSR.GIE from CSR.PGIE)")
-  (let ((csr (reg cr +cr-csr+)))
-    (set-reg cr +cr-csr+ (logior (logand csr #xFFFFFFFE) (ldb (byte 1 1) csr)))))
+(defmacro set-tsr-gie! (gie sgie)
+  "GIE and SGIE of TSR; the commit keeps CSR.GIE, the same bit, equal."
+  `(let ((tsr (reg cr +cr-tsr+)))
+     (c6x-set-cr cpu +cr-tsr+ (logior (logand tsr #xFFFFFFFC) ,gie (ash ,sgie 1)) 0)))
+(defc6x dint.nfu (:doc "dint (SGIE <- GIE, GIE <- 0)")
+  (set-tsr-gie! 0 (logand (reg cr +cr-tsr+) 1)))
+(defc6x rint.nfu (:doc "rint (GIE <- SGIE, SGIE <- 0)")
+  (set-tsr-gie! (ldb (byte 1 1) (reg cr +cr-tsr+)) 0))
 
 (defc6x swe.nfu (:doc "swe (software exception)") (raise :swe))
-(defc6x swenr.nfu (:doc "swenr (software exception, non-returnable)") (raise :swenr))
+(defc6x swenr.nfu (:doc "swenr (software exception, no return)") (raise :swenr))

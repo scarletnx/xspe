@@ -7,7 +7,7 @@
 ;;;; include/opcode/tic6x-opcode-table.h (INSN/INSNE entries), and writes one
 ;;;;
 ;;;;   (defc6xenc add.l_si_xsi_si "creg:3 z:1 dst:5 src2:5 src1:5 x:1 0000011 11000 s:1 p:1"
-;;;;     :pred t :fu :l :in (:c62x :c64x :c64xp :c67x :c674x)
+;;;;     :pred t :fu :l :pipe :1cycle :in (:c62x :c64x :c64xp :c67x :c674x)
 ;;;;     :syntax "add.L")
 ;;;;
 ;;;; per canonical non-macro 32-bit instruction encoding of the requested targets.
@@ -179,6 +179,7 @@
   mnem
   extra
   fu
+  pipe ; pipeline type: the delay slots of the results
   fmt-name
   isa
   flags
@@ -237,6 +238,7 @@
                                  (off (if is-e 1 0))
                                  (fu (nth (+ 1 off) args))
                                  (fmt-suffix (nth (+ 2 off) args))
+                                 (pipe (nth (+ 3 off) args))
                                  (isa-str (nth (+ 4 off) args))
                                  (flags-str (nth (+ 5 off) args))
                                  (fix-str (nth (+ 6 off) args))
@@ -268,7 +270,7 @@
                                                    (find "creg" free :key #'first :test #'string=)
                                                    (find "z" free :key #'first :test #'string=)
                                                    t)))
-                                  (push (make-c6x-raw :mnem mnem :extra extra :fu fu :fmt-name fkey
+                                  (push (make-c6x-raw :mnem mnem :extra extra :fu fu :pipe pipe :fmt-name fkey
                                                       :isa isa-val :flags flags-str
                                                       :fmask mk :match (logand op mk)
                                                       :predp predp :free-fields free)
@@ -337,6 +339,7 @@
 (defstruct c6x-enc
   name
   fu
+  pipe
   predp
   fmask
   match
@@ -374,6 +377,7 @@
                 (let ((enc (make-c6x-enc
                             :name (c6x-base-name e)
                             :fu (c6x-raw-fu e)
+                            :pipe (c6x-raw-pipe e)
                             :predp (c6x-raw-predp e)
                             :fmask (c6x-raw-fmask e)
                             :match (c6x-raw-match e)
@@ -417,11 +421,12 @@
     (emit-line "(in-package :isa.c6x)")
     (emit-line "")
     (dolist (enc encs)
-      (emit "(defc6xenc ~A ~S :pred ~A :fu :~A :in (~{:~A~^ ~})"
+      (emit "(defc6xenc ~A ~S :pred ~A :fu :~A :pipe :~A :in (~{:~A~^ ~})"
             (c6x-enc-name enc)
             (c6x-enc-pattern enc)
             (if (c6x-enc-predp enc) "t" "nil")
             (c6x-enc-fu enc)
+            (substitute #\- #\_ (c6x-enc-pipe enc))
             (mapcar (lambda (k) (string-downcase (symbol-name k))) (c6x-enc-models enc)))
       (emit-line "")
       (emit "  :syntax ~S" (c6x-enc-syntax enc))

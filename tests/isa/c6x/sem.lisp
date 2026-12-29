@@ -1,5 +1,7 @@
 ;;;; sem.lisp - concrete semantic tests for TI TMS320C6000 (C62x, C64x, C64x+, C67x, C674x).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; One instruction at a time (SPACED); pipe.lisp tests packets and delay slots.
 
 (in-package :isa.c6x)
 
@@ -8,7 +10,7 @@
 ;;; ====================================================================
 
 (let ((cpu (run-c6x :c62x
-            (list (c6x-encode :c62x 'mvk.s :s 0 :dst 1 :cst 100)              ; A1 = 100
+            (spaced :c62x (list (c6x-encode :c62x 'mvk.s :s 0 :dst 1 :cst 100)              ; A1 = 100
                   (c6x-encode :c62x 'mvk.s :s 1 :dst 1 :cst 25)               ; B1 = 25
                   ;; Cross-path add: A2 = A1 + B1 (s=0, x=1 -> src1=A1, src2=B1)
                   (c6x-encode :c62x 'add.l_si_xsi_si :s 0 :x 1 :dst 2 :src1 1 :src2 1) ; A2 = 125
@@ -31,7 +33,7 @@
                   (c6x-encode :c62x 'cmplt.l_si_xsi_ui :s 1 :x 1 :dst 0 :src1 1 :src2 1)
                   ;; Saturating add: 0x7FFFFFF0 + 0x100 -> 0x7FFFFFFF & CSR.SAT=1
                   (c6x-encode :c62x 'sadd.l_si_xsi_si :s 0 :x 0 :dst 9 :src1 10 :src2 11)
-                  (c6x-encode :c62x 'idle.nfu))
+                  (c6x-encode :c62x 'idle.nfu)))
             :aregs '((10 #x7FFFFFF0) (11 #x100)))))
   (chk "c62x-cross-add" (aref (c6x-a cpu) 2) 125)
   (chk "c62x-pred"      (aref (c6x-a cpu) 3) 132)
@@ -45,7 +47,7 @@
 
 ;; C62x .D load/store addressing modes (post-increment, pre-decrement, B15 long) + MVC
 (let ((cpu (run-c6x :c62x
-            (list ;; STW A1, *A4++[1] (mode=11, y=0, s=0, baser=4, offsetr=1, srcdst=1)
+            (spaced :c62x (list ;; STW A1, *A4++[1] (mode=11, y=0, s=0, baser=4, offsetr=1, srcdst=1)
                   (c6x-encode :c62x 'stw.d :s 0 :y 0 :mode 11 :baser 4 :offsetr 1 :srcdst 1)
                   ;; STW A2, *A4++[1]
                   (c6x-encode :c62x 'stw.d :s 0 :y 0 :mode 11 :baser 4 :offsetr 1 :srcdst 2)
@@ -57,23 +59,23 @@
                   (c6x-encode :c62x 'stw.d.2 :s 1 :y 1 :dst 2 :offsetr 2)
                   ;; LDW *+B15[2], A6 (y=1, s=0, dst=6, offsetr=2)
                   (c6x-encode :c62x 'ldw.d.2 :s 0 :y 1 :dst 6 :offsetr 2)
-                  ;; MVC B2 -> AMR (cr0), then AMR -> B5
+                  ;; MVC B2 -> AMR (cr0), then AMR -> B5: the six high bits of AMR are reserved
                   (c6x-encode :c62x 'mvc.to_cr   :x 0 :dst +cr-amr+ :src2 2)
                   (c6x-encode :c62x 'mvc.from_cr :dst 5 :src2 +cr-amr+)
-                  (c6x-encode :c62x 'idle.nfu))
+                  (c6x-encode :c62x 'idle.nfu)))
             :aregs '((1 #x11223344) (2 #x55667788) (4 #x400)))))
   (chk "c62x-ldw-b2"  (aref (c6x-b cpu) 2) #x55667788)
   (chk "c62x-ldw-b3"  (aref (c6x-b cpu) 3) #x11223344)
   (chk "c62x-base-a4" (aref (c6x-a cpu) 4) #x400)
   (chk "c62x-b15-ldw" (aref (c6x-a cpu) 6) #x55667788)
-  (chk "c62x-mvc"     (aref (c6x-b cpu) 5) #x55667788))
+  (chk "c62x-mvc"     (aref (c6x-b cpu) 5) #x01667788))
 
 ;;; ====================================================================
 ;;; 2. C64x / C64x+: Packed SIMD, DOTP2, DOTPU4, PACK, BITC4, MPY32, CALLP
 ;;; ====================================================================
 
 (let ((cpu (run-c6x :c64xp
-            (list ;; ADD2: (10, -5) + (20, 15) = (30, 10)
+            (spaced :c64xp (list ;; ADD2: (10, -5) + (20, 15) = (30, 10)
                   (c6x-encode :c64xp 'add2.l :s 0 :x 0 :dst 3 :src1 1 :src2 2)
                   ;; DOTP2: 10*20 + (-5)*15 = 200 - 75 = 125
                   (c6x-encode :c64xp 'dotp2.m_s2_xs2_si :s 0 :x 0 :dst 4 :src1 1 :src2 2)
@@ -87,15 +89,16 @@
                   (c6x-encode :c64xp 'mpy32.32_32_64 :s 0 :x 0 :dst 12 :src1 11 :src2 11)
                   ;; ADDSUB: A15:A14 = (100+25, 100-25) = (125, 75)
                   (c6x-encode :c64xp 'addsub.l :s 0 :x 0 :dst 14 :src1 16 :src2 17)
-                  ;; CALLP to #x140 (PFC=#x100, offset = (#x140-#x100)/4 = 16)
-                  (c6x-encode :c64xp 'callp.s :s 1 :cst 16)
-                  (c6x-encode :c64xp 'idle.nfu))
+                  ;; CALLP to #x180 (PFC=#x120, offset = (#x180-#x120)/4 = 24)
+                  (c6x-encode :c64xp 'callp.s :s 1 :cst 24)
+                  (c6x-encode :c64xp 'idle.nfu)))
             :aregs '((1 #x000AFFFB) (2 #x0014000F)
                      (5 #x04030201) (6 #x08070605)
                      (10 #xFF0F0301) (11 #x00010000)
                      (16 100) (17 25))
-            :mem (list (list #x140 (c6x-encode :c64xp 'add.l_s5_xsi_si :s 0 :x 0 :dst 18 :src1 15 :src2 18))
-                       (list #x144 (c6x-encode :c64xp 'b.s.2 :x 0 :src2 3)))))) ; B B3 (return)
+            :mem (list (list #x180 (c6x-encode :c64xp 'add.l_s5_xsi_si :s 0 :x 0 :dst 18 :src1 15 :src2 18))
+                       (list #x184 (c6x-encode :c64xp 'b.s.2 :x 0 :src2 3))
+                       (list #x188 (c6x-encode :c64xp 'nop.nfu :op 4)))))) ; B B3 (return)
   (chk "c64xp-add2"    (aref (c6x-a cpu) 3) #x001E000A)
   (chk "c64xp-dotp2"   (aref (c6x-a cpu) 4) 125)
   (chk "c64xp-dotpu4"  (aref (c6x-a cpu) 7) 70)
@@ -112,7 +115,7 @@
 ;;; ====================================================================
 
 (let ((cpu (run-c6x :c674x
-            (list ;; ADDSP: A2 = 1.5f + 2.5f = 4.0f (#x40800000)
+            (spaced :c674x (list ;; ADDSP: A2 = 1.5f + 2.5f = 4.0f (#x40800000)
                   (c6x-encode :c674x 'addsp.l :s 0 :x 0 :dst 2 :src1 0 :src2 1)
                   ;; MPYSP: A3 = 4.0f * 2.5f = 10.0f (#x41200000)
                   (c6x-encode :c674x 'mpysp.m :s 0 :x 0 :dst 3 :src1 2 :src2 1)
@@ -126,7 +129,7 @@
                   (c6x-encode :c674x 'cmpltsp.s :s 0 :x 0 :dst 11 :src1 0 :src2 1)
                   ;; INTSP: A12 = (float)12 = 12.0f (#x41400000)
                   (c6x-encode :c674x 'intsp.l :s 0 :x 0 :dst 12 :src2 10)
-                  (c6x-encode :c674x 'idle.nfu))
+                  (c6x-encode :c674x 'idle.nfu)))
             :aregs '((0 #x3FC00000) ; 1.5f
                      (1 #x40200000) ; 2.5f
                      (6 #x00000000) (7 #x40040000))))) ; 2.5d

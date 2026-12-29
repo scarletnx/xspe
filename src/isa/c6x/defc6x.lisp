@@ -5,7 +5,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defstruct c6x-enc-rec
-    name pattern predp fu models syntax also)
+    name pattern predp fu pipe models syntax also)
 
   (defvar *c6x-encs* (make-hash-table :test #'eq))
   (defvar *c6x-enc-order* nil)
@@ -27,36 +27,81 @@
     (or (gethash name *c6x-encs*)
         (error "unknown TI C6x encoding ~S" name))))
 
-(defmacro defc6xenc (name pattern &key (pred nil) fu in syntax also)
+(defmacro defc6xenc (name pattern &key (pred nil) fu pipe in syntax also)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (let ((rec (make-c6x-enc-rec :name ',name :pattern ,pattern :predp ,pred
-                                  :fu ,fu :models ',in :syntax ,syntax :also ',also)))
+                                  :fu ,fu :pipe ,pipe :models ',in :syntax ,syntax :also ',also)))
        (unless (gethash ',name *c6x-encs*)
          (push rec *c6x-enc-order*))
        (setf (gethash ',name *c6x-encs*) rec))
      ',name))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; Pipeline type of the opcode table -> (delay slots; 1 when the low word of a pair is
+  ;; written one cycle before the high word; cycles from the read of the low source words to
+  ;; the read of the high ones). [TIC6X-CPU] chapter 4 and the Delay Slots line of each instruction.
+  ;; MPYDP reads src2's high word one cycle before src1's; both must hold still for four
+  ;; cycles, so one read in the later cycle sees the same values.
+  (defparameter *c6x-pipes*
+    '((:nop 0 0 0) (:1cycle 0 0 0) (:1616-m 1 0 0) (:4cycle 3 0 0) (:store 0 0 0) (:load 4 0 0)
+      (:branch 5 0 0) (:2cycle-dp 1 1 0) (:intdp 4 1 0) (:dpcmp 1 0 1) (:addsubdp 6 1 1)
+      (:mpyi 8 0 0) (:mpyid 9 1 0) (:mpydp 9 1 2) (:mpyspdp 6 1 1) (:mpysp2dp 4 1 0)))
+
+  (defun c6x-enc-timing (rec)
+    "(delay split lag) of encoding REC. The opcode table files MPYSP2DP under MPYSPDP; its
+     results come in cycles 4 and 5 [TIC6X-CPU]."
+    (let ((pipe (if (search "MPYSP2DP" (symbol-name (c6x-enc-rec-name rec))) :mpysp2dp (c6x-enc-rec-pipe rec))))
+      (or (rest (assoc pipe *c6x-pipes*))
+          (error "TI C6x ~S: unknown pipeline type ~S" (c6x-enc-rec-name rec) pipe)))))
+
 (defmacro defc6x (name options &body body)
   "Define TI C6x instruction NAME for every loaded model whose encoding table contains it.
-   Automatically wraps predicated encodings (:pred t) in (when (= (c6x-pred-ok cpu creg z) 1) ...)."
+   A predicated encoding (:pred t) runs BODY only when its condition holds, and the form
+   :always in either case. BODY sees DLY, the
+   delay slots of its results, SPLIT, and UNIT, the first SSR bit of its functional unit."
   (let* ((rec (find-c6x-enc name))
          (pat (c6x-enc-rec-pattern rec))
-         (predp (c6x-enc-rec-predp rec))
+         (timing (c6x-enc-timing rec))
+         (lag (third timing))
          (models (remove-if-not (lambda (m) (member m (c6x-enc-rec-models rec)))
                                 (c6x-models)))
-         (doc (if (and (consp options) (eq (first options) :doc))
-                  (second options)
-                  (c6x-enc-rec-syntax rec)))
-         (inner (if predp
-                    `((when (= (c6x-pred-ok cpu creg z) 1) ,@body))
-                    body)))
+         (doc (getf options :doc))
+         (always (getf options :always))
+         (unit (ecase (c6x-enc-rec-fu rec) (:l 0) (:s 2) (:m 4) ((:d :nfu) 0)))
+         (cond-form (cond ((not (c6x-enc-rec-predp rec)) nil)
+                          ;; The condition is read in the first cycle only.
+                          ((> lag 0) `(or (/= (c6x-late cpu) 0) (= (mcall pred-ok creg z) 1)))
+                          (t `(= (mcall pred-ok creg z) 1))))
+         (inner `(let ((dly ,(- (first timing) lag)) (split ,(second timing)) (unit ,unit))
+                   (declare (ignorable dly split unit))
+                   ,@body)))
     `(progn
        ,@(mapcar (lambda (m)
                    `(definsn ,(c6x-model-isa m) ,name ,pat
                       (:doc ,doc)
                       (block c6x-sem
-                        (setf (c6x-npc cpu) (wrap 32 (+ (c6x-pc cpu) 4)))
-                        ,@inner
+                        ,@(when (eq (c6x-enc-rec-pipe rec) :branch)
+                            ;; Taken or not, a branch holds off interrupts for its delay slots.
+                            `((setf (c6x-br-left cpu) 6)))
+                        ,@(when (eq (c6x-enc-rec-pipe rec) :load)
+                            ;; A protected load is followed by its delay slots as nops.
+                            `((when (= (c6x-prot cpu) 1) (setf (c6x-stall cpu) (max (c6x-stall cpu) 4)))))
+                        ,@(when always (list always))
+                        ,(if cond-form `(when ,cond-form ,inner) inner)
                         0)))
                  models)
        ',name)))
+
+(defmacro with-dp-sources (lag ((a side-a idx-a) (b side-b idx-b)) &body body)
+  "BODY with the pairs A and B, whose low words are read now and whose high words LAG cycles
+   later: the step runs the instruction again in that cycle with C6X-LATE set."
+  `(if (= (c6x-late cpu) 0)
+       (setf (c6x-lat0 cpu) (rf ,side-a (mcall get-pair ,side-a ,idx-a))
+             (c6x-lat1 cpu) (rf ,side-b (mcall get-pair ,side-b ,idx-b))
+             (c6x-lag cpu) ,lag)
+       (let ((,a (logior (c6x-lat0 cpu)
+                         (ash (the (unsigned-byte 64) (rf ,side-a (+ (mcall get-pair ,side-a ,idx-a) 1))) 32)))
+             (,b (logior (c6x-lat1 cpu)
+                         (ash (the (unsigned-byte 64) (rf ,side-b (+ (mcall get-pair ,side-b ,idx-b) 1))) 32))))
+         (declare (type (unsigned-byte 64) ,a ,b))
+         ,@body)))

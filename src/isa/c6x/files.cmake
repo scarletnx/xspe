@@ -17,12 +17,15 @@ function(xspe_c6x_files var models)
         ${d}/state.lisp
         ${d}/defc6x.lisp
         ${d}/gen/opcodes.lisp
+        ${d}/flow.lisp
+        ${d}/ctl.lisp
         ${d}/alu.lisp
         ${d}/move.lisp
         ${d}/simd.lisp
         ${d}/dsp.lisp
         ${d}/fpu.lisp
-        ${d}/flow.lisp
+        ${d}/compact.lisp
+        ${d}/pipe.lisp
         ${d}/exc.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp

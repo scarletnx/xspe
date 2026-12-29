@@ -6,11 +6,17 @@
 ;;;; bits 31..0 and odd = (r & ~1) + 1 holds bits 63..32 (or bits 39..32 in the
 ;;;; low 8 bits for 40-bit long integers).
 ;;;;
-;;;; Control registers (32 entries indexed by 5-bit CR address from
-;;;; include/opcode/tic6x-control-registers.h):
-;;;;   0x00 AMR, 0x01 CSR, 0x02 IFR/ISR, 0x03 ICR, 0x04 IER, 0x05 ISTP,
-;;;;   0x06 IRP, 0x07 NRP, 0x0A TSCL, 0x0B TSCH, 0x0D ILC, 0x0E RILC, 0x0F REP,
-;;;;   0x12 FADCR, 0x13 FAUCR, 0x14 FMCR, 0x18 GFPGFR, 0x1A TSR, 0x1B ITSR, 0x1C NTSR.
+;;;; Control registers (32 entries by the 5-bit address of
+;;;; include/opcode/tic6x-control-registers.h) hold what MVC reads; ctl.lisp says
+;;;; which bits a write changes.
+;;;;
+;;;; The pipeline is state [TIC6X-CPU] chapter 4. An instruction reads its sources in
+;;;; its first execute cycle and its result reaches the register file D cycles later, D being
+;;;; its delay slots: SET-RF! puts the result into the slot of that cycle, and the end of the
+;;;; cycle moves the slot into the registers. So every instruction of an execute packet
+;;;; reads what the registers held before the packet, and a packet between an instruction
+;;;; and its result reads the old value, as the hardware does. Taken branches wait in the
+;;;; same way, and stores until the end of their packet.
 
 (in-package :isa.c6x)
 
@@ -34,18 +40,27 @@
 (defconstant +cr-gplya+  #x16)
 (defconstant +cr-gplyb+  #x17)
 (defconstant +cr-gfpgfr+ #x18)
+(defconstant +cr-pce1+   #x10)
+(defconstant +cr-dnum+   #x11)
+(defconstant +cr-dier+   #x19)
 (defconstant +cr-tsr+    #x1a)
 (defconstant +cr-itsr+   #x1b)
 (defconstant +cr-ntsr+   #x1c)
+(defconstant +cr-efr+    #x1d)   ; ECR when written
+(defconstant +cr-ierr+   #x1f)
 
 (defconstant +exc-illegal+    1)
 (defconstant +exc-misaligned+ 2)
 (defconstant +exc-swe+        3)
 (defconstant +exc-swenr+      4)
+(defconstant +exc-privilege+  5)   ; a restricted instruction in User mode
+(defconstant +exc-access+     6)   ; a restricted control register in User mode
+(defconstant +exc-loop+       7)   ; misuse of the loop buffer
 (defconstant +exc-refused+  255)
 
 (defconstant +refused-undescribed+ 1)
 (defconstant +refused-gf-size+     2)   ; GMPY4 with a field smaller than GF(2^8)
+(defconstant +refused-amr-mode+    3)   ; the reserved mode 3 of an AMR field
 
 (defstruct (c6x-cpu (:conc-name c6x-))
   (a        (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -61,6 +76,71 @@
   (mem-size 4096 :type (unsigned-byte 32))
   (ll-valid 0 :type (unsigned-byte 8))
   (ll-addr  0 :type (unsigned-byte 32))
+  (ll-data  0 :type (unsigned-byte 32)) ; the word SL buffered
+  ;; the execute packet
+  (epc      0 :type (unsigned-byte 32)) ; its address
+  (half     0 :type (unsigned-byte 8))  ; 1: its fetch packet has a compact header
+  (pk-n     0 :type (unsigned-byte 32))
+  (pk-word  (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16)))
+  (pk-pc    (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16)))
+  (pk-flag  (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16)))
+  (prot     0 :type (unsigned-byte 8))  ; 1: the header protects its loads
+  (trap     0 :type (unsigned-byte 32)) ; the exceptions the packet raised
+  ;; the pipeline
+  (cycle    0 :type (unsigned-byte 32))
+  (stall    0 :type (unsigned-byte 32)) ; cycles of a multicycle NOP still to pass
+  (idle     0 :type (unsigned-byte 8))  ; 1: in IDLE
+  (left     0 :type (unsigned-byte 32)) ; cycles until the last pending write is done
+  (pw-val   (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (1024))) ; 16 slots of A0-A31, B0-B31
+  (pw-a     (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16)))
+  (pw-b     (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16)))
+  (cw-val   (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (512))) ; 16 slots of control registers
+  (cw-mask  (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16)))
+  (co-val   (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (512))) ; and the flags to set in them
+  (co-mask  (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16)))
+  (if-clr   (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (16))) ; interrupt flags ICR clears
+  (br-on    (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (8)))  ; a branch taken in this cycle
+  (br-pc    (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (8)))
+  (br-left  0 :type (unsigned-byte 32)) ; cycles until the last branch's target
+  (sq-n     0 :type (unsigned-byte 32)) ; the stores of the packet
+  (sq-addr  (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (8)))
+  (sq-mask  (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (8)))
+  (sq-len   (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (8)))
+  (sq-val   (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+            :type (simple-array (unsigned-byte 64) (8)))
+  ;; double-precision instructions whose high source words are read in a later cycle
+  (late     0 :type (unsigned-byte 8))  ; 1: executing such a later cycle
+  (lag      0 :type (unsigned-byte 32)) ; set by an instruction that has one
+  (lat0     0 :type (unsigned-byte 32))
+  (lat1     0 :type (unsigned-byte 32))
+  (lq-n     (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (4)))
+  (lq-word  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (32)))
+  (lq-lat0  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (32)))
+  (lq-lat1  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (32)))
+  (fpw      0 :type (unsigned-byte 32)) ; the warnings of a floating-point instruction
+  ;; the time stamp counter
+  (tsc      0 :type (unsigned-byte 64))
+  (tsc-on   0 :type (unsigned-byte 8))
   (exc      0 :type (unsigned-byte 32))
   (stop     0 :type (unsigned-byte 8))
   (refused  0 :type (unsigned-byte 32)))
@@ -84,6 +164,9 @@
           (:misaligned +exc-misaligned+)
           (:swe        +exc-swe+)
           (:swenr      +exc-swenr+)
+          (:privilege  +exc-privilege+)
+          (:access     +exc-access+)
+          (:loop       +exc-loop+)
           (:refused    +exc-refused+)))
 
 (defmem c6x-cpu :order :le :addr-width 32)
@@ -97,79 +180,102 @@
   (let ((i (logand idx (model-value :reg-mask))))
     (if (= (logand side 1) 0) (reg a i) (reg b i))))
 
-(defc6xfn set-rf ((side (unsigned-byte 32)) (idx (unsigned-byte 32)) (val (unsigned-byte 32)))
-  (let ((i (logand idx (model-value :reg-mask))))
-    (if (= (logand side 1) 0) (set-reg a i val) (set-reg b i val)))
-  0)
+(defc6xfn get-pair ((side (unsigned-byte 32)) (idx (unsigned-byte 32)))
+  "The even register of the pair IDX."
+  (logand idx (logand (model-value :reg-mask) #x1e)))
 
 (defc6xfn (get-rf64 (unsigned-byte 64)) ((side (unsigned-byte 32)) (idx (unsigned-byte 32)))
-  (let* ((even (logand idx (logand (model-value :reg-mask) #x1e)))
-         (odd (+ even 1))
-         (lo (if (= (logand side 1) 0) (reg a even) (reg b even)))
-         (hi (if (= (logand side 1) 0) (reg a odd) (reg b odd))))
-    (logior lo (ash (the (unsigned-byte 64) hi) 32))))
-
-(defc6xfn set-rf64 ((side (unsigned-byte 32)) (idx (unsigned-byte 32)) (val (unsigned-byte 64)))
-  (let* ((even (logand idx (logand (model-value :reg-mask) #x1e)))
-         (odd (+ even 1))
-         (lo (ldb (byte 32 0) val))
-         (hi (ldb (byte 32 32) val)))
-    (if (= (logand side 1) 0)
-        (progn (set-reg a even lo) (set-reg a odd hi))
-        (progn (set-reg b even lo) (set-reg b odd hi))))
-  0)
+  (let* ((even (mcall get-pair side idx)))
+    (logior (mcall get-rf side even)
+            (ash (the (unsigned-byte 64) (mcall get-rf side (+ even 1))) 32))))
 
 ;; 40-bit long register pair: low 32 bits in even reg, bits 39..32 in low 8 bits of odd reg
 (defc6xfn (get-rf40 (unsigned-byte 64)) ((side (unsigned-byte 32)) (idx (unsigned-byte 32)))
-  (let* ((even (logand idx (logand (model-value :reg-mask) #x1e)))
-         (odd (+ even 1))
-         (lo (if (= (logand side 1) 0) (reg a even) (reg b even)))
-         (hi (logand (if (= (logand side 1) 0) (reg a odd) (reg b odd)) #xff)))
-    (logior lo (ash (the (unsigned-byte 64) hi) 32))))
+  (logand (mcall get-rf64 side idx) #xFFFFFFFFFF))
 
-(defc6xfn set-rf40 ((side (unsigned-byte 32)) (idx (unsigned-byte 32)) (val (unsigned-byte 64)))
-  (let* ((even (logand idx (logand (model-value :reg-mask) #x1e)))
-         (odd (+ even 1))
-         (lo (ldb (byte 32 0) val))
-         (hi (ldb (byte 8 32) val)))
+(defc6xfn set-rf ((side (unsigned-byte 32)) (idx (unsigned-byte 32)) (val (unsigned-byte 32))
+                  (d (unsigned-byte 32)))
+  "Write VAL at the end of the D-th cycle from now."
+  (let* ((i (logand idx (model-value :reg-mask)))
+         (slot (logand (+ (c6x-cycle cpu) d) 15))
+         (n (+ (* slot 64) (* (logand side 1) 32) i)))
+    (setf (aref (c6x-pw-val cpu) n) val)
     (if (= (logand side 1) 0)
-        (progn (set-reg a even lo) (set-reg a odd hi))
-        (progn (set-reg b even lo) (set-reg b odd hi))))
-  0)
+        (setf (aref (c6x-pw-a cpu) slot) (logior (aref (c6x-pw-a cpu) slot) (ash 1 i)))
+        (setf (aref (c6x-pw-b cpu) slot) (logior (aref (c6x-pw-b cpu) slot) (ash 1 i))))
+    (setf (c6x-left cpu) (max (c6x-left cpu) (+ d 1)))
+    0))
 
+(defc6xfn set-rf64 ((side (unsigned-byte 32)) (idx (unsigned-byte 32)) (val (unsigned-byte 64))
+                    (d (unsigned-byte 32)) (split (unsigned-byte 32)))
+  "Write the pair; SPLIT 1: the low word one cycle before the high word."
+  (let* ((even (mcall get-pair side idx)))
+    (mcall set-rf side even (ldb (byte 32 0) val) (- d split))
+    (mcall set-rf side (+ even 1) (ldb (byte 32 32) val) d)))
+
+(defun c6x-set-cr (cpu idx val d)
+  "Control register IDX becomes VAL at the end of the D-th cycle from now."
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) idx val d))
+  (let ((slot (logand (+ (c6x-cycle cpu) d) 15)))
+    (setf (aref (c6x-cw-val cpu) (+ (* slot 32) idx)) val)
+    (setf (aref (c6x-cw-mask cpu) slot) (logior (aref (c6x-cw-mask cpu) slot) (ash 1 idx)))
+    (setf (c6x-left cpu) (max (c6x-left cpu) (+ d 1)))
+    0))
+
+(defun c6x-or-cr (cpu idx val d)
+  "The bits VAL of control register IDX are set at the end of the D-th cycle from now."
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) idx val d))
+  (let* ((slot (logand (+ (c6x-cycle cpu) d) 15)) (n (+ (* slot 32) idx)))
+    (setf (aref (c6x-co-val cpu) n)
+          (logior val (if (/= (logand (aref (c6x-co-mask cpu) slot) (ash 1 idx)) 0) (aref (c6x-co-val cpu) n) 0)))
+    (setf (aref (c6x-co-mask cpu) slot) (logior (aref (c6x-co-mask cpu) slot) (ash 1 idx)))
+    (setf (c6x-left cpu) (max (c6x-left cpu) (+ d 1)))
+    0))
+
+;; DLY and SPLIT are bound by DEFC6X from the pipeline type of the instruction, UNIT from
+;; its functional unit.
 (defmacro rf (side idx) `(mcall get-rf ,side ,idx))
-(defmacro set-rf! (side idx val) `(mcall set-rf ,side ,idx ,val))
+(defmacro set-rf! (side idx val) `(mcall set-rf ,side ,idx ,val dly))
+(defmacro set-rf0! (side idx val) `(mcall set-rf ,side ,idx ,val 0))
 (defmacro rf64 (side idx) `(mcall get-rf64 ,side ,idx))
-(defmacro set-rf64! (side idx val) `(mcall set-rf64 ,side ,idx ,val))
+(defmacro set-rf64! (side idx val) `(mcall set-rf64 ,side ,idx ,val dly split))
 (defmacro rf40 (side idx) `(mcall get-rf40 ,side ,idx))
-(defmacro set-rf40! (side idx val) `(mcall set-rf40 ,side ,idx ,val))
+(defmacro set-rf40! (side idx val) `(mcall set-rf64 ,side ,idx (logand ,val #xFFFFFFFFFF) dly 0))
+(defmacro pair (hi lo)
+  "The register pair HI:LO as one 64-bit value."
+  `(logior (the (unsigned-byte 64) ,lo) (ash (the (unsigned-byte 64) ,hi) 32)))
 (defmacro xside (s x) `(logxor ,s ,x))
 
-;; CSR.SAT (bit 9) sticky saturation flag
-(defmacro set-sat! ()
-  `(set-reg cr +cr-csr+ (logior (reg cr +cr-csr+) #x200)))
+(defc6xfn note-sat ((bit (unsigned-byte 32)) (d (unsigned-byte 32)))
+  "A unit saturated: CSR.SAT, and in C64x+ its bit of SSR, follow the result by one cycle."
+  (c6x-or-cr cpu +cr-csr+ #x200 (+ d 1))
+  (feature-case (:c64xp (c6x-or-cr cpu +cr-ssr+ (ash 1 bit) (+ d 1))) (t 0)))
+(defmacro set-sat! () `(mcall note-sat (+ unit s) dly))
 
 ;;; ---- Predication test (creg:3, z:1) ----
 
-(defun c6x-pred-ok (cpu creg z)
-  "Return 1 if instruction predicate (CREG, Z) is true, else 0."
-  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) creg z))
-  (cond
-    ((= creg 0) (if (= z 0) 1 0))
-    ((= creg 7) 0)
-    (t
-     (let ((v (case creg
-                (1 (aref (c6x-b cpu) 0))
-                (2 (aref (c6x-b cpu) 1))
-                (3 (aref (c6x-b cpu) 2))
-                (4 (aref (c6x-a cpu) 1))
-                (5 (aref (c6x-a cpu) 2))
-                (t (aref (c6x-a cpu) 0)))))
-       (if (= z 0)
-           (if (/= v 0) 1 0)
-           (if (= v 0) 1 0))))))
+(defc6xfn pred-ok (creg z)
+  "1 if the condition (CREG, Z) holds, else 0. A0 is a condition register from C64x on; the
+   values the manual reserves raise."
+  (let ((v 0))
+    (declare (type (unsigned-byte 32) v))
+    (case creg
+      (0 (when (/= z 0) (raise :illegal)) (setq v 1))
+      (1 (setq v (reg b 0)))
+      (2 (setq v (reg b 1)))
+      (3 (setq v (reg b 2)))
+      (4 (setq v (reg a 1)))
+      (5 (setq v (reg a 2)))
+      (6 (feature-case (:c64x nil) (t (raise :illegal))) (setq v (reg a 0)))
+      (t (raise :illegal)))
+    (if (= (if (/= v 0) 0 1) z) 1 0)))
 
 ;;; ---- Little-endian flat memory helpers ----
+
+(defun c6x-circ (base next mask)
+  "NEXT in the bits of MASK and BASE in the others."
+  (declare (type (unsigned-byte 32) base next mask))
+  (logior (logand base (logxor mask #xFFFFFFFF)) (logand next mask)))
 
 (defun c6x-mem-r8 (cpu addr)
   (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr))
@@ -202,12 +308,27 @@
   (c6x-mem-w16 cpu (wrap 32 (+ addr 2)) (logand (ash val -16) #xffff))
   0)
 
-(defc6xfn rd8 (addr) (c6x-mem-r8 cpu addr))
-(defc6xfn rd16 (addr) (when (/= (logand addr 1) 0) (raise :misaligned)) (c6x-mem-r16 cpu addr))
-(defc6xfn rd32 (addr) (when (/= (logand addr 3) 0) (raise :misaligned)) (c6x-mem-r32 cpu addr))
-(defc6xfn wr8 (addr val) (c6x-mem-w8 cpu addr val))
-(defc6xfn wr16 (addr val) (when (/= (logand addr 1) 0) (raise :misaligned)) (c6x-mem-w16 cpu addr val))
-(defc6xfn wr32 (addr val) (when (/= (logand addr 3) 0) (raise :misaligned)) (c6x-mem-w32 cpu addr val))
+(defun c6x-ld (cpu addr mask n)
+  "N bytes from ADDR; only the address bits of MASK count up, so a circular buffer wraps."
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr mask n))
+  (let ((v 0) (i 0))
+    (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) i))
+    (loop while (< i n) do
+      (setq v (logior v (ash (the (unsigned-byte 64) (c6x-mem-r8 cpu (c6x-circ addr (wrap 32 (+ addr i)) mask)))
+                             (* 8 i))))
+      (setq i (+ i 1)))
+    (the (unsigned-byte 64) v)))
+
+(defun c6x-st (cpu addr mask n val)
+  "Queue the store of the N low bytes of VAL at ADDR: the loads of the packet read the old bytes."
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr mask n) (type (unsigned-byte 64) val))
+  (let ((k (logand (c6x-sq-n cpu) 7)))
+    (setf (aref (c6x-sq-addr cpu) k) addr
+          (aref (c6x-sq-mask cpu) k) mask
+          (aref (c6x-sq-len cpu) k) n
+          (aref (c6x-sq-val cpu) k) val
+          (c6x-sq-n cpu) (+ k 1))
+    0))
 
 (defun c6x-load-program (cpu base words)
   "Write 32-bit instruction words sequentially into CPU memory from BASE."

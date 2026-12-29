@@ -29,10 +29,6 @@
            ((< sum (- #x8000000000)) (set-sat!) (the (unsigned-byte 64) #x8000000000))
            (t (wrap 64 sum)))))
 
-(defmacro pair (hi lo)
-  "The register pair HI:LO as one 64-bit value."
-  `(logior (the (unsigned-byte 64) ,lo) (ash (the (unsigned-byte 64) ,hi) 32)))
-
 (defmacro pack16 (hi lo)
   `(logior (ash (the (unsigned-byte 32) ,hi) 16) (the (unsigned-byte 32) ,lo)))
 

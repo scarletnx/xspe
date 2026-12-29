@@ -123,26 +123,6 @@
 (defc6x addu.l_xui_ul_ul (:doc "addu.L src1, src2_40, dst40")
   (set-rf40! s dst (+ (the (unsigned-byte 64) (rf (xside s x) src1)) (rf40 s src2))))
 
-;; Scaled address arithmetic (.D unit)
-(defc6x addab.d_si_si_si (:doc "addab.D src2, src1, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) (rf s src1)))))
-(defc6x addab.d_si_u5_si (:doc "addab.D src2, ucst5, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) src1))))
-(defc6x addab.d (:doc "addab.D b14/b15, ucst15, dst") (set-rf! s dst (wrap 32 (+ (rf 1 (if (= y 0) 14 15)) offsetr))))
-(defc6x addah.d_si_si_si (:doc "addah.D src2, src1, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) (wrap 32 (ash (rf s src1) 1))))))
-(defc6x addah.d_si_u5_si (:doc "addah.D src2, ucst5, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) (ash src1 1)))))
-(defc6x addah.d (:doc "addah.D b14/b15, ucst15, dst") (set-rf! s dst (wrap 32 (+ (rf 1 (if (= y 0) 14 15)) (ash offsetr 1)))))
-(defc6x addaw.d_si_si_si (:doc "addaw.D src2, src1, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) (wrap 32 (ash (rf s src1) 2))))))
-(defc6x addaw.d_si_u5_si (:doc "addaw.D src2, ucst5, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) (ash src1 2)))))
-(defc6x addaw.d (:doc "addaw.D b14/b15, ucst15, dst") (set-rf! s dst (wrap 32 (+ (rf 1 (if (= y 0) 14 15)) (ash offsetr 2)))))
-(defc6x addad.d_si_si_si (:doc "addad.D src2, src1, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) (wrap 32 (ash (rf s src1) 3))))))
-(defc6x addad.d_si_u5_si (:doc "addad.D src2, ucst5, dst") (set-rf! s dst (wrap 32 (+ (rf s src2) (ash src1 3)))))
-
-(defc6x subab.d_si_si_si (:doc "subab.D src2, src1, dst") (set-rf! s dst (wrap 32 (- (rf s src2) (rf s src1)))))
-(defc6x subab.d_si_u5_si (:doc "subab.D src2, ucst5, dst") (set-rf! s dst (wrap 32 (- (rf s src2) src1))))
-(defc6x subah.d_si_si_si (:doc "subah.D src2, src1, dst") (set-rf! s dst (wrap 32 (- (rf s src2) (wrap 32 (ash (rf s src1) 1))))))
-(defc6x subah.d_si_u5_si (:doc "subah.D src2, ucst5, dst") (set-rf! s dst (wrap 32 (- (rf s src2) (ash src1 1)))))
-(defc6x subaw.d_si_si_si (:doc "subaw.D src2, src1, dst") (set-rf! s dst (wrap 32 (- (rf s src2) (wrap 32 (ash (rf s src1) 2))))))
-(defc6x subaw.d_si_u5_si (:doc "subaw.D src2, ucst5, dst") (set-rf! s dst (wrap 32 (- (rf s src2) (ash src1 2)))))
-
 ;; SUB / SUBU / SUBC
 (defc6x sub.l_si_xsi_si (:doc "sub.L src1, xsrc2, dst")
   (set-rf! s dst (wrap 32 (- (rf s src1) (rf (xside s x) src2)))))
