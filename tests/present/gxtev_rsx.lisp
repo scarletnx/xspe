@@ -88,7 +88,7 @@
 
 (defun run-compiled-fp (ns r0 g0 b0 a0)
   "Run the just-compiled RSX FP (NS slots in ISEL:*GRX-CODE*) on input attr 0 = (R0 G0 B0 A0) -> (values killed r g b a)."
-  (let ((words (make-array 2176 :element-type 'u32 :initial-element 0))
+  (let ((words (make-array 16384 :element-type 'u32 :initial-element 0))
         (sh (make-shade))
         (nw (* 4 ns)))
     (dotimes (i nw)

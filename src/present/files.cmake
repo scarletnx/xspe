@@ -208,6 +208,13 @@ set(XSPE_PRESENT_RSX
     ${XSPE_PRESENT_SW}
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/line.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rsxraster.lisp)
+# and behind it, before pixelpicture.lisp, for a machine's picture from its own rules: a pixel's graph as a fragment
+# program in floats (sxfrag.lisp, of no card) and the RSX's side of the calls (rsxpixel.lisp)
+set(XSPE_PRESENT_RSX_PIXELS
+    ${CMAKE_CURRENT_LIST_DIR}/../core/grvwhole.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sxfrag.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rsxpixel.lisp)
 # a machine's programs as the CPU's vector code on the software rasterizer's lanes (swlanes.lisp): its pair appends it
 # after its programs' grv translator, where the build has the CPU back end (XSPE_GRVX64), and defines its hooks
 set(XSPE_PRESENT_SWLANES ${CMAKE_CURRENT_LIST_DIR}/swlanes.lisp)

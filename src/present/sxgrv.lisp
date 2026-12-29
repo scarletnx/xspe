@@ -135,10 +135,52 @@
 (defun sxg-fconst (bits) (declare (type u32 bits)) (sxg-note (sxg-node "const" :imm bits) 3))
 (defun sxg-dconst (bits) (declare (type u64 bits)) (sxg-note (isel::grv-const64 bits) 4))
 
+;;; ---- a host that has fragment programs in floats alone (src/present/sxfrag.lisp)
+;;;
+;;; It has no work items, no whole numbers and no buffers: a work item is the pixel that it writes, and what it reads is a
+;;; texel. How large a number can be has to be known there (src/core/grvwhole.lisp), so whatever comes from outside is a
+;;; leaf: in the graph a word masked to the bits that it can have, in the table what it stands for.
+
+(defconstant +sxf-leaves+ 256 "the leaves of one graph")
+(defconstant +sxf-place+ 0 "a leaf: component OF of the work item's id")
+(defconstant +sxf-word+ 1 "a leaf: word OF of the parameter block")
+(defconstant +sxf-element+ 2 "a leaf: element (node AT) - LESS of the upload chunk, seen as elements of 32 >> OF bits, the lowest of a word first")
+(defconstant +sxf-places+ 4096 "a picture's columns and lines at most")
+(declaim (type (simple-array u32 (256)) *sxf-node* *sxf-what* *sxf-of* *sxf-at* *sxf-less* *sxf-top*)
+         (type (simple-array u32 (5)) *sxf-pixel*) (type u32 *sxf-n* *sxf-pixels*))
+(defparameter *sx-fragment* 0 "1: the host takes a graph as a fragment program: its leaves are noted")
+(defparameter *sx-chunk-words* 1048576 "the words of the upload chunk at most, on such a host")
+(defvar *sxf-node* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *sxf-what* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *sxf-of* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *sxf-at* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *sxf-less* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *sxf-top* (make-array 256 :element-type 'u32 :initial-element 0) "the greatest that it is")
+(defvar *sxf-pixel* (make-array 5 :element-type 'u32 :initial-element 0) "the pixel written: the nodes of its column and line, R, G, B")
+(defparameter *sxf-n* 0)
+(defparameter *sxf-pixels* 0 "how many pixels the graph writes, and more than 1 when it does what a fragment program does not")
+
+(defun sxf-leaf (what of at less top)
+  "the node of the leaf (WHAT OF AT LESS), TOP at most"
+  (declare (type u32 what of at less top))
+  (dotimes (i *sxf-n*)
+    (when (and (= (aref *sxf-what* i) what) (= (aref *sxf-of* i) of) (= (aref *sxf-at* i) at) (= (aref *sxf-less* i) less) (= (aref *sxf-top* i) top))
+      (return-from sxf-leaf (aref *sxf-node* i))))
+  (when (= *sxf-n* +sxf-leaves+)
+    (setq *sxf-pixels* 2)
+    (return-from sxf-leaf (sxg-node "const" :imm 0)))
+  (let ((i *sxf-n*))
+    (declare (type u32 i))
+    (setf (aref *sxf-what* i) what (aref *sxf-of* i) of (aref *sxf-at* i) at (aref *sxf-less* i) less (aref *sxf-top* i) top
+          (aref *sxf-node* i) (sxg-node "and" (sxg-node "input" :imm (+ 256 i)) (sxg-node "const" :imm (wrap 32 (- (ash 1 (integer-length top)) 1)))))
+    (setq *sxf-n* (+ i 1))
+    (aref *sxf-node* i)))
+
 (defun sxg-gid (k)
   "component K of the invocation's global id: x/y scaled by *GRV-GROUP-LOG2* and *SXG-GROUP-Y-LOG2*"
   (declare (type u32 k))
-  (cond ((= k 0)
+  (cond ((= *sx-fragment* 1) (sxf-leaf +sxf-place+ k 0 0 (- +sxf-places+ 1)))
+        ((= k 0)
          (sxg-node "add" (sxg-node "shl" (sxg-node "group-id" :imm 0) (sxg-const isel::*grv-group-log2*))
                    (sxg-node "local-id" :imm 0)))
         ((and (= k 1) (> *sxg-group-y-log2* 0))
@@ -148,7 +190,7 @@
 
 ;; SX's own names, for the forms all GPU backends share (detilebody.lisp, sxspr.lisp, gsshader.lisp)
 (defun sx-begin ()
-  (setq *sx-wrote-mem* 0 *sx-wrote-out* 0)
+  (setq *sx-wrote-mem* 0 *sx-wrote-out* 0 *sxf-n* 0 *sxf-pixels* 0)
   (when (= *sx-vk-raster* 1)
     (setq isel::*grv-group-log2* 3 *sxg-group-y-log2* 3 *sx-image-io* 1))
   (sxg-begin))
@@ -254,6 +296,8 @@
 (defun sxg-param (k)
   "word K (a node) of the parameter block"
   (declare (type u32 k))
+  (when (and (= *sx-fragment* 1) (isel::grv-const-p k))
+    (return-from sxg-param (sxf-leaf +sxf-word+ (wrap 32 (isel::grv-imm-of k)) 0 0 #xFFFFFFFF)))
   (if (and (isel::grv-const-p k) (< (isel::grv-imm-of k) 7))
       (sxg-node "param" :imm (+ (isel::grv-imm-of k) 1))
       (sxg-load 1 (sxg-node "add" (sxg-node "param" :imm 0) (sxg-node "shl" k (sxg-const 2))))))
@@ -326,6 +370,10 @@
    order *SX-OUT-BGRX* gives"
   (declare (type u32 x y r g b))
   (setq *sx-wrote-out* 1)
+  (when (= *sx-fragment* 1)
+    (setf (aref *sxf-pixel* 0) x (aref *sxf-pixel* 1) y (aref *sxf-pixel* 2) r (aref *sxf-pixel* 3) g (aref *sxf-pixel* 4) b)
+    (incf *sxf-pixels*)
+    (return-from sx-out-write nil))
   (let* ((lo (if (= *sx-out-bgrx* 0) r b))
          (hi (if (= *sx-out-bgrx* 0) b r))
          (rg (sxg-node "or" (sxg-node "and" lo (sxg-const 255))

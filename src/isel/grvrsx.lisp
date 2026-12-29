@@ -38,7 +38,7 @@
 ;;;;   (grvrsx-vp-compile lit-base outs)  the graph made (roots given), RSXGRV-VP-GRAPH's numbers: input 4i + c, output
 ;;;;       4k + c, constant bank 0; OUTS bit k: o[k] is written -> the instructions in *GRX-CODE* (four words each, D0
 ;;;;       first), or 0 (*GRX-WHY*: 1 a kind of no form, *GRX-WHY-KIND*; 2 a branch or a loop; 3 the program's 544
-;;;;       slots; 4 registers; 5 the graph is too big; 6 the constant registers)
+;;;;       slots, a fragment program's 4096; 4 registers; 5 the graph is too big; 6 the constant registers)
 ;;;;   (grvrsx-fp-compile outs)  the same for RSXGRV-FP-GRAPH's numbers: input 4i + c, colour k's output 4k + c, the depth
 ;;;;       16 (OUTS bit 4) -> the slots in *GRX-CODE*, a literal's among them, W0 first; GRVRSX-FP-MEMORY-WORD gives word I as
 ;;;;       the chip reads it from memory, *GRX-REGISTERS* how many temporaries it has. Inputs 1 and 2 (COL0, COL1) are what
@@ -47,6 +47,7 @@
 (in-package :isel)
 
 (defconstant +grx-max-insns+ (floor (isa.rsx::rsx-program-words) (grv-enc-word-count 'isa.rsx::rsx-vpv)))
+(defconstant +grx-fp-max-insns+ (floor (isa.rsx::rsx-fp-words) 4))
 (defconstant +grx-consts+ (floor (isa.rsx::rsx-constant-words) 4))
 (defconstant +grx-bank+ 2048 "a constant bank's")
 (defconstant +grx-scratch+ 2 "a word's second and third constant or input are moved to two components of a register")
@@ -54,7 +55,7 @@
 (defconstant +grvrsx-vp-expand-slot+ (grv-reserve-expand-slot :rsx-vp))
 (defconstant +grvrsx-fp-expand-slot+ (grv-reserve-expand-slot :rsx-fp))
 (declaim (type (simple-array (unsigned-byte 8) (256)) *grvrsx-vp-expanded* *grvrsx-fp-expanded*)
-         (type (simple-array u32 (2176)) *grx-code*) (type (simple-array u32 (1872)) *grx-lits*)
+         (type (simple-array u32 (16384)) *grx-code*) (type (simple-array u32 (1872)) *grx-lits*)
          (type (simple-array u32 (4)) *grx-w* *grx-vw*) (type (simple-array u32 (3)) *grx-st* *grx-si* *grx-sc* *grx-sn* *grx-sa* *grx-snode* *grx-slit* *grx-vst* *grx-vsi* *grx-vsn* *grx-vsa*)
          (type (simple-array u32 (12)) *grx-vsc*)
          (type (simple-array u32 (4)) *grx-own* *grx-own-from*) (type (simple-array u32 (2176)) *grx-patch-at* *grx-patch-from*)
@@ -77,7 +78,7 @@
 (defparameter *grx-move-reg* 0 "the register a word's second and third input or constant go to")
 (defparameter *grx-tex-reg* 0 "the register where a sample's coordinates and texel are, in a program that has one")
 (defparameter *grx-lanes* 0 "what source 0's bits get when its four lanes read four components and not one")
-(defvar *grx-code* (make-array 2176 :element-type 'u32 :initial-element 0) "the instructions' words")
+(defvar *grx-code* (make-array 16384 :element-type 'u32 :initial-element 0) "the instructions' words")
 (defvar *grx-lits* (make-array 1872 :element-type 'u32 :initial-element 0) "the literals, four a register")
 (defvar *grx-w* (make-array 4 :element-type 'u32 :initial-element 0) "the word being made")
 (defvar *grx-vw* (make-array 4 :element-type 'u32 :initial-element 0) "packed vector instruction template words")
@@ -260,14 +261,14 @@
   (when (= *grx-why* 0) (setq *grx-why* why *grx-why-kind* kind))
   nil)
 
-(define-grv-enc-writer grx :isa isa.rsx::rsx-vpv :max-insns +grx-max-insns+
+(define-grv-enc-writer grx :isa isa.rsx::rsx-vpv :max-insns (grx-by +grx-max-insns+ +grx-fp-max-insns+)
   :code *grx-code* :count *grx-n* :last *grx-last* :work *grx-w* :on-overflow (grx-refuse 3 0))
 
 (defun grx-finish ()
   "the word made is the next instruction, a fragment program's literals behind it"
   (grx-end)
   (when (> *grx-nown* 0)
-    (if (>= *grx-n* +grx-max-insns+)
+    (if (or (>= *grx-n* +grx-fp-max-insns+) (> (+ *grx-npatches* 4) 2176))
         (grx-refuse 3 0)
         (progn (dotimes (i 4)
                  (setf (aref *grx-code* (+ (* 4 *grx-n*) i)) (if (< i *grx-nown*) (aref *grx-own* i) 0))

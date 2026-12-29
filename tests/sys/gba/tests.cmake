@@ -69,6 +69,10 @@ set(gba_pic_reset ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NDS2D} ${nds2d_before}
     ${PROJECT_SOURCE_DIR}/src/sys/gba/gpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/gba/pic.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/gba/gpushow.lisp ${CMAKE_CURRENT_LIST_DIR}/picreset.lisp)
 xspe_lower_test(gba_pic_reset ${gba_pic_reset})
+# the same with the RSX for the software GPU host: the picture is a fragment program of its (src/present/rsxpixel.lisp)
+xspe_rsx_pixel_test(gba_pic_rsx ${XSPE_NDS2D} ${nds2d_before} ${CMAKE_CURRENT_LIST_DIR}/picfix.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/gba/gpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/gba/pic.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/gba/gpushow.lisp ${CMAKE_CURRENT_LIST_DIR}/picreset.lisp)
 if(XSPE_MACHINE STREQUAL "gba")
     xspe_test_input(XSPE_GBA_TESTS_DIR PATH "a jsmolka/gba-tests checkout ([GBATESTS], docs/refs.md)" gba_jsmolka_*)
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)

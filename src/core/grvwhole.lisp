@@ -23,7 +23,7 @@
 ;;;; it is. A shift by K is a product with a power of 2, to the right with the floor of it. A mask is taken in its runs of
 ;;;; ones: N bits from P are the floor of 2^N times the fraction of x / 2^(P + N), each step of it exact.
 ;;;; A division by a constant C is a product with 1 / C, whose rounding never passes a whole number (GW-QUOTIENT has why, and
-;;;; isel_grvwhole_div tries each C with each number). It is for a graph that GRV-P-OPTIMIZE has not seen: that one makes the
+;;;; isel_grvwhole_div tries each C with each number); by a number of a small range, one with its reciprocal (GW-DIVIDE-BY). It is for a graph that GRV-P-OPTIMIZE has not seen: that one makes the
 ;;;; high word of a product of it, which no float holds.
 
 (in-package :core)
@@ -364,13 +364,33 @@
              (declare (type u32 k q rest))
              (grv "fadd" q (grv "select" (grv "fle" k rest) (gw-const 1) (grv "const" :imm 0)))))))
 
+(defun gw-divide-by (x remainder)
+  "X its first operand by its second, which is no constant: the quotient, or the REMAINDER. The first is 0 or more and below 2^14, the
+   second 1 or more; else it is refused.
+   (A + 1/2) / B is 1 / 2B or more from every whole number, and with an error of 2^-15 of it at most still on its side: so the
+   floor of (A + 1/2) times the host's reciprocal of B is the quotient, for a reciprocal that is right to 2^-16, one of a float
+   of 32 bits that is not even near it"
+  (declare (type u32 x remainder))
+  (let* ((y (grv-whole-number (grv-arg-of x 0))) (lo *gw-l*) (hi *gw-h*) (b (grv-whole-number (grv-arg-of x 1))) (bl *gw-l*) (bh *gw-h*))
+    (declare (type u32 y b) (type s64 lo hi bl bh))
+    (cond ((/= *grv-whole-why* 0) (gw-keep x y 0 0))
+          ((< bl 1) (gw-keep x (gw-refuse +grv-whole-r-kind+ x) 0 0))
+          ((< lo 0) (gw-keep x (gw-refuse +grv-whole-r-sign+ x) 0 0))
+          ((>= hi 16384) (gw-keep x (gw-refuse +grv-whole-r-range+ x) 0 0))
+          (t (let ((q (grv "ffloor" (grv "fmul" (grv "fadd" y (grv "const" :imm #x3F000000)) (grv "frcp" b)))))
+               (declare (type u32 q))
+               (if (= remainder 1)
+                   (gw-keep x (grv "fsub" y (grv "fmul" q b)) 0 (min hi (- bh 1)))
+                   (gw-keep x q (floor lo bh) (floor hi bl))))))))
+
 (defun gw-divide (x signed remainder)
   "X its first operand by its second, a constant, SIGNED or not: the quotient, or the REMAINDER with the first one's sign"
   (declare (type u32 x signed remainder))
   (let* ((b (grv-arg-of x 1)) (y (grv-whole-number (grv-arg-of x 0))) (lo *gw-l*) (hi *gw-h*) (word (wrap 32 (grv-imm-of b)))
          (below (if (and (= signed 1) (logbitp 31 word)) 1 0)) (c (if (= below 1) (wrap 32 (- word)) word)) (zero (grv "const" :imm 0)))
     (declare (type u32 b y word below c zero) (type s64 lo hi))
-    (cond ((or (not (grv-const-p b)) (= c 0)) (gw-keep x (gw-refuse +grv-whole-r-kind+ x) 0 0))
+    (cond ((not (grv-const-p b)) (gw-divide-by x remainder))
+          ((= c 0) (gw-keep x (gw-refuse +grv-whole-r-kind+ x) 0 0))
           ((and (= signed 0) (< lo 0)) (gw-keep x (gw-refuse +grv-whole-r-sign+ x) 0 0))
           ;; more than any number here: nothing goes into it
           ((> (the s64 c) *gw-limit*) (if (= remainder 1) (gw-keep x y lo hi) (gw-keep x zero 0 0)))

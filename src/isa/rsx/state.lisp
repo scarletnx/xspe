@@ -48,6 +48,9 @@
 
 (defmacro rsx-program-words () 2176)    ; 544 transform instructions of 4 words
 (defmacro rsx-constant-words () 1872)   ; 468 transform constants of 4 words
+;; a fragment program is no store of the chip's: it lies in memory. 4096 slots of 4 words is what the drivers of this family
+;; of cards let one have, by memory of them and not by a source here: longer ones are refused
+(defmacro rsx-fp-words () 16384)
 
 (define-gpu-stream-ctx rsx-stream
   :ctx rsx-stream-ctx

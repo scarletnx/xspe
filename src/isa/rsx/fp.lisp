@@ -612,7 +612,7 @@
 
 (defun fp-fetch-array-word (words nwords idx)
   "word IDX of a memory-order FP array WORDS (length NWORDS), 16-bit halves swapped back"
-  (declare (type (simple-array u32 (2176)) words) (type u32 nwords idx))
+  (declare (type (simple-array u32 (16384)) words) (type u32 nwords idx))
   (if (< idx nwords)
       (let ((w (aref words idx)))
         (declare (type u32 w))
@@ -621,7 +621,7 @@
 
 (defun fp-fetch-array (words nwords slot)
   "the 128-bit slot SLOT of a memory-order FP array WORDS (length NWORDS)"
-  (declare (type (simple-array u32 (2176)) words) (type u32 nwords slot))
+  (declare (type (simple-array u32 (16384)) words) (type u32 nwords slot))
   (let ((i (* 4 slot)))
     (declare (type u32 i))
     (logior (ash (fp-fetch-array-word words nwords i) 96)
@@ -631,7 +631,7 @@
 
 (defun fp-run-words (sh words nwords limit)
   "run the memory-order fragment program in WORDS (length NWORDS) on SH without touching guest memory"
-  (declare (type shade sh) (type (simple-array u32 (2176)) words) (type u32 nwords limit))
+  (declare (type shade sh) (type (simple-array u32 (16384)) words) (type u32 nwords limit))
   (setf (sh-ip sh) 0 (sh-base sh) 0)
   (loop
     (fp-structure sh)
