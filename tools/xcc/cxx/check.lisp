@@ -124,7 +124,7 @@
           (when (and (= (aref *q-fn* i) f) (or (= (aref *q-busy* i) 0) (= (aref *q-busy* i) 2)))
             (setq found 1)
             (setf (aref *q-busy* i) 1)
-            (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
+            (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance* *depth*
                               *cur-node* *cfail* *in-template* *unevaluated* *eval-ta-dep*
                               *ds-tag* *ds-flags* *ds-type* *dn-name* *dn-params*
                               *found-naming* *found-class* *no-user*)

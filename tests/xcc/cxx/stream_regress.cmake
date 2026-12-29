@@ -4218,5 +4218,43 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch29 expected exit 42, got ${st}")
         endif()
+
+        # 46. Batch 30: in-class = default copy-assignment on non-copyable template payload is implicitly inline
+        #     (must not be force-seeded), and explicit class instantiation with defaulted ctor preserves *depth*
+        file(WRITE "${OUT}/cxx_batch30.cpp" [=[
+struct B30NoCopy {
+    int v;
+    B30NoCopy() : v(20) {}
+    B30NoCopy(const B30NoCopy &) = delete;
+    B30NoCopy &operator=(const B30NoCopy &) = delete;
+};
+template<typename T>
+struct B30Opt {
+    T val;
+    B30Opt() = default;
+    B30Opt &operator=(const B30Opt &) = default;
+    int get() const { return val.v; }
+};
+template<typename T>
+struct B30Table {
+    T base = 22;
+    B30Table() = default;
+    T get() const { return base; }
+};
+template class B30Table<int>;
+int main() {
+    B30Opt<B30NoCopy> opt;
+    B30Table<int> tbl;
+    return opt.get() + tbl.get();
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch30.o"
+                        "${OUT}/cxx_batch30.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch30.o"
+                        -o "${OUT}/cxx_batch30" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch30" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch30 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

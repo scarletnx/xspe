@@ -3118,6 +3118,8 @@
      (set-eflag f +ef-deleted+))
     ((and (= (nk body) +n-body+) (= (leaf-tk (kid body 0)) +k-default+))
      (set-eflag f +ef-defaulted+)
+     (when (at-class) (set-eflag f +ef-inline+))
+     (when (/= *instance* 0) (set-eflag f +ef-instance+))
      (spaceship-default-ret f))
     ((and (= *cur-fn* 0) (not (at-class)))
      (if (and (= (nk body) +n-deferred+)
