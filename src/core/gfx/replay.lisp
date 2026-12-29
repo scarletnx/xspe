@@ -630,6 +630,13 @@
          (present-replay-tex-finish-upload ,imv)
          0))))
 
+(defun present-replay-texture-again (pc slot)
+  "the texture in SLOT has not got all its texels: the next draw that reads it uploads it. PRESENT-FRAME gives each draw
+   a frame with room, so only one that uploads more than that finds none"
+  (declare (type pair-cache pc) (type u32 slot))
+  (setf (aref (pc-tex-hash pc) slot) 0 (aref (pc-tex-checked pc) slot) 0 (pc-tex-full pc) (+ (pc-tex-full pc) 1))
+  nil)
+
 (defmacro present-replay-ensure-gfx-texture
     ((p g u use bytes-form upload-fn &key picture-hash-form content-hash-form))
   "Ensure core:gfx texture unit U in the pair-cache (supporting BC/ASTC GPU decode fallback) -> slot+1 or 0.
@@ -654,10 +661,10 @@
             :on-hit (setf (pc-tex-hits ,pc) (+ (pc-tex-hits ,pc) 1))
             :on-upload-hit (progn (present-end-pass ,pv)
                                   (unless (= (,upload-fn ,pv ,gv ,uv ,usv (aref (pc-tex-image ,pc) ,sl)) 0)
-                                    (setf (aref (pc-tex-hash ,pc) ,sl) 0 (pc-tex-full ,pc) (+ (pc-tex-full ,pc) 1))))
+                                    (present-replay-texture-again ,pc ,sl)))
             :on-upload-new (progn (present-end-pass ,pv)
                                   (unless (= (,upload-fn ,pv ,gv ,uv ,usv (aref (pc-tex-image ,pc) ,sl)) 0)
-                                    (setf (aref (pc-tex-hash ,pc) ,sl) 0 (pc-tex-full ,pc) (+ (pc-tex-full ,pc) 1)))))
+                                    (present-replay-texture-again ,pc ,sl))))
            (let* ((,hf0 (case ,usv (0 (rh-format-of ,code :texture)) (1 (rh-format-of ,code :shadow))
                           (otherwise (rh-format-of ,code :color))))
                   (,dec (and (= ,usv 0) (= ,hf0 0) (/= (rh-decode-kind ,code) 0))))
@@ -825,7 +832,7 @@
                   (present-end-pass ,pv)
                   (unless (= ,mixed 0) (setq ,full ,(second levels-upload)))
                   (when (or (/= ,full 0) (= (present-replay-cube-fill ,pv ,image ,levels ,faces ,w ,h) 0))
-                    (setf (aref (pc-tex-hash ,pc) ,slot) 0 (pc-tex-full ,pc) (+ (pc-tex-full ,pc) 1))))))
+                    (present-replay-texture-again ,pc ,slot)))))
     `(let* ((,pv ,p) (,gv ,g) (,uv ,u) (,mv ,made) (,pc (rp-pc (rh-ctx))) (,code (rp-level-code (rh-ctx)))
             (,hf (rh-surface-format ,code)) (,mixed (ash ,mv -8)) (,levels (ldb (byte 8 0) ,mv))
             (,faces (if (gfx-texture-cube-p (gfx-ref ,gv texture ,uv kind)) 6 1))
