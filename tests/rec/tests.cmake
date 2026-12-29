@@ -1412,6 +1412,21 @@ foreach(_ppcwalk_model broadway cell cellhv espresso xenon)
         ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppcwalk.lisp)
 endforeach()
+# the PPU's floats where the FPSCR is kept, as an mle or lle build has them and the hle one of the tests below has not:
+# what an ordinary result's plan leaves, run on this processor against the interpreter, with the plans of a few searched
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    xspe_ppc_files(rec_fpcold_isa cell OFF)
+    set(rec_fpcold_plans ${XSPE_CORE} ${rec_fpcold_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_ppu_start}
+        ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp ${rec_t}/fpcoldplans.lisp)
+    # which cases there are follows the processor's plans, so those lines are in no golden file
+    xspe_lower_run(rec_fpcold rec_fpcold NO_ECL DROP "^plans: " ${rec_fpcold_plans}
+        ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+        ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_core}/gen.lisp ${rec_core}/genx86.lisp
+        ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
+        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/ppc.lisp ${rec_t}/fpcold.lisp)
+    xspe_search_fixture(rec_fpcold_search TESTS rec_fpcold INPUT ${rec_fpcold_plans})
+endif()
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
 # verifying emitter coverage/decode and bit-exact differential execution through isa.a64
 block(PROPAGATE rec_a64)
