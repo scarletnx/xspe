@@ -1,6 +1,5 @@
 ;;;; z80.lisp - shared Z80 recompiler glue: single-byte 4 T-state blocks, R/cycle accounting, run entry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1283): an instruction's price, a form here. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; Shared by every machine whose machine.cmake sets XSPE_MACHINE_REC z80.
 ;;;; Uses the zero-file automatic pair (XSPE_AUTO_PAIR_z80x86 / z80a64 in
@@ -42,11 +41,17 @@
 (defparameter *rec-z80-resets* 0 "block cache drops requested by Z80-REC-INVALIDATE")
 
 ;; a native instruction: 4 T-states, and one more in the 7 bits of R that count
-(define-rec-prefix-run isa.z80::z80 :step isa.z80::z80-step :cost 4 :stops ((isa.z80::z80-halt cpu))
-  :charge (let ((r (isa.z80::z80-r cpu)))
-            (declare (type u8 r))
-            (setf (isa.z80::z80-r cpu) (logior (logand r #x80) (logand (+ r n) #x7F))
-                  (isa.z80::z80-cycles cpu) (wrap 64 (+ (isa.z80::z80-cycles cpu) (* 4 n))))))
+(define-access-costs :fixed :key :z80
+  :cycles 4
+  :clock (isa.z80::z80-cycles cpu)
+  :after (let ((r (isa.z80::z80-r cpu)))
+           (declare (type u8 r))
+           (setf (isa.z80::z80-r cpu) (logior (logand r #x80) (logand (+ r n) #x7F)))))
+
+(define-rec-prefix-run isa.z80::z80 :step isa.z80::z80-step
+  :cost (access-cost-step :z80)
+  :stops ((isa.z80::z80-halt cpu))
+  :charge (access-cost-charge :z80 n cpu))
 
 (defun isa.z80::z80-rec-invalidate ()
   "mark the Z80 block cache dirty (dropped safely before the next lookup)"

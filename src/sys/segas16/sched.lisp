@@ -69,3 +69,5 @@
   (setq *now* (+ *now* n))
   (when (>= *now* *next-event*) (run-events))
   nil)
+
+(define-access-costs :fixed :cycles +bus-clocks+ :charge-fn s16-cycles)

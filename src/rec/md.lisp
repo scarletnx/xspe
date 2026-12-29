@@ -7,8 +7,6 @@
   :step sys.md::md-step
   :step-block sys.md::md-step-block
   :peek16 sys.md::md-peek16
-  :cycles sys.md::md-cycles
-  :bus-clocks sys.md::+bus-clocks+
   :now sys.md::*now*
   :next-event sys.md::*next-event*
   :insns sys.md::*insns*

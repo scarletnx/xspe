@@ -656,6 +656,8 @@ xspe_eval_test(core_fltwide ${XSPE_CORE} ${xspe_tests}/core/fltwide.lisp ${xspe_
 xspe_eval_test(core_pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp ${xspe_tests}/core/run.lisp)
+# declarative memory, bus and pipeline access costs (src/core/accesscost.lisp): :regions, :fixed and :pipeline
+xspe_eval_test(core_accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp ${xspe_tests}/core/run.lisp)
 # solver-priced bus inline device decode vs window-only fallback (src/core/bus.lisp, src/core/mem.lisp, #1258)
 xspe_eval_test(core_bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/costk.lisp
@@ -2239,6 +2241,7 @@ add_test(NAME gpu_slab
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
         -DTESTS=${xspe_tests} -P ${xspe_tests}/core/gpu_slab.cmake)
+xspe_lower_test(accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp)
 xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
 xspe_lower_test(pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp)

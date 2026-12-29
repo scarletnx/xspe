@@ -138,7 +138,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         DEPENDS ctil USES_TERMINAL VERBATIM)
     # declarative CPU micro-benchmark on R3000A -> x86-64 (works in any x86-64 build via r3kps1stub.lisp)
     xspe_mips_files(rec_r3k_x86_mips "r3000a" ON)
-    set(rec_r3k_bench_x86_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+    set(rec_r3k_bench_x86_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kps1.lisp ${rec_r3k_x86_mips}
         ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
     foreach(f package regmap)
@@ -221,7 +221,7 @@ block(PROPAGATE rec_r3k_ppc_rec)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
     set(rec_r3k_ppc_rec ${XSPE_LISP})
 endblock()
-set(rec_r3k_ppc_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+set(rec_r3k_ppc_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kps1.lisp ${rec_r3k_ppc_mips}
     ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${XSPE_ISEL_MIPSPPC} ${rec_r3k_ppc_rec})
@@ -293,7 +293,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND XSPE_LV2_BENCH_LLD)
             "-DINPUT=${rec_vr_lv2_lisp};${CMAKE_CURRENT_LIST_DIR}/cpubench.lisp;${CMAKE_CURRENT_LIST_DIR}/cpubenchvrlv2.lisp"
             -P ${CMAKE_CURRENT_LIST_DIR}/cpubench_lv2.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
-    set(rec_r3k_lv2_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+    set(rec_r3k_lv2_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/r3klv2build.lisp ${rec_r3k_ppc_mips}
         ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
         ${XSPE_ISEL_MIPSPPC} ${rec_r3k_ppc_rec})
@@ -487,7 +487,7 @@ endif()
 # The Z80 recompiled onto x86-64 (zero-file z80x86 auto-pair, src/rec/z80.lisp) against its interpreter:
 # all 131 single-byte 4 T-state opcodes, mixed native/fallback blocks, prefix-exit cuts, and cache invalidation
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    set(rec_z80_x86_lisp ${XSPE_CORE} ${XSPE_Z80} ${XSPE_X86_BUILD}
+    set(rec_z80_x86_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${XSPE_Z80} ${XSPE_X86_BUILD}
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_Z80X86})
     foreach(f package regmap)
         list(APPEND rec_z80_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
@@ -509,7 +509,7 @@ endif()
 # and Work RAM self-modifying code run with *REC-ENABLED* 0 and 1 must end in the exact same state and cycle
 if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set(rec_m68k_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/m68kmd.lisp ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80}
-        ${XSPE_SN76489} ${XSPE_YM2612} ${XSPE_MD} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_M68KX86})
+        ${XSPE_SN76489} ${XSPE_YM2612} ${XSPE_MDVDP} ${XSPE_MD} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_M68KX86})
     foreach(f package regmap)
         list(APPEND rec_m68k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()

@@ -1,6 +1,5 @@
 ;;;; m68k.lisp - shared 68000 recompiler glue for machines using the auto pair.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1283): an instruction's price, a form here. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; Loaded automatically by src/rec/files.cmake for every machine naming
 ;;;; XSPE_MACHINE_REC m68k. Keeps the shared bus-cycle accounting, prefix-exit
@@ -16,15 +15,19 @@
 
 (define-rec-auto-guest :m68k :x86)
 
-(defmacro define-rec-m68k-machine (&key step step-block peek16 cycles bus-clocks
+(defmacro define-rec-m68k-machine (&key step step-block peek16
                                         now next-event insns insn-limit
                                         machine rom-size rom-max extra-code-p
                                    &aux (w (or (cdr (assoc (string machine) *code-watches* :test #'string=))
                                                (error "define-rec-m68k-machine: ~S declares no code memory" machine)))
+                                        (ac (or (find-access-costs machine)
+                                                (error "define-rec-m68k-machine: ~S declares no access costs (DEFINE-ACCESS-COSTS)" machine)))
                                         (ram-base (getf w :base))
                                         (ram-end (+ ram-base (getf w :bytes))))
-  "wire a 68000 machine with fixed bus-cycle cost to the shared recompiler; its Work RAM is what the package MACHINE
-   declares with DEFINE-CODE-WATCH: code there runs recompiled at the views it names, interpreted at another mirror"
+  "wire a 68000 machine with fixed bus-cycle cost (declared via DEFINE-ACCESS-COSTS in MACHINE) to the shared
+   recompiler; its Work RAM is what the package MACHINE declares with DEFINE-CODE-WATCH: code there runs recompiled
+   at the views it names, interpreted at another mirror"
+  (declare (ignore ac))
   `(progn
      (defun rec-code-p (pc)
        "true when PC is an even address in executable ROM or Work RAM with room for a full block"
@@ -52,7 +55,7 @@
                  (,peek16 (logand (+ a 2) #xFFFFFF)))))
 
      (define-rec-prefix-run isa.m68k::m68k :step isa.m68k::m68000-step :stops ((isa.m68k::m68k-stop cpu))
-       :cost ,bus-clocks :charge (,cycles (* n ,bus-clocks)))
+       :cost (access-cost-step ,machine) :charge (access-cost-charge ,machine n cpu))
 
      (define-rec-code-check ,machine isa.m68k::m68k)
 
@@ -83,7 +86,7 @@
                      (progn
                        (setq ,insns (wrap 64 (+ ,insns ran)))
                        (when (= (isa.m68k::m68k-stop cpu) 1)
-                         (,cycles (max ,bus-clocks (- ,next-event ,now))))))))))
+                         (access-cost-idle ,machine ,now ,next-event))))))))
        nil)
 
      (defun rec-summary ()

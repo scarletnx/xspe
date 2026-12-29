@@ -7,8 +7,6 @@
   :step sys.neogeo::neogeo-step
   :step-block sys.neogeo::neogeo-step-block
   :peek16 sys.neogeo::ng-peek16
-  :cycles sys.neogeo::ng-cycles
-  :bus-clocks sys.neogeo::+bus-clocks+
   :now sys.neogeo::*now*
   :next-event sys.neogeo::*next-event*
   :insns sys.neogeo::*insns*

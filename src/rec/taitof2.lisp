@@ -7,8 +7,6 @@
   :step sys.taitof2::tf2-step
   :step-block sys.taitof2::tf2-step-block
   :peek16 sys.taitof2::tf2-peek16
-  :cycles sys.taitof2::tf2-cycles
-  :bus-clocks sys.taitof2::+bus-clocks+
   :now sys.taitof2::*now*
   :next-event sys.taitof2::*next-event*
   :insns sys.taitof2::*insns*

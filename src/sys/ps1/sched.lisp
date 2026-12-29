@@ -344,24 +344,21 @@
     (when (= *ps1-stop* 0) (setq *ps1-stop* 1)))
   nil)
 
-(defun ps1-cpu-charge (cpu)
-  "the cycles the instruction just run by CPU costs (its word *FETCH-WORD*, its fetch's *FETCH-CYCLES*, its loads'
-   *DATA-CYCLES*), on *NOW*"
-  (declare (type mips cpu))
-  (if (= *cpi* 0)
-      ;; the instruction runs once its fetch is in, T; MFHI or MFLO, a GTE read or command, first waits for its
-      ;; unit, and a multiply, a divide or a command keeps its unit busy from the cycle after its own
-      (let* ((w *fetch-word*) (at (+ *now* *fetch-cycles* -1))
-             (wait (max (if (and (= (r3k-reads-hilo w) 1) (> *muldiv-free* at)) (- *muldiv-free* at) 0)
-                        (if (and (= (r3k-waits-gte w) 1) (> *gte-free* at)) (- *gte-free* at) 0)))
-             (m (r3k-muldiv-cycles w (logand (aref (mips-gpr cpu) (bit-field w 21 5)) #xFFFFFFFF)))
-             (g (r3k-gte-cycles w)))
-        (declare (type u32 w) (type u64 at wait m g))
-        (unless (= m 0) (setq *muldiv-free* (+ at wait 1 m)))
-        (unless (= g 0) (setq *gte-free* (+ at wait 1 g)))
-        (setq *now* (+ *now* *fetch-cycles* *data-cycles* wait)))
-      (setq *now* (+ *now* *cpi*)))
-  nil)
+;; Instruction fetch, RAM load and busy-unit access costs: generates PS1-CPU-CHARGE with 64-bit typed arithmetic
+;; and registers the fetch/load/unit facts (including the derived worst-case unit wait bound) for the recompiler.
+(define-access-costs :pipeline :key :sys.ps1
+  :clock *now*
+  :each *cpi*
+  :record (*fetch-cycles* *data-cycles* *fetch-word*)
+  :fetch (:one fetch-cycles :run fetch-run-cycles :most 7 :line fetch-line-cycles)
+  :load 6
+  :units ((muldiv :free *muldiv-free* :max 36
+                  :wait r3k-reads-hilo
+                  :busy (r3k-muldiv-cycles w (logand (aref (mips-gpr cpu) (bit-field w 21 5)) #xFFFFFFFF)))
+          (gte    :free *gte-free* :max 44
+                  :wait r3k-waits-gte
+                  :busy (r3k-gte-cycles w)))
+  :charge (ps1-cpu-charge (cpu mips)))
 
 (defun ps1-cpu-step (cpu)
   "an instruction of CPU (or the interrupt it takes) and the cycles it costs"

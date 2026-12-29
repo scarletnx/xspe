@@ -7,8 +7,6 @@
   :step sys.cps1::cps1-step
   :step-block sys.cps1::cps1-step-block
   :peek16 sys.cps1::cps-peek16
-  :cycles sys.cps1::cps-cycles
-  :bus-clocks sys.cps1::+bus-clocks+
   :now sys.cps1::*now*
   :next-event sys.cps1::*next-event*
   :insns sys.cps1::*insns*

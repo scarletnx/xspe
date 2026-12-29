@@ -138,8 +138,8 @@
     (if (and (< a #xA0000000) (logbitp 11 *cache-ctl*) (or (< p #x800000) (>= p #x1FC00000)))
         (let ((n (r3k-icache-fetch *itag* p (if (= (bit-field *cache-ctl* 8 2) 0) 1 0))))
           (declare (type u32 n))
-          (+ 1 (* n (if (< p #x800000) 1 word))))
-        (if (or (< p #x800000) (and (>= p #x1F801000) (< p #x1F803000))) (+ 1 word) word))))
+          (wrap 32 (+ 1 (* n (if (< p #x800000) 1 word)))))
+        (if (or (< p #x800000) (and (>= p #x1F801000) (< p #x1F803000))) (wrap 32 (+ 1 word)) word))))
 
 (defun fetch-run-cycles (a p n)
   "the cycles each of the N instructions from virtual A, physical P in RAM, costs to fetch and run when that is

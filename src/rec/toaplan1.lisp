@@ -7,8 +7,6 @@
   :step sys.toaplan1::tp1-step
   :step-block sys.toaplan1::tp1-step-block
   :peek16 sys.toaplan1::tp1-peek16
-  :cycles sys.toaplan1::tp1-cycles
-  :bus-clocks sys.toaplan1::+bus-clocks+
   :now sys.toaplan1::*now*
   :next-event sys.toaplan1::*next-event*
   :insns sys.toaplan1::*insns*

@@ -1,10 +1,9 @@
 ;;;; ps1.lisp - the PS1's R3000A recompiled: its code and RAM in the map, the time that its instructions take.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1283): what a fetch, a load and a busy unit take, functions here. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; The machine's part of the R3000A's recompiler (the MIPS glue is mips.lisp, loaded before this). A recompiled run is
 ;;;; the interpreter's run instruction for instruction, its time too (src/sys/ps1/sched.lisp): DEFINE-REC-MACHINE's
-;;;; :costs, guest.lisp.
+;;;; :costs derived from :SYS.PS1's DEFINE-ACCESS-COSTS (src/core/accesscost.lisp).
 ;;;;
 ;;;;  - Code. A block runs from RAM's first 2 MiB through KUSEG (00000000h), KSEG0 (80000000h) or KSEG1 (A0000000h). A
 ;;;;    write to a line that a block was made from (any RAM-WRITE: the CPU, DMA, the HLE BIOS) drops it before the next
@@ -39,15 +38,13 @@
     (sys.ps1::ps1-cpu-step cpu))
   nil)
 
-(define-rec-machine :sys.ps1 isa.mips::r3000a
-  :step isa.mips::r3000a-step :steps sys.ps1::ps1-cpu-run :insns sys.ps1::*insns* :takes isa.mips::r3000a-take-exception
-  :costs (:one ps1-rec-step :now sys.ps1::*now* :next-event sys.ps1::*next-event* :each sys.ps1::*cpi*
-          :fetch (sys.ps1::fetch-cycles sys.ps1::fetch-run-cycles 7 sys.ps1::fetch-line-cycles) :load 6
-          :waits (45 isa.mips::r3k-reads-hilo isa.mips::r3k-waits-gte)
-          :record (sys.ps1::*fetch-cycles* sys.ps1::*data-cycles* sys.ps1::*fetch-word*) :charge sys.ps1::ps1-cpu-charge)
-  :inside (:below #xC0000000 :mask #x1FFFFFFF :ranges ((0 #x800000) (#x1F800000 #x400)))   ; RAM's mirrors, the scratchpad
-  :pending ((logbitp 16 (aref (isa.mips::mips-cop0 cpu) 12)) (> sys.ps1::*dma-busy-until* sys.ps1::*now*)
-            (isa.mips::r3000a-interrupt-pending-p cpu)))
+(with-access-costs (:sys.ps1 :one ps1-rec-step :next-event sys.ps1::*next-event*)
+  (define-rec-machine :sys.ps1 isa.mips::r3000a
+    :step isa.mips::r3000a-step :steps sys.ps1::ps1-cpu-run :insns sys.ps1::*insns* :takes isa.mips::r3000a-take-exception
+    :costs :access-costs
+    :inside (:below #xC0000000 :mask #x1FFFFFFF :ranges ((0 #x800000) (#x1F800000 #x400)))   ; RAM's mirrors, the scratchpad
+    :pending ((logbitp 16 (aref (isa.mips::mips-cop0 cpu) 12)) (> sys.ps1::*dma-busy-until* sys.ps1::*now*)
+              (isa.mips::r3000a-interrupt-pending-p cpu))))
 
 (defun sys.ps1::ps1-run-bucket ()
   "the time bucket that PS1-RUN bills CPU execution to: :cpu when JIT is active, :step under --interp"

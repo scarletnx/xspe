@@ -18,6 +18,7 @@ if(NOT XSPE_MACHINE_INTERP)
 endif()
 if(xspe_rec_pairs)
     list(APPEND XSPE_LISP
+        ${XSPE_CORE_ACCESSCOST}
         ${CMAKE_CURRENT_LIST_DIR}/package.lisp
         ${CMAKE_CURRENT_LIST_DIR}/regmap.lisp)
     foreach(p ${xspe_rec_pairs})

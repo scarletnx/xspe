@@ -7,8 +7,6 @@
   :step sys.cave::cave-step
   :step-block sys.cave::cave-step-block
   :peek16 sys.cave::cave-peek16
-  :cycles sys.cave::cave-cycles
-  :bus-clocks sys.cave::+bus-clocks+
   :now sys.cave::*now*
   :next-event sys.cave::*next-event*
   :insns sys.cave::*insns*

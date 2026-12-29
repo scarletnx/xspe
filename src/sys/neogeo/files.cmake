@@ -9,6 +9,7 @@ endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_NEOGEO_MODEL_FILES}
+    ${XSPE_CORE_ACCESSCOST}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
     ${XSPE_CORE_DEVREG}

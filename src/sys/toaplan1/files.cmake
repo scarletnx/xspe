@@ -6,6 +6,7 @@
 # flat / TP1! bundle loader (loader.lisp), picture hash (present.lisp), and loop (loop.lisp).
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_ACCESSCOST}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${XSPE_CORE_BUSMAP}

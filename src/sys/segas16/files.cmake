@@ -2,6 +2,7 @@
 # Sega System 16B 16-bit arcade board (src/sys/segas16/README.md, package SYS.SEGAS16).
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_ACCESSCOST}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/video.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp

@@ -74,14 +74,15 @@
 
 ;; WAITCNT: bits 0-1 the save memory's waits, 2-3 and 4 the cartridge's first window's, 5-6 and 7 the second's, 8-9
 ;; and 10 the third's. The save memory's bus is 8 bits wide, and a wider access of it moves one byte, once
-(define-access-costs (waitcnt-set v)
-  ((0 1 3 4 7 16) :bus 32 :first 0                 :next 0)
-  ((2)            :bus 16 :first 2                 :next 2)
-  ((5 6)          :bus 16 :first 0                 :next 0)
-  ((8 9)          :bus 16 :first (2 2 (4 3 2 8))   :next (4 1 (2 1))  :window #x20000)
-  ((10 11)        :bus 16 :first (5 2 (4 3 2 8))   :next (7 1 (4 1))  :window #x20000)
-  ((12 13)        :bus 16 :first (8 2 (4 3 2 8))   :next (10 1 (8 1)) :window #x20000)
-  ((14 15)        :bus 32 :first (0 2 (4 3 2 8))   :next (0 2 (4 3 2 8))))
+(define-access-costs :regions :set (waitcnt-set v) :on-change (fetch-costs-gone)
+  :entries
+  (((0 1 3 4 7 16) :bus 32 :first 0                 :next 0)
+   ((2)            :bus 16 :first 2                 :next 2)
+   ((5 6)          :bus 16 :first 0                 :next 0)
+   ((8 9)          :bus 16 :first (2 2 (4 3 2 8))   :next (4 1 (2 1))  :window #x20000)
+   ((10 11)        :bus 16 :first (5 2 (4 3 2 8))   :next (7 1 (4 1))  :window #x20000)
+   ((12 13)        :bus 16 :first (8 2 (4 3 2 8))   :next (10 1 (8 1)) :window #x20000)
+   ((14 15)        :bus 32 :first (0 2 (4 3 2 8))   :next (0 2 (4 3 2 8)))))
 
 (declaim (type u32 *bus-next*))
 (defparameter *bus-next* 0)              ; the address after the last access: the next one there is sequential

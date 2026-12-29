@@ -33,10 +33,13 @@
   (declare (type u32 addr phys n) (ignore addr phys))
   (logior (ash n 9) 256 1))
 
-(defun ps1-cpu-charge (cpu)
-  (declare (type mips cpu) (ignore cpu))
-  (setq *now* (+ *now* 1))
-  nil)
+(define-access-costs :pipeline :key :sys.ps1
+  :clock *now*
+  :each *cpi*
+  :record (*fetch-cycles* *data-cycles* *fetch-word*)
+  :fetch (:one fetch-cycles :run fetch-run-cycles :most 7 :line fetch-line-cycles)
+  :load 6
+  :charge (ps1-cpu-charge (cpu mips)))
 
 (defun ps1-cpu-step (cpu)
   (declare (type mips cpu))

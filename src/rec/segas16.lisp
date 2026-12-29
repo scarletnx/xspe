@@ -7,8 +7,6 @@
   :step sys.segas16::s16-step
   :step-block sys.segas16::s16-step-block
   :peek16 sys.segas16::s16-peek16
-  :cycles sys.segas16::s16-cycles
-  :bus-clocks sys.segas16::+bus-clocks+
   :now sys.segas16::*now*
   :next-event sys.segas16::*next-event*
   :insns sys.segas16::*insns*

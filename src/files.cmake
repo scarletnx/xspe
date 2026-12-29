@@ -264,6 +264,8 @@ set(XSPE_CORE ${XSPE_LISP})
 set(XSPE_STEPS ${CMAKE_CURRENT_LIST_DIR}/core/step.lisp ${CMAKE_CURRENT_LIST_DIR}/core/span.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/bytestep.lisp ${CMAKE_CURRENT_LIST_DIR}/core/crypto/shastep.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/crypto/crcstep.lisp ${CMAKE_CURRENT_LIST_DIR}/core/crypto/adlerstep.lisp)
+# a machine's memory, bus and pipeline access costs, declared once (core/accesscost.lisp): no plan search reads it
+set(XSPE_CORE_ACCESSCOST ${CMAKE_CURRENT_LIST_DIR}/core/accesscost.lisp)
 # the registers of devices, each declared once (core/devreg.lisp): the machines and devices that use it name it, and no
 # plan search reads it
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
@@ -574,7 +576,7 @@ foreach(area ${xspe_areas})
     elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
-        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT})
+        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT})
         list(REMOVE_DUPLICATES XSPE_LISP)
         # an area with an ISA's name (dev/audio/spu, the sound chips' voices, beside isa/spu, the Cell's SPU)
         # takes its folder's name in front, XSPE_DEV_AUDIO_SPU: XSPE_SPU stays the ISA's files
