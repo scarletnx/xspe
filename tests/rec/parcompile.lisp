@@ -2,6 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Lowered to C with threads.c (8 host threads: 4 PPU + 4 SPU concurrently):
+;;;;   Phase 0: while the main thread has its switch of the cold end off, as it has while it writes one,
+;;;;            8 threads read theirs: on.
 ;;;;   Phase 1: 4 PPU threads compile 4 disjoint 64-block programs (256 distinct PPU blocks)
 ;;;;            while 4 SPU threads compile 4 distinct SPU programs concurrently — exercising
 ;;;;            lock-free parallel Pass 1 + Pass 2 + vector placement + emit across both
@@ -146,6 +148,8 @@
 (defparameter *pc-spu-zero* (isa.spu:make-spu))
 (defparameter *pc-spu-ran* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *pc-phase* 1)
+(declaim (type (simple-array u8 (8)) *pc-cold-on*))
+(defparameter *pc-cold-on* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun pc-ppu-cpu (i)
   (declare (type u32 i))
@@ -188,6 +192,7 @@
 (define-entry rec-thread-body "rec_thread_body" (tid)
   (declare (type u32 tid))
   (cond
+    ((= *pc-phase* 0) (setf (aref *pc-cold-on* tid) *rec-tcold-on*))
     ((< tid 4)
      (let ((cpu (pc-ppu-cpu tid)))
        (cond
@@ -244,6 +249,16 @@
     ok))
 
 (define-entry main "main" ()
+  ;; Phase 0: each thread has its own switch of the cold end
+  (setq *pc-phase* 0 *rec-tcold-on* 0)
+  (host-test-threads 8)
+  (setq *rec-tcold-on* 1)
+  (let ((on 0))
+    (declare (type u32 on))
+    (dotimes (i 8) (setq on (+ on (aref *pc-cold-on* i))))
+    (host-write-string "phase0: the cold end's switch is on in ") (host-write-udec on)
+    (host-write-string " of 8 threads while it is off in this one") (host-newline))
+
   ;; Phase 1: 4 disjoint PPU programs + 4 distinct SPU jobs compiled and run concurrently
   (pc-load-ppu (+ +pc-ppu-disj-base+ (* 0 +pc-ppu-disj-stride+)) *pc-ppu-d0*)
   (pc-load-ppu (+ +pc-ppu-disj-base+ (* 1 +pc-ppu-disj-stride+)) *pc-ppu-d1*)
