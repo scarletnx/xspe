@@ -26,6 +26,17 @@ fdiv: cases 1476, differ 0
 ffma: cases 1476, differ 0
 ffma edges and 10x10x10 specials: cases 1027, differ 0
 ffma non-const grv ops: 289
+fmul in integers (operations 94): cases 9417, differ 0
+fmul toward zero in integers (operations 77): cases 9214, differ 0
+fadd in integers (operations 231): cases 12892, differ 0
+fadd toward zero in integers (operations 199): cases 12909, differ 0
+ffma in integers (operations 262): cases 9367, differ 0
+ffma toward zero in integers (operations 230): cases 9282, differ 0
+feq in integers (operations 13): cases 13352, differ 0
+flt in integers (operations 13): cases 13352, differ 0
+fle in integers (operations 14): cases 13352, differ 0
+fmin in integers (operations 35): cases 13352, differ 0
+fmax in integers (operations 34): cases 13352, differ 0
 frcp: cases 826, differ 0
 fsqrt: cases 826, differ 0
 fsqrt at squares, midpoints' squares, subnormals' leading bits and the significand's ends: cases 1410, differ 0

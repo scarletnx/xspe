@@ -15,7 +15,7 @@
 ;;; another is refused with the translator's reason (a branch: flow, step 9d). The float policy is the build's mode's (step 9's Q4): mle and lle are exact, hle is
 ;;; any NaN. Float control execution modes are gated on the build device's float32 properties so a shader
 ;;; never declares DenormFlushToZero or DenormPreserve where the device lacks it. Where the build's device has VK_KHR_shader_fma, shaderFmaFloat32 and shaderFmaFloat64 are queried apart so FFMA and DFMA
-;;; each use OpFmaKHR only where the device supports that precision ([SPVFMA]). Without it, mle has no plan for that precision's FMA, and hle takes it as the
+;;; each use OpFmaKHR only where the device supports that precision ([SPVFMA]). Without it, mle and lle do FFMA in integers and have no plan for DFMA, and hle takes it as the
 ;;; rounded product, then the rounded sum (spv.lisp, FLOAT-RELAX).
 
 (defmacro mx-sm53-define-handle-tracker ()

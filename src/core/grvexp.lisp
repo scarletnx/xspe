@@ -78,18 +78,30 @@
 (defgrv-expand "fmin2" (a b) (if (= a b) a (grv "select" (grv "flt" b a) b a)))
 (defgrv-expand "fmax2" (a b) (if (= a b) a (grv "select" (grv "flt" a b) b a)))
 
-(defun grvx-minmax (a b max)
+(defun grvx-fcmp (a b op)
+  "binary32 A = B (OP 0), A < B (1) or A <= B (2), 0 on a NaN, of integer kinds: subnormals count on every host"
+  (declare (type u32 a b op))
+  (flet ((key (x) (grv "select" (grv "slt" x (gx 0)) (grv "sub" (gx #x80000000) x) x)) ; in signed order, -0 with +0
+         (num (x) (grv "ule" (grv "and" x (gx #x7FFFFFFF)) (gx #x7F800000))))
+    (let ((ka (key a)) (kb (key b)))
+      (declare (type u32 ka kb))
+      (grv "band" (grv "band" (num a) (num b))
+           (case op (0 (grv "eq" ka kb)) (1 (grv "slt" ka kb)) (t (grv "bnot" (grv "slt" kb ka))))))))
+
+(defun grvx-minmax (a b max &optional (soft 0))
   "IEEE 754-2008 minNum (MAX 0) or maxNum (1) as the core's: a quiet NaN gives the other operand, a signaling NaN
-   or two NaNs the kit's quiet NaN; of two equal values the sign's -0 below +0 (their bits' or, their bits' and)"
-  (declare (type u32 a b max))
+   or two NaNs the kit's quiet NaN; of two equal values the sign's -0 below +0 (their bits' or, their bits' and).
+   SOFT 1: compared in integers"
+  (declare (type u32 a b max soft))
   (flet ((nan (x) (grv "ult" (gx #x7F800000) (grv "and" x (gx #x7FFFFFFF))))
          (quiet (x) (grv "ne" (grv "and" x (gx #x400000)) (gx 0))))
     (let* ((an (nan a)) (bn (nan b))
            (bad (grv "bor" (grv "band" an bn)
                      (grv "bor" (grv "band" an (grv "bnot" (quiet a))) (grv "band" bn (grv "bnot" (quiet b))))))
-           (pick (if (= max 1) (grv "select" (grv "flt" a b) b a) (grv "select" (grv "flt" b a) b a)))
-           (same (grv "select" (grv "feq" a b) (if (= max 1) (grv "and" a b) (grv "or" a b)) pick)))
-      (declare (type u32 an bn bad pick same))
+           (less (cond ((= soft 1) (if (= max 1) (grvx-fcmp a b 1) (grvx-fcmp b a 1))) ((= max 1) (grv "flt" a b)) (t (grv "flt" b a))))
+           (pick (grv "select" less b a))
+           (same (grv "select" (if (= soft 1) (grvx-fcmp a b 0) (grv "feq" a b)) (if (= max 1) (grv "and" a b) (grv "or" a b)) pick)))
+      (declare (type u32 an bn bad less pick same))
       (grv "select" bad (gx #x7FC00000) (grv "select" an b (grv "select" bn a same))))))
 
 ;; minNum and maxNum, for a host whose min and max differ on NaNs or zeros
@@ -430,9 +442,9 @@
 
 ;;; ---- fused multiply-add
 
-(defun grvx-ffma (a b c)
-  "A * B + C, binary32, single rounding to nearest even, of u32 integer kinds"
-  (declare (type u32 a b c))
+(defun grvx-ffma (a b c &optional (rz 0))
+  "A * B + C, binary32, a single rounding to nearest even (RZ 1: toward zero), of u32 integer kinds"
+  (declare (type u32 a b c rz))
   (let* ((sa (grv "and" a (gx #x80000000))) (sb (grv "and" b (gx #x80000000))) (sc (grv "and" c (gx #x80000000)))
          (sp (grv "xor" sa sb))
          (aa (grv "and" a (gx #x7FFFFFFF))) (ab (grv "and" b (gx #x7FFFFFFF))) (ac (grv "and" c (gx #x7FFFFFFF)))
@@ -541,11 +553,11 @@
          (rb (grv "ne" (grv "and" m2 (gx 2)) (gx 0)))
          (st2 (grv "bor" st1 (grv "ne" (grv "and" m2 (gx 1)) (gx 0))))
          (up (grv "band" rb (grv "bor" st2 (grv "ne" (grv "and" mant (gx 1)) (gx 0)))))
-         (mr (grv "add" mant (grvx-sel up (gx 1) (gx 0))))
+         (mr (if (= rz 1) mant (grv "add" mant (grvx-sel up (gx 1) (gx 0)))))
          (bits (grv "add" (grv "shl" (grvx-sel tiny (gx 0) (grv "sub" ne (gx 1))) (gx 23)) mr))
          (ovf (grv "bor" (grv "band" (grv "bnot" tiny) (grv "slt" (gx 254) ne))
                    (grv "ule" (gx #x7F800000) bits)))
-         (fin (grv "or" s-top (grvx-sel ovf (gx #x7F800000) bits))))
+         (fin (grv "or" s-top (grvx-sel ovf (gx (if (= rz 1) #x7F7FFFFF #x7F800000)) bits))))
     (declare (type u32 sa sb sc sp aa ab ac nan-a nan-b nan-c inf-a inf-b inf-c zero-a zero-b zero-c
                    inf-p zero-p nan inf inf-s ma ea mb eb mc-raw ec-raw mc a0 a1 b0 b1 p0 pm p2 t0 lo24 hi24
                    p-big ep p-hi p-lo c-hi c-lo ec ep-gt ep-eq hi-gt hi-eq p-ge-c b-hi b-lo l-hi l-lo
@@ -559,6 +571,57 @@
                                   (grvx-sel res-zero (gx 0) fin))))))
 
 (defgrv-expand-bounded "ffma" (a b c) (grvx-ffma a b c))
+
+;;; ---- a product and a sum in integers, for a host that may flush subnormals or cannot round toward zero
+;;; (src/core/grv.lisp, GRV-GPU-SOFT-TILES; the kinds "fmul" and "fadd" stay the host's own)
+
+(defun grvx-fmul (a b rz)
+  "A * B, binary32, rounded to nearest even (RZ 1: toward zero), of integer kinds"
+  (declare (type u32 a b rz))
+  (let* ((s (grv "and" (grv "xor" a b) (gx #x80000000)))
+         (aa (grv "and" a (gx #x7FFFFFFF))) (ab (grv "and" b (gx #x7FFFFFFF)))
+         (inf-a (grv "eq" aa (gx #x7F800000))) (inf-b (grv "eq" ab (gx #x7F800000)))
+         (zero-a (grv "eq" aa (gx 0))) (zero-b (grv "eq" ab (gx 0)))
+         (nan (grv "bor" (grv "bor" (grv "ult" (gx #x7F800000) aa) (grv "ult" (gx #x7F800000) ab))
+                   (grv "bor" (grv "band" inf-a zero-b) (grv "band" zero-a inf-b))))
+         (ma (grvx-norm aa)) (ea *grvx-e*)
+         (mb (grvx-norm ab)) (eb *grvx-e*)
+         ;; the 48-bit product by MB's bytes (24 x 8 bits fit a word): HI its bits 16 to 47, in [2^30, 2^32)
+         (p0 (grv "mul" ma (grv "and" mb (gx 255))))
+         (p1 (grv "add" (grv "mul" ma (grv "and" (grv "shr" mb (gx 8)) (gx 255))) (grv "shr" p0 (gx 8))))
+         (hi (grv "add" (grv "mul" ma (grv "shr" mb (gx 16))) (grv "shr" p1 (gx 8))))
+         (big (grvx-sel (grv "slt" hi (gx 0)) (gx 1) (gx 0)))
+         ;; the biased exponent; V below 2^30, its bit 0 sticky, so that a shift of 31 stands for every longer one
+         (e (grv "add" (grv "sub" (grv "add" ea eb) (gx 127)) big))
+         (v (if (= rz 1)
+                (grv "shr" hi (gx 2))
+                (grv "or" (grv "shr" hi (gx 2))
+                     (grvx-sel (grv "eq" (grv "or" (grv "and" hi (gx 3)) (grv "and" (grv "or" p0 p1) (gx 255))) (gx 0))
+                               (gx 0) (gx 1)))))
+         ;; a subnormal result: 1 - E places more
+         (tiny (grv "slt" e (gx 1)))
+         (sh1 (grv "add" (grv "add" big (gx 5)) (grvx-sel tiny (grv "sub" (gx 1) e) (gx 0))))
+         (sh (grvx-sel (grv "ult" sh1 (gx 31)) sh1 (gx 31)))
+         (q (grv "shr" v sh))
+         ;; up where the bits shifted out, one more for an odd Q, pass a half
+         (mr (if (= rz 1)
+                 q
+                 (let* ((rem (grv "and" v (grv "sub" (grv "shl" (gx 1) sh) (gx 1))))
+                        (half (grv "shl" (gx 1) (grv "sub" sh (gx 1)))))
+                   (declare (type u32 rem half))
+                   (grv "add" q (grvx-sel (grv "ult" half (grv "add" rem (grv "and" q (gx 1)))) (gx 1) (gx 0))))))
+         ;; the exponent field below the significand's unit bit: E - 1 (381 at most: no wrap), or 0 for a subnormal
+         (bits (grv "add" (grv "shl" (grvx-sel tiny (gx 0) (grv "sub" e (gx 1))) (gx 23)) mr))
+         (fin (grv "or" s (grvx-sel (grv "ule" (gx #x7F800000) bits) (gx (if (= rz 1) #x7F7FFFFF #x7F800000)) bits))))
+    (declare (type u32 s aa ab inf-a inf-b zero-a zero-b nan ma ea mb eb p0 p1 hi big e v tiny sh1 sh q mr bits fin))
+    (grvx-sel nan (gx #x7FC00000)
+              (grvx-sel (grv "bor" inf-a inf-b) (grv "or" s (gx #x7F800000))
+                        (grvx-sel (grv "bor" zero-a zero-b) s fin)))))
+
+(defun grvx-fadd (a b rz)
+  "A + B, binary32, rounded to nearest even (RZ 1: toward zero), of integer kinds: A * 1 + B, whose product folds"
+  (declare (type u32 a b rz))
+  (grvx-ffma a (gx #x3F800000) b rz))
 
 ;;; ---- square root
 

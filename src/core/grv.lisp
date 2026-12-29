@@ -2375,9 +2375,9 @@
           (t nil)))
 
   (defun grv-gpu-cost (op kind)
-    "Uniform tile cost for host-neutral core:grv selection (zero cost for bitcast identity)."
+    "Uniform tile cost for host-neutral core:grv selection (zero for bitcast identity, a float operation in integers dear)."
     (declare (ignore kind))
-    (if (eq op :bitcast) 0 1))
+    (cond ((eq op :bitcast) 0) ((and (consp op) (eq (car op) :soft)) 80) (t 1)))
 
   (defun grv-gpu-i2f-alternatives (expr kind)
     "Widen sub-32-bit signed integers in int-to-f to 32-bit sext so i2f/i2d match."
@@ -2423,6 +2423,41 @@
       (:grv-gpu-float-flush-fma64 :grv-gpu-float-swflush-fma64)
       (:grv-gpu-float-flush-fma :grv-gpu-float-swflush-fma)
       (otherwise h)))
+
+  (defun grvxl-exact-hosts (hosts device-modes)
+    "HOSTS as a device of DEVICE-MODES can take them. The software-flushing counterparts of the exact ones are last: they
+     alone take a program that flushes in one operation and not in another, or rounds toward zero."
+    (append (if (member :denorm-flush device-modes) hosts (remove-if-not (lambda (h) (eq h (grvxl-swflush-host h))) hosts))
+            (loop for h in hosts for sw = (grvxl-swflush-host h) unless (eq h sw) collect sw)))
+
+  (defun grv-gpu-soft-tiles (fenv)
+    "The tiles of a software-flushing FENV that are integer kinds (grvexp.lisp): (op rkind params okinds body) each.
+     Words in and out: nothing is flushed (the elementary functions' expansions keep their bounds on a host that flushes).
+     :f32: flushed, where the host has no form (toward zero, a fused FFMA)."
+    (when (eq (getf fenv :denorm) :swflush)
+      (append (loop for k in '("frcp" "fsqrt" "frsq" "fex2" "flg2" "fsin" "fcos")
+                    collect (list k :u32 '(a) '(:u32) (grv-kind-prop k :body)))
+              (loop for (k rk op n) in '(("feq" :bool :fcmp 0) ("flt" :bool :fcmp 1) ("fle" :bool :fcmp 2)
+                                         ("fmin" :u32 :minmax 0) ("fmax" :u32 :minmax 1))
+                    collect (list (list :soft op n) rk '(a b) '(:u32 :u32) (grv-kind-prop k :body)))
+              (loop for (op fn . params) in '((:fadd fadd a b) (:fmul fmul a b) (:ffma ffma a b c))
+                    append (loop for rm in '(:rne :rtz) for rz from 0
+                                 append (loop for k in '(:u32 :f32)
+                                              when (or (eq k :u32) (= rz 1)
+                                                       (and (eq op :ffma) (not (member (getf fenv :fma :unset) '(:unset t :f32)))))
+                                                collect (list (list :soft op rz) k params (mapcar (constantly k) params)
+                                                              `(,fn :f32 ,rm ,@params))))))))
+
+  (defun grvxl-call-form (op args)
+    "The call that makes the node of a tile OP which one of core's functions of nodes gives, on ARGS, or NIL."
+    (let ((f (case op
+               (:fdaz 'grvxl-flush-f32) (:ubfe32 'grvxl-ubfe32) (:ibfe32 'grvxl-ibfe32) (:bfi 'grvxl-bfi)
+               (:umulhi 'grvxl-umulhi) (:smulhi 'grvxl-smulhi))))
+      (cond (f (cons f args))
+            ((and (consp op) (eq (car op) :soft))
+             `(,(ecase (second op) (:fadd 'grvx-fadd) (:fmul 'grvx-fmul) (:ffma 'grvx-ffma) (:fcmp 'grvx-fcmp)
+                  (:minmax 'grvx-minmax))
+               ,@args ,(third op) ,@(when (eq (second op) :minmax) '(1)))))))
 
   (defun grvxl-needs-swflush-p (entry device-modes)
     "True when translator ENTRY needs software binary32 subnormal flushing at run time."
@@ -2600,7 +2635,7 @@
                 grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim
                 grvxl-tex-invalid-p grvxl-array-at-cbank
                 grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
-                grv-gpu-float-kind-sig grvxl-denorm-flush-p grvxl-swflush-host grvxl-needs-swflush-p grvxl-host-specs
+                grv-gpu-float-kind-sig grvxl-denorm-flush-p grvxl-exact-hosts grv-gpu-soft-tiles grvxl-call-form grvxl-needs-swflush-p grvxl-host-specs
                 grvxl-modes grvxl-array-banks grvxl-array-cost
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
                 grv-gpu-int-extra-tiles grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles

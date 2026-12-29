@@ -9,7 +9,8 @@
 ;;;; popcnt, clz; ubfe and ibfe at every offset and count to 40) on edge values and random ones, where the kind is
 ;;;; defined. h2f on every 16-bit pattern, f2h at halves and the midpoints between them. fsqrt also at squares,
 ;;;; either side of a midpoint's square, each subnormal's leading bit and the significand's ends. f2i also against
-;;;; values written down here, at the ends of i32's range.
+;;;; values written down here, at the ends of i32's range. The product, sum, FFMA and comparisons that a host without the denormal mode
+;;;; or the rounding gets (GRVX-FMUL and the others of GRV-GPU-SOFT-TILES) against core's own, to nearest and toward zero.
 
 (in-package :isel)
 
@@ -337,6 +338,78 @@
       (host-write-udec (- *grv-n* n0))
       (host-newline))))
 
+(defmacro gx-ref (op rm a b c)
+  "core's OP (0 fmul, 1 fadd, 2 ffma, 3 feq, 4 flt, 5 fle, 6 the minimum, 7 the maximum) on A B C, rounded as RM"
+  `(case ,op (0 (fmul :f32 ,rm ,a ,b)) (1 (fadd :f32 ,rm ,a ,b)) (2 (ffma :f32 ,rm ,a ,b ,c))
+     (3 (feq :f32 ,a ,b)) (4 (flt :f32 ,a ,b)) (5 (fle :f32 ,a ,b))
+     (6 (wrap 32 (grv-fold (grv-kind "fmin") ,a ,b 0))) (t (wrap 32 (grv-fold (grv-kind "fmax") ,a ,b 0)))))
+
+(defun gx-soft-node (op rz a b c)
+  "the integer form of GX-REF's OP on the nodes A B C"
+  (declare (type u32 op rz a b c))
+  (the u32 (case op (0 (core::grvx-fmul a b rz)) (1 (core::grvx-fadd a b rz)) (2 (core::grvx-ffma a b c rz))
+             ((3 4 5) (core::grvx-fcmp a b (- op 3))) (t (core::grvx-minmax a b (- op 6) 1)))))
+
+(defun gx-soft-one (op rz a b c)
+  "1 when the integer form of OP on A B C, rounded to nearest (RZ 0) or toward zero (1), is core's value"
+  (declare (type u32 op rz a b c))
+  (when (> *grv-n* 60000) (grv-reset))
+  (let* ((ca (grv "const" :imm a)) (cb (grv "const" :imm b)) (cc (grv "const" :imm c))
+         (x (gx-soft-node op rz ca cb cc))
+         (want (if (= rz 1) (gx-ref op :rtz a b c) (gx-ref op :rne a b c))))
+    (declare (type u32 ca cb cc x want))
+    (if (and (grv-const-p x) (= want (grv-imm-of x)))
+        1
+        (progn
+          (host-write-string "  differs: ") (host-write-hex a 8) (host-write-string " ") (host-write-hex b 8)
+          (host-write-string " ") (host-write-hex c 8) (host-write-string " got ") (host-write-hex (gx-value x) 8)
+          (host-write-string " want ") (host-write-hex want 8) (host-newline)
+          0))))
+
+(defun gx-soft (name op rz)
+  "OP's integer form on every pair of the specials, on random words, on factors of 12 bits (exact products, ties) and
+   at each distance around the ends of the exponent's range: one line, with the nodes it makes of operands not known"
+  (declare (type string name) (type u32 op rz))
+  (let ((cases 0) (bad 0) (n0 0))
+    (declare (type u32 cases bad n0))
+    (flet ((one (a b c)
+             (declare (type u32 a b c))
+             (setq cases (+ cases 1) bad (+ bad (- 1 (gx-soft-one op rz a b c))))))
+      (dotimes (i 26)
+        (dotimes (j 26)
+          (one (aref *gx-special* i) (aref *gx-special* j) (gx-rnd))
+          (one (aref *gx-special* i) (aref *gx-special* j) (aref *gx-special* (mod (gx-rnd) 26)))))
+      (dotimes (i (* 20 *gx-n*)) (one (gx-rnd) (gx-rnd) (gx-rnd)))
+      (dotimes (i (* 40 *gx-n*))
+        ;; for a sum exponents 0 to 30 apart; for a product the sum of the exponents 90 to 160 (subnormal below 127)
+        ;; or 370 to 390 (past the largest from 382); every other pair with 12-bit significands
+        (let* ((ea (+ 1 (mod (gx-rnd) 254)))
+               (eb (if (and (/= op 0) (/= op 2)) (+ ea (mod (gx-rnd) (if (= op 1) 31 2))) (- (if (= (logand i 2) 0) (+ 90 (mod (gx-rnd) 71)) (+ 370 (mod (gx-rnd) 21))) ea)))
+               (m (if (= (logand i 1) 0) #x807FFFFF #x807FF000)))
+          (declare (type s32 ea eb) (type u32 m))
+          (when (<= 0 eb 254)
+            (one (logior (logand (gx-rnd) m) (ash ea 23)) (logior (logand (gx-rnd) m) (ash eb 23))
+                 (gx-near (max 0 (- (+ ea eb) 127))))))))
+    (grv-reset)
+    (let ((a (grv "param" :imm 0)) (b (grv "param" :imm 1)) (c (grv "param" :imm 2)))
+      (declare (type u32 a b c))
+      (setq n0 *grv-n*)
+      (grv-root (gx-soft-node op rz a b c)))
+    (grv-dead)
+    (let ((live 0))
+      (declare (type u32 live))
+      (loop for y from n0 below *grv-n*
+            do (when (and (grv-live-p y) (not (grv-const-p y))) (setq live (+ live 1))))
+      (host-write-string name)
+      (host-write-string " in integers (operations ")
+      (host-write-udec live)
+      (host-write-string "): cases ")
+      (host-write-udec cases)
+      (host-write-string ", differ ")
+      (host-write-udec bad)
+      (host-newline))
+    (grv-reset)))
+
 (defun gx-test ()
   (grv-reset)
   (gx-int-kind "udiv" (grv-kind "udiv") 2)
@@ -379,6 +452,17 @@
   (gx-kind "fdiv" (grv-kind "fdiv") 2)
   (gx-kind "ffma" (grv-kind "ffma") 3)
   (gx-ffma-edges)
+  (gx-soft "fmul" 0 0)
+  (gx-soft "fmul toward zero" 0 1)
+  (gx-soft "fadd" 1 0)
+  (gx-soft "fadd toward zero" 1 1)
+  (gx-soft "ffma" 2 0)
+  (gx-soft "ffma toward zero" 2 1)
+  (gx-soft "feq" 3 0)
+  (gx-soft "flt" 4 0)
+  (gx-soft "fle" 5 0)
+  (gx-soft "fmin" 6 0)
+  (gx-soft "fmax" 7 0)
   (gx-kind "frcp" (grv-kind "frcp") 1)
   (gx-kind "fsqrt" (grv-kind "fsqrt") 1)
   (gx-sqrt-operands)
