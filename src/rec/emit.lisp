@@ -868,6 +868,12 @@
         *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
   nil)
 
+(declaim (notinline rec-fm-quiet))
+(defun rec-fm-quiet ()
+  "the instruction begun is written as code that touches no guest memory, so no fault can be in it: for a build with
+   the page faults' side table (block.lisp, DEFINE-REC-FAULT-MAP)"
+  nil)
+
 (defun rec-reserve (r)
   "scratch register R stays taken across the next emitter's start"
   (declare (type u8 r))

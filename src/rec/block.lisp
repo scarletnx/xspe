@@ -260,6 +260,9 @@
 (defparameter *rec-resets-region* 0 "resets because a block did not fit in the region")
 (defparameter *rec-resets-table* 0 "resets because the table was half full")
 (defparameter *rec-resets-local* 0 "resets because a local code table was full (lcode.lisp)")
+(declaim (type u64 *rec-resets-fault-map*) (type u32 *rec-reset-mapped*))
+(defparameter *rec-resets-fault-map* 0 "resets because the page faults' side table was full (DEFINE-REC-FAULT-MAP)")
+(defparameter *rec-reset-mapped* 0 "the table's blocks at the last reset for that side table")
 (defparameter *rec-resets-cells* 0
   "resets because a block took a link cell again while an exit with no key test lived (*rec-cells-once*)")
 (defparameter *rec-reset-used* 0 "the region's bytes in use at the last reset for the region")
@@ -341,7 +344,10 @@
   nil)
 
 (defmacro define-rec-fault-map ()
-  "sorted per-block host-offset -> guest-PC and live-alias side-table for exact mid-block page-fault contexts"
+  "sorted per-block host-offset -> guest-PC and live-alias side-table for exact mid-block page-fault contexts. It holds
+   the instructions whose code may touch guest memory (REC-FM-QUIET), the aliases live at one of them, and no block
+   without one. It has a place for every block the table holds, and eight instructions and four aliases for each: full
+   before the table is, it drops every block too, and says so (REC-FULL-CAUSE)"
   (let* ((blocks (ash 1 (- (rec-slot-bits-value) 1)))
          (insns (* 8 blocks))
          (aliases (* 4 blocks))
@@ -355,12 +361,13 @@
                 (type (simple-array u8 (,blocks)) *rec-fm-in* *rec-fm-an* *rec-fm-vn*)
                 (type (simple-array u32 (,insns)) *rec-fm-ioff* *rec-fm-ivalid* *rec-fm-ivvalid*)
                 (type (simple-array u16 (,insns)) *rec-fm-idpc*)
+                (type (simple-array u8 (,insns)) *rec-fm-iidx*)
                 (type (simple-array u16 (,aliases)) *rec-fm-alias* *rec-fm-vreg*)
                 (type (simple-array u32 (,aliases)) *rec-fm-voff*)
-                (type u32 *rec-fm-n* *rec-fm-in-used* *rec-fm-al-used* *rec-fm-val-used*)
+                (type u32 *rec-fm-n* *rec-fm-in-used* *rec-fm-al-used* *rec-fm-val-used* *rec-fm-at*)
                 (type (simple-array u32 (#.+rec-max-insns+)) *rec-fm-cur-ioff* *rec-fm-cur-ivalid* *rec-fm-cur-ivvalid*)
                 (type (simple-array u64 (#.+rec-max-insns+)) *rec-fm-cur-ipc*))
-       (define-tls *rec-fm-cur-ioff* *rec-fm-cur-ipc* *rec-fm-cur-ivalid* *rec-fm-cur-ivvalid*)
+       (define-tls *rec-fm-cur-ioff* *rec-fm-cur-ipc* *rec-fm-cur-ivalid* *rec-fm-cur-ivvalid* *rec-fm-at*)
        (defparameter *rec-fm-start* (make-array ,blocks :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-end* (make-array ,blocks :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-pc* (make-array ,blocks :element-type 'u64 :initial-element 0))
@@ -372,6 +379,8 @@
        (defparameter *rec-fm-vn* (make-array ,blocks :element-type 'u8 :initial-element 0))
        (defparameter *rec-fm-ioff* (make-array ,insns :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-idpc* (make-array ,insns :element-type 'u16 :initial-element 0))
+       (defparameter *rec-fm-iidx* (make-array ,insns :element-type 'u8 :initial-element 0)
+         "the instruction's place in its block")
        (defparameter *rec-fm-ivalid* (make-array ,insns :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-ivvalid* (make-array ,insns :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-alias* (make-array ,aliases :element-type 'u16 :initial-element 0))
@@ -381,6 +390,7 @@
        (defparameter *rec-fm-in-used* 0)
        (defparameter *rec-fm-al-used* 0)
        (defparameter *rec-fm-val-used* 0)
+       (defparameter *rec-fm-at* 0 "the instruction that REC-FM-MARK marked last")
        (defparameter *rec-fm-cur-ioff* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-cur-ipc* (make-array +rec-max-insns+ :element-type 'u64 :initial-element 0))
        (defparameter *rec-fm-cur-ivalid* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0))
@@ -503,10 +513,17 @@
                                     (/= (aref *rec-valias-first* s) 2)
                                     (logbitp s *rec-vdirty*)))
                        (setq vvalid (logior vvalid (ash 1 s)))))))
+             (setq *rec-fm-at* i)
              (setf (aref *rec-fm-cur-ioff* i) pos
                    (aref *rec-fm-cur-ipc* i) at
                    (aref *rec-fm-cur-ivalid* i) valid
                    (aref *rec-fm-cur-ivvalid* i) vvalid)))
+         nil)
+
+       ;; an instruction that no fault can be in has no place in the block's code: +CODE-FULL+
+       (defun rec-fm-quiet ()
+         (when (= (aref *rec-fm-cur-ipc* *rec-fm-at*) *rec-insn-pc*)
+           (setf (aref *rec-fm-cur-ioff* *rec-fm-at*) +code-full+))
          nil)
 
        (defun rec-fm-full-p ()
@@ -527,26 +544,35 @@
                  (aat *rec-fm-al-used*)
                  (vat *rec-fm-val-used*)
                  (pc0 (aref *rec-fm-cur-ipc* 0))
+                 (in 0) (live 0) (vlive 0)
                  (an 0)
                  (vn 0))
-             (declare (type u32 b iat aat vat) (type u64 pc0) (type u8 an vn))
+             (declare (type u32 b iat aat vat live vlive) (type u64 pc0) (type u8 in an vn) (ignorable vlive))
+             (dotimes (i n)
+               (unless (= (aref *rec-fm-cur-ioff* i) +code-full+)
+                 (let ((k (+ iat in)))
+                   (declare (type u32 k))
+                   (setf (aref *rec-fm-ioff* k) (+ at (aref *rec-fm-cur-ioff* i))
+                         (aref *rec-fm-idpc* k)
+                         (the u16 (logand (wrap 64 (- (aref *rec-fm-cur-ipc* i) pc0)) #xFFFF))
+                         (aref *rec-fm-iidx* k) (the u8 i)
+                         (aref *rec-fm-ivalid* k) (aref *rec-fm-cur-ivalid* i)
+                         (aref *rec-fm-ivvalid* k) (aref *rec-fm-cur-ivvalid* i)
+                         live (logior live (aref *rec-fm-cur-ivalid* i))
+                         vlive (logior vlive (aref *rec-fm-cur-ivvalid* i))
+                         in (+ in 1)))))
+             (when (= in 0) (return-from rec-fm-commit nil))
              (setf (aref *rec-fm-start* b) (+ at entry)
                    (aref *rec-fm-end* b) (+ at end-pos)
                    (aref *rec-fm-pc* b) pc0
                    (aref *rec-fm-iat* b) iat
-                   (aref *rec-fm-in* b) (the u8 n)
+                   (aref *rec-fm-in* b) in
                    (aref *rec-fm-aat* b) aat
                    (aref *rec-fm-vat* b) vat)
-             (dotimes (i n)
-               (setf (aref *rec-fm-ioff* (+ iat i)) (+ at (aref *rec-fm-cur-ioff* i))
-                     (aref *rec-fm-idpc* (+ iat i))
-                     (the u16 (logand (wrap 64 (- (aref *rec-fm-cur-ipc* i) pc0)) #xFFFF))
-                     (aref *rec-fm-ivalid* (+ iat i)) (aref *rec-fm-cur-ivalid* i)
-                     (aref *rec-fm-ivvalid* (+ iat i)) (aref *rec-fm-cur-ivvalid* i)))
              (dotimes (g (min *rec-gprs-held* 32))
                (let ((r (aref *rec-alias* g)))
                  (declare (type u8 r))
-                 (when (and (/= r +no-reg+) (< r 32) (< an 32))
+                 (when (and (logbitp g live) (/= r +no-reg+) (< r 32) (< an 32))
                    (setf (aref *rec-fm-alias* (+ aat an)) (logior (ash g 8) r))
                    (setq an (+ an 1)))))
              ,@(when has-vec
@@ -554,7 +580,8 @@
                      (let ((off (aref *rec-valias-off* s))
                            (xr (aref *rec-valias-xmm* s)))
                        (declare (type u32 off) (type u8 xr))
-                       (when (and (/= (aref *rec-valias-gpr* s) 255)
+                       (when (and (logbitp s vlive)
+                                  (/= (aref *rec-valias-gpr* s) 255)
                                   (= (aref *rec-valias-width* s) 128)
                                   (/= off #xFFFFFFFF) (< xr 32) (< vn 32))
                          (setf (aref *rec-fm-voff* (+ vat vn)) off
@@ -563,7 +590,7 @@
              (setf (aref *rec-fm-an* b) an
                    (aref *rec-fm-vn* b) vn)
              (setq *rec-fm-n* (+ b 1)
-                   *rec-fm-in-used* (+ iat n)
+                   *rec-fm-in-used* (+ iat in)
                    *rec-fm-al-used* (+ aat an)
                    *rec-fm-val-used* (+ vat vn))))
          nil)
@@ -584,7 +611,7 @@
                      (t (return mid)))))))
 
        (defun rec-fm-block-index (b host-off)
-         "0-based instruction index of HOST-OFF inside fault-map block B (under rec-lock)"
+         "which of the instructions kept of fault-map block B, counted from 0, HOST-OFF is in (under rec-lock)"
          (declare (type u32 b host-off))
          (let ((iat (aref *rec-fm-iat* b))
                (in (aref *rec-fm-in* b))
@@ -595,6 +622,11 @@
                  (setq best i)
                  (return)))
            best))
+
+       (defun rec-fm-block-insn (b host-off)
+         "0-based instruction index of HOST-OFF inside fault-map block B (under rec-lock)"
+         (declare (type u32 b host-off))
+         (aref *rec-fm-iidx* (+ (aref *rec-fm-iat* b) (rec-fm-block-index b host-off))))
 
        (defun rec-fm-block-pc (b host-off)
          "exact guest PC of HOST-OFF inside fault-map block B (under rec-lock)"
@@ -1227,10 +1259,12 @@
    blocks would pass *rec-region-limit*, or the region's size; an empty
    region takes any block), 2 the table, 3 the local code table (LOCAL 1: it
    is full), 4 the link cells: a cell given out again while an exit with no
-   key test lives (*rec-cells-once*)"
+   key test lives (*rec-cells-once*), 5 the page faults' side table
+   (DEFINE-REC-FAULT-MAP)"
   (declare (type u32 len) (type u8 local))
   (cond ((and (> (host-code-used) 0) (> (+ (host-code-used) len) (min *rec-region-limit* +code-size+))) 1)
-        ((rec-heat-or (or (>= *rec-held* +rec-held-max+) (rec-fm-full-p)) (rec-heat-full-p)) 2)
+        ((rec-heat-or (>= *rec-held* +rec-held-max+) (rec-heat-full-p)) 2)
+        ((rec-fm-full-p) 5)
         ((> *rec-cells* +code-links+) 4)
         ((= local 1) 3)
         (t 0)))
@@ -1276,6 +1310,7 @@
   (cond ((= cause 1) (setq *rec-resets-region* (+ *rec-resets-region* 1) *rec-reset-used* (host-code-used)))
         ((= cause 2) (setq *rec-resets-table* (+ *rec-resets-table* 1) *rec-reset-held* *rec-held*))
         ((= cause 4) (setq *rec-resets-cells* (+ *rec-resets-cells* 1)))
+        ((= cause 5) (setq *rec-resets-fault-map* (+ *rec-resets-fault-map* 1) *rec-reset-mapped* *rec-held*))
         (t (setq *rec-resets-local* (+ *rec-resets-local* 1))))
   (setq *rec-resets* (+ *rec-resets* 1))
   (rec-reset))
@@ -1295,6 +1330,9 @@
     (host-write-udec *rec-resets-local*)
     (unless (= *rec-resets-cells* 0)
       (host-write-string ", link cells taken again ") (host-write-udec *rec-resets-cells*))
+    (unless (= *rec-resets-fault-map* 0)
+      (host-write-string ", the page faults' table full ") (host-write-udec *rec-resets-fault-map*)
+      (host-write-string " (at ") (host-write-udec *rec-reset-mapped*) (host-write-string " blocks)"))
     (host-newline))
   (host-write-string "run: code cache at the end: region ") (host-write-udec (floor (host-code-used) 1024))
   (host-write-string " KiB used of ") (host-write-udec (floor (min *rec-region-limit* +code-size+) 1024))
