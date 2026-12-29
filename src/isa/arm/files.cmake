@@ -45,6 +45,7 @@ set(xspe_a32_body
     ${CMAKE_CURRENT_LIST_DIR}/a32/arch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/mode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/cp15.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/a32/short.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/gen/enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/shift.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a32/int.lisp

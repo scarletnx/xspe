@@ -1,116 +1,40 @@
-;;;; mmu.lisp - Starlet (ARM926EJ-S) ARMv5TEJ 2-level MMU & 64-entry direct-mapped TLB.
+;;;; mmu.lisp - Starlet's (ARM926EJ-S) MMU: its page table in the Arm format of src/isa/arm/a32/short.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Implements ARMv5TEJ / ARM926EJ-S short-descriptor 2-level page table walk when
-;;;; CP15 SCTLR bit 0 (M, MMU enable) is set (UNVERIFIED live):
-;;;;   - L1 table at (TTBR0 & FFFFC000h) | ((VA >> 20) << 2):
-;;;;       type 2: 1 MiB Section         -> (L1 & FFF00000h) | (VA & 000FFFFFh)
-;;;;       type 1: Coarse L2 table at (L1 & FFFFFC00h) | (((VA >> 12) & FFh) << 2):
-;;;;                 type 1: 64 KiB Large page -> (L2 & FFFF0000h) | (VA & 0000FFFFh)
-;;;;                 type 2/3: 4 KiB Small / Extended Small page -> (L2 & FFFFF000h) | (VA & 00000FFFh)
-;;;;       type 0 or domain 00/10 (no-access): record DFSR/IFSR & FAR and raise Data/Prefetch abort.
-;;;;   - 64-entry direct-mapped 4 KiB software TLB flushed on CP15 c8 / TTBR0 / DACR / SCTLR write.
-;;;;   - The descriptors are words of the CPU's own byte order, big-endian here: [MINI] memory.c map_section writes
-;;;;     them with plain stores, into a table in the SRAM's mirror (mini.ld pagetable, FFFE4000h).
-;;;;   - Zero overhead when SCTLR.M = 0 (identity VA -> PA).
+;;;; While SCTLR.M is set (UNVERIFIED live) an address goes through the table at TTBR0, behind a TLB of 64 small pages
+;;;; that a write of SCTLR, TTBR0, DACR or c8 empties (ARM-CP15-WRITTEN). A fault records FSR and FAR and raises the
+;;;; Data or the Prefetch abort. The descriptors are words of the CPU's own byte order, big-endian here: [MINI]
+;;;; memory.c map_section writes them with plain stores, into a table in the SRAM's mirror (mini.ld pagetable,
+;;;; FFFE4000h).
 
 (in-package :sys.wii.lle)
 
-(defconstant +starlet-tlb-size+ 64)
-(defconstant +starlet-tlb-mask+ 63)
+(defun starlet-mmu-fault (va access level reason domain)
+  "Starlet's MMU fault: FSR (the domain, 0 where the first level has none, and the status), FAR and the abort; -> -1"
+  (declare (type u64 va) (type u8 access level reason) (type u32 domain))
+  (let ((fsr (logior (ash domain 4) (arm-short-status level reason))))
+    (declare (type u32 fsr))
+    (setf (aref (arm-cp15 *starlet*) +cp15-far+) (wrap 32 va))
+    (if (= access +pt-exec+)
+        (setf (aref (arm-cp15 *starlet*) +cp15-ifsr+) fsr
+              (arm-exc *starlet*) +exc-breakpoint+)
+        (setf (aref (arm-cp15 *starlet*) +cp15-dfsr+) fsr
+              (arm-exc *starlet*) +exc-alignment+)))
+  (setq *starlet-mmu-faults* (+ *starlet-mmu-faults* 1))
+  #xFFFFFFFFFFFFFFFF)
 
-(declaim (type u64 *starlet-mmu-faults*)
-         (type (simple-array u8 (64)) *starlet-tlb-valid*)
-         (type (simple-array u32 (64)) *starlet-tlb-vpage* *starlet-tlb-ppage*))
-
-(defparameter *starlet-mmu-faults* 0)
-(defparameter *starlet-tlb-valid* (make-array 64 :element-type 'u8 :initial-element 0))
-(defparameter *starlet-tlb-vpage* (make-array 64 :element-type 'u32 :initial-element 0))
-(defparameter *starlet-tlb-ppage* (make-array 64 :element-type 'u32 :initial-element 0))
+(defpt starlet-mmu :format arm-short-v5 :storage (:bus starlet-phys 32) :form :fine :tlb-bits 6
+  :root (logand (aref (arm-cp15 *starlet*) +cp15-ttbr0+) #xFFFFC000)
+  :env ((dacr (aref (arm-cp15 *starlet*) +cp15-dacr+)))
+  :fault starlet-mmu-fault :fault-fields (dom))
 
 (defun starlet-tlb-flush ()
-  "Invalidate all entries in Starlet's software TLB."
-  (dotimes (i +starlet-tlb-size+)
-    (setf (aref *starlet-tlb-valid* i) 0))
+  (pt-invalidate starlet-mmu)
   nil)
 
-(defun starlet-mmu-fault (cpu va fsr fetch-p)
-  "Record ARM926EJ-S MMU fault in CP15 DFSR/IFSR & FAR and raise Data/Prefetch abort; -> -1."
-  (declare (type arm cpu) (type u32 va fsr) (type u8 fetch-p))
-  (setf (aref (arm-cp15 cpu) +cp15-far+) va)
-  (if (= fetch-p 1)
-      (progn
-        (setf (aref (arm-cp15 cpu) +cp15-ifsr+) fsr)
-        (setf (arm-exc cpu) +exc-breakpoint+))
-      (progn
-        (setf (aref (arm-cp15 cpu) +cp15-dfsr+) fsr)
-        (setf (arm-exc cpu) +exc-alignment+)))
-  (setq *starlet-mmu-faults* (+ *starlet-mmu-faults* 1))
-  -1)
-
-(defun starlet-mmu-translate (cpu va fetch-p)
-  "Translate Starlet virtual address VA using ARM926EJ-S 2-level MMU.
-Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain fault."
-  (declare (type arm cpu)
-           (type u32 va)
-           (type u8 fetch-p))
-  (let ((sctlr (aref (arm-cp15 cpu) +cp15-control+)))
-    (declare (type u32 sctlr))
-    (if (= (logand sctlr 1) 0)
-        va
-        (let* ((vpn (ash va -12))
-               (idx (logand vpn +starlet-tlb-mask+)))
-          (declare (type u32 vpn idx))
-          (if (and (= (aref *starlet-tlb-valid* idx) 1)
-                   (= (aref *starlet-tlb-vpage* idx) vpn))
-              (logior (ash (aref *starlet-tlb-ppage* idx) 12) (logand va #xFFF))
-              (let* ((ttbr0 (logand (aref (arm-cp15 cpu) +cp15-ttbr0+) #xFFFFC000))
-                     (l1-pa (logior ttbr0 (ash (ash va -20) 2)))
-                     (l1 (starlet-phys-read32 l1-pa))
-                     (l1-type (logand l1 3))
-                     (domain (logand (ash l1 -5) #xF))
-                     (dacr (aref (arm-cp15 cpu) +cp15-dacr+))
-                     (dom-acc (logand (ash dacr (- (ash domain 1))) 3)))
-                (declare (type u32 ttbr0 l1-pa l1 l1-type domain dacr dom-acc))
-                (cond
-                  ;; Type 2: 1 MiB Section
-                  ((= l1-type 2)
-                   (if (or (= dom-acc 0) (= dom-acc 2))
-                       (starlet-mmu-fault cpu va (logior (ash domain 4) #x09) fetch-p)
-                       (let ((pa (logior (logand l1 #xFFF00000) (logand va #x000FFFFF))))
-                         (declare (type u32 pa))
-                         (setf (aref *starlet-tlb-valid* idx) 1
-                               (aref *starlet-tlb-vpage* idx) vpn
-                               (aref *starlet-tlb-ppage* idx) (ash pa -12))
-                         pa)))
-                  ;; Type 1: Coarse L2 page table (256 x 4B entries)
-                  ((= l1-type 1)
-                   (let* ((l2-pa (logior (logand l1 #xFFFFFC00)
-                                         (ash (logand (ash va -12) #xFF) 2)))
-                          (l2 (starlet-phys-read32 l2-pa))
-                          (l2-type (logand l2 3)))
-                     (declare (type u32 l2-pa l2 l2-type))
-                     (cond
-                       ((= l2-type 0)
-                        (starlet-mmu-fault cpu va (logior (ash domain 4) #x07) fetch-p))
-                       ((or (= dom-acc 0) (= dom-acc 2))
-                        (starlet-mmu-fault cpu va (logior (ash domain 4) #x0B) fetch-p))
-                       ((= l2-type 1)
-                        ;; 64 KiB Large page
-                        (let ((pa (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF))))
-                          (declare (type u32 pa))
-                          (setf (aref *starlet-tlb-valid* idx) 1
-                                (aref *starlet-tlb-vpage* idx) vpn
-                                (aref *starlet-tlb-ppage* idx) (ash pa -12))
-                          pa))
-                       (t
-                        ;; Type 2 (4 KiB Small page) or Type 3 (Extended Small page)
-                        (let ((pa (logior (logand l2 #xFFFFF000) (logand va #x00000FFF))))
-                          (declare (type u32 pa))
-                          (setf (aref *starlet-tlb-valid* idx) 1
-                                (aref *starlet-tlb-vpage* idx) vpn
-                                (aref *starlet-tlb-ppage* idx) (ash pa -12))
-                          pa)))))
-                  ;; Type 0 (or unsupported Type 3): Section Translation Fault
-                  (t
-                   (starlet-mmu-fault cpu va #x05 fetch-p)))))))))
+(defun starlet-mmu-translate (va fetch-p)
+  "Starlet's address VA -> the physical address, or -1 after a fault"
+  (declare (type u32 va) (type u8 fetch-p))
+  (if (= (logand (aref (arm-cp15 *starlet*) +cp15-control+) 1) 0)
+      va
+      (sext 64 (pt-translate starlet-mmu va (if (= fetch-p 1) +pt-exec+ +pt-read+)))))
