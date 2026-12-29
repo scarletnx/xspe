@@ -2,9 +2,9 @@
 
 # Archived execution plan: Phases 0, 1, and 1.5
 
-Back to [docs/plan.md](../plan.md) (active Phase 3 roadmap, [#3385](https://github.com/scarletnx/xspe/issues/3385)) and [docs/todo.md](../todo.md). Historical tracking issue: [#2098](https://github.com/scarletnx/xspe/issues/2098).
+The plan is the pinned issue [#6078](https://github.com/scarletnx/xspe/issues/6078) now. Back to [docs/todo.md](../todo.md). Historical tracking issue: [#2098](https://github.com/scarletnx/xspe/issues/2098).
 
-This document archives the completed Phases 0, 1, and 1.5 execution plan that landed on `main`. Remaining Track 2 carryover items and the four unautomated subsystems are now tracked in [docs/plan.md](../plan.md).
+This document archives the completed Phases 0, 1, and 1.5 execution plan that landed on `main`. Remaining Track 2 carryover items and the four unautomated subsystems are tracked in the plan.
 
 ## Phase 0: Green `main` Gate and Wrap-Up (Complete)
 
@@ -22,7 +22,7 @@ Phase 0 completed (`#2266`, `#2300` restoring `nx` machine lowering, `#2305`, an
 | Track | Label | Owner | Landed Milestones | Status |
 |---|---|---|---|---|
 | Track 1 — Macro Solver Passes | `track-1` | Aogo | RTTI, pattern analysis, ABI/calling conventions, C/C++ reconstruction, proved macro rewrites (`#2302`, `#2307`, `#2311`, `#2313`, `#2314`, `#2330`, `#2346` merged) | Complete |
-| Track 2 — Microarch Tiling & Solver | `track-2` | Phee / Aogo / GidoNeon | Dynamic vectors `2(a)`/`2(a')` (`#2295`, `#2327`), A64 → x86-64 auto-pair **830/835** proved (`99.4%` overall / `100.0%` computational, 2,016 variants, 0 trivial-only, 2 partial `:f16` sub-variants, 5 expected `(:EFFECT RAISE)` traps), zero-file `a64a64` auto pair (`#2768`), all 7 legacy CI allowlists (`LEGACY_PAIRING_FILES`, `LEGACY_HOST_EMITTING_FILES`, `REC_LEGACY_HOST_LAYERS`, `LEGACY_GPU_PAIR_FILES`, `LEGACY_BACKEND_FILES`, `LEGACY_CMAKE_BRANCHES`, `LEGACY_FRAME_LOOP_FILES`) + `getenv-left.txt` permanently locked at **0** (`#2481` `ppca64`, `#2586` `spua64`, `#2739` `vux86`, `#2781` `spvxl`+`spvxlf` closing `#2578`, `rdpvd`, `veca64`), `core2 -> znver5` vector 125/125 & 0 dearer (`#2713`, `#2724`) | Complete (carryover items moved to Track B in [docs/plan.md](../plan.md)) |
+| Track 2 — Microarch Tiling & Solver | `track-2` | Phee / Aogo / GidoNeon | Dynamic vectors `2(a)`/`2(a')` (`#2295`, `#2327`), A64 → x86-64 auto-pair **830/835** proved (`99.4%` overall / `100.0%` computational, 2,016 variants, 0 trivial-only, 2 partial `:f16` sub-variants, 5 expected `(:EFFECT RAISE)` traps), zero-file `a64a64` auto pair (`#2768`), all 7 legacy CI allowlists (`LEGACY_PAIRING_FILES`, `LEGACY_HOST_EMITTING_FILES`, `REC_LEGACY_HOST_LAYERS`, `LEGACY_GPU_PAIR_FILES`, `LEGACY_BACKEND_FILES`, `LEGACY_CMAKE_BRANCHES`, `LEGACY_FRAME_LOOP_FILES`) + `getenv-left.txt` permanently locked at **0** (`#2481` `ppca64`, `#2586` `spua64`, `#2739` `vux86`, `#2781` `spvxl`+`spvxlf` closing `#2578`, `rdpvd`, `veca64`), `core2 -> znver5` vector 125/125 & 0 dearer (`#2713`, `#2724`) | Complete (carryover items moved to Track B in the plan, [#6078](https://github.com/scarletnx/xspe/issues/6078)) |
 | Track 3 — Abstract GFX/Audio/Input & Path Solver | `track-3` | GidoNeon | Host graphics/audio/input/wait path derivation by latency/cost, Win32 `framewait`/DXGI wiring, `present_texbc_native` ([gpu.md](../todo/gpu.md#dynamic-builds)); `#2268`, `#2272`, `#2273`, `#2294`, `#2296`, `#2299`, `#2312`, `#2316`, `#2324`, `#2331` merged | Complete |
 
 ### A64 → x86-64 Automatic Pair Summary (830 / 835 Proved)

@@ -126,7 +126,7 @@ the command's first) is in both modes: it costs nothing.
 
 What a pixel goes through is described a second time, as instructions of
 the ISA `rdp-pixel`, from which a GPU's graph and the processor's code are
-made (docs/plan.md, "Every machine's graphics as grv graphs, both ways").
+made (#3954).
 A kit draws a primitive's pixels with it in lines of 64 (`line.lisp`): each
 instruction goes over a whole line before the next one, as a loop that a
 compiler makes vectors of. `shade-pixel` is the judge, and draws what a line

@@ -96,8 +96,7 @@ far down the side, by W), `weight`, `depth` or `depth-by-w`, `colour`,
 `texel`; then `pixels`, the row's first one and how many.
 
 `px`, once for a pixel, 37 instructions in 20 stages. It is a GPU's graph
-as well as the processor's code (docs/plan.md, "Every machine's graphics
-as grv graphs, both ways"), so all of it fits 32 bits:
+as well as the processor's code (#3954), so all of it fits 32 bits:
 
 | Stage | Register | Instructions |
 |---|---|---|

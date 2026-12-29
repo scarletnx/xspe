@@ -34,7 +34,7 @@ check_list('valid normal paths', [
     'src/os/dos/con_io.lisp',
     'src/isa/arm/a64/enc.lisp',
     'tools/ci/check-paths.py',
-    'docs/plan.md',
+    'docs/todo.md',
     '.github/workflows/ci-sync.yml',
     'src/dev/com10.lisp',
     'src/dev/lpt10.lisp',

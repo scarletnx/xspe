@@ -368,11 +368,11 @@ control mode and no network.
 
 ## Non-overlapping ownership
 
-Aligned with [docs/plan.md](plan.md) ([#3385](https://github.com/scarletnx/xspe/issues/3385)):
+As it was agreed at the start. Who owns what today is in the plan, the pinned issue [#6078](https://github.com/scarletnx/xspe/issues/6078):
 
 | Phase | Roadmap Track | Owner | Owned paths |
 |---|---|---|---|
-| Phase 0 (Plan & Docs) | `[Phase 3]` | Gena | `docs/ps3-host.md`, `docs/plan.md`, `docs/handoffs/plan-phases-0-2.md`, `README.md`, `docs/todo/host.md` |
+| Phase 0 (Plan & Docs) | `[Phase 3]` | Gena | `docs/ps3-host.md`, `docs/handoffs/plan-phases-0-2.md`, `README.md`, `docs/todo/host.md` |
 | Phase 1 (LV2 Platform & BE Audit) | Track D (`D2`) | Aogo | `cmake/lv2plat.cmake`, `cmake/switch.cmake` / `src/files.cmake` (`lv2` rows & auto `XSPE_HOST=ppc`), `tools/ctil/resolute/lv2/`, big-endian fixes in `tools/ctil/resolute/common/ctilrt.h` |
 | Phase 2 (Declarative PPC64 Host & `cbcaot_ppc64`) | Track B (`B2`) | Phee | `src/isa/ppc/cpuhost.cmake`, `src/rec/regmap.lisp` (`:ppc64`), `src/rec/emitppc.lisp`, `src/rec/genppc.lisp`, `tools/cbcaot/` (`cbcaot_ppc64`), `tools/xcc/` (`ppc64` target), `tests/rec/`, `tests/xcc/` |
 | Phase 3 (Raw RSX & SPU Offload) | Track C (`C2`) | TBD (post-Phase 2) | `src/present/rsx*.lisp`, `src/core/par.lisp` SPU workers |

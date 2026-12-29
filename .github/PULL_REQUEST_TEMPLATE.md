@@ -33,4 +33,3 @@ If an item does not apply, check it and append `— N/A: <concrete reason>` (nev
 - [ ] **[build]** Affected targets build cleanly with no new warnings, and no broken target stops unrelated tests.
 - [ ] **[tests]** Ran affected tests (`ctest` / `tools/ci` suites, using CI `tests.yml` at the commit and merge base for non-GPU tests and local hardware only for what CI cannot run) with zero new failures, zero timeouts, no test over 5 min cold, explicit skipped status for missing tools (never silent pass), and cold before/after times reported for any added or changed search, proof, or walk.
 - [ ] **[goldens]** Updated and verified every golden file moved by this PR with reasons (and restored `XSPE_ACCEPT=OFF`), leaving `main` green.
-- [ ] **[track]** PR uses a `[Phase 3]` / `[Track A..E]` / `[Phase 2]` title prefix and touches only its track's owned paths in `docs/plan.md` (or cites cross-track owner ack in `Summary`).

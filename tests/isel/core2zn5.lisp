@@ -1,7 +1,7 @@
 ;;;; core2zn5.lisp - Same-ISA newer-extension cost report: Core 2 (guest) -> Zen 5 (host).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shared Track 1 / Track 2 benchmark (docs/plan.md): the guest is x86-64 at
+;;;; Shared Track 1 / Track 2 benchmark: the guest is x86-64 at
 ;;;; the Intel Core 2 feature level (SSE/SSE2/SSE3/SSSE3, core2 cost model) and
 ;;;; the host is x86-64 at the AMD Zen 5 feature level (znver5 cost model and
 ;;;; CPUID features). Because guest and host semantics are identical, every

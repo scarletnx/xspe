@@ -1,6 +1,6 @@
 ;;;; envgx.lisp - envshade's GX mode: TEV vertex/fragment shaders via core:grv (src/core/gfx/gxtev.lisp) + grvspv, and EFB copy shaders.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (docs/plan.md, "Presenters"): EFB copy shader (PRESENT-GX-COPY-SHADER) still in SPIR-V; TEV stages lowered from core:grv.
+;;; BY HAND (#4389): EFB copy shader (PRESENT-GX-COPY-SHADER) still in SPIR-V; TEV stages lowered from core:grv.
 ;;;;
 ;;;; GX's texture environment (TEV-STAGE, TEV-SWAP, TEV-ALPHA in
 ;;;; src/core/gfx/gfx.lisp; src/isa/gx/derive.lisp writes them) is built as a

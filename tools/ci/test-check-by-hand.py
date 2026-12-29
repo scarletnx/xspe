@@ -57,7 +57,7 @@ case('an issue without a number', TWO, {'#1': 9}, 1, ['#1259: 2 places are by ha
 case('fewer of one do not pay for another', {**TWO, 'src/c.lisp': ';; BY HAND (#7): x.\n'}, {'#1259': 5, '#7': 0}, 1,
      ['#7: 1 places'], ['#1259: 2'])
 case('two in one file', {'src/a.lisp': BUS + BUS}, {'#1259': 1}, 1, ['src/a.lisp:1', 'src/a.lisp:2'])
-case('a document in place of an issue', {'tools/t.py': '# BY HAND (docs/plan.md, the back ends): x.\n'}, {}, 1, ['docs/plan.md: 1 places'])
+case('a document in place of an issue', {'tools/t.py': '# BY HAND (docs/old.md, the back ends): x.\n'}, {}, 1, ['docs/old.md: 1 places'])
 case('documents, tests and the checks are no places', {'docs/a.md': BUS, 'tests/a.lisp': BUS, 'tools/ci/x.py': BUS}, {}, 0, ['0 places by hand'])
 case('the words alone are no line', {'src/a.lisp': ';; written BY HAND, as (#1259) says\n'}, {}, 0)
 
@@ -79,11 +79,11 @@ case('... whose sound is left when its registers are done', FORM, {'#4131': 1}, 
 
 where = tempfile.mkdtemp(prefix='by-hand-')
 try:
-    root = tree(where, {**TWO, 'src/c.lisp': ';; BY HAND (#905): x.\n;; BY HAND (docs/plan.md): y.\n'}, {'#1259': 5, '#3': 1},
+    root = tree(where, {**TWO, 'src/c.lisp': ';; BY HAND (#905): x.\n;; BY HAND (docs/old.md): y.\n'}, {'#1259': 5, '#3': 1},
                 'picture src/a.lisp\n')
     rc, out = run(root, '--update')
     text = (root / 'tools/ci/check-by-hand.py').read_text(encoding='utf-8')
-    want = "LEFT = {\n    '#905': 1,\n    '#1259': 2,\n    '#4507': 1,\n    'docs/plan.md': 1,\n}\n"
+    want = "LEFT = {\n    '#905': 1,\n    '#1259': 2,\n    '#4507': 1,\n    'docs/old.md': 1,\n}\n"
     if rc or want not in text or '#1259: 5 -> 2' not in out or '#3: 1 -> 0' not in out:
         bad.append(f'--update: exit {rc}, output:\n{out}')
     if run(root)[0]:

@@ -100,8 +100,7 @@ avoids those cases.
 
 What the GPU does to one pixel is a chain of rules, and each is an
 instruction of the ISA `px`, in 13 stages. They are the text from which
-the processor's code and a GPU's graph are made (docs/plan.md, "Every
-machine's graphics as grv graphs, both ways"). The word is the stage's number above a register of the machine, as
+the processor's code and a GPU's graph are made (#3954). The word is the stage's number above a register of the machine, as
 the machine holds it:
 
 | Stage | Register | Instructions |
