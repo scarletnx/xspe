@@ -315,6 +315,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rsxzpass_vk.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxzpassvk -DACCEPT=${XSPE_ACCEPT} -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_rsxzpass_vk PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    # the size of a point: the register's, or what the vertex program writes (rsxpoint.lisp)
+    add_test(NAME present_rsxpoint
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rsxpoint.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_lisp_pinned};${present_t}/rsxpoint.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rsxpoint.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxpoint -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_rsxpoint PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     # a target and the memory under it, the newer sampled: the pixels (rttreuse.lisp)
     add_test(NAME present_rttreusegpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rttreusegpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
