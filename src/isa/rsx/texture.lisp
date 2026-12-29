@@ -382,7 +382,7 @@
   (let ((b (if (= layout (gfx-code texture-layout linear)) border 0)))
     (* (rsx-texture-row-bytes code layout (+ width (* 2 b)) pitch level)
        (+ (rsx-level-blocks code height level) (* 2 b))
-       (rsx-level-extent depth level))))
+       (+ (rsx-level-extent depth level) (if (> depth 1) (* 2 b) 0)))))
 
 (defun rsx-texture-face-bytes (code layout width height depth pitch border levels)
   "the guest bytes from one cube face to the next"
@@ -408,8 +408,9 @@
   (declare (type u32 code width height depth pitch x y z) (type u8 layout border level))
   (let ((bytes (rsx-format-bytes code)))
     (if (= layout (gfx-code texture-layout linear))
-        (let ((row (rsx-texture-row-bytes code layout (+ width (* 2 border)) pitch level)))
-          (+ (* (+ (* z (+ (rsx-level-blocks code height level) (* 2 border))) y border) row)
+        (let ((row (rsx-texture-row-bytes code layout (+ width (* 2 border)) pitch level))
+              (zb (if (> depth 1) border 0)))
+          (+ (* (+ (* (+ z zb) (+ (rsx-level-blocks code height level) (* 2 border))) y border) row)
              (* (+ x border) bytes)))
         (let ((lw (integer-length (- (rsx-level-blocks code width level) 1)))
               (lh (integer-length (- (rsx-level-blocks code height level) 1))))

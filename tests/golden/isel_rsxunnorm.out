@@ -1,0 +1,12 @@
+ok 2D linear border level-bytes
+ok 2D linear border offset (0,0,0)
+ok 3D linear border level-bytes
+ok 3D linear border offset (0,0,0)
+ok 3D linear border offset (3,3,2)
+ok VP vtex-unnorm changes key hash
+ok VP TXL norm has 0 QuerySizeLod and 0 FDiv
+ok VP TXL unnorm emits QuerySizeLod and 2 FDiv
+ok FP TXD 2D norm: 0 QuerySizeLod, 0 FDiv
+ok FP TXD 2D unnorm: 1 QuerySizeLod, 4 FDiv (s,t,gx,gy)
+ok FP TXD 3D unnorm: 1 QuerySizeLod, 5 FDiv (s,t,r,gx,gy)
+[exit 0]

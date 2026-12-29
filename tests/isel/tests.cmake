@@ -714,6 +714,8 @@ xspe_eval_test(isel_rsxsrgb ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/src/isel
 # a depth texture read as colour bytes: the 24 bits of the depth, 1.0 all ones
 xspe_eval_test(isel_rsxdepthtex ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rsxdepthtex.lisp)
+# 3D linear border Z extent/offset, VP TXL unnormalized coordinates, and TXD unnormalized gradient scaling
+xspe_eval_test(isel_rsxunnorm ${rsxspv_lisp_pinned} ${CMAKE_CURRENT_LIST_DIR}/rsxunnorm.lisp)
 # the CPU back end (src/isel/grvx64.lisp) lowered with the build's own x86 selection and run: its AVX2 code
 # node by node against GRV-FOLD, and graphs with regions against grvrun.lisp; its plans proved as a kit's are
 # (cmake/grvx64.lisp), made by the target grvx64_plans

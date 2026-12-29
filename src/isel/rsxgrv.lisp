@@ -24,7 +24,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(rsxgrv-fp-graph rsxgrv-fp-scan rsxgrv-fp-constants rsxgrv-vp-graph rsxgrv-vp-hash rsxgrv-vp-constants
             rsxgrv-vp-stage-graph rsxgrv-fp-stage-graph
-            rsx-shade-key make-rsx-shade-key rsk-output-mask rsk-clip-control rsk-vtex-kind rsk-shader-control
+            rsx-shade-key make-rsx-shade-key rsk-output-mask rsk-clip-control rsk-vtex-kind rsk-vtex-unnorm rsk-shader-control
             rsk-texcoord-control rsk-tex-kind rsk-tex-control rsk-tex-remap rsk-tex-signed-spec rsk-two-side rsk-flat rsk-targets
             rsk-alpha-test rsk-alpha-func rsk-window-origin rsk-srgb-output rsk-debug
             rsx-shade-key-hash rsx-vp-units rsx-mix +rsx-vp-params+ +rsx-fp-params+
@@ -36,7 +36,7 @@
 (defconstant +rsx-fp-params+ 4 "vec4s of fragment parameters before the constants in bank 1")
 
 (defstruct (rsx-shade-key (:conc-name rsk-))
-  (output-mask #xFFFFFFFF :type u32) (clip-control 0 :type u32) (shader-control #x40 :type u32)
+  (output-mask #xFFFFFFFF :type u32) (clip-control 0 :type u32) (shader-control #x40 :type u32) (vtex-unnorm 0 :type u8)
   (vtex-kind (make-array 4 :element-type '(unsigned-byte 8) :initial-element 1) :type (simple-array (unsigned-byte 8) (4)))
   (texcoord-control (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (10)))
   (tex-kind (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1) :type (simple-array (unsigned-byte 8) (16)))
@@ -857,11 +857,10 @@
 (defun rsx-copy-key (dst src)
   (declare (type rsx-shade-key dst src))
   (setf (rsk-output-mask dst) (rsk-output-mask src) (rsk-clip-control dst) (rsk-clip-control src)
-        (rsk-shader-control dst) (rsk-shader-control src) (rsk-two-side dst) (rsk-two-side src)
-        (rsk-flat dst) (rsk-flat src) (rsk-targets dst) (rsk-targets src)
+        (rsk-vtex-unnorm dst) (rsk-vtex-unnorm src) (rsk-shader-control dst) (rsk-shader-control src)
+        (rsk-two-side dst) (rsk-two-side src) (rsk-flat dst) (rsk-flat src) (rsk-targets dst) (rsk-targets src)
         (rsk-alpha-test dst) (rsk-alpha-test src) (rsk-alpha-func dst) (rsk-alpha-func src)
-        (rsk-window-origin dst) (rsk-window-origin src) (rsk-srgb-output dst) (rsk-srgb-output src)
-        (rsk-debug dst) (rsk-debug src))
+        (rsk-window-origin dst) (rsk-window-origin src) (rsk-srgb-output dst) (rsk-srgb-output src) (rsk-debug dst) (rsk-debug src))
   (dotimes (i 4) (setf (aref (rsk-vtex-kind dst) i) (aref (rsk-vtex-kind src) i)))
   (dotimes (i 10) (setf (aref (rsk-texcoord-control dst) i) (aref (rsk-texcoord-control src) i)))
   (dotimes (i 16)
@@ -1218,7 +1217,8 @@
     (if (= fragment 0)
         (progn (setq h (rsx-mix h (rsk-output-mask k)) h (rsx-mix h (rsk-clip-control k)))
                (dotimes (i 4)
-                 (when (logbitp i units) (setq h (rsx-mix h (logior (ash i 8) (aref (rsk-vtex-kind k) i)))))))
+                 (when (logbitp i units)
+                   (setq h (rsx-mix h (logior (ash i 8) (aref (rsk-vtex-kind k) i) (ash (ldb (byte 1 i) (rsk-vtex-unnorm k)) 16)))))))
         (progn
           (setq h (rsx-mix h (rsk-shader-control k)))
           (dotimes (i 10) (setq h (rsx-mix h (aref (rsk-texcoord-control k) i))))
@@ -1517,8 +1517,10 @@
            (grv-stage 4 (aref *rv-s* 3))
            (let* ((u (ldb (byte 2 2) (vp-f insn src1)))
                   (tkind (if (= *rv-key-mode* 1) (aref (rsk-vtex-kind *rv-key*) u) 1))
-                  (smp (grv-sample (+ 16 u) (rg-kind-dim tkind) (gfx-code shade-lod explicit) (rg-kind-flags tkind) 5)))
-             (declare (type u32 u tkind smp))
+                  (flags (logior (rg-kind-flags tkind)
+                                 (if (and (= *rv-key-mode* 1) (logbitp u (rsk-vtex-unnorm *rv-key*))) +shade-sample-texels+ 0)))
+                  (smp (grv-sample (+ 16 u) (rg-kind-dim tkind) (gfx-code shade-lod explicit) flags 5)))
+             (declare (type u32 u tkind flags smp))
              (dotimes (c 4) (setf (aref *rv-s* c) (grv-out smp c +grv-u32+))))
            (rv-write insn 0))
           ((= kind +rvv-alu+)

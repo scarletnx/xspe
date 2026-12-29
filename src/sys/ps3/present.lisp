@@ -85,7 +85,12 @@
             (aref (isel:rsk-tex-control key) i) (rsx-texture-control rsx i)
             (aref (isel:rsk-tex-remap key) i) (rsx-texture-remap rsx i)
             (aref (isel:rsk-tex-signed-spec key) i) (rsx-texture-signed-spec rsx i)))
-    (dotimes (i 4) (setf (aref (isel:rsk-vtex-kind key) i) (rsx-texture-kind rsx (+ 16 i)))))
+    (let ((vu 0))
+      (declare (type u8 vu))
+      (dotimes (i 4)
+        (setf (aref (isel:rsk-vtex-kind key) i) (rsx-texture-kind rsx (+ 16 i)))
+        (when (= (gfx-ref g texture (+ 16 i) unnormalized) 1) (setq vu (logior vu (ash 1 i)))))
+      (setf (isel:rsk-vtex-unnorm key) vu)))
   nil)
 
 (defun rsx-fp-fill-const-slots (address ps slot n)
