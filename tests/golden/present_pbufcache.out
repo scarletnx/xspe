@@ -27,5 +27,21 @@ ok live-bytes stays within 128K budget
 ok surgical invalidate drops #x1100000
 ok wpg reset drops all persistent entries
 ok wpg reset live-bytes = 0
+ok two readings, two entries
+ok each finds its own
+ok a shorter request of the bytes as they are finds it
+ok and nothing was copied
+ok a shorter request of the vertices does not
+ok written: the bytes as they are get one page
+ok written: the vertices are made again, whole, in a new place
+ok as it comes: 256 entries, 8 KiB
+ok 8191 bytes are not kept
+ok more entries than there is storage: refused, nothing changed
+ok 256 entries, asked for by name
+ok the old entries are gone
+ok 1490 ranges a frame, 256 entries: none is found in the next
+ok room for 1490: the next power of two
+ok 1490 ranges a frame, 2048 entries: every one is
+ok 255 bytes are not kept
 pbufcache tests passed
 [exit 0]
