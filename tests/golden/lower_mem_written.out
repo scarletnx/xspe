@@ -1,3 +1,4 @@
+-- the kernel is asked
 ok   nothing written
 ok   a read
 ok   a store
@@ -19,4 +20,78 @@ ok   the memory after it does not
 ok   an alias that has ended is watched again
 ok   and told
 ok   a range past the end of memory
+ok   the file is open, twice
+ok   all of them
+ok   a file's bytes: the first page
+ok   all of them again
+ok   and the last
+ok   all of them, a third time
+ok   one page open, the next watched
+ok   all of its
+ok   the other call's
+ok   the same bytes
+-- a store's fault tells
+ok   nothing written
+ok   a read
+ok   a store
+ok   a store to the page beside it
+ok   that page
+ok   one byte of a range of two pages
+ok   a compare-and-swap
+ok   HOST-MEM-ZERO
+ok   HOST-MEM-MOVE
+ok   a device's write, noted
+ok   a guard put on and taken off, then a store
+ok   the clock is past the last generation
+ok   and before the next
+ok   the same point
+ok   the next point
+ok   an alias shows the store
+ok   both of its addresses count as written
+ok   the memory after it does not
+ok   an alias that has ended is watched again
+ok   and told
+ok   a range past the end of memory
+ok   the file is open, twice
+ok   all of them
+ok   a file's bytes: the first page
+ok   all of them again
+ok   and the last
+ok   all of them, a third time
+ok   one page open, the next watched
+ok   all of its
+ok   the other call's
+ok   the same bytes
+-- what costs less
+ok   nothing written
+ok   a read
+ok   a store
+ok   a store to the page beside it
+ok   that page
+ok   one byte of a range of two pages
+ok   a compare-and-swap
+ok   HOST-MEM-ZERO
+ok   HOST-MEM-MOVE
+ok   a device's write, noted
+ok   a guard put on and taken off, then a store
+ok   the clock is past the last generation
+ok   and before the next
+ok   the same point
+ok   the next point
+ok   an alias shows the store
+ok   both of its addresses count as written
+ok   the memory after it does not
+ok   an alias that has ended is watched again
+ok   and told
+ok   a range past the end of memory
+ok   the file is open, twice
+ok   all of them
+ok   a file's bytes: the first page
+ok   all of them again
+ok   and the last
+ok   all of them, a third time
+ok   one page open, the next watched
+ok   all of its
+ok   the other call's
+ok   the same bytes
 wrong 0

@@ -392,6 +392,10 @@ static char last_opened[4096]; /* the host file opened last: the image a disc ke
 static int filerd_cow_ok(const void *dst, uint64_t len);
 #define FILERD_COW_OK(dst, len) filerd_cow_ok((dst), (len))
 #endif
+static uint64_t mem_watch_let(const void *at, uint64_t bytes);
+static void mem_watch_mapped(const void *at, uint64_t bytes);
+#define FILERD_LET(dst, len) mem_watch_let((dst), (len))
+#define FILERD_MAPPED(dst, len) mem_watch_mapped((dst), (len))
 #include "filerd.h"             /* the reads' form (XSPE_FILE_HOST) */
 #include "filerd_xform.h"       /* lazy fault-handler page-transform & OS eviction */
 
@@ -3922,7 +3926,10 @@ int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n)
 		} else
 #endif
 			dst = CTIL_MEM_PTR(at);
+		mem_watch_let(dst, step);
 		k = read(fd, dst, step);
+		if (k < 0 && errno == EFAULT && mem_watch_let(dst, step) > 0)
+			continue;               /* shut again meanwhile */
 		if (k < 0)
 			return FS_EIO;
 		if (k == 0)
@@ -7297,6 +7304,20 @@ static int mem_watch_table(void)
 #endif
 }
 
+/* a system call is to write the BYTES at AT, a place in guest memory or anywhere else -> how many pages were shut */
+static uint64_t mem_watch_let(const void *at, uint64_t bytes)
+{
+	return page_watch_let(&mem_watch, at, bytes);
+}
+
+/* other memory is mapped at AT now */
+static void mem_watch_mapped(const void *at, uint64_t bytes)
+{
+	uint64_t off = (uint64_t)((uintptr_t)at - (uintptr_t)CTIL_MEM_PTR(0));
+	if (PAGE_WATCH_LOAD(&mem_watch.shut) && (uintptr_t)at >= (uintptr_t)CTIL_MEM_PTR(0) && off < CTIL_MEM_SIZE)
+		page_watch_note(&mem_watch, off, bytes > CTIL_MEM_SIZE - off ? CTIL_MEM_SIZE - off : bytes);
+}
+
 /* the SIZE bytes at EA are mapped at a second place too (ON), or no longer */
 static void mem_watch_twice(uint32_t ea, uint32_t size, int on)
 {
@@ -7308,17 +7329,17 @@ static void mem_watch_twice(uint32_t ea, uint32_t size, int on)
 
 /* once, at the first question about memory that is mapped twice (its pages alone hold PAGE_WATCH_UNKNOWN). A program that
  * maps memory twice and never asks which pages were written loses nothing by it, and is told nothing. Under mem_watch_lock */
+static int mem_watch_said_twice;
 static void mem_watch_say_twice(uint32_t ea, uint32_t bytes)
 {
-	static int said;
 	uint64_t first, last;
-	if (said || !page_watch_span(&mem_watch, ea, bytes, &first, &last))
+	if (mem_watch_said_twice || !page_watch_span(&mem_watch, ea, bytes, &first, &last))
 		return;
 	while (first <= last && mem_watch.gen[first] != PAGE_WATCH_UNKNOWN)
 		first++;
 	if (first > last)
 		return;
-	said = 1;
+	PAGE_WATCH_STORE(&mem_watch_said_twice, 1);
 	fprintf(stderr, CTIL_NAME ": guest memory that is mapped twice is taken as written at each look (the first asked about: "
 		"%08x, %x bytes)\n", ea, bytes);
 }
@@ -7338,12 +7359,18 @@ static void mem_watch_wide_twice(uint64_t pa, uint64_t size, int on)
 static int mem_watch_ready(void)
 {
 	if (mem_watch_works == 0) {
-		const char *why = mem_watch_table() == 0 ? page_watch_open(&mem_watch) : "it is not one mapping of a 64-bit host";
+		const char *why = mem_watch_table() == 0 ? page_watch_open(&mem_watch, guard_install() == 0)
+							 : "it is not one mapping of a 64-bit host";
 		mem_watch_works = why ? -1 : 1;
 		if (why)
 			fprintf(stderr, CTIL_NAME ": guest memory's written pages: not known, all count as written: %s\n", why);
 		else
-			fprintf(stderr, CTIL_NAME ": guest memory's written pages: the kernel is asked (userfaultfd, PAGEMAP_SCAN)\n");
+			fprintf(stderr, CTIL_NAME ": guest memory's written pages: %s first, %s (ns: a question %u, a look at shut "
+				"pages %u, shutting a page %u, the fault of a store to it %u, reading it %u)\n",
+				mem_watch.form == PAGE_WATCH_ASKS ? "the kernel is asked" : "a store's fault tells",
+				mem_watch.uffd >= 0 && mem_watch.trap >= 0 ? "and what costs less from then on" : "the one form this host has",
+				(unsigned)mem_watch.ns_ask, (unsigned)mem_watch.ns_look, (unsigned)mem_watch.ns_shut,
+				(unsigned)mem_watch.ns_fault, (unsigned)mem_watch.ns_read);
 	}
 	return mem_watch_works > 0;
 }
@@ -7359,14 +7386,37 @@ uint32_t CTIL_N(host_mem_written_known)(void)
 
 uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point)
 {
-	uint64_t gen = PAGE_WATCH_UNKNOWN;
+	uint64_t gen = PAGE_WATCH_UNKNOWN, was, first, last;
+	/* pages that are shut: a look, and no lock (but for the one line that mem_watch_say_twice has to say) */
+	if (PAGE_WATCH_LOAD(&mem_watch.form) == PAGE_WATCH_FAULTS && PAGE_WATCH_LOAD(&mem_watch.wish) == PAGE_WATCH_NONE &&
+	    page_watch_span(&mem_watch, ea, bytes, &first, &last)) {
+		gen = page_watch_look(&mem_watch, first, last);
+		if (gen != PAGE_WATCH_UNKNOWN || PAGE_WATCH_LOAD(&mem_watch_said_twice))
+			return gen;
+	}
 	pthread_mutex_lock(&mem_watch_lock);
-	if (mem_watch_ready())
+	if (mem_watch_ready()) {
+		was = mem_watch.changes;
 		gen = page_watch_ask(&mem_watch, ea, bytes, point);
-	if (gen == PAGE_WATCH_UNKNOWN && mem_watch_works > 0)
-		mem_watch_say_twice(ea, bytes);
+		if (mem_watch.changes != was && mem_watch.changes <= 8)
+			fprintf(stderr, CTIL_NAME ": guest memory's written pages: from now on %s%s\n",
+				mem_watch.form == PAGE_WATCH_ASKS ? "the kernel is asked" : "a store's fault tells",
+				mem_watch.changes == 8 ? " (the next changes are not said)" : "");
+		if (gen == PAGE_WATCH_UNKNOWN)
+			mem_watch_say_twice(ea, bytes);
+	}
 	pthread_mutex_unlock(&mem_watch_lock);
 	return gen;
+}
+
+uint32_t CTIL_N(host_mem_written_form)(uint32_t form)
+{
+	int r = PAGE_WATCH_NONE;
+	pthread_mutex_lock(&mem_watch_lock);
+	if (form <= PAGE_WATCH_FAULTS && mem_watch_ready())
+		r = page_watch_only(&mem_watch, (int)form);
+	pthread_mutex_unlock(&mem_watch_lock);
+	return (uint32_t)r;
 }
 
 uint64_t CTIL_N(host_mem_written_clock)(void)
@@ -7906,6 +7956,7 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 			 end - first, first, strerror(errno));
 		CTIL_TRAP_HOST(why, "CTIL_N(host_wmem_zero)");
 	}
+	mem_watch_mapped(CTIL_N(wmem) + first, end - first);
 	wmem_armed_clear_range(first, end - first);
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(first, end - first);
@@ -8150,6 +8201,7 @@ static void state_wide_load(FILE *f, const char *path)
 		if (mmap(CTIL_N(wmem), (size_t)wmem_size, PROT_READ | PROT_WRITE,
 			 MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE, -1, 0) == MAP_FAILED)
 			CTIL_TRAP_HOST("mmap of the wide guest space failed", "CTIL_N(host_state_load)");
+		mem_watch_mapped(CTIL_N(wmem), wmem_size);
 		wmem_forget();
 		memset(wmem_armed_bits, 0, sizeof wmem_armed_bits);
 		memset(wmem_was_armed_bits, 0, sizeof wmem_was_armed_bits);
@@ -8387,6 +8439,17 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 	code_fault_t saved_fault = code_fault;
 	uint32_t resets = CTIL_N(host_code_resets)();
 	int handled = 0;
+	/* the first store to a page that is watched (HOST-MEM-WRITTEN): told, opened, and made again */
+	if (sig == SIGBUS && page_watch_fault(&mem_watch, si->si_addr)) {
+		errno = e;
+		return;
+	}
+#if defined(PAGE_WATCH_IOC_SCAN)
+	if (sig == SIGBUS && page_watch_tried && page_watch_fault(page_watch_tried, si->si_addr)) {
+		errno = e;
+		return;
+	}
+#endif
 	code_fault_capture(uc);
 	if (CTIL_N(wmem) && fault >= (uintptr_t)CTIL_N(wmem)) {
 		uint64_t woff = (uint64_t)(fault - (uintptr_t)CTIL_N(wmem));

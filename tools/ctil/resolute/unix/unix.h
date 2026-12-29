@@ -785,6 +785,7 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on);
 /* the generation of the BYTES of guest memory at EA (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN) */
 uint32_t CTIL_N(host_mem_written_known)(void);
 uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point);
+uint32_t CTIL_N(host_mem_written_form)(uint32_t form);
 uint64_t CTIL_N(host_mem_written_clock)(void);
 void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes);
 uint32_t CTIL_N(host_wmem_watch_supported)(void);

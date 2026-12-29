@@ -2531,6 +2531,7 @@ uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point)
 	(void)ea, (void)bytes, (void)point;
 	return UINT64_MAX;
 }
+uint32_t CTIL_N(host_mem_written_form)(uint32_t form) { return (void)form, 0u; }
 uint64_t CTIL_N(host_mem_written_clock)(void) { return 1u; }
 void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes) { (void)ea, (void)bytes; }
 

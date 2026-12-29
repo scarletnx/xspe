@@ -32,6 +32,34 @@ struct filerd_piece {
 	uint32_t len;
 };
 
+/* the pages of guest memory that are watched (page_watch.h). FILERD_LET: a system call is to write there, and fails where a
+ * store would fault, so those pages are opened -> how many were shut. FILERD_MAPPED: other memory is mapped there now */
+#ifndef FILERD_LET
+#define FILERD_LET(dst, len) 0
+#define FILERD_MAPPED(dst, len) ((void)0)
+#endif
+
+#if !defined(CTIL_FILE_MMAP)
+/* the piece from its byte DONE on -> the bytes of it that are read, -1 when none is and the host refuses. A page that is
+ * shut again between the opening and the read ends the read there, as the file's end does: then it is made again */
+static int64_t filerd_piece_read(int fd, const struct filerd_piece *p, uint32_t done)
+{
+	FILERD_LET(p->dst + done, p->len - done);
+	while (done < p->len) {
+		ssize_t k = pread(fd, p->dst + done, p->len - done, (off_t)(p->off + done));
+		if (k < 0 && errno == EINTR)
+			continue;
+		if (k < 0 && errno != EFAULT)
+			return done > 0 ? (int64_t)done : -1;
+		if (k > 0)
+			done += (uint32_t)k;
+		if (done < p->len && FILERD_LET(p->dst + done, p->len - done) == 0)
+			return k < 0 && done == 0 ? -1 : (int64_t)done;
+	}
+	return (int64_t)done;
+}
+#endif
+
 #if defined(CTIL_FILE_MMAP)
 #include <string.h>
 #include <sys/mman.h>
@@ -106,6 +134,7 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 					uint64_t full = rem & ~(uint64_t)mask;
 					if (mmap(dst, (size_t)full, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd,
 					         (off_t)off) != MAP_FAILED) {
+						FILERD_MAPPED(dst, full);
 						dst += full;
 						off += full;
 						rem -= full;
@@ -157,6 +186,7 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 		e->len = p[i].len;
 		e->off = p[i].off;
 		e->user_data = i;
+		FILERD_LET(p[i].dst, p[i].len);
 		res[i] = 0;
 		queued++;
 	}
@@ -172,6 +202,12 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 		});
 	}
 	for (unsigned i = 0; i < queued; i++) {
+		if ((res[i] == -EFAULT || (res[i] >= 0 && (uint32_t)res[i] < p[i].len)) &&
+		    FILERD_LET(p[i].dst, p[i].len) > 0) {
+			int64_t all = filerd_piece_read(fd, &p[i], res[i] > 0 ? (uint32_t)res[i] : 0);
+			if (all >= 0)
+				res[i] = (int32_t)all;
+		}
 		if (res[i] < 0)
 			return done > 0 ? (int64_t)done : -1;
 		done += (uint32_t)res[i];
@@ -190,14 +226,11 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 	uint64_t done = 0;
 	(void)h;
 	for (unsigned i = 0; i < count; i++) {
-		ssize_t k;
-		do
-			k = pread(fd, p[i].dst, p[i].len, (off_t)p[i].off);
-		while (k < 0 && errno == EINTR);
+		int64_t k = filerd_piece_read(fd, &p[i], 0);
 		if (k < 0)
 			return -1;
 		done += (uint64_t)k;
-		if ((uint32_t)k < p[i].len)
+		if (k < (int64_t)p[i].len)
 			break;
 	}
 	return (int64_t)done;

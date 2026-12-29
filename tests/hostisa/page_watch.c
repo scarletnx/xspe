@@ -1,9 +1,11 @@
 /* page_watch.c - tools/ctil/resolute/common/page_watch.h: which pages of a mapping were written since the last question.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Every kind of write that reaches guest memory is told, once, of its page and of no other: a store of this thread and of
- * another, a read() and a pread() into the page, memory mapped anew or given back. Then three threads write while this one asks: no
- * write is lost. The control asks and protects in two steps, the obvious way, and must lose one: the test can see a loss.
+ * Both forms, the kernel asked and the fault: every kind of write that reaches guest memory is told, once, of its page and
+ * of no other: a store of this thread and of another, a read() and a pread() into the page, memory mapped anew or given
+ * back. Then three threads write while this one asks: no write is lost. Each form's control does it in the obvious way (asks
+ * and protects in two steps; opens the page first and gives the generation after), and must lose one: the test can see a
+ * loss. Last, which form is taken: the one that costs less for what is asked and written, by prices that the test sets.
  */
 #if defined(__FreeBSD__)
 #define __BSD_VISIBLE 1 /* _XOPEN_SOURCE alone hides MAP_ANON and madvise */
@@ -11,6 +13,7 @@
 #define _DEFAULT_SOURCE
 #define _XOPEN_SOURCE 700
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -19,6 +22,44 @@
 enum { PAGES = 64, CELLS = 8 };
 static int bad;
 static uint64_t page;
+
+static struct page_watch *watch;     /* the one that the handler serves */
+static volatile sig_atomic_t obvious; /* the faulting form's control: open the page, then give the generation */
+
+static void on_bus(int sig, siginfo_t *si, void *uc)
+{
+	(void)uc;
+#if defined(PAGE_WATCH_IOC_SCAN)
+	if (page_watch_tried && page_watch_fault(page_watch_tried, si->si_addr))
+		return;
+	if (watch && obvious) {
+		uint64_t p = (uint64_t)((uint8_t *)si->si_addr - watch->base) / page;
+		page_watch_shut(watch, p, 1, 0);
+		sched_yield();
+		page_watch_enter(watch);
+		page_watch_written(watch, p, p, ++watch->clock);
+		PAGE_WATCH_STORE(&watch->shut[p], 0);
+		page_watch_leave(watch);
+		return;
+	}
+#endif
+	if (!watch || !page_watch_fault(watch, si->si_addr))
+		signal(sig, SIG_DFL);
+}
+
+/* W is open on the BYTES at M, in the form FORM, and stays in it -> 0, or -1: the host has it not */
+static int open_as(struct page_watch *w, uint8_t *m, uint64_t bytes, int form)
+{
+	watch = NULL;
+	if (page_watch_table(w, m, bytes, page) != 0 || page_watch_open(w, 1) != NULL)
+		return -1;
+	if (page_watch_only(w, form) != form) {
+		page_watch_close(w);
+		return -1;
+	}
+	watch = w;
+	return 0;
+}
 
 static void want(int ok, const char *what)
 {
@@ -59,7 +100,25 @@ static void *store(void *at)
 	return NULL;
 }
 
-static void kinds(const char *name, uint8_t *m)
+/* N bytes of FD into watched pages, as the host library reads: the pages are opened when the call fails or stops at one */
+static int refused;
+static int take(struct page_watch *w, int fd, uint8_t *at, size_t n)
+{
+	while (n > 0) {
+		ssize_t k = read(fd, at, n);
+		if (k < 0 && errno == EFAULT && page_watch_let(w, at, n) > 0) {
+			refused++;
+			continue;
+		}
+		if (k <= 0)
+			return 0;
+		at += k;
+		n -= (size_t)k;
+	}
+	return 1;
+}
+
+static void kinds(const char *name, uint8_t *m, int form)
 {
 	struct page_watch w = { 0 };
 	uint64_t gen[PAGES] = { 0 }, g, all;
@@ -75,7 +134,7 @@ static void kinds(const char *name, uint8_t *m)
 		return;
 	}
 	memset(m, 1, PAGES * page);
-	if (page_watch_table(&w, m, PAGES * page, page) != 0 || page_watch_open(&w) != NULL) {
+	if (open_as(&w, m, PAGES * page, form) != 0) {
 		printf("WRONG: %s cannot be watched\n", name);
 		bad++;
 		return;
@@ -92,19 +151,26 @@ static void kinds(const char *name, uint8_t *m)
 	see(&w, gen, "asked again", "");
 	m[3 * page] = 8;
 	see(&w, gen, "a page written a second time", "3 ");
-	want(pread(fd, m + 11 * page + 100, 200, 0) == 200 && m[11 * page + 100] == 5, "pread() into a watched page");
-	see(&w, gen, "a pread() into the page", "11 ");
-	want(write(p[1], b, 5000) == 5000 && read(p[0], m + 13 * page - 1000, 1500) == 1500, "read() into watched pages");
+	refused = 0;
+	want(lseek(fd, 0, SEEK_SET) == 0 && take(&w, fd, m + 11 * page + 100, 200) && m[11 * page + 100] == 5, "a file into a watched page");
+	want(refused == (form == PAGE_WATCH_FAULTS), "the system call is refused in the faulting form, and only there");
+	see(&w, gen, "a file read into the page", "11 ");
+	m[12 * page + 1] = 3;                   /* open, the next one shut: the read stops between them */
+	want(write(p[1], b, 5000) == 5000 && take(&w, p[0], m + 13 * page - 1000, 1500) && m[13 * page + 499] == 5, "read() into watched pages");
 	see(&w, gen, "a read() across two pages", "12 13 ");
 	page_watch_note(&w, 17 * page + 5, page);
 	see(&w, gen, "a device's write, noted", "17 18 ");
 	want(mmap(m + 25 * page, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != MAP_FAILED, "mmap");
+	if (form == PAGE_WATCH_FAULTS)
+		page_watch_note(&w, 25 * page, page);
 	see(&w, gen, "a page mapped anew", "25 ");
 	m[25 * page] = 1;
 	see(&w, gen, "a store to it", "25 ");
 	/* memory given back to the system: private memory reads as zeros after it, shared memory keeps its bytes */
 	madvise(m + 28 * page, page, MADV_DONTNEED);
-	see(&w, gen, "a page given back", m[28 * page] == 0 ? "28 " : "");
+	if (form == PAGE_WATCH_FAULTS)
+		page_watch_note(&w, 28 * page, page);
+	see(&w, gen, "a page given back", m[28 * page] == 0 || form == PAGE_WATCH_FAULTS ? "28 " : "");
 	/* a range's generation is its newest page's, and one question about a range answers for each of its pages */
 	m[31 * page] = 1;
 	g = page_watch_ask(&w, 30 * page, 3 * page, 0);
@@ -113,7 +179,7 @@ static void kinds(const char *name, uint8_t *m)
 	/* a point: not asked again at it, asked again at the next */
 	g = page_watch_ask(&w, 40 * page, page, 5);
 	m[40 * page] = 2;
-	want(page_watch_ask(&w, 40 * page, page, 5) == g, "a second question at one point is not asked");
+	want(form == PAGE_WATCH_FAULTS || page_watch_ask(&w, 40 * page, page, 5) == g, "a second question at one point is not asked");
 	want(page_watch_ask(&w, 40 * page, page, 6) > g, "the next point's is");
 	told(&w, gen);
 	/* memory mapped twice cannot be told; when it ends, it counts as written */
@@ -124,12 +190,13 @@ static void kinds(const char *name, uint8_t *m)
 	see(&w, gen, "no longer mapped twice", "50 51 ");
 	want(page_watch_ask(&w, PAGES * page, 1, 0) == PAGE_WATCH_UNKNOWN && page_watch_ask(&w, (PAGES - 1) * page, page + 1, 0) ==
 		PAGE_WATCH_UNKNOWN && page_watch_ask(&w, 0, 0, 0) == PAGE_WATCH_UNKNOWN, "a range that is not all in the mapping");
+	watch = NULL;
 	page_watch_close(&w);
 	want(page_watch_ask(&w, 0, 1, 0) == PAGE_WATCH_UNKNOWN, "a watch that is closed");
 	close(fd);
 	close(p[0]);
 	close(p[1]);
-	printf("%s: %s\n", name, bad == before ? "ok" : "NOT ok");
+	printf("%s, %s: %s\n", name, form == PAGE_WATCH_FAULTS ? "a fault tells" : "the kernel is asked", bad == before ? "ok" : "NOT ok");
 }
 
 static uint64_t *cell;
@@ -171,7 +238,7 @@ static void two_steps(struct page_watch *w)
 
 /* three threads write CELLS pages, this one keeps a copy of each and takes it again when it is told to -> the writes that
  * it was not told of in QUESTIONS, or at the first when CONTROL */
-static uint64_t race(uint64_t questions, int control)
+static uint64_t race(uint64_t questions, int control, int form)
 {
 	struct page_watch w = { 0 };
 	uint64_t gen[CELLS], copy[CELLS], seen[CELLS], lost = 0, clean = 0, i;
@@ -180,8 +247,9 @@ static uint64_t race(uint64_t questions, int control)
 	uint8_t *m = mmap(NULL, CELLS * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	memset(m, 0, CELLS * page);
 	cell = (uint64_t *)(void *)m;
-	if (page_watch_table(&w, m, CELLS * page, page) != 0 || page_watch_open(&w) != NULL)
+	if (open_as(&w, m, CELLS * page, form) != 0)
 		return 0;
+	obvious = control && form == PAGE_WATCH_FAULTS;
 	__atomic_store_n(&stop, 0, __ATOMIC_RELAXED);
 	for (k = 0; k < CELLS; k++) {
 		gen[k] = page_watch_ask(&w, (uint64_t)k * page, page, 0);
@@ -192,12 +260,12 @@ static uint64_t race(uint64_t questions, int control)
 	for (i = 1; i <= questions && !(control && lost); i++) {
 		for (k = 0; k < CELLS; k++)
 			seen[k] = __atomic_load_n(cell + (uint64_t)k * (page / 8), __ATOMIC_ACQUIRE);
-		if (control)
+		if (control && !obvious)
 			two_steps(&w);
 		else
 			page_watch_ask(&w, 0, CELLS * page, (uint32_t)i);
 		for (k = 0; k < CELLS; k++) {
-			uint64_t g = control ? w.gen[k] : page_watch_ask(&w, (uint64_t)k * page, page, (uint32_t)i);
+			uint64_t g = control && !obvious ? w.gen[k] : page_watch_ask(&w, (uint64_t)k * page, page, (uint32_t)i);
 			if (g != gen[k]) {
 				gen[k] = g;
 				copy[k] = __atomic_load_n(cell + (uint64_t)k * (page / 8), __ATOMIC_ACQUIRE);
@@ -210,41 +278,96 @@ static uint64_t race(uint64_t questions, int control)
 	__atomic_store_n(&stop, 1, __ATOMIC_RELAXED);
 	for (k = 0; k < 3; k++)
 		pthread_join(t[k], NULL);
+	obvious = 0;
+	watch = NULL;
 	page_watch_close(&w);
 	munmap(m, CELLS * page);
 	if (!control)
-		printf("race: %llu questions, %llu pages told as not written, writes lost %llu\n", (unsigned long long)questions,
+		printf("race, %s: %llu questions, %llu pages told as not written, writes lost %llu\n",
+			form == PAGE_WATCH_FAULTS ? "a fault tells" : "the kernel is asked", (unsigned long long)questions,
 			(unsigned long long)clean, (unsigned long long)lost);
 	return lost;
 }
 
-int main(void)
+/* the form follows what is asked and written: PER questions about a page that nobody writes, or one after each store */
+static void choice(uint8_t *m)
 {
 	struct page_watch w = { 0 };
-	uint8_t *m;
+	uint64_t i, k, first;
+	if (open_as(&w, m, PAGES * page, PAGE_WATCH_ASKS) != 0 || w.trap < 0) {
+		printf("choice: SKIP, one form alone\n");
+		return;
+	}
+	page_watch_only(&w, PAGE_WATCH_NONE);
+	w.changes = 0;
+	w.ns_ask = 1000, w.ns_look = 2, w.ns_shut = 1000, w.ns_fault = 3000, w.ns_read = 300;
+	for (k = 0; k < PAGES; k++)
+		page_watch_ask(&w, k * page, page, 0);
+	for (first = 0; first < 1000 && w.form == PAGE_WATCH_ASKS; first++)
+		page_watch_ask(&w, first % PAGES * page, page, 0);
+	/* 64 pages known: a change costs 83,200 ns, a question 998 more than a look */
+	want(w.form == PAGE_WATCH_FAULTS && first > 83 && first < 250, "questions alone bring the fault, after what a change costs");
+	for (i = 0; i < 1000; i++)
+		page_watch_ask(&w, i % PAGES * page, page, 0);
+	want(w.changes == 1, "and it stays");
+	for (i = 0; i < 1000 && w.form == PAGE_WATCH_FAULTS; i++) {
+		m[i % PAGES * page] = 1;
+		page_watch_ask(&w, i % PAGES * page, page, 0);
+	}
+	want(w.form == PAGE_WATCH_ASKS && i > 20 && i < 60, "a store before each question brings the kernel's answer back");
+	for (i = 0; i < 1000; i++) {
+		m[i % PAGES * page] = 1;
+		page_watch_ask(&w, i % PAGES * page, page, 0);
+	}
+	want(w.changes == 2, "and it stays too");
+	watch = NULL;
+	page_watch_close(&w);
+	printf("choice: %s\n", bad ? "NOT ok" : "ok");
+}
+
+int main(void)
+{
+	static const int form[2] = { PAGE_WATCH_ASKS, PAGE_WATCH_FAULTS };
+	struct page_watch w = { 0 };
+	struct sigaction sa;
+	uint8_t *m, *both;
 	const char *why;
+	int have[2], k;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_sigaction = on_bus;
+	sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+	sigaction(SIGBUS, &sa, NULL);
 	page = (uint64_t)sysconf(_SC_PAGESIZE);
 	m = mmap(NULL, PAGES * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-	if (m == MAP_FAILED || page_watch_table(&w, m, PAGES * page, page) != 0) {
+	/* as an alias's memory, or a display buffer's that is shared with the window */
+	both = mmap(NULL, PAGES * page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+	if (m == MAP_FAILED || both == MAP_FAILED || page_watch_table(&w, m, PAGES * page, page) != 0) {
 		printf("no memory\n");
 		return 1;
 	}
-	why = page_watch_open(&w);
+	memset(m, 1, PAGES * page);
+	why = page_watch_open(&w, 1);
 	if (why) {
 		want(page_watch_ask(&w, 0, page, 0) == PAGE_WATCH_UNKNOWN, "a host that cannot tell says so");
 		printf("SKIP: %s\n", why);
 		return bad != 0;
 	}
+	have[0] = w.uffd >= 0;
+	have[1] = w.trap >= 0;
+	fprintf(stderr, "ns: a question %llu, a look %llu, shutting a page %llu, a fault %llu, reading a page %llu\n", (unsigned long long)w.ns_ask,
+		(unsigned long long)w.ns_look, (unsigned long long)w.ns_shut, (unsigned long long)w.ns_fault, (unsigned long long)w.ns_read);
 	page_watch_close(&w);
-	kinds("private memory", m);
-	/* as an alias's memory, or a display buffer's that is shared with the window */
-	m = mmap(NULL, PAGES * page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
-	if (m == MAP_FAILED)
-		want(0, "shared memory");
-	else
-		kinds("shared memory", m);
-	want(race(100000, 0) == 0, "a write was lost");
-	want(race(UINT64_C(4000000), 1) != 0, "the control lost no write: this test cannot see a loss");
+	for (k = 0; k < 2; k++) {
+		if (!have[k]) {
+			printf("%s: not on this host\n", k ? "a fault tells" : "the kernel is asked");
+			continue;
+		}
+		kinds("private memory", m, form[k]);
+		kinds("shared memory", both, form[k]);
+		want(race(100000, 0, form[k]) == 0, "a write was lost");
+		want(race(UINT64_C(4000000), 1, form[k]) != 0, "the control lost no write: this test cannot see a loss");
+	}
+	choice(m);
 	printf("page_watch: %s\n", bad ? "FAILED" : "ok");
 	return bad != 0;
 }
