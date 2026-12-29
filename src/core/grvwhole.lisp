@@ -762,18 +762,19 @@
     (the u32 (if (= sum +grv-none+) (gw-const 0) sum))))
 
 (defun gw-both (a b each of-a of-b)
-  "the number of the bits that A and B both have: EACH, where neither is known; OF-A, A's where B's are 1; OF-B, B's where A's are 1"
+  "the number of the bits that A and B both have: EACH, where neither is known; OF-A, A's where B's are 1; OF-B, B's where A's are 1.
+   It lies below zero where the sign is one of them: *GW-L*, *GW-H*"
   (declare (type u32 a b each of-a of-b))
-  (let ((sum (if (and (= each 0) (/= (logior of-a of-b) 0)) +grv-none+ (gw-shared a b each))) (h (if (= each 0) 0 *gw-h*)))
-    (declare (type u32 sum) (type s64 h))
+  (let ((sum (if (and (= each 0) (/= (logior of-a of-b) 0)) +grv-none+ (gw-shared a b each))) (l 0) (h (if (= each 0) 0 *gw-h*)))
+    (declare (type u32 sum) (type s64 l h))
     (dotimes (k 2)
       (let ((m (if (= k 0) of-a of-b)))
         (declare (type u32 m))
         (when (/= m 0)
           (let ((y (gw-mask (if (= k 0) a b) m)))
             (declare (type u32 y))
-            (setq h (+ h *gw-h*) sum (if (= sum +grv-none+) y (grv "fadd" sum y)))))))
-    (setq *gw-l* 0 *gw-h* h)
+            (setq l (+ l *gw-l*) h (+ h *gw-h*) sum (if (= sum +grv-none+) y (grv "fadd" sum y)))))))
+    (setq *gw-l* l *gw-h* h)
     sum))
 
 (defun gw-over-power (p)
@@ -836,18 +837,22 @@
                (q (grv-whole-number b)) (l2 *gw-l*) (h2 *gw-h*)
                ;; where one of them is 1 whatever it is, the other's bit as it stands
                (of-a (logand bits (aref *grv-p-k1* b))) (of-b (logand bits (aref *grv-p-k1* a) (wrap 32 (lognot of-a))))
-               (each (logand bits (wrap 32 (lognot (logior of-a of-b))))))
-          (declare (type u32 bits p q of-a of-b each) (type s64 l h l2 h2))
-          (if (/= (logand each #xFE000000) 0) ; two that may lie below zero
+               (each (logand bits (wrap 32 (lognot (logior of-a of-b)))))
+               ;; the sign and the seven bits below it, which are the same in a number of 24 bits
+               (top (if (logbitp 31 bits) (logand bits #xFF000000) 0)))
+          (declare (type u32 bits p q of-a of-b each top) (type s64 l h l2 h2))
+          ;; two that may lie below zero: those eight are taken together, from the one of the two whose they are, so that no sum
+          ;; on the way has more than 24 bits
+          (if (and (/= (logand top of-a) top) (/= (logand top of-b) top))
               (gw-keep x (gw-refuse +grv-whole-r-kind+ x) 0 0)
-              (let* ((both (gw-both a b each of-a of-b)) (bh *gw-h*))
-                (declare (type u32 both) (type s64 bh))
-                (cond ((= op 0) (gw-real x both 0 bh))
+              (let* ((both (gw-both a b each of-a of-b)) (bl *gw-l*) (bh *gw-h*))
+                (declare (type u32 both) (type s64 bl bh))
+                (cond ((= op 0) (gw-real x both bl bh))
                       ((= bits 0) (gw-real x (grv "fadd" p q) (+ l l2) (+ h h2)))
                       ;; from the one that is never below zero
                       ((= op 1) (gw-real x (if (>= l2 0) (grv "fadd" p (grv "fsub" q both)) (grv "fadd" q (grv "fsub" p both)))
-                                         (- (+ l l2) bh) (+ h h2)))
-                      (t (gw-real x (grv "fadd" (grv "fsub" p both) (grv "fsub" q both)) (- (+ l l2) (* 2 bh)) (+ h h2))))))))))
+                                         (- (+ l l2) bh) (- (+ h h2) bl)))
+                      (t (gw-real x (grv "fadd" (grv "fsub" p both) (grv "fsub" q both)) (- (+ l l2) (* 2 bh)) (- (+ h h2) (* 2 bl)))))))))))
 
 ;;; ---- division by a constant
 
