@@ -94,6 +94,43 @@ def expect_fail(name, body, want_substr):
     return ''
 
 
+def test_plan_line():
+    """the line for the plan: a warning or none, and never a failure"""
+    errors = []
+    base = 'Add enforceable PR sign-off template and CI contract checker for xspe.'
+    good = (
+        'Plan: closes #6077',
+        'Plan: part of #6077',
+        '- **Plan:** closes #6077',
+        'Feature: #12, extends defbusmap',
+        'Feature: closes #12, extends core:grv',
+        'Small: a wrong comment in the bus',
+    )
+    bad = (
+        ('no line', '', 'no line says'),
+        ('no number', 'Plan: closes the task', 'not complete'),
+        ('no form', 'Feature: #12', 'not complete'),
+        ('one word', 'Small: cleanup', 'not complete'),
+        ('two lines', 'Plan: closes #1\nSmall: a wrong comment', '2 lines say'),
+        ('in a comment only', '<!--\nPlan: closes #1\n-->', 'no line says'),
+        ('in a fence only', '```\nPlan: closes #1\n```', 'no line says'),
+    )
+    for line in good:
+        got = check_pr_contract.check_plan_line(make_valid_body(summary=f'{line}\n\n{base}'))
+        if got:
+            errors.append(f'FAIL plan line {line!r}: warned {got!r}')
+    for name, line, want in bad:
+        body = make_valid_body(summary=f'{line}\n\n{base}')
+        got = check_pr_contract.check_plan_line(body)
+        if not got or want not in got:
+            errors.append(f'FAIL plan line, {name}: expected {want!r}, got {got!r}')
+        if check_pr_contract.check_pr_body(body, TEMPLATE_TEXT):
+            errors.append(f'FAIL plan line, {name}: it must not fail the contract')
+    if check_pr_contract.check_plan_line(make_valid_body(), '[plan-group] Plan Group 42: #1, #2'):
+        errors.append('FAIL plan line: a plan group carries other pull requests and gets no warning')
+    return errors
+
+
 def test_cli():
     errors = []
     valid = make_valid_body()
@@ -129,6 +166,8 @@ def test_cli():
             errors.append(f'FAIL cli event_ok: rc={done.returncode} out={done.stdout!r} err={done.stderr!r}')
         elif 'PASS:' not in summary_ok.read_text(encoding='utf-8'):
             errors.append('FAIL cli event_ok summary: missing PASS in summary file')
+        elif '::warning title=Plan line::' not in done.stdout or 'WARNING' not in summary_ok.read_text(encoding='utf-8'):
+            errors.append('FAIL cli event_ok: a body without its line for the plan passes with a warning')
 
         # 2. --event-path with null PR body
         event_null = tmp_path / 'event_null.json'
@@ -334,6 +373,7 @@ def main():
     ]
 
     failures = [msg for msg in cases if msg]
+    failures.extend(test_plan_line())
     failures.extend(test_cli())
 
     if failures:
@@ -341,7 +381,7 @@ def main():
             print(msg)
         return 1
 
-    print(f'OK: {len(cases)} contract cases + 4 CLI checks')
+    print(f'OK: {len(cases)} contract cases + the plan line + 4 CLI checks')
     return 0
 
 

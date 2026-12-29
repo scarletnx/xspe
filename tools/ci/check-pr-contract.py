@@ -8,6 +8,9 @@ Checks a PR description against the repository's PR template so pull requests ca
   - Zero unchecked checkboxes (- [ ]) anywhere outside fenced code blocks
   - A concrete justification for any N/A sign-off (and rejecting N/A on unconditional items)
 
+Warns, and never fails, when the body has not exactly one line that says what the pull request is in the plan (#6078):
+`Plan: closes #N`, `Plan: part of #N`, `Feature: #N, extends FORM` or `Small: REASON`.
+
 Usage:
   tools/ci/check-pr-contract.py --body-file PATH [--template PATH] [--summary-file PATH]
   tools/ci/check-pr-contract.py --event-path PATH [--template PATH] [--summary-file PATH]
@@ -23,6 +26,16 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TEMPLATE = ROOT / '.github' / 'PULL_REQUEST_TEMPLATE.md'
 
 UNCONDITIONAL_ITEMS = frozenset()
+
+# What a pull request is in the plan, the pinned issue #6078. GitHub closes N by "closes #N" when it lands on main.
+PLAN_KIND_RE = re.compile(r'^\s*(?:[-*+]\s+)?(?:\*\*)?(Plan|Feature|Small)(?:\*\*)?:', re.IGNORECASE)
+PLAN_LINE_RE = re.compile(
+    r'^\s*(?:[-*+]\s+)?(?:\*\*)?(?:Plan(?:\*\*)?:(?:\*\*)?\s+(?:closes|part\s+of)\s+#\d+'
+    r'|Feature(?:\*\*)?:(?:\*\*)?\s+(?:closes\s+)?#\d+,\s+extends\s+\S+'
+    r'|Small(?:\*\*)?:(?:\*\*)?\s+\S+\s+\S+)',
+    re.IGNORECASE,
+)
+PLAN_GROUP_RE = re.compile(r'\bplan group\b', re.IGNORECASE)  # it carries other pull requests, each with its own line
 
 REQUIRED_SECTIONS = (
     'summary',
@@ -376,6 +389,22 @@ def check_pr_body(body_text, template_text):
     return failures
 
 
+def check_plan_line(body_text, pr_title=None):
+    """One warning when the body has not exactly one line for the plan, else None."""
+    if pr_title and PLAN_GROUP_RE.search(pr_title):
+        return None
+    lines = [n for n in filter_markdown(body_text or '', keep_fences=False).split('\n') if PLAN_KIND_RE.match(n)]
+    if len(lines) == 1 and PLAN_LINE_RE.match(lines[0]):
+        return None
+    if not lines:
+        what = 'no line says what this pull request is in the plan (#6078)'
+    elif len(lines) > 1:
+        what = f'{len(lines)} lines say what this pull request is in the plan (#6078), one is right'
+    else:
+        what = f'the line for the plan (#6078) is not complete: {lines[0].strip()[:80]}'
+    return what + ': `Plan: closes #N`, `Plan: part of #N`, `Feature: #N, extends FORM` or `Small: REASON`'
+
+
 def format_summary(failures, *, pr_number=None, pr_title=None):
     header = '## PR Contract Check'
     if pr_number is not None:
@@ -450,6 +479,10 @@ def main(argv=None):
         return 2
 
     report = format_summary(failures, pr_number=pr_number, pr_title=pr_title)
+    warning = check_plan_line(body_text, pr_title)
+    if warning:
+        report += f'\nWARNING, not a failure: {warning}.\n'
+        print(('::warning title=Plan line::' if args.event_path else 'WARNING: ') + warning)
     if args.summary_file:
         with open(args.summary_file, 'a', encoding='utf-8') as fh:
             fh.write(report)

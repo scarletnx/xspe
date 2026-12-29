@@ -3,6 +3,13 @@
 ## Summary
 
 <!-- Describe what changed and why. -->
+<!--
+Keep one of these lines. The plan is the pinned issue #6078, its tasks are the sub-issues of the tracks.
+Plan: closes #N
+Plan: part of #N
+Feature: #N, extends FORM
+Small: REASON
+-->
 
 ## Verification
 
