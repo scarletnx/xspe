@@ -2989,15 +2989,15 @@
     :i386 (nil))
   nil)
 
-(defun rec-aot-direct-trampoline-call (stub blk-off)
-  "Invoke CBC entry at .text+BLK-OFF via local cbc_aot_text(cpu, 0, blk-off) when non-KEPT, recursive, or indirect."
-  (declare (type u32 stub blk-off) (ignorable stub blk-off))
+(defun rec-aot-direct-trampoline-call (stub blk-off tramp-off)
+  "Invoke CBC entry at .text+BLK-OFF via local entry trampoline at .text+TRAMP-OFF when non-KEPT, recursive, or indirect."
+  (declare (type u32 stub blk-off tramp-off) (ignorable stub blk-off tramp-off))
   (rec-host-case
     :x86-64 ((rec-store-gpr 255 (rec-aot-sp-reg))
              (rec-mov (rec-x86-aot-arg-reg 0) (rec-reg :context))
              (rec-mov-imm (rec-x86-aot-arg-reg 1) 0)
              (rec-mov-imm (rec-x86-aot-arg-reg 2) blk-off)
-             (rec-aot-direct-local-call stub 0)
+             (rec-aot-direct-local-call stub tramp-off)
              (rec-mov (rec-reg :context) +x86-sp+))
     :i386 (nil))
   nil)

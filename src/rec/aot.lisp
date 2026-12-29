@@ -82,7 +82,7 @@
 (defparameter *aot-table-off* 0 "cbc_aot_table's place in .data")
 (defparameter *aot-step-sym* 0 "aot_rec_step's symbol")
 (declaim (type u32 *aot-table-sym* *aot-text-sym* *aot-img-sym* *aot-home-sym* *aot-save-k*
-                   *aot-slowret-off* *aot-indjump-off* *aot-indmiss-off* *aot-epilogue-off*
+                   *aot-tramp-off* *aot-slowret-off* *aot-indjump-off* *aot-indmiss-off* *aot-epilogue-off*
                    *aot-last-fall-end* *aot-last-fall-nfix* *aot-last-fall-len* *aot-last-j5-pos*)
          (type u64 *aot-last-fall-pc*)
          (type u8 *aot-last-fall-ok*))
@@ -91,6 +91,7 @@
 (defparameter *aot-img-sym* 0 "cbc_aot_image's symbol")
 (defparameter *aot-home-sym* 0 "cbc_aot_home's symbol")
 (defparameter *aot-save-k* 0 "host-frame prologue byte length shared by all AOT external entries")
+(defparameter *aot-tramp-off* #xFFFFFFFF ".text offset of entry trampoline emitted by aot-emit-cold-stubs, or #xFFFFFFFF")
 (defparameter *aot-slowret-off* 0 ".text offset of shared cold slow-return (unwind + indirect lookup) stub")
 (defparameter *aot-farjump-off* 0 ".text offset of the same for a jr that is no return (a longjmp)")
 (defparameter *aot-indjump-off* 0 ".text offset of shared cold indirect-jump lookup stub")
@@ -2450,7 +2451,8 @@
       (let ((place (+ at (aref *rec-aot-rel-pos* k))))
         (declare (type u32 place))
         (aot-reloc place 4 (wrap 32 (aref *rec-aot-rel-addr* k)))))
-    (setq *aot-slowret-off* (+ at *rec-aot-stub-slowret*)
+    (setq *aot-tramp-off* at
+          *aot-slowret-off* (+ at *rec-aot-stub-slowret*)
           *aot-farjump-off* (+ at *rec-aot-stub-farjump*)
           *aot-indjump-off* (+ at *rec-aot-stub-indjump*)
           *aot-limit-off* (+ at *rec-aot-stub-limit*)
@@ -2810,6 +2812,12 @@
               (setq cbc-stack (+ (aot-direct-stack-walk pc 0 0) 65536))
               (return-from aot-direct-thunk-try 0)))
         ;; Layout past struct cbc (0..2111): 2112..2127 agg ret, 2128..2319 agg args (12x16B), 2320..2447 CBC r9 extra args (16x8B), 2464..sp-off CBC stack
+        (when (and (/= need-tramp 0) (= *aot-tramp-off* #xFFFFFFFF))
+          ;; --tu-obj deferred cold stubs until a trampoline or indirect table is actually needed
+          (setq *rec-mem-flat* (wrap 8 (logand *aot-flags* 1))
+                *rec-aot* 1 *rec-aot-frame* 1 *aot-table-used* 1)
+          (aot-emit-cold-stubs)
+          (setq *rec-mem-flat* 0 *rec-aot* 0 *rec-aot-frame* 0))
         (let* ((sbytes (max 64 (logand (+ cbc-stack 31) #xFFFFFFF0)))
                (sp-off (+ 2464 sbytes)))
           (declare (type u32 sbytes sp-off))
@@ -2914,7 +2922,7 @@
               ;; Clear host :membase register (0 for flat native memory) now that incoming args are saved
               (aot-zero-membase)
               (if (/= need-tramp 0)
-                  (rec-aot-direct-trampoline-call stub (wrap 32 (- blk 1)))
+                  (rec-aot-direct-trampoline-call stub (wrap 32 (- blk 1)) *aot-tramp-off*)
                   (rec-aot-direct-local-call stub (wrap 32 (- blk 1))))
               (cond ((= r (aot-ch #\v)) nil)
                     ((= r (aot-ch #\i)) (rec-load-gpr (aot-ret-reg) 0))
@@ -5656,6 +5664,7 @@
       (aot-opt-all))
     (aot-shrink-frames)
     (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0
+          *aot-tramp-off* #xFFFFFFFF
           *aot-ret-next* 0 *aot-ret-pc* 0 *aot-args-on* 0)
     (when (rec-aot-native-call-p)
       (setq *rec-mem-flat* (wrap 8 (logand *aot-flags* 1)))
@@ -5689,15 +5698,15 @@
            (setq *rec-aot-frame* 1)
            (aot-emit-cold-stubs)
            (setq *rec-aot-frame* 0)))
+    (setq *rec-mem-flat* 0 *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)
+    (rec-aot-fp-reset-fn)
+    (aot-fns)
     (when (and (= *aot-tu-obj* 1) (/= *aot-table-used* 0))
       (loop while (/= (logand elfout:*elf-ndata* 3) 0) do (elfout:elf-data-byte 0))
       (let ((toff elfout:*elf-ndata*) (tbytes (* 4 *aot-ncode*)))
         (declare (type u32 toff) (type u64 tbytes))
         (dotimes (i tbytes) (elfout:elf-data-byte (mem-read 8 (+ +aot-tblbuf+ i))))
         (elfout:elf-sym-define *aot-table-sym* elfout:+elf-data+ toff (wrap 32 tbytes) elfout:+elf-object+ 0)))
-    (setq *rec-mem-flat* 0 *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)
-    (rec-aot-fp-reset-fn)
-    (aot-fns)
     (aot-link-all)
     (when (and (= *aot-tu-obj* 1) (/= *aot-step-sym* 0))
       (loop while (/= (logand elfout:*elf-ntext* 15) 0) do (elfout:elf-text-byte (aot-pad-byte)))
