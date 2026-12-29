@@ -36,6 +36,8 @@
   (tex-image (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
   (tex-format (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
   (tex-checked (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
+  (tex-looked (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
+  (tex-look 0 :type u32)                 ; one more each time the machine says that its texture cache is old
   (tex-ht (make-array 2048 :element-type 'u32 :initial-element 1024) :type (simple-array u32 (2048)))
   (tex-last 1024 :type u32)
   (tex-count 0 :type u32) (tex-next 0 :type u32)
@@ -399,11 +401,19 @@
       (setq b (logand (+ b 1) (pair-tex-ht-mask))))))
 
 (defun pair-texture-check (c slot frame)
-  "1 when SLOT's texture is to be checked against its bytes (not yet this FRAME: now it is), else 0"
+  "1 when SLOT's texture is to be checked against its bytes (not yet this FRAME, or not since PAIR-TEXTURES-STALE: now
+   it is), else 0"
   (declare (type pair-cache c) (type u32 slot frame))
-  (if (= (aref (pc-tex-checked c) slot) frame)
+  (if (and (= (aref (pc-tex-checked c) slot) frame) (= (aref (pc-tex-looked c) slot) (pc-tex-look c)))
       0
-      (progn (setf (aref (pc-tex-checked c) slot) frame) 1)))
+      (progn (setf (aref (pc-tex-checked c) slot) frame (aref (pc-tex-looked c) slot) (pc-tex-look c)) 1)))
+
+(defun pair-textures-stale (c)
+  "the guest's graphics unit forgot what its texture cache holds: each texture is looked at again before its next use,
+   in the same frame, too. TEX-CHECKED stays the frame: an image that this frame used is not given away"
+  (declare (type pair-cache c))
+  (setf (pc-tex-look c) (wrap 32 (+ (pc-tex-look c) 1)))
+  nil)
 
 (defun pair-texture-new (c p frame)
   "a slot for a new texture: a free one, or one not used this FRAME, its image and views freed -> the slot,
@@ -478,7 +488,8 @@
                  (declare (type u32 ,hfv ,img-var))
                  (setf (aref (pc-tex-address ,cv) ,slot-var) ,av (aref (pc-tex-key ,cv) ,slot-var) ,kv
                        (aref (pc-tex-image ,cv) ,slot-var) ,img-var (aref (pc-tex-format ,cv) ,slot-var) ,hfv
-                       (aref (pc-tex-checked ,cv) ,slot-var) ,fv (aref (pc-tex-hash ,cv) ,slot-var) ,hash-form)
+                       (aref (pc-tex-checked ,cv) ,slot-var) ,fv (aref (pc-tex-looked ,cv) ,slot-var) (pc-tex-look ,cv)
+                       (aref (pc-tex-hash ,cv) ,slot-var) ,hash-form)
                  (when (= ,img-var 0)
                    (setf (aref (pc-tex-address ,cv) ,slot-var) 0 (aref (pc-tex-key ,cv) ,slot-var) 0)
                    (return-from pair-tex-ensure 0))

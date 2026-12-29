@@ -37,7 +37,7 @@
     #:rsx-rtt-channel #:rsx-depth-texture-format-p #:rsx-rtt-depth-color-bits #:rsx-guest-index
     #:rsx-event #:+rsx-event-clear+ #:+rsx-event-draw+ #:+rsx-event-flip+ #:+rsx-event-sync+ #:+rsx-event-vblank+
     #:+rsx-event-write+ #:+rsx-event-prepare-write+
-    #:+rsx-event-zpass-clear+ #:+rsx-event-zpass-report+ #:+rsx-event-report-sync+
+    #:+rsx-event-zpass-clear+ #:+rsx-event-zpass-report+ #:+rsx-event-report-sync+ #:+rsx-event-textures+
     #:*rsx-report-addr* #:*rsx-report-handled*
     #:+rsx-zpass-cap+ #:*rsx-zpass-n* #:*rsx-zpass-addr* #:*rsx-zpass-value* #:rsx-zpass-enqueue #:rsx-zpass-publish
     #:rsx-sync-addr #:rsx-sync-stride #:rsx-sync-row #:rsx-sync-rows

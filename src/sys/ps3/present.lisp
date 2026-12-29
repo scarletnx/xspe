@@ -705,6 +705,7 @@
             ((= kind +rsx-event-sync+) (rsx-present-sync p rsx))
             ((= kind +rsx-event-prepare-write+) (rsx-sync-rect p rsx 1))
             ((= kind +rsx-event-write+) (rsx-present-write p rsx))
+            ((= kind +rsx-event-textures+) (pair-textures-stale (present-replay-pc)))
             ((= kind +rsx-event-vblank+) (rsx-zpass-resolve-pending p))
             ((= kind +rsx-event-zpass-clear+) (present-query-clear))
             ((= kind +rsx-event-zpass-report+) (rsx-zpass-queue-report p rsx))
