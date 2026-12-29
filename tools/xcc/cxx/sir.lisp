@@ -59,6 +59,7 @@
   +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
   +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+ +bi-vec-maddwd+ +bi-vec-mulhi+
   +bi-vec-shift-imm+ +bi-vec-pack+ +bi-vec-unpack+ +bi-vec-pshuf+ +bi-vec-byteshift+ +bi-vec-set+ +bi-vec-undef+
+  +bi-vec-sha256+ +bi-crc32+
   +bi-math-base+)
 
 ;; Single source of truth for standard C99 libm __builtin_* math functions:
@@ -585,10 +586,10 @@
                      (t (return)))))
     v))
 
-(defun ceval-compact-arr (b elem-ty alen)
-  "allocate and populate a constexpr array from a compact flat-literal +N-BRACED+ node B (*ND-OP* = #xFFFFFFFF)"
-  (declare (type (unsigned-byte 32) b elem-ty alen))
-  (let ((j (+ (t0 b) 1)) (end (- (t1 b) 1)) (cnt 0))
+(defun ceval-compact-arr (tstart tend elem-ty alen)
+  "allocate and populate a constexpr array from a compact flat-literal token range [TSTART, TEND)"
+  (declare (type (unsigned-byte 32) tstart tend elem-ty alen))
+  (let ((j tstart) (end tend) (cnt 0))
     (declare (type (unsigned-byte 32) j end cnt))
     (loop while (< j end)
           do (when (= (tk j) +k-number+) (setq cnt (+ cnt 1)))
@@ -603,7 +604,7 @@
                (is-flt (float-p elem-ty))
                (ea (if is-flt +a-int+ (int-arith elem-ty))))
           (declare (type (unsigned-byte 32) id base idx uop ea))
-          (setq j (+ (t0 b) 1))
+          (setq j tstart)
           (loop while (and (< j end) (< idx len) (= *cfail* 0))
                 do (let ((k (tk j)))
                      (declare (type (unsigned-byte 32) k))
@@ -1543,16 +1544,16 @@
            ((= op +x-call+) (ceval-call x d))
            ((= op +x-initlist+)
             (cond
-              ((and (= (xn x) 0) (/= (xa x) 0) (= (aref *nd-op* (xa x)) #xFFFFFFFF))
+              ((and (= (xn x) 0) (/= (xa x) 0) (> (aref *x-b* x) (xa x)))
                (cond
-                 ((array-p ty) (ceval-compact-arr (xa x) (elem ty) (ta ty)))
+                 ((array-p ty) (ceval-compact-arr (xa x) (- (aref *x-b* x) 1) (elem ty) (ta ty)))
                  ((and (class-p ty) (= (class-base (ta ty)) 0)
                        (/= (first-field (ta ty)) 0)
                        (= (next-field (ta ty) (first-field (ta ty))) 0)
                        (array-p (etype (first-field (ta ty)))))
                   (let ((at (etype (first-field (ta ty)))))
                     (declare (type (unsigned-byte 32) at))
-                    (ceval-compact-arr (xa x) (elem at) (ta at))))
+                    (ceval-compact-arr (xa x) (- (aref *x-b* x) 1) (elem at) (ta at))))
                  (t (cno +r-const-form+))))
               ((array-p ty)
                (let* ((cnt (xn x))

@@ -2387,7 +2387,7 @@
           (setf (aref *en-type* e) ty))
         (unless (ref-p ty) (check-object-type ty n))
         (setf (aref *en-init* e) x)
-        (when (and (/= x 0) (or (not (at-block)) constexpr (eflag e +ef-const+))) (sir-pin))
+        (when (and (/= x 0) (or (not (at-block)) (eflag e +ef-static+) constexpr (eflag e +ef-const+))) (sir-pin))
         (cond
           (constexpr
            (cond ((= x 0) (fail +r-need-init+ n))

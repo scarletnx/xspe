@@ -3487,5 +3487,171 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch18 expected exit 42, got ${st}")
         endif()
+
+        # 35. Batch 19: multi-pack nested partial specializations, nested variadic alias templates,
+        #     concept evaluation inside C++20 rewritten operators (*in-op-rewrite*), and SHA-256 NI builtins
+        file(WRITE "${OUT}/cxx_batch19.cpp" [=[
+// 1. Multi-pack nested partial specialization (std::variant __gen_vtable_impl pattern: 3 packs)
+template<class Fn, unsigned long... Dims> struct B19MA {};
+template<unsigned long... Is> struct B19IS {};
+template<class A, class B> struct B19Gen;
+template<class R, class V, unsigned long... Dims, class... Vs, unsigned long... Is>
+struct B19Gen<B19MA<R(*)(V, Vs...), Dims...>, B19IS<Is...>> {
+  static constexpr int n_dims = (int)sizeof...(Dims);
+  static constexpr int n_vars = (int)sizeof...(Vs);
+  static constexpr int n_idxs = (int)sizeof...(Is);
+};
+template<class R, class V, class... Vs, unsigned long... Is>
+struct B19Gen<B19MA<R(*)(V, Vs...)>, B19IS<Is...>> {
+  static constexpr int n_dims = 0;
+  static constexpr int n_vars = (int)sizeof...(Vs);
+  static constexpr int n_idxs = (int)sizeof...(Is);
+};
+static_assert(B19Gen<B19MA<void(*)(int, char, double), 12, 5>, B19IS<0>>::n_dims == 2);
+static_assert(B19Gen<B19MA<void(*)(int, char, double), 12, 5>, B19IS<0>>::n_vars == 2);
+static_assert(B19Gen<B19MA<void(*)(int, char, double), 12, 5>, B19IS<0>>::n_idxs == 1);
+static_assert(B19Gen<B19MA<void(*)(int, char, double)>, B19IS<0, 1>>::n_dims == 0);
+static_assert(B19Gen<B19MA<void(*)(int, char, double)>, B19IS<0, 1>>::n_vars == 2);
+static_assert(B19Gen<B19MA<void(*)(int, char, double)>, B19IS<0, 1>>::n_idxs == 2);
+
+// 2. Nested & multi-param variadic alias template deduction (fmt::detail::index_sequence / integer_sequence)
+template<class T, T... Ns> struct B19IntSeq {};
+template<class T, T... Ns> using B19IntSeq2 = B19IntSeq<T, Ns...>;
+template<unsigned long... Ns> using B19IdxSeq = B19IntSeq<unsigned long, Ns...>;
+template<unsigned long... Ns> using B19IdxSeq2 = B19IdxSeq<Ns...>;
+template<unsigned long... Is> constexpr int b19_count_idx(B19IdxSeq2<Is...>) { return (int)sizeof...(Is); }
+template<unsigned long... Is>
+constexpr int b19_all_true(B19IdxSeq2<Is...>, B19IntSeq2<bool, (Is >= 0)...>) { return 1; }
+constexpr int b19_all_true(...) { return 0; }
+static_assert(b19_count_idx(B19IntSeq<unsigned long, 0, 1, 2>{}) == 3);
+static_assert(b19_all_true(B19IdxSeq2<0, 1>{}, B19IntSeq2<bool, true, true>{}) == 1);
+
+// 2b. Taking address of decltype(auto) member function deduces its return type (std::variant __visit_invoke)
+template<class T> struct B19AutoAddr {
+  static constexpr decltype(auto) fn(T) {}
+  static constexpr void(*get())(T) { return &fn; }
+};
+static_assert(B19AutoAddr<int>::get() != 0);
+
+// 3. Concept evaluating C++20 rewritten != inside an outer rewritten comparison (<=>)
+struct B19Iter {
+  int v;
+  constexpr bool operator==(const B19Iter& o) const { return v == o.v; }
+};
+template<class T> concept B19Eq = requires(const T& a, const T& b) {
+  { a == b };
+  { a != b };
+};
+struct B19Ord {
+  int v;
+  constexpr int operator<=>(const B19Ord& o) const { return v - o.v; }
+};
+template<class T> requires B19Eq<B19Iter>
+constexpr bool operator<(const B19Ord& a, const T& b) { return a.v < b.v; }
+struct B19Other { int v; };
+constexpr bool b19_cmp_test() {
+  B19Ord a{1}; B19Other b{2};
+  bool r1 = (a < b);
+  return r1 && B19Eq<B19Iter>;
+}
+static_assert(b19_cmp_test());
+
+// 4. SHA-256 NI builtins (__builtin_ia32_sha256msg1, sha256msg2, sha256rnds2) on NIST "abc" block
+typedef int b19_v4si __attribute__((vector_size(16)));
+int b19_sha256_abc() {
+  static const unsigned int K[64] = {
+    0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+    0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+    0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+    0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+    0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+    0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+    0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+    0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
+  };
+  // Initial SHA-256 H0..H7: state0=[F,E,B,A], state1=[H,G,D,C]
+  b19_v4si st0 = { (int)0x9b05688cu, (int)0x510e527fu, (int)0xbb67ae85u, (int)0x6a09e667u };
+  b19_v4si st1 = { (int)0x5be0cd19u, (int)0x1f83d9abu, (int)0xa54ff53au, (int)0x3c6ef372u };
+  b19_v4si abef = st0, cdgh = st1;
+  // Padded 64-byte message for "abc" (big-endian 32-bit words)
+  b19_v4si w[4] = {
+    { (int)0x61626380u, 0, 0, 0 },
+    { 0, 0, 0, 0 },
+    { 0, 0, 0, 0 },
+    { 0, 0, 0, 24 }
+  };
+  for (int i = 0; i < 16; ++i) {
+    if (i >= 4) {
+      b19_v4si nx = __builtin_ia32_sha256msg1(w[i & 3], w[(i + 1) & 3]);
+      b19_v4si wp = { w[(i + 2) & 3][1], w[(i + 2) & 3][2], w[(i + 2) & 3][3], w[(i + 3) & 3][0] };
+      nx = nx + wp;
+      w[i & 3] = __builtin_ia32_sha256msg2(nx, w[(i + 3) & 3]);
+    }
+    b19_v4si kv = { (int)K[4*i], (int)K[4*i+1], (int)K[4*i+2], (int)K[4*i+3] };
+    b19_v4si msg = w[i & 3] + kv;
+    st1 = __builtin_ia32_sha256rnds2(st1, st0, msg);
+    b19_v4si msg2 = { msg[2], msg[3], msg[0], msg[1] };
+    st0 = __builtin_ia32_sha256rnds2(st0, st1, msg2);
+  }
+  st0 = st0 + abef;
+  st1 = st1 + cdgh;
+  // Expected SHA-256("abc") = ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad
+  // st0 = [F, E, B, A], st1 = [H, G, D, C]
+  if ((unsigned int)st0[3] != 0xba7816bfu) return 1;
+  if ((unsigned int)st0[2] != 0x8f01cfeau) return 2;
+  if ((unsigned int)st1[3] != 0x414140deu) return 3;
+  if ((unsigned int)st1[2] != 0x5dae2223u) return 4;
+  if ((unsigned int)st0[1] != 0xb00361a3u) return 5;
+  if ((unsigned int)st0[0] != 0x96177a9cu) return 6;
+  if ((unsigned int)st1[1] != 0xb410ff61u) return 7;
+  if ((unsigned int)st1[0] != 0xf20015adu) return 8;
+  return 30;
+}
+
+// 5. CRC32C builtins (__builtin_ia32_crc32qi/hi/si/di) on RFC 3720 check string "123456789" -> 0xE3069283
+int b19_crc32c() {
+  unsigned long long c64 = 0xffffffffu;
+  // "12345678" little-endian = 0x3837363534333231ULL, then '9' = 0x39
+  c64 = __builtin_ia32_crc32di(c64, 0x3837363534333231ULL);
+  unsigned int c = __builtin_ia32_crc32qi((unsigned int)c64, (unsigned char)'9') ^ 0xffffffffu;
+  if (c != 0xe3069283u) return -1;
+  // Same check via si + hi + qi ("1234", "56", "78", '9')
+  unsigned int c2 = 0xffffffffu;
+  c2 = __builtin_ia32_crc32si(c2, 0x34333231u);
+  c2 = __builtin_ia32_crc32hi(c2, (unsigned short)0x3635u);
+  c2 = __builtin_ia32_crc32hi(c2, (unsigned short)0x3837u);
+  c2 = __builtin_ia32_crc32qi(c2, (unsigned char)'9') ^ 0xffffffffu;
+  if (c2 != 0xe3069283u) return -2;
+  return 4;
+}
+
+// 6. extern "C" function body must not propagate C linkage to C++ templates instantiated inside ([dcl.link]/4)
+template<class T, T V> struct B19IC {
+  static constexpr T value = V;
+  constexpr operator T() const noexcept { return value; }
+};
+extern "C" int b19_extern_c_tmpl() {
+  B19IC<int, 3> c;
+  return (int)c;
+}
+
+int main() {
+  return b19_sha256_abc()                                                      // 30
+       + b19_crc32c()                                                          // 4
+       + (b19_extern_c_tmpl() - 3)                                             // 0
+       + B19Gen<B19MA<void(*)(int, char, double), 12, 5>, B19IS<0>>::n_vars   // 2
+       + B19Gen<B19MA<void(*)(int, char, double)>, B19IS<0, 1>>::n_idxs       // 2
+       + b19_count_idx(B19IntSeq<unsigned long, 0, 1, 2>{})                   // 3
+       + (b19_cmp_test() ? 1 : 0);                                            // 1 -> 42!
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch19.o"
+                        "${OUT}/cxx_batch19.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch19.o"
+                        -o "${OUT}/cxx_batch19" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch19" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch19 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

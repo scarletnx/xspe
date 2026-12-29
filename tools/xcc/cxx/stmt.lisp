@@ -803,11 +803,12 @@
   (setq *nchecked* (+ *nchecked* 1))
   (let ((scope *scope*) (this *this*) (ltf *lambda-this-field*) (class *cur-class*) (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*)
         (loops *loops*) (switches *switches*) (inits *inits*) (depth *depth*) (save-sr *soft-reclaim*)
+        (save-cl *c-linkage*) (save-cls *c-linkage-single*)
         (s (aref *en-scope* f)) (ty (etype f)) (from *ntmp*)
         (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*)
         (nq0 *nq*) (ndd0 *ndd*) (nents0 *nents*) (reclaim 0)
         (nx0 *nx*) (nlp0 *nlp*))
-    (declare (type (unsigned-byte 32) scope this ltf class fn ret pat loops switches inits depth save-sr s ty from
+    (declare (type (unsigned-byte 32) scope this ltf class fn ret pat loops switches inits depth save-sr save-cl save-cls s ty from
                    orig-body nn0 nl0 ncv0 nq0 ndd0 nents0 reclaim nx0 nlp0))
     (when (= (nk body) +n-deferred+)
       (if (> (nn body) 0)
@@ -822,7 +823,7 @@
                    (or (eflag f +ef-inline+) (eflag f +ef-internal+) (eflag f +ef-instance+)))
               1 0))
     (setq *cur-fn* f *loops* 0 *switches* 0 *inits* 0 *depth* 0 *this* 0 *lambda-this-field* 0 *ret* (fn-ret ty)
-          *ret-pattern* (fn-ret ty))
+          *ret-pattern* (fn-ret ty) *c-linkage* 0 *c-linkage-single* 0)
     (let ((cs (enclosing-class-scope s)))
       (declare (type (unsigned-byte 32) cs))
       (when (/= cs 0)
@@ -867,7 +868,8 @@
         ((= *bad* 0)
          (sir-pin))))
     (setq *scope* scope *this* this *lambda-this-field* ltf *cur-class* class *cur-fn* fn *ret* ret *ret-pattern* pat
-          *loops* loops *switches* switches *inits* inits *depth* depth *soft-reclaim* save-sr)))
+          *loops* loops *switches* switches *inits* inits *depth* depth *soft-reclaim* save-sr
+          *c-linkage* save-cl *c-linkage-single* save-cls)))
 
 (defun with-result (ty r)
   "the function type TY with the result R"

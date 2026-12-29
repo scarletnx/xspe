@@ -240,6 +240,14 @@
                (setq j (+ j 1))))
     cnt))
 
+(defun x-compact-initlist (ty b)
+  "compact flat numeric literal +X-INITLIST+ storing token range directly (*X-A*=t0+1, *X-B*=t1) so it survives lazy AST node reclamation"
+  (declare (type (unsigned-byte 32) ty b))
+  (let ((r (x0 +x-initlist+ ty +prvalue+ (+ (t0 b) 1))))
+    (declare (type (unsigned-byte 32) r))
+    (setf (aref *x-b* r) (t1 b))
+    r))
+
 (defun init-braced (ty b &optional (direct 0))
   "list-initialization of a non-reference of type TY from the braced list B"
   (declare (type (unsigned-byte 32) ty b direct))
@@ -257,16 +265,16 @@
         ((and (= k +tk-array+) (arith-p (elem ty)))
          (when (and (/= (ta ty) +no-bound+) (> cnt (ta ty))) (fail +r-excess-init+ b))
          (return-from init-braced
-           (x0 +x-initlist+ (array-of (elem ty) (if (= (ta ty) +no-bound+) cnt (ta ty))) +prvalue+ b)))
+           (x-compact-initlist (array-of (elem ty) (if (= (ta ty) +no-bound+) cnt (ta ty))) b)))
         ((= k +tk-array+)
          (fail +r-no-convert+ b)
          (return-from init-braced (bad-x)))
         ((= k +tk-vector+)
          (when (> cnt (ta ty)) (fail +r-excess-init+ b))
-         (return-from init-braced (x0 +x-initlist+ (unqual ty) +prvalue+ b)))
+         (return-from init-braced (x-compact-initlist (unqual ty) b)))
         ((= k +tk-complex+)
          (when (> cnt 2) (fail +r-excess-init+ b))
-         (return-from init-braced (x0 +x-initlist+ (unqual ty) +prvalue+ b)))
+         (return-from init-braced (x-compact-initlist (unqual ty) b)))
         ((= k +tk-class+)
          (let ((c (ta ty)) (ok 1) (nf 0))
            (declare (type (unsigned-byte 32) c ok nf))
@@ -285,7 +293,7 @@
                         (setq fld (if is-u 0 (next-field c fld))))))
            (cond ((= ok 0) (fail +r-no-convert+ b) (return-from init-braced (bad-x)))
                  ((> cnt nf) (fail +r-excess-init+ b) (return-from init-braced (bad-x)))
-                 (t (return-from init-braced (x0 +x-initlist+ (unqual ty) +prvalue+ b))))))
+                 (t (return-from init-braced (x-compact-initlist (unqual ty) b))))))
         ((or (= k +tk-lref+) (= k +tk-rref+) (= k +tk-void+) (= k +tk-func+))
          (fail +r-init-list+ b)
          (return-from init-braced (bad-x)))

@@ -92,7 +92,7 @@
 (defconstant +acc-protected+ 1)
 (defconstant +acc-private+ 2)
 
-(defconstant +ent2-cap+ 1048576)
+(defconstant +ent2-cap+ (let ((s (build-setting "xcc-cxx-ent2"))) (if s (parse-integer s) 1048576)))
 (defarray8 *en-kind* +ent2-cap+)
 (defarray *en-sym* +ent2-cap+)
 (defarray *en-type* +ent2-cap+)
@@ -153,7 +153,7 @@
 (defconstant +s-enum+ 5)
 (defconstant +s-template+ 6)
 
-(defconstant +sc2-cap+ 524288)
+(defconstant +sc2-cap+ (let ((s (build-setting "xcc-cxx-sc2"))) (if s (parse-integer s) 524288)))
 (defarray8 *s2-kind* +sc2-cap+)
 (defarray8 *s2-depth* +sc2-cap+)
 (defarray *s2-parent* +sc2-cap+)
@@ -165,7 +165,7 @@
 (defvar *scopes-dirty* 0)
 (defconstant +global2+ 1)
 
-(defconstant +n2-cap+ 2097152)
+(defconstant +n2-cap+ (let ((s (build-setting "xcc-cxx-n2"))) (if s (parse-integer s) 2097152)))
 (defarray *n2-scope* +n2-cap+)
 (defarray *n2-key* +n2-cap+)
 (defarray *n2-ent* +n2-cap+)
