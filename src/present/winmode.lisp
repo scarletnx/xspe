@@ -9,7 +9,12 @@
 
 (in-package :present)
 
-(declaim (notinline present-mode-apply))
+(declaim (notinline present-mode-apply present-frame-shown))
+
+(defun present-frame-shown ()
+  "every presenter calls it where it counts a shown frame (PR-FRAMES). Nothing here: the run layer defines it
+   again, for the frame times in the window's title (src/run/machine.lisp)"
+  nil)
 
 (defun present-mode-apply (width height aspect-w aspect-h)
   "presenter-specific hook for PRESENT-VIDEO-MODE (aspect rect / trace); overridden where needed"

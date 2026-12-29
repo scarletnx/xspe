@@ -86,6 +86,7 @@
   (host-scr-show w h)
   (setq *pc-frames* (+ *pc-frames* 1))
   (setf (pr-frames *present*) *pc-frames*)
+  (present-frame-shown)
   nil)
 
 (defun present-show ()

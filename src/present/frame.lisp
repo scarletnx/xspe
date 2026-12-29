@@ -845,6 +845,7 @@
   (when (= (pr-in-flight p) 2)
     (setf (pr-slot p) (logxor (pr-slot p) 1)))
   (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-frames p) (+ (pr-frames p) 1))
+  (present-frame-shown)
   (progs-advance-submit)
   (present-cb-invalidate p)
   (maybe-prof-present 0)
