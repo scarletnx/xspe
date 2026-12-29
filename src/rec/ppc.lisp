@@ -991,7 +991,7 @@
          (gpr-arr (and ok (find-symbol "*PF-CTX-GPR*" :sys.ps3.lv2))))
     (when (and fn pc-arr gpr-arr)
       `(progn
-         (define-rec-fault-map)
+         (define-rec-fault-map :vec nil)       ; what is copied below: the pc and the general registers
          (defun ,fn (slot)
            (declare (type u32 slot))
            (let ((off (host-code-fault-off)))

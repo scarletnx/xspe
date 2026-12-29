@@ -308,28 +308,33 @@
   (declare (type u32 at entry end-pos n) (ignore at entry end-pos n))
   nil)
 
-(defmacro define-rec-fault-map ()
+(defmacro define-rec-fault-map (&key (vec t))
   "sorted per-block host-offset -> guest-PC and live-alias side-table for exact mid-block page-fault contexts. It holds
    the instructions whose code may touch guest memory (REC-FM-QUIET), the aliases live at one of them, and no block
    without one. It has a place for every block the table holds, and four instructions and four aliases for each: full
-   before the table is, it drops every block too, and says so (REC-FULL-CAUSE)"
+   before the table is, it drops every block too, and says so (REC-FULL-CAUSE). VEC nil: the guest's fault wants the
+   pc and the general registers alone, and no vector alias has a place in it"
   (let ((blocks (ash 1 (- (rec-slot-bits) 1)))
         (insns (ash 1 (+ (rec-slot-bits) 1)))
         (aliases (ash 1 (+ (rec-slot-bits) 1)))
         (has-vec (and (boundp '*rec-valias-n*) (boundp '*rec-valias-xmm*))))
+    (unless has-vec (setq vec nil))
     `(progn
        (defconstant +rec-fm-blocks+ ,blocks)
        (defconstant +rec-fm-insns+ ,insns)
        (defconstant +rec-fm-aliases+ ,aliases)
-       (declaim (type (simple-array u32 (,blocks)) *rec-fm-start* *rec-fm-end* *rec-fm-iat* *rec-fm-aat* *rec-fm-vat*)
+       (declaim (type (simple-array u32 (,blocks)) *rec-fm-start* *rec-fm-end* *rec-fm-iat* *rec-fm-aat*
+                      ,@(when vec '(*rec-fm-vat*)))
                 (type (simple-array u64 (,blocks)) *rec-fm-pc*)
-                (type (simple-array u8 (,blocks)) *rec-fm-in* *rec-fm-an* *rec-fm-vn*)
-                (type (simple-array u32 (,insns)) *rec-fm-ioff* *rec-fm-ivalid* *rec-fm-ivvalid*)
+                (type (simple-array u8 (,blocks)) *rec-fm-in* *rec-fm-an* ,@(when vec '(*rec-fm-vn*)))
+                (type (simple-array u32 (,insns)) *rec-fm-ioff* *rec-fm-ivalid* ,@(when vec '(*rec-fm-ivvalid*)))
                 (type (simple-array u16 (,insns)) *rec-fm-idpc*)
                 (type (simple-array u8 (,insns)) *rec-fm-iidx*)
-                (type (simple-array u16 (,aliases)) *rec-fm-alias* *rec-fm-vreg*)
-                (type (simple-array u32 (,aliases)) *rec-fm-voff*)
-                (type u32 *rec-fm-n* *rec-fm-in-used* *rec-fm-al-used* *rec-fm-val-used* *rec-fm-at*)
+                (type (simple-array u16 (,aliases)) *rec-fm-alias* ,@(when vec '(*rec-fm-vreg*)))
+                ,@(when vec
+                    `((type (simple-array u32 (,aliases)) *rec-fm-voff*)
+                      (type u32 *rec-fm-val-used*)))
+                (type u32 *rec-fm-n* *rec-fm-in-used* *rec-fm-al-used* *rec-fm-at*)
                 (type (simple-array u32 (#.+rec-max-insns+)) *rec-fm-cur-ioff* *rec-fm-cur-ivalid* *rec-fm-cur-ivvalid*)
                 (type (simple-array u64 (#.+rec-max-insns+)) *rec-fm-cur-ipc*))
        (define-tls *rec-fm-cur-ioff* *rec-fm-cur-ipc* *rec-fm-cur-ivalid* *rec-fm-cur-ivvalid* *rec-fm-at*)
@@ -338,23 +343,24 @@
        (defparameter *rec-fm-pc* (make-array ,blocks :element-type 'u64 :initial-element 0))
        (defparameter *rec-fm-iat* (make-array ,blocks :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-aat* (make-array ,blocks :element-type 'u32 :initial-element 0))
-       (defparameter *rec-fm-vat* (make-array ,blocks :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-in* (make-array ,blocks :element-type 'u8 :initial-element 0))
        (defparameter *rec-fm-an* (make-array ,blocks :element-type 'u8 :initial-element 0))
-       (defparameter *rec-fm-vn* (make-array ,blocks :element-type 'u8 :initial-element 0))
        (defparameter *rec-fm-ioff* (make-array ,insns :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-idpc* (make-array ,insns :element-type 'u16 :initial-element 0))
        (defparameter *rec-fm-iidx* (make-array ,insns :element-type 'u8 :initial-element 0)
          "the instruction's place in its block")
        (defparameter *rec-fm-ivalid* (make-array ,insns :element-type 'u32 :initial-element 0))
-       (defparameter *rec-fm-ivvalid* (make-array ,insns :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-alias* (make-array ,aliases :element-type 'u16 :initial-element 0))
-       (defparameter *rec-fm-voff* (make-array ,aliases :element-type 'u32 :initial-element 0))
-       (defparameter *rec-fm-vreg* (make-array ,aliases :element-type 'u16 :initial-element 0))
+       ,@(when vec
+           `((defparameter *rec-fm-vat* (make-array ,blocks :element-type 'u32 :initial-element 0))
+             (defparameter *rec-fm-vn* (make-array ,blocks :element-type 'u8 :initial-element 0))
+             (defparameter *rec-fm-ivvalid* (make-array ,insns :element-type 'u32 :initial-element 0))
+             (defparameter *rec-fm-voff* (make-array ,aliases :element-type 'u32 :initial-element 0))
+             (defparameter *rec-fm-vreg* (make-array ,aliases :element-type 'u16 :initial-element 0))
+             (defparameter *rec-fm-val-used* 0)))
        (defparameter *rec-fm-n* 0)
        (defparameter *rec-fm-in-used* 0)
        (defparameter *rec-fm-al-used* 0)
-       (defparameter *rec-fm-val-used* 0)
        (defparameter *rec-fm-at* 0 "the instruction that REC-FM-MARK marked last")
        (defparameter *rec-fm-cur-ioff* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0))
        (defparameter *rec-fm-cur-ipc* (make-array +rec-max-insns+ :element-type 'u64 :initial-element 0))
@@ -495,10 +501,10 @@
          (or (>= *rec-fm-n* +rec-fm-blocks+)
              (> (+ *rec-fm-in-used* +rec-max-insns+) +rec-fm-insns+)
              (> (+ *rec-fm-al-used* 32) +rec-fm-aliases+)
-             (> (+ *rec-fm-val-used* 32) +rec-fm-aliases+)))
+             ,@(when vec '((> (+ *rec-fm-val-used* 32) +rec-fm-aliases+)))))
 
        (defun rec-fm-reset ()
-         (setq *rec-fm-n* 0 *rec-fm-in-used* 0 *rec-fm-al-used* 0 *rec-fm-val-used* 0)
+         (setq *rec-fm-n* 0 *rec-fm-in-used* 0 *rec-fm-al-used* 0 ,@(when vec '(*rec-fm-val-used* 0)))
          nil)
 
        (defun rec-fm-commit (at entry end-pos n)
@@ -507,12 +513,11 @@
            (let ((b *rec-fm-n*)
                  (iat *rec-fm-in-used*)
                  (aat *rec-fm-al-used*)
-                 (vat *rec-fm-val-used*)
                  (pc0 (aref *rec-fm-cur-ipc* 0))
-                 (in 0) (live 0) (vlive 0)
+                 (in 0) (live 0)
                  (an 0)
-                 (vn 0))
-             (declare (type u32 b iat aat vat live vlive) (type u64 pc0) (type u8 in an vn) (ignorable vlive))
+                 ,@(when vec '((vat *rec-fm-val-used*) (vlive 0) (vn 0))))
+             (declare (type u32 b iat aat live ,@(when vec '(vat vlive))) (type u64 pc0) (type u8 in an ,@(when vec '(vn))))
              (dotimes (i n)
                (unless (= (aref *rec-fm-cur-ioff* i) +code-full+)
                  (let ((k (+ iat in)))
@@ -522,9 +527,10 @@
                          (the u16 (logand (wrap 64 (- (aref *rec-fm-cur-ipc* i) pc0)) #xFFFF))
                          (aref *rec-fm-iidx* k) (the u8 i)
                          (aref *rec-fm-ivalid* k) (aref *rec-fm-cur-ivalid* i)
-                         (aref *rec-fm-ivvalid* k) (aref *rec-fm-cur-ivvalid* i)
                          live (logior live (aref *rec-fm-cur-ivalid* i))
-                         vlive (logior vlive (aref *rec-fm-cur-ivvalid* i))
+                         ,@(when vec
+                             '((aref *rec-fm-ivvalid* k) (aref *rec-fm-cur-ivvalid* i)
+                               vlive (logior vlive (aref *rec-fm-cur-ivvalid* i))))
                          in (+ in 1)))))
              (when (= in 0) (return-from rec-fm-commit nil))
              (setf (aref *rec-fm-start* b) (+ at entry)
@@ -533,14 +539,14 @@
                    (aref *rec-fm-iat* b) iat
                    (aref *rec-fm-in* b) in
                    (aref *rec-fm-aat* b) aat
-                   (aref *rec-fm-vat* b) vat)
+                   ,@(when vec '((aref *rec-fm-vat* b) vat)))
              (dotimes (g (min *rec-gprs-held* 32))
                (let ((r (aref *rec-alias* g)))
                  (declare (type u8 r))
                  (when (and (logbitp g live) (/= r +no-reg+) (< r 32) (< an 32))
                    (setf (aref *rec-fm-alias* (+ aat an)) (logior (ash g 8) r))
                    (setq an (+ an 1)))))
-             ,@(when has-vec
+             ,@(when vec
                  `((dotimes (s (min *rec-valias-n* 32))
                      (let ((off (aref *rec-valias-off* s))
                            (xr (aref *rec-valias-xmm* s)))
@@ -552,12 +558,11 @@
                          (setf (aref *rec-fm-voff* (+ vat vn)) off
                                (aref *rec-fm-vreg* (+ vat vn)) (logior (ash s 8) xr))
                          (setq vn (+ vn 1)))))))
-             (setf (aref *rec-fm-an* b) an
-                   (aref *rec-fm-vn* b) vn)
+             (setf (aref *rec-fm-an* b) an ,@(when vec '((aref *rec-fm-vn* b) vn)))
              (setq *rec-fm-n* (+ b 1)
                    *rec-fm-in-used* (+ iat in)
                    *rec-fm-al-used* (+ aat an)
-                   *rec-fm-val-used* (+ vat vn))))
+                   ,@(when vec '(*rec-fm-val-used* (+ vat vn))))))
          nil)
 
        (defun rec-fm-find (host-off)
@@ -607,10 +612,11 @@
          (declare (type u32 b host-off))
          (aref *rec-fm-ivalid* (+ (aref *rec-fm-iat* b) (rec-fm-block-index b host-off))))
 
-       (defun rec-fm-block-vvalid (b host-off)
-         "32-bit mask of vector alias slots initialized at HOST-OFF in block B (under rec-lock)"
-         (declare (type u32 b host-off))
-         (aref *rec-fm-ivvalid* (+ (aref *rec-fm-iat* b) (rec-fm-block-index b host-off)))))))
+       ,@(when vec
+           '((defun rec-fm-block-vvalid (b host-off)
+               "32-bit mask of vector alias slots initialized at HOST-OFF in block B (under rec-lock)"
+               (declare (type u32 b host-off))
+               (aref *rec-fm-ivvalid* (+ (aref *rec-fm-iat* b) (rec-fm-block-index b host-off)))))))))
 
 (defconstant +rec-modes-max+ 64 "modes that the table's blocks can have at once; one more, and it is emptied first")
 (declaim (type (simple-array u32 (64)) *rec-modes* *rec-mode-blocks*) (type u32 *rec-modes-n*))
