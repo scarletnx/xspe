@@ -65,12 +65,13 @@
 ;; sched-loop at this virtual time: the run returns (SCHED-STOP-MAX-STEPS)
 ;; once the clock reaches it, and an idle clock jumps no further than it
 (defparameter *sched-until* #xFFFFFFFFFFFFFFFF)
-;; How a run of the host mode ends. At rest (*SCHED-REST* 1) every unit is parked and every thread waits for the
-;; next run: what a driver needs that reads or changes the machine as a whole (a save state, a command of the
-;; control mode, the summary, a test). A driver whose loop only wants its turn, for a limit, a new frame or the
-;; time, sets *SCHED-RUN-ON* to 1: a run then ends with the threads and the units still at work, the next one
-;; takes them as they are, and SCHED-REST brings the rest when the driver needs it. The deterministic mode is at
-;; rest after every run: nothing runs beside its loop.
+;; How a run of the host mode ends. One that stops the machine ends once every unit is parked (*SCHED-REST* 1), while
+;; a thread may still be on its way out of its turn, in its code or in the middle of a call. A driver whose loop only
+;; wants its turn, for a limit, a new frame or the time, sets *SCHED-RUN-ON* to 1: a run then ends with the threads and
+;; the units still at work (0), and the next one takes them as they are. After either, SCHED-REST brings the rest (2):
+;; the units parked and no thread in a turn (*THR-TURN*), what a driver needs that reads or changes the machine as a
+;; whole (a command of the control mode, the summary, a test). The deterministic mode is at rest after every run:
+;; nothing runs beside its loop.
 (declaim (type (unsigned-byte 8) *sched-run-on* *sched-rest* *sched-end* *sched-owed*))
 (defparameter *sched-run-on* 0)
 (defparameter *sched-rest* 1)            ; the loop's thread alone writes it, and may read it without the lock

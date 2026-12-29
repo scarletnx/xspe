@@ -65,16 +65,21 @@ switch has the deterministic scheduler alone.
   host's scheduler does. The references have no threads, so only lowered
   programs check this mode (`lower_sched_host`, `lower_horizon_kernel_host`).
 
-A run on host threads (`sched-loop`) ends at rest: each unit parked, each
-thread stopped at its next turn of the machine lock. A driver that wants its
-turn without that cost sets `*sched-run-on*`: a run that ends for a limit,
-the time or `os-slice-stop-p` then leaves the threads and the units at work,
-the next run takes them as they are, and `sched-rest` stops them when the
-driver needs the machine for itself. A thread's own stop (a fault, a call
-with no body) between two runs is the next run's, `*sched-end*` says why a
-run ended, and the instructions run between two runs count in the next
-(`lower_sched_run_on`). The PS3's main program drives it so
-(`src/sys/ps3/main.lisp`); Horizon still rests after every run.
+A run on host threads (`sched-loop`) that stops the machine ends once each
+unit is parked; a thread may still be on its way out of its turn, in its code
+or in the middle of a call. A driver that wants its turn without that cost
+sets `*sched-run-on*`: a run that ends for a limit, the time or
+`os-slice-stop-p` then leaves the threads and the units at work, and the next
+run takes them as they are. After either, `sched-rest` gives the driver the
+machine for itself: every unit parked and no thread in a turn (`*thr-turn*`),
+so nothing runs guest code, draws or ends a call. A wait of the host's own
+inside a call (a name looked up) stands outside the turn
+(`sched-host-turn-out`), and holds no rest up. A thread's own stop (a fault, a
+call with no body) between two runs, or on the way to the rest, is the next
+run's, `*sched-end*` says why a run ended, and the instructions run between
+two runs count in the next (`lower_sched_run_on`, `lower_sched_rest_in_turn`).
+The PS3's main program drives it so (`src/sys/ps3/main.lisp`); Horizon still
+stops the machine after every run.
 
 On PS3, GETLLAR records the line under its stripe. A successful reservation
 store clears matching monitors before it releases that stripe

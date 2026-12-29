@@ -427,9 +427,9 @@
 
 (defun machine-window-ask ()
   "while the threads go on, the window is the drawing thread's (gcm-window-ask)"
-  (if (= sched:*sched-rest* 1)
-      nil
-      (sys.ps3.lv2::gcm-window-ask)))
+  (if (= sched:*sched-rest* 0)
+      (sys.ps3.lv2::gcm-window-ask)
+      nil))
 
 (defun sys.ps3.lv2::gcm-window-turn () (window-turn))
 

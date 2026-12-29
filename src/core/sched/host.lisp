@@ -450,6 +450,48 @@
         me
         (strongly (machine) *thr-current*))))
 
+(defun sched-host-turn-end (slot)
+  "the lock held: thread SLOT is out of its turn; a driver that waits for the rest hears of it"
+  (declare (type (unsigned-byte 32) slot))
+  (setf (aref *thr-turn* slot) 0)
+  (unless (= *sched-stop* sched-stop-running) (sched-lock-signal thread-max))
+  nil)
+
+(defun sched-host-turn-hold (slot gone caller)
+  "the lock held, thread SLOT inside a turn: while the run is stopped it waits here, out of its turn (GONE 1: no longer
+   than the thread lives), and goes on as one that has just taken the lock"
+  (declare (type (unsigned-byte 32) slot caller) (type (unsigned-byte 8) gone))
+  (unless (= *sched-stop* sched-stop-running)
+    (let ((turn (aref *thr-turn* slot)))
+      (declare (type (unsigned-byte 8) turn))
+      (sched-host-turn-end slot)
+      (loop
+        (when (or (= *sched-stop* sched-stop-running)
+                  (and (= gone 1) (/= (aref *thr-state* slot) thread-ready) (/= (aref *thr-state* slot) thread-waiting)))
+          (return))
+        (sched-park-stop-wait slot caller))
+      (setf (aref *thr-turn* slot) turn)
+      (setq *thr-current* slot *sched-switch* 0 *sched-yield-any* 0)))
+  nil)
+
+(defun sched-host-turn-out ()
+  "the lock held: the calling guest thread goes out of its turn for a wait of the host's that may take long, a name
+   looked up say, so that the rest need not wait for it; SCHED-HOST-TURN-IN after it"
+  (let ((me (host-sched-self)))
+    (declare (type (unsigned-byte 32) me))
+    (when (< me thread-max) (sched-host-turn-end me)))
+  nil)
+
+(defun sched-host-turn-in (caller)
+  "the lock held: the calling guest thread goes on with the turn that SCHED-HOST-TURN-OUT left, in a run"
+  (declare (type (unsigned-byte 32) caller))
+  (let ((me (host-sched-self)))
+    (declare (type (unsigned-byte 32) me))
+    (when (< me thread-max)
+      (sched-host-turn-hold me 0 caller)
+      (setf (aref *thr-turn* me) 1)))
+  nil)
+
 (defun sched-strengthen ()
   "the machine lock's upgrade (STRONGLY): a guest thread in a call that began
    without the lock takes it, and holds it as one back from its guest code
@@ -461,7 +503,7 @@
         (sched-lock-enter +sched-lc-strengthen+)
         (sched-host-relocked)
         ;; a stopped run: the call goes on in the next one
-        (loop (when (= *sched-stop* sched-stop-running) (return)) (sched-park-stop-wait me +sched-lc-strengthen+))
+        (sched-host-turn-hold me 0 +sched-lc-strengthen+)
         (setf (aref *thr-weak* me) 2)
         (setq *thr-current* me *sched-switch* 0 *sched-yield-any* 0))))
   nil)
@@ -524,11 +566,15 @@
   (sched-lock-broadcast))
 
 (defun sched-thread-stop (slot code)
-  "the run stops with CODE, thread SLOT's own (its fault, a call it made): SLOT is kept when the stop is the first"
+  "the run stops with CODE, thread SLOT's own (its fault, a call it made), and SLOT is kept. A run that has stopped
+   meanwhile told its driver something else: the thread waits, and the next one ends with CODE; gone by then, it has
+   nothing to tell"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 8) code))
+  (sched-host-turn-hold slot 1 +sched-lc-thread+)
   (when (= *sched-stop* sched-stop-running)
-    (setq *sched-stop-slot* (+ slot 1)))
-  (sched-host-stop code))
+    (setq *sched-stop-slot* (+ slot 1))
+    (sched-host-stop code))
+  nil)
 
 ;; A guest thread's timed wait (a sleep, a call's timeout) is the HLE's: weak,
 ;; it may end late (src/core/wait.lisp). Its thread waits for the deadline
@@ -879,6 +925,16 @@
   (declare (type (unsigned-byte 32) slot))
   (unless (sched-host-mode-p)
     (return-from sched-host-yield-wait (= (aref *thr-state* slot) thread-ready)))
+  (let ((turn (aref *thr-turn* slot)))
+    (declare (type (unsigned-byte 8) turn))
+    (sched-host-turn-end slot)
+    (let ((on (sched-host-yield-turns slot)))
+      (setf (aref *thr-turn* slot) turn)
+      on)))
+
+(defun sched-host-yield-turns (slot)
+  "SCHED-HOST-YIELD-WAIT's wait, SLOT out of its turn"
+  (declare (type (unsigned-byte 32) slot))
   (let ((held (aref *thr-held-core* slot)))
     (declare (type (signed-byte 32) held))
     (setf (aref *thr-held-core* slot) -1)
@@ -892,7 +948,7 @@
         (sched-host-core-grant-cancel slot))
       (cond
         ((or (os-exit-p) (and (/= state thread-ready) (/= state thread-waiting)))
-         (return-from sched-host-yield-wait nil))
+         (return-from sched-host-yield-turns nil))
         ((and (= state thread-waiting) (/= (aref *thr-deadline* slot) no-deadline)
               (= *sched-stop* sched-stop-running) (= *sched-world-stop* 0))
          (sched-host-wait-own slot))
@@ -915,7 +971,7 @@
                (progn
                  (setf (aref *thr-held-core* slot) core)
                  (setq *thr-current* slot)
-                 (return-from sched-host-yield-wait t)))))))))
+                 (return-from sched-host-yield-turns t)))))))))
 
 (defun sched-host-thread (slot)
   "the life of the host thread of SLOT"
@@ -952,7 +1008,8 @@
                       (q (os-host-quantum slot (sched-host-quantum)))
                       (call-charge (max 1 (ash q -9))))
                  (declare (type (unsigned-byte 64) core-insns q call-charge))
-                 (setf (aref *thr-held-core* slot) core)
+                 (setf (aref *thr-held-core* slot) core
+                       (aref *thr-turn* slot) 1)
                  (loop
                    (when (= (aref *thr-fresh* slot) 1)
                      (setf (aref *thr-fresh* slot) 0)
@@ -985,7 +1042,9 @@
                               (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
                               (sched-host-spawn-unlocked +sched-lc-thread+)
                               (when (os-exit-p) (sched-lock-signal thread-max)))
-                             ((os-fault-p slot) (sched-thread-stop slot sched-stop-exception))
+                             ;; in a stopped run a fault waits as a call does: the thread meets it again in the next
+                             ((os-fault-p slot)
+                              (when (= *sched-stop* sched-stop-running) (sched-thread-stop slot sched-stop-exception)))
                              ;; a stopped run: the call waits for the next run, the thread at the loop's start
                              ((/= *sched-stop* sched-stop-running) nil)
                              ((os-call-p slot)
@@ -1016,9 +1075,10 @@
                                         (sched-host-core-handoff held slot))
                                    nil
                                    (sched-host-core-release held slot))))
+                           (sched-host-turn-end slot)
                            (return)))))))))))))
   (sched-host-core-grant-cancel slot)
-  (setf (aref *thr-host* slot) 0)
+  (setf (aref *thr-host* slot) 0 (aref *thr-turn* slot) 0)
   (when (/= (aref *thr-state* slot) thread-ready)
     (sched-ready-bit-clear slot))
   (sched-lock-signal thread-max)
@@ -1075,8 +1135,7 @@
   nil)
 
 (defun sched-host-park ()
-  "the lock held, *SCHED-STOP* set: wait until every unit's thread waits for the next run, so that what changes
-   the machine before it (a test, a save state) is alone"
+  "the lock held, *SCHED-STOP* set: wait until every unit's thread waits for the next run"
   (dotimes (u unit-max)
     (when (= (aref *unit-host* u) 1) (sched-lock-signal (unit-who u))))
   (loop
@@ -1087,19 +1146,35 @@
   (setq *sched-rest* 1)
   nil)
 
+(defun sched-host-still ()
+  "the lock held, *SCHED-STOP* set, the units parked: wait until no thread is in a turn. One asleep in the middle of a
+   call wakes: what it waits for may be a unit's, which does nothing more, and the call's own way on without it is
+   what ends the turn"
+  (dotimes (i thread-max)
+    (when (and (= (aref *thr-turn* i) 1) (= (aref *thr-host* i) 1)) (sched-lock-signal i)))
+  (loop
+    (unless (dotimes (i thread-max nil)
+              (when (and (= (aref *thr-turn* i) 1) (= (aref *thr-host* i) 1)) (return t)))
+      (return))
+    (sched-lock-wait thread-max (os-host-tick) +sched-lc-loop+))
+  (setq *sched-rest* 2)
+  nil)
+
 (defun sched-rest ()
   "the driver, between two runs, needs the machine for itself: a run that went on (*SCHED-RUN-ON*) stops, and
-   this returns with every unit parked -> the instructions run since that run ended. At rest already, and in the
-   deterministic mode: 0"
-  (if (or (not (sched-host-mode-p)) (= *sched-rest* 1))
+   this returns with every unit parked and every thread out of its turn -> the instructions run since that run ended.
+   At rest already, and in the deterministic mode: 0"
+  (if (or (not (sched-host-mode-p)) (= *sched-rest* 2))
       0
       (let ((n 0))
         (declare (type (unsigned-byte 64) n))
         (sched-lock-enter +sched-lc-loop+)
-        ;; a thread's own stop (its fault, a call it made) that no run has told yet is the next one's to tell
-        (setq *sched-owed* *sched-stop*)
-        (when (= *sched-stop* sched-stop-running) (setq *sched-stop* sched-stop-max-steps))
-        (sched-host-park)
+        (when (= *sched-rest* 0)
+          ;; a thread's own stop (its fault, a call it made) that no run has told yet is the next one's to tell
+          (setq *sched-owed* *sched-stop*)
+          (when (= *sched-stop* sched-stop-running) (setq *sched-stop* sched-stop-max-steps))
+          (sched-host-park))
+        (sched-host-still)
         (setq n (wrap 64 (- *sched-ran* *sched-told*)) *sched-told* *sched-ran*)
         (sched-lock-leave)
         n)))
@@ -1113,7 +1188,7 @@
   ;; what the threads ran since the last run ended is this one's: a thread ends its turn after a stop too
   (setq *sched-ran* (wrap 64 (- *sched-ran* *sched-told*)) *sched-told* 0)
   ;; not at rest, the threads are at work, or one of them has stopped the machine since: *SCHED-STOP* says which
-  (when (= *sched-rest* 1)
+  (unless (= *sched-rest* 0)
     (setq *sched-stop* *sched-owed* *sched-owed* sched-stop-running)
     (when (= *sched-stop* sched-stop-running)
       (sched-host-unrest)))
@@ -1175,7 +1250,7 @@
   ;; still RUNNING: the threads go on (*SCHED-RUN-ON*)
   (let ((on (= *sched-stop* sched-stop-running)) (n 0))
     (declare (type (unsigned-byte 64) n))
-    (unless (or on (= *sched-rest* 1)) (sched-host-park))
+    (when (and (not on) (= *sched-rest* 0)) (sched-host-park))
     (setq n *sched-ran* *sched-told* n *sched-end* (if on sched-stop-max-steps *sched-stop*))
     (sched-lock-leave)
     n))

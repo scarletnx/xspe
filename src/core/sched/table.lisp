@@ -132,6 +132,11 @@
 (defparameter *thr-conc-weak* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 1))
 (defparameter *thr-weak-ok* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *thr-wait-start* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+;; 1: the slot's host thread is in a turn: in its guest code, in a call, or asleep inside one, and it goes on from there
+;; whether or not the run does. 0: it is at its life's start, or at a place inside a turn where only a run lets it go on
+;; (SCHED-HOST-YIELD-WAIT, SCHED-HOST-TURN-HOLD). Written with the lock held; SCHED-REST waits until all are 0
+(declaim (type (simple-array (unsigned-byte 8) (256)) *thr-turn*))
+(defparameter *thr-turn* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (weak-globals :own *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok* *thr-held-core*)
 ;; the mode of a run and its host clock epoch are set before its boot/reset
 (weak-globals :frozen *sched-host* *guests-at-once* *clock-host0*)
@@ -234,7 +239,7 @@
 (defmacro define-machine-state (&key packages variables except)
   `(define-state :packages (,@packages :sched) :variables ,variables
                  :except (,@except *sched-host* *thr-host* *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*
-                          *thr-wait-start* *unit-host* *unit-running* *unit-parked* *unit-worker* *unit-active* *unit-shared-mask*
+                          *thr-turn* *thr-wait-start* *unit-host* *unit-running* *unit-parked* *unit-worker* *unit-active* *unit-shared-mask*
                           *sched-host-threads*
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *clock-host0*
                           *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core* *thr-core-grant*

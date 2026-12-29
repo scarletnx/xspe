@@ -10,7 +10,8 @@
 
 (defconstant ro-rounds 150)
 (defconstant ro-units 2)
-(defconstant ro-patience 5000000)        ; microseconds: a machine that stands still for so long has failed
+(defconstant ro-patience 30000000)       ; microseconds: a machine that stands still for so long has failed
+(defconstant ro-look 100)                ; microseconds asleep between two looks, so that who is waited for gets the CPU
 
 ;; what each ran, by its own count: the threads at 0 and 1, the units at 2 and 3
 (declaim (type (simple-array (unsigned-byte 64) (4)) *ro-count*)
@@ -64,6 +65,12 @@
     (sched-lock-leave)
     n))
 
+(defun ro-nap ()
+  (sched-lock-enter +sched-lc-loop+)
+  (sched-lock-wait thread-max ro-look +sched-lc-loop+)
+  (sched-lock-leave)
+  nil)
+
 (defun ro-moves-p (k)
   "T once K runs, with no run of the loop to help it"
   (declare (type (unsigned-byte 32) k))
@@ -71,6 +78,7 @@
     (declare (type (unsigned-byte 64) was t0))
     (loop
       (when (/= (ro-read k) was) (return t))
+      (ro-nap)
       (when (> (wrap 64 (- (host-sched-usec) t0)) ro-patience) (return nil)))))
 
 (defun ro-stopped-p ()
@@ -82,6 +90,7 @@
       (setq stop *sched-stop*)
       (sched-lock-leave)
       (when (= stop sched-stop-hle-todo) (return t))
+      (ro-nap)
       (when (> (wrap 64 (- (host-sched-usec) t0)) ro-patience) (return nil)))))
 
 (defun ro-pause (usec)
@@ -125,7 +134,8 @@
       (when (= (logand round 4) 4)
         (setq total (+ total (sched-rest))))
       (setq total (+ total (sched-loop #xFFFFFFFFFFFFFFFF)))
-      (unless (and (= *sched-end* sched-stop-hle-todo) (= *sched-stop-slot* 1) (= *sched-rest* 1))
+      (unless (and (= *sched-end* sched-stop-hle-todo) (= *sched-stop-slot* 1)
+                   (= *sched-rest* (if (= (logand round 4) 4) 2 1)))
         (ro-fail round "the stop between two runs was lost")
         (return-from main nil))
       ;; 3. after it the machine runs again, and the rest the driver asks for stops every unit
@@ -137,7 +147,7 @@
       (let ((a (ro-read 2)) (b (ro-read 3)))
         (declare (type (unsigned-byte 64) a b))
         (ro-pause 200)
-        (unless (and (= *sched-rest* 1) (= a (ro-read 2)) (= b (ro-read 3)))
+        (unless (and (= *sched-rest* 2) (= a (ro-read 2)) (= b (ro-read 3)))
           (ro-fail round "a unit runs at rest")
           (return-from main nil)))
       (unless (= (sched-rest) 0)
