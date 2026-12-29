@@ -114,4 +114,116 @@
       (when (and d (>= d 0) (< d 502)) (incf valid))))
   (want "ceva-decode valid words = 65466" valid 65466))
 
+;;; 5. The instructions that complete the table.  Their values were compared with a reference interpreter on
+;;;    random states; here are worked cases, the encoding round trip and one run of each from a fixed state.
+(defun seeded ()
+  (let ((cpu (make-ceva)))
+    (ceva-start cpu 0)
+    (dotimes (i 8) (setf (aref (ceva-r cpu) i) (+ #x200 (* 16 i))))
+    (dotimes (i #x200) (ceva-dmem-write cpu (+ #x180 i) (+ (* i 37) 11)))
+    (setf (ceva-a0 cpu) #x0012345678 (ceva-a1 cpu) #xFFF0000001
+          (ceva-b0 cpu) #x007FFF8000 (ceva-b1 cpu) #x00000300FF
+          (ceva-x0 cpu) #x1234 (ceva-y0 cpu) #x8001 (ceva-x1 cpu) 7 (ceva-y1 cpu) #xFFFF
+          (ceva-p0 cpu) #x00012345 (ceva-p1 cpu) #x80000000 (ceva-pe1 cpu) 1
+          (ceva-sv cpu) 3 (ceva-sp cpu) #x300)
+    cpu))
+
+;; modulo: Rn0 with modulus 3 wraps from 3 back to 0
+(let ((cpu (seeded)))
+  (setf (ceva-mod2 cpu) 1 (ceva-cfgi cpu) (ash 3 7) (aref (ceva-r cpu) 0) #x203)
+  (ceva-execute cpu (ceva-enc/modr 1 0))
+  (want "modr +1 wraps at the modulus" (aref (ceva-r cpu) 0) #x200))
+
+(let ((cpu (seeded)))
+  (setf (aref (ceva-arp cpu) 0) #x0000 (aref (ceva-arp cpu) 1) #x0000)
+  (ceva-dmem-write cpu #x200 2)
+  (ceva-dmem-write cpu #x240 5)
+  (ceva-execute cpu (ceva-enc/add_add 2 0 0 0))
+  (want "add_add: both halves 5+2" (ceva-a0 cpu) #x70007)
+  (ceva-execute cpu (ceva-enc/sub_sub 3 0 0 0))
+  (want "sub_sub: both halves 5-2" (ceva-a1 cpu) #x30003))
+
+(let ((cpu (seeded)))
+  (setf (ceva-a0 cpu) 5 (ceva-a1 cpu) 9)
+  (ceva-execute cpu (ceva-enc/max_ge 0 1))
+  (want "max_ge takes a1" (ceva-a0 cpu) 9)
+  (want "max_ge keeps r0 in mixp" (ceva-mixp cpu) #x200)
+  (want "max_ge steps r0" (aref (ceva-r cpu) 0) #x201))
+
+(let ((cpu (seeded)))
+  (setf (ceva-lp cpu) 1 (ceva-bcn cpu) 1
+        (aref (ceva-bkrep-start cpu) 0) #x10123 (aref (ceva-bkrep-end cpu) 0) #x20456
+        (aref (ceva-bkrep-cnt cpu) 0) 77)
+  (ceva-execute cpu (ceva-enc/bkrepsto_memsp 0))
+  (want "bkrepsto leaves the loop" (ceva-bcn cpu) 0)
+  (want "bkrepsto moves sp down 4" (ceva-sp cpu) #x2FC)
+  (ceva-execute cpu (ceva-enc/bkreprst_memsp 0))
+  (want "bkreprst start" (aref (ceva-bkrep-start cpu) 0) #x10123)
+  (want "bkreprst end" (aref (ceva-bkrep-end cpu) 0) #x20456)
+  (want "bkreprst count" (aref (ceva-bkrep-cnt cpu) 0) 77)
+  (want "bkreprst sp" (ceva-sp cpu) #x300))
+
+(let ((cpu (seeded)))
+  (ceva-execute cpu (ceva-enc/tstb 0 1))
+  (want "tstb: fz is the bit" (logand (ash (ceva-st0 cpu) -11) 1) (logand (ceva-read-memimm8 cpu 1) 1))
+  (ceva-execute cpu (ceva-enc/mov_p0 2))
+  (want "mov a0, p0 writes p0" (ceva-p0 cpu) #x12345678))
+
+(defun hash-state (cpu)
+  (let ((h 0))
+    (flet ((mix (v) (setq h (logand (+ (* h 1000003) v 1) #xFFFFFFFFFFFF))))
+      (mix (ceva-a0 cpu)) (mix (ceva-a1 cpu)) (mix (ceva-b0 cpu)) (mix (ceva-b1 cpu))
+      (mix (ceva-x0 cpu)) (mix (ceva-x1 cpu)) (mix (ceva-y0 cpu)) (mix (ceva-y1 cpu))
+      (mix (ceva-p0 cpu)) (mix (ceva-p1 cpu)) (mix (ceva-pe0 cpu)) (mix (ceva-pe1 cpu))
+      (dotimes (i 8) (mix (aref (ceva-r cpu) i)))
+      (dotimes (i 4) (mix (aref (ceva-ext cpu) i)))
+      (mix (ceva-sp cpu)) (mix (ceva-sv cpu)) (mix (ceva-repc cpu)) (mix (ceva-mixp cpu))
+      (mix (ceva-vtr0 cpu)) (mix (ceva-vtr1 cpu)) (mix (ceva-prpage cpu))
+      (mix (ceva-st0 cpu)) (mix (ceva-stt0 cpu)) (mix (ceva-mod0 cpu)) (mix (ceva-mod1 cpu))
+      (mix (ceva-mod2 cpu)) (mix (ceva-mod3 cpu)) (mix (ceva-npc cpu)) (mix (ceva-exc cpu))
+      (dotimes (i #x200) (mix (ceva-dmem-read cpu (+ #x180 i)))))
+    h))
+
+(defmacro each-new (&rest names)
+  "For each NAME: the encoder with every field 0 and with every field all ones decodes back to NAME, and the
+state after one run of the all-zero and the low-bit form."
+  `(let ((bad 0) (cpu nil))
+     ,@(loop for n in names
+             for insn = (find n (isa-insn-list 'ceva) :key #'insn-name :test #'string-equal)
+             for enc = (ceva-encoder-name (insn-name insn))
+             for widths = (mapcar #'third (insn-fields insn))
+             for zeros = (mapcar (lambda (w) (declare (ignore w)) 0) widths)
+             for ones = (mapcar (lambda (w) (1- (ash 1 w))) widths)
+             for low = (mapcar (lambda (w) (declare (ignore w)) 1) widths)
+             collect `(progn
+                        (unless (and (= (ceva-decode (,enc ,@zeros)) ,(insn-index insn))
+                                     (= (ceva-decode (,enc ,@ones)) ,(insn-index insn)))
+                          (incf bad)
+                          (format t "~A does not round-trip~%" ,(string n)))
+                        (setq cpu (seeded))
+                        (ceva-execute cpu (,enc ,@low))
+                        (format t "~A ~X" ,(string-downcase (string n)) (hash-state cpu))
+                        (setq cpu (seeded))
+                        (ceva-execute cpu (,enc ,@zeros))
+                        (format t " ~X~%" (hash-state cpu))))
+     (want "new instructions that do not round-trip" bad 0)))
+
+(each-new
+  add_add add_sub add_sub_i_mov_j add_sub_j_mov_i add_sub_sv addhp and bitrev_dbrv bitrev_ebrv bkreprst
+  bkreprst_memsp bkrepsto bkrepsto_memsp cbs cbs_1 cbs_2 exchange_iaj exchange_jai exchange_riaj exchange_rjai
+  max2_vtr max2_vtr_1 max2_vtr_movh max2_vtr_movh_1 max2_vtr_movij max2_vtr_movji max2_vtr_movl max2_vtr_movl_1
+  max_ge max_ge_r0 max_gt max_gt_r0 min2_vtr min2_vtr_1 min2_vtr_movh min2_vtr_movh_1 min2_vtr_movij
+  min2_vtr_movji min2_vtr_movl min2_vtr_movl_1 min_le min_le_r0 min_lt min_lt_r0 mma_mov mma_mov_1 mma_mov_2
+  mma_mov_3 mma_mov_4 mma_mov_5 mma_mov_6 mma_mov_7 mma_mx_xy mma_mx_xy_1 mma_my_my mma_my_my_1 mma_my_my_10
+  mma_my_my_11 mma_my_my_2 mma_my_my_3 mma_my_my_4 mma_my_my_5 mma_my_my_6 mma_my_my_7 mma_my_my_8 mma_my_my_9
+  mma_xy_mx mma_xy_mx_1 modr_ddmod modr_demod modr_dmod modr_edmod modr_eemod mov2 mov2_1 mov2_abh_m
+  mov2_ax_mij mov2_ax_mji mov2_axh_m_y0_m mov2_mij_ax mov2_mji_ax mov2s mov_29 mov_30 mov_31 mov_32 mov_33
+  mov_34 mov_35 mov_36 mov_eu mov_ext0 mov_ext1 mov_ext2 mov_ext3 mov_icr mov_icr_1 mov_icr_to mov_memsp_r6
+  mov_memsp_to mov_mixp mov_mixp_r6 mov_mixp_to mov_mixp_to_1 mov_p0h_r6 mov_p0h_to mov_p0h_to_1 mov_prpage
+  mov_prpage_1 mov_prpage_to mov_r6_mixp mov_repc_2 mov_repc_3 mov_repc_to_1 mov_repc_to_2 mov_repc_to_3
+  mov_sv_app mov_sv_app_1 mov_sv_app_2 mov_sv_app_3 mov_sv_app_4 mov_sv_app_5 mov_sv_app_6 mov_sv_app_7
+  mov_sv_app_8 mov_sv_app_9 mova mova_1 movd movpdw movr_r6_to movs_r6_to sqr_mpysu_add3a sqr_sqr_add3
+  sqr_sqr_add3_1 sub_add sub_add_i_mov_j_sv sub_add_j_mov_i_sv sub_add_sv sub_sub tst4b tst4b_1 vtrclr vtrclr0
+  vtrclr1 vtrmov vtrmov0 vtrmov1 vtrshr)
+
 (summary)

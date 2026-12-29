@@ -90,7 +90,7 @@
         (ceva-p0 cpu) 0 (ceva-p1 cpu) 0
         (ceva-pe0 cpu) 0 (ceva-pe1 cpu) 0
         (ceva-sp cpu) 0 (ceva-sv cpu) 0
-        (ceva-repc cpu) 0 (ceva-repcs cpu) 0 (ceva-rep cpu) 0
+        (ceva-repc cpu) 0 (ceva-repcs cpu) 0 (ceva-rep cpu) 0 (ceva-p0hcbs cpu) 0
         (ceva-page cpu) 0 (ceva-pcmhi cpu) 0
         (ceva-mixp cpu) 0 (ceva-vtr0 cpu) 0 (ceva-vtr1 cpu) 0
         (ceva-prpage cpu) 0
@@ -110,14 +110,20 @@
   (dotimes (i 8) (setf (aref (ceva-r cpu) i) 0))
   (dotimes (i 4)
     (setf (aref (ceva-ext cpu) i) 0
-          (aref (ceva-arp cpu) i) 0
           (aref (ceva-arpb cpu) i) 0
           (aref (ceva-bkrep-cnt cpu) i) 0
           (aref (ceva-bkrep-start cpu) i) 0
           (aref (ceva-bkrep-end cpu) i) 0))
-  (setf (aref (ceva-ar cpu) 0) #x44A0  ; r0/+1, r4/+2
-        (aref (ceva-ar cpu) 1) #x9CC3) ; r2/-2, r6/+s
+  ;; ar0: r0 +1, r4 +2 with offset +1; ar1: r2 +2 (second way) offset -1, r6 +step
+  (setf (aref (ceva-ar cpu) 0) #x102C
+        (aref (ceva-ar cpu) 1) #x5AA3)
+  ;; arp0..arp3: Rn k and Rn k+4, both sides stepping alike
+  (setf (aref (ceva-arp cpu) 0) #x0021
+        (aref (ceva-arp cpu) 1) #x258C
+        (aref (ceva-arp cpu) 2) #x4AB5
+        (aref (ceva-arp cpu) 3) #x6C63)
   (dotimes (i 2) (setf (aref (ceva-arb cpu) i) (aref (ceva-ar cpu) i)))
+  (dotimes (i 4) (setf (aref (ceva-arpb cpu) i) (aref (ceva-arp cpu) i)))
   (dotimes (i 65536) (setf (aref (ceva-dmem cpu) i) 0))
   0)
 

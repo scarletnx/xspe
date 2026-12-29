@@ -2,6 +2,15 @@
 
 Formalization of the CEVA XpertTeak DSP ISA (Teak / TeakLite-compatible 16-bit/32-bit DSP core) in both guest and host roles, cross-checked against `wwylele/teakra` (`decoder.h`, `interpreter.h`, `register.h`).
 
+## Coverage (`xpertteak`)
+`opcodes.lisp` records 502 encodings; 497 have a body. The other five are refused (`:undescribed`), because no source
+gives their behaviour: `retd`, `retid`, `retidc` (delayed returns) and `mov_dvm`, `mov_dvm_to`. Some forms of a
+described instruction are refused too: an offset of -1 under modulo, a restore with four block repeats in flight,
+`SwapType` 14 and 15, a bit number above 15 against a status register, a bit operation on a whole `a0` or `a1`.
+
+The address unit (modulo, bit reverse, second offset address) is in `state.lisp`. The behaviour was checked against
+`wwylele/teakra` (MIT) on random states, built outside the tree; no code of it is here.
+
 ## Models
 - `xpertteak` (`src/isa/ceva/model/xpertteak.lisp`): 16-bit little-endian instruction words (single-word 16-bit and expanded two-word 32-bit instructions), 18-bit word-addressed program memory (`prpage = 0`), 64K-word Harvard DMEM, four 40-bit accumulators (`a0`/`a1`/`b0`/`b1`), dual multiply-accumulate units (`p0`/`p1`), single-instruction `rep` and 4-level `bkrep` loops, and shadow banks (`banke`/`bankr`/`cntx`).
 - `cevax` (`src/isa/ceva/model/cevax.lisp`): CEVA-X DSP core used in the DJI Sparrow 2 (`djis2`), with 1-to-4-cell little-endian instructions under the 16-byte line-reversal mapping (`lmap`), `F8xx` 32-bit immediate and branch prefixes, sixteen 40-bit accumulators (`a0..a15`) with `modg` saturation control, `r0..r7`/`g0..g7`/predicate/loop (`lci0` + `SQ.bkrep`) units, CPM Program/Data DMA (`0x08..0x24`), and dual 64-byte (`16 x 32-bit`) vector units (`vi0..11`, `vo0..3`, `vc0..3`).

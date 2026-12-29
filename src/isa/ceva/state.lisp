@@ -87,6 +87,8 @@
                :type (simple-array (unsigned-byte 32) (4)))
   (bkrep-end (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
              :type (simple-array (unsigned-byte 32) (4)))
+  ;; the high half of p0 that the codebook search keeps between its steps
+  (p0hcbs 0 :type (unsigned-byte 16))
   ;; Harvard 16-bit word-addressed Data Memory (64K words)
   (dmem (make-array 65536 :element-type '(unsigned-byte 16) :initial-element 0)
         :type (simple-array (unsigned-byte 16) (65536)))
@@ -126,7 +128,8 @@
   :exit (return-from ceva-sem 0)
   :kinds ((:illegal 1) (:trap 2) (:undescribed 3)))
 
-(defmem ceva :order :little :addr-width 18)
+;; byte addresses of 2^18 instruction words
+(defmem ceva :order :little :addr-width 19)
 
 ;;; ---------------------------------------------------------------------------
 ;;; 40-bit unsigned-arithmetic helpers (zero signed overflow UB for C99)
@@ -141,6 +144,13 @@
   (let ((u (logand v #xFFFF)))
     (if (/= (logand u #x8000) 0)
         (logior u #xFFFFFF0000)
+        u)))
+
+(defun ceva-sext24-40 (v)
+  (declare (type (unsigned-byte 64) v))
+  (let ((u (logand v #xFFFFFF)))
+    (if (/= (logand u #x800000) 0)
+        (logior u #xFFFF000000)
         u)))
 
 (defun ceva-sext32-40 (v)
@@ -285,6 +295,14 @@
                    v)))
       (ceva-set-ab cpu idx out))))
 
+(defun ceva-get-sat-ab-noflag (cpu idx)
+  "CEVA-GET-SAT-AB without latching flm."
+  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
+  (let ((v (ceva-get-ab cpu idx)))
+    (if (and (= (logand (ceva-mod0 cpu) 1) 0) (/= v (ceva-sext32-40 v)))
+        (if (/= (logand v #x8000000000) 0) #xFF80000000 #x007FFFFFFF)
+        v)))
+
 (defun ceva-sat-and-set-ax (cpu idx val)
   (declare (type ceva cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 64) val))
   (ceva-sat-and-set-ab cpu (+ 2 (logand idx 1)) val))
@@ -358,35 +376,54 @@
       (t (let ((u (logand (ash v33 2) #x7FFFFFFFF)))
            (if (/= (logand u #x400000000) 0) (logior u #xF800000000) u))))))
 
-(defun ceva-shift40 (cpu val sv-u16)
-  "40-bit arithmetic/logical shift by signed 16-bit SV-U16, updating fc0/fv."
-  (declare (type ceva cpu) (type (unsigned-byte 64) val) (type (unsigned-byte 16) sv-u16))
-  (let* ((v (logand val #xFFFFFFFFFF))
-         (arith (= (logand (ash (ceva-mod0 cpu) -7) 1) 0))
-         (neg-sv (/= (logand sv-u16 #x8000) 0)))
-    (if (not neg-sv)
-        (if (>= sv-u16 40)
+(defun ceva-set-fv (cpu fv)
+  "fv, latching fvl when set."
+  (declare (type ceva cpu) (type (unsigned-byte 8) fv))
+  (ceva-set-st0-bit cpu 8 fv)
+  (when (= fv 1) (setf (ceva-stt0 cpu) (logior (ceva-stt0 cpu) 2)))
+  0)
+
+(defun ceva-shift-bus40 (cpu val sv ab)
+  "VAL shifted by the signed 16-bit SV (negative: right) into accumulator AB.  mod0.s makes the shift logical
+(fv kept, no saturation).  fc0 takes the last bit out; fv says that a left shift lost the sign."
+  (declare (type ceva cpu) (type (unsigned-byte 64) val) (type (unsigned-byte 16) sv)
+           (type (unsigned-byte 8) ab))
+  (let* ((v (ceva-mask40 val))
+         (sign (logand (ash v -39) 1))
+         (logical (logand (ash (ceva-mod0 cpu) -7) 1))
+         (out v)
+         (carry 0))
+    (declare (type (unsigned-byte 64) out) (type (unsigned-byte 8) carry))
+    (if (= (logand sv #x8000) 0)
+        (if (>= sv 40)
             (progn
-              (ceva-set-st0-bit cpu 7 0)
-              (when (and arith (/= v 0)) (ceva-set-st0-bit cpu 8 1))
-              0)
-            (let* ((sh (logand (ash v sv-u16) #xFFFFFFFFFF))
-                   (fc0 (if (= sv-u16 0) 0 (logand (ash v (- sv-u16 40)) 1))))
-              (ceva-set-st0-bit cpu 7 fc0)
-              sh))
-        (let ((cnt (logand (- #x10000 sv-u16) #xFFFF))
-              (sign (if (and arith (/= (logand v #x8000000000) 0)) 1 0)))
-          (if (>= cnt 40)
+              (when (= logical 0) (ceva-set-fv cpu (if (/= v 0) 1 0)))
+              (setq out 0))
+            (progn
+              (when (= logical 0)
+                ;; the bits from 39-sv up must all be the sign for nothing to be lost
+                (let ((top (ash v (- (- 39 sv)))))
+                  (ceva-set-fv cpu (if (or (= top 0) (= top (ceva-mask40 (- (ash 1 (+ sv 1)) 1)))) 0 1))))
+              (when (> sv 0) (setq carry (logand (ash v (- (- 40 sv))) 1)))
+              (setq out (ash (logand v (ash #xFFFFFFFFFF (- sv))) sv))))
+        (let ((n (logand (- #x10000 sv) #xFFFF)))
+          (if (>= n 40)
               (progn
-                (ceva-set-st0-bit cpu 7 sign)
-                (if (= sign 1) #xFFFFFFFFFF 0))
-              (let* ((fc0 (logand (ash v (- 1 cnt)) 1))
-                     (shifted (ash v (- cnt)))
-                     (fill (if (= sign 1)
-                               (logand (ash #xFFFFFFFFFF (- 40 cnt)) #xFFFFFFFFFF)
-                               0)))
-                (ceva-set-st0-bit cpu 7 fc0)
-                (logior shifted fill)))))))
+                (setq carry (if (= logical 0) sign 0))
+                (setq out (if (= carry 1) #xFFFFFFFFFF 0)))
+              (progn
+                (setq carry (logand (ash v (- (- n 1))) 1))
+                (setq out (ash v (- n)))
+                (when (and (= logical 0) (= sign 1))
+                  (setq out (logior out (logxor #xFFFFFFFFFF (ash #xFFFFFFFFFF (- n))))))))
+          (when (= logical 0) (ceva-set-st0-bit cpu 8 0))))
+    (ceva-set-st0-bit cpu 7 carry)
+    (ceva-set-acc-flags cpu out)
+    (when (and (= logical 0) (= (logand (ash (ceva-mod0 cpu) -1) 1) 0)
+               (or (/= (logand (ceva-st0 cpu) #x100) 0) (/= out (ceva-sext32-40 out))))
+      (ceva-set-st0-bit cpu 5 1)
+      (setq out (if (= sign 1) #xFF80000000 #x007FFFFFFF)))
+    (ceva-set-ab cpu ab out)))
 
 (defun ceva-cond-p (cpu cond)
   "Evaluate 4-bit XpertTeak condition code COND (0..15)."
@@ -412,7 +449,7 @@
       (8  (= fc0 1))
       (9  (= fv 1))
       (10 (= fe 1))
-      (11 (= flm 1))
+      (11 (or (= flm 1) (/= (logand (ceva-stt0 cpu) 2) 0)))
       (12 (= fr 0))
       (13 t)
       (14 nil)
@@ -430,25 +467,150 @@
   (declare (type ceva cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 32) val))
   (setf (aref (ceva-dmem cpu) (logand addr #xFFFF)) (logand val #xFFFF)))
 
+(defun ceva-bitrev16 (v)
+  (declare (type (unsigned-byte 16) v))
+  (let ((r 0))
+    (declare (type (unsigned-byte 16) r))
+    (dotimes (i 16 r)
+      (when (/= (logand v (ash 1 i)) 0)
+        (setq r (logior r (ash 1 (- 15 i))))))))
+
+(defun ceva-smear16 (v)
+  "All ones from the highest set bit of V down: the mask of a modulo block."
+  (declare (type (unsigned-byte 16) v))
+  (let* ((a (logior v (ash v -1)))
+         (b (logior a (ash a -2)))
+         (c (logior b (ash b -4))))
+    (logior c (ash c -8))))
+
+;;; The address unit.  Each Rn has a modulo bit (mod2 bit n) and a bit-reverse bit (mod2 bit 8+n); r0..r3 take
+;;; cfgi (7-bit step, 9-bit modulus) and stepi0, r4..r7 cfgj and stepj0.  mod1 holds stp16 (12), cmd (13, the
+;;; TeakLite rules), epi (14) and epj (15).  A step code is an ArStep value: 0 none, 1 +1, 2 -1, 3 +step,
+;;; 4 +2, 5 -2, 6 +2 and 7 -2 (the two ways of stepping by two).
+
+(defun ceva-mod2-bit (cpu n)
+  (declare (type ceva cpu) (type (unsigned-byte 8) n))
+  (logand (ash (ceva-mod2 cpu) (- n)) 1))
+
+(defun ceva-rn-address (cpu unit value)
+  "The data address that Rn[UNIT] holding VALUE names: bit-reversed when br is set without modulo."
+  (declare (type ceva cpu) (type (unsigned-byte 8) unit) (type (unsigned-byte 16) value))
+  (if (and (= (ceva-mod2-bit cpu (+ 8 unit)) 1) (= (ceva-mod2-bit cpu unit) 0))
+      (ceva-bitrev16 value)
+      value))
+
+(defun ceva-step-amount (cpu unit code)
+  (declare (type ceva cpu) (type (unsigned-byte 8) unit code))
+  (case code
+    (0 0)
+    (1 1)
+    (2 #xFFFF)
+    (3 (let* ((m (ceva-mod2-bit cpu unit))
+              (br (ceva-mod2-bit cpu (+ 8 unit)))
+              (wide (if (< unit 4) (ceva-stepi0 cpu) (ceva-stepj0 cpu)))
+              (cfg (if (< unit 4) (ceva-cfgi cpu) (ceva-cfgj cpu))))
+         (cond ((and (= (logand (ash (ceva-mod1 cpu) -12) 3) 1)) ; stp16 without cmd
+                (if (= m 1)
+                    (if (/= (logand wide #x100) 0) (logior wide #xFE00) (logand wide #x1FF))
+                    wide))
+               ((and (= br 1) (= m 0)) wide)
+               (t (ceva-sext7-16 (logand cfg #x7F))))))
+    ((4 6) 2)
+    (t #xFFFE)))
+
+(defun ceva-wrap-lite (address s mod strict)
+  "One modulo step of the TeakLite rule: the block is the power of two that holds MOD and the step; a step up
+wraps after MOD, a step down wraps below 0.  STRICT (the second two-step way) does not wrap a full block."
+  (declare (type (unsigned-byte 16) address s mod) (type (unsigned-byte 8) strict))
+  (let* ((down (/= (logand s #x8000) 0))
+         (mask (ceva-smear16 (logior mod (if down (logand (lognot s) #xFFFF) s))))
+         (low (logand address mask))
+         (next (if (and (= low (if down 0 mod)) (or (= strict 0) (/= mod mask)))
+                   (if down mod 0)
+                   (logand (+ address s) mask))))
+    (logior (logand address (logxor mask #xFFFF)) next)))
+
+(defun ceva-wrap-teak (address s mod)
+  "One modulo step of the Teak rule (cmd clear): the block is the power of two that holds MOD."
+  (declare (type (unsigned-byte 16) address s mod))
+  (let* ((mask (ceva-smear16 mod))
+         (low (logand address mask))
+         (next 0))
+    (declare (type (unsigned-byte 16) next))
+    (if (< s #x8000)
+        (progn
+          (setq next (logand (+ address s) mask))
+          (when (= next (logand (+ mod 1) mask)) (setq next 0)))
+        (setq next (logand (+ (if (= low 0) (+ mod 1) low) s) mask)))
+    (logior (logand address (logxor mask #xFFFF)) next)))
+
+(defun ceva-step-address (cpu unit address code dmod)
+  "ADDRESS after one step CODE of Rn[UNIT].  DMOD 1 leaves modulo arithmetic out."
+  (declare (type ceva cpu) (type (unsigned-byte 8) unit code dmod) (type (unsigned-byte 16) address))
+  (let ((s (ceva-step-amount cpu unit code)))
+    (declare (type (unsigned-byte 16) s))
+    (cond
+      ((= s 0) address)
+      ((or (= dmod 1) (= (ceva-mod2-bit cpu unit) 0) (= (ceva-mod2-bit cpu (+ 8 unit)) 1))
+       (logand (+ address s) #xFFFF))
+      (t
+       (let* ((mod (ash (if (< unit 4) (ceva-cfgi cpu) (ceva-cfgj cpu)) -7))
+              (lite (logand (ash (ceva-mod1 cpu) -13) 1))
+              (twice (if (and (= lite 0) (or (= code 4) (= code 5))) 1 0))
+              (strict (if (and (= lite 0) (>= code 6)) 1 0))
+              (next address))
+         (declare (type (unsigned-byte 16) next))
+         (unless (or (= mod 0) (and (= mod 1) (= strict 1)))
+           ;; the first two-step way takes two steps of one
+           (when (= twice 1)
+             (setq s (if (= code 4) 1 #xFFFF)))
+           (dotimes (i (+ 1 twice))
+             (setq next (if (or (= lite 1) (= strict 1))
+                            (ceva-wrap-lite next s mod strict)
+                            (ceva-wrap-teak next s mod)))))
+         next)))))
+
+(defun ceva-rn-modify (cpu rn code dmod)
+  "Step Rn and return the value it held.  With epi (r3) or epj (r7) set, a step other than by two clears it."
+  (declare (type ceva cpu) (type (unsigned-byte 8) rn code dmod))
+  (let* ((unit (logand rn 7))
+         (old (aref (ceva-r cpu) unit))
+         (ep (or (and (= unit 3) (/= (logand (ceva-mod1 cpu) #x4000) 0))
+                 (and (= unit 7) (/= (logand (ceva-mod1 cpu) #x8000) 0)))))
+    (setf (aref (ceva-r cpu) unit)
+          (if (and ep (< (logand code 7) 4))
+              0
+              (ceva-step-address cpu unit old (logand code 7) dmod)))
+    old))
+
+(defun ceva-offset-address (cpu unit address offset dmod)
+  "The second address of a pair: ADDRESS, ADDRESS+1 or ADDRESS-1 by the 2-bit OFFSET code (3: -1 without
+modulo).  -1 under modulo has no known behaviour and is refused."
+  (declare (type ceva cpu) (type (unsigned-byte 8) unit offset dmod) (type (unsigned-byte 16) address))
+  (let ((emod (and (= dmod 0) (= (ceva-mod2-bit cpu unit) 1) (= (ceva-mod2-bit cpu (+ 8 unit)) 0))))
+    (case offset
+      (0 address)
+      (1 (if emod
+             (let* ((mod (ash (if (< unit 4) (ceva-cfgi cpu) (ceva-cfgj cpu)) -7))
+                    (mask (ceva-smear16 (logior mod 1))))
+               (if (= (logand address mask) mod)
+                   (logand address (logxor mask #xFFFF))
+                   (logand (+ address 1) #xFFFF)))
+             (logand (+ address 1) #xFFFF)))
+      (2 (when emod (setf (ceva-exc cpu) 3))
+         (logand (- address 1) #xFFFF))
+      (t (logand (- address 1) #xFFFF)))))
+
+(defun ceva-rn-step-ex (cpu rn code)
+  "The data address of Rn[RN], then step it by the 3-bit CODE."
+  (declare (type ceva cpu) (type (unsigned-byte 8) rn code))
+  (let ((unit (logand rn 7)))
+    (ceva-rn-address cpu unit (ceva-rn-modify cpu unit code 0))))
+
 (defun ceva-rn-step (cpu rn step)
-  "Return current R[rn] and apply StepZIDS (0:+0, 1:+1, 2:-1, 3:+stepi/j)."
+  "CEVA-RN-STEP-EX for a StepZIDS code (0:+0, 1:+1, 2:-1, 3:+step)."
   (declare (type ceva cpu) (type (unsigned-byte 8) rn step))
-  (let* ((idx (logand rn 7))
-         (addr (aref (ceva-r cpu) idx))
-         (s (logand step 3))
-         (delta (case s
-                  (0 0)
-                  (1 1)
-                  (2 #xFFFF)
-                  (t (let ((cfg (if (< idx 4) (ceva-cfgi cpu) (ceva-cfgj cpu))))
-                       (if (/= (logand (ash (ceva-mod1 cpu) -12) 1) 0)
-                           (if (< idx 4) (ceva-stepi0 cpu) (ceva-stepj0 cpu))
-                           (ceva-sext7-16 (logand cfg #x7F))))))))
-    (when (/= s 0)
-      (let ((next (logand (+ addr delta) #xFFFF)))
-        (setf (aref (ceva-r cpu) idx) next)
-        (ceva-set-st0-bit cpu 4 (if (= next 0) 1 0))))
-    addr))
+  (ceva-rn-step-ex cpu rn (logand step 3)))
 
 (defun ceva-push16 (cpu val)
   (declare (type ceva cpu) (type (unsigned-byte 32) val))
@@ -502,12 +664,14 @@
     (6  (aref (ceva-r cpu) 7))
     (7  (ceva-y0 cpu))
     (8  (logior (logand (ceva-st0 cpu) #x0FFF)
+                (ash (logand (ceva-stt0 cpu) 2) 4) ; bit 5 reads flm or fvl
                 (ash (logand (ash (ceva-a0 cpu) -32) #xF) 12)))
     (9  (logior (ceva-page cpu)
                 (ash (logand (ash (ceva-mod0 cpu) -10) 3) 10)
                 (ash (logand (ash (ceva-a1 cpu) -32) #xF) 12)))
     (10 (logior (logand (ceva-mod2 cpu) #x3F)
-                (logand (ceva-mod0 cpu) #x80)))
+                (ash (logand (ceva-mod3 cpu) #x400) -4)
+                (logand (ceva-mod0 cpu) #x380)))
     (11 (logand (ash (ceva-product-bus40 cpu 0) -16) #xFFFF))
     (12 (logand (ceva-npc cpu) #xFFFF))
     (13 (ceva-sp cpu))
@@ -521,14 +685,39 @@
     (21 (aref (ceva-ext cpu) 1))
     (22 (aref (ceva-ext cpu) 2))
     (23 (aref (ceva-ext cpu) 3))
-    (24 (logand (ash (ceva-get-sat-ab cpu 2) -16) #xFFFF))
-    (25 (logand (ash (ceva-get-sat-ab cpu 3) -16) #xFFFF))
+    (24 (logand (ceva-a0 cpu) #xFFFF)) ; a0 and a1 whole: their low half, never saturated
+    (25 (logand (ceva-a1 cpu) #xFFFF))
     (26 (logand (ceva-get-sat-ab cpu 2) #xFFFF))
     (27 (logand (ceva-get-sat-ab cpu 3) #xFFFF))
     (28 (logand (ash (ceva-get-sat-ab cpu 2) -16) #xFFFF))
     (29 (logand (ash (ceva-get-sat-ab cpu 3) -16) #xFFFF))
     (30 (aref (ceva-bkrep-cnt cpu) (if (/= (ceva-lp cpu) 0) (logand (- (ceva-bcn cpu) 1) 3) 0)))
     (t  (ceva-sv cpu))))
+
+(defun ceva-read-reg5-raw (cpu r5)
+  "CEVA-READ-REG5 for the instructions that never saturate: the accumulator halves as they stand."
+  (declare (type ceva cpu) (type (unsigned-byte 8) r5))
+  (let ((i (logand r5 #x1F)))
+    (case i
+      ((16 17) (logand (ash (ceva-get-ab cpu (- i 16)) -16) #xFFFF))
+      ((18 19) (logand (ceva-get-ab cpu (- i 18)) #xFFFF))
+      ((26 27) (logand (ceva-get-ab cpu (- i 24)) #xFFFF))
+      ((28 29) (logand (ash (ceva-get-ab cpu (- i 26)) -16) #xFFFF))
+      (t (ceva-read-reg5 cpu i)))))
+
+(defun ceva-set-p0h (cpu v)
+  (declare (type ceva cpu) (type (unsigned-byte 16) v))
+  (setf (ceva-p0 cpu) (logior (logand (ceva-p0 cpu) #xFFFF) (ash v 16))
+        (ceva-pe0 cpu) (ash v -15))
+  0)
+
+(defun ceva-set-acc-e (cpu ab e)
+  "Bits 32..35 of accumulator AB from E, sign-extended above."
+  (declare (type ceva cpu) (type (unsigned-byte 8) ab) (type (unsigned-byte 16) e))
+  (let ((x (logand e #xF)))
+    (ceva-set-ab cpu ab (logior (logand (ceva-get-ab cpu ab) #xFFFFFFFF)
+                                (ash (if (/= (logand x 8) 0) (logior x #xF0) x) 32))))
+  0)
 
 (defun ceva-write-reg5 (cpu r5 val)
   "Write 16-bit VAL to 5-bit Register operand (teakra RegFromBus16)."
@@ -543,13 +732,20 @@
       (5  (setf (aref (ceva-r cpu) 5) v))
       (6  (setf (aref (ceva-r cpu) 7) v))
       (7  (setf (ceva-y0 cpu) v))
-      (8  (setf (ceva-st0 cpu) (logand v #x0FFF)
-                (ceva-mod0 cpu) (logior (logand (ceva-mod0 cpu) #xFFFE) (logand v 1))))
+      (8  (setf (ceva-stt0 cpu) (logior (logand (ceva-stt0 cpu) #xFFFD) (logand (ash v -4) 2))
+                (ceva-st0 cpu) (logand v #x0FFF)
+                (ceva-mod0 cpu) (logior (logand (ceva-mod0 cpu) #xFFFE) (logand v 1)))
+          (ceva-set-acc-e cpu 2 (ash v -12))
+          (setf (ceva-mod3 cpu) (logior (logand (ceva-mod3 cpu) #xFC7F)
+                                        (ash (logand v #x2) 6)     ; ie
+                                        (ash (logand v #xC) 6))))  ; im0, im1
       (9  (setf (ceva-page cpu) (logand v #xFF)
-                (ceva-mod0 cpu) (logior (logand (ceva-mod0 cpu) #xF3FF) (logand v #x0C00))))
+                (ceva-mod0 cpu) (logior (logand (ceva-mod0 cpu) #xF3FF) (logand v #x0C00)))
+          (ceva-set-acc-e cpu 3 (ash v -12)))
       (10 (setf (ceva-mod2 cpu) (logior (logand (ceva-mod2 cpu) #xFFC0) (logand v #x3F))
-                (ceva-mod0 cpu) (logior (logand (ceva-mod0 cpu) #xFF7F) (logand v #x80))))
-      (11 (setf (ceva-p0 cpu) (ash v 16) (ceva-pe0 cpu) (logand (ash v -15) 1)))
+                (ceva-mod0 cpu) (logior (logand (ceva-mod0 cpu) #xFC7F) (logand v #x380))
+                (ceva-mod3 cpu) (logior (logand (ceva-mod3 cpu) #xFBFF) (ash (logand v #x40) 4))))
+      (11 (ceva-set-p0h cpu v))
       (12 (setf (ceva-npc cpu) v))
       (13 (setf (ceva-sp cpu) v))
       (14 (setf (ceva-cfgi cpu) v))
@@ -571,6 +767,21 @@
       (30 (setf (aref (ceva-bkrep-cnt cpu) (if (/= (ceva-lp cpu) 0) (logand (- (ceva-bcn cpu) 1) 3) 0)) v))
       (t  (setf (ceva-sv cpu) v)))
     0))
+
+(defun ceva-write-reg5-raw (cpu r5 val)
+  "CEVA-WRITE-REG5 for the bit instructions: an accumulator half is replaced alone, without flags."
+  (declare (type ceva cpu) (type (unsigned-byte 8) r5) (type (unsigned-byte 16) val))
+  (let ((i (logand r5 #x1F)))
+    (case i
+      ((16 17 18 19 26 27 28 29)
+       (let* ((ab (cond ((< i 18) (- i 16)) ((< i 20) (- i 18)) ((< i 28) (- i 24)) (t (- i 26))))
+              (high (if (or (< i 18) (>= i 28)) 1 0))
+              (v (ceva-get-ab cpu ab)))
+         (ceva-set-ab cpu ab (if (= high 1)
+                                 (logior (logand v #xFF0000FFFF) (ash val 16))
+                                 (logior (logand v #xFFFFFF0000) val)))
+         0))
+      (t (ceva-write-reg5 cpu i val)))))
 
 (defun ceva-read-ablh (cpu idx)
   "Read 16-bit half of accumulator by Ablh (0=b0l 1=b0h 2=b1l 3=b1h 4=a0l 5=a0h 6=a1l 7=a1h)."
@@ -646,6 +857,8 @@
 (defun ceva-set-stt2 (cpu val)
   (declare (type ceva cpu) (type (unsigned-byte 32) val))
   (setf (ceva-pcmhi cpu) (logand (ash val -6) 3))
+  (when (/= (logand val #x8000) 0)
+    (setf (ceva-lp cpu) 0 (ceva-bcn cpu) 0))
   0)
 
 (defun ceva-read-sttmod (cpu idx)
@@ -667,13 +880,15 @@
       (0 (ceva-set-stt0 cpu v))
       (1 (ceva-set-stt1 cpu v))
       (2 (ceva-set-stt2 cpu v))
-      (4 (setf (ceva-mod0 cpu) (logior (logand v #xFFE3) #x0004)
+      (4 (setf (ceva-mod0 cpu) (logior (logand v #x6FE3) #x0004)
                (ceva-st0 cpu) (logior (logand (ceva-st0 cpu) #xFFFE) (logand v 1))))
-      (5 (setf (ceva-mod1 cpu) (logand v #xF0FF)
+      (5 (setf (ceva-mod1 cpu) (logand v #xF000)
                (ceva-page cpu) (logand v #xFF)))
       (6 (setf (ceva-mod2 cpu) v))
-      (7 (setf (ceva-mod3 cpu) v)
-         (ceva-set-st0-bit cpu 1 (logand (ash v -7) 1)))))
+      (7 (setf (ceva-mod3 cpu) (logand v #xEFFF))
+         (ceva-set-st0-bit cpu 1 (logand (ash v -7) 1))
+         (ceva-set-st0-bit cpu 2 (logand (ash v -8) 1))
+         (ceva-set-st0-bit cpu 3 (logand (ash v -9) 1)))))
   0)
 
 (defun ceva-read-ararp (cpu idx)
@@ -688,7 +903,7 @@
   (let ((i (logand idx 7))
         (v (logand val #xFFFF)))
     (cond ((< i 2) (setf (aref (ceva-ar cpu) i) v))
-          ((< i 6) (setf (aref (ceva-arp cpu) (- i 2)) v))))
+          ((< i 6) (setf (aref (ceva-arp cpu) (- i 2)) (logand v #x6FFF)))))
   0)
 
 (defun ceva-read-ararpsttmod (cpu idx)
@@ -702,25 +917,6 @@
     (if (< i 8)
         (ceva-write-ararp cpu i val)
         (ceva-write-sttmod cpu (- i 8) val))))
-
-(defun ceva-convert-arstep (code)
-  "Convert 3-bit AR/ARP step code into StepZIDS (0..3) when basic, else handle +/-2."
-  (declare (type (unsigned-byte 8) code))
-  (logand code 7))
-
-(defun ceva-rn-step-ex (cpu rn code)
-  "Apply extended 3-bit step CODE (0:+0, 1:+1, 2:-1, 3:+s, 4:+2, 5:-2, 6:+2*, 7:-2*)."
-  (declare (type ceva cpu) (type (unsigned-byte 8) rn code))
-  (let ((c (logand code 7)))
-    (if (< c 4)
-        (ceva-rn-step cpu rn c)
-        (let* ((idx (logand rn 7))
-               (addr (aref (ceva-r cpu) idx))
-               (delta (if (or (= c 4) (= c 6)) 2 #xFFFE))
-               (next (logand (+ addr delta) #xFFFF)))
-          (setf (aref (ceva-r cpu) idx) next)
-          (ceva-set-st0-bit cpu 4 (if (= next 0) 1 0))
-          addr))))
 
 (defun ceva-arrn-unit (cpu idx)
   "Read Rn index (0..7) for ArRn IDX (0..3) from ar0/ar1."
@@ -742,6 +938,30 @@
   "Resolve ArRn IDX (0..3) with ArStep S-IDX (0..3) returning DMEM address."
   (declare (type ceva cpu) (type (unsigned-byte 8) arrn arstep))
   (ceva-rn-step-ex cpu (ceva-arrn-unit cpu arrn) (ceva-arstep-val cpu arstep)))
+
+(defun ceva-aroffset (cpu idx)
+  "The 2-bit offset code of ArStep IDX (0..3)."
+  (declare (type ceva cpu) (type (unsigned-byte 8) idx))
+  (let ((word (aref (ceva-ar cpu) (ash (logand idx 3) -1))))
+    (logand (ash word (if (= (logand idx 1) 0) -8 -3)) 3)))
+
+(defun ceva-arp-rn (cpu arprn j)
+  "The Rn that ArpRn ARPRN names for the i (J 0) or j (J 1) side."
+  (declare (type ceva cpu) (type (unsigned-byte 8) arprn j))
+  (let ((word (aref (ceva-arp cpu) (logand arprn 3))))
+    (if (= j 0)
+        (logand (ash word -10) 3)
+        (+ 4 (logand (ash word -13) 3)))))
+
+(defun ceva-arp-step (cpu arpstep j)
+  (declare (type ceva cpu) (type (unsigned-byte 8) arpstep j))
+  (let ((word (aref (ceva-arp cpu) (logand arpstep 3))))
+    (logand (ash word (if (= j 0) 0 -5)) 7)))
+
+(defun ceva-arp-offset (cpu arpstep j)
+  (declare (type ceva cpu) (type (unsigned-byte 8) arpstep j))
+  (let ((word (aref (ceva-arp cpu) (logand arpstep 3))))
+    (logand (ash word (if (= j 0) -3 -8)) 3)))
 
 (defun ceva-arp-addr-pair (cpu arprn arpsi arpsj)
   "Resolve ArpRn IDX (0..3) with ArpStepi/j returning (values addr-i addr-j)."
@@ -774,11 +994,3 @@
 
 (defun ceva-write-memr7imm16 (cpu imm16 val)
   (ceva-dmem-write cpu (logand (+ (aref (ceva-r cpu) 7) imm16) #xFFFF) val))
-
-(defun ceva-bitrev16 (v)
-  (declare (type (unsigned-byte 16) v))
-  (let ((r 0))
-    (declare (type (unsigned-byte 16) r))
-    (dotimes (i 16 r)
-      (when (/= (logand v (ash 1 i)) 0)
-        (setq r (logior r (ash 1 (- 15 i))))))))

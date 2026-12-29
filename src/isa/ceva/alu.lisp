@@ -117,10 +117,10 @@
   (when (ceva-cond-p cpu cond)
     (let ((v (ceva-get-ab cpu ab-idx)))
       (case (logand op #xF)
-        (0  (let ((r (ceva-shift40 cpu v #xFFFF))) (ceva-sat-and-set-ab cpu ab-idx r)))
-        (1  (let ((r (ceva-shift40 cpu v #xFFFC))) (ceva-sat-and-set-ab cpu ab-idx r)))
-        (2  (let ((r (ceva-shift40 cpu v 1)))      (ceva-sat-and-set-ab cpu ab-idx r)))
-        (3  (let ((r (ceva-shift40 cpu v 4)))      (ceva-sat-and-set-ab cpu ab-idx r)))
+        (0  (ceva-shift-bus40 cpu v #xFFFF ab-idx))
+        (1  (ceva-shift-bus40 cpu v #xFFFC ab-idx))
+        (2  (ceva-shift-bus40 cpu v 1 ab-idx))
+        (3  (ceva-shift-bus40 cpu v 4 ab-idx))
         (4  (let ((c (logand (ash (ceva-st0 cpu) -7) 1))
                   (nc (logand v 1)))
               (ceva-set-st0-bit cpu 7 nc)
@@ -135,7 +135,7 @@
         (8  (let ((r (logand (lognot v) #xFFFFFFFFFF)))
               (ceva-set-acc-flags cpu r) (ceva-set-ab cpu ab-idx r)))
         (9  (ceva-set-st0-bit cpu 7 (if (/= v 0) 1 0))
-            (ceva-set-st0-bit cpu 8 (if (= v #x8000000000) 1 0))
+            (ceva-set-fv cpu (if (= v #x8000000000) 1 0))
             (ceva-sat-and-set-ab cpu ab-idx (logand (- #x10000000000 v) #xFFFFFFFFFF)))
         (10 (let ((r (ceva-addsub40 cpu v #x8000 0))) (ceva-sat-and-set-ab cpu ab-idx r)))
         (11 (let ((r (ceva-addsub40 cpu (ceva-product-bus40 cpu 0) #x8000 0)))
@@ -143,7 +143,7 @@
         (12 (ceva-sat-and-set-ab cpu ab-idx #x8000))
         (13 (let ((r (ceva-addsub40 cpu v 1 0))) (ceva-sat-and-set-ab cpu ab-idx r)))
         (14 (let ((r (ceva-addsub40 cpu v 1 1))) (ceva-sat-and-set-ab cpu ab-idx r)))
-        (15 (ceva-sat-and-set-ab cpu ab-idx v))
+        (15 (ceva-sat-and-set-ab cpu ab-idx (ceva-get-ab cpu (logxor ab-idx 1))))
         (t  0)))))
 
 (defun ceva-exp40 (v40)
@@ -263,15 +263,14 @@
       ((and (= i 25) logic-p) (ceva-a1 cpu))
       ((= i 24) (ceva-a0 cpu))
       ((= i 25) (ceva-a1 cpu))
-      (t (ceva-alm-extend op (ceva-read-reg5 cpu r5))))))
+      (t (ceva-alm-extend op (ceva-read-reg5-raw cpu r5))))))
 
 (defun ceva-read-exp-reg5 (cpu r5)
   (declare (type ceva cpu) (type (unsigned-byte 8) r5))
   (let ((i (logand r5 #x1F)))
     (cond ((= i 24) (ceva-a0 cpu))
           ((= i 25) (ceva-a1 cpu))
-          ((= i 11) (ceva-product-bus40 cpu 0))
-          (t (ceva-sext32-40 (ash (ceva-read-reg5 cpu r5) 16))))))
+          (t (ceva-sext32-40 (ash (ceva-read-reg5-raw cpu r5) 16))))))
 
 (defun ceva-do-divs (cpu da ax)
   (declare (type ceva cpu) (type (unsigned-byte 16) da) (type (unsigned-byte 8) ax))
@@ -283,8 +282,17 @@
         (let ((r (logand (+ (ash sub40 1) 1) #xFFFFFFFFFF)))
           (ceva-set-acc-flags cpu r) (ceva-set-ax cpu ax r)))))
 
-(defceva norm (:asm ax rn stepzids) 
-  (let* ((v (ceva-get-ax cpu ax)) (sv (ceva-exp40 v))) (ceva-dmem-write cpu (ceva-rn-step cpu rn stepzids) sv) (ceva-sat-and-set-ax cpu ax (ceva-shift40 cpu v sv))))
+(defceva norm (:asm ax rn stepzids)
+  ;; one step of a normalization, while fn is clear
+  (when (= (logand (ceva-st0 cpu) #x200) 0)
+    (let ((v (ceva-get-ax cpu ax)))
+      (ceva-set-fv cpu (if (= (logand (ash v -38) 1) (logand (ash v -39) 1)) 0 1))
+      (ceva-set-st0-bit cpu 7 (logand (ash v -39) 1))
+      (let ((r (logand (ash v 1) #xFFFFFFFFFF)))
+        (ceva-set-acc-flags cpu r)
+        (ceva-set-ax cpu ax r)))
+    (ceva-rn-modify cpu rn stepzids 0)
+    (ceva-set-st0-bit cpu 4 (if (= (aref (ceva-r cpu) rn) 0) 1 0))))
 
 (defceva alm (:asm alm memimm8 ax) 
   (ceva-do-alm cpu alm (ceva-alm-extend alm (ceva-read-memimm8 cpu memimm8)) ax))
@@ -382,8 +390,15 @@
 (defceva alb_1 (:asm alb word2 rn stepzids) 
   (let ((addr (ceva-rn-step cpu rn stepzids))) (multiple-value-bind (res modp) (ceva-do-alb cpu alb word2 (ceva-dmem-read cpu addr)) (when modp (ceva-dmem-write cpu addr res)))))
 
-(defceva alb_2 (:asm alb word2 register) 
-  (multiple-value-bind (res modp) (ceva-do-alb cpu alb word2 (ceva-read-reg5 cpu register)) (when modp (ceva-write-reg5 cpu register res))))
+(defceva alb_2 (:asm alb word2 register)
+  (let ((bv (if (= register 11)
+                (logand (ash (ceva-product-bus40 cpu 0) -16) #xFFFF)
+                (ceva-read-reg5-raw cpu register))))
+    (if (or (= register 24) (= register 25))
+        ;; a whole accumulator here has no known behaviour
+        (raise :undescribed)
+        (multiple-value-bind (res modp) (ceva-do-alb cpu alb word2 bv)
+          (when modp (ceva-write-reg5-raw cpu register res))))))
 
 (defceva alb_r6 (:asm alb word2) 
   (multiple-value-bind (res modp) (ceva-do-alb cpu alb word2 (aref (ceva-r cpu) 6)) (when modp (setf (aref (ceva-r cpu) 6) res))))
@@ -514,74 +529,90 @@
 (defceva moda4_28 (:asm moda4 cond) 
   (ceva-do-moda cpu (logior 8 moda4) (+ 2 1) cond))
 
-(defceva moda3 (:asm moda3 bx cond) 
-  (ceva-do-moda cpu moda3 bx cond))
+(defceva moda3 (:asm moda3 bx cond)
+  ;; Moda3 is the first seven of Moda4 and then clrr
+  (ceva-do-moda cpu (if (= moda3 7) 12 moda3) bx cond))
+
+(defun ceva-do-clear-pair (cpu a b v)
+  "V into two accumulators.  b0 and b1 as the first take the other b; a0 twice takes a1; a1 takes b1 when
+named and b0 otherwise."
+  (declare (type ceva cpu) (type (unsigned-byte 8) a b) (type (unsigned-byte 16) v))
+  (let ((second (case a
+                  (0 1)
+                  (1 0)
+                  (2 (if (= b 2) 3 b))
+                  (t (if (= b 1) 1 0)))))
+    (ceva-sat-and-set-ab cpu a v)
+    (ceva-sat-and-set-ab cpu second v)))
 
 (defceva clr (:asm ab ab1) 
-  (progn (ceva-sat-and-set-ab cpu ab 0) (when (/= ab1 ab) (ceva-sat-and-set-ab cpu ab1 0))))
+  (ceva-do-clear-pair cpu ab ab1 0))
 
 (defceva clrr (:asm ab ab1) 
-  (progn (ceva-sat-and-set-ab cpu ab #x8000) (when (/= ab1 ab) (ceva-sat-and-set-ab cpu ab1 #x8000))))
+  (ceva-do-clear-pair cpu ab ab1 #x8000))
 
 (defceva bitrev (:asm rn) 
   (setf (aref (ceva-r cpu) rn) (ceva-bitrev16 (aref (ceva-r cpu) rn))))
 
 (defceva shfc (:asm ab ab1 cond) 
-  (when (ceva-cond-p cpu cond) (ceva-sat-and-set-ab cpu ab1 (ceva-shift40 cpu (ceva-get-ab cpu ab) (ceva-sv cpu)))))
+  (when (ceva-cond-p cpu cond) (ceva-shift-bus40 cpu (ceva-get-ab cpu ab) (ceva-sv cpu) ab1)))
 
 (defceva shfi (:asm ab ab1 imm6s) 
-  (ceva-sat-and-set-ab cpu ab1 (ceva-shift40 cpu (ceva-get-ab cpu ab) (ceva-sext6-16 imm6s))))
+  (ceva-shift-bus40 cpu (ceva-get-ab cpu ab) (ceva-sext6-16 imm6s) ab1))
 
 (defceva tstb (:asm memimm8 imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-read-memimm8 cpu memimm8) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (ceva-read-memimm8 cpu memimm8) (- imm4)) 1)))
 
 (defceva tstb_1 (:asm rn stepzids imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-dmem-read cpu (ceva-rn-step cpu rn stepzids)) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (ceva-dmem-read cpu (ceva-rn-step cpu rn stepzids)) (- imm4)) 1)))
 
 (defceva tstb_2 (:asm register imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-read-reg5 cpu register) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (ceva-read-reg5-raw cpu register) (- imm4)) 1)))
 
 (defceva tstb_3 (:asm register imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-read-reg5 cpu (logior 16 register)) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (ceva-read-reg5-raw cpu (logior 16 register)) (- imm4)) 1)))
 
 (defceva tstb_4 (:asm imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-read-reg5 cpu 25) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (ceva-read-reg5-raw cpu 25) (- imm4)) 1)))
 
 (defceva tstb_5 (:asm register imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-read-reg5 cpu (logior 26 register)) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (ceva-read-reg5-raw cpu (logior 26 register)) (- imm4)) 1)))
 
 (defceva tstb_6 (:asm register imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-read-reg5 cpu (logior 28 register)) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (ceva-read-reg5-raw cpu (logior 28 register)) (- imm4)) 1)))
 
 (defceva tstb_r6 (:asm imm4) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (aref (ceva-r cpu) 6) (ash 1 imm4)) 0) 1 0)))
+  (ceva-set-st0-bit cpu 11 (logand (ash (aref (ceva-r cpu) 6) (- imm4)) 1)))
 
-(defceva tstb_7 (:asm sttmod word2) 
-  (ceva-set-st0-bit cpu 11 (if (= (logand (ceva-read-sttmod cpu sttmod) word2) 0) 1 0)))
+(defceva tstb_7 (:asm sttmod word2)
+  ;; a bit number above 15 has no known behaviour
+  (if (> word2 15)
+      (raise :undescribed)
+      (ceva-set-st0-bit cpu 11 (logand (ash (ceva-read-sttmod cpu sttmod) (- word2)) 1))))
 
 (defceva exp (:asm bx) 
-  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-get-ab cpu bx))) (ceva-set-st0-bit cpu 8 0)))
+  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-get-ab cpu bx)))))
 
 (defceva exp_1 (:asm bx ax) 
-  (let ((sv (ceva-exp40 (ceva-get-ab cpu bx)))) (setf (ceva-sv cpu) sv) (ceva-set-st0-bit cpu 8 0) (ceva-sat-and-set-ax cpu ax (ceva-sext16-40 sv))))
+  (let ((sv (ceva-exp40 (ceva-get-ab cpu bx)))) (setf (ceva-sv cpu) sv) (ceva-set-ax cpu ax (ceva-sext16-40 sv))))
 
 (defceva exp_2 (:asm rn stepzids) 
-  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-sext32-40 (ash (ceva-dmem-read cpu (ceva-rn-step cpu rn stepzids)) 16)))) (ceva-set-st0-bit cpu 8 0)))
+  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-sext32-40 (ash (ceva-dmem-read cpu (ceva-rn-step cpu rn stepzids)) 16))))))
 
 (defceva exp_3 (:asm rn stepzids ax) 
-  (let ((sv (ceva-exp40 (ceva-sext32-40 (ash (ceva-dmem-read cpu (ceva-rn-step cpu rn stepzids)) 16))))) (setf (ceva-sv cpu) sv) (ceva-set-st0-bit cpu 8 0) (ceva-sat-and-set-ax cpu ax (ceva-sext16-40 sv))))
+  (let ((sv (ceva-exp40 (ceva-sext32-40 (ash (ceva-dmem-read cpu (ceva-rn-step cpu rn stepzids)) 16))))) (setf (ceva-sv cpu) sv) (ceva-set-ax cpu ax (ceva-sext16-40 sv))))
 
 (defceva exp_4 (:asm register) 
-  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-read-exp-reg5 cpu register))) (ceva-set-st0-bit cpu 8 0)))
+  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-read-exp-reg5 cpu register)))))
 
 (defceva exp_5 (:asm register ax) 
-  (let ((sv (ceva-exp40 (ceva-read-exp-reg5 cpu register)))) (setf (ceva-sv cpu) sv) (ceva-set-st0-bit cpu 8 0) (ceva-sat-and-set-ax cpu ax (ceva-sext16-40 sv))))
+  (let ((sv (ceva-exp40 (ceva-read-exp-reg5 cpu register)))) (setf (ceva-sv cpu) sv) (ceva-set-ax cpu ax (ceva-sext16-40 sv))))
 
 (defceva exp_r6 (:asm) 
-  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-sext32-40 (ash (aref (ceva-r cpu) 6) 16)))) (ceva-set-st0-bit cpu 8 0)))
+  (progn (setf (ceva-sv cpu) (ceva-exp40 (ceva-sext32-40 (ash (aref (ceva-r cpu) 6) 16))))))
 
 (defceva exp_r6_1 (:asm ax) 
-  (let ((sv (ceva-exp40 (ceva-sext32-40 (ash (aref (ceva-r cpu) 6) 16))))) (setf (ceva-sv cpu) sv) (ceva-set-st0-bit cpu 8 0) (ceva-sat-and-set-ax cpu ax (ceva-sext16-40 sv))))
+  (let ((sv (ceva-exp40 (ceva-sext32-40 (ash (aref (ceva-r cpu) 6) 16))))) (setf (ceva-sv cpu) sv) (ceva-set-ax cpu ax (ceva-sext16-40 sv))))
 
 (defceva lim (:asm ax ax1) 
   (let ((v (ceva-sat40 cpu (ceva-get-ax cpu ax)))) (ceva-set-acc-flags cpu v) (ceva-set-ax cpu ax1 v)))
@@ -603,3 +634,253 @@
 
 (defceva cmp_p1_to (:asm ax) 
   (ceva-set-acc-flags cpu (ceva-addsub40 cpu (ceva-get-ax cpu ax) (ceva-product-bus40 cpu 1) 1)))
+
+;;; ---------------------------------------------------------------------------
+;;; Paired 16-bit add/sub over two memory operands or one and sv
+;;; ---------------------------------------------------------------------------
+
+(defun ceva-counter-ab (ab)
+  "The other accumulator of the pair: a0 and a1, b0 and b1."
+  (declare (type (unsigned-byte 8) ab))
+  (logxor ab 1))
+
+(defun ceva-op16 (x y sub)
+  (declare (type (unsigned-byte 16) x y) (type (unsigned-byte 8) sub))
+  (logand (if (= sub 1) (- (+ x #x10000) y) (+ x y)) #xFFFF))
+
+(defun ceva-op-high (x y sub)
+  "The upper half of a paired result: the sign-extended halves added or subtracted, placed at bit 16."
+  (declare (type (unsigned-byte 16) x y) (type (unsigned-byte 8) sub))
+  (let* ((a (ceva-sext16-40 x))
+         (b (ceva-sext16-40 y))
+         (r (ceva-mask40 (if (= sub 1) (- (+ a #x10000000000) b) (+ a b)))))
+    (ceva-mask40 (ash r 16))))
+
+(defun ceva-do-pair (cpu ap si sj ab hsub lsub)
+  "Both operands from memory, i at Rn of the ArpRn and j at its pair, the low halves at their offsets."
+  (declare (type ceva cpu) (type (unsigned-byte 8) ap si sj ab hsub lsub))
+  (let* ((ui (ceva-arp-rn cpu ap 0))
+         (uj (ceva-arp-rn cpu ap 1))
+         (i (ceva-rn-step-ex cpu ui (ceva-arp-step cpu si 0)))
+         (j (ceva-rn-step-ex cpu uj (ceva-arp-step cpu sj 1)))
+         (hi (ceva-op-high (ceva-dmem-read cpu j) (ceva-dmem-read cpu i) hsub))
+         (xj (ceva-dmem-read cpu (ceva-offset-address cpu uj j (ceva-arp-offset cpu sj 1) 0)))
+         (xi (ceva-dmem-read cpu (ceva-offset-address cpu ui i (ceva-arp-offset cpu si 0) 0))))
+    (ceva-set-ab cpu ab (logior hi (ceva-op16 xj xi lsub)))))
+
+(defun ceva-do-pair-sv (cpu arrn arstep ab hsub lsub)
+  "One operand from memory and its offset, the other sv."
+  (declare (type ceva cpu) (type (unsigned-byte 8) arrn arstep ab hsub lsub))
+  (let* ((u (ceva-arrn-unit cpu arrn))
+         (address (ceva-rn-step-ex cpu u (ceva-arstep-val cpu arstep)))
+         (hi (ceva-op-high (ceva-dmem-read cpu address) (ceva-sv cpu) hsub))
+         (x (ceva-dmem-read cpu (ceva-offset-address cpu u address (ceva-aroffset cpu arstep) 0))))
+    (ceva-set-ab cpu ab (logior hi (ceva-op16 x (ceva-sv cpu) lsub)))))
+
+(defun ceva-do-pair-mov-sv (cpu ap si sj ab side)
+  "Subtract/add with sv from the operand of SIDE (0 i, 1 j), then load sv from the other side."
+  (declare (type ceva cpu) (type (unsigned-byte 8) ap si sj ab side))
+  (let* ((ui (ceva-arp-rn cpu ap 0))
+         (uj (ceva-arp-rn cpu ap 1))
+         (i (ceva-rn-step-ex cpu ui (ceva-arp-step cpu si 0)))
+         (j (ceva-rn-step-ex cpu uj (ceva-arp-step cpu sj 1)))
+         (from (if (= side 0) i j))
+         (hi (ceva-op-high (ceva-dmem-read cpu from) (ceva-sv cpu) 1))
+         (x (ceva-dmem-read cpu (ceva-offset-address cpu (if (= side 0) ui uj) from
+                                                     (ceva-arp-offset cpu (if (= side 0) si sj) side) 0))))
+    (ceva-set-ab cpu ab (logior hi (ceva-op16 x (ceva-sv cpu) 0)))
+    (setf (ceva-sv cpu) (ceva-dmem-read cpu (if (= side 0) j i)))))
+
+(defun ceva-do-pair-sv-mov (cpu ap si sj ab side)
+  "Add/subtract sv to the operand of SIDE, then store the old low half of AB at the other side."
+  (declare (type ceva cpu) (type (unsigned-byte 8) ap si sj ab side))
+  (let* ((ui (ceva-arp-rn cpu ap 0))
+         (uj (ceva-arp-rn cpu ap 1))
+         (i (ceva-rn-step-ex cpu ui (ceva-arp-step cpu si 0)))
+         (j (ceva-rn-step-ex cpu uj (ceva-arp-step cpu sj 1)))
+         (from (if (= side 0) i j))
+         (hi (ceva-op-high (ceva-dmem-read cpu from) (ceva-sv cpu) 0))
+         (x (ceva-dmem-read cpu (ceva-offset-address cpu (if (= side 0) ui uj) from
+                                                     (ceva-arp-offset cpu (if (= side 0) si sj) side) 0)))
+         (old (logand (ceva-get-sat-ab-noflag cpu ab) #xFFFF)))
+    (ceva-set-ab cpu ab (logior hi (ceva-op16 x (ceva-sv cpu) 1)))
+    (ceva-dmem-write cpu (if (= side 0) j i) old)))
+
+(defceva add_add (:asm ab arprn1 arpstep1 arpstep11)
+  (ceva-do-pair cpu arprn1 arpstep11 arpstep1 ab 0 0))
+
+(defceva add_sub (:asm ab arprn1 arpstep1 arpstep11)
+  (ceva-do-pair cpu arprn1 arpstep11 arpstep1 ab 0 1))
+
+(defceva sub_add (:asm ab arprn1 arpstep1 arpstep11)
+  (ceva-do-pair cpu arprn1 arpstep11 arpstep1 ab 1 0))
+
+(defceva sub_sub (:asm ab arprn1 arpstep1 arpstep11)
+  (ceva-do-pair cpu arprn1 arpstep11 arpstep1 ab 1 1))
+
+(defceva add_sub_sv (:asm ab arrn1 arstep1)
+  (ceva-do-pair-sv cpu arrn1 arstep1 ab 0 1))
+
+(defceva sub_add_sv (:asm ab arrn1 arstep1)
+  (ceva-do-pair-sv cpu arrn1 arstep1 ab 1 0))
+
+(defceva sub_add_i_mov_j_sv (:asm arprn1 ab arpstep1 arpstep11)
+  (ceva-do-pair-mov-sv cpu arprn1 arpstep11 arpstep1 ab 0))
+
+(defceva sub_add_j_mov_i_sv (:asm ab arprn1 arpstep1 arpstep11)
+  (ceva-do-pair-mov-sv cpu arprn1 arpstep11 arpstep1 ab 1))
+
+(defceva add_sub_i_mov_j (:asm arprn1 ab arpstep1 arpstep11)
+  (ceva-do-pair-sv-mov cpu arprn1 arpstep11 arpstep1 ab 0))
+
+(defceva add_sub_j_mov_i (:asm arprn1 ab arpstep1 arpstep11)
+  (ceva-do-pair-sv-mov cpu arprn1 arpstep11 arpstep1 ab 1))
+
+(defceva and (:asm ax ab ab1)
+  (let ((v (logand (ceva-get-ab cpu ab) (ceva-get-ab cpu ab1))))
+    (ceva-set-acc-flags cpu v)
+    (ceva-set-ax cpu ax v)))
+
+;;; ---------------------------------------------------------------------------
+;;; Minimum, maximum and the Viterbi forms
+;;; ---------------------------------------------------------------------------
+
+(defun ceva-do-minmax (cpu ax step kind mem)
+  "Compare a[AX] with the other a (MEM 0) or the word at r0 (MEM 1), step r0, and on a hit take the other
+value and keep r0 in mixp.  KIND: 0 max >=, 1 max >, 2 min <=, 3 min <."
+  (declare (type ceva cpu) (type (unsigned-byte 8) ax step kind mem))
+  (let* ((u (ceva-get-ax cpu ax))
+         (other (ceva-get-ax cpu (logxor ax 1)))
+         (r0 (ceva-rn-modify cpu 0 (logand step 3) 0))
+         (v (if (= mem 1)
+                (ceva-sext16-40 (ceva-dmem-read cpu (ceva-rn-address cpu 0 r0)))
+                other))
+         ;; flipping the sign bit orders 40-bit two's complement values as unsigned ones
+         (su (logxor u #x8000000000))
+         (sv (logxor v #x8000000000))
+         (hit (case kind
+                (0 (>= sv su))
+                (1 (> sv su))
+                (2 (<= sv su))
+                (t (< sv su)))))
+    (if hit
+        (progn
+          (ceva-set-st0-bit cpu 10 1)
+          (setf (ceva-mixp cpu) r0)
+          (ceva-set-ax cpu ax v))
+        (ceva-set-st0-bit cpu 10 0))))
+
+(defceva max_ge (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 0 0))
+(defceva max_gt (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 1 0))
+(defceva min_le (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 2 0))
+(defceva min_lt (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 3 0))
+(defceva max_ge_r0 (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 0 1))
+(defceva max_gt_r0 (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 1 1))
+(defceva min_le_r0 (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 2 1))
+(defceva min_lt_r0 (:asm ax stepzids) (ceva-do-minmax cpu ax stepzids 3 1))
+
+(defun ceva-vtr-shift (cpu)
+  "Shift the two Viterbi trace registers right and take fc0 into vtr0, fc1 into vtr1."
+  (declare (type ceva cpu))
+  (let ((c0 (logand (ash (ceva-st0 cpu) -7) 1))
+        (c1 (logand (ash (ceva-stt0 cpu) -11) 1)))
+    (setf (ceva-vtr0 cpu) (logior (ash (ceva-vtr0 cpu) -1) (ash c0 15))
+          (ceva-vtr1 cpu) (logior (ash (ceva-vtr1 cpu) -1) (ash c1 15)))
+    0))
+
+(defun ceva-do-minmax-vtr (cpu a b least)
+  "Per half minimum (LEAST 1) or maximum of accumulators A and B, into A.  fc0 and fc1 say that the high
+(24-bit) and low (16-bit) half came from B; both go into the trace registers."
+  (declare (type ceva cpu) (type (unsigned-byte 8) a b least))
+  (let* ((u (ceva-get-ab cpu a))
+         (v (ceva-get-ab cpu b))
+         (uh (logxor (logand (ash u -16) #xFFFFFF) #x800000))
+         (vh (logxor (logand (ash v -16) #xFFFFFF) #x800000))
+         (ul (logxor (logand u #xFFFF) #x8000))
+         (vl (logxor (logand v #xFFFF) #x8000))
+         (c0 (if (if (= least 1) (>= uh vh) (>= vh uh)) 1 0))
+         (c1 (if (if (= least 1) (>= ul vl) (>= vl ul)) 1 0))
+         (wh (logand (ash (if (= c0 1) v u) -16) #xFFFFFF))
+         (wl (logand (if (= c1 1) v u) #xFFFF)))
+    (ceva-set-st0-bit cpu 7 c0)
+    (setf (ceva-stt0 cpu) (logior (logand (ceva-stt0 cpu) #xF7FF) (ash c1 11)))
+    (ceva-set-ab cpu a (logior (ash wh 16) wl))
+    (ceva-vtr-shift cpu)))
+
+(defun ceva-do-minmax-vtr-store (cpu a b least high arrn arstep)
+  "CEVA-DO-MINMAX-VTR, then store one half of the other accumulator of A's pair."
+  (declare (type ceva cpu) (type (unsigned-byte 8) a b least high arrn arstep))
+  (ceva-do-minmax-vtr cpu a b least)
+  (let ((v (ceva-get-sat-ab-noflag cpu (ceva-counter-ab a)))
+        (address (ceva-arrn-addr cpu arrn arstep)))
+    (ceva-dmem-write cpu address (logand (ash v (if (= high 1) -16 0)) #xFFFF))))
+
+(defun ceva-do-minmax-vtr-pair (cpu a b least swap ap si sj)
+  "CEVA-DO-MINMAX-VTR, then store both halves of the other accumulator: high at i and low at j, or SWAPped."
+  (declare (type ceva cpu) (type (unsigned-byte 8) a b least swap ap si sj))
+  (ceva-do-minmax-vtr cpu a b least)
+  (let ((v (ceva-get-sat-ab-noflag cpu (ceva-counter-ab a))))
+    (multiple-value-bind (i j) (ceva-arp-addr-pair cpu ap si sj)
+      (ceva-dmem-write cpu i (logand (ash v (if (= swap 1) 0 -16)) #xFFFF))
+      (ceva-dmem-write cpu j (logand (ash v (if (= swap 1) -16 0)) #xFFFF)))))
+
+;; Ax is a0/a1 (Ab 2 and 3), Bx is b0/b1 (Ab 0 and 1)
+(defceva max2_vtr (:asm ax) (ceva-do-minmax-vtr cpu (+ 2 ax) (+ 2 (logxor ax 1)) 0))
+(defceva min2_vtr (:asm ax) (ceva-do-minmax-vtr cpu (+ 2 ax) (+ 2 (logxor ax 1)) 1))
+(defceva max2_vtr_1 (:asm ax bx) (ceva-do-minmax-vtr cpu (+ 2 ax) bx 0))
+(defceva min2_vtr_1 (:asm ax bx) (ceva-do-minmax-vtr cpu (+ 2 ax) bx 1))
+
+(defceva max2_vtr_movl (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu (+ 2 ax) bx 0 0 arrn1 arstep1))
+(defceva max2_vtr_movh (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu (+ 2 ax) bx 0 1 arrn1 arstep1))
+(defceva max2_vtr_movl_1 (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu bx (+ 2 ax) 0 0 arrn1 arstep1))
+(defceva max2_vtr_movh_1 (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu bx (+ 2 ax) 0 1 arrn1 arstep1))
+(defceva min2_vtr_movl (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu (+ 2 ax) bx 1 0 arrn1 arstep1))
+(defceva min2_vtr_movh (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu (+ 2 ax) bx 1 1 arrn1 arstep1))
+(defceva min2_vtr_movl_1 (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu bx (+ 2 ax) 1 0 arrn1 arstep1))
+(defceva min2_vtr_movh_1 (:asm bx ax arrn1 arstep1)
+  (ceva-do-minmax-vtr-store cpu bx (+ 2 ax) 1 1 arrn1 arstep1))
+
+(defceva max2_vtr_movij (:asm ax bx arprn1 arpstep1 arpstep11)
+  (ceva-do-minmax-vtr-pair cpu (+ 2 ax) bx 0 0 arprn1 arpstep11 arpstep1))
+(defceva max2_vtr_movji (:asm ax bx arprn1 arpstep1 arpstep11)
+  (ceva-do-minmax-vtr-pair cpu (+ 2 ax) bx 0 1 arprn1 arpstep11 arpstep1))
+(defceva min2_vtr_movij (:asm ax bx arprn1 arpstep1 arpstep11)
+  (ceva-do-minmax-vtr-pair cpu (+ 2 ax) bx 1 0 arprn1 arpstep11 arpstep1))
+(defceva min2_vtr_movji (:asm ax bx arprn1 arpstep1 arpstep11)
+  (ceva-do-minmax-vtr-pair cpu (+ 2 ax) bx 1 1 arprn1 arpstep11 arpstep1))
+
+(defceva vtrclr0 (:asm) (setf (ceva-vtr0 cpu) 0))
+(defceva vtrclr1 (:asm) (setf (ceva-vtr1 cpu) 0))
+(defceva vtrclr (:asm) (setf (ceva-vtr0 cpu) 0 (ceva-vtr1 cpu) 0))
+(defceva vtrmov0 (:asm axl) (ceva-sat-and-set-ax cpu axl (ceva-vtr0 cpu)))
+(defceva vtrmov1 (:asm axl) (ceva-sat-and-set-ax cpu axl (ceva-vtr1 cpu)))
+(defceva vtrmov (:asm axl)
+  (ceva-sat-and-set-ax cpu axl (logior (logand (ceva-vtr1 cpu) #xFF00) (ash (ceva-vtr0 cpu) -8))))
+;; on hardware vtr0 changes one cycle late; the delay is not modelled
+(defceva vtrshr (:asm) (ceva-vtr-shift cpu))
+
+(defceva tst4b (:asm arrn2 arstep2)
+  (let* ((value (ceva-dmem-read cpu (ceva-arrn-addr cpu arrn2 arstep2)))
+         (bit (logand (ash value (- (logand (ceva-a0 cpu) #xF))) 1)))
+    (ceva-set-st0-bit cpu 11 bit)
+    (ceva-set-st0-bit cpu 7 bit)))
+
+(defceva tst4b_1 (:asm ax arrn2 arstep2)
+  (let* ((a (ceva-a0 cpu))
+         (fvl (logand (ceva-stt0 cpu) 2))
+         (kept (logand (ceva-st0 cpu) #x0740))) ; fe, fv, fn, fm
+    (ceva-shift-bus40 cpu a (ceva-sv cpu) (+ 2 ax))
+    (let ((carry (logand (ash (ceva-st0 cpu) -7) 1)))
+      (setf (ceva-st0 cpu) (logior (logand (ceva-st0 cpu) #xF8BF) kept))
+      (setf (ceva-stt0 cpu) (logior (logand (ceva-stt0 cpu) #xF7FD) fvl (ash carry 11))))
+    (let* ((value (ceva-dmem-read cpu (ceva-arrn-addr cpu arrn2 arstep2)))
+           (bit (logand (ash value (- (logand a #xF))) 1)))
+      (ceva-set-st0-bit cpu 11 bit)
+      (ceva-set-st0-bit cpu 7 bit))))
