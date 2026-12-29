@@ -95,4 +95,24 @@
 (run #xF2A20E03 'vmul-i-a2)
 (want "vmull.p64 q0, d2, d3: undefined" (exc) +exc-illegal+)
 
+;;; a literal load just behind the pc, whose word the register forms also match
+(wmem #xFFC #x66666667)
+;; ldr.w r1, [pc, #-8]
+(run-t '(#xF85F #x1008) 'ldr-r-t2)
+(want "ldr.w r1, [pc, #-8]" (rr 1) #x66666667)
+;; ldrb.w r1, [pc, #-8]
+(run-t '(#xF81F #x1008) 'ldrb-r-t2)
+(want "ldrb.w r1, [pc, #-8]" (rr 1) #x67)
+;; ldrsh.w r1, [pc, #-8]
+(run-t '(#xF93F #x1008) 'ldrsh-r-t2)
+(want "ldrsh.w r1, [pc, #-8]" (rr 1) #x6667)
+
+;; pld [pc, #-15]
+(run-t '(#xF81F #xF00F) 'pld-r-t1)
+(want "pld [pc, #-15]: a hint" (exc) 0)
+;; ldrt's encoding with Rn 1111, the literal load
+(wmem #x1FC #x1234)
+(run-t '(#xF85F #x1E08) 'ldrt-t1)
+(want "ldr.w r1, [pc, #-0xE08]" (rr 1) #x1234)
+
 (finish)
