@@ -76,6 +76,8 @@ code written over: same
 linked blocks at one address in two pages, one written over: each its own next, same
 and links were gone on through: same
 cross-page links chain, survive TTBR0 switch, and invalidate on code/TLB change: same
+last-insn data abort exits early without chaining (EL0->EL1): same
+last-insn data abort exits early without chaining (EL1t->EL1h): same
 tags at both ends of both halves of 39 bits, none beyond: same
 256 pages in one piece keep their tags: same
 an interrupt pending: no block, same
