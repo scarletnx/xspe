@@ -1953,6 +1953,19 @@ xspe_lower_test(sched_targeted_wake ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sch
     ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/targeted_wake.lisp)
+# a declared unit beside the system's own units (DEFINE-UNIT-SLOT-BASE) has a worker that is none of theirs
+xspe_lower_test(sched_unit_pool NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+    ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/unit_pool.lisp)
 # zero-allocation Data-Oriented command-stream multiplexing & syncpoint runtime (src/core/streamplan.lisp), lowered to C99
 xspe_lower_test(streamplan ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/streamplan.lisp)
 # zero-allocation Data-Oriented GFX command-stream execution bridge (src/core/gfx/streamexec.lisp), lowered to C99
