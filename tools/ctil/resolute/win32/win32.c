@@ -6035,7 +6035,7 @@ static CTIL_COLD_FN void code_runner_register(void)
 	code_runner = 1;
 }
 
-static CTIL_COLD_FN uint32_t code_run_chain_fastmem(code_chain_fn fn, void *cpu, uint8_t *mem)
+static __attribute__((noinline)) uint32_t code_run_chain_fastmem(code_chain_fn fn, void *cpu, uint8_t *mem)
 {
 	volatile int prev_armed = fastmem_armed;
 	jmp_buf prev_env;
