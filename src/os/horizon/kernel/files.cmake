@@ -18,6 +18,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/svc_extra.lisp
     ${CMAKE_CURRENT_LIST_DIR}/svc_debug.lisp
     ${CMAKE_CURRENT_LIST_DIR}/session.lisp)
+# the Opus decoder (src/lib/opus), which hwopus and nn::codec use (service/audio.lisp, nn/codec.lisp), and the Mii
+# (src/lib/mii), which mii's services and the system data use (service/mii.lisp, fs/sysdata.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../lib/opus/files.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../lib/mii/files.cmake)
 # IPC and its services (src/os/horizon/ipc): their SVCs come before the dispatch
 include(${CMAKE_CURRENT_LIST_DIR}/../ipc/files.cmake)
 list(APPEND XSPE_LISP

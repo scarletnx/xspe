@@ -2,7 +2,7 @@
 
 Package `LIB.MII` (uses `CL`, `CORE` and `LIB`). The Mii the 3DS and the Switch share, and the parts a Mii's head is
 drawn from, in the static subset of [docs/lisp.md](../../../docs/lisp.md). It is not an area of every build:
-`src/files.cmake` keeps its files in `XSPE_MII`, and the machines with Miis (`src/os/horizon`'s, `src/sys/ctr`) load
+`src/files.cmake` keeps its files in `XSPE_MII`, and the machines with Miis (`src/os/horizon/kernel`'s, `src/sys/ctr`) load
 them after `XSPE_LIB`. Ported from ScarletNX's `src/common/utilities/mii_db.c`, `mii_model.c` and the 3DS's Mii
 selector, which owe the six default Miis and the 3DS's colours to Eden's `raw_data.cpp`.
 
