@@ -245,6 +245,44 @@
                (same-p *a* *b*)))
     (host-newline)))
 
+(defmacro addiu-r1 (imm)
+  "the word of ADDIU r1, r1, IMM"
+  (isa-encode 'isa.mips::rsp 'isa.mips::addiu :rt 1 :rs 1 :imm imm))
+
+(defun run-straight (label)
+  "64 instructions from IMEM 0, one block over four code pages of 16 words, both ways: r1 of each, and the
+   blocks entered (none: the block did not fit, and the interpreter was compared with itself)"
+  (init *a* 0 0)
+  (dotimes (i 64) (isa.mips::rsp-step *a*))
+  (init *b* 0 0)
+  (let ((n 0) (entered (lcode-entered)))
+    (declare (type u32 n) (type u64 entered))
+    (loop
+      (when (>= n 64) (return))
+      (let ((m (rsp-rec-steps *b* (- 64 n))))
+        (declare (type u32 m))
+        (when (= m 0) (isa.mips::rsp-step *b*) (setq m 1))
+        (setq n (+ n m))))
+    (host-write-string label) (host-write-string ": blocks entered ")
+    (host-write-udec (- (lcode-entered) entered)) (host-write-string ", r1 "))
+  (host-write-hex (wrap 32 (aref (isa.mips::mips-gpr *b*) 1)) 8)
+  (host-write-string (if (= (aref (isa.mips::mips-gpr *a*) 1) (aref (isa.mips::mips-gpr *b*) 1)) " same" " DIFFER"))
+  (host-newline)
+  nil)
+
+(defun run-middle ()
+  "a block longer than two code pages, then one word written on the page in its middle alone"
+  (dotimes (i 64) (isa.mips::mips-bus-write32 (+ isa.mips:+rsp-imem+ (* 4 i)) (addiu-r1 1)))
+  (sys.n64::rsp-imem-written 0 256)
+  (run-straight "straight code")
+  (isa.mips::mips-bus-write32 (+ isa.mips:+rsp-imem+ (* 4 24)) (addiu-r1 256))
+  (sys.n64::rsp-imem-written (* 4 24) 4)
+  (run-straight "one word of its middle page written")
+  (isa.mips::mips-bus-write32 (+ isa.mips:+rsp-imem+ (* 4 24)) (addiu-r1 1))
+  (sys.n64::rsp-imem-written (* 4 24) 4)
+  (run-straight "and written back")
+  nil)
+
 (define-entry main "main" ()
   (dotimes (r 2)
     (dotimes (k +nprogs+)
@@ -267,6 +305,7 @@
   (dotimes (k (length *window-words*))
     (unless (= (rsp-rec-window-bits (aref *window-words* k)) 0)
       (host-write-string " ") (host-write-string (window-name k))))
-  (host-newline))
+  (host-newline)
+  (run-middle))
 
 #-ctil (main)
