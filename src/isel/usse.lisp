@@ -19,6 +19,8 @@
 ;;;;           F32 components that one word cannot write (a 64-bit register
 ;;;;           holds two) is two words, components x y and z w
 ;;;;
+;;;; The host table is :usse-float (DEFINE-ISEL-HOST), as every other host's.
+;;;;
 ;;;;   (usse-cover body leaves :f32)      -> cost and plan of the lane BODY over LEAVES
 ;;;;   (usse-plan-words plan env out)     -> the words: ENV ((leaf bank num) ...), OUT (bank num)
 ;;;;
@@ -30,7 +32,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(usse-host-tiles usse-host usse-cover usse-plan-words usse-host-gaps usse-lane-words))
+  (export '(usse-host-tiles usse-cover usse-plan-words usse-host-gaps usse-lane-words))
 
   (defparameter usse-host-gaps
     '((:u32 "integer lanes: VBW's second operand and the integer multiply-adds' read one component of a source; their tiles of one lane are not written")
@@ -84,17 +86,17 @@
     (declare (ignore kind))
     `(wrap 32 ,x))
 
-  (defun usse-host (&optional (kind :f32))
-    "the host table of the USSE's tiles of lane KIND"
-    (list :tiles (lambda () (usse-host-tiles kind)) :leaf-p #'usse-leaf-p :cost #'usse-tile-cost
-          :operand #'usse-operand-value))
+  (defun usse-float-tiles () (usse-host-tiles :f32))
+
+  (define-isel-host :usse-float
+    :tiles usse-float-tiles :leaf-p usse-leaf-p :cost usse-tile-cost :operand usse-operand-value)
 
   (defun usse-cover (body leaves &optional (kind :f32))
     "-> cost and plan of the cheapest cover of the lane BODY (canonical, float constants as bits) over
      LEAVES by USSE operations, or nil"
     (when (eq kind :u32)
       (error "USSE host: ~A" (second (assoc :u32 usse-host-gaps))))
-    (with-isel-host ((usse-host kind))
+    (with-isel-host ((isel-host :usse-float))
       (let ((*alternatives* nil) (*uwidth-leaf* nil))
         (cover (explicit-conditions body) kind leaves (make-hash-table :test 'equal)))))
 

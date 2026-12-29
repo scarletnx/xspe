@@ -37,6 +37,9 @@
     (dolist (w words) (isa.usse:usse-step cpu w))
     (values (loop for c below 4 collect (aref (isa.usse:usse-out cpu) c)) (isa.usse:usse-exc cpu))))
 
+;; the table every host declares by name (DEFINE-ISEL-HOST): an error here when the USSE's is not declared
+(format t "usse host table: ~D tiles~%" (length (funcall (host-entry (isel-host :usse-float) :tiles))))
+
 (let ((checked 0) (failed nil))
   (dolist (b *bodies*)
     (destructuring-bind (name params body) b
