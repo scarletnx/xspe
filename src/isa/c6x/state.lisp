@@ -49,6 +49,16 @@
 (defconstant +cr-efr+    #x1d)   ; ECR when written
 (defconstant +cr-ierr+   #x1f)
 
+;; TSR, ITSR and NTSR
+(defconstant +tsr-gee+  #x0004)
+(defconstant +tsr-xen+  #x0008)
+(defconstant +tsr-cxm+  #x00C0)
+(defconstant +tsr-int+  #x0200)
+(defconstant +tsr-exc+  #x0400)
+(defconstant +tsr-splx+ #x4000)
+(defconstant +tsr-ib+   #x8000)
+(defconstant +ntsr-hwe+ #x10000)
+
 (defconstant +exc-illegal+    1)
 (defconstant +exc-misaligned+ 2)
 (defconstant +exc-swe+        3)
@@ -56,6 +66,7 @@
 (defconstant +exc-privilege+  5)   ; a restricted instruction in User mode
 (defconstant +exc-access+     6)   ; a restricted control register in User mode
 (defconstant +exc-loop+       7)   ; misuse of the loop buffer
+(defconstant +exc-conflict+   8)   ; two instructions on one functional unit
 (defconstant +exc-refused+  255)
 
 (defconstant +refused-undescribed+ 1)
@@ -141,6 +152,45 @@
   ;; the time stamp counter
   (tsc      0 :type (unsigned-byte 64))
   (tsc-on   0 :type (unsigned-byte 8))
+  ;; the loop buffer (loop.lisp)
+  (quiet    0 :type (unsigned-byte 8))  ; 1: the instruction runs as a NOP
+  (units    0 :type (unsigned-byte 32)) ; the functional units in use in the cycle
+  (lp-on    0 :type (unsigned-byte 8))  ; 0 idle, 1 active, 2 in the packet of SPLOOP
+  (lp-kind  0 :type (unsigned-byte 8))  ; 1 SPLOOP, 2 SPLOOPD, 3 SPLOOPW
+  (lp-ii    0 :type (unsigned-byte 32)) ; the iteration interval
+  (lp-creg  0 :type (unsigned-byte 32)) ; the condition of SPLOOP
+  (lp-z     0 :type (unsigned-byte 32))
+  (lp-hist  0 :type (unsigned-byte 32)) ; its value now (bit 0) and in the cycles before
+  (lp-pc    0 :type (unsigned-byte 32)) ; the packet of SPLOOP
+  (lp-back  0 :type (unsigned-byte 8))  ; 1: the first packet after B IRP or B NRP
+  (lp-again 0 :type (unsigned-byte 8))  ; 1: the loop starts again after an interrupt
+  (lp-cyc   0 :type (unsigned-byte 32)) ; cycles since SPLOOP, up to 7
+  (lp-act   0 :type (unsigned-byte 8))  ; the invocation not draining: 0 none, 1 live, 2 empty
+  (lp-lbc   0 :type (unsigned-byte 32)) ; its cycle within the stage
+  (lp-live  0 :type (unsigned-byte 64)) ; and the valid cycles of the body
+  (lp-fill  0 :type (unsigned-byte 8))  ; 1 loading, 2 reloading
+  (lp-fc    0 :type (unsigned-byte 32)) ; the cycle of the body it is at
+  (lp-into  0 :type (unsigned-byte 8))  ; 1: for the invocation that drains already
+  (lp-dynlen 0 :type (unsigned-byte 32)) ; the length of the body, 0 before SPKERNEL
+  (lp-drain 0 :type (unsigned-byte 8))  ; 1: an invocation drains
+  (lp-dc    0 :type (unsigned-byte 32)) ; the cycle of the body it is at
+  (lp-olbc  0 :type (unsigned-byte 32))
+  (lp-old   0 :type (unsigned-byte 64))
+  (lp-delay 0 :type (unsigned-byte 32)) ; cycles of the epilog before packets are fetched
+  (lp-kr    0 :type (unsigned-byte 8))  ; 1: SPKERNELR
+  (lp-wait  0 :type (unsigned-byte 8))  ; 1: to be reloaded
+  (lp-rl    0 :type (unsigned-byte 8))  ; 1: SPMASKR was seen
+  (lp-intd  0 :type (unsigned-byte 8))  ; 1: draining for an interrupt
+  (lp-off   0 :type (unsigned-byte 8))  ; 1: a branch ended the fetch during the reload
+  (lp-mask  0 :type (unsigned-byte 32)) ; the units SPMASK names
+  (lp-ilc-at  0 :type (unsigned-byte 32)) ; the cycle of the last write of ILC
+  (lp-rilc-at 0 :type (unsigned-byte 32))
+  (lp-n     (make-array 48 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (48))) ; the instructions of each cycle
+  (lp-word  (make-array 384 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (384)))
+  (lp-ipc   (make-array 384 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (384)))
   (exc      0 :type (unsigned-byte 32))
   (stop     0 :type (unsigned-byte 8))
   (refused  0 :type (unsigned-byte 32)))
@@ -167,6 +217,7 @@
           (:privilege  +exc-privilege+)
           (:access     +exc-access+)
           (:loop       +exc-loop+)
+          (:conflict   +exc-conflict+)
           (:refused    +exc-refused+)))
 
 (defmem c6x-cpu :order :le :addr-width 32)

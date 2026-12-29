@@ -54,6 +54,20 @@
       (or (rest (assoc pipe *c6x-pipes*))
           (error "TI C6x ~S: unknown pipeline type ~S" (c6x-enc-rec-name rec) pipe)))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun c6x-enc-rec-in-loop (rec)
+    "True if a model with a loop buffer has the encoding."
+    (intersection (c6x-enc-rec-models rec) '(:c64xp :c674x)))
+  (defun c6x-enc-unit (rec)
+    "What the loop buffer sees of an encoding: the bit of SPMASK of its functional unit on side
+     1, and the instruction bit that adds one for side 2; 8 for no unit, 9 for BNOP with a
+     displacement, which has a unit in the encoding only. A load or store has the side of
+     its address."
+    (cond ((eq (c6x-enc-rec-name rec) 'bnop.s) '(9 nil))
+          (t (ecase (c6x-enc-rec-fu rec)
+               (:nfu '(8 nil)) (:l '(0 1)) (:s '(2 1)) (:m '(6 1))
+               (:d (if (search "y:1" (c6x-enc-rec-pattern rec)) '(4 7) '(4 1))))))))
+
 (defmacro defc6x (name options &body body)
   "Define TI C6x instruction NAME for every loaded model whose encoding table contains it.
    A predicated encoding (:pred t) runs BODY only when its condition holds, and the form
@@ -72,6 +86,10 @@
                           ;; The condition is read in the first cycle only.
                           ((> lag 0) `(or (/= (c6x-late cpu) 0) (= (mcall pred-ok creg z) 1)))
                           (t `(= (mcall pred-ok creg z) 1))))
+         ;; The loop buffer runs some packets as NOPs.
+         (cond-form (cond ((not (c6x-enc-rec-in-loop rec)) cond-form)
+                          (cond-form `(and (= (c6x-quiet cpu) 0) ,cond-form))
+                          (t '(= (c6x-quiet cpu) 0))))
          (inner `(let ((dly ,(- (first timing) lag)) (split ,(second timing)) (unit ,unit))
                    (declare (ignorable dly split unit))
                    ,@body)))

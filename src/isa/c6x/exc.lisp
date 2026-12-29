@@ -9,21 +9,13 @@
 
 (in-package :isa.c6x)
 
-(defconstant +tsr-gee+  #x0004)
-(defconstant +tsr-xen+  #x0008)
-(defconstant +tsr-cxm+  #x00C0)
-(defconstant +tsr-int+  #x0200)
-(defconstant +tsr-exc+  #x0400)
-(defconstant +tsr-splx+ #x4000)
-(defconstant +tsr-ib+   #x8000)
-(defconstant +ntsr-hwe+ #x10000)
-
 (defconstant +efr-sxf+ #x00000001)
 (defconstant +efr-ixf+ #x00000002)
 (defconstant +efr-exf+ #x40000000)
 (defconstant +efr-nxf+ #x80000000)
 
 (defconstant +ierr-opx+ #x008)
+(defconstant +ierr-rcx+ #x010)
 (defconstant +ierr-rax+ #x020)
 (defconstant +ierr-prx+ #x040)
 (defconstant +ierr-lbx+ #x080)
@@ -33,7 +25,7 @@
   (let ((target (wrap 32 (+ (logand (reg cr +cr-istp+) #xFFFFFC00) (* 32 entry)))))
     (setf (c6x-pc cpu) target (c6x-npc cpu) target)
     (dotimes (i 8) (setf (aref (c6x-br-on cpu) i) 0))
-    (setf (c6x-br-left cpu) 0 (c6x-idle cpu) 0 (c6x-stall cpu) 9)
+    (setf (c6x-br-left cpu) 0 (c6x-idle cpu) 0 (c6x-stall cpu) 9 (c6x-lp-on cpu) 0)
     0))
 
 ;;; ---- Interrupts ----
@@ -119,6 +111,7 @@
                    (#.+exc-privilege+ (logior +ierr-opx+ +ierr-prx+))
                    (#.+exc-access+ (logior +ierr-rax+ +ierr-prx+))
                    (#.+exc-loop+ +ierr-lbx+)
+                   (#.+exc-conflict+ +ierr-rcx+)
                    (t 0))))
        (cond
          ((or (= code +exc-swe+) (= code +exc-swenr+))
@@ -196,7 +189,10 @@
         (c6x-exc cpu) 0 (c6x-stop cpu) 0 (c6x-refused cpu) 0 (c6x-trap cpu) 0
         (c6x-cycle cpu) 0 (c6x-stall cpu) 0 (c6x-idle cpu) 0 (c6x-left cpu) 0
         (c6x-br-left cpu) 0 (c6x-sq-n cpu) 0 (c6x-late cpu) 0 (c6x-lag cpu) 0
-        (c6x-tsc cpu) 0 (c6x-tsc-on cpu) 0)
+        (c6x-tsc cpu) 0 (c6x-tsc-on cpu) 0
+        ;; no write of ILC or RILC is less than four cycles old
+        (c6x-lp-on cpu) 0 (c6x-lp-back cpu) 0 (c6x-quiet cpu) 0
+        (c6x-lp-ilc-at cpu) #x80000000 (c6x-lp-rilc-at cpu) #x80000000)
   0)
 
 (defc6xfn start (pc sp)

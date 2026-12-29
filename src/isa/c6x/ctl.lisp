@@ -83,7 +83,11 @@
       (#x1c (mcall put-bits idx val #x0001C6DF))
       (#x1d (c6x-set-cr cpu +cr-efr+ (logand (reg cr +cr-efr+) (logxor val #xFFFFFFFF)) 0))
       (#x1f (mcall put-bits idx val #x1FF))
-      (t (c6x-set-cr cpu idx val 0)))))
+      (t
+       ;; The loop buffer sees ILC and RILC four cycles after the write.
+       (when (= idx +cr-ilc+) (setf (c6x-lp-ilc-at cpu) (c6x-cycle cpu)))
+       (when (= idx +cr-rilc+) (setf (c6x-lp-rilc-at cpu) (c6x-cycle cpu)))
+       (c6x-set-cr cpu idx val 0)))))
 
 (defc6x mvc.from_cr (:doc "mvc.S2 cr, dst")
   (mcall check-cr src2)

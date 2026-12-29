@@ -139,3 +139,28 @@
           (aref (c6x-lq-n cpu) slot) (+ n 1)
           (c6x-left cpu) (max (c6x-left cpu) (+ lag 1)))
     0))
+
+;;; ---- The loop buffer (loop.lisp) ----
+
+(defc6xfn loop-idle ()
+  (setf (c6x-lp-on cpu) 0)
+  (feature-case (:c64xp (set-reg cr +cr-tsr+ (logand (reg cr +cr-tsr+) #xFFFFBFFF))) (t nil))
+  0)
+
+(defun c6x-loop-valid (cpu c)
+  "Cycle C of the body becomes valid in the invocation being filled."
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) c))
+  (let ((bit (ash (the (unsigned-byte 64) 1) (min c 63))))
+    (if (= (c6x-lp-into cpu) 0)
+        (setf (c6x-lp-live cpu) (logior (c6x-lp-live cpu) bit))
+        (setf (c6x-lp-old cpu) (logior (c6x-lp-old cpu) bit)))
+    0))
+
+(defun c6x-loop-load (cpu word k)
+  "Put WORD, instruction K of its packet, into the cycle of the body being loaded."
+  (declare (type c6x-cpu cpu) (type (unsigned-byte 32) word k))
+  (let* ((c (min (c6x-lp-fc cpu) 47)) (n (logand (aref (c6x-lp-n cpu) c) 7)))
+    (setf (aref (c6x-lp-word cpu) (+ (* c 8) n)) word
+          (aref (c6x-lp-ipc cpu) (+ (* c 8) n)) (aref (c6x-pk-pc cpu) k)
+          (aref (c6x-lp-n cpu) c) (+ n 1))
+    0))

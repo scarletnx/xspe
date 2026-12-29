@@ -27,6 +27,7 @@ function(xspe_c6x_files var models)
         ${d}/compact.lisp
         ${d}/pipe.lisp
         ${d}/exc.lisp
+        ${d}/loop.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
         ${d}/enc.lisp

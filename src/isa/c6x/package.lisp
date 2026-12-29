@@ -14,7 +14,7 @@
    #:+cr-ssr+ #:+cr-gplya+ #:+cr-gplyb+ #:+cr-pce1+ #:+cr-dnum+ #:+cr-dier+
    #:+cr-itsr+ #:+cr-ntsr+ #:+cr-efr+ #:+cr-ierr+
    #:+exc-illegal+ #:+exc-misaligned+ #:+exc-swe+ #:+exc-swenr+ #:+exc-refused+
-   #:+exc-privilege+ #:+exc-access+ #:+exc-loop+
+   #:+exc-privilege+ #:+exc-access+ #:+exc-loop+ #:+exc-conflict+
    #:+refused-undescribed+ #:+refused-gf-size+ #:+refused-amr-mode+
    ;; models
    #:c62x #:c64x #:c64xp #:c67x #:c674x

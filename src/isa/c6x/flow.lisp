@@ -64,9 +64,8 @@
 
 ;;; ---- NOP & IDLE ----
 
-(defc6x nop.nfu (:doc "nop count (OP + 1 cycles)")
-  (when (> op 8) (raise :illegal))
-  (stall-cycles op))
+(defc6x nop.nfu (:doc "nop count (OP + 1 cycles)"
+                 :always (progn (when (> op 8) (raise :illegal)) (stall-cycles op))))
 (defc6x idle.nfu (:doc "idle (nop until an interrupt, or a pending branch, ends it)")
   (supervisor-only (setf (c6x-idle cpu) 1)))
 
