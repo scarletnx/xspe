@@ -149,6 +149,7 @@
 (defconstant +exc-svc+ #x100)
 (defconstant +exc-refused+ #x200)
 (defconstant +refused-undescribed+ 1)
+(defconstant +refused-implicit-trace+ 4)       ; branch, mode or ASN tracing turned on in CR12 (sys.lisp)
 (defconstant +stop-sigp+ 1)                    ; the STOP slot: the CPU stopped itself with SIGNAL PROCESSOR's stop order
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

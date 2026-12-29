@@ -55,6 +55,10 @@
       (when (= r r2) (return))
       (setq r (logand (+ r 1) 15)))))
 
+(defmacro no-implicit-trace (r v on)
+  "the bits ON of control register 12 turn on implicit tracing, whose entries BALR, PC and others would make: refused by name"
+  `(when (and (= ,r 12) (/= (logand ,v ,on) 0)) (refuse +refused-implicit-trace+)))
+
 (defs390 lctl (:since :s370) (:doc "Load Control (32)")
   (privileged)
   (align-or-spec (ea-bd b1 d1) 3)
@@ -62,7 +66,10 @@
   (let ((addr (ea-bd b1 d1)) (r r1))
     (loop
       (let ((hi (logand (reg cr r) #xFFFFFFFF00000000)))
-        (set-reg cr r (logior hi (mem 32 addr))))
+        (let ((v (mem 32 addr)))
+          ;; bit 32 is branch tracing's in the 31-bit levels, a bit of the address in z/Architecture; bit 62 ASN tracing's
+          (feature-case (:g64 (no-implicit-trace r v 2)) (:s370xa (no-implicit-trace r v #x80000002)) (t nil))
+          (set-reg cr r (logior hi v))))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
       (setq r (logand (+ r 1) 15)))))
@@ -84,7 +91,9 @@
   (probe-fetch (ea-by b1 dl dh) (* 8 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-by b1 dl dh)) (r r1))
     (loop
-      (set-reg cr r (mem 64 addr))
+      (let ((v (mem 64 addr)))
+        (no-implicit-trace r v #xC000000000000002)
+        (set-reg cr r v))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 8))))
       (when (= r r2) (return))
       (setq r (logand (+ r 1) 15)))))

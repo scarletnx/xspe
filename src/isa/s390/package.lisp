@@ -19,7 +19,7 @@
    #:+exc-none+ #:+exc-operation+ #:+exc-privileged+ #:+exc-execute+
    #:+exc-protection+ #:+exc-addressing+ #:+exc-specification+ #:+exc-data+
    #:+exc-fixed-overflow+ #:+exc-fixed-divide+ #:+exc-svc+ #:+exc-refused+
-   #:+refused-undescribed+ #:+refused-nnpa+ #:+refused-nnp-tiny+ #:+exc-vector+
+   #:+refused-undescribed+ #:+refused-nnpa+ #:+refused-nnp-tiny+ #:+refused-implicit-trace+ #:+exc-vector+
    #:s390-models #:s390-model-isa #:s390-encodings #:s390-encoding
    #:s390-load #:s390-store #:s390-encode #:s390-assemble #:s390-write-code
    #:s360-step #:s360-run #:s360-start #:s360-decode16 #:s360-decode32 #:s360-decode48
