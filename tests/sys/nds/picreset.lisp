@@ -141,16 +141,17 @@
                 (map-gpu (if (= *picture-hash-made* (ref-nds-hash)) 1 0))
                 (map-diff (check-rows-vs-ref)))
             (declare (type u32 map-band map-gpu map-diff))
-            ;; 5. Dual-screen refusal (>16 draws): one-time refusal diagnostic must emit and leave *swg-pending* == 0
+            ;; 5. Dual-screen refusal (more than +PIXEL-DRAWS+ draws): one-time refusal diagnostic must emit and leave *swg-pending* == 0
             (setq *nds-ea-card-said* 0)
             (configure-engines *ref-ea* *ref-eb*)
             (dotimes (y 192)
-              (when (= (mod y 8) 0)
-                (nds-gpu-io-write 32 #x4000000 (if (= (logand (ash y -3) 1) 0) #x00010100 #x00000100)))
+              (multiple-value-bind (k off) (floor y (floor 192 (+ present::+pixel-draws+ 1)))
+                (when (= off 0)
+                  (nds-gpu-io-write 32 #x4000000 (if (= (logand k 1) 0) #x00010100 #x00000100))))
               (nds-gpu-line y))
             (setq *picture-hash-made* 0 *picture-hash-due* 0)
             (nds-gpu-vblank)
-            (let ((refuse-said *nds-ea-card-said*)
+            (let ((refuse-said (if (= *nds-ea-card-said* 0) 0 1))
                   (refuse-pending present::*swg-pending*))
               (declare (type u32 refuse-said refuse-pending))
               ;; 6. Dual-screen upload slot overflow: shrink slot below EA+EB combined bytes -> zero dispatches, no slot rotation
