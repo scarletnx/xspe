@@ -126,6 +126,8 @@ DEFAULT_CASES = (
     ('md', 'sw+rec', ()),
     ('sms', 'sw+rec', ()),
     ('ps3', 'sw+rec-a64', ()),
+    ('gc', 'sw+rec-a64', ()),
+    ('nx', 'sw+rec-a64', ()),
     ('gba', 'sw+lv2+rec', ()),
 )
 REC_TIMES = 2  # a case with its recompiler may take so many times --timeout

@@ -120,11 +120,12 @@
 
 (defmacro a64-add-word (width dst src value &optional subtract register)
   "a signed increment split by sign and by whether its magnitude fits the immediate field"
-  (let* ((x '(:reg isel::a)) (y 'isel::imm)
+  (let* ((x '(:reg isel::a)) (imm 'isel::imm)
+         (y (if register `(sext 32 ,imm) imm))
          (body `(wrap ,width (,(if subtract '- '+) ,x ,y)))
          (tile (a64-glue-form :add-imm (list x y) (if register '(:i64 :i64) '(:i64 (:imm 12 :zext)))
-                              body :width width :fields (list (cons y (if register 32 12)))
-                              :bindings (and subtract `((,y . (- ,y)))))))
+                              body :width width :fields (list (cons imm (if register 32 12)))
+                              :bindings (and subtract `((,imm . (- ,imm)))))))
     (a64-form-word tile dst (list src value))))
 
 (defmacro a64-wide-word (mode r k h)
@@ -201,7 +202,7 @@
     (cond ((and (>= off 0) (= (logand off (- size 1)) 0) (< (ash off (- scale)) 4096))
            (a64-access size load r base (ash off (- scale)) :scaled))
           ((and (>= off -256) (< off 256)) (a64-access size load r base (logand off 511) :unscaled))
-          (t (let ((addr (if (and (= load 0) (= r +a64-ip0+)) +a64-ip1+ +a64-ip0+)))
+          (t (let ((addr (if (or (= base +a64-ip0+) (and (= load 0) (= r +a64-ip0+))) +a64-ip1+ +a64-ip0+)))
                (declare (type u8 addr))
                (rec-mov-imm addr (wrap 64 off))
                (a64-access size load r base addr :context)))))
@@ -1621,7 +1622,7 @@
            (rec-a64 (if (= load 1)
                         (a64w ldr-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)
                         (a64w str-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)))
-           ,(cond (fastmem '(progn (rec-a64 (a64w add-addsub-shift :sf 1 :rd +a64-ip0+ :rn (rec-reg :membase) :rm addr :shift 0 :imm6 0))
+           ,(cond (fastmem '(progn (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm addr :shift 0 :imm6 0))
                                    (rec-a64-base-mem (ash width -3) load r +a64-ip0+ disp)))
                   ((= bits 64) '(rec-a64-base-mem (ash width -3) load r addr disp))
                   (t '(a64-access (ash width -3) load r (rec-reg :membase) addr :context))))
