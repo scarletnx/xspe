@@ -554,16 +554,6 @@
         (setq *rsx-zpass-slot-queries* (wrap 32 (+ *rsx-zpass-slot-queries* 1))))))
   nil)
 
-;; the RSX's offset of the surface that each target was last drawn as: by that and not by its address it is in a tile
-;; region (src/isa/rsx/tile.lisp)
-(defmacro define-rsx-target-offset ()
-  (let ((n (macroexpand-1 '(present-targets))))
-    `(progn
-       (declaim (type (simple-array u32 (,n)) *rsx-target-offset*))
-       (defvar *rsx-target-offset* (make-array ,n :element-type 'u32 :initial-element #x80000000)
-         "each target's offset in main memory, 80000000h for one in the RSX's own"))))
-(define-rsx-target-offset)
-
 (defun rsx-surface-offset (rsx i)
   "the offset in main memory of the state's colour surface I, or of depth and stencil (4); 80000000h: the RSX's own"
   (declare (type rsx rsx) (type u8 i))
@@ -573,10 +563,13 @@
         (if (= i 4) (mreg NV4097_SET_SURFACE_ZETA_OFFSET) (rsx-surface-reg rsx 1 i))
         #x80000000)))
 
-(defun rsx-target-tile (rsx slot)
-  "the tile region + 1 that target SLOT - 1 lies in, 0 for none"
-  (declare (type rsx rsx) (type u32 slot))
-  (rsx-tile-at rsx (aref *rsx-target-offset* (- slot 1))))
+(defun rsx-target-tile (p rsx slot)
+  "the tile region + 1 that target SLOT - 1 lies in, 0 for none: by the RSX's offset of the surface that it was last
+   drawn as (PR-TARGET-OFFSET, + 1), and not by its address (src/isa/rsx/tile.lisp)"
+  (declare (type present p) (type rsx rsx) (type u32 slot))
+  (let ((said (aref (pr-target-offset p) (- slot 1))))
+    (declare (type u32 said))
+    (if (= said 0) 0 (rsx-tile-at rsx (- said 1)))))
 
 (defun rsx-surface-span (rsx tile address bytes)
   "the memory that the BYTES of a surface at ADDRESS in region TILE - 1, as the RSX counts them, lie in: its address |
@@ -591,7 +584,7 @@
   (declare (type present p) (type rsx rsx) (type u32 slot))
   (let ((i (- slot 1)))
     (declare (type u32 i))
-    (rsx-surface-span rsx (rsx-target-tile rsx slot) (aref (pr-target-address p) i)
+    (rsx-surface-span rsx (rsx-target-tile p rsx slot) (aref (pr-target-address p) i)
                       (* (aref (pr-target-height p) i)
                          (max (aref (pr-target-pitch p) i)
                               (* (aref (pr-target-width p) i) (rsx-format-bytes (aref (pr-target-format p) i))))))))
@@ -601,7 +594,7 @@
   (declare (type present p) (type rsx rsx) (type u8 i) (type u64 address) (type u32 w h code pitch))
   (let ((slot (present-target-drawn p address w h code pitch)))
     (declare (type u32 slot))
-    (unless (= slot 0) (setf (aref *rsx-target-offset* (- slot 1)) (rsx-surface-offset rsx i)))
+    (unless (= slot 0) (setf (aref (pr-target-offset p) (- slot 1)) (wrap 32 (+ (rsx-surface-offset rsx i) 1))))
     slot))
 
 (defun rsx-note-targets (p rsx clear)
@@ -752,7 +745,7 @@
             (code (aref (pr-target-format p) i)) (pitch (aref (pr-target-pitch p) i)))
         (declare (type u64 address) (type u32 w h code pitch))
         (if (/= (aref (pr-target-new p) i) 0)
-            (rsx-take-lines p rsx slot (rsx-target-tile rsx slot) address w h code pitch 1)
+            (rsx-take-lines p rsx slot (rsx-target-tile p rsx slot) address w h code pitch 1)
             (let ((span (rsx-target-span p rsx slot)))
               (declare (type u64 span))
               (when (= (rsx-shared-wrote-p (ldb (byte 32 0) span) (ldb (byte 32 32) span)) 1)
@@ -804,25 +797,46 @@
     `(progn
        (declaim (type (simple-array u8 (,n)) *rsx-over*))
        (defvar *rsx-over* (make-array ,n :element-type 'u8 :initial-element 0)
-         "1: a target that is newer than the one in hand, lies over it, and has the memory as when it was drawn"))))
+         "1: a target that keeps the memory it was drawn over (its mark) while the one in hand goes there: a newer one
+          that lies over it, or one beside it in its tile region"))))
 (define-rsx-over)
+
+(defun rsx-target-meets (p k address pitch row rows)
+  "PRESENT-ROWS-OVERLAP of target K's rows, as the RSX counts them, and ROWS rows of ROW bytes at ADDRESS, PITCH apart"
+  (declare (type present p) (type u64 address) (type u32 k pitch row rows))
+  (present-rows-overlap address pitch row rows
+                        (aref (pr-target-address p) k) (aref (pr-target-pitch p) k)
+                        (* (aref (pr-target-width p) k) (rsx-format-bytes (aref (pr-target-format p) k)))
+                        (aref (pr-target-height p) k)))
+
+(defun rsx-targets-meet (p i k)
+  "the same of the rows of the targets I and K"
+  (declare (type present p) (type u32 i k))
+  (rsx-target-meets p k (aref (pr-target-address p) i) (aref (pr-target-pitch p) i)
+                    (* (aref (pr-target-width p) i) (rsx-format-bytes (aref (pr-target-format p) i)))
+                    (aref (pr-target-height p) i)))
 
 (defun rsx-target-order (p i k)
   "how target K, which memory has not got, stands to target I: 0 they do not meet in memory, 1 it is older, 2 newer"
   (declare (type present p) (type u32 i k))
-  (if (or (= i k) (= (aref (pr-target-address p) k) 0) (= (aref (pr-target-new p) k) 0)
-          (= (present-rows-overlap (aref (pr-target-address p) i) (aref (pr-target-pitch p) i)
-                                   (* (aref (pr-target-width p) i) (rsx-format-bytes (aref (pr-target-format p) i)))
-                                   (aref (pr-target-height p) i)
-                                   (aref (pr-target-address p) k) (aref (pr-target-pitch p) k)
-                                   (* (aref (pr-target-width p) k) (rsx-format-bytes (aref (pr-target-format p) k)))
-                                   (aref (pr-target-height p) k))
-             0))
+  (if (or (= i k) (= (aref (pr-target-address p) k) 0) (= (aref (pr-target-new p) k) 0) (= (rsx-targets-meet p i k) 0))
       0
       (if (> (wrap 32 (- (pr-target-stamp p) (aref (pr-target-use p) k)))
              (wrap 32 (- (pr-target-stamp p) (aref (pr-target-use p) i))))
           1
           2)))
+
+(defun rsx-target-beside-p (p i k span)
+  "1 when none of target K's rows is target I's, but I's bytes lie among K's rows as the RSX counts them, which is where
+   K's mark looks (PRESENT-REPLAY-MEMORY-MARK): two surfaces of one tile region share a row of tiles or the 64 KiB that
+   four tiles make. SPAN: the memory that I's tiles are in (RSX-TILE-SPAN)"
+  (declare (type present p) (type u32 i k) (type u64 span))
+  (let ((bytes (ldb (byte 32 32) span)))
+    (declare (type u32 bytes))
+    (if (or (= i k) (= (aref (pr-target-address p) k) 0) (/= (rsx-targets-meet p i k) 0)
+            (= (rsx-target-meets p k (ldb (byte 32 0) span) bytes bytes 1) 0))
+        0
+        1)))
 
 (defun rsx-write-back-slot (p rsx slot)
   "the target SLOT - 1 into guest memory, its rows as far apart as the surface's that drew it, after each older one that
@@ -834,13 +848,16 @@
     (return-from rsx-write-back-slot 0))
   (dotimes (k (present-targets))
     (when (= (rsx-target-order p (- slot 1) k) 1) (rsx-write-back-slot p rsx (+ k 1))))
-  (dotimes (k (present-targets))
-    (setf (aref *rsx-over* k)
-          (if (= (rsx-target-order p (- slot 1) k) 2)
-              (present-replay-target-current-p (aref (pr-target-address p) k))
-              0)))
+  (let ((tile (rsx-target-tile p rsx slot)) (span (rsx-target-span p rsx slot)))
+    (declare (type u32 tile) (type u64 span))
+    (dotimes (k (present-targets))
+      (setf (aref *rsx-over* k)
+            (if (or (= (rsx-target-order p (- slot 1) k) 2)
+                    (and (/= tile 0) (= (rsx-target-beside-p p (- slot 1) k span) 1)))
+                (present-replay-target-current-p (aref (pr-target-address p) k))
+                0))))
   (let* ((i (- slot 1)) (code (aref (pr-target-format p) i))
-         (tile (rsx-target-tile rsx slot)) (start (host-dev-now-ns))
+         (tile (rsx-target-tile p rsx slot)) (start (host-dev-now-ns))
          (wrote (if (= tile 0)
                     (present-writeback-slot p slot (rsx-format-bytes code) (aref (pr-target-pitch p) i))
                     (rsx-write-back-tiles p rsx slot tile))))
