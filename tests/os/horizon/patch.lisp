@@ -191,6 +191,28 @@
       (hp-check "exefs-ov-b0" (mem-read 8 ov) #x30)
       (hp-check "exefs-ov-b1" (mem-read 8 (+ ov 1)) #x40))
     (program-set-mod 0 0)
+    (setq *stage-top* top))
+
+  ;;; 6. IPS 2-pass atomicity and *mod-text-hashed* invalidation on partial/truncated IPS
+  (let* ((bad-ips (append
+                    (hp-str-bytes "PATCH")
+                    ;; valid record over .text at base+0xA0 (2 bytes: CA FE)
+                    '(#x00 #x01 #xA0  #x00 #x02  #xCA #xFE)
+                    ;; second record truncated mid-payload
+                    '(#x00 #x01 #xA4  #x00 #x04  #x11)))
+         (top *stage-top*)
+         (f (hp-stage-bytes bad-ips)))
+    (hp-check "ips-bad-rc" (ips-apply f (length bad-ips) base size) -1)
+    (hp-check "ips-atomic-b0" (wr8 (+ base #xA0)) 0)
+    (hp-check "ips-atomic-b1" (wr8 (+ base #xA1)) 0)
+    (ref-host-file-put "bad_mod/exefs/0123456789abcdef.ips" bad-ips)
+    (setf (aref *mod-text-hashed* m) 1)
+    (let ((pb (hp-stage-str "bad_mod")))
+      (program-set-mod pb 7)
+      (hp-check "bad-mod-applied" (mod-apply-patches m) 0)
+      (hp-check "bad-mod-atomic" (wr8 (+ base #xA0)) 0)
+      (hp-check "bad-mod-unhashed" (aref *mod-text-hashed* m) 0)
+      (program-set-mod 0 0))
     (setq *stage-top* top)))
 
 (format t "horizon_patch fails=~D~%" *hp-fails*)

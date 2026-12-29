@@ -116,14 +116,15 @@
   (logior (ash (mem-read 8 p) 24) (ash (mem-read 8 (+ p 1)) 16)
           (ash (mem-read 8 (+ p 2)) 8) (mem-read 8 (+ p 3))))
 
-(defun ips-apply (f fsize base size)
-  "apply IPS (PATCH..EOF) or IPS32 (IPS32..EEOF) staged at F (FSIZE bytes) to module BASE (SIZE bytes) -> 0 or -1"
-  (declare (type u32 f fsize) (type u64 base size))
+(defun ips-pass (f fsize base size do-write)
+  "one pass over IPS (PATCH..EOF) or IPS32 (IPS32..EEOF) staged at F (FSIZE bytes);
+   DO-WRITE 0 validates all records before any byte is written, 1 writes -> 0 or -1"
+  (declare (type u32 f fsize do-write) (type u64 base size))
   (let ((wide 0) (w 3))
     (declare (type u32 wide w))
     (cond ((and (>= fsize 5) (bytes= f "PATCH")) (setq wide 0 w 3))
           ((and (>= fsize 5) (bytes= f "IPS32")) (setq wide 1 w 4))
-          (t (return-from ips-apply -1)))
+          (t (return-from ips-pass -1)))
     (let ((at 5))
       (declare (type u32 at))
       (loop
@@ -142,12 +143,23 @@
                   (when (> (+ at 3) fsize) (return -1))
                   (let ((rle-n (patch-be16 (+ f at))) (fill (mem-read 8 (+ f at 2))))
                     (declare (type u32 rle-n) (type u8 fill))
-                    (when (/= (patch-place base size off 0 0 fill rle-n) 0) (return -1))
+                    (if (= do-write 0)
+                        (when (/= (patch-place-check size off (wrap 64 rle-n)) 0) (return -1))
+                        (when (/= (patch-place base size off 0 0 fill rle-n) 0) (return -1)))
                     (setq at (+ at 3))))
                 (progn
                   (when (> (+ at n) fsize) (return -1))
-                  (when (/= (patch-place base size off 1 (+ f at) 0 n) 0) (return -1))
+                  (if (= do-write 0)
+                      (when (/= (patch-place-check size off (wrap 64 n)) 0) (return -1))
+                      (when (/= (patch-place base size off 1 (+ f at) 0 n) 0) (return -1)))
                   (setq at (+ at n))))))))))
+
+(defun ips-apply (f fsize base size)
+  "validate then apply IPS (PATCH..EOF) or IPS32 (IPS32..EEOF) staged at F (FSIZE bytes) to module BASE (SIZE bytes) -> 0 or -1"
+  (declare (type u32 f fsize) (type u64 base size))
+  (if (/= (ips-pass f fsize base size 0) 0)
+      -1
+      (ips-pass f fsize base size 1)))
 
 ;;; ---- PCHTXT (IPSwitch text patches) ------------------------------------------------------------------
 
@@ -530,12 +542,15 @@
                                   (declare (type u32 f))
                                   (when (/= f 0)
                                     (if is-ips
-                                        (when (= (ips-apply f *patch-staged-size* base size) 0)
-                                          (setq applied (+ applied 1)))
+                                        (progn
+                                          (setf (aref *mod-text-hashed* m) 0)
+                                          (when (= (ips-apply f *patch-staged-size* base size) 0)
+                                            (setq applied (+ applied 1))))
                                         (when (and (= (pchtxt-build-id f *patch-staged-size* *patch-file-bid*) 1)
-                                                   (= (patch-bid-eq-p *patch-file-bid* *patch-mod-bid*) 1)
-                                                   (= (pchtxt-apply f *patch-staged-size* base size) 0))
-                                          (setq applied (+ applied 1)))))))
+                                                   (= (patch-bid-eq-p *patch-file-bid* *patch-mod-bid*) 1))
+                                          (setf (aref *mod-text-hashed* m) 0)
+                                          (when (= (pchtxt-apply f *patch-staged-size* base size) 0)
+                                            (setq applied (+ applied 1))))))))
                               (setq *stage-top* top2)))))))
                   (setq idx (+ idx 1)))))))
         (setq *stage-top* top)))
