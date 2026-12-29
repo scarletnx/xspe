@@ -351,9 +351,10 @@
              ,@(loop for (nil nil sbuf stag sw) in still-plain
                      append `((defvar ,sbuf (make-array ,sw :element-type 'u32 :initial-element 0))
                               (defparameter ,stag #xFFFFFFFFFFFFFFFF)))
-             ;; the pipelines are this run's handles, and NAME's package may be in the machine's state: a state loaded in
-             ;; another run would give a pipeline that is not there
-             (core:define-run-variables ,*nodes* ,*words* ,*keys* ,*pipes* ,*of* ,*made* ,*said*
+             ;; all of them the run's: the pipelines are its handles, and NAME's package may be in the machine's state. On a
+             ;; host whose handles are numbers another run's would be another program, a wrong picture without a word
+             (core:define-run-variables ,*nodes* ,*words* ,*keys* ,*pipes* ,*of* ,*used* ,*made* ,*now* ,*dropped* ,*said* ,*short*
+                                        ,*card* ,*checked* ,*other* ,*processor* ,*most*
                                         ,@(loop for (nil nil sbuf stag) in still-plain append (list sbuf stag)))
              (defun ,drop (room)
                "the program goes that no picture used for longest, none of this picture's; ROOM 1: one that the host has -> 1, or 0: there is none"
