@@ -3970,7 +3970,7 @@
                      for v = (car tail)
                      for fallback = (variant-cold-after v fit)
                      collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and fallback t))
-                               (let* ((seeds (remove-if-not #'isel::seed-guard-p (second v)))
+                               (let* ((seeds (variant-seed-tests (insn-isa insn) v))
                                       (contract (some #'isel::contract-guard-p (second v)))
                                       (mode-pre (gen-variant-mode-prefix v))
                                       (fb-count (when fallback
@@ -4060,7 +4060,7 @@
                                                             `((rec-temps-fit-p ,t-need)))
                                                           (when (and (integerp vt-need) (> vt-need 0))
                                                             `((rec-vtemps-fit-p ,vt-need)))))
-                                      (seeds (and (not (variant-traps-p v)) (remove-if-not #'isel::seed-guard-p (second v))))
+                                      (seeds (and (not (variant-traps-p v)) (variant-seed-tests (insn-isa insn) v)))
                                       (mode-pre (gen-variant-mode-prefix v)))
                                  `((and ,@fit-guards ,@(variant-cond-guards v))
                                    (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)

@@ -7,5 +7,5 @@ a seed whose start is 1: 96 conses for 180, the mode read 1 times
 a register more: 180 conses for 411, the mode read 8 times
 two codes: 137 conses for 106, the mode read 4 times
 a quoted form: 26 conses for 24, the mode read 1 times
-dead bits beside the mode: 4096 ways, what is dead read 10 times where every mode has both
+dead bits beside the mode: 12288 ways, what is dead read 10 times where every mode has both
 rec_mode ok

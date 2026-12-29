@@ -868,6 +868,11 @@
   (declare (type u64 pc mode))
   (if (or (= mode 0) (/= (ash pc -32) 0)) pc (logior pc (ash mode 32) 1)))
 
+(declaim (type u8 *rec-mode-check*))
+(defparameter *rec-mode-check* 0
+  "1: each block, however it was entered, first compares the mode in its key with the thread's (PREFIX-MODE-CHECK). Its code
+   has no test of its own for a field that the key holds")
+
 (defun rec-key-mode-seen (mode)
   "a block of MODE went into the table (the translation lock held): what drops blocks by their address looks in MODE too.
    No room for one more mode: every block goes before the next run"

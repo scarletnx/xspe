@@ -11,7 +11,9 @@
 ;;;;   3. Cold back-edge pre-linking: a self-looping block runs all iterations on its very first
 ;;;;      entry (cold entered = 1, zero dispatcher round-trips).
 ;;;;   4. Pre-link reverse-edge attachment + rec-drop + rec-unlink-dropped + rec-reset + code rewrite.
-;;;;   5. A program run in the start's float mode and then in another: each mode's blocks link to their own alone.
+;;;;   5. A program run in the start's float mode and then in another: each mode's blocks link to their own alone. Each
+;;;;      block compares its key's mode with the thread's (*REC-MODE-CHECK*). With the word "mode" on the command line
+;;;;      the second mode's entry is then given the first's code: the run ends, with both modes named.
 
 (in-package :rec)
 
@@ -224,6 +226,7 @@
     ;; 5. One program in two float modes (FPSCR's RN 0 and 1): the second has blocks of its own, made and linked as the
     ;; first's were. An exit that took the first mode's block for its target would enter fewer
     (rec-reset)
+    (setq *rec-mode-check* 1)
     (lk-load *lk-calls* 13)
     (let ((cold0 0))
       (declare (type u64 cold0))
@@ -239,6 +242,14 @@
           (unless (and (= n 2505) (= e (if (< k 2) cold0 1))) (setq bad (+ bad 1)))
           (host-write-string " ") (host-write-udec e)))
       (host-newline))
+    (when (= (host-arg-byte 0 0) 109)   ; "mode"
+      (lk-init *lk-b*)
+      (let ((start (rec-slot +org+)))
+        (declare (type u32 start))
+        (setf (ppu-fpscr *lk-b*) 1)
+        (setf (aref *rec-entry* (rec-slot (rec-mode-key *lk-b*))) (aref *rec-entry* start)))
+      (rec-run *lk-b* +none+ 200000))
+    (setq *rec-mode-check* 0)
 
     ;; 6. Code rewrite + rec-reset + re-run
     (rec-reset)

@@ -15,10 +15,11 @@
    which loads before this), else ELSE"
   (if (assoc :spu rec::*rec-regmaps*) form else))
 
-(defun ps3-rec-options (ppu spu lockstep)
-  "the PPU recompiled when PPU is 1, the SPUs when SPU is 1, each SPU block checked when LOCKSTEP is 1"
-  (declare (type u8 ppu spu lockstep))
-  (setq rec:*rec-enabled* ppu)
+(defun ps3-rec-options (ppu spu lockstep mode-check)
+  "the PPU recompiled when PPU is 1, the SPUs when SPU is 1, each SPU block checked when LOCKSTEP is 1, each PPU block's
+   mode against the thread's when MODE-CHECK is 1"
+  (declare (type u8 ppu spu lockstep mode-check))
+  (setq rec:*rec-enabled* ppu rec::*rec-mode-check* mode-check)
   (with-spu-rec (progn (setq rec::*spu-rec-enabled* spu)
                        (rec::spu-rec-set-lockstep lockstep)))
   nil)
