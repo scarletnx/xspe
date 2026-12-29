@@ -1328,11 +1328,7 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 /* ---- 128-byte line stripe locks & generation counters (src/core/mem.lisp, host_line_*) ---- */
 
 #ifndef CTIL_ONE_THREAD
-#define CTIL_LINE_YIELD()                                                                      \
-	do {                                                                                   \
-		__asm__ __volatile__("or 2,2,2" : : : "memory");                               \
-		LV2_SC(sys_timer_usleep, 50u);                                                 \
-	} while (0)
+#define CTIL_LINE_YIELD() LV2_SC(sys_timer_usleep, 50u)
 #endif
 #include "../common/linestripe.h"
 

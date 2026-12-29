@@ -75,8 +75,7 @@
             (logior (ash +thr-woke-insns+ 56) (logand dl +thr-woke-deadline-mask+))))
     (cond ((= kind wait-sleep) (sched-wake w cell_ok))
           ((= kind wait-retry)
-           (when (> *hle-retry-waiting* 0)
-             (setq *hle-retry-waiting* (- *hle-retry-waiting* 1)))
+           (hle-retry-uncount w)
            (sched-resume w))
           ((= kind wait-lwmutex) (lwmutex-timeout w))
           ((= kind wait-lwcond) (lwcond-timeout w))
@@ -189,11 +188,34 @@
     (sched-lock-signal thread-max))
   nil)
 
+(defun lv2-guest-word-ea-p (ea)
+  "T when EA is a 4-byte-aligned address in an always-backed PS3 guest RAM region
+   (never a synthetic retry key such as net-retry-key #x4E455400, uart-retry-key
+   #x55415254, an unmapped/guarded mmapper gap, or a live SPU thread ID)."
+  (declare (type (unsigned-byte 32) ea))
+  (and (/= ea 0)
+       (= (logand ea 3) 0)
+       (/= ea #x4E455400) ; net-retry-key (net.lisp)
+       (/= ea #x55415254) ; uart-retry-key (vsh.lisp)
+       (= (spt-find ea) (spt-find 0))
+       (or (and (>= ea (build-line-at ps3 program))
+                (< ea (+ (build-line-at ps3 program) (build-line-size ps3 program))))
+           (and (>= ea (build-line-at ps3 hle))
+                (< ea (+ (build-line-at ps3 hle) (build-line-size ps3 hle))))
+           (and (>= ea (build-line-at ps3 user))
+                (< ea (+ (build-line-at ps3 user) (build-line-size ps3 user))))
+           (and (>= ea (build-line-at ps3 rsx-context))
+                (< ea (+ (build-line-at ps3 rsx-context) (build-line-size ps3 rsx-context))))
+           (and (>= ea (build-line-at ps3 stacks))
+                (< ea (+ (build-line-at ps3 stacks) (build-line-size ps3 stacks)))))))
+
 (defun os-wait-word-ea (slot)
   "guest 32-bit word address monitored during a timed spin wait for WAIT-RETRY, or 0 for none"
   (declare (type (unsigned-byte 32) slot))
-  (if (= (aref *thr-wait* slot) wait-retry)
-      (wrap 32 (aref *thr-wobj* slot))
+  (if (and (= (aref *thr-wait* slot) wait-retry) (= (aref *thr-warg0* slot) 1))
+      (let ((ea (wrap 32 (aref *thr-wobj* slot))))
+        (declare (type (unsigned-byte 32) ea))
+        (if (lv2-guest-word-ea-p ea) ea 0))
       0))
 
 (defun os-call (slot)

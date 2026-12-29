@@ -9646,6 +9646,7 @@ uint64_t CTIL_N(host_wait_late)(void)
 #endif
 
 #if WAIT_SPIN
+static pthread_once_t wait_tsc_once = PTHREAD_ONCE_INIT;
 static uint32_t wait_declared;
 static uint32_t wait_tsc_mhz;     /* the counter's ticks a microsecond the spins count */
 static int wait_mwaitx;           /* the core has MONITORX */
@@ -9657,15 +9658,16 @@ static void wait_check_tsc(void)
 {
 	unsigned a, b, c, d;
 	uint64_t t0 = mono_ns(), k0 = __rdtsc(), t1, k1, mhz;
+	uint32_t decl = __atomic_load_n(&wait_declared, __ATOMIC_RELAXED);
 	sleep_ns(2000000);
 	t1 = mono_ns();
 	k1 = __rdtsc();
 	mhz = (k1 - k0) * 1000u / (t1 - t0);
-	wait_tsc_mhz = wait_declared;
-	if (mhz * 50 < (uint64_t)wait_declared * 49 || mhz * 50 > (uint64_t)wait_declared * 51) {
+	wait_tsc_mhz = decl;
+	if (mhz * 50 < (uint64_t)decl * 49 || mhz * 50 > (uint64_t)decl * 51) {
 		fprintf(stderr, CTIL_NAME ": the time-stamp counter runs at %llu MHz here, the build declared %u "
 		        "(src/core/wait.lisp, :wait-clock-mhz/:clock-mhz, xspe#247): the spins count %llu\n",
-		        (unsigned long long)mhz, (unsigned)wait_declared, (unsigned long long)mhz);
+		        (unsigned long long)mhz, (unsigned)decl, (unsigned long long)mhz);
 		wait_tsc_mhz = (uint32_t)mhz;
 	}
 	wait_mwaitx = __get_cpuid(0x80000001, &a, &b, &c, &d) && (c >> 29 & 1);
@@ -9708,11 +9710,10 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
 	}
 #if WAIT_SPIN
 	{
-		static pthread_once_t once = PTHREAD_ONCE_INIT;
 		static uint8_t said_mwaitx;
 		int mwaitx = way == WAY_SPIN_MWAITX || way == WAY_SLEEP_MWAITX;
-		wait_declared = mhz;
-		pthread_once(&once, wait_check_tsc);
+		__atomic_store_n(&wait_declared, mhz, __ATOMIC_RELAXED);
+		pthread_once(&wait_tsc_once, wait_check_tsc);
 		if (mwaitx && !wait_mwaitx) {
 			if (!said_mwaitx++)
 				fprintf(stderr, CTIL_NAME ": a wait priced MWAITX, which this core lacks (no MONITORX): "
@@ -9773,11 +9774,10 @@ uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint
 	}
 #if WAIT_SPIN
 	{
-		static pthread_once_t word_once = PTHREAD_ONCE_INIT;
 		int mwaitx = way == WAY_SPIN_MWAITX || way == WAY_SLEEP_MWAITX;
 		uint64_t now;
-		wait_declared = mhz;
-		pthread_once(&word_once, wait_check_tsc);
+		__atomic_store_n(&wait_declared, mhz, __ATOMIC_RELAXED);
+		pthread_once(&wait_tsc_once, wait_check_tsc);
 		if (mwaitx && !wait_mwaitx)
 			mwaitx = 0;
 		now = mono_ns();

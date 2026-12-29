@@ -266,9 +266,20 @@
 (defmacro hle-retry (cpu obj)
   `(progn (setf (ppu-npc ,cpu) (ppu-pc ,cpu))
           (sched-block *thr-current* wait-retry (wrap 32 ,obj) *hle-retry-usec*)
+          (setf (aref *thr-warg0* *thr-current*) 1)
           (setq *hle-retry-waiting* (+ *hle-retry-waiting* 1)
                 *sched-switch* 1 *hle-retry* 1)
           0))
+
+(defun hle-retry-uncount (slot)
+  "Decrement *HLE-RETRY-WAITING* only when SLOT was counted by HLE-RETRY (*thr-warg0* = 1),
+   keeping the counter balanced when callers like sys_uart_receive or page-fault block directly."
+  (declare (type (unsigned-byte 32) slot))
+  (when (= (aref *thr-warg0* slot) 1)
+    (setf (aref *thr-warg0* slot) 0)
+    (when (> *hle-retry-waiting* 0)
+      (setq *hle-retry-waiting* (- *hle-retry-waiting* 1))))
+  nil)
 
 (defun hle-retry-wake (obj)
   "the guest object OBJ changed: every thread retrying a call on it runs again"
@@ -276,8 +287,7 @@
   (dotimes (i ppu-thread-max)
     (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) wait-retry)
                (= (aref *thr-wobj* i) obj))
-      (when (> *hle-retry-waiting* 0)
-        (setq *hle-retry-waiting* (- *hle-retry-waiting* 1)))
+      (hle-retry-uncount i)
       (sched-resume i))))
 
 (defun hle-retry-wake-range (first last)
@@ -288,8 +298,7 @@
       (let ((obj (aref *thr-wobj* i)))
         (declare (type (unsigned-byte 64) obj))
         (when (and (<= first obj) (<= obj last))
-          (when (> *hle-retry-waiting* 0)
-            (setq *hle-retry-waiting* (- *hle-retry-waiting* 1)))
+          (hle-retry-uncount i)
           (sched-resume i)))))
   nil)
 

@@ -31,6 +31,13 @@ static inline void ctil_line_spin_pause(void)
 #endif
 }
 
+static inline void ctil_line_spin_done(void)
+{
+#if defined(__powerpc__) || defined(__powerpc64__)
+	__asm__ __volatile__("or 2,2,2" : : : "memory");
+#endif
+}
+
 #ifndef CTIL_LINE_YIELD
 #if defined(_WIN32)
 #define CTIL_LINE_YIELD() SwitchToThread()
@@ -59,16 +66,21 @@ void CTIL_N(host_line_lock)(uint64_t ea)
 {
 	unsigned char *l = &line_stripe[(ea >> 7) & (LINE_STRIPES - 1u)].lock;
 	unsigned spins = 0;
+	int spun = 0;
 	while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE)) {
 		while (__atomic_load_n(l, __ATOMIC_RELAXED)) {
-			if (++spins < 64u)
+			if (++spins < 64u) {
 				ctil_line_spin_pause();
-			else {
+				spun = 1;
+			} else {
 				spins = 0;
+				ctil_line_spin_done();
 				CTIL_LINE_YIELD();
 			}
 		}
 	}
+	if (spun)
+		ctil_line_spin_done();
 }
 
 void CTIL_N(host_line_unlock)(uint64_t ea)
