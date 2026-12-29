@@ -1912,5 +1912,127 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch2 expected exit 42, got ${st}")
         endif()
+
+        # Batch 4: C++20 templated lambdas, braced-init array-ref deduction,
+        # functional-cast CTAD, array-ref template deduction, friend requires,
+        # nullptr function-pointer NTTP, constexpr switch.
+        file(WRITE "${OUT}/cxx_batch4.cpp" [=[
+// 1. C++20 templated lambdas with non-type & pack template parameters
+template <unsigned long... Is> struct IdxSeq {};
+template <unsigned long I> struct IntC {};
+
+int test_templated_lambdas() {
+  int a = [&]<unsigned long... Is>(IdxSeq<Is...>) {
+    return (int)((Is + ...));
+  }(IdxSeq<1, 2, 3, 4>{});
+  int b = [&]<unsigned long I>(IntC<I>) {
+    return (int)I;
+  }(IntC<7>{});
+  return a + b;
+}
+
+// 2. Braced-init-list deduction to const T (&)[N] in T({a, b}) and pack {xs...}
+template <class E> struct TypeId { using type = E; };
+template <class E> struct SpanLike {
+  const E* ptr;
+  unsigned long n;
+  template <unsigned long N>
+  constexpr SpanLike(typename TypeId<E>::type (&a)[N]) : ptr(a), n(N) {}
+};
+template <class... Ts>
+int span_from_pack(Ts... xs) {
+  auto s = SpanLike<const int>({xs...});
+  return (int)(s.n + s.ptr[0] + s.ptr[s.n - 1]);
+}
+
+// 3. Functional-cast CTAD (auto s = GuideBox(a)) with explicit deduction guide
+template <class T, unsigned long N = 0>
+struct GuideBox {
+  unsigned long n;
+  constexpr GuideBox(T (&)[N]) : n(N) {}
+};
+template <class T, unsigned long N>
+GuideBox(T (&)[N]) -> GuideBox<T, N>;
+
+int test_ctad_expr() {
+  int arr[5] = {1, 2, 3, 4, 5};
+  auto g = GuideBox(arr);
+  return (int)g.n;
+}
+
+// 4. Array-reference template deduction const HB<T> (&a)[N]
+template <class Self>
+struct SvcBase {
+  template <class T> struct Binding { int id; };
+  using H = Binding<Self>;
+  unsigned long last_n = 0;
+  template <class T = Self, unsigned long N>
+  void reg(const Binding<T> (&a)[N]) { last_n = N + (unsigned long)a[0].id; }
+};
+struct MySvc : SvcBase<MySvc> {
+  unsigned long run() {
+    static const H tbl[] = {{3}, {4}};
+    reg(tbl);
+    return last_n;
+  }
+};
+
+// 5. Friend function trailing requires-clause suppresses redefinition
+template <class T>
+struct RefW {
+  friend bool operator==(RefW, RefW) { return true; }
+  friend bool operator==(RefW, RefW<const T>) requires (!__is_same(T, const T)) {
+    return true;
+  }
+};
+RefW<const int> g_rw_const;
+
+// 6. nullptr passed to function-pointer NTTP
+struct Op { int x; };
+using PerformFn = int (*)(Op*);
+template <PerformFn Perform>
+int run_op(Op* op) {
+  if (Perform != nullptr) return Perform(op);
+  return op->x;
+}
+
+// 7. Constexpr switch with stacked cases, fallthrough and default
+constexpr int ce_sw(int x) {
+  int r = 0;
+  switch (x) {
+    case 1:
+    case 2:
+      r += 10;
+    case 3:
+      r += 5;
+      break;
+    default:
+      r = 99;
+  }
+  return r;
+}
+static_assert(ce_sw(1) == 15 && ce_sw(2) == 15 && ce_sw(3) == 5 && ce_sw(9) == 99);
+
+int main() {
+  if (test_templated_lambdas() != 17) return 1;
+  auto s1 = SpanLike<const int>({10, 20});
+  if (s1.n != 2 || s1.ptr[0] != 10 || s1.ptr[1] != 20) return 2;
+  if (span_from_pack(4, 5, 6) != 13) return 3;
+  if (test_ctad_expr() != 5) return 4;
+  MySvc svc;
+  if (svc.run() != 5) return 5;
+  Op o{12};
+  if (run_op<nullptr>(&o) != 12) return 6;
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch4.o"
+                        "${OUT}/cxx_batch4.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch4.o"
+                        -o "${OUT}/cxx_batch4" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch4" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch4 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
