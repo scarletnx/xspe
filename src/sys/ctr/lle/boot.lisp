@@ -38,6 +38,7 @@
         (aref (arm-cp15 *arm9*) +cp15-control+) #x00050000
         (aref (arm-cp15 *arm9*) +cp15-itcm+) #x00000024
         (aref (arm-cp15 *arm9*) +cp15-dtcm+) #xFFF0000A)
+  (pt-invalidate arm11-mmu)
   (setq *bus-master* 0 *arm11-1-awake* 0 *lle-stop* 0 *lle-fault* 0
         *lle-insns* 0 *lle-arm9-insns* 0 *lle-dsp-insns* 0
         *cpu-insns* 0 *ticks* 0 *vblanks* 0

@@ -112,38 +112,26 @@
   (vram-flat #x1F000000 #x600000 :ram #x1F000000)
   (memory   #x18000000 #x18000000 :map both-bus))
 
+(defun arm11-walk-read32 (a) (declare (type u32 a)) (arm11-bus-peek32 a))
+(defun arm11-walk-root (va)
+  (declare (type u64 va))
+  (arm-short-root (if (= *bus-master* 1) *arm11-1* *arm11-0*) va))
+(defun arm11-no-page (va access level reason)
+  (declare (type u64 va) (type u8 access level reason) (ignore va access level reason))
+  +pt-no-root+)
+
+;; the ARM11s' tables ([ARMARM7] B3.5, src/isa/arm/a32/short.lisp), each core with its TLB. No fault is raised yet,
+;; and so no domain and no permission is checked: an access that would have been stopped goes through.
+(defptfmt arm11-short :like arm-short :deny ())
+(defpt arm11-mmu :format arm11-short :storage (:bus arm11-walk 32) :form :fine :tlb-bits 10
+  :contexts ((if (= *bus-master* 1) 1 0) 2) :root (:by arm11-walk-root) :fault arm11-no-page)
+
 (defun lle-va->pa11 (va)
-  "Translate ARM11 virtual address VA using VMSA short-descriptor tables; -> PA or -1."
+  "the physical address of the ARM11's address VA, or -1 where its tables have no page"
   (declare (type u32 va))
-  (let* ((cpu (if (= *bus-master* 1) *arm11-1* *arm11-0*))
-         (sctlr (aref (arm-cp15 cpu) +cp15-control+)))
-    (declare (type arm cpu) (type u32 sctlr))
-    (if (not (logbitp 0 sctlr))
-        va
-        (let* ((ttbcr (aref (arm-cp15 cpu) +cp15-ttbcr+))
-               (n (logand ttbcr 7))
-               (use-ttbr0 (or (= n 0) (= (ash va (- n 32)) 0)))
-               (ttbr (if use-ttbr0
-                         (logand (aref (arm-cp15 cpu) +cp15-ttbr0+)
-                                 (wrap 32 (lognot (- (ash 1 (- 14 n)) 1))))
-                         (logand (aref (arm-cp15 cpu) +cp15-ttbr1+) #xFFFFC000)))
-               (l1 (arm11-bus-peek32 (logior ttbr (ash (ldb (byte 12 20) va) 2))))
-               (l1-type (logand l1 3)))
-          (declare (type u32 ttbcr n ttbr l1 l1-type))
-          (cond
-            ((= l1-type 2)
-             (logior (logand l1 #xFFF00000) (logand va #x000FFFFF)))
-            ((= l1-type 1)
-             (let* ((l2 (arm11-bus-peek32 (logior (logand l1 #xFFFFFC00) (ash (ldb (byte 8 12) va) 2))))
-                    (l2-type (logand l2 3)))
-               (declare (type u32 l2 l2-type))
-               (cond
-                 ((= l2-type 1)
-                  (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF)))
-                 ((>= l2-type 2)
-                  (logior (logand l2 #xFFFFF000) (logand va #x00000FFF)))
-                 (t -1))))
-            (t -1))))))
+  (if (logbitp 0 (aref (arm-cp15 (if (= *bus-master* 1) *arm11-1* *arm11-0*)) +cp15-control+))
+      (sext 64 (pt-translate arm11-mmu va +pt-read+))
+      va))
 
 ;;; ---- either processor's access: the ARM9 by physical address, the ARM11 through its tables --------------------------
 
@@ -252,7 +240,11 @@
 
 (defun arm-cp15-written (c key v)
   "a block of the ARM11's ends at a write of CP15: its tables, their control or the TLB may translate the next pc
-   otherwise"
-  (declare (type arm c) (type u32 key v) (ignore c key v))
+   otherwise. SCTLR, TTBR0, TTBR1, TTBCR, the TLB's maintenance (c8) and CONTEXTIDR: the ARM11s' translations go, the
+   ARM9 has none"
+  (declare (type arm c) (type u32 key v) (ignore c v))
   (setq *lle-leave* 1)
+  (when (and (/= *bus-master* 2)
+             (or (= key #x0100) (= (logand key #xFFF8) #x0200) (= (logand key #x0F00) #x0800) (= key #x0D01)))
+    (pt-invalidate arm11-mmu))
   nil)
