@@ -250,30 +250,38 @@ typedef struct {
 
 /* ---- VM global state ---------------------------------------------------- */
 
-static bc_proto bc_protos[BC_MAX_PROTOS];
+struct bc_vm_state {
+	bc_proto protos[BC_MAX_PROTOS];
+	uint32_t free_ids[BC_MAX_PROTOS];
+	L stk[BC_STK_SIZE];
+	bc_frame frames[BC_MAX_FRAMES];
+	struct {
+		L body;
+		L params;
+		L pkg;
+		uint32_t proto_id;
+		uint32_t gen;
+	} body_cache[BC_BODY_CACHE_SZ];
+};
+
+static struct bc_vm_state *bc_vm;
+#define bc_protos (bc_vm->protos)
+#define bc_free_ids (bc_vm->free_ids)
+#define vm_stk (bc_vm->stk)
+#define vm_frames (bc_vm->frames)
+#define bc_body_cache (bc_vm->body_cache)
+
 static uint32_t bc_nprotos = 1; /* 0 = uncompiled */
-static uint32_t bc_free_ids[BC_MAX_PROTOS];
 static uint32_t bc_nfree;
 static uint32_t bc_gc_gen = 1;
 static uint32_t bc_cache_gen = 1;
 
-static L vm_stk[BC_STK_SIZE];
 static uint32_t vm_vsp;
-static bc_frame vm_frames[BC_MAX_FRAMES];
 static uint32_t vm_csp;
 
 static int vm_mv_saved_set[BC_MAX_MV_SAVE];
 static L vm_mv_saved_list[BC_MAX_MV_SAVE];
 static uint32_t vm_mv_sp;
-
-/* body -> proto_id cache for closures with no captured env/fenv, invalidated in O(1) via bc_cache_gen */
-static struct {
-	L body;
-	L params;
-	L pkg;
-	uint32_t proto_id;
-	uint32_t gen;
-} bc_body_cache[BC_BODY_CACHE_SZ];
 
 /* Cached builtin & prelude symbols for inline opcodes */
 static L B_CAR, B_CDR, B_CONS, B_NULL, B_NOT, B_CONSP, B_SYMBOLP, B_INTEGERP, B_ATOM, B_LISTP;
@@ -409,6 +417,8 @@ static void bc_pre_gc(void)
 void bc_post_gc(void)
 {
 	uint32_t i;
+	if (!bc_vm)
+		return;
 	for (i = 1; i < bc_nprotos; i++) {
 		if (bc_protos[i].in_use && bc_protos[i].gc_gen != bc_gc_gen) {
 			bc_proto_free(&bc_protos[i]);
@@ -421,6 +431,8 @@ static void bc_mark_roots(void)
 {
 	uint32_t i;
 	int k;
+	if (!bc_vm)
+		return;
 	for (i = 0; i < vm_vsp; i++)
 		gc_mark(vm_stk[i]);
 	for (i = 0; i < vm_csp; i++) {
@@ -4603,6 +4615,8 @@ static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r
 
 static void bc_init(void)
 {
+	if (!bc_vm)
+		bc_vm = (struct bc_vm_state *)ctil_valloc(sizeof *bc_vm);
 	B_CAR = intern("CAR");
 	B_CDR = intern("CDR");
 	B_CONS = intern("CONS");

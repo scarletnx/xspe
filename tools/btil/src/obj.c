@@ -1,6 +1,17 @@
 /* Objects, allocation, symbols, lists, errors.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#if !defined(_WIN32)
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE /* glibc: MAP_ANONYMOUS, MAP_NORESERVE under -std=c99 */
+#endif
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE /* Darwin: MAP_ANON under -std=c99 */
+#endif
+#ifndef __BSD_VISIBLE
+#define __BSD_VISIBLE 1 /* FreeBSD: MAP_ANON under -std=c99 */
+#endif
+#endif
 #include "lisp.h"
 #include "value.h"
 
@@ -19,6 +30,18 @@
 #undef BOOL
 #include <windows.h>
 #define BOOL(c) ((c) ? T : NIL)
+#elif defined(CTIL_POSIX_MMAP)
+#include <sys/mman.h>
+#if defined(MAP_ANONYMOUS)
+#define CTIL_MAP_ANON MAP_ANONYMOUS
+#else
+#define CTIL_MAP_ANON MAP_ANON
+#endif
+#if defined(MAP_NORESERVE)
+#define CTIL_MAP_NORESERVE MAP_NORESERVE
+#else
+#define CTIL_MAP_NORESERVE 0
+#endif
 #endif
 
 /* ---- arena ---------------------------------------------------------------- */
@@ -96,7 +119,7 @@ char *ctil_strdup(const char *s, size_t n)
 	X(K_PKG, pk) \
 	X(K_PVEC, pv)
 
-#ifdef CTIL_WIN32_VALLOC
+#ifdef CTIL_VALLOC_OBJS
 struct ctil_objs *g_objs_p;
 unsigned short *g_obj_file[K_NKINDS];
 unsigned *g_obj_line[K_NKINDS];
@@ -202,7 +225,7 @@ typedef struct {
 
 static field_span g_spans[128];
 static int g_nspans;
-#ifdef CTIL_WIN32_VALLOC
+#ifdef CTIL_VALLOC_OBJS
 /* Kinds with a column of stride 2^s, for conservative stack scanning. */
 static uint32_t scaled_kinds[32];
 #endif
@@ -220,7 +243,7 @@ static void field_span_add(int k, void *p, size_t bytes, size_t size)
 	f->hi = f->lo + bytes;
 	f->size = size;
 	f->k = k;
-#ifdef CTIL_WIN32_VALLOC
+#ifdef CTIL_VALLOC_OBJS
 	if (size > 1 && !(size & (size - 1)))
 		scaled_kinds[CTZ64(size)] |= 1u << k;
 #endif
@@ -242,9 +265,35 @@ static int span_cmp(const void *a, const void *b)
 /* Grow per-kind columns in 4096-slot increments (capped at b->max) so Windows commits only the
  * pages a process actually reaches instead of charging all 1.15 GB of struct ctil_objs upfront. */
 #define WIN_OBJS_COMMIT_STEP 4096u
+/* Lazy virtual-memory arenas (ctil_valloc): reserve with MEM_RESERVE (0 commit charge) and commit
+ * 64 KiB chunks on demand in a lock-free VEH handler when pages are first touched. */
+#define WIN_VALLOC_MAX_ARENAS 128
+#define WIN_VALLOC_COMMIT_CHUNK ((size_t)65536)
+
+struct win_valloc_arena {
+	uintptr_t lo, hi;
+};
+
+static struct win_valloc_arena win_valloc_arenas[WIN_VALLOC_MAX_ARENAS];
+static volatile LONG win_valloc_narenas;
+static volatile LONG win_valloc_lock;
+static PVOID win_valloc_veh_handle;
+
+static void win_valloc_release(void)
+{
+	LONG i, n;
+	if (win_valloc_veh_handle) {
+		RemoveVectoredExceptionHandler(win_valloc_veh_handle);
+		win_valloc_veh_handle = NULL;
+	}
+	n = InterlockedExchange(&win_valloc_narenas, 0);
+	for (i = 0; i < n; i++)
+		VirtualFree((void *)win_valloc_arenas[i].lo, 0, MEM_RELEASE);
+}
 
 static void win_objs_release(void)
 {
+	win_valloc_release();
 	VirtualFree(g_objs_p, 0, MEM_RELEASE);
 }
 
@@ -273,11 +322,10 @@ static size_t win_buf_u64(char *buf, size_t cap, size_t at, uint64_t v)
 #if defined(__GNUC__)
 __attribute__((noreturn))
 #endif
-static void win_valloc_fatal(const char *op, int k, size_t bytes, unsigned long err)
+static void win_valloc_fatal_what(const char *op, const char *what, size_t bytes, unsigned long err, int allow_worker_fail)
 {
 	char msg[256];
 	size_t n = 0;
-	const char *what = (k >= 0 && k < K_NKINDS && g_box[k].what) ? g_box[k].what : "g_objs";
 	HANDLE herr;
 	n = win_buf_str(msg, sizeof msg, n, "ctil: VirtualAlloc ");
 	n = win_buf_str(msg, sizeof msg, n, op);
@@ -288,17 +336,98 @@ static void win_valloc_fatal(const char *op, int k, size_t bytes, unsigned long 
 	n = win_buf_str(msg, sizeof msg, n, " bytes, GetLastError=");
 	n = win_buf_u64(msg, sizeof msg, n, (uint64_t)err);
 	n = win_buf_str(msg, sizeof msg, n, ")\n");
-	if (n > 0)
-		msg[n - 1] = '\0';
-	worker_fail(msg + 6);
-	if (n > 0)
-		msg[n - 1] = '\n';
+	if (allow_worker_fail) {
+		if (n > 0)
+			msg[n - 1] = '\0';
+		worker_fail(msg + 6);
+		if (n > 0)
+			msg[n - 1] = '\n';
+	}
 	herr = GetStdHandle(STD_ERROR_HANDLE);
 	if (herr && herr != INVALID_HANDLE_VALUE) {
 		DWORD wrote = 0;
 		(void)WriteFile(herr, msg, (DWORD)n, &wrote, NULL);
 	}
 	ExitProcess(2);
+}
+
+#if defined(__GNUC__)
+__attribute__((noreturn))
+#endif
+static void win_valloc_fatal(const char *op, int k, size_t bytes, unsigned long err)
+{
+	const char *what = (k >= 0 && k < K_NKINDS && g_box[k].what) ? g_box[k].what : "g_objs";
+	win_valloc_fatal_what(op, what, bytes, err, 1);
+}
+
+static LONG CALLBACK win_valloc_veh(PEXCEPTION_POINTERS ep)
+{
+	EXCEPTION_RECORD *er = ep->ExceptionRecord;
+	uintptr_t addr;
+	LONG i, n;
+	if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2)
+		return EXCEPTION_CONTINUE_SEARCH;
+	addr = (uintptr_t)er->ExceptionInformation[1];
+	n = InterlockedCompareExchange(&win_valloc_narenas, 0, 0);
+	for (i = 0; i < n; i++) {
+		uintptr_t lo = win_valloc_arenas[i].lo;
+		uintptr_t hi = win_valloc_arenas[i].hi;
+		if (addr >= lo && addr < hi) {
+			uintptr_t clo = lo + ((addr - lo) & ~(WIN_VALLOC_COMMIT_CHUNK - 1u));
+			uintptr_t chi = clo + WIN_VALLOC_COMMIT_CHUNK;
+			size_t bytes;
+			if (chi > hi)
+				chi = hi;
+			bytes = (size_t)(chi - clo);
+			if (!VirtualAlloc((void *)clo, bytes, MEM_COMMIT, PAGE_READWRITE))
+				win_valloc_fatal_what("commit", "arena", bytes, GetLastError(), 0);
+			return EXCEPTION_CONTINUE_EXECUTION;
+		}
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void *ctil_valloc(size_t bytes)
+{
+	size_t span;
+	void *p;
+	LONG idx;
+	if (bytes == 0)
+		bytes = 1;
+	span = (bytes + 4095u) & ~(size_t)4095u;
+	if (span < bytes)
+		span = bytes;
+	while (InterlockedCompareExchange(&win_valloc_lock, 1, 0) != 0)
+		SwitchToThread();
+	if (win_valloc_narenas >= WIN_VALLOC_MAX_ARENAS) {
+		InterlockedExchange(&win_valloc_lock, 0);
+		p = VirtualAlloc(NULL, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+		if (!p)
+			win_valloc_fatal_what("reserve+commit", "arena", span, GetLastError(), 1);
+		return p;
+	}
+	if (!win_valloc_veh_handle) {
+		win_valloc_veh_handle = AddVectoredExceptionHandler(1, win_valloc_veh);
+		if (!win_valloc_veh_handle) {
+			InterlockedExchange(&win_valloc_lock, 0);
+			p = VirtualAlloc(NULL, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+			if (!p)
+				win_valloc_fatal_what("reserve+commit", "arena", span, GetLastError(), 1);
+			return p;
+		}
+	}
+	p = VirtualAlloc(NULL, span, MEM_RESERVE, PAGE_READWRITE);
+	if (!p) {
+		unsigned long err = GetLastError();
+		InterlockedExchange(&win_valloc_lock, 0);
+		win_valloc_fatal_what("reserve", "arena", span, err, 1);
+	}
+	idx = win_valloc_narenas;
+	win_valloc_arenas[idx].lo = (uintptr_t)p;
+	win_valloc_arenas[idx].hi = (uintptr_t)p + span;
+	InterlockedIncrement(&win_valloc_narenas);
+	InterlockedExchange(&win_valloc_lock, 0);
+	return p;
 }
 
 static void win_objs_reserve(void)
@@ -340,6 +469,48 @@ static void win_box_commit_to(int k, uint32_t min_slots)
 	}
 	b->committed = target;
 }
+#elif defined(CTIL_POSIX_MMAP)
+void *ctil_valloc(size_t bytes)
+{
+	void *p;
+	if (bytes == 0)
+		bytes = 1;
+	p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | CTIL_MAP_ANON | CTIL_MAP_NORESERVE, -1, 0);
+	if (p == MAP_FAILED) {
+		fprintf(stderr, "ctil: out of memory mapping %zu bytes\n", bytes);
+		exit(2);
+	}
+	return p;
+}
+
+static void posix_objs_release(void)
+{
+	if (g_objs_p) {
+		munmap(g_objs_p, sizeof *g_objs_p);
+		g_objs_p = NULL;
+	}
+}
+
+static void posix_objs_reserve(void)
+{
+	g_objs_p = (struct ctil_objs *)ctil_valloc(sizeof *g_objs_p);
+	atexit(posix_objs_release);
+#define BIND_COLUMNS(k, member) \
+	g_obj_file[k] = g_objs.member.file; \
+	g_obj_line[k] = g_objs.member.line;
+	OBJ_COLUMNS(BIND_COLUMNS)
+#undef BIND_COLUMNS
+}
+#else
+void *ctil_valloc(size_t bytes)
+{
+	void *p = calloc(1, bytes ? bytes : 1);
+	if (!p) {
+		fprintf(stderr, "ctil: out of memory allocating %zu bytes\n", bytes);
+		exit(2);
+	}
+	return p;
+}
 #endif
 #undef OBJ_COLUMNS
 
@@ -366,6 +537,8 @@ static void objs_init(void)
 #endif
 #ifdef CTIL_WIN32_VALLOC
 	win_objs_reserve();
+#elif defined(CTIL_POSIX_MMAP)
+	posix_objs_reserve();
 #endif
 	box_init(K_SYM, "symbol", "CTIL_MAX_SYMBOLS", CTIL_MAX_SYMBOLS);
 	FIELDS(K_SYM, g_objs.sym.nv);
@@ -649,7 +822,7 @@ static void scan_range(const void *from, const void *to)
 		memcpy(&w, p, sizeof w);
 		if (IMMP(w) || w == ABSENT)
 			continue;
-#ifdef CTIL_WIN32_VALLOC
+#ifdef CTIL_VALLOC_OBJS
 		/* With a runtime base the compiler can keep only index * stride over an
 		 * allocation, e.g. the byte offset of a cons while constructing a list.
 		 * Treat it like a candidate index, never as an address to dereference. */

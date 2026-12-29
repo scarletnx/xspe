@@ -3231,54 +3231,84 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 		free(kt);
 	}
 	gi->spill = saved_spill;
-	if (par_out) {
-		if (gi->nscalars > 0) {
-			sb_printf(par_out, "static const struct ctil_gpu_scalar_desc %s_sc[] = {\n", fname);
+	{
+		/* Engine arenas access globals through a lazy runtime pointer, so scalar descriptors taking
+		 * a global/slot address cannot live in a file-scope static const initializer. */
+		int sc_local = 0;
+		if (lowering_engine && gi->nscalars > 0) {
+			for (i = 0; i < (uint32_t)gi->nscalars; i++)
+				if (gi->scalars[i].kind != KS_CAPT) {
+					sc_local = 1;
+					break;
+				}
+		}
+		if (par_out) {
+			if (gi->nscalars > 0 && !sc_local) {
+				sb_printf(par_out, "static const struct ctil_gpu_scalar_desc %s_sc[] = {\n", fname);
+				for (i = 0; i < (uint32_t)gi->nscalars; i++) {
+					const gpu_scalar_info *sc = &gi->scalars[i];
+					if (sc->kind == KS_CAPT)
+						sb_printf(par_out, "\t{ (uint32_t)offsetof(struct %s, %s), %uu, %uu, %uu, %uu, NULL }%s\n", sname,
+							  sc->c_field, sc->size_bytes, sc->signed_val, sc->is_bool, sc->is_float,
+							  i + 1u < (uint32_t)gi->nscalars ? "," : "");
+					else
+						sb_printf(par_out, "\t{ 0u, %uu, %uu, %uu, %uu, (const void *)(%s) }%s\n", sc->size_bytes,
+							  sc->signed_val, sc->is_bool, sc->is_float, sc->c_addr,
+							  i + 1u < (uint32_t)gi->nscalars ? "," : "");
+				}
+				sb_add(par_out, "};\n");
+			}
+			sb_printf(par_out, "static const struct ctil_gpu_kernel_blob %s_blobs[] = {\n", fname);
+			for (i = 0; i < (uint32_t)nblobs; i++)
+				sb_printf(par_out, "\t{ \"%s\", %s_t%u, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, %uu }%s\n",
+					  blobs[i].backend, fname, blobs[i].tid, blobs[i].nwords, needs_int64,
+					  blobs[i].max_params, i + 1u < (uint32_t)nblobs ? "," : "");
+			sb_add(par_out, "};\n\n");
+		}
+		emit(c, "{");
+		c->ind++;
+		if (gi->nbufs > 0) {
+			emit(c, "struct ctil_gpu_buf_desc ctil_bufs_[%d] = {", gi->nbufs);
+			c->ind++;
+			for (i = 0; i < (uint32_t)gi->nbufs; i++) {
+				const gpu_buf_info *b = &gi->bufs[i];
+				uint8_t flags = (uint8_t)((b->read ? CTIL_GPU_BUF_READ : 0u) | (b->write ? CTIL_GPU_BUF_WRITE : 0u) |
+							  (b->slice_n && (b->read || b->write) ? CTIL_GPU_BUF_SLICE_N : 0u));
+				const char *ep_expr = "NULL";
+				if (gpu_epoch_enabled() && !b->write && !b->slice_n &&
+				    (b->kind == KB_GLOBAL || b->kind == KB_SLOT)) {
+					const char *ep = gpu_epoch_for(b->sym, b->kind == KB_SLOT ? b->slot : -1, form);
+					if (ep)
+						ep_expr = fmt("&%s", ep);
+				}
+				emit(c, "{ (void *)(%s), UINT32_C(%ld), %uu, %uu, %uu, %uu, %s }%s", b->c_expr, b->arr_t->n, b->elem_bytes,
+				     b->signed_elem, flags, b->is_float, ep_expr, i + 1u < (uint32_t)gi->nbufs ? "," : "");
+			}
+			c->ind--;
+			emit(c, "};");
+		}
+		if (sc_local) {
+			emit(c, "struct ctil_gpu_scalar_desc ctil_sc_[%d] = {", gi->nscalars);
+			c->ind++;
 			for (i = 0; i < (uint32_t)gi->nscalars; i++) {
 				const gpu_scalar_info *sc = &gi->scalars[i];
 				if (sc->kind == KS_CAPT)
-					sb_printf(par_out, "\t{ (uint32_t)offsetof(struct %s, %s), %uu, %uu, %uu, %uu, NULL }%s\n", sname,
-						  sc->c_field, sc->size_bytes, sc->signed_val, sc->is_bool, sc->is_float,
-						  i + 1u < (uint32_t)gi->nscalars ? "," : "");
+					emit(c, "{ (uint32_t)offsetof(struct %s, %s), %uu, %uu, %uu, %uu, NULL }%s", sname,
+					     sc->c_field, sc->size_bytes, sc->signed_val, sc->is_bool, sc->is_float,
+					     i + 1u < (uint32_t)gi->nscalars ? "," : "");
 				else
-					sb_printf(par_out, "\t{ 0u, %uu, %uu, %uu, %uu, (const void *)(%s) }%s\n", sc->size_bytes,
-						  sc->signed_val, sc->is_bool, sc->is_float, sc->c_addr,
-						  i + 1u < (uint32_t)gi->nscalars ? "," : "");
+					emit(c, "{ 0u, %uu, %uu, %uu, %uu, (const void *)(%s) }%s", sc->size_bytes,
+					     sc->signed_val, sc->is_bool, sc->is_float, sc->c_addr,
+					     i + 1u < (uint32_t)gi->nscalars ? "," : "");
 			}
-			sb_add(par_out, "};\n");
+			c->ind--;
+			emit(c, "};");
 		}
-		sb_printf(par_out, "static const struct ctil_gpu_kernel_blob %s_blobs[] = {\n", fname);
-		for (i = 0; i < (uint32_t)nblobs; i++)
-			sb_printf(par_out, "\t{ \"%s\", %s_t%u, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, %uu }%s\n",
-				  blobs[i].backend, fname, blobs[i].tid, blobs[i].nwords, needs_int64,
-				  blobs[i].max_params, i + 1u < (uint32_t)nblobs ? "," : "");
-		sb_add(par_out, "};\n\n");
+		emit(c, "struct ctil_gpu_kernel_desc ctil_kd_ = { %s, %du, %s, %du, %s, 1u, %du, 1u, %s_blobs, %du, %s };",
+		     gi->nbufs > 0 ? "ctil_bufs_" : "NULL", gi->nbufs,
+		     gi->nscalars > 0 ? (sc_local ? "ctil_sc_" : fmt("%s_sc", fname)) : "NULL", gi->nscalars,
+		     u_dec_lit(pf_sum_ops(pf)), needs_int64, fname, nblobs, u_lit(multi_target ? 0 : gpu_lat));
 	}
-	emit(c, "{");
-	c->ind++;
-	if (gi->nbufs > 0) {
-		emit(c, "struct ctil_gpu_buf_desc ctil_bufs_[%d] = {", gi->nbufs);
-		c->ind++;
-		for (i = 0; i < (uint32_t)gi->nbufs; i++) {
-			const gpu_buf_info *b = &gi->bufs[i];
-			uint8_t flags = (uint8_t)((b->read ? CTIL_GPU_BUF_READ : 0u) | (b->write ? CTIL_GPU_BUF_WRITE : 0u) |
-						  (b->slice_n && (b->read || b->write) ? CTIL_GPU_BUF_SLICE_N : 0u));
-			const char *ep_expr = "NULL";
-			if (gpu_epoch_enabled() && !b->write && !b->slice_n &&
-			    (b->kind == KB_GLOBAL || b->kind == KB_SLOT)) {
-				const char *ep = gpu_epoch_for(b->sym, b->kind == KB_SLOT ? b->slot : -1, form);
-				if (ep)
-					ep_expr = fmt("&%s", ep);
-			}
-			emit(c, "{ (void *)(%s), UINT32_C(%ld), %uu, %uu, %uu, %uu, %s }%s", b->c_expr, b->arr_t->n, b->elem_bytes,
-			     b->signed_elem, flags, b->is_float, ep_expr, i + 1u < (uint32_t)gi->nbufs ? "," : "");
-		}
-		c->ind--;
-		emit(c, "};");
-	}
-	emit(c, "struct ctil_gpu_kernel_desc ctil_kd_ = { %s, %du, %s, %du, %s, 1u, %du, 1u, %s_blobs, %du, %s };",
-	     gi->nbufs > 0 ? "ctil_bufs_" : "NULL", gi->nbufs, gi->nscalars > 0 ? fmt("%s_sc", fname) : "NULL", gi->nscalars,
-	     u_dec_lit(pf_sum_ops(pf)), needs_int64, fname, nblobs, u_lit(multi_target ? 0 : gpu_lat));
 	if (multi_target) {
 		emit(c, "switch (CTIL_PASSPLAN_PICK(%s, &ctil_kd_, %s, %s, %s, %uu)) {",
 		     nv, u_dec_lit(cpu_small_mc), u_dec_lit(cpu_wrk_start_mc), u_dec_lit(cpu_wrk_per_mc), wrk_avail);
