@@ -6021,52 +6021,62 @@ uint64_t CTIL_N(host_rec_pending_pc)(void) { return code_chain.pending_pc; }
 uint32_t CTIL_N(host_rec_pending_gen)(void) { return code_chain.pending_gen; }
 #endif
 
+#if defined(__x86_64__)
+typedef uint32_t (__attribute__((sysv_abi)) *code_chain_fn)(void *, uint8_t *, void *);
+#else
+typedef uint32_t (*code_chain_fn)(void *, uint8_t *, void *);
+#endif
+
+static CTIL_COLD_FN void code_runner_register(void)
+{
+	AcquireSRWLockExclusive(&code_link_lock);
+	__atomic_store_n(&code_runners, code_runners + 1, __ATOMIC_RELEASE);
+	ReleaseSRWLockExclusive(&code_link_lock);
+	code_runner = 1;
+}
+
+static CTIL_COLD_FN uint32_t code_run_chain_fastmem(code_chain_fn fn, void *cpu, uint8_t *mem)
+{
+	volatile int prev_armed = fastmem_armed;
+	jmp_buf prev_env;
+	uint32_t r;
+	if (prev_armed)
+		memcpy(&prev_env, &fastmem_env, sizeof prev_env);
+	fastmem_armed = 1;
+	code_inside++;
+	if (setjmp(fastmem_env) != 0) {
+		code_inside--;
+		fastmem_armed = prev_armed;
+		if (prev_armed)
+			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+		return CODE_FULL;
+	}
+#if defined(_M_AMD64) || defined(__x86_64__)
+	/* Zero _JUMP_BUFFER.Frame so UCRT longjmp restores registers directly without RtlUnwindEx across JIT frames. */
+	((_JUMP_BUFFER *)(void *)&fastmem_env)->Frame = 0;
+#endif
+	r = fn(cpu, mem, &code_chain);
+	code_inside--;
+	fastmem_armed = prev_armed;
+	if (prev_armed)
+		memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+	return r;
+}
+
 static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t *mem)
 {
-#if defined(__x86_64__)
-	uint32_t (__attribute__((sysv_abi)) *fn)(void *, uint8_t *, void *);
-#else
-	uint32_t (*fn)(void *, uint8_t *, void *);
-#endif
+	code_chain_fn fn;
 	void *p = code_base + entry;
-	if (!code_runner) {
-		AcquireSRWLockExclusive(&code_link_lock);
-		__atomic_store_n(&code_runners, code_runners + 1, __ATOMIC_RELEASE);
-		ReleaseSRWLockExclusive(&code_link_lock);
-		code_runner = 1;
-	}
+	if (!code_runner)
+		code_runner_register();
 	code_chain.total = 0;
 	code_chain.left = left;
 	code_chain.last = 0;
 	code_chain.native = 0;
 	code_chain.probed = 0;
 	memcpy(&fn, &p, sizeof fn);
-	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE)) {
-		volatile int prev_armed = fastmem_armed;
-		jmp_buf prev_env;
-		uint32_t r;
-		if (prev_armed)
-			memcpy(&prev_env, &fastmem_env, sizeof prev_env);
-		fastmem_armed = 1;
-		code_inside++;
-		if (setjmp(fastmem_env) != 0) {
-			code_inside--;
-			fastmem_armed = prev_armed;
-			if (prev_armed)
-				memcpy(&fastmem_env, &prev_env, sizeof prev_env);
-			return CODE_FULL;
-		}
-#if defined(_M_AMD64) || defined(__x86_64__)
-		/* Zero _JUMP_BUFFER.Frame so UCRT longjmp restores registers directly without RtlUnwindEx across JIT frames. */
-		((_JUMP_BUFFER *)(void *)&fastmem_env)->Frame = 0;
-#endif
-		r = fn(cpu, mem, &code_chain);
-		code_inside--;
-		fastmem_armed = prev_armed;
-		if (prev_armed)
-			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
-		return r;
-	}
+	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE))
+		return code_run_chain_fastmem(fn, cpu, mem);
 	code_inside++;
 	{
 		uint32_t r = fn(cpu, mem, &code_chain);

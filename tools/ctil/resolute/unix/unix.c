@@ -6729,45 +6729,54 @@ uint64_t CTIL_N(host_rec_pending_pc)(void) { return code_chain.pending_pc; }
 uint32_t CTIL_N(host_rec_pending_gen)(void) { return code_chain.pending_gen; }
 #endif
 
+static CTIL_COLD_FN void code_runner_register(void)
+{
+	pthread_mutex_lock(&code_link_lock);
+	REC_ATOMIC_STORE(&code_runners, code_runners + 1, __ATOMIC_RELEASE);
+	pthread_mutex_unlock(&code_link_lock);
+	code_runner = 1;
+}
+
+static CTIL_COLD_FN uint32_t code_run_chain_fastmem(uint32_t (*fn)(void *, uint8_t *, void *), void *cpu, uint8_t *mem)
+{
+	volatile int prev_armed = fastmem_armed;
+	sigjmp_buf prev_env;
+	uint32_t ran;
+	if (prev_armed)
+		memcpy(&prev_env, &fastmem_env, sizeof prev_env);
+	fastmem_armed = 1;
+	code_inside++;
+	if (sigsetjmp(fastmem_env, 1) != 0) {
+		code_inside--;
+		fastmem_armed = prev_armed;
+		if (prev_armed)
+			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+		return CODE_FULL;
+	}
+	ran = fn(cpu, mem, &code_chain);
+	code_inside--;
+	fastmem_armed = prev_armed;
+	if (prev_armed)
+		memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+	return ran;
+}
+
 /* the block at ENTRY and the blocks its exits link to, within LEFT instructions, MEM their membase -> those run */
 static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t *mem)
 {
 	uint32_t ran;
 	uint32_t (*fn)(void *, uint8_t *, void *);
 	void *p = code_base + entry;
-	if (!code_runner) {
-		pthread_mutex_lock(&code_link_lock);
-		REC_ATOMIC_STORE(&code_runners, code_runners + 1, __ATOMIC_RELEASE);
-		pthread_mutex_unlock(&code_link_lock);
-		code_runner = 1;
-	}
+	if (__builtin_expect(!code_runner, 0))
+		code_runner_register();
 	code_chain.total = 0;
 	code_chain.left = left;
 	code_chain.last = 0;
 	code_chain.native = 0;
 	code_chain.probed = 0;
 	memcpy(&fn, &p, sizeof fn);
-	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE)) {
-		volatile int prev_armed = fastmem_armed;
-		sigjmp_buf prev_env;
-		if (prev_armed)
-			memcpy(&prev_env, &fastmem_env, sizeof prev_env);
-		fastmem_armed = 1;
-		code_inside++;
-		if (sigsetjmp(fastmem_env, 1) != 0) {
-			code_inside--;
-			fastmem_armed = prev_armed;
-			if (prev_armed)
-				memcpy(&fastmem_env, &prev_env, sizeof prev_env);
-			return CODE_FULL;
-		}
-		ran = fn(cpu, mem, &code_chain);
-		code_inside--;
-		fastmem_armed = prev_armed;
-		if (prev_armed)
-			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
-		return ran;
-	}
+	if (__builtin_expect(__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE) != 0, 0))
+		return code_run_chain_fastmem(fn, cpu, mem);
 	code_inside++;
 	ran = fn(cpu, mem, &code_chain);
 	code_inside--;
