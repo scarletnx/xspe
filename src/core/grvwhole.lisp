@@ -810,6 +810,7 @@
     (let ((size (gw-try p)) (most *gw-h*) (over 0) (y 0) (h 0))
       (declare (type u32 size over y) (type s64 most h))
       (when (or (= size +grv-none+) (< most 1)) (return-from gw-wrapped +grv-none+))
+      (when (= most 1) (return-from gw-wrapped (gw-const 0))) ; the power is 1, and nothing is left
       (setq over (gw-over-power p))
       (when (= over +grv-none+) (return-from gw-wrapped over))
       (setq y (gw-try a) h (if (< *gw-l* 0) (- most 1) (min *gw-h* (- most 1))))

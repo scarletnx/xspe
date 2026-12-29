@@ -37,6 +37,8 @@
 (defconstant +sxf-r-constants+ 5 "it has more constants than there is room for")
 (defconstant +sxf-r-full+ 6 "the graph is full")
 (defconstant +sxf-r-leaves+ 7 "it reads more words and texels than there is room for")
+(defconstant +sxf-r-deep+ 8 "a constant of it has more numbers waiting for each other than SXF-CONSTANT keeps")
+(defconstant +sxf-stack+ 16 "those that it keeps")
 
 (declaim (type u32 *sxf-apart-w* *sxf-apart-h* *sxf-aparts*))
 (defparameter *sxf-apart-w* 0 "the picture apart as a texture, unit 3: its width and its height, powers of two")
@@ -61,7 +63,7 @@
   "how each constant is worked out, a stack: 0 V the number V, 1 K the block's word K, 2 and more a word on the two on top")
 (core::define-grv-tables u32 0
   (*sxf-live* :nodes "1: the pixel's colour or its place needs it")
-  (*sxf-even* :nodes "1: it is the same for all of a draw's pixels, 2: not")
+  (*sxf-even* :nodes "1: it is the same for all of a draw's pixels, 2: not, 3: it is, and its constant is made")
   (*sxf-leaf-of* :nodes "the number of the leaf that it is, + 1"))
 
 (defun sxf-refuse (why kind value)
@@ -92,7 +94,7 @@
                       ((= k (isel::grv-kind "const")) t)
                       (t (and (/= 0 (the u32 (sxf-even-kinds k (n) n))) (sxf-even-p (sxf-arg x 0)) (sxf-even-p (sxf-arg x 1)))))
                 1 2))))
-  (= (aref *sxf-even* x) 1))
+  (/= (logand (aref *sxf-even* x) 1) 0))
 
 (defun sxf-put (a b)
   (declare (type u32 a b))
@@ -115,8 +117,11 @@
   "what was put since the last constant is one more -> its number"
   (if (= *sxf-nconstants* +sxf-constants+)
       (sxf-refuse +sxf-r-constants+ 0 *sxf-nconstants*)
-      (let ((n *sxf-nconstants*))
-        (declare (type u32 n))
+      (let ((n *sxf-nconstants*) (deep 0))
+        (declare (type u32 n deep))
+        (loop for i of-type u32 from (aref *sxf-code-at* n) below *sxf-ncode* by 2 do
+          (setq deep (if (< (aref *sxf-code* i) 2) (+ deep 1) (- deep 1)))
+          (when (> deep +sxf-stack+) (sxf-refuse +sxf-r-deep+ 0 deep)))
         (setq *sxf-nconstants* (+ n 1))
         (setf (aref *sxf-code-at* (+ n 1)) *sxf-ncode*)
         n)))
@@ -134,8 +139,8 @@
                (if (or (= even isel::+grv-none+) (= (sxf-put-moved (if (= even b) a b) place) 0)) 0
                    (progn (sxf-put-even even) (sxf-put 2 0) 1)))))))
 
-(defvar *sxf-stack* (make-array 16 :element-type 'u32 :initial-element 0))
-(declaim (type (simple-array u32 (16)) *sxf-stack*))
+(defvar *sxf-stack* (make-array #.+sxf-stack+ :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u32 (#.+sxf-stack+)) *sxf-stack*))
 (defmacro sxf-constant (code from to read)
   "the number that the words FROM to TO of CODE work out, (READ k) the block's word K"
   `(let ((i ,from) (top 0))
@@ -144,11 +149,11 @@
        (let ((op (aref ,code i)) (v (aref ,code (+ i 1))))
          (declare (type u32 op v))
          (if (< op 2)
-             (setf (aref *sxf-stack* (logand top 15)) (if (= op 0) v (,read v)) top (+ top 1))
-             (let ((a (aref *sxf-stack* (logand (- top 2) 15))) (b (aref *sxf-stack* (logand (- top 1) 15))))
+             (setf (aref *sxf-stack* (logand top ,(1- +sxf-stack+))) (if (= op 0) v (,read v)) top (+ top 1))
+             (let ((a (aref *sxf-stack* (logand (- top 2) ,(1- +sxf-stack+)))) (b (aref *sxf-stack* (logand (- top 1) ,(1- +sxf-stack+)))))
                (declare (type u32 a b))
                (setq top (- top 1))
-               (setf (aref *sxf-stack* (logand (- top 1) 15))
+               (setf (aref *sxf-stack* (logand (- top 1) ,(1- +sxf-stack+)))
                      (case op
                        (2 (wrap 32 (+ a b))) (3 (wrap 32 (- a b))) (4 (wrap 32 (* a b))) (5 (logand a b)) (6 (logior a b)) (7 (logxor a b))
                        (8 (if (< b 32) (wrap 32 (ash a b)) 0)) (9 (if (< b 32) (ash a (- b)) 0))
@@ -230,7 +235,7 @@
   (declare (type u32 i))
   (let* ((at (aref *sxf-at* i)) (y (sxf-number at)))
     (declare (type u32 at y))
-    (when (and (= *sxf-why* 0) (> (min core::*gw-h* (the s64 (ash *sx-chunk-words* (aref *sxf-of* i)))) (ash +sxf-limit+ -1))) (sxf-refuse +sxf-r-number+ (aref isel::*grv-kind* at) core::+grv-whole-r-range+))
+    (when (and (= *sxf-why* 0) (>= (min core::*gw-h* (the s64 (- (ash *sx-chunk-words* (aref *sxf-of* i)) 1))) (ash +sxf-limit+ -1))) (sxf-refuse +sxf-r-number+ (aref isel::*grv-kind* at) core::+grv-whole-r-range+))
     y))
 
 (defun sxf-mark (n)
