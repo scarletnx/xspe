@@ -1285,6 +1285,9 @@
   (predefine "__ORDER_LITTLE_ENDIAN__" "1234")
   (predefine "__ORDER_BIG_ENDIAN__" "4321")
   (predefine "__xspe_cc__" "1")
+  (if (or (tg-darwin-p tg) (and (tg-win-p tg) (= (tg-size-ptr tg) 4)))
+      (tt-define "__USER_LABEL_PREFIX__ _")
+      (tt-define "__USER_LABEL_PREFIX__ "))
   ;; [C23] 6.10.10.4: no <complex.h>, as ppmath.lisp says
   (predefine "__STDC_NO_COMPLEX__" "1")
   (if (= (tg-big-endian tg) 1) (predefine "__BYTE_ORDER__" "4321") (predefine "__BYTE_ORDER__" "1234"))

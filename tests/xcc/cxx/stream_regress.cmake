@@ -4316,5 +4316,109 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch32 expected exit 42, got ${st}")
         endif()
+
+        # 49. Batch 33: __USER_LABEL_PREFIX__, return-type deduction on explicit specs/insts,
+        #     non-inline explicit fn template specializations, out-of-line abbreviated member templates,
+        #     and partial ordering of dependent class-template params vs concrete typedefs
+        file(WRITE "${OUT}/cxx_batch33.h" [=[
+#define B33_STR2(x) #x
+#define B33_STR(x) B33_STR2(x)
+extern "C" int b33_asm_real() __asm(B33_STR(__USER_LABEL_PREFIX__) "b33_asm_target");
+
+template<typename T> struct B33Box { T v; };
+struct B33Holder {
+    B33Box<int> ib{10};
+    B33Box<long> lb{5};
+    template<typename T> B33Box<T> &Get();
+};
+
+struct B33Parser {
+    int vals[2] = { 3, 4 };
+    int idx = 0;
+    template<typename T> T Pop();
+};
+template<> inline int B33Parser::Pop() { return vals[idx++]; }
+
+struct B33Repo {
+    template<typename T> using Handle = B33Box<T>;
+    template<typename T> using Set = B33Box<Handle<T>>;
+    struct Table {
+        Set<int> si{{6}};
+        template<typename T> Set<T> &Pick();
+    };
+    Table tab;
+};
+
+struct B33Emitter {
+    template<typename Dst, typename Src> Dst BitCast(Src s);
+};
+
+struct B33Svc {
+    int base = 2;
+    int load(int x, auto &&fn);
+};
+
+template<typename Traits>
+struct B33Dev {
+    int scale = Traits::k;
+    int walk(int x, auto f1, auto f2);
+};
+template<typename Traits>
+int B33Dev<Traits>::walk(int x, auto f1, auto f2) {
+    return scale + f1(x) + f2(x);
+}
+struct B33Traits { static constexpr int k = 3; };
+
+namespace b33_po {
+template<class Tag, class T> struct ErrInfo { T v; };
+struct TagA {};
+typedef ErrInfo<TagA, int> InfoA;
+template<class E, class Tag, class T> int set_info(const E &, const ErrInfo<Tag, T> &);
+template<class E> int set_info(const E &e, const InfoA &a) { return e.x + a.v; }
+struct Exc { int x; };
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch33_tu2.cpp" [=[
+#include "cxx_batch33.h"
+extern "C" int b33_asm_target() { return 2; }
+template<typename T> B33Box<T> &B33Holder::Get() { return ib; }
+template B33Box<int> &B33Holder::Get();
+template<> B33Repo::Set<int> &B33Repo::Table::Pick() { return si; }
+template<> int B33Emitter::BitCast<int, float>(float f) { return (int)f; }
+]=])
+        file(WRITE "${OUT}/cxx_batch33_tu1.cpp" [=[
+#include "cxx_batch33.h"
+int B33Svc::load(int x, auto &&fn) { return base + fn(x); }
+int main() {
+    int r = 0;
+    r += b33_asm_real();                           // 2
+    B33Holder h;
+    r += h.Get<int>().v;                           // 10 -> 12
+    B33Parser p;
+    r += p.Pop<int>();                             // 3  -> 15
+    B33Repo repo;
+    repo.tab.si.v.v = 6;
+    r += repo.tab.Pick<int>().v.v;                 // 6  -> 21
+    B33Emitter em;
+    r += em.BitCast<int, float>(4.0f);             // 4  -> 25
+    B33Svc svc;
+    r += svc.load(3, [](int a) { return a + 1; }); // 2 + 4 = 6 -> 31
+    B33Dev<B33Traits> dev;
+    r += dev.walk(2, [](int a) { return a; }, [](int a) { return a + 1; }); // 3 + 2 + 3 = 8 -> 39
+    b33_po::Exc ex{1};
+    r += b33_po::set_info(ex, b33_po::InfoA{2});   // 1 + 2 = 3 -> 42
+    return r;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch33_tu2.o"
+                        "${OUT}/cxx_batch33_tu2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch33_tu1.o"
+                        "${OUT}/cxx_batch33_tu1.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch33_tu1.o" "${OUT}/cxx_batch33_tu2.o"
+                        -o "${OUT}/cxx_batch33" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch33" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch33 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
