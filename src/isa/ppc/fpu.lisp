@@ -52,6 +52,11 @@
 (deffloat-mode ppu :fpscr
   :formats (:f32 :f64)
   :control (fpscr (rn 0 2))
+  ;; the rounding modes alone in an HLE, which drops what an operation records (FP-FLAGS). In an MLE also the non-IEEE mode
+  ;; and the enables, which say what an exception writes. An LLE has the registers whole
+  :depends ((:hle (fpscr (rn 0 2)) (vscr (nj 16 1)))
+            (:mle (fpscr (rn 0 2) (ni 2 1) (enables 3 5)) (vscr (nj 16 1)))
+            (:lle (fpscr t) (vscr t)))
   :rounding (:rne :rtz :rup :rdn :field (0 2) :codes (:rne :rtz :rup :rdn))
   :nan-rule :first-operand
   :default-nan ((:f32 . #x7FC00000) (:f64 . #x7FF8000000000000))

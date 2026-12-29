@@ -16,6 +16,7 @@
 ;;      ctr, and in the line of the loop that writes it, called by bl, whose
 ;;      exits link with no key test. Each turn runs the new word, the blocks of
 ;;      other lines stay, and an icbi of a line no block holds drops nothing.
+;;      Both again in another rounding mode, whose blocks have keys of their own.
 ;;   5. A line and the OS (os-code-gone) told before one drop, in both orders:
 ;;      every block goes. A line alone: the blocks of other lines stay.
 ;;   6. Translations under way: a line marks those whose block may reach it and
@@ -264,15 +265,18 @@
   (mem-write 32 +stop+ 0)
   where)
 
-(defun run-smc (label where)
-  (declare (type u32 where))
+(defun run-smc (label where &optional (rn 0))
+  "RN: the rounding mode it runs in, whose blocks have keys of their own (block.lisp, REC-KEY-IN-MODE)"
+  (declare (type u32 where rn))
   (smc-load where)
   (reset-cpu *a* +org+)
+  (setf (ppu-fpscr *a*) rn)
   (setf (aref (ppu-gpr *a*) 29) where (aref (ppu-gpr *a*) 30) 5)
   (ppu-run *a* +stop+ 10000)
   (smc-load where)
   (rec-reset)
   (reset-cpu *b* +org+)
+  (setf (ppu-fpscr *b*) rn)
   (setf (aref (ppu-gpr *b*) 29) where (aref (ppu-gpr *b*) 30) 5)
   (let ((gone *rec-lines-gone*) (resets *rec-gen*))
     (declare (type u64 gone) (type u32 resets))
@@ -345,6 +349,8 @@
 (define-entry main "main" ()
   (run-smc "a word written in a line of its own" +slot+)
   (run-smc "a word written in the line of its writer" (+ +org+ 12))
+  (run-smc "the first, rounding toward zero" +slot+ 1)
+  (run-smc "the second, rounding toward zero" (+ +org+ 12) 1)
   (gone-order "a line told of" 1 0 0)
   (gone-order "the OS, then a line" 1 1 0)
   (gone-order "a line, then the OS" 1 0 1)
