@@ -161,18 +161,17 @@
 ;; Per-core L0 fetch and data page caches (excluded from save states via define-run-variables).
 ;; Indexed by a 4-bit hash of MPIDR_EL1 (Aff0 ^ Aff1): two CPU objects with the same MPIDR in one
 ;; program share a slot, so a multi-core machine must give each core a distinct MPIDR.
-;; Fetch cache: 1 page per core. Data caches: 64 direct-mapped 4 KiB pages per core, separate tags
-;; for reads and writes (matching the 64-entry TLB; measured over 200 Switch LLE frames: 1/4/16/32/64
+;; Fetch and data caches: 64 direct-mapped 4 KiB pages per core, separate tags for fetches, reads
+;; and writes (matching the 64-entry TLB; measured over 200 Switch LLE frames: 1/4/16/32/64
 ;; slots give 57.5/76.1/88.9/92.3/94.8% read hits and 86.9/92.9/96.3/97.2/97.4% write hits).
 ;; Only non-faulting Normal-memory MMU-on stage-1 translations are cached; Device pages are never cached.
 (defconstant +a64-core-slots+ 16)
 (defconstant +a64-data-slots+ 64)
 (defconstant +a64-data-total+ 1024) ; 16 cores * 64 slots
-(declaim (type (simple-array (unsigned-byte 64) (16)) *a64-fetch-tag* *a64-fetch-pa*)
-         (type (simple-array (unsigned-byte 64) (1024)) *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa*)
+(declaim (type (simple-array (unsigned-byte 64) (1024)) *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa*)
          (type u32 *a64-excl-mask*))
-(defparameter *a64-fetch-tag* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *a64-fetch-pa* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-fetch-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *a64-fetch-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-dr-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-dr-pa* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *a64-dw-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -210,7 +209,7 @@
 
 (defun a64-fetch-flush-all ()
   "invalidate every core's L0 instruction fetch page cache"
-  (dotimes (i +a64-core-slots+) (setf (aref *a64-fetch-tag* i) 0))
+  (dotimes (i +a64-data-total+) (setf (aref *a64-fetch-tag* i) 0))
   nil)
 
 (defun a64-data-flush-all ()
@@ -231,9 +230,9 @@
   (let* ((slot (a64-core-slot cpu))
          (base (ash slot 6)))
     (declare (type u32 slot base))
-    (setf (aref *a64-fetch-tag* slot) 0)
     (dotimes (i 64)
       (setf (aref (a64-tlb-va cpu) i) 0
+            (aref *a64-fetch-tag* (+ base i)) 0
             (aref *a64-dr-tag* (+ base i)) 0
             (aref *a64-dw-tag* (+ base i)) 0)))
   nil)
@@ -661,20 +660,20 @@
   "the instruction at PC: a PC alignment fault, or the translated fetch -> the word; on a
    fault the exception is pending (A64-EXC) and the word 0"
   (declare (type a64 cpu) (type (unsigned-byte 64) pc))
-  (let* ((slot (a64-core-slot cpu))
+  (let* ((idx (logior (ash (a64-core-slot cpu) 6) (logand (ash pc -12) 63)))
          (key (logior (logand pc #xFFFFFFFFFFFFF000)
                       (ash (logand pc 3) 4)
                       (ash (a64-el cpu) 2)
                       1)))
-    (declare (type u32 slot) (type u64 key))
-    (if (= (aref *a64-fetch-tag* slot) key)
-        (let* ((e (aref *a64-fetch-pa* slot))
+    (declare (type u32 idx) (type u64 key))
+    (if (= (aref *a64-fetch-tag* idx) key)
+        (let* ((e (aref *a64-fetch-pa* idx))
                (pa (logior (logand e #xFFFFFFFFF000) (logand pc #xFFC))))
           (declare (type u64 e pa))
           (if (/= (bit-at e 49) 0)
               (wmem-read 32 pa :le)
               (a64-unless-plain (a64-bus-read32 pa (bit-at e 48)))))
-        (a64-unless-plain (a64-fetch-miss cpu pc slot key)))))
+        (a64-unless-plain (a64-fetch-miss cpu pc idx key)))))
 
 (defun a64-dc-zva (cpu va)
   "DC ZVA: the 64-byte block holding VA zeroed (DCZID_EL0's 2^4 words), as one write
