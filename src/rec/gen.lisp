@@ -3632,7 +3632,8 @@
   (defun seeded-emit (seeds emit)
     "EMIT, a seeded variant's forms, behind the test of its seeds (emit.lisp,
      REC-SEED-CHECK and REC-SEED-JOIN): each (slot, dword) group tested as
-     ((dword & mask) == expect), sharing one interpreter fallback"
+     ((dword & mask) == expect), sharing one interpreter fallback. The host's float mode of the plan is set in EMIT, not
+     before: where the fallback stands in line, the test and it run in the chain's mode"
     (let ((sds (mapcar #'cdr seeds)) (groups nil))
       (dolist (sd sds)
         (destructuring-bind (slot pos width value) sd
@@ -3997,7 +3998,7 @@
                                       (fold-gw (and can-fold (fourth add-imm)))
                                       (fold-rz (and can-fold (fifth add-imm)))
                                       (fold-wz (and can-fold (sixth add-imm)))
-                                      (body (if seeds (seeded-emit seeds emit) emit))
+                                      (body (if seeds (seeded-emit seeds (append mode-pre emit)) (append mode-pre emit)))
                                       (writes-slot (or (some (lambda (w) (member (caar w) '(:slot :field))) (third v))
                                                        (and fallback
                                                             (some (lambda (w) (member (caar w) '(:slot :field)))
@@ -4015,7 +4016,6 @@
                                          ,@(first ordered)
                                          ,@(and contract '((setq *rec-contract-natives* (+ *rec-contract-natives* 1))))
                                          ,@(and (variant-vec-p v) '((rec-vec-begin)))
-                                         ,@mode-pre
                                          ,@(if fold-rd
                                                `((if (and (= *rec-aot* 0) (rec-const-sure-p)
                                                           ,@(when fold-rz `((/= ,fold-rn ,fold-rz)))
@@ -4068,8 +4068,7 @@
                                      (rec-begin-insn)
                                      ,@(first ordered)
                                      ,@(and (variant-vec-p v) '((rec-vec-begin)))
-                                     ,@mode-pre
-                                     ,@(if seeds (seeded-emit seeds emit) emit)
+                                     ,@(if seeds (seeded-emit seeds (append mode-pre emit)) (append mode-pre emit))
                                      ,@(second ordered))
                                    t))))
              (t nil)))))))
