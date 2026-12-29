@@ -346,6 +346,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/flagbits.lisp
     ${PROJECT_SOURCE_DIR}/src/core/flagform.lisp
     ${PROJECT_SOURCE_DIR}/src/core/lanebits.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/fpsingle.lisp
     ${PROJECT_SOURCE_DIR}/src/core/crypto/aes.lisp
     ${PROJECT_SOURCE_DIR}/src/core/crypto/crc.lisp
     ${PROJECT_SOURCE_DIR}/src/core/undef.lisp
@@ -448,6 +449,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/fnan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/ffnan.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/hostmode.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/fpflags.lisp
     ${PROJECT_SOURCE_DIR}/src/core/floatprove.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp
