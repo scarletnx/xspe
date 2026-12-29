@@ -2,15 +2,19 @@
 # LoongArch (src/isa/loongarch): encoding coverage and encoder round-trip
 # (loongarch_enc), integer/memory/atomic/system semantics (loongarch_sem),
 # floating-point semantics (loongarch_fpu; loongarch_fpnan: NaN operands and
-# FCSR0), assembled program evaluated and
-# lowered to C99 (loongarch_prog, lower_loongarch), cost model (loongarch_cost),
-# and LA32 32-bit model (loongarch_la32). Checking gen/opcodes.lisp against
+# FCSR0), the LSX and LASX vector instructions (loongarch_vec, loongarch_lasx,
+# loongarch_vecfp; vectab.lisp is their table for generators and their runner),
+# assembled program evaluated and lowered to C99 (loongarch_prog,
+# lower_loongarch), cost model (loongarch_cost), and LA32 32-bit model (loongarch_la32). Checking gen/opcodes.lisp against
 # tools/isagen/loongarch.lisp is loongarch_regen (with -DXSPE_REGEN=ON).
 set(la_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(loongarch_enc ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/enc.lisp)
 xspe_eval_test(loongarch_sem ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/sem.lisp)
 xspe_eval_test(loongarch_fpu ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/fpu.lisp)
 xspe_eval_test(loongarch_fpnan ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/fpnan.lisp)
+xspe_eval_test(loongarch_vec ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/vectab.lisp ${la_t}/vec.lisp)
+xspe_eval_test(loongarch_lasx ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/vectab.lisp ${la_t}/lasx.lisp)
+xspe_eval_test(loongarch_vecfp ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/vectab.lisp ${la_t}/vecfp.lisp)
 xspe_eval_test(loongarch_prog ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/prog.lisp ${la_t}/run.lisp)
 xspe_lower_test(loongarch ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/prog.lisp)
 xspe_eval_test(loongarch_cost ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/cost.lisp)
