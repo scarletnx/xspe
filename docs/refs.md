@@ -7140,11 +7140,28 @@ documents, read for facts.
 - **[QEMU]** (above) gives `target/loongarch/insns.decode` and
   `target/loongarch/tcg/insn_trans/*.c.inc` (GPL-2.0-or-later):
   `tools/isagen/loongarch.lisp` generates `src/isa/loongarch/gen/opcodes.lisp`
-  (1,723 encodings: 357 scalar + 1,366 LSX/LASX vector) from them. The
+  (1,723 encodings: 357 scalar + 1,366 LSX/LASX vector) from them; binutils
+  2.44's `opcodes/loongarch-opc.c` ([BINUTILS]) gives 182 more, of LVZ, LBT
+  and XVHSELI.D. The
   meanings of the LSX and LASX instructions, which [LAREF] Volume 1 does not
   hold, are those of its `tcg/vec_helper.c` and
   `tcg/insn_trans/trans_vec.c.inc`; the FP NaN, Cause/Flags and trap rules
-  those of `tcg/fpu_helper.c` (all GPL-2.0-or-later).
+  those of `tcg/fpu_helper.c` (all GPL-2.0-or-later). The system build's
+  CSRs, TLB, exceptions and timer follow `target/loongarch/cpu-csr.h`, `csr.c`,
+  `cpu.c` and `tcg/{csr_helper,tlb_helper,tcg_cpu,timer}.c`; the board
+  `src/sys/virt/loong` follows `hw/loongarch/{virt,boot,virt-fdt-build}.c`.
+- **[LNXLBT]** Linux v6.12, `arch/loongarch/kernel/lbt.S` and `arch/loongarch/include/asm/lbt.h` (GPL-2.0, facts
+  only), <https://github.com/torvalds/linux>: how the kernel saves and restores the binary translation extension's
+  registers (`src/isa/loongarch/lbt.lisp`).
+- **[LNXKVM]** Linux v6.12, `arch/loongarch/include/asm/kvm_csr.h` and `loongarch.h` (GPL-2.0, facts only): the
+  guest CSR instructions of the virtualisation extension and its exception codes.
+- **[BOX64LA]** box64, `src/dynarec/la64/la64_emitter.h` at commit a6dab81ad968f9b6920ef114c45b5987dad9d452 (MIT),
+  <https://github.com/ptitSeb/box64>: "(undocumented) LBT extension instructions", what they do to `LBT4.eflags` and
+  the stack top, and SETX86J's conditions; `dynarec_la64_emit_{math,shift}.c` for the flags it writes itself.
+- **[LAT]** LAT Project Authors. *LAT*, Loongson's x86 to LoongArch translator, commit
+  9d3231155b675a9076d3eb10c11e7d481af328fd (GPL-2.0, facts only), <https://github.com/lat-opensource/lat>:
+  `target/i386/latx/optimization/flag-lbt.c` (which LBT instruction makes the flags of which x86 instruction) and
+  `translator/tr-*.c` (the bits of X86MFFLAG's and X86MTFLAG's mask, the shift counts).
 
 - **[LS3A5000]** Loongson Technology Corporation Limited. *Loongson 3A5000/3B5000 Processor Reference Manual:
   Multicore Processor Architecture, Register Descriptions and System Software Programming Guide*, version 1.03
@@ -11357,7 +11374,11 @@ code is never translated or copied. Cite the file and the commit.
 - **[I4004-UM]** Intel Corporation. *MCS-4 Micro Computer Set Users Manual* (4004 architecture) *(unverified: from memory)*.
 - **[IA16ABI]** GNU GCC `ia16-elf`. *16-bit x86 / MS-DOS Small-Model cdecl Calling Convention* *(unverified: from memory)*.
 - **[IXP-ME-C]** Intel Corporation. *IXP2400/IXP2800 Network Processor Microengine C Compiler Language Support Reference Manual* *(unverified: from memory)*.
-- **[LAABI]** Loongson Technology. *ELF psABI Specification for the LoongArch Architecture* (v2.x) *(unverified: from memory)*.
+- **[LAABI]** Loongson Technology. *Application Binary Interface for the LoongArch Architecture*, version 2.50
+  (<https://github.com/loongson/la-abi-specs>, branch `release`): *Procedure Call Standard* version 20251210 ("PCS"),
+  *ELF* version 20251210, *DWARF* version 20230425.
+- **[LATC]** Loongson Technology. *Toolchain Conventions of the LoongArch Architecture*, version 1.2, 2025
+  (<https://github.com/loongson/la-toolchain-conventions>): the predefined macros.
 - **[LLVM-MOS-ABI]** LLVM-MOS Project. *LLVM-MOS Calling Convention Documentation* (`llvm-mos.org`) *(unverified: from memory)*.
 - **[MC6800-PM]** Motorola, Inc. *M6800 Microprocessor Programming Reference Manual* *(unverified: from memory)*.
 - **[MCS48-UM]** Intel Corporation. *MCS-48 Family of Single Chip Microcomputers User's Manual* (8048/8049) *(unverified: from memory)*.

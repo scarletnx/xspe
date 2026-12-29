@@ -10,12 +10,16 @@
 ;;;; most significant part of the value. !function=shl_N and plus_1 are a shift
 ;;;; and a bias of the value, not extra instruction bits. The words checked at
 ;;;; the end are the ones LLVM's assembler writes for the same instructions.
+;;;;
+;;;; QEMU does not have the virtualisation (LVZ) and binary translation (LBT)
+;;;; extensions, nor XVHSELI.D. Their rows are binutils' opcodes/loongarch-opc.c
+;;;; (settings binutils, its folder, and binutils-version), after QEMU's.
 
 (in-package :isagen)
 
 (defvar *la-feat-order*
   '(:base :la64 :fp :f :d :lsx :lasx :lam :lam-bh :lamcas :crc :iocsr
-    :frecipe :llacq :lspw :scq))
+    :frecipe :llacq :lspw :scq :lvz :lbt :undoc))
 
 (defvar *la-trans-files*
   '("trans_arith.c.inc" "trans_atomic.c.inc" "trans_bit.c.inc" "trans_branch.c.inc"
@@ -557,6 +561,97 @@
                   (t (die "~A: bad line" ctx)))))))
     (nreverse insns)))
 
+;;; ---- binutils' tables, for what QEMU lacks -------------------------------
+
+(defvar *la-opc-tables*
+  '(("loongarch_lvz_opcodes" :lvz) ("loongarch_lbt_opcodes" :lbt))
+  "(table feature): the tables of loongarch-opc.c read whole")
+
+(defvar *la-opc-rows*
+  '(("xvhseli.d" :lasx :undoc))
+  "(name feature ...): single rows of its other tables. :undoc: binutils has it, no manual and no other source does")
+
+(defun la-opc-quoted (s)
+  "the first two strings in double quotes of S"
+  (let ((out nil) (i 0))
+    (loop while (and (< (length out) 2) (position #\" s :start i))
+          do (let* ((a (position #\" s :start i)) (b (or (position #\" s :start (1+ a)) (die "~A: an open string" s))))
+               (push (subseq s (1+ a) b) out)
+               (setq i (1+ b))))
+    (nreverse out)))
+
+(defun la-opc-strings (line)
+  "the first four items of a table row {match, mask, \"name\", \"format\", ...}, or NIL"
+  (let ((s (trim line)))
+    (when (and (plusp (length s)) (char= (char s 0) #\{) (find #\" s))
+      (let ((items (split (substitute #\Space #\Tab (subseq s 1)) ",")) (q (la-opc-quoted s)))
+        (when (and (= (length q) 2) (prefixp "0x" (trim (first items))))
+          (list (parse-integer (trim (first items)) :start 2 :radix 16)
+                (parse-integer (trim (second items)) :start 2 :radix 16)
+                (first q) (second q)))))))
+
+(defun la-opc-field-kind (tok)
+  "the letters that start an operand of a format string, and the rest"
+  (let ((n (or (position-if #'digit-char-p tok) (die "operand ~A has no position" tok))))
+    (values (subseq tok 0 n) (subseq tok n))))
+
+(defun la-opc-parts (text)
+  "POS:WIDTH|POS:WIDTH<<SHIFT -> ((pos width) ...) shift"
+  (let* ((sh (search "<<" text)) (body (if sh (subseq text 0 sh) text)))
+    (values (mapcar (lambda (p)
+                      (let ((c (position #\: p)))
+                        (list (parse-integer p :end c) (parse-integer p :start (1+ c)))))
+                    (split body "|"))
+            (if sh (parse-integer text :start (+ sh 2)) 0))))
+
+(defun la-opc-name (kind lsb lone)
+  "the field of an operand: a register by its class and place as in the decode file, an immediate IMM, or IMM and its
+   place when the instruction has two"
+  (let ((slot (cond ((= lsb 0) "d") ((= lsb 5) "j") ((= lsb 10) "k") (t nil))))
+    (cond ((string= kind "r") (concatenate 'string "r" slot))
+          ((string= kind "f") (concatenate 'string "f" slot))
+          ((string= kind "x") (concatenate 'string "x" slot))
+          ((string= kind "cr") (concatenate 'string "s" slot))
+          (lone "imm")
+          (t (format nil "imm~D" lsb)))))
+
+(defun la-opc-insn (row feats)
+  "a table ROW as the decode file's instructions are"
+  (destructuring-bind (match mask name format) row
+    (let* ((bits (la-blank-bits)) (args nil) (imms nil)
+           (toks (remove "" (split format ",") :test #'string=))
+           (nimm (count-if (lambda (k) (member (la-opc-field-kind k) '("u" "s" "so") :test #'string=)) toks)))
+      (dotimes (i 32)
+        (setf (aref bits i) (if (logbitp i mask) (list :bit (if (logbitp i match) 1 0)) :dot)))
+      (dolist (tok toks)
+        (multiple-value-bind (kind rest) (la-opc-field-kind tok)
+          (unless (member kind '("r" "f" "x" "cr" "u" "s" "so") :test #'string=) (die "~A: operand ~A" name tok))
+          (multiple-value-bind (parts shift) (la-opc-parts rest)
+            (let* ((signed (char= (char kind 0) #\s))
+                   (arg (la-opc-name kind (first (first parts)) (= nimm 1)))
+                   (recipe (la-paint bits arg (mapcar (lambda (p) (list (first p) (second p) signed)) parts) name)))
+              (push arg args)
+              (when (or signed (/= shift 0) (rest parts))
+                (setf (getf (cdr recipe) :shl) shift)
+                (push recipe imms))))))
+      (dotimes (i 32)
+        ;; a register form binutils also reads as another one leaves its bits free: GCSRXCHG's rj of 0 and 1
+        (when (eq (aref bits i) :dot) (die "~A: bit ~D belongs to nothing" name i)))
+      (list :dec (substitute #\_ #\. name) :name name :bits bits :enc (la-enc-string bits name)
+            :feat (la-order-feats feats) :args (nreverse args) :imm (nreverse imms)))))
+
+(defun la-read-opc (dir)
+  "the instructions of binutils' loongarch-opc.c that the decode file lacks"
+  (let ((feats nil) (out nil))
+    (dolist (line (la-lines (file-string (format nil "~A/opcodes/loongarch-opc.c" dir))))
+      (when (prefixp "static struct loongarch_opcode" line)
+        (setq feats (rest (find-if (lambda (e) (search (first e) line)) *la-opc-tables*))))
+      (let ((row (la-opc-strings line)))
+        (when row
+          (let ((f (or feats (rest (assoc (third row) *la-opc-rows* :test #'string=)))))
+            (when f (push (la-opc-insn row f) out))))))
+    (nreverse out)))
+
 ;;; ---- the words LLVM's assembler writes, checked before any output --------
 
 (defun la-place (bits fields ctx)
@@ -602,7 +697,16 @@
   (la-expect-word insns "addi_d" '(("imm" . 4095) ("rj" . 2) ("rd" . 1)) #x02FFFC41)
   (la-expect-word insns "lu12i_w" '(("imm" . #xFFFFF) ("rd" . 1)) #x15FFFFE1)
   (la-expect-word insns "jirl" '(("imm" . 1) ("rj" . 2) ("rd" . 1)) #x4C000441)
-  (la-expect-word insns "ld_d" '(("imm" . 8) ("rj" . 2) ("rd" . 1)) #x28C02041))
+  (la-expect-word insns "ld_d" '(("imm" . 8) ("rj" . 2) ("rd" . 1)) #x28C02041)
+  ;; --mattr=+lbt,+lvz, for binutils' rows
+  (la-expect-word insns "gcsrxchg" '(("imm" . 6) ("rj" . 6) ("rd" . 5)) #x050018C5)
+  (la-expect-word insns "movgr2scr" '(("rj" . 5) ("sd" . 1)) #x000008A1)
+  (la-expect-word insns "jiscr0" '(("immhi" . #x1F) ("immlo" . #xFFFE)) #x4BFFFA1F)
+  (la-expect-word insns "addu12i_d" '(("imm" . 29) ("rj" . 6) ("rd" . 5)) #x0029F4C5)
+  (la-expect-word insns "fcvt_d_ld" '(("fk" . 3) ("fj" . 2) ("fd" . 1)) #x01150C41)
+  (la-expect-word insns "x86rotr_w" '(("rk" . 6) ("rj" . 5)) #x003F98A3)
+  (la-expect-word insns "x86settag" '(("imm10" . 200) ("imm5" . 3) ("rd" . 5)) #x005B2065)
+  (la-expect-word insns "armslli_w" '(("imm10" . 3) ("rj" . 5) ("imm0" . 14)) #x003C8CBE))
 
 (defun la-unique-masks (insns)
   (let ((tab (make-hash-table :test #'equal)))
@@ -641,13 +745,14 @@
            (write-char #\)))
   (write-char #\)))
 
-(defun la-emit (insns version)
+(defun la-emit (insns version opc-version)
   (emit-line ";;;; opcodes.lisp - LoongArch instruction encodings (generated, do not edit).")
   (emit-line ";;;; SPDX-License-Identifier: GPL-3.0-or-later")
   (emit-line ";;;;")
   (emit ";;;; GENERATED by tools/isagen (loongarch.lisp) from QEMU target/loongarch ~A:~%" version)
   (emit-line ";;;; insns.decode (GPL-2.0-or-later) and tcg/insn_trans (the availability of each")
-  (emit-line ";;;; instruction). Do not edit: build with -DXSPE_REGEN=ON and run the target")
+  (emit ";;;; instruction), and from binutils ~A opcodes/loongarch-opc.c (GPL-3.0-or-later)~%" opc-version)
+  (emit-line ";;;; LVZ, LBT and XVHSELI.D, at the end. Do not edit: build with -DXSPE_REGEN=ON and run the target")
   (emit-line ";;;; loongarch-regen (src/isa/loongarch/README.md).")
   (emit-line ";;;;")
   (emit ";;;; ~D instructions. :feat is the features a model needs. :args is the operand~%" (length insns))
@@ -672,11 +777,11 @@
   (let* ((dir (need-setting "dir"))
          (version (need-setting "version"))
          (feats (la-features dir))
-         (insns (la-read-decode dir feats)))
+         (insns (append (la-read-decode dir feats) (la-read-opc (need-setting "binutils")))))
     (when (or (< (length insns) 1600) (> (length insns) 2000))
       (die "~D instructions: expected the decode file's full set" (length insns)))
     (la-self-check insns)
     (la-unique-masks insns)
-    (la-emit insns version)))
+    (la-emit insns version (need-setting "binutils-version"))))
 
 (la-main)

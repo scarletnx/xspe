@@ -8,10 +8,12 @@
            (unless (eql got want)
              (setq ok nil)
              (format t "FAIL ~A: got ~S want ~S~%" label got want))))
-    ;; 1. All 1,723 generated encodings present and defined on la64: 357 scalar, 1,366 LSX and LASX
-    (check "gen-total" (length (la-encodings)) 1723)
-    (check "scalar-total" (length (la-scalar-encodings)) 357)
-    (check "vector-total" (length (la-vector-encodings)) 1366)
+    ;; 1. The 1,905 generated encodings: QEMU's 1,723 (357 scalar, 1,366 LSX and LASX), all defined on la64, and
+    ;; binutils' 5 of LVZ, 176 of LBT and XVHSELI.D, which la64 does not have
+    (check "gen-total" (length (la-encodings)) 1905)
+    (check "scalar-total" (length (la-scalar-encodings)) (+ 357 5 176))
+    (check "vector-total" (length (la-vector-encodings)) (+ 1366 1))
+    (check "la64-total" (length (la-model-encodings)) 1723)
     (let ((want-names (mapcar #'first (la-model-encodings)))
           (got-names (mapcar #'insn-name (isa-insn-list 'loongarch))))
       (check "la64-count" (length got-names) 1723)

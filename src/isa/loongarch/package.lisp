@@ -8,7 +8,7 @@
            #:loongarch-ll-valid #:loongarch-ll-addr
            #:loongarch-csr #:loongarch-timer #:loongarch-halted
            #:loongarch-pc #:loongarch-npc #:loongarch-exc
-           #:loongarch-vh #:loongarch-xh
+           #:loongarch-vh #:loongarch-xh #:loongarch-scr #:loongarch-eflags #:loongarch-ftop
            #:+exc-none+ #:+exc-illegal+ #:+exc-syscall+ #:+exc-break+
            #:+exc-bce+ #:+exc-dbcl+ #:+exc-idle+ #:+exc-ale+ #:+exc-ipe+ #:+exc-fpe+
            ;; a system build's (csr.lisp, mmu.lisp, bus.lisp, exc.lisp)

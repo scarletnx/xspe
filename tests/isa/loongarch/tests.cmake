@@ -24,6 +24,11 @@ xspe_eval_test(loongarch_prog ${XSPE_CORE} ${la_files} ${la_t}/prog.lisp ${la_t}
 xspe_lower_test(loongarch ${XSPE_CORE} ${la_files} ${la_t}/prog.lisp)
 xspe_eval_test(loongarch_cost ${XSPE_CORE} ${la_files} ${la_t}/cost.lisp)
 
+# the la464 with LBT and LVZ (loongarch_lbt)
+xspe_loongarch_files(la464bt_files la464bt)
+xspe_eval_test(loongarch_lbt ${XSPE_CORE} ${la464bt_files} ${la_t}/lbt.lisp)
+xspe_lower_test(loongarch_lbt ${XSPE_CORE} ${la464bt_files} ${la_t}/prog.lisp)
+
 xspe_loongarch_files(la32_files la32)
 xspe_eval_test(loongarch_la32 ${XSPE_CORE} ${la32_files} ${la_t}/model32.lisp)
 

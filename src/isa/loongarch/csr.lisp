@@ -193,11 +193,14 @@
   (dotimes (i 32) (setf (aref (loongarch-r cpu) i) 0 (aref (loongarch-f cpu) i) 0
                         (aref (loongarch-vh cpu) i) 0 (aref (loongarch-xh cpu) i) 0))
   (dotimes (i 8) (setf (aref (loongarch-fcc cpu) i) 0))
+  (dotimes (i 4) (setf (aref (loongarch-scr cpu) i) 0))
   (dotimes (i 4096) (setf (aref (loongarch-csr cpu) i) 0))
   (dotimes (i 2112) (setf (aref (loongarch-tlb-misc cpu) i) 0
                           (aref (loongarch-tlb-lo0 cpu) i) 0
                           (aref (loongarch-tlb-lo1 cpu) i) 0))
   (setf (loongarch-fcsr cpu) 0
+        (loongarch-eflags cpu) 0
+        (loongarch-ftop cpu) 0
         (loongarch-ll-valid cpu) 0
         (loongarch-ll-addr cpu) 0
         (loongarch-timer cpu) 0

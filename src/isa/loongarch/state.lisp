@@ -47,6 +47,11 @@
    :type (simple-array (unsigned-byte 64) (32)))   ; bits 127:64 of vr n (LSX)
   (xh (make-array 32 :element-type '(unsigned-byte 128) :initial-element 0)
    :type (simple-array (unsigned-byte 128) (32)))  ; bits 255:128 of xr n (LASX)
+  ;; the binary translation extension's (lbt.lisp)
+  (scr (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (4)))    ; the scratch registers
+  (eflags 0 :type (unsigned-byte 32))        ; the emulated x86 flags, where EFLAGS has them
+  (ftop 0 :type (unsigned-byte 8))           ; the emulated x87 stack top, 0-7
   ;; the system build's own (csr.lisp, mmu.lisp, exc.lisp)
   (insn 0 :type (unsigned-byte 32))          ; the word in execution (BADI)
   (halted 0 :type (unsigned-byte 8))         ; 1 after IDLE until an enabled interrupt is pending

@@ -142,9 +142,6 @@ xspe_isagen(microblaze SOURCE microblaze.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/
 # PA-RISC (HPPA): QEMU's target/hppa/insns.decode (cmake/deps.cmake)
 xspe_isagen(hppa SOURCE hppa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/hppa/gen/opcodes.lisp
     SETTINGS in=${XSPE_QEMU_HPPA_DIR}/insns.decode "version=commit ${xspe_qemu_version}")
-# LoongArch: QEMU's target/loongarch/insns.decode and tcg/insn_trans (cmake/deps.cmake)
-xspe_isagen(loongarch SOURCE loongarch.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/loongarch/gen/opcodes.lisp
-    SETTINGS dir=${XSPE_QEMU_LOONGARCH_DIR} "version=commit ${xspe_qemu_version}")
 # Renesas RX: QEMU's target/rx/insns.decode (cmake/deps.cmake)
 xspe_isagen(rx SOURCE rx.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rx/gen/opcodes.lisp
     SETTINGS in=${XSPE_QEMU_RX_DIR}/insns.decode "version=commit ${xspe_qemu_version}")
@@ -166,6 +163,10 @@ xspe_isagen(psp_sce SOURCE psp.lisp OUT ${PROJECT_SOURCE_DIR}/src/sys/psp/gen/sc
 
 # GNU binutils' opcode tables (cmake/deps.cmake). A target is MODEL:FEATURE,...; targets apart by "/".
 string(JSON xspe_binutils_version GET "${xspe_cpm_json}" binutils version)
+# LoongArch: QEMU's target/loongarch/insns.decode and tcg/insn_trans, and binutils' LVZ and LBT tables
+xspe_isagen(loongarch SOURCE loongarch.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/loongarch/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_QEMU_LOONGARCH_DIR} "version=commit ${xspe_qemu_version}"
+        binutils=${XSPE_BINUTILS_DIR} binutils-version=${xspe_binutils_version})
 xspe_isagen(avr SOURCE avr.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/avr/gen/opcodes.lisp
     SETTINGS in=${XSPE_BINUTILS_DIR}/include/opcode/avr.h version=${xspe_binutils_version})
 xspe_isagen(bpf SOURCE bpf.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/bpf/gen/opcodes.lisp
