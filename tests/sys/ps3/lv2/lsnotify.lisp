@@ -209,4 +209,30 @@
     (spu-line-lost cpu)
     (unless (and (= (isa.spu:spu-llr-valid cpu) 0)
                  (logtest (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-lr+))
-      (error "spu-line-lost missed plain write at byte 127"))))
+      (error "spu-line-lost missed plain write at byte 127")))
+  ;; bytes-stored bumps stripe_gen for every touched 128B line (breaks reservations on equal-value puts)
+  (setf (isa.spu:spu-event-stat cpu) 0)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (let ((g0 (host-line-gen line)) (g1 (host-line-gen (+ line 128))) (g2 (host-line-gen (+ line 256))))
+    (bytes-stored line 256)
+    (unless (and (/= (host-line-gen line) g0)
+                 (/= (host-line-gen (+ line 128)) g1)
+                 (= (host-line-gen (+ line 256)) g2))
+      (error "bytes-stored did not bump each touched 128B stripe"))
+    (when (isa.spu::mfc-reserved-p cpu)
+      (error "equal-value bytes-stored did not break SPU reservation")))
+  ;; Lock-free spu-lr-spin-wait resolves a bumped reservation without taking sched_lock
+  (setf (isa.spu:spu-status cpu) isa.spu:+spu-waiting+
+        (isa.spu:spu-wait-ch cpu) 0
+        (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-lr+
+        (isa.spu:spu-event-stat cpu) 0)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (setf (aref *spu-lr-spin-budget* slot) 1000
+        (aref *spu-lr-spin-way* slot) wait-way-spin-pause
+        (aref *spu-lr-spin-mhz* slot) 0
+        (aref *spu-lr-spin-hit-ns* slot) 0)
+  (core::line-committed line)
+  (unless (and (spu-lr-spin-wait slot cpu)
+               (logtest (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-lr+)
+               (> (aref *spu-lr-spin-hit-ns* slot) 0))
+    (error "spu-lr-spin-wait did not resolve lost reservation lock-free")))
