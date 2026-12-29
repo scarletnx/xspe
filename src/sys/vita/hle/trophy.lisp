@@ -46,6 +46,23 @@
 
 (defun tro-name (c) (declare (type u32 c)) (+ +tro-names+ (* 16 c)))
 
+;; each context's set title (128 bytes) then description (1024)
+(defconstant +tro-titles+ (+ +tro-names+ #x100))
+(defun tro-title (c) (declare (type u32 c)) (+ +tro-titles+ (* 1152 c)))
+(defparameter *tro-groups* (make-array 4 :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u32 (4)) *tro-groups*))
+
+(defun tro-text (dst src end cap)
+  "the element text at SRC up to the next tag, as a string of at most CAP bytes at DST"
+  (declare (type u32 dst src end cap))
+  (let ((n 0))
+    (declare (type u32 n))
+    (loop while (and (< (+ src n) end) (< n (- cap 1)) (/= (mem-read 8 (+ src n)) 60))
+          do (mem-write 8 (+ dst n) (mem-read 8 (+ src n)))
+             (setq n (+ n 1)))
+    (mem-write 8 (+ dst n) 0))
+  nil)
+
 ;;; ---- the trophy pack ----------------------------------------------------------------------------
 
 (defun attr-value (at end name-ea name-len)
@@ -73,10 +90,15 @@
   (let* ((top *stage-top*) (names (stage-alloc 16)) (end (+ x len)))
     (put-literal names "id")
     (put-literal (+ names 4) "ttype")
-    (setf (aref *tro-platinum* c) #xFFFFFFFF (aref *tro-count* c) 0)
+    (setf (aref *tro-platinum* c) #xFFFFFFFF (aref *tro-count* c) 0 (aref *tro-groups* c) 0)
+    (mem-write 8 (tro-title c) 0)
+    (mem-write 8 (+ (tro-title c) 128) 0)
     (let ((q x))
       (declare (type u32 q))
       (loop while (< (+ q 8) end) do
+        (when (bytes= q "<title-name>") (tro-text (tro-title c) (+ q 12) end 128))
+        (when (bytes= q "<title-detail>") (tro-text (+ (tro-title c) 128) (+ q 14) end 1024))
+        (when (bytes= q "<group ") (setf (aref *tro-groups* c) (+ (aref *tro-groups* c) 1)))
         (if (bytes= q "<trophy ")
             (let ((close q))
               (declare (type u32 close))
@@ -219,6 +241,42 @@
           ((= c 4) +tro-err-context+)
           (t (dotimes (i 4) (mem-write 32 (+ flags (* 4 i)) (aref *tro-unlocked* (+ (* c 4) i)) :le))
              (mem-write 32 count (aref *tro-count* c) :le)
+             0))))
+
+(defun tro-tally (c out unlocked-only)
+  "platinum, gold, silver and bronze counts of context C as four words at OUT. Returns their total"
+  (declare (type u32 c out unlocked-only))
+  (let ((total 0))
+    (declare (type u32 total))
+    (dotimes (k 4) (mem-write 32 (+ out (* 4 k)) 0 :le))
+    (dotimes (i 128)
+      (let ((g (aref *tro-grade* (+ (* c 128) i))))
+        (declare (type u8 g))
+        (when (and (/= g 0) (or (= unlocked-only 0) (tro-unlocked-p c i)))
+          (let ((at (+ out (* 4 (- g 1)))))
+            (declare (type u32 at))
+            (mem-write 32 at (+ (mem-read 32 at :le) 1) :le)
+            (setq total (+ total 1))))))
+    total))
+
+;; sceNpTrophyGetGameInfo(context, handle, SceNpTrophyGameDetails*, SceNpTrophyGameData*) [VITA3K]
+(defvhle "sceNpTrophyGetGameInfo" :ret :u32 :args ((h :u32) (handle :u32) (details :addr) (data :addr))
+  (let ((c (context-of h)))
+    (cond ((= *tro-init* 0) +tro-err-not-init+)
+          ((or (and (= details 0) (= data 0))
+               (and (/= details 0) (/= (mem-read 32 details :le) 1180))
+               (and (/= data 0) (/= (mem-read 32 data :le) 28)))
+           +tro-err-arg+)
+          ((= c 4) +tro-err-context+)
+          (t (unless (= details 0)
+               (mem-write 32 (+ details 4) (aref *tro-groups* c) :le)
+               (mem-write 32 (+ details 8) (tro-tally c (+ details 12) 0) :le)
+               (guest-move (+ details 28) (tro-title c) 1152))
+             (unless (= data 0)
+               (let ((n (tro-tally c (+ data 8) 1)))
+                 (declare (type u32 n))
+                 (mem-write 32 (+ data 4) n :le)
+                 (mem-write 32 (+ data 24) (floor (* n 100) (aref *tro-count* c)) :le)))
              0))))
 
 ;; sceNpTrophyUnlockTrophy(context, handle, trophy, platinum*)
