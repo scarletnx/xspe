@@ -842,6 +842,73 @@
                                               (/= (gfx-win-wb-gen) gen0))
                                    (error "dx12_compute_win: (16h) partial copy failure did not bump gfx-win-wb-gen"))))
                           (setf (symbol-function 'host-dx12p-copy-ssbo) orig-copy))))))))
+          ;; 17. present-dx12-tex-cwb-copy: GPU-to-GPU SSBO->texture copy gates & coherence
+          (let ((copy-calls 0)
+                (last-off 0)
+                (last-pitch 0)
+                (orig-copy (symbol-function 'host-dx12p-copy-ssbo-to-tex)))
+            (unwind-protect
+                 (progn
+                   (setf (symbol-function 'host-dx12p-copy-ssbo-to-tex)
+                         (lambda (img lv ly w h d src-off row-pitch)
+                           (declare (ignore img lv ly w h d))
+                           (incf copy-calls)
+                           (setq last-off src-off last-pitch row-pitch)
+                           1))
+                   (texcache-reset)
+                   (rtcache-reset)
+                   (gfx-win-wb-reset)
+                   (gfx-win-wb-record #x700000 65536 1024)
+                   ;; 17a. 512B-aligned offset + 256B-aligned pitch RGBA8 hit copies directly from P.ssbo_buf
+                   (let ((img (present-dx12-tex-cwb-copy p #x700000 1 28 4 64 32 0 0 256 0 8192 1)))
+                     (unless (and (/= img 0) (= copy-calls 1) (= last-off 1024) (= last-pitch 256))
+                       (error "dx12_compute_win: (17a) exact hit failed (img=~D calls=~D off=~D pitch=~D)"
+                              img copy-calls last-off last-pitch)))
+                   ;; 17b. Unaligned offset (not 512B) rejected
+                   (gfx-win-wb-reset)
+                   (gfx-win-wb-record #x710000 65536 256)
+                   (unless (= (present-dx12-tex-cwb-copy p #x710000 1 28 4 64 32 0 0 256 0 8192 2) 0)
+                     (error "dx12_compute_win: (17b) non-512B offset accepted"))
+                   ;; 17c. Unaligned row pitch (not 256B) rejected
+                   (gfx-win-wb-reset)
+                   (gfx-win-wb-record #x720000 65536 1024)
+                   (unless (= (present-dx12-tex-cwb-copy p #x720000 1 28 4 32 32 0 0 128 0 4096 3) 0)
+                     (error "dx12_compute_win: (17c) non-256B pitch accepted"))
+                   ;; 17d. Depth format rejected
+                   (unless (= (present-dx12-tex-cwb-copy p #x720000 1 40 4 64 32 0 0 256 0 8192 4) 0)
+                     (error "dx12_compute_win: (17d) depth format accepted"))
+                   ;; 17e. Overlapping dirty RT rejected
+                   (rtcache-record 0 11 1 #x720000 64 32 28 1 0 256 0 8192 0)
+                   (rtcache-mark-dirty 11)
+                   (unless (= (present-dx12-tex-cwb-copy p #x720000 1 28 4 64 32 0 0 256 0 8192 5) 0)
+                     (error "dx12_compute_win: (17e) overlapping dirty RT accepted"))
+                   ;; 17f. Copy-failure fallback: newly allocated image must NOT be cached and MUST be freed
+                   (rtcache-reset)
+                   (let ((free-calls 0)
+                         (orig-free (symbol-function 'present-dx12-image-free)))
+                     (unwind-protect
+                          (progn
+                            (setf (symbol-function 'host-dx12p-copy-ssbo-to-tex)
+                                  (lambda (img lv ly w h d src-off row-pitch)
+                                    (declare (ignore img lv ly w h d src-off row-pitch))
+                                    0))
+                            (setf (symbol-function 'present-dx12-image-free)
+                                  (lambda (img)
+                                    (declare (ignore img))
+                                    (incf free-calls)
+                                    nil))
+                            (gfx-win-wb-reset)
+                            (gfx-win-wb-record #x740000 65536 1024)
+                            (unless (= (present-dx12-tex-cwb-copy p #x740000 1 28 4 64 32 0 0 256 0 8192 6) 0)
+                              (error "dx12_compute_win: (17f) copy failure did not return 0"))
+                            (let ((slot (texcache-find #x740000 1 64 32 1 1 0 0 256 8192)))
+                              (unless (and (= (texcache-image slot) 0) (= free-calls 1))
+                                (error "dx12_compute_win: (17f) failed copy leaked/cached img (slot-img=~D frees=~D)"
+                                       (texcache-image slot) free-calls))))
+                       (setf (symbol-function 'present-dx12-image-free) orig-free))))
+              (setf (symbol-function 'host-dx12p-copy-ssbo-to-tex) orig-copy)
+              (rtcache-reset)
+              (texcache-reset)))
           (setf (symbol-function 'present-guest-put) orig-gp)
           (gfx-win-wb-reset)
           (present-stage-invalidate)
