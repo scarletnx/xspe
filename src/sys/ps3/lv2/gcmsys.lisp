@@ -653,7 +653,9 @@
         (rsx-lv2-drain-events)
         (when (or ran (= *gcm-rsx-status* +rsx-idle+)) (hle-retry-wake *gcm-control*))
         (plat-handlers)
-        (when (or flipped (= *gcm-flip-wait* 1) (= *gcm-flip-latch* 1))
+        ;; the driver's thread hears now, not at its next tick, of a frame, of a flip that waits for the vblank, and of
+        ;; a handler's thread, for which it starts a host thread
+        (when (or flipped (= *gcm-flip-wait* 1) (= *gcm-flip-latch* 1) (/= *sched-spawn-pending* 0))
           (sched-lock-signal thread-max))
         0)))
   nil)
@@ -724,6 +726,7 @@
                (rsx-lv2-on-flip now id)))
            (rsx-lv2-drain-events)
            (plat-handlers)
+           (sched-lock-signal thread-max)   ; a frame, and a handler's thread to start
            0)))
       ((= op +rsx-op-report-sync+)
        (setq *rsx-report-addr* (ldb (byte 32 0) arg1))

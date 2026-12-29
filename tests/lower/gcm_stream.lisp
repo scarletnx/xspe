@@ -10,6 +10,8 @@
 ;;;;      sys_timer_usleep until vblank completes the flip, and exits cleanly.
 ;;;;   3. Instruments RSX-EVENT to assert (HOST-SCHED-HELD) == 0 on every clear, flip, and vblank
 ;;;;      callback — proving RSX drawing & presentation execute outside sched_lock on slot 16.
+;;;;   4. The driver's thread, asleep in its lock-wait, hears at once of an immediate flip and of a handler's thread to
+;;;;      start.
 
 (in-package :sys.ps3.lv2)
 
@@ -41,6 +43,18 @@
         ((= kind +rsx-event-vblank+) (setq *rsx-ev-vblanks* (+ *rsx-ev-vblanks* 1))))
   nil)
 
+(defun driver-told (flips)
+  "the lock held: sleep as the driver's thread does, but for two seconds a turn, until the RSX has flipped more than
+   FLIPS times (FLIPS 0: until a handler's thread was started) -> 1 when it was told of it, 0 when only its tick
+   showed it"
+  (declare (type (unsigned-byte 64) flips))
+  (let ((t0 (host-sched-usec)))
+    (declare (type (unsigned-byte 64) t0))
+    (loop
+      (when (if (= flips 0) (/= *plat-handler* ppu-thread-max) (> (rsx-flips *gcm-rsx*) flips)) (return))
+      (sched-lock-wait thread-max 2000000 +sched-lc-loop+))
+    (if (< (wrap 64 (- (host-sched-usec) t0)) 1000000) 1 0)))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rsx-frame-source*
     `((NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(ash 64 16) ,(ash 32 16) #x128 256 0)
@@ -61,6 +75,7 @@
   (defparameter *rsx-frame-words* (rsx-assemble 0 *rsx-frame-source*))
   (defparameter *rsx-ref1-words* (rsx-assemble 0 '((NV406E_SET_REFERENCE #x11))))
   (defparameter *rsx-ref2-words* (rsx-assemble 0 '((NV406E_SET_REFERENCE #x22))))
+  (defparameter *rsx-user-words* (rsx-assemble 0 '((GCM_SET_USER_COMMAND 5))))
 
   (defparameter *rsx-guest-asm*
     `(main
@@ -121,6 +136,7 @@
        (declaim (type (simple-array (unsigned-byte 32) (,(length *rsx-frame-words*))) *rsx-test-frame*)
                 (type (simple-array (unsigned-byte 32) (,(length *rsx-ref1-words*))) *rsx-test-ref1*)
                 (type (simple-array (unsigned-byte 32) (,(length *rsx-ref2-words*))) *rsx-test-ref2*)
+                (type (simple-array (unsigned-byte 32) (,(length *rsx-user-words*))) *rsx-test-user*)
                 (type (simple-array (unsigned-byte 32) (,(length code))) *rsx-test-code*))
        (defparameter *rsx-test-frame*
          (make-array ,(length *rsx-frame-words*) :element-type '(unsigned-byte 32)
@@ -131,6 +147,9 @@
        (defparameter *rsx-test-ref2*
          (make-array ,(length *rsx-ref2-words*) :element-type '(unsigned-byte 32)
                                                 :initial-contents ',*rsx-ref2-words*))
+       (defparameter *rsx-test-user*
+         (make-array ,(length *rsx-user-words*) :element-type '(unsigned-byte 32)
+                                                :initial-contents ',*rsx-user-words*))
        (defparameter *rsx-test-code*
          (make-array ,(length code) :element-type '(unsigned-byte 32)
                                     :initial-contents ',code)))))
@@ -204,9 +223,10 @@
   (let ((saved-stop *sched-stop*)
         (imm1-ref 0) (imm1-caught 0)
         (kick-q1 0) (kick-q2 0)
-        (imm2-ref 0) (imm2-caught 0))
+        (imm2-ref 0) (imm2-caught 0)
+        (told-flip 0) (told-handler 0))
     (declare (type (unsigned-byte 8) saved-stop)
-             (type (unsigned-byte 32) imm1-ref imm1-caught kick-q1 kick-q2 imm2-ref imm2-caught))
+             (type (unsigned-byte 32) imm1-ref imm1-caught kick-q1 kick-q2 imm2-ref imm2-caught told-flip told-handler))
     (sched-lock-enter +sched-lc-unit-sync+)
     (setq *sched-stop* sched-stop-running)
     ;; Case A: queue +rsx-op-imm-flip+, immediately write FIFO (SET_REFERENCE #x11), then gcm-service
@@ -236,6 +256,22 @@
     (gcm-service)
     (setq imm2-ref (mem-read 32 (+ *gcm-control* 8))
           imm2-caught (if (= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4))) 1 0))
+    ;; the driver's thread hears of an immediate flip, and of a handler's thread to start after a FIFO run with no flip
+    (let ((flips (rsx-flips *gcm-rsx*)))
+      (declare (type (unsigned-byte 64) flips))
+      (rsx-work-push-locked +rsx-op-imm-flip+ 0)
+      (setq told-flip (driver-told flips)))
+    (rsx-work-sync-locked)
+    (setq *gcm-user-handler* +rsx-prog-code+)   ; its thread is never run here
+    (let* ((put (mem-read 32 *gcm-control*))
+           (ea (rsx-io *gcm-rsx* put)))
+      (declare (type (unsigned-byte 32) put ea))
+      (dotimes (i (length *rsx-test-user*))
+        (mem-write 32 (+ ea (* 4 i)) (aref *rsx-test-user* i)))
+      (mem-write 32 *gcm-control* (+ put (* 4 (length *rsx-test-user*)))))
+    (rsx-work-push-locked +rsx-op-run+ gcm-service-budget)
+    (setq told-handler (driver-told 0))
+    (rsx-work-sync-locked)
     (setq *sched-stop* saved-stop)
     (let ((w (aref *unit-worker* 16)))
       (declare (type (unsigned-byte 32) w))
@@ -267,6 +303,8 @@
     (show-u32 "kick q2" kick-q2)
     (show-u32 "imm2 ref" imm2-ref)
     (show-u32 "imm2 caught" imm2-caught)
+    (show-u32 "told of a flip" told-flip)
+    (show-u32 "told of a handler" told-handler)
     (host-write-string "lower_gcm_stream: PASS")
     (host-newline))
   nil)
