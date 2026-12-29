@@ -1790,9 +1790,9 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     if(XSPE_ISEL_RECPLANS)
         xspe_eval_test(rec_recplans ${rec_isel} ${rec_t}/recplans.lisp)
     endif()
-    # its plans are the building CPU's, as a kit runs them: the two lines that follow what they cover (and the
-    # emitter's size) are in no golden file (#4212)
-    xspe_lower_run(rec_diff rec_diff DROP "^run: code made in the run|^prog 56, floats on special values"
+    # its plans are the building CPU's, as a kit runs them: the lines that follow what they cover (and the
+    # emitter's size: the KiB that the blocks fill) are in no golden file (#4212)
+    xspe_lower_run(rec_diff rec_diff DROP "^run: code (made in the run|cache at the end)|^prog 5[67], floats on special values"
         ${rec_lisp_build} ${rec_t}/needs.lisp ${rec_t}/diff.lisp)
     # the bytes of rec_diff's blocks and of rec_spuvec's, hashed (bytes.lisp): the golden files name each block a
     # change of the host layer touches. In the rec_bytes tests' pinned x86 selection (XSPE_X86_BYTES,
