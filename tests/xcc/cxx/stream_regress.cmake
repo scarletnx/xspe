@@ -1690,5 +1690,109 @@ int D::f() { return x; }
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "linked_override expected exit 42, got ${st}")
         endif()
+
+        # Batch: raw-braced & >128-arg CTAD, fixed-underlying enum direct-list-init,
+        # variadic pack partial ordering, pointer-to-member ==/!=, and predeclared aligned operator new.
+        file(WRITE "${OUT}/aligned_new.c" "
+#include <stddef.h>
+static unsigned char g_buf[128];
+static size_t g_last_align = 0;
+void *_ZnwmSt11align_val_t(size_t n, size_t a) { (void)n; g_last_align = a; return g_buf; }
+void _ZdlPvSt11align_val_t(void *p, size_t a) { (void)p; (void)a; }
+size_t get_last_align(void) { return g_last_align; }
+")
+        file(WRITE "${OUT}/cxx_batch1.cpp" [=[
+extern "C" unsigned long get_last_align();
+
+// 1. Fixed-underlying-type scoped enum direct-list-init ([dcl.init.list]/3.8)
+enum class MailboxId : unsigned { Zero = 0, One = 1 };
+
+// 2. Variadic pack partial ordering ([temp.func.order])
+struct TryTag {};
+template <class... Args>
+int pick_ctor(int *, Args &&...) { return 1; }
+template <class... Args>
+int pick_ctor(int *, TryTag, Args &&...) { return 2; }
+
+// 3. Pointer-to-member equality ([expr.eq]/4), both constexpr and runtime
+struct Rec {
+  int a;
+  int b;
+  int f() const { return a; }
+  int g() const { return b; }
+};
+constexpr int Rec::*pa = &Rec::a;
+constexpr int Rec::*pb = &Rec::b;
+constexpr int Rec::*pn = nullptr;
+constexpr int num_for(int Rec::*mp) {
+  if (mp == &Rec::a) return 10;
+  if (mp == &Rec::b) return 20;
+  return 0;
+}
+static_assert(num_for(pa) == 10);
+static_assert(num_for(pb) == 20);
+static_assert(pa != pb && pa != pn && pn == nullptr);
+
+// 4. Compacted raw-braced (>64 tokens) and >128-arg variadic CTAD
+template <class T, unsigned long N>
+struct Arr {
+  T data[N];
+  static constexpr unsigned long size = N;
+};
+template <class T, class... U>
+Arr(T, U...) -> Arr<T, 1 + sizeof...(U)>;
+struct Item { int v; };
+constexpr Arr raw_arr{
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+  17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+  33, 34, 35, 36, 37, 38, 39, 40
+};
+static_assert(decltype(raw_arr)::size == 40);
+constexpr Arr big_arr{
+  Item{0}, Item{1}, Item{2}, Item{3}, Item{4}, Item{5}, Item{6}, Item{7},
+  Item{8}, Item{9}, Item{10}, Item{11}, Item{12}, Item{13}, Item{14}, Item{15},
+  Item{16}, Item{17}, Item{18}, Item{19}, Item{20}, Item{21}, Item{22}, Item{23},
+  Item{24}, Item{25}, Item{26}, Item{27}, Item{28}, Item{29}, Item{30}, Item{31},
+  Item{32}, Item{33}, Item{34}, Item{35}, Item{36}, Item{37}, Item{38}, Item{39},
+  Item{40}, Item{41}, Item{42}, Item{43}, Item{44}, Item{45}, Item{46}, Item{47},
+  Item{48}, Item{49}, Item{50}, Item{51}, Item{52}, Item{53}, Item{54}, Item{55},
+  Item{56}, Item{57}, Item{58}, Item{59}, Item{60}, Item{61}, Item{62}, Item{63},
+  Item{64}, Item{65}, Item{66}, Item{67}, Item{68}, Item{69}, Item{70}, Item{71},
+  Item{72}, Item{73}, Item{74}, Item{75}, Item{76}, Item{77}, Item{78}, Item{79},
+  Item{80}, Item{81}, Item{82}, Item{83}, Item{84}, Item{85}, Item{86}, Item{87},
+  Item{88}, Item{89}, Item{90}, Item{91}, Item{92}, Item{93}, Item{94}, Item{95},
+  Item{96}, Item{97}, Item{98}, Item{99}, Item{100}, Item{101}, Item{102}, Item{103},
+  Item{104}, Item{105}, Item{106}, Item{107}, Item{108}, Item{109}, Item{110}, Item{111},
+  Item{112}, Item{113}, Item{114}, Item{115}, Item{116}, Item{117}, Item{118}, Item{119},
+  Item{120}, Item{121}, Item{122}, Item{123}, Item{124}, Item{125}, Item{126}, Item{127},
+  Item{128}, Item{129}, Item{130}, Item{131}, Item{132}, Item{133}, Item{134}, Item{135}
+};
+static_assert(decltype(big_arr)::size == 136);
+
+int main() {
+  MailboxId m{1};
+  if (static_cast<unsigned>(m) != 1) return 1;
+  int x = 0;
+  if (pick_ctor(&x, TryTag{}, 1, 2) != 2) return 2;
+  if (pick_ctor(&x, 1, 2, 3) != 1) return 3;
+  int Rec::*rt = &Rec::b;
+  if (rt == &Rec::a || rt != &Rec::b || rt == nullptr) return 4;
+  int (Rec::*mf)() const = &Rec::f;
+  if (mf != &Rec::f || mf == &Rec::g || mf == nullptr) return 5;
+  // 5. Predeclared ::operator new(size_t, std::align_val_t) without #include <new>
+  void *p = ::operator new(64, std::align_val_t{32});
+  ::operator delete(p, std::align_val_t{32});
+  if (get_last_align() != 32) return 6;
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch1.o"
+                        "${OUT}/cxx_batch1.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch1.o" "${OUT}/aligned_new.c"
+                        -o "${OUT}/cxx_batch1" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch1" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch1 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

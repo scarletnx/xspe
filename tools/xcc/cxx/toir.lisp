@@ -380,7 +380,8 @@
   "true when the value kept for the constant variable E is the object's: a pointer's is the evaluator's own
    name of what it points to, not an address, unless it is null"
   (declare (type (unsigned-byte 32) e))
-  (and (eflag e +ef-const+) (or (not (ptr-p (etype e))) (= (aref *en-val* e) 0))))
+  (and (eflag e +ef-const+) (not (lw-pmf-p (etype e)))
+       (or (not (ptr-p (etype e))) (= (aref *en-val* e) 0))))
 
 (defun cx-const-u64 (x)
   "if SIR expression X is an integer compile-time constant, store it in *CX-CVAL* and return 1, else 0"

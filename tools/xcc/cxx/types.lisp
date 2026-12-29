@@ -128,6 +128,13 @@
 (defun t-char () (arith +a-char+))
 (defun t-ulong () (arith +a-ulong+))
 (defun t-long () (arith +a-long+))
+(defun t-size ()
+  "target std::size_t type derived from *CXX-TG*"
+  (let ((ps (xcc::tg-size-ptr *cxx-tg*)))
+    (declare (type (unsigned-byte 32) ps))
+    (cond ((= ps (a-size +a-int+)) (arith +a-uint+))
+          ((= ps (a-size +a-long+)) (t-ulong))
+          (t (arith +a-ullong+)))))
 
 (defun add-cv (ty q)
   "TY with the qualifiers Q too"

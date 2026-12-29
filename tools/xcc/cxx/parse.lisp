@@ -160,7 +160,16 @@
   (predeclare-type "__int128_t")
   (predeclare-type "__uint128_t")
   (predeclare-type "__type_pack_element" (logior +nm-ty+ +nm-tmpl+))
-  (predeclare-type "__make_integer_seq" (logior +nm-ty+ +nm-tmpl+)))
+  (predeclare-type "__make_integer_seq" (logior +nm-ty+ +nm-tmpl+))
+  ;; C++17 [basic.stc.dynamic.general]/2: std::align_val_t is implicitly declared
+  (let* ((s (xcc::tx xcc::nscr))
+         (std-sym (progn (xcc::scr-lit "std") (prog1 (xcc::sym-intern-scr s 3) (setf (xcc::tx xcc::nscr) s))))
+         (av-sym (progn (xcc::scr-lit "align_val_t") (prog1 (xcc::sym-intern-scr s 11) (setf (xcc::tx xcc::nscr) s))))
+         (std-sc (scope-new +sc-namespace+ std-sym)))
+    (declare (type (unsigned-byte 32) s std-sym av-sym std-sc))
+    (setf (aref *sc-parent* std-sc) +global+)
+    (declare-in +global+ std-sym +nm-ns+ std-sc)
+    (declare-in std-sc av-sym +nm-ty+ 0)))
 
 ;;; ---- the entry -----------------------------------------------------------------------------------
 

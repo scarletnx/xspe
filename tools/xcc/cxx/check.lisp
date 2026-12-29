@@ -145,6 +145,54 @@
   (declare (type (unsigned-byte 32) s len))
   (xcc::sym-intern-scr s len))
 
+(defun predeclare-alloc-fn (sym ret p0 p1 p2 flags)
+  "predeclare an implicit global allocation or deallocation function ([basic.stc.dynamic.general]/2)"
+  (declare (type (unsigned-byte 32) sym ret p0 p1 p2 flags))
+  (let ((m *ntmp*))
+    (declare (type (unsigned-byte 32) m))
+    (tmp-push ret)
+    (when (/= p0 0) (tmp-push p0))
+    (when (/= p1 0) (tmp-push p1))
+    (when (/= p2 0) (tmp-push p2))
+    (let* ((ty (mk-type +tk-func+ flags m))
+           (f (new-entity +e-func+ sym ty 0)))
+      (declare (type (unsigned-byte 32) ty f))
+      (set-eflag f +ef-implicit+)
+      (scope-add +global2+ f 0))))
+
+(defun predeclare-global-alloc ()
+  "implicitly declare std::align_val_t and global operator new/delete ([basic.stc.dynamic.general]/2)"
+  (let* ((s (xcc::tx xcc::nscr))
+         (std-sym (progn (xcc::scr-lit "std") (prog1 (sym-of-text s 3) (setf (xcc::tx xcc::nscr) s))))
+         (av-sym (progn (xcc::scr-lit "align_val_t") (prog1 (sym-of-text s 11) (setf (xcc::tx xcc::nscr) s))))
+         (ns-e (new-entity +e-namespace+ std-sym 0 0))
+         (ns-sc (new-scope +s-namespace+ +global2+ ns-e))
+         (sz (t-size))
+         (vp (ptr-to +t-void+))
+         (av-e (new-entity +e-enum+ av-sym 0 0))
+         (av-ty (mk0 +tk-enum+ av-e)))
+    (declare (type (unsigned-byte 32) s std-sym av-sym ns-e ns-sc sz vp av-e av-ty))
+    (setf (aref *en-members* ns-e) ns-sc)
+    (scope-add +global2+ ns-e 0)
+    (setf (aref *en-type* av-e) av-ty
+          (aref *en-state* av-e) 0
+          (aref *en-scope* av-e) ns-sc
+          (aref *en-link* av-e) sz)
+    (set-eflag av-e (logior +ef-explicit+ +ef-static+))
+    (scope-add ns-sc av-e 1)
+    (predeclare-alloc-fn (+ +sym-op+ +op-new+) vp sz 0 0 0)
+    (predeclare-alloc-fn (+ +sym-op+ +op-new+) vp sz av-ty 0 0)
+    (predeclare-alloc-fn (+ +sym-op+ +op-new-arr+) vp sz 0 0 0)
+    (predeclare-alloc-fn (+ +sym-op+ +op-new-arr+) vp sz av-ty 0 0)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del+) +t-void+ vp 0 0 +fn-noexcept+)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del+) +t-void+ vp sz 0 +fn-noexcept+)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del+) +t-void+ vp av-ty 0 +fn-noexcept+)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del+) +t-void+ vp sz av-ty +fn-noexcept+)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del-arr+) +t-void+ vp 0 0 +fn-noexcept+)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del-arr+) +t-void+ vp sz 0 +fn-noexcept+)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del-arr+) +t-void+ vp av-ty 0 +fn-noexcept+)
+    (predeclare-alloc-fn (+ +sym-op+ +op-del-arr+) +t-void+ vp sz av-ty +fn-noexcept+)))
+
 (defun checker-reset ()
   (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *cur-node* 0 *nlp* 1 *lp-pin* 1 *ntmp* 0 *nx* 0 *x-pin* 0 *nchecked* 0 *ncand* 0 *nics* 0 *nce-obj* 0
         *cur-class* 0 *cur-fn* 0 *this* 0 *lambda-this-field* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
@@ -157,6 +205,7 @@
   (types-reset)
   (scopes-reset)
   (templates-reset)
+  (predeclare-global-alloc)
   (let ((s (xcc::tx xcc::nscr)))
     (declare (type (unsigned-byte 32) s))
     (xcc::scr-lit "main")
