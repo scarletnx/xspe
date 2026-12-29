@@ -185,11 +185,12 @@
 (defparameter *a64-excl-mask* 0)
 ;; 1 while A64-RUN-PLAIN runs: an access that the L0 page caches do not have as plain memory is not made. It leaves
 ;; A64-EXC set (A64-UNLESS-PLAIN) with nothing else changed, and A64-STEP runs its instruction. Each host thread has its own
-(declaim (type u32 *a64-plain*))
+(declaim (type u32 *a64-plain*) (type u8 *a64-block-undone*))
 (defparameter *a64-plain* 0)
-(define-tls *a64-plain*)
+(defparameter *a64-block-undone* 0)
+(define-tls *a64-plain* *a64-block-undone*)
 (define-run-variables *a64-fetch-tag* *a64-fetch-pa* *a64-dr-tag* *a64-dr-pa* *a64-dw-tag* *a64-dw-pa* *a64-store-guard*
-                      *a64-excl-mask*)
+                      *a64-excl-mask* *a64-block-undone*)
 
 (declaim (inline a64-core-slot a64-excl-set a64-excl-clear))
 (defun a64-core-slot (cpu)

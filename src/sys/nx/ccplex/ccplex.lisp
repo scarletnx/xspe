@@ -628,19 +628,22 @@
       ;; what no other can see runs with nothing compared in between; the last step of a turn is always one below
       ;; blocks one after another, for an exit is linked to the block that is run next: a step in between would make the
       ;; next block start behind its first instruction
+      (setq isa.a64::*a64-block-undone* 0)
       (loop
-        (when (<= (- most ran) 1) (return))
+        (when (<= (- most ran) 0) (return))
         (setq el (a64-el c))
-        (let ((b (a64-block c (- most ran 1))))
+        (let ((b (a64-block c (- most ran))))
           (declare (type u32 b))
-          (when (= b 0) (return))
-          (when (> (a64-el c) el)
-            (ccplex-count-svc c el)
-            (when (>= *fmt-verbose* 2) (ccplex-note-entry n c el)))
-          (setq ran (+ ran b))))
-      (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
+          (when (> b 0)
+            (when (> (a64-el c) el)
+              (ccplex-count-svc c el)
+              (when (>= *fmt-verbose* 2) (ccplex-note-entry n c el)))
+            (setq ran (+ ran b)))
+          (when (or (= b 0) (/= isa.a64::*a64-block-undone* 0)) (return))))
+      (when (and (> (- most ran) 1) (= isa.a64::*a64-block-undone* 0))
+        (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
       ;; a block that ended in a refusal is not stepped on from
-      (when (= (a64-exc c) 0)
+      (when (and (< ran most) (= (a64-exc c) 0))
         (setq el (a64-el c))
         (a64-step c)
         (setq ran (+ ran 1))

@@ -198,6 +198,7 @@
   "run the block at CPU's pc, when a step would go straight to its first instruction and it is no longer than BUDGET, and
    those that its exit is linked to -> the instructions run; 0: none, the machine steps"
   (declare (type a64 cpu) (type u32 budget))
+  (setq isa.a64::*a64-block-undone* 0)
   (if (or (= *rec-enabled* 0)
           (and (= (isa.a64::a64-plain-p cpu) 0) (= (isa.a64::a64-fetch-ready cpu) 0)))
       0
@@ -217,11 +218,13 @@
                           (aref isa.a64::*a64-store-guard* 0)
                           (logior isa.a64::*a64-excl-mask* isa.a64::*a64-watch-va* isa.a64::*a64-watch-pa*))
                     ;; with no tag nothing links: the block alone
-                    (let ((ran (host-code-run-chain-wide (aref *rec-entry* slot) cpu (if (= ctx 0) n budget))))
-                      (declare (type u32 ran))
+                    (let* ((ran (host-code-run-chain-wide (aref *rec-entry* slot) cpu (if (= ctx 0) n budget)))
+                           (u (rec-sys-take-undone)))
+                      (declare (type u32 ran) (type u8 u))
                       (rec-count-chain n ran (logxor (a64-pc cpu) ctx))
                       (when (= ctx 0) (rec-link-forget))
-                      (setq ran (- ran (rec-sys-take-undone)))
+                      (setq isa.a64::*a64-block-undone* u
+                            ran (- ran u))
                       (when (= ran 0) (setf (isa.a64::a64-unpriv cpu) unpriv))
                       ran))))))))
 
