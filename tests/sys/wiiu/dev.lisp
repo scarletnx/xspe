@@ -1383,6 +1383,73 @@
     (chk "deadlock-stops" *wiiu-stop* 3)
     (chk "deadlock-logged" os.cafe::*cafe-deadlock-said* 1))
 
+  ;; 5. Render waits on GX2WaitForVsync while worker waits on an event: must advance to VSync, not deadlock.
+  (wiiu-reset)
+  (wiiu-boot)
+  (let ((ev #x10308D00)
+        (wthr #x10308E00)
+        (wstk #x1030A800)
+        (rdone #x10308D40)
+        (wdone #x10308D44)
+        (wres #x10308D48)
+        (vsyncf (cafe-thunk-addr +cafe-gx2-wait-vsync+))
+        (waitev (cafe-thunk-addr +cafe-os-wait-event+))
+        (sigevf (cafe-thunk-addr +cafe-os-signal-event+))
+        (joinf (cafe-thunk-addr +cafe-os-join-thread+))
+        (exitf (cafe-thunk-addr +cafe-os-exit-thread+)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) ev
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 1)
+    (cafe-dispatch (cur-cpu) +cafe-os-init-event+)
+    (wiiu-write32 rdone 0) (wiiu-write32 wdone 0) (wiiu-write32 wres 0)
+    ;; Worker (prio 20, lower priority than main=16): waits on ev, sets wdone=1, exits 77
+    (let ((p #x02006D00))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-li32 3 ev) (em-call waitev)
+        (em #x38600001) (em-li32 6 wdone) (em #x90660000)
+        (em #x3860004D) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    ;; Main (prio 16): waits on VSync, then signals ev, sets rdone=1, joins worker, exits 0
+    (let ((p #x02006E00))
+      (labels ((em (w) (wiiu-write32 p w) (setq p (+ p 4)))
+               (em-li32 (r v)
+                 (em (logior #x3C000000 (ash r 21) (ldb (byte 16 16) v)))
+                 (em (logior #x60000000 (ash r 21) (ash r 16) (ldb (byte 16 0) v))))
+               (em-call (fn)
+                 (em-li32 12 fn) (em #x7D8903A6) (em #x4E800421)))
+        (em-call vsyncf)
+        (em-li32 3 ev) (em-call sigevf)
+        (em #x38600001) (em-li32 6 rdone) (em #x90660000)
+        (em-li32 3 wthr) (em-li32 4 wres) (em-call joinf)
+        (em #x38600000) (em-li32 12 exitf) (em #x7D8903A6) (em #x4E800420)))
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr
+          (aref (ppu-gpr (cur-cpu)) 4) #x02006D00
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) 0
+          (aref (ppu-gpr (cur-cpu)) 7) wstk
+          (aref (ppu-gpr (cur-cpu)) 8) #x1000
+          (aref (ppu-gpr (cur-cpu)) 9) 20
+          (aref (ppu-gpr (cur-cpu)) 10) 2)
+    (cafe-dispatch (cur-cpu) +cafe-os-create-thread+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) wthr)
+    (cafe-dispatch (cur-cpu) +cafe-os-resume-thread+)
+    (setf (ppu-pc (cur-cpu)) #x02006E00 (ppu-npc (cur-cpu)) #x02006E00)
+    (setq *wiiu-stop* 0 *insn-limit* 50000 *frame-limit* 0)
+    ;; Run up to 3 frames so VSync fires across frame boundary and both threads finish
+    (dotimes (f 3)
+      (when (= *wiiu-stop* 0)
+        (setq *frame-done* 0)
+        (wiiu-run)))
+    (chk "vsync-ev-no-deadlock" *wiiu-stop* 2)
+    (chk "vsync-ev-render-done" (wiiu-read32 rdone) 1)
+    (chk "vsync-ev-worker-done" (wiiu-read32 wdone) 1)
+    (chk "vsync-ev-worker-res" (wiiu-read32 wres) 77)
+    (chk "vsync-ev-deadlock-zero" os.cafe::*cafe-deadlock-said* 0))
+
   (format t "wiiu_dev: ~D failures~%" *fail*))
 
 (run-dev-tests)

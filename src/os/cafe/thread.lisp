@@ -277,6 +277,14 @@
             (setq best due found 1)))))
     (if (= found 1) best 0)))
 
+(defun cafe-sched-has-vsync-waiter-p ()
+  "1 if any waiting Cafe OS thread is blocked on GX2WaitForVsync (+cafe-wait-vsync+), else 0."
+  (dotimes (i +cafe-thread-max+)
+    (when (and (= (aref sched:*thr-state* i) sched:thread-waiting)
+               (= (aref sched:*thr-wait* i) +cafe-wait-vsync+))
+      (return-from cafe-sched-has-vsync-waiter-p 1)))
+  0)
+
 (defun cafe-say-wait-kind (kind)
   "Write the human-readable name for Cafe OS wait kind KIND."
   (declare (type u8 kind))
@@ -290,6 +298,7 @@
     (7 (host-write-string "cond"))
     (8 (host-write-string "sleep"))
     (9 (host-write-string "rendez"))
+    (10 (host-write-string "vsync"))
     (t (host-write-string "unknown")))
   nil)
 

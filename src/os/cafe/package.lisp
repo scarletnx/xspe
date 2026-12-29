@@ -128,7 +128,8 @@
     #:cafe-reset #:cafe-set-tls-template #:cafe-register-import #:cafe-register-data-import #:cafe-lookup-import
     #:cafe-thunk-addr #:cafe-dispatch #:cafe-sched-need-switch-p #:cafe-sched-switch
     #:cafe-sched-ready-count #:cafe-sched-wake-due #:cafe-sched-wake-vsync
-    #:cafe-sched-next-deadline #:cafe-sched-say-deadlock #:cafe-say-top-calls
+    #:cafe-sched-has-vsync-waiter-p #:cafe-sched-next-deadline #:cafe-sched-say-deadlock
+    #:cafe-say-top-calls
     #:cafe-fs-set-root #:cafe-fs-set-update-root #:cafe-fs-set-root-from-image #:*fs-opens* #:*fs-reads* #:*fs-misses*
     #:*cafe-calls* #:*cafe-unk-calls* #:*cafe-threads-created* #:*cafe-context-switches*
     #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))

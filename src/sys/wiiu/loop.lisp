@@ -149,15 +149,23 @@
                     (let ((dl (cafe-sched-next-deadline)))
                       (declare (type u64 dl))
                       (if (= dl 0)
-                          (progn
-                            (cafe-sched-say-deadlock)
-                            (setq *wiiu-stop* 3))
+                          (if (/= (cafe-sched-has-vsync-waiter-p) 0)
+                              (progn
+                                (when (> *next-event* *now*) (setq *now* *next-event*))
+                                (run-events)
+                                (when (> (cafe-sched-ready-count) 0)
+                                  (cafe-sched-switch cpu)))
+                              (progn
+                                (cafe-sched-say-deadlock)
+                                (setq *wiiu-stop* 3)))
                           (let ((at (if (> dl #x0CCCCCCCCCCCCCCC) #xFFFFFFFFFFFFFFFF (wrap 64 (* dl +tb-ratio+)))))
                             (declare (type u64 at))
                             (if (and (> *next-event* *now*) (< *next-event* at))
                                 (progn
                                   (setq *now* *next-event*)
-                                  (run-events))
+                                  (run-events)
+                                  (when (> (cafe-sched-ready-count) 0)
+                                    (cafe-sched-switch cpu)))
                                 (progn
                                   (when (> at *now*) (setq *now* at))
                                   (cafe-sched-wake-due)
