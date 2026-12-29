@@ -4280,5 +4280,41 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch31 expected exit 42, got ${st}")
         endif()
+
+        # 48. Batch 32: block-scope static initialized by [this]-capturing lambda inside explicitly instantiated class template
+        file(WRITE "${OUT}/cxx_batch32.cpp" [=[
+static int g_b32_calls = 0;
+int b32_runtime_val() { g_b32_calls += 1; return 20; }
+struct B32RT {
+    int offset;
+    int get() const { return offset; }
+};
+template<typename P>
+struct B32Cache {
+    B32RT rt;
+    int query();
+};
+template<typename P>
+int B32Cache<P>::query() {
+    static const int a = [this] { return rt.get(); }();
+    static const int b = [] { return b32_runtime_val(); }();
+    return a + b;
+}
+template class B32Cache<int>;
+int main() {
+    B32Cache<int> c{{21}};
+    int v1 = c.query(); // 21 + 20 = 41, g_b32_calls = 1
+    int v2 = c.query(); // cached: 41, g_b32_calls still 1
+    return (v1 == 41 && v2 == 41) ? (v1 + g_b32_calls) : 1; // 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch32.o"
+                        "${OUT}/cxx_batch32.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch32.o"
+                        -o "${OUT}/cxx_batch32" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch32" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch32 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
