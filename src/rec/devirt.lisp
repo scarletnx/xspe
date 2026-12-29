@@ -654,6 +654,10 @@
 (defmacro dv-direct-p (pc-only mode)
   `(and ,pc-only (= ,mode 0)))
 
+(declaim (type u8 *rec-fold-no-sample*))
+(define-tls *rec-fold-no-sample*)
+(defparameter *rec-fold-no-sample* 0 "1 while pretranslating before the guest runs: do not sample writable pointer slots")
+
 (defmacro dv-exit-context-p (trace hook pred targets)
   `(and (= ,trace 0) (= ,hook 0) (= ,pred 0) (= ,targets 0)))
 
@@ -783,13 +787,19 @@
                           (t (setq dv-k 0)))
                         (when (>= dv-k 4)
                           (setq ,target (wrap 64 ,(dv-expr e ctx kv c cval)))
+                          ,@(when rtti
+                              `((when (and (= dv-k 5) (logbitp ,c ,sample)
+                                           (/= (,(funcall rt "CODE-P") ,target) 1))
+                                  (setq dv-k 0 ,target 0))))
                           ,@(when desc
-                              `((unless ,(and rtti `(= (,(funcall rt "CODE-P") ,target) 1))
-                                  (setq dv-k (,refuse 2 ,cval ,target)))))
+                              `((when (>= dv-k 4)
+                                  (unless ,(and rtti `(= (,(funcall rt "CODE-P") ,target) 1))
+                                    (setq dv-k (,refuse 2 ,cval ,target))))))
                           ,@(when mb
-                              `((unless (= ,target (logandc2 ,cval ,(ash 1 mb)))
-                                  (setq dv-k (,refuse 1 ,cval ,target)))
-                                ,@(mode-check ops c)))
+                              `((when (>= dv-k 4)
+                                  (unless (= ,target (logandc2 ,cval ,(ash 1 mb)))
+                                    (setq dv-k (,refuse 1 ,cval ,target)))
+                                  ,@(mode-check ops c))))
                           ;; A test unresolved by the word still needs a guard.
                           (when (and (= dv-k 4) (/= ,test 1)) (setq dv-k 5)))
                         (setq result dv-k)))))
@@ -1001,8 +1011,9 @@
                                      ((= (,(funcall rt "IN") a ,(funcall rt "IMG-LO") ,(funcall rt "IMG-HI") ,pbytes) 1) 2)
                                      (t 0)))
                      (1 (,known s (,(funcall rt "WORD") a)) (setq ,image-read 1))
-                     (2 (setf (aref ,kv s) a)
-                        (setq ,sample (logior ,sample m)))))
+                     (2 (when (= *rec-fold-no-sample* 0)
+                          (setf (aref ,kv s) a)
+                          (setq ,sample (logior ,sample m))))))
                  (cond
                    ,@(when desc
                        ;; the code word of the descriptor a slot gives: the slot's entry

@@ -909,7 +909,8 @@
                   *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
             (rec-vbegin-block)
             ;; the devirtualisation fold over the same instructions: the decision at the last one, its target
-            ,@(when dv `((,(first dv))))
+            ,@(when dv `((setq *rec-fold-no-sample* *rec-prelink-defer*)
+                         (,(first dv))))
             (loop
               (when (or end (>= n +rec-max-insns+)) (return))
               (let* ((cpc ,(if tr-fn 'tr-cur (funcall at 'n)))
