@@ -182,6 +182,7 @@
   nil)
 
 (define-entry main "main" ()
+  (setq lib:*fmt-verbose* 0)              ; the log names a move of the RSX's unit with the time it measured
   ;; 1. Deterministic inline mode (--deterministic): even on a 4-core host, RSX stays
   ;;    inline and spawns zero workers. The FIFO releases sched_lock for report publication.
   (run-gcm-stream-frame 1)

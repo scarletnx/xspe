@@ -55,6 +55,8 @@
 ;;;;     :batch N                                ; max items staged/popped per lock acquisition (default min(16, items))
 ;;;;     :arity K                                ; 1..4 u64 arguments per item (default 2)
 ;;;;     :apart FORM                             ; T when this run may offload onto a host thread (default T)
+;;;;     :worked FORM                            ; asked after an item or a batch: NIL when it only looked and found nothing to do.
+;;;;                                             ; Such a look is no measure of the unit's work (default T)
 ;;;;     :leaves ((NAME KIND ARGS FORM) ...))    ; deferred main-thread effects drained at NAME-SYNC
 ;;;;
 ;;;; Both :ISA and :STREAM units accept optional CORE:CONCPLAN / CORE:PASSPLAN solver metadata:
@@ -141,7 +143,7 @@
   (defun unit-declare (name options)
     (let ((where (format nil "defunit ~A" name)))
       (if (and (getf options :body) (not (getf options :isa)))
-          (destructuring-bind (&key body batch-body (items 64) batch (arity 2) (apart t) leaves
+          (destructuring-bind (&key body batch-body (items 64) batch (arity 2) (apart t) (worked t) leaves
                                     (role :compute) (work-ns nil) (work-max-ns nil work-max-p) (switches 1)
                                     reads writes syncs pass-op pass-item) options
             (unless (and (symbolp body) (not (keywordp body)))
@@ -164,7 +166,7 @@
               (setq *units*
                     (append (remove name *units* :key #'car :test #'same-name-p)
                             (list (list name :package (package-name *package*) :kind :stream
-                                             :body body :batch-body batch-body :items items :batch b :arity arity :apart apart :leaves leaves
+                                             :body body :batch-body batch-body :items items :batch b :arity arity :apart apart :worked worked :leaves leaves
                                              :role role :work-ns work-ns :work-max-ns wmax :switches switches
                                              :reads reads :writes writes :syncs syncs
                                              :pass-op pass-op :pass-item pass-item))))

@@ -11,6 +11,8 @@
 
 (defparameter *test-label-before-sync* 0)
 
+(setq lib:*fmt-verbose* 0)                ; the log names a move of the RSX's unit with the time it measured
+
 (defun check-report-stops (mode)
   ;; Unit 16 and the inline host path run the same pushbuffer. The presenter below
   ;; supplies a captured count so the guest can poll without a report API call.
@@ -278,6 +280,47 @@
                      (gcm-next-handler))
                (list (if to-inline 0 1) #x30000 1 #x10000 #x40000 #x1234 0))
         (setq *rsx-work-work-ns* 0)
+        (sched-lock-leave)))
+
+    ;; 3c. An item that only looked is no sample of the RSX's work: no report was asked for, or the FIFO still waits at an
+    ;; acquire. An item that ran commands is one
+    (dolist (threaded '(t nil))
+      (setup-4core-host (if threaded 0 1))
+      (setq *rsx-work-work-ns* 0)
+      (gcm-unit-prepare)
+      (let ((cpu (make-cpu))
+            (gcm (hle-module "cellGcmSys"))
+            (m #x00200000)
+            (io #x30100000)
+            (at #x4000))
+        (sched-lock-enter +sched-lc-unit-sync+)
+        (setq *sched-stop* sched-stop-running)
+        (call cpu gcm (compute-nid "_cellGcmInitBody") (+ m #x700) #x10000 #x100000 io)
+        (when threaded (pump-rsx-unit-16))
+        (setq *rsx-work-work-samples* 0)              ; the first eight are all taken
+        (flet ((item (op arg)
+                 (let ((n *rsx-work-work-samples*))
+                   (rsx-work-push-locked op arg)
+                   (when threaded (pump-rsx-unit-16))
+                   (- *rsx-work-work-samples* n))))
+          (mem-write 32 (+ *gcm-labels* #x40) 0)
+          (setq at (rsx-emit-method1 *gcm-rsx* at #x0060 #x66606660)
+                at (rsx-emit-method1 *gcm-rsx* at #x0064 #x40)
+                at (rsx-emit-method1 *gcm-rsx* at #x0068 1))
+          (mem-write 32 (+ *gcm-control* 4) #x4000)
+          (mem-write 32 *gcm-control* at)
+          (check (if threaded "3c the thread's looks are no samples" "3c inline looks are no samples")
+                 (list *rsx-work-thread*
+                       (item +rsx-op-report-sync+ 0)
+                       (item +rsx-op-run+ gcm-service-budget)          ; two commands, then the acquire
+                       (rsx-status *gcm-rsx*)
+                       (item +rsx-op-run+ gcm-service-budget)
+                       (item +rsx-op-run+ gcm-service-budget)
+                       (progn (mem-write 32 (+ *gcm-labels* #x40) 1)
+                              (item +rsx-op-run+ gcm-service-budget))
+                       (rsx-status *gcm-rsx*))
+                 (list (if threaded 1 0) 0 1 +rsx-blocked+ 0 0 1 +rsx-idle+)))
+        (setq *rsx-work-work-ns* 0 *rsx-work-work-samples* 0)
         (sched-lock-leave)))
 
     ;; 4. Failed lazy host-sched-start fallback (-1) delivers RSX flip/queue/user handlers and LV2 events
