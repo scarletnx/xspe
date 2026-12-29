@@ -154,8 +154,7 @@
     (loop
       (let ((ids (plan-id-table (mapcar #'cdr writes))) (seen (make-hash-table :test 'eql))
             ;; a slot that the variant writes may be one that its plans read, and none of the pair's own (FPSCR)
-            (slots (append (loop for ((kind name width)) in writes when (eq kind :slot) collect (cons name width))
-                           (port-active-slots)))
+            (slots (append (loop for ((k name width)) in writes when (eq k :slot) collect (cons name width)) (port-active-slots)))
             (keys (make-hash-table :test 'equal)) (groups nil) (won nil) (tiles nil))
         (labels ((walk (p)
                    (unless (or (null p) (member (car p) '(:leaf :call)) (gethash (gethash p ids) seen))
