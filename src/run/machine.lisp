@@ -116,6 +116,7 @@
       (:flag "--control" *opt-control* "commands on stdin: run N, press/release B, stick L|R X Y, shot, status, save F, load F, trace N, quit")
       (:setting "--control-log" "CONTROL_LOG" "FILE" "with --control: log the pad commands with their frames, a pad script (default: no log)")
       (:setting "--load-state" "LOAD_STATE" "FILE" "start from a save state (written by the control mode's save)")
+      (:number "--picture-check" lib:*picture-check* "N" "of every N-th frame the picture that the graphics chip makes from the machine's rules is read back and compared with the processor's (default 0: never)")
       (:number "--width" *opt-width* "N" "the presenter's width (default 0: the machine's)")
       (:number "--height" *opt-height* "N" "the presenter's height (default 0: the machine's)")
       (:number "--peek" *opt-peek* "ADDR" "at the end: 64 guest words from ADDR (for a disassembler)")
@@ -1124,6 +1125,13 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
         `(,fn)
         nil)))
 
+(declaim (notinline present::pixel-pictures-say))
+(defun present::pixel-pictures-say ()
+  "who made the machine's pictures, the graphics chip or the processor: src/present/pixelpicture.lisp defines it again"
+  (when (/= lib:*picture-check* 0)
+    (say 0 "--picture-check " (udec lib:*picture-check*) ": this binary makes no picture from its machine's rules, so none was compared"))
+  nil)
+
 (defun run-main ()
   "the binary: the command line, boot, the presenter, a state, the run, the summary -> the exit status"
   (unless (= (parse-args) 0)
@@ -1259,6 +1267,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
           (say 0 "peek " (hex a 8) " " (hex (machine-peek a) 8)))))
     (when (and (= *opt-shot* 1) (shot-or-say "run: "))
       (say 0 "run: shot kit-shot.ppm"))
+    (present::pixel-pictures-say)
     (present:present-close)
     (cond ((= stop +run-fault+) 3)
           ((= stop +run-stopped+) (+ 128 (host-stop-requested)))   ; as the signal's default would

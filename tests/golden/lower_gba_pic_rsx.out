@@ -1,1 +1,5 @@
+present: gba-pic-card was given 0 of its picture's 160 lines: the processor makes such a picture
 gba-pic-reset: ready=1->1 late=0 f1=1/0 f2=1/0
+present: rsx pixel pictures: programs 1, dropped 0, refused 0, slots of a program at most 688, texels a pixel at most 17, draws 3, submissions 3, shown 3, read back 6
+present: gba-pic-card: pictures by the graphics chip 3, by the processor 1; lines missing 1; vram's pages at most 793 of 1210; extended's pages at most 0 of 4; palette's pages at most 175 of 2560
+changed before each line: the graphics chip's right, 0 pixels of the processor's differ

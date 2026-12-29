@@ -82,5 +82,5 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 | Option | Default | |
 |---|---|---|
 | `--saves` | off: kept in memory for the run | the cartridge's save memory in a file: `FS-ROOT/gba/<game code>.sav` |
-| `--frame-hashes` | off | say each frame's hash (its pixels) |
+| `--frame-hashes` | off | say each frame's hash (its pixels, 6 bits a channel, by the processor whoever made the picture shown; `--picture-check` compares the graphics chip's) |
 | `--state-hash` | off | at the end: a hash of the CPU's registers and of the work RAMs |

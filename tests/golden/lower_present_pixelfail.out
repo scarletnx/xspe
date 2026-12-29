@@ -1,0 +1,26 @@
+picture 1
+picture check: frame 1: the graphics chip's hash CDF696D8C0F39925, the processor's CDF696D8C0F39925: equal
+picture 2
+picture check: frame 2: the graphics chip's hash AF74597C6AF71525, the processor's AF74597C6AF71525: equal
+picture 3
+present: rsx: a list failed, code -2 (not done in time): a picture's draws, 183 words; the next picture tries again
+  by the processor
+picture 4
+present: rsx: a list was taken again, after 1 that failed
+picture check: frame 4: the graphics chip's hash 6240896B6A460D25, the processor's 6240896B6A460D25: equal
+picture 5
+picture check: frame 5: the graphics chip's hash 89EFDC0AC90BC125, the processor's 89EFDC0AC90BC125: equal
+picture 6
+present: rsx: a list failed, code -2 (not done in time): a picture's draws, 183 words; the next picture tries again
+  by the processor
+picture 7
+present: rsx: a list failed, code -2 (not done in time): the state that draws begin with, 98 words; the next picture tries again
+  by the processor
+picture 8
+present: rsx: a list was taken again, after 2 that failed
+picture check: frame 8: the graphics chip's hash D07FC93543B20525, the processor's D07FC93543B20525: equal
+picture 9
+picture check: frame 9: the graphics chip's hash C7F42D598D355925, the processor's 26D21129EF1DB362: DIFFERENT, first at 7,5: the graphics chip's pixel A42507, the processor's 123456
+present: rsx pixel pictures: programs 1, dropped 0, refused 0, slots of a program at most 75, texels a pixel at most 2, draws 8, submissions 8, shown 6, read back 22; lists that failed: of draws 2, of copies 0, of the first state 1; taken again after a failure 2; not taken by the display as they were 0, black 0
+present: ink-picture: pictures by the graphics chip 6, by the processor 3; not taken by the graphics chip 3; compared with the processor's 6, different 1
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

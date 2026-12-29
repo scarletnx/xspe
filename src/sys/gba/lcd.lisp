@@ -52,7 +52,9 @@
          (dma-trigger +dma-vblank+)
          (setq *dispstat* (logior *dispstat* 1))
          (when (= (bit-at *dispstat* 3) 1) (board-irq-raise +irq-vblank+))
+         (picture-check-begin (+ *frames* 1))    ; the number that --frame-hashes gives it
          (gpu-vblank)
+         (setq *picture-check-due* 0)
          (saves-flush)
          (setq *frames* (+ *frames* 1) *frame-done* 1))
         ((= *vcount* (- +frame-lines+ 1))

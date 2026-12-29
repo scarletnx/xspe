@@ -377,6 +377,7 @@ machine's own are in its page ("Each machine's page").
 | `--control` | off | wait for commands on stdin between runs ("Scripted input") |
 | `--control-log FILE` | no log | with `--control`: log the pad commands with their frames, a pad script; refused without `--control` |
 | `--load-state FILE` | none | start from a save state ("Save states") |
+| `--picture-check N` | 0: never | of every N-th frame the picture that the graphics chip makes from the machine's rules (`present:define-pixel-picture`) is read back and compared with the processor's: both hashes, of the same bits, and where the first pixel differs; how many were compared is said at the end |
 | `--width N`, `--height N` | 0: the machine's size | the presenter's size |
 | `--peek ADDR` | 0: none | at the end: 64 guest words from ADDR, for a disassembler |
 | `--watchdog S` | 60 | after S seconds of running with no new frame, every guest thread's state, once; 0: never |

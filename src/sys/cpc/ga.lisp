@@ -32,8 +32,7 @@
            (isa.cpcga::ra (logand *crtc-ra* 7)))
   :memories ((isa.cpcga::memory 65536 i (mem-read 8 (+ +ram+ i)) :page 256 :marks *vram-marks*
                                 :seen (p (and (= *cpc-shown* 1) (= (logand p #xF8) (ash *cpc-block* -8)))))
-             (isa.cpcga::inks 32 i (if (< i 17) (aref *ga-ink* i) 0) :page 32 :marks *ink-marks*
-                              :copies 200)                          ; a program may change inks on every line
+             (isa.cpcga::inks 32 i (if (< i 17) (aref *ga-ink* i) 0) :page 32 :marks *ink-marks*)
              (isa.cpcga::palette 32 i (isa.cpcga:screen-colour i))))
 
 (defun ga-reset ()

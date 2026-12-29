@@ -1,3 +1,4 @@
+present: gba-card was given 64 of its picture's 160 lines: the processor makes such a picture
 passplan: gba-gpu=1 nds-gpu=1 nds-cap-ok=1 cpu-only=0
 gba-grv: 4 frames, cpu-diff=0 gpu-exact=4/4
 nds-grv: 4 frames, cpu-diff=0 gpu-exact=4/4

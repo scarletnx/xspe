@@ -4,8 +4,8 @@ present: dot-picture changed its memory more often than there is room for: the p
 a change once in 4 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 22 the same, 0 other, 2 not made; 8 draws and 12 bands at most
 present: dot-picture changed its memory more often than there is room for: the processor makes the picture
 a change once in 2 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 0 the same, 0 other, 24 not made; 12 draws and 8 bands at most
-present: dot-picture asks for more than 16 draws of one picture: the processor makes the picture
-a change once in 1 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 0 the same, 0 other, 24 not made; 22 draws and 10 bands at most
+present: dot-picture changed its memory more often than there is room for: the processor makes the picture
+a change once in 1 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 0 the same, 0 other, 24 not made; 22 draws and 17 bands at most
 the picture has 9 of 16 paints
 a change once in 1000 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 24 the same, 0 other, 0 not made; 1 draws and 1 bands at most
 present: dot-picture changed its memory more often than there is room for: the processor makes the picture
@@ -18,8 +18,16 @@ present: dot-picture changed its memory more often than there is room for: the p
 a change once in 4 lines: 24 pictures, 0 pixels of the processor's differ; the graphics chip's 23 the same, 0 other, 1 not made; 5 draws and 10 bands at most
 picture rows: dot-rows's line has room for 16 and is given 17: the rest is left out
 17 pixels a line: 16 are made
+present: dot-picture was given 1 of its picture's 32 lines: the processor makes such a picture
 none: no picture
 a change that nobody marked: missed by the processor's, missed by the graphics chip's
+8 words one after the other before each line: 24 pictures, 0 pixels of the processor's differ; the graphics chip made 24, 24 the same; 106 copies and 32 bands at most
+each word before each line, as it was: 24 pictures, 0 pixels of the processor's differ; the graphics chip made 24, 24 the same; 16 copies and 1 bands at most
+and one of them another one: 24 pictures, 0 pixels of the processor's differ; the graphics chip made 24, 24 the same; 47 copies and 32 bands at most
+present: bus-card changed its memory more often than there is room for: the processor makes the picture
+more than the bus can: each word before each line, another one: 24 pictures, 0 pixels of the processor's differ; the graphics chip made 0, 0 the same; 32 copies and 2 bands at most
+present: dot-picture: pictures by the graphics chip 163, by the processor 79; lines missing 1; memory changed more often than there is room for 78; cells's pages at most 48 of 48; tones's pages at most 32 of 32
+present: bus-card: pictures by the graphics chip 72, by the processor 24; memory changed more often than there is room for 24; cells's pages at most 109 of 109
 a memory that is still: the first picture (0 16), the second (0 0), with other paints and their number (0 16)
 its number was forgotten: missed
 pixelpicture still cache and frozen capture: 3 pictures, reads 16 -> 0 -> 16, hashes match

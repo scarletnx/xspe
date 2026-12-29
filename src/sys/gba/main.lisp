@@ -20,7 +20,7 @@
 
 (define-machine-options "IMAGE: a GBA ROM image (.gba)"
   (:flag "--saves" *opt-saves* "the cartridge's save memory in a file: FS-ROOT/gba/<game code>.sav")
-  (:flag "--frame-hashes" *opt-hashes* "say each frame's hash (its pixels)")
+  (:flag "--frame-hashes" *opt-hashes* "say each frame's hash (its pixels, 6 bits a channel, by the processor whoever made the picture shown)")
   (:flag "--state-hash" *opt-state-hash* "at the end: a hash of the CPU's registers and of the work RAMs"))
 
 (defconstant +board-hz+ +cpu-hz+)

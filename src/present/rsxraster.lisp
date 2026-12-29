@@ -902,6 +902,8 @@
   (declare (type u32 count))
   (rsxr-ref-exec-buf *rsxr-fifo* count))))
 
+;; tests/present/pixelfail.lisp defines it again, with a list that fails
+(declaim (notinline rsxr-submit-buf))
 (defun rsxr-submit-buf (buf count)
   "Submit COUNT words from BUF to the LV2 hardware RSX or the in-process reference RSX -> 0 on success."
   (declare (type (simple-array u32 (4096)) buf) (type u32 count))

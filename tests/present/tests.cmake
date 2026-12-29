@@ -1509,6 +1509,10 @@ xspe_eval_test(present_pixelrefuse ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ISEL_CORE} ${
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
     ${XSPE_PIXEL_SEARCH} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${present_t}/pixelrefuse.lisp)
+# more programs than the RSX has room for: the one that no picture used for longest goes (pixelpicture.lisp, rsxpixel.lisp)
+xspe_rsx_pixel_test(present_pixeldrop ${present_t}/noscreen.lisp ${present_t}/pixeldrop.lisp)
+# a list that the RSX does not take: said, counted, and the next picture is the RSX's again (rsxpixel.lisp); --picture-check
+xspe_rsx_pixel_test(present_pixelfail ${present_t}/noscreen.lisp ${present_t}/pixelfail.lisp)
 # pictures whose registers, program and memories change between the lines (src/lib/picrows.lisp), by the processor and by
 # the software host from the same rows
 xspe_eval_test(present_picrows ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}

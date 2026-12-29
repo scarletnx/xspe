@@ -331,7 +331,7 @@
 (define-layer-rows denise isa.denise:picture
   (chip i (mem-read 8 (+ +chip-ram+ i)) :page 4096 :marks *denise-chip-marks* :seen (p (/= (denise-page-seen-p p) 0)))
   (r i (if (= i 0) (denise-bpu) (aref *bplpt* (- i 1))))
-  (colours i (rgb444-to-rgb888 (aref *color* i)) :page 32 :marks *denise-colour-marks* :copies 256))
+  (colours i (rgb444-to-rgb888 (aref *color* i)) :page 32 :marks *denise-colour-marks*))
 
 (defun denise-render-line (vpos)
   "Render one visible PAL scanline (vpos 44..299 -> y 0..255)."

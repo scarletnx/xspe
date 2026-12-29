@@ -51,7 +51,7 @@
                               :page 1024 :copies 768
                               :seen (p (and (>= p *vdl-page-lo*) (<= p *vdl-page-hi*))))
              (isa.vdlvid::clut 32 i (aref *vdl-clut* i)
-                               :page 32 :marks *vdl-clut-marks* :copies 64)))
+                               :page 32 :marks *vdl-clut-marks*)))
 
 (defun vdl-latch-line (y mode src bg bottom)
   "latch scanline Y for CPU and GPU presentation"

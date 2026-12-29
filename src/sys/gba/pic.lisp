@@ -9,14 +9,14 @@
 
 (declaim (type isa.nds2d:p2 *gba-pic-p2*)
          (type (simple-array u32 (40960)) *gba-obj-buf*)
-         (type (simple-array u8 (32)) *gba-pic-vram-marks*)
-         (type (simple-array u8 (4)) *gba-pic-ext-marks* *gba-pic-pal-marks*)
+         (type (simple-array u8 (256)) *gba-pic-vram-marks*) (type (simple-array u8 (16)) *gba-pic-pal-marks*)
+         (type (simple-array u8 (4)) *gba-pic-ext-marks*)
          (type u8 *gba-pic-has-obj* *gba-pic-recorded*))
 (defvar *gba-pic-p2* (isa.nds2d:make-p2))
 (defvar *gba-obj-buf* (make-array 40960 :element-type 'u32 :initial-element 0))
-(defvar *gba-pic-vram-marks* (make-array 32 :element-type 'u8 :initial-element 0))
+(defvar *gba-pic-vram-marks* (make-array 256 :element-type 'u8 :initial-element 0))
 (defvar *gba-pic-ext-marks* (make-array 4 :element-type 'u8 :initial-element 0))
-(defvar *gba-pic-pal-marks* (make-array 4 :element-type 'u8 :initial-element 0))
+(defvar *gba-pic-pal-marks* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *gba-pic-has-obj* 0)
 (defparameter *gba-pic-recorded* 0)
 (define-run-variables *gba-pic-p2* *gba-obj-buf* *gba-pic-vram-marks* *gba-pic-ext-marks* *gba-pic-pal-marks*
@@ -30,18 +30,20 @@
     (mem-rd 16 (+ +vram-base+ (* 2 o)))))
 
 (defun gba-pic-sync-marks ()
-  "translate GBA 4 KiB *PIC-CHANGED* bits into 16 KiB VRAM and 512 B palette page marks"
+  "*PIC-CHANGED*'s bits, of 4 KiB of VRAM each and of the palettes, as marks of the pages in them, of 512 and of 32 bytes: the
+   rows look which of those have another word"
   (let ((m *pic-changed*))
     (declare (type u64 m))
     (when (/= m 0)
       (when (/= (logand m #xFFFFFF) 0)
-        (dotimes (p 6)
-          (when (/= (logand (ash m (- (* 4 p))) #xF) 0)
-            (setf (aref *gba-pic-vram-marks* p) 1)))
-        (when (/= (logand (ash m -16) #xF) 0) (setf (aref *gba-pic-vram-marks* 6) 1))
-        (when (/= (logand (ash m -20) #xF) 0) (setf (aref *gba-pic-vram-marks* 7) 1)))
+        (dotimes (u 24)
+          (when (logbitp u m)
+            (dotimes (p 8)
+              (setf (aref *gba-pic-vram-marks* (+ (* 8 u) p)) 1)
+              ;; the window's last 32 KiB are the 32 before them (GBA-PIC-VRAM-HW)
+              (when (>= u 16) (setf (aref *gba-pic-vram-marks* (logand (+ (* 8 u) 64 p) 255)) 1))))))
       (when (logbitp +changed-pal+ m)
-        (setf (aref *gba-pic-pal-marks* 0) 1))
+        (dotimes (p 16) (setf (aref *gba-pic-pal-marks* p) 1)))
       (setq *pic-changed* 0)))
   nil)
 
@@ -87,17 +89,18 @@
            ((isa.nds2d::win-v 0) (aref (isa.nds2d::p2-win-v *gba-pic-p2*) 0))
            ((isa.nds2d::win-v 1) (aref (isa.nds2d::p2-win-v *gba-pic-p2*) 1))
            (isa.nds2d::mb-f (isa.nds2d::p2-mb-f *gba-pic-p2*)))
-  :memories ((isa.nds2d::vram 262144 i (gba-pic-vram-hw i) :page 8192 :marks *gba-pic-vram-marks* :copies 32 :seen (p (< p 8)))
+  :memories ((isa.nds2d::vram 262144 i (gba-pic-vram-hw i) :words 65536 :page 256 :marks *gba-pic-vram-marks* :a-line +line-cycles+)  ; a halfword a cycle
              (isa.nds2d::extended 16384 i 0 :page 4096 :marks *gba-pic-ext-marks* :copies 4 :seen (p nil))
-             (isa.nds2d::palette 1024 i (mem-rd 16 (+ +pal-base+ (* 2 i))) :page 256 :marks *gba-pic-pal-marks* :copies 16 :seen (p (= p 0)))
+             (isa.nds2d::palette 1024 i (mem-rd 16 (+ +pal-base+ (* 2 i))) :words 256 :page 16 :marks *gba-pic-pal-marks* :a-line 256)    ; the backgrounds' half
              (isa.nds2d::obj-buf 49152 i (aref *gba-obj-buf* i) :words (if (= *gba-pic-has-obj* 1) 40960 0))
              (isa.nds2d::aux-buf 49152 i 0 :words 0)))
 
 (defun gba-pic-reset ()
   "reset GPU picture-row recording state on reset, power-on, or save-state load"
   (setq *gba-pic-recorded* 0 *gba-pic-has-obj* 0 *pic-changed* +changed-all+)
-  (dotimes (p 32) (setf (aref *gba-pic-vram-marks* p) 0))
-  (dotimes (p 4) (setf (aref *gba-pic-ext-marks* p) 0 (aref *gba-pic-pal-marks* p) 0))
+  (dotimes (p 256) (setf (aref *gba-pic-vram-marks* p) 0))
+  (dotimes (p 16) (setf (aref *gba-pic-pal-marks* p) 0))
+  (dotimes (p 4) (setf (aref *gba-pic-ext-marks* p) 0))
   (gba-pic-rows-picture-reset)
   nil)
 
