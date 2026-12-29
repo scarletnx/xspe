@@ -19,7 +19,7 @@ Package `ISA.RSX` (uses `CL` and `CORE`).
 | `stream.lisp` | live RSX FIFO bridge into `core:stream-exec` / `core:streamplan`: records NV4097 draws/clears/backend-syncs, NV406E semaphores, NV0039/NV3089 transfers, and `WAIT_FOR_IDLE` barriers into zero-allocation batches resolved at flip/FIFO boundaries |
 | `nv406e.lisp` | NV406E (the channel): reference, semaphores; the GCM driver's flip methods |
 | `nv4097.lisp` | NV4097 (3D): surfaces, viewport, scissor, depth/stencil, alpha test, blending, raster, vertex and index arrays, draws, clears, programs, semaphores |
-| `vp.lisp`, `fp.lisp` | the vertex and fragment programs as ISAs: encodings, decoders, semantics on the shading machine (`src/core/shade.lisp`), `DEFLANE` lane transforms (`fp-operand-lane`, `fp-scale-lane`, `fp-result-precision`, `fp-signed-tex-lane`, `fp-z24-bits`, `vp-arl-lane`), `*fp-results*`/`*vp-results*` output tables, interpreters, assemblers ([docs/shade.md](../../../docs/shade.md)); `src/isel/rsxgrv.lisp` derives its FP/VP ALU plans, encoding bitfields, instruction classification (flow, sample, derivative, exempt, NOP), result slots, and lane transforms from them |
+| `vp.lisp`, `fp.lisp` | the vertex and fragment programs as ISAs: encodings, decoders, semantics on the shading machine (`src/core/shade.lisp`), `DEFLANE` lane transforms (`fp-operand-lane`, `fp-scale-lane`, `fp-result-precision`, `fp-signed-tex-lane-n`, `fp-z24-bits`, `vp-arl-lane`), `*fp-results*`/`*vp-results*` output tables, interpreters, assemblers ([docs/shade.md](../../../docs/shade.md)); `src/isel/rsxgrv.lisp` derives its FP/VP ALU plans, encoding bitfields, instruction classification (flow, sample, derivative, exempt, NOP), result slots, and lane transforms from them |
 | `xfer.lisp` | NV0039 (memory to memory), NV3062/NV309E (2D surfaces), NV308A (image from CPU), NV3089 (scaled image): scaffold |
 | `dispatch.lisp` | `rsx-method`, generated from the table: store the register, run the body |
 | `fifo.lisp` | `rsx-fifo` (the command headers, a DEFCOMMANDS set), `rsx-command`, `rsx-run` (the command processor); `rsx-assemble` / `rsx-disassemble-fifo` / `rsx-decode-command` (bidirectional command buffers); `rsx-emit-*` (static-subset host pushbuffer emitters) |
@@ -245,6 +245,31 @@ of them.
 
 Between the texels our rasterizer gives the exact mean and the chip does not. Weights cut down to 8 or 9 bits give 231 of the
 256 channels of the row that was logged, and the others 1 away; that is a fit, not the rule.
+
+### What a fragment program gets of a texel
+
+A console answered this bit by bit on 2026-12-29 (amberlith's `cellcost`, a target of four floats; one console). The unit
+works in bytes and hands out halves, also to a register that is read whole:
+
+1. A field of 1, 4, 5 or 6 bits is repeated until it fills 8. A block codec's colours are bytes too, the steps between
+   its two ends rounded.
+2. A blend of texels is the nearest byte. A tie goes up.
+3. The byte becomes a number: n / 255; signed, over 127 with -128 below -1; biased, (n - 128) / 127; or sRGB decoded. An
+   instruction may double it and take one off.
+4. The program gets the half nearest to that. So `SEQ` between a texel and the half of k / 255 finds byte k, which a texel
+   kept as the nearest float would miss for most k.
+
+| Formats | |
+|---|---|
+| B8, 1555, 4444, 565, 8888, G8B8, 655, 5551, D1R5G5B5, D8R8G8B8, DXT1/23/45, the border's colour | as above |
+| X16, Y16_X16, HILO8, HILO_S8 | whole, cut toward zero; ours gives the nearest float, one unit in the last place more for about half |
+| the float formats | as they lie in memory |
+
+`RSX-TEXEL-READ` derives a field's way from the format table (`format.lisp`), the texture's `texel` keeps it a channel, and
+`SHADE-TEXEL` (`src/core/shade.lisp`) is the rule itself: the grv graph has it as a lane, the software sampler calls it.
+`tests/isa/rsx/texmod.lisp` holds it against the console's numbers. Not so yet: a blend of 5- or 6-bit texels, which the
+host blends before they are bytes, may be one byte off; the raw card hosts that take the graph with no key apply none of a
+unit's modifiers.
 
 ### A machine's screen from its own rules
 

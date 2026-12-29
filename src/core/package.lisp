@@ -264,6 +264,7 @@
     #:shade-stack #:shade-pack-unorm8 #:shade-pack-snorm8 #:shade-pack-unorm16 #:shade-pack-half
     #:shade-unpack-unorm8 #:shade-unpack-snorm8 #:shade-unpack-unorm16 #:shade-unpack-half
     #:shade-srgb-encode #:shade-srgb-decode
+    #:shade-texel #:shade-texel-code #:shade-texel-signed #:shade-texel-value #:shade-twice-if #:shade-half-nearest
     #:shade-temp #:shade-set-temp #:shade-in #:shade-set-in #:shade-out #:shade-set-out
     #:shade-const #:shade-set-const #:shade-cc #:shade-set-cc #:shade-addr #:shade-set-addr
     ;; the ISA in scope (isa.lisp) and register files (regs.lisp): docs/norm.md, topic 1

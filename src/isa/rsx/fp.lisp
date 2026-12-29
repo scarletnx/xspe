@@ -215,28 +215,13 @@
                posmax)
          lo))
 
-(deflane fp-signed-tex-lane (x)
-  "RSX signed texture channel remap (texture.lisp +rsx-tex-snorm-*+): unsigned [0, 1] texel X reinterpreted as snorm8 [-1, 1]"
-  (fp-signed-tex-raw x (fconst :f32 255.0) (fconst :f32 127.5) (fconst :f32 256.0) (fconst :f32 127.0)
-                     (fconst :f32 -1.0)))
-
-(deflane fp-signed-tex-lane-n (x wkind clamped)
-  "RSX signed texture channel remap for channel width WKIND (0: 8-bit, 1: 16-bit, 2: 4-bit, 3: 5-bit, 4: 6-bit)
-   and CLAMPED (0: NORMAL [-1, 1], 1: CLAMPED [0, 1], unverified on hardware)"
-  (if (= wkind 1)
+(deflane fp-signed-tex-lane-n (x read clamped)
+  "a signed channel that the unit keeps whole (gfx.lisp's TEXEL): READ 6 a field of 16 bits, else of 8; CLAMPED held at 0"
+  (if (= read 6)
       (fp-signed-tex-raw x (fconst :f32 65535.0) (fconst :f32 32767.5) (fconst :f32 65536.0) (fconst :f32 32767.0)
                          (if (= clamped 1) 0 (fconst :f32 -1.0)))
-      (if (= wkind 2)
-          (fp-signed-tex-raw x (fconst :f32 15.0) (fconst :f32 7.5) (fconst :f32 16.0) (fconst :f32 7.0)
-                             (if (= clamped 1) 0 (fconst :f32 -1.0)))
-          (if (= wkind 3)
-              (fp-signed-tex-raw x (fconst :f32 31.0) (fconst :f32 15.5) (fconst :f32 32.0) (fconst :f32 15.0)
-                                 (if (= clamped 1) 0 (fconst :f32 -1.0)))
-              (if (= wkind 4)
-                  (fp-signed-tex-raw x (fconst :f32 63.0) (fconst :f32 31.5) (fconst :f32 64.0) (fconst :f32 31.0)
-                                     (if (= clamped 1) 0 (fconst :f32 -1.0)))
-                  (fp-signed-tex-raw x (fconst :f32 255.0) (fconst :f32 127.5) (fconst :f32 256.0) (fconst :f32 127.0)
-                                     (if (= clamped 1) 0 (fconst :f32 -1.0))))))))
+      (fp-signed-tex-raw x (fconst :f32 255.0) (fconst :f32 127.5) (fconst :f32 256.0) (fconst :f32 127.0)
+                         (if (= clamped 1) 0 (fconst :f32 -1.0)))))
 
 (deflane fp-z24-bits (x)
   "RSX 24-bit depth texture unpack: core:f32-round-half-up of clamp(X, 0, 1) * 16777215 to a 24-bit unsigned integer"
@@ -409,7 +394,7 @@
            (type u32 lod))
   (let ((v (shade-sample sh (ldb (byte 4 113) insn) (gfx-code shade-dim dim-2d) coords lod-kind lod dx dy flags)))
     (if (= (ldb (byte 1 117) insn) 1)
-        (fmap (x) (fsub :f32 :rne (fmul :f32 :rne x (fconst :f32 2.0)) (fconst :f32 1.0)) v)
+        (fmap (x) (shade-twice-if x 1) v)
         v)))
 
 ;;; ---- operations ----------------------------------------------------------------------------------

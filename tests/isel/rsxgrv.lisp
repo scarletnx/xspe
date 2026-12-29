@@ -177,22 +177,15 @@
   (format t "deflane vp-arl-lane: ~D match, ~D differ~%" match miss)
   (when (> miss 0) (error "isel_rsxgrv: vp-arl-lane differed on ~D cases" miss)))
 
-;; 2. fp-signed-tex-lane vs texture.lisp +rsx-tex-snorm-*+ and UP4 (shade-unpack-snorm8) on all 256 unorm8 bytes
+;; 2. fp-signed-tex-lane-n (a byte that the unit keeps whole) vs UP4 (shade-unpack-snorm8) on all 256 unorm8 bytes
 (let ((match 0) (miss 0))
   (dotimes (b 256)
-    (let* ((x (vec4-ref (shade-unpack-unorm8 b) 0))
-           (got (isa.rsx::fp-signed-tex-lane x))
-           (want-up4 (vec4-ref (shade-unpack-snorm8 b) 0))
-           (s (* (bits-f32 x) isa.rsx::+rsx-tex-snorm-scale+))
-           (v (if (>= s isa.rsx::+rsx-tex-snorm-half+) (- s isa.rsx::+rsx-tex-snorm-bias+) s))
-           (want-tex (f32-bits (max (/ v isa.rsx::+rsx-tex-snorm-max+) isa.rsx::+rsx-tex-snorm-floor+))))
-      (if (and (= got want-up4) (= got want-tex))
+    (let ((got (isa.rsx::fp-signed-tex-lane-n (vec4-ref (shade-unpack-unorm8 b) 0) 5 0)) (want (vec4-ref (shade-unpack-snorm8 b) 0)))
+      (if (= got want)
           (incf match)
-          (progn (incf miss)
-                 (format t "  fp-signed-tex-lane byte ~D (~8,'0X): got ~8,'0X, up4 ~8,'0X, tex ~8,'0X~%"
-                         b x got want-up4 want-tex)))))
-  (format t "deflane fp-signed-tex-lane: ~D match, ~D differ~%" match miss)
-  (when (> miss 0) (error "isel_rsxgrv: fp-signed-tex-lane differed on ~D cases" miss)))
+          (progn (incf miss) (format t "  fp-signed-tex-lane-n byte ~D: got ~8,'0X, up4 ~8,'0X~%" b got want)))))
+  (format t "deflane fp-signed-tex-lane-n: ~D match, ~D differ~%" match miss)
+  (when (> miss 0) (error "isel_rsxgrv: fp-signed-tex-lane-n differed on ~D cases" miss)))
 
 ;; 3. fp-z24-bits vs core:f32-round-half-up of clamp(x, 0, 1) * 16777215 over corner cases
 (let ((cases (list #x00000000 #x80000000 #xBF800000 #x00000001 #x80000001

@@ -619,6 +619,10 @@
   ;; memory; the swizzle selects, for each output R G B A, a channel of the
   ;; format (r g b a: the format's own channels) or a constant. CONTROL is
   ;; what the shader must do that no view can (src/present/README.md).
+  ;; TEXEL: how the unit reads the field of each output, three bits an
+  ;; output from R up: SHADE-TEXEL's READ, or 0 for what the view gives, 5
+  ;; and 6 the same of a field of 8 and 16 bits (a signed one needs it);
+  ;; bit 12: a signed channel is held at 0.
   ;; An indexed format (texfmt.lisp: index4, index8...) looks its texels up
   ;; in a CLUT of CLUT-FORMAT at CLUT-ADDRESS (CLUT-LAYOUT, CLUT-PITCH),
   ;; from entry CLUT-OFFSET (the GS's CLUT buffer: where it was loaded
@@ -634,7 +638,7 @@
     (layers u16 1) (base-layer u16) (base-level u8) (samples u8 1)
     (swizzle-r (enum component-swizzle) r) (swizzle-g (enum component-swizzle) g)
     (swizzle-b (enum component-swizzle) b) (swizzle-a (enum component-swizzle) a)
-    (srgb u4) (unnormalized u1) (control u16)
+    (srgb u4) (unnormalized u1) (control u16) (texel u16)
     (clut-format u32) (clut-address u64) (clut-layout (enum texture-layout)) (clut-pitch u32)
     (clut-offset u16) (function (enum texture-function) 1) (use-alpha u1 1) (zero-discard u1)
     (alpha0 u8) (alpha1 u8 #x80) (black-clear u1) (tile-mode u8))
