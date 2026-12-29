@@ -32,14 +32,14 @@
 ;;;; models each has its own (ARM-TAKE-EXCEPTION-OF, exec.lisp), since A is
 ;;;; ARMv6's. The entry:
 ;;;;
-;;;;   R14_<mode> := the return link    SPSR_<mode> := CPSR
-;;;;   CPSR.M := the vector's mode      CPSR.T := 0, I := 1
+;;;;   R14_<mode> := the return link    SPSR_<mode> := CPSR (SVC: ITSTATE advanced, [ARMARM7] B1.9.3)
+;;;;   CPSR.M := the vector's mode      CPSR.T := 0, E := 0, I := 1, IT := 0 (Thumb-2, [ARMARM7] B1.9)
 ;;;;   F := 1 for reset and FIQ         A := 1 (ARMv6) for reset, the aborts, IRQ, FIQ
 ;;;;   PC := VBASE + the vector's offset
 ;;;;
 ;;;;   vector                      offset  mode  return link
 ;;;;   reset                       #x00    svc   (UNKNOWN: 0)
-;;;;   undefined instruction       #x04    und   the next instruction
+;;;;   undefined instruction       #x04    und   the instruction + 4 (A32) or + 2 (Thumb)
 ;;;;   SWI (SVC)                   #x08    svc   the next instruction
 ;;;;   prefetch abort (BKPT too)   #x0C    abt   the instruction + 4
 ;;;;   data abort                  #x10    abt   the instruction + 8
@@ -181,14 +181,18 @@
                      ((or (= vector +vec-pabt+) (= vector +vec-dabt+)) +mode-abt+)
                      ((= vector +vec-irq+) +mode-irq+)
                      (t +mode-fiq+)))
-         (old (arm-cpsr cpu))
+         ;; SVC completes before saving SPSR, so SPSR_svc gets the advanced ITSTATE ([ARMARM7] B1.9.3);
+         ;; every other exception returns to the interrupted or faulting instruction and keeps ITSTATE as is
+         (old (let ((c (arm-cpsr cpu)))
+                (feature-case (:thumb2 (if (= vector +vec-svc+) (arm-cpsr-advance-it c) c)) (t c))))
          (f (if (or (= vector +vec-reset+) (= vector +vec-fiq+)) #x40 0))
          (a (feature-case (:armv6 (if (or (= vector +vec-undef+) (= vector +vec-svc+)) 0 #x100)) (t 0))))
     (arm-switch-mode cpu mode)
     (setf (aref (arm-spsr cpu) (arm-bank-of mode)) old)
     (setf (aref (arm-r cpu) 14) link)
-    ;; T and E cleared (E := SCTLR.EE, 0: no big-endian data here), I set, F and A as above
-    (setf (arm-cpsr cpu) (logior (logand (arm-cpsr cpu) #xFFFFFDDF) #x80 f a))
+    ;; T and E cleared (E := SCTLR.EE, 0: no big-endian data here), I set, F and A as above; with Thumb-2 ITSTATE too
+    ;; ([ARMARM7] B1.9), or the handler's first Thumb instructions would run under the interrupted IT block's conditions
+    (setf (arm-cpsr cpu) (logior (logand (arm-cpsr cpu) (feature-case (:thumb2 #xF9FF01DF) (t #xFFFFFDDF))) #x80 f a))
     (setf (arm-pc cpu) (wrap 32 (+ (arm-vbase cpu) vector)))
     (setf (arm-exc cpu) 0)))
 
@@ -198,7 +202,10 @@
    data abort's; -> 1, or 0 for none or :unpredictable (the machine's choice)"
   (declare (type arm cpu))
   (let ((e (arm-exc cpu)) (pc (arm-pc cpu)))
-    (cond ((= e +exc-illegal+) (of-model arm-enter-exception cpu +vec-undef+ (arm-npc cpu)) 1)
+    ;; Undefined instruction LR is pc+2 in Thumb (16-bit and 32-bit alike) and pc+4 in A32 ([ARMARM7] B1.9.2)
+    (cond ((= e +exc-illegal+)
+           (of-model arm-enter-exception cpu +vec-undef+
+                     (wrap 32 (+ pc (if (logbitp 5 (arm-cpsr cpu)) 2 4)))) 1)
           ((= e +exc-syscall+) (of-model arm-enter-exception cpu +vec-svc+ (arm-npc cpu)) 1)
           ((= e +exc-breakpoint+) (of-model arm-enter-exception cpu +vec-pabt+ (wrap 32 (+ pc 4))) 1)
           ((= e +exc-alignment+) (of-model arm-enter-exception cpu +vec-dabt+ (wrap 32 (+ pc 8))) 1)

@@ -13,8 +13,6 @@
 
 ;; T16's setflags
 (defmacro outside-it () '(not (in-it-block)))
-;; an instruction that writes the pc in an IT block but not as its last one is UNPREDICTABLE
-(defmacro it-not-last () '(and (in-it-block) (not (last-in-it-block))))
 
 ;; T32's operands: i:imm3:imm8 (T32ExpandImm, or a plain 12-bit value for
 ;; the W forms); Rm shifted by DecodeImmShift(stype, imm3:imm2)
@@ -123,9 +121,10 @@
 ;; and System modes, or ILLEGAL for imm8 = 0 in User mode)
 (defmacro sub-i-t5-body (&environment env)
   (if (a32-has-in env :privileged)
-      `(if (= (logand (reg cpsr) 31) +mode-usr+)
-           (if (= imm8 0) (raise :illegal) (raise :unpredictable))
-           (exception-return-to (wrap 32 (- (r 14) imm8))))
+      `(cond ((= (logand (reg cpsr) 31) +mode-usr+)
+              (if (= imm8 0) (raise :illegal) (raise :unpredictable)))
+             ((it-not-last) (raise :unpredictable))
+             (t (exception-return-to (wrap 32 (- (r 14) imm8)))))
       '(if (= imm8 0) (raise :illegal) (raise :unpredictable))))
 (deft32 sub-i-t5 (sub-i-t5-body))
 (deft32 and-i-t1 (unpredictable-if (or (and (= rd 15) (= s 0)) (= rn 15)) (logic-op :and rd (r rn) (t32-imm) (t32-imm-c) (= s 1))))
