@@ -6368,7 +6368,7 @@ static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 		code_chain_zero_total();
 		fastmem_armed = 1;
 		code_inside++;
-		if (sigsetjmp(fastmem_env, 1) != 0) {
+		if (sigsetjmp(fastmem_env, 0) != 0) { /* no signal mask kept: a system call, and guard_fault changes none */
 			code_inside--;
 			fastmem_armed = prev_armed;
 			if (prev_armed)
@@ -6750,7 +6750,7 @@ static CTIL_COLD_FN void code_runner_register(void)
 	code_runner = 1;
 }
 
-static CTIL_COLD_FN uint32_t code_run_chain_fastmem(uint32_t (*fn)(void *, uint8_t *, void *), void *cpu, uint8_t *mem)
+static __attribute__((noinline)) uint32_t code_run_chain_fastmem(uint32_t (*fn)(void *, uint8_t *, void *), void *cpu, uint8_t *mem)
 {
 	volatile int prev_armed = fastmem_armed;
 	sigjmp_buf prev_env;
@@ -6759,7 +6759,7 @@ static CTIL_COLD_FN uint32_t code_run_chain_fastmem(uint32_t (*fn)(void *, uint8
 		memcpy(&prev_env, &fastmem_env, sizeof prev_env);
 	fastmem_armed = 1;
 	code_inside++;
-	if (sigsetjmp(fastmem_env, 1) != 0) {
+	if (sigsetjmp(fastmem_env, 0) != 0) { /* no signal mask kept: a system call, and guard_fault changes none */
 		code_inside--;
 		fastmem_armed = prev_armed;
 		if (prev_armed)
