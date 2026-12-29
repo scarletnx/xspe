@@ -24,6 +24,12 @@
 (run-spu '((il 1 5) (hgti 1 5) (stop 2)))
 (run-spu '((:word 0) (stop 3)))                      ; word 0 is stop 0
 (run-spu '((:word #x00800000) (stop 4)))             ; not an instruction
+;; a halt as text: the words up to it and the registers that they name, each once, the halt's own first; a halt at the
+;; local store's start shows no more words than there are, and only the last sixteen are shown
+(let ((cpu (run-spu '((il 5 7) (ilhu 6 #x1234) (a 7 5 6) (shufb 8 7 6 5) (lnop) (heq 5 7) (heqi 5 7) (stop 1)))))
+  (spu-halt-say cpu))
+(spu-halt-say (run-spu '((heqi 9 0) (stop 1))))
+(spu-halt-say (run-spu `((il 1 1) (il 2 2) ,@(loop repeat 14 collect '(nop)) (hlgti 3 -2) (hgt 2 1) (stop 1))))
 ;; stopd and the decoder
 (run-spu '((stopd 0 0 0)))
 (dolist (p '((il 3 10) (ai 3 3 -1) (shufb 5 6 7 8) (lqd 1 32 2) (brnz 3 0) (stop #x2000)

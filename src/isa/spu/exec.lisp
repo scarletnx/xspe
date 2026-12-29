@@ -72,3 +72,49 @@
           do (when (= (spu-ie cpu) 1) (spu-take-interrupt cpu))
              (spu-step cpu) (setq n (1+ n)))
     n))
+
+;;; ---- a halt by the program's own compare, as text ---------------------------------
+
+(defmacro spu-named-registers (insn)
+  "the registers that INSN names, the operands RT, RA, RB and RC of its instruction (a field that it does not use is none):
+   a byte each, the number and #x80; 0: none"
+  (let ((sets nil))
+    (dolist (i (isa-insn-list 'spu))
+      (let* ((at (loop for (f pos) in (insn-fields i)
+                       when (and (member (symbol-name f) '("RT" "RA" "RB" "RC") :test #'string=)
+                                 (member (symbol-name f) (asm-operand-names i) :test #'string=))
+                         collect pos))
+             (set (and at (or (assoc at sets :test #'equal) (first (push (list at) sets))))))
+        (when set (push (insn-index i) (cdr set)))))
+    `(case (spu-decode ,insn)
+       ,@(loop for (at . indices) in sets
+               collect `(,indices (logior ,@(loop for pos in at for k from 0
+                                                  collect `(ash (logior #x80 (ldb (byte 7 ,pos) ,insn)) ,(* 8 k))))))
+       (t 0))))
+
+(defconstant +spu-halt-words+ 16 "the instructions before a halt that SPU-HALT-SAY shows")
+
+(defun spu-halt-say (cpu)
+  "after a halt by a compare of the program's own: the words up to it, the halt the last, and each register they name with
+   what it holds now, the halt's own first"
+  (declare (type spu cpu))
+  (let ((n (min +spu-halt-words+ (ash (spu-pc cpu) -2))) (seen 0))
+    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 128) seen))
+    (host-write-string "  the words up to it:")
+    (dotimes (k n)
+      (host-write-string " ") (host-write-hex (spu-ls-load cpu (- (spu-pc cpu) (* 4 (- n k))) 4) 8))
+    (host-newline)
+    (dotimes (k n)
+      (let* ((insn (wrap 32 (spu-ls-load cpu (- (spu-pc cpu) (* 4 (+ k 1))) 4))) (named (spu-named-registers insn)))
+        (declare (type (unsigned-byte 32) insn named))
+        (loop while (/= named 0) do
+          (let ((r (logand named #x7F)))
+            (declare (type (unsigned-byte 7) r))
+            (unless (logbitp r seen)
+              (setq seen (logior seen (wrap 128 (ash 1 r))))
+              (host-write-string "  r") (host-write-udec r) (host-write-string " =")
+              (dotimes (l 4)
+                (host-write-string " ") (host-write-hex (ldb (byte 32 0) (ash (gpr r) (- (* 32 l) 96))) 8))
+              (host-newline))
+            (setq named (ash named -8)))))))
+  nil)
