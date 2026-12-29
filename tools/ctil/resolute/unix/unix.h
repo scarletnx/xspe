@@ -325,6 +325,7 @@ static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uin
 static inline uint64_t CTIL_N(host_rec_ibtc_at)(const uint64_t *ibtc) { return (uint64_t)(uintptr_t)ibtc; }
 /* the host addresses of a local code table, which a linked exit's fast-table probe reads (src/rec/lcode.lisp) */
 static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }
+static inline uint64_t CTIL_N(host_lcode_fast_u16_at)(const uint16_t *a) { return (uint64_t)(uintptr_t)a; }
 static inline uint64_t CTIL_N(host_lcode_fast_u64_at)(const uint64_t *a) { return (uint64_t)(uintptr_t)a; }
 static inline uint64_t CTIL_N(host_lcode_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
 static inline uint64_t CTIL_N(host_lcode_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
