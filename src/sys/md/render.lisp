@@ -15,6 +15,7 @@
   (pixel-rgb (logior (cram-bgr (logand i #x3F)) (ash (ash i -6) 9))))
 
 (define-layer-rows md-vdp isa.mdvdp:mode5
+  (:now (if (h40-p) 320 256) (active-lines))
   (vram i (mem-read 8 (+ +vram+ i)) :page 512 :marks *md-vram-marks*)
   (vsram i (vsram16 i) :page 64 :marks *md-vsram-marks*)
   (r i (vreg i))
@@ -32,7 +33,8 @@
 (defun render-line (y)
   "line Y of the active display begins"
   (declare (type u32 y))
-  (setq *screen-w* (if (h40-p) 320 256))
+  ;; the picture is as wide as its first line
+  (when (= y 0) (setq *screen-w* (if (h40-p) 320 256)))
   (plane-size-said)
   (md-vdp-line y)
   nil)
