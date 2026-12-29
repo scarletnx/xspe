@@ -871,10 +871,9 @@
                              (declare (ignore pure kind))
                              (setq m32 (logior m32 (ash nm (- 12 (* k 4))))
                                    v32 (logior v32 (ash nv (- 12 (* k 4))))))))
-                       ;; Deduplicate binutils' missing-B30 / B31 duplicates on mov.l 0100 78r0
-                       (unless (and (string= name "mov.l")
-                                    (or (and (= m32 #xFFFFFF8F) (= v32 #x01007880))
-                                        (and (= m32 #xFFFFFF0F) (= v32 #x01007800))))
+                       ;; binutils has the store 0100 78r0 6BAs twice: with bit 3 of r set, which gas writes, and with that
+                       ;; bit open. The first is mov.l.rs32.d32.gas; the second's other half is mov.l.d32
+                       (unless (and (string= name "mov.l") (= m32 #xFFFFFF0F) (= v32 #x01007800))
                          (let* ((args-s (format nil "~{~A~^,~}" (mapcar (lambda (a) (h8-arg-tag a fl)) args)))
                                 (full-name (if (plusp (length args-s))
                                                (format nil "~A.~A" (h8-clean-name name) (substitute #\. #\, args-s))
@@ -891,6 +890,8 @@
                               (setq full-name "bitop.a32.rw" args-s "a32,bitop"))
                              ((and (= m32 #xFFFFFF8F) (= v32 #x01007800))
                               (setq full-name "mov.l.d32" args-s "d32,r32"))
+                             ((and (= m32 #xFFFFFF8F) (= v32 #x01007880))
+                              (setq full-name "mov.l.rs32.d32.gas" args-s "rs32,d32"))
                              ((and (= m32 #xFFFFFF8F) (= v32 #x01407800))
                               (setq full-name "ccr.d32" args-s "d32,ccr"))
                              ((and (= m32 #xFFFFFF8F) (= v32 #x01417800))

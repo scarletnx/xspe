@@ -505,6 +505,7 @@
 (defh8enc mov.l.rs32.d2 "0000 0001 0000 00 d:2 | 0110 1001 1 rd:3 rs:4" :in (:h8sx) :opwords 2 :bytes 4 :args "rs32,d2")
 (defh8enc mov.l.rs32.d16 "0000 0001 0000 0000 | 0110 1111 1 rd:3 rs:4" :in (:h8300h :h8s :h8sx) :opwords 2 :bytes 6 :args "rs32,d16")
 (defh8enc mov.l.rs32.d32 "0111 1000 1 rd:3 0000 | 0110 1011 1010 rs:4" :in (:h8sx) :opwords 2 :bytes 8 :args "rs32,d32")
+(defh8enc mov.l.rs32.d32.gas "0000 0001 0000 0000 | 0111 1000 1 rd:3 0000" :in (:h8300h :h8s :h8sx) :opwords 2 :bytes 10 :args "rs32,d32")
 (defh8enc mov.l.rs32.xb16 "0000 0001 0000 0001 | 0110 1111 1 rd:3 rs:4" :in (:h8sx) :opwords 2 :bytes 6 :args "rs32,xb16")
 (defh8enc mov.l.rs32.xw16 "0000 0001 0000 0010 | 0110 1111 1 rd:3 rs:4" :in (:h8sx) :opwords 2 :bytes 6 :args "rs32,xw16")
 (defh8enc mov.l.rs32.xl16 "0000 0001 0000 0011 | 0110 1111 1 rd:3 rs:4" :in (:h8sx) :opwords 2 :bytes 6 :args "rs32,xl16")

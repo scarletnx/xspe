@@ -61,6 +61,8 @@
     (#x01106D73 ldm.l.2)
     (#x01206DF1 stm.l.34)
     (#x01410705 ldc.i8.exr)
+    (#x01007800 mov.l.d32)
+    (#x01007890 mov.l.rs32.d32.gas)
     (#x6A100000 bitop.a16.r)
     (#x6A180000 bitop.a16.rw)
     ;; H8SX

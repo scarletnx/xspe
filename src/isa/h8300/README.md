@@ -8,9 +8,9 @@ the models of `XSPE_H8300_MODELS` (all four by default).
 | Model | Level | Address space | Registers | Control registers | Table (binutils) |
 |---|---|---|---|---|---|
 | `h8300` | 1 | 16-bit (64 KiB) | 16-bit R0-R7 (R0H/R0L..R7H/R7L) | CCR | `AV_H8` (149 encodings) |
-| `h8300h` | 2 | 24-bit (16 MiB) | 32-bit ER0-ER7 (E0-E7, R0-R7) | CCR | `AV_H8`, `AV_H8H` (255 encodings) |
-| `h8s` | 3 | 24-bit (16 MiB) | 32-bit ER0-ER7 | CCR, EXR, MACH/MACL | + `AV_H8S` (309 encodings) |
-| `h8sx` | 4 | 32-bit (4 GiB) | 32-bit ER0-ER7 | CCR, EXR, MACH/MACL, VBR, SBR | + `AV_H8SX` (850 encodings) |
+| `h8300h` | 2 | 24-bit (16 MiB) | 32-bit ER0-ER7 (E0-E7, R0-R7) | CCR | `AV_H8`, `AV_H8H` (256 encodings) |
+| `h8s` | 3 | 24-bit (16 MiB) | 32-bit ER0-ER7 | CCR, EXR, MACH/MACL | + `AV_H8S` (310 encodings) |
+| `h8sx` | 4 | 32-bit (4 GiB) | 32-bit ER0-ER7 | CCR, EXR, MACH/MACL, VBR, SBR | + `AV_H8SX` (851 encodings) |
 
 ## Files
 
@@ -36,7 +36,7 @@ the test `h8300_regen`; `ninja h8300-regen` rewrites `gen/opcodes.lisp`.
 
 ## Coverage and remaining limits
 
-- Each encoding of each model has a meaning (149, 255, 309 and 850); none is
+- Each encoding of each model has a meaning (149, 256, 310 and 851); none is
   refused. `h8300_enc` checks it. The semantics are from the software manuals
   ([H8300H-SM], [H8S-SM], [H8SX-SM]).
 - An H8SX instruction with a general address has a prefix word and one to
@@ -61,8 +61,10 @@ the test `h8300_regen`; `ninja h8300-regen` rewrites `gen/opcodes.lisp`.
   destination as it was. The low byte that `STC.W` writes is the register
   again.
 - Normal mode (`-mn`: 16-bit addresses on the later CPUs) is not a model.
-- `MOV.L ERs,@(d:32,ERd)` with the third byte `1erd` (one page of
-  [H8300H-SM] prints it so; the code tables print `0erd`) is illegal.
+- `MOV.L ERs,@(d:32,ERd)` runs with the third byte `0erd` (the code tables of
+  [H8300H-SM]) and with `1erd` (one of its pages, and what gas writes).
+- A shift by a register or an immediate of 0 leaves C as it was; the manual
+  only says that C has the last bit shifted out.
 - CPU core only (no on-chip peripheral timers, SCI or interrupt controller yet).
 
 ## Tests
