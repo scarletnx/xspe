@@ -3,8 +3,11 @@ a word written in the line of its writer: sum 6545, lines dropped 10, whole drop
 the first, rounding toward zero: sum 6530, lines dropped 4, whole drops 0 same
 the second, rounding toward zero: sum 6545, lines dropped 10, whole drops 0 same
 a line told of: another line's block stays, its own goes
-the OS, then a line: another line's block goes, its own goes
-a line, then the OS: another line's block goes, its own goes
+the OS, everything, then a line: another line's block goes, its own goes
+a line, then the OS, everything: another line's block goes, its own goes
+the OS, a word of the other line: another line's block goes, its own stays
+the OS, a page no block is in: another line's block stays, its own stays
+the OS, the pages of both: another line's block goes, its own goes
 a translation, done again when a line is told of: its own 1, the last it can reach 1, the one after 1, the one before 1
 with every place taken: a far line 1, of those with a place 0, then with one free 0
 reclaimed slot, os-code-gone 0: r3 5 then 5, r4 15 then 15

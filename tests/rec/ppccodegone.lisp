@@ -17,8 +17,10 @@
 ;;      exits link with no key test. Each turn runs the new word, the blocks of
 ;;      other lines stay, and an icbi of a line no block holds drops nothing.
 ;;      Both again in another rounding mode, whose blocks have keys of their own.
-;;   5. A line and the OS (os-code-gone) told before one drop, in both orders:
-;;      every block goes. A line alone: the blocks of other lines stay.
+;;   5. The OS told of a range (os-code-gone): the blocks in it go, those outside
+;;      stay; told of everything (size 0): every block goes, and so it is with a
+;;      line told of before the same drop, in both orders. A line alone: the blocks
+;;      of other lines stay.
 ;;   6. Translations under way: a line marks those whose block may reach it and
 ;;      no other; one past the places there are is done again for any line.
 (in-package :rec)
@@ -290,9 +292,9 @@
     (host-write-string (if (same-p *a* *b*) " same" " DIFFER"))
     (host-newline)))
 
-;; 5. Who is told first makes no difference: the blocks of +org+ stay only when the line of +slot+ came alone.
-(defun gone-order (label line os-first os-last)
-  (declare (type u32 line os-first os-last))
+;; 5. Who is told first makes no difference; OS-AT and OS-SIZE: the range that the OS tells of.
+(defun gone-order (label line os-first os-last os-at os-size)
+  (declare (type u32 line os-first os-last os-at os-size))
   (smc-load +slot+)
   (rec-reset)
   (reset-cpu *b* +org+)
@@ -300,9 +302,9 @@
   (sched-run-until-stop *b*)
   (unless (= *rec-stale* 0) (rec-drop-stale))
   (rec-lookup +org+) (rec-lookup +slot+)
-  (when (= os-first 1) (sys.ps3.lv2::os-code-gone #x90000 #x1000))
+  (when (= os-first 1) (sys.ps3.lv2::os-code-gone os-at os-size))
   (when (= line 1) (rec-code-line-gone +slot+))
-  (when (= os-last 1) (sys.ps3.lv2::os-code-gone #x90000 #x1000))
+  (when (= os-last 1) (sys.ps3.lv2::os-code-gone os-at os-size))
   (rec-drop-stale)
   (host-write-string label)
   (host-write-string (if (= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1)) ": another line's block stays" ": another line's block goes"))
@@ -351,9 +353,12 @@
   (run-smc "a word written in the line of its writer" (+ +org+ 12))
   (run-smc "the first, rounding toward zero" +slot+ 1)
   (run-smc "the second, rounding toward zero" (+ +org+ 12) 1)
-  (gone-order "a line told of" 1 0 0)
-  (gone-order "the OS, then a line" 1 1 0)
-  (gone-order "a line, then the OS" 1 0 1)
+  (gone-order "a line told of" 1 0 0 0 0)
+  (gone-order "the OS, everything, then a line" 1 1 0 0 0)
+  (gone-order "a line, then the OS, everything" 1 0 1 0 0)
+  (gone-order "the OS, a word of the other line" 0 1 0 +org+ 4)
+  (gone-order "the OS, a page no block is in" 0 1 0 #x90000 #x1000)
+  (gone-order "the OS, the pages of both" 0 1 0 +org+ #x1000)
   (run-making)
   (code-gone-one 0)
   (code-gone-one 1)
