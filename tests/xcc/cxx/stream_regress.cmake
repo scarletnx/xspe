@@ -4447,8 +4447,11 @@ struct B35Big {
 float g_b35_f = 1.5f;
 double g_b35_d = (double)1.5f;
 B35Big g_b35_big = { {'B', 'M', 'O', 'K'}, {} };
+struct B35FnTab { int (*fn)(int); };
+constexpr B35FnTab g_b35_tab[] = { B35FnTab{ [](int v) -> int { return v + 1; } } };
 int main() {
-    int ok = (g_b35_f == 1.5f && g_b35_d == 1.5 && g_b35_big.tag[0] == 'B' && g_b35_big.tag[1] == 'M' && g_b35_big.data[127] == 0);
+    int ok = (g_b35_f == 1.5f && g_b35_d == 1.5 && g_b35_big.tag[0] == 'B' && g_b35_big.tag[1] == 'M'
+              && g_b35_big.data[127] == 0 && g_b35_tab[0].fn(41) == 42);
     return ok ? 42 : 1;
 }
 ]=])
