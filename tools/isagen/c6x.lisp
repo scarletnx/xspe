@@ -17,7 +17,8 @@
 ;;;;   creg:3 (bits 31..29) and z:1 (bit 28) and emit :pred t; unpredicated formats (NFLDS* or
 ;;;;   C64x+ 0001-prefixed extensions) emit :pred nil. Bit 0 is always p:1 (parallel execution bit).
 ;;;;
-;;;; Pure assembler macros (TIC6X_FLAG_MACRO) and 16-bit compact C64x+ formats are omitted;
+;;;; Pure assembler macros (TIC6X_FLAG_MACRO) are omitted. So are the 16-bit compact C64x+
+;;;; formats: src/isa/c6x/compact.lisp gives the 32-bit instruction of each;
 ;;;; alternate entries sharing an identical (mask, match) are recorded in :also.
 ;;;;
 ;;;; The output depends only on the headers, so a rerun gives identical bytes.

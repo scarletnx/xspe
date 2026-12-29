@@ -24,12 +24,12 @@ function(xspe_c6x_files var models)
         ${d}/simd.lisp
         ${d}/dsp.lisp
         ${d}/fpu.lisp
+        ${d}/asm.lisp
         ${d}/compact.lisp
         ${d}/pipe.lisp
         ${d}/exc.lisp
         ${d}/loop.lisp
         ${d}/exec.lisp
-        ${d}/asm.lisp
         ${d}/enc.lisp
         ${d}/cost.lisp
         ${d}/abi.lisp
