@@ -586,6 +586,7 @@
   (declare (type u32 w h))
   (setq *am-shown-w* w *am-shown-h* h *am-frames* (+ *am-frames* 1))
   (setf (pr-frames *present*) *am-frames*)
+  (frame-shown)
   (when (= *am-screen* 1)
     (host-scr-show w h))
   nil)
@@ -599,6 +600,7 @@
       (progn
         (setq *am-shown-w* width *am-shown-h* height *am-frames* (+ *am-frames* 1) *am-in-place* (+ *am-in-place* 1))
         (setf (pr-frames *present*) *am-frames*)
+        (frame-shown)
         1)
       0))
 

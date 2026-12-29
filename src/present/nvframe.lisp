@@ -937,6 +937,7 @@ Blackwell, which runs neither's words."
   (declare (type u32 w h))
   (setq *nv-shown-w* w *nv-shown-h* h *nv-frames* (+ *nv-frames* 1))
   (setf (pr-frames *present*) *nv-frames*)
+  (frame-shown)
   (when (= *nv-screen* 1)
     (host-scr-show w h))
   nil)
@@ -949,6 +950,7 @@ Blackwell, which runs neither's words."
         (setq *nv-shown-w* width *nv-shown-h* height *nv-frames* (+ *nv-frames* 1)
               *nv-in-place* (+ *nv-in-place* 1))
         (setf (pr-frames *present*) *nv-frames*)
+        (frame-shown)
         1)
       0))
 

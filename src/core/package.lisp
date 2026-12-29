@@ -361,7 +361,7 @@
     #:host-setting-option
     ;; the command line and the settings it gives, every binary's (setting.lisp)
     #:host-arg-byte #:host-arg-setting #:host-setting-given #:host-setting-fresh-dir #:host-setting-byte
-    #:host-setting-set #:host-console-error #:host-exit-status #:*own-command-line* #:settings-parse-form
+    #:frame-shown #:host-setting-set #:host-console-error #:host-exit-status #:*own-command-line* #:settings-parse-form
     #:*ref-host-args* #:*ref-host-settings* #:*ref-exit-status* #:*ref-console-error*
     ;; the waits (wait.lisp)
     #:defwait #:wait-until #:wait-for #:wait-plan #:wait-price #:host-wait-late #:host-wait-run

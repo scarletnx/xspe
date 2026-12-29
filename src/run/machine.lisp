@@ -499,15 +499,17 @@
   nil)
 
 ;;; ---- the window's title ------------------------------------------------------------------------
-;;; "ps3-cell-hle (50 FPS) - NPXX00000 - paced, host threads, 954cab1, FreeBSD 15.0 clang 22.1.8, <the Vulkan
-;;; device>, gpu ga104, cpu znver4": the build's words (BUILD-TITLE-WORDS) and the frames shown in the last second of
-;;; real time; after the first hyphen the game's ID when the machine knows one (MACHINE-TITLE-ID: the PS3's
+;;; "ps3-cell-hle (50 FPS, 20 ms) - NPXX00000 - worst 34 ms, paced, host threads, 954cab1, FreeBSD 15.0 clang
+;;; 22.1.8, <the Vulkan device>, gpu ga104, cpu znver4": the build's words (BUILD-TITLE-WORDS), the frames shown in
+;;; the last second of real time, and the median and the longest of that second's frame times, a frame's time being
+;;; the real time since the frame shown before it (none, no time). Where the words leave no room for the median in
+;;; 32 characters it follows the ID, as "median 20 ms, worst 34 ms". After the first hyphen the game's ID when the machine knows one (MACHINE-TITLE-ID: the PS3's
 ;;; PARAM.SFO TITLE_ID, a PS1 or PS2 disc's serial), and no hyphen for it when there is none: as the binary is a
 ;;; core, its frontend has the machine and the ID, from which it finds the game's name; then what a reader of a
 ;;; picture of the window wants to know of the run and the build, in this order: the run's time (paced or deterministic) and its guest threads' scheduler, as a run's first line
 ;;; has them (SAY-RUN-MODE); the checkout's commit; the host's system and C compiler with their versions; the
 ;;; Vulkan device's name; the GPU and CPU cost models the build selected. A title bar often shows 32 characters
-;;; or so: the words and the frames come first and fit in 32 (cmake/switch.cmake refuses a build whose words do
+;;; or so: the words, the frames and the median come first and fit in 32; the words and the frames always do (cmake/switch.cmake refuses a build whose words do
 ;;; not), what is after the hyphen is as long as it needs. The window takes it a character at a time (present's
 ;;; host-vkp-title); the commit and the device's name are the platform's to add (host-vkp-title-fact).
 
@@ -528,13 +530,98 @@
       (setq d (floor d 10))))
   nil)
 
+;; the frame times since the title was last written, counted by their whole milliseconds, so that any number of
+;; frames has its median; a time of +TITLE-MS-BUCKETS+ - 1 ms or more is in the last count, and the longest is kept
+;; beside them
+(defconstant +title-ms-buckets+ 1024)
+(declaim (type (simple-array u32 (1024)) *title-times*) (type u32 *title-worst*) (type u64 *title-shown-at*))
+(defparameter *title-times* (make-array +title-ms-buckets+ :element-type 'u32 :initial-element 0)) ; 0: none
+(defparameter *title-worst* 0)          ; the longest of them, ms
+(defparameter *title-shown-at* 0)       ; when the last frame was shown, real microseconds; 0: none yet
+
+(defun title-frame-shown (now)
+  "a frame was shown at NOW, real microseconds"
+  (declare (type u64 now))
+  (when (/= *title-shown-at* 0)
+    (let* ((ms (wrap 32 (floor (+ (wrap 64 (- now *title-shown-at*)) 500) 1000)))
+           (b (min ms (- +title-ms-buckets+ 1))))
+      (declare (type u32 ms b))
+      (setf (aref *title-times* b) (wrap 32 (+ (aref *title-times* b) 1)))
+      (setq *title-worst* (max *title-worst* ms))))
+  (setq *title-shown-at* (max now 1))
+  nil)
+
+(defun core:frame-shown ()
+  (title-frame-shown (host-real-usec))
+  nil)
+
+(defun title-times-clear ()
+  "no frame time counted"
+  (dotimes (i +title-ms-buckets+)
+    (setf (aref *title-times* i) 0))
+  (setq *title-worst* 0)
+  nil)
+
+(defun title-times-count ()
+  (let ((n 0))
+    (declare (type u32 n))
+    (dotimes (i +title-ms-buckets+)
+      (setq n (wrap 32 (+ n (aref *title-times* i)))))
+    n))
+
+(defun title-time-at (rank)
+  "the RANK-th shortest frame time counted, from 0, ms"
+  (declare (type u32 rank))
+  (let ((seen 0))
+    (declare (type u32 seen))
+    (dotimes (i +title-ms-buckets+)
+      (setq seen (wrap 32 (+ seen (aref *title-times* i))))
+      (when (> seen rank) (return-from title-time-at i))))
+  0)
+
+(defun title-median (n)
+  "the median of the N frame times counted (N >= 1), ms, a half up, to the title being written: \"34 ms\", or
+   \"1023+ ms\" when it reaches into the last count"
+  (declare (type u32 n))
+  (let ((lo (title-time-at (floor (- n 1) 2)))
+        (hi (title-time-at (floor n 2))))
+    (declare (type u32 lo hi))
+    (title-number (floor (+ lo hi 1) 2))
+    (when (= hi (- +title-ms-buckets+ 1)) (title-literal "+")))
+  (title-literal " ms")
+  nil)
+
+(defmacro title-head-times-p ()
+  "1 when this build's words leave room for \" (999 FPS, 999 ms)\" in 32 characters"
+  (if (<= (+ (length (macroexpand '(build-title-words))) 18) 32) 1 0))
+
 (defun run-title (fps)
-  "the window's title with FPS frames a second"
+  "the window's title with FPS frames a second and the frame times counted"
   (declare (type u32 fps))
-  (title-literal (build-title-words) " (")
-  (title-number fps)
-  (title-literal " FPS) - ")
-  (when (machine-title-id) (title-literal " - "))
+  (run-title-laid fps (title-head-times-p))
+  nil)
+
+(defun run-title-laid (fps head)
+  "RUN-TITLE with the median in the first part (HEAD 1) or after the ID (HEAD 0)"
+  (declare (type u32 fps head))
+  (let ((n (title-times-count)))
+    (declare (type u32 n))
+    (title-literal (build-title-words) " (")
+    (title-number fps)
+    (title-literal " FPS")
+    (when (and (= head 1) (> n 0))
+      (title-literal ", ")
+      (title-median n))
+    (title-literal ") - ")
+    (when (machine-title-id) (title-literal " - "))
+    (when (> n 0)
+      (when (= head 0)
+        (title-literal "median ")
+        (title-median n)
+        (title-literal ", "))
+      (title-literal "worst ")
+      (title-number *title-worst*)
+      (title-literal " ms, ")))
   (cond ((= *opt-deterministic* 1) (title-literal "deterministic, "))
         ((= *opt-unpaced* 1) (title-literal "unpaced, "))
         (t (title-literal "paced, ")))
@@ -674,15 +761,18 @@
 (defun title-reset ()
   "the window is open: its title, no frame shown yet"
   (setq *title-at* (host-real-usec) *title-frames* (present:pr-frames present:*present*))
+  (setq *title-shown-at* 0)
+  (title-times-clear)
   (run-title 0)
   nil)
 
 (defun title-step ()
-  "once a second of real time: the frames shown in it into the window's title"
+  "once a second of real time: the frames shown in it, and their times, into the window's title"
   (let* ((p present:*present*) (now (host-real-usec)) (us (wrap 64 (- now *title-at*))))
     (declare (type u64 now us))
     (when (and (= (present:pr-open p) 1) (>= us 1000000))
       (run-title (title-fps (wrap 64 (- (present:pr-frames p) *title-frames*)) us))
+      (title-times-clear)
       (setq *title-at* now *title-frames* (present:pr-frames p))))
   nil)
 

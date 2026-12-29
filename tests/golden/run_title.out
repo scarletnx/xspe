@@ -25,4 +25,16 @@ ok half a second later: the title as it was
 ok a second after it opened: 60 frames shown
 ok the second after: the 25 frames of that second
 ok no window: nothing written
+ok three frame times: the median and the longest
+ok no room in the first part: the median after it, named
+ok four: the mean of the middle two, a half up
+ok one frame time
+ok one frame shown, none before it: no time
+ok no frame: no time
+ok more frames than the counts are many: all of them still
+ok a time past the last count: the median says so, the longest is whole
+ok the first part with three digits of each, after the longest words that take it (14 characters)
+ok the median is in the first part when the words are 14 characters or fewer
+ok a second's frames as the presenter shows them
+ok a second with no frame: no time
 [exit 0]

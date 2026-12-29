@@ -10,7 +10,9 @@
 ;;;; with their versions, the Vulkan device's name, and the GPU and CPU cost
 ;;;; models the build selected. No "kit". A title bar often shows 32
 ;;;; characters or so, so the first part, to its closing bracket, fits in
-;;;; 32 with three digits of frames.
+;;;; 32 with three digits of frames. With frame times (TITLE-FRAME-SHOWN) the
+;;;; median of the second's follows the frames there and the longest follows
+;;;; the ID.
 ;;;; After the first hyphen, the game's ID when the machine knows one
 ;;;; (MACHINE-TITLE-ID; a made-up one here), and nothing, no hyphen, when it
 ;;;; does not; TITLE-BOOT-SERIAL makes a PS1 or PS2 disc's serial of its
@@ -73,6 +75,66 @@
   "the title RUN-TITLE writes for FPS, as the window takes it"
   (run-title fps)
   present:*ref-title*)
+
+(defun shown (&rest ms)
+  "frames shown MS apart, the first 1 s after real time began; nothing counted before them"
+  (title-times-clear)
+  (setq *title-shown-at* 0)
+  (let ((now 1000000))
+    (title-frame-shown now)
+    (dolist (m ms)
+      (incf now (* m 1000))
+      (title-frame-shown now))))
+
+(defun times-of (head)
+  "the part of the title before the run's time, for 28 frames a second"
+  (run-title-laid 28 head)
+  (let ((s present:*ref-title*))
+    (subseq s (length (build-title-words)) (search "paced" s))))
+
+(defun title-times (tail)
+  (shown 20 52 34)
+  (check "three frame times: the median and the longest" (times-of 1) " (28 FPS, 34 ms) - worst 52 ms, ")
+  (check "no room in the first part: the median after it, named" (times-of 0) " (28 FPS) - median 34 ms, worst 52 ms, ")
+  (shown 10 40 20 31)
+  (check "four: the mean of the middle two, a half up" (times-of 1) " (28 FPS, 26 ms) - worst 40 ms, ")
+  (shown 17)
+  (check "one frame time" (times-of 1) " (28 FPS, 17 ms) - worst 17 ms, ")
+  (shown)
+  (check "one frame shown, none before it: no time" (times-of 1) " (28 FPS) - ")
+  (title-times-clear)
+  (check "no frame: no time" (times-of 0) " (28 FPS) - ")
+  (apply #'shown (append (loop repeat 1500 collect 1) (loop repeat 1501 collect 3)))
+  (check "more frames than the counts are many: all of them still" (times-of 1) " (28 FPS, 3 ms) - worst 3 ms, ")
+  (shown 5000)
+  (check "a time past the last count: the median says so, the longest is whole" (times-of 1)
+         " (28 FPS, 1023+ ms) - worst 5000 ms, ")
+  (shown 999 999)
+  (run-title-laid 999 1)
+  (check "the first part with three digits of each, after the longest words that take it (14 characters)"
+         (+ 14 (- (+ 1 (position #\) present:*ref-title*)) (length (build-title-words)))) 32)
+  (check "the median is in the first part when the words are 14 characters or fewer"
+         (title-head-times-p) (if (<= (length (build-title-words)) 14) 1 0))
+  ;; a presenter's call, and the second's end
+  (let ((p present:*present*))
+    (setf (present:pr-open p) 1 (present:pr-frames p) 0)
+    (setq *ref-real-usec* 5000000)
+    (title-reset)
+    (dolist (at '(5100000 5120000 5160000))
+      (setq *ref-real-usec* at)
+      (incf (present:pr-frames p))
+      (core:frame-shown))
+    (setq *ref-real-usec* 6000000)
+    (title-step)
+    (check "a second's frames as the presenter shows them"
+           present:*ref-title*
+           (format nil (if (= (title-head-times-p) 1) "~A (3 FPS, 30 ms) - worst 40 ms, ~A"
+                           "~A (3 FPS) - median 30 ms, worst 40 ms, ~A")
+                   (build-title-words) tail))
+    (setq *ref-real-usec* 7000000)
+    (title-step)
+    (check "a second with no frame: no time"
+           present:*ref-title* (format nil "~A (0 FPS) - ~A" (build-title-words) tail))))
 
 (defun title-main ()
   (let* ((machine (string-downcase (symbol-name (build-value :machine :none))))
@@ -186,7 +248,8 @@
       (setf (present:pr-open p) 0)
       (setq *ref-real-usec* 9000000)
       (title-step)
-      (check "no window: nothing written" present:*ref-title* (format nil "~A (25 FPS) - ~A" words tail))))
+      (check "no window: nothing written" present:*ref-title* (format nil "~A (25 FPS) - ~A" words tail)))
+    (title-times tail))
   nil)
 
 (title-main)
