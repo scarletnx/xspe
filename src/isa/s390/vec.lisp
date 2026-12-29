@@ -25,14 +25,6 @@
 
 ;;; ---- Enablement and exceptions ----------------------------------------------
 
-;; A data or vector-processing exception's code goes into byte 2 of the FPC
-;; when the AFP-register control (CR0 bit 45) is one ([ZPOP] 6-17, 6-20)
-(defmacro set-dxc (code)
-  `(when (= (bit-at (aref (s390-cr cpu) 0) 18) 1)
-     (setf (s390-fpc cpu) (logior (logand (s390-fpc cpu) #xFFFF00FF) (ash (wrap 8 ,code) 8)))))
-
-(defmacro raise-data (dxc) "a data exception with the code DXC" `(progn (set-dxc ,dxc) (raise :data)))
-
 (defmacro raise-vector (vix vic)
   "a vector-processing exception: VIX the element's index, VIC the kind (1 invalid, 2 division by zero, 3 overflow,
    4 underflow, 5 inexact, 8 integer divide) ([ZPOP] 6-20)"
@@ -41,7 +33,7 @@
 (defmacro vec-on ()
   "the vector-enablement control, CR0 bit 46: zero is a data exception with DXC FE ([ZPOP] 21-2). With bit 45 zero
    and bit 46 one the manual leaves it open whether the exception is taken; it is not"
-  `(when (= (bit-at (aref (s390-cr cpu) 0) 17) 0) (raise-data #xFE)))
+  `(when (= (bit-at (aref (s390-cr cpu) 0) 17) 0) (data-exception #xFE)))
 
 (defmacro spec-unless (test) "a specification exception unless TEST" `(unless ,test (raise :specification)))
 

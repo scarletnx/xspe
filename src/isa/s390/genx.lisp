@@ -518,13 +518,6 @@
 (defs390 exrl (:since :zarch) (:doc "Execute Relative Long")
   (s390-execute-at (rel-target 32 ri)))
 
-(defs390 lcbb (:since :zarch) (:doc "Load Count To Block Boundary")
-  ;; blocks of 64 bytes for M3 0 to 4096 for M3 6
-  (when (> m7 6) (raise :specification))
-  (let* ((size (ash 64 m7)) (left (- size (logand (ea-xbd x2 b1 d1) (- size 1)))) (n (min left 16)))
-    (set-g32 r1 n)
-    (set-cc (if (= n 16) 0 3))))
-
 (defs390 mvcin (:since :s370xa) (:doc "Move Inverse: the second-operand address is of its rightmost byte ([S370POP] 7-24)")
   (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)))
     (probe-fetch (s390-mask-addr cpu (wrap 64 (- a2 l))) n)

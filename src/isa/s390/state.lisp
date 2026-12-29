@@ -32,7 +32,7 @@
 ;;;;           channel set, address 0, after a reset
 ;;;;
 ;;;; ESA/390 and z/Architecture:
-;;;;   dxc     the data-exception code of the last data exception (real location 147, [ZPOP] 6-17)
+;;;;   dxc     the code of the last data or vector-processing exception (real location 147, [ZPOP] 6-17, 6-20)
 ;;;;   gsd, gssm, gsepla  the guarded storage: its designation, section mask and event parameter list's address
 ;;;;           ([ZPOP] 4-66 to 4-71)
 ;;;;   fev     the data-exception code of the IEEE trap that the instruction under way has found, 0 none (bfp.lisp)
@@ -106,6 +106,7 @@
 (defconstant +exc-xlate-spec+ #x12)            ; translation specification
 (defconstant +exc-special-op+ #x13)            ; special operation
 (defconstant +exc-vector+ #x1B)                ; vector processing ([ZPOP] 6-49)
+(defconstant +exc-fp-sqrt+ #x1D)               ; HFP square root ([ZPOP] 6-29)
 (defconstant +exc-monitor+ #x40)               ; monitor event (MONITOR CALL)
 (defconstant +exc-svc+ #x100)
 (defconstant +exc-refused+ #x200)
@@ -145,6 +146,7 @@
           (:exponent-underflow +exc-exponent-underflow+)
           (:significance +exc-significance+)
           (:fp-divide +exc-fp-divide+)
+          (:fp-sqrt +exc-fp-sqrt+)
           (:segment-fault +exc-segment+)
           (:page-fault +exc-page+)
           (:translation-spec +exc-xlate-spec+)
@@ -160,13 +162,13 @@
 ;; The AFP-register-control bit, bit 45 of CR0 (bit 13 of ESA/390's 32)
 (defmacro afp-on () '(= (bit-at (reg cr 0) 18) 1))
 
-;; A data exception with its code (DXC): also into byte 2 of the FPC when the AFP-register-control bit is one
-;; ([ZPOP] 6-17, 9-10)
-(defmacro data-exception (code)
-  `(let ((dxc ,code))
+;; The code of a data exception (DXC) or of a vector-processing exception (VXC): kept for the interruption, which stores
+;; it at real location 147, and put into byte 2 of the FPC when the AFP-register-control bit is one ([ZPOP] 6-17, 6-20)
+(defmacro set-dxc (code)
+  `(let ((dxc (wrap 8 ,code)))
      (setf (s390-dxc cpu) dxc)
-     (when (afp-on) (setf (s390-fpc cpu) (logior (logand (s390-fpc cpu) #xFFFF00FF) (ash dxc 8))))
-     (raise :data)))
+     (when (afp-on) (setf (s390-fpc cpu) (logior (logand (s390-fpc cpu) #xFFFF00FF) (ash dxc 8))))))
+(defmacro data-exception (code) `(progn (set-dxc ,code) (raise :data)))
 
 ;; Big-endian memory helpers for loaders and tests: the flat memory at absolute address A, never
 ;; through a machine's bus (bus.lisp), which translates and checks keys for the instructions only

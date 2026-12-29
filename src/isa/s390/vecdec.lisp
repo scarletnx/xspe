@@ -16,7 +16,7 @@
 
 ;;; ---- Operands and results -------------------------------------------------------
 
-(defmacro dec-data-unless (test) "a general-operand data exception (DXC 0) unless TEST" `(unless ,test (raise-data 0)))
+(defmacro dec-data-unless (test) "a general-operand data exception (DXC 0) unless TEST" `(unless ,test (data-exception 0)))
 
 ;; the packed operand of FIELD as its magnitude M and its sign NEG; with FORCE one the sign is plus and not checked
 (defmacro with-packed ((m neg field force) &body body)

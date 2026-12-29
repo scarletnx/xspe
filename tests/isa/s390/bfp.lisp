@@ -74,17 +74,20 @@
     (:add 2 4 #xBFEDFFFFFFFFFFFFFFFFFFFFFFFFFFFF #x3FFD30B2EFB585531C0C1DBD579B8FB8 #xC00A2EF5EB226FF10D74085F593596B0 #x3FFD30B0EFB585531C0C1DBD579B8FB8 #x8)
     (:sqrt 0 2 #x2A5AD100 #x6470B400 #x7C47BFC8 #x34ECADD9 #x8)))
 
+;; each on the way of the format's own operation, and, with the mode's 32 (a trap wants to know more), on the way of the
+;; extended format, which must agree
+(defun bfp-vector-word (op f rm a b c)
+  (ecase op
+    (:add (bfp-add f rm a b)) (:sub (bfp-add f rm a (bfp-minus f b))) (:mul (bfp-mul f rm a b)) (:div (bfp-div f rm a b))
+    (:sqrt (bfp-sqrt f rm a)) (:fma (bfp-fma f rm a b c)) (:narrow (bfp-narrow (+ c 2) f rm a)) (:int (bfp-integral f rm a))))
 (dolist (v *bfp-vectors*)
   (destructuring-bind (op f rm a b c want fl) v
-    (let* ((cpu (make-s390))
-           (got (ecase op
-                  (:add (bfp-add cpu f rm a b 0)) (:sub (bfp-add cpu f rm a b 1)) (:mul (bfp-mul cpu f f rm a b))
-                  (:div (bfp-div cpu f rm a b)) (:sqrt (bfp-sqrt cpu f rm a)) (:fma (bfp-fma cpu f rm a b c 0))
-                  (:narrow (bfp-narrow cpu c f rm a 0)) (:int (bfp-rint cpu f rm a 0)))))
-      (incf *t1-count*)
-      (unless (and (= got want) (= (s390-fpc cpu) (ash fl 16)))
-        (incf *t1-fails*)
-        (format t "FAIL ~X: got ~X ~X~%" v got (s390-fpc cpu))))))
+    (dolist (more '(0 32))
+      (let* ((cpu (make-s390)) (got (bfp-take cpu (bfp-vector-word op (+ f 2) (+ rm more) a b c) 0)))
+        (incf *t1-count*)
+        (unless (and (= got want) (= (s390-fpc cpu) (ash fl 16)))
+          (incf *t1-fails*)
+          (format t "FAIL ~X +~D: got ~X ~X~%" v more got (s390-fpc cpu)))))))
 
 ;; (name - a b m4 fpc remainder quotient cc fpc-after signal)
 (defparameter *divint*
