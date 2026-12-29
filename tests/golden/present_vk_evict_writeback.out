@@ -6,4 +6,9 @@ defer-clear-reopen: ok=1 pclear=1 cb=777
 same-addr: ((:EVICT 999 0))
 dirty-recheck: already-synced=0 still-dirty=1
 prepare-dup-skip: slot0-cached=T slot1-skipped=T
+neither tested nor written: colour slots there 1 0, depth 0; the pass's depth at #x0
+its clear: at #x40020000
+with a depth test: colour slots there 1 0, depth 1; the pass's depth at #x40020000
+without one again: colour slots there 1 0, depth 1; the pass's depth at #x40020000
+nothing touched at all: colour slot 1 1, depth 1
 [exit 0]

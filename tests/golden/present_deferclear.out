@@ -1,4 +1,6 @@
 ok present-open
+ok colour's clear makes no depth image
+ok the clear of both makes it
 ok defer color keeps pass closed
 ok defer color sets pclear-valid
 ok defer color exposes pr-pass-color[0]

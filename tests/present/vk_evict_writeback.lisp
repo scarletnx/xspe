@@ -138,4 +138,29 @@
       (present-prepare-targets p g2)
       (format t "prepare-dup-skip: slot0-cached=~S slot1-skipped=~S~%"
               (>= (present-target-find-slot p #x40000000 64 64 1) 0)
-              (< (present-target-find-slot p #x40000000 64 64 2) 0)))))
+              (< (present-target-find-slot p #x40000000 64 64 2) 0))
+      ;; a surface that the draw neither tests nor writes gets no image, but keeps the one it has
+      (setf (gfx-ref g2 attachment 1 address) #x40010000
+            (gfx-ref g2 depth-attachment address) #x40020000
+            (gfx-ref g2 depth-target format) 3)
+      (flet ((there (address format) (if (>= (present-target-find-slot p address 64 64 format) 0) 1 0))
+             (say (what)
+               (format t "~A: colour slots there ~D ~D, depth ~D; the pass's depth at #x~X~%" what
+                       (if (>= (present-target-find-slot p #x40000000 64 64 1) 0) 1 0)
+                       (if (>= (present-target-find-slot p #x40010000 64 64 2) 0) 1 0)
+                       (if (>= (present-target-find-slot p #x40020000 64 64 3) 0) 1 0)
+                       (present-depth-address p g2 2 64 64 0))))
+        (present-prepare-targets p g2)
+        (say "neither tested nor written")
+        (setf (gfx-ref g2 clear aspects) 2)
+        (format t "its clear: at #x~X~%" (present-depth-address p g2 2 64 64 1))
+        (setf (gfx-ref g2 depth test) 1)
+        (present-prepare-targets p g2)
+        (say "with a depth test")
+        (setf (gfx-ref g2 depth test) 0)
+        (present-prepare-targets p g2)
+        (say "without one again")
+        (setf (gfx-ref g2 blend 0 write-mask) 0 (gfx-ref g2 depth-attachment address) #x40030000)
+        (present-prepare-targets p g2)
+        (format t "nothing touched at all: colour slot 1 ~D, depth ~D~%"
+                (there #x40010000 2) (there #x40030000 3))))))
