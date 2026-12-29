@@ -988,7 +988,9 @@
     (declare (type u32 sp) (type u64 pg))
     (if (= sp 0)
         (and (> stop pc) (< stop end))
-        (and (/= stop pc) (>= stop (logior pg (logand sp #xFFF))) (< stop (+ pg (ash sp -12)))))))
+        (let ((off (logxor stop pg))) ; STOP's place in the page, 4096 or more for one outside it
+          (declare (type u64 off))
+          (and (/= stop pc) (>= off (logand sp #xFFF)) (< off (ash sp -12)))))))
 
 (defmacro rec-traced-blocks ((key at end ib) &body body)
   "BODY for each traced block (*REC-TR-SPAN*) with an instruction in [AT, END), KEY its key. A trace stays in the page

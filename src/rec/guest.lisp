@@ -1068,7 +1068,7 @@
                                             (declare (type u8 tk) (type u64 tgt pg0))
                                             (cond
                                               ;; Same-page unconditional direct jump folding
-                                              ((and (= tk 1) (= (ash tgt -12) pg0)
+                                              ((and (= tk 1) (= (ash tgt -12) pg0) (= (ash cpc -12) pg0)
                                                     (/= tgt *rec-blk-start-pc*) (/= tgt cpc)
                                                     ,@(when stop-p `((not (,stop-p tgt)))))
                                                (setf (aref *rec-tr-kind* (- n 1)) 1)
@@ -1138,6 +1138,10 @@
                       ,@(unless tr-fn '((setq n (+ n 1))))
                       ;; STOP-P (a guest's, of an address): no block holds the code there
                       ,@(when stop-p `((when (,stop-p ,(if tr-fn 'tr-cur (funcall at 'n))) (setq end t))))
+                      ;; a trace is known by its span, bytes of the page it starts in (*REC-TR-SPAN*): it ends where the
+                      ;; code goes on into the next one
+                      ,@(when tr-fn
+                          `((when (and (= tr-on 1) (/= (ash tr-cur -12) (ash *rec-blk-start-pc* -12))) (setq end t))))
                       ;; Clean AOT zero-temp split boundary (bit 6 of +aot-mark+) for >64-word straight-line blocks
                       (when (and (= *rec-aot* 1) (rec-aot-split-p ,(if tr-fn 'tr-cur (funcall at 'n)))) (setq end t))))))
             ,@(when tr-fn
@@ -1423,12 +1427,14 @@
                                             `((t (,dv-exit dvt n (if (and (= *rec-chain* 1) (= need-cell 1))
                                                                      0 +code-full+))
                                                  (setq *rec-blk-devirt* 1))))))))
+                          ;; each way of a diamond counts what it ran, and takes the block's whole length from what is
+                          ;; left: a run that may go no further than its first block (REC-CHAIN-ROOM) has nothing left
                           (let ((ft-n (if (= reg-ok 1) (- n reg-else) n))
                                 (tk-n (if (= reg-ok 1) (- n reg-skip) n)))
                             (declare (type u32 ft-n tk-n) (ignorable ft-n tk-n))
                             (when (= reg-ok 1)
                               (setq *rec-sl-reg* 1 *rec-sl-max-cost* (max ft-n tk-n)))
-                            (rec-emit-end-exit ,(if tr-fn `(if (= tr-on 1) tr-end-pc ,(funcall at 'n)) (funcall at 'n)) ft-n nil ft-n)
+                            (rec-emit-end-exit ,(if tr-fn `(if (= tr-on 1) tr-end-pc ,(funcall at 'n)) (funcall at 'n)) ft-n nil n)
                             (when (= reg-ok 1)
                               (setq *rec-sl-reg* 0 *rec-sl-max-cost* 0)))
                           ,@(when (and chain (not local) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
@@ -1465,7 +1471,7 @@
                                           *rec-native-before* (+ (logcount (logand mask (- (ash 1 reg-br) 1)))
                                                                  (- n (+ reg-br reg-skip)))
                                           *rec-sl-reg* 1 *rec-sl-max-cost* (max ft-n tn))
-                                    (rec-emit-end-exit ,(funcall at 'n) tn nil tn)
+                                    (rec-emit-end-exit ,(funcall at 'n) tn nil n)
                                     (setq *rec-sl-reg* 0 *rec-sl-max-cost* 0
                                           *rec-reg-secondary* 0
                                           *rec-blk-region* 1
@@ -2212,7 +2218,7 @@
          ,@(when fm-on '((when (= *rec-fastmem-armed* 0) (setq *rec-fastmem-armed* 1) (host-code-fastmem-set 1))))
          (let* ((pc ,pc) (key ,key-expr) (slot (rec-lookup key)) (len (aref *rec-len* slot)))
            (rec-link-pending key slot)
-           (if (and (<= len max) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop)))
+           (if (and (<= len max) (or (= stop ,none) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop))))
                (let ((n (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop max len))))
                  (declare (type u32 n))
                  ,@(when fm-on
@@ -2253,7 +2259,7 @@
                (rec-link-pending key slot)
                ,@(when (cdr hooked)
                    '((when (/= (aref *rec-hook* slot) 0) (return total))))
-               (let ((n (if (and (<= len rem) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop)))
+               (let ((n (if (and (<= len rem) (or (= stop ,none) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop))))
                             (let ((k (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop rem len))))
                               (declare (type u32 k))
                               ,@(when fm-on
@@ -3294,7 +3300,7 @@
                                        (declare (type u64 key) (type u32 slot len))
                                        (rec-link-forget)
                                        (if (and (> len 0) (<= len rem)
-                                                (not (rec-block-passes-p slot pc (+ (the u64 pc) (* ,max-unit len)) stop)))
+                                                (not (rec-block-passes-p slot (the u64 pc) (+ (the u64 pc) (* ,max-unit len)) stop)))
                                            (setq total (+ total (rec-count-run slot (host-code-run-chain (aref *rec-entry* slot) cpu len))))
                                            (progn (,step cpu) (setq total (+ total 1))))))))))))))
              (defun rec-run-one (cpu max)

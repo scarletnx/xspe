@@ -14,6 +14,14 @@
 ;;;; routine's code is written over and said gone (Horizon's
 ;;;; OS-CODE-GONE): the next run's RET must reach the new routine, not a
 ;;;; block of the old one that a probe or a cell could still name.
+;;;; A block goes on past a B or a BL in its page, so it holds addresses
+;;;; outside its straight range: a run with one of those to stop at stops
+;;;; there, at the routine and at the loop's join. Such a block ends with
+;;;; its page: a jump to a page's last word, and the next page's first is
+;;;; an address to stop at, and code that is written over.
+;;;; A branch over a few words and the two ways' join are one block, longer
+;;;; than either way: a run with an address to stop at in the block after it
+;;;; stops there, whichever way it went.
 
 (in-package :rec)
 
@@ -59,6 +67,17 @@
            (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))))))
 
 (define-loop-words)
+
+;; two jumps to a page's last word, from two words before it and from far before it, an ADD there, and an ADD and a RET
+;; in the next page
+(defconstant +page+ (+ +org+ #x2000) "the next page")
+(defconstant +near+ (- +page+ 12) "the first jump")
+(defconstant +far+ (- +page+ #xF00) "the second jump")
+(defconstant +fork+ (+ +org+ #x3000) "a branch on X0 over four words, and the two ways' join")
+(defconstant +after+ (+ +org+ #x4000) "the block after it, two words long: fewer than either way leaves out")
+(defmacro edge-word (name &rest fields)
+  "the word of the instruction NAME of FIELDS, made when the test is built"
+  (apply #'isa-encode 'isa.a64::a64 name fields))
 
 (declaim (type isa.a64::a64 *a* *b*))
 (defvar *a* (isa.a64::make-a64))
@@ -133,6 +152,65 @@
       (host-newline)
       (if ok 0 1))))
 
+(defun start-at (cpu pc way)
+  "INIT, with PC the first instruction, WAY in X0 and the loop's end where a RET goes"
+  (declare (type isa.a64::a64 cpu) (type u64 pc way))
+  (init cpu)
+  (setf (aref (isa.a64::a64-x cpu) 0) way
+        (isa.a64::a64-pc cpu) pc (isa.a64::a64-npc cpu) pc (aref (isa.a64::a64-x cpu) 30) (+ +org+ (* 4 19)))
+  nil)
+
+(defun stop-one (label start way stop)
+  "the first run from START, with WAY in X0, to STOP, interpreted and recompiled -> 0 when both stand there alike"
+  (declare (type u64 start way stop))
+  (let ((na 0) (nb 0))
+    (declare (type u32 na nb))
+    (start-at *a* start way)
+    (setq na (a64-run *a* stop 100000))
+    (start-at *b* start way)
+    (loop
+      (when (or (= (isa.a64::a64-pc *b*) stop) (/= (isa.a64::a64-exc *b*) 0) (>= nb 100000)) (return))
+      (setq nb (+ nb (rec-run *b* stop (- 100000 nb)))))
+    (host-write-string label) (host-write-string ": ") (host-write-dec na) (host-write-string " run, ")
+    (host-write-dec nb) (host-write-string " recompiled")
+    (let ((ok (and (= na nb) (= (isa.a64::a64-pc *b*) stop) (same-p *a* *b*))))
+      (host-write-string (if ok " same" " DIFFER"))
+      (host-newline)
+      (if ok 0 1))))
+
+(defun edge-run (start)
+  "the code from the jump at START to its end -> what its ADD in the next page made of X5"
+  (declare (type u64 start))
+  (start-at *b* start 0)
+  (os.horizon.kernel::os-run *b* 100)
+  (aref (isa.a64::a64-x *b*) 5))
+
+(defun edge-one (label start)
+  "a trace that reaches its page's end from the jump at START: a stop at the next page's first word, and that word
+   written over and said gone -> how many of the two are wrong"
+  (declare (type u64 start))
+  (let ((bad 0) (first 0) (then 0))
+    (declare (type u32 bad) (type u64 first then))
+    (host-wmem-write32 +page+ (edge-word isa.a64::add-addsub-imm-64 :rd 5 :rn 5 :imm12 1 :sh 0))
+    (os.horizon.kernel::os-code-gone +page+ 4)
+    (setq bad (stop-one label start 0 +page+) first (edge-run start))
+    (host-wmem-write32 +page+ (edge-word isa.a64::add-addsub-imm-64 :rd 5 :rn 5 :imm12 2 :sh 0))
+    (os.horizon.kernel::os-code-gone +page+ 4)
+    (setq then (edge-run start))
+    (host-write-string "  the next page written over and gone: x5 ") (host-write-udec first)
+    (host-write-string " then ") (host-write-udec then) (host-newline)
+    (if (and (= first 1) (= then 2)) bad (+ bad 1))))
+
+(defun fork-one (label way)
+  "the fork taken by WAY and on into the next block, once with nowhere to stop, so that its exits name that block, then
+   with a stop at that block's second word -> 0 when the run stops there"
+  (declare (type u64 way))
+  (start-at *b* +fork+ way)
+  (loop
+    (when (/= (isa.a64::a64-exc *b*) 0) (return))
+    (rec-run *b* +none+ 1000))
+  (stop-one label +fork+ way (+ +after+ 4)))
+
 (defun gone-one ()
   "g written over and said gone between two runs of OS-RUN: the second's RET reaches the new g -> 0 when it does"
   (load-code (aref *loop-words* 20))
@@ -155,6 +233,19 @@
   (host-wmem-reserve 39)
   (rec-reset)
   (load-code (aref *loop-words* 20))
+  (host-wmem-write32 +far+ (edge-word isa.a64::b-uncond :imm26 959))
+  (host-wmem-write32 +near+ (edge-word isa.a64::b-uncond :imm26 2))
+  (host-wmem-write32 (- +page+ 4) (edge-word isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 1 :sh 0))
+  (host-wmem-write32 (+ +page+ 4) (edge-word isa.a64::ret :rn 30))
+  (host-wmem-write32 +fork+ (edge-word isa.a64::cbz-64 :rt 0 :imm19 5))
+  (dotimes (k 3)
+    (host-wmem-write32 (+ +fork+ 4 (* 4 k)) (edge-word isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 1 :sh 0))
+    (host-wmem-write32 (+ +fork+ 20 (* 4 k)) (edge-word isa.a64::add-addsub-imm-64 :rd 5 :rn 5 :imm12 1 :sh 0)))
+  (host-wmem-write32 (+ +fork+ 16) (edge-word isa.a64::b-uncond :imm26 4))
+  (host-wmem-write32 (+ +fork+ 32) (edge-word isa.a64::add-addsub-imm-64 :rd 6 :rn 6 :imm12 1 :sh 0))
+  (host-wmem-write32 (+ +fork+ 36) (edge-word isa.a64::b-uncond :imm26 1015))
+  (host-wmem-write32 +after+ (edge-word isa.a64::add-addsub-imm-64 :rd 7 :rn 7 :imm12 1 :sh 0))
+  (host-wmem-write32 (+ +after+ 4) (edge-word isa.a64::ret :rn 30))
   (let ((bad 0) (p0 (rec-probed)) (e0 (rec-entered)))
     (declare (type u32 bad) (type u64 p0 e0))
     ;; the first run translates every block and fills the cells; the second runs through them, its indirect
@@ -170,6 +261,12 @@
         (host-write-string " time(s), through the table ") (host-write-udec probed) (host-newline)
         (setq bad (+ bad 1))))
     (dotimes (k 3) (setq bad (+ bad (loop-one (+ 3 (* 4 k))))))
+    (setq bad (+ bad (stop-one "to the routine" +org+ 0 (+ +org+ (* 4 20)))))
+    (setq bad (+ bad (stop-one "to the join" +org+ 0 (+ +org+ (* 4 17)))))
+    (setq bad (+ bad (edge-one "to the next page, from near its start" +near+)))
+    (setq bad (+ bad (edge-one "to the next page, from far before it" +far+)))
+    (setq bad (+ bad (fork-one "past a fork, by the jump" 0)))
+    (setq bad (+ bad (fork-one "past a fork, straight on" 1)))
     (setq bad (+ bad (gone-one)))
     (if (= bad 0) 0 1)))
 
