@@ -70,6 +70,14 @@ ok next segment
 ok jump written
 ok after the jump
 ok back to the first
+ok in segment 1
+ok the RSX waits in the called list
+ok it returns to segment 1: segment 0 is free
+ok segment 1 is not
+ok it is once the RSX has returned and left it
+ok the RSX waits in the list a jump leads to
+ok nobody knows where it goes back: no segment is free
+ok back, and idle: free
 ok tile
 ok tile info
 ok tile bad
@@ -98,7 +106,7 @@ ok a handler call runs
 ok the next call waits for it
 ok the game creates a thread
 ok the next call runs beside it
-gcm: 15348 commands, 8 flips
+gcm: 46064 commands, 8 flips
 ok system mode 512 MiB
 ok init again
 ok max io at 512 MiB

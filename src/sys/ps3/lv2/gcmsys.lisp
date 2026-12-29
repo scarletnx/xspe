@@ -912,19 +912,37 @@
     (gcm-trace "wrap" current next (if (rsx-work-threaded-p) *gcm-rsx-status* (rsx-status *gcm-rsx*)))
     cell_ok))
 
+(defun gcm-buffer-place (get)
+  "where the RSX, which has come to the FIFO offset GET, goes on in the default command buffer: GET itself, or from a list
+   outside of the buffer that it was called to, the return. #xFFFFFFFF from a list that a jump leads to: only its own
+   last jump says where it goes back"
+  (declare (type (unsigned-byte 32) get))
+  (let* ((from (gcm-fifo-offset *gcm-io-address*)) (size (* *gcm-segments* gcm-segment)))
+    (declare (type (unsigned-byte 32) from size))
+    (if (< (wrap 32 (- get from)) size)
+        get
+        (progn
+          (order-accesses :ll)            ; the call that led to GET, or one after it
+          (let ((return (rsx-call-return *gcm-rsx*)))    ; 3: no call is open, and the buffer may begin at offset 0
+            (declare (type (unsigned-byte 32) return))
+            (if (and (/= return 3) (< (wrap 32 (- return from)) size)) return #xFFFFFFFF))))))
+
 (defun gcm-next-free-p (context)
   "has the RSX left the segment after the default context's current one? It
    may not have when the FIFO waits (a semaphore, label 1's too): the next
-   segment then still holds commands it has to run"
+   segment then still holds commands it has to run, also while it runs a list
+   elsewhere that a command of that segment called or jumped to"
   (declare (type (unsigned-byte 32) context))
   (gcm-flush context)
   (let* ((next (gcm-next-segment (guest-ref cell-gcm-context-data current context)))
          (from (gcm-fifo-offset next))
          (to (gcm-fifo-offset (+ (logand next (lognot (- gcm-segment 1))) gcm-segment)))
-         (get (guest-ref cell-gcm-control get *gcm-control*)))
-    (not (and (or (/= (if (rsx-work-threaded-p) *gcm-rsx-status* (rsx-status *gcm-rsx*)) +rsx-idle+)
-                  (gcm-busy-p))
-              (>= get from) (< get to)))))
+         (place (gcm-buffer-place (guest-ref cell-gcm-control get *gcm-control*))))
+    (declare (type (unsigned-byte 32) from to place))
+    (or (and (= (if (rsx-work-threaded-p) *gcm-rsx-status* (rsx-status *gcm-rsx*)) +rsx-idle+)
+             (not (gcm-busy-p)))
+        (and (/= place #xFFFFFFFF)
+             (or (< place from) (>= place to))))))
 
 (defhle "cellGcmSys" "cellGcmCallback" ((context u32) (count u32))
   ;; context->callback of the default context: the next segment once the RSX

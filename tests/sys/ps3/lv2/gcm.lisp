@@ -213,6 +213,40 @@
 (gcm "cellGcmCallback" (ctx) 8)
 (check "back to the first" (mapcar #'hexs (list (ctx-field 0) (ctx-field 1))) (list "30101000" "30107FFC"))
 
+;;; a list outside of the buffer, called or jumped to: the segment that it goes back to is not free, though GET is not
+;;; in it. The list waits for label 66 meanwhile
+(let ((list #x80000) (label (+ *gcm-labels* (* 16 66))) (stopped nil))
+  (labels ((put-list (last)
+             (mem-write 32 label 0)
+             (loop for w in (rsx-assemble list `((NV406E_SEMAPHORE_OFFSET #x420) (NV406E_SEMAPHORE_ACQUIRE 5) ,last))
+                   for a from (+ *io* list) by 4 do (mem-write 32 a w)))
+           (fill-segment ()               ; no-ops up to its last two words
+             (loop for a from (ctx-field 2) below (- (ctx-field 1) 8) by 4 do (mem-write 32 a 0))
+             (mem-write 32 (+ (ctx) 8) (- (ctx-field 1) 8)))
+           (callback ()                   ; the segment that the context is in after the call: the old one while it waits
+             (fill-segment)
+             (gcm "cellGcmCallback" (ctx) 8)
+             (floor (- (ctx-field 0) *io*) #x8000))
+           (run-list (command last)       ; from the segment the context is in
+             (put-list last)
+             (emit (rsx-assemble 0 `((,command ,list) (NV406E_SET_REFERENCE 21))))
+             (gcm-flush (ctx))
+             (setq stopped (list (rsx-status *gcm-rsx*) (hexs (control 1)))))
+           (release () (mem-write 32 label 5) (gcm-service)))
+    (check "in segment 1" (callback) 1)
+    (run-list :call '(:return))
+    (check "the RSX waits in the called list" stopped (list +rsx-blocked+ "00080008"))
+    (check "it returns to segment 1: segment 0 is free" (callback) 0)
+    (check "segment 1 is not" (callback) 0)
+    (release)
+    (check "it is once the RSX has returned and left it" (list (callback) (hexs (control 2))) '(1 "00000015"))
+    (let ((back (- (ctx-field 2) *io* -4)))
+      (run-list :jump `(:jump ,back))
+      (check "the RSX waits in the list a jump leads to" stopped (list +rsx-blocked+ "00080008"))
+      (check "nobody knows where it goes back: no segment is free" (callback) 1)
+      (release)
+      (check "back, and idle: free" (callback) 0))))
+
 ;;; tiles, z-cull, pitches
 (check "tile" (gcm "cellGcmSetTile" 1 0 #x100000 #x400000 #x1400 0 0 0) cell_ok)
 (let ((t1 (+ (gcm "cellGcmGetTileInfo") 16)))
