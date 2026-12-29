@@ -5,6 +5,9 @@
  * another, a read() and a pread() into the page, memory mapped anew or given back. Then three threads write while this one asks: no
  * write is lost. The control asks and protects in two steps, the obvious way, and must lose one: the test can see a loss.
  */
+#if defined(__FreeBSD__)
+#define __BSD_VISIBLE 1 /* _XOPEN_SOURCE alone hides MAP_ANON and madvise */
+#endif
 #define _DEFAULT_SOURCE
 #define _XOPEN_SOURCE 700
 #include <pthread.h>
