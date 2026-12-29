@@ -1,15 +1,19 @@
 /* Objects, allocation, symbols, lists, errors.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-#if !defined(_WIN32)
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE /* glibc: MAP_ANONYMOUS, MAP_NORESERVE under -std=c99 */
-#endif
+#if defined(__APPLE__)
 #ifndef _DARWIN_C_SOURCE
 #define _DARWIN_C_SOURCE /* Darwin: MAP_ANON under -std=c99 */
 #endif
+#endif
+#if defined(__FreeBSD__)
 #ifndef __BSD_VISIBLE
 #define __BSD_VISIBLE 1 /* FreeBSD: MAP_ANON under -std=c99 */
+#endif
+#endif
+#if !defined(_WIN32)
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE /* glibc: MAP_ANONYMOUS, MAP_NORESERVE under -std=c99 */
 #endif
 #endif
 #include "lisp.h"
@@ -266,7 +270,9 @@ static int span_cmp(const void *a, const void *b)
  * pages a process actually reaches instead of charging all 1.15 GB of struct ctil_objs upfront. */
 #define WIN_OBJS_COMMIT_STEP 4096u
 /* Lazy virtual-memory arenas (ctil_valloc): reserve with MEM_RESERVE (0 commit charge) and commit
- * 64 KiB chunks on demand in a lock-free VEH handler when pages are first touched. */
+ * 64 KiB chunks on demand in a lock-free VEH handler when pages are first touched. VEH only catches
+ * user-mode faults: never pass an uncommitted ctil_valloc buffer directly to a kernel syscall
+ * (ReadFile/fread) without touching/committing the pages first. */
 #define WIN_VALLOC_MAX_ARENAS 128
 #define WIN_VALLOC_COMMIT_CHUNK ((size_t)65536)
 
@@ -348,6 +354,8 @@ static void win_valloc_fatal_what(const char *op, const char *what, size_t bytes
 		DWORD wrote = 0;
 		(void)WriteFile(herr, msg, (DWORD)n, &wrote, NULL);
 	}
+	if (!allow_worker_fail)
+		TerminateProcess(GetCurrentProcess(), 2);
 	ExitProcess(2);
 }
 
@@ -365,7 +373,8 @@ static LONG CALLBACK win_valloc_veh(PEXCEPTION_POINTERS ep)
 	EXCEPTION_RECORD *er = ep->ExceptionRecord;
 	uintptr_t addr;
 	LONG i, n;
-	if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2)
+	if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2 ||
+	    (er->ExceptionInformation[0] != 0 && er->ExceptionInformation[0] != 1))
 		return EXCEPTION_CONTINUE_SEARCH;
 	addr = (uintptr_t)er->ExceptionInformation[1];
 	n = InterlockedCompareExchange(&win_valloc_narenas, 0, 0);
@@ -376,11 +385,14 @@ static LONG CALLBACK win_valloc_veh(PEXCEPTION_POINTERS ep)
 			uintptr_t clo = lo + ((addr - lo) & ~(WIN_VALLOC_COMMIT_CHUNK - 1u));
 			uintptr_t chi = clo + WIN_VALLOC_COMMIT_CHUNK;
 			size_t bytes;
+			DWORD saved_err;
 			if (chi > hi)
 				chi = hi;
 			bytes = (size_t)(chi - clo);
+			saved_err = GetLastError();
 			if (!VirtualAlloc((void *)clo, bytes, MEM_COMMIT, PAGE_READWRITE))
 				win_valloc_fatal_what("commit", "arena", bytes, GetLastError(), 0);
+			SetLastError(saved_err);
 			return EXCEPTION_CONTINUE_EXECUTION;
 		}
 	}
@@ -483,18 +495,9 @@ void *ctil_valloc(size_t bytes)
 	return p;
 }
 
-static void posix_objs_release(void)
-{
-	if (g_objs_p) {
-		munmap(g_objs_p, sizeof *g_objs_p);
-		g_objs_p = NULL;
-	}
-}
-
 static void posix_objs_reserve(void)
 {
 	g_objs_p = (struct ctil_objs *)ctil_valloc(sizeof *g_objs_p);
-	atexit(posix_objs_release);
 #define BIND_COLUMNS(k, member) \
 	g_obj_file[k] = g_objs.member.file; \
 	g_obj_line[k] = g_objs.member.line;
@@ -504,12 +507,21 @@ static void posix_objs_reserve(void)
 #else
 void *ctil_valloc(size_t bytes)
 {
-	void *p = calloc(1, bytes ? bytes : 1);
-	if (!p) {
+	void *raw;
+	uintptr_t aligned;
+	if (bytes == 0)
+		bytes = 1;
+	if (bytes > SIZE_MAX - 4095u) {
 		fprintf(stderr, "ctil: out of memory allocating %zu bytes\n", bytes);
 		exit(2);
 	}
-	return p;
+	raw = calloc(1, bytes + 4095u);
+	if (!raw) {
+		fprintf(stderr, "ctil: out of memory allocating %zu bytes\n", bytes);
+		exit(2);
+	}
+	aligned = ((uintptr_t)raw + (uintptr_t)4095u) & ~(uintptr_t)4095u;
+	return (void *)aligned;
 }
 #endif
 #undef OBJ_COLUMNS

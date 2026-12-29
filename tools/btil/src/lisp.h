@@ -28,7 +28,8 @@
 #define CTIL_WIN32_VALLOC 1
 #endif
 
-#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__))
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__)) && \
+    !defined(__DJGPP__) && !defined(__MSDOS__)
 #if !defined(__xspe_cc__)
 #define CTIL_POSIX_MMAP 1
 #elif defined(__has_include)
@@ -130,9 +131,10 @@ typedef struct pkg pkg;
 #define SF_PRELUDE 4096u   /* SYM_FN is a pristine prelude CL definition eligible for VM inline */
 
 /* the objects' fields, by kind: index H_IDX(x) of each array of x's kind. Each array has its kind's bound
- * (config.h). Windows reserves the layout at GC startup and commits columns on demand. Elsewhere
- * the linker fixes the base address, so accesses need no base load. file and line record the source
- * position of what the reader made (and what took one from it) */
+ * (config.h). Both Windows (VirtualAlloc, committing columns on demand) and POSIX (mmap via ctil_valloc)
+ * reserve the layout at GC startup through g_objs_p. Elsewhere the linker fixes the base address, so
+ * accesses need no base load. file and line record the source position of what the reader made (and what
+ * took one from it) */
 struct ctil_objs {
 	struct {
 		L car[CTIL_MAX_CONS], cdr[CTIL_MAX_CONS];
@@ -412,6 +414,9 @@ static inline L phase_end(L r) { return ctil_cut_due ? gc_cut(r) : r; }
 extern int gc_enabled;
 
 void *ctil_alloc(size_t n);
+/* Reserve 4096-byte-aligned zero-filled virtual memory committed on demand. On Windows, VEH only
+ * catches user-mode faults: never pass an uncommitted ctil_valloc buffer directly to a kernel
+ * syscall (ReadFile/fread) without touching/committing the pages first. */
 void *ctil_valloc(size_t bytes);
 char *ctil_strdup(const char *s, size_t n);
 

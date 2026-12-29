@@ -842,6 +842,15 @@ if(XSPE_ENABLE_TESTING)
             "-DMATCH=mcak_live" "-DNOMATCH=CTIL_PAR_FOR\\(f_;CTIL_GPU_FOR[A-Z_]*\\(f_"
             -P ${PROJECT_SOURCE_DIR}/tests/cmatch.cmake)
 
+    # lazy virtual-memory arena allocator (tools/btil/src/obj.c's ctil_valloc): 0-byte, zero-init,
+    # 4096-byte alignment, multi-64 KiB-chunk demand touch, and Win32 VEH commit / pass-through
+    add_executable(ctil_valloc_test tests/valloc_test.c)
+    target_include_directories(ctil_valloc_test PRIVATE ${btil_src})
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(ctil_valloc_test PRIVATE -std=c99 -Wall -Wextra -Werror -Wno-unused-parameter)
+    endif()
+    add_test(NAME ctil_valloc COMMAND ctil_valloc_test)
+
     # the value word's encoding (tools/btil/src/value.h, config.h): each range's ends and a stride both ways
     add_executable(ctil_value_test tests/value_test.c)
     target_include_directories(ctil_value_test PRIVATE ${btil_src})
