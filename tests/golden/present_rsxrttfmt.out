@@ -1,0 +1,16 @@
+ok X8R8G8B8_Z -> A8R8G8B8 forces alpha zero
+ok X8R8G8B8_O -> A8R8G8B8 forces alpha one
+ok A8R8G8B8   -> A8R8G8B8 keeps alpha
+ok A8B8G8R8   -> A8R8G8B8 swaps R/B
+ok X8B8G8R8_Z -> A8R8G8B8 swaps R/B, alpha 0
+ok X8B8G8R8_O -> A8R8G8B8 swaps R/B, alpha 1
+ok X8R8G8B8_Z -> D8R8G8B8 forces alpha one
+ok A8B8G8R8   -> D8R8G8B8 swaps R/B, alpha 1
+ok X1R5G5B5_Z -> A1R5G5B5 forces alpha zero
+ok X1R5G5B5_O -> A1R5G5B5 forces alpha one
+ok R8G8B8A8_UNORM -> X32_FLOAT bitcasts to R32_SFLOAT
+ok R8G8B8A8_UNORM -> Y16_X16_FLOAT bitcasts to R16G16_SFLOAT
+ok R8G8B8A8_UNORM -> A8R8G8B8 keeps R8G8B8A8_UNORM (swizzle swaps R/B)
+ok B8G8R8A8_UNORM -> X32_FLOAT bitcasts to R32_SFLOAT
+ok R32_SFLOAT -> A8R8G8B8 bitcasts to B8G8R8A8_UNORM
+[exit 0]

@@ -1367,13 +1367,18 @@
 (defun present-vkgfx-rtt-view-format (surf-vk tex-code)
   "compatible 32-bit bitcast VkFormat view when sampling colour render target SURF-VK as TEX-CODE"
   (declare (type u32 surf-vk tex-code))
-  (if (or (= surf-vk (vk-value VK_FORMAT_B8G8R8A8_UNORM)) (= surf-vk (vk-value VK_FORMAT_R32_SFLOAT)))
+  (if (or (= surf-vk (vk-value VK_FORMAT_B8G8R8A8_UNORM))
+          (= surf-vk (vk-value VK_FORMAT_R8G8B8A8_UNORM))
+          (= surf-vk (vk-value VK_FORMAT_R32_SFLOAT)))
       (let ((tvk (vk-format-of tex-code :texture)))
         (declare (type u32 tvk))
         (cond ((or (= tvk (vk-value VK_FORMAT_R16G16_SFLOAT)) (= tvk (vk-value VK_FORMAT_R16G16_UNORM))
                    (= tvk (vk-value VK_FORMAT_R32_SFLOAT)) (= tvk (vk-value VK_FORMAT_B8G8R8A8_UNORM)))
                tvk)
-              ((= tvk (vk-value VK_FORMAT_R8G8B8A8_UNORM)) (vk-value VK_FORMAT_B8G8R8A8_UNORM))
+              ((= tvk (vk-value VK_FORMAT_R8G8B8A8_UNORM))
+               (if (= surf-vk (vk-value VK_FORMAT_R8G8B8A8_UNORM))
+                   surf-vk
+                   (vk-value VK_FORMAT_B8G8R8A8_UNORM)))
               (t surf-vk)))
       surf-vk))
 

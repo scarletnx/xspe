@@ -158,6 +158,21 @@
            (case c (,(codes #x12101 #x12107) c) (otherwise 0)))))))
 (define-rsx-surface-format-codes)
 
+(defun rsx-surface-x-alpha (surface)
+  "alpha mode of colour surface format SURFACE: 1 for X*_Z (alpha forced zero), 2 for X*_O (alpha forced one), 0 otherwise"
+  (declare (type u32 surface))
+  (case surface
+    ((#x12001 #x12004 #x1200E) 1)
+    ((#x12002 #x12005 #x1200F) 2)
+    (otherwise 0)))
+
+(defun rsx-surface-abgr-p (surface)
+  "1 when 32-bit colour surface format SURFACE stores B before R in memory (X8B8G8R8_Z/O, A8B8G8R8), else 0"
+  (declare (type u32 surface))
+  (case surface
+    ((#x1200E #x1200F #x12010) 1)
+    (otherwise 0)))
+
 (defmacro define-rsx-format-bytes ()
   `(defun rsx-format-bytes (code)
      "the bytes of one block (a texel, a vertex element, a pixel) of format CODE, 0 for an unknown code"

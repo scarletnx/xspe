@@ -416,16 +416,38 @@
               (lh (integer-length (- (rsx-level-blocks code height level) 1))))
           (* bytes (texfmt-morton-3d x y z lw lh (integer-length (- (rsx-level-extent depth level) 1))))))))
 
-(defun rsx-rtt-channel (code ch)
-  "canonical component-swizzle for channel CH (0..3: R G B A) when sampling a colour render target as RSX texture CODE"
-  (declare (type u32 code) (type u8 ch))
+(defun rsx-rtt-channel (code ch &optional (surface 0))
+  "canonical component-swizzle for channel CH (0..3: R G B A) when sampling a colour render target
+   of guest surface format SURFACE (0 if unspecified) as RSX texture CODE"
+  (declare (type u32 code surface) (type u8 ch))
   (case code
     (#x1009C (gfx-code component-swizzle r))
     ((#x1009F #x10095 #x1008B #x10098 #x10099)
      (if (= (logand ch 1) 0) (gfx-code component-swizzle r) (gfx-code component-swizzle g)))
     (#x10081 (if (= ch 3) (gfx-code component-swizzle one) (gfx-code component-swizzle r)))
     (#x10094 (if (= (logand ch 1) 0) (gfx-code component-swizzle one) (gfx-code component-swizzle r)))
-    ((#x1009E #x10084 #x1008F #x1009D)
+    (#x10085
+     (let ((xa (rsx-surface-x-alpha surface)) (abgr (rsx-surface-abgr-p surface)))
+       (declare (type u8 xa) (type u1 abgr))
+       (cond ((and (= ch 3) (= xa 1)) (gfx-code component-swizzle zero))
+             ((and (= ch 3) (= xa 2)) (gfx-code component-swizzle one))
+             ((and (= abgr 1) (= ch 0)) (gfx-code component-swizzle b))
+             ((and (= abgr 1) (= ch 2)) (gfx-code component-swizzle r))
+             (t (+ (gfx-code component-swizzle r) ch)))))
+    (#x1009E
+     (let ((abgr (rsx-surface-abgr-p surface)))
+       (declare (type u1 abgr))
+       (cond ((= ch 3) (gfx-code component-swizzle one))
+             ((and (= abgr 1) (= ch 0)) (gfx-code component-swizzle b))
+             ((and (= abgr 1) (= ch 2)) (gfx-code component-swizzle r))
+             (t (+ (gfx-code component-swizzle r) ch)))))
+    (#x10082
+     (let ((xa (rsx-surface-x-alpha surface)))
+       (declare (type u8 xa))
+       (cond ((and (= ch 3) (= xa 1)) (gfx-code component-swizzle zero))
+             ((and (= ch 3) (= xa 2)) (gfx-code component-swizzle one))
+             (t (+ (gfx-code component-swizzle r) ch)))))
+    ((#x10084 #x1008F #x1009D)
      (if (= ch 3) (gfx-code component-swizzle one) (+ (gfx-code component-swizzle r) ch)))
     (otherwise (+ (gfx-code component-swizzle r) ch))))
 

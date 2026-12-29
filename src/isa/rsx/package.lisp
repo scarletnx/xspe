@@ -29,6 +29,7 @@
     #:rsx-vertex-component-bytes #:rsx-vertex-element-bytes #:rsx-srgb-output-p
     ;; formats (format.lisp) and textures (texture.lisp)
     #:rsx-texture-format-code #:rsx-vertex-format-code #:rsx-color-format-code #:rsx-depth-format-code
+    #:rsx-surface-x-alpha #:rsx-surface-abgr-p
     #:rsx-format-bytes #:rsx-derive-texture #:rsx-derive-vertex-texture #:rsx-format-block-side
     #:rsx-sample-ops #:rsx-tex-channel-width-kind #:rsx-texture-signed-spec
     #:+rsx-tex-snorm-scale+ #:+rsx-tex-snorm-half+ #:+rsx-tex-snorm-bias+ #:+rsx-tex-snorm-max+

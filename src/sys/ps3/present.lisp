@@ -277,6 +277,17 @@
      (* (present-replay-texture-faces g u) (rsx-unit-face-bytes g u))
      rsx-texture-upload :picture-hash-form (rsh-picture *rsx-shaders*))))
 
+(defun rsx-rtt-surface-format (p g u)
+  "guest surface format code of the colour render target sampled by unit U, or 0"
+  (declare (type present p) (type gfx g) (type u8 u))
+  (let ((slot (if (gfx-texture-cube-p (gfx-ref g texture u kind))
+                  (aref (present::rp-cube-slot (present::rh-ctx)) 0)
+                  (present-replay-target-at-for p (gfx-ref g texture u address) 0
+                                                (gfx-ref g texture u width) (gfx-ref g texture u height)
+                                                (rsx-format-bytes (gfx-ref g texture u format))))))
+    (declare (type u32 slot))
+    (if (= slot 0) 0 (aref (pr-target-format p) (- slot 1)))))
+
 (defun rsx-prepare-textures (p rsx mask)
   (declare (type present p) (type rsx rsx) (type u32 mask))
   (let ((g (rsx-gfx rsx)))
@@ -285,7 +296,7 @@
         (present-replay-prepare-gfx-unit
           (p g u ch
            :depth-fmt-form (rsx-depth-texture-format-p (gfx-ref g texture u format))
-           :rtt-channel-form (rsx-rtt-channel (gfx-ref g texture u format) ch)
+           :rtt-channel-form (rsx-rtt-channel (gfx-ref g texture u format) ch (rsx-rtt-surface-format p g u))
            :ensure-tex-form (present-texture-image p g u (if (present-replay-texture-shadow-p g u) 1 0))
            :face-bytes-form (rsx-unit-face-bytes g u) :level-offset-fn rsx-texture-level-offset)))))
   nil)
