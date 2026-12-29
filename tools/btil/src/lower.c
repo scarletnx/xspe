@@ -954,16 +954,27 @@ const char *lt_ctype(const lt *t)
  * open-addressing index on (specialisation, form, variable). Entries are never removed: a specialisation
  * keeps its store across its passes, and the collector sees each entry's form and variable (lower_roots) */
 #define TS_SLOTS (2u * CTIL_MAX_TYPE_ENTRIES)
+struct ts_store {
+	uint32_t spec[CTIL_MAX_TYPE_ENTRIES];    /* the specialisation's id */
+	L key[CTIL_MAX_TYPE_ENTRIES];            /* the binding form */
+	L var[CTIL_MAX_TYPE_ENTRIES];            /* the variable (NIL: the form's own value) */
+	lt *t[CTIL_MAX_TYPE_ENTRIES];
+	int lastit[CTIL_MAX_TYPE_ENTRIES];       /* the spec's pass of the last growth (one a pass counts) */
+	unsigned char nchg[CTIL_MAX_TYPE_ENTRIES]; /* passes in which the type grew, at most 255:
+						    * widen after a few (loop counters) */
+	unsigned char frozen[CTIL_MAX_TYPE_ENTRIES];   /* widened: later growth is checked at the assignment */
+	unsigned char assigned[CTIL_MAX_TYPE_ENTRIES]; /* the variable is assigned (no constant propagation) */
+};
+static struct ts_store *ts_st;
+#define ts_spec (ts_st->spec)
+#define ts_key (ts_st->key)
+#define ts_var (ts_st->var)
+#define ts_t (ts_st->t)
+#define ts_lastit (ts_st->lastit)
+#define ts_nchg (ts_st->nchg)
+#define ts_frozen (ts_st->frozen)
+#define ts_assigned (ts_st->assigned)
 static uint32_t ts_n;                              /* entries made; entry 0 is none */
-static uint32_t ts_spec[CTIL_MAX_TYPE_ENTRIES];    /* the specialisation's id */
-static L ts_key[CTIL_MAX_TYPE_ENTRIES];            /* the binding form */
-static L ts_var[CTIL_MAX_TYPE_ENTRIES];            /* the variable (NIL: the form's own value) */
-static lt *ts_t[CTIL_MAX_TYPE_ENTRIES];
-static int ts_lastit[CTIL_MAX_TYPE_ENTRIES];       /* the spec's pass of the last growth (one a pass counts) */
-static unsigned char ts_nchg[CTIL_MAX_TYPE_ENTRIES]; /* passes in which the type grew, at most 255:
-						     * widen after a few (loop counters) */
-static unsigned char ts_frozen[CTIL_MAX_TYPE_ENTRIES];   /* widened: later growth is checked at the assignment */
-static unsigned char ts_assigned[CTIL_MAX_TYPE_ENTRIES]; /* the variable is assigned (no constant propagation) */
 static uint32_t *ts_slot;                           /* dynamic open-addressing index, 0 empty */
 static uint32_t ts_cap;                             /* power of two, grows on demand up to TS_SLOTS */
 
@@ -1109,6 +1120,7 @@ typedef struct gvar {
 	int is_tls;
 	int is_host_var;
 	int is_volatile;
+	int8_t in_engine_arena;
 	const char *host_cname;
 	struct gvar *next;
 } gvar;
@@ -1367,6 +1379,8 @@ static void ts_grow(void)
 {
 	uint32_t ncap = ts_cap ? ts_cap * 2u : 4096u;
 	uint32_t *nt, mask, e;
+	if (!ts_st)
+		ts_st = (struct ts_store *)ctil_valloc(sizeof *ts_st);
 	if (ncap > TS_SLOTS)
 		ncap = TS_SLOTS;
 	nt = calloc(ncap, sizeof *nt);
@@ -11705,6 +11719,8 @@ static void indep_outline(fctx *c, L form, L lvar, L body, L capt, lt *it,
 	if (par_out) {
 		sb_add(par_out, sb.p);
 		sb_printf(par_out, "CTIL_HOT_SECTION static void %s(void *p_, uint32_t i_)\n{\n\tstruct %s *x_ = p_;\n", fname, sname);
+		if (lowering_engine)
+			sb_add(par_out, "\tCTIL_EA_BIND\n");
 		sb_add(par_out, fb.p ? fb.p : "");
 		sb_add(par_out, "\t(void)x_;\n}\n\n");
 	}
@@ -16156,6 +16172,112 @@ static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage, int em
 	}
 }
 
+/* Engine globals that belong in a lazy virtual-memory arena (ctil_valloc): zero-initialised or
+ * gzero-initialised aggregate globals outside *CTIL-STATE* and TLS. Keeping them out of static
+ * .bss avoids upfront commit charges on Windows CreateProcess for unused engines and lets unused
+ * pages stay uncommitted until touched. Classify once per engine emission, caching g->in_engine_arena
+ * and collecting gzero stores into z_out so gzero_stores() is walked at most once per global. */
+static int classify_engine_arena(sbuf *z_out)
+{
+	L st = sym_in("CORE", "*CTIL-STATE*"), ex = sym_in("CORE", "*CTIL-STATE-EXCEPT*");
+	L parts = st != ABSENT && (SYM_FLAGS(st) & SF_BOUND) ? SYM_VALUE(st) : NIL;
+	L except = ex != ABSENT && (SYM_FLAGS(ex) & SF_BOUND) ? SYM_VALUE(ex) : NIL;
+	gvar *g;
+	int any = 0;
+	for (g = gvars; g; g = g->next) {
+		g->in_engine_arena = 0;
+		if (g->is_tls || g->is_host_var)
+			continue;
+		if (in_state(g->sym, parts) && !in_state(g->sym, except))
+			continue;
+		if (g->t->k != LT_STRUCT && g->t->k != LT_ARRAY)
+			continue;
+		if (value_zero(SYM_VALUE(g->sym), g->t)) {
+			g->in_engine_arena = 1;
+			any = 1;
+			continue;
+		}
+		if (leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
+			sbuf z = {0, 0, 0};
+			if (gzero_stores(&z, g->t->k == LT_ARRAY ? fmt("(%s)", g->cname) : g->cname, SYM_VALUE(g->sym),
+					 g->t, ABSENT, 0, g->sym) >= 0) {
+				if (z.p)
+					sb_add(z_out, z.p);
+				free(z.p);
+				g->in_engine_arena = 1;
+				any = 1;
+				continue;
+			}
+			free(z.p);
+		}
+	}
+	return any;
+}
+
+static int emit_engine_gvars_block(FILE *out, sbuf *ginit)
+{
+	sbuf fields = {0, 0, 0}, defs = {0, 0, 0};
+	gvar *g;
+	unsigned idx = 0;
+	for (g = gvars; g; g = g->next) {
+		if (g->in_engine_arena) {
+			uint32_t galign = 0;
+			char abuf[32];
+			const char *apfx = "";
+			if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) &&
+			    galign >= 8u && (galign & (galign - 1u)) == 0u) {
+				snprintf(abuf, sizeof abuf, "CTIL_ALIGN(%u) ", galign);
+				apfx = abuf;
+			}
+			if (g->t->k == LT_STRUCT)
+				sb_printf(&fields, "\t%sstruct %s m_%u;\n", apfx, struct_cname(g->t->sname), idx);
+			else
+				sb_printf(&fields, "\t%s%s m_%u[%ld];\n", apfx,
+					  g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
+								     : lt_ctype(g->t->elem),
+					  idx, g->t->n);
+			sb_printf(&defs, "#define %s (ctil_ea->m_%u)\n", g->cname, idx);
+			idx++;
+		}
+	}
+	if (idx == 0) {
+		free(fields.p);
+		free(defs.p);
+		fprintf(out, "#define CTIL_EA_BIND\n");
+		emit_gvars_block(out, ginit, "static ", 1);
+		return 0;
+	}
+	fprintf(out, "struct ctil_engine_arena {\n%s};\n", fields.p);
+	fprintf(out, "static struct ctil_engine_arena *ctil_engine_arena_p;\n");
+	fprintf(out, "#define CTIL_EA_BIND struct ctil_engine_arena *const ctil_ea = ctil_engine_arena_p; (void)ctil_ea;\n");
+	fputs(defs.p, out);
+	free(fields.p);
+	free(defs.p);
+	for (g = gvars; g; g = g->next) {
+		if (g->is_host_var && g->is_tls)
+			emit_host_tls_def(out, g);
+		else if (!g->is_tls && !g->in_engine_arena)
+			emit_gvar_def(out, ginit, g, "static ");
+	}
+	if (gvar_has_tls()) {
+		fprintf(out, "\n");
+		emit_tls_struct_def(out);
+		emit_tls_var_def(out, "static ");
+	}
+	fprintf(out, "\nstatic void ctil_engine_arena_init(void)\n{\n"
+		     "\tstruct ctil_engine_arena *const ctil_ea = (struct ctil_engine_arena *)ctil_valloc(sizeof *ctil_ea);\n"
+		     "\tctil_engine_arena_p = ctil_ea;\n"
+		     "\t(void)ctil_ea;\n");
+	if (ginit->p) {
+		fputs(ginit->p, out);
+		free(ginit->p);
+		ginit->p = NULL;
+		ginit->n = ginit->cap = 0;
+	}
+	fprintf(out, "}\n");
+	return 1;
+}
+
 /* Every structure and array that the globals' values hold, each with the place that holds it. A global is storage of
  * its own in C, and so is a slot and an array's element, so one object in two places would be two there, where eval
  * has one: a write by one name would not be seen by the other. arrays_disjoint, the recognised loops and the GPU's
@@ -16330,6 +16452,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	if (ctil_opt.emit_host_h && !engine)
 		emit_host_header(ctil_opt.emit_host_h);
 	assign_spec_sections(esps, ecnames, nent);
+	int has_engine_arena = engine ? classify_engine_arena(&ginit) : 0;
 	for (k = 0; k < nent; k++) {
 		spec *sp = esps[k];
 		L cname = ecnames[k];
@@ -16344,7 +16467,10 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			sb_printf(&wprotos, "%s%s", i ? ", " : "", lt_ctype(plt[i]));
 		}
 		sb_printf(&wprotos, "%s);\n", n ? "" : "void");
-		sb_printf(&wrappers, "%s)\n{\n\t%s%s(", n ? "" : "void", vd ? "" : "return ", sp->cname);
+		sb_printf(&wrappers, "%s)\n{\n", n ? "" : "void");
+		if (has_engine_arena)
+			sb_add(&wrappers, "\tif (!ctil_engine_arena_p)\n\t\tctil_engine_arena_init();\n");
+		sb_printf(&wrappers, "\t%s%s(", vd ? "" : "return ", sp->cname);
 		for (i = 0; i < n; i++)
 			sb_printf(&wrappers, "%sa%d", i ? ", " : "", i);
 		sb_add(&wrappers, ");\n}\n\n");
@@ -16551,7 +16677,10 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	for (s = specs; s; s = s->next)
 		fprintf(out, "%s%s;\n", spec_sec_attr(s), s->proto);
 	fprintf(out, "\n");
-	emit_gvars_block(out, &ginit, "static ", 1);
+	if (engine)
+		(void)emit_engine_gvars_block(out, &ginit);
+	else
+		emit_gvars_block(out, &ginit, "static ", 1);
 	if (ginit.p) {
 		/* the nonzero leaves of the large globals (before main: ELF .init_array). The empty asm
 		 * keeps LLVM's GlobalOpt from running the constructor at compile time, which would put
@@ -16565,7 +16694,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	for (s = specs; s; s = s->next) {
 		if (s->par)
 			fputs(s->par, out);
-		fprintf(out, "%s%s\n{\n%s}\n\n", spec_sec_attr(s), s->proto, s->code);
+		fprintf(out, "%s%s\n{\n%s%s}\n\n", spec_sec_attr(s), s->proto,
+			has_engine_arena ? "\tCTIL_EA_BIND\n" : "", s->code);
 	}
 	fputs(wrappers.p ? wrappers.p : "", out);
 	free(wrappers.p);

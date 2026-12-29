@@ -9,6 +9,7 @@
 #ifndef CTIL_ENGINE_H
 #define CTIL_ENGINE_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "gpudisp.h"
 
@@ -71,6 +72,9 @@ static inline int64_t ctil_engine_signed(uint64_t x)
 
 /* the engines this ctil was built with, ended by a null (stage 1: none; docs/ctil.md, "Engines") */
 extern const struct ctil_engine *const ctil_engines[];
+
+/* reserve zero-filled virtual memory committed on demand (obj.c), keeping large engine stores out of static BSS */
+void *ctil_valloc(size_t bytes);
 
 /* an engine's lowered code traps (ctilrt.h's <prefix>_trap): the evaluation that called it stops with an
  * error */

@@ -37,11 +37,12 @@ L prof_stack[PROF_DEPTH];
 volatile int prof_n;
 int prof_on;
 
-static struct {
+struct prof_slot {
 	L name;
 	unsigned long long self, total; /* microseconds of CPU */
 	unsigned stamp;
-} slot[PROF_SLOTS];
+};
+static struct prof_slot *slot;
 static unsigned samples, deep_samples;
 static unsigned long long cpu_last; /* the process's CPU time at the last sample, microseconds */
 static const char *prof_file;
@@ -123,6 +124,13 @@ void prof_start(const char *file, long us)
 	fprintf(stderr, "ctil: --profile needs SIGPROF, which Windows has not\n");
 	exit(2);
 #else
+	if (!slot) {
+		slot = calloc(PROF_SLOTS, sizeof *slot);
+		if (!slot) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+	}
 	prof_file = file;
 	prof_us = us;
 	prof_on = 1;
@@ -136,7 +144,7 @@ void prof_child(void)
 #ifndef _WIN32
 	if (!prof_on)
 		return;
-	memset(slot, 0, sizeof slot);
+	memset(slot, 0, PROF_SLOTS * sizeof *slot);
 	samples = deep_samples = 0;
 	start_timer();
 #endif
@@ -191,12 +199,17 @@ static int by_self(const void *a, const void *b)
 static struct row *rows;
 static size_t nrows, cap;
 
-static size_t row_at[PROF_SLOTS]; /* a name's hash -> its row + 1 */
+static size_t *row_at; /* a name's hash -> its row + 1 */
 
 static void add_row(const char *name, unsigned long long self, unsigned long long total)
 {
 	unsigned h = 2166136261u;
 	const char *c;
+	if (!row_at) {
+		row_at = calloc(PROF_SLOTS, sizeof *row_at);
+		if (!row_at)
+			abort();
+	}
 	for (c = name; *c; c++)
 		h = (h ^ (unsigned char)*c) * 16777619u;
 	for (h &= PROF_SLOTS - 1; row_at[h]; h = (h + 1) & (PROF_SLOTS - 1))
