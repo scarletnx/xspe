@@ -1889,7 +1889,7 @@
                   (consp (second test)) (eq (car (second test)) 'logand) (= (length (second test)) 3) (second test))))
       (when (and w (consp (second w)) (not (eq (car (second w)) 'fflags)))
         (let ((k (fp-flag-const (third w))))
-          (when (and k (= (logcount k) 1) (fp-flag-word-p (second w)))
+          (when (and k (plusp k) (= (logcount k) 1) (fp-flag-word-p (second w))) ; LOGCOUNT counts a negative number's zeros
             (let ((read (fp-flag-read (second w) k)))
               (if (eq (car test) '/=) (or read '(= 0 1)) `(not ,read))))))))
 
@@ -1913,10 +1913,12 @@
                        do (setq x (fourth x)))
                  x)
                (rounded-p (c q)
-                 ;; C the test that an operation is not inexact, Q that its results in two modes are two: false
-                 ;; where C holds
-                 (let ((op (and (consp c) (eq (car c) 'not) (consp (second c)) (eq (car (second c)) '/=)
-                                (cdr (second (second (second c)))))))
+                 ;; C the test that an operation is not inexact, (not (/= (logand (fflags . OP) inexact) 0)), Q that
+                 ;; its results in two modes are two: false where C holds
+                 (let* ((raised (and (consp c) (eq (car c) 'not) (consp (second c)) (eq (car (second c)) '/=) (second (second c))))
+                        (word (and (consp raised) (eq (car raised) 'logand) (eql (fp-flag-const (third raised)) +fflag-inexact+)
+                                   (second raised)))
+                        (op (and (consp word) (eq (car word) 'fflags) (cdr word))))
                    (flet ((same-p (x) (and (consp x) (eq (car x) (car op)) (equal (cdddr x) (remove-if #'keywordp (cdddr op))))))
                      (and op (consp q) (eq (car q) '/=) (same-p (second q)) (same-p (third q))))))
                (choice (c p q)
@@ -1944,7 +1946,7 @@
                        ((and (member (car x) '(= /=)) (= (length x) 3) (eql (third x) 0) (consp (second x))
                              (eq (car (second x)) 'logand) (= (length (second x)) 3))
                         (let* ((w (second x)) (k (and (not (integerp (second w))) (fp-flag-const (third w))))
-                               (yes (if (and k (= (logcount k) 1) (fp-flag-word-p (second w)))
+                               (yes (if (and k (plusp k) (= (logcount k) 1) (fp-flag-word-p (second w)))
                                         (let ((r (fp-flag-read (walk (second w)) k (if zero 0 +fflag-inexact+))))
                                           (if (and (consp r) (eq (car r) 'if)) (test r) r))
                                         (let ((v (walk w))) (if (integerp v) (/= v 0) `(/= ,v 0))))))
