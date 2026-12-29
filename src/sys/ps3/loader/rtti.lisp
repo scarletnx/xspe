@@ -56,7 +56,8 @@
           (declare (type u64 lo hi))
           (when (and (= (guest-ref elf64-phdr type ph) pt-load) (< lo hi))
             (let ((flags (guest-ref elf64-phdr flags ph)))
-              (ps3-vtsym-piece-access-add m lo hi (if (logtest flags pf-x) 0 1) (if (logtest flags pf-w) 2 1))))))
+              (ps3-vtsym-piece-access-add m lo hi (if (logtest flags pf-x) 0 1)
+                                          (if (logtest flags (logior pf-w pf-x)) 2 1))))))
       m)))
 
 (defun elf-rtti-symbols (elf size m)

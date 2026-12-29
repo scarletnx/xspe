@@ -25,3 +25,15 @@
 ;; an A64 build loads no isa/x86
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (when (find-package :isa.x86) (use-package :isa.x86 :rec)))
+
+;; Shared by standalone branch folds and complete guest translators.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec::rec-word-type (guest ib)
+    "the type of GUEST's instruction word, from DEFCONTROL's :insn-bytes IB: u32 for 2 or 4 bytes (every
+     guest with words, including 16-bit sub-ISAs, and for instructions of varying size such as the 68000's,
+     whose decoder takes their first two 16-bit words), u64 for 8 (the C bitcode's)"
+    (case ib
+      ((1 2 4 :variable) 'core:u32)
+      (8 'core:u64)
+      (t (error "the recompiler takes instruction words of 1, 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
+                guest ib)))))

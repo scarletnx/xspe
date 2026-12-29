@@ -2171,9 +2171,15 @@ slot. That sample never becomes a constant. Where the host prices a guarded exit
 dispatch, the block compares its computed next PC with the expected destination and takes the
 ordinary indirect exit on a mismatch. The guest load and the branch's other writes still execute.
 
+Only a straight-line block with no hook, outer predicate or existing exit can use the decision.
+A direct exit requires a PC-only link and no mode switch. The automatic fold excludes delay
+slots and counts the branch places and zero cell against the mask width. A block that used
+read-only image facts for a direct exit stays out of the text-only disk cache.
+
 The loader classifies whole pointer words by their loaded segments. Gaps and words crossing a
 segment boundary give no fact. The ranges searched for vtables can include writable data and
-do not prove immutability. The reader works even with zero vtables. See `rec_ibranch` for the
+do not prove immutability. The loader treats words subject to self-relocation and executable
+segments subject to import patching as mutable. The reader works even with zero vtables. See `rec_ibranch` for the
 fold and `rec_a64_devirt` for both exit paths against the interpreter.
 
 **The facts are the ABI's.** A C++ object model belongs to the ABI, so each `defabi` gives one

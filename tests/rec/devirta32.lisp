@@ -71,3 +71,12 @@
            the slot ~D~%"
         (aref dvb-counts 0) (aref dvb-counts 1) (aref dvb-counts 5) (aref dvb-counts 2) (aref dvb-counts 3)
         (aref dvb-counts 4))
+
+;; A mode bit also matters without an image reader.
+(define-rec-branch-fold bare :isa isa.a32::a32 :decode isa.a32::a32-decode :abi aapcs32)
+(dolist (mov '(#xe3003040 #xe3003041)) ; movw r3, #0x40 or #0x41
+  (bare-begin)
+  (bare-step mov #x100000)
+  (let ((k (bare-step #xe12fff33 #x100004))) ; blx r3
+    (format t "register branch ~D mode ~D direct ~S context-keyed ~S~%"
+            k bare-mode (dv-direct-p t bare-mode) (dv-direct-p nil bare-mode))))

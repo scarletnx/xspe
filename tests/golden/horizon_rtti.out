@@ -7,6 +7,7 @@ rtti: 3 modules, 8 vtable symbols, 5 accepted, 3 refused, 0 aliased; 5 vtables, 
 load the ExeFS                                   0000000000000000
 modules: rtld, main, sdk                         0000000000000003
 entry: rtld (the program relocates itself)       0000000008000000
+guard .ro before self-relocation                 0000000000000002
 vtable symbols kept                              0000000000000008
   accepted: 3 of the sdk's, Base, Derived        0000000000000005
   refused: Extra, Overlap, Straddle              0000000000000003

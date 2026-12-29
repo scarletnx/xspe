@@ -1,3 +1,5 @@
+exit eligibility (T NIL NIL NIL NIL)
+automatic fold, straight and delayed (T NIL)
 #x100020: registers 4 #x100020, image 4 #x100020
 #x102000: registers 0 #x0, image 4 #x100040
 #x103000: registers 0 #x0, image 5 #x100060

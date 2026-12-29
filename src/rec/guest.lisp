@@ -140,16 +140,6 @@
                    (if tail (rplacd tail rest) (setq head rest))))
                head))))
 
-  (defun rec-word-type (guest ib)
-    "the type of GUEST's instruction word, from DEFCONTROL's :insn-bytes IB: u32 for 2 or 4 bytes (every
-     guest with words, including 16-bit sub-ISAs, and for instructions of varying size such as the 68000's,
-     whose decoder takes their first two 16-bit words), u64 for 8 (the C bitcode's)"
-    (case ib
-      ((1 2 4 :variable) 'u32)
-      (8 'u64)
-      (t (error "the recompiler takes instruction words of 1, 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
-                guest ib))))
-
   (defun rec-insn-order (insn)
     "when all INSN does is order its thread's accesses (core's ORDER-ACCESSES), under tests of its own word at most: its
      body, each of these the host layer's barriers for its pairs (REC-EMIT-ORDER), or nothing in a build whose guest
@@ -733,7 +723,7 @@
                (guarded (and priced (rec-exit-pc-units :guarded pc-bytes))))
           (flet ((name (suffix) (intern (format nil "~A-~A" (symbol-name fold) suffix) :rec)))
             (list (name "BEGIN-DEFERRED") (name "STEP") (name "TARGET") (name "FLUSH-COUNTS")
-                  (and plain guarded (< guarded plain))))))))
+                  (and plain guarded (< guarded plain)) (name "IMAGE-READ") (name "MODE")))))))
 
   (defun rec-trace-strip-wrap (e)
     (loop while (and (consp e) (eq (car e) 'wrap) (= (length e) 3)) do (setq e (third e)))
@@ -899,7 +889,7 @@
                                          `(if ,call-hook-if (entry-address ,call-hook) 0)
                                          `(entry-address ,call-hook))
                                      0)
-                *rec-blk-devirt* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0 *rec-blk-key-hi* 0
+                *rec-blk-devirt* 0 *rec-blk-image* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0 *rec-blk-key-hi* 0
                 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0 *rec-blk-host-addr* 0 *rec-blk-trace* 0 *rec-blk-tr-span* 0
                 *rec-blk-region* 0 *rec-reg-secondary* 0 *rec-reg-cell-imm* 0 *rec-reg-exit-n* 0)
           ,@(when p-cwidth
@@ -1302,10 +1292,13 @@
                           ;; Trace extension can splice instructions the fold did not see.
                           ,@(when dv
                               `((when (and (= reg-ok 0) (/= dvk 0) (= dvw 1) (> n 0) (logbitp (- n 1) mask)
-                                           (= *rec-npc-set* 1) (= *rec-aot-frame* 0) (rec-room-p))
-                                  (cond ((and (= dvk 4) (= *rec-exit-ntargets* 0) ,(if tr-fn '(= tr-on 0) t)
-                                              ,(not p-guarded) (= first-hook 0))
-                                         (rec-note-exit-1 dvt))
+                                           (= *rec-npc-set* 1) (= *rec-aot-frame* 0) (rec-room-p)
+                                           (dv-exit-context-p ,(if tr-fn 'tr-on 0) first-hook ,(if p-guarded 1 0)
+                                                              *rec-exit-ntargets*))
+                                  (cond ((= dvk 4)
+                                         (when (dv-direct-p (rec-link-pc-only-p) ,(seventh dv))
+                                           (rec-note-exit-1 dvt)
+                                           (setq *rec-blk-image* ,(sixth dv))))
                                         ,@(when dv-exit
                                             `((t (,dv-exit dvt n (if (and (= *rec-chain* 1) (= need-cell 1))
                                                                      0 +code-full+))
@@ -1415,7 +1408,7 @@
                                    (= *rec-blk-trace* 0) (= *rec-blk-host-addr* 0)
                                    (= *rec-comp-fallback* 0) (= *rec-tcold-n* 0)
                                    (= *rec-exit-probes* 0) (= *rec-space-cold-on* 0)
-                                   (= *rec-blk-devirt* 0) (= *rec-blk-idiom* 0)
+                                   (= *rec-blk-devirt* 0) (= *rec-blk-image* 0) (= *rec-blk-idiom* 0)
                                    (= *rec-call-hook-on* 0) (= *rec-blk-key-hi* 0)
                                    (rec-link-pc-only-p))
                           (rec-aot-cache-record pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask*
@@ -1615,7 +1608,7 @@
          (gpr (find :gpr (core::find-regs isa nil) :key #'core::rf-role))
          ;; The scalar fold uses one bit per cell, including its zero and scratch cells.
          (auto-fold (and (not declared) (eq table :address) (macro-function 'define-rec-branch-fold)
-                         gpr (< (core::rf-count gpr) 64) (getf (find-control isa nil) :npc)
+                         gpr (dv-auto-fold-p (find-control isa nil) (core::rf-count gpr) isa)
                          (rec-guest-name prefix "IBRANCH")))
          (pred (core:find-predicate isa))
          (carried (and pred (getf pred :carried)))

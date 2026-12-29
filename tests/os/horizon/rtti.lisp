@@ -43,6 +43,7 @@
 (setq *fmt-verbose* 1)
 (want "modules: rtld, main, sdk" *mod-count* 3)
 (want "entry: rtld (the program relocates itself)" *program-entry* +code-base+)
+(want "guard .ro before self-relocation" (nx-rtti-pointer-kind (+ (aref *mod-base* 1) (aref *mod-ro* 1)) 8) 2)
 (want "vtable symbols kept" nx-vtsym-nsym 8)
 (want "  accepted: 3 of the sdk's, Base, Derived" nx-vtsym-accepted 5)
 (want "  refused: Extra, Overlap, Straddle" nx-vtsym-refused 3)

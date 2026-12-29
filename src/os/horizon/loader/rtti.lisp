@@ -50,8 +50,9 @@
           (setq n (+ n 1)))))
     n))
 
-(defun program-rtti-declare ()
+(defun program-rtti-declare (relocated)
   "each module given to NX-VTSYM: its segments, its code, its vtable symbols -> how many name a vtable"
+  (declare (type u8 relocated))
   (nx-vtsym-reset)
   (let ((named 0))
     (declare (type u32 named))
@@ -65,8 +66,10 @@
             (when (/= v #xFFFFFFFF)
               (when (< tlo thi) (nx-vtsym-piece v tlo thi 0))
               (when (/= (aref *mod-ro-size* m) 0)
+                ;; Self-relocation still changes these words after pretranslation.
                 (nx-vtsym-piece-access-add v (+ base (aref *mod-ro* m))
-                                            (+ base (aref *mod-ro* m) (aref *mod-ro-size* m)) 0 1))
+                                            (+ base (aref *mod-ro* m) (aref *mod-ro-size* m))
+                                            0 (if (= relocated 1) 1 2)))
               (when (/= (aref *mod-data-size* m) 0)
                 (nx-vtsym-piece v (+ base (aref *mod-data* m)) (+ base (aref *mod-data* m) (aref *mod-data-size* m))
                                 1))
@@ -77,7 +80,7 @@
   "NX-RTTI fed from the program's modules (header), RELOCATED 1 when the loader has relocated them -> the
    vtables it read"
   (declare (type u8 relocated))
-  (let ((named (program-rtti-declare)))
+  (let ((named (program-rtti-declare relocated)))
     (declare (type u32 named))
     (nx-vtsym-check)
     (setq nx-rtti-nmethods 0)
@@ -102,7 +105,7 @@
                 (if (/= *rel-journal-lost* 0)
                     (progn (say 0 "rtti: " (udec *rel-journal-lost*) " words written past the journal's "
                                 (udec bound) ": the program's words are not all put back")
-                           (nx-rtti-reset) (setq nx-rtti-nmethods 0))
+                           (nx-vtsym-reset) (nx-rtti-reset) (setq nx-rtti-nmethods 0))
                     (progn
                       (nx-vtsym-feed)
                       (nx-rtti-collect-methods)))

@@ -38,4 +38,6 @@ vtables: #x101208 #x101220 #x101238 #x101250 #x101260 #x10127C #x10128C
   ldr r3, [r0]
   ldr pc, [r3, #12]
 branches through a slot 6: none 1 (of them refused 1), direct 2, guarded on the vptr 3, guarded on the slot 0
+register branch 4 mode 0 direct T context-keyed NIL
+register branch 4 mode 1 direct NIL context-keyed NIL
 [exit 0]

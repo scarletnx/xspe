@@ -27,6 +27,9 @@
 (format t "vtables: ~{#x~X~^ ~}~%" (loop for v below dvp-nvt collect (aref dvp-vt-ap v)))
 
 (in-package :rec)
+;; Even 63 GPRs leave no room for both Z and the branch places.
+(when (dv-auto-fold-p (find-control 'isa.ppc::ppu) 63 'isa.ppc::ppu)
+  (error "the branch places overflow the cell mask"))
 (define-rec-devirt dvq :isa isa.ppc::ppu :decode isa.ppc:ppu-decode :rtti core::dvp :abi ppc64-elf)
 
 (defparameter *code*

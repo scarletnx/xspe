@@ -575,6 +575,17 @@
                              (t (mapc #'walk (cdr y))))))
               (walk (nth-value 1 (dv-call-with-insn insn (lambda () (dv-conds (cdr p) npc)))))))))))
 
+  (defun dv-places (isa readings)
+    (sort (remove-duplicates
+           (loop for (i . r) in readings append (dv-branch-places i (second (getf r :base)) isa))
+           :test #'string=)
+          #'string<))
+
+  (defun dv-auto-fold-p (ctrl gprs isa)
+    (and (getf ctrl :npc) (eql (getf ctrl :delay 0) 0)
+         (let ((places (dv-places isa (loop for i in (isa-insn-list isa) collect (cons i (dv-readings i))))))
+           (<= (+ gprs (length places) 1) 64))))
+
   (defun dv-file-width (isa name)
     "the bits of ISA's register file NAME (a string)"
     (let ((f (find name (core::find-regs isa) :key (lambda (f) (symbol-name (core::rf-name f))) :test #'string=)))
@@ -640,12 +651,19 @@
 ;;; cells as they were before the instruction: the branch's decision first, each cell's new facts into its scratch
 ;;; cell, the stores, then each write in order (where its condition is not known, the cell unknown).
 
+(defmacro dv-direct-p (pc-only mode)
+  `(and ,pc-only (= ,mode 0)))
+
+(defmacro dv-exit-context-p (trace hook pred targets)
+  `(and (= ,trace 0) (= ,hook 0) (= ,pred 0) (= ,targets 0)))
+
 (defmacro define-rec-devirt (prefix &key isa decode rtti abi gprs)
   `(define-rec-branch-fold ,prefix :isa ,isa :decode ,decode :rtti ,rtti :abi ,abi :gprs ,gprs))
 
 (defmacro define-rec-branch-fold (prefix &key isa decode rtti abi gprs)
   (let* ((isa-sym isa)
          (ctrl (find-control isa-sym nil))
+         (ib (or (isel::guest-insn-bytes isa) (getf ctrl :insn-bytes)))
          (pc (getf ctrl :pc))
          (om (and abi (abi-object-model abi)))
          (fp (getf om :function-pointer))
@@ -663,10 +681,7 @@
               (:kind :descriptor)" abi fp))
     (let* ((insns (isa-insn-list isa-sym))
            (readings (mapcar (lambda (i) (cons i (dv-readings i))) insns))
-           (places (sort (remove-duplicates
-                          (loop for (i . r) in readings append (dv-branch-places i (second (getf r :base)) isa-sym))
-                          :test #'string=)
-                         #'string<))
+           (places (dv-places isa-sym readings))
            (z (+ gprs (length places)))
            (ctx (list :pc pc :npc (getf ctrl :npc) :gprs gprs
                       :places (loop for p in places for k from gprs collect (cons p k))
@@ -691,6 +706,7 @@
            (store (funcall n "STORE")) (all (funcall n "ALL")) (decide (funcall n "DECIDE"))
            (refuse (funcall n "REFUSE")) (count (funcall n "COUNT")) (commit (funcall n "COMMIT"))
            (tand (funcall n "TAND"))
+           (image-read (funcall n "IMAGE-READ"))
            (defer (funcall n "DEFER"))
            (bcounts (funcall n "BCOUNTS"))
            (classify (and rtti (find-symbol (format nil "~A-POINTER-KIND" (symbol-name rtti)) (symbol-package rtti))))
@@ -768,7 +784,7 @@
                         (when (>= dv-k 4)
                           (setq ,target (wrap 64 ,(dv-expr e ctx kv c cval)))
                           ,@(when desc
-                              `((unless (= (,(funcall rt "CODE-P") ,target) 1)
+                              `((unless ,(and rtti `(= (,(funcall rt "CODE-P") ,target) 1))
                                   (setq dv-k (,refuse 2 ,cval ,target)))))
                           ,@(when mb
                               `((unless (= ,target (logandc2 ,cval ,(ash 1 mb)))
@@ -888,12 +904,13 @@
         (let ((cases (loop for (i . p) in plans
                            collect (dv-call-with-insn i (lambda () (insn-code i p))))))
           `(progn
-             (declaim (type u64 ,target ,sample ,kn ,vp ,sl ,en ,cs ,given ,active ,cval) (type u8 ,refused ,mode ,defer)
+             (declaim (type u64 ,target ,sample ,kn ,vp ,sl ,en ,cs ,given ,active ,cval) (type u8 ,refused ,mode ,image-read ,defer)
                       (type (simple-array u64 (,ncells)) ,kv ,vv ,so ,sv ,cv)
                       (type (simple-array u8 (,ncells)) ,vf ,sf) (type (simple-array u64 (6)) ,counts ,bcounts))
              (define-tls ,target ,sample ,kn ,kv ,vp ,vf ,vv ,sl ,so ,sf ,sv ,en ,cs ,cv
-                         ,refused ,given ,active ,cval ,mode ,defer ,bcounts)
+                         ,refused ,given ,active ,cval ,mode ,image-read ,defer ,bcounts)
              (defparameter ,target 0 "branch destination for the current decision")
+             (defparameter ,image-read 0 "a read-only image word contributed facts in this block")
              (defparameter ,sample 0 "cells carrying a writable pointer slot address, never a proven value")
              (defparameter ,kn ,(ash 1 z) "a bit for each cell whose value is known (Z's always)")
              (defparameter ,kv (make-array ,ncells :element-type '(unsigned-byte 64) :initial-element 0))
@@ -964,6 +981,11 @@
                (setq ,sample 0 ,kn ,(ash 1 z) ,vp 0 ,sl 0 ,en 0 ,cs 0)
                (setf (aref ,kv ,z) 0)
                nil)
+             (defun ,refuse (why g a)
+               "a decision refused: WHY (*DV-REFUSALS*), the value G given and A the one it should have been -> 0"
+               (declare (type u8 why) (type u64 g a))
+               (setq ,refused why ,given g ,active a)
+               0)
              ,@(when rtti
                  `((defun ,load (s b bits a off)
                "cell S's facts after a load of BITS bits at A, OFF bytes from cell B's value"
@@ -978,7 +1000,7 @@
                               `(cond (,(funcall in-ro 'a) 1)
                                      ((= (,(funcall rt "IN") a ,(funcall rt "IMG-LO") ,(funcall rt "IMG-HI") ,pbytes) 1) 2)
                                      (t 0)))
-                     (1 (,known s (,(funcall rt "WORD") a)))
+                     (1 (,known s (,(funcall rt "WORD") a)) (setq ,image-read 1))
                      (2 (setf (aref ,kv s) a)
                         (setq ,sample (logior ,sample m)))))
                  (cond
@@ -1021,11 +1043,6 @@
                      (setf (aref ,cv b) v)
                      (setq ,cs (logior ,cs (ash 1 b))))))
                nil)
-             (defun ,refuse (why g a)
-               "a decision refused: WHY (*DV-REFUSALS*), the value G given and A the one it should have been -> 0"
-               (declare (type u8 why) (type u64 g a))
-               (setq ,refused why ,given g ,active a)
-               0)
              ,@(when mb
                  `((defun ,raw (c)
                      "the word slot cell C holds where the decision's target is taken: the slot's word in the vtable
@@ -1085,10 +1102,10 @@
                                 (declare (type u32 ,@args) (ignorable ,@args))
                                 ,tree))
              (defun ,(funcall n "BEGIN") ()
-               (setq ,defer 0)
+               (setq ,image-read 0 ,defer 0)
                (,all))
              (defun ,(funcall n "BEGIN-DEFERRED") ()
-               (setq ,defer 1)
+               (setq ,image-read 0 ,defer 1)
                (dotimes (i 6) (setf (aref ,bcounts i) 0))
                (,all))
              (defun ,(funcall n "FLUSH-COUNTS") ()
@@ -1098,7 +1115,7 @@
                nil)
              (defun ,(funcall n "STEP") (insn pc)
                "after INSN at PC: 0 unknown, 1..3 virtual, 4 proven, 5 guarded. See the header."
-               (declare (type u32 insn) (type u64 pc) (ignorable pc))
+               (declare (type ,(rec-word-type isa ib) insn) (type u64 pc) (ignorable pc))
                (let ((result 0))
                  (declare (type u8 result))
                  (setq ,refused 0 ,target 0 ,mode 0)

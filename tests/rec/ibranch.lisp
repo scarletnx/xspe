@@ -12,6 +12,15 @@
 (define-rec-branch-fold plain :isa isa.a64::a64 :decode isa.a64:a64-decode)
 (define-rec-branch-fold image :isa isa.a64::a64 :decode isa.a64:a64-decode :rtti core::ib :abi aapcs64)
 
+;; A spliced trace, hook, predicate or existing exit invalidates either kind of fold.
+(format t "exit eligibility ~S~%"
+        (list (dv-exit-context-p 0 0 0 0) (dv-exit-context-p 1 0 0 0) (dv-exit-context-p 0 1 0 0)
+              (dv-exit-context-p 0 0 1 0) (dv-exit-context-p 0 0 0 1)))
+(let ((ctrl (find-control 'isa.a64::a64)))
+  (format t "automatic fold, straight and delayed ~S~%"
+          (list (dv-auto-fold-p ctrl 32 'isa.a64::a64)
+                (dv-auto-fold-p (list* :delay 1 ctrl) 32 'isa.a64::a64))))
+
 (defun ib-word (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
 
 (dolist (a '(#x100020 #x102000 #x103000 #x104000))

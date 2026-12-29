@@ -118,7 +118,7 @@
             *rec-aot-nrel* *rec-aot-rel-pos* *rec-aot-rel-addr* *rec-aot-rel-kind* *rec-aot-ipos*
             *rec-two-ways*
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
-            *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
+            *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
             *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*
             *rec-blk-region* *rec-reg-secondary* *rec-reg-cell-imm* *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
             *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
@@ -353,7 +353,7 @@
                    *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost* *rec-blk-loop-vdirty*)
          (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
                    *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces* *rec-blk-loop-dirty*)
-         (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
+         (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
                   *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
                   *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace* *rec-sl-reg*)
          (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word*)
@@ -439,6 +439,7 @@
 (defparameter *rec-comp-native* 0 "native instructions emitted in the compiled block")
 (defparameter *rec-comp-fallback* 0 "fallback instructions emitted in the compiled block")
 (defparameter *rec-blk-need-cell* 0 "1 when the compiled block's link exit needs a real cell allocated and repatched")
+(defparameter *rec-blk-image* 0 "a direct exit depends on image data outside the text-only cache key")
 (defparameter *rec-blk-devirt* 0 "1 when the compiled block emitted a guarded devirt exit needing a cell repatch")
 (defparameter *rec-blk-idiom* 0 "1 when the compiled block emitted a guarded loop-idiom vector fast path")
 (defparameter *rec-blk-known* 0 "1 when the compiled block's normal exit uses a single known-PC link cell")
