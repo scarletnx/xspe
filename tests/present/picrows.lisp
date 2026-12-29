@@ -56,6 +56,17 @@
              (paint 16 i (paint i) :words (if *few* 9 16))))
 (define-pixel-picture dot-picture :nodes core::dot-nodes :rows dot-rows)
 
+;; whatever variable DEFINE-PIXEL-PICTURE makes is the run's, in no save state
+(let ((n 0))
+  (labels ((walk (form)
+             (cond ((atom form))
+                   ((and (member (car form) '(defvar defparameter)) (symbolp (second form)))
+                    (incf n)
+                    (unless (member (second form) core::*ctil-state-run*) (error "picrows: ~S would be in a save state" (second form))))
+                   (t (loop for rest = form then (cdr rest) while (consp rest) do (walk (car rest)))))))
+    (walk (macroexpand-1 '(define-pixel-picture dot-picture :nodes core::dot-nodes :rows dot-rows))))
+  (when (< n 10) (error "picrows: DEFINE-PIXEL-PICTURE makes ~D variables, 10 or more expected" n)))
+
 (defvar *seed* 1)
 (defun below (n) (setq *seed* (logand (+ (* *seed* 1103515245) 12345) #x7FFFFFFF)) (mod (ash *seed* -8) n))
 (defvar *want* (make-array 512 :initial-element 0))
