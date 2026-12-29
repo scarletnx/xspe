@@ -42,13 +42,15 @@
 
 (defconstant fs-fd-base 3)
 (defconstant fs-fd-max 64)
+(defconstant fs-keep-slots (+ thread-max 1 unit-max))
 
 (declaim (type (simple-array (signed-byte 32) (64)) *fs-fd-host*)
          (type (simple-array (unsigned-byte 8) (64)) *fs-fd-disc* *fs-fd-busy* *fs-fd-closing*)
+         (type (simple-array (unsigned-byte 8) (#.fs-keep-slots)) *fs-keep-lock*)
          (type (simple-array (unsigned-byte 32) (64)) *fs-fd-lba* *fs-fd-flags*)
          (type (simple-array (unsigned-byte 64) (64)) *fs-fd-size* *fs-fd-pos* *fs-fd-last-n*)
          (type (simple-array (signed-byte 64) (64)) *fs-fd-mtime*)
-         (type (unsigned-byte 8) *fs-disc-busy* *fs-write-busy* *fs-keep-lock*)
+         (type (unsigned-byte 8) *fs-disc-busy* *fs-write-busy*)
          (type (unsigned-byte 32) *fs-waiters*))
 (defparameter *fs-fd-host* (make-array 64 :element-type '(signed-byte 32) :initial-element -1))
 ;; the flags a descriptor was opened with (CELL_FS_O_...)
@@ -72,11 +74,21 @@
 (defparameter *fs-fd-last-n* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *fs-disc-busy* 0)
 (defparameter *fs-write-busy* 0)
-(defparameter *fs-keep-lock* 0)
+(defparameter *fs-keep-lock* (make-array fs-keep-slots :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *fs-waiters* 0)
 (defconstant fs-disc-handle #x7FFFFFFF)
 (declaim (type (unsigned-byte 8) *fs-said*))
 (defparameter *fs-said* 0)
+
+(defun fs-keep-lock-slot ()
+  "Host-thread slot indexing *FS-KEEP-LOCK* (0..THREAD-MAX-1 for guest threads, THREAD-MAX for main/deterministic, UNIT-WHO for units)."
+  (let ((me (if (sched-host-mode-p) (host-sched-self) thread-max)))
+    (declare (type (unsigned-byte 32) me))
+    (if (< me fs-keep-slots) me thread-max)))
+
+(defun fs-keep-lock-p ()
+  "Non-zero when the calling host thread is inside FS-WITH-LOCK-KEPT."
+  (aref *fs-keep-lock* (fs-keep-lock-slot)))
 
 (defun fs-wait-world-stop ()
   "Park under sched_lock while sched-stop-world is active, restoring *THR-CURRENT* on wake."
@@ -90,13 +102,14 @@
 
 ;; Release sched_lock across blocking host FS I/O in host-thread mode while keeping *SCHED-UNLOCKED*
 ;; balanced so sched-stop-world waits for in-flight I/O and restoring *THR-CURRENT* on re-entry.
-;; Parks while *SCHED-WORLD-STOP* is active so no unlocked I/O starts during a world stop.
-;; Internal kernel callers (e.g. prx-load-module, trophy-install, imgdec) set *FS-KEEP-LOCK* = 1 via
-;; fs-with-lock-kept to stay atomic under sched_lock.
+;; Parks while *SCHED-WORLD-STOP* is active both before unlocking and after re-acquiring sched_lock
+;; so no unlocked I/O starts or resumes guest/HLE mutations during a world stop.
+;; Internal kernel callers (e.g. prx-load-module, trophy-install, imgdec) set their own host-thread
+;; slot in *FS-KEEP-LOCK* via fs-with-lock-kept to stay atomic under sched_lock.
 ;; BODY must not perform a non-local return-from.
 (defmacro fs-with-sched-unlocked (&body body)
   (let ((held (gensym "HELD")) (saved-cur (gensym "CUR")) (res (gensym "RES")))
-    `(let ((,held (if (and (= *fs-keep-lock* 0) (sched-host-mode-p) (= (host-sched-held) 1)) 1 0))
+    `(let ((,held (if (and (= (fs-keep-lock-p) 0) (sched-host-mode-p) (= (host-sched-held) 1)) 1 0))
            (,saved-cur *thr-current*))
        (declare (type (unsigned-byte 8) ,held) (type (unsigned-byte 32) ,saved-cur))
        (if (/= ,held 0)
@@ -106,18 +119,22 @@
              (sched-host-unlock-step)
              (let ((,res (without-lock (machine) ,@body)))
                (sched-host-relock-step ,saved-cur)
+               (when (/= *sched-world-stop* 0)
+                 (fs-wait-world-stop))
                ,res))
            (progn ,@body)))))
 
 (defmacro fs-with-lock-kept (&body body)
-  "Run BODY with *FS-KEEP-LOCK* = 1 so internal sys_fs_* calls do not drop sched_lock.
+  "Run BODY with the calling host thread's *FS-KEEP-LOCK* slot set to 1 so internal sys_fs_* calls
+   on this thread do not drop sched_lock (without affecting other host threads).
    BODY must not perform a non-local return-from."
-  (let ((saved (gensym "KEEP")) (res (gensym "RES")))
-    `(let ((,saved *fs-keep-lock*))
-       (declare (type (unsigned-byte 8) ,saved))
-       (setq *fs-keep-lock* 1)
+  (let ((slot (gensym "SLOT")) (saved (gensym "KEEP")) (res (gensym "RES")))
+    `(let* ((,slot (fs-keep-lock-slot))
+            (,saved (aref *fs-keep-lock* ,slot)))
+       (declare (type (unsigned-byte 32) ,slot) (type (unsigned-byte 8) ,saved))
+       (setf (aref *fs-keep-lock* ,slot) 1)
        (let ((,res (progn ,@body)))
-         (setq *fs-keep-lock* ,saved)
+         (setf (aref *fs-keep-lock* ,slot) ,saved)
          ,res))))
 
 (defun fs-wait-turn ()
@@ -326,7 +343,8 @@
 
 (defun fs-reset ()
   (setq *fs-path-norm* 0 *np-klic-count* 0 *edat-scratch* 0 *fs-said* 0
-        *fs-disc-busy* 0 *fs-write-busy* 0 *fs-keep-lock* 0 *fs-waiters* 0)
+        *fs-disc-busy* 0 *fs-write-busy* 0 *fs-waiters* 0)
+  (dotimes (i fs-keep-slots) (setf (aref *fs-keep-lock* i) 0))
   (fs-aio-reset)
   (fs-mnt-seed)
   (dotimes (i 8) (setf (aref *fs-dir-raw-pos* i) 0))

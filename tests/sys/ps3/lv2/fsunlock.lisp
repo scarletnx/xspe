@@ -16,6 +16,7 @@
 (defvar *test-edat-scratch-seen* 0)
 (defvar *test-prx-loaded* nil)
 (defvar *test-on-wait* nil)
+(defvar *test-self* thread-max)
 
 (defun record-cb (tag)
   (push (list tag *test-sched-held* sched::*sched-unlocked* *fs-disc-busy* *fs-write-busy*)
@@ -38,6 +39,8 @@
           nil))
   (setf (symbol-function 'sched:host-sched-held)
         (lambda () *test-sched-held*))
+  (setf (symbol-function 'sched:host-sched-self)
+        (lambda () *test-self*))
   (setf (symbol-function 'sched:host-sched-wait)
         (lambda (who usec)
           (declare (ignore who usec))
@@ -55,7 +58,7 @@
           nil))
   (setf (symbol-function 'prx-load-image)
         (lambda (image size slot)
-          (setq *test-prx-loaded* (list (peek-string image size) size slot *test-sched-held* *fs-keep-lock*))
+          (setq *test-prx-loaded* (list (peek-string image size) size slot *test-sched-held* (fs-keep-lock-p)))
           cell_ok))
   (setf (symbol-function 'edat-read)
         (lambda (slot pos n ea)
@@ -265,6 +268,16 @@
     (check "world-stop waited before unlock"
            (list (r3 cpu) *test-world-waits* *sched-world-stop* *thr-current* (first *test-seen-unlocked*))
            (list cell_ok 1 0 7 '(:read 0 1 0 0)))
+    ;; 7b. World-stop started DURING unlocked host I/O: fs-with-sched-unlocked must park AFTER sched-host-relock-step
+    (setq *test-seen-unlocked* nil *test-world-waits* 0 *sched-world-stop* 0 *thr-current* 11
+          *test-on-read*
+          (lambda (h)
+            (declare (ignore h))
+            (setq *sched-world-stop* 1 *thr-current* 19)))
+    (call cpu fs (nid "cellFsRead") fd buf 4 n)
+    (check "world-stop waited after relock"
+           (list (r3 cpu) *test-world-waits* *sched-world-stop* *thr-current* (first *test-seen-unlocked*))
+           (list cell_ok 1 0 11 '(:read 0 1 0 0)))
     (call cpu fs (nid "cellFsClose") fd))
 
   ;; 8. EDAT read pre-allocates *edat-scratch* under sched_lock before unlocking
@@ -288,9 +301,28 @@
     (let ((id (prx-load-module cpu path 0)))
       (check "prx waited disc and stayed locked"
              (list (/= id 0) *test-disc-waits* (- *test-unlock-count* u0) (- *test-relock-count* r0)
-                   (first *test-seen-unlocked*) *test-prx-loaded* *fs-keep-lock*)
+                   (first *test-seen-unlocked*) *test-prx-loaded* (fs-keep-lock-p))
              (list t 1 0 0 '(:read 1 0 0 0) (list "PRXMODULEBYTES16" 16 (prx-slot id) 1 0) 0))
       (prx-free-slot (prx-slot id))))
+
+  ;; 9b. *fs-keep-lock* is per-host-thread: thread 1 inside fs-with-lock-kept does not block thread 2 from unlocking
+  (poke-string path "/dev_hdd0/stream.bin")
+  (call cpu fs (nid "cellFsOpen") path cell_fs_o_rdonly fdp 0 0)
+  (let ((fd (mem-read 32 fdp)) (t2-cb nil) (t1-inside 0) (t2-inside 0))
+    (setq *test-self* 1 *test-seen-unlocked* nil)
+    (fs-with-lock-kept
+      (setq t1-inside (fs-keep-lock-p))
+      (let ((*test-self* 2))
+        (setq t2-inside (fs-keep-lock-p))
+        (call cpu fs (nid "cellFsRead") fd buf 4 n)
+        (setq t2-cb (first *test-seen-unlocked*)))
+      (fs-with-lock-kept
+        (setq t1-inside (logior t1-inside (ash (fs-keep-lock-p) 1)))))
+    (check "fs-keep-lock isolated per host thread"
+           (list t1-inside t2-inside t2-cb (aref *fs-keep-lock* 1) (aref *fs-keep-lock* 2))
+           (list 3 0 '(:read 0 1 0 0) 0 0))
+    (setq *test-self* thread-max)
+    (call cpu fs (nid "cellFsClose") fd))
 
   ;; 10. disc-dirent waits on *fs-disc-busy* and keeps sched_lock held (uses *stage-top* via iso-dirent)
   (let ((u0 *test-unlock-count*) (r0 *test-relock-count*))

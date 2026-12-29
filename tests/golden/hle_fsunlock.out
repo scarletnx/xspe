@@ -22,9 +22,11 @@ ok disc-read unlocked
 ok readdir unlocked
 ok deferred closedir
 ok world-stop waited before unlock
+ok world-stop waited after relock
 ok edat pre-allocated scratch before unlock
 prx: /dev_hdd0/mod.sprx is module 23000001 at 00000000
 ok prx waited disc and stayed locked
+ok fs-keep-lock isolated per host thread
 ok disc readdir waited disc and stayed locked
 ok fs-wait-turn waited world-stop
 ok concurrent ReadWithOffset isolated
