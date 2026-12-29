@@ -320,6 +320,19 @@
           (aref *rec-made-by* kind) (wrap 64 (+ (aref *rec-made-by* kind) n)))
     at))
 
+;; threads that come to one new block at once translate it side by side, no lock held; the first to be done puts its own in
+(declaim (type (simple-array (unsigned-byte 64) (2)) *rec-twice-by* *rec-twice-bytes-by*))
+(defparameter *rec-twice-by* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0)
+  "translations thrown away, as another thread had put the same block in by their end, by its table's kind")
+(defparameter *rec-twice-bytes-by* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the bytes of code in them, to be held against *REC-MADE-BY*")
+(defun rec-twice (kind)
+  "this thread's translation, for KIND, is one too many (the translation lock held)"
+  (declare (type u8 kind))
+  (setf (aref *rec-twice-by* kind) (wrap 64 (+ (aref *rec-twice-by* kind) 1))
+        (aref *rec-twice-bytes-by* kind) (wrap 64 (+ (aref *rec-twice-bytes-by* kind) *rec-pos*)))
+  nil)
+
 ;; mid-block page-fault metadata (DEFINE-REC-FAULT-MAP): no-op stubs unless a machine glue declares it
 (declaim (notinline rec-fm-mark rec-fm-full-p rec-fm-reset rec-fm-commit
                     rec-fm-active-p rec-fm-cur-pack rec-fm-cur-unpack))
@@ -1360,6 +1373,12 @@
   (host-write-udec (floor (aref *rec-made-by* +rec-by-address+) 1024))
   (host-write-string " KiB, by content ") (host-write-udec (floor (aref *rec-made-by* +rec-by-content+) 1024))
   (host-write-string " KiB") (host-newline)
+  (unless (= (logior (aref *rec-twice-by* +rec-by-address+) (aref *rec-twice-by* +rec-by-content+)) 0)
+    (host-write-string "run: translations of a block that another thread put in first: found by address ")
+    (host-write-udec (aref *rec-twice-by* +rec-by-address+)) (host-write-string " (")
+    (host-write-udec (floor (aref *rec-twice-bytes-by* +rec-by-address+) 1024)) (host-write-string " KiB), by content ")
+    (host-write-udec (aref *rec-twice-by* +rec-by-content+)) (host-write-string " (")
+    (host-write-udec (floor (aref *rec-twice-bytes-by* +rec-by-content+) 1024)) (host-write-string " KiB)") (host-newline))
   nil)
 
 (defun rec-no-room-p (len local)
