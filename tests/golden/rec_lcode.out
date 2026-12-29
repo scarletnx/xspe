@@ -33,4 +33,11 @@ B's place again: 4 words, the memory's
 the block at the third word again: 2 words, the memory's
 B's third word back, B's place: 4 words, the memory's
 the block at the third word: 2 words, the memory's
-after rec-reset: instance 0 slot 60921 words 3, blocks 7 found 6 epochs 8 held 1
+over a page's end: 4 words, the memory's, made 1, found by content 0, images that came back 0
+on the page after it: 2 words, the memory's, made 1, found by content 0, images that came back 0
+another program, up to the page's end: 2 words, the memory's, made 1, found by content 0, images that came back 0
+the first again, on the page after it: 2 words, the memory's, made 0, found by content 0, images that came back 1
+over the page's end: 4 words, the memory's, made 0, found by content 1, images that came back 1
+more programs than images, twice: 0 blocks not the memory's
+the last of them again: 2 words, the memory's, made 0, found by content 0, images that came back 0
+after rec-reset: instance 0 slot 60921 words 3, blocks 210 found 207 epochs 409 held 1
