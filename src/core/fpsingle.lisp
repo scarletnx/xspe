@@ -15,7 +15,8 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(guest-host-mode float-mode-word host-mode-guard-spec variant-in-its-mode mode-ordinary-items kept-writes))
+  (export '(guest-host-mode float-mode-word host-mode-guard-spec variant-in-its-mode mode-ordinary-items kept-writes
+            trap-place-p without-traps known-lanes-bit lanes-known-p))
 
   ;; ---- the mode and its word ---------------------------------------------------------
 
@@ -138,34 +139,80 @@
             (when (member (first core) '(fadd fsub fmul ffma))
               (list (car w) (first core) (rest core) params (cdddr x) (and flags t))))))))
 
-  (defun mode-ordinary-writes (writes isa tiles)
+  (defun mode-plain-tests (r)
+    "the test that a lane of the host's result R, a single, is a zero or at the greatest single and past it, by one signed
+     compare: twice R drops the sign, and what is added puts the greatest single's double below every number, a zero just
+     above it and the ordinary ones over that"
+    (let ((c (wrap 32 (- #x80000000 (* 2 #x7F7FFFFF)))))
+      `(<= (sext 32 (wrap 32 (+ (wrap 32 (+ ,r ,r)) ,c))) ,(sext 32 c))))
+
+  (defun mode-denormal-test (x)
+    "the test that a lane X, a single, is a denormal, as MODE-PLAIN-TESTS: twice X in 2 to twice #x7FFFFF"
+    (let ((c (- #x7FFFFFFF (* 2 #x7FFFFF))))
+      `(> (sext 32 (wrap 32 (+ (wrap 32 (+ ,x ,x)) ,c))) ,c)))
+
+  (defun mode-lane-traps (place vecs params test)
+    "the (:trap) write PLACE by lanes of VECS, all ones where TEST of PARAMS is true"
+    (cons place `(vmap 32 (lambda ,params (if ,test #xFFFFFFFF 0)) ,@vecs)))
+
+  (defun trap-place-p (place)
+    "is PLACE, a write's, a trap condition: (:trap), or (:trap R), that of register R alone?"
+    (eq (car place) :trap))
+
+  (defun without-traps (writes)
+    "WRITES ((place . value) ...) without their trap conditions"
+    (remove-if (lambda (w) (trap-place-p (car w))) writes))
+
+  (defun mode-ordinary-writes (writes isa tiles &optional plain)
     "WRITES, an instruction's of singles (MODE-LANE-MAP), as they are where every lane is ordinary, on the host's
      operation of TILES, a mode's: that value, the exceptions' register left out (none is raised), and the (:trap)
-     write, by lanes all ones where one is not ordinary (MODE-LEAVE-TESTS); nil for other writes"
+     write, by lanes all ones where one is not ordinary (MODE-LEAVE-TESTS). PLAIN: where a lane that is a zero leaves
+     too, so the result alone says it (MODE-PLAIN-TESTS), and what a denormal operand raises is a write of its own for
+     each register read, (:trap R): one test serves every instruction that reads the register after it
+     (LANES-KNOWN-P), and it is for instructions that keep those flags. nil for other writes"
     (destructuring-bind (&optional place op args params vecs flags) (mode-lane-map writes isa)
-      (let* ((rm (float-mode-key isa :rounding)) (value (and op (mode-lane-value op args tiles rm))))
+      (let* ((rm (float-mode-key isa :rounding)) (value (and op (mode-lane-value op args tiles rm)))
+             (r (gensym "R")) (z (gensym "Z")))
         (when value
-          (let* ((r (gensym "R")) (z (gensym "Z"))
-                 (raw `(vmap 32 (lambda ,params ,value) ,@vecs))
-                 ;; a zero of either sign is the guest's one zero: the sum with +0, which the mode's rounding keeps +0
-                 (sum (and (eq (float-mode-key isa :zero) :positive)
-                           (mode-lane-value 'fadd (list (list r) (list z)) tiles rm)))
-                 (result (cond ((not (eq (float-mode-key isa :zero) :positive)) raw)
-                               (sum `(vmap 32 (lambda (,r ,z) ,sum) ,raw 0)))))
-            (when result
-              (list (cons place result)
-                    (cons '(:trap)
-                          `(vmap 32 (lambda (,@params ,r)
-                                      (if (or ,@(mapcan (lambda (why) (copy-list (rest why)))
-                                                        (mode-leave-tests op args params r flags)))
-                                          #xFFFFFFFF 0))
-                                 ,@vecs ,raw)))))))))
+          (let ((raw `(vmap 32 (lambda ,params ,value) ,@vecs)))
+            (if plain
+                (when (and flags (known-lanes-bit isa) (every (lambda (v) (and (consp v) (eq (car v) :reg))) vecs))
+                  (list* (cons place raw)
+                         (mode-lane-traps '(:trap) (list raw) (list r) (mode-plain-tests r))
+                         (loop for v in (remove-duplicates vecs :test #'equal :from-end t)
+                               collect (mode-lane-traps (list :trap (second v)) (list v) (list r) (mode-denormal-test r)))))
+                (let* (;; a zero of either sign is the guest's one zero: the sum with +0, which the mode's rounding keeps +0
+                       (sum (and (eq (float-mode-key isa :zero) :positive)
+                                 (mode-lane-value 'fadd (list (list r) (list z)) tiles rm)))
+                       (result (cond ((not (eq (float-mode-key isa :zero) :positive)) raw)
+                                     (sum `(vmap 32 (lambda (,r ,z) ,sum) ,raw 0)))))
+                  (when result
+                    (list (cons place result)
+                          (mode-lane-traps '(:trap) (append vecs (list raw)) (append params (list r))
+                                           `(or ,@(mapcan (lambda (why) (copy-list (rest why)))
+                                                          (mode-leave-tests op args params r flags)))))))))))))
 
-  (defun mode-ordinary-items (items isa spec tiles simp-fn)
+  (defun mode-ordinary-items (items isa spec tiles simp-fn &optional plain)
     "ITEMS, an instruction's cases ((assume writes guards seed-guards) ...), those of ordinary results in the host's
-     mode SPEC with its TILES (MODE-ORDINARY-WRITES), the mode among their guards; a case without them is left out"
+     mode SPEC with its TILES (MODE-ORDINARY-WRITES, PLAIN its), the mode among their guards; a case without them is left
+     out"
     (loop for (assume writes guards seeds) in items
-          for ordinary = (mode-ordinary-writes writes isa tiles)
+          for ordinary = (mode-ordinary-writes writes isa tiles plain)
           when ordinary
             collect (list assume (mapcar (lambda (w) (cons (car w) (funcall simp-fn (cdr w)))) ordinary) guards
-                          (append seeds `((host-mode ,spec)))))))
+                          (append seeds `((host-mode ,spec))))))
+
+  ;; ---- what a test of a register is good for ------------------------------------------------
+  ;; A denormal operand raises a sticky bit of its lane and no more. So once a register was tested, or an instruction
+  ;; that read it has raised that bit, it raises nothing new until it or the exceptions' register is written.
+
+  (defun known-lanes-bit (isa)
+    "-> the slot of ISA's exceptions' register, 128 bits, and the bit of each 32-bit lane that a denormal operand raises,
+     or nil where ISA has no such register"
+    (let* ((x (float-mode-key isa :exceptions)) (bit (second (assoc :different (getf x :sticky)))))
+      (and bit (eql (getf x :slices) 32) (values (getf x :slot) bit))))
+
+  (defun lanes-known-p (isa value &optional (sticky (list :slot (known-lanes-bit isa))))
+    "the test that VALUE, four singles, is one of which ISA's exceptions' register, at STICKY, knows every denormal"
+    (let ((bit (nth-value 1 (known-lanes-bit isa))))
+      `(= (vmap 32 (lambda (x s) (if (and ,(mode-denormal-test 'x) (= (bit-at s ,bit) 0)) #xFFFFFFFF 0)) ,value ,sticky) 0))))
