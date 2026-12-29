@@ -187,9 +187,9 @@ static uint32_t hr_map_hat(uint32_t raw, int32_t lmin, int32_t lmax)
 	return ctil_hid_map_hat((int32_t)raw, lmin, lmax);
 }
 
-static uint32_t hr_button_mask(uint16_t vid, uint16_t page, uint16_t usage)
+static uint32_t hr_button_mask(int order, uint16_t page, uint16_t usage)
 {
-	return ctil_hid_button_mask(vid, page, usage);
+	return ctil_hid_button_mask(order, page, usage);
 }
 
 /* ---- USB HID 1.11 Report Descriptor Parser [HID-111] 6.2.2 ---- */
@@ -270,8 +270,10 @@ static void hr_parse_desc(struct hr_dev *dev, const uint8_t *desc, uint32_t len,
 	uint32_t rep_offs[HR_MAX_REP];
 	struct hr_field ax_x = {0}, ax_y = {0}, ax_z = {0}, ax_rx = {0}, ax_ry = {0}, ax_rz = {0};
 	struct hr_field ax_brake = {0}, ax_accel = {0};
-	uint8_t app_kind = 0;
+	uint8_t app_kind = 0, app_gamepad = 0, gamepad = 0;
+	uint16_t seen = 0;
 	uint32_t pos = 0;
+	int order, n, k;
 
 	memset(dev, 0, sizeof *dev);
 	dev->vid = vid;
@@ -366,6 +368,7 @@ static void hr_parse_desc(struct hr_dev *dev, const uint8_t *desc, uint32_t len,
 					else if (cp == 0x01u && cu == 0x06u)
 						ck = HR_KIND_KBD;
 					app_kind = ck;
+					app_gamepad = cp == 0x01u && cu == 0x05u;
 					dev->kind |= ck;
 				}
 				if (csp < HR_CSTACK)
@@ -414,8 +417,13 @@ static void hr_parse_desc(struct hr_dev *dev, const uint8_t *desc, uint32_t len,
 										page = (uint16_t)(l.usages[idx] >> 16);
 									usage = (uint16_t)(l.usages[idx] & 0xFFFFu);
 								}
-								bmask = hr_button_mask(vid, page, usage);
-								if (bmask && dev->nbtns < HR_MAX_BTNS && boff <= 0xFFFFu && g.rep_size <= 32) {
+								if (app_gamepad) {
+									gamepad = 1;
+									seen = ctil_hid_button_seen(seen, page, usage);
+								}
+								/* page 09h: the mask waits for the order, which all the buttons decide */
+								bmask = page == 0x09u ? 0u : hr_button_mask(CTIL_HID_ORDER_GENERIC, page, usage);
+								if ((bmask || (page == 0x09u && usage >= 1u && usage <= 15u)) && dev->nbtns < HR_MAX_BTNS && boff <= 0xFFFFu && g.rep_size <= 32) {
 									struct hr_btn *b = &dev->btns[dev->nbtns++];
 									b->report_id = g.rep_id;
 									b->bit_off = (uint16_t)boff;
@@ -472,6 +480,18 @@ static void hr_parse_desc(struct hr_dev *dev, const uint8_t *desc, uint32_t len,
 			memset(&l, 0, sizeof l);
 		}
 	}
+
+	/* the buttons' masks, in the pad's order; an entry of no mask goes, but for Android's C and Z, whose event codes
+	   hr_numbered asks of a driver */
+	order = ctil_hid_button_order(vid, gamepad, seen);
+	for (k = 0, n = 0; k < dev->nbtns; k++) {
+		struct hr_btn b = dev->btns[k];
+		if (b.page == 0x09u)
+			b.mask = hr_button_mask(order, b.page, b.usage);
+		if (b.mask || order == CTIL_HID_ORDER_ANDROID)
+			dev->btns[n++] = b;
+	}
+	dev->nbtns = (uint8_t)n;
 
 	/* Classify axes: DualSense/DS4 (Sony 0x054C) or full 6-axis X/Y+Z/Rz+Rx/Ry uses Z/Rz right stick
 	   and Rx/Ry triggers; standard Rx/Ry + Brake/Accel uses Rx/Ry right stick; classic DirectInput /

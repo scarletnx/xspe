@@ -10638,6 +10638,21 @@ code is never translated or copied. Cite the file and the commit.
   `ABS_BRAKE`; the hat switch and the d-pad usages are `ABS_HAT0X` and `ABS_HAT0Y`; AC Home is `KEY_HOMEPAGE`, AC Back
   `KEY_BACK`. The same tag's `drivers/input/input.c`: the capability files are hex words of a long, the highest first;
   `drivers/hid/hid-core.c`: `report_descriptor` can be read by everybody. Used by `tools/ctil/resolute/unix/hidraw.c`.
+- **[ANDROID-CDD]** Google, *Android 16 Compatibility Definition Document*,
+  https://source.android.com/docs/compatibility/16/android-16-cdd (read 2026-12-29; CC-BY-4.0), section 7.2.6.1
+  "Button Mappings": in a Game Pad collection (01h:05h) the Button usages 1, 2, 4, 5, 7, 8, 14 and 15 are A, B, X,
+  Y, L1, R1 and the left and right stick's press; Brake (02h:C5h) and Accelerator (02h:C4h) the left and right
+  trigger; X, Y the left stick and Z, Rz the right one; the hat switch the d-pad. Used by
+  `tools/ctil/resolute/hid/hidpad.h`.
+- **[ANDROID-KL]** The Android Open Source Project, `frameworks/base`, `data/keyboards/Generic.kl` (branch `main`,
+  SHA-256 `c7a26444f42b9544c134b8e829a0e6ddefee03b4684643b373134622bc45fac3`, Apache-2.0, read 2026-12-29 for facts):
+  Linux's keys 304 to 318 are BUTTON_A, B, C, X, Y, Z, L1, R1, L2, R2, SELECT, START, MODE, THUMBL and THUMBR.
+  With [LINUX-HIDINPUT] that is what usages 1 to 15 of a gamepad are. The developer guide "Game controllers",
+  https://developer.android.com/games/sdk/game-controller/controller-input (read the same day; CC-BY-4.0): BUTTON_A
+  is the bottom button whatever its label, and a controller may send a trigger both as a button (L2, R2) and as an
+  axis (AXIS_BRAKE, AXIS_GAS). The kernel's Documentation/input/gamepad.rst (v6.18, "Linux Gamepad Specification")
+  names the action buttons by place, so a driver that follows it and hid-input's plain numbering give the codes
+  133h and 134h different places. Used by `tools/ctil/resolute/hid/hidpad.h`.
 - **[HID-111]** USB Implementers Forum, *Device Class Definition for Human Interface Devices (HID)*, version 1.11
   (2001-06-27, Section 6.2.2 "Report Descriptor"): short-item prefix encoding (`bSize`, `bType`, `bTag`), long items
   (`0xFE`), Main items (`Input`, `Collection`, `End Collection`), Global items (`Usage Page`, `Logical Minimum`,

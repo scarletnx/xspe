@@ -30,6 +30,7 @@ struct iok_dev {
 	uint8_t kind;
 	uint8_t sony_layout;            /* 1: Z/Rz right stick + Rx/Ry triggers; 0: Rx/Ry right stick + Brake/Accel */
 	uint8_t has_rx, has_ry, has_z, has_rz;
+	uint8_t order;                  /* its buttons' order (CTIL_HID_ORDER_*) */
 	uint32_t btn_bits;              /* non-hat, non-trigger button mask */
 	uint32_t hat_bits;              /* current hat switch d-pad mask */
 	int16_t axis[6];
@@ -108,6 +109,7 @@ static void iok_inspect_axes(struct iok_dev *d, IOHIDDeviceRef dev)
 {
 	CFArrayRef elems = IOHIDDeviceCopyMatchingElements(dev, NULL, kIOHIDOptionsTypeNone);
 	CFIndex i, n;
+	uint16_t seen = 0;
 	if (!elems)
 		return;
 	n = CFArrayGetCount(elems);
@@ -115,10 +117,12 @@ static void iok_inspect_axes(struct iok_dev *d, IOHIDDeviceRef dev)
 		IOHIDElementRef el = (IOHIDElementRef)CFArrayGetValueAtIndex(elems, i);
 		IOHIDElementType type = IOHIDElementGetType(el);
 		uint32_t page, usage;
-		if (type != kIOHIDElementTypeInput_Misc && type != kIOHIDElementTypeInput_Axis)
+		if (type != kIOHIDElementTypeInput_Misc && type != kIOHIDElementTypeInput_Axis &&
+		    type != kIOHIDElementTypeInput_Button)
 			continue;
 		page = IOHIDElementGetUsagePage(el);
 		usage = IOHIDElementGetUsage(el);
+		seen = ctil_hid_button_seen(seen, (uint16_t)page, (uint16_t)usage);
 		if (page == 0x01u) {
 			if (usage == 0x32u) d->has_z = 1;
 			else if (usage == 0x33u) d->has_rx = 1;
@@ -127,6 +131,8 @@ static void iok_inspect_axes(struct iok_dev *d, IOHIDDeviceRef dev)
 		}
 	}
 	CFRelease(elems);
+	d->order = (uint8_t)ctil_hid_button_order(d->vid,
+		IOHIDDeviceConformsTo(dev, kHIDPage_GenericDesktop, kHIDUsage_GD_GamePad), seen);
 	d->sony_layout = (d->vid == 0x054Cu || (d->has_z && d->has_rz && d->has_rx && d->has_ry)) ? 1u : 0u;
 }
 
@@ -277,7 +283,7 @@ static void iok_on_value(void *ctx, IOReturn result, void *sender, IOHIDValueRef
 	lmin = IOHIDElementGetLogicalMin(el);
 	lmax = IOHIDElementGetLogicalMax(el);
 	{
-		uint32_t bmask = ctil_hid_button_mask(d->vid, (uint16_t)page, (uint16_t)usage);
+		uint32_t bmask = ctil_hid_button_mask(d->order, (uint16_t)page, (uint16_t)usage);
 		if (bmask) {
 			if (iv != 0)
 				d->btn_bits |= bmask;

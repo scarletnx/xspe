@@ -137,17 +137,39 @@ static void test_hidpad_helpers(void)
 	CHECK(ctil_hid_map_hat(3, 1, 4) == CTIL_HID_DOWN, "hat4 S");
 	CHECK(ctil_hid_map_hat(0, 1, 4) == 0u, "hat4 OOB low");
 
-	/* Button mask: generic vs Sony (VID 0x054C), D-pad usages, Consumer page */
-	CHECK(ctil_hid_button_mask(0x045Eu, 0x09u, 1u) == CTIL_HID_SOUTH, "generic btn1 -> SOUTH");
-	CHECK(ctil_hid_button_mask(0x045Eu, 0x09u, 2u) == CTIL_HID_EAST, "generic btn2 -> EAST");
-	CHECK(ctil_hid_button_mask(0x054Cu, 0x09u, 1u) == CTIL_HID_WEST, "sony btn1 -> WEST");
-	CHECK(ctil_hid_button_mask(0x054Cu, 0x09u, 2u) == CTIL_HID_SOUTH, "sony btn2 -> SOUTH");
-	CHECK(ctil_hid_button_mask(0x054Cu, 0x09u, 3u) == CTIL_HID_EAST, "sony btn3 -> EAST");
-	CHECK(ctil_hid_button_mask(0x0000u, 0x01u, 0x90u) == CTIL_HID_UP, "GD dpad up");
-	CHECK(ctil_hid_button_mask(0x0000u, 0x01u, 0x93u) == CTIL_HID_LEFT, "GD dpad left");
-	CHECK(ctil_hid_button_mask(0x0000u, 0x0Cu, 0x223u) == CTIL_HID_HOME, "Consumer AC Home");
-	CHECK(ctil_hid_button_mask(0x0000u, 0x0Cu, 0x224u) == CTIL_HID_SELECT, "Consumer AC Back");
-	CHECK(ctil_hid_button_mask(0x0000u, 0x09u, 15u) == 0u, "btn15 unmapped");
+	/* Button mask: the order by vendor and by the usages declared, D-pad usages, Consumer page */
+	{
+		int generic = ctil_hid_button_order(0x045Eu, 1, 0x3FFFu), sony = ctil_hid_button_order(0x054Cu, 1, 0x7FFFu);
+		int android = ctil_hid_button_order(0x045Eu, 1, 0x7FFFu);
+		uint16_t seen = 0, u;
+		for (u = 1; u <= 15; u++)
+			seen = ctil_hid_button_seen(seen, 0x09u, u);
+		seen = ctil_hid_button_seen(seen, 0x01u, 0x30u);
+		seen = ctil_hid_button_seen(seen, 0x09u, 0u);
+		CHECK(seen == 0x7FFFu, "usages 1..15 seen");
+		CHECK(ctil_hid_button_seen(seen, 0x09u, 16u) == 0xFFFFu, "usage 16 seen");
+		CHECK(ctil_hid_button_seen(seen, 0x09u, 40u) == 0xFFFFu, "usage 40 seen");
+		CHECK(generic == CTIL_HID_ORDER_GENERIC && sony == CTIL_HID_ORDER_SONY, "14 buttons, Sony's fifteen");
+		CHECK(android == CTIL_HID_ORDER_ANDROID, "fifteen -> Android's order");
+		CHECK(ctil_hid_button_order(0x045Eu, 0, 0x7FFFu) == CTIL_HID_ORDER_GENERIC, "fifteen on a joystick");
+		CHECK(ctil_hid_button_order(0x045Eu, 1, 0xFFFFu) == CTIL_HID_ORDER_GENERIC, "sixteen");
+		CHECK(ctil_hid_button_order(0x045Eu, 1, 0x7FFBu) == CTIL_HID_ORDER_GENERIC, "a gap at 3");
+		CHECK(ctil_hid_button_mask(generic, 0x09u, 1u) == CTIL_HID_SOUTH, "generic btn1 -> SOUTH");
+		CHECK(ctil_hid_button_mask(generic, 0x09u, 2u) == CTIL_HID_EAST, "generic btn2 -> EAST");
+		CHECK(ctil_hid_button_mask(sony, 0x09u, 1u) == CTIL_HID_WEST, "sony btn1 -> WEST");
+		CHECK(ctil_hid_button_mask(sony, 0x09u, 2u) == CTIL_HID_SOUTH, "sony btn2 -> SOUTH");
+		CHECK(ctil_hid_button_mask(sony, 0x09u, 3u) == CTIL_HID_EAST, "sony btn3 -> EAST");
+		/* usage 15 had no mask in any order; in Android's it is R3 [ANDROID-CDD] */
+		CHECK(ctil_hid_button_mask(generic, 0x09u, 15u) == 0u, "generic btn15 unmapped");
+		CHECK(ctil_hid_button_mask(android, 0x09u, 15u) == CTIL_HID_R3, "android btn15 -> R3");
+		CHECK(ctil_hid_button_mask(android, 0x09u, 4u) == CTIL_HID_WEST, "android btn4 -> WEST");
+		CHECK(ctil_hid_button_mask(android, 0x09u, 12u) == CTIL_HID_START, "android btn12 -> START");
+		CHECK(ctil_hid_button_mask(android, 0x09u, 16u) == 0u, "btn16 unmapped");
+		CHECK(ctil_hid_button_mask(generic, 0x01u, 0x90u) == CTIL_HID_UP, "GD dpad up");
+		CHECK(ctil_hid_button_mask(generic, 0x01u, 0x93u) == CTIL_HID_LEFT, "GD dpad left");
+		CHECK(ctil_hid_button_mask(generic, 0x0Cu, 0x223u) == CTIL_HID_HOME, "Consumer AC Home");
+		CHECK(ctil_hid_button_mask(generic, 0x0Cu, 0x224u) == CTIL_HID_SELECT, "Consumer AC Back");
+	}
 }
 
 static void test_hidcoc_keys_and_modifiers(void)

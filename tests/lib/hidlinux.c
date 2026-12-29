@@ -261,6 +261,71 @@ static void test_descriptors(void)
 	}
 }
 
+/* A pad of fifteen buttons, written from [HID-111] 6.2.2 and [HID-UT] (the axes and triggers [ANDROID-CDD] asks, no
+ * Report ID), of application APP and N buttons:
+ *   Bytes 0..3: X, Y, Z, Rz (8 bits, 0..255)
+ *   Bytes 4..5: Accelerator, Brake (8 bits)
+ *   Byte 6:     low 4 bits = Hat switch (0..7), high 4 bits constant
+ *   Bytes 7..8: buttons 1..N, the rest constant
+ */
+#define PAD_OF(app, n) { \
+	0x05, 0x01, 0x09, app, 0xA1, 0x01, \
+	0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x04, \
+	0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x81, 0x02,              /* X, Y, Z, Rz */ \
+	0x05, 0x02, 0x95, 0x02, 0x09, 0xC4, 0x09, 0xC5, 0x81, 0x02,              /* Accelerator, Brake */ \
+	0x05, 0x01, 0x09, 0x39, 0x25, 0x07, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42,  /* Hat switch 0..7 */ \
+	0x81, 0x03,                                                             /* 4 bits constant */ \
+	0x05, 0x09, 0x19, 0x01, 0x29, n, 0x25, 0x01, 0x75, 0x01, 0x95, n, 0x81, 0x02, \
+	0x95, 16 - n, 0x81, 0x03, \
+	0xC0 }
+static const uint8_t desc_pad15[] = PAD_OF(0x05, 15), desc_stick15[] = PAD_OF(0x04, 15), desc_pad14[] = PAD_OF(0x05, 14);
+
+static void test_pad15(void)
+{
+	/* usage n in Android's order [ANDROID-KL]; C and Z have no control */
+	static const uint32_t android[15] = {
+		CTIL_HID_SOUTH, CTIL_HID_EAST, 0, CTIL_HID_WEST, CTIL_HID_NORTH, 0, CTIL_HID_L1, CTIL_HID_R1,
+		CTIL_HID_L2, CTIL_HID_R2, CTIL_HID_SELECT, CTIL_HID_START, CTIL_HID_HOME, CTIL_HID_L3, CTIL_HID_R3,
+	};
+	static const uint8_t rest[9] = { 0x80, 0x80, 0x80, 0x80, 0x00, 0x00, 0x08, 0x00, 0x00 };
+	struct hr_dev dev;
+	uint32_t d = 0, u;
+	int16_t ax[6];
+	uint8_t rep[9];
+
+	hr_parse_desc(&dev, desc_pad15, (uint32_t)sizeof desc_pad15, 0x1234u, 1u);
+	CHECK(dev.kind == HR_KIND_PAD, "pad15 kind=%u", dev.kind);
+	for (u = 0; u < 15; u++) {
+		memcpy(rep, rest, sizeof rep);
+		rep[7 + u / 8] = (uint8_t)(1u << (u % 8));
+		CHECK(hr_decode_pad(&dev, rep, sizeof rep, &d, ax) == 1 && d == android[u], "pad15 usage %u: 0x%x", u + 1u, d);
+	}
+	/* the hat and both sticks */
+	memcpy(rep, rest, sizeof rep);
+	rep[0] = 0x00; rep[1] = 0xFF; rep[2] = 0xFF; rep[3] = 0x00; rep[6] = 0x06;
+	CHECK(hr_decode_pad(&dev, rep, sizeof rep, &d, ax) == 1 && d == CTIL_HID_LEFT, "pad15 hat 0x%x", d);
+	CHECK(ax[0] == -32768 && ax[1] == 32767 && ax[2] == 32767 && ax[3] == -32768 && ax[4] == 0 && ax[5] == 0,
+	      "pad15 sticks %d %d %d %d %d %d", ax[0], ax[1], ax[2], ax[3], ax[4], ax[5]);
+	/* a trigger comes as an axis and as a button, and is one control */
+	memcpy(rep, rest, sizeof rep);
+	rep[5] = 0xFF; rep[8] = 0x01;                  /* Brake, button 9 */
+	CHECK(hr_decode_pad(&dev, rep, sizeof rep, &d, ax) == 1 && d == CTIL_HID_L2 && ax[4] == 32767 && ax[5] == 0,
+	      "pad15 L2 0x%x %d %d", d, ax[4], ax[5]);
+	memcpy(rep, rest, sizeof rep);
+	rep[4] = 0xFF; rep[8] = 0x02;                  /* Accelerator, button 10 */
+	CHECK(hr_decode_pad(&dev, rep, sizeof rep, &d, ax) == 1 && d == CTIL_HID_R2 && ax[5] == 32767 && ax[4] == 0,
+	      "pad15 R2 0x%x %d %d", d, ax[4], ax[5]);
+
+	/* fourteen buttons, or a joystick's fifteen: the generic order, button 4 the upper one */
+	memcpy(rep, rest, sizeof rep);
+	rep[7] = 0x08;
+	hr_parse_desc(&dev, desc_pad14, (uint32_t)sizeof desc_pad14, 0x1234u, 1u);
+	CHECK(dev.nbtns == 14 && hr_decode_pad(&dev, rep, sizeof rep, &d, ax) == 1 && d == CTIL_HID_NORTH, "pad14 0x%x", d);
+	hr_parse_desc(&dev, desc_stick15, (uint32_t)sizeof desc_stick15, 0x1234u, 1u);
+	CHECK(dev.nbtns == 14 && hr_decode_pad(&dev, rep, sizeof rep, &d, ax) == 1 && d == CTIL_HID_NORTH,
+	      "stick15 %u 0x%x", dev.nbtns, d);
+}
+
 static void test_watch_and_reports(void)
 {
 	int p_pad[2], p_kbd[2];
@@ -414,6 +479,7 @@ static void test_watch_and_reports(void)
 int main(void)
 {
 	test_descriptors();
+	test_pad15();
 	test_watch_and_reports();
 	printf("hidlinux (%s%s): %s\n",
 #ifdef CTIL_WAIT_IO_URING

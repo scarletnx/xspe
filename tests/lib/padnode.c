@@ -148,12 +148,18 @@ static int unread(int fd)
 	0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x81, 0x02, 0x05, 0x09, 0x19, 0x01, 0x29, 0x0C, 0x25, 0x01, 0x75, 0x01, \
 	0x95, 0x0C, 0x81, 0x02, 0x75, 0x04, 0x95, 0x01, 0x81, 0x03, 0xC0 }
 static const uint8_t gamepad[] = PAD(0x05), joystick[] = PAD(0x04);
+/* a Game Pad of fifteen buttons [HID-111] [HID-UT]: X Y Z Rz, Accelerator and Brake of 8 bits, a hat, buttons 1..15 */
+static const uint8_t gamepad15[] = { 0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08,
+	0x95, 0x04, 0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x81, 0x02, 0x05, 0x02, 0x95, 0x02, 0x09, 0xC4, 0x09,
+	0xC5, 0x81, 0x02, 0x05, 0x01, 0x09, 0x39, 0x25, 0x07, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42, 0x81, 0x03, 0x05, 0x09,
+	0x19, 0x01, 0x29, 0x0F, 0x25, 0x01, 0x75, 0x01, 0x95, 0x0F, 0x81, 0x02, 0x95, 0x01, 0x81, 0x03, 0xC0 };
 static const uint8_t keyboard[] = { 0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00,
 	0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0xC0 };
 
 #define FROM(b) b, b + 1, b + 2, b + 3, b + 4, b + 5, b + 6, b + 7, b + 8, b + 9, b + 10, b + 11
 static const int none[] = { -1 }, sensor[] = { INPUT_PROP_ACCELEROMETER, -1 };
 static const int numbered[] = { FROM(BTN_GAMEPAD), -1 }, numbered_joy[] = { FROM(BTN_JOYSTICK), -1 };
+static const int numbered15[] = { FROM(BTN_GAMEPAD), BTN_GAMEPAD + 12, BTN_GAMEPAD + 13, BTN_GAMEPAD + 14, -1 };
 static const int placed[] = { BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_SELECT, BTN_START, -1 };
 static const int letters[] = { KEY_ESC, KEY_A, KEY_B, -1 }, finger[] = { BTN_LEFT, BTN_TOOL_FINGER, BTN_TOUCH, -1 };
 static const int sticks[] = { ABS_X, ABS_Y, ABS_Z, ABS_RZ, -1 }, sticks6[] = { ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, -1 };
@@ -163,6 +169,47 @@ static int16_t ax[6];
 static int pad(uint32_t slot)
 {
 	return CTIL_N(hidraw_pad_read)(slot, &d, ax);
+}
+
+/* the fifteen-button pad of SLOT read through its event node, whose writing end is EV: each button, the hat, both
+   sticks, both triggers */
+static void pad15(int ev, uint32_t slot)
+{
+	static const uint32_t android[15] = {
+		CTIL_HID_SOUTH, CTIL_HID_EAST, 0, CTIL_HID_WEST, CTIL_HID_NORTH, 0, CTIL_HID_L1, CTIL_HID_R1,
+		CTIL_HID_L2, CTIL_HID_R2, CTIL_HID_SELECT, CTIL_HID_START, CTIL_HID_HOME, CTIL_HID_L3, CTIL_HID_R3,
+	};
+	int k;
+	for (k = 0; k < 15; k++) {
+		send(ev, EV_KEY, BTN_GAMEPAD + k, 1);
+		CTIL_N(hidraw_pad_pump)();
+		CHECK(pad(slot) == 0 && d == android[k], "node usage %d: 0x%x", k + 1, d);
+		send(ev, EV_KEY, BTN_GAMEPAD + k, 0);
+	}
+	/* a pipe answers no EVIOCGABS: an axis is taken as 16 signed bits */
+	send(ev, EV_ABS, ABS_X, -32768);
+	send(ev, EV_ABS, ABS_Y, 32767);
+	send(ev, EV_ABS, ABS_Z, 32767);
+	send(ev, EV_ABS, ABS_RZ, -32768);
+	send(ev, EV_ABS, ABS_BRAKE, -32768);
+	send(ev, EV_ABS, ABS_GAS, -32768);
+	send(ev, EV_ABS, ABS_HAT0X, -1);
+	CTIL_N(hidraw_pad_pump)();
+	CHECK(pad(slot) == 0 && d == CTIL_HID_LEFT && ax[0] == -32768 && ax[1] == 32767 && ax[2] == 32767 &&
+		ax[3] == -32768 && ax[4] == 0 && ax[5] == 0, "node sticks 0x%x %d %d %d %d %d %d", d, ax[0], ax[1], ax[2], ax[3],
+		ax[4], ax[5]);
+	send(ev, EV_ABS, ABS_HAT0X, 0);
+	/* a trigger comes as an axis and as a button, and is one control */
+	send(ev, EV_ABS, ABS_BRAKE, 32767);
+	send(ev, EV_KEY, BTN_GAMEPAD + 8, 1);
+	CTIL_N(hidraw_pad_pump)();
+	CHECK(pad(slot) == 0 && d == CTIL_HID_L2 && ax[4] == 32767 && ax[5] == 0, "node L2 0x%x %d %d", d, ax[4], ax[5]);
+	send(ev, EV_ABS, ABS_BRAKE, -32768);
+	send(ev, EV_KEY, BTN_GAMEPAD + 8, 0);
+	send(ev, EV_ABS, ABS_GAS, 32767);
+	send(ev, EV_KEY, BTN_GAMEPAD + 9, 1);
+	CTIL_N(hidraw_pad_pump)();
+	CHECK(pad(slot) == 0 && d == CTIL_HID_R2 && ax[5] == 32767 && ax[4] == 0, "node R2 0x%x %d %d", d, ax[4], ax[5]);
 }
 
 static int count(const char *in, const char *what)
@@ -183,7 +230,7 @@ static int gone(const char *path, const struct stat *st, int type, struct FTW *f
 
 int main(void)
 {
-	int raw0, ev0, ev_key, ev_motion, ev_touch, ev1, ev3, raw5, ev6, i, err, saved;
+	int raw0, ev0, ev_key, ev_motion, ev_touch, ev1, ev3, raw5, ev6, ev7, i, err, saved;
 	const char *why;
 	char said[4096], line[512];
 	ssize_t n;
@@ -230,6 +277,11 @@ int main(void)
 	input(6, 28, 8, numbered_joy, sticks, none);
 	shut(at("dev/hidraw6"));
 	ev6 = node(at("dev/input/event8"));
+	/* 7: a pad of fifteen buttons in Android's order that doesn't */
+	device(7, 0x1234, 8, "Fifteen Pad", gamepad15, sizeof gamepad15);
+	input(7, 29, 9, numbered15, sticks, none);
+	shut(at("dev/hidraw7"));
+	ev7 = node(at("dev/input/event9"));
 
 	/* the devices are opened and what doesn't open is said, once however often it is pumped */
 	err = open(at("said"), O_RDWR | O_CREAT | O_TRUNC, 0666);
@@ -243,7 +295,7 @@ int main(void)
 	n = pread(err, said, sizeof said - 1, 0);
 	said[n > 0 ? n : 0] = 0;
 	printf("%s", said);
-	CHECK(count(said, "\n") == 4, "%d lines, not 4", count(said, "\n"));
+	CHECK(count(said, "\n") == 5, "%d lines, not 5", count(said, "\n"));
 	snprintf(line, sizeof line, "input: pad Shut Pad (1234:0002): %s/dev/hidraw1: %s: read through %s/dev/input/event14\n",
 		root, why, root);
 	CHECK(count(said, line) == 1, "not said: %s", line);
@@ -253,7 +305,7 @@ int main(void)
 	CHECK(count(said, "Placed Pad") == 1 && count(said, "Shut Joystick") == 1, "a pad is not said");
 
 	for (i = 0; i < CTIL_HID_SLOTS; i++)
-		CHECK((pad((uint32_t)i) == 0) == (i < 5), "slot %d", i);
+		CHECK((pad((uint32_t)i) == 0) == (i < 6), "slot %d", i);
 
 	/* slot 0 is the hidraw pad: its event node says something else, which nobody reads */
 	send(ev0, EV_KEY, BTN_GAMEPAD, 1);
@@ -290,6 +342,8 @@ int main(void)
 	CTIL_N(hidraw_pad_pump)();
 	CHECK(pad(1) == 0 && d == 0, "slot 1 let go: 0x%x", d);
 	CHECK(pad(3) == 0 && d == CTIL_HID_WEST, "slot 3: 0x%x", d);
+
+	pad15(ev7, 5);
 
 	/* unplugged: nothing stays pressed or pushed, and the others keep their slots */
 	close(ev3);
