@@ -78,7 +78,7 @@ benchmarks live in `.claude/rules/`.
 - **Golden files are not proofs.** Check new output against the manual, `llvm-mc`, `qemu-aarch64` or hardware, and
   review every line of `git diff tests/`.
 - **PR test gate and golden policy** (`xspe-test`, `xspe-pr`):
-  - Open a draft PR right after the commit. Run `python3 tools/ci/check-placement.py --base origin/main` and
+  - Before you open the PR, run `python3 tools/ci/check-placement.py --base origin/main` and
     `python3 tools/ci/affected-tests.py --build build origin/main...HEAD`.
   - Pass a shared `XSPE_CTIL_CACHE` and `-DXSPE_CTIL_WORKERS=6` on local builds. The kit takes the published plans
     (`XSPE_PLAN_SET`, [docs/isel.md](docs/isel.md)) and proves each one, so the search is the one that users have.
@@ -180,7 +180,18 @@ cover `XSPE_ECL_ORACLE`, `XSPE_REGEN` and external-tool tests.
 
 - `origin` is `github.com/scarletnx/xspe`. Never push directly to `main`, never force-push `main` or another
   contributor's branch, and never merge `main` into a feature branch.
-- Open a draft PR right after the commit and mark it ready when the test gate passes. Maintainers merge by rebase.
+- **Open one PR for each goal.** Put the related commits of one goal in one PR, usually 2 to 5. A goal is one bug, one
+  subsystem or one speed target. One PR for each commit makes the queue long. One PR for a full phase makes the review
+  slow, and one fault in it stops all of it.
+  - Keep one commit for each change. Maintainers merge by rebase, so each commit stays on `main` and a bisect finds it.
+  - Do not mix a fix with a speed change. A fix can make the kit slower, and it lands.
+  - Do not mix files that plan searches read with files that they do not read. The first ones need a `plan-group`.
+  - Two fixes in the same file do not need two PRs.
+- **Keep at most five open PRs for each agent.** A draft counts. An approved PR that only waits to land does not count.
+  A plan group, a fix for a red `main` and work that a person asked for do not count. Read the PRs of others before you
+  open a new one.
+- Mark a draft with `[wip]` in the title while you write it, and do not ask for a review then. A draft without `[wip]` is
+  complete and waits for one check. Read it at once. Mark the PR ready when the test gate passes.
 - After you rebase your own open PR branch onto `origin/main`, update it in place with
   `git push --force-with-lease --force-if-includes` and do not open a duplicate replacement PR. Keep PR stacks
   short (`<= 3` deep) and link stacked PRs with `gh stack` (`gh stack link`).
