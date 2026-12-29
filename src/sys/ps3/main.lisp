@@ -108,8 +108,8 @@
 ;; vblank has the FIFO past it (rsx-flip-wait), where the FIFO stood at it in the states before. Version 2: the RSX holds
 ;; how often a flip waited for the display (rsx-display-waits), a byte that was padding: 0 there is a dark display.
 ;; Version 3: the guest's memory has no disc key and no licence in it, which the stage had. Version 4: the RSX holds the
-;; words that its front end has read (rsx-ahead)
-(defconstant ps3-state-version 4)
+;; words that its front end has read (rsx-ahead). Version 5: the RSX holds the tile regions (rsx-tiles)
+(defconstant ps3-state-version 5)
 
 ;;; ---- --watch ADDR[,LEN] (src/sys/ps3/lv2/watch.lisp) -------------------------------------------
 
@@ -421,6 +421,7 @@
   (sys.ps3.lv2::codec-reset)
   (sys.ps3.lv2::jpgdec-loaded)
   (isa.rsx:rsx-state-loaded *gcm-rsx*)
+  (isa.rsx:rsx-shared-reset)             ; what the SPUs did to the surfaces before is the other run's
   (gcm-after-load)
   (ps3-present-forget-uploads)
   ;; guest memory was mapped again, with no shared range: the display memory said again
