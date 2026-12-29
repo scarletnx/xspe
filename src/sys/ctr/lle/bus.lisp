@@ -169,19 +169,59 @@
   (declare (type u8 arm9-p) (type u32 addr))
   (on-bus (arm9-bus-read32 addr) (arm11-bus-read32 pa)))
 
+(declaim (notinline lle-code-changed))
+(defun lle-code-changed (pa)
+  "hook called when RAM at physical PA is written or CP15 invalidates I-cache/MMU; overridden by src/rec/a32.lisp"
+  (declare (type u64 pa) (ignore pa))
+  nil)
+
+(defun lle-code-pa (va)
+  "translate ARM11 VA to physical address in executable RAM (FCRAM, AXI WRAM, VRAM), or #xFFFFFFFFFFFFFFFF"
+  (declare (type u32 va))
+  (let ((pa (lle-va->pa11 va)))
+    (declare (type s64 pa))
+    (if (and (>= pa 0)
+             (or (and (>= pa #x20000000) (< pa #x30000000))
+                 (and (>= pa #x1FF80000) (< pa #x20000000))
+                 (and (>= pa #x18000000) (< pa #x18600000))))
+        (wrap 64 pa)
+        #xFFFFFFFFFFFFFFFF)))
+
+(defun lle-peek (bits va)
+  "read BITS (16 or 32) of ARM11 code at VA without device side effects"
+  (declare (type u32 bits va))
+  (let ((pa (lle-va->pa11 va)))
+    (declare (type s64 pa))
+    (if (< pa 0)
+        0
+        (let ((p (wrap 32 pa)))
+          (declare (type u32 p))
+          (if (= bits 16) (arm11-bus-peek16 p) (arm11-bus-peek32 p))))))
+
+(defun lle-note-ram-write (pa)
+  (declare (type u32 pa))
+  (when (or (and (>= pa #x20000000) (< pa #x30000000))
+            (and (>= pa #x1FF80000) (< pa #x20000000))
+            (and (>= pa #x18000000) (< pa #x18600000)))
+    (lle-code-changed pa))
+  nil)
+
 (defun lle-write8 (arm9-p addr val)
   (declare (type u8 arm9-p val) (type u32 addr))
-  (on-bus (arm9-bus-write8 addr val) (arm11-bus-write8 pa val))
+  (on-bus (progn (arm9-bus-write8 addr val) (lle-note-ram-write addr))
+          (progn (arm11-bus-write8 pa val) (lle-note-ram-write pa)))
   nil)
 
 (defun lle-write16 (arm9-p addr val)
   (declare (type u8 arm9-p) (type u16 val) (type u32 addr))
-  (on-bus (arm9-bus-write16 addr val) (arm11-bus-write16 pa val))
+  (on-bus (progn (arm9-bus-write16 addr val) (lle-note-ram-write addr))
+          (progn (arm11-bus-write16 pa val) (lle-note-ram-write pa)))
   nil)
 
 (defun lle-write32 (arm9-p addr val)
   (declare (type u8 arm9-p) (type u32 addr val))
-  (on-bus (arm9-bus-write32 addr val) (arm11-bus-write32 pa val))
+  (on-bus (progn (arm9-bus-write32 addr val) (lle-note-ram-write addr))
+          (progn (arm11-bus-write32 pa val) (lle-note-ram-write pa)))
   nil)
 
 ;;; ---- isa.a32 Bus Callbacks (XSPE_A32_BUS) ----------------------------------------------
@@ -230,5 +270,11 @@
   nil)
 
 (defun arm-cp15-written (c key v)
-  (declare (type arm c) (type u32 key v) (ignore c key v))
+  (declare (type arm c) (type u32 key v) (ignore c v))
+  ;; the instruction cache dropped (c7,c5 and c7,c7): code that a device wrote. A new map needs nothing: a block's
+  ;; physical page is looked up each time it is entered
+  (let ((op (ash key -4)))
+    (declare (type u32 op))
+    (when (or (= op #x75) (= op #x77))
+      (lle-code-changed #xFFFFFFFFFFFFFFFF)))
   nil)

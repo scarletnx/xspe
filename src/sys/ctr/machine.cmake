@@ -22,7 +22,6 @@ set(XSPE_MACHINE_MODES hle lle)
 # the CPU model: the ARM11 MPCore's ARMv6K with VFPv2 and its CP15 (src/isa/a32/model/arm11.lisp)
 # in HLE; LLE adds the ARM946E-S, CEVA XpertTeak DSP, and reusable src/dev peripherals
 if(XSPE_MODE STREQUAL "lle")
-    set(XSPE_MACHINE_REC)
     list(APPEND XSPE_GUESTS ceva)
     set(XSPE_A32_BUS ON)
     if(DEFINED CACHE{XSPE_A32_MODELS} AND "$CACHE{XSPE_A32_MODELS}" STREQUAL "arm11")

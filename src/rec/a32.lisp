@@ -33,6 +33,7 @@
 ;; else nil: what this glue does differently there is chosen when it is translated
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board (name) (and (find-package :sys.gbads) (find-symbol name :sys.gbads)))
+  (defun rec-ctr-lle (name) (and (find-package :sys.ctr.lle) (find-symbol name :sys.ctr.lle)))
   (defun rec-a32-watch (name)
     (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ngage :sys.zeebo))))
 
@@ -167,6 +168,8 @@
    cycles counted and no device read (PEEK), its line marked (CODE-MARK)"
   (cond ((rec-board "PEEK")
          `(progn (,(rec-board "CODE-MARK") (wrap 32 ,addr)) (,(rec-board "PEEK") ,bits (wrap 32 ,addr))))
+        ((rec-ctr-lle "LLE-PEEK")
+         `(,(rec-ctr-lle "LLE-PEEK") ,bits (wrap 32 ,addr)))
         ((rec-a32-watch "CODE-MARK")
          `(progn (,(rec-a32-watch "CODE-MARK") (wrap 32 ,addr)) (mem-read ,bits ,addr :le)))
         (t `(mem-read ,bits ,addr :le))))
@@ -191,6 +194,57 @@
          (t nil)))))
 
 (define-pure-loads)
+
+;; Privileged A32/T32/T16 instructions that must end their block so the machine's loop immediately sees
+;; unmasked IRQs/FIQs (CPS/CPSIE/CPSID/MSR CPSR_c), WFI/WFE halts (arm-halted), or CP15 cache/map writes.
+;; Derived from each instruction's canonical body rather than hand-coded opcode tables.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun a32-body-uses-p (form syms)
+    (labels ((walk (x)
+               (cond ((or (atom x) (eq (car x) 'quote)) nil)
+                     ((member (car x) '(let let*))
+                      (or (some (lambda (b) (and (consp b) (walk (second b)))) (second x))
+                          (some #'walk (cddr x))))
+                     ((and (symbolp (car x)) (member (car x) syms :test #'eq)) t)
+                     (t (or (walk (car x)) (walk (cdr x)))))))
+      (walk form)))
+  (defun a32-priv-ends-p (insn)
+    (let ((syms (remove nil (list (find-symbol "ARM-HALTED" :isa.a32)
+                                  (find-symbol "ARM-CP15-WRITE" :isa.a32)
+                                  (find-symbol "ARM-CP15-WRITTEN" :isa.a32)
+                                  (find-symbol "ARM-SWITCH-MODE" :isa.a32)
+                                  (find-symbol "ARM-SET-CPSR" :isa.a32)))))
+      (and syms (a32-body-uses-p (isel::insn-canon insn) syms)))))
+
+(defmacro define-a32-priv-ends ()
+  (if (isa.a32::a32-has :privileged)
+      `(defun rec-a32-priv-ends-p (insn)
+         "true when INSN is a privileged A32/T32/T16 instruction (CPS, MSR CPSR_c, WFI/WFE, MCR p15) that ends its block"
+         (declare (type u32 insn))
+         (let ((set (rec-set-of insn)))
+           (case set
+             ,@(loop for (isa . keys) in (core::control-sets 'arm)
+                     for idxs = (sort (loop for i in (isa-insn-list isa)
+                                            when (a32-priv-ends-p i)
+                                              collect (insn-index i))
+                                      #'<)
+                     when idxs
+                       collect `(,(getf keys :code)
+                                 (case (wrap 32 (rec-decode set insn))
+                                   (,idxs t)
+                                   (t nil))))
+             (t nil))))
+      '(defun rec-a32-priv-ends-p (insn)
+         (declare (type u32 insn) (ignore insn))
+         nil)))
+(define-a32-priv-ends)
+
+(defmacro rec-a32-ends-p (insn)
+  "true when INSN ends its block on the GBA/DS board, on a 4 KiB page boundary in CTR LLE, or on a privileged state change"
+  `(or (rec-a32-priv-ends-p ,insn)
+       (rec-board-ends-p ,insn)
+       ,@(when (rec-ctr-lle "LLE-PEEK")
+           `((= (logand (wrap 32 (+ *rec-insn-pc* (rec-insn-bytes ,insn))) #xFFF) 0)))))
 
 (defmacro rec-board-ends-p (insn)
   "on the board of the GBA and the DS: does INSN (at *REC-INSN-PC*), counted, end its block? An interpreted
@@ -386,9 +440,9 @@
 (defmacro define-a32-guest ()
   `(define-rec-sets-guest :a32
      :read rec-code-read :begin rec-idle-begin :refuse-p rec-idle-unknown-p :done rec-idle-note
-     :outside-p rec-board-outside-p :ends-p rec-board-ends-p
+     :outside-p rec-board-outside-p :ends-p rec-a32-ends-p
      :before rec-board-step-before :after rec-board-step-after :counted isa.a32::a32-counted
-     :chain ,(and (not (rec-board "CPU-BLOCK")) (not (rec-a32-watch "*CODE-STORED*")))))
+     :chain ,(and (not (rec-board "CPU-BLOCK")) (not (rec-a32-watch "*CODE-STORED*")) (not (rec-ctr-lle "LLE-PEEK")))))
 
 (define-a32-guest)
 
@@ -400,13 +454,14 @@
 ;; the machine's step (the CPU-STEPS of src/sys/vita/cpu.lisp or src/sys/ctr/cpu.lisp: the ordinary
 ;; instructions at the pc) runs a block (and the blocks its exits link to)
 (defmacro define-cpu-steps ()
-  (let ((name (some (lambda (p) (and (find-package p) (find-symbol "CPU-STEPS" p))) '(:sys.vita :sys.ctr))))
-    (when name
-      `(defun ,name (cpu max)
-         (declare (type arm cpu) (type u64 max))
-         (if (= *rec-enabled* 0)
-             (progn (arm-step cpu) 1)
-             (rec-run-chain cpu max))))))
+  (unless (rec-ctr-lle "LLE-ARM11-BLOCK")
+    (let ((name (some (lambda (p) (and (find-package p) (find-symbol "CPU-STEPS" p))) '(:sys.vita :sys.ctr))))
+      (when name
+        `(defun ,name (cpu max)
+           (declare (type arm cpu) (type u64 max))
+           (if (= *rec-enabled* 0)
+               (progn (arm-step cpu) 1)
+               (rec-run-chain cpu max)))))))
 
 (define-cpu-steps)
 
@@ -653,3 +708,56 @@
        nil)))
 
 (define-board-links)
+
+;;; ---- Nintendo 3DS LLE (src/sys/ctr/lle) on src/rec/sys.lisp ---------------------------------------
+
+(defmacro define-ctr-lle-block ()
+  (when (rec-ctr-lle "LLE-ARM11-BLOCK")
+    (flet ((c (n) (rec-ctr-lle n)))
+      `(progn
+         (define-rec-sys-table :gen-table t :pages 65536)
+
+         (defun ,(c "LLE-CODE-CHANGED") (pa)
+           "invalidate the 4 KiB physical page PA (or all pages when PA is all ones) in the shared sys table"
+           (declare (type u64 pa))
+           (if (= pa #xFFFFFFFFFFFFFFFF)
+               (rec-sys-all-gone)
+               (rec-sys-page-gone pa))
+           nil)
+
+         (defun ,(c "LLE-ARM11-BLOCK") (cpu budget)
+           "run up to BUDGET instructions of ARM11 CPU from a page-verified block -> instructions run (0: step)"
+           (declare (type arm cpu) (type u32 budget))
+           (when (or (= *rec-enabled* 0) (= budget 0)
+                     (/= (arm-halted cpu) 0) (/= (arm-exc cpu) 0)
+                     (/= (arm-irq-line cpu) 0) (/= (arm-fiq-line cpu) 0))
+             (return-from ,(c "LLE-ARM11-BLOCK") 0))
+           (let* ((pc (arm-pc cpu))
+                  (pa (,(c "LLE-CODE-PA") pc)))
+             (declare (type u32 pc) (type u64 pa))
+             (when (= pa #xFFFFFFFFFFFFFFFF)
+               (return-from ,(c "LLE-ARM11-BLOCK") 0))
+             (let* ((key (rec-key cpu))
+                    (gen (rec-sys-page-gen pa))
+                    (slot (rec-slot key)))
+               (declare (type u64 key) (type u32 gen slot))
+               (unless (and (= (host-rec-tag *rec-tag* slot) (wrap 64 (+ key 1)))
+                            (= (aref *rec-sys-pc* slot) pc)
+                            (= (aref *rec-sys-pa* slot) pa)
+                            (= (aref *rec-sys-gen* slot) gen))
+                 (rec-drop key)
+                 (rec-unlink-dropped)
+                 (setq slot (rec-lookup-key pc key))
+                 (setf (aref *rec-sys-pc* slot) pc
+                       (aref *rec-sys-pa* slot) pa
+                       (aref *rec-sys-gen* slot) gen))
+               (let ((n (aref *rec-len* slot)))
+                 (declare (type u32 n))
+                 (if (and (> n 0) (<= n budget))
+                     (let ((ran (host-code-run (aref *rec-entry* slot) cpu)))
+                       (declare (type u32 ran))
+                       (rec-count-run slot ran)
+                       ran)
+                     0)))))))))
+
+(define-ctr-lle-block)

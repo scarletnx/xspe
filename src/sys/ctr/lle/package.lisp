@@ -36,6 +36,7 @@
    #:tmio-read-sector #:tmio-write-sector
    #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
+   #:lle-peek #:lle-code-pa #:lle-code-changed #:lle-arm11-block
    ;; Boot & Execution Loop
 #:lle-reset #:lle-coldboot-reset #:lle-parse-firm #:lle-load-firm-mem
 #:*firm-arm11-entry* #:*firm-arm9-entry*
