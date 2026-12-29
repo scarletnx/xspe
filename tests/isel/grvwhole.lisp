@@ -215,6 +215,7 @@
 (wwords "less a product" ((w 16)) ((a 0 239) (b -32768 32767)) (grv "and" (grv "shr" (grv "sub" w (grv "mul" a b)) (wc 11)) (wc #x1FFFFF)))
 (wwords "one of eight fields of 4 bits" ((w 8)) ((a 0 7)) (grv "and" (grv "shr" w (grv "shl" a (wc 2))) (wc 15)))
 (wwords "two halves put together, and one taken from there" ((w 8) (v 16)) () (grv "shr" (grv "or" (grv "shl" w (wc 16)) (grv "shr" v (wc 16))) (wc 12)))
+(wwords "what is left by a power of 2 that is 1, of a word that no float is" ((w 32)) ((a 0 0)) (grv "and" w (grv "sub" (grv "shl" (wc 1) a) (wc 1))))
 (wwords "what is left by a power of 2" ((w 8)) ((a 0 3)) (grv "and" w (grv "sub" (grv "shl" (wc 128) a) (wc 1))))
 (wwords "a word that is 0" ((w 8)) () (grv "eq" (grv "and" w (wc #x40010000)) (wc 0)))
 (wwords "two words, with a sign" ((w 8) (v 16)) () (grv "slt" w v))
