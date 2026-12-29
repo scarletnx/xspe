@@ -580,6 +580,12 @@
          (declare (type u32 b host-off))
          (aref *rec-fm-ivvalid* (+ (aref *rec-fm-iat* b) (rec-fm-block-index b host-off)))))))
 
+(defconstant +rec-modes-max+ 64 "modes that the table's blocks can have at once; one more, and it is emptied first")
+(declaim (type (simple-array u32 (64)) *rec-modes*) (type u32 *rec-modes-n*))
+(defparameter *rec-modes* (make-array 64 :element-type 'u32 :initial-element 0)
+  "the modes that blocks in the table have (REC-KEY-IN-MODE): [0] is the start's, 0")
+(defparameter *rec-modes-n* 1 "how many of *REC-MODES* there are")
+
 (defun rec-reset ()
   "drop every block, of every table in the region (no other thread running
    or looking up one)"
@@ -598,7 +604,7 @@
   (setq *rec-cleared* (wrap 64 (+ *rec-cleared* *rec-held*)))
   (setq *rec-held* 0 *rec-cells* 0 *rec-cells-once* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1))
         *rec-traces-held* 0 *rec-unlinks-due* 0 *rec-dropped-qn* 0 *rec-dropped-overflow* 0
-        *rec-prelink-qn* 0)
+        *rec-prelink-qn* 0 *rec-modes-n* 1)
   (rec-fm-reset)
   (host-code-reset)
   (rec-reset-others)
@@ -849,21 +855,48 @@
   (setq *rec-stale* 1)
   nil)
 
+;; A block whose guest has a mode that its code changes (guest.lisp, :mode) and that was translated in another than the
+;; start's has the mode in its key's upper half, and bit 0 set, which no aligned address has: a key tells its address,
+;; and no two blocks share one. An address past 32 bits leaves no room: its block is the start mode's in every mode.
+(declaim (inline rec-key-pc rec-key-in-mode))
+(defun rec-key-pc (key)
+  "the address in KEY, a block's of a guest whose instructions are aligned"
+  (declare (type u64 key))
+  (if (= (logand key 1) 0) key (logand key #xFFFFFFFE)))
+(defun rec-key-in-mode (pc mode)
+  "the key of the block at PC in MODE (0: the start's)"
+  (declare (type u64 pc mode))
+  (if (or (= mode 0) (/= (ash pc -32) 0)) pc (logior pc (ash mode 32) 1)))
+
+(defun rec-key-mode-seen (mode)
+  "a block of MODE went into the table (the translation lock held): what drops blocks by their address looks in MODE too.
+   No room for one more mode: every block goes before the next run"
+  (declare (type u32 mode))
+  (dotimes (i *rec-modes-n*)
+    (when (= (aref *rec-modes* i) mode) (return-from rec-key-mode-seen nil)))
+  (if (= *rec-modes-n* +rec-modes-max+)
+      (rec-code-gone)
+      (progn (setf (aref *rec-modes* *rec-modes-n*) mode)
+             (setq *rec-modes-n* (+ *rec-modes-n* 1))))
+  nil)
+
 (defmacro rec-line-from (at ib)
   "the lowest address a block with an instruction at AT or later can start at: a block has at most
    +REC-MAX-INSNS+ instructions of IB bytes"
   `(if (> ,at ,(* ib +rec-max-insns+)) (- ,at ,(* ib (- +rec-max-insns+ 1))) 0))
 
 (defmacro rec-line-blocks ((slot key at bytes ib) &body body)
-  "BODY for each block that holds an instruction of the BYTES bytes at AT, SLOT its slot and KEY its address"
+  "BODY for each block that holds an instruction of the BYTES bytes at AT, SLOT its slot and KEY its key, in the
+   start's mode and in each other there is"
   `(let ((from (rec-line-from ,at ,ib)) (end (wrap 64 (+ ,at ,bytes))))
      (declare (type u64 from end))
-     (loop for ,key of-type u64 from from below end by ,ib
-           do (let ((,slot (rec-slot ,key)))
-                (declare (type u32 ,slot))
-                (when (and (= (host-rec-tag *rec-tag* ,slot) (wrap 64 (+ ,key 1)))
-                           (> (wrap 64 (+ ,key (* ,ib (aref *rec-len* ,slot)))) ,at))
-                  ,@body)))))
+     (loop for pc of-type u64 from from below end by ,ib
+           do (dotimes (m *rec-modes-n*)
+                (let* ((,key (rec-key-in-mode pc (aref *rec-modes* m))) (,slot (rec-slot ,key)))
+                  (declare (type u64 ,key) (type u32 ,slot))
+                  (when (and (= (host-rec-tag *rec-tag* ,slot) (wrap 64 (+ ,key 1)))
+                             (> (wrap 64 (+ pc (* ,ib (aref *rec-len* ,slot)))) ,at))
+                    ,@body))))))
 
 (defmacro define-rec-lines-gone (bytes ib)
   "(REC-CODE-LINE-GONE EA) and (REC-DROP-LINES) for a guest whose program tells of its new code itself, by an
@@ -920,7 +953,7 @@
                    (let ((tag (host-rec-tag *rec-tag* s)))
                      (declare (type u64 tag))
                      (when (> tag 1)
-                       (let* ((pg (logand (- tag 1) #xFFFFFFFFFFFFF000))
+                       (let* ((pg (logand (rec-key-pc (- tag 1)) #xFFFFFFFFFFFFF000))
                               (slo (logior pg (logand sp #xFFF)))
                               (shi (+ pg (ash sp -12))))
                          (declare (type u64 pg slo shi))
@@ -967,9 +1000,9 @@
                          (tag (host-rec-tag *rec-tag* s)))
                     (declare (type u32 s) (type u64 tag))
                     (when (> tag 1)
-                      (let ((key (- tag 1)))
-                        (declare (type u64 key))
-                        (when (and (< key end) (> (wrap 64 (+ key (* ,ib (aref *rec-len* s)))) a))
+                      (let ((pc (rec-key-pc (- tag 1))))
+                        (declare (type u64 pc))
+                        (when (and (< pc end) (> (wrap 64 (+ pc (* ,ib (aref *rec-len* s)))) a))
                           (setq held 1)
                           (return))))))))
          (when (and (= held 0) (> *rec-traces-held* 0))
@@ -981,7 +1014,7 @@
                  (let ((tag (host-rec-tag *rec-tag* s)))
                    (declare (type u64 tag))
                    (when (> tag 1)
-                     (let* ((pg (logand (- tag 1) #xFFFFFFFFFFFFF000))
+                     (let* ((pg (logand (rec-key-pc (- tag 1)) #xFFFFFFFFFFFFF000))
                             (slo (logior pg (logand sp #xFFF)))
                             (shi (+ pg (ash sp -12))))
                        (declare (type u64 pg slo shi))
@@ -1020,10 +1053,10 @@
                           (tag (aref *rec-tag* s)))
                      (declare (type u32 s) (type u64 tag))
                      (when (> tag 1)
-                       (let ((key (- tag 1)))
-                         (declare (type u64 key))
-                         (when (and (< key end) (> (wrap 64 (+ key (* ,ib (aref *rec-len* s)))) at))
-                           (rec-drop key)))))))
+                       (let ((pc (rec-key-pc (- tag 1))))
+                         (declare (type u64 pc))
+                         (when (and (< pc end) (> (wrap 64 (+ pc (* ,ib (aref *rec-len* s)))) at))
+                           (rec-drop (- tag 1))))))))
              (when (> *rec-traces-held* 0)
                (dotimes (j *rec-held*)
                  (let* ((s (aref *rec-held-at* j))
@@ -1033,14 +1066,14 @@
                      (let ((tag (aref *rec-tag* s)))
                        (declare (type u64 tag))
                        (when (> tag 1)
-                         (let* ((key (- tag 1))
-                                (pg (logand key #xFFFFFFFFFFFFF000))
+                         (let* ((pc (rec-key-pc (- tag 1)))
+                                (pg (logand pc #xFFFFFFFFFFFFF000))
                                 (slo (logior pg (logand sp #xFFF)))
                                 (shi (+ pg (ash sp -12))))
-                           (declare (type u64 key pg slo shi))
+                           (declare (type u64 pc pg slo shi))
                            (when (and (< slo end) (> shi at))
-                             (rec-drop key)
-                             (setq low (min low key) high (max high (wrap 64 (+ key ,ib))))))))))))
+                             (rec-drop (- tag 1))
+                             (setq low (min low pc) high (max high (wrap 64 (+ pc ,ib))))))))))))
              (setq low (min low (rec-line-from at ,ib)) high (max high end))))
          (when (< low high)
            (host-code-unlink low high (min *rec-cells* +code-links+))))

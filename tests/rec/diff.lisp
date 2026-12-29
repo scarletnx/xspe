@@ -230,7 +230,21 @@
                   '((fmadd 11 1 2 5) (fmadd 12 1 2 3) (fmadd 13 5 4 3) (fmadd 14 6 6 7) (fmsub 15 6 6 7)
                     (fmsub 16 5 5 3) (fnmadd 17 5 5 5) (fnmadd 18 5 5 3) (fnmsub 19 5 5 5) (fmadds 20 6 6 7)
                     (fnmsubs 21 5 5 5) (fmadds 22 5 4 3) (fsqrt 23 8) (fsqrt 24 1) (fsqrts 25 6) (frsp 26 6)
-                    (frsp 27 4) (fsqrt 28 2) (fnmadds 29 6 6 7) (fnmsubs 30 6 6 7))))))
+                    (frsp 27 4) (fsqrt 28 2) (fnmadds 29 6 6 7) (fnmsubs 30 6 6 7)))
+          ;; one routine called in every rounding mode in turn, three times over: its block is translated once for each
+          ;; (guest.lisp, a guest whose code changes its float mode), each call finds its own, and each quotient and sum
+          ;; is rounded as its mode says; the sums go up from turn to turn, so a call left out shows
+          (append '((mtfsfi 7 0))
+                  (fp-constants '(#x3FF0000000000000 #x4008000000000000 #x3E70000000000001 #x3FF8000000000000))
+                  '((li 4 3) (mtctr 4) (fmr 11 1) (fmr 12 1) (fmr 13 1) (fmr 14 1)
+                    top
+                    (mtfsfi 7 0) (fmr 5 11) (bl each) (fmr 11 5) (mtfsfi 7 1) (fmr 5 12) (bl each) (fmr 12 5)
+                    (mtfsfi 7 2) (fmr 5 13) (bl each) (fmr 13 5) (mtfsfi 7 3) (fmr 5 14) (bl each) (fmr 14 5)
+                    (bdnz top) (b out)
+                    each
+                    (fdivs 6 1 2) (fadds 5 5 6) (fadds 5 5 3) (fmuls 7 6 4) (fmadds 5 7 6 5) (blr)
+                    out
+                    (mffs 15))))))
 
 (defmacro define-programs ()
   (let* ((main (all-programs))

@@ -11,6 +11,7 @@
 ;;;;   3. Cold back-edge pre-linking: a self-looping block runs all iterations on its very first
 ;;;;      entry (cold entered = 1, zero dispatcher round-trips).
 ;;;;   4. Pre-link reverse-edge attachment + rec-drop + rec-unlink-dropped + rec-reset + code rewrite.
+;;;;   5. A program run in the start's float mode and then in another: each mode's blocks link to their own alone.
 
 (in-package :rec)
 
@@ -220,7 +221,26 @@
         (host-newline)
         (when (= s1 0) nil)))
 
-    ;; 5. Code rewrite + rec-reset + re-run
+    ;; 5. One program in two float modes (FPSCR's RN 0 and 1): the second has blocks of its own, made and linked as the
+    ;; first's were. An exit that took the first mode's block for its target would enter fewer
+    (rec-reset)
+    (lk-load *lk-calls* 13)
+    (let ((cold0 0))
+      (declare (type u64 cold0))
+      (host-write-string "two modes: entered")
+      (dotimes (k 4)
+        (lk-init *lk-b*)
+        (setf (ppu-fpscr *lk-b*) (logand k 1))
+        (let* ((e0 (rec-entered))
+               (n (rec-run *lk-b* +none+ 200000))
+               (e (- (rec-entered) e0)))
+          (declare (type u64 e0 e) (type u32 n))
+          (when (= k 0) (setq cold0 e))
+          (unless (and (= n 2505) (= e (if (< k 2) cold0 1))) (setq bad (+ bad 1)))
+          (host-write-string " ") (host-write-udec e)))
+      (host-newline))
+
+    ;; 6. Code rewrite + rec-reset + re-run
     (rec-reset)
     (lk-load *lk-self-v2* 8)
     (lk-init *lk-a*)

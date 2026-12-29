@@ -96,7 +96,7 @@ function(xspe_cbcaot_backend target host)
     if(CB_HAS_VEC)
         list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/vec.lisp ${PROJECT_SOURCE_DIR}/src/rec/space.lisp)
     endif()
-    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp ${_gen_src}
+    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp ${PROJECT_SOURCE_DIR}/src/rec/merge.lisp ${_gen_src}
         ${PROJECT_SOURCE_DIR}/src/rec/block.lisp ${PROJECT_SOURCE_DIR}/src/rec/lcode.lisp
         ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp)
     if(CB_USE_CBCX86)
