@@ -1187,3 +1187,452 @@
                    (core::raise :address-map)
                    ,phys))
             `(let ((,v ,va)) ,phys))))))
+
+;;; ---- fixed-layout guest/wire structures (DEFMEM-STRUCT) -----------------------------------------
+;;;
+;;; DEFSTRUCT stays abstract (the compiler/solver is free to reorder fields, choose SoA/AoS layout,
+;;; or pad for host efficiency). DEFMEM-STRUCT declares an exact, immovable guest/wire memory layout:
+;;; explicit endianness (:order :le / :be), exact field order, explicit padding ((:pad bytes) or
+;;; (:pad-bits bits)), and exact :type bitfields ((unsigned-byte N) / (signed-byte N)).
+;;;
+;;;   (defmem-struct name (&key (order :le) (conc-name ...) (mem :mem) (bit-order :lsb))
+;;;     (field :type (unsigned-byte N) [:order :le|:be])
+;;;     (field :type (signed-byte N)   [:order :le|:be])
+;;;     (:pad bytes)
+;;;     (:pad-bits bits)
+;;;     (:bits (width [:order :le|:be] [:bit-order :lsb|:msb])
+;;;       (field :type ...)
+;;;       (:pad-bits bits) ...))
+;;;
+;;; Expands purely at compile time into inline typed reader functions, setf expanders over
+;;; mem-read/mem-write (or wmem-read/wmem-write) + ldb/dpb, a byte-size constant +<name>-size+,
+;;; a zeroing helper (<conc>zero ea), a coalescing bulk writer (write-<name> ea :field val ...),
+;;; and compile-time layout queries (mem-struct-size, mem-struct-offset, mem-struct-bit-offset).
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *mem-structs* (make-hash-table :test 'eq)
+    "struct symbol -> layout plist recorded by DEFMEM-STRUCT")
+
+  (defun mem-struct-unquote (x)
+    (if (and (consp x) (eq (car x) 'quote) (consp (cdr x)) (null (cddr x)))
+        (second x)
+        x))
+
+  (defun find-mem-struct (name &optional (errorp t))
+    (or (gethash name *mem-structs*)
+        (and errorp (error "DEFMEM-STRUCT: unknown memory struct ~S" name))))
+
+  (defun mem-struct-find-field (info field &optional (errorp t))
+    (let* ((key (if (symbolp field) (symbol-name field) (string-upcase (string field))))
+           (f (find key (getf info :fields)
+                    :key (lambda (e) (symbol-name (getf e :name)))
+                    :test #'string=)))
+      (when (and (null f) errorp)
+        (error "DEFMEM-STRUCT ~S: unknown field ~S (fields: ~{~A~^ ~})"
+               (getf info :name) field
+               (mapcar (lambda (e) (symbol-name (getf e :name))) (getf info :fields))))
+      f))
+
+  (defun mem-struct-parse-order (order)
+    (ecase order
+      ((:le :little) :le)
+      ((:be :big) :be)))
+
+  (defun mem-struct-parse-bit-order (bit-order)
+    (ecase bit-order
+      (:lsb :lsb)
+      (:msb :msb)))
+
+  (defun mem-struct-parse-mem (mem)
+    (ecase mem
+      (:mem :mem)
+      (:wmem :wmem)))
+
+  (defun mem-struct-ea-type (mem-kind)
+    (if (or (eq mem-kind :wmem) (mem-wide-p))
+        '(unsigned-byte 64)
+        '(unsigned-byte 32)))
+
+  (defun mem-struct-parse-type (type)
+    "parse a DEFMEM-STRUCT field :type -> (values width signed-p), with 1 <= width <= 64"
+    (cond
+      ((and (consp type) (= (length type) 2) (integerp (second type)) (<= 1 (second type) 64)
+            (symbolp (first type)) (string= (symbol-name (first type)) "UNSIGNED-BYTE"))
+       (values (second type) nil))
+      ((and (consp type) (= (length type) 2) (integerp (second type)) (<= 1 (second type) 64)
+            (symbolp (first type)) (string= (symbol-name (first type)) "SIGNED-BYTE"))
+       (values (second type) t))
+      ((and (symbolp type) (not (keywordp type)) (>= (length (symbol-name type)) 2)
+            (member (char (symbol-name type) 0) '(#\U #\S))
+            (every #'digit-char-p (subseq (symbol-name type) 1)))
+       (let ((n (parse-integer (subseq (symbol-name type) 1))))
+         (unless (<= 1 n 64)
+           (error "DEFMEM-STRUCT: field type ~S width ~D out of range 1..64" type n))
+         (values n (char= (char (symbol-name type) 0) #\S))))
+      (t (error "DEFMEM-STRUCT: unsupported field type ~S (expected (unsigned-byte N), (signed-byte N), uN, or sN for 1..64)"
+                type))))
+
+  (defun mem-struct-addr-form (ea off mem-kind)
+    (cond ((zerop off) ea)
+          ((eq mem-kind :wmem) `(ldb (byte 64 0) (+ ,ea ,off)))
+          (t `(+ ,ea ,off))))
+
+  (defun mem-struct-unit-read-form (mem-kind ubits ea off order)
+    "read an unsigned UBITS-bit backing unit (multiple of 8, 8..64) at EA+OFF in ORDER"
+    (let ((read-fn (if (eq mem-kind :wmem) 'wmem-read 'mem-read)))
+      (cond
+        ((= ubits 8)
+         `(,read-fn 8 ,(mem-struct-addr-form ea off mem-kind)))
+        ((member ubits '(16 32 64))
+         `(,read-fn ,ubits ,(mem-struct-addr-form ea off mem-kind) ,order))
+        (t
+         (let ((k (floor ubits 8))
+               (wtype (if (<= ubits 32) '(unsigned-byte 32) '(unsigned-byte 64))))
+           `(the (unsigned-byte ,ubits)
+                 (logior
+                   ,@(loop for i below k
+                           for shift = (* 8 (if (eq order :be) (- k 1 i) i))
+                           for byte-expr = `(,read-fn 8 ,(mem-struct-addr-form ea (+ off i) mem-kind))
+                           collect (if (zerop shift)
+                                       `(the ,wtype ,byte-expr)
+                                       `(ash (the ,wtype ,byte-expr) ,shift))))))))))
+
+  (defun mem-struct-unit-write-form (mem-kind ubits ea off order val)
+    "write an unsigned UBITS-bit backing unit (multiple of 8, 8..64) at EA+OFF in ORDER"
+    (let ((write-fn (if (eq mem-kind :wmem) 'wmem-write 'mem-write)))
+      (cond
+        ((= ubits 8)
+         `(,write-fn 8 ,(mem-struct-addr-form ea off mem-kind) ,val))
+        ((member ubits '(16 32 64))
+         `(,write-fn ,ubits ,(mem-struct-addr-form ea off mem-kind) ,val ,order))
+        (t
+         (let ((k (floor ubits 8))
+               (tmp (gensym "U"))
+               (wtype (if (<= ubits 32) '(unsigned-byte 32) '(unsigned-byte 64))))
+           `(let ((,tmp (ldb (byte ,ubits 0) ,val)))
+              (declare (type ,wtype ,tmp))
+              ,@(loop for i below k
+                      for shift = (* 8 (if (eq order :be) (- k 1 i) i))
+                      collect `(,write-fn 8 ,(mem-struct-addr-form ea (+ off i) mem-kind)
+                                          (ldb (byte 8 ,shift) ,tmp)))
+              nil))))))
+
+  (defun mem-struct-field-read-form (mem-kind f ea)
+    (let* ((w (getf f :width))
+           (signed (getf f :signed))
+           (uoff (getf f :byte-offset))
+           (ubits (getf f :unit-bits))
+           (bit-off (getf f :bit-offset))
+           (uord (getf f :order))
+           (raw (mem-struct-unit-read-form mem-kind ubits ea uoff uord))
+           (bits (if (and (= w ubits) (zerop bit-off))
+                     raw
+                     `(ldb (byte ,w ,bit-off) ,raw))))
+      (if signed
+          `(the (signed-byte ,w) (sext ,w ,bits))
+          `(the (unsigned-byte ,w) ,bits))))
+
+  (defun mem-struct-setf-expansion (struct-name field-name ea-form)
+    (let* ((info (find-mem-struct struct-name))
+           (mem-kind (getf info :mem))
+           (f (mem-struct-find-field info field-name))
+           (acc (getf f :accessor))
+           (w (getf f :width))
+           (uoff (getf f :byte-offset))
+           (ubits (getf f :unit-bits))
+           (bit-off (getf f :bit-offset))
+           (uord (getf f :order))
+           (a (gensym "EA"))
+           (v (gensym "V")))
+      (values (list a) (list ea-form) (list v)
+              (if (and (= w ubits) (zerop bit-off))
+                  `(progn ,(mem-struct-unit-write-form mem-kind ubits a uoff uord v) ,v)
+                  (let ((old (gensym "OLD")))
+                    `(let ((,old ,(mem-struct-unit-read-form mem-kind ubits a uoff uord)))
+                       ,(mem-struct-unit-write-form mem-kind ubits a uoff uord
+                                                    `(dpb ,v (byte ,w ,bit-off) ,old))
+                       ,v)))
+              `(,acc ,a))))
+
+  (defun mem-struct-zero-forms (ea total mem-kind)
+    "zero TOTAL bytes at EA using native-order 64/32/16/8-bit writes"
+    (let ((write-fn (if (eq mem-kind :wmem) 'wmem-write 'mem-write))
+          (n64 (floor total 8))
+          (rem (mod total 8))
+          (forms nil)
+          (off 0))
+      (when (> n64 0)
+        (if (<= n64 4)
+            (dotimes (i n64)
+              (push `(,write-fn 64 ,(mem-struct-addr-form ea (* i 8) mem-kind) 0) forms))
+            (let ((idx (gensym "W")))
+              (push `(dotimes (,idx ,n64)
+                       (,write-fn 64
+                                  ,(if (eq mem-kind :wmem)
+                                       `(ldb (byte 64 0) (+ ,ea (ash (the (unsigned-byte 64) ,idx) 3)))
+                                       `(+ ,ea (ash ,idx 3)))
+                                  0))
+                    forms)))
+        (setq off (* n64 8)))
+      (when (>= rem 4)
+        (push `(,write-fn 32 ,(mem-struct-addr-form ea off mem-kind) 0) forms)
+        (incf off 4)
+        (decf rem 4))
+      (when (>= rem 2)
+        (push `(,write-fn 16 ,(mem-struct-addr-form ea off mem-kind) 0) forms)
+        (incf off 2)
+        (decf rem 2))
+      (when (>= rem 1)
+        (push `(,write-fn 8 ,(mem-struct-addr-form ea off mem-kind) 0) forms))
+      (nreverse forms)))
+
+  (defun mem-struct-expand-write (struct-name ea-form kvs)
+    "expand (write-<name> ea :field val ...), coalescing bitfields that share a backing unit"
+    (unless (evenp (length kvs))
+      (error "WRITE-~A: odd number of keyword/value arguments: ~S" (symbol-name struct-name) kvs))
+    (let* ((info (find-mem-struct struct-name))
+           (mem-kind (getf info :mem))
+           (ea-type (mem-struct-ea-type mem-kind))
+           (a (gensym "EA"))
+           (bindings (list (list a ea-form)))
+           (seen nil)
+           (unit-order nil)
+           (unit-groups (make-hash-table :test 'equal)))
+      (loop for tail on kvs by #'cddr
+            do (let* ((key (first tail))
+                      (val-form (second tail))
+                      (f (mem-struct-find-field info key))
+                      (fname (symbol-name (getf f :name)))
+                      (vg (gensym "V"))
+                      (ukey (list (getf f :byte-offset) (getf f :unit-bits) (getf f :order))))
+                 (when (member fname seen :test #'string=)
+                   (error "WRITE-~A: duplicate field ~S" (symbol-name struct-name) key))
+                 (push fname seen)
+                 (push (list vg val-form) bindings)
+                 (unless (gethash ukey unit-groups)
+                   (push ukey unit-order))
+                 (push (cons f vg) (gethash ukey unit-groups))))
+      (let ((writes nil))
+        (dolist (ukey (nreverse unit-order))
+          (destructuring-bind (uoff ubits uord) ukey
+            (let* ((entries (nreverse (gethash ukey unit-groups)))
+                   (first-f (caar entries)))
+              (if (and (null (cdr entries))
+                       (= (getf first-f :width) ubits)
+                       (zerop (getf first-f :bit-offset)))
+                  (push (mem-struct-unit-write-form mem-kind ubits a uoff uord (cdar entries)) writes)
+                  (let ((covered (reduce #'+ entries :key (lambda (e) (getf (car e) :width)))))
+                    (if (= covered ubits)
+                        ;; every bit of the backing unit is written: zero reads, one write
+                        (let ((expr 0))
+                          (dolist (e entries)
+                            (setq expr `(dpb ,(cdr e) (byte ,(getf (car e) :width) ,(getf (car e) :bit-offset)) ,expr)))
+                          (push (mem-struct-unit-write-form mem-kind ubits a uoff uord expr) writes))
+                        ;; partial backing unit: one read, coalesced dpb chain, one write
+                        (let* ((old (gensym "OLD"))
+                               (expr old))
+                          (dolist (e entries)
+                            (setq expr `(dpb ,(cdr e) (byte ,(getf (car e) :width) ,(getf (car e) :bit-offset)) ,expr)))
+                          (push `(let ((,old ,(mem-struct-unit-read-form mem-kind ubits a uoff uord)))
+                                   ,(mem-struct-unit-write-form mem-kind ubits a uoff uord expr))
+                                writes))))))))
+        `(let* ,(nreverse bindings)
+           (declare (type ,ea-type ,a) (ignorable ,a))
+           ,@(nreverse writes)
+           nil))))
+
+  (defun mem-struct-layout (name fields default-order default-bit-order conc-prefix pkg)
+    "compute exact byte/bit offsets of FIELDS -> (values total-bytes field-plists)"
+    (let ((off 0) (open-run nil) (run-bits 0) (run-order nil) (seen nil) (out nil))
+      (labels ((make-acc (fname)
+                 (intern (format nil "~A~A" conc-prefix (symbol-name fname)) pkg))
+               (record-name (fname)
+                 (let ((sn (symbol-name fname)))
+                   (when (member sn seen :test #'string=)
+                     (error "DEFMEM-STRUCT ~S: duplicate field ~S" name fname))
+                   (push sn seen)))
+               (close-run (ubits uord ubit-order)
+                 (unless (and (> ubits 0) (<= ubits 64) (zerop (mod ubits 8)))
+                   (error "DEFMEM-STRUCT ~S: invalid bitfield backing unit width ~D" name ubits))
+                 (dolist (entry (nreverse open-run))
+                   (destructuring-bind (fname w signed cur) entry
+                     (let ((bit-off (if (eq ubit-order :msb) (- ubits cur w) cur)))
+                       (push (list :name fname :accessor (make-acc fname) :width w :signed signed
+                                   :byte-offset off :unit-bits ubits :bit-offset bit-off :order uord)
+                             out))))
+                 (incf off (floor ubits 8))
+                 (setq open-run nil run-bits 0 run-order nil)))
+        (dolist (spec fields)
+          (cond
+            ((and (consp spec) (eq (car spec) :pad))
+             (unless (and (= (length spec) 2) (integerp (second spec)) (> (second spec) 0))
+               (error "DEFMEM-STRUCT ~S: invalid padding ~S (expected (:pad positive-bytes))" name spec))
+             (unless (zerop run-bits)
+               (error "DEFMEM-STRUCT ~S: (:pad ~D) after ~D unaligned bitfield bits (add (:pad-bits ~D))"
+                      name (second spec) run-bits (- 8 (mod run-bits 8))))
+             (incf off (second spec)))
+            ((and (consp spec) (eq (car spec) :pad-bits))
+             (unless (and (= (length spec) 2) (integerp (second spec)) (> (second spec) 0))
+               (error "DEFMEM-STRUCT ~S: invalid bit padding ~S (expected (:pad-bits positive-bits))" name spec))
+             (incf run-bits (second spec))
+             (when (> run-bits 64)
+               (error "DEFMEM-STRUCT ~S: bitfield run exceeds 64 bits (~D bits)" name run-bits))
+             (when (zerop (mod run-bits 8))
+               (close-run run-bits (or run-order default-order) default-bit-order)))
+            ((and (consp spec) (eq (car spec) :bits))
+             (unless (zerop run-bits)
+               (error "DEFMEM-STRUCT ~S: (:bits ...) after ~D unaligned bitfield bits (add (:pad-bits ~D))"
+                      name run-bits (- 8 (mod run-bits 8))))
+             (unless (>= (length spec) 3)
+               (error "DEFMEM-STRUCT ~S: invalid :bits container ~S" name spec))
+             (let* ((hdr (second spec))
+                    (width (if (consp hdr) (first hdr) hdr))
+                    (opts (if (consp hdr) (rest hdr) nil)))
+               (unless (member width '(8 16 24 32 40 48 56 64))
+                 (error "DEFMEM-STRUCT ~S: :bits width ~S must be 8, 16, 24, 32, 40, 48, 56, or 64" name width))
+               (destructuring-bind (&key order bit-order) opts
+                 (let ((uord (if order (mem-struct-parse-order order) default-order))
+                       (ubord (if bit-order (mem-struct-parse-bit-order bit-order) default-bit-order))
+                       (bcur 0)
+                       (bentries nil))
+                   (dolist (bspec (cddr spec))
+                     (cond
+                       ((and (consp bspec) (eq (car bspec) :pad-bits))
+                        (unless (and (= (length bspec) 2) (integerp (second bspec)) (> (second bspec) 0))
+                          (error "DEFMEM-STRUCT ~S: invalid :pad-bits ~S inside :bits" name bspec))
+                        (incf bcur (second bspec)))
+                       ((and (consp bspec) (symbolp (car bspec)) (not (keywordp (car bspec))))
+                        (destructuring-bind (fname &key (type nil type-p)) bspec
+                          (unless type-p
+                            (error "DEFMEM-STRUCT ~S: bitfield ~S missing :type" name fname))
+                          (record-name fname)
+                          (multiple-value-bind (w signed) (mem-struct-parse-type type)
+                            (push (list fname w signed bcur) bentries)
+                            (incf bcur w))))
+                       (t (error "DEFMEM-STRUCT ~S: invalid :bits entry ~S" name bspec))))
+                   (unless (= bcur width)
+                     (error "DEFMEM-STRUCT ~S: :bits (~D) fields sum to ~D bits, expected ~D" name width bcur width))
+                   (dolist (entry (nreverse bentries))
+                     (destructuring-bind (fname w signed cur) entry
+                       (let ((bit-off (if (eq ubord :msb) (- width cur w) cur)))
+                         (push (list :name fname :accessor (make-acc fname) :width w :signed signed
+                                     :byte-offset off :unit-bits width :bit-offset bit-off :order uord)
+                               out))))
+                   (incf off (floor width 8))))))
+            ((and (consp spec) (symbolp (car spec)) (not (keywordp (car spec))))
+             (destructuring-bind (fname &key (type nil type-p) order) spec
+               (unless type-p
+                 (error "DEFMEM-STRUCT ~S: field ~S missing :type" name fname))
+               (record-name fname)
+               (let ((ford (when order (mem-struct-parse-order order))))
+                 (multiple-value-bind (w signed) (mem-struct-parse-type type)
+                   (if (and (zerop run-bits) (member w '(8 16 32 64)))
+                       (progn
+                         (push (list :name fname :accessor (make-acc fname) :width w :signed signed
+                                     :byte-offset off :unit-bits w :bit-offset 0 :order (or ford default-order))
+                               out)
+                         (incf off (floor w 8)))
+                       (progn
+                         (when (and ford run-order (not (eq ford run-order)))
+                           (error "DEFMEM-STRUCT ~S: field ~S :order ~S conflicts with packed bitfield run :order ~S"
+                                  name fname ford run-order))
+                         (when ford (setq run-order ford))
+                         (push (list fname w signed run-bits) open-run)
+                         (incf run-bits w)
+                         (when (> run-bits 64)
+                           (error "DEFMEM-STRUCT ~S: bitfield run exceeds 64 bits (~D bits) at field ~S"
+                                  name run-bits fname))
+                         (when (zerop (mod run-bits 8))
+                           (close-run run-bits (or run-order default-order) default-bit-order))))))))
+            (t (error "DEFMEM-STRUCT ~S: invalid field specification ~S" name spec))))
+        (unless (zerop run-bits)
+          (error "DEFMEM-STRUCT ~S: bitfields do not end on a byte boundary (~D bits; add (:pad-bits ~D))"
+                 name run-bits (- 8 (mod run-bits 8))))
+        (values off (nreverse out))))))
+
+(defmacro defmem-struct (name (&key (order :le) (conc-name nil conc-name-p) (mem :mem) (bit-order :lsb)) &body fields)
+  "declare an exact, immovable guest/wire memory structure NAME with explicit endianness, padding, and bitfields"
+  (unless (and (symbolp name) (not (keywordp name)))
+    (error "DEFMEM-STRUCT: struct name must be a non-keyword symbol, got ~S" name))
+  (let* ((ord (mem-struct-parse-order order))
+         (bord (mem-struct-parse-bit-order bit-order))
+         (mem-kind (mem-struct-parse-mem mem))
+         (pkg (symbol-package name))
+         (prefix (cond ((not conc-name-p) (format nil "~A-" (symbol-name name)))
+                       ((or (null conc-name) (and (stringp conc-name) (zerop (length conc-name)))) "")
+                       (t (string conc-name))))
+         (size-const (intern (format nil "+~A-SIZE+" (symbol-name name)) pkg))
+         (zero-fn (intern (if (zerop (length prefix))
+                              (format nil "~A-ZERO" (symbol-name name))
+                              (format nil "~AZERO" prefix))
+                          pkg))
+         (write-macro (intern (format nil "WRITE-~A" (symbol-name name)) pkg))
+         (ea-type (mem-struct-ea-type mem-kind)))
+    (multiple-value-bind (total-bytes field-plists)
+        (mem-struct-layout name fields ord bord prefix pkg)
+      (let ((info (list :name name :order ord :bit-order bord :mem mem-kind
+                        :size total-bytes :size-const size-const
+                        :zero-fn zero-fn :write-macro write-macro
+                        :fields field-plists))
+            (accessors (mapcar (lambda (f) (getf f :accessor)) field-plists)))
+        `(progn
+           (eval-when (:compile-toplevel :load-toplevel :execute)
+             (setf (gethash ',name *mem-structs*) ',info))
+           (defconstant ,size-const ,total-bytes)
+           (declaim (inline ,zero-fn ,@accessors))
+           ,@(loop for f in field-plists
+                   for acc = (getf f :accessor)
+                   for fname = (getf f :name)
+                   collect `(defun ,acc (ea)
+                              (declare (type ,ea-type ea))
+                              ,(mem-struct-field-read-form mem-kind f 'ea))
+                   collect `(define-setf-expander ,acc (ea)
+                              (mem-struct-setf-expansion ',name ',fname ea)))
+           (defun ,zero-fn (ea)
+             (declare (type ,ea-type ea) (ignorable ea))
+             ,@(mem-struct-zero-forms 'ea total-bytes mem-kind)
+             nil)
+           (defmacro ,write-macro (ea &rest kvs)
+             (mem-struct-expand-write ',name ea kvs))
+           ',name)))))
+
+(defmacro mem-struct-size (name)
+  "total byte size of DEFMEM-STRUCT NAME (compile-time integer constant)"
+  (getf (find-mem-struct (mem-struct-unquote name)) :size))
+
+(defmacro mem-struct-offset (name field)
+  "byte offset of FIELD's backing unit in DEFMEM-STRUCT NAME (compile-time integer constant)"
+  (let* ((info (find-mem-struct (mem-struct-unquote name)))
+         (f (mem-struct-find-field info (mem-struct-unquote field))))
+    (getf f :byte-offset)))
+
+(defmacro mem-struct-bit-offset (name field)
+  "LSB-0 bit offset of FIELD inside its backing unit in DEFMEM-STRUCT NAME (compile-time integer constant)"
+  (let* ((info (find-mem-struct (mem-struct-unquote name)))
+         (f (mem-struct-find-field info (mem-struct-unquote field))))
+    (getf f :bit-offset)))
+
+(defmacro with-mem-struct ((var name ea) &body body)
+  "bind VAR to EA (evaluated once) with struct NAME's address type, and bind local macro
+   (VAR :field) for typed reads, (VAR :field val ...) for coalesced bulk writes, and
+   (VAR :zero) for zeroing (when NAME has no field named ZERO)"
+  (let* ((sname (mem-struct-unquote name))
+         (info (find-mem-struct sname))
+         (ea-type (mem-struct-ea-type (getf info :mem)))
+         (zero-fn (getf info :zero-fn))
+         (write-macro (getf info :write-macro)))
+    `(let ((,var ,ea))
+       (declare (type ,ea-type ,var) (ignorable ,var))
+       (macrolet ((,var (&rest args)
+                    (cond
+                      ((and (consp args) (null (cdr args)))
+                       (let* ((info (find-mem-struct ',sname))
+                              (f (mem-struct-find-field info (car args) nil)))
+                         (cond (f (list (getf f :accessor) ',var))
+                               ((eq (car args) :zero) (list ',zero-fn ',var))
+                               (t (mem-struct-find-field info (car args) t)))))
+                      ((and (consp args) (evenp (length args)))
+                       (list* ',write-macro ',var args))
+                      (t (error "WITH-MEM-STRUCT ~S: expected (:field), (:zero), or (:field val ...), got ~S"
+                                ',sname args)))))
+         ,@body))))
