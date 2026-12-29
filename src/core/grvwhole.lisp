@@ -382,8 +382,7 @@
                    (grv "fadd" under (gw-times top (the s32 (- k from)))))))))))
 
 (defun gw-part-words (x k from count)
-  "GW-PART of X, an AND, OR or XOR (K 0, 1, 2) of two words: by the constant that one of them is there, or of two that have eight bits in
-   common at most"
+  "GW-PART of X, an AND, OR or XOR (K 0, 1, 2) of two words: by the constant that one of them is there, or by the bits that both can have"
   (declare (type u32 x k from count))
   (let* ((a (grv-arg-of x 0)) (b (grv-arg-of x 1)) (mask (- (ash 1 count) 1)))
     (declare (type u32 a b mask))
@@ -414,8 +413,6 @@
           (cond ((or (= p +grv-none+) (= q +grv-none+)) +grv-none+)
                 ((and (= k 0) (= bits 0)) (gw-const 0))
                 ((= bits 0) (setq *gw-l* (+ l l2) *gw-h* (min (+ h h2) (the s64 mask))) (grv "fadd" p q))
-                ;; each bit that is one more
-                ((> (logcount bits) 8) +grv-none+)
                 (t (let ((both (gw-part-shared a b bits from)))
                      (declare (type u32 both))
                      (cond ((or (= both +grv-none+) (= k 0)) both)
@@ -823,8 +820,8 @@
 
 (defun gw-bitwise (x op)
   "X the bitwise OP of its operands: 0 and, 1 or, 2 xor. By a constant, or a choice of them, by its mask; two words by the
-   bits that both can have, eight at most beside those that one of them has always: their sum less those once, or twice,
-   taken off first, as the sum alone can pass the limit"
+   bits that both can have, one by one but those that one of them has always: their sum less those once, or twice, taken off
+   first, as the sum alone can pass the limit"
   (declare (type u32 x op))
   (let* ((a (grv-arg-of x 0)) (b (grv-arg-of x 1)) (y (gw-choice a b op)))
     (declare (type u32 a b y))
@@ -840,7 +837,7 @@
                (of-a (logand bits (aref *grv-p-k1* b))) (of-b (logand bits (aref *grv-p-k1* a) (wrap 32 (lognot of-a))))
                (each (logand bits (wrap 32 (lognot (logior of-a of-b))))))
           (declare (type u32 bits p q of-a of-b each) (type s64 l h l2 h2))
-          (if (> (logcount each) 8)
+          (if (/= (logand each #xFE000000) 0) ; two that may lie below zero
               (gw-keep x (gw-refuse +grv-whole-r-kind+ x) 0 0)
               (let* ((both (gw-both a b each of-a of-b)) (bh *gw-h*))
                 (declare (type u32 both) (type s64 bh))
