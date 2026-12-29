@@ -1289,6 +1289,21 @@
     (chk "ax-lin-s1" (if (<= (abs (- (nth 2 samples) 1000)) 2) 1 0) 1)
     (chk "ax-lin-s2" (if (<= (abs (- (nth 4 samples) 2000)) 2) 1 0) 1)
     (chk "ax-lin-s3" (if (<= (abs (- (nth 6 samples) 3000)) 2) 1 0) 1)
+    ;; Full-scale linear SRC (-32768 <-> 32767 at 0.25x, frac=0.75 must not overflow int32)
+    (wiiu-write32 pcm-ea #x80007FFF) ; -32768, +32767
+    (wiiu-write32 (+ offs-ea 8) 1)   ; end-off = 1 (2-sample loop)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-fpr (cur-cpu)) 1) #x3FD0000000000000) ; 0.25
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-ratio+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    (chk "ax-lin-fs-up75" (if (<= (abs (- (nth 6 samples) 16383)) 2) 1 0) 1)
+    (chk "ax-lin-fs-dn75" (if (<= (abs (- (nth 14 samples) -16385)) 2) 1 0) 1)
+    (wiiu-write32 (+ offs-ea 8) 2)
     (setf (aref (ppu-gpr (cur-cpu)) 3) v)
     (cafe-dispatch (cur-cpu) +cafe-ax-get-voice-loop-count+)
     (chk "ax-loop-cnt" (if (>= (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 2) 1 0) 1)

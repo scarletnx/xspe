@@ -613,7 +613,7 @@
          (setf (aref *ax-v-cur-off* i) (wrap 32 (+ cur 1)))
          (values (the (signed-byte 16) s) 1)))
       (t
-       ;; Nintendo GC/Wii/Wii U 4-bit DSP-ADPCM via core:with-adpcm (dsp): 8-byte frames (header + 14 nibbles)
+       ;; 4-bit DSP-ADPCM through core:with-adpcm (dsp): 8-byte frames (header + 14 nibbles)
        (when (< (logand cur 15) 2)
          (let ((hdr-byte (ash (logand cur #xFFFFFFF0) -1)))
            (declare (type u32 hdr-byte))
@@ -672,7 +672,9 @@
            (s1 (the (signed-byte 32) (aref *ax-v-next* i)))
            (frac (aref *ax-v-frac* i))
            (out (if lin
-                    (+ s0 (the (signed-byte 32) (ash (* (- s1 s0) (the (signed-byte 32) frac)) -16)))
+                    (+ s0 (the (signed-byte 32)
+                               (ash (* (the (signed-byte 64) (- s1 s0))
+                                       (the (signed-byte 64) frac)) -16)))
                     s0))
            (f (+ (the u64 frac) (the u64 step)))
            (whole (wrap 32 (ash f -16))))
