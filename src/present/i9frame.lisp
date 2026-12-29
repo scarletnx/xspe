@@ -198,7 +198,7 @@
   (declare (type u32 w h))
   (setq *i9-shown-w* w *i9-shown-h* h *i9-frames* (+ *i9-frames* 1))
   (setf (pr-frames *present*) *i9-frames*)
-  (present-frame-shown)
+  (frame-shown)
   (when (= *i9-screen* 1)
     (host-scr-show w h))
   nil)

@@ -103,3 +103,12 @@
                                    (return 1))
                                  (setq ,i (+ ,i 2)))))
              (t (setq ,i (+ ,i 1)))))))))
+
+;;; ---- a shown frame -----------------------------------------------------------------------------
+
+(declaim (notinline frame-shown))
+
+(defun frame-shown ()
+  "every presenter calls it where it counts a shown frame. Nothing here, so that a presenter loads alone: the run
+   layer defines it again, for the frame times in the window's title (src/run/machine.lisp)"
+  nil)

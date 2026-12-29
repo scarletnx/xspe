@@ -673,7 +673,7 @@
                         (let ((src (host-dx12p-frame-submit image)))
                           (declare (type s32 src))
                           (setf (pr-frames p) (wrap 32 (+ (pr-frames p) 1)))
-                          (present-frame-shown)
+                          (frame-shown)
                           (progs-advance-submit)
                           (present-end-cmd p)
                           (present-cmd-unlock)

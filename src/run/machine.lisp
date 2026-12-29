@@ -551,7 +551,7 @@
   (setq *title-shown-at* (max now 1))
   nil)
 
-(defun present::present-frame-shown ()
+(defun core:frame-shown ()
   (title-frame-shown (host-real-usec))
   nil)
 
