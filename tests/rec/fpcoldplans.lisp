@@ -13,7 +13,7 @@
     "the floats under test, each with the number of its operands")
   (defparameter *fpcold-plans*
     (car (auto-pair-plans "isa.ppc::ppu -> x86-64, rec_fpcold's instructions" 'isa.ppc::ppu (isel-host :x86)
-                          :names (append (mapcar #'first *fpcold-floats*) '(isa.ppc::addi isa.ppc::lfd isa.ppc::stfd isa.ppc::mffs))
+                          :names (append (mapcar #'first *fpcold-floats*) '(isa.ppc::vmaddfp isa.ppc::addi isa.ppc::lfd isa.ppc::stfd isa.ppc::mffs))
                           :strategy :best :narrow-scalar t)))
   (defun ppu-x86-tilings () *fpcold-plans*)
 
@@ -27,4 +27,11 @@
                                                         (second v))))
                                          (rest (assoc name *fpcold-plans*)))))
                (reduce #'max (mapcar (lambda (v) (count (second v) traps :key #'second :test #'equal)) traps) :initial-value 0))))
-      (loop with nearest = (under 0) for rn below 4 for n = (under rn) collect (if (< n nearest) 0 n)))))
+      (loop with nearest = (under 0) for rn below 4 for n = (under rn) collect (if (< n nearest) 0 n))))
+
+  (defun fpcold-whole-p (name)
+    "has NAME a trapped plan and behind it, under the same guards, one that leaves nothing?"
+    (let ((plans (rest (assoc name *fpcold-plans*))))
+      (flet ((trap (v) (assoc '(:trap) (third v) :test #'equal)))
+        (some (lambda (v) (and (trap v) (some (lambda (u) (and (not (trap u)) (equal (second u) (second v)))) (cdr (member v plans)))))
+              plans)))))

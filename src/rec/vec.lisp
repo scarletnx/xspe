@@ -537,6 +537,34 @@
       (unless (logbitp i *rec-valias-slots*) (setq free (+ free 1))))
     (<= n free)))
 
+(defun rec-valias-tables (there)
+  "the tables where an emitter looks for a guest register's, a state slot's and a constant's alias: the block's (THERE = 1), or none"
+  (declare (type u8 there))
+  (dotimes (k *rec-valias-n*)
+    (let ((g (aref *rec-valias-gpr* k)) (r (if (= there 1) (aref *rec-valias-xmm* k) +no-reg+)))
+      (declare (type u8 g r))
+      (cond ((< g 128) (setf (aref *rec-valias* g) r))
+            ((< g 255) (setf (aref *rec-vslot-reg* (- g 128)) r))
+            (t (setf (aref *rec-vconst-reg* (aref *rec-valias-off* k)) r)))))
+  nil)
+
+(defmacro with-rec-valiases-away (form)
+  "FORM, an emitter's call in the block's cold end (true: its code is written), with the vector aliases stored before it and
+   loaded again behind it: in between their registers are scratch ones, all of the file is"
+  `(let ((slots *rec-valias-slots*) (mask *rec-valias-mask*) (vdirty *rec-vdirty*) (pos *rec-pos*) (written nil))
+     (declare (type u32 slots vdirty pos) (type u64 mask))
+     (when (/= slots 0)
+       (rec-vflush-dirty)
+       (rec-valias-tables 0)
+       (setq *rec-valias-slots* 0 *rec-valias-mask* 0)
+       (setq written ,form)
+       (setq *rec-valias-slots* slots *rec-valias-mask* mask)
+       (rec-valias-tables 1)
+       (if written
+           (rec-vload-hot)
+           (setq *rec-pos* pos *rec-vdirty* vdirty)))
+     written))
+
 (defun rec-vtemp-p (r)
   "is vector register R a temporary (not a vector alias of this block)?"
   (declare (type u8 r))

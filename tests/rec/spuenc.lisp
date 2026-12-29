@@ -290,8 +290,9 @@
 ;;      flushed once on exit; 0 entry loads when write-first via fscrwr);
 ;;      operations whose first plan is in the host's float mode write no flag there: the block's exit stores the slot
 ;;      only when something else wrote it, and each stub of the cold end, unless the exit does, stores the slot itself
-;;      after the plan of every case, or, where that plan finds too few registers free, loads it after the interpreter
-;;      (and stores it before, where the block has written it: the write-first block's fa);
+;;      after the plan of every case; where that plan finds too few registers free, the aliases go to the state around it
+;;      and it has the whole file: the slot is read, written and loaded again (and stored before, where the block has
+;;      written it: the write-first block's fa);
 ;;   2) every VPTERNLOGD [rip+pool], imm8 has exact disp32 at (- after 5) targeting a 16-byte
 ;;      aligned constant in the flushed pool.
 (let* ((fpscr-off (slot-offset spu fpscr))
@@ -373,12 +374,12 @@
                  (isa-encode 'spu 'isa.spu::fa :rt 4 :ra 3 :rb 1)
                  (isa-encode 'spu 'isa.spu::fs :rt 5 :ra 4 :rb 2)
                  (isa-encode 'spu 'isa.spu::fma :rt 6 :ra 5 :rb 1 :rc 2))
-           1 0 4)
+           1 0 10)
   (funcall run-float-blk "float block write-first (fscrwr+fm+fa)"
            (list (isa-encode 'spu 'isa.spu::fscrwr :ra 1)
                  (isa-encode 'spu 'isa.spu::fm :rt 3 :ra 1 :rb 2)
                  (isa-encode 'spu 'isa.spu::fa :rt 4 :ra 3 :rb 2))
-           0 1 2)
+           0 1 4)
   ;; Verify a dirty vector-aliased fpscr written by fscrwr is flushed to memory before a seeded dfa tests it.
   (let ((blk (list (isa-encode 'spu 'isa.spu::fscrwr :ra 1)
                    (isa-encode 'spu 'isa.spu::dfa :rt 3 :ra 4 :rb 5)

@@ -319,8 +319,11 @@
                (let ((c-insn (aref *rec-tcold-insn* k)))
                  (declare (type u64 c-insn))
                  (if (and (= (aref *rec-tcold-kind* k) 1)
-                          (rec-tcold-room-p)
-                          (with-rec-undo (progn) (,cold-exact ,cword-form)))
+                          (rec-tcold-room-p (- nc k 1))
+                          (with-rec-undo (progn)
+                            (or (,cold-exact ,cword-form)
+                                ;; a case that needs more vector registers than the block's aliases leave
+                                (with-rec-valiases-away (,cold-exact ,cword-form)))))
                      (progn
                        (rec-flush-dirty-mask (logand *rec-dirty* (lognot (aref *rec-tcold-post-dirty* k)))
                                              (logand *rec-vdirty* (lognot (aref *rec-tcold-post-vdirty* k))))
@@ -339,9 +342,11 @@
                    *rec-insn-word* saved-word *rec-native-before* saved-nb)))
          nil))))
 
-(defun rec-tcold-room-p ()
-  "does *REC-CODE* and the constant pool have room for one cold-end exact variant plus space stubs and pool?"
-  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 96 (+ *rec-scold-n* 1))
+(defun rec-tcold-room-p (left)
+  "does *REC-CODE* and the constant pool have room for one cold-end exact variant, with the block's vector aliases stored
+   and loaded around it, plus the LEFT trap stubs behind it, space stubs and pool?"
+  (declare (type u32 left))
+  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 32 *rec-valias-n*) (* +rec-tcold-bytes+ left) (* 96 (+ *rec-scold-n* 1))
               15 (* 16 (+ *rec-npool* (rec-pool-insn-room))))
            (length *rec-code*))
        (<= (+ *rec-npool* (rec-pool-insn-room)) +rec-pool-max+)
@@ -356,7 +361,7 @@
    values and reads the next instruction may add"
   (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 2 *rec-probe-room*)))
               (* 96 (+ *rec-scold-n* 1))
-              (* 512 (+ *rec-tcold-n* 3))
+              (* +rec-tcold-bytes+ (+ *rec-tcold-n* +rec-insn-tcolds+))
               15 (* 16 (+ *rec-npool* (rec-pool-insn-room)))
               ;; and the stubs of the block's prefix exits, the next instruction's too (block.lisp)
               (* (rec-prefix-stub-bytes) (+ *rec-prefix-n* *rec-prefix-exit*)))

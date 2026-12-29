@@ -3491,7 +3491,9 @@
                                         (cons pre-dirty 'u64) (cons pre-vdirty 'u32) (cons pre-fp 'u32))
                              (and slow2 (list (cons slow2 'u32))))))
         (values (append (and trap
-                             `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (< *rec-tcold-n* ,(if slow2 63 64))) 1 0))
+                             `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0)
+                                                        (<= (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+))
+                                                   1 0))
                                ,@(and slow2 `((setq ,slow2 0)))
                                (when (= ,use-cold 0) (rec-trap-begin))
                                (setq ,pre-dirty *rec-dirty* ,pre-vdirty *rec-vdirty* ,pre-fp *rec-fp-cur-word*)))
@@ -5260,7 +5262,7 @@
                           (setq ,need-chk 0))
                         (when (/= ,need-chk 0)
                           (setq ,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
-                                                (< (+ *rec-tcold-n* 3) 64))
+                                                (<= (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+))
                                            1 0))
                           (if (= ,tcold 0)
                               (progn
@@ -5295,7 +5297,7 @@
                                    (type u8 ,dyn-on ,need-chk ,tcold) (type u64 ,pd))
                           (when (/= ,need-chk 0)
                             (setq ,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
-                                                  (< (+ *rec-tcold-n* 3) 64))
+                                                  (<= (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+))
                                              1 0))
                             (if (= ,tcold 0)
                                 (progn
