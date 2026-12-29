@@ -57,5 +57,10 @@ if(XSPE_MACHINE STREQUAL "wiiu" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
                 --peek 0x10200000 ${wiiu_out}/overlay/overlay.elf)
         set_tests_properties(wiiu_kit_overlay PROPERTIES FIXTURES_REQUIRED wiiu_mkimg
             PASS_REGULAR_EXPRESSION "peek 10200000 00000000\npeek 10200004 00000008\npeek 10200008 55504441\npeek 1020000C 00000008\npeek 10200010 4F4E4C59\npeek 10200014 FFFFFFFA\npeek 10200018 FFFFFFFA")
+        add_test(NAME wiiu_kit_recmem
+            COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
+                --peek 0x10200000 ${wiiu_out}/overlay/recmem.elf)
+        set_tests_properties(wiiu_kit_recmem PROPERTIES FIXTURES_REQUIRED wiiu_mkimg
+            PASS_REGULAR_EXPRESSION "run: blocks [0-9]+, entered [0-9]+, native [1-9][0-9]+, interpreted [0-3]\n.*peek 10200000 12345678\npeek 10200004 FFFF8001\npeek 10200008 3FC00000\npeek 1020000C 40000000\npeek 10200010 40400000\npeek 10200014 CAFEBABE\npeek 10200018 7C0802A6\npeek 1020001C 11112222")
     endif()
 endif()

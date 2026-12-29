@@ -44,6 +44,62 @@ def lwz(rd, d, ra):
     return (32 << 26) | (rd << 21) | (ra << 16) | (d & 0xFFFF)
 
 
+def stb(rs, d, ra):
+    return (38 << 26) | (rs << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def stbu(rs, d, ra):
+    return (39 << 26) | (rs << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def lbz(rd, d, ra):
+    return (34 << 26) | (rd << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def lbzu(rd, d, ra):
+    return (35 << 26) | (rd << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def sth(rs, d, ra):
+    return (44 << 26) | (rs << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def lha(rd, d, ra):
+    return (42 << 26) | (rd << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def lwzx(rd, ra, rb):
+    return (31 << 26) | (rd << 21) | (ra << 16) | (rb << 11) | (23 << 1)
+
+
+def lfs(frt, d, ra):
+    return (48 << 26) | (frt << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def stfs(frs, d, ra):
+    return (52 << 26) | (frs << 21) | (ra << 16) | (d & 0xFFFF)
+
+
+def psq_l(frt, d, ra, w, i):
+    return (56 << 26) | (frt << 21) | (ra << 16) | ((w & 1) << 15) | ((i & 7) << 12) | (d & 0xFFF)
+
+
+def psq_st(frs, d, ra, w, i):
+    return (60 << 26) | (frs << 21) | (ra << 16) | ((w & 1) << 15) | ((i & 7) << 12) | (d & 0xFFF)
+
+
+def rlwimi(ra, rs, sh, mb, me):
+    return (20 << 26) | (rs << 21) | (ra << 16) | ((sh & 31) << 11) | ((mb & 31) << 6) | ((me & 31) << 1)
+
+
+def bdnz(rel_words):
+    return (16 << 26) | (16 << 21) | ((rel_words * 4) & 0xFFFC)
+
+
+def bl_rel(rel_words):
+    return (18 << 26) | ((rel_words * 4) & 0x03FFFFFC) | 1
+
+
 def mflr(rd):
     return mfspr(rd, 8)
 
@@ -456,6 +512,118 @@ def write_overlay_fixture(out_dir):
         f.write(img)
 
 
+def write_recmem_elf(out_dir):
+    """Build a PowerPC ELF32 exercising Wii U native integer/FPR/PSQ/SPR ops and SMC code-watch."""
+    os.makedirs(out_dir, exist_ok=True)
+    insns = []
+
+    def emit(w):
+        insns.append(w)
+
+    # First word at 0x02000000 is mflr r0 (0x7C0802A6); read back below via code-window load.
+    emit(mflr(0))
+    emit(stwu(1, -32, 1))
+    emit(stw(0, 36, 1))
+    emit(lis(31, 0x1020))
+
+    # Seed MEM2 scratch data: [0x100]=0x12345678, [0x104]=0x8001 (half), [0x108]=1.5f, [0x110..0x114]=(2.0f,3.0f)
+    emit(lis(3, 0x1234))
+    emit(ori(3, 3, 0x5678))
+    emit(stw(3, 0x100, 31))
+    emit(li(3, -32767))  # 0xFFFF8001 -> low 16 bits 0x8001
+    emit(sth(3, 0x104, 31))
+    emit(lis(3, 0x3FC0))
+    emit(stw(3, 0x108, 31))
+    emit(lis(3, 0x4000))
+    emit(stw(3, 0x110, 31))
+    emit(lis(3, 0x4040))
+    emit(stw(3, 0x114, 31))
+
+    # Tight 64-iteration loop hitting native lwz, stw, lbzu, stbu, lwzx, lfs, stfs, psq_l, psq_st, mtctr/bdnz
+    emit(li(3, 64))
+    emit(mtctr(3))
+    emit(li(4, 0x100))
+    emit(addi(5, 31, 0x17F))
+    emit(addi(6, 31, 0x1BF))
+    loop_start = len(insns)
+    emit(lwzx(7, 31, 4))
+    emit(stw(7, 0x120, 31))
+    emit(lbzu(8, 1, 5))
+    emit(stbu(8, 1, 6))
+    emit(lfs(1, 0x108, 31))
+    emit(stfs(1, 0x128, 31))
+    emit(psq_l(2, 0x110, 31, 0, 0))
+    emit(psq_st(2, 0x130, 31, 0, 0))
+    emit(bdnz(loop_start - len(insns)))
+
+    # [0] 0x12345678, [4] 0xFFFF8001 (lha sign-ext), [8] 0x3FC00000 (lfs/stfs), [12..16] 0x40000000 / 0x40400000 (psq)
+    emit(lwz(3, 0x120, 31))
+    emit(stw(3, 0, 31))
+    emit(lha(3, 0x104, 31))
+    emit(stw(3, 4, 31))
+    emit(lwz(3, 0x128, 31))
+    emit(stw(3, 8, 31))
+    emit(lwz(3, 0x130, 31))
+    emit(stw(3, 12, 31))
+    emit(lwz(3, 0x134, 31))
+    emit(stw(3, 16, 31))
+
+    # [20] Overlay arena (0xA0000000) native store + load -> 0xCAFEBABE
+    emit(lis(9, 0xA000))
+    emit(lis(3, 0xCAFE))
+    emit(ori(3, 3, 0xBABE))
+    emit(stw(3, 0, 9))
+    emit(lwz(4, 0, 9))
+    emit(stw(4, 20, 31))
+
+    # [24] Code-window load from 0x02000000 -> 0x7C0802A6 (mflr r0)
+    emit(lis(10, 0x0200))
+    emit(lwz(4, 0, 10))
+    emit(stw(4, 24, 31))
+
+    # [28] Self-modifying code at 0x02000200: call -> 0x1111, patch to li r3, 0x2222, call -> 0x2222 => 0x11112222
+    helper_word = 0x200 // 4
+    emit(bl_rel(helper_word - len(insns)))
+    emit(mr(14, 3))
+    emit(lis(3, 0x3860))
+    emit(ori(3, 3, 0x2222))
+    emit(stw(3, 0x200, 10))
+    emit(bl_rel(helper_word - len(insns)))
+    emit(rlwimi(3, 14, 16, 0, 15))
+    emit(stw(3, 28, 31))
+
+    emit(li(3, 0))
+    emit(lwz(0, 36, 1))
+    emit(addi(1, 1, 32))
+    emit(mtlr(0))
+    emit(blr())
+
+    assert len(insns) <= helper_word
+    while len(insns) < helper_word:
+        insns.append(0x60000000)  # nop
+    # Helper at 0x02000200: li r3, 0x1111; blr
+    insns.append(li(3, 0x1111))
+    insns.append(blr())
+
+    code = b"".join(struct.pack(">I", w) for w in insns)
+    ehdr_sz = 52
+    phdr_sz = 32
+    code_off = ehdr_sz + phdr_sz
+    ehdr = struct.pack(
+        ">4sBBBBB7sHHIIIIIHHHHHH",
+        b"\x7fELF", 1, 2, 1, 0, 0, b"\x00" * 7,
+        2, 20, 1, 0x02000000, ehdr_sz, 0, 0, ehdr_sz, phdr_sz, 1, 0, 0, 0,
+    )
+    phdr = struct.pack(
+        ">IIIIIIII",
+        1, code_off, 0x02000000, 0x02000000, len(code), len(code), 5, 4,
+    )
+    with open(os.path.join(out_dir, "recmem.elf"), "wb") as f:
+        f.write(ehdr)
+        f.write(phdr)
+        f.write(code)
+
+
 def main():
     if len(sys.argv) not in (3, 4):
         sys.exit("usage: mkwiiu.py OUT.rpx OUT.elf [OVERLAY_DIR]")
@@ -464,6 +632,7 @@ def main():
     write_elf(sys.argv[2])
     if len(sys.argv) == 4:
         write_overlay_fixture(sys.argv[3])
+        write_recmem_elf(sys.argv[3])
 
 
 if __name__ == "__main__":
