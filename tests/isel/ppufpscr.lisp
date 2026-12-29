@@ -39,4 +39,10 @@
                        (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))
                 (when (eq name 'isa.ppc::fmuls)
                   (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86)))
-                    (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))))))))))))
+                    (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))))))))))
+    ;; the FPSCR's value holds the result many times over, a fused single's the most: its search and its check work
+    ;; each form out once (WITH-SIMP-MEMO), a tenth of the budget; else either takes more than all of it
+    (let ((*auto-pair-budget* (floor *auto-pair-default-budget* 10)))
+      (multiple-value-bind (plans refusals) (guest-plans isa host :names '(isa.ppc::fmadds) :narrow-scalar t)
+        (format t "fmadds within ~D steps: ~D plans~@[, ~A~]~%" *auto-pair-budget* (length (rest (first plans)))
+                (second (first refusals)))))))
