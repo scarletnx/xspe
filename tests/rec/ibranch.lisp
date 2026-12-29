@@ -45,3 +45,25 @@
                       (ib-word 'isa.a64::blr :rn 1)))
     (setq q (image-step word pc) pc (+ pc 4)))
   (format t "pretranslate #x103000: image ~D #x~X~%" q image-target))
+
+;; What an instruction writes is a DAG: MIX's test reads a value that reads the one before it twice, 40 times over, 2^40
+;; forms as a tree. The fold reads every instruction of its guest, so SIMP's steps go by the forms, not by the tree.
+(defpackage :isa.deep (:use :cl :core))
+(in-package :isa.deep)
+(defstruct (deep (:conc-name deep-))
+  (gpr (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
+  (pc 0 :type (unsigned-byte 32))
+  (npc 4 :type (unsigned-byte 32)))
+(defisa deep :width 16 :endian :big :state deep)
+(defregs deep (gpr :count 8 :width 32 :role :gpr))
+(defcontrol deep :pc (deep-pc cpu) :npc (deep-npc cpu) :addr-width 32 :insn-bytes 2)
+(defmacro mixed (n x)
+  (if (= n 0) x `(let ((x ,x)) (mixed ,(- n 1) (logxor x (ash x -1))))))
+(definsn deep mix "0001 rd:3 ra:3 ......" (let ((x (mixed 40 (reg gpr ra)))) (set-reg gpr rd (if (= x 0) 1 x))))
+
+(in-package :rec)
+(let ((r (core::with-effort (20000) (dv-readings (find-insn 'isa.deep::deep 'isa.deep::mix)))))
+  (format t "a write of 40 levels, each read twice: ~A~%"
+          (cond ((eq r :past-budget) "past 20000 steps")
+                ((assoc '(:reg isa.deep::rd) (first (dv-leaves (second (getf r :base)))) :test #'equal) "read")
+                (t r))))

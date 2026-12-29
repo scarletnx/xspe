@@ -7,4 +7,5 @@ automatic fold, straight and delayed (T NIL)
 #x103020: registers 0 #x0, image 0 #x0
 #x104000: registers 0 #x0, image 0 #x0
 pretranslate #x103000: image 0 #x0
+a write of 40 levels, each read twice: read
 [exit 0]

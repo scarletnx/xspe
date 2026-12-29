@@ -284,8 +284,12 @@
   (defun dv-writes (insn assume)
     "INSN's writes the fold reads (DV-FOLD-WRITE-P, DV-LEAN) under ASSUME where no trap condition holds, latest first,
      and its static guards (the section's header) -> (values writes guards); writes ((:unsupported . :unknown)) where
-     its body is not read"
-    (let* ((isel::*static-test-p* #'isel::static-p)
+     its body is not read. SIMP keeps its answers (a memo of this one walk, as SEARCH-VARIANTS makes one for a
+     search): what a body writes is a DAG, PowerPC's ps_mul with its FPSCR 310 forms, and 246 million as the tree
+     that SIMP walks with no memo"
+    (let* ((isel::*simp-memo* (list nil))
+           (isel::*simp-lane-leaves* (list nil))
+           (isel::*static-test-p* #'isel::static-p)
            (isel::*static-guards* nil)
            (isel::*guarded-effects* (append '("MEM-WRITE" "WMEM-WRITE") isel::*guarded-effects*))
            (pc (getf (find-control (insn-isa insn) nil) :pc))
