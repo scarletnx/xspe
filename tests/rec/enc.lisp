@@ -124,7 +124,9 @@
                        isa.x86::add.r/m32.imm32 isa.x86::mov.r/m64.r64 isa.x86::mov.r/m32.imm32 isa.x86::jmp.rel8))
 
 (defun seeded-p (name)
-  (some #'isel::seed-guard-p (second (second (find name *tilings* :key #'first)))))
+  "does the plan of NAME have a seed that its code tests, not one that its block's key holds (merge.lisp)?"
+  (let ((*rec-mode-p* (assoc :ppu *rec-guest-mode*)))
+    (variant-seed-tests 'isa.ppc::ppu (second (find name *tilings* :key #'first)))))
 
 ;; a variant with trap conditions (isel's (:trap) write: the PowerPC's tw, twi, td, tdi, an auto pair's guest
 ;; being a trap guest; a vector plan's NaN guard, of kind :v128): their TEST or VPTEST and JNE to the

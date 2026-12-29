@@ -1748,10 +1748,12 @@
                  (let* ((now (,mode-now cpu)) (other (/= now mode)))
                    (declare (type u32 now))
                    (when other
+                     (host-console-error 1)
                      (host-write-string "rec: the block at ")
                      (host-write-hex ,(rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest) 8)
                      (host-write-string " was made for mode ") (host-write-hex mode 8)
                      (host-write-string " and entered in mode ") (host-write-hex now 8) (host-newline)
+                     (host-console-error 0)
                      (host-exit-status 3))
                    other))))
          (defun ,ends (insn)
