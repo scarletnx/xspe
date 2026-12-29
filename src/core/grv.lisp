@@ -2410,6 +2410,44 @@
           ((eq type :bool) (values :bool (mapcar (constantly :f32) params)))
           (t (values :f32 (mapcar (constantly :f32) params)))))
 
+  (defun grvxl-denorm-flush-p (fenv)
+    "True when float environment FENV flushes binary32 subnormals (in hardware or software)."
+    (member (getf fenv :denorm) '(:flush :swflush)))
+
+  (defun grvxl-swflush-host (h)
+    "Map an exact hardware-flushing :grv-gpu-float-flush* host keyword H to its software-flushing exact counterpart."
+    (case h
+      (:grv-gpu-float-flush :grv-gpu-float-swflush)
+      (:grv-gpu-float-flush-nofma :grv-gpu-float-swflush-nofma)
+      (:grv-gpu-float-flush-fma32 :grv-gpu-float-swflush-fma32)
+      (:grv-gpu-float-flush-fma64 :grv-gpu-float-swflush-fma64)
+      (:grv-gpu-float-flush-fma :grv-gpu-float-swflush-fma)
+      (otherwise h)))
+
+  (defun grvxl-needs-swflush-p (entry device-modes)
+    "True when translator ENTRY needs software binary32 subnormal flushing at run time."
+    (let ((den (getf (third entry) :denorm)))
+      (or (eq den :swflush)
+          (and (eq den :flush) (not (member :denorm-flush device-modes))))))
+
+  (defun grvxl-host-specs ()
+    "Host specifications (name denorm policy fma) for host-neutral GPU float tile tables."
+    '((:grv-gpu-float :preserve :exact :unset) (:grv-gpu-float-flush :flush :exact :unset)
+      (:grv-gpu-float-swflush :swflush :exact :unset)
+      (:grv-gpu-float-any :preserve :any-nan :unset) (:grv-gpu-float-flush-any :flush :any-nan :unset)
+      (:grv-gpu-float-nofma :preserve :exact nil) (:grv-gpu-float-flush-nofma :flush :exact nil)
+      (:grv-gpu-float-swflush-nofma :swflush :exact nil)
+      (:grv-gpu-float-any-nofma :preserve :any-nan nil) (:grv-gpu-float-flush-any-nofma :flush :any-nan nil)
+      (:grv-gpu-float-fma32 :preserve :exact :f32) (:grv-gpu-float-flush-fma32 :flush :exact :f32)
+      (:grv-gpu-float-swflush-fma32 :swflush :exact :f32)
+      (:grv-gpu-float-any-fma32 :preserve :any-nan :f32) (:grv-gpu-float-flush-any-fma32 :flush :any-nan :f32)
+      (:grv-gpu-float-fma64 :preserve :exact :f64) (:grv-gpu-float-flush-fma64 :flush :exact :f64)
+      (:grv-gpu-float-swflush-fma64 :swflush :exact :f64)
+      (:grv-gpu-float-any-fma64 :preserve :any-nan :f64) (:grv-gpu-float-flush-any-fma64 :flush :any-nan :f64)
+      (:grv-gpu-float-fma :preserve :exact t) (:grv-gpu-float-flush-fma :flush :exact t)
+      (:grv-gpu-float-swflush-fma :swflush :exact t)
+      (:grv-gpu-float-any-fma :preserve :any-nan t) (:grv-gpu-float-flush-any-fma :flush :any-nan t)))
+
   (defun grvxl-modes (fenv)
     "Float modes a module under FENV declares."
     (append (and (eq (getf fenv :nan) :preserve) '(:nan-preserve))
@@ -2436,7 +2474,7 @@
 
   (defun grvxl-f32-exact-op-p (op)
     "True when f32 operation OP preserves non-subnormal invariants without explicit FTZ."
-    (or (member op '(:fabs :fneg))
+    (or (member op '(:fabs :fneg :fdaz))
         (member op '("select" "i2f" "u2f" "h2f" "ftrunc" "ffloor" "fceil" "fround") :test #'equal)))
 
   (defun grvxl-combine-for (isa e combine)
@@ -2562,7 +2600,8 @@
                 grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim
                 grvxl-tex-invalid-p grvxl-array-at-cbank
                 grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
-                grv-gpu-float-kind-sig grvxl-modes grvxl-array-banks grvxl-array-cost
+                grv-gpu-float-kind-sig grvxl-denorm-flush-p grvxl-swflush-host grvxl-needs-swflush-p grvxl-host-specs
+                grvxl-modes grvxl-array-banks grvxl-array-cost
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
                 grv-gpu-int-extra-tiles grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles
                 grv-stage-input-v-p grv-stage-barrier-p grv-tcs-main-uses-ocp-p grv-tess-patch-slot-ok-p grv-stage-out-slot-ok-p)))

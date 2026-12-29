@@ -81,7 +81,7 @@
   (defun grv-gpu-f64-tiles (fenv)
     "Host-neutral binary64 core:grv tiles under FENV (used by double-precision guest ops)."
     (or (cdr (assoc fenv *grv-gpu-f64-tiles* :test #'equal))
-        (let ((flush (eq (getf fenv :denorm) :flush))
+        (let ((flush (grvxl-denorm-flush-p fenv))
               (fma64 (member (getf fenv :fma :unset) '(:unset t :f64)))
               (out nil))
           (flet ((add (op rk params oks body)
@@ -116,9 +116,9 @@
             res))))
 
   (defun grv-gpu-float-body (body params okinds rkind fenv)
-    "Normalize float kind BODY under FENV (:denorm :preserve or :flush) for host-neutral tile matching."
+    "Normalize float kind BODY under FENV (:denorm :preserve, :flush, or :swflush) for host-neutral tile matching."
     (let ((b body))
-      (when (eq (getf fenv :denorm) :flush)
+      (when (grvxl-denorm-flush-p fenv)
         (let ((subs (loop for p in params for k in okinds when (eq k :f32) collect (cons p `(fdaz :f32 ,p)))))
           (when subs (setq b (sublis subs b))))
         (when (eq rkind :f32) (setq b `(fftz :f32 ,b))))
@@ -141,25 +141,26 @@
                            (not (member op '("fpack-unorm8" "funpack-unorm8" "fpow") :test #'string=)))
                   (multiple-value-bind (rk oks) (grv-gpu-float-kind-sig op tp params)
                     (let* ((raw (getf p :body))
-                           (daz-any (and (eq (getf fenv :denorm) :flush)
+                           (flush-p (grvxl-denorm-flush-p fenv)) (sw (eq (getf fenv :denorm) :swflush))
+                           (daz-any (and flush-p
                                          (member op '("ftrunc" "ffloor" "fceil" "fround") :test #'string=)))
                            (body (grv-gpu-float-body raw params (if daz-any '(:u32) oks) rk fenv)))
                       (push (append (list :op op :rkind rk :params params :okinds oks :lanes 1 :body body)
                                     (and daz-any (list :daz-inputs params)))
                             tiles)
-                      ;; Exact int/half -> f32 conversions (and exact grvexp transcendentals) match unflushed under :flush
-                      (when (and (eq (getf fenv :denorm) :flush)
-                                 (member op (if exact-p
-                                                '("i2f" "u2f" "h2f" "frcp" "fsqrt" "frsq" "fex2" "flg2" "fsin" "fcos")
-                                                '("i2f" "u2f" "h2f"))
-                                         :test #'string=))
-                        (let ((raw-norm (canon (apply-gpu-float-rules (float-literals raw)))))
+                      ;; Exact int/half -> f32 conversions (and exact grvexp operations) match unflushed as well. :swflush flushes
+                      ;; each :f32 operand and result, so there frcp, fsqrt, frsq, expanded in integer kinds, take and give words
+                      (when (and flush-p (member op (cond ((not exact-p) '("i2f" "u2f" "h2f"))
+                                                          (sw '("i2f" "u2f" "h2f" "frcp" "fsqrt" "frsq"))
+                                                          (t '("i2f" "u2f" "h2f" "frcp" "fsqrt" "frsq" "fex2" "flg2" "fsin" "fcos")))
+                                                 :test #'string=))
+                        (let ((w (and sw (eql (char op 0) #\f))) (raw-norm (canon (apply-gpu-float-rules (float-literals raw)))))
                           (unless (equal raw-norm body)
-                            (push (list :op op :rkind rk :params params :okinds oks :lanes 1 :body raw-norm) tiles))))
+                            (push (list :op op :rkind (if w :u32 rk) :params params :okinds (if w '(:u32) oks) :lanes 1 :body raw-norm) tiles))))
                       (when (string= op "h2f")
                         (let ((bf '(fcvt :f32 :f16 :rne (bit-field a 0 16))))
                           (push (list :op op :rkind :f32 :params '(a) :okinds '(:u32) :lanes 1 :body bf) tiles)
-                          (when (eq (getf fenv :denorm) :flush)
+                          (when flush-p
                             (push (list :op op :rkind :f32 :params '(a) :okinds '(:u32) :lanes 1
                                         :body (grv-gpu-float-body bf '(a) '(:u32) :f32 fenv))
                                   tiles))))
@@ -180,7 +181,7 @@
                                :body '(if (= c 1) a b))
                          (list :op :bitcast :rkind :u32 :params '(a) :okinds '(:f32) :lanes 1
                                :body 'a))
-                        (and (eq (getf fenv :denorm) :flush)
+                        (and (grvxl-denorm-flush-p fenv)
                              (list (list :op :fdaz :rkind :f32 :params '(a) :okinds '(:f32) :lanes 1
                                          :body '(fdaz :f32 a))))
                         (grv-gpu-f64-tiles fenv)
@@ -359,7 +360,7 @@
   (defun grv-gpu-float-host (fenv &optional (policy :exact))
     "Host table of host-neutral core:grv integer + window + float + texture tiles under FENV and POLICY."
     (check-type policy (member :exact :any-nan))
-    (let ((flush (eq (getf fenv :denorm) :flush))
+    (let ((flush (grvxl-denorm-flush-p fenv))
           (exact-p (eq policy :exact))
           (relax-ffma (case (getf fenv :fma :unset) ((:unset t) nil) (:f32 '(:f64)) (:f64 '(:f32)) (otherwise t)))
           (addr64 (not (eq (getf fenv :fma :unset) :unset))))
@@ -378,16 +379,7 @@
                             (:any-nan (lambda (expr kind)
                                         (grv-gpu-any-nan-alternatives expr kind :flush flush :relax-ffma relax-ffma)))))))
 
-  (dolist (spec '((:grv-gpu-float :preserve :exact :unset) (:grv-gpu-float-flush :flush :exact :unset)
-                  (:grv-gpu-float-any :preserve :any-nan :unset) (:grv-gpu-float-flush-any :flush :any-nan :unset)
-                  (:grv-gpu-float-nofma :preserve :exact nil) (:grv-gpu-float-flush-nofma :flush :exact nil)
-                  (:grv-gpu-float-any-nofma :preserve :any-nan nil) (:grv-gpu-float-flush-any-nofma :flush :any-nan nil)
-                  (:grv-gpu-float-fma32 :preserve :exact :f32) (:grv-gpu-float-flush-fma32 :flush :exact :f32)
-                  (:grv-gpu-float-any-fma32 :preserve :any-nan :f32) (:grv-gpu-float-flush-any-fma32 :flush :any-nan :f32)
-                  (:grv-gpu-float-fma64 :preserve :exact :f64) (:grv-gpu-float-flush-fma64 :flush :exact :f64)
-                  (:grv-gpu-float-any-fma64 :preserve :any-nan :f64) (:grv-gpu-float-flush-any-fma64 :flush :any-nan :f64)
-                  (:grv-gpu-float-fma :preserve :exact t) (:grv-gpu-float-flush-fma :flush :exact t)
-                  (:grv-gpu-float-any-fma :preserve :any-nan t) (:grv-gpu-float-flush-any-fma :flush :any-nan t)))
+  (dolist (spec (grvxl-host-specs))
     (let* ((fenv (append (list :denorm (second spec) :nan :preserve)
                          (unless (eq (fourth spec) :unset) (list :fma (fourth spec)))))
            (h (cons (first spec) (grv-gpu-float-host fenv (third spec)))))
@@ -395,34 +387,43 @@
   (defun grvxl-resolve-host (h)
     "Map legacy per-IR GPU host keywords (:dxil-*, :spv-*) to host-neutral :grv-gpu-* hosts."
     (case h
-      (:dxil-gpu :grv-gpu-mem) (:dxil-float :grv-gpu-float) (:dxil-float-flush :grv-gpu-float-flush)
+      (:dxil-gpu :grv-gpu-mem) (:dxil-float :grv-gpu-float) (:dxil-float-flush :grv-gpu-float-swflush)
+      (:dxil-float-swflush :grv-gpu-float-swflush)
       (:dxil-float-any :grv-gpu-float-any-nofma) (:dxil-float-flush-any :grv-gpu-float-flush-any-nofma)
       (:spv-scalar :grv-gpu-spv) (:spv-float :grv-gpu-float-nofma) (:spv-float-flush :grv-gpu-float-flush-nofma)
+      (:spv-float-swflush :grv-gpu-float-swflush-nofma)
       (:spv-float-any :grv-gpu-float-any-nofma) (:spv-float-flush-any :grv-gpu-float-flush-any-nofma)
       (:spv-float-fma32 :grv-gpu-float-fma32) (:spv-float-flush-fma32 :grv-gpu-float-flush-fma32)
+      (:spv-float-swflush-fma32 :grv-gpu-float-swflush-fma32)
       (:spv-float-any-fma32 :grv-gpu-float-any-fma32) (:spv-float-flush-any-fma32 :grv-gpu-float-flush-any-fma32)
       (:spv-float-fma64 :grv-gpu-float-fma64) (:spv-float-flush-fma64 :grv-gpu-float-flush-fma64)
+      (:spv-float-swflush-fma64 :grv-gpu-float-swflush-fma64)
       (:spv-float-any-fma64 :grv-gpu-float-any-fma64) (:spv-float-flush-any-fma64 :grv-gpu-float-flush-any-fma64)
       (:spv-float-fma :grv-gpu-float-fma) (:spv-float-flush-fma :grv-gpu-float-flush-fma)
+      (:spv-float-swflush-fma :grv-gpu-float-swflush-fma)
       (:spv-float-any-fma :grv-gpu-float-any-fma) (:spv-float-flush-any-fma :grv-gpu-float-flush-any-fma) (otherwise h)))
 
   (defun grvxl-entries (hosts &optional device-modes spv-p)
-    "Resolve HOSTS into (name table fenv policy missing) tuples, filtering by DEVICE-MODES on :spv."
+    "Resolve HOSTS into (name table fenv policy missing) tuples, using :swflush when :denorm-flush is absent."
     (if (not spv-p)
         (loop for raw in hosts
               for h = (grvxl-resolve-host raw)
               for table = (if (keywordp h) (isel-host h) h)
               collect (list h table (getf table :fenv) (or (getf table :policy) :exact) 0))
         (or (loop for raw in hosts
-                  for h = (grvxl-resolve-host raw)
-                  for table = (if (keywordp h) (isel-host h) h)
+                  for h0 = (grvxl-resolve-host raw)
+                  for t0 = (if (keywordp h0) (isel-host h0) h0)
+                  for f0 = (getf t0 :fenv)
+                  for p0 = (or (getf t0 :policy) :exact)
+                  for h = (if (and (eq p0 :exact) (eq (getf f0 :denorm) :flush) (not (member :denorm-flush device-modes)))
+                              (grvxl-swflush-host h0) h0)
+                  for table = (if (eq h h0) t0 (isel-host h))
                   for fenv = (getf table :fenv)
-                  for policy = (or (getf table :policy) :exact)
                   for missing = (set-difference (grvxl-modes fenv) device-modes)
-                  unless (or (and missing (eq policy :exact))
+                  unless (or (and missing (eq p0 :exact))
                              (and (member (getf fenv :fma) '(t :f32)) (not (member :fma device-modes)))
                              (and (member (getf fenv :fma) '(t :f64)) (not (member :fma64 device-modes))))
-                    collect (list h table fenv policy (if missing 1 0)))
+                    collect (list h table fenv p0 (if missing 1 0)))
             (list (list :grv-gpu-spv (isel-host :grv-gpu-spv) nil :exact 0)))))
 
   ;; ---- build time: gpuxl emitter hooks onto core:grv ----------------------------------------------
@@ -722,6 +723,7 @@
                   (progn
                     (when (> *gd-approx* 0)
                       (setf (,(s "RELAXED") x) (max (,(s "RELAXED") x) 1)))
+                    (when (= (,(s "FLOATS") x) 0) (setf (,(s "FLUSH-MISSING") x) 0))
                     (setf (,(s "COUNT") x) nb))))))
         (:spv
          `(let* ((env (,(s "ENV") x))
@@ -811,7 +813,7 @@
            (disc-k (and disc (position (symbol-name disc) slots :key (lambda (s) (symbol-name (car s))) :test #'string=)))
            (dyn-size (let ((st (core::find-stack isa nil))) (if (and (not rdna-p) st) (eval (getf st :size)) 0)))
            (any-nan-envs (loop for e in entries for i from 0 when (eq (fourth e) :any-nan) collect i))
-           (flush-envs (loop for e in entries for i from 0 when (eq (getf (third e) :denorm) :flush) collect i))
+           (flush-envs (loop for e in entries for i from 0 when (grvxl-denorm-flush-p (third e)) collect i))
            (corner-decl (and spv-p (find-if (lambda (d) (getf (cdr d) :storage)) arrays)))
            (corner-storage (and corner-decl (getf (cdr corner-decl) :storage)))
            (corner-set (if corner-decl (getf (cdr corner-decl) :set 1) 1))
@@ -1709,19 +1711,17 @@
                            (,(s "FLOATS") x) 0 (,(s "RELAXED") x) 0 (,(s "BANK-MASK") x) 0
                            (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0 (,(s "SURF-USED") x) 0 (,(s "SURF-WRITTEN") x) 0 (,(s "SURF-DIMS") x) 0 (,(s "WIN-USED") x) 0 (,(s "WIN-WRITTEN") x) 0
                            (,(s "DRY") x) 1 (,(s "GUARD-NODE") x) 0 (,(s "NVARS") x) 0 (,(s "DEPTH") x) 0
+                           (,(s "FLUSH-MISSING") x)
+                           (case (,(s "ENV") x)
+                             ,@(loop for e in entries for k from 0
+                                     collect `(,k ,(if (grvxl-needs-swflush-p e device-modes) 1 0)))
+                             (otherwise 0))
                            ,@(when spv-p
                                `((,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0
                                  (,(s "FALLBACK") x) 0
                                  (,(s "MODES-MISSING") x)
                                  (case (,(s "ENV") x)
                                    ,@(loop for e in entries for k from 0 collect `(,k ,(fifth e)))
-                                   (otherwise 0))
-                                 (,(s "FLUSH-MISSING") x)
-                                 (case (,(s "ENV") x)
-                                   ,@(loop for e in entries for k from 0
-                                           collect `(,k ,(if (and (eq (getf (third e) :denorm) :flush)
-                                                                  (not (member :denorm-flush device-modes)))
-                                                             1 0)))
                                    (otherwise 0))))
                            ,@(when rdna-p `((,(s "VGPRS") x) 1 (,(s "SGPRS") x) 24)))
                      ,@(when spv-p
