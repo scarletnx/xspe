@@ -1747,10 +1747,7 @@
                (carried-active (and carried (guest-predicate-carried-p isa insn)))
                (pass-slots (and own pred (getf pred :pass-slots)))
                (seeds (mapcar #'cdr (remove-if-not #'seed-guard-p guards)))
-               (seed-slots (loop for sd in seeds
-                                 for s = (find-if (lambda (x) (core::same-name-p (car x) (first sd))) (guest-slots isa))
-                                 unless s do (error "the seed ~S: ~A is no slot of ~A" sd (first sd) (core::isa-key isa))
-                                 unless (assoc (car s) sl) collect s)))
+               (seed-slots (seed-slots seeds sl (guest-slots isa))))
           (multiple-value-bind (cname centry cval base-assume)
               (guest-carried-assume pred #'guest-predicate-carried-sym assume)
             (declare (ignore centry))

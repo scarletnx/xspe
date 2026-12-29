@@ -646,7 +646,7 @@
     #:sort-plans-by-insn #:sort-multi-plans-by-insn #:lane-write #:float-literals
     #:field-position #:merge-field-writes #:guest-scratch-registers
     #:join-views #:join-part #:join-part-p #:join-view-fold #:join-view-unfold #:join-view-write
-    #:mentions-slot-p #:seed #:seed-fold #:seed-guard-p #:seeds-read-p #:every-seed-value
+    #:mentions-slot-p #:seed #:seed-fold #:seed-guard-p #:seeds-read-p #:seed-slots #:every-seed-value
     #:state-leaves #:division-by-state-p #:register-count-shift #:modular-width
     #:guest-flag-field-p #:load-delay-place #:guest-mode-field-p #:guest-mode-field-modes
     #:guest-insn-bytes #:guest-default-npc

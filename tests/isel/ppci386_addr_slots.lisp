@@ -165,4 +165,16 @@
           (ppci386-addr-assert (not (eq (car res) :proved))
                                "prove-guest-wide-variant rejects LR in :addr-slots")))))
 
+  ;; a plan for one value of a field is checked with states that hold it
+  (let ((host (isel-host :i386)) (slots (guest-slots 'isa.ppc::ppu :exclude '(fpscr vscr))) (seen 0))
+    (loop for (name . variants) in (guest-plans 'isa.ppc::ppu host :names '(isa.ppc::adde) :seeds '((isa.ppc::xer 29 1 1))
+                                                :slots slots :extra-readers *ppu-extra-readers* :addr-slots *ppu-addr-slots*)
+          do (dolist (v (remove-if-not (lambda (v) (some #'seed-guard-p (second v))) variants))
+               (multiple-value-bind (ok n)
+                   (verify-guest-wide-sampled 'isa.ppc::ppu host name v 32 32 2 32 :slots slots
+                                              :extra-readers *ppu-extra-readers* :addr-slots *ppu-addr-slots*)
+                 (ppci386-addr-assert (and (> n 0) (= ok n)) (format nil "~(~A~) with its seed: ~D/~D" name ok n))
+                 (setq seen (+ seen 1)))))
+    (ppci386-addr-assert (= seen 3) (format nil "3 variants with a seed checked, not ~D" seen)))
+
   (format t "ppci386_addr_slots ok~%"))
