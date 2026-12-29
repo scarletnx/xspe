@@ -123,7 +123,7 @@
 (defconstant +tzram+ #x7C010000)
 (defconstant +tzram-size+ #x10000)
 (defconstant +frame-us+ 16667)
-(defconstant +bpmp-insns-per-us+ 32)
+(defconstant +bpmp-insns-per-us+ 32)              ; a model of speed, not the BPMP's clock
 (defconstant +sd-overlay-base+ #x4000000000)   ; the SD card's write overlay in the wide space
 
 (defmacro def-soc-devs (type ctor &rest names)
@@ -463,12 +463,13 @@
   ;; PLLX_HW_CTRL_CFG (548h) SWCTL (0) set; CLK_SOURCE_DVFS_REF and _SOC (62Ch, 630h) D000_0000h
   (setf (dev-reg *car* #x2F4) 1 (dev-reg *car* #x518) 8 (dev-reg *car* #x548) 1
         (dev-reg *car* #x62C) #xD0000000 (dev-reg *car* #x630) #xD0000000)
-  ;; SOCTHERM (700E_2000h): SENSOR_TEMP1 (088h) and SENSOR_TEMP2 (08Ch) reset to 0460_0460h (UNVERIFIED live boot)
+  ;; SOCTHERM (700E_2000h): SENSOR_TEMP1 (088h) and SENSOR_TEMP2 (08Ch) read 0460_0460h: a guess, no source is known
   (setf (dev-reg *soctherm* #x088) #x04600460
         (dev-reg *soctherm* #x08C) #x04600460)
   ;; MC (7001_9000h): EMEM_CFG (050h) holds DRAM size in MiB (4096 MiB on Switch T210; UNVERIFIED live boot)
   (setf (dev-reg *mc* #x050) (ldb (byte 32 0) (ash *dram-size* -20)))
-  ;; QSPI (7041_0000h): COMMAND1 (000h), TRANS_STATUS (010h), FIFO_STATUS (014h) reset defaults (UNVERIFIED live boot)
+  ;; QSPI (7041_0000h): COMMAND1 (000h), TRANS_STATUS (010h), FIFO_STATUS (014h): the SPI controllers' reset values
+  ;; (dev/soc/tegra/spi.lisp) with CS_SW_VAL (20) clear: a guess, no source of the QSPI's own is known
   (setf (dev-reg *qspi* #x000) #x43C00000
         (dev-reg *qspi* #x010) #x00FF0000
         (dev-reg *qspi* #x014) #x00400005)
