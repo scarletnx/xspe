@@ -40,16 +40,19 @@
         (t (let ((own (cdr (assoc (car x) prices))) (args (mapcar (lambda (y) (mk-price y prices)) (cdr x))))
              (and own (every #'identity args) (+ own (reduce #'+ args)))))))
 
+(defun mk-same-p (parts a b &optional assume)
+  "are A and B equal for all values of PARTS' registers where ASSUME, a test, holds?"
+  (let ((same t))
+    (mk-each parts (lambda (regs)
+                     (when (and (or (null assume) (mk-value assume regs)) (/= (mk-value a regs) (mk-value b regs)))
+                       (setq same nil))))
+    same))
+
 (defun mk-key (what parts bits prices expect)
   "the form for PARTS below 2^BITS at PRICES is EXPECT, and a key"
   (multiple-value-bind (form places price)
       (mode-key-form parts bits (lambda (x) (mk-price x prices))
-                     (lambda (a b assume)
-                       (let ((same t))
-                         (mk-each parts (lambda (regs)
-                                          (when (and (or (null assume) (mk-value assume regs)) (/= (mk-value a regs) (mk-value b regs)))
-                                            (setq same nil))))
-                         same)))
+                     (lambda (a b assume) (mk-same-p parts a b assume)))
     (unless (equal form expect) (error "~A: ~S and not ~S" what form expect))
     (when form
       (let ((of (make-hash-table :test 'equal)) (seen (make-hash-table)))
@@ -84,6 +87,13 @@
   (mk-key "all the rest 0" '((a 6 #b000011 #b111100 0)) 6 plain '(:slot a))
   (mk-key "all the rest constant, one of them 1" '((a 6 #b000011 #b111100 #b100000)) 6 '((logand . 10) (logxor . 5)) '(logxor (:slot a) 32))
   (mk-key "some of the rest constant" '((a 6 #b000011 #b001100 0)) 6 plain '(logand (:slot a) 3))
+  ;; two registers with one constant 1 in the same place: joined it is one 1 still
+  (mk-key "a 1 that both hold" '((a 6 #b000011 #b111100 #b100000) (b 6 #b001100 #b110011 #b100000)) 6 '((logior . 1) (logxor . 1) (logand . 10))
+          '(logxor (logior (:slot a) (:slot b)) 32))
+  ;; a constant that a shift would put past the key's bits stays out
+  (mk-key "a constant out of the key" '((a 6 #b000011 0 0) (b 6 #b000011 #b111100 #b110000)) 4 '((logior . 1) (logxor . 1) (ash . 1) (logand . 2))
+          '(logior (logand (:slot a) 3) (ash (logand (:slot b) 3) 2)))
+  (mk-key "no register" nil 6 plain 0)
   ;; two registers' bits in one place: one of them moves
   (mk-key "one place" '((a 6 #b000011 0 0) (b 6 #b000110 0 0)) 4 plain
           '(logior (logand (:slot a) 3) (ash (logand (:slot b) 6) 1)))
@@ -101,4 +111,18 @@
       (when (mode-key-form parts 6 (constantly 1) (lambda (a b assume) (declare (ignore a b assume)) (/= (incf n) k)))
         (error "a form whose claim ~D of ~D is not proved is taken" k claims))))
   (format t "~D claims, each needed~%" claims))
+;; and each claim refutes what it is there for, which the four others let pass: a part's bits lost, the other's, a bit that
+;; does not count, a number that is not 0 at the start, one past the key's bits
+(let* ((parts '((a 6 #b000011 0 0) (b 6 #b010000 0 #b010000))) (places '((a 3 0) (b 16 0)))
+       (key '(logxor (logior (logand (:slot a) 3) (logand (:slot b) 16)) 16)))
+  (flet ((refuted (form) (loop for (a . b) in (mode-key-claims form places parts 5) for k from 0 unless (mk-same-p parts a b) collect k)))
+    (when (refuted key) (error "claims ~S of a key do not hold" (refuted key)))
+    (loop for form in `((logxor (logior (logand (:slot a) 1) (logand (:slot b) 16)) 16)
+                        (logand (:slot a) 3)
+                        (logxor (logior (logand (:slot a) 7) (logand (:slot b) 16)) 16)
+                        (logxor ,key 8)
+                        (logior ,key (ash (logand (:slot a) 1) 5)))
+          for k from 0
+          unless (equal (refuted form) (list k)) do (error "~S: claims ~S refute it, not ~D alone" form (refuted form) k))
+    (format t "5 forms that are no key, each refuted by its own claim~%")))
 (format t "core_modekey ok~%")

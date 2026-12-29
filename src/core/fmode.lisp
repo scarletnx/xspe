@@ -85,11 +85,24 @@
   "KEY of ISA's float mode NAME (FLOAT-MODE)"
   (getf (float-mode isa name) key))
 
+(defun float-mode-fault (isa slots)
+  "what is wrong with SLOTS, ((slot field...) ...) of ISA's registers: a slot named twice, or (slot field) for bits that
+   the register has not; nil for nothing"
+  (loop for ((slot . fields) . more) on slots
+        for width = (rf-width (regs-file isa slot))
+        when (assoc slot more :test #'same-name-p) return slot
+        do (loop for f in fields
+                 unless (or (eq f t) (and (<= 0 (second f)) (<= 1 (third f)) (<= (+ (second f) (third f)) width)))
+                   do (return-from float-mode-fault (list slot f)))))
+
 (defun float-mode-bits (isa key mode)
   "((slot . mask) ...): what KEY of ISA's float mode, a list for each of the build's modes, says for MODE; nil when it isn't
    declared"
-  (let ((modes (float-mode-key isa key)))
-    (loop for (slot . fields) in (cdr (or (assoc mode modes) (and modes (error "~S's ~S says nothing of ~S" isa key mode))))
+  (let* ((modes (float-mode-key isa key))
+         (slots (cdr (or (assoc mode modes) (and modes (error "~S's ~S says nothing of ~S" isa key mode)))))
+         (fault (float-mode-fault isa slots)))
+    (when fault (error "~S's ~S for ~S: ~S twice, or no bits of that register" isa key mode fault))
+    (loop for (slot . fields) in slots
           collect (cons slot
                         (reduce #'logior
                                 (mapcar (lambda (f)
