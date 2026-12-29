@@ -1,6 +1,6 @@
-random graphs: 550 the same number, 0 different; refused: 14 kind 17 range 19 sign
-near the limit: 469 the same number, 0 different; refused: 17 kind 87 range 27 sign
-on words of 32 bits: 479 the same number, 0 different; refused: 86 kind 28 range 7 sign
+random graphs: 547 the same number, 0 different; refused: 14 kind 21 range 18 sign
+near the limit: 491 the same number, 0 different; refused: 14 kind 80 range 15 sign
+on words of 32 bits: 525 the same number, 0 different; refused: 55 kind 15 range 5 sign
 a sum of 2^24: :same
 a sum of 2^24 + 1: (:range "add")
 a difference down to -2^24: :same
@@ -20,6 +20,9 @@ below without a sign, a number below zero: :same
 both below zero: :same
 a mask by a number: :same
 one of more than 8 bits: (:kind "and")
+one of 10 bits, 8 of them always there: :same
+or, with bits that are always there: :same
+exclusive or, each with bits that are always there: :same
 turned by a number of two bits: :same
 a number below zero, turned by one bit of another: :same
 two words with four bits in common: :same
@@ -38,6 +41,11 @@ the same, exclusive: :same
 0 times a number below zero, which as a float is +0: :same
 the same of a number that has no bit left: :same
 a float's bits as a number: (:kind "fadd")
+down by 0 to 31: :same
+up by 0 to 23: :same
+down by an odd count: :same
+a field of a number below zero, down by 0 to 24: :same
+the same down by 25, where 0 comes in above it: (:sign "shr")
 a field of a word of 30 bits, masked whole and chosen: :same
 24 bits across all four bytes: :same
 its highest 8 with their sign: :same
@@ -50,6 +58,19 @@ a word that is 0: :same
 two words, with a sign: :same
 and without: :same
 a product of 40 bits, of which 32 are grv's: (:range "mul")
+either, with eight bits in common: :same
+both: :same
+one of the two: :same
+either, with nine: (:kind "input")
+two words joined at a byte that a number says, their bits 7 to 11: :same
+their low 24 bits: (:kind "input")
+a bit that one of 32 numbers says, of either: (:kind "input")
+one of eight, high in the word: :same
+one of eight, moved up: :same
+five times a word, its low bits: :same
+seven times a word, twelve bits from the middle: :same
+the bits of it that no float reaches: (:kind "input")
+a word times 4096, which is a shift: :same
 the word itself, which no float is: (:kind "input")
 divisions by a constant: 702 of 702 the same number
 a number below zero divided without its sign: (:sign "udiv")

@@ -9,7 +9,7 @@
 ;;;; +0 for 0, as grv's has (GW-MINUS-ZERO-P).
 ;;;;
 ;;;; Where each number stays, grv knows (GRV-P-BOUNDS: least and greatest, known bits). What does not fit is refused by
-;;;; name and never rounded: *GRV-WHOLE-WHY*, *GRV-WHOLE-WHY-KIND*.
+;;;; name and never rounded: *GRV-WHOLE-WHY*, *GRV-WHOLE-WHY-KIND*, and the node, *GRV-WHOLE-WHY-NODE*.
 ;;;;
 ;;;;   (grv-whole-begin limit)        after GRV-P-BOUNDS: numbers of -LIMIT to LIMIT are exact on the host (2^24)
 ;;;;   (grv-whole-given x y lo hi)    the u32 node X is the number that the float node Y holds, from LO to HI: an input or a
@@ -36,7 +36,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(grv-whole-begin grv-whole-given grv-whole-parts grv-whole-number grv-whole-float grv-whole-test *grv-whole-why* *grv-whole-why-kind*))
+  (export '(grv-whole-begin grv-whole-given grv-whole-parts grv-whole-number grv-whole-float grv-whole-test *grv-whole-why* *grv-whole-why-kind* *grv-whole-why-node*))
 
   (defparameter *grv-whole-words*
     '((+ "fadd") (- "fsub") (* "fmul") (< "flt") (<= "fle") (= "feq") (/= "fne"))
@@ -77,17 +77,18 @@
 (define-grv-tables u32 0
   (*gw-number* :nodes "the float that holds a node's number, its node + 1; 0 not made")
   (*gw-float* :nodes "a node of a float's bits or a test, rewritten, + 1")
-  (*gw-past* :nodes "why a node's number was refused, + 16 times the kind; 0 it was not")
+  (*gw-past* :nodes "why a node's number was refused, + 16 times the node at fault; 0 it was not")
   (*gw-given* :nodes "the parts that the host has a node in, + 1; 0 none"))
 (define-grv-tables s32 0
   (*gw-lo* :nodes "the least that its number is")
   (*gw-hi* :nodes))
-(declaim (type u32 *grv-whole-why* *grv-whole-why-kind*) (type s64 *gw-limit* *gw-l* *gw-h*))
+(declaim (type u32 *grv-whole-why* *grv-whole-why-kind* *grv-whole-why-node*) (type s64 *gw-limit* *gw-l* *gw-h*))
 (defparameter *gw-limit* 16777216)
 (defparameter *gw-l* 0 "the least and the greatest of what was made last")
 (defparameter *gw-h* 0)
 (defparameter *grv-whole-why* 0)
 (defparameter *grv-whole-why-kind* 0)
+(defparameter *grv-whole-why-node* 0)
 
 (defconstant +gw-givens+ 512 "the nodes that a host has in parts")
 (defconstant +gw-parts+ 4096 "the parts remembered: a later one takes an earlier one's place")
@@ -106,13 +107,13 @@
   (declare (type u32 limit))
   (dotimes (i +grv-nodes+) (setf (aref *gw-number* i) 0 (aref *gw-float* i) 0 (aref *gw-past* i) 0 (aref *gw-given* i) 0))
   (dotimes (i +gw-parts+) (setf (aref *gw-part-key* i) 0))
-  (setq *gw-givens* 0 *gw-limit* limit *grv-whole-why* 0 *grv-whole-why-kind* 0)
+  (setq *gw-givens* 0 *gw-limit* limit *grv-whole-why* 0 *grv-whole-why-kind* 0 *grv-whole-why-node* 0)
   nil)
 
 (defun gw-refuse (why x)
   "the graph is refused for the node X -> a number all the same, for the walk to end on"
   (declare (type u32 why x))
-  (when (= *grv-whole-why* 0) (setq *grv-whole-why* why *grv-whole-why-kind* (aref *grv-kind* x)))
+  (when (= *grv-whole-why* 0) (setq *grv-whole-why* why *grv-whole-why-kind* (aref *grv-kind* x) *grv-whole-why-node* x))
   (setq *gw-l* 0 *gw-h* 0)
   (grv "const" :imm 0))
 
@@ -158,15 +159,17 @@
         (t (let ((y (grv-whole-number x)))
              (declare (type u32 y))
              (cond ((= *grv-whole-why* 0) y)
-                   (t (setf (aref *gw-past* x) (+ *grv-whole-why* (* 16 *grv-whole-why-kind*)))
-                      (setq *grv-whole-why* 0 *grv-whole-why-kind* 0)
+                   (t (setf (aref *gw-past* x) (+ *grv-whole-why* (* 16 *grv-whole-why-node*)))
+                      (setq *grv-whole-why* 0 *grv-whole-why-kind* 0 *grv-whole-why-node* 0)
                       +grv-none+))))))
 
 (defun gw-refuse-as (x)
   "refused for what the node X, which GW-TRY had, was refused for"
   (declare (type u32 x))
   (when (= *grv-whole-why* 0)
-    (setq *grv-whole-why* (logand (aref *gw-past* x) 15) *grv-whole-why-kind* (ash (aref *gw-past* x) -4)))
+    (let ((node (ash (aref *gw-past* x) -4)))
+      (declare (type u32 node))
+      (setq *grv-whole-why* (logand (aref *gw-past* x) 15) *grv-whole-why-kind* (aref *grv-kind* node) *grv-whole-why-node* node)))
   (setq *gw-l* 0 *gw-h* 0)
   (grv "const" :imm 0))
 
@@ -244,6 +247,17 @@
            (setq *gw-l* sl *gw-h* (if (>= lo 0) (min sh hi) sh))
            sum))))
 
+(defun gw-mask-below-zero (a b mask)
+  "the bits MASK of A >> B, A a number that may lie below zero, B one that leaves all of those bits: its sign is none of them.
+   +GRV-NONE+ for another A or B"
+  (declare (type u32 a b mask))
+  (let* ((y (gw-try a)) (lo *gw-l*) (hi *gw-h*) (n (if (= y +grv-none+) y (gw-try b))) (l2 *gw-l*) (h2 *gw-h*))
+    (declare (type u32 y n) (type s64 lo hi l2 h2))
+    (if (or (= y +grv-none+) (= n +grv-none+) (>= lo 0) (< l2 0) (> (+ h2 (integer-length mask)) 32))
+        +grv-none+
+        (gw-bits (grv "ffloor" (grv "fmul" y (gw-powers b -1 b)))
+                 (min (ash lo (- l2)) (ash lo (- h2))) (max (ash hi (- l2)) (ash hi (- h2))) 0 mask 33))))
+
 (defun gw-mask (a mask)
   "the number of the bits MASK of the node A; *GW-L*, *GW-H*"
   (declare (type u32 a mask))
@@ -260,7 +274,8 @@
       (cond ((not (grv-const-p b))
              (let ((r (gw-picked (grv-arg-of a 0) b mask)))
                (declare (type u32 r))
-               (when (and (= r +grv-none+) (= (gw-try (grv-arg-of a 0)) +grv-none+)) (setq r (gw-spread (grv-arg-of a 0) b mask)))
+               (when (and (= r +grv-none+) (= (gw-try (grv-arg-of a 0)) +grv-none+)) (setq r (gw-spread (grv-arg-of a 0) b mask a)))
+               (when (= r +grv-none+) (setq r (gw-mask-below-zero (grv-arg-of a 0) b mask)))
                (when (/= r +grv-none+) (return-from gw-mask r))))
             ;; a mask of the bits that the shift has left: the number may lie below zero, its sign is none of them
             ((and (< (grv-imm-of b) 32) (= (ash (the u64 mask) (- (- 32 (the s32 (grv-imm-of b))))) 0))
@@ -367,7 +382,8 @@
                    (grv "fadd" under (gw-times top (the s32 (- k from)))))))))))
 
 (defun gw-part-words (x k from count)
-  "GW-PART of X, an AND, OR or XOR (K 0, 1, 2) of two words: by the constant that one of them is there, or of two that have no bit in common"
+  "GW-PART of X, an AND, OR or XOR (K 0, 1, 2) of two words: by the constant that one of them is there, or of two that have eight bits in
+   common at most"
   (declare (type u32 x k from count))
   (let* ((a (grv-arg-of x 0)) (b (grv-arg-of x 1)) (mask (- (ash 1 count) 1)))
     (declare (type u32 a b mask))
@@ -396,9 +412,32 @@
                (bits (logand (logxor in mask) (logxor in2 mask))))
           (declare (type u32 p q in in2 bits) (type s64 l h l2 h2) (type s32 n))
           (cond ((or (= p +grv-none+) (= q +grv-none+)) +grv-none+)
-                ((/= bits 0) +grv-none+)
-                ((= k 0) (gw-const 0))
-                (t (setq *gw-l* (+ l l2) *gw-h* (min (+ h h2) (the s64 mask))) (grv "fadd" p q)))))))
+                ((and (= k 0) (= bits 0)) (gw-const 0))
+                ((= bits 0) (setq *gw-l* (+ l l2) *gw-h* (min (+ h h2) (the s64 mask))) (grv "fadd" p q))
+                ;; each bit that is one more
+                ((> (logcount bits) 8) +grv-none+)
+                (t (let ((both (gw-part-shared a b bits from)))
+                     (declare (type u32 both))
+                     (cond ((or (= both +grv-none+) (= k 0)) both)
+                           ;; one of them less what both have, before the other is added: no step passes the mask's number
+                           (t (setq p (grv "fsub" p both) *gw-l* 0 *gw-h* (the s64 mask))
+                              (grv "fadd" p (if (= k 1) q (grv "fsub" q both))))))))))))
+
+(defun gw-part-shared (a b bits from)
+  "the number of the bits BITS, counted from bit FROM, that both of the words A and B have: *GW-L*, *GW-H*, or +GRV-NONE+"
+  (declare (type u32 a b bits from))
+  (let ((sum +grv-none+))
+    (declare (type u32 sum))
+    (dotimes (i 24)
+      (when (logbitp i bits)
+        (let* ((p (gw-part a (+ from i) 1)) (q (if (= p +grv-none+) p (gw-part b (+ from i) 1))))
+          (declare (type u32 p q))
+          (when (= q +grv-none+) (return-from gw-part-shared q))
+          (let ((y (gw-times (grv "fmul" p q) (the s32 i))))
+            (declare (type u32 y))
+            (setq sum (if (= sum +grv-none+) y (grv "fadd" sum y)))))))
+    (setq *gw-l* 0 *gw-h* (the s64 bits))
+    sum))
 
 (defun gw-zeros-known (a)
   "the bits of the node A that are 0, by what grv knows, and by what the host's parts say"
@@ -407,6 +446,63 @@
     (declare (type u32 g))
     (logior (aref *grv-p-k0* a)
             (if (and (/= g 0) (< (aref *gw-given-bits* (- g 1)) 32)) (wrap 32 (ash #xFFFFFFFF (aref *gw-given-bits* (- g 1)))) 0))))
+
+(defun gw-part-up (a n from count)
+  "GW-PART of A moved up by N bits"
+  (declare (type u32 a n from count))
+  (let ((end (+ from count)))
+    (declare (type u32 end))
+    (cond ((<= end n) (gw-const 0))
+          ((>= from n) (gw-part a (- from n) count))
+          (t (let ((p (gw-part a 0 (- end n))) (up (- n from)))
+               (declare (type u32 p up))
+               (cond ((= p +grv-none+) p)
+                     (t (setq *gw-l* (ash *gw-l* up) *gw-h* (ash *gw-h* up)) (gw-times p (the s32 up)))))))))
+
+(defun gw-part-times (a b from count)
+  "GW-PART of A times the constant B: A's low bits, those that the part can depend on, times B, where the limit holds that"
+  (declare (type u32 a b from count))
+  (let ((end (+ from count)) (c (wrap 32 (grv-imm-of b))))
+    (declare (type u32 end c))
+    (cond ((= c 0) (gw-const 0))
+          ((= (logand c (- c 1)) 0) (gw-part-up a (- (integer-length c) 1) from count))
+          ((/= (gw-try a) +grv-none+) (gw-part-product a b from count))
+          ((> (+ end (integer-length c)) 24) +grv-none+)
+          (t (let* ((p (gw-part a 0 end)) (lo *gw-l*) (hi *gw-h*))
+               (declare (type u32 p) (type s64 lo hi))
+               (if (= p +grv-none+) p
+                   (gw-run (grv "fmul" p (gw-const (the s64 c))) (* lo (the s64 c)) (* hi (the s64 c)) 0 from count)))))))
+
+(defun gw-part-moved (a b left from count x)
+  "GW-PART of X, A shifted by B, a number of a few values, to the LEFT (1) or to the right (0): the bits that they can be as one number
+   that a power of two moves, where 24 hold them, or a choice among A's parts"
+  (declare (type u32 a b left from count x))
+  (let ((y (gw-try b)) (lo *gw-l*) (hi *gw-h*) (r +grv-none+) (tries 0) (h 0))
+    (declare (type u32 y r tries) (type s64 lo hi h))
+    (when (or (= y +grv-none+) (< lo 0) (> hi 31)) (return-from gw-part-moved +grv-none+))
+    (macrolet ((each (&body body)
+                 `(loop for v of-type u32 from (the u32 lo) to (the u32 hi) do
+                    (when (and (= (logand v (aref *grv-p-k0* b)) 0) (= (logand v (aref *grv-p-k1* b)) (aref *grv-p-k1* b))) ,@body))))
+      (each (incf tries))
+      ;; the lowest bit that it can be, and how many there are up to the highest one
+      (let* ((least (the u32 lo)) (most (the u32 hi)) (at (if (= left 1) (if (> most from) 32 (- from most)) (+ from least)))
+             (all (if (< at 32) (min (+ (- most least) count) (- 32 at)) 0)))
+        (declare (type u32 least most at all))
+        (cond ((and (> tries 4) (> all 0) (<= all 24))
+               (let* ((p (gw-part a at all)) (top *gw-h*))
+                 (declare (type u32 p) (type s64 top))
+                 (when (= p +grv-none+) (return-from gw-part-moved p))
+                 (setq p (grv "ffloor" (grv "fmul" (gw-times p (if (= left 1) (- (the s32 most)) (the s32 least))) (gw-powers b (if (= left 1) 1 -1) x))))
+                 (gw-run p 0 top 0 0 count)))
+              ((> tries 16) +grv-none+)
+              (t (each (let ((p (cond ((= left 1) (gw-part-up a v from count))
+                                      ((>= (+ from v) 32) (gw-const 0))
+                                      (t (gw-part a (+ from v) (min count (- 32 (+ from v))))))))
+                         (declare (type u32 p))
+                         (when (= p +grv-none+) (return-from gw-part-moved p))
+                         (setq h (max h *gw-h*) r (if (= r +grv-none+) p (grv "select" (grv "feq" y (gw-const-of (the s64 v))) p r)))))
+                 (setq *gw-l* 0 *gw-h* h)
+                 r))))))
 
 (defun gw-part-of (x from count)
   "GW-PART of a node that is no number and not in parts, by its kind"
@@ -431,17 +527,14 @@
                    (t (let ((y (grv "fsub" (gw-const mask) p))) (declare (type u32 y)) (setq *gw-l* (- mask h) *gw-h* (- mask l)) y)))))
           ((= k (grv-kind "add")) (gw-part-sum a b 0 from count))
           ((= k (grv-kind "sub")) (gw-part-sum a b 1 from count))
-          ((= k (grv-kind "mul")) (gw-part-product a b from count))
+          ((= k (grv-kind "mul"))
+           (cond ((grv-const-p a) (gw-part-times b a from count))
+                 ((grv-const-p b) (gw-part-times a b from count))
+                 (t (gw-part-product a b from count))))
           ((and (or (= k (grv-kind "shl")) (= k (grv-kind "shr")) (= k (grv-kind "asr"))) (grv-const-p b) (< (the u32 (wrap 32 (grv-imm-of b))) 32))
            (let ((n (wrap 32 (grv-imm-of b))) (end (+ from count)))
              (declare (type u32 n end))
-             (cond ((= k (grv-kind "shl"))
-                    (cond ((<= end n) (gw-const 0))
-                          ((>= from n) (gw-part a (- from n) count))
-                          (t (let ((p (gw-part a 0 (- end n))) (up (- n from)))
-                               (declare (type u32 p up))
-                               (cond ((= p +grv-none+) p)
-                                     (t (setq *gw-l* (ash *gw-l* up) *gw-h* (ash *gw-h* up)) (gw-times p (the s32 up))))))))
+             (cond ((= k (grv-kind "shl")) (gw-part-up a n from count))
                    ((<= (+ end n) 32) (gw-part a (+ from n) count))
                    ((= k (grv-kind "shr")) (if (>= (+ from n) 32) (gw-const 0) (gw-part a (+ from n) (- 32 (+ from n)))))
                    ;; the sign fills what is above
@@ -454,6 +547,7 @@
                                    (if (>= (+ from n) 32)
                                        (grv "fmul" sign (gw-const-of (- (the s64 (ash 1 count)) 1)))
                                        (grv "fadd" p (grv "fmul" sign (gw-const-of (- (the s64 (ash 1 count)) (the s64 (ash 1 have)))))))))))))))
+          ((or (= k (grv-kind "shl")) (= k (grv-kind "shr"))) (gw-part-moved a b (if (= k (grv-kind "shl")) 1 0) from count x))
           (t +grv-none+))))
 
 (defun gw-const-of (v)
@@ -508,21 +602,12 @@
     (setq *gw-l* 0 *gw-h* h)
     sum))
 
-(defun gw-spread (a b mask)
-  "the bits MASK, a run from bit 0, of A >> B, A no number and B of few values: a choice among A's parts, or +GRV-NONE+"
-  (declare (type u32 a b mask))
-  (let ((n (integer-length mask)) (y (gw-try b)) (lo *gw-l*) (hi *gw-h*) (r +grv-none+) (tries 0) (h 0))
-    (declare (type u32 n y r tries) (type s64 lo hi h))
-    (when (or (= y +grv-none+) (< lo 0) (> hi 31) (= n 0) (> n 24) (/= (logand mask (+ mask 1)) 0)) (return-from gw-spread +grv-none+))
-    (loop for v of-type u32 from (the u32 lo) to (the u32 hi) do
-      (when (and (= (logand v (aref *grv-p-k0* b)) 0) (= (logand v (aref *grv-p-k1* b)) (aref *grv-p-k1* b)))
-        (let ((p (gw-part a v (min n (- 32 v)))))
-          (declare (type u32 p))
-          (incf tries)
-          (when (or (= p +grv-none+) (> tries 16)) (return-from gw-spread +grv-none+))
-          (setq h (max h *gw-h*) r (if (= r +grv-none+) p (grv "select" (grv "feq" y (gw-const-of (the s64 v))) p r))))))
-    (setq *gw-l* 0 *gw-h* h)
-    r))
+(defun gw-spread (a b mask x)
+  "the bits MASK, a run from bit 0, of X, A >> B, A no number and B of few values, or +GRV-NONE+"
+  (declare (type u32 a b mask x))
+  (let ((n (integer-length mask)))
+    (declare (type u32 n))
+    (if (or (= n 0) (> n 24) (/= (logand mask (+ mask 1)) 0)) +grv-none+ (gw-part-moved a b 0 0 n x))))
 
 (defun gw-halves-test (x a b op signed)
   "X the test OP (0 =, 1 /=, 2 <, 3 <=) of A and B, one of which is no number: by their halves of 16 bits, the upper ones SIGNED or not"
@@ -539,22 +624,41 @@
                  (declare (type u32 p q))
                  (grv "bor" (grv "flt" p q) (grv "band" (grv "feq" ha hb) (if (= op 2) (grv "flt" la lb) (grv "fle" la lb))))))))))
 
+(defun gw-powers-by-bits (b y hi sign)
+  "2^Y, or 2^-Y with SIGN -1, Y the number of the node B, 0 to HI: a factor for each bit that is in it, from the highest down"
+  (declare (type u32 b y) (type s64 hi) (type s32 sign))
+  (let ((r +grv-none+) (rest y))
+    (declare (type u32 r rest))
+    (loop for i of-type s32 from 4 downto 0 do
+      (let* ((v (the u32 (ash 1 i))) (p (gw-power (* sign (the s32 v)))))
+        (declare (type u32 v p))
+        (when (and (>= hi (the s64 v)) (= (logand v (aref *grv-p-k0* b)) 0))
+          (if (/= (logand v (aref *grv-p-k1* b)) 0)
+              (setq rest (grv "fsub" rest (gw-const (the s64 v))))
+              (let ((c (grv "fle" (gw-const (the s64 v)) rest)))
+                (declare (type u32 c))
+                (setq rest (grv "select" c (grv "fsub" rest (gw-const (the s64 v))) rest) p (grv "select" c p (gw-power 0)))))
+          (setq r (if (= r +grv-none+) p (grv "fmul" r p))))))
+    (if (= r +grv-none+) (gw-power 0) r)))
+
 (defun gw-powers (b sign x)
-  "2^B, or 2^-B with SIGN -1, B a node of few values: a choice among them"
+  "2^B, or 2^-B with SIGN -1, B a node of 0 to 31: a choice among the few that it can be, or by its bits where that is less work"
   (declare (type u32 b x) (type s32 sign))
-  (let* ((y (grv-whole-number b)) (lo *gw-l*) (hi *gw-h*) (r +grv-none+) (count 0))
-    (declare (type u32 y r count) (type s64 lo hi))
-    (if (or (< lo 0) (> hi 31))
-        (gw-refuse +grv-whole-r-count+ x)
-        (progn
-          (loop for v of-type u32 from (the u32 lo) to (the u32 hi) do
-            ;; those that B's known bits allow
-            (when (and (= (logand v (aref *grv-p-k0* b)) 0) (= (logand v (aref *grv-p-k1* b)) (aref *grv-p-k1* b)))
-              (incf count)
-              (let ((p (gw-power (* sign (the s32 v)))))
-                (declare (type u32 p))
-                (setq r (if (= r +grv-none+) p (grv "select" (grv "feq" y (gw-const (the s64 v))) p r))))))
-          (if (or (= count 0) (> count 16)) (gw-refuse +grv-whole-r-count+ x) r)))))
+  (let* ((y (grv-whole-number b)) (lo *gw-l*) (hi *gw-h*) (r +grv-none+) (count 0) (bits 0))
+    (declare (type u32 y r count bits) (type s64 lo hi))
+    (when (or (< lo 0) (> hi 31)) (return-from gw-powers (gw-refuse +grv-whole-r-count+ x)))
+    (macrolet ((each (&body body)
+                 ;; those that B's known bits allow
+                 `(loop for v of-type u32 from (the u32 lo) to (the u32 hi) do
+                    (when (and (= (logand v (aref *grv-p-k0* b)) 0) (= (logand v (aref *grv-p-k1* b)) (aref *grv-p-k1* b))) ,@body))))
+      (each (incf count) (setq bits (logior bits v)))
+      ;; a choice is a test and a select for each but one; a bit is a test, a difference, two selects and a product
+      (cond ((= count 0) (gw-refuse +grv-whole-r-count+ x))
+            ((> (* 2 (- count 1)) (* 5 (logcount bits))) (gw-powers-by-bits b y hi sign))
+            (t (each (let ((p (gw-power (* sign (the s32 v)))))
+                       (declare (type u32 p))
+                       (setq r (if (= r +grv-none+) p (grv "select" (grv "feq" y (gw-const (the s64 v))) p r)))))
+               r)))))
 
 (defun gw-rest (x a b signed)
   "X the word A, which is no number, shifted to the right by B: the bits that are left, SIGNED (1) or not"
@@ -660,6 +764,21 @@
     (setq *gw-l* 0 *gw-h* h)
     (the u32 (if (= sum +grv-none+) (gw-const 0) sum))))
 
+(defun gw-both (a b each of-a of-b)
+  "the number of the bits that A and B both have: EACH, where neither is known; OF-A, A's where B's are 1; OF-B, B's where A's are 1"
+  (declare (type u32 a b each of-a of-b))
+  (let ((sum (if (and (= each 0) (/= (logior of-a of-b) 0)) +grv-none+ (gw-shared a b each))) (h (if (= each 0) 0 *gw-h*)))
+    (declare (type u32 sum) (type s64 h))
+    (dotimes (k 2)
+      (let ((m (if (= k 0) of-a of-b)))
+        (declare (type u32 m))
+        (when (/= m 0)
+          (let ((y (gw-mask (if (= k 0) a b) m)))
+            (declare (type u32 y))
+            (setq h (+ h *gw-h*) sum (if (= sum +grv-none+) y (grv "fadd" sum y)))))))
+    (setq *gw-l* 0 *gw-h* h)
+    sum))
+
 (defun gw-over-power (p)
   "1 / P, P a node that is a power of 2 whatever it is: a constant, a choice of such, one moved up by a number of few values; else
    +GRV-NONE+"
@@ -704,8 +823,8 @@
 
 (defun gw-bitwise (x op)
   "X the bitwise OP of its operands: 0 and, 1 or, 2 xor. By a constant, or a choice of them, by its mask; two words by the
-   bits that both can have, eight at most: their sum less those once, or twice, taken off first, as the sum alone can pass
-   the limit"
+   bits that both can have, eight at most beside those that one of them has always: their sum less those once, or twice,
+   taken off first, as the sum alone can pass the limit"
   (declare (type u32 x op))
   (let* ((a (grv-arg-of x 0)) (b (grv-arg-of x 1)) (y (gw-choice a b op)))
     (declare (type u32 a b y))
@@ -716,11 +835,14 @@
     (if (/= y +grv-none+)
         (gw-real x y *gw-l* *gw-h*)
         (let* ((bits (logand (wrap 32 (lognot (gw-zeros a))) (wrap 32 (lognot (gw-zeros b))))) (p (grv-whole-number a)) (l *gw-l*) (h *gw-h*)
-               (q (grv-whole-number b)) (l2 *gw-l*) (h2 *gw-h*))
-          (declare (type u32 bits p q) (type s64 l h l2 h2))
-          (if (> (logcount bits) 8)
+               (q (grv-whole-number b)) (l2 *gw-l*) (h2 *gw-h*)
+               ;; where one of them is 1 whatever it is, the other's bit as it stands
+               (of-a (logand bits (aref *grv-p-k1* b))) (of-b (logand bits (aref *grv-p-k1* a) (wrap 32 (lognot of-a))))
+               (each (logand bits (wrap 32 (lognot (logior of-a of-b))))))
+          (declare (type u32 bits p q of-a of-b each) (type s64 l h l2 h2))
+          (if (> (logcount each) 8)
               (gw-keep x (gw-refuse +grv-whole-r-kind+ x) 0 0)
-              (let* ((both (gw-shared a b bits)) (bh *gw-h*))
+              (let* ((both (gw-both a b each of-a of-b)) (bh *gw-h*))
                 (declare (type u32 both) (type s64 bh))
                 (cond ((= op 0) (gw-real x both 0 bh))
                       ((= bits 0) (gw-real x (grv "fadd" p q) (+ l l2) (+ h h2)))
