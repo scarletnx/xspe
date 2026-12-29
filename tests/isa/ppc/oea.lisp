@@ -122,7 +122,17 @@
           (ppc-translate cpu #x8FFFFFFC 0) (ppc-translate cpu #x90000000 0) (ppc-translate cpu #x80003100 1)
           (ppc-translate cpu #xC0000000 1))
   (setf (ppu-msr cpu) #x4030)
-  (format t " user: ~X, Vp clear: ~X~%" (ppc-translate cpu #x80001234 0) (ppc-translate cpu #xC0001234 0)))
+  (format t " user: ~X, Vp clear: ~X~%" (ppc-translate cpu #x80001234 0) (ppc-translate cpu #xC0001234 0))
+  ;; Segment-hint cache updates, ppc-translate-or-ea fallback, and live re-validation on direct SPR remap
+  (setf (ppu-msr cpu) #x30)
+  (format t " hints: seg8=~D segC=~D segE=~D, or-ea hit=~X miss=~X~%"
+          (aref (ppu-dbat-hint cpu) 8) (aref (ppu-dbat-hint cpu) 12) (aref (ppu-dbat-hint cpu) 14)
+          (ppc-translate-or-ea cpu #xCC003000 0) (ppc-translate-or-ea cpu #x90001234 0))
+  (setf (aref (ppu-spr cpu) 538) #xC0001FFE (aref (ppu-spr cpu) 539) #x2000002A)
+  (format t " remapped dbat1: ~X~%" (ppc-translate cpu #xCC003000 0))
+  (setf (aref (ppu-spr cpu) 538) 0)
+  (format t " cleared dbat1: ~X, or-ea=~X~%"
+          (ppc-translate cpu #xCC003000 0) (ppc-translate-or-ea cpu #xCC003000 0)))
 
 (format t "dcbz clears the 750's 32-byte line~%")
 (let ((cpu (run-oea '((lis 3 2) (li 4 -1) (li 5 0)

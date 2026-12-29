@@ -43,6 +43,9 @@ BAT translation
  real mode: 80001234
  supervisor: 1234 C003000 10001F00 FFFFFFC, a miss: 100000000, fetch: 3100 100000000
  user: 1234, Vp clear: 100000000
+ hints: seg8=0 segC=1 segE=2, or-ea hit=C003000 miss=90001234
+ remapped dbat1: 2C003000
+ cleared dbat1: 100000000, or-ea=CC003000
 dcbz clears the 750's 32-byte line
  exceptions 0 msr=00002000 srr0=0 srr1=00000000
  r7=FFFFFFFF r8=0 r9=0 r10=FFFFFFFF

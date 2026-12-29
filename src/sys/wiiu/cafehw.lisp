@@ -5,20 +5,20 @@
 
 (defun cafe-hw-read8 (ea)
   (declare (type u32 ea))
-  (wiiu-read8 (translate-ea ea 0)))
+  (wiiu-read8 (ppc-translate-or-ea (cur-cpu) ea 0)))
 
 (defun cafe-hw-write8 (ea v)
   (declare (type u32 ea) (type u8 v))
-  (wiiu-write8 (translate-ea ea 0) v)
+  (wiiu-write8 (ppc-translate-or-ea (cur-cpu) ea 0) v)
   nil)
 
 (defun cafe-hw-read32 (ea)
   (declare (type u32 ea))
-  (wiiu-read32 (translate-ea ea 0)))
+  (wiiu-read32 (ppc-translate-or-ea (cur-cpu) ea 0)))
 
 (defun cafe-hw-write32 (ea v)
   (declare (type u32 ea v))
-  (wiiu-write32 (translate-ea ea 0) v)
+  (wiiu-write32 (ppc-translate-or-ea (cur-cpu) ea 0) v)
   nil)
 
 (defun cafe-hw-backing (addr)

@@ -10,6 +10,8 @@ high BAT translation gated by HID4[SBE]
  SBE=0: dbat0=1234 dbat4=100000000 ibat5=100000000
  SBE=1 sup: dbat0=1234 dbat4=10001234 ibat5=10004000
  SBE=1 usr: dbat4=10001234 ibat5=100000000
+ hints: dseg9=4 iseg9=5
+ SBE=0 after hint: dbat4=100000000 ibat5=100000000 or-ea=90001234
 paired singles, GQR quantization, dcbz_l
  exceptions 0 msr=00002000
  f1=(3FF0000000000000,C000000000000000) f2=(4000000000000000,C010000000000000)
