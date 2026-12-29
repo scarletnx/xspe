@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/seq_let_loop.lisp:<line>: SUBSEQ has no runtime definition: (SUBSEQ CORE::*A* CORE::I)
+[exit 1]

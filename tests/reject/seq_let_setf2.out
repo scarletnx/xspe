@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/seq_let_setf2.lisp:<line>: REVERSE has no runtime definition: (REVERSE CORE::*A*)
+[exit 1]

@@ -95,6 +95,69 @@
 #endif
 #endif
 
+/* Compile-time CL environment string constants (MACHINE-TYPE, MACHINE-VERSION, SOFTWARE-TYPE,
+ * SOFTWARE-VERSION, LISP-IMPLEMENTATION-TYPE, LISP-IMPLEMENTATION-VERSION): zero runtime cost. */
+#ifndef CTIL_MACHINE_TYPE
+#if defined(XSPE_MACHINE_TYPE)
+#define CTIL_MACHINE_TYPE XSPE_MACHINE_TYPE
+#elif defined(__x86_64__) || defined(_M_X64)
+#define CTIL_MACHINE_TYPE "x86-64"
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#define CTIL_MACHINE_TYPE "aarch64"
+#elif defined(__powerpc64__) || defined(__ppc64__)
+#define CTIL_MACHINE_TYPE "ppc64"
+#elif defined(__i386__) || defined(_M_IX86)
+#define CTIL_MACHINE_TYPE "i386"
+#elif defined(__arm__) || defined(_M_ARM)
+#define CTIL_MACHINE_TYPE "arm"
+#elif defined(__riscv)
+#define CTIL_MACHINE_TYPE "riscv"
+#else
+#define CTIL_MACHINE_TYPE "unknown"
+#endif
+#endif
+#ifndef CTIL_MACHINE_VERSION
+#ifdef XSPE_CPU_MODEL
+#define CTIL_MACHINE_VERSION XSPE_CPU_MODEL
+#else
+#define CTIL_MACHINE_VERSION CTIL_MACHINE_TYPE
+#endif
+#endif
+#ifndef CTIL_SOFTWARE_TYPE
+#if defined(XSPE_SOFTWARE_TYPE)
+#define CTIL_SOFTWARE_TYPE XSPE_SOFTWARE_TYPE
+#elif defined(_WIN32)
+#define CTIL_SOFTWARE_TYPE "Windows"
+#elif defined(__APPLE__)
+#define CTIL_SOFTWARE_TYPE "macOS"
+#elif defined(__linux__)
+#define CTIL_SOFTWARE_TYPE "Linux"
+#elif defined(__FreeBSD__)
+#define CTIL_SOFTWARE_TYPE "FreeBSD"
+#elif defined(__OpenBSD__)
+#define CTIL_SOFTWARE_TYPE "OpenBSD"
+#elif defined(__NetBSD__)
+#define CTIL_SOFTWARE_TYPE "NetBSD"
+#elif defined(__DJGPP__) || defined(CTIL_DOS)
+#define CTIL_SOFTWARE_TYPE "DOS"
+#elif defined(__lv2__) || defined(CTIL_LV2)
+#define CTIL_SOFTWARE_TYPE "GameOS"
+#elif defined(__SWITCH__) || defined(CTIL_HORIZON)
+#define CTIL_SOFTWARE_TYPE "Horizon"
+#else
+#define CTIL_SOFTWARE_TYPE "unknown"
+#endif
+#endif
+#ifndef CTIL_SOFTWARE_VERSION
+#ifdef XSPE_COMMIT
+#define CTIL_SOFTWARE_VERSION XSPE_COMMIT
+#else
+#define CTIL_SOFTWARE_VERSION "unknown"
+#endif
+#endif
+#define CTIL_LISP_IMPL_TYPE "ctil"
+#define CTIL_LISP_IMPL_VERSION CTIL_SOFTWARE_VERSION
+
 /* The IEEE primitives lower to C float operations (below): each must be one
  * IEEE operation, rounded once to its own type in the default rounding mode.
  * No contraction of a*b+c into a fused multiply-add (also -ffp-contract=off

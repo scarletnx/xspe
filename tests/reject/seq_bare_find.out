@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/seq_bare_find.lisp:<line>: FIND-IF may return NIL on miss; wrap in (OR (FIND-IF ...) default) or use in an IF/NOT test: (FIND-IF (LAMBDA (CORE::X) (> CORE::X 5)) CORE::*A*)
+[exit 1]

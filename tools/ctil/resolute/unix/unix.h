@@ -112,6 +112,8 @@ int32_t CTIL_N(host_swkbd_text)(uint32_t ea, uint32_t max);
 void CTIL_N(host_hle_log)(uint32_t what, const char *module, const char *name, uint32_t id);
 uint32_t CTIL_N(host_tty_write)(uint32_t ch, uint32_t ea, uint32_t len);
 uint64_t CTIL_N(host_time_usec)(uint32_t clock);
+uint64_t CTIL_N(host_universal_time)(void);
+const char *CTIL_N(host_homedir)(void);
 void CTIL_N(host_process_exit)(int32_t status);
 int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max);
 int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t index);

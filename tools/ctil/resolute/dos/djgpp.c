@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #ifdef __DJGPP__
 #include <process.h>
 #endif
@@ -464,6 +465,16 @@ int32_t CTIL_N(host_child_start)(uint32_t slot, uint32_t ea, uint32_t len) { ret
 int32_t CTIL_N(host_child_read)(uint32_t slot, uint32_t ea, uint32_t max) { return (void)slot, (void)ea, (void)max, -1; }
 int32_t CTIL_N(host_child_end)(uint32_t slot) { return (void)slot, -1; }
 void CTIL_N(host_child_stop)(uint32_t slot) { (void)slot; }
+uint64_t CTIL_N(host_universal_time)(void)
+{
+	time_t t = time(NULL);
+	return (t > 0 ? (uint64_t)t : UINT64_C(0)) + UINT64_C(2208988800);
+}
+const char *CTIL_N(host_homedir)(void)
+{
+	const char *h = getenv("HOME");
+	return (h && h[0]) ? h : "/";
+}
 
 void CTIL_N(main)(void);
 
