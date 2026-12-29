@@ -79,6 +79,8 @@ if(XSPE_MODE STREQUAL "lle")
     # compute rasterizer (sys/nx/bpmp/show.lisp)
     list(APPEND XSPE_GUESTS tegradc)
     set(XSPE_MACHINE_PIXELS tegradc:dcp)
+    # A57 LLE recompiler stays on-request (-DXSPE_MACHINE_INTERP=OFF) until measured faster in cycles than --interp
+    set(XSPE_MACHINE_REC_ON_REQUEST_${XSPE_HOST} "src/rec/a57.lisp on top of src/rec/sys.lisp")
     set(XSPE_A32_BUS ON)
     set(XSPE_BOOT_DIRECT ON)
     # the ADSP's model first: the code shared by the models outside an instruction (CP15, the exception entry,
