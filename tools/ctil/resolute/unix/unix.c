@@ -77,9 +77,9 @@
 #include "cputoport.h" /* host_cputopo_* runtime sysfs cluster probe */
 #include "unix.h"
 #include "../common/wmem_watch.h"
-static uint64_t wmem_armed_bits[WMEM_WATCH_BITSET_WORDS];
-static uint64_t wmem_was_armed_bits[WMEM_WATCH_BITSET_WORDS];
-static uint64_t wmem_watch_page = 4096u;
+static wmem_watch_word wmem_armed_bits[WMEM_WATCH_BITSET_WORDS];
+static wmem_watch_word wmem_was_armed_bits[WMEM_WATCH_BITSET_WORDS];
+static size_t wmem_watch_page = 4096u; /* a size_t: the fault handler reads it, in one access on every processor */
 static pthread_mutex_t wmem_watch_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static inline void wmem_armed_clear_range(uint64_t pa, uint64_t bytes)
@@ -89,8 +89,8 @@ static inline void wmem_armed_clear_range(uint64_t pa, uint64_t bytes)
 		return;
 	p0 = pa >> 12;
 	p1 = (bytes > UINT64_MAX - pa ? UINT64_MAX : pa + bytes - 1u) >> 12;
-	if (p1 >= ((uint64_t)WMEM_WATCH_BITSET_WORDS << 6))
-		p1 = ((uint64_t)WMEM_WATCH_BITSET_WORDS << 6) - 1u;
+	if (p1 >= WMEM_WATCH_BITSET_PAGES)
+		p1 = WMEM_WATCH_BITSET_PAGES - 1u;
 	for (k = p0; k <= p1; k++)
 		wmem_bit_clear(wmem_armed_bits, k);
 }
@@ -8487,7 +8487,7 @@ int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes)
 		return 0;
 	if (page < 4096u || (page & (page - 1u)) != 0u)
 		page = 4096u;
-	__atomic_store_n(&wmem_watch_page, page, __ATOMIC_RELEASE);
+	__atomic_store_n(&wmem_watch_page, (size_t)page, __ATOMIC_RELEASE);
 	if (!CTIL_N(wmem) || pa >= wmem_size || bytes > wmem_size - pa)
 		return -1;
 	pg_start = pa & ~(page - 1u);
