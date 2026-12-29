@@ -3877,5 +3877,38 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch23 expected exit 42, got ${st}")
         endif()
+
+        # 40. Batch 24: sizeof(LocalStruct::member) inside a [this]-capturing lambda must not bind to outer this
+        file(WRITE "${OUT}/cxx_batch24.cpp" [=[
+struct B24Arr { unsigned int d[6]; };
+class B24GP {
+    int base = 18;
+public:
+    int run() {
+        auto fn = [this, x = B24Arr{}]() {
+            struct SC {
+                B24Arr words;
+                float down;
+            };
+            static_assert(sizeof(x) == sizeof(SC::words));
+            return base + (int)sizeof(SC::words);
+        };
+        return fn();
+    }
+};
+int main() {
+    B24GP gp;
+    // 18 + 24 = 42
+    return gp.run();
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch24.o"
+                        "${OUT}/cxx_batch24.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch24.o"
+                        -o "${OUT}/cxx_batch24" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch24" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch24 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
