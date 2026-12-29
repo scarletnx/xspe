@@ -1339,7 +1339,7 @@ static const char *path_tail(const char *path)
 }
 
 /* the text: runs of conses with the same place, "FILE LINE COUNT;" (FILE 0: no place), and at a file's first run its
- * name before that, "=FILE NAME;" */
+ * name before that, "=FILE LENGTH NAME;" */
 DEF(p_form_lines)
 {
 	cons_walk w;
@@ -1363,9 +1363,10 @@ DEF(p_form_lines)
 		if (run && (x == ABSENT || f != file || l != line)) {
 			if (file && !named[file]) {
 				named[file] = 1;
-				snprintf(s, sizeof s, "=%u ", file);
+				const char *name = path_tail(ctil_file_name((int)file));
+				snprintf(s, sizeof s, "=%u %lu ", file, (unsigned long)strlen(name));
 				text_add(&b, s, form);
-				text_add(&b, path_tail(ctil_file_name((int)file)), form);
+				text_add(&b, name, form);
 				text_add(&b, ";", form);
 			}
 			snprintf(s, sizeof s, "%u %u %lu;", file, line, (unsigned long)run);
@@ -1384,34 +1385,51 @@ DEF(p_form_lines)
 	return r;
 }
 
+/* the number at *P, at most MOST, and STOP behind it, all before END -> 1 and *P behind them; 0: not there */
+static int text_number(const char **p, const char *end, unsigned long most, char stop, unsigned long *n)
+{
+	const char *q = *p;
+	unsigned long v = 0;
+	for (; q < end && *q >= '0' && *q <= '9'; q++) {
+		unsigned long d = (unsigned long)(*q - '0');
+		if (v > (most - d) / 10)
+			return 0;
+		v = v * 10 + d;
+	}
+	if (q == *p || q >= end || *q != stop)
+		return 0;
+	*p = q + 1;
+	*n = v;
+	return 1;
+}
+
 DEF(p_form_lines_set)
 {
 	cons_walk w;
 	const char *p = "", *end;
 	size_t n = 0;
-	unsigned short *id = calloc(65536, sizeof *id); /* a file's number in the text -> here */
-	unsigned file = 0, line = 0;
-	unsigned long run = 0;
+	unsigned short *id; /* a file's number in the text -> here */
+	unsigned long file = 0, line = 0, run = 0;
 	L x;
-	if (!id)
-		ctil_error(form, "%%form-lines-set: no memory");
 	if (A1 != NIL)
 		p = string_arg(A1, &n, form);
 	end = p + n;
+	id = calloc(65536, sizeof *id);
+	if (!id)
+		ctil_error(form, "%%form-lines-set: no memory");
 	cons_walk_begin(&w, A0, form);
 	while ((x = cons_walk_next(&w, form)) != ABSENT) {
 		while (!run && p < end) {
-			char *q;
 			if (*p == '=') {
 				char name[1024];
 				const char *tail;
-				unsigned long f = strtoul(p + 1, &q, 10);
-				const char *e = memchr(q, ';', (size_t)(end - q));
-				size_t m = e ? (size_t)(e - q) : 0;
-				if (!e || m < 2 || m > sizeof name || f > 65535)
-					ctil_error(form, "%%form-lines-set: not a text of %%form-lines");
-				memcpy(name, q + 1, m - 1);
-				name[m - 1] = 0;
+				unsigned long f, m;
+				p++;
+				if (!text_number(&p, end, 65535, ' ', &f) || !text_number(&p, end, sizeof name - 1, ' ', &m) || !m ||
+				    m >= (size_t)(end - p) || p[m] != ';')
+					goto bad;
+				memcpy(name, p, m);
+				name[m] = 0;
 				/* the first of the four names may be the folder of the tree that wrote it: then without it */
 				tail = name;
 				while (!(id[f] = (unsigned short)ctil_file_by_tail(tail, (int)f))) {
@@ -1421,15 +1439,12 @@ DEF(p_form_lines_set)
 						break;
 					tail++;
 				}
-				p = e + 1;
+				p += m + 1;
 				continue;
 			}
-			file = (unsigned)strtoul(p, &q, 10);
-			line = (unsigned)strtoul(q, &q, 10);
-			run = strtoul(q, &q, 10);
-			if (file > 65535 || q >= end || *q != ';')
-				ctil_error(form, "%%form-lines-set: not a text of %%form-lines");
-			p = q + 1;
+			if (!text_number(&p, end, 65535, ' ', &file) || !text_number(&p, end, 0xFFFFFFFFul, ' ', &line) ||
+			    !text_number(&p, end, (unsigned long)-1, ';', &run))
+				goto bad;
 		}
 		OBJ_FILE(x) = 0;
 		OBJ_LINE(x) = 0;
@@ -1437,12 +1452,18 @@ DEF(p_form_lines_set)
 			run--;
 			if (id[file]) {
 				OBJ_FILE(x) = id[file];
-				OBJ_LINE(x) = line;
+				OBJ_LINE(x) = (unsigned)line;
 			}
 		}
 	}
 	free(id);
 	return A0;
+bad: /* the error does not come back here, and under --mux the process lives on */
+	free(w.seen);
+	free(w.todo);
+	free(id);
+	ctil_error(form, "%%form-lines-set: not a text of %%form-lines");
+	return NIL;
 }
 
 void digest_init(void)
