@@ -12,7 +12,9 @@
 ;; cleared, too. Then 2D textures whose levels were drawn: level 0 is the CPU's
 ;; and levels 1 and 2 are cleared; one of them again in the same frame; a level
 ;; that nobody drew; level 0 written anew by the CPU; levels 0 and 1 both drawn;
-;; and one of 16-bit floats, level 1 drawn. Each line: the pixel, which must be
+;; and one of 16-bit floats, level 1 drawn. Then surfaces that a texture of another
+;; kind reads: memory drawn as colours, as a depth, and as colours again, read
+;; as A8R8G8B8 each time. Each line: the pixel, which must be
 ;; that face's or level's colour (the sum of both textures' in the draw with
 ;; two), and how often a texture was made from its targets.
 ;; Lowered with the vulkan resolute (tests/present/gpu.cmake) it runs under
@@ -74,6 +76,13 @@
 
   (defun clear-target (side offset colour &optional (format #x108))
     `(,@(surface side 256 offset format) (NV4097_SET_COLOR_CLEAR_VALUE ,colour) (NV4097_CLEAR_SURFACE #xF0)))
+
+  (defun clear-depth (side offset value)
+    "a Z24S8 surface of SIDE x SIDE at OFFSET, and no colours beside it, cleared to VALUE"
+    `((NV4097_SET_SURFACE_COLOR_TARGET 0)
+      ,@(surface side 256 #x700000 #x148) (NV4097_SET_CONTEXT_DMA_ZETA #xFEED0000)
+      (NV4097_SET_SURFACE_ZETA_OFFSET ,offset) (NV4097_SET_SURFACE_PITCH_Z 256)
+      (NV4097_SET_ZSTENCIL_CLEAR_VALUE ,value) (NV4097_CLEAR_SURFACE 3) (NV4097_SET_SURFACE_COLOR_TARGET 1)))
 
   (defun cube (offset levels min-lod &optional (unit 0))
     "texture UNIT: an A8R8G8B8 cube, 64 x 64, linear, nearest texel and level, rows 256 bytes apart"
@@ -142,14 +151,17 @@
       ,@(clear-target 16 #x502000 #xFF80FF40 #x10B)
       ,@(levels #x500000 2 1 :side 32 :format #xBA) ,@(show 0 24)
       ,@(levels #x500000 2 0 :side 32 :format #xBA) ,@(show 0 25)
-      (:jump step-25))))
+      ,@(clear-target 64 #x600000 #xFF112233) ,@(levels #x600000 1 0) ,@(show 0 26)
+      ,@(clear-depth 64 #x600000 #x80402000) ,@(show 0 27)
+      ,@(clear-target 64 #x600000 #xFF445566) ,@(show 0 28)
+      (:jump step-28))))
 
 (define-words *stream* (rsx-assemble #x1000 *cube-source*))
 (define-words *fragment-programs* (loop for w in (append (mapcar #'cube-fp-words *directions*) (list (two-fp-words)))
                                         append (append w (loop repeat (- 64 (length w)) collect 0))))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *cube-steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
-                        (loop for k from 1 to 25
+                        (loop for k from 1 to 28
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
 (declaim (type rsx *rsx*))
@@ -214,6 +226,9 @@
     (cube-step 23 "level 0")
     (cube-step 24 "floats, level 1 cleared")
     (cube-step 25 "floats, level 0 in memory")
+    (cube-step 26 "a surface of colours")
+    (cube-step 27 "drawn as a depth, 804020h, since")
+    (cube-step 28 "and as colours again")
     (host-write-string "skipped ") (host-write-udec (pr-skipped *present*)) (host-newline)
     (host-vkp-dump "present.ppm")
     (present-close)))

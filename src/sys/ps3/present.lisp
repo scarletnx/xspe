@@ -70,8 +70,7 @@
          (by-view (present-replay-srgb-by-view code srgb))
          (dc (let ((bits (rsx-rtt-depth-color-bits code)))
                (if (and (= (gfx-ref g texture u enable) 1) (/= bits 0)
-                        (present-replay-depth-target-at-p *present* (gfx-ref g texture u address)
-                                                          (gfx-ref g texture u width) (gfx-ref g texture u height)))
+                        (present-replay-depth-target-at-p *present* g u 0))
                    bits 0))))
     (declare (type u32 code) (type u16 dc))
     (logior (gfx-ref g texture u control) (ash (logand srgb (lognot by-view)) 8) dc)))
@@ -349,7 +348,7 @@
                                 (gfx-ref g texture u format)))
                       1))
           (rsx-take-slot-lines
-           p rsx (present-replay-target-at-for p (gfx-ref g texture u address) 0
+           p rsx (present-replay-target-at-for p (gfx-ref g texture u address) 2
                                                (gfx-ref g texture u width) (gfx-ref g texture u height)
                                                (rsx-format-bytes (gfx-ref g texture u format)))))
         (present-replay-prepare-gfx-unit

@@ -293,9 +293,9 @@
 (define-present-replay-texel-bytes)
 
 (defun present-replay-target-at-for (p address want-depth &optional (want-w 0) (want-h 0) (want-bytes 0))
-  "render target slot + 1 at ADDRESS preferring matching WANT-W x WANT-H and WANT-DEPTH, breaking ties by recency;
-   with WANT-BYTES, only a target whose texels have that many bytes"
-  (declare (type present p) (type u64 address) (type u1 want-depth) (type u32 want-w want-h want-bytes))
+  "render target slot + 1 at ADDRESS preferring matching WANT-W x WANT-H and WANT-DEPTH (1 a depth target, 0 a colour
+   one, 2 either), breaking ties by recency; with WANT-BYTES, only a target whose texels have that many bytes"
+  (declare (type present p) (type u64 address) (type u2 want-depth) (type u32 want-w want-h want-bytes))
   (let ((best 0) (best-score 0) (best-use 0))
     (declare (type u32 best best-score best-use))
     (unless (= address 0)
@@ -321,23 +321,24 @@
 
 (defun present-replay-texture-target (p g u want-depth)
   "slot + 1 of the target that texture unit U reads, 0 when it reads memory: the target at its address, while
-   nothing wrote the memory since, if its texels are the texture's size (a block format's never are)"
+   nothing wrote the memory since, if its texels are the texture's size (a block format's never are). WANT-DEPTH: the
+   unit can read a depth target alone; one of colours reads what the memory was used for last, colour or depth"
   (declare (type present p) (type gfx g) (type u8 u) (type u1 want-depth))
   (let* ((address (gfx-ref g texture u address)) (bytes (present-replay-texel-bytes (gfx-ref g texture u format)))
          (slot (if (or (= (gfx-ref g texture u enable) 0) (= bytes 0))
                    0
-                   (present-replay-target-at-for p address want-depth (gfx-ref g texture u width)
+                   (present-replay-target-at-for p address (if (= want-depth 1) 1 2) (gfx-ref g texture u width)
                                                 (gfx-ref g texture u height) bytes))))
     (declare (type u64 address) (type u32 bytes slot))
     (if (or (= slot 0) (= (present-replay-target-current-p address) 0)) 0 slot)))
 
-(defun present-replay-depth-target-at-p (p address want-w want-h)
-  "T when ADDRESS matches a depth render target in P that is newer than the memory under it"
-  (declare (type present p) (type u64 address) (type u32 want-w want-h))
-  (let ((slot (present-replay-target-at-for p address 0 want-w want-h)))
+(defun present-replay-depth-target-at-p (p g u want-depth)
+  "T when texture unit U reads a depth target (PRESENT-REPLAY-TEXTURE-TARGET): what the shader is told and what the unit
+   gets are one answer"
+  (declare (type present p) (type gfx g) (type u8 u) (type u1 want-depth))
+  (let ((slot (present-replay-texture-target p g u want-depth)))
     (declare (type u32 slot))
-    (and (/= slot 0) (rh-depth-format-p (rh-surface-format (aref (pr-target-format p) (- slot 1))))
-         (= (present-replay-target-current-p address) 1))))
+    (and (/= slot 0) (rh-depth-format-p (rh-surface-format (aref (pr-target-format p) (- slot 1)))))))
 
 ;; what somebody else wrote into a target's memory, put into the target: a patch is W x H texels of its image, packed.
 ;; The texels go into the upload buffer one after another, and a patch that continues the last one downwards joins it
@@ -667,7 +668,7 @@
   "slot + 1 of the colour target at ADDRESS that is WIDTH x HEIGHT, has texels of BYTES bytes and is newer than the
    memory there, 0 for none; with a FORMAT, only a target of that format"
   (declare (type present p) (type u64 address) (type u32 width height bytes format))
-  (let* ((slot (present-replay-target-at-for p address 0 width height bytes)) (i (- (max slot 1) 1))
+  (let* ((slot (present-replay-target-at-for p address 2 width height bytes)) (i (- (max slot 1) 1))
          (code (aref (pr-target-format p) i)))
     (declare (type u32 slot i code))
     (if (or (= slot 0) (/= (aref (pr-target-width p) i) width) (/= (aref (pr-target-height p) i) height)
