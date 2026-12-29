@@ -1008,7 +1008,10 @@
   (let ((c (ta (xty a))))
     (declare (type (unsigned-byte 32) c))
     (ensure-complete-class c)
-    (let ((r (user-operator +k-eq+ a b 2 n)))
+    ;; [class.copy.assign]/2: a class's implicitly-declared operator= hides any base class operator=
+    (let ((r (if (/= (scope-first (aref *en-members* c) (+ +sym-op+ +k-eq+) 0) 0)
+                 (user-operator +k-eq+ a b 2 n)
+                 0)))
       (declare (type (unsigned-byte 32) r))
       (cond
         ((/= r 0) r)

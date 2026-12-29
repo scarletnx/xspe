@@ -20,6 +20,8 @@
 (defun queue-body (f params body)
   "the function F's body BODY, 0 for a defaulted constructor, waits"
   (declare (type (unsigned-byte 32) f params body))
+  ;; Local classes inside an uninstantiated template body are checked when the enclosing template is instantiated
+  (when (= *in-template* 1) (return-from queue-body nil))
   (if (>= *nq* +q-cap+)
       (fail-name +r-full+ 0 (xcc::lit-sym "q"))
       (progn (setf (aref *q-fn* *nq*) f (aref *q-params* *nq*) params (aref *q-body* *nq*) body
@@ -33,11 +35,11 @@
 (defun queue-instance (f params body spec vis n)
   "the body of an instance waits: it sees the namespace scopes up to its template, VIS"
   (declare (type (unsigned-byte 32) f params body spec vis n))
-  (let ((instance *instance*))
-    (declare (type (unsigned-byte 32) instance))
-    (setq *instance* spec)
+  (let ((instance *instance*) (in *in-template*))
+    (declare (type (unsigned-byte 32) instance in))
+    (setq *instance* spec *in-template* 0)
     (queue-body f params body)
-    (setq *instance* instance)
+    (setq *instance* instance *in-template* in)
     (if (= *bad* 0)
         (setf (aref *q-vis* (- *nq* 1)) vis)
         (fail-name +r-full+ n (xcc::lit-sym "q")))))

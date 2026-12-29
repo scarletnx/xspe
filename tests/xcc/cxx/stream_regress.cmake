@@ -2612,5 +2612,76 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch10 expected exit 42, got ${st}")
         endif()
+
+        # Batch 11: pointer conversion operator only standard-converts to bool/compatible ptr (Qt6 comparesEqual),
+        # implicit operator= hides protected base operator= ([class.copy.assign]/2, Qt6 QFlags),
+        # ambiguous converting-ctor during ICS probing does not hard-error (Qt6 QDebug << long),
+        # and local class member bodies inside uninstantiated templates are not queued early.
+        file(WRITE "${OUT}/cxx_batch11.cpp" [=[
+// 1. Pointer conversion operator must not convert to char/int in overload resolution
+struct B11View {
+  int n;
+  constexpr B11View(int k) : n(k) {}
+};
+struct B11Str {
+  int n;
+  operator const char*() const { return nullptr; }
+  operator B11View() const { return B11View(n); }
+};
+int b11_cmp(const B11Str&, char) { return 1; }
+int b11_cmp(const B11Str& a, const B11View& b) { return a.n + b.n; }
+
+// 2. Derived class implicit public operator= hides protected base operator=
+struct B11Base {
+  int v;
+protected:
+  B11Base& operator=(const B11Base&) = default;
+};
+struct B11Flags : B11Base {};
+
+// 3. Ambiguous converting-ctor on non-matching overload does not poison exact match
+struct B11Char {
+  int c;
+  B11Char(int x) : c(x) {}
+  B11Char(unsigned int x) : c((int)x) {}
+  B11Char(short x) : c(x) {}
+};
+struct B11Stream {
+  int acc = 0;
+  B11Stream& operator<<(B11Char ch) { acc += ch.c + 100; return *this; }
+  B11Stream& operator<<(signed long v) { acc += (int)v; return *this; }
+};
+
+// 4. Local class inside uninstantiated function template is not checked prematurely
+template<typename It>
+void b11_unused_tmpl(It* p) {
+  struct Guard {
+    It* q;
+    ~Guard() { if constexpr (sizeof(It) > 0) { (void)*q; } }
+  } g{p};
+}
+
+int main() {
+  B11Str s{10};
+  if (b11_cmp(s, s) != 20) return 1;
+  B11Flags f1, f2;
+  f1.v = 12;
+  f2 = f1;
+  if (f2.v != 12) return 2;
+  B11Stream st;
+  signed long v = 30;
+  st << v;
+  if (st.acc != 30) return 3;
+  return f2.v + st.acc; // 12 + 30 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch11.o"
+                        "${OUT}/cxx_batch11.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch11.o"
+                        -o "${OUT}/cxx_batch11" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch11" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch11 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
