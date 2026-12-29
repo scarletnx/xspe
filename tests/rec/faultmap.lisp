@@ -29,6 +29,11 @@
   (host-write-string ", for the side table ") (host-write-udec *rec-resets-fault-map*)
   (host-newline))
 
+;; the PS3's capture reads the pc and the general registers (ppc.lisp, DEFINE-PPC-PAGE-FAULT-CAPTURE)
+(defmacro say-vector-place ()
+  `(progn (host-write-string ,(format nil "vector registers have a place: ~:[no~;yes~]" (boundp '*rec-fm-vreg*)))
+          (host-newline)))
+
 (define-entry main "main" ()
   (rec-reset)
   (write-program +org+ ((addi 3 3 1) (add 4 4 3) (rlwinm 5 4 3 0 28) (blr)))
@@ -37,6 +42,7 @@
   (say-counts "registers alone")
   (rec-lookup +mem+)
   (say-counts "a load and a store")
+  (say-vector-place)
   (dotimes (k *rec-fm-in-used*)
     (let* ((off (aref *rec-fm-ioff* k)) (b (rec-fm-find off)))
       (declare (type u32 off b))

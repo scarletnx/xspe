@@ -2089,7 +2089,7 @@
        (declaim (type u8 *rec-enabled*))
        (defparameter *rec-enabled* 1 "0: the guest's runs interpret (--interp), as without src/rec")
        ,@(when fm-on
-           `((define-rec-fault-map)
+           `((define-rec-fault-map :vec ,(and vec-slot vec-field t))
              (declaim (type u8 *rec-fastmem-armed*) (type u64 *rec-fastmem-faults*))
              (defparameter *rec-fastmem-armed* 0 "1 once host-code-fastmem-set has been enabled")
              (defparameter *rec-fastmem-faults* 0 "count of mid-block FastMem bailouts recovered via interpreter")
