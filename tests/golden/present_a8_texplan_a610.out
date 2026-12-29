@@ -13,7 +13,7 @@ rsx-tex-depth24-d8-float: decoded
 rsx-tex-depth16: ADRENO-16_UNORM-WZYX, 2 bytes reversed, r g b a read X X X X: same
 rsx-tex-depth16-float: ADRENO-16_FLOAT-WZYX, 2 bytes reversed, r g b a read X X X X: same
 rsx-tex-x16: ADRENO-16_UNORM-WZYX, 2 bytes reversed, r g b a read 1 X 1 X: same
-rsx-tex-y16-x16: ADRENO-16_16_UNORM-WZYX, 2 bytes reversed, r g b a read Y X Y X: same
+rsx-tex-y16-x16: ADRENO-16_16_UNORM-WZYX, 2 bytes reversed, r g b a read X Y X Y: same
 rsx-tex-r5g5b5a1: ADRENO-1_5_5_5_UNORM-WZYX, 2 bytes reversed, r g b a read Z Y X W: same
 rsx-tex-hilo8: ADRENO-8_8_UNORM-WZYX, 1 bytes reversed, r g b a read X Y X Y: same
 rsx-tex-hilo-s8: ADRENO-8_8_SNORM-WZYX, 1 bytes reversed, r g b a read X Y X Y: same

@@ -42,6 +42,19 @@
             (list srgb (ldb (byte 4 4) ctl) (gfx-ref g texture 0 texel))
             (list 0 #xF (logior 6 (ash 6 3) (ash 6 6) (ash 6 9)))))
 
+;; the order of two fields, as a console gave them back (amberlith's cellcost, "RSX texel Y16_X16", the same in the order
+;; XXXY, Y16_X16_FLOAT, HILO8): the field that R, G, B and A read, Y and H the upper one
+(defun tm-fields (fmt remap)
+  (let* ((g (tm-set fmt :remap remap)) (x (find (gfx-ref g texture 0 format) *texfmts* :key #'tf-code)))
+    (mapcar (lambda (s) (symbol-name (nth (- s (gfx-code component-swizzle r)) (tf-channels x))))
+            (list (gfx-ref g texture 0 swizzle-r) (gfx-ref g texture 0 swizzle-g) (gfx-ref g texture 0 swizzle-b)
+                  (gfx-ref g texture 0 swizzle-a)))))
+(dolist (row '((#x95 #xAAE4 "Y" "X" "Y" "X") (#x95 #x1AAE4 "Y" "Y" "Y" "X") (#x98 #xAAE4 "H" "L" "H" "L")))
+  (tm-check (format nil "fmt #x~2,'0X, remap #x~5,'0X: the fields" (first row) (second row))
+            (tm-fields (first row) (second row)) (cddr row)))
+(let ((got (tm-fields #x9F #xAAE4)))
+  (tm-check "fmt #x9F, remap #x0AAE4: the fields of R and A" (list (first got) (fourth got)) '("X" "Y")))
+
 ;; 3. R5G6B5 (#x84): fields of 5, 6 and 5 bits, its alpha a constant, and signed-remap CLAMPED (3)
 (let* ((g (tm-set #x84 :signed #xE :gamma 0 :unsigned-remap 0 :signed-remap 3))
        (ctl (gfx-ref g texture 0 control)))
