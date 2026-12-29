@@ -70,6 +70,7 @@
 (defconstant +dbg-cap+ (cap "dbg" 262144) "source line entries for -g DWARF emission (C4)")
 (defconstant +vol-cap+ (cap "vol" 262144) "volatile load/store code-word indices for native AOT (CBCVOL01)")
 (defconstant +rel-cap+ (cap "rel" 262144) "relocatable address code-word indices for native AOT (CBCREL01)")
+(defconstant +hi-cap+ 4096 "static data host-pointer initialisers lowered into .init_array")
 (defconstant +dbgf-ht-cap+ (pow2-above (* 2 +files-cap+)) "open-addressing hash table for -g DWARF file interning")
 (defconstant +ctab-cap+ 64 "maximum elements of a static const array lowered to a bit-hack")
 
@@ -147,7 +148,9 @@
   ;; volatile load/store code-word indices (pass 2, sorted ascending, for CBCVOL01)
   (nvol) (vol-word +vol-cap+)
   ;; relocatable image address code-word indices (pass 2, sorted ascending, for CBCREL01)
-  (nrel) (rel-word +rel-cap+))
+  (nrel) (rel-word +rel-cap+)
+  ;; static data host-pointer initialisers populated at startup via __xcc_c_host_init (.init_array)
+  (nhi) (hi-lab) (hi-off +hi-cap+) (hi-slot +hi-cap+) (hi-add +hi-cap+ (signed-byte 64)))
 (defaccess lw *lw*)
 
 (defmacro lw-ok () `(= (lw bad) 0))

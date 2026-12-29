@@ -3828,5 +3828,54 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch22 expected exit 42, got ${st}")
         endif()
+
+        # 39. Batch 23: C nested int-of-float cast in static const short struct, and static const tables of
+        #     external function/object pointers populated via .init_array (__xcc_c_host_init)
+        file(WRITE "${OUT}/cxx_batch23_c.c" [=[
+typedef short s16;
+typedef int s32;
+typedef long long s64;
+typedef struct {
+    const s16 a;
+    const s16 b;
+} B23Tab;
+const B23Tab b23_tab = {
+    ((s32)((0.18) * ((s64)1 << 16) + 0.5)),
+    ((s32)((1.0 / 0.18) * ((s64)1 << 6) + 0.5))
+};
+extern int b23_fn_a(int x);
+extern int b23_fn_b(int x);
+extern int b23_ext_arr[3];
+typedef int (*b23_fn_t)(int);
+static const int *const b23_ptr = &b23_ext_arr[1];
+
+int b23_dispatch(int i, int x) {
+    static const b23_fn_t tbl[2] = { b23_fn_a, b23_fn_b };
+    int ok = (b23_tab.a == 11796 && b23_tab.b == 356) ? 1 : 0;
+    return tbl[i](x) + *b23_ptr + ok;
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch23.cpp" [=[
+extern "C" {
+int b23_ext_arr[3] = { 10, 20, 30 };
+int b23_fn_a(int x) { return x + 7; }
+int b23_fn_b(int x) { return x * 3; }
+int b23_dispatch(int i, int x);
+}
+int main() {
+    // b23_dispatch(0, 4) = 11 + 20 + 1 = 32; b23_dispatch(1, 3) = 9 + 20 + 1 = 30 -> 32 + 30 - 20 = 42
+    return b23_dispatch(0, 4) + b23_dispatch(1, 3) - 20;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" --tu-obj -c -o "${OUT}/cxx_batch23_c.o"
+                        "${OUT}/cxx_batch23_c.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch23.o"
+                        "${OUT}/cxx_batch23.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch23.o" "${OUT}/cxx_batch23_c.o"
+                        -o "${OUT}/cxx_batch23" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch23" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch23 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

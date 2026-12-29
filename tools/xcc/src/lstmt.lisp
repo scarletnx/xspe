@@ -1431,6 +1431,27 @@
               (lw isy-addr i) addr (lw nisy) (+ i 1))))
   0)
 
+(defun emit-c-host-init ()
+  "emit .init_array helper populating static host-pointer initialisers recorded in (LW HI-*)"
+  (when (> (lw nhi) 0)
+    (let ((lab (ir-new-label)) (pw (ptrw)))
+      (declare (type (unsigned-byte 32) lab pw))
+      (setf (lw hi-lab) lab)
+      (fe-function-begin)
+      (ir-label lab)
+      (ir-prologue (fe-frame-bytes))
+      (dotimes (i (lw nhi))
+        (ir-addr (rr 0) (ir-host-slot (lw hi-slot i)))
+        (ir-load pw (rr 0) (rr 0) 0)
+        (when (/= (lw hi-add i) 0)
+          (ir-const (rr 1) (u64 (lw hi-add i)))
+          (ir-add pw (rr 0) (rr 0) (rr 1)))
+        (ir-addr (rr 1) (ir-data-address (lw hi-off i)))
+        (ir-store pw (rr 0) (rr 1) 0))
+      (ir-epilogue (fe-frame-bytes))
+      (fe-function-end)))
+  0)
+
 (defun cc-lower (flags)
   "the units as one image at (LW BASE): 1, or 0 with the reasons in (LW ERR). The words are the code, then
    the data in the target's byte order (the file holds it as little-endian 64-bit words). A name with external linkage stands for the one definition of it
@@ -1447,7 +1468,7 @@
           (lw no-opt) (if (/= (logand flags +lower-no-opt+) 0) 1 0)
           (lw emit-rel) (if (/= (logand flags +lower-rel+) 0) 1 0)
           (opt active) 0
-          (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0 (lw nvol) 0 (lw nrel) 0
+          (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0 (lw nvol) 0 (lw nrel) 0 (lw nhi) 0 (lw hi-lab) 0
           (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
           (lw nw) 0 (lw nlab) 0
           (lw host-const) 0 (lw tls-const) 0
@@ -1484,9 +1505,9 @@
             do (when (and (or (= (sy kind i) +cs-func+) (= (sy kind i) +cs-global+)) (/= (sy stclass i) +st-static+))
                  (setf (lw def i) (def-find (sy name i))))))
     (setq nfn (+ nfn (rs-nfn) (cx-nfn)))
-    (when (>= (+ nfn 1) +funcs-cap+) (lw-full-k 6) (return-from cc-lower 0))
+    (when (>= (+ nfn 3) +funcs-cap+) (lw-full-k 6) (return-from cc-lower 0))
     (setf (lw nfn) nfn)
-    (dotimes (i (+ nfn 2))
+    (dotimes (i (+ nfn 4))
       (setf (lw locs i) 0 (lw saves i) 0 (lw big i) 0))
     (ir-ra-program (sy n) nfn)
     (ctor-order)
@@ -1517,6 +1538,8 @@
              (each-top 1)
              (unless (lw-ok) (return-from cc-lower 0))
              (each-top 2)
+             (unless (lw-ok) (return-from cc-lower 0))
+             (emit-c-host-init)
              (unless (lw-ok) (return-from cc-lower 0))
              (unless (= (rs-lower) 1) (return-from cc-lower 0))
              (unless (= (cx-lower) 1) (return-from cc-lower 0))
@@ -1565,6 +1588,12 @@
                                    (if (= (lw inbss i) 1)
                                        (ir-zeroed-address (lw symoff i))
                                        (ir-data-address (lw symoff i))))))))))
+    (when (and (> (lw nhi) 0) (/= (lw hi-lab) 0))
+      (let ((at (lw nsigs)))
+        (declare (type (unsigned-byte 32) at))
+        (when (< (+ at 3) +sigs-cap+)
+          (setf (lw sigs at) 118 (lw sigs (+ at 1)) 58 (lw sigs (+ at 2)) 0 (lw nsigs) (+ at 3))
+          (isy-add (lit-sym "__xcc_c_host_init") at 3 1 (ir-code-address (lw hi-lab))))))
     (cx-export-syms)
     (opt-inl-emit-clone-syms)
     (when (/= (ir-ctors-address) 0)
