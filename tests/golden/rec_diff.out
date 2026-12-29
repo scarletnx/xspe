@@ -67,7 +67,7 @@ blocks 512 KiB apart in turn: 2003 steps, r3 500, translated 4 same
 64 addic. under a code limit of 20480: the first block 11 instructions, 1472 bytes, within it; 64 steps same
 64 addic. under a code limit of 65536: the first block 64 instructions, 7940 bytes, within it; 64 steps same
 prog 0, a budget of 7 inside its first block of 29: 7 steps, translated 1 same
-blocks 298, run 2063; instructions native 2825, interpreted 789
+blocks 301, run 2068; instructions native 2795, interpreted 882
 prog 2, fcfid under FPSCR[RN] 0, 1, 0: nnnnnnnnnnnnnn in blocks: 3; f2 4340000000000002 f3 4340000000000001 f4 4340000000000002 same
 prog 3, floats on special values: the last 14 instructions nnnnnnnnnnnnnn (the program's blocks: 2)
   f11 7FF8000000000000
@@ -95,61 +95,61 @@ prog 4, VMX floats under NJ = 1, then 0:
   v16 00000000FFFFFFFF00000000FFFFFFFF
   v17 FFFFFFFFFFFFFFFF00000000FFFFFFFF
   same
-linked prog 0: 7244 steps, linked runs 2, chains entered 8, instructions in them 14488 same
-linked prog 1: 100000 steps, linked runs 5, chains entered 13, instructions in them 199996 same
-linked prog 2: 110 steps, linked runs 5, chains entered 33, instructions in them 220 same
-linked prog 3: 68 steps, linked runs 1, chains entered 5, instructions in them 136 same
+linked prog 0: 7206 steps, linked runs 2, chains entered 4, instructions in them 14412 same
+linked prog 1: 58 steps, linked runs 3, chains entered 11, instructions in them 116 same
+linked prog 2: 15 steps, linked runs 0, chains entered 6, instructions in them 30 same
+linked prog 3: 66 steps, linked runs 1, chains entered 5, instructions in them 132 same
 linked prog 4: 68 steps, linked runs 0, chains entered 6, instructions in them 136 same
-linked prog 5: 68 steps, linked runs 1, chains entered 10, instructions in them 136 same
-linked prog 6: 65 steps, linked runs 1, chains entered 9, instructions in them 130 same
+linked prog 5: 41 steps, linked runs 1, chains entered 6, instructions in them 82 same
+linked prog 6: 38 steps, linked runs 1, chains entered 5, instructions in them 76 same
 linked prog 7: 27 steps, linked runs 1, chains entered 11, instructions in them 54 same
-linked prog 8: 66 steps, linked runs 0, chains entered 22, instructions in them 132 same
+linked prog 8: 39 steps, linked runs 0, chains entered 18, instructions in them 78 same
 linked prog 9: 19 steps, linked runs 1, chains entered 4, instructions in them 38 same
 linked prog 10: 11 steps, linked runs 0, chains entered 4, instructions in them 22 same
-linked prog 11: 68 steps, linked runs 2, chains entered 22, instructions in them 136 same
-linked prog 12: 68 steps, linked runs 1, chains entered 7, instructions in them 136 same
-linked prog 13: 63 steps, linked runs 1, chains entered 12, instructions in them 126 same
-linked prog 14: 63 steps, linked runs 2, chains entered 13, instructions in them 126 same
-linked prog 15: 68 steps, linked runs 0, chains entered 6, instructions in them 136 same
+linked prog 11: 41 steps, linked runs 2, chains entered 18, instructions in them 82 same
+linked prog 12: 41 steps, linked runs 1, chains entered 3, instructions in them 82 same
+linked prog 13: 36 steps, linked runs 1, chains entered 8, instructions in them 72 same
+linked prog 14: 36 steps, linked runs 2, chains entered 9, instructions in them 72 same
+linked prog 15: 41 steps, linked runs 0, chains entered 2, instructions in them 82 same
 linked prog 16: 35 steps, linked runs 0, chains entered 16, instructions in them 70 same
-linked prog 17: 60 steps, linked runs 2, chains entered 13, instructions in them 120 same
-linked prog 18: 65 steps, linked runs 1, chains entered 20, instructions in them 130 same
-linked prog 19: 68 steps, linked runs 1, chains entered 15, instructions in them 136 same
-linked prog 20: 68 steps, linked runs 0, chains entered 14, instructions in them 136 same
-linked prog 21: 66 steps, linked runs 1, chains entered 24, instructions in them 132 same
-linked prog 22: 65 steps, linked runs 1, chains entered 12, instructions in them 130 same
-linked prog 23: 67 steps, linked runs 0, chains entered 18, instructions in them 134 same
+linked prog 17: 33 steps, linked runs 2, chains entered 9, instructions in them 66 same
+linked prog 18: 38 steps, linked runs 1, chains entered 16, instructions in them 76 same
+linked prog 19: 41 steps, linked runs 1, chains entered 11, instructions in them 82 same
+linked prog 20: 41 steps, linked runs 0, chains entered 10, instructions in them 82 same
+linked prog 21: 39 steps, linked runs 1, chains entered 20, instructions in them 78 same
+linked prog 22: 38 steps, linked runs 1, chains entered 8, instructions in them 76 same
+linked prog 23: 40 steps, linked runs 0, chains entered 14, instructions in them 80 same
 linked prog 24: 37 steps, linked runs 1, chains entered 17, instructions in them 74 same
 linked prog 25: 8 steps, linked runs 1, chains entered 3, instructions in them 16 same
-linked prog 26: 65 steps, linked runs 1, chains entered 16, instructions in them 130 same
-linked prog 27: 68 steps, linked runs 0, chains entered 14, instructions in them 136 same
-linked prog 28: 65 steps, linked runs 1, chains entered 11, instructions in them 130 same
-linked prog 29: 65 steps, linked runs 1, chains entered 13, instructions in them 130 same
+linked prog 26: 38 steps, linked runs 1, chains entered 12, instructions in them 76 same
+linked prog 27: 41 steps, linked runs 0, chains entered 10, instructions in them 82 same
+linked prog 28: 38 steps, linked runs 1, chains entered 7, instructions in them 76 same
+linked prog 29: 38 steps, linked runs 1, chains entered 9, instructions in them 76 same
 linked prog 30: 2 steps, linked runs 1, chains entered 3, instructions in them 4 same
-linked prog 31: 60 steps, linked runs 2, chains entered 21, instructions in them 120 same
-linked prog 32: 65 steps, linked runs 1, chains entered 12, instructions in them 130 same
-linked prog 33: 67 steps, linked runs 1, chains entered 11, instructions in them 134 same
+linked prog 31: 33 steps, linked runs 2, chains entered 17, instructions in them 66 same
+linked prog 32: 38 steps, linked runs 1, chains entered 8, instructions in them 76 same
+linked prog 33: 40 steps, linked runs 1, chains entered 7, instructions in them 80 same
 linked prog 34: 2 steps, linked runs 0, chains entered 4, instructions in them 4 same
 linked prog 35: 2 steps, linked runs 0, chains entered 2, instructions in them 4 same
-linked prog 36: 61 steps, linked runs 1, chains entered 12, instructions in them 122 same
-linked prog 37: 63 steps, linked runs 1, chains entered 14, instructions in them 126 same
+linked prog 36: 34 steps, linked runs 1, chains entered 8, instructions in them 68 same
+linked prog 37: 36 steps, linked runs 1, chains entered 10, instructions in them 72 same
 linked prog 38: 13 steps, linked runs 1, chains entered 3, instructions in them 26 same
-linked prog 39: 64 steps, linked runs 1, chains entered 15, instructions in them 128 same
+linked prog 39: 37 steps, linked runs 1, chains entered 11, instructions in them 74 same
 linked prog 40: 12 steps, linked runs 0, chains entered 2, instructions in them 24 same
-linked prog 41: 68 steps, linked runs 1, chains entered 15, instructions in them 136 same
-linked prog 42: 68 steps, linked runs 2, chains entered 13, instructions in them 136 same
-linked prog 43: 67 steps, linked runs 0, chains entered 18, instructions in them 134 same
-linked prog 44: 68 steps, linked runs 0, chains entered 22, instructions in them 136 same
-linked prog 45: 65 steps, linked runs 1, chains entered 11, instructions in them 130 same
+linked prog 41: 41 steps, linked runs 1, chains entered 11, instructions in them 82 same
+linked prog 42: 41 steps, linked runs 2, chains entered 9, instructions in them 82 same
+linked prog 43: 40 steps, linked runs 0, chains entered 14, instructions in them 80 same
+linked prog 44: 41 steps, linked runs 0, chains entered 18, instructions in them 82 same
+linked prog 45: 38 steps, linked runs 1, chains entered 7, instructions in them 76 same
 linked prog 46: 13 steps, linked runs 0, chains entered 2, instructions in them 26 same
-linked prog 47: 67 steps, linked runs 1, chains entered 17, instructions in them 134 same
-linked prog 48: 68 steps, linked runs 0, chains entered 6, instructions in them 136 same
-linked prog 49: 68 steps, linked runs 0, chains entered 14, instructions in them 136 same
-linked prog 50: 64 steps, linked runs 1, chains entered 9, instructions in them 128 same
-linked prog 51: 63 steps, linked runs 1, chains entered 14, instructions in them 126 same
-linked prog 52: 67 steps, linked runs 1, chains entered 16, instructions in them 134 same
-linked stride loop, every budget from 1 to 80: 80 same, 0 differ, linked runs 76, chains entered 88, instructions in them 5280
-rewritten and dropped, then linked: 2003 steps, r3 1000, linked runs 2, chains entered 1512, instructions in them 6071 same
+linked prog 47: 40 steps, linked runs 1, chains entered 13, instructions in them 80 same
+linked prog 48: 41 steps, linked runs 0, chains entered 2, instructions in them 82 same
+linked prog 49: 41 steps, linked runs 0, chains entered 10, instructions in them 82 same
+linked prog 50: 37 steps, linked runs 1, chains entered 5, instructions in them 74 same
+linked prog 51: 36 steps, linked runs 1, chains entered 10, instructions in them 72 same
+linked prog 52: 40 steps, linked runs 1, chains entered 12, instructions in them 80 same
+linked stride loop, every budget from 1 to 80: 80 same, 0 differ, linked runs 76, chains entered 86, instructions in them 5253
+rewritten and dropped, then linked: 2003 steps, r3 1000, linked runs 2, chains entered 1510, instructions in them 6044 same
 a fault in a chain's second block: 6 steps in one run, linked runs 1, chains entered 3, instructions in them 12, pc 00010014 word 00000000 same
 prog 0 max 100000: 7205 steps, pc 00010074 exc 0 state 7D1CFD7DEC4265FE data AA92413C945F2302 same
 prog 1 max 100000: 57 steps, pc 00010070 exc 0 state A9A52C0AD3A2FB55 data F1C0F33A6BDC298A same

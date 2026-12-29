@@ -820,6 +820,9 @@
           ((eq (car e) 'if) t)
           (t (or (rec-trace-has-if-p (car e)) (rec-trace-has-if-p (cdr e))))))
 
+  (defun rec-trace-reads-reg-p (e)
+    (and (consp e) (or (eq (car e) :reg) (some #'rec-trace-reads-reg-p (rest e)))))
+
   (defun rec-trace-ret-addr-p (e pc-form ib)
     (let ((x (rec-trace-strip-wrap e)))
       (and (consp x) (symbolp (car x)) (string= (symbol-name (car x)) "+") (= (length x) 3)
@@ -841,6 +844,18 @@
           (t (return))))
       (when (and (consp x) (eq (car x) :reg) (= (length x) 2))
         (second x))))
+
+  (defun rec-trace-jump-guards (insn npc-form)
+    "the tests on INSN's fields, a form each, under any of which it is a direct jump and nothing else, where its fields
+     alone say so (PowerPC's b with LK = 0): what it writes is the next pc, with no choice and no register in it"
+    (flet ((writes (i a) (isel::guest-writes i a)))
+      (loop for a in (isel::guest-variant-assumptions insn)
+            for w = (ignore-errors (writes insn a))
+            when (and w (null (rest w)) (equal (car (first w)) (list :place npc-form))
+                      (not (rec-trace-has-if-p (cdr (first w)))) (not (rec-trace-reads-reg-p (cdr (first w)))))
+              collect `(and ,@(sublis (loop for f in (core:insn-fields insn)
+                                            collect (cons (first f) `(ldb (byte ,(third f) ,(second f)) insn)))
+                                      (isel::guest-guards insn #'writes a))))))
 
   (defun rec-trace-classify-info (isa state ib ends-block-p)
     "Derive compile-time (LINK-NUM . CASES) for same-page direct-jump / leaf-call trace extension
@@ -888,7 +903,11 @@
                      (let ((lw (find (list :reg link-num) raw :key #'car :test #'equal)))
                        (when (and lw (not (rec-trace-has-if-p (cdr lw)))
                                   (rec-trace-ret-addr-p (cdr lw) pc-form ib))
-                         (push `(,(core:insn-index i) 2) cases)))))))))))
+                         (push `(,(core:insn-index i) 2) cases))))
+                    ;; 1 where the instruction's fields say it
+                    (t (let ((guards (rec-trace-jump-guards i npc-form)))
+                         (when guards
+                           (push `(,(core:insn-index i) (if (or ,@guards) 1 0)) cases)))))))))))
       (values (or link-num 255) (nreverse cases))))
 
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
@@ -2185,7 +2204,7 @@
          ,@(when fm-on '((when (= *rec-fastmem-armed* 0) (setq *rec-fastmem-armed* 1) (host-code-fastmem-set 1))))
          (let* ((pc ,pc) (key ,key-expr) (slot (rec-lookup key)) (len (aref *rec-len* slot)))
            (rec-link-pending key slot)
-           (if (and (<= len max) (not (and (> stop pc) (< stop (+ pc (* ,ib len))))))
+           (if (and (<= len max) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop)))
                (let ((n (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop max len))))
                  (declare (type u32 n))
                  ,@(when fm-on
@@ -2226,7 +2245,7 @@
                (rec-link-pending key slot)
                ,@(when (cdr hooked)
                    '((when (/= (aref *rec-hook* slot) 0) (return total))))
-               (let ((n (if (and (<= len rem) (not (and (> stop pc) (< stop (+ pc (* ,ib len))))))
+               (let ((n (if (and (<= len rem) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop)))
                             (let ((k (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop rem len))))
                               (declare (type u32 k))
                               ,@(when fm-on
@@ -3267,7 +3286,7 @@
                                        (declare (type u64 key) (type u32 slot len))
                                        (rec-link-forget)
                                        (if (and (> len 0) (<= len rem)
-                                                (not (and (> stop pc) (< stop (+ (the u64 pc) (* ,max-unit len))))))
+                                                (not (rec-block-passes-p slot pc (+ (the u64 pc) (* ,max-unit len)) stop)))
                                            (setq total (+ total (rec-count-run slot (host-code-run-chain (aref *rec-entry* slot) cpu len))))
                                            (progn (,step cpu) (setq total (+ total 1))))))))))))))
              (defun rec-run-one (cpu max)

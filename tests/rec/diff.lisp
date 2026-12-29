@@ -291,6 +291,7 @@
   (let ((n (aref *lens* k)))
     (dotimes (i n)
       (mem-write 32 (+ +org+ (* 4 i)) (aref *words* (+ (aref *starts* k) i))))
+    (mem-write 32 (+ +org+ (* 4 n)) 0)  ; no instruction: what a block finds past a branch to the end
     (+ +org+ (* 4 n))))
 
 (defun init (cpu k)
@@ -678,7 +679,7 @@
 ;; (define-sched-step, ppcx86.lisp)
 (defmacro define-fault-prog ()
   ;; the (li 0 0) is written over with 0, which is no instruction
-  (let ((words (ppu-assemble '((li 3 1) (b next) next (li 4 2) (addi 4 4 3) (li 0 0) (li 5 9)) +org+)))
+  (let ((words (ppu-assemble '((li 3 1) (bl next) next (li 4 2) (addi 4 4 3) (li 0 0) (li 5 9)) +org+)))
     `(progn
        (declaim (type (simple-array u32 (,(length words))) *fault-prog*))
        (defparameter *fault-prog* (make-array ,(length words) :element-type '(unsigned-byte 32)
