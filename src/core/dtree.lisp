@@ -803,3 +803,27 @@
                   (push `(,var (if ,(second nd) ,(emit (third nd)) ,(emit (fourth nd)))) binds)
                   (setf (aref bound id) var))))
             (values (mapcar #'emit rvals) (nreverse binds)))))))
+
+  (defun dtree-bind-used (fields body)
+    "Wrap BODY in LET binding only those (VAR INIT) entries of FIELDS whose VAR appears in BODY."
+    (let ((seen (make-hash-table :test #'eq)))
+      (labels ((walk (x)
+                 (cond ((symbolp x) (setf (gethash x seen) t))
+                       ((consp x) (walk (car x)) (walk (cdr x))))))
+        (walk body))
+      (let ((used (remove-if-not (lambda (f) (gethash (first f) seen)) fields)))
+        (if used `(let ,used ,body) body))))
+
+  (defun dtree-group-clauses (clauses)
+    "Merge (KEY BODY) CASE clauses with EQUAL bodies into ((K1 K2 ...) BODY) clauses."
+    (let ((groups nil))
+      (dolist (cl clauses)
+        (let* ((k (first cl)) (b (second cl))
+               (hit (find b groups :key #'cdr :test #'equal)))
+          (if hit
+              (push k (car hit))
+              (push (cons (list k) b) groups))))
+      (mapcar (lambda (g)
+                (let ((ks (nreverse (car g))))
+                  (list (if (cdr ks) ks (car ks)) (cdr g))))
+              (nreverse groups))))

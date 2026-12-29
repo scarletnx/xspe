@@ -218,7 +218,7 @@
      run time (or no variant), -2 no write of R"
     (declare (ignore name))
     (let* ((raw-fields (insn-fields insn))
-           (fields (xlf-fields insn)) (vars (mapcar #'first fields))
+           (fields (xlf-fields insn))
            (widths (loop for f in raw-fields when (<= (third f) 6) collect (cons (first f) (third f))))
            (domains (loop for w in widths collect (cons (car w) (- (ash 1 (cdr w)) 1))))
            (clauses nil))
@@ -247,10 +247,8 @@
                                          (declare (type s64 ,@(mapcar #'first binds)))
                                          ,value))))))))
               (push (cons preds value) clauses)))))
-      `(,(insn-index insn)
-        (let (,@fields)
-          (declare (ignorable ,@vars))
-          ,(dtree-compile (nreverse clauses) domains widths nil nil)))))
+      (list (insn-index insn)
+            (dtree-bind-used fields (dtree-compile (nreverse clauses) domains widths nil nil)))))
 
   (defun xlf-gpr-flow-clause (insn array-words)
     "Case clause of data instruction INSN in NAME-GPR-FLOW (packed 64-bit flow descriptor), or nil."
@@ -264,10 +262,7 @@
               (unless (eql f 0)
                 (setq body `(if (= (wrap 32 ,dst) r) ,f ,body)))))))
       (unless (eql body 0)
-        `(,(insn-index insn)
-          (let (,@fields)
-            (declare (ignorable ,@vars))
-            ,body)))))
+        (list (insn-index insn) (dtree-bind-used fields body)))))
 
   (defun xlf-pred-bound-clause (insn pred-slot)
     "-> (values clause safe-p): case clause for INSN in NAME-PRED-BOUND, or SAFE-P=T iff INSN provably never writes PRED-SLOT."
@@ -370,17 +365,17 @@
             "the value data instruction INDEX writes to register R where the fields
              decide it; -1 one read at run time, -2 no write of R"
             (declare (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc) (type u32 r) (ignorable word pc r))
-            (case index ,@(reverse gprs) (otherwise -1)))
+            (case index ,@(dtree-group-clauses (reverse gprs)) (otherwise -1)))
 
           ,@(when const-read
               `((defun xl-gpr-flow (insn-index word r)
                   "packed 64-bit register-flow descriptor for data instruction INSN-INDEX writing R (0 unknown)"
                   (declare (type s32 insn-index) (type (unsigned-byte ,(* 8 bytes)) word) (type u32 r) (ignorable word r))
-                  (case insn-index ,@(reverse flows) (otherwise 0)))
+                  (case insn-index ,@(dtree-group-clauses (reverse flows)) (otherwise 0)))
                 (defun xl-pred-bound (insn-index word p)
                   "packed 64-bit predicate-bound descriptor for data instruction INSN-INDEX writing flag P (fail-closed)"
                   (declare (type s32 insn-index) (type (unsigned-byte ,(* 8 bytes)) word) (type u32 p) (ignorable word p))
-                  (case insn-index ,@(reverse pbounds) ,@(and psafe `((,(reverse psafe) 0))) (otherwise (dtree-pack-pwrite))))))
+                  (case insn-index ,@(dtree-group-clauses (reverse pbounds)) ,@(and psafe `((,(reverse psafe) 0))) (otherwise (dtree-pack-pwrite))))))
 
           (defun xl-combine (g c) (declare (type s64 g c)) (dtree-combine-cond g c))
           (defun xl-index (addr n)

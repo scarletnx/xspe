@@ -5420,7 +5420,17 @@ int cmk_main(int argc, char **argv, const char *self)
 		const char *op = argv[2];
 		if (!strcmp(op, "env")) {
 			int i = 3;
-			for (; i < argc && strchr(argv[i], '=') && argv[i][0] != '-'; i++) {
+			for (; i < argc; i++) {
+				if (!strncmp(argv[i], "--unset=", 8)) {
+					unsetenv(argv[i] + 8);
+					continue;
+				}
+				if (!strcmp(argv[i], "--")) {
+					i++;
+					break;
+				}
+				if (!strchr(argv[i], '=') || argv[i][0] == '-')
+					break;
 				char *kv = xstrdup(argv[i]);
 				char *eq = strchr(kv, '=');
 				*eq = 0;

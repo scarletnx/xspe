@@ -519,8 +519,11 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     set(kit_rsp ${XSPE_GEN_DIR}/kit.rsp)
     include(${PROJECT_SOURCE_DIR}/cmake/rsp.cmake)
     xspe_write_rsp(${kit_rsp} ${kit_rsp_lisp} ${XSPE_MAIN})
+    option(XSPE_DEV_FAST
+        "fast incremental dev builds: disable ThinLTO, use stable hash-partitioned kit parts, and compile kit C at -O1"
+        OFF)
     set(XSPE_KIT_PARTS 0 CACHE STRING
-        "parallel C translation units for the kit (0: auto up to 8 from XSPE_CTIL_WORKERS when cc + ThinLTO; 1: single kit.c)")
+        "parallel C translation units for the kit (0: auto up to 8 from XSPE_CTIL_WORKERS; 1: single kit.c)")
     set(XSPE_KIT_LTO "auto" CACHE STRING
         "ThinLTO across split kit parts (auto: enable when Clang + ThinLTO linker works; ON; OFF)")
     set(XSPE_KIT_THINLTO_JOBS 0 CACHE STRING
@@ -529,7 +532,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     set(kit_thinlto_link_opts)
     set(_xspe_lto_is_lld OFF)
     if(XSPE_KIT_CC STREQUAL "cc" AND NOT XSPE_PLATFORM MATCHES "^(dos|lv2|android|horizon)$"
-            AND NOT XSPE_ON_WINDOWS AND NOT XSPE_KIT_LTO STREQUAL "OFF")
+            AND NOT XSPE_ON_WINDOWS AND NOT XSPE_KIT_LTO STREQUAL "OFF"
+            AND (NOT XSPE_DEV_FAST OR XSPE_KIT_LTO STREQUAL "ON"))
         if(CMAKE_C_COMPILER_ID MATCHES "Clang")
             set(_xspe_lto_link)
             if(CMAKE_C_COMPILER_ID STREQUAL "AppleClang")
@@ -567,10 +571,14 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     set(kit_parts_n 1)
     if(XSPE_KIT_CC STREQUAL "cc" AND NOT XSPE_PLATFORM MATCHES "^(dos|lv2|horizon)$")
         if(XSPE_KIT_PARTS EQUAL 0)
-            if(kit_thinlto OR XSPE_ON_WINDOWS)
+            if(XSPE_DEV_FAST)
+                # the same number on every host: a function's part is its name's hash modulo this, so with another number
+                # each part is another file and is compiled again. ninja, not this, says how many are compiled at once
+                set(kit_parts_n 64)
+            elseif(kit_thinlto OR XSPE_ON_WINDOWS OR XSPE_KIT_LTO STREQUAL "OFF")
                 set(kit_parts_n ${XSPE_CTIL_WORKERS})
                 set(_xspe_parts_cap 8)
-                if(XSPE_ON_WINDOWS AND NOT kit_thinlto)
+                if((XSPE_ON_WINDOWS OR XSPE_KIT_LTO STREQUAL "OFF") AND NOT kit_thinlto)
                     # without ThinLTO, parallel C compiles scale to all logical workers (1 part per ~1 GiB RAM)
                     if(_xspe_ram_mb GREATER 0)
                         math(EXPR _xspe_parts_cap "${_xspe_ram_mb} / 1024")
@@ -651,9 +659,14 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             list(APPEND kit_c_srcs ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}_p${_kp}.c)
         endforeach()
         list(GET kit_c_srcs 0 kit_part0)
+        set(_kit_parts_extra_args)
+        if(XSPE_DEV_FAST)
+            list(APPEND _kit_parts_extra_args --emit-parts-stable --no-inline-shared)
+        endif()
         add_custom_command(OUTPUT ${kit_c_srcs} ${kit_shared_h} ${kit_host_h}
             COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${kit_part0} --emit-parts ${kit_parts_n}
-                --emit-host-h ${kit_host_h} ${xspe_ctil_cache_args} -R ${xspe_resolutes} --prefix ${XSPE_PREFIX} @${kit_rsp}
+                ${_kit_parts_extra_args} --emit-host-h ${kit_host_h} ${xspe_ctil_cache_args}
+                -R ${xspe_resolutes} --prefix ${XSPE_PREFIX} @${kit_rsp}
             DEPENDS ctil ${xspe_gpu_limits_target} ${xspe_ctilw_rsp} ${kit_rsp} ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
             COMMENT "ctil: the ${XSPE_MACHINE_PATH} machine to C (${kit_parts_n} parts)"
             VERBATIM)
@@ -810,6 +823,26 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     # the generated C: functions and variables it does not use are normal
     set(_kit_c_opts -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable)
+    if(XSPE_DEV_FAST)
+        list(APPEND _kit_c_opts -O1 -g0)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_C_COMPILER_ID STREQUAL "AppleClang" AND NOT XSPE_ON_WINDOWS
+                AND NOT kit_thinlto AND NOT XSPE_PLATFORM MATCHES "^(dos|lv2|android|horizon)$")
+            get_filename_component(_xspe_cc_dir "${CMAKE_C_COMPILER}" DIRECTORY)
+            find_program(XSPE_KIT_LLD NAMES ld.lld ld.lld-23 ld.lld-22 ld.lld-21 ld.lld-20 ld.lld-19
+                HINTS "${_xspe_cc_dir}")
+            mark_as_advanced(XSPE_KIT_LLD)
+            if(XSPE_KIT_LLD)
+                include(CheckCSourceCompiles)
+                set(_saved_req_link "${CMAKE_REQUIRED_LINK_OPTIONS}")
+                set(CMAKE_REQUIRED_LINK_OPTIONS "-fuse-ld=lld" "--ld-path=${XSPE_KIT_LLD}")
+                check_c_source_compiles("int main(void) { return 0; }\n" XSPE_KIT_LLD_WORKS)
+                set(CMAKE_REQUIRED_LINK_OPTIONS "${_saved_req_link}")
+                if(XSPE_KIT_LLD_WORKS)
+                    target_link_options(${XSPE_PREFIX} PRIVATE "-fuse-ld=lld" "--ld-path=${XSPE_KIT_LLD}")
+                endif()
+            endif()
+        endif()
+    endif()
     if(kit_thinlto)
         # RelWithDebInfo's -g on 1M+ lines of generated kit_p*.c inflates ThinLTO bitcode ~6x and spikes ld.lld RSS >14-32 GiB;
         # -g0 keeps link RAM ~2-3 GiB while preserving .symtab function symbols for perf/gdb.

@@ -5,6 +5,8 @@
 # its name and PCI IDs (vkgpu.cmake, for cmake/hostgpu.cmake).
 # Run at configure time and again at every build (target vk_limits); a file is
 # rewritten only when its contents change, so the build sees a new driver.
+# With KEEP=ON (the build's) MODE=device asks vulkaninfo, some 2 seconds, only
+# when what it would answer may have changed since (cmake/vkkeep.cmake).
 #
 #   cmake -DMODE=device|spec|profile|dynamic -DSPEC=src/isa/vk/gen/limits.lisp -DAPI=1.3
 #         -DPREFIX=kit -DOUT=<dir> [-DVULKANINFO=... -DGPU=0 [-DICD=<manifest>] | -DJSON=<file>]
@@ -39,6 +41,17 @@ foreach(v MODE SPEC API PREFIX OUT)
 endforeach()
 string(TOUPPER "${PREFIX}_VK_" cpre)
 file(MAKE_DIRECTORY ${OUT})
+set(keep_key "")
+if(MODE STREQUAL "device" AND NOT DEFINED JSON)
+    include(${CMAKE_CURRENT_LIST_DIR}/vkkeep.cmake)
+    xspe_vk_keep_key(keep_key)
+    if(KEEP AND keep_key)
+        xspe_vk_kept(kept "${keep_key}")
+        if(kept)
+            return()
+        endif()
+    endif()
+endif()
 
 # ---- the spec (src/isa/vk/gen/limits.lisp, one form per line) ----
 file(STRINGS ${SPEC} spec_lines REGEX "^\\(defvk")
@@ -756,4 +769,7 @@ set(XSPE_VK_DEVICE_ID \"${ddevice}\")
 ")
 else()
     file(REMOVE ${OUT}/vkformats.lisp ${OUT}/vkgpu.cmake)
+endif()
+if(MODE STREQUAL "device" AND NOT DEFINED JSON)
+    xspe_vk_keep("${keep_key}")
 endif()

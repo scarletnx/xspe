@@ -27,7 +27,8 @@
 # C #defines, in XSPE_GEN_DIR) and, for a device, <build>/gen/vkformats.lisp
 # (XSPE_VK_FORMATS_LISP, its format features). The target vk_limits redoes it
 # at every build, so a new driver is seen; files change only when the
-# values do.
+# values do, and vulkaninfo runs only when the driver may have (KEEP,
+# cmake/vkdevice.cmake).
 include_guard(GLOBAL)
 set(XSPE_VK_API "1.3" CACHE STRING "the Vulkan core version the build targets (its spec requirements apply)")
 set(xspe_vk_gpu_doc "the GPU (vulkaninfo's index) a device build takes its limits from: among XSPE_VK_ICD's devices when that is set")
@@ -190,7 +191,7 @@ if(XSPE_VK_LIMITS STREQUAL "auto")
 else()
     message(STATUS "Vulkan limits: ${XSPE_VK_LIMITS_IS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
 endif()
-add_custom_target(vk_limits ALL COMMAND ${CMAKE_COMMAND} ${xspe_vkdevice_args}
+add_custom_target(vk_limits ALL COMMAND ${CMAKE_COMMAND} -DKEEP=ON ${xspe_vkdevice_args}
     COMMENT "Vulkan limits (${XSPE_VK_LIMITS_IS})" VERBATIM)
 
 # xspe_vk_pinned(VAR SOURCE): VAR is XSPE_VK with the build's limits replaced

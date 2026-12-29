@@ -154,6 +154,9 @@ ctil_golden(eval_fnlambda --eval ${xspe_tests}/eval/fnlambda.out ${xspe_tests}/e
 get_property(xspe_ctil_id_files GLOBAL PROPERTY xspe_ctil_id_files)
 add_test(NAME eval_digest COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DID_FILES=${xspe_ctil_id_files}" -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_digest.rsp -DMOVED=$<TARGET_FILE:ctil_moved>
     $<$<TARGET_EXISTS:ctil3>:-DOTHER=$<TARGET_FILE:$<IF:$<TARGET_EXISTS:ctil3>,ctil3,ctil>>> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/digest -P ${xspe_tests}/eval/digest.cmake)
+# core's DEFMACRO-CACHED: an error in an expansion that the cache gave names the source's line, as without a cache
+add_test(NAME eval_cached_lines COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+    "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cached_lines -P ${xspe_tests}/eval/cached_lines.cmake)
 # ctil --cache (tools/btil/src/runcache.c): a run kept and taken gives the bytes of a run without a cache
 if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME eval_runcache COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_runcache.rsp -DMOVED=$<TARGET_FILE:ctil_moved>
@@ -190,6 +193,11 @@ add_test(NAME lower_emit_parts_inline COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_F
     -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_emit_parts_inline.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
     -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/emit_parts_inline -P ${xspe_tests}/lower/emit_parts_inline.cmake)
+# incremental multi-part lowering (--emit-parts-stable --no-inline-shared): stable hash buckets and write-if-changed
+add_test(NAME lower_emit_parts_stable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_emit_parts_stable.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+    -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/emit_parts_stable -P ${xspe_tests}/lower/emit_parts_stable.cmake)
 file(GLOB eval_rejects RELATIVE ${xspe_tests}/eval ${xspe_tests}/eval/err_*.lisp)
 foreach(f ${eval_rejects})
     get_filename_component(t ${f} NAME_WE)

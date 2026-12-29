@@ -9,6 +9,8 @@
 #ifndef CTIL_CONFIG_H
 #define CTIL_CONFIG_H
 
+#include <stdint.h>
+
 /* ---- the value word: uint32_t, its top bit a tag (Liz) ---- */
 #define CTIL_IMM_BIT 0x80000000u   /* 1: an integer immediate, the low 31 bits; 0: a handle */
 #define CTIL_HANDLE_MASK 0x7FFFFFFFu /* a handle: 31 bits, the word 0 NIL and the invalid handle */
@@ -22,13 +24,46 @@
 #define CTIL_PHASE_OBJECTS (1u << 25)
 #endif
 
+/* ---- the hosts that reserve the containers as address space and touch it only as used ---- */
+#if defined(_WIN32) && defined(__xspe_cc__)
+#if defined(__has_include)
+#if __has_include(<windows.h>)
+#define CTIL_XCC_WIN32 1
+#endif
+#endif
+#endif
+
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+#define CTIL_WIN32_VALLOC 1
+#endif
+
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__)) && \
+    !defined(__DJGPP__) && !defined(__MSDOS__)
+#if !defined(__xspe_cc__)
+#define CTIL_POSIX_MMAP 1
+#elif defined(__has_include)
+#if __has_include(<sys/mman.h>)
+#define CTIL_POSIX_MMAP 1
+#endif
+#endif
+#endif
+
+#if defined(CTIL_WIN32_VALLOC) || defined(CTIL_POSIX_MMAP)
+#define CTIL_VALLOC_OBJS 1
+#endif
+
 /* ---- the containers' bounds: the objects of each kind alive at once (between two collections, what
  * was alive at the last one and what was made since); the evaluator's stack is CTIL_MAX_FRAME_SLOTS of
- * the conses. Each sizes static arrays (lisp.h's struct ctil_objs, about 780 MiB of zero pages with these
- * values, touched only as used): on x86-64 the whole image must stay under 0x77000000 bytes, for Windows starts
- * none larger (tests/ctil/imagesize.py holds it, with room), and under 2 GiB, the small code model's reach ---- */
+ * the conses. Each sizes an array of lisp.h's struct ctil_objs. Where that is reserved address space
+ * (CTIL_VALLOC_OBJS) of 64 bits, a bound costs no memory until it is used, and the conses, which a large kit
+ * needs most (nx hle keeps 48 million), get what the struct has room for under 2 GiB: one object's largest
+ * size with some compilers, and an x86-64 displacement's reach. Elsewhere it is about 1 GiB ---- */
 #ifndef CTIL_MAX_CONS
+#if defined(CTIL_VALLOC_OBJS) && UINTPTR_MAX > 0xFFFFFFFFu
+#define CTIL_MAX_CONS (3u << 25)
+#else
 #define CTIL_MAX_CONS (3u << 24)
+#endif
 #endif
 #ifndef CTIL_MAX_FRAME_SLOTS
 #define CTIL_MAX_FRAME_SLOTS (1u << 21)
@@ -42,10 +77,10 @@
 #ifndef CTIL_MAX_FLOATS
 #define CTIL_MAX_FLOATS (1u << 20)
 #endif
-/* a machine's descriptions keep some 550 thousand strings: with 2^20 they were over half, and each collection was for
- * the strings alone, the conses at a fifth of their room */
+/* a machine's descriptions keep over 1.1 million strings (nx lle): with 2^21 they were over half, and every
+ * collection was for the strings alone, sweeping 22M live conses while conses were under half their room */
 #ifndef CTIL_MAX_STRINGS
-#define CTIL_MAX_STRINGS (1u << 21)
+#define CTIL_MAX_STRINGS (1u << 22)
 #endif
 #ifndef CTIL_MAX_CHARS
 #define CTIL_MAX_CHARS (1u << 20)

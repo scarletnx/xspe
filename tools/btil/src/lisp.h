@@ -16,33 +16,6 @@
 #include "config.h"
 #include "names.h"
 
-#if defined(_WIN32) && defined(__xspe_cc__)
-#if defined(__has_include)
-#if __has_include(<windows.h>)
-#define CTIL_XCC_WIN32 1
-#endif
-#endif
-#endif
-
-#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
-#define CTIL_WIN32_VALLOC 1
-#endif
-
-#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__)) && \
-    !defined(__DJGPP__) && !defined(__MSDOS__)
-#if !defined(__xspe_cc__)
-#define CTIL_POSIX_MMAP 1
-#elif defined(__has_include)
-#if __has_include(<sys/mman.h>)
-#define CTIL_POSIX_MMAP 1
-#endif
-#endif
-#endif
-
-#if defined(CTIL_WIN32_VALLOC) || defined(CTIL_POSIX_MMAP)
-#define CTIL_VALLOC_OBJS 1
-#endif
-
 /* ---- fixed-width (1024-bit) two's complement integers (portable C99) ---- */
 
 #define IV_WORDS 16
@@ -523,6 +496,7 @@ int is_keyword(L x);
 
 int ctil_add_file(const char *path);
 const char *ctil_file_name(int id);
+int ctil_file_by_tail(const char *tail, int likely); /* the file whose path ends so; 0: none */
 
 /* A non-local exit saves and restores no signal mask: ctil changes none, and setjmp's mask is a
  * sigprocmask system call on BSD (on FreeBSD a tenth of a kit's lowering went to it, each BLOCK, TAGBODY,
@@ -651,6 +625,9 @@ void ctil_sha_add(ctil_sha256 *s, const void *data, size_t n);
 void ctil_sha_end(ctil_sha256 *s, unsigned char out[32]);
 void ctil_sha_hex(const unsigned char d[32], char hex[65]);
 unsigned char *ctil_read_whole(const char *path, size_t *n); /* a file in a buffer of its own, NULL: cannot be read */
+int ctil_write_if_changed(const char *path, const void *data, size_t n); /* write path only if bytes differ; 0 ok, -1 err */
+int ctil_write_tmp_if_changed(FILE *src, const char *path); /* write temporary file src to path only if bytes differ */
+FILE *ctil_tmpfile(void); /* temporary file in TMPDIR when set, else tmpfile() */
 int ctil_self_digest(unsigned char out[32]); /* of ctil's own binary; 0: it cannot be read */
 extern const char ctil_sources_id[]; /* of ctil's sources, in hex (paths.c); empty: the build gave none */
 /* paths.c: the prelude and the symbols' file, where this build's tree has them */
@@ -758,6 +735,8 @@ struct ctil_opts {
 	const char *profile;     /* --profile FILE: the evaluator's functions sampled, to FILE (prof.c) */
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */
 	long emit_parts;         /* --emit-parts N: split lowered C into N parallel translation units (<=1: single file) */
+	int emit_parts_stable;   /* --emit-parts-stable: deterministic hash partitioning across parts for incremental builds */
+	int no_inline_shared;    /* --no-inline-shared: keep small function bodies out of <stem>_shared.h */
 	const char *emit_out_path; /* --emit's output path (for --emit-parts sibling files) */
 	const char *emit_host_h; /* --emit-host-h FILE: companion C header for DEFINE-HOST-VAR layouts and externs */
 	int host_word_bits;      /* --word-bits N: native host ABI word width in bits (8..64; 0 = auto) */

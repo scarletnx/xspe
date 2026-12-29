@@ -620,6 +620,10 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 			i++;
 		} else if (v && !strcmp(a, "--emit-parts"))
 			opt->emit_parts = opt_count(a, v, 1, 64), i++;
+		else if (!strcmp(a, "--emit-parts-stable"))
+			opt->emit_parts_stable = 1;
+		else if (!strcmp(a, "--no-inline-shared"))
+			opt->no_inline_shared = 1;
 		else if (v && !strcmp(a, "--word-bits"))
 			opt->host_word_bits = (int)opt_count(a, v, 8, 64), i++;
 		else if (v && !strcmp(a, "--gc-stress"))
@@ -852,7 +856,7 @@ static int run(int argc, char **argv)
 		ctil_exec_load_plan(&plan);
 		ctil_free_load_plan(&plan);
 		fflush(stdout);
-		out = fopen(worker_is_child() ? "nul" : outp, "w");
+		out = worker_is_child() ? fopen("nul", "w") : ctil_tmpfile();
 		if (!out) {
 			fprintf(stderr, "ctil: cannot write %s\n", outp);
 			return 1;
@@ -865,7 +869,13 @@ static int run(int argc, char **argv)
 			if (ctil_time_on)
 				ctil_time_note("lower", outp, ctil_now_us() - t0);
 		}
-		if (fclose(out) != 0) {
+		if (!worker_is_child()) {
+			int wrc = ctil_write_tmp_if_changed(out, outp);
+			if (fclose(out) != 0 || wrc != 0) {
+				fprintf(stderr, "ctil: cannot write %s\n", outp);
+				return 1;
+			}
+		} else if (fclose(out) != 0) {
 			fprintf(stderr, "ctil: cannot write %s\n", outp);
 			return 1;
 		}

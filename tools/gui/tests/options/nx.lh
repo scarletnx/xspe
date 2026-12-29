@@ -108,6 +108,8 @@ XSPE_CTIL_WORKERS:STRING
 XSPE_CY180_MODEL:STRING
 // CDC Cyber 200 model: src/isa/cy200/model/<model>.lisp
 XSPE_CY200_MODEL:STRING
+// fast incremental dev builds: disable ThinLTO, use stable hash-partitioned kit parts, and compile kit C at -O1
+XSPE_DEV_FAST:BOOL
 // DocumentSASS extracted sm_*_instructions.txt directory ([DOCUMENTSASS]): with XSPE_REGEN, regenerates src/isa/nvsass/gen/sidl-sm*.lisp
 XSPE_DOCUMENTSASS_DIR:PATH
 // Direct3D 12 feature level model: src/isa/dx12/model/<model>.lisp
@@ -206,7 +208,7 @@ XSPE_KIT_CC:STRING
 XSPE_KIT_CHARSET:STRING
 // ThinLTO across split kit parts (auto: enable when Clang + ThinLTO linker works; ON; OFF)
 XSPE_KIT_LTO:STRING
-// parallel C translation units for the kit (0: auto up to 8 from XSPE_CTIL_WORKERS when cc + ThinLTO; 1: single kit.c)
+// parallel C translation units for the kit (0: auto up to 8 from XSPE_CTIL_WORKERS; 1: single kit.c)
 XSPE_KIT_PARTS:STRING
 // parallel ThinLTO backend jobs inside ld.lld (0: auto capped by host RAM and part count)
 XSPE_KIT_THINLTO_JOBS:STRING

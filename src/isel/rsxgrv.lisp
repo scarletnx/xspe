@@ -533,7 +533,7 @@
 
 (define-rsxgrv-lanes)
 
-(defmacro define-rsxgrv-plans (isa tag what)
+(core:defmacro-cached define-rsxgrv-plans "rsxgrv-plans:v1" (isa tag what)
   (let ((ps (rsxgrv-plans isa))
         (leafmap (loop for l in (reduce #'append *rsxgrv-src-leaves*) for i from 0 collect (cons l `(aref s ,i))))
         (plan (intern (format nil "RSXGRV-~A-PLAN" tag) :isel))

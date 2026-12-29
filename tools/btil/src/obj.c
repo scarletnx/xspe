@@ -547,6 +547,7 @@ static void objs_init(void)
 #if CTIL_MAX_SYMBOLS < 2 || CTIL_MAX_FRAME_SLOTS >= CTIL_MAX_CONS
 #error "ctil needs NIL, ABSENT and space for the evaluator stack after cons 0"
 #endif
+	enum { OBJS_UNDER_2_GIB = sizeof(char[sizeof(struct ctil_objs) < 0x7FFFFFFFu ? 1 : -1]) }; /* config.h */
 #ifdef CTIL_WIN32_VALLOC
 	win_objs_reserve();
 #elif defined(CTIL_POSIX_MMAP)
@@ -2316,6 +2317,28 @@ int ctil_add_file(const char *path)
 }
 
 const char *ctil_file_name(int id) { return id > 0 && id < nfiles ? files[id] : "?"; }
+
+/* the file whose path ends with TAIL (whole names, '/' between them): LIKELY when it is that one, else the first; 0: none */
+int ctil_file_by_tail(const char *tail, int likely)
+{
+	size_t n = strlen(tail);
+	int k;
+	if (!n)
+		return 0;
+	for (k = 0; k < nfiles; k++) {
+		int id = k == 0 ? likely : k;
+		const char *f;
+		size_t m;
+		if (id <= 0 || id >= nfiles)
+			continue;
+		f = files[id];
+		m = strlen(f);
+		if (m >= n && !strcmp(f + (m - n), tail) &&
+		    (m == n || tail[0] == '/' || tail[0] == '\\' || f[m - n - 1] == '/' || f[m - n - 1] == '\\'))
+			return id;
+	}
+	return 0;
+}
 
 jmp_buf *ctil_err_jmp;
 char ctil_err_msg[1024];
