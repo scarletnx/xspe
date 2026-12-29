@@ -20,6 +20,12 @@
     (key :mle '(("FPSCR" #xFF 0) ("VSCR" #x10000 0))))
   (unless (equal (mapcar #'third (rec-mode-parts isa :lle)) '(#xFFFFFFFF #x10001)) (error "the LLE's ~S" (rec-mode-parts isa :lle)))
   (unless (equal (mapcar #'cdr (rec-mode-fields isa)) '((0 2 0 0) (16 1 0 16))) (error "the PPU's seeds: ~S" (rec-mode-fields isa)))
+  ;; what a fault inside a block may show stale: in an MLE what describes one result, none of the sticky bits; in an HLE
+  ;; what it doesn't record; in an LLE nothing
+  (loop for (mode . expect) in '((:hle ("FPSCR" . #x9A07F000)) (:mle ("FPSCR" . #x7F000)) (:lle))
+        for stale = (mapcar (lambda (e) (cons (symbol-name (car e)) (cdr e))) (core:float-mode-stale-at-fault isa mode))
+        unless (equal stale expect)
+          do (error "stale at a fault in an ~A build: ~S" mode stale))
   (let ((writers (sort (loop for i in (isa-insn-list isa)
                              when (rec-mode-writer-p i '((isel::fpscr 0 8) (isel::vscr 16 1))) collect (symbol-name (insn-name i)))
                        #'string<)))
