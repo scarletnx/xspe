@@ -199,6 +199,11 @@
                               r))))))
         (walk tree))))
 
+  (defun dag-some (test x)
+    "has X, a form, a part that TEST holds for? Each shared part is looked at once"
+    (dag-walk (lambda (y) (if (funcall test y) (return-from dag-some t) (values nil nil))) x)
+    nil)
+
   (defun dag-rewrite (fn form &optional (memo (make-hash-table :test 'eq)))
     "FORM with each subform (head . operands) rewritten: (FN x walk) gives its value and true, or nil and
      nil for x with its operands walked (WALK, the walk itself, for FN's own operands); atoms and quoted

@@ -231,6 +231,15 @@
                     (fmsub 16 5 5 3) (fnmadd 17 5 5 5) (fnmadd 18 5 5 3) (fnmsub 19 5 5 5) (fmadds 20 6 6 7)
                     (fnmsubs 21 5 5 5) (fmadds 22 5 4 3) (fsqrt 23 8) (fsqrt 24 1) (fsqrts 25 6) (frsp 26 6)
                     (frsp 27 4) (fsqrt 28 2) (fnmadds 29 6 6 7) (fnmsubs 30 6 6 7)))
+          ;; exact zeros of both signs, whose plan stands in the block's cold end where the ordinary result's leaves
+          ;; (isel's FP-ZERO-WRITES), each with the FPSCR after it; one is the next one's operand. Then two results
+          ;; that round to zero, which are inexact and tiny: the interpreter's
+          (append '((mtfsfi 7 0))
+                  (fp-constants '(0 #x8000000000000000 #x3FF0000000000000 #xBFF0000000000000 #x0010000000000000
+                                  #x3690000000000000))
+                  '((fsubs 11 3 3) (mffs 12) (fmuls 13 4 1) (mffs 14) (fadds 15 13 13) (mffs 16) (fmadds 17 3 4 3)
+                    (mffs 18) (fnmsubs 19 3 3 3) (mffs 20) (fadd 21 3 4) (mffs 22) (fdiv 23 2 3) (mffs 24)
+                    (fmsub 25 3 3 3) (mffs 26) (fmul 27 5 5) (mffs 28) (frsp 29 6) (mffs 30)))
           ;; one routine called in every rounding mode in turn, three times over: its block is translated once for each
           ;; (guest.lisp, a guest whose code changes its float mode), each call finds its own, and each quotient and sum
           ;; is rounded as its mode says; the sums go up from turn to turn, so a call left out shows
@@ -739,11 +748,12 @@
     (host-write-string ", for the table ") (host-write-udec (- *rec-resets-table* t0))
     (host-newline))
   (dotimes (k +nafter+) (run-one (+ +nprogs+ k) 0 100000))
-  ;; the float programs after the main ones (*AFTER*'s second to fourth): which of their last instructions
+  ;; the float programs after the main ones (*AFTER*'s second to fifth): which of their last instructions
   ;; ran natively, and their results
   (run-nans (+ +nprogs+ 1) 11 14 14)
   (run-nans (+ +nprogs+ 2) 11 17 13)
   (run-nans (+ +nprogs+ 3) 11 18 18)
+  (run-nans (+ +nprogs+ 4) 11 20 20)
   (needs-say-taken-back)
   (ppu-needs)
   (spu-needs))

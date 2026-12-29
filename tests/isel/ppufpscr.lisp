@@ -39,7 +39,10 @@
                        (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))
                 (when (eq name 'isa.ppc::fmuls)
                   (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86)))
-                    (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))))))))))
+                    (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))
+                    ;; its next case, an exact zero: a product under the least number rounds up to -0
+                    (let ((z (third vs)))
+                      (when z (wrong name "a zero told by one direction" z (swap (tile "RD") (tile "RU") z))))))))))))
     ;; the FPSCR's own moves keep the plan that they have in every build: their field's place is the instruction's
     (dolist (name '(isa.ppc::mtfsb0 isa.ppc::mtfsfi))
       (multiple-value-bind (plans refusals) (guest-plans isa host :names (list name) :narrow-scalar t)
