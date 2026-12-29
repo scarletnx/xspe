@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/weaktext.lisp:<line>: a section that runs without the lock WT writes text, by FORMAT (through MAIN -> WT-SAY): only inside STRONGLY: (FORMAT T "~D~%" (CORE:MEM-READ 32 CORE:EA))
+[exit 1]

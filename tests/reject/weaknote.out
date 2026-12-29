@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/weaknote.lisp:<line>: a section that runs without the lock WT calls the host function HOST-WT-NOTE, which no LOCK-FREE-HOSTS lists (through MAIN -> WT-SAY): only inside STRONGLY: (CORE::HOST-WT-NOTE (CORE:MEM-READ 32 CORE:EA))
+[exit 1]
