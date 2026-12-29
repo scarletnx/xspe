@@ -441,45 +441,82 @@
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
     (host-newline)))
 
+(defmacro key-now (cpu)
+  "the key of the block that CPU is at, as the run loop takes it: its float mode is in it where the guest's keys hold one"
+  (let ((mode-key (cdr (assoc :ppu *rec-guest-mode*))))
+    (if mode-key `(,mode-key ,cpu) `(ppu-pc ,cpu))))
+
+(defun block-at (key)
+  "the length of KEY's block and which of its instructions are native; 0, 0 when there is none"
+  (declare (type u64 key))
+  (let ((slot (rec-slot key)))
+    (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
+        (values (aref *rec-len* slot) (aref *rec-mask* slot))
+        (values 0 0))))
+
+(defun say-native (k from n)
+  "of the N instructions of program K from its FROMth on, n for a native one and i for one interpreted, in the blocks that
+   the interpreter comes to as it runs the program from its start again -> how many blocks it came to"
+  (declare (type u32 k from n))
+  (let ((pos 0) (blocks 0) (end (+ from n)))
+    (declare (type u32 pos blocks end))
+    (init *a* k)
+    (loop while (< pos end) do
+      (multiple-value-bind (len mask) (block-at (key-now *a*))
+        (declare (type u32 len) (type u64 mask))
+        ;; a block not made: the rest of the program did not run recompiled
+        (when (= len 0)
+          (host-write-string " (no block at ") (host-write-hex (ppu-pc *a*) 8) (host-write-string ")")
+          (return))
+        (dotimes (i len)
+          (when (and (>= (+ pos i) from) (< (+ pos i) end))
+            (host-write-string (if (logbitp i mask) "n" "i"))))
+        (ppu-run *a* #xFFFFFFFFFFFFFFFF len)
+        (setq pos (+ pos len) blocks (+ blocks 1))))
+    blocks))
+
 ;; A budget that ends inside a block: the run steps the interpreter through
 ;; it, translating the block at its start and no other.
 (defun run-budget (k max)
   (declare (type u32 k max))
-  (let ((end (load-program k)) (n1 0) (n2 0) (b 0))
-    (declare (type u32 n1 n2) (type u64 b))
+  (let ((end (load-program k)) (n1 0) (n2 0) (b 0) (key 0))
+    (declare (type u32 n1 n2) (type u64 b key))
     (init *a* k)
     (setq n1 (ppu-run *a* end max))
     (init *b* k)
+    (setq key (key-now *b*))
     (rec-reset)
     (setq b *rec-blocks*)
     (setq n2 (rec-run *b* end max))
     (host-write-string "prog ") (host-write-dec k) (host-write-string ", a budget of ") (host-write-dec max)
-    (host-write-string " inside its first block of ") (host-write-udec (aref *rec-len* (rec-slot +org+)))
+    (host-write-string " inside its first block of ") (host-write-udec (block-at key))
     (host-write-string ": ") (host-write-dec n1) (host-write-string " steps, translated ")
     (host-write-udec (- *rec-blocks* b))
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
     (host-newline)))
 
-;; The seeded program (the third written out): how its block translates each instruction (n natively:
-;; fcfid's behind its seed's test, and the mtfsfi, FPSCR a slot of the auto pair's; i an interpreter call),
-;; and the three results, the middle one toward zero, the interpreter's
+;; The seeded program (the third written out): how its blocks translate each instruction (n natively:
+;; fcfid's in a block of its mode, or behind its seed's test, and the mtfsfi, FPSCR a slot of the auto pair's;
+;; i an interpreter call), and the three results, the middle one toward zero, the interpreter's
 (defun run-seeded (k)
   (declare (type u32 k))
-  (let ((end (load-program k)) (n1 0) (n2 0) (mask 0) (len 0))
-    (declare (type u32 n1 n2 len) (type u64 mask))
+  (let ((end (load-program k)) (n1 0) (n2 0) (same nil))
+    (declare (type u32 n1 n2))
     (init *a* k)
     (setq n1 (ppu-run *a* end 100000))
     (init *b* k)
     (rec-reset)
     (setq n2 (rec-run *b* end 100000))
-    (setq len (aref *rec-len* (rec-slot +org+)) mask (aref *rec-mask* (rec-slot +org+)))
-    (host-write-string "prog ") (host-write-dec k) (host-write-string ", fcfid under FPSCR[RN] 0, 1, 0: its block ")
-    ;; the block goes on past the program's end, over what earlier programs left
-    (dotimes (i (min len (aref *lens* k))) (host-write-string (if (logbitp i mask) "n" "i")))
+    (setq same (and (= n1 n2) (same-p *a* *b*)))
+    (host-write-string "prog ") (host-write-dec k) (host-write-string ", fcfid under FPSCR[RN] 0, 1, 0: ")
+    ;; the last block goes on past the program's end, over what earlier programs left
+    (let ((blocks (say-native k 0 (aref *lens* k))))
+      (declare (type u32 blocks))
+      (host-write-string " in blocks: ") (host-write-dec blocks))
     (host-write-string "; f2 ") (host-write-hex (aref (ppu-fpr *b*) 2) 16)
     (host-write-string " f3 ") (host-write-hex (aref (ppu-fpr *b*) 3) 16)
     (host-write-string " f4 ") (host-write-hex (aref (ppu-fpr *b*) 4) 16)
-    (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
+    (host-write-string (if same " same" " DIFFER"))
     (host-newline)))
 
 ;; The NaN program (the fourth written out) and the float programs after the main ones: their last float
@@ -487,33 +524,24 @@
 ;; code or its pool might not hold the next instruction), and their results, the interpreter's too when "same"
 (defun run-nans (k &optional (first-fpr 11) (nops 14) (nfprs 14))
   (declare (type u32 k first-fpr nops nfprs))
-  (let ((end (load-program k)) (n1 0) (n2 0) (pos 0) (pc +org+) (blocks 0) (first-op 0))
-    (declare (type u32 n1 n2 pos blocks first-op) (type u64 pc))
+  (let ((end (load-program k)) (n1 0) (n2 0) (same nil))
+    (declare (type u32 n1 n2))
     (init *a* k)
     (setq n1 (ppu-run *a* end 100000))
     (init *b* k)
     (rec-reset)
     (setq n2 (rec-run *b* end 100000))
-    (setq first-op (- (aref *lens* k) nops))
+    (setq same (and (= n1 n2) (same-p *a* *b*)))
     (host-write-string "prog ") (host-write-dec k) (host-write-string ", floats on special values: the last ")
     (host-write-dec nops) (host-write-string " instructions ")
-    (loop while (< pos (+ first-op nops)) do
-      (let* ((slot (rec-slot pc)) (len (aref *rec-len* slot)) (mask (aref *rec-mask* slot)))
-        (declare (type u32 len) (type u64 mask))
-        ;; a block not made: the rest of the program did not run recompiled
-        (when (= len 0)
-          (host-write-string " (no block at ") (host-write-hex pc 8) (host-write-string ")")
-          (return))
-        (dotimes (i len)
-          (when (and (>= (+ pos i) first-op) (< (+ pos i) (+ first-op nops)))
-            (host-write-string (if (logbitp i mask) "n" "i"))))
-        (setq pos (+ pos len) pc (+ pc (* 4 len)) blocks (+ blocks 1))))
-    (host-write-string " (the program's blocks: ") (host-write-dec blocks) (host-write-string ")")
+    (let ((blocks (say-native k (- (aref *lens* k) nops) nops)))
+      (declare (type u32 blocks))
+      (host-write-string " (the program's blocks: ") (host-write-dec blocks) (host-write-string ")"))
     (host-newline)
     (dotimes (f nfprs)
       (host-write-string "  f") (host-write-dec (+ f first-fpr)) (host-write-string " ")
       (host-write-hex (aref (ppu-fpr *b*) (+ f first-fpr)) 16) (host-newline))
-    (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) "  same" "  DIFFER"))
+    (host-write-string (if same "  same" "  DIFFER"))
     (host-newline)))
 
 ;; The VMX program (the fifth written out): its float operations' results, VRs 10-12 and 16 natively

@@ -179,6 +179,11 @@
 (defun vc-said (ok)
   (host-write-string (if ok " same" " DIFFER")))
 
+(defmacro vc-key ()
+  "the key of the block that *b* is at: its address, with *b*'s float mode where the guest's keys hold one"
+  (let ((mode-key (cdr (assoc :ppu *rec-guest-mode*))))
+    (if mode-key `(,mode-key *b*) '(ppu-pc *b*))))
+
 (defun vc-phase (what pc r3 len)
   "the code at PC from R3, its first block LEN instructions (the file's header)"
   (declare (type u64 pc r3) (type u32 len))
@@ -188,8 +193,9 @@
     (setq na (ppu-run *a* +vc-none+ 100))
     (host-write-string what) (host-write-string ": ")
     (vc-init *b* pc r3)
-    (let* ((n (rec-run *b* +vc-none+ len)) (cell (host-rec-pending-cell)) (plain (aref *rec-cell* (rec-slot pc))))
-      (declare (type u32 n cell plain))
+    (let* ((key (vc-key)) (n (rec-run *b* +vc-none+ len)) (cell (host-rec-pending-cell))
+           (plain (aref *rec-cell* (rec-slot key))))
+      (declare (type u64 key) (type u32 n cell plain))
       (host-write-string (cond ((or (= cell plain) (= cell (+ plain 1))) "the plain exit")
                                ((= cell +code-full+) "no exit")
                                (t "the direct exit")))
