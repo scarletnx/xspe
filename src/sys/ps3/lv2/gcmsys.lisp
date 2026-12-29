@@ -260,21 +260,21 @@
 (defparameter *rsx-mem-handle* 0)
 (defparameter *rsx-dev-mapped* 0)
 (defparameter *rsx-second-v-en* 1)
-;; sched_lock-owned mirrors and event queues for host-threaded RSX execution (excluded from deterministic save-state)
+;; sched_lock-owned mirrors for host-threaded RSX execution: a state has none, GCM-SYNC-SHADOWS sets them
 (defparameter *gcm-flip-wait* 0)
 (defparameter *gcm-flip-latch* 0)
 (defparameter *gcm-flip-status* cell_gcm_display_flip_status_done)
 (defparameter *gcm-shown-buffer* 0)
 (defparameter *gcm-rsx-status* +rsx-idle+)
 (defparameter *gcm-flips-seen* 0)
+(define-run-variables *gcm-flip-wait* *gcm-flip-latch* *gcm-flip-status* *gcm-shown-buffer* *gcm-rsx-status* *gcm-flips-seen*)
+;; the handler calls that the RSX's thread handed over and that are still owed. A state has them: the RSX's own words, which
+;; it has too, don't show them any more
 (defparameter *gcm-flip-handlers* 0)
 (defparameter *gcm-user-head* 0)
 (defparameter *gcm-user-count* 0)
 (defparameter *gcm-q-handlers* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gcm-user-causes* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(define-run-variables *gcm-flip-wait* *gcm-flip-latch* *gcm-flip-status* *gcm-shown-buffer* *gcm-rsx-status*
-                      *gcm-flips-seen* *gcm-flip-handlers* *gcm-user-head* *gcm-user-count*
-                      *gcm-q-handlers* *gcm-user-causes*)
 ;; the flip queue: the display buffer cellGcmSetPrepareFlip queued under each flip index; the indices after the one
 ;; cellGcmSetFlipImmediate took last, up to the one cellGcmSetPrepareFlip gave last, are queued [PS3GCMSYS]
 (defparameter *gcm-flip-queue* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))

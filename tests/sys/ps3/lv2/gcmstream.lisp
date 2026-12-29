@@ -282,6 +282,12 @@
         (setq *rsx-work-work-ns* 0)
         (sched-lock-leave)))
 
+    ;; a state holds them: the RSX's own words don't show them any more
+    (check "3b the owed calls that a state would lose"
+           (remove-if-not (lambda (v) (member v core::*ctil-state-except*))
+                          '(*gcm-q-handlers* *gcm-flip-handlers* *gcm-user-head* *gcm-user-count* *gcm-user-causes*))
+           nil)
+
     ;; 3c. An item that only looked is no sample of the RSX's work: no report was asked for, or the FIFO still waits at an
     ;; acquire. An item that ran commands is one
     (dolist (threaded '(t nil))

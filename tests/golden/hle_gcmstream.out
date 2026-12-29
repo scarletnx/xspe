@@ -13,6 +13,7 @@ ok 3b the unit's place before
 ok 3b calls owed by the thread are made once the unit is inline
 ok 3b the unit's place before
 ok 3b calls owed inline are made once the unit has its thread
+ok 3b the owed calls that a state would lose
 ok 3c the thread's looks are no samples
 ok 3c inline looks are no samples
 ok failed-start test armed rsx-work-thread = 1
