@@ -1705,11 +1705,8 @@
                                                                                      (search-with mode-source (make-hash-table :test 'equal)
                                                                                                   (make-hash-table :test 'equal) cases))))))
                                                  (cond (fast (append fast exact)) (mode (append mode exact)) (t exact))))
-                                              ;; the ordinary results' plan (FP-ORDINARY-WRITES) where it is the cheaper: that of every case is its cold end
-                                              (t (let* ((exact (search-with narrow-source narrow-memos narrow-port-memo))
-                                                        (cases (let ((*tile-source* narrow-source)) (fp-ordinary-items items isa #'host-exact-op #'simp)))
-                                                        (fast (and cases (search-with narrow-source narrow-memos narrow-port-memo cases))))
-                                                   (if (and fast (or (null exact) (< (caar fast) (caar exact)))) (append fast exact) exact))))
+                                              (t (fp-ordinary-plans (lambda (cases) (search-with narrow-source narrow-memos narrow-port-memo cases)) items isa
+                                                                    (lambda (op) (let ((*tile-source* narrow-source)) (host-exact-op op))) #'simp)))
                                         (car uncovered)))))))
                                      (when *guest-search-effort-log*
                                        (format t "effort ~(~A~) ~D~%" (insn-name insn) (- *effort-used* start)))

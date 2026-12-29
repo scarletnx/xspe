@@ -1221,11 +1221,14 @@ the sticky inexact bit is set already. Then no operand is a NaN or an infinity
 and no sticky bit moves, so the write is a few tests of the result. The enables
 of the exceptions are 0 by a seed. The variant's `(:trap)` write is that test:
 elsewhere the recompiled code leaves for the plan of every case in the block's
-cold end, or for the interpreter. It is derived from the instruction's own
-writes and the guest's float mode (`:exceptions`: the sticky bits and the
-enables), so it holds for each guest whose mode names them, and the prover
-checks value, flags and trap against the instruction as for any other plan.
-`isel_ppu_fpscr` has three of them, and wrong ones that the prover refuses.
+cold end, or for the interpreter. Where no plan takes every case, the cold end
+has one of an exact zero (`fp-zero-writes`): its results rounded up and down
+are both zeros, so it is not inexact and its class is a zero's; the rest is the
+interpreter's. Both are derived from the instruction's own writes and the
+guest's float mode (`:exceptions`: the sticky bits and the enables), so they
+hold for each guest whose mode names them, and the prover checks value, flags
+and trap against the instruction as for any other plan. `isel_ppu_fpscr` has
+some of them, and wrong ones that the prover refuses.
 
 A guest float register that is a 64-bit leaf (a PPU FPR, which the state
 holds between instructions) reaches those tiles through general registers:
