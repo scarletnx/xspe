@@ -236,6 +236,8 @@ if(present_rsx)
     xspe_eval_test(present_targetlru ${present_lisp_pinned} ${present_t}/targetlru.lisp)
     # sampling-only LRU survival, active-RT protection, and lost-read reporting (#3977)
     xspe_eval_test(present_targetlru_sample ${present_lisp_pinned} ${present_t}/targetlru_sample.lisp)
+    # a mark for each target that the table holds, found by its address (targetmarks.lisp)
+    xspe_eval_test(present_targetmarks ${present_lisp_pinned} ${present_t}/targetmarks.lisp)
     # RSX vertex program serial hash & unit-mask cache: hits on unchanged serial, invalidates on upload/start/state-load
     xspe_eval_test(present_vpcache ${present_lisp_pinned} ${present_t}/vpcache.lisp)
     # RSX samplers stay normalised in Vulkan even on unnormalised textures (SPIR-V divides by size)

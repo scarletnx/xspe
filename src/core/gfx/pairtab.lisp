@@ -596,6 +596,24 @@
 
 ;;; ---- the replay layer's state (src/core/gfx/replay.lisp) ----
 
+(defmacro define-target-marks ()
+  (let ((n (macroexpand-1 '(present-targets))) (cap (macroexpand-1 '(present-target-ht-cap))))
+    (flet ((slots (name bits count init)
+             `(,name (make-array ,count :element-type '(unsigned-byte ,bits) :initial-element ,init)
+                     :type (simple-array (unsigned-byte ,bits) (,count)))))
+      `(defstruct (target-marks (:conc-name tmk-))
+         "the guest memory under each target when the GPU last wrote the target (PRESENT-REPLAY-MARK-TARGET): one for
+          an address, so there is room for every target; the first COUNT entries, found by their address through HT"
+         ,(slots 'address 64 n 0) ,(slots 'hash 64 n 0) ,(slots 'pitch 32 n 0) ,(slots 'row 32 n 0) ,(slots 'rows 32 n 0)
+         ,(slots 'ht 32 cap n) (count 0 :type u32)))))
+(define-target-marks)
+
+(defun target-marks-reset (m)
+  (declare (type target-marks m))
+  (setf (tmk-count m) 0)
+  (dotimes (b (present-target-ht-cap)) (setf (aref (tmk-ht m) b) (present-targets)))
+  nil)
+
 (defstruct (replay (:conc-name rp-))
   (pc (make-pair-cache) :type pair-cache)
   (vs-cache (make-stage-cache) :type stage-cache)
@@ -606,12 +624,7 @@
   (vp-up 0 :type u32) (vp-off 0 :type u32)
   (fp-up 0 :type u32) (fp-off 0 :type u32)
   (bound-up 0 :type u32) (bound-vp 0 :type u32) (bound-fp 0 :type u32)
-  ;; the guest memory under each target when the GPU last wrote the target (PRESENT-REPLAY-MARK-TARGET)
-  (mark-address (make-array 128 :element-type 'u64 :initial-element 0) :type (simple-array u64 (128)))
-  (mark-hash (make-array 128 :element-type 'u64 :initial-element 0) :type (simple-array u64 (128)))
-  (mark-pitch (make-array 128 :element-type 'u32 :initial-element 0) :type (simple-array u32 (128)))
-  (mark-row (make-array 128 :element-type 'u32 :initial-element 0) :type (simple-array u32 (128)))
-  (mark-rows (make-array 128 :element-type 'u32 :initial-element 0) :type (simple-array u32 (128)))
+  (mark (make-target-marks) :type target-marks)
   (marks 0 :type u1)                    ; the machine notes its targets
   ;; slot + 1 of the target that is face F, level L of the cube a unit reads (PRESENT-REPLAY-CUBE-LEVELS), at 6 L + F
   (cube-slot (make-array 84 :element-type 'u32 :initial-element 0) :type (simple-array u32 (84)))
@@ -633,6 +646,6 @@
         (rp-vp-up c) 0 (rp-fp-up c) 0 (rp-bound-up c) 0)
   (texrefusal-reset (rp-refusal c))
   (dotimes (i 10) (setf (aref (rp-dummy c) i) 0))
-  (dotimes (i 128) (setf (aref (rp-mark-address c) i) 0))
+  (target-marks-reset (rp-mark c))
   (setf (rp-marks c) 0 (rp-overwritten c) 0 (rp-cube-copies c) 0)
   nil)
