@@ -309,6 +309,10 @@
 (defparameter *rec-tcold-on* 1
   "1: defer trap fallback stubs to the block's cold end (after exit, before pool); 0 in the thread that writes one")
 (defparameter *rec-tcold-n* 0 "pending cold trap stubs for the current block")
+(declaim (type u8 *rec-cold-exact*))
+(defparameter *rec-cold-exact* 1
+  "0: a float that leaves its first plan is the interpreter's though the cold end could emit the plan of every case, so
+   that each way there is a step counted (DEFINE-REC-INTERP-COUNTS)")
 (defparameter *rec-tcold-jmp* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rec-tcold-ret* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rec-tcold-idx* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 32) :initial-element 0))

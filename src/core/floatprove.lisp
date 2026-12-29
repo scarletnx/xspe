@@ -1126,7 +1126,16 @@
                     facts)
               (push (fp-or (fp-or other (fp-or (fp-not pz) cnz))
                            (fp-bv-eq r (fp-bv-make (1+ w) (lambda (i) (if (= i (1- w)) zsign 0)))))
-                    facts))))
+                    facts)
+              ;; of numbers of P digits (the bits under them no unknowns, but 0) the result is a zero or no less than the
+              ;; addend's power of two over 2^2P: a product no nearer to the addend than its half leaves that half, and
+              ;; one nearer is a multiple of that number; which is one of the format, so no rounding goes under it (4.3)
+              (let ((low (loop for i below wm while (every (lambda (v) (eql (fp-bv-bit v i) 0)) operands) count t)) (we (- w 1 wm)))
+                (when (> low 0)
+                  (flet ((field (v) (fp-bv-make (1+ we) (lambda (i) (if (< i we) (fp-bv-bit v (+ wm i)) 0)))))
+                    (push (fp-or (fp-or other (fp-bv-fzero r fmt))
+                                 (fp-not (fp-bv-ult-arr (fp-bva-add (field r) (fp-bv-const (* 2 (- (1+ wm) low))) 0 (1+ we)) (field c) (1+ we))))
+                          facts)))))))
         facts)))
 
   (defun fp-bv-pair-axioms (entries)
