@@ -5,10 +5,10 @@
 ;;;; here and do what the figure and chapters 7, 10 and 18 to 26 say. Not installed, among those with instructions of their
 ;;;; own: enhanced monitor (36), CMPSC's order preservation, enhancement and entropy encoding (38, 47, 54), CPU measurement
 ;;;; (67, 68), store hypervisor information (74), message-security-assist extensions 9 and 12 (155, 86) beyond the functions
-;;;; that the queries of cpacf.lisp give, instruction-execution protection (130), multiple epochs (139), DEFLATE (151),
+;;;; that the queries of cpacf.lisp give, instruction-execution protection (130), multiple epochs (139),
 ;;;; ultravisor calls and secure execution (158, 161), the ESA/390-compatibility mode (168), BEAR (193: LPSWEY is there all
-;;;; the same, LBEAR and STBEAR are refused), processor activity (196, 197), concurrent functions (201), SORTL (150) and NNPA
-;;;; (165: its query answers, its functions are refused).
+;;;; the same, LBEAR and STBEAR are refused), processor activity (196, 197) and concurrent functions (201). NNPA (165),
+;;;; SORTL (150) and DFLTCC (151) answer their query, which shows no other function.
 ;;;;
 ;;;; Transactions: the CPU has the transactional-execution facility (73) with the ineffective-nonconstrained-transaction
 ;;;; facility (170) and without the constrained one (50). By [ZPOP] 7-463 a TBEGIN then sets condition code 1 and nothing
@@ -19,7 +19,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *s390-facilities*
     '(0 1 2 3 4 5 6 7 8 9 10 11 13 14 16 17 18 19 20 21 22 23 24 25 26 27 28 30 31 32 33 34 35 37 40 41 42 44 45 48 49 51 52 53
-      57 58 61 66 73 75 76 77 78 80 81 84 129 131 133 134 135 138 144 145 146 148 149 152 170 192 194 198 199)
+      57 58 61 66 73 75 76 77 78 80 81 84 129 131 133 134 135 138 144 145 146 148 149 150 151 152 165 170 192 194 198 199)
     "the facility bits that are one")
   (defun facility-doubleword (n)
     (let ((v 0))
@@ -83,3 +83,42 @@
 ;; the transaction-abort assist and the in-order-execution assist change no register, storage or condition code; the CPU
 ;; executes in order and has no transaction to help
 (defs390 ppa (:since :zarch) (:doc "Perform Processor Assist: advice to the CPU alone") nil)
+
+;;; ---- queries whose answer is that nothing else is installed ------------------------------------------------
+
+(defmacro query-alone (interface-sizes) "function 0 of GR0 stores the 32-byte query block at GR1; another is not installed"
+  `(let ((fc (logand (g64 0) #x7F)) (a (s390-mask-addr cpu (g64 1))))
+     (when (or (/= fc 0) (/= (logand a 7) 0)) (raise :specification))
+     (probe-store a 32)
+     (set-mem 64 a #x8000000000000000)
+     (set-mem 64 (ea+ a 8) 0)
+     (set-mem 64 (ea+ a 16) ,interface-sizes)
+     (set-mem 64 (ea+ a 24) #x8000000000000000)
+     (set-cc 0)))
+(defmacro even-not-zero (r) `(when (or (= ,r 0) (= (logand ,r 1) 1)) (raise :specification)))
+;; [ZPOP] 26-19 to 26-24
+(defs390 dfltcc (:since :zarch) (:doc "Deflate Conversion Call: the query (QAF) alone")
+  (even-not-zero r1) (even-not-zero r2)
+  (when (<= r3 1) (raise :specification))
+  (query-alone 0))
+;; [ZPOP] 26-119 to 26-123; the interface size of 32 lists is always shown
+(defs390 sortl (:since :zarch) (:doc "Sort Lists: the query (QAF) alone")
+  (even-not-zero r1) (even-not-zero r2)
+  (query-alone #x2000000000000000))
+
+;;; ---- refused by name ---------------------------------------------------------------------------------------
+
+(defmacro def-not-installed (why names doc &key privileged (since :zarch))
+  "instructions that stop the CPU with the reason WHY, so that a run never goes on without their effect"
+  `(progn ,@(loop for n in names collect
+                  `(defs390 ,n (:since ,since) (:doc ,doc) ,@(when privileged '((privileged))) (refuse ,why)))))
+(def-not-installed +refused-measurement+ (lcctl lpctl lsctl qctri qsi scctr spctr) "a CPU-measurement instruction: no counters"
+  :privileged t)
+(def-not-installed +refused-measurement+ (ecctr epctr ecpga) "a CPU-measurement instruction: no counters")
+(def-not-installed +refused-bear+ (lbear stbear) "the breaking-event-address register is not kept" :privileged t)
+(def-not-installed +refused-activity+ (qpaci) "Query Processor Activity Counter Information: no counters" :privileged t)
+(def-not-installed +refused-concurrent+ (pfcr) "Perform Functions with Concurrent Results: not in the Principles of Operation")
+(def-not-installed +refused-interpretive+ (sie) "Start Interpretive Execution: a hypervisor's, its state is not described"
+  :privileged t :since :s370xa)
+(def-not-installed +refused-adapter+ (siga) "Signal Adapter: the queued-direct-I/O adapters are not described"
+  :privileged t :since :esa390)

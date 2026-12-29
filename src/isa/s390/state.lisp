@@ -156,6 +156,13 @@
 (defconstant +exc-refused+ #x200)
 (defconstant +refused-undescribed+ 1)
 (defconstant +refused-implicit-trace+ 4)       ; branch, mode or ASN tracing turned on in CR12 (sys.lisp)
+;; an instruction whose facility the facility list does not show, or that is the machine's own (facil.lisp)
+(defconstant +refused-measurement+ 5)          ; the CPU-measurement counters and samples
+(defconstant +refused-bear+ 6)                 ; the breaking-event-address register
+(defconstant +refused-activity+ 7)             ; processor-activity instrumentation
+(defconstant +refused-concurrent+ 8)           ; PERFORM FUNCTIONS WITH CONCURRENT RESULTS
+(defconstant +refused-interpretive+ 9)         ; START INTERPRETIVE EXECUTION
+(defconstant +refused-adapter+ 10)             ; SIGNAL ADAPTER
 (defconstant +stop-sigp+ 1)                    ; the STOP slot: the CPU stopped itself with SIGNAL PROCESSOR's stop order
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

@@ -133,4 +133,13 @@
 (z1 stcps-align (stcps :b1 4 :d1 16) ((:g 4 #x7D20)) ((:exc 6)))
 (z1 stcrw-none (stcrw :b1 4 :d1 0) ((:g 4 #x7D40) (:m 64 #x7D40 -1)) ((:cc 1) (:m 64 #x7D40 #xFFFFFFFF)))
 
+;;; the queries of DFLTCC and SORTL, and what is refused by name
+(z1 dfltcc-query (dfltcc :r1 2 :r2 4 :r3 6) ((:cc 3) (:g 1 #x7E00) (:m 64 #x7E08 -1)) ((:cc 0) (:m 64 #x7E00 #x8000000000000000) (:m 64 #x7E08 0) (:m 64 #x7E18 #x8000000000000000)))
+(z1 dfltcc-compress (dfltcc :r1 2 :r2 4 :r3 6) ((:g 0 2) (:g 1 #x7E00)) ((:exc 6)))
+(z1 dfltcc-odd (dfltcc :r1 3 :r2 4 :r3 6) ((:g 1 #x7E00)) ((:exc 6)))
+(z1 dfltcc-r3 (dfltcc :r1 2 :r2 4 :r3 1) ((:g 1 #x7E00)) ((:exc 6)))
+(z1 sortl-query (sortl :r1 2 :r2 4) ((:g 1 #x7E40)) ((:cc 0) (:m 64 #x7E40 #x8000000000000000) (:m 64 #x7E50 #x2000000000000000)))
+(z1 sortl-sort (sortl :r1 2 :r2 4) ((:g 0 1) (:g 1 #x7E40)) ((:exc 6)))
+(z1 lbear (lbear :b1 0 :d1 0) () ((:exc #x200) (:stop 3)))
+(z1 lcctl-problem (lcctl :b1 0 :d1 0) ((:psw #x0001000000000000)) ((:exc 2)))
 (t1-end 's390_zspace)
