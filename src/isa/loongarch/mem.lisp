@@ -131,6 +131,8 @@
 
 ;;; ---- Prefetch and barriers ([LAREF] 2.2.5.4, 2.2.9) -----------------------
 
+;; hints and orderings: one CPU that executes in order has nothing to do, and a
+;; prefetch raises no exception ([LAREF] 2.2.5.4, 2.2.9)
 (defla preld (:doc "Prefetch Immediate Offset (hint)")
   nil)
 
@@ -145,82 +147,65 @@
 
 ;;; ---- Load-Linked / Store-Conditional ([LAREF] 2.2.7.2) --------------------
 
-(defla ll.w (:doc "Load Linked Word")
-  (let ((addr (la-addr (+ (la-reg-u rj) imm))))
-    (setf (loongarch-ll-valid cpu) 1
-          (loongarch-ll-addr cpu) addr)
-    (set-reg gpr rd (la-word-res (mem 32 addr)))))
+;; The reservation (LLbit and the address) is set after the load and cleared after
+;; the store, so an instruction that faults leaves it as it was. SC writes rd in
+;; every case; a store of this CPU between the two does not clear it ([LAREF]
+;; 2.2.7.4 has only other masters' stores do that; [QEMU] compares the value
+;; loaded instead).
 
-(defla sc.w (:doc "Store Conditional Word (rd = 1 on success, 0 on failure)")
-  (let ((addr (la-addr (+ (la-reg-u rj) imm))))
-    (if (and (= (loongarch-ll-valid cpu) 1) (= (loongarch-ll-addr cpu) addr))
-        (progn (set-mem 32 addr (wrap 32 (reg gpr rd)))
-               (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 1))
-        (progn (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 0)))))
+(defmacro define-la-ll (name bits offset doc)
+  `(defla ,name (:doc ,doc)
+     (let ((addr (la-addr (+ (la-reg-u rj) ,offset))))
+       (la-check-align ,(/ bits 8) addr)
+       (let ((v (mem ,bits addr)))
+         (setf (loongarch-ll-valid cpu) 1
+               (loongarch-ll-addr cpu) addr)
+         (set-reg gpr rd ,(if (= bits 64) 'v '(la-word-res v)))))))
 
-(defla ll.d (:doc "Load Linked Doubleword")
-  (let ((addr (wrap 64 (+ (reg gpr rj) imm))))
-    (setf (loongarch-ll-valid cpu) 1
-          (loongarch-ll-addr cpu) addr)
-    (set-reg gpr rd (mem 64 addr))))
+(defmacro define-la-sc (name bits offset doc)
+  `(defla ,name (:doc ,doc)
+     (let ((addr (la-addr (+ (la-reg-u rj) ,offset))))
+       (la-check-align ,(/ bits 8) addr)
+       (cond ((and (= (loongarch-ll-valid cpu) 1) (= (loongarch-ll-addr cpu) addr))
+              ,@(if (= bits 128)
+                    ;; one aligned 16-byte unit: when its first half's page takes the store, so does the second's
+                    '((set-mem 64 addr (reg gpr rd))
+                      (set-mem 64 (wrap 64 (+ addr 8)) (reg gpr rk)))
+                    `((set-mem ,bits addr (wrap ,bits (reg gpr rd)))))
+              (setf (loongarch-ll-valid cpu) 0)
+              (set-reg gpr rd 1))
+             (t (setf (loongarch-ll-valid cpu) 0)
+                (set-reg gpr rd 0))))))
 
-(defla sc.d (:doc "Store Conditional Doubleword (rd = 1 on success, 0 on failure)")
-  (let ((addr (wrap 64 (+ (reg gpr rj) imm))))
-    (if (and (= (loongarch-ll-valid cpu) 1) (= (loongarch-ll-addr cpu) addr))
-        (progn (set-mem 64 addr (reg gpr rd))
-               (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 1))
-        (progn (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 0)))))
+(define-la-ll ll.w    32 imm "Load Linked Word")
+(define-la-ll ll.d    64 imm "Load Linked Doubleword")
+(define-la-ll llacq.w 32 0   "Load Linked Acquire Word")
+(define-la-ll llacq.d 64 0   "Load Linked Acquire Doubleword")
+(define-la-sc sc.w    32 imm "Store Conditional Word (rd = 1 on success, 0 on failure)")
+(define-la-sc sc.d    64 imm "Store Conditional Doubleword (rd = 1 on success, 0 on failure)")
+(define-la-sc sc.q    128 0  "Store Conditional Paired 128-bit Quadword")
+(define-la-sc screl.w 32 0   "Store Conditional Release Word")
+(define-la-sc screl.d 64 0   "Store Conditional Release Doubleword")
 
-(defla sc.q (:doc "Store Conditional Paired 128-bit Quadword")
-  (let ((addr (reg gpr rj)))
-    (if (and (= (loongarch-ll-valid cpu) 1) (= (loongarch-ll-addr cpu) addr))
-        (progn (set-mem 64 addr (reg gpr rd))
-               (set-mem 64 (wrap 64 (+ addr 8)) (reg gpr rk))
-               (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 1))
-        (progn (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 0)))))
+(defmacro la-amo-addr (bytes)
+  "rj, the address of an atomic operation of BYTES, checked for its alignment"
+  `(let ((addr (la-addr (la-reg-u rj))))
+     (la-check-align ,bytes addr)
+     addr))
 
-(defla llacq.w (:doc "Load Linked Acquire Word")
-  (let ((addr (la-addr (la-reg-u rj))))
-    (setf (loongarch-ll-valid cpu) 1
-          (loongarch-ll-addr cpu) addr)
-    (set-reg gpr rd (la-word-res (mem 32 addr)))))
-
-(defla screl.w (:doc "Store Conditional Release Word")
-  (let ((addr (la-addr (la-reg-u rj))))
-    (if (and (= (loongarch-ll-valid cpu) 1) (= (loongarch-ll-addr cpu) addr))
-        (progn (set-mem 32 addr (wrap 32 (reg gpr rd)))
-               (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 1))
-        (progn (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 0)))))
-
-(defla llacq.d (:doc "Load Linked Acquire Doubleword")
-  (let ((addr (reg gpr rj)))
-    (setf (loongarch-ll-valid cpu) 1
-          (loongarch-ll-addr cpu) addr)
-    (set-reg gpr rd (mem 64 addr))))
-
-(defla screl.d (:doc "Store Conditional Release Doubleword")
-  (let ((addr (reg gpr rj)))
-    (if (and (= (loongarch-ll-valid cpu) 1) (= (loongarch-ll-addr cpu) addr))
-        (progn (set-mem 64 addr (reg gpr rd))
-               (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 1))
-        (progn (setf (loongarch-ll-valid cpu) 0)
-               (set-reg gpr rd 0)))))
+(defmacro la-amo-mem (bits addr)
+  "the old value of an atomic operation. In a system build the page must take the
+   store too before anything is read, so a fault is the store's (PIS, PME)."
+  `(progn
+     (la-sys-case (progn (la-probe-store cpu ,addr) (la-exc-exit)) nil)
+     (mem ,bits ,addr)))
 
 ;;; ---- Atomic Compare-and-Swap (LAMCAS) ([LAREF] 2.2.7.3) -------------------
 
 (defmacro define-la-amcas (name bits doc)
   `(defla ,name (:doc ,doc)
-     (let* ((addr (la-addr (la-reg-u rj)))
-            (old (mem ,bits addr))
+     (let* ((addr (la-amo-addr ,(/ bits 8)))
+            (old (la-amo-mem ,bits addr))
             (exp ,(if (= bits 64) `(reg gpr rd) `(wrap ,bits (reg gpr rd))))
             (val ,(if (= bits 64) `(reg gpr rk) `(wrap ,bits (reg gpr rk)))))
        (when (= old exp)
@@ -251,8 +236,10 @@
             (:maxu `(if (> old val) old val))
             (:minu `(if (< old val) old val)))))
     `(defla ,name (:doc ,doc)
-       (let* ((addr (la-addr (la-reg-u rj)))
-              (old (mem ,bits addr))
+       ;; [LAREF] 2.2.7.1: rd the same register as rj or rk is INE; [QEMU] lets rd = r0 pass
+       (when (and (/= rd 0) (or (= rd rj) (= rd rk))) (raise :illegal))
+       (let* ((addr (la-amo-addr ,(/ bits 8)))
+              (old (la-amo-mem ,bits addr))
               (val ,(if (= bits 64) `(reg gpr rk) `(wrap ,bits (reg gpr rk)))))
          (set-mem ,bits addr ,new-expr)
          (set-reg gpr rd ,(if (= bits 64) `old `(la-wrap (sext ,bits old))))))))

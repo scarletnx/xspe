@@ -10,6 +10,12 @@
 ;;;; descriptors, gates definition on the active model's features via DEFINSN's
 ;;;; :feature option, and automatically binds every decoded immediate (handling
 ;;;; split fields, sign-extension, bias and shift) around BODY.
+;;;;
+;;;; The body is the block LA-SEM, which an exception leaves (RAISE's :exit,
+;;;; state.lisp). DEFLA also makes the checks that come before every body: the
+;;;; privileged instructions' level (IPE), the operand alignment stays the
+;;;; body's own, and in a system build EUEN's enable of each unit that the
+;;;; encoding's features name (FPD, SXD, ASXD, BTD: [LAREF] 6.2, 7.4.3).
 
 (in-package :isa.loongarch)
 
@@ -89,6 +95,36 @@
                  (remove ',name *la-encodings* :key #'first)))
      ',name))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *la-privileged*
+    '(csrrd csrwr csrxchg iocsrrd.b iocsrrd.h iocsrrd.w iocsrrd.d iocsrwr.b iocsrwr.h iocsrwr.w iocsrwr.d
+      cacop tlbsrch tlbrd tlbwr tlbfill tlbclr tlbflush invtlb lddir ldpte ertn idle
+      gcsrrd gcsrwr gcsrxchg gtlbflush)
+    "the instructions of [LAREF] Vol. 1 ch. 4 (and LVZ's), which below PLV0 raise IPE")
+
+  (defun la-unit-check (feats)
+    "the test of EUEN for the unit of an encoding with the features FEATS, a list of forms"
+    (let ((unit (cond ((member :lasx feats) '(2 :asxd))
+                      ((member :lsx feats) '(1 :sxd))
+                      ((intersection '(:fp :f :d) feats) '(0 :fpd))
+                      ((member :lbt feats) '(3 :btd)))))
+      (when unit
+        `((when (= (logand (aref (loongarch-csr cpu) +csr-euen+) ,(ash 1 (first unit))) 0)
+            (raise ,(second unit)))))))
+
+  (defun la-guarded-body (name feats body)
+    "BODY behind the checks of this build, in the block LA-SEM"
+    (let ((priv (member name *la-privileged*)))
+      (cond ((and priv (not *la-sys-on*))
+             ;; a user-level program runs at PLV3
+             '((block la-sem (raise :ipe) nil)))
+            (t `((block la-sem
+                   ,@(when priv
+                       '((when (/= (logand (aref (loongarch-csr cpu) +csr-crmd+) 3) 0) (raise :ipe))))
+                   ,@(when *la-sys-on* (la-unit-check feats))
+                   ,@body
+                   nil)))))))
+
 (defmacro defla (name &rest options-and-body)
   "Define LoongArch instruction NAME from its generated encoding in gen/opcodes.lisp."
   (let ((opts nil)
@@ -106,4 +142,5 @@
                             (declare (ignorable ,@(mapcar #'first bindings)))
                             ,@body))
                         body)))
-      `(definsn loongarch ,name ,enc (:feature ,@feats) ,@opts ,@wrapped))))
+      `(definsn loongarch ,name ,enc (:feature ,@feats) ,@opts
+         ,@(la-guarded-body name feats wrapped)))))

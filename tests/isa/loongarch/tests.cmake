@@ -5,7 +5,8 @@
 # FCSR0), the LSX and LASX vector instructions (loongarch_vec, loongarch_lasx,
 # loongarch_vecfp; vectab.lisp is their table for generators and their runner),
 # assembled program evaluated and lowered to C99 (loongarch_prog,
-# lower_loongarch), cost model (loongarch_cost), and LA32 32-bit model (loongarch_la32). Checking gen/opcodes.lisp against
+# lower_loongarch), cost model (loongarch_cost), LA32 32-bit model (loongarch_la32), and the system build of the la464
+# (loongarch_sys: XSPE_LOONGARCH_SYS). Checking gen/opcodes.lisp against
 # tools/isagen/loongarch.lisp is loongarch_regen (with -DXSPE_REGEN=ON).
 set(la_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(loongarch_enc ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/enc.lisp)
@@ -21,3 +22,9 @@ xspe_eval_test(loongarch_cost ${XSPE_CORE} ${XSPE_LOONGARCH} ${la_t}/cost.lisp)
 
 xspe_loongarch_files(la32_files la32)
 xspe_eval_test(loongarch_la32 ${XSPE_CORE} ${la32_files} ${la_t}/model32.lisp)
+
+set(xspe_la_sys_saved ${XSPE_LOONGARCH_SYS})
+set(XSPE_LOONGARCH_SYS ON)
+xspe_loongarch_files(la464_sys_files la464)
+set(XSPE_LOONGARCH_SYS ${xspe_la_sys_saved})
+xspe_eval_test(loongarch_sys ${XSPE_CORE} ${la464_sys_files} ${la_t}/sys.lisp)

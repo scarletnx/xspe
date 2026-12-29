@@ -6,13 +6,26 @@
 ;;;; registers vr0-vr31, themselves the low half of the 256-bit LASX registers
 ;;;; xr0-xr31), 8 1-bit FP condition flag
 ;;;; registers fcc0-fcc7, 32-bit FCSR0 (with alias views FCSR1..FCSR3),
-;;;; LL/SC reservation state, CSRs (ERA, LLBCTL, TID, SAVE0..3, etc.),
-;;;; IOCSR space, stable timer counter, and pc/npc/exc.
+;;;; LL/SC reservation state, the CSRs, the TLB, the stable timer counter,
+;;;; and pc/npc/exc.
+;;;;
+;;;; Two builds (XSPE_LOONGARCH_SYS, files.cmake): a user-level one, whose
+;;;; accesses are the flat memory's and whose privileged instructions raise
+;;;; IPE as at PLV3, and a system one with translation, exceptions, the timer
+;;;; and interrupts (csr.lisp, mmu.lisp, bus.lisp, exc.lisp). *LA-SYS-ON* says
+;;;; which when a form expands, so neither tests it at run time.
 
 (in-package :isa.loongarch)
 
 (defisa loongarch :width 32 :endian :little :state loongarch
   :doc "LoongArch32 / LoongArch64 RISC architecture")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *la-sys-on* nil "true in a system build (csr.lisp, XSPE_LOONGARCH_SYS)"))
+
+(defmacro la-sys-case (sys user)
+  "SYS in a system build, USER in a user-level one, chosen when the form expands."
+  (if *la-sys-on* sys user))
 
 (defstruct (loongarch (:conc-name loongarch-))
   (r (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -26,8 +39,6 @@
   (ll-addr 0 :type (unsigned-byte 64))       ; reserved address
   (csr (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (4096)))
-  (iocsr (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (256)))
   (timer 0 :type (unsigned-byte 64))         ; stable counter read by rdtime*.w / rdtime.d
   (pc 0 :type (unsigned-byte 64))
   (npc 0 :type (unsigned-byte 64))
@@ -35,7 +46,29 @@
   (vh (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (32)))   ; bits 127:64 of vr n (LSX)
   (xh (make-array 32 :element-type '(unsigned-byte 128) :initial-element 0)
-   :type (simple-array (unsigned-byte 128) (32)))) ; bits 255:128 of xr n (LASX)
+   :type (simple-array (unsigned-byte 128) (32)))  ; bits 255:128 of xr n (LASX)
+  ;; the system build's own (csr.lisp, mmu.lisp, exc.lisp)
+  (insn 0 :type (unsigned-byte 32))          ; the word in execution (BADI)
+  (halted 0 :type (unsigned-byte 8))         ; 1 after IDLE until an enabled interrupt is pending
+  (timer-on 0 :type (unsigned-byte 8))       ; 1 while the constant timer counts down
+  (timer-due 0 :type (unsigned-byte 64))     ; the stable counter's value at its expiry
+  ;; the TLB: 0-2047 the STLB (way * 256 + set), 2048-2111 the MTLB.
+  ;; MISC: bit 0 E, 1-10 ASID, 13-47 VPPN, 48-53 PS; LO0 and LO1 as TLBELO0/1
+  (tlb-misc (make-array 2112 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (2112)))
+  (tlb-lo0 (make-array 2112 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (2112)))
+  (tlb-lo1 (make-array 2112 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (2112)))
+  (tlb-pick 0 :type (unsigned-byte 32))      ; the replacement counter
+  ;; translations done, dropped together when TC-GEN moves (mmu.lisp)
+  (tc-gen 1 :type (unsigned-byte 32))
+  (tc-tag (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (tc-was (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (tc-pa (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512))))
 
 ;;; Pending exceptions (loongarch-exc)
 (defconstant +exc-none+ 0)
@@ -45,16 +78,53 @@
 (defconstant +exc-bce+ 4)                    ; Bounds Check Error (asrtle/asrtgt/ldgt/ldle/stgt/stle)
 (defconstant +exc-dbcl+ 5)                   ; DBCL debug call
 (defconstant +exc-idle+ 6)                   ; IDLE wait-for-interrupt
-(defconstant +exc-fpe+ #x12)                 ; an FP exception that FCSR0.Enables traps (its Ecode)
+
+;; the rest of [LAREF] 6.2's exceptions, and what the FPU and the memory hook raise
+(defconstant +exc-ale+ 7)                    ; address not aligned
+(defconstant +exc-ipe+ 8)                    ; privileged instruction or resource below PLV0
+(defconstant +exc-fpd+ 9)                    ; FP instruction, EUEN.FPE = 0
+(defconstant +exc-sxd+ 10)                   ; LSX instruction, EUEN.SXE = 0
+(defconstant +exc-asxd+ 11)                  ; LASX instruction, EUEN.ASXE = 0
+(defconstant +exc-btd+ 12)                   ; LBT instruction, EUEN.BTE = 0
+(defconstant +exc-fpe+ 13)                   ; enabled FP exception
+(defconstant +exc-adef+ 14)                  ; fetch address error
+(defconstant +exc-adem+ 15)                  ; memory access address error
+(defconstant +exc-pil+ 16)                   ; load: no valid page
+(defconstant +exc-pis+ 17)                   ; store: no valid page
+(defconstant +exc-pif+ 18)                   ; fetch: no valid page
+(defconstant +exc-pme+ 19)                   ; store to a clean page
+(defconstant +exc-pnr+ 20)                   ; load from a not-readable page
+(defconstant +exc-pnx+ 21)                   ; fetch from a not-executable page
+(defconstant +exc-ppi+ 22)                   ; page privilege
+(defconstant +exc-int+ 23)                   ; interrupt
 
 (defexceptions loongarch :place (loongarch-exc cpu)
+  :exit (return-from la-sem nil)
   :kinds ((:illegal +exc-illegal+)
           (:syscall +exc-syscall+)
           (:break +exc-break+)
           (:bce +exc-bce+)
           (:dbcl +exc-dbcl+)
           (:idle +exc-idle+)
+          (:ale +exc-ale+)
+          (:ipe +exc-ipe+)
+          (:fpd +exc-fpd+)
+          (:sxd +exc-sxd+)
+          (:asxd +exc-asxd+)
+          (:btd +exc-btd+)
           (:fpe +exc-fpe+)))
+
+(defmacro la-exc-exit ()
+  "Leave the instruction when a function that it called recorded an exception."
+  `(unless (= (loongarch-exc cpu) +exc-none+) (return-from la-sem nil)))
+
+(defmacro la-check-align (bytes addr)
+  "ALE, with ADDR in BADV, unless ADDR is a multiple of BYTES ([LAREF] 2.2.7, 6.2)."
+  (let ((g (gensym "A")))
+    `(let ((,g ,addr))
+       (unless (= (logand ,g ,(1- bytes)) 0)
+         (la-sys-case (setf (aref (loongarch-csr cpu) +csr-badv+) ,g) nil)
+         (raise :ale)))))
 
 (defregs loongarch
   (gpr :count 32 :width 64 :zero 0 :role :gpr :slot loongarch-r)
@@ -71,9 +141,11 @@
 
 (defmem loongarch :order :le :addr-width 64)
 
-;; Memory access helpers for loaders and tests outside DEFINSN
-(defmacro la-load (n a) `(with-isa (loongarch) (mem ,n ,a)))
-(defmacro la-store (n a v) `(with-isa (loongarch) (set-mem ,n ,a ,v)))
+;; Memory access helpers for loaders and tests outside DEFINSN: physical addresses
+(defmacro la-load (n a)
+  (if *la-sys-on* `(la-phys-read ,n ,a) `(with-isa (loongarch) (mem ,n ,a))))
+(defmacro la-store (n a v)
+  (if *la-sys-on* `(la-phys-write ,n ,a ,v) `(with-isa (loongarch) (set-mem ,n ,a ,v))))
 
 ;;; ---- Model-parametric width helpers (LA64 vs LA32) ------------------------
 
@@ -223,29 +295,33 @@
     (t 4))) ; RM -> :rdn
 
 (defun la-accrue-fflags (cpu cflags)
-  "Update FCSR0 Cause [28:24] and sticky Flags [20:16] from core float flags
-   (bit0=NV bit1=DZ bit2=OF bit3=UF bit4=NX; LoongArch order is V Z O U I).
-   -> 1 when Enables [4:0] traps one of them: Cause tells which, Flags stay, the
-   floating-point exception is raised and the instruction writes no result; else 0
-   ([LAREF] 3.1.2; [QEMU] target/loongarch/tcg/fpu_helper.c, update_fcsr0_mask)."
+  "FCSR0 after an operation with core's float flags CFLAGS (bit0=NV bit1=DZ
+   bit2=OF bit3=UF bit4=NX; LoongArch's order is V Z O U I): Cause [28:24] is
+   this operation's; an exception that Enables [4:0] has sets FPE and leaves
+   Flags, else they are ORed into Flags [20:16] ([LAREF] 3.1.2.1, 3.1.3;
+   [QEMU] target/loongarch/tcg/fpu_helper.c update_fcsr0_mask)."
   (declare (type loongarch cpu) (type (unsigned-byte 8) cflags))
   (let* ((la5 (logior (if (/= (logand cflags 1) 0) #x10 0)
                       (if (/= (logand cflags 2) 0) #x08 0)
                       (if (/= (logand cflags 4) 0) #x04 0)
                       (if (/= (logand cflags 8) 0) #x02 0)
                       (if (/= (logand cflags 16) 0) #x01 0)))
-         (cur (logand (loongarch-fcsr cpu) (lognot #x1F000000))))
-    (cond ((/= (logand la5 cur) 0)
-           (setf (loongarch-fcsr cpu) (logior cur (ash la5 24)))
-           (with-isa (loongarch) (raise :fpe))
-           1)
-          (t (setf (loongarch-fcsr cpu)
-                   (logior cur (ash la5 24) (ash la5 16)))
-             0))))
+         (cur (logior (logand (loongarch-fcsr cpu) #xE0FFFFFF) (ash la5 24))))
+    (declare (type (unsigned-byte 32) la5 cur))
+    (if (/= (logand cur la5 #x1F) 0)
+        (setf (loongarch-exc cpu) +exc-fpe+)
+        (setf cur (logior cur (ash la5 16))))
+    (setf (loongarch-fcsr cpu) cur)
+    nil))
+
+(defmacro la-fp-flags (cpu cflags)
+  "LA-ACCRUE-FFLAGS, and the instruction ends at an enabled exception: its
+   result is not written ([LAREF] 3.1.3)."
+  `(progn (la-accrue-fflags ,cpu ,cflags) (la-exc-exit)))
 
 (defmacro la-fp-commit (flags &body writes)
   "Report the core float FLAGS of an operation in FCSR0, then do WRITES (its result) unless they trap."
-  `(when (= (la-accrue-fflags cpu ,flags) 0) ,@writes))
+  `(progn (la-fp-flags cpu ,flags) ,@writes))
 
 (defun la-fcsr-read (cpu idx)
   "Read FCSR0..FCSR3 ([LAREF] 3.1.2)."
@@ -269,29 +345,7 @@
             (t (logior (logand f (lognot #x00000300)) (logand val #x00000300))))))
   nil)
 
-;;; ---- CSR accessors ([LAREF] Vol. 1 ch. 7) ---------------------------------
+;;; ---- the CSRs that both builds name ([LAREF] Vol. 1 ch. 7; csr.lisp has the rest)
 
-(defconstant +csr-era+ #x0006)
+(defconstant +csr-badv+ #x0007)
 (defconstant +csr-tid+ #x0040)
-(defconstant +csr-llbctl+ #x0060)
-
-(defun la-csr-read (cpu idx)
-  "Read CSR IDX (14-bit address)."
-  (declare (type loongarch cpu) (type (unsigned-byte 16) idx))
-  (let ((slot (wrap 12 idx)))
-    (if (= idx +csr-llbctl+)
-        (logior (logand (aref (loongarch-csr cpu) slot) (lognot 1))
-                (loongarch-ll-valid cpu))
-        (aref (loongarch-csr cpu) slot))))
-
-(defun la-csr-write (cpu idx val)
-  "Write CSR IDX (14-bit address)."
-  (declare (type loongarch cpu) (type (unsigned-byte 16) idx) (type (unsigned-byte 64) val))
-  (let ((slot (wrap 12 idx)))
-    (when (= idx +csr-llbctl+)
-      (when (/= (logand val 2) 0)       ; WCLLB clears LLbit
-        (setf (loongarch-ll-valid cpu) 0))
-      ;; ROLLB (bit 0) is read-only; WCLLB (bit 1) is write-1-to-clear
-      (setf val (logand val (lognot 3))))
-    (setf (aref (loongarch-csr cpu) slot) val)
-    nil))

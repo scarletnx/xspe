@@ -11,8 +11,17 @@ set_property(CACHE XSPE_LOONGARCH_MODEL PROPERTY STRINGS ${xspe_la_models})
 if(NOT XSPE_LOONGARCH_MODEL IN_LIST xspe_la_models)
     message(FATAL_ERROR "XSPE_LOONGARCH_MODEL=${XSPE_LOONGARCH_MODEL}: no such model (${xspe_la_models})")
 endif()
+# A machine with the CPU's own storage, exceptions and timer sets XSPE_LOONGARCH_SYS (machine.cmake): the system
+# build's files then come before every instruction's body. Without it the build is a user-level one on the flat memory.
 function(xspe_loongarch_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
+    set(sys)
+    if(XSPE_LOONGARCH_SYS)
+        if(model MATCHES "^la32")
+            message(FATAL_ERROR "XSPE_LOONGARCH_SYS with ${model}: only LA64's privileged architecture is described")
+        endif()
+        set(sys ${d}/csr.lisp ${d}/mmu.lisp ${d}/bus.lisp ${d}/exc.lisp)
+    endif()
     set(${var}
         ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
@@ -20,6 +29,7 @@ function(xspe_loongarch_files var model)
         ${d}/state.lisp
         ${d}/defla.lisp
         ${d}/gen/opcodes.lisp
+        ${sys}
         ${d}/alu.lisp
         ${d}/mem.lisp
         ${d}/flow.lisp
@@ -31,6 +41,7 @@ function(xspe_loongarch_files var model)
         ${d}/vecfp.lisp
         ${d}/vecmem.lisp
         ${d}/sys.lisp
+        ${d}/priv.lisp
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp

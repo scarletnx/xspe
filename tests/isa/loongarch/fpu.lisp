@@ -95,6 +95,10 @@
       (run1 cpu (la-asm "ffint.d.l $f0, $f1"))
       (check "ffint.d.l" (aref (loongarch-f cpu) 0) (f64-bits -10.0d0))
 
+      ;; fnmadd negates the rounded sum: -(1 * 1 + -1) is -0, not (-1 * 1) - -1 = +0 ([LAREF] 3.2.1.2)
+      (setf (aref (loongarch-f cpu) 1) (f64-bits 1d0) (aref (loongarch-f cpu) 2) (f64-bits -1d0))
+      (run1 cpu (la-asm "fnmadd.d $f3, $f1, $f1, $f2"))
+      (check "fnmadd-zero" (aref (loongarch-f cpu) 3) #x8000000000000000)
       ;; movgr2fr.w + movgr2frh.w assemble a 64-bit double from two 32-bit GPRs
       (setf (aref (loongarch-r cpu) 4) #x00000000
             (aref (loongarch-r cpu) 5) #x400921FB)

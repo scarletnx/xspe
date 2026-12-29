@@ -6,11 +6,16 @@
   (:export #:loongarch #:make-loongarch
            #:loongarch-r #:loongarch-f #:loongarch-fcc #:loongarch-fcsr
            #:loongarch-ll-valid #:loongarch-ll-addr
-           #:loongarch-csr #:loongarch-iocsr #:loongarch-timer
+           #:loongarch-csr #:loongarch-timer #:loongarch-halted
            #:loongarch-pc #:loongarch-npc #:loongarch-exc
            #:loongarch-vh #:loongarch-xh
            #:+exc-none+ #:+exc-illegal+ #:+exc-syscall+ #:+exc-break+
-           #:+exc-bce+ #:+exc-dbcl+ #:+exc-idle+ #:+exc-fpe+
+           #:+exc-bce+ #:+exc-dbcl+ #:+exc-idle+ #:+exc-ale+ #:+exc-ipe+ #:+exc-fpe+
+           ;; a system build's (csr.lisp, mmu.lisp, bus.lisp, exc.lisp)
+           #:la-reset #:la-clock #:la-ticks-to-event #:la-set-irq #:la-irq-pending #:la-irq-p
+           #:la-translate #:la-iocsr-read #:la-iocsr-write
+           #:la-phys-read8 #:la-phys-read16 #:la-phys-read32 #:la-phys-read64
+           #:la-phys-write8 #:la-phys-write16 #:la-phys-write32 #:la-phys-write64
            #:la-load #:la-store #:la-step #:la-run
            #:la-decode #:la-exec #:la-exec-index
            #:la-emit32 #:la-disasm #:la-disasm-all #:la-asm #:la-asm-all
