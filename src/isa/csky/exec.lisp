@@ -57,7 +57,18 @@
                                              (logior (ash (the (unsigned-byte 32) h0) 16)
                                                      (csky-mem-r16 cpu (wrap 32 (+ pc 2))))
                                              (ash (the (unsigned-byte 32) h0) 16)))))
-                        (,execute cpu word))))
+                        ;; SCE: the next instruction's bit is used up, and a 0 skips it. A fault gives the bit
+                        ;; back, since the instruction runs again; a trap does not
+                        (let ((bits (csky-sce cpu)))
+                          (when (> bits 1) (setf (csky-sce cpu) (ash bits -1)))
+                          (if (and (> bits 1) (= (logand bits 1) 0))
+                              (setf (csky-npc cpu)
+                                    (wrap 32 (+ pc ,(if is-v1 2 '(if (= (logand h0 #xC000) #xC000) 4 2)))))
+                              (,execute cpu word))
+                          (let ((code (csky-exc cpu)))
+                            (when (and (> bits 1) (/= code 0)
+                                       (not (and (>= code +exc-trap0+) (<= code +exc-trap3+))))
+                              (setf (csky-sce cpu) bits)))))))
                 (let ((code (csky-exc cpu)))
                   (cond
                     ((= code 0) (setf (csky-pc cpu) (csky-npc cpu)))

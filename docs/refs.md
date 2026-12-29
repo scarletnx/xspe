@@ -6882,11 +6882,32 @@ documents, read for facts.
 
 ### C-SKY (src/isa/csky, tools/isagen/csky.lisp)
 
-- **[CSKY-ABI]** C-SKY Microsystems / T-Head. *C-SKY Architecture User Guide
-  (ABIv1 and ABIv2)* and *C-SKY V2 CPU Instruction Set Manual*. Architectural
-  state (ABIv1 16 GPRs with `r0`=SP, `r15`=LR; ABIv2 32 GPRs with `r14`=SP,
-  `r15`=LR; PSR C-bit, VBR/EPSR/EPC exception delivery, FPUv2 16-register and
-  FPUv3 32-register IEEE 754 floating point) (`src/isa/csky`).
+- **[CSKY-ABI]** Hangzhou C-SKY MicroSystems Co., Ltd. *C-SKY V2 CPU
+  Applications Binary Interface Standards Manual*, Release 2.1, 2018,
+  <https://github.com/c-sky/csky-doc>: registers and their roles (Table 2.4),
+  data types (Table 2.2), stack, argument passing and DWARF numbers (Tables
+  4.10 and 4.11) (`src/isa/csky/abi.lisp`).
+- **[CSKY-UG]** Hangzhou C-SKY MicroSystems Co., Ltd. *CSKY Architecture user
+  guide*, version 1.15.17-opensource, 2001-2017,
+  <https://github.com/c-sky/csky-doc>: architectural state (ABIv1 16 GPRs with
+  `r0`=SP, `r15`=LR; ABIv2 32 GPRs with `r14`=SP, `r15`=LR; PSR, VBR, EPSR, EPC)
+  and the integer, control, `sce`, `nie`, `nir`, `ipush`, `ipop` and coprocessor
+  instructions with their privilege (`src/isa/csky`). It does not cover the FPU
+  or the DSP.
+- **[CSKY-QEMU]** C-SKY Microsystems. *QEMU*, `target/csky`,
+  <https://github.com/c-sky/qemu>, commit
+  b517e1dc3125a57555d67a8deed9eac7b42288e2 (LGPL-2.0-or-later, facts only from
+  `op_fpuv3.c`, which has no licence header): FPUv2, FPUv3, FCR and FESR, the
+  DSP accumulators, `sce` (`src/isa/csky/fpu.lisp`, `fpu3.lisp`, `dsp.lisp`,
+  `exec.lisp`).
+- **[CSKY-GCC]** GNU Compiler Collection 14.2.0, `gcc/config/csky`
+  (`csky.h`, `csky.cc`, `csky_insn_fpuv3.md`, `csky_insn_dsp.md`;
+  GPL-3.0-or-later): register use, argument passing, alignment, predefined
+  names, and the operation of the FPU and DSP patterns
+  (`src/isa/csky/abi.lisp`, `cabi.cmake`, `fpu3.lisp`, `dsp.lisp`).
+- **[CSKY-GLIBC]** GNU C Library 2.40, `sysdeps/csky/fpu_control.h` and
+  `sysdeps/csky/bits/fenv.h` (LGPL-2.1-or-later): the fields of FCR and FESR
+  (`src/isa/csky/fpu.lisp`).
 - **[BINUTILS]** (above) gives `include/opcode/csky.h`, `opcodes/csky-opc.h`,
   `opcodes/csky-dis.c` and `gas/config/tc-csky.c` (GPL-3.0-or-later):
   `tools/isagen/csky.lisp` generates `src/isa/csky/gen/opcodes.lisp` directly

@@ -2,7 +2,7 @@
 
 Declarative description of the **C-SKY** 32-bit RISC processor family, covering both
 **ABIv1** (fixed 16-bit instructions, 16 GPRs) and **ABIv2** (mixed 16-bit and 32-bit
-instructions, up to 32 GPRs and IEEE 754 FPU) [CSKY-ABI] [BINUTILS].
+instructions, up to 32 GPRs and IEEE 754 FPU) [CSKY-UG] [CSKY-QEMU] [BINUTILS].
 
 ## Models
 
@@ -10,13 +10,13 @@ Every model is instantiated at build time from the same description (`XSPE_CSKY_
 
 | Model | ABI | Width | GPRs | FPU | Binutils ISA flags |
 | --- | --- | --- | --- | --- | --- |
-| `ck610` | ABIv1 | 16-bit | 16 (`r0`=SP, `r15`=LR) | none | `CSKYV1_ISA_E1` |
+| `ck610` | ABIv1 | 16-bit | 16 (`r0`=SP, `r15`=LR) | none | `CSKYV1_ISA_E1 \| CP` |
 | `ck801` | ABIv2 | 16/32-bit | 16 (`r14`=SP, `r15`=LR) | none | `CSKYV2_ISA_E1 \| TRUST` |
 | `ck802` | ABIv2 | 16/32-bit | 32 (`r14`=SP, `r15`=LR) | none | `ck801 \| 1E2 \| NVIC` |
 | `ck803` | ABIv2 | 16/32-bit | 32 (`r14`=SP, `r15`=LR) | none | `ck802 \| 2E3 \| MP` |
-| `ck807` | ABIv2 | 16/32-bit | 32 (`r14`=SP, `r15`=LR) | none | `ck803 \| 3E7 \| MP_1E2 \| CACHE` |
+| `ck807` | ABIv2 | 16/32-bit | 32 (`r14`=SP, `r15`=LR) | none | `ck803 \| 3E7 \| MP_1E2 \| CACHE \| DSP \| DSP_1E2 \| DSPE60` |
 | `ck810` | ABIv2 | 16/32-bit | 32 (`r14`=SP, `r15`=LR) | FPUv2 (16 regs) | `ck807 \| 7E10 \| FLOAT_E1 \| FLOAT_1E2` |
-| `ck860` | ABIv2 | 16/32-bit | 32 (`r14`=SP, `r15`=LR) | FPUv3 (32 regs) | `ck807 \| 7E10 \| 10E60 \| 803R3 \| FLOAT_7E60` |
+| `ck860` | ABIv2 | 16/32-bit | 32 (`r14`=SP, `r15`=LR) | FPUv3 (32 regs) | `ck807 without DSP and DSP_1E2 \| 7E10 \| 10E60 \| 803R3 \| FLOAT_7E60` |
 
 ## Generated encodings
 
@@ -24,19 +24,58 @@ Every model is instantiated at build time from the same description (`XSPE_CSKY_
 `include/opcode/csky.h` and `opcodes/csky-opc.h`. To regenerate it, configure with
 `-DXSPE_REGEN=ON` and build the `csky-regen` target (tested by `csky_regen`).
 
-## Scope
+The flags of each model are those of gas's CPU table
+(`gas/config/tc-csky.c`). An encoding whose mnemonic has a wider form (four
+register bits under five) is left out only of the models that have the wider
+form. Not generated, since no model here has them: `DSP_ENHANCE` (the optional
+DSP of the CK803S and CK804, 206 entries), `VDSP` and `VDSP_2` (the vector unit,
+380), `JAVA` (8), and the CK610E and CK620 options `MAC`, `MAC_DSP`, `DSP` and
+`FLOAT_E1` of ABIv1.
 
-- **Implemented:** Full ABIv1 (`ck610`) integer, comparison, shift/rotate, bit/byte,
-  multiply/divide, load/store, multi-register (`ldm`/`stm`/`ldq`/`stq`), branch/call and
-  control-register semantics; full ABIv2 (`ck801`..`ck860`) 16-bit and 32-bit integer,
-  bitfield (`zext`/`sext`/`ins`), indexed load/store (`ldr.*`/`str.*`), exclusive
-  load/store (`ldex.w`/`stex.w`), `push`/`pop`, compare-and-branch (`bez`..`bnezad`),
-  exception delivery (`VBR`/`EPSR`/`EPC`/`rte`/`rfi`), barriers/cache/TLB maintenance,
-  and IEEE 754 single/double FPUv2 (`ck810`) and FPUv3 (`ck860`) arithmetic, comparison,
-  conversion and load/store instructions.
-- **Refused (`+refused-undescribed+`):** Half-precision (`f16`) / paired-single FPU
-  instructions, vector/DSP extensions, coprocessor instructions (`cp*`), `nie`/`nir`/`ipush`/`ipop`
-  interrupt-stack extensions, and `wsc`/`sce`.
+## Coverage
+
+| Model | Encodings | Described | Refused |
+| --- | --- | --- | --- |
+| `ck610` | 119 | 111 | 8 |
+| `ck801` | 102 | 95 | 7 |
+| `ck802` | 165 | 158 | 7 |
+| `ck803` | 224 | 217 | 7 |
+| `ck807` | 256 | 249 | 7 |
+| `ck810` | 355 | 348 | 7 |
+| `ck860` | 494 | 484 | 10 |
+
+A refused instruction stops the CPU with its reason in `refused`:
+
+* `+refused-coprocessor+`: `cprgr`, `cpwgr`, `cprcr`, `cpwcr`, `cprc`, `cpop`, and
+  ABIv1's `cpwir`, `cprsr`, `cpwsr`. The manual leaves their effect to the
+  designer of the coprocessor.
+* `+refused-trust+`: `wsc`. It changes to the other world of the trusted
+  execution extension, which has its own stack pointers, `PSR` and `VBR`; that
+  second world is not described.
+* `+refused-unsourced+`: `mula.u32`, `mula.s32` and `mulall.s16.s` (`ck860`).
+  Binutils has their encodings, but no public document gives their meaning.
+
+## What the description says
+
+* **FPU.** Every operation follows `FCR`: the rounding mode, the flushing of
+  denormal numbers and the enabled exceptions (vector 30); the flags go to
+  `FESR`. FPUv2 keeps the high half of a register that a single is written to,
+  FPUv3 clears it. `fmula` and its family round twice, `ffmula` and its family
+  once. `fcmpzls` is "lower or same". A NaN converts to the largest integer.
+  `fftox` and `fxtof` take their binary point from `FCR` (bits 20..16).
+* **DSP.** `HI` and `LO` with a guard word each and the overflow bit `V`.
+* **`sce`.** The bits of the next four instructions are state that each step uses
+  up; an exception keeps the rest for `rte`, `rfi` or `nir`.
+* **Privilege.** The control instructions raise a privilege violation in user mode;
+  `FCR` and `FESR` are open to it.
+
+Not verified against a public source: the 64-bit results of `mul.u32` and
+`mul.s32`; the exact result of a denormal under `FCR.FM` = 1 (glibc's header says
+the smallest normal number, C-SKY's QEMU keeps the denormal); whether `FESR`'s
+flags or its cause bits accumulate (both do here); where in `EPSR` the bits of
+`sce` are kept (a register of their own here). The scale of `fftox` and `fxtof`
+is exact here, while QEMU rounds the scaled value to the source format first.
+Cache, TLB and barrier instructions have no effect on the flat memory.
 
 ## Files
 
@@ -46,6 +85,8 @@ Every model is instantiated at build time from the same description (`XSPE_CSKY_
 | `state.lisp` | `csky-cpu` architectural state, PSR/CR helpers, little-endian memory access |
 | `defcsky.lisp` | `defcskyenc` registry and `defcsky` multi-model instruction macro |
 | `gen/opcodes.lisp` | Generated encoding table from GNU binutils (`tools/isagen/csky.lisp`) |
-| `alu.lisp`, `move.lisp`, `flow.lisp`, `sys.lisp`, `fpu.lisp` | Declarative instruction semantics |
+| `alu.lisp`, `move.lisp`, `flow.lisp`, `sys.lisp` | Integer, memory, branch and system instructions |
+| `fpu.lisp`, `fpu3.lisp` | `FCR` and `FESR` rules and FPUv2; FPUv3 |
+| `dsp.lisp` | `HI` and `LO` multiply-accumulate |
 | `exc.lisp`, `exec.lisp` | Exception delivery, reset, fetch (16-bit & mixed 16/32-bit), step, run |
 | `asm.lisp`, `enc.lisp` | Generic field-driven encoder/assembler and decoder helpers |

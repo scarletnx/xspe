@@ -7,6 +7,7 @@
    ;; models & state
    #:csky-cpu #:make-csky-cpu #:csky-models #:csky-model-isa #:csky-sym
    #:csky-r #:csky-cr #:csky-fr #:csky-hi #:csky-lo
+   #:csky-hi-guard #:csky-lo-guard #:csky-v #:csky-sce #:csky-sce-bk
    #:csky-pc #:csky-npc #:csky-mem #:csky-mem-size
    #:csky-exc #:csky-stop #:csky-refused #:csky-ex-valid #:csky-ex-addr
    #:csky-irq #:csky-ivec
@@ -16,7 +17,7 @@
    #:+exc-reset+ #:+exc-misaligned+ #:+exc-access+ #:+exc-div-zero+
    #:+exc-illegal+ #:+exc-priv+ #:+exc-bkpt+ #:+exc-trap0+ #:+exc-trap1+
    #:+exc-trap2+ #:+exc-trap3+ #:+exc-irq+ #:+exc-refused+
-   #:+refused-undescribed+
+   #:+exc-float+ #:+refused-undescribed+ #:+refused-coprocessor+ #:+refused-unsourced+ #:+refused-trust+
    ;; models
    #:ck610 #:ck801 #:ck802 #:ck803 #:ck807 #:ck810 #:ck860
    #:ck610-step #:ck610-run #:ck610-reset #:ck610-start #:ck610-decode #:ck610-execute

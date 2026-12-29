@@ -43,4 +43,9 @@
          (m (intern (symbol-name isa) :keyword))
          (fn (csky-sym m name))
          (ty (gethash (symbol-name name) *csky-fn-types* '(unsigned-byte 32))))
-    `(the ,ty (,fn cpu ,@args))))
+    (if (member (symbol-name name) '("RD16" "RD32" "WR16" "WR32") :test #'string=)
+        ;; a misaligned access ends the instruction here, before it writes a register
+        `(let ((v (the ,ty (,fn cpu ,@args))))
+           (when (/= (csky-exc cpu) 0) (return-from csky-sem 0))
+           v)
+        `(the ,ty (,fn cpu ,@args)))))

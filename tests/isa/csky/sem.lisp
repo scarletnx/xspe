@@ -190,7 +190,7 @@
 ;; CK860 FPUv3: 32 FP regs (using high regs fr16..fr22), fadd.32, fmul.64, fstod, fftoi, fmfvr.32.1
 (let ((cpu (run-v2 :ck860
             (list (csky-asm-word :ck860 'fadd.32.32 :o0 18 :o1 16 :o2 17) ; fr18 = 2.5f + 1.5f = 4.0f (#x40800000)
-                  (csky-asm-word :ck860 'fstod.32   :o0 19 :o1 18)        ; fr19 = 4.0d (#x4010000000000000)
+                  (csky-asm-word :ck860 'fstod.32.2   :o0 19 :o1 18)        ; fr19 = 4.0d (#x4010000000000000)
                   (csky-asm-word :ck860 'fmul.64.32 :o0 20 :o1 19 :o2 19) ; fr20 = 16.0d (#x4030000000000000)
                   (csky-asm-word :ck860 'fsqrt.64.32 :o0 21 :o1 20)       ; fr21 = 4.0d
                   (csky-asm-word :ck860 'fftoi.f64.s32.rz.32 :o0 22 :o1 20) ; fr22 = 16
@@ -204,4 +204,176 @@
   (chk "ck860-fsqrt64" (aref (csky-fr cpu) 21) #x4010000000000000)
   (chk "ck860-fftoi"  (aref (csky-r cpu) 3) 16))
 
+;;; ====================================================================
+;;; Floating point under FCR, FPUv3 families, DSP, SCE, interrupt nesting
+;;; ====================================================================
+;;; Values: IEEE 754 encodings worked out by hand; the SCE example is the manual's [CSKY-UG].
+
+(defun w860 (name &rest fields) (apply #'csky-asm-word :ck860 name fields))
+(defun w810 (name &rest fields) (apply #'csky-asm-word :ck810 name fields))
+(defun fr-of (cpu i) (aref (csky-fr cpu) i))
+(defun r-of (cpu i) (aref (csky-r cpu) i))
+
+;; halves, NaN in minNum/maxNum, conversions, fused against rounded twice
+(let ((cpu (run-v2 :ck860
+                   (list (w860 'fadd.16.32 :o0 3 :o1 1 :o2 2)       ; 1.5 + 2.25 = 3.75
+                         (w860 'fmaxnm.16.32 :o0 4 :o1 1 :o2 5)     ; maxNum(1.5, NaN) = 1.5
+                         (w860 'fhtos.32 :o0 6 :o1 1)               ; 1.5
+                         (w860 'fstoh.32 :o0 7 :o1 8)               ; 65520 overflows a half: infinity
+                         (w860 'fmula.32.32 :o0 10 :o1 9 :o2 9)     ; (1+u)^2 - (1+2u) rounded twice = 0
+                         (w860 'ffmula.32.32 :o0 11 :o1 9 :o2 9)    ; fused: 2^-46
+                         (w860 'fadd.f32.32 :o0 12 :o1 13 :o2 14)   ; (1+2, 3+4)
+                         (w860 'fmovx.32.32 :o0 15 :o1 9)           ; the high half of 3F800001
+                         (w860 'fins.32.32 :o0 16 :o1 1)
+                         (w860 'fmovi.32.32 :o0 17 :o1a 11 :o1b 0 :o1c 0)   ; 2048 / 2^11 = 1
+                         (w860 'fmovi.64.32 :o0 18 :o1a 10 :o1b 0 :o1c 1)   ; -2
+                         (w860 'fmovi.16.32 :o0 19 :o1a #x20B :o1b 0 :o1c 0) ; imm8 #x80: 3072 / 2^11 = 1.5
+                         (csky-asm-word :ck860 'stop.32))
+                   :fregs '((1 #x3E00) (2 #x4080) (5 #x7E00) (8 #x477FF000) (9 #x3F800001) (10 #xBF800002)
+                            (11 #xBF800002) (13 #x404000003F800000) (14 #x4080000040000000)
+                            (16 #x1111111122223333)))))
+  (chk "fadd.16" (fr-of cpu 3) #x4380)
+  (chk "fmaxnm.16 nan" (fr-of cpu 4) #x3E00)
+  (chk "fhtos" (fr-of cpu 6) #x3FC00000)
+  (chk "fstoh overflow" (fr-of cpu 7) #x7C00)
+  (chk "fmula.32" (fr-of cpu 10) 0)
+  (chk "ffmula.32" (fr-of cpu 11) #x28800000)
+  (chk "fadd.f32" (fr-of cpu 12) #x40E0000040400000)
+  (chk "fmovx.32" (fr-of cpu 15) #x3F80)
+  (chk "fins.32" (fr-of cpu 16) #x3E003333)
+  (chk "fmovi.32" (fr-of cpu 17) #x3F800000)
+  (chk "fmovi.64" (fr-of cpu 18) #xC000000000000000)
+  (chk "fmovi.16" (fr-of cpu 19) #x3E00))
+
+;; the signs of the fused forms: x = 2, y = 3, z = 1
+(loop for (name want) in '((ffmula.32.32 #x40E00000)    ;  7
+                           (ffmuls.32.32 #xC0A00000)    ; -5
+                           (ffnmula.32.32 #xC0E00000)   ; -7
+                           (ffnmuls.32.32 #x40A00000)   ;  5
+                           (fmuls.32.32 #xC0A00000) (fnmula.32.32 #xC0E00000) (fnmuls.32.32 #x40A00000))
+      do (let ((cpu (run-v2 :ck860 (list (w860 name :o0 0 :o1 1 :o2 2) (w860 'stop.32))
+                            :fregs '((0 #x3F800000) (1 #x40000000) (2 #x40400000)))))
+           (chk (symbol-name name) (fr-of cpu 0) want)))
+
+;; float to integer in each rounding, saturation, NaN; comparisons with a NaN
+(loop for (name in want) in '((fftoi.f32.s32.rn.32 #x40200000 2) (fftoi.f32.s32.rz.32 #xBFE00000 #xFFFFFFFF)
+                              (fftoi.f32.s32.rpi.32 #x3FA00000 2) (fftoi.f32.s32.rni.32 #xBFA00000 #xFFFFFFFE)
+                              (fftoi.f32.s32.rz.32 #x4F000000 #x7FFFFFFF) (fftoi.f32.u32.rz.32 #xBF800000 0)
+                              (fftoi.f32.s32.rn.32 #x7FC00000 #x7FFFFFFF) (fftoi.f32.u32.rn.32 #x7FC00000 #xFFFFFFFF)
+                              (fftoi.f16.s16.32 #xC200 #xFFFD) (fftofi.f32.rpi.32 #x3FA00000 #x40000000)
+                              (fitof.s16.f16.32 #xFFFD #xC200))
+      do (let ((cpu (run-v2 :ck860 (list (w860 name :o0 0 :o1 1) (w860 'stop.32)) :fregs `((1 ,in)))))
+           (chk (format nil "~A ~X" name in) (fr-of cpu 0) want)))
+(loop for (name x want) in '((fcmphz.32.32 #x00000000 0) (fcmphz.32.32 #x3F800000 1) (fcmplsz.32.32 #x80000000 1)
+                             (fcmplsz.32.32 #x7FC00000 0) (fcmpnez.32.32 #x7FC00000 1) (fcmpuoz.32.32 #x7FC00000 1)
+                             (fcmphsz.32.32 #x7FC00000 0))
+      do (let ((cpu (run-v2 :ck860 (list (w860 name :o0 1) (w860 'stop.32)) :fregs `((1 ,x)))))
+           (chk (format nil "~A ~X" name x) (csky-c-bit cpu) want)))
+
+;; FCR: the mode, flushing (FM), the flags in FESR, an enabled exception
+(defun run-fcr (fcr prog fregs)
+  (run-v2 :ck860 (append (list (w860 'mtcr.32 :o0 1 :o1a 2 :o1b 1)) prog (list (w860 'stop.32)))
+          :regs `((1 ,fcr)) :fregs fregs :mem (list '(120 #x200) (list #x200 (rotl 32 (second (w860 'stop.32)) 16)))))
+(let ((third (list (w860 'fdiv.32.32 :o0 0 :o1 1 :o2 2))) (in '((1 #x3F800000) (2 #x40400000))))
+  (chk "1/3 rn" (fr-of (run-fcr 0 third in) 0) #x3EAAAAAB)
+  (chk "1/3 rz" (fr-of (run-fcr #x01000000 third in) 0) #x3EAAAAAA)
+  (chk "1/3 rpi" (fr-of (run-fcr #x02000000 third in) 0) #x3EAAAAAB)
+  (chk "1/3 inexact" (aref (csky-cr (run-fcr 0 third in)) 50) #x9090))
+(let ((by-zero (list (w860 'fdiv.32.32 :o0 0 :o1 1 :o2 2))) (in '((0 5) (1 #xBF800000) (2 0))))
+  (chk "-1/0" (fr-of (run-fcr 0 by-zero in) 0) #xFF800000)
+  (chk "-1/0 flag" (aref (csky-cr (run-fcr 0 by-zero in)) 50) #x8282)
+  (let ((cpu (run-fcr 2 by-zero in)))
+    (chk "-1/0 trap: vector 30" (ldb (byte 8 16) (csky-psr cpu)) 30)
+    (chk "-1/0 trap: epc" (csky-epc cpu) #x104)
+    (chk "-1/0 trap: no result" (fr-of cpu 0) 5)))
+(let ((half (list (w860 'fmul.32.32 :o0 0 :o1 1 :o2 2))) (in '((1 #x80800000) (2 #x3F000000))))
+  (chk "denormal result, FM 0" (fr-of (run-fcr 0 half in) 0) #x80000000)
+  (chk "denormal result, FM 1" (fr-of (run-fcr #x08000000 half in) 0) #x80800000))
+
+;; fixed point with 16 fraction bits: FCR[20:16] = 15
+(let ((cpu (run-fcr #x000F0000 (list (w860 'fftox.f32.s32.32 :o0 0 :o1 1) (w860 'fxtof.s32.f32.32 :o0 2 :o1 3)
+                                     (w860 'fxtof.u16.f16.32 :o0 4 :o1 5) (w860 'fftox.f16.u32.32 :o0 6 :o1 7))
+                    '((1 #xBFC00000) (3 #xFFFE8000) (5 #x8000) (7 #x3800)))))
+  (chk "fftox -1.5" (fr-of cpu 0) #xFFFE8000)
+  (chk "fxtof -1.5" (fr-of cpu 2) #xBFC00000)
+  (chk "fxtof.u16.f16 0.5" (fr-of cpu 4) #x3800)
+  (chk "fftox.f16.u32 0.5" (fr-of cpu 6) #x8000))
+
+;; memory: multi forms, write-back, literals, pairs
+(let ((cpu (run-v2 :ck860
+                   (list (w860 'fldmu.32.32 :o0a 2 :o0b 30 :o1 1)   ; 3 registers from fr30: two exist
+                         (w860 'fldm.16.32 :o0a 1 :o0b 4 :o1 2)
+                         (w860 'fstmu.64.32 :o0a 1 :o0b 30 :o1 3)
+                         (w860 'flrw.64.32 :o0a 0 :o0b 9 :o1a 0 :o1b 3) ; (#x10C + 12) = #x118
+                         (w860 'fmfvr.64.32 :o0 4 :o1 5 :o2 9)
+                         (w860 'stop.32) #x7788 #x5566 #x3344 #x1122)
+                   :regs '((1 #x200) (2 #x202) (3 #x300)) :mem '((#x200 #x11112222) (#x204 #x33334444)))))
+  (chk "fldmu.32" (list (fr-of cpu 30) (fr-of cpu 31) (r-of cpu 1)) '(#x11112222 #x33334444 #x208))
+  (chk "fldm.16" (list (fr-of cpu 4) (fr-of cpu 5)) '(#x1111 #x4444))
+  (chk "fstmu.64" (list (csky-mem-r32 cpu #x300) (csky-mem-r32 cpu #x308) (r-of cpu 3)) '(#x11112222 #x33334444 #x310))
+  (chk "flrw.64, fmfvr.64" (list (r-of cpu 4) (r-of cpu 5)) '(#x55667788 #x11223344)))
+
+;; FPUv2: a single keeps the high half, the paired forms use both; fcmpzls is "lower or same"
+(let ((cpu (run-v2 :ck810
+                   (list (w810 'fadds.32 :o0 0 :o1 1 :o2 2) (w810 'fnmscm.32 :o0 3 :o1 1 :o2 2)
+                         (w810 'fcmpzlss.32 :o0 4) (w810 'fmfvrh.32 :o0 5 :o1 0) (w810 'fdtos.32 :o0 6 :o1 7)
+                         (w810 'stop.32))
+                   :fregs '((0 #xABCD000000000000) (1 #x4000000040000000) (2 #x3F80000040400000)
+                            (3 #x3F8000003F800000) (4 0) (7 #x3FF8000000000000)))))
+  (chk "fadds keeps" (fr-of cpu 0) #xABCD000040A00000)
+  (chk "fnmscm" (fr-of cpu 3) #xC0400000C0E00000)       ; -(2*1) - 1, -(2*3) - 1
+  (chk "fcmpzlss 0" (csky-c-bit cpu) 1)
+  (chk "fmfvrh" (r-of cpu 5) #xABCD0000)
+  (chk "fdtos" (fr-of cpu 6) #x3FC00000))
+
+;; DSP
+(let ((cpu (run-v2 :ck810
+                   (list (w810 'muls.32 :o0 1 :o1 2) (w810 'mfhi.32 :o0 10) (w810 'mflo.32 :o0 11)   ; -2 * 3
+                         (w810 'mulsa.32 :o0 3 :o1 3) (w810 'mflo.32 :o0 12) (w810 'mfhi.32 :o0 13)  ; + 2^32
+                         (w810 'mtlo.32 :o0 4) (w810 'mulsha.32 :o0 5 :o1 5) (w810 'mflo.32 :o0 16)  ; 7FFFFFFF + 1
+                         (w810 'mflos.32 :o0 17) (w810 'mvtc.32) (w810 'mvc.32 :o0 18)
+                         (w810 'vmulsh.32 :o0 6 :o1 7) (w810 'mfhi.32 :o0 19) (w810 'mflo.32 :o0 20)
+                         (w810 'mulsw.32 :o0 21 :o1 8 :o2 9)                                         ; (-1 * 65537) >> 16
+                         (w810 'stop.32))
+                   :regs '((1 #xFFFFFFFE) (2 3) (3 #x10000) (4 #x7FFFFFFF) (5 1) (6 #x0002FFFF) (7 #x00030004)
+                           (8 #xFFFF) (9 #x10001)))))
+  (chk "muls" (list (r-of cpu 10) (r-of cpu 11)) '(#xFFFFFFFF #xFFFFFFFA))
+  (chk "mulsa" (list (r-of cpu 13) (r-of cpu 12)) '(0 #xFFFFFFFA))
+  (chk "mulsha" (list (r-of cpu 16) (r-of cpu 17) (r-of cpu 18)) '(#x80000000 0 1))
+  (chk "vmulsh" (list (r-of cpu 19) (r-of cpu 20)) '(6 #xFFFFFFFC))
+  (chk "mulsw" (r-of cpu 21) #xFFFFFFFE))
+
+;; SCE 0101 with C = 0: the manual's example writes r3 and r7 and leaves r1 and r5
+(let ((cpu (run-v2 :ck810
+                   (list (w810 'sce.32 :o0 5) (w810 'mov.32 :o0 1 :o1 0) (w810 'mov.32 :o0 3 :o1 2)
+                         (w810 'mov.32 :o0 5 :o1 4) (w810 'mov.32 :o0 7 :o1 6) (w810 'mov.32 :o0 8 :o1 0)
+                         (w810 'stop.32))
+                   :regs '((0 10) (1 11) (2 12) (3 13) (4 14) (5 15) (6 16) (7 17)))))
+  (chk "sce" (list (r-of cpu 1) (r-of cpu 3) (r-of cpu 5) (r-of cpu 7) (r-of cpu 8)) '(11 12 15 16 10)))
+
+;; NIE, IPUSH, IPOP, NIR
+(let ((cpu (run-v2 :ck803
+                   (list (csky-asm-hword :ck803 'nie.16) (csky-asm-hword :ck803 'ipush.16)
+                         (csky-asm-word :ck803 'movi.32 :o0 13 :o1 0) (csky-asm-word :ck803 'movi.32 :o0 0 :o1 0)
+                         (csky-asm-hword :ck803 'ipop.16) (csky-asm-hword :ck803 'nir.16))
+                   :regs '((0 1) (1 2) (2 3) (3 4) (12 5) (13 6)) :steps 5)))
+  (chk "ipush/ipop" (list (r-of cpu 0) (r-of cpu 13) (r-of cpu 14)) (list 1 6 #x7F8))
+  (chk "ipush order" (list (csky-mem-r32 cpu #x7E0) (csky-mem-r32 cpu #x7F0) (csky-mem-r32 cpu #x7F4)) '(1 5 6))
+  (chk "nie opens" (logand (csky-psr cpu) #x140) #x140)
+  (setf (aref (csky-mem cpu) #x7FD) 2)                  ; the stacked EPC becomes #x200
+  (ck803-run cpu 1)
+  (chk "nir" (list (csky-pc cpu) (r-of cpu 14) (csky-psr cpu)) (list #x200 #x800 0)))
+
+;; user mode: MTCR of bank 0 is privileged; a misaligned load leaves its register alone
+(let ((cpu (run-v2 :ck803 (list (csky-asm-word :ck803 'psrclr.32 :o0 0) (csky-asm-word :ck803 'ld.w.32 :o0 2 :o1 1 :o2 0))
+                   :regs '((1 #x201) (2 77)) :steps 2)))
+  (chk "misaligned" (list (r-of cpu 2) (ldb (byte 8 16) (csky-psr cpu))) '(77 1)))
+(let ((cpu (run-v2 :ck803 (list (csky-asm-word :ck803 'mtcr.32 :o0 1 :o1a 0 :o1b 0) (csky-asm-word :ck803 'rte.32))
+                   :regs '((1 #x100)) :steps 2)))
+  (chk "privilege" (ldb (byte 8 16) (csky-psr cpu)) 5))
+
+;; refused by name
+(loop for (name code) in `((wsc.32 ,+refused-trust+) (cprgr.32 ,+refused-coprocessor+) (mula.u32.32 ,+refused-unsourced+))
+      do (let ((cpu (run-v2 :ck860 (list (w860 name)))))
+           (chk (symbol-name name) (list (csky-stop cpu) (csky-refused cpu)) (list 3 code))))
 (summary "csky_sem")

@@ -22,6 +22,8 @@ function(xspe_csky_files var models)
         ${d}/flow.lisp
         ${d}/sys.lisp
         ${d}/fpu.lisp
+        ${d}/fpu3.lisp
+        ${d}/dsp.lisp
         ${d}/exc.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp

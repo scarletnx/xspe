@@ -26,6 +26,7 @@
 (defconstant +exc-illegal+     5)
 (defconstant +exc-priv+        6)
 (defconstant +exc-bkpt+        8)
+(defconstant +exc-float+      30)
 (defconstant +exc-trap0+      16)
 (defconstant +exc-trap1+      17)
 (defconstant +exc-trap2+      18)
@@ -33,7 +34,11 @@
 (defconstant +exc-irq+        32)
 (defconstant +exc-refused+   255)
 
+;; Reasons of a refusal (README, "Refused")
 (defconstant +refused-undescribed+ 1)
+(defconstant +refused-coprocessor+ 2)  ; the coprocessor's designer defines it
+(defconstant +refused-unsourced+   3)  ; no public definition
+(defconstant +refused-trust+       4)  ; needs the second world of the trusted execution extension
 
 (defconstant +cr-psr+  0)
 (defconstant +cr-vbr+  1)
@@ -51,6 +56,13 @@
            :type (simple-array (unsigned-byte 64) (32)))
   (hi      0 :type (unsigned-byte 32))
   (lo      0 :type (unsigned-byte 32))
+  (hi-guard 0 :type (unsigned-byte 32))
+  (lo-guard 0 :type (unsigned-byte 32))
+  (v       0 :type (unsigned-byte 32))
+  ;; SCE: a bit for each following instruction, the next one lowest, 1 to execute it, under a 1 that ends the
+  ;; list; 1 is none left. SCE-BK is the list an exception interrupted
+  (sce     1 :type (unsigned-byte 32))
+  (sce-bk  1 :type (unsigned-byte 32))
   (pc      0 :type (unsigned-byte 32))
   (npc     0 :type (unsigned-byte 32))
   (mem     (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -69,7 +81,12 @@
   (cr :count 64 :width 32 :role :sys  :slot csky-cr)
   (fr :count 32 :width 64 :role :fpr  :slot csky-fr)
   (hi :width 32 :role :sys :slot csky-hi)
-  (lo :width 32 :role :sys :slot csky-lo))
+  (lo :width 32 :role :sys :slot csky-lo)
+  (hi-guard :width 32 :role :sys :slot csky-hi-guard)
+  (lo-guard :width 32 :role :sys :slot csky-lo-guard)
+  (v :width 32 :role :sys :slot csky-v)
+  (sce :width 32 :role :sys :slot csky-sce)
+  (sce-bk :width 32 :role :sys :slot csky-sce-bk))
 
 (defcontrol csky-cpu
   :pc (csky-pc cpu)
@@ -88,6 +105,7 @@
           (:illegal    +exc-illegal+)
           (:priv       +exc-priv+)
           (:bkpt       +exc-bkpt+)
+          (:float      +exc-float+)
           (:trap0      +exc-trap0+)
           (:trap1      +exc-trap1+)
           (:trap2      +exc-trap2+)
