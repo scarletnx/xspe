@@ -547,6 +547,62 @@
       (incf failed)
       (format t "FAIL: prove-proof-kind mismatch~%"))
     (incf passed)
+    ;; a conversion to an integer that is just past its range is inexact too, where both directed results are the
+    ;; bound (FEXACT-INEXACT-TEST is not for it); on a constant and over the whole range below 2^31
+    (check-proved "fcvt-to-int inexact just past the range"
+                  '(b2i (/= (logand (fflags fcvt-to-int :f64 :rtz x -2147483648 2147483647) +fflag-inexact+) 0)) 1
+                  :fields '((x . 64)) :assume '(= x #x41DFFFFFFFC00001))
+    (check-proved "fcvt-to-int inexact where the integer as a number is another"
+                  '(b2i (/= (logand (fflags fcvt-to-int :f64 :rtz x -2147483648 2147483647) +fflag-inexact+) 0))
+                  '(b2i (/= (int-to-f :f64 :rne (sext 64 (wrap 64 (fcvt-to-int :f64 :rtz x -2147483648 2147483647)))) x))
+                  :fields '((x . 64)) :assume '(and (< (bit-field x 52 11) 1054) (/= x #x8000000000000000)))
+    ;; 7. one operation in two rounding modes (FP-BV-MODE-AXIOMS): its facts hold of core's own results, signed zeros,
+    ;; overflows and the least numbers among them, and not of a result one unit off
+    (let ((modes '(:rne :rna :rtz :rup :rdn)) (seed 20261228) (holds 0) (broken 0) (caught 0) (facts 0) (false 0))
+      (labels ((next () (setq seed (mod (+ (* seed 6364136223846793005) 1442695040888963407) (ash 1 64))) (ash seed -7))
+               (vec (x w) (core::fp-bv-low (core::fp-bv-const x) w))
+               (entry (op fmt mode args w value) (list (list op fmt mode) (mapcar (lambda (a) (vec a w)) args) (vec value w) nil 0 0)))
+        (dolist (spec '((:f32 32 23 (0 #x80000000 1 #x80000001 #x007FFFFF #x00800000 #x3F800000 #xBF800000 #x3F800001
+                                     #x7F7FFFFF #xFF7FFFFF #x7F800000 #xFF800000 #x7FC00000))
+                        (:f64 64 52 (0 #x8000000000000000 1 #x8000000000000001 #x000FFFFFFFFFFFFF #x0010000000000000
+                                     #x3FF0000000000000 #xBFF0000000000000 #x3FF0000000000001 #x7FEFFFFFFFFFFFFF
+                                     #xFFEFFFFFFFFFFFFF #x7FF0000000000000 #xFFF0000000000000 #x7FF8000000000000))))
+          (destructuring-bind (fmt w wm values) spec
+            (dolist (op '(fadd fsub fmul fdiv fsqrt ffma))
+              (let ((n (case op (fsqrt 1) (ffma 3) (t 2))))
+                (dotimes (k 120)
+                  (let* ((args (loop for j below n
+                                     collect (if (evenp (ash k (- j)))
+                                                 (nth (mod (next) (length values)) values)
+                                                 ;; near one another in size, so that sums are inexact
+                                                 (logior (ash (mod (next) 2) (1- w))
+                                                         (ash (+ (if (= w 32) 120 1016) (mod (next) 12)) wm) (mod (next) (ash 1 wm))))))
+                         (entries (mapcar (lambda (m) (entry op fmt m args w (eval (list* op fmt m args)))) modes)))
+                    (if (eql (fp-bv-mode-axioms entries) 1) (incf holds) (incf broken))
+                    ;; and what is said of each result alone (FP-BV-ARITH-FACTS)
+                    (loop for e in entries for m in modes
+                          do (dolist (f (fp-bv-arith-facts op fmt m (second e) (third e))) (if (eql f 1) (incf facts) (incf false))))
+                    ;; the result toward zero two units up: under no other mode's
+                    (let ((z (eval (list* op fmt :rtz args))))
+                      (when (< 2 (ldb (byte (1- w) 0) z) (ash (1- (ash 1 (- w wm 2))) (1+ wm)))
+                        (when (eql (fp-bv-mode-axioms (list (entry op fmt :rtz args w (+ z 2)) (second entries) (first entries))) 0)
+                          (incf caught)))))))))))
+      (format t "one operation in two rounding modes: ~D sets of results hold, ~D do not; ~D of wrong ones refused~%" holds broken caught)
+      (format t "one operation's result alone: ~D facts hold, ~D do not~%" facts false)
+      (if (and (= broken 0) (= false 0) (> caught 500)) (incf passed) (incf failed)))
+    (check-proved "a number over zero and an infinity over a number are infinite, a number over an infinity is zero"
+                  '(if (or (fzero-p :f64 b) (finf-p :f64 a)) (b2i (finf-p :f64 (fdiv :f64 :rtz a b))) (b2i (fzero-p :f64 (fdiv :f64 :rtz a b)))) 1
+                  :fields '((a . 64) (b . 64))
+                  :assume '(and (not (fnan-p :f64 a)) (not (fnan-p :f64 b)) (or (fzero-p :f64 b) (finf-p :f64 a) (finf-p :f64 b))
+                                (not (and (fzero-p :f64 a) (fzero-p :f64 b))) (not (and (finf-p :f64 a) (finf-p :f64 b)))))
+    ;; what follows from them: a sum that is one number rounded up and down (no NaN, no zero) is that
+    ;; number to nearest
+    (check-proved "an exact sum in every mode"
+                          '(if (= (fadd :f64 :rup a b) (fadd :f64 :rdn a b)) (fadd :f64 :rne a b) 0)
+                          '(if (= (fadd :f64 :rup a b) (fadd :f64 :rdn a b)) (fadd :f64 :rup a b) 0)
+                          :fields '((a . 64) (b . 64))
+                          :assume '(and (/= (logand (fadd :f64 :rup a b) #x7FFFFFFFFFFFFFFF) 0)
+                                        (not (fnan-p :f64 (fadd :f64 :rup a b)))))
     (prove-report "floatprove summary"
                   (list (list "sat-op" '(:proved) 0)
                         (list "sampled-op" '(:proved :exact ("exact product")) 0)))

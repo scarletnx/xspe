@@ -874,7 +874,8 @@
     "TEST, (/= (logand (fflags OP . ARGS) K) 0) or the same with =, K the
      inexact flag, as OP's results toward +infinity and toward -infinity
      differing and not both zeros (or its negation), or an exact-range
-     TwoSum/product predicate; nil for another test"
+     TwoSum/product predicate; nil for another test (a conversion to an integer: past its range both
+     directed results are the bound)"
     (when (and (consp test) (member (car test) '(= /=)) (= (length test) 3) (eql (third test) 0)
                (consp (second test)) (eq (car (second test)) 'logand) (= (length (second test)) 3))
       (let* ((fl (second (second test))) (k (third (second test)))
@@ -884,7 +885,7 @@
                  (op (subseq op 0 (or (position :tiny op) (length op))))
                  (at (fexact-mode-position op))
                  (fmt (second op)))
-            (when (and at (member fmt '(:f32 :f64)))
+            (when (and at (member fmt '(:f32 :f64)) (not (eq (car op) 'fcvt-to-int)))
               (let ((inex (or (and (eq fmt :f64) (= at 2) (fexact-exact-inexact op at))
                               (let* ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn)))
                                 `(and (not (= ,up ,down)) (not (and (fzero-p ,fmt ,up) (fzero-p ,fmt ,down))))))))
@@ -927,8 +928,8 @@
      Invalid (any mode): a signaling NaN operand, or with no NaN operand an infinity less itself, a zero
      times an infinity (IEEE 754-2019 7.2; a fused multiply-add of them plus a quiet NaN raises none, as
      the primitive: src/core/float.lisp's IEEE-FMA).
-     Overflow, to nearest: the result is an infinity and no operand is one (7.4: to nearest an overflow
-     gives an infinity, and a finite operation gives one no other way).
+     Overflow, to nearest: the result is an infinity, no operand is one and no divisor zero (7.4: to nearest
+     an overflow gives an infinity, and a finite operation gives one no other way).
      Underflow with tininess before rounding (any mode): the result is inexact (FEXACT-INEXACT-TEST) and
      one of its two directed results is under the least normal: the exact result lies between them, so
      it is under the least normal, a value the format holds, exactly when the one toward zero is"
@@ -944,9 +945,9 @@
                  (fmt (second op))
                  (from (if cvt (third op) fmt))
                  (args (and at (nthcdr (1+ at) op))))
-            ;; underflow of a quotient or a root too (FP-FLAG-ALTERNATIVES' header); invalid and overflow of the others
+            ;; underflow and overflow of a quotient or a root too (FP-FLAG-ALTERNATIVES' header); invalid of the others
             (when (and at (member fmt '(:f32 :f64)) (member from '(:f32 :f64))
-                       (member (car op) (if (eql kv 8) '(fadd fsub fmul fdiv fsqrt ffma fcvt) '(fadd fsub fmul ffma fcvt)))
+                       (member (car op) (if (eql kv 1) '(fadd fsub fmul ffma fcvt) '(fadd fsub fmul fdiv fsqrt ffma fcvt)))
                        (= (length args) (case (car op) (ffma 3) ((fcvt fsqrt) 1) (t 2))))
               (flet ((is (class x) (fexact-class-test class from x))
                      (sign-differs (&rest vs) `(/= (logand (logxor ,@vs) ,(if (eq from :f64) (ash 1 63) (ash 1 31))) 0)))
@@ -968,7 +969,8 @@
                           *fexact-invalid-case*))
                       (4 (when (member (nth at op) '(:rne :rna))
                            (list `(and ,(fexact-class-test :inf fmt op)
-                                         ,@(mapcar (lambda (v) `(not ,(is :inf v))) args))
+                                         ,@(mapcar (lambda (v) `(not ,(is :inf v))) args)
+                                         ,@(and (eq (car op) 'fdiv) `((not ,(is :zero (second args))))))
                                    *fexact-overflow-case*)))
                       (8 (when (eq (second tail) :before)
                            (let ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn)))
@@ -1122,10 +1124,9 @@
                                      append (list* `(fadd :f64 ,rm ,a ,b) `(fsub :f64 ,rm ,a ,b) `(fmul :f64 ,rm ,a ,b)
                                                    `(ffma :f64 ,rm ,a ,b ,c) `(ffma :f64 ,rm ,a ,b (fneg :f64 ,c))
                                                    `(fcvt :f32 :f64 ,rm ,a)
-                                                   ;; a quotient's and a root's underflow
-                                                   (and (= k 8) (list `(fdiv :f64 ,rm ,a ,b) `(fsqrt :f64 ,rm ,a)))))
+                                                   (and (/= k 1) (list `(fdiv :f64 ,rm ,a ,b) `(fsqrt :f64 ,rm ,a)))))
                                (list* `(fcvt :f64 :f32 :rne x) `(fadd :f32 :rne x y) `(fmul :f32 :rne x y)
-                                      (and (= k 8) (list `(fdiv :f32 :rne x y) `(fsqrt :f32 :rne x)))))
+                                      (and (/= k 1) (list `(fdiv :f32 :rne x y) `(fsqrt :f32 :rne x)))))
               append (loop for test in (list `(/= (logand (fflags ,@e :tiny :before) ,k) 0)
                                              `(= (logand (fflags ,@e :tiny :before) ,k) 0))
                            collect (let ((sp (fexact-flag-test test)))
@@ -1394,6 +1395,12 @@
     (let ((entry (gethash (list 'fcvt to from mode) (host-exact-fp-table))))
       (when entry
         (sublis (list (cons (getf entry :param) x)) (getf entry :body)))))
+
+  (defun host-exact-op (form)
+    "the host's exact value of FORM, a binary64 operation or a conversion between formats in its own mode, or nil"
+    (if (eq (car form) 'fcvt)
+        (host-exact-fcvt-inst (second form) (third form) (fourth form) (fifth form))
+        (values (host-exact-fp-inst form (third form)))))
 
   (defun fp-nan-bits-p (x)
     "the test, on X's bits, that the binary64 X is a NaN (its magnitude above an infinity's)"

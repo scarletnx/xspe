@@ -1197,6 +1197,23 @@ forms and its proof) or the parts of the FPR's value the cover has nothing for
 (a conversion to an integer, a compare, an estimate); its last line counts the
 scalar float instructions with native code.
 
+**The ordinary result of a float instruction that keeps its flags.** An mle or
+lle build keeps the PowerPC's FPSCR: each result writes its class, whether it
+was rounded and which way, and the sticky exceptions, and every NaN rule,
+overflow and tiny result is an arm of that write. Where no plan of every case is
+found, or a dearer one, the search takes the instruction as it is for an
+ordinary result (`fp-ordinary-writes`, src/core/fmode.lisp): the exact result,
+rounded to odd, is a normal number of the result's format, and it is exact or
+the sticky inexact bit is set already. Then no operand is a NaN or an infinity
+and no sticky bit moves, so the write is a few tests of the result. The enables
+of the exceptions are 0 by a seed. The variant's `(:trap)` write is that test:
+elsewhere the recompiled code leaves for the plan of every case in the block's
+cold end, or for the interpreter. It is derived from the instruction's own
+writes and the guest's float mode (`:exceptions`: the sticky bits and the
+enables), so it holds for each guest whose mode names them, and the prover
+checks value, flags and trap against the instruction as for any other plan.
+`isel_ppu_fpscr` has three of them, and wrong ones that the prover refuses.
+
 A guest float register that is a 64-bit leaf (a PPU FPR, which the state
 holds between instructions) reaches those tiles through general registers:
 `x86-scalar-gpr-tiles` makes each one an `:i64` tile `(:xmm form)`, the same
@@ -1243,11 +1260,13 @@ payload lies under a single's bits is cut to x86's indefinite NaN). frsp is
 the two conversions alone (`x86-round-single-alternatives`). The prover
 bit-blasts IEEE 754 conversions between `:f16`, `:bf16`, `:f32`, and `:f64`
 directly (`blast-fcvt` -> `fp-bv-fcvt` in `src/core/floatprove.lisp`) and takes
-one fact of the directed roundings for uninterpreted `:f32`/`:f64` arithmetic
-(`float-directed-facts`): a result toward zero is an infinity only where the
-exact result is one, and then every mode gives it. Without it a model makes
-the sum toward zero an infinity and inexact, its odd bit a NaN, and the
-conversion's two sides differ. A build CPU without AVX-512F's embedded
+what the rounding modes say of each other for uninterpreted `:f32`/`:f64`
+arithmetic (`fp-bv-mode-axioms`): one operation's results in two modes are one
+number or two neighbours of the format, up over down, toward zero the lesser
+magnitude. So a result toward zero is an infinity only where the exact result is
+one, and then every mode gives it. Without that a model makes the sum toward zero
+an infinity and inexact, its odd bit a NaN, and the conversion's two sides
+differ. A build CPU without AVX-512F's embedded
 rounding takes the directed results from its tiles to nearest
 (`host-directed-inst`, fpflags.lisp; `fexact-directed-from-nearest`,
 fexact.lisp): the result to nearest, stepped one unit where the residuals

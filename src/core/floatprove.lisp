@@ -33,7 +33,7 @@
             fp-bv-fcvt-to-int fp-bv-int-to-f fp-bv-int-to-f-flags fp-bv-fround-int fp-bv-fcvt
             fp-bv-pow2-candidate-p fp-bv-scale
             fp-bv-add fp-bv-sub fp-bv-mul fp-bv-div fp-bv-sqrt fp-bv-fma
-            fp-bv-arith-facts fp-bv-pair-axioms
+            fp-bv-arith-facts fp-bv-pair-axioms fp-bv-mode-axioms
             fp-tree-has-const-p fp-host-ieee-nan-p prove-proof-kind))
 
   ;; ---- AIG hooks (bound once by the prover at load time) --------------------------------
@@ -1079,13 +1079,15 @@
           (destructuring-bind (a b) operands
             (let ((s (fp-xor (fp-bv-bit a (1- w)) (fp-bv-bit b (1- w)))))
               (push (fp-or other (fp-not (fp-xor (fp-bv-bit r (1- w)) s))) facts))))
-        ;; fdiv: IEEE 754-2019 6.3 sign(a / b) = sign(a) XOR sign(b); 0 / finite_nz -> ±0; x / ±1 -> ±x
+        ;; fdiv: IEEE 754-2019 6.3 sign(a / b) = sign(a) XOR sign(b); 0 / finite_nz -> ±0; x / ±1 -> ±x;
+        ;; x / 0 and inf / x -> an infinity, x / inf -> a zero (7.3, 6.1)
         (when (and (eq op 'fdiv) (= (length operands) 2))
           (destructuring-bind (a b) operands
             (let* ((s (fp-xor (fp-bv-bit a (1- w)) (fp-bv-bit b (1- w))))
                    (zres (fp-bv-make (1+ w) (lambda (i) (if (= i (1- w)) s 0)))))
               (push (fp-or other (fp-not (fp-xor (fp-bv-bit r (1- w)) s))) facts)
-              (push (fp-or (fp-or other (fp-not (fp-bv-fzero a fmt))) (fp-bv-eq r zres)) facts)
+              (push (fp-or (fp-or other (fp-not (fp-or (fp-bv-fzero a fmt) (fp-bv-finf b fmt)))) (fp-bv-eq r zres)) facts)
+              (push (fp-or (fp-or other (fp-not (fp-or (fp-bv-fzero b fmt) (fp-bv-finf a fmt)))) (fp-bv-finf r fmt)) facts)
               (push (fp-or (fp-or other (fp-not (fp-bv-eq b (fp-bv-const one-bits)))) (fp-bv-eq r a)) facts)
               (push (fp-or (fp-or other (fp-not (fp-bv-eq b (fp-bv-const (logior (ash 1 (1- w)) one-bits)))))
                            (fp-bv-eq r (fp-bv-fneg a fmt)))
@@ -1148,6 +1150,48 @@
                                       (setq r (fp-and r (fp-or (fp-not (fp-and ok (fp-and nz neg-all)))
                                                                (fp-bv-eq ra (neg rb fmt))))))))))))))))))
       r))
+
+  (defun fp-bv-mode-axioms (entries)
+    "The literal: one operation on equal operands (swapped ones too, as its key allows) in two rounding modes,
+     ENTRIES as FP-BV-PAIR-AXIOMS', zero sampling. The results are one number, or two neighbours of the format
+     between which the exact result lies (IEEE 754-2019 4.3: a rounding gives the format's value below or above
+     it, and an exact result itself). So up is not under the others and down not over them, toward zero has the
+     least magnitude, and an infinity toward zero, whose neighbour is no number, is one in every mode. Two zeros
+     may differ in sign (6.3)."
+    (let ((lit 1))
+      (labels ((ops-eq (xs ys)
+                 (let ((s 1)) (loop for u in xs for v in ys do (setq s (fp-and s (fp-bv-eq u v)))) s))
+               (greater (mode sign) ; may MODE's result of a number of SIGN have the greater magnitude of the two?
+                 (case mode (:rtz 0) (:rup (fp-not sign)) (:rdn sign) (t 1)))
+               (lesser (mode sign) (case mode (:rup sign) (:rdn (fp-not sign)) (t 1)))
+               (next-p (x y w)
+                 ;; is the magnitude X that of Y and one?
+                 (let ((carry 1) (r 1))
+                   (dotimes (i (1- w) (fp-and r (fp-not carry)))
+                     (let ((b (fp-bv-bit y i)))
+                       (setq r (fp-and r (fp-not (fp-xor (fp-bv-bit x i) (fp-xor b carry))))
+                             carry (fp-and b carry)))))))
+        (loop for (a . rest) on entries
+              for ka = (first a) for ma = (car (last ka)) for w = (fp-format-width (second ka))
+              when (and w (keywordp ma) (member (car ka) '(fadd fsub fmul fdiv fsqrt ffma fcvt)))
+                do (dolist (b rest)
+                     (let ((mb (car (last (first b)))))
+                       (when (and (keywordp mb) (not (eq ma mb)) (equal (butlast ka) (butlast (first b))))
+                         (let* ((xs (second a)) (ys (second b)) (ra (third a)) (rb (third b)) (fmt (second ka))
+                                (sign (fp-bv-bit ra (1- w)))
+                                (same (if (member (car ka) '(fadd fmul ffma))
+                                          (fp-or (ops-eq xs ys) (ops-eq (list* (second xs) (first xs) (cddr xs)) ys))
+                                          (ops-eq xs ys)))
+                                (numbers (fp-and same (fp-not (fp-or (fp-bv-fnan ra fmt) (fp-bv-fnan rb fmt))))))
+                           (unless (eql numbers 0)
+                             (let* ((next (fp-or (fp-and (fp-and (greater ma sign) (lesser mb sign)) (next-p ra rb w))
+                                                 (fp-and (fp-and (greater mb sign) (lesser ma sign)) (next-p rb ra w))))
+                                    (one-sign (fp-not (fp-xor sign (fp-bv-bit rb (1- w)))))
+                                    (zeros (fp-and (fp-bv-fzero ra fmt) (fp-bv-fzero rb fmt)))
+                                    (one (fp-bv-eq (fp-bv-low ra w) (fp-bv-low rb w))))
+                               (setq lit (fp-and lit (fp-or (fp-not numbers)
+                                                            (fp-or zeros (fp-or one (fp-and one-sign next)))))))))))))
+        lit)))
 
   ;; ---- proof status classifier & tree constant check ------------------------------------
 
