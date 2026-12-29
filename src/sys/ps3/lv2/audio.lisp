@@ -55,10 +55,27 @@
 (defconstant audio-port-count 8)
 (defconstant audio-port-stride #x40000)          ; 256 samples x 32 blocks x 8 channels x 4
 (defconstant audio-index-offset #x200000)        ; read indices after the 8 port buffers
-(defconstant audio-area-size #x201000)
+(defconstant audio-stage-stride #x2000)          ; 1 block max: 256 samples x 8 channels x 4 = 8 KiB
+(defconstant audio-stage-offset #x201000)        ; 8 per-port staging slots for unlocked host mixing (64 KiB)
+(defconstant audio-zero-stage-offset #x211000)   ; permanently zeroed 8 KiB block for silent started ports
+(defconstant audio-area-size #x213000)
 (defconstant audio-period-usec-x3 16000)         ; a period is 16000/3 us
-(defconstant audio-max-catch-up 32)              ; periods run at most per update
+(defconstant audio-max-catch-up 32)              ; periods owed at most per update
+;; host threads: cap one update's catch-up burst at half the port ring (16 periods = 4096 frames),
+;; keeping headroom below AUD_STRETCH_MAX_BUF (8192 frames; default 8000 at 48 kHz)
+(defconstant audio-host-burst-max (ash audio-max-catch-up -1))
 (defconstant audio-host-gap-usec-x3 8000)        ; host threads: half a period between periods whose block is empty
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun audio-zero-block-hash (bytes)
+    "exact HOST-MEM-HASH of BYTES zero bytes (BYTES a multiple of 8)"
+    (let ((h #xCBF29CE484222325))
+      (dotimes (i (ash bytes -3) h)
+        (setq h (ldb (byte 64 0) (* h #x9E3779B97F4A7C15)))
+        (setq h (logxor h (ash h -32)))))))
+(defconstant audio-zero-hash-1024 (audio-zero-block-hash 1024))
+(defconstant audio-zero-hash-2048 (audio-zero-block-hash 2048))
+(defconstant audio-zero-hash-8192 (audio-zero-block-hash 8192))
 
 (defconstant audio-closed 0)
 (defconstant audio-opened 1)
@@ -79,7 +96,7 @@
 
 (declaim (type (simple-array (unsigned-byte 8) (8)) *audio-port-state*)
          (type (simple-array (unsigned-byte 32) (8)) *audio-port-channels* *audio-port-blocks*
-               *audio-port-level* *audio-port-pos*)
+               *audio-port-level* *audio-port-pos* *audio-port-dirty*)
          (type (simple-array (unsigned-byte 64) (8)) *audio-port-attr* *audio-port-counter*
                *audio-port-stamp*)
          (type (unsigned-byte 32) *audio-init* *audio-area*)
@@ -90,6 +107,7 @@
 (defparameter *audio-port-blocks* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *audio-port-level* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *audio-port-pos* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *audio-port-dirty* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *audio-port-attr* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *audio-port-counter* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *audio-port-stamp* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -101,6 +119,19 @@
 (defparameter *audio-start-usec* 0)    ; the clock at period 0
 (defparameter *audio-forgotten* 0)     ; periods due that no update ran, since cellAudioInit
 (defparameter *audio-last-usec* 0)     ; the clock at the last period run
+
+;; transient host-sink serialisation and staging metadata for unlocked host-audio-block/period (#5210)
+(declaim (type (unsigned-byte 32) *audio-host-busy* *audio-host-waiters*)
+         (type (simple-array (unsigned-byte 32) (8)) *audio-stage-port* *audio-stage-ea*
+               *audio-stage-ch* *audio-stage-level*))
+(defparameter *audio-host-busy* 0)
+(defparameter *audio-host-waiters* 0)
+(defparameter *audio-stage-port* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *audio-stage-ea* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *audio-stage-ch* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *audio-stage-level* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(define-run-variables *audio-host-busy* *audio-host-waiters*
+  *audio-stage-port* *audio-stage-ea* *audio-stage-ch* *audio-stage-level*)
 
 ;;; ---- notify event queues ----------------------------------------------------------
 ;;;; A game names event queues (by their IPC key) that the audio server
@@ -168,10 +199,12 @@
 
 (defun audio-reset ()
   (setq *audio-init* 0 *audio-area* 0 *audio-said* 0 *audio-start-rem* 0
-        *audio-counter* 0 *audio-start-usec* 0 *audio-forgotten* 0 *audio-last-usec* 0)
+        *audio-counter* 0 *audio-start-usec* 0 *audio-forgotten* 0 *audio-last-usec* 0
+        *audio-host-busy* 0 *audio-host-waiters* 0)
   (audio-notify-reset)
   (dotimes (p audio-port-count)
-    (setf (aref *audio-port-state* p) audio-closed)))
+    (setf (aref *audio-port-state* p) audio-closed
+          (aref *audio-port-dirty* p) 0)))
 
 (defun audio-port-addr (p)
   (declare (type (unsigned-byte 32) p))
@@ -197,24 +230,132 @@
 
 ;;; ---- the period -------------------------------------------------------------------
 
+(defun audio-port-block-written-p (p)
+  "T when port P's current block has a sample that is not zero (dirty bit, 3-word probe, then HOST-MEM-HASH)"
+  (declare (type (unsigned-byte 32) p))
+  (let ((pos (aref *audio-port-pos* p)))
+    (declare (type (unsigned-byte 32) pos))
+    (when (logbitp pos (aref *audio-port-dirty* p))
+      (return-from audio-port-block-written-p t))
+    (let ((b (audio-block-addr p))
+          (bytes (audio-block-bytes p)))
+      (declare (type (unsigned-byte 32) b bytes))
+      (if (or (/= (mem-read 64 b) 0)
+              (/= (mem-read 64 (+ b (ash bytes -1))) 0)
+              (/= (mem-read 64 (+ b (- bytes 8))) 0))
+          t
+          (let ((zh (cond ((= bytes 8192) audio-zero-hash-8192)
+                          ((= bytes 2048) audio-zero-hash-2048)
+                          (t audio-zero-hash-1024))))
+            (declare (type (unsigned-byte 64) zh))
+            (/= (host-mem-hash b bytes) zh))))))
+
+(defun audio-wait-world-stop ()
+  "Park until any active stop-the-world completes before releasing or resuming after sched_lock."
+  (let* ((saved-cur *thr-current*)
+         (me (host-sched-self))
+         (who (if (< me thread-max) me thread-max)))
+    (declare (type (unsigned-byte 32) saved-cur me who))
+    (loop while (/= *sched-world-stop* 0) do
+      (sched-park-world-wait who +sched-lc-step+)
+      (setq *thr-current* saved-cur)))
+  nil)
+
+(defun audio-host-wait-idle ()
+  "Under sched_lock: wait until any in-flight unlocked host audio period completes."
+  (when (and (sched-host-mode-p) (= (host-sched-held) 1))
+    (let* ((saved-cur *thr-current*)
+           (me (host-sched-self))
+           (who (if (< me thread-max) me thread-max)))
+      (declare (type (unsigned-byte 32) saved-cur me who))
+      (when (or (/= *audio-host-busy* 0) (/= *sched-world-stop* 0))
+        (setq *audio-host-waiters* (wrap 32 (+ *audio-host-waiters* 1)))
+        (loop while (or (/= *audio-host-busy* 0) (/= *sched-world-stop* 0)) do
+          (if (/= *sched-world-stop* 0)
+              (sched-park-world-wait who +sched-lc-step+)
+              (sched-host-away-wait 0))
+          (setq *thr-current* saved-cur))
+        (setq *audio-host-waiters* (wrap 32 (- *audio-host-waiters* 1))))))
+  nil)
+
+(defun audio-host-acquire ()
+  "Serialise access to the shared audio staging area and host mixer sink across unlocked periods."
+  (audio-host-wait-idle)
+  (setq *audio-host-busy* 1)
+  nil)
+
+(defun audio-host-release ()
+  (setq *audio-host-busy* 0)
+  (when (and (> *audio-host-waiters* 0) (sched-host-mode-p) (= (host-sched-held) 1))
+    (sched-lock-broadcast))
+  nil)
+
+(defun audio-host-flush (count counter)
+  "Unlocked (no machine lock): feed COUNT staged port blocks and end period COUNTER on the host sink."
+  (declare (type (unsigned-byte 32) count) (type (unsigned-byte 64) counter))
+  (dotimes (i count)
+    (host-audio-block (aref *audio-stage-port* i)
+                      (aref *audio-stage-ea* i)
+                      (aref *audio-stage-ch* i)
+                      (aref *audio-stage-level* i)))
+  (host-audio-period counter)
+  nil)
+
 (defun audio-period (now)
-  "run one mixer period at the clock NOW"
+  "run one mixer period at the clock NOW: stage active blocks and advance guest state under
+   sched_lock, then mix and flush to the host audio sink outside sched_lock (#5210)"
   (declare (type (unsigned-byte 64) now))
-  (dotimes (p audio-port-count)
-    (when (= (aref *audio-port-state* p) audio-started)
-      (let ((b (audio-block-addr p)))
-        (when (/= (aref *audio-port-channels* p) 0)
-          (host-audio-block p b (aref *audio-port-channels* p) (aref *audio-port-level* p)))
-        (guest-fill b (audio-block-bytes p) 0))))
-  (host-audio-period *audio-counter*)
-  (setq *audio-counter* (wrap 64 (+ *audio-counter* 1)))
-  (dotimes (p audio-port-count)
-    (when (= (aref *audio-port-state* p) audio-started)
-      (setf (aref *audio-port-counter* p) *audio-counter*
-            (aref *audio-port-stamp* p) now
-            (aref *audio-port-pos* p) (mod (+ (aref *audio-port-pos* p) 1) (aref *audio-port-blocks* p)))
-      (mem-write 64 (audio-index-addr p) (aref *audio-port-pos* p))))
-  (audio-notify-send))
+  (audio-host-acquire)
+  (when (= *audio-init* 0)
+    (audio-host-release)
+    (return-from audio-period nil))
+  (let ((count 0) (counter *audio-counter*))
+    (declare (type (unsigned-byte 32) count) (type (unsigned-byte 64) counter))
+    (dotimes (p audio-port-count)
+      (when (= (aref *audio-port-state* p) audio-started)
+        (let* ((pos (aref *audio-port-pos* p))
+               (b (audio-block-addr p))
+               (bytes (audio-block-bytes p))
+               (ch (aref *audio-port-channels* p))
+               (written (audio-port-block-written-p p)))
+          (declare (type (unsigned-byte 32) pos b bytes ch))
+          (when (/= ch 0)
+            (let ((sea (if written
+                           (+ *audio-area* audio-stage-offset (* p audio-stage-stride))
+                           (+ *audio-area* audio-zero-stage-offset))))
+              (declare (type (unsigned-byte 32) sea))
+              (when written
+                (guest-copy sea b bytes))
+              (setf (aref *audio-stage-port* count) p
+                    (aref *audio-stage-ea* count) sea
+                    (aref *audio-stage-ch* count) ch
+                    (aref *audio-stage-level* count) (aref *audio-port-level* p))
+              (setq count (+ count 1))))
+          (when written
+            (guest-fill b bytes 0)
+            (setf (aref *audio-port-dirty* p)
+                  (logand (aref *audio-port-dirty* p) (logxor #xFFFFFFFF (ash 1 pos))))))))
+    (setq *audio-counter* (wrap 64 (+ *audio-counter* 1)))
+    (dotimes (p audio-port-count)
+      (when (= (aref *audio-port-state* p) audio-started)
+        (setf (aref *audio-port-counter* p) *audio-counter*
+              (aref *audio-port-stamp* p) now
+              (aref *audio-port-pos* p) (mod (+ (aref *audio-port-pos* p) 1) (aref *audio-port-blocks* p)))
+        (mem-write 64 (audio-index-addr p) (aref *audio-port-pos* p))))
+    (audio-notify-send)
+    (if (and (sched-host-mode-p) (= (host-sched-held) 1))
+        (let ((saved-cur *thr-current*))
+          (declare (type (unsigned-byte 32) saved-cur))
+          (when (/= *sched-world-stop* 0)
+            (audio-wait-world-stop))
+          (sched-host-away (saved-cur)
+            (audio-host-flush count counter))
+          (when (/= *sched-world-stop* 0)
+            (audio-wait-world-stop)))
+        (without-lock (machine)
+          (audio-host-flush count counter))))
+  (audio-host-release)
+  nil)
 
 (defun audio-period-start (k)
   "the clock at which period K begins (preserving the exact 1/3 us remainder in *AUDIO-START-REM*)"
@@ -269,24 +410,24 @@
 (defun audio-block-written-p ()
   "T when the block some started port is at has a sample that is not zero: the game wrote it"
   (dotimes (p audio-port-count nil)
-    (when (= (aref *audio-port-state* p) audio-started)
-      (let ((b (audio-block-addr p)))
-        (when (dotimes (i (ash (audio-block-bytes p) -3) nil)
-                (unless (= (mem-read 64 (+ b (* 8 i))) 0) (return t)))
-          (return t))))))
+    (when (and (= (aref *audio-port-state* p) audio-started)
+               (audio-port-block-written-p p))
+      (return t))))
 
 (defun audio-update-host (now)
   "host threads: periods due whose block is written run at once; periods whose block is empty
-   drain proportionally at one period per AUDIO-HOST-GAP elapsed since the last period; periods
-   past AUDIO-MAX-CATCH-UP are forgotten"
+   drain proportionally at one period per AUDIO-HOST-GAP elapsed since the last period, capped
+   to AUDIO-HOST-BURST-MAX periods per update so WSOLA keeps headroom; periods past
+   AUDIO-MAX-CATCH-UP are forgotten"
   (declare (type (unsigned-byte 64) now))
-  (let ((due (audio-periods-due now))
+  (let ((due (audio-periods-due now)) (ran 0)
         (last-us *audio-last-usec*) (last-rem 0))
-    (declare (type (unsigned-byte 64) due last-us) (type (unsigned-byte 8) last-rem))
+    (declare (type (unsigned-byte 64) due last-us) (type (unsigned-byte 32) ran)
+             (type (unsigned-byte 8) last-rem))
     (when (> due audio-max-catch-up)
       (audio-forget (- due audio-max-catch-up))
       (setq due audio-max-catch-up))
-    (loop while (> due 0) do
+    (loop while (and (> due 0) (< ran audio-host-burst-max) (/= *audio-init* 0)) do
       (let ((written (audio-block-written-p)))
         (unless (or written
                     (and (>= now last-us)
@@ -294,8 +435,10 @@
           (return))
         (setq *audio-last-usec* now)
         (audio-period now)
-        (setq due (- due 1))
-        (if (or written (= due 0) (< now last-us))
+        (when (= *audio-init* 0) (return))
+        (setq ran (+ ran 1)
+              due (min (- due 1) (audio-periods-due now)))
+        (if (or written (= due 0) (>= ran audio-host-burst-max) (< now last-us))
             (setq last-us now last-rem 0)
             (let ((g (+ last-rem audio-host-gap-usec-x3)))
               (declare (type (unsigned-byte 64) g))
@@ -308,11 +451,12 @@
   (declare (type (unsigned-byte 64) now))
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n audio-max-catch-up) (>= now (audio-period-start (+ *audio-counter* 1)))) do
+    (loop while (and (< n audio-max-catch-up) (/= *audio-init* 0)
+                     (>= now (audio-period-start (+ *audio-counter* 1)))) do
       (audio-period now)
       (setq n (+ n 1)))
     ;; far behind (the emulator was stopped): forget the missed periods without losing phase
-    (when (>= now (audio-period-start (+ *audio-counter* 1)))
+    (when (and (/= *audio-init* 0) (>= now (audio-period-start (+ *audio-counter* 1))))
       (audio-forget (audio-periods-due now))))
   nil)
 
@@ -346,12 +490,18 @@
       (setq *audio-area* a *audio-init* 1 *audio-counter* 0 *audio-start-usec* now *audio-start-rem* 0
             *audio-forgotten* 0 *audio-last-usec* now))
     (audio-notify-reset)
-    (dotimes (p audio-port-count) (setf (aref *audio-port-state* p) audio-closed))
+    (dotimes (p audio-port-count)
+      (setf (aref *audio-port-state* p) audio-closed
+            (aref *audio-port-dirty* p) 0))
     cell_ok))
 
 (defhle "cellAudio" "cellAudioQuit" ()
   (when (= *audio-init* 0) (return-from hle cell_audio_error_not_init))
-  (dotimes (p audio-port-count) (setf (aref *audio-port-state* p) audio-closed))
+  (audio-host-wait-idle)
+  (when (= *audio-init* 0) (return-from hle cell_audio_error_not_init))
+  (dotimes (p audio-port-count)
+    (setf (aref *audio-port-state* p) audio-closed
+          (aref *audio-port-dirty* p) 0))
   (arena-free *sys-arena* *audio-area*)
   (setq *audio-init* 0 *audio-area* 0)
   cell_ok)
@@ -375,6 +525,7 @@
           (aref *audio-port-blocks* p) nb
           (aref *audio-port-attr* p) attr
           (aref *audio-port-pos* p) 0
+          (aref *audio-port-dirty* p) 0
           (aref *audio-port-counter* p) *audio-counter*
           (aref *audio-port-stamp* p) (audio-period-start *audio-counter*)
           (aref *audio-port-level* p) (if (logtest attr cell_audio_portattr_initlevel)
@@ -418,7 +569,8 @@
     (0 cell_audio_error_port_not_open)
     (2 cell_audio_error_port_already_run)
     (t (guest-fill (audio-port-addr port-num) (audio-port-size port-num) 0)
-       (setf (aref *audio-port-state* port-num) audio-started)
+       (setf (aref *audio-port-state* port-num) audio-started
+             (aref *audio-port-dirty* port-num) 0)
        cell_ok)))
 
 (defhle "cellAudio" "cellAudioPortStop" ((port-num u32))
@@ -488,6 +640,9 @@
         (let ((d (+ dst (* 4 i))))
           (mem-write 32 d (f32-bits (+ (bits-f32 (mem-read 32 d))
                                        (* (bits-f32 (mem-read 32 (+ src (* 4 i)))) v))))))
+      (when (/= v 0.0)
+        (setf (aref *audio-port-dirty* port-num)
+              (logior (aref *audio-port-dirty* port-num) (ash 1 (aref *audio-port-pos* port-num)))))
       cell_ok)))
 
 (defun audio-notify-create (cpu id key type)
@@ -591,6 +746,9 @@
                     (s (+ src (* 4 (+ (* f src-ch) c)))))
                 (mem-write 32 d (f32-bits (+ (bits-f32 (mem-read 32 d))
                                              (* (bits-f32 (mem-read 32 s)) v)))))))))
+      (when (/= v 0.0)
+        (setf (aref *audio-port-dirty* port-num)
+              (logior (aref *audio-port-dirty* port-num) (ash 1 (aref *audio-port-pos* port-num)))))
       cell_ok)))
 
 (defhle "cellAudio" "cellAudioAdd2chData" ((port-num u32) (src u32) (samples u32) (volume f32))
@@ -622,5 +780,3 @@
              (setq *audio-said* (logior *audio-said* 4))
              (lib:say 0 "lv2: cellAudioUnsetPersonalDevice: personal audio devices are not modelled (answered CELL_OK)"))
            cell_ok)))
-
-(lock-allow machine :audio-wait audio-period :issue 5210)

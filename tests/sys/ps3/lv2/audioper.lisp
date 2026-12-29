@@ -140,3 +140,98 @@
       (check "separate empty-period polls stay at least 2667 us apart" (>= min-gap 2667) t)))
   (sched-host-set 0)
   (call cpu au (nid "cellAudioQuit")))
+
+;;; ---- 8.3: unlocked host-audio-block/period (#5210), fast dirty/hash check, bounded burst ----
+(let* ((cpu (make-cpu)) (au (hle-module "cellAudio"))
+       (param *m*) (portp (+ *m* #x40)) (src (+ *m* #x1000))
+       (orig-block (symbol-function 'lib:host-audio-block))
+       (orig-period (symbol-function 'lib:host-audio-period))
+       (orig-wait (symbol-function 'sched:host-sched-wait))
+       (orig-self (symbol-function 'sched:host-sched-self))
+       (block-log nil) (period-log nil) (quit-waits 0))
+  (hle-reset)
+  (sched-host-set 1)
+  (setq sched::*ref-sched-usec* 0 sched::*clock-host0* 0
+        sched::*ref-sched-held* 1 *sched-stop* sched-stop-running *thr-current* 5)
+  (setf (symbol-function 'sched:host-sched-self) (lambda () 5)
+        (symbol-function 'sched:host-sched-wait)
+        (lambda (who usec)
+          (declare (ignore who usec))
+          (when (/= *audio-host-busy* 0)
+            (setq quit-waits (+ quit-waits 1) *audio-host-busy* 0))
+          nil)
+        (symbol-function 'lib:host-audio-block)
+        (lambda (port ea channels level)
+          (push (list port (host-sched-held) sched::*sched-unlocked* *audio-host-busy*
+                      (aref sched::*thr-turn* 5)
+                      (mem-read 32 ea) (mem-read 32 (+ ea (* 37 4)))
+                      (mem-read 32 (audio-port-addr port))
+                      (aref *audio-port-pos* port) channels level)
+                block-log)
+          (funcall orig-block port ea channels level))
+        (symbol-function 'lib:host-audio-period)
+        (lambda (counter)
+          (push (list counter (host-sched-held) sched::*sched-unlocked* *audio-host-busy*
+                      (aref sched::*thr-turn* 5) *audio-counter*)
+                period-log)
+          (funcall orig-period counter)))
+  (setf (aref sched::*thr-turn* 5) 1)
+  (call cpu au (nid "cellAudioInit"))
+  (mem-write 64 param 2) (mem-write 64 (+ param 8) 8) (mem-write 64 (+ param 16) 0)
+  (call cpu au (nid "cellAudioPortOpen") param portp)
+  (call cpu au (nid "cellAudioPortStart") 0)
+  ;; 1. cellAudioAddData sets dirty bit; unlocked host-audio-block sees staged samples while
+  ;;    sched_lock is released, guest block already zeroed, and read index already advanced
+  (dotimes (i 512) (mem-write 32 (+ src (* 4 i)) (f32-bits 0.5)))
+  (setf (aref (ppu-fpr cpu) 1) (f64-bits 1.0d0))
+  (call cpu au (nid "cellAudioAddData") 0 src 256)
+  (check "AddData sets dirty bit" (logbitp 0 (aref *audio-port-dirty* 0)) t)
+  (setq sched::*ref-sched-usec* 6000 block-log nil period-log nil)
+  (audio-update)
+  (check "host-audio-block ran unlocked with staged sample and cleared guest block"
+         (first block-log)
+         (list 0 0 1 1 0 (f32-bits 0.5) (f32-bits 0.5) 0 1 2 (f32-bits 1.0)))
+  (check "host-audio-period ran unlocked after counter advance"
+         (first period-log)
+         (list 0 0 1 1 0 1))
+  (check "sched_lock, turn, dirty bit, and busy restored after period"
+         (list (host-sched-held) sched::*sched-unlocked* (aref sched::*thr-turn* 5)
+               *thr-current* *audio-host-busy* (aref *audio-port-dirty* 0))
+         (list 1 0 1 5 0 0))
+  ;; 2. Direct RAM write at interior sample 37 (misses 3-word probe -> exercises host-mem-hash)
+  (let ((b1 (audio-block-addr 0)))
+    (mem-write 32 (+ b1 (* 37 4)) (f32-bits 0.75))
+    (check "interior write detected via host-mem-hash" (audio-port-block-written-p 0) t)
+    (setq sched::*ref-sched-usec* 11000 block-log nil period-log nil)
+    (audio-update)
+    (check "interior write staged and cleared cleanly"
+           (list (nth 6 (first block-log)) (mem-read 32 (+ b1 (* 37 4))))
+           (list (f32-bits 0.75) 0)))
+  ;; 3. Silent block uses zero-stage address (no copy/fill) and still invokes host-audio-block
+  (check "silent block reports not written" (audio-port-block-written-p 0) nil)
+  (setq sched::*ref-sched-usec* 17000 block-log nil period-log nil)
+  (audio-update)
+  (check "silent block emits zero samples unlocked"
+         (list (length block-log) (nth 5 (first block-log)) (nth 1 (first period-log)))
+         '(1 0 0))
+  ;; 4. Bounded catch-up burst: 200 ms stall drains AUDIO-HOST-BURST-MAX (16) and leaves 16 owed
+  (let ((before *audio-counter*) (f0 *audio-forgotten*))
+    (setq sched::*ref-sched-usec* (+ sched::*ref-sched-usec* 200000))
+    (audio-update)
+    (check "200 ms stall caps burst at 16 periods with 16 still owed"
+           (list (- *audio-counter* before)
+                 (audio-periods-due sched::*ref-sched-usec*)
+                 (> (- *audio-forgotten* f0) 0))
+           (list audio-host-burst-max (- audio-max-catch-up audio-host-burst-max) t)))
+  ;; 5. cellAudioQuit waits for in-flight unlocked host flush before freeing *audio-area*
+  (setq *audio-host-busy* 1 quit-waits 0)
+  (call cpu au (nid "cellAudioQuit"))
+  (check "quit waited for in-flight host audio before freeing"
+         (list (r3 cpu) quit-waits *audio-init* *audio-area*)
+         (list cell_ok 1 0 0))
+  (setf (symbol-function 'lib:host-audio-block) orig-block
+        (symbol-function 'lib:host-audio-period) orig-period
+        (symbol-function 'sched:host-sched-wait) orig-wait
+        (symbol-function 'sched:host-sched-self) orig-self)
+  (setf (aref sched::*thr-turn* 5) 0)
+  (sched-host-set 0))

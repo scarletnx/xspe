@@ -16,7 +16,6 @@ src/os/xbox/hle/xfile.lisp 9
 src/sys/nx/nvn/pool.lisp 1
 src/sys/nx/nvn/queue.lisp 2
 src/sys/nx/nvn/texture.lisp 2
-src/sys/ps3/lv2/audio.lisp 1
 src/sys/ps3/lv2/flash.lisp 4
 src/sys/ps3/lv2/fs.lisp 10
 src/sys/ps3/lv2/fsdir.lisp 11
