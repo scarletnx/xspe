@@ -172,6 +172,11 @@ macro(xspe_cabi_target name)
                 set(_cb_isa_files ${cbcaot_x86_isa})
             elseif(DEFINED XSPE_${_cb_host_u} AND NOT _cb_model)
                 set(_cb_isa_files ${XSPE_${_cb_host_u}})
+                # A64 as a host ISA alone: a machine's model (nx lle: a57, whose loads go through the MMU and the bus)
+                # must not leak into the translator, whose emitter derives its load and store forms from the bodies
+                if(_cb_host STREQUAL "a64")
+                    list(TRANSFORM _cb_isa_files REPLACE "/a64/model/[^/]+\\.lisp$" "/a64/model/el0.lisp")
+                endif()
                 if(_cb_host STREQUAL "i386" AND NOT XSPE_HOST STREQUAL "i386")
                     list(APPEND _cb_isa_files
                         ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
