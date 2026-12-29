@@ -54,7 +54,7 @@
           (6 (let ((k (lambda () (wpick 2))))
                (wmake (nth (wany 3) '("or" "xor" "and")) a (if (= (wany 2) 0) (funcall k) (wmake "select" (wtest 1) (funcall k) (funcall k))))))
           (7 (if (= (wany 2) 0) (wmake "not" a) (wmake (nth (wany 3) '("or" "xor" "and")) a (wrandom (1- depth))))) (8 (wmake "shl" a (wconst (wany 9)))) (9 (wmake "shr" a (wconst (wany 32)))) (10 (wmake "asr" a (wconst (wany 32))))
-          (11 (wmake (if (= (wany 2) 0) "shr" "shl") a (grv "and" (wrandom (1- depth)) (wconst (nth (wany 3) '(3 7 12))))))
+          (11 (wmake (if (= (wany 2) 0) "shr" "shl") a (grv "and" (wrandom (1- depth)) (wconst (nth (wany 4) '(3 7 12 31))))))
           ;; a field of a number that may lie below zero, up to its highest bit
           (12 (let ((n (1+ (wany 30)))) (wmake "and" (wmake "shr" a (wconst n)) (wconst (logand (ash (- #x100000000 (ash 1 (- 31 (wany 3)))) (- n)) #xFFFFFF)))))
           (13 (wmake "and" (wmake "shr" (wconst (wany #x100000000)) (grv "and" (wrandom (1- depth)) (wconst 28))) (wconst 15)))
@@ -163,6 +163,9 @@
 (wcase "both below zero" ((a -4 4) (b -4 4)) (grv "ule" a b))
 (wcase "a mask by a number" ((a 0 255) (b 0 255)) (grv "and" a b))
 (wcase "one of more than 8 bits" ((a 0 511) (b 0 511)) (grv "and" a b))
+(wcase "one of 10 bits, 8 of them always there" ((a 0 1023) (b 0 3)) (grv "and" a (grv "or" (grv "shl" b (wc 8)) (wc 255))))
+(wcase "or, with bits that are always there" ((a 0 1023) (b 0 3)) (grv "or" a (grv "or" (grv "shl" b (wc 8)) (wc 255))))
+(wcase "exclusive or, each with bits that are always there" ((a 0 63) (b 0 63)) (grv "xor" (grv "or" (grv "shl" a (wc 4)) (wc 15)) (grv "or" (grv "shl" b (wc 4)) (wc 9))))
 (wcase "turned by a number of two bits" ((a 0 4095) (b 0 3)) (grv "xor" a (grv "shl" b (wc 1))))
 (wcase "a number below zero, turned by one bit of another" ((a -512 511) (b 0 1)) (grv "xor" (grv "shl" b (wc 9)) a))
 (wcase "two words with four bits in common" ((a 0 63) (b 0 63)) (grv "or" a (grv "shl" b (wc 2))))
@@ -185,6 +188,13 @@
 (wcase "the same of a number that has no bit left" ((a 0 255)) (wmake "mul" (wmake "and" a (wc 256)) (wc -3)))
 (wcase "a float's bits as a number" ((a 0 255)) (grv "add" (grv "fadd" (grv "u2f" a) (wc #x3F800000)) (wc 1)))
 
+;; a count of many values: a factor for each of its bits, in place of a choice among them
+(wcase "down by 0 to 31" ((a 0 65535) (b 0 31)) (grv "shr" a b))
+(wcase "up by 0 to 23" ((a 0 1) (b 0 23)) (grv "shl" a b))
+(wcase "down by an odd count" ((a 0 16777215) (b 0 15)) (grv "shr" a (grv "or" (grv "shl" b (wc 1)) (wc 1))))
+(wcase "a field of a number below zero, down by 0 to 24" ((a -1024 1023) (b 0 24)) (grv "and" (grv "shr" a b) (wc 255)))
+(wcase "the same down by 25, where 0 comes in above it" ((a -1024 1023) (b 0 25)) (grv "and" (grv "shr" a b) (wc 255)))
+
 ;; words of 32 bits in bytes or halves: their fields through what they go through whole
 (defmacro wwords (name words leaves form)
   "FORM on WORDS ((variable unit bits) ...) and LEAVES"
@@ -205,6 +215,25 @@
 (wwords "two words, with a sign" ((w 8) (v 16)) () (grv "slt" w v))
 (wwords "and without" ((w 8) (v 16)) () (grv "ule" w v))
 (wwords "a product of 40 bits, of which 32 are grv's" () ((a 0 65535) (b 0 16777215)) (grv "shr" (grv "mul" a b) (wc 9)))
+;; two words that may both have a bit, one by one up to eight of them
+(defmacro wshared (name mask from form) `(wwords ,name ((w 8) (v 16)) () (let ((p (grv "and" w (wc #xFFFFF0FF))) (q (grv "and" v (wc ,mask)))) (grv "and" (grv "shr" ,form (wc ,from)) (wc #xFFFF)))))
+(wshared "either, with eight bits in common" #xFF0F00 8 (grv "or" p q))
+(wshared "both" #xFF0F00 8 (grv "and" p q))
+(wshared "one of the two" #xFF0F00 8 (grv "xor" p q))
+(wshared "either, with nine" #x1FF0F00 9 (grv "or" p q))
+;; a word moved by a number of a few values, and a part of what is left
+(defmacro wmoved (name leaves shift form) `(wwords ,name ((w 8) (v 8)) ,leaves (let ((s ,shift)) (declare (ignorable s)) ,form)))
+(wmoved "two words joined at a byte that a number says, their bits 7 to 11" ((n 0 3)) (grv "shl" n (wc 3))
+  (grv "and" (grv "shr" (grv "or" (grv "shr" w s) (grv "shl" (grv "shl" v (wc 1)) (grv "xor" s (wc 31)))) (wc 7)) (wc 31)))
+(wmoved "their low 24 bits" ((n 0 3)) (grv "shl" n (wc 3))
+  (grv "and" (grv "or" (grv "shr" w s) (grv "shl" (grv "shl" v (wc 1)) (grv "xor" s (wc 31)))) (wc #xFFFFFF)))
+(wmoved "a bit that one of 32 numbers says, of either" ((n 0 31)) n (grv "and" (grv "or" (grv "shr" w n) (grv "and" v (wc 2))) (wc 3)))
+(wmoved "one of eight, high in the word" ((n 0 7)) n (grv "and" (grv "shr" (grv "xor" (grv "shr" w n) (wc #x3000000)) (wc 24)) (wc 3)))
+(wmoved "one of eight, moved up" ((n 0 7)) n (grv "and" (grv "shr" (grv "xor" (grv "shl" w n) (wc #x3000000)) (wc 24)) (wc 3)))
+(wwords "five times a word, its low bits" ((w 8)) () (grv "and" (grv "shr" (grv "mul" w (wc 5)) (wc 3)) (wc 255)))
+(wwords "seven times a word, twelve bits from the middle" ((w 8)) () (grv "and" (grv "shr" (grv "mul" w (wc 7)) (wc 8)) (wc #xFFF)))
+(wwords "the bits of it that no float reaches" ((w 8)) () (grv "and" (grv "shr" (grv "mul" w (wc 5)) (wc 16)) (wc 255)))
+(wwords "a word times 4096, which is a shift" ((w 8)) () (grv "and" (grv "shr" (grv "mul" (wc 4096) w) (wc 20)) (wc #xFFF)))
 (wwords "the word itself, which no float is" ((w 8)) () w)
 
 ;; divisions by a constant: each way that there is one, at the ends of the numbers and on both sides of multiples
