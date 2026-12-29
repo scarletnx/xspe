@@ -233,6 +233,89 @@
              `(wrap ,(integer-length (third x)) ,(second x)))
             (t x))))
 
+  ;; ---- a test of one lane against numbers as one comparison --------------------------------------------------
+  ;; A set of lanes is written as the numbers, rising, at which being in it changes; below the first a lane is not in it.
+
+  (defun lane-in-set-p (set x)
+    "is the lane X in SET?"
+    (oddp (count-if (lambda (b) (<= b x)) set)))
+
+  (defun lane-sets-joined (op sets)
+    "the set of the lanes that are in each of SETS (OP is AND), or in one of them (OR)"
+    (let ((in nil) (out nil))
+      (dolist (b (sort (remove-duplicates (apply #'append sets)) #'<) (nreverse out))
+        (let ((now (and (if (eq op 'and)
+                            (every (lambda (s) (lane-in-set-p s b)) sets)
+                            (some (lambda (s) (lane-in-set-p s b)) sets))
+                        t)))
+          (unless (eq now in) (push b out) (setq in now))))))
+
+  (defun lane-test-set (test w fits)
+    "-> the set of the W-bit lanes X for which TEST is true, and X, where TEST compares X, or a run of its bits up to the
+     top one or the one below it, with numbers, joined by AND, OR and NOT; nil for any other test"
+    (let ((x nil) (n (ash 1 w)))
+      (labels ((other (set) (if (eql (first set) 0) (rest set) (cons 0 set)))
+               (none () (return-from lane-test-set (values nil nil)))
+               (run (v)
+                 ;; the bits of X that V reads: (the first . the one past the last)
+                 (multiple-value-bind (y mask)
+                     (cond ((not (and (consp v) (eq (car v) 'logand) (= (length v) 3))) (values v (1- n)))
+                           ((integerp (third v)) (values (second v) (third v)))
+                           (t (values (third v) (second v))))
+                   (unless (and (integerp mask) (< 0 mask n) (not (integerp y)) (funcall fits y) (or (null x) (equal x y))) (none))
+                   (let ((low (1- (integer-length (logand mask (- mask))))) (high (integer-length mask)))
+                     (unless (and (>= high (1- w)) (= mask (- (ash 1 high) (ash 1 low)))) (none))
+                     (setq x y)
+                     (cons low high))))
+               (between (run from to)
+                 ;; the lanes whose RUN is FROM to TO
+                 (let* ((unit (ash 1 (car run))) (period (ash 1 (cdr run)))
+                        (a (* unit (ceiling (max from 0) unit))) (b (min period (* unit (1+ (floor to unit))))))
+                   (when (< a b)
+                     (lane-sets-joined 'or (loop for at from 0 below n by period collect (remove n (list (+ at a) (+ at b))))))))
+               (walk (e)
+                 (cond ((atom e) (none))
+                       ((and (member (car e) '(and or)) (cdr e)) (lane-sets-joined (car e) (mapcar #'walk (cdr e))))
+                       ((and (eq (car e) 'not) (= (length e) 2)) (other (walk (second e))))
+                       ((and (member (car e) '(= /= < > <= >=)) (= (length e) 3))
+                        (destructuring-bind (op a b) e
+                          (when (integerp a) (rotatef a b) (setq op (getf '(< > > < <= >= >= <=) op op)))
+                          (unless (integerp b) (none))
+                          (let ((run (run a)))
+                            (ecase op
+                              (= (between run b b)) (/= (other (between run b b)))
+                              (< (between run 0 (1- b))) (<= (between run 0 b))
+                              (> (between run (1+ b) n)) (>= (between run b n))))))
+                       (t (none)))))
+        (let ((set (walk test))) (values set x)))))
+
+  (defun lane-arc (set n)
+    "(FIRST LAST) where SET, of numbers below N, is those from FIRST on to LAST, 0 being the next one of N - 1; else nil"
+    (case (length set)
+      (1 (and (/= (first set) 0) (list (first set) (1- n))))
+      (2 (list (first set) (1- (second set))))
+      (3 (and (= (first set) 0) (list (third set) (1- (second set)))))))
+
+  (defun lane-arc-test (test w fits)
+    "TEST, a joined one of a lane against numbers (LANE-TEST-SET), as one signed comparison where the lanes it is true of are
+     one run of them (LANE-ARC): the number added to the lane puts the last of the run at the top of the signed order. Where
+     the top bit has no part in it the run is of the lane's double, which has lost it. nil for any other"
+    (when (and (consp test) (member (car test) '(and or)))
+      (multiple-value-bind (set x) (lane-test-set test w fits)
+        (let* ((n (ash 1 w)) (half (ash 1 (1- w))) (arc (lane-arc set n)))
+          (flet ((signed (v) (let ((m (mod v n))) (if (>= m half) (- m n) m)))
+                 (above (lane add under) `(> (sext ,w ,(if (= add 0) lane `(wrap ,w (+ ,lane ,add)))) ,under)))
+            (cond ((null set) nil)
+                  (arc (let ((add (mod (- half 1 (second arc)) n))) (above x add (signed (+ (first arc) add -1)))))
+                  ((equal (remove-if (lambda (b) (>= b half)) set)
+                          (append (and (lane-in-set-p set half) '(0))
+                                  (loop for b in set when (> b half) collect (- b half))))
+                   (let ((arc (lane-arc (remove-if (lambda (b) (>= b half)) set) half)))
+                     (when arc
+                       ;; a double is even: the number compared with may be the one added, one constant for both
+                       (let* ((add (mod (- half 1 (* 2 (second arc))) n)) (under (signed (+ (* 2 (first arc)) add -1))))
+                         (above `(wrap ,w (+ ,x ,x)) add (if (= (1- under) (signed add)) (1- under) under))))))))))))
+
   (defun lane-value-alternatives (expr w fits)
     "other spellings of EXPR, a lane of W bits, FITS telling a value of at most W bits:
        a product cut to the lane, each factor as the field of a lane it is (LANE-FACTOR); one of a half read with its
@@ -241,7 +324,8 @@
        a comparison of a narrower number read with its sign, as of the lane that it fills;
        a constant added past half the lane, as the negative number of the same bits, which an immediate may be;
        a sum of two lanes past the largest lane, as the sum cut to the lane below either;
-       a lane that is 0, as one that is not above it"
+       a lane that is 0, as one that is not above it;
+       a lane tested against several numbers, as the one comparison that they are together (LANE-ARC-TEST)"
     (let ((out nil) (inner (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr)) (= (length (third expr)) 3) (third expr)))
           (test (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (= (length (second expr)) 3) (second expr))))
       (when (and inner (eq (car inner) '*))
@@ -265,6 +349,9 @@
                  (= (length (second test)) 3) (every fits (cdr (second test))))
         (destructuring-bind (x y) (cdr (second test))
           (push `(if (> ,x (wrap ,w (+ ,x ,y))) ,(third expr) ,(fourth expr)) out)))
+      (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+        (let ((one (lane-arc-test (second expr) w fits)))
+          (when one (push `(if ,one ,(third expr) ,(fourth expr)) out))))
       (nreverse out)))
 
   (defun lane-product-halves (form)

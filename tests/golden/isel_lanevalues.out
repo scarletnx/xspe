@@ -8,10 +8,19 @@
 16 (if (> (sext 8 x) (sext 16 y)) x y): 1
 16 (if (< (sext 8 x) -3) x y): 1
 16 (if (> (+ x y) 65535) 65535 0): 1
+16 (if (and (< 3 x) (<= x 100)) x y): 1
+16 (if (or (= x 0) (>= x 65530)) x y): 1
+16 (if (or (= (logand x 32767) 0) (<= 31743 (logand x 32767))) 65535 0): 1
+16 (if (and (/= (logand x 32767) 0) (= (logand x 31744) 0)) 65535 0): 1
+16 (if (or (= (logand x 32767) 5) (not (/= 4 (logand x 32767)))) x y): 1
 16 (wrap 16 (* x y)): NIL
 16 (wrap 16 (+ x 4)): NIL
 16 (if (> x y) x y): NIL
 16 (if (> (+ x y) 65534) 65535 0): NIL
+16 (if (or (= x 1) (= x 5)) x y): NIL
+16 (if (or (= x 1) (= y 2)) x y): NIL
+16 (if (and (< 3 x) (< x 3)) x y): NIL
+16 (if (or (= (logand x 6) 0) (= x 1)) x y): NIL
 32 (wrap 32 (* (wrap 32 (ash (sext 32 x) -16)) (wrap 32 (ash (sext 32 y) -16)))): 1
 32 (wrap 32 (* (wrap 32 (ash (sext 32 (wrap 32 (ash x 16))) -16)) (logand y 65535))): 2
 32 (wrap 32 (* (ash y -16) (wrap 32 (ash (sext 32 x) -16)))): 2
@@ -22,9 +31,18 @@
 32 (if (> (sext 16 x) (sext 32 y)) x y): 1
 32 (if (< (sext 16 x) -3) x y): 1
 32 (if (> (+ x y) 4294967295) 4294967295 0): 1
+32 (if (and (< 3 x) (<= x 100)) x y): 1
+32 (if (or (= x 0) (>= x 4294967290)) x y): 1
+32 (if (or (= (logand x 2147483647) 0) (<= 2139095039 (logand x 2147483647))) 4294967295 0): 1
+32 (if (and (/= (logand x 2147483647) 0) (= (logand x 2139095040) 0)) 4294967295 0): 1
+32 (if (or (= (logand x 2147483647) 5) (not (/= 4 (logand x 2147483647)))) x y): 1
 32 (wrap 32 (* x y)): NIL
 32 (wrap 32 (+ x 4)): NIL
 32 (if (> x y) x y): NIL
 32 (if (> (+ x y) 4294967294) 4294967295 0): NIL
-26 spellings, 0 not proved
+32 (if (or (= x 1) (= x 5)) x y): NIL
+32 (if (or (= x 1) (= y 2)) x y): NIL
+32 (if (and (< 3 x) (< x 3)) x y): NIL
+32 (if (or (= (logand x 6) 0) (= x 1)) x y): NIL
+36 spellings, 0 not proved
 [exit 0]
