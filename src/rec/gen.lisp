@@ -1005,6 +1005,19 @@
                                 (t (some #'walk (cddddr p))))))))
         (walk plan))))
 
+  (defun variant-touches-memory-p (v)
+    "may the code of variant V read or write guest memory? All that is not known to stay in registers, state and pool may"
+    (some (lambda (w)
+            (or (not (member (caar w) '(:gpr :gpr-then :gpr-seq :rf :reg :slot :field :keep :trap)))
+                (plan-has-load-p (cdr w))
+                (> (plan-count (cdr w) (lambda (p kind)
+                                         (declare (ignore kind))
+                                         (and (eq (car p) :op)
+                                              (or (eq (third p) :effect)
+                                                  (and (consp (second p)) (member (car (second p)) '(:mem :smem)))))))
+                   0)))
+          (third v)))
+
   (defun plan-has-cond-p (plan)
     "does PLAN compute a conditional choice (:cc, :fcc, or :static)?"
     (let ((seen (make-hash-table :test 'eq)))
@@ -4031,6 +4044,7 @@
                                          (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
                                                   (ignorable ,@(mapcar #'car vars)))
                                          (rec-begin-insn)
+                                         ,@(unless (variant-touches-memory-p v) '((rec-fm-quiet)))
                                          ,@(first ordered)
                                          ,@(and contract '((setq *rec-contract-natives* (+ *rec-contract-natives* 1))))
                                          ,@(and (variant-vec-p v) '((rec-vec-begin)))

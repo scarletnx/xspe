@@ -1,0 +1,6 @@
+registers alone: blocks 1, with an access 0, accesses 0, drops for the table 0, for the side table 0
+a load and a store: blocks 2, with an access 1, accesses 2, drops for the table 0, for the side table 0
+  its code is of the instruction at 00010104, in its block 1
+  its code is of the instruction at 0001010C, in its block 3
+the block table filled: blocks 524288, with an access 1, accesses 2, drops for the table 0, for the side table 0
+the side table full: blocks 1, with an access 1, accesses 2, drops for the table 0, for the side table 1

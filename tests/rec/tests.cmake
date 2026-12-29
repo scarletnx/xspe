@@ -1661,6 +1661,10 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # PPU code-cache invalidation (os-code-gone: PRX unload/reload at a reclaimed address, chained blocks,
     # and lwarx/stwcx./mfocrf/bctrl lock-free queue parity against the interpreter)
     xspe_lower_run(rec_ppccodegone rec_ppccodegone ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppccodegone.lisp)
+    # the side table of a page fault in a block: it keeps the memory accesses alone, and does not fill before the table
+    xspe_lower_run(rec_faultmap rec_faultmap NO_ECL ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/faultmap.lisp)
+    set_tests_properties(rec_faultmap PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_faultmap OPTS --workers ${xspe_rec_workers})
     # PPU guarded devirtualisation (src/rec/devirt.lisp, src/rec/guest.lisp, ppcdevirtfold.lisp):
     # ppc64-elf OPD virtual calls (proven direct, guarded on vptr with match & mismatch, guarded on
     # slot with match & mismatch, code invalidation, link-cell exhaustion) against the PPU interpreter
@@ -1829,7 +1833,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_faultmap rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets
