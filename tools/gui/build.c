@@ -37,6 +37,9 @@
 #include "spawn.h"
 #include <time.h>
 #include <unistd.h>
+#if defined(__ANDROID__) && defined(__aarch64__)
+#include <elf.h>
+#endif
 
 #ifndef GUI_SRC
 #define GUI_SRC ""
@@ -46,6 +49,37 @@
 #endif
 
 static const char *cc_libc; /* BuildOpts' xcc_libc when the compiler is xcc */
+static char cc_libc_buf[PATH_MAX];
+static char cc_cbcaot[PATH_MAX], cc_cbcaot_a64[PATH_MAX];
+static int cc_runkit;
+static int xcc_bootstrapping;
+
+/* On Android ARM64 a rebuilt xcc is an --aot-shared library (ET_DYN, e_entry == 0) run via self --run-kit. */
+static int cc_is_shared_elf(const char *path)
+{
+#if defined(__ANDROID__) && defined(__aarch64__)
+	Elf64_Ehdr h;
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return 0;
+	int sh = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.e_ident, ELFMAG, SELFMAG) &&
+		 h.e_ident[EI_CLASS] == ELFCLASS64 && h.e_machine == EM_AARCH64 && h.e_type == ET_DYN && !h.e_entry;
+	fclose(f);
+	return sh;
+#else
+	(void)path;
+	return 0;
+#endif
+}
+
+static void cc_push(Strs *a, const char *self, const char *cc, int runkit)
+{
+	if (runkit && self && *self) {
+		strs_push(a, self);
+		strs_push(a, "--run-kit");
+	}
+	strs_push(a, cc);
+}
 
 /* ---- the log ---- */
 
@@ -204,6 +238,7 @@ typedef struct {
 	size_t nnodes;
 	Strs launcher;
 	char *cc;
+	int cc_runkit;
 	char *cflags_type;
 	char *std;
 } Graph;
@@ -599,7 +634,7 @@ static Node *target_node(Graph *g, Target *t)
 		Strs a = {0};
 		for (size_t k = 0; k < g->launcher.n; k++)
 			strs_push(&a, g->launcher.v[k]);
-		strs_push(&a, g->cc);
+		cc_push(&a, g->o->self, g->cc, g->cc_runkit);
 		if (t->kind == TGT_SHARED) {
 			/* CMake's DEFINE_SYMBOL, <target>_EXPORTS as a C name */
 			char *d = cat("-D", t->name, "_EXPORTS");
@@ -673,7 +708,7 @@ static Node *target_node(Graph *g, Target *t)
 		free(n->stamp);
 		n->stamp = s2;
 		Strs a = {0};
-		strs_push(&a, g->cc);
+		cc_push(&a, g->o->self, g->cc, g->cc_runkit);
 		list_split(g->cflags_type, &a);
 		if (t->kind == TGT_SHARED)
 			shared_link(g, t, &a);
@@ -686,12 +721,22 @@ static Node *target_node(Graph *g, Target *t)
 			strs_push(&a, "-static");
 #if defined(__ANDROID__) && defined(__aarch64__)
 		const char *prefix = cmk_get(g->m, "XSPE_PREFIX");
-		if (id && !strcmp(id, "XCC") && prefix && !strcmp(t->name, prefix))
+		if (id && !strcmp(id, "XCC") && (!strcmp(t->name, "xcc") || (prefix && !strcmp(t->name, prefix))))
 			strs_push(&a, "--aot-shared");
 #endif
 		if (cc_libc) {
 			strs_push(&a, "--libc-dir");
 			strs_push(&a, cc_libc);
+		}
+		if (id && !strcmp(id, "XCC")) {
+			if (cc_cbcaot[0]) {
+				strs_push(&a, "--cbcaot");
+				strs_push(&a, cc_cbcaot);
+			}
+			if (cc_cbcaot_a64[0]) {
+				strs_push(&a, "--cbcaot-a64");
+				strs_push(&a, cc_cbcaot_a64);
+			}
 		}
 		for (size_t k = 0; k < n->objs.n; k++)
 			strs_push(&a, n->objs.v[k]);
@@ -1063,9 +1108,17 @@ static void cc_folder_first(const char *cc)
 }
 
 /* CMAKE_C_COMPILER_ID and CMAKE_C_COMPILER_VERSION from the compiler's own words */
-static void compiler_id(const char *cc, char *id, size_t idn, char *ver, size_t vern)
+static void compiler_id(const char *self, const char *cc, int runkit, char *id, size_t idn, char *ver, size_t vern)
 {
-	char *argv[] = {(char *)cc, "--version", NULL};
+	char *argv[6];
+	int n = 0;
+	if (runkit && self && *self) {
+		argv[n++] = (char *)self;
+		argv[n++] = "--run-kit";
+	}
+	argv[n++] = (char *)cc;
+	argv[n++] = "--version";
+	argv[n] = NULL;
 	char *out = NULL;
 	snprintf(id, idn, "Unknown");
 	snprintf(ver, vern, "0");
@@ -1134,11 +1187,13 @@ static int cc_ptr; /* the bytes of a pointer in what the compiler makes, CMake's
    out of its file, as CMake does it). Once a process: the GPUs of
    kit_options configure again with the same compiler. With NEXT the search goes on past one that cannot, which is then no
    error. 0 when it works */
-static int cc_works(const char *cc, const char *out, int next)
+static int cc_works(const char *self, const char *cc, int runkit, const char *out, int next)
 {
-	static char done[PATH_MAX];
+	static char done[PATH_MAX + 8];
 	static int rc;
-	if (!strcmp(done, cc))
+	char key[PATH_MAX + 8];
+	snprintf(key, sizeof key, "%d:%s", runkit, cc);
+	if (!strcmp(done, key))
 		return rc;
 	char src[PATH_MAX], exe[PATH_MAX];
 	snprintf(src, sizeof src, "%s/CMakeFiles/cctest.c", out);
@@ -1161,7 +1216,29 @@ static int cc_works(const char *cc, const char *out, int next)
 		return 1;
 	}
 	fclose(f);
-	char *argv[] = {(char *)cc, "-o", exe, src, cc_libc ? "--libc-dir" : NULL, (char *)cc_libc, NULL};
+	char *argv[16];
+	int na = 0;
+	if (runkit && self && *self) {
+		argv[na++] = (char *)self;
+		argv[na++] = "--run-kit";
+	}
+	argv[na++] = (char *)cc;
+	argv[na++] = "-o";
+	argv[na++] = exe;
+	argv[na++] = src;
+	if (cc_libc) {
+		argv[na++] = "--libc-dir";
+		argv[na++] = (char *)cc_libc;
+	}
+	if (cc_cbcaot[0]) {
+		argv[na++] = "--cbcaot";
+		argv[na++] = cc_cbcaot;
+	}
+	if (cc_cbcaot_a64[0]) {
+		argv[na++] = "--cbcaot-a64";
+		argv[na++] = cc_cbcaot_a64;
+	}
+	argv[na] = NULL;
 	char *said = NULL, *wrong = NULL;
 	rc = run_capture(argv, NULL, &said, &wrong, 0);
 	/* gcc without a word: the cc1 that it started ended before main, as Windows found no DLL for it (0xC0000135) */
@@ -1195,7 +1272,7 @@ static int cc_works(const char *cc, const char *out, int next)
 	}
 	fflush(stdout);
 	remove(exe);
-	snprintf(done, sizeof done, "%s", cc);
+	snprintf(done, sizeof done, "%s", key);
 	return rc;
 }
 
@@ -1228,14 +1305,14 @@ static int cc_takes(const char *path)
 	   An explicit compiler goes through the project's own diagnostic. */
 	if (cc_search.out && !cc_search.allow_llvm22) {
 		char id[64], ver[64];
-		compiler_id(path, id, sizeof id, ver, sizeof ver);
+		compiler_id(NULL, path, 0, id, sizeof id, ver, sizeof ver);
 		if (!strcmp(id, "Clang") && strtoul(ver, NULL, 10) == 22) {
 			cc_search.refused_llvm22 = 1;
 			printf("-- passed over: %s (Clang %s miscompiles AVX-512 vector shifts)\n", path, ver);
 			return 0;
 		}
 	}
-	if (cc_search.out && cc_works(path, cc_search.out, 1)) {
+	if (cc_search.out && cc_works(NULL, path, 0, cc_search.out, 1)) {
 		cc_search.broken++;
 		return 0;
 	}
@@ -1302,7 +1379,159 @@ static void system_processor(const struct utsname *u, char *out, size_t size)
 	free(text);
 }
 
-static Cmk *configure(const BuildOpts *o, char **ccp)
+static void cc_find_cbcaot(const char *bundled_cc)
+{
+	cc_cbcaot[0] = 0;
+	cc_cbcaot_a64[0] = 0;
+#ifndef __ANDROID__
+	if (!bundled_cc || !*bundled_cc)
+		return;
+	size_t parent, last;
+	path_split(bundled_cc, GUI_PATH_DOS, &parent, &last);
+	if (!parent)
+		return;
+	prog_at(bundled_cc, parent, "cbcaot", GUI_PATH_DOS, prog_runs, cc_cbcaot, sizeof cc_cbcaot);
+	prog_at(bundled_cc, parent, "cbcaot_a64", GUI_PATH_DOS, prog_runs, cc_cbcaot_a64, sizeof cc_cbcaot_a64);
+#else
+	(void)bundled_cc;
+#endif
+}
+
+static int out_folder(const char *out, const char *sub);
+static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc);
+static int run_target_graph(Cmk *m, const BuildOpts *o, const char *cc, int runkit, Target *t, const char *label,
+			    char *built_out, size_t built_out_sz);
+
+static void scan_dir_newest(const char *dir, struct timespec *best, int *found)
+{
+	DIR *d = opendir(dir);
+	if (!d)
+		return;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		if (e->d_name[0] == '.')
+			continue;
+		char p[PATH_MAX];
+		int k = snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+		if (k < 0 || (size_t)k >= sizeof p)
+			continue;
+		struct timespec t;
+		if (mtime(p, &t) == 0 && (!*found || newer(t, *best))) {
+			*best = t;
+			*found = 1;
+		}
+	}
+	closedir(d);
+}
+
+/* newest mtime across tools/xcc's build inputs -> 1 if tools/xcc/CMakeLists.txt exists, else 0 */
+static int xcc_sources_newest(const char *src, struct timespec *best)
+{
+	char p[PATH_MAX];
+	int k = snprintf(p, sizeof p, "%s/tools/xcc/CMakeLists.txt", src);
+	if (k < 0 || (size_t)k >= sizeof p || mtime(p, best) != 0)
+		return 0;
+	int found = 1;
+	static const char *const files[] = {"srcs.cmake", "cpumodel.cmake", "targets.cmake", "xcc_paths.c", "xcc_paths.h"};
+	for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+		k = snprintf(p, sizeof p, "%s/tools/xcc/%s", src, files[i]);
+		struct timespec t;
+		if (k > 0 && (size_t)k < sizeof p && mtime(p, &t) == 0 && newer(t, *best))
+			*best = t;
+	}
+	k = snprintf(p, sizeof p, "%s/tools/xcc/src", src);
+	if (k > 0 && (size_t)k < sizeof p)
+		scan_dir_newest(p, best, &found);
+	k = snprintf(p, sizeof p, "%s/tools/xcc/cxx", src);
+	if (k > 0 && (size_t)k < sizeof p)
+		scan_dir_newest(p, best, &found);
+	return found;
+}
+
+static void xcc_tool_dir(const char *out, char *buf, size_t size)
+{
+	size_t parent, last;
+	path_split(out, GUI_PATH_DOS, &parent, &last);
+	if (parent > 0)
+		snprintf(buf, size, "%.*s%s.xcc-host", (int)parent, out,
+			 path_sep(out[parent - 1], GUI_PATH_DOS) ? "" : "/");
+	else
+		snprintf(buf, size, "%s/gui/xcc-host", out);
+}
+
+/* When tools/xcc in O->src is newer than BUNDLED_CC, reuse or rebuild xcc in a shared sibling tool folder.
+   Returns 1 with OUT_CC set to the rebuilt xcc, 0 to keep BUNDLED_CC, or -1 on rebuild failure. */
+static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int allow_build, char *out_cc, size_t out_sz)
+{
+	struct timespec src_ts, bun_ts, reb_ts;
+	if (!xcc_sources_newest(o->src, &src_ts) || mtime(bundled_cc, &bun_ts) != 0)
+		return 0;
+	char xdir[PATH_MAX], reb[PATH_MAX];
+	xcc_tool_dir(o->out, xdir, sizeof xdir);
+	int k = snprintf(reb, sizeof reb, "%s/tools/xcc/xcc%s", xdir, EXE_SUFFIX);
+	if (k < 0 || (size_t)k >= sizeof reb)
+		return 0;
+	int reb_ok = mtime(reb, &reb_ts) == 0 && (cc_is_shared_elf(reb) || prog_runs(reb));
+	if (reb_ok && !newer(src_ts, reb_ts) && !newer(bun_ts, reb_ts)) {
+		snprintf(out_cc, out_sz, "%s", reb);
+		return 1;
+	}
+	if (!newer(src_ts, bun_ts) || !allow_build)
+		return 0;
+	printf("-- xcc: %s/tools/xcc is newer than %s; rebuilding xcc in %s\n", o->src, bundled_cc, xdir);
+	fflush(stdout);
+	if (out_folder(xdir, "gui") != 0 || out_folder(xdir, "CMakeFiles") != 0) {
+		printf("error: %s\n", conf_err);
+		return -1;
+	}
+	char cc_def[PATH_MAX + 32];
+	snprintf(cc_def, sizeof cc_def, "CMAKE_C_COMPILER=%s", bundled_cc);
+	const char *base_defs[] = {cc_def,
+				   "XSPE_BUILD_XCC=ON",
+				   "XSPE_PLAN_SET=OFF",
+				   "XSPE_GPU=none",
+				   "XSPE_WINDOW_HOST=none",
+				   "XSPE_AUDIO_HOST=none",
+				   "XSPE_INPUT_HOST=none",
+				   "XSPE_NET_HOST=none",
+				   "XSPE_MEDIA_HOST=none"};
+	size_t nbase = sizeof base_defs / sizeof *base_defs, nextra = 0;
+	for (const char **d = o->defs; d && *d; d++)
+		if (!strncmp(*d, "XSPE_CTIL_", 10))
+			nextra++;
+	const char **defs = xmalloc((nbase + nextra + 1) * sizeof *defs);
+	size_t nd = 0;
+	for (size_t i = 0; i < nbase; i++)
+		defs[nd++] = base_defs[i];
+	for (const char **d = o->defs; d && *d; d++)
+		if (!strncmp(*d, "XSPE_CTIL_", 10))
+			defs[nd++] = *d;
+	defs[nd] = NULL;
+	BuildOpts xo = *o;
+	xo.machine = "cbc";
+	xo.mode = "hle";
+	xo.out = xdir;
+	xo.defs = defs;
+	xo.configure_only = 0;
+	xcc_bootstrapping = 1;
+	char *xcc_cc = NULL;
+	Cmk *xm = configure(&xo, &xcc_cc, 0);
+	int rc = 1;
+	if (xm) {
+		Target *xt = cmk_target(xm, "xcc");
+		if (xt && xt->kind == TGT_EXE)
+			rc = run_target_graph(xm, &xo, xcc_cc, 0, xt, "xcc", out_cc, out_sz);
+		else
+			printf("error: tools/xcc made no target xcc during automatic rebuild\n");
+		cmk_free(xm);
+	}
+	free(xcc_cc);
+	free(defs);
+	xcc_bootstrapping = 0;
+	return rc == 0 ? 1 : -1;
+}
+
+static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 {
 	char tmp[PATH_MAX];
 	Cmk *m = cmk_new(say, NULL);
@@ -1313,6 +1542,9 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	char *cc = NULL;
 	memset(&cc_search, 0, sizeof cc_search);
 	cc_libc = NULL; /* a configure() before this one may have found xcc */
+	cc_cbcaot[0] = 0;
+	cc_cbcaot_a64[0] = 0;
+	cc_runkit = 0;
 	for (const char **d = o->defs; d && *d; d++) {
 		const char *eq = strchr(*d, '=');
 		if (!eq)
@@ -1366,13 +1598,46 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 		return NULL;
 	}
 	char id[64], ver[64];
-	compiler_id(cc, id, sizeof id, ver, sizeof ver);
+	cc_runkit = cc_is_shared_elf(cc);
+	compiler_id(o->self, cc, cc_runkit, id, sizeof id, ver, sizeof ver);
 	printf("-- the C compiler: %s (%s %s)\n", cc, id, ver);
 	cc_libc = !strcmp(id, "XCC") && o->xcc_libc && *o->xcc_libc ? o->xcc_libc : NULL;
-	if (cc_works(cc, o->out, 0)) {
+	if (cc_works(o->self, cc, cc_runkit, o->out, 0)) {
 		cmk_free(m);
 		free(cc);
 		return NULL;
+	}
+	if (!strcmp(id, "XCC") && !xcc_bootstrapping) {
+		char fresh[PATH_MAX];
+		int r = maybe_rebuild_xcc(o, cc, allow_rebuild_xcc, fresh, sizeof fresh);
+		if (r < 0) {
+			cmk_free(m);
+			free(cc);
+			return NULL;
+		}
+		if (r > 0) {
+			cc_find_cbcaot(cc);
+			free(cc);
+			cc = xstrdup(fresh);
+			cc_runkit = cc_is_shared_elf(cc);
+			snprintf(cc_libc_buf, sizeof cc_libc_buf, "%s/tools/xcc/libc", o->src);
+			if (access(cc_libc_buf, R_OK) == 0)
+				cc_libc = cc_libc_buf;
+			else
+				cc_libc = o->xcc_libc && *o->xcc_libc ? o->xcc_libc : NULL;
+			compiler_id(o->self, cc, cc_runkit, id, sizeof id, ver, sizeof ver);
+			printf("-- using rebuilt xcc: %s (%s %s)\n", cc, id, ver);
+			if (cc_works(o->self, cc, cc_runkit, o->out, 0)) {
+				cmk_free(m);
+				free(cc);
+				return NULL;
+			}
+		} else {
+			cc_runkit = cc_is_shared_elf(cc);
+			cc_cbcaot[0] = 0;
+			cc_cbcaot_a64[0] = 0;
+			cc_libc = o->xcc_libc && *o->xcc_libc ? o->xcc_libc : NULL;
+		}
 	}
 	static const char *dirs[] = {"CMAKE_SOURCE_DIR", "PROJECT_SOURCE_DIR", "CMAKE_CURRENT_SOURCE_DIR",
 				     "xspe_SOURCE_DIR", NULL};
@@ -1393,6 +1658,9 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 #endif
 	cmk_set(m, "CMAKE_C_COMPILER", cc);
 	cmk_set(m, "__gui_xcc_libc", cc_libc ? cc_libc : "");
+	cmk_set(m, "__gui_xcc_cbcaot", cc_cbcaot);
+	cmk_set(m, "__gui_xcc_cbcaot_a64", cc_cbcaot_a64);
+	cmk_set(m, "__gui_cc_runkit", cc_runkit ? "1" : "");
 	cmk_set(m, "CMAKE_C_COMPILER_LOADED", "1"); /* it works: the CMake files ask it what this system has */
 	cmk_set(m, "CMAKE_C_COMPILER_ID", id);
 	cmk_set(m, "CMAKE_C_COMPILER_VERSION", ver);
@@ -1428,7 +1696,9 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 			if (colon)
 				*colon = 0;
 			const char *why = kit_unhonoured(k);
-			if (why && strcmp(eq + 1, cmk_cache_get(m, k)))
+			if (!strcmp(k, "CMAKE_C_COMPILER"))
+				cmk_cache(m, k, cc);
+			else if (why && strcmp(eq + 1, cmk_cache_get(m, k)))
 				printf("-- -D %s=%s not honoured: %s\n", k, eq + 1, why);
 			else
 				cmk_cache(m, k, eq + 1);
@@ -1578,7 +1848,7 @@ int kit_options(const BuildOpts *o, const char *format)
 	int keep = dup(1);
 	dup2(2, 1);
 	char *cc = NULL;
-	Cmk *m = configure(o, &cc);
+	Cmk *m = configure(o, &cc, 0);
 	fflush(stdout);
 	dup2(keep, 1);
 	if (!m) {
@@ -1667,7 +1937,7 @@ int kit_options(const BuildOpts *o, const char *format)
 			dup2(nul, 1), dup2(nul, 2);
 			conf_err[0] = 0;
 			char *cc2 = NULL;
-			Cmk *m2 = configure(&o2, &cc2);
+			Cmk *m2 = configure(&o2, &cc2, 0);
 			fflush(stdout);
 			dup2(keep, 1), dup2(keep2, 2);
 			printf("@gpu\t%s\t%s\n", gpus.v[g], m2 ? "" : conf_err[0] ? conf_err : "the CMake files fail");
@@ -1685,6 +1955,65 @@ int kit_options(const BuildOpts *o, const char *format)
 	return 0;
 }
 
+static int run_target_graph(Cmk *m, const BuildOpts *o, const char *cc, int runkit, Target *t, const char *label,
+			    char *built_out, size_t built_out_sz)
+{
+	Graph g = {0};
+	g.m = m;
+	g.o = o;
+	g.cc = (char *)cc;
+	g.cc_runkit = runkit;
+	list_split(cmk_get(m, "CMAKE_C_COMPILER_LAUNCHER"), &g.launcher);
+	const char *bt = cmk_get(m, "CMAKE_BUILD_TYPE");
+	char key[64];
+	snprintf(key, sizeof key, "CMAKE_C_FLAGS_%s", bt && *bt ? bt : "RELWITHDEBINFO");
+	for (char *p = key; *p; p++)
+		*p = (char)(*p >= 'a' && *p <= 'z' ? *p - 32 : *p);
+	Strs fl = {0};
+	words(cmk_get(m, key), &fl);
+	g.cflags_type = list_join(&fl, ";");
+	strs_free(&fl);
+	const char *std = cmk_get(m, "CMAKE_C_STANDARD"), *ext = cmk_get(m, "CMAKE_C_EXTENSIONS");
+	if (std && *std) {
+		char s[32];
+		snprintf(s, sizeof s, "-std=%s%s", ext && (!strcmp(ext, "OFF") || !strcmp(ext, "0")) ? "c" : "gnu", std);
+		g.std = xstrdup(s);
+	}
+	char *file = target_file(&g, t);
+	if (built_out && built_out_sz)
+		snprintf(built_out, built_out_sz, "%s", file);
+	printf("-- the build: the target %s, %s\n", label, file);
+	fflush(stdout);
+	Node *root = target_node(&g, t);
+#ifdef __DJGPP__
+	int rc = run_graph(&g, root, 1); /* DOS runs one command at a time (spawn) */
+#else
+	int rc = run_graph(&g, root, o->jobs > 0 ? o->jobs : 1);
+#endif
+	if (rc == 0)
+		printf("== made %s\n", file);
+	else
+		printf("== the build failed\n");
+	free(file);
+	fflush(stdout);
+	for (size_t i = 0; i < g.nnodes; i++) {
+		Node *n = g.nodes[i];
+		for (size_t k = 0; k < n->ncmds; k++) {
+			strs_free(&n->cmds[k]);
+			free(n->dirs[k]);
+		}
+		free(n->cmds), free(n->dirs), free(n->deps), free(n->after);
+		free(n->src), free(n->out), free(n->stamp), free(n->depfile);
+		strs_free(&n->objs);
+		free(n);
+	}
+	free(g.nodes);
+	strs_free(&g.launcher);
+	free(g.cflags_type);
+	free(g.std);
+	return rc ? 1 : 0;
+}
+
 int kit_build(const BuildOpts *o)
 {
 	/* CMakeFiles: CMake's own folder, where cmake/hostcpu.cmake builds its probe */
@@ -1693,7 +2022,7 @@ int kit_build(const BuildOpts *o)
 		return 1;
 	}
 	char *cc = NULL;
-	Cmk *m = configure(o, &cc);
+	Cmk *m = configure(o, &cc, !o->configure_only);
 	if (!m)
 		return 1;
 	{
@@ -1766,57 +2095,8 @@ int kit_build(const BuildOpts *o)
 	mach_kit_name(m, o->machine, name, sizeof name);
 	if (!kit->output_name)
 		kit->output_name = xstrdup(name);
-	Graph g = {0};
-	g.m = m;
-	g.o = o;
-	g.cc = cc;
-	list_split(cmk_get(m, "CMAKE_C_COMPILER_LAUNCHER"), &g.launcher);
-	const char *bt = cmk_get(m, "CMAKE_BUILD_TYPE");
-	char key[64];
-	snprintf(key, sizeof key, "CMAKE_C_FLAGS_%s", bt && *bt ? bt : "RELWITHDEBINFO");
-	for (char *p = key; *p; p++)
-		*p = (char)(*p >= 'a' && *p <= 'z' ? *p - 32 : *p);
-	Strs fl = {0};
-	words(cmk_get(m, key), &fl);
-	g.cflags_type = list_join(&fl, ";");
-	strs_free(&fl);
-	const char *std = cmk_get(m, "CMAKE_C_STANDARD"), *ext = cmk_get(m, "CMAKE_C_EXTENSIONS");
-	if (std && *std) {
-		char s[32];
-		snprintf(s, sizeof s, "-std=%s%s", ext && (!strcmp(ext, "OFF") || !strcmp(ext, "0")) ? "c" : "gnu", std);
-		g.std = xstrdup(s);
-	}
-	char *file = target_file(&g, kit);
-	printf("-- the build: the target %s, %s\n", pre, file);
-	fflush(stdout);
-	Node *root = target_node(&g, kit);
-#ifdef __DJGPP__
-	int rc = run_graph(&g, root, 1); /* DOS runs one command at a time (spawn) */
-#else
-	int rc = run_graph(&g, root, o->jobs > 0 ? o->jobs : 1);
-#endif
-	if (rc == 0)
-		printf("== made %s\n", file);
-	else
-		printf("== the build failed\n");
-	free(file);
-	fflush(stdout);
-	for (size_t i = 0; i < g.nnodes; i++) {
-		Node *n = g.nodes[i];
-		for (size_t k = 0; k < n->ncmds; k++) {
-			strs_free(&n->cmds[k]);
-			free(n->dirs[k]);
-		}
-		free(n->cmds), free(n->dirs), free(n->deps), free(n->after);
-		free(n->src), free(n->out), free(n->stamp), free(n->depfile);
-		strs_free(&n->objs);
-		free(n);
-	}
-	free(g.nodes);
-	strs_free(&g.launcher);
-	free(g.cflags_type);
-	free(g.std);
+	int rc = run_target_graph(m, o, cc, cc_runkit, kit, pre, NULL, 0);
 	free(cc);
 	cmk_free(m);
-	return rc ? 1 : 0;
+	return rc;
 }

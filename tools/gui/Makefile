@@ -215,6 +215,7 @@ check: xmbtools wavetest pathtest proctest check-state
 	./xmbtools -DOUT=$${TMPDIR:-/tmp}/gui-check-find -P tests/find.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/find.txt && \
 		echo 'find_library, find_path, find_file, find_program: the same order as cmake'
 	sh tests/shlib.sh ./xmbtools && echo 'platform: the variables of the system, and a shared library built and loaded'
+	sh tests/xcc_rebuild.sh ./xmbtools && echo 'xcc: rebuilds from newer tools/xcc, reuses .xcc-host, and wraps --run-kit'
 	./xmbtools -P tests/srccheck.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/srccheck.txt && \
 		echo 'check_c_source_compiles, cmake_push_check_state: the same answers as cmake'
 	sh tests/mopts.sh ./xmbtools 2>&1 | diff - tests/mopts.txt && echo 'machine options: read from the description as wanted'

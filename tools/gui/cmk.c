@@ -3280,9 +3280,33 @@ static int cm_execute_process(Cmk *m, Strs *a)
 	if (!argv.n)
 		return fail(m, "execute_process without a COMMAND");
 	const char *libc = lookup(m, "__gui_xcc_libc"); /* build.c: xcc's library folder, for each link */
-	if (libc && *libc && cc_links(m, &argv)) {
-		strs_push(&argv, "--libc-dir");
-		strs_push(&argv, libc);
+	if (cc_links(m, &argv)) {
+		if (libc && *libc) {
+			strs_push(&argv, "--libc-dir");
+			strs_push(&argv, libc);
+		}
+		const char *cb = lookup(m, "__gui_xcc_cbcaot");
+		if (cb && *cb) {
+			strs_push(&argv, "--cbcaot");
+			strs_push(&argv, cb);
+		}
+		const char *cb64 = lookup(m, "__gui_xcc_cbcaot_a64");
+		if (cb64 && *cb64) {
+			strs_push(&argv, "--cbcaot-a64");
+			strs_push(&argv, cb64);
+		}
+	}
+	/* On Android ARM64 a rebuilt xcc is an --aot-shared library run through self --run-kit. */
+	const char *cc = lookup(m, "CMAKE_C_COMPILER"), *rk = lookup(m, "__gui_cc_runkit"),
+		   *self = lookup(m, "CMAKE_COMMAND");
+	if (rk && !strcmp(rk, "1") && cc && self && *self && argv.n > 0 && !strcmp(argv.v[0], cc)) {
+		Strs wrapped = {0};
+		strs_push(&wrapped, self);
+		strs_push(&wrapped, "--run-kit");
+		for (size_t i = 0; i < argv.n; i++)
+			strs_push(&wrapped, argv.v[i]);
+		strs_free(&argv);
+		argv = wrapped;
 	}
 	if (m->say) {
 		char *line = list_join(&argv, " ");

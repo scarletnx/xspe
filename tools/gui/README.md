@@ -90,7 +90,12 @@ On Android ARM64 the app runs the compiler, transpiler and linker from its
 native library directory. Sync the source tree first. The build passes its
 Lisp directory to the packaged ctil and makes the kit a shared library.
 The GUI launches its CLI child with `--run-kit FILE [ARGS...]` to load that
-library and call `cbc_aot_main` in a separate process.
+library and call `cbc_aot_main` in a separate process. When the synced tree's
+`tools/xcc` sources are newer than the packaged `xcc` (on Android ARM64 or
+desktop), the builder rebuilds `xcc` into a shared `.xcc-host` folder beside
+the kit build folder (`--aot-shared` on Android ARM64, invoked through
+`--run-kit`) and compiles the kit with the updated compiler and synced
+`tools/xcc/libc`.
 
 `-D NAME=VALUE` sets a cache entry after the GUI's own entries, as `cmake -D`
 would. For example, `-D XSPE_CTIL_WORKERS=1` runs ctil's searches in one
