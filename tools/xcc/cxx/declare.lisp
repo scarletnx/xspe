@@ -304,8 +304,10 @@
            (setq ty (cond ((/= *bad* 0) +t-error+)
                           ((and (= *in-template* 1) (dependent-p (xty x))) +t-dep+)
                           ;; unparenthesized id-expression or class member access -> entity's declared type
+                          ;; (function-pointer NTTP is +x-func+ prvalue whose xty is the pointer type, not the function)
                           ((and (or (= (nk e) +n-qid+) (= (nk e) +n-member+))
-                                (or (= (xop x) +x-var+) (= (xop x) +x-member+) (= (xop x) +x-func+)))
+                                (or (= (xop x) +x-var+) (= (xop x) +x-member+)
+                                    (and (= (xop x) +x-func+) (= (xcat x) +lvalue+))))
                            (etype (xa x)))
                           ((= (xcat x) +lvalue+) (lref-to (xty x)))
                           ((= (xcat x) +xvalue+) (rref-to (xty x)))
@@ -2482,7 +2484,8 @@
     ;; [dcl.type.auto.deduct]/5: decltype(auto) deduces via decltype(e) rules
     (let ((d (cond ((and (/= n 0)
                          (or (= (nk n) +n-qid+) (= (nk n) +n-member+))
-                         (or (= (xop x) +x-var+) (= (xop x) +x-member+) (= (xop x) +x-func+)))
+                         (or (= (xop x) +x-var+) (= (xop x) +x-member+)
+                             (and (= (xop x) +x-func+) (= (xcat x) +lvalue+))))
                     (etype (xa x)))
                    ((= (xcat x) +lvalue+) (lref-to (xty x)))
                    ((= (xcat x) +xvalue+) (rref-to (xty x)))

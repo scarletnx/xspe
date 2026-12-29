@@ -41,6 +41,7 @@
   (+x-memptr+ "pointer-to-data-member access: A=0 for .*, A=1 for ->*; child 0: obj/ptr, child 1: offset")
   (+x-spaceship+ "built-in <=>: A=1 for float else 0; children 0, 1: converted operands")
   (+x-depval+ "a value-dependent expression in a template body")
+  (+x-ovl+ "unresolved overload set or function template ([over.over]): A=*lp* of entities, B=count")
   (+x-unlowered+ "checked construct not lowered by toir.lisp; A: +UL-...+ reason"))
 (def-enum-consts 1
   +bi-memcpy+ +bi-memmove+ +bi-memset+ +bi-memchr+ +bi-memcmp+
@@ -142,7 +143,7 @@
 (def-enum-consts 1 +ul-builtin+ +ul-goto+ +ul-try+ +ul-spaceship+ +ul-delete+ +ul-throw+
                  +ul-dynamic-cast+ +ul-asm+)
 ;; statements
-(def-enum-consts 40
+(def-enum-consts 45
   +x-sexpr+
   (+x-decl+ "A: the variable; its initializer, when it has one")
   +x-block+ +x-if+ +x-while+ +x-do+
@@ -616,7 +617,7 @@
     (setq *nce-obj* (+ slot 1))
     (dotimes (k +ce-obj-fields+) (setf (aref *ce-obj-val* (+ base k)) 0))
     (loop while (and (/= f 0) (< i +ce-obj-fields+) (= *cfail* 0))
-          do (let ((init (aref *en-init* f)))
+          do (let ((init (ensure-field-dmi c f)))
                (declare (type (unsigned-byte 32) init))
                (when (/= init 0)
                  (setf (aref *ce-obj-val* (+ base i)) (ceval init d))))

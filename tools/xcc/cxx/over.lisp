@@ -937,6 +937,7 @@
                 (when (eflag f +ef-deleted+) (fail +r-deleted+ n))
                 (when (and (= copy 1) (eflag f +ef-explicit+)) (fail +r-no-convert+ n))
                 (check-access f 0 n)
+                (when (and (= nargs 0) (eflag f +ef-defaulted+)) (ensure-class-dmis (ta to)))
                 (when (and (= *in-template* 0) (= *unevaluated* 0)) (set-eflag f +ef-used+))
                 (let ((list (call-args f ty args nargs)) (m *ntmp*))
                   (declare (type (unsigned-byte 32) list m))

@@ -217,7 +217,7 @@
 (defun ir-host-add (name star)
   "a new entry of the host table: NAME, the signature fn-sig left at (LW NSIGS), \"*\" for STAR 1 (object), \"&\" for STAR 2 (function address), or \"T\" for STAR 3 (external thread_local)"
   (declare (type (unsigned-byte 32) name star))
-  (when (or (>= (lw nhost) +hosts-cap+) (> (+ (lw nsigs) 4 +host-maxarg+) +sigs-cap+))
+  (when (or (>= (lw nhost) +hosts-cap+) (> (+ (lw nsigs) 4 +host-va-maxarg+) +sigs-cap+))
     (lw-full)
     (return-from ir-host-add 0))
   (cond ((= star 1) (setf (lw sigs (lw nsigs)) 42 (lw sigs (+ (lw nsigs) 1)) 0))

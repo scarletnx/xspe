@@ -1148,6 +1148,35 @@
             (setf (aref *en-type* dt)
                   (mk-type +tk-func+ (logandc2 (ta ft) +fn-noexcept+) m))))))))
 
+(defun ensure-field-dmi (cls f)
+  "lazily instantiate default member initializer of field F in class CLS ([temp.inst]/2)"
+  (declare (type (unsigned-byte 32) cls f))
+  (let ((x (aref *en-init* f)) (init (aref *en-defargs* f)))
+    (declare (type (unsigned-byte 32) x init))
+    (when (and (= x 0) (/= init 0) (= *bad* 0))
+      (let ((save-sc *scope*) (save-vis *vis*) (save-this *this*) (save-cls *cur-class*)
+            (save-fn *cur-fn*) (save-in *in-template*) (save-ts *tscope*) (save-node *cur-node*))
+        (declare (type (unsigned-byte 32) save-sc save-vis save-this save-cls save-fn save-in save-ts save-node))
+        (setq *scope* (aref *en-members* cls) *vis* #xFFFFFFFF *this* (ptr-to (etype cls))
+              *cur-class* cls *cur-fn* 0 *in-template* 0 *tscope* 0)
+        (setq x (init-object (etype f) init init))
+        (when (= *bad* 0)
+          (setf (aref *en-init* f) x)
+          (when (/= x 0) (sir-pin)))
+        (setq *scope* save-sc *vis* save-vis *this* save-this *cur-class* save-cls
+              *cur-fn* save-fn *in-template* save-in *tscope* save-ts *cur-node* save-node)))
+    x))
+
+(defun ensure-class-dmis (c)
+  "instantiate all pending default member initializers of class C"
+  (declare (type (unsigned-byte 32) c))
+  (let ((f (first-field c)))
+    (declare (type (unsigned-byte 32) f))
+    (loop while (and (/= f 0) (= *bad* 0))
+          do (when (and (= (aref *en-init* f) 0) (/= (aref *en-defargs* f) 0))
+               (ensure-field-dmi c f))
+             (setq f (next-field c f)))))
+
 (defun complete-class (e)
   (declare (type (unsigned-byte 32) e))
   (class-collect-vbases e)
@@ -1157,20 +1186,22 @@
   (setf (aref *en-state* e) 2)
   (check-deferred-noexcept e)
   (check-implicit-dtor-noexcept e)
-  ;; the default member initializers, in the complete class
-  (let ((f (first-field e)) (save *this*))
-    (declare (type (unsigned-byte 32) f save))
-    (setq *this* (ptr-to (etype e)))
-    (loop while (and (/= f 0) (= *bad* 0))
-          do (let ((init (aref *en-defargs* f)))
-               (declare (type (unsigned-byte 32) init))
-               (when (/= init 0)
-                 (let ((x (init-object (etype f) init init)))
-                   (declare (type (unsigned-byte 32) x))
-                   (setf (aref *en-init* f) x)
-                   (when (/= x 0) (sir-pin)))))
-             (setq f (next-field e f)))
-    (setq *this* save)))
+  ;; [temp.inst]/2: default member initializers of class template specializations are instantiated
+  ;; only when a constructor or aggregate initialization uses them; non-template classes check eagerly.
+  (unless (eflag e +ef-instance+)
+    (let ((f (first-field e)) (save *this*))
+      (declare (type (unsigned-byte 32) f save))
+      (setq *this* (ptr-to (etype e)))
+      (loop while (and (/= f 0) (= *bad* 0))
+            do (let ((init (aref *en-defargs* f)))
+                 (declare (type (unsigned-byte 32) init))
+                 (when (/= init 0)
+                   (let ((x (init-object (etype f) init init)))
+                     (declare (type (unsigned-byte 32) x))
+                     (setf (aref *en-init* f) x)
+                     (when (/= x 0) (sir-pin)))))
+               (setq f (next-field e f)))
+      (setq *this* save))))
 
 ;;; ---- constructors -------------------------------------------------------------------------------
 
@@ -1506,9 +1537,9 @@
                    (cond
                      ((/= m 0) (setq used (+ used 1) x (mem-init-value ty m)))
                      ;; [class.base.init]/9: in a union constructor, only an explicitly named member (or one with a default member initializer when none is named) is initialized
-                     ((and is-union (or (/= cinit 0) (= (aref *en-init* field) 0))))
+                     ((and is-union (or (/= cinit 0) (= (aref *en-defargs* field) 0))))
+                     ((/= (aref *en-defargs* field) 0) (setq x (ensure-field-dmi class field)))
                      ((/= (aref *en-init* field) 0) (setq x (aref *en-init* field)))
-                     ((/= (aref *en-defargs* field) 0))
                      (t (cond ((ref-p ty) (fail +r-need-init+ body))
                               (t (let ((e ty))
                                    (declare (type (unsigned-byte 32) e))

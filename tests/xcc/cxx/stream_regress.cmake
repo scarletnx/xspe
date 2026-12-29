@@ -2278,5 +2278,95 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch6 expected exit 42, got ${st}")
         endif()
+
+        # Batch 7: lazy DMI on class template specializations ([temp.inst]/2),
+        # lambda parameter-pack capture, 14-arg external hcall via +r-va+,
+        # [over.over] / [temp.deduct.funcaddr], template<auto fn> decltype,
+        # and __is_assignable for const-qualified operator= (std::ignore).
+        file(WRITE "${OUT}/cxx_batch7_ext.c" [=[
+long b7_sum14(long a1, long a2, long a3, long a4, long a5, long a6, long a7,
+              long a8, long a9, long a10, long a11, long a12, long a13, long a14) {
+  return a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14;
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch7.cpp" [=[
+// 1. Lazy DMI instantiation on class template specialization ([temp.inst]/2)
+struct NoDef {
+  int v;
+  NoDef() = delete;
+  constexpr explicit NoDef(int x) : v(x) {}
+};
+template<typename T>
+struct LazyBox {
+  T inner = T();
+  constexpr explicit LazyBox(T x) : inner(x) {}
+};
+static_assert(LazyBox<NoDef>(NoDef(7)).inner.v == 7);
+
+// 2. Lambda default-capturing enclosing function parameter pack
+static int b7_add3(int a, int b, int c) { return a + b + c; }
+template<typename... Args>
+static int call_via_lambda(Args&&... args) {
+  auto fn = [&] { return b7_add3(static_cast<Args&&>(args)...); };
+  return fn();
+}
+
+// 3. 14-arg external C call (tests >12-arg hcall via +r-va+)
+extern "C" long b7_sum14(long, long, long, long, long, long, long,
+                         long, long, long, long, long, long, long);
+
+// 4. [over.over] / [temp.deduct.funcaddr]: overload set & function template to fn ptr
+struct FakeStream {
+  int total = 0;
+  FakeStream& operator<<(FakeStream& (*manip)(FakeStream&)) { return manip(*this); }
+};
+template<typename S>
+static S& my_endl(S& s) { s.total += 11; return s; }
+static int ovl_fn(int x) { return x + 1; }
+static double ovl_fn(double x) { return x + 2.0; }
+
+// 5. template<auto func> decltype(func) -> function pointer type
+static int b7_mul(int a, int b) { return a * b; }
+template<typename F> struct B7Traits;
+template<typename R, typename... A> struct B7Traits<R(*)(A...)> {
+  static constexpr int n = sizeof...(A);
+};
+template<auto fn>
+static int b7_invoke(int a, int b) {
+  using T = B7Traits<decltype(fn)>;
+  static_assert(T::n == 2);
+  return fn(a, b);
+}
+
+// 6. __is_assignable with const-qualified operator= (like std::ignore)
+struct Swallow {
+  template<typename T>
+  constexpr const Swallow& operator=(const T&) const noexcept { return *this; }
+};
+static_assert(__is_assignable(const Swallow&, int));
+
+int main() {
+  if (call_via_lambda(4, 5, 6) != 15) return 1;
+  if (b7_sum14(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) != 105) return 2;
+  FakeStream fs;
+  fs << my_endl;
+  if (fs.total != 11) return 3;
+  int (*fp)(int) = ovl_fn;
+  int (*fp2)(int) = &ovl_fn;
+  if (fp(9) != 10 || fp2(4) != 5) return 4;
+  if (b7_invoke<&b7_mul>(6, 7) != 42) return 5;
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${CC}" -c -o "${OUT}/cxx_batch7_ext.o"
+                        "${OUT}/cxx_batch7_ext.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch7.o"
+                        "${OUT}/cxx_batch7.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch7.o" "${OUT}/cxx_batch7_ext.o"
+                        -o "${OUT}/cxx_batch7" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch7" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch7 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

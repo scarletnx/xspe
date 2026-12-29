@@ -71,6 +71,7 @@
     (error "ir: the argument registers of the ABI xcc are not r0 up")))
 (defconstant +maxarg+ #.(length (abi-args 'xcc :int)))
 (defconstant +host-maxarg+ 12 "hcall uses r0..r11 for scalars, with no aggregate result or va area")
+(defconstant +host-va-maxarg+ 32 "direct hcall with >12 args passes args 0..7 in r0..r7 and 8..31 via +r-va+")
 
 ;; a fence's kind, in the place of the width (src/isa/cbc/atomic.lisp)
 (defconstant +fence-full+ 0) (defconstant +fence-acq-rel+ 1) (defconstant +fence-load+ 2) (defconstant +fence-signal+ 3)
