@@ -16,8 +16,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(ussegrv-plans print-ussegrv-plans ussegrv-plan-value
-            usse-shade-key make-usse-shade-key usk-attr-kind usk-tex-format usk-harness usk-local-read usk-depth-form
-            ussegrv-key-hash ussegrv-translate-graph ussegrv-code-graph ussegrv-say-why
+            ussegrv-translate-graph ussegrv-code-graph
             *ug-why* *ug-fail-op* *ug-fail-pc* *ug-steps*
             +ug-why-refused+ +ug-why-color+ +ug-why-varying+ +ug-why-texread+ +ug-why-full+)))
 
@@ -388,34 +387,6 @@
 
 ;;; ---- shade key & host-neutral runtime state (C99-lowerable) ---------------------------------------
 
-(defstruct (usse-shade-key (:conc-name usk-))
-  (attr-kind (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (16)))
-  (tex-format (make-array 16 :element-type '(unsigned-byte 32) :initial-element #x0C000000)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (harness 0 :type u1)
-  (local-read 0 :type u1)
-  (depth-form 0 :type u1))
-
-(defun ussegrv-key-hash (k)
-  (declare (type usse-shade-key k))
-  (let ((h #xCBF29CE484222325))
-    (declare (type (unsigned-byte 64) h))
-    (dotimes (i 16)
-      (setq h (wrap 64 (* (logxor h (logior (ash (aref (usk-attr-kind k) i) 32) (aref (usk-tex-format k) i)))
-                          #x100000001B3))))
-    (wrap 64 (* (logxor h (logior (usk-harness k) (ash (usk-local-read k) 1) (ash (usk-depth-form k) 2)))
-                #x100000001B3))))
-
-(defun ug-copy-key (dst src)
-  (declare (type usse-shade-key dst src))
-  (dotimes (i 16)
-    (setf (aref (usk-attr-kind dst) i) (aref (usk-attr-kind src) i)
-          (aref (usk-tex-format dst) i) (aref (usk-tex-format src) i)))
-  (setf (usk-harness dst) (usk-harness src) (usk-local-read dst) (usk-local-read src)
-        (usk-depth-form dst) (usk-depth-form src))
-  nil)
-
 (defconstant +ug-why-refused+ 32)
 (defconstant +ug-why-color+ 33)
 (defconstant +ug-why-varying+ 34)
@@ -424,7 +395,7 @@
 (defconstant +ug-total-regs+ 1044) ; 256 temp + 256 pa + 256 out + 256 sa + 16 internal + 4 pred
 (defconstant +ug-max-dirty+ 240)
 
-(declaim (type usse-shade-key *ug-key*)
+(declaim (type isa.usse:usse-shade-key *ug-key*)
          (type isa.usse:usse *ug-cpu*)
          (type (simple-array u32 (1044)) *ug-regs*)
          (type (simple-array u8 (1044)) *ug-dirty-mark*)
@@ -437,7 +408,7 @@
                *ug-pre-depth* *ug-pre-st*)
          (type s32 *ug-fail-op*))
 
-(defvar *ug-key* (make-usse-shade-key))
+(defvar *ug-key* (isa.usse:make-usse-shade-key))
 (defvar *ug-cpu* (isa.usse:make-usse))
 (defvar *ug-regs* (make-array 1044 :element-type 'u32 :initial-element 0))
 (defvar *ug-dirty-mark* (make-array 1044 :element-type 'u8 :initial-element 0))
@@ -474,29 +445,6 @@
 (defun ug-fail (why)
   (declare (type u32 why))
   (when (= *ug-why* 0) (setq *ug-why* why))
-  nil)
-
-(defun ussegrv-say-why (why fail-op fail-pc)
-  (declare (type u32 why fail-pc) (type s32 fail-op))
-  (case why
-    (1 (host-write-string "an operand bank no source describes"))
-    (2 (host-write-string "a register past its bank"))
-    (3 (host-write-string "an undefined swizzle channel"))
-    (4 (host-write-string "a type with no layout"))
-    (5 (host-write-string "a float stored to an integer register or the reverse"))
-    (6 (host-write-string "an encoding whose meaning no source gives, or no program"))
-    (7 (host-write-string "a constant register past the tables"))
-    (32 (host-write-string "an instruction not translated"))
-    (33 (host-write-string "it reads its pixel's colour, which this device cannot read in place"))
-    (34 (host-write-string "a varying of a kind not translated"))
-    (35 (host-write-string "a texture read past the coordinates or the units"))
-    (36 (host-write-string "the graph exceeded grv capacity"))
-    (otherwise (host-write-string "?")))
-  (when (>= fail-op 0)
-    (host-write-string ": ")
-    (isa.usse:usse-insn-name fail-op)
-    (host-write-string " at word ")
-    (host-write-udec fail-pc))
   nil)
 
 ;;; ---- banks, bit-fields, conversions ---------------------------------------------------------------
@@ -746,7 +694,7 @@
     (declare (type u32 unit d lod-mode sb fconv bank dest-n bind))
     (if (or (/= sb 0) (>= bind 20))
         (ug-fail +ug-why-refused+)
-        (let* ((format (aref (usk-tex-format *ug-key*) unit))
+        (let* ((format (aref (isa.usse:usk-tex-format *ug-key*) unit))
                (type (case fconv (2 isa.usse:+t-f16+) (3 isa.usse:+t-f32+) (otherwise (isa.usse:usse-tex-component-type format))))
                (dim (if (= d 3) (gfx-code shade-dim dim-cube) (gfx-code shade-dim dim-2d)))
                (implicit (if (and (= *ug-fragment* 1) (<= lod-mode 1)) 1 0))
@@ -1151,32 +1099,27 @@
   "each VLDST base register gets its buffer's byte offset in the data block"
   (declare (type isa.usse:gxp g))
   (dotimes (i (min (isa.usse:gxp-ubuf-count g) 16))
-    (let* ((e (+ (isa.usse:gxp-ubufs g) (* 8 i))) (buffer (mem-read 16 e :le))
-           (reg (+ (isa.usse:gxp-sa-base g) (mem-read 16 (+ e 2) :le))) (start (mem-read 32 (+ e 4) :le))
-           ;; 16 is the literal buffer, which the host uploads as unit 15
-           (unit (if (= buffer 16) 15 buffer)))
-      (declare (type u32 e buffer reg start unit))
+    (let ((buffer (isa.usse:gxp-ubuf-buffer g i)) (reg (isa.usse:gxp-ubuf-register g i))
+          (start (isa.usse:gxp-ubuf-start g i)))
+      (declare (type u32 buffer reg start))
       (cond ((or (> buffer 16) (= buffer 15)) (ug-fail +ug-why-refused+))
             (t
              (when (= buffer 16) (setq *ug-literal-sa* reg))
              (ug-store-word isa.usse:+b-sa+ reg
-                            (grv "add" (ug-shl-c (ug-data-const (+ (* 16 *ug-fragment*) unit)) 2)
+                            (grv "add" (ug-shl-c (ug-data-const (+ (* 16 *ug-fragment*) (if (= buffer 16) 15 buffer))) 2)
                                  (grv "const" :imm start)))))))
   nil)
 
 (defun ug-vldst (insn)
   (declare (type (unsigned-byte 64) insn))
   (let* ((o (isa.usse:usse-ops *ug-cpu*))
-         (data-type (ldb (byte 2 36) insn))
-         (size (case data-type (0 4) (1 2) (otherwise 1)))
-         (words (floor (* size (+ (ldb (byte 4 44) insn) 1)) 4))
+         (bytes (isa.usse:usse-vldst-bytes insn))
+         (words (floor bytes 4))
          (dest (ldb (byte 7 21) insn))
-         (bank (cond ((= (isa.usse:uo-secondary o) 1) isa.usse:+b-sa+)
-                     ((= (ldb (byte 1 39) insn) 1) isa.usse:+b-pa+)
-                     (t isa.usse:+b-temp+))))
-    (declare (type u32 data-type size words dest bank))
-    ;; only loads, a shader has nowhere to store to
-    (if (or (/= (ldb (byte 2 59) insn) 1) (= data-type 3))
+         (bank (isa.usse:usse-ld-bank o (ldb (byte 1 39) insn))))
+    (declare (type u32 bytes words dest bank))
+    ;; only loads of whole words, a shader has nowhere to store to
+    (if (or (/= (ldb (byte 2 59) insn) 1) (= (ldb (byte 2 36) insn) 3) (/= (mod bytes 4) 0))
         (ug-fail +ug-why-refused+)
         (let* ((literal (and (= (aref (isa.usse:uo-bank o) 1) isa.usse:+b-sa+)
                              (= (aref (isa.usse:uo-num o) 1) *ug-literal-sa*)))
@@ -1222,11 +1165,6 @@
           (setq rank (+ rank 1))))))
   nil)
 
-(defun ug-varying-location (id)
-  (declare (type u32 id))
-  (case id (#xD000 0) (#xC000 3) (#xA000 1) (#xB000 2) (#x0 4) (#x1000 5) (#x2000 6) (#x3000 7) (#x4000 8)
-    (#x5000 9) (#x6000 10) (#x7000 11) (#x8000 12) (#x9000 13) (otherwise 99)))
-
 (defun ug-fragment-inputs (f g)
   (declare (type shade-iface f) (type isa.usse:gxp g))
   (let ((pa 0))
@@ -1236,7 +1174,7 @@
              (size (mem-read 32 (+ d 8) :le)) (components (mem-read 32 (+ d 12) :le)))
         (declare (type u32 d info resource size components))
         (when (/= (logand info #x4000F000) #xF000)
-          (let* ((id (logand info #x4000F000)) (loc (ug-varying-location id)) (it (logand info #x30100000))
+          (let* ((id (logand info #x4000F000)) (loc (isa.usse:gxp-varying-location id)) (it (logand info #x30100000))
                  (type (cond ((= it #x20000000) isa.usse:+t-f16+)
                              ((= it #x100000) (if (or (= id #xA000) (= id #xB000)) isa.usse:+t-f32+ isa.usse:+t-u8+))
                              ((or (= id #xA000) (= id #xB000)) isa.usse:+t-u8+)
@@ -1260,7 +1198,7 @@
             (if (or (>= coord 10) (>= resource 16))
                 (ug-fail +ug-why-texread+)
                 (let* ((ct (ldb (byte 2 4) components))
-                       (format (aref (usk-tex-format *ug-key*) resource))
+                       (format (aref (isa.usse:usk-tex-format *ug-key*) resource))
                        (type (case ct (3 isa.usse:+t-f32+) (2 isa.usse:+t-f16+) (otherwise (isa.usse:usse-tex-component-type format))))
                        (sw (logand info #x300))
                        (cube (isa.usse:gxp-sampler-cube g resource))
@@ -1293,7 +1231,7 @@
          (two (grv "const" :imm (fconst :f32 2.0))) (one (grv "const" :imm (fconst :f32 1.0)))
          (sx (grv "fsub" (grv "fdiv" (grv "fmul" px two) w) one))
          (sy (grv "fsub" (grv "fdiv" (grv "fmul" py two) h) one))
-         (z (if (= (usk-depth-form *ug-key*) 1)
+         (z (if (= (isa.usse:usk-depth-form *ug-key*) 1)
                 pz
                 (grv "fadd" (grv "fmul" (ug-data-const 33) pz) (grv "fmul" (ug-data-const 32) pw)))))
     (declare (type u32 px py pz pw on w h two one sx sy z))
@@ -1366,16 +1304,16 @@
 (defun ussegrv-translate-graph (f addr stage key)
   "lift GXP program at ADDR for STAGE under KEY into the active core:grv graph and configure shade-iface F
    -> 1 on success, 0 refused (*UG-WHY*, *UG-FAIL-OP*, *UG-FAIL-PC* say why)."
-  (declare (type shade-iface f) (type u32 addr stage) (type usse-shade-key key))
+  (declare (type shade-iface f) (type u32 addr stage) (type isa.usse:usse-shade-key key))
   (ug-copy-key *ug-key* key)
-  (setf (usk-harness *ug-key*) 0)
+  (setf (isa.usse:usk-harness *ug-key*) 0)
   (let* ((g (isa.usse:gxp-parse addr)) (frag (isa.usse:gxp-fragment g)))
     (declare (type u32 frag))
     (ug-begin f stage)
     (cond ((or (= (isa.usse:gxp-valid g) 0)
                (/= frag (if (= stage (gfx-code shade-stage fragment)) 1 0)))
            (ug-fail 6))
-          ((and (logbitp 7 (isa.usse:gxp-flags g)) (= (usk-local-read *ug-key*) 0))
+          ((and (logbitp 7 (isa.usse:gxp-flags g)) (= (isa.usse:usk-local-read *ug-key*) 0))
            (ug-fail +ug-why-color+))
           (t
            (when (and (= frag 1) (logbitp 4 (isa.usse:gxp-flags g)))
@@ -1403,7 +1341,7 @@
   "lift COUNT raw USSE words at ADDR in harness mode (slots 0..15 PA, 16..31 SA -> outputs 0..7 O, 8..23 temp,
    24..27 internal, 28 P0..P3 as 0.0/1.0, slot 31 kill) -> 1 on success, 0 refused."
   (declare (type shade-iface f) (type u32 addr count fragment))
-  (setf (usk-harness *ug-key*) 1)
+  (setf (isa.usse:usk-harness *ug-key*) 1)
   (ug-begin f (if (= fragment 1) (gfx-code shade-stage fragment) (gfx-code shade-stage vertex)))
   (dotimes (s 32)
     (let ((bank (if (< s 16) isa.usse:+b-pa+ isa.usse:+b-sa+)) (base (* 4 (mod s 16))))

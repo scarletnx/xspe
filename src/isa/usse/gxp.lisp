@@ -159,6 +159,74 @@
 
 ;;; ---- a run (the reference interpreter of a whole program) -----------------------------------------
 
+(defun gxp-ubuf (g i) (declare (type gxp g) (type u32 i)) (wrap 32 (+ (gxp-ubufs g) (* 8 i))))
+(defun gxp-ubuf-buffer (g i)
+  "the buffer of uniform buffer entry I, 16 for the literal buffer"
+  (declare (type gxp g) (type u32 i))
+  (gxp-u16 (gxp-ubuf g i)))
+(defun gxp-ubuf-register (g i)
+  "the SA register that holds its address"
+  (declare (type gxp g) (type u32 i))
+  (wrap 32 (+ (gxp-sa-base g) (gxp-u16 (+ (gxp-ubuf g i) 2)))))
+(defun gxp-ubuf-start (g i) (declare (type gxp g) (type u32 i)) (gxp-u32 (+ (gxp-ubuf g i) 4)))
+
+(defun gxp-varying-location (id)
+  "the vertex output slot a fragment input reads, 99 for none"
+  (declare (type u32 id))
+  (case id (#xD000 0) (#xC000 3) (#xA000 1) (#xB000 2) (#x0 4) (#x1000 5) (#x2000 6) (#x3000 7) (#x4000 8)
+    (#x5000 9) (#x6000 10) (#x7000 11) (#x8000 12) (#x9000 13) (otherwise 99)))
+
+(defstruct (usse-shade-key (:conc-name usk-))
+  (attr-kind (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (16)))
+  (tex-format (make-array 16 :element-type '(unsigned-byte 32) :initial-element #x0C000000)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (harness 0 :type u1)
+  (local-read 0 :type u1)
+  (depth-form 0 :type u1))
+
+(defun ussegrv-key-hash (k)
+  (declare (type usse-shade-key k))
+  (let ((h #xCBF29CE484222325))
+    (declare (type (unsigned-byte 64) h))
+    (dotimes (i 16)
+      (setq h (wrap 64 (* (logxor h (logior (ash (aref (usk-attr-kind k) i) 32) (aref (usk-tex-format k) i)))
+                          #x100000001B3))))
+    (wrap 64 (* (logxor h (logior (usk-harness k) (ash (usk-local-read k) 1) (ash (usk-depth-form k) 2)))
+                #x100000001B3))))
+
+(defun ug-copy-key (dst src)
+  (declare (type usse-shade-key dst src))
+  (dotimes (i 16)
+    (setf (aref (usk-attr-kind dst) i) (aref (usk-attr-kind src) i)
+          (aref (usk-tex-format dst) i) (aref (usk-tex-format src) i)))
+  (setf (usk-harness dst) (usk-harness src) (usk-local-read dst) (usk-local-read src)
+        (usk-depth-form dst) (usk-depth-form src))
+  nil)
+
+(defun usse-say-why (why fail-op fail-pc)
+  (declare (type u32 why fail-pc) (type s32 fail-op))
+  (case why
+    (1 (host-write-string "an operand bank no source describes"))
+    (2 (host-write-string "a register past its bank"))
+    (3 (host-write-string "an undefined swizzle channel"))
+    (4 (host-write-string "a type with no layout"))
+    (5 (host-write-string "a float stored to an integer register or the reverse"))
+    (6 (host-write-string "an encoding whose meaning no source gives, or no program"))
+    (7 (host-write-string "a constant register past the tables"))
+    (32 (host-write-string "an instruction not translated"))
+    (33 (host-write-string "it reads its pixel's colour, which this device cannot read in place"))
+    (34 (host-write-string "a varying of a kind not translated"))
+    (35 (host-write-string "a texture read past the coordinates or the units"))
+    (36 (host-write-string "the graph exceeded grv capacity"))
+    (otherwise (host-write-string "?")))
+  (when (>= fail-op 0)
+    (host-write-string ": ")
+    (usse-insn-name fail-op)
+    (host-write-string " at word ")
+    (host-write-udec fail-pc))
+  nil)
+
 (defun gxp-setup (cpu g uniforms)
   "the registers a program finds when it starts: the default uniform buffer (its words at UNIFORMS in guest
    memory, 0 for none) from container 14's base, the literals and the dependent samplers from container 19's"

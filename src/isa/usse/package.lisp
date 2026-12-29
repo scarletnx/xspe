@@ -28,7 +28,9 @@
     #:gxp-addr #:gxp-valid #:gxp-fragment #:gxp-flags #:gxp-param-count #:gxp-params #:gxp-varyings
     #:gxp-primary-regs #:gxp-secondary-regs #:gxp-temp-regs #:gxp-primary-count #:gxp-primary
     #:gxp-secondary-count #:gxp-secondary #:gxp-default-uniforms #:gxp-literal-data #:gxp-literal-bytes
-    #:gxp-literal-count #:gxp-literals #:gxp-ubuf-count #:gxp-ubufs #:gxp-dep-count #:gxp-deps
+    #:gxp-literal-count #:gxp-literals #:gxp-ubuf-count #:gxp-ubufs #:gxp-ubuf-buffer #:gxp-ubuf-register #:gxp-ubuf-start #:gxp-varying-location
+    #:usse-shade-key #:make-usse-shade-key #:usk-attr-kind #:usk-tex-format #:usk-harness #:usk-local-read
+    #:usk-depth-form #:ussegrv-key-hash #:usse-say-why #:usse-vldst-bytes #:usse-ld-bank #:gxp-dep-count #:gxp-deps
     #:gxp-container-count #:gxp-containers #:gxp-vo1 #:gxp-vo2 #:gxp-out-reg #:gxp-out-type #:gxp-in-count
     #:gxp-inputs #:gxp-sa-base #:gxp-param #:gxp-param-name #:gxp-param-category #:gxp-param-type
     #:gxp-param-components #:gxp-param-container #:gxp-param-semantic #:gxp-param-semantic-index

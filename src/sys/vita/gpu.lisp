@@ -108,8 +108,8 @@
 
 ;;; ---- presenter bridge over guest-agnostic vkgfx (src/present/vkgfx.lisp) -------------------------------
 
-(declaim (type isel:usse-shade-key *gpu-key*))
-(defparameter *gpu-key* (isel:make-usse-shade-key))
+(declaim (type isa.usse:usse-shade-key *gpu-key*))
+(defparameter *gpu-key* (isa.usse:make-usse-shade-key))
 
 (defmacro define-vita-layout-sx ()
   `(progn
@@ -342,11 +342,11 @@
       (let* ((u (if (= stage 0) (if (< i 4) (+ 16 i) 0) i))
              (t0 (aref (sgx-tex g) (* 4 u))) (t1 (aref (sgx-tex g) (+ (* 4 u) 1))) (t3 (aref (sgx-tex g) (+ (* 4 u) 3))))
         (declare (type u32 u))
-        (setf (aref (isel:usk-attr-kind k) i) 0
-              (aref (isel:usk-tex-format k) i) (if (and (= stage 0) (>= i 4)) 0 (gxm-tex-format t0 t1 t3)))))
-    (setf (isel:usk-harness k) 0 (isel:usk-local-read k) (present:present-vkgfx-local-read-p)
-          (isel:usk-depth-form k) (if (= df 1) 1 0))
-    (isel:ussegrv-key-hash k)))
+        (setf (aref (isa.usse:usk-attr-kind k) i) 0
+              (aref (isa.usse:usk-tex-format k) i) (if (and (= stage 0) (>= i 4)) 0 (gxm-tex-format t0 t1 t3)))))
+    (setf (isa.usse:usk-harness k) 0 (isa.usse:usk-local-read k) (present:present-vkgfx-local-read-p)
+          (isa.usse:usk-depth-form k) (if (= df 1) 1 0))
+    (isa.usse:ussegrv-key-hash k)))
 
 (defun gpu-literal-words (gxp)
   (declare (type u32 gxp))
@@ -371,7 +371,7 @@
                 (host-write-string "gxmvk: the program (stage ") (host-write-udec stage)
                 (host-write-string ") at ") (host-write-hex gxp 8) (host-write-string " is not translated (")
                 (host-write-udec isel:*ug-why*) (host-write-string ": ")
-                (isel:ussegrv-say-why isel:*ug-why* isel:*ug-fail-op* isel:*ug-fail-pc*)
+                (isa.usse:usse-say-why isel:*ug-why* isel:*ug-fail-op* isel:*ug-fail-pc*)
                 (host-write-string "); its draws are skipped") (host-newline)))))
 
 (defun gpu-draw (g)

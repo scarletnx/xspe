@@ -73,8 +73,8 @@
 (defmacro low-nan-preserve ()
   (if (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) 1 0))
 
-(defvar *low-key* (make-usse-shade-key))
-(declaim (type usse-shade-key *low-key*))
+(defvar *low-key* (isa.usse:make-usse-shade-key))
+(declaim (type isa.usse:usse-shade-key *low-key*))
 
 (defun low-compile-code (addr count fragment)
   (declare (type u32 addr count fragment))
@@ -84,7 +84,7 @@
   (grvspv-compile-stage (if (= fragment 1) (gfx-code shade-stage fragment) (gfx-code shade-stage vertex))))
 
 (defun low-compile-gxp (addr stage key)
-  (declare (type u32 addr stage) (type usse-shade-key key))
+  (declare (type u32 addr stage) (type isa.usse:usse-shade-key key))
   (when (= (ussegrv-translate-graph *gs-iface* addr stage key) 0) (return-from low-compile-gxp 0))
   (setq *gs-use-iface* 1 *gs-harness* 0 *gs-sb-set* 1 *gs-sb-base* 0 *gs-sb-readonly* 1
         *gs-nan-preserve* (low-nan-preserve) *gs-denorm-preserve* 0)

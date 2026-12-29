@@ -82,6 +82,11 @@
 
 ;;; ---- VLDST ----------------------------------------------------------------------------------------
 
+(defun usse-vldst-bytes (insn)
+  "the bytes a VLDST moves"
+  (declare (type (unsigned-byte 64) insn))
+  (* (case (ldb (byte 2 36) insn) (0 4) (1 2) (otherwise 1)) (+ (ldb (byte 4 44) insn) 1)))
+
 (defun usse-ld-bank (o primattr)
   "VLDST's and SMP's destination bank: SA in the secondary program, PA with primattr, else the temporaries"
   (declare (type usse-ops o) (type (unsigned-byte 1) primattr))
