@@ -30,6 +30,9 @@
 ;;;;           signal, 8 an external call
 ;;;;   chanset the channel set connected to the CPU, #xFFFF none ([S370POP] 4-43; io.lisp): the CPU's one
 ;;;;           channel set, address 0, after a reset
+;;;;
+;;;; ESA/390 and z/Architecture:
+;;;;   dxc     the data-exception code of the last data exception (real location 147, [ZPOP] 6-17)
 
 (in-package :isa.s390)
 
@@ -70,7 +73,8 @@
   (cpuad 0 :type (unsigned-byte 16))
   (iopend 0 :type (unsigned-byte 8))
   (extpend 0 :type (unsigned-byte 8))
-  (chanset 0 :type (unsigned-byte 16)))
+  (chanset 0 :type (unsigned-byte 16))
+  (dxc 0 :type (unsigned-byte 8)))
 
 ;;; Program interruption codes (Principles of Operation, ch. 6) and control codes
 (defconstant +exc-none+ 0)
@@ -145,6 +149,17 @@
 
 (defmacro refuse (what)
   `(progn (setf (s390-refused cpu) ,what) (raise :not-described)))
+
+;; The AFP-register-control bit, bit 45 of CR0 (bit 13 of ESA/390's 32)
+(defmacro afp-on () '(= (bit-at (reg cr 0) 18) 1))
+
+;; A data exception with its code (DXC): also into byte 2 of the FPC when the AFP-register-control bit is one
+;; ([ZPOP] 6-17, 9-10)
+(defmacro data-exception (code)
+  `(let ((dxc ,code))
+     (setf (s390-dxc cpu) dxc)
+     (when (afp-on) (setf (s390-fpc cpu) (logior (logand (s390-fpc cpu) #xFFFF00FF) (ash dxc 8))))
+     (raise :data)))
 
 ;; Big-endian memory helpers for loaders and tests: the flat memory at absolute address A, never
 ;; through a machine's bus (bus.lisp), which translates and checks keys for the instructions only

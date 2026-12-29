@@ -525,7 +525,7 @@
 (defs390 risbg (:since :zarch) (:doc "Rotate Then Insert Selected Bits")
   (let ((r (s390-risbg-helper (g64 r1) (g64 r2) i3 i4 i2)))
     (set-g64 r1 r)
-    (set-cc (if (= r 0) 0 1))))
+    (set-cc (cond ((= r 0) 0) ((= (bit-at r 63) 1) 1) (t 2)))))
 (defs390 risbgn (:since :zarch) (:doc "Rotate Then Insert Selected Bits (no CC)")
   (set-g64 r1 (s390-risbg-helper (g64 r1) (g64 r2) i3 i4 i2)))
 

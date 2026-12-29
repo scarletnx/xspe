@@ -2,9 +2,11 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each model M generates M-DECODE16/32/48, M-EXECUTE16/32/48, M-STEP, M-RUN
-;;;; and M-START. An encoding present in the model's binutils table without
-;;;; semantics yet is registered as a refusal (+refused-undescribed+, stop 3);
-;;;; any bit pattern outside the table raises :illegal (+exc-operation+).
+;;;; and M-START. An encoding present in the model's binutils table whose body is
+;;;; for other architecture levels alone (its DEFS390's :since or :until) is no
+;;;; instruction of the model: an operation exception. One without semantics at
+;;;; any level is registered as a refusal (+refused-undescribed+, stop 3); any
+;;;; bit pattern outside the table raises :illegal (+exc-operation+).
 
 (in-package :isa.s390)
 
@@ -34,9 +36,11 @@
     `(progn
        ;; The S/370 model is a CPU without the optional facilities that are not described (dual address space, move
        ;; inverse, test block ...), and the encodings of later architectures are no instructions of it or the S/360: an
-       ;; operation exception ([S370POP] 6-23), by which a control program finds out what its CPU has.
+       ;; operation exception ([S370POP] 6-23), by which a control program finds out what its CPU has. So is an
+       ;; instruction that is described, but for other levels: S/370-XA has not what ESA/390 added.
        ,@(mapcar (lambda (x)
-                   (if (member (s390-model-prop m :arch) '(:s360 :s370))
+                   (if (or (member (s390-model-prop m :arch) '(:s360 :s370))
+                           (gethash (second x) *s390-described*))
                        `(definsn ,(first x) ,(second x) ,(third x) (:doc "not on this CPU: an operation exception")
                           (block s390-sem (raise :illegal) 0))
                        `(definsn ,(first x) ,(second x) ,(third x) (:doc "not described yet: refused")

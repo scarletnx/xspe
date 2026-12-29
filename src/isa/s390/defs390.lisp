@@ -23,6 +23,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *s390-encodings* nil "((name encoding len fmt cpu modes doc also) ...), last first")
   (defvar *s390-enc-by-name* (make-hash-table :test 'eq) "name -> encoding entry")
+  (defvar *s390-described* (make-hash-table :test 'eq) "name -> true when some architecture level has its body")
 
   (defun s390-encoding-entry (name)
     (gethash name *s390-enc-by-name*))
@@ -69,6 +70,8 @@
              (min-arch (or since (if (member :esa modes) :s360 :zarch)))
              (min-rank (s390-arch-rank min-arch)))
         `(progn
+           (eval-when (:compile-toplevel :load-toplevel :execute)
+             (setf (gethash ',name *s390-described*) t))
            ,@(loop for m in (s390-models)
                    when (and (>= (s390-arch-rank (s390-model-prop m :arch)) min-rank)
                              (or (null until)
