@@ -713,6 +713,7 @@ if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/grvwalk.lisp
         ${PROJECT_SOURCE_DIR}/src/core/grvcache.lisp)
     set(grvx64_unsafe_plans_in ${XSPE_CORE} ${grvx64_x86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${grvx64_grv_unsafe}
         ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp
