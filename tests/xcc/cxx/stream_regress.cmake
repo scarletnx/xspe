@@ -2683,5 +2683,123 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch11 expected exit 42, got ${st}")
         endif()
+
+        # Batch 12: concept conjunction partial-spec ordering, dependent base classes,
+        # nested template-class hidden-friend ADL across +s-param+, strict per-entity
+        # hidden-friend ADL, alignas(T*), and constexpr to_array/static operator()/discard.
+        file(WRITE "${OUT}/cxx_batch12.cpp" [=[
+// 1. Partial specialization requires-clause && conjunct subsumption
+template<class T> concept HasVal = requires { typename T::value_type; };
+template<class T> concept HasElem = requires { typename T::element_type; };
+template<class T, class U> concept SameAs = __is_same(T, U);
+template<class T> struct B12Traits {};
+template<class T> requires HasVal<T> && HasElem<T> && SameAs<typename T::value_type, typename T::element_type>
+struct B12Traits<T> { using type = typename T::value_type; static constexpr int pick = 1; };
+template<class T> requires HasVal<T> && HasElem<T>
+struct B12Traits<T> { static constexpr int pick = 2; };
+struct B12Both { using value_type = int; using element_type = int; };
+static_assert(B12Traits<B12Both>::pick == 1);
+static_assert(__is_same(B12Traits<B12Both>::type, int));
+
+// 2. Local struct with dependent base class is dependent in template definition
+struct B12PropBase { int v; };
+template<class T> struct B12PropData : B12PropBase { T* data() { return nullptr; } };
+bool b12_wrap(B12PropBase* b, int) { return b != nullptr; }
+template<class T>
+bool b12_wrap(B12PropBase* b, T*) {
+  struct Local : B12PropData<T> {} temp;
+  return b12_wrap(&temp, 0) && b != nullptr;
+}
+
+// 3. Nested classes of class template specialization find hidden friends via ADL
+namespace b12_ns {
+  template<class T> struct View {
+    struct Iter {
+      T x;
+      friend constexpr bool operator==(const Iter& a, const Iter& b) { return a.x == b.x; }
+    };
+    struct Sent {
+      T y;
+      friend constexpr bool operator==(const Iter& a, const Sent& b) { return a.x == b.y; }
+    };
+    constexpr Iter begin() const { return {3}; }
+    constexpr Sent end() const { return {3}; }
+  };
+}
+static_assert(b12_ns::View<int>{}.begin() == b12_ns::View<int>{}.end());
+
+// 4. Hidden friends of unrelated class C2 do not leak into C1's ADL via parameter type
+struct B12ViewA { int n; };
+struct B12Arr {
+  int n;
+  constexpr operator B12ViewA() const { return {n}; }
+  friend constexpr bool b12_eq(const B12Arr& a, const B12ViewA& b) { return a.n == b.n; }
+};
+struct B12OtherView {
+  int n;
+  constexpr B12OtherView(const B12Arr& a) : n(a.n) {}
+  friend constexpr bool b12_eq(const B12OtherView& a, const B12Arr& b) { return a.n == b.n; }
+};
+static_assert(b12_eq(B12Arr{5}, B12Arr{5}));
+
+// 5. alignas(void *) and alignas(alignof(void *))
+struct B12Hdr {
+  alignas(void *) char raw[8];
+  alignas(alignof(int *)) char raw2[8];
+};
+static_assert(alignof(B12Hdr) == alignof(void *));
+
+// 6. Constexpr empty CPO, static operator(), (void)++p, default-init array wrapper + defaulted operator=
+struct B12Elem {
+  int a;
+  int b;
+  constexpr bool operator<(const B12Elem& o) const { return a < o.a; }
+};
+template<class T, unsigned long N> struct B12ArrWrap { T elems[N]; };
+template<class T, unsigned long N>
+constexpr B12ArrWrap<T, N> b12_to_arr(const T (&src)[N]) {
+  B12ArrWrap<T, N> dst;
+  for (unsigned long i = 0; i < N; ++i) dst.elems[i] = src[i];
+  return dst;
+}
+struct B12Id {
+  template<class T> static constexpr T&& operator()(T&& x) { return static_cast<T&&>(x); }
+};
+struct B12SortedFn {
+  template<unsigned long N>
+  constexpr bool operator()(const B12ArrWrap<B12Elem, N>& w) const {
+    const B12Elem* first = w.elems;
+    const B12Elem* last = w.elems + N;
+    if (first == last) return true;
+    const B12Elem* next = first;
+    for (++next; next != last; first = next, (void)++next) {
+      if (B12Id{}(*next) < B12Id{}(*first)) return false;
+    }
+    return true;
+  }
+};
+inline constexpr B12SortedFn b12_is_sorted{};
+constexpr auto B12Table = b12_to_arr<B12Elem>({{1, 10}, {2, 20}, {3, 30}});
+static_assert(b12_is_sorted(B12Table));
+static_assert(B12Table.elems[2].b == 30);
+
+int main() {
+  B12PropBase pb{1};
+  int x = 0;
+  if (!b12_wrap(&pb, &x)) return 1;
+  b12_ns::View<int> v;
+  if (!(v.begin() == v.end())) return 2;
+  if (!b12_eq(B12Arr{7}, B12Arr{7})) return 3;
+  return B12Table.elems[2].b + (alignof(B12Hdr) == alignof(void *) ? 12 : 0); // 30 + 12 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch12.o"
+                        "${OUT}/cxx_batch12.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch12.o"
+                        -o "${OUT}/cxx_batch12" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch12" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch12 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

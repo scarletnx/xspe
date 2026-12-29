@@ -167,6 +167,7 @@
   (let ((k (tkind ty)))
     (declare (type (unsigned-byte 32) k))
     (cond ((or (= k +tk-tparam+) (= k +tk-dep+)) t)
+          ((= k +tk-class+) (cflag (ta ty) +cf-dep-base+))
           ((= k +tk-array+) (or (= (ta ty) +dep-bound+) (dependent-p (elem ty))))
           ((= k +tk-vector+) (dependent-p (elem ty)))
           ((= k +tk-complex+) (dependent-p (elem ty)))
@@ -2897,6 +2898,31 @@
       (when (/= (pl lp (* 2 i)) want) (return-from pack-args-compat-p nil)))
     t))
 
+(defun constraint-conjunct-count (e &optional (depth 0))
+  "number of normalized atomic && conjuncts in constraint expression E ([temp.constr.order])"
+  (declare (type (unsigned-byte 32) e depth))
+  (loop while (= (nk e) +n-paren-expr+) do (setq e (kid e 0)))
+  (cond
+    ((> depth 8) 1)
+    ((and (= (nk e) +n-binary+) (= (op-tk e) +k-ampamp+))
+     (+ (constraint-conjunct-count (kid e 0) depth)
+        (constraint-conjunct-count (kid e 1) depth)))
+    ((= (nk e) +n-qid+)
+     (let ((bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (res 1))
+       (declare (type (unsigned-byte 32) bad0 bt0 bs0 res))
+       (lookup-id e)
+       (let ((ce (if (= *bad* bad0) (found-one) 0)))
+         (declare (type (unsigned-byte 32) ce))
+         (when (and (= *bad* bad0) (/= ce 0) (= (ek ce) +e-concept+))
+           (let ((cbody (last-kid (last-kid (aref *en-node* ce)))))
+             (declare (type (unsigned-byte 32) cbody))
+             (with-saved-vars (*scope*)
+               (setq *scope* (aref *en-scope* ce))
+               (setq res (constraint-conjunct-count cbody (+ depth 1)))))))
+       (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0)
+       res))
+    (t 1)))
+
 (defun match-spec-node (ps-node args nargs out-scope &optional (tmpl 0))
   "try to match explicit or partial specialization PS-NODE against (ARGS, NARGS), binding any deduced
    params into OUT-SCOPE -> specificity score (> 0 on match, 0 on mismatch)"
@@ -3121,7 +3147,7 @@
                              (bty (if (/= be 0) (etype be) 0)))
                         (declare (type (unsigned-byte 32) sym be bty))
                         (if (and (/= bty 0) (tparam-constraint-ok-p (kid p 0) bty))
-                            (setq score (+ score 2))
+                            (setq score (+ score (* 2 (constraint-conjunct-count (kid p 0)))))
                             (progn
                               (setq req-ok 0)
                               (unless (and (/= *bad* bad1) (refusal-not-sfinae-p *bad*))
@@ -3131,7 +3157,7 @@
                          (declare (type (unsigned-byte 32) c))
                          (when (and (= req-ok 1) (= (nk c) +n-requires-clause+))
                            (if (requires-clause-ok-p c)
-                               (setq score (+ score 2))
+                               (setq score (+ score (* 2 (constraint-conjunct-count (kid c 0)))))
                                (progn
                                  (setq req-ok 0)
                                  (unless (and (/= *bad* bad1) (refusal-not-sfinae-p *bad*))

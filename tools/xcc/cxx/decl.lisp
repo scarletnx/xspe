@@ -62,7 +62,8 @@
   (+cf-polymorphic+ "class has a virtual function")
   (+cf-abstract+ "class has a pure virtual function")
   (+cf-user-dtor+ "a user-declared destructor exists")
-  (+cf-expl-dtor-nx+ "destructor carries an explicit noexcept/throw specifier"))
+  (+cf-expl-dtor-nx+ "destructor carries an explicit noexcept/throw specifier")
+  (+cf-dep-base+ "class has a dependent base class ([temp.dep.type]/8)"))
 
 (def-flag-ops *en-cflags* cflag set-cflag)
 
@@ -91,7 +92,7 @@
 (defconstant +acc-protected+ 1)
 (defconstant +acc-private+ 2)
 
-(defconstant +ent2-cap+ 786432)
+(defconstant +ent2-cap+ 1048576)
 (defarray8 *en-kind* +ent2-cap+)
 (defarray *en-sym* +ent2-cap+)
 (defarray *en-type* +ent2-cap+)

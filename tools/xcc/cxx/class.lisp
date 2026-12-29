@@ -342,7 +342,7 @@
       (t (let ((ty (if (/= dty 0) dty (type-name name))))
            (declare (type (unsigned-byte 32) ty))
            (cond ((/= *bad* 0))
-                 ((dependent-p ty))
+                 ((dependent-p ty) (set-cflag e +cf-dep-base+))
                  ((not (class-p ty)) (fail +r-not-class+ name))
                  ((or (= (ta ty) e) (not (ensure-complete-class (ta ty)))) (fail +r-incomplete-use+ name))
                  ((/= is-virt 0)
