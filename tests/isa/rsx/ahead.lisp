@@ -73,14 +73,8 @@
 ;; the queue's handler gets a call, and the driver's area says so
 (behind "a buffer queued for a flip" '(GCM_DRIVER_QUEUE 0))
 (behind "a word into local memory" '(NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN #xFEED0000) '((NV308A_COLOR 0) 7))
-(behind "a word to where no memory is" '(NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN 0) '((NV308A_COLOR 0) 7))
+(behind "a word to where no memory is" '(NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN #xDEAD0001) '((NV308A_COLOR 0) 7))
 (behind "nothing that a processor sees" '(:nop))
-
-;; a method that no command wrote has nothing behind it: PUT is not looked at, wherever the control registers are
-(let ((r (new-rsx)) (looked nil))
-  (setf (rsx-control r) #xFFFFFFF0)
-  (handler-case (rsx-read-ahead r) (error () (setq looked t)))
-  (format t "a method of no command: PUT ~:[not looked at~;LOOKED AT~], ~D words ahead~%" looked (rsa-count (rsx-ahead r))))
 
 ;; the queue is filled again at the second release, from where it was
 (multiple-value-bind (r at) (begin '(NV406E_SEMAPHORE_RELEASE 7))

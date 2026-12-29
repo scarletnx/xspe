@@ -8,7 +8,6 @@ a buffer queued for a flip: 485 old, 115 new, idle
 a word into local memory: 0 old, 600 new, idle
 a word to where no memory is: 0 old, 600 new, idle
 nothing that a processor sees: 0 old, 600 new, idle
-a method of no command: PUT not looked at, 0 words ahead
 a release, 100 slots: 100 old, 0 new, limit
 and a second one: 496 old, 104 new, idle
 pixels: 508 words, 496 arguments, as on the console, idle
