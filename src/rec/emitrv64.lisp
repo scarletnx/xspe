@@ -314,19 +314,11 @@
 
 (define-rec-link-helpers :write-from-at t)
 
-(defun rec-emit-link-probe (hit)
-  "call RV64 table probe stub; jump to HIT if entry in t0 (+rv64-ip0+) is nonzero"
-  (declare (type u32 hit))
-  (if (/= *rec-blk-key-hi* 0)
-      (progn
-        (rec-rv64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 29 (rec-pc-off))
-        (rec-mov-imm +rv64-ip0+ *rec-blk-key-hi*)
-        (rec-rv64-or 29 29 +rv64-ip0+)
-        (rec-mov-imm +rv64-ip0+ (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
-      (rec-mov-imm +rv64-ip0+ *rec-probe-stub*))
-  (rec-rv64-call-reg +rv64-ip0+)
-  (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ (wrap 64 (- hit *rec-pos*))))
-  nil)
+(define-rec-link-probe
+  :ctx rec-rv64-ctx :key 29 :ip0 +rv64-ip0+
+  :or-key (rec-rv64-or 29 29 +rv64-ip0+)
+  :call-stub (rec-rv64-call-reg +rv64-ip0+)
+  :bnz-hit (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ (wrap 64 (- hit *rec-pos*)))))
 
 (defun rec-emit-link (n cost)
   "RV64 linked block exit (2-way inline cache, direct post-prologue chain jump, optional table probe)"
@@ -370,10 +362,7 @@
 
 ;;; ---- scalar host protocol, exits, traps, seeds and calls --------------------------------------------
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-host-fp-reset-word () 0)
-  (defun rec-host-fp-mode-entry-bytes () 0))
-(defun rec-fp-reset-word () 0)
+(define-rec-no-fp-mode)
 
 (define-rec-scalar-host)
 (define-rec-block-exit +rv64-ret0+ rv64-skip)

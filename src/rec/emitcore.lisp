@@ -384,10 +384,12 @@
                                       load-u8 (load-hook load-u8) (load-len load-u8)
                                       bnz-u8 sub1-u32 load-left bgeu-u32
                                       load-entry add-base inc-probed zero-ret ret-insn
-                                      ibtc-probe ibtc-fill)
+                                      ibtc-probe-align ibtc-probe-tag ibtc-probe-budget
+                                      ibtc-probe-entry ibtc-hit-base
+                                      ibtc-fill-range ibtc-fill-align ibtc-fill-tag ibtc-fill-store)
   "define REC-PROBE-STUB-WRITE-AT: one host-neutral open-addressed Fibonacci hash table probe
-   over block.lisp's table with optional L1 IBTC fast path (:ibtc-probe / :ibtc-fill), acquire
-   tag ordering, hook/budget checks, and chain->probed count."
+   over block.lisp's table with optional L1 IBTC fast path, acquire tag ordering, hook/budget
+   checks, and chain->probed count."
   (let ((body
           `(progn
              ,@(when prelude (list prelude))
@@ -396,7 +398,22 @@
                (declare (type u32 loop found empty hooked unfit))
                ,(or load-key `(,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off)))
                (setq *rec-probe-stub-keyed-off* *rec-pos*)
-               ,@(when ibtc-probe `((when (/= ibtc 0) ,ibtc-probe)))
+               ,@(when ibtc-probe-tag
+                   `((when (/= ibtc 0)
+                       (let ((ibtc-miss0 0) (ibtc-miss1 0) (ibtc-miss2 0))
+                         (declare (type u32 ibtc-miss0 ibtc-miss1 ibtc-miss2))
+                         ,@(when ibtc-probe-align
+                             `((when (> shift 0)
+                                 (setq ibtc-miss0 ,ibtc-probe-align))))
+                         (setq ibtc-miss1 ,ibtc-probe-tag)
+                         (setq ibtc-miss2 ,ibtc-probe-budget)
+                         ,ibtc-probe-entry
+                         ,(or ibtc-hit-base `(progn (,load-imm ,tbl base) ,add-base))
+                         ,inc-probed
+                         ,ret-insn
+                         (unless (= ibtc-miss0 0) (rec-patch-rel32 ibtc-miss0))
+                         (rec-patch-rel32 ibtc-miss1)
+                         (rec-patch-rel32 ibtc-miss2)))))
                ,shr-key
                (,load-imm ,mul-reg #x9E3779B97F4A7C15)
                ,mul
@@ -420,7 +437,19 @@
                (setq unfit ,bgeu-u32)
                (,load-imm ,tbl entries)
                ,load-entry
-               ,@(when ibtc-fill `((when (/= ibtc 0) ,ibtc-fill)))
+               ,@(when ibtc-fill-store
+                   `((when (/= ibtc 0)
+                       (let ((skip-fill0 0) (skip-fill1 0) (skip-fill2 0))
+                         (declare (type u32 skip-fill0 skip-fill1 skip-fill2))
+                         (setq skip-fill1 ,ibtc-fill-range)
+                         ,@(when ibtc-fill-align
+                             `((when (> shift 0)
+                                 (setq skip-fill0 ,ibtc-fill-align))))
+                         (setq skip-fill2 ,ibtc-fill-tag)
+                         ,ibtc-fill-store
+                         (unless (= skip-fill0 0) (rec-patch-rel32 skip-fill0))
+                         (rec-patch-rel32 skip-fill1)
+                         (rec-patch-rel32 skip-fill2)))))
                (,load-imm ,tbl base)
                ,add-base
                ,inc-probed
@@ -438,6 +467,59 @@
        (declare (type u64 tags entries lens hooks base ibtc) (type u8 shift bits)
                 (ignorable ,@(if wrap '(tags entries lens hooks base shift bits ibtc) '(ibtc))))
        ,(if wrap `(,wrap ,body) body))))
+
+(defmacro define-rec-link-probe (&key ctx key ip0 (load-imm 'rec-mov-imm) or-key
+                                      load-pc lcode-p after-stub-addr call-stub bnz-hit)
+  "define REC-EMIT-LINK-PROBE: load keyed/unkeyed probe stub address (supporting lcode fast-table
+   stub when LCODE-P is true), call it, and branch to HIT when the returned entry is nonzero"
+  (let ((key-cond (if lcode-p
+                      '(and (= *rec-cell-per-inst* 0) (/= *rec-blk-key-hi* 0))
+                      '(/= *rec-blk-key-hi* 0)))
+        (stub-addr (if lcode-p
+                       '(if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*)
+                       '*rec-probe-stub*)))
+    `(defun rec-emit-link-probe (hit)
+       "call host table probe stub; branch to HIT if returned entry is nonzero"
+       (declare (type u32 hit))
+       (if ,key-cond
+           (progn
+             ,(or load-pc `(,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off)))
+             (,load-imm ,ip0 *rec-blk-key-hi*)
+             ,or-key
+             (,load-imm ,ip0 (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
+           (,load-imm ,ip0 ,stub-addr))
+       ,@(when after-stub-addr (list after-stub-addr))
+       ,call-stub
+       ,bnz-hit
+       nil)))
+
+(defmacro define-rec-no-fp-mode (&key mode-load)
+  "define host FP-mode hooks for hosts with fixed reset FP state (no per-block FP mode switching)"
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (defun rec-host-fp-reset-word () 0)
+       (defun rec-host-fp-mode-entry-bytes () 0))
+     (defun rec-fp-reset-word () 0)
+     ,@(when mode-load
+         '((defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)))))
+
+(defmacro define-rec-slot8-guards (&key (wrap 'progn) slot8-nz load-neg8 and-mask load-stat or-imm test-nz)
+  "define REC-GUARD-SLOT8 and REC-GUARD-SLOT8-MASK-OR-IMM link-guard helpers"
+  `(progn
+     (defun rec-guard-slot8 (off)
+       "link guard that branches out when the 8-bit slot at OFF is nonzero -> where that branch ends"
+       (declare (type u32 off) (ignorable off))
+       (,wrap ,slot8-nz))
+
+     (defun rec-guard-slot8-mask-or-imm (off8 off-mask off-stat imm)
+       "link guard that branches out when the boolean (0/1) 8-bit slot at OFF8 is nonzero AND
+        (slot32[OFF-MASK] & (slot32[OFF-STAT] | IMM)) != 0 -> where that branch ends"
+       (declare (type u32 off8 off-mask off-stat imm) (ignorable off8 off-mask off-stat imm))
+       (,wrap ,load-neg8
+              ,and-mask
+              ,load-stat
+              (when (/= imm 0) ,or-imm)
+              ,test-nz))))
 
 (defmacro define-rec-lcode-probe-stub (&key tbl (load-imm 'rec-mov-imm) wrap prelude
                                             load-pc-masked compute-f check-ftag

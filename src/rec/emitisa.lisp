@@ -525,10 +525,7 @@
 
 ;;; ---- scalar host protocol, exits, traps, seeds and calls --------------------------------------------
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-host-fp-reset-word () 0)
-  (defun rec-host-fp-mode-entry-bytes () 0))
-(defun rec-fp-reset-word () 0)
+(define-rec-no-fp-mode)
 
 (define-rec-scalar-host)
 (define-rec-block-exit +isa-ret0+ isa-skip)
