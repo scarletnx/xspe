@@ -562,7 +562,8 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 					sv_push(&j->cmd_argv, xstrdup(jargs->v[++k]));
 			} else if (!strcmp(a, "--time") || !strcmp(a, "--gc-stats") || !strcmp(a, "--indep-debug") ||
 				   !strcmp(a, "--recognise") || !strcmp(a, "--multi-target") ||
-				   !strcmp(a, "--plan-debug") || !strcmp(a, "--gpu-plan") || !strcmp(a, "--gpu-stats")) {
+				   !strcmp(a, "--plan-debug") || !strcmp(a, "--gpu-plan") || !strcmp(a, "--gpu-stats") ||
+				   !strcmp(a, "--emit-parts-stable") || !strcmp(a, "--no-inline-shared")) {
 				sv_push(&j->cmd_argv, xstrdup(a));
 			}
 		}
@@ -589,7 +590,7 @@ static int exec_job_action(const mux_job *j)
 		return 0;
 	}
 	if (j->mode == MMODE_EMIT) {
-		FILE *out = fopen(worker_is_child() ? MUX_NULL_DEV : j->outp, "w");
+		FILE *out = worker_is_child() ? fopen(MUX_NULL_DEV, "w") : ctil_tmpfile();
 		uint64_t t0;
 		if (!out) {
 			fprintf(stderr, "ctil: cannot write %s\n", j->outp);
@@ -601,7 +602,13 @@ static int exec_job_action(const mux_job *j)
 		ctil_opt.emit_out_path = NULL;
 		if (ctil_time_on)
 			ctil_time_note("lower", j->outp, ctil_now_us() - t0);
-		if (fclose(out) != 0) {
+		if (!worker_is_child()) {
+			int wrc = ctil_write_tmp_if_changed(out, j->outp);
+			if (fclose(out) != 0 || wrc != 0) {
+				fprintf(stderr, "ctil: cannot write %s\n", j->outp);
+				return 1;
+			}
+		} else if (fclose(out) != 0) {
 			fprintf(stderr, "ctil: cannot write %s\n", j->outp);
 			return 1;
 		}
@@ -1422,7 +1429,8 @@ int ctil_mux_run(int argc, char **argv)
 		} else if (i < argc && (!strcmp(argv[i], "--time") || !strcmp(argv[i], "--gc-stats") ||
 					!strcmp(argv[i], "--indep-debug") || !strcmp(argv[i], "--recognise") ||
 					!strcmp(argv[i], "--multi-target") || !strcmp(argv[i], "--plan-debug") ||
-					!strcmp(argv[i], "--gpu-plan") || !strcmp(argv[i], "--gpu-stats"))) {
+					!strcmp(argv[i], "--gpu-plan") || !strcmp(argv[i], "--gpu-stats") ||
+					!strcmp(argv[i], "--emit-parts-stable") || !strcmp(argv[i], "--no-inline-shared"))) {
 			sv_push(&global_opts, argv[i]);
 			i++;
 		} else

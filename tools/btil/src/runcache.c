@@ -764,8 +764,7 @@ static void unpack_emitted(const char *out, const unsigned char *p, size_t n, co
 	int nparts = (int)ctil_opt.emit_parts;
 	int has_host_h = ctil_opt.emit_host_h != NULL;
 	if (nparts <= 1 && !has_host_h) {
-		FILE *f = fopen(out, "wb");
-		if (!f || fwrite(p, 1, n, f) != n || fclose(f) != 0)
+		if (ctil_write_if_changed(out, p, n) != 0)
 			die("cannot write %s as the run cache's %s has it", out, run_path);
 		return;
 	}
@@ -778,7 +777,6 @@ static void unpack_emitted(const char *out, const unsigned char *p, size_t n, co
 		for (i = 0; i < nfiles; i++) {
 			uint64_t flen;
 			const char *dst;
-			FILE *f;
 			if (off + 8 > n)
 				die("the run cache's %s is truncated: remove it%s", run_path, "");
 			flen = get_le64(p + off);
@@ -793,8 +791,7 @@ static void unpack_emitted(const char *out, const unsigned char *p, size_t n, co
 				ctil_part_path(out, i - (has_host_h ? 1 : 0) - 1, pbuf, sizeof pbuf);
 				dst = pbuf;
 			}
-			f = fopen(dst, "wb");
-			if (!f || (flen && fwrite(p + off, 1, (size_t)flen, f) != (size_t)flen) || fclose(f) != 0)
+			if (ctil_write_if_changed(dst, p + off, (size_t)flen) != 0)
 				die("cannot write %s as the run cache's %s has it", dst, run_path);
 			off += (size_t)flen;
 		}

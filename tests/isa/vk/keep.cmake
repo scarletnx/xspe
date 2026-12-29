@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part of limits.cmake's PART=spec: when the build asks vulkaninfo again (cmake/vkkeep.cmake). A stand-in
+# vulkaninfo gives limits.cmake's device and counts its calls: not asked while nothing changed; asked
+# after another driver library, another manifest, another setting of the driver, an output that is gone
+# or edited, another argument, and every time where the driver cannot be told.
+if(NOT EXISTS /proc/sys/kernel/osrelease)
+    return()
+endif()
+set(k ${OUT}/keep)
+file(REMOVE_RECURSE ${k})
+file(MAKE_DIRECTORY ${k}/gen)
+file(WRITE ${k}/vulkaninfo "#!/bin/sh
+echo asked >> ${k}/calls
+cp ${OUT}/opt12/dev.json vulkaninfo.json
+")
+file(CHMOD ${k}/vulkaninfo PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+file(WRITE ${k}/libdriver.so.1 "one")
+file(WRITE ${k}/icd.json "{\"ICD\": {\"library_path\": \"./libdriver.so.1\", \"api_version\": \"1.3.0\"}}\n")
+set(keep_failed "")
+# WANT: 1 when this run must ask vulkaninfo, 0 when not; ARGN: words before cmake's own (a changed environment)
+macro(keep_run what want api)
+    file(WRITE ${k}/calls "")
+    execute_process(COMMAND ${ARGN} ${CMAKE_COMMAND} -DKEEP=ON -DMODE=device -DSPEC=${SPEC} -DAPI=${api} -DPREFIX=${PREFIX}
+        -DVULKANINFO=${k}/vulkaninfo -DGPU=0 -DICD=${k}/icd.json -DOUT=${k}/gen -P ${VKDEVICE}
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    file(STRINGS ${k}/calls calls)
+    list(LENGTH calls n)
+    if(NOT rc EQUAL 0 OR NOT n EQUAL ${want} OR NOT EXISTS ${k}/gen/vklimits.h)
+        string(APPEND keep_failed "\n  ${what}: vulkaninfo asked ${n} times, wanted ${want} (exit ${rc}) ${e}")
+    endif()
+endmacro()
+keep_run("the first run" 1 ${API})
+keep_run("nothing changed" 0 ${API})
+file(WRITE ${k}/libdriver.so.1 "another")
+keep_run("another driver library" 1 ${API})
+keep_run("the same library again" 0 ${API})
+file(WRITE ${k}/icd.json "{\"ICD\": {\"library_path\": \"./libdriver.so.1\", \"api_version\": \"1.3.1\"}}\n")
+keep_run("another manifest" 1 ${API})
+keep_run("a driver's variable" 1 ${API} ${CMAKE_COMMAND} -E env RADV_DEBUG=llvm)
+keep_run("without it again" 1 ${API})
+keep_run("two of a driver's variables" 1 ${API} env MESA_ONE=1 RADV_TWO=2)
+keep_run("the two in another order" 0 ${API} env RADV_TWO=2 MESA_ONE=1)
+keep_run("without the two" 1 ${API})
+file(APPEND ${k}/gen/vklimits.h "/* edited */\n")
+keep_run("an output edited" 1 ${API})
+file(READ ${k}/gen/vklimits.h h)
+if(h MATCHES "edited")
+    string(APPEND keep_failed "\n  the edited output was not written again")
+endif()
+file(REMOVE ${k}/gen/vkformats.lisp)
+keep_run("an output gone" 1 ${API})
+keep_run("another argument" 1 1.2)
+file(REMOVE ${k}/libdriver.so.1)
+keep_run("a library that is not there" 1 1.2)
+keep_run("a library that is not there, again" 1 1.2)
+if(keep_failed)
+    message(FATAL_ERROR "cmake/vkkeep.cmake:${keep_failed}")
+endif()

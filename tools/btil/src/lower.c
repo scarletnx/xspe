@@ -15806,7 +15806,7 @@ static void pfx_add(FILE *dst, unsigned char *outbuf, size_t *outn, const void *
 /* a temporary file that goes with its last close: in TMPDIR where that is set, for tmpfile() takes /tmp alone, which
  * a quota or a small tmpfs may not let hold a kit's C. A folder of its own holds it for a moment: mkdtemp takes no
  * name that is there already, and xcc's library, by which ctil is built too, has it and no mkstemp */
-static FILE *ctil_tmpfile(void)
+FILE *ctil_tmpfile(void)
 {
 #ifndef _WIN32
 	const char *dir = getenv("TMPDIR");
@@ -15924,9 +15924,72 @@ static const char *spec_proto_nostatic(const spec *s)
 
 static int spec_is_inline_part(const spec *s)
 {
+	if (ctil_opt.no_inline_shared)
+		return 0;
 	return !s->par && s->code && spec_sec_attr(s)[0] == '\0' &&
 	       strlen(s->code) <= 256 && strstr(s->code, "static ") == NULL &&
 	       strstr(s->code, "__attribute__") == NULL;
+}
+
+static uint64_t fnv1a_str(const char *s)
+{
+	uint64_t h = 14695981039346656037ULL;
+	for (; *s; s++) {
+		h ^= (unsigned char)*s;
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+static int spec_cname_cmp(const void *a, const void *b)
+{
+	const spec *sa = *(const spec *const *)a;
+	const spec *sb = *(const spec *const *)b;
+	return strcmp(sa->cname, sb->cname);
+}
+
+static void emit_pfx_buf_write_if_changed(const char *src, size_t len, sbuf *pfx_buf, const char *path)
+{
+	const unsigned char *p = (const unsigned char *)src;
+	const unsigned char *end = p + len;
+	const unsigned char *hit;
+	size_t plen = strlen(ctil_prefix);
+	pfx_buf->n = 0;
+	while ((hit = memchr(p, (unsigned char)PFX[0], (size_t)(end - p))) != NULL) {
+		if (hit > p)
+			sb_addn(pfx_buf, (const char *)p, (size_t)(hit - p));
+		sb_addn(pfx_buf, ctil_prefix, plen);
+		sb_addn(pfx_buf, "_", 1);
+		p = hit + 1;
+	}
+	if (end > p)
+		sb_addn(pfx_buf, (const char *)p, (size_t)(end - p));
+	if (ctil_write_if_changed(path, pfx_buf->p ? pfx_buf->p : "", pfx_buf->n) != 0)
+		ctil_error(ABSENT, "cannot write %s", path);
+}
+
+static void emit_pfx_write_if_changed(FILE *src, const char *path)
+{
+	long sz;
+	size_t n;
+	char *buf;
+	sbuf pfx_buf = {0, 0, 0};
+	if (fflush(src) != 0 || ferror(src) || fseek(src, 0, SEEK_END) != 0 || (sz = ftell(src)) < 0) {
+		fclose(src);
+		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+	}
+	rewind(src);
+	n = (size_t)sz;
+	buf = malloc(n ? n : 1);
+	if (!buf || (n && fread(buf, 1, n, src) != n)) {
+		free(buf);
+		fclose(src);
+		ctil_error(ABSENT, "cannot read temporary file for %s", path);
+	}
+	fclose(src);
+	emit_pfx_buf_write_if_changed(buf, n, &pfx_buf, path);
+	free(buf);
+	free(pfx_buf.p);
 }
 
 static int gvar_has_tls(void)
@@ -16033,7 +16096,7 @@ static void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *sto
 
 static void emit_host_header(const char *path)
 {
-	FILE *tmp = ctil_tmpfile(), *hf;
+	FILE *tmp = ctil_tmpfile();
 	gvar *g;
 	if (!tmp)
 		ctil_error(ABSENT, "cannot make a temporary file");
@@ -16077,15 +16140,7 @@ static void emit_host_header(const char *path)
 		}
 	}
 	fprintf(tmp, "\n#endif\n");
-	hf = fopen(path, "wb");
-	if (!hf) {
-		fclose(tmp);
-		ctil_error(ABSENT, "cannot write %s", path);
-	}
-	emit_pfx_copy(tmp, hf);
-	fclose(tmp);
-	if (fclose(hf) != 0)
-		ctil_error(ABSENT, "cannot write %s", path);
+	emit_pfx_write_if_changed(tmp, path);
 }
 
 /* the global G defined, STORAGE its class; what GINIT gets sets a large one to its zeros */
@@ -16489,9 +16544,9 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		int nparts = (int)ctil_opt.emit_parts;
 		char sh_path[4096], part_path[4096];
 		const char *sh_base;
-		FILE *tmp, *shf;
-		size_t nspecs = 0, total_bytes = 0, i;
-		spec **sarr;
+		FILE *tmp;
+		size_t nall = 0, nspecs = 0, total_bytes = 0, i;
+		spec **all_sarr = NULL, **sarr;
 		size_t *sbytes;
 		size_t pstart[64], pend[64];
 		int p;
@@ -16500,6 +16555,17 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		for (i = 0; sh_path[i]; i++)
 			if (sh_path[i] == '/' || sh_path[i] == '\\')
 				sh_base = sh_path + i + 1;
+		if (ctil_opt.emit_parts_stable) {
+			for (s = specs; s; s = s->next)
+				nall++;
+			all_sarr = malloc((nall ? nall : 1) * sizeof(spec *));
+			if (!all_sarr)
+				ctil_error(ABSENT, "no memory for the parts' functions");
+			for (i = 0, s = specs; s; s = s->next)
+				all_sarr[i++] = s;
+			if (nall > 1)
+				qsort(all_sarr, nall, sizeof(spec *), spec_cname_cmp);
+		}
 		/* 1. Shared header: preamble, CTIL_PART_VIS, structs, wprotos, extern spec protos, extern gvars */
 		tmp = ctil_tmpfile();
 		if (!tmp)
@@ -16511,11 +16577,21 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		fputs(structs_out.p ? structs_out.p : "", tmp);
 		fputs(wprotos.p ? wprotos.p : "", tmp);
 		free(wprotos.p);
-		for (s = specs; s; s = s->next) {
-			if (spec_is_inline_part(s))
-				fprintf(tmp, "static inline %s;\n", spec_proto_nostatic(s));
-			else
-				fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", spec_sec_attr(s), spec_proto_nostatic(s));
+		if (all_sarr) {
+			for (i = 0; i < nall; i++) {
+				s = all_sarr[i];
+				if (spec_is_inline_part(s))
+					fprintf(tmp, "static inline %s;\n", spec_proto_nostatic(s));
+				else
+					fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", spec_sec_attr(s), spec_proto_nostatic(s));
+			}
+		} else {
+			for (s = specs; s; s = s->next) {
+				if (spec_is_inline_part(s))
+					fprintf(tmp, "static inline %s;\n", spec_proto_nostatic(s));
+				else
+					fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", spec_sec_attr(s), spec_proto_nostatic(s));
+			}
 		}
 		fprintf(tmp, "\n");
 		for (g = gvars; g; g = g->next) {
@@ -16559,58 +16635,88 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 				"#endif\n");
 		}
 		fprintf(tmp, "\n");
-		for (s = specs; s; s = s->next) {
-			if (spec_is_inline_part(s))
-				fprintf(tmp, "static inline %s\n{\n%s}\n\n", spec_proto_nostatic(s), s->code);
+		if (all_sarr) {
+			for (i = 0; i < nall; i++) {
+				s = all_sarr[i];
+				if (spec_is_inline_part(s))
+					fprintf(tmp, "static inline %s\n{\n%s}\n\n", spec_proto_nostatic(s), s->code);
+			}
+		} else {
+			for (s = specs; s; s = s->next) {
+				if (spec_is_inline_part(s))
+					fprintf(tmp, "static inline %s\n{\n%s}\n\n", spec_proto_nostatic(s), s->code);
+			}
 		}
-		shf = fopen(sh_path, "wb");
-		if (!shf) {
-			fclose(tmp);
-			ctil_error(ABSENT, "cannot write %s", sh_path);
-		}
-		emit_pfx_copy(tmp, shf);
-		fclose(tmp);
-		if (fclose(shf) != 0)
-			ctil_error(ABSENT, "cannot write %s", sh_path);
-		/* 2. Partition non-inline specs into N contiguous byte-balanced slices (preserving DFS call locality) */
+		emit_pfx_write_if_changed(tmp, sh_path);
+		/* 2. Partition non-inline specs: stable cname hash into parts 1..N-1 (--emit-parts-stable),
+		 *    or N contiguous byte-balanced slices preserving DFS call locality (default) */
 		for (s = specs; s; s = s->next) {
 			if (!spec_is_inline_part(s))
 				nspecs++;
 		}
 		sarr = malloc((nspecs ? nspecs : 1) * sizeof(spec *));
 		sbytes = malloc((nspecs ? nspecs : 1) * sizeof(size_t));
-		for (i = 0, s = specs; s; s = s->next) {
-			if (spec_is_inline_part(s))
-				continue;
-			sarr[i] = s;
-			sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
-			total_bytes += sbytes[i];
-			i++;
-		}
-		{
-			size_t cur = 0, rem_bytes = total_bytes;
-			for (p = 0; p < nparts; p++) {
-				pstart[p] = cur;
-				if (p == nparts - 1) {
-					cur = nspecs;
-				} else if (cur < nspecs) {
-					size_t target = rem_bytes / (size_t)(nparts - p);
-					size_t acc = 0;
-					while (cur < nspecs) {
-						size_t sz = sbytes[cur];
-						if (acc > 0 && acc + sz > target &&
-						    (acc + sz - target) > (target - acc))
-							break;
-						acc += sz;
-						cur++;
-						if (acc >= target)
-							break;
+		if (ctil_opt.emit_parts_stable) {
+			size_t pcnt[64], ppos[64];
+			int fn_parts = nparts - 1;
+			memset(pcnt, 0, sizeof pcnt);
+			for (i = 0; i < nall; i++) {
+				s = all_sarr[i];
+				if (spec_is_inline_part(s))
+					continue;
+				p = 1 + (int)(fnv1a_str(s->cname) % (uint64_t)fn_parts);
+				pcnt[p]++;
+			}
+			pstart[0] = 0;
+			pend[0] = 0;
+			ppos[0] = 0;
+			for (p = 1; p < nparts; p++) {
+				pstart[p] = pend[p - 1];
+				pend[p] = pstart[p] + pcnt[p];
+				ppos[p] = pstart[p];
+			}
+			for (i = 0; i < nall; i++) {
+				s = all_sarr[i];
+				if (spec_is_inline_part(s))
+					continue;
+				p = 1 + (int)(fnv1a_str(s->cname) % (uint64_t)fn_parts);
+				sarr[ppos[p]++] = s;
+			}
+		} else {
+			for (i = 0, s = specs; s; s = s->next) {
+				if (spec_is_inline_part(s))
+					continue;
+				sarr[i] = s;
+				sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
+				total_bytes += sbytes[i];
+				i++;
+			}
+			{
+				size_t cur = 0, rem_bytes = total_bytes;
+				for (p = 0; p < nparts; p++) {
+					pstart[p] = cur;
+					if (p == nparts - 1) {
+						cur = nspecs;
+					} else if (cur < nspecs) {
+						size_t target = rem_bytes / (size_t)(nparts - p);
+						size_t acc = 0;
+						while (cur < nspecs) {
+							size_t sz = sbytes[cur];
+							if (acc > 0 && acc + sz > target &&
+							    (acc + sz - target) > (target - acc))
+								break;
+							acc += sz;
+							cur++;
+							if (acc >= target)
+								break;
+						}
+						rem_bytes = acc < rem_bytes ? rem_bytes - acc : 0;
 					}
-					rem_bytes = acc < rem_bytes ? rem_bytes - acc : 0;
+					pend[p] = cur;
 				}
-				pend[p] = cur;
 			}
 		}
+		free(all_sarr);
 		/* 3. Part 0 (out): gvars, part0_defs, ctil_globals_init, emit_state, slice 0 of specs, wrappers */
 		tmp = ctil_tmpfile();
 		if (!tmp)
@@ -16637,34 +16743,35 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		free(wrappers.p);
 		emit_pfx_copy(tmp, out);
 		fclose(tmp);
-		/* 4. Parts 1..N-1: <stem>_p<p>.c */
-		for (p = 1; p < nparts; p++) {
-			FILE *pf;
-			ctil_part_path(ctil_opt.emit_out_path, p, part_path, sizeof part_path);
-			tmp = ctil_tmpfile();
-			if (!tmp)
-				ctil_error(ABSENT, "cannot make a temporary file");
-			fprintf(tmp, "/* Generated by ctil from the description (part %d of %d). Do not edit. */\n", p, nparts);
-			fprintf(tmp, "#include \"%s\"\n\n", sh_base);
-			if (pstart[p] == pend[p]) {
-				fprintf(tmp, "typedef int ctil_empty_part_%d_;\n", p);
-			} else {
-				for (i = pstart[p]; i < pend[p]; i++) {
-					spec *sp = sarr[i];
-					if (sp->par)
-						fputs(sp->par, tmp);
-					fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n%s}\n\n", spec_sec_attr(sp), spec_proto_nostatic(sp), sp->code);
+		/* 4. Parts 1..N-1: <stem>_p<p>.c (assembled in-memory, no temp files) */
+		{
+			sbuf part_buf = {0, 0, 0}, pfx_buf = {0, 0, 0};
+			for (p = 1; p < nparts; p++) {
+				ctil_part_path(ctil_opt.emit_out_path, p, part_path, sizeof part_path);
+				part_buf.n = 0;
+				sb_printf(&part_buf,
+					  "/* Generated by ctil from the description (part %d of %d). Do not edit. */\n",
+					  p, nparts);
+				sb_printf(&part_buf, "#include \"%s\"\n\n", sh_base);
+				if (pstart[p] == pend[p]) {
+					sb_printf(&part_buf, "typedef int ctil_empty_part_%d_;\n", p);
+				} else {
+					for (i = pstart[p]; i < pend[p]; i++) {
+						spec *sp = sarr[i];
+						if (sp->par)
+							sb_add(&part_buf, sp->par);
+						sb_add(&part_buf, "CTIL_PART_VIS ");
+						sb_add(&part_buf, spec_sec_attr(sp));
+						sb_add(&part_buf, spec_proto_nostatic(sp));
+						sb_add(&part_buf, "\n{\n");
+						sb_add(&part_buf, sp->code);
+						sb_add(&part_buf, "}\n\n");
+					}
 				}
+				emit_pfx_buf_write_if_changed(part_buf.p, part_buf.n, &pfx_buf, part_path);
 			}
-			pf = fopen(part_path, "wb");
-			if (!pf) {
-				fclose(tmp);
-				ctil_error(ABSENT, "cannot write %s", part_path);
-			}
-			emit_pfx_copy(tmp, pf);
-			fclose(tmp);
-			if (fclose(pf) != 0)
-				ctil_error(ABSENT, "cannot write %s", part_path);
+			free(part_buf.p);
+			free(pfx_buf.p);
 		}
 		free(sarr);
 		free(sbytes);
