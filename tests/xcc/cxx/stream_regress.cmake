@@ -4378,6 +4378,13 @@ template<class E> int set_info(const E &e, const InfoA &a) { return e.x + a.v; }
 template<class A, class B> struct NormIt { int v; };
 template<class T> int niter(T) { return 99; }
 template<class A, class B> int niter(NormIt<A, B> x) { return x.v; }
+template<class Clock, class Dur> struct TP {
+    static_assert(sizeof(typename Clock::tag) > 0);
+    int v;
+};
+struct SteadyClock { using tag = int; };
+template<class C, class D> int to_clk(const TP<C, D> &) { return 99; }
+template<class D> int to_clk(const TP<SteadyClock, D> &x) { return x.v; }
 struct Exc { int x; };
 struct Arr4 { int a[4]; };
 inline constexpr Arr4 g_arr = []() constexpr {
@@ -4416,7 +4423,7 @@ int main() {
     r += dev.walk(2, [](int a) { return a; }, [](int a) { return a + 1; }); // 3 + 2 + 3 = 8 -> 39
     b33_po::Exc ex{1};
     r += b33_po::set_info(ex, b33_po::InfoA{1});   // 1 + 1 = 2 -> 41
-    r += b33_po::niter(b33_po::NormIt<int, int>{0}) + b33_po::g_arr.a[0]; // 0 + 1 = 1 -> 42
+    r += b33_po::niter(b33_po::NormIt<int, int>{0}) + b33_po::to_clk(b33_po::TP<b33_po::SteadyClock, int>{0}) + b33_po::g_arr.a[0]; // 0 + 0 + 1 = 1 -> 42
     return r;
 }
 ]=])
