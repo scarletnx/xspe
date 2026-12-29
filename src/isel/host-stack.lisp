@@ -15,12 +15,13 @@
             stack-operands stack-tile stack-tiles stack-tile-of
             stack-moves stack-host stack-guest-result))
 
-  (defun stack-host-spec (&key package (sp "SP") bases (default-width 32))
+  (defun stack-host-spec (&key package (sp "SP") bases (default-width 32) stacks)
     "Create a stack-host descriptor with its own per-ISA tile caches."
     (list :package package
           :sp sp
           :bases bases
           :default-width default-width
+          :stacks stacks
           :tiles (make-hash-table :test 'eq)
           :tile-index (make-hash-table :test 'eq)))
 
@@ -180,12 +181,127 @@
                 :pops (count-if (lambda (r) (char= (char (symbol-name r) 0) #\S)) regs)
                 :delta delta)))))
 
+  ;;; ---- byte stacks --------------------------------------------------------------------------------
+  ;; A machine whose stacks are bytes of a memory (SPEC's :stacks ((sp-register base-constant) ...)): a value
+  ;; is one byte, or two with the high one below. The writes are read as bytes at offsets from the stack
+  ;; pointer before the instruction. A tile is an instruction whose only effect is one new value on top of one
+  ;; stack, computed from that stack's bytes and the word's fields. The offsets wrap at the pointer's 8 bits.
+
+  (defun stack-byte-offset (x sp)
+    "K when X is SP + K mod 256 (SP the pointer register's name), else nil"
+    (cond ((stack-rf-p x sp) 0)
+          ((and (consp x) (eq (car x) 'wrap) (eql (second x) 8)) (stack-byte-offset (third x) sp))
+          ((and (consp x) (member (car x) '(+ -)) (= (length x) 3) (integerp (third x)))
+           (let ((k (stack-byte-offset (second x) sp)))
+             (and k (funcall (if (eq (car x) '+) #'+ #'-) k (third x)))))))
+
+  (defun stack-byte-address (a sp base)
+    "the offset of address A in the stack at BASE (a constant's name) with pointer SP, else nil"
+    (let ((y (if (and (consp a) (eq (car a) 'wrap)) (third a) a)))
+      (and (consp y) (eq (car y) '+) (= (length y) 3) (symbolp (second y)) (string= (symbol-name (second y)) base)
+           (stack-byte-offset (third y) sp))))
+
+  (defun stack-byte-operands (x sp base)
+    "X with its reads of the stack's bytes made operands: -> the expression and ((name width offset) ...),
+     deepest first; :no when X reads any other memory"
+    (let ((found nil) (other nil))
+      (labels ((byte-at (y)
+                 (and (consp y) (eq (car y) 'mem-read) (eql (second y) 8) (stack-byte-address (third y) sp base)))
+               (operand (width off)
+                 (let ((hit (find-if (lambda (o) (and (= (second o) width) (= (third o) off))) found)))
+                   (unless hit
+                     (setq hit (list (intern (format nil "S~D~:[~;W~]" (- off) (= width 16)) :isel) width off))
+                     (push hit found))
+                   (list :reg (first hit))))
+               (walk (y)
+                 (cond ((atom y) y)
+                       ((eq (car y) 'quote) y)
+                       ((and (eq (car y) 'logior) (= (length y) 3) (consp (second y)) (eq (car (second y)) 'ash)
+                             (eql (third (second y)) 8) (byte-at (second (second y))) (byte-at (third y))
+                             (= (byte-at (third y)) (1+ (byte-at (second (second y))))))
+                        (operand 16 (byte-at (second (second y)))))
+                       ((byte-at y) (operand 8 (byte-at y)))
+                       ((eq (car y) 'mem-read) (setq other t) y)
+                       (t (mapcar #'walk y)))))
+        (let ((e (walk x)))
+          (if other :no (values e (sort found #'< :key #'third)))))))
+
+  (defun stack-byte-unwrap (x)
+    (if (and (consp x) (eq (car x) 'wrap) (eql (second x) 8)) (third x) x))
+
+  (defun stack-byte-result (spec w)
+    "the value writes W push: -> (stack-name base expression width delta), or nil when W is anything but one
+     new value of one or two bytes on top of one stack"
+    (let ((stacks (getf spec :stacks)) (stack nil) (delta nil) (bytes nil))
+      (dolist (x w)                     ; latest first: the first write of a place or an address stands
+        (let ((key (car x)) (e (cdr x)))
+          (cond ((and (consp key) (eq (car key) :place))
+                 (let ((s (find-if (lambda (s) (stack-rf-p (second key) (first s))) stacks)))
+                   (unless (and s (or (null stack) (eq s stack))) (return-from stack-byte-result nil))
+                   (setq stack s)
+                   (unless delta
+                     (setq delta (or (stack-byte-offset e (first s)) (return-from stack-byte-result nil))))))
+                ((and (consp key) (eq (car key) :effect) (eq (second key) 'mem-write) (consp e) (eql (second e) 8))
+                 (let* ((s (find-if (lambda (s) (stack-byte-address (third e) (first s) (second s))) stacks))
+                        (off (and s (stack-byte-address (third e) (first s) (second s)))))
+                   (unless (and s (or (null stack) (eq s stack))) (return-from stack-byte-result nil))
+                   (setq stack s)
+                   (unless (assoc off bytes) (push (cons off (stack-byte-unwrap (fourth e))) bytes))))
+                (t (return-from stack-byte-result nil)))))
+      (when (and delta (<= 1 (length bytes) 2))
+        (let ((lo (cdr (assoc (1- delta) bytes))) (hi (cdr (assoc (- delta 2) bytes))))
+          (cond ((null lo) nil)
+                ((= (length bytes) 1) (list (first stack) (second stack) lo 8 delta))
+                ((and hi (equal (stack-byte-unwrap hi) `(ash ,lo -8)))
+                 (list (first stack) (second stack) lo 16 delta)))))))
+
+  (defun stack-byte-tile (spec insn)
+    "tile plist of INSN on a byte-stack machine, else nil. :stack names the stack, :delta the pointer's
+     change; an operand SnW is the two bytes from n below the pointer, Sn the one byte"
+    (multiple-value-bind (w traps) (tile-writes insn (guest-assumptions insn))
+      (let ((r (and (null traps) (stack-byte-result spec w))))
+        (when r
+          (destructuring-bind (sp base e width delta) r
+            (multiple-value-bind (body operands) (stack-byte-operands e sp base)
+              (unless (eq body :no)
+                (let* ((regs (mapcar #'first operands))
+                       (imms (remove-if-not (lambda (f) (tree-has (first f) body)) (insn-fields insn)))
+                       (*uwidth-leaf* (lambda (x) (cond ((and (consp x) (eq (car x) :reg))
+                                                         (second (assoc (second x) operands)))
+                                                        ((symbolp x) (third (find x (insn-fields insn) :key #'first))))))
+                       (body (sublis (mapcar (lambda (n) (cons (list :reg n) n)) regs)
+                                     (simp `(wrap ,width ,body)) :test #'equal)))
+                  (list :op (insn-name insn) :insn (insn-name insn)
+                        :rkind (if (= width 8) :i8 :i16)
+                        :params (append regs (mapcar #'first imms))
+                        :fields (mapcar #'first imms)
+                        :okinds (append (mapcar (lambda (o) (if (= (second o) 8) :i8 :i16)) operands)
+                                        (mapcar (lambda (f) (list :field (third f))) imms))
+                        :body body :raw body :traps nil :stack sp :delta delta)))))))))
+
+  (defun stack-byte-leaf-p (expr kind fields)
+    (if (member kind '(:i8 :i16))
+        (and (consp expr) (eq (car expr) :reg))
+        (insn-leaf-p expr kind fields)))
+
+  (defun stack-byte-host (spec isa)
+    "Host table plist (tile.lisp) for byte-stack model ISA under SPEC."
+    (list :tiles (lambda () (stack-tiles spec isa))
+          :leaf-p #'stack-byte-leaf-p
+          :cost (lambda (op kind) (declare (ignore op kind)) 1)
+          :operand (lambda (kind x)
+                     (cond ((eq kind :i8) `(wrap 8 ,x))
+                           ((eq kind :i16) `(wrap 16 ,x))
+                           ((and (consp kind) (eq (car kind) :field)) `(wrap ,(second kind) ,x))
+                           (t x)))))
+
   (defun stack-tiles (spec isa)
     "Memoized stack tiles for ISA under SPEC."
     (let ((tiles (getf spec :tiles))
           (index (getf spec :tile-index)))
       (or (gethash isa tiles)
-          (let ((ts (remove nil (mapcar (lambda (i) (stack-tile spec i)) (isa-insn-list isa))))
+          (let ((ts (remove nil (mapcar (lambda (i) (if (getf spec :stacks) (stack-byte-tile spec i) (stack-tile spec i)))
+                                        (isa-insn-list isa))))
                 (idx (make-hash-table :test 'eq)))
             (dolist (tl ts) (setf (gethash (getf tl :op) idx) tl))
             (setf (gethash isa index) idx
@@ -205,6 +321,8 @@
 
   (defun stack-host (spec isa)
     "Host table plist (tile.lisp) for stack model ISA under SPEC."
+    (when (getf spec :stacks)
+      (return-from stack-host (stack-byte-host spec isa)))
     (let ((w (stack-gpr-width spec isa)))
       (list :tiles (lambda () (stack-tiles spec isa))
             :leaf-p #'insn-leaf-p
@@ -232,7 +350,7 @@
                       (list (first e) (second e) (simp (third e)) (simp `(wrap ,(second e) ,(fourth e)))))
                   (mapcar (lambda (tr) (simp `(b2i ,tr))) traps))))))
 
-  (defmacro define-stack-host (prefix &key package (sp "SP") bases (default-width 32))
+  (defmacro define-stack-host (prefix &key package (sp "SP") bases (default-width 32) stacks)
     "Define and export stack host API functions (<PREFIX>-tiles, <PREFIX>-host, ...) delegating to STACK-*."
     (flet ((sym (suffix) (intern (format nil "~A-~A" (symbol-name prefix) suffix) :isel))
            (var (suffix) (intern (format nil "*~A-~A*" (symbol-name prefix) suffix) :isel)))
@@ -248,7 +366,8 @@
             (fn-why (sym "WHY-NOT")))
         `(eval-when (:compile-toplevel :load-toplevel :execute)
            (export '(,fn-normal ,fn-res ,fn-gres ,fn-w ,fn-tiles ,fn-tof ,fn-host ,fn-moves ,fn-why))
-           (defvar ,spec-var (stack-host-spec :package ,package :sp ,sp :bases ',bases :default-width ,default-width))
+           (defvar ,spec-var (stack-host-spec :package ,package :sp ,sp :bases ',bases :default-width ,default-width
+                                            :stacks ',stacks))
            (defun ,fn-w (isa) (stack-gpr-width ,spec-var isa))
            (defun ,fn-normal (x) (stack-normal ,spec-var x))
            (defun ,fn-why (insn) (stack-why-not ,spec-var insn))

@@ -1322,6 +1322,9 @@ xspe_eval_test(isel_beam ${XSPE_CORE} ${isel_beam_l} ${XSPE_ISEL_CORE} ${XSPE_IS
     ${CMAKE_CURRENT_LIST_DIR}/beam.lisp)
 # CIL -> CIL: net8 as its own host and as ecma335's (src/isel/cil.lisp, pair.lisp)
 xspe_cil_files(isel_cil_l "ecma335;net8")
+# Uxn's derived tiles (src/isel/host-uxn.lisp over host-stack.lisp), each run as its instruction
+xspe_eval_test(isel_uxntiles ${XSPE_CORE} ${XSPE_UXN} ${XSPE_ISEL_CORE} ${XSPE_ISEL_UXN}
+    ${CMAKE_CURRENT_LIST_DIR}/uxntiles.lisp)
 xspe_eval_test(isel_ciltiles ${XSPE_CORE} ${isel_cil_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CIL}
     ${CMAKE_CURRENT_LIST_DIR}/ciltiles.lisp)
 xspe_eval_test(isel_cil ${XSPE_CORE} ${isel_cil_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CIL}
