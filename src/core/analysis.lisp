@@ -1138,8 +1138,11 @@
       (if kept
           (worker-read kept)
           (let ((val (funcall thunk)))
-            (when file (%cache-write file (worker-print val)))
-            val))))
+            (if file
+                (let ((text (worker-print val)))
+                  (%cache-write file text)
+                  (worker-read text))
+                val)))))
 
   (defun cached-input-eval (what thunk)
     "Evaluate THUNK, caching its printable result in the build's search-cache under
@@ -1152,8 +1155,11 @@
       (if kept
           (worker-read kept)
           (let ((val (funcall thunk)))
-            (when file (%cache-write file (worker-print val)))
-            val))))
+            (if file
+                (let ((text (worker-print val)))
+                  (%cache-write file text)
+                  (worker-read text))
+                val)))))
 
   (defmacro defmacro-cached (name tag lambda-list &body body)
     "Like DEFMACRO, caching the returned expansion form in search-cache under
