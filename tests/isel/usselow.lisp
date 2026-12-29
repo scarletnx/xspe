@@ -59,7 +59,41 @@
                          (list (low-nmad 'v32nmad-mul :dest-bank 2 :dest-n 0 :src2-ext 1 :src2-bank 2 :src2-n 2)
                                (low-nmad 'v32nmad-max :dest-bank 2 :dest-n 0 :src2-ext 1 :src2-bank 1 :src2-n 0))))))
           (loop for c in code for i from (floor #x300 4) do (setf (nth i w) c))))
-      w)))
+      w))
+  (defun low-vldst-gxp ()
+    "a vertex GXP with uniform buffer 0 in SA0 and a VLDST 4-word load feeding its output"
+    (let ((w (make-list 224 :initial-element 0)))
+      (flet ((put (off v) (setf (nth (floor off 4) w) (ldb (byte 32 0) v)))
+             (field (off target) (setf (nth (floor off 4) w) (ldb (byte 32 0) (- target off)))))
+        (put 0 #x00505847) (put 20 0)
+        (put 36 1) (field 40 #x140) (field 44 #x200)
+        (put 60 2) (field 64 #x300) (field 72 #x300) (field 76 #x300)
+        (put 120 1) (field 124 #x180)
+        (put 144 1) (field 148 #x100)
+        (put #x100 (logior 14 (ash 0 16))) (put #x104 0)
+        (put #x140 0) (put #x144 (logior 0 (ash 4 8)))
+        (put #x148 1) (put #x14C 0)
+        (put #x180 (logior 0 (ash 0 16))) (put #x184 0)           ; ubuf 0 -> SA0, start 0
+        (put #x210 #x800)                                         ; vo1: colour 0
+        (let ((code (low-words64
+                     (list (low-asm 'vldst :op 1 :data-type 0 :mask-count 3 :moe-expand 1
+                                    :src0-ext 1 :src0-bank 1 :src0-n 0
+                                    :src1-ext 1 :src1-bank 2 :src1-n 0
+                                    :src2-ext 1 :src2-bank 2 :src2-n 0 :dest-n 0)
+                           (low-nmad 'v32nmad-add :dest-bank 1 :dest-n 0 :src1-bank 0 :src1-n 0 :src2-bank 2 :src2-n 0)))))
+          (loop for c in code for i from (floor #x300 4) do (setf (nth i w) c))))
+      w))
+  (defun low-vldst-refusals ()
+    "three VLDST words that must be refused: a store, a 16-bit sub-word load (2 bytes), an 8-bit 5-byte load"
+    (low-words64
+     (list (low-asm 'vldst :op 2 :data-type 0 :mask-count 0 :moe-expand 1
+                    :src0-ext 1 :src0-bank 1 :src0-n 0 :src1-ext 1 :src1-bank 2 :src1-n 0 :src2-n 0)
+           (low-asm 'vldst :op 1 :data-type 1 :mask-count 0 :moe-expand 1
+                    :src0-ext 1 :src0-bank 1 :src0-n 0 :src1-ext 1 :src1-bank 2 :src1-n 0
+                    :src2-ext 1 :src2-bank 2 :src2-n 0 :dest-n 0)
+           (low-asm 'vldst :op 1 :data-type 2 :mask-count 4 :moe-expand 1
+                    :src0-ext 1 :src0-bank 1 :src0-n 0 :src1-ext 1 :src1-bank 2 :src1-n 0
+                    :src2-ext 1 :src2-bank 2 :src2-n 0 :dest-n 0)))))
 
 (defmacro low-array (form)
   (let ((w (eval form)))
@@ -68,8 +102,11 @@
 (defparameter *low-harness* (low-array (low-harness)))
 (defparameter *low-vgxp* (low-array (low-gxp 0)))
 (defparameter *low-fgxp* (low-array (low-gxp 1)))
+(defparameter *low-vldst* (low-array (low-vldst-gxp)))
+(defparameter *low-vldst-bad* (low-array (low-vldst-refusals)))
 (declaim (type (simple-array (unsigned-byte 32) (26)) *low-harness*)
-         (type (simple-array (unsigned-byte 32) (224)) *low-vgxp* *low-fgxp*))
+         (type (simple-array (unsigned-byte 32) (224)) *low-vgxp* *low-fgxp* *low-vldst*)
+         (type (simple-array (unsigned-byte 32) (6)) *low-vldst-bad*))
 (defmacro low-nan-preserve ()
   (if (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) 1 0))
 
@@ -112,7 +149,9 @@
   (dotimes (i 26) (mem-write 32 (+ #x10000 (* 4 i)) (aref *low-harness* i) :le))
   (dotimes (i 224)
     (mem-write 32 (+ #x20000 (* 4 i)) (aref *low-vgxp* i) :le)
-    (mem-write 32 (+ #x30000 (* 4 i)) (aref *low-fgxp* i) :le))
+    (mem-write 32 (+ #x30000 (* 4 i)) (aref *low-fgxp* i) :le)
+    (mem-write 32 (+ #x40000 (* 4 i)) (aref *low-vldst* i) :le))
+  (dotimes (i 6) (mem-write 32 (+ #x50000 (* 4 i)) (aref *low-vldst-bad* i) :le))
   (low-report "harness" (low-compile-code #x10000 13 0))
   (let* ((key *low-key*)
          (vn (low-compile-gxp #x20000 (gfx-code shade-stage vertex) key))
@@ -121,6 +160,7 @@
     (declare (type u32 vn vin vout))
     (low-report "vertex" vn)
     (low-report "fragment" (low-compile-gxp #x30000 (gfx-code shade-stage fragment) key))
+    (low-report "vldst" (low-compile-gxp #x40000 (gfx-code shade-stage vertex) key))
     (let ((cn (low-compile-gxp #x30000 (gfx-code shade-stage vertex) key)))
       (declare (type u32 cn))
       (host-write-string "stage-check: vertex words ")
@@ -133,6 +173,14 @@
       (host-write-hex vin 8)
       (host-write-string " outputs ")
       (host-write-hex vout 8)
+      (host-newline))
+    (let* ((sn (low-compile-code #x50000 1 0)) (sw *ug-why*)
+           (bn (low-compile-code #x50008 1 0)) (bw *ug-why*)
+           (on (low-compile-code #x50010 1 0)) (ow *ug-why*))
+      (declare (type u32 sn sw bn bw on ow))
+      (host-write-string "vldst-refuse: store ") (host-write-dec sn) (host-write-string "/") (host-write-dec sw)
+      (host-write-string " subword ") (host-write-dec bn) (host-write-string "/") (host-write-dec bw)
+      (host-write-string " odd ") (host-write-dec on) (host-write-string "/") (host-write-dec ow)
       (host-newline))))
 
 #-ctil (main)

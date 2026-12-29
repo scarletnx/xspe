@@ -1119,7 +1119,7 @@
          (bank (isa.usse:usse-ld-bank o (ldb (byte 1 39) insn))))
     (declare (type u32 bytes words dest bank))
     ;; only loads of whole words, a shader has nowhere to store to
-    (if (or (/= (ldb (byte 2 59) insn) 1) (= (ldb (byte 2 36) insn) 3) (/= (mod bytes 4) 0))
+    (if (or (/= (ldb (byte 2 59) insn) 1) (= (ldb (byte 2 36) insn) 3) (= words 0) (/= (mod bytes 4) 0))
         (ug-fail +ug-why-refused+)
         (let* ((literal (and (= (aref (isa.usse:uo-bank o) 1) isa.usse:+b-sa+)
                              (= (aref (isa.usse:uo-num o) 1) *ug-literal-sa*)))
@@ -1305,7 +1305,7 @@
   "lift GXP program at ADDR for STAGE under KEY into the active core:grv graph and configure shade-iface F
    -> 1 on success, 0 refused (*UG-WHY*, *UG-FAIL-OP*, *UG-FAIL-PC* say why)."
   (declare (type shade-iface f) (type u32 addr stage) (type isa.usse:usse-shade-key key))
-  (ug-copy-key *ug-key* key)
+  (isa.usse:ug-copy-key *ug-key* key)
   (setf (isa.usse:usk-harness *ug-key*) 0)
   (let* ((g (isa.usse:gxp-parse addr)) (frag (isa.usse:gxp-fragment g)))
     (declare (type u32 frag))

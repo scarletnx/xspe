@@ -1,4 +1,6 @@
 harness words 6052 why 0 hash F2D2C845B3D098EC
 vertex words 1410 why 0 hash 3C4D46140452C4A6
 fragment words 357 why 0 hash 1069903347E7701D
+vldst words 1444 why 0 hash E0CCC4076699DBFD
 stage-check: vertex words 1410, fragment as vertex words 0 why 6; inputs 00000001 outputs 00003FFF
+vldst-refuse: store 0/32 subword 0/32 odd 0/32

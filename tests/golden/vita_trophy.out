@@ -1,0 +1,12 @@
+parse: rc=0 count=4 groups=2 plat=0
+err not-init: 80551601
+err both-null: 80551604
+err bad-details-size: 80551604
+err bad-data-size: 80551604
+err bad-ctx: 80551609
+initial: rc=0 details=(2 4 1 1 1 1) title=[Sample Set] detail=[Four grades across two groups.] data=(0 0 0 0 0 0)
+unlocked2-data-only: rc=0 data=(2 0 1 1 0 50)
+details-only: rc=0 details=(2 4 1 1 1 1)
+zero-count: rc=0 details=(0 0 0 0 0 0) data=(0 0 0 0 0 0)
+truncated: rc=8055161A title=[NoClose] detail=[]
+[exit 0]
