@@ -67,7 +67,7 @@
 (defun rsx-texture-control (rsx u)
   (declare (type rsx rsx) (type u8 u))
   (let* ((g (rsx-gfx rsx)) (code (gfx-ref g texture u format)) (srgb (gfx-ref g texture u srgb))
-         (by-view (present-replay-srgb-by-view code srgb))
+         (by-view (present-replay-srgb-by-view g u))
          (dc (let ((bits (rsx-rtt-depth-color-bits code)))
                (if (and (= (gfx-ref g texture u enable) 1) (/= bits 0)
                         (present-replay-depth-target-at-p *present* g u 0))

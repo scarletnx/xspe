@@ -215,7 +215,7 @@
         (check "view-make stencil aspect uses stencil SRV format" (fourth tr) s-fmt)))
     ;; rh-srgb-format & rh-clip-y
     (check "rh-srgb-format returns 0" (rh-srgb-format (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")) 0)
-    (check "present-replay-srgb-by-view returns 0" (present-replay-srgb-by-view #x1F901 7) 0)
+    (check "present-replay-srgb-by-view returns 0" (present-replay-srgb-by-view (unit-gfx #x1F901 7) 0) 0)
     (check "rh-clip-y negates" (list (rh-clip-y 1.5) (rh-clip-y -2.0)) '(-1.5 2.0))
     ;; present-reset-upload & present-upload-block
     (let ((slice (present-upload-slice))
@@ -312,7 +312,7 @@
     (setf (aref (pc-tex-image (dgx-pc dx)) 0) 99)
     (check "tex-image delegates to pc-tex-image" (present-replay-tex-image 0) 99)
     (check "srgb-by-view delegates"
-           (list (present-replay-srgb-by-view 0 7) (present-replay-srgb-by-view 0 0))
+           (list (present-replay-srgb-by-view (unit-gfx 0 7) 0) (present-replay-srgb-by-view (unit-gfx 0 0) 0))
            '(0 0))
     (check "shade-debug defaults to 0" (present-replay-shade-debug) 0)
     (check "topology matches triangle-list"
