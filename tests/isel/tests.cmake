@@ -300,6 +300,9 @@ xspe_eval_test(isel_spu ${XSPE_CORE} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_ISEL_CORE}
 xspe_eval_test(isel_tile ${XSPE_CORE} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${spugrv_grv} ${CMAKE_CURRENT_LIST_DIR}/tile.lisp)
 xspe_eval_test(isel_prove ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${spugrv_grv} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/prove.lisp)
 set_property(TEST isel_prove APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
+# each of the PPU's plans is a proof of its own (PROVE-GUEST-TILINGS), the float ones' the longest
+set_tests_properties(isel_prove PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_prove OPTS --workers ${XSPE_CTIL_WORKERS})
 foreach(model exact unsafe)
     set(t isel_grvspv)
     if(model STREQUAL "unsafe")
