@@ -3700,5 +3700,75 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch20 expected exit 42, got ${st}")
         endif()
+
+        # 37. Batch 21: C --tu-obj native __builtin_trap/unreachable, external fn ptr, aggregate host args/returns
+        #     (<=16B and >16B sret), float/double host varargs, C99 local VLAs, and GCC cpuid inline asm
+        file(WRITE "${OUT}/cxx_batch21_c.c" [=[
+typedef struct { long a; long b; long c; } B21Big;
+typedef struct { int x; int y; } B21Pair;
+extern int b21_ext_fn(int v);
+extern B21Big b21_big_roundtrip(B21Big in, int delta);
+extern B21Pair b21_pair_make(int x, int y);
+extern int snprintf(char *buf, unsigned long n, const char *fmt, ...);
+
+int b21_c_suite(int n, int mode) {
+    // 1. __builtin_unreachable / __builtin_trap in native --tu-obj (no bitcode sys 0)
+    if (mode < 0) __builtin_trap();
+    if (mode > 100) __builtin_unreachable();
+
+    // 2. External function pointer
+    int (*fp)(int) = &b21_ext_fn;
+    int r1 = fp(5); // 15
+
+    // 3. Struct arg (>16B MEMORY) + >16B sret struct return + <=16B struct return
+    B21Big b = { 1, 2, 3 };
+    B21Big b2 = b21_big_roundtrip(b, 4); // {5, 6, 7} -> sum 18
+    B21Pair p = b21_pair_make(3, 4);     // sum 7
+
+    // 4. Float/double varargs host call
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%.1f", 2.5);
+    int r4 = (buf[0] == '2' && buf[1] == '.' && buf[2] == '5') ? 1 : 0;
+
+    // 5. C99 local VLA with loop
+    int acc = 0;
+    {
+        int arr[n + 2];
+        for (int i = 0; i < n + 2; i++) arr[i] = i + 1;
+        for (int i = 0; i < n + 2; i++) acc += arr[i]; // n=2 -> 1+2+3+4 = 10
+    }
+
+    // 6. GCC cpuid inline asm
+    unsigned int leaf_max = 0, ebx = 0, ecx = 0, edx = 0;
+    __asm__("cpuid" : "=a"(leaf_max), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0) :);
+    int r6 = (leaf_max > 0) ? 1 : 0;
+
+    // 15 + 18 + 7 + 1 + 10 + 1 - 10 = 42
+    return r1 + (int)(b2.a + b2.b + b2.c) + (p.x + p.y) + r4 + acc + r6 - 10;
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch21.cpp" [=[
+struct B21Big { long a; long b; long c; };
+struct B21Pair { int x; int y; };
+extern "C" {
+int b21_ext_fn(int v) { return v * 3; }
+B21Big b21_big_roundtrip(B21Big in, int delta) {
+    return B21Big{ in.a + delta, in.b + delta, in.c + delta };
+}
+B21Pair b21_pair_make(int x, int y) { return B21Pair{ x, y }; }
+int b21_c_suite(int n, int mode);
+}
+int main() { return b21_c_suite(2, 1); }
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" --tu-obj -c -o "${OUT}/cxx_batch21_c.o"
+                        "${OUT}/cxx_batch21_c.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch21.o"
+                        "${OUT}/cxx_batch21.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch21.o" "${OUT}/cxx_batch21_c.o"
+                        -o "${OUT}/cxx_batch21" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch21" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch21 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

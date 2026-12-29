@@ -293,6 +293,44 @@
 ;;; or a pointer, f a float, d a double, v no result (tools/xcc/README.md). An ahead-of-time object calls it
 ;;; by the SysV convention from that.
 
+(defun ct-classify-eightbytes (t0 base-off depth)
+  "SysV/AAPCS64/LP64D eightbyte classification of C type T0 at byte offset BASE-OFF.
+   Bit 0: lo INT, bit 1: lo SSE, bit 2: hi INT, bit 3: hi SSE, bit 4: MEMORY/unsupported."
+  (declare (type (unsigned-byte 32) t0 base-off depth))
+  (when (> depth 16) (return-from ct-classify-eightbytes 16))
+  (let ((u (ct-unqual t0)))
+    (declare (type (unsigned-byte 32) u))
+    (cond
+      ((isflt u)
+       (if (> (ct size u) 8)
+           16
+           (if (< base-off 8) 2 8)))
+      ((or (= (ct kind u) +ct-ptr+) (ct-is-int u))
+       (let ((sz (ct size u)))
+         (declare (type (unsigned-byte 32) sz))
+         (cond ((> sz 8) 5) ; 128-bit int spans both eightbytes
+               ((< (+ base-off sz) 9) 1)
+               ((>= base-off 8) 4)
+               (t 5))))
+      ((= (ct kind u) +ct-array+)
+       (let* ((el (ct base u)) (esz (max 1 (ct size el))) (cnt (ct count u)) (m 0))
+         (declare (type (unsigned-byte 32) el esz m) (type (signed-byte 64) cnt))
+         (when (or (< cnt 0) (> (* cnt esz) 16)) (return-from ct-classify-eightbytes 16))
+         (dotimes (i cnt)
+           (setq m (logior m (ct-classify-eightbytes el (+ base-off (* i esz)) (+ depth 1)))))
+         m))
+      ((or (= (ct kind u) +ct-struct+) (= (ct kind u) +ct-union+))
+       (let ((m 0))
+         (declare (type (unsigned-byte 32) m))
+         (dotimes (k (ct nf u))
+           (let* ((f (+ (ct fst u) k)) (foff (+ base-off (ct foff f))))
+             (declare (type (unsigned-byte 32) f foff))
+             (if (/= (ct fbits f) 0)
+                 (setq m (logior m (if (< foff 8) 1 4)))
+                 (setq m (logior m (ct-classify-eightbytes (ct fty f) foff (+ depth 1)))))))
+         m))
+      (t 16))))
+
 (defun host-class (t0 result win64-agg)
   (declare (type (unsigned-byte 32) t0 result win64-agg))
   (let ((u (ct-unqual t0)))
@@ -301,11 +339,42 @@
           ((isflt t0) (case (ct size u) (4 102) (8 100) (t 0)))        ; f d
           ;; Win64 x64 ABI: 1/2/4/8-byte structs/unions pass and return by value in an integer register
           ;; (encoded as '1'/'2'/'4'/'8' so cbcaot derefs the caller's copy or stores into r8);
-          ;; larger/odd-sized struct arguments pass by pointer-to-copy ('i', already in the CBC arg reg).
+          ;; larger/odd-sized struct arguments pass by pointer-to-copy ('i'), returns use hidden sret ('s').
           ((and (= win64-agg 1) (isagg u))
            (case (ct size u)
              (1 49) (2 50) (4 52) (8 56)
-             (t (if (= result 0) 105 0))))
+             (t (if (= result 0) 105 115))))
+          ;; SysV/AAPCS64/LP64D: 1..16B structs/unions classified by eightbytes; >16B returned via hidden
+          ;; sret ('s') or passed as MEMORY qword counts ('I'..'V', 128..255).
+          ((and (= win64-agg 0) (isagg u))
+           (let ((sz (ct size u)))
+             (declare (type (unsigned-byte 32) sz))
+             (cond ((and (> sz 0) (<= sz 16))
+                    (let* ((mask (ct-classify-eightbytes u 0 0))
+                           (lo-int (/= (logand mask 1) 0))
+                           (lo-fp  (/= (logand mask 2) 0))
+                           (hi-int (/= (logand mask 4) 0))
+                           (hi-fp  (/= (logand mask 8) 0))
+                           (lo-sse (and lo-fp (not lo-int)))
+                           (hi-sse (and hi-fp (not hi-int))))
+                      (declare (type (unsigned-byte 32) mask))
+                      (cond ((/= (logand mask 16) 0) 0)
+                            ((<= sz 8)
+                             (if lo-sse
+                                 (if (<= sz 4) 70 68) ; 'F' / 'D'
+                                 (cond ((= sz 1) 49) ((= sz 2) 50) ((<= sz 4) 52) (t 56))))
+                            ((and (not hi-int) (not hi-fp))
+                             (if lo-sse 68 56))
+                            ((and lo-sse hi-sse) (if (<= sz 12) 88 89))
+                            ((and (not lo-sse) hi-sse) (if (<= sz 12) 109 110))
+                            ((and lo-sse (not hi-sse)) (if (<= sz 12) 117 121))
+                            (t (if (<= sz 12) 111 112)))))
+                   ((and (= result 1) (> sz 16)) 115) ; 's' hidden sret
+                   ((and (= result 0) (> sz 16) (<= sz 128))
+                    (+ 70 (floor (+ sz 7) 8)))       ; 'I'..'V' (3..16 qwords)
+                   ((and (= result 0) (> sz 128) (<= sz 1152))
+                    (+ 111 (floor (+ sz 7) 8)))      ; 128..255 (17..144 qwords)
+                   (t 0))))
           ;; SysV leaves the bits of rax above a narrower result unset: the caller extends it by its class.
           ;; On 32-bit targets, a 32-bit pointer returns in EAX alone (zero-extended like 'W'), leaving 'i'
           ;; unambiguous for 64-bit integer returns (EDX:EAX on i386), and 64-bit integer arguments are encoded
@@ -319,26 +388,41 @@
           ((and (or (= (ct kind u) +ct-ptr+) (ct-is-int u)) (<= (ct size u) 8)) 105)  ; i
           (t 0))))
 
-(defun fn-sig (ft)
+(defun fn-sig (ft &optional (export 1))
   "the signature of the function type FT in the host table's letters at (LW NSIGS), not kept, a 0 after it
-   -> 0, or why it has none: 1 variable arguments, 2 more than MAXARG, 3 its result, 4 + i its argument i"
-  (declare (type (unsigned-byte 32) ft))
-  (let ((at (lw nsigs)) (c 0)
-        (win64-agg (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 0)) 1 0)))
-    (declare (type (unsigned-byte 32) at c win64-agg))
-    (when (> (+ at 4 +host-maxarg+) +sigs-cap+) (lw-full) (return-from fn-sig 1))
+   -> 0, or why it has none: 1 variable arguments, 2 more than MAXARG, 3 its result, 4 + i its argument i.
+   EXPORT 0 lowers hidden sret ('s') returns into 'v' with a prepended 'i' pointer parameter for callers."
+  (declare (type (unsigned-byte 32) ft export))
+  (let* ((at (lw nsigs)) (c 0)
+         (win64-agg (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 0)) 1 0))
+         (rc (host-class (ct base ft) 1 win64-agg))
+         (sret-arg (if (and (= export 0) (= rc 115)) 1 0)))
+    (declare (type (unsigned-byte 32) at c win64-agg rc sret-arg))
+    (when (> (+ at 4 sret-arg +host-maxarg+) +sigs-cap+) (lw-full) (return-from fn-sig 1))
     (when (= (ct variadic ft) 1) (return-from fn-sig 1))
-    (when (> (ct nf ft) (host-arg-limit)) (return-from fn-sig 2))
-    (setq c (host-class (ct base ft) 1 win64-agg))
-    (when (= c 0) (return-from fn-sig 3))
-    (setf (lw sigs at) c
+    (when (> (+ sret-arg (ct nf ft)) (host-arg-limit)) (return-from fn-sig 2))
+    (when (= rc 0) (return-from fn-sig 3))
+    (setf (lw sigs at) (if (= sret-arg 1) 118 rc)
           (lw sigs (+ at 1)) (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 1)) 59 58))
+    (when (= sret-arg 1) (setf (lw sigs (+ at 2)) 105))
     (dotimes (i (ct nf ft))
       (setq c (host-class (ct fty (+ (ct fst ft) i)) 0 win64-agg))
       (when (= c 0) (return-from fn-sig (+ 4 i)))
-      (setf (lw sigs (+ at 2 i)) c))
-    (setf (lw sigs (+ at 2 (ct nf ft))) 0)
+      (setf (lw sigs (+ at 2 sret-arg i)) c))
+    (setf (lw sigs (+ at 2 sret-arg (ct nf ft))) 0)
     0))
+
+(defun host-simple-fn (name rc a0)
+  "host table index for a simple 0- or 1-argument host function NAME with return letter RC and arg letter A0 (0 none)"
+  (declare (type (unsigned-byte 32) name rc a0))
+  (let ((at (lw nsigs)))
+    (declare (type (unsigned-byte 32) at))
+    (when (> (+ at 5) +sigs-cap+) (lw-full) (return-from host-simple-fn 0))
+    (setf (lw sigs at) rc (lw sigs (+ at 1)) 58)
+    (if (= a0 0)
+        (setf (lw sigs (+ at 2)) 0)
+        (setf (lw sigs (+ at 2)) a0 (lw sigs (+ at 3)) 0))
+    (ir-host-function name at 0)))
 
 (defun va-list-taker (name)
   "whether the library function NAME takes a va_list, which in a program of xcc is not the host's"
@@ -354,7 +438,7 @@
    variable arguments"
   (declare (type (unsigned-byte 32) s ft variadic))
   (unless (lw-ok) (return-from host-index 0))
-  (let ((name (sy name s)) (why (fn-sig ft)) (at (lw nsigs)))
+  (let ((name (sy name s)) (why (fn-sig ft 0)) (at (lw nsigs)))
     (declare (type (unsigned-byte 32) name why at))
     (unless (lw-ok) (return-from host-index 0))
     (cond ((va-list-taker name)

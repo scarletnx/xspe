@@ -70,7 +70,33 @@
     (declare (type (unsigned-byte 32) i))
     (and (is-at i "(") (= (tkk (+ i 1)) +ck-str+) (is-at (+ i 2) ")") (is-at (+ i 3) ";")
          (or (= (tk len (+ (ps tb0) i 1)) 2)
-             (name-is (tks (+ i 1)) "\"yield\"") (name-is (tks (+ i 1)) "\"pause\"")))))
+             (tok-is (+ (ps tb0) i 1) "\"yield\"") (tok-is (+ (ps tb0) i 1) "\"pause\"")))))
+
+(defun asm-cpuid-p ()
+  "an asm with template \"cpuid\" followed by ':' operands"
+  (let ((i (ps i)))
+    (declare (type (unsigned-byte 32) i))
+    (and (is-at i "(") (= (tkk (+ i 1)) +ck-str+)
+         (tok-is (+ (ps tb0) i 1) "\"cpuid\"")
+         (is-at (+ i 2) ":"))))
+
+(defun asm-cpuid-reg (tok out-p)
+  "parse a GCC cpuid constraint token TOK (OUT-P 1 for output, 0 for input) -> 0..3 (a..d), or #xFFFFFFFF"
+  (declare (type (unsigned-byte 32) tok out-p))
+  (let* ((g (+ (ps tb0) tok)) (len (tk len g)) (p 1) (reg #xFFFFFFFF))
+    (declare (type (unsigned-byte 32) g len p reg))
+    (when (or (< len 3) (/= (tb g 0) 34) (/= (tb g (- len 1)) 34)) (return-from asm-cpuid-reg #xFFFFFFFF))
+    (when (= out-p 1)
+      (unless (or (= (tb g p) 61) (= (tb g p) 43)) (return-from asm-cpuid-reg #xFFFFFFFF))
+      (setq p (+ p 1))
+      (when (and (< p (- len 1)) (= (tb g p) 38)) (setq p (+ p 1))))
+    (when (= (+ p 1) (- len 1))
+      (case (tb g p)
+        (97 (setq reg 0)) (98 (setq reg 1)) (99 (setq reg 2)) (100 (setq reg 3))))
+    reg))
+
+(defvar *vla-expr* 0 "non-constant array bound expression of the current declarator")
+(declaim (type (unsigned-byte 32) *vla-expr*))
 
 (defun starts-declaration ()
   "is the statement here a declaration: past leading __extension__, a type, but for a typedef name and \"=\""
@@ -176,6 +202,8 @@
 (defpred q-in-init (and (ps-ok) (not (is "}"))))
 (defpred q-asm-qual (and (ps-ok) (at-asm-qual (ps i))))
 (defpred q-asm-nop (asm-nop-p))
+(defpred q-asm-cpuid (asm-cpuid-p))
+(defpred q-cpuid-op (and (ps-ok) (= (tkk (ps i)) +ck-str+)))
 
 ;;; ---- actions: expressions ----------------------------------------------------------------------------------
 
@@ -487,6 +515,25 @@
 (defact a-adv (cg-advance))
 (defact a-asm (setq *v* (node +ca-asm+ t0)))
 (defact a-asm-bad (perr "expected '(' after asm"))
+(defact a-cpuid0 (setq cp-ok 1 cp-reg #xFFFFFFFF cp-leaf 0 cp-sub 0 cp-a 0 cp-b 0 cp-c 0 cp-d 0))
+(defact a-cpuid-out-con (setq cp-reg (asm-cpuid-reg (ps i) 1)) (cg-advance))
+(defact a-cpuid-in-con (setq cp-reg (asm-cpuid-reg (ps i) 0)) (cg-advance))
+(defact a-cpuid-out
+  (case cp-reg
+    (0 (setq cp-a *v*)) (1 (setq cp-b *v*)) (2 (setq cp-c *v*)) (3 (setq cp-d *v*))
+    (t (setq cp-ok 0))))
+(defact a-cpuid-in
+  (case cp-reg
+    (0 (setq cp-leaf *v*)) (2 (setq cp-sub *v*))
+    (t (setq cp-ok 0))))
+(defact a-cpuid
+  (setq n (node +ca-asm+ t0))
+  (when (= cp-ok 1)
+    (let ((mk (lmark)))
+      (declare (type (unsigned-byte 32) mk))
+      (lpush cp-leaf) (lpush cp-sub) (lpush cp-a) (lpush cp-b) (lpush cp-c) (lpush cp-d)
+      (setf (ca a n) (lfinish mk) (ca b n) 6 (ca iv n) 1)))
+  (setq *v* n))
 (defact a-no-semi (g-expected +g-semi+))
 (defact a-bad-enumerator (perr "expected an enumerator"))
 (defact a-s-declaration
@@ -747,9 +794,10 @@
 (defact a-named (setf (ds name) name (ds ntok) ntok))
 
 (defact a-arr-bound
-  ;; a VLA: its size is not known here, -2 ([] is -1)
-  (setq n (if (= (const-int *v*) 1) *cv* -2))
-  (ast-rewind mn0 ml0 ms0))
+  ;; a VLA: its size is not known here, -2 ([] is -1); keep the bound expression for local 1D VLA lowering
+  (if (= (const-int *v*) 1)
+      (progn (setq n *cv*) (ast-rewind mn0 ml0 ms0))
+      (setq n -2 *vla-expr* *v*)))
 (defact a-sfx-next (setq *sfx-base* base *sfx-want* 0))
 (defact a-array
   ;; a type's size is 32 bits here: a larger one would wrap
@@ -1071,7 +1119,7 @@
         spec-attr (ps attr) spec-align (max (ds align) (ps align)))
   (setf (ps spec-cleanup) (ps cleanup)))
 (defact a-id-reset
-  (setq dt0 (ps i) asm-name 0 isdef 0 takes 0 *kr* 0)
+  (setq dt0 (ps i) asm-name 0 isdef 0 takes 0 *kr* 0 *vla-expr* 0)
   (setf (ps attr) spec-attr (ps align) spec-align (ps np) 0 (ps cleanup) (ps spec-cleanup))
   (setq *d-base* dty *d-want* 1 *d-named* 1))
 (defact a-id-decl (setq ty *v* name (ds name) nt (ds ntok) np (ps np)))
@@ -1122,6 +1170,11 @@
      (when (> (ps align) (sy align s)) (setf (sy align s) (ps align)))
      (setq dn (node +ca-decl+ dt0))
      (setf (ca iv dn) s (sy decl s) dn)
+     (when (and (= (sy kind s) +cs-local+) (= (ct kind ty) +ct-array+) (= (ct count ty) -2)
+                (/= (ct complete (ct base ty)) 0) (/= *vla-expr* 0))
+       (setf (sy val s) *vla-expr* (sy cleanup s) #xFFFFFFFF)
+       (when (/= (ps fn-sym) 0) (setf (sy cleanup (ps fn-sym)) 1))
+       (setq *vla-expr* 0))
      (when (/= (ps cleanup) 0) (attach-cleanup s dt0))
      (when (and (not (is "=")) (= cexpr 1)) (perr "a constexpr object needs an initialiser"))
      (setq takes 1))))
@@ -1280,6 +1333,12 @@ statement-in = < a-s-at > attributes < a-s0 >
   | 'default' ':' < a-default-node > ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | 'asm' { ~ ? q-asm-qual ? < a-adv > }
         ( ? q-asm-nop ? '(' < a-adv > ')' ';' < a-s-empty >
+        | ? q-asm-cpuid ? '(' < a-adv > ':' < a-cpuid0 >
+              [ ~ ? q-cpuid-op ? < a-cpuid-out-con > '(' expression ')' < a-cpuid-out >
+                  { ',' < a-cpuid-out-con > '(' expression ')' < a-cpuid-out > } ]
+              [ ':' [ ~ ? q-cpuid-op ? < a-cpuid-in-con > '(' expression ')' < a-cpuid-in >
+                        { ',' < a-cpuid-in-con > '(' expression ')' < a-cpuid-in > } ]
+                    [ ':' balanced ] ] ')' ';' < a-cpuid >
         | '(' balanced ')' ';' < a-asm >
         | ~ ^ a-asm-bad ^ )
   | ~ ? q-declaration ? < a-s-declaration > declaration
@@ -1456,7 +1515,8 @@ initializer-in =
                  ("unary-expression" (t0 (ps i)) (ty 0) (n 0) (op 0) (mn0 0) (ml0 0) (ms0 0))
                  ("primary-expression" (t0 (ps i)) (len 0 (signed-byte 64)) (cp 0) (n 0) (pick 0) (mn0 0) (ml0 0) (ms0 0))
                  ("postfix-tail" (n *n0*) (t0 *pt0*) (e 0) (mk 0) (ft 0) (k 0))
-                 ("statement-in" (at0 0) (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)) (mn0 0) (ml0 0) (ms0 0))
+                 ("statement-in" (at0 0) (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)) (mn0 0) (ml0 0) (ms0 0)
+                  (cp-ok 0) (cp-reg 0) (cp-leaf 0) (cp-sub 0) (cp-a 0) (cp-b 0) (cp-c 0) (cp-d 0))
                  ("compound-statement" (t0 (ps i)) (mk (lmark)) (sc 0))
                  ("gnu-attributes")
                  ("c23-attributes" (c23depth 0))
