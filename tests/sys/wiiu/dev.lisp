@@ -858,12 +858,17 @@
           (aref (ppu-gpr (cur-cpu)) 7) 0
           (aref (ppu-gpr (cur-cpu)) 8) 0)
     (cafe-dispatch (cur-cpu) +cafe-gx2-init-fetch-shader+)
-    (chk "fs-cf-vtx-w0" (wiiu-read32 fsbuf) 2)
-    (chk "fs-cf-vtx-w1" (wiiu-read32 (+ fsbuf 4)) #x81000000)
-    (chk "fs-cf-ret-w1" (wiiu-read32 (+ fsbuf 12)) #x8A200000)
-    (chk "fs-vtx-w0" (wiiu-read32 (+ fsbuf 16)) #x00000101)
-    (chk "fs-vtx-w1" (logand (wiiu-read32 (+ fsbuf 20)) #xFF) 2)
-    (chk "fs-vtx-w2" (wiiu-read32 (+ fsbuf 24)) #x0002000C)
+    ;; R700 fetch shader microcode is stored in native Latte little-endian word order [R700ISA][DECAF]
+    (flet ((rd-le (va)
+             (let ((w (wiiu-read32 va)))
+               (logior (ash (logand w #xFF) 24) (ash (logand w #xFF00) 8)
+                       (ash (logand w #xFF0000) -8) (ash w -24)))))
+      (chk "fs-cf-vtx-w0" (rd-le fsbuf) 2)
+      (chk "fs-cf-vtx-w1" (rd-le (+ fsbuf 4)) #x81000000)
+      (chk "fs-cf-ret-w1" (rd-le (+ fsbuf 12)) #x8A200000)
+      (chk "fs-vtx-w0" (rd-le (+ fsbuf 16)) #x00000101)
+      (chk "fs-vtx-w1" (logand (rd-le (+ fsbuf 20)) #xFF) 2)
+      (chk "fs-vtx-w2" (rd-le (+ fsbuf 24)) #x0002000C))
     ;; Separate VS vs PS texture bindings
     (setf (aref (ppu-gpr (cur-cpu)) 3) #x10400000 (aref (ppu-gpr (cur-cpu)) 4) 2)
     (cafe-dispatch (cur-cpu) +cafe-gx2-set-vs-tex+)

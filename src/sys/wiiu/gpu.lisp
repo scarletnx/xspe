@@ -458,7 +458,7 @@
           (declare (type u32 fsz fva))
           (when (and (/= fva 0) (>= fsz 8))
             (multiple-value-bind (fnw h2)
-                (wiiu-load-shader-words (r700grv:r7p-fs-words p) r700grv:+r7g-max-fs-words+ fva fsz key 0)
+                (wiiu-load-shader-words (r700grv:r7p-fs-words p) r700grv:+r7g-max-fs-words+ fva fsz key)
               (declare (type u32 fnw) (type u64 h2))
               (setf (r700grv:r7p-fs-nwords p) fnw)
               (setq key h2)))))

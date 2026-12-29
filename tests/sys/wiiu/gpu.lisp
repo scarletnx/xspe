@@ -163,6 +163,45 @@
           (let ((mi (wiiu-meta-find (+ #x100000 (* i 2654435761)))))
             (when (and (>= mi 0) (= (aref *wiiu-meta-vbuf* mi) (logand i #xF)))
               (incf hits))))
-        (chk "meta-256-hits" hits 256)))
+        (chk "meta-256-hits" hits 256))
+
+      ;; 8. Fetch shader native Latte little-endian microcode (GX2InitFetchShader + pre-compiled LE fetch shader)
+      (let ((vs-va #x10305000)
+            (vs-prog #x10305200)
+            (fs-va #x10305400)
+            (fs-buf #x10305500)
+            (attr #x10305600))
+        (dotimes (i 80) (wiiu-write32 (+ vs-va (* i 4)) 0))
+        (dotimes (i 8) (wiiu-write32 (+ attr (* i 4)) 0))
+        (wiiu-write32 (+ attr #x00) 0)     ; location = 0
+        (wiiu-write32 (+ attr #x04) 2)     ; buffer = 2
+        (wiiu-write32 (+ attr #x08) 0)     ; offset = 0
+        (wiiu-write32 (+ attr #x0C) #x80D) ; GX2_ATTRIB_FORMAT_FLOAT_32_32_32
+        (wiiu-write32 (+ attr #x18) #x00010205) ; xyzw mask
+        (wiiu-write32 (+ attr #x1C) 3)     ; default endian swap
+        (os.cafe::cafe-gx2-init-fetch-shader fs-va fs-buf 1 attr 0)
+        ;; First microcode word (CF_WORD0 addr=2) must be stored little-endian (#x02000000 in BE RAM)
+        (chk "fs-init-le-w0" (wiiu-read32 fs-buf) #x02000000)
+        ;; Minimal VS calling CALL_FS and exporting POS0 from R1
+        (flet ((put-le (va w)
+                 (wiiu-write32 va (logior (ash (logand w #xFF) 24) (ash (logand w #xFF00) 8)
+                                          (ash (logand w #xFF0000) -8) (ash w -24)))))
+          (multiple-value-bind (w0 w1) (isa.r700:r700-enc-cf 0 'cf_inst_call_fs)
+            (put-le (+ vs-prog 0) w0) (put-le (+ vs-prog 4) w1))
+          (multiple-value-bind (w0 w1) (isa.r700:r700-enc-export 60 1 1 :cf-inst 'cf_inst_export_done :end-of-program 1)
+            (put-le (+ vs-prog 8) w0) (put-le (+ vs-prog 12) w1)))
+        (wiiu-write32 (+ vs-va #x40) 1) ; numSem = 1
+        (wiiu-write32 (+ vs-va #x44) 0) ; sem 0 -> R1
+        (wiiu-write32 (+ vs-va #xD0) 16)
+        (wiiu-write32 (+ vs-va #xD4) vs-prog)
+        (setq *gx2-vs* vs-va *gx2-fs* fs-va)
+        (chk "vs-lefs-prep" (wiiu-prepare-vs 0) 1)
+        (chk "vs-lefs-w0" (aref (r700grv:r7p-fs-words *wiiu-vs-prog*) 0) 2)
+        (chk "vs-lefs-xl" (r700grv:r700grv-translate *wiiu-vs-prog*) 1)
+        (chk "vs-lefs-vbuf" (r700grv:r7p-vbuf-mask *wiiu-vs-prog*) (ash 1 2))
+        (shade-iface-copy isel:*gs-iface* r700grv:*r700grv-iface*)
+        (let ((nw (isel:grvspv-compile-iface (gfx-code shade-stage vertex) :sb-set 1 :sb-base 2 :sb-readonly 1)))
+          (chk "vs-lefs-spv" (if (> nw 20) 1 0) 1)
+          (chk "vs-lefs-why" isel::*grvspv-why* 0))))
     (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
     (format t "wiiu_gpu: ~D checks ok~%" ok)))

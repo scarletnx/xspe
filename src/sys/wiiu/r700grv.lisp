@@ -94,6 +94,8 @@
 
 ;; Run-time SSA register & control-flow arenas (zero per-shader allocation)
 (declaim (type (simple-array (unsigned-byte 32) (512)) *r7g-gpr*)
+         (type (simple-array (unsigned-byte 32) (384)) *r7g-rect-val*)
+         (type (simple-array (unsigned-byte 8) (32)) *r7g-rect-mask*)
          (type (simple-array (unsigned-byte 32) (4)) *r7g-pv* *r7g-ar* *r7g-grad-h* *r7g-grad-v*)
          (type (simple-array (unsigned-byte 32) (32)) *r7g-stk-exec* *r7g-vout-slot* *r7g-pin-slot*)
          (type (simple-array (unsigned-byte 32) (5)) *r7g-gw0* *r7g-gw1* *r7g-gs0* *r7g-gs1* *r7g-gs2* *r7g-gres*)
@@ -105,8 +107,11 @@
                *r7g-loop-broke* *r7g-loop-cont* *r7g-loop-depth* *r7g-cube-idx*
                *r7g-kc-bank0* *r7g-kc-mode0* *r7g-kc-addr0*
                *r7g-kc-bank1* *r7g-kc-mode1* *r7g-kc-addr1*
-               *r7g-stage* *r7g-tbl-base* *r7g-be-ubo* *r7g-in-count* *r7g-out-count*))
+               *r7g-stage* *r7g-tbl-base* *r7g-be-ubo* *r7g-in-count* *r7g-out-count*
+               *r7g-rect-on* *r7g-rect-pass* *r7g-rect-used* *r7g-rect-pos-slot*))
 (defvar *r7g-gpr* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-rect-val* (make-array 384 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *r7g-rect-mask* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *r7g-pv* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-ar* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *r7g-grad-h* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -149,6 +154,10 @@
 (defparameter *r7g-be-ubo* 1)
 (defparameter *r7g-in-count* 0)
 (defparameter *r7g-out-count* 0)
+(defparameter *r7g-rect-on* 0)
+(defparameter *r7g-rect-pass* 0)
+(defparameter *r7g-rect-used* 0)
+(defparameter *r7g-rect-pos-slot* 0)
 
 (defun r700grv-reset-prog (p stage)
   "Reset R700-PROG P for STAGE (0=VS, 1=PS)."
@@ -459,7 +468,16 @@
 
 (defun r7g-emit-output (slot comp val)
   (declare (type u32 slot comp val))
-  (setq *r7g-out-st* (grv "output" *r7g-out-st* val :imm (+ (ash slot 2) (logand comp 3))))
+  (if (/= *r7g-rect-on* 0)
+      (when (< slot 32)
+        (let ((c (logand comp 3)))
+          (declare (type u32 c))
+          (setf (aref *r7g-rect-val* (+ (* 128 *r7g-rect-pass*) (* 4 slot) c)) val
+                (aref *r7g-rect-mask* slot) (logior (aref *r7g-rect-mask* slot) (ash 1 c))
+                *r7g-rect-used* (logior *r7g-rect-used* (ash 1 slot)))
+          (when (= (aref (sif-out-kind *r700grv-iface*) slot) (gfx-code shade-slot position))
+            (setq *r7g-rect-pos-slot* slot))))
+      (setq *r7g-out-st* (grv "output" *r7g-out-st* val :imm (+ (ash slot 2) (logand comp 3)))))
   nil)
 
 ;;; ---- operand resolution (GPR, KCache KC0/KC1, DX9 C[0..255], inline, literals, PV/PS) -------
@@ -1706,9 +1724,8 @@
 
 ;;; ---- top-level entry point: R700GRV-TRANSLATE -----------------------------------------------
 
-(defun r7g-init-stage-inputs (p)
-  "Initialise GPRs and shade-iface inputs for Vertex (stage 0) or Pixel (stage 1) stage [R700ISA][MESAR600]."
-  (declare (type r700-prog p))
+(defun r7g-reset-regs ()
+  "Reset GPRs, PV/AR/grad/PS/AL/pred/exec/stack state before lifting a shader pass."
   (let ((zero (r7g-c 0)))
     (declare (type u32 zero))
     (dotimes (i 512) (setf (aref *r7g-gpr* i) zero))
@@ -1716,7 +1733,71 @@
       (setf (aref *r7g-pv* i) zero (aref *r7g-ar* i) zero
             (aref *r7g-grad-h* i) zero (aref *r7g-grad-v* i) zero))
     (setq *r7g-ps* zero *r7g-al* zero *r7g-cube-idx* zero
-          *r7g-pred* (r7g-bconst 0) *r7g-exec* (r7g-bconst 1) *r7g-sp* 0))
+          *r7g-pred* (r7g-bconst 0) *r7g-exec* (r7g-bconst 1) *r7g-sp* 0
+          *r7g-loop-broke* (r7g-bconst 0) *r7g-loop-cont* (r7g-bconst 0)
+          *r7g-loop-depth* 0))
+  nil)
+
+(defun r7g-rect-finish (vi)
+  "Synthesise 6-vertex two-triangle quad outputs from the 3 captured DI_PT_RECTLIST corners [R700ISA]."
+  (declare (type u32 vi))
+  (let ((c (grv "urem" vi (r7g-c 6)))
+        (px (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+        (py (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+        (eqx (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+        (eqy (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+        (edge (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+        (wt (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
+        (psl *r7g-rect-pos-slot*))
+    (declare (type u32 c psl)
+             (type (simple-array (unsigned-byte 32) (3)) px py eqx eqy edge wt))
+    (dotimes (k 3)
+      (let ((base (+ (* 128 k) (* 4 psl))))
+        (declare (type u32 base))
+        (setf (aref px k) (if (logbitp psl *r7g-rect-used*) (aref *r7g-rect-val* base) (r7g-c 0))
+              (aref py k) (if (logbitp psl *r7g-rect-used*) (aref *r7g-rect-val* (+ base 1)) (r7g-c 0)))))
+    (dotimes (k 3)
+      (let ((n (mod (+ k 1) 3)))
+        (declare (type u32 n))
+        (setf (aref eqx k) (grv "feq" (aref px k) (aref px n))
+              (aref eqy k) (grv "feq" (aref py k) (aref py n)))))
+    (dotimes (k 3)
+      (let ((pr (mod (+ k 2) 3)))
+        (declare (type u32 pr))
+        (setf (aref edge k)
+              (grv "bor" (grv "band" (aref eqx k) (aref eqy pr))
+                   (grv "band" (aref eqy k) (aref eqx pr))))))
+    (let* ((e (grv "select" (aref edge 1) (r7g-c 1) (grv "select" (aref edge 2) (r7g-c 2) (r7g-c 0))))
+           (tt (grv "select" (grv "ult" c (r7g-c 3)) c
+                    (grv "urem" (grv "add" e (grv "sub" (r7g-c 5) c)) (r7g-c 3))))
+           (corner5 (grv "eq" c (r7g-c 5))))
+      (declare (type u32 e tt corner5))
+      (dotimes (k 3)
+        (setf (aref wt k)
+              (grv "select" corner5
+                   (grv "select" (grv "eq" e (r7g-c k)) (r7g-c #xBF800000) (r7g-c #x3F800000))
+                   (grv "select" (grv "eq" tt (r7g-c k)) (r7g-c #x3F800000) (r7g-c 0))))))
+    (setq *r7g-rect-on* 0)
+    (dotimes (slot 32)
+      (when (logbitp slot *r7g-rect-used*)
+        (let ((mask (aref *r7g-rect-mask* slot)))
+          (declare (type u8 mask))
+          (dotimes (ci 4)
+            (when (logbitp ci mask)
+              (let ((sum 0))
+                (declare (type u32 sum))
+                (dotimes (k 3)
+                  (let* ((v (aref *r7g-rect-val* (+ (* 128 k) (* 4 slot) ci)))
+                         (term (grv "fmul" v (aref wt k))))
+                    (declare (type u32 v term))
+                    (setq sum (if (= k 0) term (grv "fadd" sum term)))))
+                (r7g-emit-output slot ci sum))))))))
+  nil)
+
+(defun r7g-init-stage-inputs (p)
+  "Initialise GPRs and shade-iface inputs for Vertex (stage 0) or Pixel (stage 1) stage [R700ISA][MESAR600]."
+  (declare (type r700-prog p))
+  (r7g-reset-regs)
   (if (= (r7p-stage p) 0)
       ;; Vertex stage: R0.x = VertexIndex + baseVertex, R0.w = InstanceIndex + baseInstance
       (let* ((vsl (r7g-alloc-input (gfx-code shade-slot vertex-id) 0 0))
@@ -1787,19 +1868,59 @@
           *r7g-be-ubo* (r7p-be-ubo p)
           *r7g-in-count* 0
           *r7g-out-count* 0
+          *r7g-rect-on* 0
+          *r7g-rect-pass* 0
+          *r7g-rect-used* 0
+          *r7g-rect-pos-slot* 0
           *r7g-st* (grv "state0" :imm 0)
           *r7g-out-st* (grv "state0" :imm 1)
           *r7g-loop-broke* (r7g-bconst 0)
           *r7g-loop-cont* (r7g-bconst 0)
           *r7g-loop-depth* 0)
-    (r7g-init-stage-inputs p)
-    (let ((ok (r7g-lift-cf-stream p 0 (r7p-nwords p) 0 (ash (r7p-nwords p) -1) 0)))
-      (declare (type u32 ok))
-      (when (or (= ok 0) (/= *grv-full* 0))
-        (when (and (= ok 1) (/= *grv-full* 0)) (setf (r7p-why p) +r7g-why-full+))
-        (return-from r700grv-translate 0))
-      (grv-root *r7g-out-st*)
-      1)))
+    (if (and (= (r7p-stage p) 0) (= (r7p-rect-p p) 1))
+        (let* ((zero (r7g-c 0))
+               (vsl (r7g-alloc-input (gfx-code shade-slot vertex-id) 0 0))
+               (isl (r7g-alloc-input (gfx-code shade-slot instance-id) 0 0))
+               (vi (r7g-input-node vsl 0))
+               (iid (grv "add" (r7g-input-node isl 0) (r7g-tbl-load 1089)))
+               (base-v (r7g-tbl-load 1088))
+               (r3 (grv "mul" (grv "udiv" vi (r7g-c 6)) (r7g-c 3)))
+               (ind (r7g-tbl-load +r7g-rect-slot+))
+               (indexed (grv "ne" ind (r7g-c 0))))
+          (declare (type u32 zero vsl isl vi iid base-v r3 ind indexed))
+          (dotimes (i 384) (setf (aref *r7g-rect-val* i) zero))
+          (dotimes (i 32) (setf (aref *r7g-rect-mask* i) 0))
+          (setq *r7g-rect-on* 1)
+          (dotimes (k 3)
+            (let* ((n (grv "add" r3 (r7g-c k)))
+                   (idx-off (grv "shl" (grv "add" ind n) (r7g-c 2)))
+                   (raw-vi (grv "select" indexed (r7g-ssbo-load idx-off) n))
+                   (vid (grv "add" raw-vi base-v)))
+              (declare (type u32 n idx-off raw-vi vid))
+              (r7g-reset-regs)
+              (setq *r7g-rect-pass* k)
+              (setf (aref *r7g-gpr* 0) vid (aref *r7g-gpr* 3) iid)
+              (let ((ok (r7g-lift-cf-stream p 0 (r7p-nwords p) 0 (ash (r7p-nwords p) -1) 0)))
+                (declare (type u32 ok))
+                (when (or (= ok 0) (/= *grv-full* 0))
+                  (setq *r7g-rect-on* 0)
+                  (when (and (= ok 1) (/= *grv-full* 0)) (setf (r7p-why p) +r7g-why-full+))
+                  (return-from r700grv-translate 0)))))
+          (r7g-rect-finish vi)
+          (when (/= *grv-full* 0)
+            (setf (r7p-why p) +r7g-why-full+)
+            (return-from r700grv-translate 0))
+          (grv-root *r7g-out-st*)
+          1)
+        (progn
+          (r7g-init-stage-inputs p)
+          (let ((ok (r7g-lift-cf-stream p 0 (r7p-nwords p) 0 (ash (r7p-nwords p) -1) 0)))
+            (declare (type u32 ok))
+            (when (or (= ok 0) (/= *grv-full* 0))
+              (when (and (= ok 1) (/= *grv-full* 0)) (setf (r7p-why p) +r7g-why-full+))
+              (return-from r700grv-translate 0))
+            (grv-root *r7g-out-st*)
+            1)))))
 
 (defun r7g-scan-tex-cf (words nwords start-pc end-pc depth)
   "Scan R700 CF stream [START-PC, END-PC) for texture-reading TEX_INST resource_id slots -> 16-bit mask."

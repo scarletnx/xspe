@@ -365,7 +365,49 @@
     ;; FETCH4 on 1D texture must refuse explicitly
     (setf (aref (r7p-tex-dim p) 0) 0) ; 1D
     (chk "fetch4-1d-refuse" (r700grv-translate p) 0)
-    (chk "fetch4-1d-why" (r7p-why p) r700grv::+r7g-why-tex-op+))
+    (chk "fetch4-1d-why" (r7p-why p) r700grv::+r7g-why-tex-op+)
+
+    ;; 9. GX2_PRIMITIVE_MODE_RECTS (r7p-rect-p = 1): 3-corner synthesis with PARAM0 exported before POS0
+    (r700grv-reset-prog p 0)
+    (setf (r7p-rect-p p) 1
+          (r7p-nsem p) 2
+          (aref (r7p-sem-map p) 0) 0
+          (aref (r7p-sem-map p) 1) 1
+          (r7p-nvs-out p) 1
+          (aref (r7p-vs-out-id p) 0) #x00000000)
+    (let ((fs (r7p-fs-words p)))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 2 'cf_inst_vtx :count 1)
+        (put-qword fs 0 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_return :end-of-program 1)
+        (put-qword fs 1 w0 w1))
+      (setf (aref fs 4) (r700-word vtx_word0 :vtx_inst 1 :fetch_type 0 :buffer_id #xA0 :src_gpr 0 :src_sel_x 0)
+            (aref fs 5) (r700-word vtx_word1_sem :semantic_id 0 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 5
+                                   :data_format 48 :num_format_all 2 :format_comp_all 0)
+            (aref fs 6) (r700-word vtx_word2 :offset 0 :endian_swap 2)
+            (aref fs 7) 0
+            (aref fs 8) (r700-word vtx_word0 :vtx_inst 1 :fetch_type 0 :buffer_id #xA0 :src_gpr 0 :src_sel_x 0)
+            (aref fs 9) (r700-word vtx_word1_sem :semantic_id 1 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 4 :dst_sel_w 5
+                                   :data_format 30 :num_format_all 2 :format_comp_all 0)
+            (aref fs 10) (r700-word vtx_word2 :offset 12 :endian_swap 2)
+            (aref fs 11) 0
+            (r7p-fs-nwords p) 12))
+    (let ((w (r7p-words p)))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_call_fs)
+        (put-qword w 0 w0 w1))
+      ;; Export PARAM0 before POS0 to verify non-zero *r7g-rect-pos-slot* tracking
+      (multiple-value-bind (w0 w1) (r700-enc-export 0 2 2 :cf-inst 'cf_inst_export :end-of-program 0)
+        (put-qword w 1 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 1 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 2 w0 w1))
+      (setf (r7p-nwords p) 6))
+    (chk "rect-translate" (r700grv-translate p) 1)
+    (chk "rect-pos-slot" r700grv::*r7g-rect-pos-slot* 1)
+    (chk "rect-used-slots" r700grv::*r7g-rect-used* 3)
+    (chk "rect-vbuf-mask" (r7p-vbuf-mask p) 1)
+    (let ((nw (compile-to-spv (gfx-code shade-stage vertex))))
+      (chk-true "rect-spv-ok" (> nw 40))
+      (chk "rect-spv-magic" (aref isel:*gs-words* 0) #x07230203)
+      (chk "rect-spv-why" isel::*grvspv-why* 0)))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 
