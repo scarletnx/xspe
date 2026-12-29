@@ -113,15 +113,16 @@
           not wait, no interrupt is pending (one that is masked counts too), PSTATE.IL is clear. Else 0, and a step says
           which. Asks only: it changes nothing"
          (declare (type a64 cpu))
-         (let ((slot (a64-core-slot cpu)) (pc (a64-pc cpu)))
-           (declare (type u32 slot) (type u64 pc))
+         (let* ((pc (a64-pc cpu))
+                (idx (logior (ash (a64-core-slot cpu) 6) (logand (ash pc -12) 63))))
+           (declare (type u64 pc) (type u32 idx))
            (if (and (= (logior (a64-wait cpu) (a64-exc cpu) (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0)
                     (= (logand (aref (a64-sr cpu) +sr-hcr-el2+) #x38) 0)
                     (= (bit-at (a64-pstate cpu) 20) 0)
                     (= (logand pc 3) 0)
-                    (= (aref *a64-fetch-tag* slot)
+                    (= (aref *a64-fetch-tag* idx)
                        (logior (logand pc #xFFFFFFFFFFFFF000) (ash (a64-el cpu) 2) 1))
-                    (/= (bit-at (aref *a64-fetch-pa* slot) 49) 0))
+                    (/= (bit-at (aref *a64-fetch-pa* idx) 49) 0))
                1
                0)))
        (declaim (notinline a64-fetch-ready))
@@ -129,13 +130,14 @@
          "A64-PLAIN-P, for a pc that may have left the core's L0 fetch page: the page is looked up first, as the step's
           fetch does it. A fault or a page that is no plain memory is not taken here: 0, and the step finds it again"
          (declare (type a64 cpu))
-         (let ((slot (a64-core-slot cpu)) (pc (a64-pc cpu)))
-           (declare (type u32 slot) (type u64 pc))
+         (let* ((pc (a64-pc cpu))
+                (idx (logior (ash (a64-core-slot cpu) 6) (logand (ash pc -12) 63))))
+           (declare (type u64 pc) (type u32 idx))
            (if (and (= (logior (a64-wait cpu) (a64-exc cpu) (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0)
                     (= (logand (aref (a64-sr cpu) +sr-hcr-el2+) #x38) 0)
                     (= (bit-at (a64-pstate cpu) 20) 0)
                     (= (logand pc 3) 0)
-                    (/= (aref *a64-fetch-tag* slot)
+                    (/= (aref *a64-fetch-tag* idx)
                         (logior (logand pc #xFFFFFFFFFFFFF000) (ash (a64-el cpu) 2) 1)))
                (progn
                  (setq *a64-plain* 2)
@@ -148,7 +150,9 @@
        (defun a64-fetch-page (cpu)
          "the physical page of the core's L0 fetch page, with NS in bit 48"
          (declare (type a64 cpu))
-         (logand (aref *a64-fetch-pa* (a64-core-slot cpu)) #x1FFFFFFFFF000))
+         (let ((idx (logior (ash (a64-core-slot cpu) 6) (logand (ash (a64-pc cpu) -12) 63))))
+           (declare (type u32 idx))
+           (logand (aref *a64-fetch-pa* idx) #x1FFFFFFFFF000)))
        (declaim (notinline a64-block))
        (defun a64-block (cpu budget)
          "run up to BUDGET instructions of CPU that a recompiler has as one block -> how many ran; 0: none, step"
