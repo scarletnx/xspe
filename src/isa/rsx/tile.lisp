@@ -19,6 +19,9 @@
 ;;;;   (rsx-window location offset ea) what to add to an address for its offset, for all of a surface
 ;;;;   (rsx-tile-ea rsx tile ea)       where the byte that the RSX calls EA lies (TILE 0: at EA)
 ;;;;   (rsx-tile-run tile ea n)        how many of the N bytes from EA on lie one after another there
+;;;;   (rsx-tile-corner rsx tile ea row pitch rows)   a picture's first byte in the region: its row | its byte << 32
+;;;;   (rsx-tile-first rsx tile y x)   where the first byte of the tile lies that has byte X of the region's row Y
+;;;;   (rsx-tile-in first y x)         where that byte X lies then, without the lane
 
 (in-package :isa.rsx)
 
@@ -45,6 +48,20 @@
          (half (logxor unit (ash (logand 1 (logxor (ash unit -12) (ash unit -14) bank tile)) 9))))
     (declare (type u32 at cell line down row tile turn bank unit half))
     (logxor half (ash (logand 1 (ash unit -11)) 10))))
+
+;; Of a unit's place, its tile and the tile's bank choose the bits from 14 up, and an odd tile has bit 9 the other way
+;; round than an even one. The rest is the unit's own, whatever the tile. So byte X of row Y of a tile lies at the place
+;; of the tile's first byte XOR the place of the same byte of tile 0, and a picture needs the lane once a tile.
+(defmacro define-rsx-tile-units ()
+  `(progn
+     (declaim (type (simple-array u16 (512)) *rsx-tile-units*))
+     (defvar *rsx-tile-units*
+       (make-array 512 :element-type 'u16
+                       :initial-contents ',(loop for y below 64
+                                                 nconc (loop for x from 0 below 256 by +rsx-tile-unit+
+                                                             collect (rsx-tile-offset x y 0 0 256 1 1))))
+       "where unit K of 32 bytes of row Y of tile 0 lies: word 8 Y + K, by RSX-TILE-OFFSET")))
+(define-rsx-tile-units)
 
 (defun rsx-tile-factor (tiles)
   "a pitch of TILES tiles without its odd prime, of which a pitch has one at most (a power of two is its own) -> 0 for a
@@ -130,3 +147,30 @@
   "how many of the N bytes from EA on lie one after another where RSX-TILE-EA puts the first"
   (declare (type u32 tile ea n))
   (if (= tile 0) n (min n (- +rsx-tile-unit+ (logand ea (- +rsx-tile-unit+ 1))))))
+
+(defun rsx-tile-corner (rsx tile ea row pitch rows)
+  "for a picture of ROWS rows of ROW bytes, PITCH apart from EA on, that are rows of region TILE - 1 and all in it: the
+   region's row that EA is in | which byte of it << 32. RSX-TILE-FIRST and RSX-TILE-IN say where its bytes lie. All
+   ones for any other, whose units have to be asked for one after another (RSX-TILE-EA)"
+  (declare (type rsx rsx) (type u32 tile ea row pitch rows))
+  (if (or (= tile 0) (= row 0) (= rows 0))
+      #xFFFFFFFFFFFFFFFF
+      (let* ((i (- tile 1)) (at (wrap 32 (- ea (rsx-io rsx (rsx-tile-word rsx i 0)))))
+             (whole (ash (rsx-tile-word rsx i 2) 8)))
+        (declare (type u32 i at whole))
+        (if (and (= pitch whole) (<= (+ (rem at whole) row) whole)
+                 (<= (+ at (* (- rows 1) pitch) row) (rsx-tile-word rsx i 1)))
+            (logior (truncate at whole) (ash (rem at whole) 32))
+            #xFFFFFFFFFFFFFFFF))))
+
+(defun rsx-tile-first (rsx tile y x)
+  "where the first byte of the tile lies that has byte X of row Y of region TILE - 1"
+  (declare (type rsx rsx) (type u32 tile y x))
+  (let ((i (- tile 1)))
+    (declare (type u32 i))
+    (rsx-tile-ea rsx tile (wrap 32 (+ (rsx-io rsx (rsx-tile-word rsx i 0)) (logand x #xFFFFFF00)
+                                      (* (ash (rsx-tile-word rsx i 2) 8) (logand y #xFFFFFFC0)))))))
+
+(defmacro rsx-tile-in (first y x)
+  "where byte X of row Y lies, whose tile's first byte lies at FIRST"
+  `(+ (logxor ,first (aref *rsx-tile-units* (+ (* 8 (logand ,y 63)) (ldb (byte 3 5) ,x)))) (logand ,x 31)))

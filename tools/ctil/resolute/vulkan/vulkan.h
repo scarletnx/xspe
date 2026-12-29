@@ -199,6 +199,8 @@ void CTIL_N(host_vkp_wait_last)(void);
 void CTIL_N(host_vkp_get_guest)(uint32_t ea, uint32_t offset, uint32_t bytes, uint32_t swap);
 void CTIL_N(host_vkp_get_guest_rect)(uint32_t ea, uint32_t offset, uint32_t row_bytes, uint32_t height,
 	uint32_t dst_pitch, uint32_t swap);
+void CTIL_N(host_vkp_get_guest_units)(uint32_t ea, uint32_t offset, uint32_t row_bytes, const uint16_t *places,
+	uint32_t x, uint32_t x_end, uint32_t y, uint32_t y_end, uint32_t swap);
 int32_t CTIL_N(host_vkp_defer_writeback)(uint32_t image, uint32_t width, uint32_t height, uint32_t texel_bytes,
 	uint32_t ea, uint32_t dst_pitch, uint32_t swap);
 uint32_t CTIL_N(host_vkp_get)(uint32_t offset, uint32_t bytes);

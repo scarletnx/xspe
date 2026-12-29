@@ -46,6 +46,16 @@
         (setf (aref seen (ash place -5)) t)))
     (format t "pitch ~D: ~D units, each at a place of its own~%" pitch (ash size -5))))
 
+;; a tile has its units where tile 0 has them, from the place of its own first byte on
+(dolist (k '((5120 0) (1280 1) (512 3) (256 2) (3328 1)))
+  (let* ((pitch (first k)) (tiles (ash pitch -8)) (o (order tiles (second k))))
+    (dotimes (y 512)
+      (loop for x from 0 below pitch by 4 do
+        (check "a byte by its tile's first"
+               (= (rsx-tile-offset x y 0 0 pitch tiles o)
+                  (rsx-tile-in (rsx-tile-offset (logand x -256) (logand y -64) 0 0 pitch tiles o) y x)))))
+    (format t "pitch ~D: 8 rows of tiles by the table of units~%" pitch)))
+
 (format t "factors:~{ ~D~}~%" (mapcar #'rsx-tile-factor '(0 1 2 3 5 6 8 9 10 13 17 20 26 28 40 256)))
 
 ;;; ---- the regions -------------------------------------------------------------------------------------
@@ -69,6 +79,17 @@
   (check "where it lies" (= (rsx-tile-ea *r* 4 ea) (main (+ +region+ #x4200))))
   (check "no tile, no change" (= (rsx-tile-ea *r* 0 ea) ea))
   (check "a unit's rest" (= (rsx-tile-run 4 (+ ea 20) 100) 12))
+  (let ((none #xFFFFFFFFFFFFFFFF))
+    (check "its own rows, to the region's end" (= (rsx-tile-corner *r* 4 ea 1024 +pitch+ 256) (ash 256 32)))
+    (check "from a row on" (= (rsx-tile-corner *r* 4 (+ ea (* 70 +pitch+)) 1024 +pitch+ 1) (+ 70 (ash 256 32))))
+    (check "a row past the end" (= (rsx-tile-corner *r* 4 ea 1024 +pitch+ 257) none))
+    (check "a row over the pitch's end" (= (rsx-tile-corner *r* 4 ea 1025 +pitch+ 256) none))
+    (check "rows of another pitch" (= (rsx-tile-corner *r* 4 ea 256 1024 4) none))
+    (check "in no region" (= (rsx-tile-corner *r* 0 ea 1024 +pitch+ 1) none)))
+  (dotimes (y 256)
+    (loop for x from 0 below +pitch+ by 52 do
+      (check "a byte by its tile's first"
+             (= (rsx-tile-in (rsx-tile-first *r* 4 y x) y x) (rsx-tile-ea *r* 4 (main (+ +region+ (* y +pitch+) x)))))))
   (check "all of a row" (= (rsx-tile-run 0 (+ ea 20) 100) 100))
   ;; a region of the RSX's own memory: the processors see its rows
   (rsx-tile-set *r* 4 0 0 #x100000 +pitch+ 0)

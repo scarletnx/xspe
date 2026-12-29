@@ -7659,6 +7659,33 @@ void CTIL_N(host_vkp_get_guest_rect)(uint32_t ea, uint32_t offset, uint32_t row_
 					   swap);
 }
 
+/* bytes X to X_END of rows Y to Y_END of a tile of 256 bytes by 64 rows, in the write-back buffer ROW_BYTES apart from
+   OFFSET on, into the 16 KiB of guest memory that EA lies in: unit K of 32 bytes of row R goes to EA ^ PLACES[8 R + K],
+   every SWAP bytes reversed */
+void CTIL_N(host_vkp_get_guest_units)(uint32_t ea, uint32_t offset, uint32_t row_bytes, const uint16_t *places,
+	uint32_t x, uint32_t x_end, uint32_t y, uint32_t y_end, uint32_t swap)
+{
+	const uint32_t tile = 16384, first = ea & (tile - 1);
+	uint8_t *dst;
+	if (!P.wb_ptr || x >= x_end || x_end > 256 || y >= y_end || y_end > 64 ||
+	    offset + (uint64_t)(y_end - y - 1) * row_bytes + (x_end - x) > WRITEBACK_SIZE)
+		return;
+	dst = CTIL_N(mem_span)(ea - first, tile);
+	for (; y < y_end; y++, offset += row_bytes) {
+		uint32_t k, n;
+		for (k = x; k < x_end; k += n) {
+			const uint32_t to = ((first ^ places[y * 8 + k / 32]) & (tile - 1)) + k % 32;
+			n = 32 - k % 32 < x_end - k ? 32 - k % 32 : x_end - k;
+			if (__builtin_expect(dst == NULL, 0))
+				CTIL_N(host_vkp_get_guest)(ea - first + to, offset + k - x, n, swap);
+			else if (n == 32)
+				swap_copy(dst + to, P.wb_ptr + offset + k - x, 32, swap);
+			else
+				swap_copy(dst + to, P.wb_ptr + offset + k - x, n, swap);
+		}
+	}
+}
+
 /* materialize any deferred surface write-back on demand (pixel/dump/free) without stalling regular frames */
 static void materialize_lazy_writeback(void)
 {
