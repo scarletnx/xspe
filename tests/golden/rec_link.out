@@ -5,4 +5,7 @@ selfloop: insns 1506, cold-entered 3, warm-entered 1, cells 12, ok
 cold-selfloop: insns 1501, r3 125250, cold-entered 2
 prelink-unlink: unlinked 2, ck 0, cp0 0, cp1-live 1
 two modes: entered 8 8 1 1
+changing mode: entered 33 31, r3 70
+past 32 bits: low linked, high not linked
+blocks for the file: 1 0
 rewrite: r3 375250, ok
