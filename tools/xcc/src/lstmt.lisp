@@ -1493,4 +1493,5 @@
       (isy-add +nooff+ +nooff+ 0 0 (ir-ctors-address)))
     (ir-host-fill)
     (ir-image-layout)
+    (stream-close)
     (if (lw-ok) 1 0)))

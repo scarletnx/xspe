@@ -64,7 +64,7 @@
   (nfiles) (f-start +files-cap+) (f-len +files-cap+) (f-stream +files-cap+ (unsigned-byte 8))
   (f-builtin +files-cap+ (unsigned-byte 8))
   ;; sliding read window for a streamed top-level input file (unlimited file size, zero +text-cap+ use)
-  (sopen) (sfd) (ssize) (spos) (slen) (seof)
+  (sopen) (sfd) (sfile) (ssize) (spos) (slen) (seof)
   (sbuf +sbuf-cap+ (unsigned-byte 8))
   ;; their names (pp.c's strdup'd fname, not interned: the names' ids stay the C xcc's): in FNB
   (f-nstart +files-cap+) (f-nlen +files-cap+) (nfnb) (fnb +fname-bytes-cap+ (unsigned-byte 8))
@@ -255,6 +255,7 @@
           (t (setf (tx f-start f) (if (= is-stream 1) 0 start) (tx f-len f) len (tx f-stream f) is-stream
                    (tx f-builtin f) 0
                    (tx f-nstart f) nstart (tx f-nlen f) nlen (tx nfiles) (+ f 1))
+             (when (= is-stream 1) (setf (tx sfile) f))
              f))))
 
 (defun text-from-scr (off len)
@@ -385,8 +386,27 @@
   "close the active streamed input file handle, if any"
   (when (= (tx sopen) 1)
     (lib::host-file-close (tx sfd))
-    (setf (tx sopen) 0 (tx slen) 0 (tx seof) 1))
+    (setf (tx sopen) 0 (tx sfile) #xFFFFFFFF (tx slen) 0 (tx seof) 1))
   nil)
+
+(defun stream-reopen-file (g)
+  "ensure global file G is open as the active stream -> 1, or 0"
+  (declare (type (unsigned-byte 32) g))
+  (when (and (= (tx sopen) 1) (= (tx sfile) g))
+    (return-from stream-reopen-file 1))
+  (when (>= g (tx nfiles)) (return-from stream-reopen-file 0))
+  (let ((ns (tx f-nstart g)) (nl (tx f-nlen g)))
+    (declare (type (unsigned-byte 32) ns nl))
+    (when (or (= nl 0) (>= nl +io-max+)) (return-from stream-reopen-file 0))
+    (dotimes (k nl) (mem-write 8 (+ +stage+ k) (tx fnb (+ ns k))))
+    (mem-write 8 (+ +stage+ nl) 0)
+    (let ((h (lib::host-file-open +stage+ nl)))
+      (declare (type (signed-byte 32) h))
+      (when (< h 0) (return-from stream-reopen-file 0))
+      (stream-close)
+      (setf (tx sopen) 1 (tx sfd) h (tx sfile) g (tx ssize) (tx f-len g)
+            (tx spos) 0 (tx slen) 0 (tx seof) 0)
+      1)))
 
 (defun stream-fill (off)
   "fill (tx sbuf) from the open streamed input file starting at byte offset OFF, stopping at EOF or NUL"
@@ -476,7 +496,7 @@
                  (lib::host-file-close h) (xcc-full +full-text+) #xFFFFFFFF)
                 (t
                  (stream-close)
-                 (setf (tx sopen) 1 (tx sfd) h (tx ssize) size (tx spos) 0 (tx slen) 0 (tx seof) 0)
+                 (setf (tx sopen) 1 (tx sfd) h (tx sfile) #xFFFFFFFF (tx ssize) size (tx spos) 0 (tx slen) 0 (tx seof) 0)
                  (stream-fill 0)
                  (setf (tx nread) (tx ssize))
                  +stream-start+)))))))

@@ -431,6 +431,8 @@
           ((or (= k +k-ident+) (= k +k-coloncolon+))
            (qn-scan j)
            (and (= *qn-kind* 1)
+                (/= (tk *qn-end*) +k-dot+)
+                (/= (tk *qn-end*) +k-arrow+)
                 (or (type-bits-p *qn-bits*)
                     (and (/= (logand *qn-bits* +nm-concept+) 0)
                          (or (= (tk *qn-end*) +k-auto+) (= (tk *qn-end*) +k-decltype+)))

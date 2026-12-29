@@ -228,7 +228,15 @@
         (when (> salign align) (setq align salign))
         (setq off (* (floor (+ off align -1) align) align))
         ;; unnamed bit-fields are not members
-        (setf (ct fst ty) fst (ct nf ty) nreal (ct size ty) off (ct align ty) align (ct complete ty) 1))))
+        (setf (ct fst ty) fst (ct nf ty) nreal (ct size ty) off (ct align ty) align (ct complete ty) 1)
+        ;; propagate completion to any qualified copies created while the tag was incomplete
+        (loop for qq from 1 to 15
+              do (let ((qi (dt-find +dt-qual+ ty qq)))
+                   (declare (type (unsigned-byte 32) qi))
+                   (when (/= qi #xFFFFFFFF)
+                     (setf (ct fst qi) fst (ct nf qi) nreal (ct size qi) off
+                           (ct align qi) align (ct complete qi) 1
+                           (ct variadic qi) (ct variadic ty))))))))
 
 (defun enum-new (tag fixed)
   "a new enumerated type of TAG, of the underlying type FIXED (0 none)"

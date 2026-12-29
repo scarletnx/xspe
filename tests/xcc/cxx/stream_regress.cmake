@@ -3653,5 +3653,52 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch19 expected exit 42, got ${st}")
         endif()
+
+        # 36. Batch 20: C const forward-struct completion sizeof, C++ elaborated struct shadowing variable before '.',
+        #     and class-type NTTP converted constant expression in function-template deduction
+        file(WRITE "${OUT}/cxx_batch20_c.c" [=[
+typedef struct B20Fwd B20Fwd;
+unsigned long b20_fwd_sizeof(const B20Fwd *p);
+struct B20Fwd { int a; long b; };
+unsigned long b20_fwd_sizeof(const B20Fwd *p) { return sizeof(*p); }
+]=])
+        file(WRITE "${OUT}/cxx_batch20.cpp" [=[
+extern "C" unsigned long b20_fwd_sizeof(const void *p);
+
+// 1. Elaborated struct type-specifier sharing name with a variable accessed via '.'
+struct b20_type { int base; };
+struct b20_box {
+  b20_type type;
+  int copy_base() const {
+    struct b20_type local = type;
+    local.base = type.base + 5;
+    return local.base;
+  }
+};
+
+// 2. Class NTTP converted constant expression in function template deduction (std::get<integral_constant>)
+template<unsigned long N> struct B20IC {
+  static constexpr unsigned long value = N;
+  constexpr operator unsigned long() const noexcept { return value; }
+};
+template<unsigned long N, class T> constexpr int b20_pick(const T& x) { return (int)N + x; }
+int b20_ic_deduce(B20IC<11> idx) { return b20_pick<idx>(10); }
+
+int main() {
+  b20_box bx{{0}};
+  // sizeof(B20Fwd) = 16, bx.copy_base() = 5, b20_ic_deduce = 21 -> 16 + 5 + 21 = 42
+  return (int)b20_fwd_sizeof(0) + bx.copy_base() + b20_ic_deduce(B20IC<11>{});
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" --tu-obj -c -o "${OUT}/cxx_batch20_c.o"
+                        "${OUT}/cxx_batch20_c.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch20.o"
+                        "${OUT}/cxx_batch20.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch20.o" "${OUT}/cxx_batch20_c.o"
+                        -o "${OUT}/cxx_batch20" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch20" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch20 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
