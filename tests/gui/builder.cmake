@@ -13,6 +13,8 @@ cmake_minimum_required(VERSION 3.28)
 if(SCRIPT)
     execute_process(COMMAND ${CMAKE_COMMAND} -P ${SCRIPT} RESULT_VARIABLE want_rc OUTPUT_VARIABLE want ERROR_VARIABLE want)
     execute_process(COMMAND ${BUILDER} -P ${SCRIPT} RESULT_VARIABLE got_rc OUTPUT_VARIABLE got ERROR_VARIABLE got)
+    string(REGEX REPLACE "(^|\n)[$] [^\n]*" "" got "\n${got}")    # the builder says each program that it starts, CMake does not
+    string(REGEX REPLACE "^\n" "" got "${got}")
     if(NOT want_rc EQUAL 0 OR NOT got_rc EQUAL 0 OR want STREQUAL "" OR NOT got STREQUAL want)
         message(FATAL_ERROR "${SCRIPT}:\n--- CMake (${want_rc})\n${want}--- the builder (${got_rc})\n${got}")
     endif()

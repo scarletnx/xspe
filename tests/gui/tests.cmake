@@ -12,7 +12,7 @@ if((CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32) AND NOT CMAKE_CROSSCOMPILING)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-hostinfo
             -P ${CMAKE_CURRENT_LIST_DIR}/hostinfo.cmake)
     if(CMAKE_HOST_UNIX)
-        foreach(s cmakeprop cmakepath regex relpath truth)
+        foreach(s cmakeenv cmakeprop cmakepath regex relpath truth)
             add_test(NAME gui_builder_${s}
                 COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder>
                     -DSCRIPT=${PROJECT_SOURCE_DIR}/tools/gui/tests/${s}.cmake -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
