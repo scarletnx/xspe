@@ -363,17 +363,7 @@
         (rec-isa-base-mem sz load r addr 0)))
   nil)
 
-(defmacro define-rec-wide-space (state)
-  (let ((m (core::find-mem state)))
-    (unless (and (getf m :space) (null (getf m :slot)))
-      (error "define-rec-wide-space: ~S's memory is not the wide space: ~S" state m))
-    '(progn
-       (defun rec-isa-space (load width r addr)
-         (declare (type u8 load width r addr))
-         (rec-isa-mem load width r addr))
-       (defun rec-space-stored (addr nbytes)
-         (declare (type u8 addr nbytes) (ignore addr nbytes)) nil)
-       (defun rec-space-store-check () nil))))
+(define-rec-simple-wide-space rec-isa-space rec-isa-mem)
 
 ;;; ---- branches and DEFABI-RELOCS derived patcher -----------------------------------------------------
 
@@ -846,23 +836,14 @@
 (defun rec-aot-extend-ret (kind)
   "extend narrow integer return in +isa-ret0+: KIND 0=s8 1=u8 2=s16 3=u16 4=s32 5=u32"
   (declare (type u8 kind))
-  (let ((wb (* 8 (rec-word-bytes))))
-    (declare (type u8 wb))
-    (case kind
-      (0 (rec-isa-shli +isa-ret0+ +isa-ret0+ (- wb 8))
-         (rec-isa-srai +isa-ret0+ +isa-ret0+ (- wb 8)))
-      (1 (rec-isa-shli +isa-ret0+ +isa-ret0+ (- wb 8))
-         (rec-isa-shri +isa-ret0+ +isa-ret0+ (- wb 8)))
-      (2 (rec-isa-shli +isa-ret0+ +isa-ret0+ (- wb 16))
-         (rec-isa-srai +isa-ret0+ +isa-ret0+ (- wb 16)))
-      (3 (rec-isa-shli +isa-ret0+ +isa-ret0+ (- wb 16))
-         (rec-isa-shri +isa-ret0+ +isa-ret0+ (- wb 16)))
-      (4 (when (= wb 64)
-           (rec-isa-shli +isa-ret0+ +isa-ret0+ 32)
-           (rec-isa-srai +isa-ret0+ +isa-ret0+ 32)))
-      (5 (when (= wb 64)
-           (rec-isa-shli +isa-ret0+ +isa-ret0+ 32)
-           (rec-isa-shri +isa-ret0+ +isa-ret0+ 32)))))
+  (let* ((wb (* 8 (rec-word-bytes)))
+         (bits (case kind ((0 1) 8) ((2 3) 16) (t 32))))
+    (declare (type u8 wb bits))
+    (when (< bits wb)
+      (rec-isa-shli +isa-ret0+ +isa-ret0+ (- wb bits))
+      (if (= (logand kind 1) 0)
+          (rec-isa-srai +isa-ret0+ +isa-ret0+ (- wb bits))
+          (rec-isa-shri +isa-ret0+ +isa-ret0+ (- wb bits)))))
   nil)
 
 (defmacro define-isa-aot-thunk ()

@@ -174,6 +174,12 @@
          (:own           (abi-reg-number (,abi-fn) (nth (or arg 0) (host-layer ,host-key :own))))
          (:arg           (nth arg (abi-arg-numbers (,abi-fn))))
          (:result        (nth arg (abi-result-numbers (,abi-fn))))
+         (:saved         (nth arg (getf (,frame-fn) :save-regs)))
+         (:temp          (let* ((a (,abi-fn))
+                                (skip (append (abi a :callee-saved) (abi-args a :int)))
+                                (temps (remove-if (lambda (r) (member r skip :test #'string=))
+                                                  (regmap-allocatable ,host-key))))
+                           (abi-reg-number a (nth arg temps))))
          (:float-arg     (abi-float-reg-number (nth (or arg 0) (abi-args (,abi-fn) :float))))
          (:float-result  (abi-float-reg-number (nth (or arg 0) (abi-results (,abi-fn) :float))))
          (:frame         (getf (,frame-fn) arg))
@@ -920,6 +926,22 @@
          ,(inst return-float)
          ,(inst epilogue)
          nil))))
+
+(defmacro define-rec-simple-wide-space (space-fn mem-fn)
+  "define DEFINE-REC-WIDE-SPACE for scalar hosts without a declared-space write hook"
+  `(defmacro define-rec-wide-space (state)
+     "STATE's memory, the wide space, for recompiled code (DEFMEM :space with no :slot)"
+     (let ((m (core::find-mem state)))
+       (unless (and (getf m :space) (null (getf m :slot)))
+         (error "define-rec-wide-space: ~S's memory is not the wide space (DEFMEM :space with no :slot): ~S"
+                state m))
+       '(progn
+          (defun ,space-fn (load width r addr)
+            (declare (type u8 load width r addr))
+            (,mem-fn load width r addr))
+          (defun rec-space-stored (addr nbytes)
+            (declare (type u8 addr nbytes) (ignore addr nbytes)) nil)
+          (defun rec-space-store-check () nil)))))
 
 ;;; ---- shared cold AOT indirect-jump / miss / epilogue stubs -----------------------------------------
 
