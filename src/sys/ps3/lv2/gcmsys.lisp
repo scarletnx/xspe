@@ -148,9 +148,16 @@
 
 ;; Reserve unit slots 0..15 for LV2 SPUs (spu-max = 16); RSX occupies slot 16 via generic :STREAM unit machinery.
 ;; Enabled by default on >= 2-thread non-deterministic hosts via CORE:CONCPLAN (#5381); inline on 1-core / --deterministic.
+;; Many items only look: at a FIFO that still waits at an acquire, at reports that nobody asked for, at the window. They
+;; take no time, and among the samples they would hide the drawing's from the planner, which then takes the RSX for too
+;; small a work to have a thread.
+(declaim (type (unsigned-byte 8) *rsx-work-looked*))
+(defparameter *rsx-work-looked* 1)      ; 0: the item ran a command, showed a flip or wrote a report (who runs it alone)
+(define-run-variables *rsx-work-looked*)
 (define-unit-slot-base 16)
 (defunit rsx-work
   :body rsx-work-exec :items 32 :batch 1 :arity 2
+  :worked (= *rsx-work-looked* 0)
   :role :compute :switches 1
   :reads (fifo vram) :writes (fb)
   :syncs ((drain :wait-ns 5000 :late-weight 2)))
@@ -327,7 +334,14 @@
 
 (defun gcm-unit-prepare ()
   "Before SCHED-LOOP: arm RSX :STREAM execution mode via CORE:CONCPLAN (lazy worker spawn on first push)."
-  (rsx-work-thread-arm)
+  (let ((before *rsx-work-thread*))
+    (declare (type (unsigned-byte 8) before))
+    (rsx-work-thread-arm)
+    (when (and (> *rsx-work-work-samples* 0) (/= before *rsx-work-thread*))
+      (if (= *rsx-work-thread* 1)
+          (lib:say-on 1 "rsx: its work moves to a thread of its own")
+          (lib:say-on 1 "rsx: its work moves inline, to who asks for it"))
+      (lib:say 1 ": " (udec *rsx-work-work-ns*) " ns an item in " (udec *rsx-work-work-samples*) " samples")))
   (gcm-sync-shadows)
   (when (rsx-work-threaded-p)
     (gcm-transfer-rsx-events))      ; what it owed inline: the RSX is its thread's from here on
@@ -618,6 +632,7 @@
            (flip-buf (rsx-flip-buffer r))
            (ran (/= cmds0 (rsx-commands r))))
       (declare (type (unsigned-byte 32) flip-buf))
+      (when ran (setq *rsx-work-looked* 0))
       (sched-unit-locked
         (gcm-sync-shadows)
         (when (rsx-work-threaded-p)
@@ -650,6 +665,7 @@
   (declare (type (unsigned-byte 64) op-arg arg1))
   (let ((op (logand op-arg #xFF)))
     (declare (type (unsigned-byte 8) op))
+    (setq *rsx-work-looked* 1)
     (cond
       ((= op +rsx-op-run+)
        (when (/= *gcm-control* 0)
@@ -668,6 +684,7 @@
                     (type (unsigned-byte 32) waited-buf))
            (when (= imm-flip 1)
              (rsx-flip r imm-id))
+           (when (or (= waited 1) (= imm-flip 1)) (setq *rsx-work-looked* 0))
            ;; Commit vblank and waited/imm flip before follow-up rsx-run so label 1 and flip order
            ;; match inline gcm-vblank (a second VSYNC flip in follow-up FIFO keeps label 1 = #xFFFFFFFF).
            (sched-unit-locked
@@ -696,6 +713,7 @@
              (notify-lv2 (logand (ash op-arg -8) 1)))
          (declare (type (unsigned-byte 8) id notify-lv2))
          (rsx-flip *gcm-rsx* id)
+         (setq *rsx-work-looked* 0)
          (sched-unit-locked
            (gcm-sync-shadows)
            (when (rsx-work-threaded-p)
@@ -709,6 +727,7 @@
            0)))
       ((= op +rsx-op-report-sync+)
        (setq *rsx-report-addr* (ldb (byte 32 0) arg1))
+       (when (> *rsx-zpass-n* 0) (setq *rsx-work-looked* 0))
        (rsx-event *gcm-rsx* +rsx-event-report-sync+))
       ((= op +rsx-op-window+)
        (sched-unit-locked (setq *gcm-window-asked* 0) 0)
@@ -1843,7 +1862,7 @@
 (defhle "cellGcmSys" "cellGcmGpadCaptureSnapshot" ((num u32)) (declare (ignorable num)) (gcm-say-gpad) cell_ok)
 
 (defun gcm-report ()
-  "a line on the RSX's FIFO: GET, PUT, why it stopped, and the words around GET"
+  "two lines on the RSX: the FIFO's GET, PUT, why it stopped and the words around GET; and the handler calls it owes"
   (let ((control *gcm-control*))
     (unless (= control 0)
       (if (and (rsx-work-threaded-p) (gcm-busy-p) (not (rsx-work-side-p)))
@@ -1855,7 +1874,22 @@
             (lib:say 0 "  rsx get " (hex get 8) " put " (hex (mem-read 32 control) 8) " status " (udec (rsx-status rsx))
                      " commands " (udec (rsx-commands rsx)) " words from get-8 " (hex (mem-read 32 ea) 8) " "
                      (hex (mem-read 32 (+ ea 4)) 8) " " (hex (mem-read 32 (+ ea 8)) 8) " " (hex (mem-read 32 (+ ea 12)) 8) " "
-                     (hex (mem-read 32 (+ ea 16)) 8) " " (hex (mem-read 32 (+ ea 20)) 8)))))))
+                     (hex (mem-read 32 (+ ea 16)) 8) " " (hex (mem-read 32 (+ ea 20)) 8))))
+      ;; calls that stay owed with no handler running are lost ones: a game may wait for what its handler writes
+      (let* ((r *gcm-rsx*) (own (if (rsx-work-threaded-p) 0 1)))     ; the RSX's own are its thread's to read
+        (declare (type (unsigned-byte 32) own))
+        (lib:say 0 "  rsx owes the PPU calls of its handlers: queue "
+                 (udec (+ (aref *gcm-q-handlers* 0) (aref *gcm-q-handlers* 1)
+                          (if (= own 1) (+ (aref (rsx-queue-handlers r) 0) (aref (rsx-queue-handlers r) 1)) 0)))
+                 " flip " (udec (+ *gcm-flip-handlers* (if (= own 1) (rsx-flip-handlers r) 0)))
+                 " user " (udec (+ *gcm-user-count* (if (= own 1) (rsx-user-count r) 0)))
+                 " vblank " (udec *gcm-vblank-handlers*))
+        (if (= *plat-handler* ppu-thread-max)
+            (lib:say-on 0 "  none of them runs, ")
+            (lib:say-on 0 "  one of them runs, "))
+        (if (= own 0)
+            (lib:say 0 "and the RSX's work is on a thread of its own")
+            (lib:say 0 "and the RSX's work is inline"))))))
 
 ;;; ---- LV2 RSX syscalls (666..677) ----------------------------------------------------------------
 ;;;; Direct LV2 RSX driver interface used by system software and libgcm_sys.
