@@ -1,0 +1,57 @@
+;; a machine for the test of a run that goes on (goeson.cmake): with --goes-on its guest runs beside the run loop, as
+;; the PS3's threads do on host threads, and its clock is the host's; without, it is at rest after every run
+
+(defpackage :goesontest
+  (:use :cl :core :lib :run))
+
+(in-package :goesontest)
+
+(declaim (type u64 *opt-goes-on* *frames* *insns* *rests* *asked* *limited* *wrong*) (type u8 *rest*))
+(defparameter *opt-goes-on* 0)
+(defparameter *frames* 0)
+(defparameter *insns* 0)
+(defparameter *rests* 0)       ; the rests that stopped the guest
+(defparameter *asked* 0)       ; the turns' window looks given to the drawing thread
+(defparameter *limited* 0)     ; the runs with an end in time
+(defparameter *wrong* 0)       ; the commands' ends and summaries with the guest still running
+(defparameter *rest* 1)
+
+(define-machine-options "IMAGE: anything (the test machine boots nothing)"
+  (:flag "--goes-on" *opt-goes-on* "the guest goes on after each run"))
+
+(defun machine-boot () 0)
+(defun machine-frames () *frames*)
+(defun machine-insns () *insns*)
+(defun machine-clock () (host-real-usec))
+(defun machine-clock-host-p () (= *opt-goes-on* 1))
+
+(defun machine-run (until)
+  (declare (type u64 until))
+  (when (/= until #xFFFFFFFFFFFFFFFF) (setq *limited* (+ *limited* 1)))
+  (setq *frames* (+ *frames* 1) *insns* (+ *insns* 100))
+  (when (= *opt-goes-on* 1) (setq *rest* 0))
+  +run-go+)
+
+(defun machine-rest ()
+  (when (= *rest* 0)
+    ;; what the guest ran beside the loop since the last run
+    (setq *rest* 1 *rests* (+ *rests* 1) *insns* (+ *insns* 7)))
+  nil)
+
+(defun machine-window-ask ()
+  (if (= *rest* 1)
+      nil
+      (progn (setq *asked* (+ *asked* 1)) (window-turn) t)))
+
+(defun machine-status ()
+  (when (= *rest* 0) (setq *wrong* (+ *wrong* 1)))
+  (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)))
+
+(defun machine-summary (real-us)
+  (declare (type u64 real-us) (ignorable real-us))
+  (when (= *rest* 0) (setq *wrong* (+ *wrong* 1)))
+  (say 0 "goeson: frames " (udec *frames*) " insns " (udec *insns*) " rests " (udec *rests*) " asked " (udec *asked*)
+       " limited " (udec *limited*) " wrong " (udec *wrong*))
+  nil)
+
+(define-machine-entry)

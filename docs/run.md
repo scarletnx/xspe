@@ -619,6 +619,16 @@ deterministic`:
   time catches up. A machine fast enough for the game thus runs it at real
   speed: vblanks at the mode's rate in real time, an idle game sleeping. A slower one never
   waits; its clock falls behind, as a loaded console's would.
+  Where the machine's clock is the host's own (`machine-clock-host-p`: the
+  PS3's guest threads on host threads), it is at real time by itself, so no
+  run is bounded in time. There the threads and the units also go on while
+  the run loop has its turn, which comes with each new frame and at least
+  once a vblank of the output's mode. They stop only for what reads or
+  changes the machine as a whole (`machine-rest`): the end of a run, a
+  command of the control mode, a change of the output's mode. While they go
+  on, the thread that draws reads the window's events, writes its title and
+  steps the pads' script (`machine-window-ask`, `window-turn`), in the order
+  of its frames.
   Every machine's run (the shared run loop, `src/run/machine.lisp`) ends a
   paced run with a line that says whether it kept up: `run: paced, kept up
   with real time: virtual 5.01 s in real 4.99 s` when its virtual time was at
@@ -1413,7 +1423,8 @@ A machine's `main.lisp` declares only its own options and settings
 the run calls (`machine-options-check`, `machine-boot`, `machine-run`,
 `machine-frames`, `machine-clock`, `machine-insns`, `machine-status`,
 `machine-trace`, `machine-loaded`, `machine-summary`, `machine-peek`,
-`machine-size`, `machine-open`, `machine-deterministic-p`,
+`machine-size`, `machine-open`, `machine-deterministic-p`, `machine-rest`,
+`machine-window-ask`, `machine-clock-host-p`,
 `machine-exit-status`), the counters
 and the state's reload most machines write as one form
 (`define-machine-counters :frames :insns :clock :loaded`), then

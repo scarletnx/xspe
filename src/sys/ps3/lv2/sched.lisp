@@ -262,6 +262,26 @@
   (unless (= *time-log* 0) (time-flip-check))
   (unless (= *watch-len* 0) (watch-check watch-platform 0 0)))
 
+;; When a run whose threads go on (*SCHED-RUN-ON*, src/sys/ps3/main.lisp) gives the driver its turn: at a new
+;; frame, as the driver's limits, the pads' script and its watchdog count frames, and at least once a vblank of
+;; the output's mode, so that a guest that shows nothing still sees its window close.
+(declaim (type (unsigned-byte 64) *run-turn-flips*))
+(defparameter *run-turn-flips* 0)       ; the flips at the last turn
+(define-run-variables *run-turn-flips*)
+
+(defun os-slice-stop-p ()
+  "T once for the frames shown since the last turn (the lock held)"
+  (and (= *sched-run-on* 1)
+       (/= *gcm-flips-seen* *run-turn-flips*)
+       (progn (setq *run-turn-flips* *gcm-flips-seen*) t)))
+
+(defun os-slice-usec ()
+  (if (= *sched-run-on* 1)
+      (let ((rate (video-refresh-rate)))
+        (declare (type (unsigned-byte 32) rate))
+        (floor (* 1000000 (vblank-seconds rate)) (vblank-per rate)))
+      0))
+
 (defun os-slice-begin () (time-mark))
 
 (defun os-slice-done (slot n t0)
@@ -553,13 +573,16 @@
 
 (defun sched-run (boot max)
   "run the process's threads for at most MAX instructions -> the number
-   run; *SCHED-STOP* says why it stopped"
+   run; *SCHED-END* says why the run ended"
   (declare (type ppu boot) (type (unsigned-byte 64) max))
-  (when (= *sched-adopt* 1)
-    (ppu-copy-state (thr-cpu 0) boot)
-    (ppu-thread-init-tb (thr-cpu 0))
-    (setq *sched-adopt* 0))
-  (gcm-unit-prepare)
-  (sched-loop max)
-  (when (/= *sched-log* 0) (sched-report))
-  *sched-ran*)
+  ;; the boot thread and the RSX's unit are set up beside nobody: a run that goes on finds them as they are
+  (when (= *sched-rest* 1)
+    (when (= *sched-adopt* 1)
+      (ppu-copy-state (thr-cpu 0) boot)
+      (ppu-thread-init-tb (thr-cpu 0))
+      (setq *sched-adopt* 0))
+    (gcm-unit-prepare))
+  (let ((n (sched-loop max)))
+    (declare (type (unsigned-byte 64) n))
+    (when (/= *sched-log* 0) (sched-report))
+    n))

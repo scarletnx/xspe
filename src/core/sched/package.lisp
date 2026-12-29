@@ -42,7 +42,7 @@
     #:sched-stop-syscall-todo #:sched-stop-syscall-unknown #:sched-stop-exit #:sched-stop-deadlock
     #:sched-stop-running
     #:*sched-quantum* #:*sched-stop* #:*sched-ran* #:*sched-stamp* #:*sched-last* #:*sched-idle*
-    #:*sched-until* #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
+    #:*sched-until* #:*sched-run-on* #:*sched-rest* #:*sched-end* #:sched-rest #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-wait-inside #:*sched-in* #:*sched-inside* #:sched-in-code #:sched-in-call
     #:sched-host-mode-p #:sched-host-set #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
     #:sched-resume-world #:*thr-held-core* #:*thr-core-grant* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn #:sched-host-spawn-unlocked

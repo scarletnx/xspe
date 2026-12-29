@@ -65,6 +65,22 @@
 ;; sched-loop at this virtual time: the run returns (SCHED-STOP-MAX-STEPS)
 ;; once the clock reaches it, and an idle clock jumps no further than it
 (defparameter *sched-until* #xFFFFFFFFFFFFFFFF)
+;; How a run of the host mode ends. At rest (*SCHED-REST* 1) every unit is parked and every thread waits for the
+;; next run: what a driver needs that reads or changes the machine as a whole (a save state, a command of the
+;; control mode, the summary, a test). A driver whose loop only wants its turn, for a limit, a new frame or the
+;; time, sets *SCHED-RUN-ON* to 1: a run then ends with the threads and the units still at work, the next one
+;; takes them as they are, and SCHED-REST brings the rest when the driver needs it. The deterministic mode is at
+;; rest after every run: nothing runs beside its loop.
+(declaim (type (unsigned-byte 8) *sched-run-on* *sched-rest* *sched-end* *sched-owed*))
+(defparameter *sched-run-on* 0)
+(defparameter *sched-rest* 1)            ; the loop's thread alone writes it, and may read it without the lock
+;; why the last run ended, for the driver: *SCHED-STOP* is RUNNING, or a thread's own, once a run goes on
+(defparameter *sched-end* 0)
+;; the stop of a thread that came after its run had ended and before SCHED-REST: the next run ends with it
+(defparameter *sched-owed* sched-stop-running)
+;; the part of *SCHED-RAN* that a run on host threads has returned to its driver: the next one counts from there
+(declaim (type (unsigned-byte 64) *sched-told*))
+(defparameter *sched-told* 0)
 ;; what the deterministic scheduler's host thread is in the middle of
 (defconstant sched-in-none 0)             ; no slice: the loop, or what runs without a thread
 (defconstant sched-in-code 1)             ; a thread's own instructions
@@ -81,7 +97,8 @@
 (defun sched-reset ()
   (setq *sched-stop* 0 *sched-stop-slot* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0
         *sched-world-stop* 0 *sched-unlocked* 0 *sched-main-unlocked* 0 *sched-spawn-pending* 1 *thr-ready-dirty* 1
-        *sched-yield-any* 0 *sched-in* sched-in-none *sched-inside* 0)
+        *sched-yield-any* 0 *sched-in* sched-in-none *sched-inside* 0
+        *sched-rest* 1 *sched-end* 0 *sched-owed* sched-stop-running *sched-told* 0)
   (sched-conc-reset))
 
 ;;; ---- deadlines ------------------------------------------------------------------------------
@@ -219,9 +236,11 @@
 
 (defun sched-loop (max)
   "run the process's threads for at most MAX instructions -> the number
-   run; *SCHED-STOP* says why it stopped"
+   run since the last run ended; *SCHED-END* says why it ended (*SCHED-STOP* too, at rest)"
   (declare (type (unsigned-byte 64) max))
   (if (sched-host-mode-p)
       (sched-loop-host max)
-      (sched-loop-sched max))
-  *sched-ran*)
+      (progn
+        (sched-loop-sched max)
+        (setq *sched-end* *sched-stop* *sched-told* *sched-ran*)
+        *sched-ran*)))

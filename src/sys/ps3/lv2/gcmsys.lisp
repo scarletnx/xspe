@@ -134,6 +134,17 @@
 (defconstant +rsx-op-vblank+ 1)
 (defconstant +rsx-op-imm-flip+ 2)
 (defconstant +rsx-op-report-sync+ 3)
+(defconstant +rsx-op-window+ 4)
+
+;; The thread that draws shows the frames, so the window's connection is its own while the machine runs. A driver
+;; whose run goes on (*SCHED-RUN-ON*) asks it to look at the window's events too, in the order of its work, rather
+;; than read them beside it. *GCM-WINDOW-ASKED*: 1 from the asking until the look starts.
+(declaim (notinline gcm-window-turn) (type (unsigned-byte 8) *gcm-window-asked*))
+(defparameter *gcm-window-asked* 0)
+(define-run-variables *gcm-window-asked*)
+(defun gcm-window-turn ()
+  "the driver's look at the window, on the thread that draws: src/sys/ps3/main.lisp defines it again"
+  nil)
 
 ;; Reserve unit slots 0..15 for LV2 SPUs (spu-max = 16); RSX occupies slot 16 via generic :STREAM unit machinery.
 ;; Enabled by default on >= 2-thread non-deterministic hosts via CORE:CONCPLAN (#5381); inline on 1-core / --deterministic.
@@ -345,7 +356,7 @@
         *gcm-flip-queue-read* 0 *gcm-flip-queue-write* 0
         *rsx-ctx-id* 0 *rsx-ctx-eq-slot* obj-max *rsx-local-alloc-size* rsx-local-size
         *rsx-mem-handle* 0 *rsx-dev-mapped* 0 *rsx-second-v-en* 1
-        *gcm-flip-handlers* 0 *gcm-user-head* 0 *gcm-user-count* 0)
+        *gcm-flip-handlers* 0 *gcm-user-head* 0 *gcm-user-count* 0 *gcm-window-asked* 0)
   (setf (aref *gcm-q-handlers* 0) 0 (aref *gcm-q-handlers* 1) 0)
   (dotimes (i 64) (setf (aref *gcm-user-causes* i) 0))
   (dotimes (i 8) (setf (aref *gcm-flip-queue* i) 0))
@@ -698,10 +709,31 @@
            0)))
       ((= op +rsx-op-report-sync+)
        (setq *rsx-report-addr* (ldb (byte 32 0) arg1))
-       (rsx-event *gcm-rsx* +rsx-event-report-sync+))))
+       (rsx-event *gcm-rsx* +rsx-event-report-sync+))
+      ((= op +rsx-op-window+)
+       (sched-unit-locked (setq *gcm-window-asked* 0) 0)
+       (gcm-window-turn))))
   nil)
 
 (define-unit-runs :prefix rsx-units-)
+
+(defun gcm-window-ask ()
+  "the lock not held: ask the thread that draws for one GCM-WINDOW-TURN after the work it has -> T; NIL when the RSX
+   has no thread of its own, so the driver's thread draws and looks itself. One asked for and not begun yet serves
+   this call too, and with no room in its queue the next turn asks again: the driver's thread keeps the platform's
+   time and does not wait here"
+  (build-case
+    (:threads-host
+     (if (rsx-work-threaded-p)
+         (progn
+           (sched-lock-enter +sched-lc-loop+)
+           (when (and (= *gcm-window-asked* 0) (< *rsx-work-q-count* +rsx-work-items+))
+             (setq *gcm-window-asked* 1)
+             (rsx-work-enqueue-locked +rsx-op-window+ 0))
+           (sched-lock-leave)
+           t)
+         nil))
+    (t nil)))
 
 (defun gcm-rsx-tail-is-run-p ()
   "Under sched_lock: T when the tail queued RSX work item is already an unstarted +RSX-OP-RUN+."
