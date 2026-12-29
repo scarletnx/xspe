@@ -86,11 +86,26 @@
                      (isel::guest-writes insn (isel::guest-assumptions insn)))))
          t))
 
+  (defvar *spu-rec-clock* (if (find-package :sys.ps3.lv2) :system :insns)
+    "what SPU-TIMEBASE counts: :INSNS, the instructions that the SPU ran (an SPU alone, src/isa/spu/chan.lisp), whose
+     count moves when a run of blocks returns, so that a block that asks for the time ends the run and none goes on
+     into it; or :SYSTEM, a clock of the machine's own (LV2's, the PPU's time base), the same in a run as after it")
+
   (defun spu-no-chain-p (insn)
-    "does INSN disable chaining out of its block? Channels that alter the decrementer,
-     unmask/acknowledge/read events, or read the decrementer; and bisled.
-     E=1, D=0 indirect branches and wrch MFC_Cmd/MFC_WrListStallAck chain through
-     rec-emit-link-guard"
+    "does INSN disable chaining out of its block? Nothing does where the clock is the system's: a channel that changes
+     what may interrupt leaves by its guard while interrupts are on (spu-event-channel-p). Where the clock counts
+     instructions, channels that alter the decrementer, unmask/acknowledge/read events, or read the decrementer; and
+     bisled. E=1, D=0 indirect branches and wrch MFC_Cmd/MFC_WrListStallAck chain through rec-emit-link-guard"
+    (when (eq *spu-rec-clock* :insns) (spu-time-or-event-p insn)))
+
+  (defun spu-event-channel-p (insn)
+    "does INSN, where the clock is the system's, change what may interrupt the SPU, or when: a channel of the events or
+     the decrementer's write? The block goes on into the next one while interrupts are off (rec-emit-link-guard)"
+    (when (eq *spu-rec-clock* :system) (spu-time-or-event-p insn)))
+
+  (defun spu-time-or-event-p (insn)
+    "does INSN alter or read the decrementer, unmask, acknowledge or read events, or is it bisled? -> nil, T, or a form
+     of the instruction word INSN"
     (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
            (writes (isel::guest-writes insn (isel::guest-assumptions insn)))
            (has-effect (lambda (name)
@@ -136,6 +151,10 @@
            t)))
 
   (defun spu-timebase-read-p (insn)
+    "does INSN read a spu-timebase that counts instructions (decrementer or event status read/write/ack, or bisled)?"
+    (when (eq *spu-rec-clock* :insns) (spu-reads-time-p insn)))
+
+  (defun spu-reads-time-p (insn)
     "does INSN read spu-timebase (decrementer or event status read/write/ack, or bisled)?"
     (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
            (writes (isel::guest-writes insn (isel::guest-assumptions insn)))
@@ -173,6 +192,19 @@
        (or ,@(nreverse clauses)))))
 
 (define-spu-timebase-p)
+
+(defmacro define-spu-event-channel-p ()
+  (let ((clauses nil))
+    (dolist (i (isa-insn-list 'isa.spu::spu))
+      (let ((r (spu-event-channel-p i)))
+        (when r
+          (push `(and (= (logand insn ,(insn-mask i)) ,(insn-match i)) ,r) clauses))))
+    `(defun spu-rec-event-channel-p (insn)
+       "T when SPU instruction word INSN changes what may interrupt, in a run that goes on past it (spu-event-channel-p)"
+       (declare (type u32 insn) (ignorable insn))
+       (or ,@(nreverse clauses)))))
+
+(define-spu-event-channel-p)
 
 (defmacro define-spu-ie-branch-p ()
   (let ((clauses nil))
@@ -344,8 +376,9 @@
             (event-mask & (event-stat | +spu-event-tm+)) != 0. Any event the SPU can raise
             itself while interrupts are on is either the decrementer (+spu-event-tm+, which
             leaves here so spu-rec-run caps the budget) or from its own MFC command (whose
-            guard below leaves whenever spu-ie is 1); changing event-mask already ends the
-            chain via spu-no-chain-p, and events raised by another thread have no fixed
+            guard below leaves whenever spu-ie is 1); a channel that changes the event mask or
+            the decrementer ends the chain (spu-no-chain-p), or leaves here when spu-ie is 1
+            (spu-event-channel-p), and events raised by another thread have no fixed
             instruction boundary and may be taken at the end of the turn. On wrch MFC_Cmd /
             MFC_WrListStallAck, leave when chain-leave is set (DMA wrote a code page or
             spu-ie is 1)"
@@ -358,6 +391,8 @@
                                            isa.spu:+spu-event-tm+))
              ((spu-rec-mfc-cmd-p *rec-insn-word*)
               (rec-guard-slot8 (slot-offset isa.spu::spu isa.spu::chain-leave)))
+             ((spu-rec-event-channel-p *rec-insn-word*)
+              (rec-guard-slot8 (slot-offset isa.spu::spu isa.spu::ie)))
              (t 0)))
          (define-rec-space isa.spu::spu)
          (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
@@ -371,8 +406,9 @@
             (event-mask & (event-stat | +spu-event-tm+)) != 0. Any event the SPU can raise
             itself while interrupts are on is either the decrementer (+spu-event-tm+, which
             leaves here so spu-rec-run caps the budget) or from its own MFC command (whose
-            guard below leaves whenever spu-ie is 1); changing event-mask already ends the
-            chain via spu-no-chain-p, and events raised by another thread have no fixed
+            guard below leaves whenever spu-ie is 1); a channel that changes the event mask or
+            the decrementer ends the chain (spu-no-chain-p), or leaves here when spu-ie is 1
+            (spu-event-channel-p), and events raised by another thread have no fixed
             instruction boundary and may be taken at the end of the turn. On wrch MFC_Cmd /
             MFC_WrListStallAck, leave when chain-leave is set (DMA wrote a code page or
             spu-ie is 1)"
@@ -385,6 +421,8 @@
                                            isa.spu:+spu-event-tm+))
              ((spu-rec-mfc-cmd-p *rec-insn-word*)
               (rec-guard-slot8 (slot-offset isa.spu::spu isa.spu::chain-leave)))
+             ((spu-rec-event-channel-p *rec-insn-word*)
+              (rec-guard-slot8 (slot-offset isa.spu::spu isa.spu::ie)))
              (t 0)))
          (define-rec-space isa.spu::spu)
          (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
@@ -454,7 +492,9 @@
                                           (logior (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-tm+))
                                   0))
                          (and (spu-rec-mfc-cmd-p last-word)
-                              (/= (isa.spu::spu-chain-leave cpu) 0)))
+                              (/= (isa.spu::spu-chain-leave cpu) 0))
+                         (and (spu-rec-event-channel-p last-word)
+                              (/= (isa.spu:spu-ie cpu) 0)))
                      (return *ref-chain-total*)
                      (let* ((base-cell (aref *lcode-cell* slot))
                             (known (aref *lcode-known* slot))
@@ -504,8 +544,8 @@
          (defun spu-rec-chain-budget (cpu len avail)
            "instruction budget for a chain starting with a block of LEN instructions within AVAIL:
             when interrupts are disabled (spu-ie = 0), no interrupt can fire mid-chain (an E-bit
-            indirect branch disables chaining in spu-no-chain-p and polling blocks are never linked
-            across), so the chain gets the full turn budget without reading spu-timebase"
+            indirect branch, or a channel of the events, leaves by rec-emit-link-guard), so the chain gets the full
+            turn budget without reading spu-timebase"
            (declare (type isa.spu:spu cpu) (type u32 len) (type u64 avail))
            (let ((cap (min avail #xFFFFFFFF)))
              (declare (type u32 cap))

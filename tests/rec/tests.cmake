@@ -2121,6 +2121,10 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_spudiff rec_spudiff ${rec_lisp_build} ${rec_t}/spudiff.lisp)
     # SPU block links survive writes to other pages and break on writes to either page of their target
     xspe_lower_run(rec_spupagelinks rec_spupagelinks ${rec_lisp_build} ${rec_t}/spupagelinks.lisp)
+    # SPU blocks that poll the decrementer or the events stay in one run where the clock is a system's
+    xspe_lower_run(rec_spuclock rec_spuclock NO_ECL ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/spuclock.lisp)
+    set_tests_properties(rec_spuclock PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_spuclock OPTS --workers ${xspe_rec_workers})
     # images of SPU code loaded over each other, whole, in pieces and by the SPU itself, against the interpreter;
     # and how many blocks each load makes the table look up by their words
     xspe_lower_run(rec_spureload rec_spureload ${rec_lisp_build} ${rec_t}/spureload.lisp)
@@ -2139,7 +2143,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_faultmap rec_ppcprobe rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_faultmap rec_ppcprobe rec_threads rec_lcode rec_lcode_threads rec_spuclock rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets
