@@ -40,6 +40,7 @@
 
 (defconstant wait-none 0)
 (defconstant no-deadline #xFFFFFFFFFFFFFFFF)
+(defconstant unit-recheck-ready #xFFFFFFFFFFFFFFFF) ; os-unit-recheck: the check made the unit ready now; skip sleeping
 
 ;; T when this run's guest threads are host threads (host.lisp). A build
 ;; with the threads-host switch carries both schedulers and *SCHED-HOST*

@@ -161,3 +161,34 @@
     (error "uncontested PPU lwarx/stwcx. failed"))
   (when (isa.spu::mfc-reserved-p scpu)
     (error "PPU stwcx. did not clear the SPU reservation monitor on the same line")))
+
+;; os-unit-recheck must return UNIT-RECHECK-READY (not a 1 us sleep) when the
+;; watched reservation line has already changed and SPU_EVENT_LR is unmasked,
+;; and fall back to spu-recheck-usec when unchanged or when SPU_EVENT_LR is masked.
+(spu-reset)
+(let* ((slot (spu-alloc spu-owner-thread 0)) (cpu (spu-cpu slot)) (line #x400000))
+  (setf (aref *spu-state* slot) spu-running
+        (isa.spu:spu-status cpu) isa.spu:+spu-waiting+
+        (isa.spu:spu-wait-ch cpu) 0
+        (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-lr+
+        (isa.spu:spu-event-stat cpu) 0)
+  (mem-write 32 line #x1234)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (unless (= (os-unit-recheck slot) (spu-recheck-usec slot))
+    (error "unchanged reservation did not return spu-recheck-usec"))
+  (spu-line-unwatch slot)
+  (mem-write 32 line #x5678)
+  (unless (and (= (os-unit-recheck slot) unit-recheck-ready)
+               (spu-runnable-p slot)
+               (= *spu-line-watching* 0))
+    (error "changed reservation did not return unit-recheck-ready"))
+  ;; Masked SPU_EVENT_LR: losing the reservation does not make the SPU runnable.
+  (setf (isa.spu:spu-status cpu) isa.spu:+spu-waiting+
+        (isa.spu:spu-wait-ch cpu) 0
+        (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-tm+
+        (isa.spu:spu-event-stat cpu) 0)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (mem-write 32 line #x9ABC)
+  (unless (and (= (os-unit-recheck slot) (spu-recheck-usec slot))
+               (not (spu-runnable-p slot)))
+    (error "masked SPU_EVENT_LR unexpectedly returned unit-recheck-ready")))

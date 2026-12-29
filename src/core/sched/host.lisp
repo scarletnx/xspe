@@ -326,7 +326,8 @@
               (return u)))))))
 
 (defun sched-worker-recheck (w)
-  "Under sched_lock: smallest non-zero os-unit-recheck across units assigned to worker W, or 0."
+  "Under sched_lock: UNIT-RECHECK-READY when any unit assigned to worker W became ready during
+   recheck, else smallest non-zero os-unit-recheck across units assigned to worker W, or 0."
   (declare (type (unsigned-byte 32) w))
   (if (= (logand *unit-shared-mask* (ash 1 w)) 0)
       (if (= (aref *unit-worker* w) w) (os-unit-recheck w) 0)
@@ -336,6 +337,7 @@
           (when (= (aref *unit-worker* u) w)
             (let ((r (os-unit-recheck u)))
               (declare (type (unsigned-byte 64) r))
+              (when (= r unit-recheck-ready) (return unit-recheck-ready))
               (when (and (> r 0) (or (= best 0) (< r best)))
                 (setq best r))))))))
 
@@ -378,7 +380,10 @@
          (let ((u (sched-worker-pick-unit w cursor)))
            (declare (type (unsigned-byte 32) u))
            (if (>= u unit-max)
-               (sched-lock-wait (unit-who w) (sched-worker-recheck w) +sched-lc-unit+)
+               (let ((wait-us (sched-worker-recheck w)))
+                 (declare (type (unsigned-byte 64) wait-us))
+                 (unless (= wait-us unit-recheck-ready)
+                   (sched-lock-wait (unit-who w) wait-us +sched-lc-unit+)))
                (progn
                  (let ((next (+ u 1)))
                    (declare (type (unsigned-byte 32) next))

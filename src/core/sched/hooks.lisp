@@ -65,7 +65,9 @@
 ;;;;   (os-unit-ready-p u)        the lock held: T when U has code to run
 ;;;;   (os-unit-recheck u)        the lock held, U not ready: the microseconds
 ;;;;                              after which it may be ready with nobody
-;;;;                              waking it (an event of time), 0 for none
+;;;;                              waking it (an event of time), 0 for none,
+;;;;                              or UNIT-RECHECK-READY when the check itself
+;;;;                              made U ready to run immediately without sleep
 ;;;;   (os-unit-begin u)          the lock held, before a turn
 ;;;;   (os-unit-run u max)        no lock held: run U's code, at most MAX
 ;;;;                              instructions -> how many. It reads and

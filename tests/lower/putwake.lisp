@@ -9,7 +9,7 @@
 (defun os-unit-recheck (u)
   "without the clock of SPU-RECHECK-USEC: only the store ends the sleep"
   (declare (type (unsigned-byte 32) u))
-  (if (and (< u spu-max) (spu-line-watch u)) 1 0))
+  (if (and (< u spu-max) (spu-line-watch u) (spu-runnable-p u)) unit-recheck-ready 0))
 
 (define-entry main "main" ()
   (dotimes (list 2)

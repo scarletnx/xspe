@@ -306,11 +306,13 @@
         (:threads-host (rsx-units-os-unit-ready-p u))
         (t nil))))
 ;; a unit that is not ready and is about to sleep: an SPU that waits for a lost reservation has its line
-;; watched from now (spu.lisp); the line has changed already: look again at once
+;; watched from now (spu.lisp); the line has changed already: run at once without sleeping
 (defun os-unit-recheck (u)
   (declare (type (unsigned-byte 32) u))
   (if (< u spu-max)
-      (if (spu-line-watch u) 1 (spu-recheck-usec u))
+      (if (and (spu-line-watch u) (spu-runnable-p u))
+          unit-recheck-ready
+          (spu-recheck-usec u))
       0))
 (defun os-unit-begin (u)
   (declare (type (unsigned-byte 32) u))
