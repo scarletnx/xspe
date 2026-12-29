@@ -1953,6 +1953,20 @@ xspe_lower_test(sched_targeted_wake ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sch
     ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/targeted_wake.lisp)
+# the lock audit of 2026-12-28: red until the waits they show are mended
+xspe_lower_test(audit_sched_lost NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/audit/sched_lost.lisp)
+xspe_lower_test(audit_fskeep NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${CMAKE_CURRENT_SOURCE_DIR}/audit/fskeep.lisp)
 # zero-allocation Data-Oriented command-stream multiplexing & syncpoint runtime (src/core/streamplan.lisp), lowered to C99
 xspe_lower_test(streamplan ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/streamplan.lisp)
 # zero-allocation Data-Oriented GFX command-stream execution bridge (src/core/gfx/streamexec.lisp), lowered to C99

@@ -1,0 +1,8 @@
+the stop found the thread of sched-park-world-wait in its unlocked part (2 = yes): 2
+the stop found the thread of sched-lock-wait in its unlocked part (2 = yes): 2
+2 s after sched-resume-world: thread in sched-park-world-wait went on 1
+2 s after sched-resume-world: thread in sched-lock-wait went on 1
+after a signal of its own: 1
+cores free: 2
+waiter 6 signalled: 1
+waiter 7 signalled: 1
