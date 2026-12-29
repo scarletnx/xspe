@@ -5,7 +5,7 @@
   (:use :cl :core)
   (:export
    #:s390 #:make-s390 #:s390-p
-   #:s390-g #:s390-f #:s390-v #:s390-ar #:s390-cr
+   #:s390-g #:s390-f #:s390-vl #:s390-vx #:s390-vr #:set-s390-vr #:s390-ar #:s390-cr
    #:s390-psw-hi #:s390-cc #:s390-pm #:s390-fpc #:s390-amode
    #:s390-pc #:s390-npc #:s390-ilc #:s390-exc #:s390-svc-code
    #:s390-stop #:s390-refused
@@ -19,7 +19,7 @@
    #:+exc-none+ #:+exc-operation+ #:+exc-privileged+ #:+exc-execute+
    #:+exc-protection+ #:+exc-addressing+ #:+exc-specification+ #:+exc-data+
    #:+exc-fixed-overflow+ #:+exc-fixed-divide+ #:+exc-svc+ #:+exc-refused+
-   #:+refused-undescribed+
+   #:+refused-undescribed+ #:+refused-nnpa+ #:+refused-nnp-tiny+ #:+exc-vector+
    #:s390-models #:s390-model-isa #:s390-encodings #:s390-encoding
    #:s390-load #:s390-store #:s390-encode #:s390-assemble #:s390-write-code
    #:s360-step #:s360-run #:s360-start #:s360-decode16 #:s360-decode32 #:s360-decode48

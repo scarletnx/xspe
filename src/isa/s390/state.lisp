@@ -5,7 +5,9 @@
 ;;;;   g       R0-R15 (64-bit; 32-bit instructions read/write bits 32..63 = LSB 0..31,
 ;;;;           leaving upper 32 bits unchanged in z/Architecture)
 ;;;;   f       F0-F15 (64-bit FPRs; S/360..S/370-XA use F0, F2, F4, F6)
-;;;;   v       V0-V31 (128-bit vector registers; z13+)
+;;;;   vl      the rightmost 64 bits of V0-V15 (z13+). FPR N is the leftmost 64 bits of VR N ([ZPOP] figure
+;;;;           2-3), so F and VL together are V0-V15: the register file VR below joins them
+;;;;   vx      V16-V31 (128-bit); S390-VR and SET-S390-VR take any VR number, 0-31
 ;;;;   ar      AR0-AR15 (32-bit access registers; ESA/390+)
 ;;;;   cr      CR0-CR15 (64-bit control registers; S/370+)
 ;;;;   psw-hi  PSW bits 0..63 (mask, key, problem state, addressing mode)
@@ -36,8 +38,10 @@
    :type (simple-array (unsigned-byte 64) (16)))
   (f (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (16)))
-  (v (make-array 32 :element-type '(unsigned-byte 128) :initial-element 0)
-   :type (simple-array (unsigned-byte 128) (32)))
+  (vl (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (16)))
+  (vx (make-array 16 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (16)))
   (ar (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
   (cr (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -90,6 +94,7 @@
 (defconstant +exc-page+ #x11)                  ; page translation
 (defconstant +exc-xlate-spec+ #x12)            ; translation specification
 (defconstant +exc-special-op+ #x13)            ; special operation
+(defconstant +exc-vector+ #x1B)                ; vector processing ([ZPOP] 6-49)
 (defconstant +exc-monitor+ #x40)               ; monitor event (MONITOR CALL)
 (defconstant +exc-svc+ #x100)
 (defconstant +exc-refused+ #x200)
@@ -101,6 +106,9 @@
 (defregs s390
   (gpr :count 16 :width 64 :role :gpr :slot s390-g)
   (fpr :count 16 :width 64 :role :fpr :slot s390-f)
+  (vrl :count 16 :width 64 :slot s390-vl :doc "bits 64-127 of V0-V15")
+  (vr :count 16 :width 128 :join (vrl fpr) :doc "V0-V15; bits 0-63 are the FPRs")
+  (vrx :count 16 :width 128 :slot s390-vx :doc "V16-V31")
   (ar :count 16 :width 32 :slot s390-ar)
   (cr :count 16 :width 64 :slot s390-cr)
   (cc :width 2 :role :flags :codes t :slot s390-cc)
@@ -130,6 +138,7 @@
           (:page-fault +exc-page+)
           (:translation-spec +exc-xlate-spec+)
           (:special-operation +exc-special-op+)
+          (:vector-processing +exc-vector+)
           (:monitor +exc-monitor+)
           (:syscall +exc-svc+)
           (:not-described +exc-refused+)))
@@ -167,6 +176,32 @@
   (let ((rv (gensym "R")))
     `(let ((,rv ,r))
        (if (= ,rv 0) 0 (reg gpr ,rv)))))
+
+;; Vector register N, 0-31, as its 128 bits
+(defmacro vr128 (n)
+  (let ((nv (gensym "N")))
+    `(let ((,nv ,n))
+       (if (< ,nv 16) (reg vr (wrap 4 ,nv)) (reg vrx (wrap 4 ,nv))))))
+(defmacro set-vr128 (n v)
+  (let ((nv (gensym "N")) (vv (gensym "V")))
+    `(let ((,nv ,n) (,vv ,v))
+       (declare (type (unsigned-byte 128) ,vv))
+       (if (< ,nv 16) (set-reg vr (wrap 4 ,nv) ,vv) (set-reg vrx (wrap 4 ,nv) ,vv)))))
+
+;; the same for loaders, machines and tests
+(defun s390-vr (cpu n)
+  "vector register N, 0-31, of CPU"
+  (declare (type s390 cpu) (type (unsigned-byte 5) n))
+  (if (< n 16)
+      (wrap 128 (logior (ash (aref (s390-f cpu) n) 64) (aref (s390-vl cpu) n)))
+      (aref (s390-vx cpu) (- n 16))))
+(defun set-s390-vr (cpu n v)
+  "V into vector register N, 0-31, of CPU"
+  (declare (type s390 cpu) (type (unsigned-byte 5) n) (type (unsigned-byte 128) v))
+  (if (< n 16)
+      (setf (aref (s390-f cpu) n) (wrap 64 (ash v -64)) (aref (s390-vl cpu) n) (wrap 64 v))
+      (setf (aref (s390-vx cpu) (- n 16)) v))
+  0)
 
 ;;; ---- Addressing (24-bit, 31-bit, 64-bit) -----------------------------------
 
