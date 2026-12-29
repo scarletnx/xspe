@@ -1,0 +1,202 @@
+;;;; fpcold.lisp - PPU floats recompiled where the FPSCR is kept, against the interpreter, whole state and all.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A float's plan is of its ordinary result; what that one leaves runs in the block's cold end, which emits the plan of
+;;;; exact zeros (src/core/fmode.lisp, FP-ZERO-WRITES; src/rec/gen.lisp, GEN-COLD-EMITTER) or calls the interpreter. An
+;;;; hle build computes no flags and has neither. Each instruction, plain and in its record form, runs over every
+;;;; combination of values of all kinds and over FPSCRs that a plan's seeds hold and do not hold, in a block of its own and
+;;;; in a loop over memory whose registers are written before and after it. Exact zeros take no step of the
+;;;; interpreter where their case has a plan, and no more does an ordinary result that is exact or comes after an inexact one.
+
+(in-package :rec)
+
+(defun lv2-syscall (cpu) (declare (type ppu cpu) (ignore cpu)) nil)
+(defun hle-trap (cpu index) (declare (type ppu cpu) (ignore index)) (setf (ppu-npc cpu) (ppu-lr cpu)))
+
+(defconstant +org+ #x10000)
+(defconstant +in+ #x20000)
+(defconstant +out+ #x40000)
+(defconstant +none+ #xFFFFFFFFFFFFFFFF)
+
+(declaim (type ppu *fc-a* *fc-b*))
+(defvar *fc-a* (make-ppu))
+(defvar *fc-b* (make-ppu))
+
+(defmacro fc-table (name type &rest values)
+  `(progn (declaim (type (simple-array ,type (,(length values))) ,name))
+          (defparameter ,name (make-array ,(length values) :element-type ',type :initial-contents ',values))))
+
+;; signed zeros; 1, -1, 1.5, 3, 1/10 and numbers a single has not; halfway between two singles; the least numbers of both
+;; formats and below them; the largest; infinities; quiet and signalling NaNs
+(fc-table *fc-values* u64
+  0 #x8000000000000000 #x3FF0000000000000 #xBFF0000000000000 #x3FF8000000000000 #x4008000000000000 #x3FB999999999999A
+  #xBFB999999999999A #x3FF0000010000000 #x3FF0000030000000 #x3FF0000000000001 #x3690000000000000 #x3810000000000000
+  #x380FFFFFFFFFFFFF #x0010000000000000 #x800FFFFFFFFFFFFF 1 #x47EFFFFFE0000000 #xC7EFFFFFF0000000 #x7FEFFFFFFFFFFFFF
+  #x7FF0000000000000 #xFFF0000000000000 #x7FF8000000000123 #xFFF0000000000042)
+;; none; what earlier results leave (XX and FX, then every flag); the other rounding modes; the non-IEEE bit; two enables
+(fc-table *fc-fpscrs* u32 0 #x82000000 #xBFF9F000 1 2 3 4 #x40 #x8)
+
+(declaim (type (simple-array u64 (7)) *fc-n*))
+;; runs, exact zeros, ordinary results; then the wrong ones: another state, zeros and ordinary results interpreted, loops
+;; with too many steps
+(defvar *fc-n* (make-array 7 :element-type 'u64 :initial-element 0))
+
+(defun fc-init (cpu fpscr a b c)
+  (declare (type ppu cpu) (type u32 fpscr) (type u64 a b c))
+  (dotimes (r 32)
+    (setf (aref (ppu-gpr cpu) r) 0 (aref (ppu-fpr cpu) r) 0))
+  (setf (aref (ppu-gpr cpu) 5) +in+ (aref (ppu-gpr cpu) 6) +out+
+        (aref (ppu-fpr cpu) 1) a (aref (ppu-fpr cpu) 2) b (aref (ppu-fpr cpu) 3) c
+        (ppu-cr cpu) 0 (ppu-xer cpu) 0 (ppu-lr cpu) 0 (ppu-ctr cpu) (length *fc-values*) (ppu-fpscr cpu) fpscr
+        (ppu-pc cpu) +org+ (ppu-npc cpu) (+ +org+ 4) (ppu-exc cpu) 0)
+  nil)
+
+(defun fc-same-p (a b)
+  (declare (type ppu a b))
+  (dotimes (r 32)
+    (unless (and (= (aref (ppu-gpr a) r) (aref (ppu-gpr b) r)) (= (aref (ppu-fpr a) r) (aref (ppu-fpr b) r)))
+      (return-from fc-same-p nil)))
+  (and (= (ppu-cr a) (ppu-cr b)) (= (ppu-xer a) (ppu-xer b)) (= (ppu-ctr a) (ppu-ctr b)) (= (ppu-fpscr a) (ppu-fpscr b))
+       (= (ppu-pc a) (ppu-pc b)) (= (ppu-exc a) (ppu-exc b))))
+
+(defun fc-finite-p (x)
+  (declare (type u64 x))
+  (/= (ldb (byte 11 52) x) #x7FF))
+
+(defun fc-wrong (name kind a b c fpscr)
+  "note a wrong result of KIND (its place in *FC-N*), the first four of each written out"
+  (declare (type string name) (type u8 kind) (type u64 a b c) (type u32 fpscr))
+  (setf (aref *fc-n* kind) (wrap 64 (+ (aref *fc-n* kind) 1)))
+  (when (<= (aref *fc-n* kind) 4)
+    (host-write-string "WRONG ") (host-write-string name)
+    (host-write-string (cond ((= kind 3) ", the state") ((= kind 4) ", an exact zero interpreted")
+                             ((= kind 5) ", an ordinary result interpreted") (t ", a loop's steps and those it may take")))
+    (host-write-string ": ") (host-write-hex a 16) (host-write-string " ") (host-write-hex b 16) (host-write-string " ") (host-write-hex c 16)
+    (host-write-string " FPSCR ") (host-write-hex fpscr 8)
+    (host-write-string ": FPSCR ") (host-write-hex (ppu-fpscr *fc-a*) 8) (host-write-string " and ") (host-write-hex (ppu-fpscr *fc-b*) 8)
+    (host-write-string ", f4 ") (host-write-hex (aref (ppu-fpr *fc-a*) 4) 16) (host-write-string " and ") (host-write-hex (aref (ppu-fpr *fc-b*) 4) 16)
+    (host-newline))
+  nil)
+
+(defun fc-case (r before after)
+  "R, a result, with the FPSCR BEFORE and AFTER it: 1 an exact zero, 2 an ordinary result, else 0. An inexact result is
+   the interpreter's until XX (bit 25) is set, which it then stays; so is each one in another mode (RN, NI, the enables)"
+  (declare (type u64 r) (type u32 before after))
+  (cond ((/= (logand before #x7F) 0) 0)
+        ((and (= (logand r #x7FFFFFFFFFFFFFFF) 0) (not (logbitp 17 after))) 1)
+        ((and (< #x3A0 (ldb (byte 11 52) r) #x460) (or (logbitp 25 before) (not (logbitp 17 after)))) 2)
+        (t 0)))
+
+(defun fc-check (name index cases fpscr a b c)
+  "the loaded program from this state both ways; INDEX: the float's number, CASES: its plans' trapped cases"
+  (declare (type string name) (type u32 index fpscr) (type u8 cases) (type u64 a b c))
+  (fc-init *fc-a* fpscr a b c)
+  (fc-init *fc-b* fpscr a b c)
+  (let* ((s0 (aref *rec-interp-counts* index))
+         (na (ppu-run *fc-a* +none+ 1000)) (nb (rec-run *fc-b* +none+ 1000))
+         (steps (- (aref *rec-interp-counts* index) s0))
+         (mid (ldb (byte 32 0) (aref (ppu-fpr *fc-a*) 5)))                        ; the FPSCR between the two floats
+         (first (fc-case (aref (ppu-fpr *fc-a*) 4) fpscr mid))
+         (second (fc-case (aref (ppu-fpr *fc-a*) 6) mid (ppu-fpscr *fc-a*))))
+    (declare (type u32 na nb mid) (type u64 s0 steps) (type u8 first second))
+    (setf (aref *fc-n* 0) (wrap 64 (+ (aref *fc-n* 0) 1)))
+    (unless (and (= na nb) (fc-same-p *fc-a* *fc-b*)) (fc-wrong name 3 a b c fpscr))
+    (when (and (> first 0) (> second 0) (fc-finite-p a) (fc-finite-p b) (fc-finite-p c))
+      (let ((zero (or (= first 1) (= second 1))))
+        (setf (aref *fc-n* (if zero 1 2)) (wrap 64 (+ (aref *fc-n* (if zero 1 2)) 1)))
+        (when (and (> steps 0) (>= cases (if zero 2 1))) (fc-wrong name (if zero 4 5) a b c fpscr))))
+    nil))
+
+(defun fc-values-loop (name index cases operands)
+  (declare (type string name) (type u32 index) (type u8 cases operands))
+  (let ((n (length *fc-values*)))
+    (dotimes (s (length *fc-fpscrs*))
+      (dotimes (i n)
+        (dotimes (j (if (> operands 1) n 1))
+          (dotimes (k (if (> operands 2) n 1))
+            (fc-check name index cases (aref *fc-fpscrs* s) (aref *fc-values* i) (aref *fc-values* j) (aref *fc-values* k))))))))
+
+(declaim (type (simple-array u64 (256)) *fc-out*))
+(defvar *fc-out* (make-array 256 :element-type 'u64 :initial-element 0)) ; what the interpreter's loop wrote
+
+(defun fc-loop-check (name index cases fpscr)
+  "the loaded loop both ways: each value beside every other, a third one fixed, the results and their FPSCRs to memory.
+   The interpreter takes no more steps than there are results that are neither exact zeros nor ordinary"
+  (declare (type string name) (type u32 index fpscr) (type u8 cases))
+  (let ((n (length *fc-values*)))
+    (dotimes (first n)
+      (dotimes (i n)
+        (mem-write 64 (+ +in+ (* 16 i)) (aref *fc-values* i))
+        (mem-write 64 (+ +in+ 8 (* 16 i)) (aref *fc-values* (mod (+ i first) n))))
+      (let ((c (aref *fc-values* (mod (* 7 first) n))) (same t))
+        (declare (type u64 c))
+        (fc-init *fc-a* fpscr 0 0 c)
+        (fc-init *fc-b* fpscr 0 0 c)
+        (let ((na (ppu-run *fc-a* +none+ 100000)))
+          (declare (type u32 na))
+          (dotimes (i (* 2 n))
+            (setf (aref *fc-out* i) (mem-read 64 (+ +out+ (* 8 i))))
+            (mem-write 64 (+ +out+ (* 8 i)) #xDEADBEEF))
+          (let* ((s0 (aref *rec-interp-counts* index)) (nb (rec-run *fc-b* +none+ 100000))
+                 (steps (- (aref *rec-interp-counts* index) s0)) (left 0) (before fpscr))
+            (declare (type u32 nb before) (type u64 s0 steps left))
+            (dotimes (i (* 2 n))
+              (unless (= (aref *fc-out* i) (mem-read 64 (+ +out+ (* 8 i)))) (setq same nil)))
+            (setf (aref *fc-n* 0) (wrap 64 (+ (aref *fc-n* 0) 1)))
+            (unless (and same (= na nb) (fc-same-p *fc-a* *fc-b*))
+              (fc-wrong name 3 first 0 c fpscr))
+            (dotimes (i n)
+              (let ((after (ldb (byte 32 0) (aref *fc-out* (+ (* 2 i) 1)))))
+                (declare (type u32 after))
+                (when (or (= (fc-case (aref *fc-out* (* 2 i)) before after) 0)
+                          (not (fc-finite-p (aref *fc-values* i))) (not (fc-finite-p (aref *fc-values* (mod (+ i first) n))))
+                          (not (fc-finite-p c)))
+                  (setq left (+ left 1)))
+                (setq before after)))
+            (when (and (>= cases 2) (> steps left)) (fc-wrong name 6 steps left c fpscr))))))
+    nil))
+
+(defmacro fc-load (&rest program)
+  (let ((words (append (ppu-assemble program +org+) '(0))))
+    `(progn
+       (rec-reset)
+       ,@(loop for w in words for i from 0 collect `(mem-write 32 ,(+ +org+ (* 4 i)) ,w)))))
+
+(defmacro fc-all ()
+  `(progn
+     ,@(loop for (insn operands) in isel::*fpcold-floats*
+             for name = (string-downcase (symbol-name insn))
+             for args = (loop for f from 1 to operands collect f)
+             for index = (insn-index (find-insn 'isa.ppc::ppu insn))
+             for cases = (isel::fpcold-cases insn)
+             collect `(progn
+                        ;; the plain form, its FPSCR kept, a pointer moved around it, then the result as an operand
+                        (fc-load (addi 7 7 1) (,insn 4 ,@args) (mffs 5) (addi 7 7 2) (,insn 6 ,@(subst 4 1 args)) (addi 7 7 4))
+                        (fc-values-loop ,name ,index ,cases ,operands)
+                        ;; the record form
+                        (fc-load (addi 7 7 1) (,(intern (format nil "~A." (symbol-name insn)) :rec) 4 ,@args) (mffs 5) (addi 7 7 2))
+                        (fc-values-loop ,(format nil "~A." name) ,index ,cases ,operands)
+                        (fc-load top (lfd 1 0 5) (lfd 2 8 5) (addi 5 5 16) (,insn 4 ,@args) (mffs 5) (stfd 4 0 6) (stfd 5 8 6)
+                                 (addi 6 6 16) (bdnz top))
+                        (dotimes (s (length *fc-fpscrs*)) (fc-loop-check ,name ,index ,cases (aref *fc-fpscrs* s)))
+                        (host-write-string ,(format nil "~A: " name))
+                        (host-write-udec (aref *fc-n* 0)) (host-write-string " runs, ")
+                        (host-write-udec (aref *fc-n* 1)) (host-write-string " exact zeros, ")
+                        (host-write-udec (aref *fc-n* 2)) (host-write-string " ordinary results, ")
+                        (host-write-udec (aref *fc-n* 3)) (host-write-string " wrong, interpreted ")
+                        (host-write-udec (aref *fc-n* 4)) (host-write-string " and ") (host-write-udec (aref *fc-n* 5))
+                        (host-write-string ", loops ") (host-write-udec (aref *fc-n* 6))
+                        (host-newline)
+                        (setq wrong (wrap 64 (+ wrong (aref *fc-n* 3) (aref *fc-n* 4) (aref *fc-n* 5) (aref *fc-n* 6))))
+                        (dotimes (i 7) (setf (aref *fc-n* i) 0))
+                        ;; how many cases this processor's plans have
+                        (host-write-string ,(format nil "plans: ~A has ~D trapped" name cases))
+                        (host-newline)))))
+
+(define-entry main "main" ()
+  (let ((wrong 0))
+    (declare (type u64 wrong))
+    (fc-all)
+    (host-write-string (if (= wrong 0) "ok" "FAIL"))
+    (host-newline)
+    (if (= wrong 0) 0 1)))
