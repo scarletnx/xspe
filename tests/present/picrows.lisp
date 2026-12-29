@@ -7,6 +7,8 @@
 ;;;; or the hash, is compared. Some pictures change more than there is room for, or ask for too many draws: those are the
 ;;;; processor's, and have to be right too. Then the same where the picture has only the first half of the memory without pages, and where each
 ;;;; picture has a size of its own.
+;;;; Where the machine's bus says how much can change in a line there is room for that in each, and a page marked without another
+;;;; word takes none. Who made the pictures, and why, is counted.
 ;;;; A change that is not marked has to be missed. Last the same chip with its paint as a memory that is STILL: a change is seen
 ;;;; when its number changes too, and is missed by the processor's picture when it does not.
 
@@ -112,6 +114,34 @@
 (setq *few* nil *unmarked* t *wide* 16)
 (multiple-value-bind (b how) (one-picture 1000)
   (format t "a change that nobody marked: ~A by the processor's, ~A by the graphics chip's~%" (if (> b 0) "missed" "NOT MISSED") (if (eq how :other) "missed" how)))
+
+;;; the room that the machine's bus says (:a-line), and pages that are written again as they were
+(declaim (type (simple-array (unsigned-byte 8) (16)) *bus-marks*))
+(defvar *bus-marks* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(define-picture-rows bus-rows
+  :isa dot :step dot-step :state (make-dot) :size (16 32) :x x :y y :colour rgb
+  :program (2 k (if (= k 0) 0 2))
+  :values ((shift 0) ((add 0) 0) ((add 1) 0))
+  :memories ((cells 64 i (aref *cells* i) :page 4 :marks *bus-marks* :a-line 8) (tones 32 i 0) (paint 16 i (paint i))))
+(define-pixel-picture bus-card :nodes core::dot-nodes :rows bus-rows)
+(defun bus-pictures (what before)
+  "24 pictures, (BEFORE) before each line: who made them, and whether they are right"
+  (let ((bad 0) (made 0) (same 0) (copies 0) (bands 0))
+    (dotimes (n 24)
+      (dotimes (y 32) (funcall before) (bus-rows-line y) (want-line y))
+      (setq copies (max copies *bus-rows-used0*) bands (max bands (+ 1 *bus-rows-bands0*)) *picture-hash-made* 0 *picture-hash-due* 1)
+      (when (= (bus-card) 1) (incf made) (when (= *picture-hash-made* (want-hash)) (incf same)))
+      (bus-rows-finish)
+      (dotimes (y 32) (dotimes (x 16) (unless (= (bus-rows-pixel x y) (aref *want* (+ x (* 16 y)))) (incf bad)))))
+    (format t "~A: 24 pictures, ~D pixels of the processor's differ; the graphics chip made ~D, ~D the same; ~D copies and ~D bands at most~%"
+            what bad made same copies bands)))
+(setq *few* nil *unmarked* nil *wide* 16 *high* 32 *mode* 0 *shift* 0 *add0* 0 *add1* 0)
+(bus-pictures "8 words one after the other before each line"
+              (lambda () (let ((at (below 57))) (dotimes (i 8) (setf (aref *cells* (+ at i)) (below 256)) (mark-picture-page *bus-marks* 4 (+ at i))))))
+(bus-pictures "each word before each line, as it was" (lambda () (dotimes (i 64) (mark-picture-page *bus-marks* 4 i))))
+(bus-pictures "and one of them another one" (lambda () (dotimes (i 64) (mark-picture-page *bus-marks* 4 i)) (setf (aref *cells* 5) (below 256))))
+(bus-pictures "more than the bus can: each word before each line, another one" (lambda () (dotimes (i 64) (setf (aref *cells* i) (below 256)) (mark-picture-page *bus-marks* 4 i))))
+(present::pixel-pictures-say)
 
 ;;; a memory that is still
 (defvar *paint-at* 0) (defvar *paint-reads* 0)

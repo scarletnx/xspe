@@ -1,0 +1,4 @@
+present: dye-picture has more programs than there is room for: after 64 the one unused for longest goes for each new one
+pictures 160, made 160, differ 0
+present: rsx pixel pictures: programs 64, dropped 90, refused 0, slots of a program at most 110, texels a pixel at most 2, draws 318, submissions 160, shown 160, read back 320
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

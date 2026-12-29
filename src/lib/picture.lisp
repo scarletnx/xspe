@@ -194,13 +194,28 @@
 (defparameter *picture-hash-made* 0
   "that hash, when the graphics chip made the picture and what showed it hashed the chip's own pixels; 0 when not")
 
+(declaim (type u64 *picture-check* *picture-check-due*))
+(defparameter *picture-check* 0
+  "--picture-check N: of every N-th frame the graphics chip's picture is read back and compared with the processor's; 0: never")
+(defparameter *picture-check-due* 0 "the frame's number while such a frame is shown, else 0")
+
+(defun picture-check-begin (frame)
+  "the frame FRAME is shown next: is the graphics chip's picture of it compared with the processor's?"
+  (declare (type u64 frame))
+  (setq *picture-check-due* (if (and (/= *picture-check* 0) (= (mod frame *picture-check*) 0)) frame 0))
+  nil)
+
 (defmacro picture-frame-end (frames present-every show hash-every hash size)
   `(let ((due (and (/= ,hash-every 0) (= (mod ,frames ,hash-every) 0))))
      (setq *picture-hash-made* 0 *picture-hash-due* (if due 1 0))
+     (picture-check-begin ,frames)
      (when (= (mod ,frames ,present-every) 0)
        (,show))
-     (setq *picture-hash-due* 0)
+     (setq *picture-hash-due* 0 *picture-check-due* 0)
      (when due
        (let ((s ,size))
-         (say 0 "frame " (udec ,frames) " hash " (hex (if (= *picture-hash-made* 0) (,hash) *picture-hash-made*) 16) " size "
-              (udec (logand s #xFFFF)) "x" (udec (ash s -16)))))))
+         (say-on 0 "frame " (udec ,frames) " hash " (hex (if (= *picture-hash-made* 0) (,hash) *picture-hash-made*) 16) " size "
+                 (udec (logand s #xFFFF)) "x" (udec (ash s -16)))
+         ;; said, as the two are not of the same bits on every machine
+         (unless (= *picture-hash-made* 0) (say-on 0 ", of the graphics chip's pixels"))
+         (say 0 "")))))

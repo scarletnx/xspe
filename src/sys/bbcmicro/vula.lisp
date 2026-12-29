@@ -54,8 +54,7 @@
            (isa.bbcvula::wrap (vula-screen-wrap-size)))
   :memories ((isa.bbcvula::memory 32768 i (mem-read 8 (+ +ram+ i)) :page 256 :marks *vram-marks*
                                   :seen (p (= (aref *vram-seen* p) 1)))
-             (isa.bbcvula::pens 16 i (aref *vula-pal* i) :page 16 :marks *pen-marks*
-                             :copies 256)                            ; a program may change pens on every line
+             (isa.bbcvula::pens 16 i (aref *vula-pal* i) :page 16 :marks *pen-marks*)
              (isa.bbcvula::palette 8 i (isa.bbcvula:screen-colour i))))
 
 (defun vula-seen ()

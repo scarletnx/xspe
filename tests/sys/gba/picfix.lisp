@@ -18,6 +18,7 @@
 (defconstant +vram-size+ #x18000)
 (defconstant +oam-base+ #x07000000)
 (defconstant +changed-pal+ 24)
+(defconstant +line-cycles+ 1232)
 (defconstant +changed-all+ (- (ash 1 25) 1))
 
 (declaim (type u64 *pic-changed*)

@@ -28,12 +28,13 @@
 (defconstant +sxf-code+ 4096 "the words that say how they are worked out")
 (defconstant +sxf-limit+ 16777216 "the whole numbers of a float of 32 bits, each exactly")
 
-(defconstant +sxf-r-pixels+ 1 "it writes no pixel, more than one, or has more leaves than there is room for")
+(defconstant +sxf-r-pixels+ 1 "it writes no pixel, or more than one")
 (defconstant +sxf-r-memory+ 2 "it writes memory that stays on the card")
 (defconstant +sxf-r-moved+ 3 "the pixel that it writes is not its own, moved by the same for all")
 (defconstant +sxf-r-number+ 4 "a number that no float is: *SXF-WHY-KIND*, *SXF-WHY-VALUE* why (GRV-WHOLE-R-*)")
 (defconstant +sxf-r-constants+ 5 "it has more constants than there is room for")
 (defconstant +sxf-r-full+ 6 "the graph is full")
+(defconstant +sxf-r-leaves+ 7 "it reads more words and texels than there is room for")
 
 (declaim (type u32 *sxf-why* *sxf-why-kind* *sxf-why-value* *sxf-row-bytes* *sxf-rows* *sxf-nconstants* *sxf-ncode* *sxf-samples*)
          (type (simple-array u32 (12)) *sxf-channel*) (type (simple-array u32 (4)) *sxf-byte*)
@@ -268,6 +269,7 @@
 (defun sxf-fragment ()
   (setq *sxf-why* 0 *sxf-why-kind* 0 *sxf-why-value* 0 *sxf-nconstants* 0 *sxf-ncode* 0 *sxf-samples* 0)
   (when (= *sx-wrote-mem* 1) (return-from sxf-fragment (sxf-refuse +sxf-r-memory+ 0 0)))
+  (when (= *sxf-over* 1) (return-from sxf-fragment (sxf-refuse +sxf-r-leaves+ 0 +sxf-leaves+)))
   (when (/= *sxf-pixels* 1) (return-from sxf-fragment (sxf-refuse +sxf-r-pixels+ 0 *sxf-pixels*)))
   (let ((n isel::*grv-n*) (state 0))
     (declare (type u32 n state))

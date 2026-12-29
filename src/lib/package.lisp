@@ -28,7 +28,7 @@
     #:*lsda-cs* #:*lsda-cs-end* #:*lsda-start* #:*lsda-end* #:*lsda-pad* #:*lsda-action* #:*lsda-lp*
     ;; a machine's event slots (sched.lisp), its picture's hash and show (picture.lisp)
     #:define-event-slots #:run-until-frame-end #:run-frames #:run-slice #:rgb565-to-rgb888 #:define-picture-hash #:define-picture-show #:picture-frame-end
-    #:*picture-hash-due* #:*picture-hash-made*
+    #:*picture-hash-due* #:*picture-hash-made* #:*picture-check* #:*picture-check-due* #:picture-check-begin
     #:picture-hash-rgba8-span #:picture-blit-rgba8 #:picture-blit-rgb565-rgba8 #:picture-blit-rgba5551-rgba8
     ;; declarative runtime counters (counter.lisp)
     #:+counter-max+ #:*counters-active* #:*counter-on* #:*counter-values*

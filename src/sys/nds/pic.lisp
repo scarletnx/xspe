@@ -11,8 +11,8 @@
 (declaim (type isa.nds2d:p2 *nds-ea-p2* *nds-eb-p2*)
          (type (simple-array u32 (49152)) *nds-ea-obj-buf* *nds-ea-aux-buf* *nds-eb-obj-buf*)
          (type (simple-array u8 (32)) *nds-ea-vram-marks* *nds-eb-vram-marks* *nds-ea-vram-seen* *nds-eb-vram-seen*)
-         (type (simple-array u8 (4)) *nds-ea-ext-marks* *nds-eb-ext-marks* *nds-ea-ext-seen* *nds-eb-ext-seen*
-               *nds-ea-pal-marks* *nds-eb-pal-marks*)
+         (type (simple-array u8 (4)) *nds-ea-ext-marks* *nds-eb-ext-marks* *nds-ea-ext-seen* *nds-eb-ext-seen*)
+         (type (simple-array u8 (64)) *nds-ea-pal-marks* *nds-eb-pal-marks*)
          (type (simple-array u32 (36)) *nds-ea-from*)
          (type (simple-array u32 (12)) *nds-eb-from*)
          (type (simple-array u8 (192)) *nds-pic-top*)
@@ -30,8 +30,8 @@
 (defvar *nds-eb-ext-marks* (make-array 4 :element-type 'u8 :initial-element 0))
 (defvar *nds-ea-ext-seen* (make-array 4 :element-type 'u8 :initial-element 0))
 (defvar *nds-eb-ext-seen* (make-array 4 :element-type 'u8 :initial-element 0))
-(defvar *nds-ea-pal-marks* (make-array 4 :element-type 'u8 :initial-element 0))
-(defvar *nds-eb-pal-marks* (make-array 4 :element-type 'u8 :initial-element 0))
+(defvar *nds-ea-pal-marks* (make-array 64 :element-type 'u8 :initial-element 0))
+(defvar *nds-eb-pal-marks* (make-array 64 :element-type 'u8 :initial-element 0))
 (defvar *nds-ea-from* (make-array 36 :element-type 'u32 :initial-element 0))
 (defvar *nds-eb-from* (make-array 12 :element-type 'u32 :initial-element 0))
 (defvar *nds-pic-top* (make-array 192 :element-type 'u8 :initial-element 1))
@@ -76,7 +76,7 @@
           (when (or (/= a (aref *nds-eb-from* (+ 8 p))) (and (/= a 0) (logbitp (ash (- a +vram-store+) -14) marks)))
             (setf (aref *nds-eb-ext-marks* p) 1 (aref *nds-eb-from* (+ 8 p)) a))))
       (when (or (logbitp +changed-pal+ marks) (logbitp +changed-map+ marks))
-        (setf (aref *nds-ea-pal-marks* 0) 1 (aref *nds-eb-pal-marks* 2) 1))
+        (dotimes (p 16) (setf (aref *nds-ea-pal-marks* p) 1 (aref *nds-eb-pal-marks* (+ 32 p)) 1)))
       (setq *pic-changed* 0)))
   nil)
 
@@ -130,7 +130,7 @@
                     :seen (p (or (/= (aref *vram-page* p) 0) (= (aref *nds-ea-vram-seen* p) 1))))
    (isa.nds2d::extended 16384 i (nds-vram-read 16 +vram-bgexta+ (* 2 i)) :page 4096 :marks *nds-ea-ext-marks* :copies 8 :zero-unmapped t
                         :seen (p (or (/= (aref *vram-page* (+ 105 p)) 0) (= (aref *nds-ea-ext-seen* p) 1))))
-   (isa.nds2d::palette 1024 i (nds-pal-read 16 (* 2 i)) :page 256 :marks *nds-ea-pal-marks* :copies 16 :seen (p (= p 0)))
+   (isa.nds2d::palette 1024 i (nds-pal-read 16 (* 2 i)) :page 16 :marks *nds-ea-pal-marks* :a-line 256 :seen (p (< p 16)))    ; its backgrounds' part
    (isa.nds2d::obj-buf 49152 i (aref *nds-ea-obj-buf* i) :words (if (= *nds-ea-has-obj* 1) 49152 0))
    (isa.nds2d::aux-buf 49152 i (aref *nds-ea-aux-buf* i) :words (if (= *nds-ea-has-aux* 1) 49152 0))))
 
@@ -139,7 +139,7 @@
                     :seen (p (and (< p 8) (or (/= (aref *vram-page* (+ 32 p)) 0) (= (aref *nds-eb-vram-seen* p) 1)))))
    (isa.nds2d::extended 16384 i (nds-vram-read 16 +vram-bgextb+ (* 2 i)) :page 4096 :marks *nds-eb-ext-marks* :copies 8 :zero-unmapped t
                         :seen (p (or (/= (aref *vram-page* (+ 109 p)) 0) (= (aref *nds-eb-ext-seen* p) 1))))
-   (isa.nds2d::palette 1024 i (nds-pal-read 16 (* 2 i)) :page 256 :marks *nds-eb-pal-marks* :copies 16 :seen (p (= p 2)))
+   (isa.nds2d::palette 1024 i (nds-pal-read 16 (* 2 i)) :page 16 :marks *nds-eb-pal-marks* :a-line 256 :seen (p (= (ash p -4) 2)))
    (isa.nds2d::obj-buf 49152 i (aref *nds-eb-obj-buf* i) :words (if (= *nds-eb-has-obj* 1) 49152 0))
    (isa.nds2d::aux-buf 49152 i 0 :words 0)))
 
@@ -164,8 +164,8 @@
   (dotimes (p 32) (setf (aref *nds-ea-vram-marks* p) 0 (aref *nds-eb-vram-marks* p) 0
                         (aref *nds-ea-vram-seen* p) 0 (aref *nds-eb-vram-seen* p) 0))
   (dotimes (p 4) (setf (aref *nds-ea-ext-marks* p) 0 (aref *nds-eb-ext-marks* p) 0
-                       (aref *nds-ea-ext-seen* p) 0 (aref *nds-eb-ext-seen* p) 0
-                       (aref *nds-ea-pal-marks* p) 0 (aref *nds-eb-pal-marks* p) 0))
+                       (aref *nds-ea-ext-seen* p) 0 (aref *nds-eb-ext-seen* p) 0))
+  (dotimes (p 64) (setf (aref *nds-ea-pal-marks* p) 0 (aref *nds-eb-pal-marks* p) 0))
   (dotimes (p 36) (setf (aref *nds-ea-from* p) 0))
   (dotimes (p 12) (setf (aref *nds-eb-from* p) 0))
   (nds-ea-rows-picture-reset)

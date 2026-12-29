@@ -66,11 +66,14 @@ enum {
 #define FLIP_DONE 0x80000000u
 
 /* the context's words that LV2 keeps for the program (src/sys/ps3/lv2/gcmsys.lisp, RsxDriverInfo) */
-enum { INFO_VERSION = 0, INFO_CHANNEL = 0x0C, INFO_HEADS = 0x10B8, INFO_HEAD_BYTES = 0x40, INFO_FLIP_FLAGS = 8 };
+enum { INFO_VERSION = 0, INFO_CHANNEL = 0x0C, INFO_HEADS = 0x10B8, INFO_HEAD_BYTES = 0x40, INFO_FLIP_FLAGS = 8,
+	INFO_LAST_ERROR = 0x12F4 };        /* what the graphics handler is given [RPCS3] (sys_rsx.h, RsxDriverInfo) */
+enum { DUMPS = 8 };                     /* the failures that are written out; the presenter counts them all */
 
 static uint32_t context, info, control, io, slot, local_base, host_io_idx, host_fence;
 static uint32_t reports_base, flip_gen;
-static int host_timed_out;
+static int host_timed_out;              /* 1: a list was not done in time, and is not known to be done since */
+static uint32_t dumps;
 
 /* main memory mapped for the RSX, at ADDRESS for the processor and at OFFSET for the RSX; the first is of the commands */
 static struct { uint32_t address, offset, bytes; } area[AREAS];
@@ -290,6 +293,10 @@ static void lv2rsx_dump_timeout(const char *why, uint32_t want_label, uint32_t c
 	const uint32_t put_v = word(control), get_v = word(control + 4), ref_v = word(control + 8);
 	const uint32_t lbl_v = reports_base ? word(reports_base + HOST_LABEL_OFF) : 0;
 	uint32_t i;
+	if (dumps == DUMPS)
+		return;
+	if (++dumps == DUMPS)
+		lv2_puts("rsx: the last failure that is written out\n");
 	lv2_puts("rsx: ");
 	lv2_puts(why);
 	lv2_puts(" PUT=");
@@ -304,6 +311,11 @@ static void lv2rsx_dump_timeout(const char *why, uint32_t want_label, uint32_t c
 	CTIL_N(host_write_hex)(want_label, 8);
 	lv2_puts(" count=");
 	CTIL_N(host_write_udec)(count);
+	/* the driver's words: the last error that the RSX's interrupt gave, and the display head's flags (bit 31: flipped) */
+	lv2_puts(" last-error=");
+	CTIL_N(host_write_hex)(word(info + INFO_LAST_ERROR), 8);
+	lv2_puts(" flip-flags=");
+	CTIL_N(host_write_hex)(word(info + INFO_HEADS + HEAD * INFO_HEAD_BYTES + INFO_FLIP_FLAGS), 8);
 	lv2_putc('\n');
 	if ((get_v & 3u) != 0)
 		return;
@@ -404,16 +416,38 @@ uint32_t lv2rsx_host_io(uint32_t *offset_out, uint32_t *bytes_out)
 	return area[host_io_idx - 1].address;
 }
 
+/* Is the list that was not done in time done now? One look, without a wait: its fence is written, GET is at PUT and the
+ * last flip is over. Only then may HOST_FIFO_BASE be written again (#4622). */
+static int lv2rsx_late_done(void)
+{
+	return (!host_fence || word(reports_base + HOST_LABEL_OFF) == host_fence) && word(control) == word(control + 4) && lv2win_flipped();
+}
+
 int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count)
 {
 	const uint32_t cur = COMMANDS + slot * SLOT_BYTES;
 	const uint32_t next = COMMANDS + (slot ^ 1) * SLOT_BYTES;
 	uint32_t k, fence, waited;
 	volatile uint32_t *to, *slot_p, *label_p;
-	if (host_timed_out)
-		return -2;
-	if (!io || !reports_base || count == 0 || count + 12 > HOST_FIFO_WORDS)
+	if (!io || !reports_base || count == 0 || count + 12 > HOST_FIFO_WORDS) {
+		if (dumps < DUMPS) {
+			dumps++;
+			lv2_puts(!io ? "rsx: refused: no memory is mapped for the RSX\n" : !reports_base ? "rsx: refused: no reports\n" : "rsx: refused: words ");
+			if (io && reports_base) {
+				CTIL_N(host_write_udec)(count);
+				lv2_puts(", at least 1 and at most ");
+				CTIL_N(host_write_udec)(HOST_FIFO_WORDS - 12);
+				lv2_putc('\n');
+			}
+		}
 		return -1;
+	}
+	if (host_timed_out) {
+		if (!lv2rsx_late_done())
+			return -2;
+		lv2_puts("rsx: the list that was late is done; the RSX takes lists again\n");
+		host_timed_out = 0;
+	}
 	if (lv2rsx_wait_idle() != 0) {
 		lv2rsx_dump_timeout("idle timeout", 0, count);
 		host_timed_out = 1;

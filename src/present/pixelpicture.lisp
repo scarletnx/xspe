@@ -23,6 +23,9 @@
 ;;;; said once. When the frame's hash is due (LIB:*PICTURE-HASH-DUE*) it is made of the pixels that the graphics chip wrote
 ;;;; (PRESENT-RASTER-HASH-RGB: the machines' own formula), not of the processor's.
 ;;;;
+;;;; Which pictures those were is counted: (PIXEL-PICTURES-SAY), at the end of a run, gives for each NAME the pictures by the
+;;;; graphics chip and those by the processor with the reasons, and how much of the rows' room for copies one took at most.
+;;;;
 ;;;; Refused, and said the first time with the name: a program that stores to a memory, or that reads a register which
 ;;;; nothing gives.
 ;;;;
@@ -41,10 +44,18 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-pixel-picture pixel-card-reset pixel-card-memory pixel-card-stores
-            pixel-raster-open pixel-raster-open-memory pixel-picture-room pixel-picture-output pixel-picture-show)))
+            pixel-raster-open pixel-raster-open-memory pixel-picture-room pixel-picture-output pixel-picture-show pixel-pictures-say))
+  (defvar *pixel-pictures* nil "the NAME-SAY of each DEFINE-PIXEL-PICTURE, the last one first")
+  (defparameter *pixel-reasons*
+    '((lines "lines missing") (draws "more programs than a picture may have") (changes "memory changed more often than there is room for")
+      (program "a program refused") (closed "the graphics chip not open for it") (output "a size that the graphics chip has no room for")
+      (taken "not taken by the graphics chip") (upload "more data than the upload has room for"))
+    "why the processor made a picture: the count's place is the one here"))
 
-(defconstant +pixel-programs+ 32 "the programs of one picture that are kept compiled")
-(defconstant +pixel-draws+ 16 "the draws of a picture; past that the processor makes it")
+(defconstant +pixel-programs+ 256 "the programs of one picture that are kept compiled; past that, or past what the host has room for, the one goes
+  that no picture used for longest")
+(defconstant +pixel-draws+ 64 "the draws of a picture; past that the processor makes it")
+(defconstant +picture-hash-back+ #xCE965057AFF6957B "times this undoes the hash's last product: 1/#x100000001B3 modulo 2^64")
 (defconstant +pixel-block-bytes+ 1024 "from one draw's block to the next one's")
 
 (declaim (type u32 *pixel-raster*)
@@ -262,6 +273,16 @@
   (host-write-string "present: ") (host-write-string name) (host-write-string what) (host-write-string ": the processor makes the picture") (host-newline)
   nil)
 
+(defmacro pixel-by-processor (counts why)
+  "the processor makes this picture: WHY, of *PIXEL-REASONS*, is counted in COUNTS -> 0"
+  (let ((k (or (position why *pixel-reasons* :key #'first) (error "pixel-by-processor: no reason ~S" why))))
+    `(progn (setf (aref ,counts ,k) (wrap 32 (+ (aref ,counts ,k) 1))) 0)))
+
+(declaim (notinline pixel-pictures-say))
+(defun pixel-pictures-say ()
+  "who made the machine's pictures: DEFINE-PIXEL-PICTURE defines it again with each name"
+  nil)
+
 (defmacro define-pixel-picture (name &key nodes rows)
   (let* ((entry (cdr (or (assoc nodes core::*pixel-programs*) (error "define-pixel-picture ~S: no nodes ~S are loaded (XSPE_MACHINE_PIXELS)" name nodes))))
          (r (cdr (or (assoc rows lib::*picture-rows*) (error "define-pixel-picture ~S: no DEFINE-PICTURE-ROWS ~S is loaded" name rows))))
@@ -269,20 +290,24 @@
          (registers (second entry)) (storages (third entry)) (n (length registers)) (words (getf r :words)) (idle (getf r :idle))
          (h (second (getf r :size))) (now-w (first (getf r :now))) (now-h (second (getf r :now))) (stride (getf r :stride)) (memories (getf r :memories))
          (paged (remove-if-not (lambda (m) (getf m :page)) memories)) (np (length paged)) (text (string-downcase (symbol-name name)))
-         (make (intern (format nil "~A-MAKE" name))) (find-pipe (intern (format nil "~A-PIPE" name)))
+         (make (intern (format nil "~A-MAKE" name))) (find-pipe (intern (format nil "~A-PIPE" name))) (drop (intern (format nil "~A-DROP" name)))
          (prepare (intern (format nil "~A-PREPARE" name)))
          (ready (intern (format nil "~A-READY-P" name)))
-         (draw (intern (format nil "~A-DRAW" name)))
+         (draw (intern (format nil "~A-DRAW" name))) (say (intern (format nil "~A-SAY" name)))
+         (texts 0)                      ; those of ONCE so far
+         (check (intern (format nil "~A-CHECK" name))) (ours (intern (format nil "~A-OURS" name)))
          (fixed (* h stride)))          ; the data's words before the tables: the rows, then the fixed plain memories
     (unless (eq isa (getf r :isa)) (error "define-pixel-picture ~S: ~S are nodes of ~S, ~S has lines of ~S" name nodes isa rows (getf r :isa)))
-    (destructuring-bind (*nodes* *words* *keys* *pipes* *made* *said* *of*)
-        (loop for s in '("NODES" "WORDS" "KEYS" "PIPES" "MADE" "SAID" "OF") collect (intern (format nil "*~A-~A*" name s)))
+    (destructuring-bind (*nodes* *words* *keys* *pipes* *made* *said* *of* *used* *now* *dropped* *short* *card* *processor* *most* *checked* *other*)
+        (loop for s in '("NODES" "WORDS" "KEYS" "PIPES" "MADE" "SAID" "OF" "USED" "NOW" "DROPPED" "SHORT" "CARD" "PROCESSOR" "MOST" "CHECKED" "OTHER") collect (intern (format nil "*~A-~A*" name s)))
       (labels ((place (v) (let ((v (if (consp v) (cons (first v) (second v)) (list v))))
                             (or (position v registers :test (lambda (a b) (and (core::same-name-p (car a) (car b)) (eql (cdr a) (cdr b)))))
                                 (error "define-pixel-picture ~S: ~S reads no register ~S" name nodes v))))
                (number (m) (position (getf m :file) storages :test #'core::same-name-p))
                (page-words (m) (/ (getf m :page) (getf m :per)))
-               (once (what) `(when (= ,*said* 0) (setq ,*said* 1) (pixel-say ,text ,what))))
+               ;; each of the texts once a run, by a bit of its own
+               (once (what) (let ((bit (ash 1 (1- (incf texts)))))
+                              `(when (= (logand ,*said* ,bit) 0) (setq ,*said* (logior ,*said* ,bit)) (pixel-say ,text ,what)))))
         (dolist (s storages)
           (unless (find s memories :key (lambda (m) (getf m :file)) :test #'core::same-name-p)
             (error "define-pixel-picture ~S: nothing gives the memory ~S" name s)))
@@ -302,7 +327,9 @@
           `(progn
              (declaim (type (simple-array u32 (,n)) ,*nodes*) (type (simple-array ,wtype (,words)) ,*words*)
                       (type (simple-array u64 (,+pixel-programs+)) ,*keys* ,*pipes*) (type (simple-array u64 (,+pixel-draws+)) ,*of*)
-                      (type u32 ,*made* ,*said*)
+                      (type (simple-array u32 (,+pixel-programs+)) ,*used*)
+                      (type u32 ,*made* ,*said* ,*now* ,*dropped* ,*short* ,*card* ,*checked* ,*other*)
+                      (type (simple-array u32 (,(length *pixel-reasons*))) ,*processor*) (type (simple-array u32 (,(max np 1))) ,*most*)
                       ,@(loop for (nil nil sbuf stag sw) in still-plain
                               append `((type (simple-array u32 (,sw)) ,sbuf) (type u64 ,stag))))
              (defvar ,*nodes* (make-array ,n :element-type 'u32 :initial-element 0))
@@ -310,8 +337,17 @@
              (defvar ,*keys* (make-array ,+pixel-programs+ :element-type 'u64 :initial-element 0))
              (defvar ,*pipes* (make-array ,+pixel-programs+ :element-type 'u64 :initial-element 0) "a program's pipeline, 0 when it could not be made")
              (defvar ,*of* (make-array ,+pixel-draws+ :element-type 'u64 :initial-element 0) "a draw's pipeline")
+             (defvar ,*used* (make-array ,+pixel-programs+ :element-type 'u32 :initial-element 0) "the last picture that a program was in")
              (defparameter ,*made* 0)
-             (defparameter ,*said* 0 "1: why the processor makes a picture was said")
+             (defparameter ,*now* 0 "the number of the picture")
+             (defparameter ,*dropped* 0 "the programs that went for want of room")
+             (defparameter ,*said* 0 "why the processor makes a picture, as far as it was said: a bit for each text")
+             (defparameter ,*short* 0 "1: that a picture did not get all of its lines was said")
+             (defparameter ,*card* 0 "the pictures that the graphics chip made")
+             (defparameter ,*checked* 0 "those of them that were compared with the processor's")
+             (defparameter ,*other* 0 "and were not the same")
+             (defvar ,*processor* (make-array ,(length *pixel-reasons*) :element-type 'u32 :initial-element 0) "the processor's, by the reason")
+             (defvar ,*most* (make-array ,(max np 1) :element-type 'u32 :initial-element 0) "of each memory with pages the most copies in a picture")
              ,@(loop for (nil nil sbuf stag sw) in still-plain
                      append `((defvar ,sbuf (make-array ,sw :element-type 'u32 :initial-element 0))
                               (defparameter ,stag #xFFFFFFFFFFFFFFFF)))
@@ -319,6 +355,26 @@
              ;; another run would give a pipeline that is not there
              (core:define-run-variables ,*nodes* ,*words* ,*keys* ,*pipes* ,*of* ,*made* ,*said*
                                         ,@(loop for (nil nil sbuf stag) in still-plain append (list sbuf stag)))
+             (defun ,drop (room)
+               "the program goes that no picture used for longest, none of this picture's; ROOM 1: one that the host has -> 1, or 0: there is none"
+               (declare (type u32 room) (ignorable room))
+               ,(if (fboundp 'present-raster-pipeline-drop)
+                    `(let ((oldest ,+pixel-programs+))
+                       (declare (type u32 oldest))
+                       (dotimes (k ,*made*)
+                         (when (and (/= (aref ,*used* k) ,*now*) (or (= room 0) (/= (aref ,*pipes* k) 0))
+                                    (or (= oldest ,+pixel-programs+) (< (aref ,*used* k) (aref ,*used* oldest))))
+                           (setq oldest k)))
+                       (when (= oldest ,+pixel-programs+) (return-from ,drop 0))
+                       ;; one that was refused has no pipeline: only its place here is free then
+                       (when (and (/= (aref ,*pipes* oldest) 0) (= (present-raster-pipeline-drop (aref ,*pipes* oldest)) 0)) (return-from ,drop 0))
+                       (when (= ,*dropped* 0)
+                         (host-write-string ,(format nil "present: ~A has more programs than there is room for: after " text)) (host-write-udec ,*made*)
+                         (host-write-string " the one unused for longest goes for each new one") (host-newline))
+                       (setq ,*made* (- ,*made* 1) ,*dropped* (+ ,*dropped* 1))
+                       (setf (aref ,*keys* oldest) (aref ,*keys* ,*made*) (aref ,*pipes* oldest) (aref ,*pipes* ,*made*) (aref ,*used* oldest) (aref ,*used* ,*made*))
+                       1)
+                    0))
              (defun ,make ()
                "the pipeline of the program in the words' array -> its handle, or 0 (said)"
                (sx-begin)
@@ -370,6 +426,11 @@
                (sx-end)
                (let ((h (present-raster-module-pipeline)))
                  (declare (type u64 h))
+                 ,@(when (fboundp 'present-raster-module-place)
+                     ;; the host keeps what it compiled: it is placed as soon as others have left the room
+                     `((loop while (and (= h 0) (= *sx-no-room* 1)) do
+                         (when (= (,drop 1) 0) (present-raster-no-room-say) (setq *sx-no-room* 0) (return))
+                         (setq h (present-raster-module-place)))))
                  (when (= h 0) (host-write-string ,(format nil "present: ~A's program was not compiled" text)) (host-newline))
                  h))
              (defun ,find-pipe (d)
@@ -384,29 +445,41 @@
                      (setq key (wrap 64 (* (logxor key v) #x100000001B3)))))
                  (dotimes (k ,*made*) (when (= (aref ,*keys* k) key) (setq slot k)))
                  (when (= slot ,+pixel-programs+)
-                   (when (= ,*made* ,+pixel-programs+)
+                   (when (and (= ,*made* ,+pixel-programs+) (= (,drop 0) 0))
                      ,(once (format nil " has more than ~D programs" +pixel-programs+))
                      (return-from ,find-pipe 0))
-                   (setq slot ,*made*)
-                   (setf (aref ,*keys* slot) key (aref ,*pipes* slot) (,make))
-                   (setq ,*made* (+ ,*made* 1)))
+                   ;; the making may drop others, so the place is known after it
+                   (let ((pipe (,make)))
+                     (declare (type u64 pipe))
+                     (setq slot ,*made* ,*made* (+ ,*made* 1))
+                     (setf (aref ,*keys* slot) key (aref ,*pipes* slot) pipe)))
+                 (setf (aref ,*used* slot) ,*now*)
                  (aref ,*pipes* slot)))
              (defun ,prepare ()
                ,(format nil "validate ~(~A~)'s rows, compile its pipelines, and return upload bytes needed, or 0 (refusal said once)" isa)
-               (when (or (= (pr-open *present*) 0) (not (pixel-raster-open)) (= ,(getf r :draws) 0) (/= ,(getf r :next) ,now-h))
-                 (return-from ,prepare 0))
+               (when (= (pr-open *present*) 0) (return-from ,prepare 0)) ; nothing is shown in such a run
+               (when (not (pixel-raster-open)) (return-from ,prepare (pixel-by-processor ,*processor* closed)))
+               (when (or (= ,(getf r :draws) 0) (/= ,(getf r :next) ,now-h))
+                 (when (= ,*short* 0)
+                   (setq ,*short* 1)
+                   (host-write-string ,(format nil "present: ~A was given " text)) (host-write-udec ,(getf r :next)) (host-write-string " of its picture's ")
+                   (host-write-udec ,now-h) (host-write-string " lines: the processor makes such a picture") (host-newline))
+                 (return-from ,prepare (pixel-by-processor ,*processor* lines)))
+               ,@(loop for m in paged for i from 0
+                       collect `(setf (aref ,*most* ,i) (max (aref ,*most* ,i) (if (/= ,(getf r :partly) 0) ,(getf m :copies) ,(getf m :used)))))
+               (setq ,*now* (wrap 32 (+ ,*now* 1)))
                (let ((draws ,(getf r :draws)) (words ,fixed)
                      ,@(loop for (nil gvar nil m) in dyn collect `(,gvar ,(lib::rows-words rows m (getf r :more)))))
                  (declare (type u32 draws words ,@(loop for (nil gvar) in dyn collect gvar)))
                  (when (> draws ,+pixel-draws+)
                    ,(once (format nil " asks for more than ~D draws of one picture" +pixel-draws+))
-                   (return-from ,prepare 0))
+                   (return-from ,prepare (pixel-by-processor ,*processor* draws)))
                  (when (/= ,(getf r :partly) 0)
                    ,(once " changed its memory more often than there is room for")
-                   (return-from ,prepare 0))
+                   (return-from ,prepare (pixel-by-processor ,*processor* changes)))
                  (dotimes (d draws)
                    (setf (aref ,*of* d) (,find-pipe d))
-                   (when (= (aref ,*of* d) 0) (return-from ,prepare 0)))
+                   (when (= (aref ,*of* d) 0) (return-from ,prepare (pixel-by-processor ,*processor* program))))
                  ,@(loop for (nil gvar nil m) in dyn
                          collect `(setq words (+ words (ceiling ,gvar ,(getf m :per)))))
                  ,@(loop for m in paged
@@ -427,8 +500,13 @@
                  ,@(loop for m in paged
                          collect `(setq words (+ words (* (+ ,(getf m :bands) 1) ,(getf m :pages)) (* ,(getf m :used) ,(page-words m)))))
                  (when (= image 0) (setq image (present-raster-output ,now-w ,now-h)))
-                 (setq at (if (= image 0) #xFFFFFFFF (present-raster-block-data (+ (* (- draws 1) ,+pixel-block-bytes+) (* 4 words)))))
-                 (when (= at #xFFFFFFFF) (return-from ,draw 0))
+                 (when (= image 0)
+                   ,(once " is of a size that the graphics chip has no room for")
+                   (return-from ,draw (pixel-by-processor ,*processor* output)))
+                 (setq at (present-raster-block-data (+ (* (- draws 1) ,+pixel-block-bytes+) (* 4 words))))
+                 (when (= at #xFFFFFFFF)
+                   ,(once " asks for more data than the upload has room for")
+                   (return-from ,draw (pixel-by-processor ,*processor* upload)))
                  ;; the first draw's block is before the data's own place, the others at its start
                  (setq base (+ at (* draws ,+pixel-block-bytes+)) data (+ (present-raster-data-word at) (* (- draws 1) ,(floor +pixel-block-bytes+ 4))))
                  (pixel-put-u32-array base ,(getf r :rows) (* ,now-h ,stride))
@@ -494,12 +572,82 @@
                      (present-raster-put32 (+ block 20) first)
                      (present-raster-put32 (+ block 24) y-off)
                      (when (= (present-raster-dispatch (aref ,*of* d) block ,now-w (- (aref ,(getf r :first) (+ d 1)) first)) 0)
-                       (return-from ,draw 0))))
+                       (return-from ,draw (pixel-by-processor ,*processor* taken)))))
+                 ;; a host that hands its list over here knows now whether it was taken: if not, the processor still makes this picture
+                 ,@(when (fboundp 'present-raster-taken)
+                     `((when (= (present-raster-taken) 0) (return-from ,draw (pixel-by-processor ,*processor* taken)))))
+                 (setq ,*card* (wrap 32 (+ ,*card* 1)))
                  image))
              (defun ,name ()
                ,(format nil "the picture of ~(~A~) by the graphics chip, as the frame -> 1, or 0 when it was not made" isa)
                (let ((image (,draw 0 0)))
                  (declare (type u32 image))
                  (when (= image 0) (return-from ,name 0))
+                 (when (/= lib:*picture-check-due* 0) (,check image))
                  (pixel-picture-show image ,now-w ,now-h)
-                 1))))))))
+                 1))
+             (defun ,ours (w h)
+               "PRESENT-RASTER-HASH-RGB's hash of the first W x H pixels, of the picture that the processor makes of the same lines"
+               (declare (type u32 w h))
+               (let ((hash #xCBF29CE484222325))
+                 (declare (type u64 hash))
+                 (dotimes (y h hash)
+                   (dotimes (x w) (setq hash (wrap 64 (* (logxor hash (logand (,(getf r :pixel) x y) #xFFFFFF)) #x100000001B3)))))))
+             (defun ,check (image)
+               "--picture-check: the graphics chip's picture IMAGE beside the processor's, and the first pixel that differs"
+               (declare (type u32 image))
+               (let* ((w ,now-w) (h ,now-h) (theirs (present-raster-hash-rgb image w h)) (own (,ours w h)) (lo 0) (hi 0) (x 0) (y 0))
+                 (declare (type u32 w h lo hi x y) (type u64 theirs own))
+                 (host-write-string "picture check: frame ") (host-write-udec lib:*picture-check-due*)
+                 (when (= theirs 0)
+                   (host-write-string ": the graphics chip's picture could not be read back") (host-newline)
+                   (return-from ,check nil))
+                 (setq ,*checked* (wrap 32 (+ ,*checked* 1)))
+                 (host-write-string ": the graphics chip's hash ") (host-write-hex theirs 16) (host-write-string ", the processor's ") (host-write-hex own 16)
+                 (when (= theirs own) (host-write-string ": equal") (host-newline) (return-from ,check nil))
+                 (setq ,*other* (wrap 32 (+ ,*other* 1)))
+                 ;; the first LO lines are equal and the first HI are not; then the first columns of those lines
+                 (setq hi h)
+                 (loop while (> (- hi lo) 1) do
+                   (let ((mid (ash (+ lo hi) -1)))
+                     (declare (type u32 mid))
+                     (if (= (present-raster-hash-rgb image w mid) (,ours w mid)) (setq lo mid) (setq hi mid))))
+                 (setq y hi lo 0 hi w)
+                 (loop while (> (- hi lo) 1) do
+                   (let ((mid (ash (+ lo hi) -1)))
+                     (declare (type u32 mid))
+                     (if (= (present-raster-hash-rgb image mid y) (,ours mid y)) (setq lo mid) (setq hi mid))))
+                 (setq x hi)
+                 ;; the hash's last step undone: before it both were the same, so the chip's pixel is what takes it to the chip's hash
+                 (let* ((pixel (logand (,(getf r :pixel) (- x 1) (- y 1)) #xFFFFFF))
+                        (before (logxor (wrap 64 (* (,ours x y) ,+picture-hash-back+)) pixel)))
+                   (declare (type u32 pixel) (type u64 before))
+                   (host-write-string ": DIFFERENT, first at ") (host-write-udec (- x 1)) (host-write-string ",") (host-write-udec (- y 1))
+                   (host-write-string ": the graphics chip's pixel ")
+                   (host-write-hex (logxor (wrap 64 (* (present-raster-hash-rgb image x y) ,+picture-hash-back+)) before) 6)
+                   (host-write-string ", the processor's ") (host-write-hex pixel 6) (host-newline)))
+               nil)
+             (defun ,say ()
+               "a line: who made the pictures, why the processor made some, and the room for copies"
+               (let ((n 0))
+                 (declare (type u32 n))
+                 (dotimes (i ,(length *pixel-reasons*)) (setq n (wrap 32 (+ n (aref ,*processor* i)))))
+                 (when (= (logior n ,*card*) 0) (return-from ,say nil))
+                 (host-write-string ,(format nil "present: ~A: pictures by the graphics chip " text)) (host-write-udec ,*card*)
+                 (host-write-string ", by the processor ") (host-write-udec n)
+                 ,@(loop for (nil why) in *pixel-reasons* for i from 0
+                         collect `(when (> (aref ,*processor* ,i) 0)
+                                    (host-write-string ,(format nil "; ~A " why)) (host-write-udec (aref ,*processor* ,i))))
+                 ,@(loop for m in paged for i from 0
+                         append `((host-write-string ,(format nil "; ~(~A~)'s pages at most " (symbol-name (getf m :file)))) (host-write-udec (aref ,*most* ,i))
+                                  (host-write-string ,(format nil " of ~D" (getf m :copies)))))
+                 (when (/= lib:*picture-check* 0)
+                   (host-write-string "; compared with the processor's ") (host-write-udec ,*checked*)
+                   (host-write-string ", different ") (host-write-udec ,*other*))
+                 (host-newline))
+               nil)
+             (defun pixel-pictures-say ()
+               "who made the machine's pictures, a line for each name that made some"
+               ,@(when (fboundp 'rsxp-turned) '((present-raster-status)))
+               ,@(loop for n in (reverse (pushnew say *pixel-pictures*)) collect `(,n))
+               nil)))))))

@@ -147,8 +147,10 @@
 (defconstant +sxf-element+ 2 "a leaf: element (node AT) - LESS of the upload chunk, seen as elements of 32 >> OF bits, the lowest of a word first")
 (defconstant +sxf-places+ 4096 "a picture's columns and lines at most")
 (declaim (type (simple-array u32 (256)) *sxf-node* *sxf-raw* *sxf-what* *sxf-of* *sxf-at* *sxf-less* *sxf-top*)
-         (type (simple-array u32 (5)) *sxf-pixel*) (type u32 *sxf-n* *sxf-pixels*))
+         (type (simple-array u32 (5)) *sxf-pixel*) (type u32 *sxf-n* *sxf-pixels* *sxf-over*))
 (defparameter *sx-fragment* 0 "1: the host takes a graph as a fragment program: its leaves are noted")
+(declaim (type u32 *sx-no-room*))
+(defparameter *sx-no-room* 0 "1: the host refused its last program for want of room alone, which PRESENT-RASTER-PIPELINE-DROP may give")
 (defparameter *sx-chunk-words* 1048576 "the words of the upload chunk at most, on such a host")
 (defvar *sxf-node* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *sxf-raw* (make-array 256 :element-type 'u32 :initial-element 0)
@@ -161,6 +163,7 @@
 (defvar *sxf-pixel* (make-array 5 :element-type 'u32 :initial-element 0) "the pixel written: the nodes of its column and line, R, G, B")
 (defparameter *sxf-n* 0)
 (defparameter *sxf-pixels* 0 "how many pixels the graph writes, and more than 1 when it does what a fragment program does not")
+(defparameter *sxf-over* 0 "1: it reads more words and texels, each counted once, than there are leaves")
 
 (defun sxf-leaf (what of at less top)
   "the node of the leaf (WHAT OF AT LESS), TOP at most"
@@ -169,7 +172,7 @@
     (when (and (= (aref *sxf-what* i) what) (= (aref *sxf-of* i) of) (= (aref *sxf-at* i) at) (= (aref *sxf-less* i) less) (= (aref *sxf-top* i) top))
       (return-from sxf-leaf (aref *sxf-node* i))))
   (when (= *sxf-n* +sxf-leaves+)
-    (setq *sxf-pixels* 2)
+    (setq *sxf-over* 1)
     (return-from sxf-leaf (sxg-node "const" :imm 0)))
   (let ((i *sxf-n*))
     (declare (type u32 i))
@@ -193,7 +196,7 @@
 
 ;; SX's own names, for the forms all GPU backends share (detilebody.lisp, sxspr.lisp, gsshader.lisp)
 (defun sx-begin ()
-  (setq *sx-wrote-mem* 0 *sx-wrote-out* 0 *sxf-n* 0 *sxf-pixels* 0)
+  (setq *sx-wrote-mem* 0 *sx-wrote-out* 0 *sxf-n* 0 *sxf-pixels* 0 *sxf-over* 0)
   (when (= *sx-vk-raster* 1)
     (setq isel::*grv-group-log2* 3 *sxg-group-y-log2* 3 *sx-image-io* 1))
   (sxg-begin))

@@ -109,7 +109,7 @@
                    ((= i 16) #x000000)
                    ((= i 17) #xFFFFFF)
                    (t 0))
-           :page 32 :marks *shifter-pal-marks* :copies 400))
+           :page 32 :marks *shifter-pal-marks*))
 
 (defun shifter-render-line (line)
   "latch active scanline LINE (63..262) DMA words and submit its two 640x400 rows to the declarative Shifter picture"

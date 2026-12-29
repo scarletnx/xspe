@@ -1,5 +1,7 @@
 ;;;; picreset.lisp - board-level regression test loading src/sys/gba/gpu.lisp + pic.lisp + gpushow.lisp:
 ;;;; exercises real GBA-PIC-RESET, (GBA-PIC-ROWS-RESET), mid-frame scanline jump, and bit-exact next frame.
+;;;; Then a picture whose palette and video memory another line finds changed each time, as much as the bus can: the graphics
+;;;; chip has to make it, and the same as line by line.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.gba)
@@ -62,6 +64,35 @@
           (unless (= (gba-pic-rows-pixel x y) (aref *ref-frame* (+ row x))) (setq bad (+ bad 1))))))
     bad))
 
+(defun write-gba-line (y)
+  "what a program that never rests writes before line Y: a colour, 1232 bytes of maps and tiles, and a page as it was"
+  (declare (type u32 y))
+  (setf (aref *tpal* 2) (logand (* 3 y) 255) (aref *tpal* 3) (ash y -2))
+  (dotimes (i 1232)
+    (let ((at (mod (+ (* y 1232) i) #x3000)))
+      (declare (type u32 at))
+      (setf (aref *tvram* at) (logand (+ (* 7 y) (* 5 i)) 255))
+      (setq *pic-changed* (logior *pic-changed* (ash 1 (ash at -12))))))
+  (setq *pic-changed* (logior *pic-changed* (ash 1 20) (ash 1 +changed-pal+)))
+  nil)
+
+(defun busy-gba-picture ()
+  "that picture -> 1 when the graphics chip made it, and as the lines are one by one"
+  (setup-test-gba-mems)
+  (configure-gba)
+  (dotimes (y 160)
+    (write-gba-line y)
+    (gpu-line y)
+    (run-ref-gba-line y))
+  (setq *picture-hash-made* 0 *picture-hash-due* 1)
+  (gpu-vblank)
+  (let ((same (if (= *picture-hash-made* (ref-gba-hash)) 1 0)) (bad (check-gba-rows-vs-ref)))
+    (declare (type u32 same bad))
+    (present::pixel-pictures-say)
+    (host-write-string "changed before each line: the graphics chip's ") (host-write-string (if (= same 1) "right" "WRONG OR NOT MADE"))
+    (host-write-string ", ") (host-write-udec bad) (host-write-string " pixels of the processor's differ") (host-newline)
+    (if (and (= same 1) (= bad 0)) 1 0)))
+
 (define-entry main "main" ()
   (present:present-open 240 160 2)
   (gba-gpu-reset)
@@ -108,5 +139,5 @@
           (host-write-string " f2=") (host-write-udec f2-gpu)
           (host-write-string "/") (host-write-udec f2-diff) (host-newline)
           (if (and (= ready-before 1) (= ready-after-reset 1) (= late 0)
-                   (= f1-gpu 1) (= f1-diff 0) (= f2-gpu 1) (= f2-diff 0))
+                   (= f1-gpu 1) (= f1-diff 0) (= f2-gpu 1) (= f2-diff 0) (= (busy-gba-picture) 1))
               0 1))))))
