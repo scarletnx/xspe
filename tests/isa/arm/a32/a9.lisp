@@ -110,6 +110,12 @@
 ;; pld [pc, #-15]
 (run-t '(#xF81F #xF00F) 'pld-r-t1)
 (want "pld [pc, #-15]: a hint" (exc) 0)
+;; ldrsh.w pc, [pc, #-8] (Rt=15 unallocated memory hint -> NOP)
+(run-t '(#xF93F #xF008) 'ldrsh-r-t2)
+(want "ldrsh.w pc, [pc, #-8]: a hint" (exc) 0)
+;; ldrh.w pc, [pc, #-0xE08] (ldrht encoding, Rt=15 -> UNPREDICTABLE, never writes pc)
+(run-t '(#xF83F #xFE08) 'ldrht-t1)
+(want "ldrh.w pc, [pc, #-0xE08]: unpredictable" (exc) +exc-unpredictable+)
 ;; ldrt's encoding with Rn 1111, the literal load
 (wmem #x1FC #x1234)
 (run-t '(#xF85F #x1E08) 'ldrt-t1)
