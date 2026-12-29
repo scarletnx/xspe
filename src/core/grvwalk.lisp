@@ -20,7 +20,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-grv-walk define-grv-slot-alloc) :core))
 
-(defmacro define-grv-walk (prefix &key mode pos pc tmps (tmps-cap 64) (max-carry 64)
+(defmacro define-grv-walk (prefix &key mode pos pc tmps (tmps-cap 64) (max-carry 64) (carry-refuse 5)
                                        node use def refuse move
                                        sched-pure sched-run sched-in sched-out (sched-cap 512)
                                        gamma-sel-max gamma-sel-pred gamma-sel gamma-vars gamma-then gamma-else gamma-end
@@ -218,7 +218,7 @@
                          (if (/= (aref ,tmpsv ,kv) +grv-none+)
                              ,(form theta-restore ov `(aref ,tmpsv ,kv))
                              ,(form move ov nxv)))))))
-               (when (> ,nv ,max-carry) (,refuse 5))
+               (when (> ,nv ,max-carry) (,refuse ,carry-refuse))
                ,(form theta-branch pv pclobv topv))
              ,(form theta-exit)
              (when (= ,mode 0)

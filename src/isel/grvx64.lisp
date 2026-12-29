@@ -1015,7 +1015,7 @@
   (- +gx-slots+ 1 k))
 
 (core:define-grv-walk gx
-  :mode *gx-mode* :pos *gx-p* :pc *gx-pc* :tmps *gx-tmps* :tmps-cap 256 :max-carry 256
+  :mode *gx-mode* :pos *gx-p* :pc *gx-pc* :tmps *gx-tmps* :tmps-cap 256 :max-carry 256 :carry-refuse 4
   :node gx-node :use gx-use :def gx-def-pos :refuse gx-refuse
   :move ((o src) (gx-move-out o src *gx-exec*))
   :gamma-sel-pred ((g then else)

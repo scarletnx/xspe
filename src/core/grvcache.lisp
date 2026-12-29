@@ -26,7 +26,7 @@
      (LOAD (r y) ...)        load value Y into register R (rematerialize or load from home slot)
      (STORE (r s) ...)       store register R into spill slot S
      (LOAD-SLOT (r s) ...)   optional: load spill slot S into register R
-     (BLEND (d e th m) ...)  optional: blend D := M ? TH : E in registers
+     (BLEND (d e th m) ...)  optional: blend D := M ? TH : E in registers (D may alias E)
      (REFUSE-REG () ...)     called when no unpinned register is available
      (REFUSE-SLOT () ...)    called when no spill slot is available below HOME-LIMIT."
   (unless (and (integerp regs) (<= 1 regs 255))
@@ -244,13 +244,14 @@
                (defun ,(fun "BLEND-INTO") (,ov ,vv ,esv)
                  "Blend register V into node O's home slot under mask slot EXEC-SLOT."
                  (declare (type u32 ,ov ,vv ,esv))
-                 (let ((,oldv (,(fun "TEMP"))) (,mkv (,(fun "MASK") ,esv)))
-                   (declare (type u32 ,oldv ,mkv))
-                   ,(form load-slot oldv `(,(fun "HOME-OF") ,ov))
-                   ,(form blend oldv oldv vv mkv)
-                   (,(fun "STORE-VALUE") ,oldv ,ov)
-                   (,(fun "UNPIN-RELEASE") ,oldv)
-                   (,(fun "UNPIN-RELEASE") ,mkv))
+                 (when (= ,mode 1)
+                   (let ((,oldv (,(fun "TEMP"))) (,mkv (,(fun "MASK") ,esv)))
+                     (declare (type u32 ,oldv ,mkv))
+                     ,(form load-slot oldv `(,(fun "HOME-OF") ,ov))
+                     ,(form blend oldv oldv vv mkv)
+                     (,(fun "STORE-VALUE") ,oldv ,ov)
+                     (,(fun "UNPIN-RELEASE") ,oldv)
+                     (,(fun "UNPIN-RELEASE") ,mkv)))
                  nil)
 
                (defun ,(fun "MOVE-OUT") (,ov ,srcv ,esv)
