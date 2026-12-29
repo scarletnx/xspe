@@ -8779,26 +8779,8 @@ static pthread_mutex_t cas_lock = PTHREAD_MUTEX_INITIALIZER;
 void CTIL_N(host_cas_lock)(void) { pthread_mutex_lock(&cas_lock); }
 void CTIL_N(host_cas_unlock)(void) { pthread_mutex_unlock(&cas_lock); }
 
-/* the lines' stripes: a cache-line-padded spin lock each, 4096 of them, by the
-   line's address; padding avoids false sharing between adjacent stripes */
-#define LINE_STRIPES 4096
-static struct {
-	unsigned char lock;
-	unsigned char pad[63];
-} __attribute__((aligned(64))) line_stripe[LINE_STRIPES];
-
-void CTIL_N(host_line_lock)(uint64_t ea)
-{
-	unsigned char *l = &line_stripe[(ea >> 7) & (LINE_STRIPES - 1)].lock;
-	while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE))
-		while (__atomic_load_n(l, __ATOMIC_RELAXED))
-			sched_yield();
-}
-
-void CTIL_N(host_line_unlock)(uint64_t ea)
-{
-	__atomic_clear(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1)].lock, __ATOMIC_RELEASE);
-}
+/* the lines' stripes: 4096 cache-line-padded spin locks + atomic 64-bit generation counters */
+#include "../common/linestripe.h"
 
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi)
 {

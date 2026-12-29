@@ -192,4 +192,21 @@
   (unless (and (= (os-unit-recheck slot) (spu-recheck-usec slot))
                (not (spu-runnable-p slot))
                (= *spu-line-watching* 0))
-    (error "masked SPU_EVENT_LR unexpectedly returned unit-recheck-ready")))
+    (error "masked SPU_EVENT_LR unexpectedly returned unit-recheck-ready"))
+  ;; stripe_gen fast-path + byte-127 change detection in spu-line-lost
+  (setf (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-lr+
+        (isa.spu:spu-event-stat cpu) 0)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (let ((g0 (host-line-gen line)) (gn0 (host-line-gen (+ line 128))))
+    (core::line-committed (+ line 128))
+    (unless (and (= (host-line-gen line) g0) (/= (host-line-gen (+ line 128)) gn0))
+      (error "line-committed did not isolate 128B stripe generation"))
+    (spu-line-lost cpu)
+    (when (= (isa.spu:spu-llr-valid cpu) 0)
+      (error "neighbour stripe bump wrongly lost SPU reservation"))
+    ;; Plain byte write at offset 127 without bumping stripe_gen still loses reservation
+    (mem-write 8 (+ line 127) (logxor (mem-read 8 (+ line 127)) #x55))
+    (spu-line-lost cpu)
+    (unless (and (= (isa.spu:spu-llr-valid cpu) 0)
+                 (logtest (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-lr+))
+      (error "spu-line-lost missed plain write at byte 127"))))

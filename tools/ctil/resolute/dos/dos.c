@@ -2566,8 +2566,9 @@ void CTIL_N(host_cas_lock)(void) {}
 #ifndef CTIL_HOST_BODY_HOST_CAS_UNLOCK
 void CTIL_N(host_cas_unlock)(void) {}
 #endif
-void CTIL_N(host_line_lock)(uint64_t ea) { (void)ea; }
-void CTIL_N(host_line_unlock)(uint64_t ea) { (void)ea; }
+#define CTIL_ONE_THREAD 1
+#include "../common/linestripe.h"
+#undef CTIL_ONE_THREAD
 
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi)
 {

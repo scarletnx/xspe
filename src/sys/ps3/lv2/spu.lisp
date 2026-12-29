@@ -218,54 +218,49 @@
   (declare (type (unsigned-byte 32) slot r) (type (unsigned-byte 128) v))
   (setf (aref (isa.spu:spu-gpr (spu-cpu slot)) r) v))
 
-;; [CBEPH] GETLLAR starts the reservation, before RdEventStat can
-;; sleep. Only the owner changes the SPU's event and validity fields.
-;; The monitor is shared. The CAS lock protects its publication, test
-;; and invalidation across different stripes. Never take a stripe or
-;; the scheduler lock with this lock held.
-(defhost host-cas-lock () nil nil)
-(defhost host-cas-unlock () nil nil)
+;; [CBEPH] GETLLAR / lwarx / ldarx capture the 128-byte stripe's lock-free
+;; 64-bit generation counter (line_stripe[4096].gen). Any committing store
+;; (stwcx., stdcx., putllc, putlluc, DMA put) bumps that stripe's generation
+;; atomically in O(1), with no global mutex and no scan over CPU contexts.
+(defvar *ref-line-gen* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defhost host-line-gen ((ea (unsigned-byte 64))) (unsigned-byte 64)
+  (let ((idx (logand (ash ea -7) 4095)))
+    (declare (type (unsigned-byte 32) idx))
+    (wrap 64 (+ (aref *ref-line-gen* idx) 1))))
+
+(defhost host-line-bump ((ea (unsigned-byte 64))) (unsigned-byte 64)
+  (let* ((idx (logand (ash ea -7) 4095))
+         (next (wrap 64 (+ (aref *ref-line-gen* idx) 1))))
+    (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) next))
+    (setf (aref *ref-line-gen* idx) next)
+    (wrap 64 (+ next 1))))
+
+(lock-free-hosts host-line-gen host-line-bump)
 
 (defun isa.spu::mfc-reserve (cpu line)
   (declare (type isa.spu:spu cpu) (type (unsigned-byte 32) line))
-  (host-cas-lock)
-  (setf (isa.spu::spu-llr-monitor cpu) (+ line 1))
-  (host-cas-unlock)
+  (setf (isa.spu::spu-llr-monitor cpu) (wrap 32 (host-line-gen line)))
   nil)
 
 (defun isa.spu::mfc-reserved-p (cpu)
   (declare (type isa.spu:spu cpu))
-  (host-cas-lock)
-  (let ((tag (isa.spu::spu-llr-monitor cpu)))
-    (host-cas-unlock)
-    (/= tag 0)))
+  (and (= (isa.spu:spu-llr-valid cpu) 1)
+       (= (isa.spu::spu-llr-monitor cpu) (wrap 32 (host-line-gen (isa.spu:spu-llr-ea cpu))))))
 
 (defun isa.ppc::ppc-reserve (cpu line)
   (declare (type ppu cpu) (type (unsigned-byte 64) line))
-  (host-cas-lock)
-  (setf (isa.ppc::ppu-reserve-monitor cpu) (+ (logand line (lognot 127)) 1))
-  (host-cas-unlock)
+  (setf (isa.ppc::ppu-reserve-monitor cpu) (host-line-gen line))
   nil)
 
 (defun isa.ppc::ppc-reserved-p (cpu)
   (declare (type ppu cpu))
-  (host-cas-lock)
-  (let ((tag (isa.ppc::ppu-reserve-monitor cpu)))
-    (host-cas-unlock)
-    (/= tag 0)))
+  (and (= (isa.ppc:ppu-reserve-valid cpu) 1)
+       (= (isa.ppc::ppu-reserve-monitor cpu) (host-line-gen (isa.ppc:ppu-reserve-addr cpu)))))
 
 (defun core::line-committed (ea)
   (declare (type (unsigned-byte 64) ea))
-  (let ((tag (+ (logand ea (lognot 127)) 1)))
-    (declare (type (unsigned-byte 64) tag))
-    (host-cas-lock)
-    (dotimes (slot spu-max)
-      (when (= (isa.spu::spu-llr-monitor (spu-cpu slot)) tag)
-        (setf (isa.spu::spu-llr-monitor (spu-cpu slot)) 0)))
-    (dotimes (slot ppu-thread-max)
-      (when (= (isa.ppc::ppu-reserve-monitor (thr-cpu slot)) tag)
-        (setf (isa.ppc::ppu-reserve-monitor (thr-cpu slot)) 0)))
-    (host-cas-unlock))
+  (host-line-bump ea)
   nil)
 
 (defun spu-lose-reservation (cpu)
@@ -275,14 +270,12 @@
   nil)
 
 (defun spu-line-lost (cpu)
-  "A store cleared the monitor or the bytes changed (SPU_EVENT_LR)."
+  "A store bumped the line's stripe generation or the bytes changed (SPU_EVENT_LR)."
   (declare (type isa.spu:spu cpu))
   (when (= (isa.spu:spu-llr-valid cpu) 1)
-    (let ((ea (isa.spu:spu-llr-ea cpu)) (same 1))
-      (declare (type (unsigned-byte 1) same))
-      (dotimes (i 128)
-        (when (/= (aref (isa.spu:spu-llr-data cpu) i) (mem-read 8 (+ ea i))) (setq same 0)))
-      (when (or (= same 0) (not (isa.spu::mfc-reserved-p cpu))) (spu-lose-reservation cpu)))))
+    (when (or (not (isa.spu::mfc-reserved-p cpu))
+              (not (isa.spu::mfc-line-same cpu (isa.spu:spu-llr-ea cpu))))
+      (spu-lose-reservation cpu))))
 
 ;;; ---- the wait for a lost reservation, on host threads ---------------------------------------
 ;;;; An SPU that reads SPU_RdEventStat with nothing pending sleeps until an

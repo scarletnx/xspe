@@ -38,6 +38,12 @@ if(UNIX)
         ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
     target_link_libraries(lv2_concode_mt PRIVATE Threads::Threads)
     add_test(NAME lv2_concode_mt COMMAND lv2_concode_mt)
+
+    # lv2_line_stripe: multi-threaded stress test for 128B stripe spin locks and lock-free generation counters (linestripe.h)
+    add_executable(lv2_line_stripe ${CMAKE_CURRENT_LIST_DIR}/line_stripe.c)
+    target_include_directories(lv2_line_stripe PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    target_link_libraries(lv2_line_stripe PRIVATE Threads::Threads)
+    add_test(NAME lv2_line_stripe COMMAND lv2_line_stripe)
 endif()
 
 # lv2_prof: bounded LV2 sampling profiler histograms, closed sums, codecache regions, and PPC64 backchain walk, on this host

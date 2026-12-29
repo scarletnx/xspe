@@ -1364,6 +1364,8 @@ void CTIL_N(host_cas_lock)(void);
 void CTIL_N(host_mem_alias)(uint64_t ea);
 void CTIL_N(host_line_lock)(uint64_t ea);
 void CTIL_N(host_line_unlock)(uint64_t ea);
+uint64_t CTIL_N(host_line_gen)(uint64_t ea);
+uint64_t CTIL_N(host_line_bump)(uint64_t ea);
 void CTIL_N(host_cas_unlock)(void);
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi);
 

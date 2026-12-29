@@ -2263,32 +2263,7 @@ void CTIL_N(host_cas_unlock)(void)
 	ReleaseSRWLockExclusive(&cas_lock);
 }
 
-#define LINE_STRIPES 4096
-#ifdef _MSC_VER
-__declspec(align(64))
-#endif
-static struct {
-	unsigned char lock;
-	unsigned char pad[63];
-}
-#ifndef _MSC_VER
-__attribute__((aligned(64)))
-#endif
-line_stripe[LINE_STRIPES];
-
-void CTIL_N(host_line_lock)(uint64_t ea)
-{
-	unsigned char *l = &line_stripe[(ea >> 7) & (LINE_STRIPES - 1)].lock;
-	while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE)) {
-		while (__atomic_load_n(l, __ATOMIC_RELAXED))
-			YieldProcessor();
-	}
-}
-
-void CTIL_N(host_line_unlock)(uint64_t ea)
-{
-	__atomic_clear(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1)].lock, __ATOMIC_RELEASE);
-}
+#include "../common/linestripe.h"
 
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi)
 {
