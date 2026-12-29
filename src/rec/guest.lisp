@@ -735,36 +735,50 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *rec-guest-mode* nil "((guest . key-fn) ...): the guests whose blocks' keys hold a mode, and what reads it")
 
+  (defun rec-const-value (x)
+    "the number that X is: one, a named one, or a sum of them; else nil"
+    (cond ((integerp x) x)
+          ((atom x) (and x (symbolp x) (constantp x) (boundp x) (integerp (symbol-value x)) (symbol-value x)))
+          ((member (car x) '(+ - * ash))
+           (let ((args (mapcar #'rec-const-value (cdr x)))) (and (every #'integerp args) (apply (symbol-function (car x)) args))))))
+
+  (defun rec-byte-apart-p (x field)
+    "is X a (byte WIDTH POS) outside FIELD, (slot pos width)?"
+    (let ((width (and (consp x) (eq (car x) 'byte) (rec-const-value (second x)))) (pos (and (consp x) (rec-const-value (third x)))))
+      (and width pos (or (<= (+ width pos) (second field)) (<= (+ (second field) (third field)) pos)))))
+
+  (defun rec-field-kept-p (x field &optional env)
+    "has the value X (its variables' forms in ENV) FIELD's bits, (slot pos width), as the register has them?"
+    (let ((mask (ash (1- (ash 1 (third field))) (second field))))
+      (flet ((kept-p (y) (rec-field-kept-p y field env)))
+        ;; one operand keeps the field, and every other is a number that leaves it alone
+        (flet ((one-kept-p (operands leaves-p)
+                 (some (lambda (y) (and (kept-p y)
+                                        (every (lambda (o) (or (eq o y) (let ((k (rec-const-value o))) (and k (funcall leaves-p k)))))
+                                               operands)))
+                       operands)))
+          (cond ((and (symbolp x) (assoc x env))
+                 (rec-field-kept-p (cdr (assoc x env)) field (cdr (member (assoc x env) env))))
+                ((atom x) nil)
+                (t (case (car x)
+                     ((:rf :slot) (core::same-name-p (second x) (first field)))
+                     (wrap (let ((width (rec-const-value (second x))))
+                             (and width (>= width (+ (second field) (third field))) (kept-p (third x)))))
+                     (dpb (and (rec-byte-apart-p (third x) field) (kept-p (fourth x))))
+                     (if (and (kept-p (third x)) (kept-p (fourth x))))
+                     ((let let*)
+                      (rec-field-kept-p (car (last x)) field
+                                        (let ((inner env)) (dolist (b (second x) inner) (when (consp b) (push (cons (first b) (second b)) inner))))))
+                     (logior (one-kept-p (rest x) (lambda (k) (= (logand k mask) 0))))
+                     (logand (one-kept-p (rest x) (lambda (k) (= (logandc2 mask k) 0))))
+                     (t nil))))))))
+
   (defun rec-mode-writer-p (insn fields)
     "may INSN change one of FIELDS, ((slot pos width) ...)? No when each value it writes to a field's register is the
      register's own with other bits put in"
-    (labels ((const (x)                 ; a number, a named one, or a sum of them; else nil
-               (cond ((integerp x) x)
-                     ((atom x) (and x (symbolp x) (constantp x) (boundp x) (integerp (symbol-value x)) (symbol-value x)))
-                     ((member (car x) '(+ - * ash))
-                      (let ((args (mapcar #'const (cdr x)))) (and (every #'integerp args) (apply (symbol-function (car x)) args))))))
-             (apart-p (x f)             ; (byte width pos) outside the field
-               (let ((width (and (eq (car x) 'byte) (const (second x)))) (pos (const (third x))))
-                 (and width pos (or (<= (+ width pos) (second f)) (<= (+ (second f) (third f)) pos)))))
-             (field-apart-p (place f)   ; a named field of the register, at a place that is known
-               (multiple-value-bind (width pos) (core:field-position (insn-isa insn) place)
-                 (and (integerp width) (integerp pos) (apart-p (list 'byte width pos) f))))
-             (field-mask (f) (ash (1- (ash 1 (third f))) (second f)))
-             (bind (bs env) (dolist (b bs env) (when (consp b) (push (cons (first b) (second b)) env))))
-             (keeps-p (x env f)
-               (cond ((and (symbolp x) (assoc x env)) (keeps-p (cdr (assoc x env)) (cdr (member (assoc x env) env)) f))
-                     ((atom x) nil)
-                     (t (case (car x)
-                          ((:rf :slot) (core::same-name-p (second x) (first f)))
-                          (wrap (keeps-p (third x) env f))
-                          (dpb (and (apart-p (third x) f) (keeps-p (fourth x) env f)))
-                          (if (and (keeps-p (third x) env f) (keeps-p (fourth x) env f)))
-                          ((let let*) (keeps-p (car (last x)) (bind (second x) env) f))
-                          (logior (some (lambda (k y) (let ((k (const k))) (and k (= (logand k (field-mask f)) 0) (keeps-p y env f))))
-                                        (rest x) (reverse (rest x))))
-                          (logand (some (lambda (k y) (let ((k (const k))) (and k (= (logandc2 (field-mask f) k) 0) (keeps-p y env f))))
-                                        (rest x) (reverse (rest x))))
-                          (t nil))))))
+    (flet ((field-apart-p (place f)     ; a named field of the register, at a place that is known
+             (multiple-value-bind (width pos) (core:field-position (insn-isa insn) place)
+               (and (integerp width) (integerp pos) (rec-byte-apart-p (list 'byte width pos) f)))))
       (let ((found nil))
         (isel::seed-walk (cons 'progn (isel::insn-canon insn)) nil
                          (lambda (x env)
@@ -775,7 +789,7 @@
                                                    (core::same-name-p (second place) (first f))
                                                    (if (eq (car place) :flag)
                                                        (not (field-apart-p place f))
-                                                       (not (keeps-p v env f))))
+                                                       (not (rec-field-kept-p v f env))))
                                           (setq found t)))))))
         found))))
 
@@ -874,7 +888,7 @@
 
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode)
+                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode mode-past)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -955,6 +969,7 @@
                                      0)
                 *rec-blk-devirt* 0 *rec-blk-image* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0
                 *rec-blk-key-hi* ,(if mode `(logxor pc ,base-pc) 0)
+                *rec-blk-key-past* ,(if mode-past 1 0)
                 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0 *rec-blk-host-addr* 0 *rec-blk-trace* 0 *rec-blk-tr-span* 0
                 *rec-blk-region* 0 *rec-reg-secondary* 0 *rec-reg-cell-imm* 0 *rec-reg-exit-n* 0)
           ,@(when p-cwidth
@@ -1330,7 +1345,10 @@
               ,@(when dv '((setq dvw (if (= i n) 1 0))))
               ,@(when tr-fn '((when (= tr-on 1) (when (< i n) (setq tr-end-pc (aref *rec-tr-pc* i))))))
               (setq n i)
-              ,@(let ((no-link (if (and chain no-chain) `(and (> n 0) (,no-chain *rec-insn-word*)) nil)))
+              ,@(let ((no-link (cond ((not (and chain no-chain)) nil)
+                                     ;; every mode has the block past 32 bits (REC-KEY-IN-MODE), and its next one is of one
+                                     (mode `(or (/= (ash ,base-pc -32) 0) (and (> n 0) (,no-chain *rec-insn-word*))))
+                                     (t `(and (> n 0) (,no-chain *rec-insn-word*))))))
                   (if explore
                       `((rec-explore-mark n)
                         (let ((cell ,(if chain
@@ -1670,7 +1688,6 @@
          (native (funcall n "NATIVE"))
          (ends (funcall n "ENDS-BLOCK-P"))
          (hook (funcall n "HOOK-P"))
-         (no-chain (and no-chain-p (funcall n "NO-CHAIN-P")))
          (step-address (funcall n "STEP-ADDRESS"))
          (translate (funcall n "TRANSLATE"))
          (lookup (funcall n "LOOKUP"))
@@ -1684,6 +1701,7 @@
          (no-chain-p (if fields
                          (lambda (i) (or (rec-mode-writer-p i fields) (funcall hook-p i) (and no-chain-p (funcall no-chain-p i))))
                          no-chain-p))
+         (no-chain (and no-chain-p (funcall n "NO-CHAIN-P")))
          (ib (or (and (integerp (getf c :insn-bytes)) (getf c :insn-bytes))
                  (isel::guest-insn-bytes isa)))
          (declared (cdr (assoc guest *rec-guest-devirt*)))
@@ -1817,7 +1835,8 @@
                                  probe keyed step-pos
                                  (if link-ctx `(slot-offset ,state ,link-ctx) -1)
                                  emit-mem no-probe-in-p prelink-attach
-                                 (and tr-cases (list tr-kind tr-link wt)) mode-check)
+                                 (and tr-cases (list tr-kind tr-link wt)) mode-check
+                                 (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32)))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
@@ -2287,21 +2306,23 @@
                  (return (+ *ref-chain-total* n)))
                (setq *ref-chain-total* (+ *ref-chain-total* n) *ref-chain-left* (- *ref-chain-left* n)
                      *ref-chain-native* (+ *ref-chain-native* native))
+               ;; a block with no link ends the chain
+               (when (= (aref *rec-cell* slot) +code-full+) (return *ref-chain-total*))
                (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell))
-                      (pc ,pc) (key ,key-expr))
+                      (pc ,pc) (key ,key-expr) (at ,(if mode '(rec-key-pc key) 'key))) ; a cell holds the address alone
                  (declare (ignorable pc))
                  (cond
                    ((= e 0) (setq *ref-chain-last* cell) (return *ref-chain-total*))
-                   ((= (aref *ref-link-pc* cell) key)
+                   ((= (aref *ref-link-pc* cell) at)
                     (if (<= (aref *ref-link-len* cell) *ref-chain-left*)
                         (setq slot (rec-slot key))
                         (progn (setq *ref-chain-last* cell) (return *ref-chain-total*))))
                    ,@(unless (rec-i386-p)
                        `((t (let* ((c1 (+ cell 1)) (e1 (aref *ref-link-entry* c1)))
-                              (cond ((and (/= e1 0) (= (aref *ref-link-pc* c1) key) (<= (aref *ref-link-len* c1) *ref-chain-left*))
+                              (cond ((and (/= e1 0) (= (aref *ref-link-pc* c1) at) (<= (aref *ref-link-len* c1) *ref-chain-left*))
                                      (setq slot (rec-slot key)))
                                     ;; both ways name other blocks: the table probe, where the exit has one
-                                    ((and (/= e1 0) (/= (aref *ref-link-pc* c1) key)
+                                    ((and (/= e1 0) (/= (aref *ref-link-pc* c1) at)
                                           (/= (rec-reference-probe cell key) +code-full+))
                                      (setq slot (rec-slot key)))
                                     (t (setq *ref-chain-last* c1) (return *ref-chain-total*)))))))
