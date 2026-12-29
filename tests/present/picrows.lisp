@@ -54,6 +54,11 @@
              (paint 16 i (paint i) :words (if *few* 9 16))))
 (define-pixel-picture dot-picture :nodes core::dot-nodes :rows dot-rows)
 
+;; no save state has its pipelines, though this package may be in the machine's state: they are handles of one run
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (dolist (v '(*dot-picture-nodes* *dot-picture-words* *dot-picture-keys* *dot-picture-pipes* *dot-picture-of* *dot-picture-made* *dot-picture-said*))
+    (unless (and (boundp v) (member v core::*ctil-state-run*)) (error "picrows: ~S would be in a save state" v))))
+
 (defvar *seed* 1)
 (defun below (n) (setq *seed* (logand (+ (* *seed* 1103515245) 12345) #x7FFFFFFF)) (mod (ash *seed* -8) n))
 (defvar *want* (make-array 512 :initial-element 0))
