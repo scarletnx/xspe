@@ -1810,7 +1810,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # a block entered in another mode than its key's: the run ends, with both named
     xspe_lower_run(rec_link_mode rec_link NO_ECL ${rec_lisp_build} ${rec_t}/link.lisp ARGS mode)
     set_tests_properties(rec_link_mode PROPERTIES DEPENDS rec_link PASS_REGULAR_EXPRESSION # one program, one file
-        "rec:[ \n]+the[ \n]+block[ \n]+at[ \n]+00010000[ \n]+was[ \n]+made[ \n]+for[ \n]+mode[ \n]+00000000[ \n]+and[ \n]+entered[ \n]+in[ \n]+mode[ \n]+00000001")
+        "rec:[ \n]+the[ \n]+block[ \n]+at[ \n]+00010000[ \n]+was[ \n]+made[ \n]+for[ \n]+mode[ \n]+00010000[ \n]+and[ \n]+entered[ \n]+in[ \n]+mode[ \n]+00010001")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")

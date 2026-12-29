@@ -487,16 +487,22 @@
     `(defun rec-emit-link-probe (hit)
        "call host table probe stub; branch to HIT if returned entry is nonzero"
        (declare (type u32 hit))
-       (if ,key-cond
-           (progn
-             ,(or load-pc `(,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off)))
-             (,load-imm ,ip0 *rec-blk-key-hi*)
-             ,or-key
-             (,load-imm ,ip0 (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
-           (,load-imm ,ip0 ,stub-addr))
-       ,@(when after-stub-addr (list after-stub-addr))
-       ,call-stub
-       ,bnz-hit
+       (let ((past 0))
+         (declare (type u32 past))
+         (if ,key-cond
+             (progn
+               ;; an address past 32 bits meets the mode's bits: no block with a mode is there (REC-KEY-IN-MODE)
+               (when (and (= *rec-pc-bytes* 8) (= *rec-blk-key-past* 1))
+                 (setq past (rec-seed-check (if (rec-host-be-p) (rec-pc-off) (+ (rec-pc-off) 4)) #xFFFFFFFF 0)))
+               ,(or load-pc `(,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off)))
+               (,load-imm ,ip0 *rec-blk-key-hi*)
+               ,or-key
+               (,load-imm ,ip0 (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
+             (,load-imm ,ip0 ,stub-addr))
+         ,@(when after-stub-addr (list after-stub-addr))
+         ,call-stub
+         ,bnz-hit
+         (when (/= past 0) (rec-patch-rel32 past)))
        nil)))
 
 (defmacro define-rec-no-fp-mode (&key mode-load)
