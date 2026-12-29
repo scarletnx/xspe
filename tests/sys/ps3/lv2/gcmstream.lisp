@@ -240,6 +240,46 @@
                  (list 0 0 cell_gcm_display_flip_status_done 0 0 (+ eq0 4)))))
       (sched-lock-leave))
 
+    ;; 3b. CORE:CONCPLAN moves the RSX's unit between its thread and inline at a run's start, by the work it measured.
+    ;; A handler call that waits then for the running one to end stays owed: a game's flip handler releases the label
+    ;; that its next frame's commands wait for, so a call that is lost stands the game still for good
+    (dolist (to-inline '(t nil))
+      (setup-4core-host 0)
+      (setq *rsx-work-work-ns* (if to-inline 1000000 500))
+      (gcm-unit-prepare)
+      (check "3b the unit's place before" *rsx-work-thread* (if to-inline 1 0))
+      (let ((cpu (make-cpu))
+            (gcm (hle-module "cellGcmSys"))
+            (m #x00200000)
+            (io #x30100000))
+        (sched-lock-enter +sched-lc-unit-sync+)
+        (setq *sched-stop* sched-stop-running)
+        (call cpu gcm (compute-nid "_cellGcmInitBody") (+ m #x700) #x10000 #x100000 io)
+        (call cpu gcm (compute-nid "cellGcmSetDisplayBuffer") 0 0 256 64 32)
+        (call cpu gcm (compute-nid "cellGcmSetDisplayBuffer") 1 #x8000 256 64 32)
+        (call cpu gcm (compute-nid "cellGcmSetFlipMode") cell_gcm_display_hsync)
+        (setq *gcm-queue-handler* #x30000 *gcm-flip-handler* #x10000 *gcm-user-handler* #x40000
+              *plat-handler* 0)                       ; another handler call runs
+        (call cpu gcm (compute-nid "cellGcmSetPrepareFlip") (mem-read 32 (+ m #x700)) 1)
+        (call cpu gcm (compute-nid "cellGcmSetUserCommand") (mem-read 32 (+ m #x700)) #x1234)
+        (call cpu gcm (compute-nid "cellGcmSetFlip") (mem-read 32 (+ m #x700)) 1)
+        (when to-inline (pump-rsx-unit-16))
+        (setq *rsx-work-work-ns* (if to-inline 500 1000000))
+        (sched-lock-leave)
+        (gcm-unit-prepare)
+        (sched-lock-enter +sched-lc-unit-sync+)
+        (setq *plat-handler* ppu-thread-max)          ; it ends
+        (check (if to-inline "3b calls owed by the thread are made once the unit is inline"
+                   "3b calls owed inline are made once the unit has its thread")
+               (list *rsx-work-thread*
+                     (gcm-next-handler) *gcm-handler-arg*
+                     (gcm-next-handler)
+                     (gcm-next-handler) *gcm-handler-arg*
+                     (gcm-next-handler))
+               (list (if to-inline 0 1) #x30000 1 #x10000 #x40000 #x1234 0))
+        (setq *rsx-work-work-ns* 0)
+        (sched-lock-leave)))
+
     ;; 4. Failed lazy host-sched-start fallback (-1) delivers RSX flip/queue/user handlers and LV2 events
     (setf (symbol-function 'sched::host-sched-start) (lambda (who) (declare (ignore who)) -1))
     ;; 4a. Without LV2 event queue: queue, flip, and user handlers all delivered via *gcm-rsx*
