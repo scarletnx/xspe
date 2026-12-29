@@ -25,6 +25,10 @@ endforeach()
 xspe_eval_test(hle_areas32 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/hostmap-build.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${hle_tests}/check.lisp ${hle_tests}/areas32.lisp)
 
+# cellAudio platform deadlines, proportional catch-up, drift-free forget, and unlocked host output.
+xspe_eval_test(hle_audioper ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${hle_tests}/check.lisp ${hle_tests}/audioper.lisp)
+
 # Unlocked host FS I/O under host-thread scheduler: lock release, deferred close, and deterministic fallback.
 xspe_eval_test(hle_fsunlock ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${hle_tests}/check.lisp ${hle_tests}/fsunlock.lisp)

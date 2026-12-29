@@ -1,0 +1,13 @@
+ok uninit audio gives no-deadline
+ok init without port or notify gives no-deadline
+ok opened port gives no-deadline
+ok started port returns next period deadline
+ok audio period beats later vblank
+ok earlier vblank beats later audio period
+ok stopped port gives no-deadline
+ok NOMIX notify queue gives no-deadline
+ok active notify queue arms period deadline
+ok exited process drops audio deadline
+ok waiting thread keeps audio deadline
+ok host gap floors overdue audio deadline
+[exit 0]

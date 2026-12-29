@@ -71,11 +71,14 @@
 
 (defun plat-next-deadline ()
   "the next moment the platform has something for the game, or NO-DEADLINE;
-   while a vblank is deferred for due sleepers, returns its cap deadline so the run loop
-   sleeps until signalled rather than waking every microsecond (#4201)"
-  (cond ((not (gcm-vblank-needed-p)) no-deadline)
-        ((/= *plat-vb-deferred-until* 0) *plat-vb-deferred-until*)
-        (t (vblank-time (+ *plat-vblanks* 1)))))
+   combines the next vblank (or its deferral cap while waiting on due sleepers, #4201)
+   with the next active cellAudio period deadline"
+  (let ((vb (cond ((not (gcm-vblank-needed-p)) no-deadline)
+                  ((/= *plat-vb-deferred-until* 0) *plat-vb-deferred-until*)
+                  (t (vblank-time (+ *plat-vblanks* 1)))))
+        (au (audio-next-deadline)))
+    (declare (type (unsigned-byte 64) vb au))
+    (min vb au)))
 
 (defun handler-start (opd arg)
   "start handler(ARG), the function of the OPD, as an interrupt thread would

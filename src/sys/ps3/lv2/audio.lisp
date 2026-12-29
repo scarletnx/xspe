@@ -220,6 +220,29 @@
   (declare (type (unsigned-byte 64) k))
   (wrap 64 (+ *audio-start-usec* (floor (* (ldb (byte 48 0) k) audio-period-usec-x3) 3))))
 
+(defun audio-deadline-needed-p ()
+  "T when the audio server needs a platform deadline: initialised, at least one started port
+   or live non-NOMIX notify queue, and (once guest threads exist) at least one thread or unit alive"
+  (and (/= *audio-init* 0)
+       (or (= *thr-created* 0) (sched-ready-p) (sched-waiting-p) (os-busy-p))
+       (or (dotimes (p audio-port-count nil)
+             (when (= (aref *audio-port-state* p) audio-started) (return t)))
+           (dotimes (i audio-notify-max nil)
+             (let ((q (audio-notify-live i)))
+               (when (and (< q obj-max)
+                          (not (logtest (aref *audio-notify-flags* i) cell_audio_eventflag_nomix)))
+                 (return t)))))))
+
+(defun audio-next-deadline ()
+  "the next moment the audio server owes a period, or NO-DEADLINE"
+  (if (not (audio-deadline-needed-p))
+      no-deadline
+      (let ((next (audio-period-start (+ *audio-counter* 1))))
+        (declare (type (unsigned-byte 64) next))
+        (if (and (sched-host-mode-p) (/= *audio-last-usec* 0))
+            (max next (wrap 64 (+ *audio-last-usec* (floor (+ audio-host-gap-usec-x3 2) 3))))
+            next))))
+
 (defun audio-periods-due (now)
   "the periods due at the clock NOW and not run yet"
   (declare (type (unsigned-byte 64) now))
