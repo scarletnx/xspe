@@ -64,8 +64,7 @@
   (dotimes (i 384)
     (setf (aref (isa.spu:spu-ls (spu-cpu slot)) (+ #x32900 i)) (if (< i (length frame)) (nth i frame) 0)))
   (spu-go slot 0)
-  (spu-tick 1000)                       ; up to the codec's stop, decoded
-  (spu-tick 1000)                       ; its bi r0, back to the caller's stop 0
+  (spu-tick 1000)                       ; the codec's stop, decoded, its bi r0, back to the caller's stop 0
   (check "the SPU came back from the codec to its stop 0"
          (list (spu-reg-word slot 3) (isa.spu:spu-stop-code (spu-cpu slot)))
          (list #x2C900 0))
@@ -84,6 +83,39 @@
   (spu-ls-put32 slot #x3F980 #x55555555)
   (spu-go slot 0)
   (spu-tick 1000)
-  (spu-tick 1000)
   (check "not a frame: r3 -1, nothing consumed"
-         (list (hexs (spu-reg-word slot 3)) (hexs (spu-ls-u32 slot #x3F980))) '("FFFFFFFF" "55555555")))
+         (list (hexs (spu-reg-word slot 3)) (hexs (spu-ls-u32 slot #x3F980))) '("FFFFFFFF" "55555555"))
+
+  ;; on host threads the SPU decodes in its own turn, with the machine lock let go. Another SPU's turn has the decoders
+  ;; first here: this one sleeps until it says that it is done
+  (let ((decode #'lib:host-media-decode) (sleep #'sched::host-sched-wait) (seen nil))
+    (setf (aref (isa.spu:spu-ls (spu-cpu slot)) #x32900) #xFF
+          (symbol-function 'lib:host-media-decode)
+          (lambda (h n) (push (list :decodes :lock (host-sched-held) :busy *codec-busy*) seen) (funcall decode h n))
+          (symbol-function 'sched::host-sched-wait)
+          (lambda (who usec) (declare (ignore usec))
+            (push (list :sleeps who) seen)
+            (setq *codec-busy* 0)))
+    (sched-host-set 1)
+    (sched-lock-leave)
+    (spu-go slot 0)
+    (setq *codec-busy* 1)
+    (spu-slot-run slot 1000)
+    (check "a turn waits for the one that decodes, then decodes with the lock let go"
+           (reverse seen) (list (list :sleeps thread-max) '(:decodes :lock 0 :busy 1)))
+    (check "and goes on to its caller's stop 0, the lock let go, the decoders free"
+           (list (spu-reg-word slot 3) (isa.spu:spu-stop-code (spu-cpu slot)) (host-sched-held) *codec-busy*)
+           (list #x2C900 0 0 0))
+    ;; a PPU thread's call that wants the media layer
+    (setq seen nil *codec-busy* 1)
+    (sched-lock-enter +sched-lc-step+)
+    (codec-await)
+    (check "a PPU thread's call waits for it too, and holds the lock after"
+           (list seen (host-sched-held) *codec-busy* (count 0 *codec-waiters*))
+           (list (list (list :sleeps thread-max)) 1 0 6))
+    (codec-await)
+    (check "free decoders: no wait" (length seen) 1)
+    (sched-lock-leave)
+    (sched-host-set 0)
+    (setf (symbol-function 'lib:host-media-decode) decode
+          (symbol-function 'sched::host-sched-wait) sleep)))

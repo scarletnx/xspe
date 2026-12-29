@@ -83,7 +83,8 @@
   :codec-version 0
   :on-reset (progn (when (>= (aref *jpgdec-media* i) 0) (lib:host-media-close (aref *jpgdec-media* i)))
                    (setf (aref *jpgdec-media* i) -1))
-  :on-close (progn (when (>= (aref *jpgdec-media* j) 0) (lib:host-media-close (aref *jpgdec-media* j)))
+  :on-close (progn (codec-await)
+                   (when (>= (aref *jpgdec-media* j) 0) (lib:host-media-close (aref *jpgdec-media* j)))
                    (setf (aref *jpgdec-media* j) -1))
   :on-open-init (setf (aref *jpgdec-media* j) -1))
 
@@ -94,10 +95,11 @@
   nil)
 
 ;; stream J's picture decoded (once), for the call named FN (a string literal) -> CELL_OK, or an
-;; error after printing it
+;; error after printing it. From here to its end the call has the media layer to itself
 (defmacro jpgdec-picture (j fn)
   (let ((s (gensym "J")) (h (gensym "H")) (n (gensym "N")) (in (gensym "IN")) (r (gensym "R")))
     `(let ((,s ,j))
+       (codec-await)
        (if (>= (aref *jpgdec-media* ,s) 0)
            cell_ok
            (let ((,h (lib:host-media-open lib:media-jpeg)) (,n (aref *jpgdec-size* ,s)))

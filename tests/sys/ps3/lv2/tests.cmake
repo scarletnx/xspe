@@ -17,7 +17,7 @@ endif()
 if(XSPE_MODE STREQUAL "lle")
     return()
 endif()
-foreach(t nid calls libs trap audio game sync2 csync save gcm sysdev pngdec jpgdec match mmap rtc net nodevice np osk spurs spurswkl codec flash statecheck lsnotify liblv2 lv2ext rec vsh)
+foreach(t nid calls libs trap audio game sync2 csync save gcm sysdev pngdec jpgdec match mmap rtc net nodevice np osk spurs spurswkl flash statecheck lsnotify liblv2 lv2ext rec vsh)
     xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
 endforeach()
 
@@ -28,6 +28,10 @@ xspe_eval_test(hle_areas32 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/hostmap
 # Unlocked host FS I/O under host-thread scheduler: lock release, deferred close, and deterministic fallback.
 xspe_eval_test(hle_fsunlock ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${hle_tests}/check.lisp ${hle_tests}/fsunlock.lisp)
+
+# The firmware's flash codecs: an SPU's call decoded in its turn, on host threads with the machine lock let go.
+xspe_eval_test(hle_codec ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${hle_tests}/check.lisp ${hle_tests}/codec.lisp)
 
 # Default-off RSX-WORK inline check (#5288) and threaded vblank->flip visibility ordering (#5169).
 xspe_eval_test(hle_gcmstream ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}

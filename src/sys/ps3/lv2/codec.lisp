@@ -8,7 +8,8 @@
 ;;;; with a code of the HLE's (CODEC-TRAP-MP3) and then bi r0. The SPU runner
 ;;;; (spu.lisp) hands that stop here: the frame is decoded by the media layer
 ;;;; (src/lib/media.lisp) and the SPU goes on to the bi r0, back to the
-;;;; mixer, as the real codec returns.
+;;;; mixer, as the real codec returns. That is the SPU's work, done in its
+;;;; turn: on host threads the machine lock is let go meanwhile.
 ;;;;
 ;;;; The library's PPU side checks the ELF (the magic, machine 23: SPU) and
 ;;;; describes it for the mixer from its sections (the ones with SHF_ALLOC):
@@ -75,6 +76,32 @@
 (defparameter *codec-said* 0)           ; the media layer's refusal is said once
 (defparameter *codec-next* 0)           ; the entry a new stream takes when all are used
 
+;; The decoders and the media layer behind them have one state for all, so one at a time decodes. A PPU thread's call holds
+;; the machine lock all the while; an SPU's turn has let it go, and *CODEC-BUSY* says so to both
+(declaim (type (unsigned-byte 32) *codec-busy*)
+         (type (simple-array (unsigned-byte 64) (6)) *codec-waiters*))
+(defparameter *codec-busy* 0)           ; 1: an SPU's turn decodes, the lock let go
+(defparameter *codec-waiters* (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-run-variables *codec-busy* *codec-waiters*)
+
+(defun codec-wait ()
+  "Under the machine lock: sleep until no SPU's turn decodes. That turn takes the lock to say so, and wakes who is here"
+  (loop while (/= *codec-busy* 0) do
+    (let ((me (host-sched-self)) (current *thr-current*))
+      (declare (type (unsigned-byte 32) me current))
+      (sched-wmask-add *codec-waiters* me)
+      (sched-lock-wait me 0 +sched-lc-step+)
+      (sched-wmask-del *codec-waiters* me)
+      (setq *thr-current* current)))
+  nil)
+
+(defun codec-await ()
+  "A PPU thread's call wants the media layer: it has it from here to its end, as it holds the machine lock"
+  (when (/= *codec-busy* 0)
+    (codec-wait)
+    (when (/= *sched-world-stop* 0) (fs-wait-world-stop)))
+  nil)
+
 (defun codec-reset ()
   (dotimes (i codec-max)
     (when (>= (aref *codec-handle* i) 0) (lib:host-media-close (aref *codec-handle* i)))
@@ -129,6 +156,11 @@
 (defun codec-refuse (slot what code)
   "the frame of SLOT is not decoded: say why (the media layer's refusal once), r3 -1"
   (declare (type (unsigned-byte 32) slot what) (type (signed-byte 32) code))
+  (sched-unit-locked (codec-refuse-say slot what code))
+  (spu-set-reg-word slot 3 #xFFFFFFFF))
+
+(defun codec-refuse-say (slot what code)
+  (declare (type (unsigned-byte 32) slot what) (type (signed-byte 32) code))
   (cond ((= what 0)
          (when (= *codec-said* 0)
            (setq *codec-said* 1)
@@ -140,7 +172,7 @@
                     " is not MP3 audio (" (hex (codec-ls-byte slot (spu-reg-word slot 3)) 2)
                     (hex (codec-ls-byte slot (+ (spu-reg-word slot 3) 1)) 2)
                     (hex (codec-ls-byte slot (+ (spu-reg-word slot 3) 2)) 2) ", media " (dec code) ")")))
-  (spu-set-reg-word slot 3 #xFFFFFFFF))
+  nil)
 
 (defun codec-call (slot code)
   "SPU SLOT stopped at the entry of the flash codec CODE: decode the frame its call names"
@@ -165,3 +197,27 @@
                                           (logand (lib:host-media-sample h ch i) #xFFFF))))
                       (spu-ls-put32 slot out-bytes (* 2 samples))
                       (spu-set-reg-word slot 3 (if (= samples 0) 0 pcm))))))))))
+
+(defun codec-turn (slot cpu)
+  "In a turn of SLOT's SPU, which ended its run -> T when that was at the entry of a flash codec: the frame is decoded and
+   the SPU may go on to the codec's bi r0"
+  (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu))
+  (let ((code (isa.spu:spu-stop-code cpu)))
+    (declare (type (unsigned-byte 32) code))
+    (if (and (logtest (isa.spu:spu-status cpu) isa.spu:+spu-stopped+) (= code codec-trap-mp3))
+        (progn
+          (if (sched-host-mode-p)
+              (progn
+                (sched-lock-enter +sched-lc-unit-cb+)
+                (codec-wait)
+                (setq *codec-busy* 1)
+                (sched-lock-leave)
+                (codec-call slot code)
+                (sched-lock-enter +sched-lc-unit-cb+)
+                (setq *codec-busy* 0)
+                (sched-wmask-wake-all *codec-waiters*)
+                (sched-lock-leave))
+              (codec-call slot code))
+          (isa.spu:spu-start cpu (isa.spu:spu-pc cpu))
+          t)
+        nil)))

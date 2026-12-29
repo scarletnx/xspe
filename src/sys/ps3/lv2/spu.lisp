@@ -410,11 +410,16 @@
   nil)
 
 (defun spu-slot-run (slot budget)
-  "SLOT's SPU for at most BUDGET instructions -> how many ran"
+  "SLOT's SPU for at most BUDGET instructions -> how many ran. At the entry of our flash codec (codec.lisp) the frame is
+   decoded and it goes on"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
-  (if (= *watch-len* 0)
-      (spu-exec-slice slot (spu-cpu slot) budget)
-      (spu-run-watched slot budget)))
+  (let ((cpu (spu-cpu slot)) (n 0))
+    (declare (type (unsigned-byte 64) n))
+    (loop
+      (setq n (+ n (if (= *watch-len* 0)
+                       (spu-exec-slice slot cpu (- budget n))
+                       (spu-run-watched slot (- budget n)))))
+      (unless (and (codec-turn slot cpu) (< n budget)) (return n)))))
 
 ;; the host mode: the time of each slot's last run, written by its own thread
 (declaim (type (simple-array (unsigned-byte 64) (16)) *spu-run-us*))
@@ -437,7 +442,7 @@
 
 (defun spu-slot-after (slot n)
   "after a turn of N instructions of SLOT's SPU: what it wrote for its owner,
-   the count, and a halt, the codec's entry or a stop for its owner -> N"
+   the count, and a halt or a stop for its owner -> N"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) n))
   (let* ((cpu (spu-cpu slot)) (status (isa.spu:spu-status cpu)) (owner (aref *spu-owner* slot)) (tag (aref *spu-tag* slot)))
     (spu-owner-events slot)
@@ -446,10 +451,6 @@
            (setf (aref *spu-state* slot) spu-dead)
            (spu-report-halt slot)
            (spu-owner-stop slot 1))
-          ((and (logtest status isa.spu:+spu-stopped+) (= (isa.spu:spu-stop-code cpu) codec-trap-mp3))
-           ;; the entry of our flash codec (codec.lisp): decode, then on to its bi r0
-           (codec-call slot (isa.spu:spu-stop-code cpu))
-           (spu-go slot (isa.spu:spu-pc cpu)))
           ((logtest status isa.spu:+spu-stopped+)
            (setf (aref *spu-state* slot) spu-parked)
            (spu-owner-stop slot 0)))
