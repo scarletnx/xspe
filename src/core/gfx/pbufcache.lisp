@@ -42,12 +42,15 @@
   0)
 
 (defun present-pbuf-free (handle)
-  "Backend hook: retire/free persistent buffer HANDLE."
+  "Backend hook: retire/free persistent buffer HANDLE. Frames in flight may still read it: the backend gives its memory
+   away only when they are done."
   (declare (type u64 handle) (ignorable handle))
   nil)
 
 (defun present-pbuf-patch (handle dst-off upload-off bytes)
-  "Backend hook: copy BYTES from upload ring UPLOAD-OFF into persistent buffer HANDLE at DST-OFF -> 1/0."
+  "Backend hook: copy BYTES from upload ring UPLOAD-OFF into persistent buffer HANDLE at DST-OFF -> 1/0. Draws recorded
+   before read the old bytes and draws after it the new ones: the backend copies outside a render pass, between barriers
+   against the reads before and after."
   (declare (type u64 handle) (type u32 dst-off upload-off bytes) (ignorable handle dst-off upload-off bytes))
   0)
 
@@ -62,13 +65,14 @@
   (active 0 :type u32)
   (pbm-all 0 :type u8)
   (live-bytes 0 :type u64)
-  (budget (* 64 1024 1024) :type u64)
+  (budget +present-pbuf-default-budget+ :type u64) ; the most bytes of all buffers; the machine sets its own
   (use-clock 0 :type u64)
   (:arr pbm 64 (unsigned-byte 64))
   (:arr valid 16384 (unsigned-byte 8))
   (:arr address 16384 (unsigned-byte 64))
   (:arr how 16384 (unsigned-byte 64))
-  (:arr bytes 16384 (unsigned-byte 32))
+  (:arr bytes 16384 (unsigned-byte 32))   ; the guest range that was read: what is watched, invalidated and looked up
+  (:arr room 16384 (unsigned-byte 32))    ; what the reading takes in its buffer: what is allocated and counted
   (:arr handle 16384 (unsigned-byte 64))
   (:arr wseen 16384 (unsigned-byte 64))
   (:arr last-use 16384 (unsigned-byte 64))
@@ -100,15 +104,16 @@
   (declare (type present-pbufcache pb) (type u32 s))
   (when (= (aref (pbc1-valid pb) s) 1)
     (let ((h (aref (pbc1-handle pb) s))
-          (eb (the u64 (aref (pbc1-bytes pb) s))))
-      (declare (type u64 h eb))
+          (room (the u64 (aref (pbc1-room pb) s))))
+      (declare (type u64 h room))
       (when (/= h 0)
         (present-pbuf-free h))
       (setf (aref (pbc1-valid pb) s) 0
             (aref (pbc1-handle pb) s) 0
             (aref (pbc1-bytes pb) s) 0
+            (aref (pbc1-room pb) s) 0
             (pbc1-active pb) (if (> (pbc1-active pb) 0) (- (pbc1-active pb) 1) 0)
-            (pbc1-live-bytes pb) (if (>= (pbc1-live-bytes pb) eb) (- (pbc1-live-bytes pb) eb) 0))))
+            (pbc1-live-bytes pb) (if (>= (pbc1-live-bytes pb) room) (- (pbc1-live-bytes pb) room) 0))))
   nil)
 
 (defun present-pbufcache-reset ()
@@ -167,7 +172,7 @@
   nil)
 
 (defun present-pbufcache-evict-lru (pb)
-  "Evict the least-recently-used valid entry in PB -> 1 if evicted, 0 if empty."
+  "Evict the least-recently-used valid entry in PB -> 1 if evicted, 0 if empty. It looks at all PBC1-CAP entries."
   (declare (type present-pbufcache pb))
   (let ((best #xFFFFFFFF)
         (best-use #xFFFFFFFFFFFFFFFF))
@@ -188,12 +193,13 @@
     1))
 
 (defun present-pbufcache-lookup-or-patch (p address bytes how)
-  "Look up persistent buffer for the reading HOW of (ADDRESS, BYTES), 0: the bytes as they are.
+  "Look up persistent buffer for the reading HOW of the guest range (ADDRESS, BYTES), 0: the bytes as they are.
    If clean, returns (values handle 0) with zero copies even across upload-ring wraps.
    If dirty, arms WPG and captures SCAN-TOK BEFORE scanning dirty 4 KiB runs and reading guest RAM,
    patches only the dirty runs via PRESENT-PBUF-PATCH, and returns (values handle 0).
-   Returns (values 0 0) on miss, writeback overlap or patch failure. An entry of another reading that is dirty is
-   dropped, a miss."
+   Returns (values 0 0) on miss, writeback overlap or patch failure. A patch is of the entry's whole range, which may be
+   longer than BYTES, so a writeback that is still to come anywhere in it refuses it. An entry of another reading that is
+   dirty is dropped, a miss."
   (declare (type present p) (type u64 address how) (type u32 bytes))
   (when (or (= (present-pbuf-supported-p) 0)
             (= (present-wpg-tracked-p) 0)
@@ -228,6 +234,8 @@
                 (return-from present-pbufcache-lookup-or-patch (values h 0)))
               (when (/= how 0)
                 (present-pbufcache-drop-slot pb s)
+                (return-from present-pbufcache-lookup-or-patch (values 0 0)))
+              (when (/= (gfx-win-wb-overlaps-p address (the u64 eb)) 0)
                 (return-from present-pbufcache-lookup-or-patch (values 0 0)))
               ;; Dirty: linearizable sequence — arm WPG & capture scan-tok BEFORE scanning runs & reading RAM.
               (let ((scan-tok (present-wpg-arm-and-now address (the u64 eb))))
@@ -267,27 +275,31 @@
                     (return-from present-pbufcache-lookup-or-patch (values h 0)))))))))))
   (values 0 0))
 
-(defun present-pbufcache-promote (p address bytes up-at wseen how)
+(defun present-pbufcache-promote (p address bytes up-at wseen how room)
   "Promote an already-staged guest buffer at upload offset UP-AT (with WSEEN captured before PRESENT-GUEST-PUT)
-   into *PRESENT-PBUFCACHE* as the reading HOW -> persistent handle, or 0 if not promoted."
-  (declare (type present p) (type u64 address wseen how) (type u32 bytes up-at))
+   into *PRESENT-PBUFCACHE* as the reading HOW of the guest range (ADDRESS, BYTES), which takes ROOM bytes at UP-AT:
+   BYTES for the bytes as they are, any number for another reading -> persistent handle, or 0 if not promoted."
+  (declare (type present p) (type u64 address wseen how) (type u32 bytes up-at room))
   (let ((pb *present-pbufcache*))
     (when (or (= (present-pbuf-supported-p) 0)
               (= (present-wpg-tracked-p) 0)
               (= wseen 0)
               (= up-at #xFFFFFFFF)
-              (< bytes (pbc1-least pb))
-              (> (the u64 bytes) (pbc1-budget pb))
+              (= bytes 0)
+              (= room 0)
+              (and (= how 0) (/= room bytes))
+              (< room (pbc1-least pb))
+              (> (the u64 room) (pbc1-budget pb))
               (/= (gfx-win-wb-overlaps-p address bytes) 0))
       (return-from present-pbufcache-promote 0))
     ;; Ensure VRAM budget headroom via LRU eviction.
-    (loop while (and (> (+ (pbc1-live-bytes pb) (the u64 bytes)) (pbc1-budget pb))
+    (loop while (and (> (+ (pbc1-live-bytes pb) (the u64 room)) (pbc1-budget pb))
                      (> (pbc1-active pb) 0))
           do (when (= (present-pbufcache-evict-lru pb) 0)
                (return-from present-pbufcache-promote 0)))
-    (when (> (+ (pbc1-live-bytes pb) (the u64 bytes)) (pbc1-budget pb))
+    (when (> (+ (pbc1-live-bytes pb) (the u64 room)) (pbc1-budget pb))
       (return-from present-pbufcache-promote 0))
-    ;; Find slot in 4-way probe window (reuse existing slot of the same reading, empty slot, or evict LRU in window).
+    ;; Find slot in 4-way probe window (the slot that a lookup of this reading looks at, an empty one, or evict LRU in window).
     (let ((base (present-pbuf-slot pb address how))
           (slot #xFFFFFFFF)
           (best-lru #xFFFFFFFF)
@@ -298,7 +310,8 @@
           (declare (type u32 s))
           (if (= (aref (pbc1-valid pb) s) 0)
               (when (= slot #xFFFFFFFF) (setq slot s))
-              (if (and (= (aref (pbc1-address pb) s) address) (= (aref (pbc1-how pb) s) how))
+              (if (and (= (aref (pbc1-address pb) s) address) (= (aref (pbc1-how pb) s) how)
+                       (or (= how 0) (= (aref (pbc1-bytes pb) s) bytes)))
                   (progn (setq slot s) (return))
                   (let ((u (aref (pbc1-last-use pb) s)))
                     (declare (type u64 u))
@@ -309,11 +322,11 @@
       (when (= (aref (pbc1-valid pb) slot) 1)
         (present-pbufcache-drop-slot pb slot)
         (setf (pbc1-evicts pb) (+ (pbc1-evicts pb) 1)))
-      (let ((h (present-pbuf-alloc bytes)))
+      (let ((h (present-pbuf-alloc room)))
         (declare (type u64 h))
         (when (= h 0)
           (return-from present-pbufcache-promote 0))
-        (when (= (present-pbuf-patch h 0 up-at bytes) 0)
+        (when (= (present-pbuf-patch h 0 up-at room) 0)
           (present-pbuf-free h)
           (return-from present-pbufcache-promote 0))
         (setf (pbc1-use-clock pb) (+ (pbc1-use-clock pb) 1)
@@ -321,12 +334,13 @@
               (aref (pbc1-address pb) slot) address
               (aref (pbc1-how pb) slot) how
               (aref (pbc1-bytes pb) slot) bytes
+              (aref (pbc1-room pb) slot) room
               (aref (pbc1-handle pb) slot) h
               (aref (pbc1-wseen pb) slot) wseen
               (aref (pbc1-last-use pb) slot) (pbc1-use-clock pb)
               (aref (pbc1-last-up-gen pb) slot) (pr-uploads p)
               (pbc1-active pb) (+ (pbc1-active pb) 1)
-              (pbc1-live-bytes pb) (+ (pbc1-live-bytes pb) (the u64 bytes))
+              (pbc1-live-bytes pb) (+ (pbc1-live-bytes pb) (the u64 room))
               (pbc1-promotes pb) (+ (pbc1-promotes pb) 1))
         (when (/= (present-pbm-add (pbc1-pbm pb) address (the u64 bytes)) 0)
           (setf (pbc1-pbm-all pb) 1))

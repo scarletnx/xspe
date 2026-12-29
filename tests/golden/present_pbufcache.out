@@ -34,6 +34,21 @@ ok and nothing was copied
 ok a shorter request of the vertices does not
 ok written: the bytes as they are get one page
 ok written: the vertices are made again, whole, in a new place
+ok the buffer has the reading's size
+ok it is found by the guest's range
+ok a write in the range, past the buffer's size: made again
+ok and invalidated there: dropped
+ok a write past the range, inside the buffer's size: still good
+ok and invalidated there: still good
+ok the bytes as they are take what they are: another size is refused
+ok two lengths of one reading, two entries
+ok the longer one dropped, its buffer's size given back
+ok no bytes
+ok and the four entries stay
+ok clean: the front is good
+ok but not the whole
+ok written: a patch would take the end as it was before the card's write, so there is none
+ok the card's write is in memory: all of it is patched
 ok as it comes: 256 entries, 8 KiB
 ok 8191 bytes are not kept
 ok more entries than there is storage: refused, nothing changed

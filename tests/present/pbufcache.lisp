@@ -9,6 +9,7 @@
 (defparameter *test-put-bytes* 0)
 (defparameter *test-pbuf-next* #x5000)
 (defparameter *test-pbuf-allocs* 0)
+(defparameter *test-pbuf-alloc-bytes* 0)
 (defparameter *test-pbuf-frees* 0)
 (defparameter *test-pbuf-patches* 0)
 (defparameter *test-pbuf-last-dst* 0)
@@ -27,6 +28,7 @@
   (declare (type u32 bytes))
   (when (= bytes 0) (return-from present-pbuf-alloc 0))
   (setq *test-pbuf-allocs* (+ *test-pbuf-allocs* 1)
+        *test-pbuf-alloc-bytes* bytes
         *test-pbuf-next* (+ *test-pbuf-next* #x10))
   *test-pbuf-next*)
 
@@ -52,17 +54,17 @@
     (declare (type u32 at))
     (if (or (= at #xFFFFFFFF) (= (present-guest-put at address bytes) 0)) #xFFFFFFFF at)))
 
-(defun stage (p address bytes &optional (how 0))
+(defun stage (p address bytes &optional (how 0) (room bytes))
   "the persistent buffer of the reading HOW of BYTES of guest memory at ADDRESS -> its handle, or 0: the cache's own,
-   else the bytes are copied and given to the cache"
-  (declare (type present p) (type u64 address how) (type u32 bytes))
+   else the ROOM bytes that the reading makes of them are staged and given to the cache"
+  (declare (type present p) (type u64 address how) (type u32 bytes room))
   (let ((h (present-pbufcache-lookup-or-patch p address bytes how)))
     (declare (type u64 h))
     (if (/= h 0)
         h
-        (let* ((wseen (present-wpg-arm-and-now address bytes)) (at (present-pbuf-stage-bytes p address bytes)))
+        (let* ((wseen (present-wpg-arm-and-now address bytes)) (at (present-pbuf-stage-bytes p address room)))
           (declare (type u64 wseen) (type u32 at))
-          (present-pbufcache-promote p address bytes at wseen how)))))
+          (present-pbufcache-promote p address bytes at wseen how room)))))
 
 (defun check (label got want)
   (if (equal got want)
@@ -88,6 +90,64 @@
       (check "written: the vertices are made again, whole, in a new place"
              (list (/= (stage p ea 65536 vertices) h1) (- *test-put-bytes* bytes) (- *test-pbuf-frees* frees))
              (list t (+ 4096 65536) 1)))))
+
+(defun spans (p)
+  "a reading takes another number of bytes than the guest range that it was made of: the range is what is watched, the
+   buffer's size what is allocated and counted"
+  (let ((pb *present-pbufcache*) (small #x1500000) (large #x1600000))
+    (present-pbufcache-reset)
+    ;; 64 KiB of the guest's become 16, as one attribute of a wide vertex
+    (let ((h (stage p small 65536 5 16384)))
+      (check "the buffer has the reading's size"
+             (list *test-pbuf-alloc-bytes* *test-pbuf-last-len* (pbc1-live-bytes pb)) '(16384 16384 16384))
+      (check "it is found by the guest's range" (stage p small 65536 5 16384) h)
+      (present-wpg-mark-range (+ small 49152) 4)
+      (check "a write in the range, past the buffer's size: made again" (/= (stage p small 65536 5 16384) h) t)
+      (present-stage-invalidate-range (+ small 49152) 4)
+      (check "and invalidated there: dropped" (list (pbc1-active pb) (pbc1-live-bytes pb)) '(0 0)))
+    ;; 4 KiB of the guest's become 12, as indices of 16 bits made triangles of 32
+    (let ((h (stage p large 4096 9 12288)))
+      (present-wpg-mark-range (+ large 8192) 4)
+      (check "a write past the range, inside the buffer's size: still good" (stage p large 4096 9 12288) h)
+      (present-stage-invalidate-range (+ large 8192) 4)
+      (check "and invalidated there: still good" (list (pbc1-active pb) (stage p large 4096 9 12288)) (list 1 h))
+      (check "the bytes as they are take what they are: another size is refused" (stage p #x1700000 65536 0 16384) 0)
+      ;; one reading of two lengths: neither takes the other's place
+      (let ((longer (stage p large 8192 9 24576)))
+        (check "two lengths of one reading, two entries"
+               (list (pbc1-active pb) (stage p large 4096 9 12288) (stage p large 8192 9 24576))
+               (list 2 h longer)))
+      (present-stage-invalidate-range (+ large 4096) 4)
+      (check "the longer one dropped, its buffer's size given back" (list (pbc1-active pb) (pbc1-live-bytes pb)) '(1 12288)))))
+
+(defun nothing-asked (p)
+  "no bytes make no entry and put none out, even where no size is too small"
+  (let ((pb *present-pbufcache*))
+    (present-pbufcache-open 4 0)
+    (dotimes (k 4) (stage p (+ #x1800000 (* 65536 k)) 256))
+    (let ((frees *test-pbuf-frees*) (seen (present-wpg-arm-and-now #x1900000 256)))
+      (check "no bytes" (list (present-pbufcache-promote p #x1900000 0 0 seen 0 0)
+                              (present-pbufcache-promote p #x1900000 0 0 seen 3 256)
+                              (present-pbufcache-promote p #x1900000 256 0 seen 3 0))
+             '(0 0 0))
+      (check "and the four entries stay" (list (pbc1-active pb) (- *test-pbuf-frees* frees)) '(4 0)))
+    (present-pbufcache-open 256 8192)))
+
+(defun coming-writes (p)
+  "a card's write that is still to come lies in the end of an entry, past what a draw asks for"
+  (let* ((pb *present-pbufcache*) (ea #x1A00000) (h (stage p ea 65536)))
+    (setf (aref *gfx-win-wb-addr* 0) (+ ea 61440) (aref *gfx-win-wb-size* 0) 4096 *gfx-win-wb-count* 1)
+    (check "clean: the front is good" (present-pbufcache-lookup-or-patch p ea 32768 0) h)
+    (check "but not the whole" (present-pbufcache-lookup-or-patch p ea 65536 0) 0)
+    (present-wpg-mark-range ea 65536)
+    (let ((patches *test-pbuf-patches*))
+      (check "written: a patch would take the end as it was before the card's write, so there is none"
+             (list (present-pbufcache-lookup-or-patch p ea 32768 0) (- *test-pbuf-patches* patches)) '(0 0))
+      (setf *gfx-win-wb-count* 0)
+      (check "the card's write is in memory: all of it is patched"
+             (list (present-pbufcache-lookup-or-patch p ea 32768 0) (- *test-pbuf-patches* patches)
+                   *test-pbuf-last-len* (pbc1-active pb))
+             (list h 1 65536 1)))))
 
 (defun found-again (p ranges)
   "RANGES different ranges of 256 bytes asked for in the same order in two frames -> how many the second found"
@@ -193,6 +253,11 @@
       (check "wpg reset drops all persistent entries" (pbc1-active *present-pbufcache*) 0)
       (check "wpg reset live-bytes = 0" (pbc1-live-bytes *present-pbufcache*) 0)))
   (readings *present*)
+  (setf (pbc1-budget *present-pbufcache*) (* 1024 1024))
+  (spans *present*)
+  (nothing-asked *present*)
+  (coming-writes *present*)
+  (setf (pbc1-budget *present-pbufcache*) (* 128 1024))
   (rooms *present*)
   (format t "pbufcache tests passed~%"))
 
