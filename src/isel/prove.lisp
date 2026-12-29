@@ -1624,7 +1624,8 @@
      sum as one operation (x86's static roundings) needs no spelling")
 
   (defvar *prove-no-twosum* nil
-    "t: host computes directed :f64 fadd directly, so do not expand guest :f64 fadd via TwoSum")
+    "t: host computes directed :f64 fadd directly, so do not expand guest :f64 fadd via TwoSum; :every: nor any other
+     of the guest's truncated :f64 operations by what is exact of it, where the host computes them in :f32")
   (defvar *prove-magic-int-to-f* nil
     "t: either side uses the #x4330000000000000 magic-number int-to-f spelling")
   (defvar *prove-magic-truncate* nil
@@ -1655,7 +1656,9 @@
              (when *prove-magic-int-to-f*
                (let ((alt (first (fexact-int-to-f x))))
                  (and alt (values alt "exact integer conversion")))))
-            ((and *prove-no-twosum* (eq op 'fadd) (eq fmt :f64) (member (third x) '(:rup :rtz)))
+            ((and *prove-no-twosum* (eq fmt :f64)
+                  (or (and (eq op 'fadd) (member (third x) '(:rup :rtz)))
+                      (and (eq *prove-no-twosum* :every) (eq (third x) :rtz) (member op '(fmul fadd ffma fdiv)))))
              nil)
             ((member op '(fmul fadd ffma fdiv))
              (when (not (fp-small-arith-p fmt))
@@ -2078,6 +2081,10 @@
   (defun float-facts ()
     (let ((r 1)) (dolist (l *prove-float-facts* r) (setq r (aig-and r l)))))
 
+  (defun float-cross-facts ()
+    "the literal: what the float applications say of each other in two rounding modes and in two formats"
+    (aig-and (float-directed-facts) (fp-bv-format-axioms *prove-floats*)))
+
   (defun float-operands-equal (xs ys)
     (let ((s 1)) (loop for u in xs for v in ys do (setq s (aig-and s (bv-eq u v)))) s))
 
@@ -2256,7 +2263,7 @@
      counterexample is REFUTE's to judge (SIDES and ASSUME-TEST: RUN-ONCE's)"
     ;; the underflow flags' residual spelling, where the plan reads them so (fpflags.lisp)
     (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
-    (let* ((facts (aig-and assume (aig-and (ackermann) (aig-and (float-directed-facts) (float-facts)))))
+    (let* ((facts (aig-and assume (aig-and (ackermann) (aig-and (float-cross-facts) (float-facts)))))
            (context (aig-and facts (float-ackermann)))
            ;; first with each sum's and product's operands in their order alone, a fact less (its proof is one):
            ;; where both sides keep the order, two orders a pair are what the search loses itself in
@@ -2529,7 +2536,10 @@
                (let ((*prove-mul-memo* (and (member abstract '(:muls :divmuls)) (make-hash-table :test 'equal)))
                      (*prove-mul-entries* nil)
                      (*prove-mul-hits* 0)
-                     (*prove-no-twosum* (and (fp-directed-fadd64-p b) (not (and (consp a) (eq (car a) 'ffma)))))
+                     ;; the guest's truncated operations as they are where the host's side sums doubles so too, or
+                     ;; does them on singles (FP-BV-FORMAT-AXIOMS joins the two)
+                     (*prove-no-twosum* (cond ((fp-truncated-single-p (list b assume)) :every)
+                                              ((fp-directed-fadd64-p b) (not (and (consp a) (eq (car a) 'ffma))))))
                      (*prove-magic-int-to-f* (or (fp-tree-has-const-p a #x4330000000000000)
                                                  (fp-tree-has-const-p b #x4330000000000000)))
                      (*prove-magic-truncate* (or (fp-tree-has-const-p a #x4338000000000000)
@@ -2557,7 +2567,7 @@
                             (r (if abstract
                                    (progn
                                      (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
-                                     (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (aig-and (float-facts) (aig-and (bv-div-ackermann) (bv-mul-ackermann))))))))
+                                     (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-cross-facts) (aig-and (float-facts) (aig-and (bv-div-ackermann) (bv-mul-ackermann))))))))
                                             (goal (aig-and (logxor 1 (bv-eq va vb)) context))
                                             (sat (aig-sat-memo goal *prove-budget*)))
                                        (cond ((eq sat :unsat) (list :proved))
@@ -2571,7 +2581,7 @@
                                           :sides sides))))
                        (if (and (not abstract) (eq (car r) :unknown)
                                 (> (max (length va) (length vb)) 32))
-                           (let ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (float-facts))))))
+                           (let ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-cross-facts) (float-facts))))))
                                  (sr nil))
                              (setq sr (prove-slices va vb context 32 sides assume))
                              (if (eq sr :unsat) (miter-result context) sr))

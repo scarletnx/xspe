@@ -19,7 +19,8 @@
 ;; between two instructions (on the inbound mailbox while the program
 ;; spins, on a list's stall-and-notify, on the decrementer); bisled with no
 ;; event pending, with its link register its own target, on a mailbox word
-;; and on the decrementer's underflow;
+;; and on the decrementer's underflow; the single-precision operations on edge operands with the FPSCR's flags read;
+;; random programs of floats among integers, long blocks with many registers;
 ;; then the emitter's guest context, the SPU's and again the PPU's.
 (in-package :rec)
 
@@ -257,6 +258,96 @@
   target (il 9 #x99) (stop #x55)
   handler (rdch 11 0) (rdch 12 29) (wrch 2 11) (rdch 14 15) (ai 4 4 1) (iret))
 
+;; the single-precision operations on every pair of six edge quadwords, the second turned by a word each lap: a lane that
+;; the host's own operation cannot give (a denormal, an overflow, exponent 255, an exact zero) sends the instruction to
+;; its plan of every case in the block's cold end, which keeps the FPSCR's flags. fscrrd reads them behind the six, and
+;; again behind a write of the FPSCR between two operations; the last quadword's lanes with themselves are all ordinary
+(defprogram *floats* 0
+  (ila 10 edges) (il 11 0) (il 14 0)
+  first (il 12 0) (lqx 1 10 11) (rotqbyi 3 1 8)
+  second (il 13 0) (lqx 2 10 12)
+  turn (fa 20 1 2) (fs 21 1 2) (fm 22 1 2) (fma 23 1 2 3) (fms 24 1 2 3) (fnms 25 1 2 3)
+  (fscrrd 26) (fa 27 22 20) (fscrwr 14) (fm 28 23 2) (fscrrd 29)
+  (xor 30 30 20) (xor 31 31 21) (xor 32 32 22) (xor 33 33 23) (xor 34 34 24) (xor 35 35 25) (xor 36 36 27) (xor 37 37 28)
+  (or 38 38 26) (or 39 39 29)
+  (rotqbyi 2 2 4) (ai 13 13 1) (ceqi 15 13 4) (brz 15 turn)
+  (ai 12 12 16) (ceqi 15 12 96) (brz 15 second)
+  (ai 11 11 16) (ceqi 15 11 96) (brz 15 first)
+  (stop #x56)
+  (:align 16)
+  edges (:quad #x000000008000000000000001807FFFFF) (:quad #x00800000808000000080000133800001)
+  (:quad #x3F800000BF800000BF8000013FFFFFFF) (:quad #x7F0000007F7FFFFFFF7FFFFF7F800000)
+  (:quad #xFF8000007FFFFFFFFFC0000040490FDB) (:quad #x3F8CCCCD40A00000C12000003E99999A))
+
+;; random programs of floats among integers: long straight pieces, so that a block holds many checks and more registers
+;; than the host has; sources and target may be one register; loads, stores, the FPSCR read and written in between; a
+;; branch to the next instruction now and then ends a block without changing the way. Each goes round three times. In the
+;; programs from +NMIXED+ on every single's result is too large for the host's own operation, by its operands (r81 to r84
+;; huge, r85 to r88 huge and negative): each check fails, among as many live registers
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +nmixed+ 24)
+  (defconstant +nmissed+ 12)
+  (defconstant +mixed-words+ 512)
+  (defvar *mixed-seed* 20261229)
+  (defun mixed-draw (n)
+    "a deterministic pseudo-random integer below N (the same in every Lisp)"
+    (setq *mixed-seed* (ldb (byte 64 0) (+ (* *mixed-seed* 6364136223846793005) 1442695040888963407)))
+    (mod (ash *mixed-seed* -24) n))
+  (defun mixed-pick (l) (nth (mixed-draw (length l)) l))
+  (defun missed-insn (rt)
+    "a single whose result is at least 2^127 in magnitude in every lane, into RT"
+    (flet ((p () (+ 81 (mixed-draw 4))) (n () (+ 85 (mixed-draw 4))))
+      (ecase (mixed-draw 6)
+        (0 `(fa ,rt ,(p) ,(p))) (1 `(fs ,rt ,(p) ,(n))) (2 `(fm ,rt ,(p) ,(n)))
+        (3 `(fma ,rt ,(p) ,(p) ,(p))) (4 `(fms ,rt ,(p) ,(p) ,(n))) (5 `(fnms ,rt ,(p) ,(p) ,(n))))))
+  (defun mixed-insn (regs k miss)
+    "one instruction on the first REGS registers from r1, a single one that fails its check with MISS; K numbers a label it
+     may need"
+    (flet ((r () (1+ (mixed-draw regs))))
+      (let ((d (mixed-draw 100)))
+        (cond ((and miss (< d 52)) (list (missed-insn (r))))
+              ((< d 34) (list (list (mixed-pick '(fa fs fm)) (r) (r) (r))))
+              ((< d 52) (list (list (mixed-pick '(fma fms fnms)) (r) (r) (r) (r))))
+              ((< d 57) (list (list (mixed-pick '(dfa dfs dfm dfma dfms dfnms dfnma)) (r) (r) (r))))
+              ((< d 60) (list (list (mixed-pick '(frest frsqest fesd frds)) (r) (r))))
+              ((< d 64) (list (list (mixed-pick '(cflts cfltu csflt cuflt)) (r) (r) (mixed-draw 33))))
+              ((< d 68) (list (list (mixed-pick '(fcgt fceq fcmgt fcmeq fi)) (r) (r) (r))))
+              ((< d 78) (list (list (mixed-pick '(a sf and or xor cgt clgt ceq mpy shl)) (r) (r) (r))))
+              ((< d 81) (list (list (mixed-pick '(selb shufb mpya)) (r) (r) (r) (r))))
+              ((< d 91) (list (list 'lqd (r) (* 16 (mixed-draw 48)) 90)))
+              ((< d 95) (list (list 'stqd (r) (* 16 (+ 48 (mixed-draw 16))) 90)))
+              ((< d 97) (list (list 'fscrrd (r))))
+              ((< d 98) (list (list 'fscrwr (r))))
+              (t (let ((l (intern (format nil "NEXT~D" k)))) (list (list 'brz (r) l) l)))))))
+  (defun mixed-program (n)
+    (let ((regs (nth (mod n 4) '(5 11 24 60))))
+      `((ila 90 #x10000) (il 91 3)
+        (ilhu 81 #x7F80) (ilhu 82 #x7F90) (ilhu 83 #x7FC0) (ilhu 84 #x7FFF)
+        (ilhu 85 #xFF80) (ilhu 86 #xFF90) (ilhu 87 #xFFC0) (ilhu 88 #xFFFF)
+        ,@(loop for r from 1 to regs collect `(lqd ,r ,(* 16 (mixed-draw 48)) 90))
+        again
+        ,@(loop for k below 420 append (mixed-insn regs k (>= n +nmixed+)))
+        (ai 91 91 -1) (brnz 91 again) (stop #x57))))
+  (defun mixed-word (i)
+    "a word of the data: three of four an ordinary single, the others an edge or any bits"
+    (declare (ignorable i))
+    (case (mixed-draw 8)
+      (0 (mixed-pick '(0 #x80000000 1 #x807FFFFF #x00800000 #x7F7FFFFF #x7F800000 #xFF800000 #x7FFFFFFF #xFFC00000 #x7F000000)))
+      (1 (mixed-draw #x100000000))
+      (t (logior (ash (mixed-draw 2) 31) (ash (+ 117 (mixed-draw 21)) 23) (mixed-draw #x800000))))))
+
+(defmacro define-mixed ()
+  (let ((words (loop for n below (+ +nmixed+ +nmissed+)
+                     for w = (isa.spu:spu-assemble (sublis-spu (mixed-program n)) :origin 0)
+                     do (unless (<= (length w) +mixed-words+) (error "a random program of ~D words, over ~D" (length w) +mixed-words+))
+                     append (append w (loop repeat (- +mixed-words+ (length w)) collect 0))))
+        (data (loop for i below 256 collect (mixed-word i))))
+    `(progn
+       (declaim (type (simple-array u32 (,(* (+ +nmixed+ +nmissed+) +mixed-words+))) *mixed*) (type (simple-array u32 (256)) *mixed-data*))
+       (defparameter *mixed* (make-array ,(* (+ +nmixed+ +nmissed+) +mixed-words+) :element-type '(unsigned-byte 32) :initial-contents ',words))
+       (defparameter *mixed-data* (make-array 256 :element-type '(unsigned-byte 32) :initial-contents ',data)))))
+(define-mixed)
+
 (declaim (type (simple-array isa.spu:spu (2)) *ref* *rec*))
 (defparameter *ref* (let ((v (make-array 2))) (dotimes (i 2 v) (setf (aref v i) (isa.spu:make-spu)))))
 (defparameter *rec* (let ((v (make-array 2))) (dotimes (i 2 v) (setf (aref v i) (isa.spu:make-spu)))))
@@ -318,6 +409,81 @@
               (isa.spu:spu-ls-store (aref *ref* ,inst) (+ ,at (* 4 i)) 4 (aref ,words i))
               (isa.spu:spu-ls-store (aref *rec* ,inst) (+ ,at (* 4 i)) 4 (aref ,words i)))
             (lcode-wrote ,inst ,at ,(* 4 n)))))
+
+(defun mixed (n)
+  "random program N in both SPUs of instance 0 -> whether they end alike"
+  (declare (type u32 n))
+  (fresh 0)
+  (dotimes (s 2)
+    (let ((cpu (if (= s 0) (aref *ref* 0) (aref *rec* 0))))
+      (dotimes (i +mixed-words+) (isa.spu:spu-ls-store cpu (* 4 i) 4 (aref *mixed* (+ (* n +mixed-words+) i))))
+      (dotimes (i 256) (isa.spu:spu-ls-store cpu (+ #x10000 (* 4 i)) 4 (aref *mixed-data* i)))))
+  (lcode-wrote 0 0 #x20000)
+  (isa.spu:spu-start (aref *ref* 0) 0)
+  (isa.spu:spu-start (aref *rec* 0) 0)
+  (let ((a (isa.spu:spu-run (aref *ref* 0) 100000)) (b (spu-rec-run (aref *rec* 0) 0 100000)))
+    (declare (type u64 a b))
+    (if (and (= a b) (= (isa.spu:spu-stop-code (aref *ref* 0)) #x57) (spu-mirror-same (aref *rec* 0) (aref *ref* 0)))
+        t
+        (progn (host-write-string "  random program ") (host-write-udec n) (host-write-string ":") (compare 0 a b) nil))))
+
+(defmacro single-interp-runs ()
+  "how often the interpreter ran one of the six singles for a block"
+  `(+ ,@(loop for n in '("FA" "FS" "FM" "FMA" "FMS" "FNMS")
+              collect `(aref *spu-rec-interp-counts* ,(insn-index (find n (isa-insn-list 'isa.spu::spu) :key (lambda (i) (symbol-name (insn-name i)))
+                                                                              :test #'string=))))))
+
+;; the singles on many operands, four a round, every result mixed into a sum of its own. A fraction rounded by a large
+;; constant, whose low bits a program then takes as an integer (a table's index): i / 8 and i / 10 for the i of a range
+;; around 0, with 2^23, 1.5 * 2^23 and - 1.5 * 2^23. And operands of any bits, as they come and with exponents near 127
+(defprogram *sweep-round* 0
+  (ilhu 20 #x4B00) (ilhu 21 #x4B40) (ilhu 22 #xCB40)
+  (ilhu 24 #x3DCC) (iohl 24 #xCCCD)
+  (ila 1 index) (lqd 1 0 1) (ilhu 2 #xFFFE) (a 1 1 2) (il 2 4) (ilhu 91 1)
+  again
+  (csflt 3 1 0) (csflt 4 1 3) (fm 5 3 24)
+  (fa 6 4 20) (fa 7 4 21) (fa 8 4 22) (fs 9 4 21) (fs 10 21 4)
+  (fa 11 5 20) (fa 12 5 21) (fs 13 5 22) (fs 14 22 5)
+  (fma 15 3 24 21) (fms 16 3 24 21) (fnms 17 3 24 21) (fma 18 3 24 22) (fs 19 7 21)
+  (roti 30 30 1) (a 30 30 6) (roti 31 31 1) (a 31 31 7) (roti 32 32 1) (a 32 32 8) (roti 33 33 1) (a 33 33 9)
+  (roti 34 34 1) (a 34 34 10) (roti 35 35 1) (a 35 35 11) (roti 36 36 1) (a 36 36 12) (roti 37 37 1) (a 37 37 13)
+  (roti 38 38 1) (a 38 38 14) (roti 39 39 1) (a 39 39 15) (roti 40 40 1) (a 40 40 16) (roti 41 41 1) (a 41 41 17)
+  (roti 42 42 1) (a 42 42 18) (roti 43 43 1) (a 43 43 19)
+  (a 1 1 2) (ai 91 91 -1) (brnz 91 again) (stop #x58)
+  (:align 16)
+  index (:quad #x00000000000000010000000200000003))
+(defprogram *sweep-bits* 0
+  (ila 1 seed) (lqd 3 0 1) (lqd 4 16 1) (lqd 5 32 1) (ilhu 20 #x83FF) (iohl 20 #xFFFF) (ilhu 21 #x3C00) (ilhu 91 1)
+  again
+  (shli 6 3 13) (xor 3 3 6) (rotmi 6 3 -17) (xor 3 3 6) (shli 6 3 5) (xor 3 3 6)
+  (shli 6 4 13) (xor 4 4 6) (rotmi 6 4 -17) (xor 4 4 6) (shli 6 4 5) (xor 4 4 6)
+  (shli 6 5 13) (xor 5 5 6) (rotmi 6 5 -17) (xor 5 5 6) (shli 6 5 5) (xor 5 5 6)
+  (and 7 3 20) (or 7 7 21) (and 8 4 20) (or 8 8 21) (and 9 5 20) (or 9 9 21)
+  (fa 10 7 8) (fs 11 7 8) (fm 12 7 8) (fma 13 7 8 9) (fms 14 7 8 9) (fnms 15 7 8 9)
+  (roti 30 30 1) (a 30 30 10) (roti 31 31 1) (a 31 31 11) (roti 32 32 1) (a 32 32 12)
+  (roti 33 33 1) (a 33 33 13) (roti 34 34 1) (a 34 34 14) (roti 35 35 1) (a 35 35 15)
+  (br other)
+  other
+  (fa 10 3 4) (fs 11 4 5) (fm 12 3 5) (fma 13 3 4 5) (fms 14 4 5 3) (fnms 15 5 3 4)
+  (roti 36 36 1) (a 36 36 10) (roti 37 37 1) (a 37 37 11) (roti 38 38 1) (a 38 38 12)
+  (roti 39 39 1) (a 39 39 13) (roti 40 40 1) (a 40 40 14) (roti 41 41 1) (a 41 41 15)
+  (ai 91 91 -1) (brnz 91 again) (stop #x59)
+  (:align 16)
+  seed (:quad #x9E3779B97F4A7C15F39CC0605CEDC834) (:quad #x1082276BF3A27251F86C6A11D0C18E95)
+       (:quad #x2767F0B153D27B7F0347045B5BF1827F))
+
+(defun mixed-all (check first n)
+  "the N random programs from FIRST on, each block checked (CHECK 1) or not: how many end alike"
+  (declare (type u8 check) (type u32 first n))
+  (let ((same 0))
+    (declare (type u32 same))
+    (spu-rec-set-lockstep check)
+    (dotimes (i n) (when (mixed (+ first i)) (setq same (+ same 1))))
+    (when (/= first 0) (host-write-string "every single's check fails, "))
+    (host-write-string (if (= check 1) "random programs of floats and integers, each block checked: "
+                           "the same with no check: "))
+    (host-write-udec same) (host-write-string " of ") (host-write-udec n) (host-write-string " end alike") (host-newline))
+  nil)
 
 (define-entry main "main" ()
   (mem-setup)
@@ -474,7 +640,8 @@
   (say-code "at the end")
   (rec-reset)
   (say-code "after a reset")
-  ;; after the counted lines: how many of these have code in the other roundings, and so the blocks, is the host's
+  ;; after the counted lines: how many of these have code in the other roundings, and how many checks a block holds, and so
+  ;; the blocks, is the host's
   (let ((bad *spu-rec-mismatches*))
     (host-write-string "doubles in each rounding, a failed check's fallback in the cold end:") (fresh 0)
     (program 0 *doubles*) (run-both 0 0 1000)
@@ -482,6 +649,34 @@
     (setq *rec-tcold-on* 0)
     (run-both 0 #x1000 1000)
     (setq *rec-tcold-on* 1)
+    (host-write-string "the singles on edge operands, the FPSCR read:") (fresh 0) (program 0 *floats*) (run-both 0 0 20000)
+    (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4)
+    (host-write-string ", the sums' exclusive or ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 30)) 8)
+    ;; an hle build leaves the singles' flags out (src/isa/spu/float.lisp); in the others every lane has had all three
+    (let ((want (if (build-has :hle) 0 #x0000000700000007)))
+      (declare (type u64 want))
+      (host-write-string ", flags as this build keeps them: ")
+      (host-write-string (if (and (= (ldb (byte 64 64) (aref (isa.spu:spu-gpr (aref *rec* 0)) 38)) want)
+                                  (= (ldb (byte 64 0) (aref (isa.spu:spu-gpr (aref *rec* 0)) 38)) want)
+                                  (= (ldb (byte 64 64) (aref (isa.spu:spu-gpr (aref *rec* 0)) 39)) want)
+                                  (= (ldb (byte 64 0) (aref (isa.spu:spu-gpr (aref *rec* 0)) 39)) want))
+                             "yes" "NO")))
+    (host-newline)
+    (mixed-all 0 0 +nmixed+)
+    (mixed-all 0 +nmixed+ +nmissed+)
+    (host-write-string "the singles whose failed check left no room for the exact plan, run by the interpreter: ")
+    (host-write-string (if (= 0 (single-interp-runs)) "none" "some")) (host-newline)
+    ;; the same programs translated with the cold end off, as where it has no room: each fallback in line
+    (rec-reset)
+    (setq *rec-tcold-on* 0)
+    (host-write-string "each fallback in line, ") (mixed-all 0 0 +nmixed+)
+    (host-write-string "each fallback in line, ") (mixed-all 0 +nmixed+ +nmissed+)
+    (setq *rec-tcold-on* 1)
+    (rec-reset)
+    (host-write-string "fractions rounded by a large constant, no check:") (fresh 0) (program 0 *sweep-round*) (run-both 0 0 #x1000000)
+    (host-write-string "operands of any bits, no check:") (fresh 0) (program 0 *sweep-bits*) (run-both 0 0 #x1000000)
+    (mixed-all 1 0 +nmixed+)
+    (mixed-all 1 +nmixed+ +nmissed+)
     (host-write-string "  mismatches ") (host-write-udec (- *spu-rec-mismatches* bad)) (host-newline)))
 
 #-ctil (main)

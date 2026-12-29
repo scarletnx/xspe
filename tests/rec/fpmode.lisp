@@ -11,12 +11,6 @@
 ;;; ---- Hand-built plans exercising every #3821 emitter feature (zero plan search) ----------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  ;; Register a compile-time host-mode-word resolver when isel has not installed one yet
-  (unless (fboundp 'isel::host-mode-word)
-    (defun isel::host-mode-word (spec)
-      (cond ((eq spec :rtz-ftz-daz) #xFFC0)
-            (t nil))))
-
   (defun fp-op (op &rest children)
     (let ((tile (or (isel::x86-tile-of op) (error "fpmode: no x86 tile ~S" op))))
       (list* :op op (getf tile :rkind) (getf tile :okinds) children)))
@@ -34,7 +28,7 @@
      ;;     (fires if any 32-bit lane of ra == rb), followed by unconditional reset-mode variant
      ;;     emitted in the block's cold end by rec-cold-exact
      (list 'isa.spu::fa
-           (list 1 '((host-mode :rtz-ftz-daz))
+           (list 1 '((host-mode (:rounding :rtz :flush t)))
                  (list (cons '(:trap :v128)
                              (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
@@ -75,6 +69,16 @@
      (list 'isa.spu::dfs
            (list 1 '((seed isa.spu::fpscr 104 2 0) (seed isa.spu::fpscr 8 2 0) (host-mode :reset))
                  (list (cons '(:gpr isa.spu::rt)
+                             (fp-op 'isa.x86::addps.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
+                 nil))
+     ;; dfm: reset-mode float add with a trap condition, no variant of every case
+     (list 'isa.spu::dfm
+           (list 1 '((host-mode :reset))
+                 (list (cons '(:trap :v128)
+                             (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
+                       (cons '(:gpr isa.spu::rt)
                              (fp-op 'isa.x86::addps.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
                  nil))
@@ -226,6 +230,7 @@
 (defconstant +op-fi+     #x3D4)
 (defconstant +op-dfa+    #x2CC)
 (defconstant +op-dfs+    #x2CD)
+(defconstant +op-dfm+    #x2CE)
 (defconstant +op-fscrrd+ #x398)
 
 (defparameter *cpu* (make-spu))
@@ -270,6 +275,24 @@
       (host-write-string " prologue=+") (host-write-dec (- pro1 pro0))
       (host-write-string " chain_entry=+") (host-write-dec (- off1 off0)) (host-newline)
       (fp-check (and (= (- e1 e0) 7) (= (- pro1 pro0) 7) (= (- off1 off0) 7)) "x86 chain deltas +7")))
+  nil)
+
+(defun check-ahead-of-time ()
+  "ahead of time nothing in a block loads a mode, so its entry and its exits load none either, whatever the word of the
+   blocks made at run time is: the same bytes and the same chain entry as with none"
+  (let ((len 0) (off 0) (same 1) (switches 0))
+    (declare (type u32 len off same switches))
+    (setq *rec-aot* 1 *rec-chain* 0)
+    (dotimes (own 2)
+      (setq *rec-fp-chain-word* (if (= own 1) #xFFC0 +rec-fp-reset+))
+      (rec-emit-prologue)                       ; the exit's code first, then the entry's
+      (setq switches (+ switches (count-ldmxcsr 0 *rec-pos*)))
+      (when (and (= own 1) (or (/= *rec-pos* len) (/= (rec-link-chain-off) off))) (setq same 0))
+      (setq len *rec-pos* off (rec-link-chain-off)))
+    (setq *rec-aot* 0 *rec-fp-chain-word* #xFFC0)
+    (host-write-string "ahead of time: switches=") (host-write-dec switches)
+    (host-write-string " same=") (host-write-dec same) (host-newline)
+    (fp-check (and (= switches 0) (= same 1)) "ahead of time no mode of the block's own"))
   nil)
 
 (defun check-static-switches ()
@@ -497,9 +520,10 @@
     (setf (spu-fpscr *cpu*) 0))
   nil)
 
-(defun check-seeded (op11 cold name)
-  "[OP11 r3,r1,r2 ; fa r4,r5,r6], the first a reset-mode plan behind a seed, its fallback in the cold end (COLD 1) or in
-   line: its own mode where the seed holds, the interpreter's where not, and the chain's for the fa after either"
+(defun check-tested (op11 cold name)
+  "[OP11 r3,r1,r2 ; fa r4,r5,r6], the first a reset-mode plan behind a test (a seed's, or a trap condition: r1 and r2
+   equal in lane 3), its fallback in the cold end (COLD 1) or in line: its own mode where the test holds, the
+   interpreter's where not, and the chain's for the fa after either"
   (declare (type u32 op11) (type u8 cold) (type string name))
   (setf (aref *insns* 0) (make-spu-rr op11 2 1 3)
         (aref *insns* 1) (make-spu-rr +op-fa+ 6 5 4))
@@ -511,7 +535,7 @@
     (dotimes (miss 2)
       (setq *interp-calls* 0 *interp-saw-reset* 0)
       (setf (spu-fpscr *cpu*) (if (= miss 1) (ash (the u128 1) 104) 0)
-            (aref (spu-gpr *cpu*) 1) (pack4 #x00400000 #x3F800000 #x00000001 #x00000002)
+            (aref (spu-gpr *cpu*) 1) (pack4 #x00400000 #x3F800000 #x00000001 (if (= miss 1) #x00000004 #x00000002))
             (aref (spu-gpr *cpu*) 2) (pack4 #x00200000 #x33C00000 #x00000003 #x00000004)
             (aref (spu-gpr *cpu*) 5) (pack4 #x00400000 #x3F800000 #x00000005 #x00000006)
             (aref (spu-gpr *cpu*) 6) (pack4 #x00200000 #x33C00000 #x00000007 #x00000008))
@@ -520,7 +544,7 @@
              (r4 (aref (spu-gpr *cpu*) 4))
              (c-ok (c-host-is-reset-p)))
         (declare (type u32 ran c-ok) (type u128 r3 r4))
-        (host-write-string "exec seeded ") (host-write-string name)
+        (host-write-string "exec ") (host-write-string name)
         (host-write-string (if (= cold 1) " cold" " in line")) (host-write-string (if (= miss 1) " missed" " held"))
         (host-write-string ": ran=") (host-write-dec ran)
         (host-write-string " calls=") (host-write-dec *interp-calls*)
@@ -536,12 +560,13 @@
                            (and (= (fp-lane r3 0) #x00600000) (= (fp-lane r3 1) #x3F800001)))
                        (= (fp-lane r4 0) #x00000000) (= (fp-lane r4 1) #x3F800000)
                        (= c-ok 1))
-                  "exec seeded reset-mode plan"))))
+                  "exec tested reset-mode plan"))))
   nil)
 
 (define-entry main "main" ()
   (host-code-reset)
   (check-chain-deltas)
+  (check-ahead-of-time)
   (check-static-switches)
   (check-live-execution)
   (check-own-step +op-fs+ 1 "a trap condition")
@@ -550,10 +575,12 @@
   (check-own-step +op-dfa+ 0 "a seed")
   (check-own-step +op-dfs+ 1 "seeds in two dwords")
   (check-own-step +op-dfs+ 0 "seeds in two dwords")
-  (check-seeded +op-dfa+ 1 "one test")
-  (check-seeded +op-dfa+ 0 "one test")
-  (check-seeded +op-dfs+ 1 "two tests")
-  (check-seeded +op-dfs+ 0 "two tests")
+  (check-tested +op-dfa+ 1 "seeded one test")
+  (check-tested +op-dfa+ 0 "seeded one test")
+  (check-tested +op-dfs+ 1 "seeded two tests")
+  (check-tested +op-dfs+ 0 "seeded two tests")
+  (check-tested +op-dfm+ 1 "a trap condition")
+  (check-tested +op-dfm+ 0 "a trap condition")
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   *fails*)
 #-ctil (main)

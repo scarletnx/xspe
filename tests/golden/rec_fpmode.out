@@ -1,5 +1,6 @@
 chain-fp-word: #xFFC0
 x86 chain deltas: epilogue=+7 prologue=+7 chain_entry=+7
+ahead of time: switches=0 same=1
 switches [a,fa,a]: hot=0 cold=2
 switches [fm,a,fm,fa]: hot=2
 switches [fa,clobber,fa]: hot=1
@@ -23,4 +24,8 @@ exec seeded two tests cold held: ran=2 calls=0 saw_reset=0 r3=(00600000,3F800001
 exec seeded two tests cold missed: ran=2 calls=1 saw_reset=1 r3=(55667788,11223344) r4=(00000000,3F800000) c_reset=1
 exec seeded two tests in line held: ran=2 calls=0 saw_reset=0 r3=(00600000,3F800001) r4=(00000000,3F800000) c_reset=1
 exec seeded two tests in line missed: ran=2 calls=1 saw_reset=1 r3=(55667788,11223344) r4=(00000000,3F800000) c_reset=1
+exec a trap condition cold held: ran=2 calls=0 saw_reset=0 r3=(00600000,3F800001) r4=(00000000,3F800000) c_reset=1
+exec a trap condition cold missed: ran=2 calls=1 saw_reset=1 r3=(55667788,11223344) r4=(00000000,3F800000) c_reset=1
+exec a trap condition in line held: ran=2 calls=0 saw_reset=0 r3=(00600000,3F800001) r4=(00000000,3F800000) c_reset=1
+exec a trap condition in line missed: ran=2 calls=1 saw_reset=1 r3=(55667788,11223344) r4=(00000000,3F800000) c_reset=1
 failures: 0

@@ -76,17 +76,19 @@
              ,(x86-fp-indefinite fmt)
              (fsqrt ,fmt ,mode ,b))))
 
-  (defun x86-fp-fma-exact-form (mode a b c &optional (fmt :f64))
+  (defun x86-fp-fma-exact-form (mode a b c &optional (fmt :f64) neg-product neg-addend)
     "x86's exact reset-MXCSR fused A*B + C in MODE of format FMT (:f64, :f32), NaNs included: first
-     NaN of A, B, C (X86-FP-FMA's order) quieted, QNaN indefinite on invalid, else ffma"
+     NaN of A, B, C (X86-FP-FMA's order) quieted, QNaN indefinite on invalid, else ffma; NEG-PRODUCT: -(A*B),
+     NEG-ADDEND: - C, a NaN with the sign it has"
     `(if (fnan-p ,fmt ,a) (fquiet ,fmt ,a)
          (if (fnan-p ,fmt ,b) (fquiet ,fmt ,b)
              (if (fnan-p ,fmt ,c) (fquiet ,fmt ,c)
                  (if (or (and (finf-p ,fmt ,a) (fzero-p ,fmt ,b)) (and (fzero-p ,fmt ,a) (finf-p ,fmt ,b))
                          (and (or (finf-p ,fmt ,a) (finf-p ,fmt ,b)) (finf-p ,fmt ,c)
-                              (/= (logxor (fsign ,fmt ,a) (fsign ,fmt ,b)) (fsign ,fmt ,c))))
+                              (,(if (eq (and neg-product t) (and neg-addend t)) '/= '=)
+                               (logxor (fsign ,fmt ,a) (fsign ,fmt ,b)) (fsign ,fmt ,c))))
                      ,(x86-fp-indefinite fmt)
-                     (ffma ,fmt ,mode ,a ,b ,c))))))
+                     (ffma ,fmt ,mode ,(if neg-product `(fneg ,fmt ,a) a) ,b ,(if neg-addend `(fneg ,fmt ,c) c)))))))
 
   (defun x86-fp-cvt-exact-form (to from mode x)
     "x86's exact reset-MXCSR conversion of X between binary64 and binary32 in MODE, NaNs included:

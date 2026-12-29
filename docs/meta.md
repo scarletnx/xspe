@@ -369,8 +369,8 @@ uninterpreted at build time (a binary64 multiplier is past the SAT budget) and
 is proved by one of:
 * **identity of operations and IEEE 754 axioms:** guest and host compute the
   same IEEE operation in the same format and rounding mode (with Ackermann
-  congruence, `fp-bv-arith-facts`, `fp-bv-pair-axioms`, and
-  `float-directed-facts`), with the same operand order where it matters, and
+  congruence, `fp-bv-arith-facts`, `fp-bv-pair-axioms`,
+  `fp-bv-format-axioms` and `float-directed-facts`), with the same operand order where it matters, and
   the same handling of NaN, denormals and exceptions;
 * **exact cases (`src/isel/fexact.lisp`):** algebraic identities checked on
   samples (`TwoSum`, exact products, RTZ quotient residuals, magic-number

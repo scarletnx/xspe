@@ -62,4 +62,15 @@ code at the end: held, by address some, by content some; blocks in the table 1; 
 code after a reset: held, by address none, by content none; blocks in the table 0; made, by address some, by content some
 doubles in each rounding, a failed check's fallback in the cold end: ran 47 status 02 pc 000BC same
   in line: ran 47 status 02 pc 010BC same
+the singles on edge operands, the FPSCR read: ran 3820 status 02 pc 000A0 same
+  stop 0056, the sums' exclusive or C6419676, flags as this build keeps them: yes
+the same with no check: 24 of 24 end alike
+every single's check fails, the same with no check: 12 of 12 end alike
+the singles whose failed check left no room for the exact plan, run by the interpreter: some
+each fallback in line, the same with no check: 24 of 24 end alike
+each fallback in line, every single's check fails, the same with no check: 12 of 12 end alike
+fractions rounded by a large constant, no check: ran 3145740 status 02 pc 000F0 same
+operands of any bits, no check: ran 4128777 status 02 pc 00120 same
+random programs of floats and integers, each block checked: 24 of 24 end alike
+every single's check fails, random programs of floats and integers, each block checked: 12 of 12 end alike
   mismatches 0

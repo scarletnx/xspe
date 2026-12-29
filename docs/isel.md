@@ -11,6 +11,7 @@
   * [Plan sets](#plan-sets)
   * [The generic front (`front.lisp`)](#the-generic-front-frontlisp)
   * [Lane maps on x86-64 (`x86vec.lisp`)](#lane-maps-on-x86-64-x86veclisp)
+  * [A guest's float mode on the host (`hostmode.lisp`)](#a-guests-float-mode-on-the-host-hostmodelisp)
   * [MIPS → MIPS (`mips.lisp`, `pair.lisp`)](#mips--mips-mipslisp-pairlisp)
 
 The kit's emulators are AOT. Guest code is translated once into host code
@@ -1365,6 +1366,37 @@ pair on the other side counted, never a proof. A host float form fed a value tha
 finite is run twice, with the primitive's value and with another: its result
 there is any value, so a difference with either refutes. A question with no
 float form has an exact model and is not run. `isel_fexact`, part 6.
+
+### A guest's float mode on the host (`hostmode.lisp`)
+
+The SPU's singles are not IEEE 754's: truncated, no denormals, exponent 255
+an ordinary one. A plan of every case computes each in doubles, 50 to 85
+host instructions for one lane map. Where the numbers are ordinary, the
+host's own single operation gives the same bits once its control register
+selects what the guest's `deffloat-mode` says, here toward zero with
+denormals read and written as zeros (`guest-host-mode`; the word on x86-64,
+`FFC0`, is computed from the host's `deffloat-mode` by `float-mode-word`).
+What follows from the guest's forms alone, the mode, the plain operation and
+the test of an ordinary result, is in `src/core/fpsingle.lisp`.
+
+Such a plan has a guard and a check. The guard, `(host-mode SPEC)`, is the
+recompiler's: it gives the variant only in a block that holds the register
+so (gen.lisp, `rec-fp-ensure`). The check is a write of its own, `(:trap)`, a mask by
+lanes, set where the operation may differ: a result at the largest single or
+past it, and, where the instruction keeps the FPSCR's flags, a denormal
+operand or a zero that is not exact (an underflow). A set lane runs the
+next variant, the plan of every case, in the block's cold end. That one also
+writes the FPSCR's sticky flags; the mode's plan writes none, and its check
+has to be set wherever a flag would be.
+
+The search reads the host table in that mode (`host-in-mode`): the forms that
+read the register are made there from their own bodies under that word, and
+one whose body the lane model cannot give in that mode is left out. The proof
+takes the same table, so a plan is proved for the word that the recompiler
+loads and no other. `isel_spufmode` runs every such tile against its form,
+proves both plans of the six operations, runs them on pairs of edge operands
+against the interpreter, and refuses plans with a wider check, without the
+`+ 0` that makes a zero positive, in another mode, or without a check.
 
 ### MIPS → MIPS (`mips.lisp`, `pair.lisp`)
 

@@ -6,6 +6,7 @@
 | `state.lisp` | `spu` struct, its `defregs spu` (GPR, FPSCR, SRR0), `ls-read`/`ls-write`/`slot32`/`pref32`/`lane-mask`, `(defisa spu)`, `defcontrol spu`, `defexceptions spu`, `defspu` (instruction forms); `gpr` is a deprecated alias for code outside an instruction |
 | `alu.lisp` | integer, logical, constants, shifts/rotates (lane and quadword), compares, selb/shufb, gather/fsm, insertion controls |
 | `float.lisp` | single and double precision, conversions, FPSCR: core's IEEE primitives (docs/float.md) with the SPU's rules |
+| `fpmode.lisp` | those rules as data (`deffloat-mode`, src/core/fmode.lisp), `:single` and `:double`: what a selector may take the host's own float mode for |
 | `abi.lisp` | the registers by name and which of them a call keeps (`defabi cell-spu`), for the register maps of the code that the recompiler writes for an SPU |
 | `ls.lisp` | lqd/lqx/lqa/lqr, stqd/stqx/stqa/stqr |
 | `ctl.lisp` | branches, hints, stop/stopd, halts, nop/lnop/sync/dsync, mfspr/mtspr |

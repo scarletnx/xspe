@@ -1142,8 +1142,7 @@
   (when (= *rec-chain* 1)
     (rec-x86-at (rec-glue :load 64) 1 +x86-sp+ (rec-chain-arg) 0)           ; rcx: the chain record
     (rec-x86-at (rec-form add.r32.r/m32) +x86-ret0+ 1 0 0))                ; eax += its total
-  (when (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+))
-    (rec-fp-mode-load (rec-fp-reset-word)))
+  (when (rec-fp-chain-own-p) (rec-fp-mode-load (rec-fp-reset-word)))
   (rec-wide-leave)
   (rec-emit-pops)
   (rec-x86 (rec-glue :return) 0 0 0 0))
@@ -1380,7 +1379,7 @@
   "byte offset from a target x86-64 block's C entry to its post-prologue chain entry"
   (rec-host-case
     :x86-64 ((+ (rec-x86-chain-entry-off)
-                (if (/= *rec-fp-chain-word* +rec-fp-reset+) 7 0)))
+                (if (rec-fp-chain-own-p) 7 0)))
     :i386 (0)))
 
 (defun rec-emit-link (n cost)
@@ -1544,8 +1543,7 @@
                (rec-mov (rec-reg :membase) +x86-a1+))
       ;; cdecl: the state is the first argument, above the return address
       :i386 ((rec-emit-m (rec-glue :load 32) (rec-reg :context) +x86-sp+ 8 1 (+ pad (* +x86-slot-bytes+ *rec-npush*) +x86-slot-bytes+) 0 0)))
-    (when (/= *rec-fp-chain-word* +rec-fp-reset+)
-      (rec-fp-mode-load *rec-fp-chain-word*))
+    (when (rec-fp-chain-own-p) (rec-fp-mode-load *rec-fp-chain-word*))
     (when (= *rec-aot* 1)
       (setq *rec-aot-save-k* (- *rec-pos* entry)))
     (rec-prologue-finish entry)))
