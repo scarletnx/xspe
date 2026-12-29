@@ -293,11 +293,15 @@
                                              (logand *rec-vdirty* (lognot (aref *rec-tcold-post-vdirty* k))))
                        (rec-fp-ensure (aref *rec-tcold-post-fp* k))
                        (rec-emit-jmp (aref *rec-tcold-ret* k)))
-                     (progn
-                       (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) c-insn
-                                          ,@(when step-address `((,step-address ,cword-form))))
-                       (rec-fp-ensure (aref *rec-tcold-post-fp* k))
-                       (rec-emit-jmp (aref *rec-tcold-ret* k))))))
+                     (if (= (aref *rec-tcold-kind* k) 2)
+                         (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) c-insn
+                                            ,(if step-address `(,step-address ,cword-form) `(rec-step-address (ldb (byte 32 0) c-insn)))
+                                            1)
+                         (progn
+                           (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) c-insn
+                                              ,@(when step-address `((,step-address ,cword-form))))
+                           (rec-fp-ensure (aref *rec-tcold-post-fp* k))
+                           (rec-emit-jmp (aref *rec-tcold-ret* k)))))))
              (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-on* prev-on
                    *rec-insn-pc* saved-pc *rec-insn-index* saved-idx
                    *rec-insn-word* saved-word *rec-native-before* saved-nb)))
@@ -624,6 +628,9 @@
                      *rec-chain* 0                  ; a linking guest's translator sets it after
                      *rec-prefix-exit* 0            ; block.lisp's translator sets it after
                      *rec-step-pos* 0
+                     *rec-tcold-n* 0
+                     *rec-scold-n* 0
+                     *rec-seed-ok-n* 0
                      *rec-fp-chain-word* ,chain-fp-word)
                ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
                ,@(when (regmap-numbers-opt :membase)

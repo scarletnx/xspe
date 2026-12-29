@@ -486,11 +486,31 @@
   (setq *rec-vdirty* (logand *rec-vdirty* (lognot vdmask)))
   nil)
 
+(defun rec-vslot-flush-range (off bytes)
+  "store any dirty vector state-slot alias whose byte range overlaps [OFF, OFF + BYTES) and clear its dirty bit"
+  (declare (type u32 off bytes))
+  (let ((end (+ off bytes)))
+    (declare (type u32 end))
+    (dotimes (k *rec-valias-n*)
+      (when (and (logbitp k *rec-vdirty*) (>= (aref *rec-valias-gpr* k) 128) (< (aref *rec-valias-gpr* k) 255))
+        (let* ((w (aref *rec-valias-width* k))
+               (voff (aref *rec-valias-off* k))
+               (vend (+ voff (ash w -3))))
+          (declare (type u8 w) (type u32 voff vend))
+          (when (and (> w 0) (< voff end) (< off vend))
+            (if (= w 128)
+                (rec-vctx-store (aref *rec-valias-xmm* k) voff)
+                (rec-vctx-store-word0 (aref *rec-valias-xmm* k) voff w))
+            (setq *rec-vdirty* (logand *rec-vdirty* (lognot (ash (the u32 1) k)))))))))
+  nil)
+
 (defun rec-vflush-write-first ()
-  "store dirty write-first vector aliases back to guest state without clearing *REC-VDIRTY*
-   (used by self-loop back-edges so iter-2+ fault/trap recovery sees exact write-first values)"
+  "store dirty write-first vector aliases (and dirty vector state-slot aliases) back to guest state
+   without clearing *REC-VDIRTY* (used by self-loop back-edges so iter-2+ fault/trap/seed checks see exact values)"
   (dotimes (k *rec-valias-n*)
-    (when (and (logbitp k *rec-vdirty*) (= (aref *rec-valias-first* k) 2))
+    (when (and (logbitp k *rec-vdirty*)
+               (or (= (aref *rec-valias-first* k) 2)
+                   (and (>= (aref *rec-valias-gpr* k) 128) (< (aref *rec-valias-gpr* k) 255))))
       (let ((w (aref *rec-valias-width* k)))
         (declare (type u8 w))
         (cond ((= w 0) nil)

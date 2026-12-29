@@ -4,7 +4,7 @@ SPU -> A64 emitter decode check: 185/185 valid (max 1016 bytes/insn)
 SPU diff alu-carry: 18 SPU insns -> 448 A64 bytes (85 A64 steps, 11 V-aliases): bit-exact
 SPU diff bitwise-gather: 22 SPU insns -> 1024 A64 bytes (208 A64 steps, 5 V-aliases): bit-exact
 SPU diff mul-mac: 11 SPU insns -> 400 A64 bytes (80 A64 steps, 5 V-aliases): bit-exact
-SPU diff shifts-rot-pool: 26 SPU insns -> 976 A64 bytes (131 A64 steps, 10 V-aliases): bit-exact
+SPU diff shifts-rot-pool: 26 SPU insns -> 976 A64 bytes (130 A64 steps, 10 V-aliases): bit-exact
 SPU diff compares: 18 SPU insns -> 448 A64 bytes (70 A64 steps, 3 V-aliases): bit-exact
 SPU diff local-store: 8 SPU insns -> 932 A64 bytes (142 A64 steps, 2 V-aliases): bit-exact
 SPU diff branch-taken: 2 SPU insns -> 176 A64 bytes (30 A64 steps, 0 V-aliases): bit-exact
@@ -12,6 +12,6 @@ SPU diff halt-triggered: 1 SPU insns -> 192 A64 bytes (41 A64 steps, 0 V-aliases
 SPU diff hot-valias: 12 SPU insns -> 216 A64 bytes (47 A64 steps, 3 V-aliases): bit-exact
 SPU diff qshifts: 9 SPU insns -> 544 A64 bytes (105 A64 steps, 7 V-aliases): bit-exact
 SPU diff sp-float: 9 SPU insns -> 2544 A64 bytes (521 A64 steps, 9 V-aliases): bit-exact
-PPU diff vmx-fp-scalar: 20 PPU insns -> 512 A64 bytes (114 A64 steps): bit-exact
-PPU diff int-fsel-vmxfp: 26 PPU insns -> 2336 A64 bytes (407 A64 steps): bit-exact
+PPU diff vmx-fp-scalar: 20 PPU insns -> 416 A64 bytes (92 A64 steps): bit-exact
+PPU diff int-fsel-vmxfp: 26 PPU insns -> 1840 A64 bytes (378 A64 steps): bit-exact
 failures: 0

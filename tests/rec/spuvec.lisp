@@ -59,7 +59,7 @@
              (store-pc32 (rec-npc-off) pc)))
   (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 n)
   (rec-emit-epilogue)
-  (rec-pool-flush))
+  (rec-emit-end-tail))
 
 (defun run-block-hot (cpu hot)
   "translate *block*'s words as one block at +org+ and run it on CPU -> the
@@ -489,6 +489,38 @@
     (host-newline)
     (unless (and (= bad 0) (= guarded 0)) (setq *fails* (+ *fails* 1)))))
 
+(defun check-double-multi ()
+  "two consecutive seeded dfa instructions in one block: to nearest (2nd seed check elided on the fast path)
+   and toward zero (1st seed mismatch must not fall through into an elided 2nd seed check)"
+  (let ((ok t)
+        (ra (logior (ash #xBFF0000000000000 64) #x0010000000000000))
+        (rb (logior (ash #x0010000000000000 64) #xBFF0000000000000)))
+    (declare (type (unsigned-byte 128) ra rb))
+    (dotimes (mode 2)
+      (let ((fpscr (if (= mode 0) 0 (ash 5 104))))
+        (declare (type (unsigned-byte 128) fpscr))
+        (setf (aref *block* 0) (spu-word dfa :rt 3 :ra 4 :rb 5)
+              (aref *block* 1) (spu-word dfa :rt 6 :ra 4 :rb 5))
+        (setq *block-n* 2)
+        (init *a* 41)
+        (init *b* 41)
+        (setf (aref (spu-gpr *a*) 4) ra (aref (spu-gpr *b*) 4) ra
+              (aref (spu-gpr *a*) 5) rb (aref (spu-gpr *b*) 5) rb
+              (spu-fpscr *a*) fpscr (spu-fpscr *b*) fpscr)
+        (let ((ran (run-block *b*)))
+          (declare (type u32 ran))
+          (cond ((and (>= ran 1) (<= ran 2))
+                 (dotimes (k ran) (spu-step *a*))
+                 (unless (and (if (= fpscr 0) (= ran 2) t) (same-p))
+                   (say-difference (aref *block* 0) ran)
+                   (setq ok nil)))
+                (t (say-difference (aref *block* 0) ran)
+                   (setq ok nil))))))
+    (host-write-string "dfa+dfa, to nearest / toward zero: ")
+    (host-write-string (if ok "same" "DIFFERENT"))
+    (host-newline)
+    (unless ok (setq *fails* (+ *fails* 1)))))
+
 (defmacro check-doubles ()
   "each double instruction with an emitter on the edge doublewords, rounding to nearest even (native),
    and the arithmetic with both slices' modes toward zero (the seed's test sends it to the interpreter);
@@ -565,7 +597,8 @@
    (progn
      (check-mutants ((isa.spu::dfa isa.spu::dfs) (isa.spu::dfm isa.spu::dfa) (isa.spu::dfma isa.spu::dfnma)
                      (isa.spu::dfceq isa.spu::dfcgt) (isa.spu::dfcgt isa.spu::dfcmgt)))
-     (check-doubles)))
+     (check-doubles)
+     (check-double-multi)))
   (say-unfit)
   (check-end-width)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)

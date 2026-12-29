@@ -38,6 +38,7 @@ dfcmgt, to nearest, 196 pairs of edge doublewords: same
 dftsv, to nearest, 196 pairs of edge doublewords: same
 fesd, to nearest, 196 pairs of edge doublewords: same
 frds, to nearest, 196 pairs of edge doublewords: same
+dfa+dfa, to nearest / toward zero: same
 covered by isel, no variant fits the scratch registers: 0
 block end, FPSCR all ones: ran 1, pc 00104, npc 00104, FPSCR low word FFFFFFFF, same
 failures: 0

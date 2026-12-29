@@ -125,7 +125,7 @@
             *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*
             *rec-sl-reg* *rec-sl-max-cost*
             *rec-blk-loop-dirty* *rec-blk-loop-vdirty*
-            *rec-seed-ok-n* *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp*
+            *rec-seed-ok-n* *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp* *rec-seed-ok-stub*
             *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -379,11 +379,12 @@
 (defparameter *rec-blk-loop-dirty* 0 "dirty read-first GPR alias mask carried across a self-loop back-edge")
 (defparameter *rec-blk-loop-vdirty* 0 "dirty read-first vector alias mask carried across a self-loop back-edge")
 (declaim (type u8 *rec-seed-ok-n*)
-         (type (simple-array u32 (4)) *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp*))
+         (type (simple-array u32 (4)) *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp* *rec-seed-ok-stub*))
 (defparameter *rec-seed-ok-n* 0 "number of verified seed guards cached in the current block")
 (defparameter *rec-seed-ok-off* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rec-seed-ok-mask* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rec-seed-ok-exp* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-seed-ok-stub* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun rec-seed-clear ()
   "invalidate cached verified seed guards in the current block"
@@ -391,25 +392,32 @@
   nil)
 
 (defun rec-seed-ok-p (off mask exp)
-  "true when ((u32 at [context + OFF]) & MASK) == EXP was already verified earlier in this block"
+  "true when ((u32 at [context + OFF]) & MASK) == EXP was already verified earlier in this block;
+   marks the verifying cold stub (kind 2) to leave the block on mismatch so execution never falls
+   through into this elided check with the wrong seed"
   (declare (type u32 off mask exp))
   (let ((ok nil))
     (dotimes (k *rec-seed-ok-n*)
       (when (and (= (aref *rec-seed-ok-off* k) off)
                  (= (logand (aref *rec-seed-ok-mask* k) mask) mask)
                  (= (logand (aref *rec-seed-ok-exp* k) mask) exp))
+        (let ((stub (aref *rec-seed-ok-stub* k)))
+          (declare (type u32 stub))
+          (when (and (< stub *rec-tcold-n*) (= (aref *rec-tcold-kind* stub) 0))
+            (setf (aref *rec-tcold-kind* stub) 2)))
         (setq ok t)))
     ok))
 
-(defun rec-note-seed-ok (off mask exp)
-  "record that ((u32 at [context + OFF]) & MASK) == EXP holds from here until the next state-slot write or fallback"
-  (declare (type u32 off mask exp))
+(defun rec-note-seed-ok (off mask exp stub)
+  "record that ((u32 at [context + OFF]) & MASK) == EXP was checked by cold stub STUB and holds until the next state-slot write or fallback"
+  (declare (type u32 off mask exp stub))
   (when (< *rec-seed-ok-n* 4)
     (let ((k *rec-seed-ok-n*))
       (declare (type u8 k))
       (setf (aref *rec-seed-ok-off* k) off
             (aref *rec-seed-ok-mask* k) mask
             (aref *rec-seed-ok-exp* k) exp
+            (aref *rec-seed-ok-stub* k) stub
             *rec-seed-ok-n* (+ k 1))))
   nil)
 
@@ -1917,9 +1925,13 @@
                     *rec-insn-index* (aref *rec-tcold-idx* k)
                     *rec-native-before* (aref *rec-tcold-nbefore* k)
                     *rec-insn-word* (aref *rec-tcold-insn* k))
-              (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k))
-              (rec-fp-ensure (aref *rec-tcold-post-fp* k))
-              (rec-emit-jmp (aref *rec-tcold-ret* k)))
+              (if (= (aref *rec-tcold-kind* k) 2)
+                  (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k)
+                                     (rec-step-address (ldb (byte 32 0) (aref *rec-tcold-insn* k))) 1)
+                  (progn
+                    (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k))
+                    (rec-fp-ensure (aref *rec-tcold-post-fp* k))
+                    (rec-emit-jmp (aref *rec-tcold-ret* k)))))
             (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-on* prev-on
                   *rec-insn-pc* saved-pc *rec-insn-index* saved-idx
                   *rec-insn-word* saved-word *rec-native-before* saved-nb)))
@@ -2079,11 +2091,11 @@
             (rec-aot-emit-jump 0 6)
             (rec-emit-jmp *rec-exit*)))
 
-      (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
+      (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))) (leave 0))
         "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,
          the guest's step entry for INSN (at STEP) called with the state and the word (and with *rec-step-pos*
-         the instructions run before it); a nonzero C bool leaves the block with I + 1 run."
-        (declare (type u64 pc step insn) (type u32 i))
+         the instructions run before it); a nonzero C bool (or LEAVE /= 0) leaves the block with I + 1 run."
+        (declare (type u64 pc step insn) (type u32 i) (type u8 leave))
         ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
         (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
           (return-from rec-emit-fallback (rec-aot-own pc i insn)))
@@ -2107,15 +2119,21 @@
                          `(if (= *rec-chain* 1) (,chain-pos ,arg2 i) (rec-mov-imm ,arg2 i))
                          `(rec-mov-imm ,arg2 i)))
                   (rec-emit-entry-call step 0)))
-          (let ((cont (,continue-if-false)))
-            (declare (type u32 cont))
-            ,@(when fallback-chain
-                '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
-            (rec-exit-with (+ i 1))
-            (,patch-fb cont))
-          ;; the instruction may have written any guest register
-          (rec-load-hot)
-          (rec-fp-after-c-to saved-fp))
+          (if (/= leave 0)
+              (progn
+                ,@(when fallback-chain
+                    '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
+                (rec-exit-with (+ i 1)))
+              (progn
+                (let ((cont (,continue-if-false)))
+                  (declare (type u32 cont))
+                  ,@(when fallback-chain
+                      '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
+                  (rec-exit-with (+ i 1))
+                  (,patch-fb cont))
+                ;; the instruction may have written any guest register
+                (rec-load-hot)
+                (rec-fp-after-c-to saved-fp))))
         nil)
 
       (defun rec-emit-io-read-call (addr-reg dst-reg pos-reg entry i)
@@ -2490,6 +2508,7 @@
     (defun rec-vflush-dirty () nil)
     (defun rec-vflush-dirty-mask (vdmask) (declare (type u32 vdmask) (ignore vdmask)) nil)
     (defun rec-vflush-write-first () nil)
+    (defun rec-vslot-flush-range (off bytes) (declare (type u32 off bytes) (ignore off bytes)) nil)
     (defun rec-vdirty-read-first () 0)
     (defun rec-vtemps-fit-p (n) (declare (type u8 n)) (= n 0))
     (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)
