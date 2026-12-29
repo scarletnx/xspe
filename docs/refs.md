@@ -3874,14 +3874,18 @@ they belong to.
   (https://publibfp.dhe.ibm.com/epubs/pdf/dz9ar008.pdf, SHA-256
   `18df4704ad91b7c46ccdeaf0515e6c7127ad6d945a3bf56f170d9ca231f6cfb0`).
   The 31-bit segment and page tables, PSW, linkage stack and control
-  instructions of S/370-XA and ESA/390 (`src/isa/s390/zdat.lisp`,
-  `ctlz.lisp`).
+  instructions, assigned storage locations and interruptions of
+  S/370-XA and ESA/390 (`src/isa/s390/zdat.lisp`, `ctlz.lisp`,
+  `zlink.lisp`, `zspace.lisp`, `zint.lisp`).
 - **[ZPOP]** IBM. *z/Architecture Principles of Operation*, SA22-7832.
   Instruction formats (RR, RX, RS, SI, SS, RRE, RRF, RI, RIL, RXY, RSY,
   SIY, SIL, RIE, RRS, RIS, RXE), condition codes, 24/31/64-bit addressing
   modes, IEEE 754 binary floating-point and packed BCD conversions.
   The vector facility (`src/isa/s390/vec*.lisp`, `bfp128.lisp`) is from
-  chapters 21 to 26 of SA22-7832-14, fifteenth edition, April 2025
+  chapters 21 to 26, and the later general, decimal, floating-point,
+  control and I/O instructions, the interruptions and the facility list
+  (`genx.lisp` to `zint.lisp`) are from chapters 3 to 10, 14, 18 to 20
+  and 26 of SA22-7832-14, fifteenth edition, April 2025
   (https://www.ibm.com/docs/en/module_1678991624569/pdf/SA22-7832-14.pdf,
   SHA-256 `df319a15b10d0f428077a6f56e4deac62608462a7ec01a89a47f82b5991b6eb4`),
   to which its page and figure numbers belong; SA22-7832-13, fourteenth
@@ -3896,6 +3900,21 @@ they belong to.
   second source of the vector support, integer, string and floating-point
   instructions, read for facts; no code is copied. It has no vector packed
   decimal, no NNP conversion and none of the vector-enhancements facility 3.
+- **[QEMUS390]** The same revision of QEMU, `target/s390x/tcg`:
+  `insn-data.h.inc`, `translate.c`, `mem_helper.c`, `misc_helper.c`,
+  `crypto_helper.c` and `cc_helper.c`, GPL-2.0-or-later. The second source
+  of the general, control and message-security instructions, read for
+  facts; no code is copied. It has no decimal floating point, no PFPO, no
+  transactions and no linkage stack.
+- **[SP800-38B]** M. Dworkin. *Recommendation for Block Cipher Modes of
+  Operation: the CMAC Mode for Authentication*. NIST SP 800-38B, 2005,
+  updated 2016, https://doi.org/10.6028/NIST.SP.800-38B
+  (`src/isa/s390/cpacf.lisp`). Its test values: J. Song, R. Poovendran,
+  J. Lee, T. Iwata. *The AES-CMAC Algorithm*. RFC 4493, 2006,
+  https://www.rfc-editor.org/rfc/rfc4493.
+- **[MCGREW-GCM]** D. A. McGrew, J. Viega. *The Galois/Counter Mode of
+  Operation (GCM)*, submission to NIST, 2004: test case 4 of appendix B
+  (`tests/isa/s390/cpacf.lisp`).
 - **[DLFLOAT]** A. Agrawal, S. M. Mueller, B. Fleischer, J. Choi,
   X. Sun, N. Wang, K. Gopalakrishnan. *DLFloat: A 16-b Floating Point
   Format Designed for Deep Learning Training and Inference*, 26th IEEE
@@ -11400,8 +11419,17 @@ code is never translated or copied. Cite the file and the commit.
 - **[PRUABI]** Texas Instruments. *PRU Optimizing C/C++ Compiler User's Guide* (SPRUHV7) / GCC `pru-elf` ABI *(unverified: from memory)*.
 - **[RXABI]** Renesas Electronics. *RX Family C/C++ Compiler ABI Specification* / GCC `rx-elf` *(unverified: from memory)*.
 - **[S2650-UM]** Signetics Corporation. *2650 Microprocessor Manual* *(unverified: from memory)*.
-- **[S390ABI]** IBM / Linux Foundation. *ESA/390 ELF Application Binary Interface Supplement* *(unverified: from memory)*.
-- **[S390XABI]** IBM / Linux Foundation. *zSeries ELF Application Binary Interface Supplement* (s390x) *(unverified: from memory)*.
+- **[S390ABI]** IBM. *ELF Application Binary Interface s390 Supplement*,
+  version 1.7, the 31-bit text of the same source as [S390XABI]
+  (https://github.com/IBM/s390x-abi/releases/download/v1.7/lzsabi_s390.pdf,
+  SHA-256 `2f38a2e20668c1b92fecff56f57f1918432d57fb54c8f01c913b90a203ed99eb`).
+- **[S390XABI]** IBM. *ELF Application Binary Interface s390x Supplement*,
+  version 1.7
+  (https://github.com/IBM/s390x-abi/releases/download/v1.7/lzsabi_s390x.pdf,
+  SHA-256 `7fcfc4ad0f916f4226ebd633718d74a4a02cd22c4adc4debfd9f07263ca3ac40`),
+  chapter 1: the types, the registers, the stack frame, the parameters and
+  the DWARF register numbers. The thread pointer's access registers are
+  from [DREPPER-TLS] 3.4.7 and 3.4.8 (version 0.21).
 - **[SCOREABI]** Sunplus Technology. *S+core Application Binary Interface* / GCC `score-elf` *(unverified: from memory)*.
 - **[SDCC]** Small Device C Compiler Project. *SDCC User Guide* (`__sdcccall(1)` / `__sdcccall(0)` for Z80, eZ80, SM83, STM8, PIC14) *(unverified: from memory)*.
 - **[SH2ASM]** Renesas Electronics. *SH-2A, SH2A-FPU Software Manual* *(unverified: from memory)*.
@@ -11420,4 +11448,11 @@ code is never translated or copied. Cite the file and the commit.
 - **[XSTORMY16ABI]** Sanyo / Red Hat. *Xstormy16 GCC Application Binary Interface* *(unverified: from memory)*.
 - **[XTENSAABI]** Cadence Tensilica. *Xtensa System Software Reference Manual: Windowed and Call0 ABIs* *(unverified: from memory)*.
 - **[Z88DK]** z88dk Project. *z88dk C Development Kit (`sccz80` calling convention)* *(unverified: from memory)*.
-- **[ZOSLINK]** IBM. *z/OS Language Environment Vendor Interfaces: XPLINK-64 Linkage Conventions* *(unverified: from memory)*.
+- **[ZOSLINK]** IBM. *z/OS Language Environment Vendor Interfaces*,
+  Version 2 Release 4, SA38-0688-40, updated 2021-06-21
+  (https://www.ibm.com/docs/en/SSLTBW_2.4.0/pdf/ceev100_v2r4.pdf, SHA-256
+  `cfc3e2350eb7e4f382ad052597a7a041e41bf36b55950f1c9fbf3f80d45c3000`),
+  chapter 22: XPLINK for AMODE 64. Beside it, for the return registers, the
+  8-byte alignment of a long double and the predefined macros: LLVM 19.1.7,
+  `llvm/lib/Target/SystemZ` and `clang/lib/Basic/Targets`, Apache-2.0 with
+  LLVM exceptions.

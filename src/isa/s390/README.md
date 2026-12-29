@@ -31,23 +31,75 @@ One description for the IBM System/360 through z/Architecture lineage (package `
 | `bfp128.lisp`, `vecfp.lisp` | Binary floating point of an element in the short, long and extended formats (the extended one on 256-bit integers), and the vector instructions of chapter 24 with FPC flags and vector-processing exceptions |
 | `vecdec.lisp` | Vector packed decimal (chapter 25), zoned and HFP conversions |
 | `vecnnp.lisp` | The conversions of NNP-data-type 1 (chapter 26) and the query function of NNPA |
+| `genx.lisp`, `lock.lisp` | The general instructions of the later facilities: high word, distinct operands, load and store on condition 2, relative-long operands, traps, bit-field rotates, interlocked access, the clocks and hints (`genx.lisp`); PERFORM LOCKED OPERATION and COMPARE AND SWAP AND STORE (`lock.lisp`) |
+| `str.lisp`, `cmpsc.lisp` | Long moves and compares, searches, CKSM, translation and the UTF conversions; COMPRESSION CALL |
+| `bfp.lisp`, `hfpx.lisp` | The rest of binary floating point (short, long and extended, over `bfp128.lisp`) and of hexadecimal floating point |
+| `dfp.lisp`, `dfpins.lisp`, `pfpo.lisp` | Decimal floating point: the arithmetic, the instructions, and PERFORM FLOATING-POINT OPERATION between the three radices |
+| `cpacf.lisp` | The message-security assist: the queries, AES (ECB, CBC, CFB, OFB, CTR, XTS, CMAC, GCM), SHA-1, SHA-2, GHASH |
+| `zdat.lisp` | Storage as the control instructions of S/370-XA and later see it: prefixing, keys, DAT with region, segment and page tables, access-register translation, the translation exceptions with their identification |
+| `ctlz.lisp`, `zlink.lisp`, `zspace.lisp` | The control instructions of S/370-XA and later: the PSW, keys, table entries, clocks, STSI, SIGP, PTFF; linkage (PC, PR, PT, the linkage stack, access registers, subspaces, traces); moves between spaces and with keys |
+| `facil.lisp` | The facility list (STFL, STFLE), transactions, the assists, and the instructions that are refused by name |
+| `css.lisp` | The channel subsystem's instructions over a machine's subchannels (`s390-css-start` and the others, notinline: no subchannel here, CC 3) |
+| `zint.lisp` | The program, supervisor-call, external, I/O and restart interruptions of S/370-XA, ESA/390 and z/Architecture (`z-program-interrupt`, `z-interrupts`) with their assigned storage locations |
 | `exec.lisp` | Per-model decoders (`<model>-decode16/32/48`), executors, `<model>-step`, `<model>-run`, `<model>-start` |
 | `asm.lisp`, `enc.lisp` | Compile-time test assembler (`s390-encode`, `s390-assemble`) and run-time encoders (`s390-enc/<name>`) |
 
-## Vector facility: coverage
+## Coverage
 
-All 209 vector encodings of `gen/opcodes.lisp` (every `v*`, WFC, WFK, LCBB and NNPA) have a body in the `zarch` model; the older models have none of them. With them `zarch` describes 677 of its 1244 encodings, and before them 468. The counts of the other models did not change: `s360` 140 of 408, `s370` 187 of 416, `s370xa` 155 of 402, `esa390` 217 of 402.
+Each encoding of a model has a body, except those that are refused by name:
 
-Two things are refused by name (`s390-refused`), because no public source gives their meaning or because they are a machine of their own:
+| Model | Encodings | Refused by name |
+| --- | --- | --- |
+| `s360` | 408 | 0 |
+| `s370` | 416 | 0 |
+| `s370xa` | 402 | 1 (SIE) |
+| `esa390` | 402 | 2 (SIE, SIGA) |
+| `zarch` | 1244 | 17 |
+
+An encoding of the table that is described only for other levels is an operation exception in a model. So is an instruction whose facility the CPU does not have and that is not named below: TBEGINC, PGIN and PGOUT, and the PCI instructions, which the table does not have.
+
+`s390-refused` gives the reason of a refusal. The CPU stops (`s390-stop` 3) with the instruction not done:
 
 | Code | What | Why |
 | --- | --- | --- |
 | `+refused-nnpa+` | The 29 tensor functions of NNPA (codes 16-21, 32-35, 49-53, 64-67, 80, 81, 96, 97, 112-115, 240, 241) | Not described yet. The query (code 0) says that only itself is installed; a code that the manual does not assign gets the response 0002 |
 | `+refused-nnp-tiny+` | VCRNF of a number from half of the least NNP number up to that number, with the underflow mask zero | [ZPOP] figure 24-4 rounds by the least subnormal number, and the format has none |
+| `+refused-implicit-trace+` | LCTL and LCTLG that turn on branch, mode or ASN tracing in CR12 | Each branch would have to write a trace entry. TRACE and TRACG are described |
+| `+refused-measurement+` | LCCTL, LPCTL, LSCTL, QCTRI, QSI, SCCTR, SPCTR, ECCTR, EPCTR, ECPGA | The CPU has no counters and takes no samples |
+| `+refused-bear+` | LBEAR, STBEAR | The breaking-event address is not kept: each branch would have to store it |
+| `+refused-activity+` | QPACI | The CPU has no processor-activity counters |
+| `+refused-concurrent+` | PFCR | [ZPOP] does not have it |
+| `+refused-interpretive+` | SIE | [ZPOP] and [ESAPOP] do not describe its state description |
+| `+refused-adapter+` | SIGA | [ZPOP] and [ESAPOP] do not describe it |
 
-Where the manual calls a result unpredictable, one fixed result is given: the elements that a single-element control leaves out and the bytes that VLBB does not load are zeros, a VLGV or VLVG index counts modulo the elements, and VSCHP and VSCSHP use the low three bits of their scale.
+These answer their query, which shows nothing else as installed; another function is a specification exception, as the manual says: DFLTCC, SORTL, and in the message-security assist DEA and TDEA, encrypted keys, SHA-3, HMAC, the random numbers and the elliptic curves.
 
-These points are read from the manual's general rules and not from a sentence about the instruction *(unverified)*: VCFN rounds by the FPC's mode; the NNP nonnumeric value keeps the sign of its source; the element index of a VCRNF exception counts the eight sources from left to right. The data exception code is put into the FPC only: assigned storage location 147 is not written, for the state has no field for the code.
+Transactions: the CPU has the transactional-execution facility with the ineffective-nonconstrained-transaction facility. TBEGIN sets condition code 1, and nothing is ever in a transaction ([ZPOP] 7-463).
+
+Not done: PER events, machine checks, the enhanced monitor, instruction-execution protection, multiple epochs. The operands of ordinary instructions of the `s370xa`, `esa390` and `zarch` models are at their effective address in the flat storage: only the control instructions translate (`zdat.lisp`).
+
+Where the manual leaves a choice to the model, one fixed result is given. The long instructions do at most 4096 bytes and then set condition code 3. In the vector facility the elements that a single-element control leaves out and the bytes that VLBB does not load are zeros, a VLGV or VLVG index counts modulo the elements, and VSCHP and VSCSHP use the low three bits of their scale.
+
+These points are read from the manual's general rules and not from a sentence about the instruction *(unverified)*: VCFN rounds by the FPC's mode; the NNP nonnumeric value keeps the sign of its source; the element index of a VCRNF exception counts the eight sources from left to right; CFC and UPT are in the `s370xa` model.
+
+## One instruction from its word
+
+The tests of single instructions use `tests/isa/s390/one.lisp`: `(t1 NAME FORM STATE WANT)` runs one step from a state and compares. From an encoded word, with the storage flat:
+
+```lisp
+(let ((cpu (make-s390)))
+  (s390-store 32 #x1000 #xB9040012)      ; LGR 1,2
+  (zarch-start cpu #x1000)               ; AMODE 64, CR0 with the AFP bit, supervisor state
+  (setf (aref (s390-g cpu) 2) 5)         ; then the state
+  (zarch-step cpu)
+  (list (s390-exc cpu) (s390-dxc cpu) (s390-cc cpu) (aref (s390-g cpu) 1)))
+```
+
+`s390-psw-hi` has bits 0-63 of the PSW without the condition code, the program mask and the addressing mode, which are `s390-cc`, `s390-pm` and `s390-amode`. Bit 45 of CR0 opens the 16 floating-point registers and the FPC, bit 46 the vector registers. `z-program-interrupt` then takes the interruption of the exception, with its codes in low storage.
+
+## Calling conventions
+
+`abi.lisp` has `s390x-sysv` ([S390XABI]), `s390-sysv` ([S390ABI]) and `s390-zos`, XPLINK for AMODE 64 ([ZOSLINK]). `src/core/abi.lisp` has no key for these facts, which are in the comments there: XPLINK's stack pointer is 2048 less than the frame's address; a long double, a 128-bit integer and most structs are passed and returned by address; XPLINK's float arguments are numbered by themselves but take a doubleword of the argument list.
 
 ## Regenerating `gen/opcodes.lisp`
 
