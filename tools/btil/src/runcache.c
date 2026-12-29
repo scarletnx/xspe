@@ -45,8 +45,8 @@
  * --cache-max: the most DIR's results may take, in MiB (0: no limit), counted in what they take on the disk
  * (their blocks, a fraction of their size where the file system compresses); a file written in the last minute
  * counts its size. Past it, a run that keeps a result removes the ones taken or kept longest ago, and stale
- * rename-staging *.tmp files older than one hour (also pruned when --cache-max is 0). Needs fork or Win32
- * threads (the copy of the streams): where there is neither (MS-DOS) --cache is refused.
+ * rename-staging *.run.tmp and *.inputs.tmp files older than one hour (also pruned when --cache-max is 0).
+ * Needs fork or Win32 threads (the copy of the streams): where there is neither (MS-DOS) --cache is refused.
  *
  * Capture scratch files (stdout, stderr, notes) are reclaimed by the OS on exit, crash or kill (unlinked
  * immediately on POSIX; FILE_FLAG_DELETE_ON_CLOSE on Win32). Stream capture is capped at 256 MiB combined
@@ -120,7 +120,8 @@ void runcache_wrote(const char *path) { (void)path; }
 void runcache_command(int argc, char **argv) { (void)argc, (void)argv; }
 void runcache_search_hit(const char *path) { (void)path; }
 const char *runcache_notes_path(void) { return NULL; }
-void runcache_attach_notes(const char *path) { (void)path; }
+uint64_t runcache_notes_cap(void) { return 0; }
+void runcache_attach_notes(const char *path, uint64_t notes_cap) { (void)path, (void)notes_cap; }
 void runcache_mux_record_start(void) {}
 void runcache_mux_record_stop(void) {}
 int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
@@ -253,7 +254,7 @@ static void truncate_fd_zero(int fd)
 	if (fd < 0)
 		return;
 #ifdef CTIL_HAVE_FORK
-	(void)ftruncate(fd, 0);
+	while (ftruncate(fd, 0) < 0 && errno == EINTR) {}
 #else
 	{
 		HANDLE h = (HANDLE)(intptr_t)_get_osfhandle(fd);
@@ -311,15 +312,15 @@ static unsigned char *read_whole_fd(int fd, size_t *out_len)
 			return NULL;
 	}
 #endif
-	cap = (size_t)sz;
-	if ((uint64_t)cap != sz || cap > (size_t)-2)
+	if (sz > (uint64_t)((size_t)-3))
 		return NULL;
+	cap = (size_t)sz + 1;
 	buf = malloc(cap + 1);
 	if (!buf)
 		return NULL;
 	for (;;) {
 		if (total == cap) {
-			size_t ncap = cap ? cap * 2 : 4096;
+			size_t ncap = cap > ((size_t)-2) / 2 ? (size_t)-2 : cap * 2;
 			unsigned char *nb;
 			if (ncap <= cap) {
 				free(buf);
@@ -646,6 +647,23 @@ static void mux_notes_append(const char *line, size_t n)
 
 int runcache_notes(void) { return rc.on || mux_rec; }
 
+static void note_cap_hit(void)
+{
+	rc.notes_capped = 1;
+	if (ctil_pid() == rc.owner) {
+		truncate_fd_zero(rc.notes_fd);
+	} else {
+		/* A worker cannot set the parent's rc.notes_capped; append one sentinel line so
+		 * runcache_keep still marks the run unkept even when notes_fd stays <= notes_cap. */
+		char sentinel[160];
+		int sn = snprintf(sentinel, sizeof sentinel,
+				  "unkept\t-\tits recorded inputs exceeded the %llu MiB notes limit\n",
+				  (unsigned long long)(rc.notes_cap >> 20));
+		if (sn > 0 && (size_t)sn < sizeof sentinel && write_all_fd(rc.notes_fd, sentinel, (size_t)sn) < 0)
+			die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
+	}
+}
+
 void runcache_note(const char *kind, const char *name, const char *state)
 {
 	size_t n;
@@ -659,19 +677,15 @@ void runcache_note(const char *kind, const char *name, const char *state)
 	}
 	n = strlen(kind) + strlen(state) + strlen(name) + 3;
 	if (rc.on) {
-		if (rc.notes_bytes + (uint64_t)n > rc.notes_cap) {
-			rc.notes_capped = 1;
-			if (ctil_pid() == rc.owner)
-				truncate_fd_zero(rc.notes_fd);
+		if ((uint64_t)n > rc.notes_cap || rc.notes_bytes > rc.notes_cap - (uint64_t)n) {
+			note_cap_hit();
 			return;
 		}
 		if (rc.notes_bytes - rc.notes_checked >= 65536) {
 			uint64_t sz = 0;
 			rc.notes_checked = rc.notes_bytes;
-			if (fd_size(rc.notes_fd, &sz) == 0 && sz + (uint64_t)n > rc.notes_cap) {
-				rc.notes_capped = 1;
-				if (ctil_pid() == rc.owner)
-					truncate_fd_zero(rc.notes_fd);
+			if (fd_size(rc.notes_fd, &sz) == 0 && (sz > rc.notes_cap || (uint64_t)n > rc.notes_cap - sz)) {
+				note_cap_hit();
 				return;
 			}
 		}
@@ -741,9 +755,11 @@ void runcache_command(int argc, char **argv)
 	}
 }
 
-const char *runcache_notes_path(void) { return rc.on ? rc.notes_path : NULL; }
+const char *runcache_notes_path(void) { return (rc.on && !rc.notes_capped) ? rc.notes_path : NULL; }
 
-void runcache_attach_notes(const char *path)
+uint64_t runcache_notes_cap(void) { return rc.on ? rc.notes_cap : 0; }
+
+void runcache_attach_notes(const char *path, uint64_t notes_cap)
 {
 #ifdef CTIL_HAVE_WIN32
 	HANDLE h;
@@ -757,7 +773,7 @@ void runcache_attach_notes(const char *path)
 	if (!copy)
 		return;
 	memcpy(copy, path, n);
-	h = CreateFileA(path, FILE_APPEND_DATA | SYNCHRONIZE,
+	h = CreateFileA(path, FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
 			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
 			FILE_ATTRIBUTE_NORMAL, NULL);
 	if (h == INVALID_HANDLE_VALUE) {
@@ -775,7 +791,7 @@ void runcache_attach_notes(const char *path)
 	rc.notes_fd = fd;
 	rc.stdout_fd = -1;
 	rc.stderr_fd = -1;
-	rc.notes_cap = cap_bytes(RUNCACHE_NOTES_MAX_MIB, 0);
+	rc.notes_cap = notes_cap > 0 ? notes_cap : cap_bytes(RUNCACHE_NOTES_MAX_MIB, 0);
 	rc.notes_bytes = 0;
 	rc.notes_checked = 0;
 	rc.notes_capped = 0;
@@ -783,7 +799,7 @@ void runcache_attach_notes(const char *path)
 	rc.tee_on = 0;
 	rc.on = 1;
 #else
-	(void)path;
+	(void)path, (void)notes_cap;
 #endif
 }
 
@@ -1055,8 +1071,9 @@ static int take_result(const char *dir, const char *name, const char *mode, cons
 	return 1;
 }
 
-/* Over the limit, the cache loses the results and the inputs' lists touched longest ago, and what a run that
- * died left a day ago or more. Another run may remove the same files at once: one that is gone is gone.
+/* Over the limit, the cache loses the results and the inputs' lists touched longest ago; on every kept run
+ * (including --cache-max 0), stale rename-staging *.run.tmp and *.inputs.tmp files older than one hour are
+ * also removed. Another run may remove the same files at once: one that is gone is gone.
  *
  * A file counts what it takes on the disk, its blocks, not its size: a result is C text, which a file system
  * that compresses (ZFS, btrfs, NTFS) keeps in a fraction of it (ZFS's zstd: an eighth), and a sparse file's
@@ -1085,14 +1102,19 @@ static int ends_with(const char *s, const char *end)
 	return n >= m && !strcmp(s + n - m, end);
 }
 
-/* a name the cache gave: 64 hex digits, then .run, .inputs or a run's .<pid>...tmp */
+static int is_staging_tmp(const char *s)
+{
+	return ends_with(s, ".run.tmp") || ends_with(s, ".inputs.tmp");
+}
+
+/* a name the cache gave: 64 hex digits, then .run, .inputs or a rename-staging .<pid>.(run|inputs).tmp */
 static int cache_name(const char *s)
 {
 	int i;
 	for (i = 0; i < 64; i++)
 		if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
 			return 0;
-	return !strcmp(s + 64, ".run") || !strcmp(s + 64, ".inputs") || (s[64] == '.' && ends_with(s, ".tmp"));
+	return !strcmp(s + 64, ".run") || !strcmp(s + 64, ".inputs") || (s[64] == '.' && is_staging_tmp(s + 64));
 }
 
 static void sweep_push(const char *dir, kept_file **vp, long *np, long *cap, char *path, unsigned long long sz,
@@ -1132,7 +1154,7 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 		int is_tmp;
 		if (!cache_name(e->d_name))
 			continue;
-		is_tmp = ends_with(e->d_name, ".tmp");
+		is_tmp = is_staging_tmp(e->d_name);
 		if (max_mib <= 0 && !is_tmp)
 			continue;
 		path = path_of(dir, e->d_name, "");
@@ -1178,7 +1200,7 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 			int is_tmp;
 			if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !cache_name(fd.cFileName))
 				continue;
-			is_tmp = ends_with(fd.cFileName, ".tmp");
+			is_tmp = is_staging_tmp(fd.cFileName);
 			if (max_mib <= 0 && !is_tmp)
 				continue;
 			path = path_of(dir, fd.cFileName, "");
@@ -1227,7 +1249,7 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 
 #ifdef CTIL_HAVE_FORK
 /* the copy: what comes down each pipe goes to the stream ctil was started with and to a file,
- * up to stream_cap bytes combined; past stream_cap, both capture files are truncated and closed
+ * up to stream_cap bytes combined; past stream_cap, both capture files are truncated at once and dropped
  * while every byte keeps going to the caller's streams. */
 static void tee_run(int in_out, int in_err, int file_out, int file_err, uint64_t stream_cap, uint64_t initial_bytes,
 		    int initial_capped)
@@ -1463,20 +1485,38 @@ static int open_scratch(const char *dir, const char *key_hex, const char *ext, i
 	die("--cache %s: cannot create scratch file %s", dir, path);
 	return -1;
 #else
-	char *path = tmp_of(dir, key_hex, ext);
-	HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
-			       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS,
-			       FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
-	int fd;
-	if (h == INVALID_HANDLE_VALUE)
-		die("--cache %s: cannot write %s", dir, path);
-	fd = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY | (append ? _O_APPEND : 0));
-	if (fd < 0) {
-		CloseHandle(h);
-		die("--cache %s: cannot write %s", dir, path);
+	int seq;
+	char *path = NULL;
+	for (seq = 0; seq < 64; seq++) {
+		char tag[96];
+		HANDLE h;
+		int fd;
+		DWORD err;
+		if (seq == 0)
+			snprintf(tag, sizeof tag, ".%ld%s.tmp", ctil_pid(), ext);
+		else
+			snprintf(tag, sizeof tag, ".%ld.%d%s.tmp", ctil_pid(), seq, ext);
+		path = path_of(dir, key_hex, tag);
+		h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, CREATE_NEW,
+				FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+		if (h != INVALID_HANDLE_VALUE) {
+			fd = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY | (append ? _O_APPEND : 0));
+			if (fd < 0) {
+				CloseHandle(h);
+				die("--cache %s: cannot write %s", dir, path);
+			}
+			*path_out = path;
+			return fd;
+		}
+		err = GetLastError();
+		if (err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS && err != ERROR_ACCESS_DENIED)
+			die("--cache %s: cannot write %s", dir, path);
+		free(path);
 	}
-	*path_out = path;
-	return fd;
+	path = tmp_of(dir, key_hex, ext);
+	die("--cache %s: cannot create scratch file %s", dir, path);
+	return -1;
 #endif
 }
 
@@ -1511,6 +1551,7 @@ static void start_capture(const char *dir, long max_mib, const char *shared_note
 			if (write_all_fd(rc.notes_fd, shared_notes, shared_notes_n) < 0)
 				die("--cache %s: cannot write %s", dir, rc.notes_path);
 			rc.notes_bytes = (uint64_t)shared_notes_n;
+			rc.notes_checked = rc.notes_bytes;
 		}
 	}
 	rc.stdout_fd = open_scratch(dir, rc.key_hex, ".stdout", 0, &rc.stdout_path);
@@ -1589,6 +1630,20 @@ static void start_capture(const char *dir, long max_mib, const char *shared_note
 	if (!rc.tee_th[0] || !rc.tee_th[1]) {
 		_dup2(rc.out_fd, 1);
 		_dup2(rc.err_fd, 2);
+		if (rc.tee_th[0]) {
+			WaitForSingleObject(rc.tee_th[0], INFINITE);
+			CloseHandle(rc.tee_th[0]);
+			rc.tee_th[0] = NULL;
+		} else {
+			CloseHandle(h_out_r);
+		}
+		if (rc.tee_th[1]) {
+			WaitForSingleObject(rc.tee_th[1], INFINITE);
+			CloseHandle(rc.tee_th[1]);
+			rc.tee_th[1] = NULL;
+		} else {
+			CloseHandle(h_err_r);
+		}
 		DeleteCriticalSection(&rc.tee_cs);
 		die("--cache %s: no thread for the copy of the streams%s", dir, "");
 	}
