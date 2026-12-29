@@ -37,6 +37,7 @@ set(XSPE_MACHINE_HLE_AREAS os/ps1/bios)
 # the presenter's planner, src/present/vd*.lisp), the 3DS's PICA200 (src/present/pc*.lisp),
 # and the PS3's RSX (src/present/rsxraster.lisp + lv2_rsx scanout on XSPE_PLATFORM=lv2)
 set(XSPE_MACHINE_PIXELS psxgpu:px)
+set(XSPE_MACHINE_PICTURES OFF)
 set(XSPE_MACHINE_LOOPS psxgpu:px-loops:src/isa/psxgpu/loops.lisp)
 set(XSPE_MACHINE_GPUS vk mtl voodoo pica rsx)
 # the GPU's pixels in lines, by the loops that the kit's build writes; the picture shown; the entry

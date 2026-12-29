@@ -13,7 +13,8 @@
 ;;;;
 ;;;; Each whole number is held in a float that is it exactly (src/core/grvwhole.lisp), from the greatest that each leaf
 ;;;; is: the width that the machine's own description gives (DEFREGS), through pixelpicture.lisp. Nothing is rounded: a
-;;;; number that no float holds refuses the program, by its reason (SXF-SAY-WHY).
+;;;; number that no float holds refuses the program, by its reason (SXF-SAY-WHY); a word of more bits than that is there in
+;;;; parts, a texel's bytes or a constant's halves, for the fields that are read of it (GRV-WHOLE-PARTS).
 ;;;;
 ;;;;   (sxf-fragment)          the graph noted since SX-BEGIN as a fragment program's, its colour output 0 -> 1, or 0
 ;;;;   (sxf-constant k read)   constant K of that program (cbank K of bank 1) as a number, READ a word of the block
@@ -22,8 +23,9 @@
 
 (in-package :present)
 
-(defconstant +sxf-constants+ 32 "the constants of one program")
-(defconstant +sxf-code+ 512 "the words that say how they are worked out")
+(defconstant +sxf-constants+ 256 "the constants of one program: as many as a draw's block has words")
+(defconstant +sxf-none+ #xFFFFFFFF "no node")
+(defconstant +sxf-code+ 4096 "the words that say how they are worked out")
 (defconstant +sxf-limit+ 16777216 "the whole numbers of a float of 32 bits, each exactly")
 
 (defconstant +sxf-r-pixels+ 1 "it writes no pixel, more than one, or has more leaves than there is room for")
@@ -35,7 +37,7 @@
 
 (declaim (type u32 *sxf-why* *sxf-why-kind* *sxf-why-value* *sxf-row-bytes* *sxf-rows* *sxf-nconstants* *sxf-ncode* *sxf-samples*)
          (type (simple-array u32 (12)) *sxf-channel*) (type (simple-array u32 (4)) *sxf-byte*)
-         (type (simple-array u32 (33)) *sxf-code-at*) (type (simple-array u32 (512)) *sxf-code*))
+         (type (simple-array u32 (257)) *sxf-code-at*) (type (simple-array u32 (4096)) *sxf-code*))
 (defparameter *sxf-row-bytes* 4096 "the bytes of a row of the chunk's texture, a power of two")
 (defparameter *sxf-rows* 1024 "its rows, a power of two")
 (defvar *sxf-channel* (make-array 12 :element-type 'u32 :initial-contents '(0 1 2 3 0 1 0 0 0 0 0 0))
@@ -47,8 +49,8 @@
 (defparameter *sxf-ncode* 0)
 (defparameter *sxf-samples* 0 "the texels that the last program reads")
 (defvar *sxf-byte* (make-array 4 :element-type 'u32 :initial-element 0) "the bytes of the texel read last, as numbers")
-(defvar *sxf-code-at* (make-array 33 :element-type 'u32 :initial-element 0) "where each constant's words begin, and after the last where they end")
-(defvar *sxf-code* (make-array 512 :element-type 'u32 :initial-element 0)
+(defvar *sxf-code-at* (make-array 257 :element-type 'u32 :initial-element 0) "where each constant's words begin, and after the last where they end")
+(defvar *sxf-code* (make-array 4096 :element-type 'u32 :initial-element 0)
   "how each constant is worked out, a stack: 0 V the number V, 1 K the block's word K, 2 and more a word on the two on top")
 (core::define-grv-tables u32 0
   (*sxf-live* :nodes "1: the pixel's colour or its place needs it")
@@ -68,7 +70,7 @@
 (defmacro sxf-even-kinds (k &rest clauses)
   "the kinds whose words the processor works out, each with its number on the stack: (NUMBER A B) of CLAUSES sees them"
   (destructuring-bind ((number) body) clauses
-    `(cond ,@(loop for name in '("add" "sub" "mul" "and" "or" "xor" "shl" "shr") for n from 2
+    `(cond ,@(loop for name in '("add" "sub" "mul" "and" "or" "xor" "shl" "shr" "asr") for n from 2
                    collect `((= ,k (isel::grv-kind ,name)) (let ((,number ,n)) ,body)))
            (t 0))))
 
@@ -142,7 +144,8 @@
                (setf (aref *sxf-stack* (logand (- top 1) 15))
                      (case op
                        (2 (wrap 32 (+ a b))) (3 (wrap 32 (- a b))) (4 (wrap 32 (* a b))) (5 (logand a b)) (6 (logior a b)) (7 (logxor a b))
-                       (8 (if (< b 32) (wrap 32 (ash a b)) 0)) (t (if (< b 32) (ash a (- b)) 0)))))))
+                       (8 (if (< b 32) (wrap 32 (ash a b)) 0)) (9 (if (< b 32) (ash a (- b)) 0))
+                       (t (wrap 32 (ash (sext 32 a) (- (min b 31))))))))))
        (setq i (+ i 2)))
      (aref *sxf-stack* 0)))
 
@@ -184,40 +187,20 @@
   (isel::grv-whole-given x number low high)
   nil)
 
-(defun sxf-field (leaf element x shift bits)
-  "X is BITS bits of the texel's word from the bit SHIFT on: from the bytes that have them, where they are no more than a float holds"
-  (declare (type u32 leaf element x shift bits) (ignorable leaf element))
-  (let* ((from (ash shift -3)) (count (- (+ 1 (ash (+ shift bits -1) -3)) from)) (low (- shift (* 8 from))) (top (- (ash 1 bits) 1)))
-    (declare (type u32 from count low top))
-    (when (and (<= count 3) (<= bits 24))
-      (let ((y (sxf-bytes from count)) (all (- (ash 1 (* 8 count)) 1)))
-        (declare (type u32 y all))
-        (unless (and (= low 0) (= bits (* 8 count)))
-          (setq y (core::gw-down (core::gw-bits y 0 (the s64 all) (wrap 32 (lognot all)) (wrap 32 (ash top low)) 32) (the s32 low))))
-        (sxf-given x y 0 (the s32 top)))))
-  nil)
-
-(defun sxf-fields (leaf element n)
-  "each live node that is a run of bits of the word ELEMENT, a leaf's node: X, (shr X s), (and X m), (and (shr X s) m) with constants"
-  (declare (type u32 leaf element n))
-  (let ((wide (integer-length (aref *sxf-top* leaf))))
-    (declare (type u32 wide))
-    (when (<= wide 24) (sxf-field leaf element element 0 wide))
-    (loop for x of-type u32 from (+ element 1) below n do
-      (when (and (= (aref *sxf-live* x) 1) (= (aref *sxf-leaf-of* x) 0))
-        (let ((k (aref isel::*grv-kind* x)) (shift 0) (bits wide) (y x))
-          (declare (type u32 k shift bits y))
-          (when (and (= k (isel::grv-kind "and")) (isel::grv-const-p (sxf-arg x 1)))
-            (let ((m (wrap 32 (isel::grv-imm-of (sxf-arg x 1)))))
-              (declare (type u32 m))
-              (when (and (/= m 0) (= (logand m (+ m 1)) 0)) (setq bits (integer-length m) y (sxf-arg x 0)))))
-          (when (and (/= y element) (= (aref isel::*grv-kind* y) (isel::grv-kind "shr")) (isel::grv-const-p (sxf-arg y 1)))
-            (setq shift (logand (wrap 32 (isel::grv-imm-of (sxf-arg y 1))) 31) y (sxf-arg y 0)))
-          (when (and (= y element) (/= x element) (< shift wide))
-            ;; a run of bytes, or what is no float's number as a whole
-            (let ((bits (min bits (- wide shift))))
-              (declare (type u32 bits))
-              (when (or (> wide 24) (= (logand (logior shift bits) 7) 0)) (sxf-field leaf element x shift bits))))))))
+(defun sxf-element-given (leaf view)
+  "the node of the element LEAF, and the input that it masks, are the texel's bytes, and where a float holds it their number"
+  (declare (type u32 leaf view))
+  (let* ((wide (integer-length (aref *sxf-top* leaf))) (count (ash (+ wide 7) -3)) (all (- (ash 1 (min 24 (* 8 count))) 1)) (y +sxf-none+))
+    (declare (type u32 wide count all y))
+    (when (and (>= wide 1) (<= wide 24))
+      (setq y (sxf-bytes 0 count))
+      (unless (= wide (* 8 count)) (setq y (core::gw-bits y 0 (the s64 all) 0 (wrap 32 (- (ash 1 wide) 1)) 33))))
+    (dotimes (k 2)
+      (let ((x (if (= k 0) (aref *sxf-node* leaf) (aref *sxf-raw* leaf))))
+        (declare (type u32 x))
+        (when (or (= k 0) (/= x (aref *sxf-node* leaf)))
+          (isel::grv-whole-parts x (min wide (ash 32 (- view))) 8 (aref *sxf-byte* 0) (aref *sxf-byte* 1) (aref *sxf-byte* 2) (aref *sxf-byte* 3))
+          (when (/= y +sxf-none+) (sxf-given x y 0 (the s32 (- (ash 1 wide) 1))))))))
   nil)
 
 (defun sxf-number (x)
@@ -240,7 +223,7 @@
   "the nodes below N that the pixel needs. A node's operands come before it"
   (declare (type u32 n))
   (dotimes (x n) (setf (aref *sxf-live* x) 0 (aref *sxf-even* x) 0 (aref *sxf-leaf-of* x) 0))
-  (dotimes (i *sxf-n*) (setf (aref *sxf-leaf-of* (aref *sxf-node* i)) (+ i 1)))
+  (dotimes (i *sxf-n*) (setf (aref *sxf-leaf-of* (aref *sxf-raw* i)) (+ i 1) (aref *sxf-leaf-of* (aref *sxf-node* i)) (+ i 1)))
   (dotimes (i 3) (setf (aref *sxf-live* (aref *sxf-pixel* (+ i 2))) 1))
   (loop for x of-type s32 from (- (the s32 n) 1) downto 0 do
     (when (= (aref *sxf-live* x) 1)
@@ -255,11 +238,21 @@
   (declare (type u32 n))
   (flet ((wanted (x)
            (declare (type u32 x))
-           (when (and (sxf-even-p x) (/= (aref isel::*grv-kind* x) (isel::grv-kind "const")) (/= (aref *sxf-even* x) 3)
-                      ;; one that can be more than a float holds stays a sum of its parts, which refuse it by name
-                      (<= (isel::grv-p-umax x) +sxf-limit+))
-             (sxf-put-even x)
-             (sxf-given x (sxg-node "cbank" (sxg-node "const" :imm (sxf-constant-end)) :imm 1) (the s32 (isel::grv-p-umin x)) (the s32 (isel::grv-p-umax x)))
+           (when (and (sxf-even-p x) (/= (aref isel::*grv-kind* x) (isel::grv-kind "const")) (/= (aref *sxf-even* x) 3))
+             (flet ((constant () (sxg-node "cbank" (sxg-node "const" :imm (sxf-constant-end)) :imm 1)))
+               (cond ((<= (isel::grv-p-umax x) +sxf-limit+)
+                      (sxf-put-even x)
+                      (sxf-given x (constant) (the s32 (isel::grv-p-umin x)) (the s32 (isel::grv-p-umax x))))
+                     ;; the draw reads a constant's word with its sign
+                     ((and (>= (isel::grv-p-smin x) (- +sxf-limit+)) (<= (isel::grv-p-smax x) +sxf-limit+))
+                      (sxf-put-even x)
+                      (sxf-given x (constant) (isel::grv-p-smin x) (isel::grv-p-smax x)))
+                     ;; more than a float holds: its halves
+                     (t (let ((low 0) (high 0))
+                          (declare (type u32 low high))
+                          (sxf-put-even x) (sxf-put 0 65535) (sxf-put (sxf-even-kinds (isel::grv-kind "and") (n) n) 0) (setq low (constant))
+                          (sxf-put-even x) (sxf-put 0 16) (sxf-put (sxf-even-kinds (isel::grv-kind "shr") (n) n) 0) (setq high (constant))
+                          (isel::grv-whole-parts x 32 16 low high 0 0)))))
              ;; made: not again
              (setf (aref *sxf-even* x) 3))))
     (dotimes (x n)
@@ -288,14 +281,17 @@
     (isel::grv-whole-begin +sxf-limit+)
     (sxf-constants n)
     (dotimes (i *sxf-n*)
-      (let ((x (aref *sxf-node* i)) (what (aref *sxf-what* i)))
-        (declare (type u32 x what))
-        (when (and (= (aref *sxf-live* x) 1) (= *sxf-why* 0))
+      (let ((x (aref *sxf-node* i)) (raw (aref *sxf-raw* i)) (what (aref *sxf-what* i)))
+        (declare (type u32 x raw what))
+        (when (and (or (= (aref *sxf-live* x) 1) (= (aref *sxf-live* raw) 1)) (= *sxf-why* 0))
           (cond ((= what +sxf-place+)
-                 (sxf-given x (sxg-node "ffloor" (sxg-node "input" :imm (+ 16 (aref *sxf-of* i)))) 0 (the s32 (aref *sxf-top* i))))
+                 (let ((y (sxg-node "ffloor" (sxg-node "input" :imm (+ 16 (aref *sxf-of* i))))))
+                   (declare (type u32 y))
+                   (sxf-given x y 0 (the s32 (aref *sxf-top* i)))
+                   (when (/= raw x) (sxf-given raw y 0 (the s32 (aref *sxf-top* i))))))
                 ((= what +sxf-element+)
                  (sxf-texel (aref *sxf-of* i) (sxf-element i) (aref *sxf-less* i))
-                 (sxf-fields i x n))))))
+                 (sxf-element-given i (aref *sxf-of* i)))))))
     (when (/= *sxf-why* 0) (return-from sxf-fragment 0))
     (setq state (sxg-node "state0" :imm 0))
     (dotimes (c 3)

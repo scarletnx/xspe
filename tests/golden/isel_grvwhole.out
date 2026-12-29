@@ -1,11 +1,12 @@
-random graphs: 521 the same number, 0 different; refused: 24 kind 27 range 28 sign
-near the limit: 424 the same number, 0 different; refused: 22 kind 115 range 39 sign
+random graphs: 550 the same number, 0 different; refused: 14 kind 17 range 19 sign
+near the limit: 469 the same number, 0 different; refused: 17 kind 87 range 27 sign
+on words of 32 bits: 479 the same number, 0 different; refused: 86 kind 28 range 7 sign
 a sum of 2^24: :same
 a sum of 2^24 + 1: (:range "add")
 a difference down to -2^24: :same
 a product of 2^24: :same
 a product past it: (:range "mul")
-a product past it, of which a shift would leave little: (:range "mul")
+a product past it, of which a shift would leave little: :same
 an average that keeps its sign: :same
 the sign bit of a number: :same
 a number below zero shifted down without its sign, 8 bits left: :same
@@ -24,6 +25,9 @@ a number below zero, turned by one bit of another: :same
 two words with four bits in common: :same
 turned by a choice of constants: :same
 a mask by a choice of constants: :same
+what is left by a power of 2 that is moved up: :same
+by a choice of two: :same
+by one that is none: :same
 a bit set above a number that never reaches it: :same
 two halves with no bit in common: :same
 24 bits turned over in a number below zero: :same
@@ -34,9 +38,22 @@ the same, exclusive: :same
 0 times a number below zero, which as a float is +0: :same
 the same of a number that has no bit left: :same
 a float's bits as a number: (:kind "fadd")
+a field of a word of 30 bits, masked whole and chosen: :same
+24 bits across all four bytes: :same
+its highest 8 with their sign: :same
+a number of 28 bits with its sign and a product, 8 bits down: :same
+less a product: :same
+one of eight fields of 4 bits: :same
+two halves put together, and one taken from there: :same
+what is left by a power of 2: :same
+a word that is 0: :same
+two words, with a sign: :same
+and without: :same
+a product of 40 bits, of which 32 are grv's: (:range "mul")
+the word itself, which no float is: (:kind "input")
 divisions by a constant: 702 of 702 the same number
 a number below zero divided without its sign: (:sign "udiv")
-a division by a number: (:kind "udiv")
+a division by a number: :same
 a test of a float of a number: :same
 that float is made of: const fmul fsub input
 [exit 0]

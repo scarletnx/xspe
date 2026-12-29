@@ -341,7 +341,7 @@
                  ,@(loop for (v node) in `((,(getf r :x) px) (,(getf r :y) py))
                          when (find v registers :key #'car :test #'core::same-name-p) collect `(setf (aref ,*nodes* ,(place v)) ,node))
                  ,@(loop for v in (getf r :values) for i from np
-                         collect `(setf (aref ,*nodes* ,(place v)) (pixel-value row ,i ,(core::pixel-width (core::isa-state (find-isa isa)) (if (consp v) (first v) v)))))
+                         collect `(setf (aref ,*nodes* ,(place v)) (pixel-value row ,i ,(core::rf-width (core::regs-file (core::isa-state (find-isa isa)) (if (consp v) (first v) v))))))
                  (dotimes (k ,words)
                    ,(if idle
                         `(let ((word (aref ,*words* k)))

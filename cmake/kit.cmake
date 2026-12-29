@@ -321,16 +321,10 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         list(INSERT kit_lisp ${at} ${XSPE_GRVSPV_PLANS})
     endif()
     # the nodes of the machine's pixels, written out once a build (cmake/pixelnodes.lisp), and the pictures that the GPU
-    # makes of them, before the machine's own entry; a host with no compute rasterizer shows the processor's
+    # makes of them, before the machine's own entry; a host that makes none shows the processor's (src/present/files.cmake)
     if(XSPE_MACHINE_PIXELS)
-        set(kit_pixels ${PROJECT_SOURCE_DIR}/src/present/nopixelpicture.lisp)
-        set(kit_pixel_rules)
-        if(XSPE_GPU_HAS_RASTER)
-            set(kit_pixels ${XSPE_CORE_GRVPIXEL} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp
-                ${PROJECT_SOURCE_DIR}/src/present/pixeldraws.lisp ${PROJECT_SOURCE_DIR}/src/present/pixelbatch.lisp)
-            set(kit_pixel_rules ${XSPE_MACHINE_PIXELS})
-        endif()
-        foreach(p ${kit_pixel_rules})
+        set(kit_pixels ${XSPE_PIXEL_FILES})
+        foreach(p ${XSPE_PIXEL_RULES})
             string(REPLACE ":" ";" p "${p}")
             list(GET p 0 isa)
             list(GET p 1 rules)

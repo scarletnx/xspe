@@ -48,8 +48,10 @@
 
 (defmacro rsx-program-words () 2176)    ; 544 transform instructions of 4 words
 (defmacro rsx-constant-words () 1872)   ; 468 transform constants of 4 words
-;; a fragment program is no store of the chip's: it lies in memory. 4096 slots of 4 words is what the drivers of this family
-;; of cards let one have, by memory of them and not by a source here: longer ones are refused
+;; a fragment program is no store of the chip's: it lies in memory. 4096 slots of 4 words is what Mesa's driver of this family
+;; of cards says that one may have (mesa-24.0.0, src/gallium/drivers/nouveau/nv30/nv30_screen.c, PIPE_SHADER_FRAGMENT's
+;; PIPE_SHADER_CAP_MAX_INSTRUCTIONS): longer ones are refused. A console draws right to 4000, the longest asked for
+;; (Amberlith's cellcost, rsx_fp_4000), and takes 3.71 us a slot for 240 x 160 pixels, 1.03e10 slots of pixels a second
 (defmacro rsx-fp-words () 16384)
 
 (define-gpu-stream-ctx rsx-stream
