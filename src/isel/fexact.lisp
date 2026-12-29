@@ -871,8 +871,7 @@
     "TEST, (/= (logand (fflags OP . ARGS) K) 0) or the same with =, K the
      inexact flag, as OP's results toward +infinity and toward -infinity
      differing and not both zeros (or its negation), or an exact-range
-     TwoSum/product predicate; nil for another test (a conversion to an integer: past its range both
-     directed results are the bound)"
+     TwoSum/product predicate; nil for another test"
     (when (and (consp test) (member (car test) '(= /=)) (= (length test) 3) (eql (third test) 0)
                (consp (second test)) (eq (car (second test)) 'logand) (= (length (second test)) 3))
       (let* ((fl (second (second test))) (k (third (second test)))
@@ -882,7 +881,7 @@
                  (op (subseq op 0 (or (position :tiny op) (length op))))
                  (at (fexact-mode-position op))
                  (fmt (second op)))
-            (when (and at (member fmt '(:f32 :f64)) (not (eq (car op) 'fcvt-to-int)))
+            (when (and at (member fmt '(:f32 :f64)) (not (eq (car op) 'fcvt-to-int))) ; past its range both are the bound
               (let ((inex (or (and (eq fmt :f64) (= at 2) (fexact-exact-inexact op at))
                               (let* ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn)))
                                 `(and (not (= ,up ,down)) (not (and (fzero-p ,fmt ,up) (fzero-p ,fmt ,down))))))))
