@@ -32,6 +32,6 @@ bie dec50 steady: ran 64 r4 116 entered 9 linked 2 probed 0 same
 mfc putllc fail warm: ran 55 r4 2 entered 23 linked 2 probed 0 same
 mfc putllc fail steady: ran 55 r4 2 entered 1 linked 1 probed 0 same
 mfc dma code warm: ran 22 r4 101 entered 12 linked 0 probed 0 same
-mfc dma code steady: ran 22 r4 101 entered 12 linked 0 probed 0 same
+mfc dma code steady: ran 22 r4 101 entered 2 linked 2 probed 0 same
 mfc dma code spu1: ran 17 r4 100 same
 mfc dma code spu0 after spu1: ran 17 r4 55 entered 9 linked 0 probed 0 same

@@ -1,4 +1,4 @@
 phase0: the cold end's switch is on in 8 of 8 threads while it is off in this one
 phase1: ok, ppu blocks 260, spu blocks 9
-phase2: ok, new ppu blocks 138, new spu blocks 3, linked yes, probed yes
+phase2: ok, new ppu blocks 138, new spu blocks 2, linked yes, probed yes
 phase3: ok, new ppu blocks 264, new spu blocks 3
