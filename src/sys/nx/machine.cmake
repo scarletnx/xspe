@@ -27,10 +27,9 @@ set(XSPE_MACHINE_DEV_AREAS dev/gpu/nvgpu)
 set(XSPE_MACHINE_GPUS vk dx12 mtl i915 amdgpu d3dkmt_nv nvrm sw adreno)
 set(XSPE_MACHINE_SW_RASTER ON)
 set(XSPE_MACHINE_AUTO_GPUS vk dx12 sw)
-# the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, src/rec/a64<host>m.lisp, the program's
-# EL0 code under Horizon (src/rec/a64x86.lisp); an instruction with no plan through its interpreter.
-# -DXSPE_MACHINE_INTERP=ON or --interp interprets. Not in lle (below): the a57 model's exception levels, MMU
-# and interrupts are not translated
+# the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's (src/rec/a64.lisp, derived regmap); an
+# instruction with no plan through its interpreter. -DXSPE_MACHINE_INTERP=ON or --interp interprets. In lle
+# (below) the a57 recompiler is opt-in (-DXSPE_MACHINE_INTERP=OFF) until a boot is measured
 set(XSPE_MACHINE_REC a64)
 set(XSPE_MACHINE_OS horizon)
 # the build fixes the machine's layout, and the list of the devices that can
@@ -75,7 +74,9 @@ set(XSPE_THREADS_HOST ON)
 # sys/nx/soc/boot.lisp)
 set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/irq/gic dev/bus/i2c dev/bus/spi dev/io/serial dev/net/bt dev/input/joycon dev/io/gpio dev/video/fb dev/storage/blk dev/storage/sdcard dev/storage/sdhci dev/audio/hda dev/soc/tegra sys/nx/soc sys/nx/gpuchan)
 if(XSPE_MODE STREQUAL "lle")
-    set(XSPE_MACHINE_REC)
+    # the a57 recompiler is declared (src/rec/a64.lisp), but interpreted stays the default until a boot is measured (#6087)
+    set(XSPE_MACHINE_REC_ON_REQUEST_x86 "a Switch lle boot has not been measured yet (#6087)")
+    set(XSPE_MACHINE_REC_ON_REQUEST_a64 "a Switch lle boot has not been measured yet (#6087)")
     # the panel's picture, the display controller's windows put together: by the graphics chip where the host has a
     # compute rasterizer (sys/nx/bpmp/show.lisp)
     list(APPEND XSPE_GUESTS tegradc)
