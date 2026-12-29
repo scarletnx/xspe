@@ -7,6 +7,7 @@
  *   xspe.txt      options, for the XMB passes none: each line one option, its value after the first blank
  *                 ("--scale 2"), or a file's name; a line that starts with # is a comment. The options that LV2
  *                 gives come after them
+ *   xspe.start.txt   the phases about to start, through entry to the machine (no TTY or clock needed)
  *   xspe.log      the run's text, line by line as it is said, each with the seconds since the start before it; the run
  *                 before is xspe.old.log. Its last line is "exit status N", or "starts PATH" where another program
  *                 came in its place: a log without either is of a program that LV2 ended (an exception of the CPU)
@@ -312,6 +313,41 @@ int64_t lv2_answer(const char *call, uint32_t nr, const char *what, uint32_t exp
 }
 
 #define DIR_TMP "/dev_hdd0/tmp"
+/* The clock, the TTY and even the rotation of the log are among the steps we want to diagnose.
+ * Use raw calls: LV2_CALL can print on failure. Stop recording on the first error so there are no
+ * gaps that look like completed steps. Only a complete line names a phase. */
+static int32_t start_fd = -1;
+
+static void start_open(void)
+{
+	char path[PATH_BYTES];
+	int32_t fd = -1;
+	if (!path_own(path, self_dir, ".start.txt") &&
+	    !LV2_SC(sys_fs_open, lv2_ptr(path), CON_O_WRONLY | CON_O_CREATE | CON_O_EMPTY, lv2_ptr(&fd), 0666, 0, 0)) {
+		LV2_SC(sys_fs_chmod, lv2_ptr(path), 0666); /* readable over FTP, as in gfs_open */
+		start_fd = fd;
+	}
+}
+
+static void start_close(void)
+{
+	if (start_fd >= 0) {
+		LV2_SC(sys_fs_close, start_fd);
+		start_fd = -1;
+	}
+}
+
+static void start_step(const char *line)
+{
+	uint64_t n, written = 0;
+	if (start_fd < 0)
+		return;
+	n = strlen(line);
+	if (LV2_SC(sys_fs_write, start_fd, lv2_ptr(line), n, lv2_ptr(&written)) || written != n ||
+	    LV2_SC(sys_fs_fsync, start_fd))
+		start_close();
+}
+
 static void log_open(void)
 {
 	uint32_t said;
@@ -1527,12 +1563,15 @@ static void mem_init(void)
 {
 	const char *page = " in pages of 1 MiB";
 	uint32_t area, i;
+	start_step("wait for guest memory\n");
 	mem_wait_room();
 	guest_page_bytes = 1u << 20;
+	start_step("map 1 MiB pages\n");
 	area = mem_map(PAGE_1M);
 	if (!area) {
 		page = " in pages of 64 KiB, for LV2 gave none of 1 MiB";
 		guest_page_bytes = 64u << 10;
+		start_step("map 64 KiB pages\n");
 		area = mem_map(PAGE_64K);
 		if (!area)
 			lv2_fatal("LV2 gives no guest memory, neither in pages of 1 MiB nor of 64 KiB", "mem_init");
@@ -1544,8 +1583,10 @@ static void mem_init(void)
 	say_free();
 	mem_area = area;
 	CTIL_N(mem) = (uint8_t *)(uintptr_t)area;
+	start_step("clear guest memory\n");
 	for (i = 0; i < MEM_PARTS; i++)
 		memset(CTIL_N(mem) + mem_parts[i].at, 0, (size_t)mem_parts[i].mib * MIB);
+	start_step("page fault watch\n");
 	mem_watch_start(area);
 }
 
@@ -2262,6 +2303,9 @@ int main(int argc, char **argv, char **envp)
 	(void)envp;
 	fp_init();
 	main_storage = thread_storage();
+	self_find(argc, argv);
+	start_open();
+	start_step("stack information\n");
 	{
 		struct {
 			uint32_t addr, size;
@@ -2277,26 +2321,35 @@ int main(int argc, char **argv, char **envp)
 	}
 	/* Open and flush xspe.log (and initialise the timebase) BEFORE running __init_array constructors so
 	 * any constructor trap or hang still leaves a diagnostic log and never divides by zero in lv2_usec(). */
+	start_step("timebase\n");
 	lv2_tick_hz = (uint64_t)LV2_SC(sys_time_get_timebase_frequency);
 	usec_start = lv2_usec();
-	self_find(argc, argv);
+	start_step("log rotation and open\n");
 	log_open();
+	start_step("first TTY and log line\n");
 	lv2_puts(CTIL_NAME ": the program is ");
 	lv2_puts(program);
 	lv2_putc('\n');
 	if (self_unknown)
 		lv2_puts(CTIL_NAME ": that is no path of LV2's: the options and the files are in " DIR_TMP "\n");
+	start_step("free memory\n");
 	say_free();
 	log_sync();
+	start_step("constructors\n");
 	for (f = __init_array_start; f < __init_array_end; f++)
 		(*f)();
+	start_step("options\n");
 	args_file();
 	for (i = 1; i < argc; i++)
 		arg_add(argv[i]);
 	args_watch();
+	start_step("code permissions\n");
 	args_interpret();
 	mem_init();
+	start_step("watchdog\n");
 	watchdog_start();
+	start_step("machine entry\n");
+	start_close();
 	CTIL_N(main)();
 	lv2_sched_shutdown();
 	watchdog_stop();

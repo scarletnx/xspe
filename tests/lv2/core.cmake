@@ -77,6 +77,15 @@ foreach(i RANGE ${HOST})
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "the PS3 kit failed (${rc}); see ${OUT}/log.txt\n${err}")
     endif()
+    if(NAME STREQUAL "memory")
+        file(READ ${OUT}/fs/app_home/xspe.start.txt trail)
+        string(CONCAT expected "stack information\ntimebase\nlog rotation and open\nfirst TTY and log line\n"
+            "free memory\nconstructors\noptions\ncode permissions\nwait for guest memory\nmap 1 MiB pages\n"
+            "clear guest memory\npage fault watch\nwatchdog\nmachine entry\n")
+        if(NOT trail STREQUAL expected)
+            message(FATAL_ERROR "unexpected startup trail: ${trail}")
+        endif()
+    endif()
     # what the program said is in its log, which is what a console leaves; the TTY has the same
     set(log "")
     if(EXISTS ${OUT}/fs/app_home/xspe.log)
