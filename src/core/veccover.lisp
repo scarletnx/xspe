@@ -360,20 +360,24 @@
                   (when (or (null best) (< c best))
                     (setq best c best-plan cand))))))))))
 
-  (defun vec-widened-cover (ops tiles w params body arg-plans width-tiles-fn leaf-cost-fn alts-fn wide-tiles)
+  (defun vec-widened-cover (ops tiles w params body arg-plans width-tiles-fn leaf-cost-fn alts-fn wide-tiles
+                            &key tile-filter bind-target (require-written t) simp-body-p)
     "-> cost and plan of BODY, a W-bit lane (W in 8, 16, 32) over PARAMS (with operand plans
      ARG-PLANS), computed in 2*W-bit lanes: each half, even/odd lanes, or wide (256-bit) lanes,
      returning the cheapest under shared-subplan pricing."
     (let* ((w2 (* 2 w)) (wb (floor w 8))
-           (wtiles (funcall width-tiles-fn w2))
+           (raw-wtiles (funcall width-tiles-fn w2))
+           (wtiles (if tile-filter (remove-if-not tile-filter raw-wtiles) raw-wtiles))
            (tile-cost (getf ops :tile-cost))
            (por (cheapest-tile (lambda (tl)
                                  (equal (getf tl :body)
                                         (list 'logior (first (getf tl :params)) (second (getf tl :params)))))
                                (funcall width-tiles-fn 64) tile-cost))
+           (lane-body (if simp-body-p (funcall (getf ops :simp) body) body))
            (lane (and por
                       (nth-value 1 (funcall (getf ops :cover-lane-body)
-                                            body w2 params wtiles leaf-cost-fn alts-fn :leaf-width w)))))
+                                            lane-body w2 params wtiles leaf-cost-fn alts-fn
+                                            :leaf-width w :bind-target bind-target)))))
       (labels ((moved (plan to from)
                  (let ((m (make-list 16)))
                    (dotimes (j (floor 8 wb))
@@ -388,7 +392,8 @@
                (halves () (let* ((lo (half 0)) (hi (and lo (half 8))))
                             (and hi (list :op (getf por :op) :v128 '(:v128 :v128) lo hi)))))
         (when lane
-          (let ((eo (funcall (getf ops :even-odd-plan) w params body lane arg-plans))
+          (let ((eo (funcall (getf ops :even-odd-plan) w params body lane arg-plans
+                             :require-written require-written))
                 (wide (and wide-tiles (vec-wide-plan w lane arg-plans wtiles wide-tiles tile-cost)))
                 (best nil) (bc nil))
             (dolist (plan (list (and (not (and eo (< w 32))) (halves)) eo wide)
@@ -545,9 +550,11 @@
                                          plan)))))))))))))))))
 
   (defun vec-lane-cover-1 (ops tiles lane-widths splat-tiles-fn special-tiles-fn byte-lookup-fn
-                           width-tiles-fn leaf-cost-fn alts-fn wide-tiles-fn expr kind leaves memo)
+                           width-tiles-fn leaf-cost-fn alts-fn wide-tiles-fn expr kind leaves memo
+                           &key static-vmap-leaf widened-tile-filter widened-bind-target
+                                (widened-require-written t) widened-simp-body-p)
     "Host-neutral vector lane cover orchestrator: tries DEFINSN-derived splat, permute, split-permute,
-     bit-gather, bit-expand, lane-by-lane + widened cover, and nibble/chunked byte-table lookup."
+     bit-gather, static VMAP leaf, bit-expand, lane-by-lane + widened cover, and nibble/chunked LUT lookup."
     (multiple-value-bind (sc splan)
         (vec-splat-cover ops (funcall splat-tiles-fn) expr kind leaves memo)
       (when sc (return-from vec-lane-cover-1 (values sc splan))))
@@ -556,11 +563,13 @@
     (when (and (eq kind :v128) (consp expr) (member (car expr) '(dpb logior ash ldb bit-field wrap)))
       (multiple-value-bind (gc gplan) (funcall (getf ops :perm-split-cover) tiles expr leaves memo)
         (when gc (return-from vec-lane-cover-1 (values gc gplan)))))
-    (multiple-value-bind (bgc bgplan)
-        (vec-bitgather-cover ops (funcall special-tiles-fn) expr kind leaves memo)
-      (when bgc (return-from vec-lane-cover-1 (values bgc bgplan t))))
-    (when (and (eq kind :v128) (bitgather-match expr))
-      (return-from vec-lane-cover-1 (values nil nil t)))
+    (let ((sp (funcall special-tiles-fn)))
+      (multiple-value-bind (bgc bgplan) (vec-bitgather-cover ops sp expr kind leaves memo)
+        (when bgc (return-from vec-lane-cover-1 (values bgc bgplan t))))
+      ;; a bit gather is a general register's where the host has a tile for it; a host with none
+      ;; (A64 has no byte-mask move) covers it as any other form, a term per lane
+      (when (and (eq kind :v128) (or (getf sp :mskb) (and (getf sp :b2m) (getf sp :k2r))) (bitgather-match expr))
+        (return-from vec-lane-cover-1 (values nil nil t))))
     (let ((parts (and (eq kind :v128)
                       (not (and (consp expr) (eq (car expr) 'vmap)
                                 (or (funcall (getf ops :perm-lane-hoist) expr)
@@ -568,9 +577,27 @@
                       (funcall (getf ops :vmap-parts)
                                (if (eq (car expr) 'vmap) expr (funcall (getf ops :bitwise-as-lanes) expr))))))
       (when (and parts (member (first parts) lane-widths))
+        (when static-vmap-leaf
+          (destructuring-bind (w0 p0 b0 a0) parts
+            (declare (ignore w0))
+            (let ((sp-fn (getf ops :static-p)))
+              (when (and (every sp-fn a0)
+                         (funcall sp-fn (sublis (mapcar (lambda (p) (cons p 0)) p0) b0)))
+                (let* ((leaf (list :leaf expr))
+                       (plan-cost (getf ops :plan-cost))
+                       (leaf-cost (getf ops :leaf-cost)))
+                  (return-from vec-lane-cover-1
+                    (values (cond (plan-cost (funcall plan-cost leaf :v128))
+                                  (leaf-cost (funcall leaf-cost expr :v128))
+                                  (t 0))
+                            leaf)))))))
         (let ((widen (lambda (w p b a)
                        (vec-widened-cover ops tiles w p b a width-tiles-fn leaf-cost-fn alts-fn
-                                          (and wide-tiles-fn (funcall wide-tiles-fn))))))
+                                          (and wide-tiles-fn (funcall wide-tiles-fn))
+                                          :tile-filter widened-tile-filter
+                                          :bind-target widened-bind-target
+                                          :require-written widened-require-written
+                                          :simp-body-p widened-simp-body-p))))
           (multiple-value-bind (bc bplan)
               (vec-bitexpand-cover ops (funcall special-tiles-fn) parts leaves memo)
             (multiple-value-bind (c p)
