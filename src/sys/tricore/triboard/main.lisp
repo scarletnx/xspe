@@ -39,23 +39,24 @@
   (declare (type u32 address))
   (tri-peek32 address))
 
-(defun tri-init-csa-pool ()
-  "Initialise a 64-entry linked CSA pool in CPU0 DSPR (#xD0001000..#xD0001FFF)."
-  (dotimes (i 64)
-    (let* ((ea (wrap 32 (+ #xD0001000 (ash i 6))))
-           (next-idx (+ #x40 i 1))
-           (link (if (< i 63) (logior #x000D0000 next-idx) 0)))
-      (declare (type u32 ea next-idx link))
-      (tribrd-map-write32 ea link)))
-  nil)
-
 (defun tri-reset ()
   (tri-dev-reset)
-  (dotimes (i (ash #x1C000 -3)) (mem-write 64 (+ +dspr0-backing+ (* i 8)) 0 :le))
-  (dotimes (i (ash #x6000 -3))  (mem-write 64 (+ +pspr0-backing+ (* i 8)) 0 :le))
-  (tri-init-csa-pool)
+  (dotimes (i (ash +backing-size+ -3)) (mem-write 64 (* i 8) 0 :le))
   (setq *tc-cycles* 0 *tc-insns* 0 *tc-frames* 0 *tc-stop* 0 *tc-status* 0
-        *tc-entry* (with-machine-model (tribrd) (model-value :default-entry)))
+        *tc-entry* #x80000000)
+  nil)
+
+(defun tri-start (pc)
+  "The CPU at PC as after reset, as QEMU starts it: no free contexts and no vector tables yet. On the TC277
+   a debugger is attached whose action for DEBUG is to halt (DBGSR.DE 1, SWEVT.EVTA 2): the kit then ends."
+  (declare (type u32 pc))
+  (let ((cpu *cpu*))
+    (declare (type tricore cpu))
+    (cond ((with-machine-model (tribrd) (model-has :aurix))
+           (tc161-sys-start cpu pc 0 0 0 0 0)
+           (tc-csfr-write cpu #xFD00 1)
+           (tc-csfr-write cpu #xFD10 2))
+          (t (tc162-sys-start cpu pc 0 0 0 0 0))))
   nil)
 
 (defun machine-boot ()
@@ -66,19 +67,19 @@
     (when (= r fmt-ok)
       (when (/= *opt-entry* 0)
         (setq *tc-entry* (wrap 32 *opt-entry*)))
-      (tc161-sys-start *cpu* *tc-entry* #x80000100 #x80000200 #xD0018000 #x000D0040 #x000D007E)
-      (setf (aref (tricore-a *cpu*) 10) #xD0016000) ; user/initial SP in DSPR
-      (say 1 "tribrd: start PC=" (hex (tricore-pc *cpu*) 8)
-           " SP=" (hex (aref (tricore-a *cpu*) 10) 8)))
+      (tri-start *tc-entry*)
+      (say 1 "tribrd: start PC=" (hex (tricore-pc *cpu*) 8)))
     r))
 
 (defun tri-step ()
   (let ((cpu *cpu*))
     (declare (type tricore cpu))
-    (tc161-step cpu)
+    (if (with-machine-model (tribrd) (model-has :aurix))
+        (tc161-step cpu)
+        (tc162-step cpu))
     (setq *tc-insns* (wrap 64 (+ *tc-insns* 1))
           *tc-cycles* (wrap 64 (+ *tc-cycles* 1)))
-    (stm-tick 1)
+    (when (with-machine-model (tribrd) (model-has :aurix)) (stm-tick 1))
     (let ((exc (tricore-exc cpu)))
       (declare (type u8 exc))
       (cond

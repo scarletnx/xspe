@@ -148,7 +148,7 @@ checks that it does). Replace both when the machine's first area is written.
 | AMD/Xilinx MicroBlaze Boards (`s3adsp` Spartan-3A DSP 1800A, `ml605` Virtex-6 ML605, `zynqpmu` ZynqMP PMU; XPS/AXI INTC, Timer, UARTLite/16550A, CFI Flash, PMU IOM) | `mblaze/boards` | `src/sys/mblaze/boards` |
 | Intel/Altera Nios II Boards (`m50ghrd` MAX 10 10M50 GHRD with MMU, `nommu` generic No-MMU; Altera Interval Timer, JTAG UART, Avalon/16550A UART, System ID, IIC) | `nios2/boards` | `src/sys/nios2/boards` |
 | Renesas RX GDBSim (`rx62n7` R5F562N7, `rx62n8` R5F562N8; RX62N ICU, SCI0–2 UART, CMT0/1, TPU0–5, Flash/Data Flash/SRAM/SDRAM) | `rx/gdbsim` | `src/sys/rx/gdbsim` |
-| Infineon TriCore TriBoard (`testbrd` testboard, `tc277` AURIX TC277 TFT Kit; PFLASH/DFLASH/DSPR/PSPR/LMU, STM0, ASCLIN0, SCU, 256-node IR) | `tricore/triboard` | `src/sys/tricore/triboard` |
+| Infineon TriCore boards (`testbrd` QEMU's `tricore_testboard`, TC1.6.2, with its test device; `tc277` AURIX TC277 TriBoard, CPU0, TC1.6.1, STM0, ASCLIN0, SCU, 256-node IR) | `tricore/triboard` | `src/sys/tricore/triboard` |
 | Axis CRIS DevBoard (`dev88` Axis DevBoard 88 / ETRAX FS; CRISv32, PIC, Timer0/1, SER0 UART, NAND/GPIO, Ethernet MAC, Flash/SRAM/DDR) | `cris/axis` | `src/sys/cris/axis` |
 | LatticeMico32 Boards (`evr` lm32-evr, `uclinux` lm32-uclinux, `milkymst` Milkymist One SoC; LM32/Milkymist UART, Timers, SysCtl, CFI Flash, SDRAM) | `lm32/boards` | `src/sys/lm32/boards` |
 | C bitcode (`src/isa/cbc` runner for `tools/xcc` programs) | `cbc` | `src/sys/cbc` |

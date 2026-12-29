@@ -1,16 +1,27 @@
 ;;;; dev.lisp - Infineon AURIX TC27x peripherals: STM0, ASCLIN0, SCU and Interrupt Router (IR).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Described from [TC27XUM] (Ch. 7 SCU, Ch. 16 IR, Ch. 19 ASCLIN, Ch. 22 STM).
+;;;; The AURIX devices are described from [TC27XUM] (Ch. 7 SCU, Ch. 16 IR, Ch.
+;;;; 19 ASCLIN, Ch. 22 STM) *(unverified: from memory)*: QEMU's TC27x has none
+;;;; of them. The testboard's one device is QEMU's test device
+;;;; ([QEMU-TRICORE] hw/tricore/tricore_testdevice.c).
 
 (in-package :sys.tribrd)
 
-(defconstant +pflash-backing+ #x00000000) ; 4 MiB PFLASH0+PFLASH1
-(defconstant +dflash-backing+ #x00400000) ; 1 MiB DFLASH
-(defconstant +lmu-backing+    #x00500000) ; 2 MiB LMU SRAM
-(defconstant +dspr0-backing+  #x00700000) ; 128 KiB CPU0 DSPR
-(defconstant +pspr0-backing+  #x00720000) ; 32 KiB CPU0 PSPR
-(defconstant +brom-backing+   #x00740000) ; 32 KiB Boot ROM
+;; Where each memory of the board is kept
+(defconstant +pflash-backing+ #x00000000) ; PFLASH0 and PFLASH1, 4 MiB; the testboard's 2 MiB external code RAM
+(defconstant +dflash0-backing+ #x00400000) ; 1 MiB + 16 KiB
+(defconstant +dflash1-backing+ #x00510000) ; 64 KiB
+(defconstant +lmu-backing+    #x00520000) ; 32 KiB
+(defconstant +olda-backing+   #x00530000) ; 32 KiB
+(defconstant +brom-backing+   #x00540000) ; 32 KiB
+(defconstant +emem-backing+   #x00600000) ; 1 MiB
+(defconstant +cpu0-backing+   #x00700000) ; DSPR0; PSPR0 and PCACHE0 at +20000h, PTAG0 at +30000h
+(defconstant +cpu1-backing+   #x00740000) ; DSPR1 and DCACHE1; PSPR1 and PCACHE1 at +20000h; DTAG1, PTAG1
+(defconstant +cpu2-backing+   #x00780000)
+(defconstant +edram-backing+  #x00800000) ; the testboard's external data RAM, 4 MiB
+(defconstant +iram-backing+   #x00C00000) ; its internal code RAM, data RAM at +10000h, PCP's at +20000h, +30000h
+(defconstant +backing-size+   #x00C40000)
 
 (declaim (type tricore *cpu*)
          (type u64 *tc-cycles* *tc-insns* *tc-frames* *tc-tx-chars*)
@@ -26,6 +37,19 @@
 (defparameter *tc-unmapped* 0)
 (defparameter *tc-entry* #x80000000)
 (defparameter *tc-stop* 0)
+
+;;; ---- The testboard's test device: a store ends the machine with its value ----
+
+(defun testdev-read (off bytes)
+  (declare (type u32 off bytes) (ignorable off bytes))
+  #xDEADBEEF)
+
+(defun testdev-write (off bytes v)
+  "Only a 32-bit store is one of the device's."
+  (declare (type u32 off bytes) (type u64 v))
+  (when (and (= off 0) (= bytes 4))
+    (setq *tc-stop* 1 *tc-status* (ldb (byte 32 0) v)))
+  nil)
 
 ;;; ---- Interrupt Router (IR #xF0037000, SRC nodes at +0x1000) [TC27XUM] ------
 
@@ -219,7 +243,9 @@
       (#x030 (setq *scu-ccucon0* w))
       (#x034 (setq *scu-ccucon1* w))
       (#x060 (when (logbitp 1 w) (setq *tc-stop* 1)))     ; SWRSTCON.SWRSTREQ -> clean exit
-      (#x100 (setq *scu-wdt0* w))
+      ;; WDTCPU0CON0.ENDINIT, bit 0: the password and the lock bit of its access are not checked
+      (#x100 (setq *scu-wdt0* w)
+             (setf (tricore-endinit *cpu*) (logand w 1)))
       (t nil)))
   nil)
 

@@ -1,20 +1,17 @@
-;;;; testbrd.lisp - QEMU TriCore TestBoard (tricore_testboard) board model.
+;;;; testbrd.lisp - QEMU's TriCore testboard (tricore_testboard).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Memory map and sizing match QEMU tricore_testboard *(unverified)* ([QEMU])
-;;;; with Infineon TC27x-compatible STM0, ASCLIN0, SCU and IR peripherals
-;;;; ([TC27XUM]).
+;;;; [QEMU-TRICORE] hw/tricore/tricore_testboard.c and tricore_testdevice.c:
+;;;; six RAMs, and a device whose 32-bit store ends the machine with the
+;;;; stored value as exit status. QEMU's CPU here is the TC1796 (TC1.3)
+;;;; unless -cpu says otherwise; its own tests run with -cpu tc37x, TC1.6.2,
+;;;; which is this model's.
 
 (in-package :sys.tribrd)
 
 (defmodel testbrd :family tribrd :role :machine
-  :doc "TriCore TestBoard (tricore_testboard): 2 MiB PFLASH, 1 MiB DFLASH, 2 MiB LMU, DSPR/PSPR, STM/ASCLIN/SCU/IR"
-  :features (:testbrd :stm :asclin :scu :ir)
+  :doc "QEMU's tricore_testboard: 2 MiB code and 4 MiB data RAM, 48 KiB each inside, PCP RAM, test device; TC1.6.2"
+  :features (:testbrd)
   :clock-hz 200000000
-  :pflash-size #x00200000
-  :dflash-size #x00100000
-  :lmu-size #x00200000
-  :dspr-size #x0001C000
-  :pspr-size #x00006000
-  :chip-id #x00002700
-  :default-entry #x80000000)
+  :code-size #x00200000
+  :chip-id 0)

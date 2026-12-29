@@ -1846,6 +1846,7 @@ foreach(area
         sys/q35
         sys/subleq
         sys/wasm
+        sys/tricore
         sys/varvara
         sys/cy18
         sys/cy865

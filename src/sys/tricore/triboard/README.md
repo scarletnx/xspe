@@ -1,29 +1,45 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # TriCore TriBoard (`src/sys/tricore/triboard`)
 
-Package `SYS.TRIBRD`: Infineon TriCore / AURIX boards over `src/isa/tricore`
-(`tc161`, `XSPE_TRICORE_BUS`).
+Package `SYS.TRIBRD`: two TriCore boards over `src/isa/tricore` (`XSPE_TRICORE_BUS`).
 
 ## Board revisions (`XSPE_TRIBRD_MODELS`)
 
-| Model | Alias | Hardware | Memory & Peripherals |
+| Model | QEMU's name | CPU | Memory and devices |
 | --- | --- | --- | --- |
-| `testbrd` (default) | `tricore_testboard` | QEMU TriCore TestBoard | 2 MiB PFLASH, 1 MiB DFLASH, 2 MiB LMU, DSPR/PSPR, STM0, ASCLIN0, SCU, IR |
-| `tc277` | `KIT_AURIX_TC277_TFT` | Infineon AURIX TC277 TFT Kit [TC27XUM] | 4 MiB PFLASH0/1, 384 KiB DFLASH0, 32 KiB Boot ROM, LMU, DSPR/PSPR, STM0, ASCLIN0, SCU, IR |
+| `testbrd` (default) | `tricore_testboard` | TC1.6.2 (QEMU's `-cpu tc37x`; its default is a TC1796) | 2 MiB and 4 MiB external RAM, 48 KiB code and data RAM, PCP RAM, the test device |
+| `tc277` | `KIT_AURIX_TC277_TRB` | TC1.6.1, CPU0 only | 4 MiB PFLASH, DFLASH0/1, OLDA, boot ROM, LMU, EMEM, the three CPUs' DSPR, PSPR, caches and tags, STM0, ASCLIN0, SCU, IR |
 
-Hardware register contracts follow [TC27XUM] (Ch. 7 SCU, Ch. 16 IR, Ch. 19
-ASCLIN, Ch. 22 STM). QEMU board aliases and testboard sizing are marked
-*(unverified)* citing `[QEMU]`.
+The memory maps are QEMU's (`hw/tricore/tricore_testboard.c`, `tc27x_soc.c`, [QEMU-TRICORE]). A CPU starts
+at the ELF's entry as after reset, as in QEMU: the program makes its context list, its stack and its vector
+tables itself.
+
+**How a run ends.** On `testbrd` a 32-bit store to F0000000h, the test device, ends the kit with the stored
+value as exit status, so QEMU's `tests/tcg/tricore` programs give the same status here. On `tc277`, where QEMU
+has no such device, DEBUG ends the kit with D2 as status: the board starts as if a debugger were attached,
+with DBGSR.DE 1 and SWEVT set to halt. A software reset request (SWRSTCON) ends it too.
+
+## What is not there
+
+- The TC277's CPU1 and CPU2 do not run, and with them no lockstep, no interrupt to another CPU (SRC.TOS not
+  0) and no CPU start by the SCU. Their memories are RAM. QEMU has only CPU0 as well.
+- QEMU's TC27x has no devices. STM0, ASCLIN0, SCU and IR here are from [TC27XUM] *(unverified: from
+  memory)*: every register offset, reset value and module id of `dev.lisp`, the SRC node numbers, the clock
+  and the chip id. Infineon's site did not give the manual to a script.
+- WDTCPU0CON0.ENDINIT turns the CPU's ENDINIT protection on and off, but the password and the lock bit of
+  its access sequence are not checked, no watchdog counts, and WDTSCON0 (SAFETY_ENDINIT) is not there.
+- An access to nothing reads 0; the hardware's bus error traps (class 4) are not raised, as in QEMU.
+- A store to the PFLASH does nothing, where QEMU's is RAM: its program and erase commands are not described.
 
 ## Files
 
 * `machine.cmake`, `files.cmake`: machine declaration, revision subscription and file list.
 * `package.lisp`: `:sys.tribrd` package and `tribrd` machine model family.
-* `model/{testbrd,tc277}.lisp`: per-board hardware descriptions.
-* `dev.lisp`: STM0 64-bit timer, ASCLIN0 UART, SCU clock/reset/WDT, IR 256-node router.
+* `model/{testbrd,tc277}.lisp`: per-board descriptions.
+* `dev.lisp`: the test device; STM0 64-bit timer, ASCLIN0 UART, SCU, IR 256-node router.
 * `mem.lisp`: `defbusmap` address decode wired to `isa.tricore::tc-bus`.
 * `load.lisp`: little-endian ELF32 (`EM_TRICORE`) and raw binary loader.
-* `main.lisp`: kit options, CSA pool setup, state registration and run loop.
+* `main.lisp`: kit options, start state, state registration and run loop.
 
 <!-- modes -->
 Modes: `lle` (`-DXSPE_MODE`).

@@ -122,6 +122,10 @@
         (((:d 5) 21) ((:d 6) 8) ((:d 7) #x001D0010)))))
   "Cases that run on QEMU too.")
 
+(defparameter *tc-failing-group*
+  '("status" () (1 rr.add (s1 s2) (1 1) 2) (3 rr.add (s1 s2) (1 1) 3))
+  "A program that must end with status 3: its second case expects 1 + 1 to be 3.")
+
 (defparameter *tc-manual-groups*
   `(("q31" (:fresh t)
      (1 rr.ftoq31 (s1 s2) (#x3F000000 0) #x40000000 #x00000B80)

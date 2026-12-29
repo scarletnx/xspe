@@ -10,19 +10,14 @@
 (defconstant +path-max+ #x00010000)
 
 (defun tri-write-byte (pa b)
-  "Write byte B to physical PA, allowing loader programming of PFLASH/Boot ROM."
+  "Write byte B to physical PA; the loader also programs the flash and the boot ROM of an AURIX."
   (declare (type u32 pa) (type u8 b))
-  (let ((pf-sz (with-machine-model (tribrd) (model-value :pflash-size))))
-    (declare (type u32 pf-sz))
+  (let ((a (if (= (ash pa -28) #xA) (- pa #x20000000) pa)))
+    (declare (type u32 a))
     (cond
-      ((and (>= pa #x80000000) (< (- pa #x80000000) pf-sz))
-       (mem-write 8 (+ +pflash-backing+ (- pa #x80000000)) b))
-      ((and (>= pa #xA0000000) (< (- pa #xA0000000) pf-sz))
-       (mem-write 8 (+ +pflash-backing+ (- pa #xA0000000)) b))
-      ((and (>= pa #x8FFF8000) (< pa #x90000000))
-       (mem-write 8 (+ +brom-backing+ (- pa #x8FFF8000)) b))
-      ((and (>= pa #xAFFF8000) (< pa #xB0000000))
-       (mem-write 8 (+ +brom-backing+ (- pa #xAFFF8000)) b))
+      ((not (with-machine-model (tribrd) (model-has :aurix))) (tribrd-map-write8 pa b))
+      ((and (>= a #x80000000) (< a #x80400000)) (mem-write 8 (+ +pflash-backing+ (- a #x80000000)) b))
+      ((and (>= a #x8FFF8000) (< a #x90000000)) (mem-write 8 (+ +brom-backing+ (- a #x8FFF8000)) b))
       (t (tribrd-map-write8 pa b))))
   nil)
 
@@ -77,9 +72,8 @@
                   (declare (type u32 sz))
                   (if (and (>= sz 4) (= (le32 +stage+) #x464C457F))
                       (tri-load-elf32 sz)
-                      (let ((pf-sz (with-machine-model (tribrd) (model-value :pflash-size))))
-                        (declare (type u32 pf-sz))
-                        (dotimes (k (min sz pf-sz))
+                      (progn
+                        (dotimes (k (min sz (with-machine-model (tribrd) (model-value :code-size))))
                           (tri-write-byte (wrap 32 (+ #x80000000 k)) (mem-read 8 (+ +stage+ k))))
                         (setq *tc-entry* #x80000000)
                         fmt-ok)))))))))

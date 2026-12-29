@@ -11,11 +11,11 @@ set(tricore_cases ${tricore_t}/image.lisp ${tricore_t}/qcases.lisp ${tricore_t}/
 xspe_eval_test(tricore_cases ${XSPE_CORE} ${XSPE_TRICORE} ${tricore_cases} ${tricore_t}/cases.lisp)
 # The same cases as ELF files, tricore_elf/NAME.elf in the build folder, for
 #   qemu-system-tricore -M tricore_testboard -cpu tc37x -display none -kernel NAME.elf
-# whose exit status is 0, or the number of the first case that fails (image.lisp).
+# whose exit status is 0, or the number of the first case that fails (image.lisp): 3 for status.elf.
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tricore_elf)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/tricore_elf/write.lisp @ONLY CONTENT
 "(in-package :isa.tricore)
-(tc-write-elfs \"@CMAKE_CURRENT_BINARY_DIR@/tricore_elf\" (append *tc-qemu-groups* *tc-hand-groups*))
+(tc-write-elfs \"@CMAKE_CURRENT_BINARY_DIR@/tricore_elf\" (append *tc-qemu-groups* *tc-hand-groups* (list *tc-failing-group*)))
 ")
 xspe_eval_test(tricore_elf ${XSPE_CORE} ${XSPE_TRICORE} ${tricore_cases}
     ${CMAKE_CURRENT_BINARY_DIR}/tricore_elf/write.lisp)
