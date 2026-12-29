@@ -15,10 +15,11 @@
    which loads before this), else ELSE"
   (if (assoc :spu rec::*rec-regmaps*) form else))
 
-(defun ps3-rec-options (ppu spu lockstep)
-  "the PPU recompiled when PPU is 1, the SPUs when SPU is 1, each SPU block checked when LOCKSTEP is 1"
-  (declare (type u8 ppu spu lockstep))
-  (setq rec:*rec-enabled* ppu)
+(defun ps3-rec-options (ppu spu lockstep mode-check)
+  "the PPU recompiled when PPU is 1, the SPUs when SPU is 1, each SPU block checked when LOCKSTEP is 1, each PPU block's
+   mode against the thread's when MODE-CHECK is 1"
+  (declare (type u8 ppu spu lockstep mode-check))
+  (setq rec:*rec-enabled* ppu rec::*rec-mode-check* mode-check)
   (with-spu-rec (progn (setq rec::*spu-rec-enabled* spu)
                        (rec::spu-rec-set-lockstep lockstep)))
   nil)
@@ -58,6 +59,10 @@
           ", code cache full " (udec rec:*rec-resets*))
   (when (> rec::*rec-devirt-exits* 0)
     (say-on 1 ", devirt " (udec rec::*rec-devirt-exits*)))
+  (when (> rec::*rec-modes-n* 1)    ; the first is the start's
+    (say-on 1 ", modes beside the start's:")
+    (loop for i from 1 below rec::*rec-modes-n*
+          do (say-on 1 " " (hex (aref rec::*rec-modes* i) 8) " in " (udec (aref rec::*rec-mode-blocks* i)))))
   (when (>= *fmt-verbose* 1) (host-newline))
   (say 1 "run: instructions in blocks " (udec (rec:rec-ran)) ", native " (udec (rec:rec-ran-native)))
   (ps3-rec-say-interp-top10)

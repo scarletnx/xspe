@@ -11,6 +11,13 @@
 ;;;;   3. Cold back-edge pre-linking: a self-looping block runs all iterations on its very first
 ;;;;      entry (cold entered = 1, zero dispatcher round-trips).
 ;;;;   4. Pre-link reverse-edge attachment + rec-drop + rec-unlink-dropped + rec-reset + code rewrite.
+;;;;   5. A program run in the start's float mode and then in another: each mode's blocks link to their own alone. Each
+;;;;      block compares its key's mode with the thread's (*REC-MODE-CHECK*). With the word "mode" on the command line
+;;;;      the second mode's entry is then given the first's code: the run ends, with both modes named. Then a program that
+;;;;      changes its mode, with a block of the start's mode at each address before it runs: no exit behind an
+;;;;      instruction that changes the mode may be linked to one. An address past 32 bits, where a key has no room
+;;;;      for a mode, is linked to no mode's block. And no block with the check in it goes into the file of blocks, which
+;;;;      another process reads.
 
 (in-package :rec)
 
@@ -57,6 +64,14 @@
 (def-ppu-prog *lk-self-v2*
   ((li 6 500) (mtctr 6) (li 3 0) (li 4 2) (b top)
    top  (add 3 3 4) (addi 4 4 3) (bdnz top)
+   done (nop)))
+
+;; 5. A loop that changes its float mode three times a turn: VSCR's NJ to 0 in one turn and to 1 in the next, by the same
+;;    instruction (v0's last word has bit 16, v2's not, and they change places), and FPSCR's RN to 1 and back
+(def-ppu-prog *lk-modes*
+  ((li 6 10) (mtctr 6) (li 3 0) (vspltish 0 1) (vxor 2 2 2)
+   loop (mtvscr 2) (addi 3 3 1) (vor 4 2 2) (vor 2 0 0) (vor 0 4 4) (mtfsfi 7 1) (addi 3 3 2) (mtfsfi 7 0) (addi 3 3 4)
+        (bdnz loop)
    done (nop)))
 
 (declaim (type ppu *lk-a* *lk-b*))
@@ -220,7 +235,83 @@
         (host-newline)
         (when (= s1 0) nil)))
 
-    ;; 5. Code rewrite + rec-reset + re-run
+    ;; 5. One program in two float modes (FPSCR's RN 0 and 1): the second has blocks of its own, made and linked as the
+    ;; first's were. An exit that took the first mode's block for its target would enter fewer
+    (rec-reset)
+    (setq *rec-mode-check* 1)
+    (lk-load *lk-calls* 13)
+    (let ((cold0 0))
+      (declare (type u64 cold0))
+      (host-write-string "two modes: entered")
+      (dotimes (k 4)
+        (lk-init *lk-b*)
+        (setf (ppu-fpscr *lk-b*) (logand k 1))
+        (let* ((e0 (rec-entered))
+               (n (rec-run *lk-b* +none+ 200000))
+               (e (- (rec-entered) e0)))
+          (declare (type u64 e0 e) (type u32 n))
+          (when (= k 0) (setq cold0 e))
+          (unless (and (= n 2505) (= e (if (< k 2) cold0 1))) (setq bad (+ bad 1)))
+          (host-write-string " ") (host-write-udec e)))
+      (host-newline))
+    (when (= (host-arg-byte 0 0) 109)   ; "mode"
+      (lk-init *lk-b*)
+      (setf (ppu-fpscr *lk-b*) 0)
+      (let ((start (rec-slot (rec-mode-key *lk-b*))))
+        (declare (type u32 start))
+        (setf (ppu-fpscr *lk-b*) 1)
+        (setf (aref *rec-entry* (rec-slot (rec-mode-key *lk-b*))) (aref *rec-entry* start))
+        (rec-run *lk-b* +none+ (aref *rec-len* start)))) ; one entry: a block longer than the limit is interpreted
+    ;; the blocks of the start's mode first, as the code segment's are made ahead of the run: an exit linked by its
+    ;; address alone finds them
+    (rec-reset)
+    (lk-load *lk-modes* 15)
+    (dotimes (k 15) (rec-lookup (+ +org+ (* 4 k))))
+    (rec-prelink-resolve-all)
+    (host-write-string "changing mode: entered")
+    (dotimes (k 2)
+      (lk-init *lk-a*)
+      (lk-init *lk-b*)
+      (setf (ppu-fpscr *lk-a*) 0 (ppu-vscr *lk-a*) #x10000 (ppu-fpscr *lk-b*) 0 (ppu-vscr *lk-b*) #x10000)
+      (let* ((na (ppu-run *lk-a* +none+ 200000))
+             (e0 (rec-entered))
+             (nb (rec-run *lk-b* +none+ 200000))
+             (e (- (rec-entered) e0)))
+        (declare (type u32 na nb) (type u64 e0 e))
+        (unless (and (= na nb) (lk-same-p *lk-a* *lk-b*) (= (ppu-fpscr *lk-a*) (ppu-fpscr *lk-b*))
+                     (= (ppu-vscr *lk-a*) (ppu-vscr *lk-b*)))
+          (setq bad (+ bad 1)))
+        (host-write-string " ") (host-write-udec e)))
+    (host-write-string ", r3 ") (host-write-udec (aref (ppu-gpr *lk-b*) 3))
+    (host-newline)
+    ;; an address past 32 bits that would be the block's below them in mode 1, were the mode's bits put beside it
+    (rec-reset)
+    (lk-load *lk-self* 8)
+    (rec-lookup (rec-key-in-mode +org+ 1))
+    (let ((low (rec-new-cell)) (high (rec-new-cell)) (hi #x100000001))
+      (declare (type u32 low high) (type u64 hi))
+      (rec-prelink-static low 1 +org+ 0 1 1 hi)
+      (rec-prelink-static high 1 (+ +org+ #x100000000) 0 1 1 hi)
+      (rec-prelink-resolve-all)
+      (let ((a (aref *rec-cell-to* low)) (b (aref *rec-cell-to* high)))
+        (declare (type u32 a b))
+        (unless (and (/= a 0) (= b 0)) (setq bad (+ bad 1)))
+        (host-write-string "past 32 bits: ") (host-write-string (if (= a 0) "low not linked" "low linked"))
+        (host-write-string (if (= b 0) ", high not linked" ", high linked")) (host-newline)))
+    (host-write-string "blocks for the file:")
+    (dotimes (k 2)
+      (rec-reset)
+      (lk-load *lk-self* 8)
+      (setq *rec-mode-check* k)
+      (rec-aot-cache-begin-record 1 2 3)
+      (rec-lookup (+ +org+ 20))
+      (setq *rec-aot-cache-rec* 0)
+      (unless (= *rec-aot-nrec* (- 1 k)) (setq bad (+ bad 1)))
+      (host-write-string " ") (host-write-udec *rec-aot-nrec*))
+    (host-newline)
+    (setq *rec-mode-check* 0)
+
+    ;; 6. Code rewrite + rec-reset + re-run
     (rec-reset)
     (lk-load *lk-self-v2* 8)
     (lk-init *lk-a*)

@@ -34,9 +34,10 @@
 
 ;;; ---- options ---------------------------------------------------------------------------------
 
-(declaim (type u64 *opt-spu-interp* *opt-spu-lockstep* *opt-quantum* *opt-profile*) (type u32 *opt-watch*))
+(declaim (type u64 *opt-spu-interp* *opt-spu-lockstep* *opt-ppu-mode-check* *opt-quantum* *opt-profile*) (type u32 *opt-watch*))
 (defparameter *opt-spu-interp* 0)
 (defparameter *opt-spu-lockstep* 0)
+(defparameter *opt-ppu-mode-check* 0)
 (defparameter *opt-watch* arg-none)    ; the argument ADDR[,LEN] of --watch
 (declaim (type u64 *opt-flip-log* *opt-line-log*))
 (defparameter *opt-flip-log* 0)
@@ -57,6 +58,8 @@
   (:flag "--spu-interp" *opt-spu-interp* "interpret the SPUs' instructions, the PPU's recompiled (default: both recompiled)")
   (:flag "--spu-lockstep" *opt-spu-lockstep*
          "check every recompiled SPU block against the interpreter, every slot of its state (default: off)")
+  (:flag "--ppu-mode-check" *opt-ppu-mode-check*
+         "stop at a recompiled PPU block entered in another float or vector mode than it was made for (default: off)")
   (:number "--quantum" *opt-quantum* "N" "instructions a thread runs before the next one (default 10000)" :range (1 nil))
   (:setting "--dkey" "DISC_KEY" "KEY" "the disc key: 32 hex digits, or a .dkey file (default: looked for, --keys)")
   (:setting "--keys" "KEYS_DIR" "DIR" "where <image name>.dkey is looked for (default: keys/ beside the image)")
@@ -190,7 +193,8 @@
   ;; a watch sees the PPU's stores only interpreted: recompiled blocks store straight to memory
   (ps3-rec-options (if (or (= *opt-interp* 1) (/= *watch-arg-len* 0)) 0 1)
                    (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1)
-                   (if (= *opt-spu-lockstep* 1) 1 0))
+                   (if (= *opt-spu-lockstep* 1) 1 0)
+                   (if (= *opt-ppu-mode-check* 1) 1 0))
   (unless (= *opt-quantum* 0)                    ; 0: not given
     (setq *sched-quantum* *opt-quantum*)))
 
@@ -237,6 +241,14 @@
                    ((= *opt-spu-interp* 1)
                     "--spu-lockstep checks the recompiled SPU blocks, and --spu-interp leaves none: not run")
                    (t "--spu-lockstep keeps one interpreter copy for every SPU, and this build runs each SPU on a host thread of its own (XSPE_THREADS_HOST=ON): not run"))))
+         -1)
+        ((and (= *opt-ppu-mode-check* 1) (or (= *opt-interp* 1) (/= *opt-watch* arg-none) (= (ps3-rec-built) 0)))
+         (option-error
+           (host-write-string "--ppu-mode-check checks the recompiled PPU blocks, and ")
+           (host-write-string (cond ((= (ps3-rec-built) 0) "this kit has none (XSPE_MACHINE_INTERP=ON)")
+                                    ((= *opt-interp* 1) "--interp leaves none")
+                                    (t "--watch leaves none")))
+           (host-write-string ": not run"))
          -1)
         ((and (= *opt-video-resolution* 2) (= *opt-video-refresh* 0))
          (option-error (host-write-string "--video-resolution 576 is a 50 Hz mode, and --video-refresh 59.94 was given"))

@@ -345,6 +345,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/dag.lisp
     ${PROJECT_SOURCE_DIR}/src/core/flagbits.lisp
     ${PROJECT_SOURCE_DIR}/src/core/flagform.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/modekey.lisp
     ${PROJECT_SOURCE_DIR}/src/core/lanebits.lisp
     ${PROJECT_SOURCE_DIR}/src/core/fpsingle.lisp
     ${PROJECT_SOURCE_DIR}/src/core/crypto/aes.lisp

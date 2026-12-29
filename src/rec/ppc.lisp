@@ -911,6 +911,9 @@
          :link-ctx ,(and hw 'isa.ppc::link-ctx)
          :emit-mem ,(cond (hw 'rec-hw-mem) (gc-mem 'rec-gc-mem) (t nil))
          :prelink-attach ,(and decl t)
+         ;; the LLE keys a block by its physical address too, and a declared machine has a run loop of its own: theirs
+         ;; know the start's mode alone
+         :mode ,(not (or decl hw))
          ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
          :asm (isa.ppc::ppu-explore-asm-entries)))))
 

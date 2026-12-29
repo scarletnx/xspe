@@ -15,6 +15,14 @@
 ;;;;   :control      the state that selects the mode's variants: (slot (field pos width) ...)
 ;;;;   :reset        that state's value under which the kit's own code runs, where the ISA is a host
 ;;;;                 (FLOAT-MODE-WORD sets a mode's fields in it)
+;;;;   :depends      of the registers that the guest's code changes as it runs, the bits that a block's results can depend
+;;;;                 on, for each of the build's modes: ((:hle (slot FIELD ...) ...) (:mle ...) (:lle ...)), a FIELD (name
+;;;;                 pos width), or t for every bit but those that the hardware holds constant (DEFREGS :keep). The rest is
+;;;;                 a don't-care: a block's key has none of it (modekey.lisp). isel plans what reads a mode's field of
+;;;;                 these registers at each of its values, not only at the start's (EVERY-SEED-VALUE)
+;;;;   :stale-at-fault  of the same registers, written as :depends is, the bits that a fault inside a block may show with an
+;;;;                 older operation's value: what a later one of the block overwrites needs no computing, though a load or
+;;;;                 a store stands between. Whatever reads the register itself, and the block's end, find them right
 ;;;;   :rounding     the modes it rounds in: a list of core's keywords (:rne :rna :rtz :rup :rdn), with
 ;;;;                 :field (pos width) and :codes, the keyword of each value of the field, where a
 ;;;;                 control selects it; or one keyword, a mode fixed (PS2 VU :rtz)
@@ -82,6 +90,47 @@
 (defun float-mode-key (isa key &optional name)
   "KEY of ISA's float mode NAME (FLOAT-MODE)"
   (getf (float-mode isa name) key))
+
+(defun float-mode-fault (isa slots)
+  "what is wrong with SLOTS, ((slot field...) ...) of ISA's registers: a slot named twice, or (slot field) for bits that
+   the register has not; nil for nothing"
+  (loop for ((slot . fields) . more) on slots
+        for width = (rf-width (regs-file isa slot))
+        when (assoc slot more :test #'same-name-p) return slot
+        do (loop for f in fields
+                 unless (or (eq f t) (and (<= 0 (second f)) (<= 1 (third f)) (<= (+ (second f) (third f)) width)))
+                   do (return-from float-mode-fault (list slot f)))))
+
+(defun float-mode-bits (isa key mode)
+  "((slot . mask) ...): what KEY of ISA's float mode, a list for each of the build's modes, says for MODE; nil when it isn't
+   declared"
+  (let* ((modes (float-mode-key isa key))
+         (slots (cdr (or (assoc mode modes) (and modes (error "~S's ~S says nothing of ~S" isa key mode)))))
+         (fault (float-mode-fault isa slots)))
+    (when fault (error "~S's ~S for ~S: ~S twice, or no bits of that register" isa key mode fault))
+    (loop for (slot . fields) in slots
+          collect (cons slot
+                        (reduce #'logior
+                                (mapcar (lambda (f)
+                                          (if (eq f t)
+                                              (logandc2 (1- (ash 1 (rf-width (regs-file isa slot)))) (regs-constant isa slot))
+                                              (ash (1- (ash 1 (third f))) (second f))))
+                                        fields))))))
+
+(defun float-mode-depends (isa &optional (mode (getf (find-model 'build nil) :mode :mle)))
+  "((slot . mask) ...): the bits that a block's results can depend on in MODE (:hle, :mle or :lle; the build's, :mle where
+   there is no build), of the registers that ISA's code changes (:depends); nil when none is declared"
+  (float-mode-bits isa :depends mode))
+
+(defun float-mode-stale-at-fault (isa &optional (mode (getf (find-model 'build nil) :mode :mle)))
+  "((slot . mask) ...): the bits that a fault inside a block may show stale in MODE (:stale-at-fault). One that a block's
+   results depend on is an error: the handler's blocks would be found by it"
+  (let ((depends (float-mode-depends isa mode)))
+    (loop for (slot . mask) in (float-mode-bits isa :stale-at-fault mode)
+          for both = (logand mask (or (cdr (assoc slot depends :test #'same-name-p)) 0))
+          unless (zerop both)
+            do (error "~S in ~S: bits #x~X of ~S are both :depends and :stale-at-fault" isa mode both slot)
+          collect (cons slot mask))))
 
 (defun float-mode-default-nan (isa fmt &optional name)
   "the bits of the NaN ISA's mode gives for an invalid operation in FMT, or nil where it declares none"

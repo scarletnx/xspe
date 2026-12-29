@@ -564,7 +564,7 @@
                       (setq *rec-pred-uncond* 1)
                       ok)))))))))
 
-  (defmacro define-rec-emitters (guest &key isa prefix decode plans step native-p of)
+  (defmacro define-rec-emitters (guest &key isa prefix decode plans step native-p of mode)
     "GUEST's emitter context and emitters alone (P-begin, P-native,
      P-native/NAME, P-covered-names; the file's header): what a test that
      writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
@@ -574,8 +574,11 @@
      word, that gives the entry of GUEST's own interpreter for it, which a
      failed check calls (*REC-GEN-STEP*); a guest whose plans have no check
      needs none. OF: ISA is one of several
-     sets on the state (DEFINE-REC-SETS-GUEST, which gives the plist)"
+     sets on the state (DEFINE-REC-SETS-GUEST, which gives the plist). MODE:
+     the blocks' keys hold the guest's mode (merge.lisp); without it the plans
+     are the start mode's alone"
     (let* ((c (guest-context guest))
+           (*rec-mode-p* mode)
            (state (getf c :state))
            (aliases (getf c :aliases))
            (pred (core:find-predicate isa))
@@ -594,7 +597,7 @@
                                *rec-statics*))
             (*rec-note-slots* (union (getf of :note-slots) *rec-note-slots*)))
         (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
-            (rec-guest-emitters guest isa prefix (eval plans) native-p step)
+            (rec-guest-emitters guest isa prefix (if mode (eval plans) (start-mode-plans isa (eval plans))) native-p step)
           `(progn
              ,@(when (and pred (null of))
                  `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
@@ -717,6 +720,79 @@
 (declaim (type u64 *rec-devirt-exits*))
 (defparameter *rec-devirt-exits* 0 "blocks written with a guarded call's two exits (the section's header)")
 
+;;; ---- a guest whose code changes its float mode (DEFINE-REC-GUEST :mode) ------------------------------
+;;; A plan holds at its seeds' values, and a block tests them as it runs (gen.lisp, SEEDED-EMIT): one that finds another
+;;; interprets the instruction. The registers in DEFFLOAT-MODE's :depends have a plan at each value (isel's
+;;; EVERY-SEED-VALUE), and which one a block takes is decided when it is translated, by the mode its key holds
+;;; (block.lisp, REC-KEY-IN-MODE): the values its thread had, against the start's. So a program that never leaves the start's
+;;; mode has the blocks it had, one that does has blocks of its mode, and one that goes to and fro has both. An instruction
+;;; that may change a field of the mode ends its block, with no link: the run loop then finds the next one's key. So does
+;;; one that calls the machine's own code (:hook-p), whose writes no description has. A block's code then has no test of its
+;;; own for what the key holds, and *REC-MODE-CHECK* asks at each block's entry whether that is so.
+;;;   What of the registers the key holds is what :depends has for the build's mode, in the form that REC-MODE-FORM finds
+;;; (merge.lisp).
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *rec-guest-mode* nil "((guest . key-fn) ...): the guests whose blocks' keys hold a mode, and what reads it")
+
+  (defun rec-const-value (x)
+    "the number that X is: one, a named one, or a sum of them; else nil"
+    (cond ((integerp x) x)
+          ((atom x) (and x (symbolp x) (constantp x) (boundp x) (integerp (symbol-value x)) (symbol-value x)))
+          ((member (car x) '(+ - * ash))
+           (let ((args (mapcar #'rec-const-value (cdr x)))) (and (every #'integerp args) (apply (symbol-function (car x)) args))))))
+
+  (defun rec-byte-apart-p (x field)
+    "is X a (byte WIDTH POS) outside FIELD, (slot pos width)?"
+    (let ((width (and (consp x) (eq (car x) 'byte) (rec-const-value (second x)))) (pos (and (consp x) (rec-const-value (third x)))))
+      (and width pos (or (<= (+ width pos) (second field)) (<= (+ (second field) (third field)) pos)))))
+
+  (defun rec-field-kept-p (x field &optional env)
+    "has the value X (its variables' forms in ENV) FIELD's bits, (slot pos width), as the register has them?"
+    (let ((mask (ash (1- (ash 1 (third field))) (second field))))
+      (flet ((kept-p (y) (rec-field-kept-p y field env)))
+        ;; one operand keeps the field, and every other is a number that leaves it alone
+        (flet ((one-kept-p (operands leaves-p)
+                 (some (lambda (y) (and (kept-p y)
+                                        (every (lambda (o) (or (eq o y) (let ((k (rec-const-value o))) (and k (funcall leaves-p k)))))
+                                               operands)))
+                       operands)))
+          (cond ((and (symbolp x) (assoc x env))
+                 (rec-field-kept-p (cdr (assoc x env)) field (cdr (member (assoc x env) env))))
+                ((atom x) nil)
+                (t (case (car x)
+                     ((:rf :slot) (core::same-name-p (second x) (first field)))
+                     (wrap (let ((width (rec-const-value (second x))))
+                             (and width (>= width (+ (second field) (third field))) (kept-p (third x)))))
+                     (dpb (and (rec-byte-apart-p (third x) field) (kept-p (fourth x))))
+                     (if (and (kept-p (third x)) (kept-p (fourth x))))
+                     ((let let*)
+                      (rec-field-kept-p (car (last x)) field
+                                        (let ((inner env)) (dolist (b (second x) inner) (when (consp b) (push (cons (first b) (second b)) inner))))))
+                     (logior (one-kept-p (rest x) (lambda (k) (= (logand k mask) 0))))
+                     (logand (one-kept-p (rest x) (lambda (k) (= (logandc2 mask k) 0))))
+                     (t nil))))))))
+
+  (defun rec-mode-writer-p (insn fields)
+    "may INSN change one of FIELDS, ((slot pos width) ...)? No when each value it writes to a field's register is the
+     register's own with other bits put in"
+    (flet ((field-apart-p (place f)     ; a named field of the register, at a place that is known
+             (multiple-value-bind (width pos) (core:field-position (insn-isa insn) place)
+               (and (integerp width) (integerp pos) (rec-byte-apart-p (list 'byte width pos) f)))))
+      (let ((found nil))
+        (isel::seed-walk (cons 'progn (isel::insn-canon insn)) nil
+                         (lambda (x env)
+                           (when (eq (car x) 'setf)
+                             (loop for (place v) on (cdr x) by #'cddr
+                                   do (dolist (f fields)
+                                        (when (and (consp place) (member (car place) '(:rf :slot :flag))
+                                                   (core::same-name-p (second place) (first f))
+                                                   (if (eq (car place) :flag)
+                                                       (not (field-apart-p place f))
+                                                       (not (rec-field-kept-p v f env))))
+                                          (setq found t)))))))
+        found))))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-devirt-plan (devirt local explore)
     "An address translator can use proven targets on every host. Only generate
@@ -812,7 +888,7 @@
 
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info)
+                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info mode mode-past)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -836,7 +912,9 @@
            (p-abits (or (getf pred-hooks :addr-bits) 32))
            (args (if local '(inst mem pc) '(pc)))
            (decl (if local `(declare (type u32 inst pc) (type ,*lcode-mem-type* mem)) '(declare (type u64 pc))))
-           (base-pc (if (and (not local) p-cwidth) `(ldb (byte ,p-abits 0) pc) 'pc))
+           (base-pc (cond (mode '(rec-key-pc pc))
+                          ((and (not local) p-cwidth) `(ldb (byte ,p-abits 0) pc))
+                          (t 'pc)))
            (at (lambda (k) (if local `(logand (+ pc (* ,ib ,k)) +lcode-addr-mask+) `(wrap 64 (+ ,base-pc (* ,ib ,k))))))
            (word (lambda (a) (if local `(,fetch mem ,a) `(,fetch ,a))))
            (dv (rec-devirt-plan devirt local explore))
@@ -889,7 +967,9 @@
                                          `(if ,call-hook-if (entry-address ,call-hook) 0)
                                          `(entry-address ,call-hook))
                                      0)
-                *rec-blk-devirt* 0 *rec-blk-image* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0 *rec-blk-key-hi* 0
+                *rec-blk-devirt* 0 *rec-blk-image* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0
+                *rec-blk-key-hi* ,(if mode `(logxor pc ,base-pc) 0)
+                *rec-blk-key-past* ,(if mode-past 1 0)
                 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0 *rec-blk-host-addr* 0 *rec-blk-trace* 0 *rec-blk-tr-span* 0
                 *rec-blk-region* 0 *rec-reg-secondary* 0 *rec-reg-cell-imm* 0 *rec-reg-exit-n* 0)
           ,@(when p-cwidth
@@ -1166,7 +1246,11 @@
             (setq *rec-blk-start-pc* ,(if local 'pc base-pc) *rec-loop-body* 0)
             (let ((entry (rec-emit-prologue)) (mask 0) (i 0) (bnat 0) (bfall 0))
               (declare (type u64 mask) (type u32 i bnat bfall))
-              ,@(when id-emit `((when (and (= *rec-blk-trace* 0) (,id-emit pc n)) (setq *rec-blk-idiom* 1))))
+              ,@(when mode
+                  `((when (and (= *rec-mode-check* 1) (= *rec-aot* 0) (= (ash ,base-pc -32) 0))
+                      (rec-emit-fallback ,base-pc 0 (ash *rec-blk-key-hi* -32) (entry-address ,mode)))))
+              ,@(when id-emit `((when (and (= *rec-blk-trace* 0) (,id-emit ,(if mode base-pc 'pc) n))
+                                  (setq *rec-blk-idiom* 1))))
               (let ((taken-jmp 0) (d0 0) (vd0 0) (fp0 0) (reg-ok 0) (end-limit (if (= reg-on 1) reg-br n)))
                 (declare (type u32 taken-jmp vd0 fp0 end-limit) (type u64 d0) (type u8 reg-ok)
                          (ignorable taken-jmp d0 vd0 fp0 reg-ok))
@@ -1261,7 +1345,10 @@
               ,@(when dv '((setq dvw (if (= i n) 1 0))))
               ,@(when tr-fn '((when (= tr-on 1) (when (< i n) (setq tr-end-pc (aref *rec-tr-pc* i))))))
               (setq n i)
-              ,@(let ((no-link (if (and chain no-chain) `(and (> n 0) (,no-chain *rec-insn-word*)) nil)))
+              ,@(let ((no-link (cond ((not (and chain no-chain)) nil)
+                                     ;; every mode has the block past 32 bits (REC-KEY-IN-MODE), and its next one is of one
+                                     (mode `(or (/= (ash ,base-pc -32) 0) (and (> n 0) (,no-chain *rec-insn-word*))))
+                                     (t `(and (> n 0) (,no-chain *rec-insn-word*))))))
                   (if explore
                       `((rec-explore-mark n)
                         (let ((cell ,(if chain
@@ -1421,6 +1508,9 @@
                                    '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*)
                                    '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
                     (declare (type u32 slot))
+                    ,@(when mode
+                        '((when (and (/= slot +rec-no-room+) (/= *rec-blk-key-hi* 0))
+                            (rec-key-mode-seen (ash *rec-blk-key-hi* -32)))))
                     ,@(unless local
                         '((setq *rec-native* (+ *rec-native* *rec-comp-native*)
                                 *rec-fallback* (+ *rec-fallback* *rec-comp-fallback*))))
@@ -1428,11 +1518,11 @@
                         `((when (and (/= slot +rec-no-room+) (= *rec-blk-need-cell* 1) (> *rec-blk-exit-n* 0))
                             (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
                                                 ,(if (rec-i386-p) 1 '(if (= *rec-blk-known* 1) 1 2))
-                                                ,(if prelink-attach 1 0)))
+                                                ,(if prelink-attach 1 0) ,@(and mode '(*rec-blk-key-hi*))))
                           ,@(unless (rec-i386-p)
                               `((when (and (/= slot +rec-no-room+) (= *rec-blk-region* 1) (/= reg-cell +code-full+) (> *rec-reg-exit-n* 0))
                                   (rec-prelink-static reg-cell *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
-                                                      2 ,(if prelink-attach 1 0)))))))
+                                                      2 ,(if prelink-attach 1 0) ,@(and mode '(*rec-blk-key-hi*))))))))
                     ,@(when (and chain (not local) (not (rec-i386-p)))
                         '((when (and (/= slot +rec-no-room+) (= *rec-blk-region* 1))
                             (setq *rec-regions* (+ *rec-regions* 1)))))
@@ -1553,12 +1643,12 @@
                                 (declare (type u32 s r gen) (type u8 cause))
                                 (host-rec-unlock)
                                 (if (= r +rec-no-room+) (rec-room gen cause) (return r))))
-                            (let ((gen0 (host-code-resets)) (place (rec-making pc)))
+                            (let ((gen0 (host-code-resets)) (place (rec-making ,base-pc)))
                               (declare (type u32 gen0) (type u64 place))
                               (,compile pc)
                               (rec-lock)
                               ;; dropped since, or its code written over meanwhile (rec-made): once more
-                              (let* ((old (= (rec-made pc place) 1))
+                              (let* ((old (= (rec-made ,base-pc place) 1))
                                      (stale (or old (/= (host-code-resets) gen0)))
                                      (s (if stale 0 (rec-slot pc)))
                                      (r (cond (stale +rec-no-room+)
@@ -1573,14 +1663,15 @@
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
-                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p prelink-attach)
+                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p prelink-attach mode)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
    or local table: an exit after a native branch whose cells name other blocks looks its pc up in the table
    from its own code and goes on (hosts.lisp, the table probe; lcode.lisp, the fast-table probe), as the run
    loop would. NO-PROBE-IN-P (:local only): runtime predicate on a block's last instruction word; blocks where
-   it holds are marked noprobe so links and probes never enter them"
+   it holds are marked noprobe so links and probes never enter them. MODE: its code changes its float mode, which its
+   blocks' keys hold (REC-MODE-FIELDS)"
   (unless (member table '(:address :local))
     (error "define-rec-guest: ~S's :table is ~S, not :address or :local" guest table))
   (when (and probe (not chain))
@@ -1597,12 +1688,20 @@
          (native (funcall n "NATIVE"))
          (ends (funcall n "ENDS-BLOCK-P"))
          (hook (funcall n "HOOK-P"))
-         (no-chain (and no-chain-p (funcall n "NO-CHAIN-P")))
          (step-address (funcall n "STEP-ADDRESS"))
          (translate (funcall n "TRANSLATE"))
          (lookup (funcall n "LOOKUP"))
          (cprefix (string-downcase (substitute #\_ #\- (symbol-name prefix))))
          (insns (isa-insn-list isa))
+         ;; what a block's key has of the registers, by runs of bits: an instruction that may change one ends its block
+         (fields (and mode (rec-mode-runs isa)))
+         (mode-key (and fields (funcall n "MODE-KEY"))) (mode-now (and fields (funcall n "MODE-NOW")))
+         (mode-check (and fields (funcall n "MODE-CHECK")))
+         (ends-block-p (if fields (lambda (i) (or (rec-mode-writer-p i fields) (funcall ends-block-p i))) ends-block-p))
+         (no-chain-p (if fields
+                         (lambda (i) (or (rec-mode-writer-p i fields) (funcall hook-p i) (and no-chain-p (funcall no-chain-p i))))
+                         no-chain-p))
+         (no-chain (and no-chain-p (funcall n "NO-CHAIN-P")))
          (ib (or (and (integerp (getf c :insn-bytes)) (getf c :insn-bytes))
                  (isel::guest-insn-bytes isa)))
          (declared (cdr (assoc guest *rec-guest-devirt*)))
@@ -1622,6 +1721,10 @@
                              :carried-width (and carried (getf carried :width))
                              :addr-bits (or (getf (find-control state) :addr-width) 32)))))
     (setq *rec-guest-hooked* (acons guest (and (some (lambda (i) (funcall hook-p i)) insns) t) *rec-guest-hooked*))
+    (when mode-key
+      (when (or (not (eq table :address)) keyed pred)
+        (error "define-rec-guest: ~S's :mode ~S needs the address table with no other key" guest fields))
+      (setq *rec-guest-mode* (acons guest mode-key *rec-guest-mode*)))
     (unless (integerp ib)
       (error "define-rec-guest: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" guest (getf c :insn-bytes)))
     (let ((wt (rec-word-type guest ib))
@@ -1634,7 +1737,7 @@
           (rec-trace-classify-info isa state ib ends-block-p)))
     (flet ((step-name (i) (rec-guest-name prefix (format nil "STEP/~A" (symbol-name (insn-name i))))))
       `(progn
-         (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans
+         (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans :mode ,(and mode-key t)
            :step (,step-address insn))
          ,@(when auto-fold
              `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
@@ -1645,6 +1748,32 @@
                  (case (,decode insn)
                    ,@tr-cases
                    (t 0)))))
+         ,@(when mode-key
+             `((defun ,mode-now (cpu)
+                 "the mode that the thread has (REC-MODE-FORM)"
+                 (declare (type ,state cpu))
+                 ,(labels ((read (x) (cond ((atom x) x)
+                                           ((eq (car x) :slot) `(,(core::rf-slot (core::regs-file isa (second x))) cpu))
+                                           (t (mapcar #'read x)))))
+                    (read (rec-mode-form isa))))
+               (defun ,mode-key (cpu)
+                 "the key of the block at pc in the mode that the thread has"
+                 (declare (type ,state cpu))
+                 (rec-key-in-mode ,(rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest) (,mode-now cpu)))
+               (define-entry ,mode-check ,(format nil "~A_mode_check" cprefix) (cpu mode)
+                 "with *REC-MODE-CHECK* each block's first act: its code holds for MODE alone, its key's -> false, or the run ends"
+                 (declare (type ,state cpu) (type u32 mode))
+                 (let* ((now (,mode-now cpu)) (other (/= now mode)))
+                   (declare (type u32 now))
+                   (when other
+                     (host-console-error 1)
+                     (host-write-string "rec: the block at ")
+                     (host-write-hex ,(rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest) 8)
+                     (host-write-string " was made for mode ") (host-write-hex mode 8)
+                     (host-write-string " and entered in mode ") (host-write-hex now 8) (host-newline)
+                     (host-console-error 0)
+                     (host-exit-status 3))
+                   other))))
          (defun ,ends (insn)
            (declare (type ,wt insn))
            ,(let ((always nil) (guarded nil))
@@ -1706,7 +1835,8 @@
                                  probe keyed step-pos
                                  (if link-ctx `(slot-offset ,state ,link-ctx) -1)
                                  emit-mem no-probe-in-p prelink-attach
-                                 (and tr-cases (list tr-kind tr-link wt)))
+                                 (and tr-cases (list tr-kind tr-link wt)) mode-check
+                                 (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32)))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
@@ -1918,6 +2048,8 @@
          (npc (rec-guest-place (getf (find-control state) :npc) "npc (DEFCONTROL :npc)" guest))
          (exc (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" guest))
          (hooked (assoc guest *rec-guest-hooked*))
+         (mode (cdr (assoc guest *rec-guest-mode*)))
+         (key-fn (or key-fn mode))
          (key-expr (if key-fn `(,key-fn cpu) 'pc))
          (post-key-expr (if key-fn `(,key-fn cpu) pc))
          (none #xFFFFFFFFFFFFFFFF)
@@ -2026,7 +2158,7 @@
            (when (and (/= cell +code-full+) (= pc (host-rec-pending-pc)) (= (host-rec-pending-gen) *rec-gen*)
                       (> (aref *rec-len* slot) 0)
                       ,@(when (cdr hooked) '((= (aref *rec-hook* slot) 0))))
-             (host-code-link cell (aref *rec-entry* slot) pc (aref *rec-len* slot))))
+             (host-code-link cell (aref *rec-entry* slot) ,(if mode '(rec-key-pc pc) 'pc) (aref *rec-len* slot))))
          (host-rec-pending-set +code-full+ 0 0)
          nil)
 
@@ -2174,21 +2306,23 @@
                  (return (+ *ref-chain-total* n)))
                (setq *ref-chain-total* (+ *ref-chain-total* n) *ref-chain-left* (- *ref-chain-left* n)
                      *ref-chain-native* (+ *ref-chain-native* native))
+               ;; a block with no link ends the chain
+               (when (= (aref *rec-cell* slot) +code-full+) (return *ref-chain-total*))
                (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell))
-                      (pc ,pc) (key ,key-expr))
+                      (pc ,pc) (key ,key-expr) (at ,(if mode '(rec-key-pc key) 'key))) ; a cell holds the address alone
                  (declare (ignorable pc))
                  (cond
                    ((= e 0) (setq *ref-chain-last* cell) (return *ref-chain-total*))
-                   ((= (aref *ref-link-pc* cell) key)
+                   ((= (aref *ref-link-pc* cell) at)
                     (if (<= (aref *ref-link-len* cell) *ref-chain-left*)
                         (setq slot (rec-slot key))
                         (progn (setq *ref-chain-last* cell) (return *ref-chain-total*))))
                    ,@(unless (rec-i386-p)
                        `((t (let* ((c1 (+ cell 1)) (e1 (aref *ref-link-entry* c1)))
-                              (cond ((and (/= e1 0) (= (aref *ref-link-pc* c1) key) (<= (aref *ref-link-len* c1) *ref-chain-left*))
+                              (cond ((and (/= e1 0) (= (aref *ref-link-pc* c1) at) (<= (aref *ref-link-len* c1) *ref-chain-left*))
                                      (setq slot (rec-slot key)))
                                     ;; both ways name other blocks: the table probe, where the exit has one
-                                    ((and (/= e1 0) (/= (aref *ref-link-pc* c1) key)
+                                    ((and (/= e1 0) (/= (aref *ref-link-pc* c1) at)
                                           (/= (rec-reference-probe cell key) +code-full+))
                                      (setq slot (rec-slot key)))
                                     (t (setq *ref-chain-last* c1) (return *ref-chain-total*)))))))

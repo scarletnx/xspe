@@ -76,6 +76,7 @@ if(xspe_rec_pairs)
     endif()
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/gen.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/merge.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen${xspe_rec_family}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp
@@ -138,7 +139,7 @@ if(XSPE_REC_SPU)
     set(XSPE_REC_SECOND rec-spu)
     set(XSPE_REC_SECOND_ISA ${XSPE_SPU})
     set(XSPE_REC_SECOND_ISEL ${XSPE_ISEL_CELLVEC})
-    foreach(f package ../isa/spu/abi emitspu spujobs spuguest genspu regmap spumap hosts emit spurun vec space gen spurungen spuunit)
+    foreach(f package ../isa/spu/abi emitspu spujobs spuguest genspu regmap spumap hosts emit spurun vec space gen merge spurungen spuunit)
         list(APPEND XSPE_REC_SECOND_LISP ${CMAKE_CURRENT_LIST_DIR}/${f}.lisp)
     endforeach()
 endif()
