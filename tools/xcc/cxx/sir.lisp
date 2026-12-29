@@ -59,7 +59,7 @@
   +bi-rotl+ +bi-rotr+ +bi-addc+ +bi-subc+
   +bi-pause+ +bi-fence+ +bi-vec-movemask+ +bi-vec-shuffle+ +bi-vec-maddwd+ +bi-vec-mulhi+
   +bi-vec-shift-imm+ +bi-vec-pack+ +bi-vec-unpack+ +bi-vec-pshuf+ +bi-vec-byteshift+ +bi-vec-set+ +bi-vec-undef+
-  +bi-vec-sha256+ +bi-crc32+
+  +bi-vec-sha256+ +bi-vec-ptest+ +bi-crc32+
   +bi-math-base+)
 
 ;; Single source of truth for standard C99 libm __builtin_* math functions:

@@ -4256,5 +4256,29 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch30 expected exit 42, got ${st}")
         endif()
+
+        # 47. Batch 31: portable vector ptest builtins (__builtin_ia32_ptestz/c/nzc 128 & 256)
+        file(WRITE "${OUT}/cxx_batch31.cpp" [=[
+typedef long long v4di __attribute__((vector_size(32)));
+int main() {
+    v4di a = { 0, 0, 0, 0 };
+    v4di b = { 1, 2, 3, 4 };
+    v4di c = { 1, 0, 0, 0 };
+    int r = 0;
+    if (__builtin_ia32_ptestz256(a, b)) r += 10;     // (0 & b) == 0 -> 1
+    if (!__builtin_ia32_ptestz256(c, b)) r += 10;    // (c & b) != 0 -> 0
+    if (__builtin_ia32_ptestc256(b, c)) r += 11;     // (~b & c) == 0 -> 1
+    if (__builtin_ia32_ptestnzc256(c, b)) r += 11;   // (c & b) != 0 && (~c & b) != 0 -> 1
+    return r; // 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch31.o"
+                        "${OUT}/cxx_batch31.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch31.o"
+                        -o "${OUT}/cxx_batch31" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch31" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch31 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

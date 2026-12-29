@@ -1730,6 +1730,16 @@
       "__builtin_ia32_movmskps" "__builtin_ia32_movmskpd"
       "__builtin_ia32_movmskps256" "__builtin_ia32_movmskpd256")
      (x-builtin +bi-vec-movemask+ (t-int) args nargs))
+    (("__builtin_ia32_ptestz128" "__builtin_ia32_ptestz256"
+      "__builtin_ia32_ptestc128" "__builtin_ia32_ptestc256"
+      "__builtin_ia32_ptestnzc128" "__builtin_ia32_ptestnzc256")
+     (let ((bx (x-builtin +bi-vec-ptest+ (t-int) args nargs))
+           (mode (cond ((or (name-is sym "__builtin_ia32_ptestc128") (name-is sym "__builtin_ia32_ptestc256")) 1)
+                       ((or (name-is sym "__builtin_ia32_ptestnzc128") (name-is sym "__builtin_ia32_ptestnzc256")) 2)
+                       (t 0))))
+       (declare (type (unsigned-byte 32) bx mode))
+       (setf (aref *x-b* bx) mode)
+       bx))
     (("__builtin_ia32_pmaddwd128")
      (x-builtin +bi-vec-maddwd+ (vector-of (t-int) 4) args nargs))
     (("__builtin_ia32_pmulhw128" "__builtin_ia32_pmulhuw128")
