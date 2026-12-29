@@ -1,6 +1,6 @@
-random graphs: 547 the same number, 0 different; refused: 14 kind 21 range 18 sign
-near the limit: 491 the same number, 0 different; refused: 14 kind 80 range 15 sign
-on words of 32 bits: 525 the same number, 0 different; refused: 55 kind 15 range 5 sign
+random graphs: 562 the same number, 0 different; refused: 2 kind 18 range 18 sign
+near the limit: 493 the same number, 0 different; refused: 2 kind 87 range 18 sign
+on words of 32 bits: 532 the same number, 0 different; refused: 55 kind 10 range 3 sign
 a sum of 2^24: :same
 a sum of 2^24 + 1: (:range "add")
 a difference down to -2^24: :same
@@ -19,8 +19,13 @@ a table of 8 entries in a constant: :same
 below without a sign, a number below zero: :same
 both below zero: :same
 a mask by a number: :same
-one of more than 8 bits: (:kind "and")
+one of more than 8 bits: :same
 one of 10 bits, 8 of them always there: :same
+one of 10 bits by a mask that nothing is known of: :same
+or, all 24 bits: :same
+exclusive or, all 24 bits: :same
+and, both below zero: (:kind "and")
+or, one of them below zero: :same
 or, with bits that are always there: :same
 exclusive or, each with bits that are always there: :same
 turned by a number of two bits: :same
@@ -61,9 +66,10 @@ a product of 40 bits, of which 32 are grv's: (:range "mul")
 either, with eight bits in common: :same
 both: :same
 one of the two: :same
-either, with nine: (:kind "input")
+either, with nine: :same
+one of the two, with twelve: :same
 two words joined at a byte that a number says, their bits 7 to 11: :same
-their low 24 bits: (:kind "input")
+their low 24 bits: :same
 a bit that one of 32 numbers says, of either: (:kind "input")
 one of eight, high in the word: :same
 one of eight, moved up: :same
