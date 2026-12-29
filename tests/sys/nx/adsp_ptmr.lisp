@@ -177,4 +177,25 @@
                       (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil)))
                (progn (dev-dma-write32 (+ l1 (* 4 #x101)) (logior #x80300000 (ash 1 10) 2))
                       (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil))))
-         '((0 5) (#x80300040 0))))
+         '((0 5) (#x80300040 0)))
+  (dev-dma-write32 (+ l1 (* 4 #x101)) 0)
+  (check "mmu tlb: a section stays over writes of TTBR0, TTBR1, TTBCR and SCTLR"
+         (loop for (key . value) in (list (cons #x0200 l1) (cons #x0201 0) (cons #x0202 0)
+                                          (cons #x0100 (aref cp +cp15-control+)))
+               do (isa.a32::arm-cp15-write *adsp* key value)
+               collect (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil)))
+         '((#x80300040 0) (#x80300040 0) (#x80300040 0) (#x80300040 0)))
+  (check "mmu tlb: and over a load of a save state, which has it"
+         (list (progn (adsp-wait-drop) (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x10100040 nil nil)))
+               (member 'sys.nx.adsp::*adsp-tlb* core:*ctil-state-run*))
+         '((#x80300040 0) nil))
+  ;; a supersection at 3000_0000h, read through its second MiB, invalidated by an address in its fifth
+  (dotimes (k 16)
+    (dev-dma-write32 (+ l1 (* 4 (+ #x300 k))) (logior #x81000000 (ash 1 18) (ash 1 10) 2)))
+  (sys.nx.adsp::adsp-mmu-translate #x30100040 nil nil)
+  (dotimes (k 16) (dev-dma-write32 (+ l1 (* 4 (+ #x300 k))) 0))
+  (check "mmu tlb: a supersection goes by any address in it"
+         (list (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x30100040 nil nil))
+               (progn (isa.a32::arm-cp15-written *adsp* #x0871 #x30400000)
+                      (multiple-value-list (sys.nx.adsp::adsp-mmu-translate #x30100040 nil nil))))
+         '((#x81100040 0) (0 5))))

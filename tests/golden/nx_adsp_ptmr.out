@@ -18,4 +18,7 @@ ok mmu translate: AP=010 allows kernel write and user read, faults user write
 ok mmu translate: AP=101 allows kernel read, faults user read and kernel write
 ok mmu tlb: a section stays until its invalidation by MVA, then the table is walked
 ok mmu tlb: TLBIALL drops every section; a fault is not held
+ok mmu tlb: a section stays over writes of TTBR0, TTBR1, TTBCR and SCTLR
+ok mmu tlb: and over a load of a save state, which has it
+ok mmu tlb: a supersection goes by any address in it
 [exit 0]
