@@ -61,7 +61,9 @@
 (defparameter *adsp-mmu-said* 0)
 (defparameter *adsp-rom-said* 0)
 (declaim (type (simple-array (unsigned-byte 32) (4096)) *adsp-tlb*))
-;; the section descriptor held for each MiB of virtual addresses, 0 none
+;; the section descriptor held for each MiB of virtual addresses, 0 none. A write of SCTLR, TTBR0, TTBR1 or TTBCR
+;; leaves it (the maintenance is the program's, [ARMARM7] *(unverified: from memory)*), and a save state has it: the
+;; firmware runs from a held section while the table under it is empty
 (defparameter *adsp-tlb* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *adsp-ptmr-div* 0)   ; the instructions since the private timer's last tick
 (defparameter *adsp-gtmr-div* 0)
@@ -81,12 +83,15 @@
   nil)
 
 (defun adsp-tlb-drop (va)
-  "the translation held for VA goes: a supersection's from each of its sixteen places"
+  "the translation held for VA goes: a supersection's from each of its sixteen places, whichever of them were read"
   (declare (type u32 va))
   (let ((i (ldb (byte 12 20) va)))
-    (if (logbitp 18 (aref *adsp-tlb* i))
-        (dotimes (k 16) (setf (aref *adsp-tlb* (logior (logand i #xFF0) k)) 0))
-        (setf (aref *adsp-tlb* i) 0)))
+    (declare (type u32 i))
+    (setf (aref *adsp-tlb* i) 0)
+    (dotimes (k 16)
+      (let ((j (logior (logand i #xFF0) k)))
+        (declare (type u32 j))
+        (when (logbitp 18 (aref *adsp-tlb* j)) (setf (aref *adsp-tlb* j) 0)))))
   nil)
 
 (defun adsp-reset ()
