@@ -1594,6 +1594,7 @@ xspe_eval_test(isel_sm53ldg ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LI
 # with the build model of an lle build, whose misaligned LDG faults
 xspe_eval_test(isel_sm53ldg_lle ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/nvsass/sm53_llemodel.lisp ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53ldg_lle.lisp)
+xspe_eval_test(isel_sm53soft ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53soft.lisp)
 xspe_eval_test(isel_sm53quad ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53quad.lisp)
 xspe_eval_test(isel_sm53fset ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53fset.lisp)
 # the translator's cover on grv: which uint operands each kind reads past their low 32 bits (core's LOW-BITS-ONLY-P), and
