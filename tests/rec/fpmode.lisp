@@ -82,6 +82,38 @@
                              (fp-op 'isa.x86::addps.xmm.xmm/m128
                                     '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
                  nil))
+     ;; absdb: two trapped ones that leave for different code, the one of RB = 5 for the last (mulps), the seeded one
+     ;; behind it for its next case (subps), which tests no seed and so is for that one's leaves alone
+     (list 'isa.spu::absdb
+           (list 1 '((= isa.spu::rb 5) (host-mode :reset))
+                 (list (cons '(:trap :v128)
+                             (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
+                       (cons '(:gpr isa.spu::rt)
+                             (fp-op 'isa.x86::addps.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
+                 nil)
+           (list 2 '((seed isa.spu::fpscr 104 2 0) (host-mode :reset))
+                 (list (cons '(:trap :v128)
+                             (fp-op 'isa.x86::pcmpeqd.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
+                       (cons '(:gpr isa.spu::rt)
+                             (fp-op 'isa.x86::addps.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
+                 nil)
+           (list 3 '((seed isa.spu::fpscr 104 2 0) (host-mode :reset))
+                 (list (cons '(:trap :v128)
+                             (fp-op 'isa.x86::pcmpgtd.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::ra))))
+                       (cons '(:gpr isa.spu::rt)
+                             (fp-op 'isa.x86::subps.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
+                 nil)
+           (list 4 '((host-mode :reset))
+                 (list (cons '(:gpr isa.spu::rt)
+                             (fp-op 'isa.x86::mulps.xmm.xmm/m128
+                                    '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))))
+                 nil))
      ;; fi: unknown host-mode guard falls through cleanly to second (host-mode :any) variant
      (list 'isa.spu::fi
            (list 1 '((host-mode :nonexistent-mode))
@@ -231,6 +263,7 @@
 (defconstant +op-dfa+    #x2CC)
 (defconstant +op-dfs+    #x2CD)
 (defconstant +op-dfm+    #x2CE)
+(defconstant +op-absdb+  #x053)
 (defconstant +op-fscrrd+ #x398)
 
 (defparameter *cpu* (make-spu))
@@ -563,6 +596,34 @@
                   "exec tested reset-mode plan"))))
   nil)
 
+(defun check-next-case ()
+  "[absdb r3,r1,RB], RB 2 and 5, the check failed or not, the seed held or not: which of the plans wrote r3. One of RB = 5
+   tests no seed, and what it leaves goes to the last plan whether the seed holds or not"
+  (dotimes (k 8)
+    (let ((rb (if (logbitp 0 k) 5 2)) (leaves (logand (ash k -1) 1)) (miss (ash k -2)))
+      (declare (type u32 rb leaves miss))
+      (setf (aref *insns* 0) (make-spu-rr +op-absdb+ rb 1 3))
+      (compile-block 1 -1)
+      (let ((code-entry (+ (host-code-commit *rec-code* *blk-tot*) *blk-entry*)))
+        (declare (type u32 code-entry))
+        (setq *interp-calls* 0)
+        (setf (spu-fpscr *cpu*) (if (= miss 1) (ash (the u128 1) 104) 0)
+              (aref (spu-gpr *cpu*) 1) (pack4 #x40000000 2 3 4)
+              (aref (spu-gpr *cpu*) rb) (pack4 #x3F800000 5 6 (if (= leaves 1) 4 7)))
+        (let* ((ran (host-code-run code-entry *cpu*))
+               (r3 (fp-lane (aref (spu-gpr *cpu*) 3) 0))
+               (interp (if (and (= rb 2) (= miss 1)) 1 0))
+               (want (cond ((= interp 1) #x55667788) ((= leaves 0) #x40400000) ((= rb 5) #x40000000) (t #x3F800000))))
+          (declare (type u32 ran r3 interp want))
+          (host-write-string "next case, rb=") (host-write-dec rb)
+          (host-write-string (if (= leaves 1) " leaves" " stays")) (host-write-string (if (= miss 1) ", seed missed" ", seed held"))
+          (host-write-string ": ran=") (host-write-dec ran)
+          (host-write-string " calls=") (host-write-dec *interp-calls*)
+          (host-write-string " r3=") (host-write-hex r3 8) (host-newline)
+          (fp-check (and (= ran 1) (= *interp-calls* interp) (= r3 want)) "next case of another variant")))))
+  (setf (spu-fpscr *cpu*) 0)
+  nil)
+
 (define-entry main "main" ()
   (host-code-reset)
   (check-chain-deltas)
@@ -581,6 +642,7 @@
   (check-tested +op-dfs+ 0 "seeded two tests")
   (check-tested +op-dfm+ 1 "a trap condition")
   (check-tested +op-dfm+ 0 "a trap condition")
+  (check-next-case)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   *fails*)
 #-ctil (main)
