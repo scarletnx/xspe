@@ -241,12 +241,15 @@
     #:net-poll-add #:net-poll #:*net-raw-lost* #:net-raw-p
     ;; SWF containers (swf.lisp)
     #:swf-parse #:swf-tag-at #:*swf-end*
+    #:swf-hdr #:+swf-hdr-size+ #:swf-hdr-sig0 #:swf-hdr-sig1 #:swf-hdr-sig2 #:swf-hdr-ver #:swf-hdr-flen
+    #:swf-hdr-zero #:write-swf-hdr
+    #:swf-ix #:+swf-ix-size+ #:swf-ix-zero #:write-swf-ix
     #:swf-ix-ver #:swf-ix-comp #:swf-ix-flen #:swf-ix-body #:swf-ix-blen
     #:swf-ix-xmin #:swf-ix-xmax #:swf-ix-ymin #:swf-ix-ymax #:swf-ix-fps #:swf-ix-frames
     #:swf-ix-attrs #:swf-ix-bg #:swf-ix-has-bg #:swf-ix-avm1-ea #:swf-ix-avm1-len #:swf-ix-avm1-cnt
     #:swf-ix-abc-ea #:swf-ix-abc-len #:swf-ix-abc-flags #:swf-ix-abc-cnt
     #:swf-ix-sym-ea #:swf-ix-sym-len #:swf-ix-shows #:swf-ix-ntags #:swf-ix-tags #:swf-ix-size
-    #:swf-tag-size #:swf-t-type #:swf-t-ea #:swf-t-len
+    #:swf-tag #:+swf-tag-size+ #:swf-tag-size #:swf-t-zero #:write-swf-tag #:swf-t-type #:swf-t-ea #:swf-t-len
     #:swf-tag-end #:swf-tag-show-frame #:swf-tag-set-bg #:swf-tag-do-action #:swf-tag-do-init-action
     #:swf-tag-file-attrs #:swf-tag-do-abc-old #:swf-tag-symbol-class #:swf-tag-do-abc
     ;; ABC bytecode files (abc.lisp)

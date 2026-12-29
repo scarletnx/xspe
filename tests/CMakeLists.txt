@@ -608,6 +608,12 @@ add_test(NAME core_call_err_write
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_call_err_write.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/callerr_write.lisp)
 set_tests_properties(core_call_err_write PROPERTIES WILL_FAIL FALSE
     PASS_REGULAR_EXPRESSION "DEFCALL BAD-WRITE: its body writes slot box of ecall3 \\(through ecall3-push\\), which its declaration does not name \\(it names :channels :write \\(CNT\\)")
+# fixed-layout guest/wire structures and bitfields (DEFMEM-STRUCT, src/core/mem.lisp)
+xspe_eval_test(core_mem_struct ${XSPE_CORE} ${xspe_tests}/core/mem_struct.lisp ${xspe_tests}/core/run.lisp)
+add_test(NAME core_mem_struct_err
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_mem_struct_err.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/mem_struct_err.lisp)
+set_tests_properties(core_mem_struct_err PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "DEFMEM-STRUCT BAD-UNALIGNED-BF: bitfields do not end on a byte boundary \\(3 bits; add \\(:pad-bits 5\\)\\)")
 xspe_eval_test(core_vecmem ${XSPE_CORE} ${xspe_tests}/core/vecmem.lisp)
 xspe_eval_test(core_wmem ${XSPE_CORE} ${xspe_tests}/core/wmem.lisp ${xspe_tests}/core/run.lisp)
 # two views of the same pages of the flat memory (src/core/mem.lisp, HOST-FMEM-ALIAS): the reference
@@ -2295,6 +2301,7 @@ add_test(NAME lower_gcnames
 xspe_lower_test(toy ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/toy.lisp)
 xspe_lower_test(vec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/vec.lisp)
 xspe_lower_test(deepif ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/deepif.lisp)
+xspe_lower_test(mem_struct ${XSPE_CORE} ${xspe_tests}/core/mem_struct.lisp)
 xspe_lower_test(wmem ${XSPE_CORE} ${xspe_tests}/core/wmem.lisp)
 # the same on the unix resolute: a memory with no file behind it, mapped at both places
 xspe_lower_test(fmalias ${XSPE_CORE} ${xspe_tests}/core/fmalias.lisp)
