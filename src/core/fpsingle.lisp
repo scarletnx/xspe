@@ -113,43 +113,53 @@
         (ffma `(or (/= (logand ,(car (third args)) #x60000000) 0)
                    (and (or ,(zero (first args)) ,(zero (second args))) ,(zero (third args))))))))
 
-  (defun mode-ordinary-writes (writes isa tiles)
-    "WRITES, an instruction's ((place . value) ...) one of which is a lane map of singles each computed as one
-     operation in doubles in ISA's mode, as they are where every lane is ordinary, on the host's operation of TILES,
-     a mode's: that value, the exceptions' register left out (none is raised), and the (:trap) write, by lanes all
-     ones where one is not ordinary; nil for other writes.
-     Ordinary: the result under the greatest single, so no operand has the exponent 255 (the host's infinity or NaN
-     is one of the result too) and none overflows; where the instruction keeps flags also no operand a denormal and
-     no result flushed"
-    (let* ((slot (getf (float-mode-key isa :exceptions) :slot)) (rm (float-mode-key isa :rounding))
+  (defun mode-leave-tests (op args params r flags)
+    "why a lane of OP of ARGS, singles of PARAMS, with the host's result R is not ordinary: ((REASON test ...) ...), one
+     test true. :large, the result at the greatest single or past it, so an operand of the exponent 255 too (the host's
+     infinity or NaN is one of the result) and what overflows; and where the instruction keeps FLAGS :denormal, an
+     operand is one, and :small, a result flushed"
+    (let ((mag `(logand ,r #x7FFFFFFF)))
+      `((:large (<= #x7F7FFFFF ,mag))
+        ,@(when flags
+            `((:denormal ,@(mapcar (lambda (p) `(and (/= (logand ,p #x7FFFFFFF) 0) (= (logand ,p #x7F800000) 0))) params))
+              (:small (and (= ,mag 0) (not ,(mode-exact-zero op args)))))))))
+
+  (defun mode-lane-map (writes isa)
+    "WRITES, an instruction's ((place . value) ...), where one is a lane map of singles each computed as one operation
+     in doubles in ISA's mode and no other but the exceptions' register's -> (place op args params vectors flags),
+     FLAGS true where it writes that register; nil for other writes"
+    (let* ((slot (getf (float-mode-key isa :exceptions) :slot))
            (flags (find-if (lambda (w) (and slot (eq (caar w) :slot) (same-name-p (second (car w)) slot))) writes))
            (values (remove flags writes)) (w (first values)) (x (cdr w)))
       (when (and (= (length values) 1) (consp x) (eq (car x) 'vmap) (eql (second x) 32)
                  (consp (third x)) (eq (car (third x)) 'lambda))
         (destructuring-bind (params body) (cdr (third x))
-          (let* ((core (mode-lane-core body params rm)) (op (first core)) (args (rest core))
-                 (value (and core (member op '(fadd fsub fmul ffma)) (mode-lane-value op args tiles rm))))
-            (when value
-              (let* ((vecs (cdddr x)) (r (gensym "R")) (z (gensym "Z"))
-                     (raw `(vmap 32 (lambda ,params ,value) ,@vecs))
-                     ;; a zero of either sign is the guest's one zero: the sum with +0, which the mode's rounding keeps +0
-                     (sum (and (eq (float-mode-key isa :zero) :positive)
-                               (mode-lane-value 'fadd (list (list r) (list z)) tiles rm)))
-                     (result (cond ((not (eq (float-mode-key isa :zero) :positive)) raw)
-                                   (sum `(vmap 32 (lambda (,r ,z) ,sum) ,raw 0))))
-                     (mag `(logand ,r #x7FFFFFFF)))
-                (when result
-                  (list (cons (car w) result)
-                        (cons '(:trap)
-                              `(vmap 32 (lambda (,@params ,r)
-                                          (if (or (<= #x7F7FFFFF ,mag)
-                                                  ,@(when flags
-                                                      `(,@(mapcar (lambda (p) `(and (/= (logand ,p #x7FFFFFFF) 0)
-                                                                                    (= (logand ,p #x7F800000) 0)))
-                                                                  params)
-                                                        (and (= ,mag 0) (not ,(mode-exact-zero op args))))))
-                                              #xFFFFFFFF 0))
-                                     ,@vecs ,raw)))))))))))
+          (let ((core (mode-lane-core body params (float-mode-key isa :rounding))))
+            (when (member (first core) '(fadd fsub fmul ffma))
+              (list (car w) (first core) (rest core) params (cdddr x) (and flags t))))))))
+
+  (defun mode-ordinary-writes (writes isa tiles)
+    "WRITES, an instruction's of singles (MODE-LANE-MAP), as they are where every lane is ordinary, on the host's
+     operation of TILES, a mode's: that value, the exceptions' register left out (none is raised), and the (:trap)
+     write, by lanes all ones where one is not ordinary (MODE-LEAVE-TESTS); nil for other writes"
+    (destructuring-bind (&optional place op args params vecs flags) (mode-lane-map writes isa)
+      (let* ((rm (float-mode-key isa :rounding)) (value (and op (mode-lane-value op args tiles rm))))
+        (when value
+          (let* ((r (gensym "R")) (z (gensym "Z"))
+                 (raw `(vmap 32 (lambda ,params ,value) ,@vecs))
+                 ;; a zero of either sign is the guest's one zero: the sum with +0, which the mode's rounding keeps +0
+                 (sum (and (eq (float-mode-key isa :zero) :positive)
+                           (mode-lane-value 'fadd (list (list r) (list z)) tiles rm)))
+                 (result (cond ((not (eq (float-mode-key isa :zero) :positive)) raw)
+                               (sum `(vmap 32 (lambda (,r ,z) ,sum) ,raw 0)))))
+            (when result
+              (list (cons place result)
+                    (cons '(:trap)
+                          `(vmap 32 (lambda (,@params ,r)
+                                      (if (or ,@(mapcan (lambda (why) (copy-list (rest why)))
+                                                        (mode-leave-tests op args params r flags)))
+                                          #xFFFFFFFF 0))
+                                 ,@vecs ,raw)))))))))
 
   (defun mode-ordinary-items (items isa spec tiles simp-fn)
     "ITEMS, an instruction's cases ((assume writes guards seed-guards) ...), those of ordinary results in the host's
