@@ -1,6 +1,5 @@
-;;;; a64vec.lisp - A64 scalar FP and 128-bit NEON (Advanced SIMD) tiles derived from src/isa/a64 DEFINSNs, and lane cover.
+;;;; a64vec.lisp - A64 scalar FP and 128-bit NEON (Advanced SIMD) tiles derived from src/isa/a64 DEFINSNs, wired to veccover.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#905): A64's own byte gather. Wanted: permute.lisp.
 ;;;; Every scalar FP (:f32, :f64, GPR <-> FP) and 128-bit NEON (:v128, :lane8..:lane64) tile is derived
 ;;;; automatically by walking (ISA-INSN-LIST 'ISA.A64::A64): ZERO hand-authored mnemonic tables.
 ;;;;
@@ -1146,182 +1145,12 @@
   (defun a64-vec-width-tiles (w)
     (remove-if-not (lambda (tl) (eq (getf tl :rkind) (lane-kind w))) (a64-vec-tiles)))
 
-  ;; ---- A64 NEON lane cover (A64-VEC-LANE-COVER) ----------------------------------------------------------
-  ;; Shares the host-neutral lane-cover core (tile.lisp): LANE-ALTERNATIVES, LANE-REGISTERS,
-  ;; NARROW-BIT-TESTS, LIFT-SCALARS, LANE-PLAN-V128, VEC-LANE-COVER-BODY. Only A64-specific
-  ;; NEON spellings (USHL/SSHL signed shift counts, NEG/MLA/UABD/BIC/ORN/BSL shapes) and
-  ;; static byte-shift TBL cover live here.
-
-  ;; ---- semantic 1-operand byte-gather cover via derived NEON TBL ------------------------------------------
-
-  (defvar *a64-tbl-tile* :none)
-  (defvar *in-a64-gather* nil)
-
-  (defun a64-tbl-tile ()
-    "Discover A64's single-register 16-byte gather tile purely from its derived 8-bit lane body."
-    (when (eq *a64-tbl-tile* :none)
-      (setq *a64-tbl-tile*
-            (find-if (lambda (tl)
-                       (and (equal (getf tl :okinds) '(:v128 :v128))
-                            (equal (getf tl :body)
-                                   '(vmap 8 (lambda (s1) (if (< s1 16) (lane-le 8 s0 (logand s1 15)) 0)) s1))))
-                     (a64-neon-tiles))))
-    *a64-tbl-tile*)
-
-  (defun a64-expr-small-p (x limit)
-    "T when S-expression X has at most LIMIT cons cells."
-    (labels ((walk (e n)
-               (cond ((< n 0) -1)
-                     ((atom e) n)
-                     (t (let ((n1 (walk (car e) (1- n))))
-                          (if (< n1 0) -1 (walk (cdr e) n1)))))))
-      (>= (walk x limit) 0)))
-
-  (defun a64-probe-byte-map (expr op-expr)
-    "Evaluate EXPR (a 128-bit function of OP-EXPR) on 5 full-width probes (all-1s, all-0s, 0..15,
-     255-k complement, and mixed-bit #xA5^(17*k)) to read its exact 16-byte gather map, or nil."
-    (when (and (a64-expr-small-p expr 250)
-               (not (some (lambda (f) (tree-has f expr))
-                          '(bit-at fadd fsub fmul fdiv fsqrt ffma feq flt fle fcvt int-to-f fcvt-to-int fround-int fmax fmin))))
-      (let* ((p3 (1- (ash 1 128)))
-             (e3 (subst p3 op-expr expr :test #'equal)))
-        (when (plain-calls-p e3)
-          (let ((v3 (eval e3)))
-            (when (and (integerp v3)
-                       (loop for k below 16 for b = (ldb (byte 8 (* 8 k)) v3)
-                             always (or (= b 0) (= b 255))))
-              (let ((v4 (eval (subst 0 op-expr expr :test #'equal))))
-                (when (eql v4 0)
-                  (let* ((p0 (loop for k below 16 sum (ash k (* 8 k))))
-                         (p1 (loop for k below 16 sum (ash (- 255 k) (* 8 k))))
-                         (p2 (loop for k below 16 sum (ash (logxor #xA5 (ldb (byte 8 0) (* 17 k))) (* 8 k))))
-                         (v0 (eval (subst p0 op-expr expr :test #'equal)))
-                         (v1 (eval (subst p1 op-expr expr :test #'equal)))
-                         (v2 (eval (subst p2 op-expr expr :test #'equal))))
-                    (when (and (integerp v0) (integerp v1) (integerp v2))
-                      (let ((map (make-array 16)))
-                        (dotimes (k 16 map)
-                          (let ((b3 (ldb (byte 8 (* 8 k)) v3))
-                                (b0 (ldb (byte 8 (* 8 k)) v0))
-                                (b1 (ldb (byte 8 (* 8 k)) v1))
-                                (b2 (ldb (byte 8 (* 8 k)) v2)))
-                            (cond ((and (= b3 0) (= b0 0) (= b1 0) (= b2 0))
-                                   (setf (aref map k) :zero))
-                                  ((and (= b3 255) (< b0 16) (= b1 (- 255 b0))
-                                        (= b2 (logxor #xA5 (ldb (byte 8 0) (* 17 b0)))))
-                                   (setf (aref map k) b0))
-                                  (t (return nil))))))))))))))))
-
-  (defun a64-tbl-ctrl (map)
-    (loop for k below 16 sum (ash (if (eq (aref map k) :zero) 16 (aref map k)) (* 8 k))))
-
-  (defun a64-vec-gather-cover (expr kind leaves memo)
-    "Cover 1-operand 128-bit byte gathers (constant splats/swaps, static byte shifts, and dynamic 0..31
-     byte shifts/rotates such as SPU rotqby/rotqmby/shlqby and PPU vslo/vsro/lvlx/lvrx/vsplt*) using
-     A64's semantically discovered TBL tile."
-    (when (and (eq kind :v128) (consp expr)
-               (member (car expr) '(ash wrap rotl rotr vmap logior bit-field vsplat))
-               (not (member expr *in-a64-gather* :test #'equal)))
-      (let ((*in-a64-gather* (cons expr *in-a64-gather*))
-            (tbl (a64-tbl-tile))
-            (ops nil))
-        (labels ((collect-ops (x)
-                   (cond ((atom x) nil)
-                         ((and (member (car x) '(:reg :slot :rf)) (not (static-p x)))
-                          (pushnew x ops :test #'equal))
-                         ((eq (car x) 'quote) nil)
-                         (t (mapc #'collect-ops (cdr x))))))
-          (collect-ops expr))
-        (cond
-          ((and tbl (= (length ops) 1) (eql (uwidth (first ops)) 128))
-           (let ((src (first ops)))
-             (if (not (free-symbols-p (subst 0 src expr :test #'equal)))
-                 (let ((map (a64-probe-byte-map expr src)))
-                   (when map
-                     (multiple-value-bind (sc splan) (cover src :v128 leaves memo)
-                       (when sc
-                         (let ((ctrl (a64-tbl-ctrl map)))
-                           (values (+ sc (a64-cost (getf tbl :op) :v128) (a64-leaf-cost ctrl :v128))
-                                   (list :op (getf tbl :op) :v128 '(:v128 :v128) splan (list :leaf ctrl))))))))
-                 (labels ((find-scnt (x)
-                            (cond ((atom x) (and (symbolp x) (not (keywordp x)) (not (boundp x))
-                                                 (not (member x '(t nil)))
-                                                 (multiple-value-bind (lo hi) (const-range x)
-                                                   (and lo hi (>= lo 0) (<= (- hi lo) 32) (list x lo hi)))))
-                                  ((member (car x) '(:reg :slot :rf quote)) nil)
-                                  ((and (static-p x) (not (integerp x)))
-                                   (multiple-value-bind (lo hi) (const-range x)
-                                     (if (and lo hi (>= lo 0) (<= (- hi lo) 32))
-                                         (list x lo hi)
-                                         (some #'find-scnt (cdr x)))))
-                                  (t (some #'find-scnt (cdr x))))))
-                   (let ((hit (find-scnt expr)))
-                     (when (and hit (not (free-symbols-p (subst 0 (first hit) (subst 0 src expr :test #'equal) :test #'equal))))
-                       (destructuring-bind (scnt lo hi) hit
-                         (when (a64-probe-byte-map (subst lo scnt expr :test #'equal) src)
-                           (let ((ctls (loop for v from lo to hi
-                                             for m = (a64-probe-byte-map (subst v scnt expr :test #'equal) src)
-                                             if m collect (cons v (a64-tbl-ctrl m)) else do (return nil))))
-                             (when ctls
-                               (multiple-value-bind (sc splan) (cover src :v128 leaves memo)
-                                 (when sc
-                                   (let ((ctrl (reduce (lambda (vc rest) `(if (= ,scnt ,(car vc)) ,(cdr vc) ,rest))
-                                                       (butlast ctls) :from-end t :initial-value (cdr (car (last ctls))))))
-                                     (values (+ sc (a64-cost (getf tbl :op) :v128) (a64-leaf-cost ctrl :v128))
-                                             (list :op (getf tbl :op) :v128 '(:v128 :v128) splan (list :leaf ctrl))))))))))))))))
-          ((and tbl (= (length ops) 2))
-           (labels ((find-cnt (x)
-                      (cond ((atom x) nil)
-                            ((member (car x) '(:reg :slot :rf quote)) nil)
-                            (t (multiple-value-bind (lo hi) (const-range x)
-                                 (if (and lo hi (>= lo 0) (<= hi 31) (not (static-p x))
-                                          (some (lambda (o) (tree-has o x)) ops)
-                                          (not (every (lambda (o) (tree-has o x)) ops)))
-                                     (cons x hi)
-                                     (some #'find-cnt (cdr x))))))))
-             (let* ((hit (find-cnt expr))
-                    (cnt (car hit))
-                    (hi (cdr hit))
-                    (src (and cnt (find-if-not (lambda (o) (tree-has o cnt)) ops))))
-               (when (and src (eql (uwidth src) 128) (not (tree-has src cnt))
-                          (not (free-symbols-p (subst 0 cnt (subst 0 src expr :test #'equal) :test #'equal))))
-                 (let* ((m0 (a64-probe-byte-map (subst 0 cnt expr :test #'equal) src))
-                        (m1 (and m0 (>= hi 1) (a64-probe-byte-map (subst 1 cnt expr :test #'equal) src))))
-                   (when m1
-                     (let* ((iota #x0F0E0D0C0B0A09080706050403020100)
-                            (rev-iota #x000102030405060708090A0B0C0D0E0F)
-                            (cands
-                              (list (cons (lambda (j k) (logand (- j k) 15))
-                                          `(vmap 8 (lambda (i s) (logand (wrap 8 (- i s)) 15)) ,iota (vsplat 8 ,cnt)))
-                                    (cons (lambda (j k) (logand (- j k) 255))
-                                          `(vmap 8 (lambda (i s) (wrap 8 (- i s))) ,iota (vsplat 8 ,cnt)))
-                                    (cons (lambda (j k) (logand (+ j k) 255))
-                                          `(vmap 8 (lambda (i s) (wrap 8 (+ i s))) ,iota (vsplat 8 ,cnt)))
-                                    (cons (lambda (j k) (logand (+ (- 15 j) k) 255))
-                                          `(vmap 8 (lambda (i s) (wrap 8 (+ i s))) ,rev-iota (vsplat 8 ,cnt)))
-                                    (cons (lambda (j k) (logand (- 15 j k) 255))
-                                          `(vmap 8 (lambda (i s) (wrap 8 (- i s))) ,rev-iota (vsplat 8 ,cnt)))))
-                            (match
-                              (find-if (lambda (cand)
-                                         (let ((fn (car cand)))
-                                           (and (loop for j below 16
-                                                      for b0 = (funcall fn j 0) for b1 = (funcall fn j 1)
-                                                      always (and (eql (aref m0 j) (if (< b0 16) b0 :zero))
-                                                                  (eql (aref m1 j) (if (< b1 16) b1 :zero))))
-                                                (loop for k from 2 to hi
-                                                      for mk = (a64-probe-byte-map (subst k cnt expr :test #'equal) src)
-                                                      always (and mk (loop for j below 16 for bk = (funcall fn j k)
-                                                                           always (eql (aref mk j) (if (< bk 16) bk :zero))))))))
-                                       cands)))
-                       (when match
-                         (multiple-value-bind (sc splan) (cover src :v128 leaves memo)
-                           (when sc
-                             (multiple-value-bind (cc cplan) (cover (simp (cdr match)) :v128 leaves memo)
-                               (when cc
-                                 (values (+ sc cc (a64-cost (getf tbl :op) :v128))
-                                         (list :op (getf tbl :op) :v128 '(:v128 :v128) splan cplan))))))))))))))))))
-
-  ;; ---- widened 32->64 lane cover (SPU single-precision FP via NEON .2D) -----------------------------------
+  ;; ---- A64 NEON lane cover hooks (wired to host-neutral veccover.lisp + permute.lisp) --------------------
+  ;; Byte gathers (static, static-count, dynamic-count via :oob16 TBL and direct NEON moves),
+  ;; dynamic splats (DUP), widened lanes, and :oob16 TBL nibble/chunked-LUT lookups are all
+  ;; derived from DEFINSN tile semantics and verified by SAT in core/veccover.lisp + veccover.lisp
+  ;; + permute.lisp. Only A64-specific NEON spellings and the .2D widened bind-target/tile filter
+  ;; live here.
 
   (defun a64-widened-bind-target (outer)
     "Width-sound bind-target for widened 64-bit lanes: VEC-FINITE-BIND plus rejecting signed (sext ...)
@@ -1333,31 +1162,6 @@
                    (not (modular-only-p var (getf tile :body) w)))
               :reject
               (funcall fin tile var kind sub))))))
-
-  (defun a64-vec-widened-cover (params body arg-plans)
-    "Cover a 32-bit lane BODY (known <= 32 bits) via 64-bit NEON (.2D) on even and odd lane halves."
-    (let* ((outer-uwidth *uwidth-leaf*)
-           (u (let ((*uwidth-leaf* (lambda (x) (if (member x params) 32 (and outer-uwidth (funcall outer-uwidth x))))))
-                (uwidth body))))
-      (when (and u (<= u 32))
-        (let ((tiles (remove-if
-                      (lambda (tl)
-                        (let ((b (getf tl :body)))
-                          (or (tree-has 'feq b) (tree-has 'flt b) (tree-has 'fle b)
-                              (tree-has 'int-to-f b)
-                              (and (getf tl :exact) (tree-has 'fnan-p b)))))
-                      (a64-vec-width-tiles 64))))
-          (multiple-value-bind (lc lplan)
-              (cover-lane-body (simp body) 64 params tiles #'a64-vec-leaf-cost #'a64-lane-alternatives
-                               :leaf-width 32 :bind-target #'a64-widened-bind-target)
-            (when lc
-              (multiple-value-bind (pack pc)
-                  (vec-even-odd-plan 32 params body lplan arg-plans
-                                     :require-written nil
-                                     :whole-plan-fn (lambda (e holes)
-                                                      (let ((*in-a64-gather* (cons e *in-a64-gather*)))
-                                                        (vec-whole-plan e holes))))
-                (when pack (values (+ (* 2 lc) pc) pack)))))))))
 
   (defun a64-vec-leaf-cost (expr kind)
     (cond
@@ -1557,18 +1361,17 @@
         (append (lane-alternatives expr w (a64-lane-host-alternatives expr w)) (fexact-nan-blind expr w)))))
 
   (defun a64-vec-lane-cover (expr kind leaves memo)
-    "A64 :lane-cover hook: 1-operand semantic TBL byte gathers and VMAP lane-body covering via
-     tile.lisp's host-neutral core using A64's derived NEON tiles."
-    (when (eq kind :v128)
-      (multiple-value-bind (gc gplan) (a64-vec-gather-cover expr kind leaves memo)
-        (when gc (return-from a64-vec-lane-cover (values gc gplan))))
-      (let ((parts (vmap-parts (if (eq (car expr) 'vmap) expr (bitwise-as-lanes expr)))))
-        (when (and parts (member (first parts) *lane-widths*))
-          (destructuring-bind (w0 p0 b0 a0) parts
-            ;; A VMAP whose every argument is static and whose body reads only params and static fields
-            ;; (e.g. SPU FSMBI) is a static 128-bit constant vector leaf
-            (when (and (every #'static-p a0)
-                       (static-p (sublis (mapcar (lambda (p) (cons p 0)) p0) b0)))
-              (return-from a64-vec-lane-cover (values (a64-leaf-cost expr :v128) (list :leaf expr)))))
-          (vec-lane-cover-body parts leaves memo #'a64-vec-width-tiles #'a64-vec-leaf-cost
-                               #'a64-lane-alternatives #'a64-vec-widened-cover))))))
+    "A64 :lane-cover hook: delegates splat, permute, split-permute, static VMAP leaf, lane/widened,
+     and :oob16 TBL nibble/LUT covers to host-neutral DEFINSN-derived veccover.lisp + permute.lisp."
+    (isel-vec-lane-cover (a64-neon-tiles) #'a64-vec-width-tiles #'a64-vec-leaf-cost
+                         #'a64-lane-alternatives expr kind leaves memo
+                         :static-vmap-leaf t
+                         :widened-tile-filter
+                         (lambda (tl)
+                           (let ((b (getf tl :body)))
+                             (not (or (tree-has 'feq b) (tree-has 'flt b) (tree-has 'fle b)
+                                      (tree-has 'int-to-f b)
+                                      (and (getf tl :exact) (tree-has 'fnan-p b))))))
+                         :widened-bind-target #'a64-widened-bind-target
+                         :widened-require-written nil
+                         :widened-simp-body-p t)))
