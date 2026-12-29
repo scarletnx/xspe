@@ -305,7 +305,7 @@
          (let* ((e (kid c 0)) (x (with-unevaluated (check-expr e))))
            (declare (type (unsigned-byte 32) e x))
            (setq ty (cond ((/= *bad* 0) +t-error+)
-                          ((and (= *in-template* 1) (dependent-p (xty x))) +t-dep+)
+                          ((and (= *in-template* 1) (or (dependent-p (xty x)) (= (xop x) +x-depval+))) +t-dep+)
                           ;; unparenthesized id-expression or class member access -> entity's declared type
                           ;; (function-pointer NTTP is +x-func+ prvalue whose xty is the pointer type, not the function)
                           ((and (or (= (nk e) +n-qid+) (= (nk e) +n-member+))

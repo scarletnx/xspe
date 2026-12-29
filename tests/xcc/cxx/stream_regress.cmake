@@ -2801,5 +2801,136 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch12 expected exit 42, got ${st}")
         endif()
+
+        # Batch 13: ce-obj compaction in eval-const + 32-field structs, constexpr initializer_list,
+        # GCC __PRETTY_FUNCTION__, multi-field ++/--, ref-param writeback, indirect fn-ptr ceval,
+        # decltype(bool(dep)) SFINAE, and nested partial spec enclosing-pack non-tail args.
+        file(WRITE "${OUT}/cxx_batch13.cpp" [=[
+// 1. Persistent constexpr multi-field structs + >16-field struct + indirect fn-ptr ceval
+struct B13Field { unsigned offset; unsigned width; };
+inline constexpr B13Field F0{5U, 1U};
+inline constexpr B13Field F1{8U, 4U};
+static_assert(F0.offset == 5U && F1.width == 4U);
+
+struct B13Big {
+  int f0, f1, f2, f3, f4, f5, f6, f7, f8, f9;
+  int f10, f11, f12, f13, f14, f15, f16, f17;
+};
+constexpr B13Big b13_big{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18};
+constexpr bool b13_pred(const B13Big& b) { return b.f0 == 1 && b.f17 == 18; }
+constexpr bool b13_apply(const B13Big& b, bool (*fn)(const B13Big&)) { return fn(b); }
+static_assert(b13_apply(b13_big, b13_pred));
+
+// 2. __PRETTY_FUNCTION__ + multi-field ce-obj ++/-- + ptrdiff + ref-param writeback
+struct B13Norm {
+  char* out;
+  int len = 0;
+  static constexpr bool skip_prefix(const char*& p, const char* e, const char* tok) {
+    const char* q = p;
+    while (*tok && q != e && *q == *tok) { ++q; ++tok; }
+    if (*tok) return false;
+    p = q;
+    return true;
+  }
+  constexpr int run(const char* b, const char* e) {
+    skip_prefix(b, e, "constexpr ");
+    if (e - b > 0) {
+      while (b != e) {
+        if (out) *out++ = *b;
+        ++b;
+        len++;
+      }
+    }
+    return len;
+  }
+};
+template<typename T>
+constexpr int b13_pf_len() {
+  constexpr auto pf = __PRETTY_FUNCTION__;
+  constexpr const char* b = pf;
+  constexpr const char* e = pf + sizeof(__PRETTY_FUNCTION__) - 1;
+  return B13Norm{nullptr}.run(b, e);
+}
+static_assert(b13_pf_len<int>() > 10);
+
+// 3. std::initializer_list in constexpr
+namespace std {
+  template<class E> class initializer_list {
+    const E* _M_array;
+    unsigned long _M_len;
+  public:
+    constexpr initializer_list() noexcept : _M_array(0), _M_len(0) {}
+    constexpr unsigned long size() const noexcept { return _M_len; }
+    constexpr const E* begin() const noexcept { return _M_array; }
+    constexpr const E* end() const noexcept { return _M_array + _M_len; }
+  };
+}
+constexpr int b13_max(std::initializer_list<int> il) {
+  int best = 0;
+  for (const int* p = il.begin(); p != il.end(); ++p)
+    if (*p > best) best = *p;
+  return best;
+}
+static_assert(b13_max({3, 19, 7, 11}) == 19);
+
+// 4. decltype(bool(dep < dep)) must SFINAE-fail when operator< does not exist
+template<class... Ts> using b13_void_t = void;
+template<class T> T&& b13_declval();
+template<class T, class = void> struct B13HasLt { static constexpr bool value = false; };
+template<class T>
+struct B13HasLt<T, b13_void_t<decltype(bool(b13_declval<const T&>() < b13_declval<const T&>()))>> {
+  static constexpr bool value = true;
+};
+struct B13NoLt { int x; };
+struct B13YesLt { int x; bool operator<(const B13YesLt& o) const { return x < o.x; } };
+static_assert(!B13HasLt<B13NoLt>::value);
+static_assert(B13HasLt<B13YesLt>::value);
+
+// 5. Nested partial spec whose non-pack arg expands enclosing class template's pack
+template<class Fn, class... As>
+struct B13HasCall {
+  template<class F, class = void> struct Test { static constexpr bool value = false; };
+  template<class F>
+  struct Test<F, b13_void_t<decltype(b13_declval<F>().operator()(b13_declval<As>()...))>> {
+    static constexpr bool value = true;
+  };
+  static constexpr bool value = Test<Fn>::value;
+};
+
+// 6. Implicit CTAD from constructor taking dependent class template pointer (including derived class)
+template<class C> struct B13Iter;
+template<class C> struct B13Iterable {
+  int k;
+  B13Iter<C> begin() const { return B13Iter(this, k); }
+};
+template<class C> struct B13Iter {
+  const B13Iterable<C>* p;
+  int v;
+  explicit B13Iter(const B13Iterable<C>* p_, int v_) : p(p_), v(v_) {}
+};
+struct B13Assoc : B13Iterable<B13Assoc> {
+  B13Iter<B13Assoc> find() { return B13Iter(this, 7); }
+};
+
+int main() {
+  auto fn1 = [](int x) { return x + 1; };
+  auto fn0 = []() { return 16; };
+  static_assert(B13HasCall<decltype(fn1), int>::value);
+  static_assert(B13HasCall<decltype(fn0)>::value);
+  static_assert(!B13HasCall<decltype(fn0), int>::value);
+  B13Assoc a;
+  a.k = 7;
+  if (a.begin().v != 7) return 1;
+  return b13_max({3, 19, 7}) + fn0() + a.find().v; // 19 + 16 + 7 = 42
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch13.o"
+                        "${OUT}/cxx_batch13.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch13.o"
+                        -o "${OUT}/cxx_batch13" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch13" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch13 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
