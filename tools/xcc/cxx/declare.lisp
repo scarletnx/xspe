@@ -1706,7 +1706,7 @@
            ((= k +n-static-assert+) (check-static-assert n))
            ((= k +n-template+) (check-template n))
            ((= k +n-specialization+) (check-specialization n))
-           ((= k +n-instantiation+))
+           ((= k +n-instantiation+) (check-instantiation n))
            ((= k +n-concept+) (check-concept n))
            ((= k +n-linkage+) (check-linkage n))
            ((= k +n-asm+)

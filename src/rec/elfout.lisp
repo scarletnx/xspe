@@ -50,9 +50,9 @@
 (defpackage :elfout
   (:use :cl :core)
   (:export #:elf-eh-byte #:elf-lsda-byte #:elf-eh-put4 #:+elf-eh+ #:+elf-lsda+ #:*elf-neh* #:*elf-nlsda*
-           #:elf-reset #:elf-set-format #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
+           #:elf-reset #:elf-set-format #:elf-set-tls #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
            #:coff-write #:pe-exec-write #:pe-import-lib-add #:macho-write #:elf-arch-fact
-           #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+ #:+elf-tls+
+           #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-tdata+ #:+elf-tbss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+ #:+elf-tls+
            #:+r-x86-64-64+ #:+r-x86-64-pc32+ #:+r-x86-64-plt32+ #:+r-x86-64-gottpoff+ #:+r-aarch64-abs64+ #:+r-aarch64-call26+
            #:+r-aarch64-jump26+ #:+r-aarch64-adr-prel-pg-hi21+ #:+r-aarch64-add-abs-lo12-nc+
            #:+r-riscv-64+ #:+r-riscv-call-plt+ #:+r-riscv-pcrel-hi20+ #:+r-riscv-pcrel-lo12-i+
@@ -71,6 +71,8 @@
 (defconstant +elf-undef+ 0)
 (defconstant +elf-eh+ 10 "the section .eh_frame")
 (defconstant +elf-lsda+ 11 "the section .gcc_except_table")
+(defconstant +elf-tdata+ 20 "sentinel section for .tdata (mapped to actual shndx in elf-write)")
+(defconstant +elf-tbss+ 21 "sentinel section for .tbss (mapped to actual shndx in elf-write)")
 (defconstant +elf-eh-room+ (ash 1 23) "the bytes .eh_frame may take, and .gcc_except_table")
 (defconstant +elf-func+ 2)
 (defconstant +elf-object+ 1)
@@ -179,13 +181,28 @@
     (host-newline))
   nil)
 
+(defparameter *elf-tdata-ea* 0)
+(defparameter *elf-ntdata* 0)
+(defparameter *elf-tdata-align* 1)
+(defparameter *elf-ntbss* 0)
+(defparameter *elf-tbss-align* 1)
+(declaim (type u64 *elf-tdata-ea*) (type u32 *elf-ntdata* *elf-tdata-align* *elf-ntbss* *elf-tbss-align*))
+
+(defun elf-set-tls (tdata-ea ntdata tdata-align ntbss tbss-align)
+  "configure .tdata (NTDATA bytes from guest EA TDATA-EA) and .tbss (NTBSS zeroed bytes) TLS sections"
+  (declare (type u64 tdata-ea) (type u32 ntdata tdata-align ntbss tbss-align))
+  (setq *elf-tdata-ea* tdata-ea *elf-ntdata* ntdata *elf-tdata-align* (max 1 tdata-align)
+        *elf-ntbss* ntbss *elf-tbss-align* (max 1 tbss-align))
+  nil)
+
 (defun elf-reset (text data strtab text-room data-room strtab-room machine)
   (declare (type u64 text data strtab text-room data-room strtab-room) (type u16 machine))
   (setq *elf-machine* machine *elf-class* 2 *elf-be* 0 *elf-flags* 0 *elf-rela* 1)
   (setq *elf-text* text *elf-data* data *elf-strtab* strtab
         *elf-text-room* text-room *elf-data-room* data-room *elf-strtab-room* strtab-room)
   (setq *elf-ntext* 0 *elf-ndata* 0 *elf-nbss* 0 *elf-bss-align* 1 *elf-nstrtab* 1 *elf-nsyms* 1 *elf-nrel* 0
-        *elf-ninit* 0 *elf-failed* 0 *elf-neh* 0 *elf-nlsda* 0)
+        *elf-ninit* 0 *elf-failed* 0 *elf-neh* 0 *elf-nlsda* 0
+        *elf-tdata-ea* 0 *elf-ntdata* 0 *elf-tdata-align* 1 *elf-ntbss* 0 *elf-tbss-align* 1)
   (mem-write 8 *elf-strtab* 0)
   nil)
 
@@ -407,6 +424,14 @@
   `(progn ,@(loop for c across +elf-shstrtab-init-rel+ for i from 0
                   collect `(mem-write 8 (+ ,ea ,i) ,(if (char= c #\|) 0 (char-code c))))))
 
+;; .tdata at 0, .tbss at 7
+(defconstant +elf-shstrtab-tls+ ".tdata|.tbss|")
+(defconstant +elf-shstrtab-tls-len+ (length +elf-shstrtab-tls+))
+
+(defmacro elf-put-shstrtab-tls (ea)
+  `(progn ,@(loop for c across +elf-shstrtab-tls+ for i from 0
+                  collect `(mem-write 8 (+ ,ea ,i) ,(if (char= c #\|) 0 (char-code c))))))
+
 (defparameter *elf-sym-file* (make-array +elf-max-syms+ :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun elf-align (x a) (declare (type u64 x a)) (* a (ceiling x a)))
@@ -434,12 +459,13 @@
          (walign (if (elf-32-p) 4 8))
          (off-text (elf-align ehsize 16))
          (off-data (elf-align (+ off-text *elf-ntext*) 16))
-         (off-init (elf-align (+ off-data *elf-ndata* *elf-neh* *elf-nlsda*) walign))
+         (off-tdata (elf-align (+ off-data *elf-ndata* *elf-neh* *elf-nlsda*) (max 16 *elf-tdata-align*)))
+         (off-init (elf-align (+ off-tdata *elf-ntdata*) walign))
          (off-sym (+ off-init (* walign *elf-ninit*)))
          (off-rt (elf-align (+ off-sym (* symsize *elf-nsyms*) *elf-nstrtab*) walign))
          (off-sh (+ off-rt (* relsize (+ *elf-nrel* *elf-ninit*)))))
-    (declare (type u64 ehsize shsize symsize relsize walign off-text off-data off-init off-sym off-rt off-sh))
-    (+ (elf-align (+ off-sh +elf-shstrtab-len+ +elf-shstrtab-eh-len+ +elf-shstrtab-init-len+) walign) (* 15 shsize))))
+    (declare (type u64 ehsize shsize symsize relsize walign off-text off-data off-tdata off-init off-sym off-rt off-sh))
+    (+ (elf-align (+ off-sh +elf-shstrtab-len+ +elf-shstrtab-eh-len+ +elf-shstrtab-init-len+ +elf-shstrtab-tls-len+) walign) (* 17 shsize))))
 
 (defun elf-write (ea room)
   "the object at guest address EA, in ROOM bytes -> its size in bytes, 0 when something did not fit, said once
@@ -467,18 +493,25 @@
          (eh-len (if rela +elf-shstrtab-eh-len+ +elf-shstrtab-eh-rel-len+))
          (init-len (if rela +elf-shstrtab-init-len+ +elf-shstrtab-init-rel-len+))
          (ntext *elf-ntext*) (ndata *elf-ndata*) (nsyms *elf-nsyms*) (ninit *elf-ninit*)
+         (ntdata *elf-ntdata*) (ntbss *elf-ntbss*)
          (nloc 1) (off-text (if is32 64 64)) (off-data (elf-align (+ off-text ntext) 16))
          (neh *elf-neh*) (nlsda *elf-nlsda*) (off-eh (+ off-data ndata)) (off-lsda (+ off-eh neh))
-         (off-init (elf-align (+ off-lsda nlsda) walign)) (init-bytes (* walign ninit))
+         (off-tdata (if (> ntdata 0) (elf-align (+ off-lsda nlsda) *elf-tdata-align*) (+ off-lsda nlsda)))
+         (off-init (elf-align (+ off-tdata ntdata) walign)) (init-bytes (* walign ninit))
          (off-sym (+ off-init init-bytes)) (off-str (+ off-sym (* symsize nsyms)))
          (nreltext 0) (nreldata 0) (nreleh 0)
          (s-init (if (> neh 0) 13 10))
          (init-nm-off (if (> neh 0) (+ base-len eh-len) base-len))
-         (nsh (+ s-init (if (> ninit 0) 2 0)))
-         (nnames (+ init-nm-off (if (> ninit 0) init-len 0))))
+         (s-tls (+ s-init (if (> ninit 0) 2 0)))
+         (s-tdata (if (> ntdata 0) s-tls 0))
+         (s-tbss (if (> ntbss 0) (+ s-tls (if (> ntdata 0) 1 0)) 0))
+         (tls-nm-off (+ init-nm-off (if (> ninit 0) init-len 0)))
+         (has-tls (if (or (> ntdata 0) (> ntbss 0)) 1 0))
+         (nsh (+ s-tls (if (> ntdata 0) 1 0) (if (> ntbss 0) 1 0)))
+         (nnames (+ tls-nm-off (if (/= has-tls 0) +elf-shstrtab-tls-len+ 0))))
     (declare (type u64 ehsize shsize symsize relsize reltype walign base-len eh-len init-len
-                   ninit nloc off-text off-data off-init init-bytes off-sym off-str nreltext nreldata
-                   neh nlsda off-eh off-lsda nreleh s-init init-nm-off nsh nnames))
+                   ninit ntdata ntbss nloc off-text off-data off-tdata off-init init-bytes off-sym off-str nreltext nreldata
+                   neh nlsda off-eh off-lsda nreleh s-init init-nm-off s-tls s-tdata s-tbss tls-nm-off has-tls nsh nnames))
     ;; the file's order: the null symbol, the locals (STB_LOCAL = 0), then globals & weaks (STB_GLOBAL = 1, STB_WEAK = 2)
     (setf (aref *elf-sym-file* 0) 0)
     (loop for k from 1 below nsyms
@@ -517,20 +550,25 @@
       (dotimes (i ndata) (mem-write 8 (+ ea off-data i) (mem-read 8 (+ *elf-data* i))))
       (dotimes (i neh) (mem-write 8 (+ ea off-eh i) (aref *elf-eh* i)))
       (dotimes (i nlsda) (mem-write 8 (+ ea off-lsda i) (aref *elf-lsda* i)))
+      (dotimes (i ntdata) (mem-write 8 (+ ea off-tdata i) (mem-read 8 (+ *elf-tdata-ea* i))))
       (loop for k from 1 below nsyms
-            do (let ((at (+ ea off-sym (* symsize (aref *elf-sym-file* k)))))
-                 (declare (type u64 at))
+            do (let* ((at (+ ea off-sym (* symsize (aref *elf-sym-file* k))))
+                      (raw-sec (aref *elf-sym-sec* k))
+                      (shndx (cond ((= raw-sec +elf-tdata+) s-tdata)
+                                   ((= raw-sec +elf-tbss+) s-tbss)
+                                   (t raw-sec))))
+                 (declare (type u64 at shndx) (type u8 raw-sec))
                  (if is32
                      (progn
                        (elf-put 4 at (aref *elf-sym-name* k))
                        (elf-put 4 (+ at 4) (aref *elf-sym-value* k))
                        (elf-put 4 (+ at 8) (aref *elf-sym-size* k))
                        (mem-write 8 (+ at 12) (aref *elf-sym-info* k))
-                       (elf-put 2 (+ at 14) (aref *elf-sym-sec* k)))
+                       (elf-put 2 (+ at 14) shndx))
                      (progn
                        (elf-put 4 at (aref *elf-sym-name* k))
                        (mem-write 8 (+ at 4) (aref *elf-sym-info* k))
-                       (elf-put 2 (+ at 6) (aref *elf-sym-sec* k))
+                       (elf-put 2 (+ at 6) shndx)
                        (elf-put 8 (+ at 8) (aref *elf-sym-value* k))
                        (elf-put 8 (+ at 16) (aref *elf-sym-size* k))))))
       (dotimes (i *elf-nstrtab*) (mem-write 8 (+ ea off-str i) (mem-read 8 (+ *elf-strtab* i))))
@@ -585,6 +623,8 @@
         (if rela
             (elf-put-shstrtab-init (+ ea off-sh init-nm-off))
             (elf-put-shstrtab-init-rel (+ ea off-sh init-nm-off))))
+      (when (/= has-tls 0)
+        (elf-put-shstrtab-tls (+ ea off-sh tls-nm-off)))
       (let ((sh (+ ea off-shdr))
             (nm-rd (if rela 45 44)) (nm-sh (if rela 56 54)) (nm-gn (if rela 66 64)))
         (declare (type u64 sh nm-rd nm-sh nm-gn))
@@ -603,7 +643,11 @@
           (elf-shdr (+ sh (* 12 shsize)) (+ base-len 28) reltype #x40 off-re (* relsize nreleh) 4 10 walign relsize)) ; .rel(a).eh_frame
         (when (> ninit 0)
           (elf-shdr (+ sh (* s-init shsize)) init-nm-off 14 3 off-init init-bytes 0 0 walign walign) ; .init_array, WA
-          (elf-shdr (+ sh (* (+ s-init 1) shsize)) (+ init-nm-off 12) reltype #x40 off-ri (* relsize ninit) 4 s-init walign relsize))) ; .rel(a).init_array
+          (elf-shdr (+ sh (* (+ s-init 1) shsize)) (+ init-nm-off 12) reltype #x40 off-ri (* relsize ninit) 4 s-init walign relsize)) ; .rel(a).init_array
+        (when (> ntdata 0)
+          (elf-shdr (+ sh (* s-tdata shsize)) tls-nm-off 1 #x403 off-tdata ntdata 0 0 *elf-tdata-align* 0)) ; .tdata, WAT
+        (when (> ntbss 0)
+          (elf-shdr (+ sh (* s-tbss shsize)) (+ tls-nm-off 7) 8 #x403 (+ off-tdata ntdata) ntbss 0 0 *elf-tbss-align* 0))) ; .tbss, WAT, NOBITS
       (+ off-shdr (* nsh shsize)))))
 
 ;; Optional DWARF hooks overridden by tools/cbcaot/dwarf.lisp when loaded.

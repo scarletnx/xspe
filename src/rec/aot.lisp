@@ -1432,8 +1432,13 @@
           (setf (aref *aot-host-sym* k) (aref *aot-host-sym* j))
           (return)))
       (when (= (aref *aot-host-sym* k) 0)
-        (setf (aref *aot-host-sym* k)
-              (elfout:elf-symbol name (aot-strlen name) elfout:+elf-undef+ 0 0 kind 1)))))
+        (let* ((nlen (aot-strlen name))
+               (hit (if (= kind elfout:+elf-tls+) (elfout:elf-find-defined-sym name nlen) 0)))
+          (declare (type u32 nlen hit))
+          (setf (aref *aot-host-sym* k)
+                (if (/= hit 0)
+                    hit
+                    (elfout:elf-symbol name nlen elfout:+elf-undef+ 0 0 kind 1)))))))
   (aref *aot-host-sym* k))
 
 ;;; ---- blocks that go on to each other ------------------------------------------------------------
@@ -3133,16 +3138,22 @@
              (bind (cond ((/= (logand fl 2) 0) 0) ((/= (logand fl 8) 0) 2) (t 1))))
         (declare (type u64 v fl) (type u32 nlen) (type u8 bind))
         (when (= (logand fl 1) 0)
-          (if (and (>= v *aot-base*) (< v top))
+          (cond
+            ((and (= *aot-tu-obj* 1) (/= (logand fl 16) 0))
+             (if (< v *aot-tls-init-size*)
+                 (elfout:elf-symbol (+ at 32) nlen elfout:+elf-tdata+ v 0 elfout:+elf-tls+ bind)
+                 (elfout:elf-symbol (+ at 32) nlen elfout:+elf-tbss+ (- v *aot-tls-init-size*) 0 elfout:+elf-tls+ bind)))
+            ((and (>= v *aot-base*) (< v top))
               (if (= *aot-tu-obj* 1)
                   (if (< v bss-base)
                       (elfout:elf-symbol (+ at 32) nlen elfout:+elf-data+ (+ image (- v data-base)) 0 elfout:+elf-object+ bind)
                       (elfout:elf-symbol (+ at 32) nlen elfout:+elf-bss+ (+ home (- v bss-base)) 0 elfout:+elf-object+ bind))
-                  (elfout:elf-symbol (+ at 32) nlen elfout:+elf-bss+ (+ home (- v *aot-base*)) 0 elfout:+elf-object+ 1))
-              (progn (aot-refuse-start) (host-write-string "the object ")
-                     (dotimes (j nlen) (run:host-write-char (mem-read 8 (+ at 32 j))))
-                     (host-write-string " at ") (host-write-hex v 8)
-                     (host-write-string " is outside the image's words and zeroed bytes") (host-newline)))))
+                  (elfout:elf-symbol (+ at 32) nlen elfout:+elf-bss+ (+ home (- v *aot-base*)) 0 elfout:+elf-object+ 1)))
+            (t
+              (aot-refuse-start) (host-write-string "the object ")
+              (dotimes (j nlen) (run:host-write-char (mem-read 8 (+ at 32 j))))
+              (host-write-string " at ") (host-write-hex v 8)
+              (host-write-string " is outside the image's words and zeroed bytes") (host-newline)))))
       (setq at (aot-sym-next at))))
   nil)
 
@@ -5670,6 +5681,11 @@
       (setq *aot-home-sym*
             (aot-symbol "cbc_aot_home" elfout:+elf-bss+ home size
                         elfout:+elf-object+ (if tu 0 1)))
+      (when (and tu (> *aot-tls-size* 0))
+        (let ((tdata-ea (if (> *aot-tls-init-size* 0) (aot-image-at *aot-tls-init*) 0))
+              (tbss-len (if (> *aot-tls-size* *aot-tls-init-size*) (- *aot-tls-size* *aot-tls-init-size*) 0)))
+          (declare (type u64 tdata-ea tbss-len))
+          (elfout:elf-set-tls tdata-ea (wrap 32 *aot-tls-init-size*) 64 (wrap 32 tbss-len) 64)))
       (when (= *aot-entry* 0)
         (aot-data-symbols home image)))
     (aot-mark-all)

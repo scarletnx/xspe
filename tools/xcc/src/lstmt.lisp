@@ -1571,8 +1571,11 @@
                       ;; has no address but its place in each thread's block
                       (local (and (= (sy stclass i) +st-static+) (= (sy kind i) +cs-func+) (/= (lw fnlab i) 0))))
                  (declare (type (unsigned-byte 32) dk))
-                 (unless (or (and (= (sy stclass i) +st-static+) (not local)) (= (sy tls i) 1)
-                             (and (not local) (or (= dk 0) (/= (lw def-unit dk) k) (/= (lw def-sym dk) i))))
+                 (unless (or (and (= (sy stclass i) +st-static+) (not local)
+                                  (not (and (= (sy tls i) 1) (= (lw emit-rel) 1))))
+                             (and (= (sy tls i) 1) (= (lw emit-rel) 0))
+                             (and (not local) (/= (sy stclass i) +st-static+)
+                                  (or (= dk 0) (/= (lw def-unit dk) k) (/= (lw def-sym dk) i))))
                    (cond ((= (sy kind i) +cs-func+)
                           (when (/= (lw fnlab i) 0)
                             (let ((sig +nooff+))
@@ -1582,6 +1585,8 @@
                                 (setq sig (lw nsigs))
                                 (setf (lw nsigs) (+ (lw nsigs) (ir-sig-len sig) 1)))
                               (isy-add (sy name i) sig (if local 1 0) 1 (ir-code-address (lw fnlab i))))))
+                         ((and (= (sy tls i) 1) (= (lw emit-rel) 1) (/= (lw symoff i) +nooff+))
+                          (isy-add (sy name i) +nooff+ (if (= (sy stclass i) +st-static+) 9 8) 0 (lw symoff i)))
                          ((/= (lw symoff i) +nooff+)
                           ;; an object nothing initialises is in the zeroed bytes after the words (data-addr)
                           (isy-add (sy name i) +nooff+ 0 0

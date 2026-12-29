@@ -4137,5 +4137,86 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch28 expected exit 42, got ${st}")
         endif()
+
+        # 45. Batch 29: C --tu-obj ELF TLS (.tdata/.tbss STT_TLS) shared with C++ extern thread_local,
+        #     out-of-line class template static data members (regular + thread_local), and explicit
+        #     class & function template instantiations across TUs
+        file(WRITE "${OUT}/cxx_batch29_c.c" [=[
+_Thread_local int b29_tls_arr[4] = {0};
+_Thread_local int b29_tls_init = 7;
+void b29_c_bump(void) {
+    b29_tls_arr[1] += b29_tls_init;
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch29_h.hpp" [=[
+template<typename T>
+struct B29Factory {
+    static T acc;
+};
+template<typename T>
+T B29Factory<T>::acc;
+
+template<typename T>
+struct B29Tss {
+    static thread_local T *ptr;
+};
+template<typename T>
+thread_local T *B29Tss<T>::ptr;
+
+template<typename T>
+struct B29Box {
+    T val;
+    B29Box(T v);
+    ~B29Box();
+    T get() const;
+};
+
+struct B29Mgr {
+    int base;
+    template<typename T> T read(int k) const;
+};
+]=])
+        file(WRITE "${OUT}/cxx_batch29_tu2.cpp" [=[
+#include "cxx_batch29_h.hpp"
+
+template<typename T> B29Box<T>::B29Box(T v) : val(v) {}
+template<typename T> B29Box<T>::~B29Box() {}
+template<typename T> T B29Box<T>::get() const { return val + 3; }
+template class B29Box<int>;
+
+template<typename T> T B29Mgr::read(int k) const { return (T)(base + k); }
+template int B29Mgr::read<int>(int) const;
+]=])
+        file(WRITE "${OUT}/cxx_batch29.cpp" [=[
+#include "cxx_batch29_h.hpp"
+extern "C" {
+    extern thread_local int b29_tls_arr[4];
+    extern thread_local int b29_tls_init;
+    void b29_c_bump();
+}
+int main() {
+    b29_tls_arr[1] = 3;
+    b29_c_bump(); // b29_tls_arr[1] == 10
+    B29Factory<int>::acc = 5;
+    int x = 6;
+    B29Tss<int>::ptr = &x;
+    B29Box<int> box(10); // box.get() == 13
+    B29Mgr mgr{5};       // mgr.read<int>(3) == 8
+    // 10 + 5 + 6 + 13 + 8 = 42
+    return b29_tls_arr[1] + B29Factory<int>::acc + *B29Tss<int>::ptr + box.get() + mgr.read<int>(3);
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" --tu-obj -c -o "${OUT}/cxx_batch29_c.o"
+                        "${OUT}/cxx_batch29_c.c" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch29_tu2.o"
+                        "${OUT}/cxx_batch29_tu2.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -I "${OUT}" -o "${OUT}/cxx_batch29.o"
+                        "${OUT}/cxx_batch29.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch29.o" "${OUT}/cxx_batch29_tu2.o" "${OUT}/cxx_batch29_c.o"
+                        -o "${OUT}/cxx_batch29" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch29" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch29 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

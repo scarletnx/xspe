@@ -2308,7 +2308,7 @@
         (return-from run (usage)))
       (define (st-lit "__EXCEPTIONS") 0))
     ;; <errno.h> names the host's errno there (tools/xcc/README.md, "Calls of the host")
-    (when (= (mn native-memory) 1) (define (st-lit "__xspe_cc_native__") 0))
+    (when (and (= (mn native-memory) 1) (= (mn tu-obj) 0)) (define (st-lit "__xspe_cc_native__") 0))
     ;; the compiler's own macros first (-std=, the CPU's): a -D or -U after them changes them;
     ;; -imacros and -include are handed to cf-preprocess separately so -imacros discards its tokens
     (setf (bf nall) 0)

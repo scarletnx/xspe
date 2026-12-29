@@ -362,7 +362,19 @@
   (declare (type (unsigned-byte 32) e x))
   (cond
     ((eflag e +ef-static+)
+     (when (and (eflag e +ef-static-member+) (not (eflag e +ef-defined+)))
+       (ensure-oomv-defined e))
      (cond
+       ((and (eflag e +ef-defined+) (eflag e +ef-tls+) (/= *lw-obj* 0))
+        (when (= (aref *glob-at* e) 0)
+          (let* ((ty (etype e)) (psz (lw-ptr-size))
+                 (sz (if (ref-p ty) psz (max 1 (type-size ty))))
+                 (al (min 64 (if (ref-p ty) psz (max 1 (type-align ty))))))
+            (declare (type (unsigned-byte 32) ty psz sz al))
+            (setf (aref *glob-at* e) (+ 1 (xcc::ir-tls-place sz al)))))
+        (xcc::ir-call-host (xcc::ir-host-tls (mng-var-sym e)))
+        (xcc::ir-move (lw-r 0) 0)
+        (when (ref-p (etype e)) (xcc::ir-load (lw-ptr-width) (lw-r 0) (lw-r 0) 0)))
        ((eflag e +ef-defined+)
         (global-address e)
         (when (ref-p (etype e)) (xcc::ir-load (lw-ptr-width) (lw-r 0) (lw-r 0) 0)))
@@ -6833,6 +6845,7 @@
                        (let* ((e (aref *gl* i)) (x (aref *en-init* e)))
                          (declare (type (unsigned-byte 32) e x))
                          (when (and (/= x 0) (= *lw-bad* 0)
+                                    (not (eflag e +ef-tls+))
                                     (/= (aref *cinit-needed* e) 2)
                                     (constant-init-p x 0)
                                     (or (/= (aref *cinit-needed* e) 0)
@@ -6913,6 +6926,7 @@
             (let* ((e (aref *gl* i)) (x (aref *en-init* e)))
               (declare (type (unsigned-byte 32) e x))
               (when (and (/= x 0) (= *lw-bad* 0)
+                         (not (eflag e +ef-tls+))
                          (/= (sk (aref *en-scope* e)) +s-block+)
                          (not (and (/= *lw-obj* 0)
                                    (not (eflag e +ef-extern+))
@@ -6988,6 +7002,16 @@
                        (setf (aref *obj-seed* *nobj-seed*) e
                              *nobj-seed* (+ *nobj-seed* 1)))
                      (fn-label e)))
+          (dotimes (k *nexpl-inst-fn*)
+            (let ((e (aref *expl-inst-fn* k)))
+              (declare (type (unsigned-byte 32) e))
+              (when (and (/= e 0) (= (ek e) +e-func+)
+                         (or (/= (aref *en-init* e) 0)
+                             (and (eflag e +ef-defaulted+) (eflag e +ef-defined+))))
+                (when (< *nobj-seed* +obj-seed-cap+)
+                  (setf (aref *obj-seed* *nobj-seed*) e
+                        *nobj-seed* (+ *nobj-seed* 1)))
+                (fn-label e))))
           ;; Ensure defined external-linkage globals (even zero-init or unreferenced in this TU) are placed & exported
           (dotimes (i *ngl*)
             (let ((e (aref *gl* i)))
@@ -7114,8 +7138,10 @@
                         (t 0))))
         (declare (type (unsigned-byte 32) e at loc))
         (when (/= at 0)
-          (xcc::isy-add (mng-var-sym e) xcc::+nooff+ loc 0
-                        (xcc::ir-zeroed-address (- at 1))))))
+          (if (eflag e +ef-tls+)
+              (xcc::isy-add (mng-var-sym e) xcc::+nooff+ (logior loc 8) 0 (- at 1))
+              (xcc::isy-add (mng-var-sym e) xcc::+nooff+ loc 0
+                            (xcc::ir-zeroed-address (- at 1)))))))
     (dotimes (i *nig*)
       (xcc::isy-add (mng-special-sym (aref *ig-ent* i) 4) xcc::+nooff+ 4 0
                     (xcc::ir-zeroed-address (- (aref *ig-at* i) 1))))
