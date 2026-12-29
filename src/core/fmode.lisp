@@ -1598,6 +1598,251 @@
                         (dolist (f (reverse outer)) (setq y (funcall f y)))
                         (list (cons target (lanes y)) (cons '(:trap) trap)))))))))))))
 
+  ;; ---- the ordinary case of an operation that records its flags -------------------------------------------
+  ;; A guest whose float mode keeps sticky exceptions writes them, and what else it says of the result (its
+  ;; class, whether it was rounded and which way), beside the value: every NaN rule, overflow and tiny result
+  ;; is an arm of that write. Most results are ordinary: the exact result T rounded to odd (the operation
+  ;; toward zero, its last bit set where it is inexact) is a normal number of the result's format under its
+  ;; greatest binade. Then no operand is a NaN or an infinity, nothing is invalid, divided by zero, overflows
+  ;; or is tiny (before rounding or after), so the only exception is inexact, and where its sticky bit is set
+  ;; already no sticky bit moves. FP-ORDINARY-WRITES reads the instruction's own writes so: each test of
+  ;; another case is false, the enables (:traps) are 0 (a seed). Its (:trap) value is not 0 where the result
+  ;; is not ordinary: the recompiled code leaves for the interpreter there. Nothing here is trusted: the pair
+  ;; is a candidate, which the prover checks against the instruction (PROVE-TRAP-WRITES).
+
+  (defun fp-flag-const (x)
+    "X, a flag's mask or its place, as its number: a number, a constant's name, a LOGIOR or a difference of
+     these; else nil"
+    (cond ((integerp x) x)
+          ((and (symbolp x) (boundp x) (integerp (symbol-value x))) (symbol-value x))
+          ((and (consp x) (member (car x) '(logior -)))
+           (let ((ks (mapcar #'fp-flag-const (cdr x)))) (and (every #'identity ks) (apply (car x) ks))))
+          (t nil)))
+
+  (defun fp-flag-word-p (x)
+    "is X made of FFLAGS' words and of tests placed beside their bits?"
+    (cond ((fp-flag-const x) t)
+          ((atom x) nil)
+          (t (case (car x)
+               (fflags t)
+               ((logior logand) (every #'fp-flag-word-p (cdr x)))
+               (ash (and (integerp (third x)) (consp (second x)) (or (eq (car (second x)) 'b2i) (fp-flag-word-p (second x)))))
+               (b2i t)
+               (if (and (= (length x) 4) (fp-flag-word-p (third x)) (fp-flag-word-p (fourth x))))
+               (t nil)))))
+
+  (defun fp-flag-read (word k &optional (kept #x1F))
+    "the test that WORD (FP-FLAG-WORD-P) has its bit K, nil: never, t: always. KEPT: the flags of FFLAGS itself
+     that may be set (an ordinary case has the inexact one alone)"
+    (flet ((either (p q) (cond ((null p) q) ((null q) p) ((equal p q) p) ((or (eq p t) (eq q t)) t) (t `(if ,p t ,q)))))
+      (let ((n (fp-flag-const word)))
+        (if n
+            (/= (logand n k) 0)
+            (ecase (car word)
+              (fflags (cond ((= (logand k kept) 0) nil)
+                            ((/= k +fflag-divzero+) `(/= (logand ,word ,(if (= k +fflag-inexact+) '+fflag-inexact+ k)) 0))
+                            ;; a finite number that is not zero over a zero (IEEE 754-2019 7.3)
+                            ((eq (second word) 'fdiv)
+                             (destructuring-bind (fmt rm a b &rest tiny) (cddr word)
+                               (declare (ignore rm tiny))
+                               `(and (fzero-p ,fmt ,b) (not (fzero-p ,fmt ,a)) (not (finf-p ,fmt ,a)) (not (fnan-p ,fmt ,a)))))))
+              (b2i (and (= k 1) (second word)))
+              (ash (and (>= k (ash 1 (third word))) (fp-flag-read (second word) (ash k (- (third word))) kept)))
+              (logior (reduce #'either (mapcar (lambda (y) (fp-flag-read y k kept)) (cdr word))))
+              (logand (let ((ps (remove t (mapcar (lambda (y) (fp-flag-read y k kept)) (cdr word)))))
+                        (cond ((member nil ps) nil) ((null ps) t) (t (reduce (lambda (p q) `(if ,p ,q nil)) ps)))))
+              (if (let ((p (fp-flag-read (third word) k kept)) (q (fp-flag-read (fourth word) k kept)))
+                    (if (equal p q) p `(if ,(second word) ,p ,q)))))))))
+
+  (defun fp-flag-composed (test)
+    "TEST, (/= (logand WORD K) 0) or =, K one flag and WORD made of other words (FP-FLAG-WORD-P), as the tests of
+     that flag in each FFLAGS of WORD; nil for another test (one of FFLAGS alone too)"
+    (let ((w (and (consp test) (member (car test) '(= /=)) (= (length test) 3) (eql (third test) 0)
+                  (consp (second test)) (eq (car (second test)) 'logand) (= (length (second test)) 3) (second test))))
+      (when (and w (consp (second w)) (not (eq (car (second w)) 'fflags)))
+        (let ((k (fp-flag-const (third w))))
+          (when (and k (= (logcount k) 1) (fp-flag-word-p (second w)))
+            (let ((read (fp-flag-read (second w) k)))
+              (if (eq (car test) '/=) (or read '(= 0 1)) `(not ,read))))))))
+
+  (defun fp-ordinary-form (x inexact-bit enables)
+    "X, a value of an instruction, in an ordinary case -> (values form inexact): INEXACT-BIT the place of the
+     sticky inexact flag in its slot, ENABLES (first . last) those of the exceptions' enables; INEXACT the test
+     under which the instruction would set that flag, nil where it never does. A field that a DPB of another
+     field was put beside is read from under it"
+    (let ((memo (make-hash-table :test 'eq)) (inexact nil))
+      (labels ((clear-p (x)
+                 ;; the test that the sticky inexact flag is not set yet
+                 (and (consp x) (eq (car x) '=) (eql (third x) 0) (consp (second x)) (eq (car (second x)) 'bit-at)
+                      (eql (fp-flag-const (third (second x))) inexact-bit)))
+               (raises-p (x) (and (consp x) (eq (car x) 'if) (= (length x) 4) (clear-p (second x))))
+               (under (x mask)
+                 ;; X, read at the bits of MASK alone, without the fields put beside them
+                 (loop while (and (consp x) (eq (car x) 'dpb) (consp (third x)) (eq (car (third x)) 'byte)
+                                  (= (logand mask (ash (1- (ash 1 (second (third x)))) (third (third x)))) 0))
+                       do (setq x (fourth x)))
+                 x)
+               (rounded-p (c q)
+                 ;; C the test that an operation is not inexact, Q that its results in two modes are two: false
+                 ;; where C holds
+                 (let ((op (and (consp c) (eq (car c) 'not) (consp (second c)) (eq (car (second c)) '/=)
+                                (cdr (second (second (second c)))))))
+                   (flet ((same-p (x) (and (consp x) (eq (car x) (car op)) (equal (cdddr x) (remove-if #'keywordp (cdddr op))))))
+                     (and op (consp q) (eq (car q) '/=) (same-p (second q)) (same-p (third q))))))
+               (choice (c p q)
+                 (cond ((null c) q) ((eq c t) p) ((equal p q) p) ((and (eq p t) (null q)) c)
+                       ((and (null p) (rounded-p c q)) q)
+                       (t (list 'if c p q))))
+               (test (x)
+                 (cond ((atom x) x)
+                       ;; of no operand and no result
+                       ((member (car x) '(fnan-p fsnan-p finf-p fzero-p fsubnormal-p)) nil)
+                       ;; an exponent field under a constant: a narrower format's denormals
+                       ((and (eq (car x) '<) (integerp (third x)) (consp (second x)) (eq (car (second x)) 'bit-field)
+                             (equal (cddr (second x)) '(52 11)))
+                        nil)
+                       ((clear-p x) nil)
+                       ((and (eq (car x) 'if) (= (length x) 4))
+                        (let ((c (test (second x))))
+                          (case c ((nil) (test (fourth x))) ((t) (test (third x)))
+                            (t (choice c (test (third x)) (test (fourth x)))))))
+                       ((and (eq (car x) '=) (eql (third x) 1) (consp (second x)) (eq (car (second x)) 'b2i))
+                        (test (second (second x))))
+                       ((and (member (car x) '(= /=)) (= (length x) 3) (eql (third x) 0) (consp (second x))
+                             (eq (car (second x)) 'logand) (= (length (second x)) 3))
+                        (let* ((w (second x)) (k (and (not (integerp (second w))) (fp-flag-const (third w))))
+                               (yes (if (and k (= (logcount k) 1) (fp-flag-word-p (second w)))
+                                        (let ((r (fp-flag-read (walk (second w)) k +fflag-inexact+)))
+                                          (if (and (consp r) (eq (car r) 'if)) (test r) r))
+                                        (let ((v (walk w))) (if (integerp v) (/= v 0) `(/= ,v 0))))))
+                          (cond ((eq (car x) '/=) yes) ((member yes '(nil t)) (not yes)) (t `(not ,yes)))))
+                       (t (mapcar #'walk x))))
+               (walk (x)
+                 (cond ((or (atom x) (member (car x) '(quote byte))) (or (and (consp x) (static x)) x))
+                       ((gethash x memo))
+                       (t (setf (gethash x memo) (walk1 x)))))
+               (static (x)
+                 ;; (byte W P), its place a number
+                 (and (eq (car x) 'byte) (fp-flag-const (third x)) `(byte ,(second x) ,(fp-flag-const (third x)))))
+               (walk1 (x)
+                 (case (car x)
+                   (if (let ((c (test (second x))))
+                         (when (and c (raises-p (third x))) (setq inexact c))
+                         (case c ((nil) (walk (fourth x))) ((t) (walk (third x)))
+                           (t (choice c (walk (third x)) (walk (fourth x)))))))
+                   (b2i (let ((c (test (second x)))) (case c ((nil) 0) ((t) 1) (t (list 'b2i c)))))
+                   ((bit-field bit-at)
+                    (let ((p (fp-flag-const (third x))) (w (if (eq (car x) 'bit-at) 1 (fp-flag-const (fourth x)))))
+                      (cond ((not (and p w)) (cons (car x) (mapcar #'walk (cdr x))))
+                            ((and (<= (car enables) p) (<= (+ p w -1) (cdr enables))) 0)
+                            (t (list* (car x) (under (walk (second x)) (ash (1- (ash 1 w)) p)) p (cdddr x))))))
+                   (logand (let ((a (mapcar #'walk (cdr x))))
+                             (cond ((member 0 a) 0)
+                                   ((and (= (length a) 2) (integerp (second a))) `(logand ,(under (first a) (second a)) ,(second a)))
+                                   (t (cons 'logand a)))))
+                   (t (cons (car x) (mapcar #'walk (cdr x)))))))
+        (let ((form (walk x)))
+          (values form inexact)))))
+
+  (defun fp-ordinary-result (value)
+    "VALUE, a float instruction's result in an ordinary case -> (values odd result least greatest map not): ODD the
+     exact result rounded to odd, or toward zero where the format has no narrower one to round to after it; RESULT
+     what VALUE rounds, without its sign's changes; LEAST and GREATEST the exponent fields, in binary64, between
+     which ODD is ordinary (GREATEST not); MAP ((form . form) ...): what the instruction says of the narrowing, as
+     comparisons of ODD and RESULT, two patterns of one sign. Of a conversion to an integer ODD is the operand,
+     the fields those of the integer's range, RESULT the conversion to 64 bits: inexact where the integer as a
+     number is another, and NOT the test of -0, which is not ordinary: the integer has no sign to keep. nil for a value of another form"
+    (let ((v value) (sign (ash 1 63)))
+      (loop while (and (consp v) (or (and (eq (car v) 'fneg) (eq (second v) :f64)) (eq (car v) 'wrap)
+                                     (and (eq (car v) 'logxor) (member sign (cdr v)))))
+            do (setq v (if (member (car v) '(fneg wrap)) (third v) (if (eql (second v) sign) (third v) (second v)))))
+      (when (consp v)
+        (let ((n (and (eq (car v) 'fcvt) (eq (second v) :f64) (eq (third v) :f32) (fifth v))))
+          (cond ((and (consp n) (eq (car n) 'fcvt) (eq (second n) :f32) (eq (third n) :f64))
+                 (let* ((x (fifth n)) (mode (fourth n))
+                        (last (and (consp x) (eq (car x) 'if) (equal (third x) `(logior ,(fourth x) 1))))
+                        (odd (if last `(logior ,(fourth x) (b2i ,(second x))) x))
+                        (d `(fcvt :f64 :f32 ,(fourth v) (fcvt :f32 :f64 ,mode ,odd)))
+                        (word `(fflags fcvt :f32 :f64 ,mode ,x)))
+                   (values odd d 897 1150
+                           (list (cons `(/= (logand ,word +fflag-inexact+) 0) `(/= ,odd ,d))
+                                 (cons `(/= (logand (,@word :tiny :before) +fflag-inexact+) 0) `(/= ,odd ,d))
+                                 (cons `(/= (fcvt :f32 :f64 ,mode ,x) (fcvt :f32 :f64 :rtz ,x)) `(< ,odd ,d))
+                                 (cons v d)))))
+                ((and (member (car v) '(fadd fsub fmul fdiv fsqrt ffma int-to-f)) (eq (second v) :f64))
+                 (values `(,(car v) :f64 :rtz ,@(cdddr v)) v 1 2046 nil))
+                ((and (eq (car v) 'fcvt-to-int) (eq (second v) :f64) (= (length v) 6) (eql (fifth v) (lognot (sixth v))))
+                 (flet ((long (mode) `(wrap 64 (fcvt-to-int :f64 ,mode ,(fourth v) ,(- (ash 1 63)) ,(1- (ash 1 63))))))
+                   (let ((x (fourth v)) (mode (fp-rm-keyword (third v))) (k (integer-length (sixth v))))
+                     ;; a number with a fraction under 2^K may round to it, but toward zero: one binade less there
+                     (values x (long mode) 0 (+ 1023 (if (or (eq mode :rtz) (> k 53)) k (1- k)))
+                             (list (cons `(/= (logand (fflags ,@v) +fflag-inexact+) 0) `(/= (int-to-f :f64 :rne (sext 64 ,(long mode))) ,x))
+                                   (cons v (long mode)) (cons `(fcvt-to-int :f64 :rtz ,@(cdddr v)) (long :rtz)))
+                             `(= ,x ,sign)))))
+                (t nil))))))
+
+  (defun fp-ordinary-spell (x value-fn)
+    "X, a value in an ordinary case, on the host's own operations: VALUE-FN (operation) the host's exact value of a
+     float operation in its mode, or nil where it has none. The host's rule for NaNs is part of that value (no
+     operand is one here). An operation is inexact where its results rounded up and down are two"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((value (op) (or (funcall value-fn op) op))
+               (walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote)) x)
+                       ((gethash x memo))
+                       (t (setf (gethash x memo) (walk1 x)))))
+               (walk1 (x)
+                 (let ((word (and (eq (car x) '/=) (eql (third x) 0) (consp (second x)) (eq (car (second x)) 'logand)
+                                  (eql (fp-flag-const (third (second x))) +fflag-inexact+) (second (second x)))))
+                   (cond ((and (consp word) (eq (car word) 'fflags) (not (eq (second word) 'fcvt)))
+                          (destructuring-bind (op fmt mode &rest args) (cdr word)
+                            (declare (ignore mode))
+                            (let ((args (mapcar #'walk (remove-if #'keywordp args)))) ; without :tiny's
+                              `(/= ,(value (list* op fmt :rup args)) ,(value (list* op fmt :rdn args))))))
+                         ((and (eq (car x) 'fsign) (eq (second x) :f64)) `(bit-at ,(walk (third x)) 63))
+                         ((member (car x) '(fadd fsub fmul fdiv fsqrt ffma fcvt int-to-f)) (value (cons (car x) (mapcar #'walk (cdr x)))))
+                         (t (let ((form (cons (car x) (mapcar #'walk (cdr x)))))
+                              (if (and (eq (car x) '/=) (equal (second form) (third form))) nil form)))))))
+        (walk x))))
+
+  (defun fp-ordinary-writes (writes isa value-fn simp-fn)
+    "WRITES, an instruction's ((place . value) ...), as they are where its result is ordinary (above), with the
+     (:trap) write that is 0 there, on the host's operations (FP-ORDINARY-SPELL's VALUE-FN) -> (values writes seed),
+     SEED (SLOT POS WIDTH 0) the enables', off; nil for writes that keep no sticky inexact flag of a rounded result
+     and for a mode whose :traps are names, not the enables' first and last bit"
+    (let* ((exc (float-mode-key isa :exceptions)) (slot (getf exc :slot)) (traps (getf exc :traps))
+           (bit (second (assoc :inexact (getf exc :sticky))))
+           (w (and bit (integerp (first traps)) (find-if (lambda (w) (and (eq (caar w) :slot) (same-name-p (second (car w)) slot))) writes)))
+           (enables (and w (cons (first traps) (second traps)))) (inexact nil) (out nil))
+      (when w
+        (dolist (e writes)
+          (multiple-value-bind (form i) (fp-ordinary-form (cdr e) bit enables)
+            (when (eq e w) (setq inexact i))
+            (push (cons (car e) form) out)))
+        (setq out (nreverse out))
+        (dolist (e out nil)
+          (multiple-value-bind (odd result least greatest map not) (fp-ordinary-result (cdr e))
+            (when (and odd inexact)
+              (flet ((spelled (x)
+                       (dolist (m map) (setq x (subst (cdr m) (car m) x :test #'equal)))
+                       (funcall simp-fn (fp-ordinary-spell x value-fn))))
+                (return
+                  (values (append (mapcar (lambda (e) (cons (car e) (spelled (cdr e)))) out)
+                                  (list (cons '(:trap)
+                                              (spelled `(logior (b2i (<= ,(- greatest least)
+                                                                         (wrap 11 (- (bit-field ,odd 52 11) ,least))))
+                                                                ,@(and not `((b2i ,not)))
+                                                                (logand (b2i ,inexact)
+                                                                        (b2i (= (bit-at (:slot ,(second (car w))) ,bit) 0))))))))
+                          (list (second (car w)) (first traps) (1+ (- (second traps) (first traps))) 0))))))))))
+
+  (defun fp-ordinary-items (items isa value-fn simp-fn)
+    "ITEMS, an instruction's cases ((assume writes stores guards) ...), those of ordinary results: the writes of
+     each (FP-ORDINARY-WRITES), the enables' seed among its guards; a case without them is left out"
+    (loop for (assume writes stores guards) in items
+          for (ordinary seed) = (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn))
+          when ordinary collect (list assume ordinary stores (append guards (list (cons 'seed seed))))))
+
   ;; Pre-export core RVSDG (grv) and float-lowering symbols before src/isel/package.lisp loads.
   (export '(*grv-float-model* defgrv-kind grv-kind-list grv-kind-number grv-kind-prop
             grv-reset grv grv-root +grv-none+
@@ -1611,5 +1856,5 @@
             fp-cmp-clean fp-strip-nan-guard fp-clean-wraps fp-invalid-guard fp-inject-invalid
             fp-rm-keyword fp-canon-rm fp-unfold-first-nan fp-project-single-odd
             fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences
-            guest-split-trap-core fp-nan-fast-core fp-nan-fast-guard-writes)
+            guest-split-trap-core fp-nan-fast-core fp-nan-fast-guard-writes fp-ordinary-writes fp-ordinary-items fp-flag-composed)
           :core))

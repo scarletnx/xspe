@@ -139,15 +139,15 @@
 ;; FPRF of a result: C FL FG FE FU (4.2.2, p. 88). A single-precision
 ;; result (SGL 1, held as a double) is classed in single precision:
 ;; denormalized below 2^-126, a double exponent field under 897.
-(defun fprf-class (sgl d)
-  (declare (type (unsigned-byte 1) sgl) (type (unsigned-byte 64) d))
-  (let ((neg (= (fsign :f64 d) 1)))
-    (cond ((fnan-p :f64 d) #b10001)
-          ((finf-p :f64 d) (if neg #b01001 #b00101))
-          ((fzero-p :f64 d) (if neg #b10010 #b00010))
-          ((if (= sgl 1) (< (bit-field d 52 11) 897) (fsubnormal-p :f64 d))
-           (if neg #b11000 #b10100))
-          (t (if neg #b01000 #b00100)))))
+(defmacro fprf-class (sgl d)
+  (let ((x (gensym "D")) (neg (gensym "NEG")))
+    `(let* ((,x ,d) (,neg (= (fsign :f64 ,x) 1)))
+       (cond ((fnan-p :f64 ,x) #b10001)
+             ((finf-p :f64 ,x) (if ,neg #b01001 #b00101))
+             ((fzero-p :f64 ,x) (if ,neg #b10010 #b00010))
+             ((if (= ,sgl 1) (< (bit-field ,x 52 11) 897) (fsubnormal-p :f64 ,x))
+              (if ,neg #b11000 #b10100))
+             (t (if ,neg #b01000 #b00100))))))
 
 ;; after an arithmetic instruction producing r (single precision when sgl):
 ;; FR FI from fpx, the sticky OX UX ZX XX, FPRF, summaries
