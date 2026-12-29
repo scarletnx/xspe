@@ -1577,9 +1577,15 @@ static uint32_t conn_pump(void)
 		if (toplevel[i] && CTIL_N(win_title_take)(i))
 			set_title(i, s->title[i]);
 		if (configured[i] && pending_serial[i]) {
-			/* a configure no picture has shown yet: acknowledged, with a commit of what the surface has */
+			/* a configure no picture has shown yet: acknowledged, with a commit of what the surface has, scaled
+			   to the window's new size: KWin centres a maximised window whose surface keeps the old one */
 			wl_req(xsurface[i], XDG_SURFACE_ACK_CONFIGURE, 1)[0] = pending_serial[i];
 			pending_serial[i] = 0;
+			if (viewport[i] && cur_w[i] && cur_h[i]) {
+				uint32_t *q = wl_req(viewport[i], WP_VIEWPORT_SET_DESTINATION, 2);
+				q[0] = cur_w[i];
+				q[1] = cur_h[i];
+			}
 			wl_req(surface[i], WL_SURFACE_COMMIT, 0);
 		}
 	}

@@ -18,6 +18,8 @@
  *               viewport (the server sees the destination)
  *   full screen wanted -> set_fullscreen; the server's configure of 1920x1080 with the fullscreen state -> MODE
  *               and the size; windowed -> unset_fullscreen, the size before
+ *   new size    a configure no new picture has shown (full screen, maximised, tiled): the commit after its
+ *               acknowledge has the surface scaled to that size
  *   title       the title given to set_title
  *   close       the server's xdg_toplevel.close -> CLOSE, with its stamp
  *   refusals    a server with no xdg_wm_base: no window (win_available 0, said); a dma-buf refused, said
@@ -161,6 +163,10 @@ static uint32_t s_serial = 100, s_conf_serial[SW], s_acked[SW], s_ping = 0, s_po
 static uint32_t s_toplevel[SW], s_xsurface[SW], s_surface[SW], s_viewport[SW], s_attached[SW], s_shown[SW];
 static uint32_t s_feedback[SW], s_commits, s_pictures[SW];
 static uint32_t s_dest_w[SW], s_dest_h[SW], s_fullscreen_asked, s_unfullscreen_asked;
+/* the last configure's size (0: the window's own choice), and an acknowledge no commit has followed yet */
+static uint32_t s_conf_w[SW], s_conf_h[SW], s_ack_new[SW];
+/* the destination the last picture was committed at */
+static uint32_t s_pic_w[SW], s_pic_h[SW];
 static char s_title[SW][64];
 static uint8_t s_out[65536];
 static uint32_t s_out_n;
@@ -273,6 +279,8 @@ static void configure(uint32_t i, uint32_t w, uint32_t h, uint32_t states)
 	q[1] = h;
 	q[2] = 4 * n;
 	memcpy(q + 3, st, 4 * n);
+	s_conf_w[i] = w;
+	s_conf_h[i] = h;
 	s_conf_serial[i] = ++s_serial;
 	ev(s_xsurface[i], 0, 1)[0] = s_conf_serial[i];
 }
@@ -820,6 +828,7 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 			s_toplevel[win_of(id)] = p[0];
 		} else if (op == 4) {
 			s_acked[win_of(id)] = p[0];
+			s_ack_new[win_of(id)] = 1;
 		} else if (op == 0) {
 			type[id] = 0;
 		}
@@ -937,6 +946,14 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 					s_ping = ++s_serial;    /* sent after this read's requests (server) */
 				break;
 			}
+			/* the commit after an acknowledge is the window's answer to that size: with no new picture, the
+			   one shown scaled to it (KWin centres a maximised window that answers with another size) */
+			if (s_ack_new[i] && !s_attached[i] && s_shown[i] && s_viewport[i] && s_conf_w[i] &&
+			    s_acked[i] == s_conf_serial[i] &&
+			    (s_dest_w[i] != s_conf_w[i] || s_dest_h[i] != s_conf_h[i]))
+				SFAIL("window %u: %ux%u acknowledged with a surface of %ux%u", i, s_conf_w[i], s_conf_h[i],
+				      s_dest_w[i], s_dest_h[i]);
+			s_ack_new[i] = 0;
 			if (s_attached[i]) {
 				if (s_acked[i] != s_conf_serial[i])
 					SFAIL("window %u: a buffer committed with configure %u not acknowledged (%u)", i,
@@ -956,6 +973,8 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 					/* the one shown before is free now (the new one replaces it) */
 					ev(s_shown[i], 0, 0);
 				}
+				s_pic_w[i] = s_dest_w[i];
+				s_pic_h[i] = s_dest_h[i];
 				s_shown[i] = s_attached[i];
 				s_attached[i] = 0;
 				if (s_feedback[i]) {
@@ -1163,9 +1182,9 @@ static int server(int fd)
 				SFAIL("%u windows, 1 wanted", s_nwin);
 			if (s_pictures[0] < 3)
 				SFAIL("%u pictures read, 3 or more wanted", s_pictures[0]);
-			if (s_dest_w[0] != 1920 || s_dest_h[0] != 1080)
-				SFAIL("the last viewport destination %ux%u, the full screen's 1920x1080 wanted", s_dest_w[0],
-				      s_dest_h[0]);
+			if (s_pic_w[0] != 1920 || s_pic_h[0] != 1080)
+				SFAIL("the last picture's destination %ux%u, the full screen's 1920x1080 wanted", s_pic_w[0],
+				      s_pic_h[0]);
 			if (!s_fullscreen_asked || !s_unfullscreen_asked)
 				SFAIL("set_fullscreen %u, unset_fullscreen %u", s_fullscreen_asked, s_unfullscreen_asked);
 			if (strcmp(s_title[0], "bye"))
