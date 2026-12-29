@@ -45,7 +45,8 @@ The Wii U machine built on `src/isa/ppc` (model `espresso`, routed through `XSPE
     RGBA8888) scan-out fallback (`present.lisp`, `show.lisp`) for `OSScreen` homebrew and
     `XSPE_GPU=sw`, with FNV-1a TV frame hashing.
 - **Input (`cafehw.lisp`):** Declarative `defhid-pad` (`wiiu-pad`) mapping the Wii U GamePad
-  buttons to `VPADRead` (`hold`, `trigger`, `release` edges).
+  buttons and dual analog sticks to `VPADRead` (`hold`, `trigger`, `release` edges, emulated stick
+  directions, normalized `leftStick`/`rightStick`, and neutral GamePad sensors/battery).
 
 ## What is not described yet
 

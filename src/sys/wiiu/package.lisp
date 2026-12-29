@@ -18,6 +18,7 @@
     #:*tv-fb-addr* #:*tv-fb-w* #:*tv-fb-h* #:*tv-fb-stride* #:*tv-fb-fmt* #:*tv-enabled*
     #:*drc-fb-addr* #:*drc-fb-w* #:*drc-fb-h* #:*drc-enabled*
     #:*gx2-swap-count* #:*gx2-flip-count* #:*vbl-count* #:*vpad-hold*
+    #:*vpad-lx* #:*vpad-ly* #:*vpad-rx* #:*vpad-ry*
     #:latte-read32 #:latte-write32 #:hollywood-read32 #:hollywood-write32
     ;; picture & GPU hooks (present.lisp, gpu.lisp)
     #:wiiu-size #:tv-pixel #:drc-pixel #:wiiu-dual-size #:wiiu-dual-pixel

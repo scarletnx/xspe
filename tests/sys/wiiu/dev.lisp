@@ -970,25 +970,51 @@
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000
         (aref (ppu-gpr (cur-cpu)) 5) 1
-        (aref (ppu-gpr (cur-cpu)) 6) #x10300040)
+        (aref (ppu-gpr (cur-cpu)) 6) #x10300100)
   (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
   (chk "vpad-ret" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
   (chk "vpad-hold" (wiiu-read32 #x10300000) #x00008000)
   (chk "vpad-trig-press" (wiiu-read32 #x10300004) #x00008000)
   (chk "vpad-rel-press" (wiiu-read32 #x10300008) 0)
-  (chk "vpad-err" (wiiu-read32 #x10300040) 0)
+  (chk "vpad-err" (wiiu-read32 #x10300100) 0)
+  ;; Neutral GamePad orientation sensors and full battery
+  (chk "vpad-acc-y" (wiiu-read32 #x10300020) #xBF800000)
+  (chk "vpad-acc-mag" (wiiu-read32 #x10300028) #x3F800000)
+  (chk "vpad-dir-xx" (wiiu-read32 #x1030006C) #x3F800000)
+  (chk "vpad-dir-yy" (wiiu-read32 #x1030007C) #x3F800000)
+  (chk "vpad-dir-zz" (wiiu-read32 #x1030008C) #x3F800000)
+  (chk "vpad-battery" (wiiu-read8 #x103000A1) 6)
   ;; Second poll while held: trigger clears to 0
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0 (aref (ppu-gpr (cur-cpu)) 4) #x10300000
-        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300040)
+        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300100)
   (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
   (chk "vpad-trig-held" (wiiu-read32 #x10300004) 0)
-  ;; Third poll after release: release bit fires
-  (setq *vpad-hold* 0)
+  ;; Third poll after release + dual analog sticks: release edge on A, trigger edges on stick emu
+  (setq *vpad-hold* 0 *vpad-lx* -32768 *vpad-ly* 32767 *vpad-rx* 32767 *vpad-ry* -32767)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0 (aref (ppu-gpr (cur-cpu)) 4) #x10300000
-        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300040)
+        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300100)
+  (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
+  (chk "vpad-hold-emu" (wiiu-read32 #x10300000) #x52800000) ; L_LEFT | L_UP | R_RIGHT | R_DOWN
+  (chk "vpad-trig-emu" (wiiu-read32 #x10300004) #x52800000)
+  (chk "vpad-rel-edge" (wiiu-read32 #x10300008) #x00008000)
+  (chk "vpad-lx-neg1" (wiiu-read32 #x1030000C) #xBF800000) ; -32768 clamped to -1.0f
+  (chk "vpad-ly-pos1" (wiiu-read32 #x10300010) #x3F800000) ; +32767 -> +1.0f
+  (chk "vpad-rx-pos1" (wiiu-read32 #x10300014) #x3F800000) ; +32767 -> +1.0f
+  (chk "vpad-ry-neg1" (wiiu-read32 #x10300018) #xBF800000) ; -32767 -> -1.0f
+  ;; Release sticks
+  (setq *vpad-lx* 0 *vpad-ly* 0 *vpad-rx* 0 *vpad-ry* 0)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 0 (aref (ppu-gpr (cur-cpu)) 4) #x10300000
+        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300100)
   (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
   (chk "vpad-hold-rel" (wiiu-read32 #x10300000) 0)
-  (chk "vpad-rel-edge" (wiiu-read32 #x10300008) #x00008000)
+  (chk "vpad-rel-emu" (wiiu-read32 #x10300008) #x52800000)
+  (chk "vpad-lx-zero" (wiiu-read32 #x1030000C) 0)
+  ;; Invalid channel (chan = 1) returns 0 and VPAD_READ_INVALID_CONTROLLER (-2)
+  (setf (aref (ppu-gpr (cur-cpu)) 3) 1 (aref (ppu-gpr (cur-cpu)) 4) #x10300000
+        (aref (ppu-gpr (cur-cpu)) 5) 1 (aref (ppu-gpr (cur-cpu)) 6) #x10300100)
+  (cafe-dispatch (cur-cpu) +cafe-vpad-read+)
+  (chk "vpad-bad-chan-ret" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+  (chk "vpad-bad-chan-err" (wiiu-read32 #x10300100) #xFFFFFFFE)
   (chk "unmapped-zero" (wrap 32 *wiiu-unmapped*) 0)
 
   (format t "wiiu_dev: ~D failures~%" *fail*))

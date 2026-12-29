@@ -31,7 +31,7 @@
                     cafe-hw-fb cafe-hw-fb-width cafe-hw-fb-height cafe-hw-fb-stride cafe-hw-set-fb
                     cafe-hw-set-screen-buffer cafe-hw-set-tv-size cafe-hw-set-tv-format cafe-hw-set-enable
                     cafe-hw-flip cafe-hw-vsync cafe-hw-swap-count cafe-hw-flip-count cafe-hw-vbl-count
-                    cafe-hw-pad-hold
+                    cafe-hw-pad-hold cafe-hw-pad-axis
                     cafe-hw-gx2-clear-color cafe-hw-gx2-clear-depth cafe-hw-gx2-draw cafe-hw-gx2-draw-indexed
                     cafe-hw-gx2-copy-scanbuf cafe-hw-gx2-copy-surface))
 
@@ -175,6 +175,11 @@
 (defun cafe-hw-pad-hold ()
   "the GamePad's held buttons"
   (error "CAFE-HW-PAD-HOLD: the board defines none"))
+
+(defun cafe-hw-pad-axis (idx)
+  "the GamePad's analog stick axis IDX (0=LX, 1=LY, 2=RX, 3=RY) as s32 in [-32768, 32767] (+X right, +Y up)"
+  (declare (type u32 idx) (ignore idx))
+  0)
 
 ;;; ---- Cafe OS HLE memory layout inside +hle-data-base+ (32 KiB) [WUT] ------------------------
 
@@ -750,23 +755,61 @@
   (when (/= vbl-ptr 0) (cafe-hw-write32 vbl-ptr (cafe-hw-vbl-count)))
   0)
 
+(defun cafe-vpad-norm-f32 (v)
+  "Normalize signed 16-bit stick axis V (+X right, +Y up) to clamped IEEE-754 :f32 bits in [-1.0, 1.0]."
+  (declare (type s32 v))
+  (let ((c (if (< v -32767) -32767 (if (> v 32767) 32767 v))))
+    (declare (type s32 c))
+    (if (= c 0)
+        0
+        (f32-bits (/ (float c 1.0) 32767.0)))))
+
 (defcafe vpad-init 0)
 
 (defcafe vpad-read
-  ;; Write VPADStatus: hold (+0), trigger (+4), release (+8); error=0 at *err-ptr [WUT]
-  (when (and (/= buf 0) (> count 0))
-    (let* ((hold (cafe-hw-pad-hold))
-           (prev *vpad-prev-hold*)
-           (trig (logand hold (wrap 32 (lognot prev))))
-           (rel (logand prev (wrap 32 (lognot hold)))))
-      (declare (type u32 hold prev trig rel))
-      (setq *vpad-prev-hold* hold)
-      (cafe-mem-set buf 0 #xAC)
-      (cafe-hw-write32 buf hold)
-      (cafe-hw-write32 (wrap 32 (+ buf 4)) trig)
-      (cafe-hw-write32 (wrap 32 (+ buf 8)) rel)))
-  (when (/= err-ptr 0) (cafe-hw-write32 err-ptr 0))
-  1)
+  ;; Write VPADStatus (0xAC B): hold/trigger/release, left/right sticks, neutral sensors, battery [WUT vpad/input.h]
+  (if (/= chan 0)
+      (progn
+        (when (/= err-ptr 0) (cafe-hw-write32 err-ptr #xFFFFFFFE)) ; VPAD_READ_INVALID_CONTROLLER (-2)
+        0)
+      (progn
+        (when (and (/= buf 0) (> count 0))
+          (let* ((lx (cafe-hw-pad-axis 0))
+                 (ly (cafe-hw-pad-axis 1))
+                 (rx (cafe-hw-pad-axis 2))
+                 (ry (cafe-hw-pad-axis 3))
+                 (emu (logior (if (<= lx -16384) #x40000000 0) ; VPAD_STICK_L_EMULATION_LEFT
+                              (if (>= lx  16384) #x20000000 0) ; VPAD_STICK_L_EMULATION_RIGHT
+                              (if (>= ly  16384) #x10000000 0) ; VPAD_STICK_L_EMULATION_UP
+                              (if (<= ly -16384) #x08000000 0) ; VPAD_STICK_L_EMULATION_DOWN
+                              (if (<= rx -16384) #x04000000 0) ; VPAD_STICK_R_EMULATION_LEFT
+                              (if (>= rx  16384) #x02000000 0) ; VPAD_STICK_R_EMULATION_RIGHT
+                              (if (>= ry  16384) #x01000000 0) ; VPAD_STICK_R_EMULATION_UP
+                              (if (<= ry -16384) #x00800000 0))) ; VPAD_STICK_R_EMULATION_DOWN
+                 (hold (logior (cafe-hw-pad-hold) emu))
+                 (prev *vpad-prev-hold*)
+                 (trig (logand hold (wrap 32 (lognot prev))))
+                 (rel (logand prev (wrap 32 (lognot hold)))))
+            (declare (type s32 lx ly rx ry) (type u32 emu hold prev trig rel))
+            (setq *vpad-prev-hold* hold)
+            (cafe-mem-set buf 0 #xAC)
+            (cafe-hw-write32 buf hold)
+            (cafe-hw-write32 (wrap 32 (+ buf #x04)) trig)
+            (cafe-hw-write32 (wrap 32 (+ buf #x08)) rel)
+            (cafe-hw-write32 (wrap 32 (+ buf #x0C)) (cafe-vpad-norm-f32 lx))
+            (cafe-hw-write32 (wrap 32 (+ buf #x10)) (cafe-vpad-norm-f32 ly))
+            (cafe-hw-write32 (wrap 32 (+ buf #x14)) (cafe-vpad-norm-f32 rx))
+            (cafe-hw-write32 (wrap 32 (+ buf #x18)) (cafe-vpad-norm-f32 ry))
+            ;; Neutral gravity (acc.y = -1.0, magnitude = 1.0, vertical.y = 1.0), identity direction, full battery
+            (cafe-hw-write32 (wrap 32 (+ buf #x20)) #xBF800000)
+            (cafe-hw-write32 (wrap 32 (+ buf #x28)) #x3F800000)
+            (cafe-hw-write32 (wrap 32 (+ buf #x34)) #x3F800000)
+            (cafe-hw-write32 (wrap 32 (+ buf #x6C)) #x3F800000)
+            (cafe-hw-write32 (wrap 32 (+ buf #x7C)) #x3F800000)
+            (cafe-hw-write32 (wrap 32 (+ buf #x8C)) #x3F800000)
+            (cafe-hw-write8  (wrap 32 (+ buf #xA1)) 6)))
+        (when (/= err-ptr 0) (cafe-hw-write32 err-ptr 0))
+        1)))
 
 (defcafe procui-init 0)
 (defcafe procui-process 0) ; PROCUI_STATUS_IN_FOREGROUND

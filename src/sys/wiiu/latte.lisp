@@ -29,6 +29,7 @@
                *drc-fb-addr* *drc-fb-w* *drc-fb-h* *drc-fb-stride*
                *cp-rb-base* *cp-rb-cntl* *cp-rb-rptr* *cp-rb-wptr*
                *vbl-count* *vpad-hold*)
+         (type s32 *vpad-lx* *vpad-ly* *vpad-rx* *vpad-ry*)
          (type u64 *gx2-swap-count* *gx2-flip-count*)
          (type u8 *tv-enabled* *drc-enabled*)
          (type (simple-array (unsigned-byte 32) (3))
@@ -56,6 +57,10 @@
 (defparameter *gx2-swap-count* 0)
 (defparameter *gx2-flip-count* 0)
 (defparameter *vpad-hold* 0)
+(defparameter *vpad-lx* 0)
+(defparameter *vpad-ly* 0)
+(defparameter *vpad-rx* 0)
+(defparameter *vpad-ry* 0)
 
 (defparameter *ipc-ppc-msg* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ipc-ppc-ctrl* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -69,7 +74,8 @@
         *tv-fb-fmt* +tv-fmt-rgba8888+ *tv-enabled* 0
         *drc-fb-addr* 0 *drc-fb-w* 854 *drc-fb-h* 480 *drc-fb-stride* 854 *drc-enabled* 0
         *cp-rb-base* 0 *cp-rb-cntl* 0 *cp-rb-rptr* 0 *cp-rb-wptr* 0
-        *vbl-count* 0 *gx2-swap-count* 0 *gx2-flip-count* 0 *vpad-hold* 0)
+        *vbl-count* 0 *gx2-swap-count* 0 *gx2-flip-count* 0 *vpad-hold* 0
+        *vpad-lx* 0 *vpad-ly* 0 *vpad-rx* 0 *vpad-ry* 0)
   (dotimes (i 3)
     (setf (aref *ipc-ppc-msg* i) 0 (aref *ipc-ppc-ctrl* i) 0
           (aref *ipc-arm-msg* i) 0 (aref *ipc-arm-ctrl* i) 0

@@ -125,7 +125,30 @@
   (plus    :button :place (10 -5)   :bit 3  :role :start)
   (minus   :button :place (-10 -5)  :bit 2  :role :select)
   (stick-l :button :place (-15 20)  :bit 18 :role :press)
-  (stick-r :button :place (15 20)   :bit 17 :role :press))
+  (stick-r :button :place (15 20)   :bit 17 :role :press)
+  (lx      :axis   :axis :x :place (-15 20) :form :s16)
+  (ly      :axis   :axis :y :place (-15 20) :form :s16)
+  (rx      :axis   :axis :x :place (15 20)  :form :s16)
+  (ry      :axis   :axis :y :place (15 20)  :form :s16))
 
 (defun cafe-hw-pad-hold ()
   (logior *vpad-hold* (hid-pad-buttons wiiu-pad (host-hid-sample 0) 0)))
+
+(defun cafe-hw-pad-axis (idx)
+  "Read GamePad analog stick axis IDX (0=LX, 1=LY, 2=RX, 3=RY) in [-32768, 32767] (+X right, +Y up)."
+  (declare (type u32 idx))
+  (let* ((s (host-hid-sample 0))
+         (ov (case idx (0 *vpad-lx*) (1 *vpad-ly*) (2 *vpad-rx*) (3 *vpad-ry*) (otherwise 0))))
+    (declare (type u64 s) (type s32 ov))
+    (if (/= ov 0)
+        ov
+        (case idx
+          (0 (hid-pad-axis wiiu-pad lx 0 s))
+          (1 (let ((y (hid-pad-axis wiiu-pad ly 0 s)))
+               (declare (type s32 y))
+               (if (= y -32768) 32767 (- y))))
+          (2 (hid-pad-axis wiiu-pad rx 0 s))
+          (3 (let ((y (hid-pad-axis wiiu-pad ry 0 s)))
+               (declare (type s32 y))
+               (if (= y -32768) 32767 (- y))))
+          (otherwise 0)))))
