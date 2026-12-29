@@ -249,14 +249,16 @@
              (core0-store (+ 200 k) +l2+ (logior #x80300000 #x32)))
            700)
   (check "it runs what is there now" (> (aref (arm-r *adsp*) 5) 0) t)
-  (compare (format nil "the SMMU's table changed after ~D" (+ 200 k))
+  (compare (format nil "the SMMU's table changed, its TLB flushed after ~D" (+ 200 k))
            (lambda () (setup-base) (other-code)
              ;; the APE's address space 1: its directory at 8021_0000h, one table at 8021_1000h
              (setf (aref (dev.soc.tegra:tmc-ptb *mc*) 1) (logior #xE0000000 #x80210))
              (w32 (+ #x80210000 (* 4 (ash +code+ -22))) (logior #xF0000000 #x80211))
              (w32 (+ #x80211000 (* 4 #x100)) (logior #xE0000000 (ash +code+ -12)))
              (setf (dev-reg *mc* #xAB8) #x80000001 (dev-reg *mc* #x10) 1)
-             (core0-store (+ 200 k) (+ #x80211000 (* 4 #x100)) (logior #xE0000000 #x80300)))
+             (sys.nx.adsp::adsp-phys-read +code+ 4)      ; the old page is in the SMMU's TLB, and stays until the flush
+             (w32 (+ #x80211000 (* 4 #x100)) (logior #xE0000000 #x80300))
+             (core0-store (+ 200 k) #x70019030 0))
            700)
   (check "it runs what is there now" (> (aref (arm-r *adsp*) 5) 0) t))
 

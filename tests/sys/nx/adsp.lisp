@@ -261,3 +261,25 @@
 (check "adsp gtmr: >= comparator fires and auto-increments"
        (list (adsp-read-any #x00C0020C 4) (adsp-read-any #x00C00210 4))
        '(1 15))
+
+;; 7. The SMMU's TLB for the ADSP: ASID 5's directory at 8010_0000h, a table at 8010_1000h, page 80003h at 8020_0000h, then
+;; at 8020_1000h. The old page is read until a flush, as from the hardware's TLB; another ASID is seen at once
+(soc-reset)
+(adsp-power-reset)
+(soc-write32 #x80200000 #x11111111 +all+)
+(soc-write32 #x80201000 #x22222222 +all+)
+(soc-write32 #x80003000 #x33333333 +all+)
+(soc-write32 #x80100800 #xF0080101 +all+)
+(soc-write32 #x8010100C #xE0080200 +all+)
+(soc-write32 #x7001901C 5 +all+)
+(soc-write32 #x70019020 #xE0080100 +all+)
+(soc-write32 #x70019AB8 #x80000005 +all+)
+(soc-write32 #x70019010 1 +all+)
+(flet ((at () (sys.nx.adsp::adsp-phys-read #x80003000 4)))
+  (check "adsp smmu: a page through its table" (at) #x11111111)
+  (soc-write32 #x8010100C #xE0080201 +all+)
+  (check "adsp smmu: the page is kept until a flush" (list (at) (progn (soc-write32 #x70019030 0 +all+) (at))) '(#x11111111 #x22222222))
+  (sys.nx.adsp::adsp-phys-write #x80003000 4 #x44444444)
+  (check "adsp smmu: a write goes there too" (soc-read32 #x80201000) #x44444444)
+  (soc-write32 #x70019AB8 0 +all+)
+  (check "adsp smmu: no ASID, no translation" (at) #x33333333))

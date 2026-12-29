@@ -7,6 +7,21 @@ ok SMMU unmapped fault returns VA
 ok MC fault latches ERR_ADR, ERR_STATUS, INTSTATUS
 ok MC fault asserts GIC SPI 77 and LIC bank 2 bit 13
 ok MC W1C clears GIC SPI 77 and LIC bank 2 bit 13
+ok SMMU TLB: a page changed in memory is the old one until a write of 030h
+ok SMMU TLB: a page changed in memory is the old one until a write of 034h
+ok SMMU TLB: a page changed in memory is the old one until a write of 9B8h
+ok SMMU TLB: a fault is not kept
+ok SMMU TLB: each ASID its own page
+ok SMMU TLB: the client's ASID register needs no flush
+ok SMMU TLB: SMMU_PTB_DATA needs no flush
+ok SMMU TLB: pages of one place
+ok SMMU TLB: a page kept for reads refuses a write, and is read on
+ok SMMU TLB: a page kept without a check, its directory's entry for writes only
+ok SMMU TLB: a 4 MiB page, walked and kept
+ok SMMU TLB: nothing is kept over the reset
+ok SMMU TLB: nothing is kept over a load of a state
+ok SMMU TLB: in no save state
+ok SMMU TLB: 2^32 flushes later
 ok EMC MRR MR5
 ok EMC MRR MR6
 ok EMC MRR MR8

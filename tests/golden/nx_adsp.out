@@ -27,4 +27,8 @@ nx adsp: out of reset, its reset vector 00000000
 ok adsp wdog: reset status latches in 630h and W1C clears
 ok adsp wdog: WATCHDOG_DISABLE sequence clears watchdog mode bit 3
 ok adsp gtmr: >= comparator fires and auto-increments
+ok adsp smmu: a page through its table
+ok adsp smmu: the page is kept until a flush
+ok adsp smmu: a write goes there too
+ok adsp smmu: no ASID, no translation
 [exit 0]

@@ -83,6 +83,7 @@
   (soc-state-resume)
   (soc-ram-changed)
   (soc-watch-drop)
+  (tmc-tlb-drop)
   (blk-state-forget)
   (soc-user-keep)
   (soc-rail-forget)
