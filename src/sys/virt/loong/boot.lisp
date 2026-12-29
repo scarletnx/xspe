@@ -181,7 +181,7 @@
           nil))
 
 (defun place-info ()
-  "the first MiB, and the devicetree after it"
+  "the first MiB"
   (guest-zero 0 +fdt-at+)
   (guest-move 0 *append* *append-len*)
   ;; the EFI system table (UEFI 2.10, 4.3); revision and CRC as QEMU leaves them
@@ -196,8 +196,12 @@
   (put64 (+ +tables+ #x108) *initrd-size*)
   (put-guid (+ +tables+ 24) #xB1B621D5 #xF19C #x41A5 #x83 #x0B #xD9 #x15 #x2C #x69 #xAA #xE0)
   (put64 (+ +tables+ 40) +fdt-at+)
+  nil)
+
+(defun place-tree ()
+  "the devicetree, which firmware finds there too -> FMT-OK, or an error; only a kernel placed here has its RAM disk"
   (when (= *fdt-ready* 0) (setq *fdt-ready* 1) (fdt-init #x10000 #x10000))
-  (let ((n (tree-blob *append* *append-len* *initrd-at* *initrd-size*)))
+  (let ((n (tree-blob *append* *append-len* *initrd-at* (if (= *firmware* 1) 0 *initrd-size*))))
     (declare (type u32 n))
     (if (or (= n 0) (not (ram-p +fdt-at+ n)))
         fmt-e-format
@@ -277,13 +281,13 @@
   (pflash-attach *flash0* (wrap 32 (at :flash0)) (wrap 32 (at :flash-size)) 0)
   (pflash-attach *flash1* (wrap 32 (at :flash1)) (wrap 32 (at :flash-size)) 0)
   (place-items)
-  (when (= *firmware* 1) (return-from boot-images fmt-ok))
+  (when (= *firmware* 1) (return-from boot-images (place-tree)))
   (when (= *kernel-size* 0)
     (say 0 "virt-loong: no kernel and no firmware: name an IMAGE or --bios")
     (return-from boot-images fmt-e-format))
   (let ((r (place-kernel)))
     (declare (type s32 r))
     (when (= r fmt-ok) (setq r (place-initrd)))
-    (when (= r fmt-ok) (setq r (place-info)))
+    (when (= r fmt-ok) (place-info) (setq r (place-tree)))
     (when (= r fmt-ok) (place-start))
     r))
