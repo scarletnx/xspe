@@ -28,6 +28,20 @@
 #define CTIL_WIN32_VALLOC 1
 #endif
 
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__))
+#if !defined(__xspe_cc__)
+#define CTIL_POSIX_MMAP 1
+#elif defined(__has_include)
+#if __has_include(<sys/mman.h>)
+#define CTIL_POSIX_MMAP 1
+#endif
+#endif
+#endif
+
+#if defined(CTIL_WIN32_VALLOC) || defined(CTIL_POSIX_MMAP)
+#define CTIL_VALLOC_OBJS 1
+#endif
+
 /* ---- fixed-width (1024-bit) two's complement integers (portable C99) ---- */
 
 #define IV_WORDS 16
@@ -220,10 +234,10 @@ struct ctil_objs {
 		unsigned line[CTIL_MAX_STREAMS];
 	} sm;
 };
-#ifdef CTIL_WIN32_VALLOC
+#ifdef CTIL_VALLOC_OBJS
 extern struct ctil_objs *g_objs_p;
 #define g_objs (*g_objs_p)
-/* each kind's file and line arrays, by kind (bound in objs_init after VirtualAlloc reservation) */
+/* each kind's file and line arrays, by kind (bound in objs_init after virtual-memory reservation) */
 extern unsigned short *g_obj_file[K_NKINDS];
 extern unsigned *g_obj_line[K_NKINDS];
 #else
@@ -398,6 +412,7 @@ static inline L phase_end(L r) { return ctil_cut_due ? gc_cut(r) : r; }
 extern int gc_enabled;
 
 void *ctil_alloc(size_t n);
+void *ctil_valloc(size_t bytes);
 char *ctil_strdup(const char *s, size_t n);
 
 L cons(L a, L d);
