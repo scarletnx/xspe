@@ -31,6 +31,10 @@ set(XSPE_MACHINE_CPU ${XSPE_PPC_MODEL})
 set(XSPE_MACHINE_DISPLAY_FOURCC BX24)
 # the network state's sockets (src/lib/net.lisp): sys_net's sockets, 64
 set(XSPE_MACHINE_NET_SOCKETS 64)
+# the table of render targets (src/core/gfx/state.lisp): a surface is any piece of memory, and a frame may draw into
+# hundreds of them, so there are as many as the presenter has images for (src/sys/ps3/present.lisp checks it); what
+# limits them is the memory that surfaces lie in
+set(XSPE_MACHINE_RT_TARGETS 2048)
 # LV2's kernel and the libraries are one area in both modes: the mode decides which libraries xspe
 # answers (build-has :hle, src/sys/ps3/lv2/prx.lisp)
 set(XSPE_MACHINE_SERVICE_AREAS sys/ps3/lv2)
