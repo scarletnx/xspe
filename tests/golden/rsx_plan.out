@@ -30,7 +30,7 @@ texture rsx-tex-depth24-d8 #x10090 -> VK_FORMAT_R32_SFLOAT :repack cost 98 swizz
 texture rsx-tex-depth24-d8-float #x10091 -> VK_FORMAT_R32_SFLOAT :repack cost 98 swizzle r r r r
 texture rsx-tex-depth16 #x10092 -> VK_FORMAT_D16_UNORM (:swap 2) cost 34 swizzle r r r r
 texture rsx-tex-depth16-float #x10093 -> VK_FORMAT_R16_SFLOAT (:swap 2) cost 34 swizzle r r r r
-texture rsx-tex-x16 #x10094 -> VK_FORMAT_D16_UNORM (:swap 2) cost 34 swizzle one r one r
+texture rsx-tex-x16 #x10094 -> VK_FORMAT_R32_SFLOAT :repack cost 98 swizzle one r one r
 texture rsx-tex-y16-x16 #x10095 -> VK_FORMAT_R32G32_SFLOAT :repack cost 146 swizzle g r g r
 texture rsx-tex-r5g5b5a1 #x10097 -> VK_FORMAT_A1R5G5B5_UNORM_PACK16 :repack cost 128 swizzle r g b a
 texture rsx-tex-hilo8 #x10098 -> VK_FORMAT_R8G8_UNORM :copy cost 18 swizzle r g r g

@@ -12,7 +12,7 @@ texel texture rsx-tex-depth24-d8 -> VK_FORMAT_D24_UNORM_S8_UINT :repack: 32 texe
 texel texture rsx-tex-depth24-d8-float -> VK_FORMAT_R32_SFLOAT :repack: 32 texels agree
 texel texture rsx-tex-depth16 -> VK_FORMAT_D16_UNORM (:swap 2): 32 texels agree
 texel texture rsx-tex-depth16-float -> VK_FORMAT_R16_SFLOAT (:swap 2): 32 texels agree
-texel texture rsx-tex-x16 -> VK_FORMAT_D16_UNORM (:swap 2): 32 texels agree
+texel texture rsx-tex-x16 -> VK_FORMAT_R32_SFLOAT :repack: 32 texels agree
 texel texture rsx-tex-y16-x16 -> VK_FORMAT_R32G32_SFLOAT :repack: 32 texels agree
 texel texture rsx-tex-r5g5b5a1 -> VK_FORMAT_A1R5G5B5_UNORM_PACK16 :repack: 32 texels agree
 texel texture rsx-tex-hilo8 -> VK_FORMAT_R8G8_UNORM :copy: 32 texels agree

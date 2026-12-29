@@ -161,12 +161,17 @@
              (mapcar (lambda (c) (list (second c) (funcall field c))) comps))
             (t nil))))
 
-  (defun vk-optional-format-p (plist features)
-    "in a build without its device's format table (spec, a profile, dynamic), is a registry format (PLIST)
-     with the build's FEATURES one the run's device may have: a BC, ASTC LDR, or ETC2/EAC format the spec
-     does not require"
+  (defparameter *vk-optional-plain-formats*
+    '("VK_FORMAT_R16_UNORM")
+    "uncompressed VkFormats not required by the Vulkan 1.3 spec that most devices support natively")
+
+  (defun vk-optional-format-p (name plist features)
+    "in a build without its device's format table (spec, a profile, dynamic), is a registry format
+     (NAME, PLIST) with the build's FEATURES one the run's device may have: a BC, ASTC LDR, or
+     ETC2/EAC format, or an optional uncompressed format (*VK-OPTIONAL-PLAIN-FORMATS*)"
     (and (equal (gethash :model *vk-format-support*) "spec") (null features)
-         (member (getf plist :compressed) '("BC" "ASTC LDR" "ETC2" "EAC") :test #'equal)
+         (or (member (getf plist :compressed) '("BC" "ASTC LDR" "ETC2" "EAC") :test #'equal)
+             (member name *vk-optional-plain-formats* :test #'string=))
          t))
 
   (defun vk-optional-feature-key (plist)
@@ -198,7 +203,7 @@
              (features (remove-if-not (lambda (k) (vk-format-feature-p name k))
                                       '(:sampled :filter :compare :color :blend :depth :transfer-dst
                                         :transfer-src :vertex)))
-             (optional (and codec (vk-optional-format-p plist features))))
+             (optional (vk-optional-format-p name plist features)))
         (when code
           (if codec
               (texfmt-register :name name :code code :host t :codec (first codec)
@@ -211,7 +216,10 @@
               (let ((words (vk-format-words name plist)))
                 (when words
                   (texfmt-register :name name :code code :host t :words words
-                                   :props (list :features features
+                                   :props (list :features (if optional
+                                                              '(:sampled :filter :transfer-dst :transfer-src)
+                                                              features)
+                                                :optional optional
                                                 :stencil (and (find "S" (getf plist :components)
                                                                     :key #'first :test #'string=)
                                                               t)
@@ -257,19 +265,23 @@
      the smaller image (D24_UNORM_S8_UINT before D32_SFLOAT_S8_UINT, [SCARLETNX] vk_zt_format's
      order)"
     (let ((swizzle (member use '(:texture :shadow :depth)))
+          (guest-ds (or (texfmt-field guest 'd) (texfmt-field guest 's)))
           (best nil) (best-cost 0))
       (dolist (h hosts best)
-        (let ((plan (if (eq use :depth) (vk-depth-plan guest h) (texfmt-plan guest h :swizzle swizzle))))
-          (when plan
-            (let ((c (+ (texfmt-cost plan)
-                        (if (and (eq use :texture) (not (member :filter (getf (tf-props h) :features)))) 128 0)
-                        (if (and (texfmt-field guest 'd) (not (texfmt-field h 'd))) 512 0)
-                        (if (and (member use '(:depth :texture :shadow))
-                                 (texfmt-field guest 's) (not (getf (tf-props h) :stencil)))
-                            256 0)
-                        (if (eq (getf plan :aspect) :stencil) (getf (tf-props h) :bytes 0) 0))))
-              (when (or (null best) (< c best-cost))
-                (setq best plan best-cost c))))))))
+        ;; Never plan a non-depth/non-stencil guest colour format onto a depth/stencil host format:
+        ;; depth images cannot be created as 3D textures or sampled with colour aspects.
+        (unless (and (not guest-ds) (or (texfmt-field h 'd) (texfmt-field h 's) (getf (tf-props h) :stencil)))
+          (let ((plan (if (eq use :depth) (vk-depth-plan guest h) (texfmt-plan guest h :swizzle swizzle))))
+            (when plan
+              (let ((c (+ (texfmt-cost plan)
+                          (if (and (eq use :texture) (not (member :filter (getf (tf-props h) :features)))) 128 0)
+                          (if (and (texfmt-field guest 'd) (not (texfmt-field h 'd))) 512 0)
+                          (if (and (member use '(:depth :texture :shadow))
+                                   (texfmt-field guest 's) (not (getf (tf-props h) :stencil)))
+                              256 0)
+                          (if (eq (getf plan :aspect) :stencil) (getf (tf-props h) :bytes 0) 0))))
+                (when (or (null best) (< c best-cost))
+                  (setq best plan best-cost c)))))))))
 
   (defun vk-plan (guest use)
     "the cheapest host plan of GUEST (a texfmt) for USE, or nil"
@@ -286,16 +298,20 @@
     (remove-if-not (lambda (f) (and (tf-host f) (getf (tf-props f) :optional))) (reverse *texfmts*)))
 
   (defun vk-optional-plan (guest use)
-    "a dynamic build's native plan of GUEST (a codec texfmt) for USE :texture on an optional host format,
-     when it has no plan the build can count on; nil otherwise. Taken at run time when the device has the
-     format (VK-FORMAT-OF), else the decode plan"
-    (when (and (eq use :texture) (null (vk-plan guest use)))
-      (let* ((key (cons (tf-code guest) :optional)) (p (gethash key *vk-plans*)))
-        (if p
-            (and (not (eq p :none)) p)
-            (let ((best (vk-plan-over guest use (vk-optional-hosts))))
-              (setf (gethash key *vk-plans*) (or best :none))
-              best)))))
+    "a dynamic build's native plan of GUEST for USE :texture on an optional host format, when it has
+     no mandatory plan or an optional host format is cheaper than its mandatory repack fallback; nil
+     otherwise. Taken at run time when the device has the format (VK-FORMAT-OF), else the mandatory
+     or decode plan"
+    (when (eq use :texture)
+      (let ((base (vk-plan guest use)))
+        (when (or (null base) (eq (getf base :transform) :repack))
+          (let* ((key (cons (tf-code guest) :optional)) (p (gethash key *vk-plans*)))
+            (if p
+                (and (not (eq p :none)) p)
+                (let* ((cand (vk-plan-over guest use (vk-optional-hosts)))
+                       (best (and cand (or (null base) (< (texfmt-cost cand) (texfmt-cost base))) cand)))
+                  (setf (gethash key *vk-plans*) (or best :none))
+                  best)))))))
 
   (defun vk-optional-index (plan)
     "the place in *VK-FORMAT-ON* of an optional plan's host format"
@@ -498,11 +514,18 @@
 
 (defmacro vk-plan-case (code use fn &optional (otherwise 0))
   "a CASE over the guest codes of USE: (funcall FN guest plan) for each that has a host plan (in a
-   dynamic build also a native plan on an optional format: read only when VK-FORMAT-OF took it)"
+   dynamic build also a native plan on an optional format, chosen at run time by *VK-FORMAT-ON*)"
   `(case ,code
      ,@(loop for g in (vk-guest-formats use)
-             for p = (or (vk-plan g use) (vk-optional-plan g use))
-             when p collect `(,(tf-code g) ,(funcall fn g p)))
+             for p = (vk-plan g use)
+             for o = (vk-optional-plan g use)
+             when (and p o)
+               collect (let ((po (funcall fn g o)) (pp (funcall fn g p)))
+                         `(,(tf-code g) ,(if (equal po pp)
+                                             pp
+                                             `(if (= (aref *vk-format-on* ,(vk-optional-index o)) 1) ,po ,pp))))
+             else when (or p o)
+               collect `(,(tf-code g) ,(funcall fn g (or p o))))
      (otherwise ,otherwise)))
 
 ;; a dynamic build's optional host formats (VK-OPTIONAL-HOSTS) the run's device has: 1 each, 0 until the
@@ -527,13 +550,17 @@
   `(case ,code
      ,@(loop for g in (vk-guest-formats use)
              for p = (vk-plan g use)
-             when p collect `(,(tf-code g) ,(tf-code (getf p :host))))
-     ;; a dynamic build: the device's native format when it has it, else 0 (the decode plan)
-     ,@(loop for g in (vk-guest-formats use)
-             for p = (vk-optional-plan g use)
-             when p collect `(,(tf-code g) (if (= (aref *vk-format-on* ,(vk-optional-index p)) 1)
-                                               ,(tf-code (getf p :host))
-                                               0)))
+             for o = (vk-optional-plan g use)
+             when (and p o)
+               collect `(,(tf-code g) (if (= (aref *vk-format-on* ,(vk-optional-index o)) 1)
+                                          ,(tf-code (getf o :host))
+                                          ,(tf-code (getf p :host))))
+             else when p
+               collect `(,(tf-code g) ,(tf-code (getf p :host)))
+             else when o
+               collect `(,(tf-code g) (if (= (aref *vk-format-on* ,(vk-optional-index o)) 1)
+                                          ,(tf-code (getf o :host))
+                                          0)))
      ,@(when (eq use :depth)
          (loop for g in (vk-guest-formats :depth)
                for alt = (vk-depth-alternatives g)

@@ -94,6 +94,8 @@ xspe_eval_test(vk_cost_bar_cap ${XSPE_CORE} ${XSPE_SPIRV}
 xspe_eval_test(vk_sample ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sample.lisp)
 # ETC1/ETC2/EAC native host-sampling plans, optional-format pick, and decode fallback
 xspe_eval_test(vk_etc2 ${XSPE_CORE} ${vk_dir}/etc2fmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${vk_dir}/etc2.lisp)
+# colour guest formats never plan onto depth/stencil hosts; R16_UNORM optional with colour repack fallback
+xspe_eval_test(vk_x16fmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${vk_dir}/x16fmt.lisp)
 # the graphics machine's registers and operations, and the commands that make each
 xspe_eval_test(vk_ops ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/ops.lisp)
 

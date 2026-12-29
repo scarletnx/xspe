@@ -1,0 +1,9 @@
+ok spec X16 base plan is colour
+ok spec X16 optional plan is R16_UNORM
+ok spec DEPTH16 still uses D16_UNORM
+ok pick-on X16 uses R16_UNORM
+ok pick-off X16 falls back to R32_SFLOAT
+ok device-r16 X16 direct R16_UNORM
+ok device-no-r16 X16 never picks D16_UNORM
+ok device-no-r16 DEPTH16 still picks D16_UNORM
+[exit 0]
