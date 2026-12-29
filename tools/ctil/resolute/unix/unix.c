@@ -77,6 +77,7 @@
 #include "cputoport.h" /* host_cputopo_* runtime sysfs cluster probe */
 #include "unix.h"
 #include "../common/wmem_watch.h"
+#include "../common/page_watch.h"
 static wmem_watch_word wmem_armed_bits[WMEM_WATCH_BITSET_WORDS];
 static wmem_watch_word wmem_was_armed_bits[WMEM_WATCH_BITSET_WORDS];
 static size_t wmem_watch_page = 4096u; /* a size_t: the fault handler reads it, in one access on every processor */
@@ -7268,6 +7269,100 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 	CTIL_N(wmem) = m;
 }
 
+/* ---- the pages of guest memory that were written (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN) ----
+ * One table for all who ask, under its lock. Memory that is mapped twice is marked where the second mapping is made,
+ * before or after the watch is opened: a store through one mapping is not told of the other. */
+static struct page_watch mem_watch;
+static pthread_mutex_t mem_watch_lock = PTHREAD_MUTEX_INITIALIZER;
+static int mem_watch_works; /* 0: not tried yet, 1: the host tells, -1: it does not */
+
+/* the table, made at its first use -> 0 or -1. Under mem_watch_lock */
+static int mem_watch_table(void)
+{
+#if UINTPTR_MAX > 0xFFFFFFFFu && !defined(CTIL_MEM_PLACE)
+	return page_watch_table(&mem_watch, CTIL_MEM_PTR(0), CTIL_MEM_SIZE, (uint64_t)sysconf(_SC_PAGESIZE));
+#else
+	return -1; /* the layouts of a 32-bit host: not one mapping */
+#endif
+}
+
+/* the SIZE bytes at EA are mapped at a second place too (ON), or no longer */
+static void mem_watch_twice(uint32_t ea, uint32_t size, int on)
+{
+	static int said;
+	pthread_mutex_lock(&mem_watch_lock);
+	if ((mem_watch.gen || (on && mem_watch_works >= 0)) && mem_watch_table() == 0) {
+		page_watch_twice(&mem_watch, ea, size, on);
+		if (on && !said) {
+			said = 1;
+			fprintf(stderr, CTIL_NAME ": guest memory that is mapped twice (the first: %08x, %x bytes) is taken as "
+				"written at each look\n", ea, size);
+		}
+	}
+	pthread_mutex_unlock(&mem_watch_lock);
+}
+
+#ifdef CTIL_MEM_IN_WMEM
+/* the flat memory is the wide space's first 4 GiB: the part of a wide alias that lies in it */
+static void mem_watch_wide_twice(uint64_t pa, uint64_t size, int on)
+{
+	if (pa < CTIL_MEM_SIZE && size)
+		mem_watch_twice((uint32_t)pa, (uint32_t)(size > CTIL_MEM_TOP - pa ? CTIL_MEM_TOP - pa : size), on);
+}
+#else
+#define mem_watch_wide_twice(pa, size, on) ((void)0)
+#endif
+
+/* under mem_watch_lock */
+static int mem_watch_ready(void)
+{
+	if (mem_watch_works == 0) {
+		const char *why = mem_watch_table() == 0 ? page_watch_open(&mem_watch) : "it is not one mapping of a 64-bit host";
+		mem_watch_works = why ? -1 : 1;
+		if (why)
+			fprintf(stderr, CTIL_NAME ": guest memory's written pages: not known, all count as written: %s\n", why);
+		else
+			fprintf(stderr, CTIL_NAME ": guest memory's written pages: the kernel is asked (userfaultfd, PAGEMAP_SCAN)\n");
+	}
+	return mem_watch_works > 0;
+}
+
+uint32_t CTIL_N(host_mem_written_known)(void)
+{
+	int r;
+	pthread_mutex_lock(&mem_watch_lock);
+	r = mem_watch_ready();
+	pthread_mutex_unlock(&mem_watch_lock);
+	return r ? 1u : 0u;
+}
+
+uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point)
+{
+	uint64_t gen = PAGE_WATCH_UNKNOWN;
+	pthread_mutex_lock(&mem_watch_lock);
+	if (mem_watch_ready())
+		gen = page_watch_ask(&mem_watch, ea, bytes, point);
+	pthread_mutex_unlock(&mem_watch_lock);
+	return gen;
+}
+
+uint64_t CTIL_N(host_mem_written_clock)(void)
+{
+	uint64_t now;
+	pthread_mutex_lock(&mem_watch_lock);
+	now = ++mem_watch.clock;
+	pthread_mutex_unlock(&mem_watch_lock);
+	return now;
+}
+
+void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes)
+{
+	pthread_mutex_lock(&mem_watch_lock);
+	if (mem_watch.gen)
+		page_watch_note(&mem_watch, ea, bytes);
+	pthread_mutex_unlock(&mem_watch_lock);
+}
+
 /* ---- two views of the same pages: aliases (src/core/mem.lisp) ---- */
 
 #if CTIL_SOFT_ALIAS
@@ -7695,6 +7790,8 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 		return;
 	wmem_check(to, size, "CTIL_N(host_wmem_alias)");
 	wmem_check(from, size, "CTIL_N(host_wmem_alias)");
+	mem_watch_wide_twice(to, size, 1);
+	mem_watch_wide_twice(from, size, 1);
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
 		wmem_soft_alias(to, from, size, "CTIL_N(host_wmem_alias)");
@@ -7729,6 +7826,7 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
 		wmem_soft_unalias(to, size);
+		mem_watch_wide_twice(to, size, 0);
 		if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 			wmem_watch_note_write(to, size);
 		return;
@@ -7742,6 +7840,7 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 		pthread_mutex_unlock(&wmem_watch_lock);
 		CTIL_TRAP_HOST("mmap of an unalias failed", "CTIL_N(host_wmem_unalias)");
 	}
+	mem_watch_wide_twice(to, size, 0);
 	wmem_armed_clear_range(to, size);
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(to, size);
@@ -8173,6 +8272,8 @@ void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size)
 		return;
 	fmem_check(to, size, "CTIL_N(host_fmem_alias)");
 	fmem_check(from, size, "CTIL_N(host_fmem_alias)");
+	mem_watch_twice(to, size, 1);
+	mem_watch_twice(from, size, 1);
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
 		fmem_soft_alias(to, from, size, "CTIL_N(host_fmem_alias)");
@@ -8192,6 +8293,7 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
 		fmem_soft_unalias(to, size);
+		mem_watch_twice(to, size, 0);
 		return;
 	}
 #endif
@@ -8199,6 +8301,7 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 	if (mmap(CTIL_MEM_PTR(to), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) ==
 	    MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of an unalias failed", "CTIL_N(host_fmem_unalias)");
+	mem_watch_twice(to, size, 0);
 }
 
 /* ---- guest memory with nothing behind it (src/core/mem.lisp, HOST-MEM-GUARD) ---- */
@@ -8584,6 +8687,7 @@ static void fmem_forget(void)
 		close(fmem_shared[i].fd);
 	fmem_nshared = 0;
 	fmem_gen++;
+	mem_watch_twice(0, 0xFFFFFFFFu, 0);
 }
 
 /* the compare-and-swaps the host cannot do in one instruction (unix.h) */

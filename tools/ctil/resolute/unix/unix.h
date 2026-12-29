@@ -780,6 +780,11 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size);
  * -> 0, or -1 with nothing changed */
 int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on);
 int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on);
+/* the generation of the BYTES of guest memory at EA (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN) */
+uint32_t CTIL_N(host_mem_written_known)(void);
+uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point);
+uint64_t CTIL_N(host_mem_written_clock)(void);
+void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes);
 uint32_t CTIL_N(host_wmem_watch_supported)(void);
 int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes);
 uint64_t CTIL_N(host_wmem_watch_clock)(void);

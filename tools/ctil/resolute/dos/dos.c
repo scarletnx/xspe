@@ -2517,6 +2517,16 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 	return -1;
 }
 
+/* the generation of guest memory (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN): it cannot be told here */
+uint32_t CTIL_N(host_mem_written_known)(void) { return 0u; }
+uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point)
+{
+	(void)ea, (void)bytes, (void)point;
+	return UINT64_MAX;
+}
+uint64_t CTIL_N(host_mem_written_clock)(void) { return 1u; }
+void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes) { (void)ea, (void)bytes; }
+
 uint32_t CTIL_N(host_wmem_watch_supported)(void) { return 0u; }
 int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes) { (void)pa, (void)bytes; return -1; }
 uint64_t CTIL_N(host_wmem_watch_clock)(void) { return 1u; }

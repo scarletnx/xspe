@@ -39,6 +39,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/shader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vkstate.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/memwritten.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
@@ -105,6 +106,7 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/dx12hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/memwritten.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progs.lisp
@@ -228,6 +230,7 @@ set(XSPE_PRESENT_MTL
     ${CMAKE_CURRENT_LIST_DIR}/mtlshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlstate.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/memwritten.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp

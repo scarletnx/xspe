@@ -6555,6 +6555,17 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 }
 #endif
 
+/* the generation of guest memory (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN): not asked of Windows yet, so all
+ * of it counts as written (MEM_WRITE_WATCH and GetWriteWatch are its question) */
+uint32_t CTIL_N(host_mem_written_known)(void) { return 0u; }
+uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point)
+{
+	(void)ea, (void)bytes, (void)point;
+	return UINT64_MAX;
+}
+uint64_t CTIL_N(host_mem_written_clock)(void) { return 1u; }
+void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes) { (void)ea, (void)bytes; }
+
 uint32_t CTIL_N(host_wmem_watch_supported)(void)
 {
 	return (CTIL_N(wmem) && wmem_size > 0) ? 1u : 0u;
