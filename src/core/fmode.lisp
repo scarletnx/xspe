@@ -15,6 +15,11 @@
 ;;;;   :control      the state that selects the mode's variants: (slot (field pos width) ...)
 ;;;;   :reset        that state's value under which the kit's own code runs, where the ISA is a host
 ;;;;                 (FLOAT-MODE-WORD sets a mode's fields in it)
+;;;;   :depends      of the registers that the guest's code changes as it runs, the bits that a block's results can depend
+;;;;                 on, for each of the build's modes: ((:hle (slot FIELD ...) ...) (:mle ...) (:lle ...)), a FIELD (name
+;;;;                 pos width), or t for every bit but those that the hardware holds constant (DEFREGS :keep). The rest is
+;;;;                 a don't-care: a block's key has none of it (modekey.lisp). isel plans what reads a mode's field of
+;;;;                 these registers at each of its values, not only at the start's (EVERY-SEED-VALUE)
 ;;;;   :rounding     the modes it rounds in: a list of core's keywords (:rne :rna :rtz :rup :rdn), with
 ;;;;                 :field (pos width) and :codes, the keyword of each value of the field, where a
 ;;;;                 control selects it; or one keyword, a mode fixed (PS2 VU :rtz)
@@ -82,6 +87,19 @@
 (defun float-mode-key (isa key &optional name)
   "KEY of ISA's float mode NAME (FLOAT-MODE)"
   (getf (float-mode isa name) key))
+
+(defun float-mode-depends (isa &optional (mode (getf (find-model 'build nil) :mode :mle)))
+  "((slot . mask) ...): the bits that a block's results can depend on in MODE (:hle, :mle or :lle; the build's, :mle where
+   there is no build), of the registers that ISA's code changes (:depends); nil when none is declared"
+  (let ((modes (float-mode-key isa :depends)))
+    (loop for (slot . fields) in (cdr (or (assoc mode modes) (and modes (error "~S's :depends says nothing of ~S" isa mode))))
+          collect (cons slot
+                        (reduce #'logior
+                                (mapcar (lambda (f)
+                                          (if (eq f t)
+                                              (logandc2 (1- (ash 1 (rf-width (regs-file isa slot)))) (regs-constant isa slot))
+                                              (ash (1- (ash 1 (third f))) (second f))))
+                                        fields))))))
 
 (defun float-mode-default-nan (isa fmt &optional name)
   "the bits of the NaN ISA's mode gives for an invalid operation in FMT, or nil where it declares none"

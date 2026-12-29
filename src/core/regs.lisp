@@ -51,6 +51,10 @@
 ;;;; A register whose values stay below what its width allows says so with :BELOW (a place in a frame of 49152 pixels has 16
 ;;;; bits). Nothing looks at run time here either: the chip or the caller guarantees it, REGS-LIMIT gives it to a reader of
 ;;;; ranges, and a test of the machine has to have seen it hold.
+;;;;
+;;;; A register some of whose bits are no storage, and read 0 whatever is written, says which are with :KEEP, a mask (the
+;;;; word of a device's register, devreg.lisp): a reader takes the others as known (REGS-CONSTANT), as the key of a mode
+;;;; does (modekey.lisp). The bodies that write it have to clear them, and a test proves that each does.
 
 (in-package :core)
 
@@ -83,6 +87,7 @@
     memory         ; a number or a form: the file lies in flat memory from there, not in a slot
     order          ; :le or :be, the bytes of a register there
     below          ; its values are below this, or nil: all that the width allows
+    keep           ; the mask of the bits that a write can change, or nil: all. The others are 0, whatever is written
     alias          ; (base lsb): a view, register n is bits lsb .. lsb + width - 1 of
                    ; BASE's register n; no storage of its own
     join           ; (part ...): a view, register n is the parts' registers n, the
@@ -311,7 +316,7 @@
 
   (defun make-regs-file (state spec)
     (destructuring-bind (name &key count width storage zero zero-reads slot role scratch names fields
-                              (codes nil codes-given) uniform alias join (memory nil memory-p) order below whole doc)
+                              (codes nil codes-given) uniform alias join (memory nil memory-p) order below keep whole doc)
         spec
       (unless width (error "register file ~S of ~S has no :width" name state))
       (when (and (eq role :flags) (not codes-given))
@@ -329,6 +334,8 @@
           (error "register file ~S of ~S lies in memory: no :storage, :zero, :zero-reads, :slot or :uniform" name state)))
       (when (and below (not (and (integerp below) (integerp width) (<= 1 below (ash 1 width)))))
         (error "register file ~S of ~S: :below ~S is no number of 1 to 2^~S" name state below width))
+      (when (and keep (not (and (integerp keep) (integerp width) (< 0 keep (ash 1 width)))))
+        (error "register file ~S of ~S: :keep ~S is no mask of ~S bits" name state keep width))
       (when (or alias join)
         (loop for (key v) on (cdr spec) by #'cddr
               unless (member key '(:count :width :alias :join :doc))
@@ -343,11 +350,16 @@
           (error "register file ~S of ~S: :join ~S is not two files or more" name state join)))
       (make-regfile :name name :count count :width width :storage storage :zero zero
                     :zero-reads zero-reads :role role :scratch scratch :names names :uniform uniform :whole whole :doc doc
-                    :alias alias :join join :memory (and memory-p memory) :order order :below below
+                    :alias alias :join join :memory (and memory-p memory) :order order :below below :keep keep
                     :slot (unless (or alias join)
                             (or slot (intern (concatenate 'string (symbol-name state) "-" (symbol-name name))
                                              (symbol-package state))))
                     :fields (mapcar #'parse-reg-field fields) :codes codes)))
+
+  (defun regs-constant (key file)
+    "the mask of the bits of FILE's registers (of KEY) that the hardware holds at 0 (:KEEP)"
+    (let ((f (regs-file key file)))
+      (if (rf-keep f) (logandc2 (1- (ash 1 (rf-width f))) (rf-keep f)) 0)))
 
   (defun check-regs-view (state f files)
     "view F of STATE against FILES, the files declared before it: what it names exists, has its count,
@@ -405,7 +417,7 @@
 
 (defmacro defregs (state &rest files)
   "declare the register files of the state type STATE (docs/norm.md, topic 1):
-   each (name &key count width storage zero zero-reads slot role scratch names fields uniform memory order below whole doc), or a view
+   each (name &key count width storage zero zero-reads slot role scratch names fields uniform memory order below keep whole doc), or a view
    of others' bits (name &key count width alias join doc), or (:when CONDITION FILE...) for the files a
    model has (CONDITION read when the description loads, with the model in scope)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -765,6 +777,23 @@
 
   (defun seed-guard-p (g)
     (and (consp g) (eq (car g) 'seed)))
+
+  (defun every-seed-value (front-at seeds slots)
+    "FRONT-AT's front (SEEDS -> (insn -> ((assume effects guards seed-guards ...) ...))) at SEEDS, and behind its cases
+     those at each other value of a seed of SLOTS that one of them reads, one seed changed at a time: a field a guest's
+     code changes (a rounding mode) has a variant for what it was changed to, under a guard of its own"
+    (let ((first (funcall front-at seeds)))
+      (lambda (insn)
+        (let ((cases (funcall first insn)) (more nil))
+          (dolist (sd seeds (append cases (nreverse more)))
+            (when (and (member (first sd) slots :test #'same-name-p)
+                       (some (lambda (c) (member (cons 'seed sd) (fourth c) :test #'equal)) cases))
+              (destructuring-bind (slot pos width value) sd
+                (dotimes (v (ash 1 width))
+                  (unless (= v value)
+                    (let ((at (list slot pos width v)))
+                      (dolist (c (funcall (funcall front-at (substitute at sd seeds :test #'equal)) insn))
+                        (when (member (cons 'seed at) (fourth c) :test #'equal) (push c more)))))))))))))
 
   (defun seeds-read-p (effects seeds)
     "do EFFECTS read a field of one of SEEDS, (bit-field (:slot SLOT) POS WIDTH)?"
