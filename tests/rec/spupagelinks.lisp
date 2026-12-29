@@ -262,6 +262,24 @@
        (lcode-wrote ,inst ,addr ,(* 4 n))
        nil)))
 
+(defprogram *poly3* #x240
+  (il 3 3) (il 4 0)
+  p3loop
+  (brsl 0 #x200)
+  (ai 4 4 2)
+  (brsl 0 #x200)
+  (ai 4 4 4)
+  (br #x3000))
+
+(defprogram *third* #x3000
+  (brsl 0 #x200)
+  (ai 4 4 10)
+  (brsl 0 #x200)
+  (ai 4 4 20)
+  (ai 3 3 -1)
+  (brnz 3 #x248)
+  (stop #x15))
+
 (defmacro put-words (addr words)
   `(put-words-inst 0 *ref* *rec* ,addr ,words))
 
@@ -446,6 +464,16 @@
   (put-words #x918 *mfc-inst-after-0*)
   (setf (aref (isa.spu:spu-gpr *ref*) 10) (ash #x10000 96)
         (aref (isa.spu:spu-gpr *rec*) 10) (ash #x10000 96))
-  (run-probe-case "mfc dma code spu0 after spu1" #x8C0))
+  (run-probe-case "mfc dma code spu0 after spu1" #x8C0)
+  ;; two more callers on page 3 (of four, two hit the ways of *callee*'s bi 0, so the probe finds one of page 3's at
+  ;; least); then page 3 written with what it held already, as a program that comes back to its place is: the callers'
+  ;; block is looked up again, the return targets behind it are not
+  (put-words #x200 *callee*)
+  (put-words #x240 *poly3*)
+  (put-words #x3000 *third*)
+  (run-probe-case "probe page3 warm" #x240)
+  (run-probe-case "probe page3 steady" #x240)
+  (put-words #x3000 *third*)
+  (run-probe-case "probe page3 written, its words back" #x240))
 
 #-ctil (main)

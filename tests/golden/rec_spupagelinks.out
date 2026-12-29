@@ -35,3 +35,6 @@ mfc dma code warm: ran 22 r4 101 entered 12 linked 0 probed 0 same
 mfc dma code steady: ran 22 r4 101 entered 2 linked 2 probed 0 same
 mfc dma code spu1: ran 17 r4 100 same
 mfc dma code spu0 after spu1: ran 17 r4 55 entered 9 linked 0 probed 0 same
+probe page3 warm: ran 60 r4 120 entered 13 linked 1 probed 6 same
+probe page3 steady: ran 60 r4 120 entered 1 linked 1 probed 9 same
+probe page3 written, its words back: ran 60 r4 120 entered 2 linked 2 probed 9 same
