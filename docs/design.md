@@ -719,8 +719,9 @@ src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])
 src/isa/tricore   Infineon TriCore (TC1.3 through TC1.6.2): 16-bit and 32-bit encodings
                   and CSFR map generated from QEMU target/tricore (tools/isagen/tricore.lisp),
-                  PSW flags, CSA upper-context save/restore, atomics and IEEE 754 FPU
-                  ([TC16ARCH], [QEMU-TRICORE])
+                  every encoding described per model: packed, .H/.Q DSP, circular and
+                  bit-reverse addressing, FPU; contexts, traps, interrupts, range MPU
+                  ([TC162ARCH], [TC16ARCH], [QEMU-TRICORE])
 src/isa/cris      Axis Communications 32-bit CRIS v10 / v32 (crisv32, crisv10): encodings
                   generated from GNU binutils (tools/isagen/cris.lisp), full semantics
                   with delay slots, v10 prefixes, 3-level CCS stack and MOVEM ([CRISV32PRM], [BINUTILS])

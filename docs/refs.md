@@ -6788,19 +6788,36 @@ documents, read for facts.
 
 ### Infineon TriCore (src/isa/tricore, tools/isagen/tricore.lisp)
 
-- **[TC16ARCH]** Infineon Technologies AG. *TriCore TC1.6P & TC1.6E 32-bit
-  Unified Processor Core — Core Architecture (Vol. 1) and Instruction Set
-  (Vol. 2)*, V1.0D15, 2013. Architected state (`D[0..15]`, `A[0..15]`, `E[0..14]`
-  64-bit pairs, `PSW` `C`/`V`/`SV`/`AV`/`SAV` flags, `PCXI`/`FCX`/`LCX` CSA
-  upper-context save/restore, `CSFR` space), mixed 16-bit and 32-bit little-endian
-  encoding (bit 0 selects 16-bit vs 32-bit), split-immediate addressing modes
-  (`ABS`, `BO`, `BOL`), saturating ALU, bitfield operations, `SWAP.W`/`CMPSWAP.W`
-  atomics, and TC1.3.1+ IEEE 754 single-precision FPU (`src/isa/tricore`).
+- **[TC162ARCH]** Infineon Technologies AG. *AURIX TriCore TC1.6.2 Core
+  Architecture Manual*, Volume 1 (core architecture) and Volume 2 (instruction
+  set), V1.2.2, 2020-01-15,
+  <https://www.infineon.com/assets/row/public/documents/10/44/infineon-aurix-architecture-vol1-usermanual-en.pdf>
+  and `infineon-aurix-architecture-vol2-usermanual-en.pdf` beside it. The
+  registers, contexts, call depth, traps and TINs, interrupts, memory
+  protection, debug, the FPU, and the pseudo-code of every instruction
+  (`src/isa/tricore`).
+- **[TC16ARCH]** Infineon Technologies AG. *TriCore TC1.6P & TC1.6E Core
+  Architecture*, Volume 1, V1.0, 2012-02, and Volume 2 (instruction set), V1.0,
+  2013-07,
+  <https://www.infineon.com/assets/row/public/documents/10/44/infineon-tc2xx-architecture-vol1-usermanual-en.pdf>
+  and `infineon-tc2xx-architecture-vol2-usermanual-en.pdf` beside it. The core
+  of the TC2xx: what TC1.6.1 has and TC1.6.2 changes (`src/isa/tricore`).
+- **[TC18ARCH]** Infineon Technologies AG. *TriCore TC1.8 Architecture*,
+  Volumes 1 and 2, V1.0.0, 2024-02-14,
+  <https://www.infineon.com/assets/row/public/documents/10/44/infineon-infineon-tricore-tc1.8-architecture-usermanual-en.pdf>
+  and `infineon-tricore-tc1.8-architecture-volume2-usermanual-en.pdf` beside
+  it. No model of `src/isa/tricore` is made from it yet.
 - **[QEMU-TRICORE]** QEMU (`qemu` pinned at `08c9bbb825148dec9669f5184ecf18823bb6d631`,
   `cpmfile.json`, GPL-2.0-or-later): `target/tricore/tricore-opcodes.h` and
   `target/tricore/csfr.h.inc`. `tools/isagen/tricore.lisp` generates
   `src/isa/tricore/gen/opcodes.lisp` (827 encodings: 113 16-bit + 714 32-bit)
   and `src/isa/tricore/gen/csfr.lisp` (114 CSFRs) directly from these headers.
+  `cpu.h`, `op_helper.c`, `fpu_helper.c` and `translate.c` (LGPL-2.1-or-later)
+  give the PCXI and ICR of TC1.3, which model has an instruction, the QSEED.F
+  table and DVINIT on TC1.3; `tests/tcg/tricore/asm` the cases of
+  `tests/isa/tricore/qcases.lisp`; `hw/tricore/tricore_testboard.c`,
+  `tricore_testdevice.c`, `triboard.c` and `tc27x_soc.c` the boards of
+  `src/sys/tricore/triboard`.
 
 ### Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)
 
@@ -11325,7 +11342,7 @@ code is never translated or copied. Cite the file and the commit.
 - **[SH2ASM]** Renesas Electronics. *SH-2A, SH2A-FPU Software Manual* *(unverified: from memory)*.
 - **[SPARC64ABI]** SPARC International. *SPARC Compliance Definition 2.4.1* (64-bit SPARC V9 psABI) *(unverified: from memory)*.
 - **[SPC700-UM]** Sony / Nintendo. *SPC700 / S-SMP Audio Processor Reference* *(unverified: from memory)*.
-- **[TCEABI]** Infineon Technologies. *TriCore EABI (Embedded Application Binary Interface)* *(unverified: from memory)*.
+- **[TCEABI]** Infineon Technologies AG. *TriCore EABI User's Manual*, V2.9, 2014-06, <https://www.infineon.com/assets/row/public/documents/10/44/infineon-tc2xx-eabi-usermanual-en.pdf>. The calling convention, 2.2 (`src/isa/tricore/abi.lisp`).
 - **[TIC6X-EABI]** Texas Instruments. *The C6000 Embedded Application Binary Interface Application Report* (SPRAB89) *(unverified: from memory)*.
 - **[TILEABI]** Tilera Corporation. *TILE-Gx / TILEPro Application Binary Interface* *(unverified: from memory)*.
 - **[TMS9900GCC]** GNU GCC `tms9900`. *TMS9900 Port Workspace Calling Convention* *(unverified: from memory)*.
