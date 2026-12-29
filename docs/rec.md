@@ -586,7 +586,9 @@ another table, made by `(define-local-code isa :instances N :fetch fn
   blocks checked on it, and which words those are. A write that touches a
   word of the image starts a new epoch, stamps the page and sends the image
   away; a write beside its words (data in the same page, even in the same
-  quadword) costs nothing;
+  quadword) costs nothing. A word of an image never changes: a block found
+  with another word there says that the page was written, also where the
+  writer told nothing (VU1's micro memory);
 * a page's images are **kept**. When a page that was written is next entered,
   the memory is compared with the images the page has held, the last one
   first, word by word and only where they have code (no hash). The one that

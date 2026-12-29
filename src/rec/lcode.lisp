@@ -530,26 +530,50 @@
                    (aref *lcode-pages* inst) (logior (aref *lcode-pages* inst) (wrap 64 (ash 1 p)))))
            v))
 
+       (defun lcode-image-code (inst v w from n)
+         "the N words of the pool from FROM are code in image V of INST, from the
+          page's word W on -> nil, and nothing is changed, when one of them is
+          code there already with another value"
+         (declare (type u32 inst v w from n))
+         (let ((bits (* (+ (* inst +lcode-names+) v) ,groups))
+               (words (+ (* (+ (* inst +lcode-images+) (- v 64)) +lcode-page-words+) w)) (differ 0))
+           (declare (type u32 bits words) (type ,word differ))
+           (dotimes (i n)
+             (when (logbitp (logand (+ w i) 63) (aref *lcode-image-bits* (+ bits (ash (+ w i) -6))))
+               (setq differ (logior differ (logxor (aref *lcode-image-words* (+ words i)) (aref *lcode-pool* (+ from i)))))))
+           (when (= differ 0)
+             (dotimes (i n)
+               (let ((g (+ bits (ash (+ w i) -6))))
+                 (declare (type u32 g))
+                 (setf (aref *lcode-image-words* (+ words i)) (aref *lcode-pool* (+ from i))
+                       (aref *lcode-image-bits* g)
+                       (logior (aref *lcode-image-bits* g) (wrap 64 (ash 1 (logand (+ w i) 63)))))))
+             t)))
+
        (defun lcode-checked (inst mem pc slot)
          "block SLOT at PC is INST's in its current epoch, MEM holds its words:
-          they are code in the images of its pages; the fast entry"
+          they are code in the images of its pages; the fast entry. A page whose
+          image has another word there was written and nobody told it (VU1's
+          writers do not): it is, here, so that a word of an image never changes
+          and an image that holds is right for every block on it"
          (declare (type u32 inst pc slot) (type ,mem-type mem))
-         (let ((f (lcode-fast inst pc)) (from (aref *lcode-at* slot)) (a (logand pc +lcode-addr-mask+))
-               (page +lcode-none+) (v 0) (names 0) (bits 0) (words 0))
-           (declare (type u32 f from a page v names bits words))
-           (dotimes (i (aref *lcode-len* slot))
-             (let ((p (ash a (- +lcode-page-shift+)))
-                   (w (logand (ash a (- +lcode-word-shift+)) (- +lcode-page-words+ 1))))
-               (declare (type u32 p w))
-               (unless (= p page)
-                 (setq page p v (lcode-settle mem inst p)
-                       names (logior (if (= i 0) v (logand names #xFF)) (ash v 8))
-                       bits (* (+ (* inst +lcode-names+) v) ,groups)
-                       words (* (+ (* inst +lcode-images+) (- v 64)) +lcode-page-words+)))
-               (setf (aref *lcode-image-words* (+ words w)) (aref *lcode-pool* (+ from i))
-                     (aref *lcode-image-bits* (+ bits (ash w -6)))
-                     (logior (aref *lcode-image-bits* (+ bits (ash w -6))) (wrap 64 (ash 1 (logand w 63))))
-                     a (logand (+ a +lcode-insn-bytes+) +lcode-addr-mask+))))
+         (let ((f (lcode-fast inst pc)) (from (aref *lcode-at* slot)) (left (aref *lcode-len* slot))
+               (a (logand pc +lcode-addr-mask+)) (names 0) (first t))
+           (declare (type u32 f from left a names))
+           (loop
+             (let* ((p (ash a (- +lcode-page-shift+)))
+                    (w (logand (ash a (- +lcode-word-shift+)) (- +lcode-page-words+ 1)))
+                    (n (min left (- +lcode-page-words+ w)))
+                    (v (lcode-settle mem inst p)))
+               (declare (type u32 p w n v))
+               (unless (lcode-image-code inst v w from n)
+                 (lcode-bump-pages inst (wrap 64 (ash 1 p)))
+                 (setq v (lcode-settle mem inst p))
+                 (lcode-image-code inst v w from n))
+               (setq names (logior (if first v (logand names #xFF)) (ash v 8))
+                     first nil from (+ from n) left (- left n)
+                     a (logand (+ a (* +lcode-insn-bytes+ n)) +lcode-addr-mask+)))
+             (when (= left 0) (return)))
            (setf (aref *lcode-ftag* f) (+ pc 1)
                  (aref *lcode-fepoch* f) (aref *lcode-epoch* inst)
                  (aref *lcode-fnames* f) names
