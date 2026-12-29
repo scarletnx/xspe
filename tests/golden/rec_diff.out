@@ -67,7 +67,7 @@ blocks 512 KiB apart in turn: 2003 steps, r3 500, translated 4 same
 64 addic. under a code limit of 20480: the first block 11 instructions, 1472 bytes, within it; 64 steps same
 64 addic. under a code limit of 65536: the first block 64 instructions, 7940 bytes, within it; 64 steps same
 prog 0, a budget of 7 inside its first block of 29: 7 steps, translated 1 same
-blocks 298, run 2063; instructions native 2812, interpreted 800
+blocks 298, run 2063; instructions native 2825, interpreted 789
 prog 2, fcfid under FPSCR[RN] 0, 1, 0: nnnnnnnnnnnnnn in blocks: 3; f2 4340000000000002 f3 4340000000000001 f4 4340000000000002 same
 prog 3, floats on special values: the last 14 instructions nnnnnnnnnnnnnn (the program's blocks: 2)
   f11 7FF8000000000000
@@ -156,13 +156,13 @@ prog 1 max 100000: 57 steps, pc 00010070 exc 0 state A9A52C0AD3A2FB55 data F1C0F
 prog 2 max 100000: 14 steps, pc 00010038 exc 0 state 39E7CC9ACE0D43E2 data CDF6EAF39D6338BE same
 prog 3 max 100000: 65 steps, pc 00010104 exc 0 state 6CB5727D318EBDAA data 12F5A636660C9498 same
 run: code cache resets: region full 2 (at the last, 0 KiB used of 2), table full 0 (0 blocks of 524288), a local code table full 0
-run: code cache at the end: region 1 KiB used of 2 (blocks found by address 1 KiB, by content 0 KiB), table 1 blocks of 524288
 under a region of 2 KiB: resets for the region 2, for the table 0
 prog 53 max 100000: 1284 steps, pc 00010024 exc 0 state 59319419A83E7699 data AA92413C945F2302 same
 prog 54 max 100000: 55 steps, pc 000100DC exc 0 state 4A7FFF6B7DA8189C data 4316B27684F1A2B7 same
 prog 55 max 100000: 58 steps, pc 000100E8 exc 0 state 32837D1B7FF32661 data 59DDDEE510377774 same
 prog 56 max 100000: 61 steps, pc 000100F4 exc 0 state EB1CD4241D43B44A data D10001F479AFEF00 same
-prog 57 max 100000: 152 steps, pc 000100D0 exc 0 state 47C082FB2F1625EB data F245F39B4C2E59A6 same
+prog 57 max 100000: 41 steps, pc 000100A4 exc 0 state 18BE2A24BE339AD5 data D8BDBAF1378EED86 same
+prog 58 max 100000: 152 steps, pc 000100D0 exc 0 state BEBA51EA911E338F data F245F39B4C2E59A6 same
 prog 54, floats on special values: the last 14 instructions nnnnnnnnnnnnnn (the program's blocks: 2)
   f11 7FF8000000000000
   f12 FFF8000000000000
@@ -212,6 +212,27 @@ prog 55, floats on special values: the last 17 instructions nnnnnnnnnnnnnnnnn (t
   f26 3FF0000000000000
   f27 FFF8000000000000
   f28 0000000000000000
+  same
+  f11 0000000000000000
+  f12 09F1767353AE494D
+  f13 8000000000000000
+  f14 82CF5D5950D839A1
+  f15 8000000000000000
+  f16 FBAD443F4E0229F5
+  f17 0000000000000000
+  f18 748B2B254B2C1A49
+  f19 8000000000000000
+  f20 ED69120B48560A9D
+  f21 0000000000000000
+  f22 6646F8F1457FFAF1
+  f23 8000000000000000
+  f24 DF24DFD742A9EB45
+  f25 0000000000000000
+  f26 5802C6BD3FD3DB99
+  f27 0000000000000000
+  f28 D0E0ADA33CFDCBED
+  f29 0000000000000000
+  f30 49BE94893A27BC41
   same
 instructions taken back for want of registers 0
 ppu emitters: each instruction's words tried, over their count 0, taken back in a full block 0
