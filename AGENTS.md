@@ -15,6 +15,22 @@ benchmarks live in `.claude/rules/`.
 - **Describe the machine, do not hack it.** Describe each machine, ISA and API in Common Lisp from its specification.
   Describe what it does, not how to make it fast. The transpiler (ctil) lowers the description. The matcher finds host
   code or an equivalent sequence when the host lacks an operation.
+- **Look for the shared form before you write code.** Search `src/core/`, `src/isel/`, `src/present/`, `src/rec/` and
+  `src/lib/` for the declarative form that does the job. Examples are `defbusmap`, `defpt`, `define-rec-guest`,
+  `defunit` and `core:grv`.
+  - If the form lacks a case, add the case to the form. Do not write a second copy next to it.
+  - Make one shared implementation first. Make it fast second.
+  - Do not delete or disable code before the shared form does its job (#6065).
+- **Work from the plan ([#6078](https://github.com/scarletnx/xspe/issues/6078)).** This pinned issue gives the tracks,
+  their owners and the open decisions. Each task is a sub-issue of a track. Read the issue before you start work.
+  - Write your name in the sub-issue before you start. Do not start a task that has an owner.
+  - Name the shared form that you use or extend in the sub-issue.
+  - Write one of these lines in the PR body:
+    - `Plan: closes #N` when the PR completes the sub-issue. `Plan: part of #N` when it does a part.
+    - `Feature: #N, extends FORM` for new work. Open its sub-issue first. The track owner has one hour to object. If a
+      person asked for the work, do not wait.
+    - `Small: REASON` for a fix, a test, a document or a cleanup that changes no shared part.
+  - If you cannot read GitHub, ask your user for the text of the sub-issue. Do not use an old copy of the plan.
 - **A peephole is a last resort.** Do not write a hack, an optimisation, a fallback path or a special case. Fix the
   description, the cover or a declared rewrite first. If no other method works, name the peephole, give its reason and
   record the gap.
