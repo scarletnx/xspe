@@ -82,8 +82,6 @@
   (rng 0 :type (unsigned-byte 64))                       ; the random source's counter
   (srk (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (4)))          ; the secure reference key
-  (sha1-w (make-array 80 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (80)))         ; SHA-1 message schedule scratch
   (sha512-w (make-array 80 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (80)))         ; SHA-384/-512 message schedule scratch
   (sha-tail (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -168,7 +166,7 @@
 
 (defun tse-ll-copy (s ll k ea n out)
   "N bytes between byte K of the list at LL and flat EA: OUT 0 from the list to EA, 1 from EA to the list.
-   The list is walked once, a page translated once"
+   The list is walked once, a page translated once, and what lies in one page is copied at once"
   (declare (type tegra-se s) (type u32 ll ea n out) (type u64 k))
   (let ((i 0) (done 0) (vp #xFFFFFFFFFFFFFFFF) (pp 0) (entries (+ (dev-dma-read32 (tse-iova s ll)) 1)))
     (declare (type u64 vp pp) (type u32 i done))
@@ -179,14 +177,16 @@
             (setq k (- k sz))
             (progn
               (loop while (and (< done n) (< k sz)) do
-                (let ((va (+ a k)))
+                (let* ((va (+ a k))
+                       (run (min (- n done) (wrap 32 (- sz k)) (- #x1000 (wrap 32 (logand va #xFFF))))))
+                  (declare (type u64 va) (type u32 run))
                   (when (/= (ash va -12) vp)
                     (setq vp (ash va -12) pp (ash (tse-iova s (ash vp 12)) -12)))
                   (let ((pa (logior (ash pp 12) (logand va #xFFF))))
                     (if (= out 0)
-                        (mem-write 8 (+ ea done) (dev-dma-read8 pa))
-                        (dev-dma-write8 pa (mem-read 8 (+ ea done))))))
-                (setq k (+ k 1) done (+ done 1)))
+                        (dev-dma-to-flat pa (+ ea done) run)
+                        (dev-dma-from-flat pa (+ ea done) run)))
+                  (setq k (+ k run) done (+ done run))))
               (setq k 0)))
         (setq i (+ i 1))))
     ;; past the list's end: the bytes read as zeros, writes dropped
@@ -394,33 +394,18 @@
         (aref h 4) #xC3D2E1F0 (aref h 5) 0 (aref h 6) 0 (aref h 7) 0)
   nil)
 
-(defmacro tse-sha1-rotl (x k) `(wrap 32 (logior (ash ,x ,k) (ash ,x (- ,k 32)))))
+;; the five words that lib's SHA-1 works on: TSE-HASH has eight. Nothing is kept here from one block to the next
+(declaim (type (simple-array (unsigned-byte 32) (5)) *tse-sha1-h*))
+(defparameter *tse-sha1-h* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(define-run-variables *tse-sha1-h*)
 
-(defun tse-sha1-block (s h ea)
+(defun tse-sha1-block (h ea)
   "compress the 64-byte block at flat EA into SHA-1 state H[0..4] (FIPS 180-4, UNVERIFIED on Tegra)"
-  (declare (type tegra-se s) (type (simple-array (unsigned-byte 32) (8)) h) (type u32 ea))
-  (let ((w (tse-sha1-w s)))
-    (dotimes (i 16)
-      (setf (aref w i) (logior (ash (mem-read 8 (+ ea (* 4 i))) 24) (ash (mem-read 8 (+ ea (* 4 i) 1)) 16)
-                               (ash (mem-read 8 (+ ea (* 4 i) 2)) 8) (mem-read 8 (+ ea (* 4 i) 3)))))
-    (loop for i from 16 below 80 do
-      (setf (aref w i) (tse-sha1-rotl (logxor (aref w (- i 3)) (aref w (- i 8))
-                                          (aref w (- i 14)) (aref w (- i 16)))
-                                  1)))
-    (let ((a (aref h 0)) (b (aref h 1)) (c (aref h 2)) (d (aref h 3)) (e (aref h 4)))
-      (declare (type u32 a b c d e))
-      (dotimes (i 80)
-        (let ((f 0) (k 0))
-          (declare (type u32 f k))
-          (cond ((< i 20) (setq f (logior (logand b c) (logand (logxor b #xFFFFFFFF) d)) k #x5A827999))
-                ((< i 40) (setq f (logxor b c d) k #x6ED9EBA1))
-                ((< i 60) (setq f (logior (logand b c) (logand b d) (logand c d)) k #x8F1BBCDC))
-                (t (setq f (logxor b c d) k #xCA62C1D6)))
-          (let ((tmp (wrap 32 (+ (tse-sha1-rotl a 5) f e k (aref w i)))))
-            (setq e d d c c (tse-sha1-rotl b 30) b a a tmp))))
-      (setf (aref h 0) (wrap 32 (+ (aref h 0) a)) (aref h 1) (wrap 32 (+ (aref h 1) b))
-            (aref h 2) (wrap 32 (+ (aref h 2) c)) (aref h 3) (wrap 32 (+ (aref h 3) d))
-            (aref h 4) (wrap 32 (+ (aref h 4) e)))))
+  (declare (type (simple-array (unsigned-byte 32) (8)) h) (type u32 ea))
+  (let ((h5 *tse-sha1-h*))
+    (dotimes (i 5) (setf (aref h5 i) (aref h i)))
+    (sha1-block h5 ea)
+    (dotimes (i 5) (setf (aref h i) (aref h5 i))))
   nil)
 
 (declaim (type (simple-array (unsigned-byte 64) (80)) *sha512-k*)
@@ -549,7 +534,7 @@
 (defun tse-sha-compress (s mode buf)
   "compress one 64-byte block at flat BUF for SE SHA mode MODE (0=SHA-1, 4=SHA-224, 5=SHA-256)"
   (declare (type tegra-se s) (type u32 mode buf))
-  (if (= mode 0) (tse-sha1-block s (tse-hash s) buf) (sha256-block (tse-hash s) buf))
+  (if (= mode 0) (tse-sha1-block (tse-hash s) buf) (sha256-block (tse-hash s) buf))
   nil)
 
 (defun tse-sha (s)

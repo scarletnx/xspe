@@ -1,4 +1,4 @@
-;;;; se_sha512.lisp - Tegra SE SHA-384 and SHA-512 tests (FIPS 180-4 vectors, multi-block, streaming).
+;;;; se_sha512.lisp - Tegra SE SHA-384 and SHA-512 tests (FIPS 180-4 vectors, multi-block, streaming), SHA-1 in parts.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :dev.soc.tegra)
@@ -99,7 +99,24 @@
         (se512-run s 7 (subseq m150 140 150) 150 10 0)
         (se512-check "se SHA-512 non-block multi-part matches single-shot"
                      (list (se512-hex s 16) (dev-refused s))
-                     (list want512 0))))))
+                     (list want512 0))))
+    ;; 8. SHA-1 of FIPS 180-4's two-block message, whose padding is a block of its own; HASH_RESULT's other words 0
+    (se512-run s 0 (map 'list #'char-code "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") 56 56 1)
+    (se512-check "se SHA-1 two-block message" (se512-hex s 8)
+                 "84983e441c3bd26ebaae4aa1f95129e5e54670f1000000000000000000000000")
+    ;; 9. SHA-1 of 200 bytes in one part, then in parts that end within a block, a SHA-256 of the same engine's after them
+    ;; (the digest from Python's hashlib)
+    (let ((m200 (loop for i below 200 collect (mod (+ (* i 17) 3) 256)))
+          (want "52033e560fcdff5f76a58878033d42d217a285ae"))
+      (se512-run s 0 m200 200 200 1)
+      (se512-check "se SHA-1 200 bytes" (se512-hex s 5) want)
+      (se512-run s 0 (subseq m200 0 17) 200 200 1)
+      (se512-run s 0 (subseq m200 17 117) 200 183 0)
+      (se512-run s 0 (subseq m200 117 200) 200 83 0)
+      (se512-check "se SHA-1 in parts of 17, 100 and 83 bytes" (list (se512-hex s 5) (dev-refused s)) (list want 0))
+      (se512-run s 5 (map 'list #'char-code "abc") 3 3 1)
+      (se512-check "se SHA-256 after a SHA-1" (se512-hex s 8)
+                   "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))))
 
 (test-se-sha512)
 (format t "~:[FAIL~;PASS~]~%" (= *se512-fails* 0))

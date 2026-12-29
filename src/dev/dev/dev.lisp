@@ -127,13 +127,27 @@
 (defmacro dev-dma-write32 (pa v) `(wmem-write 32 ,pa ,v :le))
 
 (defun dev-dma-to-flat (pa ea n)
-  "N bytes of physical memory at PA copied to the flat space at EA"
+  "N bytes of physical memory at PA copied to the flat space at EA; the two do not overlap"
   (declare (type u64 pa) (type u32 ea n))
-  (dotimes (i n) (mem-write 8 (+ ea i) (dev-dma-read8 (+ pa i))))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (>= (- n i) 8) do
+      (mem-write 64 (+ ea i) (wmem-read 64 (+ pa i) :le) :le)
+      (setq i (+ i 8)))
+    (loop while (< i n) do
+      (mem-write 8 (+ ea i) (dev-dma-read8 (+ pa i)))
+      (setq i (+ i 1))))
   nil)
 
 (defun dev-dma-from-flat (pa ea n)
-  "N bytes of the flat space at EA copied to physical memory at PA"
+  "N bytes of the flat space at EA copied to physical memory at PA; the two do not overlap"
   (declare (type u64 pa) (type u32 ea n))
-  (dotimes (i n) (dev-dma-write8 (+ pa i) (mem-read 8 (+ ea i))))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (>= (- n i) 8) do
+      (wmem-write 64 (+ pa i) (mem-read 64 (+ ea i) :le) :le)
+      (setq i (+ i 8)))
+    (loop while (< i n) do
+      (dev-dma-write8 (+ pa i) (mem-read 8 (+ ea i)))
+      (setq i (+ i 1))))
   nil)
