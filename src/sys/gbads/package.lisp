@@ -23,7 +23,7 @@
     #:+flash-none+ #:save-chip-bytes #:define-save-chip
     ;; the board (board.lisp)
     #:board-say #:*cpu* #:*arm7* #:running-arm #:gr #:+ev-never+ #:*cycles* #:*next-event* #:*ev-at* #:*insns* #:*frames* #:*board-stop*
-    #:*frame-done* #:*halted* #:*half* #:board-schedule #:*ime* #:*ie* #:*if* #:board-irq-raise #:irq-pending-p
+    #:*frame-done* #:frame-said #:frame-ends #:*halted* #:*half* #:board-schedule #:*ime* #:*ie* #:*if* #:board-irq-raise #:irq-pending-p
     #:*running-cpu* #:board-cpu-switch #:board-irq-raise-cpu #:+board-slice+ #:board-run-others #:*others-at*
     #:*irq-bank* #:*board-asleep* #:*board-slept* #:board-sleep
     #:once #:*opt-saves* #:*board-deterministic* #:+ev-timer0+ #:+irq-timer0+

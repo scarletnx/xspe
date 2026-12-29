@@ -26,6 +26,8 @@
 # - gba_rtc: rtc.s, the clock on the GPIO port (its tag in the ROM) read bit by bit with --deterministic: the date
 #   2026-01-01, a Thursday, 00:00:00 in BCD, the status register's 24-hour mode, the port's control read back.
 # - gba_mirror: mirror.s, an image of 1 MiB: its mirrors up to 4 MiB, and what the bus gives past them
+# - gba_frame_hash: longdma.s, a DMA that lasts past three vertical blanks: --frame-hashes says each frame, and its
+#   whole picture (the lines before the BIOS's boot ended are black, the others red until the DMA is over, then blue)
 # - gba_bxpc: bxpc.s, BX to an A32 address with bit 1 set, from Thumb and from A32: the word below it runs, R15 keeps
 #   the bit
 # - gba_irqline: irqline.s, the vertical blank's interrupt masked, acknowledged and let in through IE, IF, IME and the
@@ -140,7 +142,7 @@ endif()
 set(gba_out ${CMAKE_CURRENT_BINARY_DIR}/gba)
 add_test(NAME gba_roms
     COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DSRC=${gba_t} -DOUT=${gba_out}
-        "-DROMS=boot;devices;eeprom;bioscalls;sound;state;rtc;rec;recdata;mirror;waits;waitchange;links;irqline;bxpc;refill;idle;sites" -P ${gba_t}/mkrom.cmake)
+        "-DROMS=boot;devices;eeprom;bioscalls;sound;state;rtc;rec;recdata;mirror;waits;waitchange;links;irqline;bxpc;refill;idle;sites;longdma" -P ${gba_t}/mkrom.cmake)
 set_tests_properties(gba_roms PROPERTIES FIXTURES_SETUP gba_rom)
 add_test(NAME gba_boot COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
     --peek 0x03000000 ${gba_out}/boot.gba)
@@ -187,6 +189,10 @@ add_test(NAME gba_mirror COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-g
     --peek 0x03000000 ${gba_out}/mirror.gba)
 set_tests_properties(gba_mirror PROPERTIES FIXTURES_REQUIRED gba_rom
     PASS_REGULAR_EXPRESSION "peek 03000000 4D495252\npeek 03000004 4D495252\npeek 03000008 4D495252\npeek 0300000C 00000000\npeek 03000010 00000080\npeek 03000014 600D600D")
+add_test(NAME gba_frame_hash COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 5
+    --frame-hashes ${gba_out}/longdma.gba)
+set_tests_properties(gba_frame_hash PROPERTIES FIXTURES_REQUIRED gba_rom
+    PASS_REGULAR_EXPRESSION "frame 1 hash EB16221C8DC85D25\nframe 2 hash 57596779F5A57B25\nframe 3 hash 57596779F5A57B25\nframe 4 hash [0-9A-F]+\nframe 5 hash 4E9C63628466DB25")
 add_test(NAME gba_bxpc COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 3
     --peek 0x03000000 ${gba_out}/bxpc.gba)
 set_tests_properties(gba_bxpc PROPERTIES FIXTURES_REQUIRED gba_rom
@@ -213,7 +219,7 @@ set_tests_properties(gba_rec PROPERTIES FIXTURES_REQUIRED gba_rom
     PASS_REGULAR_EXPRESSION "run: flag commits made [0-9]+, left out \\(overwritten later in their block\\) [1-9][0-9]*\nrun: instructions emitted without their dead flags [1-9].*peek 03000000 A000001F\npeek 03000004 0000001F\npeek 03000008 00000000\npeek 0300000C 00000001\npeek 03000010 00000002\npeek 03000014 00000003\npeek 03000018 00000064\npeek 0300001C 00001356\npeek 03000020 600D600D\npeek 03000024 [0-9A-F]+\npeek 03000028 00000001\npeek 0300002C FFFFFFFC\npeek 03000030 00000001\npeek 03000034 00000078\npeek 03000038 00000001\npeek 0300003C 00000001")
 if(XSPE_MACHINE_REC_PAIRS AND NOT XSPE_MACHINE_INTERP)
     set(gba_same_roms)
-    foreach(rom boot devices eeprom bioscalls sound rtc rec recdata mirror waits waitchange links refill idle sites)
+    foreach(rom boot devices eeprom bioscalls sound rtc rec recdata mirror waits waitchange links refill idle sites longdma)
         list(APPEND gba_same_roms ${gba_out}/${rom}.gba)
     endforeach()
     add_test(NAME gba_rec_same COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DROMS=${gba_same_roms}"

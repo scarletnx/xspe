@@ -93,7 +93,7 @@
     ;; no vertical blank comes: a save written just before
     (saves-flush)
     (nds-gpu-show)
-    (setq *frames* (+ *frames* 1) *frame-done* 1))
+    (frame-ends))
   nil)
 
 (defun arm7-boot (entry)

@@ -73,7 +73,7 @@
            (dma-trigger +dma-vblank+)
            (dma7-vblank)
            (spu-run)
-           (setq *frames* (+ *frames* 1) *frame-done* 1))
+           (frame-ends))
           ((= line +draw-line+)
            (nds-gx-push *textures-changed*)
            (setq *textures-changed* 0))

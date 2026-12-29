@@ -54,7 +54,7 @@
          (when (= (bit-at *dispstat* 3) 1) (board-irq-raise +irq-vblank+))
          (gpu-vblank)
          (saves-flush)
-         (setq *frames* (+ *frames* 1) *frame-done* 1))
+         (frame-ends))
         ((= *vcount* (- +frame-lines+ 1))
          (setq *dispstat* (logand *dispstat* (lognot 1)))))
   nil)

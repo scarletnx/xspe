@@ -78,6 +78,16 @@
 (defparameter *halted* 0)                ; 1 while the CPU waits for an interrupt
 (defparameter *half* 0)                  ; an instruction run in this cycle (+INSNS-PER-CYCLE+ 2)
 
+;; the binary defines it again, for --frame-hashes (runmain.lisp): no direct calls
+(declaim (notinline frame-said))
+(defun frame-said () nil)
+(defun frame-ends ()
+  "the vertical blank began: a frame more, and this run of one is done. What is said of the frame is said here, while its
+   picture is whole: a step that lasts past the vertical blank, a long DMA, goes on into the next one's lines"
+  (setq *frames* (+ *frames* 1) *frame-done* 1)
+  (frame-said)
+  nil)
+
 (defun board-schedule (slot at)
   "event SLOT due at cycle AT (+EV-NEVER+: none)"
   (declare (type u8 slot) (type u64 at))

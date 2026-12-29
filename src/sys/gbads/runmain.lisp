@@ -56,14 +56,14 @@
       (board-boot))
     r))
 
+(defun frame-said ()
+  (when (= *opt-hashes* 1) (say 0 "frame " (udec *frames*) " hash " (hex (board-frame-hash) 16)))
+  nil)
+
 (defun machine-run (until)
   (declare (type u64 until) (ignorable until))
-  (let ((before *frames*))
-    (declare (type u64 before))
-    (board-keys-update)
-    (board-run-frame)
-    (when (and (= *opt-hashes* 1) (/= *frames* before))
-      (say 0 "frame " (udec *frames*) " hash " (hex (board-frame-hash) 16))))
+  (board-keys-update)
+  (board-run-frame)
   (case *board-stop*
     (0 +run-go+)
     ((1 2) +run-exit+)
