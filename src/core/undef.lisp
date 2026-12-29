@@ -109,12 +109,15 @@
   (defun expr-undef-to-zero (x)
     "materialize architectural (undefined w) forms in transparent bit-placement
      and control-choice positions of X to 0 (the reference value, docs/norm.md
-     topic 6), leaving (undefined-behavior) and non-transparent positions intact"
+     topic 6), leaving (undefined-behavior) and non-transparent positions intact.
+     Each part made is a step of the search under way: a form that shares its parts is made as a tree, and that of
+     one instruction of a guest's geometry unit is past 40 million conses"
     (cond
       ((atom x) x)
       ((and (symbolp (car x)) (string= (symbol-name (car x)) "UNDEFINED") (= (length x) 2)) 0)
       ((not (symbolp (car x))) x)
       (t
+       (effort-check)
        (let ((op (car x)) (args (cdr x)))
          (cond
            ((and (eq op 'if) (<= 2 (length args) 3))
