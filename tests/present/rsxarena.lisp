@@ -122,12 +122,12 @@
           (gs draw first) 0 (gs draw count) 6 (gs draw instances) 1)))
 
 (defun rsxarena-run ()
-  ;; 1. Verify dynamic VRAM partitioning for 16 MiB reference and 218 MiB LV2
+  ;; 1. Verify dynamic VRAM partitioning for 20 MiB reference and 218 MiB LV2
   (rsxr-open)
-  (check "ref-16m-sf-base" (= *rsxr-sf-base* +rsxr-sf-base+))
-  (check "ref-16m-sf-limit" (= *rsxr-sf-limit* +rsxr-sf-limit+))
-  (check "ref-16m-df-base" (= *rsxr-df-base* +rsxr-df-base+))
-  (check "ref-16m-df-limit" (= *rsxr-df-limit* +rsxr-df-limit+))
+  (check "ref-20m-sf-base" (= *rsxr-sf-base* +rsxr-sf-base+))
+  (check "ref-20m-sf-limit" (= *rsxr-sf-limit* +rsxr-sf-limit+))
+  (check "ref-20m-df-base" (= *rsxr-df-base* +rsxr-df-base+))
+  (check "ref-20m-df-limit" (= *rsxr-df-limit* +rsxr-df-limit+))
   (rsxr-layout-vram #xDA00000) ; 218 MiB real LV2 host VRAM
   (check "lv2-218m-aligned"
          (and (= (logand *rsxr-tex-base* 63) 0) (= (logand *rsxr-tex-limit* 63) 0)
@@ -139,7 +139,7 @@
   (check "lv2-218m-pr-offsets" (and (= *rsxr-pr-col-off* *rsxr-sf-base*)
                                     (= *rsxr-pr-raw-off* (+ *rsxr-sf-base* 2097152))))
   (rsxr-layout-vram +rsxr-vram-size+)
-  (format t "ok   VRAM layout scaling (16 MiB ref + 218 MiB LV2)~%")
+  (format t "ok   VRAM layout scaling (20 MiB ref + 218 MiB LV2)~%")
 
   ;; 2. Stress 40 N64-sized colour & depth surfaces (320x240 and 640x480 > 8 MiB SF / 3.5 MiB DF caps)
   ;;    verifying reclamation, resize, LRU eviction, alignment, non-overlap, and 0 arena-full failures

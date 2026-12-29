@@ -3,7 +3,5 @@ frame 1 hash DF283D5C5A033E25 size 224x256
 frame 2 hash DF283D5C5A033E25 size 224x256
 frames 2, sentinel 4B, nmis 2, mcu 1, audio-nz 1
 pixels tile 7E3F3F spr FC3F7E bg 000000
-present: rsx: a pixel's program was refused: no fragment program, reason 3, kind none; it has 2963 nodes, 58 texels
-present: dk-show-card's program was not compiled
-dk-show: 12 pictures of its demonstration's, the first as it was, 1 memories as they were, 0 differ, 5 not made, 0 of one colour, 0 that the machine shows another way
+dk-show: 12 pictures of its demonstration's, the first as it was, 1 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
 present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
