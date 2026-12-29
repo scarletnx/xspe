@@ -9,5 +9,6 @@ ok held again: no step
 ok core 0's store into the granule: cores 1 and 2 cleared, woken; core 3 (the next granule) not
 ok a core's own store: its mark kept, no event
 ok the store reached memory
+ok a core's mark is seen by a store of each other core, of each size, and not by its own
 ok SEV: every core's event register
 [exit 0]
