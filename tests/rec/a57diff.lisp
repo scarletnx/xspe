@@ -460,6 +460,15 @@
         (setq ok-el1t 0)))
     (say "last-insn data abort exits early without chaining (EL0->EL1):" ok-el0)
     (say "last-insn data abort exits early without chaining (EL1t->EL1h):" ok-el1t))
+  ;; restore vector table and scratch exception fields modified on *b* alone above
+  (tables)
+  (rec-sys-page-gone #x11000)
+  (setf (isa.a64::a64-xec *b*) (isa.a64::a64-xec *a*)
+        (isa.a64::a64-xiss *b*) (isa.a64::a64-xiss *a*)
+        (isa.a64::a64-xfar *b*) (isa.a64::a64-xfar *a*)
+        (isa.a64::a64-xfarv *b*) (isa.a64::a64-xfarv *a*)
+        (isa.a64::a64-xel *b*) (isa.a64::a64-xel *a*)
+        (isa.a64::a64-xnext *b*) (isa.a64::a64-xnext *a*))
 
   ;; every address that a translation table of 39 bits has gets a tag, each page its own, and none beyond
   (say "tags at both ends of both halves of 39 bits, none beyond:"
