@@ -347,7 +347,7 @@
 
   (defun ppc-fp-tiles (isa)
     "scalar FP tiles (:f64, :f32, conversions) derived from src/isa/ppc/fpu.lisp DEFPPU semantics at FPSCR[RN]=0"
-    (let ((*pure-fns* (cons 'isa.ppc::fprf-class (ppu-readers)))
+    (let ((*pure-fns* (ppu-readers))
           (fixed '((isa.ppc::rc . 0) ((:rf isa.ppc::fpscr) . 0)))
           (out nil))
       (flet ((raw-fpr (insn)
@@ -476,7 +476,7 @@
   (defun ppc-fp-flag-tiles (isa gpr-fp-tiles)
     "FPSCR sticky-flag tiles (:fpflags OP) derived from DEFPPU FP instructions that write FPSCR"
     (let* ((mode (float-mode 'isa.ppc::ppu)) (layout (float-mode-sticky-layout 'isa.ppc::ppu))
-           (tiny (getf mode :tininess)) (*pure-fns* (cons 'isa.ppc::fprf-class (ppu-readers)))
+           (tiny (getf mode :tininess)) (*pure-fns* (ppu-readers))
            (fixed '((isa.ppc::rc . 0) ((:rf isa.ppc::fpscr) . 0))) (out nil))
       (dolist (tl gpr-fp-tiles (nreverse out))
         (let* ((op (getf tl :op)) (name (getf tl :insn)) (params (getf tl :params))

@@ -1666,7 +1666,12 @@
                                                                                                   (make-hash-table :test 'equal) cases))))))
                                                  (when (and fast (null exact) uncovered) (setf (car uncovered) nil))
                                                  (cond (fast (append fast exact)) (mode (append mode exact)) (t exact))))
-                                              (t (search-with narrow-source narrow-memos narrow-port-memo)))
+                                              ;; beside a plan of every case one of the ordinary results
+                                              ;; (FP-ORDINARY-WRITES) where that is the cheaper: the other is its cold end
+                                              (t (let* ((exact (search-with narrow-source narrow-memos narrow-port-memo))
+                                                        (cases (let ((*tile-source* narrow-source)) (fp-ordinary-items items isa #'host-exact-op #'simp)))
+                                                        (fast (and cases (search-with narrow-source narrow-memos narrow-port-memo cases))))
+                                                   (if (and fast (or (null exact) (< (caar fast) (caar exact)))) (append fast exact) exact))))
                                         (car uncovered)))))))
                                      (when *guest-search-effort-log*
                                        (format t "effort ~(~A~) ~D~%" (insn-name insn) (- *effort-used* start)))
@@ -1799,7 +1804,11 @@
         (let* ((insn (find-insn isa name))
                (*field-widths* (guest-field-widths isa insn))
                (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl))
-               (plain-guards (strip-contract-guards (remove-if #'seed-guard-p guards))))
+               ;; the seeds hold where the variant runs: the effects have them folded, but for a field read back
+               ;; from under other fields' writes
+               (plain-guards (append (loop for (s slot pos width value) in guards
+                                           when (eq s 'seed) collect `(= (bit-field (:slot ,slot) ,pos ,width) ,value))
+                                     (strip-contract-guards (remove-if #'seed-guard-p guards)))))
           (multiple-value-bind (cname centry cval field-assume)
               (guest-carried-assume (find-predicate isa) #'guest-predicate-carried-sym assume)
             (multiple-value-bind (effects pin)
@@ -1822,7 +1831,8 @@
                                                         ,@plain-guards ,@(and pin (list pin)))
                                                   isa)
                                pin))
-                      ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans.
+                      ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it), and among PLAIN-GUARDS
+                      ;; where the plans read its slot whole.
                       ;; On a host with tiles that trap (:trap-tiles: x86's DIV under a guest's choice,
                       ;; GUARD-DIVISORS), none of them traps where the variant runs (PROVE-NO-HOST-TRAPS)
                       (t
