@@ -29,4 +29,16 @@ ok silent block reports not written
 ok silent block emits zero samples unlocked
 ok 200 ms stall caps burst at 16 periods with 16 still owed
 ok quit waited for in-flight host audio before freeing
+ok ch=0 port reports not written without OOB
+ok ch=0 port advances index without invoking host-audio-block
+ok 8ch silent port matches audio-zero-hash-8192
+ok 8ch interior write detected via host-mem-hash
+ok 8ch cleared interior returns silent
+ok Add2chData sets dirty bit on block 0
+ok Add6chData sets dirty bit on block 31
+ok block 31 staged, cleared, dirty bit 31 cleared, pos wraps to 0
+ok concurrent audio-update waits idle and skips already-run period
+ok concurrent audio-period skips future period after acquire
+ok GetPortTimestamp detects concurrent PortClose during audio-update
+ok PortOpen detects concurrent Quit during audio-update
 [exit 0]

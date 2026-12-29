@@ -229,6 +229,101 @@
   (check "quit waited for in-flight host audio before freeing"
          (list (r3 cpu) quit-waits *audio-init* *audio-area*)
          (list cell_ok 1 0 0))
+  ;; 6. Regression: started ch=0 port (no OOB, not-written, respects AUDIO-HOST-GAP), 8ch/32-block
+  ;;    zero-block hash, Add2chData/Add6chData dirty bits including block index 31
+  (setq sched::*ref-sched-usec* 0 sched::*clock-host0* 0)
+  (call cpu au (nid "cellAudioInit"))
+  (mem-write 64 param 0) (mem-write 64 (+ param 8) 8) (mem-write 64 (+ param 16) 0)
+  (call cpu au (nid "cellAudioPortOpen") param portp)
+  (call cpu au (nid "cellAudioPortStart") 0)
+  (mem-write 32 (audio-port-addr 0) (f32-bits 1.0))
+  (check "ch=0 port reports not written without OOB"
+         (list (audio-port-block-written-p 0) (audio-block-written-p))
+         '(nil nil))
+  (setq sched::*ref-sched-usec* 6000 block-log nil period-log nil)
+  (audio-update)
+  (check "ch=0 port advances index without invoking host-audio-block"
+         (list (length block-log) (length period-log) (aref *audio-port-pos* 0))
+         '(0 1 1))
+  ;; 8ch / 32-block port: zero-block hash (8192 B), interior write, Add2chData & Add6chData at block 31
+  (mem-write 64 param 8) (mem-write 64 (+ param 8) 32) (mem-write 64 (+ param 16) 0)
+  (call cpu au (nid "cellAudioPortOpen") param portp)
+  (call cpu au (nid "cellAudioPortStart") 1)
+  (check "8ch silent port matches audio-zero-hash-8192" (audio-port-block-written-p 1) nil)
+  (let ((b8 (audio-block-addr 1)))
+    (mem-write 32 (+ b8 (* 77 4)) (f32-bits 0.25))
+    (check "8ch interior write detected via host-mem-hash" (audio-port-block-written-p 1) t)
+    (mem-write 32 (+ b8 (* 77 4)) 0)
+    (check "8ch cleared interior returns silent" (audio-port-block-written-p 1) nil))
+  (dotimes (i (* 256 6)) (mem-write 32 (+ src (* 4 i)) (f32-bits 0.5)))
+  (setf (aref (ppu-fpr cpu) 1) (f64-bits 1.0d0))
+  (call cpu au (nid "cellAudioAdd2chData") 1 src 256)
+  (check "Add2chData sets dirty bit on block 0" (logbitp 0 (aref *audio-port-dirty* 1)) t)
+  (setf (aref *audio-port-dirty* 1) 0 (aref *audio-port-pos* 1) 31)
+  (call cpu au (nid "cellAudioAdd6chData") 1 src)
+  (check "Add6chData sets dirty bit on block 31"
+         (list (r3 cpu) (logbitp 31 (aref *audio-port-dirty* 1)))
+         (list cell_ok t))
+  (let ((b31 (audio-block-addr 1)))
+    (setq sched::*ref-sched-usec* 12000 block-log nil period-log nil)
+    (audio-update)
+    (check "block 31 staged, cleared, dirty bit 31 cleared, pos wraps to 0"
+           (list (nth 5 (first block-log)) (mem-read 32 b31)
+                 (aref *audio-port-dirty* 1) (aref *audio-port-pos* 1))
+           (list (f32-bits 0.5) 0 0 0)))
+  ;; 7. Regression: concurrent audio-update & audio-period under *audio-host-busy* = 1 do not
+  ;;    advance a future period after the in-flight owner finishes
+  (let ((on-wait nil) (on-period nil) (wait-hits 0))
+    (setf (symbol-function 'sched:host-sched-wait)
+          (lambda (who usec)
+            (declare (ignore who usec))
+            (setq wait-hits (+ wait-hits 1))
+            (when on-wait
+              (let ((fn on-wait))
+                (setq on-wait nil)
+                (funcall fn)))
+            nil)
+          (symbol-function 'lib:host-audio-period)
+          (lambda (counter)
+            (push (list counter (host-sched-held) sched::*sched-unlocked* *audio-host-busy*
+                        (aref sched::*thr-turn* 5) *audio-counter*)
+                  period-log)
+            (when on-period
+              (let ((fn on-period))
+                (setq on-period nil)
+                (funcall fn)))
+            (funcall orig-period counter)))
+    (let ((c0 *audio-counter*))
+      (setq *audio-host-busy* 1 wait-hits 0 period-log nil
+            sched::*ref-sched-usec* (+ (audio-period-start (+ c0 1)) 100)
+            on-wait (lambda ()
+                      (setq *audio-counter* (+ *audio-counter* 1)
+                            *audio-host-busy* 0)))
+      (audio-update)
+      (check "concurrent audio-update waits idle and skips already-run period"
+             (list wait-hits *audio-counter* (length period-log))
+             (list 1 (+ c0 1) 0)))
+    (let ((c0 *audio-counter*))
+      (setq *audio-host-busy* 1 wait-hits 0 period-log nil
+            on-wait (lambda ()
+                      (setq *audio-counter* (+ *audio-counter* 1)
+                            *audio-host-busy* 0)))
+      (let ((ran-p (audio-period (+ (audio-period-start (+ c0 1)) 100))))
+        (check "concurrent audio-period skips future period after acquire"
+               (list ran-p wait-hits *audio-counter* (length period-log) *audio-host-busy*)
+               (list nil 1 (+ c0 1) 0 0))))
+    ;; 8. Regression: post-(audio-update) TOCTOU re-checks on concurrent PortClose and Quit
+    (let ((stamp (+ *m* #xC0)))
+      (setq sched::*ref-sched-usec* (+ (audio-period-start (+ *audio-counter* 1)) 100)
+            on-period (lambda () (setf (aref *audio-port-state* 1) audio-closed)))
+      (call cpu au (nid "cellAudioGetPortTimestamp") 1 0 stamp)
+      (check "GetPortTimestamp detects concurrent PortClose during audio-update"
+             (r3 cpu) cell_audio_error_port_not_open))
+    (setq sched::*ref-sched-usec* (+ (audio-period-start (+ *audio-counter* 1)) 100)
+          on-period (lambda () (setq *audio-init* 0 *audio-area* 0)))
+    (call cpu au (nid "cellAudioPortOpen") param portp)
+    (check "PortOpen detects concurrent Quit during audio-update"
+           (r3 cpu) cell_audio_error_not_init))
   (setf (symbol-function 'lib:host-audio-block) orig-block
         (symbol-function 'lib:host-audio-period) orig-period
         (symbol-function 'sched:host-sched-wait) orig-wait

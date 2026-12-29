@@ -298,22 +298,31 @@ what the call has to remember is in a frame on its thread's stack
 (`hle-frame-push`, `abi.lisp`).
 
 **Audio.** A period is 256 samples at 48 kHz (16000/3 us). `audio-update`
-runs the periods due by the clock (`clock-now`). On the deterministic
+runs the periods due by the clock (`clock-now`), and `plat-next-deadline`
+includes the next active audio period whenever a port is started or a live
+non-`NOMIX` notify queue is attached (while a guest thread or unit is alive),
+floored by `AUDIO-HOST-GAP` when overdue on host threads. On the deterministic
 scheduler a late update is the game asleep on the virtual clock, and every
 period due runs at once, 32 at most. On host threads it is the run loop held
 up and the game's mixer with it, its port holding only the blocks it had
-written ahead: there a period due runs when its block is written (a started
-port's has a sample that is not zero), and one whose block is empty only
-half a period after the last. The periods past the 32 owed are forgotten
-(`*audio-forgotten*`; the run's summary says how many, `run: audio: N of M
-periods forgotten ...`). In a period each started port's current block goes
-to `host-audio-block` and is cleared, `host-audio-period` ends the period,
-the port moves to its next block and stores its number in its read index
-(u64, which games poll), and each notify event queue the game set gets its
-event (a full queue loses it). Every cellAudio call runs `audio-update`; the
-run loop must call it too (exported), since a game waiting on the read index
-calls nothing. Port buffers (256 KiB each) and read indices live in one HLE
-arena block.
+written ahead: there a period due runs at once while its block is written
+(checked via a per-port dirty bitmask, 3-word probe, and `host-mem-hash`),
+and empty blocks drain proportionally at one period per half-period
+(`AUDIO-HOST-GAP`) elapsed, capped to 16 periods (`AUDIO-HOST-BURST-MAX`) per
+update so WSOLA keeps headroom while separate updates remain at least half a
+period apart. Up to 32 owed periods (`AUDIO-MAX-CATCH-UP`) are kept; older
+ones are forgotten (`*audio-forgotten*`; exact 1/3 us remainder preserved in
+`*audio-start-rem*`, reported as `run: audio: N of M periods forgotten ...`).
+In a period, active port blocks are copied to static staging slots (silent
+started ports share a permanently zeroed 8 KiB slot), cleared, counters and
+guest read indices (u64, which games poll) advance, and each notify event
+queue gets its event under `sched_lock`; `host-audio-block` and
+`host-audio-period` then flush outside `sched_lock` via `sched-host-away`
+(serialised by `*audio-host-busy*`, drained by `cellAudioQuit`). Every
+cellAudio call runs `audio-update` and re-checks initialisation/port state
+afterward; the run loop calls it too (exported), since a game waiting on the
+read index calls nothing. Port buffers (256 KiB each), read indices, 8 staging
+slots (8 KiB each), and the zeroed 8 KiB slot live in one HLE arena block.
 
 **cellGame.** The game's PARAM.SFO comes from `(hle-set-game-sfo ea size)`
 (exported for the loader, which has read it from the disc) or else from

@@ -5,9 +5,11 @@
 ;;;; loop's tick runs its periods (src/sys/ps3/lv2/audio.lisp, audio-update).
 ;;;; A tick that comes late finds several periods due. The game's mixer was
 ;;;; held up with the loop, and its port holds only the blocks it had written
-;;;; ahead. So the periods due run at once while their block is written; a
-;;;; period whose block is empty runs half a period after the last one; and
-;;;; 32 periods are owed at most, the ones before them forgotten.
+;;;; ahead. So the periods due run at once while their block is written;
+;;;; empty periods drain proportionally at one period per half-period
+;;;; (AUDIO-HOST-GAP) elapsed, capped to 16 periods per update (AUDIO-HOST-BURST-MAX),
+;;;; with separate updates kept at least half a period apart; and 32 periods
+;;;; are owed at most, the ones before them forgotten.
 ;;;;
 ;;;; A thread opens and starts a port and exits. The main thread then stands
 ;;;; for the run loop and for the game's mixer: it writes blocks ahead (a

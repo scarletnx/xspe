@@ -14,7 +14,9 @@
 ;;;;    VSYNC flip that waits for it; with a vblank handler set or such a
 ;;;;    flip, the next vblank is a deadline, so a sleeping game still sees
 ;;;;    time pass and the flip ends at the vblank's time;
-;;;;  - AUDIO-UPDATE runs the audio periods due;
+;;;;  - AUDIO-UPDATE runs the audio periods due; while an audio port is
+;;;;    started or a non-NOMIX notify queue is live (with a guest thread or
+;;;;    unit alive), the next period is also a deadline in PLAT-NEXT-DEADLINE;
 ;;;;  - a handler call the RSX owes (GCM-NEXT-HANDLER) starts as a thread of
 ;;;;    the highest priority on a stack of its own, running handler(arg) and
 ;;;;    returning into sys_ppu_thread_exit; the next one starts when it ends.
