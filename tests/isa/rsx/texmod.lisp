@@ -29,6 +29,35 @@
               (list srgb (ldb (byte 8 0) ctl) (gfx-ref g texture 0 texel))
               '(0 0 0))))
 
+;; a depth format compares whatever its compare function is, NEVER (0 in every channel) and ALWAYS (1) too, as a console
+;; gave them back; the function is the other way round from the canonical one. With the alpha kill it is read plainly
+(dolist (f '(#x90 #x91 #x92 #x93))
+  (flet ((unit (zfunc kill)
+           (tm-set f)
+           (rsx-method *tm-rsx* #x1A08 (logior #x00030303 (ash zfunc 28)))
+           (rsx-method *tm-rsx* #x1A0C (logior (ash 1 31) (ash kill 2)))
+           (let ((g (rsx-gfx *tm-rsx*)))
+             (list (gfx-ref g texture 0 kind) (gfx-ref g sampler 0 compare-enable) (gfx-ref g sampler 0 compare)))))
+    (tm-check (format nil "fmt #x~2,'0X compares with every function" f)
+              (loop for z below 8 collect (unit z 0))
+              (loop for c in (list (gfx-code compare-op never) (gfx-code compare-op greater) (gfx-code compare-op equal)
+                                   (gfx-code compare-op greater-or-equal) (gfx-code compare-op less)
+                                   (gfx-code compare-op not-equal) (gfx-code compare-op less-or-equal)
+                                   (gfx-code compare-op always))
+                    collect (list (gfx-code texture-kind d2-shadow) 1 c)))
+    (tm-check (format nil "fmt #x~2,'0X with the alpha kill is read plainly" f)
+              (butlast (unit 7 1)) (list (gfx-code texture-kind d2) 0))))
+
+;; a vertex unit with no function in its address word reads the depth itself
+(rsx-reset *tm-rsx*)
+(rsx-method *tm-rsx* #x0900 #x1000)
+(rsx-method *tm-rsx* #x0904 (logior 1 8 (ash 2 4) (ash #x92 8) (ash 1 16)))
+(rsx-method *tm-rsx* #x090C (ash 1 31))
+(rsx-method *tm-rsx* #x0918 (logior (ash 16 16) 16))
+(let ((g (rsx-gfx *tm-rsx*)))
+  (tm-check "a vertex unit's depth format without a function is read plainly"
+            (list (gfx-ref g texture 16 enable) (gfx-ref g texture 16 kind)) (list 1 (gfx-code texture-kind d2))))
+
 ;; 2. 16-bit integer formats (#x94, #x95) mask gamma to 0 while keeping signed and bx2
 (let* ((g (tm-set #x94 :signed #x0 :gamma #xF :unsigned-remap 1))
        (ctl (gfx-ref g texture 0 control))

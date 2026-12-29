@@ -31,10 +31,12 @@
 ;;;; names them r g b a. Float formats ignore it (identity); the 16-bit-block
 ;;;; formats (X16, Y16_X16, HILO8, HILO_S8) and Y16_X16_FLOAT take it in
 ;;;; 16-bit units, with the high half choosing R-G-R-G or R-R-R-G. A depth
-;;;; format with a compare function other than never and always (and no
-;;;; alpha kill) is a shadow texture; its compare compares the texel with
-;;;; the reference (Vulkan's the other way round), so the function is
-;;;; mirrored. Facts: .claude/skills/ps3-rsx/references/formats.md.
+;;;; format (with no alpha kill) is a shadow texture whatever its compare
+;;;; function says: never gives 0 and always 1 in all four channels (a
+;;;; console, 2026-12-29, a fragment unit; a vertex unit was not asked, and
+;;;; with these two it is read plainly). The function compares the texel with
+;;;; the reference (Vulkan's the other way round), so it is mirrored.
+;;;; Facts: .claude/skills/ps3-rsx/references/formats.md.
 
 (in-package :isa.rsx)
 
@@ -191,7 +193,7 @@
          (raw-f (logand f #x9F))
          (no-mod (or (<= #x90 raw-f #x93) (= raw-f #x9A) (= raw-f #x9B) (= raw-f #x9C) (= raw-f #x9F)))
          (no-gamma (or no-mod (= raw-f #x94) (= raw-f #x95)))
-         (shadow (and (<= #x90 raw-f #x93) (/= zfunc 0) (/= zfunc 7) (= kill 0)))
+         (shadow (and (<= #x90 raw-f #x93) (= kill 0) (or (< u 16) (and (/= zfunc 0) (/= zfunc 7)))))
          (lo (rsx-remap-low raw-f control1))
          (hi (case raw-f ((#x9A #x9B #x9C) #xAA) (otherwise (rsx-part NV4097_SET_TEXTURE_CONTROL1 choices control1))))
          (signed (if no-mod 0 (rsx-remap-mask lo hi (rsx-part NV4097_SET_TEXTURE_FILTER signed filter))))

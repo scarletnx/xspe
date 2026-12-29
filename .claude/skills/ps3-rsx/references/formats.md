@@ -74,7 +74,8 @@ in its place. Some hosts (some AMD devices) do not have `D24_UNORM_S8_UINT`. The
 and a conversion on readback. The test `lower_depth24` sends each 24-bit depth through a 32-bit float and back.
 
 Textures can sample depth surfaces as `DEPTH24_D8` (0x90), `DEPTH24_D8_FLOAT` (0x91), `DEPTH16` (0x92) and
-`DEPTH16_FLOAT` (0x93). With a compare function in `SET_TEXTURE_ADDRESS` bits 28..31, they become shadow lookups.
+`DEPTH16_FLOAT` (0x93). In a fragment unit every read of them is a shadow lookup, with the compare function in
+`SET_TEXTURE_ADDRESS` bits 28..31. Never (0) gives 0 and always (7) gives 1 in all four channels, as a console showed.
 Games also read a depth surface as an `A8R8G8B8` texture, to get the raw Z24S8 bits. Then an emulator must give the
 packed bits, not a depth value.
 
