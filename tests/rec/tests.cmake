@@ -1669,6 +1669,10 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_ppcprobe rec_ppcprobe NO_ECL ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppcprobe.lisp)
     set_tests_properties(rec_ppcprobe PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_ppcprobe OPTS --workers ${xspe_rec_workers})
+    # PPU blocks that go on past an unconditional branch in their page, and an if with an else in one block
+    xspe_lower_run(rec_ppctrace rec_ppctrace NO_ECL ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppctrace.lisp)
+    set_tests_properties(rec_ppctrace PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_ppctrace OPTS --workers ${xspe_rec_workers})
     # PPU guarded devirtualisation (src/rec/devirt.lisp, src/rec/guest.lisp, ppcdevirtfold.lisp):
     # ppc64-elf OPD virtual calls (proven direct, guarded on vptr with match & mismatch, guarded on
     # slot with match & mismatch, code invalidation, link-cell exhaustion) against the PPU interpreter
@@ -1841,7 +1845,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_faultmap rec_ppcprobe rec_threads rec_lcode rec_lcode_threads rec_spuclock rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_faultmap rec_ppcprobe rec_ppctrace rec_threads rec_lcode rec_lcode_threads rec_spuclock rec_spudiff rec_spupagelinks rec_spureload rec_sputhreads rec_parcompile rec_link rec_link_mode rec_cpubench_ppu_smoke)
     if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
         # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
         # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets
