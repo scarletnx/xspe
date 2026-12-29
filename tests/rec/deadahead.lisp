@@ -1,9 +1,10 @@
 ;;;; deadahead.lisp - the look-ahead for fields that a later instruction of the block sets unread (src/rec/deadahead.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; What the PPU's instructions do with the fields of FPSCR that describe one result, from their descriptions; then the
-;;;; form that looks ahead, on made-up blocks: each instruction of each block has the bits dead after it that the
-;;;; definition says, taken bit by bit, and the block's reach is the farthest instruction that one of them needs.
+;;;; What the PPU's instructions do with the fields of FPSCR that describe one result and with its two summaries, from their
+;;;; descriptions, and that every writer of it leaves the summaries of what it wrote; then the form that looks ahead, on
+;;;; made-up blocks: each instruction of each block has the bits dead after it that the definition says, taken bit by bit,
+;;;; and the block's reach is the farthest instruction that one of them needs.
 
 (in-package :rec)
 
@@ -11,14 +12,35 @@
 (defun rec-prefix-exit-p () nil)
 
 (let ((isa 'isa.ppc::ppu))
-  (multiple-value-bind (reads sets) (fields-use-cases isa 'isel::fpscr #x7F000)
+  (multiple-value-bind (reads sets) (fields-use-cases isa 'isel::fpscr #x6007F000)
     (flet ((names (case) (sort (loop for i in (isa-insn-list isa) when (member (insn-index i) (first case)) collect (string-downcase (symbol-name (insn-name i)))) #'string<)))
-      (dolist (c sets) (format t "sets ~5,'0X:~{ ~A~}~%" (second c) (names c)))
-      (dolist (c reads) (format t "reads ~5,'0X:~{ ~A~}~%" (second c) (names c)))
-      ;; none that sets some of them is a reader of them too
-      (dolist (s sets) (dolist (r reads) (when (intersection (first s) (first r)) (error "both: ~S" (intersection (first s) (first r)))))))))
+      (dolist (c sets) (format t "sets ~8,'0X:~{ ~A~}~%" (second c) (names c)))
+      (dolist (c reads) (format t "reads ~8,'0X:~{ ~A~}~%" (second c) (names c))))))
 
-;; a made-up guest: a word's low three bits are what it sets, the next three what it reads, then hook and end
+;; the summaries, bits 29 (VX: one of the invalid operations' flags is set) and 30 (FEX: an exception's flag and its enable
+;; are): each writer of FPSCR puts them last, worked out from the value beneath them and from neither. So they are right
+;; wherever none of the bits that they are worked out from has changed since. (mtfsf's effects are not followed: it reads
+;; the register whole, above)
+(let* ((isa 'isa.ppc::ppu) (isel::*trap-guests* (adjoin isa isel::*trap-guests*)) (all nil))
+  (flet ((field (v pos width)           ; what is put into V beside the field is not looked at
+           (loop while (and (consp v) (eq (car v) 'dpb)
+                            (destructuring-bind (w p) (cdr (third v)) (and (integerp p) (or (<= (+ p w) pos) (<= (+ pos width) p)))))
+                 do (setq v (fourth v)))
+           (list 'bit-field v pos width)))
+    (dolist (insn (isa-insn-list isa))
+      (let* ((e (isel::guest-effects isa insn (isel::guest-assumptions insn)))
+             (w (and (listp e) (find-if (lambda (w) (core::slot-write-p w 'isel::fpscr)) e)))
+             (value (and w (fourth (fourth (cdr w))))))
+        (when w
+          (let ((vx `(b2i (/= (logand ,value #x1F80700) 0))))
+            (unless (equal (cdr w) `(dpb ,vx (byte 1 29)
+                                         (dpb (b2i (/= (logand ,(field value 3 5) (logior (ash ,vx 4) ,(field value 25 4))) 0)) (byte 1 30) ,value)))
+              (error "~A leaves FPSCR without the summaries of its other bits" (insn-name insn))))
+          (push (string-downcase (symbol-name (insn-name insn))) all)))))
+  (format t "both summaries of what they write:~{ ~A~}~%" (sort all #'string<)))
+
+;; a made-up guest: a word's low three bits are what it sets, the next three what it reads before that (one may do both, as
+;; mcrfs does), then hook and end
 (defun toy-fields-set (w) (ldb (byte 3 0) w))
 (defun toy-fields-read (w) (ldb (byte 3 3) w))
 (defun toy-hook-p (w) (logbitp 6 w))
@@ -41,7 +63,7 @@
   (flet ((next (n) (setq state (logand #x7FFFFFFF (+ (* state 1103515245) 12345))) (mod (ash state -12) n)))
     (dotimes (k 2000)
       (setq *toy-words* (append (loop repeat 9 collect (let ((sets (if (= 0 (next 2)) (next 8) 0)))
-                                                         (logior sets (ash (if (= 0 (next 4)) (logandc2 (next 8) sets) 0) 3)
+                                                         (logior sets (ash (if (= 0 (next 4)) (next 8) 0) 3)
                                                                  (if (= 0 (next 12)) 64 0) (if (= 0 (next 9)) 128 0))))
                                 (list 128))
             *toy-stop* (* 4 (+ 1 (next 14))))

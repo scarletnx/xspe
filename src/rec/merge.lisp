@@ -16,17 +16,32 @@
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-sticky-bits (isa slot)
+    "the bits of ISA's register SLOT that an operation sets and none clears: its float exceptions' flags (DEFFLOAT-MODE)"
+    (let ((exc (core::float-mode-key isa :exceptions)))
+      (if (and exc (core::same-name-p slot (getf exc :slot)))
+          (reduce #'logior (mapcar (lambda (e) (ash 1 (second e))) (getf exc :sticky)) :initial-value 0)
+          0)))
+
   (defun rec-mode-parts (isa &rest mode)
     "((slot width care const start) ...): the registers whose bits a block's results can depend on (DEFFLOAT-MODE :depends),
-     as MODE-KEY-FORM takes them; nil when ISA declares none. MODE: another than the build's"
+     as MODE-KEY-FORM takes them; nil when ISA declares none. MODE: another than the build's. The start's value of a
+     sticky flag is here 1, the one that it soon has and keeps: a mode with the flag's bit says that it may still be clear"
     (loop for (slot . care) in (apply #'core:float-mode-depends isa mode)
           collect (list (isel::guest-slot-sym slot) (core::rf-width (core::regs-file isa slot)) care
-                        (core:regs-constant isa slot) (isel::seed-start-value isa slot))))
+                        (core:regs-constant isa slot)
+                        (logior (isel::seed-start-value isa slot) (logand care (rec-sticky-bits isa slot))))))
 
   (defun rec-mode-runs (isa)
-    "((slot pos width) ...): the bits of REC-MODE-PARTS by their runs"
-    (loop for (slot nil care) in (rec-mode-parts isa)
-          append (mapcar (lambda (run) (cons slot run)) (mask-runs care))))
+    "((slot pos width . sticky) ...): the bits of REC-MODE-PARTS by their runs, the sticky flags' (STICKY true) by themselves"
+    (loop for (slot nil care) in (rec-mode-parts isa) for sticky = (rec-sticky-bits isa slot)
+          append (mapcar (lambda (run) (list* slot (first run) (second run) nil)) (mask-runs (logandc2 care sticky)))
+          append (mapcar (lambda (run) (list* slot (first run) (second run) t)) (mask-runs (logand care sticky)))))
+
+  (defun rec-mode-maybe (isa)
+    "the bits of a block's mode that say of a sticky flag that it may be clear: a block with one holds where the flag is set too"
+    (loop for (slot mask shift) in (nth-value 1 (rec-mode-form isa))
+          sum (ash (logand mask (rec-sticky-bits isa slot)) shift)))
 
   (defvar *mode-key-memo* (make-hash-table :test 'equal) "(isa host parts) -> REC-MODE-FORM's values, as a list")
 
@@ -78,6 +93,14 @@
       (flet ((other-p (v)
                (some (lambda (g) (let ((f (mode-seed fields g))) (and f (/= (fifth g) (fourth f))))) (second v))))
         (if fields (mapcar (lambda (p) (cons (car p) (remove-if #'other-p (cdr p)))) plans) plans))))
+
+  (defun plans-without-self-writes (plans)
+    "PLANS without a register's write of the value that it has: a variant under a contract may leave one as it was"
+    (flet ((self-p (w) (and (eq (caar w) :slot) (equal (cdr w) (list :leaf (list :slot (second (car w))))))))
+      (mapcar (lambda (p)
+                (cons (car p) (mapcar (lambda (v) (if (some #'self-p (third v)) (list* (first v) (second v) (remove-if #'self-p (third v)) (cdddr v)) v))
+                                      (cdr p))))
+              plans)))
 
   (defun variant-seed-tests (isa v)
     "the seeds of variant V that its code tests: not those that the key of its block holds (*REC-MODE-P*), as what may
@@ -410,9 +433,12 @@
      VARIANTS' seeds ask for and of what is dead after the instruction (DEAD-CONTRACT): those of the same other guards, one
      of each mode, are one clause. CLAUSES as they are when the guest's blocks have no mode in their keys"
     (unless *rec-mode-p* (return-from mode-clauses clauses))
-    (let* ((fields (rec-mode-fields isa)) (contract (dead-place isa variants)) (bit (and contract (ash 1 (cdr contract)))) (groups nil) (out nil))
+    (let* ((fields (rec-mode-fields isa)) (contract (dead-place isa variants)) (bit (and contract (ash 1 (cdr contract))))
+           (maybe (rec-mode-maybe isa)) (groups nil) (out nil))
       (loop for v in variants for clause in clauses
             do (multiple-value-bind (mask mode) (variant-mode fields v)
+                 (when (logtest mode maybe)
+                   (error "~S: a variant under ~S, a sticky flag that is clear, and a block for that may run with it set" isa (second v)))
                  (let* ((dead (dead-contract v))
                         (key (list mask (variant-traps-p v)
                                    (remove-if (lambda (g) (or (mode-seed fields g) (eq g dead))) (second v))))

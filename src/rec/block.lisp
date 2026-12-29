@@ -873,10 +873,19 @@
   "1: each block, however it was entered, first compares the mode in its key with the thread's (PREFIX-MODE-CHECK). Its code
    has no test of its own for a field that the key holds")
 
-(defun rec-key-mode-seen (mode)
-  "a block of MODE went into the table (the translation lock held): what drops blocks by their address looks in MODE too.
-   No room for one more mode: every block goes before the next run"
-  (declare (type u32 mode))
+(declaim (type u64 *rec-blocks-twice*))
+(defparameter *rec-blocks-twice* 0 "blocks made at an address that had one in another mode")
+
+(defun rec-key-mode-seen (pc mode)
+  "a block of MODE at PC went into the table (the translation lock held): what drops blocks by their address looks in MODE
+   too. No room for one more mode: every block goes before the next run"
+  (declare (type u64 pc) (type u32 mode))
+  (dotimes (i *rec-modes-n*)
+    (let ((key (rec-key-in-mode pc (aref *rec-modes* i))))
+      (declare (type u64 key))
+      (when (and (/= (aref *rec-modes* i) mode) (= (host-rec-tag *rec-tag* (rec-slot key)) (wrap 64 (+ key 1))))
+        (setq *rec-blocks-twice* (+ *rec-blocks-twice* 1))
+        (return))))
   (dotimes (i *rec-modes-n*)
     (when (= (aref *rec-modes* i) mode) (return-from rec-key-mode-seen nil)))
   (if (= *rec-modes-n* +rec-modes-max+)

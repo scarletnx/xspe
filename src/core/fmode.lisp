@@ -21,6 +21,8 @@
 ;;;;   :stale-at-fault  of the same registers, written as :depends is, the bits that a fault inside a block may show with an
 ;;;;                 older operation's value: what a later one of the block overwrites needs no computing, though a load or
 ;;;;                 a store stands between. Whatever reads the register itself, and the block's end, find them right
+;;;;   :summary      (slot (name pos width) ...): bits of the exceptions' register that every writer of it works out from its
+;;;;                 other bits, so an operation that changes none of those leaves them right as they are
 ;;;;   :rounding     the modes it rounds in: a list of core's keywords (:rne :rna :rtz :rup :rdn), with
 ;;;;                 :field (pos width) and :codes, the keyword of each value of the field, where a
 ;;;;                 control selects it; or one keyword, a mode fixed (PS2 VU :rtz)
@@ -85,18 +87,20 @@
   "KEY of ISA's float mode NAME (FLOAT-MODE)"
   (getf (float-mode isa name) key))
 
+(defun float-mode-fields-mask (isa slot fields)
+  "the bits of SLOT that FIELDS, each (name pos width) or t for all that aren't constant, name"
+  (reduce #'logior (mapcar (lambda (f)
+                             (if (eq f t)
+                                 (logandc2 (1- (ash 1 (rf-width (regs-file isa slot)))) (regs-constant isa slot))
+                                 (ash (1- (ash 1 (third f))) (second f))))
+                           fields)))
+
 (defun float-mode-bits (isa key mode)
   "((slot . mask) ...): what KEY of ISA's float mode, a list for each of the build's modes, says for MODE; nil when it isn't
    declared"
   (let ((modes (float-mode-key isa key)))
     (loop for (slot . fields) in (cdr (or (assoc mode modes) (and modes (error "~S's ~S says nothing of ~S" isa key mode))))
-          collect (cons slot
-                        (reduce #'logior
-                                (mapcar (lambda (f)
-                                          (if (eq f t)
-                                              (logandc2 (1- (ash 1 (rf-width (regs-file isa slot)))) (regs-constant isa slot))
-                                              (ash (1- (ash 1 (third f))) (second f))))
-                                        fields))))))
+          collect (cons slot (float-mode-fields-mask isa slot fields)))))
 
 (defun float-mode-depends (isa &optional (mode (getf (find-model 'build nil) :mode :mle)))
   "((slot . mask) ...): the bits that a block's results can depend on in MODE (:hle, :mle or :lle; the build's, :mle where
@@ -1795,10 +1799,12 @@
                               (if (and (eq (car x) '/=) (equal (second form) (third form))) nil form)))))))
         (walk x))))
 
-  (defun fp-ordinary-writes (writes isa value-fn simp-fn &optional zero)
+  (defun fp-ordinary-writes (writes isa value-fn simp-fn &optional zero raised)
     "WRITES, an instruction's ((place . value) ...), as they are where its result is ordinary (above; ZERO: where
-     it is an exact zero), with the (:trap) write that is 0 there, on the host's operations (FP-ORDINARY-SPELL's VALUE-FN) -> (values writes seed),
-     SEED (SLOT POS WIDTH 0) the enables', off; nil for writes that keep no sticky inexact flag of a rounded result
+     it is an exact zero), with the (:trap) write that is 0 there, on the host's operations (FP-ORDINARY-SPELL's VALUE-FN) -> (values writes seeds),
+     SEEDS ((SLOT POS WIDTH VALUE) ...) the enables', off, and with RAISED the sticky inexact flag's, set: what is
+     ordinary is then told by the rounded result alone, one binade further from the least number, which one below may
+     round up to. nil for writes that keep no sticky inexact flag of a rounded result
      and for a mode whose :traps are names, not the enables' first and last bit"
     (let* ((exc (float-mode-key isa :exceptions)) (slot (getf exc :slot)) (traps (getf exc :traps))
            (bit (second (assoc :inexact (getf exc :sticky))))
@@ -1812,39 +1818,44 @@
         (setq out (nreverse out) enables (list (second (car w)) (first traps) (1+ (- (second traps) (first traps))) 0))
         (when zero
           (let ((all (fp-zero-writes out (lambda (x) (funcall simp-fn (fp-ordinary-spell x value-fn))))))
-            (return-from fp-ordinary-writes (and all (values all enables)))))
+            (return-from fp-ordinary-writes (and all (values all (list enables))))))
         (dolist (e out nil)
           (multiple-value-bind (odd result least greatest map not) (fp-ordinary-result (cdr e))
             (when (and odd inexact)
               (flet ((spelled (x)
                        (dolist (m map) (setq x (subst (cdr m) (car m) x :test #'equal)))
                        (funcall simp-fn (fp-ordinary-spell x value-fn))))
+                ;; an integer has no exponent field: its operand's tells
+                (when (and raised (null not)) (setq odd result least (1+ least)))
                 (return
                   (values (append (mapcar (lambda (e) (cons (car e) (spelled (cdr e)))) out)
-                                  (list (cons '(:trap)
-                                              (spelled `(logior (b2i (<= ,(- greatest least)
-                                                                         (wrap 11 (- (bit-field ,odd 52 11) ,least))))
-                                                                ,@(and not `((b2i ,not)))
-                                                                (logand (b2i ,inexact)
-                                                                        (b2i (= (bit-at (:slot ,(second (car w))) ,bit) 0))))))))
-                          enables)))))))))
+                                  (let ((tests `((b2i (<= ,(- greatest least) (wrap 11 (- (bit-field ,odd 52 11) ,least))))
+                                                 ,@(and not `((b2i ,not)))
+                                                 ,@(unless raised
+                                                     `((logand (b2i ,inexact) (b2i (= (bit-at (:slot ,(second (car w))) ,bit) 0))))))))
+                                    (list (cons '(:trap) (spelled (if (cdr tests) (cons 'logior tests) (car tests)))))))
+                          (cons enables (and raised (list (list (second (car w)) bit 1 1)))))))))))))
 
-  (defun fp-ordinary-items (items isa value-fn simp-fn &optional zero)
+  (defun fp-ordinary-items (items isa value-fn simp-fn &optional zero raised)
     "ITEMS, an instruction's cases ((assume writes stores guards) ...), those of ordinary results (ZERO: of exact
-     zeros): the writes of each (FP-ORDINARY-WRITES), the enables' seed among its guards; a case without them is left out"
+     zeros; RAISED: with the inexact flag set): the writes of each (FP-ORDINARY-WRITES), its seeds among its guards; a case
+     without them is left out"
     (loop for (assume writes stores guards) in items
-          for (ordinary seed) = (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn zero))
-          when ordinary collect (list assume ordinary stores (append guards (list (cons 'seed seed))))))
+          for (ordinary seeds) = (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn zero raised))
+          when ordinary collect (list assume ordinary stores (append guards (mapcar (lambda (sd) (cons 'seed sd)) seeds)))))
 
-  (defun fp-dead-items (items isa simp-fn)
-    "ITEMS, an instruction's cases, where what its exceptions' register says of the one operation alone (DEFFLOAT-MODE's
-     :stale-at-fault) is dead after it: those bits stay as they were (FIELD-DEAD-WRITE), under the contract that they are dead"
-    (let* ((slot (getf (float-mode-key isa :exceptions) :slot))
-           (mask (or (cdr (assoc slot (float-mode-stale-at-fault isa) :test #'same-name-p)) 0)))
-      (when (/= mask 0)
-        (loop for (assume writes stores guards) in items
+  (defun fp-dead-items (items isa value-fn simp-fn)
+    "ITEMS, an instruction's cases, those of ordinary results with the inexact flag set already, where what the exceptions'
+     register says of the one operation alone (DEFFLOAT-MODE's :stale-at-fault) is dead after it: those bits stay as they were
+     (FIELD-DEAD-WRITE), under the contract that they are dead, and so do its summaries (:summary), which the same write sets:
+     no bit that they are worked out from changes here. What is left is the operation and a look at its result"
+    (let* ((exc (float-mode-key isa :exceptions)) (slot (getf exc :slot)) (raised (second (assoc :inexact (getf exc :sticky))))
+           (stale (or (cdr (assoc slot (float-mode-stale-at-fault isa) :test #'same-name-p)) 0))
+           (mask (logior stale (let ((s (float-mode-key isa :summary))) (if (same-name-p (car s) slot) (float-mode-fields-mask isa slot (cdr s)) 0)))))
+      (when (and raised (/= stale 0))
+        (loop for (assume writes stores guards) in (fp-ordinary-items items isa value-fn simp-fn nil t)
               for w = (find-if (lambda (w) (slot-write-p w slot)) writes)
-              for dead = (and w (field-dead-write w mask))
+              for dead = (and w (field-dead-write w (logior mask (ash 1 raised)))) ; a set flag stays set
               when (and w (not (equal dead w)))
                 collect (list assume (substitute (cons (car dead) (funcall simp-fn (cdr dead))) w writes :test #'eq) stores
                               (append guards (list (list 'dead-fields (second (car w)) mask))))))))
@@ -1857,7 +1868,7 @@
     (flet ((ordinary (zero)
              (let* ((cases (fp-ordinary-items items isa value-fn simp-fn zero))
                     (all (and cases (funcall search-fn cases)))
-                    (dead (and all (fp-dead-items cases isa simp-fn)))
+                    (dead (and all (not zero) (fp-dead-items items isa value-fn simp-fn)))
                     (less (and dead (funcall search-fn dead))))
                (if (and less (< (caar less) (caar all))) (append less all) all))))
       (let ((exact (funcall search-fn items)) (fast (ordinary nil)))

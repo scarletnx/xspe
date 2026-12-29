@@ -295,6 +295,9 @@
       (mem-write 32 (+ +org+ (* 4 i)) (aref *words* (+ (aref *starts* k) i))))
     (+ +org+ (* 4 n))))
 
+(declaim (type u32 *fpscr-raised*))
+(defparameter *fpscr-raised* 0 "sticky flags of FPSCR that are set where a program starts")
+
 (defun init (cpu k)
   "the state program K starts from (every register the programs read), and its data"
   (declare (type ppu cpu) (type u32 k))
@@ -312,7 +315,7 @@
       (setf (aref (ppu-fpr cpu) i) x (aref (ppu-vr cpu) i) (logior (ash x 64) y))))
   ;; FPSCR[RN] 0 in even programs, 1 (toward zero) in odd ones: a seeded instruction (FPSCR[RN] = 0, isel's
   ;; *ppu-seeds*) runs its native code in the one and the interpreter in the other
-  (setf (ppu-fpscr cpu) (if (= (logand k 1) 1) 1 0) (ppu-vscr cpu) 0)
+  (setf (ppu-fpscr cpu) (logior (logand k 1) *fpscr-raised*) (ppu-vscr cpu) 0)
   (setf (aref (ppu-gpr cpu) 31) +data+ (aref (ppu-gpr cpu) 30) +data+ (aref (ppu-gpr cpu) 29) 24)
   (dotimes (i +window+) (mem-write 64 (+ (- +data+ (* 4 +window+)) (* 8 i)) (wrap 64 (* (+ i 1) #x9E3779B97F4A7C15))))
   (dotimes (i 8) (mem-write 64 (+ +data+ (* 8 i)) 0))
@@ -726,6 +729,12 @@
   (run-nans (+ +nprogs+ 2) 11 17 13)
   (run-nans (+ +nprogs+ 3) 11 18 18)
   (run-nans (+ +nprogs+ 4) 11 20 20)
+  ;; every program once more with the inexact flag set at its start, which a block's key holds (guest.lisp): these blocks
+  ;; leave FPSCR alone where an operation's result is ordinary. Each block compares the mode that it was made for
+  (setq *fpscr-raised* #x2000000 *rec-mode-check* 1)
+  (dotimes (k (+ +nprogs+ +nafter+)) (run-one k 0 100000))
+  (dotimes (k +nprogs+) (run-linked k))
+  (setq *fpscr-raised* 0 *rec-mode-check* 0)
   (needs-say-taken-back)
   (ppu-needs)
   (spu-needs))

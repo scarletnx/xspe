@@ -1,5 +1,6 @@
 HLE: (LOGIOR (LOGAND (:SLOT ISEL::FPSCR) 3) (LOGAND (:SLOT ISEL::VSCR) 65536))
-MLE: (LOGIOR (LOGAND (:SLOT ISEL::FPSCR) 255) (LOGAND (:SLOT ISEL::VSCR) 65536))
+MLE: (LOGXOR (LOGIOR (LOGAND (:SLOT ISEL::FPSCR) 33554687) (LOGAND (:SLOT ISEL::VSCR) 65536)) 33554432)
+XX is cleared by 4 instructions and changed by 31
 30 writes of registers with constant bits
 an instruction: 118 conses for 360, the mode read 3 times
 a seed: 93 conses for 360, the mode read 1 times

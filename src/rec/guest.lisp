@@ -591,7 +591,8 @@
                                *rec-statics*))
             (*rec-note-slots* (union (getf of :note-slots) *rec-note-slots*)))
         (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
-            (rec-guest-emitters guest isa prefix (if mode (eval plans) (start-mode-plans isa (eval plans))) native-p)
+            (rec-guest-emitters guest isa prefix (plans-without-self-writes (if mode (eval plans) (start-mode-plans isa (eval plans))))
+                                 native-p)
           `(progn
              ,@(when (and pred (null of))
                  `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
@@ -723,6 +724,9 @@
 ;;; that may change a field of the mode ends its block, with no link: the run loop then finds the next one's key. So does
 ;;; one that calls the machine's own code (:hook-p), whose writes no description has. A block's code then has no test of its
 ;;; own for what the key holds, and *REC-MODE-CHECK* asks at each block's entry whether that is so.
+;;;   A flag that operations only set (an exception's sticky one) is in the mode the other way round: its bit is 0 once it is
+;;; set, and 1 says that it may be clear. A block of the second kind is right for both, so an operation that sets the flag
+;;; ends no block: the thread is in the first kind's from the run loop's next look on.
 ;;;   What of the registers the key holds is what :depends has for the build's mode, in the form that REC-MODE-FORM finds
 ;;; (merge.lisp).
 
@@ -730,8 +734,8 @@
   (defvar *rec-guest-mode* nil "((guest . key-fn) ...): the guests whose blocks' keys hold a mode, and what reads it")
 
   (defun rec-mode-writer-p (insn fields)
-    "may INSN change one of FIELDS, ((slot pos width) ...)? No when each value it writes to a field's register is the
-     register's own with other bits put in"
+    "may INSN change one of FIELDS, ((slot pos width . sticky) ...), or clear a sticky one? No when each value it writes to
+     a field's register is the register's own with other bits put in, or to a sticky one's with any more bits set"
     (labels ((const (x)                 ; a number, a named one, or a sum of them; else nil
                (cond ((integerp x) x)
                      ((atom x) (and x (symbolp x) (constantp x) (boundp x) (integerp (symbol-value x)) (symbol-value x)))
@@ -744,6 +748,9 @@
                (multiple-value-bind (width pos) (core:field-position (insn-isa insn) place)
                  (and (integerp width) (integerp pos) (apart-p (list 'byte width pos) f))))
              (field-mask (f) (ash (1- (ash 1 (third f))) (second f)))
+             (ones-p (n at f)           ; the number N, put at (byte width pos), has no 0 in the field
+               (let* ((width (const (second at))) (pos (const (third at))) (gaps (and n width (logandc2 (1- (ash 1 width)) n))))
+                 (and gaps (or (= gaps 0) (and pos (= (logand (field-mask f) (ash gaps pos)) 0))))))
              (bind (bs env) (dolist (b bs env) (when (consp b) (push (cons (first b) (second b)) env))))
              (keeps-p (x env f)
                (cond ((and (symbolp x) (assoc x env)) (keeps-p (cdr (assoc x env)) (cdr (member (assoc x env) env)) f))
@@ -751,10 +758,10 @@
                      (t (case (car x)
                           ((:rf :slot) (core::same-name-p (second x) (first f)))
                           (wrap (keeps-p (third x) env f))
-                          (dpb (and (apart-p (third x) f) (keeps-p (fourth x) env f)))
+                          (dpb (and (or (apart-p (third x) f) (and (cdddr f) (ones-p (const (second x)) (third x) f))) (keeps-p (fourth x) env f)))
                           (if (and (keeps-p (third x) env f) (keeps-p (fourth x) env f)))
                           ((let let*) (keeps-p (car (last x)) (bind (second x) env) f))
-                          (logior (some (lambda (k y) (let ((k (const k))) (and k (= (logand k (field-mask f)) 0) (keeps-p y env f))))
+                          (logior (some (lambda (k y) (let ((k (if (cdddr f) 0 (const k)))) (and k (= (logand k (field-mask f)) 0) (keeps-p y env f))))
                                         (rest x) (reverse (rest x))))
                           (logand (some (lambda (k y) (let ((k (const k))) (and k (= (logandc2 (field-mask f) k) 0) (keeps-p y env f))))
                                         (rest x) (reverse (rest x))))
@@ -1504,8 +1511,8 @@
                                    '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
                     (declare (type u32 slot))
                     ,@(when mode
-                        '((when (and (/= slot +rec-no-room+) (/= *rec-blk-key-hi* 0))
-                            (rec-key-mode-seen (ash *rec-blk-key-hi* -32)))))
+                        '((when (and (/= slot +rec-no-room+) (= (ash pc -32) 0))
+                            (rec-key-mode-seen pc (ash *rec-blk-key-hi* -32)))))
                     ,@(unless local
                         '((setq *rec-native* (+ *rec-native* *rec-comp-native*)
                                 *rec-fallback* (+ *rec-fallback* *rec-comp-fallback*))))
@@ -1761,7 +1768,7 @@
                  (declare (type ,state cpu) (type u32 mode))
                  (let ((now (,mode-now cpu)))
                    (declare (type u32 now))
-                   (when (/= now mode)
+                   (when (/= (logior now (logand mode ,(rec-mode-maybe isa))) mode)
                      (host-write-string "rec: the block at ")
                      (host-write-hex ,(rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest) 8)
                      (host-write-string " was made for mode ") (host-write-hex mode 8)

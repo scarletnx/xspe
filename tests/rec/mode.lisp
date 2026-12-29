@@ -17,12 +17,12 @@
              (unless (equal (mapcar (lambda (p) (cons (symbol-name (first p)) (rest p))) places) expect)
                (error "the PPU's mode in an ~A build: ~S" mode places)))))
     (key :hle '(("FPSCR" #x3 0) ("VSCR" #x10000 0)))
-    (key :mle '(("FPSCR" #xFF 0) ("VSCR" #x10000 0))))
+    (key :mle '(("FPSCR" #x20000FF 0) ("VSCR" #x10000 0))))
   (unless (equal (mapcar #'third (rec-mode-parts isa :lle)) '(#xFFFFFFFF #x10001)) (error "the LLE's ~S" (rec-mode-parts isa :lle)))
   (let ((fields (rec-mode-fields isa)))
-    (unless (equal (mapcar #'cdr fields) '((#xFF 0 0) (#x10000 0 0))) (error "the PPU's fields: ~S" fields))
-    (loop for (slot pos width at) in '((isel::fpscr 0 2 0) (isel::fpscr 3 5 3) (isel::vscr 16 1 16) (isel::fpscr 6 4 nil)
-                                       (isel::msr 13 1 nil))
+    (unless (equal (mapcar #'cdr fields) '((#x20000FF #x2000000 0) (#x10000 0 0))) (error "the PPU's fields: ~S" fields))
+    (loop for (slot pos width at) in '((isel::fpscr 0 2 0) (isel::fpscr 3 5 3) (isel::fpscr 25 1 25) (isel::vscr 16 1 16)
+                                       (isel::fpscr 6 4 nil) (isel::msr 13 1 nil))
           for s = (mode-seed fields (list 'core::seed slot pos width 1))
           unless (equal (fifth s) at) do (error "the seed of ~S's ~D bits at ~D: ~S" slot width pos s)))
   ;; what a fault inside a block may show stale: in an MLE what describes one result, none of the sticky bits; in an HLE
@@ -33,10 +33,14 @@
           do (error "stale at a fault in an ~A build: ~S" mode stale))
   (flet ((writers (fields) (sort (loop for i in (isa-insn-list isa) when (rec-mode-writer-p i fields) collect (symbol-name (insn-name i)))
                                  #'string<)))
-    (unless (equal (rec-mode-runs isa) '((isel::fpscr 0 8) (isel::vscr 16 1)))
+    (unless (equal (rec-mode-runs isa) '((isel::fpscr 0 8) (isel::fpscr 25 1 . t) (isel::vscr 16 1)))
       (error "the runs of the PPU's mode: ~S" (rec-mode-runs isa)))
     (unless (equal (writers (rec-mode-runs isa)) '("MCRFS" "MTFSB0" "MTFSB1" "MTFSF" "MTFSFI" "MTVSCR"))
-      (error "what writes the PPU's mode: ~S" (writers (rec-mode-runs isa)))))
+      (error "what writes the PPU's mode: ~S" (writers (rec-mode-runs isa))))
+    ;; the inexact flag: what may clear it, and what may change it, nearly every float
+    (let ((clear (writers '((isel::fpscr 25 1 . t)))) (change (writers '((isel::fpscr 25 1)))))
+      (unless (equal clear '("MCRFS" "MTFSB0" "MTFSF" "MTFSFI")) (error "what clears XX: ~S" clear))
+      (format t "XX is cleared by ~D instructions and changed by ~D~%" (length clear) (length change))))
   ;; the flag beside the vectors' mode is raised by many of them, and is no mode
   (let ((sat (loop for i in (isa-insn-list isa) when (rec-mode-writer-p i '((isel::vscr 0 1))) count t)))
     (unless (> sat 10) (error "~D instructions write VSCR's SAT" sat)))
@@ -175,6 +179,12 @@
                            (error "variants ~S~:[~; without the enables~], mode ~D + ~D, dead #x~X, at #x~X: ~S, not ~S"
                                   all also k on dead pc (reverse *log*) expect)))
                        (setq ran (+ ran 1)))))))
+      ;; a block for a clear flag runs with it set too, so no variant may ask for a clear one
+      (let ((fields (rec-mode-fields isa)))
+        (loop for (value mode) in '((1 0) (0 #x2000000))
+              do (multiple-value-bind (mask m) (variant-mode fields (list nil (list (list 'core::seed 'isel::fpscr 25 1 value)) nil))
+                   (unless (and (= mask #x2000000) (= m mode)) (error "XX = ~D in a block's mode: ~X of ~X" value m mask))))
+        (unless (= (rec-mode-maybe isa) #x2000000) (error "the mode's sticky flags: ~X" (rec-mode-maybe isa))))
       ;; what the key holds is tested by no code, what it does not is
       (let ((left (variant-seed-tests isa (variant 1 t (list enables '(core::seed isel::msr 13 1 1))))))
         (unless (equal left '((core::seed isel::msr 13 1 1))) (error "seeds that the code tests: ~S" left)))

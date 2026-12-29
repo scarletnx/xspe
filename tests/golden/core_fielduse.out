@@ -1,9 +1,9 @@
-operation: reads 00 sets 70 keeps 8F ((SLOT ST 8) IF (= (BIT-AT (SLOT ST) +ST-STICKY+) 0) (LOGIOR (SLOT ST) (ASH (B2I (C-P)) +ST-STICKY+) (ASH (B2I (C-P)) 7)) (SLOT ST))
-operation by mode: reads 00 sets 70 keeps 8F ((SLOT ST 8) IF (= (BIT-AT (SLOT ST) +ST-STICKY+) 0) (LOGIOR (SLOT ST) (ASH (B2I (C-P)) +ST-STICKY+) (ASH (B2I (C-P)) 7)) (SLOT ST))
-operation, the mode too: reads 01 sets 70 keeps 8F ((SLOT ST 8) IF (= (BIT-AT (SLOT ST) +ST-STICKY+) 0) (LOGIOR (SLOT ST) (ASH (B2I (C-P)) +ST-STICKY+) (ASH (B2I (C-P)) 7)) (SLOT ST))
-part: reads 00 sets 30 keeps CF ((SLOT ST 8) SLOT ST)
-under a condition: reads 00 sets 00 keeps CF ((SLOT ST 8) SLOT ST)
-move from: reads 70 sets 00 keeps FF
-field to another: reads 30 sets 00 keeps FC
-sum: reads 70 sets 00 keeps 00
-none: reads 00 sets 00 keeps FF
+operation: reads 00 sets 70 ((SLOT ST 8) IF (= (BIT-AT (SLOT ST) +ST-STICKY+) 0) (LOGIOR (SLOT ST) (ASH (B2I (C-P)) +ST-STICKY+) (ASH (B2I (C-P)) 7)) (SLOT ST))
+operation by mode: reads 00 sets 70 ((SLOT ST 8) IF (= (BIT-AT (SLOT ST) +ST-STICKY+) 0) (LOGIOR (SLOT ST) (ASH (B2I (C-P)) +ST-STICKY+) (ASH (B2I (C-P)) 7)) (SLOT ST))
+operation, the mode too: reads 01 sets 70 ((SLOT ST 8) IF (= (BIT-AT (SLOT ST) +ST-STICKY+) 0) (LOGIOR (SLOT ST) (ASH (B2I (C-P)) +ST-STICKY+) (ASH (B2I (C-P)) 7)) (SLOT ST))
+part: reads 00 sets 30 ((SLOT ST 8) SLOT ST)
+under a condition: reads 00 sets 00 ((SLOT ST 8) SLOT ST)
+move from: reads 70 sets 00
+field to another: reads 30 sets 00
+sum: reads 70 sets 00
+none: reads 00 sets 00

@@ -2,15 +2,14 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; An instruction that records how its operation went (a class, a rounding, a sticky exception) writes a
-;;;; register whole, though it changes a few of its bits and passes the others on. Three questions about such a
+;;;; register whole, though it changes a few of its bits and passes the others on. Two questions about such a
 ;;;; write, each answered from its value alone ((place . value) of the instruction's writes, a register's old
 ;;;; value a leaf (:slot NAME)), so that no list of instructions says it:
 ;;;;   FIELD-USE       which bits of the register the instruction reads, and which it overwrites whatever they were
-;;;;   BITS-KEPT-P     does a bit that was 1 stay 1 (a sticky one)?
 ;;;;   FIELD-DEAD-WRITE  the write without what sets some bits, which stay as they were: right where a later
 ;;;;                   instruction of the block overwrites them before one reads them
-;;;; The first two err on the side of a use: what no rule here follows depends on every bit of its operands and
-;;;; keeps none. The third is a candidate that the pair's proof and samples check.
+;;;; The first errs on the side of a use: what no rule here follows depends on every bit of its operands. The second is
+;;;; a candidate that the pair's proof and samples check.
 
 (in-package :core)
 
@@ -80,49 +79,6 @@
                        (t x))))
         (only x mask))))
 
-  (defun bits-known (x leaf ones)
-    "(ones . zeros), masks: the bits of the value X that are 1, and those that are 0, wherever the bits ONES of LEAF are 1"
-    (let ((memo (make-hash-table :test 'eq)) (all (lognot 0)))
-      (labels ((both (r op1 op0) (cons (reduce op1 (mapcar #'car r)) (reduce op0 (mapcar #'cdr r))))
-               (cut (r w p) (cons (logand (ash (car r) (- p)) (bit-ones w)) (logior (ash (cdr r) (- p)) (lognot (bit-ones w)))))
-               (truth (c)
-                 (cond ((atom c) (cond ((null c) :false) ((eq c t) :true)))
-                       ((eq (car c) 'not) (case (truth (second c)) (:true :false) (:false :true)))
-                       ((and (member (car c) '(= /=)) (= (length c) 3))
-                        (let* ((a (value (second c))) (b (value (third c)))
-                               (same (cond ((/= 0 (logior (logand (car a) (cdr b)) (logand (cdr a) (car b)))) nil)
-                                           ((= all (logior (car a) (cdr a)) (logior (car b) (cdr b))) t)
-                                           (t :unknown))))
-                          (unless (eq same :unknown) (if (eq same (eq (car c) '=)) :true :false))))))
-               (value (x)
-                 (let ((n (fp-flag-const x)))
-                   (cond (n (cons n (lognot n)))
-                         ((or (atom x) (eq (car x) 'quote)) (cons 0 0))
-                         ((and (eq (car x) :slot) (same-name-p (second x) (second leaf))) (cons ones 0))
-                         ((gethash x memo))
-                         (t (setf (gethash x memo) (value1 x (cdr x)))))))
-               (value1 (x a)
-                 (let ((at (and (member (car x) '(bit-at bit-field ldb dpb)) (bit-place x))))
-                   (cond ((eq (car x) 'logior) (both (mapcar #'value a) #'logior #'logand))
-                         ((eq (car x) 'logand) (both (mapcar #'value a) #'logand #'logior))
-                         ((eq (car x) 'lognot) (let ((r (value (first a)))) (cons (cdr r) (car r))))
-                         ((and (eq (car x) 'if) (= (length a) 3))
-                          (case (truth (first a))
-                            (:true (value (second a))) (:false (value (third a)))
-                            (t (both (mapcar #'value (rest a)) #'logand #'logand))))
-                         ((eq (car x) 'b2i) (case (truth (first a)) (:true (cons 1 -2)) (:false (cons 0 -1)) (t (cons 0 -2))))
-                         ((and (eq (car x) 'wrap) (integerp (first a))) (cut (value (second a)) (first a) 0))
-                         ((and at (member (car x) '(bit-at bit-field))) (cut (value (first a)) (car at) (cdr at)))
-                         ((and at (eq (car x) 'ldb)) (cut (value (second a)) (car at) (cdr at)))
-                         ((and at (eq (car x) 'dpb))
-                          (let* ((n (cut (value (first a)) (car at) 0)) (o (value (third a))) (hole (ash (bit-ones (car at)) (cdr at))))
-                            (flet ((put (n o) (logior (logand hole (ash n (cdr at))) (logandc2 o hole)))) (cons (put (car n) (car o)) (put (cdr n) (cdr o))))))
-                         ((and (eq (car x) 'ash) (fp-flag-const (second a)))
-                          (let ((r (value (first a))) (n (fp-flag-const (second a))))
-                            (cons (ash (car r) n) (logior (ash (cdr r) n) (if (> n 0) (bit-ones n) 0)))))
-                         (t (cons 0 0))))))
-        (value x))))
-
   (defun slot-write-p (w slot) (and (eq (caar w) :slot) (same-name-p (second (car w)) slot)))
 
   (defun field-use (writes slot mask)
@@ -135,14 +91,17 @@
           (dotimes (b (integer-length mask))
             (when (and (logbitp b mask) (= (logand mask (bits-from (cdr w) leaf (ash 1 b))) 0)) (setq over (logior over (ash 1 b)))))))))
 
-  (defun bits-kept-p (writes slot mask)
-    "do the bits MASK of SLOT, each 1 before, stay so through an instruction's WRITES?"
-    (every (lambda (w) (or (not (slot-write-p w slot)) (= (logandc2 mask (car (bits-known (cdr w) (list :slot slot) mask))) 0))) writes))
-
   (defun field-dead-write (w mask &optional exact)
     "W, a write (place . value) of a register, with its bits MASK as they were. EXACT: spelled as that says, for the proof;
      else without what set them, which is the same where the value passes the register's other bits on"
     (cons (car w)
           (if exact
               `(logior (logand ,(cdr w) ,(lognot mask)) (logand (:slot ,(second (car w))) ,mask))
-              (bits-only (cdr w) (lognot mask))))))
+              (bits-only (cdr w) (lognot mask)))))
+
+  (defun field-dead-writes (writes masks)
+    "WRITES, for a proof, where MASKS' ((slot . mask) ...) bits are dead: a register written without them keeps them"
+    (mapcar (lambda (w)
+              (let ((mask (and (eq (caar w) :slot) (cdr (assoc (second (car w)) masks)))))
+                (if mask (field-dead-write w mask t) w)))
+            writes)))
