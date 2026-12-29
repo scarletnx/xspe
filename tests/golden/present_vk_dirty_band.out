@@ -9,5 +9,8 @@ ok bl 200h initial full upload
 ok bl 200h padding-only write skips upload
 ok pitch initial upload is full 512 rows
 ok pitch dirty rows 10..12 uploads only 3 rows
+ok the image is the memory
+ok a silent write to row 400
+ok a silent write to row 401 and a told one to row 11
 PASS: vk_dirty_band
 [exit 0]

@@ -4,6 +4,13 @@
 (in-package :present)
 
 (defparameter *vk-band-uploads* nil)
+;; a version for each row: of the guest's memory, and of what was uploaded into the image
+(defparameter *guest-rows* (make-array 512 :initial-element 0))
+(defparameter *image-rows* (make-array 512 :initial-element 0))
+
+(defun old-rows ()
+  "the rows whose image is not what memory holds"
+  (loop for y below 512 unless (= (aref *guest-rows* y) (aref *image-rows* y)) collect y))
 
 (defun check (label got want)
   (if (equal got want)
@@ -21,9 +28,14 @@
                       pitch srgb-astc st-off has-ds-stencil can-flush gather-slice gather-band
                       band-gy0 band-ngobs slot))
   (push (list bgva y-base w h rows) *vk-band-uploads*)
+  (loop for y from y-base below (min 512 (+ y-base h)) do (setf (aref *image-rows* y) (aref *guest-rows* y)))
   (if (= image 0) 77 image))
 
-(defun test-vk-hash (gva bytes) (declare (ignore gva bytes)) #x123456789ABCDEF0)
+(defun test-vk-hash (gva bytes)
+  (declare (ignore gva bytes))
+  (let ((h #x123456789ABCDEF0))
+    (dotimes (y 512 h)
+      (setq h (logand (* (logxor h (aref *guest-rows* y)) #x100000001B3) #xFFFFFFFFFFFFFFFF)))))
 (defun test-vk-pitch-hash (gva wb pitch rows) (declare (ignore gva wb pitch rows)) #xCAFEBABE)
 (defun test-vk-row-bytes (comps w) (declare (ignore comps)) w)
 (defun test-vk-block-rows (comps h) (declare (ignore comps)) h)
@@ -79,6 +91,11 @@
      :bl-gobs-x-fn test-vk-bl-gobs-x
      :on-refuse (lambda (why) (error "unexpected refuse ~A" why))
      :on-made nil)))
+
+;; what the write watch answers before an upload: a token when it told of every write since the last one, 0 without a watch
+(defparameter *watch-token* 1)
+(setf (symbol-function 'texcache-wmem-prepare-upload)
+      (lambda (i gva total-bytes partial-p) (declare (ignore i gva total-bytes partial-p)) *watch-token*))
 
 (defun vk-dirty-band-main ()
   (let ((p *present*))
@@ -145,6 +162,24 @@
       (check "pitch dirty rows 10..12 uploads only 3 rows"
              (reverse *vk-band-uploads*)
              (list (list (+ base (* 10 4096)) 10 1024 3 3))))
+
+    ;; 4. The same texture without a write watch: the processor writes a row without a word to the cache, and what
+    ;;    finds it is the hash of the whole texture
+    (texcache-reset)
+    (setq *watch-token* 0)
+    (let ((base #x30000000)
+          (size (* 512 4096)))
+      (run-pitch-sync p base 1024 512 4096 size 1)
+      (check "the image is the memory" (old-rows) nil)
+      ;; alone: the next look finds it
+      (setf (aref *guest-rows* 400) 1)
+      (run-pitch-sync p base 1024 512 4096 size 2)
+      (check "a silent write to row 400" (old-rows) nil)
+      ;; beside a write to row 11 that the cache is told of: the band alone may go up now, row 401 at a later look
+      (setf (aref *guest-rows* 11) 2 (aref *guest-rows* 401) 2)
+      (texcache-mark-dirty-range (+ base (* 11 4096)) 4096)
+      (loop for gen from 3 below 200 do (run-pitch-sync p base 1024 512 4096 size gen))
+      (check "a silent write to row 401 and a told one to row 11" (old-rows) nil))
 
     (present-close)
     (format t "PASS: vk_dirty_band~%")))

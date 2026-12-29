@@ -880,6 +880,9 @@
                         (pre-wseen (texcache-wmem-prepare-upload i ,gva ,total-bytes is-partial)))
                    (declare (type u64 pre-wseen))
                    (when is-partial
+                     ;; no watch told of the writes that the cache does not know, and the hash kept below is the whole
+                     ;; texture's: all of it goes up
+                     (when (and check-hash-p (= pre-wseen 0)) (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF))
                      (setq dlo (texcache-dirty-lo i) dhi (texcache-dirty-hi i))
                      (when (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF))
                        (setq partial-p nil)))
