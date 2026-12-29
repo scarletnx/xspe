@@ -537,10 +537,10 @@
       (setf (gfx-ref g stream-out enable) 1
             (gfx-ref g stream-out-buffer 0 stride) 12
             (gfx-ref g stream-out-buffer 0 comp-count) 3)
-      (core:grv-so-load-from-gfx g *r700grv-iface*)
+      (core::grv-so-load-from-gfx g *r700grv-iface*)
       (setq core::*grv-so-applied* 1)
       (let ((nw (compile-to-spv (gfx-code shade-stage vertex))))
-        (core:grv-so-clear)
+        (core::grv-so-clear)
         (chk-true "so-spv-ok" (> nw 30))
         (chk "so-spv-why" isel::*grvspv-why* 0)
         ;; Verify SPIR-V has Set 2 + Binding 8 + Binding 12 and zero Location >= 32 (VUID-06672)
