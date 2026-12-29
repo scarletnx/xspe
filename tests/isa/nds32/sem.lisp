@@ -85,7 +85,104 @@
       (run-seq cpu (nds-asm 'movpi45 :rt4 0 :pi5 4)) ; r0 = 20
       (check "movpi45" (aref (nds32-r cpu) 0) 20)
       (run-seq cpu (nds-asm 'fexti33 :rt3 0 :ia3u 2)) ; r0 &= 7 -> 4
-      (check "fexti33" (aref (nds32-r cpu) 0) 4)))
+      (check "fexti33" (aref (nds32-r cpu) 0) 4))
+
+    ;; 4. From [GDB-NDS32] interp.c, by hand
+    (let* ((cpu (make-nds32)) (r (nds32-r cpu)))
+      ;; bmski33 keeps the one bit: 0Dh & (1 << 2)
+      (setf (aref r 0) #xD)
+      (run-seq cpu (nds-asm 'bmski33 :rt3 0 :ia3u 2))
+      (check "bmski33" (aref r 0) 4)
+      ;; the link is written whether the branch is taken or not
+      (setf (aref r 1) 0 (aref r 5) 1 (aref r 30) 1)
+      (run-seq cpu (nds-asm 'jralnez :rt 5 :rb 1))
+      (check "jralnez link" (aref r 5) #x1004)
+      (check "jralnez pc" (nds32-pc cpu) #x1004)
+      (run-seq cpu (nds-asm 'bltzal :rt 1 :i16s1 8))
+      (check "bltzal link" (aref r 30) #x1004)
+      (check "bltzal pc" (nds32-pc cpu) #x1004)
+      (run-seq cpu (nds-asm 'bgezal :rt 1 :i16s1 8))
+      (check "bgezal pc" (nds32-pc cpu) #x1010)
+      ;; the string instructions number bytes as memory does: 41h is byte 1 of
+      ;; 11224100h little-endian, byte 2 big-endian; of 11 22 41 00 and 11 33 41 01
+      ;; the first mismatch is byte 1 and the last byte 3 big-endian, 0 and 2 little
+      (setf (aref r 1) #x11224100 (aref r 2) #x11334101)
+      (run-seq cpu (nds-asm 'ffmism :rt 3 :ra 1 :rb 2))
+      (check "ffmism le" (aref r 3) (wrap 32 -4))
+      (run-seq cpu (nds-asm 'flmism :rt 3 :ra 1 :rb 2))
+      (check "flmism le" (aref r 3) (wrap 32 -2))
+      (run-seq cpu (nds-asm 'setend.b))
+      (run-seq cpu (nds-asm 'ffbi :rt 3 :ra 1 :ib8u #x41))
+      (check "ffbi be" (aref r 3) (wrap 32 -2))
+      (run-seq cpu (nds-asm 'ffmism :rt 3 :ra 1 :rb 2))
+      (check "ffmism be" (aref r 3) (wrap 32 -3))
+      (run-seq cpu (nds-asm 'flmism :rt 3 :ra 1 :rb 2))
+      (check "flmism be" (aref r 3) (wrap 32 -1))
+      (run-seq cpu (nds-asm 'ffzmism :rt 3 :ra 1 :rb 1))
+      (check "ffzmism be" (aref r 3) (wrap 32 -1))
+      ;; a pair's even register is the high word: 10000h x 10000h = 1_00000000h
+      (setf (aref r 1) #x10000)
+      (run-seq cpu (nds-asm 'mulr64 :rt 4 :ra 1 :rb 1))
+      (check "mulr64 be" (aref r 4) 1)
+      (run-seq cpu (nds-asm 'setend.l))
+      (run-seq cpu (nds-asm 'mulr64 :rt 4 :ra 1 :rb 1))
+      (check "mulr64 le" (aref r 5) 1)
+      ;; mult32 leaves d1.hi
+      (nds-usr-write cpu 3 #x55)
+      (setf (aref r 1) 6 (aref r 2) 7)
+      (run-seq cpu (nds-asm 'mult32 :dt 1 :ra 1 :rb 2))
+      (check "mult32 lo" (nds-usr-read cpu 2) 42)
+      (check "mult32 hi" (nds-usr-read cpu 3) #x55)
+      ;; divr with rd = rt keeps the quotient
+      (setf (aref r 1) 17 (aref r 2) 5)
+      (run-seq cpu (nds-asm 'divr :rt 3 :rd 3 :ra 1 :rb 2))
+      (check "divr rt=rd" (aref r 3) 3)
+      ;; bse: N = 4, M + 1 = 8 of 12345678h is 23h, N goes to 12; past the word
+      ;; (N = 24, 12 bits) 78h is the top of the field, 4 more bits wait (M = 3, the
+      ;; field's own M in 20:16), underflow and refill set
+      (setf (aref r 1) #xFFFFFFFF (aref r 2) #x12345678 (aref r 3) #x704)
+      (run-seq cpu (nds-asm 'bse :rt 1 :ra 2 :rb 3))
+      (check "bse" (aref r 1) #x23)
+      (check "bse rb" (aref r 3) #x70C)
+      (setf (aref r 3) #xB18)
+      (run-seq cpu (nds-asm 'bse :rt 1 :ra 2 :rb 3))
+      (check "bse underflow" (aref r 1) #x780)
+      (check "bse underflow rb" (aref r 3) #xC00B0300)
+      (setf (aref r 2) #x90000000)
+      (run-seq cpu (nds-asm 'bse :rt 1 :ra 2 :rb 3))
+      (check "bse rest" (aref r 1) #x789)
+      (check "bse rest rb" (aref r 3) #x000B0B04)
+      (setf (aref r 1) 0 (aref r 2) #xAB (aref r 3) #x704)
+      (run-seq cpu (nds-asm 'bsp :rt 1 :ra 2 :rb 3))
+      (check "bsp" (aref r 1) #x0AB00000)
+      ;; smwzb stops after a zero byte, ra moves by the whole list; lmwa checks the address
+      (setf (aref r 1) #x44434241 (aref r 2) #x00FF0045 (aref r 3) #x11111111 (aref r 4) #x3000)
+      (nds-w32 cpu #x3004 #xEEEEEEEE)
+      (nds-w32 cpu #x3008 #xEEEEEEEE)
+      (run-seq cpu (nds-asm 'smwzb :rt 1 :ra 4 :re 3 :enb4 0 :abm 1))
+      (check "smwzb first" (nds-r32 cpu #x3000) #x44434241)
+      (check "smwzb zero" (nds-r32 cpu #x3004) #xEEEE0045)
+      (check "smwzb after" (nds-r32 cpu #x3008) #xEEEEEEEE)
+      (check "smwzb ra" (aref r 4) #x300C)
+      (setf (aref r 4) #x3000 (aref r 5) 0 (aref r 6) 0 (aref r 7) 7)
+      (run-seq cpu (nds-asm 'lmwzb :rt 5 :ra 4 :re 7 :enb4 0 :abm 0))
+      (check "lmwzb zero word" (aref r 6) #xEEEE0045)
+      (check "lmwzb after" (aref r 7) 7)
+      (setf (aref r 4) #x3002)
+      (run-seq cpu (nds-asm 'lmwa :rt 5 :ra 4 :re 6 :enb4 0 :abdim 0))
+      (check "lmwa misaligned" (nds32-exc cpu) +exc-align+))
+
+    ;; 5. [RVP-0911] KHMBB: -1 x -1 is 7FFFh with OV; KSLRAW.u: a count of -32 shifts 31,
+    ;;    ((7FFFFFFFh >> 30) + 1) >> 1 = 1
+    (let* ((cpu (make-nds32)) (r (nds32-r cpu)))
+      (setf (aref r 1) #x8000)
+      (run-seq cpu (nds-asm 'khmbb :rt 3 :ra 1 :rb 1))
+      (check "khmbb" (aref r 3) #x7FFF)
+      (run-seq cpu (nds-asm 'rdov :rt 4))
+      (check "khmbb ov" (aref r 4) 1)
+      (setf (aref r 1) #x7FFFFFFF (aref r 2) #x20)
+      (run-seq cpu (nds-asm 'kslraw.u :rt 3 :ra 1 :rb 2))
+      (check "kslraw.u -32" (aref r 3) 1)))
 
   (format t "~A (NDS32 integer/Perf/String/Sat/bi-endian/atomic/16-bit semantics verified)~%"
           (if ok "PASS" "FAIL"))

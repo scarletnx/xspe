@@ -7161,21 +7161,38 @@ documents, read for facts.
 ### Andes NDS32 (src/isa/nds32, tools/isagen/nds32.lisp)
 
 - **[ANDESTARV3]** Andes Technology Corporation. *AndeStar V3 Instruction Set
-  Architecture (ISA) Specification*, Revision 1.6 (UM065), 2016. Architected
-  state (32 general-purpose registers `$r0..$r31` with `$fp=$r28`, `$gp=$r29`,
-  `$lp=$r30`, `$sp=$r31`, `d0`/`d1` 64-bit accumulators in USR space, PSW with
-  `GIE`/`BE`/`OV`, SR/USR spaces, 32 single/double FPRs and `FPCSR`/`FPCFG`),
-  mixed 16/32-bit big-endian instruction stream (bit 31 = 1 selects 16-bit),
-  bi-endian data memory (`setend.l`/`setend.b`), base V3/V3M ALU, shift-ALU,
-  Perf/Perf2 (`max`/`min`/`ave`/`abs`/`clip*`/`clz`/`clo`/`bset`/`bclr`/
-  `btgl`/`btst`/`bse`/`bsp`/`pbsad*`), String (`ffb`/`ffbi`/`ffmism`/
-  `flmism`/`ffzmism`), Saturating (`kadd*`/`ksub*`/`kdm*`/`khm*`/`kslraw*`),
-  `lmw`/`smw`/`push25`/`pop25`, `llw`/`scw`, and IEEE 754 SP/DP FPU
-  (`src/isa/nds32`).
+  Architecture (ISA) Specification*, Revision 1.6 (UM065), 2016.
+  *(unverified: not public; nothing here was read in it.)* The description
+  rests on the sources below.
+- **[GDB-NDS32]** Andes Technology Corporation. The GDB simulator for NDS32,
+  `sim/nds32/interp.c`, `nds32-cop0.c`, `nds32-sim.h` (GPL-3.0-or-later),
+  2013, never merged into GDB; branch master at 7d4ae787 of
+  <https://github.com/cole945/nds32-gdb>.
+  The operations of the base, 16-bit, performance, string and FPU
+  instructions, the order of register pairs and of FS in FD.
+- **[GCC-NDS32]** Free Software Foundation. GCC 15.1.0,
+  `gcc/config/nds32/nds32.h`, `nds32.cc`, `nds32.md`, `nds32-dspext.md` and
+  `libgcc/config/nds32/isr-library` (GPL-3.0-or-later).
+  <https://github.com/gcc-mirror/gcc/tree/releases/gcc-15.1.0/gcc/config/nds32>.
+  The calling conventions, the DSP patterns, PSW.AEN.
+  src/isa/nds32/abi.lisp, dsp.lisp.
+- **[RVP-0911]** Chuanhua Chang (Andes Technology) and the RISC-V P extension
+  task group. *RISC-V "P" Extension Proposal*, Version 0.9.11-draft-20211209,
+  commit c3409c8e of 2022-03-30.
+  <https://github.com/riscv/riscv-p-spec/blob/c3409c8edb7df262cb3db0ff323077120e5f7f04/P-ext-proposal.adoc>.
+  The "Operations" of the instructions which it shares by name with the V3
+  DSP and saturating extensions. src/isa/nds32/dsp.lisp.
+- **[LINUX-NDS32]** Linux 5.17, `arch/nds32`: `include/asm/bitfield.h`,
+  `kernel/ex-entry.S`, `ex-exit.S`, `ex-scall.S`, `traps.c`, `setup.c`,
+  `math-emu/fpuemu.c` (GPL-2.0: facts only).
+  <https://github.com/torvalds/linux/tree/v5.17/arch/nds32>. The fields of
+  the system registers and FPCSR, the vectors, the interruption stack.
+  src/isa/nds32/intr.lisp, state.lisp.
 - **[BINUTILS]** (above) gives `include/opcode/nds32.h`, `opcodes/nds32-asm.h`,
   `opcodes/nds32-asm.c`, `opcodes/nds32-opc.h` and `opcodes/nds32-dis.c`
   (GPL-3.0-or-later): `tools/isagen/nds32.lisp` generates
   `src/isa/nds32/gen/opcodes.lisp` (676 canonical encodings) from them.
+  Its `keyword_sr` and `keyword_usr` number the system registers.
 
 ### NEC V810 / VUE (src/isa/v810, tools/isagen/v810.lisp)
 

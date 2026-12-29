@@ -1,7 +1,9 @@
 # Andes NDS32 / AndeStar V3 (`src/isa/nds32`)
 
 Declarative description of the Andes NDS32 (AndeStar V3) 32-bit RISC
-architecture ([ANDESTARV3] Revision 1.6).
+architecture. Andes's own manual is not public; the meaning comes from Andes's
+GDB simulator ([GDB-NDS32]), GCC ([GCC-NDS32]), Andes's proposal of the DSP
+extension for RISC-V ([RVP-0911]) and facts of the Linux port ([LINUX-NDS32]).
 
 ## Generated encodings
 
@@ -22,30 +24,84 @@ Select the active model with `-DXSPE_NDS32_MODEL=<name>` (default `v3f`):
   `:perf2`, `:str`, `:sat`, `:fpu`, `:fpu-sp` and `:fpu-dp`.
 - `v3m` (`model/v3m.lisp`): AndeStar V3M microcontroller profile — all **238**
   instructions across base, 16-bit compressed, `:div`, `:mac` and `:perf`.
+- `d15` (`model/d15.lisp`): `v3f` and the V3 DSP extension with the hardware
+  loop registers (`:dsp`, `:zol`) — **547** instructions, 161 of them new.
+- `v3a` (`model/v3a.lisp`): `v3f` and the audio extension (`:audio`) — **515**
+  instructions, of which the 129 audio ones are refused by name.
+
+## Refusals
+
+These stop the run with `+exc-refused+` (`(raise :refused)`):
+
+- **The audio extension** (129 encodings, model `v3a`: `amadd*`, `amsub*`,
+  `amult*`, `ala`, `asa*`, `asats48`, `awext` and their forms). binutils gives
+  the names, operands and register numbers. No public source gives the
+  arithmetic, the address updates or the circular buffers.
+- **The end of a hardware loop.** `mtlbi`, `mtlei` and `mtusr` set LB, LE, LC,
+  and PSW.AEN turns the loop on. No public source says whether LE is the last
+  instruction or the next one, nor how LC counts. The step stops where a loop
+  that is on (AEN set, LC not 0) reaches LE.
+- **`tlbop`**: no model has an MMU (MMU_CFG reads 0).
+- **`cctl`** tag and data accesses and fill-and-lock: no model has a cache
+  (ICM_CFG and DCM_CFG read 0). Its invalidations, write-backs and unlocks have
+  nothing to do and do nothing.
+
+A coprocessor instruction whose coprocessor is not there raises `:illegal`.
 
 ## Architecture notes
 
-- **Mixed 16/32-bit big-endian fetch**: instructions are stored MSB-first;
+- **Mixed 16/32-bit big-endian fetch**: instructions are stored MSB-first
+  whatever PSW.BE says (the simulator reads every instruction big-endian);
   bit 15 of the first halfword (`1`) selects a 16-bit compressed instruction
   (`nds16`), `0` selects a 32-bit instruction (`nds32`).
-- **Bi-endian data memory**: controlled dynamically by `PSW.BE` (bit 5 of SR0,
-  toggled by `setend.l` and `setend.b`).
+- **Bi-endian data memory**: controlled dynamically by `PSW.BE` (bit 5,
+  toggled by `setend.l` and `setend.b`). It also orders register pairs (the
+  even register is the low word little-endian, the high word big-endian) and
+  the byte numbers of the string instructions.
 - **State**: 32 writable GPRs (`$r0..$r31`; `$fp=$r28`, `$gp=$r29`, `$lp=$r30`,
   `$sp=$r31`), `d0`/`d1` 64-bit accumulators in `USR` space, 32 SP/DP FPRs
   with `FPCSR`/`FPCFG`, `SR`/`USR` spaces, and `LLW`/`SCW` reservation state.
+  FD n is FS 2n (high word) and FS 2n + 1 (low word).
+- **System registers** are numbered major << 7 | minor << 3 | extension, so PSW
+  is 80h. CPU_VER, MSC_CFG, FUCOP_EXIST and FPCFG say what the model has.
+- **Exceptions**: `nds-run` stops at one with PC on the instruction.
+  `nds-deliver` turns the stop into the machine's own entry (vector, IPSW, IPC,
+  ITYPE, the levels of PSW.INTL) and `nds-interrupt` takes an interrupt; `iret`
+  pops the level.
+
+Not described: privilege checks in user mode, FUCOP_CTL (the FPU is always on),
+the alignment exception of the single loads and stores (they work at any
+address, as with MMU_CTL.UNA), INT_MASK and INT_PEND as a controller.
+
+Unverified (no public source, chosen from memory or from the simulator):
+
+- the P_ registers move at the second interruption level only;
+- PSW.BE is 0 after an entry (MMU_CFG.DE); a break's ETYPE is 0;
+- a division by zero with INT_MASK.IDIVZE clear leaves its destination;
+- `lmwa`/`smwa` list `$fp`, `$gp`, `$lp`, `$sp` in `lmw`'s order (the simulator's
+  code has the reverse and its comment contradicts it);
+- `clips`/`clip` set PSW.OV in every model (GCC says so with the DSP extension);
+- FPCSR.DNZ keeps the sign of the zero; multiply-adds are fused, as GCC's
+  patterns say (the simulator and Linux round twice);
+- MSC_CFG.BASEV of 2 for version 3; -2^31 / -1 gives -2^31;
+- the DSP instructions do what the RISC-V proposal says of those with the same
+  name. GCC's patterns agree where they are not `unspec`.
 
 ## Files
 
 | File | Role |
 | --- | --- |
 | `package.lisp` | `:isa.nds32` package exports |
-| `model/{v3f,v3m}.lisp` | Model feature sets |
+| `model/{v3f,v3m,d15,v3a}.lisp` | Model feature sets |
 | `state.lisp` | `defisa` (`nds32`, `nds16`), state struct, bi-endian memory, SR/USR, sat & FPU helpers |
 | `defnds.lisp` | `defndsenc` registry and `defnds` feature-gating wrapper |
 | `gen/opcodes.lisp` | Generated encoding table (676 canonical forms from binutils 2.44) |
 | `alu.lisp` | 32-bit/16-bit ALU, shift-ALU, mul/div/MAC, Perf/Perf2, String and Saturating ops |
 | `mem.lisp` | Immediate/GP/indexed/`.bi` loads & stores, `llw`/`scw`, `lmw`/`smw`, `push25`/`pop25`, CP |
 | `flow.lisp` | 32-bit and 16-bit jumps and conditional branches |
+| `dsp.lisp` | V3 DSP extension: SIMD, 64-bit and fractional arithmetic, loop registers |
+| `audio.lisp` | The audio extension, refused by name |
+| `intr.lisp` | Interruption stack: exception and interrupt entry, `iret` |
 | `fpu.lisp` | All 81 single- and double-precision IEEE 754 FPU instructions |
 | `sys.lisp` | `mfsr`/`mtsr`/`mfusr`/`mtusr`, `setend.*`, `setgie.*`, `iret`, traps, barriers, CP |
 | `exec.lisp` | Big-endian 16/32-bit fetch, decoders, executors and run loop |

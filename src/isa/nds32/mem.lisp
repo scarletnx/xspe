@@ -1,8 +1,8 @@
 ;;;; mem.lisp - NDS32 32-bit and 16-bit load/store, GP-relative, LLW/SCW, LMW/SMW and PUSH25/POP25.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; [ANDESTARV3] Revision 1.6 chapter 3 (Load/Store, Load/Store Multiple)
-;;;; and chapter 4 (16-bit Compressed Load/Store, PUSH25/POP25).
+;;;; [GDB-NDS32] interp.c gives the operations; LD, SD and the push and pop
+;;;; follow [GCC-NDS32]. Only LMWA and SMWA check the alignment (README.md).
 
 (in-package :isa.nds32)
 
@@ -266,12 +266,48 @@
                 (wrap 32 (+ base (ash total 2)))))))
   nil)
 
+(defun nds-lsmwzb (cpu load-p rt ra re enb4 abm)
+  "Execute LMWZB/SMWZB, which stop after the word that has a zero byte; a store
+   writes that word up to its zero byte. ra moves by the whole list all the same."
+  (declare (type nds32 cpu) (type (unsigned-byte 8) load-p rt ra re enb4 abm))
+  (let* ((has-range (and (< rt 28) (< re 28) (<= rt re)))
+         (total (+ (if has-range (+ (- re rt) 1) 0)
+                   (bit-at enb4 3) (bit-at enb4 2) (bit-at enb4 1) (bit-at enb4 0)))
+         (base (aref (nds32-r cpu) ra))
+         (cur (if (/= (logand abm 4) 0) (wrap 32 (+ base 4)) base))
+         (going 1))
+    (declare (type (unsigned-byte 32) cur) (type (unsigned-byte 8) going))
+    (dotimes (r 32)
+      (when (and (= going 1)
+                 (if (< r 28)
+                     (and has-range (<= rt r) (<= r re))
+                     (/= (bit-at enb4 (- 31 r)) 0)))
+        (if (/= load-p 0)
+            (let ((v (nds-r32 cpu cur)))
+              (setf (aref (nds32-r cpu) r) v)
+              (dotimes (i 4) (when (= (nds-mem-byte cpu v i) 0) (setf going 0))))
+            (let ((v (aref (nds32-r cpu) r)))
+              (dotimes (i 4)
+                (when (= going 1)
+                  (nds-w8 cpu (wrap 32 (+ cur i)) (nds-mem-byte cpu v i))
+                  (when (= (nds-mem-byte cpu v i) 0) (setf going 0))))))
+        (setf cur (wrap 32 (+ cur 4)))))
+    (when (/= (logand abm 1) 0)
+      (setf (aref (nds32-r cpu) ra) (wrap 32 (+ base (ash total 2))))))
+  nil)
+
 (defnds lmw (:doc "Load Multiple Word") (nds-lsmw cpu 1 rt ra re enb4 abdim))
-(defnds lmwa (:doc "Load Multiple Word Unaligned") (nds-lsmw cpu 1 rt ra re enb4 abdim))
-(defnds lmwzb (:doc "Load Multiple Word Stop-on-Zero-Byte") (nds-lsmw cpu 1 rt ra re enb4 abm))
+(defnds lmwa (:doc "Load Multiple Word with Alignment Check")
+  (if (/= (logand (reg gpr ra) 3) 0)
+      (raise :alignment :address (reg gpr ra))
+      (nds-lsmw cpu 1 rt ra re enb4 abdim)))
+(defnds lmwzb (:doc "Load Multiple Word until a Zero Byte") (nds-lsmwzb cpu 1 rt ra re enb4 abm))
 (defnds smw (:doc "Store Multiple Word") (nds-lsmw cpu 0 rt ra re enb4 abdim))
-(defnds smwa (:doc "Store Multiple Word Unaligned") (nds-lsmw cpu 0 rt ra re enb4 abdim))
-(defnds smwzb (:doc "Store Multiple Word Stop-on-Zero-Byte") (nds-lsmw cpu 0 rt ra re enb4 abm))
+(defnds smwa (:doc "Store Multiple Word with Alignment Check")
+  (if (/= (logand (reg gpr ra) 3) 0)
+      (raise :alignment :address (reg gpr ra))
+      (nds-lsmw cpu 0 rt ra re enb4 abdim)))
+(defnds smwzb (:doc "Store Multiple Word until a Zero Byte") (nds-lsmwzb cpu 0 rt ra re enb4 abm))
 
 (defnds push25 (:doc "16-bit Push Multiple ($r6..$re, $fp, $gp, $lp) and Allocate Stack")
   (let* ((re (case re2 (0 6) (1 8) (2 10) (t 14)))
@@ -355,76 +391,50 @@
 (defnds swi37.sp (:doc "16-bit Store Word SP-Relative [$sp + (i7u2<<2)]")
   (nds-w32 cpu (wrap 32 (+ (reg gpr 31) (ash i7u2 2))) (reg gpr rt38)))
 
-;;; ---- Generic coprocessor loads/stores (CP0 routes to FPRs) ----------------
+;;; ---- Generic coprocessor loads/stores -------------------------------------
+;;; Coprocessor 0 is the FPU. No model has another (FUCOP_EXIST), and one that is
+;;; not there makes the instruction a reserved one.
 
-(defnds cplwi (:doc "Coprocessor Load Word Immediate")
-  (let ((v (nds-r32 cpu (wrap 32 (+ (reg gpr ra) (ash (sext 12 i12s2) 2))))))
-    (when (= cp 0) (nds-fs-write cpu cprt v))))
+(defun nds-cp-word (cpu load-p k addr)
+  "FS K from or to ADDR"
+  (declare (type nds32 cpu) (type (unsigned-byte 8) load-p k) (type (unsigned-byte 32) addr))
+  (if (/= load-p 0)
+      (nds-fs-write cpu k (nds-r32 cpu addr))
+      (nds-w32 cpu addr (nds-fs-read cpu k)))
+  nil)
 
-(defnds cplwi.bi (:doc "Coprocessor Load Word Post-Increment")
-  (let ((a (reg gpr ra)))
-    (set-reg gpr ra (wrap 32 (+ a (ash (sext 12 i12s2) 2))))
-    (when (= cp 0) (nds-fs-write cpu cprt (nds-r32 cpu a)))))
+(defun nds-cp-double (cpu load-p k addr)
+  "FD K from or to ADDR"
+  (declare (type nds32 cpu) (type (unsigned-byte 8) load-p k) (type (unsigned-byte 32) addr))
+  (if (/= load-p 0)
+      (nds-fd-write cpu k (nds-r64 cpu addr))
+      (nds-w64 cpu addr (nds-fd-read cpu k)))
+  nil)
 
-(defnds cpswi (:doc "Coprocessor Store Word Immediate")
-  (when (= cp 0)
-    (nds-w32 cpu (wrap 32 (+ (reg gpr ra) (ash (sext 12 i12s2) 2))) (nds-fs-read cpu cprt))))
+(defmacro define-nds-cp-mem (name load-p double-p indexed-p post-p doc)
+  (let ((off (if indexed-p '(wrap 32 (ash (reg gpr rb) sv)) '(wrap 32 (ash (sext 12 i12s2) 2))))
+        (move (if double-p 'nds-cp-double 'nds-cp-word)))
+    `(defnds ,name (:doc ,doc)
+       (if (or (/= ,(if indexed-p 'cp45 'cp) 0) (= (logand (nds-config-value :fucop-exist) 1) 0))
+           (raise :illegal)
+           (let* ((base (reg gpr ra)) (next (wrap 32 (+ base ,off))))
+             ,(if post-p
+                  `(progn (,move cpu ,(if load-p 1 0) cprt base) (set-reg gpr ra next))
+                  `(,move cpu ,(if load-p 1 0) cprt next)))))))
 
-(defnds cpswi.bi (:doc "Coprocessor Store Word Post-Increment")
-  (let ((a (reg gpr ra)))
-    (when (= cp 0) (nds-w32 cpu a (nds-fs-read cpu cprt)))
-    (set-reg gpr ra (wrap 32 (+ a (ash (sext 12 i12s2) 2))))))
-
-(defnds cpldi (:doc "Coprocessor Load Doubleword Immediate")
-  (let ((v (nds-r64 cpu (wrap 32 (+ (reg gpr ra) (ash (sext 12 i12s2) 2))))))
-    (when (= cp 0) (nds-fd-write cpu cprt v))))
-
-(defnds cpldi.bi (:doc "Coprocessor Load Doubleword Post-Increment")
-  (let ((a (reg gpr ra)))
-    (set-reg gpr ra (wrap 32 (+ a (ash (sext 12 i12s2) 2))))
-    (when (= cp 0) (nds-fd-write cpu cprt (nds-r64 cpu a)))))
-
-(defnds cpsdi (:doc "Coprocessor Store Doubleword Immediate")
-  (when (= cp 0)
-    (nds-w64 cpu (wrap 32 (+ (reg gpr ra) (ash (sext 12 i12s2) 2))) (nds-fd-read cpu cprt))))
-
-(defnds cpsdi.bi (:doc "Coprocessor Store Doubleword Post-Increment")
-  (let ((a (reg gpr ra)))
-    (when (= cp 0) (nds-w64 cpu a (nds-fd-read cpu cprt)))
-    (set-reg gpr ra (wrap 32 (+ a (ash (sext 12 i12s2) 2))))))
-
-(defnds cplw (:doc "Coprocessor Load Word Indexed")
-  (let ((v (nds-r32 cpu (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (reg gpr rb) sv)))))))
-    (when (= cp45 0) (nds-fs-write cpu cprt v))))
-
-(defnds cplw.bi (:doc "Coprocessor Load Word Indexed Post-Increment")
-  (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))))
-    (set-reg gpr ra (wrap 32 (+ a off)))
-    (when (= cp45 0) (nds-fs-write cpu cprt (nds-r32 cpu a)))))
-
-(defnds cpld (:doc "Coprocessor Load Doubleword Indexed")
-  (let ((v (nds-r64 cpu (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (reg gpr rb) sv)))))))
-    (when (= cp45 0) (nds-fd-write cpu cprt v))))
-
-(defnds cpld.bi (:doc "Coprocessor Load Doubleword Indexed Post-Increment")
-  (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))))
-    (set-reg gpr ra (wrap 32 (+ a off)))
-    (when (= cp45 0) (nds-fd-write cpu cprt (nds-r64 cpu a)))))
-
-(defnds cpsw (:doc "Coprocessor Store Word Indexed")
-  (when (= cp45 0)
-    (nds-w32 cpu (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (reg gpr rb) sv)))) (nds-fs-read cpu cprt))))
-
-(defnds cpsw.bi (:doc "Coprocessor Store Word Indexed Post-Increment")
-  (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))))
-    (when (= cp45 0) (nds-w32 cpu a (nds-fs-read cpu cprt)))
-    (set-reg gpr ra (wrap 32 (+ a off)))))
-
-(defnds cpsd (:doc "Coprocessor Store Doubleword Indexed")
-  (when (= cp45 0)
-    (nds-w64 cpu (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (reg gpr rb) sv)))) (nds-fd-read cpu cprt))))
-
-(defnds cpsd.bi (:doc "Coprocessor Store Doubleword Indexed Post-Increment")
-  (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))))
-    (when (= cp45 0) (nds-w64 cpu a (nds-fd-read cpu cprt)))
-    (set-reg gpr ra (wrap 32 (+ a off)))))
+(define-nds-cp-mem cplwi     t   nil nil nil "Coprocessor Load Word Immediate")
+(define-nds-cp-mem cplwi.bi  t   nil nil t   "Coprocessor Load Word Immediate Post-Increment")
+(define-nds-cp-mem cpldi     t   t   nil nil "Coprocessor Load Doubleword Immediate")
+(define-nds-cp-mem cpldi.bi  t   t   nil t   "Coprocessor Load Doubleword Immediate Post-Increment")
+(define-nds-cp-mem cpswi     nil nil nil nil "Coprocessor Store Word Immediate")
+(define-nds-cp-mem cpswi.bi  nil nil nil t   "Coprocessor Store Word Immediate Post-Increment")
+(define-nds-cp-mem cpsdi     nil t   nil nil "Coprocessor Store Doubleword Immediate")
+(define-nds-cp-mem cpsdi.bi  nil t   nil t   "Coprocessor Store Doubleword Immediate Post-Increment")
+(define-nds-cp-mem cplw      t   nil t   nil "Coprocessor Load Word Indexed")
+(define-nds-cp-mem cplw.bi   t   nil t   t   "Coprocessor Load Word Indexed Post-Increment")
+(define-nds-cp-mem cpld      t   t   t   nil "Coprocessor Load Doubleword Indexed")
+(define-nds-cp-mem cpld.bi   t   t   t   t   "Coprocessor Load Doubleword Indexed Post-Increment")
+(define-nds-cp-mem cpsw      nil nil t   nil "Coprocessor Store Word Indexed")
+(define-nds-cp-mem cpsw.bi   nil nil t   t   "Coprocessor Store Word Indexed Post-Increment")
+(define-nds-cp-mem cpsd      nil t   t   nil "Coprocessor Store Doubleword Indexed")
+(define-nds-cp-mem cpsd.bi   nil t   t   t   "Coprocessor Store Doubleword Indexed Post-Increment")

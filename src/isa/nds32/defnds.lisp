@@ -13,18 +13,19 @@
   (defun nds-encodings ()
     (reverse *nds-encodings*))
 
+  (defun nds-extension-encodings (ext)
+    "the encodings of extension EXT (:dsp, :audio ...)"
+    (remove-if-not (lambda (e) (member ext (fourth e))) (nds-encodings)))
+
   (defun nds-scalar-encodings ()
     "All non-DSP / non-AUDIO encodings in gen/opcodes.lisp (386 instructions)."
-    (remove-if (lambda (e)
-                 (let ((ext (fourth e)))
-                   (or (member :dsp ext) (member :audio ext))))
+    (remove-if (lambda (e) (or (member :dsp (fourth e)) (member :audio (fourth e))))
                (nds-encodings)))
 
   (defun nds-model-encodings ()
-    "All scalar/FPU encodings enabled by the active NDS32 model."
+    "All encodings enabled by the active NDS32 model."
     (let ((m (isa-model 'nds32)))
-      (remove-if-not (lambda (e) (model-has-all m (fourth e)))
-                     (nds-scalar-encodings)))))
+      (remove-if-not (lambda (e) (model-has-all m (fourth e))) (nds-encodings)))))
 
 (defmacro defndsenc (name enc &key (size 4) ext syntax regs also)
   `(eval-when (:compile-toplevel :load-toplevel :execute)

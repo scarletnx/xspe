@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Andes NDS32 / AndeStar V3 (src/isa/nds32/README.md): all 676 encodings
-# generated from GNU binutils 2.44 (gen/, tools/isagen/nds32.lisp), full scalar
-# + FPU semantics across v3f (386 instructions) and v3m (238 instructions).
+# generated from GNU binutils 2.44 (gen/, tools/isagen/nds32.lisp); models v3f
+# (386 instructions), v3m (238), d15 (547, with DSP), v3a (515, audio refused).
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_nds32_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_nds32_models REPLACE "\\.lisp$" "")
@@ -23,6 +23,9 @@ function(xspe_nds32_files var model)
         ${d}/mem.lisp
         ${d}/flow.lisp
         ${d}/fpu.lisp
+        ${d}/dsp.lisp
+        ${d}/audio.lisp
+        ${d}/intr.lisp
         ${d}/sys.lisp
         ${d}/exec.lisp
         ${d}/enc.lisp

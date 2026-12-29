@@ -746,10 +746,11 @@ src/isa/arc       Synopsys ARC 32-bit ARCompact / ARCv2 (archs, arcem, arc700): 
 src/isa/lm32      LatticeMico32 32-bit big-endian RISC (lm32, lm32min): all 62 CGEN encodings
                   generated from GNU binutils (tools/isagen/lm32.lisp), full integer, compare,
                   mul/div, barrel-shift, sign-extend, CSR and exception semantics ([LM32PRM], [BINUTILS])
-src/isa/nds32     Andes NDS32 / AndeStar V3 (v3f, v3m): all 676 16/32-bit encodings
-                  generated from GNU binutils (tools/isagen/nds32.lisp), full scalar,
-                  16-bit compressed, Perf/Perf2, String, Saturating, LLW/SCW, LMW/SMW,
-                  PUSH25/POP25, bi-endian data and IEEE 754 SP/DP FPU ([ANDESTARV3], [BINUTILS])
+src/isa/nds32     Andes NDS32 / AndeStar V3 (v3f, v3m, d15, v3a): all 676 16/32-bit
+                  encodings generated from GNU binutils (tools/isagen/nds32.lisp), scalar,
+                  16-bit, Perf/Perf2, String, Saturating, V3 DSP, interruption stack, bi-endian
+                  data and SP/DP FPU; the audio extension is refused by name ([GDB-NDS32],
+                  [GCC-NDS32], [RVP-0911], [LINUX-NDS32], [BINUTILS])
 src/isa/v810      NEC V810 / VUE 32-bit little-endian RISC (v810vue, v810): all 91 16/32-bit
                   encodings generated from MAME (tools/isagen/v810.lisp), bit-string ops,
                   CAXI atomic, IEEE 754 single FPU and VUE extensions ([V810UM], [MAME-V810])

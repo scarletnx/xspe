@@ -1,8 +1,9 @@
 ;;;; alu.lisp - NDS32 32-bit and 16-bit ALU, shift-ALU, mul/div/MAC, Perf, String and Sat semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; [ANDESTARV3] Revision 1.6 chapters 3 (Base ALU, Shifts, Multiply/Divide),
-;;;; 4 (16-bit Compressed), 5 (Perf/Perf2, String, Saturating).
+;;;; [GDB-NDS32] interp.c gives the operations of the base, 16-bit, performance
+;;;; and string instructions, [RVP-0911] those of the saturating ones, which
+;;;; that extension took over with their names.
 
 (in-package :isa.nds32)
 
@@ -177,8 +178,9 @@
 (defnds mul (:doc "Multiply 32x32 -> 32")
   (set-reg gpr rt (wrap 32 (* (reg gpr ra) (reg gpr rb)))))
 
-(defnds mult32 (:doc "Multiply 32x32 -> d[dt].lo")
-  (nds-d-write cpu dt (wrap 32 (* (reg gpr ra) (reg gpr rb)))))
+(defnds mult32 (:doc "Multiply 32x32 -> d[dt].lo, d[dt].hi stays")
+  (let ((p (wrap 32 (* (reg gpr ra) (reg gpr rb)))))
+    (if (= dt 0) (setf (nds32-d0lo cpu) p) (setf (nds32-d1lo cpu) p))))
 
 (defnds mults64 (:doc "Multiply Signed 32x32 -> d[dt]")
   (nds-d-write cpu dt (wrap 64 (* (sext 32 (reg gpr ra)) (sext 32 (reg gpr rb))))))
@@ -187,16 +189,10 @@
   (nds-d-write cpu dt (wrap 64 (* (reg gpr ra) (reg gpr rb)))))
 
 (defnds mulsr64 (:doc "Multiply Signed 32x32 -> GPR pair")
-  (let ((p (wrap 64 (* (sext 32 (reg gpr ra)) (sext 32 (reg gpr rb)))))
-        (even (logand rt 30)))
-    (set-reg gpr even (wrap 32 p))
-    (set-reg gpr (+ even 1) (ldb (byte 32 32) p))))
+  (nds-pair-write cpu rt (wrap 64 (* (sext 32 (reg gpr ra)) (sext 32 (reg gpr rb))))))
 
 (defnds mulr64 (:doc "Multiply Unsigned 32x32 -> GPR pair")
-  (let ((p (wrap 64 (* (reg gpr ra) (reg gpr rb))))
-        (even (logand rt 30)))
-    (set-reg gpr even (wrap 32 p))
-    (set-reg gpr (+ even 1) (ldb (byte 32 32) p))))
+  (nds-pair-write cpu rt (wrap 64 (* (reg gpr ra) (reg gpr rb)))))
 
 (defnds madd32 (:doc "Multiply-Add 32-bit into d[dt].lo")
   (let ((lo (if (= dt 0) (nds32-d0lo cpu) (nds32-d1lo cpu)))
@@ -238,36 +234,32 @@
         (p (* (reg gpr ra) (reg gpr rb))))
     (nds-d-write cpu dt (wrap 64 (- acc p)))))
 
+;;; A division by zero raises the arithmetic exception with INT_MASK.IDIVZE (bit
+;;; 30) set ([LINUX-NDS32]); without it the destination keeps its value here, and
+;;; -2^31 / -1 gives -2^31 *(unverified: no public source says what either gives)*.
+
+(defmacro nds-divide ((q r) signed-p write)
+  "WRITE with Q and R the 32-bit quotient and remainder of ra / rb"
+  `(let ((a ,(if signed-p '(sext 32 (reg gpr ra)) '(reg gpr ra)))
+         (b ,(if signed-p '(sext 32 (reg gpr rb)) '(reg gpr rb))))
+     (if (= b 0)
+         (when (/= (bit-at (aref (nds32-sr cpu) +sr-int-mask+) 30) 0) (raise :divide-error))
+         (let ((,q ,(if signed-p '(if (= b -1) (wrap 32 (- a)) (wrap 32 (truncate a b))) '(wrap 32 (truncate a b))))
+               (,r ,(if signed-p '(if (= b -1) 0 (wrap 32 (rem a b))) '(wrap 32 (rem a b)))))
+           ,write))))
+
 (defnds divs (:doc "Divide Signed -> d[dt].lo=quot, d[dt].hi=rem")
-  (let ((a (sext 32 (reg gpr ra)))
-        (b (sext 32 (reg gpr rb))))
-    (unless (= b 0)
-      (let ((q (if (and (= a -2147483648) (= b -1)) -2147483648 (truncate a b)))
-            (r (if (and (= a -2147483648) (= b -1)) 0 (rem a b))))
-        (nds-d-write cpu dt (logior (wrap 32 q) (ash (wrap 32 r) 32)))))))
+  (nds-divide (q r) t (nds-d-write cpu dt (logior q (ash r 32)))))
 
 (defnds div (:doc "Divide Unsigned -> d[dt].lo=quot, d[dt].hi=rem")
-  (let ((a (reg gpr ra))
-        (b (reg gpr rb)))
-    (unless (= b 0)
-      (nds-d-write cpu dt (logior (wrap 32 (truncate a b))
-                                  (ash (wrap 32 (rem a b)) 32))))))
+  (nds-divide (q r) nil (nds-d-write cpu dt (logior q (ash r 32)))))
 
+;; With rt = rd the quotient is what stays.
 (defnds divsr (:doc "Divide Signed -> rt=quot, rd=rem")
-  (let ((a (sext 32 (reg gpr ra)))
-        (b (sext 32 (reg gpr rb))))
-    (unless (= b 0)
-      (let ((q (if (and (= a -2147483648) (= b -1)) -2147483648 (truncate a b)))
-            (r (if (and (= a -2147483648) (= b -1)) 0 (rem a b))))
-        (set-reg gpr rt (wrap 32 q))
-        (set-reg gpr rd (wrap 32 r))))))
+  (nds-divide (q r) t (progn (set-reg gpr rd r) (set-reg gpr rt q))))
 
 (defnds divr (:doc "Divide Unsigned -> rt=quot, rd=rem")
-  (let ((a (reg gpr ra))
-        (b (reg gpr rb)))
-    (unless (= b 0)
-      (set-reg gpr rt (wrap 32 (truncate a b)))
-      (set-reg gpr rd (wrap 32 (rem a b))))))
+  (nds-divide (q r) nil (progn (set-reg gpr rd r) (set-reg gpr rt q))))
 
 ;;; ---- Performance Extensions (PERF & PERF2) --------------------------------
 
@@ -337,72 +329,98 @@
         (setf sum (wrap 32 (+ sum (if (>= ba bb) (- ba bb) (- bb ba)))))))
     (set-reg gpr rt sum)))
 
-(defnds bse (:doc "Bit-Stream Extract")
-  (let* ((spec (reg gpr rb))
-         (m (ldb (byte 5 8) spec))
-         (n (ldb (byte 5 0) spec))
-         (w (+ m 1))
-         (src (reg gpr ra))
-         (mask (if (= w 32) #xFFFFFFFF (- (ash 1 w) 1))))
-    (set-reg gpr rt (logand (ash src (- n)) mask))
-    (set-reg gpr rb (dpb (logand (+ n w) 31) (byte 5 0) spec))))
+;;; The bit stream starts at bit 31. rb holds the position N (4:0, from the left),
+;;; the length less one M (12:8), and, across a word boundary, the whole field's M
+;;; (20:16), the underflow bit 30 (the field goes on in the next word) and the
+;;; refill bit 31 (the next word is wanted). With D = N + M: D < 31 the field is in
+;;; the word; D = 31 it ends it; D > 31 its first 32 - N bits are in the word.
 
-(defnds bsp (:doc "Bit-Stream Pack")
-  (let* ((spec (reg gpr rb))
+(defun nds-low-mask (n)
+  "N ones, N 0 to 32"
+  (declare (type (unsigned-byte 8) n))
+  (- (ash 1 n) 1))
+
+(defun nds-bs-next (spec)
+  "rb after BSE or BSP took a field at SPEC"
+  (declare (type (unsigned-byte 32) spec))
+  (let* ((n (ldb (byte 5 0) spec))
          (m (ldb (byte 5 8) spec))
+         (d (+ n m)))
+    (cond ((< d 31)
+           (let ((s (if (/= (bit-at spec 30) 0)
+                        (dpb (ldb (byte 5 16) spec) (byte 8 8) spec)
+                        spec)))
+             (logior (logand s #x3FFFFFE0) (+ d 1))))
+          ((= d 31) (logior (logand spec #x3FFFFFE0) #x80000000))
+          (t (logior #xC0000000 (logand spec #x3FE0E0E0) (ash m 16) (ash (- d 32) 8))))))
+
+(defnds bse (:doc "Bit Stream Extraction")
+  (let* ((spec (reg gpr rb))
          (n (ldb (byte 5 0) spec))
-         (w (+ m 1))
+         (len (+ (ldb (byte 5 8) spec) 1))
+         (end (+ n len))
          (src (reg gpr ra))
-         (dst (reg gpr rt))
-         (mask (if (= w 32) #xFFFFFFFF (- (ash 1 w) 1))))
-    (set-reg gpr rt (logior (logand dst (lognot (wrap 32 (ash mask n))))
-                            (wrap 32 (ash (logand src mask) n))))
-    (set-reg gpr rb (dpb (logand (+ n w) 31) (byte 5 0) spec))))
+         (field (nds-low-mask len))
+         (bits (if (> end 32)
+                   (logand (ash (logand src (nds-low-mask (- 32 n))) (- end 32)) field)
+                   (logand (ash src (- (- 32 end))) field)))
+         (old (if (/= (bit-at spec 30) 0) (reg gpr rt) 0)))
+    (declare (type (unsigned-byte 32) old))
+    ;; after an underflow the bits of the field's first part stay
+    (set-reg gpr rt (logior (logand old (logxor field #xFFFFFFFF)) bits))
+    (set-reg gpr rb (nds-bs-next spec))))
+
+(defnds bsp (:doc "Bit Stream Packing")
+  (let* ((spec (reg gpr rb))
+         (n (ldb (byte 5 0) spec))
+         (len (+ (ldb (byte 5 8) spec) 1))
+         (end (+ n len))
+         (src (logand (reg gpr ra) (nds-low-mask len)))
+         (pos (if (> end 32) 0 (- 32 end)))
+         (field (ash (nds-low-mask (if (> end 32) (- 32 n) len)) pos))
+         (bits (if (> end 32) (ash src (- (- end 32))) (ash src pos))))
+    (set-reg gpr rt (logior (logand (reg gpr rt) (logxor field #xFFFFFFFF)) bits))
+    (set-reg gpr rb (nds-bs-next spec))))
 
 ;;; ---- String Extension (STR) -----------------------------------------------
 
+;;; The bytes are numbered as memory has them, so by PSW.BE: byte 0 is bits 7:0 of
+;;; a little-endian word, bits 31:24 of a big-endian one ([GDB-NDS32]). The result
+;;; is the byte's number less 4, 0 with none found.
+
+(defun nds-mem-byte (cpu word i)
+  "byte I of WORD in memory order"
+  (declare (type nds32 cpu) (type (unsigned-byte 32) word) (type (unsigned-byte 8) i))
+  (wrap 8 (ash word (- (if (nds-be-p cpu) (- 24 (* 8 i)) (* 8 i))))))
+
+(defmacro nds-find-byte ((x y) (a b) order test)
+  "rt = the number less 4 of the first byte, in ORDER, where TEST holds of the bytes X of A and Y of B"
+  `(let ((a ,a) (b ,b) (res 0))
+     (declare (type (signed-byte 32) res))
+     (nds-do-bytes (i ,order)
+       (let ((,x (nds-mem-byte cpu a i)) (,y (nds-mem-byte cpu b i)))
+         (declare (ignorable ,y))
+         (when (and (= res 0) ,test) (setf res (- i 4)))))
+     (set-reg gpr rt (wrap 32 res))))
+
+(defmacro nds-do-bytes ((i order) &body body)
+  `(dotimes (k 4)
+     (let ((,i ,(if (eq order :up) 'k '(- 3 k)))) ,@body)))
+
 (defnds ffb (:doc "Find First Byte Equal to rb[7:0]")
-  (let ((a (reg gpr ra)) (target (wrap 8 (reg gpr rb))) (res 0))
-    (declare (type (signed-byte 32) res))
-    (loop for i from 0 below 4
-          when (= (ldb (byte 8 (* i 8)) a) target)
-            do (setf res (- i 4)) (return))
-    (set-reg gpr rt (wrap 32 res))))
+  (nds-find-byte (x y) ((reg gpr ra) (reg gpr rb)) :up (= x (wrap 8 b))))
 
 (defnds ffbi (:doc "Find First Byte Equal to ib8u")
-  (let ((a (reg gpr ra)) (res 0))
-    (declare (type (signed-byte 32) res))
-    (loop for i from 0 below 4
-          when (= (ldb (byte 8 (* i 8)) a) ib8u)
-            do (setf res (- i 4)) (return))
-    (set-reg gpr rt (wrap 32 res))))
+  (nds-find-byte (x y) ((reg gpr ra) 0) :up (= x ib8u)))
 
 (defnds ffmism (:doc "Find First Mismatch Byte")
-  (let ((a (reg gpr ra)) (b (reg gpr rb)) (res 0))
-    (declare (type (signed-byte 32) res))
-    (loop for i from 0 below 4
-          when (/= (ldb (byte 8 (* i 8)) a) (ldb (byte 8 (* i 8)) b))
-            do (setf res (- i 4)) (return))
-    (set-reg gpr rt (wrap 32 res))))
+  (nds-find-byte (x y) ((reg gpr ra) (reg gpr rb)) :up (/= x y)))
 
 (defnds flmism (:doc "Find Last Mismatch Byte")
-  (let ((a (reg gpr ra)) (b (reg gpr rb)) (res 0))
-    (declare (type (signed-byte 32) res))
-    (loop for i from 3 downto 0
-          when (/= (ldb (byte 8 (* i 8)) a) (ldb (byte 8 (* i 8)) b))
-            do (setf res (- i 4)) (return))
-    (set-reg gpr rt (wrap 32 res))))
+  (nds-find-byte (x y) ((reg gpr ra) (reg gpr rb)) :down (/= x y)))
 
 (defnds ffzmism (:doc "Find First Zero or Mismatch Byte")
-  (let ((a (reg gpr ra)) (b (reg gpr rb)) (res 0))
-    (declare (type (signed-byte 32) res))
-    (loop for i from 0 below 4 do
-      (let ((ba (ldb (byte 8 (* i 8)) a))
-            (bb (ldb (byte 8 (* i 8)) b)))
-        (when (or (= ba 0) (/= ba bb))
-          (setf res (- i 4))
-          (return))))
-    (set-reg gpr rt (wrap 32 res))))
+  (nds-find-byte (x y) ((reg gpr ra) (reg gpr rb)) :up (or (= x 0) (/= x y))))
 
 ;;; ---- Saturating Extension (SAT) -------------------------------------------
 
@@ -423,7 +441,8 @@
      (let* ((a (sext 16 (ldb (byte 16 ,(if ah 16 0)) (reg gpr ra))))
             (b (sext 16 (ldb (byte 16 ,(if bh 16 0)) (reg gpr rb))))
             (p ,(if scale `(* 2 (* a b)) `(ash (* a b) -15))))
-       (set-reg gpr rt (nds-sat32 cpu p)))))
+       ;; -1 x -1 is the one product to saturate: at 2^31 - 1 doubled, at 2^15 - 1 halved
+       (set-reg gpr rt (,(if scale 'nds-sat32 'nds-sat16) cpu p)))))
 
 (define-nds-kdm kdmbb nil nil t   "Saturating Double Multiply Bottom x Bottom")
 (define-nds-kdm kdmbt nil t   t   "Saturating Double Multiply Bottom x Top")
@@ -447,8 +466,8 @@
         (sh (sext 6 (logand (reg gpr rb) 63))))
     (set-reg gpr rt
              (if (< sh 0)
-                 (let ((r (- sh)))
-                   (wrap 32 (ash (+ a (ash 1 (- r 1))) sh)))
+                 (let ((r (min (- sh) 31)))    ; a count of 32 shifts 31
+                   (wrap 32 (ash (+ a (ash 1 (- r 1))) (- r))))
                  (nds-sat32 cpu (ash a (min sh 31)))))))
 
 (defnds rdov (:doc "Read PSW.OV Saturation Flag")
@@ -549,8 +568,8 @@
 (defnds x11b33 (:doc "16-bit Extract Low 11 Bits")
   (set-reg gpr rt3 (logand (reg gpr ra3) #x7FF)))
 
-(defnds bmski33 (:doc "16-bit Clear Bit ia3u")
-  (set-reg gpr rt3 (logand (reg gpr rt3) (lognot (ash 1 ia3u)))))
+(defnds bmski33 (:doc "16-bit Bit Mask: Keep Only Bit ia3u")
+  (set-reg gpr rt3 (logand (reg gpr rt3) (ash 1 ia3u))))
 
 (defnds fexti33 (:doc "16-bit Extract Low (ia3u + 1) Bits")
   (set-reg gpr rt3 (logand (reg gpr rt3) (- (ash 1 (+ ia3u 1)) 1))))

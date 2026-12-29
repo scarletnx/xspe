@@ -34,36 +34,49 @@
   (setf (aref (nds32-sr cpu) +sr-psw+)
         (logior (aref (nds32-sr cpu) +sr-psw+) 1)))
 
-(defnds iret (:doc "Return from Interruption (PSW = IPSW, PC = IPC)")
-  (setf (aref (nds32-sr cpu) +sr-psw+) (aref (nds32-sr cpu) +sr-ipsw+))
-  (branch-to (aref (nds32-sr cpu) +sr-ipc+)))
+(defnds iret (:doc "Return from Interruption: Pop the Interruption Stack")
+  (branch-to (nds-pop-interruption cpu)))
 
-(defnds trap (:doc "Unconditional Trap") (raise :trap))
-(defnds teqz (:doc "Trap if Equal Zero") (when (= (reg gpr rt) 0) (raise :trap)))
-(defnds tnez (:doc "Trap if Not Equal Zero") (when (/= (reg gpr rt) 0) (raise :trap)))
-(defnds break (:doc "Breakpoint") (raise :break))
-(defnds break16 (:doc "16-bit Breakpoint") (raise :break))
-(defnds syscall (:doc "System Call") (raise :syscall))
+(defnds trap (:doc "Unconditional Trap") (raise :trap :unit swid))
+(defnds teqz (:doc "Trap if Equal Zero") (when (= (reg gpr rt) 0) (raise :trap :unit swid)))
+(defnds tnez (:doc "Trap if Not Equal Zero") (when (/= (reg gpr rt) 0) (raise :trap :unit swid)))
+(defnds break (:doc "Breakpoint") (raise :break :unit swid))
+(defnds break16 (:doc "16-bit Breakpoint") (raise :break :unit i5u))
+(defnds syscall (:doc "System Call") (raise :syscall :unit swid))
 (defnds standby (:doc "Standby / Wait for Interrupt") (raise :standby))
+
+;;; An instruction completes before the next one starts and memory is one
+;;; sequence, so what the barriers order is in order; a prefetch is a hint.
 
 (defnds dsb (:doc "Data Serialization Barrier") nil)
 (defnds isb (:doc "Instruction Serialization Barrier") nil)
 (defnds msync (:doc "Memory Synchronization Barrier") nil)
 (defnds isync (:doc "Instruction Synchronization") nil)
-(defnds tlbop (:doc "TLB Operation") nil)
-(defnds cctl (:doc "Cache Control") nil)
 (defnds dpref (:doc "Data Prefetch") nil)
 (defnds dpref.dpref_st.ra.rb.sv (:doc "Data Prefetch Indexed") nil)
 (defnds dprefi.w (:doc "Data Prefetch Word Immediate") nil)
 (defnds dprefi.d (:doc "Data Prefetch Doubleword Immediate") nil)
 
-(defnds cpe1 (:doc "Coprocessor Execute 1") nil)
-(defnds cpe2 (:doc "Coprocessor Execute 2") nil)
-(defnds cpe3 (:doc "Coprocessor Execute 3") nil)
-(defnds cpe4 (:doc "Coprocessor Execute 4") nil)
-(defnds mfcpw (:doc "Move Word From Coprocessor") (set-reg gpr rt 0))
-(defnds mfcpd (:doc "Move Doubleword From Coprocessor") (set-reg gpr rt 0))
-(defnds mfcppw (:doc "Move Power-Word From Coprocessor") (set-reg gpr rt 0))
-(defnds mtcpw (:doc "Move Word To Coprocessor") nil)
-(defnds mtcpd (:doc "Move Doubleword To Coprocessor") nil)
-(defnds mtcppw (:doc "Move Power-Word To Coprocessor") nil)
+(defnds tlbop (:doc "TLB Operation: refused, no model has an MMU (MMU_CFG = 0)")
+  (raise :refused))
+
+(defnds cctl (:doc "Cache Control: with no cache (ICM_CFG = DCM_CFG = 0) an invalidation, write-back or unlock has nothing to do")
+  ;; The tag and data accesses (3-6, 13h-16h) and the fill-and-lock (0Bh, 1Bh) need a cache.
+  (let ((op (logand cctl_st1 15)))
+    (when (or (and (<= 3 op) (<= op 6)) (= op 11))
+      (raise :refused))))
+
+;;; What is left of the coprocessor space once the FPU's encodings are taken is
+;;; reserved: no model has a coprocessor but the FPU.
+
+(defmacro define-nds-no-coprocessor (&rest rows)
+  `(progn ,@(loop for (name doc) in rows
+                  collect `(defnds ,name (:doc ,doc) (raise :illegal)))))
+
+(define-nds-no-coprocessor
+  (cpe1 "Coprocessor Execute 1") (cpe2 "Coprocessor Execute 2")
+  (cpe3 "Coprocessor Execute 3") (cpe4 "Coprocessor Execute 4")
+  (mfcpw "Move Word From Coprocessor") (mfcpd "Move Doubleword From Coprocessor")
+  (mfcppw "Move Privileged Word From Coprocessor")
+  (mtcpw "Move Word To Coprocessor") (mtcpd "Move Doubleword To Coprocessor")
+  (mtcppw "Move Privileged Word To Coprocessor"))

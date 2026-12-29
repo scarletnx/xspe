@@ -1,10 +1,19 @@
 ;;;; flow.lisp - NDS32 32-bit and 16-bit jump and branch semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; [ANDESTARV3] Revision 1.6 chapters 3 and 4. No delay slots; PC-relative
+;;;; [GDB-NDS32] interp.c. No delay slots; PC-relative
 ;;;; offsets are shifted left by 1 (halfword-aligned) relative to current PC.
 
 (in-package :isa.nds32)
+
+(defun nds-translation (cpu on bits)
+  "Set (ON = 1) or clear PSW.IT (bit 0 of BITS) and PSW.DT (bit 1)."
+  (declare (type nds32 cpu) (type (unsigned-byte 8) on bits))
+  (let ((m (ash (logand bits 3) 6))
+        (psw (aref (nds32-sr cpu) +sr-psw+)))
+    (setf (aref (nds32-sr cpu) +sr-psw+)
+          (if (= on 0) (logand psw (logxor m #xFFFFFFFF)) (logior psw m))))
+  nil)
 
 ;;; ---- 32-bit jumps & branches ----------------------------------------------
 
@@ -18,7 +27,8 @@
 (defnds jr (:doc "Jump Register")
   (branch-to (reg gpr rb)))
 
-(defnds jr.dtitoff (:doc "Jump Register (DT/IT Off)")
+(defnds jr.dtitoff (:doc "Jump Register and Turn Translation Off (bit 0 PSW.IT, bit 1 PSW.DT)")
+  (nds-translation cpu 0 dtitoff)
   (branch-to (reg gpr rb)))
 
 (defnds jrnez (:doc "Jump Register if Nonzero")
@@ -27,19 +37,20 @@
 (defnds ret (:doc "Return via Register")
   (branch-to (reg gpr rb)))
 
-(defnds ret.dtitoff (:doc "Return via Register (DT/IT Off)")
+(defnds ret.dtitoff (:doc "Return via Register and Turn Translation Off")
+  (nds-translation cpu 0 dtitoff)
   (branch-to (reg gpr rb)))
 
-(defnds jral (:doc "Jump Register and Link")
+(defnds jral (:doc "Jump Register and Link (jral.iton, jral.ton: and Turn Translation On)")
   (let ((target (reg gpr rb)))
+    (nds-translation cpu 1 dtiton)
     (set-reg gpr rt (wrap 32 (+ (nds32-pc cpu) 4)))
     (branch-to target)))
 
-(defnds jralnez (:doc "Jump Register and Link if Nonzero")
+(defnds jralnez (:doc "Jump Register if Nonzero and Link (the link is always written)")
   (let ((target (reg gpr rb)))
-    (when (/= target 0)
-      (set-reg gpr rt (wrap 32 (+ (nds32-pc cpu) 4)))
-      (branch-to target))))
+    (set-reg gpr rt (wrap 32 (+ (nds32-pc cpu) 4)))
+    (when (/= target 0) (branch-to target))))
 
 (defnds beq (:doc "Branch if Equal")
   (when (= (reg gpr rt) (reg gpr ra))
@@ -73,15 +84,17 @@
   (when (<= (sext 32 (reg gpr rt)) 0)
     (branch-to (wrap 32 (+ (nds32-pc cpu) (ash (sext 16 i16s1) 1))))))
 
-(defnds bgezal (:doc "Branch if Greater or Equal Zero and Link ($lp = r30)")
-  (when (>= (sext 32 (reg gpr rt)) 0)
+(defnds bgezal (:doc "Branch if Greater or Equal Zero and Link ($lp is always written)")
+  (let ((v (sext 32 (reg gpr rt))))
     (set-reg gpr 30 (wrap 32 (+ (nds32-pc cpu) 4)))
-    (branch-to (wrap 32 (+ (nds32-pc cpu) (ash (sext 16 i16s1) 1))))))
+    (when (>= v 0)
+      (branch-to (wrap 32 (+ (nds32-pc cpu) (ash (sext 16 i16s1) 1)))))))
 
-(defnds bltzal (:doc "Branch if Less Than Zero and Link ($lp = r30)")
-  (when (< (sext 32 (reg gpr rt)) 0)
+(defnds bltzal (:doc "Branch if Less Than Zero and Link ($lp is always written)")
+  (let ((v (sext 32 (reg gpr rt))))
     (set-reg gpr 30 (wrap 32 (+ (nds32-pc cpu) 4)))
-    (branch-to (wrap 32 (+ (nds32-pc cpu) (ash (sext 16 i16s1) 1))))))
+    (when (< v 0)
+      (branch-to (wrap 32 (+ (nds32-pc cpu) (ash (sext 16 i16s1) 1)))))))
 
 (defnds beqc (:doc "Branch if Equal 11-bit Signed Constant")
   (when (= (sext 32 (reg gpr rt)) (sext 11 i11br3))
