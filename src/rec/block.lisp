@@ -869,6 +869,11 @@
   "the key of the block at PC in MODE (0: the start's)"
   (declare (type u64 pc mode))
   (if (or (= mode 0) (/= (ash pc -32) 0)) pc (logior pc (ash mode 32) 1)))
+(declaim (inline rec-key-beside))
+(defun rec-key-beside (key-hi pc)
+  "the key of the block at PC in the mode of a block whose key has KEY-HI beside its address"
+  (declare (type u64 key-hi pc))
+  (if (= (ash pc -32) 0) (logior key-hi pc) pc))
 
 (declaim (type u8 *rec-mode-check*))
 (defparameter *rec-mode-check* 0
@@ -1550,14 +1555,14 @@
   (cond
     ((= ntargets 1)
      (unless (= t0 0)
-       (let ((s0 (rec-prelink-slot (logior key-hi t0))))
+       (let ((s0 (rec-prelink-slot (rec-key-beside key-hi t0))))
          (declare (type u32 s0))
          (if (/= s0 +code-full+)
              (rec-prelink-bind cell s0 t0 attach)
              (rec-prelink-enqueue cell 1 t0 0 1 attach key-hi)))))
     ((= ntargets 2)
-     (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (logior key-hi t0))))
-           (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (logior key-hi t1)))))
+     (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t0))))
+           (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t1)))))
        (declare (type u32 s0 s1))
        (cond
          ((and (/= s0 +code-full+) (/= s1 +code-full+))
@@ -1599,14 +1604,14 @@
             (cond
               ((= ntargets 1)
                (unless (= t0 0)
-                 (let ((s0 (rec-prelink-slot (logior key-hi t0))))
+                 (let ((s0 (rec-prelink-slot (rec-key-beside key-hi t0))))
                    (declare (type u32 s0))
                    (when (/= s0 +code-full+)
                      (rec-prelink-bind cell s0 t0 attach)
                      (setq patched (+ patched 1))))))
               ((= ntargets 2)
-               (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (logior key-hi t0))))
-                     (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (logior key-hi t1)))))
+               (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t0))))
+                     (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t1)))))
                  (declare (type u32 s0 s1))
                  (cond
                    ((and (/= s0 +code-full+) (/= s1 +code-full+))

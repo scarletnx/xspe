@@ -119,7 +119,7 @@
             *rec-two-ways*
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
             *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
-            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*
+            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-blk-key-past*
             *rec-blk-region* *rec-reg-secondary* *rec-reg-cell-imm* *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
             *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
             *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*
@@ -355,7 +355,8 @@
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
                    *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost* *rec-blk-loop-vdirty*)
+                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost* *rec-blk-loop-vdirty*
+                   *rec-blk-key-past*)
          (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
                    *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces* *rec-blk-loop-dirty*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
@@ -452,6 +453,7 @@
 (defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
 (defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
 (defparameter *rec-blk-key-hi* 0 "upper 32-bit mode bits of the compiled block's table key (0 for bare-PC guests)")
+(defparameter *rec-blk-key-past* 0 "1: the guest's addresses can lie past 32 bits, where its key has no room for a mode")
 (defparameter *rec-blk-region* 0 "1 when the compiled block emitted a forward-skip diamond region with secondary exit")
 (defparameter *rec-reg-secondary* 0 "1 while emitting the taken secondary exit of a diamond region (suppresses direct-jmp)")
 (defparameter *rec-reg-cell-imm* 0 "offset in *rec-code* of the diamond region's secondary link-cell immediate")

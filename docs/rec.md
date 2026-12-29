@@ -1067,10 +1067,15 @@ then has, and so does one that calls the machine's own code (`:hook-p`),
 whose writes no description has. A block's code therefore has no test of a
 field that its key holds (`variant-seed-tests`): it would ask at each
 instruction what the block's entry has answered. An address past 32 bits
-leaves a key no room for a mode, so a block there takes no variant of one.
+leaves a key no room for a mode, so a block there takes no variant of one,
+and no exit is linked to it or from it to a block of a mode.
+A key with bit 0 set is never in the first level of the indirect branches'
+cache, which asks for an aligned address: such a branch goes on to the
+table's probe, right and slower.
 With `--ppu-mode-check` (`*rec-mode-check*`) each block first compares its
 key's mode with the thread's, however it was entered, and the run ends with
-both where they differ. Code dropped by address goes in every mode there is a
+both where they differ. Such a block is not the one that the cache of
+blocks on disk keeps, so a checked run neither reads nor writes that cache. Code dropped by address goes in every mode there is a
 block of (`*rec-modes*`). A machine that
 keys its blocks otherwise (the LLE) or has a run loop of its own (the
 GameCube, the Wii U) has the start's variants alone.
