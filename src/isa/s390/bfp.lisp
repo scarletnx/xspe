@@ -662,7 +662,7 @@
 (defmacro fpc-check (v)
   "V for the FPC, or a specification exception; without the floating-point-extension facility bit 29 is no mode bit"
   `(let ((v ,v))
-     (unless (feature-case (:zarch (fpc-valid-p v)) (t (= (logand v #x0707008C) 0))) (raise :specification))
+     (unless (feature-case (:zarch (fpc-valid-p v)) (t (= (logand v #x070700FC) 0))) (raise :specification))
      v))
 
 (defs390 efpc  (:since :esa390) (:doc "Extract FPC") (bfp-begin) (set-g32 r1 (s390-fpc cpu)))
