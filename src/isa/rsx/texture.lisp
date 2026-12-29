@@ -137,12 +137,10 @@
                                        (otherwise (gfx-code mipmap-mode none))))
     nil))
 
-(defun rsx-texture-levels (f width height levels)
-  "LEVELS clamped to what WIDTH x HEIGHT has (a DXT texture stops at a 4-texel side)"
-  (declare (type u8 f) (type u16 width height levels))
-  (let* ((dxt (<= #x86 f #x88))
-         (side (if dxt (max 1 (floor (min width height) 4)) (max 1 width height))))
-    (max 1 (min levels (integer-length side)))))
+(defun rsx-texture-levels (width height depth levels)
+  "LEVELS clamped to what WIDTH x HEIGHT x DEPTH has (down to 1x1x1, including DXT)"
+  (declare (type u16 width height depth levels))
+  (max 1 (min levels (integer-length (max 1 width height depth)))))
 
 (defrsx-derive rsx-derive-texture-unit ((u u8) (offset u32) (format u32) (address u32) (control0 u32)
                                         (control1 u32) (filter u32) (rect u32) (border u32) (control3 u32))
@@ -153,6 +151,7 @@
          (dim (rsx-part NV4097_SET_TEXTURE_FORMAT dimension format))
          (width (max 1 (rsx-part NV4097_SET_TEXTURE_IMAGE_RECT width rect)))
          (height (if (= dim 1) 1 (max 1 (rsx-part NV4097_SET_TEXTURE_IMAGE_RECT height rect))))
+         (depth (if (= dim 3) (max 1 (rsx-part NV4097_SET_TEXTURE_CONTROL3 depth control3)) 1))
          (zfunc (rsx-part NV4097_SET_TEXTURE_ADDRESS compare address))
          (kill (rsx-part NV4097_SET_TEXTURE_CONTROL0 alpha-kill control0))
          (raw-f (logand f #x9F))
@@ -185,8 +184,8 @@
                                    (rsx-part NV4097_SET_TEXTURE_CONTROL3 pitch control3))
           (gs texture u width) width
           (gs texture u height) height
-          (gs texture u depth) (if (= dim 3) (max 1 (rsx-part NV4097_SET_TEXTURE_CONTROL3 depth control3)) 1)
-          (gs texture u levels) (rsx-texture-levels (logand f #x9F) width height (rsx-part NV4097_SET_TEXTURE_FORMAT levels format))
+          (gs texture u depth) depth
+          (gs texture u levels) (rsx-texture-levels width height depth (rsx-part NV4097_SET_TEXTURE_FORMAT levels format))
           (gs texture u border) (- 1 (rsx-part NV4097_SET_TEXTURE_FORMAT borderless format))
           (gs texture u swizzle-r) (rsx-remap-swizzle lo hi 1)
           (gs texture u swizzle-g) (rsx-remap-swizzle lo hi 2)

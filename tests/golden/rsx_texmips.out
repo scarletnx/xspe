@@ -1,0 +1,12 @@
+ok DXT1 256x256 req 12 -> 9
+ok DXT45 256x256 req 12 -> 9
+ok DXT1 512x128 req 12 -> 10
+ok DXT45 128x512 req 12 -> 10
+ok DXT1 4x4 req 8 -> 3
+ok DXT1 2x2 req 8 -> 2
+ok DXT1 1x1 req 8 -> 1
+ok 3D A8R8G8B8 16x16x64 req 12 -> 7
+ok 3D DXT1 16x16x64 req 12 -> 7
+ok DXT1 256x256 req 4 -> 4
+ok A8R8G8B8 64x64 req 0 -> 1
+[exit 0]
