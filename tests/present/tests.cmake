@@ -1407,7 +1407,7 @@ if(XSPE_GX)
         ${present_t}/gxtev_am3d.lisp)
     list(REMOVE_DUPLICATES present_gxtev_am3d_lisp)
     xspe_eval_test(present_gxtev_am3d ${present_gxtev_am3d_lisp})
-    set_tests_properties(present_gxtev_am3d PROPERTIES LABELS "golden;build:grvrdna_plans")
+    set_tests_properties(present_gxtev_am3d PROPERTIES LABELS "golden;build:rdna_grvplans")
     set(present_gxtev_rsx_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GX} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE}
         ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvrsxpl.lisp
