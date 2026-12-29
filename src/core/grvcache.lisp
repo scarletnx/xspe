@@ -15,15 +15,18 @@
   (export '(define-grv-ra-cache) :core))
 
 (defmacro define-grv-ra-cache (prefix &key regs slots home-lo home-limit mode pos
-                                           load store refuse-reg refuse-slot)
+                                           load store load-slot blend refuse-reg refuse-slot)
   "Define a static-subset LRU register cache and reusable spill-slot allocator under PREFIX:
      <PREFIX>-RA-RESET, <PREFIX>-HOME-OF, <PREFIX>-FORGET-REG, <PREFIX>-SPILL, <PREFIX>-BOUNDARY,
      <PREFIX>-ALLOC, <PREFIX>-TEMP, <PREFIX>-REF, <PREFIX>-UNPIN-RELEASE, <PREFIX>-USE,
      <PREFIX>-VALUE, <PREFIX>-VALUE-OF, <PREFIX>-ARG, <PREFIX>-DEF, <PREFIX>-DEF-POS,
-     <PREFIX>-STORE-VALUE.
+     <PREFIX>-STORE-VALUE, and (when LOAD-SLOT/BLEND are given) <PREFIX>-MASK, <PREFIX>-LIVE-OUT-P,
+     <PREFIX>-BLEND-INTO, <PREFIX>-MOVE-OUT.
    Hooks:
      (LOAD (r y) ...)        load value Y into register R (rematerialize or load from home slot)
      (STORE (r s) ...)       store register R into spill slot S
+     (LOAD-SLOT (r s) ...)   optional: load spill slot S into register R
+     (BLEND (d e th m) ...)  optional: blend D := M ? TH : E in registers
      (REFUSE-REG () ...)     called when no unpinned register is available
      (REFUSE-SLOT () ...)    called when no spill slot is available below HOME-LIMIT."
   (unless (and (integerp regs) (<= 1 regs 255))
@@ -46,7 +49,9 @@
           (slot-end (var "SLOT-END"))
           (age (var "AGE"))
           (rv (gensym "R")) (xv (gensym "X")) (yv (gensym "Y")) (y0v (gensym "Y0"))
-          (kv (gensym "K")) (sv (gensym "S")) (limv (gensym "LIM")) (bestv (gensym "BEST")))
+          (kv (gensym "K")) (sv (gensym "S")) (limv (gensym "LIM")) (bestv (gensym "BEST"))
+          (ov (gensym "O")) (vv (gensym "V")) (srcv (gensym "SRC")) (esv (gensym "ES"))
+          (oldv (gensym "OLD")) (mkv (gensym "MK")))
       `(progn
          (declaim (type (simple-array u16 (,(grv-nodes-cap))) ,home)
                   (type (simple-array u8 (,(grv-nodes-cap))) ,node-reg)
@@ -217,4 +222,45 @@
            (when (= ,mode 1)
              (when (/= (aref ,node-reg ,xv) 0) (,(fun "FORGET-REG") (- (aref ,node-reg ,xv) 1)))
              ,(form store rv `(,(fun "HOME-OF") ,xv)))
-           nil)))))
+           nil)
+
+         ,@(when load-slot
+             `((defun ,(fun "MASK") (,sv)
+                 "Load mask spill slot S into a pinned temporary register."
+                 (declare (type u32 ,sv))
+                 (let ((,rv (,(fun "TEMP"))))
+                   (declare (type u32 ,rv))
+                   ,(form load-slot rv sv)
+                   ,rv))))
+
+         ,@(when (and load-slot blend)
+             `((defun ,(fun "LIVE-OUT-P") (,ov)
+                 "1 when region output O is a θ carry or a γ output read by at least one live use."
+                 (declare (type u32 ,ov))
+                 (if (or (/= (aref *grv-kind* (grv-arg-of ,ov 0)) (grv-kind "gamma"))
+                         (> (aref *grv-p-uses* ,ov) 0))
+                     1 0))
+
+               (defun ,(fun "BLEND-INTO") (,ov ,vv ,esv)
+                 "Blend register V into node O's home slot under mask slot EXEC-SLOT."
+                 (declare (type u32 ,ov ,vv ,esv))
+                 (let ((,oldv (,(fun "TEMP"))) (,mkv (,(fun "MASK") ,esv)))
+                   (declare (type u32 ,oldv ,mkv))
+                   ,(form load-slot oldv `(,(fun "HOME-OF") ,ov))
+                   ,(form blend oldv oldv vv mkv)
+                   (,(fun "STORE-VALUE") ,oldv ,ov)
+                   (,(fun "UNPIN-RELEASE") ,oldv)
+                   (,(fun "UNPIN-RELEASE") ,mkv))
+                 nil)
+
+               (defun ,(fun "MOVE-OUT") (,ov ,srcv ,esv)
+                 "Write SRC to region output O's home slot: direct store on first write, masked blend thereafter."
+                 (declare (type u32 ,ov ,srcv ,esv))
+                 (when (= (,(fun "LIVE-OUT-P") ,ov) 1)
+                   (let ((,vv (,(fun "VALUE") ,srcv)))
+                     (declare (type u32 ,vv))
+                     (if (= (aref ,home ,ov) 0)
+                         (,(fun "STORE-VALUE") ,vv ,ov)
+                         (,(fun "BLEND-INTO") ,ov ,vv ,esv))
+                     (,(fun "UNPIN-RELEASE") ,vv)))
+                 nil)))))))

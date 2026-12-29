@@ -23,13 +23,14 @@
 (defmacro define-grv-walk (prefix &key mode pos pc tmps (tmps-cap 64) (max-carry 64)
                                        node use def refuse move
                                        sched-pure sched-run sched-in sched-out (sched-cap 512)
-                                       gamma-sel-max gamma-sel gamma-vars gamma-then gamma-else gamma-end
+                                       gamma-sel-max gamma-sel-pred gamma-sel gamma-vars gamma-then gamma-else gamma-end
                                        theta-vars theta-enter theta-body theta-pred-save
                                        theta-save theta-restore theta-branch theta-exit theta-extend-hook)
   "Define <PREFIX>-REGION, <PREFIX>-ARM, <PREFIX>-OUTS-WRITE, <PREFIX>-GAMMA, and <PREFIX>-THETA
    for a two-pass linear-order grv back end. Hooks with lambda lists take u32 arguments:
      (MOVE (o src) ...)                     emit register move O := SRC in walk 1
-     (GAMMA-SEL (o p a b) ...)              emit select O := P ? A : B (when GAMMA-SEL-MAX is set)
+     (GAMMA-SEL-PRED (g then else) ...)     optional select/blend predicate (overrides GRV-P-GAMMA-SEL-P)
+     (GAMMA-SEL (o p a b) ...)              emit select O := P ? A : B (when GAMMA-SEL-MAX/PRED is set)
      (GAMMA-THEN (p) ...)                   open structured gamma on predicate P
      (GAMMA-ELSE (p) ...)                   transition from then-arm to else-arm
      (GAMMA-END (p) ...)                    close structured gamma
@@ -145,10 +146,13 @@
                   (,elsev (logand (ash (aref *grv-imm* ,gv) -16) #xFFFF))
                   (,pv (grv-arg-of ,gv 0))
                   (,nvv (aref *grv-rg-nres* ,thenv))
-                  ,@(when gamma-sel-max `((,selv (grv-p-gamma-sel-p ,gv ,gamma-sel-max)))))
-             (declare (type u32 ,thenv ,elsev ,pv ,nvv ,@(when gamma-sel-max `(,selv))))
+                  ,@(when (or gamma-sel-max gamma-sel-pred)
+                      `((,selv ,(if gamma-sel-pred
+                                    (form gamma-sel-pred gv thenv elsev)
+                                    `(grv-p-gamma-sel-p ,gv ,gamma-sel-max))))))
+             (declare (type u32 ,thenv ,elsev ,pv ,nvv ,@(when (or gamma-sel-max gamma-sel-pred) `(,selv))))
              (,use ,pv)
-             ,(if gamma-sel-max
+             ,(if (or gamma-sel-max gamma-sel-pred)
                   `(if (= ,selv 1)
                        (progn
                          (,arm-fn ,thenv)
