@@ -293,12 +293,12 @@ its code is compiled in:
 | `x11_raw_xi2` | unix | the same, XI2's raw events only: RawKeyPress/Release, RawButtonPress/Release, RawMotion |
 | `x11_raw_core` | unix | the same, the core events only: KeyPress/Release, ButtonPress/Release, MotionNotify |
 | `x11_raw_evdev` | Linux, FreeBSD | `x11_raw` focused keyboard and pointer composed at build time with kernel `/dev/input/event*` gamepads (`hid/hidxraw.c`, `unix/evdev.c`) |
-| `x11_raw_hidraw` | Linux | `x11_raw` focused keyboard and pointer composed at build time with raw Linux `/dev/hidraw*` gamepads (`hid/hidxraw.c`, `unix/hidraw.c`) |
+| `x11_raw_hidraw` | Linux | `x11_raw` focused keyboard and pointer composed at build time with raw Linux `/dev/hidraw*` gamepads, and through its event node each one whose hidraw node does not open (`hid/hidxraw.c`, `unix/hidraw.c`, `unix/evdev.c`, below) |
 | `x11_xinput` | unix | the x11_xcb (or x11_xlib) window's XCB connection, XI2's raw events through xcb-xinput (hid/hidxcb.c) |
 | `x11_core` | unix | the x11_xcb (or x11_xlib) window's XCB connection, the core events |
 | `wayland_raw` | unix | the `wayland_raw` / `wayland_raw_iouring` / `wayland_lease` wire socket's `wl_seat`, `wl_keyboard` (evdev keycodes via `hidevdev.h`) and `wl_pointer` with zero `libwayland-client`, `libxkbcommon`, or `libinput` (`hid/hidwlraw.c`, below) |
 | `wayland_raw_evdev` | Linux, FreeBSD | `wayland_raw` focused `wl_seat` keyboard and pointer composed at build time with kernel `/dev/input/event*` gamepads (`hid/hidwlraw.c`, `unix/evdev.c`) |
-| `wayland_raw_hidraw` | Linux | `wayland_raw` focused `wl_seat` keyboard and pointer composed at build time with raw Linux `/dev/hidraw*` gamepads (`hid/hidwlraw.c`, `unix/hidraw.c`) |
+| `wayland_raw_hidraw` | Linux | `wayland_raw` focused `wl_seat` keyboard and pointer composed at build time with raw Linux `/dev/hidraw*` gamepads, and through its event node each one whose hidraw node does not open (`hid/hidwlraw.c`, `unix/hidraw.c`, `unix/evdev.c`, below) |
 | `ainput` | Android app (API 21+) | the activity's AInputQueue drained in the pump; unbuffered dispatch from API 30 (`android/ainput.c`, [docs/android.md](android.md#input)) |
 | `evdev` | rooted Android, Linux, FreeBSD | `/dev/input/event*` (or `--input-dev`), non-blocking reads, CLOCK_MONOTONIC stamps, `--input-grab 1` to grab (`unix/evdev.c`) |
 | `hidraw` | Linux | raw USB/Bluetooth HID devices `/dev/hidraw*` (or `--input-dev`), `HIDIOCGRDESC` report-descriptor parse in C, watched by `io_uring` or `epoll`, zero `libinput` or SDL 3 (`unix/hidraw.c`, below) |
@@ -419,8 +419,23 @@ tools/ctil/resolute/unix/hidraw.c (`XSPE_INPUT_HOST=hidraw`, and pad-only under 
 - **Watch**: when built with `XSPE_WAIT_HOST=io_uring` (`CTIL_WAIT_IO_URING`), arms one-shot `IORING_OP_POLL_ADD`
   requests on a private `io_uring` (`unix/uring.h`) so idle pumps perform zero syscalls; otherwise watches all
   opened descriptors in one non-blocking `epoll_wait(..., 0)` call. `hidraw_fd()` exposes the single watch fd.
+- **A node that doesn't open**: on a usual desktop the hidraw nodes are root's, unless a udev rule names the pad. sysfs
+  shows the device all the same (`/sys/class/hidraw/hidrawN/device`: its report descriptor, name and numbers), so the
+  kit says each such pad once, with its name, the node and the reason. Keyboards and mice are not said.
+- **Then its event node** (`CTIL_HIDRAW_EVDEV`: `x11_raw_hidraw`, `wayland_raw_hidraw`, so also `auto`): `hidraw.c` hands
+  the pad to `unix/evdev.c`, asked of each device when the kit opens them. A pad whose hidraw node opens stays there.
+  - The event node is one of the same HID device's input devices in sysfs, and `evdev.c` looks for none itself, so no pad
+    is read twice. Of those input devices the pad is the one with a pad's or a joystick's first button and an axis, which
+    is no motion sensor. The touchpad and the keyboard of the same device have no such button.
+  - Both kinds share one count of slots, in the order of the hidraw numbers. A pad of which neither node opens takes none.
+  - The kernel's hid-input numbers a plain pad's buttons as the device does (button 3 is `BTN_C`) and leaves the right
+    stick on Z and Rz [LINUX-HIDINPUT]. So the report descriptor says what each code is, and the pad has the same buttons
+    and axes through both nodes. A driver of the pad's own names them by place [LINUX-GAMEPAD], and is read so.
+  - A pad that no hidraw node shows (the `xpad` driver's) is not read here: `x11_raw_evdev` or `wayland_raw_evdev` does.
+  - The devices are looked for once, at the first poll: a pad plugged in later is not read, through either node.
 - **Tests**: `hid_linux_hidraw_epoll`, `hid_linux_hidraw_pads`, and `hid_linux_hidraw_iouring`
-  (`tests/lib/hidlinux.c`).
+  (`tests/lib/hidlinux.c`). `hid_linux_padnode` (`tests/lib/padnode.c`) gives both files a folder of devices, some with
+  nodes that don't open: a path of `--input-dev` that ends in `/` stands in for the root there.
 
 ### The dos back end
 

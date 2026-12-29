@@ -25,7 +25,7 @@ set(xmb_windows win32 win_raw rawinput_xinput_dll
 set(xmb_windows_builder "win/winport.c" "-static|-lws2_32")
 
 set(xmb_linux_x11 unix x11_raw x11_raw_hidraw
-    "unix/unix.c|unix/media.c|screen/screen.c|window/winxraw.c|hid/hidxraw.c|unix/hidraw.c"
+    "unix/unix.c|unix/media.c|screen/screen.c|window/winxraw.c|hid/hidxraw.c|unix/hidraw.c|unix/evdev.c"
     "CTIL_WINDOW_X11|CTIL_WINDOW_X11_RAW|KIT_MODEL_WINDOW_DYNAMIC=1|CTIL_XRAW_INPUT|CTIL_XRAW_XI2|CTIL_HIDRAW_PADS_ONLY"
     "-lm|-pthread")
 set(xmb_linux_x11_builder "" "-lm|-pthread")
@@ -37,7 +37,7 @@ set(xmb_linux_x11_evdev unix x11_raw x11_raw_evdev
 set(xmb_linux_x11_evdev_builder "" "-lm|-pthread")
 
 set(xmb_linux_wayland unix wayland_raw wayland_raw_hidraw
-    "unix/unix.c|unix/media.c|screen/screen.c|window/winwlraw.c|hid/hidwlraw.c|unix/hidraw.c"
+    "unix/unix.c|unix/media.c|screen/screen.c|window/winwlraw.c|hid/hidwlraw.c|unix/hidraw.c|unix/evdev.c"
     "CTIL_WINDOW_WAYLAND|CTIL_WINDOW_WAYLAND_RAW|CTIL_WLRAW_INPUT|CTIL_HIDRAW_PADS_ONLY"
     "-lm|-pthread")
 set(xmb_linux_wayland_builder "" "-lm|-pthread")

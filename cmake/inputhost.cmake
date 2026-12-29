@@ -3,6 +3,8 @@
 # docs/hid.md, "Back ends"), for the kit and for tests/cmake/input_hosts.cmake
 #   CTIL_INPUT_<HOST>    its own
 #   CTIL_INPUT_EXTERN    a back end in a file of its own: hid.c's none functions are left out. none has no file
+#   CTIL_HIDRAW_EVDEV    x11_raw_hidraw, wayland_raw_hidraw: a pad whose hidraw node doesn't open is read through its event
+#                        node (unix/hidraw.c, unix/evdev.c)
 #   CTIL_INPUT_RAWINPUT  every host whose name begins with rawinput: the keyboard and the mouse are hidraw.c's, whatever has
 #                        the pads, and win_raw's window registers them and passes WM_INPUT on for this switch (winwin.c)
 function(xspe_input_defs out host)
@@ -13,6 +15,9 @@ function(xspe_input_defs out host)
     endif()
     if(host MATCHES "^rawinput")
         list(APPEND defs CTIL_INPUT_RAWINPUT)
+    endif()
+    if(host MATCHES "_raw_hidraw$")
+        list(APPEND defs CTIL_HIDRAW_EVDEV)
     endif()
     if(host MATCHES "^cocoa")
         list(APPEND defs CTIL_COCOA_INPUT)
