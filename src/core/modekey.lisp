@@ -58,8 +58,9 @@
         (loop for k from 0 to n
               do (let ((found (place masks k 0))) (when found (return found)))))))
 
-  (defun mode-key-terms (part shift)
-    "((term . turned) ...): the ways to take PART's bits, shifted by SHIFT; TURNED is what the start's values leave in the term"
+  (defun mode-key-terms (part shift bits)
+    "((term . turned) ...): the ways to take PART's bits, shifted by SHIFT, below 2^BITS; TURNED is what the start's values
+     leave in the term"
     (destructuring-bind (slot width care const start) part
       (let* ((x `(:slot ,slot)) (all (1- (ash 1 width))) (out nil))
         (flet ((add (form left)
@@ -68,7 +69,7 @@
           (when (/= (logand start care) 0) (add `(logand (lognot ,x) ,care) (logandc2 care start)))
           ;; a bit that is constant may stay: the whole's LOGXOR takes it out
           (let ((wide (logior care const)))
-            (when (and (/= wide care) (or (= shift 0) (= (ash (ash wide shift) (- shift)) wide)))
+            (when (and (/= wide care) (= (ash (ash wide shift) (- shift)) wide) (= (ash wide (- shift bits)) 0))
               (add (if (= wide all) x `(logand ,x ,wide)) (logand start wide)))))
         (nreverse out))))
 
@@ -81,9 +82,9 @@
              (forms (parts)
                (loop for shifts in (mode-key-shifts (mapcar #'third parts) bits)
                      for places = (mapcar (lambda (p s) (list (first p) (third p) s)) parts shifts)
-                     append (loop for terms in (products (mapcar #'mode-key-terms parts shifts))
-                                  for whole = (reduce (lambda (a b) (list 'logior a b)) (mapcar #'car terms))
-                                  for left = (reduce #'logxor (mapcar #'cdr terms))
+                     append (loop for terms in (products (mapcar (lambda (p s) (mode-key-terms p s bits)) parts shifts))
+                                  for whole = (if terms (reduce (lambda (a b) (list 'logior a b)) (mapcar #'car terms)) 0)
+                                  for left = (reduce #'logior (mapcar #'cdr terms)) ; as the terms are joined
                                   collect (cons (if (= left 0) whole `(logxor ,whole ,left)) places))))
              (runs (part)
                (destructuring-bind (slot width care const start) part
