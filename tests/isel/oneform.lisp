@@ -18,8 +18,9 @@
           (mapcan #'one-ops (cddddr p)))))
 
 (defun one-show (what &rest plans)
-  (let* ((writes (loop for p in plans for n from 1 collect (cons (list :gpr n) p)))
-         (costs (mapcar (lambda (p) (if *plan-cost* (funcall *plan-cost* p :i64) 0)) plans))
+  "PLANS: each a register's, or (place . plan)"
+  (let* ((writes (loop for p in plans for n from 1 collect (if (consp (car p)) p (cons (list :gpr n) p))))
+         (costs (mapcar (lambda (w) (if *plan-cost* (funcall *plan-cost* (cdr w) :i64) 0)) writes))
          (cost (variant-writes-cost costs writes)))
     (multiple-value-bind (c new) (writes-one-form cost costs writes)
       (format t "~A: ~:[as given~;cheaper~]~{, ~{~(~A~)~^ of ~}~}~%" what (< c cost)
@@ -34,6 +35,10 @@
   (with-isel-host ((isel-host :x86))
     ;; bit 31 of the difference is the same in both
     (one-show "the result and its sign" sub32 (one-sign sub64))
+    ;; a slot that the pair does not name (a float's status), read and written: the write says how wide it is
+    (let ((kept '(:leaf (:slot kept))))
+      (one-show "a slot and its sign" (cons '(:slot kept 32) (one-op2 'isa.x86::sub.r/m32.r32 kept (one-reg 6)))
+                (one-sign (one-op2 'isa.x86::sub.r/m64.r64 kept (one-reg 6)))))
     ;; all 64 bits of the difference are written: a 32-bit SUB is another value
     (one-show "a result of 64 bits beside one of 32" sub32 sub64)
     ;; one immediate, written two ways: -(imm + 1), and the complement of imm
@@ -53,4 +58,11 @@
       (one-show "a sum and a difference" (one-op2 'isa.x86::add.r/m64.r64 (one-reg 5) (one-reg 6))
                 (one-op2 'isa.x86::sub.r/m64.r64 (one-reg 5) (one-reg 6)))
       (format t "questions to the prover: ~D~%" asked)
-      (setf (fdefinition 'prove-same) prove))))
+      (setf (fdefinition 'prove-same) prove))
+    ;; a slot that the question gives no width for is refused before any work: the form, whose every part is used
+    ;; twice, 12 deep, holds no call to put a variable for, and is not walked as a tree to see that
+    (let ((x '(:slot unnamed)) (looks 0) (pure (fdefinition 'pure-call-term-p)))
+      (dotimes (k 12) (setq x `(logxor (wrap 64 (+ ,x ,k)) (ash ,x -1))))
+      (setf (fdefinition 'pure-call-term-p) (lambda (y) (incf looks) (funcall pure y)))
+      (format t "~(~S~), ~:[a look at every use~;a look at each part~]~%" (prove-same x '(:reg 5)) (< looks 1000))
+      (setf (fdefinition 'pure-call-term-p) pure))))
