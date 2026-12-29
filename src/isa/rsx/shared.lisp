@@ -15,7 +15,9 @@
 ;;;;     that an SPU has just written beside one that the RSX has drawn over since.
 ;;;;
 ;;;; Any thread notes (an SPU's transfers, src/isa/spu/mfc.lisp); only the RSX's asks. A note is made after the bytes,
-;;;; and a line's is taken away before they are read, so a line that is written meanwhile is found the next time.
+;;;; and a line's is taken away before they are read, so a line that is written meanwhile is found the next time. That
+;;;; holds only while each side's accesses stay in that order for the other (ORDER-ACCESSES): the writer's bytes, their
+;;;; line, the piece, *SHARED-NOTED*; and the asker's way back, each note gone before what it stands for is read.
 
 (in-package :isa.rsx)
 
@@ -104,6 +106,7 @@
       (let ((slot (aref *shared-slot* i)))
         (declare (type u32 slot))
         (unless (= slot 0)
+          (order-accesses :ss)
           (let ((at (max ea (ash i 16))) (end (min (+ (ash i 16) 65535) (+ ea (- bytes 1)))))
             (declare (type u32 at end))
             (if get
@@ -111,6 +114,7 @@
                   (loop for line of-type u32 from (ash at -7) to (ash end -7)
                         do (unless (= (aref *shared-drawn* (shared-line-of slot (ash line 7))) 0)
                              (setf (aref *shared-read* i) 1)
+                             (order-accesses :ss)
                              (setq *shared-news* 1)
                              (return))))
                 (progn
@@ -120,7 +124,9 @@
                              (setf (aref *shared-line* k) 1)
                              (when (and (>= (ash line 7) at) (<= (+ (ash line 7) 127) end))
                                (setf (aref *shared-drawn* k) 0 (aref *shared-whole* i) 0))))
+                  (order-accesses :ss)
                   (setf (aref *shared-wrote* i) 1)
+                  (order-accesses :ss)
                   (setq *shared-noted* 1))))))))
   nil)
 
@@ -128,8 +134,10 @@
   "1 when a line, any, was noted since this was last asked with KEY, a surface's; a draw asks for each of its surfaces
    and textures, and nearly always nothing is new"
   (declare (type u64 key))
+  (order-accesses :ll)                  ; after the label that says that the SPU is done
   (when (/= *shared-noted* 0)
-    (setq *shared-noted* 0 *shared-turn* (wrap 32 (+ *shared-turn* 1))))
+    (setq *shared-noted* 0 *shared-turn* (wrap 32 (+ *shared-turn* 1)))
+    (order-accesses :sl))
   (let ((i (logand 255 (logxor key (ash key -8) (ash key -19) (ash key -32)))))
     (declare (type u32 i))
     (if (and (= (aref *shared-keys* i) key) (= (aref *shared-turns* i) *shared-turn*))
@@ -138,7 +146,7 @@
 
 (defun rsx-shared-news ()
   "1 when an SPU has read a piece for the first time since this was last asked"
-  (if (= *shared-news* 0) 0 (progn (setq *shared-news* 0) 1)))
+  (if (= *shared-news* 0) 0 (progn (setq *shared-news* 0) (order-accesses :sl) 1)))
 
 (defun rsx-shared-read-p (ea bytes)
   "1 when an SPU has read in some piece of the BYTES at EA what the RSX drew there"
@@ -170,9 +178,13 @@
     (declare (type u32 n from to))
     (setq *shared-used* 0)
     (do-shared-pieces (i ea (max bytes 1))
-      (setf (aref *shared-took* i) (aref *shared-wrote* i))
-      (unless (= (aref *shared-wrote* i) 0)
+      ;; read once: a line that is noted between two reads would be taken, and nobody told
+      (let ((wrote (aref *shared-wrote* i)))
+        (declare (type u8 wrote))
+        (setf (aref *shared-took* i) wrote))
+      (unless (= (aref *shared-took* i) 0)
         (setf (aref *shared-wrote* i) 0)
+        (order-accesses :sl)
         (let ((slot (aref *shared-slot* i)) (line (ash i 9)) (left 0))
           (declare (type u32 slot line) (type u8 left))
           (dotimes (k +rsx-shared-lines+)
@@ -184,6 +196,7 @@
                     (setq new 0 left 1)))      ; another surface's, which shares the piece
               (setf (aref *shared-taken* at) new)))
           (unless (= left 0) (setf (aref *shared-wrote* i) 1)))))
+    (unless (= n 0) (order-accesses :ll :sl)) ; and now the bytes
     n))
 
 (defun rsx-shared-taken-p (ea)

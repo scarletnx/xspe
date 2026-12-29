@@ -98,6 +98,10 @@
       :type (simple-array (unsigned-byte 32) (,rt-cap)))
      (target-new (make-array ,rt-cap :element-type '(unsigned-byte 8) :initial-element 0)
       :type (simple-array (unsigned-byte 8) (,rt-cap)))
+     ;; the machine's own word on the surface that was last drawn there, 0 for none: the RSX's offset of it + 1, which
+     ;; tells its tile region (src/sys/ps3/present.lisp)
+     (target-offset (make-array ,rt-cap :element-type '(unsigned-byte 32) :initial-element 0)
+      :type (simple-array (unsigned-byte 32) (,rt-cap)))
      (target-ht (make-array ,rt-ht-cap :element-type '(unsigned-byte 32) :initial-element ,rt-cap)
       :type (simple-array (unsigned-byte 32) (,rt-ht-cap)))
      (target-img-ht (make-array ,rt-ht-cap :element-type '(unsigned-byte 32) :initial-element ,rt-cap)

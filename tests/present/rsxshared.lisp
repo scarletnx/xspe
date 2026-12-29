@@ -157,13 +157,24 @@
       step-17
       ,@(into :local #x180000) ,@(drawn :main #x8028000) ,@*copied*
       step-18
-      (:jump step-18))))
+      ;; 19: two surfaces side by side in the first region, whose 64 KiB in the middle has tiles of both; and again, the
+      ;; other one drawn first
+      ,@(into :main #x200000) ,@(drawn :local #x100000) ,@(cleared :main #x228000) ,@*notice*
+      step-19
+      ,@(into :main #x228000) ,@(drawn :local #x100000) ,@(cleared :main #x200000) ,@*notice*
+      step-20
+      ;; 21: a surface that is the last of the presenter's, and an earlier one is forgotten before the notice
+      ,@(into :main #x214000) ,@(drawn :local #x100000)
+      step-21
+      ,@*notice*
+      step-22
+      (:jump step-22))))
 
 (define-words *stream* (rsx-assemble #x1000 *shared-source*))
 (define-words *fragment-programs* (shared-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *shared-steps* (let ((labels (rsx-assemble-labels #x1000 *shared-source*)))
-                        (loop for k from 1 to 18
+                        (loop for k from 1 to 22
                               collect (cdr (assoc (format nil "STEP-~D" k) labels
                                                   :key #'symbol-name :test #'string=)))))
 
@@ -325,6 +336,17 @@
     (put-picture second 2)
     (shared-run 18)
     (say-right "a texture there" copy 2 0 0 0)
+    (setq *in-tiles* 1)
+    (shared-run 19)
+    (say-right "two side by side in tiles, the first" tiled 1 0 0 0)
+    (say-right "the second" second 1 0 #xFFFFFFFF #xFF010203)
+    (shared-run 20)
+    (say-right "again, the first" tiled 1 0 #xFFFFFFFF #xFF010203)
+    (say-right "the second" second 1 0 0 0)
+    (shared-run 21)
+    (present-target-forget *present* (+ +vram+ +seen+))
+    (shared-run 22)
+    (say-right "drawn into tiles, and another surface forgotten" (+ tiled #x14000) 1 0 0 0)
     (host-write-string "given ") (host-write-udec *rsx-owed-given*)
     (host-write-string ", of them read by no SPU ") (host-write-udec *rsx-owed-unread*)
     (host-write-string ", refused ") (host-write-udec *rsx-owed-refused*)

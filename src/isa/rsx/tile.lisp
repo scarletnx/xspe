@@ -48,9 +48,9 @@
 
 (defun rsx-tile-factor (tiles)
   "a pitch of TILES tiles without its odd prime, of which a pitch has one at most (a power of two is its own) -> 0 for a
-   pitch that the RSX has not"
+   pitch that the RSX has not: 256 tiles, 64 KiB, is the widest"
   (declare (type u32 tiles))
-  (cond ((= tiles 0) 0)
+  (cond ((or (= tiles 0) (> tiles 256)) 0)
         ((= (logand tiles (- tiles 1)) 0) tiles)
         (t (let ((odd tiles))
              (declare (type u32 odd))
@@ -58,7 +58,8 @@
              (if (or (= odd 3) (= odd 5) (= odd 7) (= odd 11) (= odd 13)) (truncate tiles odd) 0)))))
 
 ;; a region's four words in RSX-TILES: its first byte (an offset in its location), its bytes, its pitch in tiles,
-;; and factor | bank << 8 | location << 16 | in effect << 17
+;; and factor | bank << 8 | location << 16 | in effect << 17. A factor above 4 is as good as 4 to RSX-TILE-OFFSET, and
+;; the widest pitch's own, 256, would be the bank's bit
 (defmacro rsx-tile-word (rsx i k) `(aref (rsx-tiles ,rsx) (+ (* 4 ,i) ,k)))
 
 (defun rsx-tile-set (rsx i location offset size pitch bank)
@@ -69,7 +70,7 @@
     (setf (rsx-tile-word rsx i 0) offset
           (rsx-tile-word rsx i 1) size
           (rsx-tile-word rsx i 2) (ash pitch -8)
-          (rsx-tile-word rsx i 3) (logior (rsx-tile-factor (ash pitch -8)) (ash (logand bank 3) 8)
+          (rsx-tile-word rsx i 3) (logior (min 4 (rsx-tile-factor (ash pitch -8))) (ash (logand bank 3) 8)
                                           (ash (logand location 1) 16) (logand (rsx-tile-word rsx i 3) #x20000))))
   nil)
 
@@ -111,13 +112,17 @@
 (defun rsx-tile-span (rsx tile ea bytes)
   "the memory that holds the BYTES that the RSX counts from EA on in region TILE - 1: its first address | its bytes <<
    32. A row of tiles has 64 rows, and the memory goes by four tiles of 16 KiB. A region whose size is no whole number of
-   rows of tiles has bytes of its last row after its end"
+   rows of tiles has bytes of its last row after its end. An EA outside the region is where it is (RSX-TILE-EA)"
   (declare (type rsx rsx) (type u32 tile ea bytes))
   (let* ((i (- tile 1)) (base (rsx-io rsx (rsx-tile-word rsx i 0))) (tiles (* 64 256 (rsx-tile-word rsx i 2)))
-         (at (- ea base)) (from (logand (* tiles (floor at tiles)) #xFFFF0000))
-         (end (logand (+ (* tiles (ceiling (+ at bytes) tiles)) #xFFFF) #xFFFF0000)))
-    (declare (type u32 i base tiles at from end))
-    (logior (wrap 32 (+ base from)) (ash (- end from) 32))))
+         (at (wrap 32 (- ea base))))
+    (declare (type u32 i base tiles at))
+    (if (or (= bytes 0) (= tiles 0) (>= at (rsx-tile-word rsx i 1)))
+        (logior ea (ash bytes 32))
+        (let ((from (logand (* tiles (floor at tiles)) #xFFFF0000))
+              (end (logand (+ (* tiles (ceiling (+ at bytes) tiles)) #xFFFF) #xFFFF0000)))
+          (declare (type u32 from end))
+          (logior (wrap 32 (+ base from)) (ash (- end from) 32))))))
 
 (defun rsx-tile-shape (rsx tile)
   "what tells region TILE - 1 from another: a texture's memory stays the same while its region changes"
