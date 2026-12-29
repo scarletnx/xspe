@@ -2488,10 +2488,10 @@
                                       (format nil "the map but as trees, of ~D host operations where ~D have room"
                                               tree (floor +rec-insn-max-bytes+ 4)))))))))
 
-  (defun rec-say-unfit (insn variants)
-    "print REC-UNFIT-LINE where the emitters are generated -> does a variant fit?"
+  (defun rec-say-unfit (insn variants &optional (say (lambda (line) (format t "~A~%" line))))
+    "SAY (print) REC-UNFIT-LINE where the emitters are generated -> does a variant fit?"
     (let ((line (rec-unfit-line insn variants)))
-      (when line (format t "~A~%" line))
+      (when line (funcall say line))
       (and variants (null line))))
 
   (defun variant-ops (writes)

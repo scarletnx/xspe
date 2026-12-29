@@ -1571,6 +1571,15 @@ endif()
 xspe_eval_test(rec_unfit ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_t}/unfit.lisp)
+# what a kept expansion of the emitters tells the build, the same as one made anew (keptemit.lisp)
+set(rec_keptemit_lisp ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
+    ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
+    ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/guest.lisp ${rec_t}/keptemit.lisp)
+xspe_dedup_inputs(rec_keptemit_lisp)
+add_test(NAME rec_keptemit COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_keptemit.rsp "-DINPUT=${rec_keptemit_lisp}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/keptemit
+    -P ${rec_t}/keptemit.cmake)
+set_property(GLOBAL PROPERTY xspe_input_rec_keptemit "${rec_keptemit_lisp}")
 # a variant past the scratch registers and the pool through the state's spill area
 xspe_eval_test(rec_spill ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp

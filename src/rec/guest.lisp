@@ -159,13 +159,55 @@
         (let ((body (walk (cons 'progn (isel::insn-canon insn)))))
           (and found body)))))
 
-  (defun rec-guest-emitters (guest isa prefix plans &optional native-p step)
-    "GUEST's emitters from PLANS ((name variant...) ...): (values the
+  (defun rec-emitter-variants (isa name variants fits-p)
+    "VARIANTS of ISA's instruction NAME as its emitter is written from them (FITS-P: FITS-ON's)"
+    ;; the guards of a variant that has very many, as the few cases they leave out
+    (let ((fields (insn-fields (find-insn isa name))))
+      (setq variants (mapcar (lambda (v) (list* (first v) (guards-worked-out (second v) fields) (cddr v))) variants)))
+    ;; variants none of which fits: taken apart on their static choices, which may fit (VARIANTS-STATIC-SPLIT)
+    (when (and variants (notany fits-p variants))
+      (setq variants (variants-static-split variants)))
+    ;; and one that fits through the spill area alone, where its parts need none
+    (let ((isel::*prove-isa* isa)) (variants-split-spilled variants)))
+
+  (defun rec-post-baseline-names (guest isa plans)
+    "the instructions of PLANS whose fitting variants all require post-baseline CPU features"
+    (let* ((context (guest-context guest))
+           (*rec-gen-spill-slots* (rec-spill-slots (getf context :state)))
+           (*rec-gen-vec-files* (getf context :vec-files))
+           (*writes-order-memo* (make-hash-table :test 'eq))
+           (*writes-pool-memo* (make-hash-table :test 'eq))
+           (*variant-share-base-memo* (make-hash-table :test 'eq))
+           (fits-p (fits-on isa)))
+      (loop for (name . variants) in plans
+            for fit = (and variants (not (rec-insn-order (find-insn isa name)))
+                           (remove-if-not fits-p (rec-emitter-variants isa name variants fits-p)))
+            when (and fit (every (lambda (v) (/= (host-variant-feature-mask v) 0)) fit))
+              collect name)))
+
+  (defun rec-emitters-inputs (guest isa plans)
+    "what the expansion of DEFINE-REC-EMITTERS follows from beside its arguments and the files: (PLANS baseline
+     variable...). The baseline: ((name variant...) ...), an AOT build's proved variants for a CPU without the features
+     that PLANS need. Their search is not the cached body's (DEFMACRO-CACHED); which instructions need one is kept"
+    (let ((inputs (list plans *rec-statics* *rec-note-slots* *rec-weakening-tests* *rec-gen-store-watch*
+                        *rec-gen-held-temps* *rec-mode-p*)))
+      (list* plans
+             (when (and (member :cbc-native (core::build-features))
+                        (fboundp 'host-baseline-variants) (fboundp 'host-variant-feature-mask))
+               (loop for name in (first (core:cached-input-eval
+                                         (core::worker-print (list "rec-post-baseline:v1" guest isa inputs))
+                                         (lambda () (list (rec-post-baseline-names guest isa plans)))))
+                     collect (cons name (host-baseline-variants isa name))))
+             (rest inputs))))
+
+  (defun rec-guest-emitters (guest isa prefix plans &optional native-p step baseline)
+    "GUEST's emitters from PLANS ((name variant...) ...), BASELINE's (REC-EMITTERS-INPUTS) after them: (values the
      definitions, the native dispatch's cases, the names covered, with
      NATIVE-P the cases of the guards' test, the cold-exact fallback cases,
-     and the guest's chain FP mode word). STEP: *REC-GEN-STEP*"
+     and the guest's chain FP mode word). STEP: *REC-GEN-STEP*. The definitions begin with what the build is told
+     (an instruction no variant of which fits, the weakenings taken), so that a kept expansion tells it too"
     (let* ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil) (tests nil)
-           (cold-cases nil) (mode-counts nil)
+           (told nil) (core::*weakenings-noted* nil) (cold-cases nil) (mode-counts nil)
            (contract-slots
              (let ((out nil))
                (dolist (x plans out)
@@ -186,21 +228,11 @@
            (fits-p (fits-on isa)))
       (dolist (x (remove-if (lambda (x) (rec-insn-order (find-insn isa (first x)))) plans))
         (destructuring-bind (name &rest variants) x
-          ;; the guards of a variant that has very many, as the few cases they leave out
-          (let ((fields (insn-fields (find-insn isa name))))
-            (setq variants (mapcar (lambda (v) (list* (first v) (guards-worked-out (second v) fields) (cddr v))) variants)))
-          ;; variants none of which fits: taken apart on their static choices, which may fit (VARIANTS-STATIC-SPLIT)
-          (when (and variants (notany fits-p variants))
-            (setq variants (variants-static-split variants)))
-          ;; and one that fits through the spill area alone, where its parts need none
-          (setq variants (let ((isel::*prove-isa* isa)) (variants-split-spilled variants)))
-          ;; when an AOT build's fitting variants all require post-baseline CPU features, append proved baseline fallbacks
-          (when (and variants (fboundp 'host-baseline-variants) (fboundp 'host-variant-feature-mask))
-            (let ((fit (remove-if-not fits-p variants)))
-              (when (and fit (every (lambda (v) (/= (host-variant-feature-mask v) 0)) fit))
-                (let ((fb (remove-if-not (lambda (v) (and (funcall fits-p v) (= (host-variant-feature-mask v) 0)))
-                                         (host-baseline-variants isa name))))
-                  (when fb (setq variants (append variants fb)))))))
+          (setq variants (rec-emitter-variants isa name variants fits-p))
+          ;; an AOT build's proved fallbacks, where the fitting variants all require post-baseline CPU features
+          (let ((fb (remove-if-not (lambda (v) (and (funcall fits-p v) (= (host-variant-feature-mask v) 0)))
+                                   (cdr (assoc name baseline)))))
+            (when fb (setq variants (append variants fb))))
           ;; tally non-reset host FP modes named by fitting variants (chain mode = most common)
           (dolist (v variants)
             (when (funcall fits-p v)
@@ -209,7 +241,8 @@
                   (let ((e (assoc w mode-counts)))
                     (if e (incf (cdr e)) (push (cons w 1) mode-counts)))))))
           ;; one that isel covers and the map cannot hold says so, with the numbers
-          (when (rec-say-unfit (find-insn isa name) variants)
+          (when (rec-say-unfit (find-insn isa name) variants
+                               (lambda (line) (push `(format t "~A~%" ,line) told)))
             (let ((insn (find-insn isa name))
                   (fn (rec-guest-name prefix (format nil "NATIVE/~A" (symbol-name name)))))
               (push (rec-guest-slots (gen-emitter fn insn variants) state) defs)
@@ -245,7 +278,10 @@
       (let ((chain-fp-word +rec-fp-reset+))
         (when mode-counts
           (setq chain-fp-word (car (first (sort mode-counts #'> :key #'cdr)))))
-        (values (nreverse defs) (sort cases #'< :key #'car) (reverse names)
+        (dolist (name core::*weakenings-noted*) (push `(core::note-weakening ',name) told))
+        (setq defs (nreverse defs))
+        (when told (push `(eval-when (:compile-toplevel :load-toplevel :execute) ,@(reverse told)) defs))
+        (values defs (sort cases #'< :key #'car) (reverse names)
                 (sort tests #'< :key #'car) (sort cold-cases #'< :key #'car) chain-fp-word))))
 
   (defun rec-flush-tcold-defun (fn cold-exact ib)
@@ -600,7 +636,8 @@
                     mask (1- (ash 1 w)))))))
       (and slot st-slot (/= mask 0) (list slot st-slot mask))))
 
-  (defmacro define-rec-emitters (guest &key isa prefix decode plans step native-p of mode note-slots)
+  (core:defmacro-cached define-rec-emitters "rec-emitters:v1"
+      (guest &key isa prefix decode plans step native-p of mode note-slots)
     "GUEST's emitter context and emitters alone (P-begin, P-native,
      P-native/NAME, P-covered-names; the file's header): what a test that
      writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
@@ -613,6 +650,8 @@
      sets on the state (DEFINE-REC-SETS-GUEST, which gives the plist). MODE:
      the blocks' keys hold the guest's mode (merge.lisp); without it the plans
      are the start mode's alone"
+    (:keyed (inputs (let ((*rec-mode-p* mode))
+                      (rec-emitters-inputs guest isa (if mode (eval plans) (start-mode-plans isa (eval plans)))))))
     (let* ((c (guest-context guest))
            (*rec-mode-p* mode)
            (state (getf c :state))
@@ -633,7 +672,7 @@
                                *rec-statics*))
             (*rec-note-slots* (union note-slots (union (getf of :note-slots) *rec-note-slots*))))
         (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
-            (rec-guest-emitters guest isa prefix (if mode (eval plans) (start-mode-plans isa (eval plans))) native-p step)
+            (rec-guest-emitters guest isa prefix (first inputs) native-p step (second inputs))
           `(progn
              ,@(when (and pred (null of))
                  `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
@@ -2945,10 +2984,11 @@
                             (setq m (logior m (if f (ash (1- (ash 1 (third f))) (second f)) mask)))))
                         (list c (if (zerop m) mask m)))))))
 
-(defmacro define-rec-sets-guest (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted
-                                       (chain nil))
+(core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v1"
+    (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted (chain nil))
   "derive from GUEST's DEFCONTROL :sets, DEFPREDICATE and bodies the emitters, block.lisp's hooks and the run of one
    block (above)"
+  (:keyed (idioms (and (boundp '*rec-guest-idiom*) (symbol-value '*rec-guest-idiom*))))
   (let* ((context (guest-context guest)) (state (getf context :state)) (pkg (symbol-package state))
          (ctrl (find-control state)) (sets (core::control-sets state)) (aw (getf ctrl :addr-width))
          (field (first (getf ctrl :sets))) (lead (or (find t sets :key (lambda (s) (getf (cdr s) :carried t))) (first sets)))
@@ -3007,9 +3047,9 @@
                               (nreverse al)))
                (mode-slot-mask (logior mode-mask (or (cdr (assoc mode-slot carry-masks)) 0)))
                (extra-carry-masks (remove mode-slot carry-masks :key #'car))
-               (set-idioms (when (and chain (boundp '*rec-guest-idiom*))
+               (set-idioms (when chain
                              (loop for s in sets
-                                   for hit = (assoc (first s) *rec-guest-idiom*)
+                                   for hit = (assoc (first s) idioms)
                                    when hit collect (list (key-of s :code) (intern (format nil "~A-TRY-EMIT" (cdr hit)) :rec))))))
           `(progn
              (declaim (type u32 ,mode ,cond-now ,count-i ,block-n) (type u8 ,last-native)
