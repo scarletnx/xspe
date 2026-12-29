@@ -9,8 +9,8 @@
 
 (in-package :sys.ps3.rec)
 
-(defun ps3-rec-options (ppu spu lockstep)
-  (declare (type u8 ppu spu lockstep) (ignore ppu spu lockstep))
+(defun ps3-rec-options (ppu spu lockstep mode-check)
+  (declare (type u8 ppu spu lockstep mode-check) (ignore ppu spu lockstep mode-check))
   nil)
 ;; 1 when the build has the recompiler
 (defun ps3-rec-built () 0)

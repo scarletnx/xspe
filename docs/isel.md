@@ -887,8 +887,8 @@ after its field tests. The emitter tests the field when the instruction runs
 and the interpreter takes it where the field differs (docs/rec.md). The
 proof runs on the folded effects; the samples start from the reset state,
 whose field must hold the seed (`verify-guest-variant` stops with both
-values when it does not). This is Liz's reading (a) of the seeds: a test
-per instruction.
+values when it does not). This is Liz's reading (a) of the seeds, a test
+per instruction, and it holds for a guest without the declaration below.
 
 A guest whose code changes such a field says so in `deffloat-mode`'s
 `:depends`: for each of the build's modes, the bits of those registers that a
@@ -899,8 +899,8 @@ holds constant, which the register's own description names (`defregs`,
 `:keep`). What reads a field of these registers is planned at each of its
 values, one field changed at a time (`every-seed-value`): each variant has
 the guard of its value, and a block takes those of the mode it was translated
-in (docs/rec.md, "A mode in a block's key"). A field that plans read and the
-declaration leaves out is an error.
+in (docs/rec.md, "A mode in a block's key"), whose code then has no test of
+it. A field that plans read and the declaration leaves out is an error.
 
 **A declared space.** A guest's `(wmem-read n a)` (the wide space) and
 `(smem-read n a BITS)` (a space of 2^BITS bytes in the state) become the
