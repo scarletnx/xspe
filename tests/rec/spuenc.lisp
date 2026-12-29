@@ -90,6 +90,12 @@
                     (t (list op))))
             ops)))
 
+;; a variant with a check of its result (isel's :trap): the test of the lanes after its plans and the jump to the block's
+;; cold end; one in the guest's float mode, or one of the reset mode that reads it: the mode loaded before them, where the
+;; code before it ran in another
+(defvar *trap-forms* '(isa.x86::vptest.xmm.xmm/m128 isa.x86::ptest.xmm.xmm/m128 isa.x86::test.r/m32.r32 isa.x86::jne.rel32))
+(defvar *mode-forms* '(isa.x86::ldmxcsr.m32 isa.x86::vldmxcsr.m32))
+
 ;; a seeded variant's way to the interpreter when its seed does not hold (the doubles' rounding modes: gen.lisp,
 ;; SEEDED-EMIT), after its plans
 (defvar *seed-forms* '(isa.x86::jmp.rel32 isa.x86::push.r64 isa.x86::pop.r64 isa.x86::mov.r64.imm64
@@ -99,12 +105,17 @@
 (defun check-plan (name forms)
   "are FORMS NAME's plans' forms in order, with only moves between (some of
    them, with a static choice; a seeded variant: its seed's test and jump
-   first, its interpreter's way after)?"
+   first, its interpreter's way after; one with a check: the check's test and
+   jump after them; one that the host's float mode bears on: the mode's load first)?"
   (let* ((want (mapcar #'word-name (plan-forms name)))
          (got (mapcar (lambda (f) (cons (word-name (first f)) (fourth f))) forms))
          (has-call (find :call (third (second (assoc name *tilings*))) :key #'caar))
          (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*)))))
-         (seeded (some #'isel::seed-guard-p (second (second (assoc name *tilings*))))))
+         (seeded (some #'isel::seed-guard-p (second (second (assoc name *tilings*)))))
+         (trap (variant-traps-p (second (assoc name *tilings*))))
+         (mode (or (variant-host-mode-spec (second (second (assoc name *tilings*))))
+                   (variant-reads-host-mode-p (third (second (assoc name *tilings*)))))))
+    (when (and mode (member (caar got) *mode-forms*)) (pop got))
     (when seeded
       (unless (and (eq (caar got) 'isa.x86::test.r/m32.imm32)
                    (member (caadr got) '(isa.x86::jne.rel32 isa.x86::je.rel32)))
@@ -123,6 +134,7 @@
                    ((and static (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))
                     (setq want (cdr (member-if (lambda (w) (or (eq g w) (alt-form-p w g mem))) want))))
                    ((and seeded (null want) (member g *seed-forms*)))
+                   ((and trap (null want) (member g *trap-forms*)))
                    (t (return-from check-plan nil))))
     (or static (every #'imm0-identity-i64-width want))))
 
@@ -276,12 +288,16 @@
 ;; Wave 2 (#1992): multi-insn SPU float block verifies both:
 ;;   1) block-level 128-bit :slot aliasing of fpscr (loaded once on entry, 0 body loads/stores,
 ;;      flushed once on exit; 0 entry loads when write-first via fscrwr);
+;;      operations whose first plan is in the host's float mode write no flag there: the block's exit stores the slot
+;;      only when something else wrote it, and each stub of the cold end, unless the exit does, stores the slot itself
+;;      after the plan of every case, or, where that plan finds too few registers free, loads it after the interpreter
+;;      (and stores it before, where the block has written it: the write-first block's fa);
 ;;   2) every VPTERNLOGD [rip+pool], imm8 has exact disp32 at (- after 5) targeting a 16-byte
 ;;      aligned constant in the flushed pool.
 (let* ((fpscr-off (slot-offset spu fpscr))
        (ctx-reg (rec-reg :context))
        (run-float-blk
-         (lambda (label blk expect-entry-load)
+         (lambda (label blk expect-entry-load expect-exit expect-cold)
            (setq *rec-pos* 0 *rec-npool* 0 *rec-nfix* 0 *rec-insn-pc* #x300 *rec-insn-index* 0)
            (rec-begin)
            (rec-vbegin-block)
@@ -299,10 +315,11 @@
                  (let ((p2 *rec-pos*))
                    (rec-vflush-dirty)
                    (let* ((p3 *rec-pos*)
-                          (base (* 16 (ceiling p3 16))))
+                          (p4 (progn (rec-flush-tcold) *rec-pos*))
+                          (base (* 16 (ceiling p4 16))))
                      (rec-pool-flush)
                      (let ((x (make-x86-insn))
-                           (entry-fpscr 0) (body-fpscr 0) (exit-fpscr 0)
+                           (entry-fpscr 0) (body-fpscr 0) (exit-fpscr 0) (cold-fpscr 0)
                            (ternlog-mem 0) (ternlog-bad 0))
                        (flet ((scan (start stop on-insn)
                                 (let ((p start))
@@ -318,10 +335,18 @@
                                                   (= (x86i-disp x) fpscr-off))
                                          (incf entry-fpscr))))
                          (scan p1 p2 (lambda (nm p after)
-                                       (declare (ignore p))
+                                       (declare (ignore nm p after))
                                        (when (and (= (x86i-mem x) 1) (= (x86i-base x) ctx-reg)
                                                   (= (x86i-disp x) fpscr-off))
-                                         (incf body-fpscr))
+                                         (incf body-fpscr))))
+                         ;; the slot whole: evaluated, the pc has the same offset, 0
+                         (scan p3 p4 (lambda (nm p after)
+                                       (declare (ignore p after))
+                                       (when (and (search "XMM" (symbol-name nm)) (= (x86i-mem x) 1) (= (x86i-base x) ctx-reg)
+                                                  (= (x86i-disp x) fpscr-off))
+                                         (incf cold-fpscr))))
+                         (scan p1 p4 (lambda (nm p after)
+                                       (declare (ignore p))
                                        (when (and (eq nm 'isa.x86::vpternlogd.xmm.xmm.xmm/m128.imm8)
                                                   (= (x86i-mem x) 1))
                                          (incf ternlog-mem)
@@ -336,23 +361,24 @@
                                        (when (and (= (x86i-mem x) 1) (= (x86i-base x) ctx-reg)
                                                   (= (x86i-disp x) fpscr-off))
                                          (incf exit-fpscr)))))
-                       (unless (and (= entry-fpscr expect-entry-load) (= body-fpscr 0) (= exit-fpscr 1)
-                                    (> ternlog-mem 0) (= ternlog-bad 0))
-                         (error "~A: fpscr entry=~D (want ~D) body=~D exit=~D ternlog-mem=~D bad=~D"
-                                label entry-fpscr expect-entry-load body-fpscr exit-fpscr ternlog-mem ternlog-bad))
-                       (format t "~A: fpscr aliased (entry ~D, body ~D, exit ~D), vpternlogd[pool] ~D ok~%"
-                               label entry-fpscr body-fpscr exit-fpscr ternlog-mem))))))))))
+                       (unless (and (= entry-fpscr expect-entry-load) (= body-fpscr 0) (= exit-fpscr expect-exit)
+                                    (= cold-fpscr expect-cold) (> ternlog-mem 0) (= ternlog-bad 0))
+                         (error "~A: fpscr entry=~D (want ~D) body=~D exit=~D (want ~D) cold=~D (want ~D) ternlog-mem=~D bad=~D"
+                                label entry-fpscr expect-entry-load body-fpscr exit-fpscr expect-exit cold-fpscr expect-cold
+                                ternlog-mem ternlog-bad))
+                       (format t "~A: fpscr aliased (entry ~D, body ~D, exit ~D, cold end ~D), vpternlogd[pool] ~D ok~%"
+                               label entry-fpscr body-fpscr exit-fpscr cold-fpscr ternlog-mem))))))))))
   (funcall run-float-blk "float block (fm+fa+fs+fma)"
            (list (isa-encode 'spu 'isa.spu::fm :rt 3 :ra 1 :rb 2)
                  (isa-encode 'spu 'isa.spu::fa :rt 4 :ra 3 :rb 1)
                  (isa-encode 'spu 'isa.spu::fs :rt 5 :ra 4 :rb 2)
                  (isa-encode 'spu 'isa.spu::fma :rt 6 :ra 5 :rb 1 :rc 2))
-           1)
+           1 0 4)
   (funcall run-float-blk "float block write-first (fscrwr+fm+fa)"
            (list (isa-encode 'spu 'isa.spu::fscrwr :ra 1)
                  (isa-encode 'spu 'isa.spu::fm :rt 3 :ra 1 :rb 2)
                  (isa-encode 'spu 'isa.spu::fa :rt 4 :ra 3 :rb 2))
-           0)
+           0 1 2)
   ;; Verify a dirty vector-aliased fpscr written by fscrwr is flushed to memory before a seeded dfa tests it.
   (let ((blk (list (isa-encode 'spu 'isa.spu::fscrwr :ra 1)
                    (isa-encode 'spu 'isa.spu::dfa :rt 3 :ra 4 :rb 5)
