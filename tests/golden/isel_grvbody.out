@@ -63,4 +63,6 @@ a float of 64 bits: refused, ((FADD :F64 :RNE (WRAP 32 P) (WRAP 32 Q)))
 a divisor that can be 0: refused, ((FLOOR (WRAP 32 P) (WRAP 32 Q)) (0 9) (0 9))
 a word of no rule: refused, ((INTEGER-LENGTH (WRAP 32 P)))
 six values, each read twice: 24 forms, as a tree 252
+an operation of 12 levels, each read twice: a plan
+a cover alone: 1 set of tables, its own; in a search: the search's
 [exit 0]

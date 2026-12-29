@@ -27,4 +27,5 @@
                (inside (t-fresh *rec-glue-forms* (make-hash-table :test 'eq) ask)))
           (incf n)
           (unless (and alone (equal alone inside)) (push (list goal alone inside) bad))))))
-  (format t "~D asked for alone and inside another walk: ~:[~{~%~S~}~;the same~]~%" n (null bad) (nreverse bad)))
+  ;; not their number, which each new goal would change
+  (format t "each asked for alone and inside another walk: ~:[~{~%~S~}~;the same~]~%" (and (plusp n) (null bad)) (or (nreverse bad) '(:no-goals))))

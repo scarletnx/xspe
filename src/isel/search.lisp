@@ -73,32 +73,29 @@
      every write STRATEGY plans or leaves out under *WRITE-CONTRACT*. When
      ALT-EFFECTS is given (split writes beside a :join view), both are planned
      and the cheaper winning variant list is kept."
-    (let ((variants nil) (*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'eq))
-          (*const-range-memo* (make-hash-table :test 'equal)) (*simp-memo* (list nil))
-          (*simp-lane-leaves* (list nil)) (*mentions-memo* (make-hash-table :test 'eq))
-          (*perm-memo* (make-hash-table :test 'equal)) (*port-cover-memo* (make-hash-table :test 'equal))
-          (*plan-cost-scope* (list (insn-name insn))))
-      (dolist (item (funcall front insn) (nreverse variants))
-        (destructuring-bind (assume effects guards &optional seed-guards alt-effects) item
-          (let* ((known :unset)
-                 (guards-fn (lambda () (if (eq known :unset) (setq known (if (functionp guards) (funcall guards) guards)) known))))
-            (flet ((plan-effs (effs note-uncovered)
-                     (let ((planned nil) (ok t))
-                       (dolist (e effs)
+    (with-search-memos
+      (let ((variants nil) (*plan-cost-scope* (list (insn-name insn))))
+        (dolist (item (funcall front insn) (nreverse variants))
+          (destructuring-bind (assume effects guards &optional seed-guards alt-effects) item
+            (let* ((known :unset)
+                   (guards-fn (lambda () (if (eq known :unset) (setq known (if (functionp guards) (funcall guards) guards)) known))))
+              (flet ((plan-effs (effs note-uncovered)
+                       (let ((planned nil) (ok t))
+                         (dolist (e effs)
+                           (when ok
+                             (multiple-value-bind (c plan c0 plan0) (funcall strategy (car e) (cdr e) assume guards-fn)
+                               (let ((contract (and *write-contract* (funcall *write-contract* (car e)))))
+                                 (cond (c (push (list (car e) c plan (or c0 c) (if c0 plan0 plan) contract) planned))
+                                       (contract (push (list (car e) nil nil nil nil contract) planned))
+                                       (t (setq ok nil)
+                                          (when (and note-uncovered *search-uncovered*) (push (car e) (car *search-uncovered*)))))))))
                          (when ok
-                           (multiple-value-bind (c plan c0 plan0) (funcall strategy (car e) (cdr e) assume guards-fn)
-                             (let ((contract (and *write-contract* (funcall *write-contract* (car e)))))
-                               (cond (c (push (list (car e) c plan (or c0 c) (if c0 plan0 plan) contract) planned))
-                                     (contract (push (list (car e) nil nil nil nil contract) planned))
-                                     (t (setq ok nil)
-                                        (when (and note-uncovered *search-uncovered*) (push (car e) (car *search-uncovered*)))))))))
-                       (when ok
-                         (loop for (kept contracts) in (case-variants (nreverse planned))
-                               collect (case-variant kept contracts assume (funcall guards-fn) seed-guards))))))
-              (let* ((vs1 (plan-effs effects (null alt-effects)))
-                     (vs2 (and alt-effects (plan-effs alt-effects (null vs1)))))
-                (dolist (v (if (and vs1 vs2 (< (first (car vs2)) (first (car vs1)))) vs2 (or vs1 vs2)))
-                  (push v variants)))))))))
+                           (loop for (kept contracts) in (case-variants (nreverse planned))
+                                 collect (case-variant kept contracts assume (funcall guards-fn) seed-guards))))))
+                (let* ((vs1 (plan-effs effects (null alt-effects)))
+                       (vs2 (and alt-effects (plan-effs alt-effects (null vs1)))))
+                  (dolist (v (if (and vs1 vs2 (< (first (car vs2)) (first (car vs1)))) vs2 (or vs1 vs2)))
+                    (push v variants))))))))))
 
   (defun case-variants (planned)
     "the variants of a case whose writes PLANNED ((target cost plan cost0 plan0 contract) ..., a nil cost

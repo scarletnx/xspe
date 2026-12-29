@@ -165,3 +165,21 @@
   (labels ((walk (y) (when (consp y) (incf tree) (setf (gethash y seen) t) (mapc #'walk (cdr y)))))
     (walk (body-steps x '((p 0 #xFFFF)))))
   (format t "six values, each read twice: ~D forms, as a tree ~D~%" (hash-table-count seen) tree))
+
+;;; ---- an operation's plan (src/isel/grvop.lisp) -----------------------------------------------------
+
+;; a value that reads the one before it twice, 12 times over: 4096 forms as a tree. The search's readers go by the forms,
+;; so SIMP takes some 170 steps, and with no table of the search's own 720000
+(defun twelve-levels (a b)
+  (let ((v a)) (dotimes (i 12 v) (setq v `(logxor ,v (logand ,v (wrap 32 (+ ,b ,i))))))))
+(let ((p (core::with-effort (2000) (grv-op-plan `(lambda (a b) ,(twelve-levels 'a 'b)) :u32 '(:u32 :u32)))))
+  (format t "an operation of 12 levels, each read twice: ~A~%" (cond ((eq p :past-budget) "past 2000 steps") (p "a plan") (t "none"))))
+;; a cover alone is a search too, with tables of its own; one in a search takes that one's: what the host's hook sees of them
+(flet ((seen ()
+         (let ((sets nil) (host (grv-op-host nil)))
+           (with-isel-host ((list* :leaf-p (lambda (&rest a) (pushnew *simp-memo* sets :test #'eq) (apply (getf host :leaf-p) a)) host))
+             (let ((*grv-op-leaves* (list (cons 'a (grv-op-kind :u32)) (cons 'b (grv-op-kind :u32)))))
+               (cover (twelve-levels 'a 'b) (grv-op-kind :u32) '(a b) (make-hash-table :test 'equal))))
+           sets)))
+  (format t "a cover alone: ~D set of tables, ~:[none~;its own~]" (length (seen)) (car (seen)))
+  (with-search-memos (format t "; in a search: ~:[others~;the search's~]~%" (equal (seen) (list *simp-memo*)))))

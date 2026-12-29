@@ -616,22 +616,19 @@
     "forms (f n ...) whose value is an N-bit unsigned value; a pair's
      front-end adds its host's memory reads")
 
-  (defvar *uwidth-memo* (make-hash-table :test 'eq) "UWIDTH's answers for the active search (EQ/EQUAL hash table, or nil)")
-  (defvar *const-range-memo* (make-hash-table :test 'eq) "CONST-RANGE-1 memo table for the active search/simplification")
-
   (defvar *range-facts* nil "((expr lo . hi) ...): choice-test range facts (RANGE-ASSUME)")
 
   (defun uwidth (x)
     "n when X is provably in [0, 2^n), else nil"
     (if (and *uwidth-memo* (consp x))
         (let ((m (gethash x *uwidth-memo*)))
-          (if (and m (let ((c (car m))) (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*) (eq (fourth c) *range-facts*))))
+          (if (and m (let ((c (car m))) (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*) (eq (fourth c) *range-facts*) (eq (fifth c) *range-leaf*))))
               (cdr m)
               (let ((v (uwidth-1 x)))
                 (when (>= (hash-table-count *uwidth-memo*) (min *memo-limit* 8192)) (clrhash *uwidth-memo*))
                 (let* ((ctxs (gethash :ctxs *uwidth-memo*))
-                       (ctx (or (loop for c in ctxs when (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*) (eq (fourth c) *range-facts*)) return c)
-                                (let ((c (list *uwidth-leaf* *field-widths* *sized-forms* *range-facts*)))
+                       (ctx (or (loop for c in ctxs when (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*) (eq (fourth c) *range-facts*) (eq (fifth c) *range-leaf*)) return c)
+                                (let ((c (list *uwidth-leaf* *field-widths* *sized-forms* *range-facts* *range-leaf*)))
                                   (setf (gethash :ctxs *uwidth-memo*) (cons c ctxs)) c))))
                   (setf (gethash x *uwidth-memo*) (cons ctx v)) v))))
         (uwidth-1 x)))
@@ -864,14 +861,6 @@
   ;; copy of its own, and a copy of copies at each nesting, so a lane body of nested LETs (the EE's
   ;; adder, eefloat.lisp) grew from 556 conses to 280 thousand. DAG-SUBST and DAG-SUBLIS keep each
   ;; part that changes nothing as it is, and walk each shared part once.
-
-  ;; SIMP depends on its form and (*UWIDTH-LEAF* *FIELD-WIDTHS* *SIZED-FORMS* *RANGE-LEAF*; none under
-  ;; *RANGE-FACTS*). *SIMP-MEMO* keeps LRU EQ tables per context, bounded globally across all contexts.
-  (defvar *simp-memo* nil "while a search runs, (contexts): ((ctx . eq-table) ...), LRU, <= 16 contexts")
-
-  (defvar *simp-lane-leaves* nil
-    "while a search runs, (entries): the lane maps' *UWIDTH-LEAF* functions made for SIMP, each
-     (w params outer function)")
 
   (defun simp-hcons-pair (tab)
     (or (cdr (assoc tab (cdr *simp-memo*) :test #'eq))
