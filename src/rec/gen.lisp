@@ -1764,12 +1764,12 @@
         (let ((all (or all (needs (length order)))))
           (if (not (fits all))
               (values nil (first all) (second all) nil)
-              ;; the fewest that fit: a search over how many, from the first computed
-              (let ((lo 0) (hi (length order)) (best all))
-                (loop while (< lo hi)
-                      do (let* ((mid (floor (+ lo hi) 2)) (n (needs mid)))
-                           (if (fits n) (setq hi mid best n) (setq lo (1+ mid)))))
-                (values (subseq order 0 hi) (first best) (second best) t)))))))
+              ;; the fewest that fit, one more at a time: a key loaded again at each read can need more registers than
+              ;; one held, so where K fit K+1 need not, and halving the range would miss them
+              (loop for k from 0 below (length order)
+                    for n = (needs k)
+                    when (fits n) return (values (subseq order 0 k) (first n) (second n) t)
+                    finally (return (values order (first all) (second all) t))))))))
 
   (defun spill-applies-p (writes)
     "may WRITES' plans take the spill: the guest's state has a spill area, the host supports spill
