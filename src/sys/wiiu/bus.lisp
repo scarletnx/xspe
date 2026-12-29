@@ -57,18 +57,6 @@
   (setq *wiiu-unmapped* 0)
   nil)
 
-(defun translate-ea (ea fetch)
-  "Translate effective address EA via Espresso's BATs when MSR[IR]/MSR[DR] is set,
-   otherwise pass EA straight through."
-  (declare (type u32 ea) (type (unsigned-byte 1) fetch))
-  (let ((cpu (cur-cpu)))
-    (declare (type ppu cpu))
-    (if (= (logand (ppu-msr cpu) (if (= fetch 1) #x20 #x10)) 0)
-        ea
-        (let ((pa (ppc-translate cpu ea fetch)))
-          (declare (type u64 pa))
-          (if (= pa +ppc-no-bat+) ea (wrap 32 pa))))))
-
 ;; the registers are words. A narrower read takes its lanes of one, a narrower write reads it and writes it back
 (defun wiiu-reg-off (a bytes)
   (declare (type u32 a bytes))
@@ -103,7 +91,7 @@
 (defbusmap wiiu (:sizes (8 16 32) :order :be :aligned t
                  ;; where a physical address's memory lies: the picture and Cafe OS ask
                  :flat (ram-backing-addr #xFFFFFFFF)
-                 :for ((isa.ppc::ppc-bus :sizes (8 16 32 64) :width 32 :translate ((translate-ea a 0))))
+                 :for ((isa.ppc::ppc-bus :sizes (8 16 32 64) :width 32 :translate ((ppc-translate-or-ea (cur-cpu) a 0))))
                  :default (:read (progn (setq *wiiu-unmapped* (+ *wiiu-unmapped* 1)) 0)
                            :write (setq *wiiu-unmapped* (+ *wiiu-unmapped* (- 2 (ash bytes -2))))))
   (mem1-phys   #x00000000 #x02000000 :ram +mem1-ram+ :after-write (code-store a))
@@ -126,12 +114,13 @@
 (defun wiiu-peek32 (ea)
   "Non-side-effecting big-endian 32-bit peek for --peek and tests."
   (declare (type u32 ea))
-  (let ((ba (ram-backing-addr (translate-ea ea 0))))
-    (declare (type u32 ba))
-    (if (/= ba #xFFFFFFFF) (mem-read 32 ba) (wiiu-read32 (translate-ea ea 0)))))
+  (let* ((pa (ppc-translate-or-ea (cur-cpu) ea 0))
+         (ba (ram-backing-addr pa)))
+    (declare (type u32 pa ba))
+    (if (/= ba #xFFFFFFFF) (mem-read 32 ba) (wiiu-read32 pa))))
 
 ;;; ---- the fetch; the CPU's other accesses are the map's :for ---------------------------------------
 
 (defun ppc-bus-fetch32 (ea)
   (declare (type u32 ea))
-  (wiiu-read32 (translate-ea ea 1)))
+  (wiiu-read32 (ppc-translate-or-ea (cur-cpu) ea 1)))

@@ -63,7 +63,14 @@
   (setf (ppu-msr cpu) #x4030)
   (format t " SBE=1 usr: dbat4=~X ibat5=~X~%"
           (ppc-translate cpu #x90001234 0)
-          (ppc-translate cpu #x90004000 1)))
+          (ppc-translate cpu #x90004000 1))
+  ;; Segment-hint records high BAT slots (4/5) and drops them cleanly when HID4[SBE] clears
+  (format t " hints: dseg9=~D iseg9=~D~%" (aref (ppu-dbat-hint cpu) 9) (aref (ppu-ibat-hint cpu) 9))
+  (setf (ppu-msr cpu) #x30 (aref (ppu-spr cpu) +spr-hid4+) 0)
+  (format t " SBE=0 after hint: dbat4=~X ibat5=~X or-ea=~X~%"
+          (ppc-translate cpu #x90001234 0)
+          (ppc-translate cpu #x90004000 1)
+          (ppc-translate-or-ea cpu #x90001234 0)))
 
 (format t "paired singles, GQR quantization, dcbz_l~%")
 (let ((cpu (run-oea '((lis 3 2) (li 4 256) (sth 4 0 3) (li 4 -512) (sth 4 2 3)
