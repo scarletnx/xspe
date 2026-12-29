@@ -51,9 +51,10 @@
 (defparameter *rsxp-slots* 0)
 (defparameter *rsxp-shown* 0)
 (defparameter *rsxp-read* 0)
-(declaim (type u32 *rsxp-apart-off* *rsxp-spans-p* *rsxp-spans-from* *rsxp-spans-y* *rsxp-spans-bad* *rsxp-spans*)
+(declaim (type u32 *rsxp-apart-off* *rsxp-out-bytes* *rsxp-spans-p* *rsxp-spans-from* *rsxp-spans-y* *rsxp-spans-bad* *rsxp-spans*)
          (type (simple-array u32 (64)) *rsxp-aparts*))
-(defparameter *rsxp-apart-off* 0 "where the picture apart is; its size is *SXF-APART-W* and *SXF-APART-H*")
+(defparameter *rsxp-apart-off* 0 "where the picture apart is, 0 for none; its size is *SXF-APART-W* and *SXF-APART-H*")
+(defparameter *rsxp-out-bytes* 0 "what the output has of the arena, from its start on, until it is shown")
 (defparameter *rsxp-spans-p* 0 "the program of the rectangles that are being given")
 (defparameter *rsxp-spans-from* 0 "their first vertex that is in no draw yet")
 (defparameter *rsxp-spans-y* 0 "the line of the picture apart that is their line 0")
@@ -251,7 +252,7 @@
     (when (or (= *rsxp-open* 0) (= w 0) (= h 0) (> w +sxf-places+) (> h +sxf-places+)
               (> (* pitch h) (- (if (= *rsxp-apart-off* 0) *rsxr-sf-limit* *rsxp-apart-off*) *rsxr-sf-base*)))
       (return-from present-raster-output 0))
-    (setq *rsxp-w* w *rsxp-h* h *rsxp-pitch* pitch)
+    (setq *rsxp-w* w *rsxp-h* h *rsxp-pitch* pitch *rsxp-out-bytes* (* pitch h))
     1))
 
 ;;; ---- a draw
@@ -296,7 +297,7 @@
 
 (defun rsxp-forget ()
   "the draws since the last list are of a picture that the processor makes now: they are not sent, and the chunk is empty"
-  (setq *rsxp-fifo* 0 *rsxp-vertex* +rsxr-vtx-io+ *rsxp-next* 0)
+  (setq *rsxp-fifo* 0 *rsxp-vertex* +rsxr-vtx-io+ *rsxp-next* 0 *rsxp-apart-off* 0)
   (dotimes (i *rsxp-n*) (setf (aref *rsxp-in-batch* i) 0))
   nil)
 
@@ -443,15 +444,16 @@
 
 ;;; ---- rectangles of their own into the picture apart
 
-(defun present-raster-apart (w h)
-  "the picture apart is W x H pixels now -> 1, or 0 when there is no room for it"
-  (declare (type u32 w h))
+(defun present-raster-apart (w h out-w out-h)
+  "the picture apart is W x H pixels now -> 1, or 0 when there is no room for it beside an output of OUT-W x OUT-H, or the one that is there"
+  (declare (type u32 w h out-w out-h))
   (setq *rsxp-apart-off* 0)
   (when (or (= *rsxp-open* 0) (= w 0) (= h 0) (> w +sxf-places+) (> h +sxf-places+)) (return-from present-raster-apart 0))
   ;; powers of two, so that a pixel's place is a whole number over the size in a float, exactly. A surface's row has 64 bytes at least
-  (let* ((tw (ash 1 (integer-length (- (max w 16) 1)))) (th (ash 1 (integer-length (- h 1)))) (bytes (* 4 tw th)) (end (logand *rsxr-sf-limit* (lognot 63))))
-    (declare (type u32 tw th bytes end))
-    (when (or (> tw isa.rsx:+rsx-hd-max-surf-w+) (> th isa.rsx:+rsx-hd-max-surf-h+) (> bytes (- end *rsxr-sf-base*))) (return-from present-raster-apart 0))
+  (let* ((tw (ash 1 (integer-length (- (max w 16) 1)))) (th (ash 1 (integer-length (- h 1)))) (bytes (* 4 tw th)) (end (logand *rsxr-sf-limit* (lognot 63)))
+         (out (max *rsxp-out-bytes* (* (rsxr-align64 (* 4 out-w)) out-h))))
+    (declare (type u32 tw th bytes end out))
+    (when (or (> tw isa.rsx:+rsx-hd-max-surf-w+) (> th isa.rsx:+rsx-hd-max-surf-h+) (> (+ bytes out) (- end *rsxr-sf-base*))) (return-from present-raster-apart 0))
     (setq *sxf-apart-w* tw *sxf-apart-h* th *rsxp-apart-off* (- end bytes))
     1))
 
@@ -585,7 +587,8 @@
                  (host-write-string "present: rsx: a picture could be neither shown nor read back: black in its place") (host-newline))
                (setq *rsxp-black* (wrap 32 (+ *rsxp-black* 1))))
              (present-show-black)))
-    (setq *rsxp-next* 0))
+    ;; the arena is the next output's alone
+    (setq *rsxp-next* 0 *rsxp-apart-off* 0 *rsxp-out-bytes* 0))
   nil)
 
 (defun present-raster-status ()

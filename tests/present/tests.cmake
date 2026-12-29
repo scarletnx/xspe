@@ -1516,6 +1516,9 @@ xspe_eval_test(present_pixelrefuse ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ISEL_CORE} ${
     ${XSPE_PIXEL_SEARCH} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp ${present_t}/pixelrefuse.lisp)
 # more programs than the RSX has room for: the one that no picture used for longest goes (pixelpicture.lisp, rsxpixel.lisp)
 xspe_rsx_pixel_test(present_pixeldrop ${present_t}/noscreen.lisp ${present_t}/pixeldrop.lisp)
+# sprites drawn over their own dots (core/layers.lisp LAYERS-APART): counted round at less than a line, of no width, and the room
+# for the picture that they are drawn into (rsxpixel.lisp)
+xspe_rsx_pixel_test(present_pixelapart ${xspe_tests}/grv/picstates.lisp ${present_t}/noscreen.lisp ${present_t}/pixelapart.lisp)
 # a list that the RSX does not take: said, counted, and the next picture is the RSX's again (rsxpixel.lisp); --picture-check
 xspe_rsx_pixel_test(present_pixelfail ${present_t}/noscreen.lisp ${present_t}/pixelfail.lisp)
 # pictures whose registers, program and memories change between the lines (src/lib/picrows.lisp), by the processor and by

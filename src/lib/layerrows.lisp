@@ -114,7 +114,7 @@
                      `((when (/= apart 0)
                          (setf (aref ,rects (* 2 ,count)) (logior (+ first-one (* have ,words)) (wrap 32 (ash ,(getf of :y) ,(getf (getf p :apart) :at-bits))))
                                (aref ,rects (+ (* 2 (+ rect to)) 1)) (logior (logand ,(read-as (getf p :left)) ,(if (getf p :around) (1- (getf p :around)) #xFFFF))
-                                                                            (wrap 32 (ash ,(read-as (getf p :wide)) 16)))))))))
+                                                                            (wrap 32 (ash ,(read-as (getf (getf p :apart) :wide)) 16)))))))))
                (sorted (p words)
                  ;; TO, the place of the sprite among those that the line has
                  (if (getf p :key)
