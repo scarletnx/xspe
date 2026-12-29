@@ -1,0 +1,7 @@
+rom rc 0
+frame 1 hash C8F952E8D93016CF size 224x256
+frame 2 hash 9EB0D8F3F352A2CF size 224x256
+frames 2, sentinel 47, nmis 2, stars 2, audio-nz 1
+pixels tile FF0000 spr 00FF00
+gx-show: 12 pictures of its demonstration's, the first as it was, 2 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

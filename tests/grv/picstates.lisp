@@ -75,6 +75,7 @@
                (dotimes (i ,n) (host-write-string " ") (host-write-hex (aref ,flags (+ (* y ,n) i)) 1))
                (host-newline))))
          nil)
+       (defun picture-make (k) "state K, and its picture" (declare (type u32 k)) (,make k) nil)
        (defun picture-sums (states)
          (declare (type u32 states))
          (dotimes (k states)

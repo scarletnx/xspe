@@ -1,0 +1,6 @@
+frame 1 hash ADB5AFEB8178BAA5 size 320x224
+frame 2 hash ADB5AFEB8178BAA5 size 320x224
+frames 2, sentinel 0016, irqs 2, z80 5A, audio-nz 1
+pixels bg FFFF00 fg 00FF00 spr FF0000 back 0000FF
+s16-show: 12 pictures of its demonstration's, the first as it was, 2 memories as they were, 0 differ, 0 not made, 0 of one colour, 0 that the machine shows another way
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0

@@ -36,6 +36,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-layer-rows))
 
+  (defvar *layer-rows* nil "((rows line (name kind words bits (variable form . keys)) ...) ...): what each DEFINE-LAYER-ROWS reads, tests/present/picshow.lisp")
+
   (defun layer-rows-reads (x reads)
     "X with the reads of the picture's memories as the machine's forms: READS ((name variable form) ...)"
     (cond ((atom x) x)
@@ -260,6 +262,8 @@
                      (declare (type u32 at))
                      ,(layer-rows-let (getf of :lets) (list line parts) reads body))
                    nil)
+                 (eval-when (:compile-toplevel :load-toplevel :execute)
+                   (push '(,rows ,(sym "~A-line" name) ,@(loop for (m kind words bits) in files collect (list m kind words bits (cdr (say m))))) *layer-rows*))
                  (define-picture-rows ,rows
                    :isa ,picture :step ,(its (format nil "~A-step" picture)) :state (,(its (format nil "make-~A" picture)))
                    :size ,(getf of :size) ,@(when now (list :now now)) :x ,(getf of :x) :y ,y :colour ,(its "RGB") :idle 0

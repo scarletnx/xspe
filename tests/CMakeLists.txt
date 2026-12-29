@@ -1297,6 +1297,37 @@ function(xspe_picture_tests name)
     xspe_eval_test(${name}_picture ${ARGN} ${states} ${grv}/sums.lisp)
     xspe_eval_test(${name}_graph ${judge} ${grv}/rowsfew.lisp ${grv}/rowsjudge.lisp ${CMAKE_CURRENT_LIST_DIR}/graph.lisp ${grv}/run.lisp)
     xspe_lower_test(${name}_graph ${judge} ${grv}/rowsall.lisp ${grv}/rowsjudge.lisp ${CMAKE_CURRENT_LIST_DIR}/graph.lisp)
+    if(CMAKE_CURRENT_LIST_DIR MATCHES "/tests/sys/")
+        xspe_shown_picture_test(${name} "${ARGN}" "${states}")
+    endif()
+endfunction()
+# xspe_shown_picture_test(name files states [show pixels]): lower_NAME_rsx, the shown picture of FILES, a machine, by the RSX's
+# fragment programs, on the reference RSX, against the processor's (tests/present/picshow.lisp). STATES: the files that give its
+# states; SHOW, PIXELS: its DEFINE-PICTURE-SHOW and the rules of its pixels, the build's machine's own when left out
+function(xspe_shown_picture_test name files states)
+    if(ARGC GREATER 4)
+        set(show ${ARGV3})
+        set(pixels ${ARGV4})
+    else()
+        set(show ${XSPE_MACHINE_MAIN})
+        set(pixels ${XSPE_MACHINE_PIXELS})
+        list(FILTER show INCLUDE REGEX "/show\\.lisp$")
+    endif()
+    if(show AND pixels)
+        set(nodes "(in-package :isel)\n")
+        foreach(p ${pixels})
+            string(REPLACE ":" ";" p "${p}")
+            list(GET p 0 isa)
+            list(GET p 1 rules)
+            string(APPEND nodes "(macrolet ((nodes () (written-pixel-nodes 'core::${isa}-${rules}-nodes 'isa.${isa}::${rules}))) (nodes))\n")
+        endforeach()
+        file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}-pixelnodes.lisp CONTENT "${nodes}" @ONLY)
+        set(files ${files} ${xspe_rsx_pixels} ${xspe_tests}/present/noscreen.lisp ${CMAKE_CURRENT_BINARY_DIR}/${name}-pixelnodes.lisp
+            ${states} ${show} ${xspe_tests}/present/picshow.lisp ${xspe_rsx_pixels_c})
+        list(REMOVE_DUPLICATES files)
+        xspe_lower_test(${name}_rsx ${files})
+        set_tests_properties(lower_${name}_rsx PROPERTIES LABELS "golden;build:grvrsx_plans")
+    endif()
 endfunction()
 # A plan search that tests share (PAIR-SEARCH: the same files read up to it, so the same entry of the build's
 # search cache): xspe_search_fixture(fixture TESTS tests... [WORKERS n] [OPTS opts...] INPUT files...) searches
@@ -1729,6 +1760,14 @@ foreach(area
         include(${CMAKE_CURRENT_SOURCE_DIR}/${area}/tests.cmake)
     endif()
 endforeach()
+# the shown picture of a machine that has no random states of its own (tests/sys/MACHINE/picture.lisp), by the RSX: its demonstration's
+get_property(demo GLOBAL PROPERTY xspe_input_lower_${XSPE_MACHINE}_low)
+if(demo AND NOT EXISTS ${xspe_tests}/sys/${XSPE_MACHINE}/picture.lisp)
+    set(low ${demo})
+    list(FILTER low INCLUDE REGEX "/low\\.lisp$")
+    list(FILTER demo EXCLUDE REGEX "/low\\.lisp$")
+    xspe_shown_picture_test(${XSPE_MACHINE} "${demo}" "${low}")
+endif()
 # xcc's tests are on their own line: the list of areas above changes often
 include(${CMAKE_CURRENT_SOURCE_DIR}/xcc/tests.cmake)
 # the abstract window state's (tests/window), on its own line too
