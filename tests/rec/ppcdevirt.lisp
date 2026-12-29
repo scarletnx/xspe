@@ -222,13 +222,16 @@
   (vc-phase "the same object, Leaf's again" #x100840 0 8)
   (vc-phase "an object not known, a Leaf, slot 1" #x100880 #x103820 6)
   (vc-phase "an object not known, another vtable's slot 1" #x100880 #x103830 6)
-  ;; the target's code gone (as LV2's OS-CODE-GONE says) and other code there: every block dropped
+  ;; the target's code gone (as LV2's OS-CODE-GONE says) and other code there: its block dropped, the calls' stay
   (mem-write 32 +vc-leaf-bar+ +vc-new-li+)
   (sys.ps3.lv2::os-code-gone +vc-leaf-bar+ 8)
   (rec-drop-stale)
   (vc-phase "the target's code gone, other code there" #x100840 0 8)
-  ;; the link cells' count at its end, a direct exit living (the one above): the next block's cells are given
-  ;; out again, so it does not go in, every block is dropped, and it goes in again with cells from 0
+  ;; the link cells' count at its end, a direct exit living (the one above), the constructor's block to be made again:
+  ;; the next block's cells are given out again, so it does not go in, every block is dropped, and it goes in again
+  ;; with cells from 0
+  (sys.ps3.lv2::os-code-gone #x100800 4)
+  (rec-drop-stale)
   (setq *rec-cells* (- +code-links+ 1))
   (vc-phase "a constructor's vptr, the link cells taken again" #x100800 #x103800 9)
   (host-write-string "every block dropped for the link cells ") (host-write-udec *rec-resets-cells*)

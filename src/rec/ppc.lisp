@@ -802,12 +802,12 @@
                  ;; first of the block or chain the slice took the word of
                  ,@(when insn `((unless (= (ppu-exc cpu) 0) (setq ,insn (rec-fetch (ppu-pc cpu))))))
                  n)))
-         ;; LV2's OS-CODE-GONE (called from syscalls under the machine lock): the drop waits
-         ;; for the next slice
+         ;; LV2's OS-CODE-GONE (called from syscalls under the machine lock): the range's blocks wait
+         ;; for the drop before the next slice; size 0 drops every block
          ,@(when gone
              `((defun ,gone (a size)
-                 (declare (type (unsigned-byte 64) a size) (ignorable a size))
-                 (rec-code-gone)
+                 (declare (type (unsigned-byte 64) a size))
+                 (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
                  nil)))))))
 
 ;; The loader gives the fold its image reader. The translator prices guarded exits separately,
