@@ -58,13 +58,13 @@
      cover's nested forms read each form once, not once for each form above it")
 
   (defun perm-opaque-kind (x)
-    "how PERM-GOAL reads X: :INT, :ALL (a byte-level form: each operand), :ASH or :ROTL (by a constant: the
+    "how PERM-GOAL reads X: :INT, :ALL (a byte-level form: each operand), :ASH or :ROT (by a constant: the
      value operand), or :OPAQUE (a register, a load ...: an operand)"
     (cond ((integerp x) :int)
           ((and (consp x) (member (car x) '(dpb bit-field wrap ldb logand logior logxor lognot if bswap byte)))
            :all)
           ((and (consp x) (eq (car x) 'ash) (not (free-symbols-p (third x)))) :ash)
-          ((and (consp x) (eq (car x) 'rotl) (not (free-symbols-p (fourth x)))) :rotl)
+          ((and (consp x) (member (car x) '(rotl rotr)) (not (free-symbols-p (fourth x)))) :rot)
           (t :opaque)))
 
   (defun perm-opaque-union (a b)
@@ -120,7 +120,7 @@
                     (let ((form (case (first entry)
                                   (:all (cons (car x) (mapcar (lambda (c) (perm-opaque-form c names memo)) (cdr x))))
                                   (:ash (list 'ash (perm-opaque-form (second x) names memo) (third x)))
-                                  (t (list 'rotl (second x) (perm-opaque-form (third x) names memo) (fourth x))))))
+                                  (t (list (car x) (second x) (perm-opaque-form (third x) names memo) (fourth x))))))
                       (setf (cdr (cdr entry)) (acons syms form (cddr entry)))
                       form)))))))
 
@@ -205,12 +205,13 @@
                    (setq m (logior m r))))))))
 
   (defun perm-moves-p (x data)
-    "does X read DATA at a place that is not constant (a gather, not a fixed move): a bit field, an LDB or a
-     shift of it at a place that X computes?"
+    "does X read DATA at a place that is not constant (a gather, not a fixed move): a bit field, an LDB,
+     a shift, or a rotate of it at a place that X computes?"
     (and (consp x) (not (eq (car x) 'quote))
          (or (and (eq (car x) 'bit-field) (eq (second x) data) (not (integerp (third x))))
              (and (eq (car x) 'ldb) (eq (third x) data) (consp (second x)) (not (integerp (third (second x)))))
              (and (eq (car x) 'ash) (tree-has data (second x)) (not (integerp (third x))))
+             (and (member (car x) '(rotl rotr)) (tree-has data (third x)) (not (integerp (fourth x))))
              (and (eq (car x) 'lane-le) (eq (third x) data) (not (integerp (fourth x))))
              (some (lambda (y) (perm-moves-p y data)) (cdr x)))))
 
@@ -695,15 +696,24 @@
        ;; rotate left by n bytes: (k - n) mod 16
        (cons (lambda (k v) (logand (- k v) 15))
              `(vmap 8 (lambda (i s) (logand (wrap 8 (- i s)) 15)) ,(iota #'identity) (vsplat 8 ,n)))
+       ;; rotate right by n bytes: (k + n) mod 16
+       (cons (lambda (k v) (logand (+ k v) 15))
+             `(vmap 8 (lambda (i s) (logand (wrap 8 (+ i s)) 15)) ,(iota #'identity) (vsplat 8 ,n)))
        ;; shift left by n bytes: (k - n) mod 256, bit 7 set where k < n
        (cons (lambda (k v) (logand (- k v) 255))
              `(vmap 8 (lambda (i s) (wrap 8 (- i s))) ,(iota #'identity) (vsplat 8 ,n)))
-       ;; shift right by n bytes: (#x70 + k + n) mod 256, bit 7 set where k + n >= 16
+       ;; shift right by n bytes (bit-7 zero): (#x70 + k + n) mod 256, bit 7 set where k + n >= 16
        (cons (lambda (k v) (logand (+ #x70 k v) 255))
              `(vmap 8 (lambda (i s) (wrap 8 (+ i s))) ,(iota (lambda (k) (+ #x70 k))) (vsplat 8 ,n)))
-       ;; reversed, then shifted left by n (the Cell's lvlx): (#x7F - k + n) mod 256
+       ;; shift right by n bytes (index >= 16 zero): (k + n) mod 256
+       (cons (lambda (k v) (logand (+ k v) 255))
+             `(vmap 8 (lambda (i s) (wrap 8 (+ i s))) ,(iota #'identity) (vsplat 8 ,n)))
+       ;; reversed, then shifted left by n (the Cell's lvlx, bit-7 zero): (#x7F - k + n) mod 256
        (cons (lambda (k v) (logand (+ (- #x7F k) v) 255))
              `(vmap 8 (lambda (i s) (wrap 8 (+ i s))) ,(iota (lambda (k) (- #x7F k))) (vsplat 8 ,n)))
+       ;; reversed, then shifted left by n (index >= 16 zero): (15 - k + n) mod 256
+       (cons (lambda (k v) (logand (+ (- 15 k) v) 255))
+             `(vmap 8 (lambda (i s) (wrap 8 (+ i s))) ,(iota (lambda (k) (- 15 k))) (vsplat 8 ,n)))
        ;; reversed, then shifted right by n (lvrx): (15 - k - n) mod 256
        (cons (lambda (k v) (logand (- 15 k v) 255))
              `(vmap 8 (lambda (i s) (wrap 8 (- i s))) ,(iota (lambda (k) (- 15 k))) (vsplat 8 ,n))))))
@@ -731,7 +741,7 @@
   (defun perm-cover (tiles expr kind leaves memo)
     "-> cost and plan of EXPR, a byte gather of one value by a map known at translation (or by a count in a
      register), as a gather form of TILES on that value; nil otherwise"
-    (when (and (eq kind :v128) (consp expr) (member (car expr) '(bswap dpb logior ash ldb bit-field rotl wrap)))
+    (when (and (eq kind :v128) (consp expr) (member (car expr) '(bswap dpb logior ash ldb bit-field rotl rotr wrap)))
       (let ((*perm-opaque-memo* (perm-opaque-memo memo)) (map nil) (operand nil))
         ;; a map that depends on a count known at translation: one per value
         ;; (the whole expression reads as one opaque operand otherwise: its own map is not read)
