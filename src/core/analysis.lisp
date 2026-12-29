@@ -1170,15 +1170,18 @@
 
   (defmacro defmacro-cached (name tag lambda-list &body body)
     "Like DEFMACRO, caching the returned expansion form in search-cache under
-     ctil's %INPUT-DIGEST of TAG, the current package name, and the call's arguments."
-    (let ((doc (and (stringp (car body)) (cdr body) (car body)))
-          (forms (if (and (stringp (car body)) (cdr body)) (cdr body) body))
-          (args (gensym "ARGS")))
+     ctil's %INPUT-DIGEST of TAG, the current package name, and the call's arguments. A body that begins with
+     (:keyed (VAR FORM)) has VAR's value in the key too: FORM runs at each call, kept or not. A plan search belongs
+     there: it reads settings that the digest leaves out (plan-set), and it writes files."
+    (let* ((doc (and (stringp (car body)) (cdr body) (car body)))
+           (forms (if doc (cdr body) body))
+           (keyed (and (consp (car forms)) (eq (caar forms) :keyed) (cadr (car forms))))
+           (args (gensym "ARGS")))
       `(defmacro ,name (&rest ,args)
          ,@(when doc (list doc))
-         (cached-input-eval
-          (format nil "~A ~S ~S" ,tag (package-name *package*) ,args)
-          (lambda ()
-            (destructuring-bind ,lambda-list ,args
-              ,@forms))))))
+         (destructuring-bind ,lambda-list ,args
+           (let (,@(when keyed (list keyed)))
+             (cached-input-eval
+              (worker-print (list ,tag (package-name *package*) ,args ,@(when keyed (list (first keyed)))))
+              (lambda () ,@(if keyed (cdr forms) forms))))))))
 )

@@ -227,7 +227,7 @@
      run time (or no variant), -2 no write of R"
     (declare (ignore name))
     (let* ((raw-fields (insn-fields insn))
-           (fields (xlf-fields insn)) (vars (mapcar #'first fields))
+           (fields (xlf-fields insn))
            (widths (loop for f in raw-fields when (<= (third f) 6) collect (cons (first f) (third f))))
            (domains (loop for w in widths collect (cons (car w) (- (ash 1 (cdr w)) 1))))
            (clauses nil))

@@ -212,7 +212,8 @@ path of a file loaded: the same bytes from another file are the same input.
   and `(%form-lines-set Y S)` gives them to Y, the copy of X read back from
   a cache; without them an error in Y names `?` for its file. S NIL takes
   them away, and an error names the form around Y. core's
-  `DEFMACRO-CACHED` keeps an expansion with its lines.
+  `DEFMACRO-CACHED` keeps an expansion with its lines; a form of its
+  `:keyed` runs at every call, and its value is in the key.
 * `ctil --workers` is not an input: the plans are the same with any count
   (`isel_workers`).
 

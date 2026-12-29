@@ -775,20 +775,20 @@
                                            (combine 2) (code-words 4096) (max-dwords 16384)
                                            (max-banks 2) (uniform-range 8256))
     "Generate a host-neutral static-Lisp run-time translator NAME from guest ISA onto core:grv, lowered by BACKEND."
-    (let* ((combine (if (and combine (symbolp combine)) (symbol-value combine) combine))
-           (rdna-p (eq backend :rdna))
+    (:keyed (all-tilings
+             (let ((combine (if (and combine (symbolp combine)) (symbol-value combine) combine)))
+               (mapcar (lambda (e)
+                         (pair-search (format nil "grvxl ~(~A~) ~(~A~) ~(~A~)" name (core::isa-key (core::find-isa isa)) (first e))
+                                      (lambda (&aux (core::*host-faultless* '(:misaligned))) ; a shader takes no fault
+                                        (guest-search isa (gpuxl-array-host
+                                                           (second e) arrays
+                                                           (lambda (d) (if (eq backend :rdna) 4 (grvxl-array-cost d (eq backend :spv)))))
+                                                      :names names :combine (grvxl-combine-for isa e combine)))))
+                       (grvxl-entries (or hosts (list host)) device-modes (eq backend :spv))))))
+    (let* ((rdna-p (eq backend :rdna))
            (spv-p (eq backend :spv))
            (entries (grvxl-entries (or hosts (list host)) device-modes spv-p))
            (host-tab (second (first entries)))
-           (arr-cost (if rdna-p (lambda (d) (declare (ignore d)) 4)
-                         (lambda (d) (grvxl-array-cost d spv-p))))
-           (all-tilings (mapcar (lambda (e)
-                                  (pair-search (format nil "grvxl ~(~A~) ~(~A~) ~(~A~)"
-                                                       name (core::isa-key (core::find-isa isa)) (first e))
-                                               (lambda (&aux (core::*host-faultless* '(:misaligned))) ; a shader takes no fault
-                                                 (guest-search isa (gpuxl-array-host (second e) arrays arr-cost)
-                                                               :names names :combine (grvxl-combine-for isa e combine)))))
-                                entries))
            (gpr (gpuxl-gpr-file isa))
            (gcount (core::rf-count gpr))
            (gzero (core::rf-zero gpr))
