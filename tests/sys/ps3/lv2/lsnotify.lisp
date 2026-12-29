@@ -320,7 +320,22 @@
   (setf (ppu-pc pcpu) pc (aref (ppu-gpr pcpu) 3) 30)
   (unless (= (os-call-weak 0) os-call-not-weak)
     (error "sys_timer_usleep with pending RSX FIFO unexpectedly took weak path"))
-  (mem-write 32 sched-rsx-control #x1000))
+  (mem-write 32 sched-rsx-control #x1000)
+  ;; Non-weak HLE trap and active watch must return os-call-not-weak leaving pc and npc unchanged
+  (mem-write 32 pc (hle-trap-word hle-function-count))
+  (setf (ppu-pc pcpu) pc (ppu-npc pcpu) (+ pc #x77))
+  (unless (and (= (os-call-weak 0) os-call-not-weak)
+               (= (ppu-pc pcpu) pc)
+               (= (ppu-npc pcpu) (+ pc #x77)))
+    (error "os-call-weak modified pc or npc on non-weak HLE trap"))
+  (let ((saved-watch *watch-len*))
+    (setq *watch-len* 4)
+    (setf (ppu-pc pcpu) pc (ppu-npc pcpu) (+ pc #x88))
+    (unless (and (= (os-call-weak 0) os-call-not-weak)
+                 (= (ppu-pc pcpu) pc)
+                 (= (ppu-npc pcpu) (+ pc #x88)))
+      (error "os-call-weak modified pc or npc while watch was active"))
+    (setq *watch-len* saved-watch)))
 
 ;; 16.1: host-wait-word reference + os-wait-word-ea hook for wait-retry
 (ppu-thread-reset)

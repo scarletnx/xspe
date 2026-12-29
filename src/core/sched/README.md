@@ -106,7 +106,7 @@ the scheduler asks `(os-weak-allow-p slot)` whether the thread may take weak
 calls during that turn (default `T`; Horizon returns `NIL` while
 `SetThreadActivity` has paused the thread so its next SVC settles under the
 lock). A guest thread that reaches a call then asks the system for it without
-the lock (`os-call-weak`, in `sched-host-weak`): a call whose function on the
+the lock (`os-call-weak`, in `sched-host-weak` / `sched-host-weak-one`): a call whose function on the
 console does not enter the kernel when nothing contends (LV2's
 `sys_lwmutex_lock` and other `(:lock :weak)` HLEs in `src/sys/ps3/lv2/abi.lisp`,
 and Horizon's pure or per-thread A64 SVCs in `src/os/horizon/kernel/thread.lisp`)
@@ -119,6 +119,19 @@ code before a `strongly` touches what the lock guards. The calling thread
 is `(sched-self)` there: `*thr-current*` is the lock holder's. A call that
 has no such path, every call of an mle or lle build, and the deterministic
 mode run as before.
+
+`sched-host-weak-one (slot)` exposes one turn of `sched-host-weak` for the
+call at `slot`'s pc so recompiled code running inside `os-step`
+(`without-lock`) can take a weak HLE call in-chain without exiting to
+`sched-host-run`. It checks `*thr-conc-weak*`, `os-fault-p`, `os-call-p`,
+and (via `os-call-weak`) active watches itself, and returns `0` when nothing
+ran (`pc`, `npc`, and counters unchanged), `1` when the call ran unlocked
+(`pc` past the call, `*thr-weak*` back to `0`, caller counts it as one
+instruction and may keep going), or `2` when the call took the lock via
+`strongly` or returned a stop code (`*thr-weak*` is `2` and `*thr-weak-stop*`
+is set; caller exits `os-step`, and `sched-host-run` immediately returns to
+`sched-host-thread`). It never switches threads, takes the machine lock on
+its own account, or runs a second call or guest code.
 
 Not done: save states in the host mode (the threads are not stopped at an
 instruction boundary for them).

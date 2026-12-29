@@ -56,7 +56,7 @@
     #:host-ntsync-avail #:host-ntsync-event-create #:host-ntsync-sem-create #:host-ntsync-close
     #:host-ntsync-event-set #:host-ntsync-event-reset #:host-ntsync-sem-release #:host-ntsync-wait
     ;; calls without the machine lock (host.lisp)
-    #:sched-weak-held-p #:sched-self #:*thr-weak*
+    #:sched-weak-held-p #:sched-host-weak-one #:sched-self #:*thr-weak*
     ;; solver-driven concurrency, syncpoint & lock diversification (conc.lisp)
     #:+sched-conc-kinds-max+ #:+sched-conc-unit-wait-base+ #:+sched-conc-lock-slot+
     #:*sched-conc-table* #:*sched-conc-state* #:*sched-conc-calibrated* #:*sched-conc-deterministic*
