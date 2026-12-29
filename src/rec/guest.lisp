@@ -2101,7 +2101,7 @@
                      (declare (type u32 b))
                      (when (< b +rec-fm-blocks+)
                        (setq ok 1
-                             idx (rec-fm-block-index b off)
+                             idx (rec-fm-block-insn b off)
                              fpc (rec-fm-block-pc b off))
                        ,@(when gpr-slot
                            `((let ((aat (aref *rec-fm-aat* b))
