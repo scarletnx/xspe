@@ -76,6 +76,14 @@ benchmarks live in `.claude/rules/`.
     that CI cannot run (GPU, consoles, AVX-512, and timings).
   - Update golden files that your change moved in the same PR, with reasons, so `main` stays green. Never update
     goldens that fail on `main` at the base ("fails on main", tell the author). A timeout is a failure.
+- **Read first, fix in batches, measure one time.** Use this procedure for slow or incorrect behaviour:
+  1. Start with the summary that a run prints at its end. Each counter that looks incorrect is a question.
+  2. Read the full path of the area before you change it. Do not build and do not use a GPU for this step. If there
+     are more readers, give each reader a different set of files.
+  3. Make a list with one line for each point. Give the file and line, the fault or waste, the fix and its machines.
+  4. Compare each point with the code before you fix it. If a point is incorrect, write `refuted` and the reason.
+  5. Use one branch for each area. Use one commit with its test for each point. Divide the areas by file.
+  6. Measure one time, at the end. Bisect only if a result is worse.
 - **Run each test one time. Do not verify everything before a merge.**
   - The author runs the tests of the changed area. Write the command, the commit and the counts under `Verification`.
     Write what nobody ran under `Unverified / Skipped`, with the name of the card, console or system that it needs.
