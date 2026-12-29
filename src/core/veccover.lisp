@@ -563,11 +563,13 @@
     (when (and (eq kind :v128) (consp expr) (member (car expr) '(dpb logior ash ldb bit-field wrap)))
       (multiple-value-bind (gc gplan) (funcall (getf ops :perm-split-cover) tiles expr leaves memo)
         (when gc (return-from vec-lane-cover-1 (values gc gplan)))))
-    (multiple-value-bind (bgc bgplan)
-        (vec-bitgather-cover ops (funcall special-tiles-fn) expr kind leaves memo)
-      (when bgc (return-from vec-lane-cover-1 (values bgc bgplan t))))
-    (when (and (eq kind :v128) (bitgather-match expr))
-      (return-from vec-lane-cover-1 (values nil nil t)))
+    (let ((sp (funcall special-tiles-fn)))
+      (multiple-value-bind (bgc bgplan) (vec-bitgather-cover ops sp expr kind leaves memo)
+        (when bgc (return-from vec-lane-cover-1 (values bgc bgplan t))))
+      ;; a bit gather is a general register's where the host has a tile for it; a host with none
+      ;; (A64 has no byte-mask move) covers it as any other form, a term per lane
+      (when (and (eq kind :v128) (or (getf sp :mskb) (and (getf sp :b2m) (getf sp :k2r))) (bitgather-match expr))
+        (return-from vec-lane-cover-1 (values nil nil t))))
     (let ((parts (and (eq kind :v128)
                       (not (and (consp expr) (eq (car expr) 'vmap)
                                 (or (funcall (getf ops :perm-lane-hoist) expr)
