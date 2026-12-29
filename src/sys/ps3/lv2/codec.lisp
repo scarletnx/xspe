@@ -84,21 +84,25 @@
 (defparameter *codec-waiters* (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0))
 (define-run-variables *codec-busy* *codec-waiters*)
 
-(defun codec-wait ()
-  "Under the machine lock: sleep until no SPU's turn decodes. That turn takes the lock to say so, and wakes who is here"
+(defun codec-wait (caller)
+  "Under the machine lock: sleep until no SPU's turn decodes. That turn takes the lock to say so, and wakes who is here.
+   CALLER: the +SCHED-LC- the lock is taken again for"
+  (declare (type (unsigned-byte 32) caller))
   (loop while (/= *codec-busy* 0) do
     (let ((me (host-sched-self)) (current *thr-current*))
       (declare (type (unsigned-byte 32) me current))
       (sched-wmask-add *codec-waiters* me)
-      (sched-lock-wait me 0 +sched-lc-step+)
+      (sched-lock-wait me 0 caller)
       (sched-wmask-del *codec-waiters* me)
       (setq *thr-current* current)))
   nil)
 
 (defun codec-await ()
-  "A PPU thread's call wants the media layer: it has it from here to its end, as it holds the machine lock"
-  (when (/= *codec-busy* 0)
-    (codec-wait)
+  "A PPU thread's call wants the media layer: it has it from here to its end, as it holds the machine lock. The wait lets
+   the lock go, so it stands before the call looks at a handle: another thread may close it meanwhile"
+  (loop while (/= *codec-busy* 0) do
+    (codec-wait +sched-lc-step+)
+    ;; asleep again until the world goes on, and an SPU's turn may have the decoders by then
     (when (/= *sched-world-stop* 0) (fs-wait-world-stop)))
   nil)
 
@@ -209,7 +213,7 @@
           (if (sched-host-mode-p)
               (progn
                 (sched-lock-enter +sched-lc-unit-cb+)
-                (codec-wait)
+                (codec-wait +sched-lc-unit-cb+)
                 (setq *codec-busy* 1)
                 (sched-lock-leave)
                 (codec-call slot code)

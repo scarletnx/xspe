@@ -83,12 +83,14 @@
                                      (signed-enums nil)
                                      (codec-version 0)
                                      (on-reset nil)
+                                     (on-enter nil)
                                      (on-close nil)
                                      (on-open-init nil)
                                      (on-open-check nil))
   "expand the common handle table, slot validators, file-source reader and
    Create/Destroy/Open/Close HLE entries for an image decoder library (cellPngDec,
-   cellJpgDec)"
+   cellJpgDec). ON-ENTER comes first in Destroy and Close, before a handle is looked at: a
+   wait that lets the machine lock go belongs there, and nowhere in the other forms"
   (flet ((sym (fmt) (intern (format nil fmt (symbol-name prefix)) *package*)))
     (let* ((base (sym "*~A-BASE*"))
            (dec (sym "*~A-DEC*"))
@@ -228,6 +230,7 @@
                          cell_ok))))))
 
          (defhle ,module ,destroy-name ((main u32))
+           ,@(when on-enter (list on-enter))
            (let ((d (,dec-slot-fn main)) (left 0))
              (declare (type u32 left))
              (if (= d 255)
@@ -284,6 +287,7 @@
                        cell_ok)))))))
 
          (defhle ,module ,close-name ((main u32) (sub u32))
+           ,@(when on-enter (list on-enter))
            (let ((j (,stream-slot-fn main sub)))
              (if (= j 255)
                  (,fail-mac ,err-arg ,close-name "mainHandle " (hex main 8) ", subHandle "

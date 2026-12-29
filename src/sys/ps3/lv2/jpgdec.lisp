@@ -83,8 +83,8 @@
   :codec-version 0
   :on-reset (progn (when (>= (aref *jpgdec-media* i) 0) (lib:host-media-close (aref *jpgdec-media* i)))
                    (setf (aref *jpgdec-media* i) -1))
-  :on-close (progn (codec-await)
-                   (when (>= (aref *jpgdec-media* j) 0) (lib:host-media-close (aref *jpgdec-media* j)))
+  :on-enter (codec-await)
+  :on-close (progn (when (>= (aref *jpgdec-media* j) 0) (lib:host-media-close (aref *jpgdec-media* j)))
                    (setf (aref *jpgdec-media* j) -1))
   :on-open-init (setf (aref *jpgdec-media* j) -1))
 
@@ -95,11 +95,10 @@
   nil)
 
 ;; stream J's picture decoded (once), for the call named FN (a string literal) -> CELL_OK, or an
-;; error after printing it. From here to its end the call has the media layer to itself
+;; error after printing it. The call has the media layer to itself since its CODEC-AWAIT
 (defmacro jpgdec-picture (j fn)
   (let ((s (gensym "J")) (h (gensym "H")) (n (gensym "N")) (in (gensym "IN")) (r (gensym "R")))
     `(let ((,s ,j))
-       (codec-await)
        (if (>= (aref *jpgdec-media* ,s) 0)
            cell_ok
            (let ((,h (lib:host-media-open lib:media-jpeg)) (,n (aref *jpgdec-size* ,s)))
@@ -133,6 +132,7 @@
           (t cell_jpg_unknown))))
 
 (defhle "cellJpgDec" "cellJpgDecReadHeader" ((main u32) (sub u32) (info u32))
+  (codec-await)
   (let ((j (jpgdec-stream-slot main sub)))
     (cond
       ((= j 255)
@@ -155,6 +155,7 @@
   (case space (1 1) (2 3) (t 4)))
 
 (defhle "cellJpgDec" "cellJpgDecSetParameter" ((main u32) (sub u32) (in u32) (out u32))
+  (codec-await)
   (let ((j (jpgdec-stream-slot main sub)))
     (cond
       ((= j 255)
@@ -219,6 +220,7 @@
             (mem-write 8 (+ b i) t0)))))))
 
 (defhle "cellJpgDec" "cellJpgDecDecodeData" ((main u32) (sub u32) (data u32) (ctrl u32) (info u32))
+  (codec-await)
   (let ((j (jpgdec-stream-slot main sub)))
     (when (/= info 0) (guest-set cell-jpg-dec-data-out-info status info cell_jpgdec_dec_status_stop))
     (cond

@@ -115,6 +115,67 @@
            (list (list (list :sleeps thread-max)) 1 0 6))
     (codec-await)
     (check "free decoders: no wait" (length seen) 1)
+    ;; what happens while a call sleeps, sleep by sleep
+    (let ((steps nil) (frees nil) (free #'lib:arena-free) (cpu (make-cpu)) (jpg (hle-module "cellJpgDec")) (main (+ *m* #x2000))
+          (sub (+ *m* #x2004)) (tin (+ *m* #x2010)) (tout (+ *m* #x2030)) (src (+ *m* #x2040)) (oinfo (+ *m* #x2060))
+          (info (+ *m* #x2070)) (inp (+ *m* #x2090)) (outp (+ *m* #x20B0)) (ctrl (+ *m* #x20E0)) (dout (+ *m* #x20F0))
+          (out (+ *m* #x2100)) (data (+ *m* #x2200)))
+      (setf (symbol-function 'sched::host-sched-wait)
+            (lambda (who usec) (declare (ignore who usec)) (funcall (or (pop steps) (error "a sleep too many"))))
+            (symbol-function 'lib:arena-free)
+            (lambda (a addr) (push addr frees) (funcall free a addr)))
+      (setq *codec-busy* 1
+            steps (list (lambda () (setq *codec-busy* 0 *sched-world-stop* 1)) ; done, but the world stops
+                        (lambda () (setq *codec-busy* 1 *sched-world-stop* 0)) ; it goes on: an SPU was first
+                        (lambda () (setq *codec-busy* 0))))
+      (codec-await)
+      (check "an SPU's turn has the decoders after a world stop: the call waits for that one too"
+             (list (length steps) *codec-busy* *sched-world-stop*) '(0 0 0))
+      (labels ((jd (name &rest args) (apply #'call cpu jpg (compute-nid name) args) (r3 cpu))
+               (jh (name &rest args) (apply #'jd name (mem-read 32 main) (mem-read 32 sub) args))
+               ;; a decoder with one stream, whose bytes lie in a copy of ours as a file's do
+               (stream ()
+                 (guest-fill tin 28 0)
+                 (mem-write 32 (+ tin 12) #x7000) (mem-write 32 (+ tin 20) #x7008)
+                 (dotimes (i 4) (mem-write 8 (+ data i) (+ i 1)))
+                 (mem-write 32 src 1) (mem-write 32 (+ src 20) data) (mem-write 32 (+ src 24) 4)
+                 (setq *codec-busy* 0)
+                 (let ((r (list (jd "cellJpgDecCreate" main tin tout) (jd "cellJpgDecOpen" (mem-read 32 main) sub src oinfo))))
+                   (setf (aref *jpgdec-copy* 0) (hle-alloc 16 16))
+                   (setq frees nil)
+                   r))
+               ;; another thread closes the stream while this call sleeps for the decoders
+               (closed-meanwhile (thunk)
+                 (setq *codec-busy* 1
+                       steps (list (lambda () (setq *codec-busy* 0) (jh "cellJpgDecClose"))))
+                 (list (funcall thunk) (length steps) (length frees))))
+        (check "a stream" (stream) (list cell_ok cell_ok))
+        (check "closed by another thread while Close waits: no stream, its bytes freed once"
+               (closed-meanwhile (lambda () (jh "cellJpgDecClose"))) (list cell_jpgdec_error_arg 0 1))
+        (jd "cellJpgDecDestroy" (mem-read 32 main))
+        (stream)
+        (check "while Destroy waits: freed once"
+               (closed-meanwhile (lambda () (jd "cellJpgDecDestroy" (mem-read 32 main)))) (list cell_ok 0 1))
+        (stream)
+        (check "while ReadHeader waits: no stream"
+               (closed-meanwhile (lambda () (jh "cellJpgDecReadHeader" info))) (list cell_jpgdec_error_arg 0 1))
+        (jd "cellJpgDecDestroy" (mem-read 32 main))
+        (stream)
+        (guest-fill inp 24 0)
+        (mem-write 32 (+ inp 4) 1) (mem-write 32 (+ inp 16) cell_jpg_rgba)
+        (check "while SetParameter waits: no stream"
+               (closed-meanwhile (lambda () (jh "cellJpgDecSetParameter" inp outp))) (list cell_jpgdec_error_arg 0 1))
+        (jd "cellJpgDecDestroy" (mem-read 32 main))
+        (stream)
+        (jh "cellJpgDecSetParameter" inp outp)
+        (mem-write 64 ctrl 8)
+        (guest-fill out 16 #xCD)
+        (check "while DecodeData waits: no stream, nothing drawn"
+               (list (closed-meanwhile (lambda () (jh "cellJpgDecDecodeData" out ctrl dout))) (hexs (mem-read 32 out)))
+               (list (list cell_jpgdec_error_arg 0 1) "CDCDCDCD"))
+        (jd "cellJpgDecDestroy" (mem-read 32 main))
+        (check "no media decoder is left open" (count-if (lambda (h) (>= h 0)) *jpgdec-media*) 0))
+      (setf (symbol-function 'lib:arena-free) free))
     (sched-lock-leave)
     (sched-host-set 0)
     (setf (symbol-function 'lib:host-media-decode) decode

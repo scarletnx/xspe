@@ -21,4 +21,16 @@ ok a turn waits for the one that decodes, then decodes with the lock let go
 ok and goes on to its caller's stop 0, the lock let go, the decoders free
 ok a PPU thread's call waits for it too, and holds the lock after
 ok free decoders: no wait
+ok an SPU's turn has the decoders after a world stop: the call waits for that one too
+ok a stream
+cellJpgDec: cellJpgDecClose: mainHandle 2E001000, subHandle 2E001080: no stream of that decoder: CELL_JPGDEC_ERROR_ARG
+ok closed by another thread while Close waits: no stream, its bytes freed once
+ok while Destroy waits: freed once
+cellJpgDec: cellJpgDecReadHeader: mainHandle 2E001000, subHandle 2E001080: no stream of that decoder: CELL_JPGDEC_ERROR_ARG
+ok while ReadHeader waits: no stream
+cellJpgDec: cellJpgDecSetParameter: mainHandle 2E001000, subHandle 2E001080: no stream of that decoder: CELL_JPGDEC_ERROR_ARG
+ok while SetParameter waits: no stream
+cellJpgDec: cellJpgDecDecodeData: mainHandle 2E001000, subHandle 2E001080: no stream of that decoder: CELL_JPGDEC_ERROR_ARG
+ok while DecodeData waits: no stream, nothing drawn
+ok no media decoder is left open
 [exit 0]
