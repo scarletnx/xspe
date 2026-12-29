@@ -636,10 +636,10 @@
                            *rec-pos*)
   :ibtc-probe-tag (let ((sh-idx (logand (- 64 shift) 63)))
                     (declare (type u8 sh-idx))
-                    ;; r5 (+ppc-a2+) = want_tag = pc >> (shift + 11); r4 (+ppc-a1+) = ((pc >> shift) & 2047) << 3
-                    (rec-ppc-srdi +ppc-a2+ +ppc-t4+ (+ shift 11))
+                    ;; r5 (+ppc-a2+) = want_tag = pc >> (shift + +rec-ibtc-bits+); r4 (+ppc-a1+) = ((pc >> shift) & (size - 1)) << 3
+                    (rec-ppc-srdi +ppc-a2+ +ppc-t4+ (+ shift +rec-ibtc-bits+))
                     (rec-ppc (ppcw rldicl :rs +ppc-t4+ :ra +ppc-a1+
-                                          :sh (logand sh-idx 31) :sh5 (ldb (byte 1 5) sh-idx) :mb (ppc-md6 53)))
+                                          :sh (logand sh-idx 31) :sh5 (ldb (byte 1 5) sh-idx) :mb (ppc-md6 (- 64 +rec-ibtc-bits+))))
                     (rec-ppc-sldi +ppc-a1+ +ppc-a1+ 3)
                     (rec-mov-imm +ppc-t5+ ibtc)
                     (rec-ppc (ppcw ldx :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-a1+))
@@ -706,7 +706,7 @@
                      (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
                      *rec-pos*)
   :ibtc-fill-tag (progn
-                   (rec-ppc-srdi +ppc-a2+ +ppc-a0+ (+ shift 11))
+                   (rec-ppc-srdi +ppc-a2+ +ppc-a0+ (+ shift +rec-ibtc-bits+))
                    (rec-ppc-srdi +ppc-t6+ +ppc-a2+ 28)
                    (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-t6+ :si 0))
                    (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
@@ -714,7 +714,7 @@
   :ibtc-fill-store (let ((sh-idx (logand (- 64 shift) 63)))
                      (declare (type u8 sh-idx))
                      (rec-ppc (ppcw rldicl :rs +ppc-a0+ :ra +ppc-a1+
-                                           :sh (logand sh-idx 31) :sh5 (ldb (byte 1 5) sh-idx) :mb (ppc-md6 53)))
+                                           :sh (logand sh-idx 31) :sh5 (ldb (byte 1 5) sh-idx) :mb (ppc-md6 (- 64 +rec-ibtc-bits+))))
                      (rec-ppc-sldi +ppc-a1+ +ppc-a1+ 3)
                      (rec-ppc (ppcw addi :rt +ppc-t6+ :ra +ppc-ip1+ :si 1))
                      (rec-ppc-sldi +ppc-a2+ +ppc-a2+ 36)
