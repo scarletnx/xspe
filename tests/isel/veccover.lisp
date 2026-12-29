@@ -40,7 +40,7 @@
   (let* ((ts (x86-tiles))
          (e0 *effort-used*)
          (splats (isel-vec-splat-tiles ts))
-         (sp (isel-vec-special-tiles ts :prefer-p #'x86-nondestructive-tile-p))
+         (sp (isel-vec-special-tiles ts :prefer-p #'x86-nondestructive-tile-p :cost-fn #'x86-special-tile-cost))
          (e1 *effort-used*))
     (vc-check (= e0 e1) "effort-neutral discovery" e0 e1)
     (dolist (w '(8 16 32 64))
