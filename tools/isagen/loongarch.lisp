@@ -480,6 +480,14 @@
 (defun la-dotted-name (s)
   (substitute #\. #\_ s))
 
+(defun la-insn-feats (name feats)
+  "FEATS, but with LASX for an XV name. [QEMU] tcg/insn_trans/trans_vec.c.inc:1337-1340 gives XVADDWOD_H_BU_B,
+   _W_HU_H, _D_WU_W and _Q_DU_D the availability LSX; they write 256 bits, and their neighbours XVADDWEV_H_BU_B to
+   _Q_DU_D and every other XV instruction have LASX"
+  (if (and (prefixp "xv" name) (member :lsx feats))
+      (la-order-feats (cons :lasx (remove :lsx feats)))
+      feats))
+
 (defun la-insn (tokens ctx formats feats seen)
   (let ((name (first tokens)))
     (when (gethash name seen) (die "~A: ~A is defined twice" ctx name))
@@ -497,7 +505,7 @@
           (unless cell (die "~A: ~A has no translator in tcg/insn_trans" ctx name))
           (setf (gethash name seen) t)
           (list :dec name :name (la-dotted-name name) :bits bits
-                :enc (la-enc-string bits ctx) :feat (car cell)
+                :enc (la-enc-string bits ctx) :feat (la-insn-feats name (car cell))
                 :args (getf fmt :args) :imm imms))))))
 
 (defun la-read-decode (dir feats)

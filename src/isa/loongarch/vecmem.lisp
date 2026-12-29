@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Sources: vec.lisp's header. A 256-bit access is two of 128 bits, the low
-;;;; half first; a load reads both before it writes the register.
+;;;; half first; a load reads both before it writes the register, and in a
+;;;; system build a store translates both before it stores (LA-PROBE-STORE).
 
 (in-package :isa.loongarch)
 
@@ -13,6 +14,9 @@
      (la-set-xr vd (mem 128 ea) (mem 128 (la-addr (+ ea 16))))))
 (defmacro la-xvstore (ea)
   `(let ((ea ,ea))
+     (la-sys-case (progn (la-probe-store cpu ea) (la-exc-exit)
+                         (la-probe-store cpu (logand (wrap 64 (+ ea 31)) #xFFFFFFFFFFFFF000)) (la-exc-exit))
+                  nil)
      (set-mem 128 ea (reg vr vd))
      (set-mem 128 (la-addr (+ ea 16)) (reg xrh vd))))
 
