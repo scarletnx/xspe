@@ -383,6 +383,7 @@
   (dotimes (i gcm-cb-slots)
     (setf (aref *gcm-cb-op* i) 0 (aref *gcm-cb-lr* i) 0 (aref *gcm-cb-ctx* i) 0
           (aref *gcm-cb-a0* i) 0 (aref *gcm-cb-a1* i) 0 (aref *gcm-cb-a2* i) 0))
+  (rsx-shared-reset)
   (setf (rsx-flip-sync *gcm-rsx*) 1)    ; the VSYNC mode's
   (dotimes (i 4096) (setf (aref *gcm-ea-io* i) #xFFFF))
   (dotimes (i 512) (setf (aref *gcm-io-map-size* i) 0))
@@ -1738,15 +1739,35 @@
 
 ;;; ---- tiles and z-cull ----------------------------------------------------------------------------
 
+;; an SPU's transfer, of memory that a surface may lie in (src/isa/rsx/shared.lisp)
+(defun isa.spu::mfc-moved (get ea size)
+  (declare (type (unsigned-byte 32) ea size))
+  (rsx-shared-moved get ea size)
+  nil)
+
+;; the RSX's own registers of a region (src/isa/rsx/tile.lisp), once the commands that it was given before are done
+(defun gcm-tile-region (index location offset size pitch bank)
+  (declare (type (unsigned-byte 32) index location offset size pitch bank))
+  (gcm-work-quiesce)
+  (rsx-tile-set *gcm-rsx* index location offset size pitch bank)
+  nil)
+
+(defun gcm-tile-bind (index on)
+  "tile region INDEX is in effect (ON 1) or not -> CELL_OK or an error"
+  (declare (type (unsigned-byte 32) index) (type u1 on))
+  (cond ((>= index 15) cell_gcm_error_invalid_value)
+        (t (gcm-work-quiesce)
+           (rsx-tile-bind *gcm-rsx* index on)
+           cell_ok)))
+
 (defun gcm-set-tile (index location offset size pitch comp base bank)
-  "check a tile region and record it in the guest's tile info -> CELL_OK or an error"
+  "check a tile region, record it in the guest's tile info and in the RSX -> CELL_OK or an error"
   (declare (type (unsigned-byte 32) index location offset size pitch comp base bank))
   (cond ((or (>= index 15) (>= base 2048) (>= bank 4)) cell_gcm_error_invalid_value)
         ((or (/= (logand offset #xFFFF) 0) (/= (logand size #xFFFF) 0) (/= (logand pitch #xFF) 0))
          cell_gcm_error_invalid_alignment)
         ((or (>= location 2) (and (/= comp 0) (or (< comp 7) (> comp 12)))) cell_gcm_error_invalid_enum)
         (t
-         ;; TODO: the RSX does not untile; the tile region is recorded for the game
          (let ((t0 (+ *gcm-tile-info* (* index (guest-sizeof cell-gcm-tile-info))))
                (last (if (= size 0) 0 (- size 1))))
            (guest-set cell-gcm-tile-info tile t0
@@ -1755,13 +1776,16 @@
                       (logior (ash (ash (wrap 32 (+ offset last)) -16) 16) (ash location 31)))
            (guest-set cell-gcm-tile-info pitch t0 (ash (ash pitch -8) 8))
            (guest-set cell-gcm-tile-info format t0
-                      (wrap 32 (logior base (ash (+ base (ash last -16)) 13) (ash comp 26) (ash 1 30)))))
+                      (wrap 32 (logior base (ash (+ base (ash last -16)) 13) (ash comp 26) (ash 1 30))))
+           (gcm-tile-region index location offset size pitch bank))
          cell_ok)))
 
 (defhle "cellGcmSys" "cellGcmSetTile"
     ((index u8) (location u8) (offset u32) (size u32) (pitch u32) (comp u8) (base u16) (bank u8))
   (gcm-trace "cellGcmSetTile" index location offset size pitch comp base bank)
-  (gcm-set-tile index location offset size pitch comp base bank))
+  (let ((r (gcm-set-tile index location offset size pitch comp base bank)))
+    (declare (type (unsigned-byte 32) r))
+    (if (= r cell_ok) (gcm-tile-bind index (if (= pitch 0) 0 1)) r)))
 
 ;; the same region without binding it (RPCS3's cellGcmSys.cpp [RPCS3]): the
 ;; tile is in effect from cellGcmBindTile on
@@ -1770,11 +1794,8 @@
   (gcm-trace "cellGcmSetTileInfo" index location offset size pitch comp base bank)
   (gcm-set-tile index location offset size pitch comp base bank))
 
-(defhle "cellGcmSys" "cellGcmBindTile" ((index u8))
-  (if (>= index 15) cell_gcm_error_invalid_value cell_ok))
-
-(defhle "cellGcmSys" "cellGcmUnbindTile" ((index u8))
-  (if (>= index 15) cell_gcm_error_invalid_value cell_ok))
+(defhle "cellGcmSys" "cellGcmBindTile" ((index u8)) (gcm-tile-bind index 1))
+(defhle "cellGcmSys" "cellGcmUnbindTile" ((index u8)) (gcm-tile-bind index 0))
 
 (defhle "cellGcmSys" "cellGcmSetInvalidateTile" ((index u8)) (:returns void) nil)
 
@@ -2134,7 +2155,16 @@
                   (cur (mem-read 32 addr)))
              (mem-write 32 addr (logior (logand cur (ldb (byte 32 0) a4)) (ldb (byte 32 0) a5)))
              cell_ok))))
-    ((#x10B #x10C #x10D #x300 #x301 #x302 #x600 #x601 #x602 #x603) cell_ok)
+    (#x300           ; SET_TILE: a3 = region, a4 and a5 = the four words of its CellGcmTileInfo
+     (if (>= a3 15)
+         cell_einval
+         (let* ((tile (ldb (byte 32 32) a4)) (limit (ldb (byte 32 0) a4)) (offset (logand tile #x7FFF0000)))
+           (declare (type (unsigned-byte 32) tile limit offset))
+           (gcm-tile-region (ldb (byte 32 0) a3) (ash tile -31) offset
+                            (wrap 32 (- (+ (logand limit #x7FFF0000) #x10000) offset))
+                            (logand (ldb (byte 32 32) a5) #xFFFFFF00) (ldb (byte 2 4) tile))
+           (gcm-tile-bind (ldb (byte 32 0) a3) (if (= (logand tile 3) 0) 0 1)))))
+    ((#x10B #x10C #x10D #x301 #x302 #x600 #x601 #x602 #x603) cell_ok)
     (otherwise cell_einval)))
 
 (deflv2 "sys_rsx_device_map" ; dev-addr a2 dev-id

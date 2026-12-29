@@ -84,6 +84,15 @@ ok tile bad
 ok tile info, unbound
 ok tile info 2
 ok tile info bad enum
+ok tile info of main memory
+ok not bound
+ok bind
+ok in tiles
+ok unbind
+ok set tile binds
+ok bind bad
+ok the system call binds
+ok and unbinds
 ok tiled pitches
 ok prepare flip: flip index 1
 ok prepare flip: queued, nothing shown
@@ -176,4 +185,7 @@ ok the FIFO's flip to 1, then an immediate one to 2: the FIFO's stands, the othe
 ok an immediate flip to 2, then the FIFO's to 1: the FIFO's stands
 ok two immediate flips, to 2 and to 1: the later one stands
 ok a VSYNC flip, then an HSYNC immediate one: buffer 0, one handler call
+ok an SPU's PUT into a surface: read, lines written
+ok its GET from one
+ok a PUT beside every surface
 [exit 0]

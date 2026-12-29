@@ -23,6 +23,8 @@
 
 (defmacro rh-texture (w h d layers levels format flags) `(host-vkp-texture ,w ,h ,d ,layers ,levels ,format ,flags))
 (defmacro rh-texture-copy (image level layer w h d at) `(host-vkp-texture-copy ,image ,level ,layer ,w ,h ,d ,at))
+(defmacro rh-texture-copy-box (image level layer x y z w h d at)
+  `(host-vkp-texture-copy-box ,image ,level ,layer ,x ,y ,z ,w ,h ,d ,at 0))
 (defmacro rh-image-use (image use) `(host-vkp-image-use ,image ,use))
 (defmacro rh-image-free (image) `(host-vkp-image-free ,image))
 (defmacro rh-sampled-image (p g image self)

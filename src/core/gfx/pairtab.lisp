@@ -69,10 +69,7 @@
   (va-offset (make-array 64 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (64)))
   (va-run (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
   (va-writes (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
-  (va-uploads (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
-  ;; small CPU-visible (main-memory) render targets pending flip/sync write-back
-  (main-addrs (make-array 8 :element-type 'u64 :initial-element 0) :type (simple-array u64 (8)))
-  (main-count 0 :type u32))
+  (va-uploads (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64))))
 
 (defun pair-mod-ht-reset (c)
   "Clear PC-MOD-HT and MRU hint on C."
@@ -105,7 +102,7 @@
         (pc-tex-count c) 0 (pc-tex-next c) 0 (pc-tex-uploads c) 0 (pc-tex-hits c) 0
         (pc-tex-rtt c) 0 (pc-tex-full c) 0 (pc-tex-failed c) 0
         (pc-smp-count c) 0 (pc-smp-next c) 0 (pc-view-count c) 0 (pc-view-next c) 0 (pc-dummy c) 0
-        (pc-vb-count c) 0 (pc-main-count c) 0)
+        (pc-vb-count c) 0)
   (pair-mod-ht-reset c)
   (pair-tex-ht-reset c)
   (pair-view-ht-reset c)

@@ -602,18 +602,21 @@
 
 (defun present-target-drawn (p address width height format pitch)
   "the GPU wrote the target of this shape at guest ADDRESS: a write-back has something new to store, its rows PITCH
-   bytes apart (0: packed). Targets of another shape there are older than it, and nothing of theirs is stored"
+   bytes apart (0: packed). Targets of another shape there are older than it, and nothing of theirs is stored -> its
+   slot + 1, 0 for none"
   (declare (type present p) (type u64 address) (type u32 width height format pitch))
-  (unless (= address 0)
-    (do-present-ht-probe (i (pr-target-ht p) (present-target-hash-bucket address)
-                          (present-target-ht-cap) (present-target-ht-mask) (present-targets)
-                          :on-step (setf (pr-target-probe-steps p) (+ (pr-target-probe-steps p) 1)))
-      (when (= (aref (pr-target-address p) i) address)
-        (if (and (= (aref (pr-target-width p) i) width) (= (aref (pr-target-height p) i) height)
-                 (= (aref (pr-target-format p) i) format))
-            (setf (aref (pr-target-pitch p) i) pitch (aref (pr-target-new p) i) 1)
-            (setf (aref (pr-target-new p) i) 0)))))
-  nil)
+  (let ((slot 0))
+    (declare (type u32 slot))
+    (unless (= address 0)
+      (do-present-ht-probe (i (pr-target-ht p) (present-target-hash-bucket address)
+                            (present-target-ht-cap) (present-target-ht-mask) (present-targets)
+                            :on-step (setf (pr-target-probe-steps p) (+ (pr-target-probe-steps p) 1)))
+        (when (= (aref (pr-target-address p) i) address)
+          (if (and (= (aref (pr-target-width p) i) width) (= (aref (pr-target-height p) i) height)
+                   (= (aref (pr-target-format p) i) format))
+              (setf (aref (pr-target-pitch p) i) pitch (aref (pr-target-new p) i) 1 slot (+ i 1))
+              (setf (aref (pr-target-new p) i) 0)))))
+    slot))
 
 (defun present-align (p)
   (declare (type present p))

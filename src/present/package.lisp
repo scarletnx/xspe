@@ -15,7 +15,8 @@
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
     #:present-read-rect #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-read-depth-stencil-rect #:present-read-image-wait
-    #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-display #:present-read-target-at
+    #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-piece #:present-writeback-display
+    #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
@@ -178,7 +179,7 @@
     #:pc-mod-count #:pc-tex-count #:pc-tex-hash #:pc-tex-image
     #:pc-tex-uploads #:pc-tex-hits #:pc-tex-rtt #:pc-tex-full #:pc-tex-failed
     #:pc-sto-image #:pc-sto-target #:pc-sto-view #:pc-cs-buf-off
-    #:pc-vb-offsets #:pc-vb-count #:pc-main-addrs #:pc-main-count
+    #:pc-vb-offsets #:pc-vb-count
     #:stage-cache #:make-stage-cache #:sc-handle #:sc-inputs #:sc-samplers #:sc-aux
     #:stage-cache-reset #:stage-cache-find #:stage-cache-store
     #:pc-tex-address #:pc-tex-key #:pc-tex-format #:pc-tex-checked #:pc-views #:pc-samplers #:pc-layouts #:present-target
@@ -334,8 +335,10 @@
     #:present-replay-host-block-bytes #:present-replay-convert-be #:present-replay-upload-const4
     #:present-replay-vertex-format-ok-p #:present-replay-upload-imm4 #:present-replay-bind-vertex-attr
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
-    #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
-    #:present-replay-record-readback #:present-replay-mark-target #:present-replay-target-current-p
+    #:present-replay-patch-begin #:present-replay-patch-texels #:present-replay-patch-row
+    #:present-replay-patch-flush #:present-replay-target-containing #:present-replay-target-at-for
+    #:present-replay-record-readback #:present-replay-mark-target
+    #:present-replay-forget-mark #:present-replay-target-current-p
     #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten
     #:present-replay-dummy #:present-replay-sampler-normalized #:present-replay-swizzle-word
     #:present-replay-tex-finish-upload #:present-replay-texture-decoded #:present-replay-texture-key

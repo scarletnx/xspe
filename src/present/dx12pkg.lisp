@@ -90,7 +90,7 @@
     #:present-sampler-key
     #:pc-tex-uploads #:pc-tex-hits #:pc-tex-rtt #:pc-tex-full #:pc-tex-failed
     #:pc-tex-image #:pc-tex-hash #:pc-tex-address #:pc-tex-key #:pc-tex-format #:pc-tex-checked
-    #:pc-views #:pc-samplers #:pc-layouts #:pc-vb-offsets #:pc-vb-count #:pc-main-addrs #:pc-main-count
+    #:pc-views #:pc-samplers #:pc-layouts #:pc-vb-offsets #:pc-vb-count
     #:stage-cache #:make-stage-cache #:sc-handle #:sc-inputs #:sc-samplers #:sc-aux
     #:stage-cache-reset #:stage-cache-find #:stage-cache-store
     #:replay #:make-replay #:replay-reset
@@ -112,8 +112,10 @@
     #:present-replay-host-block-bytes #:present-replay-convert-be #:present-replay-upload-const4
     #:present-replay-vertex-format-ok-p #:present-replay-upload-imm4 #:present-replay-bind-vertex-attr
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
-    #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
-    #:present-replay-record-readback #:present-replay-mark-target #:present-replay-target-current-p
+    #:present-replay-patch-begin #:present-replay-patch-texels #:present-replay-patch-row
+    #:present-replay-patch-flush #:present-replay-target-containing #:present-replay-target-at-for
+    #:present-replay-record-readback #:present-replay-mark-target
+    #:present-replay-forget-mark #:present-replay-target-current-p
     #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten
     #:present-replay-dummy #:present-replay-sampler-normalized #:present-replay-swizzle-word
     #:present-replay-tex-finish-upload #:present-replay-texture-decoded #:present-replay-texture-key
