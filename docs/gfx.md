@@ -113,13 +113,14 @@ pass.lisp) read both.
 The GameCube's GX (src/isa/gx, derive.lisp) writes its TEV as `tev-stage`
 (up to 16 stages in GX's own codes: d + ((1 - c) a + c b) + bias times the
 scale, or a compare; konst, swap tables, the rasterized channel, the texel,
-and per-stage 2x3 static indirect texture lookup/offset fields `indirect`,
-`ind-coord`, `ind-bias`, `ind-s/t`, `ind-sa..tg`),
+and indirect texture shader state for the map (`indirect`), coordinate
+(`ind-coord`) and bias (`ind-bias`)),
 `tev-swap` and `tev-alpha` (two compares joined); the depth test, blend 0 or
 the logic op, culling and scissor 0. Envshade's GX mode (src/present/envgx.lisp)
 draws them in integers, as its reference rasterizer computes them; the
-registers' first values, the constants and the alpha references are the
-draw's data.
+registers' first values, the constants, the alpha references and the indirect
+scales (`ind-s`, `ind-t`) and 2x3 matrix rows (`ind-sa` through `ind-tg`) are
+per-draw constants in bank 1.
 
 The Switch's Maxwell 3D engine (src/isa/sm53, draw.lisp, fmtgfx.lisp,
 tic.lisp) derives its state from a channel's 3D registers at each draw and

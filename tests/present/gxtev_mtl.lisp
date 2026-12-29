@@ -129,6 +129,11 @@
       (check (> flen 128) "mtl gx-tev FS tex+alpha MTLB bytes > 128")
       (check (= (present-mtl-grv-why) 0) "mtl gx-tev FS tex+alpha why=0")
       (check (mtlb-magic-p) "mtl gx-tev FS tex+alpha MTLB magic"))
+    (setf (gfx-ref gfx tev-stage 0 indirect) 2 (gfx-ref gfx tev-stage 0 ind-coord) 1)
+    (check (= (core:gx-tev-fp-graph gfx 1) 1) "indirect TEV graph builds")
+    (core:gx-tev-fp-iface f)
+    (check (> (present-mtl-compile-grv-stage (gfx-code shade-stage fragment) f 256) 128)
+           "AIR indirect stage compiles with draw constants")
     ;; 4. Compare mode (bias=3) + multi-stage chain -> AIR 2.9 MTLB
     (reset-gx)
     (bp-set #x00 (ash 3 10))

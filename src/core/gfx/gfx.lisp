@@ -1215,6 +1215,24 @@
     (loop while (and (> lbh 0) (<= gy (ash 1 (- lbh 1)))) do (setq lbh (- lbh 1)))
     lbh))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(+gx-ind-base+ +gx-ind-float-base+ +gx-ind-stride+ +gx-draw-words+ gx-draw-count) :core))
+
+(defconstant +gx-ind-base+ 21 "Packed TEV registers, K colours and alpha references precede indirect data.")
+(defconstant +gx-ind-float-base+ 34 "Float-only shaders read unpacked colours and references.")
+(defconstant +gx-ind-stride+ 8 "Two scales and the S and T rows of the indirect matrix, in A/B/G order.")
+(defconstant +gx-draw-words+ (+ +gx-ind-base+ (* 16 +gx-ind-stride+)))
+
+(defun gx-draw-count (g)
+  "Packed draw words through the last indirect stage. Direct draws keep the original block."
+  (declare (type gfx g))
+  (let ((end +gx-ind-base+))
+    (declare (type u32 end))
+    (dotimes (s (max 1 (min 16 (gfx-ref g tev-stage count))))
+      (when (/= (gfx-ref g tev-stage s indirect) 0)
+        (setq end (+ +gx-ind-base+ (* (+ s 1) +gx-ind-stride+)))))
+    end))
+
 (defconstant +gfx-fnv-offset+ #xCBF29CE484222325 "64-bit FNV-1a offset basis.")
 (defconstant +gfx-fnv-prime+ #x100000001B3 "64-bit FNV-1a prime.")
 

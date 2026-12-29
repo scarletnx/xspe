@@ -9,7 +9,7 @@
 ;;;;        binding 0: 40 u32 words per pixel (inputs 0..9 as 10 x vec4 f32 bits)
 ;;;;        binding 1:  4 u32 words per pixel (output RGBA f32 bits)
 ;;;;        binding 2:  1 u32 word  per pixel (kill flag: 1 killed, 0 live)
-;;;;        binding 3: 21 u32 words (GX draw words 0..20 when CBANK-AS-BUF = 1; else cbank 1)
+;;;;        binding 3: GX draw words (packed when CBANK-AS-BUF = 1; else cbank 1)
 
 (in-package :present)
 
@@ -22,23 +22,23 @@
 
 (define-grv-tables u32 0 (*gxgrv-map* :nodes))
 (declaim (type core:gfx *gxgrv-gfx*)
-         (type (simple-array u32 (21)) *gxgrv-words*)
+         (type (simple-array u32 (#.core:+gx-draw-words+)) *gxgrv-words*)
          (type u32 *gxgrv-why*))
 (defvar *gxgrv-gfx* (make-gfx))
-(defvar *gxgrv-words* (make-array 21 :element-type 'u32 :initial-element 0))
+(defvar *gxgrv-words* (make-array core:+gx-draw-words+ :element-type 'u32 :initial-element 0))
 (defparameter *gxgrv-why* 0)
 
 (defun present-gx-grv-set-word (k val)
-  "Store GX draw word K (0..20) into the active host-neutral GX TEV draw block."
+  "Store GX draw word K into the active host-neutral GX TEV draw block."
   (declare (type u32 k val))
-  (when (< k 21)
+  (when (< k core:+gx-draw-words+)
     (setf (aref *gxgrv-words* k) val))
   nil)
 
 (defun present-gx-grv-copy-words (src)
-  "Copy 21 GX draw words from u32 array SRC into the active GX TEV draw block."
-  (declare (type (simple-array u32 (21)) src))
-  (dotimes (k 21)
+  "Copy the active GX draw words from u32 array SRC into the active GX TEV draw block."
+  (declare (type (simple-array u32 (#.core:+gx-draw-words+)) src))
+  (dotimes (k (core:gx-draw-count *gxgrv-gfx*))
     (setf (aref *gxgrv-words* k) (aref src k)))
   nil)
 
@@ -78,15 +78,7 @@
             (gfx-ref dst tev-stage s texture-enable) (gfx-ref g tev-stage s texture-enable)
             (gfx-ref dst tev-stage s indirect) (gfx-ref g tev-stage s indirect)
             (gfx-ref dst tev-stage s ind-coord) (gfx-ref g tev-stage s ind-coord)
-            (gfx-ref dst tev-stage s ind-bias) (gfx-ref g tev-stage s ind-bias)
-            (gfx-ref dst tev-stage s ind-s) (gfx-ref g tev-stage s ind-s)
-            (gfx-ref dst tev-stage s ind-t) (gfx-ref g tev-stage s ind-t)
-            (gfx-ref dst tev-stage s ind-sa) (gfx-ref g tev-stage s ind-sa)
-            (gfx-ref dst tev-stage s ind-sb) (gfx-ref g tev-stage s ind-sb)
-            (gfx-ref dst tev-stage s ind-sg) (gfx-ref g tev-stage s ind-sg)
-            (gfx-ref dst tev-stage s ind-ta) (gfx-ref g tev-stage s ind-ta)
-            (gfx-ref dst tev-stage s ind-tb) (gfx-ref g tev-stage s ind-tb)
-            (gfx-ref dst tev-stage s ind-tg) (gfx-ref g tev-stage s ind-tg)))
+            (gfx-ref dst tev-stage s ind-bias) (gfx-ref g tev-stage s ind-bias)))
     (dotimes (i 4)
       (setf (gfx-ref dst tev-swap i r) (gfx-ref g tev-swap i r)
             (gfx-ref dst tev-swap i g) (gfx-ref g tev-swap i g)
@@ -118,11 +110,11 @@
     (when (= ok 0) (setq *gxgrv-why* 1))
     ok))
 
-(defun present-gx-grv-fp-constants (banks)
+(defun present-gx-grv-fp-constants (banks &optional (float-p (gxgrv-float-p)))
   "Populate constant bank 1 (offset 2048) with the active GX draw words (34 f32 words on float-only GPUs,
-   21 raw u32 words on integer-capable GPUs)."
-  (declare (type (simple-array u32 (4096)) banks))
-  (if (= (gxgrv-float-p) 1)
+   21 packed words otherwise, then the indirect transforms in either layout)."
+  (declare (type (simple-array u32 (4096)) banks) (type u8 float-p))
+  (if (= float-p 1)
       (progn
         (dotimes (k 16)
           (let ((s (sext 11 (ldb (byte 11 0) (aref *gxgrv-words* k)))))
@@ -137,8 +129,11 @@
         (let ((refs (aref *gxgrv-words* 20)))
           (declare (type u32 refs))
           (setf (aref banks (+ 2048 32)) (f32-bits (float (ldb (byte 8 0) refs) 1.0))
-                (aref banks (+ 2048 33)) (f32-bits (float (ldb (byte 8 8) refs) 1.0)))))
-      (dotimes (k 21)
+                (aref banks (+ 2048 33)) (f32-bits (float (ldb (byte 8 8) refs) 1.0))))
+        (dotimes (k (- (core:gx-draw-count *gxgrv-gfx*) core:+gx-ind-base+))
+          (setf (aref banks (+ 2048 core:+gx-ind-float-base+ k))
+                (aref *gxgrv-words* (+ core:+gx-ind-base+ k)))))
+      (dotimes (k (core:gx-draw-count *gxgrv-gfx*))
         (setf (aref banks (+ 2048 k)) (aref *gxgrv-words* k))))
   nil)
 
@@ -177,7 +172,7 @@
   "Build core:gx-tev-fp-graph for GFX state G and adapt graphics I/O to a compute grv kernel -> 1 ok, 0 refused.
    Refuses graphs containing texture sample nodes (raw compute hosts without TMU descriptors use CPU/TMU paths).
    Layout: binding 0 = inputs (40 u32/pixel), binding 1 = RGBA outputs (4 u32/pixel), binding 2 = kill flag (1 u32/pixel),
-   binding 3 = 21 draw words (when CBANK-AS-BUF = 1; else cbank 1)."
+   binding 3 = packed draw words (when CBANK-AS-BUF = 1; else cbank 1)."
   (declare (type core:gfx g) (type u8 cbank-as-buf))
   (setq *gxgrv-why* 0)
   (when (= (core:gx-tev-fp-graph g 1) 0)

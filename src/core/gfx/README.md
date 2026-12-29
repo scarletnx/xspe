@@ -18,7 +18,7 @@ Loaded directly by `XSPE_CORE` (or on demand by presenters for `bufplan.lisp`):
 | [bufplan.lisp](bufplan.lisp) | [src/present/files.cmake](../../present/files.cmake) | Zero-copy buffer-flow solver: buffers described by their facts, each flow's strategy derived |
 | [covshade.lisp](covshade.lisp) | `XSPE_CORE_GRV` / `XSPE_PRESENT_VK` | Host-neutral `core:grv` fragment graphs (`cov-bit-fp-graph`, `cov-resolve-fp-graph`) for multisample/TIR coverage bit masks, alpha-to-coverage, dithering, modulation, and coverage-to-color |
 | [envshade.lisp](envshade.lisp) | `XSPE_CORE_GRV` / `XSPE_PRESENT_VK` | Host-neutral `core:grv` vertex/fragment graphs (`env-shade-vs-graph`, `env-shade-fp-graph`) for fixed-function texture-environment combiner stages, fragment lighting, shadow/cube textures, procedural textures, fog LUT, and alpha test |
-| [gxtev.lisp](gxtev.lisp) | `XSPE_CORE_GRV` / `XSPE_PRESENT_VK` | Host-neutral `core:grv` vertex/fragment graphs (`gx-tev-vs-graph`, `gx-tev-fp-graph`) for integer TEV combiner stages, static 2x3 indirect texture coordinate offsets, swap tables, constants, compare modes, and two-clause alpha test |
+| [gxtev.lisp](gxtev.lisp) | `XSPE_CORE_GRV` / `XSPE_PRESENT_VK` | Host-neutral `core:grv` vertex/fragment graphs (`gx-tev-vs-graph`, `gx-tev-fp-graph`) for integer TEV combiner stages, per-draw 2x3 indirect texture transforms from constant bank 1, swap tables, constants, compare modes, and two-clause alpha test |
 
 ## Host-agnostic presenter state (`:present`, `:gputrack`)
 
