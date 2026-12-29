@@ -17,6 +17,8 @@ set(XSPE_WIIU_BASE
 list(APPEND XSPE_LISP ${XSPE_WIIU_BASE})
 if(XSPE_GPU_HAS_VK)
     list(APPEND XSPE_LISP
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/kept.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp
         ${CMAKE_CURRENT_LIST_DIR}/r700grv.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gpu.lisp)

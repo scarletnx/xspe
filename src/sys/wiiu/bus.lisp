@@ -61,9 +61,13 @@
   "Translate effective address EA via Espresso's BATs when MSR[IR]/MSR[DR] is set,
    otherwise pass EA straight through."
   (declare (type u32 ea) (type (unsigned-byte 1) fetch))
-  (let ((pa (ppc-translate (cur-cpu) ea fetch)))
-    (declare (type u64 pa))
-    (if (= pa +ppc-no-bat+) ea (wrap 32 pa))))
+  (let ((cpu (cur-cpu)))
+    (declare (type ppu cpu))
+    (if (= (logand (ppu-msr cpu) (if (= fetch 1) #x20 #x10)) 0)
+        ea
+        (let ((pa (ppc-translate cpu ea fetch)))
+          (declare (type u64 pa))
+          (if (= pa +ppc-no-bat+) ea (wrap 32 pa))))))
 
 ;; the registers are words. A narrower read takes its lanes of one, a narrower write reads it and writes it back
 (defun wiiu-reg-off (a bytes)

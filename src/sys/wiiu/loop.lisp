@@ -66,17 +66,17 @@
   "1 when an external (Latte) or decrementer interrupt is pending and MSR[EE] is set, else 0."
   (declare (type ppu cpu))
   (cond ((= (ldb (byte 1 15) (ppu-msr cpu)) 0) 0)
-        ((and (/= (latte-irq-pending-p) 0) (/= (wiiu-read32 #x00000500) 0)) 1)
-        ((and (= *dec-pending* 1) (/= (wiiu-read32 #x00000900) 0)) 1)
+        ((and (/= (latte-irq-pending-p) 0) (/= (mem-read 32 #x00000500) 0)) 1)
+        ((and (= *dec-pending* 1) (/= (mem-read 32 #x00000900) 0)) 1)
         (t 0)))
 
 (defun wiiu-take-interrupt (cpu)
   "Deliver pending external (Latte) or decrementer interrupt when MSR[EE] is set -> 1, else 0."
   (declare (type ppu cpu))
   (cond ((= (ldb (byte 1 15) (ppu-msr cpu)) 0) 0)
-        ((and (/= (latte-irq-pending-p) 0) (/= (wiiu-read32 #x00000500) 0))
+        ((and (/= (latte-irq-pending-p) 0) (/= (mem-read 32 #x00000500) 0))
          (ppc-interrupt cpu #x500))
-        ((and (= *dec-pending* 1) (/= (wiiu-read32 #x00000900) 0))
+        ((and (= *dec-pending* 1) (/= (mem-read 32 #x00000900) 0))
          (setq *dec-pending* 0)
          (ppc-interrupt cpu #x900))
         (t 0)))

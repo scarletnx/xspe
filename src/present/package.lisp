@@ -108,6 +108,8 @@
     #:present-wpg-arm-and-now #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-flat-watch-open #:present-flat-watch-close
     #:present-kept-wanted #:present-kept-kib #:present-kept-drains
+    #:present-kept-find #:present-kept-indices #:present-kept-note #:present-kept-set-note
+    #:present-pbufcache-invalidate-range
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store

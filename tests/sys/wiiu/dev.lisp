@@ -1930,6 +1930,37 @@
       (setf (aref os.cafe::*fs-rel-len* 0) (+ os.cafe::+cafe-fs-rel-max+ 1))
       (chk "fs-open-rel-reject-oversize" (os.cafe::cafe-fs-open-rel 0 0) -1)))
 
+  ;; 64-bit flat backing RAM cafe-mem-set / cafe-mem-move (forward, overlapping backward, tail, region guard)
+  (wiiu-reset)
+  (let ((buf #x10330000))
+    (wiiu-write8 (- buf 1) #xEE)
+    (wiiu-write8 (+ buf 23) #xDD)
+    (os.cafe::cafe-mem-set buf #x5A 23)
+    (chk "memset64-guard-lo" (wiiu-read8 (- buf 1)) #xEE)
+    (chk "memset64-first" (wiiu-read8 buf) #x5A)
+    (chk "memset64-mid" (wiiu-read8 (+ buf 15)) #x5A)
+    (chk "memset64-tail" (wiiu-read8 (+ buf 22)) #x5A)
+    (chk "memset64-guard-hi" (wiiu-read8 (+ buf 23)) #xDD)
+    (dotimes (i 25) (wiiu-write8 (+ buf i) (wrap 8 (+ i 1))))
+    (os.cafe::cafe-mem-move (+ buf 64) buf 25)
+    (chk "memmove64-fwd-0" (wiiu-read8 (+ buf 64)) 1)
+    (chk "memmove64-fwd-24" (wiiu-read8 (+ buf 88)) 25)
+    ;; Overlapping backward copy (dst = src + 3, 21 bytes)
+    (os.cafe::cafe-mem-move (+ buf 3) buf 21)
+    (chk "memmove64-ov-3" (wiiu-read8 (+ buf 3)) 1)
+    (chk "memmove64-ov-11" (wiiu-read8 (+ buf 11)) 9)
+    (chk "memmove64-ov-23" (wiiu-read8 (+ buf 23)) 21)
+    ;; Region boundary guard: MEM0..MEM2 gap and MEM1/code must reject flat fast path
+    (chk "flat-span-mem2" (os.cafe::cafe-flat-ram-span-p #x10000000 #x1000FFFF) 1)
+    (chk "flat-span-cross-gap" (os.cafe::cafe-flat-ram-span-p #x082FF000 #x10000FFF) 0)
+    (chk "flat-span-code" (os.cafe::cafe-flat-ram-span-p #x02000000 #x020000FF) 0))
+
+  ;; translate-ea fast path: bypasses BAT lookup when MSR[DR]/MSR[IR] is 0, translates when 1
+  (let ((c (cur-cpu)))
+    (setf (ppu-msr c) (logand (ppu-msr c) (lognot #x30)))
+    (chk "tea-real-dr0" (sys.wiiu::translate-ea #x10001234 0) #x10001234)
+    (chk "tea-real-ir0" (sys.wiiu::translate-ea #x02000100 1) #x02000100))
+
   (format t "wiiu_dev: ~D failures~%" *fail*))
 
 (run-dev-tests)

@@ -607,7 +607,23 @@
     (chk "scan-res-ubo" (r7p-ubo-mask p) 4)
     (chk "scan-res-ureg0" (r7p-uses-ureg p) 0)
     (chk "scan-res-nonvtx" r700grv:*r7g-vbuf-nonvtx* 2)
-    (chk "scan-res-pad" r700grv:*r7g-vbuf-pad* 28))
+    (chk "scan-res-pad" r700grv:*r7g-vbuf-pad* 28)
+    ;; TEX_INST_VTX_FETCH inside a CF_INST_TEX clause must always mark buffer as non-vtx (fs-p = 0)
+    (r700grv-reset-prog p 0)
+    (let ((w (r7p-words p)))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 2 'cf_inst_tex :count 0)
+        (put-qword w 0 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 1 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 1 w0 w1))
+      (setf (aref w 4) (r700-word vtx_word0 :vtx_inst 0 :fetch_type 0 :buffer_id #xA3 :src_gpr 0 :src_sel_x 0)
+            (aref w 5) (r700-word vtx_word1_gpr :dst_gpr 1 :dst_sel_x 0 :dst_sel_y 1 :dst_sel_z 2 :dst_sel_w 3
+                                  :data_format 35 :num_format_all 2 :format_comp_all 0)
+            (aref w 6) (r700-word vtx_word2 :offset 0 :endian_swap 2)
+            (aref w 7) 0
+            (r7p-nwords p) 8))
+    (r700grv-scan-resources p)
+    (chk "scan-tex-vtx-vbuf" (r7p-vbuf-mask p) 8)
+    (chk "scan-tex-vtx-nonvtx" r700grv:*r7g-vbuf-nonvtx* 8))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 

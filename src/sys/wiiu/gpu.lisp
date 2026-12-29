@@ -981,8 +981,12 @@
 
 ;;; ---- Stage buffer population & texture preparation ------------------------------------------
 
+(defun present:present-kept-wanted ()
+  "Keep converted index buffers in the upload space across frames when the host watches written pages."
+  (present:present-flat-watch-open))
+
 (defun wiiu-pre-stage-indices (p g count indexed-p rect)
-  "Determine vertex index bounds [min, max] for VB range trimming, pre-staging contiguous BE indices once."
+  "Determine vertex index bounds [min, max] for VB range trimming, pre-staging contiguous BE indices once (or reusing kept)."
   (declare (type present:present p) (type gfx g) (type u32 count rect) (type boolean indexed-p))
   (setq *wiiu-pre-idx-at* #xFFFFFFFF
         *wiiu-vb-have-bounds* 0
@@ -1003,25 +1007,43 @@
           (let* ((wide (if (= itype 9) 1 0))
                  (elem-sz (if (= wide 1) 4 2))
                  (src-bytes (wrap 32 (* count elem-sz)))
+                 (dst-bytes (wrap 32 (* count 4)))
                  (b0 (ram-backing-addr va))
                  (b1 (if (/= b0 #xFFFFFFFF) (ram-backing-addr (wrap 32 (+ va (- src-bytes 1)))) #xFFFFFFFF)))
-            (declare (type u32 wide elem-sz src-bytes b0 b1))
+            (declare (type u32 wide elem-sz src-bytes dst-bytes b0 b1))
             (when (and (/= b0 #xFFFFFFFF) (/= b1 #xFFFFFFFF)
                        (= (wrap 32 (- b1 b0)) (wrap 32 (- src-bytes 1))))
-              (let ((at (present:present-upload-block p (wrap 32 (* count 4)))))
-                (declare (type u32 at))
-                (unless (= at #xFFFFFFFF)
-                  (let ((span (present:host-vkp-put-indices at b0 count wide 0 0)))
-                    (declare (type u64 span))
-                    (unless (= span #xFFFFFFFFFFFFFFFF)
-                      (let ((lo (wrap 32 (ash span -32)))
-                            (hi (wrap 32 span)))
-                        (declare (type u32 lo hi))
-                        (setq *wiiu-pre-idx-at* at)
-                        (when (and (<= lo hi) (< (+ (the u64 *wiiu-gpu-draw-base*) (the u64 hi)) #x100000000))
-                          (setq *wiiu-vb-have-bounds* 1
-                                *wiiu-vb-min* (wrap 32 (+ *wiiu-gpu-draw-base* lo))
-                                *wiiu-vb-max* (wrap 32 (+ *wiiu-gpu-draw-base* hi))))))))))))))
+              (multiple-value-bind (what kept place)
+                  (present:present-kept-find p b0 src-bytes (present:present-kept-indices wide 0 0) dst-bytes)
+                (declare (type u32 what kept place))
+                (let ((at #xFFFFFFFF) (span #xFFFFFFFFFFFFFFFF))
+                  (declare (type u32 at) (type u64 span))
+                  (cond
+                    ((= what 1)
+                     (setq at kept span (present:present-kept-note place)))
+                    ((= what 2)
+                     (setq span (present:host-vkp-put-indices kept b0 count wide 0 0))
+                     (if (= span #xFFFFFFFFFFFFFFFF)
+                         (present:present-pbufcache-invalidate-range b0 1)
+                         (progn
+                           (present:present-kept-set-note place span)
+                           (setq at kept))))
+                    (t
+                     (let ((u (present:present-upload-block p dst-bytes)))
+                       (declare (type u32 u))
+                       (unless (= u #xFFFFFFFF)
+                         (setq span (present:host-vkp-put-indices u b0 count wide 0 0))
+                         (unless (= span #xFFFFFFFFFFFFFFFF)
+                           (setq at u))))))
+                  (unless (or (= at #xFFFFFFFF) (= span #xFFFFFFFFFFFFFFFF))
+                    (let ((lo (wrap 32 (ash span -32)))
+                          (hi (wrap 32 span)))
+                      (declare (type u32 lo hi))
+                      (setq *wiiu-pre-idx-at* at)
+                      (when (and (<= lo hi) (< (+ (the u64 *wiiu-gpu-draw-base*) (the u64 hi)) #x100000000))
+                        (setq *wiiu-vb-have-bounds* 1
+                              *wiiu-vb-min* (wrap 32 (+ *wiiu-gpu-draw-base* lo))
+                              *wiiu-vb-max* (wrap 32 (+ *wiiu-gpu-draw-base* hi)))))))))))))
   nil)
 
 (defun wiiu-fill-stages (base-vtx base-inst)

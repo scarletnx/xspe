@@ -2311,7 +2311,7 @@
                         (declare (type u32 tw0 ti))
                         (cond
                           ((or (= ti 0) (= ti 1))
-                           (r7g-scan-vtx-clause p fs-p nwords (+ addr (* i 2)) 0))
+                           (r7g-scan-vtx-clause p 0 nwords (+ addr (* i 2)) 0))
                           ((or (= ti 3) (= ti 4) (= ti 15) (>= ti 16))
                            (setf (r7p-tex-mask p)
                                  (logior (r7p-tex-mask p) (ash 1 (logand (r700-field tex_word0 resource_id tw0) 15)))))))))))

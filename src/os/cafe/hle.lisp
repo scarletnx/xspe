@@ -513,10 +513,51 @@
   (declare (type u32 size align))
   (cafe-heap-alloc *cafe-base-mem2* size (if (= align 0) 64 align)))
 
+(defun cafe-flat-ram-span-p (a0 a1)
+  "1 when backing RAM range [A0, A1] lies inside one flat non-code RAM region (MEM0, MEM2, or overlay), else 0."
+  (declare (type u32 a0 a1))
+  (if (or (and (>= a0 #x10000000) (< a1 #x50000000))
+          (and (>= a0 #x08000000) (< a1 #x08300000))
+          (and (>= a0 #xA0000000) (< a1 #xBC000000)))
+      1 0))
+
 (defun cafe-mem-move (dst src size)
-  "Overlap-safe byte copy from guest SRC to DST."
+  "Overlap-safe copy from guest SRC to DST, using 64-bit flat backing RAM words when contiguous."
   (declare (type u32 dst src size))
   (when (and (/= dst src) (> size 0))
+    (when (and (>= size 8)
+               (< (+ (the u64 dst) (the u64 size)) #x100000000)
+               (< (+ (the u64 src) (the u64 size)) #x100000000))
+      (let* ((last (- size 1))
+             (d0 (cafe-hw-backing dst))
+             (d1 (if (/= d0 #xFFFFFFFF) (cafe-hw-backing (wrap 32 (+ dst last))) #xFFFFFFFF))
+             (s0 (if (/= d1 #xFFFFFFFF) (cafe-hw-backing src) #xFFFFFFFF))
+             (s1 (if (/= s0 #xFFFFFFFF) (cafe-hw-backing (wrap 32 (+ src last))) #xFFFFFFFF)))
+        (declare (type u32 last d0 d1 s0 s1))
+        (when (and (/= d0 #xFFFFFFFF) (/= d1 #xFFFFFFFF)
+                   (/= s0 #xFFFFFFFF) (/= s1 #xFFFFFFFF)
+                   (= (cafe-flat-ram-span-p d0 d1) 1)
+                   (= (cafe-flat-ram-span-p s0 s1) 1)
+                   (= (wrap 32 (- d1 d0)) last)
+                   (= (wrap 32 (- s1 s0)) last))
+          (if (and (> d0 s0) (< d0 (+ s0 size)))
+              (let ((i size))
+                (declare (type u32 i))
+                (loop while (>= i 8) do
+                  (setq i (- i 8))
+                  (mem-write 64 (+ d0 i) (mem-read 64 (+ s0 i))))
+                (loop while (> i 0) do
+                  (setq i (- i 1))
+                  (mem-write 8 (+ d0 i) (mem-read 8 (+ s0 i)))))
+              (let ((i 0))
+                (declare (type u32 i))
+                (loop while (<= (+ i 8) size) do
+                  (mem-write 64 (+ d0 i) (mem-read 64 (+ s0 i)))
+                  (setq i (+ i 8)))
+                (loop while (< i size) do
+                  (mem-write 8 (+ d0 i) (mem-read 8 (+ s0 i)))
+                  (setq i (+ i 1)))))
+          (return-from cafe-mem-move dst))))
     (if (and (> dst src) (< dst (wrap 32 (+ src size))))
         (let ((i size))
           (declare (type u32 i))
@@ -528,10 +569,28 @@
   dst)
 
 (defun cafe-mem-set (dst val size)
-  "Fill SIZE guest bytes at DST with low 8 bits of VAL."
+  "Fill SIZE guest bytes at DST with low 8 bits of VAL, using 64-bit flat backing RAM words when contiguous."
   (declare (type u32 dst val size))
   (let ((b (ldb (byte 8 0) val)))
     (declare (type u8 b))
+    (when (and (>= size 8) (< (+ (the u64 dst) (the u64 size)) #x100000000))
+      (let* ((last (- size 1))
+             (d0 (cafe-hw-backing dst))
+             (d1 (if (/= d0 #xFFFFFFFF) (cafe-hw-backing (wrap 32 (+ dst last))) #xFFFFFFFF)))
+        (declare (type u32 last d0 d1))
+        (when (and (/= d0 #xFFFFFFFF) (/= d1 #xFFFFFFFF)
+                   (= (cafe-flat-ram-span-p d0 d1) 1)
+                   (= (wrap 32 (- d1 d0)) last))
+          (let ((w64 (wrap 64 (* (the u64 b) #x0101010101010101)))
+                (i 0))
+            (declare (type u64 w64) (type u32 i))
+            (loop while (<= (+ i 8) size) do
+              (mem-write 64 (+ d0 i) w64)
+              (setq i (+ i 8)))
+            (loop while (< i size) do
+              (mem-write 8 (+ d0 i) b)
+              (setq i (+ i 1))))
+          (return-from cafe-mem-set dst))))
     (dotimes (i size)
       (cafe-hw-write8 (wrap 32 (+ dst i)) b)))
   dst)
