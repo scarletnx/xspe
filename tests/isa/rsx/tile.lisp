@@ -80,6 +80,28 @@
   (rsx-tile-bind *r* 3 1)
   (format t "regions: ok~%"))
 
+;; the widest pitch, 256 tiles, whose own factor would be the bank's bit; a wider one the RSX has not
+(let ((*r* (new-rsx)) (wide #x10000))
+  (dotimes (bank 4)
+    (rsx-tile-set *r* 0 1 +region+ (* 64 wide) wide bank)
+    (rsx-tile-bind *r* 0 1)
+    (check "in effect" (= (rsx-tile-at *r* +region+) 1))
+    (loop for at from 0 below (* 64 wide) by 4100
+          do (check "its order" (= (rsx-tile-ea *r* 1 (main (+ +region+ at)))
+                                   (main (+ +region+ (rsx-tile-offset at 0 0 0 0 256 (order 4 bank)))))))) ; as 8 to 128
+  (dolist (pitch '(#x20000 #x40000 #x1000000))
+    (rsx-tile-set *r* 0 1 +region+ (* 64 wide) pitch 0)
+    (check "no such pitch" (= (rsx-tile-at *r* +region+) 0))
+    (check "and nothing else of the region" (= (logand (rsx-tile-word *r* 0 3) #x3FF00) #x30000)))
+  (format t "the widest pitch, and wider ones: ok~%"))
+
+;; the memory that a surface's tiles lie in: 64 KiB of it at least, and what lies outside of the region as it is
+(flet ((span (ea bytes) (let ((s (rsx-tile-span *r* 4 ea bytes))) (list (ldb (byte 32 0) s) (ldb (byte 32 32) s)))))
+  (format t "spans:~{ ~{~X+~X~}~}~%" (list (span (main +region+) 1280) (span (main (+ +region+ #x28000)) #x28000)))
+  (dolist (out (list (list (main (- +region+ 256)) 512) (list (main (+ +region+ +size+)) 512) (list (main +region+) 0)))
+    (check "outside" (equal (span (first out) (second out)) out)))
+  (format t "outside of the region: ok~%"))
+
 ;;; ---- transfers ---------------------------------------------------------------------------------------
 
 (defun pixel (x y) (logior #xA0000000 (ash y 12) x))

@@ -592,7 +592,7 @@
             (aref (pr-target-height p) slot) height
             (aref (pr-target-image p) slot) image
             (aref (pr-target-layers p) slot) layers
-            (aref (pr-target-pitch p) slot) 0 (aref (pr-target-new p) slot) 0
+            (aref (pr-target-pitch p) slot) 0 (aref (pr-target-new p) slot) 0 (aref (pr-target-offset p) slot) 0
             (aref (pr-target-use p) slot) stamp
             (pr-target-last p) slot))
     (unless (= address 0) (present-target-ht-insert p slot address))
@@ -624,6 +624,7 @@
           (aref (pr-target-layers p) i) (aref (pr-target-layers p) last)
           (aref (pr-target-pitch p) i) (aref (pr-target-pitch p) last)
           (aref (pr-target-new p) i) (aref (pr-target-new p) last)
+          (aref (pr-target-offset p) i) (aref (pr-target-offset p) last)
           (aref (pr-target-use p) i) (aref (pr-target-use p) last)
           (aref (pr-target-image p) last) 0 (aref (pr-target-address p) last) 0
           (aref (pr-target-layers p) last) 1 (aref (pr-target-use p) last) 0
