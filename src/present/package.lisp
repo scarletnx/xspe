@@ -232,7 +232,7 @@
     #:present-host-mem-import-align #:present-cap-host-mem-import
     #:host-vkp-in-flight
     #:host-vkp-read-barrier
-    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put64 #:host-vkp-up-get64 #:host-vkp-put-words #:host-vkp-put-span #:+put-span-words+ #:host-vkp-put-pages #:host-vkp-put-span64 #:+put-span64-words+ #:host-vkp-frame-begin #:host-vkp-pass-barrier #:host-vkp-pass-barrier-domains
+    #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put32x2 #:host-vkp-put64 #:host-vkp-up-get64 #:host-vkp-put-words #:host-vkp-put-span #:+put-span-words+ #:host-vkp-put-pages #:host-vkp-put-span64 #:+put-span64-words+ #:host-vkp-frame-begin #:host-vkp-pass-barrier #:host-vkp-pass-barrier-domains
     #:host-vkp-frame-end #:host-vkp-pixel #:host-vkp-dump #:host-vkp-texture #:host-vkp-image-free
     #:host-vkp-image-handle #:host-vkp-image-gen #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-texture-copy-aspect
     #:host-vkp-texture-copy-box #:host-vkp-tex-cpu-begin #:host-vkp-tex-cpu-end

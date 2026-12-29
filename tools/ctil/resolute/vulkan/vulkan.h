@@ -132,6 +132,7 @@ void CTIL_N(host_vkp_say)(const char *s);
 void CTIL_N(host_vkp_put8)(uint32_t offset, uint32_t value);
 void CTIL_N(host_vkp_put16)(uint32_t offset, uint32_t value);
 void CTIL_N(host_vkp_put32)(uint32_t offset, uint32_t value);
+void CTIL_N(host_vkp_put32x2)(uint32_t offset, uint32_t w0, uint32_t w1);
 void CTIL_N(host_vkp_put64)(uint32_t offset, uint64_t value);
 void CTIL_N(host_vkp_put_bytes)(uint32_t offset, const uint8_t *src, uint32_t bytes);
 uint64_t CTIL_N(host_vkp_up_get64)(uint32_t offset);

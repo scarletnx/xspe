@@ -617,12 +617,15 @@
 (defmacro present-raster-put16 (at v) `(host-vkp-put16 ,at ,v))
 (defmacro present-raster-put32 (at v) `(host-vkp-put32 ,at ,v))
 (defmacro present-raster-put-array (at arr count)
+  "copy COUNT u32 words from ARR[0..COUNT-1] into the upload buffer at byte offset AT, two a call of the host, the last
+   of an odd COUNT alone"
   (let ((offv (gensym "OFF")) (cntv (gensym "CNT")) (iv (gensym "I")))
     `(let ((,offv ,at) (,cntv ,count))
        (declare (type u32 ,offv ,cntv))
-       (dotimes (,iv ,cntv)
-         (host-vkp-put32 ,offv (aref ,arr ,iv))
-         (setq ,offv (wrap 32 (+ ,offv 4))))
+       (dotimes (,iv (ash ,cntv -1))
+         (host-vkp-put32x2 ,offv (aref ,arr (* 2 ,iv)) (aref ,arr (+ (* 2 ,iv) 1)))
+         (setq ,offv (wrap 32 (+ ,offv 8))))
+       (when (logbitp 0 ,cntv) (host-vkp-put32 ,offv (aref ,arr (- ,cntv 1))))
        nil)))
 (defmacro present-raster-put64 (at v) `(host-vkp-put64 ,at ,v))
 (defmacro present-raster-up-get64 (at) `(host-vkp-up-get64 ,at))

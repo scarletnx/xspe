@@ -4637,6 +4637,19 @@ void CTIL_N(host_vkp_put32)(uint32_t offset, uint32_t value)
 		memcpy(q, &value, 4);
 }
 
+/* W0 at OFFSET and W1 behind it, each in the host's byte order as put32 writes it: no shift joins them */
+void CTIL_N(host_vkp_put32x2)(uint32_t offset, uint32_t w0, uint32_t w1)
+{
+	uint32_t pair[2] = { w0, w1 };
+	uint8_t *q = up_at(offset, 8);
+	if (q) {
+		memcpy(q, pair, 8);
+	} else { /* not in one chunk: each word where it lies, if it lies in one */
+		CTIL_N(host_vkp_put32)(offset, w0);
+		CTIL_N(host_vkp_put32)(offset + 4, w1);
+	}
+}
+
 void CTIL_N(host_vkp_put64)(uint32_t offset, uint64_t value)
 {
 	uint8_t *q = up_at(offset, 8);

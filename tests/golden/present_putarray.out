@@ -1,0 +1,7 @@
+ok    no word, no call
+ok    one word alone
+ok    a pair, the first word at the lower address
+ok    seven words, the last alone
+ok    eight, from an offset that is no multiple of 8
+wrong 0
+[exit 0]

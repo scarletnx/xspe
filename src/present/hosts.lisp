@@ -162,6 +162,7 @@
 (defhost host-vkp-put8 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put16 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put32 ((offset u32) (value u32)) nil nil)
+(defhost host-vkp-put32x2 ((offset u32) (w0 u32) (w1 u32)) nil nil)   ; W0, and W1 at OFFSET + 4
 (defhost host-vkp-put64 ((offset u32) (value u64)) nil nil)
 (defhost host-vkp-put-bytes ((offset u32) (src (simple-array (unsigned-byte 8) (65536))) (bytes u32)) nil
   (dotimes (i bytes)
@@ -192,7 +193,7 @@
   (declare (ignore words))
   nil)
 ;; the upload buffer is the host's: nothing of the description reads it back
-(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put64 host-vkp-put-words host-vkp-put-span host-vkp-put-pages host-vkp-put-span64 host-vkp-put-wmem host-vkp-zero)
+(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put32x2 host-vkp-put64 host-vkp-put-words host-vkp-put-span host-vkp-put-pages host-vkp-put-span64 host-vkp-put-wmem host-vkp-zero)
 
 ;; the frame's command buffer, recording (waits for the last frame first)
 (defhost host-vkp-frame-begin () u64
