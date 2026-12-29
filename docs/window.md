@@ -49,6 +49,10 @@ and no loop in the code.
   under its serial, odd while it is written (`win_title_copy`), so no window shows half of two. A fit request is
   ignored while `CTIL_WIN_MAXIMISED` is set (compositor-maximised or Wayland `xdg_wm_base` v2+ tiled windows; on Win32
   `win_raw`/`win_gdi` tracks `SIZE_MAXIMIZED` via `WM_SIZE` and does not currently detect Aero Snap `SIZE_RESTORED`).
+- **A raw connection** (x11_raw, wayland_raw and their io_uring twins) is one thread's at a time (window/oneconn.h):
+  the thread that shows a picture notes which buffer it gave away before another can read that the server let it go.
+  The pump never waits for the connection: where another thread has it, that thread takes the events. A GPU's fence is
+  waited for before the connection is taken.
 - **Stamps** are the back end's monotonic nanoseconds (`host-win-now`). sdl3 uses SDL's own event timestamps. x11
   uses CLOCK_MONOTONIC at the pump that takes the event; X's timestamps are server milliseconds on another clock,
   and not every event carries one. A run that ends on a close says at `--log 1` how long after the close it stopped.
@@ -196,6 +200,8 @@ build's table did not price the copied path better (`HOSTISA_VULKAN_PATH`, docs/
 it does, and the frames are copied, said once; a device with no measured paths keeps this path, said once), the frame
 acquires each window's image with a timeout of 0, blits into it in the frame's command buffer, and presents all the
 windows with one vkQueuePresentKHR on the frame's thread. A window with no free image skips that frame (counted).
+On the dma-buf path the log says it as it happens: a buffer held for more than a second after another picture took its
+place (once each), a window without a free one for as long, with the pictures skipped so far, and when it goes on.
 `--present-timing 1` prints, at the end, the time from the frame's end to the present's return, average and
 most, and the path ("direct" or "copied"). [VK-WSI]
 

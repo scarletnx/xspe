@@ -15,6 +15,7 @@
 #endif
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -133,8 +134,25 @@ static void send_dmabuf_feedback(uint32_t id, uint64_t dev_id)
 	ev(id, 0, 0);        /* done */
 }
 
+/* VKPRESENT_HOLD: the compositor lets no buffer go for that many milliseconds from the first picture on, then all of
+   them, and goes on as usual (0: it never keeps one) */
+static uint32_t hold_ms(void)
+{
+	const char *v = getenv("VKPRESENT_HOLD");
+	return v ? (uint32_t)strtoul(v, NULL, 10) : 0;
+}
+
+static uint64_t ms_now(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
 static int wl_server(int fd)
 {
+	uint32_t hold = hold_ms(), held[64], nheld = 0;
+	uint64_t held_from = 0;
 	uint8_t in[65536];
 	uint32_t n = 0, reg = 0, comp = 0, shm = 0, wm = 0, dmabuf = 0, syncmgr = 0;
 	uint32_t surf = 0, xsurf = 0, top = 0, syncsurf = 0, tl_id = 0;
@@ -167,6 +185,17 @@ static int wl_server(int fd)
 		struct cmsghdr *h;
 		ssize_t r;
 		uint32_t at = 0;
+		if (hold && held_from) {
+			struct pollfd pf = { fd, POLLIN, 0 };
+			uint64_t age = ms_now() - held_from;
+			if (age >= hold) {
+				for (hold = 0; nheld; )
+					ev(held[--nheld], 0, 0);
+				s_flush();
+			} else if (poll(&pf, 1, (int)(hold - age)) <= 0) {
+				continue;
+			}
+		}
 		memset(&m, 0, sizeof m);
 		m.msg_iov = &iv;
 		m.msg_iovlen = 1;
@@ -204,7 +233,7 @@ static int wl_server(int fd)
 					"zwp_linux_dmabuf_v1", "wp_linux_drm_syncobj_manager_v1"
 				};
 				static const uint32_t gver[5] = { 4, 1, 1, 4, 1 };
-				uint32_t cnt = rfd >= 0 ? 5u : 4u, k;
+				uint32_t cnt = rfd >= 0 && !hold ? 5u : 4u, k; /* (a kept buffer is wl_buffer's) */
 				reg = p[0];
 				for (k = 0; k < cnt; k++) {
 					uint32_t *q = ev(reg, 0, 1 + str_words(gname[k]) + 1);
@@ -311,8 +340,13 @@ static int wl_server(int fd)
 						}
 #endif
 					} else if (shown && shown != attached) {
-						ev(shown, 0, 0); /* wl_buffer.release */
+						if (!hold)
+							ev(shown, 0, 0); /* wl_buffer.release */
+						else if (nheld < 64)
+							held[nheld++] = shown;
 					}
+					if (hold && !held_from)
+						held_from = ms_now();
 					shown = attached;
 					attached = 0;
 				}
@@ -381,6 +415,17 @@ void CTIL_N(main)(void)
 				CTIL_N(host_vkp_poll)();
 				nanosleep(&ts, NULL);
 			}
+		}
+		/* on past the time that the buffers are kept: the presenter says so while it is so, vkpresent.cmake reads it */
+		for (uint64_t end = ms_now() + (hold_ms() ? hold_ms() + 500u : 0); hold_ms() && ms_now() < end; ) {
+			struct timespec ts = { 0, 5000000 };
+			CTIL_N(host_vkp_frame_begin)();
+			if (CTIL_N(host_vkp_frame_end)(0) != 0) {
+				fprintf(stderr, "FAIL: host_vkp_frame_end while the buffers are kept\n");
+				exit(1);
+			}
+			CTIL_N(host_vkp_poll)();
+			nanosleep(&ts, NULL);
 		}
 		CTIL_N(host_vkp_close)();
 		waitpid(pid, &st, 0);

@@ -1051,7 +1051,7 @@ static void disconnect(void)
 	ev_ok = 0;
 }
 
-int CTIL_N(win_available)(void)
+static int conn_available(void)
 {
 	const char *d = getenv("WAYLAND_DISPLAY"), *s = getenv("WAYLAND_SOCKET");
 	if (connected)
@@ -1208,13 +1208,15 @@ static int pics_make(uint32_t i)
 
 static void apply_present(uint32_t i, uint32_t pm);
 
-int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
+static void conn_close(uint32_t w);
+
+static int conn_open(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
 {
 	uint32_t i = CTIL_WIN_I(w), *q;
 	uint64_t ns, until;
 	if (toplevel[i])
 		return 0;
-	if (!CTIL_N(win_available)()) {
+	if (!conn_available()) {
 #ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
 		if (!WL.ring_refused)
 #endif
@@ -1303,7 +1305,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		wl_read_wait(100);
 	if (!pending_serial[i]) {
 		fprintf(stderr, "window: the compositor sent no configure for the new window\n");
-		CTIL_N(win_close)(i);
+		conn_close(i);
 		return -1;
 	}
 	CTIL_N(win_reset)(i);
@@ -1320,7 +1322,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	return 0;
 }
 
-void CTIL_N(win_close)(uint32_t w)
+static void conn_close(uint32_t w)
 {
 	uint32_t i = CTIL_WIN_I(w), k;
 	if (!toplevel[i])
@@ -1503,7 +1505,7 @@ static void rel_drain(void)
 }
 #endif
 
-uint32_t CTIL_N(win_pump)(void)
+static uint32_t conn_pump(void)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t head = s->head, wants, i;
@@ -1673,7 +1675,7 @@ static void dma_sync(uint32_t i, uint64_t flags)
 }
 #endif
 
-uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
+static uint32_t *conn_pic_begin(uint32_t w, uint32_t width, uint32_t height)
 {
 	uint32_t i = CTIL_WIN_I(w), k, n;
 	if (!toplevel[i] || !configured[i] || width == 0 || height == 0)
@@ -1711,7 +1713,7 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 	return (uint32_t *)(void *)(pic_mem[i] + k * slot_bytes[i]);
 }
 
-int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
+static int conn_pic_show(uint32_t w, uint32_t width, uint32_t height)
 {
 	uint32_t i = CTIL_WIN_I(w), k = pic_next[i];
 	struct slot *s = &slots[i][k];
@@ -1726,8 +1728,8 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 		wl_req(sync_surf[i], WP_LINUX_DRM_SYNCOBJ_SURFACE_V1_DESTROY, 0);
 		sync_surf[i] = 0;
 	}
+	s->busy = 1;   /* before the commit: its flush may read the compositor's answer already */
 	commit_buffer(i, s->buffer, width, height);
-	s->busy = 1;
 	if (s->dma)
 		n_dma++;
 	else
@@ -1821,7 +1823,7 @@ static int gbuf_idle(uint32_t w, struct gbuf *g)
 }
 #endif
 
-int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
+static int conn_dmabuf_import(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 			      uint32_t offset, uint32_t fourcc, uint64_t modifier)
 {
 #if WL_GPU
@@ -1886,7 +1888,10 @@ int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, ui
 #endif
 }
 
-int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
+/* a fence is the compositor's to wait for, or refused: never waited for here */
+static int conn_fence(int fd) { return fd; }
+
+static int conn_dmabuf_show(uint32_t w, uint32_t i, int acquire_fence_fd)
 {
 #if WL_GPU
 	uint32_t wi = CTIL_WIN_I(w);
@@ -1992,8 +1997,8 @@ int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 			goto out;
 		}
 	}
+	g->busy = 1;   /* before the commit, as a picture's */
 	commit_buffer(wi, g->buffer, g->w, g->h);
-	g->busy = 1;
 	n_gpu++;
 	r = WL.lost ? -1 : 0;
 out:
@@ -2009,7 +2014,7 @@ out:
 #endif
 }
 
-int CTIL_N(win_dmabuf_idle)(uint32_t w, uint32_t i)
+static int conn_dmabuf_idle(uint32_t w, uint32_t i)
 {
 #if WL_GPU
 	uint32_t wi = CTIL_WIN_I(w);
@@ -2073,3 +2078,5 @@ int CTIL_N(win_metal_layer)(uint32_t w, void **out)
 	(void)out;
 	return -1;
 }
+
+#include "oneconn.h"

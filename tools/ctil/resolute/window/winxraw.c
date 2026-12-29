@@ -282,7 +282,7 @@ static int connect_once(void)
 	return 0;
 }
 
-int CTIL_N(win_available)(void)
+static int conn_available(void)
 {
 	const char *d = getenv("DISPLAY");
 	return d && *d && connect_once() == 0 && X.root_depth == 24 && X.pix_bpp == 32;
@@ -348,9 +348,9 @@ static uint32_t display_ask(void)
 	return CTIL_N(win_load32)(&CTIL_N(win).display);
 }
 
-uint32_t CTIL_N(win_display)(void)
+static uint32_t conn_display(void)
 {
-	if (!CTIL_N(win_available)())
+	if (!conn_available())
 		return CTIL_N(win_load32)(&CTIL_N(win).display);
 	return display_ask();
 }
@@ -617,7 +617,7 @@ static void set_fullscreen(uint32_t i, int on, uint64_t ns)
 	}
 }
 
-int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
+static int conn_open(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
 {
 	uint32_t i = CTIL_WIN_I(w);
 	int32_t wx, wy;
@@ -625,7 +625,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	uint8_t *p;
 	if (window[i])
 		return 0;
-	if (!CTIL_N(win_available)()) {
+	if (!conn_available()) {
 #ifdef CTIL_WINDOW_X11_RAW_IOURING
 		if (!X.ring_refused)
 #endif
@@ -753,7 +753,7 @@ static void pic_free(uint32_t i, uint32_t k)
 	memset(p, 0, sizeof *p);
 }
 
-void CTIL_N(win_close)(uint32_t w)
+static void conn_close(uint32_t w)
 {
 	uint32_t i = CTIL_WIN_I(w), k;
 	if (!window[i])
@@ -829,7 +829,7 @@ static void apply_wants(uint32_t i, uint64_t ns)
 		CTIL_N(win_store32)(&s->present[i], pm);
 }
 
-uint32_t CTIL_N(win_pump)(void)
+static uint32_t conn_pump(void)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t head = s->head, wants, i;
@@ -923,7 +923,7 @@ static int pic_make(uint32_t i, struct pic *p, uint32_t width, uint32_t height)
 	return 0;
 }
 
-uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
+static uint32_t *conn_pic_begin(uint32_t w, uint32_t width, uint32_t height)
 {
 	uint32_t i = CTIL_WIN_I(w), k;
 	struct pic *p;
@@ -965,7 +965,7 @@ static void present_pixmap(uint32_t i, uint32_t pixmap)
 }
 #endif
 
-int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
+static int conn_pic_show(uint32_t w, uint32_t width, uint32_t height)
 {
 	uint32_t i = CTIL_WIN_I(w), k = pic_next[i];
 	uint32_t ww = CTIL_N(win).pixels[i] & 0xFFFF, wh = CTIL_N(win).pixels[i] >> 16, shown;
@@ -1062,7 +1062,7 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
 
 /* ---- the GPU host's dma-bufs: DRI3 + Present ---- */
 
-int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
+static int conn_dmabuf_import(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 			      uint32_t offset, uint32_t fourcc, uint64_t modifier)
 {
 #if XRAW_CAN(DRI3) && XRAW_CAN(PRESENT)
@@ -1131,7 +1131,21 @@ int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, ui
 #endif
 }
 
-int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
+/* the GPU's work done: the sync file waited for here (a wait :on :fence) -> what is left of it for the show.
+   PresentPixmapSynced with a DRI3 syncobj would hand it to the server instead (docs/window.md, decisions) */
+static int conn_fence(int fd)
+{
+#ifndef CTIL_WINDOW_X11_RAW_IOURING
+	if (fd >= 0) {
+		xr_wait_fd(fd, 1000);
+		close(fd);
+	}
+	fd = -1;
+#endif
+	return fd;
+}
+
+static int conn_dmabuf_show(uint32_t w, uint32_t i, int acquire_fence_fd)
 {
 #if XRAW_CAN(DRI3) && XRAW_CAN(PRESENT)
 	uint32_t wi = CTIL_WIN_I(w);
@@ -1140,9 +1154,7 @@ int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 			close(acquire_fence_fd);
 		return -1;
 	}
-	if (acquire_fence_fd >= 0) {
-		/* the GPU's work done: the sync file waited for here (a wait :on :fence). PresentPixmapSynced with a
-		   DRI3 syncobj would hand it to the server instead (docs/window.md, decisions) */
+	if (acquire_fence_fd >= 0) {   /* the ring's: it is the connection's too, so waited for with it held */
 		xr_wait_fd(acquire_fence_fd, 1000);
 		close(acquire_fence_fd);
 	}
@@ -1168,7 +1180,7 @@ int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 #endif
 }
 
-int CTIL_N(win_dmabuf_idle)(uint32_t w, uint32_t i)
+static int conn_dmabuf_idle(uint32_t w, uint32_t i)
 {
 	uint32_t wi = CTIL_WIN_I(w);
 	if (i >= BUFS)
@@ -1233,3 +1245,7 @@ int CTIL_N(win_metal_layer)(uint32_t w, void **out)
 	fprintf(stderr, "window: Metal's layer is SDL 3's window's (XSPE_WINDOW_HOST=sdl)\n");
 	return -1;
 }
+
+#include "oneconn.h"
+
+uint32_t CTIL_N(win_display)(void) { CONN_HELD(uint32_t, conn_display()); }

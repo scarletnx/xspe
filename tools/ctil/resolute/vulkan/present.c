@@ -248,6 +248,10 @@ struct swin {
 	int old_active;
 	VkSemaphore db_sem[DMABUF_SLOTS];      /* exportable SYNC_FD semaphore per slot */
 	uint32_t db_next;
+	uint64_t db_left[DMABUF_SLOTS];        /* when another picture took the slot's place, 0 for the one shown last */
+	uint32_t db_late;                      /* the slots said to be held for long, a bit each */
+	uint64_t none_since, none_free;        /* no slot free since then (0: one is), and the pictures skipped for it */
+	int none_said;
 	int dmabuf_ready;                      /* 1: zero-copy dma-bufs imported; 0: counted picture fallback */
 	/* counted fallback path (lavapipe without dma-buf export, Xvfb without DRI3, Wayland without linux-dmabuf):
 	   1 extra GPU copy (image -> host-visible buffer) + 1 CPU copy (buffer -> win_pic_begin) */
@@ -5908,6 +5912,8 @@ static int dmabuf_setup(uint32_t w)
 	if (ok) {
 		sw->dmabuf_ready = 1;
 		sw->db_next = 0;
+		memset(sw->db_left, 0, sizeof sw->db_left);
+		sw->db_late = 0;
 		dmabuf_free_pic(sw);
 		return 0;
 	}
@@ -5998,6 +6004,60 @@ static void dmabuf_destroy_all(void)
 	}
 }
 
+/* how long a slot may be held once another picture has its place, and a window go without a free one, unsaid */
+#define DMABUF_HELD_NS 1000000000u
+
+/* window W's next slot that the window system has let go, or DMABUF_SLOTS. One that is held long after another picture
+   took its place is said, once: it may never come back, and a window with none left stands still */
+static uint32_t dmabuf_free_slot(uint32_t w, struct swin *sw)
+{
+	uint32_t n, k = sw->db_next;
+	for (n = 0; n < DMABUF_SLOTS; n++, k = (k + 1) % DMABUF_SLOTS) {
+		uint64_t now;
+		if (CTIL_N(win_dmabuf_idle)(w, sw->bank + k))
+			return k;
+		if (!sw->db_left[k] || (sw->db_late & 1u << k))
+			continue;
+		now = CTIL_N(win_now_ns)();
+		if (now - sw->db_left[k] > DMABUF_HELD_NS) {
+			sw->db_late |= 1u << k;
+			fprintf(stderr, "present: " CTIL_WINDOW_HOST " holds buffer %u of window %u for %llu ms since another "
+				"picture took its place (%llu shown, %llu skipped so far)\n", k, w,
+				(unsigned long long)((now - sw->db_left[k]) / 1000000u), (unsigned long long)P.dmabuf_shown,
+				(unsigned long long)P.skipped);
+		}
+	}
+	return DMABUF_SLOTS;
+}
+
+/* a picture of window W skipped for want of a free slot (FOUND 0), or a slot free again: a window that stands still for
+   long is said with its number as it happens, and when it goes on */
+static void dmabuf_none_free(uint32_t w, struct swin *sw, int found)
+{
+	uint64_t now;
+	if (found && !sw->none_since)
+		return;
+	now = CTIL_N(win_now_ns)();
+	if (found) {
+		if (sw->none_said)
+			fprintf(stderr, "present: window %u shows pictures again after %llu ms, %llu skipped meanwhile\n", w,
+				(unsigned long long)((now - sw->none_since) / 1000000u), (unsigned long long)sw->none_free);
+		sw->none_since = sw->none_free = 0;
+		sw->none_said = 0;
+		return;
+	}
+	P.skipped++;
+	sw->none_free++;
+	if (!sw->none_since)
+		sw->none_since = now;
+	if (!sw->none_said && now - sw->none_since > DMABUF_HELD_NS) {
+		sw->none_said = 1;
+		fprintf(stderr, "present: window %u stands still: " CTIL_WINDOW_HOST " holds all its %u buffers for %llu ms, "
+			"%llu pictures skipped\n", w, DMABUF_SLOTS, (unsigned long long)((now - sw->none_since) / 1000000u),
+			(unsigned long long)sw->none_free);
+	}
+}
+
 /* zero-copy dma-buf presentation (0 CPU copies, 0 extra GPU copies past show_into) or counted readback fallback */
 static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uint32_t s, VkSubmitInfo *si,
 				     uint64_t t_end)
@@ -6023,30 +6083,14 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 			}
 		}
 		if (sw->dmabuf_ready) {
-			uint32_t n, k = sw->db_next;
-			int found = 0;
-			for (n = 0; n < DMABUF_SLOTS; n++) {
-				if (CTIL_N(win_dmabuf_idle)(w, sw->bank + k)) {
-					found = 1;
-					break;
-				}
-				k = (k + 1) % DMABUF_SLOTS;
-			}
-			if (!found) {
+			uint32_t k = dmabuf_free_slot(w, sw);
+			if (k == DMABUF_SLOTS) {
 				CTIL_N(win_pump)();
-				k = sw->db_next;
-				for (n = 0; n < DMABUF_SLOTS; n++) {
-					if (CTIL_N(win_dmabuf_idle)(w, sw->bank + k)) {
-						found = 1;
-						break;
-					}
-					k = (k + 1) % DMABUF_SLOTS;
-				}
+				k = dmabuf_free_slot(w, sw);
 			}
-			if (!found) {
-				P.skipped++;
+			dmabuf_none_free(w, sw, k != DMABUF_SLOTS);
+			if (k == DMABUF_SLOTS)
 				continue;
-			}
 			barrier(cb, sw->db[k].image, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_LAYOUT_UNDEFINED,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 			show_into(cb, src, w, sw->db[k].image, VK_FORMAT_B8G8R8A8_UNORM, sw->width, sw->height);
@@ -6119,8 +6163,14 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 		if (vkdb_sync_fd(P.dev, sw->db_sem[k], &sfd))
 			sfd = -1;
 		if (CTIL_N(win_dmabuf_show)(wi, sw->bank + k, sfd) == 0) {
+			uint64_t now = CTIL_N(win_now_ns)();
+			uint32_t o;
 			P.dmabuf_shown++;
 			sw->db_next = (k + 1) % DMABUF_SLOTS;
+			for (o = 0; o < DMABUF_SLOTS; o++)
+				if (!sw->db_left[o])
+					sw->db_left[o] = now;
+			sw->db_left[k] = 0;
 		}
 	}
 	if (any_pic) {

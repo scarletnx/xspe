@@ -266,6 +266,25 @@ foreach(h wayland_raw wayland_raw_iouring linux_kms)
                 -P ${window_t}/vkpresent.cmake)
         set_tests_properties(window_${h}_vkdmabuf PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:")
     endif()
+    # a compositor that keeps every buffer: said in the log while it is so
+    if(h STREQUAL "wayland_raw" AND XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${h} AND XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+        add_test(NAME window_${h}_vkheld
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+                -DGEN=${XSPE_GEN_DIR} -DT=${window_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=${h}
+                -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${XSPE_LVP_ICD} -DHOLD=1600
+                -P ${window_t}/vkpresent.cmake)
+        set_tests_properties(window_${h}_vkheld PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:")
+    endif()
+endforeach()
+# one connection, two threads: a picture's thread shows, another pumps, and the server answers at once (the raw Wayland
+# host shows GPU dma-bufs on Linux alone)
+foreach(h x11_raw x11_raw_iouring wayland_raw wayland_raw_iouring)
+    if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${h} AND (h MATCHES "^x11" OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+        add_test(NAME window_${h}_oneconn
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=${h} -P ${window_t}/oneconn.cmake)
+        set_tests_properties(window_${h}_oneconn PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" TIMEOUT 90 PROCESSORS 3)
+    endif()
 endforeach()
 # x11_raw_iouring refusal under seccomp EPERM (runs on Linux whenever <linux/io_uring.h> is present, even when
 # kernel.io_uring_disabled is non-zero)

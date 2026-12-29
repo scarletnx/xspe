@@ -3,10 +3,13 @@
 # linux_kms (zero WSI, zero libwayland-client, zero SDL 3), verifies dynamic library dependencies, and runs
 # against a self-hosted Wayland socketpair server (or missing DRM card refusal for linux_kms).
 # cmake -DCC=... -DPREFIX=kit -DRT=<resolute dir> -DGEN=<gen dir> -DT=<tests/window> -DOUT=dir
-#       -DHOST=wayland_raw|wayland_raw_iouring|linux_kms -DVKINC=... -DVKLIB=... -DLVP=icd.json -P vkpresent.cmake
+#       -DHOST=wayland_raw|wayland_raw_iouring|linux_kms -DVKINC=... -DVKLIB=... -DLVP=icd.json [-DHOLD=ms]
+#       -P vkpresent.cmake
+# HOLD: the compositor keeps every buffer for that many milliseconds. The presenter says so while it is so: each buffer
+# that another picture replaced once, the window that stands still once with its number, and when it goes on.
 cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
-set(dir ${OUT}/vkpresent_${HOST})
+set(dir ${OUT}/vkpresent_${HOST}${HOLD})
 file(MAKE_DIRECTORY ${dir})
 set(wdefs -DCTIL_WINDOW_HOST="${HOST}")
 if(HOST STREQUAL "wayland_raw")
@@ -44,9 +47,30 @@ set(env_args --unset=WAYLAND_DISPLAY --unset=WAYLAND_SOCKET --unset=DISPLAY)
 if(EXISTS "${LVP}")
     list(APPEND env_args VK_DRIVER_FILES=${LVP} VK_ICD_FILENAMES=${LVP})
 endif()
+if(HOLD)
+    list(APPEND env_args VKPRESENT_HOLD=${HOLD})
+endif()
 execute_process(COMMAND ${CMAKE_COMMAND} -E env ${env_args} ${dir}/vkpresent
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
 message("${out}${err}")
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "vkpresent (${HOST}): exit ${rc}")
+endif()
+if(HOLD AND NOT "${out}${err}" MATCHES "skipped:")
+    if(err MATCHES "zero-copy dma-buf unavailable")
+        message("skipped: no dma-buf on this device")
+        return()
+    endif()
+    foreach(want "1;holds buffer 0 of window 0 for [0-9]+ ms since another picture took its place"
+                 "1;holds buffer 1 of window 0 for [0-9]+ ms since another picture took its place"
+                 "0;holds buffer 2 of window 0"
+                 "1;window 0 stands still: ${HOST} holds all its 3 buffers for [0-9]+ ms, [1-9][0-9]* pictures skipped"
+                 "1;window 0 shows pictures again after [0-9]+ ms, [1-9][0-9]* skipped meanwhile")
+        list(POP_FRONT want n)
+        string(REGEX MATCHALL "${want}" got "${err}")
+        list(LENGTH got have)
+        if(NOT have EQUAL n)
+            message(FATAL_ERROR "vkpresent (${HOST}, buffers kept ${HOLD} ms): \"${want}\" said ${have} times, want ${n}")
+        endif()
+    endforeach()
 endif()
