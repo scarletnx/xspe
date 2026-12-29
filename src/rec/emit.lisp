@@ -602,7 +602,8 @@
                    msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr))
   nil)
 
-(declaim (notinline rec-emit-a57-load-p rec-emit-a57-load rec-emit-a57-store-p rec-emit-a57-store))
+(declaim (notinline rec-emit-a57-load-p rec-emit-a57-load rec-emit-a57-store-p rec-emit-a57-store
+                    rec-emit-a57-pair-p rec-emit-a57-pair))
 (defun rec-emit-a57-load-p ()
   "does this host layer write a load of the a57 model inline (REC-EMIT-A57-LOAD)?"
   nil)
@@ -621,6 +622,16 @@
   (declare (type u64 at step-addr tag-at pa-at guard-at) (type u32 i insn width disp mpidr-off pstate-off)
            (type u8 rn rm shift rt)
            (ignore at i insn step-addr width rn disp rm shift rt mpidr-off pstate-off tag-at pa-at guard-at))
+  nil)
+
+(defun rec-emit-a57-pair-p ()
+  "does this host layer write a 64-bit LDP/STP of the a57 model inline (REC-EMIT-A57-PAIR)?"
+  nil)
+
+(defun rec-emit-a57-pair (at i insn step-addr store wb rn disp rt1 rt2 mpidr-off pstate-off tag-at pa-at guard-at)
+  (declare (type u64 at step-addr tag-at pa-at guard-at) (type u32 i insn disp mpidr-off pstate-off)
+           (type u8 store wb rn rt1 rt2)
+           (ignore at i insn step-addr store wb rn disp rt1 rt2 mpidr-off pstate-off tag-at pa-at guard-at))
   nil)
 
 (declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-self-loop-guest-ok-p rec-emit-end-pc-keep rec-emit-br-keep))

@@ -17,7 +17,7 @@
   (defun a57-kind-form (insn)
     "a form of INSN, an A64 word: 1 for data processing on general registers, 2 for a branch that stays at its
      exception level, 3 for a load, a store or a prefetch that is not exclusive or ordered, 4 for data processing of SIMD
-     and floating point, 0 for any other"
+     and floating point, 5 for plain MRS reads (TPIDR_EL0/RO/EL1, MPIDR_EL1, CURRENTEL, NZCV), 0 for any other"
     `(cond ((case (ldb (byte 4 25) ,insn) ((8 9 5 13) t) (t nil)) 1) ; 100x immediate, x101 register
            ((= (logand ,insn #x7C000000) #x14000000) 2)              ; B, BL
            ((= (logand ,insn #x7C000000) #x34000000) 2)              ; CBZ, CBNZ, TBZ, TBNZ
@@ -25,6 +25,9 @@
            ((and (= (logand ,insn #xFF9FFC1F) #xD61F0000) (/= (ldb (byte 2 21) ,insn) 3)) 2) ; BR, BLR, RET
            ((case (ldb (byte 4 25) ,insn) ((4 6 12 14) t) (t nil)) (if (= (logand ,insn #x3F000000) #x08000000) 0 3))
            ((= (ldb (byte 3 25) ,insn) 7) 4)
+           ((case (logand ,insn #xFFFFFFE0)
+              ((#xD53BD040 #xD53BD060 #xD538D080 #xD53800A0 #xD5384240 #xD53B4200) t)
+              (t nil)) 5)
            (t 0))))
 
 (defmacro a57-kind (insn) (a57-kind-form insn))
@@ -103,8 +106,40 @@
   0)
 
 (defun rec-a57-mem (at i insn step-addr emit)
-  "the load or store INSN as native code, or with EMIT nil the registers it takes; nil: not one of these"
+  "the load, store, or 64-bit LDP/STP INSN as native code, or with EMIT nil the registers it takes; nil: not one of these"
   (declare (type u64 at step-addr) (type u32 i insn))
+  ;; 64-bit LDP/STP: signed-offset (#xA90/#xA94), pre-index (#xA98/#xA9C), post-index (#xA88/#xA8C)
+  (let ((pop (logand insn #xFFC00000)))
+    (declare (type u32 pop))
+    (when (or (= pop #xA9000000) (= pop #xA9400000) (= pop #xA9800000)
+              (= pop #xA9C00000) (= pop #xA8800000) (= pop #xA8C00000))
+      (let* ((store (if (logbitp 22 insn) 0 1))
+             (wb (cond ((or (= pop #xA9800000) (= pop #xA9C00000)) 1)
+                       ((or (= pop #xA8800000) (= pop #xA8C00000)) 2)
+                       (t 0)))
+             (disp (wrap 32 (ash (sext 7 (ldb (byte 7 15) insn)) 3)))
+             (rt2 (ldb (byte 5 10) insn)) (rn (ldb (byte 5 5) insn)) (rt1 (ldb (byte 5 0) insn)))
+        (declare (type u8 store wb rt2 rn rt1) (type u32 disp))
+        (when (and (rec-emit-a57-pair-p)
+                   (or (= store 1) (and (/= rt1 31) (/= rt2 31) (/= rt1 rt2)))
+                   (or (= wb 0) (and (/= rt1 rn) (/= rt2 rn))))
+          (return-from rec-a57-mem
+            (if emit
+                (progn
+                  (rec-emit-a57-pair at i insn step-addr store wb rn disp rt1 rt2
+                                     (slot-offset isa.a64::a64 isa.a64::mpidr)
+                                     (slot-offset isa.a64::a64 isa.a64::pstate)
+                                     (host-rec-a57-at (if (= store 1) isa.a64::*a64-dw-tag* isa.a64::*a64-dr-tag*))
+                                     (host-rec-a57-at (if (= store 1) isa.a64::*a64-dw-pa* isa.a64::*a64-dr-pa*))
+                                     (host-rec-a57-guard-at isa.a64::*a64-store-guard*))
+                  t)
+                (progn
+                  (rec-count rn)
+                  (unless (= rt1 31) (rec-count rt1))
+                  (unless (= rt2 31) (rec-count rt2))
+                  (rec-note-feat (if (= store 1) +rec-feat-store+ +rec-feat-load+))
+                  (rec-need-temps 4)
+                  t)))))))
   (let* ((size (ldb (byte 2 30) insn)) (opc (ldb (byte 2 22) insn)) (rn (ldb (byte 5 5) insn)) (rt (ldb (byte 5 0) insn))
          (store (if (= opc 0) 1 0))
          (sign (case opc (1 0) (2 (if (< size 3) 1 9)) (3 (if (< size 2) 2 9)) (t 9)))

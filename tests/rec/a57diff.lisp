@@ -376,6 +376,23 @@
         (aref (isa.a64::a64-sr *b*) isa.a64::+sr-cpacr-el1+) 0)
   (say "SIMD/FP trap with CPACR_EL1.FPEN=0:" (lockstep 100 10))
 
+  ;; Native 64-bit STP/LDP (pre-index, signed-offset, post-index) + plain MRS inside one block
+  (host-wmem-write32 #x13000 #xA9BF7BFD) ; STP X29, X30, [SP, #-16]!
+  (host-wmem-write32 #x13004 #xD53BD040) ; MRS X0, TPIDR_EL0
+  (host-wmem-write32 #x13008 #xA9010BE2) ; STP X2, X2, [SP, #16]
+  (host-wmem-write32 #x1300C #xA9411BE4) ; LDP X4, X6, [SP, #16]
+  (host-wmem-write32 #x13010 #xA8C17BFD) ; LDP X29, X30, [SP], #16
+  (host-wmem-write32 #x13014 #xD503201F) ; NOP
+  (rec-sys-page-gone #x13000)
+  (both 1 #x10000 0)
+  (setf (aref (a64-x *a*) 31) #x13800 (aref (a64-x *b*) 31) #x13800
+        (aref (a64-x *a*) 29) #x1122334455667788 (aref (a64-x *b*) 29) #x1122334455667788
+        (aref (a64-x *a*) 30) #xAABBCCDDEEFF0011 (aref (a64-x *b*) 30) #xAABBCCDDEEFF0011
+        (aref (a64-x *a*) 2)  #xCAFEBABE12345678 (aref (a64-x *b*) 2)  #xCAFEBABE12345678
+        (isa.a64::a64-tpidr *a*) #xDEADBEEF00001234
+        (isa.a64::a64-tpidr *b*) #xDEADBEEF00001234)
+  (say "native 64-bit STP/LDP and MRS TPIDR_EL0:" (lockstep 100 10))
+
   ;; Unaligned page-crossing 0xFFC load + faulting pre-index writeback: FAR_EL1/ELR_EL1/Xn exact
   (host-wmem-write32 #x13000 #x91000400) ; ADD X0, X0, #1
   (host-wmem-write32 #x13004 #xF8404C22) ; LDR X2, [X1, #4]! (pre-index crossing 0x13FFC -> unmapped 0x14000)

@@ -70,7 +70,7 @@ program 22 EL0 same
 program 23 EL3 same
 program 23 EL1 same
 program 23 EL0 same
-with budget for all: 111624 instructions in 54424 blocks, 104358 by steps
+with budget for all: 115300 instructions in 53001 blocks, 100682 by steps
 one address in two pages: each its own block, same
 code written over: same
 linked blocks at one address in two pages, one written over: each its own next, same
@@ -87,6 +87,7 @@ the recompiler off: no block, same
 and on again: the block, same
 PSTATE.IL set: no block, same
 SIMD/FP trap with CPACR_EL1.FPEN=0: same
+native 64-bit STP/LDP and MRS TPIDR_EL0: same
 page-crossing 0xFFC faulting pre-index load: same
 tight spin loop respects budget and IRQ: same
 most of what the blocks ran was the host's own code: same
