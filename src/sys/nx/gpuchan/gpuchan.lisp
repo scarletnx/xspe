@@ -28,8 +28,8 @@
 ;;;; until its instance block changes.
 ;;;;
 ;;;; Address spaces: the puller has one GMMU. The page tables of the channel that runs are read into it whole, with
-;;;; each page's SMMU translation (the GPU's client, as BAR1's), and read again at the first work after an
-;;;; invalidate. So the driver has to invalidate after a change of a table, as it has to for the GPU's TLB; a change
+;;;; each page's SMMU translation (the GPU's client, as BAR1's), and compared with it at the first work after an
+;;;; invalidate: the pages that differ are mapped or unmapped, the others stay. So the driver has to invalidate after a change of a table, as it has to for the GPU's TLB; a change
 ;;;; of the SMMU's tables alone is not seen *(assumed: a driver unmaps a buffer from the GPU first)*. Work of another
 ;;;; address space loads that one, and waits (said once) while a channel of the loaded one still waits.
 ;;;; The permissions of a page (read only, privileged) are not kept.
@@ -46,7 +46,8 @@
          (type (simple-array (unsigned-byte 16) (128)) *gpuchan-id*)
          (type (simple-array (unsigned-byte 8) (128)) *gpuchan-on*)
          (type u64 *gpuchan-as* *gpuchan-next* *gpuchan-pages*)
-         (type u8 *gpuchan-stale* *gpuchan-retry* *gpuchan-said*))
+         (type (simple-array (unsigned-byte 8) (16384)) *gpuchan-pd-on*)
+         (type u8 *gpuchan-stale* *gpuchan-loaded* *gpuchan-refused* *gpuchan-retry* *gpuchan-said*))
 ;; by the puller's channel: the CCSR_CHANNEL_INST it was given for (0: free), the GPU's channel, 1 while it may run
 (defparameter *gpuchan-inst* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gpuchan-id* (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
@@ -55,8 +56,14 @@
 (defparameter *gpuchan-stale* 0)        ; 1: an invalidate since it was loaded
 (defparameter *gpuchan-retry* 0)        ; 1: work found no room or another address space loaded
 (defparameter *gpuchan-next* 0)         ; the time of the next look at what waits
-(defparameter *gpuchan-pages* 0)        ; the pages of 4 KiB in the loaded tables
+(defparameter *gpuchan-pages* 0)        ; the pages of 4 KiB that the last load changed in the puller's GMMU
 (defparameter *gpuchan-said* 0)
+;; what the puller's GMMU has, which no save state holds
+(defparameter *gpuchan-loaded* 0)       ; 1: the tables of *GPUCHAN-AS*, as they were at the last load
+(defparameter *gpuchan-refused* 0)      ; 1: a load found the puller's GMMU full
+(defparameter *gpuchan-pd-on* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1 for each entry of the loaded directory that had a table")
+(define-run-variables *gpuchan-loaded* *gpuchan-refused* *gpuchan-pd-on*)
 
 ;; the puller's and the engines' part of a save state (sys/nx/main.lisp): the channels' registers and the work that
 ;; waits. Not the GMMU, which is read again from the guest's tables after a load, nor what a presenter keeps
@@ -78,6 +85,7 @@
 
 (defun soc-gpu-loaded ()
   "a state was loaded: the puller's GMMU is not in it, nor what the puller derived from registers and memory"
+  (setq *gpuchan-loaded* 0)
   (when (/= *gpuchan-as* +gpuchan-no-as+) (setq *gpuchan-stale* 1))
   (dev.gpu.nvgpu::mx-tic-cache-reset)
   (dev.gpu.nvgpu::mx-gpu-resident-reset)
@@ -92,7 +100,7 @@
   (dotimes (i 128)
     (setf (aref *gpuchan-inst* i) 0 (aref *gpuchan-id* i) 0 (aref *gpuchan-on* i) 0))
   (setq *gpuchan-as* +gpuchan-no-as+ *gpuchan-stale* 0 *gpuchan-retry* 0 *gpuchan-next* 0 *gpuchan-pages* 0
-        *gpuchan-said* 0)
+        *gpuchan-said* 0 *gpuchan-loaded* 0)
   nil)
 
 (defun gpuchan-say-once-p (bit)
@@ -134,82 +142,117 @@
     (if (= pa +tmc-fault+) 0 (dev-dma-read32 pa))))
 
 ;;; ---- the page tables -----------------------------------------------------------------------------
-;; the GM20B GMMU's two levels (gm20b.lisp, BAR1). The pages that follow each other in both spaces with one kind are
-;; mapped as one range
+;; the GM20B GMMU's two levels (gm20b.lisp, BAR1), read into the puller's GMMU when a channel's address space is not
+;; the loaded one, or after an invalidate. An invalidate of the loaded one changes in the puller's GMMU only the pages
+;; whose memory or kind is another now, for each change there drops what the presenter keeps of the page. The pages that
+;; follow each other in both spaces with one kind are mapped as one range, and those that go as one too
 
 (declaim (type u64 *gpuchan-run-va* *gpuchan-run-pa* *gpuchan-run-n*) (type u32 *gpuchan-run-kind*))
 (defparameter *gpuchan-run-va* 0)
-(defparameter *gpuchan-run-pa* 0)
+(defparameter *gpuchan-run-pa* 0)       ; +TMC-FAULT+: a run of pages that go
 (defparameter *gpuchan-run-n* 0)
 (defparameter *gpuchan-run-kind* 0)
 
 (defun gpuchan-run-end ()
   (when (/= *gpuchan-run-n* 0)
-    (gmmu-map *gpuchan-run-va* *gpuchan-run-pa* *gpuchan-run-n* *gpuchan-run-kind*)
+    (if (= *gpuchan-run-pa* +tmc-fault+)
+        (gmmu-unmap *gpuchan-run-va* *gpuchan-run-n* 0 0)
+        (when (= (gmmu-map *gpuchan-run-va* *gpuchan-run-pa* *gpuchan-run-n* *gpuchan-run-kind*) 0)
+          (setq *gpuchan-refused* 1)))
     (setq *gpuchan-pages* (+ *gpuchan-pages* (ash *gpuchan-run-n* -12)) *gpuchan-run-n* 0))
   nil)
 
-(defun gpuchan-map-page (va iova kind)
-  "the 4 KiB page at GPU address VA shows device address IOVA with KIND; none where the SMMU has no page"
-  (declare (type u64 va iova) (type u32 kind))
-  (let ((pa (gpuchan-pa iova)))
-    (declare (type u64 pa))
-    (if (= pa +tmc-fault+)
-        (gpuchan-run-end)
-        (progn
-          (unless (and (/= *gpuchan-run-n* 0) (= kind *gpuchan-run-kind*)
-                       (= va (+ *gpuchan-run-va* *gpuchan-run-n*)) (= pa (+ *gpuchan-run-pa* *gpuchan-run-n*)))
-            (gpuchan-run-end)
-            (setq *gpuchan-run-va* va *gpuchan-run-pa* pa *gpuchan-run-kind* kind))
-          (setq *gpuchan-run-n* (+ *gpuchan-run-n* #x1000)))))
+(defun gpuchan-page (va pa kind)
+  "the 4 KiB page at GPU address VA is to show physical address PA with KIND, or nothing (PA +TMC-FAULT+, KIND 0)"
+  (declare (type u64 va pa) (type u32 kind))
+  ;; page 0 is a run of its own: MX-GPUOWN-ON-GMMU-CHANGE takes a range from 0 for none
+  (unless (and (/= *gpuchan-run-n* 0) (/= *gpuchan-run-va* 0) (= kind *gpuchan-run-kind*)
+               (= va (+ *gpuchan-run-va* *gpuchan-run-n*))
+               (if (or (= pa +tmc-fault+) (= *gpuchan-run-pa* +tmc-fault+))
+                   (= pa *gpuchan-run-pa*)
+                   (= pa (+ *gpuchan-run-pa* *gpuchan-run-n*))))
+    (gpuchan-run-end)
+    (setq *gpuchan-run-va* va *gpuchan-run-pa* pa *gpuchan-run-kind* kind))
+  (setq *gpuchan-run-n* (+ *gpuchan-run-n* #x1000))
   nil)
 
-(defun gpuchan-load-table (table va n shift)
-  "the N entries of the page table at device address TABLE, of pages of 2^SHIFT bytes from GPU address VA on"
-  (declare (type u64 table va) (type u32 n shift))
-  (let ((pa 0))
-    (declare (type u64 pa))
-    (dotimes (i n)
-      (when (= (logand i 511) 0) (setq pa (gpuchan-pa (+ table (* 8 (the u64 i))))))
-      (unless (= pa +tmc-fault+)
-        (let ((e0 (dev-dma-read32 (+ pa (* 8 (logand i 511))))))
-          (declare (type u32 e0))
-          (when (logbitp 0 e0)
-            (let ((kind (ldb (byte 8 4) (dev-dma-read32 (+ pa (* 8 (logand i 511)) 4))))
-                  (to (ash (ldb (byte 28 4) e0) 12)))
-              (declare (type u32 kind) (type u64 to))
-              (dotimes (k (ash 1 (- shift 12)))
-                (gpuchan-map-page (+ va (ash (the u64 i) shift) (* #x1000 (the u64 k))) (+ to (* #x1000 (the u64 k)))
-                                  kind))))))))
+(defun gpuchan-load-tables (va e0 e1 bigshift empty)
+  "the directory entry of words E0 (its big pages of 2^BIGSHIFT bytes) and E1 (its small ones), from GPU address VA on:
+   each page of 4 KiB that differs in the puller's GMMU. EMPTY 1: that has nothing there yet"
+  (declare (type u64 va) (type u32 e0 e1 bigshift) (type u8 empty))
+  (let* ((subshift (- bigshift 12))
+         ;; bits 3-2: the big pages' table is whole, a half, a quarter or an eighth
+         (nbig (if (= (ldb (byte 2 0) e0) 0) 0 (ash 1024 (- (ldb (byte 2 2) e0)))))
+         (bigs (ash (the u64 (ldb (byte 28 4) e0)) 12)) (smalls (ash (the u64 (ldb (byte 28 4) e1)) 12))
+         (bigs-pa +tmc-fault+) (smalls-pa +tmc-fault+) (big 0) (big-kind 0))
+    (declare (type u32 subshift nbig big big-kind) (type u64 bigs smalls bigs-pa smalls-pa))
+    (dotimes (i (ash 1024 subshift))
+      (let ((b (ash i (- subshift))) (sub (ldb (byte subshift 0) i)) (at (+ va (ash (the u64 i) 12)))
+            (pa +tmc-fault+) (kind 0))
+        (declare (type u32 b sub kind) (type u64 at pa))
+        (when (= sub 0)
+          (setq big 0)
+          (when (< b nbig)
+            (when (= (logand b 511) 0) (setq bigs-pa (gpuchan-pa (+ bigs (* 8 (the u64 b))))))
+            (unless (= bigs-pa +tmc-fault+)
+              (setq big (dev-dma-read32 (+ bigs-pa (* 8 (logand b 511)))))
+              (when (logbitp 0 big)
+                (setq big-kind (ldb (byte 8 4) (dev-dma-read32 (+ bigs-pa (* 8 (logand b 511)) 4))))))))
+        ;; a big page is the one that the GMMU takes, the small one under it shows where there is none
+        (when (logbitp 0 big)
+          (setq pa (gpuchan-pa (+ (ash (the u64 (ldb (byte 28 4) big)) 12) (ash (the u64 sub) 12))) kind big-kind))
+        (when (/= (ldb (byte 2 0) e1) 0)
+          (when (= (logand i 511) 0) (setq smalls-pa (gpuchan-pa (+ smalls (* 8 (the u64 i))))))
+          (when (and (not (logbitp 0 big)) (/= smalls-pa +tmc-fault+))
+            (let ((small (dev-dma-read32 (+ smalls-pa (* 8 (logand i 511))))))
+              (declare (type u32 small))
+              (when (logbitp 0 small)
+                (setq pa (gpuchan-pa (ash (the u64 (ldb (byte 28 4) small)) 12))
+                      kind (ldb (byte 8 4) (dev-dma-read32 (+ smalls-pa (* 8 (logand i 511)) 4))))))))
+        (let ((was (if (= empty 1) 0 (gmmu-translate at))))
+          (declare (type u64 was))
+          (if (= pa +tmc-fault+)
+              (when (/= was 0) (gpuchan-page at pa 0))
+              (when (or (/= was pa) (/= (gmmu-kind at) kind)) (gpuchan-page at pa kind)))))))
   (gpuchan-run-end)
   nil)
 
-(defun gpuchan-load-as (as)
-  "the page tables of the directory AS (words 129 and 128 of an instance block) into the puller's GMMU"
-  (declare (type u64 as))
-  (mx-flush-all-targets)
-  (gmmu-reset)
-  (setq *gpuchan-as* as *gpuchan-stale* 0 *gpuchan-pages* 0 *gpuchan-run-n* 0)
+(defun gpuchan-load-directory (as empty)
+  "each entry of the directory AS that has a table, or had one at the last load"
+  (declare (type u64 as) (type u8 empty))
+  (setq *gpuchan-refused* 0 *gpuchan-pages* 0 *gpuchan-run-n* 0)
   (let* ((bigshift (if (logbitp 11 as) 16 17))
          (pdshift (+ bigshift 10))
          (pdb (logand as #xFFFFFFF000))
          (pa 0))
     (declare (type u32 bigshift pdshift) (type u64 pdb pa))
-    (gmmu-set-big-page bigshift)
+    (when (= empty 1)
+      (gmmu-reset)
+      (gmmu-set-big-page bigshift)
+      (dotimes (i 16384) (setf (aref *gpuchan-pd-on* i) 0)))
     (dotimes (i (ash 1 (- 40 pdshift)))
       (when (= (logand i 511) 0) (setq pa (gpuchan-pa (+ pdb (* 8 (the u64 i))))))
-      (unless (= pa +tmc-fault+)
-        (let ((e0 (dev-dma-read32 (+ pa (* 8 (logand i 511)))))
-              (e1 (dev-dma-read32 (+ pa (* 8 (logand i 511)) 4)))
-              (va (ash (the u64 i) pdshift)))
-          (declare (type u32 e0 e1) (type u64 va))
-          ;; the small pages first: a big one over them is the one the GMMU takes
-          (when (/= (ldb (byte 2 0) e1) 0)
-            (gpuchan-load-table (ash (ldb (byte 28 4) e1) 12) va (ash 1 (- pdshift 12)) 12))
-          ;; bits 3-2: the big pages' table is whole, a half, a quarter or an eighth
-          (when (/= (ldb (byte 2 0) e0) 0)
-            (gpuchan-load-table (ash (ldb (byte 28 4) e0) 12) va (ash 1024 (- (ldb (byte 2 2) e0))) bigshift))))))
-  (say 3 "nx gpu: the page tables at " (hex (logand as #xFFFFFFF000) 10) ": " (udec *gpuchan-pages*) " pages")
+      (let* ((e0 (if (= pa +tmc-fault+) 0 (dev-dma-read32 (+ pa (* 8 (logand i 511))))))
+             (e1 (if (= pa +tmc-fault+) 0 (dev-dma-read32 (+ pa (* 8 (logand i 511)) 4))))
+             (on (if (= (logior (ldb (byte 2 0) e0) (ldb (byte 2 0) e1)) 0) 0 1)))
+        (declare (type u32 e0 e1) (type u8 on))
+        (when (or (= on 1) (/= (aref *gpuchan-pd-on* i) 0))
+          (gpuchan-load-tables (ash (the u64 i) pdshift) e0 e1 bigshift empty)
+          (setf (aref *gpuchan-pd-on* i) on)))))
+  nil)
+
+(defun gpuchan-load-as (as)
+  "the page tables of the directory AS (words 129 and 128 of an instance block) into the puller's GMMU"
+  (declare (type u64 as))
+  (let ((empty (if (and (= *gpuchan-loaded* 1) (= as *gpuchan-as*)) 0 1)))
+    (declare (type u8 empty))
+    ;; what the presenter has still to write goes to where the tables had it, and before they are read
+    (mx-flush-all-targets)
+    (setq *gpuchan-as* as *gpuchan-stale* 0 *gpuchan-loaded* 1)
+    (gpuchan-load-directory as empty)
+    ;; pages that came before others went may not have had room
+    (when (and (= *gpuchan-refused* 1) (= empty 0)) (gpuchan-load-directory as 1)))
+  (say 3 "nx gpu: the page tables at " (hex (logand as #xFFFFFFF000) 10) ": " (udec *gpuchan-pages*) " pages changed")
   nil)
 
 ;;; ---- the channels --------------------------------------------------------------------------------

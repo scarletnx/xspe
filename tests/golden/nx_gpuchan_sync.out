@@ -1,0 +1,28 @@
+ok the first load has every page
+ok no invalidate, no load
+ok an invalidate with nothing changed
+ok a page elsewhere: that one
+ok what the presenter has goes to the old page
+ok a page of another kind
+ok a page that goes
+ok a table that comes
+ok another table in its place
+ok a table that goes
+ok a big page hides the small one under it
+ok both tables, nothing changed
+ok a big pages' table that is a half now
+ok without the big page the small one shows
+ok a page in the SMMU's second 4 MiB
+ok the SMMU's page is elsewhere
+tegra mc: an SMMU fault: client AAC ASID 01 device address 440400000 (said once)
+ok the SMMU's page is gone
+ok a big page the SMMU has nothing for: nothing, not the small one
+ok and the small one again without it
+ok another directory with a table of the first
+ok the first one again, all of it as it is now
+ok a load of a state empties the puller's GMMU first
+ok none of it is in a state
+ok a page refused once has room after all
+ok zero unmapped accesses
+nx_gpuchan_sync: all passed
+[exit 0]
