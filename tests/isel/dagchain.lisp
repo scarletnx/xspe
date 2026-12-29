@@ -41,15 +41,13 @@
       (w x))
     (hash-table-count h)))
 
+;; with what a search keeps of its readers' answers (SEARCH-VARIANTS)
 (dolist (name '(core::chn core::chs))
+(with-search-memos
 (let* ((insn (find-insn 'core::nrm name))
        (*field-widths* (guest-field-widths 'core::nrm insn))
        (*pure-fns* (guest-readers 'core::nrm))
        (*static-test-p* #'static-p)
-       ;; the memos a search binds (SEARCH-INSN)
-       (*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'eq))
-       (*const-range-memo* (make-hash-table :test 'equal)) (*simp-memo* (list nil))
-       (*simp-lane-leaves* (list nil)) (*mentions-memo* (make-hash-table :test 'eq))
        (canon (insn-canon insn)))
   (format t "~(~A~): let-inline ~:[over~;at most~] 400 conses~%" name (<= (chn-dag-size (let-inline canon)) 400))
   (let* ((*assume* (guest-assumptions insn))
@@ -57,7 +55,7 @@
          (writes (symexec canon)))
     (format t "  symexec: writes ~S, ~:[over~;at most~] 400 conses~%" (mapcar #'car writes) (<= (chn-dag-size writes) 400))
     (format t "  static-fold: ~:[over~;at most~] 400 conses~%"
-            (<= (chn-dag-size (static-fold (cdr (first writes)))) 400)))))
+            (<= (chn-dag-size (static-fold (cdr (first writes)))) 400))))))
 
 ;; DAG-COVER (core's dag.lisp, #2949): the chain of CHS's values, each read twice, covered by a cover that
 ;; reads its expression as a tree (TOY-COVER: a leaf, or a host op of the operator over its operands' plans).

@@ -35,11 +35,6 @@
 
   ;; ---- the goal: each byte of a value as a byte of an operand, or 0 -------------------------------------
 
-  (defvar *perm-memo* nil
-    "while a search runs (SEARCH-VARIANTS, one instruction), an EQUAL table: a goal's key -> the context
-     (uwidth-leaf field-widths sized-forms range-leaf) it was read in and its answer, so that the covers of
-     one instruction read each goal once; nil: none kept")
-
   (defun perm-memo (key thunk)
     "THUNK's value, kept in *PERM-MEMO* for KEY with the context that SIMP, UWIDTH and CONST-RANGE read"
     (if *perm-memo*

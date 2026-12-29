@@ -37,8 +37,6 @@
   (defvar *synth-stoke-enabled* t
     "When non-nil (and ISEL-SUPEROPT-ENABLED-P), SYNTH-COVER also asks STOKE
      to propose candidates alongside enumeration and constant holes.")
-  (defvar *port-cover-memo* nil
-    "Optional hash table caching PORT-IMPROVE-COVER results across a search.")
   (defvar *isel-port-stats* nil
     "Telemetry plist: (:feg-wins N :fuse-wins N :holes-wins N :stoke-wins N
      :cost-rejected N :proof-rejected N :stoke-calls N).")

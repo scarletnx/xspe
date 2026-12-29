@@ -85,14 +85,15 @@
     "the operation LAMBDA-FORM ((lambda params body) in core's vocabulary, its result RKIND, its operands
      OKINDS) on HOST -> (values cost plan :proved), or (values nil nil :unmatched): SPIR-V's operations
      (spv.lisp's SPV-MATCH-INT-ON) and grv's node kinds (grvrules.lisp) alike"
-    (let* ((lam (canon (let-inline lambda-form)))
-           (params (second lam)) (body (car (last (cddr lam))))
-           (tiles (funcall (host-entry host :tiles))) (cost (host-entry host :cost))
-           (fields (mapcar (lambda (p k) (cons p (op-kind-width k))) params okinds)) (*prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
-      (multiple-value-bind (def-body assume) (op-strip-undef body)
-        (multiple-value-bind (c plan)
-            (with-isel-host (host) (cover (explicit-conditions def-body) rkind params (make-hash-table :test 'equal)))
-          (let ((ok (and plan (eq (car (op-prove-plan-eq def-body (op-plan-expr plan tiles) fields assume (op-kind-width rkind))) :proved))))
-            (when (and ok (every (lambda (s) (eq (car s) :leaf)) (cddddr plan))) (return-from op-match-on (values c plan :proved)))
-            (multiple-value-bind (sc splan) (op-sat-find-tile def-body rkind params okinds assume tiles cost)
-              (cond ((and splan (or (not ok) (< sc c))) (values sc splan :proved)) (ok (values c plan :proved)) (t (values nil nil :unmatched))))))))))
+    (with-search-memos
+      (let* ((lam (canon (let-inline lambda-form)))
+             (params (second lam)) (body (car (last (cddr lam))))
+             (tiles (funcall (host-entry host :tiles))) (cost (host-entry host :cost))
+             (fields (mapcar (lambda (p k) (cons p (op-kind-width k))) params okinds)) (*prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
+        (multiple-value-bind (def-body assume) (op-strip-undef body)
+          (multiple-value-bind (c plan)
+              (with-isel-host (host) (cover (explicit-conditions def-body) rkind params (make-hash-table :test 'equal)))
+            (let ((ok (and plan (eq (car (op-prove-plan-eq def-body (op-plan-expr plan tiles) fields assume (op-kind-width rkind))) :proved))))
+              (when (and ok (every (lambda (s) (eq (car s) :leaf)) (cddddr plan))) (return-from op-match-on (values c plan :proved)))
+              (multiple-value-bind (sc splan) (op-sat-find-tile def-body rkind params okinds assume tiles cost)
+                (cond ((and splan (or (not ok) (< sc c))) (values sc splan :proved)) (ok (values c plan :proved)) (t (values nil nil :unmatched)))))))))))

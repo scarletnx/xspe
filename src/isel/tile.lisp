@@ -1049,7 +1049,7 @@
                (and (= (length ua) (length ub))
                     (every (lambda (u) (= (count u ua :test #'equal) (count u ub :test #'equal))) ua)))))))
 
-  (defun cover (expr kind leaves memo)
+  (defun cover-from-top (expr kind leaves memo)
     "-> cost and plan of the cheapest cover of EXPR as a lane of KIND; LEAVES
      are the free operands. A plan is (:leaf x) or (:op name kind plan...).
      From the top, where a tie was decided by length (in MEMO's covers, its key :LENGTH-TIE): the
@@ -1896,8 +1896,6 @@
   (defvar *static-leaves* nil
     "forms other than the fields that a pair knows when it translates one instruction word (a decoded
      operand's type, which the word alone gives): STATIC-P counts each one (EQUAL) as static")
-
-  (defvar *static-memo* nil "STATIC-P's answers for the active search (EQ hash table, or nil)")
 
   (defun static-p (x)
     "is X known at translation time: built of fields (*FIELD-WIDTHS*, PC), constants and pure functions?"
