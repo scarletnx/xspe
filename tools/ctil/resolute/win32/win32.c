@@ -6683,7 +6683,7 @@ uint32_t CTIL_N(host_code_run_chain_wide)(uint32_t entry, void *cpu, uint32_t le
 void CTIL_N(host_code_chain_ctx)(uint32_t inst, const uint64_t *stamps)
 {
 	code_chain.inst = inst;
-	code_chain.stamps = (uint64_t)(uintptr_t)(stamps + (size_t)inst * 64);
+	code_chain.stamps = (uint64_t)(uintptr_t)(stamps + (size_t)inst * 256);
 }
 
 void CTIL_N(host_code_link_own)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len, uint64_t epoch, uint32_t pages)

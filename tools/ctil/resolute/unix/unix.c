@@ -6603,7 +6603,7 @@ typedef struct code_chain {
 	uint32_t probed;   /* exits that went on through the table probe (at 36: src/rec/emitx86.lisp) */
 	uint32_t inst;   /* a local table's run: its instance, whose cell of a block its exit takes (at 40) */
 	uint32_t unused2;
-	uint64_t stamps; /* &stamps[inst * 64]: this instance's 64 page-write epochs (at 48) */
+	uint64_t stamps; /* &stamps[inst * 256]: the stamps of this instance's pages and images (at 48) */
 } code_chain_t;
 static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0};
 #endif
@@ -6784,11 +6784,11 @@ uint32_t CTIL_N(host_code_run_chain_wide)(uint32_t entry, void *cpu, uint32_t le
 	return code_run_chain(entry, cpu, left, code_wide_base("CTIL_N(host_code_run_chain_wide)"));
 }
 
-/* a local table's run (src/rec/spux86.lisp): the instance it runs and its 64 page-write epochs */
+/* a local table's run (src/rec/spux86.lisp): the instance it runs and the stamps of its pages and images */
 void CTIL_N(host_code_chain_ctx)(uint32_t inst, const uint64_t *stamps)
 {
 	code_chain.inst = inst;
-	code_chain.stamps = (uint64_t)(uintptr_t)(stamps + (size_t)inst * 64);
+	code_chain.stamps = (uint64_t)(uintptr_t)(stamps + (size_t)inst * 256);
 }
 
 /* cell CELL of a local table's block names the block at ENTRY for address PC, LEN instructions,

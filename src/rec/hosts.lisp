@@ -255,7 +255,7 @@
        (defparameter *ref-link-epoch* (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
          "reference only: each cell's epoch")
        (defparameter *ref-link-pages* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
-         "reference only: each cell's target pages p0 | (p1 << 8)")
+         "reference only: the images of each cell's target pages, v0 | (v1 << 8)")
        (defparameter *ref-link-probe* (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
          "reference only: 1 where the exit of the cell probes the table when its cells name other blocks"))))
 
@@ -313,12 +313,12 @@
   *ref-chain-last*)
 
 ;; A local table's blocks (lcode.lisp, :chain t) have cells per instance (one or two ways, 32 bytes each),
-;; and a cell holds the instance's epoch it was filled in and the target block's two code pages
-;; (p0 | (p1 << 8)): an exit follows it while neither of those pages has been stamped later than
-;; that epoch (emit.lisp, rec-emit-link). The run names its instance and its stamp table
-;; (host-code-chain-ctx in lcode.lisp: the chain record's u32 at 40 and u64 pointer at 48), and
-;; fills a cell of its own instance, which no other host thread reads, whenever it changes
-;; (host-code-link-own).
+;; and a cell holds the instance's epoch it was filled in and what the target block's two code pages
+;; held then, the names of their images (v0 | (v1 << 8), lcode-names): an exit follows it while neither
+;; name is stamped later than that epoch (emit.lisp, rec-emit-link); an image that is away is
+;; stamped all ones. The run names its instance and its stamp table (host-code-chain-ctx in
+;; lcode.lisp: the chain record's u32 at 40 and u64 pointer at 48), and fills a cell of its own
+;; instance, which no other host thread reads, whenever it changes (host-code-link-own).
 
 (defhost host-code-link-own ((cell u32) (entry u32) (pc u64) (len u32) (epoch u64) (pages u32)) nil
   (setf (aref *ref-link-entry* cell) (if (= entry +code-full+) 0 (wrap 32 (+ entry 1)))

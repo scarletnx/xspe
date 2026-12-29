@@ -582,14 +582,26 @@ another table, made by `(define-local-code isa :instances N :fetch fn
   compare. Epoch values only grow;
 * each instance has a mask of its **code pages** (the memory in 64 pages:
   4 KiB of the local store) holding a block checked since that page was
-  last written. When a page holds at least 64 instruction words
-  (`2^(space - 12) >= insn-bytes`, derived from `defmem` and `defcontrol`),
-  each page also carries a 64-bit mask of **code subpages** (64 bytes on
-  SPU; smaller spaces such as VU and RSP stay 1-level). A write that
-  touches a code subpage (or code page, when 1-level) starts a new epoch
-  and stamps those pages, clearing their page and subpage masks so blocks
-  on them are compared again when next entered (found again unless the
-  write changed them); a write elsewhere costs no epoch bump.
+  last written. What such a page holds is an **image**: the words of the
+  blocks checked on it, and which words those are. A write that touches a
+  word of the image starts a new epoch, stamps the page and sends the image
+  away; a write beside its words (data in the same page, even in the same
+  quadword) costs nothing;
+* a page's images are **kept**. When a page that was written is next entered,
+  the memory is compared with the images the page has held, the last one
+  first, word by word and only where they have code (no hash). The one that
+  holds is the page's again with all that was known of its blocks, so the
+  same code loaded once more, or a job that comes back after another, costs
+  one compare a page and no lookup a block (counted: `lcode-back`). Else the
+  page begins a new image. An instance keeps as many images as a byte can
+  name beside its 64 pages (192), whatever page they are of; the one gone
+  for longest makes room;
+* a fast entry, and a link between blocks (below), names the images of its
+  block's first and last page, and holds while those pages hold them. The
+  test is a page stamp's: an image's stamp is the epoch it began in while its
+  page holds it, all ones while not, and must be no later than the epoch the
+  entry or link was filled in. Where a page is shorter than a block may be
+  (the RSP's: 16 words), a page between the two must not have been written.
 
 Writes are told with their range. Outside a run, the system's writers
 (the HLE's job loader) call `(lcode-wrote instance addr nbytes)`. The
