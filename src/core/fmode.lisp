@@ -1906,8 +1906,9 @@
                (raises-p (x) (and (consp x) (eq (car x) 'if) (= (length x) 4) (clear-p (second x))))
                (under (x mask)
                  ;; X, read at the bits of MASK alone, without the fields put beside them
-                 (loop while (and (consp x) (eq (car x) 'dpb) (consp (third x)) (eq (car (third x)) 'byte)
-                                  (= (logand mask (ash (1- (ash 1 (second (third x)))) (third (third x)))) 0))
+                 (loop for (w p) = (and (consp x) (eq (car x) 'dpb) (consp (third x)) (mapcar #'fp-flag-const (cdr (third x))))
+                       ;; a field whose place the instruction word gives may be any of them
+                       while (and w p (= (logand mask (ash (1- (ash 1 w)) p)) 0))
                        do (setq x (fourth x)))
                  x)
                (rounded-p (c q)
