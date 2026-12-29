@@ -7090,7 +7090,15 @@ documents, read for facts.
   Set Reference Guide* (SPRU732J, July 2010). Dual A/B register files, cross-path
   (`x`), side (`s`), predication (`creg`/`z`), 40-bit and 64-bit register pairs,
   12 `.D` addressing modes, saturating arithmetic, C64x/C64x+ packed SIMD and
-  control registers (`src/isa/c6x`).
+  control registers (`src/isa/c6x`). The chapters on the pipeline, interrupts,
+  exceptions, compact instructions and SPLOOP, and the examples of the tests,
+  are read from the C674x guide (SPRUFE8B, July 2010), a superset; section and
+  table numbers in `src/isa/c6x` are of that edition.
+- **[TIC6X-C62]** Texas Instruments. *TMS320C6000 CPU and Instruction Set
+  Reference Guide* (SPRU189G, July 2006). What the C62x has of the above.
+- **[TIC6X-GCC]** GNU Compiler Collection 14.2.0, `gcc/config/c6x` (`c6x.h`,
+  `c6x.cc`; GPL-3.0-or-later): argument registers, stack, alignment, DWARF
+  numbers and predefined names (`src/isa/c6x/abi.lisp`, `cabi.cmake`).
 - **[TIC6X-C67]** Texas Instruments. *TMS320C67x/C67x+ DSP CPU and Instruction
   Set Reference Guide* (SPRU733A, November 2006) and *TMS320C674x DSP CPU and
   Instruction Set Reference Guide* (SPRUFE8B, July 2010). Single- and
@@ -11364,7 +11372,7 @@ code is never translated or copied. Cite the file and the commit.
 - **[SPARC64ABI]** SPARC International. *SPARC Compliance Definition 2.4.1* (64-bit SPARC V9 psABI) *(unverified: from memory)*.
 - **[SPC700-UM]** Sony / Nintendo. *SPC700 / S-SMP Audio Processor Reference* *(unverified: from memory)*.
 - **[TCEABI]** Infineon Technologies AG. *TriCore EABI User's Manual*, V2.9, 2014-06, <https://www.infineon.com/assets/row/public/documents/10/44/infineon-tc2xx-eabi-usermanual-en.pdf>. The calling convention, 2.2 (`src/isa/tricore/abi.lisp`).
-- **[TIC6X-EABI]** Texas Instruments. *The C6000 Embedded Application Binary Interface Application Report* (SPRAB89) *(unverified: from memory)*.
+- **[TIC6X-EABI]** Texas Instruments. *C6000 Embedded Application Binary Interface* (SPRAB89B, September 2011, revised August 2025) (`src/isa/c6x/abi.lisp`).
 - **[TILEABI]** Tilera Corporation. *TILE-Gx / TILEPro Application Binary Interface* *(unverified: from memory)*.
 - **[TMS9900GCC]** GNU GCC `tms9900`. *TMS9900 Port Workspace Calling Convention* *(unverified: from memory)*.
 - **[UCOM4-UM]** NEC Electronics. *uCOM-43/44/45 Single-Chip Microcomputer User's Manual* *(unverified: from memory)*.
