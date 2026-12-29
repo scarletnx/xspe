@@ -35,7 +35,7 @@ says which libraries stay xspe's.
 | `--dump-programs DIR` | none written | write each RSX vertex/fragment program a draw uses, once ("Dumps for debugging") |
 | `--spu-interp` | off: both recompiled | interpret the SPUs' instructions, the PPU's recompiled |
 | `--spu-lockstep` | off | check every recompiled SPU block against the interpreter, every slot of its state; refused with `--interp` or `--spu-interp` (they leave no recompiled block), and in a build with host threads |
-| `--ppu-mode-check` | off | each recompiled PPU block first compares the float and vector mode in its key with the thread's, and the run ends where they differ (exit 3), with the address and both modes; a block out of an ahead-of-time object has no such check; refused with `--interp` |
+| `--ppu-mode-check` | off | each recompiled PPU block first compares the float and vector mode in its key with the thread's, and the run ends where they differ (exit 3), with the address and both modes; a block out of an ahead-of-time object has no such check; refused with `--interp` or `--watch` and in a kit with `XSPE_MACHINE_INTERP=ON` (they leave no recompiled block) |
 | `--quantum N` | 10000 | instructions a thread runs before the next one gets the PPU, 1 or more |
 | `--dkey KEY` | looked for ("Keys") | the disc key of an encrypted image: 32 hex digits, or a `.dkey` file |
 | `--keys DIR` | `keys/` beside the image | where `<image name>.dkey` is looked for |
