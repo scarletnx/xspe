@@ -1,0 +1,33 @@
+the SPU's float mode: (:rounding :rtz :flush t)
+  its word on x86: 0000FFC0
+the mode's tiles: 78, 19968 runs against their forms; not the form's value: nil
+fa: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
+fs: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
+fm: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
+fma: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
+fms: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
+fnms: 2 plans; the mode's first T, cheaper T, writes (:gpr isa.spu::rt) (:trap); proofs: proved, the exact one's proved
+fa: 361 runs of four edge lanes: 892 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
+fs: 361 runs of four edge lanes: 888 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
+fm: 361 runs of four edge lanes: 936 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
+fma: 2166 runs of four edge lanes: 6772 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
+fms: 2166 runs of four edge lanes: 6796 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
+fnms: 2166 runs of four edge lanes: 6796 lanes left to the exact plan, of the others 0 wrong; missed flags 0; the exact plan wrong in 0
+fa, a check up to the largest infinity: not proved
+fa, no + 0: not proved
+fa, the mode that rounds to nearest: not proved
+fa, the mode that keeps denormals: not proved
+fa, no check: not proved
+fm, a check up to the largest infinity: not proved
+fm, no + 0: not proved
+fm, the mode that rounds to nearest: not proved
+fm, the mode that keeps denormals: not proved
+fm, no check: not proved
+fma, a check up to the largest infinity: not proved
+fma, no + 0: not proved
+fma, the mode that rounds to nearest: not proved
+fma, the mode that keeps denormals: not proved
+fma, no check: not proved
+fa, the plan of fs: not proved
+x86 forms that read MXCSR: some hundreds, not taken as such 0
+[exit 0]

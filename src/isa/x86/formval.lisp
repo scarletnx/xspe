@@ -4,12 +4,13 @@
 ;;;; A form's body (defx86.lisp) is statements, and its float forms (fp.lisp) read MXCSR. A selector, a cover or a
 ;;;; prover wants the value: X86-DAG-RUN gives each place's after the statements, and X86-RESET-MXCSR-FORM each float
 ;;;; form as the vocabulary's operation where the register holds its reset value (:rne, no DAZ or FTZ, exceptions
-;;;; masked); X86-EXACT-LANE-BODY has x86's own NaN rule in it.
+;;;; masked) or selects another mode (*X86-FLOAT-MODE*); X86-EXACT-LANE-BODY has x86's own NaN rule in it.
 
 (in-package :isa.x86)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(x86-dag-expr x86-dag-set x86-dag-run x86-reset-mxcsr-form x86-exact-lane-body x86-round-match))
+  (export '(x86-dag-expr x86-dag-set x86-dag-run *x86-float-mode* x86-mode-form-p x86-mode-op-p x86-reset-mxcsr-form
+            x86-exact-lane-body x86-round-match))
 
   ;; ---- the statements ----------------------------------------------------------------
 
@@ -79,18 +80,52 @@
 
   ;; ---- the float forms under MXCSR ---------------------------------------------------
 
+  (defvar *x86-float-mode* nil
+    "the mode MXCSR selects where X86-RESET-MXCSR-FORM reads a form, (:rounding M [:flush t]) (core's
+     fpsingle.lisp); nil: its reset value's")
+
+  (defun x86-mode-fp-form (op fmt er args)
+    "OP of FMT on ARGS as MXCSR's mode has it (fp.lisp's X86-FP and X86-FP-FMA): rounded in ER where the form names
+     one, DAZ on each operand under its sign's turn (OP takes the negated operands of a fused form), FTZ on the result"
+    (let* ((flush (getf *x86-float-mode* :flush))
+           (r `(,op ,fmt ,(or er (getf *x86-float-mode* :rounding :rne))
+                    ,@(mapcar (lambda (a)
+                                (cond ((not flush) a)
+                                      ((and (consp a) (eq (car a) 'fneg)) `(fneg ,fmt (fdaz ,fmt ,(third a))))
+                                      (t `(fdaz ,fmt ,a))))
+                              args))))
+      (if flush `(fftz ,fmt ,r) r)))
+
+  (defun x86-mode-form-p (x)
+    "can X86-RESET-MXCSR-FORM read X, a float form's semantics, in *X86-FLOAT-MODE*? In a mode other than the reset
+     value's the arithmetic alone (X86-FP, X86-FP-FMA)"
+    (or (null *x86-float-mode*) (atom x) (eq (car x) 'quote)
+        (and (or (consp (car x)) (null (car x))
+                 (let ((n (symbol-name (car x))))
+                   (or (< (length n) 6) (string/= (subseq n 0 6) "X86-FP")
+                       (member n '("X86-FP" "X86-FP-FMA" "X86-FP-END") :test #'string=))))
+             (every #'x86-mode-form-p x))))
+
+  (defun x86-mode-op-p (op)
+    "does the form of tile operation OP (its name, or one with it: a memory operand's, MXCSR's flags after it) read
+     MXCSR: a float form, or one whose own semantics name it?"
+    (some (lambda (n) (let ((f (and n (symbolp n) (not (keywordp n)) (x86-form-named n))))
+                        (and f (or (x86f-float f) (mentions-name-p (x86f-body f) "MXCSR")) t)))
+          (if (consp op) (cdr op) (list op))))
+
   (defun x86-reset-mxcsr-form (x)
-    "X, a float form's semantics, with each x86-fp* form as its reset-MXCSR IEEE primitive"
+    "X, a float form's semantics, with each x86-fp* form as its IEEE primitive under MXCSR's reset value, or in
+     *X86-FLOAT-MODE*"
     (cond ((or (atom x) (eq (car x) 'quote)) x)
           ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP"))
-           (destructuring-bind (op fmt args &key (er :rne)) (cdr x)
-             `(,op ,fmt ,er ,@(mapcar #'x86-reset-mxcsr-form args))))
+           (destructuring-bind (op fmt args &key er) (cdr x)
+             (x86-mode-fp-form op fmt er (mapcar #'x86-reset-mxcsr-form args))))
           ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-FMA"))
            (destructuring-bind (fmt (a b c) &rest opts) (cdr x)
-             (let ((a (x86-reset-mxcsr-form a)) (b (x86-reset-mxcsr-form b)) (c (x86-reset-mxcsr-form c))
-                   (er (or (second (member :er opts)) :rne)))
-               `(ffma ,fmt ,er ,(if (member :negate-product opts) `(fneg ,fmt ,a) a) ,b
-                      ,(if (member :negate-addend opts) `(fneg ,fmt ,c) c)))))
+             (let ((a (x86-reset-mxcsr-form a)) (b (x86-reset-mxcsr-form b)) (c (x86-reset-mxcsr-form c)))
+               (x86-mode-fp-form 'ffma fmt (second (member :er opts))
+                                 (list (if (member :negate-product opts) `(fneg ,fmt ,a) a) b
+                                       (if (member :negate-addend opts) `(fneg ,fmt ,c) c))))))
           ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-CVT"))
            (destructuring-bind (to from (a) &key (er :rne)) (cdr x)
              `(fcvt ,to ,from ,er ,(x86-reset-mxcsr-form a))))
@@ -125,20 +160,34 @@
   (defun x86-exact-lane-body (body params simp-fn)
     "BODY, a lane's (OP FMT MODE p1 p2) of PARAMS (fadd fsub fmul fdiv), (fsqrt FMT MODE p) or (ffma FMT MODE
      p q r), as x86's exact value of that lane (X86-FP-EXACT-FORM, X86-FP-SQRT-EXACT-FORM,
-     X86-FP-FMA-EXACT-FORM); nil for another body. SIMP-FN
-     simplifies a value"
-    (cond ((and (consp body) (member (car body) '(fadd fsub fmul fdiv)) (= (length body) 5)
+     X86-FP-FMA-EXACT-FORM); nil for another body, at the reset value also for a fused one with a minus (its tiles
+     hold for finite operands). In *X86-FLOAT-MODE* with its flush: that value of the
+     operands flushed, flushed. SIMP-FN simplifies a value"
+    (cond ((and (consp body) (eq (car body) 'fftz) (consp (third body)))
+           (destructuring-bind (fmt (op f mode &rest args)) (cdr body)
+             (let* ((flushed nil)
+                    (ps (mapcar (lambda (a)
+                                  (let* ((neg (and (consp a) (eq (car a) 'fneg))) (z (if neg (third a) a)))
+                                    (when (and (consp z) (eq (car z) 'fdaz))
+                                      (push (cons (third z) z) flushed)
+                                      (if neg `(fneg ,fmt ,(third z)) (third z)))))
+                                args))
+                    (e (and (eq f fmt) (notany #'null ps) (x86-exact-lane-body `(,op ,f ,mode ,@ps) params simp-fn))))
+               (and e (funcall simp-fn `(fftz ,fmt ,(sublis flushed e)))))))
+          ((and (consp body) (member (car body) '(fadd fsub fmul fdiv)) (= (length body) 5)
                 (member (second body) '(:f32 :f64)) (keywordp (third body)) (equal (cdddr body) params))
            (funcall simp-fn (x86-fp-exact-form (first body) (third body) (fourth body) (fifth body) (second body))))
           ((and (consp body) (eq (car body) 'fsqrt) (= (length body) 4)
                 (member (second body) '(:f32 :f64)) (keywordp (third body)) (equal (cdddr body) params))
            (funcall simp-fn (x86-fp-sqrt-exact-form (third body) (fourth body) (second body))))
           ((and (consp body) (eq (car body) 'ffma) (= (length body) 6)
-                (member (second body) '(:f32 :f64)) (keywordp (third body))
-                (every (lambda (x) (member x params)) (cdddr body))
-                (= (length (remove-duplicates (cdddr body))) 3))
+                (member (second body) '(:f32 :f64)) (keywordp (third body)))
            (destructuring-bind (fmt mode a b c) (cdr body)
-             (funcall simp-fn (x86-fp-fma-exact-form mode a b c fmt))))))
+             (flet ((bare (x) (if (and (consp x) (eq (car x) 'fneg)) (third x) x)))
+               (let ((ps (mapcar #'bare (list a b c))))
+                 (when (and (every (lambda (x) (member x params)) ps) (= (length (remove-duplicates ps)) 3) (eq b (bare b))
+                            (or *x86-float-mode* (equal ps (list a b c))))
+                   (funcall simp-fn (x86-fp-fma-exact-form mode (first ps) b (third ps) fmt (consp a) (consp c))))))))))
 
   (defun x86-round-match (expr fmt)
     "if EXPR is (fround-int FMT RM A) or its NaN-quieted form in a ROUND*/VROUND* mode, -> (values A imm8)"

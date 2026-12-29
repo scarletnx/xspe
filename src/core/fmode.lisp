@@ -13,6 +13,8 @@
 ;;;;
 ;;;;   :formats      the formats the mode computes in (:f16 :f32 :f64)
 ;;;;   :control      the state that selects the mode's variants: (slot (field pos width) ...)
+;;;;   :reset        that state's value under which the kit's own code runs, where the ISA is a host
+;;;;                 (FLOAT-MODE-WORD sets a mode's fields in it)
 ;;;;   :rounding     the modes it rounds in: a list of core's keywords (:rne :rna :rtz :rup :rdn), with
 ;;;;                 :field (pos width) and :codes, the keyword of each value of the field, where a
 ;;;;                 control selects it; or one keyword, a mode fixed (PS2 VU :rtz)
@@ -30,7 +32,8 @@
 ;;;;   :tininess     :before or :after rounding, for the underflow flag
 ;;;;   :exceptions   the flags: (:slot slot :sticky ((flag bit) ...)) with flag one of :invalid :divzero
 ;;;;                 :overflow :underflow :inexact :denormal; :traps nil where none is ever taken
-;;;;   :inf-nan      :ieee, or :clamp-max (no infinity or NaN: the largest finite value instead)
+;;;;   :inf-nan      :ieee, :clamp-max (no infinity or NaN: the largest finite value instead), or :extended (the
+;;;;                 greatest exponent is one more binade of numbers, the largest of them where a result is past it)
 ;;;;   :denormals    :ieee or :none
 ;;;;   :fused        t where the mode has a fused multiply-add
 ;;;;   :fma-nan-order the NaN rule's operand order in a fused multiply-add A*B + C: a list of :addend,
@@ -47,9 +50,11 @@
 ;;;;   :snan              also :trap (an invalid operation trap, the Alpha without /S)
 ;;;;   :daz-otherwise     what a denormal operand is where :daz does not hold (:trap: the Alpha)
 ;;;;   :ftz-sign          :positive where a flushed result is +0 whatever its sign (the Alpha's true zero)
+;;;;   :zero              :positive where every zero result is +0, an exact one too (the SPU's singles)
 ;;;;   :underflow, :inexact   :trap or :zero / nil: what those exceptions do in the mode (Alpha's /U, /I)
-;;;;   :exceptions        also :last (the flags of the last operation, beside the sticky ones: FCR31) and
-;;;;                      :per-lane (a vector unit's per-lane flags: the VUs' MAC)
+;;;;   :exceptions        also :last (the flags of the last operation, beside the sticky ones: FCR31),
+;;;;                      :per-lane (a vector unit's per-lane flags: the VUs' MAC) and :slices W (the sticky ones
+;;;;                      once for each W bits of the slot, the operation's lane there: the SPU's FPSCR)
 ;;;;
 ;;;; FLOAT-MODE gives a mode's keys; FLOAT-MODE-KEY one of them. Nothing in the kit reads a mode at run
 ;;;; time: isel reads them when it searches (src/isel/fnan.lisp: a guest's NaN rule on a host's).
@@ -1036,6 +1041,20 @@
                        (walk (cdr e))))))
         (walk x))))
 
+  (defun fp-truncated-single-p (x)
+    "Does expression DAG X hold an arithmetic operation on singles toward zero, and no such sum of doubles?"
+    (let ((seen (make-hash-table :test 'eq)) (single nil))
+      (labels ((walk (e)
+                 (when (and (consp e) (not (eq (car e) 'quote)) (not (gethash e seen)))
+                   (setf (gethash e seen) t)
+                   (when (and (eq (car e) 'fadd) (eq (second e) :f64)) (return-from fp-truncated-single-p nil))
+                   (when (and (member (car e) '(fadd fsub fmul fdiv fsqrt ffma)) (eq (second e) :f32) (eq (third e) :rtz))
+                     (setq single t))
+                   (walk (car e))
+                   (walk (cdr e)))))
+        (walk x)
+        single)))
+
   (defun fp-default-nan-form (expr q exact-fn)
     "Rewrite a :default-nan guest float op (if NAN-TEST Q (if (fnan-p FMT OP) Q TAIL)) or
      (if (fnan-p FMT OP) Q TAIL), where TAIL is OP or (fftz FMT OP), into
@@ -1538,7 +1557,7 @@
             fp-round-away-form fp-cvt-rna-form fp-bit-class-rewrite fp-guarded-nan-tree
             fp-fcvt-overflow-test fp-fcvt-tiny-before-test fp-fcvt-alternatives fp-scalar-table-alternatives
             byte-table-lookup-form byte-table-chunks vec-crypto-table-alternatives
-            fp-lane-fma-rule-form fp-directed-fadd64-p
+            fp-lane-fma-rule-form fp-directed-fadd64-p fp-truncated-single-p
             fp-cmp-clean fp-strip-nan-guard fp-clean-wraps fp-invalid-guard fp-inject-invalid
             fp-rm-keyword fp-canon-rm fp-unfold-first-nan fp-project-single-odd
             fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences

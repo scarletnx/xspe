@@ -33,7 +33,7 @@
             fp-bv-fcvt-to-int fp-bv-int-to-f fp-bv-int-to-f-flags fp-bv-fround-int fp-bv-fcvt
             fp-bv-pow2-candidate-p fp-bv-scale
             fp-bv-add fp-bv-sub fp-bv-mul fp-bv-div fp-bv-sqrt fp-bv-fma
-            fp-bv-arith-facts fp-bv-pair-axioms
+            fp-bv-arith-facts fp-bv-pair-axioms fp-bv-format-axioms
             fp-tree-has-const-p fp-host-ieee-nan-p prove-proof-kind))
 
   ;; ---- AIG hooks (bound once by the prover at load time) --------------------------------
@@ -1066,7 +1066,22 @@
               (push (fp-or (fp-or other (fp-not (fp-and zb (fp-not za)))) (fp-bv-eq r a)) facts)
               (push (fp-or (fp-or other (fp-not (fp-and za (fp-not zb)))) (fp-bv-eq r b)) facts)
               (when (keywordp rm)
-                (push (fp-or (fp-not (fp-and za zb)) (fp-bv-eq r zres)) facts)))))
+                (push (fp-or (fp-not (fp-and za zb)) (fp-bv-eq r zres)) facts))
+              (let ((opposite (fp-bv-eq a (fp-bv-fneg b fmt))) (split (fp-xor sa sb)))
+                ;; a zero only of zeros or of a number less itself: a sum of two of the format's numbers is a multiple
+                ;; of its least one, so none is rounded to zero (IEEE 754-2019 7.5: a tiny sum is exact)
+                (push (fp-or (fp-or other (fp-not (fp-bv-fzero r fmt))) (fp-or (fp-and za zb) opposite)) facts)
+                ;; and a number less itself is one, its sign the mode's: - toward minus infinity alone (6.3)
+                (push (fp-or (fp-or other (fp-not opposite))
+                             (fp-bv-eq r (fp-bv-make (1+ w) (lambda (i) (if (and rdn-p (= i (1- w))) 1 0)))))
+                      facts)
+                ;; of numbers of one sign: that sign, and no less than either, which is a number of the format, so no
+                ;; rounding goes under it (4.3)
+                (push (fp-or (fp-or other split) (fp-not (fp-xor (fp-bv-bit r (1- w)) sa))) facts)
+                (dolist (v operands)
+                  (push (fp-or (fp-or other split)
+                               (fp-not (fp-bv-ult-arr (fp-bv-low r (1- w)) (fp-bv-low v (1- w)) (1- w))))
+                        facts))))))
         ;; fsqrt: ±0 -> ±0, +inf -> +inf, +1.0 -> +1.0, and sign(r) = sign(a) when non-NaN
         (when (and (eq op 'fsqrt) (= (length operands) 1))
           (let ((a (first operands)))
@@ -1078,7 +1093,10 @@
         (when (and (eq op 'fmul) (= (length operands) 2))
           (destructuring-bind (a b) operands
             (let ((s (fp-xor (fp-bv-bit a (1- w)) (fp-bv-bit b (1- w)))))
-              (push (fp-or other (fp-not (fp-xor (fp-bv-bit r (1- w)) s))) facts))))
+              (push (fp-or other (fp-not (fp-xor (fp-bv-bit r (1- w)) s))) facts)
+              ;; an infinite operand's product is infinite (6.1), and a zero times a number is a zero (6.3)
+              (push (fp-or (fp-or other (fp-not (fp-or (fp-bv-finf a fmt) (fp-bv-finf b fmt)))) (fp-bv-finf r fmt)) facts)
+              (push (fp-or (fp-or other (fp-not (fp-or (fp-bv-fzero a fmt) (fp-bv-fzero b fmt)))) (fp-bv-fzero r fmt)) facts))))
         ;; fdiv: IEEE 754-2019 6.3 sign(a / b) = sign(a) XOR sign(b); 0 / finite_nz -> ±0; x / ±1 -> ±x
         (when (and (eq op 'fdiv) (= (length operands) 2))
           (destructuring-bind (a b) operands
@@ -1090,12 +1108,23 @@
               (push (fp-or (fp-or other (fp-not (fp-bv-eq b (fp-bv-const (logior (ash 1 (1- w)) one-bits)))))
                            (fp-bv-eq r (fp-bv-fneg a fmt)))
                     facts))))
-        ;; ffma: when a or b is ±0 and c is nonzero (and non-NaN/non-invalid), ffma(a, b, c) = c
+        ;; ffma: when a or b is ±0 and c is nonzero (and non-NaN/non-invalid), ffma(a, b, c) = c; and with c a zero too
+        ;; it is the zero that the sum of the two zeros is (6.3)
         (when (and (eq op 'ffma) (= (length operands) 3))
           (destructuring-bind (a b c) operands
-            (let ((pz (fp-or (fp-bv-fzero a fmt) (fp-bv-fzero b fmt)))
-                  (cnz (fp-not (fp-bv-fzero c fmt))))
-              (push (fp-or (fp-or other (fp-not (fp-and pz cnz))) (fp-bv-eq r c)) facts))))
+            (let* ((pz (fp-or (fp-bv-fzero a fmt) (fp-bv-fzero b fmt)))
+                   (cnz (fp-not (fp-bv-fzero c fmt)))
+                   (sp (fp-xor (fp-bv-bit a (1- w)) (fp-bv-bit b (1- w)))) (sc (fp-bv-bit c (1- w)))
+                   (zsign (if (eq rm :rdn) (fp-or sp sc) (fp-and sp sc))))
+              (push (fp-or (fp-or other (fp-not (fp-and pz cnz))) (fp-bv-eq r c)) facts)
+              ;; an infinite addend is the result, an infinite factor's product is, by its sign (6.1)
+              (push (fp-or (fp-or other (fp-not (fp-bv-finf c fmt))) (fp-bv-eq r c)) facts)
+              (push (fp-or (fp-or other (fp-not (fp-or (fp-bv-finf a fmt) (fp-bv-finf b fmt))))
+                           (fp-and (fp-bv-finf r fmt) (fp-not (fp-xor (fp-bv-bit r (1- w)) sp))))
+                    facts)
+              (push (fp-or (fp-or other (fp-or (fp-not pz) cnz))
+                           (fp-bv-eq r (fp-bv-make (1+ w) (lambda (i) (if (= i (1- w)) zsign 0)))))
+                    facts))))
         facts)))
 
   (defun fp-bv-pair-axioms (entries)
@@ -1148,6 +1177,31 @@
                                       (setq r (fp-and r (fp-or (fp-not (fp-and ok (fp-and nz neg-all)))
                                                                (fp-bv-eq ra (neg rb fmt))))))))))))))))))
       r))
+
+  (defun fp-bv-format-axioms (entries)
+    "The literal: one operation rounded toward zero on the same finite numbers held as :f32 and as :f64, ENTRIES as
+     FP-BV-PAIR-AXIOMS', zero sampling. The single is the double cut to a single: every single is a double, so
+     cutting the exact result to a double first and then to a single cuts it once (IEEE 754-2019 4.3.2; a sum, a
+     product, a quotient, a root or a fused product and sum of singles is within the double's range, and is not
+     rounded to a zero there unless it is one)."
+    (let ((lit 1))
+      (flet ((same (s d) ; the single S finite and D its double
+               (fp-and (fp-not (fp-or (fp-bv-fnan s :f32) (fp-bv-finf s :f32)))
+                       (fp-bv-eq (fp-bv-low d 64) (fp-bv-low (fp-bv-fcvt :f64 :f32 2 s) 64))))
+             (all (xs ys fn) (let ((s 1)) (loop for u in xs for v in ys do (setq s (fp-and s (funcall fn u v)))) s)))
+        (dolist (a entries lit)
+          (when (and (eq (second (first a)) :f32) (eq (third (first a)) :rtz)
+                     (member (car (first a)) '(fadd fsub fmul fdiv fsqrt ffma)))
+            (dolist (b entries)
+              (when (and (eq (car (first b)) (car (first a))) (eq (second (first b)) :f64) (eq (third (first b)) :rtz))
+                (let* ((xs (second a)) (ys (second b))
+                       (one (all xs ys #'same)))
+                  (when (member (car (first a)) '(fadd fmul ffma))
+                    (setq one (fp-or one (all (list* (second xs) (first xs) (cddr xs)) ys #'same))))
+                  (unless (eql one 0)
+                    (setq lit (fp-and lit (fp-or (fp-or (fp-not one) (fp-bv-fnan (third a) :f32))
+                                                 (fp-bv-eq (fp-bv-low (third a) 32)
+                                                           (fp-bv-low (fp-bv-fcvt :f32 :f64 2 (third b)) 32))))))))))))))
 
   ;; ---- proof status classifier & tree constant check ------------------------------------
 

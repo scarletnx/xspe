@@ -1587,6 +1587,7 @@
           ;; found costlier ones (lfs) or ones MCA prices at more cycles (a CR field through POR); A64's,
           ;; always that wide, would lose plans so (ANDS costlier, MOVK none)
           (let* ((pair-source *tile-source*)
+                 (mode-host (guest-host-in-mode isa host)) (mode-source nil)
                  (narrow-source (let ((source *tile-source*)
                                       (narrow (and (not (eq strategy :synth)) (host-entry host :narrow-tiles nil)))
                                       (mine nil))
@@ -1595,8 +1596,13 @@
                                                                              (host-entry host :search-tiles)
                                                                              source)
                                                                      :slots sl :files fl :narrow narrow :wide nil)))))))
+          ;; the host in the guest's own float mode, where that is one, and what the pair can use of it (hostmode.lisp)
+          (when mode-host
+            (setq mode-source (let ((source (host-entry mode-host :tiles)) (mine nil))
+                                (lambda () (or mine (setq mine (guest-tiles isa source :slots sl :files fl)))))))
           (when (> (worker-count) 1)
             (funcall pair-source) (funcall narrow-source)
+            (when mode-source (funcall mode-source))
             (unless #+ctil (let ((d (%setting "search-cache"))) (and d (plusp (length d)))) #-ctil nil
               (let ((tiles (host-entry host :tiles nil))) (when tiles (perm-warm (funcall tiles))))))
           (setq narrow-source (and narrow-scalar (not (eq (funcall pair-source) (funcall narrow-source))) narrow-source))
@@ -1692,8 +1698,15 @@
                                                             (loop for it in items
                                                                   for fw = (fp-nan-fast-guard-writes (second it) isa #'host-exact-lane-inst #'simp)
                                                                   when fw collect (list* (first it) fw (cddr it))))))
-                                                      (fast (and fast-items (search-with pair-source memos port-memo fast-items))))
-                                                 (if fast (append fast exact) exact)))
+                                                      (fast (and fast-items (search-with pair-source memos port-memo fast-items)))
+                                                      ;; ordinary singles in the guest's own mode on the host's operations
+                                                      ;; (hostmode.lisp), before the plan of every case, its cold end
+                                                      (mode (and exact (null fast) mode-host
+                                                                 (host-mode-search isa mode-host mode-source items exact
+                                                                                   (lambda (cases)
+                                                                                     (search-with mode-source (make-hash-table :test 'equal)
+                                                                                                  (make-hash-table :test 'equal) cases))))))
+                                                 (cond (fast (append fast exact)) (mode (append mode exact)) (t exact))))
                                               (t (search-with narrow-source narrow-memos narrow-port-memo)))
                                         (car uncovered)))))))
                                      (when *guest-search-effort-log*
@@ -1719,8 +1732,9 @@
                                      :slots slots :files files :extra-readers extra-readers
                                      :addr-slots addr-slots))))
     (let ((sl (or slots (guest-slots isa :exclude (loop for f in (core::find-regs isa nil) when (eq (core::rf-role f) :lane) collect (core::rf-name f)))))
-          (fl (if files files (guest-files isa))))
-      (destructuring-bind (cost guards writes assume) variant
+          (fl (if files files (guest-files isa)))
+          (host (variant-host host (second variant))))
+      (destructuring-bind (cost guards writes assume) (variant-in-its-mode variant)
         (declare (ignore cost))
         (let* ((insn (find-insn isa name))
                (*pure-fns* (guest-readers isa :extra extra-readers))
@@ -1817,8 +1831,9 @@
                                     :slots slots :files files :extra-readers extra-readers
                                     :fpr-compat fpr-compat :addr-slots addr-slots))))
     (let ((sl (or slots (guest-slots isa)))
-          (fl (if files files (guest-files isa))))
-      (destructuring-bind (cost guards writes assume) variant
+          (fl (if files files (guest-files isa)))
+          (host (variant-host host (second variant))))
+      (destructuring-bind (cost guards writes assume) (variant-in-its-mode variant)
         (declare (ignore cost))
         (let* ((insn (find-insn isa name))
                (*field-widths* (guest-field-widths isa insn))
@@ -1830,9 +1845,10 @@
                 (guest-proof-effects isa insn guards writes field-assume :host host :slots sl :files fl
                                      :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
                                      :write-contract write-contract)
-              (let ((eff-targets (and (listp effects) (mapcar #'car effects)))
-                    (wr-targets (mapcar #'car writes))
-                    (has-wr-trap (assoc *guest-trap-place* writes :test #'equal)))
+              (let* ((writes (if (host-mode-guard-spec (second variant)) (kept-writes writes effects) writes))
+                     (eff-targets (and (listp effects) (mapcar #'car effects)))
+                     (wr-targets (mapcar #'car writes))
+                     (has-wr-trap (assoc *guest-trap-place* writes :test #'equal)))
                 (cond ((or (eq effects :fail)
                            (not (or (equal eff-targets wr-targets)
                                     (and has-wr-trap (equal eff-targets (remove *guest-trap-place* wr-targets :test #'equal))))))
