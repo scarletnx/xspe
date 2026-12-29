@@ -495,14 +495,15 @@
         ((and (= srgb 0) (= vk (vk-value VK_FORMAT_R8G8B8A8_SRGB))) (vk-value VK_FORMAT_R8G8B8A8_UNORM))
         (t vk)))
 
-(defun pair-target-snapshot (p rt-image w h vkf ro-depth-p)
+(defun pair-target-snapshot (pc p rt-image w h vkf ro-depth-p)
   "Snapshot an attached colour or depth render target RT-IMAGE (W x H, VKF) into a cached sampled texture image.
    When RO-DEPTH-P is non-zero and the current pass keeps RT-IMAGE as its depth attachment, reuse the pass's snapshot -> image or 0."
-  (declare (type present p) (type u32 rt-image w h vkf ro-depth-p))
+  (declare (type pair-cache pc) (type present p) (type u32 rt-image w h vkf ro-depth-p))
   (let* ((c *present-vkcache*)
          (cur-gen (logior 1 (ash (pr-pass-serial p) 1)))
+         (tb (if (vk-depth-format-p vkf) (pair-depth-texel vkf) 4))
          (ro-hit (and (/= ro-depth-p 0) (= (pr-pass-open p) 1) (= (pr-pass-depth p) rt-image))))
-    (declare (type u64 cur-gen))
+    (declare (type u64 cur-gen) (type u32 tb))
     (dotimes (i (+vkcache-crops+))
       (let ((crop (aref (vkc-crop-image c) i)))
         (declare (type u32 crop))
@@ -514,33 +515,39 @@
                    (= (aref (vkc-crop-flags c) i) 0)
                    (= (aref (vkc-crop-vkf c) i) vkf))
           (unless (and ro-hit (= (aref (vkc-crop-rt-gen c) i) cur-gen))
-            (present-refresh-crop p rt-image crop w h 4)
+            (when (= (present-refresh-crop p rt-image crop w h tb) 0)
+              (return-from pair-target-snapshot 0))
             (setf (aref (vkc-crop-rt-gen c) i) (logior 1 (ash (+ (pr-pass-serial p) 1) 1))))
+          (setf (aref (vkc-crop-used c) i) 1)
           (return-from pair-target-snapshot crop))))
-    (let* ((slot (vkc-crop-next c))
-           (mflag (if (or (/= (vk-srgb-format vkf) 0) (= vkf (vk-value VK_FORMAT_R8G8B8A8_SRGB))) 4 0))
-           (img (host-vkp-texture w h 1 1 1 vkf mflag)))
-      (declare (type u32 slot mflag img))
-      (when (= img 0) (return-from pair-target-snapshot 0))
-      (let ((ref (present-refresh-crop p rt-image img w h 4)))
-        (declare (type u32 ref))
-        (when (= ref 0)
-          (host-vkp-image-free img)
-          (return-from pair-target-snapshot 0))
-        (let ((old (aref (vkc-crop-image c) slot)))
-          (declare (type u32 old))
-          (unless (= old 0)
-            (present-tex-views-drop p old)
-            (host-vkp-image-free old)))
-        (setf (aref (vkc-crop-image c) slot) img
-              (aref (vkc-crop-rt c) slot) rt-image
-              (aref (vkc-crop-w c) slot) w (aref (vkc-crop-h c) slot) h
-              (aref (vkc-crop-d c) slot) 1
-              (aref (vkc-crop-layers c) slot) 1 (aref (vkc-crop-levels c) slot) 1
-              (aref (vkc-crop-flags c) slot) 0 (aref (vkc-crop-vkf c) slot) vkf
-              (aref (vkc-crop-rt-gen c) slot) (logior 1 (ash (+ (pr-pass-serial p) 1) 1))
-              (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
-        img))))
+    (let ((slot (vkc-crop-pick-slot c)))
+      (declare (type u32 slot))
+      (when (= slot (+vkcache-crops+)) (return-from pair-target-snapshot 0))
+      (let* ((mflag (if (/= (present-vk-color-compat-class vkf) 0) 4 0))
+             (img (host-vkp-texture w h 1 1 1 vkf mflag)))
+        (declare (type u32 mflag img))
+        (when (= img 0) (return-from pair-target-snapshot 0))
+        (let ((ref (present-refresh-crop p rt-image img w h tb)))
+          (declare (type u32 ref))
+          (when (= ref 0)
+            (host-vkp-image-free img)
+            (return-from pair-target-snapshot 0))
+          (let ((old (aref (vkc-crop-image c) slot)))
+            (declare (type u32 old))
+            (unless (= old 0)
+              (pair-forget-views pc p old)
+              (present-tex-views-drop p old)
+              (host-vkp-image-free old)))
+          (setf (aref (vkc-crop-image c) slot) img
+                (aref (vkc-crop-rt c) slot) rt-image
+                (aref (vkc-crop-w c) slot) w (aref (vkc-crop-h c) slot) h
+                (aref (vkc-crop-d c) slot) 1
+                (aref (vkc-crop-layers c) slot) 1 (aref (vkc-crop-levels c) slot) 1
+                (aref (vkc-crop-flags c) slot) 0 (aref (vkc-crop-vkf c) slot) vkf
+                (aref (vkc-crop-rt-gen c) slot) (logior 1 (ash (+ (pr-pass-serial p) 1) 1))
+                (aref (vkc-crop-used c) slot) 1
+                (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
+          img)))))
 
 (defmacro pair-prepare-sampled-unit
     ((c p g u sampler-key enabled-p &key (depth-rtt nil) (color-only-rtt nil) (allow-3d nil) (allow-cube nil) (allow-array nil) (layer-stride nil))
@@ -608,7 +615,7 @@
                                (declare (type u32 ,att))
                                (if (/= ,att 0)
                                    (let ((,snap (pair-target-snapshot
-                                                 ,pv ,img
+                                                 ,cv ,pv ,img
                                                  (aref (pr-target-width ,pv) (- ,tgt 1))
                                                  (aref (pr-target-height ,pv) (- ,tgt 1))
                                                  ,vk
@@ -660,7 +667,7 @@
                           (declare (type u32 ,att))
                           (if (/= ,att 0)
                               (let ((,snap (pair-target-snapshot
-                                            ,pv ,img
+                                            ,cv ,pv ,img
                                             (aref (pr-target-width ,pv) (- ,tgt 1))
                                             (aref (pr-target-height ,pv) (- ,tgt 1))
                                             ,vk

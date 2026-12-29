@@ -559,6 +559,7 @@
            (let ((,vs ,compile-vs) (,fs ,compile-fs))
              (declare (type u64 ,vs ,fs))
              (when (or (= ,vs 0) (and (= ,fs 0) (= (gfx-ref ,gv raster discard) 0))) ,(funcall skip 2))
+             (present-vkcache-crop-pins-reset)
              (let ((,tex ,prepare-textures))
                (declare (type u32 ,tex))
                ;; Flush before staging per-draw data so prepare-textures cannot switch CBs after set 1 is bound.
@@ -617,6 +618,10 @@
                          ,(funcall skip 6) ,(funcall skip 3) :bulk-index-fn ,bulk-index-fn :instances ,instv)
                         ,index-form)))
                  (vka-reset ,a)
+                 (when (and (= (gfx-ref ,pg-var raster discard) 0)
+                            (/= (pr-pass-depth ,p-var) 0)
+                            (= ,(if depth-mask 0 `(gfx-ref ,pg-var depth write)) 1))
+                   (present-vkcache-crop-invalidate (pr-pass-depth ,p-var)))
                  (setf (vgx-draws ,cv) (+ (vgx-draws ,cv) 1) (pr-draws ,p-var) (+ (pr-draws ,p-var) 1))
                  ,@(when on-drawn `(,on-drawn)))))))
        nil)))

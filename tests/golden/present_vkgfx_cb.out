@@ -22,5 +22,9 @@ ok attaches depth addr (1)
 ok unattached addr (0)
 ok rtt view unorm->srgb (43)
 ok rtt view srgb->unorm (37)
+ok snapshot returns 0 when all crop slots pinned (0)
+ok ro-depth hit reuses snapshot and pins slot (99)
+ok ro-depth hit sets vkc-crop-used (1)
+ok in-pass depth write invalidates depth snapshot gen (0)
 vkgfx_cb: 0 failures
 [exit 0]

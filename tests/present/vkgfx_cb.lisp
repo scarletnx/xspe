@@ -165,6 +165,41 @@
                (pair-rtt-view-format (vk-value VK_FORMAT_R8G8B8A8_SRGB) 0)
                (vk-value VK_FORMAT_R8G8B8A8_UNORM))
 
+    ;; 7. pair-target-snapshot respects vkc-crop-used pinning and in-pass depth.write invalidates depth snapshot gen.
+    (let ((vc *present-vkcache*))
+      (dotimes (i (+vkcache-crops+))
+        (setf (aref (vkc-crop-image vc) i) 0 (aref (vkc-crop-rt vc) i) 0
+              (aref (vkc-crop-rt-gen vc) i) 0 (aref (vkc-crop-used vc) i) 1))
+      (vcb-check "snapshot returns 0 when all crop slots pinned"
+                 (pair-target-snapshot (vgx-pc ctx) p 77 64 64 (vk-value VK_FORMAT_D32_SFLOAT) 1) 0)
+      (setf (aref (vkc-crop-image vc) 0) 99 (aref (vkc-crop-rt vc) 0) 77
+            (aref (vkc-crop-w vc) 0) 64 (aref (vkc-crop-h vc) 0) 64
+            (aref (vkc-crop-d vc) 0) 1 (aref (vkc-crop-layers vc) 0) 1
+            (aref (vkc-crop-levels vc) 0) 1 (aref (vkc-crop-flags vc) 0) 0
+            (aref (vkc-crop-vkf vc) 0) (vk-value VK_FORMAT_D32_SFLOAT)
+            (aref (vkc-crop-rt-gen vc) 0) (logior 1 (ash 5 1))
+            (aref (vkc-crop-used vc) 0) 0
+            (pr-pass-open p) 1 (pr-pass-serial p) 5 (pr-pass-depth p) 77)
+      (vcb-check "ro-depth hit reuses snapshot and pins slot"
+                 (pair-target-snapshot (vgx-pc ctx) p 77 64 64 (vk-value VK_FORMAT_D32_SFLOAT) 1) 99)
+      (vcb-check "ro-depth hit sets vkc-crop-used" (aref (vkc-crop-used vc) 0) 1)
+      (vcb-reset)
+      (setf (pr-cb p) #x6006 (gfx-ref g raster discard) 0 (gfx-ref g depth write) 1)
+      (let ((old-prep (symbol-function 'present-prepare-pipeline-gfx)))
+        (setf (symbol-function 'present-prepare-pipeline-gfx)
+              (lambda (pp pg gg vs fs)
+                (funcall old-prep pp pg gg vs fs)
+                (setf (gfx-ref pg depth write) (gfx-ref gg depth write))
+                nil))
+        (present-vkgfx-draw
+          (ctx g 3 nil pp pg
+           :walk-form 1 :compile-vs #xA1 :compile-fs #xA2 :stage-data 1 :prepare-textures 1
+           :blend-r 0.0 :blend-g 0.0 :blend-b 0.0 :blend-a 0.0
+           :index-var k :index-form k))
+        (setf (symbol-function 'present-prepare-pipeline-gfx) old-prep))
+      (vcb-check "in-pass depth write invalidates depth snapshot gen" (aref (vkc-crop-rt-gen vc) 0) 0)
+      (setf (aref (vkc-crop-image vc) 0) 0 (aref (vkc-crop-rt vc) 0) 0 (pr-pass-depth p) 0))
+
     (format t "vkgfx_cb: ~D failures~%" *vcb-fail*)
     (unless (= *vcb-fail* 0) (error "vkgfx_cb failed"))))
 
