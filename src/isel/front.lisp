@@ -1560,9 +1560,9 @@
            (fl (if files files (guest-files isa)))
            ;; a register's value wrapped to the host's register width (a DEFINSN host's :gpr-width), else 64
            (hw (host-entry host :gpr-width 64))
-           (front (guest-front isa host :no-stores (or no-stores (eq strategy :synth))
-                               :slots sl :files fl :extra-readers extra-readers
-                               :drop-flags drop-flags :fpr-compat fpr-compat :seeds seeds :combine combine))
+           (front (every-seed-value (lambda (at) (guest-front isa host :no-stores (or no-stores (eq strategy :synth)) :slots sl :files fl
+                                                              :extra-readers extra-readers :drop-flags drop-flags :fpr-compat fpr-compat
+                                                              :seeds at :combine combine)) seeds (mapcar #'car (core:float-mode-depends isa))))
            ;; a guest's registers wider than the host's: each write as host words (frontwide.lisp)
            (front (if limb-width (guest-wide-front isa front limb-width limbs stride sl :addr-slots addr-slots :host host) front))
            (cover-slots (if limb-width (guest-wide-slots sl limb-width limbs :addr-slots addr-slots) sl)))

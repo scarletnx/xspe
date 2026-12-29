@@ -76,6 +76,7 @@ if(xspe_rec_pairs)
     endif()
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/gen.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/merge.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen${xspe_rec_family}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp

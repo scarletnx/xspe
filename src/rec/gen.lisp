@@ -3796,7 +3796,7 @@
         `((rec-host-features-allow-p ,m)))))
 
   (defun variant-cond-guards (v)
-    "all non-seed runtime guards for variant V"
+    "all guards of variant V but its seeds' own tests, which its code makes, and those of the block's mode (MODE-CLAUSES)"
     (append (gen-variant-feature-guards v)
             (gen-variant-mode-guards v)
             (mapcar #'gen-guard
@@ -3814,9 +3814,8 @@
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
-             ,@(loop for v in variants
-                     when (variant-fits-p v)
-                       collect `((and ,@(variant-cond-guards v)) t))
+             ,@(let ((fit (remove-if-not #'variant-fits-p variants)))
+                 (mode-clauses (insn-isa insn) fit (mapcar (lambda (v) `((and ,@(variant-cond-guards v)) t)) fit)))
              (t nil))))))
 
   (defun variants-have-cold-exact-p (insn variants)
@@ -3967,7 +3966,7 @@
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
-             ,@(loop for tail on fit
+             ,@(mode-clauses (insn-isa insn) fit (loop for tail on fit
                      for v = (car tail)
                      for fallback = (and (variant-traps-p v)
                                          (find-if-not #'variant-traps-p (cdr tail)))
@@ -4033,7 +4032,7 @@
                                                (append body post-const))
                                          ,@(second ordered))
                                        (progn ,@count ,@fb-count))
-                                   t))))
+                                   t)))))
              (t nil))))))
 
   (defun gen-cold-emitter (fn insn variants)
@@ -4049,7 +4048,7 @@
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
-             ,@(loop for v in uncond
+             ,@(mode-clauses (insn-isa insn) uncond (loop for v in uncond
                      collect (multiple-value-bind (emit count vars) (gen-variant (third v))
                                (let* ((t-form (find 'rec-need-temps count :key (lambda (x) (and (consp x) (car x)))))
                                       (vt-form (find 'rec-need-vtemps count :key (lambda (x) (and (consp x) (car x)))))
@@ -4070,7 +4069,7 @@
                                      ,@(and (variant-vec-p v) '((rec-vec-begin)))
                                      ,@(if seeds (seeded-emit seeds (append mode-pre emit)) (append mode-pre emit))
                                      ,@(second ordered))
-                                   t))))
+                                   t)))))
              (t nil)))))))
 
 ;;; ---- an emitter that runs out of scratch registers -----------------------------------------------------------
