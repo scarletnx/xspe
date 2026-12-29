@@ -5252,13 +5252,14 @@
              (lw-get 1 dslot) (xcc::ir-store 1 (lw-r 0) (lw-r 1) (* j 2)))))))))
 
 (defun cx-vec-byteshift-into (x dslot)
-  "target-generic 16-byte vector byte shift (*x-b*: 0=left pslldqi, 1=right psrldqi)"
+  "target-generic 16-byte vector byte shift (*x-b* bit0: 0=left, 1=right; bit1: 1=bit count / 8)"
   (declare (type (unsigned-byte 32) x dslot))
-  (let* ((v1 (xk x 0)) (mode (aref *x-b* x))
+  (let* ((v1 (xk x 0)) (raw-mode (aref *x-b* x)) (mode (logand raw-mode 1))
          (vty (unqual (xty v1))) (vsz (type-size vty)) (val (max 1 (type-align vty)))
-         (cf0 *cfail*) (cnt (ldb (byte 32 0) (eval-const (xk x 1))))
+         (cf0 *cfail*) (raw-cnt (ldb (byte 32 0) (eval-const (xk x 1))))
+         (cnt (if (/= (logand raw-mode 2) 0) (ash raw-cnt -3) raw-cnt))
          (abuf (slot vsz val)) (aptr 0))
-    (declare (type (unsigned-byte 32) v1 mode vty vsz val cf0 cnt abuf aptr))
+    (declare (type (unsigned-byte 32) v1 raw-mode mode vty vsz val cf0 raw-cnt cnt abuf aptr))
     (setq *cfail* cf0)
     (xcc::ir-lea (lw-r 0) xcc::+r-sp+ (off abuf))
     (setq aptr (keep-r 0))

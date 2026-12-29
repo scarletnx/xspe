@@ -8,9 +8,9 @@
 (in-package :xcc.cxx)
 
 (defconstant +tp-cap+ 256 "the parameters of one template")
-(defconstant +sp-cap+ 65536 "memoized template specializations across the unit")
-(defconstant +sp-hash+ 65536 "hash buckets for O(1) sp-find")
-(defconstant +ps-cap+ 4096 "registered explicit and partial specializations")
+(defconstant +sp-cap+ 131072 "memoized template specializations across the unit")
+(defconstant +sp-hash+ 131072 "hash buckets for O(1) sp-find")
+(defconstant +ps-cap+ 8192 "registered explicit and partial specializations")
 (defconstant +tv-cap+ 32768 "stored 64-bit non-type template argument values")
 (defconstant +tv-hash+ 8192 "hash buckets for O(1) tv-intern deduplication")
 
@@ -128,7 +128,7 @@
                  (return-from tv-intern i))
                (setq cur (aref *tv-next* i))))
     (if (>= *ntv* +tv-cap+)
-        (progn (fail +r-full+ n) 0)
+        (progn (fail-name +r-full+ n (xcc::lit-sym "tv")) 0)
         (let ((k *ntv*))
           (declare (type (unsigned-byte 32) k))
           (setf (aref *tv-val* k) val (aref *tv-ty* k) ty
@@ -289,7 +289,7 @@
   "attach an explicit or partial specialization NODE to PRIMARY template entity"
   (declare (type (unsigned-byte 32) primary node scope))
   (if (>= *nps* +ps-cap+)
-      (fail +r-full+ node)
+      (fail-name +r-full+ node (xcc::lit-sym "ps"))
       (let ((k *nps*))
         (declare (type (unsigned-byte 32) k))
         (setf (aref *ps-tmpl* k) primary
@@ -3632,7 +3632,7 @@
         (declare (type (unsigned-byte 32) hit2))
         (when (/= hit2 0)
           (return-from var-specialization (var-ref (aref *sp-ent* (- hit2 1)) n))))
-      (when (>= *nsp* +sp-cap+) (fail +r-full+ n) (return-from var-specialization (bad-x)))
+      (when (>= *nsp* +sp-cap+) (fail-name +r-full+ n (xcc::lit-sym "sp")) (return-from var-specialization (bad-x)))
       ;; completing variable spec mutates persistent entity/scope state; prevent enclosing with-ephemeral-scope rollback
       (setq *ephem-tainted* 1)
       (let* ((idx *nsp*)
@@ -4747,7 +4747,7 @@
       (let* ((ta-lp (lp-take m)) (hit (sp-find f ta-lp count)))
         (declare (type (unsigned-byte 32) ta-lp hit))
         (when (/= hit 0) (return-from deduce-lambda hit))
-        (when (>= *nsp* +sp-cap+) (fail +r-full+ n) (return-from deduce-lambda 0))
+        (when (>= *nsp* +sp-cap+) (fail-name +r-full+ n (xcc::lit-sym "sp")) (return-from deduce-lambda 0))
         (let* ((g-ty (subst-deduced-type pattern 0))
                (caps 0) (body 0)
                (g (new-entity +e-func+ (esym f) g-ty ln)))

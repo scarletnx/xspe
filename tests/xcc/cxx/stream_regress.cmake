@@ -1868,6 +1868,22 @@ using P256 = DoublePack<P128>::type;
 using P512 = DoublePack<P256>::type;
 static_assert(AllInt<P512>::ok);
 
+// 6. Lockstep multi-pack fold over requires-expression (std::tuple::operator== pattern)
+template <class... Ts> struct Tup2 {};
+template <class... Ts, class... Us>
+requires (sizeof...(Ts) == sizeof...(Us))
+  && (requires (const Ts& t, const Us& u) { t == u; } && ...)
+constexpr bool tup2_eq(const Tup2<Ts...>&, const Tup2<Us...>&) { return true; }
+static_assert(tup2_eq(Tup2<int, long>{}, Tup2<int, long>{}));
+
+// 7. C++20 P0960R3 parenthesized aggregate initialization + __is_constructible
+struct Aggr2 {
+  int a;
+  long b;
+};
+static_assert(__is_constructible(Aggr2, int, long));
+static_assert(!__is_constructible(Aggr2, int, long, int));
+
 int main() {
   Svc s;
   int (Svc::*fn)(int) = Svc::D<7>;
@@ -1883,6 +1899,8 @@ int main() {
   if (hi[0] != 5 || hi[1] != 50 || hi[6] != 8 || hi[7] != 80) return 4;
   BigArrHolder h;
   if (Counter::count != 300 || h.arr[0].v != 1 || h.arr[299].v != 300) return 5;
+  Aggr2 ag(11, 31);
+  if (ag.a + ag.b != 42) return 6;
   return 42;
 }
 ]=])

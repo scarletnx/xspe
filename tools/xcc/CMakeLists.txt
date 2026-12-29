@@ -43,6 +43,7 @@ set(xcc_set ${xcc_host_target_arg}
     --set xcc-text=50331648
     --set xcc-sbuf=2097152
     --set xcc-syn=4194304
+    --set xcc-tok-m=524288
     --set xcc-tok-t=8388608
     --set xcc-nodes=11534336
     --set xcc-lists=6291456
