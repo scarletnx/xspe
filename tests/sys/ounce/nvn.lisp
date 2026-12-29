@@ -5,7 +5,8 @@
 
 (defvar *t-shows* nil)
 
-(defun dev.gpu.nvgpu:mx-show (gva width height)
+(defun dev.gpu.nvgpu:mx-show (gva width height &optional (flip-v 0))
+  (declare (ignore flip-v))
   (setq *t-shows* (append *t-shows* (list (list gva width height))))
   (if (/= gva 0) 1 0))
 
