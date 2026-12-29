@@ -161,8 +161,9 @@ device (default: the first discrete GPU).
   frame; when it differs, the texture is uploaded again. The question comes once a frame, however many draws use the
   texture, and the bytes are read for it only when the host found one of their pages written since they were last read
   (`host-mem-written`, `src/core/gfx/memwritten.lisp`), or cannot tell: a host without a page watch, or memory mapped twice. The
-  PS3's status line counts both (`texture KiB read ... not written ...`). A texture that is written and used again inside one frame is seen in the next one: the RSX's
-  `INVALIDATE_L2` does nothing here. Tests: `present_texatlas`, `present_texatlasgpu`, `present_flatwatch`.
+  PS3's status line counts both (`texture KiB read ... not written ...`). A texture that is written and used again inside one frame is
+  asked about again there when the machine says that its texture cache is old (`pair-textures-stale`: the RSX's `INVALIDATE_L2`), and
+  without that word in the next frame. Tests: `present_texatlas`, `present_texatlasgpu`, `present_flatwatch`.
 * **Vertices and indices that stay.** Most of what a frame's draws read is what the frame before read. Where the machine asks
   for it (`present-kept-wanted`: the PS3) and the host tells which pages were written, a part of the upload space belongs to no
   frame (`src/core/gfx/kept.lisp`): an array is converted there once, and serves each draw that reads the same range in the

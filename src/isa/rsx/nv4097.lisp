@@ -1119,9 +1119,14 @@
                  (NV4097_INVALIDATE_ZCULL #x0234) (NV4097_ZCULL_SYNC #x0A1C)
                  (NV4097_CLEAR_ZCULL_SURFACE #x1438) (NV4097_SET_PERFORMANCE_PARAMS #x1450)
                  (NV4097_INVALIDATE_VERTEX_CACHE_FILE #x1710) (NV4097_INVALIDATE_VERTEX_FILE #x1714)
-                 (NV4097_PIPE_NOP #x1718) (NV4097_INVALIDATE_L2 #x1FD8))
+                 (NV4097_PIPE_NOP #x1718))
     (value)
   "pipeline synchronization, cache/ZCULL invalidation, object bind, and NOP/perf hints")
+
+(defmethod-rsx NV4097_INVALIDATE_L2 #x1FD8 (value)
+  "the texture cache of the fragment (1) or vertex units (2) is forgotten: what they read next is what memory holds now"
+  (rsx-flush-draw rsx)
+  (rsx-event rsx +rsx-event-textures+))
 
 (defun rsx-clip-min (rsx)
   "near depth clip plane (NV4097_SET_CLIP_MIN, float)"

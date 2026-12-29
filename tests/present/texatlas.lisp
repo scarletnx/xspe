@@ -1,8 +1,8 @@
 ;; Textures the CPU goes on writing after their first use: a font's atlas
 ;; gets its glyphs as the text comes, a few texels at a time. Each must be
 ;; seen at the texture's next use in a new frame, wherever it lies. One
-;; written between two uses in the same frame is seen in the next frame, also
-;; when the guest says that it wrote (NV4097_INVALIDATE_L2). Two linear
+;; written between two uses in the same frame is seen there once the guest
+;; says that it wrote (NV4097_INVALIDATE_L2). Two linear
 ;; A8R8G8B8 textures, 512 x 512 (1 MiB) and 256 x 80 (80 KiB), are drawn
 ;; over a 16 x 16 display buffer, one texel a pixel. Every glyph here lies
 ;; past the first 256 bytes of its 4 KiB, where a look at samples of a
@@ -71,7 +71,7 @@
       ,@*quad* (GCM_FLIP_COMMAND 0) step-2
       ,@*quad* (GCM_FLIP_COMMAND 0) step-3
       ,@*quad* step-4
-      (NV4097_INVALIDATE_L2 0) ,@*quad* (GCM_FLIP_COMMAND 0) step-5
+      (NV4097_INVALIDATE_L2 1) ,@*quad* (GCM_FLIP_COMMAND 0) step-5
       ,@*quad* (GCM_FLIP_COMMAND 0) step-6
       ,@(texture #x400000 256 80) ,@*quad* (GCM_FLIP_COMMAND 0) step-7
       ,@*quad* (GCM_FLIP_COMMAND 0) step-8
@@ -131,7 +131,7 @@
     (atlas-step 3 4 "a glyph, the next frame")
     (atlas-step 4 4 "a draw, the frame goes on")
     (mem-write 32 (+ +small+ (* 2048 272) (* 4 496)) #xFF445566)          ; pixel 15, 8
-    (atlas-step 5 8 "a glyph and an invalidate in that frame, not seen yet")
+    (atlas-step 5 8 "a glyph and an invalidate in that frame")
     (atlas-step 6 8 "the frame after it")
     (atlas-step 7 4 "80 KiB, its first use")
     (atlas-step 8 4 "nothing written")

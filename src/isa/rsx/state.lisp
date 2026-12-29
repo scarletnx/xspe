@@ -358,6 +358,7 @@
 (defconstant +rsx-event-zpass-clear+ 8)    ; NV4097_CLEAR_REPORT_VALUE(1): reset presenter's ZPASS pixel counter
 (defconstant +rsx-event-zpass-report+ 9)   ; NV4097_GET_REPORT(type=1): write/queue 16-byte report at report-addr
 (defconstant +rsx-event-report-sync+ 10)   ; consumer reads report-addr (0 = all): flush any pending ZPASS reports
+(defconstant +rsx-event-textures+ 11)      ; NV4097_INVALIDATE_L2: a texture read before may hold other bytes now
 
 ;; a machine defines it again (src/sys/ps3/present.lisp): no direct calls
 (declaim (notinline rsx-event))

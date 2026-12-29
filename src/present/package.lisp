@@ -187,7 +187,7 @@
     #:progs-cbfold-commit-variant #:progs-cbfold-fail-compile
     #:progs-cbfold-stats #:progs-cbfold-summary
     ;; a pair's caches (core/gfx/pairtab.lisp, paircache.lisp)
-    #:pair-textures #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
+    #:pair-textures #:pair-textures-stale #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline
     #:pair-view #:pair-view-of #:pair-forget-views #:pair-dummy #:pair-dummy-kind
     #:pair-gfx-attaches-addr-p #:pair-target-snapshot #:pair-rtt-view-format #:pair-texture-find
