@@ -735,7 +735,7 @@
                   *rec-pos*)
     :step-inst (progn
                  (rec-a64 (a64w ldr-32-uimm :rt +a64-t1+ :rn +a64-t6+ :imm12 10))
-                 (rec-a64 (a64w add-addsub-shift-64 :rd +a64-t0+ :rn +a64-t0+ :rm +a64-t1+ :shift 0 :imm6 (if (= *rec-link-ways* 2) 6 5))))
+                 (rec-a64 (a64w add-addsub-shift-64 :rd +a64-t0+ :rn +a64-t0+ :rm +a64-t1+ :shift 0 :imm6 (rec-inst-cells-shift))))
     :load-pc (progn
                (if (= *rec-pc-bytes* 8)
                    (rec-a64-ctx 8 1 +a64-t5+ (rec-pc-off))

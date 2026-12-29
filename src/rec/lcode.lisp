@@ -181,7 +181,7 @@
                 (type (simple-array u32 (,nfast)) *lcode-ftag* *lcode-fslot*)
                 (type (simple-array u64 (,nfast)) *lcode-fepoch*)
                 (type (simple-array u32 (,slots)) *lcode-tag* *lcode-at* *lcode-entry* *lcode-cell*)
-                (type (simple-array u8 (,slots)) *lcode-len* *lcode-noprobe*)
+                (type (simple-array u8 (,slots)) *lcode-len* *lcode-noprobe* *lcode-known*)
                 (type (simple-array u32 (,(ash slots -1))) *lcode-held-at*)
                 (type (simple-array u64 (,slots)) *lcode-mask*)
                 (type (simple-array ,word (,pool)) *lcode-pool*)
@@ -231,6 +231,8 @@
          "the block's guest instructions")
        (defparameter *lcode-noprobe* (make-array ,slots :element-type '(unsigned-byte 8) :initial-element 0)
          "1 where the block must not be entered through a link or fast-table probe")
+       (defparameter *lcode-known* (make-array ,slots :element-type '(unsigned-byte 8) :initial-element 0)
+         "1 where the block's exit goes to one known pc: it has one link cell per instance, else two")
        (defparameter *lcode-entry* (make-array ,slots :element-type '(unsigned-byte 32) :initial-element 0)
          "the block's entry, an offset in the code region")
        (defparameter *lcode-mask* (make-array ,slots :element-type '(unsigned-byte 64) :initial-element 0)
@@ -697,7 +699,8 @@
                  (aref *lcode-noprobe* s) noprobe
                  (aref *lcode-entry* s) entry
                  (aref *lcode-mask* s) mask
-                 (aref *lcode-cell* s) cell)
+                 (aref *lcode-cell* s) cell
+                 (aref *lcode-known* s) *rec-blk-known*)
            (host-lcode-tag-set *lcode-tag* s (+ pc 1))
            (setq *lcode-used* (+ at n)
                  *lcode-held* (+ *lcode-held* 1)

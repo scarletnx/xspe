@@ -328,7 +328,7 @@
                        (rec-aot-emit-branch-z-skip +rv64-ip0+ 1))
     :step-inst (progn
                  (rec-rv64-base-mem 4 1 +rv64-ip0+ +rv64-t2+ 40)
-                 (rec-rv64-slli +rv64-ip0+ +rv64-ip0+ (if (= *rec-link-ways* 2) 6 5))
+                 (rec-rv64-slli +rv64-ip0+ +rv64-ip0+ (rec-inst-cells-shift))
                  (rec-rv64-add +rv64-t3+ +rv64-t3+ +rv64-ip0+))
     :load-pc (progn
                (rec-rv64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 +rv64-t4+ (rec-pc-off))

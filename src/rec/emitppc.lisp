@@ -791,7 +791,7 @@
                   *rec-pos*)
     :step-inst (progn
                  (rec-ppc (ppcw lwz :rt +ppc-ip0+ :ra +ppc-t2+ :d 40))
-                 (rec-ppc-sldi +ppc-ip0+ +ppc-ip0+ (if (= *rec-link-ways* 2) 6 5))
+                 (rec-ppc-sldi +ppc-ip0+ +ppc-ip0+ (rec-inst-cells-shift))
                  (rec-ppc (ppcw add :rt +ppc-t3+ :ra +ppc-t3+ :rb +ppc-ip0+)))
     :load-pc (progn
                (unless (= *rec-pc-preloaded* 1)
