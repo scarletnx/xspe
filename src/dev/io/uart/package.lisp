@@ -4,5 +4,5 @@
 (defpackage :dev.io.uart
   (:use :cl :core :lib :dev)
   (:export
-    #:uart #:make-uart #:uart-reset #:uart-read #:uart-write #:uart-line #:uart-sent #:uart-take-sent
+    #:uart #:make-uart #:uart-reset #:uart-read #:uart-write #:uart-line #:uart-intr #:uart-sent #:uart-take-sent
     #:uart-receive #:uart-chars #:uart-stride #:uart-console))

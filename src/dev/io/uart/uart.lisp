@@ -51,6 +51,11 @@
         ((and (logbitp 1 (uart-ier u)) (= (uart-thri u) 1)) 2)
         (t 1)))
 
+(defun uart-intr (u)
+  "INTR as the chip drives it, for a board that wires it without OUT2"
+  (declare (type uart u))
+  (if (= (iir u) 1) 0 1))
+
 (defun uart-line (u)
   "INTR as the PC's board gates it by OUT2 (MCR bit 3)"
   (declare (type uart u))

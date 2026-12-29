@@ -28,13 +28,13 @@
 | `gpu/` | Shared discrete or integrated GPU device blocks |
 | `input/` | Keyboard, mouse, and HID controllers (`joycon`, `ps2`) |
 | `io/` | Parallel I/O, GPIO, VIAs/PIAs, UARTs, serial lines (`gpio`, `i8255`, `m6522`, `m6821`, `serial`, `uart`) |
-| `irq/` | Interrupt controllers (`gic`, `i8259`, `ioapic`, `lapic`) |
+| `irq/` | Interrupt controllers (`eiointc`, `gic`, `i8259`, `ioapic`, `laipi`, `lapic`, `pchpic`) |
 | `mem/` | Memory controllers, mappers, and SRAM/DRAM subsystems |
-| `misc/` | Firmware configuration and miscellaneous board glue (`fwcfg`) |
+| `misc/` | Firmware configuration and miscellaneous board glue (`fwcfg`, `ged`) |
 | `net/` | Network, wireless, and Bluetooth controllers, communications controllers (`bt`, `c3705`) |
 | `soc/` | Multi-block SoC device collections (`tegra`) |
 | `storage/` | Block media, ATA/AHCI, NVMe, SD/SDHCI, CKD DASDs, and parallel flash (`ahci`, `ata`, `blk`, `ckd`, `nvme`, `pflash`, `sdcard`, `sdhci`) |
-| `timer/` | System timers, counters, RTCs, and power-management timers (`acpipm`, `hpet`, `i8254`, `rcnt`, `rtc`) |
+| `timer/` | System timers, counters, RTCs, and power-management timers (`acpipm`, `hpet`, `i8254`, `ls7artc`, `rcnt`, `rtc`) |
 | `usb/` | Shared USB host controller core (`core`) and host controllers (`ehci`, `ohci`, `xhci`) |
 | `video/` | Display scanout, CRTCs, VDPs, and VGA (`fb`, `fbpicture`, `mc6845`, `tms9918`, `vga`) |
 

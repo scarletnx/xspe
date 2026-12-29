@@ -7146,6 +7146,14 @@ documents, read for facts.
   `tcg/insn_trans/trans_vec.c.inc`; the FP NaN, Cause/Flags and trap rules
   those of `tcg/fpu_helper.c` (all GPL-2.0-or-later).
 
+- **[LS3A5000]** Loongson Technology Corporation Limited. *Loongson 3A5000/3B5000 Processor Reference Manual:
+  Multicore Processor Architecture, Register Descriptions and System Software Programming Guide*, version 1.03
+  (<https://loongson.github.io/LoongArch-Documentation/Loongson-3A5000-usermanual-EN.html>). The interprocessor
+  interrupts (ch. 10) and the extended I/O interrupts (11.2): `src/dev/irq/laipi`, `src/dev/irq/eiointc`.
+- **[LS7A1000]** Loongson Technology Corporation Limited. *Loongson 7A1000 Bridge User Manual*, version 2.00
+  (<https://loongson.github.io/LoongArch-Documentation/Loongson-7A1000-usermanual-EN.html>). The interrupt controller
+  (ch. 5) and the real-time clock (ch. 13): `src/dev/irq/pchpic`, `src/dev/timer/ls7artc`.
+
 ### Tilera TILE-Gx / TILEPro (src/isa/tile, tools/isagen/tile.lisp)
 
 - **[TILEISA]** Tilera Corporation. *TILE-Gx Instruction Set Architecture*

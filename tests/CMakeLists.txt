@@ -1732,6 +1732,7 @@ foreach(area
         dev/io/uart
         dev/irq/aia
         dev/irq/gic
+        dev/irq/loongson
         dev/net/bt
         dev/net/c3705
         dev/net/e1000
