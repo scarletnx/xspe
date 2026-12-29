@@ -8444,9 +8444,12 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 		return;
 	}
 #if defined(PAGE_WATCH_IOC_SCAN)
-	if (sig == SIGBUS && page_watch_tried && page_watch_fault(page_watch_tried, si->si_addr)) {
-		errno = e;
-		return;
+	{
+		struct page_watch *tried = PAGE_WATCH_LOAD(&page_watch_tried);
+		if (sig == SIGBUS && tried && page_watch_fault(tried, si->si_addr)) {
+			errno = e;
+			return;
+		}
 	}
 #endif
 	code_fault_capture(uc);

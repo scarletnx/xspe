@@ -45,41 +45,45 @@ enum { PAGES = 64, CELLS = 8 };
 static int bad;
 static uint64_t page;
 
-static struct page_watch *watch;     /* the one that the handler serves */
+static struct page_watch *volatile watch; /* the one that the handler serves */
 static volatile sig_atomic_t obvious; /* the faulting form's control: open the page, then give the generation */
 
 static void on_bus(int sig, siginfo_t *si, void *uc)
 {
+	struct page_watch *w = PAGE_WATCH_LOAD(&watch);
 	(void)uc;
 #if defined(PAGE_WATCH_IOC_SCAN)
-	if (page_watch_tried && page_watch_fault(page_watch_tried, si->si_addr))
-		return;
-	if (watch && obvious) {
-		uint64_t p = (uint64_t)((uint8_t *)si->si_addr - watch->base) / page;
-		page_watch_shut(watch, p, 1, 0);
+	{
+		struct page_watch *tried = PAGE_WATCH_LOAD(&page_watch_tried);
+		if (tried && page_watch_fault(tried, si->si_addr))
+			return;
+	}
+	if (w && obvious) {
+		uint64_t p = (uint64_t)((uint8_t *)si->si_addr - w->base) / page;
+		page_watch_shut(w, p, 1, 0);
 		sched_yield();
-		page_watch_enter(watch);
-		page_watch_written(watch, p, p, ++watch->clock);
-		PAGE_WATCH_STORE(&watch->shut[p], 0);
-		page_watch_leave(watch);
+		page_watch_enter(w);
+		page_watch_written(w, p, p, ++w->clock);
+		PAGE_WATCH_STORE(&w->shut[p], 0);
+		page_watch_leave(w);
 		return;
 	}
 #endif
-	if (!watch || !page_watch_fault(watch, si->si_addr))
+	if (!w || !page_watch_fault(w, si->si_addr))
 		signal(sig, SIG_DFL);
 }
 
 /* W is open on the BYTES at M, in the form FORM, and stays in it -> 0, or -1: the host has it not */
 static int open_as(struct page_watch *w, uint8_t *m, uint64_t bytes, int form)
 {
-	watch = NULL;
+	PAGE_WATCH_STORE(&watch, NULL);
 	if (page_watch_table(w, m, bytes, page) != 0 || page_watch_open(w, 1) != NULL)
 		return -1;
 	if (page_watch_only(w, form) != form) {
 		page_watch_close(w);
 		return -1;
 	}
-	watch = w;
+	PAGE_WATCH_STORE(&watch, w);
 	return 0;
 }
 
@@ -226,7 +230,7 @@ static void kinds(const char *name, uint8_t *m, int form)
 	see(&w, gen, "no longer mapped twice", "50 51 ");
 	want(page_watch_ask(&w, PAGES * page, 1, 0) == PAGE_WATCH_UNKNOWN && page_watch_ask(&w, (PAGES - 1) * page, page + 1, 0) ==
 		PAGE_WATCH_UNKNOWN && page_watch_ask(&w, 0, 0, 0) == PAGE_WATCH_UNKNOWN, "a range that is not all in the mapping");
-	watch = NULL;
+	PAGE_WATCH_STORE(&watch, NULL);
 	page_watch_close(&w);
 	want(page_watch_ask(&w, 0, 1, 0) == PAGE_WATCH_UNKNOWN, "a watch that is closed");
 	close(fd);
@@ -315,7 +319,7 @@ static uint64_t race(uint64_t questions, int control, int form)
 	for (k = 0; k < 3; k++)
 		pthread_join(t[k], NULL);
 	obvious = 0;
-	watch = NULL;
+	PAGE_WATCH_STORE(&watch, NULL);
 	page_watch_close(&w);
 	munmap(m, CELLS * page);
 	if (!control)
@@ -368,7 +372,7 @@ static void calls(int form)
 	pthread_join(t[0], NULL);
 	pthread_join(t[1], NULL);
 	want(page_watch_calls == NULL, "no call is left in the list");
-	watch = NULL;
+	PAGE_WATCH_STORE(&watch, NULL);
 	page_watch_close(&w);
 	munmap(m, CELLS * page);
 	close(fd);
@@ -408,7 +412,7 @@ static void choice(uint8_t *m)
 		page_watch_ask(&w, i % PAGES * page, page, 0);
 	}
 	want(w.changes == 2, "and it stays too");
-	watch = NULL;
+	PAGE_WATCH_STORE(&watch, NULL);
 	page_watch_close(&w);
 	printf("choice: %s\n", bad ? "NOT ok" : "ok");
 }

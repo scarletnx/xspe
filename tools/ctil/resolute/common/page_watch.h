@@ -642,7 +642,7 @@ static int page_watch_uffd(uint64_t features)
 	return fd;
 }
 
-static struct page_watch *page_watch_tried; /* the one that page_watch_open tries, for the caller's handler */
+static struct page_watch *volatile page_watch_tried; /* the one that page_watch_open tries, for the caller's handler */
 
 /* Each form that W's host has is tried on pages of our own, all in use: a store to one must be told, once, and of no other.
  * What it costs is measured on the way, the least of a few turns, so that nothing else on the machine is in it -> 1 or 0 */
@@ -666,7 +666,7 @@ static int page_watch_try(struct page_watch *w, int form)
 	t.clock = t.known = 0;
 	t.uffd = form == PAGE_WATCH_ASKS ? w->uffd : -1;     /* one form alone, so that none is changed over */
 	t.trap = form == PAGE_WATCH_FAULTS ? w->trap : -1;
-	page_watch_tried = &t;
+	PAGE_WATCH_STORE(&page_watch_tried, &t);
 	page_watch_change(&t, form);
 #define PAGE_WATCH_LEAST(ns, n) do { t1 = (page_watch_now() - t0 + (n) / 2) / (n); if (i == 0 || t1 < w->ns) w->ns = t1; } while (0)
 	for (i = 0; i < TURNS && ok; i++) {
@@ -697,7 +697,7 @@ static int page_watch_try(struct page_watch *w, int form)
 			*(volatile uint64_t *)(own + k * (w->page / 8)) = sum;     /* open again, for the next turn */
 	}
 #undef PAGE_WATCH_LEAST
-	page_watch_tried = NULL;
+	PAGE_WATCH_STORE(&page_watch_tried, NULL);
 	munmap(own, (size_t)(OWN * w->page));
 	return ok;
 }
