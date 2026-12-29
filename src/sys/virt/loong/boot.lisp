@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; As [QEMU]'s hw/loongarch/boot.c. With firmware in flash 0 a kernel goes to fw_cfg, for the firmware to load. Without,
-;;;; the board loads it (an ELF64, or Linux's PE image by its header) and puts in the first MiB:
+;;;; the board loads it (an ELF64, or Linux's PE image by its header, also in an EFI zboot image) and puts in the first MiB:
 ;;;;
 ;;;;   0          the command line
 ;;;;   10000h     an EFI system table, whose configuration tables are at 20000h: the initial RAM disk's, the
@@ -69,7 +69,7 @@
   (declare (type u32 path len))
   (let ((r (load-file path len +file-max+ 0)))
     (declare (type s32 r))
-    (when (= r fmt-ok) (setq *kernel* *file-ea* *kernel-size* *file-size*))
+    (when (= r fmt-ok) (setq *kernel* *file-ea* *kernel-size* *file-size* r (unpack-zboot)))
     r))
 
 (defun la-virt-load-initrd (path len)
@@ -148,6 +148,31 @@
     (guest-move (wrap 32 low) k size)
     (setq *entry* (logand (le64-at (+ k 8)) +phys-mask+) *kernel-high* (+ low size) *kernel-bytes* size)
     fmt-ok))
+
+;; [QEMU] hw/core/loader.c, struct linux_efi_zboot_header: "MZ", "zimg" at 4, the payload's offset at 8 and size at 12,
+;; the name of its compression at 24. The payload is a gzip member (RFC 1952: 10 bytes and no optional field, as the kernel's
+;; build writes it; the CRC-32 and the size are its last 8 bytes)
+(defconstant +zimg+ #x676D697A)
+(defun unpack-zboot ()
+  "a compressed EFI image of Linux becomes the image in it, in the staging area; another kernel stays as it is"
+  (let ((k *kernel*) (size *kernel-size*))
+    (declare (type u32 k size))
+    (when (or (< size 64) (/= (le16-at k) #x5A4D) (/= (le32-at (+ k 4)) +zimg+)) (return-from unpack-zboot fmt-ok))
+    (let ((off (le32-at (+ k 8))) (n (le32-at (+ k 12))))
+      (declare (type u32 off n))
+      (when (or (> off size) (> n (- size off)) (< n 18)
+                (/= (le32-at (+ k 24)) #x70697A67)                                ; "gzip"
+                (/= (logand (le32-at (+ k off)) #xFFFFFFFF) #x00088B1F))
+        (say 0 "virt-loong: the kernel is an EFI zboot image that is damaged or not compressed with gzip")
+        (return-from unpack-zboot fmt-e-format))
+      (let* ((usize (le32-at (+ k off n -4))) (out (if (or (= usize 0) (> usize +file-max+)) 0 (stage-alloc usize)))
+             (got (if (= out 0) -1 (inflate (+ k off 10) (- n 18) out usize))))
+        (declare (type u32 usize out) (type (signed-byte 64) got))
+        (when (or (/= got usize) (/= (crc32 out usize) (le32-at (+ k off n -8))))
+          (say 0 "virt-loong: the kernel's EFI zboot image does not unpack")
+          (return-from unpack-zboot fmt-e-format))
+        (setq *kernel* out *kernel-size* usize)
+        fmt-ok))))
 
 (defun place-kernel ()
   (let ((k *kernel*))

@@ -1,0 +1,39 @@
+ok eiointc: a disabled input is not delivered
+ok eiointc: enabled while up, delivered on its group's line
+ok eiointc: COREISR is write 1 to clear
+ok eiointc: two groups, two lines
+ok eiointc: a 0 written clears nothing
+ok eiointc: the input falls
+ok eiointc: disabled while up
+ok pchpic: ID
+ok pchpic: all masked and routed to chip 0 at reset
+ok pchpic: masked
+ok pchpic: unmasked while up
+ok pchpic: CLEAR leaves a level
+ok pchpic: the level falls
+ok pchpic: an edge is latched
+ok pchpic: CLEAR ends an edge
+ok ipi: made, not enabled
+ok ipi: made and enabled
+ok ipi: one left
+ok ipi: none left
+ok ipi: a mailbox
+ok ipi: a mail keeps the bytes named
+ok ipi: the core and the request
+ok rtc: a stopped clock reads 0
+ok rtc: a leap day
+ok rtc: the reset
+ok rtc: a stopped clock takes no alarm
+ok rtc: set
+ok rtc: the alarm waits
+ok rtc: a year ends
+ok rtc: the alarm still waits
+ok rtc: the alarm
+ok rtc: the counter
+ok rtc: the counter's alarm
+ok ged: a read takes the events
+ok ged: not S5 with SLP_EN, not the reset value
+ok ged: power off, once
+ok ged: reset
+PASS loongson devices
+[exit 0]

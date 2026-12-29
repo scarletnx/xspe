@@ -1,0 +1,37 @@
+ok boot: 00
+ok pc at reset: 1C000000
+OK
+ok the run ends: 01
+ok a0: 01
+ok a1: 00
+ok a2: 10000
+ok ESTAT: interrupt 2: 04
+ok fewer instructions than ticks: 01
+ok the command line: 736E6F63
+ok the system table: 20494249
+ok the tree's magic: D00DFEED
+ok high RAM's last word: 12345678
+ok no fault: 00
+ok after RAM: ADEM: 0F
+ok a hole: ADEM: 0F
+ok PIC identity: 1F
+ok PCI 0:0.0: 81B36
+ok PCI 0:2.0, virtio-rng: 10441AF4
+ok PCI 0:3.0, nothing: FFFFFFFF
+ok PCI memory, nothing: FFFF
+ok fw_cfg item 0: 554D4551
+ok fw_cfg files: 1000000
+ok its size: 30
+ok its name: 6D6D656D2F637465
+ok IOCSR 0, version: 11
+ok IOCSR 8, features: 1C
+ok IOCSR 10h, vendor: 6E6F73676E6F6F4C
+ok IOCSR 20h, name: 303030354133
+ok IOCSR 420h, EXTIOI on: 1000000000000
+ok IPI status: 20
+ok ESTAT.IS 12: 01
+ok IPI cleared: 00
+ok the mail box: CAFEF000
+ok MSI vector 40 in service: 100
+PASS virt/loong
+[exit 0]

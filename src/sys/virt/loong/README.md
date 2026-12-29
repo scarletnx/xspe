@@ -35,7 +35,8 @@ the run.
 ## Start
 
 With `--bios` the core starts in flash 0, and IMAGE, `--initrd` and `--append` go to the firmware by fw_cfg. Without, the
-board loads IMAGE itself: an ELF64 at its physical addresses, or Linux's PE image. The kernel gets `a0` = 1, `a1` the
+board loads IMAGE itself: an ELF64 at its physical addresses, or Linux's PE image, also as the EFI zboot image that distributions ship (gzip only).
+The kernel gets `a0` = 1, `a1` the
 command line and `a2` an EFI system table, whose tables name the initial RAM disk and the devicetree (at `100000`).
 
 ## Not as QEMU
@@ -49,6 +50,10 @@ command line and `a2` an EFI system table, whose tables name the initial RAM dis
   variables to flash 1: it uses write to buffer (E8h), which that device refuses by name.
 - The second to fourth UARTs are connected to nothing.
 - A fw_cfg DMA outside RAM is left out and said.
+
+Alpine 3.25's Linux 7.3.11 boots to a shell script and powers off as on QEMU 11.1.2, both with
+`initcall_blacklist=i8042_init`: without firmware the kernel looks for a keyboard controller at an address where nothing
+answers, and stops there on QEMU too.
 
 The bare-metal programs of `tests/sys/virt/loong/bare` print the same on QEMU 11.1.2 and here (its README).
 
