@@ -404,3 +404,42 @@
 
 (defs390 edmk (:since :s360) (:doc "Edit and Mark [S370POP] 8-9")
   (dec-edit t))
+
+;;; ---- ASCII and Unicode digits ([ZPOP] 7-356, 7-357, 7-483, 7-484; 8-14) ----------------
+
+;; the packed field has 16 bytes, 31 digits and a sign; the other operand up to 32 characters of W bytes, each a digit
+;; in its rightmost four bits. No digit is checked. Of 32 characters the leftmost is no digit: ignored, or a zero
+(defmacro def-pack-chars (pack unpack w doc)
+  `(progn
+     (defs390 ,pack (:since :esa390) (:doc ,(format nil "Pack ~A" doc))
+       (when (or (> l ,(- (* 32 w) 1)) (/= (logand l ,(- w 1)) ,(- w 1))) (raise :specification))
+       (let ((src (ea-bd b2 d2)) (dst (ea-bd b1 d1)) (v 12) (n (min 31 (ash (+ l 1) ,(- 1 w)))))
+         (declare (type u128 v))
+         (probe-fetch src (+ l 1))
+         (dotimes (k n)
+           (setq v (logior v (wrap 128 (ash (logand (mem 8 (dec-addr src (- l (* ,w k)))) 15) (+ 4 (* 4 k)))))))
+         (dec-store dst 16 v)))
+     (defs390 ,unpack (:since :esa390) (:doc ,(format nil "Unpack ~A" doc))
+       (when (or (> l ,(- (* 32 w) 1)) (/= (logand l ,(- w 1)) ,(- w 1))) (raise :specification))
+       (let* ((dst (ea-bd b1 d1)) (v (dec-fetch (ea-bd b2 d2) 16)) (sign (logand v 15)) (x (ash v -4)))
+         (declare (type u128 v x))
+         (probe-store dst (+ l 1))
+         ;; past the 31 digits X is zero
+         (dotimes (k (ash (+ l 1) ,(- 1 w)))
+           (set-mem 8 (dec-addr dst (- l (* ,w k))) (logior #x30 (logand x 15)))
+           ,@(when (= w 2) '((set-mem 8 (dec-addr dst (- l (* 2 k) 1)) 0)))
+           (setq x (ash x -4)))
+         (set-cc (cond ((< sign 10) 3) ((or (= sign 11) (= sign 13)) 1) (t 0)))))))
+(def-pack-chars pka unpka 1 "ASCII")
+(def-pack-chars pku unpku 2 "Unicode")
+
+(defs390 tp (:since :esa390) (:doc "Test Decimal")
+  (let ((a (ea-bd b1 d1)) (bad 0) (sign 0))
+    (declare (type u1 bad sign))
+    (dotimes (k (+ l1 1))
+      (let ((b (mem 8 (dec-addr a k))))
+        (when (> (ash b -4) 9) (setq bad 1))
+        (if (= k l1)
+            (when (< (logand b 15) 10) (setq sign 1))
+            (when (> (logand b 15) 9) (setq bad 1)))))
+    (set-cc (logior (ash bad 1) sign))))
