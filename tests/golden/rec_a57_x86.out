@@ -1,0 +1,21 @@
+el3-el1-el0 cold: 64 steps, state F96AA65C01DF8274 same
+el3-el1-el0 warm: 64 steps, state F96AA65C01DF8274 same
+el3-el1-el0 budget3: 64 steps, state F96AA65C01DF8274 same
+el1 chained loop: 100 steps, state 879D82A81F347A60 same
+exc mid-block dabort: 9 steps, state E7A16FC6ECFBA3A7 same
+exc mid-block undef: 8 steps, state FA555E1849473495 same
+exc inst abort: 8 steps, state 133F72EB9240F8EE same
+exc pc align: 9 steps, state 04A9FC4359ACF630 same
+exc sp align: 7 steps, state 530F0B8944E13A63 same
+irq daifclr boundary: 11 steps, state A8C430A8ADA84CDB same
+irq mid-block mmio: 13 steps, state 736A3E55D6E52933 same
+irq virtual + wfi: 7 steps, state DBEF0FA29F0A3F34 same
+mmu remap + tlbi: 17 steps, state 0EB6A01C381A3459 same
+code inv store: 14 steps, state 1A37FF46D2BE355F same
+code inv ic-ivau: 14 steps, state 1A37FF46D2BE355F same
+code inv ic-iallu: 14 steps, state 1A37FF46D2BE355F same
+fp-trap cpacr_el1: 11 steps, state 6E67B3CAAE5C6EB7 same
+fp-trap cptr_el3: 9 steps, state 3D1F2DA235651690 same
+simd zero-fallback: 25 steps, state B246D1CCF01283C6 same
+simd plan coverage: native 25, ran-native 25, fallback 0 ok
+random a57 programs: 12 x 3 passes, failures 0

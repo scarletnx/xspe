@@ -970,6 +970,32 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         ${CMAKE_CURRENT_LIST_DIR}/threads.h ${CMAKE_CURRENT_LIST_DIR}/threads.c)
 endif()
 
+# Cortex-A57 (a57 model: EL0-EL3, stage-1 MMU, interrupts, exceptions, CPACR/CPTR FP traps) recompiled onto
+# x86-64 (src/rec/a64.lisp, derived regmap) against a64-run (a57diff.lisp), pinned to x86-64-v3 (XSPE_X86_BYTES)
+# so one golden file holds on AVX2 and AVX-512 hosts alike
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
+    set(rec_a57_x86_search_lisp ${XSPE_CORE} ${XSPE_A64_A57} ${XSPE_X86_BYTES}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
+        ${CMAKE_CURRENT_LIST_DIR}/a57plans.lisp)
+    set(rec_a57_x86_lisp ${rec_a57_x86_search_lisp})
+    foreach(f package regmap)
+        list(APPEND rec_a57_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_a57_x86_lisp "${rec_auto_gen}" a64 x86)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest a64)
+        list(APPEND rec_a57_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    add_test(NAME rec_a57_x86
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a57_x86.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a57_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a57diff.lisp" -DNAME=rec_a57_x86
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a57_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a57_x86 PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a57_x86 "${rec_a57_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a57diff.lisp")
+    xspe_ctil_opts(TESTS rec_a57_x86 OPTS --workers ${xspe_rec_workers})
+    xspe_rec_sharded_search(rec_a57_x86_search 4 TESTS rec_a57_x86 INPUT ${rec_a57_x86_search_lisp})
+endif()
+
 # the ahead-of-time output's object writer (src/rec/elfout.lisp), linked with a C driver by the build's C
 # compiler, on an x86-64 machine with the unix resolute
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_PLATFORM STREQUAL "unix")
