@@ -9,7 +9,7 @@
 (defvar *stages* 0)
 (defvar *made* 0)
 (defvar *waited* nil)
-(defvar *readback* 0)
+(defvar *readback* (make-hash-table))   ; the buffer that the upload space is read back into
 (defvar *stage* (symbol-function 'present::present-stage-vertices))
 
 ;; This test runs in its own reference-model process.
@@ -32,10 +32,19 @@
       (lambda (dst src n)
         (dotimes (i n) (setf (gethash (+ dst i) *upload*) (gethash (+ src i) *upload*))) 1)
       (symbol-function 'present::host-vkp-read-upload)
-      (lambda (src n) (declare (ignore n)) (setq *readback* src) 0)
+      (lambda (src n)
+        (dotimes (i n) (setf (gethash i *readback*) (gethash (+ src i) *upload*))) 0)
+      ;; a window that outlives its frame moves to the storage of its own: bit 31 of its place tells it
+      (symbol-function 'present::host-vkp-copy-up-to-ssbo)
+      (lambda (dst src n)
+        (dotimes (i n) (setf (gethash (+ (logior dst #x80000000) i) *upload*) (gethash (+ src i) *upload*))) 1)
+      ;; windows that lie apart are packed one after the other
+      (symbol-function 'present::host-vkp-read-upload-at)
+      (lambda (src dst n)
+        (dotimes (i n) (setf (gethash (+ dst i) *readback*) (gethash (+ src i) *upload*))) 0)
       (symbol-function 'present::host-vkp-wb-to-wmem)
       (lambda (src pa n)
-        (dotimes (i n) (wmem-write 8 (+ pa i) (gethash (+ *readback* src i) *upload*)))))
+        (dotimes (i n) (wmem-write 8 (+ pa i) (gethash (+ src i) *readback*)))))
 
 (defun pending (p va n value)
   (let ((at (present::present-upload-block p n)))
