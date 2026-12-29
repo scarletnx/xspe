@@ -519,7 +519,7 @@
                              (if (= (tkind *ret-pattern*) +tk-auto+)
                                  (mk0 +tk-void+ 0)
                                  (progn (fail +r-auto-mismatch+ n) +t-error+))
-                             (deduce-placeholder *ret-pattern* x n))))
+                             (deduce-placeholder *ret-pattern* x (kid n 0)))))
             (declare (type (unsigned-byte 32) deduced))
             (cond ((= *bad* 0)
                    (if (has-auto *ret*)

@@ -135,10 +135,11 @@
        (when (and (not (cx-is ")")) (= (cx skip) 0)) (setf (cx err) 1))
        (setf (cx u) u)
        v))
-    ((cx-is "!") (cvs (if (= (cx-prim) 0) 1 0)))
+    ((or (cx-is "!") (and (= (pp cxx) 1) (cx-is "not"))) (cvs (if (= (cx-prim) 0) 1 0)))
     ((cx-is "-") (let ((v (cx-prim))) (declare (type (unsigned-byte 64) v)) (u64 (- 0 v))))
     ((cx-is "+") (cx-prim))
-    ((cx-is "~") (let ((v (cx-prim))) (declare (type (unsigned-byte 64) v)) (logxor v +u64-max+)))
+    ((or (cx-is "~") (and (= (pp cxx) 1) (cx-is "compl")))
+     (let ((v (cx-prim))) (declare (type (unsigned-byte 64) v)) (logxor v +u64-max+)))
     (t
      (let ((tok (+ (cx start) (cx i))))
        (declare (type (unsigned-byte 32) tok))
@@ -187,17 +188,18 @@
 (defun cx-op (lev)
   "the operator of level LEV that comes next (then past it), or 0"
   (declare (type (unsigned-byte 32) lev))
-  (case lev
-    (0 (if (cx-is "||") +op-lor+ 0))
-    (1 (if (cx-is "&&") +op-land+ 0))
-    (2 (if (cx-is "|") +op-or+ 0))
-    (3 (if (cx-is "^") +op-xor+ 0))
-    (4 (if (cx-is "&") +op-and+ 0))
-    (5 (cond ((cx-is "==") +op-eq+) ((cx-is "!=") +op-ne+) (t 0)))
-    (6 (cond ((cx-is "<=") +op-le+) ((cx-is ">=") +op-ge+) ((cx-is "<") +op-lt+) ((cx-is ">") +op-gt+) (t 0)))
-    (7 (cond ((cx-is "<<") +op-shl+) ((cx-is ">>") +op-shr+) (t 0)))
-    (8 (cond ((cx-is "+") +op-add+) ((cx-is "-") +op-sub+) (t 0)))
-    (t (cond ((cx-is "*") +op-mul+) ((cx-is "/") +op-div+) ((cx-is "%") +op-mod+) (t 0)))))
+  (let ((cxx (= (pp cxx) 1)))
+    (case lev
+      (0 (if (or (cx-is "||") (and cxx (cx-is "or"))) +op-lor+ 0))
+      (1 (if (or (cx-is "&&") (and cxx (cx-is "and"))) +op-land+ 0))
+      (2 (if (or (cx-is "|") (and cxx (cx-is "bitor"))) +op-or+ 0))
+      (3 (if (or (cx-is "^") (and cxx (cx-is "xor"))) +op-xor+ 0))
+      (4 (if (or (cx-is "&") (and cxx (cx-is "bitand"))) +op-and+ 0))
+      (5 (cond ((cx-is "==") +op-eq+) ((or (cx-is "!=") (and cxx (cx-is "not_eq"))) +op-ne+) (t 0)))
+      (6 (cond ((cx-is "<=") +op-le+) ((cx-is ">=") +op-ge+) ((cx-is "<") +op-lt+) ((cx-is ">") +op-gt+) (t 0)))
+      (7 (cond ((cx-is "<<") +op-shl+) ((cx-is ">>") +op-shr+) (t 0)))
+      (8 (cond ((cx-is "+") +op-add+) ((cx-is "-") +op-sub+) (t 0)))
+      (t (cond ((cx-is "*") +op-mul+) ((cx-is "/") +op-div+) ((cx-is "%") +op-mod+) (t 0))))))
 
 (defun cx-apply (op a au b bu)
   "A op B, each with its unsignedness -> the bits, the flag in (CX U)"

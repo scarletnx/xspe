@@ -2167,5 +2167,116 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch5 expected exit 42, got ${st}")
         endif()
+
+        # Batch 6: cached macro arg prescan (__COUNTER__), C++ #if alt tokens,
+        # decltype(auto), braced pack auto deduction, static member CTAD,
+        # dependent-base template param lookup ([temp.dep]/3), templated lambda
+        # parameter packs, __builtin_cpu_init and lroundf.
+        file(WRITE "${OUT}/cxx_batch6.cpp" [=[
+// 1. Macro argument prescan expands __COUNTER__ once across repeated parameter uses
+#define B6_CAT1(a, b) a##b
+#define B6_CAT(a, b) B6_CAT1(a, b)
+#define B6_DECL_USE(c) \
+  int B6_CAT(v_, c) = 10; \
+  int B6_CAT(w_, c) = B6_CAT(v_, c) + 5;
+static int test_counter_macro() {
+  B6_DECL_USE(__COUNTER__)
+  return B6_CAT(w_, 0) == 15 ? 1 : 0;
+}
+
+// 2. C++ alternative operator tokens in #if
+#if (not +0) and (1 or 0) and (3 bitand 1) and ((1 bitor 2) == 3) and ((1 xor 2) == 3) and (1 not_eq 2) and (compl 0)
+static constexpr int b6_alt_ok = 1;
+#else
+static constexpr int b6_alt_ok = 0;
+#endif
+static_assert(b6_alt_ok == 1);
+
+// 3. decltype(auto) return and variable deduction + addressof deleted rvalue overload
+template<typename T> T* b6_addressof(T& r) noexcept { return &r; }
+template<typename T> const T* b6_addressof(const T&&) = delete;
+template<typename U> constexpr auto&& b6_get_n(U&& u) noexcept { return static_cast<U&&>(u).v; }
+template<typename V> constexpr decltype(auto) b6_get(V&& v) noexcept { return b6_get_n(static_cast<V&&>(v)); }
+struct B6Wrap { int v; };
+static int test_decltype_auto() {
+  B6Wrap w{19};
+  int* p = b6_addressof(b6_get(w));
+  *p += 3;
+  decltype(auto) r = (w.v);
+  r += 1;
+  return w.v; // 23
+}
+
+// 4. Braced pack expansion in auto initializer_list deduction
+namespace std {
+  template<class T> class initializer_list {
+    const T* p_;
+    unsigned long n_;
+    constexpr initializer_list(const T* p, unsigned long n) noexcept : p_(p), n_(n) {}
+  public:
+    constexpr initializer_list() noexcept : p_(nullptr), n_(0) {}
+    constexpr const T* begin() const noexcept { return p_; }
+    constexpr const T* end() const noexcept { return p_ + n_; }
+  };
+}
+template<typename... O>
+static int sum_ptrs(O&... refs) {
+  auto objs = {&refs...};
+  int s = 0;
+  for (auto& o : objs) s += *o;
+  return s;
+}
+
+// 5. CTAD on static constexpr class data member
+template<typename T, unsigned long N> struct B6Arr { T elems[N]; };
+template<typename T, typename... U> B6Arr(T, U...) -> B6Arr<T, 1 + sizeof...(U)>;
+struct B6Layout {
+  static constexpr B6Arr Strides{ 4UL, 8UL, 16UL };
+};
+static_assert(B6Layout::Strides.elems[0] == 4 && B6Layout::Strides.elems[2] == 16);
+
+// 6. Private specialization base must not shadow enclosing template param ([temp.dep]/3)
+struct Hash { int h() const { return 7; } };
+template<typename T> class B6Empty : T {};
+template<typename T> struct B6Trait { static constexpr int val = 9; };
+template<typename Hash>
+class B6Table : B6Empty<Hash> {
+public:
+  static constexpr int k = B6Trait<Hash>::val;
+};
+static_assert(B6Table<Hash>::k == 9);
+
+// 7. C++20 templated lambda with function parameter pack (0 and N args)
+struct B6Target {
+  int add3(int& a, int& b, int& c) { a += 1; return a + b + c; }
+  int zero() { return 5; }
+};
+static int test_pack_lambda() {
+  B6Target t;
+  auto fn3 = [&]<typename... CallArgs>(CallArgs&... args) { return t.add3(args...); };
+  auto fn0 = [&]<typename... CallArgs>(CallArgs&... args) { return t.zero(args...); };
+  int a = 2, b = 3, c = 4;
+  return fn3(a, b, c) + fn0() + a; // (3+3+4) + 5 + 3 = 18
+}
+
+int main() {
+  if (test_counter_macro() != 1) return 1;
+  if (test_decltype_auto() != 23) return 2;
+  int x = 10, y = 20, z = 12;
+  if (sum_ptrs(x, y, z) != 42) return 3;
+  if (test_pack_lambda() != 18) return 4;
+  __builtin_cpu_init();
+  if (__builtin_lroundf(3.6f) != 4) return 5;
+  return 42;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch6.o"
+                        "${OUT}/cxx_batch6.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch6.o" -lm
+                        -o "${OUT}/cxx_batch6" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch6" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch6 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()

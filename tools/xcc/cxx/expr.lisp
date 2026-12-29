@@ -1605,7 +1605,7 @@
            (if (dependent-p (xty a)) (dep-x) (x1 +x-addr+ (ptr-to (xty a)) +prvalue+ 0 a)))))
     (("__builtin_launder" "__builtin_assume_aligned")
      (if (>= nargs 1) (rvalue (pl args 0)) (bad-x)))
-    (("__builtin_prefetch" "__builtin_assume" "__builtin___clear_cache"
+    (("__builtin_prefetch" "__builtin_assume" "__builtin___clear_cache" "__builtin_cpu_init"
       "__builtin_ia32_monitorx" "__builtin_ia32_monitor" "__builtin_ia32_umonitor")
      (x0 +x-zero+ (mk0 +tk-void+ 0) +prvalue+ 0))
     (("__builtin_ia32_umwait" "__builtin_ia32_tpause")

@@ -74,6 +74,10 @@
 
 (defconstant +tk-auto+ 12 "the placeholder type")
 (defun t-auto () (mk0 +tk-auto+ 0))
+(defun t-decltype-auto () (mk0 +tk-auto+ 1))
+(defun decltype-auto-p (ty)
+  (declare (type (unsigned-byte 32) ty))
+  (and (= (tkind ty) +tk-auto+) (= (ta ty) 1)))
 
 (defun has-auto (ty)
   "does TY hold the placeholder type"
@@ -280,7 +284,7 @@
   "evaluate decltype(expr), decltype(auto), or typeof(expr) -> type ([dcl.type.decltype])"
   (declare (type (unsigned-byte 32) c))
   (cond
-    ((or (= (nn c) 0) (= (leaf-tk (kid c 0)) +k-auto+)) (t-auto))
+    ((or (= (nn c) 0) (= (leaf-tk (kid c 0)) +k-auto+)) (t-decltype-auto))
     ((= (nk c) +n-typeof+)
      (let ((arg (kid c 0)) (ty +t-error+))
        (declare (type (unsigned-byte 32) arg ty))
@@ -2432,9 +2436,20 @@
       (cond ((and (= (nn e) 1) (= (nk init) +n-braced+))
              (setq e (kid e 0)))
             ((and (> (nn e) 0) (= (nk init) +n-init+))
-             (let ((x0 (check-expr (kid e 0))))
+             (let ((x0 0))
                (declare (type (unsigned-byte 32) x0))
+               (if (= (nk (kid e 0)) +n-expand+)
+                   (let ((m *ntmp*))
+                     (declare (type (unsigned-byte 32) m))
+                     (dotimes (j (nn e))
+                       (when (and (= *bad* 0) (= (- *ntmp* m) 0))
+                         (expand-braced-item 0 (kid e j))))
+                     (when (and (= *bad* 0) (> (- *ntmp* m) 0))
+                       (setq x0 (aref *tmp* m)))
+                     (setq *ntmp* m))
+                   (setq x0 (check-expr (kid e 0))))
                (when (/= *bad* 0) (return-from deduce-auto +t-error+))
+               (when (= x0 0) (fail +r-init-list+ e) (return-from deduce-auto +t-error+))
                (when (and (= *in-template* 1) (dependent-p (xty x0)))
                  (setq *list-auto* +t-dep+)
                  (return-from deduce-auto (replace-auto ty +t-dep+)))
@@ -2457,12 +2472,24 @@
 (declaim (type (unsigned-byte 32) *list-auto*))
 
 (defun deduce-placeholder (p x n)
-  "P, which holds auto, deduced from the expression X"
+  "P, which holds auto or decltype(auto), deduced from the expression X"
   (declare (type (unsigned-byte 32) p x n))
   (when (void-p (xty x)) (fail +r-auto-mismatch+ n))
   (when (and (= *in-template* 1) (dependent-p (xty x)))
     (setq *list-auto* +t-dep+)
     (return-from deduce-placeholder (replace-auto p +t-dep+)))
+  (when (decltype-auto-p p)
+    ;; [dcl.type.auto.deduct]/5: decltype(auto) deduces via decltype(e) rules
+    (let ((d (cond ((and (/= n 0)
+                         (or (= (nk n) +n-qid+) (= (nk n) +n-member+))
+                         (or (= (xop x) +x-var+) (= (xop x) +x-member+) (= (xop x) +x-func+)))
+                    (etype (xa x)))
+                   ((= (xcat x) +lvalue+) (lref-to (xty x)))
+                   ((= (xcat x) +xvalue+) (rref-to (xty x)))
+                   (t (xty x)))))
+      (declare (type (unsigned-byte 32) d))
+      (setq *list-auto* d)
+      (return-from deduce-placeholder d)))
   (let ((a (deduction-argument p x)))
     (declare (type (unsigned-byte 32) a))
     (dotimes (i 3) (setf (aref *deduced* i) 0))
