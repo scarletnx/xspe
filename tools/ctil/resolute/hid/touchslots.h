@@ -79,12 +79,12 @@ static inline void ctil_touch_down(struct ctil_touch_state *ts, uint32_t id, uin
 	ts->slot[free_i].seen = 0;
 }
 
-static inline void ctil_touch_move(struct ctil_touch_state *ts, uint32_t id, uint32_t win, int32_t x, int32_t y)
+/* a finger keeps the window that it went down on */
+static inline void ctil_touch_move(struct ctil_touch_state *ts, uint32_t id, int32_t x, int32_t y)
 {
 	int i;
 	for (i = 0; i < CTIL_TOUCH_MAX; i++) {
 		if ((ts->slot[i].active || ts->slot[i].latched) && ts->slot[i].id == id) {
-			ts->slot[i].win = win;
 			ts->slot[i].x = x;
 			ts->slot[i].y = y;
 			return;
@@ -143,6 +143,12 @@ static inline void ctil_mouse_btn(struct ctil_touch_state *ts, uint32_t *buttons
 		if (ts->btn_seen & bit)
 			ts->btn_latched &= ~bit;
 	}
+}
+
+/* the mouse left the window: no button is held, and no click waits for its read */
+static inline void ctil_mouse_clear(struct ctil_touch_state *ts, uint32_t *buttons)
+{
+	*buttons = ts->btn_latched = ts->btn_seen = 0;
 }
 
 static inline int ctil_mouse_held(struct ctil_touch_state *ts, uint32_t buttons, uint32_t bit)

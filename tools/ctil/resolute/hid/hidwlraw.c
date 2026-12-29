@@ -13,7 +13,7 @@
 
 #include "hid.h"
 #include "hidevdev.h"
-#include "../window/window.h"
+#include "touchwin.h"
 
 #ifdef CTIL_EVDEV_PADS_ONLY
 void CTIL_N(evdev_pad_pump)(void);
@@ -34,6 +34,7 @@ static int wl_held;
 static int32_t wl_px, wl_py;
 static uint32_t wl_pw;
 static uint32_t wl_buttons;
+static struct ctil_touch_state wl_touch;
 
 static void wl_usage(uint32_t u, int down, uint64_t ns)
 {
@@ -93,7 +94,7 @@ void CTIL_N(wlraw_input_ptr_enter)(uint32_t w, int32_t x, int32_t y, uint64_t ns
 
 void CTIL_N(wlraw_input_ptr_leave)(uint64_t ns)
 {
-	wl_buttons = 0;
+	ctil_mouse_clear(&wl_touch, &wl_buttons);
 	wl_stamp = ns;
 }
 
@@ -112,7 +113,32 @@ void CTIL_N(wlraw_input_ptr_button)(uint32_t button, int down, uint64_t ns)
 	if (!bit)
 		return;
 	wl_stamp = ns;
-	wl_buttons = down ? wl_buttons | bit : wl_buttons & ~bit;
+	ctil_mouse_btn(&wl_touch, &wl_buttons, bit, down);
+}
+
+void CTIL_N(wlraw_input_touch_down)(uint32_t w, int32_t id, int32_t x, int32_t y, uint64_t ns)
+{
+	uint32_t k = w < CTIL_WIN_N ? w : 0;
+	wl_stamp = ns;
+	ctil_touch_down(&wl_touch, (uint32_t)id, k, x, y);
+}
+
+void CTIL_N(wlraw_input_touch_motion)(int32_t id, int32_t x, int32_t y, uint64_t ns)
+{
+	wl_stamp = ns;
+	ctil_touch_move(&wl_touch, (uint32_t)id, x, y);
+}
+
+void CTIL_N(wlraw_input_touch_up)(int32_t id, uint64_t ns)
+{
+	wl_stamp = ns;
+	ctil_touch_up(&wl_touch, (uint32_t)id);
+}
+
+void CTIL_N(wlraw_input_touch_cancel)(uint64_t ns)
+{
+	wl_stamp = ns;
+	ctil_touch_cancel_all(&wl_touch);
 }
 
 void CTIL_N(hidb_pump)(void)
@@ -165,14 +191,7 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 
 int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 {
-	uint32_t k = wl_pw < CTIL_WIN_N ? wl_pw : 0;
-	uint32_t p = CTIL_N(win_load32)(&CTIL_N(win).pixels[k]), w = p & 0xFFFF, h = p >> 16;
-	int32_t px = wl_px, py = wl_py;
-	if (panel > 1 || !(wl_buttons & (panel ? 4u : 1u)) || !w || !h)
-		return -1;
-	px = px < 0 ? 0 : px >= (int32_t)w ? (int32_t)w - 1 : px;
-	py = py < 0 ? 0 : py >= (int32_t)h ? (int32_t)h - 1 : py;
-	return CTIL_N(win_point)(k, (uint32_t)px, (uint32_t)py, w, h, x, y);
+	return ctil_touch_pointer(&wl_touch, panel, wl_buttons, wl_pw, wl_px, wl_py, x, y);
 }
 
 uint64_t CTIL_N(hidb_now)(void)

@@ -30,10 +30,17 @@ add_test(NAME window_winfit COMMAND window_winfit)
 # X11 XI 2.2 multi-touch, no-double-input, and quick-tap latch (hidxraw.c / hidx11.c / touchslots.h)
 add_executable(window_touch_x11 ${window_t}/touch_x11.c ${window_rt}/window.c ${window_rt}/../hid/hidxraw.c)
 target_include_directories(window_touch_x11 PRIVATE ${window_rt} ${window_rt}/../hid ${window_rt}/../common)
-target_compile_definitions(window_touch_x11 PRIVATE CTIL_PREFIX=t_ CTIL_WINDOW_HOST="x11_raw" CTIL_WIN_N=1
+target_compile_definitions(window_touch_x11 PRIVATE CTIL_PREFIX=t CTIL_WINDOW_HOST="x11_raw" CTIL_WIN_N=1
     CTIL_WINDOW_NO_VULKAN CTIL_XRAW_INPUT CTIL_XRAW_XI2)
 target_compile_options(window_touch_x11 PRIVATE -Wall -Wextra -Werror)
 add_test(NAME window_touch_x11 COMMAND window_touch_x11)
+# Wayland wl_touch multi-touch and quick-tap latch (hidwlraw.c / touchslots.h)
+add_executable(window_touch_wl ${window_t}/touch_wl.c ${window_rt}/window.c ${window_rt}/../hid/hidwlraw.c)
+target_include_directories(window_touch_wl PRIVATE ${window_rt} ${window_rt}/../hid ${window_rt}/../common)
+target_compile_definitions(window_touch_wl PRIVATE CTIL_PREFIX=t CTIL_WINDOW_HOST="wayland_raw" CTIL_WIN_N=1
+    CTIL_WINDOW_NO_VULKAN CTIL_WLRAW_INPUT)
+target_compile_options(window_touch_wl PRIVATE -Wall -Wextra -Werror)
+add_test(NAME window_touch_wl COMMAND window_touch_wl)
 # a machine's screens as definitions (cmake/window.cmake) come through the shell as they are (screendefs.cmake)
 add_test(NAME window_screen_defs COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${window_t}/screendefs.cmake)
 # a machine of two screens: the layout that fits a display, and the one asked for (--screens; layout.c)

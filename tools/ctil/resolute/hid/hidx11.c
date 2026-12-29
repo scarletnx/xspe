@@ -98,7 +98,7 @@ static void x11_touch_event(uint16_t ev, uint32_t tid, int w, int32_t ex, int32_
 		x11_touch.btn_latched &= ~1u;
 		ctil_touch_down(&x11_touch, tid, k, ex, ey);
 	} else if (ev == 19) {
-		ctil_touch_move(&x11_touch, tid, k, ex, ey);
+		ctil_touch_move(&x11_touch, tid, ex, ey);
 	} else if (ev == 20) {
 		ctil_touch_up(&x11_touch, tid);
 	}

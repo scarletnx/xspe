@@ -194,7 +194,7 @@ static uint32_t way_picture, way_latch, way_fifo, way_tearing, way_timing, way_r
 static uint32_t g_compositor, g_shm, g_wm, g_output, g_presentation, g_viewporter, g_registry;
 static uint32_t g_dmabuf, g_tearing, g_fifo, g_timing, g_syncobj;
 #ifdef CTIL_WLRAW_INPUT
-static uint32_t g_seat, g_seat_ver, g_keyboard, g_pointer, ptr_enter_serial;
+static uint32_t g_seat, g_seat_ver, g_keyboard, g_pointer, g_touch, ptr_enter_serial;
 void CTIL_N(wlraw_input_kb_enter)(uint32_t w, const uint32_t *keys, uint32_t nkeys, uint64_t ns);
 void CTIL_N(wlraw_input_kb_leave)(uint64_t ns);
 void CTIL_N(wlraw_input_key)(uint32_t evcode, int down, uint64_t ns);
@@ -202,6 +202,10 @@ void CTIL_N(wlraw_input_ptr_enter)(uint32_t w, int32_t x, int32_t y, uint64_t ns
 void CTIL_N(wlraw_input_ptr_leave)(uint64_t ns);
 void CTIL_N(wlraw_input_ptr_motion)(int32_t x, int32_t y, uint64_t ns);
 void CTIL_N(wlraw_input_ptr_button)(uint32_t button, int down, uint64_t ns);
+void CTIL_N(wlraw_input_touch_down)(uint32_t w, int32_t id, int32_t x, int32_t y, uint64_t ns);
+void CTIL_N(wlraw_input_touch_motion)(int32_t id, int32_t x, int32_t y, uint64_t ns);
+void CTIL_N(wlraw_input_touch_up)(int32_t id, uint64_t ns);
+void CTIL_N(wlraw_input_touch_cancel)(uint64_t ns);
 #endif
 static uint32_t output_refresh;       /* the output's current refresh, mHz (0 unknown) */
 static uint32_t output_w, output_h;   /* the output's current mode in physical pixels (0 unknown) */
@@ -613,6 +617,15 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 				ptr_enter_serial = 0;
 				CTIL_N(wlraw_input_ptr_leave)(ns);
 			}
+			if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !g_touch) {
+				g_touch = wl_next_id();
+				wl_req(g_seat, WL_SEAT_GET_TOUCH, 1)[0] = g_touch;
+			} else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && g_touch) {
+				if (g_seat_ver >= 3)
+					wl_req(g_touch, WL_TOUCH_RELEASE, 0);
+				g_touch = 0;
+				CTIL_N(wlraw_input_touch_cancel)(ns);
+			}
 		}
 		return;
 	}
@@ -657,6 +670,19 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 			CTIL_N(wlraw_input_ptr_motion)((int32_t)p[1] / 256, (int32_t)p[2] / 256, ns);
 		} else if (op == WL_POINTER_BUTTON && words >= 4) {
 			CTIL_N(wlraw_input_ptr_button)(p[2], p[3] == WL_POINTER_BUTTON_STATE_PRESSED, ns);
+		}
+		return;
+	}
+	if (g_touch && id == g_touch) {
+		if (op == WL_TOUCH_DOWN && words >= 6) {
+			if (win_of_surface(p[2], &i))
+				CTIL_N(wlraw_input_touch_down)(i, (int32_t)p[3], (int32_t)p[4] / 256, (int32_t)p[5] / 256, ns);
+		} else if (op == WL_TOUCH_UP && words >= 3) {
+			CTIL_N(wlraw_input_touch_up)((int32_t)p[2], ns);
+		} else if (op == WL_TOUCH_MOTION && words >= 4) {
+			CTIL_N(wlraw_input_touch_motion)((int32_t)p[1], (int32_t)p[2] / 256, (int32_t)p[3] / 256, ns);
+		} else if (op == WL_TOUCH_CANCEL) {
+			CTIL_N(wlraw_input_touch_cancel)(ns);
 		}
 		return;
 	}
@@ -940,7 +966,7 @@ static int connect_once(void)
 	g_compositor = g_shm = g_wm = g_output = g_presentation = g_viewporter = 0;
 	g_dmabuf = g_tearing = g_fifo = g_timing = g_syncobj = 0;
 #ifdef CTIL_WLRAW_INPUT
-	g_seat = g_seat_ver = g_keyboard = g_pointer = ptr_enter_serial = 0;
+	g_seat = g_seat_ver = g_keyboard = g_pointer = g_touch = ptr_enter_serial = 0;
 #endif
 	has_xr24 = scanout_xr24 = fbk_done = 0;
 	main_dev = 0;
@@ -986,11 +1012,13 @@ static void disconnect(void)
 		wl_req(g_keyboard, WL_KEYBOARD_RELEASE, 0);
 	if (g_pointer && g_seat_ver >= 3)
 		wl_req(g_pointer, WL_POINTER_RELEASE, 0);
+	if (g_touch && g_seat_ver >= 3)
+		wl_req(g_touch, WL_TOUCH_RELEASE, 0);
 	if (g_seat && g_seat_ver >= 5)
 		wl_req(g_seat, WL_SEAT_RELEASE, 0);
-	if (g_keyboard || g_pointer || g_seat)
+	if (g_keyboard || g_pointer || g_touch || g_seat)
 		wl_flush();
-	g_seat = g_seat_ver = g_keyboard = g_pointer = ptr_enter_serial = 0;
+	g_seat = g_seat_ver = g_keyboard = g_pointer = g_touch = ptr_enter_serial = 0;
 #endif
 	wl_disconnect();
 	connected = 0;
