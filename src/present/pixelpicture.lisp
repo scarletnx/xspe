@@ -523,6 +523,8 @@
                    (let ((v (aref ,(getf r :program) (+ (* d ,words) k))))
                      (declare (type ,wtype v))
                      (setf (aref ,*words* k) v)
+                     ;; the program ends here, for its key as for its making
+                     ,@(when idle `((when (= v ,idle) (return))))
                      ;; drawn apart, one sprite of a line or many are the same program
                      (unless ,(if sprites `(and (= ,*apart* 1) (or ,@(loop for g in sprites collect `(and (> v ,(getf g :from)) (<= v ,(getf g :to)))))) nil)
                        (setq key (wrap 64 (* (logxor key v) #x100000001B3))))))
