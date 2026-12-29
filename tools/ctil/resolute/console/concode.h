@@ -54,9 +54,11 @@ static uint32_t con_prof_blocks_n;
 static uint32_t code_epoch;
 static CTIL_THREAD_OWN uint32_t code_seen_epoch;
 
-static inline void con_code_epoch_bump(void)
+static inline void con_code_epoch_bump(int synced)
 {
-	code_seen_epoch = __atomic_add_fetch(&code_epoch, 1u, __ATOMIC_RELEASE);
+	uint32_t e = __atomic_add_fetch(&code_epoch, 1u, __ATOMIC_RELEASE);
+	if (synced)
+		code_seen_epoch = e;
 }
 
 static inline void con_code_enter_sync(void)
@@ -69,7 +71,7 @@ static inline void con_code_enter_sync(void)
 	}
 }
 #else
-static inline void con_code_epoch_bump(void) {}
+static inline void con_code_epoch_bump(int synced) { (void)synced; }
 static inline void con_code_enter_sync(void) {}
 #endif
 
@@ -77,7 +79,7 @@ void CTIL_N(host_code_reset)(void)
 {
 	__atomic_store_n(&used, 0u, __ATOMIC_RELEASE);
 	__atomic_store_n(&con_prof_blocks_n, 0u, __ATOMIC_RELEASE);
-	con_code_epoch_bump();
+	con_code_epoch_bump(0);
 	__atomic_add_fetch(&resets, 1u, __ATOMIC_RELEASE);
 }
 
@@ -94,19 +96,19 @@ uint64_t CTIL_N(host_code_base)(void) { return (uint64_t)(uintptr_t)con_code_bas
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 {
 	CON_CODE_OWN();
-	uint32_t at = used; /* on 16 bytes, as unix.c counts it: the recompiler asks USED + LEN before it gives a block */
+	uint32_t at = __atomic_load_n(&used, __ATOMIC_RELAXED); /* on 16 bytes, as unix.c counts it: the recompiler asks USED + LEN before it gives a block */
 	uint32_t n;
 	if ((uint64_t)at + len > CON_CODE_BYTES)
 		return CODE_FULL;
 	con_code_put(at, buf, len);
-	n = con_prof_blocks_n;
+	n = __atomic_load_n(&con_prof_blocks_n, __ATOMIC_RELAXED);
 	if (n < CON_PROF_BLOCKS) {
 		con_prof_blocks[n].at = at;
 		con_prof_blocks[n].len = len;
 		__atomic_store_n(&con_prof_blocks_n, n + 1u, __ATOMIC_RELEASE);
 	}
 	__atomic_store_n(&used, (at + len + 15u) & ~15u, __ATOMIC_RELEASE);
-	con_code_epoch_bump();
+	con_code_epoch_bump(1);
 	return at;
 }
 
@@ -118,7 +120,7 @@ uint64_t CTIL_N(host_code_stub)(const uint8_t *buf, uint32_t len)
 		CTIL_N(trap)("the code stubs are full", "host_code_stub");
 	con_code_put(at, buf, len);
 	stubs = at + len - CON_CODE_BYTES;
-	con_code_epoch_bump();
+	con_code_epoch_bump(1);
 	return (uint64_t)(uintptr_t)(con_code_base() + at);
 }
 
@@ -245,9 +247,12 @@ uint32_t CTIL_N(host_code_unlink)(uint64_t lo, uint64_t hi, uint32_t n)
 	if (!t)
 		return 0;
 	for (c = 0; c < n; c++)
-		if (__atomic_load_n(&t[c].entry, __ATOMIC_ACQUIRE) && t[c].pc >= lo && t[c].pc < hi) {
-			CTIL_N(host_code_link)(c, CODE_FULL, 0, 0);
-			k++;
+		if (__atomic_load_n(&t[c].entry, __ATOMIC_ACQUIRE)) {
+			uint64_t pc = __atomic_load_n(&t[c].pc, __ATOMIC_RELAXED);
+			if (pc >= lo && pc < hi) {
+				CTIL_N(host_code_link)(c, CODE_FULL, 0, 0);
+				k++;
+			}
 		}
 	return k;
 }
@@ -279,7 +284,7 @@ uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 #ifndef CTIL_ONE_THREAD
 	if (!code_runner) {
 		CON_LINK_LOCK();
-		__atomic_store_n(&code_runners, code_runners + 1u, __ATOMIC_RELEASE);
+		__atomic_store_n(&code_runners, __atomic_load_n(&code_runners, __ATOMIC_RELAXED) + 1u, __ATOMIC_RELEASE);
 		CON_LINK_UNLOCK();
 		code_runner = 1u;
 	}
@@ -350,8 +355,8 @@ void con_counts_leave(void)
 		return;
 	CON_COUNTS_LOCK();
 	for (k = 0; k < REC_COUNTS; k++) {
-		counts_gone[k] += c->n[k];
-		c->n[k] = 0;
+		counts_gone[k] += __atomic_load_n(&c->n[k], __ATOMIC_RELAXED);
+		__atomic_store_n(&c->n[k], 0u, __ATOMIC_RELAXED);
 	}
 	for (q = &counts_all; *q; q = &(*q)->next)
 		if (*q == c) {

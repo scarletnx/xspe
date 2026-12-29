@@ -24,6 +24,12 @@
 #include "audlv2.h"
 #endif
 
+/* cmake/lv2plat.cmake defines CTIL_TLS= so ctil_tls (~200 KiB) stays out of liblv2's 256 KiB PT_TLS pool;
+ * tell src/rec/ that translator scratch buffers are shared across PPU threads and must serialize under rec-lock. */
+#ifndef CTIL_TLS_SHARED
+#define CTIL_TLS_SHARED 1
+#endif
+
 #include "unix.h"
 
 #include "lv2sc.h"

@@ -253,16 +253,20 @@
                  (host-lcode-bytes-at *lcode-len*) (host-lcode-bytes-at *lcode-noprobe*)
                  (host-code-base) +lcode-fast-bits+ +lcode-word-shift+ +lcode-addr-mask+
                  +lcode-page-shift+ +lcode-insn-bytes+))
+             (defun rec-lcode-probe-stub-ensure-locked ()
+               "ensure the local-code fast-table probe stub is materialized once per run (*rec-code* free, caller holds rec-lock)"
+               (when (= *rec-lcode-probe-stub* 0)
+                 (when (= *rec-lcode-probe-stub-global* 0)
+                   (setq *rec-lcode-probe-stub-global*
+                         (host-code-stub *rec-code* (rec-lcode-probe-stub-write))
+                         *rec-pos* 0))
+                 (setq *rec-lcode-probe-stub* *rec-lcode-probe-stub-global*))
+               nil)
              (defun rec-lcode-probe-stub-ensure ()
                "ensure the local-code fast-table probe stub is materialized once per run (*rec-code* free)"
                (when (= *rec-lcode-probe-stub* 0)
                  (rec-lock)
-                 (when (= *rec-lcode-probe-stub* 0)
-                   (when (= *rec-lcode-probe-stub-global* 0)
-                     (setq *rec-lcode-probe-stub-global*
-                           (host-code-stub *rec-code* (rec-lcode-probe-stub-write))
-                           *rec-pos* 0))
-                   (setq *rec-lcode-probe-stub* *rec-lcode-probe-stub-global*))
+                 (rec-lcode-probe-stub-ensure-locked)
                  (host-rec-unlock))
                nil)))
 

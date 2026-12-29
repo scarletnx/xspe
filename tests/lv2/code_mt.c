@@ -8,11 +8,13 @@ extern void con_counts_leave(void);
 
 enum {
 	EPOCHS = 4u,
-	BLOCKS_PER_EPOCH = 24u
+	BLOCKS_PER_EPOCH = 24u,
+	LINK_RACE_CELLS = 16u
 };
 
 static uint32_t bar_mutex, bar_cond, bar_count, bar_gen;
 static uint64_t stub_addr;
+static uint32_t phase2_main_blk, phase2_worker_blk;
 
 static void sync_two(void)
 {
@@ -68,6 +70,18 @@ static void worker_fn(void *arg)
 		sync_two(); /* park for main thread's stop-world reset */
 		sync_two(); /* resume after reset */
 	}
+
+	/* Phase 2: cross-thread execution before any local commit (exercises CON_CODE_ISYNC mismatch path),
+	 * become second chained runner (code_runners: 1 -> 2), and race link cells concurrently */
+	sync_two();
+	CHECK(CTIL_N(host_code_run_chain)(phase2_main_blk, NULL, 100u) == 0x3111u, phase2_main_blk);
+	phase2_worker_blk = commit_ret(0x3222u, 2u);
+	CHECK(phase2_worker_blk != 0xFFFFFFFFu, phase2_worker_blk);
+	sync_two();
+	for (i = 0; i < LINK_RACE_CELLS; i++)
+		CTIL_N(host_code_link)(i, phase2_worker_blk, 0x60000000ull + i, 20u + i);
+	sync_two();
+
 	con_counts_leave();
 }
 
@@ -110,6 +124,41 @@ void CTIL_N(main)(void)
 		CHECK(CTIL_N(host_code_used)() == 0u && CTIL_N(host_code_resets)() == ep + 1u, CTIL_N(host_code_resets)());
 		CTIL_N(host_rec_unlock)();
 		sync_two();
+	}
+
+	/* Phase 2: commit main block, let worker execute it via host_code_run_chain before committing locally,
+	 * then execute worker's block before any local commit, then race link cells with code_runners == 2 */
+	phase2_main_blk = commit_ret(0x3111u, 1u);
+	CHECK(phase2_main_blk != 0xFFFFFFFFu, phase2_main_blk);
+	sync_two();
+	sync_two();
+	CHECK(CTIL_N(host_code_run_chain)(phase2_worker_blk, NULL, 100u) == 0x3222u, phase2_worker_blk);
+	for (i = 0; i < LINK_RACE_CELLS; i++)
+		CTIL_N(host_code_link)(i, phase2_main_blk, 0x50000000ull + i, 10u + i);
+	sync_two();
+	{
+		uint64_t base = CTIL_N(host_code_base)();
+		uint64_t em = base + phase2_main_blk;
+		uint64_t ew = base + phase2_worker_blk;
+		for (i = 0; i < LINK_RACE_CELLS; i++) {
+			uint64_t *cell = (uint64_t *)(uintptr_t)CTIL_N(host_code_link_at)(i);
+			uint64_t got_e = __atomic_load_n(&cell[0], __ATOMIC_ACQUIRE);
+			uint64_t got_pc = __atomic_load_n(&cell[1], __ATOMIC_RELAXED);
+			uint32_t got_len = __atomic_load_n((uint32_t *)(uintptr_t)(cell + 2), __ATOMIC_RELAXED);
+			if (got_e == em) {
+				CHECK(got_pc == 0x50000000ull + i && got_len == 10u + i, i);
+			} else if (got_e == ew) {
+				CHECK(got_pc == 0x60000000ull + i && got_len == 20u + i, i);
+			} else {
+				CHECK(0, i);
+			}
+			/* code_runners == 2: overwrite of a taken cell must be ignored until emptied */
+			CTIL_N(host_code_link)(i, phase2_main_blk, 0xDEADBEEFull, 99u);
+			CHECK(__atomic_load_n(&cell[0], __ATOMIC_ACQUIRE) == got_e &&
+			      __atomic_load_n(&cell[1], __ATOMIC_RELAXED) == got_pc, i);
+			CTIL_N(host_code_link)(i, 0xFFFFFFFFu, 0u, 0u);
+			CHECK(__atomic_load_n(&cell[0], __ATOMIC_ACQUIRE) == 0u, i);
+		}
 	}
 
 	CHECK(lv2_thread_join(tid) == 0, 0);

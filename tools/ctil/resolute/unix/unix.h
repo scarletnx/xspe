@@ -303,6 +303,11 @@ static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 1; }
 #else
 static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 0; }
 #endif
+#if defined(CTIL_TLS_SHARED) || defined(CTIL_ONE_THREAD)
+static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 1; }
+#else
+static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 0; }
+#endif
 /* a host thread's own: none to tell apart in a build of one thread (CTIL_ONE_THREAD, the dos resolute, whose
  * loader sets up no thread-local storage) */
 #ifdef CTIL_ONE_THREAD

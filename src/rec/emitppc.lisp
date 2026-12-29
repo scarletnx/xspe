@@ -722,12 +722,16 @@
                      (rec-ppc-sldi +ppc-a2+ +ppc-ip0+ 7)
                      (rec-ppc (ppcw or :rs +ppc-t6+ :ra +ppc-t6+ :rb +ppc-a2+))
                      (rec-mov-imm +ppc-t5+ ibtc)
+                     (when (= (host-rec-one-thread) 0)
+                       (rec-ppc-lwsync))
                      (rec-ppc (ppcw stdx :rs +ppc-t6+ :ra +ppc-t5+ :rb +ppc-a1+)))
   :add-base (rec-ppc (ppcw add :rt +ppc-ip0+ :ra +ppc-t5+ :rb +ppc-ip0+))
   :inc-probed (progn
                 (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 36))
                 (rec-ppc (ppcw addi :rt +ppc-t5+ :ra +ppc-t5+ :si 1))
-                (rec-ppc (ppcw stw :rs +ppc-t5+ :ra +ppc-t2+ :d 36)))
+                (rec-ppc (ppcw stw :rs +ppc-t5+ :ra +ppc-t2+ :d 36))
+                (when (= (host-rec-one-thread) 0)
+                  (rec-ppc (ppcw isync))))
   :zero-ret (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra 0 :si 0))
   :ret-insn (rec-ppc-ret))
 
@@ -795,11 +799,17 @@
                (when (>= *rec-link-ctx-off* 0)
                  (rec-ppc-ctx 8 1 +ppc-ip0+ *rec-link-ctx-off*)
                  (rec-ppc (ppcw xor :rs +ppc-t4+ :ra +ppc-t4+ :rb +ppc-ip0+))))
-    :load-entry-zero (progn
+    :load-entry-zero (let ((miss 0))
+                       (declare (type u32 miss))
                        (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-t3+ :ds 0))
                        (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
                        (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
-                       *rec-pos*)
+                       (setq miss *rec-pos*)
+                       ;; Multi-thread PowerPC: ld -> cmpdi -> beq -> isync provides both load-acquire ordering
+                       ;; before reading l->pc/l->epoch/l->len and I-fetch synchronization before jumping to target.
+                       (when (= (host-rec-one-thread) 0)
+                         (rec-ppc (ppcw isync)))
+                       miss)
     :test-key (progn
                 (rec-ppc (ppcw ld :rt +ppc-ip1+ :ra +ppc-t3+ :ds 2))
                 (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-t4+))

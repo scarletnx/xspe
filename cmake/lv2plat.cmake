@@ -122,10 +122,11 @@ function(lv2_program_target t prefix name kit_c lisp_host)
     string(TOUPPER ${XSPE_INPUT_HOST_IS} input_u)
     string(TOUPPER ${XSPE_FILE_HOST_IS} file_u)
     # Keep lowered recompiler TLS state (ctil_tls, ~200 KiB) in plain .data rather than PT_TLS: liblv2 allocates
-    # every PPU thread's TLS from a 256 KiB pool, and codelv2.c already enforces single-thread recompiler ownership.
-    # Scheduler/runtime per-thread state (sched_self_1, sched_held, rec_counts_mine) still uses __thread (~176 B).
+    # every PPU thread's TLS from a 256 KiB pool. CTIL_TLS_SHARED=1 tells src/rec/ to serialize block compilation
+    # under rec-lock when translator scratch buffers are shared across host threads. Scheduler/runtime per-thread
+    # state (sched_self_1, sched_held, chain, code_runner, code_seen_epoch, rec_counts_mine, lcode_mine) uses __thread.
     target_compile_definitions(${t} PRIVATE CTIL_PREFIX=${prefix}
-        "CTIL_ENV_PREFIX=\"${env_u}_\"" CTIL_TLS= CTIL_WINDOW_NO_VULKAN
+        "CTIL_ENV_PREFIX=\"${env_u}_\"" CTIL_TLS= CTIL_TLS_SHARED=1 CTIL_WINDOW_NO_VULKAN
         CTIL_MEM_WINDOW=${XSPE_HOST_MEM_WINDOW}u
         CTIL_AUDIO_HOST="${XSPE_AUDIO_HOST_IS}" CTIL_AUDIO_${audio_u} CTIL_INPUT_${input_u} CTIL_FILE_${file_u})
     if(NOT XSPE_THREADS_HOST)

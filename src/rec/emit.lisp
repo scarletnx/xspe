@@ -485,7 +485,8 @@
   (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+)
   nil)
 
-(declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked rec-lcode-probe-stub-ensure))
+(declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked
+                    rec-lcode-probe-stub-ensure rec-lcode-probe-stub-ensure-locked))
 (defun rec-probe-stub-ensure-locked ()
   "the table probe's stub written once per run (caller already holds rec-lock)"
   nil)
@@ -493,6 +494,10 @@
 (defun rec-probe-stub-ensure ()
   "the table probe's stub written, once per run, before a block that may call it (a host that writes one redefines
    it: emitx86.lisp, emita64.lisp); *rec-code* is free here"
+  nil)
+
+(defun rec-lcode-probe-stub-ensure-locked ()
+  "the local-code fast-table probe's stub written once per run (caller already holds rec-lock)"
   nil)
 
 (defun rec-lcode-probe-stub-ensure ()
