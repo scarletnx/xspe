@@ -650,6 +650,8 @@ if(XSPE_HOST_MISSING AND NOT xspe_host_reported)
         "The emulator binary is not built; the descriptions and their tests are. See docs/isa.md.")
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/present/pixels.cmake)
+
 # the machine's entry for the emulator binary (src/CMakeLists.txt): loaded
 # after everything else, and only by the binary
 set(XSPE_MAIN ${XSPE_MACHINE_MAIN})
