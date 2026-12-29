@@ -7013,10 +7013,10 @@ int32_t CTIL_N(host_vkp_read_image_rect)(uint32_t image, uint32_t x, uint32_t y,
 	return 0;
 }
 
-/* record a blit of WIDTH x HEIGHT texels of level 0, layer 0 of colour image SRC onto DST's, nearest: the
+/* record a blit of WIDTH x HEIGHT texels of level 0, layer 0 of image SRC onto DST's, nearest: the
    device's own reading of SRC's format (a compressed one decoded) written in DST's. SRC is moved to transfer
    source and DST to transfer destination first; the caller makes sure both formats can blit (format features
-   bits 6 and 7) -> 1, or 0 when it was not recorded */
+   bits 6 and 7). A depth image goes to one of its own format only -> 1, or 0 when it was not recorded */
 uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t level, uint32_t layer, uint32_t width,
 	uint32_t height)
 {
@@ -7027,7 +7027,8 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t level,
 		return 0;
 	s = &P.img[src - 1];
 	d = &P.img[dst - 1];
-	if (s->depth || d->depth || width > s->width || height > s->height || level >= (d->levels ? d->levels : 1u) ||
+	if (((s->depth || d->depth) && s->format != d->format) || width > s->width || height > s->height ||
+	    level >= (d->levels ? d->levels : 1u) ||
 	    layer >= (d->layers ? d->layers : 1u) || width > (d->width >> level ? d->width >> level : 1u) ||
 	    height > (d->height >> level ? d->height >> level : 1u))
 		return 0;
@@ -7038,7 +7039,8 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t level,
 	if (s->format == d->format) {
 		VkImageCopy c;
 		memset(&c, 0, sizeof c);
-		c.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		/* what a depth texture reads: its stencil stays behind */
+		c.srcSubresource.aspectMask = s->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 		c.srcSubresource.layerCount = 1;
 		c.dstSubresource = c.srcSubresource;
 		c.dstSubresource.mipLevel = level;

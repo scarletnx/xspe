@@ -680,15 +680,15 @@
 ;;; since. A level that was not drawn is the memory's: a title may write level 0 with its processors and have the GPU
 ;;; draw the smaller ones from it.
 
-(defun present-replay-cube-target (p address width height bytes format)
-  "slot + 1 of the colour target at ADDRESS that is WIDTH x HEIGHT, has texels of BYTES bytes and is newer than the
-   memory there, 0 for none; with a FORMAT, only a target of that format"
-  (declare (type present p) (type u64 address) (type u32 width height bytes format))
-  (let* ((slot (present-replay-target-at-for p address 2 width height bytes)) (i (- (max slot 1) 1))
+(defun present-replay-cube-target (p address width height bytes format depth)
+  "slot + 1 of the colour target, or with DEPTH 1 the depth target, at ADDRESS that is WIDTH x HEIGHT, has texels of
+   BYTES bytes and is newer than the memory there, 0 for none; with a FORMAT, only a target of that format"
+  (declare (type present p) (type u64 address) (type u32 width height bytes format) (type u1 depth))
+  (let* ((slot (present-replay-target-at-for p address (if (= depth 1) 1 2) width height bytes)) (i (- (max slot 1) 1))
          (code (aref (pr-target-format p) i)))
     (declare (type u32 slot i code))
     (if (or (= slot 0) (/= (aref (pr-target-width p) i) width) (/= (aref (pr-target-height p) i) height)
-            (and (/= format 0) (/= code format)) (rh-depth-format-p (rh-surface-format code))
+            (and (/= format 0) (/= code format)) (/= depth (if (rh-depth-format-p (rh-surface-format code)) 1 0))
             (= (present-replay-target-current-p address) 0))
         0
         slot)))
@@ -718,12 +718,12 @@
         1
         0)))
 
-(defun present-replay-drawn-levels (p g u face-bytes)
+(defun present-replay-drawn-levels (p g u face-bytes depth)
   "how unit U's texture is made of targets: 0, it is not; N below 256, its first N levels, every face of them drawn and
    nothing behind them; 256 + its levels, some faces and levels drawn, the others the memory's. CTX's CUBE-SLOT gets the
    target of each face of each level, 0 for none; LEVEL-AT says where each level starts in a face, and FACE-BYTES how
-   far it is from one face to the next"
-  (declare (type present p) (type gfx g) (type u8 u) (type u32 face-bytes))
+   far it is from one face to the next. DEPTH 1: it is a depth texture"
+  (declare (type present p) (type gfx g) (type u8 u) (type u32 face-bytes) (type u1 depth))
   (let* ((c (rh-ctx)) (address (gfx-ref g texture u address))
          (faces (if (gfx-texture-cube-p (gfx-ref g texture u kind)) 6 1))
          (levels (min 14 (gfx-ref g texture u levels))) (w (gfx-ref g texture u width)) (h (gfx-ref g texture u height))
@@ -736,8 +736,8 @@
           (declare (type u32 here lw lh))
           (dotimes (f faces)
             (let* ((at (+ address (aref (rp-level-at c) l) (* f face-bytes)))
-                   (any (present-replay-target-at-for p at 0 lw lh bytes))
-                   (slot (if (= any 0) 0 (present-replay-cube-target p at lw lh bytes format))))
+                   (any (present-replay-target-at-for p at 2 lw lh bytes))
+                   (slot (if (= any 0) 0 (present-replay-cube-target p at lw lh bytes format depth))))
               (declare (type u64 at) (type u32 any slot))
               (when (and (/= any 0) (or (= faces 6) (> l 0))) (setq near 1))
               (setf (aref (rp-cube-slot c) (+ (* 6 l) f)) slot)
@@ -752,10 +752,12 @@
               (aref (rp-levels-epoch c) i) (ptm-epoch *present-tmemo*))))
     (cond ((or (= drawn 0) (and (= faces 1) (= drawn 1) (= whole 1))) 0) ; level 0 alone is a target as it is
           ((= drawn (* faces whole)) whole)
+          ;; the memory's levels are read as a depth texture's, into an image of the targets' format
+          ((and (= depth 1) (/= (rh-surface-format format) (rh-format-of (gfx-ref g texture u format) :shadow))) 0)
           (t (+ 256 levels)))))
 
-(defmacro present-replay-unit-levels ((p g u) face-bytes-form level-offset-fn)
-  "PRESENT-REPLAY-DRAWN-LEVELS of unit U, a flat or cube texture of colours, 0 at once when it is known to have none"
+(defmacro present-replay-unit-levels ((p g u depth) face-bytes-form level-offset-fn)
+  "PRESENT-REPLAY-DRAWN-LEVELS of unit U, a flat or cube texture, 0 at once when it is known to have none"
   (let ((pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (l (gensym "L")))
     `(let ((,pv ,p) (,gv ,g) (,uv ,u))
        (cond ((and (not (gfx-texture-cube-p (gfx-ref ,gv texture ,uv kind))) (<= (gfx-ref ,gv texture ,uv levels) 1)) 0)
@@ -766,7 +768,7 @@
                                           (gfx-ref ,gv texture ,uv width) (gfx-ref ,gv texture ,uv height)
                                           (gfx-ref ,gv texture ,uv depth) (gfx-ref ,gv texture ,uv pitch)
                                           (gfx-ref ,gv texture ,uv border) ,l)))
-                (present-replay-drawn-levels ,pv ,gv ,uv ,face-bytes-form))))))
+                (present-replay-drawn-levels ,pv ,gv ,uv ,face-bytes-form ,depth))))))
 
 (defun present-replay-cube-stamp (p levels faces)
   "changes when one of the targets of CTX's CUBE-SLOT was drawn since: a pass gives its targets a new use, and a copy
@@ -833,7 +835,8 @@
             (present-mix (present-replay-texture-key ,gv ,uv) (logior (ash ,hf 32) (ash ,mv 8) 6))
             (+ (pr-frames ,pv) 1) ,image ,slot
             :check-once nil :return-slot t :format ,hf :w ,w :h ,h :layers ,faces :levels ,levels
-            :flags (if (= ,faces 6) 5 4)                     ; a cube, and either with views of other formats
+            ;; a cube, and either with views of other formats, but a depth's has none
+            :flags (logior (if (= ,faces 6) 1 0) (if (rh-depth-format-p ,hf) 0 4))
             :hash-form (present-mix (present-replay-cube-stamp ,pv ,levels ,faces) ,bytes)
             :on-upload-hit ,fill :on-upload-new ,fill)))))
 
@@ -853,8 +856,8 @@
             (,wd (if (or ,shadow ,depth-fmt-form) 1 0))
             ;; a target is one 2D image: what a cube's or a volume's shader reads is never it
             (,flat (= (rh-view-type ,kind) (rh-view-2d)))
-            (,cube (if (and (= (gfx-ref ,gv texture ,uv enable) 1) (= ,wd 0) (or ,flat (gfx-texture-cube-p ,kind)))
-                       (present-replay-unit-levels (,pv ,gv ,uv) ,face-bytes-form ,level-offset-fn)
+            (,cube (if (and (= (gfx-ref ,gv texture ,uv enable) 1) (or ,flat (gfx-texture-cube-p ,kind)))
+                       (present-replay-unit-levels (,pv ,gv ,uv ,wd) ,face-bytes-form ,level-offset-fn)
                        0))
             (,tgt (if (and ,flat (= ,cube 0)) (present-replay-texture-target ,pv ,gv ,uv ,wd) 0))
             (,cent (if (= ,cube 0)
@@ -882,15 +885,16 @@
                                                         (t (rh-layout :sampled))))))
              ((/= ,cent 0)
               (let* ((,hf (aref (pc-tex-format ,pc) (- ,cent 1)))
-                     (,byv (present-replay-srgb-by-view ,gv ,uv))
-                     (,vv0 (rh-rtt-view-format ,hf ,tcode))
+                     (,depth (rh-depth-format-p ,hf))
+                     (,byv (if ,depth 0 (present-replay-srgb-by-view ,gv ,uv)))
+                     (,vv0 (if ,depth ,hf (rh-rtt-view-format ,hf ,tcode)))
                      (,vv (if (and (/= ,byv 0) (/= (rh-srgb-format ,vv0) 0)) (rh-srgb-format ,vv0) ,vv0)))
                 (setf (pc-tex-rtt ,pc) (+ (pc-tex-rtt ,pc) 1)
                       (aref (pc-views ,pc) ,uv)
                       (pair-view-of ,pc ,pv (aref (pc-tex-image ,pc) (- ,cent 1)) ,vv
                                     (if ,flat (rh-view-2d) (rh-view-cube))
-                                    (present-replay-swizzle-word (,tcode ,gv ,uv 1 ,ch-var) ,rtt-channel-form)
-                                    (rh-aspect 0 0) (ldb (byte 8 0) ,cube) (if ,flat 1 6))
+                                    (if ,depth #x03030303 (present-replay-swizzle-word (,tcode ,gv ,uv 1 ,ch-var) ,rtt-channel-form))
+                                    (rh-aspect (if ,depth 1 0) 0) (ldb (byte 8 0) ,cube) (if ,flat 1 6))
                       (aref (pc-layouts ,pc) ,uv) (rh-layout :sampled))))
              (t
               (let ((,entry ,ensure-tex-form))

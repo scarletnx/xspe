@@ -16,7 +16,9 @@
 ;; kind reads: memory drawn as colours, as a depth, and as colours again, read
 ;; as A8R8G8B8 each time. Then a texture in memory whose red comes from the
 ;; texels' alpha, with gamma. Then a depth texture whose remap has zero for its
-;; green and one for its blue, and the same with a compare. Each line: the pixel, which must be
+;; green and one for its blue, and the same with a compare. Last cubes of depths:
+;; one whose six faces were drawn, and one with a face drawn and the others in
+;; memory (16 bits a depth), both read with a compare. Each line: the pixel, which must be
 ;; that face's or level's colour (the sum of both textures' in the draw with
 ;; two), and how often a texture was made from its targets.
 ;; Lowered with the vulkan resolute (tests/present/gpu.cmake) it runs under
@@ -52,10 +54,10 @@
           append (loop for k below 4 collect (ldb (byte 32 (* 32 (- 3 k))) i))))
 
   (defun cube-fp-words (direction)
-    "R0 = TEX0(DIRECTION)"
+    "R0 = TEX0(DIRECTION), a cube of depths compared with 0.5"
     (isa.rsx::fp-memory-words
      (list (isa.rsx::fp-assemble 'isa.rsx::mov :dst 1 :src0 (isa.rsx::fp-src-bits :const 0))
-           (apply #'isa.rsx::fp-constant (append direction '(0.0)))
+           (apply #'isa.rsx::fp-constant (append direction '(0.5)))
            (isa.rsx::fp-assemble 'isa.rsx::tex :dst 0 :tex 0 :src0 (isa.rsx::fp-src-bits :temp 1) :end t))))
 
   (defun two-fp-words ()
@@ -79,16 +81,16 @@
   (defun clear-target (side offset colour &optional (format #x108))
     `(,@(surface side 256 offset format) (NV4097_SET_COLOR_CLEAR_VALUE ,colour) (NV4097_CLEAR_SURFACE #xF0)))
 
-  (defun clear-depth (side offset value)
-    "a Z24S8 surface of SIDE x SIDE at OFFSET, and no colours beside it, cleared to VALUE"
+  (defun clear-depth (side offset value &optional (format #x148))
+    "a surface of SIDE x SIDE depths, Z24S8, at OFFSET, and no colours beside it, cleared to VALUE"
     `((NV4097_SET_SURFACE_COLOR_TARGET 0)
-      ,@(surface side 256 #x700000 #x148) (NV4097_SET_CONTEXT_DMA_ZETA #xFEED0000)
+      ,@(surface side 256 #x700000 format) (NV4097_SET_CONTEXT_DMA_ZETA #xFEED0000)
       (NV4097_SET_SURFACE_ZETA_OFFSET ,offset) (NV4097_SET_SURFACE_PITCH_Z 256)
       (NV4097_SET_ZSTENCIL_CLEAR_VALUE ,value) (NV4097_CLEAR_SURFACE 3) (NV4097_SET_SURFACE_COLOR_TARGET 1)))
 
-  (defun cube (offset levels min-lod &optional (unit 0))
+  (defun cube (offset levels min-lod &optional (unit 0) (format #xA5) (address #x00030303))
     "texture UNIT: an A8R8G8B8 cube, 64 x 64, linear, nearest texel and level, rows 256 bytes apart"
-    `(((NV4097_SET_TEXTURE_OFFSET ,unit) ,offset ,(logior 1 4 8 (ash 2 4) (ash #xA5 8) (ash levels 16)) #x00030303
+    `(((NV4097_SET_TEXTURE_OFFSET ,unit) ,offset ,(logior 1 4 8 (ash 2 4) (ash format 8) (ash levels 16)) ,address
                                  ,(logior #x80000000 (ash min-lod 27) (ash #xC00 7)) #xAAE4
                                  ,(logior (ash 3 16) (ash 1 24)) ,(logior (ash 64 16) 64))
       ((NV4097_SET_TEXTURE_CONTROL3 ,unit) 256)))
@@ -161,14 +163,18 @@
       ,@(clear-depth 64 #x600000 #x80402000)
       ,@(levels #x600000 1 0 :format #xB0 :remap #x4AE4) ,@(show 0 30)
       ,@(levels #x600000 1 0 :format #xB0 :remap #x4AE4 :address #x10030303) ,@(show 0 31) ,@(show 4 32)
-      (:jump step-32))))
+      ,@(loop for f below 6 append (clear-depth 64 (+ #x800000 (* f 256 64)) (if (= f 2) #xC0000000 #x40000000)))
+      ,@(cube #x800000 1 0 0 #xB0 #x10030303) ,@(show 1 33) ,@(show 2 34)
+      ,@(clear-depth 64 #x840000 #x4000 #x128)
+      ,@(cube #x840000 1 0 0 #xB2 #x10030303) ,@(show 0 35) ,@(show 1 36)
+      (:jump step-36))))
 
 (define-words *stream* (rsx-assemble #x1000 *cube-source*))
 (define-words *fragment-programs* (loop for w in (append (mapcar #'cube-fp-words *directions*) (list (two-fp-words)))
                                         append (append w (loop repeat (- 64 (length w)) collect 0))))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
 (define-words *cube-steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
-                        (loop for k from 1 to 32
+                        (loop for k from 1 to 36
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
 (declaim (type rsx *rsx*))
@@ -208,6 +214,7 @@
     (dotimes (i 256)
       (let ((ea (+ +local+ #x608000 (* 16 i))))
         (mem-write 32 ea #x80800000) (mem-write 32 (+ ea 4) 0) (mem-write 32 (+ ea 8) #x10441044) (mem-write 32 (+ ea 12) 0)))
+    (dotimes (i 4096) (mem-write 32 (+ +local+ #x844000 (* 4 i)) #xC000C000))
     ;; levels 0 and 3 of a texture, and level 0 of one of floats: 1.0 0.5 0.0 1.0
     (dotimes (i 4096) (mem-write 32 (+ +local+ #x400000 (* 4 i)) #xFFA1B2C3))
     (dotimes (i 512) (mem-write 32 (+ +local+ #x407000 (* 4 i)) #xFFD4E5F6))
@@ -243,6 +250,8 @@
     (cube-step 29 "gamma of 428284h, alpha 80h, its red from the alpha")
     (cube-step 30 "a depth, 804020h, green zero and blue one")
     (cube-step 31 "the same, less than 0") (cube-step 32 "less than 1")
+    (cube-step 33 "-x of a cube of depths, 1/4: less than 1/2") (cube-step 34 "+y, 3/4")
+    (cube-step 35 "+x of one of 16 bits, drawn, 1/4") (cube-step 36 "-x, in memory, 3/4")
     (host-write-string "skipped ") (host-write-udec (pr-skipped *present*)) (host-newline)
     (host-vkp-dump "present.ppm")
     (present-close)))

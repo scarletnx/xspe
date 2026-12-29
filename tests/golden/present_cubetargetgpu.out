@@ -30,4 +30,8 @@ gamma of 428284h, alpha 80h, its red from the alpha: 37393B80, made 0
 a depth, 804020h, green zero and blue one: 8000FF80, made 0
 the same, less than 0: 0000FF00, made 0
 less than 1: FF00FFFF, made 0
+-x of a cube of depths, 1/4: less than 1/2: FFFFFFFF, made 1
++y, 3/4: 00000000, made 0
++x of one of 16 bits, drawn, 1/4: FFFFFFFF, made 1
+-x, in memory, 3/4: 00000000, made 0
 skipped 0
