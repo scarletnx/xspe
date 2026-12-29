@@ -776,14 +776,17 @@
 (defun rec-full-cause (len local)
   "why a block of LEN bytes cannot go in now: 0 it can, 1 the region (its
    blocks would pass *rec-region-limit*, or the region's size; an empty
-   region takes any block), 2 the table, 3 the local code table (LOCAL 1: it
-   is full), 4 the link cells: a cell given out again while an exit with no
-   key test lives (*rec-cells-once*), 5 the page faults' side table
-   (DEFINE-REC-FAULT-MAP)"
+   region takes any block), 2 the table, 3 the local code table (LOCAL 0: the
+   block goes into this table, not into a local one; 1: into a local one,
+   which is full; 2: into a local one, which has room), 4 the link cells: a
+   cell given out again while an exit with no key test lives
+   (*rec-cells-once*), 5 the page faults' side table (DEFINE-REC-FAULT-MAP).
+   A block of a local table takes no place in this one nor in the page
+   faults', full or not"
   (declare (type u32 len) (type u8 local))
   (cond ((and (> (host-code-used) 0) (> (+ (host-code-used) len) (min *rec-region-limit* +code-size+))) 1)
-        ((>= *rec-held* +rec-held-max+) 2)
-        ((rec-fm-full-p) 5)
+        ((and (= local 0) (>= *rec-held* +rec-held-max+)) 2)
+        ((and (= local 0) (rec-fm-full-p)) 5)
         ((> *rec-cells* +code-links+) 4)
         ((= local 1) 3)
         (t 0)))
