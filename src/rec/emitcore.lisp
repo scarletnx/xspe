@@ -592,13 +592,15 @@
               ,test-nz))))
 
 (defmacro define-rec-lcode-probe-stub (&key tbl (load-imm 'rec-mov-imm) wrap prelude
-                                            load-pc-masked compute-f check-ftag
+                                            load-pc-masked compute-f check-ftag load-fnames
                                             load-fepoch load-fslot check-noprobe check-len
-                                            compute-pages check-stamps-prep check-stale0 check-stale1
+                                            split-names check-stamps-prep check-stale0 check-stale1
                                             check-stamps-done load-entry add-base inc-probed
                                             ret-insn stale-cleanup zero-ret)
   "define REC-LCODE-PROBE-STUB-WRITE-AT: host-neutral local-code fast-table probe stub (lcode.lisp)
-   checking ftag == pc + 1, noprobe[slot] == 0, 0 < len <= left, and page stamps <= fepoch."
+   checking ftag == pc + 1, noprobe[slot] == 0, 0 < len <= left, and the stamps of the images that the entry names
+   (its first page's and its last page's, as a link's cell does) <= fepoch: an image that its page does not hold has
+   a stamp later than any epoch, and one that is back in its page has its own again."
   (let ((body
           `(progn
              ,@(when prelude (list prelude))
@@ -609,6 +611,8 @@
                ,compute-f
                (,load-imm ,tbl ftags)
                (setq tag-miss ,check-ftag)
+               (,load-imm ,tbl fnames)
+               ,load-fnames
                (,load-imm ,tbl fepochs)
                ,load-fepoch
                (,load-imm ,tbl fslots)
@@ -617,7 +621,7 @@
                (setq noprobe-miss ,check-noprobe)
                (,load-imm ,tbl lens)
                (setq unfit ,check-len)
-               ,compute-pages
+               ,split-names
                ,@(when check-stamps-prep (list check-stamps-prep))
                (setq stale0 ,check-stale0)
                (setq stale1 ,check-stale1)
@@ -641,15 +645,15 @@
                ,zero-ret
                ,ret-insn)
              *rec-pos*)))
-    `(defun rec-lcode-probe-stub-write-at (ftags fepochs fslots entries lens noprobes base
-                                           fast-bits word-shift addr-mask page-shift insn-bytes)
+    `(defun rec-lcode-probe-stub-write-at (ftags fnames fepochs fslots entries lens noprobes base
+                                           fast-bits word-shift addr-mask)
        "local-code fast-table probe stub (lcode.lisp) in *rec-code* from 0 -> its length"
-       (declare (type u64 ftags fepochs fslots entries lens noprobes base)
-                (type u32 addr-mask insn-bytes)
-                (type u8 fast-bits word-shift page-shift)
+       (declare (type u64 ftags fnames fepochs fslots entries lens noprobes base)
+                (type u32 addr-mask)
+                (type u8 fast-bits word-shift)
                 ,@(when wrap
-                    '((ignorable ftags fepochs fslots entries lens noprobes base
-                                 fast-bits word-shift addr-mask page-shift insn-bytes))))
+                    '((ignorable ftags fnames fepochs fslots entries lens noprobes base
+                                 fast-bits word-shift addr-mask))))
        ,(if wrap `(,wrap ,body) body))))
 
 ;;; ---- scalar checks, slot updates, and call-argument / chain-position helpers -----------------------

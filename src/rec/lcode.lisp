@@ -263,6 +263,9 @@
        (defhost host-lcode-fast-u32-at ((a (simple-array u32 (,nfast)))) u64
          (declare (ignore a))
          0)
+       (defhost host-lcode-fast-u16-at ((a (simple-array u16 (,nfast)))) u64
+         (declare (ignore a))
+         0)
        (defhost host-lcode-fast-u64-at ((a (simple-array u64 (,nfast)))) u64
          (declare (ignore a))
          0)
@@ -278,11 +281,11 @@
            '((defun rec-lcode-probe-stub-write ()
                "local-code fast-table probe stub in *rec-code* from 0 -> its length"
                (rec-lcode-probe-stub-write-at
-                 (host-lcode-fast-u32-at *lcode-ftag*) (host-lcode-fast-u64-at *lcode-fepoch*)
+                 (host-lcode-fast-u32-at *lcode-ftag*) (host-lcode-fast-u16-at *lcode-fnames*)
+                 (host-lcode-fast-u64-at *lcode-fepoch*)
                  (host-lcode-fast-u32-at *lcode-fslot*) (host-lcode-entries-at *lcode-entry*)
                  (host-lcode-bytes-at *lcode-len*) (host-lcode-bytes-at *lcode-noprobe*)
-                 (host-code-base) +lcode-fast-bits+ +lcode-word-shift+ +lcode-addr-mask+
-                 +lcode-page-shift+ +lcode-insn-bytes+))
+                 (host-code-base) +lcode-fast-bits+ +lcode-word-shift+ +lcode-addr-mask+))
              (defun rec-lcode-probe-stub-ensure-locked ()
                "ensure the local-code fast-table probe stub is materialized once per run (*rec-code* free, caller holds rec-lock)"
                (when (= *rec-lcode-probe-stub* 0)
@@ -651,7 +654,7 @@
        (defun lcode-reference-probe (inst pc left)
          "reference of the local-code fast-table probe for instance INST at PC within LEFT instructions:
           returns the target slot when the fast entry matches PC, is not marked noprobe, fits in LEFT,
-          and neither page p0 nor p1 was stamped after its epoch; else +lcode-none+"
+          and its pages hold the images it was filled on; else +lcode-none+"
          (declare (type u32 inst pc left))
          (let* ((mpc (logand pc +lcode-addr-mask+))
                 (f (lcode-fast inst mpc)))
@@ -664,13 +667,10 @@
                  (declare (type u32 slot) (type u64 e) (type u8 len))
                  (if (or (/= (aref *lcode-noprobe* slot) 0) (= len 0) (> len left))
                      +lcode-none+
-                     (let* ((end (logand (+ mpc (- (* +lcode-insn-bytes+ len) 1)) +lcode-addr-mask+))
-                            (p0 (ash mpc (- +lcode-page-shift+)))
-                            (p1 (ash end (- +lcode-page-shift+)))
-                            (base (* inst +lcode-names+)))
-                       (declare (type u32 end base) (type u8 p0 p1))
-                       (if (and (<= (aref *lcode-stamp* (+ base p0)) e)
-                                (<= (aref *lcode-stamp* (+ base p1)) e))
+                     (let ((names (aref *lcode-fnames* f)) (base (* inst +lcode-names+)))
+                       (declare (type u32 names base))
+                       (if (and (<= (aref *lcode-stamp* (+ base (logand names #xFF))) e)
+                                (<= (aref *lcode-stamp* (+ base (ash names -8))) e))
                            (progn (setq *ref-chain-probed* (+ *ref-chain-probed* 1)) slot)
                            +lcode-none+)))))))
 
