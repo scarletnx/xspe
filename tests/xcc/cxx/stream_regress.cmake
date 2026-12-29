@@ -3910,5 +3910,54 @@ int main() {
         if(NOT st EQUAL 42)
             message(FATAL_ERROR "cxx_batch24 expected exit 42, got ${st}")
         endif()
+
+        # 41. Batch 25: Qt6 MOC static constexpr member extraction from constexpr variable template,
+        #     and cbcaot direct thunk with FP args at index >= 8 (g >= 8, nf < max-f)
+        file(WRITE "${OUT}/cxx_batch25_callee.cpp" [=[
+extern "C" int b25_fp_late(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7,
+                           int a8, int a9, float f0, double d1) {
+    return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + (int)(f0 * 2.0f) + (int)d1;
+}
+]=])
+        file(WRITE "${OUT}/cxx_batch25.cpp" [=[
+extern "C" int b25_fp_late(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7,
+                           int a8, int a9, float f0, double d1);
+
+struct B25Contents {
+    struct StaticData { int vals[3]; } staticData;
+    struct RelocData { int tag; } relocData;
+};
+struct B25Obj {
+    template<typename> static constexpr auto make_meta() {
+        return B25Contents{ { { 3, 5, 7 } }, { 9 } };
+    }
+    template<typename Tag> static constexpr inline auto content = make_meta<Tag>();
+    template<typename Tag> static constexpr inline auto staticContent = content<Tag>.staticData;
+    template<typename Tag> static constexpr inline auto relocTag = content<Tag>.relocData.tag;
+};
+struct B25Tag {};
+
+int main() {
+    // staticContent<B25Tag>.vals sum = 3+5+7 = 15; relocTag = 9
+    int s1 = B25Obj::staticContent<B25Tag>.vals[0]
+           + B25Obj::staticContent<B25Tag>.vals[1]
+           + B25Obj::staticContent<B25Tag>.vals[2]
+           + B25Obj::relocTag<B25Tag>;
+    // b25_fp_late: (1+1+1+1+1+1+1+1+1+1) + (int)(2.5f*2) + 3 = 10 + 5 + 3 = 18
+    int s2 = b25_fp_late(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.5f, 3.0);
+    // 15 + 9 + 18 = 42
+    return s1 + s2;
+}
+]=])
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch25_callee.o"
+                        "${OUT}/cxx_batch25_callee.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${XCC}" --cbcaot "${CBCAOT}" -c -o "${OUT}/cxx_batch25.o"
+                        "${OUT}/cxx_batch25.cpp" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${CC}" -no-pie "${OUT}/cxx_batch25.o" "${OUT}/cxx_batch25_callee.o"
+                        -o "${OUT}/cxx_batch25" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 60)
+        execute_process(COMMAND "${OUT}/cxx_batch25" RESULT_VARIABLE st TIMEOUT 60)
+        if(NOT st EQUAL 42)
+            message(FATAL_ERROR "cxx_batch25 expected exit 42, got ${st}")
+        endif()
     endif()
 endif()
