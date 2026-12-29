@@ -57,6 +57,9 @@ xspe_eval_test(isel_scalarfields ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XS
 # a sign-bit count as a leading-zero count and a byte function as two nibble lookups (bytefn.lisp): the splits,
 # the identity proved, the x86-64 covers of A64's CNT, RBIT, CLZ and CLS lanes and of a CLS, each plan proved
 xspe_eval_test(isel_bytefn ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/bytefn.lisp)
+# a byte shuffle by a control register as its gathers, a choice and a lookup (bytecontrol.lisp): the parts proved, the
+# x86-64 covers' forms, each plan proved, and maps with no such parts
+xspe_eval_test(isel_bytecontrol ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/bytecontrol.lisp)
 # the normalized vocabulary as isel reads it (docs/norm.md), on core's test ISA
 xspe_eval_test(isel_norm ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/nisa.lisp ${CMAKE_CURRENT_LIST_DIR}/norm.lisp)
 # what no source describes (UNSOURCED): refused by name as a guest's, no tile as a host's, the sourced cases planned

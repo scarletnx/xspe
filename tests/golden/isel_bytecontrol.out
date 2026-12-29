@@ -1,0 +1,19 @@
+two registers and three numbers: (logior (vmap 8 (lambda (c) (if (< c 192) 0 (if (< c 224) 255 128))) (:reg 3)) (vmap 8 (lambda (x y s) (if (logbitp 4 s) y x)) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logxor (:reg 3) (vsplat 8 15))) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 2) (logand i 15)))) (logxor (:reg 3) (vsplat 8 15))) (:reg 3))); proved
+two registers and three numbers: (logior (vmap 8 (lambda (c) (if (< c 192) 0 (if (< c 224) 255 128))) (:reg 3)) (vmap 8 (lambda (x y s) (if (logbitp 7 s) y x)) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logxor (:reg 3) (vsplat 8 15))) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 2) (logand i 15)))) (logxor (:reg 3) (vsplat 8 15))) (vmap 16 (lambda (h) (wrap 16 (ash h 3))) (:reg 3)))); proved
+  10 forms: vpsrlw vpandd vpshufb vpandd vpcmpeqb vpxor vpshufb vpshufb vpternlogd vpor; proved
+two registers, places from the top: (vmap 8 (lambda (x y s) (if (logbitp 4 s) y x)) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logand (logxor (:reg 3) 340282366920938463463374607431768211455) (vsplat 8 15))) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 2) (logand i 15)))) (logand (logxor (:reg 3) 340282366920938463463374607431768211455) (vsplat 8 15))) (:reg 3)); proved
+two registers, places from the top: (vmap 8 (lambda (x y s) (if (logbitp 7 s) y x)) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logand (logxor (:reg 3) 340282366920938463463374607431768211455) (vsplat 8 15))) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 2) (logand i 15)))) (logand (logxor (:reg 3) 340282366920938463463374607431768211455) (vsplat 8 15))) (vmap 16 (lambda (h) (wrap 16 (ash h 3))) (:reg 3))); proved
+  7 forms: vpandd vpcmpeqb vpxor vpand vpshufb vpshufb vpternlogd; proved
+two registers, places from the bottom: (vmap 8 (lambda (x y s) (if (logbitp 4 s) y x)) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logand (:reg 3) (vsplat 8 15))) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 2) (logand i 15)))) (logand (:reg 3) (vsplat 8 15))) (:reg 3)); proved
+two registers, places from the bottom: (vmap 8 (lambda (x y s) (if (logbitp 7 s) y x)) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logand (:reg 3) (vsplat 8 15))) (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 2) (logand i 15)))) (logand (:reg 3) (vsplat 8 15))) (vmap 16 (lambda (h) (wrap 16 (ash h 3))) (:reg 3))); proved
+  6 forms: vpandd vpshufb vpshufb vpandd vpcmpeqb vpternlogd; proved
+one register and 0: (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logxor (:reg 3) (vsplat 8 15))); proved
+  2 forms: vpxor vpshufb; proved
+one register, 0 where the top bit is clear: (vmap 8 (lambda (i) (if (logbitp 7 i) 0 (lane-le 8 (:reg 1) (logand i 15)))) (logxor (:reg 3) (vsplat 8 128))); proved
+  2 forms: vpxor vpshufb; proved
+the register by two bits: no parts
+  6 forms: vpandd vpshufb vpshufb vpandd vpcmpeqb vpternlogd; proved
+twice the place: no parts
+  no cover
+0 by bit 6: no parts
+  5 forms: vpandd vpcmpeqb vpandd vpshufb vpandnd; proved

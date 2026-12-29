@@ -3198,6 +3198,8 @@
            (when g (push g out)))
          (let ((h (perm-lane-gather-hoist expr)))
            (when h (push h out)))
+         ;; a byte shuffle by a control register, in its parts: gathers, a choice, a lookup (bytecontrol.lisp)
+         (dolist (b (byte-control-forms expr)) (push b out))
          (dolist (h (list (lane-product-halves expr) (let ((g (gather-bits-folded expr))) (and g (let-inline g))))) (when h (push h out)))
          ;; one lane of a register in every lane is a byte gather too (a splat by the SPU's SHUFB, VMX's VPERM);
          ;; and so is a scalar in every lane where the host holds a scalar in a vector register (:word-place, the

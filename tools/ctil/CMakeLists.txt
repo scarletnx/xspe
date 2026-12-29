@@ -463,6 +463,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/isel/rules.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/holes.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/bytefn.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/bytecontrol.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/gf2.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/veccover.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/stoke.lisp
