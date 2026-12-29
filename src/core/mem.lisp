@@ -964,10 +964,15 @@
 ;; in a build whose guest threads are host threads; a system where something
 ;; sleeps until a line changes (the PS3's SPUs waiting for a lost
 ;; reservation, src/sys/ps3/lv2/spu.lisp) defines it again to wake the
-;; sleeper at the store. A plain store calls nothing.
-(declaim (notinline line-stored))
+;; sleeper at the store. A plain store of a program calls nothing; one that
+;; a DMA engine makes tells its bytes to BYTES-STORED.
+(declaim (notinline line-stored bytes-stored))
 (defun line-stored (ea)
   (declare (type (unsigned-byte 64) ea) (ignorable ea))
+  nil)
+(defun bytes-stored (ea bytes)
+  "a transfer with no reservation has written BYTES (at least one) from EA, and took no stripe"
+  (declare (type (unsigned-byte 64) ea bytes) (ignorable ea bytes))
   nil)
 
 ;; a 64-bit hash of BYTES of guest memory at EA: what a cache of data

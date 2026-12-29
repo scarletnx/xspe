@@ -250,6 +250,13 @@
   (declare (type spu cpu) (type (unsigned-byte 32) cmd) (ignorable cpu cmd))
   nil)
 
+;; a put has written SIZE bytes of main memory from EA: it ends the reservations of their lines on a console, so
+;; it is told to whoever sleeps until one of them changes (core's bytes-stored). It takes no line's lock
+(defmacro mfc-put-told (ea size)
+  (if (build-has :spu-cas)
+      `(when (and (< ,ea +mfc-spu-space+) (/= ,size 0)) (bytes-stored ,ea ,size))
+      nil))
+
 (defun mfc-transfer (cpu get lsa ea size)
   "copy SIZE bytes between LS address LSA and main memory at EA, or another SPU -> why it is refused, 0 when done"
   (declare (type spu cpu) (type (unsigned-byte 32) lsa ea size))
@@ -314,7 +321,9 @@
           (unless (= why 0)
             (mfc-fail cpu (if get +mfc-getl+ +mfc-putl+) elsa ea esize why)
             (return-from mfc-list nil)))
-        (unless get (mfc-line-note cpu ea esize 4))
+        (unless get
+          (mfc-line-note cpu ea esize 4)
+          (mfc-put-told ea esize))
         (setq base (logand (+ base (logand (+ esize 15) (lognot 15))) +spu-lslr+))
         (when (and (logbitp 31 w0) (< (+ n 1) count))
           ;; the event is of a status that had no bit yet
@@ -383,7 +392,9 @@
     (declare (type (unsigned-byte 8) why))
     (when (= why 0) (setq why (mfc-transfer cpu get (logand lsa +spu-lslr+) ea size)))
     (cond ((/= why 0) (mfc-fail cpu cmd lsa ea size why))
-          ((not get) (mfc-line-note cpu ea size 4)))
+          ((not get)
+           (mfc-line-note cpu ea size 4)
+           (mfc-put-told ea size)))
     nil))
 
 (defun mfc-many (cpu get cmd tag size lsa ea q)

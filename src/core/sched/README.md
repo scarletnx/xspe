@@ -91,6 +91,12 @@ code holds no machine lock and the HLE does, so the wake asks the host
 which it is (`host-sched-held`) and takes the lock only when it has a
 sleeper to wake and does not hold it.
 
+A DMA put takes no stripe. It tells its bytes to `bytes-stored` once they are
+written, which looks for a sleeper on one of their lines. The put's order is
+bytes, barrier, look at the watch; the sleeper's is watch, barrier, look at the
+line: one of the two sees the other. A guest thread's plain store tells nobody,
+and the sleeper finds it at its next look by the clock.
+
 ### Calls without the machine lock
 
 In an hle build (the `weak-locks` switch, docs/design.md "Build switches")

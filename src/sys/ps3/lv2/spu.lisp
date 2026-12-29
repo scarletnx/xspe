@@ -296,9 +296,10 @@
 ;;;; cellSync), looks for a watcher of its line once the stripe is let go and
 ;;;; wakes it (line-stored, core's hook). The watch is set, and the line
 ;;;; checked under the stripe. An earlier store has cleared the monitor.
-;;;; A later store finds the watch after it releases the stripe. A plain
-;;;; store takes no stripe and wakes nobody; the look of spu-recheck-usec
-;;;; stays for it.
+;;;; A later store finds the watch after it releases the stripe. An SPU's
+;;;; put takes no stripe but looks for a watcher too, once its bytes are
+;;;; written (bytes-stored). A PPU thread's plain store wakes nobody; the
+;;;; look of spu-recheck-usec stays for it.
 
 (defun spu-line-unwatch (slot)
   "SLOT's SPU sleeps on no line (the machine lock held)"
@@ -336,6 +337,8 @@
                (when (= (aref *spu-line-watch* slot) spu-no-line)
                  (setq *spu-line-watching* (+ *spu-line-watching* 1)))
                (setf (aref *spu-line-watch* slot) line)
+               ;; a put takes no stripe (bytes-stored): it sees this watch, or the look below sees its bytes
+               (order-accesses :sl)
                (spu-line-lost cpu)
                0))
            (cond ((= (isa.spu:spu-llr-valid cpu) 0) (spu-line-unwatch slot) t)
@@ -356,6 +359,20 @@
         (sched-unit-wake slot))))
   nil)
 
+(defun spu-lines-stored (first last)
+  "wake who sleeps on a line that starts from FIRST to LAST"
+  (declare (type (unsigned-byte 64) first last))
+  (dotimes (slot spu-max)
+    (let ((line (aref *spu-line-watch* slot)))
+      (declare (type (unsigned-byte 64) line))
+      (when (and (<= first line) (<= line last))
+        (if (= (host-sched-held) 1)
+            (spu-line-woken slot line)
+            (progn (sched-lock-enter +sched-lc-unit-wake+)
+                   (spu-line-woken slot line)
+                   (sched-lock-leave))))))
+  nil)
+
 (defun line-stored (ea)
   "A reservation store or possible HLE write touched EA."
   (declare (type (unsigned-byte 64) ea))
@@ -363,13 +380,16 @@
   (unless (= *spu-line-watching* 0)
     (let ((line (logand ea (lognot 127))))
       (declare (type (unsigned-byte 64) line))
-      (dotimes (slot spu-max)
-        (when (= (aref *spu-line-watch* slot) line)
-          (if (= (host-sched-held) 1)
-              (spu-line-woken slot line)
-              (progn (sched-lock-enter +sched-lc-unit-wake+)
-                     (spu-line-woken slot line)
-                     (sched-lock-leave)))))))
+      (spu-lines-stored line line)))
+  nil)
+
+(defun bytes-stored (ea bytes)
+  "An SPU's put wrote BYTES from EA. It took no stripe, so the order of its bytes and of the look for a watcher is
+   made here; the watcher's side is spu-line-watch's"
+  (declare (type (unsigned-byte 64) ea bytes))
+  (order-accesses :sl)
+  (unless (= *spu-line-watching* 0)
+    (spu-lines-stored (logand ea (lognot 127)) (+ ea bytes -1)))
   nil)
 
 (defun spu-report-halt (slot)
