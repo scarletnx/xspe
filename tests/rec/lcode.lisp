@@ -98,6 +98,37 @@
     (host-newline)
     s))
 
+(defun fill-words (inst addr n seed)
+  "N words at ADDR of INST's local store, others for each SEED"
+  (declare (type u32 inst addr n seed))
+  (dotimes (i n)
+    (isa.spu:spu-ls-store (aref *cpus* inst) (+ addr (* 4 i)) 4 (wrap 32 (+ (* seed #x9E3779B1) (* i #x01000193) 1))))
+  nil)
+
+(defun block-of (inst pc n)
+  "the block of INST at PC, translated (a RET) with N words when the table has none -> its slot"
+  (declare (type u32 inst pc n))
+  (let* ((ls (isa.spu:spu-ls (aref *cpus* inst))) (s (lcode-find inst ls pc)))
+    (declare (type u32 s))
+    (when (= s +lcode-none+)
+      (setf (aref *rec-code* 0) #xC3)
+      (setq *rec-pos* 1)
+      (setq s (lcode-commit inst ls pc n 0 3)))
+    s))
+
+(defun show-found (inst pc n)
+  "after its label: the block of INST at PC (BLOCK-OF), and how it was found"
+  (declare (type u32 inst pc n))
+  (let* ((made *lcode-blocks*) (found (lcode-found)) (back (lcode-back)) (s (block-of inst pc n)))
+    (declare (type u32 s))
+    (host-write-string ": ") (host-write-udec (aref *lcode-len* s)) (host-write-string " words, ")
+    (host-write-string (if (lcode-same-p s (isa.spu:spu-ls (aref *cpus* inst)) pc) "the memory's" "NOT the memory's"))
+    (host-write-string ", made ") (host-write-udec (- *lcode-blocks* made))
+    (host-write-string ", found by content ") (host-write-udec (- (lcode-found) found))
+    (host-write-string ", images that came back ") (host-write-udec (- (lcode-back) back))
+    (host-newline))
+  nil)
+
 (defun show (inst s)
   "after its label: block S of INST and the table's counts"
   (declare (type u32 inst s))
@@ -204,6 +235,26 @@
   (load-job 3 1 0)
   (host-write-string "B's third word back, B's place: ") (block-compared 3 +org+ 4)
   (host-write-string "the block at the third word: ") (block-compared 3 (+ +org+ 8) 2)
+  ;; SPU 1: a block over the end of a page and one on the page after it; then a program whose block there ends with the
+  ;; page, so that no block of its own is on the page after; then the first program again, all of the store told. The
+  ;; page after has its own image again and its block is found with no look at the content
+  (fill-words 1 #xCFF8 4 1) (fill-words 1 #xD100 2 2)
+  (host-write-string "over a page's end") (show-found 1 #xCFF8 4)
+  (host-write-string "on the page after it") (show-found 1 #xD100 2)
+  (fill-words 1 #xCFF8 4 3) (fill-words 1 #xD100 2 4) (lcode-wrote 1 #xC000 #x2000)
+  (host-write-string "another program, up to the page's end") (show-found 1 #xCFF8 2)
+  (fill-words 1 #xCFF8 4 1) (fill-words 1 #xD100 2 2) (lcode-wrote 1 0 #x40000)
+  (host-write-string "the first again, on the page after it") (show-found 1 #xD100 2)
+  (host-write-string "over the page's end") (show-found 1 #xCFF8 4)
+  ;; more programs in turn on one page than an instance has images: the one gone for longest gives its name up
+  (let ((wrong 0))
+    (declare (type u32 wrong))
+    (dotimes (k (* 2 (+ +lcode-images+ 8)))
+      (fill-words 1 #xE000 2 (+ 100 (mod k (+ +lcode-images+ 8)))) (lcode-wrote 1 #xE000 8)
+      (unless (lcode-same-p (block-of 1 #xE000 2) (isa.spu:spu-ls (aref *cpus* 1)) #xE000) (setq wrong (+ wrong 1))))
+    (host-write-string "more programs than images, twice: ") (host-write-udec wrong)
+    (host-write-string " blocks not the memory's") (host-newline))
+  (host-write-string "the last of them again") (show-found 1 #xE000 2)
   ;; every block dropped (a full region, a loaded state): the table follows
   (rec-reset)
   (host-write-string "after rec-reset") (show 0 (block-at 0)))
