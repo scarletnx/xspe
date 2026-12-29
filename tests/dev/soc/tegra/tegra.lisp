@@ -676,6 +676,53 @@
     (tse-reset s)
     (check "se reset: status and hash zeroed" (list (tse-read s #x800) (tse-read s #x010)) '(0 0))))
 
+;; the device pages from 8004_0000h lie in memory in the other order (page 0 is page 3), so that a run that goes over a
+;; page's end must not go on at the next physical address
+(defconstant +list-at+ #x80040000)
+(defun list-page-swap (a) (if (>= a +list-at+) (logxor a #x3000) a))
+
+(defun test-se-lists ()
+  "TSE-LL-COPY: every byte where the list and the pages say, for starts and lengths that are no multiple of 8, over
+   entries' and pages' ends and past the list's end"
+  (let* ((s (make-tegra-se)) (ea (stage-alloc 8192)) (old (fdefinition 'tse-iova))
+         (entries '((#x80040003 3) (#x80041000 0) (#x80040F85 4101) (#x80042FF9 29)))
+         (pas (coerce (loop for (a n) in entries append (loop for i below n collect (list-page-swap (+ a i)))) 'vector))
+         (total (length pas))
+         (cases (loop for k in '(0 1 3 126 4100)
+                      append (loop for n in '(1 7 8 9 31 5000) collect (list k n)))))
+    (flet ((fill-phys () (dotimes (i #x800) (wmem-write 64 (+ +list-at+ (* 8 i)) #xEEEEEEEEEEEEEEEE :le)))
+           (pattern (i) (logand (+ 1 (* 7 i) (ash i -8)) #xFF)))
+      (setf (fdefinition 'tse-iova) (lambda (s a) (declare (ignore s)) (list-page-swap a)))
+      (dev-dma-write32 #x80032000 (- (length entries) 1))
+      (loop for (a n) in entries for i from 0
+            do (dev-dma-write32 (+ #x80032004 (* 8 i)) a) (dev-dma-write32 (+ #x80032008 (* 8 i)) n))
+      (fill-phys)
+      (dotimes (i total) (dev-dma-write8 (aref pas i) (pattern i)))
+      (check "se list to flat: starts and lengths that fail"
+             (loop for (k n) in cases
+                   unless (progn
+                            (dotimes (i (+ n 16)) (mem-write 8 (+ ea i) #xEE))
+                            (tse-ll-copy s #x80032000 k (+ ea 5) n 0)
+                            (loop for i below (+ n 16)
+                                  always (= (mem-read 8 (+ ea i))
+                                            (cond ((or (< i 5) (>= i (+ n 5))) #xEE)
+                                                  ((< (+ k (- i 5)) total) (pattern (+ k (- i 5))))
+                                                  (t 0)))))
+                     collect (list k n))
+             nil)
+      (check "se flat to list: starts and lengths that fail"
+             (loop for (k n) in cases
+                   unless (let ((want (make-array #x4000 :initial-element #xEE)))
+                            (fill-phys)
+                            (dotimes (i n) (mem-write 8 (+ ea 5 i) (pattern i)))
+                            (loop for i below n while (< (+ k i) total)
+                                  do (setf (aref want (- (aref pas (+ k i)) +list-at+)) (pattern i)))
+                            (tse-ll-copy s #x80032000 k (+ ea 5) n 1)
+                            (loop for i below #x4000 always (= (dev-dma-read8 (+ +list-at+ i)) (aref want i))))
+                     collect (list k n))
+             nil))
+    (setf (fdefinition 'tse-iova) old)))
+
 ;;; ---- TSEC -----------------------------------------------------------------------------------------
 
 (defun test-tsec ()
@@ -909,7 +956,7 @@
 
 (defun tegra-main ()
   (host-wmem-reserve 39)
-  (test-i2c) (test-gpio) (test-mc) (test-sdmmc) (test-sparse) (test-emmc) (test-smmu) (test-dc) (test-dsi) (test-se) (test-tsec) (test-gm20b) (test-dfll) (test-xusb) (test-host1x)
+  (test-i2c) (test-gpio) (test-mc) (test-sdmmc) (test-sparse) (test-emmc) (test-smmu) (test-dc) (test-dsi) (test-se) (test-se-lists) (test-tsec) (test-gm20b) (test-dfll) (test-xusb) (test-host1x)
   nil)
 
 (tegra-main)

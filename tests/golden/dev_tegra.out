@@ -153,6 +153,8 @@ ok se KEYUSE off: a secure AES operation runs
 tegra se: a non-secure AES operation with keyslot 3, its KEYUSE clear: what the SE does is not known
 ok se KEYUSE off: a non-secure AES operation is refused with ERR_STAT
 ok se reset: status and hash zeroed
+ok se list to flat: starts and lengths that fail
+ok se flat to list: starts and lengths that fail
 ok tsec DMA: 256 bytes into IMEM at 100h
 ok tsec DMA: idle
 tegra tsec: the Falcon is not described (no ISA, signed firmware): it halts at once
