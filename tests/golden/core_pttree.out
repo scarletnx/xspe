@@ -1,0 +1,51 @@
+plain
+ok 1 MiB, in the first level: 001ABCDE
+ok   words read: 00000001
+ok 4 MiB, by its third entry: 006ABCDE
+ok 4 KiB, in the second: 00041234
+ok 256 bytes, in the third: 00052356
+ok   words read: 00000003
+ok a user read of what the user has no right to: FFFFFFFF
+ok   level 0, denied: 00000020
+ok a user write, rights for reads: FFFFFFFF
+ok   level 1, denied, domain 1: 00000121
+ok the same write, privileged: 00041234
+ok an execution, no right in either: FFFFFFFF
+ok the domain shut: FFFFFFFF
+ok   its reason goes before the rights': 00000151
+ok no entry in the second level: FFFFFFFF
+ok   level 1, with the first one's domain: 00000112
+ok no entry in the first: FFFFFFFF
+ok   level 0: 00000010
+ok no root: FFFFFFFF
+ok   level 0: 00000010
+ok the second root: 00800010
+ok a write through it: CAFEF00D
+cached
+ok a page: 00052356
+ok   words read: 00000003
+ok it again: 000523FF
+ok   words read: 00000000
+ok a write to it: the TLB has its rights, the walk says why: FFFFFFFF
+ok   level 2, denied: 00000220
+ok   words read: 00000003
+ok the other context walks: 00052356
+ok   words read: 00000003
+ok and leaves the first one's: 00052356
+ok   words read: 00000000
+ok changed, not invalidated: 00052356
+ok invalidated: 00062356
+ok   words read: 00000003
+held
+ok a page of the first level: 001ABCDE
+ok a local one: 002ABCDE
+ok four at once, by the second: 005ABCDE
+ok its entry gone, it stays: 00100000
+ok with its rights: FFFFFFFF
+ok   denied: 00000020
+ok the local one was not held: FFFFFFFF
+ok another's invalidation leaves it: 00100000
+ok its own: FFFFFFFF
+ok the four stay: 005ABCDE
+ok and go by any address in them: FFFFFFFF
+[exit 0]

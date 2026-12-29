@@ -1,0 +1,143 @@
+;; Page tables (src/core/pt.lisp) whose levels list their entries: a toy of three levels, 24 bits of address, 4-byte
+;; entries, pages of 256 bytes, 4 KiB and 64 KiB in the last level but one, 1 MiB in the first. Type 1 is a table, 2 a
+;; page; in the first level a page with BIG covers four entries. A guest's table in the flat memory, read by a plain
+;; table, by one with a TLB for each of two contexts, and by one that holds its first level's pages.
+(in-package :core)
+
+(defptentry toy-table (kind 1 0 :present :is 1) (dom 3 2) (next 31 8 :next :shift 8))
+(defptentry toy-page (kind 1 0 :present :is 2) (dom 3 2) (r 6 4) (local 7 7) (frame 31 8 :target :shift 8))
+(defptentry toy-big (kind 1 0 :present :is 2) (r 6 4) (local 7 7) (frame 31 9 :target :shift 9) (big 8 8 :present))
+
+(declaim (type u32 *root0* *root1* *doms* *walked* *ctx* *f-level* *f-reason* *f-dom*))
+(defparameter *root0* #x10000)
+(defparameter *root1* 0)
+(defparameter *doms* 0)
+(defparameter *walked* 0)
+(defparameter *ctx* 0)
+(defparameter *f-level* 0)
+(defparameter *f-reason* 0)
+(defparameter *f-dom* 0)
+
+(defptfmt toy
+  :va-bits 24 :entry-bytes 4 :page-sizes ((:quad 22) (:one 20) (:mid 12) (:small 8))
+  :levels ((:a :index (23 20) :entries ((toy-big :page :quad :with ((dom 0))) (toy-page :page :one) (toy-table :next :b)))
+           (:b :index (19 12) :entries ((toy-page :page :mid) (toy-table :next :c)))
+           (:c :index (11 8) :entries ((toy-page :page :small))))
+  :deny ((+pt-domain+ (if (logbitp dom doms) 63 0))
+         (+pt-denied+ (pt-rights-denied r (1 (:read :write) ()) (2 (:read :write) (:read)) (3 (:read :exec) (:read :exec))))))
+
+(defun toyb-read32 (a) (declare (type u32 a)) (setq *walked* (+ *walked* 1)) (mem-read 32 a :le))
+(defun toyb-write32 (a v) (declare (type u32 a v)) (mem-write 32 a v :le))
+
+;; the upper half of the addresses has a root of its own, or none
+(defun toy-root (va)
+  (declare (type u64 va))
+  (if (< va #x800000) *root0* (if (= *root1* 0) +pt-no-root+ (- *root1* 32))))
+
+(defun toy-fault (va access level reason dom)
+  (declare (type u64 va) (type u8 access level reason) (type u32 dom) (ignore va access))
+  (setq *f-level* level *f-reason* reason *f-dom* dom)
+  #xFFFFFFFF)
+
+(defpt plain :format toy :storage (:bus toyb 32) :root (:by toy-root) :env ((doms *doms*))
+  :fault toy-fault :fault-fields (dom) :target (:flat))
+(defpt cached :format toy :storage (:bus toyb 32) :root (:by toy-root) :env ((doms *doms*))
+  :tlb-bits 4 :contexts (*ctx* 2) :fault toy-fault :fault-fields (dom) :target (:flat))
+(defpt held :format toy :storage (:bus toyb 32) :root (:by toy-root) :env ((doms *doms*))
+  :hold (*held* local) :fault toy-fault :fault-fields (dom) :target (:flat))
+
+(defun chk (what got want)
+  (declare (type u64 got want))
+  (host-write-string (if (= got want) "ok " "FAIL ")) (host-write-string what) (host-write-string ": ")
+  (host-write-hex got 8)
+  (unless (= got want) (host-write-string " want ") (host-write-hex want 8))
+  (host-newline))
+
+(defconstant +ur+ (logior +pt-read+ +pt-user+))
+(defconstant +uw+ (logior +pt-write+ +pt-user+))
+
+(defun why () (logior (ash *f-level* 8) (ash *f-reason* 4) *f-dom*))
+(defun walks (n) "the table's words read since the last call, which were to be N" (chk "  words read" *walked* n) (setq *walked* 0) nil)
+
+(defun build ()
+  (dotimes (i 1024) (mem-write 32 (+ #x10000 (* i 4)) 0 :le))
+  (mem-write 32 #x10000 #x10109 :le)                         ; 0: a table at 10100, domain 2
+  (mem-write 32 #x10004 #x100012 :le)                        ; 1: a page of 1 MiB at 100000, rights 1
+  (mem-write 32 #x10008 #x2000A2 :le)                        ; 2: another at 200000, rights 2, local
+  (dotimes (i 4) (mem-write 32 (+ #x10010 (* i 4)) #x400132 :le)) ; 4 to 7: four at once at 400000, rights 3
+  (mem-write 32 #x10104 #x41026 :le)                         ; 01xxx: a page of 4 KiB at 41000, rights 2, domain 1
+  (mem-write 32 #x10108 #x10501 :le)                         ; 02xxx: a table at 10500
+  (mem-write 32 #x10508 #x52332 :le)                         ; 022xx: a page of 256 bytes at 52300, rights 3
+  (mem-write 32 #x10600 #x800022 :le)                        ; the second root's 8: 800000, rights 2
+  nil)
+
+(define-entry main "main" ()
+  (build)
+  (host-write-string "plain") (host-newline)
+  (chk "1 MiB, in the first level" (pt-translate plain #x1ABCDE +pt-read+) #x1ABCDE)
+  (walks 1)
+  (chk "4 MiB, by its third entry" (pt-translate plain #x6ABCDE +pt-read+) #x6ABCDE)
+  (chk "4 KiB, in the second" (pt-translate plain #x001234 +ur+) #x41234)
+  (setq *walked* 0)
+  (chk "256 bytes, in the third" (pt-translate plain #x002256 +pt-exec+) #x52356)
+  (walks 3)
+  (chk "a user read of what the user has no right to" (pt-translate plain #x1ABCDE +ur+) #xFFFFFFFF)
+  (chk "  level 0, denied" (why) #x20)
+  (chk "a user write, rights for reads" (pt-translate plain #x001234 +uw+) #xFFFFFFFF)
+  (chk "  level 1, denied, domain 1" (why) #x121)
+  (chk "the same write, privileged" (pt-translate plain #x001234 +pt-write+) #x41234)
+  (chk "an execution, no right in either" (pt-translate plain #x001234 +pt-exec+) #xFFFFFFFF)
+  (setq *doms* 2)
+  (chk "the domain shut" (pt-translate plain #x001234 +ur+) #xFFFFFFFF)
+  (chk "  its reason goes before the rights'" (why) #x151)
+  (setq *doms* 0)
+  (chk "no entry in the second level" (pt-translate plain #x003000 +pt-read+) #xFFFFFFFF)
+  (chk "  level 1, with the first one's domain" (why) #x112)
+  (chk "no entry in the first" (pt-translate plain #x300000 +pt-read+) #xFFFFFFFF)
+  (chk "  level 0" (why) #x10)
+  (chk "no root" (pt-translate plain #x800010 +pt-read+) #xFFFFFFFF)
+  (chk "  level 0" (why) #x10)
+  (setq *root1* #x10600)
+  (chk "the second root" (pt-translate plain #x800010 +pt-read+) #x800010)
+  (pt-write plain 32 #x001240 #xCAFEF00D)
+  (chk "a write through it" (mem-read 32 #x41240 :le) #xCAFEF00D)
+  (setq *walked* 0)
+
+  (host-write-string "cached") (host-newline)
+  (chk "a page" (pt-translate cached #x002256 +pt-read+) #x52356)
+  (walks 3)
+  (chk "it again" (pt-translate cached #x0022FF +pt-read+) #x523FF)
+  (walks 0)
+  (chk "a write to it: the TLB has its rights, the walk says why" (pt-translate cached #x0022FF +pt-write+) #xFFFFFFFF)
+  (chk "  level 2, denied" (why) #x220)
+  (walks 3)
+  (setq *ctx* 1)
+  (chk "the other context walks" (pt-translate cached #x002256 +pt-read+) #x52356)
+  (walks 3)
+  (setq *ctx* 0)
+  (chk "and leaves the first one's" (pt-translate cached #x002256 +pt-read+) #x52356)
+  (walks 0)
+  (mem-write 32 #x10508 #x62332 :le)
+  (chk "changed, not invalidated" (pt-translate cached #x002256 +pt-read+) #x52356)
+  (pt-invalidate cached #x002200)
+  (chk "invalidated" (pt-translate cached #x002256 +pt-read+) #x62356)
+  (walks 3)
+
+  (host-write-string "held") (host-newline)
+  (chk "a page of the first level" (pt-translate held #x1ABCDE +pt-read+) #x1ABCDE)
+  (chk "a local one" (pt-translate held #x2ABCDE +pt-read+) #x2ABCDE)
+  (chk "four at once, by the second" (pt-translate held #x5ABCDE +pt-read+) #x5ABCDE)
+  (dotimes (i 8) (mem-write 32 (+ #x10000 (* i 4)) 0 :le))
+  (chk "its entry gone, it stays" (pt-translate held #x100000 +pt-read+) #x100000)
+  (chk "with its rights" (pt-translate held #x100000 +ur+) #xFFFFFFFF)
+  (chk "  denied" (why) #x20)
+  (chk "the local one was not held" (pt-translate held #x2ABCDE +pt-read+) #xFFFFFFFF)
+  (pt-invalidate held #x200000)
+  (chk "another's invalidation leaves it" (pt-translate held #x100000 +pt-read+) #x100000)
+  (pt-invalidate held #x100000)
+  (chk "its own" (pt-translate held #x100000 +pt-read+) #xFFFFFFFF)
+  (chk "the four stay" (pt-translate held #x5ABCDE +pt-read+) #x5ABCDE)
+  (pt-invalidate held #x700000)
+  (chk "and go by any address in them" (pt-translate held #x5ABCDE +pt-read+) #xFFFFFFFF))
+
+#-ctil (main)

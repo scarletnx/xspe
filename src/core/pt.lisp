@@ -32,6 +32,28 @@
 ;;;;       (pt-build-form 'NAME)). TARGET where PT-READ and PT-WRITE go:
 ;;;;       (:wide BITS), (:flat) or (:bus PREFIX).
 ;;;;
+;;;; A format whose entry says what it is (Arm's short descriptors: a table, a
+;;;; section or a supersection) gives each level its :entries, in the order
+;;;; in which the walk tries them:
+;;;;   (:l1 :index (31 20) :entries ((ENTRY :page PAGE :with ((FIELD VALUE) ..)) (ENTRY :next LEVEL) ..))
+;;;; An entry is taken when each of its :present fields is not 0, or is the
+;;;; field's :is. So a level may end the walk, a level may have pages of more
+;;;; than one size, and there may be any number of levels. Its permissions are
+;;;; the format's :deny ((REASON FORM) ..), in the order of the faults: each
+;;;; FORM, over the names of the fields on the way (:with gives one that the
+;;;; entry lacks) and of the table's :env ((NAME FORM) ..), is the mask of the
+;;;; rights denied, which PT-RIGHTS-DENIED makes from a list of rights. Such a
+;;;; table is a guest's, (:bus ..), in the fine form, and takes besides:
+;;;;   :root (:by FN)   the root table's address by (FN va), or +PT-NO-ROOT+
+;;;;   :tlb-bits B      a software TLB of 2^B pages in front of the walk; what
+;;;;                    :env reads is in it, so its writer calls PT-INVALIDATE
+;;;;   :contexts (FORM N)  a TLB for each of N contexts (processors), FORM's now
+;;;;   :hold (VAR FIELD ..)  the first level's pages whose FIELDs are 0 are held in
+;;;;                    the array VAR until PT-INVALIDATE, whatever the table says
+;;;;                    meanwhile: for a program that relies on it
+;;;;   :fault-fields (FIELD ..)  more arguments of the FAULT hook, 0 when the
+;;;;                    walk did not come to the field
+;;;;
 ;;;; The classes of a field:
 ;;;;   :present   the entry is there when the field is not 0 (:page: of
 ;;;;              which page size's table, in a dual entry); :set the value
@@ -116,6 +138,9 @@
 (defconstant +pt-denied+ 2)
 (defconstant +pt-reserved+ 3)
 (defconstant +pt-size+ 4)
+(defconstant +pt-domain+ 5)
+(defconstant +pt-no-access-flag+ 6)
+(defconstant +pt-no-root+ #xFFFFFFFFFFFFFFFF)
 
 ;;; ---- the descriptions, at transpile time -------------------------------------------------------------------------
 
@@ -191,7 +216,68 @@
   (defun pt-field-named (fields name)
     (find-if (lambda (f) (pt-name= (getf f :name) name)) fields))
 
+  ;; ---- a format whose levels list their entries: a tree
+  (defun pt-tree-p (f) (getf f :tree))
+  (defun pt-tree-leaves (f)
+    "the entries of the tree F that end the walk"
+    (loop for l in (getf f :levels) append (remove-if-not (lambda (x) (getf x :page)) (getf l :entries))))
+
+  (defun pt-make-tree (name a who)
+    (let* ((va-bits (getf a :va-bits)) (eb (getf a :entry-bytes)) (pages (getf a :page-sizes)) (levels nil)
+           (names (mapcar #'first (getf a :levels))) (lows (make-list (length names))))
+      (unless (and (integerp va-bits) (<= 1 va-bits) (<= va-bits 64)) (error "~A: :va-bits ~S" who va-bits))
+      (unless (member eb '(4 8)) (error "~A: :entry-bytes ~S, not 4 or 8" who eb))
+      (dolist (k '(:perm-rule :sparse-attrs :walk-order :faults))
+        (when (getf a k) (error "~A: ~S is not for a format whose levels have :entries" who k)))
+      (loop for l in (getf a :levels) for n from 0
+            do (let* ((lname (first l)) (ix (getf (cdr l) :index)) (alts nil))
+                 (unless (and (integerp (first ix)) (integerp (second ix)) (>= (first ix) (second ix)))
+                   (error "~A: the level ~S has the :index ~S, not (HI LO)" who lname ix))
+                 (when (and (= n 0) (/= (first ix) (- va-bits 1)))
+                   (error "~A: the index of the level ~S starts at bit ~D, not at bit ~D" who lname (first ix) (- va-bits 1)))
+                 (setf (nth n lows) (second ix))
+                 (dolist (x (getf (cdr l) :entries))
+                   (let* ((ename (first x)) (page (getf (cdr x) :page)) (next (getf (cdr x) :next))
+                          (raw (or (gethash ename *pt-entries*) (error "~A: no entry ~S (DEFPTENTRY)" who ename)))
+                          (fields (pt-merge-classes who ename raw (cdr (assoc ename (getf a :classes)))))
+                          (to (and next (position next names))))
+                     (pt-fields-check who ename fields (* 8 eb))
+                     (unless (pt-find fields :present) (error "~A: the entry ~S has no :present field" who ename))
+                     (dolist (c '(:perm :hw))
+                       (when (pt-find fields c)
+                         (error "~A: the entry ~S has a ~S field: a format whose levels have :entries takes :deny, and sets no bit" who ename c)))
+                     (cond ((and page next) (error "~A: the entry ~S has a :page and a :next" who ename))
+                           (page
+                            (let ((b (second (assoc page pages))))
+                              (unless b (error "~A: the entry ~S is of ~S pages, which :page-sizes lacks" who ename page))
+                              (unless (pt-find fields :target) (error "~A: the entry ~S has no :target field" who ename))
+                              (when (< b (second ix))
+                                (error "~A: a ~S page is smaller than what an entry of the level ~S covers: a gap" who page lname))))
+                           (t
+                            (unless (and to (> to n)) (error "~A: the entry ~S leads to ~S, not a level after ~S" who ename next lname))
+                            (unless (pt-find fields :next) (error "~A: the entry ~S has no :next field" who ename))
+                            (let ((hi (first (getf (cdr (nth to (getf a :levels))) :index))))
+                              (unless (= hi (- (second ix) 1))
+                                (error "~A: the index of the level ~S starts at bit ~D, not at bit ~D: the index bits have a gap or an overlap"
+                                       who next hi (- (second ix) 1))))))
+                     (setq alts (append alts (list (list :entry ename :fields fields :page page :next to :with (getf (cdr x) :with)))))))
+                 (unless alts (error "~A: the level ~S has no :entries" who lname))
+                 (setq levels (append levels (list (list :name lname :index ix :entries alts))))))
+      (let ((f (list :name name :args a :tree t :va-bits va-bits :eb eb :order (getf a :order :le) :pages pages
+                     :deny (getf a :deny) :levels levels)))
+        (dolist (p pages)
+          (unless (find (first p) (pt-tree-leaves f) :key (lambda (x) (getf x :page)))
+            (error "~A: no entry is of ~S pages" who (first p))))
+        f)))
+
   (defun pt-make-format (name args)
+    (let* ((like (getf args :like))
+           (a (if like (append args (getf (pt-format like) :args)) args)))
+      (if (some (lambda (l) (getf (cdr l) :entries)) (getf a :levels))
+          (pt-make-tree name a (format nil "DEFPTFMT ~S" name))
+          (pt-make-two-levels name args))))
+
+  (defun pt-make-two-levels (name args)
     (let* ((who (format nil "DEFPTFMT ~S" name))
            (like (getf args :like))
            (a (if like (append args (getf (pt-format like) :args)) args))
@@ -331,6 +417,17 @@
      (setf (gethash ',name *pt-formats*) (pt-make-format ',name ',args))
      ',name))
 
+(defmacro pt-rights-denied (index &rest rights)
+  "the mask of the rights denied, for a format's :deny: RIGHTS lists (INDEX PRIVILEGED USER), each of the two a list of
+   :read, :write and :exec; an INDEX that is not listed has none"
+  (let* ((top (reduce #'max (mapcar #'first rights))) (bits (integer-length top)) (word 0))
+    (when (> (* 6 (ash 1 bits)) 64) (error "PT-RIGHTS-DENIED: the index ~D is past 7" top))
+    (dotimes (i (ash 1 bits))
+      (let* ((x (assoc i rights))
+             (has (if x (logior (pt-access-mask 'pt-rights-denied (second x)) (ash (pt-access-mask 'pt-rights-denied (third x)) 3)) 0)))
+        (setq word (logior word (ash (logxor has 63) (* 6 i))))))
+    `(ldb (byte 6 0) (ash (the u64 ,word) (- (* 6 (ldb (byte ,bits 0) ,index)))))))
+
 (defmacro pt-build-form (name)
   "the build's form of the table NAME: :fine or :sparse"
   (pt-default-form (if (and (consp name) (eq (car name) 'quote)) (second name) name)))
@@ -374,7 +471,12 @@
 
   (defun pt-walk-form (tb f va access ok fail &key (checks t) tlb-fill)
     "the fine walk of format F: OK (pa e page) and FAIL (level reason) give the forms of the results;
-     when TLB-FILL (pa-var deny-var) is given, computes the full 4-bit deny mask and calls TLB-FILL on hit"
+     when TLB-FILL (pa-var deny-var) is given, computes the full deny mask and calls TLB-FILL on hit"
+    (if (pt-tree-p f)
+        (pt-tree-walk-form tb f va access ok fail :checks checks :tlb-fill tlb-fill)
+        (pt-two-level-walk-form tb f va access ok fail :checks checks :tlb-fill tlb-fill)))
+
+  (defun pt-two-level-walk-form (tb f va access ok fail &key (checks t) tlb-fill)
     (let* ((blk (gensym "WALK")) (r (gensym "R")) (e (gensym "E")) (i0 (gensym "I")) (i1 (gensym "J"))
            (u (pt-utype f)) (pages (getf f :walk-order)) (leaf (pt-leaf f))
            (pres (pt-find leaf :present)) (tgt (pt-find leaf :target))
@@ -436,6 +538,71 @@
                      (let ((ps (mapcar (lambda (p) `(/= ,(pt-get (pt-find (pt-top f) :present p) r) 0)) pages)))
                        `(if (or ,@ps) 1 0))
                      '+pt-not-present+)))))
+
+  ;; ---- the walk of a tree
+  (defvar *pt-way* nil "the (field name . form) known where the walk's form fails, for the hook's :fault-fields")
+
+  (defun pt-known (name way) (cdr (assoc name way :test #'pt-name=)))
+  (defun pt-names-in (form)
+    (cond ((consp form) (append (pt-names-in (car form)) (pt-names-in (cdr form)))) ((symbolp form) (list form)) (t nil)))
+
+  (defun pt-rights-form (access)
+    "ACCESS as a mask of rights: read, write and execute in bits 0 to 2, the user's in bits 3 to 5"
+    (let ((c (pt-const access)))
+      (if c
+          (ash (logand c 7) (if (logtest c 8) 3 0))
+          `(ash (logand ,access 7) (if (/= (logand ,access ,+pt-user+) 0) 3 0)))))
+
+  (defun pt-tree-walk-form (tb f va access ok fail &key (checks t) tlb-fill)
+    "the walk of the tree F: as PT-WALK-FORM, but OK's page is the leaf's and FAIL's level the one that failed"
+    (let* ((blk (gensym "WALK")) (u (pt-utype f)) (root (getf tb :root)) (base (gensym "ROOT"))
+           (by (and (consp root) (eq (car root) :by))) (held (first (getf tb :hold))))
+      (labels ((stop (n why way) `(return-from ,blk ,(let ((*pt-way* way)) (funcall fail n why))))
+               (taken (x e)
+                 (let ((ts (mapcar (lambda (g) (if (getf g :is) `(= ,(pt-get g e) ,(getf g :is)) `(/= ,(pt-get g e) 0)))
+                                   (pt-find-all (getf x :fields) :present))))
+                   (if (cdr ts) `(and ,@ts) (car ts))))
+               (way (x e way)
+                 (append (mapcar (lambda (w) (cons (first w) (second w))) (getf x :with))
+                         (mapcar (lambda (g) (cons (getf g :name) (pt-get g e))) (getf x :fields))
+                         way))
+               (leaf (n x i e way)
+                 (let* ((tgt (pt-find (getf x :fields) :target)) (pa (gensym "PA")) (m (gensym "M"))
+                        (deny (and checks (getf f :deny))) (ds (mapcar (lambda (d) (declare (ignore d)) (gensym "DENY")) deny))
+                        (names (pt-names-in (mapcar #'second deny)))
+                        (known (append way (mapcar (lambda (v) (cons (first v) (second v))) (getf tb :env))))
+                        (vars nil))
+                   (dolist (k names)
+                     (let ((x (and k (pt-known k known)))) (when (and x (not (assoc k vars))) (push (list k x) vars))))
+                   `(let* ((,pa (+ (ash ,(pt-get tgt e) ,(getf tgt :shift 0)) (ldb (byte ,(pt-page-bits f (getf x :page)) 0) ,va)))
+                           ,@(when deny `((,m ,(pt-rights-form access)) ,@(reverse vars)))
+                           ,@(mapcar (lambda (d v) `(,v ,(second d))) deny ds))
+                      (declare (type u64 ,pa) ,@(when deny `((type u8 ,m ,@ds))) ,@(when vars `((type u32 ,@(mapcar #'first vars)))))
+                      ,@(mapcar (lambda (d v) `(when (/= (logand ,m ,v) 0) ,(stop n (first d) way))) deny ds)
+                      ,@(when (and held (= n 0))
+                          (let ((gs (mapcar (lambda (k) `(= ,(or (pt-known k way) 0) 0)) (rest (getf tb :hold)))))
+                            `((when (and ,@gs) (setf (aref ,held ,i) ,e)))))
+                      ,@(when tlb-fill (list (funcall tlb-fill pa (if ds `(logior ,@ds) 0))))
+                      (return-from ,blk ,(funcall ok pa e (getf x :page))))))
+               (level (n at way)
+                 (let* ((l (nth n (getf f :levels))) (ix (getf l :index)) (i (gensym "I")) (e (gensym "E"))
+                        (load (pt-load tb (pt-bus-addr tb `(+ ,at (* ,i ,(getf f :eb)))))))
+                   `(let* ((,i (ldb (byte ,(+ (- (first ix) (second ix)) 1) ,(second ix)) ,va))
+                           (,e ,(if (and held (= n 0)) `(if (/= (aref ,held ,i) 0) (aref ,held ,i) ,load) load)))
+                      (declare (type u32 ,i) (type ,u ,e))
+                      (cond ,@(mapcar (lambda (x)
+                                        (let ((w (way x e way)) (nf (pt-find (getf x :fields) :next)))
+                                          (list (taken x e)
+                                                (if (getf x :page)
+                                                    (leaf n x i e w)
+                                                    (level (getf x :next) `(ash ,(pt-get nf e) ,(getf nf :shift 0)) w)))))
+                                      (getf l :entries))
+                            (t ,(stop n '+pt-not-present+ way)))))))
+        `(block ,blk
+           (let ((,base ,(if by `(,(second root) ,va) root)))
+             (declare (type u64 ,base))
+             ,@(when by `((when (= ,base +pt-no-root+) ,(stop 0 '+pt-not-present+ nil))))
+             ,(level 0 base nil))))))
 
   (defun pt-layouts (tb fn)
     "FN's form for each format of the table, chosen by the layout at run time when there are more"
@@ -616,29 +783,34 @@
        bits [63 .. tag-shift + tag-bits]     generation counter (1 .. gen-max; 0 = empty slot)
        bits [tag-shift + tag-bits - 1 .. ts] high virtual page tag (k >> T)
        bits [tag-shift - 1 .. sb]            physical small-page base in place (zero shift on hit)
-       bits [3 .. 0]                         4-bit effective deny mask (root OR leaf)"
-    (when (and (eq (pt-form-of tb) :fine) (pt-arena-p tb))
+       bits [3 .. 0]                         4-bit effective deny mask (root OR leaf)
+     A tree is eligible with an explicit :tlb-bits; its deny mask has the 6 bits of PT-RIGHTS-FORM."
+    (when (and (eq (pt-form-of tb) :fine) (if (pt-tree-p (first (pt-formats tb))) (getf tb :tlb-bits) (pt-arena-p tb)))
       (let* ((fs (pt-formats tb)) (f0 (first fs))
              (sb (pt-page-bits f0 (pt-small f0)))
              (kb (- (getf f0 :va-bits) sb)))
-        (when (and (>= sb 4) (> kb 0) (<= kb 32)
+        (when (and (>= sb (if (pt-tree-p f0) 6 4)) (> kb 0) (<= kb 32)
                    (every (lambda (f)
-                            (and (= (pt-page-bits f (pt-small f)) sb)
+                            (or (pt-tree-p f)
+                             (and (= (pt-page-bits f (pt-small f)) sb)
                                  (null (getf f :perm-rule))
                                  (null (pt-find-all (pt-top f) :hw))
                                  (null (pt-find-all (pt-leaf f) :hw))
                                  (notany (lambda (g) (getf g :on)) (pt-top f))
-                                 (notany (lambda (g) (getf g :on)) (pt-leaf f))))
+                                 (notany (lambda (g) (getf g :on)) (pt-leaf f)))))
                           fs))
           (let* ((tbits (pt-tlb-bits tb))
                  (size (ash 1 tbits))
                  (mask (- size 1))
                  (tag-bits (- kb tbits))
                  (raw-pa-bits (reduce #'max
-                                      (mapcar (lambda (f)
-                                                (let ((tgt (pt-find (pt-leaf f) :target)))
+                                      (mapcar (lambda (fields)
+                                                (let ((tgt (pt-find fields :target)))
                                                   (+ (pt-width tgt) (getf tgt :shift 0))))
-                                              fs)))
+                                              (loop for f in fs
+                                                    append (if (pt-tree-p f)
+                                                               (mapcar (lambda (x) (getf x :fields)) (pt-tree-leaves f))
+                                                               (list (pt-leaf f)))))))
                  (pa-bits (min 56 raw-pa-bits))
                  (tag-shift (max sb pa-bits))
                  (free-top (- 64 (+ tag-shift tag-bits))))
@@ -650,8 +822,8 @@
                                         (logand (lognot (- (ash 1 tag-shift) 1)) (- (ash 1 64) 1))
                                         0))
                      (has-perm (some (lambda (f)
-                                       (or (pt-find-all (pt-top f) :perm)
-                                           (pt-find-all (pt-leaf f) :perm)))
+                                       (if (pt-tree-p f) (getf f :deny) (or (pt-find-all (pt-top f) :perm)
+                                           (pt-find-all (pt-leaf f) :perm))))
                                      fs)))
                 (list :bits tbits :size size :mask mask
                       :tag-bits tag-bits :tag-shift tag-shift
@@ -672,6 +844,11 @@
           `(when (= (logand ,pa-var ,overflow-mask) 0)
              (atomic-set-aref ,tlb-arr ,idx-var ,val-expr)))))
 
+  (defun pt-tlb-slot-form (tb spec k)
+    "the slot of the key K in the TLB of the table's context"
+    (let ((i (pt-tlb-idx-form spec k)) (c (getf tb :contexts)))
+      (if c `(+ (* (the u32 ,(first c)) ,(getf spec :size)) ,i) i)))
+
   (defun pt-fine-tlb-lookup-form (tb spec va access ok miss)
     "inline packed L1 software TLB probe for an eligible :fine :arena table;
      calls OK (pa) on tag hit with zero permission denial, else MISS (idx want)"
@@ -682,7 +859,7 @@
            (k (gensym "KEY")) (idx (gensym "IDX")) (w (gensym "W")) (want (gensym "WANT"))
            (tlb (pt-var name "TLB")) (tlb-gen (pt-var name "TLB-GEN")))
       `(let* ((,k (ldb (byte ,kb ,sb) ,va))
-              (,idx ,(pt-tlb-idx-form spec k))
+              (,idx ,(pt-tlb-slot-form tb spec k))
               (,w (atomic-aref ,tlb ,idx))
               (,want ,(if (> tag-bits 0)
                           `(logior ,tlb-gen (ash ,k ,(- tbits)))
@@ -690,7 +867,10 @@
          (declare (type u32 ,k ,idx) (type u64 ,w ,want))
          (if ,(if has-perm
                   `(and (= (ash ,w ,(- tag-shift)) ,want)
-                        (= (logand ,access (ldb (byte 4 0) ,w)) 0))
+                        (= ,(if (pt-tree-p (first (pt-formats tb)))
+                                `(logand ,(pt-rights-form access) (ldb (byte 6 0) ,w))
+                                `(logand ,access (ldb (byte 4 0) ,w)))
+                           0))
                   `(= (ash ,w ,(- tag-shift)) ,want))
              ,(funcall ok `(logior (logand ,w ,pa-mask) (ldb (byte ,sb 0) ,va)))
              ,(funcall miss idx want)))))
@@ -761,7 +941,8 @@
   (defun pt-hook-form (tb va access level reason)
     "the hook's call for a failed access: the FAULT hook, or (LEVEL nil) the MISS hook"
     (if level
-        `(,(getf tb :fault) ,va ,access ,level ,reason)
+        `(,(getf tb :fault) ,va ,access ,level ,reason
+          ,@(mapcar (lambda (n) (or (pt-known n *pt-way*) 0)) (getf tb :fault-fields)))
         `(,(getf tb :miss) ,va ,access)))
 
   (defun pt-target-read (tb n pa order)
@@ -901,7 +1082,7 @@
 
 (defmacro pt-field (tbl entry name)
   (let* ((tb (pt-table tbl)) (n (if (and (consp name) (eq (car name) 'quote)) (second name) name))
-         (f (first (pt-formats tb))) (g (pt-field-named (pt-leaf f) n)))
+         (f (first (pt-formats tb))) (g (and (not (pt-tree-p f)) (pt-field-named (pt-leaf f) n))))
     (unless g (error "PT-FIELD: the leaf of the page table ~S has no field ~S" tbl n))
     (if (eq (pt-form-of tb) :fine)
         (pt-get g entry)
@@ -992,7 +1173,7 @@
 (defmacro pt-invalidate (tbl &optional va)
   (let ((tb (pt-table tbl)))
     (when (pt-arena-p tb) (error "PT-INVALIDATE on the page table ~S, whose entries the emulator writes" tbl))
-    (if (eq (pt-form-of tb) :fine)
+    (if (and (eq (pt-form-of tb) :fine) (null (pt-fine-tlb-spec tb)) (null (getf tb :hold)))
         nil
         `(,(pt-sym (getf tb :name) "INVALIDATE") ,(or va 0) ,(if va 0 1)))))
 
@@ -1027,6 +1208,74 @@
            (roots (ash 1 (pt-ix-bits f 0 p))))
       (cons (min roots (ceiling cover span)) (ash 1 (pt-ix-bits f 1 p)))))
 
+  (defun pt-fine-tlb-defs (tb fine-tlb)
+    "the fine form's software TLB, its flush, and its invalidation of a range of pages"
+    (let* ((name (getf tb :name)) (tlb-arr (pt-var name "TLB")) (tlb-gen (pt-var name "TLB-GEN"))
+           (tlb-size (getf fine-tlb :size)) (gen-max (getf fine-tlb :gen-max)) (gen-shift (getf fine-tlb :tag-bits))
+           (slots (* tlb-size (or (second (getf tb :contexts)) 1)))
+           (gen-step (ash 1 gen-shift)) (gen-limit (ash gen-max gen-shift)) (flush-thresh (max 1 (ash tlb-size -2))))
+      (append
+       (pt-garray tlb-arr 'u64 slots)
+       `((define-aligned ,tlb-arr 64))
+       (pt-gvar tlb-gen 'u64 gen-step)
+       `(;; O(1) generation-tagged flush of the fine L1 software TLB (zeroes array only on generation wraparound)
+         (defun ,(pt-sym name "TLB-FLUSH") ()
+           ,(if (> gen-max 1)
+                `(if (= ,tlb-gen ,gen-limit)
+                     (progn
+                       (dotimes (i ,slots) (atomic-set-aref ,tlb-arr i 0))
+                       (setq ,tlb-gen ,gen-step))
+                     (setq ,tlb-gen (+ ,tlb-gen ,gen-step)))
+                `(dotimes (i ,slots) (atomic-set-aref ,tlb-arr i 0)))
+           nil))
+       (when (pt-arena-p tb)
+         `(;; selective per-slot invalidation for small ranges, O(1) TLB-FLUSH for bulk ranges
+           (defun ,(pt-sym name "TLB-INV-RANGE") (k0 kl)
+             (declare (type u32 k0 kl))
+             (if (> (- kl k0) ,(- flush-thresh 1))
+                 (,(pt-sym name "TLB-FLUSH"))
+                 (let ((kk k0))
+                   (declare (type u32 kk))
+                   (loop
+                     (atomic-set-aref ,tlb-arr ,(pt-tlb-idx-form fine-tlb 'kk) 0)
+                     (when (>= kk kl) (return))
+                     (setq kk (+ kk 1)))))
+             nil))))))
+
+  ;; ---- a guest's tree: what is held of it
+  (defun pt-tree-defs (tb)
+    (let* ((name (getf tb :name)) (f (first (pt-formats tb))) (spec (pt-fine-tlb-spec tb)) (l0 (first (getf f :levels)))
+           (ix (getf l0 :index)) (n (ash 1 (+ (- (first ix) (second ix)) 1))) (held (first (getf tb :hold))) (hold held))
+      (cons
+       (+ (if spec (* 8 (getf spec :size) (or (second (getf tb :contexts)) 1)) 0) (if hold (* n (getf f :eb)) 0))
+       (append
+        (pt-gvar (pt-var name "FULL") 'u32)
+        (when spec (pt-fine-tlb-defs tb spec))
+        (when hold (pt-garray held (pt-utype f) n))
+        (when (or spec hold)
+          `((defun ,(pt-sym name "INVALIDATE") (va all)
+              (declare (type u64 va) (type u8 all) ,@(unless hold '((ignore va all))))
+              ;; one address: an entry covers more than a slot's page, so the TLB goes as a whole
+              ,@(when spec `((,(pt-sym name "TLB-FLUSH"))))
+              ,@(when hold
+                  `((if (= all 1)
+                        (dotimes (i ,n) (setf (aref ,held i) 0))
+                        (let ((i (ldb (byte ,(+ (- (first ix) (second ix)) 1) ,(second ix)) va)))
+                          (declare (type u32 i))
+                          (setf (aref ,held i) 0)
+                          ;; a page of more than one entry goes from the place of each, whichever were read
+                          ,@(loop for x in (getf l0 :entries)
+                                  for w = (if (getf x :page) (- (pt-page-bits f (getf x :page)) (second ix)) 0)
+                                  when (> w 0)
+                                    collect `(dotimes (k ,(ash 1 w))
+                                               (let* ((j (logior (logand i ,(logxor (- n 1) (- (ash 1 w) 1))) k)) (e (aref ,held j)))
+                                                 (declare (type u32 j) (type ,(pt-utype f) e))
+                                                 (when (and ,@(mapcar (lambda (g)
+                                                                        (if (getf g :is) `(= ,(pt-get g 'e) ,(getf g :is)) `(/= ,(pt-get g 'e) 0)))
+                                                                      (pt-find-all (getf x :fields) :present)))
+                                                   (setf (aref ,held j) 0)))))))))
+              nil)))))))
+
   (defun pt-fine-defs (tb)
     (let* ((name (getf tb :name)) (fs (pt-formats tb)) (f0 (first fs)) (u (pt-utype f0))
            (pages (mapcar #'first (getf f0 :pages)))
@@ -1057,43 +1306,8 @@
                            limit)))
                 defs)))
       (when fine-tlb
-        (let* ((tlb-arr (pt-var name "TLB"))
-               (tlb-gen (pt-var name "TLB-GEN"))
-               (tlb-size (getf fine-tlb :size))
-               (gen-max (getf fine-tlb :gen-max))
-               (gen-shift (getf fine-tlb :tag-bits))
-               (gen-step (ash 1 gen-shift))
-               (gen-limit (ash gen-max gen-shift))
-               (flush-thresh (max 1 (ash tlb-size -2))))
-          (dolist (d (append (pt-garray tlb-arr 'u64 tlb-size)
-                             `((define-aligned ,tlb-arr 64))
-                             (pt-gvar tlb-gen 'u64 gen-step)))
-            (push d defs))
-          (incf bytes (* 8 tlb-size))
-          ;; O(1) generation-tagged flush of the fine L1 software TLB (zeroes array only on generation wraparound)
-          (push `(defun ,(pt-sym name "TLB-FLUSH") ()
-                   ,(if (> gen-max 1)
-                        `(if (= ,tlb-gen ,gen-limit)
-                             (progn
-                               (dotimes (i ,tlb-size) (atomic-set-aref ,tlb-arr i 0))
-                               (setq ,tlb-gen ,gen-step))
-                             (setq ,tlb-gen (+ ,tlb-gen ,gen-step)))
-                        `(dotimes (i ,tlb-size) (atomic-set-aref ,tlb-arr i 0)))
-                   nil)
-                defs)
-          ;; selective per-slot invalidation for small ranges, O(1) TLB-FLUSH for bulk ranges
-          (push `(defun ,(pt-sym name "TLB-INV-RANGE") (k0 kl)
-                   (declare (type u32 k0 kl))
-                   (if (> (- kl k0) ,(- flush-thresh 1))
-                       (,(pt-sym name "TLB-FLUSH"))
-                       (let ((kk k0))
-                         (declare (type u32 kk))
-                         (loop
-                           (atomic-set-aref ,tlb-arr ,(pt-tlb-idx-form fine-tlb 'kk) 0)
-                           (when (>= kk kl) (return))
-                           (setq kk (+ kk 1)))))
-                   nil)
-                defs)))
+        (dolist (d (pt-fine-tlb-defs tb fine-tlb)) (push d defs))
+        (incf bytes (* 8 (getf fine-tlb :size))))
       (dolist (d (pt-gvar (pt-var name "FULL") 'u32)) (push d defs))
       (loop for f in fs for k from 0 do (dolist (d (pt-fine-format-defs tb f k)) (push d defs)))
       ;; the public functions: the layout chooses the format
@@ -1677,15 +1891,17 @@
                        (setq ,top 0 ,nfree 0 ,(pt-var name "LAYOUT") k)
                        1))))))))))
 
-(defmacro defpt (name &key format storage root (arena-base 0) bounds form fault miss full on-change (target '(:wide 64)) tlb-bits)
+(defmacro defpt (name &key format storage root (arena-base 0) bounds form fault miss full on-change (target '(:wide 64)) tlb-bits env contexts hold
+                      fault-fields)
   "a page table, see the header"
   (let* ((who (format nil "DEFPT ~S" name))
          (fnames (if (listp format) format (list format)))
          (fs (mapcar #'pt-format fnames))
          (f0 (first fs))
-         (fm (let ((x (if form
-                          (if (or (keywordp form) (and (consp form) (eq (car form) 'pt-build-form)))
-                              (macroexpand form)
+         (tree (some #'pt-tree-p fs))
+         (fm (let ((x (if (or form tree)
+                          (if (or tree (keywordp form) (and (consp form) (eq (car form) 'pt-build-form)))
+                              (macroexpand (or form :fine))
                               (error "~A: the :form ~S is not a build constant" who form))
                           (pt-default-form name))))
                (unless (member x '(:fine :sparse)) (error "~A: the :form ~S is not :fine or :sparse" who x))
@@ -1697,7 +1913,13 @@
                         (t (error "~A: the :cover ~S is not a constant" who cover))))
          (tb (list :name name :formats fnames :storage storage :root root :arena-base arena-base
                    :cover cover-v :leaf-bits (getf bounds :leaf-bits 12) :form fm :fault fault :miss miss
-                   :full full :on-change on-change :target target :tlb-bits tlb-bits)))
+                   :full full :on-change on-change :target target :tlb-bits tlb-bits
+                   :env env :contexts contexts :hold hold :fault-fields fault-fields)))
+    (if tree
+        (unless (and (eq (first storage) :bus) (eq fm :fine) (null (rest fs)))
+          (error "~A: a format whose levels have :entries is of one guest's table, (:bus prefix), in the :fine form" who))
+        (when (or env contexts hold fault-fields)
+          (error "~A: :env, :contexts, :hold and :fault-fields are for a format whose levels have :entries" who)))
     (when tlb-bits
       (unless (and (integerp tlb-bits) (<= 1 tlb-bits 20))
         (error "~A: :tlb-bits ~S is not an integer in 1..20" who tlb-bits)))
@@ -1705,6 +1927,7 @@
     (dolist (f (rest fs))
       (unless (and (= (getf f :va-bits) (getf f0 :va-bits)) (= (getf f :eb) (getf f0 :eb))
                    (equal (mapcar #'first (getf f :pages)) (mapcar #'first (getf f0 :pages)))
+                   (not tree)
                    (eq (getf (second (getf f :levels)) :entry) (getf (second (getf f0 :levels)) :entry)))
         (error "~A: the formats ~S differ in more than their levels' bits" who fnames)))
     (when (and (eq (first storage) :bus) (null root)) (error "~A: a (:bus ...) table needs its :root" who))
@@ -1727,6 +1950,7 @@
     (setf (gethash name *pt-tables*) tb)
     (let* ((r (cond ((eq fm :sparse) (pt-sparse-defs tb))
                     ((eq (first storage) :arena) (pt-fine-defs tb))
+                    (tree (pt-tree-defs tb))
                     (t (cons 0 (pt-gvar (pt-var name "FULL") 'u32)))))
            (bytes (car r)) (limit (getf (find-model 'build nil) :mem-size)))
       (setq *pt-arena-bytes* (+ *pt-arena-bytes* bytes))

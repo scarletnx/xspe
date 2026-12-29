@@ -677,6 +677,8 @@ xspe_eval_test(core_fltwide ${XSPE_CORE} ${xspe_tests}/core/fltwide.lisp ${xspe_
 # the i486's 32-bit paging as a guest's table in both forms
 xspe_eval_test(core_pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp ${xspe_tests}/core/run.lisp)
+# levels that list their entries: three levels, five page sizes, rights as data, contexts, held pages
+xspe_eval_test(core_pttree ${XSPE_CORE} ${xspe_tests}/core/pttree.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp ${xspe_tests}/core/run.lisp)
 # declarative memory, bus and pipeline access costs (src/core/accesscost.lisp): :regions, :fixed and :pipeline
 xspe_eval_test(core_accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp ${xspe_tests}/core/run.lisp)
@@ -2552,6 +2554,7 @@ add_test(NAME lower_pathname_c
         -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
+xspe_lower_test(pttree ${XSPE_CORE} ${xspe_tests}/core/pttree.lisp)
 xspe_lower_test(pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp)
 xspe_lower_test(pt_sparse_mt ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_mt.lisp ${xspe_tests}/core/pt_sparse_mt.h ${xspe_tests}/core/pt_sparse_mt.c)
 xspe_lower_test(bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus_inline_low.lisp)
