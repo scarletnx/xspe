@@ -32,9 +32,9 @@
   :hosts (:spv-float-flush :spv-float)
   :device-modes (:nan-preserve)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
-  :io (:handles isa.nvsass::th)
+  :io (:handles isa.nvsass::th :in isa.nvsass::ain :out isa.nvsass::aout)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.nvsass::exit isa.nvsass::fadd-r isa.nvsass::txq))
+  :names (isa.nvsass::exit isa.nvsass::fadd-r isa.nvsass::txq isa.nvsass::mufu isa.nvsass::sel-r isa.nvsass::ald isa.nvsass::ast))
 
 (define-spv-translator spvxlm-texq :isa isa.nvsass::sm53
   :hosts (:spv-float-flush-any :spv-float-any)
@@ -165,6 +165,18 @@
              (incf at len))
     (values uless sel)))
 
+(defun spvxlm-flushes (words n)
+  "Count the software flushes in WORDS[0..N): comparisons with the smallest normal number, #x00800000."
+  (let ((id 0) (count 0))
+    (loop with at = 5 while (< at n)
+          for w = (aref words at)
+          for op = (logand w #xFFFF)
+          do (cond ((and (= op (isa.spirv::spv-opcode isa.spirv::OpConstant)) (= (aref words (+ at 3)) #x00800000))
+                    (setq id (aref words (+ at 2))))
+                   ((and (= op (isa.spirv::spv-opcode isa.spirv::OpULessThan)) (= (aref words (+ at 4)) id)) (incf count)))
+             (incf at (ash w -16)))
+    count))
+
 (defun spvxlm-check-flush (label tag n why fm words)
   (multiple-value-bind (uless sel) (spvxlm-flush-counts words n)
     (format t "~A ~A: ok ~D why ~D flush-missing ~D uless ~D sel ~D~%"
@@ -206,6 +218,29 @@
                (let ((n (spvxlm-all-translate x (length p) 0 0)))
                  (spvxlm-check-flush "all-flush" tag n (spvxlm-all-why x)
                                      (spvxlm-all-flush-missing x) (spvxlm-all-words x))))))
+    ;; the exact hosts on a device without a declared denormal mode: FADD.FTZ is flushed by tests, and MUFU, which
+    ;; keeps subnormals, is integer operations with no flush around it
+    (flet ((run-exact (p tag)
+             (let ((x (make-spvxlm-exact-xl)))
+               (setup-io (spvxlm-exact-iface x) (spvxlm-exact-in-map x) (spvxlm-exact-out-word x))
+               (loop for w across p for i from 0 do (setf (aref (spvxlm-exact-code x) i) w))
+               (let ((n (spvxlm-exact-translate x (length p) 0 0)))
+                 (spvxlm-check-flush "exact-flush" tag n (spvxlm-exact-why x)
+                                     (spvxlm-exact-flush-missing x) (spvxlm-exact-words x))
+                 (format t "exact-flush ~A: ~D flushes~%" tag (spvxlm-flushes (spvxlm-exact-words x) n))))))
+      (run-exact prog-ftz "ftz")
+      (dolist (spec '(("rcp" 4) ("rsq" 5) ("sqrt" 8)))
+        (run-exact (isa.nvsass::sm53-program `((isa.nvsass::ald :rd 1 :ra 255 :offset #x80 :size 0 :rc 255)
+                                               (isa.nvsass::mufu :rd 4 :ra 1 :fn ,(second spec))
+                                               (isa.nvsass::ast :rd 4 :ra 255 :offset #x70 :size 0 :rc 255)
+                                               (isa.nvsass::exit)))
+                   (first spec)))
+      ;; SEL moves words, so a subnormal goes through it: alone, as an FADD beside it would have the same flush
+      (run-exact (isa.nvsass::sm53-program '((isa.nvsass::ald :rd 1 :ra 255 :offset #x80 :size 1 :rc 255)
+                                             (isa.nvsass::sel-r :rd 4 :ra 1 :rb 2 :pred-s 7)
+                                             (isa.nvsass::ast :rd 4 :ra 255 :offset #x70 :size 0 :rc 255)
+                                             (isa.nvsass::exit)))
+                 "sel"))
     (run-nan prog-ftz "ftz")
     (run-nan prog-preserve "preserve")
     (run-nan prog-chain "chain")

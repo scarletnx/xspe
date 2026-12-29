@@ -2474,7 +2474,7 @@
 
   (defun grvxl-f32-exact-op-p (op)
     "True when f32 operation OP preserves non-subnormal invariants without explicit FTZ."
-    (or (member op '(:fabs :fneg))
+    (or (member op '(:fabs :fneg :fdaz))
         (member op '("select" "i2f" "u2f" "h2f" "ftrunc" "ffloor" "fceil" "fround") :test #'equal)))
 
   (defun grvxl-combine-for (isa e combine)
