@@ -769,17 +769,19 @@
     (sched-unit-refresh-shared))
   nil)
 
-(defun sched-unit-assign-worker (uid)
-  "Under sched_lock: assign unit UID to the least-loaded worker slot within [0 .. budget-1]
-   where budget = min(host_threads - 1, UNIT-MAX), preferring UID itself when UID < budget.
-   Returns the assigned worker slot W (0..UNIT-MAX-1)."
-  (declare (type (unsigned-byte 32) uid))
-  (let* ((budget (max 1 (sched-conc-unit-worker-budget)))
-         (best (if (< uid budget) uid 0))
-         (best-load 255))
-    (declare (type (unsigned-byte 32) budget best best-load))
+(defun sched-unit-assign-worker (uid base)
+  "Under sched_lock: assign declared unit UID to a worker slot and return it. The slots below BASE belong to the units
+   the system runs itself (DEFINE-UNIT-SLOT-BASE): each has its thread already, whatever the budget, and a unit put on
+   one would stand still for each of that unit's turns. From BASE up it is the least loaded of the
+   SCHED-CONC-UNIT-WORKER-BUDGET slots, UID itself when that is one of them."
+  (declare (type (unsigned-byte 32) uid base))
+  (let* ((end (min unit-max (+ base (max 1 (sched-conc-unit-worker-budget)))))
+         (best (if (< uid end) uid base))
+         (best-load 255)
+         (w base))
+    (declare (type (unsigned-byte 32) end best best-load w))
     (setq *unit-active* (logior *unit-active* (ash 1 uid)))
-    (dotimes (w budget)
+    (loop while (< w end) do
       (let ((load 0))
         (declare (type (unsigned-byte 32) load))
         (dotimes (u unit-max)
@@ -789,7 +791,8 @@
             (setq load (+ load 1))))
         (when (or (< load best-load)
                   (and (= load best-load) (= w uid)))
-          (setq best-load load best w))))
+          (setq best-load load best w)))
+      (setq w (+ w 1)))
     (setf (aref *unit-worker* uid) (ldb (byte 8 0) best))
     (sched-unit-refresh-shared)
     best))
