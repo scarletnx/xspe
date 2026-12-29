@@ -359,7 +359,8 @@
 
 (defun o1-test-pair-modules ()
   (let ((p (make-present))
-        (c (make-pair-cache)))
+        (c (make-pair-cache))
+        (cap (pair-modules)))
     (present-reset-common p)
     (pair-cache-open c)
     ;; Store a copy/fragment shader in slot 0 BEFORE the vertex shader (key 1) in slot 1.
@@ -370,23 +371,47 @@
       ;; Cache a pipeline referencing vs=#xA001 and fs=#xF000.
       (present-pipeline-store p #x7001 #x8801 #xA001 #xF000)
       (o1-check "mod pipe before evict" (present-pipeline-find p #x7001) #x8801)
-      ;; Fill remaining 62 slots, then wrap around well past slot 1.
-      (dotimes (i 130)
+      ;; Fill remaining slots and verify full capacity without eviction.
+      (dotimes (i (- cap 2))
         (pair-module-store c p (+ #x2002 (* i 2)) (+ #xB000 i)))
+      (o1-check "mod full count" (pc-mod-count c) cap)
+      (let ((all-ok t))
+        (dotimes (i (- cap 2))
+          (unless (= (pair-module-find c (+ #x2002 (* i 2))) (+ i 3))
+            (setq all-ok nil)))
+        (o1-check "mod full all found" all-ok t))
+      ;; Wrap around well past slot 1: evict 16 entries and verify backward-shift deletion.
+      (dotimes (i 16)
+        (pair-module-store c p (+ #x9002 (* i 2)) (+ #xE000 i)))
       ;; Vertex shader (key 1) in slot 1 must NEVER be evicted or overwritten.
       (o1-check "mod vs1 kept at slot 2" (pair-module-find c 1) 2)
       (o1-check "mod vs1 handle intact" (pair-module-at c 1) #xA001)
       ;; Evicted fs0 (#xF000) must have been retired and its cached pipeline invalidated.
+      (o1-check "mod evicted fs0 gone" (pair-module-find c #x1002) 0)
       (o1-check "mod evicted fs0 pipe invalidated" (present-pipeline-find p #x7001) 0)
-      (o1-check "mod retired count positive" (> (pr-mod-retired-count p) 0) t))
-    ;; keep-first = 0 is still allowed to replace slot 0..63 without skipping key 1.
+      (o1-check "mod retired count positive" (> (pr-mod-retired-count p) 0) t)
+      ;; Newly inserted 16 and surviving entries remain findable after backward-shift delete.
+      (let ((new-ok t) (surv-ok t))
+        (dotimes (i 16)
+          (unless (/= (pair-module-find c (+ #x9002 (* i 2))) 0)
+            (setq new-ok nil)))
+        (loop for i from 15 below (- cap 2) do
+          (unless (= (pair-module-find c (+ #x2002 (* i 2))) (+ i 3))
+            (setq surv-ok nil)))
+        (o1-check "mod new 16 found" new-ok t)
+        (o1-check "mod surviving found" surv-ok t)))
+    ;; keep-first = 0 is still allowed to replace slot 0..cap-1 without skipping key 1.
     (present-reset-common p)
     (pair-cache-open c)
     (pair-module-store c p 1 #xC001 0)
-    (dotimes (i 64)
+    (dotimes (i cap)
       (pair-module-store c p (+ #x3002 (* i 2)) (+ #xD000 i) 0))
     (o1-check "mod keep-first=0 evicts key 1" (pair-module-find c 1) 0)
-    (pair-cache-close c p)))
+    ;; Close clears mod HT and MRU.
+    (pair-cache-close c p)
+    (o1-check "mod close count" (pc-mod-count c) 0)
+    (o1-check "mod close mru" (pc-mod-last c) cap)
+    (o1-check "mod close lookup miss" (pair-module-find c #x3002) 0)))
 
 (o1-test-pipelines)
 (o1-test-targets)
