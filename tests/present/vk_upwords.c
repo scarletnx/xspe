@@ -61,6 +61,12 @@ void CTIL_N(main)(void)
 	fresh();
 	CTIL_N(host_vkp_put32x2)(2 * CHUNK, 1, 2);
 	CHECK(written() == 0);
+	/* the last offsets, ~0 is what host_vkp_alloc gives without memory: the second word does not come round to 0 */
+	for (at = 0xFFFFFFF8u; at != 0; at++) {
+		fresh();
+		CTIL_N(host_vkp_put32x2)(at, 1, 2);
+		CHECK(written() == 0);
+	}
 	P.up_n = 0;
 	CTIL_N(host_vkp_put32x2)(0, 1, 2);
 	CHECK(written() == 0);

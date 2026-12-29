@@ -4644,9 +4644,10 @@ void CTIL_N(host_vkp_put32x2)(uint32_t offset, uint32_t w0, uint32_t w1)
 	uint8_t *q = up_at(offset, 8);
 	if (q) {
 		memcpy(q, pair, 8);
-	} else { /* not in one chunk: each word where it lies, if it lies in one */
+	} else { /* not in one chunk: each word where it lies, if it lies in one; none past the space's end (no memory: ~0) */
 		CTIL_N(host_vkp_put32)(offset, w0);
-		CTIL_N(host_vkp_put32)(offset + 4, w1);
+		if (offset <= UINT32_MAX - 4)
+			CTIL_N(host_vkp_put32)(offset + 4, w1);
 	}
 }
 
