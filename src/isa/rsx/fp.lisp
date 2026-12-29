@@ -206,14 +206,37 @@
    destination's precision (FP-RESULT-PRECISION)"
   (fp-result-precision (fp-half-if (fp-scale-lane x scale) dh) dh prec sat ex))
 
+(deflane fp-signed-tex-raw (x maxu half bias posmax lo)
+  "unsigned [0, 1] texel X of width given by MAXU=2^b-1, HALF=2^(b-1)-0.5, BIAS=2^b, POSMAX=2^(b-1)-1 reinterpreted as signed and floored at LO"
+  (fmax2 (fdiv :f32 :rne
+               (if (= (fle :f32 half (fmul :f32 :rne x maxu)) 1)
+                   (fsub :f32 :rne (fmul :f32 :rne x maxu) bias)
+                   (fmul :f32 :rne x maxu))
+               posmax)
+         lo))
+
 (deflane fp-signed-tex-lane (x)
   "RSX signed texture channel remap (texture.lisp +rsx-tex-snorm-*+): unsigned [0, 1] texel X reinterpreted as snorm8 [-1, 1]"
-  (fmax2 (fdiv :f32 :rne
-               (if (= (fle :f32 (fconst :f32 127.5) (fmul :f32 :rne x (fconst :f32 255.0))) 1)
-                   (fsub :f32 :rne (fmul :f32 :rne x (fconst :f32 255.0)) (fconst :f32 256.0))
-                   (fmul :f32 :rne x (fconst :f32 255.0)))
-               (fconst :f32 127.0))
-         (fconst :f32 -1.0)))
+  (fp-signed-tex-raw x (fconst :f32 255.0) (fconst :f32 127.5) (fconst :f32 256.0) (fconst :f32 127.0)
+                     (fconst :f32 -1.0)))
+
+(deflane fp-signed-tex-lane-n (x wkind clamped)
+  "RSX signed texture channel remap for channel width WKIND (0: 8-bit, 1: 16-bit, 2: 4-bit, 3: 5-bit, 4: 6-bit)
+   and CLAMPED (0: NORMAL [-1, 1], 1: CLAMPED [0, 1], unverified on hardware)"
+  (if (= wkind 1)
+      (fp-signed-tex-raw x (fconst :f32 65535.0) (fconst :f32 32767.5) (fconst :f32 65536.0) (fconst :f32 32767.0)
+                         (if (= clamped 1) 0 (fconst :f32 -1.0)))
+      (if (= wkind 2)
+          (fp-signed-tex-raw x (fconst :f32 15.0) (fconst :f32 7.5) (fconst :f32 16.0) (fconst :f32 7.0)
+                             (if (= clamped 1) 0 (fconst :f32 -1.0)))
+          (if (= wkind 3)
+              (fp-signed-tex-raw x (fconst :f32 31.0) (fconst :f32 15.5) (fconst :f32 32.0) (fconst :f32 15.0)
+                                 (if (= clamped 1) 0 (fconst :f32 -1.0)))
+              (if (= wkind 4)
+                  (fp-signed-tex-raw x (fconst :f32 63.0) (fconst :f32 31.5) (fconst :f32 64.0) (fconst :f32 31.0)
+                                     (if (= clamped 1) 0 (fconst :f32 -1.0)))
+                  (fp-signed-tex-raw x (fconst :f32 255.0) (fconst :f32 127.5) (fconst :f32 256.0) (fconst :f32 127.0)
+                                     (if (= clamped 1) 0 (fconst :f32 -1.0))))))))
 
 (deflane fp-z24-bits (x)
   "RSX 24-bit depth texture unpack: core:f32-round-half-up of clamp(X, 0, 1) * 16777215 to a 24-bit unsigned integer"

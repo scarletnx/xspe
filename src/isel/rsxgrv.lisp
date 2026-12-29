@@ -25,7 +25,7 @@
   (export '(rsxgrv-fp-graph rsxgrv-fp-scan rsxgrv-fp-constants rsxgrv-vp-graph rsxgrv-vp-hash rsxgrv-vp-constants
             rsxgrv-vp-stage-graph rsxgrv-fp-stage-graph
             rsx-shade-key make-rsx-shade-key rsk-output-mask rsk-clip-control rsk-vtex-kind rsk-shader-control
-            rsk-texcoord-control rsk-tex-kind rsk-tex-control rsk-tex-remap rsk-two-side rsk-flat rsk-targets
+            rsk-texcoord-control rsk-tex-kind rsk-tex-control rsk-tex-remap rsk-tex-signed-spec rsk-two-side rsk-flat rsk-targets
             rsk-alpha-test rsk-alpha-func rsk-window-origin rsk-srgb-output rsk-debug
             rsx-shade-key-hash rsx-vp-units rsx-mix +rsx-vp-params+ +rsx-fp-params+
             *rsxgrv-why* *rsxgrv-untranslated* rsxgrv-why-say
@@ -36,27 +36,15 @@
 (defconstant +rsx-fp-params+ 4 "vec4s of fragment parameters before the constants in bank 1")
 
 (defstruct (rsx-shade-key (:conc-name rsk-))
-  (output-mask #xFFFFFFFF :type u32)
-  (clip-control 0 :type u32)
-  (vtex-kind (make-array 4 :element-type '(unsigned-byte 8) :initial-element 1)
-   :type (simple-array (unsigned-byte 8) (4)))
-  (shader-control #x40 :type u32)
-  (texcoord-control (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (10)))
-  (tex-kind (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1)
-   :type (simple-array (unsigned-byte 8) (16)))
-  (tex-control (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0)
-   :type (simple-array (unsigned-byte 16) (16)))
-  (tex-remap (make-array 16 :element-type '(unsigned-byte 16) :initial-element #x0D63)
-   :type (simple-array (unsigned-byte 16) (16)))
-  (two-side 0 :type u1)
-  (flat 0 :type u1)
-  (targets 1 :type u8)
-  (alpha-test 0 :type u1)
-  (alpha-func 7 :type u8)
-  (window-origin 0 :type u1)
-  (srgb-output 0 :type u1)
-  (debug 0 :type u8))
+  (output-mask #xFFFFFFFF :type u32) (clip-control 0 :type u32) (shader-control #x40 :type u32)
+  (vtex-kind (make-array 4 :element-type '(unsigned-byte 8) :initial-element 1) :type (simple-array (unsigned-byte 8) (4)))
+  (texcoord-control (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (10)))
+  (tex-kind (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1) :type (simple-array (unsigned-byte 8) (16)))
+  (tex-control (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (16)))
+  (tex-remap (make-array 16 :element-type '(unsigned-byte 16) :initial-element #x0D63) :type (simple-array (unsigned-byte 16) (16)))
+  (tex-signed-spec (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (16)))
+  (two-side 0 :type u1) (flat 0 :type u1) (targets 1 :type u8) (alpha-test 0 :type u1) (alpha-func 7 :type u8)
+  (window-origin 0 :type u1) (srgb-output 0 :type u1) (debug 0 :type u8))
 
 ;;; ---- build time: grv's kinds as tiles, DEFINSN component decomposition & metadata
 
@@ -358,6 +346,7 @@
           (rsxgrv-deflane 'isa.rsx::fp-half-if :u32)
           (rsxgrv-deflane 'isa.rsx::fp-result-precision :u32)
           (rsxgrv-deflane 'isa.rsx::fp-signed-tex-lane :u32)
+          (rsxgrv-deflane 'isa.rsx::fp-signed-tex-lane-n :u32)
           (rsxgrv-deflane 'isa.rsx::fp-z24-bits :u32)
           (rsxgrv-deflane 'isa.rsx::vp-arl-lane :u32)
           (rsxgrv-deflane 'shade-cond-lane :bool)
@@ -876,9 +865,8 @@
   (dotimes (i 4) (setf (aref (rsk-vtex-kind dst) i) (aref (rsk-vtex-kind src) i)))
   (dotimes (i 10) (setf (aref (rsk-texcoord-control dst) i) (aref (rsk-texcoord-control src) i)))
   (dotimes (i 16)
-    (setf (aref (rsk-tex-kind dst) i) (aref (rsk-tex-kind src) i)
-          (aref (rsk-tex-control dst) i) (aref (rsk-tex-control src) i)
-          (aref (rsk-tex-remap dst) i) (aref (rsk-tex-remap src) i)))
+    (setf (aref (rsk-tex-kind dst) i) (aref (rsk-tex-kind src) i) (aref (rsk-tex-control dst) i) (aref (rsk-tex-control src) i)
+          (aref (rsk-tex-remap dst) i) (aref (rsk-tex-remap src) i) (aref (rsk-tex-signed-spec dst) i) (aref (rsk-tex-signed-spec src) i)))
   nil)
 
 (defun rg-kind-dim (kind)
@@ -929,8 +917,15 @@
                     (case (ldb (byte 3 (* 3 c)) rm)
                       (2 (rsxgrv-c #x3F800000)) (3 rf) (4 gf) (5 bf) (6 af) (otherwise (rsxgrv-c 0)))))))
         (unless (= (ldb (byte 4 4) ctl) 0)
-          (dotimes (c 4)
-            (when (logbitp (+ 4 c) ctl) (setf (aref *rg-s* c) (rsxgrv-lane-fp-signed-tex-lane (aref *rg-s* c))))))
+          (let* ((ss (aref (rsk-tex-signed-spec *rg-key*) unit)) (cl (ldb (byte 1 12) ss)))
+            (declare (type u32 ss cl))
+            (dotimes (c 4)
+              (when (logbitp (+ 4 c) ctl)
+                (let ((wk (ldb (byte 3 (* 3 c)) ss)))
+                  (declare (type u32 wk))
+                  (setf (aref *rg-s* c)
+                        (if (and (= wk 0) (= cl 0)) (rsxgrv-lane-fp-signed-tex-lane (aref *rg-s* c))
+                            (rsxgrv-lane-fp-signed-tex-lane-n (aref *rg-s* c) wk cl))))))))
         (unless (= (ldb (byte 4 8) ctl) 0)
           (dotimes (c 4)
             (when (logbitp (+ 8 c) ctl) (setf (aref *rg-s* c) (rsxgrv-lane-rsxgrv-srgb-decode (aref *rg-s* c)))))))
@@ -1229,10 +1224,11 @@
           (dotimes (i 10) (setq h (rsx-mix h (aref (rsk-texcoord-control k) i))))
           (dotimes (i 16)
             (when (logbitp i units)
-              (let ((tc (aref (rsk-tex-control k) i)))
-                (declare (type u32 tc))
+              (let ((tc (aref (rsk-tex-control k) i)) (ss (aref (rsk-tex-signed-spec k) i)))
+                (declare (type u32 tc ss))
                 (setq h (rsx-mix h (logior (ash i 32) (aref (rsk-tex-kind k) i) (ash tc 8))))
-                (when (logbitp 14 tc) (setq h (rsx-mix h (aref (rsk-tex-remap k) i)))))))
+                (when (logbitp 14 tc) (setq h (rsx-mix h (aref (rsk-tex-remap k) i))))
+                (when (and (/= (ldb (byte 4 4) tc) 0) (/= ss 0)) (setq h (rsx-mix h ss))))))
           (setq h (rsx-mix h (logior (rsk-two-side k) (ash (rsk-flat k) 1) (ash (rsk-targets k) 2)
                                      (ash (rsk-alpha-test k) 8) (ash (rsk-alpha-func k) 9)
                                      (ash (rsk-window-origin k) 12) (ash (rsk-debug k) 13)

@@ -1,0 +1,22 @@
+ok fmt #x90 masks signed/gamma/bx2
+ok fmt #x91 masks signed/gamma/bx2
+ok fmt #x92 masks signed/gamma/bx2
+ok fmt #x93 masks signed/gamma/bx2
+ok fmt #x9A masks signed/gamma/bx2
+ok fmt #x9B masks signed/gamma/bx2
+ok fmt #x9C masks signed/gamma/bx2
+ok fmt #x9F masks signed/gamma/bx2
+ok X16 masks gamma, keeps bx2
+ok Y16_X16 masks gamma, keeps signed + 16-bit spec
+ok R5G6B5 signed spec 5/6/5 + CLAMPED
+ok snorm4 NORMAL (all 16)
+ok snorm4 CLAMPED (all 16)
+ok snorm5 NORMAL (all 32)
+ok snorm5 CLAMPED (all 32)
+ok snorm6 NORMAL (all 64)
+ok snorm6 CLAMPED (all 64)
+ok snorm8 NORMAL (all 256)
+ok snorm8 CLAMPED (all 256)
+ok snorm16 NORMAL (corners)
+ok snorm16 CLAMPED (corners)
+[exit 0]

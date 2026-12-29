@@ -155,12 +155,15 @@
          (height (if (= dim 1) 1 (max 1 (rsx-part NV4097_SET_TEXTURE_IMAGE_RECT height rect))))
          (zfunc (rsx-part NV4097_SET_TEXTURE_ADDRESS compare address))
          (kill (rsx-part NV4097_SET_TEXTURE_CONTROL0 alpha-kill control0))
-         (shadow (and (<= #x90 (logand f #x9F) #x93) (/= zfunc 0) (/= zfunc 7) (= kill 0)))
-         (lo (rsx-remap-low (logand f #x9F) control1))
-         (hi (case (logand f #x9F) ((#x9A #x9B #x9C) #xAA) (otherwise (rsx-part NV4097_SET_TEXTURE_CONTROL1 choices control1))))
-         (signed (rsx-remap-mask lo hi (rsx-part NV4097_SET_TEXTURE_FILTER signed filter)))         ; over outputs A R G B
-         (gamma (logand (rsx-part NV4097_SET_TEXTURE_ADDRESS gamma address) (lognot (rsx-argb-to-rgba signed))))
-         (bx2 (if (= (rsx-part NV4097_SET_TEXTURE_ADDRESS unsigned-remap address) 1)
+         (raw-f (logand f #x9F))
+         (no-mod (or (<= #x90 raw-f #x93) (= raw-f #x9A) (= raw-f #x9B) (= raw-f #x9C) (= raw-f #x9F)))
+         (no-gamma (or no-mod (= raw-f #x94) (= raw-f #x95)))
+         (shadow (and (<= #x90 raw-f #x93) (/= zfunc 0) (/= zfunc 7) (= kill 0)))
+         (lo (rsx-remap-low raw-f control1))
+         (hi (case raw-f ((#x9A #x9B #x9C) #xAA) (otherwise (rsx-part NV4097_SET_TEXTURE_CONTROL1 choices control1))))
+         (signed (if no-mod 0 (rsx-remap-mask lo hi (rsx-part NV4097_SET_TEXTURE_FILTER signed filter))))
+         (gamma (if no-gamma 0 (logand (rsx-part NV4097_SET_TEXTURE_ADDRESS gamma address) (lognot (rsx-argb-to-rgba signed)))))
+         (bx2 (if (and (not no-mod) (= (rsx-part NV4097_SET_TEXTURE_ADDRESS unsigned-remap address) 1))
                   (logand (rsx-argb-to-rgba (rsx-remap-mask lo hi #xF))
                           (lognot (logior (rsx-argb-to-rgba signed) gamma)))
                   0)))
@@ -223,6 +226,49 @@
 (defconstant +rsx-tex-expand-bias+ 1.0)
 (defconstant +rsx-tex-kill-component+ 3)      ; alpha kill: the alpha component
 (defconstant +rsx-tex-kill-value+ 0.0)        ; discarded when it is 0
+
+(defmacro define-rsx-tex-channel-width-kind ()
+  (flet ((wkind (bits) (case bits (16 1) (4 2) (5 3) (6 4) (otherwise 0))))
+    `(defun rsx-tex-channel-width-kind (code ch)
+       "channel width code for source channel CH (0..3 = R G B A) of RSX texture format CODE:
+        0=8-bit, 1=16-bit, 2=4-bit, 3=5-bit, 4=6-bit (derived from *TEXFMTS*)"
+       (declare (type u32 code) (type u8 ch))
+       (case code
+         ,@(loop for x in *texfmts*
+                 for ks = (and (<= #x10000 (tf-code x) #x100FF) (null (tf-codec x))
+                               (loop for c in (tf-channels x)
+                                     for fl = (and (symbolp c) (texfmt-field x c))
+                                     collect (if fl (wkind (second fl)) 0)))
+                 when (and ks (some (lambda (k) (/= k 0)) ks))
+                   collect `(,(tf-code x)
+                             ,(if (every (lambda (k) (= k (first ks))) ks)
+                                  (first ks)
+                                  `(case ch (0 ,(first ks)) (1 ,(second ks)) (2 ,(third ks)) (otherwise ,(fourth ks))))))
+         (otherwise 0)))))
+(define-rsx-tex-channel-width-kind)
+
+(defun rsx-texture-signed-spec (rsx u)
+  "packed u16 signed-channel specification for fragment texture unit U:
+   bits 3*c..3*c+2 = output channel C width code (0=8b, 1=16b, 2=4b, 3=5b, 4=6b),
+   bit 12 = 1 when NV4097_SET_TEXTURE_ADDRESS signed-remap is CLAMPED (3), 0 for NORMAL (0)"
+  (declare (type rsx rsx) (type u8 u))
+  (let* ((g (rsx-gfx rsx)) (ctl (gfx-ref g texture u control)))
+    (declare (type u32 ctl))
+    (if (= (ldb (byte 4 4) ctl) 0)
+        0
+        (let* ((code (gfx-ref g texture u format))
+               (clamped (if (= (rsx-part NV4097_SET_TEXTURE_ADDRESS signed-remap (mreg NV4097_SET_TEXTURE_ADDRESS u)) 3) 1 0))
+               (out (ash clamped 12)))
+          (declare (type u32 code out) (type u1 clamped))
+          (dotimes (c 4 out)
+            (when (logbitp (+ 4 c) ctl)
+              (let ((sw (case c
+                          (0 (gfx-ref g texture u swizzle-r)) (1 (gfx-ref g texture u swizzle-g))
+                          (2 (gfx-ref g texture u swizzle-b)) (otherwise (gfx-ref g texture u swizzle-a)))))
+                (declare (type u8 sw))
+                (when (>= sw (gfx-code component-swizzle r))
+                  (setq out (logior out (ash (rsx-tex-channel-width-kind code (- sw (gfx-code component-swizzle r)))
+                                             (* 3 c))))))))))))
 
 (defun rsx-sample-ops (control bx2)
   "the shader's share of a texture unit's format as ordered operations: up to three bytes, the

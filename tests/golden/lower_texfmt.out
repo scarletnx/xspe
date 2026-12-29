@@ -12,7 +12,7 @@ morton 8x4 4x8 4x4x2 mismatches 0
 morton (3,2) of 4x4 13, (5,1) of 8x2 11
 A8R8G8B8 swizzled: enable 1 kind 1 format 10085 layout 1 size 64x32x1 levels 7 swizzle 3456 srgb 0 control 0000
   sampler: wrap 013 min 1 mag 1 mip 1 lod 3FC00000 40800000 bias BF000000 aniso 41000000 compare 00
-X16 linear: enable 1 kind 1 format 10094 layout 0 size 16x16x1 levels 1 swizzle 3434 srgb 2 control 3058
+X16 linear: enable 1 kind 1 format 10094 layout 0 size 16x16x1 levels 1 swizzle 3434 srgb 0 control 305A
   sampler: wrap 222 min 0 mag 0 mip 2 lod 00000000 00000000 bias 00000000 aniso 3F800000 compare 00
 DEPTH16 cube compare: enable 1 kind 5 format 10092 layout 1 size 16x16x1 levels 1 swizzle 3456 srgb 0 control 0000
   sampler: wrap 222 min 1 mag 1 mip 2 lod 00000000 00000000 bias 00000000 aniso 3F800000 compare 14

@@ -83,7 +83,8 @@
     (dotimes (i 16)
       (setf (aref (isel:rsk-tex-kind key) i) (rsx-texture-kind rsx i)
             (aref (isel:rsk-tex-control key) i) (rsx-texture-control rsx i)
-            (aref (isel:rsk-tex-remap key) i) (rsx-texture-remap rsx i)))
+            (aref (isel:rsk-tex-remap key) i) (rsx-texture-remap rsx i)
+            (aref (isel:rsk-tex-signed-spec key) i) (rsx-texture-signed-spec rsx i)))
     (dotimes (i 4) (setf (aref (isel:rsk-vtex-kind key) i) (rsx-texture-kind rsx (+ 16 i)))))
   nil)
 
